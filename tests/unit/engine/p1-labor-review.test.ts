@@ -103,7 +103,6 @@ describe('P1 labour review settlement', () => {
     });
     const state = {
       ...base,
-      finance: { ...base.finance, cashCents: 100_000_000 },
       labour: {
         workers: [hired],
         wagesPayableCents: 18_000,

@@ -42,9 +42,25 @@ function optionArgs(
   return {
     contractId: 'opt-corn-call-dec',
     side: 'long',
-    quantity: 1_000,
+    quantity: 5_000,
     strikeCentsPerUnit: 500,
     ...overrides,
+  };
+}
+
+function withCornHedge(state: FarmState, quantity = 5_000): FarmState {
+  return {
+    ...state,
+    inventory: [
+      ...state.inventory,
+      {
+        id: 'L-HEDGE-CORN',
+        productId: 'corn',
+        quantity,
+        unit: 'bu',
+        valueCents: quantity * 500,
+      },
+    ],
   };
 }
 
@@ -173,7 +189,7 @@ describe('open_option expiry', () => {
     );
     const opened = invoke(
       'open_option',
-      run.state,
+      withCornHedge(run.state),
       optionArgs({
         side: 'short',
         expiresDay: Math.min(365, series.expiresDay + 30),

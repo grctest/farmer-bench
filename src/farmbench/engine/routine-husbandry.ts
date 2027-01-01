@@ -6,7 +6,11 @@
  * fields keep legacy herds byte-identical.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { careTaskClaimedThisTick, recordCareTask } from './care.ts';
+import {
+  careTaskClaimedThisTick,
+  footTrimHandledThisDay,
+  recordCareTask,
+} from './care.ts';
 import type { SimClock } from './clock.ts';
 import { ORG_OWNER_ID } from './delegation.ts';
 import { workerAvailable } from './labor.ts';
@@ -21,6 +25,7 @@ declare module './state/herd-state.ts' {
     readonly followUpDueDay?: number;
     readonly withdrawalTicks?: number;
     readonly complicationCostCents?: number;
+    readonly followUpCompletedDay?: number;
   }
   interface HerdState {
     readonly procedureSequence?: number;
@@ -99,7 +104,7 @@ export const ROUTINE_PROCEDURES = {
   },
   pen_cleaning: {
     id: 'pen_cleaning',
-    label: 'Clean housing pen',
+    label: 'Clean housing pen (priced per head)',
     costCents: 1200,
     minSkill: 0.3,
     welfareDelta: 1,
@@ -178,6 +183,7 @@ function routineProcedureQualified(
     (candidate) => candidate.id === operatorId,
   );
   if (worker === undefined) return false;
+  if (!workerAvailable(worker, worker.shiftHours)) return false;
   if (worker.certifications?.includes(ROUTINE_SAFETY_CERTIFICATION))
     return true;
   return (
@@ -186,10 +192,66 @@ function routineProcedureQualified(
   );
 }
 
+/**
+ * True when the named operator is a known, employed and rested worker.
+ * Purpose: routine procedures must respect the same crew-availability gate as
+ * `stockOperatorQualified`. Unknown ids stay available here so the skill gate
+ * still reports `SKILL_TOO_LOW` with its `train_worker` enabling tool.
+ * Owner: engine/routine-husbandry.ts. Sync: owner/empty ids are exempt.
+ */
+function routineOperatorAvailable(
+  state: FarmState,
+  operatorId: string,
+): boolean {
+  if (operatorId.length === 0 || operatorId === ORG_OWNER_ID) return true;
+  const worker = state.labour?.workers.find(
+    (candidate) => candidate.id === operatorId,
+  );
+  if (worker === undefined) return true;
+  return workerAvailable(worker, worker.shiftHours);
+}
+
+/**
+ * Sequence encoded in a legacy procedure record id. The prefix is rebuilt from
+ * the record's own persisted year/procedure, so a hyphenated herd id can never
+ * shift the parsed suffix.
+ */
+function procedureSequenceFromId(
+  record: HusbandryProcedureRecord,
+  herdId: string,
+): number {
+  const prefix = `PROC-${record.yearIndex}-${herdId}-${record.procedureId}-`;
+  if (!record.id.startsWith(prefix)) return 0;
+  const suffix = record.id.slice(prefix.length);
+  if (!/^\d+$/.test(suffix)) return 0;
+  const value = Number(suffix);
+  return Number.isSafeInteger(value) && value > 0 ? value : 0;
+}
+
 /** Upper bound on retained procedure records per herd. */
 export const MAX_PROCEDURES_PER_HERD = 20;
 
 export const COMPLICATION_WITHDRAWAL_DAYS = 14;
+
+/**
+ * Outstanding complication follow-ups for one herd, earliest due first.
+ * A follow-up is outstanding while a complicated record carries a
+ * `followUpDueDay` and no `followUpCompletedDay` marker.
+ */
+export function outstandingProcedureFollowUps(
+  records: readonly HusbandryProcedureRecord[] | undefined,
+): readonly HusbandryProcedureRecord[] {
+  return (records ?? [])
+    .filter(
+      (record) =>
+        record.complication &&
+        record.followUpDueDay !== undefined &&
+        record.followUpCompletedDay === undefined,
+    )
+    .sort(
+      (left, right) => (left.followUpDueDay ?? 0) - (right.followUpDueDay ?? 0),
+    );
+}
 
 export function husbandryProcedureScore(
   records: readonly HusbandryProcedureRecord[] | undefined,
@@ -237,8 +299,14 @@ export function applyRoutineProcedure(
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
+  if (procedureId === 'hoof_trim' && footTrimHandledThisDay(herd, clock)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
   if (!procedureAllowsSpecies(procedureId, herd.speciesId)) {
     return { ok: false, code: 'SPECIES_NOT_ALLOWED' };
+  }
+  if (!routineOperatorAvailable(state, operatorId)) {
+    return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
   }
   if (operatorSkill < procedure.minSkill) {
     return { ok: false, code: 'SKILL_TOO_LOW' };
@@ -252,9 +320,8 @@ export function applyRoutineProcedure(
   const records = herd.procedures ?? [];
   let highestSequence = herd.procedureSequence ?? 0;
   for (const record of records) {
-    const match = /-(\d+)$/.exec(record.id);
-    const value = match?.[1] === undefined ? 0 : Number(match[1]);
-    if (Number.isSafeInteger(value) && value > highestSequence) {
+    const value = procedureSequenceFromId(record, herdId);
+    if (value > highestSequence) {
       highestSequence = value;
     }
   }
@@ -342,15 +409,6 @@ export function applyRoutineProcedure(
     ...(treatment === undefined
       ? {}
       : { treatments: [...(herd.treatments ?? []), treatment] }),
-    healthPct: Math.max(
-      0,
-      Math.min(
-        100,
-        (herd.healthPct ?? 100) +
-          procedure.welfareDelta -
-          (complication ? 5 : 0),
-      ),
-    ),
   };
   let next: FarmState = {
     ...state,
@@ -361,8 +419,28 @@ export function applyRoutineProcedure(
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
   };
+  // These procedures also stamp the shared care ledger. Record the care task
+  // first, then apply the procedure's own single health credit so one action
+  // cannot be credited by both the procedure and the care-task delta.
   if (procedureId === 'pen_cleaning') {
-    next = recordCareTask(next, herdId, procedureId, clock);
+    next = recordCareTask(next, herdId, 'pen_cleaning', clock);
+  } else if (procedureId === 'hoof_trim') {
+    next = recordCareTask(next, herdId, 'foot_trim', clock);
   }
+  const settledHealth = Math.max(
+    0,
+    Math.min(
+      100,
+      (herd.healthPct ?? 100) + procedure.welfareDelta - (complication ? 5 : 0),
+    ),
+  );
+  next = {
+    ...next,
+    livestock: next.livestock.map((candidate) =>
+      candidate.id === herdId
+        ? { ...candidate, healthPct: settledHealth }
+        : candidate,
+    ),
+  };
   return { ok: true, complication, state: next };
 }

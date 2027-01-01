@@ -5,7 +5,16 @@ Persona question: do `fullConditionValueCents`, `withRecomputedResale`,
 stable basis, apply condition exactly once, and prevent repeated low-condition
 repairs from compounding NAV?
 
-**Stage verdict: Partially functional.** The machine value basis is now single and
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** `openRepairJob` now quotes on
+`dealerRepairQuoteCents` (MSH-16), and pivot-fire structure damage routes through
+`applyStructureConditionWrite` with a once-key replay guard (MSH-37). Verified by
+targeted tests.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Partially functional.** The machine value basis is now single and
 stable, condition is applied once, and `withRecomputedResale` has live callers. But
 the shop's `openRepairJob` bypasses the basis by quoting on
 `fullConditionValueCents` (MSH-16), and pivot-fire structure damage bypasses

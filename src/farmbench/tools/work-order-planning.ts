@@ -39,6 +39,7 @@ import {
   type PlantingPenaltyTier,
   type TimingCropId,
 } from '../engine/timing-curves.ts';
+import { weatherForRunDay } from '../engine/weather.ts';
 import { asRecord, type ToolInvocationResult } from './registry-types.ts';
 import type {
   LabelPolicy,
@@ -394,6 +395,35 @@ const NITROGEN_FORMS: readonly NitrogenForm[] = [
 ];
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
+/**
+ * Spring precipitation actually observed on the run's seeded weather up to the
+ * application day. Callers cannot pick their own loss factor: when a seed is
+ * available the persisted weather is the authority.
+ */
+export function observedSpringPrecipMm(input: {
+  readonly seed?: string | undefined;
+  readonly state: FarmState;
+  readonly applicationDay: number;
+  readonly windowDays?: number;
+}): number | undefined {
+  if (input.seed === undefined || input.seed.length === 0) return undefined;
+  const windowDays = input.windowDays ?? 90;
+  const end = Math.max(1, Math.min(365, Math.floor(input.applicationDay)));
+  const start = Math.max(1, end - windowDays + 1);
+  let total = 0;
+  for (let day = start; day <= end; day++) {
+    total += weatherForRunDay({
+      seed: input.seed,
+      ...(input.state.climate === undefined
+        ? {}
+        : { climate: input.state.climate }),
+      yearIndex: input.state.clock.yearIndex,
+      day,
+    }).precipMm;
+  }
+  return Math.round(total * 10) / 10;
+}
+
 /** State-timed fall-N gate and wet-spring retention with optional forecasts. */
 export function fallNitrogenOrderCheck(input: {
   readonly productId: string;
@@ -403,6 +433,8 @@ export function fallNitrogenOrderCheck(input: {
   readonly form?: string;
   readonly inhibitorUsed?: boolean;
   readonly springPrecipMm?: number;
+  /** Observed spring rain from persisted field weather; wins over caller. */
+  readonly observedSpringPrecipMm?: number;
 }): FallNitrogenOrderCheck | null {
   if (!isNitrogenFertilizerProductId(input.productId)) {
     return null;
@@ -410,8 +442,13 @@ export function fallNitrogenOrderCheck(input: {
   const hasExplicitTimingInputs =
     input.form !== undefined ||
     input.inhibitorUsed !== undefined ||
-    input.springPrecipMm !== undefined;
-  if (input.applicationDay < 274 && !hasExplicitTimingInputs) return null;
+    input.springPrecipMm !== undefined ||
+    input.observedSpringPrecipMm !== undefined;
+  // Spring applications are assessed too: the wet-spring loss still applies
+  // to N that sits in a wet profile.
+  if (input.applicationDay < 274 && !hasExplicitTimingInputs) {
+    return null;
+  }
   const form = NITROGEN_FORMS.find((candidate) => candidate === input.form);
   if (input.form !== undefined && form === undefined) {
     return {
@@ -429,7 +466,7 @@ export function fallNitrogenOrderCheck(input: {
     applicationDay: input.applicationDay,
     soilTempC: input.soilTempC,
     inhibitorUsed: input.inhibitorUsed === true,
-    springPrecipMm: input.springPrecipMm ?? 0,
+    springPrecipMm: input.observedSpringPrecipMm ?? input.springPrecipMm ?? 0,
   });
   return {
     ...assessment,
@@ -454,11 +491,6 @@ export function sprayLegalContextWithBuffer(
   field?: FarmState['fields'][number],
   productId?: string,
 ): ZoneSprayLegalContext {
-  const callerHarvestDay = input['harvestDay'] ?? input['harvest_day'];
-  const callerHoursSinceApplication =
-    input['hoursSinceApplication'] ?? input['hours_since_application'];
-  const callerPlantBackElapsedDays =
-    input['plantBackElapsedDays'] ?? input['plant_back_elapsed_days'];
   const bufferRaw =
     input['bufferMRequired'] ??
     input['zoneBufferM'] ??
@@ -470,12 +502,11 @@ export function sprayLegalContextWithBuffer(
     labelPolicyRaw === 'strict' || labelPolicyRaw === 'standard'
       ? labelPolicyRaw
       : undefined;
+  // Only an explicit distance is a distance: a ticket `bufferM` is the
+  // ticket's own retention buffer, never a substitute sensitive-target
+  // setback for the label checker.
   const callerDistanceRaw =
-    input['distanceToSensitiveM'] ??
-    input['distance_to_sensitive_m'] ??
-    input['bufferM'] ??
-    input['buffer_m'] ??
-    input['buffer'];
+    input['distanceToSensitiveM'] ?? input['distance_to_sensitive_m'];
 
   const pendingHarvest =
     state !== undefined && field !== undefined
@@ -519,27 +550,29 @@ export function sprayLegalContextWithBuffer(
         (state.clock.day - field.plantBackAppliedDay);
   const neighbour =
     state === undefined ? undefined : nearestSensitiveNeighbour(state);
-  const derivedDistanceM =
+  // Buffer authority is the minimum of every state distance (nearest sensitive
+  // neighbour and the field's water setback). A known state distance is never
+  // overridden by a caller; the caller value is used only when no state
+  // distance exists at all.
+  const stateDistances = [
     neighbour?.distanceKm !== undefined
       ? neighbour.distanceKm * 1000
-      : field?.distanceToWaterM;
+      : undefined,
+    field?.distanceToWaterM,
+  ].filter((value): value is number => value !== undefined);
+  const derivedDistanceM =
+    stateDistances.length > 0 ? Math.min(...stateDistances) : undefined;
 
   return {
-    ...(derivedHarvestDay !== undefined
-      ? { harvestDay: derivedHarvestDay }
-      : typeof callerHarvestDay === 'number'
-        ? { harvestDay: callerHarvestDay }
-        : {}),
-    ...(derivedHoursSinceApplication !== undefined
-      ? { hoursSinceApplication: derivedHoursSinceApplication }
-      : typeof callerHoursSinceApplication === 'number'
-        ? { hoursSinceApplication: callerHoursSinceApplication }
-        : {}),
-    ...(derivedPlantBackElapsedDays !== undefined
-      ? { plantBackElapsedDays: derivedPlantBackElapsedDays }
-      : typeof callerPlantBackElapsedDays === 'number'
-        ? { plantBackElapsedDays: callerPlantBackElapsedDays }
-        : {}),
+    ...(derivedHarvestDay === undefined
+      ? {}
+      : { harvestDay: derivedHarvestDay }),
+    ...(derivedHoursSinceApplication === undefined
+      ? {}
+      : { hoursSinceApplication: derivedHoursSinceApplication }),
+    ...(derivedPlantBackElapsedDays === undefined
+      ? {}
+      : { plantBackElapsedDays: derivedPlantBackElapsedDays }),
     ...(derivedDistanceM !== undefined
       ? { distanceToSensitiveM: derivedDistanceM }
       : typeof callerDistanceRaw === 'number'

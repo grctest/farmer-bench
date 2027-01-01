@@ -54,3 +54,48 @@ material agent friction; **Low** localized drift.
 - The prompt's "Resolved" list was accepted only where re-verified: `waterStressKyDiagnostics` is
   called from observation/view/tool, `settledLotPriceCents` is the sole sale price authority,
   and `MULCH_BONUS_CROPS` is consumed at harvest.
+
+## Implementation status (2026-12-31)
+
+All fifteen findings were implemented and verified with targeted tests in
+`tests/unit/entity-readiness/crops-alfalfa-impl.test.ts` (new) and the existing
+`tests/unit/entity-readiness/crops-alfalfa.test.ts` (updated stale seed fixtures that now hit the
+wet-baling gate).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts#harvestWindowBlock` now handles `kind: 'months'` and returns `OUTSIDE_HARVEST_WINDOW` outside `[5,6,8,9]` (`HarvestWindowCrop` type extended). | `crops-alfalfa-impl.test.ts` F-01: June (day 93) allowed, July (day 123) refused with `month: 7`. |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/crop-completion.ts#perCutGddTargetForCrop` (new) divides `to_maturity_c_days` across the published months (250 for alfalfa); used by whole-field `applyPlantCompletion`, zoned `applyZoneDECommit`, and replant booking. `src/farmbench/engine/forage.ts` allows `harvest.months.length` cuts/year (`forageCutsPerYearForCrop`, `forageCutsTakenThisYear`) and shares the catalog yield basis (`yieldKgHa: 3_707` per cut). Perennial cut allowance is tracked via `cutsThisYear`/`cutsYearIndex` and enforced on whole-field and zoned harvest booking. | `crops-alfalfa-impl.test.ts` F-02: target = 250; season simulation reaches cuts in months 5/6/8/9; forage seam allows 3 cuts, refuses the 4th/threshold case at 4 records; `forage.test.ts` passes. |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts#alfalfaPreCutRainDamagePct` (new) shared with `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest`; zoned harvest no longer passes `rainDamagePct: 0`. | `crops-alfalfa-impl.test.ts` F-03: 30 mm rain grades `US No. 2` and lowers storability vs a dry zoned cut. |
+| F-04 | High | Implemented and verified | Graded `alfalfa` lots are gated at >=22%: `registry-work-order-harvest.ts#alfalfaWetBalingBlock` on both whole-field and zoned booking, `crop-completion-harvest.ts` completion throw, `tools/settlement-guard.ts` precedes food-safety hold, `infrastructure-assets.ts` barn wet-bale pass, `waste-system.ts` `FORAGE_LOT_PRODUCT_IDS`/`isUnsafeForageLot`, `observe-alerts.ts#forageFeedSafetyAlerts`. | `crops-alfalfa-impl.test.ts` F-04: 24% graded lot refused `WET_BALING_COMBUSTION_RISK`, 16% dry lot passes. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#grainMoistureBandsForCrop` now reads the `hay` handling profile and uses its safe-storage ceiling (18%) instead of the grain 15.5% ladder. | `crops-alfalfa-impl.test.ts` F-05: 16% lot not `high moisture`; 25% still is. |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion.ts` converts `completedClock.day` with `janDayOfYearFromRunDay` before `alfalfaEstablishmentFactor`. | `crops-alfalfa-impl.test.ts` F-06: Sep 6 (Jan 249) factor 1; late October < 1. |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts` applies `alfalfaEstablishmentFactor` using the zone's own soil water/population/day when building `establishmentFactor`. | `crops-alfalfa-impl.test.ts` F-07: dry zoned seedbed yields lower `yieldPotentialPerAcre` than a wet one. |
+| F-08 | Medium | Implemented and verified | Whole-field and zoned `plant_field` now refuse alfalfa below 5 °C with `SOIL_TEMP_GATE` (`registry-work-order-planting.ts`; code added to `tools/tool-codes.ts`); `observe-alerts.ts` raises the matching alert. | `crops-alfalfa-impl.test.ts` F-08: 4 °C refused `SOIL_TEMP_GATE`, 6 °C passes the gate. |
+| F-09 | Medium | Implemented and verified | `src/farmbench/engine/timing-curves.ts#REPLANT_TRIGGERS` gained an `alfalfa` row (threshold 1,050,000, target 1,750,000, deadlineDay 263). | `crops-alfalfa-impl.test.ts` F-09: `hasReplantTriggerForCrop('alfalfa')` true and target matches the 17.5 lb/ac × 200,000 × 0.5 basis. |
+| F-10 | Medium | Implemented and verified | `src/farmbench/catalog/data/crops/alfalfa.json` publishes `stand_life_years: 6`; whole-field/zoned perennial defaults are 6. `alfalfaStandAgeFactor(6)` now reaches the 0.65 floor while the stand is live. | `crops-alfalfa-impl.test.ts` F-10: catalog `stand_life_years` is 6; existing ALF-10 asserts 0.65 at year 6. |
+| F-11 | Medium | Implemented and verified | `sell_forage` (`tools/registry/markets.ts`) accepts `product: 'alfalfa'` (and crop fallback), prices in the lot's own unit from the alfalfa catalog reference (15,000 ¢/t) and reports unit-aware prices; forage seam now shares the catalog per-cut yield. | `crops-alfalfa-impl.test.ts` F-11: graded alfalfa lot sells through `sell_forage` and a sample grade pays less than US No. 1. |
+| F-12 | Low | Implemented and verified | `src/farmbench/engine/phenology.ts` exposes `ForageStage`, `forageDormancyWindow`, and a 5th-arg forage mode on `stageForStandGdd`; `CropStand` persists `forageStage`/`forageDormant` each tick; field status/observation read the persisted values instead of a read-side `day >= 330` test. | `crops-alfalfa-impl.test.ts` F-12: `stageForStandGdd` returns `bud`/`bloom`/`dormancy`; machine-ladder callers keep returning the grain ladder. |
+| F-13 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` excludes `last === cropId` from the legume +2% credit. | `crops-alfalfa-impl.test.ts` F-13: corn after alfalfa earns +2%, alfalfa after alfalfa does not. |
+| F-14 | Low | Implemented and verified | `weatherYear` is now called live by `get_weather_forecast` (publishes `seasonSummary`), `advanceStandDayWithClimate` is called live by `harvestExplainView` (publishes `nextDayProjection`), and `zoneStandPlanterParity` already had live callers in `crop-zones.ts`/`crop-zone-commit.ts`. | `crops-alfalfa-impl.test.ts` F-14: forecast publishes `seasonSummary.gddBase5C`; field explain publishes `nextDayProjection.stage`. |
+| F-15 | Medium | Implemented and verified | `src/farmbench/engine/soil-grading.ts` adds a forage stone-sensitive set including `alfalfa` (0.6 sensitivity, ceiling 1) so `stoneDockage` and the bruise alert are priced. | `crops-alfalfa-impl.test.ts` F-15: `isStoneSensitiveCrop('alfalfa')` true, positive bruise risk, ceiling 1. |
+
+### Intentional behaviour changes
+
+- Alfalfa's effective per-cut GDD target is `to_maturity_c_days / 4 = 250`, matching the
+  documented four-cut per-cut basis; the catalog's published `to_maturity_c_days` remains the
+  identity/guide value.
+- `stand_life_years` for alfalfa is 6 so the published 0.65 decay floor is reachable.
+- `FORAGE_CROPS.alfalfa.yieldKgHa` is 3,707 kg/ha per cut (6 t/ac ÷ 4 cuts) to match the graded
+  harvest basis.
+- Wet alfalfa (>=22%) is now a hard refusal on the graded harvest and at every sale outlet.
+- `harvestGradeForCrop` uses the hay safe-storage ceiling (18%) rather than the grain 15.5%
+  ceiling for alfalfa.
+
+### Unrelated observations (not caused by this work)
+
+- `tests/unit/engine/zoned-harvest-parity.test.ts` has two pre-existing failures in sclerotinia and
+  bee-hazard value factors (non-alfalfa crops).
+- `tests/unit/engine/crop-operations.test.ts` has pre-existing failures in corn-moisture,
+  partial-area fertilizer, and E16 spray drift cases that do not exercise the alfalfa paths touched
+  here.

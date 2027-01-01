@@ -77,13 +77,38 @@ export interface SmallGrainNitrogenRecommendation {
  * Sorghum is included: its 100 lb/ac reference is the agent-facing advice even
  * though the engine models a higher 145 kg N/ha biological demand, so an order
  * at the reference matches and an over-application is disclosed as ignored.
+ * Canola is included: its published 80 lb/ac reference is the advisory rate
+ * band and the split uses oilseed pre-plant/top-dress timing.
  */
 export const SMALL_GRAIN_N_CROPS: ReadonlySet<string> = new Set([
   'oats',
   'barley',
   'winter_wheat',
   'sorghum',
+  'canola',
 ]);
+
+/** Split-N timing per reference-rate crop; small grains top-dress at boot. */
+const REFERENCE_N_SPLITS: Readonly<
+  Record<
+    string,
+    readonly {
+      readonly label: string;
+      readonly share: number;
+      readonly stage: string;
+    }[]
+  >
+> = {
+  canola: [
+    { label: 'pre_plant', share: 0.6, stage: 'pre_plant' },
+    { label: 'top_dress', share: 0.4, stage: 'top_dress' },
+  ],
+};
+
+const DEFAULT_REFERENCE_N_SPLIT = [
+  { label: 'pre_plant', share: 0.6, stage: 'pre_plant' },
+  { label: 'boot_top_dress', share: 0.4, stage: 'top_dress' },
+] as const;
 
 /**
  * Small-grain N recommendation from the crop definition's published reference.
@@ -117,10 +142,7 @@ export function smallGrainNitrogenRecommendation(input: {
     recommendedRateLbNPerAcre: recommended,
     minimumRateLbNPerAcre: Math.round(recommended * 0.9 * 100) / 100,
     maximumRateLbNPerAcre: Math.round(recommended * 1.1 * 100) / 100,
-    split: [
-      { label: 'pre_plant', share: 0.6, stage: 'pre_plant' },
-      { label: 'boot_top_dress', share: 0.4, stage: 'top_dress' },
-    ],
+    split: REFERENCE_N_SPLITS[input.cropId] ?? DEFAULT_REFERENCE_N_SPLIT,
     source: 'catalog nitrogen reference',
     evidenceStatus: 'provisional',
   };
@@ -203,6 +225,23 @@ export type NitrogenCreditKind = 'residue_one_time' | 'soil_pool';
 
 /** Alfalfa stand quality driving the terminated-stand N credit. */
 export type AlfalfaStandQuality = 'good' | 'fair' | 'second_year' | 'unknown';
+
+/** Accepted alfalfa stand-quality values for readout and order input validation. */
+export const ALFALFA_STAND_QUALITIES: readonly AlfalfaStandQuality[] = [
+  'good',
+  'fair',
+  'second_year',
+  'unknown',
+];
+
+export function isAlfalfaStandQuality(
+  value: unknown,
+): value is AlfalfaStandQuality {
+  return (
+    typeof value === 'string' &&
+    (ALFALFA_STAND_QUALITIES as readonly string[]).includes(value)
+  );
+}
 
 /**
  * Terminated-alfalfa N credit by stand (lb N/ac). Good stands 100-140 (mid
@@ -482,18 +521,29 @@ export function authoritativeCreditedNRecommendation(
   };
 }
 
-/** Returns the recorded first-year manure N credit for one field. */
+/**
+ * Returns the recorded first-year manure N credit for one field in one crop
+ * year. Records from a prior crop year are excluded so year-one available N is
+ * never credited twice across a repeat cycle.
+ */
 export function recordedManureNitrogenCreditLbNPerAcre(
   records: readonly {
     readonly fieldId: string;
     readonly yearOneAvailableNitrogenLb: number;
     readonly acres: number;
     readonly efficacyFactor?: number;
+    readonly appliedAt?: { readonly yearIndex: number };
   }[],
   fieldId: string,
+  cropYearIndex?: number,
 ): number {
   const nitrogenLbPerAcre = records
-    .filter((record) => record.fieldId === fieldId)
+    .filter(
+      (record) =>
+        record.fieldId === fieldId &&
+        (cropYearIndex === undefined ||
+          record.appliedAt?.yearIndex === cropYearIndex),
+    )
     .reduce(
       (total, record) =>
         total +

@@ -4,6 +4,13 @@ Audit of FarmBench for the single field crop **`cut_flowers`** ("Annual cut flow
 
 ## Overall verdict
 
+**Fully functional** (post-remediation, 2027-01-01) — all fifteen findings (CF-01..CF-15) are implemented and verified by regression tests (`tests/unit/engine/cut-flowers-entity-readiness.test.ts` plus the updated existing flower suites). The four High-severity defects from the original audit are closed: florist demand headroom is per crop-day, the cut gate respects cooler capacity (`COOLER_FULL`), rain on open blooms damages grade from persisted weather, and the late-cut penalty is keyed to flowering onset.
+
+- Technical support: **fully supported** — every cut-flower stage is exposed and reachable, and the per-stage Effect/Effective gates pass with the fixes listed in [findings-and-fixes.md](findings-and-fixes.md).
+- Economic result: **viable as modelled after fixes** — the daily demand headroom (CF-01), the flowering-fraction yield (CF-11) and the expanded cost stack (CF-12) remove the arithmetic blockers found in the original audit. No fixed-seed 365-day dispatcher probe was executed; these remain source-derived arithmetic findings.
+
+### Original audit verdict (2026-12-29, preserved)
+
 **Partially functional** — the `cut_flowers` loop is now wired end to end (catalog identity, per-cut Celsius GDD, `flowering` gate, bunch lots, cooler asset + `hold_flowers`, florist demand + cull channel, grade-ladder settlement), but four High-severity defects leave the operational loop materially incomplete: the florist demand cap is an annual 120–480 bunches (not daily), the pre-cut gate does not check cooler capacity, rain damage at cut is hardwired to 0, and the late-cut quality penalty is keyed to 95% of the per-cut GDD target instead of flowering onset.
 
 - Technical support: **partially supported** — every stage is exposed and reachable in source; 6 stages fail at least one Effect/Effective gate (see stage docs).

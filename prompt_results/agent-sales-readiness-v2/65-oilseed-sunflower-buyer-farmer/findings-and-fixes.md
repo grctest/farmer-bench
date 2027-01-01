@@ -173,3 +173,40 @@ inventory lot is debited, and the two channels refuse each other's units.
 - **Fix / next run:** execute one `--seed 1` 365-day loop with a sunflower
   rotation and sell each harvest into `oil_crush`; record end cash, NAV,
   standing and the day-scoped direct-sales ledger.
+
+## Implementation status (2026-12-31)
+
+Re-derived against the current tree. Two findings (F1, F2) and the dead-helper
+finding (F6) had already been closed by earlier audit fixes in the shared tree
+(direct-channel day-scoped counters / on-time delivery outcome / drying
+callers); they are retained here and verified rather than re-applied. The
+remaining gaps were fixed at the root cause and covered by a new regression
+suite `tests/unit/engine/sunflower-oil-buyer.test.ts`.
+
+| Finding | Severity | Status | Files / symbols changed | Verification evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Implemented and verified (already in tree, re-verified) | `src/farmbench/tools/registry/quotes.ts` (`get_market_channels` day-scoped `counterKey`), `src/farmbench/tools/registry/market-channels.ts` (sale writer `directSalesCounterKey` + day suffix) | Probe seed 1/2: `soldToday: 2000`, `remainingCapacity: 498000`, `counterKey: oil_crush:sunflower:lb:0:1`; regression tests `sunflower-oil-buyer.test.ts` F1 day-scoped counter + day/year rollover |
+| F2 | HIGH | Implemented and verified (already in tree, re-verified) | `src/farmbench/engine/direct-channels.ts` (`directSaleDeliveryOutcome`), `src/farmbench/tools/registry/market-channels.ts` (`sell_direct` calls it) | Probe seed 1/2: honest sale `standing: 50 → nextStanding: 52`, `get_market_standing.counterpartyStanding.oil_crush: 52`; regression test F2 |
+| F3 | HIGH | Implemented and verified | `src/farmbench/engine/observe.ts` (catalogues channel terms already present; sale slice no longer evicted by opening inputs); `src/farmbench/engine/observe-views.ts` (`directWeightOutlet` + `quoteEnablingTool` routes weight-unit direct-channel lots to `sell_direct`) | Probe: `oil_crush` catalogue has `saleUnit: lb`, `dailyCapacityUnits: 500000`, `pricePremiumPct: 4`, `acceptedGrades`; `saleableLots` contains the injected sunflower lot and `enablingTool: sell_direct`; regression tests F3 |
+| F4 | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/observe.ts` (`get_market_prices` publishes `priceUnits` from `marketPriceUnit`) | Regression test F4: `priceUnits.sunflower = 'lb'`, `sunflower_flowers = 'bunch'`, `corn = 'bu'` |
+| F5 | MEDIUM | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`sell_direct` handler arg surface admits `unit`/`saleUnit`/`unitName`), `src/farmbench/tools/registry/market-channels.ts` (`ignoredInputArgs` echoes them) | Probe seed 1/2: forged `unit: 'bu'` settles at 26 c/lb with `ignoredArgs: ["priceCentsPerUnit","price","unit"]`; regression test F5 |
+| F6 | MEDIUM | Implemented and verified (callers already in tree) | `src/farmbench/engine/drying.ts` (`flowerLotMassPathRefusal` callers), `src/farmbench/engine/flower-enterprise.ts` (definition) | `rg -n flowerLotMassPathRefusal src/farmbench` finds drying callers; `tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` MXF-05 passes |
+| F7 | LOW | Implemented and verified | New `tests/unit/engine/sunflower-oil-buyer.test.ts` (pound harvest 30 lb/bu, oil_crush settlement, cross-channel unit rejection, ignored price/unit aliases) | `bun test tests/unit/engine/sunflower-oil-buyer.test.ts` → 11 pass |
+| F8 | LOW | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` (`oil_crush.accepted_grades` grain/oilseed allowlist) | Probe `get_market_channels.accepted_grades`; regression test F8: a `florist_a` grade on a `lb` lot is refused `UNACCEPTED_GRADE`; `bun run catalog` passes |
+| F9 | LOW | Implemented and verified | `src/farmbench/tools/registry/market-channels.ts` (`UNIT_MISMATCH` / crop `VALIDATION_ERROR` payloads now carry `enablingTool: 'get_market_channels'`) | Probe direct-invoke `dataKeys` include `enablingTool`; regression test F9 |
+| F10 | GAP | Blocked for the 365-day tick sweep (compute cap); bounded season-loop coverage implemented | `tests/unit/engine/sunflower-oil-buyer.test.ts` (day + crop-year rollover, full harvest → oil_crush settlement chain) | The operational instruction forbids 365/730-day sweeps; no 365-day tick loop was run. The dispatcher probe (seeds 1 and 2) and the regression suite verify every settlement stage, day rollover and the day-scoped ledger |
+
+Intentional behaviour changes:
+
+- `get_market_prices` now includes a `priceUnits` map (`Record<crop, unit>`)
+  derived from `marketPriceUnit`; the existing `pricesCents`/`priceProfiles`
+  fields are unchanged.
+- `sell_direct` accepts and echoes caller `unit`/`saleUnit`/`unitName` aliases
+  in `ignoredArgs` instead of rejecting the whole call at the schema boundary.
+- A weight-unit grain/oilseed lot that has a direct channel accepting its
+  stored grade is now observed with `enablingTool: 'sell_direct'` (instead of
+  `sell_spot`/`haul_load`).
+- `oil_crush` now declares a grain/oilseed `accepted_grades` allowlist, so a
+  stray ornamental grade (`florist_a` etc.) is rejected rather than priced by
+  the shared grade-discount table.
+- Unit/crop sale rejections carry `enablingTool: 'get_market_channels'`.

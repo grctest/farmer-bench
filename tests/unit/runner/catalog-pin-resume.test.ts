@@ -5,7 +5,12 @@
  * now pins the session to the catalog the run was created with.
  */
 import { describe, expect, test } from 'bun:test';
-import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  createRun,
+  restoreRun,
+  stateHash,
+} from '../../../src/farmbench/engine/facade.ts';
 import {
   createSession,
   invokeTool,
@@ -43,5 +48,32 @@ describe('catalog pin on replay/resume', () => {
     expect(() => createSession({ ...stored, catalogHash: staleHash })).toThrow(
       /catalog hash/,
     );
+  });
+
+  test('a run without a catalog hash pin fails closed on resume', async () => {
+    const run = await createRun({ seed: 'catalog-pin-absent' });
+    const unpinned = {
+      ...run,
+      catalogHash: undefined,
+    } as unknown as typeof run;
+    expect(() => createSession(unpinned)).toThrow(
+      /missing its catalog hash pin/,
+    );
+  });
+
+  test('rejects a caller-supplied catalog with a forged hash', async () => {
+    const catalog = await loadCatalogBundle();
+    const forged = { ...catalog, hash: 'f'.repeat(64) };
+    await expect(
+      createRun({ seed: 'forged-pin', catalog: forged }),
+    ).rejects.toThrow(/does not match its contents/);
+    await expect(
+      restoreRun({
+        seed: 'forged-pin',
+        catalog: forged,
+        catalogHash: forged.hash,
+        state: (await createRun({ seed: 'forged-restore' })).state,
+      }),
+    ).rejects.toThrow(/does not match its contents/);
   });
 });

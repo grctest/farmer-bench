@@ -4,7 +4,9 @@ Audit of `prompts/extra-prompts/validity/09-catalog-provenance-register-farmer.m
 
 ## Verdict
 
-**Live at load and publication for registered and inventoried constants, but not a complete barrier.**
+**Post-implementation verdict: the catalog provenance register is an enforced load-time and publication-time barrier.** All six audit findings (F1–F6) are implemented and verified; no finding remains partially implemented or deferred. The register now fails closed on new unregistered engine settlement constants, ties provisional values to live engine constants, binds the provenance hash into every attempt result and publication check, and is visible to the agent through `get_validity_status` and the `get_observation` `includeProvenanceGapReport` opt-in. The only thing left documented rather than changed is the full-year compute envelope (F5): the 1 m-grid year genuinely costs tens of minutes on this host, and the profile plus required budget are recorded in `lat.md/validity.md` and in the implementation status below. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding evidence.
+
+**Audit-time verdict (2026-12-30, before the fixes below): live at load and publication for registered and inventoried constants, but not a complete barrier.**
 
 - The load contract is genuinely wired: `buildCatalogBundle` (`src/farmbench/catalog/loader.ts#buildCatalogBundle`) calls `assertSourceRegister`, `assertSourceRegisterRequired`, `assertCatalogConstantBindings`, `assertCatalogConstantBindingsResolve`, `assertProvisionalRegister`, `assertProvisionalCoverage` and `assertSourceProvenanceEvidence`. Malformed rows, missing required coverage, missing low-confidence provisional rows and missing inventory bindings all fail closed (`runtime-probed`, seed 1).
 - An untagged constant added to the live constant inventory (`CATALOG_CONSTANT_BINDINGS`) blocks the bundle build and the publication gate: `catalogProvenanceGate` returns `1 untagged catalog constants`, and `evaluatePublicationGate` returns `allowed: false` with that problem (`runtime-probed`, seed 1).

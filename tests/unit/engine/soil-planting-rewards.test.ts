@@ -644,7 +644,7 @@ describe('seed lots and planter setup', () => {
 
 // @lat: [[unit-engine#Engine unit tests#final planting, contracts, replant and malting]]
 describe('final planting, contracts, replant and malting', () => {
-  test('late planting is committable but uninsured; override restores coverage', async () => {
+  test('late planting is committable but uninsured; a caller override cannot restore coverage', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-a-final' });
     const base = run.state.fields[0];
@@ -653,6 +653,7 @@ describe('final planting, contracts, replant and malting', () => {
     if (finalDay === undefined) throw new Error('no final date for corn');
     const lateJanDay = finalDay + 10;
     expect(isPastFinalPlanting('corn', lateJanDay)).toBe(true);
+    expect(finalPlantingCoverage('corn', lateJanDay)).toBe('void_uninsured');
     const lateClock = {
       ...run.state.clock,
       day: runDayFromJanDayOfYear(lateJanDay),
@@ -675,7 +676,7 @@ describe('final planting, contracts, replant and malting', () => {
     const coveredYield =
       overridden.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
     expect(lateYield).toBeGreaterThan(0);
-    expect(coveredYield).toBeGreaterThan(lateYield);
+    expect(coveredYield).toBe(lateYield);
     expect(CONTRACT_GATED_CROPS.has('sugar_beet')).toBe(true);
   });
 
@@ -1178,13 +1179,12 @@ describe('contract fallback and final-planting void', () => {
     );
   });
 
-  test('post-deadline planting without override voids coverage at 0.7x', async () => {
+  test('post-deadline planting voids coverage at 0.7x with no override', async () => {
     const finalDay = FINAL_PLANTING_DAYS['corn'];
     if (finalDay === undefined) throw new Error('no final date for corn');
     const lateJanDay = finalDay + 10;
     expect(FINAL_PLANTING_VOID_FACTOR).toBe(0.7);
     expect(finalPlantingCoverage('corn', lateJanDay)).toBe('void_uninsured');
-    expect(finalPlantingCoverage('corn', lateJanDay, true)).toBe('covered');
     expect(finalPlantingCoverage('corn', finalDay)).toBe('covered');
     const catalogBundle = await loadCatalogBundle();
     const run = await createRun({ seed: 'chunk-a-final-pin' });
@@ -1200,19 +1200,8 @@ describe('contract fallback and final-planting void', () => {
       catalogBundle.crops,
       lateClock,
     );
-    const covered = applyCropWorkOrderCompletion(
-      { ...run.state, clock: lateClock },
-      plantOrder(base, 'corn', 33500 * base.acres, 'seeds/ac', {
-        finalPlantingOverride: true,
-      }),
-      catalogBundle.crops,
-      lateClock,
-    );
     const lateYield = late.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
-    const coveredYield =
-      covered.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
     expect(lateYield).toBeGreaterThan(0);
-    expect(coveredYield).toBeGreaterThan(lateYield);
   });
 });
 

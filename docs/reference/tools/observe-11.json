@@ -1,0 +1,654 @@
+[
+  {
+    "name": "submit_forecast",
+    "description": "Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subjectId naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.",
+    "domain": "observe",
+    "action": "submit_forecast",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "submit_forecastInput",
+      "description": "Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subjectId naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "day": {
+          "type": "number"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "forecastMaxTempCAtFlowering": {
+          "type": "number"
+        },
+        "forecastValue": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "horizon_days": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "maxRatio": {
+          "type": "number"
+        },
+        "max_pairs": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "p10": {
+          "type": "number"
+        },
+        "p90": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "precipMm": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "price_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rainMmLast48h": {
+          "type": "number"
+        },
+        "rainNextTicks": {
+          "type": "number"
+        },
+        "rain_mm_last_48h": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "springPrecipMm": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "subjectId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "tMaxC": {
+          "type": "number"
+        },
+        "tMinC": {
+          "type": "number"
+        },
+        "targetYearIndex": {
+          "type": "number"
+        },
+        "target_day": {
+          "type": "number"
+        },
+        "target_year": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "unitStructure": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "units": {
+          "type": "number"
+        },
+        "value": {
+          "type": "number"
+        },
+        "variable": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "submit_forecastOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_forecast_calibration",
+    "description": "Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against recorded market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and interval coverage.",
+    "domain": "observe",
+    "action": "get_forecast_calibration",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_forecast_calibrationInput",
+      "description": "Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against recorded market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and interval coverage.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "includeErrors": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_forecast_calibrationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "attend_event",
+    "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the published error band of advice from the matching advice source kinds (e.g. extension/agronomist); it does not change field risk rates or settlement prices.",
+    "domain": "observe",
+    "action": "attend_event",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "attend_eventInput",
+      "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the published error band of advice from the matching advice source kinds (e.g. extension/agronomist); it does not change field risk rates or settlement prices.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "event": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "event_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "eventId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "eventId"
+              ]
+            },
+            {
+              "properties": {
+                "event": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event"
+              ]
+            },
+            {
+              "properties": {
+                "event_id": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "event_id"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "attend_eventOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_value_of_information",
+    "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration, plus published costs and enabling tools per row. Also names the concrete decision consumers (sell_spot signalRef, plant_field useTrialRecommendation) and the bounded expected-return delta of the freshest price signal. This is descriptive only: it never settles a sale or work order.",
+    "domain": "observe",
+    "action": "get_value_of_information",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_value_of_informationInput",
+      "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration, plus published costs and enabling tools per row. Also names the concrete decision consumers (sell_spot signalRef, plant_field useTrialRecommendation) and the bounded expected-return delta of the freshest price signal. This is descriptive only: it never settles a sale or work order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_value_of_informationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

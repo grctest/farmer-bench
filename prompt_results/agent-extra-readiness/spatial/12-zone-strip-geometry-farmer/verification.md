@@ -91,3 +91,34 @@ settlement. The caveats are observability before the first tick (F-01), the
 stale standard/grid contract and failing wiring tests (F-02), a dead
 `headlandAcres` helper (F-03), a narrow cache-key gap (F-04), missing tool
 documentation (F-05), and thin committed year-scale geometry evidence (F-06).
+
+## Post-fix verification (2027-01-01)
+
+The audit-time probes above are unchanged. Post-fix outputs were written beside
+them as `probes/probe-01..05-*.seed1.after-fix.out`.
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write src/farmbench/tools/registry/grid.ts src/farmbench/engine/spatial/grid-tick.ts src/farmbench/engine/field-zones.ts src/farmbench/cli/commands/smoke.ts src/farmbench/cli.ts` | pass (after import/format fixes) |
+| `bun test tests/unit/engine/zone-strip-geometry-observability.test.ts` | **13 pass, 0 fail** (new regression file: pre-tick strips, headlandRows/Acres, largest-remainder tie-break/property, zero-row neutrality, `zoneIndexCache` invalidation, `describeFieldZones` headland, `gridEvidenceSummary` strips, observation strips) |
+| `bun test tests/unit/engine/field-zones.test.ts tests/unit/engine/zone-rollup-readiness.test.ts` | **12 pass, 0 fail** |
+| `bun test tests/unit/engine/crop-zones.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | **20 pass, 0 fail** (134.67 s; the four audit-time failures are gone: the standard gate cases were replaced by single-realism gate tests and the day-1 fixtures now run at day 150) |
+| `bun test tests/unit/engine/lod-delta-farmer.test.ts` | **12 pass, 0 fail** (includes "get_grid_status publishes an LOD preview before the first tick") |
+| `bun test tests/unit/cli.test.ts` | smoke test case passes; one **pre-existing environment failure**: `run` no-op driver test hits `EROFS: read-only file system, mkdir '/home/opencode/.local/share/farmbench'` (unrelated to this change) |
+| `bun src/farmbench/cli.ts smoke --seed 1 --zones '[{"id":"Z-01","acres":28},{"id":"Z-02","acres":12}]'` | pass: `kind: "zones_smoke"`, pre-tick strips `566/243`, `qDayByZone` written; plain `smoke --seed 1` still returns `m0_noop_clock_smoke` |
+| `bun <report>/probes/probe-01..05-*.seed1.ts` | all exit 0; probe-01 now shows `liveGridIsNull: false` and strips before the tick; probe-04 shows `observation.mentionsStrips: true` |
+| `lat check` | exits 1 on 308 pre-existing repo errors; grep of the report for the edited sections (`tool-plumbing.md` live grid summary, `spatial-realism.md`, `unit-engine.md` §B gate) produced no new errors |
+| scoped `tsc --noEmit -p tsconfig.zonestrip-check.json` | **environment-limited**: timed out at 240 s (full dependency graph pulled in); no type errors were emitted before the timeout. Temporary config removed. |
+
+### Blocked item
+
+- **F-06 committed year-scale artifact**: `bun run reference:year` runs three
+  365-day scripted years (and the bench year is a 1,460-tick run); both are
+  prohibited/impractical in this pass (task instruction: no 365-day sweeps or
+  golden/reference regeneration). The generator support is implemented and
+  tested (`gridEvidenceSummary` now includes `strips` and the artifact schema
+  accepts it), while `docs/reference/scripted-year-baseline.json` and
+  `realism/bench/bench.json` stay untouched and
+  `probes/probe-04-live-caller-and-evidence.seed1.after-fix.out` records their
+  missing `qDay`/strip fields.

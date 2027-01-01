@@ -2,8 +2,11 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 
 import { milkSccDiscountFactor } from './dairy-operations.ts';
+import {
+  HEAT_BANDS,
+  HEAT_REFERENCE_HUMIDITY_PCT,
+} from './livestock-constants.ts';
 import { WOOL_LB_PER_SHEEP_SHEARING } from './livestock-husbandry.ts';
-import { HEAT_BANDS } from './livestock-ration.ts';
 import { HEAT_STRESS_TEMP_C } from './safety-system.ts';
 import type { NoticeState } from './state/types.ts';
 
@@ -112,7 +115,10 @@ export interface FeedHazardLotNotice {
 
 /**
  * First-night notice behind the hazard-lot downgrade: returns the postable
- * notice, or null when calm, already warned, or not night.
+ * notice, or null when calm, already warned, or not night. When the tick
+ * supplies an explicit trigger (damp, spoiled, wet-held, copper-flagged or
+ * ingredient hazard) it is used verbatim; otherwise the ingredient lookup is
+ * consulted.
  */
 export function feedHazardLotNotice(input: {
   readonly herdId: string;
@@ -125,9 +131,11 @@ export function feedHazardLotNotice(input: {
   };
   readonly night: boolean;
   readonly alreadyPosted: boolean;
+  readonly trigger?: FeedHazardTrigger;
 }): NoticeState | null {
   if (!input.night || input.alreadyPosted) return null;
-  const trigger = feedHazardTrigger(input.ingredient, input.amountKgPerHead);
+  const trigger =
+    input.trigger ?? feedHazardTrigger(input.ingredient, input.amountKgPerHead);
   if (!trigger.triggered) return null;
   return {
     id: uniqueNoticeId(
@@ -202,75 +210,142 @@ export function mineralDeficiency(
   };
 }
 
-/** Feed hazard: identifies problematic ingredients or amounts. */
+/** One per-tick kg/head hazard profile: a catalog feed SKU or legacy ingredient. */
+export interface FeedHazardProfile {
+  readonly maxKgPerHead: number;
+  readonly risk: 'low' | 'medium' | 'high';
+  readonly note: string;
+}
+
+/**
+ * Catalog-keyed feed-hazard table. Keys are the shipped feed product ids from
+ * `catalog/data/products/feed.json` so the live tick and the feed handler
+ * agree on real inventory lots; the legacy free-text ingredient names remain
+ * accepted for direct callers and older reports. Thresholds are kg/head per
+ * tick and sit above the catalog daily need of the species that normally eats
+ * the SKU, so a clean lot at a normal dose stays calm.
+ */
+export const FEED_HAZARD_PROFILES: Readonly<Record<string, FeedHazardProfile>> =
+  {
+    hay: {
+      maxKgPerHead: 10,
+      risk: 'high',
+      note: 'nitrate-rich forage: test nitrate < 0.5% and limit the dose',
+    },
+    silage: {
+      maxKgPerHead: 10,
+      risk: 'medium',
+      note: 'silage: check fermentation and mold at high intake',
+    },
+    'cattle-grain': {
+      maxKgPerHead: 4,
+      risk: 'high',
+      note: 'mold-prone grain: test for mycotoxins and limit the dose',
+    },
+    'tmr-ration': {
+      maxKgPerHead: 10,
+      risk: 'medium',
+      note: 'mixed TMR: check for heating and mold at high intake',
+    },
+    'soy-meal': {
+      maxKgPerHead: 2,
+      risk: 'medium',
+      note: 'soy meal: limit high-dose protein and mold residual',
+    },
+    'fodder-roots': {
+      maxKgPerHead: 2,
+      risk: 'medium',
+      note: 'fodder roots: limit high-dose nitrate and soil contamination',
+    },
+    'layer-ration': {
+      maxKgPerHead: 0.5,
+      risk: 'medium',
+      note: 'layer ration: check for mold at high dose',
+    },
+    'broiler-starter': {
+      maxKgPerHead: 0.2,
+      risk: 'medium',
+      note: 'broiler starter: check for mold at high dose',
+    },
+    'broiler-grower': {
+      maxKgPerHead: 0.2,
+      risk: 'medium',
+      note: 'broiler grower: check for mold at high dose',
+    },
+    'broiler-finisher': {
+      maxKgPerHead: 0.2,
+      risk: 'medium',
+      note: 'broiler finisher: check for mold at high dose',
+    },
+    'nitrate-rich forage': {
+      maxKgPerHead: 50,
+      risk: 'high',
+      note: 'Ensure nitrate test < 0.5%',
+    },
+    'moldy grain': {
+      maxKgPerHead: 5,
+      risk: 'high',
+      note: 'Discard if visible mold or musty smell',
+    },
+    'whole cottonseed': {
+      maxKgPerHead: 0.5,
+      risk: 'medium',
+      note: 'Limit to 0.5 kg/head/day',
+    },
+    urea: {
+      maxKgPerHead: 0.1,
+      risk: 'high',
+      note: 'Never exceed 0.1 kg/head/day without vet supervision',
+    },
+  };
+
+/** Feed hazard: identifies problematic catalog SKUs or ingredients by dose. */
 export function feedHazard(
   ingredient: string,
   amountKg: number,
 ): { hazardous: boolean; risk: 'low' | 'medium' | 'high'; note: string } {
-  const hazards: readonly {
-    readonly ing: string;
-    readonly maxKg: number;
-    readonly riskLvl: 'low' | 'medium' | 'high';
-    readonly note: string;
-  }[] = [
-    {
-      ing: 'nitrate-rich forage',
-      maxKg: 50,
-      riskLvl: 'high',
-      note: 'Ensure nitrate test < 0.5%',
-    },
-    {
-      ing: 'moldy grain',
-      maxKg: 5,
-      riskLvl: 'high',
-      note: 'Discard if visible mold or musty smell',
-    },
-    {
-      ing: 'whole cottonseed',
-      maxKg: 0.5,
-      riskLvl: 'medium',
-      note: 'Limit to 0.5 kg/head/day',
-    },
-    {
-      ing: 'urea',
-      maxKg: 0.1,
-      riskLvl: 'high',
-      note: 'Never exceed 0.1 kg/head/day without vet supervision',
-    },
-  ];
-  for (const h of hazards) {
-    if (h.ing === ingredient) {
-      if (amountKg > h.maxKg)
-        return { hazardous: true, risk: h.riskLvl, note: h.note };
-      return {
-        hazardous: false,
-        risk: 'low',
-        note: 'Amount within safe limits',
-      };
-    }
+  const profile = FEED_HAZARD_PROFILES[ingredient];
+  if (profile === undefined) {
+    return { hazardous: false, risk: 'low', note: 'Unknown ingredient' };
   }
-  return { hazardous: false, risk: 'low', note: 'Unknown ingredient' };
+  if (amountKg > profile.maxKgPerHead) {
+    return { hazardous: true, risk: profile.risk, note: profile.note };
+  }
+  return {
+    hazardous: false,
+    risk: 'low',
+    note: 'Amount within safe limits',
+  };
 }
 
-/** Danger threshold for the temperature-humidity index (≈32 C at 50% RH). */
+/**
+ * Legacy fixed THI reference (≈32 C at 50% RH). No heat decision reads this
+ * value any more: `heatStressDanger` and `stressIsDangerous(..., 'heat', rh)`
+ * share the humidity-aware threshold. Kept exported for API compatibility.
+ */
 export const HEAT_DANGER_THI = HEAT_BANDS.heatDangerThi;
 /** Danger threshold for wind chill in C (NWS hypothermia onset band). */
 export const COLD_DANGER_WINDCHILL_C = -12;
 /** Wind speed (m/s) below which wind chill equals the air temperature. */
 const CALM_WIND_MPS = 1.34;
+/** Tool call published alongside a thermal danger flag. */
+export const THERMAL_ENABLING_TOOL = 'manage_livestock action:shelter';
 
 // @lat: [[api-barrels#API barrels#Engine facets]]
 /**
  * Temperature-humidity index (NWS, returned in Fahrenheit-equivalent units)
- * from air temperature C and relative humidity percent. The published
- * HEAT_DANGER_THI threshold aligns this with the live >=32 C health band at
- * moderate humidity, so a warning and the loss it predicts cannot disagree.
+ * from air temperature C and relative humidity percent. The threshold is
+ * derived from the live >=32 C health band at the day's humidity, so a
+ * warning and the loss it predicts cannot disagree.
  */
 export function heatStressIndex(tempC: number, rhPct: number): number {
+  return Math.round(rawHeatStressIndex(tempC, rhPct));
+}
+
+function rawHeatStressIndex(tempC: number, rhPct: number): number {
   const humidity = Math.max(0, Math.min(100, rhPct));
   const tempF = (9 / 5) * tempC + 32;
-  const thi = tempF - 0.55 * (1 - humidity / 100) * (tempF - 58.34);
-  return Math.round(thi);
+  return tempF - 0.55 * (1 - humidity / 100) * (tempF - 58.34);
 }
 
 /** THI value representing the live heat-stress temperature at this humidity. */
@@ -278,9 +353,16 @@ export function heatStressThresholdForHumidity(rhPct: number): number {
   return heatStressIndex(HEAT_STRESS_TEMP_C, rhPct);
 }
 
-/** Heat warning on the same temperature band that drives the tick penalty. */
+/**
+ * Heat warning on the same temperature band that drives the tick penalty.
+ * Evaluated on the unrounded index so integer rounding cannot trip the
+ * warning a fraction below the tick's 32 C band.
+ */
 export function heatStressDanger(tMaxC: number, rhPct: number): boolean {
-  return heatStressIndex(tMaxC, rhPct) >= heatStressThresholdForHumidity(rhPct);
+  return (
+    rawHeatStressIndex(tMaxC, rhPct) >=
+    rawHeatStressIndex(HEAT_STRESS_TEMP_C, rhPct)
+  );
 }
 
 /**
@@ -297,12 +379,29 @@ export function coldStressIndex(tempC: number, windMps: number): number {
   );
 }
 
-/** Returns true when heat/cold stress exceeds the published danger threshold. */
+/**
+ * Returns true when heat/cold stress exceeds the published danger threshold.
+ * A `'heat'` call takes the day's humidity so it compares against the same
+ * humidity-aware threshold as `heatStressDanger`; omitting it falls back to
+ * the standard 50% RH reference used by the legacy HEAT_DANGER_THI note.
+ */
+export function stressIsDangerous(index: number, kind: 'cold'): boolean;
+export function stressIsDangerous(
+  index: number,
+  kind: 'heat',
+  rhPct: number,
+): boolean;
 export function stressIsDangerous(
   index: number,
   kind: 'heat' | 'cold',
+  rhPct?: number,
 ): boolean {
-  if (kind === 'heat') return index >= HEAT_DANGER_THI;
+  if (kind === 'heat') {
+    return (
+      index >=
+      heatStressThresholdForHumidity(rhPct ?? HEAT_REFERENCE_HUMIDITY_PCT)
+    );
+  }
   return index <= COLD_DANGER_WINDCHILL_C;
 }
 
@@ -465,6 +564,74 @@ export function enterpriseDailyOutput(
     unit: 'live_sale_only',
     unitsPerDay: 0,
     note: 'meat enterprise realises value at live sale, priced via cull',
+  };
+}
+
+/** Inputs for the published broiler list-price batch benchmark. */
+export interface BroilerBatchBenchmarkInputs {
+  readonly chickCentsPerHead: number;
+  readonly starterCentsPerKg: number;
+  readonly growerCentsPerKg: number;
+  readonly finisherCentsPerKg: number;
+  readonly dailyFeedKgPerHead: number;
+  readonly growoutDays: number;
+  readonly marketWeightKg: number;
+  readonly dressingShare: number;
+  readonly meatCentsPerLb: number;
+  readonly manureHandlingCentsPerHeadDay: number;
+  readonly welfareMultiplier?: number;
+}
+
+/** Structured per-head broiler margin benchmark exchanged between callers. */
+export interface BroilerBatchBenchmark {
+  readonly feedCentsPerHead: number;
+  readonly costCentsPerHead: number;
+  readonly revenueCentsPerHead: number;
+  readonly grossMarginCentsPerHead: number;
+  readonly note: string;
+}
+
+const LB_PER_KG = 2.2046226218;
+
+/**
+ * Deterministic list-price margin benchmark for one broiler batch: chick cost
+ * plus the phase ration (0–21/22–42/43+ days, matching `BROILER_PHASES`) plus
+ * manure handling against the dressed meat revenue at market weight. At the
+ * provisional catalog anchors (400 c chick, 55/50/45 c/kg feed, 130 c/lb meat,
+ * 1 c/head/day handling) the result is a small negative gross margin before
+ * water, bedding, vet and chores — recorded rather than hidden.
+ */
+export function broilerBatchBenchmark(
+  input: BroilerBatchBenchmarkInputs,
+): BroilerBatchBenchmark {
+  const growoutDays = Math.max(0, Math.floor(input.growoutDays));
+  const starterDays = Math.min(21, growoutDays);
+  const growerDays = Math.min(21, Math.max(0, growoutDays - 21));
+  const finisherDays = Math.max(0, growoutDays - 42);
+  const feedKgPerHead = input.dailyFeedKgPerHead * growoutDays;
+  const feedCentsPerHead = Math.round(
+    input.dailyFeedKgPerHead *
+      (starterDays * input.starterCentsPerKg +
+        growerDays * input.growerCentsPerKg +
+        finisherDays * input.finisherCentsPerKg),
+  );
+  const handlingCentsPerHead =
+    input.manureHandlingCentsPerHeadDay * growoutDays;
+  const costCentsPerHead =
+    Math.round(input.chickCentsPerHead) +
+    feedCentsPerHead +
+    handlingCentsPerHead;
+  const carcassLb = input.marketWeightKg * input.dressingShare * LB_PER_KG;
+  const revenueCentsPerHead = Math.round(
+    carcassLb * input.meatCentsPerLb * (input.welfareMultiplier ?? 1),
+  );
+  const grossMarginCentsPerHead = revenueCentsPerHead - costCentsPerHead;
+  return {
+    feedCentsPerHead,
+    costCentsPerHead,
+    revenueCentsPerHead,
+    grossMarginCentsPerHead,
+    note: `${feedKgPerHead.toFixed(2)} kg feed/head over ${growoutDays} d at list rations vs ${carcassLb.toFixed(2)} lb dressed at ${input.meatCentsPerLb} c/lb`,
   };
 }
 

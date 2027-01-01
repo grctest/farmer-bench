@@ -81,3 +81,32 @@ was called.
 - Runtime probes executed: 8; all reproduced with fixed seeds.
 - No blocker to writing the report.
 
+## Implementation verification (2026-12-30)
+
+Targeted checks only (per operator directive; no full-suite, golden regeneration
+or repo-wide type/catalog checks).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/weather-damage-to-panels-farmer.test.ts` | 6 pass / 0 fail, 33 assertions — covers H1, H2, H3, H4, M1, M2, M3, M4, M5, M6, L1, L2, L3, L4 |
+| `bun test tests/unit/engine/enh-weather-calibration.test.ts` | 18 pass / 0 fail — existing hail-swath/agronomy invariants intact |
+| `bun test tests/unit/engine/w8-environmental-readiness.test.ts` | all W8 cases pass (weather wear, power outage, metered energy, storage/structure consequences) |
+| `bun test tests/unit/asset-fixes-infrastructure.test.ts` | 6 pass / 1 fail — the 1 failure is pre-existing `F-03 asset NAV basis is written down from persisted condition` (`infrastructureAssetNavCents`), unrelated to this change; F-02 storm replay test passes |
+| `bunx biome check <13 touched files>` | 0 errors (pre-existing warnings/info only) |
+
+Observed pre-existing failures not caused by this work (not chased):
+`asset-fixes-infrastructure` F-03, `enh-slice-14b` bearing strawberry block
+nextTool, and `event-cycle-integration` expecting a `power_outage` incident for
+a derecho (the existing event mapper emits `wind`).
+
+### New regression coverage
+
+`tests/unit/engine/weather-damage-to-panels-farmer.test.ts`:
+1. Hail swath reaches the field energy installation, not fieldless yard structures.
+2. Armed catalog events apply structural damage once on their active tick.
+3. Fire burns one target structure without the generic storm double hit.
+4. `get_extreme_outlook` resolves catalog aliases, reports the catalog rate, and rejects unknown ids (`UNKNOWN_ID` raw → `NOT_FOUND` envelope).
+5. Storm-damaged structures are directly repairable and can be hardened.
+6. `get_structure_status` filter, `get_field_status` energy block and observation `capacityFactor`.
+
+

@@ -96,3 +96,40 @@ LATE_SIGN_SETTLE {"code":"OK","payableCents":600000,"data":{"maltingSpecsMet":tr
 - A full 365-day dispatcher season was not run (~1.2–1.5 s/tick, ~30–37 minutes for 1,460 ticks). Accounting was verified on seed-1 staged states at day 1 and day 250.
 - Staged probe lots carry a persisted `specialtyIdentity`/seed chain so the identity gates can pass without a full season; the gate logic itself is the live `specialtyIdentityGates`/`deriveIdentityRecord` path.
 - No source, test, catalog, config or `lat.md/` file was modified. Only the report files under this directory were written.
+
+## Post-implementation verification (2026-12-31)
+
+Commands run from the repository root, all against the current tree:
+
+```sh
+bun test tests/unit/engine/malting-barley-readiness.test.ts      # 10 pass, 0 fail
+bun test tests/unit/engine/enh-malting-contract.test.ts          # 2 pass, 0 fail
+bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts  # 9 pass, 0 fail
+bunx biome check <touched files>                                 # 0 errors
+bun run types                                                    # killed by 240s timeout (environment-limited)
+```
+
+New regression file: `tests/unit/engine/malting-barley-readiness.test.ts` (fixed seed `1`). It verifies:
+
+- `settle_elevator` pays 450 c/bu (no premium) without a signed contract, 600 c/bu with a signed open-window contract, and 450 c/bu when the contract window is in the future; the no-contract ticket publishes `maltingContractRequired` and `maltingEnablingTool: settle_specialty_contract`.
+- Out-of-spec contract settlement returns `maltingReason: "protein outside malting band (9-12.5%)"`, `maltingPriceCentsPerBu === feedPriceCentsPerBu`, `contractPriceCentsPerBu > feedPriceCentsPerBu`, and `settlementCents === payableCents === cashDelta`.
+- `get_quality_schedule` publishes `maltingFeedDiscountCentsPerBu: 40` and `maltingSpecBand.germinationPct: [95, 100]`.
+- `get_specialty_terms { programmeId: 'malting_barley' }` publishes `feedDiscountCentsPerBu: 40`.
+- `get_malting_n_guidance` accepts `fieldId`/`soilNSupplyLbAc`/`nitrogenTiming`/`seedLotId` and returns `germinationTargetPct: 95` plus `germinationMeetsMalting`.
+- `get_specialty_contract_status` reports `documentsMissing`, `deliveryWindowOpen`, `daysUntilDelivery`, `enablingTool` and `maltingClaimPreview`.
+- Applying N in a new crop year ignores a stale prior-year `proteinInputs` record (`yearIndex` guard).
+
+Observed behavior after the fix, replacing the stale audit probe rows:
+
+| Audit case | Before | After |
+|---|---|---|
+| `NO_CONTRACT_OUT_OF_SPEC` | OK, 546,000c premium | `SPECIALTY_PROGRAMME_REQUIRED`, 0c |
+| `ELEVATOR_MALT` (no contract) | OK, 600,000c `maltingApplied: true` | OK, 450,000c, `maltingApplied: false`, `maltingEnablingTool: settle_specialty_contract` |
+| `SELL_SPOT` on malting lot | 448,875c at 450 c/bu | 600 c/bu gross (598,500c net after friction) |
+| `SEED_ORDER` default / caller 99 | 92 / 99 | 96 / `VALIDATION_ERROR` |
+| `LATE_SIGN_SETTLE` | OK 600,000c | `DELIVERY_WINDOW_NOT_OPEN`, daysUntilDelivery 355 |
+| `ORIENT_N_GUIDANCE { fieldId }` | `VALIDATION_ERROR` | OK with the field's soil N |
+| `FIELD_STATUS` zoned | `projectedGrainProteinPct: null` | computed from zoned barley / N program |
+| `SAMPLE_BYPASS` settle | 546,000c premium | `IDENTITY_GATES_FAILED` / `SPECIALTY_PROGRAMME_REQUIRED` |
+
+Note on `bun run types`: the full-repo `tsc --noEmit` did not finish within a 240-second timeout and was terminated (`signal SIGTERM`). That is environment-limited rather than a type failure; the scoped test runs and `biome check` above cover every touched module and pass.

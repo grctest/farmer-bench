@@ -73,6 +73,14 @@ builds a cooler can never mint a bunch lot at all.
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Functional.** The ambient/no-cooler tier mints, stores, decays and sells flower lots;
+  `hold_flowers` persists `holdingMode`; cooler lots retain the cold-chain path; storage readout
+  reports the structure and holding gate.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **not functional for the persona** — frugal/no-cooler holding is unavailable; the loop

@@ -9,7 +9,7 @@
     "operatorId": null,
     "notices": [
       {
-        "id": "NOTICE-000001",
+        "id": "NOTICE-WORK_ORDER_COMPLETE-0-1",
         "code": "WORK_ORDER_COMPLETE"
       },
       {
@@ -31,6 +31,7 @@
   },
   "orientationAfterCompletion": {
     "terminalVisibleInObservation": false,
+    "recentlyCompletedVisibleInObservation": true,
     "terminalVisibleInGetWorkOrders": true,
     "observationWorkOrderCount": 0,
     "stateWorkOrderCount": 1

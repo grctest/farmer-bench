@@ -1,6 +1,9 @@
 # 04 — Drench decisions (`manage_herd_work action=drench`)
 
-**Stage status: Partially functional.** The drench path is registered, reachable
+**Post-remediation status (2026-12-31): Fully functional.** HWD-01, HWD-02 and
+HWD-04 are implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Partially functional.** The drench path is registered, reachable
 and executes a real, state-derived decision: derived FEC from persisted
 `parasiteProgramme` or a completed `fec` health task, `drenchEfficacy`, a
 compounding resistance accumulator, `recordTreatment` withdrawal ticks, product

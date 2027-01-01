@@ -100,12 +100,13 @@ describe('apiary desk', () => {
       onOpenAction: () => undefined,
     });
     const text = window.document.body.textContent ?? '';
-    expect(text).toContain('B-001');
+    expect(text).toContain('Hive 1');
+    expect(window.document.querySelector('[title="B-001"]')).not.toBeNull();
     expect(text).toContain('in bloom');
     expect(text).toContain('health 82%');
     expect(text).toContain('12.5 kg');
     expect(text).toContain('forage 65%');
-    expect(window.document.querySelectorAll('[role="tab"]').length).toBe(5);
+    expect(window.document.querySelectorAll('[role="tab"]').length).toBe(6);
     expect(window.document.querySelectorAll('button').length).toBeGreaterThan(
       0,
     );

@@ -4,7 +4,34 @@ Audit of the single livestock animal `swine` against
 `prompts/plan-prompt/animals-06-swine.md`, re-derived from current source on
 2026-12-28.
 
-## Overall verdict
+## Overall verdict (post-remediation, 2026-12-30)
+
+**Fully functional** — every defect flagged by the 2026-12-28 audit is
+implemented and verified by targeted tests in
+`tests/unit/entity-readiness/animals-swine.test.ts` (61 passing) and
+`tests/unit/entity-readiness/animals-swine-consequences.test.ts` (17 passing).
+
+- **Technical support: full.** Role-scoped swine baselines (`swine_nursery` /
+  `swine_finish` / `swine_sow`) are wired into the tick, `cohortStatus` and the
+  cull-product outlet. Facility design capacity is the density denominator for
+  the tick and `herdWelfare`, and `create_housing` prices the install. The
+  provider `buy_livestock` schema accepts the `swine_finish`/`pig`/`hog` aliases,
+  unknown `housingId` fails closed, swine have a forecast heat-window alert
+  naming airflow and water, an overweight/late hog takes a grade demerit and
+  the shared late-sale dock, `ventilation` and `move_herd` are bound care
+  chores, the growth curve honours the 7 kg weaning and 25 kg nursery
+  waypoints, and colostrum labels are species-neutral for swine.
+- **Economic viability: reconciled.** The catalog `swine` purchase contract is a
+  weaned feeder pig (5,000¢, 21 days, ~7 kg) whose grade-A 140 kg carcass gross
+  (≈17,132¢) exceeds acquisition; `sowCount > 0` is a separate mature
+  breeding-stock contract (30,000¢/head, ≥240 days, 135 kg) recovered through
+  the piglet stream (10 × 5,000¢ per litter). No 1.75× purchase-to-gross
+  inversion ships.
+- **Runtime:** targeted `bun test` regressions and `bunx biome check` were run
+  (see `verification.md`); a scoped `tsc` run was environment-limited. No
+  golden/reference regeneration was run.
+
+### Original audit verdict (2026-12-28, retained as evidence)
 
 **Partially functional** — the core swine loop is technically reachable and
 mostly consequential, but several advertised capabilities are unwired or

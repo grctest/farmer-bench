@@ -132,9 +132,15 @@ describe('v3 winterisation reachability', () => {
     expect(booked.state.fields[0]?.winterisedYearIndex).toBe(0);
     expect(booked.state.fields[0]?.winterisedDay).toBe(290);
     expect(booked.state.workOrders.at(-1)?.status).toBe('complete');
-    const after = runTick(booked.state, [createAgronomySystem(10)], {
-      seed: WINTERISE_SEED,
-    });
+    const after = runTick(
+      booked.state,
+      [createAgronomySystem(10)],
+      {
+        seed: WINTERISE_SEED,
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     expect(after.notices.some((notice) => notice.code === 'BURST_PIPE')).toBe(
       false,
     );
@@ -165,9 +171,15 @@ describe('v3 winterisation reachability', () => {
         },
       ],
     };
-    const after = runTick(burstState, [createAgronomySystem(10)], {
-      seed: WINTERISE_SEED,
-    });
+    const after = runTick(
+      burstState,
+      [createAgronomySystem(10)],
+      {
+        seed: WINTERISE_SEED,
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const notice = after.notices.find((entry) => entry.code === 'BURST_PIPE');
     expect(notice).toBeDefined();
     expect(notice?.enablingTool).toBe('repair_burst_pipe');
@@ -284,8 +296,8 @@ describe('v3 frost timing and survival', () => {
       clock: {
         yearIndex: 0,
         day: coldDay,
-        phase: 'morning',
-        ticks: (coldDay - 1) * 4,
+        phase: 'night',
+        ticks: (coldDay - 1) * 4 + 3,
       },
       fields: [{ ...field, cropStand: stand }],
     };
@@ -307,12 +319,24 @@ describe('v3 frost timing and survival', () => {
     });
     const local = fieldWeather(climate, FROST_SEED, field.id, coldDay);
     expect(local.tMinC).toBeLessThan(0);
-    const unguardedTick = runTick(base, [createAgronomySystem(10)], {
-      seed: FROST_SEED,
-    });
-    const guardedTick = runTick(guarded, [createAgronomySystem(10)], {
-      seed: FROST_SEED,
-    });
+    const unguardedTick = runTick(
+      base,
+      [createAgronomySystem(10)],
+      {
+        seed: FROST_SEED,
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
+    const guardedTick = runTick(
+      guarded,
+      [createAgronomySystem(10)],
+      {
+        seed: FROST_SEED,
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     expect(unguardedTick.fields[0]?.cropStand?.stage).toBe('failed');
     expect(guardedTick.fields[0]?.cropStand?.stage).not.toBe('failed');
   });
@@ -391,7 +415,7 @@ describe('v3 ET-deficit yield wiring', () => {
   test('crop and stage map onto the Ky table', () => {
     expect(waterStressCropIdFor('corn_early')).toBe('corn');
     expect(waterStressCropIdFor('winter_wheat')).toBe('small_grain');
-    expect(waterStressCropIdFor('canola')).toBeUndefined();
+    expect(waterStressCropIdFor('canola')).toBe('canola');
     expect(waterStressStageFor('corn', 'flowering')).toBe('VT_R1');
     expect(waterStressStageFor('soybean', 'grain_fill')).toBe('R3_R5');
     expect(waterStressStageFor('potato', 'vegetative')).toBeUndefined();
@@ -426,12 +450,12 @@ describe('v3 fertigation atomicity', () => {
     const result = await invokeTool(session, 'schedule_fertigation', {
       fieldId,
       mm: 5,
-      productId: 'fertilizer-not-delivered',
+      productId: 'fertilizer-n',
       rateLbPerAcre: 40,
     });
     expect(result.code).toBe('INSUFFICIENT_INVENTORY');
-    const data = result.data as { order_input?: string };
-    expect(data.order_input).toBe('fertilizer-not-delivered');
+    const data = result.data as { productId?: string };
+    expect(data.productId).toBe('fertilizer-n');
     expect(session.run.state.workOrders).toHaveLength(before);
   });
 });

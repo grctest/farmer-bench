@@ -65,3 +65,30 @@ checked to verify the live wiring described in the prompt's implementation notes
 - lat.md references unresolved: 0
 - Runtime probes executed: 5 scripts, 5 output files
 - Source, catalog, config, test or `lat.md` files modified: 0
+
+## Implementation verification (2026-12-30)
+
+Targeted commands only, per operator speed directive (no full suite, no golden
+regeneration, no repo-wide type/catalog checks):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/yard-runoff-ditch-contamination.test.ts` | 3 pass, 0 fail — orientation readout, wet uncontained routing + violation/complaint/NAV/sediment, dry no-route, contained no-route, `contain_spill` unrelated id `NOT_FOUND` |
+| `bun test tests/unit/engine/manure-water-setbacks.test.ts -t "yard runoff"` | 1 pass, 0 fail |
+| `bun test tests/unit/w3-land-water.test.ts -t "night effects"` | 1 pass, 0 fail |
+| `bunx biome check` on all touched source/test files | clean for touched code (1 pre-existing `noShadow` warning in `automation.ts:949`) |
+
+Observed live-path evidence from the targeted test:
+- Seed 1 night 151: `YARD_RUNOFF_TO_DITCH` notice emitted with
+  `enablingTool: 'set_yard_containment'`, one `yard_runoff` violation, a
+  `COMPLAINT_RUNOFF` complaint record, `lastContaminationRisk > 0`,
+  `lastSedimentLossKgHa > 0`, and NAV decreased.
+- `set_yard_containment({ contained: true })` returned `OK`, charged the
+  containment install cost, and a subsequent wet night emitted 0 yard-runoff
+  notices and 0 violations.
+- `contain_spill` with an unrelated id returns `NOT_FOUND` (`UNKNOWN_ID`),
+  confirming the remapped enabling tool is required.
+
+Not run (intentional): full test suite, golden/`golden:update`, repo-wide
+types/catalog/api checks. Canonical golden changes from the new default
+uncontained yard state are therefore not regenerated.

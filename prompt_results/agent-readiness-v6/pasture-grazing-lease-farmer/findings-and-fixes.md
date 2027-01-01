@@ -185,3 +185,38 @@ Every Night, `livestock.ts` regrows any field with `pastureAcres > 0`. `advanceH
 - `allocateSequentialShares` is a compatibility alias for `allocateProportionalShares` and has no live caller other than the alias itself; this is not a core loop blocker.
 - `manureHandlingEconomics` is owned by `src/farmbench/engine/grazing.ts`, not `housing-grazing.ts`, and is used by the livestock registry.
 
+
+---
+
+## Implementation status
+
+Re-verified and remediated on 2026-12-31. All findings are implemented and covered by the regression suite `tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts` unless noted.
+
+| Id | Severity | Status | Files / symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/engine/livestock-tick-helpers.ts#pastureIntake` | `agent-readiness-v6-pasture-grazing-lease.test.ts` F1 test (`18 pass`) | Multi-field intake now debits every eligible field proportionally to its standing grazeable forage instead of stopping at the first satisfying field; single-field results unchanged. |
+| F2 | Medium | Implemented and verified (source already satisfied) | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`lease_pasture`) | `enh-slice-16.test.ts`, `enh-slice-16b.test.ts`, `flex-crop-share-remediation.test.ts -t FL-6`, new F2 test | Bound-field acreage override and rate clamping are reported in `ignoredArgs`; over-capacity bound acres still return `CAPACITY_EXCEEDED`. |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/housing.ts` (`invokeRemovePaddock`, `remove_paddock`), `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` | new F3 test: cap, occupied refusal, release then replacement | Added public `remove_paddock`; occupied paddocks refuse with `PRECONDITION_FAILED` and no mutation. |
+| F4 | **Critical** | Implemented and verified | `src/farmbench/tools/registry/housing.ts` (`establish_paddock` explicit `inputSchema`), `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` | new F4 test: exported schema has `acres`/`residualCm`; dispatcher call with `{acres:10}` succeeds; missing acres returns `VALIDATION_ERROR` | Provider schema now exposes `acres`, `residualCm`, `forageKgHa` and both id spellings. |
+| F5 | High | Implemented and verified (source already satisfied) | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`terminate_lease`) | new F5 test: terminating a grazing lease retires the field and a later `assign_pasture` returns `NOT_FOUND` | Terminating a grazing lease removes its pasture field; unrelated leases retained. |
+| F6 | High | Implemented and verified | `src/farmbench/tools/registry/housing.ts` (`fence_check` explicit `inputSchema`), `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS`; live writer `src/farmbench/engine/grazing.ts#advancePaddocksNight` (`PADDOCK_FENCE_BREAK_WIND_MS`) | new F6 tests: storm breaks fence; `fence_check {repair:true}` debits 1,500c and unblocks rotation | Schema exposes `repair`/`fix`; severe-wind Night breaks fences and the public repair path charges 1,500c. |
+| F7 | High | Implemented and verified (source already satisfied) | `src/farmbench/tools/registry/housing.ts#invokeGrazePaddock`, `src/farmbench/engine/grazing.ts#checkPaddockAccess` | new F7 tests: stay succeeds next day; vacated paddock still refuses `PASTURE_REST_REQUIRED` | In-paddock stay gates fence/water only; 21-day rest still gates re-entry. |
+| F8 | High | Implemented and verified (source already satisfied) | `src/farmbench/engine/water-operations.ts#effectiveWaterHeated`/`stockWaterHeated`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | new F8 test: a heated paddock heats only its standing herd | The live tick and rotation gate share one per-herd/paddock heating authority. |
+| F9 | High | Implemented and verified (source already satisfied) | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`, `src/farmbench/engine/livestock-tick-helpers.ts#paddockPastureIntake` | new F9 test: paddock herd leaves field pasture untouched and debits only its paddock | A herd with `paddockId` draws only that paddock; field pasture remains for non-paddock grazers. |
+| F10 | High | Implemented and verified | `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`lease_pasture`) | new F10 test: unknown field returns `NOT_FOUND` (canonical `UNKNOWN_ID`) with no field/lease/rent mutation | A requested but missing field id is refused instead of materializing a new field. |
+| F11 | Medium | Implemented and verified | `src/farmbench/engine/housing.ts#validatePastureAssignment` | new F11 test: failed grain bin allows assignment; failed fence returns `PASTURE_ASSET_FAILED` | Pasture assignment only treats failed `fence`/`gate` assets as blocking. |
+| F12 | Medium | Implemented and verified (source already satisfied) | `src/farmbench/tools/registry/housing.ts#invokeRotatePasture` | new F12 test: vacated paddock keeps `restDays`/forage until Night; `housing.test.ts` passes | Rotation gives no instant 7-day rest; only `advancePaddocksNight` accrues rest. |
+| F13 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#derivedForField` (`get_field_status`) | new F13 test: field row exposes `pastureAcres`, `grazingReserve`, `stocking`, `graze` | Pasture/paddock/stocking summary is published on `get_field_status`; crop-only rows without pasture keep their prior shape. |
+| F14 | Medium | Implemented and verified | `src/farmbench/engine/housing-grazing.ts#pastureGrazingGroups`, `src/farmbench/engine/observe-views.ts#pastureStockingReadouts`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | new F14 tests: two herds double shared density; confined herd excluded; `p2-environmental-observability.test.ts -t "publishes stocking density"` | Shared pasture/paddock acres are grouped and animal units aggregated across grazing herds. |
+| F15 | Low | Implemented and verified | `src/farmbench/engine/lease-engine.ts#acresPerAnimalUnitMonth`, `#clampAnimalUnitMonths`, `src/farmbench/tools/registry/leases.ts#leasesToolEntries` (`lease_pasture` explicit schema), `src/farmbench/engine/observe-views.ts` | new F15 test: beef 1.2355 ac/AUM, sheep 0.8237 ac/AUM, distinct rent, `get_lease_status` shows conversion; `v3-owned-fixes.test.ts`, `agent-readiness-wave-f.test.ts` updated | Per-AUM leases now convert AUM to acres at the species sustainable stocking rate and store `aumSpeciesId`/`acresPerAnimalUnitMonth`; whole-field acres are rounded up to integer field acres. The per-AUM rate band scales by the same beef-default footprint. |
+
+### Verification commands and results
+
+- `bun test tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts` — 18 pass / 0 fail.
+- `bun test tests/unit/engine/enh-slice-16.test.ts tests/unit/engine/housing.test.ts` — 23 pass / 0 fail.
+- `bun test tests/unit/engine/enh-slice-16b.test.ts` (paired run with p2 earlier) — all 13 passed.
+- `bun test tests/unit/p2-environmental-observability.test.ts -t "publishes stocking density"` — 1 pass.
+- `bun test tests/unit/engine/flex-crop-share-remediation.test.ts -t "FL-6"` — 1 pass.
+- `bunx biome check` on all touched source/test files — 0 errors, warnings only.
+- `lat check` — 285 pre-existing structural errors; no error introduced by the edited `lat.md/livestock-systems.md` paragraph.
+- Pre-existing unrelated test failures observed: `p2-environmental-observability` vernalization `qualityHistory` case and two `agent-readiness-wave-f` cases (zero per-acre lease validation and insurance indemnity).

@@ -4,6 +4,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
+  COMBINE_UNTUNED_ROTOR_LOSS_PCT,
   combineLossFromSettings,
   harvestToInventory,
   headerMismatchOutcome,
@@ -483,12 +484,18 @@ describe('F-10 lodging adds a bounded header loss', () => {
     const standing = combineLossFromSettings({});
     const lodged = combineLossFromSettings({ lodgingPct: 60 });
     expect(lodged.rotorLossPct).toBeGreaterThan(standing.rotorLossPct);
-    expect(lodged.rotorLossPct).toBeLessThanOrEqual(6);
+    expect(lodged.rotorLossPct).toBeLessThanOrEqual(
+      COMBINE_UNTUNED_ROTOR_LOSS_PCT + 6,
+    );
   });
 
-  test('negative: a standing, stone-free stand keeps the base loss', () => {
-    expect(combineLossFromSettings({ lodgingPct: 0 }).rotorLossPct).toBe(0);
-    expect(combineLossFromSettings({}).rotorLossPct).toBe(0);
+  test('negative: a standing, stone-free stand keeps the untuned base loss', () => {
+    expect(combineLossFromSettings({ lodgingPct: 0 }).rotorLossPct).toBe(
+      COMBINE_UNTUNED_ROTOR_LOSS_PCT,
+    );
+    expect(combineLossFromSettings({}).rotorLossPct).toBe(
+      COMBINE_UNTUNED_ROTOR_LOSS_PCT,
+    );
   });
 });
 

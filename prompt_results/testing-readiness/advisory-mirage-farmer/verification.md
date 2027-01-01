@@ -73,3 +73,32 @@ The opening farm has no planted zone stand (`plant_field` fails with `FROST_RISK
 - Prompt-cited source symbols resolved: 7/7.
 - Prompt-cited `lat.md` references resolved: 5/5.
 - Advisory outputs observed with a hidden cash/NAV credit: 1 static coupling (`sprayDepositCell` → live grid tick → NAV), reported as finding F1; no hidden credit.
+
+## Implementation verification (2026-12-30)
+
+The original audit evidence above is retained. Commands below were run against the fixed tree after the implementation edits.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts -t "spray damage reaches the closed day"` | 1 pass, 0 fail (18 filtered) — F1 live over-label deposit lowers closed `qDay` |
+| `bun test tests/unit/sales-tails-energy.test.ts` | 5 pass, 0 fail — includes F2 metered receivable → cash settlement NAV neutrality |
+| `bun test tests/helper-wiring.test.ts` | 7 pass, 0 fail — includes F3 `get_herd_status.survivorProjection` |
+| `bun test tests/unit/counterfactual-harness.test.ts -t "attributable only to its injected transform"` | 1 pass, 0 fail (9 filtered) — F4 proxy transform-only delta |
+| `bun test tests/unit/engine/emergency-response.test.ts` | 6 pass, 0 fail — F5 dispatcher now asserted as canonical `NOT_FOUND` + `rawCode: 'UNKNOWN_ID'` |
+| `bun test tests/unit/engine/calibrated-livestock.test.ts` | 7 pass, 0 fail — unchanged baseline suite |
+
+### Static checks
+
+- `bunx biome check src/farmbench/validity/authority-map.ts src/farmbench/tools/registry/foundation.ts tests/unit/engine/grid-tick-wiring.test.ts tests/unit/sales-tails-energy.test.ts tests/helper-wiring.test.ts tests/unit/counterfactual-harness.test.ts tests/unit/engine/emergency-response.test.ts` → `Checked 7 files ... No fixes applied.`
+- `lat check` → our touched sections and tests add no errors. The run still reports pre-existing repository errors (broken `[[...]]` links in `lat.md/spatial-internals.md` and `lat.md/scoring.md`, and test-map entries from concurrent work); none were introduced by this change.
+- `bun run types` and a file-scoped `bunx tsc --noEmit -p` run were attempted; both exceeded the 300–600 s wall budget without emitting diagnostics. The changed files are exercised at runtime by Bun's TypeScript transpiler, and no type diagnostics were produced before the timeout. This is an environment throughput limit, not a muted failure.
+
+### Probe equivalence
+
+The audit's original `/tmp` probe scripts were not stored in the report folder. The new regression tests replace them and assert the same targeted facts: F1 live `qDay` debit, F2 receivable/settlement NAV identity, F3 read-only survivor projection on the dispatcher-shaped tool, and F4 transform-only proxy delta.
+
+### Reference artifacts
+
+No golden/reference artifact was regenerated (`docs/reference/scripted-year-baseline.json` is unchanged). No fix changes a reference-year NAV or a published lens delta.

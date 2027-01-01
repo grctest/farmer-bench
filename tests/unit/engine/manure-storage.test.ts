@@ -19,6 +19,7 @@ import {
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import { assertManureStorageMassConservation } from '../../../src/farmbench/engine/state/manure-invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
@@ -143,6 +144,94 @@ describe('manure storage and valorization', () => {
       filled.notices.some((notice) => notice.code === 'MANURE_OVERFLOW'),
     ).toBe(true);
     expect(filled.finance.cashCents).toBeLessThan(state.finance.cashCents);
+  });
+
+  test('sustained overflow keeps charging an ongoing duty', async () => {
+    const state = registered(await base(), 1);
+    const storage = manureStorageFor(state);
+    const facility = storage?.facilities[0];
+    if (storage === undefined || facility === undefined) {
+      throw new TypeError('no facility');
+    }
+    const full: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        manureStorage: {
+          ...storage,
+          facilities: [{ ...facility, levelKg: 1 }],
+        },
+      },
+    };
+    const first = advanceManureStorageNight(full, full.clock, SEED);
+    const fed: FarmState = {
+      ...first,
+      livestock: first.livestock.map((item) => ({
+        ...item,
+        manureKg: (item.manureKg ?? 0) + 10,
+      })),
+    };
+    const second = advanceManureStorageNight(fed, fed.clock, SEED);
+    expect(second.finance.cashCents).toBeLessThan(first.finance.cashCents);
+    expect(
+      second.notices.filter((notice) => notice.code === 'MANURE_OVERFLOW'),
+    ).toHaveLength(1);
+  });
+
+  test('overflow notice names the enabling tool', async () => {
+    const state = registered(await base(), 1);
+    const storage = manureStorageFor(state);
+    const facility = storage?.facilities[0];
+    if (storage === undefined || facility === undefined) {
+      throw new TypeError('no facility');
+    }
+    const full: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        manureStorage: {
+          ...storage,
+          facilities: [{ ...facility, levelKg: 1 }],
+        },
+      },
+    };
+    const filled = advanceManureStorageNight(full, full.clock, SEED);
+    const notice = filled.notices.find(
+      (item) => item.code === 'MANURE_OVERFLOW',
+    );
+    expect(notice?.enablingTool).toBe('manage_manure');
+  });
+
+  test('mass conservation fails closed on missing ledger and sub-kg drift', async () => {
+    const state = registered(await base(), 100);
+    const storage = manureStorageFor(state);
+    const facility = storage?.facilities[0];
+    if (storage === undefined || facility === undefined) {
+      throw new TypeError('no facility');
+    }
+    const withStorage = (
+      levelDelta: number,
+      dropLedger: boolean,
+    ): FarmState => ({
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        manureStorage: {
+          ...storage,
+          facilities: [{ ...facility, levelKg: facility.levelKg + levelDelta }],
+          ...(dropLedger ? { massLedger: undefined } : {}),
+        },
+      },
+    });
+    expect(() =>
+      assertManureStorageMassConservation(withStorage(0, false)),
+    ).not.toThrow();
+    expect(() =>
+      assertManureStorageMassConservation(withStorage(0.5, false)),
+    ).toThrow('manure storage mass is not conserved');
+    expect(() =>
+      assertManureStorageMassConservation(withStorage(0, true)),
+    ).toThrow('manure storage mass ledger is missing');
   });
 
   test('haul reduces fill and charges freight', async () => {

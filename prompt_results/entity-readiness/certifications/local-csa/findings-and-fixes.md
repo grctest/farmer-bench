@@ -118,3 +118,42 @@ Prior findings re-checked on the current source and **not re-reported as open**:
 - No money-minting path was found: the premium is engine-derived from persisted state, the annual cap is cumulative, and the fraud fine posts against `cash`/`accounts_payable` once.
 - The three grain outlets that bypass `resolveCertificationSale` (`deliver_to_coop`, `trade_with_neighbour`, `settle_negotiated_sale`) cannot leak a `local_csa` premium because they never pass `outletCertification`, so the `local_csa` outlet restriction is not defeated by them. They remain an organic-family defect outside this entity.
 - Every fix above has a proposed positive and negative regression scenario; runtime confirmation requires a fixed-seed dispatcher run (see README scenario).
+
+---
+
+## Implementation status (2026-12-31)
+
+All eight findings are implemented in the current tree and verified by focused tests. Line
+numbers cited in the audit body have shifted as the tree evolved; the symbol names below are
+authoritative.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| CER-02 | High | **Implemented and verified** | `src/farmbench/engine/certifications.ts`: replaced `CERTIFICATION_PREMIUM_ELIGIBLE_UNITS_PER_ACRE` with unit-independent `CERTIFICATION_PREMIUM_ELIGIBLE_VALUE_CENTS_PER_ACRE` (120,000 cents/acre/year), `certificationPremiumValueKey` / `certificationPremiumValueUsed`, value-based cap in `resolveCertificationSale` (new `saleValueCents` input; new `saleValueCents`, `annualEligibleValueCents`, `eligibleSaleValueCents` outcome fields). Callers pass the settled sale value: `market-channels.ts` (`sell_direct`, moved after `settledPricing` so the real settled price is used), `markets.ts` (`sell_forage`, cull outlet), `markets-specialty.ts`, `markets-tool-sell-spot.ts`. `sell_direct` now returns `enrolledAcres`, `certificationSaleUnits`, `certificationProrationBasis`, `certificationAnnualValueCapCents`, `certificationEligibleSaleValueCents`; the other close-out paths (`sell_forage`, `sell_spot`, specialty settlement and the processor cull outlet) also publish `enrolledAcres`, `certificationSaleUnits` and `certificationProrationBasis`. Cap terms published in `get_certifications.availablePrograms[]` (`premiumValueCapCentsPerAcre`), `buildSalesObservationSlices.availablePrograms`, and the `local_csa` catalog description. | `tests/unit/entity-readiness/local-csa-certification.test.ts` (**9 pass**) — 40-acre sunflower at 88,000 lb pays full 12%; repeated sales consume exactly the value bound; `sell_direct` returns the published fields. Updated stale `prorationBasis` assertions in `tests/unit/admin-fixes-certification.test.ts` and `contractors-certification-auditor.test.ts` (CA-04 now supplies `saleValueCents`). |
+| LC-01 | High | **Implemented and verified** | `src/farmbench/engine/certifications.ts#reinstateCertification` preserves the persisted `records` array and derives `lastAuditPassed` from completeness. | `tests/unit/entity-readiness/certifications-grass-fed.test.ts` CER-13 — records survive and `certificationRecordsComplete` stays true after reinstatement (**29 pass**). |
+| LC-02 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/certification.ts#get_certifications`: adds `acres` and `recordDueDay` (`CERTIFICATION_ANNUAL_RECORD_GRACE_DAYS`) to each certification row; `enablingTool` now branches `suspended → reinstate_certification`, `expired → apply_certification`, `certified && !recordsComplete → log_certification_record`, else `get_certifications`. `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`: same `acres` / `recordDueDay` and status-aware `enablingTool`. Deadline wall `engine/observe-alerts.ts#namedDeadlines` publishes `certification_record_due` for every certified, non-suspended claim. | `local-csa-certification.test.ts` LC-02 (3 tests) — acres + due day on both surfaces; suspended → `reinstate_certification` on both; expired → `apply_certification`. |
+| LC-03 | Medium | **Implemented and verified** | Grace-window gate already in tree: `CERTIFICATION_ANNUAL_RECORD_GRACE_DAYS` (30), `certificationLastRequiredRecordYear`, `certificationAuditGraceDays`, `certificationAuditWindowOpen`; both `auditCertificationsNight` and the sale loop in `resolveCertificationSale` skip a deferred draw, and `applyCertificationInspection` shares the gate. | `tests/unit/entity-readiness/certifications-grass-fed.test.ts` CER-14/CER-15 cover expected records and grace; `tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` covers `certificationAuditWindowOpen`. |
+| CER-12 | Low | **Implemented and verified** | `src/farmbench/engine/certifications.ts#certificationOutletMatches` returns true only for a string equal to `definition.id`; `outletRequiresCertification` removed from `certificationPremiumPct` options and `resolveCertificationSale` input; all callers pass the catalog id. | `tests/unit/admin-fixes-certification.test.ts` (`certificationOutletMatches(csa, true)` is false), `local-csa-certification.test.ts` CER-12 (legacy boolean option pays 0), `contractors-certification-auditor.test.ts` CA-07 updated to pass `outletCertification: 'local_csa'`. |
+| LC-04 | Low | **Implemented and verified** | `src/farmbench/engine/observe-alerts.ts` notice→tool map: `CERTIFICATION_PREMIUM_WITHHELD` now maps to `log_certification_record`. | `local-csa-certification.test.ts` LC-04 (`noticeEnablingTool('CERTIFICATION_PREMIUM_WITHHELD') === 'log_certification_record'`). |
+| LC-05 | Low | **Implemented and verified** | `src/farmbench/tools/registry/labor.ts` (`assign_task`, `records_filing`): a filing now records evidence only when `fieldId`/`herdId` + `recordKind` + `recordDay`/`recordYearIndex` are supplied and `certificationEvidenceCorroborated` passes; otherwise `filedApplicationId` is absent and `certificationRecordBlocked` explains why, with no `recordCount` increment. New args registered in `src/farmbench/tools/input-schema-fallbacks.ts` (`assign_task` override). | `tests/unit/engine/labour-verification-apiary.test.ts` — `records filing feeds the audit packet` (now supplies corroborated evidence), new `an evidence-free records filing leaves the record counter unchanged`, and `a filed farm keeps its premium...` updated to corroborated `log_certification_record` + bounded audit seed. |
+| LC-06 | Low | **Implemented and verified** | `certificationPremiumPct` comment now states the premium is withheld until `certificationRecordsComplete` passes; `get_certifications` description names enrolled acres, the annual record due day and the premium value cap; `lat.md/compliance-trade.md` documents the value ledger, `local_csa` outlet restriction and boolean rejection; `lat.md/marketing-channels.md` documents `requires_certification` and the published sale-result fields. | `lat check` (see verification.md). |
+
+### Intentional behaviour changes
+
+- Crop certification premium eligibility is now a **sale-value** ledger (cents per enrolled acre per crop year)
+  instead of a raw unit ledger; the persisted funds key is `cert_premium_value_cents:<id>:<year>`. A
+  bushel-quoted and a pound-quoted crop now earn the same premium on the same revenue.
+- `resolveCertificationSale` no longer accepts a bare boolean outlet flag; `outletCertification` (a catalog id) is
+  the only unlock, matching `sell_direct`'s `channel.requires_certification`.
+- `assign_task(kind='records_filing')` requires dated corroborated evidence to add a certification record;
+  an evidence-free filing leaves the record counter untouched and reports `certificationRecordBlocked`.
+- `sell_direct` response includes `enrolledAcres`, `certificationSaleUnits`, `certificationProrationBasis`,
+  `certificationAnnualValueCapCents`, `certificationEligibleSaleValueCents`.
+- `get_certifications` / observation certification rows include `acres` and `recordDueDay`; the
+  `CERTIFICATION_PREMIUM_WITHHELD` notice now maps to `log_certification_record`.
+
+### Golden / reference artifacts
+
+No golden or reference artifact was regenerated. The new additive response fields on `get_certifications`,
+the sales slice and `sell_direct` may make a staged reference snapshot stale; comparability of any
+previously generated reference year is limited to the certification-object fields listed above.

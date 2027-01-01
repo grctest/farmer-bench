@@ -59,3 +59,21 @@ bun prompt_results/agent-sales-readiness-v2/advice-rumour-price-signal-farmer/pr
 - Dive probes mutate in-memory runs only; nothing persisted.
 - Probe scripts that advance the calendar (`advance_one_day` / `end_phase`) take ~18 s per simulated day at default resolution in this environment; the full 365-day season was therefore not executed (see `08-settlement-and-evidence.md`).
 - The prior report files in this folder were replaced with this report.
+
+## Post-implementation verification (2026-12-31)
+
+Commands run from `/workspace/farmer-bench` after the F1/F3 fixes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-advice-rumour-farmer.test.ts` | **PASS** — 3 pass, 0 fail |
+| `bun test tests/market-advice-settlement.test.ts` | **PASS** — 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` | **PASS** — 5 pass, 0 fail |
+| `bun test tests/unit/backlog-root-r26.test.ts` | **PASS** — 1 pass, 0 fail |
+| `bun test tests/unit/observation-completeness-sales.test.ts tests/unit/backlog-root-r26.test.ts` | 9 pass, 1 fail — the failure is the pre-existing unrelated herd test `herds publish tank temperature, fly risk and reserve cover days` (`RangeError: NAV bucket livestock must be a safe integer` at `scoring.ts:1254`). All sales-observation tests passed. |
+| `bunx biome check src/farmbench/engine/observe-views-slices.ts src/farmbench/engine/observe.ts src/farmbench/engine/observe-alerts.ts tests/unit/agent-sales-readiness-v2-advice-rumour-farmer.test.ts` | Warnings only (pre-existing in `observe-alerts.ts`); the new test file was formatted with `bunx biome check --write` and the touched slices file is clean. |
+| `timeout 180 bun prompt_results/.../probes/probe-observation-surface.ts` | **PASS** — `marketingPresent: true`, `salesKeys` includes `marketing`, `adviceSignal.signalRef: signal:advice:market_analyst:price:0:1:corn`, `enablingTool: sell_spot` |
+| `timeout 180 bun prompt_results/.../probes/probe-delivery-visibility.ts` | **PASS** — fresh `info.adviceSources` has 8 rows; after delivery `info.deliveredSignals` names the signal with `enablingTool: sell_spot`, `marketing.adviceSignal` has the same `signalRef`, and `alerts` includes `advice:signal_ready:<signalRef>` |
+| `bun /tmp/measure-day.ts` (one `advance_one_day`) | `{"advanceOneDayMs":17804}` — supports the Blocked status for F6 |
+| `timeout 120 bun run types` | Timed out (SIGTERM at 120 s) on the full-repo `tsc --noEmit`; no scoped type error was reported by the runnable tests. |
+| `rg -n "rumourTruthRate" src/ lat.md/` | Live call site in `src/farmbench/engine/info-network.ts` (`seededPriceRumourClaim`) and current `lat.md/information-programs.md` description; F5 resolved |

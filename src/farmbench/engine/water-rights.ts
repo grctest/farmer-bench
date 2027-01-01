@@ -10,6 +10,7 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import { effectiveGradeForLot } from './drying.ts';
 import {
   eventSeverityMagnitude,
   isDroughtEventId,
@@ -17,6 +18,7 @@ import {
 } from './events.ts';
 import {
   ignoredLotOutletArgs,
+  lotWithdrawalActiveForState,
   refusedLotDisposal,
   type SharedConsumptionOutlet,
   sharedOutletLotBlock,
@@ -35,6 +37,7 @@ import type {
   WellCapacityState,
 } from './state/types.ts';
 import {
+  normalizedIrrigationEffectiveMm,
   settleVariableIrrigation,
   variableIrrigationFactor,
   withIrrigationSettlement,
@@ -112,6 +115,23 @@ export const DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12;
 
 /** Default pump efficiency share when a well carries no tested value. */
 export const DEFAULT_PUMP_EFFICIENCY = 0.65;
+
+/**
+ * Well/pump condition lost per megalitre pumped. Purpose: give well condition
+ * a live wear path so `test_well` restores a real degradation instead of
+ * always being a pure fee at the 100 cap. Owner: engine/water-rights.ts.
+ */
+export const WELL_WEAR_PCT_PER_ML = 0.5;
+
+/**
+ * Pivot uniformity lost per irrigation pass while a meter is tracked.
+ * Purpose: engine-driven nozzle wear replaces the former caller-set value so
+ * `servicePivot` is the only restore path. Owner: engine/water-rights.ts.
+ */
+export const PIVOT_UNIFORMITY_WEAR_PER_PASS = 1;
+
+/** Lowest uniformity a worn pivot is allowed to reach before servicing. */
+export const PIVOT_UNIFORMITY_FLOOR_PCT = 50;
 
 /** Maximum bounded irrigation-event history retained on the farm. */
 const MAX_IRRIGATION_EVENTS = 400;
@@ -506,12 +526,20 @@ export function droughtOutletLotBlock(
 ): DroughtOutletLotBlock {
   const severity = clamp(droughtSeverityForState(input.state), 0, 1);
   const ignoredArgs = ignoredWaterOutletArgs(input.overrides);
-  const grade = droughtLotGradeCeiling(severity, input.lot.grade ?? undefined);
+  // The advisory must quote the grade the lot will actually settle at, so a
+  // wet-held or PHI-downgraded `sample` lot is not reported as its stale
+  // persisted label.
+  const baseGrade = effectiveGradeForLot(input.lot);
+  const grade = droughtLotGradeCeiling(severity, baseGrade);
   const gated = sharedOutletLotBlock(
     { ...input.lot, grade },
     input.clock,
     input.outlet,
-    { ...(input.seed === undefined ? {} : { seed: input.seed }) },
+    {
+      state: input.state,
+      withdrawalActive: lotWithdrawalActiveForState(input.state, input.lot),
+      ...(input.seed === undefined ? {} : { seed: input.seed }),
+    },
   );
   if (gated !== null) {
     const disposal = refusedLotDisposal(gated, ignoredArgs);
@@ -1010,9 +1038,25 @@ export function irrigationWindowAdvice(
 }
 
 /**
- * Pivot uniformity factor from the nozzle/uniformity state. A walked,
- * maintained pivot (≈90%+) delivers the full pass; clogged nozzles water half
- * the circle for a month (down to a 0.5 floor).
+ * Uniformity at/above which a maintained pivot delivers the full pass, below
+ * which clogged nozzles under-water the circle. Purpose: the service band the
+ * pivot service repairs up to; only an irrigation controller can tune beyond it.
+ */
+export const PIVOT_MAINTAINED_UNIFORMITY_PCT = 85;
+
+/**
+ * Extra delivered-water efficiency available only above the maintained band, at
+ * 100% uniformity. Purpose: give the irrigation controller a benefit the cheap
+ * pivot service cannot supply (85% -> 1.0, 100% -> 1 + this bonus).
+ */
+export const PIVOT_TOP_UNIFORMITY_BONUS = 0.1;
+
+/**
+ * Pivot uniformity factor from the nozzle/uniformity state. A maintained pivot
+ * (85%+) delivers the full pass; clogged nozzles water half the circle for a
+ * month (down to a 0.5 floor). A pivot tuned to the top of the band (100%)
+ * delivers up to {@link PIVOT_TOP_UNIFORMITY_BONUS} more effective water than a
+ * repaired pivot can, which is the irrigation controller's distinct benefit.
  */
 export function pivotUniformityFactor(uniformityPct: number | undefined): {
   readonly factor: number;
@@ -1026,7 +1070,20 @@ export function pivotUniformityFactor(uniformityPct: number | undefined): {
   ) {
     throw new RangeError('pivot uniformity must be within 0-100');
   }
-  if (uniformityPct >= 85) return { factor: 1, clogged: false };
+  if (uniformityPct >= PIVOT_MAINTAINED_UNIFORMITY_PCT) {
+    const headroom =
+      (uniformityPct - PIVOT_MAINTAINED_UNIFORMITY_PCT) /
+      (100 - PIVOT_MAINTAINED_UNIFORMITY_PCT);
+    return {
+      factor:
+        Math.round(
+          (1 +
+            Math.min(1, Math.max(0, headroom)) * PIVOT_TOP_UNIFORMITY_BONUS) *
+            1000,
+        ) / 1000,
+      clogged: false,
+    };
+  }
   const factor = Math.max(0.5, 0.55 + uniformityPct / 200);
   return {
     factor: Math.round(factor * 1000) / 1000,
@@ -1051,7 +1108,8 @@ export function walkPivotInspection(uniformityPct: number | undefined): {
   const pct = uniformityPct ?? 0;
   return {
     clogged: true,
-    underWateredShare: Math.round(((85 - pct) / 100) * 100) / 100,
+    underWateredShare:
+      Math.round(((PIVOT_MAINTAINED_UNIFORMITY_PCT - pct) / 100) * 100) / 100,
     recommendation:
       'clean/replace nozzles and fix the half-watered arc the same day',
   };
@@ -1883,15 +1941,15 @@ export function applyIrrigateCompletion(
         })
       : next;
   if (appliedMm <= 1e-9) return withCapacityNotice(flagAllocation(state));
-  // Growth-stage weighting + pivot uniformity: permit and energy account the pumped mm,
-  // soil gains the effective mm. Persisted field state wins; caller readings only fill a gap.
+  // Pivot uniformity and setback shape how the metered depth lands in the
+  // root zone, but physical delivery is bounded by the metered appliedMm:
+  // stage weight is an advisory value weight (never a depth bonus) and a VRI
+  // map can only redistribute the pumped water, never mint more than the
+  // right and well delivered. Persisted field state wins; caller readings
+  // only fill a gap.
   const stageAuthority = resolveIrrigationAuthority(
     field.cropStand?.stage,
     effectData.growthStage,
-  );
-  const stageWeight = irrigationStageWeight(
-    field.cropStand?.cropId,
-    stageAuthority.value,
   );
   const uniformityAuthority = resolveIrrigationAuthority(
     field.pivotUniformityPct,
@@ -1916,22 +1974,23 @@ export function applyIrrigateCompletion(
       : { distanceToHouseM: field.distanceToHouseM }),
     mm: appliedMm,
   });
-  const deliveryFactor =
-    stageWeight * uniformityFactor * setback.efficacyFactor;
+  const deliveryFactor = uniformityFactor * setback.efficacyFactor;
   const settlement = settleVariableIrrigation(field, appliedMm);
   let effectiveMm: number;
+  let zoneDeliveryScale = 1;
   if (settlement.length > 0) {
-    const totalAcres = settlement.reduce((sum, zone) => sum + zone.acres, 0);
-    const weightedMm =
-      totalAcres > 0
-        ? settlement.reduce(
-            (sum, zone) => sum + zone.effectiveMm * zone.acres,
-            0,
-          ) / totalAcres
-        : appliedMm;
-    effectiveMm = weightedMm * deliveryFactor;
+    const normalized = normalizedIrrigationEffectiveMm(
+      settlement,
+      appliedMm,
+      deliveryFactor,
+    );
+    effectiveMm = normalized.effectiveMm;
+    zoneDeliveryScale = normalized.zoneDeliveryScale;
   } else {
-    effectiveMm = appliedMm * deliveryFactor * variableIrrigationFactor(field);
+    effectiveMm = Math.min(
+      appliedMm,
+      appliedMm * deliveryFactor * variableIrrigationFactor(field),
+    );
   }
   const retainedMm = Math.max(
     0,
@@ -1981,6 +2040,17 @@ export function applyIrrigateCompletion(
   const water: WaterState = {
     ...resolved.water,
     rights,
+    wells: (resolved.water.wells ?? []).map((candidate) =>
+      candidate.id === well.id
+        ? {
+            ...candidate,
+            condition: Math.max(
+              0,
+              (candidate.condition ?? 100) - volumeMl * WELL_WEAR_PCT_PER_ML,
+            ),
+          }
+        : candidate,
+    ),
     irrigationEvents: [...(resolved.water.irrigationEvents ?? []), event].slice(
       -MAX_IRRIGATION_EVENTS,
     ),
@@ -1993,7 +2063,8 @@ export function applyIrrigateCompletion(
   );
   const zoneSettlement = settlement.map((zone) => {
     const zoneEffectiveMm =
-      Math.round(zone.effectiveMm * deliveryFactor * 1000) / 1000;
+      Math.round(zone.effectiveMm * deliveryFactor * zoneDeliveryScale * 1000) /
+      1000;
     return {
       ...zone,
       effectiveMm: zoneEffectiveMm,
@@ -2022,6 +2093,14 @@ export function applyIrrigateCompletion(
   fields[fieldIndex] = {
     ...settledField,
     ...(zones === field.zones ? {} : { zones }),
+    ...(field.pivotUniformityPct === undefined
+      ? {}
+      : {
+          pivotUniformityPct: Math.max(
+            PIVOT_UNIFORMITY_FLOOR_PCT,
+            field.pivotUniformityPct - PIVOT_UNIFORMITY_WEAR_PER_PASS,
+          ),
+        }),
     soil: { ...field.soil, waterMm: targetWater },
   };
   // Clogged passes write their uneven outcome where field status can see it.
@@ -2060,6 +2139,24 @@ export function applyIrrigateCompletion(
             'the pumped volume is charged to the water right and electricity',
         }
       : null;
+  const deliveryShortfallNotice =
+    effectiveMm < appliedMm - 1e-9 && pivotOutcome.underWateredShare === 0
+      ? {
+          id: uniqueNoticeId(
+            `NOTICE-IRRIGATION-DELIVERY-REDUCED-${order.id}`,
+            state.notices,
+          ),
+          day: completedClock.day,
+          yearIndex: completedClock.yearIndex,
+          phase: completedClock.phase,
+          code: 'IRRIGATION_DELIVERY_REDUCED',
+          message:
+            `Irrigation ${order.id} on ${field.id} metered ` +
+            `${appliedMm.toFixed(2)} mm but only ` +
+            `${effectiveMm.toFixed(2)} mm reached the root zone ` +
+            '(VRI/setback delivery efficiency); the pumped volume stays charged',
+        }
+      : null;
   const callerInputNotice =
     callerInputs.ignoredArgs.length > 0
       ? {
@@ -2085,6 +2182,7 @@ export function applyIrrigateCompletion(
   const newNotices = [
     pivotNotice,
     overApplicationNotice,
+    deliveryShortfallNotice,
     callerInputNotice,
   ].filter((notice): notice is NoticeState => notice !== null);
   const withNotice =

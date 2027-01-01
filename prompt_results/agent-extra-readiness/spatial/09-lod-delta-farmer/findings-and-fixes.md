@@ -103,3 +103,53 @@ Severity-ranked findings for the LOD-delta lens, with file/symbol-level fixes.
 - `decodeDelta` is mandatory-checksum and rejects unsorted/duplicate/out-of-range chunk ids and payload-length mismatches (probe 04).
 - A coarsened 5 m grid round-trips bit-identically from a delayed delta (probe 05).
 - `gridQualityFactorFor` is genuinely consumed by settlement (`crop-completion.ts`, `crop-completion-harvest.ts`, `observe-views.ts`), so grid quality is not advisory-only.
+
+## Implementation status (2026-12-31)
+
+Every finding was re-checked against the current tree and fixed at the root
+cause. All states below are final — no item was left partially implemented.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/scenario.ts#attachRealismZonesForAcquiredField` (new helper: builds strip zones + gridRef); `src/farmbench/tools/registry/leases.ts` (4 acquired-field sites now attach zones); `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`; `src/farmbench/engine/state/field-state.ts#FieldState.gridMaxMB`; `src/farmbench/engine/state/invariants-advanced-systems.ts` (gridMaxMB guard); `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` (per-field cap); new tool `configure_field_grid` in `src/farmbench/tools/registry/grid.ts` (`cellM`, `maxGridMB`); `src/farmbench/tools/input-schema-fallbacks.ts` (handler arg surface) | `tests/unit/engine/lod-delta-farmer.test.ts` ("configure_field_grid coarsens the field and warns through observation", "a field acquired through buy_land carries zones and enters the grid tick"); probe 01 now shows `toolsAcceptingMaxGridMB=["configure_field_grid"]`; probe 03 still shows `lodSurvives100Cap=true` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildObservationTail` keeps `GRID_LOD_DOWNGRADE` passive notices ahead of the 100-notice cap | `tests/unit/engine/lod-delta-farmer.test.ts` ("LOD downgrade notice survives the 100-notice cap"); probe 03 (`lodSurvives100Cap=true`, 121 notices in, 100 out, LOD kept) |
+| F-03 | Medium | Implemented and verified | `lat.md/spatial-internals.md#Delta encoding` now states `computeDirtyChunks` is the exact-diff reference helper (tests/bench) while the live dirty source is the conservative `DirtyChunks` bitset | Existing unit tests for `computeDirtyChunks` (`tests/unit/engine/grid-audit-fixes.test.ts`, probe 04) unchanged and passing; docs align with live caller chain (`rg computeDirtyChunks src/` = none) |
+| F-04 | Medium | Implemented and verified (artifact regeneration deferred by policy) | `scripts/reference-year-common.ts#gridEvidenceSummary` / `GridEvidenceSummary` / `ReferenceAttemptSchema` now record `lodDegraded` and `lodWarning` beside each field's `checksum`, `cellM` and `qDay` | `tests/unit/engine/lod-delta-farmer.test.ts` ("gridEvidenceSummary records lodDegraded and lodWarning per field"); committed artifact `docs/reference/scripted-year-baseline.json` still predates the telemetry (regeneration via `bun run reference:year` forbidden by task policy; see verification.md) |
+| F-05 | Low | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` stores `lodDecision` on `GridFieldEntry` and sources the notice message through `lodBriefingWarning(entry.lodDecision)` | `tests/unit/engine/lod-delta-farmer.test.ts` ("lodBriefingWarning is the notice text authority"); probe 03 `warningEqualsDecisionWarning=true` |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/spatial/parallel/lod.ts#enforceLOD` returns `mustWarn: decision.warning !== null` | `tests/unit/engine/lod-delta-farmer.test.ts` ("enforceLOD mustWarn is true for an over-budget 10m decision"); probe 02 shows `enforced.mustWarn=true` |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectFieldBlocks` adds `lodDegraded`, `lodWarning` and `maxGridMB` to the field `grid` block (the `cellM` block was already present in the current tree) | `tests/unit/engine/lod-delta-farmer.test.ts` ("morning observation exposes grid cellM and LOD downgrade state"); probe 01 `observationMentions.{cellM,lod,maxGridMB}=true` |
+| F-08 | Low | Implemented and verified | New read-only `get_grid_delta` tool in `src/farmbench/tools/registry/grid.ts`; documented in `lat.md/spatial-internals.md` and `lat.md/tool-plumbing.md` | `tests/unit/engine/lod-delta-farmer.test.ts` ("get_grid_delta returns the live delta checksums and chunk geometry") |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/spatial/parallel/snapshot-delta.ts#GridDelta.cellM` + `hashDeltaV2(..., cellM)`; `src/farmbench/engine/spatial/grid-tick.ts#GridChunkDelta.cellM`; `decodeFieldDelta` rejects a delta whose `cellM` disagrees with the target grid | `tests/unit/engine/lod-delta-farmer.test.ts` ("grid-chunk delta records cellM and rejects a mismatched replay fidelity"); probe 05 `replayBitIdentical=true`, `deltaChecksumV2` changed from `63564f30` to `40846432` because `cellM` is now bound into the checksum (intentional, see below) |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/registry/grid.ts#liveGridSummary` returns a read-only LOD preview (`preview: true`, projected `cellM`, `estMB`, `cells`, `degraded`, `warning`) when the grid is not yet allocated | `tests/unit/engine/lod-delta-farmer.test.ts` ("get_grid_status publishes an LOD preview before the first tick") |
+
+### Intentional behavior changes
+
+- Acquired fields (leased, bought or auctioned) now carry the standard two-strip
+  zone layout and gridRef, so they enter the grid tick instead of being skipped.
+  Mid-season states that acquire land will therefore derive different grid
+  world hashes than the old tree (no longer the previous silent omission).
+- `configure_field_grid` lets an agent set a per-field `maxGridMB` and requested
+  `cellM`. Lowering the cap triggers a real `1 -> 5 -> 10` downgrade on the next
+  tick with a `GRID_LOD_DOWNGRADE` notice.
+- `checksumV2` now binds the raster `cellM` when it is known, so grid-chunk
+  delta checksums change (probe 05: `63564f30` -> `40846432`) and a delta
+  cannot replay at the wrong fidelity.
+- `FieldState.gridMaxMB` is a new optional field; season hashes are unchanged
+  unless a tool sets it.
+
+### Reference / golden artifacts made stale (not regenerated)
+
+Per task policy (`bun run golden:update`, `bun run reference:year`, and
+`bun run api:manifest` are forbidden), the following artifacts were **not**
+regenerated and are now stale relative to the new tool surface / telemetry:
+
+- `docs/reference/tools/observe.json` (new `get_grid_delta` tool)
+- `docs/reference/tools/` shard for the new `fields` domain (`configure_field_grid`)
+- `docs/reference/tools.json` manifest
+- `docs/reference/scripted-year-baseline.json` (predates `gridEvidence.fields.*.lodDegraded/lodWarning`)
+
+Comparability impact: reference-year `finalHash` is unchanged for the seed-1
+season because none of the reference attempts set `gridMaxMB` and the opening
+field stays at 1 m; the new fields are additive evidence. Tool-catalog parity
+checks (`docs:tools:check`, `api:check`) will report the two new tools until the
+manifest is regenerated.

@@ -20,19 +20,13 @@ Drive `mixedFieldNotice`; does a mixed-field operation surface any skipped zone 
   - a booked work order covering only `Z-02` (the eligible zone).
 - So the skip is visible in the immediate response and is not a silent skip at booking time.
 
-## What is broken or missing
+## What was broken and is now fixed
 
-**Finding F-03 (Medium): the notice is transient.** `probe-02` records:
+**Finding F-03 (Medium, fixed): the notice is persisted.** Previously the notice existed only in the immediate tool response. The booking now appends the notice to `state.notices`:
+- `src/farmbench/engine/zone-fanout.ts#appendMixedFieldNotice` writes a `MIXED_FIELD_USE_ZONE_TOOL` notice with a deterministic id (`NOTICE-MIXED-FIELD-<VERB>-<fieldId>-<yearIndex>-<day>-<phase>`), `day`/`yearIndex`/`phase`, `code`, `message` and `enablingTool: 'get_zone_detail'`.
+- `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` and `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` call it when a whole-field verb fans out with skips (harvest also records per-zone skips through `crop-zone-commit.ts#recordZoneHarvestSkip`).
 
-- `noticesBefore: 0`, `noticesAfter: 4` (unrelated system notices), `mixedNoticePersistedInState: false`, `mixedNoticeVisibleFromGetNotices: false`.
-- No field on `WorkOrderState` records `zoneResults` or the notice; `get_work_orders` returns the order only. The notice is added to the tool result payload in `createZonedPlantingWorkOrder` (`src/farmbench/tools/registry-work-order-planting.ts` line 2297) and `createZonedHarvestWorkOrder` (`src/farmbench/tools/registry-work-order-harvest.ts` line 815), but never written to `state.notices` and never attached to the order. The `lat.md` phrasing "notice on the booked order" is therefore not true for later reads.
-
-An agent that later reads `get_work_orders` or `get_notices` cannot recover which zones were skipped or why; it only sees that the booked order omits them.
-
-## Recommended fix
-
-- Have the plant/harvest booking append the `MIXED_FIELD_USE_ZONE_TOOL` notice to `state.notices` (deterministic id, day/year/phase, `code`, `message`, `enablingTool: 'get_zone_detail'`) through the normal effects path, and/or persist the per-zone outcome lines on the order (e.g. `zoneOutcomes: ZoneOutcomeLine[]`) so `get_work_orders` exposes them.
-- Add a regression test that books a mixed-field order and then reads `get_notices`/`get_work_orders`.
+Probe evidence (`probes/probe-02-fanout-mixed-notice.seed1.out`): `mixedNoticePersistedInState: true`, `mixedNoticeVisibleFromGetNotices: true`, and `probes/verify-impl-mixed-notice-observability.seed1.out` shows the persisted `NOTICE-MIXED-FIELD-PLANT-F-001-0-120-afternoon` with `enablingTool: get_zone_detail`. A later `get_notices` read therefore recovers which zones were skipped and why.
 
 ## Evidence
 

@@ -72,14 +72,15 @@ describe('P7 seeded sales-mechanic drivers', () => {
     },
   );
 
-  test('limit-order scenario records a resting intent without fabricating a fill', async () => {
+  test('limit-order scenario records a resting intent and fills at the Night close', async () => {
     const result = await runSalesMechanicScenario('limit_order_fill', '1');
     expect(result.ledgerBalanced).toBe(true);
-    expect(result.targetValueFlowCents).toBe(0);
+    expect(result.targetValueFlowCents).toBeGreaterThan(0);
     expect(result.toolCodes).toContainEqual({
       tool: 'place_limit_order',
       code: 'OK',
     });
+    expect(result.toolCodes.every((tool) => tool.code === 'OK')).toBe(true);
   });
 
   test('scenario hashes are reproducible under the same seed', async () => {

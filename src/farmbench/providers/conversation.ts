@@ -3,7 +3,10 @@
 import type { UnknownRecord } from 'type-fest';
 import { canonicalHash } from '../core/canonical.ts';
 import type { ToolEnvelope } from '../runner/dispatcher.ts';
-import { boundToolResultData } from '../runner/dispatcher-transcript.ts';
+import {
+  boundConversationEnvelope,
+  boundToolResultData,
+} from '../runner/dispatcher-transcript.ts';
 import { MAX_TOOL_RESULT_PREVIEW_CHARS } from '../runner/limits.ts';
 import {
   type ProviderMessage,
@@ -118,36 +121,49 @@ export function appendAssistantTurn(
   return identified;
 }
 
+/** Envelope metadata carried ahead of the bounded tool result payload. */
+function toolEnvelopeMeta(result: ToolEnvelope): Record<string, unknown> {
+  return {
+    ok: result.ok,
+    code: result.code,
+    roundsLeft: result.roundsLeft,
+    navCents: result.navCents,
+    // Canonical state identity reaches the agent here: the envelope carries
+    // the domain-prefixed hash, so the model can capture and compare frames.
+    stateHash: result.stateHash,
+    ...(result.stateHashBefore === undefined
+      ? {}
+      : { stateHashBefore: result.stateHashBefore }),
+    ...(result.advisory === undefined ? {} : { advisory: result.advisory }),
+    ...(result.phaseClosed === undefined
+      ? {}
+      : {
+          phaseClosed: result.phaseClosed.reason,
+          nextPhase: result.phaseClosed.nextPhase,
+        }),
+  };
+}
+
 /** Bounds one tool envelope for a conversation tool message. */
 function toolResultContent(result: ToolEnvelope): string {
+  const meta = toolEnvelopeMeta(result);
+  const data = boundToolResultData(result.data);
   let payload: string;
   try {
-    payload = JSON.stringify({
-      ok: result.ok,
-      code: result.code,
-      roundsLeft: result.roundsLeft,
-      navCents: result.navCents,
-      // Canonical state identity reaches the agent here: the envelope carries
-      // the domain-prefixed hash, so the model can capture and compare frames.
-      stateHash: result.stateHash,
-      ...(result.stateHashBefore === undefined
-        ? {}
-        : { stateHashBefore: result.stateHashBefore }),
-      data: boundToolResultData(result.data),
-      ...(result.advisory === undefined ? {} : { advisory: result.advisory }),
-      ...(result.phaseClosed === undefined
-        ? {}
-        : {
-            phaseClosed: result.phaseClosed.reason,
-            nextPhase: result.phaseClosed.nextPhase,
-          }),
-    });
+    payload = JSON.stringify({ ...meta, data });
   } catch {
-    payload = JSON.stringify({ ok: result.ok, code: result.code });
+    return JSON.stringify({ ok: result.ok, code: result.code });
   }
-  return payload.length > MAX_TOOL_RESULT_PREVIEW_CHARS
-    ? `${payload.slice(0, MAX_TOOL_RESULT_PREVIEW_CHARS)}…[truncated]`
-    : payload;
+  if (payload.length <= MAX_TOOL_RESULT_PREVIEW_CHARS) return payload;
+  // A payload over the conversation budget keeps its digest, the critical
+  // alert/deadline slice and the loss flag instead of a mid-JSON slice that
+  // silently drops every field at the tail of the observation.
+  return boundConversationEnvelope(
+    meta,
+    data,
+    payload,
+    MAX_TOOL_RESULT_PREVIEW_CHARS,
+  );
 }
 
 /** Appends tool results as native tool turns or one text-protocol message. */

@@ -4,7 +4,15 @@ import type { UnknownRecord } from 'type-fest';
 import { feedHazard, feedSafetyAssay } from './livestock-depth.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
 import { arrivalStandstill } from './livestock-husbandry.ts';
-import { assessCopperPoisoning } from './livestock-nutrition.ts';
+import {
+  assessCopperPoisoning,
+  MAX_COPPER_DOSE_STAMPS,
+} from './livestock-nutrition.ts';
+import {
+  insideControlZone,
+  insideStandstillRadius,
+  standstillStatus,
+} from './livestock-reportable.ts';
 import type { HealthEpisodeState } from './state/foundation-seams.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type {
@@ -42,6 +50,8 @@ export interface MovementInput {
   readonly head: number;
   readonly yearIndex: number;
   readonly day: number;
+  /** Clock tick that wrote the row (sale-withdrawal invariant). */
+  readonly tick?: number;
   readonly counterpartyId?: string;
   readonly premisesId?: string;
   readonly certificateId?: string;
@@ -49,6 +59,8 @@ export interface MovementInput {
   readonly id?: string;
   /** Per-head ids for the movement ledger (capped, paginated in reads). */
   readonly animalIds?: readonly string[];
+  /** Deterministic settlement replay key for a live-head sale row. */
+  readonly settlementTicketId?: string;
 }
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
@@ -150,6 +162,7 @@ export function appendHerdMovement(
     head: input.head,
     yearIndex: input.yearIndex,
     day: input.day,
+    ...(input.tick === undefined ? {} : { tick: input.tick }),
     ...(input.counterpartyId === undefined
       ? {}
       : { counterpartyId: input.counterpartyId }),
@@ -161,9 +174,11 @@ export function appendHerdMovement(
     ...(input.animalIds === undefined
       ? {}
       : { animalIds: [...input.animalIds] }),
+    ...(input.settlementTicketId === undefined
+      ? {}
+      : { settlementTicketId: input.settlementTicketId }),
   };
   const rows = [...(herd.movements ?? []), record];
-  let movements = rows.slice(-HERD_MOVEMENT_CAP);
   const purchases = rows.filter((row) => row.kind === 'purchase');
   const earliestPurchase = purchases.reduce<
     (typeof purchases)[number] | undefined
@@ -171,15 +186,42 @@ export function appendHerdMovement(
     if (earliest === undefined) return row;
     return rowOrdinal(row) < rowOrdinal(earliest) ? row : earliest;
   }, undefined);
-  if (
-    earliestPurchase !== undefined &&
-    !movements.some((row) => row.id === earliestPurchase.id)
-  ) {
-    movements = [
-      earliestPurchase,
-      ...movements.slice(-(HERD_MOVEMENT_CAP - 1)),
-    ];
+  // The newest certificate-bearing row is pinned beside the arrival proof:
+  // heavy sale/birth/death traffic must not roll the only certificate off the
+  // bounded ledger and force a spurious CERTIFICATE_REQUIRED refusal.
+  const certifiedRows = rows.filter(
+    (row) =>
+      typeof row.certificateId === 'string' &&
+      row.certificateId.trim().length > 0,
+  );
+  let latestCertified: (typeof rows)[number] | undefined;
+  for (const row of certifiedRows) {
+    if (
+      latestCertified === undefined ||
+      rowOrdinal(row) >= rowOrdinal(latestCertified)
+    ) {
+      latestCertified = row;
+    }
   }
+  const pinned: HerdMovementRecordState[] = [];
+  const pinnedIdSet = new Set<string>();
+  for (const row of [earliestPurchase, latestCertified]) {
+    if (row !== undefined && !pinnedIdSet.has(row.id)) {
+      pinnedIdSet.add(row.id);
+      pinned.push(row);
+    }
+  }
+  const pinnedRows = pinned.slice(0, HERD_MOVEMENT_CAP);
+  const keptPinnedIds = new Set(pinnedRows.map((row) => row.id));
+  const remainingSlots = HERD_MOVEMENT_CAP - pinnedRows.length;
+  const newestRest =
+    remainingSlots > 0
+      ? rows.filter((row) => !keptPinnedIds.has(row.id)).slice(-remainingSlots)
+      : [];
+  const windowIds = new Set(
+    [...pinnedRows, ...newestRest].map((row) => row.id),
+  );
+  const movements = rows.filter((row) => windowIds.has(row.id));
   const purchaseOnFile =
     input.kind === 'purchase' || earliestPurchase !== undefined
       ? {
@@ -239,19 +281,147 @@ export interface MovementPermitInput {
   readonly unreported?: boolean;
   /** Tick used for the authoritative treatment-withdrawal check. */
   readonly currentTick?: number;
+  /**
+   * Full farm state for persisted control-zone geography. Optional so pure
+   * callers keep working; when supplied the permit applies the same radius
+   * and farm-zone checks as the sale gate.
+   */
+  readonly farmState?: FarmState;
 }
+
+/** Stable refusal codes for a movement permit. */
+export type MovementPermitCode =
+  | 'OK'
+  | 'VALIDATION_ERROR'
+  | 'STANDSTILL_BLOCK'
+  | 'QUARANTINE_BLOCK'
+  | 'CONTROL_ZONE_BLOCK'
+  | 'WITHDRAWAL_BLOCKED';
 
 /** Structured movement permit result exchanged between livestock movements callers. */
 export interface MovementPermitResult {
   readonly herd: HerdState;
   readonly allowed: boolean;
+  readonly code: MovementPermitCode;
   readonly certificateId: string | null;
   readonly reason: string | null;
   readonly standstill: boolean;
+  /** Days remaining on a standstill/quarantine refusal when known. */
+  readonly daysRemaining?: number;
   /** Set when an unreported move evaded a high-path-AI standstill. */
   readonly evasion: { readonly pathogen: string } | null;
   /** Caller clear-flags that were ignored in favour of persisted state. */
   readonly ignoredArgs: readonly string[];
+}
+
+/** Distance from a herd to an infected premises when persisted state proves it. */
+function movementZoneDistanceMiles(
+  herd: HerdState,
+  source: HerdState | undefined,
+): number | undefined {
+  if (source === undefined) return undefined;
+  if (herd.id === source.id) return 0;
+  const sourcePremises = source.premisesId ?? `PREM-${source.id}`;
+  const herdPremises = herd.premisesId ?? `PREM-${herd.id}`;
+  if (herdPremises === sourcePremises) return 0;
+  if ((herd.movements ?? []).some((row) => row.premisesId === sourcePremises)) {
+    return 0;
+  }
+  return undefined;
+}
+
+/** Persisted control-zone / standstill-radius refusal for a movement permit. */
+function movementZoneRefusal(
+  herd: HerdState,
+  farmState: FarmState | undefined,
+): {
+  readonly code: MovementPermitCode;
+  readonly reason: string;
+  readonly daysRemaining: number;
+} | null {
+  if (farmState === undefined) return null;
+  const hasActiveRadius = (candidate: HerdState): boolean =>
+    candidate.disease !== undefined &&
+    (candidate.disease.controlZoneMiles !== undefined ||
+      candidate.disease.standstillRadiusMiles !== undefined) &&
+    (candidate.disease.daysRemaining ?? 0) > 0;
+  const activeZone = hasActiveRadius(herd)
+    ? herd
+    : (farmState.livestock ?? []).find(hasActiveRadius);
+  const radiusSource = activeZone ?? herd;
+  const distanceMiles = movementZoneDistanceMiles(herd, activeZone);
+  if (
+    distanceMiles !== undefined &&
+    insideStandstillRadius(radiusSource, distanceMiles)
+  ) {
+    return {
+      code: 'STANDSTILL_BLOCK',
+      reason: `premises ${distanceMiles} miles away is inside the ${radiusSource.disease?.standstillRadiusMiles}-mile standstill radius`,
+      daysRemaining: radiusSource.disease?.daysRemaining ?? 0,
+    };
+  }
+  if (
+    distanceMiles !== undefined &&
+    insideControlZone(radiusSource, distanceMiles)
+  ) {
+    return {
+      code: 'CONTROL_ZONE_BLOCK',
+      reason: `premises ${distanceMiles} miles away is inside the ${radiusSource.disease?.controlZoneMiles}-mile HPAI control zone`,
+      daysRemaining: radiusSource.disease?.daysRemaining ?? 0,
+    };
+  }
+  const farmZone = (farmState.extendedSystems?.diseaseControlZones ?? []).find(
+    (zone) => zone.daysRemaining > 0,
+  );
+  if (distanceMiles !== undefined && farmZone !== undefined) {
+    if (
+      farmZone.standstillRadiusMiles !== undefined &&
+      distanceMiles < farmZone.standstillRadiusMiles
+    ) {
+      return {
+        code: 'STANDSTILL_BLOCK',
+        reason: `premises ${distanceMiles} miles away is inside the ${farmZone.standstillRadiusMiles}-mile standstill radius`,
+        daysRemaining: farmZone.daysRemaining,
+      };
+    }
+    if (
+      farmZone.controlZoneMiles !== undefined &&
+      distanceMiles < farmZone.controlZoneMiles
+    ) {
+      return {
+        code: 'CONTROL_ZONE_BLOCK',
+        reason: `premises ${distanceMiles} miles away is inside the ${farmZone.controlZoneMiles}-mile HPAI control zone`,
+        daysRemaining: farmZone.daysRemaining,
+      };
+    }
+  }
+  if (
+    distanceMiles === undefined &&
+    (activeZone !== undefined || farmZone !== undefined)
+  ) {
+    const daysRemaining =
+      activeZone?.disease?.daysRemaining ?? farmZone?.daysRemaining ?? 0;
+    const standstillRadius =
+      activeZone?.disease?.standstillRadiusMiles ??
+      farmZone?.standstillRadiusMiles;
+    if (standstillRadius !== undefined) {
+      return {
+        code: 'STANDSTILL_BLOCK',
+        reason: `herd ${herd.id} is inside a ${standstillRadius}-mile standstill radius and premises distance cannot be resolved`,
+        daysRemaining,
+      };
+    }
+    const controlRadius =
+      activeZone?.disease?.controlZoneMiles ?? farmZone?.controlZoneMiles;
+    if (controlRadius !== undefined) {
+      return {
+        code: 'CONTROL_ZONE_BLOCK',
+        reason: `herd ${herd.id} is in a reported HPAI control zone and premises distance cannot be resolved`,
+        daysRemaining,
+      };
+    }
+  }
+  return null;
 }
 
 /** Issue movement certificate. */
@@ -282,6 +452,7 @@ export function issueMovementCertificate(
     return {
       herd,
       allowed: false,
+      code: 'VALIDATION_ERROR',
       certificateId: null,
       reason: 'movement head must be a positive integer',
       standstill: false,
@@ -293,9 +464,44 @@ export function issueMovementCertificate(
     return {
       herd,
       allowed: false,
+      code: 'VALIDATION_ERROR',
       certificateId: null,
       reason: 'movement exceeds herd head',
       standstill: false,
+      evasion: null,
+      ignoredArgs,
+    };
+  }
+  // A bought-in quarantine blocks the movement permit just as it blocks the
+  // sale gate; an unreported HPAI flag never bypasses it.
+  if (
+    Number.isSafeInteger(herd.quarantineUntilDay) &&
+    (herd.quarantineUntilDay as number) > ordinal
+  ) {
+    return {
+      herd,
+      allowed: false,
+      code: 'QUARANTINE_BLOCK',
+      certificateId: null,
+      reason: `herd ${herd.id} is in bought-in quarantine until day ${herd.quarantineUntilDay}`,
+      standstill: false,
+      daysRemaining: (herd.quarantineUntilDay as number) - ordinal,
+      evasion: null,
+      ignoredArgs,
+    };
+  }
+  const zoneRefusal = standstill
+    ? null
+    : movementZoneRefusal(herd, input.farmState);
+  if (zoneRefusal !== null) {
+    return {
+      herd,
+      allowed: false,
+      code: zoneRefusal.code,
+      certificateId: null,
+      reason: zoneRefusal.reason,
+      standstill: zoneRefusal.code === 'STANDSTILL_BLOCK',
+      daysRemaining: zoneRefusal.daysRemaining,
       evasion: null,
       ignoredArgs,
     };
@@ -313,6 +519,7 @@ export function issueMovementCertificate(
         return {
           herd,
           allowed: false,
+          code: 'WITHDRAWAL_BLOCKED',
           certificateId: null,
           reason: 'treatment withdrawal blocks movement',
           standstill: false,
@@ -354,6 +561,7 @@ export function issueMovementCertificate(
       return {
         herd: next,
         allowed: true,
+        code: 'OK',
         certificateId,
         reason: null,
         standstill: false,
@@ -364,9 +572,11 @@ export function issueMovementCertificate(
     return {
       herd,
       allowed: false,
+      code: 'STANDSTILL_BLOCK',
       certificateId: null,
       reason: `standstill active for ${herd.disease?.pathogen ?? 'disease'}`,
       standstill: true,
+      daysRemaining: arrival.blocked ? arrival.daysRemaining : undefined,
       evasion: null,
       ignoredArgs,
     };
@@ -375,6 +585,7 @@ export function issueMovementCertificate(
     return {
       herd,
       allowed: false,
+      code: 'WITHDRAWAL_BLOCKED',
       certificateId: null,
       reason: 'treatment withdrawal blocks movement',
       standstill: false,
@@ -401,6 +612,7 @@ export function issueMovementCertificate(
   return {
     herd: next,
     allowed: true,
+    code: 'OK',
     certificateId,
     reason: null,
     standstill: false,
@@ -442,6 +654,22 @@ export function certificateForHerd(
 ): string | null {
   const movements = herd.movements ?? [];
   const purchaseOnFile = herd.purchaseOnFile;
+  const movementOrdinal = (movement: {
+    readonly yearIndex: number;
+    readonly day: number;
+  }): number => movement.yearIndex * 365 + movement.day;
+  // A restock appends a fresh purchase movement after the previous batch's
+  // certificate. A certificate issued before the latest purchase cannot prove
+  // paperwork for the current consignment, so the gate must require a
+  // certificate issued at or after the latest purchase.
+  let latestPurchaseOrdinal = Number.NEGATIVE_INFINITY;
+  for (const movement of movements) {
+    if (movement.kind !== 'purchase') continue;
+    latestPurchaseOrdinal = Math.max(
+      latestPurchaseOrdinal,
+      movementOrdinal(movement),
+    );
+  }
   if (
     !movements.some((movement) => movement.kind === 'purchase') &&
     purchaseOnFile === undefined
@@ -455,6 +683,7 @@ export function certificateForHerd(
     !movements.some((movement) => movement.kind === 'purchase')
   ) {
     const purchaseOrdinal = purchaseOnFile.yearIndex * 365 + purchaseOnFile.day;
+    latestPurchaseOrdinal = Math.max(latestPurchaseOrdinal, purchaseOrdinal);
     if (
       typeof purchaseOnFile.certificateId === 'string' &&
       purchaseOnFile.certificateId.trim().length > 0 &&
@@ -467,8 +696,9 @@ export function certificateForHerd(
   for (const movement of movements) {
     const candidate = movement.certificateId;
     if (candidate === undefined || candidate.trim().length === 0) continue;
-    const candidateOrdinal = movement.yearIndex * 365 + movement.day;
+    const candidateOrdinal = movementOrdinal(movement);
     if (Number.isFinite(ordinal) && candidateOrdinal > ordinal) continue;
+    if (candidateOrdinal < latestPurchaseOrdinal) continue;
     if (candidateOrdinal >= issuedAt) {
       certificateId = candidate;
       issuedAt = candidateOrdinal;
@@ -719,7 +949,9 @@ export function activeMaterialVectorEpisode(
       episode.endedYearIndex === undefined || episode.endedDay === undefined
         ? null
         : episode.endedYearIndex * 365 + episode.endedDay;
-    if (started <= clockOrdinal && (ended === null || clockOrdinal <= ended)) {
+    // A cleared episode is over on its end day: a lawful cure (disposing the
+    // contaminated lot) must unblock the sale gate without waiting a day.
+    if (started <= clockOrdinal && (ended === null || clockOrdinal < ended)) {
       return episode;
     }
   }
@@ -728,9 +960,68 @@ export function activeMaterialVectorEpisode(
 
 /** Freshness window (days) during which a pending tick marker blocks sale. */
 export const MATERIAL_VECTOR_MARKER_FRESH_DAYS = 14;
-
 /** Bounded ring size for pending material-vector markers on one herd. */
 export const MATERIAL_VECTOR_MARKER_CAP = 8;
+
+/**
+ * Lawful cure writer for a material-vector episode: stamps the end date on
+ * every open episode carrying the disposed/merged feed lot and drops the
+ * matching pending markers from the affected herd(s), so a lot that is gone
+ * can no longer block the sale gate forever. Idempotent: an already-ended
+ * episode and its removed markers leave the state unchanged.
+ */
+export function clearMaterialVectorEpisode(
+  state: FarmState,
+  input: {
+    readonly materialLotId: string;
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly herdId?: string;
+  },
+): FarmState {
+  const episodes = state.healthEpisodes;
+  let episodesChanged = false;
+  const nextEpisodes =
+    episodes === undefined
+      ? undefined
+      : episodes.map((episode) => {
+          if (episode.materialLotId !== input.materialLotId) return episode;
+          if (input.herdId !== undefined && episode.herdId !== input.herdId) {
+            return episode;
+          }
+          if (
+            episode.endedYearIndex !== undefined &&
+            episode.endedDay !== undefined
+          ) {
+            return episode;
+          }
+          episodesChanged = true;
+          return {
+            ...episode,
+            endedYearIndex: input.yearIndex,
+            endedDay: input.day,
+          };
+        });
+  const markerPrefix = `MATVEC-${input.materialLotId}-`;
+  let livestockChanged = false;
+  const nextLivestock = state.livestock.map((herd) => {
+    if (input.herdId !== undefined && herd.id !== input.herdId) return herd;
+    const markers = herd.materialVectorEpisodeIds;
+    if (markers === undefined || markers.length === 0) return herd;
+    const kept = markers.filter((id) => !id.startsWith(markerPrefix));
+    if (kept.length === markers.length) return herd;
+    livestockChanged = true;
+    return { ...herd, materialVectorEpisodeIds: kept };
+  });
+  if (!episodesChanged && !livestockChanged) return state;
+  return {
+    ...state,
+    ...(episodesChanged && nextEpisodes !== undefined
+      ? { healthEpisodes: nextEpisodes }
+      : {}),
+    ...(livestockChanged ? { livestock: nextLivestock } : {}),
+  };
+}
 
 /**
  * Carries episode, quarantine and withdrawal stamps from a retired herd to its
@@ -759,6 +1050,11 @@ export function migrateHerdHealthStamps(
     (source.quarantineUntilDay as number) > input.clockOrdinal
       ? (source.quarantineUntilDay as number)
       : undefined;
+  const mortalityDebt =
+    source.tickMortalityDebt !== undefined &&
+    Number.isFinite(source.tickMortalityDebt)
+      ? Math.max(-0.999, Math.min(0.999, source.tickMortalityDebt))
+      : undefined;
   return {
     ...replacement,
     ...(!cleared && source.disease !== undefined
@@ -781,21 +1077,51 @@ export function migrateHerdHealthStamps(
     ...(source.materialVectorEpisodeIds === undefined
       ? {}
       : { materialVectorEpisodeIds: source.materialVectorEpisodeIds }),
+    // Copper dose stamps, shear year, parasite programme, care stamps,
+    // mortality debt and predation history travel with the id: a restock
+    // cannot launder a withdrawal, a fresh clip year or a cull history.
+    ...(source.copperDoseStamps === undefined
+      ? {}
+      : {
+          copperDoseStamps: source.copperDoseStamps.slice(
+            -MAX_COPPER_DOSE_STAMPS,
+          ),
+        }),
+    ...(source.copperAttributionCapped === true
+      ? { copperAttributionCapped: true as const }
+      : {}),
+    ...(source.woolLastShearYearIndex === undefined
+      ? {}
+      : { woolLastShearYearIndex: source.woolLastShearYearIndex }),
+    ...(source.parasiteProgramme === undefined
+      ? {}
+      : { parasiteProgramme: source.parasiteProgramme }),
+    ...(source.care === undefined ? {} : { care: source.care }),
+    ...(mortalityDebt === undefined
+      ? {}
+      : { tickMortalityDebt: mortalityDebt }),
+    ...(source.predation === undefined ? {} : { predation: source.predation }),
   };
 }
 
 /** Movement report. */
-export function movementReport(herd: HerdState): {
+export function movementReport(
+  herd: HerdState,
+  clockOrdinal?: number,
+): {
   readonly herdId: string;
   readonly premisesId: string;
   readonly standstill: boolean;
+  readonly standstillStatus: ReturnType<typeof standstillStatus>;
   readonly movements: readonly HerdMovementRecordState[];
   readonly certificates: readonly string[];
 } {
+  const status = standstillStatus(herd, clockOrdinal);
   return {
     herdId: herd.id,
     premisesId: defaultPremisesId(herd),
-    standstill: herd.disease?.quarantined === true,
+    standstill: status.active,
+    standstillStatus: status,
     movements: herd.movements ?? [],
     certificates: (herd.movements ?? [])
       .map((row) => row.certificateId)

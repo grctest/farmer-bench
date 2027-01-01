@@ -9,17 +9,16 @@ import {
   floweringHeatYieldFactor,
   frostKillFactor,
 } from './timing-curves.ts';
-import { frostHardinessForCrop } from './weather.ts';
+import {
+  frostHardinessForCrop,
+  HAIL_BACKGROUND_INTENSITY_SHARE,
+} from './weather.ts';
+
+export { HAIL_BACKGROUND_INTENSITY_SHARE };
 
 // @lat: [[crops#Crops and soil#Crop development]]
 /** Per-field intensity above which young stands are shredded by hail. */
 export const HAIL_KILL_THRESHOLD = 0.6;
-/**
- * Background share of regional hail severity for a field the swath misses.
- * Kept at 0: the swath is the only hail authority, so an out-of-swath field is
- * spared rather than taking a uniform regional haircut; see [[weather#Field weather]].
- */
-export const HAIL_BACKGROUND_INTENSITY_SHARE = 0;
 /** Hail damage fraction at which a surviving stand is recommended for replant. */
 export const HAIL_REPLANT_DAMAGE_THRESHOLD = 0.35;
 /**

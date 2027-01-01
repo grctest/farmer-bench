@@ -1,5 +1,6 @@
 /** Defines deterministic state effects and helpers to apply and hash command changes. */
 import { canonicalHash, canonicalStringify } from '../core/canonical.ts';
+import { stableNoticeId, uniqueNoticeId } from '../core/ids.ts';
 import {
   accountBalanceCents,
   type LedgerEntry,
@@ -48,6 +49,8 @@ export interface PostEffect {
   readonly entries: readonly LedgerEntry[];
   /** Optional idempotency key so a replay cannot post the same settlement twice. */
   readonly onceKey?: string;
+  /** Optional source field for field-scoped cost attribution. */
+  readonly fieldId?: string;
 }
 
 /** Field-assignment effect: writes an absolute scalar value onto an engine target. */
@@ -132,6 +135,7 @@ export function applyEffect(
         effect.memo,
         effect.entries,
         effect.onceKey,
+        effect.fieldId,
       );
       return {
         ...state,
@@ -171,7 +175,12 @@ export function applyEffect(
         notices: [
           ...state.notices,
           {
-            id: `NOTICE-${String(state.notices.length + 1).padStart(6, '0')}`,
+            id: uniqueNoticeId(
+              stableNoticeId(
+                `NOTICE-${effect.code}-${state.clock.yearIndex}-${state.clock.day}`,
+              ),
+              state.notices,
+            ),
             day: state.clock.day,
             yearIndex: state.clock.yearIndex,
             phase: state.clock.phase,

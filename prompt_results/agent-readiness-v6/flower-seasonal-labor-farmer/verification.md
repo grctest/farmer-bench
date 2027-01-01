@@ -176,3 +176,77 @@ The prompt's `flower`-labor missing capabilities are recorded with owners: per-s
 - lat.md references unresolved: 0
 - Findings: 1 Critical, 4 High, 7 Medium, 4 Low
 - Runtime probe: **not performed** — all runtime outcome claims are explicitly flagged
+
+---
+
+## Remediation verification (2026-12-31)
+
+Narrow commands only (each run with `timeout 180`). No full suite, whole-repo
+type check, build or benchmark was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` | **pass** — 15 tests, 45 expect() calls |
+| `bun test tests/unit/engine/flower-cut-labour-gate.test.ts` | **pass** — 4 tests |
+| `bun test tests/cut-hours.test.ts` | **pass** — 3 tests |
+| `bun test tests/unit/engine/enh-flower-cut-settlement.test.ts` | **pass** — 4 tests |
+| `bun test tests/unit/engine/enh-flower-cost-stack.test.ts` | **pass** — 4 tests |
+| `bun test tests/unit/v6-flower-farmer.test.ts` | **pass** — 11 tests (SL-08/SL-10/SL-15 existing regressions) |
+| `bun test tests/unit/engine/harvest-logistics.test.ts tests/unit/engine/hired-labour-management.test.ts` | **pass** — 12 tests |
+| `bun test tests/owner-labour.test.ts` | 3 pass, 1 fail — EB-070 flower PPE now passes; pre-existing unrelated EB-054 night-recovery expectation (68 vs 74) |
+| `bun test tests/unit/entity-readiness/crops-pumpkin.test.ts` | 24 pass, 2 fail — PF-PUMPKIN-07 now passes after the zoned hand-harvest gate; pre-existing unrelated PF-PUMPKIN-02/11 |
+| `bun test tests/flower-cooler.test.ts` | 10 pass, 1 fail — pre-existing unrelated cull disposal expectation |
+| `bun test tests/unit/agent-readiness-v2-crew-solo.test.ts` | 6 pass, 3 fail — pre-existing unrelated (coached track quality, payroll markers, roundsLeft) |
+| `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` | 14 pass, 1 fail — pre-existing unrelated wet-zone storability |
+| `bunx biome check <touched files>` | pass for the new test file; remaining diagnostics on touched source files are pre-existing warnings/lints (e.g. `care.ts` `useIndexOf`, `noShadow` warnings) |
+| `lat check` | runs; 266 pre-existing repo-wide documentation errors (none reference `lat.md/flowers.md` or this report) |
+
+### New regression coverage
+
+`tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` — 15 tests:
+
+- SL-01: 20-acre cut settles with a 4-hand crew (60 h per-hand share); single
+  hand refuses `OPERATOR_EXHAUSTED`.
+- SL-02: 4 employed qualified cutters satisfy `handHarvestCrewCovers`; 0 do not.
+- SL-03: `flower_cutter` binds a `cut_flowers` harvest, `machine_operator` does
+  not; `flower_cutter` refused on `corn`; `manage_workforce action=roster
+  task=flower_cut` returns `OK`.
+- SL-05/SL-16: `schedule_delivery` books a florist bunch slot; consuming the
+  booking prevents the next-Night miss; bunch misses report `unit: 'bunch'` and
+  the per-bunch penalty while grain stays per-bushel.
+- SL-07: trained cutter grades a higher bunch value; ramped cutter books more
+  hours.
+- SL-09: posting stores `bunches` and `costPerBunchCents`; budget matches.
+- SL-11: June cut day is a `flower_cut` peak phase; `get_hire_market` publishes
+  `seasonalCrewDemand`.
+- SL-12: queued short-crew harvest order raises a `manage_harvest` alert that
+  clears when the crew is covered.
+- SL-13: harvest-window ramp readout reports 16 days, off-peak 14.
+- SL-14: `safetyIncidentRate` agrees with `safetyHazardRate`; certified halved.
+- SL-17: two Night passes never publish `payrollDepositCents`.
+
+### Symbols changed
+
+- `src/farmbench/engine/labor.ts` — `FLOWER_CUT_CREW_SIZE`, `flowerCutHoursForAcres`, `FlowerCutLabourPosting`, `postFlowerCutLabour`.
+- `src/farmbench/engine/scheduler/capacity.ts` — `HAND_HARVEST_LABOUR` reads the shared crew/hours constants.
+- `src/farmbench/engine/harvest-logistics.ts` — `handHarvestCrewCovered`.
+- `src/farmbench/tools/harvest-gates.ts` — `handHarvestCrewCovers` delegates to the shared predicate.
+- `src/farmbench/tools/registry-work-order-harvest.ts` — zoned harvest now runs the hand-harvest gate; field-stand crop fallback.
+- `src/farmbench/engine/workforce.ts` — `requiredSpecialtyForOperation`, `workerSkillFactor(state, id, op, cropId)`.
+- `src/farmbench/engine/scheduler/index.ts` — `operatorQualifiedForOperation` crop-aware specialty.
+- `src/farmbench/engine/care.ts` — `flower_cut` care task (spec + expense account).
+- `src/farmbench/engine/crop-completion.ts` — `workerSkillFactor` applied, `bunches` passed to the labour posting.
+- `src/farmbench/engine/crop-zone-commit.ts` — zone bunch count passed to the posting.
+- `src/farmbench/engine/flower-enterprise.ts` — `costPerBunchCents` budget field; `settleFloristDemand` consumes bookings.
+- `src/farmbench/engine/direct-channels.ts` — `consumeDeliveryBookings`.
+- `src/farmbench/tools/registry/market-channels.ts` — `sell_direct` consumes fulfilled delivery bookings.
+- `src/farmbench/tools/registry/logistics.ts` — direct delivery-slot destinations, unit-aware capacity, `bookedDeliveryUnits`.
+- `src/farmbench/engine/market-system.ts` — `DELIVERY_MISS_PENALTY_CENTS_PER_BUNCH`, `deliveryMissPenaltyCentsFor`, unit-aware miss notice.
+- `src/farmbench/engine/labour-ramp.ts` — `onboardingPhaseForDay` (with `flower_cut` windows), `ONBOARDING_PEAK_PHASES` `flower_cut`.
+- `src/farmbench/engine/task-assignments.ts` — re-exports `onboardingPhaseForDay`.
+- `src/farmbench/engine/labour-management.ts` — `HIRE_SURGE_MULTIPLIERS` `flower_cut`.
+- `src/farmbench/tools/registry/labor.ts` — `get_hire_market` calls `seasonalCrewDemand` and publishes it.
+- `src/farmbench/engine/observe-alerts.ts` — `handHarvestCrewAlerts`; `crewPayRampProjection` uses the onboarding phase.
+- `src/farmbench/engine/safety-system.ts` — `safetyIncidentRate` delegates to `safetyHazardRate`.
+- `src/farmbench/engine/labor-system.ts`, `src/farmbench/engine/state/types.ts`, `src/farmbench/engine/state/invariants-extra.ts` — removed tautological `payrollDepositCents` telemetry.
+- `lat.md/flowers.md` — documents the crew-share, specialty/ramp and per-bunch cost contract.

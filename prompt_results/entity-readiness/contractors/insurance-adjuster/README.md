@@ -2,7 +2,16 @@
 
 Audit of the `insurance_adjuster` claim relationship against `prompts/plan-prompt/contractors-18-insurance-adjuster.md`. Re-derived from current source on 2026-12-28.
 
-## Overall verdict
+## Final verdict after implementation (2026-12-31)
+
+**Fully functional** — every defect identified by the original audit (one Critical, three High, five Medium, six Low) has been implemented and verified in the current tree. The renewed-policy year-2 claim passes the insurance invariant, the 60-day appeal traverses the year boundary, the 72-hour notice clock is pinned to state-dated losses, indemnity measures the insured unit, the documented cancel/renew calls validate, the remaining schema/observation/deadline/alert gaps are closed, and no finding is left blocked or as follow-up work. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for per-finding status and test evidence, and [verification.md](verification.md) for the exact commands run.
+
+- **Technical support:** all finding states are implemented and verified; scoped regression suite 17/17 passing.
+- **Economic result:** the accounting and settlement mechanics are verified by tests; a fixed-seed provider-level economics probe remains outside this pass (not required by the findings).
+
+The pre-fix audit snapshot below is preserved as original evidence.
+
+## Overall verdict (pre-fix audit snapshot, 2026-12-28)
 
 **Partially functional** — the crop/non-crop insurance surface is real, state-driven and most of the claim loop is wired end to end (enrollment → 72-hour report → 7-day hold → year-end indemnity → ledger/NAV; prevented-planting event gate and Night payment; non-crop incident/event claim payment). Five material gaps prevent "fully functional": a year-2 renewal-then-claim sequence produces state that fails the insurance invariant, the 60-day appeal path is unreachable after the year roll, the 72-hour notice clock can be backdated, indemnity averages yield over all planted acres rather than insured acres, and the `enroll_insurance` cancel/renew call is rejected by the schema without an unrelated `crop` argument.
 

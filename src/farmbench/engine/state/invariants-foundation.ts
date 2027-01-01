@@ -655,6 +655,10 @@ function assertAuctionSeams(listings: FarmState['machineAuctions']): void {
         !(
           Number.isSafeInteger(listing.relistCostCents) &&
           listing.relistCostCents >= 0
+        )) ||
+      (listing.relistCount !== undefined &&
+        !(
+          Number.isSafeInteger(listing.relistCount) && listing.relistCount >= 0
         ))
     ) {
       throw new TypeError(`machine auction ${listing.id} is invalid`);
@@ -822,8 +826,7 @@ function assertWorkOrderSeams(state: FarmState): void {
           (effect.tenderCleanoutVerified !== undefined &&
             typeof effect.tenderCleanoutVerified !== 'boolean') ||
           (effect.contractId !== undefined && !boundedId(effect.contractId)) ||
-          (effect.finalPlantingOverride !== undefined &&
-            typeof effect.finalPlantingOverride !== 'boolean') ||
+          'finalPlantingOverride' in effect ||
           !optionalMachinePhysics(effect))) ||
       (effect.kind === 'fertilize_soil' &&
         ((effect.growthStageAtApplication !== undefined &&
@@ -863,7 +866,9 @@ function assertWorkOrderSeams(state: FarmState): void {
               SPRAYER_BOUNDS.maxWaterVolumeLPerAc,
             )) ||
           (effect.expiredStockOverride !== undefined &&
-            typeof effect.expiredStockOverride !== 'boolean'))) ||
+            typeof effect.expiredStockOverride !== 'boolean') ||
+          (effect.expiredStockLotId !== undefined &&
+            !boundedId(effect.expiredStockLotId)))) ||
       (effect.kind === 'irrigate_field' &&
         ((effect.growthStage !== undefined && !boundedId(effect.growthStage)) ||
           (effect.uniformityPct !== undefined &&

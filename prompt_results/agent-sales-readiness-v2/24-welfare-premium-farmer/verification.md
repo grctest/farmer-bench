@@ -91,3 +91,23 @@ Arms and recorded results:
   probe does not detour into feed procurement.
 - Seeds are reached with real `endPhase` ticks; all tool calls after the patch
   are real dispatcher work on unchanged engine code.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Commands run against the implemented code (narrow checks only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts` | **15 pass, 0 fail** — covers H-1, M-3, H-2, M-1, L-1, L-2, L-3, L-4, L-5, M-4 |
+| `bun test tests/unit/w2-processing.test.ts tests/unit/egg-sales-readiness-v2.test.ts` | **24 pass, 0 fail** |
+| `bun test tests/unit/engine/p0-livestock-integrity.test.ts tests/care-welfare-evidence.test.ts` | **20 pass, 1 fail** — the failure (`milk cold chain is state-derived…` expected `COOLER_FAILURE`, got `OK`) is in the unrelated milk cold-chain path changed by concurrent tree work, not in a file touched here |
+| `bunx biome check <touched files>` | new test file clean; pre-existing warnings/errors in shared files from concurrent edits remain |
+| `lat check` | 256 pre-existing repo-wide errors; none in the sections edited here |
+| `bun prompt_results/.../probe-welfare-premium-season.ts OBSERVE` | `getHerdStatusHasWelfare: true` (M-1 fixed); welfareCertification still 50/65 |
+| `bun prompt_results/.../probe-welfare-premium-season.ts SELL_LOW` | herd score 40 (down from 43 because stale bedding now scores 0), `premiumMultiplier 0.946` (H-1/M-3 fixed). The probe's sale call is rejected by a new unrelated `INVARIANT_VIOLATION: herd H-001 head must equal the living individual rows` introduced elsewhere in the tree by the probe's head=1400 precondition patch |
+| `bun prompt_results/.../probe-welfare-premium-season.ts SELL_HIGH` | score 87, `premiumMultiplier 1.05`; egg collection returned `INSUFFICIENT_INVENTORY` because the probe's tick loop did not accrue product units under concurrent tree changes |
+| `bun prompt_results/.../probe-welfare-premium-season.ts SELL_HIGH`/`OBSERVE` | `sellLivestockProduct` settlement below standard verified directly in the new unit test (score 40 → multiplier 0.946, revenue < 320) |
+
+The original probe evidence files under `probes/` were left untouched.

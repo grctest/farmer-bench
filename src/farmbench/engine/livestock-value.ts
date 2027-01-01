@@ -156,6 +156,9 @@ export function removeHeadAndValue(
       removedAnimalIds: [],
     };
   }
+  if (herd.head === 0) {
+    throw new RangeError('cannot remove head from an empty herd');
+  }
   const headRemoved = Math.min(requestedHead, herd.head);
   const activeIndividuals = (herd.individuals ?? [])
     .filter(
@@ -240,6 +243,23 @@ export function removeHeadAndValue(
     throw new RangeError('herd value write-down invariant failed');
   }
   const updated = withUpdatedBatchCounts(herd, remainingHead);
+  // An emptied herd row carries no live batch: clear the per-batch lifecycle
+  // fields so a later restock cannot inherit a finished weight or ration.
+  const emptiedBase =
+    remainingHead === 0
+      ? (() => {
+          const {
+            avgWeightKg: _staleWeightKg,
+            daysSinceBirth: _staleDaysSinceBirth,
+            feedLot: _staleFeedLot,
+            feedQuality: _staleFeedQuality,
+            conditionScore: _staleConditionScore,
+            healthPct: _staleHealthPct,
+            ...fresh
+          } = updated;
+          return fresh;
+        })()
+      : updated;
   const individuals =
     retirementStatus === undefined || herd.individuals === undefined
       ? updated.individuals
@@ -250,7 +270,7 @@ export function removeHeadAndValue(
         );
   return {
     herd: {
-      ...updated,
+      ...emptiedBase,
       head: remainingHead,
       valueCents: remainingValueCents,
       ...(herd.weanedHead === undefined

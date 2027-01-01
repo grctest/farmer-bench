@@ -94,6 +94,6 @@ describe('seed desk ticket', () => {
       settledLots: 0,
       enablingTool: 'settle_specialty_contract',
     });
-    expect(ticket?.shortfallPenaltyCentsPerUnit).toBeUndefined();
+    expect(ticket?.shortfallPenaltyCentsPerUnit).toBe(15);
   });
 });

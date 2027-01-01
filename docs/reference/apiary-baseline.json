@@ -1,0 +1,34 @@
+{
+  "kind": "apiary-reference-baseline",
+  "schemaVersion": 1,
+  "driver": "apiary_season_loop",
+  "ruleset": "realism_v1",
+  "persona": "apiary-only honey farmer",
+  "days": 120,
+  "seeds": [
+    "1"
+  ],
+  "band": {
+    "minTerminalNavRatio": 0.5,
+    "maxTerminalNavRatio": 2,
+    "basis": "provisional-interim",
+    "caveat": "loss guard only; the band is provisional-interim and does not establish apiary profitability"
+  },
+  "attempts": [
+    {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 22178500,
+      "terminalNavCents": 16011680,
+      "cashCents": 3790404,
+      "profitCents": -6166820,
+      "navRatio": 0.721946028811687,
+      "withinBand": true,
+      "ticks": 480,
+      "choresOk": 690,
+      "choresRejected": 1,
+      "finalHash": "a7cb4d03d25368774edd77d74ce2bd25a812d08a522ad529b10c21cbe93ec8ad"
+    }
+  ],
+  "artifactHash": "30493f45b375fc13743f1325f8dc0990fc8502377b74d74ce0392609c65b009a"
+}

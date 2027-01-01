@@ -48,3 +48,7 @@ Set shift lengths and approved leave so the crew is not worked past the heat/erg
 - **Recoverable**: pass — `rest_worker` books leave and names the recovery path; rejections name `rest_worker`/`end_day`.
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot. F-02 is implemented and verified: `get_worker_exposure` uses the calibrated weather authority (`weatherForStateRead`/`weatherForRunDay`), matching settlement and `get_safety_status`.
+

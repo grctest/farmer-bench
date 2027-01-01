@@ -66,3 +66,37 @@ Artifacts stored in `probes/`: `base-empty.json`, `base-v12.json`, `collect-empt
 - Disproved suspicion: `--base` cannot replace the live V7 dominance sweep (verifier mismatch).
 - Confirmed critical blockers: V12 unreachable in `--collect`, V13 live executed coverage red, missing `dist/validity-evidence-input.json` producer.
 - Confirmed evidence-integrity hole: V4 accepts `{}` via `--base`.
+
+---
+
+## Post-implementation verification (2027-01-01)
+
+Commands were run from the repo root against the fixed tree. Only narrow checks were used (no full test suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/validity/evidence-assembly-completeness.test.ts` | PASS — 5 tests (partial V1 throw; `v12`/`nightly` accepted + unknown key rejected; V4 rejects `{}`/arbitrary map; `missingEvidenceSections` names absent V12 + default profile; forged V7 mismatch) |
+| `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` | PASS — 4 tests |
+| `bun test tests/unit/validity/engine-executed-exploits.test.ts -t "engine exploit evidence"` | PASS — `collectEngineExploitEvidence` 4/4 `marginHeld` |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "V10-V12"` | PASS |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "requireAllGates"` | PASS |
+| `bunx tsc --noEmit` | PASS (exit 0) |
+| `bunx biome check --write <touched files>` | Clean (only pre-existing warnings on `rerunFailed` optional-chain) |
+| `collectEngineExploitEvidence()` direct probe | 4/4 `marginHeld:true`, `confirmedScoreBreaking:0` |
+| `bun scripts/validity-gates.ts --collect --base /tmp/base-v12-impl.json` | exit 1 in 2.8s with `Validity evidence cannot reach the strict profile; absent sections: V1, V2, V3, V4, V5, V8, V10` — V12 accepted, fast fail before expensive sweeps |
+| `bun scripts/validity-gates.ts --collect --base /tmp/base-bogus.json` | exit 1 with `unsupported key in validity evidence: bogusKey` |
+| Seed-`1` dispatcher `get_validity_status` | `OK`; `mandatoryGateIds=["V1".."V9","V13"]`, `conditionalGateIds=["V10","V11","V12"]`, `evidenceAssemblyNote` present |
+| `lat check` | 310 pre-existing repo-wide errors (unchanged); the removed `#STRICT_RELEASE_GATE_IDS` re-export link in the edited validity.md profile paragraph was repointed to `gate-ids.ts`; no new errors attributable to the edited validity/validity-evidence/tool-catalog sections |
+
+### One pre-existing failure observed (not caused by this work)
+
+`bun test tests/unit/validity/release-verifiers.test.ts` → 12 pass / 1 fail: `publish gate accepts an injected lightweight harness` expects `V11.pass === true`, but the concurrent baseline-recompute change makes `evaluatePublicationGate` pass `baseline.pass === false` into `createProductionVerifiers` even when no `--baseline` was supplied, poisoning the nightly `baselinePass`. That test's expectation and the baseline poisoning are outside the evidence-assembly-completeness findings and were left untouched to avoid colliding with the baseline-recompute work.
+
+### Not run
+
+- A full `--collect` with every externally supplied section (multi-minute nightly/performance profile) was not executed; its components were verified individually.
+- No golden hashes, reference-year output, or API manifest were regenerated. `src/farmbench/api-manifest.json` is now stale for `MANDATORY_GATE_IDS` and the expanded `get_validity_status` payload; regenerate with `bun run api:manifest` when permitted.
+
+### Environment-limited release tests
+
+`bun test tests/unit/scripts/security-release.test.ts` → 4 pass / 2 fail. Both failures happen in `readRevision` (`git status --porcelain --untracked-files=normal`) with `fatal: not a git repository ... GIT_DISCOVERY_ACROSS_FILESYSTEM not set` before any `RELEASE_COMMANDS` step runs; `release-check` itself passed. This is an environment sandbox limitation, not a regression from `resolveReleaseCommand`.

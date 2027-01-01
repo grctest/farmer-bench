@@ -13,10 +13,12 @@ import {
   MAX_BENEFICIAL_RELEASES_PER_FIELD,
 } from './beneficials.ts';
 import type { SimClock } from './clock.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
+import { powerAvailable, powerRecoveryToolForState } from './power-system.ts';
 import {
-  PROTECTED_STRUCTURES,
+  protectedCoverAcres,
   protectedStructureConditionFactor,
+  protectedStructureNightlyEnergyCents,
   syncProtectedStructureConditions,
 } from './protected-cultivation.ts';
 import type { FarmState } from './state/types.ts';
@@ -51,6 +53,8 @@ export const GREENHOUSE_FAULT_DURATION_DAYS = 7;
 export const GREENHOUSE_SERVICE_COST_CENTS = 2_500;
 /** Notice code when a Night's greenhouse energy bill cannot be paid from cash. */
 export const GREENHOUSE_ENERGY_UNPAID_CODE = 'GREENHOUSE_ENERGY_UNPAID';
+/** Notice code emitted when the shared power budget cannot run a climate loop. */
+export const GREENHOUSE_POWER_UNAVAILABLE_CODE = 'GREENHOUSE_POWER_UNAVAILABLE';
 /** Notice code when a sticky-card scout cannot be paid from cash. */
 export const GREENHOUSE_SCOUT_UNPAID_CODE = 'GREENHOUSE_SCOUT_UNPAID';
 /** Notice code when a failed protected structure stops its climate loop. */
@@ -75,7 +79,13 @@ export type GreenhouseResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly enablingTool?: string;
+      readonly reason?: string;
+    };
 
 /** True when a field carries an active climate seam. */
 export function greenhouseFor(state: FarmState, fieldId: string) {
@@ -126,7 +136,13 @@ export function enableGreenhouseClimate(
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) return { ok: false, state, code: 'UNKNOWN_FIELD' };
   if (field.protectedStructure === undefined) {
-    return { ok: false, state, code: 'PREREQUISITE' };
+    return {
+      ok: false,
+      state,
+      code: 'ENABLING_TOOL_REQUIRED',
+      enablingTool: 'build_protected_structure',
+      reason: 'greenhouse climate control requires a protected structure',
+    };
   }
   if (field.greenhouseClimate !== undefined) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
@@ -350,13 +366,26 @@ function chargeGreenhouseEnergy(
   clock: SimClock,
   description: string,
   energyCents: number,
+  enterpriseId?: string,
 ): FarmState {
   if (!Number.isFinite(energyCents) || energyCents <= 0) return state;
   if (state.finance.cashCents < energyCents) return state;
-  const ledger = postLedgerEntry(state.ledger, clock, description, [
-    { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
-    { accountId: 'cash', direction: 'credit', amountCents: energyCents },
-  ]);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    description,
+    [
+      {
+        accountId: 'utilities',
+        direction: 'debit',
+        amountCents: energyCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: energyCents },
+    ],
+    undefined,
+    undefined,
+    enterpriseId,
+  );
   return {
     ...state,
     ledger,
@@ -368,9 +397,11 @@ function chargeGreenhouseEnergy(
 }
 
 /**
- * Charges one Night energy bill, or emits a priced notice when cash is short.
- * `paid` is false only when a positive bill was skipped, so callers can keep
- * the climate record unheated instead of accruing free degree-hours.
+ * Pays one Night energy bill from cash, carrying any shortfall to accounts
+ * payable. Purpose: a cashless farm accrues the bill instead of skipping it;
+ * `paid` stays false when the requested service could not be funded, so the
+ * controller falls back to closed and books a closed-mode night rather than
+ * buying free heat.
  */
 function chargeGreenhouseEnergyOrNotice(
   state: FarmState,
@@ -379,12 +410,22 @@ function chargeGreenhouseEnergyOrNotice(
   energyCents: number,
   subjectId: string,
   unpaidHint = 'free cash or switch to a cheaper mode',
+  enterpriseId?: string,
 ): { readonly state: FarmState; readonly paid: boolean } {
   if (
     Number.isFinite(energyCents) &&
     energyCents > 0 &&
     state.finance.cashCents < energyCents
   ) {
+    const shortfallCents = energyCents - Math.max(0, state.finance.cashCents);
+    const ledger = payOrAccrue(
+      state.ledger,
+      clock,
+      description,
+      'utilities',
+      energyCents,
+      enterpriseId === undefined ? undefined : { enterpriseId },
+    );
     const id = uniqueNoticeId(
       `NOTICE-${GREENHOUSE_ENERGY_UNPAID_CODE}-${clock.yearIndex}-${clock.day}-${subjectId}`,
       state.notices,
@@ -393,6 +434,11 @@ function chargeGreenhouseEnergyOrNotice(
       paid: false,
       state: {
         ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
         notices: [
           ...state.notices,
           {
@@ -401,7 +447,7 @@ function chargeGreenhouseEnergyOrNotice(
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: GREENHOUSE_ENERGY_UNPAID_CODE,
-            message: `Greenhouse energy on ${subjectId} skipped: ${energyCents} cents due, cash ${state.finance.cashCents}; ${unpaidHint}`,
+            message: `Greenhouse energy on ${subjectId} billed ${energyCents} cents (cash ${state.finance.cashCents}); ${shortfallCents} cents accrued to accounts_payable; ${unpaidHint}`,
             enablingTool: 'manage_greenhouse action=status',
           },
         ],
@@ -410,7 +456,46 @@ function chargeGreenhouseEnergyOrNotice(
   }
   return {
     paid: true,
-    state: chargeGreenhouseEnergy(state, clock, description, energyCents),
+    state: chargeGreenhouseEnergy(
+      state,
+      clock,
+      description,
+      energyCents,
+      enterpriseId,
+    ),
+  };
+}
+
+/**
+ * Emits one priced notice when the shared power budget cannot run a protected
+ * climate loop. Purpose: a grid outage or undersized generator must not let a
+ * greenhouse consume free climate control; the recovery tool is named.
+ */
+function appendGreenhousePowerNotice(
+  state: FarmState,
+  clock: SimClock,
+  subjectId: string,
+  wouldBeCents: number,
+): FarmState {
+  const id = uniqueNoticeId(
+    `NOTICE-${GREENHOUSE_POWER_UNAVAILABLE_CODE}-${clock.yearIndex}-${clock.day}-${clock.phase}-${subjectId}`,
+    state.notices,
+  );
+  if (state.notices.some((notice) => notice.id === id)) return state;
+  return {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: GREENHOUSE_POWER_UNAVAILABLE_CODE,
+        message: `Protected climate on ${subjectId} held closed: shared power budget unavailable (${wouldBeCents} cents of climate energy deferred); restore backup power or reduce load`,
+        enablingTool: powerRecoveryToolForState(state),
+      },
+    ],
   };
 }
 
@@ -554,18 +639,50 @@ export function advanceGreenhouseNight(
       }) ?? dailyWeather(seed, clock.day);
     const outside = (weather.tMinC + weather.tMaxC) / 2;
     const requestedMode = climate.mode;
-    const energy = chargeGreenhouseEnergyOrNotice(
-      next,
-      clock,
-      `Greenhouse energy: ${field.id}`,
-      greenhouseEnergyRateForDay(seed, clock.day, climate, weather),
-      field.id,
-      'controller fell back to closed mode',
-    );
-    next = energy.state;
+    // Climate mode rates price one covered acre, so a larger block bills in
+    // proportion to its covered footprint.
+    const coveredAcresFactor = Math.max(1, protectedCoverAcres(field));
+    const requestedEnergyCents =
+      greenhouseEnergyRateForDay(seed, clock.day, climate, weather) *
+      coveredAcresFactor;
+    const facilityPowered = powerAvailable(next);
+    const affordable =
+      facilityPowered && next.finance.cashCents >= requestedEnergyCents;
+    const billedEnergyCents = affordable
+      ? requestedEnergyCents
+      : greenhouseEnergyRateForDay(
+          seed,
+          clock.day,
+          { ...climate, mode: 'closed' },
+          weather,
+        ) * coveredAcresFactor;
+    let energy: { readonly state: FarmState; readonly paid: boolean };
+    if (!facilityPowered) {
+      next = appendGreenhousePowerNotice(
+        next,
+        clock,
+        field.id,
+        requestedEnergyCents,
+      );
+      energy = { state: next, paid: false };
+    } else {
+      energy = chargeGreenhouseEnergyOrNotice(
+        next,
+        clock,
+        `Greenhouse energy: ${field.id}`,
+        billedEnergyCents,
+        field.id,
+        affordable
+          ? 'free cash or switch to a cheaper mode'
+          : 'controller fell back to closed mode',
+        `greenhouse:${field.id}`,
+      );
+      next = energy.state;
+    }
     // An unpaid bill must not buy free heat or venting: fall back to the
     // cheapest safe mode and book the night from that fallback.
-    const effectiveMode = energy.paid ? requestedMode : 'closed';
+    const effectiveMode =
+      energy.paid && affordable && facilityPowered ? requestedMode : 'closed';
     const inside = faulted
       ? outside + 3
       : effectiveMode === 'heat'
@@ -595,7 +712,10 @@ export function advanceGreenhouseNight(
       humidityPct: humidity,
       // Degree-hours are a per-night heat integral: the day boundary resets
       // them so heat-carry pressure tracks tonight, not the whole season.
-      degreeHours: energy.paid ? Math.max(0, inside - 10) : 0,
+      degreeHours:
+        energy.paid && affordable && facilityPowered
+          ? Math.max(0, inside - 10)
+          : 0,
       beneficialReleases: beneficialReleaseRecords.length,
       beneficialReleaseRecords,
     });
@@ -621,12 +741,23 @@ export function advanceGreenhouseNight(
       ) {
         continue;
       }
+      if (!powerAvailable(next)) {
+        next = appendGreenhousePowerNotice(
+          next,
+          clock,
+          structure.id,
+          protectedStructureNightlyEnergyCents(structure),
+        );
+        continue;
+      }
       next = chargeGreenhouseEnergyOrNotice(
         next,
         clock,
         `Protected-structure energy: ${structure.id}`,
-        PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0,
+        protectedStructureNightlyEnergyCents(structure),
         structure.id,
+        'free cash or switch to a cheaper mode',
+        `greenhouse:${structure.fieldId}`,
       ).state;
     }
   }
@@ -656,10 +787,14 @@ export function activeGreenhouseBeneficialReleases(
         expiresOrdinal: ordinal + GREENHOUSE_BENEFICIAL_PERSISTENCE_DAYS,
       }),
     );
-  return records.filter(
-    (record) =>
-      record.releasedOrdinal <= ordinal && record.expiresOrdinal >= ordinal,
-  );
+  return records.filter((record) => {
+    const releasedYearIndex = Math.floor((record.releasedOrdinal - 1) / 365);
+    return (
+      releasedYearIndex === clock.yearIndex &&
+      record.releasedOrdinal <= ordinal &&
+      record.expiresOrdinal >= ordinal
+    );
+  });
 }
 
 /** Counts releases that still contribute to greenhouse biological control. */
@@ -684,7 +819,13 @@ export function scoutGreenhouse(
     clock.day -
     ((climate.lastScoutYearIndex ?? 0) * 365 + climate.lastScoutDay);
   if (sinceScout < 3) {
-    return { ok: false, state, code: 'PREREQUISITE' };
+    return {
+      ok: false,
+      state,
+      code: 'ENABLING_TOOL_REQUIRED',
+      enablingTool: 'advance_one_day',
+      reason: `sticky-card scouting cooldown: ${3 - sinceScout} more day(s) before the next scout`,
+    };
   }
   const noise = uniform(seed, 'imagery', clock.day, `sticky:${fieldId}`, 0);
   const pressure = Math.max(
@@ -725,6 +866,7 @@ export function scoutGreenhouse(
     clock,
     `Greenhouse scouting: ${fieldId}`,
     GREENHOUSE_SCOUT_COST_CENTS,
+    `greenhouse:${fieldId}`,
   );
   return {
     ok: true,

@@ -131,3 +131,37 @@ All present:
 - Runtime probes: 0
 - Audit artifacts written to this folder only; `src/`, tests, catalogs, config and `lat.md/` were not modified.
 
+
+---
+
+# Remediation verification (2026-12-31)
+
+All commands were run with `timeout 180` from the repo root (`/workspace/farmer-bench`). Only narrow, targeted checks were run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/v6-label-compliant-applicator.test.ts` | 12 pass / 0 fail (new regression suite covering F-01..F-18) |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/engine/spray-treadmill-regression.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/wind-drift-readiness.test.ts` | 7 pass / 0 fail |
+| `bun test tests/pest-weed-gates.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/w3-schema.test.ts` | 5 pass / 0 fail |
+| `bunx biome check <17 touched src/test files>` | 0 errors; formatting/lint warnings only |
+| `lat check` | 279 pre-existing repo-wide errors (broken test-section anchors and unrelated leading-paragraph length); no new `scheduler.md`/`compliance-trade.md` errors from this change (only pre-existing broken links on lines 99 and 53) |
+| `bun test tests/unit/entity-readiness/workers-spray-hand.test.ts` | 30 pass / 1 pre-existing unrelated failure (`SH-04 ... certified field hand without the specialty` fails at `operatorQualifiedForOperation`'s spend-authority check, independent of label changes) |
+| `bun test tests/unit/final-pest-inputs.test.ts` | 6 pass / 2 pre-existing unrelated failures (`apply_amendment` vs `apply_soil_amendment`; a spray scouting gate returns `ENABLING_TOOL_REQUIRED` before `DUPLICATE_SPRAY`) |
+
+## Schema surface read
+
+A pure module import (`findTool('spray_field')`) after the change reports **81** declared properties and no `rateLbPerAcre` key (was 494 with the generic fallback vocabulary).
+
+## Behaviour intentionally changed
+
+- Zoned spray chemistry now settles once at order completion (single balanced `crop_protection`/`inventory` ledger entry and calibration over-apply); the per-zone `consumeSpray` helper was removed.
+- Caller-supplied timing/distance values are ignored whenever a persisted field authority exists; strict/label-policy is persisted on the spray effect and re-read at activation.
+- Buffer authority is `min(nearest sensitive neighbour, field.distanceToWaterM)`.
+- Plant-back is enforced at planting only (strict blocks; standard prices), not on repeat sprays.
+- Standard mode prices rate/wind/drift; strict mode refuses via `LABEL_VIOLATION`; the handler no longer pre-blocks over-rate or standard drift risk.
+- Strict harvest booking refuses an open PHI window; zoned manual harvest inside PHI now forces sample grade with a `ZONE_PHI_SAMPLE` notice.
+- Per-SKU `reiHours` (12/12/24/12/12) drives REI settlement; label readout publishes L/ac units.
+- New invariants reject corrupt REI, plant-back and spray-rate state.

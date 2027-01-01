@@ -110,3 +110,91 @@ The published gate evidence therefore does not reflect the recomputed board coun
 - The V5 entry in `tests/unit/validity/mandatory-gates-fail-closed.test.ts:185` is a separate reference-artifact parity issue and out of scope for this prompt.
 - `evaluatePublicationGate` names `V11` in `failingGateIds` even when no nightly evidence was submitted, because `createProductionVerifiers` supplies a `verifyNightly` hook that returns `null` and the gate synthesises a `blocked: true` report. This is fail-closed and not counted as a finding, but the evidence string reads as a measured `blocked=true` rather than "evidence missing".
 
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-31. Every finding below is now enforced and covered by a
+regression test. The original audit evidence above is preserved unchanged.
+
+### F1 — HIGH — Production V1 hash regimes
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/validity/gates.ts` — added optional `committedSeedCommitment` to `ValidityEvidence['v1']`.
+  - `src/farmbench/validity/evidence.ts` — threaded `committedSeedCommitment` through `ValidityEvidenceInput`, `buildValidityEvidence`, `normalizeEvidenceInput` and `FairnessBundleOptions`.
+  - `src/farmbench/validity/production-verifiers.ts` — `recomputeCommittedSeedSetHash` now returns the canonical seed-set hash recomputed from the attempt manifest (`fairnessRecomputationFromAttempts`); `productionVerifiersSatisfied` verifies the operator seed commitment from `committedSeedCommitment` via `verifyCommitment` instead of comparing it to `committedSeedSetHash`.
+  - `tests/unit/validity/mandatory-gates-fail-closed.test.ts` — fixture uses the canonical seed-set hash with a separate commitment; added `V1 separates the seed-set hash from the season-seed commitment`.
+- **Test / probe evidence:** `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` — the V1 tests pass (3 of 4 tests pass; the remaining failure is the pre-existing V5 reference-artifact parity issue the audit declared out of scope).
+- **Intentional behavior change:** `committedSeedSetHash` is strictly the canonical hash of the model's sorted effective seed set; the operator seed commitment is a distinct optional field. A submission still carrying only the old seed commitment no longer satisfies V1.
+
+### F2 — HIGH — `farmbench leaderboard` writes a ranked one-run board
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/cli/commands/leaderboard.ts` — `runLeaderboard` now builds the sealed-manifest board with `{ publication: true }` and the fallback path through `exportLeaderboard(..., { publication: true })`; a below-floor board throws before `writeLeaderboard`. Added `LeaderboardCommandOptions.allowSmallSample` (audit override) and `warnSmallBoard` only runs when that override is active.
+  - `src/farmbench/cli.ts` — `leaderboard <season-id> [--allow-small-sample]` flag and help text.
+  - `src/farmbench/runner/results.ts` — `exportLeaderboard` accepts `{ publication?: boolean }`.
+  - `tests/unit/zz-todo-v3-contracts.test.ts` — contract test now asserts exit `1`, the publication error and that `leaderboard.json` is not written; the explicit `--allow-small-sample` override writes the annotated small board.
+- **Test / probe evidence:** `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "season report leaderboard equals the CLI leaderboard"` — pass.
+- **Intentional behavior change:** a one-run season now exits non-zero and writes no `leaderboard.json`; an audit export requires the explicit override flag.
+
+### F3 — MEDIUM — `evaluatePublicationGate` discards the board count
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/validity/publish-gate.ts` — `evidenceFromInput(value, boardCount)` now uses the validated board count as `v10.rankedAttemptCount` when the evidence omits it; an explicit submitted count is still used and still compared against the independent verifier.
+  - `tests/unit/validity/release-verifiers.test.ts` — `V10 board evidence reflects the board count when the submission omits it`.
+- **Test / probe evidence:** `bun test tests/unit/validity/release-verifiers.test.ts` — 11 pass.
+
+### F4 — MEDIUM — V10 board recompute circular / malformed rows accepted
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/validity/publish-gate.ts` — `readRankedAttemptCount` now rejects non-object entries, requires a `runs` array whose length matches `runCount`, requires each row to be an object with a non-empty string `runId`, and rejects duplicate run ids. `verifyRankedAttemptCount` now returns only the sealed `--attempts` manifest count (null without `--attempts`), so a board cannot satisfy V10 by itself.
+  - `tests/unit/validity/release-verifiers.test.ts` — added `a board without --attempts cannot satisfy V10 on its own` and `malformed, count-only and duplicate board rows are rejected`; updated existing board fixtures to carry `runs` arrays and to pass `--attempts` for the V10-pass case.
+- **Test / probe evidence:** `bun test tests/unit/validity/release-verifiers.test.ts` — 11 pass.
+- **Intentional behavior change:** `--attempts` is now the only independent V10 source. A board alone fails V10 closed (`recomputed=unavailable`). Every board entry must carry a `runs` array whose length matches `runCount` and whose run ids are unique.
+
+### F5 — MEDIUM — `validityEvidenceComplete` `requireAllGates:false` dead code
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/validity/evidence.ts` — with `requireAllGates: false`, `validityEvidenceComplete` evaluates gates directly and returns true when at least nine gates pass, independent of the strict thirteen-gate profile.
+  - `tests/unit/validity/validity-gates.test.ts` — `requireAllGates:false restores the documented nine-result check`.
+- **Test / probe evidence:** `bun test tests/unit/validity/validity-gates.test.ts -t "requireAllGates"` — 1 pass.
+
+### F6 — LOW — `warnSmallBoard` counts raw runs, not distinct seeds
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/runner/results.ts` — `LeaderboardEntrySchema` and `buildLeaderboard` publish `rankedSampleCount` (distinct `baseSeed ?? runId`).
+  - `src/farmbench/cli/commands/leaderboard.ts` — `warnSmallBoard` prefers `rankedSampleCount` over raw `runCount`.
+  - `tests/unit/runner/results.test.ts` — asserts `runCount: 5` with `rankedSampleCount: 1` for same-seed rows.
+  - `tests/unit/zz-todo-v3-contracts.test.ts` — asserts the emitted board carries `rankedSampleCount`.
+- **Test / probe evidence:** `bun test tests/unit/runner/results.test.ts` — 13 pass; zz-todo contract test pass.
+
+### Incidental correctness fix in the same scope
+
+`StewardshipReportSchema` in `src/farmbench/runner/results.ts` was missing the
+newer `StewardshipReport` fields (`debtCents`, `deferredUpkeepPoints`,
+`deferredUpkeepDebtCents`, `activeLeases`, `certifications`,
+`storedInventoryValueCents`, `perennialBlockCount`), so `validateRunResultRecord`
+rejected every season manifest and the leaderboard path could not build a board.
+The optional fields were added to the schema. Verified with
+`bun test tests/unit/season/orchestration-report.test.ts` (5 pass).
+
+### Documentation
+
+- `lat.md/validity.md` — V10 now cites `--attempts` as the independent source and documents board validation + the F3 submitted-count behavior; V1 documents the seed-set hash vs operator seed commitment distinction.
+- `lat check`: 265 pre-existing repo-wide errors; the edited `lat.md/validity.md` sections add no new errors.
+
+### Generated-artifact note
+
+Per the task guardrails, no golden/reference/API artifacts were regenerated.
+The following generated artifacts may be stale relative to the touched public
+surface and should be regenerated by the owning pipeline:
+
+- `src/farmbench/api-manifest.json` — `ValidityEvidence['v1'].committedSeedCommitment`, `ValidityEvidenceInput.committedSeedCommitment`, `LeaderboardCommandOptions`, `exportLeaderboard` options and `runLeaderboard` options.
+- Any golden two-run leaderboard snapshots that assert exact entry JSON now see the additive `rankedSampleCount` field.

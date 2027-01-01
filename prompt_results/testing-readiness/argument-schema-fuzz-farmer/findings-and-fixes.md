@@ -283,3 +283,128 @@ clock advance was removed by design, update both docs and any tool table.
 - `src/farmbench/runner/tool-validation.ts#validateToolArgs`
 - `src/farmbench/runner/dispatcher.ts#invokeToolCore`
 - `src/farmbench/runner/dispatcher.ts#ToolFailureData`
+
+## Implementation status (2026-12-30)
+
+All nine findings are **Implemented and verified**; no items are blocked.
+
+### F-01 (High) — Provider-advertised arguments rejected by dispatch
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY`,
+  `aliasExpandedSchema`; removed the separate broad `validationSchemaFor` /
+  `VALIDATION_ARG_KEYS` authority. Generated and hand-written tools now derive
+  `validationInputSchema` from the provider-facing `inputSchema` plus declared
+  aliases and legacy mirrors.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `every provider-declared argument passes dispatch validation` (all provider
+  schemas, zero `additionalProperties` rejections); `verification.md` probe
+  `parity-probe.ts` reported `provider keys additionalProperties failures 0`.
+- **Intentional behaviour change:** dispatch now accepts the provider-advertised
+  property table instead of the broad all-keys table; unadvertised per-tool keys
+  are rejected.
+
+### F-02 (High) — Alias normalization injects keys closed schemas reject
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry.ts#aliasExpandedSchema` —
+  adds `lot_id`/`lotId`/`inventoryLotId` as one family and
+  `quantityKg`/`quantityL` whenever `quantity` is advertised.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `legacy lot and quantity shorthands are accepted with generated mirrors`;
+  `f-individual-probe.ts` showed `settle_crop_share`, `get_elevator_matrix`,
+  `get_food_safety_status`, and `get_advice` accepted. Note: current
+  `get_inventory` advertises only `cursor`/`limit` (the audited `lot_id` surface
+  was already narrowed in the current tree); all 225 tools that advertise
+  `lot_id` now pass alias parity.
+- **Intentional behaviour change:** legacy mirror keys are accepted only when a
+  source key in their family is advertised.
+
+### F-03 (High) — Alternate snake/camel spellings rejected
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry.ts#aliasExpandedSchema` now
+  computes the transitive alias family (`aliasFamilyFor`); consultation alias
+  entries are canonicalized and alias-expanded in `ALIAS_TOOL_ENTRIES`.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `every advertised alias pair is accepted at dispatch`; `parity-probe.ts`
+  reported `alias additionalProperties failures 0`.
+- **Intentional behaviour change:** alternate spellings are accepted at the
+  boundary while the provider projection stays canonical.
+
+### F-04 (Medium) — Three hand-written schemas are not closed
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/machinery-repair.ts`
+  (`repair_machine`, `recalibrate_sensor`), `src/farmbench/tools/registry/foundation.ts`
+  (`get_herd_status`) — added `additionalProperties: false`.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `every provider-visible schema is closed` and `three previously open schemas
+  reject unknown keys`.
+
+### F-05 (Medium) — Untyped schema keys accept wrong types and oversized values
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/input-schema-fallbacks.ts` —
+  `toolArgSchema`, `EXTRA_BOOLEAN_TOOL_ARGS`, `EXTRA_NUMERIC_TOOL_ARGS`,
+  `ARRAY_TOOL_ARGS`, `OBJECT_TOOL_ARGS`, expanded `NUMERIC_KEY_SUFFIX`;
+  `src/farmbench/tools/registry.ts#withArgBounds` bounds hand-written schemas;
+  string `maxLength = 65536`, array `maxItems = 256`.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `every typed property rejects a wrong-typed value at its path` and
+  `declared string and array properties carry defensive bounds`; probes:
+  `wrong-type-probe.ts` checked 45,584 typed properties with 0 failures;
+  `limits-probe.ts` checked 18,987 string and 1,603 array properties with 0
+  accepted oversize values.
+- **Intentional behaviour change:** `toolArgSchema` now returns concrete types
+  and bounds; tests that asserted the old unbounded fragments were updated.
+
+### F-06 (Medium) — Opaque unknown-action and unknown-id failures omit hints
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/livestock/registry-livestock.ts`
+  (`manageLivestock`, `ALL_MANAGE_LIVESTOCK_ACTIONS`),
+  `registry-livestock-followups.ts`, `registry-livestock-husbandry.ts`,
+  `registry-livestock-depth.ts` (handler action lists),
+  `src/farmbench/tools/registry/observability.ts` (`get_field_status`
+  `UNKNOWN_ID`), all `UNKNOWN_FIELD` returns, and
+  `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`UNKNOWN_SPECIES`).
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `unknown actions and ids carry discovery hints`; `f-individual-probe.ts`
+  returned `VALIDATION_ERROR` with `allowedActions` for a bogus
+  `manage_livestock` action, and `message`/`enablingTool` for field and species
+  failures.
+- **Intentional behaviour change:** unknown `manage_livestock` actions are now
+  rejected before herd lookup with `VALIDATION_ERROR`; unknown ids carry
+  `enablingTool: "get_fields"` (or `get_livestock_guide`).
+
+### F-07 (Low) — Bogus inventory identifiers accepted as dispatch keys
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/input-schema-fallbacks.ts` —
+  `validArgumentKey` filters `ALL_TOOL_ARG_KEYS`, `COMMON_TOOL_ARG_KEYS` and
+  `fallbackArgKeysFor`; removed `PPE`/`VRI` from `V6_HANDLER_ARG_KEYS` and
+  `priceCentsPerBu` from `V3_HANDLER_ARG_KEYS`; registry dispatch derives from
+  the per-tool provider schema.
+- **Evidence:** `tests/unit/argument-schema-fuzz-readiness.test.ts` —
+  `bogus inventory identifiers are rejected on generated mutation tools`;
+  `parity-probe.ts` rejected every listed bogus key on `create_lease`.
+
+### F-08 (Low) — Documentation contradicts dispatcher code canonicalization
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `lat.md/tool-domains.md` `Result codes` paragraph now
+  states that envelopes are canonicalized and `data.rawCode` preserves the
+  legacy value.
+- **Evidence:** `rg -n "canonicalToolCode" lat.md/tool-domains.md` and
+  `lat check` (repo-wide pre-existing errors remain; the edited paragraph is
+  consistent with `dispatcher.ts#envelope`).
+
+### F-09 (Low) — Documentation references a tool that does not exist
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** removed stale `rest_until_fit` references from
+  `lat.md/tool-domains.md` (`Dry run`) and `lat.md/tool-catalog.md`
+  (`Machinery, repair, and auctions`).
+- **Evidence:** `rg -n "rest_until_fit" lat.md src tests` returns no matches;
+  `findTool("rest_until_fit") === undefined` was the recorded audit evidence.

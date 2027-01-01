@@ -161,3 +161,43 @@ Additional stage symbols verified in this pass:
   report has been replaced by this source-first audit.
 - Therefore no stage claims runtime success; only source support (and source-proven
   defects) are asserted.
+
+---
+
+## Remediation verification (2026-12-31)
+
+All commands were run with `timeout 180` from the repository root. No full suite,
+whole-repo type check, build, benchmark, or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` | **10 pass, 0 fail** (45 expects) — covers F-01..F-08 |
+| `timeout 180 bun test tests/unit/metered-export-v6.test.ts` | **10 pass, 0 fail** — MEX-06 switch-sale parity and MEX-07 generator arming |
+| `timeout 180 bun test tests/unit/engine/enh-power-continuity.test.ts` | **9 pass, 0 fail** — MEX-01/GAT-04 power continuity unchanged |
+| `timeout 180 bun test tests/unit/engine/paused-order-carryover.test.ts` | **22 pass, 0 fail** — cancel fee/posting contract intact |
+| `timeout 180 bun test tests/unit/engine/automation-rules.test.ts` | **4 pass, 0 fail** |
+| `timeout 180 bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` | **9 pass, 1 pre-existing fail** (`IC-12` worn-out asset disposal, outside F-01..F-08) |
+| `timeout 180 bun test tests/unit/tools/infrastructure-registration.test.ts` | **8 pass, 0 fail** — refuel and registration gates |
+| `timeout 180 bun test tests/unit/tools/read-tool-arg-parity.test.ts` | **2 pass, 0 fail** — F-04 read surface parity |
+| `timeout 180 bun test tests/unit/tools/registry-schemas.test.ts` | **2 pass, 0 fail** — F-03 schema export validity |
+| `timeout 180 bun test tests/unit/tools/registry-strict-ajv.test.ts` | **3 pass, 0 fail** — F-03/F-04 schemas compile |
+| `timeout 180 bun test tests/unit/backlog-r27-agent2.test.ts` | **2 pass, 0 fail** — F-07 uniqueness sweep |
+| `timeout 180 bunx biome check <touched files>` | **0 errors**; warnings only, pre-existing (`noShadow`, `noNonNullAssertion`, `noUselessTernary`) |
+
+Pre-existing failures observed in files touched by other reports (not caused by
+this remediation):
+
+- `tests/unit/engine/generator-auto-transfer-readiness.test.ts` — 3 failures from
+  parallel changes (switch wear rate and `auto_feeder.linkedId` invariant).
+- `tests/unit/tools/schema-handler-parity.test.ts` — `spray_field.windMs` and
+  global vocabulary list failures from parallel work.
+
+### Updated symbol/export checks
+
+| Anchor | Change |
+|---|---|
+| `src/farmbench/tools/registry/schema-extras.ts#schemaWithExtraArgs` | Uses `handlerArgSurfaceFor(name, { strict: true })`; `get_power_status`, `report_grid_outage`, `sell_automation` export 4–5 properties |
+| `src/farmbench/tools/registry.ts#readToolArgKeys` | Keeps per-tool legacy read extras; `get_work_order_resume` exports `pausedKind` (enum) and `windowOpen` (boolean) |
+| `src/farmbench/tools/registry/infrastructure.ts#refuel_generator` | Uses `generatorReserveCapacityL(state)` for the tank cap (200 L switch-only, 300 L with infrastructure generator) |
+| `src/farmbench/engine/state/invariants.ts#UNIQUE_ID_COLLECTIONS` | Adds `automation asset` and `infrastructure asset` uniqueness sweeps |
+| `src/farmbench/engine/scoring.ts#automationCapitalCents`, `#sensorCapitalCents`, `#assembleNav`, `src/farmbench/tools/registry/housing.ts#invokeMoveHerd` | Exported (F-08 resolved) |

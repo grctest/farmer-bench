@@ -141,3 +141,39 @@ All 17 prompt-named lat.md files exist and resolve:
 - Additional symbols: 8 checked, all present/exported or tool-handler present.
 - Tool surface: 21 relevant tools inspected; all resolve and are phase/admission-consistent.
 - Findings: 3 High, 4 Medium, 7 Low, 1 prior High resolved (F24-01).
+
+## Implementation verification (2026-12-31)
+
+Re-verified against the current tree after implementing F24-02..F24-15. Targeted tests were run
+with a 180s timeout; unrelated pre-existing failures in other suites are noted explicitly.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-root-crop-v6.test.ts` | **19 pass / 0 fail** (new regressions for F24-02, F24-03, F24-04, F24-05, F24-07, F24-08, F24-09, F24-10, F24-11, F24-12, F24-13, F24-15, schema) |
+| `timeout 180 bun test tests/unit/engine/root-cellar-frost.test.ts` | **5 pass / 0 fail** (F24-02 double-dock, F24-06 recovery hints and ignored clamp args, F24-15 delivery precedence) |
+| `timeout 180 bun test tests/unit/engine/potato-late-blight-zoned.test.ts` | **5 pass / 0 fail** (F24-03/F24-10 refusal code/tool and cwt channel labelling) |
+| `timeout 180 bun test tests/contract-sale-gate.test.ts` | **7 pass / 1 fail**; the remaining failure is the pre-existing unrelated `bale_straw` residue expectation (received 150, expected 0), not touched by this remediation |
+| `timeout 180 bun test tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` | **20 pass / 1 fail**; the one failure is the pre-existing `build_root_storage` exported-schema `structureId` reachability check, not introduced by this pass |
+| `timeout 180 bun test tests/unit/engine/enh-slice-05b.test.ts` | **15 pass / 3 fail**; all three failures are pre-existing unrelated aeration exchange-rate checks (`PRECONDITION_FAILED`) |
+| `timeout 180 bun test tests/unit/entity-readiness/crops-sugar-beet.test.ts` | **15 pass / 2 fail**; both failures are pre-existing unrelated implement/plow checks (`CROP_SCOPE_MISMATCH`, `FROST_RISK`) |
+| `timeout 180 bunx biome check <16 touched files>` | **0 errors**, 16 pre-existing warnings (no new errors in touched regions) |
+| `timeout 180 lat check` | **300 pre-existing repo-wide errors**; no errors mention `lat.md/tool-catalog.md` or the new test |
+
+### Files changed in this remediation
+
+- `src/farmbench/engine/crop-quality.ts` — root overlays stamp `handlingClass: 'root'`.
+- `src/farmbench/engine/state/storage-state.ts` — `InventoryLotState.settledValueFactor`.
+- `src/farmbench/engine/harvest.ts` — `HarvestLotInput.settledValueFactor` persisted by `harvestToInventory`.
+- `src/farmbench/engine/crop-completion-harvest.ts`, `engine/crop-zones.ts`, `engine/crop-zone-commit.ts` — persist state-derived factor on whole-field/zoned root harvests.
+- `src/farmbench/engine/market-sale-paths.ts` — non-stacking root dock, propagated state-derived value factor, grade-adjusted premium cap.
+- `src/farmbench/engine/market-system.ts` — `postRootStorageRealizedLoss`.
+- `src/farmbench/engine/agronomy.ts` — Night posts root shrink/frost realized loss.
+- `src/farmbench/engine/observe.ts` — strict-crop contract fallback alert wording.
+- `src/farmbench/tools/registry/observability.ts` — root guide omits grain drying fields; strict contract note.
+- `src/farmbench/tools/registry/storage.ts` — tight-fit auto-created store; handling-class validation.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — `configure_root_store` admits ignored clamp-protection args.
+- `lat.md/tool-catalog.md` — current `store_root_crop` contract.
+- `tests/unit/agent-readiness-root-crop-v6.test.ts` — new regressions.
+- `tests/contract-sale-gate.test.ts`, `tests/unit/engine/root-cellar-frost.test.ts` — stale expectations corrected to the corrected contract.
+
+No fixed-seed 365-day dispatcher probe was run in this pass.

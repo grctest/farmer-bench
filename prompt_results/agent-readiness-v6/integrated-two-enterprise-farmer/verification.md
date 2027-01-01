@@ -135,3 +135,29 @@ Runtime observations used in the report:
 - Fixed-seed dispatcher probes run: 3.
 - Findings: F19-01 resolved; F19-02 Medium open; F19-03 High open; F19-04 Low open.
 - Overall verdict: **Partially functional** (technical partial; economic not established).
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run from the repository root with `timeout 180`. No full suite, repo-wide type check or golden regeneration was run.
+
+| Command | Result | Notes |
+|---|---|---|
+| `bun test tests/unit/agent-readiness-v6-integrated-two-enterprise-farmer.test.ts` | **pass** — 11 pass, 0 fail (33.33 s) | New regression suite for F19-01 (re-verify), F19-02, F19-03, F19-04 |
+| `bun test tests/unit/engine/forage.test.ts` | **pass** — 15 pass, 0 fail (8.87 s) | Existing forage suite, ration-state demand change |
+| `bun test tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` | **pass** — 19 pass, 0 fail (5.80 s) | Existing forage-budget / sale suite |
+| `bun test tests/unit/engine/bees.test.ts` | 23 pass, 2 fail | Failures (`applies crop-specific coverage and sensitivity bounds`, `spray-adjacent colonies take at most one seeded drift penalty per day`) are pre-existing and outside the touched code (`pollinationFactor` and drift paths were not edited) |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 7 pass, 2 fail | Failures (`sclerotinia` and `a bloom insecticide with foraging colonies prices 0.88`) are pre-existing; the F19-01 pollination baseline case passes |
+| `bunx biome check <touched files>` | pass on changed code | One pre-existing `organizeImports` error in `src/farmbench/engine/observe-views.ts`; formatter fixed on the touched forage/nutrition/market-system files |
+| `lat check` | exit 1 — 278 pre-existing errors | None references the edited `lat.md/crops.md#Forage enterprise` paragraph or `[[src/farmbench/engine/livestock-nutrition.ts#storedForageRationKgPerHead]]`; new link resolves |
+| `bun prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/probes/probe-19-v6-remediation.ts` | **pass** (17.93 s) | Seed 1; `F19_03_PLANT` = active order with `row_crop_tractor_150` + `planter_8row`; `F19_04` = `{f001: 0.655, f002: 0}`; `F19_02` state/pasture closures |
+| `bun prompt_results/agent-readiness-v6/integrated-two-enterprise-farmer/probes/probe-19-beecrop-loop.ts` | **pass** after the notice-id fix | The probe now advances one day without the duplicate-notice invariant crash; `plant_field` returns `OK` and the order is `active` |
+
+Post-remediation findings ledger:
+
+- F19-01: **Implemented and verified** (re-verified).
+- F19-02: **Implemented and verified**.
+- F19-03: **Implemented and verified**.
+- F19-04: **Implemented and verified**.
+- Blockers: none.

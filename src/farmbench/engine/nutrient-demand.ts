@@ -182,7 +182,7 @@ const UPTAKE_BASELINES: Readonly<Record<string, CropUptakeBaseline>> = {
     potassiumK2OKgHa: 116,
   },
   oats: {
-    targetYield: 100,
+    targetYield: 90,
     targetYieldUnit: 'bu/ac',
     nitrogenKgHa: 99,
     phosphorusP2O5KgHa: 43,

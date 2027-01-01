@@ -234,6 +234,12 @@ export interface CropStand {
   readonly deathCause?: 'frost' | 'drown' | 'hail' | 'drought' | 'heat';
   readonly biologicalYieldPerAcre?: number;
   readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
+  /**
+   * Cumulative nitrogen fixed biologically this season (not drawn from soil).
+   * Owner: crop tick; Sync: read by harvest settlement as the legume credit
+   * source so no flat minted add is required.
+   */
+  readonly fixedNitrogenKgHa?: number;
   readonly qualityAccumulator: DailyQualityAccumulator | null;
   readonly qualityHistory: readonly DailyQualityRecord[];
   readonly populationFactor: number;
@@ -253,6 +259,8 @@ export interface CropStand {
   readonly valuation?: CropStandValuation;
   /** Catalog vernalization flag; absent stands fall back to the winter-wheat id. */
   readonly vernalizationIncluded?: boolean;
+  /** Catalog photoperiod response class; absent falls back to the vernalization flag. */
+  readonly photoperiodResponseClass?: 'long_day' | 'day_neutral';
   /** Irreversible accumulated chilling hours for vernalization-requiring stands. */
   readonly vernalizationHours?: number;
   /** Emerged plants/acre after crusting; derived from populationFactor until set. */
@@ -323,6 +331,13 @@ export interface CropStand {
   readonly etDeficitFactor?: number;
   /** One-based cutting number already taken from a perennial stand. */
   readonly cutIndex?: number;
+  /** Perennial cuts already taken in the crop year named by `cutsYearIndex`. */
+  readonly cutsThisYear?: number;
+  readonly cutsYearIndex?: number;
+  /** Persisted published forage stage for an alfalfa per-cut stand. */
+  readonly forageStage?: ForageStage;
+  /** True while the stand sits in the persisted alfalfa dormancy window. */
+  readonly forageDormant?: boolean;
   /**
    * Repeat-cut cycle ledger for ornamental flowers. Purpose: whole-field and
    * zoned cuts must share one persisted counter and cut-window contract so an
@@ -385,6 +400,8 @@ export interface CropStandInput {
   readonly valuation?: CropStandValuation;
   /** Catalog vernalization flag, threaded from the crop catalog at planting. */
   readonly vernalizationIncluded?: boolean;
+  /** Catalog photoperiod response class, threaded from the crop catalog at planting. */
+  readonly photoperiodResponseClass?: 'long_day' | 'day_neutral';
   /** Seed chilling hours; only vernalization-requiring stands initialize this. */
   readonly vernalizationHours?: number;
   /** Optional per-stand sensitivity weights (must sum to 1); defaults to uniform. */
@@ -499,6 +516,12 @@ export function createCropStand(input: CropStandInput): CropStand {
     predictedFloweringDay: predictedFloweringDayFor({
       plantingDay: input.plantingDay,
       gddTarget: input.gddTarget,
+      // A repeat-cut flower stand is cut at the flowering onset (0.5 of the
+      // per-cut target), not the grain maturity interpolation (0.6), so the
+      // published bloom date must land on the day the stage actually opens.
+      ...(input.flowerCutting === undefined
+        ? {}
+        : { floweringGddFraction: STAGE_GDD_FRACTIONS.flowering }),
     }),
     gddAccrued: 0,
     ...(input.vernalizationIncluded === true
@@ -579,12 +602,32 @@ export function stageForGdd(gdd: number, target: number): CropStage {
   return 'mature';
 }
 
+/** Published forage phase for an alfalfa cutting, separate from the grain ladder. */
+export type ForageStage =
+  | 'establishment'
+  | 'vegetative'
+  | 'bud'
+  | 'bloom'
+  | 'dormancy';
+
+/** Days of year (crop-year run day) inside the modeled alfalfa dormancy window. */
+export const ALFALFA_DORMANCY_START_DAY = 330;
+export const ALFALFA_DORMANCY_END_DAY = 45;
+
+/** True when a crop-year run day falls in the persisted alfalfa dormancy window. */
+export function forageDormancyWindow(day: number): boolean {
+  const wrapped = ((Math.round(day) - 1) % 365) + 1;
+  return (
+    wrapped >= ALFALFA_DORMANCY_START_DAY || wrapped <= ALFALFA_DORMANCY_END_DAY
+  );
+}
+
 /** Published forage phase for a per-cut stand, kept separate from the canonical machine stage. */
 export function alfalfaForageStageForGdd(
   gdd: number,
   target: number,
   dormant = false,
-): 'establishment' | 'vegetative' | 'bud' | 'bloom' | 'dormancy' {
+): ForageStage {
   if (dormant) return 'dormancy';
   if (
     !Number.isFinite(gdd) ||
@@ -606,6 +649,13 @@ export function alfalfaForageStageForGdd(
  * time; 2.5 dry t/ac matches the cover_mix uptake baseline. Estimate provenance.
  */
 export const COVER_MIX_FULL_BIOMASS_KG_HA = 6178;
+
+/**
+ * Thermal time to the cover-mix full-biomass ceiling (°C-days), mirroring
+ * `cover_mix.json#gdd.to_maturity_c_days`. Owner: catalog row; Sync: used to
+ * ramp companion-crop forage instead of planting it at full biomass.
+ */
+export const COVER_MIX_GDD_TO_MATURITY_C_DAYS = 750;
 
 /** Cover-mix observation stages, distinct from the grain `CropStage` ladder. */
 export type CoverMixStage =
@@ -686,8 +736,35 @@ export function stageForStandGdd(
   >,
   gdd: number,
   target: number,
+  requiredChillingHours?: number,
+): CropStage;
+export function stageForStandGdd(
+  stand: Pick<
+    CropStand,
+    'vernalizationIncluded' | 'vernalizationHours' | 'flowerCutting'
+  >,
+  gdd: number,
+  target: number,
+  requiredChillingHours: number,
+  forageOptions: { readonly dormant?: boolean },
+): CropStage | ForageStage;
+export function stageForStandGdd(
+  stand: Pick<
+    CropStand,
+    'vernalizationIncluded' | 'vernalizationHours' | 'flowerCutting'
+  >,
+  gdd: number,
+  target: number,
   requiredChillingHours = VERNALIZATION_REQUIRED_CHILLING_HOURS,
-): CropStage {
+  forageOptions?: { readonly dormant?: boolean },
+): CropStage | ForageStage {
+  if (forageOptions !== undefined) {
+    return alfalfaForageStageForGdd(
+      gdd,
+      target,
+      forageOptions.dormant === true,
+    );
+  }
   const candidate =
     stand.flowerCutting === undefined
       ? stageForGdd(gdd, target)
@@ -832,8 +909,17 @@ export function advanceCropStandTick(
             (input.phase === 'night' ? chillDelta : 0),
         }),
     predictedFloweringDay: predictedFloweringDayFor({
-      plantingDay: stand.plantingDay,
+      // A repeat-cut flower stand regrows from its cycle start (planting or the
+      // previous cut), so the next-bloom projection must use that day rather
+      // than the original planting day after cut 1.
+      plantingDay:
+        stand.flowerCutting === undefined
+          ? stand.plantingDay
+          : stand.flowerCutting.cycleStartDay,
       gddTarget: stand.gddTarget,
+      ...(stand.flowerCutting === undefined
+        ? {}
+        : { floweringGddFraction: STAGE_GDD_FRACTIONS.flowering }),
     }),
     // A repeat-cut flower stand holds at `flowering` for the whole cut window instead of
     // aging into grain `mature`; non-flower stands keep the canonical ladder bit-identically.
@@ -852,6 +938,16 @@ export function advanceCropStandTick(
       stand.gddTarget,
     ),
     qualityAccumulator: accumulator,
+    ...(stand.cropId === 'alfalfa'
+      ? {
+          forageDormant: forageDormancyWindow(input.day),
+          forageStage: alfalfaForageStageForGdd(
+            gddAccrued,
+            stand.gddTarget,
+            forageDormancyWindow(input.day),
+          ),
+        }
+      : {}),
   };
   if (input.phase !== 'night') {
     return updated;
@@ -889,6 +985,14 @@ export function advanceCropStandTick(
     updated.stage === 'mature' && daysStanding > 0
       ? Math.max(stand.shatterPct ?? 0, standingShatterPct(daysStanding))
       : undefined;
+  // A repeat-cut flower stand is harvested at flowering onset (0.5 of the
+  // per-cut target), so its growth accumulates against the flowering GDD
+  // budget rather than the full per-cut target; otherwise every legal cut
+  // realises only half the per-cut bunch potential.
+  const growthDenominator =
+    stand.flowerCutting === undefined
+      ? stand.gddTarget
+      : stand.gddTarget * STAGE_GDD_FRACTIONS.flowering;
   return {
     ...updated,
     dailyQuality,
@@ -898,7 +1002,7 @@ export function advanceCropStandTick(
       stand.yieldPotentialPerAcre,
       priorBiologicalYield +
         ((stand.yieldPotentialPerAcre * growthGdd * growthSufficiency) /
-          stand.gddTarget) *
+          growthDenominator) *
           (record.pollinationFactor ?? 1),
     ),
     qualityAccumulator: null,

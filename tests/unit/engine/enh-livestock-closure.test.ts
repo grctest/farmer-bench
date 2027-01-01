@@ -360,6 +360,7 @@ describe('herd lifecycle invariants over a three-year run', () => {
     for (let day = 0; day < 3 * 365; day += 1) {
       for (let phase = 0; phase < 4; phase += 1) {
         state = runTick(state, [system], { seed: SEED }, undefined, {
+          allowPartialSystems: true,
           validate: false,
         });
         assertLivestock(state);

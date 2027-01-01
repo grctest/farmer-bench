@@ -42,3 +42,24 @@ Each fix should ship with a positive and a negative test:
 - `weightClassAdvice` is genuinely state-dependent (wait/finish/sell) and
   uses `COHORT_MARKET_WEIGHT_KG` targets.
 - `marketRhythmStatus` reads the persisted seam rather than a default.
+
+## Implementation status (2026-12-31)
+
+All nine findings were implemented and verified against the current tree.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/market-rhythm.ts` (`PersistedCashBid`, `MarketRhythmState.cashBids`, `cashBidSignalRef`, `recordCashBid`); `src/farmbench/engine/market-advice.ts` (`cashBidPriceSignal`, `adviceSaleDecision`); `src/farmbench/tools/registry/market-rhythm.ts` (`action=bid` payload) | `tests/unit/engine/market-rhythm.test.ts` "a persisted cash bid signalRef resolves through sell_spot"; probe `SELL_SIGNAL OK advicePriceMultiplier 0.99 signalValue 451`; both bid payloads return `signalRef`, `signalPersisted: true`, `settlementBasis: 'spotQuote'`. Settlement still uses `spotQuoteForLot`; the bid only supplies bounded evidence and memo. |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/market-rhythm.ts` (`cashBidCents`) | Bid is clamped to `Math.min(spot, noisy)`; test "cash bids are noisy but bounded at or below the spot price"; probe `BID_CORN bidCents:460 spot:460 spread:0` and `BID_LOT bidCents:451 spot:451 spread:0`. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`buildSalesObservationSlices`); `src/farmbench/engine/observe.ts` (`SaleableLotObservation`, `HerdObservation.weightAdvice`, `Observation.marketRhythmStatus`) | Test "observation surfaces cash bids, herd weight advice and rhythm status"; probe `OBS_ROW {"cashBidCents":451,"spot":451,"cashBidEnablingTool":"manage_markets"}` and `OBS_HERD_WEIGHT {"cls":"target","advice":"sell","targetKg":650,"weightKg":700,"enablingTool":"manage_markets"}`. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/market-rhythm.ts` (`action=weight` `quotes`, `recommendation` and `outlets`) | Test "sell advice publishes a quantity, limit and gross-proceeds recommendation"; probe `quotes.processing.grossProceedsCents 1464042` vs actual `SEND payoutCents 1464040`, while `quotes.cull.grossProceedsCents 1932000`. `recommendation.outlet` is `send_to_processing` and its quote basis is the processor quote. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/market-rhythm.ts` (`grounded`, suppress outlet block when no herd) | Test "species-only weight advice is ungrounded and names no outlet"; probe `WEIGHT_SPECIES grounded:false, no enablingTool/outlets/recommendation`. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`DEFAULT_LIMIT_ORDER_EXPIRY_DAYS`, `resolveLimitExpiry`, `place_limit_order` description and warning) | Test "a limit order without expiresDay rests seven days and warns only on same-day"; probe `LIMIT_DEFAULT OK dueDay:8 dueYearIndex:0` on day 1. |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`CROSSFIX_HANDLER_ARG_KEYS.manage_markets`, plus `quantity` for both limit-order tools); `src/farmbench/tools/registry/market-rhythm.ts` explicit `inputSchema` | Test "manage_markets publishes a closed provider schema with all four actions"; probe `SCHEMA_ACTIONS ["enable","calendar","bid","weight"]` with `crop`, `lotId`, `species`, `herdId`, `weightKg`. |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/market-rhythm.ts` (`cashBidCents` draw keyed to crop-day, not phase) | Test "a cash bid is phase-stable within a day and changes with the year"; probe unbound and lot-bound bids on a fixed day match the same daily print. |
+| F-09 | Info | Implemented and verified | `src/farmbench/tools/registry/market-rhythm.ts` (`calendar` `enabledBy`, description); `src/farmbench/tools/registry-types.ts` (`ToolInvocationContext.marketRhythmEnabledBy`); `src/farmbench/runner/dispatcher.ts` (context threading) | Probe `CALENDAR_BY createSession`; description now states sessions enable the seam at creation unless disabled. |
+
+Intentional behavior changes:
+- Cash bid is now a daily, phase-stable, clamp-at-or-below-quote print rather than a symmetric ±2% phase-varying draw.
+- `place_limit_order` without `expiresDay` now rests 7 days instead of expiring the same Night; a same-day expiry echoes a `warning`.
+- Species-only weight advice no longer names an outlet; herd-bound advice carries separate processing and cull quotes.

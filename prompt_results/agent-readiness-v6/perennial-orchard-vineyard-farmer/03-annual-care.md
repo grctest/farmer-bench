@@ -36,3 +36,7 @@
 - Exposed: pass · Reachable: pass · Executed: pass · Effective: pass · Observable: **partial** (F-03) · Settled: pass · Repeatable: pass
 - **Verdict: functional with observation defects (source-verified; runtime not re-probed)**
 - Open issues: F-03 (late count/severity), F-06 (thin at target is a zero-effect paid action), F-07 (owner-hour rejection names `end_day`).
+
+## Post-remediation status (2026-12-31)
+
+F-03, F-06 and F-07 are implemented and verified. Pre-window alerts no longer report late days, an unthinned crop year carries `UNTHINNED_CROP_LOAD_UPLIFT_PCT` over-crop so paid thinning has a real quality effect, and owner-hour refusals name `advance_one_day`. The stage is functional.

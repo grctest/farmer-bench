@@ -23,7 +23,6 @@ import {
 } from '../../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
-import { ELEVATOR_RECEIVING_STRUCTURE_ID } from '../../../src/farmbench/engine/state/invariants.ts';
 import { haulDistanceKmForDest } from '../../../src/farmbench/engine/task-assignments.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -241,8 +240,8 @@ describe('GT-005 failed work-order creation keeps the delivery booking', () => {
   });
 });
 
-describe('GT-006 contractor hauling moves a booked grain lot', () => {
-  test('a contractor haul with no lot is refused without cash mutation', () => {
+describe('GT-006 contractor hauling is recorded-only and moves no grain', () => {
+  test('a contractor haul with no lot books recorded capacity and moves nothing', () => {
     const state = baseState();
     const tool = findTool('hire_contractor');
     if (tool === undefined) throw new Error('hire_contractor missing');
@@ -251,12 +250,13 @@ describe('GT-006 contractor hauling moves a booked grain lot', () => {
       { service: 'hauling', fieldId: state.fields[0]?.id, acres: 1 },
       { catalog },
     );
-    expect(result.code).toBe('ENABLING_TOOL_REQUIRED');
-    expect(dataOf(result)['enablingTool']).toBe('schedule_delivery');
-    expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['recordedOnly']).toBe(true);
+    expect(dataOf(result)['nextEnablingTool']).toBe('haul_load');
+    expect(result.state.inventory).toEqual(state.inventory);
   });
 
-  test('a booked contractor lot moves into elevator receiving and posts one ticket', () => {
+  test('a booked contractor lot stays put and mints no elevator ticket', () => {
     const state = baseState();
     const lot = {
       id: 'L-GT-CONTRACT',
@@ -282,19 +282,19 @@ describe('GT-006 contractor hauling moves a booked grain lot', () => {
       { catalog },
     );
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['effect']).toBe('grain_hauled');
-    const received = result.state.inventory.find(
-      (candidate) => candidate.id === 'L-WO-CONTRACTOR-HAUL-ELEV',
-    );
-    expect(received?.quantity).toBe(400);
-    expect(received?.storageStructureId).toBe(ELEVATOR_RECEIVING_STRUCTURE_ID);
-    expect(result.state.elevator?.tickets).toBe(
-      (staged.elevator?.tickets ?? 0) + 1,
+    expect(dataOf(result)['effect']).toBe('recorded');
+    expect(
+      result.state.inventory.find(
+        (candidate) => candidate.id === 'L-WO-CONTRACTOR-HAUL-ELEV',
+      ),
+    ).toBeUndefined();
+    expect(result.state.elevator?.tickets ?? 0).toBe(
+      staged.elevator?.tickets ?? 0,
     );
     expect(
       result.state.inventory.find((candidate) => candidate.id === lot.id)
         ?.quantity,
-    ).toBe(100);
+    ).toBe(500);
   });
 });
 
@@ -335,10 +335,13 @@ describe('GT-008 lay_up_machine exposes aliases and a real dry run', () => {
       { machine_id: truck(state).machineId, dry_run: true },
       { catalog },
     );
-    expect(result.code).toBe('PREVIEW_ONLY');
-    const preview = dataOf(result)['data'] as Record<string, unknown>;
-    expect(preview['costCents']).toBe(8500);
+    expect(result.code).toBe('OK');
+    const preview = dataOf(result) as Record<string, unknown>;
     expect(preview['dryRun']).toBe(true);
+    expect(preview['stateChanged']).toBe(true);
+    expect(preview['previewChanges']).toContain('finance');
+    const handlerData = preview['data'] as Record<string, unknown>;
+    expect(handlerData['costCents']).toBe(8500);
     expect(result.state).toBe(state);
   });
 

@@ -102,3 +102,79 @@ result should be rejected or sanitized.
   audit; these are report-only findings.
 - All other cited symbols and `lat.md` anchors resolve in the current tree, and
   every cited symbol has a live caller or is an intentionally pure helper.
+
+---
+
+## Implementation status (2026-12-31)
+
+All three findings from the 2026-12-29 audit were cross-checked against the
+current tree, fixed where needed, and verified with targeted tests.
+
+### F1 — Medium: leaderboard export fixture must carry a season manifest
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `tests/unit/runner/results.test.ts` →
+  `leaderboard results > persists immutable score cards and exports a
+  leaderboard from disk` now writes a season manifest
+  (`await writeSeasonManifest(dataDir, 'season-1', [])`) before calling
+  `exportLeaderboard`, matching the fail-closed contract in
+  `committedPublicationSeeds` (`src/farmbench/runner/results.ts`).
+- **Evidence:** `bun test tests/unit/runner/results.test.ts` → 15 pass,
+  0 fail (the previously failing fixture passes). No source relaxation was
+  made: `committedPublicationSeeds` still throws
+  `public artifact seed check requires a season manifest to derive seeds`
+  when no manifest exists.
+- **Intentional behavior change:** none; the test fixture was brought in line
+  with the documented fail-closed publication gate.
+
+### F2 — Low: short effective seeds are matched as JSON tokens, not substrings
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/runner/results.ts` →
+  `assertPublicArtifactDisclosesNoSeed` plus the new
+  `SHORT_SEED_SUBSTRING_LENGTH = 4` constant. Seeds shorter than four
+  characters are now matched only as a complete JSON string token
+  (`JSON.stringify(seed)`), so a one-character seed no longer collides with
+  ordinary numbers or keys inside canonical JSON. Seeds of four or more
+  characters keep the existing substring plus JSON-escaped substring scan that
+  also catches a seed embedded in free text.
+- **Regression test:** `tests/unit/runner/results.test.ts` →
+  `short effective seeds are matched as JSON tokens, not substrings` asserts
+  `assertPublicArtifactDisclosesNoSeed({ score: 100 }, ['1'])` and a free-text
+  `planted with 1` are accepted, while `{ note: '1' }`, `['1']` and a longer
+  `planted with long-seed` are still rejected.
+- **Evidence:** `bun test tests/unit/runner/results.test.ts` (15 pass, 0 fail)
+  and `bun test tests/unit/validity/scoring-validity.test.ts
+  tests/unit/runner/results.test.ts` (28 pass, 0 fail).
+- **Intentional behavior change:** for seeds shorter than four characters, a
+  raw substring match (including in free text) is no longer sufficient; only an
+  exact JSON string value counts. Long seeds retain full substring detection.
+
+### F3 — Info: result writes reject a `seed` field through the schema gate
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** no production change was needed — the schema's
+  `additionalProperties: false` gate in `validateRunResultRecord` is kept as
+  the primary contract. A regression test was added in
+  `tests/unit/runner/results.test.ts` →
+  `writeRunResultRecord rejects an added seed field instead of writing it`,
+  asserting the write rejects with
+  `/must NOT have additional properties/` and leaves the data directory empty.
+- **Evidence:** `bun test tests/unit/runner/results.test.ts` (15 pass, 0 fail).
+- **Intentional behavior change:** none; seeded result records continue to be
+  rejected rather than silently stripped.
+
+### Verification re-run against the current tree
+
+The fixed-seed probe
+`prompt_results/testing-readiness/seal-and-receipt-farmer/probe-seal-and-receipt.seed1.ts`
+was re-run (`bun .../probe-seal-and-receipt.seed1.ts`, exit 0). Every objective
+matched the stored audit output except `receipt.navDeltaFirst`, which is now
+`0` (`-4000` at audit time) because the synthetic lot's book-value settlement
+changed in the tree; the receipt code, cash credit, replay refusal, seals,
+archive verification and movement cap outputs are unchanged.
+
+Two failures in `tests/unit/engine/herd-value-and-cap-fixes.test.ts`
+(`fractional mass lots pass the hub`, `subscription source sets compare
+element-wise`) are outside this report's findings and were pre-existing drift in
+the shared tree; they were not touched.

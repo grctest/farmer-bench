@@ -1,303 +1,401 @@
 [
   {
-    "name": "winterise_irrigation",
-    "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.",
+    "name": "terminate_crop",
+    "description": "Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Optional residueFate=\"returned\" (default) leaves the cover residue on the surface; residueFate=\"removed\" forfeits the cover nitrogen credit and weed-seedbank suppression. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.",
     "domain": "field_work",
-    "action": "winterise",
+    "action": "terminate",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "winterise_irrigationInput",
-      "description": "Winterise a field irrigation system ahead of the hard-freeze deadline (day 280). The burst is deterministic, not seeded: it fires at Night only when the field is not winterised, is past the day-280 deadline (overdue), and the night brings a freeze (frost event active or field tMinC < 0); the emergency repair bill posts then.",
+      "title": "terminate_cropInput",
+      "description": "Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Optional residueFate=\"returned\" (default) leaves the cover residue on the surface; residueFate=\"removed\" forfeits the cover nitrogen credit and weed-seedbank suppression. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "age_days": {
-          "type": "number"
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "emergency_dnr_variance": {
-          "type": "boolean"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "event": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "eventId": {
-          "type": "string"
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
         },
         "from_day": {
           "type": "number"
         },
-        "frostPocketOffsetC": {
-          "type": "number"
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "horizonDays": {
-          "type": "number"
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "loss_day": {
-          "type": "number"
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "predictedFloweringDay": {
-          "type": "number"
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "tMinC": {
+        "toDay": {
           "type": "number"
         },
         "to_day": {
           "type": "number"
         },
-        "trainingSystem": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windowDays": {
-          "type": "number"
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string",
+          "description": "Scope the work to one zone; ids come from get_zone_detail.",
+          "maxLength": 65536
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "description": "Scope the work to one zone; ids come from get_zone_detail.",
+          "maxLength": 65536
+        },
+        "zones": {
+          "type": "array",
+          "description": "Scope the work to several zones (ids or {id, acres?} objects); ids come from get_zone_detail.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "acres": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "zoneAcres": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "maxItems": 256
+        },
+        "zoneIds": {
+          "type": "array",
+          "description": "Alias of zones; ids come from get_zone_detail.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "acres": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "zoneAcres": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "maxItems": 256
+        },
+        "zone_ids": {
+          "type": "array",
+          "description": "Alias of zones; ids come from get_zone_detail.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "maxLength": 65536
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "acres": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "zoneAcres": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              }
+            ]
+          },
+          "maxItems": 256
+        },
+        "zoneAcres": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Explicit acres for a single zoneId; otherwise field-derived."
+        },
+        "zone_acres": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Explicit acres for a single zone_id; otherwise field-derived."
+        },
+        "coveragePolygon": {
+          "type": "array",
+          "minItems": 3,
+          "description": "Optional [{xM,yM}] field-coordinate polygon clipping which cells of a zone-scoped pass are actually worked (sub-zone partial coverage).",
+          "items": {
+            "type": "object",
+            "properties": {
+              "xM": {
+                "type": "number"
+              },
+              "yM": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "xM",
+              "yM"
+            ]
+          },
+          "maxItems": 256
+        },
+        "coverage_polygon": {
+          "type": "array",
+          "minItems": 3,
+          "description": "Alias of coveragePolygon; clips the worked mask for a zone-scoped pass.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "xM": {
+                "type": "number"
+              },
+              "yM": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "xM",
+              "yM"
+            ]
+          },
+          "maxItems": 256
+        },
+        "residueFate": {
+          "type": "string",
+          "enum": [
+            "returned",
+            "removed"
+          ],
+          "maxLength": 65536
+        },
+        "residue_fate": {
+          "type": "string",
+          "enum": [
+            "returned",
+            "removed"
+          ],
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "winterise_irrigationOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
         }
       },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "inspect_pivot",
-    "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
-    "domain": "field_work",
-    "action": "inspect",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "inspect_pivotInput",
-      "description": "Walk the pivot and read nozzle/uniformity state. Reports clogged nozzles and the under-watered share; optional uniformity_pct records a metered reading, service clears clogs.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
         }
-      }
+      ]
     },
     "outputSchema": {
-      "title": "inspect_pivotOutput",
+      "title": "terminate_cropOutput",
       "type": "object",
       "properties": {
         "ok": {

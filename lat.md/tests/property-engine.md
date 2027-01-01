@@ -92,7 +92,7 @@ Covers [[tests/property/engine/soil.test.ts]] with 2 tests.
 
 ## per-model canonical round trips
 
-Verifies per-model canonical round trips: every domain model survives canonical encode/decode and hashes stably.
+Verifies per-model canonical round trips: every domain model survives raw canonical encode/decode and hashes stably across insertion order.
 
 Covers [[tests/property/engine/state-canonical.test.ts]] with 1 test.
 

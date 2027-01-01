@@ -73,3 +73,30 @@ Audit of `prompts/extra-prompts/operations/14-qualification-daylight-gate-farmer
 - Update the outdated expectations in `tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` and `tests/unit/engine/scheduler-cert-matrix.test.ts` to grant `equipment_training` to the positive fixtures and assert the new `REGULATORY_BLOCK` outcome for the negative fixtures.
 - Re-run `bun test tests/unit/workerfixes-fatigue-specialty.test.ts tests/unit/engine/queue-discipline.test.ts tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts`.
 
+
+---
+
+# Implementation status
+
+Implemented and verified in the current tree. All four findings the audit
+flagged are closed by code that enforces or publishes the gate end to end.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 Daylight not enforced at activation / no overnight pause | High | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts` (`activateOperationWorkOrder`); `src/farmbench/engine/scheduler/index.ts` (`runScheduler` active loop); `src/farmbench/tools/tool-codes.ts` (`DAYLIGHT_WINDOW_CLOSED`) | `tests/unit/engine/qualification-daylight-gate.test.ts` (winter-evening activation refused `DAYLIGHT_WINDOW_CLOSED`; active order pauses `weather`/`daylight_closed`, operator released, resumes next morning); `probes/probe-fixes.seed1.out` (`F1_activation`, `F1_active_pause`, `F1_active_resume`) |
+| F2 1.5x daily shift cap bypassed by auto-dispatch | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` (`operatorQualifiedForOperation`, `availableOperatorIds`, new `remainingDailyHoursForOperator` and active-loop hour clamp) | `tests/unit/engine/qualification-daylight-gate.test.ts` (worker and owner at cap stay queued; same workers bind when under cap); `probes/probe-fixes.seed1.out` (`F2_worker_cap`, `F2_owner_cap`) |
+| F3 Status readouts omit gate truth | Low | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` (`get_action_capacity` publishes `phases`; `daylightHours`/`fieldHours` verified present); `src/farmbench/tools/registry/workforce.ts` (`manage_workforce action=status` adds `fatigue`, `certifications`, `spendLimitCents`, `qualifiedOperations`, plus hire/shift fields); `src/farmbench/engine/observe-views.ts` (`workOrderGateView` exported); `src/farmbench/tools/registry/observe.ts` (`get_work_orders` spreads gate truth) | Same regression test file; `probes/probe-fixes.seed1.out` (`F3_capacity`, `F3_workforce_status`, `F3_work_orders`) |
+| F4 Stale CD-02 focused-test expectations | Low | Implemented and verified for CD-02; residual unrelated failures recorded below | `tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` (positive fixtures grant `equipment_training`; new CD-02 negative test); `tests/unit/engine/scheduler-cert-matrix.test.ts` (CD-02 and fail-closed spend fixtures; till control asserts `REGULATORY_BLOCK` then `OK`) | `bun test tests/unit/engine/scheduler-cert-matrix.test.ts` → 8 pass, 0 fail; `bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` → 24 pass, 2 fail (only the pre-existing/unrelated `FROST_RISK` failures MOS-03/MOS-04 from concurrent tree changes) |
+
+## Intentional behavior changes
+
+- `activate_work_order` now returns `DAYLIGHT_WINDOW_CLOSED` (registered code; `enablingTool: end_phase`) when `phaseCapacity(...).fieldHours <= 0` on a non-herd order. Previously it bound an operator and machine with zero daylight.
+- An active work order now takes a weather-class pause (`paused_weather`, `pausedReason: daylight_closed`, operator released, machine held) on any phase with zero field hours instead of reporting `active` overnight. The morning resume path rebinds it when daylight returns.
+- `operatorQualifiedForOperation` reserves one phase tick (`HOURS_PER_ORDER_PHASE_TICK`) for a fresh order at the daily cap and enforces the owner daily band; `availableOperatorIds` enforces both bands in every phase (night retains the published 1.5x overtime band). Active-order hours are clamped to the operator's remaining daily band so a tick cannot overrun the cap.
+- `get_action_capacity` now includes the four-phase `phases` table (it already published `daylightHours`/`fieldHours` in the current tree); `manage_workforce action=status` exposes gate inputs; `get_work_orders` publishes the same gate truth as `get_observation.workOrders`.
+
+## Residual notes
+
+- The original audit probe scripts (`probe-gates.seed1.ts`, `probe-queue.seed1.ts`, `probe-limits.seed1.ts`) now fail against the current tree before reaching the scheduler because the current `manage_workforce` input schema rejects the probe's `role`/`workerId` hire args and the delegated-spend gate is fail-closed without `spendLimitCents`. This is unrelated to these fixes; fresh evidence is in `probes/probe-fixes.seed1.ts|out` and the new regression test.
+- Two `workers-machine-operator-specialty` tests (MOS-03/MOS-04) fail with `FROST_RISK` on `hire_contractor`, an unrelated concurrent-tree change outside this report's findings.
+- The old Vite/Astro tool-reference JSONs are now stale relative to the updated tool descriptions/readouts; they were not regenerated (per task constraints).

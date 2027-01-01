@@ -250,3 +250,33 @@ The prompt's specific suspicions were checked and **do not** reproduce:
 - The day-1 winter lay-up that lays up the whole fleet (reported in the
   `wear-breakdown-capacity-farmer` audit) is not re-reported here; probe-04
   records it (`laidUpAfterNight`) and calls `unlay_machine` to continue.
+
+---
+
+## Implementation status
+
+All findings F1–F12 are implemented in the current tree and verified with the
+focused regression suite, biome, and fixed-seed probes. The year-scale
+limitation in [verification.md](verification.md) is unchanged: no 365-day live
+run was performed and the committed seed-1 reference artifact still carries no
+fuel fields.
+
+| ID | Status | Files / symbols changed | Evidence |
+|---|---|---|---|
+| F1 | Implemented and verified | `engine/machinery-system.ts#workOrderPreflightFuelL`; `engine/scheduler/carry-over.ts#autoResumeDecision`; `tools/registry/scheduler.ts#resumeContextFor`, `#get_work_order_resume`, `#resume_work_order`; `tools/input-schema-fallbacks.ts` (`resume_work_order` alias) | `probe-03`: `resumeView` `{allowed:false, decisionCode:'FUEL_EMPTY'}`, `enablingTool:'refuel'`; `resume_work_order` returns `FUEL_EMPTY` and the order stays `paused_operator`; regression test F1 passes |
+| F2 | Implemented and verified | `tools/registry/machinery-logistics.ts` (yard refuel returns `FUEL_DELIVERY_SCHEDULED`, `pendingDeliveryL`); `tools/tool-codes.ts`; `src/_astro/src/game/language.ts` | `probe-02`: `machineRefuelShortfall.code = FUEL_DELIVERY_SCHEDULED`, `litres 0`, `pendingDeliveryL 100`, `enablingTool refuel`; regression test F2 passes |
+| F3 | Implemented and verified | `engine/financial-report.ts#isIncludedAccount` maps the `fuel` category to both `fuel` and `fuel_expense` | `category: 'fuel'` report returns both accounts and rolls their debits into one total; regression test F3 passes |
+| F4 | Implemented and verified | `engine/machinery-system.ts#tillageFuelMultiplierFor`, `#workOrderFuelBurnL`, tick draw; removed duplicate scheduler-side multiplication in `engine/scheduler/index.ts` | Shared helper returns `0.05` no-till / `0.7` reduced / `1` other operations; reduced-till tick draws ~0.7× conventional; regression test F4 passes |
+| F5 | Implemented and verified | `engine/observe.ts#buildObservation` publishes advisory `v6.fuel.projection` (`settlementInput:false`) | `probe-01` `burnForecastKeys: ['projection']`; regression test F5 sees finite machine rate and order `projectedLitres` |
+| F6 | Implemented and verified | `engine/observe.ts#buildObservation` passes catalog diesel product into `dieselQuoteCentsPerL` | Regression test with catalog base 180c publishes quote 180c |
+| F7 | Implemented and verified | `tools/registry/inputs.ts#mix_tmr` posts fuel debit / cash credit (single merged cash leg) and no inventory credit | Regression test F7 verifies one balanced posting, no `inventory` credit; `equipment-tmr-mixer` suite passes |
+| F8 | Implemented and verified | `engine/observe.ts#buildObservation` adds top-level `fuel` alias sharing `v6.fuel` | `probe-01` top-level `fuel` exists; regression test F5 compares quote/yard fields |
+| F9 | Implemented and verified | `engine/scheduler/index.ts#postWorkOrderCosts` prices tankless burn with catalog-aware `dieselCentsPerL` (no delivery fee) | Focused suite passes (one unrelated, pre-existing lien-guard pair in `p1-integration-fixes.test.ts` fails, see verification) |
+| F10 | Implemented and verified | `tools/registry/machinery.ts#get_machinery_status` publishes `fuelReserveL: null` when no tank exists | Regression test F10 confirms `planter_8row` null and `row_crop_tractor_150` = 5 |
+| F11 | Implemented and verified | `lat.md/scheduler.md`, `lat.md/machinery-labor.md`, `lat.md/finance.md` | Docs now describe the shared fuel resume hold, tillage multiplier, fuel projection/alias, delivery-scheduled envelope, fuel roll-up, and TMR tankless cash purchase; `lat check` adds no new errors (278 pre-existing repo-wide) |
+| F12 | Verified pre-existing | `tools/registry/machinery.ts#get_machinery_status` already publishes `pendingDeliveries` | Read path verified in the tree; no change needed |
+
+### Regression tests
+
+`tests/unit/fuel-reserve-gating-farmer.test.ts` covers F1, F2, F3, F4, F5,
+F6, F7, F8, and F10 (10 tests, 0 fail).

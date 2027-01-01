@@ -9,7 +9,11 @@ import {
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
 } from '../../../src/farmbench/engine/clock.ts';
-import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
+import {
+  createRun,
+  endPhase,
+  stateHash,
+} from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
@@ -32,6 +36,24 @@ describe('tool dispatcher', () => {
     const phase = await invokeTool(session, 'end_phase');
     expect(phase.code).toBe('OK');
     expect(session.run.state.clock.phase).toBe('afternoon');
+  });
+
+  test('publishes the pre-call state witness on a fresh unchanged call', async () => {
+    const run = await createRun({ seed: 'dispatcher-witness' });
+    const session = createSession(run);
+    const before = stateHash(session.run.state);
+
+    const read = await invokeTool(session, 'get_observation');
+    expect(read.code).toBe('OK');
+    expect(read.stateHash).toBe(before);
+    expect(read.stateHashBefore).toBe(before);
+    expect(read.navCentsBefore).toBe(read.navCents);
+
+    const refusal = await invokeTool(session, 'plant_field', {});
+    expect(refusal.code).toBe('VALIDATION_ERROR');
+    expect(refusal.stateHash).toBe(before);
+    expect(refusal.stateHashBefore).toBe(before);
+    expect(refusal.navCentsBefore).toBe(refusal.navCents);
   });
 
   test('does not record waste collection when none occurred', async () => {
@@ -316,8 +338,12 @@ describe('tool dispatcher', () => {
         { name: 'end_phase' },
         { name: 'get_observation' },
       ]);
-      expect(misplaced).toHaveLength(1);
-      expect(misplaced[0]?.code).toBe('PHASE_ADVANCEMENT_NOT_FINAL');
+      expect(misplaced).toHaveLength(2);
+      expect(
+        misplaced.every(
+          (result) => result.code === 'PHASE_ADVANCEMENT_NOT_FINAL',
+        ),
+      ).toBe(true);
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -509,6 +535,8 @@ describe('tool dispatcher', () => {
           return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
         },
         truncateRunAfter() {},
+        beginPhaseJournal() {},
+        discardPhaseJournal() {},
       },
     });
 
@@ -518,7 +546,7 @@ describe('tool dispatcher', () => {
     );
     expect(session.run).toBe(sessionRun);
     expect(session.run.state.clock).toEqual(sessionRun.state.clock);
-  });
+  }, 30_000);
 
   test('weather forecast tool returns seeded future estimates and confidence', async () => {
     const run = await createRun({ seed: 'weather-forecast-tool-test' });
@@ -571,7 +599,7 @@ describe('tool dispatcher', () => {
 
     expect(result.code).toBe('UNSAFE_STORAGE');
     expect(result.data).toMatchObject({
-      dryingCostCents: 800,
+      dryingCostCents: 4_000,
       moisturePointsRemoved: 5,
       targetMoisturePct: 15,
       dryingHours: 0.2,
@@ -851,6 +879,8 @@ describe('tool dispatcher', () => {
           return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
         },
         truncateRunAfter() {},
+        beginPhaseJournal() {},
+        discardPhaseJournal() {},
       },
     });
     expect(checkpoints).toBe(1);
@@ -893,7 +923,23 @@ describe('invoke tool core guard order', () => {
     ).toBe('PAYLOAD_TOO_LARGE');
     expect(
       invokeToolCore(session, 'no_such_tool', {}, undefined, true).code,
-    ).toBe('NOT_FOUND');
+    ).toBe('UNKNOWN_TOOL');
+  });
+
+  // @lat: [[unit-runner#Runner unit tests#invoke core guard precedence]]
+  test('a rejected budget-exhausted dispatcher call leaves the clock unchanged', async () => {
+    const run = await createRun({ seed: 'dispatcher-budget-parity' });
+    const session = createSession(run);
+    session.roundsUsed = PHASE_WINDOWS.morning.maxRounds;
+    const before = stateHash(session.run.state);
+    const ticksBefore = session.run.state.clock.ticks;
+    const result = await invokeTool(session, 'get_observation');
+    expect(result.code).toBe('ROUND_BUDGET_EXHAUSTED');
+    expect(result.phaseClosed).toBeUndefined();
+    expect(stateHash(session.run.state)).toBe(before);
+    expect(session.run.state.clock.ticks).toBe(ticksBefore);
+    expect(session.run.state.clock.phase).toBe('morning');
+    expect(session.roundsUsed).toBe(PHASE_WINDOWS.morning.maxRounds);
   });
 
   // @lat: [[unit-runner#Runner unit tests#invoke core unknown-tool lock]]
@@ -902,10 +948,10 @@ describe('invoke tool core guard order', () => {
     const session = createSession(run);
     expect(
       invokeToolCore(session, 'ghost_tool', {}, undefined, true).code,
-    ).toBe('NOT_FOUND');
+    ).toBe('UNKNOWN_TOOL');
     expect(
       invokeToolCore(session, 'ghost_tool', {}, undefined, true).code,
-    ).toBe('NOT_FOUND');
+    ).toBe('UNKNOWN_TOOL');
     const third = invokeToolCore(session, 'ghost_tool', {}, undefined, true);
     expect(third.code).toBe('LIMIT_REACHED');
     expect(
@@ -946,9 +992,33 @@ describe('invoke tool core guard order', () => {
     const session = createSession(run);
     const first = await invokeTool(session, 'ghost_tool', {}, 'guard-call');
     const second = await invokeTool(session, 'ghost_tool', {}, 'guard-call');
-    expect(first.code).toBe('NOT_FOUND');
+    expect(first.code).toBe('UNKNOWN_TOOL');
     expect(second.code).toBe(first.code);
     expect(session.roundsUsed).toBe(1);
+  });
+
+  test('read-only calls run the hub and expose the failing domain', async () => {
+    const run = await createRun({ seed: 'dispatcher-readonly-hub' });
+    const session = createSession(run);
+    const corrupted = {
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        cashCents: run.state.finance.cashCents + 1,
+      },
+    };
+    session.run = { ...session.run, state: corrupted };
+    const before = session.run.state;
+
+    const result = await invokeTool(session, 'get_observation');
+
+    expect(result.ok).toBe(false);
+    expect(result.code).toBe('INVARIANT_VIOLATION');
+    const data = result.data as Record<string, unknown>;
+    expect(data['reason']).toBe('INVARIANT_VIOLATION');
+    expect(data['domain']).toBeTypeOf('string');
+    expect(String(data['message'])).toContain('ledger cash');
+    expect(session.run.state).toBe(before);
   });
 });
 

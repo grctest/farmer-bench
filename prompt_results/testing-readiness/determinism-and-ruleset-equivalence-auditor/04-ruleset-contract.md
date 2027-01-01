@@ -44,3 +44,7 @@ With `runConfig` entirely absent, the engine falls back by design (`livestock.de
 ## Conclusion
 
 The core ruleset contract holds: `realism_v1` is the sole accepted ruleset, `resolveRunConfig` always stamps it, spatial geometry is pinned to 1 m with zones and grid, and omitting `rulesetId` does not change physics. The three caveats are contract-hygiene findings, not physics divergence on the live path.
+
+## Implementation status (2026-12-30)
+
+Caveats F3, F6 and F7 are fixed and verified — see [findings-and-fixes.md#Implementation status](findings-and-fixes.md#implementation-status): `resolveRunConfig` now honours `selection.livestockDetail`, `resolveSpatialConfig` always pins zones/grid on, and `restoreRun` fills the single-mode `runConfig` for legacy snapshots that omit it.

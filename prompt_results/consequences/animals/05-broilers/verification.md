@@ -147,3 +147,64 @@ only writes were to this report folder (existing stub files replaced, `prior/` a
 No runtime value (NAV, cash, head count, disease draw, grade) was observed by
 execution. Every numeric claim above is read from the current source or the
 committed catalog, and the report's verdicts are conditional on that static reading.
+
+## Post-audit implementation verification
+
+Performed 2026-12-30 after implementing F-01..F-10 in the current tree. This section
+supersedes the original report's "tests not executed" statement for the implemented
+code only; the original audit evidence above is preserved.
+
+### Targeted test suites
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-broiler-consequences.test.ts` | **PASS — 23 pass / 0 fail** (54 assertions). Covers every finding F-01..F-10. |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts tests/unit/w4-poultry.test.ts tests/unit/engine/poultry.test.ts` | **PASS — 65 pass / 0 fail**. |
+| `bun test tests/unit/w2-tick.test.ts tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts tests/unit/layer-eggs-consequences.test.ts tests/unit/tools/w1b-livestock-tool-fixes.test.ts` | 45 pass / **2 unrelated failures** pre-existing in the shared working tree (`w1b` provider-schema `rationId` and `PARLOR_OVER_CAPACITY`). |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts tests/unit/entity-readiness/animals-broiler-consequences.test.ts tests/unit/entity-readiness/animals-layer-hen.test.ts tests/unit/engine/poultry.test.ts` | 96 pass / **1 unrelated failure** (`LH-05` spent-hen resale 154c vs 150c quote in the shared working tree). |
+
+### Static checks
+
+- `./node_modules/.bin/tsc --noEmit` — the full check exhausted the Node heap
+  after ~20.5 minutes (`FATAL ERROR: Ineffective mark-compacts near heap limit`,
+  `TSC_EXIT:134`), and a scoped check of the new test file also timed out at
+  180s (`TSC_EXIT:124`). No type diagnostics were emitted before the OOM. The
+  touched code ran cleanly under Bun's transpiler via all 23 passing tests.
+- `bunx biome check <touched files>` — **0 errors** (18 pre-existing warnings in the
+  touched files; no errors introduced).
+- `lat check` — repo-wide baseline reports 242 pre-existing errors (missing `lat`
+  sections for unrelated test files, etc.); the two edited `lat.md` paragraphs were
+  checked and introduced no new dangling references. `lat.md/livestock.md` and
+  `lat.md/livestock-systems.md` were updated to match the ruleset-gated HPAI draw.
+
+### New regression coverage map
+
+- **F-01** — `ammoniaPpmForHerd` from poultry litter + `buildObservation` `ammoniaPpm`.
+- **F-02** — observed FCR 2.3 docks `process_livestock` lot to `B` and lowers resale
+  multiplier; tick accumulates `batchFeedKg`/`batchGainKg`; mismatched ration yields
+  observed FCR ≥ 2.2 vs ~1.8 for a correct ration.
+- **F-03** — quarantined broiler `rehome_livestock` → `QUARANTINE_BLOCK`; clean batch
+  rehomes.
+- **F-04** — `placeChicks` on head=0 resets age/weight/FCR; live flock preserves them.
+- **F-05** — seeded HPAI draw requires the flag; live tick gates on
+  `runConfig.rulesetId === 'realism_v1'`.
+- **F-06** — `herdSharesWaterWith` true for same `housingId`, false across houses.
+- **F-07** — `mortality_pickup` records `dispose`, stamps death movement, filters dead
+  individuals and clears `staleDisposalClock`; repeat same-day fails
+  `PRECONDITION_FAILED`.
+- **F-08** — `settleMortality` crowded/thermal/disease inputs increase head loss; low
+  density keeps 0.0002 baseline; 2,500-head pen loses more than 1,200-head pen.
+- **F-09** — second broiler delivery over daily processor cap is refused.
+- **F-10** — `report_disease pathogen=enteric sourceAnimal=1` seeds 0.333% prevalence
+  and spreads; `high_path_ai` on a clean herd remains `PRECONDITION_FAILED`.
+
+### Golden / reference artifacts
+
+Per the implementation contract, golden hashes and reference-year artifacts were not
+regenerated. The implemented fixes that change live tick or persisted state (F-01
+poultry ammonia, F-02 `batchFeedKg`/`batchGainKg` persisted fields, F-05 ruleset-gated
+natural HPAI, F-07 disposal clock, F-08 mortality bands) can make any golden/reference
+artifact that hashes full herd state or a year-long livestock run stale. Comparability
+impact: runs that previously had zero poultry ammonia without `register_predation`,
+curve-only broiler FCR, or lower crowding mortality will now differ; regenerate those
+artifacts separately when the shared tree is ready.

@@ -22,16 +22,23 @@ authorization to probe). Every material claim below is labelled
 
 ## Overall verdict
 
-**Partially functional** (source-only).
+**Fully functional** — all four findings from the source-only audit were
+implemented and verified after the original pass (see
+[findings-and-fixes.md](findings-and-fixes.md) "Implementation status").
 
 - **Technical support:** the catalog identity, live arena tick, shared elevator
-  queue gating and the NAV scoring adjustment are all present and wired in
-  current source (source-verified). One High-severity contradictory contractor
-  capacity readout, one Medium-severity NAV authority split, and two Low
-  observation/naming gaps remain. Runtime success is **not** claimed.
-- **Economic result:** not re-probed. Source arithmetic shows the shipped
-  4-competitor arena pins pooled elevator occupancy at 4,000 / 5,000 bu
-  (0.80) and prices the farm at −16 bps of terminal NAV once at settlement.
+  queue gating and NAV scoring adjustment are present, wired and now consistent
+  across every contractor and NAV surface. NH-H1 (contradictory contractor
+  capacity), NH-M1 (NAV authority split), NH-L1 (dead full-slot alert) and
+  NH-L2 (no per-day room / next-free-day on `get_competitors`) are implemented
+  and covered by `tests/unit/entity-readiness/npc-hansen-readiness.test.ts`.
+- **Economic result:** source arithmetic and the regression suite confirm the
+  arena occupancy adjustment is applied once to holding and forced NAV, and is
+  neutral when `state.competitors` is absent. A fixed-seed 365-day live provider
+  run was not executed (no operator authorization).
+
+Original source-only audit verdict (pre-fix): **Partially functional**
+(source-only). The evidence below is retained as the audit snapshot.
 
 ## Entity stages
 

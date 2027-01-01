@@ -5,7 +5,13 @@ build a bounded org tree. Trace employment, role, manager seams, span-of-control
 cycle rejection and enabling-tool hints; verify no ordinary hand can become a supervisor
 through a caller label alone.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** LCF-08 is fixed: `set_autonomy_policy` is hidden until an
+employed foreman exists. The `promote_worker` fallback-arg observation remains cosmetic
+(`workerId` arrives through `COMMON_TOOL_ARG_KEYS`).
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Functional at source level** except that the autonomy-policy tool is visible pre-hire
 (LCF-08) and `promote_worker` lacks a dedicated fallback-arg entry (harmless: `workerId`

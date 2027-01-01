@@ -12,11 +12,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -24,20 +36,40 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -79,63 +111,65 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "chainId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dairyStatus": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dairy_status": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dutyId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "evidence": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "evidenceTool": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "evidenceType": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "note": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "notes": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "status": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
         }
       }
     },

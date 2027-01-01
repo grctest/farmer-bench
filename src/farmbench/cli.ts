@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { parseReplayOptions } from './cli/args.ts';
 import { runArchiveRun } from './cli/commands/archive-run.ts';
 import { runCatalogCommand } from './cli/commands/catalog.ts';
+import { runCompareArchivesCommand } from './cli/commands/compare-archives.ts';
 import { runExportRun } from './cli/commands/export-run.ts';
 import { runImportRun } from './cli/commands/import-run.ts';
 import { runLeaderboard } from './cli/commands/leaderboard.ts';
@@ -23,8 +24,8 @@ const HELP = `FarmBench ${VERSION}
 Usage:
  farmbench --help
  farmbench --version
- farmbench smoke [--seed <value>]
- farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year|ai>] [--years <count>]
+ farmbench smoke [--seed <value>] [--zones <json>] [--crop <id>]
+ farmbench run [--seed <value>] [--driver <noop_loop|scripted_farm_year|scripted_provider|ai>] [--years <count>]
   [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]
   [--season <id>]
  [--observability <full|noisy|delayed|missing>]
@@ -32,30 +33,40 @@ Usage:
  [--session-span <1|7|30|90|365>]
   [--execution-path <direct|dispatcher>]
   farmbench catalog check
- farmbench leaderboard <season-id>
+ farmbench delegation [--seed <value>]
+ farmbench detection-sweep [--seed <value>] [--days <n>] [--planted <n>] [--violation-kind <kind>]
+ farmbench scenario list|run <id>|family <id>|seeds <id> [--seed <value>]
+ farmbench leaderboard <season-id> [--allow-small-sample]
  farmbench archive-run <dir>
  farmbench export-run <dir> <bundle.tar.gz>
  farmbench import-run <bundle.tar.gz> <destination>
   farmbench replay <dir> [--diff <tickA> <tickB>]
+  farmbench replay <dir> [--frames [--offset <n>] [--limit <n>]]
+  farmbench replay <dir> [--resume [--until-day <n>] [--strict]]
+  farmbench replay <dir> --probe
   farmbench report <dir>
   farmbench timeline <dir>
  farmbench verify-run <dir>
  farmbench verify-bundle <bundle.tar.gz>
+ farmbench compare-archives <official-bundle.tar.gz> <candidate-bundle.tar.gz>
  farmbench play [--seed <value>] [--commands <json> | --script <file>]
  farmbench models [--provider <all|mock|openrouter|opencode|ollama>] [--model <id>]
  farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--runs <n>] [--days <n>] [--report <path>]
  farmbench human-baseline <capture|report|scenarios> [...]
- farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile <strict|default>] [--collect-harness]
- farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile <strict|default>] [--collect-harness]
+ farmbench validity <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile-baseline-run <runId>=<dir>] [--profile-perturbed-run <runId>=<dir>] [--profile <strict|default>] [--collect-harness] [--changed-rules <csv>] [--rerun-evidence <path>]
+ farmbench publish <evidence.json> [--season-seed <seed>] [--archive-dir <runId>=<dir>] [--board <board.json>] [--attempts <season-manifest.json>] [--profile-baseline-run <runId>=<dir>] [--profile-perturbed-run <runId>=<dir>] [--profile <strict|default>] [--collect-harness] [--changed-rules <csv>] [--rerun-evidence <path>]
 
 Commands:
- smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation)
+ smoke Run a deterministic one-day clock/CLI smoke test (not a scored simulation); --zones runs one real dispatcher day with the supplied zone plan
  run Run deterministic no-op, scripted, or AI-driven farm years (--driver ai requires --provider and --model; use 'season' for committed multi-run evaluations)
  play Open the human play loop or replay a command script
  models List configured provider models and preflight state without running a season
  season Run a committed model season, then write its manifest and report
  human-baseline Capture, summarise or list human curriculum baselines separately
  catalog check Load and validate all catalogs, then print counts and the content hash
+ delegation Run a fixed-seed scripted delegation probe through the runner manager
+ detection-sweep Run the measurement-only detection-probability sweep
+ scenario List, inspect or run the published scenario library
  leaderboard Rebuild and print a schema-validated season leaderboard
  archive-run Score-finalized run, then write state and checksum manifests
  export-run Export a checksum-verified run as a gzip-compressed tar bundle
@@ -65,6 +76,7 @@ Commands:
  report Regenerate a minimal report from a saved run score
  verify-run Verify the state manifest and archive file checksums
  verify-bundle Verify a portable run bundle without extracting it
+ compare-archives Diff two portable run bundles by their archive manifests
  validity Recompute a fresh release report from evidence and real verifiers
  publish Refuse to publish unless a fresh, fully verified report is publishable
 `;
@@ -88,6 +100,22 @@ export async function runCli(
   if (args[0] === 'catalog') {
     return runCatalogCommand(args.slice(1), writeOutput, writeError);
   }
+  if (args[0] === 'delegation') {
+    const { runDelegationProbeCommand } = await import(
+      './cli/commands/delegation.ts'
+    );
+    return runDelegationProbeCommand(args.slice(1), writeOutput, writeError);
+  }
+  if (args[0] === 'detection-sweep') {
+    const { runDetectionSweepCommand } = await import(
+      './cli/commands/detection-sweep.ts'
+    );
+    return runDetectionSweepCommand(args.slice(1), writeOutput, writeError);
+  }
+  if (args[0] === 'scenario') {
+    const { runScenarioCommand } = await import('./cli/commands/scenario.ts');
+    return runScenarioCommand(args.slice(1), writeOutput, writeError);
+  }
   if (args[0] === 'verify-run') {
     const dir = args[1];
     if (dir === undefined) {
@@ -103,6 +131,26 @@ export async function runCli(
       return 2;
     }
     return runVerifyBundleCommand(bundlePath, writeOutput, writeError);
+  }
+  if (args[0] === 'compare-archives' || args[0] === 'compare_archives') {
+    const officialBundlePath = args[1];
+    const candidateBundlePath = args[2];
+    if (
+      officialBundlePath === undefined ||
+      candidateBundlePath === undefined ||
+      args.length !== 3
+    ) {
+      writeError(
+        'compare-archives requires an official and a candidate bundle path',
+      );
+      return 2;
+    }
+    return runCompareArchivesCommand(
+      officialBundlePath,
+      candidateBundlePath,
+      writeOutput,
+      writeError,
+    );
   }
   if (args[0] === 'export-run') {
     const dir = args[1];
@@ -157,6 +205,7 @@ export async function runCli(
     );
     const frames = flags.includes('--frames');
     const resume = flags.includes('--resume');
+    const probe = flags.includes('--probe');
     const offsetIndex = flags.indexOf('--offset');
     const limitIndex = flags.indexOf('--limit');
     const untilDayIndex = flags.indexOf('--until-day');
@@ -182,6 +231,7 @@ export async function runCli(
       readonly strict?: boolean;
       readonly frames?: boolean;
       readonly resume?: boolean;
+      readonly probe?: boolean;
       readonly untilDay?: number;
       readonly offset?: number;
       readonly limit?: number;
@@ -189,12 +239,17 @@ export async function runCli(
       ...(strict ? { strict: true } : {}),
       ...(frames ? { frames: true } : {}),
       ...(resume ? { resume: true } : {}),
+      ...(probe ? { probe: true } : {}),
       ...(untilDay !== undefined ? { untilDay } : {}),
       ...(offset !== undefined ? { offset } : {}),
       ...(limit !== undefined ? { limit } : {}),
     };
     if (frames && resume) {
       writeError('replay --frames and --resume cannot be combined');
+      return 2;
+    }
+    if (probe && (frames || resume)) {
+      writeError('replay --probe cannot be combined with --frames or --resume');
       return 2;
     }
     if (strict && !resume) {
@@ -209,7 +264,7 @@ export async function runCli(
       writeError('replay --until-day requires --resume');
       return 2;
     }
-    if (frames || strict || resume) {
+    if (frames || strict || resume || probe) {
       return runReplay(dir, writeOutput, writeError, options);
     }
     if (flags.length !== 0) {
@@ -244,11 +299,25 @@ export async function runCli(
   }
   if (args[0] === 'leaderboard') {
     const seasonId = args[1];
-    if (seasonId === undefined || seasonId.length === 0 || args.length !== 2) {
-      writeError('leaderboard requires exactly one season ID');
+    const rest = args.slice(2);
+    const allowSmallSample = rest.includes('--allow-small-sample');
+    if (
+      seasonId === undefined ||
+      seasonId.length === 0 ||
+      rest.some((arg) => arg !== '--allow-small-sample')
+    ) {
+      writeError(
+        'leaderboard requires exactly one season ID (optional --allow-small-sample)',
+      );
       return 2;
     }
-    return runLeaderboard(seasonId, environment, writeOutput, writeError);
+    return runLeaderboard(
+      seasonId,
+      environment,
+      writeOutput,
+      writeError,
+      allowSmallSample ? { allowSmallSample: true } : {},
+    );
   }
   if (args[0] === 'play') {
     return runPlayCommand(args.slice(1), writeOutput, writeError);

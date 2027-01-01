@@ -10,6 +10,7 @@ export {
 
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
+import { arrivalStandstill } from './livestock-husbandry.ts';
 import { removeHeadAndValue } from './livestock-value.ts';
 import {
   type DiseaseControlZoneState,
@@ -353,12 +354,38 @@ export interface StandstillStatus {
   readonly controlZoneMiles?: number;
   /** Published ASF/PRRS trace-back radius; absent for other orders. */
   readonly standstillRadiusMiles?: number;
+  /** True while the six-day arrival standstill is in effect. */
+  readonly arrivalStandstill?: boolean;
+  /** Bought-in quarantine expiry ordinal when still in force. */
+  readonly quarantineUntilDay?: number;
 }
 
-/** Standstill status. */
-export function standstillStatus(herd: HerdState): StandstillStatus {
+/**
+ * Standstill status: disease quarantine, the state-derived six-day arrival
+ * standstill, and bought-in quarantine. Purpose: the dedicated status read
+ * must not hide a persisted arrival block or quarantine. Owner: reportable
+ * disease; Sync: the ordinal is the caller's calendar day and every predicate
+ * reads persisted herd state only.
+ */
+export function standstillStatus(
+  herd: HerdState,
+  clockOrdinal?: number,
+): StandstillStatus {
   const disease = herd.disease;
-  if (disease === undefined || disease.quarantined !== true) {
+  const diseaseActive = disease !== undefined && disease.quarantined === true;
+  const arrival =
+    clockOrdinal === undefined
+      ? undefined
+      : arrivalStandstill(herd.movements, clockOrdinal, herd.purchaseOnFile);
+  const arrivalBlocked = arrival?.blocked === true;
+  const quarantineActive =
+    clockOrdinal !== undefined &&
+    Number.isSafeInteger(herd.quarantineUntilDay) &&
+    (herd.quarantineUntilDay as number) > clockOrdinal;
+  const quarantineDays = quarantineActive
+    ? (herd.quarantineUntilDay as number) - (clockOrdinal ?? 0)
+    : 0;
+  if (!diseaseActive && !arrivalBlocked && !quarantineActive) {
     return {
       active: false,
       pathogen: null,
@@ -367,18 +394,29 @@ export function standstillStatus(herd: HerdState): StandstillStatus {
       movementBlocked: false,
     };
   }
+  const daysRemaining = Math.max(
+    diseaseActive ? (disease?.daysRemaining ?? 0) : 0,
+    arrivalBlocked ? (arrival?.daysRemaining ?? 0) : 0,
+    quarantineDays,
+  );
   return {
     active: true,
-    pathogen: disease.pathogen,
-    daysRemaining: disease.daysRemaining,
-    reportable: isNotifiablePathogen(disease.pathogen),
+    pathogen: diseaseActive ? (disease?.pathogen ?? null) : null,
+    daysRemaining,
+    reportable: diseaseActive
+      ? isNotifiablePathogen(disease?.pathogen ?? '')
+      : false,
     movementBlocked: true,
-    ...(disease.controlZoneMiles === undefined
-      ? {}
-      : { controlZoneMiles: disease.controlZoneMiles }),
-    ...(disease.standstillRadiusMiles === undefined
-      ? {}
-      : { standstillRadiusMiles: disease.standstillRadiusMiles }),
+    ...(diseaseActive && disease?.controlZoneMiles !== undefined
+      ? { controlZoneMiles: disease.controlZoneMiles }
+      : {}),
+    ...(diseaseActive && disease?.standstillRadiusMiles !== undefined
+      ? { standstillRadiusMiles: disease.standstillRadiusMiles }
+      : {}),
+    ...(arrivalBlocked ? { arrivalStandstill: true } : {}),
+    ...(quarantineActive
+      ? { quarantineUntilDay: herd.quarantineUntilDay as number }
+      : {}),
   };
 }
 

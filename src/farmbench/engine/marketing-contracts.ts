@@ -4,16 +4,23 @@
 export const DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU = htaRollFeeCentsPerBu();
 
 import type { GrainHandlingCatalog } from '../catalog/grain-handling.ts';
+import {
+  absoluteRunDay,
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+} from '../core/calendar.ts';
 import { errorMessage, ToolInputError } from '../core/errors.ts';
 import { toScaledInteger } from '../core/units.ts';
 import {
   buyerStandingBlock,
   getBuyerStanding,
   recordBuyerSale,
+  standingKeyForBuyer,
 } from './buyer-standing.ts';
 import {
   basisLockFeeCentsPerBu,
-  CONTRACT_FEE_BANDS,
+  deferredPayStorageFeeCents,
+  deferredPayStorageFeeCentsPerBuPerMonth,
   FORWARD_TERM_BANDS,
   htaLockFeeCentsPerBu,
   htaRollFeeCentsPerBu,
@@ -22,6 +29,11 @@ import {
   minimumPriceServiceFeeCentsPerBu,
 } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
+import {
+  CLEAR_CONTRACT_REVIEW_FEE_MULTIPLIER,
+  CLEAR_CONTRACT_REVIEW_PREMIUM_BPS,
+  contractReviewActive,
+} from './consultation.ts';
 import { elevatorDryingFeeCents, elevatorScaleShrink } from './elevator.ts';
 import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
@@ -50,6 +62,22 @@ export interface ContractFeeBandLine {
   readonly kind: string;
   readonly label: string;
   readonly centsPerBu: number;
+  /** Per-bushel-per-month fee for time-based bands (deferred-pay storage). */
+  readonly centsPerBuPerMonth?: number;
+  /** Cap published for a fee charged as basis points of contract notional. */
+  readonly capBps?: number;
+}
+
+/** Effective minimum-price signing fee in cents per bushel (band capped by notional). */
+export function effectiveMinimumPriceFeeCentsPerBu(
+  priceCentsPerUnit: number,
+): number {
+  const band =
+    minimumPricePremiumCentsPerBu() + minimumPriceServiceFeeCentsPerBu();
+  if (!Number.isFinite(priceCentsPerUnit) || priceCentsPerUnit <= 0) {
+    return band;
+  }
+  return Math.min(band, (priceCentsPerUnit * MIN_PRICE_FEE_BPS) / 10_000);
 }
 
 /** Published fee-band menu for marketing-contract reads. */
@@ -79,11 +107,19 @@ export function contractFeeBandMenu(): readonly ContractFeeBandLine[] {
       kind: 'minimum_price_premium',
       label: 'Minimum-price premium',
       centsPerBu: minimumPricePremiumCentsPerBu(),
+      capBps: MIN_PRICE_FEE_BPS,
     },
     {
       kind: 'minimum_price_service',
       label: 'Minimum-price service fee',
       centsPerBu: minimumPriceServiceFeeCentsPerBu(),
+      capBps: MIN_PRICE_FEE_BPS,
+    },
+    {
+      kind: 'deferred_pay_storage',
+      label: 'Deferred-pay storage fee (per bushel per month)',
+      centsPerBu: deferredPayStorageFeeCentsPerBuPerMonth(),
+      centsPerBuPerMonth: deferredPayStorageFeeCentsPerBuPerMonth(),
     },
   ];
 }
@@ -99,6 +135,16 @@ export interface ForwardSettlementReceipt {
   readonly dryingFeeCents: number;
   readonly penaltyCents: number;
   readonly netCents: number;
+  /** Signing-time fees charged for this contract (basis/HTA/min-price/storage). */
+  readonly feeCents: number;
+  /** Buyer standing multiplier applied to the delivery-day reference price. */
+  readonly standingMultiplier: number;
+  /** Standing-adjusted per-unit reference price before grade adjustment. */
+  readonly standingAdjustedPriceCents: number;
+  /** Delivery-day spot component of the shortfall buyback. */
+  readonly shortfallBuybackSpotCents: number;
+  /** Per-unit adder on top of spot used to price the shortfall buyback. */
+  readonly shortfallAdderCentsPerUnit: number;
   readonly feeBands: readonly ContractFeeBandLine[];
 }
 
@@ -125,8 +171,21 @@ export function forwardSettlementReceipt(input: {
   readonly dryingFeeCents: number;
   readonly penaltyCents: number;
   readonly netCents: number;
+  readonly feeCents?: number;
+  readonly standingMultiplier?: number;
+  readonly standingAdjustedPriceCents?: number;
+  readonly shortfallBuybackSpotCents?: number;
+  readonly shortfallAdderCentsPerUnit?: number;
 }): ForwardSettlementReceipt {
-  return { ...input, feeBands: contractFeeBandMenu() };
+  return {
+    ...input,
+    feeCents: input.feeCents ?? 0,
+    standingMultiplier: input.standingMultiplier ?? 1,
+    standingAdjustedPriceCents: input.standingAdjustedPriceCents ?? 0,
+    shortfallBuybackSpotCents: input.shortfallBuybackSpotCents ?? 0,
+    shortfallAdderCentsPerUnit: input.shortfallAdderCentsPerUnit ?? 0,
+    feeBands: contractFeeBandMenu(),
+  };
 }
 
 // @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
@@ -139,12 +198,41 @@ export const FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15;
 export const MIN_PRICE_FEE_BPS = 150;
 
 /**
+ * Published maximum deferral between delivery and a deferred-pay due date.
+ * A deferred payment may roll into the next crop year (the Jan-1 rule then
+ * zeroes the storage fee), but an agent cannot silently push settlement a
+ * full year out: the delivery-to-payment lag is bounded here.
+ */
+export const MAX_DEFERRED_PAYMENT_DAYS = 180;
+
+/**
  * Share of a deferred-pay receivable lost when the buyer defaults instead of
  * the seller. The haircut mirrors the seller-default path (standing hit,
  * blacklist, appeal through appeal_contract_default); the farm is paid the
  * remainder and the receivable is closed.
  */
 export const BUYER_DEFAULT_HAIRCUT_PCT = 0.5;
+
+/**
+ * Delivery-standing floor below which a buyer is treated as insolvent on a
+ * deferred-pay due date. Neutral standing is 70, so a buyer with no recorded
+ * misses performs; persistent delivery-window misses lower standing and
+ * eventually trigger a real buyer default through the public surface.
+ */
+export const BUYER_DEFAULT_SOLVENCY_STANDING = 40;
+
+/**
+ * State-derived buyer solvency check for deferred-pay settlement. Only an
+ * explicitly recorded delivery standing can fail; an absent record reads as a
+ * performing buyer (neutral 70), so routine settlements pay in full.
+ */
+function buyerSolvencyFailed(state: FarmState, buyer: string): boolean {
+  const deliveryStanding = getBuyerStanding(state, buyer).deliveryStanding;
+  return (
+    deliveryStanding !== null &&
+    deliveryStanding < BUYER_DEFAULT_SOLVENCY_STANDING
+  );
+}
 
 /** Applications key marking a buyer default on one deferred-pay contract. */
 export function buyerDefaultKey(contractId: string): string {
@@ -170,14 +258,20 @@ export const BUYER_DEFAULT_COLLECTION_DELAY_DAYS = 30;
  */
 export const BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0;
 
-/** Reputation points restored when a contract-default appeal is granted. */
-export const APPEAL_REPUTATION_RESTORATION_POINTS = 30;
+/**
+ * Fallback reputation points restored when a contract-default appeal is
+ * granted on a legacy record that predates `defaultPenaltyPoints`. New
+ * defaults record the exact priced hit (`25`, or `30` above 100,000c), which
+ * is restored instead, so an appeal never lifts a buyer above its pre-default
+ * score.
+ */
+export const APPEAL_REPUTATION_RESTORATION_POINTS = 25;
 
 /**
- * An appeal needs both a stated evidence argument and corroborating evidence
- * on state: a recorded buyer-default marker, a safety-inspection sign-off, or
- * a filed force-majeure weather record. An argument alone cannot reverse a
- * default, and a seeded draw never decides the outcome.
+ * An appeal needs a stated evidence argument corroborated by the buyer's own
+ * recorded `buyer_default:<contractId>` marker on one of that buyer's
+ * contracts. Unrelated safety-inspection or force-majeure records cannot
+ * corroborate another party's contract default.
  */
 export function appealEvidenceSatisfied(
   state: FarmState,
@@ -208,45 +302,61 @@ export function appealEvidenceSatisfied(
   const selfAuthoredShortfall = applications.some((entry) =>
     markerOnBuyerContract(entry, 'seller_shortfall:'),
   );
-  return (
-    (buyerDefaultMarker && !selfAuthoredShortfall) ||
-    applications.some((entry) => entry.startsWith('safety_inspection_done:')) ||
-    state.notices.some((notice) => notice.code === 'SAFETY_INSPECTION_DONE') ||
-    (state.forceMajeure?.filed === true &&
-      state.forceMajeure.zeroTicks >= state.forceMajeure.windowTicks)
-  );
+  return buyerDefaultMarker && !selfAuthoredShortfall;
+}
+
+/** Contract ids carrying a persisted `buyer_default:` marker. */
+export function buyerDefaultContractIds(state: FarmState): string[] {
+  return (state.programsState?.applications ?? [])
+    .filter((entry) => entry.startsWith('buyer_default:'))
+    .map((entry) => entry.slice('buyer_default:'.length));
+}
+
+/** Whether any buyer-default marker backs an appeal right now. */
+export function appealEvidenceReady(state: FarmState): boolean {
+  return buyerDefaultContractIds(state).length > 0;
 }
 
 /**
- * Restores the priced reputation hit recorded on a default and clears one
- * default counter, so a granted appeal reconciles standing and reputation.
+ * Restores the exact reputation hit recorded on a default and clears one
+ * default counter, so a granted appeal reconciles standing and reputation
+ * without lifting the counterparty above its pre-default score.
  */
 export function restoreDefaultReputation(
   state: FarmState,
   counterpartyId: string,
   clock = state.clock,
 ): FarmState {
+  const standingKey = standingKeyForBuyer(state, counterpartyId);
   // Restore only a default that was actually recorded: an appeal must not
   // raise reputation for a counterparty with no default on its record.
-  const record = state.reputation?.counterparties[counterpartyId];
+  const record = state.reputation?.counterparties[standingKey];
   if (record === undefined || record.defaults <= 0) return state;
+  const restorePoints =
+    record.defaultPenaltyPoints ?? APPEAL_REPUTATION_RESTORATION_POINTS;
+  if (restorePoints <= 0) return state;
   const restored = adjustReputation(
     state,
-    counterpartyId,
-    APPEAL_REPUTATION_RESTORATION_POINTS,
+    standingKey,
+    restorePoints,
     'contract appeal granted',
     clock,
   );
-  const restoredRecord = restored.reputation?.counterparties[counterpartyId];
+  const restoredRecord = restored.reputation?.counterparties[standingKey];
   if (restoredRecord === undefined) return restored;
+  const remainingPenalty = Math.max(
+    0,
+    (restoredRecord.defaultPenaltyPoints ?? restorePoints) - restorePoints,
+  );
   return {
     ...restored,
     reputation: {
       counterparties: {
         ...(restored.reputation?.counterparties ?? {}),
-        [counterpartyId]: {
+        [standingKey]: {
           ...restoredRecord,
           defaults: restoredRecord.defaults - 1,
+          defaultPenaltyPoints: remainingPenalty,
         },
       },
     },
@@ -258,6 +368,102 @@ export interface ForceMajeureFilingInput {
   readonly evidence: string;
   readonly zeroTrafficabilityTicks: number;
   readonly windowTicks: number;
+  /** Optional contract the filing is scoped to. */
+  readonly contractId?: string;
+}
+
+/**
+ * Published minimum force-majeure window: a filing needs zero-trafficability
+ * evidence spanning a real multi-day window, not a single field's 4 ticks.
+ */
+export const FORCE_MAJEURE_WINDOW_DAYS = 2;
+export const FORCE_MAJEURE_WINDOW_TICKS =
+  FORCE_MAJEURE_WINDOW_DAYS * PHASES_PER_DAY;
+
+/** Converts an absolute run-day ordinal back into year/day calendar parts. */
+function calendarPartsForOrdinal(ordinal: number): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  const yearIndex = Math.floor(ordinal / DAYS_PER_CROP_YEAR);
+  return {
+    yearIndex,
+    day: ordinal - yearIndex * DAYS_PER_CROP_YEAR + 1,
+  };
+}
+
+/** Whether a filed force-majeure record is still inside its valid window. */
+export function forceMajeureRecordExpired(
+  record: NonNullable<FarmState['forceMajeure']>,
+  clock: SimClock,
+): boolean {
+  if (
+    record.expiresYearIndex === undefined ||
+    record.expiresDay === undefined
+  ) {
+    return false;
+  }
+  return (
+    absoluteRunDay(clock.yearIndex, clock.day) >
+    absoluteRunDay(record.expiresYearIndex, record.expiresDay)
+  );
+}
+
+/** Whether a filed force-majeure record is active for the current clock. */
+export function forceMajeureRecordActive(state: FarmState): boolean {
+  const record = state.forceMajeure;
+  return (
+    record !== undefined &&
+    record.filed === true &&
+    !forceMajeureRecordExpired(record, state.clock)
+  );
+}
+
+/**
+ * Whether a filed force-majeure record covers a contract: it must be active,
+ * match a contract-scoped filing, and (when a window was recorded) have the
+ * target contract's delivery day inside that window.
+ */
+export function forceMajeureScopeEligible(
+  state: FarmState,
+  contract: ForwardMarketingContract,
+): { readonly eligible: boolean; readonly reason?: string } {
+  const record = state.forceMajeure;
+  if (record === undefined || record.filed !== true) {
+    return { eligible: false, reason: 'no force-majeure filing on record' };
+  }
+  if (forceMajeureRecordExpired(record, state.clock)) {
+    return { eligible: false, reason: 'force-majeure filing expired' };
+  }
+  if (record.contractId !== undefined && record.contractId !== contract.id) {
+    return {
+      eligible: false,
+      reason: 'force-majeure filing is scoped to another contract',
+    };
+  }
+  if (
+    record.filedYearIndex !== undefined &&
+    record.filedDay !== undefined &&
+    record.expiresYearIndex !== undefined &&
+    record.expiresDay !== undefined
+  ) {
+    const startOrdinal = absoluteRunDay(record.filedYearIndex, record.filedDay);
+    const endOrdinal = absoluteRunDay(
+      record.expiresYearIndex,
+      record.expiresDay,
+    );
+    const deliveryOrdinal = absoluteRunDay(
+      contract.deliveryYearIndex ?? state.clock.yearIndex,
+      contract.deliveryDay,
+    );
+    if (deliveryOrdinal < startOrdinal || deliveryOrdinal > endOrdinal) {
+      return {
+        eligible: false,
+        reason: 'contract delivery day is outside the force-majeure window',
+      };
+    }
+  }
+  return { eligible: true };
 }
 
 /**
@@ -296,6 +502,17 @@ export function fileForceMajeureRecord(
       data: { reason: 'no zero-trafficability ticks to file' },
     };
   }
+  if (zeroTicks < windowTicks) {
+    return {
+      state,
+      code: 'EVIDENCE_MISSING',
+      data: {
+        reason: 'zero-trafficability evidence does not cover the filed window',
+        zeroTicks,
+        windowTicks,
+      },
+    };
+  }
   const claim = forceMajeureClaimStatus({
     filed: true,
     inspectorSignoff:
@@ -307,7 +524,20 @@ export function fileForceMajeureRecord(
   if (!claim.granted) {
     return { state, code: 'EVIDENCE_MISSING', data: { status: claim.code } };
   }
-  const recorded = { filed: true, zeroTicks, windowTicks };
+  const windowDays = Math.max(1, Math.ceil(windowTicks / PHASES_PER_DAY));
+  const startOrdinal = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const endOrdinal = startOrdinal + windowDays - 1;
+  const endParts = calendarPartsForOrdinal(endOrdinal);
+  const recorded = {
+    filed: true,
+    zeroTicks,
+    windowTicks,
+    filedYearIndex: state.clock.yearIndex,
+    filedDay: state.clock.day,
+    expiresYearIndex: endParts.yearIndex,
+    expiresDay: endParts.day,
+    ...(input.contractId === undefined ? {} : { contractId: input.contractId }),
+  };
   return {
     state: {
       ...state,
@@ -523,16 +753,20 @@ export function signForwardContract(
     };
   }
 
-  const blacklistedBuyers =
-    state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [];
-  if (blacklistedBuyers.includes(input.buyer.trim())) {
+  // One blacklist authority for signing and settlement: a score-band or
+  // persisted-list block refuses a new contract, never only the list.
+  const buyerBlock = buyerStandingBlock(state, input.buyer.trim());
+  if (buyerBlock !== null) {
+    const standing = getBuyerStanding(state, input.buyer.trim());
     return {
       state,
       code: 'BUYER_BLACKLISTED',
       data: {
         buyer: input.buyer.trim(),
-        reason: 'buyer stopped offering contracts after a default',
+        reason: 'buyer is blacklisted and cannot sign new contracts',
+        blacklistCause: standing.blacklistCause,
         appealTool: 'appeal_contract_default',
+        enablingTool: buyerBlock.enablingTool,
       },
     };
   }
@@ -570,6 +804,30 @@ export function signForwardContract(
       data: { reason: 'deferred payment must follow delivery' },
     };
   }
+  // Deferred-pay storage/service fee: months from delivery to payment, with the
+  // published Jan-1 rule (a payment that rolls into the next crop year carries
+  // no storage charge). The delivery-to-payment lag is bounded so an agent
+  // cannot silently push settlement a full year out.
+  let deferredStorageMonths = 0;
+  let deferredStoragePaymentAfterJan1 = false;
+  if (type === 'deferred_pay' && input.paymentDay !== undefined) {
+    const lagDays =
+      (paymentYearIndex - dueYearIndex) * 365 +
+      (input.paymentDay - input.deliveryDay);
+    if (lagDays > MAX_DEFERRED_PAYMENT_DAYS) {
+      return {
+        state,
+        code: 'VALIDATION_ERROR',
+        data: {
+          reason: 'deferred payment exceeds the published deferral window',
+          maxDeferralDays: MAX_DEFERRED_PAYMENT_DAYS,
+          lagDays,
+        },
+      };
+    }
+    deferredStorageMonths = Math.max(0, Math.ceil(lagDays / 30));
+    deferredStoragePaymentAfterJan1 = paymentYearIndex > dueYearIndex;
+  }
   const market = state.market ?? createMarketState();
   const marketCropId = marketCrop(input.cropId);
   const spotPrice = marketPrice(market, marketCropId);
@@ -598,10 +856,52 @@ export function signForwardContract(
     };
   }
   const ignoredArgs: string[] = [];
+  // A floor or basis term the chosen contract type never consumes must be
+  // disclosed here, not only by the tool wrapper: any direct engine caller
+  // still learns the key was ignored (see lat.md ignored-argument policy).
+  if (type !== 'min_price' && input.floorPriceCentsPerUnit !== undefined) {
+    ignoredArgs.push('floorPriceCentsPerUnit', 'floor');
+  }
+  if (type !== 'basis' && input.basisCentsPerUnit !== undefined) {
+    ignoredArgs.push('basisCentsPerUnit', 'basis');
+  }
+  // Reputation-aware signing terms: a trusted buyer's terms multiplier scales
+  // the forward premium and the contract fees, neutral (50) is exactly 1 and
+  // leaves every signed number bit-identical.
+  const buyerStanding = getBuyerStanding(state, input.buyer.trim());
+  const buyerTermsMultiplier = buyerStanding.termsMultiplier;
+  const clearContractReview = contractReviewActive(state);
+  const signingFeeMultiplier =
+    Math.max(0.5, 2 - buyerTermsMultiplier) *
+    (clearContractReview ? CLEAR_CONTRACT_REVIEW_FEE_MULTIPLIER : 1);
+  const signingShortfallAdderCentsPerUnit = Math.max(
+    0,
+    Math.round(
+      FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT * (2 - buyerTermsMultiplier),
+    ),
+  );
   let priceCentsPerUnit: number;
   let boundedBasisCentsPerUnit = input.basisCentsPerUnit;
   try {
-    const offerPriceCents = forwardOfferPriceCents(spotPrice);
+    const baseOfferPriceCents = forwardOfferPriceCents(spotPrice);
+    const forwardPremiumCents = baseOfferPriceCents - spotPrice;
+    const reviewedOfferPriceCents = clearContractReview
+      ? Math.max(
+          1,
+          Math.round(
+            (baseOfferPriceCents *
+              (10_000 + CLEAR_CONTRACT_REVIEW_PREMIUM_BPS)) /
+              10_000,
+          ),
+        )
+      : baseOfferPriceCents;
+    const offerPriceCents = Math.max(
+      1,
+      Math.round(
+        reviewedOfferPriceCents +
+          forwardPremiumCents * (buyerTermsMultiplier - 1),
+      ),
+    );
     if (type === 'min_price') {
       const callerFloor = input.floorPriceCentsPerUnit;
       if (
@@ -659,15 +959,23 @@ export function signForwardContract(
       data: { reason: 'forward contract notional must be positive safe cents' },
     };
   }
+  // The caller-supplied base price never drives the contract price: the
+  // engine quote does. Disclose the ignored key whenever the two differ.
+  if (input.basePriceCentsPerUnit !== priceCentsPerUnit) {
+    ignoredArgs.push('basePriceCentsPerUnit');
+  }
   let next = state;
+  let minPriceFeeCents = 0;
   if (type === 'min_price') {
     // Floor premium due at signing; the floor itself settles at delivery. The
     // calibrated premium/service sum is capped by the published 150 bps fee.
-    const perUnitFeeCents = Math.min(
-      minimumPricePremiumCentsPerBu() + minimumPriceServiceFeeCentsPerBu(),
-      (priceCentsPerUnit * MIN_PRICE_FEE_BPS) / 10_000,
+    const perUnitFeeCents =
+      effectiveMinimumPriceFeeCentsPerBu(priceCentsPerUnit);
+    const feeCents = Math.max(
+      1,
+      Math.round(input.quantity * perUnitFeeCents * signingFeeMultiplier),
     );
-    const feeCents = Math.max(1, Math.round(input.quantity * perUnitFeeCents));
+    minPriceFeeCents = feeCents;
     if (next.finance.cashCents < feeCents) {
       return {
         state,
@@ -751,10 +1059,13 @@ export function signForwardContract(
   const contracts = [...(market.contracts ?? []), contract];
   let finalBase = next;
   let basisFeeCents = 0;
+  let deferredStorageFeeCents = 0;
   if (type === 'basis') {
     // The published basis-lock fee is charged once per contract, after the id
     // exists so the ledger once-key is contract-scoped.
-    basisFeeCents = Math.round(input.quantity * basisLockFeeCentsPerBu());
+    basisFeeCents = Math.round(
+      input.quantity * basisLockFeeCentsPerBu() * signingFeeMultiplier,
+    );
     if (basisFeeCents > 0) {
       if (finalBase.finance.cashCents < basisFeeCents) {
         return {
@@ -791,12 +1102,96 @@ export function signForwardContract(
       };
     }
   }
+  if (type === 'deferred_pay' && deferredStorageMonths > 0) {
+    deferredStorageFeeCents = Math.round(
+      deferredPayStorageFeeCents(
+        input.quantity,
+        deferredStorageMonths,
+        deferredStoragePaymentAfterJan1,
+      ) * signingFeeMultiplier,
+    );
+    if (deferredStorageFeeCents > 0) {
+      if (finalBase.finance.cashCents < deferredStorageFeeCents) {
+        return {
+          state,
+          code: 'INSUFFICIENT_FUNDS',
+          data: { requiredCents: deferredStorageFeeCents },
+        };
+      }
+      const storageLedger = postLedgerEntry(
+        finalBase.ledger,
+        finalBase.clock,
+        `Deferred-pay storage fee ${id}`,
+        [
+          {
+            accountId: 'storage',
+            direction: 'debit',
+            amountCents: deferredStorageFeeCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: deferredStorageFeeCents,
+          },
+        ],
+        `deferred-pay-storage:${id}`,
+      );
+      finalBase = {
+        ...finalBase,
+        ledger: storageLedger,
+        finance: {
+          ...finalBase.finance,
+          cashCents: accountBalanceCents(storageLedger, 'cash'),
+        },
+      };
+    }
+  }
+  const signingFeeCents =
+    minPriceFeeCents + basisFeeCents + deferredStorageFeeCents;
+  const signedContract: ForwardMarketingContract = {
+    ...contract,
+    signingFeeCents,
+  };
+  const contractsWithFees = contracts.map((candidate) =>
+    candidate.id === id ? signedContract : candidate,
+  );
+  const priorMarketPaths = finalBase.extendedSystems?.marketSalePaths;
+  const deliverySlotForNotice = input.deliverySlot ?? 'evening';
+  const signNotice: NoticeState = {
+    id: `NOTICE-CONTRACT-SIGNED-${id}`,
+    day: state.clock.day,
+    yearIndex: state.clock.yearIndex,
+    phase: state.clock.phase,
+    code: 'CONTRACT_SIGNED',
+    message:
+      `Forward contract ${id} signed; settles automatically in the ` +
+      `${deliverySlotForNotice} phase of day ${input.deliveryDay}`,
+    enablingTool: 'get_contract_terms',
+  };
   return {
-    state: { ...finalBase, market: { ...market, contracts } },
+    state: {
+      ...finalBase,
+      ...(finalBase.notices.some((notice) => notice.id === signNotice.id)
+        ? {}
+        : { notices: [...finalBase.notices, signNotice] }),
+      extendedSystems: {
+        ...finalBase.extendedSystems,
+        marketSalePaths: {
+          ...priorMarketPaths,
+          contracts: (priorMarketPaths?.contracts ?? 0) + 1,
+        },
+      },
+      market: { ...market, contracts: contractsWithFees },
+    },
     code: 'OK',
     data: {
-      ...contract,
+      ...signedContract,
       type,
+      termsMultiplier: buyerTermsMultiplier,
+      signingFeeMultiplier,
+      signingFeeCents,
+      shortfallAdderCentsPerUnit: signingShortfallAdderCentsPerUnit,
+      contractReviewApplied: clearContractReview,
       ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       ...(type === 'basis'
         ? {
@@ -808,6 +1203,16 @@ export function signForwardContract(
         ? {
             appliedFloorCentsPerUnit: priceCentsPerUnit,
             minPriceFeeBps: MIN_PRICE_FEE_BPS,
+            minPriceFeeCents,
+            effectiveMinPriceFeeCentsPerBu:
+              effectiveMinimumPriceFeeCentsPerBu(priceCentsPerUnit),
+          }
+        : {}),
+      ...(type === 'deferred_pay'
+        ? {
+            deferredStorageFeeCents,
+            deferredStorageMonths,
+            deferredStoragePaymentAfterJan1,
           }
         : {}),
     },
@@ -901,15 +1306,18 @@ export function priceHtaContract(
     };
   }
   const lockedPrice = decision?.ok === true ? decision.appliedValue : spot;
-  const priced: ForwardMarketingContract = {
-    ...contract,
-    priceCentsPerUnit: lockedPrice,
-    htaPriced: true,
-  };
   // The published HTA lock fee is a real cost of locking the basis, charged
   // once per contract (the already-priced guard above is the one-shot gate and
   // the ledger once-key makes a replay idempotent).
   const lockFeeCents = Math.round(contract.quantity * htaLockFeeCentsPerBu());
+  const priced: ForwardMarketingContract = {
+    ...contract,
+    priceCentsPerUnit: lockedPrice,
+    htaPriced: true,
+    ...(lockFeeCents > 0
+      ? { signingFeeCents: (contract.signingFeeCents ?? 0) + lockFeeCents }
+      : {}),
+  };
   if (lockFeeCents > 0 && state.finance.cashCents < lockFeeCents) {
     return {
       state,
@@ -964,7 +1372,12 @@ export function priceHtaContract(
     code: 'OK',
     data:
       decision?.ok === true
-        ? { ...priced, signalRef, appliedValue: decision.appliedValue, lockFeeCents }
+        ? {
+            ...priced,
+            signalRef,
+            appliedValue: decision.appliedValue,
+            lockFeeCents,
+          }
         : { ...priced, lockFeeCents },
   };
 }
@@ -975,10 +1388,13 @@ export function settleDueForwardContracts(
   postingClock: SimClock,
   grainHandling?: GrainHandlingCatalog,
 ): FarmState {
-  if (state.market?.contracts === undefined) {
-    return state;
+  // Scheduled collection receipts always settle, even when the save carries
+  // no contracts array: a persisted receivable must not be stranded by a
+  // missing market bucket.
+  let next = settleDueCollections(state, postingClock);
+  if (next.market?.contracts === undefined) {
+    return next;
   }
-  let next = state;
   // A buyback lien exists only while its contract is unsettled; the penalty
   // itself is already carried by the payable, so a settled contract releases it.
   const settledContractIds = new Set(
@@ -1016,9 +1432,24 @@ export function settleDueForwardContracts(
       : [];
   for (const contract of duePayments) {
     const receivableCents = contract.receivableCents ?? 0;
-    const buyerDefaults = (next.programsState?.applications ?? []).includes(
-      buyerDefaultKey(contract.id),
-    );
+    const defaultMarker = buyerDefaultKey(contract.id);
+    let applications = next.programsState?.applications ?? [];
+    let buyerDefaults = applications.includes(defaultMarker);
+    // Production trigger for the buyer-default cascade: a buyer whose recorded
+    // delivery standing has fallen below the solvency floor fails to pay on
+    // the due date. The marker is stamped once here so the haircut, blacklist,
+    // standing hit and appeal evidence all become reachable from public tools.
+    if (!buyerDefaults && buyerSolvencyFailed(next, contract.buyer)) {
+      applications = [...applications, defaultMarker];
+      next = {
+        ...next,
+        programsState: {
+          applications,
+          funds: next.programsState?.funds ?? {},
+        },
+      };
+      buyerDefaults = true;
+    }
     const haircutCents = buyerDefaults
       ? Math.round(receivableCents * BUYER_DEFAULT_HAIRCUT_PCT)
       : 0;
@@ -1078,35 +1509,8 @@ export function settleDueForwardContracts(
     if (buyerDefaults) {
       // Buyer-side default mirrors the seller path: the receivable takes the published
       // haircut, the buyer takes a standing hit and is blacklisted (appealable via appeal_contract_default), and a loss notice is filed; no lien lock is invented.
-      // Collection delay writes off the haircut half at the published recovery rate (0 by default); a positive recovery books as a delayed collection.
-      const collectionId = `COLLECT-${contract.id}`;
-      const alreadyBooked = next.scheduled.some(
-        (item) => item.id === collectionId,
-      );
-      const collectionDay =
-        (contract.paymentDay ?? postingClock.day) +
-        BUYER_DEFAULT_COLLECTION_DELAY_DAYS;
-      const recoverableCents = Math.round(
-        haircutCents * BUYER_DEFAULT_COLLECTION_RECOVERY_PCT,
-      );
-      const collectionBooking =
-        recoverableCents > 0 && !alreadyBooked
-          ? [
-              {
-                id: collectionId,
-                dueDay:
-                  collectionDay > 365 ? collectionDay - 365 : collectionDay,
-                dueYearIndex:
-                  (contract.paymentYearIndex ?? postingClock.yearIndex) +
-                  (collectionDay > 365 ? 1 : 0),
-                kind: 'collection',
-                amountCents: recoverableCents,
-                productId: contract.buyer,
-                quantity: contract.quantity,
-                unit: contract.unit,
-              },
-            ]
-          : [];
+      // The published haircut is a permanent write-off: BUYER_DEFAULT_COLLECTION_RECOVERY_PCT
+      // is 0, so the default loss lands immediately and no collection row is booked.
       const prior = next.extendedSystems?.marketSalePaths;
       const currentStanding =
         prior?.counterpartyStanding?.[contract.buyer] ?? 70;
@@ -1139,19 +1543,7 @@ export function settleDueForwardContracts(
             code: 'BUYER_DEFAULT',
             message: `Buyer ${contract.buyer} defaulted on ${contract.id}; receivable haircut ${haircutCents}c`,
           },
-          ...(collectionBooking.length > 0
-            ? [
-                {
-                  id: `NOTICE-COLLECTION-PENDING-${contract.id}`,
-                  day: postingClock.day,
-                  yearIndex: postingClock.yearIndex,
-                  phase: postingClock.phase,
-                  code: 'COLLECTION_PENDING',
-                  message: `Collection of ${recoverableCents}c from ${contract.buyer} due in ${BUYER_DEFAULT_COLLECTION_DELAY_DAYS} days (${collectionId})`,
-                },
-              ]
-            : []),
-          ...(haircutCents > 0 && collectionBooking.length === 0
+          ...(haircutCents > 0
             ? [
                 {
                   id: `NOTICE-BUYER-DEFAULT-WRITEOFF-${contract.id}`,
@@ -1164,25 +1556,21 @@ export function settleDueForwardContracts(
               ]
             : []),
         ],
-        ...(collectionBooking.length > 0
-          ? {
-              scheduled: [
-                ...next.scheduled,
-                ...collectionBooking.map((item) => ({
-                  ...item,
-                  kind: 'collection' as const,
-                })),
-              ],
-            }
-          : {}),
       };
-      next = recordDefaultReputation(next, contract.buyer, haircutCents);
+      next = recordDefaultReputation(
+        next,
+        standingKeyForBuyer(next, contract.buyer),
+        haircutCents,
+      );
     }
   }
-  next = settleDueCollections(next, postingClock);
   const relievedDue = (next.market?.contracts ?? []).filter(
     (contract) =>
       (contract.status as string) === 'relieved' &&
+      // Reconciliation is idempotent: once the once-keyed posting has landed
+      // the contract keeps its excused status and carries the posted cents, so
+      // a later tick must not re-enter this branch (C-01).
+      contract.reconciliationCents === undefined &&
       (contract.deliveryYearIndex < postingClock.yearIndex ||
         (contract.deliveryYearIndex === postingClock.yearIndex &&
           contract.deliveryDay <= postingClock.day)),
@@ -1191,23 +1579,22 @@ export function settleDueForwardContracts(
     const reconciliationCents = forceMajeureReconciliationCents(
       Math.max(0, contract.quantity - (contract.deliveredQuantity ?? 0)),
     );
-    const ledger = postLedgerEntry(
+    // Relief is not free: the published reconciliation is charged to cash and
+    // any shortfall is carried as accounts payable so relief can never drive
+    // the cash account negative (same guard as cancel_forward_contract).
+    const cashBeforeCents = accountBalanceCents(next.ledger, 'cash');
+    const cashPaidCents = Math.min(
+      Math.max(0, cashBeforeCents),
+      reconciliationCents,
+    );
+    const accruedCents = reconciliationCents - cashPaidCents;
+    const ledger = payOrAccrue(
       next.ledger,
       postingClock,
       `Force-majeure reconciliation: ${contract.id}`,
-      [
-        {
-          accountId: 'marketing',
-          direction: 'debit',
-          amountCents: reconciliationCents,
-        },
-        {
-          accountId: 'cash',
-          direction: 'credit',
-          amountCents: reconciliationCents,
-        },
-      ],
-      `FORCE-MAJEURE-RECON:${contract.id}`,
+      'marketing',
+      reconciliationCents,
+      { onceKey: `FORCE-MAJEURE-RECON:${contract.id}` },
     );
     next = {
       ...next,
@@ -1224,7 +1611,9 @@ export function settleDueForwardContracts(
           yearIndex: postingClock.yearIndex,
           phase: postingClock.phase,
           code: 'FORCE_MAJEURE_RECONCILIATION',
-          message: `${contract.id}: ${reconciliationCents}c relief reconciliation posted to cash`,
+          message:
+            `${contract.id}: ${reconciliationCents}c relief reconciliation posted ` +
+            `${accruedCents === 0 ? 'to cash' : accruedCents === reconciliationCents ? 'to accounts payable' : `${cashPaidCents}c to cash and ${accruedCents}c to accounts payable`}`,
         },
       ],
       market: {
@@ -1233,7 +1622,10 @@ export function settleDueForwardContracts(
           candidate.id === contract.id
             ? ({
                 ...candidate,
-                status: 'settled',
+                // Relief is a closed excused status: delivery, shortfall and
+                // money stay at zero. Coercing to `settled` with a zero
+                // reconciled quantity violated the settled invariant (C-01).
+                status: 'relieved',
                 reconciliationCents,
               } as ForwardMarketingContract)
             : candidate,
@@ -1344,23 +1736,31 @@ export function settleDueForwardContracts(
       const moisturePct = lot.moisturePct;
       const dryingGate = handlingProfile?.elevator_drying_gate_pct;
       const severeGate = handlingProfile?.elevator_severe_moisture_pct;
+      // Contract moisture-spec rejections are excused: the buyer refused those
+      // bushels at the agreed gate, so they are not an undelivered promise.
+      // This check must precede the severe elevator safety gate so a lot
+      // wetter than `elevator_severe_moisture_pct` is still recorded as a
+      // moisture rejection (excused) rather than silently becoming shortfall.
+      // The excused quantity is capped at the contract's remaining unaccounted
+      // bushels: a wet lot larger than the contract must never push
+      // `moistureRejectedQuantity` past the contract quantity, or the
+      // settlement reconciliation identity breaks.
+      if (
+        typeof moisturePct === 'number' &&
+        typeof contract.maxMoisturePct === 'number' &&
+        moisturePct > contract.maxMoisturePct
+      ) {
+        const rejected = Math.min(availableQuantity, Math.max(0, remaining));
+        moistureRejectedQuantity += rejected;
+        remaining = Math.max(0, remaining - rejected);
+        continue;
+      }
       if (
         elevatorEligible &&
         typeof moisturePct === 'number' &&
         typeof severeGate === 'number' &&
         moisturePct > severeGate
       ) {
-        continue;
-      }
-      // Contract moisture-spec rejections are excused: the buyer refused those
-      // bushels at the agreed gate, so they are not an undelivered promise.
-      // Severe elevator safety rejects keep their existing shortfall behaviour.
-      if (
-        typeof moisturePct === 'number' &&
-        typeof contract.maxMoisturePct === 'number' &&
-        moisturePct > contract.maxMoisturePct
-      ) {
-        moistureRejectedQuantity += lot.quantity;
         continue;
       }
       const shrinkRate =
@@ -1376,16 +1776,11 @@ export function settleDueForwardContracts(
         typeof moisturePct === 'number' &&
         typeof dryingGate === 'number'
       ) {
-        const oneBushelSettlement = elevatorScaleShrink(
-          1,
-          moisturePct,
-          dryingGate,
-          shrinkPctPerPoint,
-        );
-        quantity = Math.min(
-          availableQuantity,
-          remaining / oneBushelSettlement.paidQuantityBu,
-        );
+        // Tender at most the contract's remaining gross bushels; the scale
+        // shrink then reduces the paid bushels. Inflating the tendered gross to
+        // cover shrink would break `grossDelivered == delivered + shrink` and
+        // the contract reconciliation identity.
+        quantity = Math.min(availableQuantity, remaining);
         const scaleSettlement = elevatorScaleShrink(
           quantity,
           moisturePct,
@@ -1448,7 +1843,10 @@ export function settleDueForwardContracts(
       grossDeliveredQuantity += quantity;
       scaleShrinkQuantity += sale.scaleShrinkQuantity;
       dryingFeeCents += sale.dryingFeeCents;
-      remaining = Math.max(0, contract.quantity - grossDeliveredQuantity);
+      remaining = Math.max(
+        0,
+        contract.quantity - grossDeliveredQuantity - moistureRejectedQuantity,
+      );
       revenueCents += sale.revenueCents;
       if (contract.type === 'deferred_pay') {
         receivableCents += sale.revenueCents;
@@ -1482,9 +1880,14 @@ export function settleDueForwardContracts(
       throw new RangeError(`forward contract ${contract.id} penalty is unsafe`);
     }
     const buybackPayableId = `BUYBACK-${contract.id}`;
+    let buybackCashPaidCents = 0;
     if (penaltyCents > 0) {
       // Cash covers what it can; the remainder is carried as a payable so a
       // buyback cannot drive cash arbitrarily negative.
+      buybackCashPaidCents = Math.min(
+        Math.max(0, accountBalanceCents(next.ledger, 'cash')),
+        penaltyCents,
+      );
       const settledLedger = payOrAccrue(
         next.ledger,
         postingClock,
@@ -1502,6 +1905,13 @@ export function settleDueForwardContracts(
       };
     }
     if (shortfallQuantity > 0) {
+      const buybackAccruedCents = penaltyCents - buybackCashPaidCents;
+      const buybackPostingDetail =
+        buybackAccruedCents === 0
+          ? `paid from cash (${buybackPayableId})`
+          : buybackCashPaidCents === 0
+            ? `posted to payable ${buybackPayableId}`
+            : `${buybackCashPaidCents}c paid from cash, ${buybackAccruedCents}c posted to payable ${buybackPayableId}`;
       const applications = next.programsState?.applications ?? [];
       // A seller shortfall is the farm's own failure to deliver. It must never
       // be stamped as a buyer default: that marker drives the receivable
@@ -1533,7 +1943,7 @@ export function settleDueForwardContracts(
             code: 'CONTRACT_DEFAULT',
             message:
               `Forward contract ${contract.id} short by ${shortfallQuantity} bu; ` +
-              `buyback ${penaltyCents}c posted to payable ${buybackPayableId}` +
+              `buyback ${penaltyCents}c ${buybackPostingDetail}` +
               (lienBlockedQuantity > 0
                 ? `; ${lienBlockedQuantity} bu were blocked by collateral liens`
                 : ''),
@@ -1579,6 +1989,11 @@ export function settleDueForwardContracts(
         dryingFeeCents,
         penaltyCents,
         netCents: settlementCents,
+        feeCents: contract.signingFeeCents ?? 0,
+        standingMultiplier: standing.priceMultiplier,
+        standingAdjustedPriceCents: reputationBasePrice,
+        shortfallBuybackSpotCents: spotPrice,
+        shortfallAdderCentsPerUnit: shortfallAdder,
       }),
     } as ForwardMarketingContract);
   }
@@ -1634,9 +2049,7 @@ export function contractRollOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const rollBand = CONTRACT_FEE_BANDS.htaRoll;
   const publishedFeePerUnit = DEFAULT_CONTRACT_ROLL_FEE_CENTS_PER_BU;
-  let feePerUnit = publishedFeePerUnit;
   let ignoredFeeOverride = false;
   if (input.feeCentsPerUnit !== undefined) {
     if (
@@ -1645,15 +2058,11 @@ export function contractRollOutcome(input: {
     ) {
       throw new RangeError('roll fee must be non-negative whole cents');
     }
-    if (
-      input.feeCentsPerUnit >= rollBand.minCentsPerBu &&
-      input.feeCentsPerUnit <= rollBand.maxCentsPerBu
-    ) {
-      feePerUnit = input.feeCentsPerUnit;
-    } else {
-      ignoredFeeOverride = true;
-    }
+    // The published band midpoint is the only fee authority: a caller
+    // override never discounts the roll, even when it sits inside the band.
+    ignoredFeeOverride = input.feeCentsPerUnit !== publishedFeePerUnit;
   }
+  const feePerUnit = publishedFeePerUnit;
   const feeCents = Math.round(input.quantity * feePerUnit);
   const priceDeltaCents = Math.round(
     input.quantity * (input.newPriceCentsPerUnit - input.oldPriceCentsPerUnit),
@@ -1700,11 +2109,9 @@ export function contractCancelOutcome(input: {
       throw new RangeError(`${label} must be positive whole cents`);
     }
   }
-  const cancelBand = CONTRACT_FEE_BANDS.htaShortfallCancellation;
   const publishedFeeCents = Math.round(
     htaShortfallCancellationFeeCentsPerBu() * input.quantity,
   );
-  let feeCents = publishedFeeCents;
   let ignoredFeeOverride = false;
   if (input.cancelFeeCents !== undefined) {
     if (
@@ -1713,14 +2120,12 @@ export function contractCancelOutcome(input: {
     ) {
       throw new RangeError('cancel fee must be non-negative whole cents');
     }
-    const bandLow = Math.round(cancelBand.minCentsPerBu * input.quantity);
-    const bandHigh = Math.round(cancelBand.maxCentsPerBu * input.quantity);
-    if (input.cancelFeeCents >= bandLow && input.cancelFeeCents <= bandHigh) {
-      feeCents = input.cancelFeeCents;
-    } else {
-      ignoredFeeOverride = true;
-    }
+    // The published band midpoint is the only fee authority: a caller
+    // override never discounts the cancellation, even when it sits inside the
+    // band. Voice callers as a total-cents override.
+    ignoredFeeOverride = input.cancelFeeCents !== publishedFeeCents;
   }
+  const feeCents = publishedFeeCents;
   // A cancel can never monetise the forward premium: the short is bought back
   // at the greater of the contract price and spot plus the published adder, so
   // signing at a premium over spot and immediately cancelling is never a gain.
@@ -1728,9 +2133,7 @@ export function contractCancelOutcome(input: {
     input.contractPriceCentsPerUnit,
     input.spotPriceCentsPerUnit + FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT,
   );
-  const buybackCents = Math.round(
-    input.quantity * buybackPriceCentsPerUnit,
-  );
+  const buybackCents = Math.round(input.quantity * buybackPriceCentsPerUnit);
   const contractedCents = Math.round(
     input.quantity * input.contractPriceCentsPerUnit,
   );

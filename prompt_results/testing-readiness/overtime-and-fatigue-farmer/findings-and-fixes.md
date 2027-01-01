@@ -55,3 +55,64 @@ Ranked by severity.
 - Reserve subtraction is real in runtime dispatch (`runScheduler` with a 1,000 h reserve leaves the order queued and progresses nothing); `get_action_capacity` reports the same `availableCrewHours` and `overheadReserveHours` the scheduler uses.
 - Owner hours are unpriced (`OWNER_LABOR_COST_CENTS_PER_HOUR = 0`) but bounded by the 10 h budget / 12 h cap / 1.5x overtime band; the prompt's farmer cannot bypass owner capacity either.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings were re-checked against the current tree and resolved.
+
+### F1 (High) — maximum-length overtime now crosses the 90-point cutoff — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files / symbols changed**:
+  - `src/farmbench/engine/labor-system.ts#nightFatigueAfterRecovery` now takes the day's booked hours and scales recovery down linearly by overtime hours: `recovery = NIGHT_FATIGUE_RECOVERY_POINTS * max(0, 1 - (bookedHours - 8) / 8)`. An ordinary eight-hour day still sheds the full 12 points; a 12 h day sheds 6.
+  - `src/farmbench/engine/labor-system.ts#createLaborSystem` passes `bookedHours` into recovery and computes `cycleHours` from order/duty hours only, so `planChore`'s already-charged chore fatigue and overtime premium are not double-charged by `dailyLaborCycle`.
+  - `src/farmbench/engine/labor.ts#NIGHT_FATIGUE_RECOVERY_POINTS` doc comment updated.
+  - `lat.md/machinery-labor.md#Labor` updated (recovery scales down with overtime).
+- **Evidence**:
+  - Probe `/tmp/probe_f1_loop.ts` (seed `1`, 12 h `water_round` daily): fatigue climbs `0 -> 20 -> 34 -> 48 -> 62 -> 76 -> 90 -> 100/84 -> 94`; day 9 `assign_task` returns `OPERATOR_EXHAUSTED` (`{fatigue: 94, enablingTool: "rest_worker"}`), `workerAvailable(worker, 12) === false`.
+  - Regression test `FW-11` in `tests/unit/entity-readiness/workers-field-worker.test.ts`.
+  - `tests/unit/final-workers-workers.test.ts` updated to the new post-recovery contract (`fatigue 14` after a 12 h day = 20 gain - 6 recovery). The old expectation (20) encoded the pre-fix no-recovery contract.
+- **Intentional behavior change**: sustained legal overtime now accumulates fatigue past the 90 cutoff; a hand booked at the 1.5x daily cap must rest to recover.
+
+### F2 (High) — critical-review withholding is reachable on the one-day chore path — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files / symbols changed**:
+  - `src/farmbench/engine/state/foundation-seams.ts#TaskAssignmentState` — new optional `pendingReviewPayCents`.
+  - `src/farmbench/tools/registry/labor.ts` (`assign_task`) — critical non-no-show chore pay is staged on the ticket instead of added to `worker.payAccruedCents`.
+  - `src/farmbench/engine/labor.ts#settleWorkerPay` — optional `stagedFailedPayCents` escrows task-staged pay directly (never in `payAccruedCents`) alongside accrual-derived withholding.
+  - `src/farmbench/engine/labor.ts#failedReviewWithholdingCents` skips staged tasks; new `failedStagedReviewWithholdingCents` prices just-failed staged tickets.
+  - `src/farmbench/engine/labor-system.ts#createLaborSystem` escrows just-failed staged pay and releases auto-verified staged pay to `wagesPayableCents`, clearing the ticket hold.
+  - `src/farmbench/engine/delegation.ts#verifyTask` releases staged pay on `ok`, escrows it on `bad`, and releases a failed ticket's escrow using the staged amount.
+  - `lat.md/machinery-labor.md#Labor` updated with the staging contract.
+- **Evidence**:
+  - Probe `/tmp/probe_f2.ts` (seed `1`, 8 h critical `ditch_mowing`, no other work): Night 1 `accepted`, `wagesPayableCents 0`; Night 2 `failed`, `withheldPayCents 12000`, `CRITICAL_TASK_REVIEW_FAILED` notice present; `verify_task ok` -> `withheldPayCents 0`, `wagesPayableCents 12000`, task `verified`.
+  - Probe `/tmp/probe_f2_edges.ts`: `verify_task bad` -> `withheldPayCents 12000`, `wagesPayableCents 0`; non-critical `water_round` still accrues `payAccruedCents` immediately.
+  - Probe `/tmp/probe_f2_auto.ts`: Night auto-verify releases staged `16000` to `wagesPayableCents`.
+  - Regression test `FW-12` in `tests/unit/entity-readiness/workers-field-worker.test.ts`.
+  - Existing `p1-integration-fixes.test.ts` "Night settlement withholds failed critical pay and persists its notice" still passes.
+- **Intentional behavior change**: a critical chore is not paid until reviewed; unreviewed overdue critical work holds its own pay rather than clawing back the next day's accrual.
+
+### F3 (Medium) — `schedulableCrewSlots` reserve magnitude — Already fixed / verified
+
+- **Status**: Implemented and verified (fixed in tree by the chore-capacity-bypass work).
+- **Files / symbols**: `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` is now a pure wrapper over `availableCrewHours` (returns 0 when the reserve exhausts an eight-hour crew-day budget, otherwise the full crew).
+- **Evidence**: `tests/unit/engine/chore-capacity-bypass-regression.test.ts` `F3: schedulableCrewSlots respects the reserve magnitude` (`schedulableCrewSlots(3, 3.36) === 3`, `schedulableCrewSlots(2, 100) === 0`); `lat.md/scheduler.md#Capacity` now points callers with state at `crewSlotsAfterReserves`.
+
+### F4 (Low) — onboarding ramp reaches `workerSkillFactor` — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files / symbols changed**: `src/farmbench/engine/workforce.ts#workerSkillFactor` divides the harvest/milking factor by `onboardingHoursFactorForWorker(worker, onboardingPhaseForDay(state.clock.day), state.clock)`.
+- **Evidence**:
+  - Probe `/tmp/probe_f4.ts`: fresh skill-0.5 harvest factor `0.788` vs fully ramped `0.985`; rested skill-1 `1.035`.
+  - Regression test `FW-13` in `tests/unit/entity-readiness/workers-field-worker.test.ts`.
+  - Existing `CW-07` (`agent-readiness-v6-crew-development-farmer.test.ts`) and `MOS-09` (`workers-machine-operator-specialty.test.ts`) still pass.
+  - `lat.md/machinery-labor.md#Worker skill, authority, and standing rosters` updated.
+- **Intentional behavior change**: a still-ramping hand now grades harvest/milking work below a fully ramped hand of the same skill.
+
+### F5 (Low) — stale targeted test failure — Implemented and verified
+
+- **Status**: `tests/unit/engine/p1-labor-review.test.ts` "pay_payroll prices comp from settled wages even after Night zeroing" repaired: the fixture bumped `finance.cashCents` without syncing the ledger balance, tripping `[ledger] ledger cash must equal the finance cash balance`. Removed the inconsistent override (starting cash already covers the 18,000c payroll). Suite now 5/5 pass.
+- **Out of scope**: `tests/unit/engine/p2-capacity-night-controls.test.ts` failures (resume/TTL, Night 3-strike lock, automation backup-load, coverage fallback) are outside this prompt's fatigue/payroll/onboarding/capacity-reserve path and were not touched.

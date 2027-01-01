@@ -302,7 +302,7 @@ function makeSignal(topic: string, value: number): PriceSignal {
     signalExpiry: { yearIndex: 0, day: 20 },
     capBps: ADVICE_SALE_PRICE_CAP_BPS,
     accuracy: 0.6,
-    standingEffect: 'none',
+    standingEffect: 'advice-error-band',
   };
 }
 

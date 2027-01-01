@@ -65,3 +65,7 @@ So the marker/blacklist/standing do persist across a re-sign attempt and a phase
 - Evidence class: `runtime-probed` + `source-verified`
 - Outcome: **FAIL (partial)** — marker and blacklist persistence work, but a re-sign after a buyer default returns `HARNESS_ERROR`, the marker cannot be produced by public actions, and score-band/alias blacklists are not enforced at signing. See [findings-and-fixes.md](findings-and-fixes.md) F1-F3.
 
+
+## Implementation update (2026-12-31)
+
+**PASS** — `signForwardContract` now calls `buyerStandingBlock` so score-band and alias blacklists are enforced at signing, and `BUYER_BLACKLISTED` is a registered code in `tool-codes.ts` (no dispatcher `HARNESS_ERROR` or harness fault). The buyer-default marker is produced by deferred-pay settlement from persisted delivery standing, so it survives re-sign attempts and phase boundaries in a public workflow. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

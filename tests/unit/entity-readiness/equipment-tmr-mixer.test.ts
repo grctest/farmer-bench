@@ -227,10 +227,13 @@ describe('TM-01 machine-bound ration loop', () => {
     expect(result.state.ledger.postings.length).toBeGreaterThan(
       state.ledger.postings.length,
     );
+    // Mixing is not feeding: the 7-day top-dress is stamped only when the
+    // resulting lot is actually fed.
     expect(
       result.state.livestock.find((herd) => herd.id === DAIRY_ID)
         ?.fedTMRUntilDay,
-    ).toBe(8);
+    ).toBeUndefined();
+    expect(dataOf(result)['fedTMRUntilDay']).toBeUndefined();
   });
 
   test('no wagon, or a grounded wagon, rejects without mutating state', () => {

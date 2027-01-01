@@ -28,7 +28,7 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'order_imagery',
       phase: 'M/A/E',
       description:
-        'Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published.',
+        'Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published. An installed farm weather station reduces reading noise; soil probes and field sensors do not affect imagery.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -47,7 +47,11 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
         );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { fieldId, productId } };
+          : {
+              state,
+              code: result.code,
+              data: { fieldId, productId, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -65,7 +69,11 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
         const result = applyImageryPrescription(state, orderId, state.clock);
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
-          : { state, code: result.code, data: { orderId } };
+          : {
+              state,
+              code: result.code,
+              data: { orderId, ...(result.data ?? {}) },
+            };
       },
     },
   },
@@ -78,30 +86,50 @@ export const imageryToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report imagery readings, derived input advice and stale-reading alerts. Read-only.',
-      invoke: (state) => {
+        'Report imagery readings, derived input advice and stale-reading alerts. Optionally scope the read to one field with fieldId. Read-only.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+        if (
+          fieldId.length > 0 &&
+          !state.fields.some((field) => field.id === fieldId)
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
+        }
         const today = infoDate(state.clock.yearIndex, state.clock.day);
+        const orders = (state.extendedSystems?.imagery?.orders ?? []).filter(
+          (order) => fieldId.length === 0 || order.fieldId === fieldId,
+        );
+        const alerts = imageryAlerts(state).filter(
+          (alert) => fieldId.length === 0 || alert.fieldId === fieldId,
+        );
         return {
           state,
           code: 'OK' as const,
           data: {
-            orders: (state.extendedSystems?.imagery?.orders ?? []).map(
-              (order) => ({
-                ...order,
-                expiresAt: imageryExpiry(order),
-                daysToExpiry: imageryDaysToExpiry(order, today),
-                fresh: imageryFresh(order, today),
-                advice: imageryAdvice(order),
-              }),
-            ),
-            stale: imageryAlerts(state).filter(
-              (alert) => (alert.daysToExpiry ?? 0) < 0,
-            ).length,
-            expiringSoon: imageryAlerts(state).filter(
+            orders: orders.map((order) => ({
+              ...order,
+              expiresAt: imageryExpiry(order),
+              daysToExpiry: imageryDaysToExpiry(order, today),
+              fresh: imageryFresh(order, today),
+              advice: imageryAdvice(order),
+            })),
+            stale: alerts.filter((alert) => (alert.daysToExpiry ?? 0) < 0)
+              .length,
+            expiringSoon: alerts.filter(
               (alert) => (alert.daysToExpiry ?? 0) >= 0,
             ).length,
-            alerts: imageryAlerts(state),
+            alerts,
             enablingTool: 'order_imagery',
+            ...(fieldId.length === 0 ? {} : { fieldId }),
           },
         };
       },

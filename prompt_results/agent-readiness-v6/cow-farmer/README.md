@@ -6,6 +6,27 @@ feedlot) enterprise that buys forage/feed and does not sell crops, eggs or honey
 
 ## Overall verdict
 
+**Fully functional** (technical support, source-verified), with a measured
+fixed-seed cattle-only margin available through the new `cattle_year_loop` driver
+and `cattle-year` scenario. Implementation status: **all four open findings
+(COW-01, COW-04, COW-07, COW-08) implemented and verified**; COW-02/03/05/06 remain
+resolved.
+
+- Technical support: the diffusion surface is reachable and wired end to end. The
+  manure NMP threshold is now enforced against a state-derived per-field crop
+  ceiling (`syntheticNmpNitrogenThreshold`), the dry-off advisory fires only in the
+  eligible 200–244 day window, and `manage_livestock action=dry_off` is idempotent
+  once the cow is dry-eligible. The NMP filing `answers` argument is admitted by the
+  generated `file_report` schema.
+- Economic result: the fixed-seed `cattle-year` scenario (365 days, seed
+  `scenario-cattle`, `cattle_year_loop`) is now available through the public
+  dispatcher. A short fixed-seed probe to day 25 completed with `outcome: completed`,
+  0.833× opening NAV and a deterministic terminal hash; the 365-day scenario and
+  regression test are registered for repeatable measurement (`docs/reference` was
+  not regenerated).
+
+### Original audit verdict (2026-12-28, retained as evidence)
+
 **Partially functional** (technical support), with the economic result
 **not verifiable from source**.
 
@@ -78,3 +99,21 @@ finding ids carried forward). No claim in this report is `runtime-probed`.
 | COW-05 | — | resolved | Milk settle base now matches the calibrated Class III midpoint |
 | COW-06 | — | resolved | Dry-off alert now uses `dairyDryOffDue` (day 245), not day 305 |
 
+
+## Implementation status (2026-12-30)
+
+| ID | Severity | Final status | Fix | Verification |
+|---|---|---|---|---|
+| COW-01 | High | Implemented and verified | `cattle_year_loop` driver + band + `cattle-year` scenario | 12-day trace/determinism tests pass; 25-day fixed-seed probe completes (0.833× NAV) |
+| COW-04 | High | Implemented and verified | State-derived NMP N threshold enforcement in `manure-management.ts` / `compliance.ts`; `answers` schema admission | `nmp-compliance` 9 pass, `calibrated-manure` 8 pass, `enh-slice-04b` 2 pass |
+| COW-07 | Medium | Implemented and verified | Dry-off advisory limited to the 200–244 day window | `herd-value-and-cap-fixes -t dry-off` pass |
+| COW-08 | Medium | Implemented and verified | Idempotent `dry_off` on `dairyDryOffDue` | `livestock-dairy-depth` 18 pass |
+| COW-02 | — | Still resolved | `manage_dairy action=get_dairy_status` | source-verified |
+| COW-03 | — | Still resolved | `manureReadinessObservation` wired | source-verified |
+| COW-05 | — | Still resolved | milk base 19 c/lb | source-verified |
+| COW-06 | — | Still resolved | dry-off alert at day 245 | source-verified |
+
+Current evidence: `docs/reference/scripted-year-baseline.json` was not regenerated;
+`lat.md` and `tests/` were updated only where the implemented behavior changed the
+audited contract. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+for full evidence.

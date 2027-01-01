@@ -213,20 +213,31 @@ describe('tool dialog smoke matrix', () => {
         requiredFamilies.add(argFamily(key));
       }
       const allOf = Array.isArray(schema['allOf']) ? schema['allOf'] : [];
+      const nodeSatisfied = (node: unknown): boolean => {
+        const record = asRecord(node);
+        const required = record['required'];
+        if (Array.isArray(required) && required.length > 0) {
+          return required.every(
+            (key) =>
+              typeof key === 'string' && requiredFamilies.has(argFamily(key)),
+          );
+        }
+        if (Array.isArray(record['allOf'])) {
+          return (record['allOf'] as readonly unknown[]).every(nodeSatisfied);
+        }
+        if (Array.isArray(record['anyOf'])) {
+          return (record['anyOf'] as readonly unknown[]).some(nodeSatisfied);
+        }
+        return record['not'] !== undefined;
+      };
       for (const clause of allOf) {
         const alternatives = Array.isArray(asRecord(clause)['anyOf'])
           ? (asRecord(clause)['anyOf'] as readonly unknown[])
           : [];
         if (alternatives.length === 0) continue;
-        const enforced = alternatives.some((alternative) => {
-          const required = asRecord(alternative)['required'];
-          return (
-            Array.isArray(required) &&
-            required.every(
-              (key) => typeof key === 'string' && requiredFamilies.has(argFamily(key)),
-            )
-          );
-        });
+        const enforced = alternatives.some((alternative) =>
+          nodeSatisfied(alternative),
+        );
         expect(
           enforced,
           `${action.id} misses one of ${alternatives

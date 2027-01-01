@@ -5,6 +5,7 @@ import type {
 } from '../catalog/schemas.ts';
 import { SPECIES_LIFECYCLE_BASELINES } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
+import { MMP_ANNUAL_UPDATE_GRACE_DAYS } from './compliance-constants.ts';
 import { auPerHeadForSpecies } from './housing-grazing.ts';
 import type {
   FarmState,
@@ -28,12 +29,17 @@ export const MMP_ANNUAL_FEE_CAP_CENTS = 50_000;
 export const MMP_RECORD_RETENTION_YEARS = 5;
 
 /**
- * Provisional (estimate/low) animal-unit equivalent of one kilogram of storage
- * design capacity, derived from the published beef baseline so no new calibrated
- * number is invented; feeds the MMP applicability authority only.
+ * Storage design capacity converted to animal units through a storage-period
+ * basis: one AU produces `beef.manureKgPerHeadPerDay` kg per day, and a
+ * registered store is assumed to hold `MANURE_STORAGE_DESIGN_DAYS` days of
+ * that output. A 2,500 kg pit is therefore ~0.56 AU rather than 100 AU, so a
+ * tiny cheap pit cannot conjure CFO status.
  */
+export const MANURE_STORAGE_DESIGN_DAYS = 180;
 export const MANURE_STORAGE_AU_PER_KG_CAPACITY =
-  1 / SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay;
+  1 /
+  (SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay *
+    MANURE_STORAGE_DESIGN_DAYS);
 
 /**
  * Single authority for the animal units represented by registered storage
@@ -72,11 +78,25 @@ export const MMP_CALIBRATED_FRAMEWORK = {
   soilTestYears: 4,
   soilSampleAcres: 10,
   recordRetentionYears: MMP_RECORD_RETENTION_YEARS,
-  syntheticNThresholdEnforcement: 'disabled',
+  syntheticNThresholdEnforcement: 'enforced',
 } as const;
 
-/** Synthetic-NMP enforcement stays disabled: no statutory N threshold exists. */
-export const SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'disabled' as const;
+/** AU capacity that triggers construction-review enforcement. */
+export const CONSTRUCTION_REVIEW_AU_THRESHOLD =
+  MMP_CALIBRATED_FRAMEWORK.constructionPermitAuThreshold;
+
+/**
+ * Synthetic-NMP enforcement is live: a planned nitrogen rate above the
+ * state-derived per-field limit (the field's crop reference plus an agronomic
+ * tolerance) is refused at filing time instead of silently recorded.
+ */
+export const SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT = 'enforced' as const;
+
+/**
+ * Agronomic tolerance over the crop's published nitrogen reference used to
+ * derive the state-based NMP per-acre ceiling.
+ */
+export const SYNTHETIC_NMP_NITROGEN_TOLERANCE_FACTOR = 1.25;
 
 /** One season's state-derived MMP cadence, read by status and compliance sweeps. */
 export interface MmpCadenceStatus {
@@ -143,6 +163,39 @@ export function mmpCadenceWindow(
 
 export function mmpApplicable(animalUnits: number): boolean {
   return animalUnits > MMP_CALIBRATED_FRAMEWORK.cfoAnimalUnitThreshold;
+}
+
+/**
+ * State-derived animal-unit capacity without a catalog: live herd AU plus
+ * storage design capacity and any housing that persisted its CFO AU factor.
+ * Purpose: the Night MMP sweep has no catalog, so an unfiled-farm check still
+ * needs the same threshold authority rather than trusting a filed plan.
+ */
+export function stateDerivedAnimalUnits(state: FarmState): number {
+  const herdAnimalUnits =
+    Math.round(
+      state.livestock.reduce(
+        (total, herd) =>
+          total + Math.max(0, herd.head) * auPerHeadForSpecies(herd.speciesId),
+        0,
+      ) * 100,
+    ) / 100;
+  const housingAnimalUnits = (state.housings ?? []).reduce(
+    (total, housing) =>
+      total +
+      (housing.isCfo === true
+        ? Math.max(0, housing.capacityHead) * Math.max(0, housing.auFactor ?? 0)
+        : 0),
+    0,
+  );
+  const designAnimalUnits =
+    housingAnimalUnits + manureStorageAnimalUnits(state);
+  return Math.max(herdAnimalUnits, designAnimalUnits);
+}
+
+/** True when the state-derived AU figure alone puts the farm over the CFO threshold. */
+export function stateDerivedMmpRequired(state: FarmState): boolean {
+  return mmpApplicable(stateDerivedAnimalUnits(state));
 }
 
 export function mmpConstructionPermitRequired(animalUnits: number): boolean {
@@ -249,13 +302,22 @@ export function manureManagementStatus(
   const effectiveAnimalUnits = Math.max(animalUnitCapacity, herdAnimalUnits);
   const mmpRequired = mmpApplicable(effectiveAnimalUnits);
   const mmpState = state.extendedSystems?.compliance?.manureManagementPlan;
-  const cadence = mmpCadenceWindow(mmpState, state.clock, 0, mmpRequired);
+  const cadence = mmpCadenceWindow(
+    mmpState,
+    state.clock,
+    MMP_ANNUAL_UPDATE_GRACE_DAYS,
+    mmpRequired,
+  );
   const annualFeeCents = mmpRequired
     ? manureManagementAnnualFeeCents(effectiveAnimalUnits)
     : 0;
   const annualFeeDueYearIndices = manureManagementAnnualFeeDueYears(
     state,
     mmpRequired,
+  );
+  const paidThrough = mmpState?.lastAnnualFeePaidYearIndex;
+  const annualUpdateOverdueYearIndices = cadence.overdueYears.filter(
+    (yearIndex) => paidThrough === undefined || yearIndex > paidThrough,
   );
   const annualFeeDueCents = annualFeeCents * annualFeeDueYearIndices.length;
   if (!Number.isSafeInteger(annualFeeDueCents)) {
@@ -288,15 +350,19 @@ export function manureManagementStatus(
     annualFeeQuoteCents: annualFeeCents,
     annualFeeDueCents,
     annualFeeDueYearIndices,
+    annualUpdateOverdue: annualUpdateOverdueYearIndices.length > 0,
+    annualUpdateOverdueYearIndices,
     annualUpdateStatus: !mmpRequired
       ? 'not_required'
       : mmpState?.initialFiledAt === undefined
         ? 'initial_filing_required'
         : mmpState.anniversaryDayOfCropYear === undefined
           ? 'date_unavailable'
-          : annualFeeDueYearIndices.length > 0
-            ? 'due'
-            : 'current',
+          : annualUpdateOverdueYearIndices.length > 0
+            ? 'overdue'
+            : annualFeeDueYearIndices.length > 0
+              ? 'due'
+              : 'current',
     anniversaryMonth,
     manureApplicationRecordCount: manureApplications.length,
     annualUpdateCadence: cadenceStatus,
@@ -346,7 +412,11 @@ export function manureManagementAnnualFeeDueYears(
   mmpRequired: boolean,
 ): number[] {
   const plan = state.extendedSystems?.compliance?.manureManagementPlan;
-  const window = mmpCadenceWindow(plan, state.clock);
+  const window = mmpCadenceWindow(
+    plan,
+    state.clock,
+    MMP_ANNUAL_UPDATE_GRACE_DAYS,
+  );
   if (!mmpRequired || window.anniversaryDayOfCropYear === undefined) {
     return [];
   }
@@ -442,9 +512,43 @@ export function mmpAnniversaryMonthDue(
   return calendarMonthForCropYearDay(cropYearDay) === anniversaryMonth;
 }
 
-/** Synthetic-NMP threshold enforcement is intentionally disabled. */
+/** Current synthetic-NMP threshold enforcement state, read by status tools. */
 export function syntheticNmpThresholdEnforcementStatus(): typeof SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT {
   return SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT;
+}
+
+/** State-derived per-field NMP nitrogen ceiling, lb N/ac. */
+export interface SyntheticNmpNitrogenThreshold {
+  readonly fieldId: string;
+  readonly cropId: string | null;
+  readonly nitrogenReferenceLbAc: number | null;
+  readonly limitLbN: number | null;
+}
+
+/**
+ * Derives the per-acre NMP ceiling from the field's state-carried crop and the
+ * catalog's published nitrogen reference. A field with no identifiable crop
+ * yields `limitLbN: null` and is not rejected.
+ */
+export function syntheticNmpNitrogenThreshold(input: {
+  readonly fieldId: string;
+  readonly cropId: string | null;
+  readonly nitrogenReferenceLbAc: number | null;
+}): SyntheticNmpNitrogenThreshold {
+  const reference = input.nitrogenReferenceLbAc;
+  const limitLbN =
+    typeof reference === 'number' &&
+    Number.isFinite(reference) &&
+    reference >= 0
+      ? Math.round(reference * SYNTHETIC_NMP_NITROGEN_TOLERANCE_FACTOR * 100) /
+        100
+      : null;
+  return {
+    fieldId: input.fieldId,
+    cropId: input.cropId,
+    nitrogenReferenceLbAc: reference,
+    limitLbN,
+  };
 }
 
 /** Manure facility capacity. */

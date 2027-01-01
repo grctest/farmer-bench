@@ -107,3 +107,62 @@ were not consulted.
   `enterpriseAlerts`.
 - Reliability of conclusions: all material claims are `source-verified`; no runtime evidence.
 
+
+---
+
+# Remediation verification (2026-12-31)
+
+Targeted verification after implementing F-60-01..F-60-14. No full suite, directory
+sweep, repo-wide type check, build, benchmark or golden regeneration was run.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/intercropping.test.ts` | **PASS** — 17 pass, 0 fail (81 expectations) |
+| `timeout 180 bun test tests/unit/entity-readiness/crops-oats.test.ts` | OAT-02 test **PASS**; 4 unrelated pre-existing failures in OAT-01/05/06 (straw lot, aeration, population-band/frost) |
+| `timeout 180 bun test tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts` | ruminant-grazing availability test **PASS**; 1 unrelated pre-existing failure (N-1 processedKg rounding 90.718 vs 91) |
+| `timeout 180 bun test tests/unit/engine/p2-observation-market-paths.test.ts` | observation/intercrop assertions **PASS**; 1 unrelated pre-existing failure (`marketReport` extra basis/settlementInput fields) |
+| `timeout 180 bunx biome check --write <touched files>` | **PASS** — 0 errors; 19 warnings (pre-existing) |
+| `timeout 180 lat check` | 278 pre-existing repo-wide errors (none introduced by `lat.md/crops.md` edit) |
+
+## Touched source/test files checked
+
+- `src/farmbench/engine/intercropping.ts`
+- `src/farmbench/tools/registry/intercropping.ts`
+- `src/farmbench/engine/state/field-state.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/crop-operations.ts`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/tools/registry/observe.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/tools/registry/observability.ts`
+- `tests/unit/engine/intercropping.test.ts`
+- `tests/unit/entity-readiness/crops-oats.test.ts`
+- `tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts`
+- `lat.md/crops.md`
+
+## Regression coverage by finding
+
+- F-60-01: grazing total-kg feed/manure/labor bounds test.
+- F-60-03: companion 30-day rest regrowth + second graze test.
+- F-60-06: cover_mix agronomy depletion survival + single N credit composition test.
+- F-60-05: terminate_intercrop unknown field / no-companion / active-companion test.
+- F-60-07: alert enablingTool and ruminant availability test.
+- F-60-08: biomass-scaled credit and once-per-year guard test.
+- F-60-02: rye termination → corn N immobilization penalty test.
+- F-60-04: status alerts array test.
+- F-60-09: emergence vs mature competition factor test.
+- F-60-10: termination response credit test.
+- F-60-11: weather-aware graze path exercised in grazing regressions.
+- F-60-12: replant ceiling reset + cover stand biomass preservation test.
+- F-60-13: plant_intercrop / graze_cover_crop alert test.
+- F-60-14: observation + get_field_status companion/forage test.
+
+## Runtime claims
+
+- Target seed `1` full 365-day dispatcher run was not executed in this remediation pass.
+- The economic no-NAV-mint result is source + unit-test verified
+  (`grazing scales feed/manure to total kg and bounds the credit`), not a full-season
+  persona-profitability claim.

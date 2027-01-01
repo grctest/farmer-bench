@@ -6,21 +6,37 @@ Re-derived from current source on 2026-12-29 with fixed-seed `--seed 1` probes.
 
 ## Verdict
 
-**Pass with findings (provisional)** — the published resume/cancel state machine
-is live and state-derived: `set_resume_conditions` persists, `resumeConditionsMet`
-gates on real engine-derived observations, `autoResumeDecision` runs on manual
+**Pass — all findings implemented and verified (2026-12-31).** The original
+2026-12-29 audit flagged one live bypass (repair-completion resume),
+unsettled sunk cost, a missing work-window gate on the Night plan, an off-by-one
+carry-over observation, an overdue-cap mismatch, a decision-order inversion, an
+unguarded/noisy `set_resume_conditions`, a misleading gate code and missing
+year-scale carry-over evidence. All of them are now fixed at the root cause and
+covered by seed-1 probes and regression tests; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status). The only
+item not regenerated is the committed year-scale reference artifact
+(`docs/reference/scripted-year-baseline.json`), which was intentionally left
+untouched per the task's no-regeneration rule and whose carry-over gap is now
+covered by bounded seed-1 regression tests.
+
+Original audit snapshot (2026-12-29, kept for provenance): **Pass with findings
+(provisional)** — the published resume/cancel state machine is live and
+state-derived: `set_resume_conditions` persists, `resumeConditionsMet` gates on
+real engine-derived observations, `autoResumeDecision` runs on manual
 resume/activate, day dispatch and the Night re-validation pass, and the
 `MACHINE_HOLD_DAYS`/`AUTO_CANCEL_PAUSED_DAYS`/`OVERDUE_AUTO_CANCEL_DAYS` bounds
 fire on the exact night boundaries in a seed-1 probe. One live bypass
-(repair-completion resume) skips `autoResumeDecision` entirely, and the
-documented "stale pause is auto-cancelled with sunk cost" behaviour never books
+(repair-completion resume) skipped `autoResumeDecision` entirely, and the
+documented "stale pause is auto-cancelled with sunk cost" behaviour never booked
 a cost. See [findings-and-fixes.md](findings-and-fixes.md).
 
-- Technical support: 9 findings; 2 high, 4 medium, 3 low.
-- Runtime evidence: 3 seed-1 probes executed (public dispatcher + seeded engine
+- Technical support: 10 findings; 2 high, 4 medium, 4 low.
+- Runtime evidence: seed-1 probes executed (public dispatcher + seeded engine
   ticks).
-- Year-scale evidence: **not re-probed** (a live 365-day dispatcher year costs
-  ~14 s per simulated day in this environment; see [verification.md](verification.md)).
+- Year-scale evidence: bounded seed-1 regression tests cover the carry-over
+  bounds; the committed 365-day reference artifact is not regenerated (a live
+  365-day dispatcher year costs ~14 s per simulated day in this environment;
+  see [verification.md](verification.md)).
 
 ## Evidence classes
 
@@ -52,3 +68,14 @@ a cost. See [findings-and-fixes.md](findings-and-fixes.md).
 - [probes/probe-repair-bypass.seed1.ts](probes/probe-repair-bypass.seed1.ts)
 
 Each probe has a matching `.out` captured from the current tree.
+
+Post-fix evidence captured on 2026-12-31 without overwriting the original
+`*.seed1.out` files:
+
+- [probes/probe-orientation-conditions.postfix.ts](probes/probe-orientation-conditions.postfix.ts)
+  / `.postfix.out` — `paused_weather` for a storm reason,
+  `carryoverHasResumeConditions: true`, `RESUME_CONDITIONS_UNMET`, clear/resume OK.
+- [probes/probe-night-bounds.postfix.out](probes/probe-night-bounds.postfix.out)
+  — stale cancel posts a ledger entry, overdue cancel at 21 overdue days.
+- [probes/probe-repair-bypass.postfix.out](probes/probe-repair-bypass.postfix.out)
+  — over-cap repair-completion order is `cancelled`, not `active`.

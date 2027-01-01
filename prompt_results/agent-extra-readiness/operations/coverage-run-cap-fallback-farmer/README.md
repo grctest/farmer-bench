@@ -10,6 +10,37 @@ engine and public-tool probes.
 
 ## Overall verdict
 
+**Implemented and verified (post-fix, 2026-12-31).** Every documented
+guarantee in this lens is now enforced on the live agent surface:
+
+1. **Cap-driven fallback only.** `WORK_ORDER_MASK_FALLBACK_NOTE` is emitted only
+   when `doneRuns` actually falls back to permille bands (run-cap / cell-cap /
+   unsupported-resolution), and the notice names the cap and its value plus the
+   permille band ceiling. A mask/acres quantization drift uses the separate
+   `WORK_ORDER_MASK_QUANTIZATION_NOTE`, and the tolerance accounts for grid
+   ceil-rounding, so resolution alone no longer produces a fallback claim.
+2. **Run-cap reachable.** `start_work_order` accepts a `coveragePolygon` that
+   clips the progress mask; a complex polygon encodes past
+   `WORK_ORDER_MASK_RUN_CAP` = 512 on the live scheduler path and triggers the
+   permille fallback with `maskDetail: 'run-cap'`.
+3. **Cell cap and invariants.** At 40 acres / `cellM: 1` the cell cap returns
+   null, `advanceWorkOrder` logs a cap-named note, sets
+   `maskDetail: 'cell-cap'`, keeps progress acres-exact, and
+   `assertCoverageInvariants` holds after every advance and zone commit.
+4. **Agent observability.** `start_work_order` documents the coverage contract;
+   `get_grid_status` publishes `coverageCaps`; `get_work_orders` and the
+   observation publish bounded `coverageNote`, `coverageRuns` and
+   `coverageInvariants` for active and terminal orders.
+5. **Input integrity.** Invalid `cellM` and `cellM`/`coveragePolygon` without
+   zone scoping are rejected with `VALIDATION_ERROR` rather than silently
+   coerced or dropped. The scheduler wires real field geometry, the polygon
+   flag, and dirty-chunk persistence.
+
+All findings H1–L5 in [findings-and-fixes.md](findings-and-fixes.md) are
+**Implemented and verified**; see the "Implementation status" section there.
+
+### Original audit verdict (pre-fix, preserved for history)
+
 **Needs fixes — partially working.** The cell-cap fallback and coverage
 invariants are live, observable and deterministic, but two of the documented
 guarantees fail:
@@ -60,6 +91,7 @@ Static anchor + method record: [verification.md](verification.md)
 | [probes/probe-02-dispatcher-cap-order.seed1.ts](probes/probe-02-dispatcher-cap-order.seed1.ts) / `.out` | public tool surface: create + activate + complete cell-capped order, notices, sealed state |
 | [probes/probe-03-invariant-enforcement.seed1.ts](probes/probe-03-invariant-enforcement.seed1.ts) / `.out` | `assertCoverageInvariants` and `assertStateInvariants` reject overlap and >512 runs |
 | [probes/probe-04-mid-order-observation.seed1.ts](probes/probe-04-mid-order-observation.seed1.ts) / `.out` | `coverageNote` while active, and its disappearance from observation at completion |
+| [probes/probe-05-post-fix-lifecycle.seed1.ts](probes/probe-05-post-fix-lifecycle.seed1.ts) / `.out` | post-fix scheduler lifecycle: cell-cap terminal order with deduped notice + bounded `get_work_orders` coverage, and polygon-driven run-cap fallback |
 
 ## Known limitation (not hidden)
 

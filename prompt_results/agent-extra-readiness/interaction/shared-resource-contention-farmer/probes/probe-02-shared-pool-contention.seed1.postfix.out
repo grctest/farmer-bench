@@ -1,0 +1,166 @@
+{
+  "seed": "1",
+  "fields": {
+    "F001": {
+      "acres": 40,
+      "enterprise": "home crop block"
+    },
+    "F002": "F-002",
+    "F003": "F-003",
+    "F002Acres": 80,
+    "F003Acres": 35
+  },
+  "baseline": {
+    "week0": {
+      "weekIndex": 0,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "week1": {
+      "weekIndex": 1,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 9,
+      "bookedCrewDays": 9,
+      "remainingCapacityPct": 29.72,
+      "availableCrewDays": 7,
+      "quotedRateCents": 2950
+    },
+    "week2": {
+      "weekIndex": 2,
+      "poolCrewDays": 33,
+      "seededBookedCrewDays": 20,
+      "bookedCrewDays": 20,
+      "remainingCapacityPct": 17.9,
+      "availableCrewDays": 5,
+      "quotedRateCents": 3880
+    },
+    "week3": {
+      "weekIndex": 3,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 15,
+      "bookedCrewDays": 15,
+      "remainingCapacityPct": 19.23,
+      "availableCrewDays": 4,
+      "quotedRateCents": 3750
+    }
+  },
+  "sameWeekBookings": {
+    "aImmediate": {
+      "code": "OK",
+      "crewDays": 4
+    },
+    "bBooked": {
+      "code": "OK",
+      "crewDays": 4,
+      "bookingId": "CONTRACTOR-till-0-F-003-3-1"
+    },
+    "aBooked": {
+      "code": "OK",
+      "crewDays": 4,
+      "bookingId": "CONTRACTOR-till-0-F-001-3-1"
+    },
+    "week0After": {
+      "weekIndex": 0,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 16,
+      "remainingCapacityPct": 17.62,
+      "availableCrewDays": 4,
+      "quotedRateCents": 3930
+    }
+  },
+  "contendedBooking": {
+    "request": {
+      "fieldId": "F-002",
+      "acres": 80,
+      "crewDays": 8,
+      "weekIndex": 0
+    },
+    "code": "CONTRACTOR_UNAVAILABLE",
+    "data": {
+      "service": "till",
+      "weekIndex": 0,
+      "requestedWeek": 0,
+      "neededCrewDays": 8,
+      "availableCrewDays": 4,
+      "reason": "Contractor till week 0 has 4 crew-day(s) free but the booking needs 8",
+      "cashBeforeCents": 9896400,
+      "cashAfterCents": 9896400
+    },
+    "week0After": {
+      "weekIndex": 0,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 16,
+      "remainingCapacityPct": 17.62,
+      "availableCrewDays": 4,
+      "quotedRateCents": 3930
+    }
+  },
+  "crossWeekBooking": {
+    "f002EightCrewDays": {
+      "code": "CONTRACTOR_UNAVAILABLE",
+      "data": {
+        "service": "till",
+        "weekIndex": 1,
+        "requestedWeek": 1,
+        "neededCrewDays": 8,
+        "availableCrewDays": 7,
+        "reason": "Contractor till week 1 has 7 crew-day(s) free but the booking needs 8",
+        "cashBeforeCents": 9896400,
+        "cashAfterCents": 9896400
+      }
+    },
+    "f003FourCrewDays": {
+      "code": "OK",
+      "crewDays": 4,
+      "lockedCostCents": 103250
+    },
+    "week0After": {
+      "weekIndex": 0,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 16,
+      "remainingCapacityPct": 17.62,
+      "availableCrewDays": 4,
+      "quotedRateCents": 3930
+    },
+    "week1After": {
+      "weekIndex": 1,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 9,
+      "bookedCrewDays": 13,
+      "remainingCapacityPct": 22.91,
+      "availableCrewDays": 5,
+      "quotedRateCents": 3440
+    }
+  },
+  "multiWeekWindow": {
+    "code": "OK",
+    "crewDays": 4,
+    "startDay": 15,
+    "endDay": 26,
+    "week2After": {
+      "weekIndex": 2,
+      "poolCrewDays": 33,
+      "seededBookedCrewDays": 20,
+      "bookedCrewDays": 22,
+      "remainingCapacityPct": 15.27,
+      "availableCrewDays": 5,
+      "quotedRateCents": 4170
+    },
+    "week3After": {
+      "weekIndex": 3,
+      "poolCrewDays": 26,
+      "seededBookedCrewDays": 15,
+      "bookedCrewDays": 17,
+      "remainingCapacityPct": 15.86,
+      "availableCrewDays": 4,
+      "quotedRateCents": 4110
+    }
+  }
+}

@@ -35,33 +35,58 @@ if (CHECK) {
   }
   if (existing !== text) {
     process.stderr.write('public API manifest is out of date\n');
+    let committed: {
+      readonly schemaVersion?: unknown;
+      readonly exports?: readonly unknown[];
+      readonly fingerprint?: unknown;
+    };
     try {
-      const committed = JSON.parse(existing) as {
-        readonly exports?: readonly unknown[];
-      };
-      if (Array.isArray(committed.exports)) {
-        const committedNames = new Set(
-          committed.exports.filter(
-            (name): name is string => typeof name === 'string',
-          ),
-        );
-        const generatedNames = new Set(generated.exports);
-        const added = generated.exports.filter(
-          (name) => !committedNames.has(name),
-        );
-        const removed = committed.exports.filter(
-          (name): name is string =>
-            typeof name === 'string' && !generatedNames.has(name),
-        );
-        if (added.length > 0) {
-          process.stderr.write(`  added exports: ${added.join(', ')}\n`);
-        }
-        if (removed.length > 0) {
-          process.stderr.write(`  removed exports: ${removed.join(', ')}\n`);
-        }
-      }
+      committed = JSON.parse(existing) as typeof committed;
     } catch {
       process.stderr.write('  committed manifest is not valid JSON\n');
+      process.exit(1);
+    }
+    const committedNames = Array.isArray(committed.exports)
+      ? committed.exports.filter(
+          (name): name is string => typeof name === 'string',
+        )
+      : [];
+    const committedSet = new Set(committedNames);
+    const generatedSet = new Set(generated.exports);
+    const added = generated.exports.filter((name) => !committedSet.has(name));
+    const removed = committedNames.filter((name) => !generatedSet.has(name));
+    if (added.length > 0) {
+      process.stderr.write(`  added exports: ${added.join(', ')}\n`);
+    }
+    if (removed.length > 0) {
+      process.stderr.write(`  removed exports: ${removed.join(', ')}\n`);
+    }
+    if (
+      added.length === 0 &&
+      removed.length === 0 &&
+      committedNames.length !== generated.exports.length
+    ) {
+      process.stderr.write('  committed exports contain duplicate names\n');
+    }
+    if (committed.schemaVersion !== generated.schemaVersion) {
+      process.stderr.write(
+        `  schemaVersion differs: ${String(committed.schemaVersion)} (committed) vs ${generated.schemaVersion} (generated)\n`,
+      );
+    }
+    if (committed.fingerprint !== generated.fingerprint) {
+      process.stderr.write(
+        `  fingerprint differs: ${String(committed.fingerprint)} (committed) vs ${generated.fingerprint} (generated)\n`,
+      );
+    }
+    if (
+      added.length === 0 &&
+      removed.length === 0 &&
+      committed.fingerprint === generated.fingerprint &&
+      committed.schemaVersion === generated.schemaVersion
+    ) {
+      process.stderr.write(
+        '  export names match but serialization differs (run api:manifest)\n',
+      );
     }
     process.exit(1);
   }

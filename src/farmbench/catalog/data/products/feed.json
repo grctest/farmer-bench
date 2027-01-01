@@ -76,6 +76,8 @@
       "price_index": null,
       "supplier_id": "coop_standard",
       "notes": "Provisional mineral supplement.",
+      "copper_mg_per_kg": 160,
+      "species_scope": ["beef_cow_calf", "feedlot", "dairy_cow", "swine"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -92,6 +94,8 @@
       "price_index": null,
       "supplier_id": "coop_standard",
       "notes": "Provisional copper-free mineral supplement for sheep; cattle mineral-mix is toxic to sheep.",
+      "copper_mg_per_kg": 0,
+      "species_scope": ["sheep"],
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -105,9 +109,9 @@
         "amount_cents": 45,
         "unit": "kg"
       },
-      "price_index": null,
-      "supplier_id": null,
-      "notes": "Made on-farm with mix_tmr; top-dresses dairy yield for 7 days.",
+      "price_index": "feed",
+      "supplier_id": "feed_mill",
+      "notes": "Complete mixed ration for dairy; also made on-farm with mix_tmr, which records the component set. Feeding it top-dresses dairy yield for 7 days.",
       "provenance": {
         "source": "estimate",
         "confidence": "low"

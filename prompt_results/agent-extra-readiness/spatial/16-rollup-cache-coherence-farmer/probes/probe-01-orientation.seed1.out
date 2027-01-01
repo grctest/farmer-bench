@@ -30,17 +30,17 @@
     "mentionsZoneAcres": true,
     "mentionsQDay": false,
     "mentionsGridQuality": false,
-    "mentionsCacheVersion": false
+    "mentionsCacheVersion": true
   },
   "fieldStatus": {
     "code": "OK",
-    "mentionsQDay": false,
+    "mentionsQDay": true,
     "mentionsQuality": true,
     "mentionsCache": false
   },
   "managementZones": {
     "code": "OK",
-    "mentionsQDay": false
+    "mentionsQDay": true
   },
   "gridStatus": {
     "code": "OK",
@@ -53,17 +53,26 @@
       "heightCells": 809,
       "chunkCells": 64
     },
-    "liveGridIsNull": true,
-    "liveGridCache": null,
-    "zoneMoistureMm": null,
+    "liveGridIsNull": false,
+    "liveGridCache": {
+      "scope": "world-2",
+      "version": 0,
+      "entries": 0,
+      "hits": 0,
+      "misses": 0,
+      "bumps": 0,
+      "lastBumpReason": null,
+      "staleEntries": 0
+    },
+    "zoneMoistureMm": {},
     "lodFieldQDay": null,
-    "qDayByZone": null,
-    "mentionsQDay": false,
-    "mentionsCacheVersion": false
+    "qDayByZone": {},
+    "mentionsQDay": true,
+    "mentionsCacheVersion": true
   },
   "nav": {
     "code": "OK",
-    "totalCents": 22102280,
+    "totalCents": 22151886,
     "growingCrops": 0
   }
 }

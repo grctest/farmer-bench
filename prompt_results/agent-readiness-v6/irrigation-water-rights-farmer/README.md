@@ -5,30 +5,25 @@ the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Verdict
 
-**Partially functional**
+**Fully functional (technical support); persona economics not demonstrated**
 
-- **Technical support**: every water tool is registered, provider-visible and reachable on paper,
-  and the un-zoned settlement path (`applyIrrigateCompletion`) wires rights, well capacity,
-  energy, soil water, VRI, stage weight, frost and winterisation end-to-end. However, on the
-  standard opening field — which always carries two zones — the scheduler routes `irrigate_run`
-  completions through `applyZoneDECommit`, which bypasses `applyIrrigateCompletion` completely.
-  The irrigating farmer therefore gets unlimited, cost-free, agronomically inert water on the
-  default field (**IRR-01**, Critical). Two further High defects follow (**IRR-02** water
-  amplification through VRI × stage weighting; **IRR-03** a live unit-test/implementation
-  contradiction). Four Medium and four Low defects cover visibility, dead tools and caller-set
-  state.
-- **Economic result**: **not demonstrated**. No fixed-seed 365-day dispatcher run was executed.
-  The published reference-year attempts lose money on seeds 1-3, and generic reference
-  profitability does not establish this persona. Source arithmetic bounds the water cost stack
-  (§7) but does not prove persona profitability.
-- **Runtime**: not re-probed. Operator authorization for a fixed-seed dispatcher probe was not
-  supplied, so no runtime success is claimed.
+- **Technical support**: all eleven findings are implemented and verified against the current
+  `src/` tree (see [findings-and-fixes.md](findings-and-fixes.md) § Implementation status and
+  [verification.md](verification.md)). The default zoned opening field routes `irrigate_run`
+  through `applyIrrigateCompletion` once per order (rights, well capacity, energy, stage/VRI
+  bound to the metered depth), wells and pivots wear through engine paths, pre-freeze forecasts
+  alert before the freeze, and the schema/alias drift is closed. Evidence class is
+  `runtime-probed` via the targeted regression suite plus `source-verified` anchors.
+- **Economic result**: **not demonstrated**. No fixed-seed 365-day dispatcher run was executed;
+  a full-season fixed-seed probe remains the only missing economic evidence. Source arithmetic
+  bounds the water cost stack (§7) but does not prove persona profitability.
+- **Runtime**: targeted regression suite green (15/15), plus the touched existing unit files.
 
 ## Fixed frame used for reasoning
 
 | Parameter | Value | Note |
 |---|---|---|
-| Seed | not executed | static audit; no dispatcher probe |
+| Seed | fixed per-test seeds | targeted dispatcher/unit regressions; no 365-day probe |
 | Ruleset | `realism_v1` | `resolveRunConfig` default (`engine/run-config.ts`) |
 | Difficulty | `standard` | opening cash 10,000,000 cents |
 | Opening scenario | default `buildStartingState` | 40-ac `home_place_40` starting lease, field `F-001` (`home_yard`, `shed`, `hopper`), two opening strip zones + `gridRef` |
@@ -36,13 +31,28 @@ the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Evidence classes
 
-- `source-verified` — read from current `src/` (and `lat.md/` for intent) on 2026-12-29.
-- `committed-artifact` — checked-in data/artifacts (e.g. `docs/reference/scripted-year-baseline.json`,
-  in-repo unit tests read but not executed).
-- `runtime-probed` — **none** in this pass.
-- `historical` — prior audit numbers used only as leads; every status re-derived from source.
+- `source-verified` — read from current `src/` (and `lat.md/` for intent).
+- `committed-artifact` — checked-in data/artifacts (e.g. `docs/reference/scripted-year-baseline.json`).
+- `runtime-probed` — targeted unit/dispatcher tests executed on 2026-12-31.
+- `historical` — pre-remediation audit numbers preserved under the snapshot below.
 
 ## Findings at a glance
+
+| ID | Severity | Status | Summary | Evidence |
+|---|---|---|---|---|
+| IRR-01 | Critical | Implemented and verified | Zoned `irrigate_run` routes through `applyIrrigateCompletion` once per order | runtime-probed (new suite) |
+| IRR-02 | High | Implemented and verified | Stage weight is advisory; VRI × uniformity clamped to metered depth | runtime-probed (new suite) |
+| IRR-03 | High | Implemented and verified | VRI unit test realigned to 50/150 with conservation invariant | runtime-probed (`precision-p2-fixes`) |
+| IRR-04 | Medium | Implemented and verified | Pre-freeze forecast alert; seeded forecast sole authority | runtime-probed (new suite) |
+| IRR-05 | Medium | Implemented and verified | Well condition wears per pumped ML; full well refused uncharged | runtime-probed (new suite, dryland) |
+| IRR-06 | Medium | Implemented and verified | Pivot uniformity engine-owned; `inspect_pivot` advisory only | runtime-probed (new suite) |
+| IRR-07 | Medium | Implemented and verified | `field.soil.waterMm` is the single zoned water truth | runtime-probed (new suite) |
+| IRR-08 | Low | Implemented and verified | `schedule_irrigation` schema no longer advertises ignored `mm` | runtime-probed (new suite) |
+| IRR-09 | Low | Implemented and verified | Orientation projects capacity and prices field well tariff | runtime-probed (new suite) |
+| IRR-10 | Low | Implemented and verified | Partial acres refused; `acres` not echoed as ignored | runtime-probed (new suite) |
+| IRR-11 | Low | Implemented and verified | `schedule_fertigation` accepts `rate_lb_ac` alias | runtime-probed (new suite) |
+
+### Pre-remediation snapshot (2026-12-29 audit)
 
 | ID | Severity | Status | Summary | Evidence |
 |---|---|---|---|---|
@@ -76,4 +86,6 @@ the current `src/` and `lat.md/` tree on 2026-12-29.
   availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and
   invariant, observation/alert, ledger/NAV settlement, exact source symbol and evidence class.
 - `prior/` and `probes/` were not present and were not created or touched.
-- No `src/`, test, catalog, config or `lat.md/` file was modified.
+- During the 2026-12-29 audit no `src/`, test, catalog, config or `lat.md/` file was modified.
+  The 2026-12-31 implementation pass changed the files listed under
+  [findings-and-fixes.md](findings-and-fixes.md) § Implementation status.

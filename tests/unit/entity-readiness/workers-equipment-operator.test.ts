@@ -317,22 +317,47 @@ describe('EO-04 hired-hand exhaustion recovery', () => {
   });
 
   test('an exhausted pause alert offers a real reassignment tool', () => {
-    const base = withWorker({ fatigue: 95 });
+    const exhausted = withWorker({ fatigue: 95 });
+    const replacement = worker({
+      id: 'W-2',
+      certifications: ['equipment_training'],
+    });
+    const base: FarmState = {
+      ...exhausted,
+      labour: {
+        workers: [...(exhausted.labour?.workers ?? []), replacement],
+        wagesPayableCents: 0,
+      },
+      workerSeams: [
+        ...(exhausted.workerSeams ?? []),
+        {
+          workerId: 'W-2',
+          specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
+        },
+      ],
+    };
     const order: WorkOrderState = {
       ...boundOrder(base, 'W-1'),
       status: 'paused_operator',
       pausedReason: 'operator_exhausted',
     };
-    const observation = buildObservation(
-      { ...base, workOrders: [order] },
-      { seed: 'eo-alert' },
-    );
+    const paused: FarmState = { ...base, workOrders: [order] };
+    const observation = buildObservation(paused, { seed: 'eo-alert' });
     const alert = observation.alerts.find(
       (candidate) =>
         candidate.kind === 'work_order' &&
         candidate.status === 'paused_operator',
     );
-    expect(alert?.enablingTool).toBe('delegate_work_order');
+    expect(alert?.enablingTool).toBe('resume_work_order');
+    // The advertised recovery path works with a qualified replacement.
+    const resumed = invoke('resume_work_order', paused, {
+      workOrderId: 'WO-EO',
+      operatorId: 'W-2',
+    });
+    expect(resumed.code).toBe('OK');
+    expect(resumed.state.workOrders[0]?.status).toBe('active');
+    expect(resumed.state.workOrders[0]?.operatorId).toBe('W-2');
   });
 });
 
@@ -456,7 +481,7 @@ describe('EO-05 fatigue and overtime cycle', () => {
     expect(activation.code).toBe('DAILY_HOURS_EXCEEDED');
     expect(activation.data).toMatchObject({
       dailyCapHours: 12,
-      enablingTool: 'end_day',
+      enablingTool: 'advance_one_day',
     });
   });
 });

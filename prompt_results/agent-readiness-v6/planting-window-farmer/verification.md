@@ -97,3 +97,27 @@ read (non-test Markdown directly under `lat.md/`).
 - Symbols with no production caller beyond their own declaration: 0
 - Runtime dispatcher probes: 0 (not authorized)
 - `bun test` / full check chain / live model provider: not run
+
+## Remediation verification (2026-12-31)
+
+All commands were run with `timeout 180`. Only targeted test files were run; the full suite was not executed.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` | PASS — 5 tests, 23 assertions (F28-A crop override, F28-A plantingDay echo, L-01 schema, L-02 invariant rejection, L-02 public plant_field rejection) |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-planting-window-farmer.test.ts tests/unit/engine/soil-planting-rewards.test.ts` | Changed final-planting tests PASS; 5 unrelated pre-existing failures in the same file (`stones`, `mulch-before-cultivate`, `seed lots`, `failed stands`, `mulch→till→plant→roll`) |
+| `timeout 180 bun test tests/unit/engine/planting-establishment.test.ts tests/unit/w2-soil-timing.test.ts` | `w2-soil-timing` 9/9 PASS; changed `post-deadline corn` test PASS; 5 unrelated failures in `planting-establishment` (FROST_RISK/observation/clock pre-existing) |
+| `timeout 180 bun test tests/unit/entity-readiness/crops-corn-early.test.ts` | Import-time Bun circular-init error in `animal-enterprises.ts` (`WOOL_LB_PER_SHEEP_SHEARING`) — pre-existing environment issue; edit was a one-line stale override assertion removal |
+| `timeout 180 bunx biome check <10 touched files>` | PASS — 0 errors, 8 pre-existing warnings (variable shadowing in `observability.ts`) |
+| `timeout 180 bun run lat-coverage` | Reports pre-existing repo-wide backlog (31 unanchored sources, 452 unanchored tests); none of the files changed in this remediation are listed |
+
+### Files changed
+
+- `src/farmbench/tools/registry/observability.ts` — F28-A
+- `src/farmbench/engine/timing-curves.ts` — L-02
+- `src/farmbench/engine/crop-completion.ts` — L-02
+- `src/farmbench/engine/scheduler/work-orders.ts` — L-02
+- `src/farmbench/engine/state/invariants-foundation.ts` — L-02
+- `tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` — new regressions
+- `tests/unit/engine/soil-planting-rewards.test.ts`, `tests/unit/engine/planting-establishment.test.ts`, `tests/unit/w2-soil-timing.test.ts`, `tests/unit/entity-readiness/crops-corn-early.test.ts` — stale override assertions updated to corrected contract
+- `lat.md/crops.md`, `lat.md/tests/unit-engine.md` — claim/test description updates

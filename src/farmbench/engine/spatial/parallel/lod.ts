@@ -84,7 +84,7 @@ export function enforceLOD(input: LodInput): {
   if (decision.degraded && briefingWarning === null) {
     throw new Error('LOD degraded without a briefing warning');
   }
-  return { decision, briefingWarning, mustWarn: decision.degraded };
+  return { decision, briefingWarning, mustWarn: decision.warning !== null };
 }
 
 /** Picks the finest cellM whose estimate fits maxGridMB (1 → 5 → 10). */

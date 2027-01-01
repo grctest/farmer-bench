@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "kind": "nightly-baseline",
+  "masterSeed": "nightly",
+  "reportHash": "a5238898b7c56a4900b92a1dab21700f29aa75e8fc0d4c7c0c29abaf494f822e",
+  "seedSetHash": "a8bd00a3f6cef1a389f232f7ac6b64d5b5584aafec5bbec8d5d6378ef6fb29c8",
+  "examples": 20000,
+  "driverSamples": 24,
+  "driversSampled": [
+    "apiary_season_loop",
+    "aquaculture_year",
+    "cash_out",
+    "cattle_year_loop",
+    "custom_hire_year",
+    "dairy_day_loop",
+    "malting_contract_year",
+    "noop_loop",
+    "null",
+    "protected_cultivation_year",
+    "risk_first_insurance",
+    "tenant_farmer"
+  ],
+  "horizonsSampled": [
+    1
+  ],
+  "yearDriversIncluded": false
+}

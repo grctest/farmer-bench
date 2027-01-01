@@ -118,3 +118,62 @@ Markdown files directly under `lat.md/` scanned for competitor/arena references.
 - Open findings: NPC-01 (High), NPC-03 (Medium), NPC-04 (Low), NPC-05 (Low).
 - Confirmed resolved in current source: F109-02, NPC-02, live tick, elevator
   contention gate, relative-rank score separation.
+
+---
+
+# Implementation verification (2026-12-31)
+
+Commands were run from the repo root with `timeout 180`, targeted only (no
+full-suite, whole-repo typecheck, build, benchmark or golden regeneration).
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/entity-readiness/npc-competitor-benchmark-farmer.test.ts` | **PASS** — 6 pass, 0 fail, 35 expects (24.27 s) |
+| `timeout 180 bun test tests/unit/engine/enh-competitor-arena-authority.test.ts` | **PASS** — 15 pass, 0 fail (4.06 s) |
+| `timeout 180 bun test tests/contractor-quote.test.ts` | **PASS** — 18 pass, 0 fail (7.12 s) |
+| `timeout 180 bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts` | **PASS** — 9 pass, 0 fail (6.67 s) |
+| `timeout 180 bun test tests/unit/season/manifest-seal.test.ts` | **PASS** — 3 pass, 0 fail (2.92 s) |
+| `timeout 180 bunx biome check src/farmbench/engine/competitor-arena.ts src/farmbench/runner/competitors.ts src/farmbench/season/attempt.ts src/farmbench/season/orchestration.ts src/farmbench/season/manifests.ts src/farmbench/tools/registry/machinery/hire-contractor.ts tests/unit/entity-readiness/npc-competitor-benchmark-farmer.test.ts` | **PASS** — checked 7 files, no fixes applied, 0 errors |
+| `timeout 180 bun test tests/unit/runner/drivers-scenarios-competitors.test.ts` | **FAIL/TIMEOUT** — unrelated pre-existing `RangeError: driver band coverage mismatch: 1 missing` at `src/farmbench/runner/lifecycle-drivers.ts:708`, then command timed out at 180 s. The competitor test in that file (`shared market, labour and relative NAV expose competitive scarcity`) passed. Not fixed (out of scope). |
+
+## New regression coverage
+
+`tests/unit/entity-readiness/npc-competitor-benchmark-farmer.test.ts`:
+
+- **NPC-01 positive:** fixed-seed arena with a 100-acre field refuses an
+  immediate `tiling` hire (`CONTRACTOR_UNAVAILABLE`) and its
+  `remainingCapacityPct` equals the `get_contractor_market` published row.
+- **NPC-01 negative:** the same booking succeeds when the arena is removed.
+- **NPC-03:** a fixed-seed arena advanced 365 days changes at least one
+  competitor standing and keeps every standing a bounded integer in `0..100`;
+  engine tick and runner preview agree; a no-op tick leaves standing unchanged;
+  delta bounds are clamped.
+- **NPC-04:** the market close with an arena is below the unpressured close;
+  `get_competitors` leaves state hash and `market.pricesCents` unchanged.
+- **NPC-05:** a completed `executeAttempt` manifest carries `relativeNav`
+  evidence with the farm row and the catalog competitor count.
+
+## Implementation symbols and files
+
+- `src/farmbench/engine/competitor-arena.ts`: `competitorStandingDelta`,
+  `advanceCompetitorStanding`, `advanceCompetitorDayEconomics` (`standing`
+  in/out), `advanceCompetitorArenaOneDay` standing update,
+  `npcContractorSharePct` structural arena parameter.
+- `src/farmbench/runner/competitors.ts`: `competitorArenaFromState`,
+  `advanceCompetitorArena` standing parity, `shareArenaCapacity` delegation.
+- `src/farmbench/season/attempt.ts`: `AttemptManifest.relativeNav` producer.
+- `src/farmbench/season/orchestration.ts`: `AttemptManifest.relativeNav` field.
+- `src/farmbench/season/manifests.ts`: `relativeNav` added to
+  `SCORED_ATTEMPT_FIELDS`.
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts`: refusal
+  `remainingCapacityPct` on immediate and future paths.
+
+## Status
+
+- NPC-01: implemented and verified.
+- NPC-02: re-verified resolved.
+- NPC-03: implemented and verified.
+- NPC-04: implemented and verified.
+- NPC-05: implemented and verified.

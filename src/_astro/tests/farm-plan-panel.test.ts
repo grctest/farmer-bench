@@ -53,9 +53,7 @@ describe('farmPlanSummary', () => {
       view({ revision: 2, supersedes: 'FARMPLAN-0-1' }),
     );
     expect(summary?.versionTone).toBe('revised');
-    expect(summary?.version).toBe(
-      'Revision 2 · supersedes FARMPLAN-0-1',
-    );
+    expect(summary?.version).toBe('Revision 2 · supersedes earlier filing');
   });
 
   test('marks the variance readout not published instead of inventing it', () => {

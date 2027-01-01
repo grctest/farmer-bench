@@ -50,3 +50,7 @@ The response pairs the discarded keys with the applied term through `appliedFloo
 - Evidence class: `runtime-probed` + `source-verified`
 - Outcome: **PASS** via the public tool. Note (low severity): the echo for keys unused by a non-min_price/non-basis contract is added in the `sign_marketing_contract` wrapper, not in `signForwardContract`; a direct engine caller would not see it. See [findings-and-fixes.md](findings-and-fixes.md) F4.
 
+
+## Implementation update (2026-12-31)
+
+**PASS** — the unused-key echo for `floorPriceCentsPerUnit` / `basisCentsPerUnit` now happens inside `signForwardContract` itself, so a direct engine caller (not only the `sign_marketing_contract` wrapper) sees the ignored keys. Covered by `tests/unit/engine/markets-slot-depth.test.ts` (`the engine echoes unused floor and basis keys without a wrapper`) and `/tmp/fff-probe/probe-f4.ts`.

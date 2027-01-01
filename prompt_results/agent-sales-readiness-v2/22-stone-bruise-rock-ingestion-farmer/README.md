@@ -5,6 +5,18 @@ Re-derived 2026-12-29 with both source verification and a fixed-seed (`--seed 1`
 
 ## Verdict
 
+**Ready (2026-12-30 implementation pass).** Every finding from the original audit is now enforced.
+F1 (rock downtime), F2 (zoned double-bill), F4 (zoned stone observation/gate), F5 (public rock
+trap), F8 (zoned lot stone evidence), F9 (`get_field_status` stone block), F10 (tier gate
+steps), F11 (combine-only rock ingestion) and F12 (load-scaled bruise) are implemented and
+verified by `tests/unit/engine/stone-bruise-rock-ingestion.test.ts`; F3, F6 and F7 were already
+fixed in the tree and re-verified against source and the seed-1 probe. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding table and
+the post-fix probe output at
+[probes/probe-stone-bruise-season.post-fix.output.jsonl](probes/probe-stone-bruise-season.post-fix.output.jsonl).
+
+The original audit verdict is kept below for the historical record:
+
 **Partial — the stone→cash value leg works, but two settlement defects, a zoned price gap and an unreachable rock trap block a clean stone-aware year.**
 
 - **Works.** Stone load is seeded per field (`initialStoneLoadForTexture`), surfaces in the observation, is priced at harvest (`stoneBruiseDockagePct` → `stoneDockage` on quantity, `stoneQualityFactor` on the whole-field value factor) and reaches cash: the seed-1 probe's `sell_spot` settled at the engine quote capped by the docked lot value (`source: "lot-value"`). `rockIngestionOutcome` posts a real 25,000c `repairs`/`cash` bill. `stone_pick` reduces stone load from 2→1 and raises harvested quantity from 4,609 to 4,924 cwt (a 6.8% recovery against the unpicked stony arm). Caller-supplied sale prices are refused with `INVALID_SALE / CALLER_PRICING_IGNORED`.

@@ -1,0 +1,52 @@
+{
+  "kind": "canonical-replay-fixture",
+  "schemaVersion": 1,
+  "driver": "noop_loop",
+  "seed": "1",
+  "horizonDays": 1,
+  "terminalStateHash": "6a1665f1ccb9841def121f774d84f6da099c218f2a308fd76adbfb802cc34a3d",
+  "terminalNavCents": 22141437,
+  "manifestSha256": "46ac71b897083cde59e94bbfd3705c2c333983443b7bd6170d526285676224f5",
+  "replayFrames": [
+    {
+      "index": 0,
+      "tick": 0,
+      "day": 1,
+      "phase": "morning",
+      "stateHash": "a80a7ec7682aa629fe5848eb22b37fe2812ea1193dc8630b8ae436187c6ea8be",
+      "canonicalStateHash": "9db678a5348a786792092a0933a5392f81bf45a44eb15b1bcada409de6dc8d73"
+    },
+    {
+      "index": 1,
+      "tick": 1,
+      "day": 1,
+      "phase": "afternoon",
+      "stateHash": "54d09cef82e0718e0e00c7d83ba85c05d4909a53d6312df121c6ffe57c881a22",
+      "canonicalStateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8"
+    },
+    {
+      "index": 2,
+      "tick": 2,
+      "day": 1,
+      "phase": "evening",
+      "stateHash": "9f224844d61005f2d09da513cbe95f473bf521896a0800679e4856e470195838",
+      "canonicalStateHash": "24151696e16b8989b70e8adad9b148c49a0b1733d3bb9b21aefa007fc155d305"
+    },
+    {
+      "index": 3,
+      "tick": 3,
+      "day": 1,
+      "phase": "night",
+      "stateHash": "51f89dbe2d082031f86e2f7992be5d42917e9bd65d56a6262aa4ba7a6d3e9c55",
+      "canonicalStateHash": "3cbd28677dcbdf26faba378513ad833fd733e6f41861088a291fb04487120469"
+    },
+    {
+      "index": 4,
+      "tick": 4,
+      "day": 2,
+      "phase": "morning",
+      "stateHash": "975948de1edfa3053b1a1381a6c066fa9fb4da6cdca32ad938a1f2ae7984ef8c",
+      "canonicalStateHash": "6a1665f1ccb9841def121f774d84f6da099c218f2a308fd76adbfb802cc34a3d"
+    }
+  ]
+}

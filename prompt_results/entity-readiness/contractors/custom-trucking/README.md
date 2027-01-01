@@ -2,21 +2,23 @@
 
 Audit of the `trucking` custom-hire service ("Custom trucking") against
 `prompts/plan-prompt/contractors-06-custom-trucking.md`. Source re-derived on
-2026-12-28. No runtime probe was executed.
+2026-12-28; all findings implemented and regression-tested on 2026-12-31.
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Implemented and enforced** (source-verified + targeted tests passing).
 
 - Technical support: the service is exposed, reachable, executed, settled and
-  durable in current source. The core recorded-only loop works end to end on
-  static reading (identity, seeded pool, Gaussian booked share, rate curve and
-  ceiling, 8-week quote surface, quote-floor gate, standing-adjusted capacity,
-  25% forfeiture and −3/+2 standing, ledger and NAV). Remaining issues are one
-  medium agent-economics gap and four low-severity observation/schema drifts.
-- Economic result: **not re-probed**. No fixed-seed 365-day dispatcher run was
-  performed, so neither technical success nor profitability is asserted at
-  runtime. 900¢/acre is a published reference, not a profitability claim.
+  durable in current source. The recorded-only loop works end to end: identity,
+  seeded pool, Gaussian booked share, rate curve and ceiling, 8-week quote
+  surface with a 9-week booking scan, quote-floor gate, standing-adjusted
+  capacity, 25% forfeiture and −3/+2 standing, ledger and NAV. The medium
+  agent-economics gap (sub-area recorded-only billing) and the four
+  low-severity observation/schema/alert items are all fixed and covered by
+  regressions in `tests/unit/entity-readiness/contractors-custom-trucking.test.ts`.
+- Economic result: not asserted by a fixed-seed 365-day dispatcher run. A
+  targeted test run was performed (see `verification.md`). 900¢/acre is a
+  published reference, not a profitability claim.
 
 ## Evidence classes used
 
@@ -70,16 +72,23 @@ gates, ledger/NAV, and the observation/alert readouts.
 |---|---|---|
 | 01 Identity / discovery | Pass | source-verified |
 | 02 Recorded-only vs actual | Pass | source-verified |
-| 03 Seasonal capacity | Pass (peak 31, 3-week spread, 50 base) | source-verified |
-| 04 Booking / lead time | Pass with 8-week (not 9-week) scan note | source-verified |
+| 03 Seasonal capacity | Pass (peak 31, 3-week spread, 50 base, 9-week scan) | source-verified |
+| 04 Booking / lead time | Pass (9-week scan + sub-area recorded-only billing) | source-verified |
 | 05 Pricing / reputation | Pass | source-verified |
 | 06 Enabling gates | Pass (delivery path gates intact) | source-verified |
-| 07 Cancellation / failures | Pass (one misleading immediate-trucking requirement) | source-verified |
+| 07 Cancellation / failures | Pass (immediate trucking lot optional) | source-verified |
 | 08 Interactions | Pass (distinct from hauling/harvest/till/plant) | source-verified |
 | 09 Settlement / NAV | Pass | source-verified |
 | 10 Standing / reputation | Pass | source-verified |
-| 11 Observation / next tool | Partial (no trucking-specific alert; type drift) | source-verified |
-| 12 Profit / invariants / repeatability | Source-consistent; not re-probed | source-verified / not runtime-probed |
+| 11 Observation / next tool | Pass (trucking alert + typed quotes) | source-verified |
+| 12 Profit / invariants / repeatability | Pass (targeted tests passing; no 365-day run) | source-verified + tests |
+
+## Implementation status (2026-12-31)
+
+All six findings (F-01..F-06) are implemented and verified; see
+[findings-and-fixes.md](findings-and-fixes.md) "Implementation status" and
+[verification.md](verification.md). Nothing is left open or partially
+implemented.
 
 ## Evidence classes per stage
 

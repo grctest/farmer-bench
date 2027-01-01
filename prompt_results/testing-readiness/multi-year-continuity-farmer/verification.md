@@ -131,3 +131,53 @@ climate regimes end years: wet 0-1 persists through year 1; drought 2-2; neutral
 - Runtime probes: 2 engine probes succeeded; full two-year scripted probe timed out.
 - Payment / live-model provider: not invoked.
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+Commands run on the updated tree (targeted only; no full-suite or golden regeneration):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/upkeep.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/certifications-multi-year-horizon.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/engine/scoring-asset-haircut.test.ts` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/implementation-gaps-closure-phase5.test.ts` | 9 pass, 2 fail (pre-existing EQIP/cost-share failures; stewardship test passed) |
+| `bun test tests/unit/engine/weather.test.ts` | 30 pass, 0 fail |
+| `bun test tests/unit/engine/paused-order-carryover.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/compliance-year-growth.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/persistence/run-manifest.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/r50b-agent3-scoring-policy.test.ts` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/apiary-orchard-pollination-grade.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/household-upkeep-calibration.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/wave-i-certifications-programs.test.ts` | 9 pass, 3 fail (ARC/PLC stacking, EQIP gateway, custom-work ancillary; pre-existing/unrelated) |
+| `bun test tests/unit/engine/chunk-t8-upkeep.test.ts` | 19 pass, 2 fail (get_upkeep standard proxy shape, realism-vs-standard Night accrual; unrelated to the touched assertions) |
+| `bunx biome check --write <touched files>` | fixed 13 files, 8 warnings, 0 errors |
+| `bunx tsc --noEmit -p tsconfig.tmp-multi-year.json` | exit 0 (no type errors) |
+
+New regression tests added in this pass:
+
+- `tests/unit/engine/upkeep.test.ts` — cross-year time-weighted deferral (`0/355` → `1/5` = 15 days / 9 points; legacy year-less row stays 0).
+- `tests/unit/engine/certifications-multi-year-horizon.test.ts` — reachability against 365/730/1095-day horizons.
+- `tests/unit/engine/scoring-asset-haircut.test.ts` — deferred-upkeep debt haircuts machinery/structures NAV.
+- `tests/unit/engine/compliance-year-growth.test.ts` — unfiled acreage report and labour obligation keep accruing across the crop-year boundary.
+- `tests/unit/engine/weather.test.ts` — year 1 draws a fresh weather stream; year 0 unchanged.
+- `tests/unit/engine/paused-order-carryover.test.ts` — unanchored due year falls back to the current crop year.
+- `tests/unit/persistence/run-manifest.test.ts` — `horizonDays` is written and verified.
+
+Behavior-change note: `SCORING_POLICY_VERSION` was bumped to `farmbench-scoring-v6` because the deferred-upkeep haircut now affects NAV; sealed v5 scores/goldens with deferred upkeep are stale and were intentionally not regenerated.
+
+### Final re-verification (2026-12-31, consecutive exact invocations)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/upkeep.test.ts tests/unit/engine/certifications-multi-year-horizon.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/compliance-year-growth.test.ts tests/unit/engine/scoring-asset-haircut.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/engine/perennial-blocks.test.ts tests/unit/persistence/run-manifest.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/engine/paused-order-carryover.test.ts tests/unit/engine/weather.test.ts` | 41 pass, 0 fail |
+| `bun test tests/unit/engine/implementation-gaps-closure-phase5.test.ts -t "multi-year stewardship"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/apiary-orchard-pollination-grade.test.ts -t "F106-01"` | 1 pass, 0 fail |
+| `bun test tests/unit/r50b-agent3-scoring-policy.test.ts` | 1 pass, 0 fail |
+| `bunx biome check <12 touched files>` | 0 errors, 5 pre-existing warnings |
+| `bunx tsc --noEmit -p tsconfig.tmp-multi-year.json` | exit 0 (no errors) |

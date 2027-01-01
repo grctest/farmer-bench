@@ -40,3 +40,7 @@ Best: managed pasture with rested paddocks, no overstocking, dry lying area, and
 ## Required verification
 
 A fixed-seed probe should confirm that `rotate_pasture` onto a paddock rested <21 days fails with `PASTURE_REST_REQUIRED`, that overgrazing lowers `forageCeilingKgHa`, and that an unshorn sheep flock in a hot spell takes a higher heat intake loss than a shorn one.
+
+## Post-remediation status (2026-12-30)
+
+SH-01 and SH-04 are implemented and verified in `tests/unit/entity-readiness/animals-sheep.test.ts`: `get_livestock_guide({species:'sheep'})` now returns sheep prerequisites (8-80 head, paddock rest, hay + sheep-mineral, `shear_wool`, water) and a `siting` block with the 80-head cap, 21-day rest, 8 cm residual and heat/flystrike exposure. The verdict changes to **Fully functional (technical support)** for this stage.

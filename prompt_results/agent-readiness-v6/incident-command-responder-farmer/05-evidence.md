@@ -84,3 +84,11 @@ only production caller is the `respond_to_incident` handler.
 
 - **F113-06 (Low, new):** event-linked `responseScore` is returned with
   `responseBasis: 'event'`, which does not state that the score is advisory-only.
+
+---
+
+## Implementation status (2026-12-31)
+
+Audit verdict above is the pre-remediation snapshot. Every finding in this stage is
+now **Implemented and verified**; see [README.md](README.md) and
+[findings-and-fixes.md](findings-and-fixes.md) for current status and evidence.

@@ -44,7 +44,7 @@ function statusRow(result: { data: unknown }): Record<string, unknown> {
 }
 
 describe('bin-prep spoilage stamp', () => {
-  test('a stamp prices only the completed year it was written in', () => {
+  test('a stamp prices any run day within the 180-day freshness window', () => {
     const baited = {
       lastBinPrepYearIndex: 0,
       lastBinPrepDay: 360,
@@ -56,10 +56,19 @@ describe('bin-prep spoilage stamp', () => {
     expect(binPrepSpoilageMultiplier(baited, { yearIndex: 0, day: 360 })).toBe(
       BIN_PREP_MULTIPLIER_BAITED,
     );
+    // Freshness is measured on absolute run days, so a November prep still
+    // prices the January bin inside the 180-day window (F-04).
     expect(binPrepStampMatchesYear(baited, { yearIndex: 1, day: 10 })).toBe(
-      false,
+      true,
     );
     expect(binPrepSpoilageMultiplier(baited, { yearIndex: 1, day: 10 })).toBe(
+      BIN_PREP_MULTIPLIER_BAITED,
+    );
+    // Past the freshness window the stamp prices as unprepped again.
+    expect(binPrepStampMatchesYear(baited, { yearIndex: 1, day: 200 })).toBe(
+      false,
+    );
+    expect(binPrepSpoilageMultiplier(baited, { yearIndex: 1, day: 200 })).toBe(
       BIN_PREP_MULTIPLIER_UNPREPPED,
     );
     expect(
@@ -71,8 +80,8 @@ describe('bin-prep spoilage stamp', () => {
   });
 });
 
-describe('prep_bin once-per-year stamp', () => {
-  test('a repeat in the same year is a no-op carrying the persisted stamp', () => {
+describe('prep_bin idempotency keys on the full day and bait flag', () => {
+  test('an identical same-day prep is a no-op carrying the persisted stamp', () => {
     const before = baseState();
     const first = manageStorage(before, {
       action: 'prep_bin',
@@ -87,7 +96,7 @@ describe('prep_bin once-per-year stamp', () => {
     const second = manageStorage(first.state, {
       action: 'prep_bin',
       structureId: 'grain_bin_hopper',
-      baited: true,
+      baited: false,
     });
     expect(second.code).toBe('OK');
     expect(second.state).toBe(first.state);
@@ -101,6 +110,48 @@ describe('prep_bin once-per-year stamp', () => {
     expect(second.state.finance.cashCents).toBe(first.state.finance.cashCents);
     expect(second.state.ledger.postings.length).toBe(
       first.state.ledger.postings.length,
+    );
+  });
+
+  test('a later-day bait upgrade charges again and arms the baited multiplier', () => {
+    const before = baseState();
+    const first = manageStorage(before, {
+      action: 'prep_bin',
+      structureId: 'grain_bin_hopper',
+      baited: false,
+    });
+    expect(first.code).toBe('OK');
+    const nextDay: FarmState = {
+      ...first.state,
+      clock: {
+        ...first.state.clock,
+        day: first.state.clock.day + 1,
+      },
+    };
+    const upgrade = manageStorage(nextDay, {
+      action: 'prep_bin',
+      structureId: 'grain_bin_hopper',
+      baited: true,
+    });
+    expect(upgrade.code).toBe('OK');
+    expect(dataOf(upgrade)).not.toHaveProperty('alreadyPrepped', true);
+    expect(dataOf(upgrade)).toMatchObject({
+      baited: true,
+      costCents: BIN_PREP_COST_CENTS,
+    });
+    expect(upgrade.state.finance.cashCents).toBe(
+      nextDay.finance.cashCents - BIN_PREP_COST_CENTS,
+    );
+    const stamped = upgrade.state.structures.find(
+      (structure) => structure.id === 'grain_bin_hopper',
+    );
+    expect(stamped).toMatchObject({
+      lastBinPrepYearIndex: nextDay.clock.yearIndex,
+      lastBinPrepDay: nextDay.clock.day,
+      binBaited: true,
+    });
+    expect(binPrepSpoilageMultiplier(stamped, upgrade.state.clock)).toBe(
+      BIN_PREP_MULTIPLIER_BAITED,
     );
   });
 
@@ -197,9 +248,13 @@ describe('bin_prep_status', () => {
     expect(dataOf(status)['currentYearIndex']).toBe(before.clock.yearIndex);
   });
 
-  test('a carried-over stamp no longer matches after the year rolls', () => {
+  test('a carried-over stamp still matches after the year rolls inside 180 d', () => {
     const before = baseState();
-    const prepped = manageStorage(before, {
+    const lateSeason: FarmState = {
+      ...before,
+      clock: { ...before.clock, yearIndex: 0, day: 300 },
+    };
+    const prepped = manageStorage(lateSeason, {
       action: 'prep_bin',
       structureId: 'grain_bin_hopper',
     });
@@ -207,7 +262,7 @@ describe('bin_prep_status', () => {
       ...prepped.state,
       clock: {
         ...prepped.state.clock,
-        yearIndex: prepped.state.clock.yearIndex + 1,
+        yearIndex: 1,
         day: 1,
       },
     };
@@ -215,14 +270,12 @@ describe('bin_prep_status', () => {
       action: 'bin_prep_status',
       structureId: 'grain_bin_hopper',
     });
-    expect(statusRow(status)['stampMatchesYear']).toBe(false);
-    expect(statusRow(status)['prepStamp']).toBe(
-      `${before.clock.yearIndex}:${before.clock.day}`,
-    );
+    expect(statusRow(status)['stampMatchesYear']).toBe(true);
+    expect(statusRow(status)['prepStamp']).toBe('0:300');
   });
 });
 
-describe('cross-year stamp does not cut Night shrink', () => {
+describe('cross-year stamp keeps cutting Night shrink inside the freshness window', () => {
   function nightState(
     prep: { readonly yearIndex: number; readonly day: number } | undefined,
   ): FarmState {
@@ -275,12 +328,12 @@ describe('cross-year stamp does not cut Night shrink', () => {
     );
   }
 
-  test('a carried-over baited stamp takes the unprepped decay path', () => {
+  test('a carried-over baited stamp still takes the baited decay path', () => {
     const carried = keptAfterNight(nightState({ yearIndex: 0, day: 360 }));
     const neverPrepped = keptAfterNight(nightState(undefined));
     const currentYear = keptAfterNight(nightState({ yearIndex: 1, day: 2 }));
-    expect(carried).toBe(neverPrepped);
-    expect(currentYear).toBeGreaterThan(carried);
+    expect(carried).toBe(currentYear);
+    expect(currentYear).toBeGreaterThan(neverPrepped);
     expect(carried).toBeLessThan(10_000);
   });
 });

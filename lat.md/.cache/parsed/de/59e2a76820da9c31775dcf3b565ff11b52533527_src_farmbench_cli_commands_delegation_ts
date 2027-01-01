@@ -1,0 +1,2 @@
+v6:6aa31d62d8e508d0f8007446455f917c1329ea54
+{"path":"src/farmbench/cli/commands/delegation.ts","symbols":[{"name":"DELEGATION_SPECS","kind":"const","startLine":13,"endLine":20,"signature":"const DELEGATION_SPECS: readonly CliFlagSpec[] = ["},{"name":"runDelegationProbeCommand","kind":"function","startLine":27,"endLine":126,"signature":"async function runDelegationProbeCommand("}],"timings":{"readMs":2.8077310000007856,"hashMs":0.05444999999963329,"cacheReadMs":1.0810199999996257,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.364659999999276}}

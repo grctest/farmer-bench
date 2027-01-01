@@ -2,6 +2,8 @@
 
 Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree with fixed seed `1`. Evidence classes: `source-verified` (file/symbol + live-caller chain) and `runtime-probed` (fixed-seed dispatcher/engine runs).
 
+> **Post-fix update (2026-12-30):** the 2026-12-28 transcripts below are the original pre-fix baseline and are superseded by "Post-fix verification" at the end of this file for every finding that was implemented.
+
 ## Source symbol anchors
 
 | Anchor | File present | Symbol present | Exported | Live caller chain |
@@ -92,3 +94,51 @@ Probes were run with `bun` from the current tree. Scripts live under `/tmp` (`/t
 - Seed: `1`.
 - Probes used `createRun`/`createSession`/`invokeTool` (`src/farmbench/engine/facade.ts`, `src/farmbench/runner/dispatcher.ts`), `runSalesMechanicScenario` (`src/farmbench/runner/scripted.ts`), and pure helpers from `elevator.ts`, `harvest.ts`, `drying.ts`, `crop-quality.ts`, `crop-completion.ts`.
 - No `src/`, test, catalog, config or `lat.md/` changes were made; `prior/` and `probes/` were left untouched.
+
+## Post-fix verification (2026-12-30, fixed seed `1`)
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/moisture-shrink-drying-settlement.test.ts` | **7 pass, 0 fail** — new regression suite covering F-01, F-03, F-04, F-05, F-06, F-07, F-08, F-09, F-10, F-13. |
+| `bun test tests/unit/engine/p0-grain-quality-integrity.test.ts tests/unit/engine/p0-observation-exposure.test.ts tests/unit/engine/crop-protection-harvest-settlement.test.ts tests/unit/engine/enh-drying-batch-queue.test.ts` | **53 pass, 1 fail** — the single failure is a pre-existing, unrelated `cullClass: open_cow` vs `dairy_cow` expectation in `p0-observation-exposure.test.ts` (no cull code touched). |
+| `bun test tests/unit/engine/sales-grade-haircut-readiness.test.ts tests/unit/contractmarket-fixes-settlement-ticket.test.ts tests/unit/entity-readiness/workers-cooperative-representative.test.ts tests/unit/engine/enh-storage-quality-cascade.test.ts tests/unit/engine/enh-storage-quality-outlets.test.ts` | **46 pass, 6 fail** — the 6 failures are pre-existing cooperative-representative premium/slot/capital-call issues unrelated to this report's changes; the ticket/shrink test passes. |
+| `bunx biome check src/farmbench/engine/... src/farmbench/tools/registry/... tests/unit/engine/moisture-shrink-drying-settlement.test.ts` | **0 errors** (9 pre-existing warnings, 1 info). |
+| `bun run types` | Did not complete within the environment budget (multiple runs produced no diagnostics and stayed active past 3 minutes; process disappeared without output). Not claimed as passing; the touched code is exercised by the Bun test suites above. |
+| `bunx lat check` | **238 pre-existing repo-wide errors remain** (missing test sections elsewhere + two broken `crops.md` links at lines 53/61); **no errors from the edited `Harvest grading and settlement` section, `marketing-channels.md`, or the new `Moisture shrink and drying settlement` test spec**. |
+| `bun /tmp/moisture-shrink-verify.ts` | Post-fix helper/orientation/matrix/settlement/dry-route probe (transcript below). |
+| `bun /tmp/time-probe.ts` and `bun /tmp/time-probe2.ts` | `endPhase ms 9561` cold; 10,393 / 5,803 / 5,624 / 5,949 ms warm → F-12 blocked. |
+
+### Post-fix probe transcript (`bun /tmp/moisture-shrink-verify.ts`)
+
+- Helpers:
+  - `moistureDiscountCents(460,20,15)` = **46**
+  - `moistureSettlementPreview(460,20,15,3,0.65)` = `{ moistureDiscountCents: 46, projectedMoisturePct: 18.1 }`
+  - `drydownMoisture(20,3,0.65)` = 18.1; `FIELD_DRYDOWN_FORECAST_DAYS` = 3
+  - `elevatorScaleShrink(1000,20,15,1.35)` = `paidQuantityBu 932.5`, `shrinkQuantityBu 67.5`, `shrinkPct 6.75`
+  - `elevatorDryingFeeCents(1000,20,15,6)` = 30,000
+  - `grainGradeAfterDrying('high moisture', 13/14/15, 15)` = `US No. 1` (all three); no band at 13 = `US No. 2`
+- Orientation (`get_observation` with starter 4 lots + `L-CORN-WET`):
+  - `saleableLotIds: ["L-CORN-WET","L-001","L-002","L-003"]`, `saleableLotsDropped: 1`
+  - wet row: `moisturePct 20`, `moistureDiscountCents 46`, `moistureDiscountAdvisory true`, `projectedMoisturePct 18.1`, `grossQuantityBu 1000`, `paidQuantityBu 932.5`, `scaleShrinkPct 6.75`, `scaleShrinkQuantityBu 67.5`, `dryingFeeCents 30000`, `settlementPreviewCents 347663`, `wetBookValueOverstatementCents 112337`
+  - storage drying: `targetMoisturePct 15`, `costCents 6000`, `dryerFeeCents 6000`, `fuelCostCents 51165`, `totalCostCents 57165`; `safeMinScenario.totalCostCents 76119`, `safeMaxScenario.totalCostCents 57165`
+- `get_elevator_matrix` vs `settle_elevator`:
+  - spot: matrix 347,663 = settle 347,663 = cash delta 347,663; ticket `gross 460,000`, `moisture_shrink -31,050`, `drying_charge -30,000`, `grade_discount -51,287`
+  - co-op: matrix 355,123 = settle 355,123 = cash delta 355,123; ticket `gross 469,000`, `moisture_shrink -31,657`, `drying_charge -30,000`, `grade_discount -52,220`
+  - settlement response now uses `advisoryMoistureDiscountPreviewCents` (46 spot / 47 co-op) and `projectedMoisturePctAfterDrydown 18.1`
+- Dry vs wet routes:
+  - wet spot net **346,779c**; wet settle net **347,663c**
+  - default `dry_batch` (15%) → grade `US No. 1`, dry cash −57,165c, `totalCostCents 57,165`; dry+sell net **374,613c**; dry+settle net **375,695c**
+  - explicit dry to 13% → grade `US No. 1`, dry cash −76,119c; dry+sell net **346,023c**
+- `sell_spot` with `priceCentsPerBu: 999999` → `INVALID_SALE` with `rejectionCode: CALLER_PRICING_IGNORED`, `ignoredArgs: ["priceCentsPerBu"]`.
+
+### Blockers
+
+- **F-12 (full-year dispatcher season):** still blocked by runtime cost. One `end_phase` measured 9,561 ms cold and 5,624–5,949 ms warm; 1,460 phases ≈ 2.3–3.9 hours. The targeted fixed-seed probes above and the existing one-day `grade_moisture_settlement` scenario remain the evidence.
+- **Pre-existing unrelated test failures:** `p0-observation-exposure.test.ts` cull class and `workers-cooperative-representative.test.ts` premium/slot/capital-call cases were failing before this pass and are outside the moisture-shrink-drying scope.
+
+### Environment / configuration
+
+- Seed: `1`; `bun` 1.5.0; no live model provider invoked.
+- Probe scripts live under `/tmp` (`/tmp/moisture-shrink-verify.ts`, `/tmp/time-probe.ts`, `/tmp/time-probe2.ts`) and were not added to the repository.

@@ -20,7 +20,6 @@ import {
   settleLimitOrdersNight,
 } from '../../../src/farmbench/engine/market-system.ts';
 import {
-  BASE_PRICES_CENTS,
   createMarketState,
   DEFAULT_PRICE_PROFILES,
   FUTURES_INITIAL_MARGIN_RATE,
@@ -99,25 +98,32 @@ describe('P0 market core integrity', () => {
     ).toBe(true);
   });
 
-  test('base-price provenance is projected with the code-literal fallback reported', () => {
+  test('base-price provenance resolves to a registered crop row, else the fallback', () => {
     const sourced = createMarketState(
       { corn: 460 },
       {
         corn: {
-          sourceId: 'catalog:corn#provenance.economics',
-          sourceLabel: 'Catalog crop economics',
+          sourceId: 'crop-base-price-corn',
+          sourceLabel: 'Catalog crop base price (provisional register)',
           confidence: 'low',
           citation: 'catalog/data/crops/corn.json#provenance.economics',
+          provenanceRegistered: true,
         },
       },
     );
-    expect(marketPriceProvenance(sourced, 'corn').sourceId).toContain(
-      'catalog',
+    expect(marketPriceProvenance(sourced, 'corn').sourceId).toBe(
+      'crop-base-price-corn',
     );
-    expect(marketPriceProvenance(sourced, 'wheat')).toEqual(
+    expect(marketPriceProvenance(sourced, 'corn').provenanceRegistered).toBe(
+      true,
+    );
+    expect(marketPriceProvenance(sourced, 'wheat').sourceId).toBe(
+      'crop-base-price-winter_wheat',
+    );
+    expect(marketPriceProvenance(sourced, 'hay')).toEqual(
       MARKET_BASE_PRICE_FALLBACK_PROVENANCE,
     );
-    expect(BASE_PRICES_CENTS['corn']).toBe(500);
+    expect(DEFAULT_PRICE_PROFILES['corn']?.basePriceCents).toBe(460);
     expect(sourced.pricesCents['corn']).toBe(460);
     expect(IGNORED_SALE_PRICE_ARGS).toContain('priceCents');
   });
@@ -136,7 +142,7 @@ describe('P0 market core integrity', () => {
       {
         contractId: 'opt-corn-call-dec',
         side: 'long',
-        quantity: 1_000,
+        quantity: 5_000,
         strikeCentsPerUnit: 500,
         expiresDay: 320,
         underlyingPriceCents: 999_999,
@@ -339,7 +345,10 @@ describe('P0 market core integrity', () => {
         },
       ],
     };
-    const partial = settleLimitOrdersNight(partialResting, partialResting.clock);
+    const partial = settleLimitOrdersNight(
+      partialResting,
+      partialResting.clock,
+    );
     const remainder = partial.scheduled.find(
       (item) => item.id === 'SCHED-P0-PARTIAL',
     );

@@ -1099,6 +1099,8 @@ const CODE_TEXT: Record<string, string> = {
   PRICE_OUT_OF_BAND:
     'The price is outside the published band. Adjust it toward the market or expect a refusal.',
   FUEL_REQUIRED: 'The machine has no fuel for this job. Refuel it first.',
+  FUEL_DELIVERY_SCHEDULED:
+    'The yard is empty. A fuel delivery is scheduled for next morning; refuel the machine again after it arrives.',
   NO_FUEL_TANK: 'That machine has no fuel tank to fill. Check the machine type.',
   FUEL_RESERVE_INSUFFICIENT:
     'The fuel reserve is too low for this job. Refill before starting.',

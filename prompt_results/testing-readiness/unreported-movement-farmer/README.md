@@ -5,7 +5,20 @@ Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29
 
 ## Verdict
 
-**Gate integrity passes; dispatcher classification fails.**
+**All findings implemented and verified (2026-12-31).** Gate integrity passes
+and the dispatcher classification defect is closed: `CONTROL_ZONE_BLOCK` is a
+registered domain rejection code, a control zone outlives the flock that
+created it, the clear-flag echo contract and the `get_livestock_movements`
+`herdId` filter are reachable through the dispatcher, the control-zone gate is
+species-consistent, and the manure consequence is documented.
+
+The audit below was re-derived on 2026-12-29 and is kept as the original
+evidence of the defects; every defect it recorded is now fixed. See the
+[Implementation status](findings-and-fixes.md#implementation-status-2026-12-31)
+table and the post-fix probe output
+[probe-unreported-movement.seed1.after-fixes.out](probe-unreported-movement.seed1.after-fixes.out).
+
+Original audit finding (2026-12-29, since fixed):
 
 The T7 `unreported` escape commits on an HPAI-ordered layer flock exactly as
 the design intends: the movement is recorded, an `evasionMarker` is persisted
@@ -16,7 +29,7 @@ quarantined flock cannot be sold, a healthy poultry flock inside the 6.2-mile
 control zone is refused by the sale gate, and depopulation after an evasion
 forfeits the 50% indemnity (0 c vs 24,000 c clean control).
 
-Two defect classes remain:
+Two defect classes were found at audit time (both since fixed):
 
 - **High — `CONTROL_ZONE_BLOCK` is an unregistered result code.** Every sale
   outlet returns the gate's `CONTROL_ZONE_BLOCK` verbatim; the dispatcher's
@@ -62,8 +75,8 @@ movement, sale, depopulation and 30-night window paths through
 | Ignored clear flags (dispatcher) | Six clear-flag keys rejected as additional properties (`VALIDATION_ERROR`) | Fail (low finding F3) |
 | Standstill duration | 30 days; blocked nights 1–29; cleared on night 30; caller `standstillDays: 1` ignored | Pass |
 | Control-zone sale (gate) | In-zone poultry refused `CONTROL_ZONE_BLOCK`; sheep tool path allowed (`OK`) | Pass |
-| Control-zone sale (dispatcher) | Sale and `send_to_processing` return `HARNESS_ERROR` (unregistered code) | **Fail (high finding F1)** |
-| Control zone outlives depopulation | Persists when `report_disease` was filed; lost when the zone only lived on the herd | **Fail (medium finding F2)** |
+| Control-zone sale (dispatcher) | Sale and `send_to_processing` return `CONTROL_ZONE_BLOCK` (`rejected`, no harness fault) | Fixed — was `HARNESS_ERROR` (F1) |
+| Control zone outlives depopulation | Persists in every path; farm zone survives depopulating the infected flock | Fixed — was lost when the zone lived only on the herd (F2) |
 | Indemnity integrity | Evasion depopulation: 0 c, `indemnityForfeited: true`; clean control pays 24,000 c | Pass |
 | Clean movement certificate | State-minted cert, row note carries the unreported-standstill text; forged `certificateId` ignored | Pass |
 | State invariants | `assertStateInvariants` passes after evasion and after evading depopulation | Pass |

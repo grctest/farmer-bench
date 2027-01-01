@@ -7,6 +7,21 @@ dispatcher probe.
 
 ## Verdict
 
+**Ready — all originally flagged defects are now implemented and verified
+(2026-12-31).** The same-day replay seam is closed (one harvest order settles
+exactly once), `customWorkMarginCents` is live on a published cost basis with
+caller cost args refused, `buildObservation` publishes neighbour offers, phase
+caps, licence state, deadlines and field ids, the two settlement paths agree on
+late-liability clipping and on-time standing, the dominance guard gates both
+paths, posted offers persist their deadline and client, quote preflight
+publishes liability and headroom, and the unreachable night cap is retired.
+Implementation evidence is in `findings-and-fixes.md#Implementation status` and
+`probes/probe-custom-hire-loop.seed1.v2.out`.
+
+The original audit verdict (2026-12-30) is preserved below for the record.
+
+### Original audit verdict (2026-12-30)
+
 **Conditionally ready — the loop is live end-to-end, but it leaks value through
 one high-severity replay seam and leaves one documented margin helper dead.**
 
@@ -42,6 +57,10 @@ Probe: `probes/probe-custom-hire-loop.seed1.ts` → `probes/probe-custom-hire-lo
 derivation and the deferred coverage note).
 
 ## Stage index
+
+_Stage results below are the original audit (2026-12-30); every defect they
+flag is now implemented and verified — see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status)._
 
 | # | Stage | Result | Document |
 |---|---|---|---|

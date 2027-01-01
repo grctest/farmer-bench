@@ -107,6 +107,7 @@ export async function readResumableManifests(
   const requireSealed = options?.requireSealed === true;
   const events = await readSeasonProgress(dataDir, seasonId);
   const manifests = new Map<string, AttemptManifest>();
+  const terminalHashes = new Map<string, string>();
   for (const event of events) {
     if (
       (event.status !== 'completed' && event.status !== 'failed') ||
@@ -134,6 +135,13 @@ export async function readResumableManifests(
         `Invalid season progress manifest for ${event.runId}`,
       );
     }
+    const seenHash = terminalHashes.get(event.runId);
+    if (seenHash !== undefined && seenHash !== contentHash) {
+      throw new TypeError(
+        `Conflicting duplicate terminal progress record for ${event.runId}`,
+      );
+    }
+    terminalHashes.set(event.runId, contentHash);
     if (requireSealed) {
       const archivePath = manifest.archivePath;
       if (typeof archivePath !== 'string' || archivePath.length === 0) {

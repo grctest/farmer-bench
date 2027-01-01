@@ -217,6 +217,25 @@ export function compactionYieldFactor(compaction: number): number {
   return Math.max(0.75, 1 - Math.max(0, Math.min(1, compaction)) * 0.6);
 }
 
+/**
+ * Wet-ground settlement uplift applied on top of persisted compaction by
+ * `soilGradingQualityFactor`. Published so the field read can disclose the
+ * exact term the harvest settlement uses instead of hiding it.
+ */
+export function compactionSettlementUplift(input: {
+  readonly compaction: number;
+  readonly waterFilledPoreSpace?: number;
+  readonly saturation?: number;
+}): number {
+  if (!(input.compaction > 0) || input.waterFilledPoreSpace === undefined) {
+    return 0;
+  }
+  return compactionUplift({
+    saturation: input.saturation ?? 0,
+    waterFilledPoreSpace: input.waterFilledPoreSpace,
+  });
+}
+
 /** Relative stone risk by texture for the seeded opening load. */
 const STONE_RISK_BY_TEXTURE: Readonly<Record<string, number>> = {
   sand: 0.9,
@@ -295,13 +314,22 @@ export const OILSEED_STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
   'canola',
 ]);
 
+/**
+ * Forage stands whose cut hay carries stones into the bale and docks buyer
+ * quality. Provisional: a gentler curve than root lifters.
+ */
+export const FORAGE_STONE_SENSITIVE_CROPS: ReadonlySet<string> = new Set([
+  'alfalfa',
+]);
+
 /** True when a crop's settlement or harvester is exposed to field stones. */
 export function isStoneSensitiveCrop(cropId: string): boolean {
   return (
     STONE_SENSITIVE_CROPS.has(cropId) ||
     SMALL_GRAIN_STONE_SENSITIVE_CROPS.has(cropId) ||
     FRUIT_STONE_SENSITIVE_CROPS.has(cropId) ||
-    OILSEED_STONE_SENSITIVE_CROPS.has(cropId)
+    OILSEED_STONE_SENSITIVE_CROPS.has(cropId) ||
+    FORAGE_STONE_SENSITIVE_CROPS.has(cropId)
   );
 }
 
@@ -317,6 +345,7 @@ export function stoneDockageSensitivityForCrop(
   if (SMALL_GRAIN_STONE_SENSITIVE_CROPS.has(cropId)) return 0.5;
   if (FRUIT_STONE_SENSITIVE_CROPS.has(cropId)) return 0.6;
   if (OILSEED_STONE_SENSITIVE_CROPS.has(cropId)) return 0.7;
+  if (FORAGE_STONE_SENSITIVE_CROPS.has(cropId)) return 0.6;
   return 1;
 }
 
@@ -349,6 +378,7 @@ export const STONE_CEILING_BY_CROP: Readonly<Record<string, number>> = {
   pumpkin: 1,
   sunflower: 2,
   canola: 2,
+  alfalfa: 1,
 };
 
 /** Ceiling for a bare or unmapped seedbed: light stone loads need no pass. */
@@ -532,13 +562,13 @@ export interface SoilGradingQualityInput {
 export function soilGradingQualityFactor(
   input: SoilGradingQualityInput,
 ): number {
-  const wetUplift =
-    input.compaction > 0 && input.waterFilledPoreSpace !== undefined
-      ? compactionUplift({
-          saturation: input.saturation ?? 0,
-          waterFilledPoreSpace: input.waterFilledPoreSpace,
-        })
-      : 0;
+  const wetUplift = compactionSettlementUplift({
+    compaction: input.compaction,
+    ...(input.waterFilledPoreSpace === undefined
+      ? {}
+      : { waterFilledPoreSpace: input.waterFilledPoreSpace }),
+    ...(input.saturation === undefined ? {} : { saturation: input.saturation }),
+  });
   const compaction = Math.max(0, Math.min(1, input.compaction + wetUplift));
   // Deep compaction and rooting depth are state-derived: a compacted subsoil
   // layer drags uptake even when the surface reads loose, and a deep rip that

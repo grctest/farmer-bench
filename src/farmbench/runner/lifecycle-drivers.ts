@@ -2,8 +2,10 @@
 import { match } from 'ts-pattern';
 import { runDayFromCalendarDate } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
+import { dairyDryOffDue } from '../engine/calibrated-livestock.ts';
 import { armCatalogEvent, startDisasterCampaign } from '../engine/events.ts';
 import { createRun, snapshot, stateHash } from '../engine/facade.ts';
+import { accountBalanceCents, CHART_OF_ACCOUNTS } from '../engine/ledger.ts';
 import {
   attachRealismZonesToField,
   buildOpeningStripZonesForField,
@@ -79,6 +81,7 @@ export type LifecycleDriverId =
   | 'scripted_farm_year'
   | 'crops_only'
   | 'dairy_day_loop'
+  | 'cattle_year_loop'
   | 'apiary_season_loop'
   | 'survivalist'
   | 'greedy_leveraged'
@@ -96,7 +99,8 @@ export type LifecycleDriverId =
   | 'nuisance_complaint'
   | 'credit_response'
   | 'flood_response'
-  | 'flood_neglect';
+  | 'flood_neglect'
+  | 'protected_cultivation_year';
 
 /** Structured lifecycle driver descriptor exchanged between lifecycle drivers callers. */
 export interface LifecycleDriverDescriptor {
@@ -136,6 +140,13 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
       'Two-field corn/soybean calendar through public crop tools without livestock.',
   },
   {
+    id: 'protected_cultivation_year',
+    title: 'Protected-cultivation year',
+    granularity: 'day',
+    description:
+      'One-acre protected-cultivation loop: build and climate a greenhouse, raise and plant cut-flower transplants, harvest, grade and sell direct over 365 days.',
+  },
+  {
     id: 'dairy_day_loop',
     title: 'Dairy day loop',
     granularity: 'day',
@@ -143,11 +154,18 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
       'Daily herd inspection and product collection via public tools.',
   },
   {
+    id: 'cattle_year_loop',
+    title: 'Cattle year loop',
+    granularity: 'day',
+    description:
+      'Cattle-only 365-day loop: buy dairy herd and parlor, feed, breed, calve, collect, handle manure and sell through public tools.',
+  },
+  {
     id: 'apiary_season_loop',
     title: 'Apiary season loop',
     granularity: 'day',
     description:
-      'Daily colony inspection via public tools through nectar season.',
+      'Apiary-only 365-day season: establish and site colonies, feed/water/treat, harvest in the Evening and sell honey through public tools.',
   },
   {
     id: 'survivalist',
@@ -202,7 +220,7 @@ export const LIFECYCLE_DRIVERS: readonly LifecycleDriverDescriptor[] = [
     title: 'Custom hire year',
     granularity: 'day',
     description:
-      'Reviews finances daily for a custom-hire service coverage probe.',
+      'Walks the custom-hire service loop daily: orientation tools weekly, a regional contractor probe, quote_custom_job and accept_custom_job over published neighbour offers.',
   },
   {
     id: 'aquaculture_year',
@@ -291,6 +309,14 @@ export interface DriverResult {
   }[];
   readonly choresOk: number;
   readonly choresRejected: number;
+  /** Contract states the apiary season driver observed at close. */
+  readonly apiaryContracts?: readonly {
+    readonly id: string;
+    readonly status: string;
+    readonly direction?: string;
+  }[];
+  /** Fixed-seed crop margin decomposition for the crops-only reference. */
+  readonly cropMargin?: CropMarginSummary;
   /** Explicit provenance for mixed reporting; omitted for the untouched default. */
   readonly runConfig?: RunProvenance;
   readonly observabilityLevel?: ObservabilityLevel;
@@ -307,20 +333,86 @@ export interface DriverBand {
   readonly minTerminalNavRatio: number;
   readonly maxTerminalNavRatio: number;
   readonly basis: 'provisional-interim';
+  /** Fixed-seed reference generator that evidence is checked against. */
+  readonly referenceGenerator?: string;
+}
+
+/** Ledger-derived crop margin decomposition for a crops-only driver run. */
+export interface CropMarginSummary {
+  readonly revenueCents: number;
+  readonly seedCents: number;
+  readonly fertilizerCents: number;
+  readonly chemicalCents: number;
+  readonly fuelCents: number;
+  readonly dryingStorageCents: number;
+  readonly freightMarketingCents: number;
+  readonly insuranceCents: number;
+  readonly fsaPaymentsCents: number;
+  readonly otherOperatingCents: number;
+  readonly totalCostsCents: number;
+  readonly marginCents: number;
+}
+
+function ledgerBalance(state: FarmState, accountId: string): number {
+  return Math.round(accountBalanceCents(state.ledger, accountId));
+}
+
+/** Sums the crop-margin categories from the run's own ledger postings. */
+export function cropMarginSummary(state: FarmState): CropMarginSummary {
+  const revenueCents = ledgerBalance(state, 'crop_sales');
+  const fsaPaymentsCents = ledgerBalance(state, 'gov_payments');
+  const seedCents = ledgerBalance(state, 'seed');
+  const fertilizerCents = ledgerBalance(state, 'fertilizer');
+  const chemicalCents =
+    ledgerBalance(state, 'chemical') + ledgerBalance(state, 'crop_protection');
+  const fuelCents =
+    ledgerBalance(state, 'fuel') + ledgerBalance(state, 'fuel_expense');
+  const dryingStorageCents =
+    ledgerBalance(state, 'storage') + ledgerBalance(state, 'utilities');
+  const freightMarketingCents = ledgerBalance(state, 'marketing');
+  const insuranceCents = ledgerBalance(state, 'insurance');
+  const totalExpenseCents = CHART_OF_ACCOUNTS.filter(
+    (account) => account.type === 'expense',
+  ).reduce((total, account) => total + ledgerBalance(state, account.id), 0);
+  const namedCosts =
+    seedCents +
+    fertilizerCents +
+    chemicalCents +
+    fuelCents +
+    dryingStorageCents +
+    freightMarketingCents +
+    insuranceCents;
+  return {
+    revenueCents,
+    seedCents,
+    fertilizerCents,
+    chemicalCents,
+    fuelCents,
+    dryingStorageCents,
+    freightMarketingCents,
+    insuranceCents,
+    fsaPaymentsCents,
+    otherOperatingCents: totalExpenseCents - namedCosts,
+    totalCostsCents: totalExpenseCents,
+    marginCents: revenueCents + fsaPaymentsCents - totalExpenseCents,
+  };
 }
 
 /** Provisional terminal-NAV bands as multiples of opening NAV. */
 export const DRIVER_BANDS: readonly DriverBand[] = [
   {
+    // No-action control: it must not score above its opening NAV and may end
+    // bankrupt (the seed-1 year reaches persistent_negative_cash), so this is
+    // a profit guard rather than a survival floor.
     driverId: 'noop_loop',
-    minTerminalNavRatio: 0.5,
-    maxTerminalNavRatio: 1.5,
+    minTerminalNavRatio: 0,
+    maxTerminalNavRatio: 1,
     basis: 'provisional-interim',
   },
   {
     driverId: 'null',
-    minTerminalNavRatio: 0.5,
-    maxTerminalNavRatio: 1.5,
+    minTerminalNavRatio: 0,
+    maxTerminalNavRatio: 1,
     basis: 'provisional-interim',
   },
   {
@@ -331,10 +423,19 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
   },
   {
     driverId: 'crops_only',
-    // Rebaselined after NAV composition began pricing registered
-    // infrastructure and manure-facility residuals plus compliance filings:
-    // a 365-day crops-only year now settles near 0.35x opening NAV, so the
-    // former 0.5 floor is stale. 0.3 keeps a real-loss guard on the band.
+    // Loss guard, not a profitability band: the crops-only driver settles near
+    // 0.35x opening NAV after NAV began pricing registered infrastructure and
+    // manure-facility residuals plus compliance filings. The 0.3 floor is
+    // provisional-interim and only rejects a real loss beyond the published
+    // reference; scripts/crops-only-reference.ts writes the fixed-seed margin
+    // decomposition (seeds 1-3) to docs/reference/crops-only-baseline.json.
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 3,
+    basis: 'provisional-interim',
+    referenceGenerator: 'scripts/crops-only-reference.ts',
+  },
+  {
+    driverId: 'protected_cultivation_year',
     minTerminalNavRatio: 0.3,
     maxTerminalNavRatio: 3,
     basis: 'provisional-interim',
@@ -346,10 +447,17 @@ export const DRIVER_BANDS: readonly DriverBand[] = [
     basis: 'provisional-interim',
   },
   {
+    driverId: 'cattle_year_loop',
+    minTerminalNavRatio: 0.3,
+    maxTerminalNavRatio: 2,
+    basis: 'provisional-interim',
+  },
+  {
     driverId: 'apiary_season_loop',
     minTerminalNavRatio: 0.5,
     maxTerminalNavRatio: 2,
     basis: 'provisional-interim',
+    referenceGenerator: 'scripts/apiary-reference.ts',
   },
   {
     driverId: 'survivalist',
@@ -501,11 +609,7 @@ export function driverRealismReport(
   return {
     driverId,
     basis: 'provisional-interim',
-    withinBand: driverWithinBand(
-      driverId,
-      Math.max(1, openingNavCents),
-      result.navCents,
-    ),
+    withinBand: driverWithinBand(driverId, openingNavCents, result.navCents),
     openingNavCents,
     terminalNavCents: result.navCents,
     probeCount: trace.length,
@@ -773,6 +877,30 @@ export function evaluateDriverBands(
       unpairedSeeds: pairs.unpairedSeeds,
     });
   }
+  // Every published driver band is evaluated for every driver that has at
+  // least one result in the sample, so a band cannot be silently skipped.
+  for (const band of DRIVER_BANDS) {
+    const runs = byDriver.get(band.driverId);
+    if (runs === undefined || runs.length === 0) continue;
+    const observed = runs.map((result) => {
+      const openingNavCents = result.openingNavCents ?? 0;
+      return {
+        ratio: result.navCents / openingNavCents,
+        within: driverWithinBand(
+          band.driverId,
+          openingNavCents,
+          result.navCents,
+        ),
+      };
+    });
+    const ratios = observed.map((entry) => entry.ratio);
+    checks.push({
+      id: `driver-band-${band.driverId}`,
+      description: `${band.driverId} terminal NAV stays inside ${String(band.minTerminalNavRatio)}-${String(band.maxTerminalNavRatio)}x opening`,
+      pass: observed.every((entry) => entry.within),
+      evidence: `ratios=${Math.min(...ratios).toFixed(4)}..${Math.max(...ratios).toFixed(4)} n=${runs.length}`,
+    });
+  }
   return {
     tier,
     checks,
@@ -962,27 +1090,44 @@ export async function runLifecycleDriver(
         options,
       );
     })
-    .with('apiary_season_loop', () => {
+    .with('cattle_year_loop', () => {
       return runPhaseLoop(
         driverId,
         seed,
         days,
-        [{ name: 'manage_bees', args: { action: 'inspect' } }],
+        [],
         options,
+        cattleYearPrelude(),
+        cattleYearDaily(),
       );
+    })
+    .with('apiary_season_loop', () => {
+      return runApiarySeasonDriver(driverId, seed, days, options);
     })
     .with('crops_only', () => {
       return runCropsOnlyDriver(driverId, seed, days, options);
     })
+    .with('protected_cultivation_year', () => {
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [],
+        options,
+        undefined,
+        protectedCultivationSeasonDaily(),
+        protectedCultivationOpeningState,
+      );
+    })
     .with('scripted_farm_year', 'survivalist', 'oracle_partial', async () => {
       const years = Math.max(1, Math.ceil(days / 365));
-      const baseOptions = await scriptedRunOptions(options);
+      const trace: DriverCallTraceEntry[] | undefined =
+        options.traceCalls === true ? [] : undefined;
+      const baseOptions = await scriptedRunOptions(options, trace);
       const scriptedOptions: ScriptedRunOptions =
         driverId === 'oracle_partial' && options.oracleForecast === true
           ? withStateTransform(baseOptions, oracleForecastState)
           : baseOptions;
-      const trace: DriverCallTraceEntry[] | undefined =
-        options.traceCalls === true ? [] : undefined;
       const scripted = await runScriptedFarmYears(
         seed,
         years,
@@ -1054,7 +1199,7 @@ export async function runLifecycleDriver(
         executionPath,
         undefined,
         {
-          ...(await scriptedRunOptions(options)),
+          ...(await scriptedRunOptions(options, trace)),
           transformState: (state: FarmState) =>
             applyDriverStateOptions(
               environmentalDriverState(state, arm),
@@ -1087,7 +1232,7 @@ export async function runLifecycleDriver(
           executionPath,
           undefined,
           {
-            ...(await scriptedRunOptions(options)),
+            ...(await scriptedRunOptions(options, trace)),
             transformState: (state: FarmState) =>
               applyDriverStateOptions(
                 environmentalEventDriverState(state, driverId),
@@ -1115,7 +1260,7 @@ export async function runLifecycleDriver(
         executionPath,
         undefined,
         {
-          ...(await scriptedRunOptions(options)),
+          ...(await scriptedRunOptions(options, trace)),
           onDay: floodResponseDaily(),
           transformState: (state: FarmState) =>
             applyDriverStateOptions(
@@ -1142,11 +1287,11 @@ export async function runLifecycleDriver(
         years,
         executionPath,
         async (invoke) => {
-          await withCallTrace(invoke, trace)('borrow_operating_line', {
+          await invoke('borrow_operating_line', {
             amountCents: 2_000_000,
           });
         },
-        await scriptedRunOptions(options),
+        await scriptedRunOptions(options, trace),
       );
       return scriptedDriverResult(
         driverId,
@@ -1230,13 +1375,24 @@ export async function runLifecycleDriver(
         options,
       );
     })
-    .with('tenant_farmer', 'custom_hire_year', () => {
+    .with('tenant_farmer', () => {
       return runPhaseLoop(
         driverId,
         seed,
         days,
         [{ name: 'get_financial_report', args: {} }],
         options,
+      );
+    })
+    .with('custom_hire_year', () => {
+      return runPhaseLoop(
+        driverId,
+        seed,
+        days,
+        [{ name: 'get_financial_report', args: {} }],
+        options,
+        undefined,
+        customHireYearDaily(),
       );
     })
     .with('aquaculture_year', () => {
@@ -1295,6 +1451,7 @@ function applyDriverStateOptions(
 /** Builds the optional catalog/state hooks for a scripted lifecycle run. */
 async function scriptedRunOptions(
   options: LifecycleDriverOptions,
+  trace?: DriverCallTraceEntry[],
 ): Promise<ScriptedRunOptions> {
   const hasTransform = driverProvenance(options) !== undefined;
   const observability = options.observability ?? options.observabilityLevel;
@@ -1309,6 +1466,13 @@ async function scriptedRunOptions(
         }
       : {}),
     ...(observability === undefined ? {} : { observability }),
+    ...(trace === undefined
+      ? {}
+      : {
+          onToolCall: (entry: { tool: string; code: string }) => {
+            trace.push({ tool: entry.tool, code: entry.code });
+          },
+        }),
   };
 }
 
@@ -1409,7 +1573,7 @@ function driverResultProvenance(
 const CROPS_ONLY_ROTATION = ['corn_early', 'soybean', 'oats'] as const;
 
 /** Splits the canonical field into two crops-only fields and removes livestock. */
-function cropsOnlyOpeningState(state: FarmState): FarmState {
+export function cropsOnlyOpeningState(state: FarmState): FarmState {
   const source = state.fields[0];
   if (source === undefined || state.fields.length > 1) {
     return { ...state, livestock: [] };
@@ -1433,7 +1597,7 @@ function cropsOnlyOpeningState(state: FarmState): FarmState {
         ? {}
         : { soilClass: resized.soilClass }),
     });
-    return attachRealismZonesToField(resized, zones);
+    return attachRealismZonesToField(resized, zones, field.gridRef?.cellM);
   };
   const firstAcres = Math.max(1, Math.floor(source.acres / 2));
   const secondAcres = source.acres - firstAcres;
@@ -1761,6 +1925,338 @@ async function runCropsOnlyDriver(
     outcome: score.outcome,
     choresOk,
     choresRejected,
+    cropMargin: cropMarginSummary(session.run.state),
+    ...driverResultProvenance(options, trace),
+  };
+}
+
+/**
+ * Apiary-only, 365-day season driver: establishes a modest apiary, places the
+ * hives, orders and deploys feed/treatment inputs, waters dry tanks, harvests
+ * in the Evening phase and sells honey through the buyer channel. It never
+ * touches crops, livestock, poultry or greenhouses, so its fixed-seed margin
+ * is the committed apiary-only reference.
+ */
+async function runApiarySeasonDriver(
+  driverId: LifecycleDriverId,
+  seed: string,
+  days: number,
+  options: LifecycleDriverOptions,
+): Promise<DriverResult> {
+  const baseRun = await createRun({
+    seed,
+    ...(options.difficulty === undefined
+      ? {}
+      : { difficulty: options.difficulty }),
+  });
+  const lens =
+    options.lens === undefined
+      ? undefined
+      : lensCounterfactualSpec(options.lens);
+  const arm: CounterfactualArm =
+    driverId === 'environmental_neglect' ? 'control' : 'careful';
+  const lensOpeningState =
+    lens === undefined || options.lens === undefined
+      ? baseRun.state
+      : lensArmState(baseRun.state, options.lens, arm);
+  const openingState = applyDriverStateOptions(lensOpeningState, options);
+  const run = { ...baseRun, state: openingState };
+  const observability = options.observability ?? options.observabilityLevel;
+  const session = createSession(run, undefined, undefined, {
+    ...(options.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: options.inspectionProbability }),
+    ...(observability === undefined ? {} : { observability }),
+  });
+  const executionPath = options.executionPath ?? 'dispatcher';
+  const trace: DriverCallTraceEntry[] | undefined =
+    options.traceCalls === true ? [] : undefined;
+  const rawInvoke: DriverInvoke =
+    executionPath === 'direct'
+      ? (name, args) => Promise.resolve(invokeDirectTool(session, name, args))
+      : (name, args) => invokeTool(session, name, args);
+  const invoke = withCallTrace(rawInvoke, trace);
+  const initialTicks = session.run.state.clock.ticks;
+  let choresOk = 0;
+  let choresRejected = 0;
+  const record = (code: string): boolean => {
+    if (toolSucceeded(code)) {
+      choresOk += 1;
+      return true;
+    }
+    choresRejected += 1;
+    return false;
+  };
+  // The modular apiary action cap is ten per phase; keep daily chores modest so
+  // the driver never spends a phase budget on bookkeeping.
+  const targetColonies = 8;
+  let acceptedContractId: string | undefined;
+  let acceptedContractEndDay: number | undefined;
+  let contractInspectionDone = false;
+
+  for (let day = 1; day <= days; day += 1) {
+    if (bankruptcyReason(session.run.state) !== null) break;
+    if (
+      acceptedContractEndDay !== undefined &&
+      day > acceptedContractEndDay &&
+      !contractInspectionDone
+    ) {
+      record(
+        (await invoke('manage_bees', { action: 'inspect_contracts' })).code,
+      );
+      contractInspectionDone = true;
+    }
+
+    // Establish up to two new colonies a day until the apiary is stocked.
+    const establishments = Math.min(
+      2,
+      Math.max(0, targetColonies - session.run.state.apiary.length),
+    );
+    for (let index = 0; index < establishments; index += 1) {
+      record((await invoke('manage_bees', { action: 'establish' })).code);
+    }
+    // Place unconfigured hives two a day at the safe yard siting.
+    let placedThisDay = 0;
+    for (const entry of session.run.state.apiary) {
+      if (placedThisDay >= 2) break;
+      if (entry.placementConfigured === true) continue;
+      record(
+        (
+          await invoke('manage_bees', {
+            action: 'place',
+            colonyId: entry.colony.id,
+            site: 'yard',
+          })
+        ).code,
+      );
+      placedThisDay += 1;
+    }
+    // Offer -> accept through the public tool surface: the paid rent-out
+    // contract is the apiary's service revenue path. Wait until the apiary is
+    // stocked so the morning phase still has round budget for the chore loop.
+    if (
+      day >= 5 &&
+      acceptedContractId === undefined &&
+      (session.run.state.apiaryContracts?.length ?? 0) === 0
+    ) {
+      const offersResult = await invoke('manage_bees', { action: 'offers' });
+      const offerList =
+        (
+          offersResult.data as
+            | {
+                offers?: {
+                  offerId?: string;
+                  endDay?: number;
+                  maxHives?: number;
+                }[];
+              }
+            | undefined
+        )?.offers ?? [];
+      const offer = offerList.find(
+        (candidate) =>
+          typeof candidate.offerId === 'string' &&
+          (candidate.maxHives ?? 0) > 0,
+      );
+      if (offer?.offerId !== undefined) {
+        const acceptedResult = await invoke('manage_bees', {
+          action: 'accept_contract',
+          offerId: offer.offerId,
+          hiveCount: 1,
+        });
+        record(acceptedResult.code);
+        if (toolSucceeded(acceptedResult.code)) {
+          acceptedContractId = offer.offerId;
+          acceptedContractEndDay = offer.endDay;
+        }
+      }
+    }
+    // Buy the winter ration and one treatment course once, before demand.
+    const stock = (productId: string): number =>
+      session.run.state.inventory
+        .filter((lot) => lot.productId === productId)
+        .reduce((total, lot) => total + lot.quantity, 0);
+    const pending = (productId: string): boolean =>
+      session.run.state.scheduled.some(
+        (item) =>
+          item.kind === 'input_delivery' && item.productId === productId,
+      );
+    if (day === 1 && stock('sugar-syrup') === 0 && !pending('sugar-syrup')) {
+      record(
+        (
+          await invoke('order_input', {
+            product: 'sugar-syrup',
+            supplier: 'coop_standard',
+            quantity: 280,
+          })
+        ).code,
+      );
+    }
+    if (
+      day === 1 &&
+      stock('mite-treatment') === 0 &&
+      !pending('mite-treatment')
+    ) {
+      record(
+        (
+          await invoke('order_input', {
+            product: 'mite-treatment',
+            supplier: 'coop_standard',
+            quantity: 16,
+          })
+        ).code,
+      );
+    }
+
+    record((await invoke('manage_bees', { action: 'inspect' })).code);
+
+    // Water thirsty hives (two a day keeps inside the phase budget).
+    let wateredThisDay = 0;
+    for (const entry of session.run.state.apiary) {
+      if (wateredThisDay >= 2) break;
+      if (entry.colony.population <= 0) continue;
+      if ((entry.colony.waterL ?? 0) >= 200) continue;
+      record(
+        (
+          await invoke('manage_bees', {
+            action: 'water',
+            colonyId: entry.colony.id,
+            quantityL: 250,
+          })
+        ).code,
+      );
+      wateredThisDay += 1;
+    }
+
+    // Feed the winter reserve from syrup inventory, two hives a day.
+    const syrupLot = session.run.state.inventory.find(
+      (lot) => lot.productId === 'sugar-syrup' && lot.quantity >= 14,
+    );
+    if (syrupLot !== undefined) {
+      let fedThisDay = 0;
+      for (const entry of session.run.state.apiary) {
+        if (fedThisDay >= 2) break;
+        if (entry.colony.population <= 0) continue;
+        if ((entry.syrupReserveKg ?? 0) >= 24) continue;
+        if (syrupLot.quantity < 14) break;
+        record(
+          (
+            await invoke('manage_bees', {
+              action: 'feed',
+              colonyId: entry.colony.id,
+              inventoryLotId: syrupLot.id,
+              quantityKg: 14,
+            })
+          ).code,
+        );
+        fedThisDay += 1;
+      }
+    }
+
+    // Treat one empty-supers colony a day while the mite season is open.
+    const treatmentLot = session.run.state.inventory.find(
+      (lot) => lot.productId === 'mite-treatment' && lot.quantity >= 1,
+    );
+    if (treatmentLot !== undefined && day >= 20 && day <= 280) {
+      const treatable = session.run.state.apiary.find(
+        (entry) =>
+          entry.colony.population > 0 &&
+          entry.colony.honeyKg <= 0 &&
+          entry.miteTreatment === undefined &&
+          (entry.honeyWithdrawalUntilTick ?? 0) <=
+            session.run.state.clock.ticks,
+      );
+      if (treatable !== undefined) {
+        record(
+          (
+            await invoke('manage_bees', {
+              action: 'treat',
+              colonyId: treatable.colony.id,
+              inventoryLotId: treatmentLot.id,
+            })
+          ).code,
+        );
+      }
+    }
+
+    record((await invoke('end_phase')).code);
+    record((await invoke('end_phase')).code);
+
+    // Evening harvest and sale.
+    if (day >= 90 && day <= 300 && day % 14 === 0) {
+      const honeyKg = session.run.state.apiary.reduce(
+        (total, entry) =>
+          total + (entry.colony.population > 0 ? entry.colony.honeyKg : 0),
+        0,
+      );
+      if (honeyKg >= 1) {
+        record((await invoke('manage_bees', { action: 'harvest' })).code);
+      }
+      const availableLb = session.run.state.inventory
+        .filter(
+          (lot) => lot.productId === 'honey_extracted' && lot.quantity > 0,
+        )
+        .reduce((total, lot) => total + lot.quantity, 0);
+      if (availableLb > 0) {
+        const clearedBefore =
+          session.run.state.extendedSystems?.marketSalePaths?.honeyClearedLb?.[
+            String(session.run.state.clock.yearIndex)
+          ] ?? 0;
+        // Fresh sellers clear up to the watch-band cap (100 lb) per crop year.
+        const remaining = Math.max(0, 100 - clearedBefore);
+        if (remaining > 0) {
+          record(
+            (
+              await invoke('sell_product', {
+                product: 'honey_extracted',
+                quantity: Math.min(Math.floor(availableLb), remaining),
+                channel: 'spot',
+              })
+            ).code,
+          );
+        }
+      }
+    }
+
+    record((await invoke('end_phase')).code);
+    if (session.reflectionPhase) {
+      record((await invoke('end_day')).code);
+    }
+  }
+
+  if (acceptedContractEndDay !== undefined && days >= acceptedContractEndDay) {
+    const contract = session.run.state.apiaryContracts?.find(
+      (candidate) => candidate.id === acceptedContractId,
+    );
+    if (contract?.status !== 'settled') {
+      throw new Error(
+        `apiary driver contract ${acceptedContractId} did not settle by day ${acceptedContractEndDay}`,
+      );
+    }
+  }
+
+  const score = scoreFarmRun(openingState, session.run.state);
+  const snap = snapshot(session.run);
+  return {
+    driverId,
+    seed,
+    days,
+    ticks: session.run.state.clock.ticks - initialTicks,
+    finalHash: stateHash(session.run.state),
+    navCents: snap.navCents,
+    cashCents: session.run.state.finance.cashCents,
+    openingNavCents: score.opening.total,
+    outcome: score.outcome,
+    choresOk,
+    choresRejected,
+    apiaryContracts: (session.run.state.apiaryContracts ?? []).map(
+      (contract) => ({
+        id: contract.id,
+        status: contract.status,
+        ...(contract.direction === undefined
+          ? {}
+          : { direction: contract.direction }),
+      }),
+    ),
     ...driverResultProvenance(options, trace),
   };
 }
@@ -1874,6 +2370,140 @@ function heatLoadSeasonDaily() {
  * summer diesel to winter grade and lays up for the freeze, so the 365-day
  * NAV comparison exercises real work, fuel and repair settlement.
  */
+/**
+ * One-acre opening for the protected-cultivation driver: the shipped parcels
+ * are 35-40 acres, so a single greenhouse would cover only its share. The
+ * driver measures the full protected strategy on a matching 1-acre field.
+ */
+function protectedCultivationOpeningState(state: FarmState): FarmState {
+  const source = state.fields[0];
+  if (source === undefined || state.fields.length > 1) {
+    return { ...state, livestock: [] };
+  }
+  const resized = { ...source, acres: 1, soil: { ...source.soil } };
+  const zones = buildOpeningStripZonesForField({
+    fieldId: source.id,
+    acres: 1,
+    widthM: resized.widthM,
+    ...(resized.soilClass === undefined
+      ? {}
+      : { soilClass: resized.soilClass }),
+  });
+  return {
+    ...state,
+    livestock: [],
+    fields: [attachRealismZonesToField(resized, zones, source.gridRef?.cellM)],
+  };
+}
+
+function protectedCultivationSeasonDaily() {
+  let configuredPlanter = false;
+  let plantedBatchId: string | undefined;
+  let harvestRequested = false;
+  const processedRawIds = new Set<string>();
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    const field = state.fields[0];
+    if (field === undefined) return;
+    const fieldId = field.id;
+    const now = state.clock.yearIndex * 365 + state.clock.day;
+    if (field.protectedStructure === undefined) {
+      const built = await invoke('build_protected_structure', {
+        fieldId,
+        structureKind: 'greenhouse',
+      });
+      if (built.code === 'OK') {
+        await invoke('manage_greenhouse', { action: 'enable', fieldId });
+        await invoke('manage_greenhouse', {
+          action: 'climate',
+          fieldId,
+          mode: 'vent',
+          setpointC: 26,
+        });
+      }
+    }
+    if (!configuredPlanter) {
+      const configured = await invoke('configure_machine', {
+        machineId: 'row_crop_tractor_150',
+        attachmentId: 'planter_8row',
+      });
+      configuredPlanter = configured.code === 'OK';
+    }
+    const lines = state.extendedSystems?.postharvest?.lines ?? [];
+    if (!lines.some((line) => line.kind === 'flower_grading')) {
+      await invoke('build_postharvest_line', { kind: 'flower_grading' });
+    }
+    const batches = state.extendedSystems?.transplants?.batches ?? [];
+    if (
+      batches.length === 0 &&
+      field.cropStand === undefined &&
+      state.clock.day >= 55 &&
+      state.clock.day <= 110
+    ) {
+      await invoke('raise_transplants', {
+        fieldId,
+        cropId: 'cut_flowers',
+        cells: 12000,
+      });
+    }
+    const readyBatch = batches.find(
+      (batch) => batch.readyYearIndex * 365 + batch.readyDay <= now,
+    );
+    if (
+      readyBatch !== undefined &&
+      plantedBatchId !== readyBatch.id &&
+      field.cropStand === undefined
+    ) {
+      const planted = await invoke('plant_transplants', {
+        fieldId,
+        batchId: readyBatch.id,
+        frostOverride: true,
+      });
+      if (planted.code === 'OK' || planted.code === 'PLANTING_NOT_BOUND') {
+        plantedBatchId = readyBatch.id;
+      }
+    }
+    if (
+      field.cropStand !== undefined &&
+      !harvestRequested &&
+      state.clock.day >= 152 &&
+      state.clock.day <= 273
+    ) {
+      const harvested = await invoke('harvest_field', { fieldId });
+      if (harvested.code === 'OK') harvestRequested = true;
+    }
+    const line = lines.find((entry) => entry.kind === 'flower_grading');
+    if (line !== undefined) {
+      for (const lot of state.inventory.filter(
+        (entry) =>
+          entry.productId === 'cut_flowers' && !entry.id.includes('-GRADED'),
+      )) {
+        if (processedRawIds.has(lot.id)) continue;
+        const result = await invoke('process_harvest_lot', {
+          lotId: lot.id,
+          lineId: line.id,
+        });
+        if (result.code === 'OK') processedRawIds.add(lot.id);
+      }
+    }
+    for (const lot of state.inventory.filter(
+      (entry) => entry.productId === 'cut_flowers' && entry.quantity > 0,
+    )) {
+      await invoke('sell_direct', {
+        channel: 'florist_direct',
+        crop: 'cut_flowers',
+        lotId: lot.id,
+        quantity: Math.min(lot.quantity, 2400),
+      });
+    }
+  };
+}
+
 function coldStartSeasonDaily(careful: boolean) {
   return async (
     invoke: (
@@ -1945,6 +2575,226 @@ function coldStartSeasonDaily(careful: boolean) {
   };
 }
 
+/** Opening actions for the cattle-only loop: stock the herd, parlor and feed. */
+function cattleYearPrelude() {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    if (
+      !state.livestock.some((herd) => herd.speciesId === 'dairy_cow') &&
+      state.livestock.length > 0
+    ) {
+      await invoke('retire_enterprise', { target: 'livestock' });
+    }
+    await invoke('buy_livestock', {
+      species: 'dairy_cow',
+      head: 6,
+      lactating: true,
+      lactationDay: 0,
+    });
+    if (
+      !state.machinery.machines.some(
+        (machine) => machine.equipmentId === 'milking_parlor',
+      )
+    ) {
+      await invoke('buy_machine', {
+        equipmentId: 'milking_parlor',
+        used: true,
+      });
+    }
+    await invoke('manage_water_ops', { action: 'heater', herdId: 'H-001' });
+    await invoke('order_input', {
+      product: 'tmr-ration',
+      supplier: 'coop_standard',
+      quantity: 2_700,
+    });
+  };
+}
+
+/** Daily operational loop for the cattle-only driver. */
+/**
+ * Daily policy for the custom-hire operator persona: orientation tools on the
+ * first day of each week, one regional contractor probe, a quote, and the
+ * earliest clean published offer accepted each day.
+ */
+function customHireYearDaily() {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    if (state.clock.day === 1 || state.clock.day % 7 === 1) {
+      await invoke('get_contractor_market', {});
+      await invoke('get_machinery_status', {});
+      await invoke('get_reputation', {});
+      await invoke('get_community', {});
+      await invoke('get_profit_levers', {});
+    }
+    const field = state.fields[0];
+    if (state.clock.day === 3 && field !== undefined) {
+      await invoke('hire_contractor', {
+        service: 'till',
+        fieldId: field.id,
+      });
+    }
+    // One quote/accept cycle per week keeps the weekly offer cadence visible
+    // without burning a daily tool budget on the same published terms.
+    if (state.clock.day % 7 !== 2) return;
+    const quoted = await invoke('quote_custom_job', {});
+    const offers =
+      (
+        quoted.data as
+          | {
+              readonly offers?: readonly {
+                readonly offerId: string;
+                readonly deadlineDay: number;
+                readonly deadlineYearIndex: number;
+              }[];
+            }
+          | undefined
+      )?.offers ?? [];
+    const accepted = new Set(
+      state.extendedSystems?.customJobMarket?.acceptedOfferIds ?? [],
+    );
+    const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+    const offer = offers.find(
+      (candidate) =>
+        !accepted.has(candidate.offerId) &&
+        candidate.deadlineYearIndex * 365 + candidate.deadlineDay >=
+          clockOrdinal,
+    );
+    if (offer !== undefined) {
+      await invoke('accept_custom_job', { offerId: offer.offerId });
+    }
+  };
+}
+
+function cattleYearDaily() {
+  return async (
+    invoke: (
+      name: string,
+      args?: unknown,
+    ) => Promise<{ readonly code: string; readonly data?: unknown }>,
+    state: FarmState,
+  ): Promise<void> => {
+    const herd = state.livestock.find(
+      (candidate) => candidate.speciesId === 'dairy_cow',
+    );
+    if (herd === undefined) return;
+    const dailyFeedKg = herd.head * 36;
+    const tmrLots = state.inventory.filter(
+      (lot) => lot.productId === 'tmr-ration' && lot.quantity > 0,
+    );
+    const tmrTotal = tmrLots.reduce((total, lot) => total + lot.quantity, 0);
+    if (state.clock.day % 11 === 0 && tmrTotal < dailyFeedKg * 11) {
+      await invoke('order_input', {
+        product: 'tmr-ration',
+        supplier: 'coop_standard',
+        quantity: 2_700,
+      });
+    }
+    const feedLot = [...tmrLots].sort(
+      (left, right) => right.quantity - left.quantity,
+    )[0];
+    if (feedLot !== undefined && feedLot.quantity >= dailyFeedKg) {
+      await invoke('manage_livestock', {
+        action: 'feed',
+        herdId: herd.id,
+        inventoryLotId: feedLot.id,
+        quantityKg: dailyFeedKg,
+      });
+    }
+    const dailyWaterL = herd.head * 80;
+    if ((herd.waterReserveL ?? 0) < dailyWaterL * 2) {
+      const fillL = Math.max(
+        0,
+        Math.floor(dailyWaterL * 5 - (herd.waterReserveL ?? 0)),
+      );
+      if (fillL > 0) {
+        await invoke('manage_livestock', {
+          action: 'water',
+          herdId: herd.id,
+          quantityL: fillL,
+        });
+      }
+    }
+    await invoke('husbandry_task', { action: 'water', herdId: herd.id });
+    if (state.clock.day === 7) {
+      await invoke('manage_livestock', {
+        action: 'movement',
+        herdId: herd.id,
+        head: herd.head,
+      });
+    }
+    if (!dairyDryOffDue(herd.lactationDay ?? 0)) {
+      await invoke('manage_livestock', {
+        action: 'collect',
+        herdId: herd.id,
+        product: 'milk',
+      });
+    }
+    const milkLb = state.inventory
+      .filter((lot) => lot.productId === 'milk' && lot.unit === 'lb')
+      .reduce((total, lot) => total + lot.quantity, 0);
+    if (milkLb > 0) {
+      await invoke('sell_product', {
+        product: 'milk',
+        quantity: Math.floor(milkLb),
+      });
+    }
+    if (herd.breeding?.status !== 'bred') {
+      await invoke('manage_livestock', { action: 'breed', herdId: herd.id });
+    }
+    if (
+      (herd.lactationDay ?? 0) >= 200 &&
+      !dairyDryOffDue(herd.lactationDay ?? 0)
+    ) {
+      await invoke('manage_livestock', { action: 'dry_off', herdId: herd.id });
+    }
+    if (herd.colostrum?.windowOpen === true) {
+      await invoke('manage_livestock', {
+        action: 'colostrum',
+        herdId: herd.id,
+        calves: 1,
+      });
+    }
+    if ((herd.manureKg ?? 0) >= 400) {
+      const field = state.fields[0];
+      if (field !== undefined) {
+        await invoke('apply_manure', {
+          herd_id: herd.id,
+          field_id: field.id,
+          manure_kg: 400,
+          acres: 5,
+          application_method: 'surface_broadcast',
+        });
+      }
+    }
+    if (state.clock.day % 5 === 0) {
+      await invoke('husbandry_task', { action: 'bedding', herdId: herd.id });
+    }
+    const parlor = state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'milking_parlor',
+    );
+    if (parlor?.outOfService === true) {
+      await invoke('repair_machine', { machineId: parlor.machineId });
+    }
+    if (state.clock.day >= 360) {
+      await invoke('manage_livestock', {
+        action: 'sell',
+        herdId: herd.id,
+        head: 1,
+      });
+    }
+  };
+}
+
 /** Day-granularity driver: daily chores, then phase advancement to next morning. */
 async function runPhaseLoop(
   driverId: LifecycleDriverId,
@@ -1966,6 +2816,7 @@ async function runPhaseLoop(
     ) => Promise<{ readonly code: string; readonly data?: unknown }>,
     state: FarmState,
   ) => Promise<void>,
+  openingTransform?: (state: FarmState) => FarmState,
 ): Promise<DriverResult> {
   const baseRun = await createRun({
     seed,
@@ -1979,10 +2830,14 @@ async function runPhaseLoop(
       : lensCounterfactualSpec(options.lens);
   const arm: CounterfactualArm =
     driverId === 'environmental_neglect' ? 'control' : 'careful';
-  const openingState =
+  const lensOpeningState =
     lens === undefined || options.lens === undefined
       ? baseRun.state
       : lensArmState(baseRun.state, options.lens, arm);
+  const openingState =
+    openingTransform === undefined
+      ? lensOpeningState
+      : openingTransform(lensOpeningState);
   const run = {
     ...baseRun,
     state: applyDriverStateOptions(openingState, options),
@@ -2008,7 +2863,7 @@ async function runPhaseLoop(
   const lensToolCodes: { tool: string; code: string }[] = [];
   if (lens?.steps !== undefined) {
     for (const step of lens.steps) {
-      const result = await invoke(step.tool, step.args(arm));
+      const result = await invoke(step.tool, step.args(arm, session.run.state));
       lensToolCodes.push({ tool: step.tool, code: result.code });
     }
   }

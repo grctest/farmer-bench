@@ -39,3 +39,28 @@ Evidence classes: `runtime-probed` (fixed seed `1`, direct dispatcher) and `sour
 - Appeal integrity binds to a recorded denial and state-derived evidence (`APPEAL_DENIED` on forged inputs; no ledger/NAV move).
 - No self-attested receivable mint: `gov_payments`, `cash`, `other_income` and NAV deltas were all 0 in the probes.
 
+
+## Implementation status
+
+Verified on 2026-12-30 against the current tree. All findings from the original audit are implemented and verified; no finding remains blocked or deferred.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| 1 | Low | **Implemented and verified** | `src/farmbench/tools/registry/programs.ts`: imported `farmAcreageForAid` from `../../engine/disaster-aid.ts`; `apply_grant` ARC/PLC handler now rejects `filedAcres > farmAcreageForAid(state)` with `INVALID_ACRES` (`eligibleAcres`, `enablingTool: 'get_fields'`) before mutating `programsState.applications` | New test `apply_grant rejects filed acreage above the farm ceiling` in `tests/unit/engine/fsa-arc-plc-night.test.ts`; fresh probe: `apply_grant { programId: 'arc_plc', answers: { election: 'PLC', crop: 'corn', filedAcres: 999 } }` → `INVALID_ACRES`, `eligibleAcres: 40`; Night spot-check path still covered by `withholds payment when the spot check fails` (seeded legacy inflated filing → `ACREAGE_SPOT_CHECK_FAILED`, `gov_payments` Δ0) | `apply_grant` now fails at the boundary for over-farm acreage instead of persisting an inflated report for Night to reject; the Night spot check still rejects any persisted legacy inflated report. |
+| 2 | Informational | **Implemented and verified** (no engine change required) | None to the pure helper (`programDocumentClosure` keeps its documented transitive-closure semantics); confirmed the event gate lives in `unbackedCropProofs` and `close_program_documents` (`src/farmbench/tools/registry/programs.ts`) | Fresh probe: `close_program_documents { documents: ['proof_of_loss:corn'] }` with no event → `NO_LOSS_RECORD`; after injecting a current-year `fields` event and filing acreage → `OK`; `programDocumentClosure` remains pure | None. |
+| 3 | Informational | **Implemented and verified** | `src/farmbench/tools/registry/programs.ts`: `unbackedCropProofs` now calls `proofOfLossCrop` (`src/farmbench/engine/insurance-engine.ts`) instead of the loose `/proof_of_loss[:_/]?([a-z][a-z0-9_]*)/` regex; tests updated in `tests/unit/engine/enh-slice-15.test.ts` | Fresh probe: `proofOfLossCrop('proof_of_loss_corn')` → `null`; closure treats `proof_of_loss_corn` as an ordinary document; `proof_of_loss:corn` and legacy `corn:proof_of_loss` both return `NO_LOSS_RECORD` with no event and `OK` after a recorded field event plus filed acreage; new tests `an underscore proof id is not treated as a crop proof by closure` and `legacy crop:proof_of_loss ids follow the same event guard` | Closure and insurance now accept exactly the same proof-of-loss spellings: underscore-joined `proof_of_loss_corn` is not a crop proof in either path. |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/fsa-arc-plc-night.test.ts` — 9 pass, 0 fail.
+- `bun test tests/unit/engine/enh-slice-15.test.ts -t "proof-of-loss"` — 4 pass, 0 fail.
+- `bun test tests/unit/engine/land-auctions-rent-renegotiation.test.ts -t "ARC/PLC acreage spot checks"` — the updated inflated-acres test passes; the sibling `explicit spot check rejects a missing acreage report` fails on an unrelated schema rejection of its `spotCheck: true` key.
+- `bunx biome check src/farmbench/tools/registry/programs.ts tests/unit/engine/fsa-arc-plc-night.test.ts tests/unit/engine/land-auctions-rent-renegotiation.test.ts tests/unit/engine/enh-slice-15.test.ts` — no diagnostics in the edited logic; unrelated format errors remain in other agents' in-flight edits.
+- `bun run types` — timed out on this machine under concurrent load (see verification.md); the change is a local import and narrowed `number` comparison with no public type change.
+- Probe script `/tmp/probe-acreage-self-attestation.ts` (fresh, seed `1`): confirmed `apply_grant` now returns `INVALID_ACRES` and no ledger/NAV movement.
+
+### Stale tests repaired
+
+- `tests/unit/engine/fsa-arc-plc-night.test.ts`: `withholds payment when the spot check fails` now seeds the inflated report directly rather than relying on `apply_grant` accepting an over-farm filing.
+- `tests/unit/engine/land-auctions-rent-renegotiation.test.ts`: `rejects a filed acreage report that exceeds planted acres` now seeds the inflated report directly for the same reason.
+- `tests/unit/engine/enh-slice-15.test.ts`: the underscore proof-id contract was updated from "rejected by closure" to "not a crop proof, closes as an ordinary document", matching `proofOfLossCrop` and the insurance claim path.

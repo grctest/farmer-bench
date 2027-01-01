@@ -3,6 +3,7 @@ import {
   CONSTRUCT_SUB_TASKS,
   type ConstructSubTask,
 } from '../../engine/application-constraints.ts';
+import { BALE_DENSITY_BOUNDS_KG_M3 } from '../../engine/calibration.ts';
 import { applyEffects } from '../../engine/effects.ts';
 import { updateWorkerDay } from '../../engine/labor.ts';
 import {
@@ -150,7 +151,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
     action: 'configure',
     phase: 'M/A/E',
     description:
-      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment may be configured before a work order is bound. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly.',
+      'Attach an implement or header to a power unit (or preview the pairing): validates power, capability and header crop_scope, raising IMPLEMENT_INCOMPATIBLE on mismatch; a single-capability attachment may be configured before a work order is bound. Stamps the pairing on the machine and charges field-edge switch time to the bound active order when one exists. Factory options (no_till_coulter, precision_seed_meter, lime_spreader_kit, wheel_ballast_package, guidance_rtk_kit) add stamped weight for planting compaction plus option price; unknown or capability-mismatched options are refused, not silently fitted. implementWeightKg stamps the planting compaction input directly. rockTrapEngaged engages or disengages the machine rock trap so an un-trapped rock strike is shrugged. Combine settings cylinderConcaveMm, fanRpm, groundSpeedKph, rotorSpeedRpm and sieveOpeningMm persist on the machine and apply to later harvests until changed.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArg(input, 'machineId');
@@ -224,7 +225,11 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         return {
           state,
           code: 'UNKNOWN_FIELD',
-          data: { fieldId: installedFieldId },
+          data: {
+            message: 'unknown field',
+            enablingTool: 'get_fields',
+            fieldId: installedFieldId,
+          },
         };
       }
       const rateRaw =
@@ -423,7 +428,16 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         return {
           state,
           code: check.code,
-          data: { machineId, reason: check.reason },
+          data: {
+            machineId,
+            reason: check.reason,
+            ...(check.requiredPowerHp === undefined
+              ? {}
+              : {
+                  requiredPowerHp: check.requiredPowerHp,
+                  offeredPowerHp: check.offeredPowerHp ?? null,
+                }),
+          },
         };
       }
 
@@ -587,6 +601,57 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         };
       }
 
+      // Baler bale size/density setting lives on the machine configure seam so
+      // it persists across passes and stamps every bale lot it makes.
+      const baleSizeRaw = input['baleSize'] ?? input['bale_size'];
+      if (
+        baleSizeRaw !== undefined &&
+        baleSizeRaw !== 'round' &&
+        baleSizeRaw !== 'square'
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'baleSize',
+            baleSize: baleSizeRaw,
+            allowed: ['round', 'square'],
+          },
+        };
+      }
+      const baleDensityRaw =
+        input['baleDensityKgPerM3'] ??
+        input['bale_density_kg_per_m3'] ??
+        input['baleDensity'];
+      if (
+        baleDensityRaw !== undefined &&
+        (typeof baleDensityRaw !== 'number' ||
+          !Number.isFinite(baleDensityRaw) ||
+          baleDensityRaw < BALE_DENSITY_BOUNDS_KG_M3.min ||
+          baleDensityRaw > BALE_DENSITY_BOUNDS_KG_M3.max)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'baleDensityKgPerM3',
+            baleDensityKgPerM3: baleDensityRaw,
+            min: BALE_DENSITY_BOUNDS_KG_M3.min,
+            max: BALE_DENSITY_BOUNDS_KG_M3.max,
+          },
+        };
+      }
+      const baleSettings = {
+        ...(machine.configure?.baleSettings ?? {}),
+        ...(baleSizeRaw === 'round' || baleSizeRaw === 'square'
+          ? { size: baleSizeRaw }
+          : {}),
+        ...(typeof baleDensityRaw === 'number'
+          ? { densityKgPerM3: baleDensityRaw }
+          : {}),
+      };
+      const hasBaleSettings = Object.keys(baleSettings).length > 0;
+
       // Combine setup lives on the machine seam, not on an order effect, so a
       // configured default survives into every later harvest until changed.
       // Bounds mirror the harvest-order envelope; a rejected configure leaves
@@ -684,6 +749,21 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
       };
       const hasCombineSettings = Object.keys(combineSettings).length > 0;
 
+      const rockTrapRaw =
+        input['rockTrapEngaged'] ?? input['rock_trap_engaged'];
+      if (rockTrapRaw !== undefined && typeof rockTrapRaw !== 'boolean') {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'rockTrapEngaged',
+            reason: 'rockTrapEngaged must be boolean',
+          },
+        };
+      }
+      const rockTrapEngaged =
+        typeof rockTrapRaw === 'boolean' ? rockTrapRaw : undefined;
+
       const stamped = {
         ...machine,
         // A fitted factory kit is part of the asset basis, not just a cash
@@ -707,6 +787,14 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
         ...(typeof rateRaw === 'number'
           ? { applicationRateMmPerHour: rateRaw }
           : {}),
+        ...(rockTrapEngaged === undefined
+          ? {}
+          : {
+              rockTrap: {
+                ...(machine.rockTrap ?? {}),
+                engaged: rockTrapEngaged,
+              },
+            }),
         configure: {
           ...(machine.configure ?? {}),
           ...(attachmentEquipmentId !== undefined
@@ -723,9 +811,10 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             : {}),
           ...(typeof ballastRaw === 'number' ? { ballastKg: ballastRaw } : {}),
           ...(typeof tyreRaw === 'number' ? { tyrePressureKpa: tyreRaw } : {}),
-          ...(stampedWeightKg !== undefined
+          ...(typeof stampedWeightKg !== 'undefined'
             ? { implementWeightKg: stampedWeightKg }
             : {}),
+          ...(hasBaleSettings ? { baleSettings } : {}),
         },
       };
       const machines = [...state.machinery.machines];
@@ -867,6 +956,7 @@ export const configureMachineToolEntry: OrderedToolDefinition = {
             ? { implementWeightKg: stampedWeightKg }
             : {}),
           ...(hasCombineSettings ? { combineSettings } : {}),
+          ...(rockTrapEngaged === undefined ? {} : { rockTrapEngaged }),
           attachChanged: check.attachChanged,
           headerChanged: check.headerChanged,
           switchHours: check.switchHours,

@@ -1,48 +1,71 @@
 [
   {
     "name": "get_events",
-    "description": "Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
+    "description": "Return revealed event records as `{ events, count }`. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
     "domain": "events",
     "action": "get_events",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_eventsInput",
-      "description": "Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
+      "description": "Return revealed event records as `{ events, count }`. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "summary",
+            "stages",
+            "chains",
+            "chain_status"
+          ],
+          "maxLength": 65536
         },
-        "days": {
-          "type": "number"
+        "view": {
+          "type": "string",
+          "enum": [
+            "list",
+            "summary",
+            "stages",
+            "chains",
+            "chain_status"
+          ],
+          "maxLength": 65536
         },
         "eventId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
-          "type": "number"
+          "type": "integer"
+        },
+        "to_day": {
+          "type": "integer"
+        },
+        "days": {
+          "type": "integer"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 25
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
         },
-        "to_day": {
-          "type": "number"
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
-          "type": "number"
+          "type": "integer"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -72,43 +95,26 @@
   },
   {
     "name": "get_extreme_outlook",
-    "description": "Return the calibrated heat-dome trigger, return interval, enabled pack status and hot-day streak before impact. Read-only.",
+    "description": "Return the calibrated extreme trigger, return interval, enabled pack status and live band for any calibrated extreme id or catalog event alias (heat_dome, major_flood/flood, derecho, severe_drought/drought, severe_hail/hail, late_spring_frost/frost, early_autumn_freeze, blizzard). Pass includeDeclaredTrigger for the declared trigger and live band. Read-only.",
     "domain": "events",
     "action": "get_extreme_outlook",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_extreme_outlookInput",
-      "description": "Return the calibrated heat-dome trigger, return interval, enabled pack status and hot-day streak before impact. Read-only.",
+      "description": "Return the calibrated extreme trigger, return interval, enabled pack status and live band for any calibrated extreme id or catalog event alias (heat_dome, major_flood/flood, derecho, severe_drought/drought, severe_hail/hail, late_spring_frost/frost, early_autumn_freeze, blizzard). Pass includeDeclaredTrigger for the declared trigger and live band. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "days": {
-          "type": "number"
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "fromDay": {
-          "type": "number"
+        "includeDeclaredTrigger": {
+          "type": "boolean"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+        "include_declared_trigger": {
+          "type": "boolean"
         }
       }
     },
@@ -138,46 +144,25 @@
   },
   {
     "name": "get_disaster_campaign",
-    "description": "Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Read-only.",
+    "description": "Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Pass campaignId (and optional startDay) to preview a shipped campaign schedule without arming. Read-only.",
     "domain": "events",
     "action": "get_disaster_campaign",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_disaster_campaignInput",
-      "description": "Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Read-only.",
+      "description": "Return the active compound-disaster campaign schedule, currently active stages and the overlap loss factor. Pass campaignId (and optional startDay) to preview a shipped campaign schedule without arming. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "campaignId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
+        "startDay": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+          "maximum": 365
         }
       }
     },
@@ -207,187 +192,32 @@
   },
   {
     "name": "arm_disaster_campaign",
-    "description": "Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.",
+    "description": "Arm a shipped compound-disaster campaign for a future start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.",
     "domain": "events",
     "action": "arm_disaster_campaign",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "arm_disaster_campaignInput",
-      "description": "Arm a shipped compound-disaster campaign for a start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.",
+      "description": "Arm a shipped compound-disaster campaign for a future start day, charging the published engine retainer through the ledger. Pass eventId instead of campaignId to stage one catalog event on a future day (1-365), including low-rate or otherwise unreachable hazards. Only one campaign may be active.",
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "startDay"
+      ],
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
         "campaignId": {
-          "type": "string"
-        },
-        "cullRate": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "event": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "eventId": {
-          "type": "string"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "growthRate": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "indemnity_rate": {
-          "type": "number"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "mortalityRate": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "rate": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "rates": {
-          "type": "array",
-          "maxItems": 6,
-          "items": {
-            "type": "object",
-            "properties": {
-              "zoneId": {
-                "type": "string"
-              },
-              "zone_id": {
-                "type": "string"
-              },
-              "factor": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 3
-              }
-            },
-            "additionalProperties": true
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "startDay": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windowDays": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
         }
       }
     },
@@ -428,6 +258,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -436,10 +270,15 @@
           "type": "number"
         },
         "eventId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -447,9 +286,30 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -458,7 +318,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

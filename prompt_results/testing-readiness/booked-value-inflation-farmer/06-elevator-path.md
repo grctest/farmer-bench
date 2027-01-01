@@ -47,3 +47,9 @@ and fails closed with `SETTLEMENT_RECONCILIATION_FAILED` on variance.
 An ignored caller `grade` label is not echoed in `settle_elevator`'s
 `ignoredArgs` (only price/basis/premium/inspect are listed). See
 [findings-and-fixes.md](findings-and-fixes.md) F1.
+
+### Post-implementation note (2026-12-30)
+
+An ignored caller `grade` label is now included in `settle_elevator`'s
+`ignoredArgs` alongside the price/basis/premium/inspect entries (F1
+implemented). See [findings-and-fixes.md](findings-and-fixes.md).

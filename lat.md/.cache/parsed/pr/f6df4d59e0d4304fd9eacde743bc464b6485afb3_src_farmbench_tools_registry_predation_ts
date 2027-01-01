@@ -1,2 +1,2 @@
-v6:7d0b8b0876573b4654b1e857ecc0e5ae66eda156
-{"path":"src/farmbench/tools/registry/predation.ts","symbols":[{"name":"predationToolEntries","kind":"const","startLine":23,"endLine":171,"signature":"const predationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":14.120911000005435,"hashMs":0.07835899997735396,"cacheReadMs":9.077167999988887,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.3930589999945369}}
+v6:389db72ebd785e0235c283c7d97cb45dd06520c5
+{"path":"src/farmbench/tools/registry/predation.ts","symbols":[{"name":"PREDATION_ACTIONS","kind":"const","startLine":23,"endLine":31,"signature":"const PREDATION_ACTIONS = ["},{"name":"predationToolEntries","kind":"const","startLine":34,"endLine":243,"signature":"const predationToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":3.438773999998375,"hashMs":0.04838999999992666,"cacheReadMs":1.9826969999994617,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.138596000000689}}

@@ -27,6 +27,12 @@ declare module './state/foundation-seams.ts' {
 export const DEFAULT_PERFORMANCE_SCORE = 0.85;
 /** Neutral conduct mark: delegating nothing must not earn a perfect score. */
 export const DEFAULT_DELEGATION_QUALITY = 0.5;
+/**
+ * Most recent tickets scored for review discipline. Purpose: a bounded recent
+ * window keeps the conduct metric stable when older settled history retires
+ * from the bounded task ledger.
+ */
+export const DELEGATION_QUALITY_WINDOW = 50;
 /** Weight of one scored outcome in the rolling quality average. */
 export const PERFORMANCE_EWMA_WEIGHT = 0.2;
 /** Bounded coaching and warning counts per hand. */
@@ -60,9 +66,9 @@ export function performanceScore(seam: WorkerSeamState | undefined): number {
  * an agent cannot earn a perfect conduct mark simply by delegating nothing.
  */
 export function delegationQuality(state: FarmState): number {
-  const tasks = (state.taskAssignments ?? []).filter(
-    (task) => task.status !== undefined,
-  );
+  const tasks = (state.taskAssignments ?? [])
+    .filter((task) => task.status !== undefined)
+    .slice(-DELEGATION_QUALITY_WINDOW);
   if (tasks.length === 0) return DEFAULT_DELEGATION_QUALITY;
   let points = 0;
   for (const task of tasks) {

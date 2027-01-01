@@ -123,3 +123,78 @@ tree. No runtime dispatcher probe was run; no source, test, catalog, config or
 - Runtime probes: 0
 - Verdict basis: source-verified end-to-end chain + committed tests; open
   Medium/Low reporting gaps; **Partially functional**.
+
+## Implementation verification (2026-12-31)
+
+Post-implementation checks run on the current tree, seed
+`npc-prairie-audit-2026-12-28`. The 2026-12-28 static section above is kept as
+the audit snapshot.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/npc-prairie-readiness.test.ts` | pass — 6 pass / 0 fail / 40 expect() calls |
+| `bun test tests/unit/engine/enh-competitor-arena-authority.test.ts` | pass — 15 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/npc-orchard-readiness.test.ts` | pass — 9 pass / 0 fail |
+| `bun test tests/unit/engine/enh-nav-authority.test.ts -t "holding, forced and detailed breakdowns reconcile"` | pass — 1 pass / 0 fail |
+| `bunx biome check src/farmbench/engine/competitor-arena.ts src/farmbench/engine/state/nav.ts tests/unit/entity-readiness/npc-prairie-readiness.test.ts tests/unit/engine/enh-nav-authority.test.ts` | pass — no errors |
+| `lat check` | repo-wide exit 1 with 265 pre-existing errors; no error references any line changed here (`lat.md/events-markets.md`, `lat.md/scoring.md` additions resolve; the one scoring.md link error at line 61 is pre-existing) |
+| `bun run types` | see result below |
+| fixed-seed engine probe (inline `bun -e`, seed `npc-prairie-audit-2026-12-28`) | run — see probe output |
+
+### Regression coverage added
+
+`tests/unit/entity-readiness/npc-prairie-readiness.test.ts`:
+- FP-01: `get_competitors` returns `navReturnBandBps = { min: -5000, max:
+  35000 }`, `marketReturnBandBps = 50`, both `null` without an arena, and the
+  provisional register entry `competitor-npc-annual-nav-return-bps` matches.
+- FP-02: the market pass close for corn is lower with the seeded arena, the
+  clearing readout keeps `projection: true` with negative
+  `npcMarketPressureBps`, and no arena yields `0`.
+- FP-03: owner units sum to the capped slot (4,000 on day 1), shares sum to
+  100% within 0.02, `slotSharePct === sharePct`, `npc-prairie` declared share
+  is 45.83%, single-competitor slot share is 100%, and empty arena yields no
+  owners.
+- FP-04: `navFor` carries `occupancyAdjusted: true`, equals `computeNav +
+  npcCapacityNavAdjustmentCents`, matches the score terminal holding basis
+  while `scoreFarmRun` opening stays unadjusted; no arena yields
+  `occupancyAdjusted: false` and equal totals.
+- FP-05: opening debt is deterministic at 40% of NAV for aggressive
+  `npc-prairie` and is exposed on the tool row.
+- Catalog identity: one row, 1,120 acres, 55% contractor share, provenance
+  `{ source: 'estimate', confidence: 'low' }`.
+
+### Fixed-seed probe output (2026-12-31)
+
+```
+summary owner rows: [npc-hansen 1021/25.52% (declared 29.17%), npc-orchard
+601/15.03% (declared 16.67%), npc-prairie 1918/47.95% (declared 45.83%),
+npc-willow 460/11.5% (declared 8.33%)]
+perDay/window: 4000 21681
+occupancy: 0.6194571428571428
+navFor 22151886 raw 22178500 adj -26614 opening 22178500 terminal 22151886
+```
+
+The day-1 occupancy is the capped 4,000 bu/day slot; the seven-day window
+total is 21,681 (one quiet day and daily occupancy variation). The occupancy
+NAV adjustment on the opening state is -26,614c (about -12 bps), consistent
+between `navFor` and `scoreFarmRun`'s terminal basis, while the scored opening
+mark stays unadjusted.
+
+### Summary
+
+- Open findings from the 2026-12-28 audit: **0** (FP-01..FP-05 implemented and
+  verified).
+- Changed files: `src/farmbench/engine/competitor-arena.ts`,
+  `src/farmbench/engine/state/nav.ts`,
+  `src/farmbench/tools/registry/advanced-systems.ts`,
+  `tests/unit/entity-readiness/npc-prairie-readiness.test.ts` (new),
+  `tests/unit/engine/enh-nav-authority.test.ts` (stale expectation updated),
+  `lat.md/events-markets.md`, `lat.md/scoring.md`.
+- Golden/reference artifacts: additive response fields on `get_competitors`
+  (`marketReturnBandBps`, summary `elevatorBookedUnitsPerDay` /
+  `elevatorBookedUnitsWindow`, `declaredSharePct`, `slotSharePct`) and an
+  additive `NavValue.occupancyAdjusted` flag; no golden was regenerated.
+  Pre-existing golden docs under `docs/reference/tools/` already show
+  unrelated working-tree edits from other audits and are not comparable here.

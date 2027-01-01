@@ -192,3 +192,105 @@ current cursor.
 - Replay frames are duplicate-free (probe `replayProbe`).
 - Existing unit coverage: `tests/unit/persistence/integrity.test.ts:186` passes.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified unless noted. Evidence commands and
+results are recorded in [verification.md](verification.md).
+
+### F1 — High — Append cursor observable — **Implemented and verified**
+
+- `src/farmbench/runner/dispatcher.ts`: widened `SessionPersistence.store` Pick
+  with `readAppendWatermarks`, `readSnapshotStates`, `listSnapshots`, `db` and
+  the reader surface; tool context now carries `store` (`RunStoreReader`).
+- `src/farmbench/tools/registry/observe.ts`: added read-only
+  `get_commit_cursor` (order 6.57, phase `*`) returning
+  `store.readAppendWatermarks(runId)` or `watermarks: null` with
+  `persisted: false` when no store is attached (never a fabricated zero).
+  `get_commit_integrity` also continues to return `watermarks`.
+- `src/farmbench/tools/input-schema-fallbacks.ts`: recorded the
+  `get_replay_frame` arg surface so the strict argument policy honours its
+  paging/tick arguments.
+- `tests/unit/tools/registry-inventory.test.ts`: added the two new tool names.
+- `lat.md/tool-catalog.md`, `lat.md/tools.md`: documented both tools.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` — "get_commit_cursor
+  returns null without persistence and the cursor with one" (pass).
+
+### F2 — High — Rollback leaves orphan ledger/event rows — **Implemented and verified**
+
+- `src/farmbench/persistence/run-store.ts`: `truncateRunAfterImpl` now loads and
+  hash-verifies the checkpoint snapshot (`readSnapshotState`), prunes ledger and
+  event rows not present in that state (`pruneAppendTables`), then restores the
+  cursor. `readSnapshotWatermarks` was replaced by the verified reader.
+- `lat.md/persistence-formats.md`, `lat.md/provenance-integrity.md`,
+  `lat.md/persistence.md`: updated the "retained by design" wording.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` — "truncateRunAfter
+  removes ledger/event rows from the discarded branch" (pass; orphan count 0).
+- Probe rerun: `orphanLedgerRowCount = 0` (was 7).
+
+### F3 — Medium — Nightly mode skips cursor advance — **Implemented and verified**
+
+- `src/farmbench/persistence/run-store.ts`: `commitPhaseImpl` calls
+  `persistLedgerAndEvents(db, runId, state)` on every commit that does not take a
+  snapshot, so the append cursor advances on every commit while snapshot cadence
+  remains nightly.
+- `lat.md/runner-internals.md`, `lat.md/persistence-formats.md`,
+  `lat.md/persistence.md`: documented nightly cursor semantics.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` — "every commit
+  advances the cursor even when no snapshot is written" (pass).
+- Probe rerun: nightly cursor advanced `2 → 3 → 11` with snapshots unchanged at
+  daylight commits.
+
+### F4 — Medium — Replay not on agent surface / docs over-attribution — **Implemented and verified**
+
+- `src/farmbench/tools/registry/observe.ts`: added read-only `get_replay_frame`
+  (order 6.58, phase `*`) that pages hash-verified snapshots via
+  `openReplayCursor` or returns `diffFrames` for `fromTick`/`toTick`.
+- `lat.md/persistence-formats.md`, `lat.md/provenance-integrity.md`: clarified
+  that replay exactness is enforced by state hashes and write-side dedupe, not by
+  the append cursor.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` — "get_replay_frame
+  pages frames and diffs two ticks" (pass).
+- Replay probe still shows 0 duplicate ticks and 0 repeated diff adds.
+
+### F5 — Low — `readWatermarks` conflates missing row with zero — **Implemented and verified**
+
+- `src/farmbench/persistence/snapshot-storage.ts`: `writeWatermarks` now throws
+  `PersistedDataError` when the `UPDATE` does not touch exactly one `run_meta`
+  row; `readWatermarksOrNull` is documented as the display-safe reader and
+  `readWatermarks` is marked deprecated; `persistLedgerAndEvents` uses the
+  null-preserving reader.
+- `lat.md/persistence-formats.md`: documented `readWatermarksOrNull` and the
+  write guard.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` — "fails loudly
+  when the run has no metadata row" (pass).
+
+### F6 — Low — Checkpoint did not capture the append cursor — **Implemented and verified**
+
+- `src/farmbench/persistence/run-store.ts`: `RunCheckpoint` and
+  `checkpointRunImpl` now capture `postingWatermark`/`eventWatermark`; the
+  `truncateRunAfter` type/signature accepts the full `RunCheckpoint` and prefers
+  the captured cursor (falling back to the checkpoint snapshot lengths).
+- `lat.md/persistence.md`: documented cursor capture.
+- Tests: `tests/unit/persistence/snapshot-watermark.test.ts` asserts
+  `checkpoint.postingWatermark`; existing truncate-watermarks test passes.
+
+### F7 — Medium — Rollback path reachability — **Implemented and verified**
+
+- `restoreSessionMutable` is live through `invokeBatch` (a rejected call restores
+  the pre-batch snapshot and calls `truncateRunAfter`); `lat.md/tools.md` and
+  `lat.md/runner-internals.md` document this. The operator/test store API remains
+  the only arbitrary rollback path; no destructive rollback tool was added to the
+  agent surface by design. The audit F7 claim that the seam is unused is no
+  longer true in the current tree.
+
+### Stale reference artifacts
+
+Adding `get_commit_cursor` and `get_replay_frame` changes the generated tool
+manifest (`docs/reference/tools/*.json`, `bun run api:manifest`). Those files
+were not regenerated in this pass per the task's no-regeneration rule; the
+comparability impact is limited to tool-catalog snapshots (no run/golden state
+or seed-1 reference hash changed). Regenerate with `bun run api:manifest` when
+the tree is ready.

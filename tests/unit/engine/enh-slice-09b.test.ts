@@ -179,7 +179,7 @@ describe('negotiated settlement price authority', () => {
       { sessionId: session.id },
       {},
     );
-    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.code).toBe('PRICE_OUT_OF_BAND');
     expect((result.data as { enablingTool?: string }).enablingTool).toBe(
       'reopen_negotiation',
     );

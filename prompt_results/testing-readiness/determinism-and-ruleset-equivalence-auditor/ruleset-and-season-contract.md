@@ -14,3 +14,7 @@ Cross-reference for invariants 4–6; full detail in [04-ruleset-contract.md](04
 
 - Evidence class: `source-verified` + `runtime-probed` (all contracts above executed)
 - Outcome: PASS with caveats F3, F4, F6, F7
+
+## Status after implementation (2026-12-30)
+
+- F3, F4, F6, F7 are implemented and verified (see [findings-and-fixes.md#Implementation status](findings-and-fixes.md#implementation-status)); no caveats remain on the ruleset/system-order contract.

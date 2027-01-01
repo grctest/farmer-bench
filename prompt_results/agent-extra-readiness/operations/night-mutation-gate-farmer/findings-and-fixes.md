@@ -198,3 +198,141 @@ Verified working, no change needed:
   phase tools with `PHASE_ADVANCEMENT_NOT_FINAL`;
 - `end_phase` leaves Night, including across the year boundary (day 365 →
   year 1 day 1, tick 1460).
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings below were re-derived against the current tree and fixed or
+verified. Post-fix evidence: `probes/probe-night-gate-after-fix.seed1.ts` +
+`.out` and `probes/probe-night-gate-sweep.after-fix.out`.
+
+### F1 — High — Night is unreachable in the standard loop — **Implemented and verified**
+
+- **Files/symbols changed:**
+  - `src/farmbench/runner/dispatcher.ts#invokeToolCoreInner` (`isEndPhase`
+    branch): the `end_phase` response now reports the committed phase/day and
+    sets `skippedPhases: ['night']` when the evening close commits Night and
+    Morning in one call. (This also fixes the stale pre-advance `phase`/`day`
+    that the clock handler returned.)
+  - `src/farmbench/tools/tool-codes.ts#withObservationRounds` and
+    `src/farmbench/engine/observe.ts#Observation.rounds`: the published round
+    block now carries `interactive` (`false` at night), so the agent sees the
+    non-interactive policy rather than only `max: 0`.
+  - `lat.md/simulation.md#Phase clock`: documents the evening cascade
+    (`skippedPhases: ['night']`), that Night is only observable in a resumed or
+    forced night session, the filtered night tool surface, `rounds.interactive`,
+    and the `end_phase` hint.
+- **Evidence:**
+  - `bun test tests/unit/runner/night-mutation-gate.test.ts` (6/6 pass):
+    `end_phase from evening commits night and morning and reports skippedPhases`;
+    `forced night session reports interactive:false and admits read-only reads`.
+  - `probes/probe-night-gate-after-fix.seed1.out` §1:
+    `end_phase#3 ... data.phase=morning data.day=2 skippedPhases=["night"]`.
+- **Intentional behavior change:** `end_phase`'s `data.phase`/`data.day` now
+  describe the state *after* the advance (previously they described the closed
+  phase), and an evening close adds `skippedPhases: ['night']`.
+
+### F2 — Medium — `dry_run` previews are refused at Night — **Implemented and verified**
+
+- **Files/symbols changed:**
+  - `src/farmbench/runner/dispatcher.ts#invokeToolCoreInner`:
+    `nightDryRunPreview = isDryRunPreview(name, args) && phase !== 'reflection' &&
+    !isInteractivePhase(clockPhase)` exempts cloned-state previews from both the
+    phase-availability check and the night gate.
+  - `src/farmbench/runner/dispatcher.ts#availableToolsForSession`: the night
+    branch advertises dry-run-capable tools so the preview path stays reachable.
+  - `tests/unit/agent-readiness-wave-h.test.ts` (updated by the dry-run fix)
+    now asserts `"night previews stay callable"`.
+- **Evidence:**
+  - `bun test tests/unit/agent-readiness-wave-h.test.ts -t "dry-run boundary"`:
+    1 pass (`unsupported dry_run is rejected and night previews stay callable`).
+  - `bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts`:
+    `dry_run previews remain callable at night while mutations stay blocked` pass.
+  - `probes/probe-night-gate-after-fix.seed1.out` §4:
+    `record_spill dry_run=true: code=OK dryRun=true stateChanged=false`.
+- **Intentional behavior change:** a `dry_run: true` call on a preview-capable
+  tool now runs at night on cloned state and leaves the live state untouched;
+  the same call without `dry_run` is still `PHASE_NOT_ALLOWED`.
+
+### F3 — Medium — 40 non-read-only tools advertised at Night — **Implemented and verified**
+
+- **Files/symbols changed:**
+  - `src/farmbench/runner/dispatcher.ts#availableToolsForSession`: the night
+    window now filters the registry to tools the night gate admits (read-only
+    reads, `end_phase`, `end_day`, and dry-run-capable previews). Non-callable
+    mutations such as `update_memory` are no longer advertised.
+- **Evidence:**
+  - `probes/probe-night-gate-after-fix.seed1.out` §2:
+    `availableTools=467 non-read-only=278 non-callable=0` — every advertised
+    tool is callable at night (read, clock tool, or dry-run preview).
+  - `bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts`:
+    `night advertises only callable tools and charges no phantom rounds` pass.
+  - `bun test tests/unit/runner/night-mutation-gate.test.ts`: asserts
+    `get_observation`/`end_phase` advertised and `update_memory` hidden.
+- **Intentional behavior change:** the night advertisement includes dry-run
+  preview-capable tools because F2 makes those previews callable; previously
+  the unfiltered list advertised mutations that could not be called at all.
+
+### F4 — Medium — `PHASE_NOT_ALLOWED` hint is a dead end at Night — **Implemented and verified**
+
+- **Files/symbols changed:**
+  - `src/farmbench/runner/dispatcher.ts#invokeToolCoreInner`: the
+    `isToolAvailableInPhase` rejection now sets
+    `enablingTool: isInteractivePhase(clockPhase) ? 'advance_one_day' : 'end_phase'`.
+  - `src/farmbench/runner/dispatcher.ts` (`end_day` `NOT_IN_REFLECTION` branch):
+    the recovery hint also resolves to `end_phase` at night.
+- **Evidence:**
+  - `probes/probe-night-gate-after-fix.seed1.out` §5:
+    `buy_machine: ... "enablingTool":"end_phase"`,
+    `end_day: code=NOT_IN_REFLECTION ... "enablingTool":"end_phase"`.
+  - `bun test tests/unit/runner/night-mutation-gate.test.ts`:
+    `night rejections point the enablingTool hint at end_phase` pass.
+
+### F5 — Low — `list_sensors` pure read blocked at Night — **Implemented and verified**
+
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry/info-economy.ts#get_sensors`: the
+    `list_sensors` read was superseded by `get_sensors` (which is read-only via
+    its `get_` prefix and now also carries explicit `readOnly: true`). The
+    registry no longer contains `list_sensors`.
+- **Evidence:**
+  - `probes/probe-night-gate-after-fix.seed1.out` §3:
+    `get_sensors: code=OK stateChanged=false`; `get_advice` (a paid read) stays
+    `PHASE_NOT_ALLOWED`.
+  - `probes/probe-night-gate-sweep.after-fix.out`:
+    `provider-visible tools with night in declared phase: 228`,
+    `non-read-only: 39`, `read-only: 189`, `GATE LEAKS: 0`,
+    `READ SURVIVAL GAPS: 0`, `READ-ONLY CALLS THAT MUTATED STATE: 0`.
+  - `tests/unit/runner/night-mutation-gate.test.ts` read loop includes
+    `get_sensors` and asserts `OK`.
+
+### F6 — Low — committed seed-1 reference year cannot evidence the gate — **Implemented and verified**
+
+- **Files/symbols added:**
+  - `tests/unit/runner/night-mutation-gate.test.ts`:
+    `seed-1 night-resume scenario keeps the gate live end-to-end` (advances to
+    evening, resumes the canonical night clock, asserts the mutation is
+    `PHASE_NOT_ALLOWED` with no state change, then `end_phase` escapes).
+  - `probes/probe-night-gate-after-fix.seed1.ts` (+ `.out`): seed-1 night-resume
+    transcript with `skippedPhases`, read/dry-run survival, mutation block,
+    hints, aliases, batch, and `end_phase` escape.
+- **Reference artifact comparability:** `docs/reference/scripted-year-baseline.json`
+  was **not regenerated** (golden/reference regeneration is excluded for this
+  run). The committed artifact is still produced by the scripted driver, which
+  never rests in Night; it remains comparable for its original hash but still
+  does not evidence the Night gate. The gate is evidenced by the deterministic
+  seed-1 night-resume test/probe above instead.
+
+### F7 — Info — `invokeDryRun` bypasses the gate — **Verified, no live-state leak**
+
+- `src/farmbench/tools/dry-run.ts#invokeDryRun` still runs on a
+  `structuredClone` and returns the original state; the post-fix probe confirms
+  `stateChanged=false` for night previews. No change required.
+
+### F8 — Info — gate correctness (passing) — **Re-verified**
+
+- `probes/probe-night-gate-after-fix.seed1.out` §5–§6: mutations, aliases and
+  batch atomic calls all re-enter the gate; `end_phase` escapes Night.
+- `probes/probe-night-gate-sweep.after-fix.out`: 39/39 non-read-only tools
+  refused, 189/189 read-only tools admitted, 0 state mutations.

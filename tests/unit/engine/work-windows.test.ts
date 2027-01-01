@@ -279,6 +279,51 @@ describe('weather work windows', () => {
     });
     expect((result.data as { status?: string }).status).toBe('paused_weather');
   });
+
+  test('pause_work_order honours an explicit paused_kind argument', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const state = session.run.state as FarmState;
+    const field = state.fields[0];
+    const machine = state.machinery.machines[0];
+    if (field === undefined || machine === undefined) {
+      throw new Error('missing field or machine');
+    }
+    const plan = planOperation(
+      { acres: field.acres, widthM: field.widthM, lengthM: field.lengthM },
+      { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.75 },
+    );
+    const pauseOrder = activateWorkOrder(
+      reserveWorkOrder(
+        createWorkOrder({
+          id: 'WO-PAUSE-2',
+          operation: 'till',
+          fieldId: field.id,
+          acres: field.acres,
+          plan: { ...plan, areaRateAcH: 0.01 },
+          priority: 1,
+          createdTick: 0,
+          machineId: machine.machineId,
+          operatorId: 'W-owner',
+        }),
+        machine.machineId,
+        'W-owner',
+      ),
+      0,
+    );
+    session.run = {
+      ...session.run,
+      state: { ...state, workOrders: [pauseOrder] },
+    };
+    const result = await invokeTool(session, 'pause_work_order', {
+      work_order_id: 'WO-PAUSE-2',
+      reason: 'weather',
+      paused_kind: 'zone_blocked',
+    });
+    expect((result.data as { status?: string }).status).toBe(
+      'paused_zone_blocked',
+    );
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

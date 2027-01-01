@@ -119,3 +119,131 @@ No `src/`, `tests/`, catalogs, config or `lat.md/` files were modified.
 - The finance provider schemas are broad (hundreds of keys via `COMMON_TOOL_ARG_KEYS`), so a caller may pass a declared but unhonoured key and receive `unsupportedArgs`; this is the documented ignored-argument policy, not a defect.
 - Runtime behaviour (fixed-seed 365-day run) remains **unverified**; no `bun test`, full check chain, or live model provider was run.
 
+
+---
+
+# Implementation status (post-remediation, 2026-12-31)
+
+All items re-verified against current source and covered by
+`tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` (17 passing)
+plus the supporting focused test files below.
+
+## LM-01 — Medium — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#project_cash_flow`
+  (`critical` now `projectedBalanceWithCreditCents < 0`;
+  `availableCreditCents` remains `operatingLineDrawCeilingCents - debt`),
+  `src/farmbench/engine/observe-views.ts#buildObservation`
+  (`lineHeadroomCents` now `operatingLineDrawCeilingCents(state) - debtCents`).
+- Tests: `LM-01 project_cash_flow uses the persisted line ceiling` (positive
+  covered-shortfall and negative over-ceiling cases, both reconciled to
+  `Observation.cashFlow.critical`).
+- Intentional behaviour change: `project_cash_flow.critical` now means
+  "uncovered even with undrawn line credit", matching the observation alert;
+  a cash-only shortfall covered by the line reports `coveredByLineCredit:true`
+  and `critical:false`. Stale fixtures in
+  `tests/unit/runner/finance-obligations-tools.test.ts` were raised above
+  cash + line so they still exercise the critical path.
+
+## LM-02 — Medium — Implemented and verified
+
+- Files/symbols: `src/farmbench/engine/finance.ts#serviceDueTermLoans` (already
+  clamps to `operatingLineDrawCeilingCents` and blocks draws under
+  `covenantDefaultOnLine`).
+- Tests: `LM-02 serviceDueTermLoans honours the persisted ceiling` (positive
+  persisted-limit clamp and negative nominal auto-draw).
+
+## LM-03 — Medium — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#get_credit_status`
+  (D rating computes `availabilityReason: NO_NEW_CREDIT` and a refused decision
+  with `rateBps:null`).
+- Tests: `LM-03 get_credit_status keeps a recorded D rating` (D refusal and
+  B normal decision).
+
+## LM-04 — Medium — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#get_credit_status`
+  (added canonical `recorded` block `{rating, product, amountCents, rateBps,
+  processingLagDays}` and `basis`), `get_lender_status` description updated.
+  Both tools now expose flat effective fields plus `recorded` always and
+  `hypothetical` only under `whatIf`.
+- Tests: `LM-04 get_lender_status and get_credit_status share the what-if wrapper`.
+
+## LM-05 — Medium — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#project_cash_flow`
+  description and `data.coverage` (`included`, `excluded`, `enablingTools:
+  [get_upcoming_obligations, get_financial_report]`). Co-op patronage remains
+  the modelled scheduled-income leg; `receivablesModeled` stays truthful (`false`).
+- Tests: `LM-05 project_cash_flow discloses its coverage`.
+
+## LM-06 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/structures.ts#sell_structure`
+  lien refusal returns `withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER)`;
+  `recordLienRelease` clears the current-year marker (existing); crop-share
+  writer in `lease-engine.ts` (existing).
+- Tests: `LM-06 collateral-sale covenant is live on refusal and cleared by release`
+  (positive marker + covenant breach, negative unpledged sale); existing
+  `tests/unit/engine/covenant-marker-cure.test.ts` also re-ran green.
+- Documentation: `lat.md/finance.md` updated to reflect the additional writer.
+
+## LM-07 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/engine/finance/lending-night.ts#covenantsNight`
+  (separate `overdraftDays` incremented before `applyOverdraftDistress`) and
+  `src/farmbench/engine/credit.ts#applyOverdraftDistress` (reads `overdraftDays`).
+- Tests: `LM-07 overdraft distress uses the overdraft day counter`.
+
+## LM-08 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/engine/observe.ts#buildObservation` publishes
+  `nav: {basis, holdingCents, forcedCents, haircutGapCents}`.
+- Tests: `LM-08 observation exposes both NAV bases` (equals `get_nav_breakdown`).
+
+## LM-09 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#borrow_operating_line`
+  uses `lender_consent:new_debt:<yearIndex>`; stale prior-year consent no
+  longer satisfies the current year's consent branch.
+- Tests: `LM-09 lender consent is year-scoped`.
+- Stale tests updated to the year-stamped key:
+  `tests/unit/entity-readiness/contractors-farm-lender.test.ts` and
+  `tests/unit/engine/covenant-marker-cure.test.ts`.
+
+## LM-10 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/engine/observe-alerts.ts#namedDeadlines`
+  (canonical `term_loan:due:<id>` -> `enablingTool:'repay_term_loan'`; the
+  deadline-horizon consolidation routes `upcomingNamedDeadlines` through the
+  same authority).
+- Tests: `LM-10 loan_due deadline names the repayment action`.
+- Stale test updated: `tests/unit/final-finance-schema-deadlines.test.ts`.
+
+## LM-11 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance.ts#repay_operating_line`
+  description corrected to interest-first; handler reports
+  `interestPortionCents` and `principalPortionCents`.
+- Tests: `LM-11 repay_operating_line reports the interest/principal split`.
+
+## LM-12 — Low — Implemented and verified
+
+- Files/symbols: `src/farmbench/tools/registry/finance-credit.ts#request_credit`
+  validates `collateralId` via `resolveCollateralValueCents` before
+  `recordPendingPledge`, returning `UNKNOWN_COLLATERAL` naming
+  `pledge_collateral`/`record_warehouse_receipt`.
+- Tests: `LM-12 request_credit rejects an unresolved collateralId` (positive
+  rejection without scheduling, negative real machine passes validation).
+
+## Unrelated pre-existing failures observed while running focused tests
+
+- `tests/unit/final-finance-schema-deadlines.test.ts` two prompt-text checks
+  fail because `plan-prompt/*.md` files are absent from this workspace
+  (`ENOENT`), unrelated to finance code.
+- `tests/unit/w2-finance.test.ts` `LE-03` expects `request_credit` OK for an
+  oversized equipment loan; the required 20% down payment exceeds opening cash
+  and returns `INSUFFICIENT_FUNDS` (pre-existing; not caused by these edits).
+- `bun run lat check` reports 279 pre-existing repository-wide errors (broken
+  `@lat` references / long leading paragraphs) none introduced by this change.

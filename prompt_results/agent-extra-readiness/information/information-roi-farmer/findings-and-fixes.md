@@ -247,3 +247,68 @@ so an agent can time the booking instead of burning attempts.
 
 No doc-named helper in scope is fully caller-less. The dead end is the **data**
 a helper writes: `state.stripTrials[].varietyId` has no consumer (H2).
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree. Targeted
+`bun test` files (no full sweeps) and the seed-1 probes named below were run.
+
+| Finding | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| H1 | HIGH | Implemented and verified | `src/farmbench/tools/registry/field-work-resistance.ts` (`sprayThresholdBlock`), `src/farmbench/tools/registry/info-economy.ts` (`scout_field_visit` treatment, `run_strip_trial` crop default, `parseMarketingPlanCrops`), `src/farmbench/tools/registry/field-work.ts` (`scout_field`), `src/farmbench/runner/scripted-day-loop.ts` (failed/empty/mature stand checks). Uses `representativeFieldStand` from `engine/crop-zones.ts`. | `tests/unit/information-roi-fixes.test.ts` (zoned stand paid visit publishes a weed threshold; zoned stand gate clears); re-run of `probes/probe-10-zoned-field-bypass.seed1.ts` shows `scout_field` returns `OK` and `scout_field_visit` stores a `treatment`. |
+| H2 | HIGH | Implemented and verified | `src/farmbench/engine/strip-trials.ts` (`stripTrialVarietyDecision` now accepts low/moderate confidence with a `basis` label and adds `recommendedVarietyForCrop`), `src/farmbench/tools/registry-work-order-planting.ts` (default `plant_field` variety from a completed trial), `src/farmbench/tools/registry/observability.ts` (`get_crop_guide.stripTrialRecommendation`), `src/farmbench/tools/registry/info-economy.ts` (`get_trial_results` schema). | `tests/unit/information-roi-fixes.test.ts` (1-year trial publishes `corn_full_110rm` with `strip_trial_low_confidence`; `recommendedVarietyForCrop` resolves); re-run of `probes/probe-05-strip-trial-decision.seed1.ts` now yields `decisionVarietyId: "corn_full_110rm"` at year 0 for all three durations. |
+| H3 | HIGH | Implemented and verified | `src/farmbench/engine/observe.ts` (sensor row `enablingTool: buy_sensor`, catalogue hints; the unconditional `info` slice was already present in the tree and confirmed), `src/farmbench/engine/profit-opportunities.ts` (`buy_sensor`, `scout_field_visit`, `run_strip_trial` levers; `paid_weather_service` no longer gated on the info-network seam), `src/farmbench/tools/registry/info-value.ts` (trial and forecast pricing). | `tests/unit/information-roi-fixes.test.ts` (info slice, sensor `enablingTool`, 4 info levers, trial+forecast pricing); re-run of `probes/probe-01-orientation-exposures.seed1.ts` shows `observationInfoSlicePresent: true`, sensor row `enablingTool: "buy_sensor"`, and all four info opportunities. |
+| M1 | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`scout_field` persists a pressure-only record, `treatment: null`), `src/farmbench/tools/registry/field-work-resistance.ts` (`sprayThresholdBlock` requires an economic-threshold treatment, prefers the newest treatment over later walks, generic no-product gate accepts any fresh focus), `lat.md/crops.md`. | `tests/unit/information-roi-fixes.test.ts` (free walk writes no treatment and leaves the spray gate `ENABLING_TOOL_REQUIRED` with `enablingTool: scout_field_visit`; fake paid threshold clears the gate); `tests/unit/final-bio-weeds.test.ts` and `tests/unit/final-pest-economy.test.ts` pass. |
+| M2 | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts` (`get_trial_results` explicit `inputSchema` with `trialId`/`fieldId` aliases and description update). | `tests/unit/information-roi-fixes.test.ts` (`get_trial_results` with `fieldId` returns `OK`); re-run of `probes/probe-01-orientation-exposures.seed1.ts` `postGetTrialResults` is `OK` instead of `VALIDATION_ERROR`. |
+| M3 | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/info-value.ts` (`pricing.trials` now quotes `stripTrialCostCents` per field from `STRIP_TRIAL_BASE_FEE_CENTS` / `STRIP_TRIAL_CENTS_PER_ACRE_REPLICATE`; `pricing.forecast` carries `costCents: 0`). | `tests/unit/information-roi-fixes.test.ts`; re-run of `probe-01` shows `pricingTrialFirst` populated (`costCents: 9800` on seed-1 `F-001`). |
+| L1 | LOW | Implemented and verified | `src/farmbench/tools/registry/info-value.ts` (`list_sensors`, `get_strip_trials`, `set_marketing_plan` aliases and dead helpers removed); `tests/unit/tools/registry-inventory.test.ts`, `tests/unit/w3-schema.test.ts`, `tests/unit/tools/information-economy.test.ts` updated to use canonical names. | `probes/probe-06-catalog-and-duplicates.seed1.ts` re-run: `duplicateNames: []`; `tests/unit/information-roi-fixes.test.ts` asserts the three names are absent. |
+| L2 | LOW | Implemented and verified | `src/farmbench/catalog/varieties.ts` (`varietiesForCropFromCatalog` includes `corn_full_110rm` for a `corn_early` trial so two varieties exist). | `tests/unit/information-roi-fixes.test.ts` (`run_strip_trial` on `cropId: 'corn_early'` returns `OK`). |
+| L3 | LOW | Implemented and verified | `src/farmbench/engine/work-windows.ts` (`forecastWorkWindowDays`), `src/farmbench/tools/registry/work-windows.ts` (`manage_work_windows` read accepts optional `days` 1–14 and publishes per-day spray/harvest/outdoor verdicts), `lat.md/weather.md`. | `tests/unit/information-roi-fixes.test.ts` (`manage_work_windows action=read days=3` returns 3 forecast rows). |
+
+### Intentional behavior changes
+
+- A free `scout_field` walk no longer persists an economic-threshold
+  `treatment`; the spray gate requires a fresh paid `scout_field_visit`
+  decision on crops with a published pest profile (M1).
+- A one-year strip trial can now publish a low-confidence winner inside the
+  season; `plant_field` falls back to that winner when no explicit variety is
+  supplied (H2).
+- `list_sensors`, `get_strip_trials` and `set_marketing_plan` are no longer
+  registered tool names (L1). `docs/reference/tools/observe-15.json` and
+  `scripts/checklist-audit.ts` still mention the removed alias and were left
+  untouched per the reference-artifact rule.
+- `manage_work_windows action=read` output gains an optional `forecast` array
+  when `days` is supplied; output without `days` is unchanged.
+
+### Unrelated residual test failures observed
+
+- `tests/unit/tools/information-economy.test.ts > sensor-tightened tMinC keeps a
+  signed p10 below zero`: after repairing the test's `setClock` helper to keep
+  `ticks` consistent with the clock invariant, the day-15 winter forecast has
+  `p90 = -2.7`, so the assertion `p90 >= 0` is season-brittle and pre-existing;
+  it is outside this report's findings.
+- `tests/unit/engine/work-windows.test.ts > plant_field and fertilise_field
+  refuse a closed outdoor window` returns `PRECONDITION_FAILED` instead of
+  `SMOKE_RESTRICTED`; unrelated to the information-ROI changes.
+- `tests/unit/tools/registry-inventory.test.ts > the agent tool set is exactly
+  the canonical union` currently reports six newly-added tools from parallel
+  audit work (`dispose_refused_lot`, `dispose_residue_failed_lot`,
+  `get_bee_spray_status`, `manage_pickup`, `set_yard_containment`,
+  `spread_pen_manure`), and `sell_structure` fails on a clock-invariant
+  validation error; both are outside this report's findings.
+
+### Follow-up regression fix (2026-12-30)
+
+- **Regression:** `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`
+  PWS-10 positive failed because `paid_weather_service` (relevance 26) fell
+  outside the 8-slot observation opportunity slice on an engaged farm once the
+  new information levers and other program levers sorted ahead of it.
+- **Fix:** `src/farmbench/engine/profit-opportunities.ts#opportunityRelevance`
+  now ranks `paid_weather_service` at 33 when an information-network seam
+  exists (26 with cash only), so the paid information lever stays in the
+  bounded slice without changing `MAX_OBSERVED_OPPORTUNITIES`.
+- **Verification:** `bun test tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`
+  → 30 pass / 0 fail; `bun test tests/unit/information-roi-fixes.test.ts`
+  → 8 pass / 0 fail.

@@ -269,3 +269,49 @@ without evidence). **Negative.** A seeded infection already spreads (assert
 - `cull_livestock` uses `liveHeadSaleGateBlock` (`allowImmatureLiveSale: true`), so a
   live immature exit is allowed by design but still honours the disease/quarantine/
   withdrawal/standstill/certificate/deadstock gates.
+
+## Implementation status (cons_impl_05_broilers)
+
+Cross-checked against the current working tree (post-`412ab85`). F-03 and F-09 were
+already implemented before this pass; broiler-specific regression coverage was added.
+New regression suite: `tests/unit/entity-readiness/animals-broiler-consequences.test.ts`
+(23 tests, all passing).
+
+| Finding | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/livestock-husbandry.ts` — `ammoniaPpmForHerd` now reads `speciesDetail.litterConditionPct` for poultry before the predation/manure fallback. `src/farmbench/engine/observe-alerts.ts` (`herdDecisionProjection`) and `src/farmbench/engine/observe-views.ts` (`projectHerdBlocks`, `herdDetailView`) publish `ammoniaPpm` for layer/broiler; `src/farmbench/engine/observe.ts` adds `ammoniaPpm` to `HerdDetailView`. | `animals-broiler-consequences.test.ts` F-01: stale poultry litter (10%) gives ammonia ≥ 25 ppm and appears in `buildObservation`; clean litter (95%) stays < 25 ppm. |
+| F-02 | Medium | **Implemented and verified** | `src/farmbench/engine/state/herd-state.ts` — added `batchFeedKg` / `batchGainKg`; `src/farmbench/engine/livestock-tick.ts` (`finalizeHerdTick`, `advanceHerdForTick`) accumulates feed and liveweight gain; `src/farmbench/engine/livestock-processing.ts` — added `observedBroilerFeedConversion`; all four `meatChickenGrade` callers (`markets.ts`, `animal-care.ts`, `registry-livestock-depth.ts`, `registry-livestock-sales.ts` via stored `processingQuality.feedConversionRatio`) use observed FCR; `src/farmbench/engine/state/storage-state.ts` types the stored value; invariant added in `state/invariants-livestock.ts`. | F-02: a persisted observed FCR 2.3 produces grade `B`, stores it on the lot, and lowers the resale multiplier; 2.7 gives `C`; a well-fed tick yields ~1.8, a phase-mismatched tick ≥ 2.2; live tick persists both accumulators. |
+| F-03 | Medium | **Implemented and verified (already in tree)** | `src/farmbench/tools/registry/animal-care.ts` — `rehome_livestock` calls `liveHeadSaleGateBlock` before `removeHead` (pre-existing fix). | F-03 broiler regression: quarantined flock returns `QUARANTINE_BLOCK` with head and ledger unchanged; clean flock rehomes and removes 10 head. |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/engine/poultry.ts` — `placeChicks` resets `daysSinceBirth` to `0`, `avgWeightKg` to `weightAtAgeKg('broiler', 0)`, and `batchFeedKg`/`batchGainKg` to `0` when `herd.head === 0`; live flocks keep the oldest age and weighted weight. | F-04: emptied herd places at day 0, 0.04 kg, zero FCR accumulators; live flock keeps age 30 and weighted weight. |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-tick.ts` — passes `poultryHpaiDrawEnabled: state.runConfig?.rulesetId === 'realism_v1'`; `lat.md/livestock.md` and `lat.md/livestock-systems.md` updated to the single-ruleset gate. | F-05: `advanceHerdDisease` on the located HPAI seed yields `high_path_ai` only with the flag; the live tick yields HPAI with a `realism_v1` runConfig and not without one. |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-disease.ts` — `herdSharesWaterWith` also couples positive-head herds sharing a `housingId` (in addition to a `paddockId`). | F-06: two live flocks in `HOUSE-1` share water contact; flocks in `HOUSE-1` and `HOUSE-2` do not. |
+| F-07 | Medium | **Implemented and verified** | `src/farmbench/engine/species-husbandry.ts` — `performSpeciesChore` `mortality_pickup` calls `recordCareTask(..., 'dispose', clock)` (stamps the oldest death movement cleared) and filters dead `herd.individuals`. | F-07: pickup records a `dispose` care task, stamps `disposedYearIndex`, removes the dead individual, clears `staleDisposalClock`; a second same-day pickup returns `PRECONDITION_FAILED`. |
+| F-08 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-tick-helpers.ts` — `settleMortality` accepts `overcrowding`, `thermalStress`, `diseaseSeverity` and `ageClass` and forwards them to `dailyMortality`; `src/farmbench/engine/livestock-tick.ts` passes `densityRatio`, `thermalHealthPenalty`, active-disease severity and a growth-stage age class. | F-08: crowding/thermal/disease inputs raise `mortalityHeadLost`; a healthy low-density flock keeps the 0.0002 baseline; the live tick loses more head at 2,500 than 1,200 head under the same seed/weather. |
+| F-09 | Low | **Implemented and verified (already in tree)** | `src/farmbench/engine/livestock-processing.ts` — `withProcessorSlotBooking` returns `{ ok: false, code: PROCESSOR_SLOT_FULL }` and both outlets refuse before head removal (pre-existing fix). | F-09 broiler regression: two 300-head deliveries against a 360-head daily cap make the second call return `NO_DELIVERY_SLOT`/`DELIVERY_REJECTED`. |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/tools/livestock/registry-livestock-followups.ts` — `reportDiseaseFollowup` accepts `sourceAnimal`/`source_animal`/`sourceAnimalCount` for a non-reportable pathogen and seeds `withinHerdPrevalencePct = min(head, sourceAnimal) / head`; reportable pathogens (including HPAI) keep their existing gates. `src/farmbench/tools/livestock/livestock.ts` description updated. | F-10: `report_disease pathogen=enteric sourceAnimal=1` on 300 broilers seeds 0.333% prevalence and spreads on the next `advanceHerdDisease`; `high_path_ai` on a clean herd still returns `PRECONDITION_FAILED`. |
+
+### Intentional behavior changes
+
+- Poultry ammonia now tracks the `species_detail.litterConditionPct` seam rather than
+  only `predation.beddingConditionPct`; a broiler batch with stale litter now reaches
+  the 25 ppm health/mortality band without opting into `manage_predation`.
+- `meatChickenGrade` FCR input now uses the persisted observed feed/gain ratio for
+  broilers, so a phase-mismatched or heat-stunted batch grades `B`/`C` instead of the
+  curve-only `A`.
+- `settleMortality` now receives the live crowding/thermal/disease/age bands, which
+  raises nightly mortality for genuinely crowded, hot or diseased pens (the published
+  `dailyMortality` bands are now authoritative rather than advisory).
+- `report_disease` on a non-reportable pathogen with an explicit `sourceAnimal` count
+  now enters a deterministic seeded infection instead of returning `VALIDATION_ERROR`.
+- Natural poultry HPAI is now gated on `state.runConfig?.rulesetId === 'realism_v1'`
+  (bare starting states without a resolved run config receive no natural HPAI draw).
+
+### Broader-suite observations (not caused by this change)
+
+- `tests/unit/tools/w1b-livestock-tool-fixes.test.ts`: two unrelated failures
+  (`manage_livestock:rationId` missing from the provider schema fallback and
+  `collect unit kg` returning `PARLOR_OVER_CAPACITY`) were present in the shared
+  working tree from concurrent edits and are outside this report's scope.
+- `tests/unit/entity-readiness/animals-layer-hen.test.ts` LH-05 expects the sale
+  price to equal the 150c spent-hen quote but the shared working tree returned 154c;
+  unrelated to the broiler findings.

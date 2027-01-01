@@ -24,6 +24,7 @@ import {
   terminateZoneCover,
   validateZonePlant,
 } from '../../../src/farmbench/engine/crop-zones.ts';
+import { GRADE_DISCOUNTS } from '../../../src/farmbench/engine/grade-discounts.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { soilClassYieldMultiplier } from '../../../src/farmbench/engine/soil-grading.ts';
 
@@ -492,15 +493,15 @@ describe('per-zone PHI and trait gates', () => {
         0,
       ),
     ).toBe(false);
-    expect(() =>
-      harvestZone(zones, {
-        fieldId: 'F-004',
-        zoneId: 'Z-01',
-        day: 280,
-        yearIndex: 0,
-        referencePriceCentsPerUnit: 460,
-      }),
-    ).toThrow(/ZONE_PHI_BLOCKED/);
+    const blocked = harvestZone(zones, {
+      fieldId: 'F-004',
+      zoneId: 'Z-01',
+      day: 280,
+      yearIndex: 0,
+      referencePriceCentsPerUnit: 460,
+    });
+    expect(blocked.lot.grade).toBe('sample');
+    expect(blocked.lot.harvestReport?.phiViolated).toBe(true);
     const ok = harvestZone(zones, {
       fieldId: 'F-004',
       zoneId: 'Z-02',
@@ -509,6 +510,7 @@ describe('per-zone PHI and trait gates', () => {
       referencePriceCentsPerUnit: 460,
     });
     expect(ok.lot.zoneId).toBe('Z-02');
+    expect(ok.lot.harvestReport?.phiViolated).not.toBe(true);
   });
 
   test('trait x chemistry mismatch is zone-scoped', () => {
@@ -575,3 +577,48 @@ expectTypeOf(rotationPenaltyForZone).not.toBeAny();
 expectTypeOf(stripGuideText).not.toBeAny();
 expectTypeOf(terminateZoneCover).not.toBeAny();
 expectTypeOf(validateZonePlant).not.toBeAny();
+
+describe('zone harvest uses the canonical grade haircut', () => {
+  test('a high-moisture zone lot is docked at the published 12% rate', () => {
+    let { zones } = buildStripField({
+      fieldId: 'F-ZONE-DOCK',
+      fieldAcres: 80,
+      strips: [{ acres: 40 }, { acres: 40 }],
+    });
+    zones = plantZone(zones, {
+      fieldId: 'F-ZONE-DOCK',
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 121,
+      yearIndex: 0,
+      zoneAcres: 40,
+      soilTempC: 12,
+      catalogMaxYield: 220,
+    });
+    for (let day = 1; day <= 120; day += 1) {
+      const dayOfYear = (day % 365) + 1;
+      zones = zones.map((zone) =>
+        advanceZoneTick(zone, {
+          day: dayOfYear,
+          yearIndex: 0,
+          phase: 'night',
+          tMinC: 18,
+          tMaxC: 28,
+        }),
+      );
+    }
+    const { lot } = harvestZone(zones, {
+      fieldId: 'F-ZONE-DOCK',
+      zoneId: 'Z-01',
+      day: 280,
+      yearIndex: 0,
+      referencePriceCentsPerUnit: 460,
+      moisturePct: 19,
+      valueFactor: 1,
+    });
+    expect(lot.grade).toBe('high moisture');
+    expect(Math.round(lot.valueCents / Math.max(1, lot.quantity))).toBe(
+      Math.round(460 * (1 - GRADE_DISCOUNTS['high moisture'])),
+    );
+  });
+});

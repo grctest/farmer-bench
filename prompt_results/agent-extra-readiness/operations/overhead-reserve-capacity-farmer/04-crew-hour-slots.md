@@ -53,3 +53,6 @@ minus bound operators) — see finding F1. Today the agent must diff
 
 `source-verified`, `runtime-probed` (`probe-01`, `probe-02`), `test-verified`
 (`p2-capacity-night-controls.test.ts`, capacity filter, 5/5 pass).
+## Post-fix (2026-12-31)
+
+Resolved: `get_action_capacity` now nets `boundOperators` into `schedulableCrew`/`schedulableBindableCrew`, publishes `truckSlots`/`truckSlotsBound`/`truckSlotsFree` and `dispatchSlots`, and distinguishes `phaseCrewHours` from `availableCrewHours`; `schedulableCrewSlots` now matches dispatch. See [README.md](README.md) and [findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-fix-verification-2026-12-31).

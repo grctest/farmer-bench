@@ -120,3 +120,31 @@ Raw outputs are stored alongside the scripts as `.out` files.
 - lat.md references unresolved: 0.
 - Runtime probes: 2 scripts (seed `cch-audit-01`); 0 full-year runs.
 - Findings: 9 (1 High, 4 Medium, 4 Low); 5 of them reproduce in the probes (CH-01, CH-02, CH-03, CH-04, CH-05).
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run from the repository root on the fixed tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | PASS — 51 tests, 143 expect() calls (includes the new CH-01…CH-09 regression tests) |
+| `bun test tests/unit/entity-readiness/contractors-harvest-gates.test.ts` | PASS — 6 tests, 22 expect() calls |
+| `bun prompt_results/entity-readiness/contractors/custom-combine-harvest/probes/probe-booked-vs-immediate.ts` | PASS — immediate and booked both `7288` bu; untrafficable booked deferred (`bookedStandAfter: "mature"`, `bookedCashDelta: 0`); full bin immediate `BIN_FULL` (`immediateCashDelta: 0`) and booked deferred (`binFullNotices: 1`) |
+| `bun prompt_results/entity-readiness/contractors/custom-combine-harvest/probes/probe-cch-audit.seed-cch-audit-01.ts` | PASS — observation week 0 `45.45% / 12 / 3500` equals `get_machinery_status` and both `get_shared_market` blocks; booking/cancel cycle unchanged |
+| `bunx biome check --write <13 touched files>` | PASS — 6 files reformatted, 0 errors (13 pre-existing warnings in unchanged code paths) |
+| `lat check` | Not completed — exceeded ~40s on this limited machine; `lat.md` was not modified by this work |
+
+### New/updated regression tests
+
+- `CH-01 booked harvest defers on an untrafficable field with no charge`
+- `CH-01 booked harvest defers outside a dated harvest window`
+- `CH-02 booked and immediate contractor harvests price identical combine loss`
+- `CH-05 a full grain bin blocks both immediate and booked contractor harvests`
+- `CH-06 booked harvest persists a completed work order`
+- `CH-03 observation booking quote uses the booking year`
+- `CH-03 observation quote strip matches get_contractor_market`
+- `CH-04 get_shared_market blocks agree on the same week`
+- `CH-07 observation falls back to the run weather seed`
+- `CH-08 CONTRACTOR_SERVICES delegates to CONTRACTOR_SERVICE_IDS`
+- `CH-09 the ninth week is outside the eight-week booking horizon`
+- `tests/unit/entity-readiness/contractors-harvest-gates.test.ts`: non-trafficable field now expects the shared `FIELD_NOT_TRAFFICABLE` refusal code.

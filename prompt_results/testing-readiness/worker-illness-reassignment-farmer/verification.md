@@ -98,3 +98,42 @@ orders count 1
 - lat.md references unresolved: 0
 - Runtime probes documented: 4 (`probe_final`, `probe2`, `probe_sched`, `probe4`); no provider/season run
 
+## Post-implementation verification (2026-12-31)
+
+Commands were run from `/workspace/farmer-bench` against the current tree after the F1–F3 changes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/workers-foreman.test.ts -t "illness blocks an assignment but another qualified hand can take it"` | Pre-fix baseline: fail at setup (`CATALOG_REQUIRED`). |
+| `bun test tests/unit/entity-readiness/workers-foreman.test.ts -t "ill workers can be replaced on queued work"` | Pass: 2 tests, 16 assertions, including F2 same-operator refusal and F1 illness guidance. |
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts -t "FW-illness temporary worker absences"` | Pass: 2 tests, 9 assertions. |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | Pass: 16 tests, 227 assertions; all notice-to-tool references resolve. |
+| `bun test tests/owner-labour.test.ts -t "a hire without catalog wage bands is refused with CATALOG_REQUIRED"` | Pass: 1 test, 3 assertions. |
+| `bun /tmp/probe_worker_illness_farmer.ts` | Pass: illness refusal returns `OPERATOR_EXHAUSTED` with reassignment reason and `enablingTool: delegate_work_order`; same-operator refusal returns the same; healthy reassignment returns `OK` with one order; `rest_worker` preserves illness; `noticeEnablingTool('WORKER_ILLNESS')` returns `delegate_work_order`. |
+| `bunx biome check src/farmbench/engine/delegation.ts src/farmbench/tools/registry/delegation.ts src/farmbench/engine/observe-alerts.ts tests/unit/entity-readiness/workers-foreman.test.ts` | Exit 0. Four pre-existing `noShadow` warnings remain elsewhere in `observe-alerts.ts`; no error in changed lines. |
+| `bun test tests/unit/entity-readiness/workers-foreman.test.ts` | 19 pass, 6 fail. The six failures are outside F1–F3 and cover records filing, autonomy review, withholding, build qualification, and manager-exhaustion policy; they are not in the illness/reassignment path. |
+| `bun test tests/unit/entity-readiness/workers-equipment-operator.test.ts` | 17 pass, 8 fail. The failures are outside F1–F3 (no-show/progress and qualification seams); the exhaustion-guidance tests pass. |
+
+### Fresh probe output
+
+```text
+ill refusal OPERATOR_EXHAUSTED {"orderId":"WO-ILL","workerId":"W-F1","managerId":"W-owner","reason":"worker is ill; reassign the order to another qualified worker","enablingTool":"delegate_work_order"}
+same-operator refusal OPERATOR_EXHAUSTED {"orderId":"WO-ILL","workerId":"W-F1","managerId":"W-owner","reason":"worker is ill; reassign the order to another qualified worker","enablingTool":"delegate_work_order"}
+healthy reassignment OK W-H 1
+rest leaves illness {"daysRemaining":3}
+WORKER_ILLNESS enabling tool delegate_work_order
+```
+
+The F1–F3 implementation is complete. No `lat.md` file was changed, so `lat check` was not required.
+
+### Re-verification on the current tree
+
+| Command | Result |
+|---|---|
+| `bun /tmp/probe_worker_illness_farmer.ts` | Pass (same output as above). |
+| `bun /tmp/probe_illness_fix.ts` | Pass: Night onset `daysRemaining: 2`, illness refusal with reassignment guidance, same-operator ill refusal, same-operator healthy `OK`, healthy delegation, `WORKER_ILLNESS` -> `delegate_work_order`, `rest_worker` preserves illness, invariants OK. |
+| `bun test tests/unit/entity-readiness/workers-foreman.test.ts -t "ill workers can be replaced on queued work"` | 2 pass / 0 fail (16 assertions). |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | 16 pass / 0 fail (227 assertions). |
+| `bun test tests/unit/entity-readiness/workers-field-worker.test.ts` | 25 pass / 0 fail. |
+
+

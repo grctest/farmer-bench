@@ -268,6 +268,15 @@ describe('implementation gaps: wiring, chains and stewardship', () => {
     expect(report.horizonDays).toBe(1_095);
     expect(report.navDeltaCents).toBe(40);
     expect(report.welfareScore).toBeGreaterThanOrEqual(0);
+    expect(report.debtCents).toBe(run.state.finance.debtCents);
+    expect(report.deferredUpkeepPoints).toBe(0);
+    expect(report.deferredUpkeepDebtCents).toBe(0);
+    expect(Array.isArray(report.activeLeases)).toBe(true);
+    expect(Array.isArray(report.certifications)).toBe(true);
+    expect(report.storedInventoryValueCents).toBe(
+      run.state.inventory.reduce((total, lot) => total + lot.valueCents, 0),
+    );
+    expect(report.perennialBlockCount).toBe(0);
   });
 
   test('canonical driver set includes the new six and cash_out runs', async () => {

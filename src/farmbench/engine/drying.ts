@@ -9,17 +9,22 @@ import {
   cropQualityRefusal,
   donAdjustedMycotoxinRisk,
   grainGradeAfterDrying,
+  grainGradeAfterReconditioning,
   grainMoistureBandsForCrop,
-  isOilseedWeightLot,
-  oilseedLbPerBushel,
+  grainWeightLbPerBushel,
+  isGrainWeightLot,
+  maltingClaimForLot,
 } from './crop-quality.ts';
-import { gradeDiscountTableCents } from './elevator.ts';
-import { lotBinTemperatureC, PROVISIONAL_GRAIN_TEMPERATURE_C } from './food-safety.ts';
-import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
+import { binGradeAfterMixing, gradeDiscountTableRate } from './elevator.ts';
+import { flowerLotMassPathRefusal } from './flower-enterprise.ts';
+import {
+  lotBinTemperatureC,
+  PROVISIONAL_GRAIN_TEMPERATURE_C,
+} from './food-safety.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
+import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
 import type {
   FarmState,
   InventoryLotState,
@@ -396,16 +401,25 @@ export const MAX_DRYER_BUSHELS_PER_CALL =
  */
 export const DRYER_FUEL_GALLONS_PER_BU_PER_POINT = dryingFuelGalPerBuPerPoint();
 
-/** Calculates the cost of drying grain from its current moisture level. */
+/**
+ * Calculates the cost of drying grain.
+ * Purpose: the catalog rate is published per bushel per moisture point, so the
+ * fee must scale with the points actually removed. Owner: drying; Sync:
+ * `estimateDrying` passes the points it removes.
+ */
 export function dryingCostCents(
   wetBushels: number,
   rateCentsPerBu: number,
+  moisturePointsRemoved: number,
 ): number {
   if (!Number.isFinite(wetBushels) || wetBushels < 0) {
     throw new RangeError('wet bushels must be finite and non-negative');
   }
   assertDryingRate(rateCentsPerBu);
-  const cost = Math.round(wetBushels * rateCentsPerBu);
+  if (!Number.isFinite(moisturePointsRemoved) || moisturePointsRemoved < 0) {
+    throw new RangeError('moisture points must be finite and non-negative');
+  }
+  const cost = Math.round(wetBushels * rateCentsPerBu * moisturePointsRemoved);
   if (!Number.isSafeInteger(cost)) {
     throw new RangeError('drying cost exceeds safe cents');
   }
@@ -568,7 +582,7 @@ export function estimateDrying(
     initialMoisturePct: moisturePct,
     targetMoisturePct: needsDrying ? targetMoisturePct : moisturePct,
     dryingCostCents: needsDrying
-      ? dryingCostCents(quantityBu, rateCentsPerBu)
+      ? dryingCostCents(quantityBu, rateCentsPerBu, moisturePointsRemoved)
       : 0,
     dryingHours,
     fuelGallons,
@@ -610,19 +624,16 @@ export function lotIsStagedOutdoor(
   );
   if (structure === undefined) return true;
   if (structure.capacityUnit === lot.unit) return false;
-  return !(isOilseedWeightLot(lot) && structure.capacityUnit === 'bu');
+  return !(isGrainWeightLot(lot) && structure.capacityUnit === 'bu');
 }
 
 /** True when the lot is a grain or oilseed pile eligible for outdoor staging. */
 export function isStagedGrainLot(
-  lot: Pick<
-    InventoryLotState,
-    'unit' | 'productId' | 'storageQuality'
-  >,
+  lot: Pick<InventoryLotState, 'unit' | 'productId' | 'storageQuality'>,
 ): boolean {
   return (
     lot.unit === 'bu' ||
-    isOilseedWeightLot(lot) ||
+    isGrainWeightLot(lot) ||
     lot.storageQuality?.handlingClass === 'grain' ||
     lot.storageQuality?.handlingClass === 'oilseed'
   );
@@ -662,10 +673,7 @@ export function openAirWeatherMultiplier(
   const uplift =
     rain * OPEN_AIR_RAIN_LOSS_UPLIFT_PER_MM +
     Math.max(0, humidity - 70) * OPEN_AIR_HUMIDITY_LOSS_UPLIFT_PER_PCT;
-  return Math.min(
-    OPEN_AIR_WEATHER_MULTIPLIER_CAP,
-    1 + Math.max(0, uplift),
-  );
+  return Math.min(OPEN_AIR_WEATHER_MULTIPLIER_CAP, 1 + Math.max(0, uplift));
 }
 
 /** Rejects T4 spoilage multiplier inputs (bounded, presence-safe). */
@@ -802,9 +810,7 @@ export interface GrainNightShrinkInput {
  * day. Owner: drying; Sync: each Night settles at most one day of accumulation,
  * and a lot that only just turned wet is charged the hours it has actually held.
  */
-function wetBinNightHours(lot: {
-  readonly wetHoldingHours?: number;
-}): number {
+function wetBinNightHours(lot: { readonly wetHoldingHours?: number }): number {
   const hours = lot.wetHoldingHours;
   if (typeof hours !== 'number' || !Number.isFinite(hours)) return 1;
   return Math.min(24, Math.max(1, hours));
@@ -880,9 +886,7 @@ function grainNightShrinkLossBase(input: GrainNightShrinkInput): {
   }
   if (input.prepMultiplier >= BIN_PREP_MULTIPLIER_UNPREPPED) {
     const exactNeglected =
-      input.lot.quantity *
-      (1 - (1 - 0.001)) *
-      input.prepMultiplier;
+      input.lot.quantity * (1 - (1 - 0.001)) * input.prepMultiplier;
     return {
       loss: exactNeglected + mixingLoss,
       mixingShare,
@@ -908,10 +912,10 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
   readonly remainderBu: number;
   readonly wetHoursPriced?: number;
 } {
-  // Pounds-denominated oilseed lots use the same one canonical curve on their
-  // bushel-equivalent quantity, then the loss is converted back to pounds.
-  const lbPerBu = isOilseedWeightLot(input.lot)
-    ? oilseedLbPerBushel(input.lot.productId)
+  // Pounds-denominated grain/oilseed lots use the same one canonical curve on
+  // their bushel-equivalent quantity, then the loss is converted back to pounds.
+  const lbPerBu = isGrainWeightLot(input.lot)
+    ? grainWeightLbPerBushel(input.lot.productId)
     : undefined;
   if (lbPerBu !== undefined) {
     const normalized = grainNightShrinkLoss({
@@ -962,8 +966,8 @@ export function grainNightShrinkLoss(input: GrainNightShrinkInput): {
 function gradeValueRetention(grade: string | null | undefined): number {
   const discount =
     typeof grade === 'string'
-      ? gradeDiscountTableCents(grade)
-      : gradeDiscountTableCents('');
+      ? gradeDiscountTableRate(grade)
+      : gradeDiscountTableRate('');
   return 1 - discount;
 }
 
@@ -1001,7 +1005,7 @@ export function dryGrainLot(
   // Ornamental bunches are not wet grain. Purpose: refuse them with the
   // shared bushel-only code instead of drying a count as if it were a bushel.
   // Owner: drying. Sync: uses market-sale-paths' canonical block and code.
-  const ornamental = bushelOnlyLotBlock(lot);
+  const ornamental = flowerLotMassPathRefusal(lot, 'dryGrainLot');
   if (ornamental !== null) {
     throw new ToolInputError(`${ornamental.code}: ${ornamental.reason}`);
   }
@@ -1067,11 +1071,12 @@ export function dryGrainLot(
     quantity: quantityBu,
     moisturePct: estimate.targetMoisturePct,
     valueCents: Math.round(pricePerBu * quantityBu),
-    grade: grainGradeAfterDrying(
+    grade: grainGradeAfterReconditioning(
       lot.grade,
       estimate.targetMoisturePct,
-      lot.productId === 'sorghum'
-        ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
+      grainMoistureBandsForCrop(lot.productId).safeMaxPct,
+      estimate.moisturePointsRemoved > 0
+        ? lot.storageQuality?.gradeAtStorageEntry
         : undefined,
     ),
     ...clearedStorageLoss,
@@ -1607,18 +1612,27 @@ export function effectiveGradeForLot(
     | 'donRiskPct'
   > &
     Partial<Parameters<typeof lotBinTemperatureC>[0]> & {
+      readonly unit?: string | null;
       readonly bruisePct?: number | null;
       readonly germinationPct?: number | null;
+      readonly proteinPct?: number | null;
+      readonly fusariumRejected?: boolean;
+      readonly harvestReport?: {
+        readonly proteinPct?: number | null;
+        readonly germinationPct?: number | null;
+        readonly cumulativeDailyQuality?: number | null;
+      } | null;
       readonly refusalReason?: string | null;
       readonly chillingPct?: number | null;
       readonly coStoredMateRiskIndexes?: readonly number[];
       readonly storageQuality?: {
         readonly handlingClass?: string;
         readonly chillingPct?: number;
+        readonly gradeAtStorageEntry?: string | null;
       } | null;
     },
 ): string {
-  const grade =
+  let grade =
     typeof lot.grade === 'string' && lot.grade.length > 0
       ? lot.grade
       : 'US No. 1';
@@ -1626,6 +1640,33 @@ export function effectiveGradeForLot(
   // before the bin-air risk readout; a caller grade label cannot clear them.
   if (typeof lot.refusalReason === 'string' && lot.refusalReason.length > 0) {
     return 'sample';
+  }
+  // One malting claim for every outlet: a lot dried to spec regains `malting`
+  // from its persisted protein/moisture/germination truth, and a malting lot
+  // whose persisted grain facts fell below spec caps to `feed`. A lot that
+  // aged out of malting in storage is not restored.
+  if (lot.productId === 'barley') {
+    const claim = maltingClaimForLot({
+      proteinPct: lot.proteinPct ?? lot.harvestReport?.proteinPct,
+      moisturePct: lot.moisturePct,
+      germinationPct: lot.germinationPct ?? lot.harvestReport?.germinationPct,
+      donRiskPct: lot.donRiskPct,
+      fusariumRejected: lot.fusariumRejected,
+      cumulativeQuality: lot.harvestReport?.cumulativeDailyQuality,
+    });
+    const agedOutOfMalting =
+      lot.storageQuality?.gradeAtStorageEntry === 'malting' && grade === 'feed';
+    if (!claim.missingSpec) {
+      if (
+        claim.accepted &&
+        !agedOutOfMalting &&
+        (grade === 'feed' || grade === 'malting')
+      ) {
+        grade = 'malting';
+      } else if (!claim.accepted && grade === 'malting') {
+        grade = 'feed';
+      }
+    }
   }
   const cropRefusal = cropQualityRefusal({
     cropId: lot.productId,
@@ -1679,7 +1720,24 @@ export function effectiveGradeForLot(
     return 'chilled';
   }
   const ownRisk = ownMycotoxinRiskIndexForCoStorage(lot);
-  if (ownRisk === null) return grade;
+  if (ownRisk === null) {
+    // Fail closed: a bushel lot with no recorded moisture but a wet-holding
+    // or field-DON signal cannot prove it is clean, so every outlet caps it
+    // at sample exactly like `settlementGradeCapForLot`'s fail-closed branch.
+    const bushelLot = lot.unit === undefined || lot.unit === 'bu';
+    const missingMoistureWet =
+      bushelLot &&
+      typeof lot.moisturePct !== 'number' &&
+      ((lot.wetHoldingHours ?? 0) > 0 || (lot.donRiskPct ?? 0) > 0);
+    if (missingMoistureWet) {
+      const persistedDiscount =
+        GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+      const sampleDiscount =
+        GRADE_DISCOUNTS['sample'] ?? DEFAULT_GRADE_DISCOUNT;
+      return sampleDiscount > persistedDiscount ? 'sample' : grade;
+    }
+    return grade;
+  }
   // F-C4: a heating wet mate transfers a bounded share of its risk to clean
   // lots in the same bin; isolation removes the mates and the uplift with it.
   const risk = coStoredMycotoxinRisk(
@@ -1690,10 +1748,76 @@ export function effectiveGradeForLot(
   // A sample-grade cap must never upgrade a worse persisted grade (e.g. a
   // smoke-damaged lot), so the effective grade only downgrades to sample when
   // the sample haircut is at least the persisted grade's.
-  const persistedDiscount =
-    GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
+  const persistedDiscount = GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
   const sampleDiscount = GRADE_DISCOUNTS['sample'] ?? DEFAULT_GRADE_DISCOUNT;
   return sampleDiscount >= persistedDiscount ? 'sample' : grade;
+}
+
+/** Minimal state slice needed to resolve a lot's bin-mixing provenance. */
+export interface SettlementGradeState {
+  readonly inventory: readonly {
+    readonly id: string;
+    readonly moisturePct?: number | null;
+    readonly storageStructureId?: string | null;
+    readonly originStructureId?: string | null;
+  }[];
+}
+
+/**
+ * Co-storage moisture spread for one lot. Purpose: lots sharing a receiving
+ * structure across a moisture spread rot together, so every outlet must read
+ * the same spread instead of the elevator re-deriving it alone. Owner: drying;
+ * sync: matches `originStructureId ?? storageStructureId` provenance.
+ */
+export function binMoistureSpreadPts(
+  state: SettlementGradeState,
+  lot: { readonly id: string; readonly moisturePct?: number | null } & {
+    readonly storageStructureId?: string | null;
+    readonly originStructureId?: string | null;
+  },
+): number {
+  const provenanceStructureId = lot.originStructureId ?? lot.storageStructureId;
+  if (
+    provenanceStructureId === undefined ||
+    provenanceStructureId === null ||
+    typeof lot.moisturePct !== 'number'
+  ) {
+    return 0;
+  }
+  let spread = 0;
+  for (const mate of state.inventory) {
+    if (mate.id === lot.id) continue;
+    const mateOrigin = mate.originStructureId ?? mate.storageStructureId;
+    if (
+      mateOrigin !== provenanceStructureId ||
+      typeof mate.moisturePct !== 'number'
+    ) {
+      continue;
+    }
+    spread = Math.max(spread, Math.abs(lot.moisturePct - mate.moisturePct));
+  }
+  return Math.round(spread * 10) / 10;
+}
+
+/**
+ * The one settlement-grade authority shared by spot, direct, elevator and
+ * limit-order quotes. Purpose: the same persisted lot grades identically at
+ * every outlet before channel-specific docks, so co-storage bin mixing cannot
+ * be arbitraged by picking a lower-dock outlet. Owner: drying; sync: layered
+ * on `effectiveGradeForLot` (fail-closed cap + mycotoxin/refusal gates).
+ */
+export function settlementGradeForLot(
+  state: SettlementGradeState,
+  lot: Parameters<typeof effectiveGradeForLot>[0] & {
+    readonly id: string;
+    readonly storageStructureId?: string | null;
+    readonly originStructureId?: string | null;
+  },
+): string {
+  return binGradeAfterMixing(
+    effectiveGradeForLot(lot),
+    binMoistureSpreadPts(state, lot),
+  );
 }
 
 /**
@@ -2110,19 +2234,19 @@ export function grainStorageRiskReadout(
           ...(context.relativeHumidityPct === undefined
             ? {}
             : { relativeHumidityPct: context.relativeHumidityPct }),
-          lossCarryBu:
-            context.lossCarryBu ?? lot.storageLossRemainderBu ?? 0,
+          lossCarryBu: context.lossCarryBu ?? lot.storageLossRemainderBu ?? 0,
         });
   const nextDayLoss = nextDayShrink?.loss ?? 0;
   const nextDaySpoilagePct =
-    lot.quantity > 0
-      ? Math.round((nextDayLoss / lot.quantity) * 1000) / 10
-      : 0;
+    lot.quantity > 0 ? Math.round((nextDayLoss / lot.quantity) * 1000) / 10 : 0;
   const nextNightExposureBu = stagedOutdoor ? nextDayLoss : 0;
   const nextNightExposurePct =
     lot.quantity > 0
       ? Math.round((nextNightExposureBu / lot.quantity) * 1000) / 10
       : 0;
+  const safeCeilingPct =
+    dryingGateForCrop(lot.productId ?? lot.storageQuality?.cropId ?? '')
+      ?.safeMaxPct ?? 15;
   const status =
     moisturePct === null
       ? 'unknown'
@@ -2130,7 +2254,7 @@ export function grainStorageRiskReadout(
         ? 'heating'
         : limit !== null && hours >= limit
           ? 'wet_limit_exceeded'
-          : limit !== null || moisturePct > 15
+          : limit !== null || moisturePct > safeCeilingPct
             ? 'wet_holding'
             : 'dry_safe';
   const stampedHeatShare =
@@ -2139,7 +2263,9 @@ export function grainStorageRiskReadout(
     lot.heatDamageShare > 0
       ? Math.max(0, Math.min(1, lot.heatDamageShare))
       : undefined;
-  const isDryBean = lot.productId === 'dry_bean';
+  const hasCropDryingCeiling =
+    lot.productId !== undefined &&
+    Object.hasOwn(CROP_MAX_DRYING_AIR_TEMP_C, lot.productId);
   return {
     lotId: lot.id,
     moisturePct,
@@ -2183,7 +2309,11 @@ export function grainStorageRiskReadout(
     ...(stampedHeatShare === undefined
       ? {}
       : { heatDamageShare: stampedHeatShare }),
-    ...(isDryBean ? { maxDryingAirTempC: DRY_BEAN_MAX_DRYING_AIR_TEMP_C } : {}),
+    ...(hasCropDryingCeiling && lot.productId !== undefined
+      ? {
+          maxDryingAirTempC: maxDryingAirTempCForCrop(lot.productId),
+        }
+      : {}),
     status,
   };
 }
@@ -2301,13 +2431,32 @@ export const MAX_DRYING_AIR_TEMP_C = 60;
 export const DRY_BEAN_MAX_DRYING_AIR_TEMP_C = 35;
 
 /**
+ * Malting-barley drying-air ceiling. Purpose: the engine, not the caller, owns
+ * the enforced heat-damage onset for malting barley; the published handling
+ * note caps drying air at 43 C, above which germination energy is lost and the
+ * lot cannot hold its malting claim. Owner: drying; Sync: the barley handling
+ * note in `grain-handling.json` ("maximum drying-air temperature 43 C").
+ */
+export const BARLEY_MAX_DRYING_AIR_TEMP_C = 43;
+
+/**
+ * Per-crop drying-air ceilings. Purpose: one published table so the ceiling a
+ * planning readout reports and the heat damage every batch prices cannot drift
+ * apart. Owner: drying; Sync: dry beans split at 35 C, malting barley loses
+ * germination above 43 C, the generic dryer ceiling above stays 60 C.
+ */
+export const CROP_MAX_DRYING_AIR_TEMP_C: Readonly<Record<string, number>> = {
+  dry_bean: DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
+  barley: BARLEY_MAX_DRYING_AIR_TEMP_C,
+};
+
+/**
  * Effective drying-air ceiling for a crop id. Dry beans resolve to the 35 C
- * bean ceiling; every other crop resolves to the generic 60 C dryer ceiling.
+ * bean ceiling, barley to the 43 C malting ceiling, and every other crop to
+ * the generic 60 C dryer ceiling.
  */
 export function maxDryingAirTempCForCrop(cropId: string): number {
-  return cropId === 'dry_bean'
-    ? DRY_BEAN_MAX_DRYING_AIR_TEMP_C
-    : MAX_DRYING_AIR_TEMP_C;
+  return CROP_MAX_DRYING_AIR_TEMP_C[cropId] ?? MAX_DRYING_AIR_TEMP_C;
 }
 
 /**
@@ -2651,26 +2800,25 @@ function aerationFanServiced(state: FarmState): boolean {
   return (dryer.capacityBuPerHour ?? 0) > 0;
 }
 
-/** In-service bushel storage structure gate for an aerated lot. */
+/**
+ * In-service bushel storage structure gate for an aerated lot.
+ * Purpose: aeration is a bin operation; a lot with no bin link (staged in the
+ * open) must first be stored, so the gate accepts only the lot's own in-service
+ * bushel structure. Owner: drying; Sync: `store_grain` materializes the link.
+ */
 function aerationStorageServiced(
   state: FarmState,
   lot: InventoryLotState,
 ): boolean {
   const linked = lot.storageStructureId;
-  if (linked !== undefined && linked.length > 0) {
-    const structure = state.structures.find(
-      (candidate) => candidate.id === linked,
-    );
-    return (
-      structure !== undefined &&
-      structure.capacityUnit === 'bu' &&
-      structure.condition > STRUCTURE_FAILED_CONDITION_PCT
-    );
-  }
-  return state.structures.some(
-    (candidate) =>
-      candidate.capacityUnit === 'bu' &&
-      candidate.condition > STRUCTURE_FAILED_CONDITION_PCT,
+  if (linked === undefined || linked.length === 0) return false;
+  const structure = state.structures.find(
+    (candidate) => candidate.id === linked,
+  );
+  return (
+    structure !== undefined &&
+    structure.capacityUnit === 'bu' &&
+    structure.condition > STRUCTURE_FAILED_CONDITION_PCT
   );
 }
 
@@ -2722,7 +2870,7 @@ export function aerateGrainLot(
   if (lot === undefined || typeof lot.moisturePct !== 'number') {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  const ornamental = bushelOnlyLotBlock(lot);
+  const ornamental = flowerLotMassPathRefusal(lot, 'aerateGrainLot');
   if (ornamental !== null) {
     return { ok: false, code: ornamental.code };
   }
@@ -2856,13 +3004,13 @@ export function aerateGrainLot(
       { accountId: 'utilities', direction: 'debit', amountCents: fanCostCents },
       { accountId: 'cash', direction: 'credit', amountCents: fanCostCents },
     ],
+    undefined,
+    lot.fieldId,
   );
   const aeratedGrade = grainGradeAfterDrying(
     lot.grade,
     moisturePct,
-    lot.productId === 'sorghum'
-      ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
-      : undefined,
+    grainMoistureBandsForCrop(lot.productId).safeMaxPct,
   );
   const quantity =
     moisturePct < lot.moisturePct && lot.moisturePct < 100

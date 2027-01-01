@@ -151,3 +151,31 @@ Runtime probe: `get_crop_guide({ crop: 'winter_wheat' })` → `VALIDATION_ERROR`
 ### F-12 — Sowing on the optimal date is gated by lay-up and work-window rejects
 
 Runtime probe on Sep 1: `configure_machine` → `MACHINE_LAID_UP` (planter attachment still laid up for year 0), and `plant_field` → `LIGHTNING_WINDOW` (day 185) → `SMOKE_RESTRICTED` (day 186) → `LIMIT_REACHED` on the third identical call. After `unlay_machine` and a day wait the plant was accepted. **Fix:** do not lay up the seeding attachment until after the fall planting window, or surface the combined gate in `get_field_status` so the one optimal date is not missed.
+
+---
+
+## Implementation status
+
+All findings were implemented on 2026-12-30. Targeted test evidence is from
+`bun test tests/unit/engine/sunlight-day-length-readiness.test.ts` (8/8 pass) and
+the pinned `tests/unit/engine/enh-weather-calibration.test.ts` S-01 timing test
+(updated to assert autumn short-day slowdown, pass).
+
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | Critical | **Implemented and verified** | `catalog/data/crops/barley.json` (`gdd.photoperiod_response: "long_day"`), `catalog/schemas.ts` (`gdd.photoperiod_response`), `phenology.ts` (`CropStand.photoperiodResponseClass`), `agronomy.ts#photoperiodResponseClassForStand`, `crop-completion.ts`, `crop-zone-commit.ts`, `crop-zones.ts#plantZone`. Spring barley is now a light-sensitive long-day crop that matures in-year and can be harvested in its Jul 5–Aug 10 window; winter wheat remains the honest 730-day crop advertised by `get_crop_guide`. | `sunlight-day-length-readiness.test.ts` "F-01 long-day spring barley can mature and be harvested in-year" (matures day 104 < harvest window day 127). |
+| F-02 | Critical | **Implemented and verified** | `weather.ts#clearSkySolarMj` (Jan-day conversion + solstice cosine), `agronomy.ts#quarterlyCropGdd`, `crop-zones.ts#advanceZoneTick`, `observe-views.ts` (`daylightHoursForRunDay`). | `sunlight-day-length-readiness.test.ts` "F-02 day length and solar are phased to the crop-year calendar"; `tests/unit/core/calendar.test.ts` passes. |
+| F-03 | High | **Implemented and verified** | `agronomy.ts#createAgronomySystem` (passes solar for every stand), `agronomy.ts#quarterlyCropGdd`, `crop-zones.ts#advanceZoneTick`/`advanceAllZones` (`solarMj` input), `chill-photoperiod.ts#SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS`. | `sunlight-day-length-readiness.test.ts` "F-03 solar scaling reaches day-neutral whole-field and zoned stands". |
+| F-04 | High | **Implemented and verified** | `crop-zones.ts#advanceZoneTick` (`allowCeiling: true` for long-day photoperiod). | `sunlight-day-length-readiness.test.ts` "F-04 zoned long-day stands can be accelerated above thermal GDD". |
+| F-05 | High | **Implemented and verified** | `observe-views.ts` (`fields[].dayLengthHours` now `daylightHoursForRunDay`), `scheduler/capacity.ts` (already `daylightHoursForRunDay`). | `sunlight-day-length-readiness.test.ts` "F-06 orientation tools..." (single calendar value). |
+| F-06 | Medium | **Implemented and verified** | `observability.ts#getFieldStatus` (`latitudeDeg`, `dayLengthHours`, `solarMjToday`, `gddCurve`, `responseClass`, `vernalizationHours`, `vernalizationFraction`, `photoperiodFactor`, zone rows), `advanced-systems.ts#climateTool` (`latitudeDeg`, `dayLengthHours`, `solarMj`), `observability.ts#getCropGuide` (`photoperiod`, `vernalization`). | `sunlight-day-length-readiness.test.ts` "F-06 orientation tools expose latitude, day length and solar"; "F-11/F-06 get_crop_guide..." |
+| F-07 | Medium | **Implemented and verified** | `catalog/data/crops/winter_wheat.json` (`seed_rates: 96 lb/ac`), `catalog/data/products/seed.json` (`seed-winter_wheat`: 30 cents/lb). One 20-acre zone now costs 57,600 cents instead of 27,000,000. | `sunlight-day-length-readiness.test.ts` "F-07 winter wheat seed is priced per pound and affordable". |
+| F-08 | Medium | **Implemented and verified** | `observe-views.ts` (`vernalizationFraction`/`photoperiodFactor` gated on `photoperiodResponseClassForStand === 'long_day'`, adds `responseClass`). | `sunlight-day-length-readiness.test.ts` "F-06 orientation tools..." (response class). |
+| F-09 | Medium | **Implemented and verified** | `observe-views.ts#floweringProjectionFor` (realized-rate static projection and paced weather series, `advisory` basis text), `observability.ts#getFieldStatus` (`gddCurve.dailyDemandBasis: 'flat-calibrated-rate'`). | `sunlight-day-length-readiness.test.ts` (type-checked fields); `bun test tests/unit/engine/enh-weather-calibration.test.ts -t "maturity timing"` pass. |
+| F-10 | Low | **Implemented and verified** | `crop-zones.ts#plantZone` (`ZonePlantInput.vernalizationIncluded`), `crop-zone-commit.ts` (threads `catalogCrop.gdd.vernalization_included`). | `sunlight-day-length-readiness.test.ts` "F-10 zoned stand carries the catalog vernalization flag". |
+| F-11 | Low | **Implemented and verified** | `tools/registry.ts#READ_ARG_ALLOWLIST` accepts `crop`; `getCropGuide` handler already reads `crop`. | `sunlight-day-length-readiness.test.ts` "F-11/F-06 get_crop_guide accepts crop alias...". |
+| F-12 | Low | **Implemented and verified** | `observability.ts#getFieldStatus` publishes `actionGates` (work window verdict + `machinesLaidUp` + enabling tools) so the lay-up and work-window gates are visible on the field row. | `sunlight-day-length-readiness.test.ts` (field status invocation); `tests/unit/engine/crop-zones.test.ts` 14/14 pass. |
+
+### Unrelated pre-existing failure observed
+
+`tests/unit/entity-readiness/crops-winter-wheat.test.ts` "WW-03 Fusarium fungicide must be timed at the head stage" fails on the untouched `fungicideSprayedAtHead` path and was not chased.

@@ -2,12 +2,19 @@
 
 Audit of `prompts/scenario-prompts/80-flex-crop-share-farmer.md` re-derived from current source on 2026-12-29. This is a **source-only** audit: no dispatcher run, no seed probe, no live model provider was executed (see [verification.md](verification.md)).
 
-## Overall verdict
+## Overall verdict (post-remediation)
 
-**Partially functional** (source-verified, runtime not probed).
+**Fully functional** for the lease-mechanics surface audited here. All 15 findings (FC-1..FC-9, FL-1..FL-6) are implemented and verified at the current source boundary. `decide_rent_renegotiation` and `settle_crop_share` now complete through the public dispatcher, the day-185 notice no longer cancels the current term's second installment, termination releases the parcel and blocks field work, the payable wall reports the landlord share, and a late-created lease backfills its missed installment.
 
-- **Technical support: partial.** The lease engine (fixed/flex/crop-share/grazing structures, installments, notice/renewal, share settlement, renegotiation pricing, auction reserve) exists with live Night callers and invariants. But two public tools cannot be completed through the dispatcher at all: `decide_rent_renegotiation` rejects every real argument set at the schema boundary, and `settle_crop_share`'s crop-share branch cannot accept the `quantity` argument because the dispatcher normalizer adds an aliased `quantityKg` the closed schema rejects. Two more source-verified economic gaps let a tenant skip contracted rent while still farming the leased field.
-- **Economic result: not probed.** No fixed-seed 365-day run was authorised or executed. The source-derived arithmetic below proves the rent-avoidance paths and the FL-1 missed-installment hole, not that a full season reaches a profitable terminal state.
+- **Technical support: complete.** Every public tool in the report reaches its engine path through the closed schema, and the targeted regression suite passes (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-remediation) and [verification.md](verification.md)).
+- **Economic result: source-and-test verified; full 365-day fixed-seed run not re-probed.** The targeted regression tests exercise the previously exploited rent-avoidance paths (FC-3, FC-4, FL-1) and the crop-share/renegotiation paths (FC-1, FC-2).
+
+### Pre-remediation snapshot (preserved from the 2026-12-29 source-only audit)
+
+The original audit recorded **Partially functional** (source-verified, runtime not probed):
+
+- **Technical support: partial.** The lease engine (fixed/flex/crop-share/grazing structures, installments, notice/renewal, share settlement, renegotiation pricing, auction reserve) exists with live Night callers and invariants. But two public tools could not be completed through the dispatcher at all: `decide_rent_renegotiation` rejected every real argument set at the schema boundary, and `settle_crop_share`'s crop-share branch could not accept the `quantity` argument because the dispatcher normalizer added an aliased `quantityKg` the closed schema rejected. Two more source-verified economic gaps let a tenant skip contracted rent while still farming the leased field.
+- **Economic result: not probed.** No fixed-seed 365-day run was authorised or executed. The source-derived arithmetic below proved the rent-avoidance paths and the FL-1 missed-installment hole, not that a full season reaches a profitable terminal state.
 
 ## Evidence classes used
 

@@ -1,7 +1,4 @@
 /** Crop work-order completion, harvest settlement and establishment factors (split from crop-operations.ts). */
-import equipmentCatalogData from '../catalog/data/equipment.json' with {
-  type: 'json',
-};
 import varietyCatalogData from '../catalog/data/varieties/varieties.json' with {
   type: 'json',
 };
@@ -14,16 +11,12 @@ import {
   janDayOfYearFromRunDay,
 } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
-import {} from './agronomy-field-weather.ts';
-import {} from './application-constraints.ts';
-import {} from './calibrated-weather.ts';
 import {
   calibrationOverdue,
   planterSeedErrorPct,
   unevenEmergencePenaltyPct,
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
-import {} from './compliance.ts';
 import { applyHarvestCompletion } from './crop-completion-harvest.ts';
 import { applyHaulWorkOrder } from './crop-haul.ts';
 import {
@@ -40,6 +33,7 @@ import {
   machinePhysicsForOrder,
   ZERO_NUTRIENT_UPTAKE,
 } from './crop-operations.ts';
+import { withPostingFieldId } from './crop-plan.ts';
 import {
   alfalfaEstablishmentFactor,
   grainTestWeightBand,
@@ -47,7 +41,6 @@ import {
   soilWaterFraction,
 } from './crop-quality.ts';
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
-import {} from './drying.ts';
 import {
   unharvestedCarryoverFitnessFactor,
   withFieldHistoryOncePerCropYear,
@@ -60,7 +53,12 @@ import {
   isFlowerCropId,
 } from './flower-contract.ts';
 import { isFlowerGrade } from './flower-quality.ts';
+import { penManureZoneSpread } from './grazing.ts';
 import { harvestToInventory } from './harvest.ts';
+import {
+  consumeCustomCrewCoverage,
+  customCrewCovers,
+} from './harvest-logistics.ts';
 import {
   calibratedFieldDrydownRate,
   estimateCalibratedHarvestMoisturePct,
@@ -68,8 +66,9 @@ import {
 } from './harvest-moisture.ts';
 import { upsertHarvestSummary } from './harvest-summary.ts';
 import {
-  COOLING_REQUIRED_CODE,
-  flowerCoolingGate,
+  flowerCoolerCapacityGate,
+  flowerHarvestStorageQuality,
+  flowerHoldingTier,
 } from './infrastructure-assets.ts';
 import {
   flowerCutHoursForAcres,
@@ -78,7 +77,7 @@ import {
 } from './labor.ts';
 import { flowerCutPPEStocked } from './labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { dayOrdinal } from './machinery.ts';
+import { catalogImplementWeightKg, dayOrdinal } from './machinery.ts';
 import {
   type CropNutrientAmounts,
   cropNitrogenFixationFraction,
@@ -89,7 +88,8 @@ import {
   createCropStand,
   flowerCutCycleForYear,
   flowerStandHarvestReady,
-  sensitivitiesForCrop,
+  predictedFloweringDayFor,
+  STAGE_GDD_FRACTIONS,
 } from './phenology.ts';
 import { handHarvestLabourRequirementForCrop } from './scheduler/capacity.ts';
 import { writeCarryOverFieldMarker } from './scheduler/carry-over.ts';
@@ -99,10 +99,13 @@ import type {
 } from './scheduler/work-orders.ts';
 import { managementZoneYieldFactor, soilClassYieldMultiplier } from './soil.ts';
 import { recordPrepaidAmendment } from './soil-amendments.ts';
-import {} from './soil-grading.ts';
-import { gridQualityFactorFor } from './spatial/grid-tick.ts';
+import { gridHarvestQualityFactorFor } from './spatial/grid-tick.ts';
+import { applyManureToZones } from './spatial-nutrients-spray-health.ts';
+import { signedSpecialtyContractCoversCrop } from './specialty-contracts.ts';
 import { productMode } from './sprayer-hygiene.ts';
 import type { SeedLotState } from './state/foundation-seams.ts';
+import { transplantTargetPlantsPerAcre } from './transplants.ts';
+import { workerSkillFactor } from './workforce.ts';
 
 declare module './state/foundation-seams.ts' {
   interface SeedLotState {
@@ -121,16 +124,18 @@ declare module './state/field-state.ts' {
 import type { FarmState } from './state/types.ts';
 import { isRootWeightUnit } from './storage-logistics.ts';
 import {
-  calibratedPlantingCropForCrop,
-  calibratedPlantingYieldFactor,
   FINAL_PLANTING_VOID_FACTOR,
   finalPlantingCoverage,
   MULCH_BONUS_CROPS,
-  plantingDateYieldFactor,
+  plantingDateFitnessFactor,
   ROLL_WINDOW_DAYS,
   timingSlopeForCrop,
 } from './timing-curves.ts';
-import { germinationFactor, varietiesForCrop } from './varieties.ts';
+import {
+  germinationFactor,
+  varietiesForCrop,
+  varietyStressSensitivities,
+} from './varieties.ts';
 import {
   applyIrrigateCompletion,
   applyWinteriseCompletion,
@@ -155,29 +160,6 @@ export const FALLBACK_SAFE_MOISTURE_PCT = 15;
 export const STRAW_HARVEST_RECOVERY_FRACTION = 0.85;
 /** Stubble-crop residue factor (kg per harvested kg), applied via the flag. */
 export const STUBBLE_RESIDUE_FRACTION = 0.9;
-
-/**
- * Bare implement weight published by the equipment catalog. Purpose: a bare
- * planter still smears wet ground; the catalog estimate is the floor that a
- * configured weight can replace, never a caller argument. Owner: catalog;
- * Sync: reads the same `implement_weight_kg` field validated by MachineSchema.
- */
-function catalogImplementWeightKg(equipmentId: string | undefined): number {
-  if (equipmentId === undefined) return 0;
-  const machines = (
-    equipmentCatalogData as {
-      readonly machines: readonly {
-        readonly id: string;
-        readonly implement_weight_kg?: number;
-      }[];
-    }
-  ).machines;
-  const row = machines.find((machine) => machine.id === equipmentId);
-  const weight = row?.implement_weight_kg;
-  return typeof weight === 'number' && Number.isFinite(weight) && weight > 0
-    ? weight
-    : 0;
-}
 
 /**
  * Provisional surface-residue factors (residue kg per harvested kg) by crop.
@@ -493,14 +475,15 @@ export function plateMeterEstablishmentFactor(
  */
 export { downForceEstablishmentFactor } from './crop-interventions.ts';
 
-/** True when an open forward contract covers the crop at harvest. */
+/** True when an open forward contract or a signed specialty contract covers the crop at harvest. */
 export function hasOpenContractForCrop(
   state: FarmState,
   cropId: string,
 ): boolean {
-  return (state.market?.contracts ?? []).some(
+  const forwardOpen = (state.market?.contracts ?? []).some(
     (contract) => contract.cropId === cropId && contract.status === 'open',
   );
+  return forwardOpen || signedSpecialtyContractCoversCrop(state, cropId);
 }
 
 /**
@@ -713,10 +696,17 @@ export function estimateHarvestMoisture(
 export function findMaturityOrdinal(
   stand: NonNullable<FarmState['fields'][number]['cropStand']>,
 ): number | null {
+  // A repeat-cut flower stand is legally cut at flowering onset (0.5 of the
+  // per-cut target), so its late-cut clock must start there, not at the grain
+  // 95% maturity crossing. Grain crops keep the 0.95 crossing bit-identically.
+  const fraction =
+    stand.flowerCutting === undefined
+      ? STAGE_GDD_FRACTIONS.mature
+      : STAGE_GDD_FRACTIONS.flowering;
   let accruedGdd = 0;
   for (const record of stand.qualityHistory) {
     accruedGdd += record.growthGdd ?? 0;
-    if (accruedGdd >= stand.gddTarget * 0.95) {
+    if (accruedGdd >= stand.gddTarget * fraction) {
       return absoluteRunDay(record.yearIndex, record.day);
     }
   }
@@ -800,6 +790,29 @@ export function clampVarietyGddTarget(
   return Math.max(low, Math.min(high, target));
 }
 
+/**
+ * Effective per-cut thermal target for a repeat-cut crop. A catalog crop with
+ * a `per_cut` GDD basis and a `months` harvest calendar publishes its thermal
+ * requirement per cut; dividing by the published cut months keeps the annual
+ * thermal budget inside one growing season so four mature cuts are reachable.
+ */
+export function perCutGddTargetForCrop(crop: {
+  readonly gdd: { readonly basis: string; readonly to_maturity_c_days: number };
+  readonly harvest: {
+    readonly kind: string;
+    readonly months?: readonly number[];
+  };
+}): number {
+  if (
+    crop.gdd.basis === 'per_cut' &&
+    crop.harvest.kind === 'months' &&
+    (crop.harvest.months?.length ?? 0) > 0
+  ) {
+    return crop.gdd.to_maturity_c_days / (crop.harvest.months?.length ?? 1);
+  }
+  return crop.gdd.to_maturity_c_days;
+}
+
 function applyPlantCompletion(
   state: FarmState,
   order: WorkOrderState,
@@ -828,10 +841,23 @@ function applyPlantCompletion(
       `crop ${crop.id} lacks a supported planting yield rate`,
     );
   }
-  const expectedPopulationFactor = Math.min(
-    1,
-    effectData.seedUnits / (seedRate.quantity * order.acres),
-  );
+  // A transplant batch establishes its cell count as plants, not the full
+  // seeded rate carried in `seedUnits`; derive the expected population from
+  // the snapshot cells so the seed-data equality stays meaningful.
+  const transplantSnapshot = effectData.transplantBatchSnapshot;
+  const transplantPlantsPerAcre =
+    transplantSnapshot === undefined
+      ? null
+      : transplantTargetPlantsPerAcre(crop.id);
+  const expectedPopulationFactor =
+    transplantSnapshot === undefined
+      ? Math.min(1, effectData.seedUnits / (seedRate.quantity * order.acres))
+      : transplantPlantsPerAcre !== null && transplantPlantsPerAcre > 0
+        ? Math.min(
+            1,
+            transplantSnapshot.cells / (transplantPlantsPerAcre * order.acres),
+          )
+        : Math.min(1, effectData.seedUnits / (seedRate.quantity * order.acres));
   if (
     effectData.seedUnit !== seedRate.unit ||
     Math.abs(effectData.populationFactor - expectedPopulationFactor) > 1e-9
@@ -857,7 +883,6 @@ function applyPlantCompletion(
   // Timing tables are Jan-based extension dates; the completion clock is a
   // March-based run day, so convert before pricing.
   const plantingJanDay = janDayOfYearFromRunDay(completedClock.day);
-  const calibratedCrop = calibratedPlantingCropForCrop(crop.id);
   // A prior unharvested stand prices its pathogen/weed/residue carry through
   // the same persisted fitness factor as date and herbicide pressure; no
   // second yield multiplier is introduced, and a marker-free field is neutral.
@@ -867,22 +892,14 @@ function applyPlantCompletion(
     completedClock.yearIndex,
   );
   const plantingFitness =
-    (calibratedCrop !== null
-      ? calibratedPlantingYieldFactor(calibratedCrop, plantingJanDay)
-      : timing === null
-        ? 1
-        : plantingDateYieldFactor(timing.crop, plantingJanDay)) *
+    plantingDateFitnessFactor(crop.id, plantingJanDay) *
     (1 - 0.15 * Math.max(0, Math.min(1, field.herbicideCarryover ?? 0))) *
     unharvestedCarryoverFactor;
   // planting after the published final date is committable
   // free will but voids insurance coverage for the field (extra fitness
-  // penalty unless a finalPlantingOverride was booked).
+  // penalty). No caller override exists: the penalty always applies.
   const lateInsuranceFactor =
-    finalPlantingCoverage(
-      crop.id,
-      plantingJanDay,
-      effectData.finalPlantingOverride,
-    ) === 'void_uninsured'
+    finalPlantingCoverage(crop.id, plantingJanDay) === 'void_uninsured'
       ? FINAL_PLANTING_VOID_FACTOR
       : 1;
   const varietyRecord = resolveVarietyTraits(effectData.varietyId, crop.id);
@@ -1034,7 +1051,10 @@ function applyPlantCompletion(
   const establishmentBonus = establishmentBonusPct({
     mulchBeforeTill,
     rollInWindow,
-    priorBonusPct: field.establishmentBonusPct ?? field.transplantBonusPct ?? 0,
+    priorBonusPct: Math.max(
+      field.establishmentBonusPct ?? 0,
+      field.transplantBonusPct ?? 0,
+    ),
   });
   // skipping the plough on flagged ground costs stand health.
   const plowPenaltyFactor = field.plowRequiredNext === true ? 0.85 : 1;
@@ -1086,36 +1106,16 @@ function applyPlantCompletion(
         ? alfalfaEstablishmentFactor({
             populationFactor: planterPopulationFactor,
             soilWaterFraction: soilWaterFraction(field),
-            plantingDay: completedClock.day,
+            plantingDay: janDayOfYearFromRunDay(completedClock.day),
           })
         : 1);
   // Named varieties reweight stress sensitivity: drought tolerance dulls
-  // water stress, disease resistance dulls pest stress. The base is the
-  // per-crop integration weight (task D); variety traits scale the water
-  // and pest slots. Provisional.
-  const cropBaseSensitivities = sensitivitiesForCrop(crop.id);
-  const waterWeight = 1 - 0.3 * (varietyRecord?.droughtTolerance ?? 0);
-  const pestWeight = 1 - 0.3 * (varietyRecord?.diseaseResistance ?? 0);
-  const scaledSensitivities = [
-    cropBaseSensitivities[0] * waterWeight,
-    cropBaseSensitivities[1],
-    cropBaseSensitivities[2],
-    cropBaseSensitivities[3] * pestWeight,
-    cropBaseSensitivities[4],
-    cropBaseSensitivities[5],
-  ] as const;
-  const weightTotal = scaledSensitivities.reduce(
-    (sum, weight) => sum + weight,
-    0,
+  // water stress, disease resistance dulls pest stress. The shared helper
+  // keeps zoned and whole-field stands on identical weights. Provisional.
+  const varietySensitivities = varietyStressSensitivities(
+    crop.id,
+    varietyRecord,
   );
-  const varietySensitivities = [
-    scaledSensitivities[0] / weightTotal,
-    scaledSensitivities[1] / weightTotal,
-    scaledSensitivities[2] / weightTotal,
-    scaledSensitivities[3] / weightTotal,
-    scaledSensitivities[4] / weightTotal,
-    scaledSensitivities[5] / weightTotal,
-  ] as const;
   const isFlower = isFlowerCropId(crop.id);
   // Ornamental flowers repeat-cut within one annual season: they borrow the
   // catalog cutting plan for cut count and windows but keep an annual stand
@@ -1142,13 +1142,16 @@ function applyPlantCompletion(
     upperTempC: crop.gdd.upper_c,
     gddTarget: clampVarietyGddTarget(
       effectData.varietyGddTarget,
-      crop.gdd.to_maturity_c_days,
+      perCutGddTargetForCrop(crop),
     ),
     plantingDay: completedClock.day,
     plantingYear: completedClock.yearIndex,
     ...(crop.gdd.vernalization_included === true
       ? { vernalizationIncluded: true }
       : {}),
+    ...(crop.gdd.photoperiod_response === undefined
+      ? {}
+      : { photoperiodResponseClass: crop.gdd.photoperiod_response }),
     populationFactor: planterPopulationFactor,
     ...(effectData.targetPopulationPerAcre !== undefined
       ? { targetPlantsPerAcre: effectData.targetPopulationPerAcre }
@@ -1189,7 +1192,7 @@ function applyPlantCompletion(
         referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
       ),
       expectedCutsPerYear,
-      standLifeYears: perennial ? 4 : 1,
+      standLifeYears: perennial ? (crop.stand_life_years ?? 6) : 1,
       establishmentCostCentsPerAcre: isCoverCrop
         ? 0
         : perennial
@@ -1396,6 +1399,35 @@ export function potatoBlightProtectantWindow(input: {
 
 // @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
 /**
+ * Four-day pre-cut rain fraction on an open-bloom flower stand (1.0 = 30 mm).
+ * Purpose: one rain-damage authority for the whole-field and zoned flower cut
+ * paths so a rained-on cut cannot silently grade as rain-free. Owner: harvest
+ * settlement. Sync: the same weather read the alfalfa hay path uses.
+ */
+export function flowerPreCutRainDamagePct(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  const seed = state.runConfig?.weatherSeed ?? 'farmbench';
+  const profile = fieldWeatherProfileForField(field);
+  let totalMm = 0;
+  for (let index = 0; index < 4; index += 1) {
+    const day = ((((clock.day - index - 1) % 365) + 365) % 365) + 1;
+    totalMm += weatherForField({
+      seed,
+      climate: state.climate,
+      yearIndex: clock.yearIndex,
+      day,
+      fieldId: field.id,
+      profile,
+    }).precipMm;
+  }
+  return Math.min(1, totalMm / 30);
+}
+
+// @lat: [[crops#Crops and soil#Yield and harvest#Harvest summaries]]
+/**
  * Settles one repeat-cut ornamental harvest: bunch inventory, so grain moisture,
  * test weight, futures and combine logic never touch it. Readiness, grade and cut
  * windows come from persisted stand state and the quality overlay.
@@ -1449,7 +1481,7 @@ export function applyFlowerHarvestCompletion(
   );
   const cutsThisYear = cutting.cutsThisYear + 1;
   const finalCut = cutsThisYear >= cutting.expectedCutsPerYear;
-  const gridFactor = gridQualityFactorFor(state, field.id, order.zoneId);
+  const gridFactor = gridHarvestQualityFactorFor(state, field.id, order.zoneId);
   const stand =
     gridFactor === 1
       ? rawStand
@@ -1475,56 +1507,114 @@ export function applyFlowerHarvestCompletion(
     yearIndex: completedClock.yearIndex,
     day: completedClock.day,
     harvestMoisturePct: null,
-    rainDamagePct: 0,
+    rainDamagePct: flowerPreCutRainDamagePct(state, field, completedClock),
     daysBeforeMaturity: 0,
   });
   const storageQuality = quality.quality;
-  const cooling = flowerCoolingGate(state);
-  if (!cooling.ok) {
-    return {
-      ...state,
-      workOrders: state.workOrders.map((candidate) =>
-        candidate.id === order.id
-          ? {
-              ...candidate,
-              status: 'queued' as const,
-              machineId: null,
-              operatorId: null,
-              pausedReason: COOLING_REQUIRED_CODE,
-              pausedDay: completedClock.day,
-              pausedYearIndex: completedClock.yearIndex,
-            }
-          : candidate,
-      ),
-      notices: [
-        ...state.notices,
-        {
-          id: uniqueNoticeId(
-            `NOTICE-${COOLING_REQUIRED_CODE}-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
-            state.notices,
-          ),
-          day: completedClock.day,
-          yearIndex: completedClock.yearIndex,
-          phase: completedClock.phase,
-          code: COOLING_REQUIRED_CODE,
-          message: `Harvest ${order.id} on ${field.id} needs a serviceable flower cooler; ${cooling.data.reason}; order queued with the stand intact`,
-          enablingTool: cooling.data.enablingTool,
-        },
-      ],
-    };
-  }
+  // A no-cooler grower is a supported tier: harvest settles at ambient rather
+  // than queuing forever for a structure the minimum-input strategy avoids.
+  const holdingTier = flowerHoldingTier(state);
   // The cut crew/PPE gate runs before any settlement: a refused posting must
   // not mint the bunch lot, advance the cut counter or post a cash labour
   // fallback. The posting key is field-scoped so two fields cutting the same
   // crop-year-cut book separately.
-  const cutLabour = postFlowerCutLabour(state, {
-    cropId: crop.id,
-    yearIndex: completedClock.yearIndex,
-    cut: cutsThisYear,
-    acres: field.acres,
-    workerId: order.operatorId ?? '',
-    scope: field.id,
-  });
+  const biologicalYieldPerAcre =
+    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality) *
+    Math.max(0, Math.min(1, stand.hailYieldFactor ?? 1));
+  const harvestedYieldPerAcre = Math.max(
+    0,
+    biologicalYieldPerAcre * quality.quantityFactor,
+  );
+  const grownBunches = harvestedYieldPerAcre * field.acres;
+  // A serviceable cooler with less room than this cut needs cannot hold all
+  // the bunches, and the excess would decay at the 24 C ambient tier. Hold up
+  // to the cooler's remaining capacity and report the overflow; a completely
+  // full cooler refuses the cut outright (no lot minted, no counter advanced)
+  // until it drains with sell_direct or a second cooler is built. A no-cooler
+  // grower uses the supported ambient tier and is not capacity-capped by a
+  // structure it lacks.
+  let bunches = grownBunches;
+  const overflowNotices: {
+    readonly id: string;
+    readonly day: number;
+    readonly yearIndex: number;
+    readonly phase: SimClock['phase'];
+    readonly code: string;
+    readonly message: string;
+    readonly enablingTool: string;
+  }[] = [];
+  if (holdingTier.mode === 'cooler') {
+    const capacityGate = flowerCoolerCapacityGate(state, Math.ceil(bunches));
+    if (!capacityGate.ok) {
+      const remaining = Math.max(
+        0,
+        Math.floor(capacityGate.data.remainingBunches ?? 0),
+      );
+      if (remaining <= 0) {
+        return {
+          ...state,
+          notices: [
+            ...state.notices,
+            {
+              id: uniqueNoticeId(
+                `NOTICE-${capacityGate.code}-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+                state.notices,
+              ),
+              day: completedClock.day,
+              yearIndex: completedClock.yearIndex,
+              phase: completedClock.phase,
+              code: capacityGate.code,
+              message: `Harvest ${order.id} on ${field.id} was refused: ${capacityGate.data.reason}`,
+              enablingTool: capacityGate.data.enablingTool,
+            },
+          ],
+        };
+      }
+      bunches = Math.min(grownBunches, remaining);
+      const overflow = Math.max(0, Math.round(grownBunches - bunches));
+      overflowNotices.push({
+        id: uniqueNoticeId(
+          `NOTICE-${capacityGate.code}-${order.id}-${completedClock.yearIndex}-${completedClock.day}`,
+          state.notices,
+        ),
+        day: completedClock.day,
+        yearIndex: completedClock.yearIndex,
+        phase: completedClock.phase,
+        code: capacityGate.code,
+        message: `Harvest ${order.id} on ${field.id} held ${Math.round(bunches)} of ${Math.round(grownBunches)} bunches; ${overflow} bunch(es) exceeded cooler capacity and were left uncut`,
+        enablingTool: capacityGate.data.enablingTool,
+      });
+    }
+  }
+  // A booked `manage_harvest` crew has already paid for this hand cut: the
+  // crew fee is the single cost, so the per-cut labour settlement is skipped
+  // instead of double-charging the same harvest (HL-05). The booking's priced
+  // acres are consumed by this cut (HL-04).
+  const cutRequirement = handHarvestLabourRequirementForCrop(
+    crop.id,
+    field.acres,
+  );
+  const crewCoveredCut =
+    cutRequirement !== null &&
+    customCrewCovers(
+      state,
+      crop.id,
+      completedClock.day,
+      cutRequirement.crewSize,
+      field.acres,
+      completedClock.yearIndex,
+    );
+  const cutLabour = crewCoveredCut
+    ? { state, posting: undefined, code: undefined, reason: undefined }
+    : postFlowerCutLabour(state, {
+        cropId: crop.id,
+        yearIndex: completedClock.yearIndex,
+        cut: cutsThisYear,
+        acres: field.acres,
+        workerId: order.operatorId ?? 'W-owner',
+        scope: field.id,
+        bunches,
+      });
   // Completion releases the order's bindings, so an unnamed operator is the
   // owner/crew path, not an unstaffed farm. The acreage cash fallback applies
   // to that path only while a hired crew exists and cut gloves are stocked;
@@ -1538,7 +1628,11 @@ export function applyFlowerHarvestCompletion(
     (order.operatorId === null || order.operatorId === undefined) &&
     crewEmployed &&
     flowerCutPPEStocked(state);
-  if (cutLabour.posting === undefined && !ownerCrewFallback) {
+  if (
+    !crewCoveredCut &&
+    cutLabour.posting === undefined &&
+    !ownerCrewFallback
+  ) {
     const code = cutLabour.code ?? 'PREREQUISITE';
     const reason = cutLabour.reason ?? 'flower cut labour is unavailable';
     return {
@@ -1565,11 +1659,7 @@ export function applyFlowerHarvestCompletion(
   const heldStorageQuality =
     storageQuality === undefined
       ? undefined
-      : {
-          ...storageQuality,
-          holdingTempC: cooling.holdingTempC,
-          holdingRhPct: cooling.holdingRhPct,
-        };
+      : flowerHarvestStorageQuality(storageQuality, holdingTier);
   if (
     quality.moisturePct !== null ||
     quality.testWeight !== null ||
@@ -1582,14 +1672,6 @@ export function applyFlowerHarvestCompletion(
       `crop ${crop.id} has no state-derived ornamental harvest overlay`,
     );
   }
-  const biologicalYieldPerAcre =
-    biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality) *
-    Math.max(0, Math.min(1, stand.hailYieldFactor ?? 1));
-  const harvestedYieldPerAcre = Math.max(
-    0,
-    biologicalYieldPerAcre * quality.quantityFactor,
-  );
-  const bunches = harvestedYieldPerAcre * field.acres;
   const harvestedPounds = flowerBunchesToPounds(crop.id, bunches);
   const nutrientSettlement = settleCropNutrientsAtHarvest({
     soil: field.soil,
@@ -1603,38 +1685,85 @@ export function applyFlowerHarvestCompletion(
   const bookedHours =
     cutLabour.posting?.hours ?? flowerCutHoursForAcres(crop.id, field.acres);
   const bookedHoursFactor = flowerCutHoursValueFactor(bookedHours);
+  // Skill, performance, specialty, fatigue and onboarding all reach the cut
+  // value through the same worker factor the non-flower harvest uses, so a
+  // trained cutter grades a visibly better bunch lot than a fresh hire.
+  const operatorSkillFactor = workerSkillFactor(
+    state,
+    order.operatorId ?? null,
+    'harvest',
+    crop.id,
+  );
   // @lat: [[crops#Crops and soil#Crop development]]
   const valueCentsPerUnit = Math.max(
     0,
     Math.round(
-      crop.base_price.amount_cents * quality.valueFactor * bookedHoursFactor,
+      crop.base_price.amount_cents *
+        quality.valueFactor *
+        bookedHoursFactor *
+        operatorSkillFactor,
     ),
   );
-  const baseLot = harvestToInventory({
-    id: `FL-${order.id}`,
-    cropId: crop.id,
-    handlingClass: FLOWER_HANDLING_CLASS,
-    basePriceCentsPerUnit: crop.base_price.amount_cents,
-    harvestedQuantity: bunches,
-    unit: FLOWER_SALE_UNIT,
-    moisturePct: null,
-    testWeight: null,
-    grade: quality.grade,
-    valueCentsPerUnit,
-    ...(heldStorageQuality === undefined
-      ? {}
-      : { storageQuality: heldStorageQuality }),
-    harvestReport: {
-      yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
-      biologicalYieldPerAcre,
-      harvestedYieldPerAcre,
-      cumulativeDailyQuality: stand.cumulativeQuality,
-      qualityHistory: stand.qualityHistory,
-    },
-  });
+  // A cut larger than one cooler cannot be held whole, so a cooler harvest
+  // mints cooler-sized lots. An ambient/no-cooler lot is not capacity-capped
+  // by a structure it does not own, so it settles as one lot.
+  const coolerChunkBunches =
+    holdingTier.mode === 'cooler'
+      ? Math.max(1, holdingTier.capacityBunches)
+      : Math.max(1, bunches);
+  const coolerChunks: readonly number[] =
+    holdingTier.mode === 'cooler' && bunches > coolerChunkBunches + 1e-9
+      ? Array.from(
+          { length: Math.ceil(bunches / coolerChunkBunches) },
+          (_, index) => {
+            const chunks = Math.ceil(bunches / coolerChunkBunches);
+            return index === chunks - 1
+              ? bunches - coolerChunkBunches * (chunks - 1)
+              : coolerChunkBunches;
+          },
+        )
+      : [bunches];
+  const harvestLots = coolerChunks.map((chunkBunches, index) =>
+    harvestToInventory({
+      id:
+        coolerChunks.length === 1
+          ? `FL-${order.id}`
+          : `FL-${order.id}-${index + 1}`,
+      cropId: crop.id,
+      fieldId: field.id,
+      handlingClass: FLOWER_HANDLING_CLASS,
+      basePriceCentsPerUnit: crop.base_price.amount_cents,
+      harvestedQuantity: chunkBunches,
+      unit: FLOWER_SALE_UNIT,
+      moisturePct: null,
+      testWeight: null,
+      grade: quality.grade,
+      valueCentsPerUnit,
+      ...(heldStorageQuality === undefined
+        ? {}
+        : { storageQuality: heldStorageQuality }),
+      harvestReport: {
+        yieldPotentialPerAcre: stand.yieldPotentialPerAcre,
+        biologicalYieldPerAcre,
+        harvestedYieldPerAcre,
+        cumulativeDailyQuality: stand.cumulativeQuality,
+        qualityHistory: stand.qualityHistory,
+      },
+    }),
+  );
+  const baseLot = harvestLots[0];
+  if (baseLot === undefined) {
+    throw new TypeError(
+      `flower harvest work order ${order.id} minted no bunch lot`,
+    );
+  }
   const fields = [...state.fields];
   if (finalCut) {
-    const { cropStand: _removed, ...cleared } = field;
+    const {
+      cropStand: _removed,
+      proteinInputs: _proteinInputs,
+      ...cleared
+    } = field;
     fields[fieldIndex] = withFieldHistoryOncePerCropYear(
       {
         ...cleared,
@@ -1660,7 +1789,21 @@ export function applyFlowerHarvestCompletion(
         soilNutrientUptakeKgHa: ZERO_NUTRIENT_UPTAKE,
         qualityAccumulator: null,
         qualityHistory: [],
-        flowerCutting: { ...cutting, cutsThisYear },
+        // A non-final cut starts a new bloom cycle; the consecutive hot-day
+        // counter from the previous cycle must not carry across.
+        floweringHotDays: 0,
+        // The cycle start moves to this cut day so the next-bloom projection
+        // is measured from regrowth, not the original planting day.
+        predictedFloweringDay: predictedFloweringDayFor({
+          plantingDay: completedClock.day,
+          gddTarget: stand.gddTarget,
+          floweringGddFraction: STAGE_GDD_FRACTIONS.flowering,
+        }),
+        flowerCutting: {
+          ...cutting,
+          cutsThisYear,
+          cycleStartDay: completedClock.day,
+        },
       },
     };
   }
@@ -1669,7 +1812,7 @@ export function applyFlowerHarvestCompletion(
     field.acres,
   );
   const cutLabourCents =
-    labourRequirement === null
+    labourRequirement === null || crewCoveredCut
       ? 0
       : Math.max(
           1,
@@ -1694,7 +1837,7 @@ export function applyFlowerHarvestCompletion(
     unit: baseLot.unit,
     moisturePct: baseLot.moisturePct ?? null,
     grade: baseLot.grade ?? null,
-    revenueCents: baseLot.valueCents,
+    revenueCents: harvestLots.reduce((total, lot) => total + lot.valueCents, 0),
     costCents:
       cutLabourCents +
       Math.round(
@@ -1712,30 +1855,49 @@ export function applyFlowerHarvestCompletion(
   const ledger = workerPosted
     ? cutLabour.state.ledger
     : cutLabourCents > 0
-      ? postLedgerEntry(
-          state.ledger,
-          completedClock,
-          `Flower cut labour (${order.id}) ${crop.id}`,
-          [
-            {
-              accountId: 'labor',
-              direction: 'debit',
-              amountCents: cutLabourCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: cutLabourCents,
-            },
-          ],
+      ? withPostingFieldId(
+          postLedgerEntry(
+            state.ledger,
+            completedClock,
+            `Flower cut labour (${order.id}) ${crop.id}`,
+            [
+              {
+                accountId: 'labor',
+                direction: 'debit',
+                amountCents: cutLabourCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: cutLabourCents,
+              },
+            ],
+          ),
+          state.ledger.postings.length,
+          order.fieldId,
         )
       : state.ledger;
   // The labour settlement is the whole post-cut state when a worker posted:
   // it carries the updated workers, the daily-hours seam and the flower labour
   // record. Spreading `state` instead would drop the seam and let a second cut
   // bypass the operator's daily shift cap.
+  const cutSettledState = workerPosted ? cutLabour.state : state;
+  const cutCrewState =
+    crewCoveredCut && cutRequirement !== null
+      ? consumeCustomCrewCoverage(
+          cutSettledState,
+          crop.id,
+          completedClock.day,
+          cutRequirement.crewSize,
+          field.acres,
+          completedClock.yearIndex,
+        )
+      : cutSettledState;
   return {
-    ...(workerPosted ? cutLabour.state : state),
+    ...cutCrewState,
+    ...(overflowNotices.length === 0
+      ? {}
+      : { notices: [...cutCrewState.notices, ...overflowNotices] }),
     fields,
     ledger,
     ...(!workerPosted && cutLabourCents > 0
@@ -1747,11 +1909,12 @@ export function applyFlowerHarvestCompletion(
         }
       : {}),
     ...summaryPatch,
-    inventory: [...state.inventory, baseLot],
+    inventory: [...state.inventory, ...harvestLots],
     harvestLog: [
       ...(state.harvestLog ?? []),
       {
         cropId: crop.id,
+        fieldId: field.id,
         yearIndex: completedClock.yearIndex,
         day: completedClock.day,
         bushels: 0,
@@ -1762,6 +1925,98 @@ export function applyFlowerHarvestCompletion(
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
+/**
+ * Field-level compaction debit for a plant pass that settled through the
+ * per-zone D/E commit path (`applyZoneDECommit` never writes compaction).
+ * Called once when the order completes so the resolved implement physics
+ * (configured weight / catalog fallback / last bound machine) still smears
+ * the wet field at field level.
+ */
+export function applyZonedPlantCompaction(
+  state: FarmState,
+  order: WorkOrderState,
+): FarmState {
+  const fieldIndex = state.fields.findIndex(
+    (field) => field.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const physics = machinePhysicsForOrder(state, order);
+  const { wetBase, uplift } = compactionAfterPass({
+    soil: field.soil,
+    compaction: field.compaction ?? 0,
+    physics,
+  });
+  const compacted = Math.min(1, wetBase + uplift);
+  if (compacted <= 0) return state;
+  const fields = [...state.fields];
+  fields[fieldIndex] = { ...field, compaction: compacted };
+  return { ...state, fields };
+}
+
+function applyManureWorkOrder(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderEffectData>,
+    { readonly kind: 'manure_soil' }
+  >,
+  completedClock: SimClock,
+): FarmState {
+  const fieldIndex = state.fields.findIndex(
+    (candidate) => candidate.id === order.fieldId,
+  );
+  const field = state.fields[fieldIndex];
+  if (field === undefined) return state;
+  const plan = penManureZoneSpread({
+    speciesId: effectData.speciesId,
+    head: effectData.head,
+    housing: effectData.housing,
+    storageDays: effectData.storageDays,
+    fieldId: field.id,
+    workOrderId: order.id,
+    targetZoneIds: [field.id],
+    targetAcres:
+      order.acres > 0 ? Math.min(order.acres, field.acres) : field.acres,
+    fieldAcres: field.acres,
+    applicationMethod: effectData.applicationMethod,
+    yearIndex: completedClock.yearIndex,
+    day: completedClock.day,
+    ...(effectData.groundFrozen === undefined
+      ? {}
+      : { groundFrozen: effectData.groundFrozen }),
+    ...(effectData.groundSaturated === undefined
+      ? {}
+      : { groundSaturated: effectData.groundSaturated }),
+    ...(effectData.snowCoverCm === undefined
+      ? {}
+      : { snowCoverCm: effectData.snowCoverCm }),
+    ...(effectData.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: effectData.distanceToWaterM }),
+    ...(effectData.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: effectData.distanceToWellM }),
+    ...(effectData.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: effectData.distanceToHouseM }),
+    ...(effectData.hoursToIncorporation === undefined
+      ? {}
+      : { hoursToIncorporation: effectData.hoursToIncorporation }),
+    ...(effectData.workedFraction === undefined
+      ? {}
+      : { workedFraction: effectData.workedFraction }),
+  });
+  const applied = applyManureToZones(
+    [{ id: field.id, acres: field.acres, soil: field.soil }],
+    plan.spreadInput,
+  );
+  const soil = applied.zones[0]?.soil ?? field.soil;
+  const fields = [...state.fields];
+  fields[fieldIndex] = { ...field, soil };
+  return { ...state, fields };
+}
+
 export function applyCropWorkOrderCompletion(
   state: FarmState,
   order: WorkOrderState,
@@ -1781,8 +2036,14 @@ export function applyCropWorkOrderCompletion(
   if (effectData.kind === 'construct_structure') {
     return state;
   }
+  if (effectData.kind === 'construct_infrastructure') {
+    return state;
+  }
   if (effectData.kind === 'repair_tile') {
     return applyTileRepairCompletion(state, order, effectData, completedClock);
+  }
+  if (effectData.kind === 'manure_soil') {
+    return applyManureWorkOrder(state, order, effectData, completedClock);
   }
   if (effectData.kind === 'fertilize_soil') {
     return applyFertilizerWorkOrder(state, order, effectData, completedClock);
@@ -1810,7 +2071,11 @@ export function applyCropWorkOrderCompletion(
     if (tField === undefined) return state;
     if (tField.cropStand === undefined) return state;
     const fields = [...state.fields];
-    const { cropStand: _removed, ...cleared } = tField;
+    const {
+      cropStand: _removed,
+      proteinInputs: _proteinInputs,
+      ...cleared
+    } = tField;
     fields[tFieldIndex] = cleared;
     return { ...state, fields };
   }
@@ -1887,6 +2152,8 @@ export function advanceFieldCrop(
     readonly managementQuality?: number;
     readonly pollinationFactor?: number;
     readonly soilNutrientUptakeKgHa?: CropNutrientAmounts;
+    /** Nitrogen fixed by this tick's uptake (not drawn from the soil pool). */
+    readonly fixedNitrogenKgHa?: number;
     /** Chilling hours credited once at the Night tick, derived from soil temperature. */
     readonly vernalizationHoursDelta?: number;
   },
@@ -1901,7 +2168,11 @@ export function advanceFieldCrop(
     input.phase === 'night' &&
     input.yearIndex - stand.plantingYear + 1 >= stand.valuation.standLifeYears
   ) {
-    const { cropStand: _cropStand, ...expiredField } = field;
+    const {
+      cropStand: _cropStand,
+      proteinInputs: _proteinInputs,
+      ...expiredField
+    } = field;
     return expiredField;
   }
   // Purpose: a flower stand's annual cut allowance renews with the crop-year
@@ -1943,6 +2214,8 @@ export function advanceFieldCrop(
   });
   const priorUptake = stand.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE;
   const uptake = input.soilNutrientUptakeKgHa ?? ZERO_NUTRIENT_UPTAKE;
+  const fixedNitrogenKgHa =
+    (stand.fixedNitrogenKgHa ?? 0) + (input.fixedNitrogenKgHa ?? 0);
   const cropStand = {
     ...advancedStand,
     soilNutrientUptakeKgHa: {
@@ -1950,6 +2223,7 @@ export function advanceFieldCrop(
       phosphorusKgHa: priorUptake.phosphorusKgHa + uptake.phosphorusKgHa,
       potassiumKgHa: priorUptake.potassiumKgHa + uptake.potassiumKgHa,
     },
+    ...(fixedNitrogenKgHa > 0 ? { fixedNitrogenKgHa } : {}),
   };
   // Year-boundary backfill: a marked stand still in the ground at the last
   // night keeps a no-yield row for the closing year, which becomes the

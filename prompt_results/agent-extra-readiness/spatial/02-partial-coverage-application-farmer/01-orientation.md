@@ -51,3 +51,8 @@ requests a half-field pass?
 **Partially ready.** Zone acreage and setback geometry are visible, but coverage masks are not
 exposed and the documented `include_zones` flag is rejected by the schema.
 
+**Post-implementation (2026-12-31): fixed.** `get_field_status` accepts `include_zones`, `fieldId`,
+`fieldIds` and `includeZones` (`include_zones: false` omits zones), and coverage settlement is
+observable through `get_work_orders` (`workedFraction`, `coverageRuns`) and zone rows
+(`qDay`, `burn`, `sprayDamage`, `applicationLog`) — probe 1.
+

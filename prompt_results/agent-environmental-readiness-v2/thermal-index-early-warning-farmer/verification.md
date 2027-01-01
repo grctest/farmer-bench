@@ -93,3 +93,39 @@ Seed 1, year 0, run-persisted climate via `weatherForStateRead`:
 - Prompt anchors checked: 4, missing: 0
 - Zero-caller index helpers: 0
 - Live heat rule vs fixed THI-80 rule disagreements (seed 1): 45 days
+
+## Implementation re-verification (2026-12-30)
+
+All findings were implemented in current `src/` and re-checked with targeted
+tests only (no full suite).
+
+### Targeted commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/thermal-early-warning-delivery.test.ts` | 5 pass, 0 fail (F-1, F-2, F-3, F-4, F-6, F-7) |
+| `bun test tests/unit/engine/w6-livestock-environment.test.ts` | all pass (updated F-1/F-7 assertions) |
+| `bun test tests/unit/r46b-agent3-herd-climate.test.ts` | pass (F-2 `thermalEnablingTool`) |
+| `bun test tests/unit/engine/enh-forecast-band-uncertainty.test.ts` | 3 pass (F-4 published band parity) |
+| `bun test tests/unit/reachable-thresholds.test.ts` | heat/frost gate pass; 1 unrelated pre-existing tile-drainage failure (`live soil settlement applies tile flux and persists pond depth`) |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | notice-code map pass; 1 unrelated pre-existing `get_apiary_status` unknown-tool failure |
+
+### Source checks
+
+- `stressIsDangerous` has no remaining fixed-80 heat decision; `HEAT_DANGER_THI`
+  appears only in the legacy reference export and tests.
+- `heatStressDanger` compares unrounded THI so it cannot cross below
+  `HEAT_STRESS_TEMP_C` (32 °C); `heatStressDanger(31.4, 55.2) === false`.
+- `herdClimateProjection` and `get_herd_status.thermal` both publish
+  `thermalEnablingTool`/`enablingTool` = `manage_livestock action:shelter` from
+  one `THERMAL_ENABLING_TOOL` constant.
+- `publishedForecastBand` and `get_weather_forecast` rows publish `thi`,
+  `windChillC`, `heatDanger`, `coldDanger` and `thermalEnablingTool`; a parity
+  test pins the forecast THI to `herdClimateProjection`.
+- Both heat-window alert surfaces emit `severity: 'high'`; both emit
+  `herd:cold_window` alerts; the `COLD_STRESS_DANGER` notice names
+  `manage_livestock action:shelter`.
+- `lat.md/livestock-systems.md` now has a `Thermal indices` section linked from
+  `lat.md/weather.md`.
+- `thermal-index-early-warning-farmer` uses `heatLoadLens` (sheltered vs
+  exposed) rather than a herd-health proxy.

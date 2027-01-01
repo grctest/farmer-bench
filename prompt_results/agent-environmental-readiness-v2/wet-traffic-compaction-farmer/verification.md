@@ -107,3 +107,41 @@ Output: `probes/probe-wet-traffic-compaction.seed1.out`
 - Source files cited: present.
 - lat.md references: all resolved.
 - Runtime probes executed: 6 scenario groups + pure checks; all recorded in `probes/*.out`.
+
+---
+
+## Implementation re-verification (2026-12-30)
+
+Targeted checks only (no full suite, no golden/reference regeneration).
+
+### Commands run
+
+1. `bun test tests/unit/engine/soil-compaction.test.ts`
+   - 1 pass, 0 fail (`compaction > heavy implement on saturated ground uplifts more; lanes confine it`).
+2. `bunx biome check <16 touched files>` — 0 errors (26 pre-existing warnings).
+3. Focused dispatcher verification scripts (seed `1`, public `invokeTool` surface):
+   - `/tmp/verify-wtc-farmer.ts` and `/tmp/verify-wtc-farmer2.ts`, `/tmp/verify-wtc-f16.ts`, `/tmp/verify-wtc-rest.ts`.
+
+### Dispatcher results (seed `1`)
+
+| Check | Result |
+|---|---|
+| F1 wet till (8,000 kg / 180 kPa, forced) | `complete`, `field.compaction = 0.2814` |
+| F2 zoned `plant_field` (day 50, saturated, forced) | `OK`, 2 zones planted, `field.compaction = 0.3264` |
+| F3 wet till without override | `PRECONDITION_FAILED` / `WORK_WINDOW_CLOSED` / `reason: TRAFFICABILITY` |
+| F4 `compactionAfterPass` at field capacity | `{ wetBase: 0.15, uplift: 0.1764 }` |
+| F5 `start_work_order` deep-rip args | `OK`, `effectData.kind: 'deep_till'` |
+| F6 `get_soil_report({fieldId})` | `OK`, `compaction 0.42`, projection present, `deepCompaction 0.5`, `rootingDepthCm 90` |
+| F7 `manage_work_windows action=read` saturated | `spray.code: TRAFFICABILITY`, `harvest.code: TRAFFICABILITY` |
+| F8 one-tick `tillagePolicySettlement` at 0.5 | conventional `0.49995`, no-till `0.49991` |
+| F9 `deepCompactionCarryover` full year | `0.6 → 0.54` (`yearsElapsed: 1`, `daysElapsed: 365`) |
+| F10 `updateSoilWithFlux` with `infiltrationFactor: 0.55` | infiltration 20 → 18.91 mm, end water 160 → 158.91 mm |
+| F11 `COUNTERFACTUAL_LENSES` | `wet-traffic-compaction-farmer` present |
+| F12 shallow till on surface compaction 0.4 | `deepCompaction: null` |
+| F14 `get_field_status({fieldId})` | projection present, `deepCompaction 0.5`, `rootingDepthCm 90` |
+| F15 opening `workWindow` | non-null (seeded by `createRun`) |
+| F16 `no_till` field | shallow till `TILLAGE_SYSTEM_CONFLICT`; deep-rip `OK` (`deep_till`) |
+
+F13 (night freeze-thaw relief gate) and F9's in-season writer were
+source-verified against `src/farmbench/engine/agronomy.ts`; no numeric golden
+was regenerated.

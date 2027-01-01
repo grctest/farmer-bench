@@ -100,3 +100,7 @@ bucket, so NAV follows cash one-for-one.
 compliance filings matter, but the distinctive evidence-first edge (filing
 every action, closing coverage gaps, clean-audit credit) yields no marginal
 return.
+
+---
+
+**Post-remediation (2026-12-31):** The clean-audit credit is now reachable for an evidence-first farm and settles exactly once; manual logbook filing is required for a verification pass (F-38-7). No fixed-seed season was probed.

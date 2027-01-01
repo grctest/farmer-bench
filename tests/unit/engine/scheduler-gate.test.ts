@@ -597,19 +597,16 @@ describe('scheduler activation and status gates', () => {
       operatorId: 'W-owner',
       ...extra,
     });
-    // Flag form (chunk 25 contract side): saved trait seed refuses like
-    // the specialty settlement, mirroring the NOT_CERTIFIED refusal shape.
+    // Caller booleans are not state: a licensed planting activates and the
+    // flags are echoed as ignored arguments.
     for (const flag of ['usedSavedTraitSeed', 'savedTraitSeed'] as const) {
-      const blocked = activateOperationWorkOrder(
+      const allowed = activateOperationWorkOrder(
         { ...state, workOrders: [plant(`WO-SAVED-${flag}`)] },
         args(`WO-SAVED-${flag}`, { [flag]: true }),
         { crew: 2, machines: 2, trucks: 1 },
       );
-      expect(blocked.code).toBe('PLANTING_BLOCKED');
-      expect(blocked.data).toMatchObject({
-        id: `WO-SAVED-${flag}`,
-        reason: 'saving patented trait seed is a licence breach',
-      });
+      expect(allowed.code).toBe('OK');
+      expect(allowed.data).toMatchObject({ ignoredArgs: [flag] });
     }
     // Untouched planting still activates.
     const clean = activateOperationWorkOrder(

@@ -1,0 +1,240 @@
+
+## ORIENTATION
+{
+  "catalogPrograms": [
+    {
+      "id": "eco-carbon-cover",
+      "contractYears": 5,
+      "seasonContractYears": 1,
+      "seasonEnablingTool": "enroll_ecosystem_market_season",
+      "requiredActions": [
+        "plant"
+      ]
+    },
+    {
+      "id": "eco-water-quality",
+      "contractYears": 3,
+      "seasonContractYears": 1,
+      "seasonEnablingTool": "enroll_ecosystem_market_season",
+      "requiredActions": [
+        "fertilize"
+      ]
+    },
+    {
+      "id": "eco-biodiversity",
+      "contractYears": 5,
+      "seasonContractYears": 1,
+      "seasonEnablingTool": "enroll_ecosystem_market_season",
+      "requiredActions": [
+        "plant",
+        "terminate"
+      ]
+    },
+    {
+      "id": "eco-nitrogen-efficiency",
+      "contractYears": 3,
+      "seasonContractYears": 1,
+      "seasonEnablingTool": "enroll_ecosystem_market_season",
+      "requiredActions": [
+        "fertilize",
+        "till"
+      ]
+    }
+  ],
+  "ecosystemSliceBefore": null,
+  "ecosystemOpportunityPresent": false
+}
+
+## ENROLL_SEASON
+{
+  "code": "OK",
+  "record": {
+    "id": "ECO-0-1-1",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "cropId": "corn",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "enrolled",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 0,
+    "endsDay": 365,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1
+  },
+  "feeCents": 1750
+}
+
+## VERIFY_WITHOUT_EVIDENCE
+{
+  "code": "REJECTED",
+  "accepted": false,
+  "reasons": [
+    "invalid_evidence"
+  ],
+  "status": "enrolled"
+}
+
+## VERIFY_RETRY_WITH_EVIDENCE
+{
+  "code": "OK",
+  "accepted": true,
+  "reasons": [],
+  "status": "verified",
+  "creditsIssued": 1.75,
+  "settlementQuoteCents": 3150
+}
+
+## GET_ECOSYSTEM_MARKETS
+{
+  "record": {
+    "id": "ECO-0-1-1",
+    "status": "verified",
+    "evidenceLogged": 1,
+    "requiredActions": [
+      "plant"
+    ],
+    "settlementQuoteCents": 3150,
+    "navCents": 3150
+  }
+}
+
+## OBSERVATION_AFTER_VERIFY
+{
+  "slicePresent": true,
+  "slice": {
+    "records": [
+      {
+        "id": "ECO-0-1-1",
+        "programId": "eco-carbon-cover",
+        "status": "verified",
+        "creditsIssued": 1.75,
+        "terms": {
+          "program": "Cover-crop carbon program",
+          "kind": "carbon",
+          "practice": "cover_crop",
+          "years": 1,
+          "permanenceYears": 1,
+          "earlyExitClawbackMultiplier": 2,
+          "priceCents": 1800,
+          "unit": "tCO2e",
+          "feeCentsPerAcre": 350,
+          "acres": 5
+        },
+        "settlementQuoteCents": 3150,
+        "evidenceLogged": 1,
+        "requiredActions": [
+          "plant"
+        ],
+        "enablingTool": "settle_ecosystem_credits"
+      }
+    ],
+    "verifiedCredits": 1
+  },
+  "opportunityPresent": true
+}
+
+## NAV_BEFORE_SETTLE
+{
+  "holdingEcosystem": 3150,
+  "forcedEcosystem": 3150
+}
+
+## SETTLE
+{
+  "code": "OK",
+  "paymentCents": 3150,
+  "cashDelta": 3150
+}
+
+## SETTLE_AGAIN
+{
+  "code": "ALREADY_SETTLED"
+}
+
+## NAV_AFTER_SETTLE
+{
+  "holdingEcosystem": 0
+}
+
+## CANCEL_CLAWBACK
+{
+  "code": "OK",
+  "clawbackCents": 6300,
+  "ecosystemRegistryStandingBefore": 50,
+  "ecosystemRegistryStandingAfter": 49,
+  "processorStanding": 50,
+  "cashDelta": -6300
+}
+
+## VERIFY_AUTO_TARGET
+{
+  "code": "OK",
+  "accepted": true,
+  "status": "verified",
+  "quote": 3150
+}
+
+## AFTER_SEASON_LAST_DAY_NIGHT
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 365,
+    "phase": "night",
+    "ticks": 1459
+  },
+  "record": {
+    "id": "ECO-0-1-1",
+    "programId": "eco-carbon-cover",
+    "contractYears": 1,
+    "termYears": 1,
+    "fieldId": "F-001",
+    "cropId": "corn",
+    "practice": "cover_crop",
+    "creditUnit": "tCO2e",
+    "status": "expired",
+    "acres": 5,
+    "startedYearIndex": 0,
+    "startedDay": 1,
+    "endsYearIndex": 0,
+    "endsDay": 365,
+    "registryFeeCents": 1750,
+    "permanenceYears": 1,
+    "creditsIssued": 1.75,
+    "measurementUncertaintyPct": 0,
+    "settlementQuoteCents": 3150,
+    "lastVerificationYearIndex": 0,
+    "lastVerificationDay": 1,
+    "note": "credits settled",
+    "settledYearIndex": 0,
+    "settledDay": 365
+  },
+  "cashDelta": 3150,
+  "navEcosystem": 0,
+  "settlementPostings": 1
+}
+
+## AFTER_EXTRA_NIGHT
+{
+  "settlementPostingsBefore": 1,
+  "settlementPostingsAfter": 1
+}
+
+## CALLER_PRICE_ATTEMPT
+{
+  "code": "VALIDATION_ERROR",
+  "issues": [
+    {
+      "path": "",
+      "message": "must NOT have additional properties"
+    },
+    {
+      "path": "",
+      "message": "must NOT have additional properties"
+    }
+  ]
+}

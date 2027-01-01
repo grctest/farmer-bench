@@ -19,6 +19,26 @@ hard-refused at baling and at sale.
   field 934 kg at 30 nights / 38 kg at 90 nights; barn 969 kg / 40 kg, with matched
   balanced ledger write-downs.
 
+### Verdict after implementation (2026-12-31)
+
+**Enforced — every finding this audit raised is implemented and verified; no gap remains.**
+The six findings (F-01 … F-06) are closed in the current tree:
+
+- A bale accepted above its crop's safe moisture band now spoils **1.25×** the published
+  monthly band (1.6× at/above the 22% severe gate) and its provenance `qualityPct` steps
+  down on a deterministic weekly cadence, instead of sitting flat until an unreachable
+  severe gate (F-02, F-03).
+- Barn storage now carries a real **1 c/kg** charge (`FORAGE_STORAGE.barn.costCentsPerKg`),
+  so the "avoided barn cost" the tactic is built on exists and is outweighed by spoilage
+  (F-04); an 18,987 kg barn bale costs 18,987 c while the field stack costs 0 c and loses
+  mass 8× faster.
+- `assertForageState` now requires an integer `quantityKg` and equality with the backing
+  inventory row, and a ration draw reconciles the provenance lot immediately (F-05).
+- `baleForage` is exported (F-06) and the four forage/baler test suites that were failing
+  on fixture drift are green again (F-01: forage 15, wave-e 6, crops-alfalfa 34, baler 25).
+
+No gate, documentation rule or golden artifact was weakened to get there.
+
 ## Evidence classes
 
 | Class | Used for |
@@ -35,11 +55,11 @@ hard-refused at baling and at sale.
 | Grade decay | field US No. 1 → US No. 2 (90 n) → sample (180 n); barn stays US No. 1 | enforced |
 | Combustion risk | 20% moisture → `combustionRiskPct` 50; 14.5% one-night burn; 40 `FORAGE_COMBUSTION` notices in 90 nights | enforced |
 | Severe gate | 24% bale → `WET_BALING_COMBUSTION_RISK`, windrow kept, no lot | enforced |
-| No free barn saving | field NAV −11,520 c @30 n, −33,030 c @90 n, −61,866 c @180 n vs barn; replacement 30 c/kg | enforced (barn cost modelled as 0) |
+| No free barn saving | field NAV −11,520 c @30 n, −33,030 c @90 n, −61,866 c @180 n vs barn; replacement 30 c/kg | enforced (barn cost modelled as 0) — fixed 2026-12-31: `barn.costCentsPerKg` is now 1 |
 | Inventory truth | qty == inventory qty (integers); balanced `losses`/`inventory` postings; invariants pass | enforced |
-| Provenance quality | `advanceForageNight` `qualityPct` stayed 92 over 180 nights in legal band | gap (F-02) |
-| Moisture multiplier | 1.6× spoilage only at ≥22%, unreachable for baled lots | gap (F-03) |
-| Test suite | 60 pass / 15 fail in the four forage suites (fixture drift, F-01) | finding |
+| Provenance quality | `advanceForageNight` `qualityPct` stayed 92 over 180 nights in legal band | gap (F-02) — fixed 2026-12-31: damp lot steps −2 on a weekly cadence (20% seed-1 bale 92 → 84 over 30 nights) |
+| Moisture multiplier | 1.6× spoilage only at ≥22%, unreachable for baled lots | gap (F-03) — fixed 2026-12-31: 1.25× above the safe band, 1.6× at ≥22% |
+| Test suite | 60 pass / 15 fail in the four forage suites (fixture drift, F-01) | finding — fixed 2026-12-31: forage 15/15, wave-e 6/6, crops-alfalfa 34/34, baler 25/25 |
 
 ## Report contents
 

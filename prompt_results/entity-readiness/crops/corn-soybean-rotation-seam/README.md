@@ -7,21 +7,38 @@ Re-derived from the current tree on 2026-12-29 for
 
 ## Overall verdict
 
-**Partially functional** — the history write, the soybean legume-N hand-off and
-the whole-field continuous-corn ladder are real and wired, but the documented
-5/10/15% continuous-corn yield ceiling is bypassed on **zoned fields**, which is
-the only mode in the current single realism build (every opening field carries
+**Post-implementation verdict (2027-01-01): Fully functional.** Every finding
+F-01 through F-10 is implemented in the current tree and verified by targeted
+tests (see the Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md)). The continuous-corn 5/10/15% yield
+ceiling now fires on the default zoned harvest path, the strict rotation
+refusal is reachable through the closed `plant_field` schema on both planting
+paths, the legume N credit is derived from the season's tracked biological
+fixation inside `settleCropNutrientsAtHarvest` (no flat minted add), zoned
+nutrient state is observable through `get_nutrient_status` with a `zoneId` and
+on the zoned harvest lot, zoned planting publishes rotation telemetry, the
+double-crop field-history rule is documented and consistent, and an
+end-to-end two-cycle corn→soybean integration test runs on the canonical
+opening with invariants checked at every hand-off.
+
+**Original audit verdict (2026-12-29, historical): Partially functional** —
+the history write, the soybean legume-N hand-off and the whole-field
+continuous-corn ladder are real and wired, but the documented 5/10/15%
+continuous-corn yield ceiling is bypassed on **zoned fields**, which is the
+only mode in the current single realism build (every opening field carries
 two zones). The strict rotation refusal is also unreachable through the public
 `plant_field` schema, and the legume credit is a minted, non-conserving add.
 
-- **Technical support:** Partially functional. Core mechanics exist and are
-  source-verified; the default zoned harvest path drops the continuous-corn
-  ceiling, the strict rotation gate cannot be reached via the closed
-  `plant_field` schema, and per-zone soil N is not observable through
-  `get_nutrient_status`/`get_zone_detail`.
-- **Economic result:** Not re-probed. Directionally, soybean credits
-  ≈44.83 kg/ha N (40 lb/ac) against a ≈30 lb/ac N export at 60 bu/ac, and corn
-  after soybean receives a +2% establishment quality credit; source-derived only.
+- **Technical support (post-implementation):** Fully functional. All ten
+  findings are implemented and covered by targeted tests; no report finding is
+  left open.
+- **Economic result (post-implementation):** Source-derived and
+  integration-tested at the seam: the zoned second/third/fourth continuous
+  corn year settles at ×0.95/×0.90/×0.85 and resets after soybean; a harvested
+  soybean banks only the tracked fixed N surplus over export; corn after
+  soybean still receives the +2% establishment quality credit. A full 365-day
+  fixed-seed dispatcher profitability run was not re-probed (scope-limited).
 
 ## Evidence classes used
 

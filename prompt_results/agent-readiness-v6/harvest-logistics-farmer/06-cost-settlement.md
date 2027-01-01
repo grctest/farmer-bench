@@ -103,3 +103,9 @@ Evidence: **source-verified**. Provenance as recorded in [README.md](README.md).
 contractor path, but the custom-crew economics are inconsistent (double-charge
 on flowers, no ledger/NAV summary for the persona), and the two crew systems do
 not coordinate. Findings: **HL-05**, **HL-07**, **HL-09**.
+
+---
+
+## Implementation update (2026-12-31)
+
+This stage's verdict is the pre-remediation record. The cut-flower double charge is removed (HL-05: a paid custom crew replaces the per-cut labour settlement) and the flat-crew cap is recoverable through the Night prune and `cancel_crew` (HL-09). Covered by `tests/unit/v6-harvest-logistics-farmer.test.ts` and `tests/unit/engine/flower-cut-labour-gate.test.ts`.

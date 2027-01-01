@@ -1,0 +1,90 @@
+{
+  "seed": "1",
+  "domains": [
+    "farm",
+    "livestock",
+    "apiary",
+    "bees",
+    "machinery",
+    "storage",
+    "manure",
+    "aquaculture"
+  ],
+  "hubDomainCount": 87,
+  "baselineAllOk": true,
+  "liveCallers": {
+    "dispatcher": "src/farmbench/runner/dispatcher.ts:1660",
+    "tick": "src/farmbench/engine/tick.ts:122",
+    "facade": "src/farmbench/engine/facade.ts:221/281/337/386",
+    "snapshotRead": "src/farmbench/persistence/snapshot-storage.ts:378"
+  },
+  "domainCorruption": {
+    "farm": {
+      "threw": "[soils] soil nitrogen or physical pools are invalid",
+      "failures": [
+        {
+          "domain": "soils",
+          "error": "soil nitrogen or physical pools are invalid"
+        }
+      ]
+    },
+    "livestock": {
+      "threw": "[livestock] herd H-001 health must be between 0 and 100",
+      "failures": [
+        {
+          "domain": "livestock",
+          "error": "herd H-001 health must be between 0 and 100"
+        }
+      ]
+    },
+    "apiary": {
+      "threw": "[livestock] colony B-001 has invalid condition",
+      "failures": [
+        {
+          "domain": "livestock",
+          "error": "colony B-001 has invalid condition"
+        }
+      ]
+    },
+    "machinery": {
+      "threw": "[conditions] state condition must be between 0 and 100",
+      "failures": [
+        {
+          "domain": "conditions",
+          "error": "state condition must be between 0 and 100"
+        }
+      ]
+    },
+    "storage": {
+      "threw": "[conditions] state condition must be between 0 and 100",
+      "failures": [
+        {
+          "domain": "conditions",
+          "error": "state condition must be between 0 and 100"
+        },
+        {
+          "domain": "structures",
+          "error": "structure barn is invalid"
+        }
+      ]
+    },
+    "manure": {
+      "threw": "[compliance] manure management plan state is invalid",
+      "failures": [
+        {
+          "domain": "compliance",
+          "error": "manure management plan state is invalid"
+        }
+      ]
+    },
+    "aquaculture": {
+      "threw": "[aquaculture] fish pond is invalid",
+      "failures": [
+        {
+          "domain": "aquaculture",
+          "error": "fish pond is invalid"
+        }
+      ]
+    }
+  }
+}

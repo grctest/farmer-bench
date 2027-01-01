@@ -56,7 +56,7 @@ The supported flags are `--port`, `--host`, `--data-dir`, `--token`, `--token-tt
 
 The printed dashboard token is exchanged for a revocable HttpOnly cookie session; no token is stored by the browser.
 
-[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the one-time exchange JWT printed by `farmbench serve`, and [[src/_elysia/app/src/auth/operator-sessions.ts#OperatorSessionStore]] keeps hashed opaque session ids in memory with a sliding seven-day idle timeout. The exchange JWT is single-use: it carries a `jti`, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] atomically records that id on the first `POST /api/auth/session`, prunes it at expiry, and refuses a replay as already used. With `--token` set the consumed ids live in the durable ledger [[src/_elysia/app/src/auth/consumed-tokens.ts#ConsumedTokenStore]] (`dataDir/operator-consumed-tokens.json`, atomic write + TTL pruner, fail-closed on a corrupt ledger), so replay is refused after a restart or in another dashboard instance; without a data dir the process-local map remains a compatibility fallback. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange, status/keepalive, and logout endpoints, [[src/_elysia/app/src/auth/cookies.ts#operatorCookie]] serializes the HttpOnly SameSite cookie, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] accepts it alongside bearer tokens. The web client captures the fragment token in memory, strips it from the URL, and exchanges it once through [[src/_astro/src/api/operator-session.ts#createOperatorSession]].
+[[src/_elysia/app/src/auth/token.ts#signOperatorToken]] signs the one-time exchange JWT printed by `farmbench serve`, and [[src/_elysia/app/src/auth/operator-sessions.ts#OperatorSessionStore]] keeps hashed opaque session ids in memory with a sliding seven-day idle timeout. The exchange JWT is single-use: it carries a `jti`, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] atomically records that id on the first `POST /api/auth/session`, prunes it at expiry, and refuses a replay as already used. With `--token` set the consumed ids live in the durable ledger [[src/_elysia/app/src/auth/consumed-tokens.ts#ConsumedTokenStore]] (`dataDir/operator-consumed-tokens.json`, atomic write + TTL pruner, fail-closed on a corrupt ledger), so replay is refused after a restart or in another dashboard instance; its per-id claim files are collected once their token expires. Without a data dir the process-local map remains a compatibility fallback. [[src/_elysia/app/src/routes/auth.ts#createAuthRoutes]] serves the exchange, status/keepalive, and logout endpoints, [[src/_elysia/app/src/auth/cookies.ts#operatorCookie]] serializes the HttpOnly SameSite cookie, and [[src/_elysia/app/src/plugins/security.ts#securityPlugin]] accepts it alongside bearer tokens. The web client captures the fragment token in memory, strips it from the URL, and exchanges it once through [[src/_astro/src/api/operator-session.ts#createOperatorSession]].
 
 ### Operator authentication
 
@@ -144,7 +144,7 @@ Validity readouts project the same evidence artifacts the CLI verifies.
 
 #### Baseline evidence view
 
-[[src/_elysia/app/src/baseline-evidence.ts]] puts the committed baseline claim beside its honest recompute state: unrerun fields read `not-recomputed`, and seeds travel only as one-way digests.
+[[src/_elysia/app/src/baseline-evidence.ts]] puts the committed baseline claim beside its honest recompute state: unrerun fields read `not-recomputed`, seeds travel only as one-way digests, and the projection verifies those digests against the committed seeds and publishes the committed input's canonical content digest.
 
 ### Lens evidence
 
@@ -152,7 +152,7 @@ Validity readouts project the same evidence artifacts the CLI verifies.
 
 #### Lens artifact readout
 
-[[src/_elysia/app/src/lens-evidence.ts]] reads the committed lens counterfactual artifact and reconciles each value it can prove, marking unsupported claims rather than recomputing deltas it cannot derive.
+[[src/_elysia/app/src/lens-evidence.ts]] reads the committed lens counterfactual artifact and reconciles each value it can prove, marking unsupported claims rather than recomputing deltas it cannot derive. Its seeds are committed fixture identifiers (`fixture-public`), shown raw because they are not run seeds.
 
 ### Validity summary and benchmark readout
 
@@ -256,7 +256,7 @@ Provider credentials are editable from Settings, stored on the server, masked in
 
 [[src/_elysia/app/src/routes/config.ts#createConfigRoutes]] serves `/api/health`, `/api/config`, and `/api/catalog`. The catalog view reports tool and domain counts from the registry plus catalog counts and the bundle content hash.
 
-[[src/_elysia/app/src/routes/runs.ts#createRunRoutes]] serves the runs list with filters and pagination, run detail, replay frames and single-frame state, frame diffs, timeline, report, transcript, and a read-only verification action. Run stores are opened through `inspectRun` with `readonly: true`; replay pages come from snapshot metadata, and the state view adds the engine observation plus bounded ledger and event evidence. Verification reuses `verifyRunManifest` and `verifyRunArchiveManifest`. `/api/compare` aligns two runs by day and returns NAV/cash series plus a seed-commitment match boolean without exposing either seed.
+[[src/_elysia/app/src/routes/runs.ts#createRunRoutes]] serves the runs list with filters and pagination, run detail, replay frames and single-frame state, frame diffs, timeline, report, transcript, and a read-only verification action. Run stores are opened through `inspectRun` with `readonly: true`; replay pages come from snapshot metadata, and the state view adds the engine observation plus bounded ledger and event evidence. Verification reuses `verifyRunManifest` and `verifyRunArchiveManifest`. `/api/compare` aligns two runs by day and returns NAV/cash series plus a seed-commitment match boolean without exposing either seed. `POST /api/runs/:runRef/mismatch-report` persists a mismatch receipt under `dataDir/mismatch-reports/` keyed by run identity, outside the sealed run directory so the archive hash stays unchanged.
 
 [[src/_elysia/app/src/routes/seasons.ts#createSeasonRoutes]] serves season lists and details from sealed manifests, a projected leaderboard, a projected report, the progress journal, and a progress SSE stream with stable line-index event ids. Manifest reads disable archive verification and allow unsealed legacy bundles for read-only browsing. AI season leaderboards filter out any attempt whose provider is `human`.
 

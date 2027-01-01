@@ -1,0 +1,83 @@
+{
+  "constants": {
+    "N_BURN_RATIO_TRIGGER": 1.4,
+    "N_BURN_FLOOR": 0.3,
+    "N_BURN_SLOPE": 0.25,
+    "PK_BURN_RATIO_TRIGGER": 25,
+    "PK_BURN_FLOOR": 0.7,
+    "PK_BURN_SLOPE": 0.05,
+    "PK_BURN_MIN_SOIL_KGHA": 1500,
+    "SPRAY_OVER_RATE_TRIGGER": 1.5,
+    "SPRAY_BURN_SLOPE": 0.4,
+    "SPRAY_DAMAGE_CAP": 0.7
+  },
+  "tableRows": [
+    "N burn trigger",
+    "N burn curve",
+    "P/K burn trigger",
+    "P/K burn curve",
+    "Liebig quality",
+    "Spray damage trigger",
+    "Spray damage curve",
+    "Deposit",
+    "Sub-label share",
+    "Weed ladder",
+    "REI/PHI/buffers/MOA/plant-back/tank-mix",
+    "q_day close"
+  ],
+  "tableValues": [
+    "N burn trigger = soilN/totalN > 1.4",
+    "N burn curve = max(0.3, 1-(ratio-1.4)*0.25)",
+    "P/K burn trigger = soil/total > 25 && soil > 1500 kg/ha",
+    "P/K burn curve = max(0.7, 1-(ratio-25)*0.05)",
+    "Liebig quality = min(N,P,K sufficiency) × burns × fruit-set",
+    "Spray damage trigger = deposit/labelMax > 1.5",
+    "Spray damage curve = min(0.7, prior + (over-1.5)*0.4 + largeWeedPenalty)",
+    "Deposit = rate × (1+calibErr) × setupFactor × (1-driftLoss)",
+    "Sub-label share = 0.85 of label max",
+    "Weed ladder = small→mechanical, medium→hoe (row crops), large→herbicide",
+    "REI/PHI/buffers/MOA/plant-back/tank-mix = legacy label magnitudes, zone-scoped state",
+    "q_day close = Π Qc^sc at Night only; zone=cell-mean; field=zone-weighted"
+  ],
+  "burnCurve": {
+    "atTrigger": {
+      "burnFactor": 1,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "aboveTrigger": {
+      "burnFactor": 0.875,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    }
+  },
+  "pkFloorGate": {
+    "pkBelowFloor": {
+      "burnFactor": 1,
+      "phosphorusBurn": 1,
+      "potassiumBurn": 1
+    },
+    "pkAbove": {
+      "burnFactor": 1,
+      "phosphorusBurn": 0.7620287595081361,
+      "potassiumBurn": 1
+    }
+  },
+  "scalarLegacyPathSharesCurve": {
+    "scalarNutrientQuality": 0.7730091613812544,
+    "scalarBurn": {},
+    "scalarUsesSameHelper": true
+  },
+  "sprayParity": {
+    "at2xLabel": {
+      "spatial": 0.2,
+      "kernel": 0.2,
+      "equal": true
+    },
+    "at3xLabel": {
+      "spatial": 0.6000000000000001,
+      "kernel": 0.6000000000000001,
+      "equal": true
+    }
+  }
+}

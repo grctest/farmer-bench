@@ -59,3 +59,9 @@ overhead.
 published `pageAudit` under small limits** and O(cells) per-request cost, both
 recorded in [findings-and-fixes.md](findings-and-fixes.md) (F3).
 
+
+**Post-fix note (2026-12-31):** resolved — `pageAudit` is now arithmetic
+(`pages = ceil(totalCells / limit)`, `complete` from the last page closing the
+cursor), complete at every limit, and O(1) per request. Re-run probe-07 shows
+limit 5 → `pages: 16180, complete: true` and limit 25 → `pages: 3236,
+complete: true`. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status).

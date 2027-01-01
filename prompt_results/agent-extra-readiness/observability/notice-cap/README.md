@@ -4,9 +4,9 @@ Audit of `prompts/extra-prompts/observability/02-notice-cap-farmer.md` against t
 
 ## Verdict
 
-**Conditionally ready** — the engine-side notice cap (`MAX_OBSERVED_NOTICES = 100`), id sort and merged `noticeCount` are live, deterministic and reconciled in a seed-1 dispatcher probe (natural notices reached 103 by day 23 and the observation showed 100 sorted ids with `noticesDropped: 3`). The provider prompt layer then re-trims the list to the last 25 id-sorted notices **without recomputing** `noticesDropped`, `actionableNotices` or `noticesShown`, so the agent-facing prompt can claim `noticesDropped: 30` while 105 notices are actually missing. Notices still carry no severity field, so once actionable notices exceed the cap the dropped ones are arbitrary (they do carry enabling tools).
+**Ready** — the engine-side notice cap (`MAX_OBSERVED_NOTICES = 100`), id sort and merged `noticeCount` are live, deterministic and reconciled in a seed-1 dispatcher probe (natural notices reached 103 by day 23 and the observation showed 100 sorted ids with `noticesDropped: 3`). The provider prompt layer trims to 25 by actionable/pond/severity/recency ranking and now recomputes `noticesShown` and `noticesDropped` against `noticeCount` after trimming. Notices are ranked by the published `severity` field, so high-severity and actionable notices survive both caps; persisted notice history is bounded at 400 records on the Night tick; and dedup diagnostics use explicit event keys so legitimate `-2` collision suffixes are not misread as re-emission twins.
 
-- Technical support: 3/3 cited source anchors resolved, and the cap/sort/count path was exercised with fixed-seed `--seed 1` dispatcher probes.
+- Technical support: 3/3 cited source anchors resolved, and the cap/sort/count path was exercised with fixed-seed `--seed 1` dispatcher probes plus targeted regression tests for the fixes below.
 - Economic result: not re-probed for a full 365-day year; the mechanic is view-only and does not settle, so profit impact is purely information loss.
 
 ## Evidence summary
@@ -17,10 +17,11 @@ Audit of `prompts/extra-prompts/observability/02-notice-cap-farmer.md` against t
 | Cap is a 100-notice slice | Pass — 130 → 100 shown, 30 dropped |
 | Truncated slice is id-sorted | Pass — sorted at every probe and in the prompt |
 | `noticeCount` = shown + dropped | Pass at observation level (130 = 100 + 30) |
-| Count honesty in provider prompt | **Fail** — 25 shown, `noticesDropped` still 30 (true 105), `noticesShown` absent |
-| Notices have no severity field | Confirmed by type and probe |
-| Dropped notice can carry an enabling tool | Confirmed when actionable > 100 (30/30 dropped actionable in burst) |
-| Dedup: unique ids, no collision | Pass for `uniqueNoticeId`; latent false-positive in `assertNoticeStableIdReemission` |
+| Count honesty in provider prompt | Pass — 25 shown, `noticesDropped` recomputed to the true gap, `noticesShown` published |
+| Notices carry severity and cap ranking | Pass — `NoticeObservation.severity` published and ranked in both caps |
+| Dropped notice can carry an enabling tool | Pass — actionable notices survive both caps ahead of passives |
+| Dedup: unique ids, no collision | Pass — `noticeDedupReport` uses explicit event keys; regex false-positive removed |
+| Notice history retention | Pass — Night tick bounds persisted notices to 400 |
 | Year-scale evidence | Natural day-23 probe (103 notices, ~4.1/day); committed seed-1 reference artifact has no notice telemetry |
 
 ## Report contents
@@ -40,4 +41,4 @@ Audit of `prompts/extra-prompts/observability/02-notice-cap-farmer.md` against t
 
 - Evidence classes: `source-verified` (code/doc trace), `runtime-probed` (fixed-seed `--seed 1` dispatcher runs), `injected-state-probe` (seed-1 run with a synthetic notice burst injected into `state.notices`), `committed-artifact` (committed seed-1 reference files).
 - Full 365-day live runs were not feasible in this environment; the natural probe ran the seed-1 dispatcher to day 23 (103 notices) and the year-scale extrapolation is labelled as such.
-- No files in `src/`, `tests/`, catalogs, config or `lat.md/` were modified.
+- No files in `src/`, `tests/`, catalogs, config or `lat.md/` were modified during the audit. The implementation pass (2026-12-31) did modify those paths as listed in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

@@ -95,3 +95,68 @@ guards on tampered evidence — `STATE_HASH_MISMATCH` (snapshot payload) and
 cd /workspace/farmer-bench
 bun prompt_results/testing-readiness/crash-consistent-wal-replay-probe/probes/run-probe.ts
 ```
+
+---
+
+## Implementation verification (2026-12-30)
+
+Re-verified after implementing F1–F5 and the Info doc note. The original audit
+tables above are left unchanged.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/persistence/phase-journal-replay.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/unit/persistence/migration-verification.test.ts` | **15 pass, 0 fail** (all legacy versions migrate to v12) |
+| `bun test tests/unit/cli.test.ts -t "replay"` | **2 pass, 0 fail** |
+| `bun test tests/unit/persistence/transcript-evidence.test.ts` | **4 pass, 0 fail** |
+| `bunx biome check src/farmbench/persistence/migrations.ts src/farmbench/persistence/run-store.ts src/farmbench/persistence/snapshot-storage.ts src/farmbench/runner/phase-advance.ts src/farmbench/cli/commands/replay.ts` | clean (2 pre-existing `noShadow` warnings) |
+| `bunx tsc --noEmit` (filtered to touched files) | no type errors in touched files |
+| `lat check` | no errors in the three touched `lat.md` files (pre-existing errors only elsewhere) |
+
+### New regression tests (`tests/unit/persistence/phase-journal-replay.test.ts`)
+
+| Test | What it proves |
+|---|---|
+| `write-ahead phase journal > records a pass before mutation and settles it on commit` | Night pass (tick 3) has a `phase_journal` row written before `endPhase` and settled `committed` by the commit; no pending rows after a clean run |
+| `write-ahead phase journal > leaves a started row for an interrupted pass and reports it on resume` | A `started` marker from an interrupted pass survives; `replay --resume` reports it in `pendingPhaseJournal` and still requires an actual replay |
+| `replay --resume without --until-day > replays the last committed frame instead of comparing it with itself` | Default resume now replays from the previous snapshot (`resumeTick 1 → verifiedTick 2`, `replayPerformed: true`, `equal: true`) |
+| `replay --resume without --until-day > rejects a run with a single snapshot rather than self-comparing` | Exit `2` with the no-prior-frame message |
+| `snapshot dedupe uniqueness > writeSnapshot is idempotent and the dedupe index rejects duplicates` | `ON CONFLICT` dedupe and the unique index reject a raw duplicate insert |
+| `truncateRunAfter watermarks > restores the checkpoint snapshot ledger/event lengths` | Rollback restores the checkpoint's posting/event watermarks instead of zeroing them |
+
+### Probe re-run
+
+`bun prompt_results/testing-readiness/crash-consistent-wal-replay-probe/probes/run-probe.ts`
+was re-run against the fixed tree and **exited 0**: scenario A and C still end in
+`SIGKILL`, recover to the same tick-4 state as the clean run, and the
+comparison block reports `resumedEqualsClean`, `committedCrashEqualsClean`,
+`freshEqualsResumed`, `cleanEqualsFresh`, `postingsEqual`, `eventsEqual`,
+`postingIdsUnique`, `ledgerRowsMatchState` and `scoresEqual` all `true`. The
+post-crash store's table list now includes `phase_journal`. The re-run's
+canonical hashes differ from the 2026-12-29 audit run (`edbc3d94…` vs
+`23f7d9e4…`) because unrelated engine changes landed in the shared workspace
+between runs; the equality relations (the durability property) are unchanged.
+The original probe script computes the Night tick via `endPhase` directly, so
+`phase_journal` coverage of the uncommitted Night window is additionally proven
+by `tests/unit/persistence/phase-journal-replay.test.ts`.
+
+### Files written
+
+- `src/farmbench/persistence/migrations.ts`
+- `src/farmbench/persistence/run-store.ts`
+- `src/farmbench/persistence/snapshot-storage.ts`
+- `src/farmbench/runner/phase-advance.ts`
+- `src/farmbench/runner/dispatcher.ts` (adds the journal methods to `SessionPersistence`)
+- `src/farmbench/cli/commands/replay.ts`
+- `lat.md/persistence.md`
+- `lat.md/persistence-formats.md`
+- `lat.md/cli-and-operations.md`
+- `tests/unit/persistence/phase-journal-replay.test.ts`
+- `tests/unit/persistence/run-store.test.ts`
+- `tests/unit/runner/dispatcher.test.ts`, `tests/unit/runner/memory-scratchpad.test.ts` (mock store gains the journal methods)
+- `findings-and-fixes.md` (Implementation status appended)
+- `README.md` (verdict updated)
+- `verification.md` (this section)
+- `probes/probe-evidence.json` (refreshed by the probe re-run)

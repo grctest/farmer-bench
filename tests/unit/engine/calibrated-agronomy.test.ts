@@ -34,17 +34,20 @@ describe('calibrated agronomy bands (Plan 29 batch 1)', () => {
   });
 
   test('planting-delay tiers match the canonical per-crop table', () => {
-    expect(calibratedPlantingCropForCrop('corn_early')).toBe('corn');
+    expect(calibratedPlantingCropForCrop('corn_early')).toBe('corn_early');
     expect(calibratedPlantingCropForCrop('barley')).toBe('spring_grain');
     expect(calibratedPlantingCropForCrop('winter_wheat')).toBe('winter_wheat');
     expect(calibratedPlantingCropForCrop('unmapped_crop')).toBeNull();
-    expect(CALIBRATED_PLANTING_WINDOWS.corn.optimalStartDay).toBe(110);
-    // Corn: no loss inside optimum, -0.5%/day May 11-20, -1.5%/day after.
-    expect(calibratedPlantingYieldFactor('corn', 110)).toBe(1);
-    expect(calibratedPlantingYieldFactor('corn', 130)).toBe(1);
-    expect(calibratedPlantingYieldFactor('corn', 135)).toBeCloseTo(0.975);
-    expect(calibratedPlantingYieldFactor('corn', 140)).toBeCloseTo(0.95);
-    expect(calibratedPlantingYieldFactor('corn', 141)).toBeCloseTo(0.935);
+    expect(CALIBRATED_PLANTING_WINDOWS.corn.optimalStartDay).toBe(115);
+    expect(CALIBRATED_PLANTING_WINDOWS.corn.optimalEndDay).toBe(140);
+    // Corn: optimum Apr 25-May 20 (DOY 115-140) matches the catalog; early
+    // planting loses 0.4%/day, late -0.5%/day through the RMA final day 151
+    // and -1.5%/day after.
+    expect(calibratedPlantingYieldFactor('corn', 105)).toBeCloseTo(0.96);
+    expect(calibratedPlantingYieldFactor('corn', 121)).toBe(1);
+    expect(calibratedPlantingYieldFactor('corn', 140)).toBe(1);
+    expect(calibratedPlantingYieldFactor('corn', 145)).toBeCloseTo(0.975);
+    expect(calibratedPlantingYieldFactor('corn', 151)).toBeCloseTo(0.935);
     // Soybean: catalog optimum May 20-Jun 5 (DOY 140-156), then -0.4%/day
     // through Jun 16 and -1.2%/day after. A Jun 1 plant inside the published
     // window keeps full fitness so the guide does not punish its own advice.

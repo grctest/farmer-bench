@@ -1,5 +1,10 @@
 /** Wave A regression: tool-produced raw kg lot -> processing -> public finished-good sale. */
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  channelPremiumPct,
+  directSalePriceCents,
+} from '../../../src/farmbench/engine/direct-channels.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import type {
@@ -23,6 +28,7 @@ const PARLOR = {
   condition: 100,
   engineHours: null,
   resaleValueCents: 0,
+  parlorStalls: 24,
 };
 
 /** Dairy herd whose milk is intentionally within one cheese line's daily capacity. */
@@ -161,12 +167,37 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
     const saleData = sale.data as {
       revenueCents: number;
       priceCentsPerUnit: number;
+      standing: number;
       ignoredArgs: string[];
     };
     const finishedPrice = finishedGoodPriceCentsPerKg('processed_cheese') ?? 0;
-    const expectedPrice = Math.round(finished.valueCents / finished.quantity);
+    const qualityMultiplier = Math.min(
+      1,
+      (finished as { readonly netPriceMultiplier?: number })
+        .netPriceMultiplier ?? 1,
+    );
+    const catalog = await loadCatalogBundle();
+    const channel = catalog.markets.channels.find(
+      (candidate) => candidate.id === 'direct_local',
+    );
+    if (channel === undefined) {
+      throw new TypeError('direct_local channel missing');
+    }
+    const rawChannelPrice = directSalePriceCents(
+      finishedPrice,
+      channelPremiumPct(channel.price_premium_pct),
+      saleData.standing,
+    );
+    const gradedChannelPrice = Math.round(rawChannelPrice * qualityMultiplier);
+    const expectedPrice = gradedChannelPrice;
     expect(finishedPrice).toBeGreaterThan(0);
-    expect(expectedPrice).toBeLessThan(finishedPrice);
+    expect(expectedPrice).toBeLessThanOrEqual(
+      directSalePriceCents(
+        finishedPrice,
+        channelPremiumPct(channel.price_premium_pct),
+        saleData.standing,
+      ),
+    );
     expect(saleData.ignoredArgs).toEqual(
       expect.arrayContaining(['priceCents', 'priceCentsPerKg']),
     );
@@ -223,11 +254,24 @@ describe('Wave A: finished-good sale and raw kg producer loop', () => {
     const saleData = sale.data as {
       revenueCents: number;
       priceCentsPerKg: number;
+      lotId: string;
+      lotSelection: string;
       ignoredArgs: string[];
     };
-    const expectedPrice = finishedGoodPriceCentsPerKg('processed_cheese') ?? 0;
+    const registerPrice = finishedGoodPriceCentsPerKg('processed_cheese') ?? 0;
+    const qualityMultiplier = Math.min(
+      1,
+      (finished as { readonly netPriceMultiplier?: number })
+        .netPriceMultiplier ?? 1,
+    );
+    const expectedPrice = Math.max(
+      1,
+      Math.round(registerPrice * qualityMultiplier),
+    );
     expect(expectedPrice).toBeGreaterThan(0);
     expect(saleData.ignoredArgs).toContain('priceCents');
+    expect(saleData.lotId).toBe(finished.id);
+    expect(saleData.lotSelection).toBe('fifo');
     expect(saleData.priceCentsPerKg).toBe(expectedPrice);
     expect(saleData.revenueCents).toBe(
       Math.round(expectedPrice * finished.quantity),

@@ -2,10 +2,10 @@
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { clearParasiteLoad } from '../../engine/grazing.ts';
+import { applyDrenchProtocol } from '../../engine/herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { recordTreatment } from '../../engine/livestock-health.ts';
+import { treatmentIdSuffix } from '../../engine/livestock-health.ts';
 import {
-  drenchEfficacy,
   FLY_WINDOW_DAYS,
   flyWindowId,
   parasiteLoadForHerd,
@@ -22,6 +22,22 @@ import {
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock tools]]
 /**
+ * Species eligible for the parasite programme. Guardian dogs and bees carry no
+ * faecal-egg/anthelmintic workflow; billing them for a FEC or drench is wrong.
+ */
+const PARASITE_PROGRAMME_EXCLUDED_SPECIES: ReadonlySet<string> = new Set([
+  'guardian_dog',
+  'working_dog',
+  'dog',
+  'bees',
+]);
+
+/** True when a FEC/drench is meaningful for this species. */
+export function speciesSupportsParasiteProgramme(speciesId: string): boolean {
+  return !PARASITE_PROGRAMME_EXCLUDED_SPECIES.has(speciesId);
+}
+
+/**
  * Handles FEC/drench/footbath/fly-control/housing-check/programme-status.
  * Returns null when the action is not a parasite action (pure move, POST).
  */
@@ -34,6 +50,21 @@ export function handleParasiteActions(
   index: number,
   context?: ToolInvocationContext,
 ): ToolInvocationResult | null {
+  if (action === 'fec_test' || action === 'drench') {
+    if (!speciesSupportsParasiteProgramme(herd.speciesId)) {
+      return {
+        state,
+        code: 'WRONG_SPECIES',
+        data: {
+          herdId,
+          action,
+          speciesId: herd.speciesId,
+          allowed: 'parasite-programme livestock',
+        },
+      };
+    }
+  }
+
   if (action === 'fec_test') {
     // FEC-driven drench plan: the lab tells the burden before the gun.
     const FEE_CENTS = 2500;
@@ -145,17 +176,31 @@ export function handleParasiteActions(
         ? null
         : clockOrdinal -
           (programme.lastFecYearIndex * 365 + programme.lastFecDay);
-    const result = drenchEfficacy({
-      daysSinceFec,
-      fecEpg: programme?.fecEpg ?? null,
+    const seedValue =
+      typeof context?.seed === 'string' ? context.seed : 'farmbench';
+    const applied = applyDrenchProtocol({
+      state,
+      herd,
       product,
-      lastDrenchProduct: programme?.drenchPlanId ?? null,
+      fecEpg: programme?.fecEpg ?? null,
+      daysSinceFec,
       ...(Number.isFinite(refugiaShare) && refugiaShare > 0
         ? { refugiaShare: Math.max(0, Math.min(0.5, refugiaShare)) }
         : {}),
+      clock: state.clock,
+      seed: seedValue,
+      seedKey: `drench:direct:${herd.id}`,
+      treatmentSuffix: treatmentIdSuffix(
+        herd.treatments ?? [],
+        herd.id,
+        state.clock.ticks,
+      ),
     });
+    if (!applied.ok) {
+      return { state, code: applied.code, data: { herdId, product } };
+    }
     const ledger = postLedgerEntry(
-      state.ledger,
+      applied.state.ledger,
       state.clock,
       `Drench: ${herd.id}`,
       [
@@ -163,64 +208,32 @@ export function handleParasiteActions(
         { accountId: 'cash', direction: 'credit', amountCents: FEE_CENTS },
       ],
     );
-    const record = recordTreatment(herd.id, product, state.clock.ticks, 48);
-    const livestock = [...state.livestock];
-    livestock[index] = {
-      ...herd,
-      treatments: [...(herd.treatments ?? []), record],
-      healthPct: Math.min(
-        100,
-        (herd.healthPct ?? 100) + Math.round(result.efficacy * 2),
-      ),
-      parasiteProgramme: {
-        ...(herd.parasiteProgramme ?? {}),
-        drenchPlanId: product.slice(0, 64),
-      },
-    };
-    // A successful drench clears the share of the standing paddock's burden
-    // through grazing's owner curve, so the pasture readout follows the remedy.
-    const paddockLoad = parasiteLoadForHerd(state, herd);
-    const paddockLoadBefore = paddockLoad.load;
-    const clearedPaddockId = paddockLoad.paddockId;
-    const paddockLoadAfter =
-      clearedPaddockId === null
-        ? null
-        : Math.round(
-            clearParasiteLoad(paddockLoadBefore, result.efficacy) * 1000,
-          ) / 1000;
-    const paddocks =
-      clearedPaddockId === null || paddockLoadAfter === null
-        ? state.paddocks
-        : (state.paddocks ?? []).map((paddock) =>
-            paddock.id === clearedPaddockId
-              ? { ...paddock, parasiteLoad: paddockLoadAfter }
-              : paddock,
-          );
     return {
       state: {
-        ...state,
-        ...(paddocks === undefined ? {} : { paddocks }),
+        ...applied.state,
         ledger,
         finance: {
-          ...state.finance,
+          ...applied.state.finance,
           cashCents: accountBalanceCents(ledger, 'cash'),
         },
-        livestock,
       },
-      code: result.resistanceRisk ? 'RESISTANCE_RISK' : 'OK',
+      code: applied.data.resistanceRisk ? 'RESISTANCE_RISK' : 'OK',
       data: {
         herdId,
         product,
-        efficacy: result.efficacy,
-        resistanceRisk: result.resistanceRisk,
-        withdrawalTicks: 48,
-        note: result.note,
-        ...(clearedPaddockId === null
+        efficacy: applied.data.efficacy,
+        resistanceRisk: applied.data.resistanceRisk,
+        resistance: applied.data.resistance,
+        burdenCleared: applied.data.burdenCleared,
+        complianceCode: applied.data.complianceCode,
+        withdrawalTicks: applied.data.withdrawalTicks,
+        note: applied.data.note,
+        ...(applied.data.paddockId === null
           ? {}
           : {
-              paddockId: clearedPaddockId,
-              paddockLoadBefore,
-              paddockLoadAfter,
+              paddockId: applied.data.paddockId,
+              paddockLoadBefore: applied.data.paddockLoadBefore,
+              paddockLoadAfter: applied.data.paddockLoadAfter,
             }),
       },
     };

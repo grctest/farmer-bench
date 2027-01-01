@@ -1,12 +1,21 @@
 /** Acceptance regressions for the custom-spraying contractor entity-readiness fixes (CS-01..CS-10). */
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { sharedAjv } from '../../../src/farmbench/catalog/validate.ts';
+import {
+  type ApplicationConditions,
+  applicationViolationReasons,
+  CROP_PROTECTION_LABELS,
+  checkApplicationLabel,
+  protectionProductLabel,
+} from '../../../src/farmbench/engine/application-constraints.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   CONTRACTOR_RATE_CEILING_MULTIPLE,
   contractorRate,
 } from '../../../src/farmbench/engine/commercial-helpers.ts';
 import { competitorArenaSummary } from '../../../src/farmbench/engine/competitor-arena.ts';
+import { contractorWeekQuote } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingWorkOrder,
@@ -24,6 +33,7 @@ import type { ScheduledItemState } from '../../../src/farmbench/engine/state/rec
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
+import { contractorMarketView } from '../../../src/farmbench/tools/registry/machinery.ts';
 import {
   exportToolSchemas,
   findTool,
@@ -48,6 +58,44 @@ function invoke(name: string, args: Record<string, unknown>, state = base) {
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
   return tool.invoke(state, args, { seed: 'contractors-custom-spraying' });
+}
+
+const catalog = await loadCatalogBundle();
+
+function invokeWithCatalog(
+  name: string,
+  args: Record<string, unknown>,
+  state = base,
+) {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`missing tool ${name}`);
+  return tool.invoke(state, args, {
+    seed: 'contractors-custom-spraying',
+    catalog,
+  });
+}
+
+function noRigState(): FarmState {
+  return {
+    ...base,
+    machinery: {
+      ...base.machinery,
+      machines: base.machinery.machines.filter(
+        (machine) =>
+          !String(machine.equipmentId ?? machine.machineId).includes('spray'),
+      ),
+    },
+    inventory: [
+      ...base.inventory,
+      {
+        id: 'L-CS-HERB',
+        productId: 'herbicide-broadleaf',
+        quantity: 1_000,
+        unit: 'L',
+        valueCents: 100_000,
+      },
+    ],
+  };
 }
 
 function scoreOf(state: FarmState): number {
@@ -241,10 +289,10 @@ describe('custom-spraying contractor readiness', () => {
       {
         bookingId: item.id,
       },
-      state,
+      { ...base, clock, scheduled: [item] },
     );
     expect(cancelled.code).toBe('OK');
-    expect(scoreOf(cancelled.state)).toBe(scoreOf(state) - 3);
+    expect(scoreOf(cancelled.state)).toBe(scoreOf(base) - 3);
   });
 
   test('CS-05 market quote mirrors reputation-adjusted bookable capacity', () => {
@@ -348,7 +396,7 @@ describe('custom-spraying contractor readiness', () => {
       };
     };
     expect(contractor.bookings[0]?.enablingApplied).toBe(true);
-    expect(contractor.quotes?.spraying.weeks.length).toBe(8);
+    expect(contractor.quotes?.spraying.weeks.length).toBe(9);
     expect(contractor.quotes?.spraying.nextAction).toBe('spray_field');
     const unfulfilled = buildObservation({
       ...base,
@@ -386,5 +434,443 @@ describe('custom-spraying contractor readiness', () => {
       100 * CONTRACTOR_RATE_CEILING_MULTIPLE,
     );
     expect(() => contractorRate(100, 0)).toThrow('CONTRACTOR_UNAVAILABLE');
+  });
+});
+
+describe('custom-spraying implementation fixes', () => {
+  test('F0 booked spraying completes without an owned sprayer and settles', () => {
+    const noRig = noRigState();
+    const startDay = noRig.clock.day + 2;
+    const booked = invoke(
+      'hire_contractor',
+      {
+        service: 'spraying',
+        fieldId: field.id,
+        acres: 10,
+        bookOnly: true,
+        startDay,
+      },
+      noRig,
+    );
+    expect(booked.code).toBe('OK');
+    const bookingId = String(dataOf(booked)['bookingId']);
+    const morning = {
+      ...booked.state,
+      clock: clockAtTick(
+        (noRig.clock.yearIndex * 365 + startDay - 1) * 4 +
+          PHASES.indexOf('morning'),
+      ),
+    };
+    const sprayed = invokeWithCatalog(
+      'spray_field',
+      {
+        fieldId: field.id,
+        productId: 'herbicide-broadleaf',
+        rateLPerAc: 1,
+        bookingId,
+      },
+      morning,
+    );
+    expect(sprayed.code).toBe('OK');
+    const bound = sprayed.state.workOrders.find(
+      (order) =>
+        order.effectData?.kind === 'spray_field' &&
+        order.effectData.bookingId === bookingId,
+    );
+    expect(bound?.status).toBe('complete');
+    const night = clockAtTick(
+      (noRig.clock.yearIndex * 365 + startDay - 1) * 4 +
+        PHASES.indexOf('night'),
+    );
+    const settled = settleDueContractorBookings(sprayed.state, night);
+    expect(
+      settled.notices.some(
+        (notice) =>
+          notice.id.includes(bookingId) &&
+          notice.code === 'CONTRACTOR_BOOKING_SETTLED',
+      ),
+    ).toBe(true);
+    expect(
+      settled.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_FORFEITED',
+      ),
+    ).toBe(false);
+  });
+
+  test('F0 an unbound spray order cannot bind contractor capacity', () => {
+    const noRig = noRigState();
+    const morning = {
+      ...noRig,
+      clock: clockAtTick(
+        (noRig.clock.yearIndex * 365 + 1) * 4 + PHASES.indexOf('morning'),
+      ),
+    };
+    const attempted = invokeWithCatalog(
+      'spray_field',
+      {
+        fieldId: field.id,
+        productId: 'herbicide-broadleaf',
+        rateLPerAc: 1,
+      },
+      morning,
+    );
+    expect(['QUEUED', 'NO_CAPABLE_EQUIPMENT']).toContain(attempted.code);
+    expect(
+      attempted.state.workOrders.some(
+        (order) =>
+          order.status === 'complete' &&
+          order.effectData?.kind === 'spray_field',
+      ),
+    ).toBe(false);
+  });
+
+  test('F1 immediate contractor spray shares the spray_field threshold gate', () => {
+    const planted: FarmState = {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-CS-HERB',
+          productId: 'herbicide-broadleaf',
+          quantity: 1_000,
+          unit: 'L',
+          valueCents: 100_000,
+        },
+      ],
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              cropStand: {
+                cropId: 'corn',
+                plantingYear: 0,
+                plantingDay: 1,
+                stage: 'vegetative',
+                gddAccrued: 200,
+                gddTarget: 1200,
+                baseTempC: 10,
+              } as never,
+            }
+          : candidate,
+      ),
+    };
+    const morning = {
+      ...planted,
+      clock: clockAtTick(
+        (planted.clock.yearIndex * 365 + 2) * 4 + PHASES.indexOf('morning'),
+      ),
+    };
+    const immediate = invokeWithCatalog(
+      'hire_contractor',
+      {
+        service: 'spraying',
+        fieldId: field.id,
+        acres: 10,
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1,
+      },
+      morning,
+    );
+    const booked = invokeWithCatalog(
+      'spray_field',
+      {
+        fieldId: field.id,
+        productId: 'herbicide-broadleaf',
+        rateLPerAc: 1,
+      },
+      morning,
+    );
+    expect(immediate.code).toBe('ENABLING_TOOL_REQUIRED');
+    expect(immediate.code).toBe(booked.code);
+    expect(dataOf(immediate)['code']).toBe('SCOUT_REQUIRED');
+  });
+
+  test('F3 booked spraying alerts with spray_field and exposes nextAvailableWeek', () => {
+    const clock = sprayClock();
+    const item: ScheduledItemState = { ...dueSprayBooking(), dueDay: 100 };
+    const observed = buildObservation(
+      { ...base, clock, scheduled: [item] },
+      {
+        seed: 'contractors-custom-spraying',
+      },
+    );
+    const contractor = observed.contractor as {
+      readonly bookings: readonly {
+        readonly enablingTool: string | null;
+        readonly nextEnablingTool: string | null;
+      }[];
+      readonly quotes?: {
+        readonly spraying: { readonly nextAvailableWeek: number | null };
+      };
+    };
+    expect(contractor.bookings[0]?.enablingTool).toBe('spray_field');
+    expect(contractor.bookings[0]?.nextEnablingTool).toBe('spray_field');
+    const alert = observed.alerts.find(
+      (candidate) => candidate.id === `contractor:spraying:${item.id}`,
+    );
+    expect(alert?.enablingTool).toBe('spray_field');
+    expect(contractor.quotes?.spraying.nextAvailableWeek).not.toBeUndefined();
+    const applied = buildObservation(
+      {
+        ...base,
+        clock,
+        scheduled: [item],
+        workOrders: [...base.workOrders, boundOrderFor(item)],
+      },
+      { seed: 'contractors-custom-spraying' },
+    );
+    expect(
+      applied.alerts.some(
+        (candidate) => candidate.id === `contractor:spraying:${item.id}`,
+      ),
+    ).toBe(false);
+  });
+
+  test('F4 spray_field rejects unknown or cross-field booking ids before consuming stock', () => {
+    const state = noRigState();
+    const stockBefore =
+      state.inventory.find((lot) => lot.id === 'L-CS-HERB')?.quantity ?? 0;
+    const typo = invokeWithCatalog(
+      'spray_field',
+      {
+        fieldId: field.id,
+        productId: 'herbicide-broadleaf',
+        rateLPerAc: 1,
+        bookingId: 'NOT-A-REAL-BOOKING',
+      },
+      state,
+    );
+    expect(typo.code).toBe('UNKNOWN_BOOKING');
+    expect(
+      typo.state.inventory.find((lot) => lot.id === 'L-CS-HERB')?.quantity ?? 0,
+    ).toBe(stockBefore);
+    expect(typo.state.workOrders.length).toBe(state.workOrders.length);
+    const otherField = base.fields.find(
+      (candidate) =>
+        candidate.id !== field.id && candidate.energyUse === undefined,
+    );
+    if (otherField !== undefined) {
+      const booked = invoke(
+        'hire_contractor',
+        {
+          service: 'spraying',
+          fieldId: otherField.id,
+          acres: 10,
+          bookOnly: true,
+          startDay: state.clock.day + 2,
+        },
+        state,
+      );
+      if (booked.code === 'OK') {
+        const crossed = invokeWithCatalog(
+          'spray_field',
+          {
+            fieldId: field.id,
+            productId: 'herbicide-broadleaf',
+            rateLPerAc: 1,
+            bookingId: String(dataOf(booked)['bookingId']),
+          },
+          booked.state,
+        );
+        expect(crossed.code).toBe('UNKNOWN_BOOKING');
+        expect(crossed.state.scheduled.length).toBe(
+          booked.state.scheduled.length,
+        );
+      }
+    }
+  });
+
+  test('F8 humidity and leaf-wetness conditions cut as label reasons', () => {
+    const rawLabel = CROP_PROTECTION_LABELS['herbicide-broadleaf'];
+    if (rawLabel === undefined) throw new Error('missing label');
+    const label = protectionProductLabel('herbicide-broadleaf', rawLabel);
+    const baseConditions: ApplicationConditions = {
+      windMph: 2,
+      hoursSinceRain: 24,
+      temperatureF: 70,
+      day: 10,
+      rateLbPerAcre: 1,
+      cropId: 'corn',
+    };
+    expect(
+      applicationViolationReasons(label, {
+        ...baseConditions,
+        relativeHumidityPct: 98,
+      }),
+    ).toContain('HUMIDITY_HIGH');
+    expect(
+      applicationViolationReasons(label, {
+        ...baseConditions,
+        leafWetnessHours: 8,
+      }),
+    ).toContain('LEAF_WET');
+    const check = checkApplicationLabel(label, {
+      ...baseConditions,
+      relativeHumidityPct: 98,
+    });
+    expect(check.allowed).toBe(false);
+    expect(check.reason).toBe('HUMIDITY_HIGH');
+  });
+
+  test('F9 hire_contractor schema accepts handler-read override and combine keys', () => {
+    const tool = findTool('hire_contractor');
+    if (tool === undefined) throw new Error('missing hire_contractor');
+    expect(
+      validateToolArgs(tool, {
+        service: 'spraying',
+        fieldId: field.id,
+        productId: 'herbicide-broadleaf',
+        rateLPerAcre: 1,
+        expiredStockOverride: true,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateToolArgs(tool, {
+        service: 'combine_harvest',
+        fieldId: field.id,
+        headerId: 'corn_header_8row',
+        cylinderConcaveMm: 10,
+        fanRpm: 700,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateToolArgs(tool, {
+        service: 'spraying',
+        fieldId: field.id,
+        not_an_argument: 1,
+      }).ok,
+    ).toBe(false);
+  });
+
+  test('F10 a spraying booking with an in-flight spray_field defers instead of forfeiting', () => {
+    const item = dueSprayBooking();
+    const clock = sprayClock();
+    const pending = { ...boundOrderFor(item), status: 'queued' as const };
+    const state: FarmState = {
+      ...base,
+      clock,
+      scheduled: [item],
+      workOrders: [...base.workOrders, pending],
+    };
+    const deferred = settleDueContractorBookings(state, clock);
+    expect(deferred.finance.cashCents).toBe(state.finance.cashCents);
+    expect(
+      deferred.scheduled.find((entry) => entry.id === item.id)?.dueDay,
+    ).toBe(101);
+    expect(
+      deferred.notices.some(
+        (notice) =>
+          notice.code === 'CONTRACTOR_BOOKING_AWAITING_ENABLEMENT' &&
+          notice.message.includes('spray_field'),
+      ),
+    ).toBe(true);
+    const completed: FarmState = {
+      ...deferred,
+      workOrders: deferred.workOrders.map((order) =>
+        order.id === pending.id
+          ? { ...order, status: 'complete' as const }
+          : order,
+      ),
+    };
+    const nextNight = clockAtTick(
+      (base.clock.yearIndex * 365 + 101 - 1) * 4 + PHASES.indexOf('night'),
+    );
+    const settled = settleDueContractorBookings(completed, nextNight);
+    expect(
+      settled.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
+      ),
+    ).toBe(true);
+    expect(settled.finance.cashCents).toBe(state.finance.cashCents - 4_000);
+  });
+
+  test('F11 nextAvailableWeek fits the requested field crew-days', () => {
+    const poolCrewDays = contractorWeekQuote(
+      'contractors-custom-spraying',
+      'spraying',
+      0,
+      base.clock.yearIndex,
+    ).poolCrewDays;
+    const years = base.clock.yearIndex;
+    const markerDays = Math.max(0, poolCrewDays - 5);
+    const constrained: FarmState = {
+      ...base,
+      programsState: {
+        ...(base.programsState ?? { applications: [] }),
+        funds: {
+          ...(base.programsState?.funds ?? {}),
+          [`hire_contractor_crew:${years}:0:spraying`]: markerDays,
+        },
+      },
+    };
+    const view = contractorMarketView(
+      constrained,
+      'contractors-custom-spraying',
+      8,
+      { fieldId: field.id },
+    );
+    const row = view.rows.find((candidate) => candidate.service === 'spraying');
+    const required = Math.max(1, Math.ceil(field.acres / 10));
+    expect(row?.weeks[0]?.availableCrewDays ?? 0).toBeLessThan(required);
+    expect(row?.weeks[0]?.availableCrewDays ?? 0).toBeGreaterThanOrEqual(1);
+    expect(row?.nextAvailableWeek).toBe(view.firstWeek + 1);
+  });
+
+  test('F5/F6 observation and shared-market spraying quotes agree with get_contractor_market', () => {
+    const observed = buildObservation(base, {
+      seed: 'contractors-custom-spraying',
+      catalog,
+    });
+    const contractor = observed.contractor as {
+      readonly quotes?: {
+        readonly spraying: {
+          readonly weeks: readonly {
+            readonly remainingCapacityPct: number;
+            readonly quotedRateCents: number;
+            readonly availableCrewDays: number;
+          }[];
+        };
+      };
+    };
+    const market = dataOf(invoke('get_contractor_market', {}, base));
+    const marketQuotes = market['quotes'] as readonly {
+      readonly service: string;
+      readonly weeks: readonly {
+        readonly remainingCapacityPct: number;
+        readonly quotedRateCents: number;
+        readonly availableCrewDays: number;
+      }[];
+    }[];
+    const sprayingMarket = marketQuotes.find(
+      (row) => row.service === 'spraying',
+    );
+    expect(contractor.quotes?.spraying.weeks[0]?.remainingCapacityPct).toBe(
+      sprayingMarket?.weeks[0]?.remainingCapacityPct,
+    );
+    expect(contractor.quotes?.spraying.weeks[0]?.quotedRateCents).toBe(
+      sprayingMarket?.weeks[0]?.quotedRateCents,
+    );
+    expect(contractor.quotes?.spraying.weeks[0]?.availableCrewDays).toBe(
+      sprayingMarket?.weeks[0]?.availableCrewDays,
+    );
+    const shared = dataOf(invoke('get_shared_market', {}, base));
+    const sharedCapacity = shared['contractorCapacity'] as readonly {
+      readonly service: string;
+      readonly remainingCapacityPct: number;
+      readonly quotedRateCents: number;
+      readonly availableCrewDays: number;
+    }[];
+    const sharedSpraying = sharedCapacity.find(
+      (row) => row.service === 'spraying',
+    );
+    expect(sharedSpraying?.remainingCapacityPct).toBe(
+      sprayingMarket?.weeks[0]?.remainingCapacityPct,
+    );
+    expect(sharedSpraying?.quotedRateCents).toBe(
+      sprayingMarket?.weeks[0]?.quotedRateCents,
+    );
+    expect(sharedSpraying?.availableCrewDays).toBe(
+      sprayingMarket?.weeks[0]?.availableCrewDays,
+    );
   });
 });

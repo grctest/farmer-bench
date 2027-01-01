@@ -45,3 +45,7 @@ Gate confined-space grain-bin entry on oxygen, crusting, harness and a live stan
 - **Settled / durable**: pass — balanced ledger entry, bounded state, invariant coverage.
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot. F-01 is implemented and verified: both `bin_entry` and `manage_storage action=enter_bin` call the shared `gateAndPerformBinEntry` authority, so the structure dust-load gate applies to both surfaces. F-08 is implemented and verified: the `bin_entry` description now describes the safe-denial `BIN_ENTRY_DENIED` notice rather than a safety incident, and `get_safety_status` surfaces the notice.
+

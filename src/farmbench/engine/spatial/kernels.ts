@@ -4,7 +4,16 @@
  * uniform input. No RNG, no wall-clock, no iteration order.
  */
 
-import { burnFactorsForSoil } from '../spatial-nutrients-spray-health.ts';
+import {
+  burnFactorsForSoil,
+  DEFAULT_SENSITIVITIES,
+  qDayForCell,
+  SPRAY_BURN_SLOPE,
+  SPRAY_DAMAGE_CAP,
+  SPRAY_OVER_RATE_TRIGGER,
+} from '../spatial-nutrients-spray-health.ts';
+
+export { DEFAULT_SENSITIVITIES };
 
 // @lat: [[spatial-internals#Spatial internals#Cell kernels]]
 /** Absolute tolerance for per-cell equality vs the scalar oracle. */
@@ -200,7 +209,7 @@ export interface SprayCellInput {
 export interface SprayCellResult {
   /** Deposit in x-label units. */
   readonly deposit: number;
-  /** 0..0.5 tissue damage; nonzero only above 1.5x label. */
+  /** 0..SPRAY_DAMAGE_CAP tissue damage; nonzero only above the over-rate trigger. */
   readonly damage: number;
 }
 
@@ -214,7 +223,15 @@ export function sprayDepositCell(input: SprayCellInput): SprayCellResult {
     Math.max(0, input.rateVsLabel) *
     Math.max(0, input.nozzleCoverage) *
     Math.max(0, Math.min(1, input.driftRetention));
-  const damage = deposit > 1.5 ? Math.min(0.5, (deposit - 1.5) * 0.4) : 0;
+  // Single authority: the per-cell kernel must use the same trigger, slope and
+  // cap as `sprayDamageForDeposit` so cell and zone paths cannot drift.
+  const damage =
+    deposit > SPRAY_OVER_RATE_TRIGGER
+      ? Math.min(
+          SPRAY_DAMAGE_CAP,
+          (deposit - SPRAY_OVER_RATE_TRIGGER) * SPRAY_BURN_SLOPE,
+        )
+      : 0;
   return { deposit, damage };
 }
 
@@ -317,21 +334,25 @@ export function closeDayCell(
   if (Math.abs(sensitivityTotal - 1) > 1e-6) {
     throw new RangeError('quality sensitivities must sum to 1');
   }
-  let qDay = 1;
-  for (const channel of channels) {
-    const mean = qualityChannelMean(channel, running, weight, plainW);
-    const sensitivity = sensitivities[channel] ?? 0;
-    qDay *= clampQuality(mean) ** sensitivity;
-  }
+  // Single implementation: close the channel means into the same geometric
+  // product `qDayForCell` publishes, so the live close and the helper cannot
+  // drift apart.
+  const accumulators = {
+    water: clampQuality(qualityChannelMean('water', running, weight, plainW)),
+    nutrient: clampQuality(
+      qualityChannelMean('nutrient', running, weight, plainW),
+    ),
+    thermal: clampQuality(
+      qualityChannelMean('thermal', running, weight, plainW),
+    ),
+    pest: clampQuality(qualityChannelMean('pest', running, weight, plainW)),
+    physical: clampQuality(
+      qualityChannelMean('physical', running, weight, plainW),
+    ),
+    management: clampQuality(
+      qualityChannelMean('management', running, weight, plainW),
+    ),
+  };
+  const qDay = qDayForCell(accumulators, sensitivities);
   return Number.isFinite(qDay) ? qDay : 0;
 }
-
-/** Default crop sensitivity weights (sum to 1; E owns agronomy, B owns mechanism). */
-export const DEFAULT_SENSITIVITIES: Readonly<Record<string, number>> = {
-  water: 0.25,
-  nutrient: 0.2,
-  thermal: 0.2,
-  pest: 0.15,
-  physical: 0.1,
-  management: 0.1,
-};

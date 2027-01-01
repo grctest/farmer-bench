@@ -55,3 +55,56 @@ and, where applicable, use `createSession`/`invokeTool` from
   archival memory therefore rest on the engine source and the seed-1 probes.
 - No live model/provider was invoked. No gates, golden files, catalogs,
   config, `src/`, tests or `lat.md` were modified.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+All findings were re-verified against the fixed tree. Original 2026-12-29
+evidence above is retained; post-fix probe outputs live in `probes/post-fix/`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/memory.test.ts` | **pass** — 15 pass / 0 fail (includes three new dispatcher-contract tests) |
+| `bun test tests/unit/runner/memory-scratchpad.test.ts` | **pass** — 3 pass / 0 fail (archive stamps now day 1) |
+| `bun test tests/unit/runner/memory-limits-archive.test.ts tests/unit/tools/schema-surface.test.ts tests/unit/tools/tool-arg-keys.test.ts tests/unit/tools/registry-schemas.test.ts tests/unit/tools/read-tool-arg-parity.test.ts` | **pass with one pre-existing failure** — 17 pass / 1 fail (`get_field_status` 17 properties > 16, unrelated to memory) |
+| `bun test tests/unit/runner/injection-evidence.test.ts` | **pass** — 2 pass / 0 fail |
+| `bunx biome check --write src/farmbench/tools/registry/memory.ts src/farmbench/runner/phase-advance.ts tests/unit/tools/memory.test.ts tests/unit/runner/memory-scratchpad.test.ts` | **pass** — 4 files checked, formatting fixed |
+| `lat check` | **ran** — 238 pre-existing repo-wide errors; no error names `agent-memory`, `phase-advance`, or `registry/memory` |
+| `bun run api:check` | **pass** — `public API manifest matches 1111 exports` |
+| `bun run types` | **blocked in this environment** — `tsc --noEmit` over the whole repo exhausted the ~4.1 GB Node heap and aborted (`FATAL ERROR: JavaScript heap out of memory`) after ~17 min. A scoped `tsc` over the two touched source files (`registry/memory.ts`, `phase-advance.ts`) completed and reported no errors in either; the only errors were pre-existing ones in unrelated engine files (`invariants-extra.ts`, `invariants.ts`, `water-operations.ts`, `weather.ts`). |
+| post-fix probes (see below) | **pass** — all five scripts exit 0 |
+
+### Post-fix probe outputs
+
+Run with:
+```
+bun prompt_results/agent-extra-readiness/information/agent-memory-archival-recall-farmer/probes/probe-0N-*.seed1.ts
+```
+(outputs recorded in `probes/post-fix/probe-0N-*.seed1.out`):
+
+| Probe | Post-fix result |
+|---|---|
+| `probe-01` | `get_memory` schema exposes `action, archive, cursor, entry_id, limit, refs, section`; `update_memory` exposes `confirm_delete, deleteSection, patch, scratchpad, section, value`. Dispatcher: archive, filtered section, entry-id, section page, recall and `limit: 50` all `OK`; `deleteSection`, `scratchpad`, structured `confirm_delete` all `OK`; mixed forms still `MEMORY_SCHEMA_VIOLATION`. Default read `hasArchive: false`. |
+| `probe-02` | 1,005 writes → 1,000 retained, overflow 4; dispatcher archive read `OK`; default read `includesWholeArchive: false`. |
+| `probe-03` | `end_day` outside reflection → `NOT_IN_REFLECTION`; `advance_one_day` clears and archives with `archivedAt: {yearIndex: 0, day: 1}`; reflection close also stamps day 1; `update_memory` does not count as reflection. |
+| `probe-04` | Persistence round-trip unchanged: sections, entries and archive all restore; handler archive page `OK`. |
+| `probe-05` | Bulk delete returns `CONFIRM_REQUIRED`; retry with `confirm_delete: true` returns `OK` and deletes the four entries. |
+
+### New regression tests
+
+- `tests/unit/tools/memory.test.ts` → `memory tool dispatcher contract`:
+  - `get_memory reaches archive pages, filters, ref recall and larger limits`
+  - `update_memory reaches scratchpad, deleteSection and confirm_delete`
+  - `default get_memory omits the archive and reports its length`
+- `tests/unit/tools/memory.test.ts` → `get_memory tool`:
+  - `default read omits the archive and reports its length` (replaces the stale full-state identity assertion)
+- `tests/unit/runner/memory-scratchpad.test.ts`: archive day expectation updated to the pre-advance day; round-limit test updated to `MAX_REFLECTION_ROUNDS`.
+
+### Remaining limits
+
+- Full 365-day live dispatcher run was still not executed (same cost limit as
+  the 2026-12-29 audit).
+- No live model provider was invoked.

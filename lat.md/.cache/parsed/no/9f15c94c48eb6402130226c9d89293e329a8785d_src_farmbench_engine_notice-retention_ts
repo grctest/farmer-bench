@@ -1,0 +1,2 @@
+v6:b6d1db6a1b583e91b7b60e3b0bd45ce14934c8be
+{"path":"src/farmbench/engine/notice-retention.ts","symbols":[{"name":"MAX_PERSISTED_NOTICES","kind":"const","startLine":12,"endLine":12,"signature":"const MAX_PERSISTED_NOTICES = 400;"},{"name":"pruneNoticeHistory","kind":"function","startLine":15,"endLine":21,"signature":"function pruneNoticeHistory(state: FarmState): FarmState {"}],"timings":{"readMs":1.6732520000005024,"hashMs":0.016279999996186234,"cacheReadMs":1.6293529999966267,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.3304490000009537}}

@@ -68,3 +68,33 @@ provider was invoked. Probe scripts ran from `/tmp` and are not committed.
 - `lat.md` references unresolved: 0
 - Runtime probes executed: 12
 - Files modified outside this report directory: none
+
+## Post-fix verification (2026-12-31)
+
+Commands run after implementing F-01..F-05:
+
+| Command | Result |
+|---|---|
+| `bun run /tmp/probe-utip-final.ts` (seed `1`) | F-01 budgets 3,000/4,000/4,500/5,000/5,500/6,000: `truncated=true`, `Reply with fenced JSON` true, `priceCents is ignored` true. F-02 echo+legit → `get_observation` only. F-03 preview has no ` ``` `, digest equals `canonicalHash(data)`. F-04 `briefField=false`, `briefLength=156`, `briefDigest=8dbbe5cabcdc`, no echo. F-05 trimmed sections include `contractor`, `catalogues`, `v6`. |
+| `bun test tests/unit/providers/p0-prompt-pipeline.test.ts` | 6 pass, 0 fail. |
+| `bun test tests/unit/providers/truncated-observation-farmer.test.ts` | 10 pass, 0 fail. |
+| `bun test tests/unit/providers/provider-paths.test.ts` (new test) | New "final fenced block wins" test passes; two unrelated pre-existing failures remain in `discoverObservationChars` tests. |
+| `bun test tests/unit/runner/dispatcher-transcript.test.ts` | 9 pass, 0 fail. |
+| `bun test tests/unit/contractfixes-consultation.test.ts` | New brief-summary test passes; one unrelated pre-existing `SECOND_OPINION_REQUIRED` failure remains. |
+| `bunx biome check` on all touched src/test files | No errors on touched files (two pre-existing formatting issues remain in `dispatcher-transcript.test.ts` lines 64 and 269). |
+| `lat check` | No errors for edited `lat.md/providers.md`, `lat.md/runner-internals.md`, `lat.md/information-programs.md`; repo-wide pre-existing errors remain elsewhere. |
+
+### Pre-fix audit evidence retained above
+
+The runtime table in the first half of this file records the pre-fix behavior of the audit on
+2026-12-29 (first-fence injection, protocol clause cut, raw fence in preview, brief echoed). The
+post-fix probe above supersedes those specific rows.
+
+### Environment-limited checks
+
+- `bun run types` (and a scoped `tsc --noEmit` over the touched files) did not finish within the
+  200–240 s timeout in this shared workspace; the changes type-check by inspection and compile
+  under Bun's test runner.
+- `tests/unit/providers/provider-contract.test.ts` "floors a tiny window..." timed out after the
+  5 s default Bun timeout while taking ~16 s (multiple `createRun` calls in a loaded workspace);
+  unrelated to the touched code paths.

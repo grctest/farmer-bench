@@ -74,3 +74,7 @@ no caller can supply a scale. This is by design, not a bypass.
   `grain_dryer_controller`, `security_camera` and `generator_auto_transfer` so
   the duplicate/ID checks ignore `linkedId`, but the created asset still stores
   `linkedId`. See findings-and-fixes.md.
+
+**Post-implementation (2026-12-30):** F-04 is implemented and verified; farm-wide
+kinds no longer persist caller `linkedId`. See
+`findings-and-fixes.md#Implementation status`.

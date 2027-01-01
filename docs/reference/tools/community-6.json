@@ -1,129 +1,53 @@
 [
   {
-    "name": "negotiate_lease",
-    "description": "Ask the landlord to renegotiate rent using current standing. Records a pending request with a decision deadline; accept or refuse it with decide_rent_renegotiation before the Night expiry sweep closes it.",
+    "name": "get_drift_risk",
+    "description": "Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields. Pass cropId/crop_id for the crop about to be sprayed to include crop-specific adjacency exposure, fieldId/field_id for the field being sprayed, and bufferM/buffer_m for the planned spray setback to price that mitigation into the advisory risk; caller wind values are advisory only and buffer compliance itself remains the label gate. Wind direction is meteorological (\"from\" bearing).",
     "domain": "community",
-    "action": "negotiate_lease",
-    "phase": "M/A/E",
+    "action": "get_drift_risk",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "negotiate_leaseInput",
-      "description": "Ask the landlord to renegotiate rent using current standing. Records a pending request with a decision deadline; accept or refuse it with decide_rent_renegotiation before the Night expiry sweep closes it.",
+      "title": "get_drift_riskInput",
+      "description": "Return the continuous wind/direction/distance drift-complaint risk for neighbouring fields. Pass cropId/crop_id for the crop about to be sprayed to include crop-specific adjacency exposure, fieldId/field_id for the field being sprayed, and bufferM/buffer_m for the planned spray setback to price that mitigation into the advisory risk; caller wind values are advisory only and buffer compliance itself remains the label gate. Wind direction is meteorological (\"from\" bearing).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "counterparty_id": {
-          "type": "string"
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "from_day": {
+        "bufferM": {
           "type": "number"
         },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "leaseId": {
-          "type": "string"
-        },
-        "limit": {
+        "buffer_m": {
           "type": "number"
         },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "manager_id": {
-          "type": "string"
-        },
-        "neighbour_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
+        "windMs": {
           "type": "number"
         },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
+        "windDirectionDeg": {
           "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
         }
       }
     },
     "outputSchema": {
-      "title": "negotiate_leaseOutput",
+      "title": "get_drift_riskOutput",
       "type": "object",
       "properties": {
         "ok": {

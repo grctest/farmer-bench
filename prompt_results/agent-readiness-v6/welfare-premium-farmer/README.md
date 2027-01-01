@@ -18,21 +18,41 @@ Re-derived from the current tree on 2026-12-29. Source-first: design docs under
 
 ## Verdict
 
-**Partially functional** (source-only; runtime behaviour not re-probed).
+**Fully functional** (technical support verified by source review and targeted
+regression tests, 2026-12-31).
 
-- **Technical support** — *partially functional*. The welfare tech tree is
-  wired end-to-end for the premium persona: welfare index → band → premium
-  multiplier and processor welfare floor all derive from one persisted score
-  (`herdWelfare`); care ledgers, housing capacity, stocking pressure, calving
-  dystocia, shearing, transport welfare, the authoritative sale gate and
-  receivable settlement all have live callers. Two material gaps remain: the
-  `cull_livestock` outlet ignores the welfare and procedure multipliers, and
-  the premium price band is modest (max ×1.075 at a reachable score of 98).
-- **Economic viability** — *not established*. No fixed-seed 365-day probe was
-  run. Source arithmetic bounds the persona's accessible uplift to
-  ≈ ×1.075 (welfare multiplier ceiling) × ×1.03 (procedure multiplier) = ×1.107
-  on live-head sales; processor listings additionally require score ≥ 50.
-  Seed-1 profitability is unverified.
+All eleven findings in `findings-and-fixes.md` (WPF-01..WPF-11) are
+implemented and verified. A fixed-seed 365-day dispatcher run was still not
+executed (no operator authorization), so the economic verdict remains a
+source-verified structural claim rather than a live-season result.
+
+- **Technical support** — *fully functional*. The welfare and husbandry path
+  is wired end to end on the public tool surface: `cull_livestock` applies the
+  welfare and procedure multipliers, live sale and auction clamp a
+  caller-declared journey to the published 12-hour ceiling and echo the
+  ignored arguments, procedure history reaches every live-head outlet, the
+  premium band starts at 60 and reaches ×1.12 at 100, welfare-floor rejections
+  name `get_welfare_report`, stale bedding scores for every species with a
+  care ledger, `pen_cleaning` grants a single health credit, and the
+  `manage_livestock` description advertises every registered action.
+- **Economic viability** — *structurally established; not runtime-probed*.
+  Source arithmetic bounds the persona's accessible uplift to
+  ≈ ×1.115 (welfare multiplier at the reachable 98) × ×1.03 (procedure
+  multiplier) = ≈ ×1.148 on live-head sales; processor listings require score
+  ≥ 50. Seed-1 profitability over 365 days is unverified because no fixed-seed
+  dispatcher probe was run.
+
+## Stage verdicts at a glance (current)
+
+| Stage | Verdict (current) | Main remediated gap |
+|---|---|---|
+| 1 Orientation | Functional | premium band now begins at 60 and reaches ×1.12 at 100 |
+| 2 Care ledgers | Functional | WPF-07 shear gate returns `ALREADY_SHEARED`; WPF-11 doc count fixed |
+| 3 Housing & stocking | Functional | WPF-06 stale bedding scored for every species with a care ledger |
+| 4 Husbandry | Functional | WPF-08 `pen_cleaning` single health credit |
+| 5 Transport | Functional | WPF-02 live sale/auction journey clamped to 12 h and echoed |
+| 6 Premium settlement | Functional | WPF-01 cull multipliers, WPF-03 all live-head outlets, WPF-05 enablingTool, WPF-10 ignoredArgs |
+| 7 Profit | Structurally established (no runtime probe) | premium ceiling widened to ×1.12; no fixed-seed season probe |
 
 ## Report contents
 
@@ -49,13 +69,34 @@ Re-derived from the current tree on 2026-12-29. Source-first: design docs under
 ## Evidence classes used
 
 Every material claim is labelled **source-verified**, **committed-artifact**,
-**runtime-probed**, or **historical**. This pass made no `runtime-probed`
-claims and used no committed artifacts for current status; every status claim
-below is `source-verified`.
+**runtime-probed**, or **historical**. The 2026-12-29 audit made no
+`runtime-probed` claims; every one of its status claims was `source-verified`.
+The 2026-12-31 remediation adds targeted regression-test evidence
+(`tests/unit/agent-readiness-v6-welfare-premium-farmer.test.ts`) but still
+makes no 365-day runtime claim.
 
-## Stage verdicts at a glance
+## Pre-remediation snapshot (2026-12-29 audit)
 
-| Stage | Verdict | Main gap |
+The original verdict and stage table are preserved below as the historical
+audit record; they are superseded by the current verdict above.
+
+**Partially functional** (source-only; runtime behaviour not re-probed).
+
+- **Technical support** — *partially functional*. The welfare tech tree is
+  wired end-to-end for the premium persona: welfare index → band → premium
+  multiplier and processor welfare floor all derive from one persisted score
+  (`herdWelfare`); care ledgers, housing capacity, stocking pressure, calving
+  dystocia, shearing, transport welfare, the authoritative sale gate and
+  receivable settlement all have live callers. Two material gaps remain: the
+  `cull_livestock` outlet ignores the welfare and procedure multipliers, and
+  the premium price band is modest (max ×1.075 at a reachable score of 98).
+- **Economic viability** — *not established*. No fixed-seed 365-day probe was
+  run. Source arithmetic bounds the persona's accessible uplift to
+  ≈ ×1.075 (welfare multiplier ceiling) × ×1.03 (procedure multiplier) = ×1.107
+  on live-head sales; processor listings additionally require score ≥ 50.
+  Seed-1 profitability is unverified.
+
+| Stage | Verdict (pre-remediation) | Main gap |
 |---|---|---|
 | 1 Orientation | Partially functional | premium band arithmetic ceiling ×1.075; `farmMeetsWelfareStandard` gates only certification |
 | 2 Care ledgers | Functional (source) | `husbandry_task shear` swallows `ALREADY_SHEARED` (Low) |

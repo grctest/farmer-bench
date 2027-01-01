@@ -38,6 +38,40 @@ function invokeApiaryTool(
 }
 
 // @lat: [[tool-catalog#Tool catalog#Field and animals#Herds and apiary]]
+/** Every action `manage_bees` dispatches, including handler aliases. */
+const MANAGE_BEES_ACTIONS = [
+  'inspect',
+  'establish',
+  'place',
+  'reposition',
+  'split',
+  'feed',
+  'water',
+  'treat',
+  'requeen',
+  'harvest',
+  'extraction',
+  'extraction_plan',
+  'storage',
+  'dry_storage',
+  'clean_storage',
+  'ventilate_storage',
+  'grade',
+  'honey_grade',
+  'forage',
+  'forage_report',
+  'standing',
+  'buyer_standing',
+  'plan_move',
+  'stand_upkeep',
+  'dispose_colony',
+  'sell_hive',
+  'offers',
+  'accept_contract',
+  'cancel_contract',
+  'inspect_contracts',
+] as const;
+
 /** Shared apiary tool entries constant used across apiary calculations. */
 export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -46,9 +80,10 @@ export const apiaryToolEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_bees',
       domain: 'apiary',
       action: 'manage',
+      actions: MANAGE_BEES_ACTIONS,
       phase: 'M/A/E',
       description:
-        'Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product. Honey extraction runs indoors in the honey house, so harvest is not smoke-work-window gated: harvest settles the lot at the colony\'s current smoke-taint grade and scales the colony\'s carried taint down with the extracted share. Bloom nectar follows the seam field stand (canola, sunflower, pumpkin, soybean, alfalfa, dry_bean, sugar_beet, cover_mix, potato, cut flowers) or the calibrated wildflower calendar; perennial orchard blocks are not nectar sources. place is one-shot once placementConfigured: use reposition to move a configured colony. water hauls up to 300 L into the hive tank at 1 c/L (no rain refill); the tank empties at 1 L per tick scaled by colony population, heat and drought. manage_pasture action=mow_crop mows a blooming cash-crop stand and starts the 45-day nectar blackout. harvest lots are floored to whole pounds (fractional pounds remain in the supers); extracted honey still requires a complete lifecycle chain audit before sale.',
+        "Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, offers, accept_contract, cancel_contract, inspect_contracts. Honey sells through sell_product. harvest requires Evening: Morning/Afternoon calls return VALIDATION_ERROR with requiredPhase:'evening', retry in the Evening phase. Honey extraction runs indoors in the honey house, so harvest is not smoke-work-window gated: harvest settles the lot at the colony's current smoke-taint grade and scales the colony's carried taint down with the extracted share. Bloom nectar follows the seam field stand (canola, sunflower, pumpkin, soybean, alfalfa, dry_bean, sugar_beet, cover_mix, potato, cut flowers) or the calibrated wildflower calendar; perennial orchard blocks are not nectar sources. place is one-shot once placementConfigured: use reposition to move a configured colony. water hauls up to 300 L into the hive tank at 1 c/L (no rain refill); the tank empties at 1 L per tick scaled by colony population, heat and drought. manage_pasture action=mow_crop mows a blooming cash-crop stand and starts the 45-day nectar blackout. harvest lots are floored to whole pounds (fractional pounds remain in the supers); extracted honey still requires a complete lifecycle chain audit before sale.",
       invoke: invokeApiaryTool,
     },
   },

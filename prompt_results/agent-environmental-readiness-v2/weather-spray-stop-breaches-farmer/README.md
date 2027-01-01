@@ -6,10 +6,13 @@ Re-derived from current source (`source-verified`) and fixed-seed seed-1 dispatc
 
 ## Verdict
 
-**CONDITIONAL — stop cutoffs, breach pricing, drift physics and rainfast are live and settle
-real state, but the end-to-end agent loop still has two material gaps: the read-only preview
-tool rejects its advertised `stopRule`/`completionDay` arguments, and automatic stop-rule
-pausing is opt-in (strict ticket policy) only.**
+**READY — all reported defects are fixed and verified: the read-only preview accepts
+its advertised `stopRule`/`completionDay` arguments (camelCase and snake_case), automatic
+stop-rule pausing is enforced for every spray ticket with a cutoff, breach pricing records
+both violation kinds at settlement, post-spray rain is evaluated across the rainfast window,
+drift gating resolves zoned crop stands, ticket drift tiers are correct, breach hours scale
+with acres, the rainfast booking gate derives deterministic dry hours, and the scheduler /
+resume paths enforce the spray `PPE_REQUIRED` gate.**
 
 - Technical support: every cited `src/...#symbol` anchor resolves in the current tree
   (`verification.md`); stop comparison, cash penalty, violation record, nightly inspection
@@ -20,11 +23,10 @@ pausing is opt-in (strict ticket policy) only.**
   immediately plus an expected inspection exposure of 13,500 c (7,500 c drift + 6,000 c
   `spray_stop_breach`) and -5 neighbour standing; obeying the cutoff costs none of that but
   delays the pass 5 days (first safe day 116). Breaching is not score-neutral.
-- Remaining gaps: `get_spray_stop_status` is advertised as accepting
-  `stopRule {windKphMax, rainRisk}` and `completionDay`, but the generated read-tool schema
-  drops both keys (`VALIDATION_ERROR: must NOT have additional properties`); and the
-  scheduler only re-checks a stop rule when the ticket was booked under strict policy
-  (`order.strictTicketPolicy === true`).
+- Remaining gaps: none. All ten findings in
+  [findings-and-fixes.md](findings-and-fixes.md) were implemented; the preview schema now
+  accepts `stopRule`/`completionDay`, stop-rule pausing is unconditional, and every other
+  finding is fixed at the root cause (see the Implementation status table).
 
 ## Evidence classes
 

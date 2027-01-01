@@ -59,3 +59,22 @@ No live model provider was invoked.
 - Unexported anchors: 0
 - lat.md references unresolved: 0
 - Runtime probe items: 10, all behaving as intended (expected refusals + conserved identity)
+## Implementation verification (2026-12-31)
+
+Commands run against the fixed tree, narrow and targeted:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-honey-bees.test.ts` | 24 pass, 0 fail (includes new `HB-14`, `HB-15`, `HB-16`) |
+| `bun test tests/unit/runner/apiary-tools.test.ts` | 16 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/apiary-gates.ts src/farmbench/tools/livestock/registry-livestock-bees-actions.ts src/farmbench/engine/bees.ts tests/unit/entity-readiness/animals-honey-bees.test.ts` | 0 errors (4 pre-existing warnings) |
+
+New regression tests:
+
+| Test | Behaviour verified |
+|---|---|
+| `HB-14` | withdrawn split → `SPLIT_NOT_READY` blocker `colony is inside a treatment withdrawal`; mite-treatment-only split → `LABEL_VIOLATION` reason `cannot split a colony during mite treatment`; state unchanged |
+| `HB-15` | day-120 split stores `lastSplitTick = 576`; immediate retry blocker is `split recovery completes on day 145`; `splitGate` ready at exactly tick 576 |
+| `HB-16` | catalog `requeening_recovery_days = 40`: day-150 `apiaryAlerts` suppresses the split alert and handler returns `SPLIT_NOT_READY` with `split recovery completes on day 160`; day-161 alert returns |
+
+No full-suite, type-check, build or golden regeneration was run.

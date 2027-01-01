@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
@@ -14,6 +15,7 @@ describe('field risk projection', () => {
       sameModeResistance: 0,
       warn: false,
       trip: false,
+      resistanceTrajectory: [0.1, 0.2, 0.3],
     });
     expect(observation.fields[0]?.fieldRisk?.thresholdStatus).toBeUndefined();
   });
@@ -23,8 +25,27 @@ describe('field risk projection', () => {
     const field = {
       ...first,
       cropStand: {
-        ...(first.cropStand ?? {}),
-        cropId: 'corn',
+        ...createCropStand({
+          cropId: 'corn',
+          baseTempC: 10,
+          gddTarget: 1425,
+          plantingDay: 60,
+          plantingYear: 0,
+          populationFactor: 1,
+          seedQuality: 1,
+          soilClassMultiplier: 1,
+          plantingFitness: 1,
+          yieldPotentialPerAcre: 200,
+          yieldUnit: 'bu',
+          valuation: {
+            kind: 'annual',
+            referencePriceCentsPerUnit: 460,
+            harvestCostCentsPerUnit: 92,
+            expectedCutsPerYear: 1,
+            standLifeYears: 1,
+            establishmentCostCentsPerAcre: 0,
+          },
+        }),
         stage: 'vegetative',
       },
       scoutingHistory: [

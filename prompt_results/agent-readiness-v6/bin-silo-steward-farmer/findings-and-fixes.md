@@ -230,3 +230,31 @@ from one pass explicitly; keep agronomy owning roots/forage/produce.
 - **M-42-3 (partial)** — `source-verified`: empty-bin fraction now enforced both
   in `prepBin` and at Night (via `storedQuantity`); the year-keyed stamp remains
   open as F-03/F-04.
+
+---
+
+## Implementation status (2026-12-30)
+
+All seven findings were implemented in `src/` and re-verified against the
+current tree. `bun test` on the two targeted files and `bunx biome check` on
+the touched files both pass.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/settlement-guard.ts#lotSettlementGuard` (composes `storagePestBuyerGate`); `src/farmbench/engine/markets.ts` sale path; `src/farmbench/engine/market-system.ts#tryFillLimitOrderNight` | `tests/unit/agent-readiness-v6-bin-silo-steward.test.ts` F-01 (3 tests: spot, direct+elevator, clean+bait recovery) | A `pestContaminated` lot is refused with `PEST_CONTAMINATED_LOT` and `enablingTool: 'manage_storage'` at every sale outlet, not just haul. |
+| F-02 | Critical | Implemented and verified | `src/farmbench/engine/state/invariants.ts#assertStorageAssignments` (`isOilseedWeightLot`, `oilseedLbPerBushel`) | F-02 in v6 test (3 tests: wet lb oilseed passes, `store_grain` passes invariant, non-oilseed lb / bad clock still throw) | A pounds oilseed lot in a `bu` bin is accepted, with occupancy normalised on the test-weight basis. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/storage.ts#prepBin` | `tests/storage-bin-prep.test.ts` prep_bin idempotency suite (4 tests); F-04 `prep_bin` re-arm test | `prep_bin` is idempotent only for the same `(year, day)` stamp and same `baited` flag; a later day or bait upgrade charges again. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/storage-logistics.ts#binPrepStampMatchesYear`, `#binPrepFreshDaysRemaining` | `tests/storage-bin-prep.test.ts` bin-prep spoilage stamp + status suites; F-04 tests in v6 test + cross-year Night shrink test | Prep freshness is measured on absolute run days (`year*365+day`), so an in-window stamp survives the year boundary. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#binOccupancyBu`; `src/farmbench/tools/registry/storage.ts#moveStorageLot`; `src/farmbench/engine/observe-views-slices.ts#grainStorageView` | F-05 in v6 test (3,000 lb moves with `storedBushels: 100`; 60,000 lb refused `UNSAFE_STORAGE`) | Move capacity and desk occupancy use the shared bushel basis for pounds oilseed lots. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_bin_safety_status` (`weatherForStateRead`, `PROVISIONAL_GRAIN_TEMPERATURE_C`) | F-06 in v6 test (unmeasured -> `provisional_assumption`, recorded reading -> `lot_reading`) | Bin-safety read resolves the same regime-aware weather and never uses air temperature as grain temperature. |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` (`nightGrainOwned`) | F-07 in v6 test (sweep keeps quantity/value, single Night shrink, invariants pass) | Bushel/oilseed lots no longer lose quantity/value in the agronomy storability sweep; the Night grain pass is the single quantity shrinker. |
+
+No `lat.md` edits were required: existing claims (`storagePestBuyerGate`
+refuses a contaminated lot at sale or haul; `advanceStoredCropQuality` owns the
+storability sweeps) now match the implemented behaviour.
+
+### Commands run
+
+- `bun test tests/unit/agent-readiness-v6-bin-silo-steward.test.ts tests/storage-bin-prep.test.ts` -> 19 pass, 0 fail (81 assertions)
+- `bunx biome check --write tests/unit/agent-readiness-v6-bin-silo-steward.test.ts tests/storage-bin-prep.test.ts` -> formatted
+- `bunx biome check <touched files>` -> 0 errors (3 pre-existing `noShadow` warnings in unrelated symbols)

@@ -154,3 +154,31 @@ Ranking: **Critical** (core-loop blocker, state corruption, harness crash, or mo
 
 - The task note "V35-01: repeated-settlement money-mint closed; margin deposits settle once" is consistent with the current source: futures/option settlement helpers are expiry/status-gated and margin movement is a balanced cash↔margin transfer (`settleExpiredFutures`, `futuresSettlementEntries`, `optionSettlementCashFlowCents`). Re-confirmed as **source-verified**, not runtime-probed.
 
+---
+
+# Implementation status
+
+All ten findings below are **Implemented and verified** at the source level. Verification used targeted `bun test` files and `bunx biome check` on touched files; no full-season fixed-seed dispatcher probe was run.
+
+| ID | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts` (`settleDueForwardContracts`) | New `tests/unit/v6-contract-derivatives-marketer.test.ts` F-01 cases: oversized wet lot settles with `moistureRejectedQuantity=100` and no invariant throw; overtendered shrink lot keeps `grossDelivered <= quantity` and reconciles. `tests/unit/sales-tails-contracts.test.ts` + `tests/unit/engine/p0-contracts-integrity.test.ts` (15 pass). |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts` (`BUYER_DEFAULT_SOLVENCY_STANDING`, `buyerSolvencyFailed`, `settleDueForwardContracts`), `lat.md/marketing-channels.md` | New F-02 positive: buyer standing 30 stamps `buyer_default:<id>`, 50% haircut, blacklist, and `appeal_contract_default` returns `OK`. Negative: performing buyer with no standing record pays the full receivable and no marker is written. Existing buyer-default tests (`markets-lien-buyer-default.test.ts`) still pass. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/options.ts` (`optionHedgeExposure`, `optionHedgeCoverage`), `src/farmbench/tools/registry/advanced-systems.ts` (`open_option`, `settle_option`, `get_options`), `lat.md/enterprise-economics.md` | New F-03: zero-exposure short call rejected with `VALIDATION_ERROR`/`rejectionCode: HEDGE_COVERAGE_EXCEEDED` and state unchanged; 10,000 bu inventory allows a 5,000 short call, rejects 15,000; `get_options` reports `hedgeExposure`. Long-put early exercise beyond exposure is also refused. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/market-system.ts` (`postOptionMarginCalls`, `depositFuturesMargin`), `src/farmbench/engine/options.ts` (`OPTION_MARGIN_CURE_DAYS`, `OPTION_MARGIN_ENABLING_TOOL`), `src/farmbench/engine/state/advanced-systems-state.ts`, `src/farmbench/engine/state/invariants-advanced-systems.ts` | New F-04: with cash 0 the call posts no cash movement, records a `marginCallDeadlineDay`, emits `OPTION_MARGIN_CALL` with `enablingTool: deposit_futures_margin`; after the cure window the option is `closed`, cash never negative; deposit via `deposit_futures_margin` cures. Existing nightly short-margin tests (`p0-markets-core-integrity.test.ts`) still pass. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` (`roll_forward_contract`) | New F-05: rolling a deferred-pay contract from delivery 90 / payment 150 to delivery 200 advances payment past 200 and passes `assertStateInvariants`. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts` (`submit_forecast`) | Forecast id now uses `nextMonotonicSequence('FC-', …)`. New F-06 test asserts unique, invariant-valid ids across repeated same-day submissions. `lat.md/marketing-channels.md` already states the 400 limit (matches `FORECAST_SUBMISSION_LIMIT=400`). |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts` (`signForwardContract`), `lat.md/marketing-channels.md` | New F-07: deferred-pay signing with delivery 100 / payment 160 charges `10_000c` for 1,000 bu and posts it; next-year payment (day 300 → payment day 50) charges `0` under the Jan-1 rule. |
+| F-08 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts` (`open_option`) | New F-08: quantity 1 returns `VALIDATION_ERROR` naming `contract_size`; quantity 5,000 is accepted and reports `contractSize` and `underlyingUnits`. Stale option tests were updated to whole-lot quantities. |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`sign_marketing_contract`) | New F-09: a caller `priceCentsPerBu` is echoed in `ignoredArgs` with the engine price kept; no price arg produces no spurious `ignoredArgs`. (Note: the current generated schema does not advertise `priceCentsPerBu`; the handler guard still rejects `price`/`priceCents`.) |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts` (`PROFIT_OPPORTUNITIES`, availability/relevance coverage), `src/farmbench/tools/registry/profit-levers.ts` | New F-10: `get_profit_levers` includes `options_hedge` (`open_option`) when a catalog supplies option contracts; with an empty options catalog the lever is absent. |
+
+## Intentional behavior changes
+
+- Moisture rejection and gross delivery are capped to the contract's remaining unaccounted bushels; scale shrink is applied to tendered gross rather than inflating gross to net paid.
+- A deferred-pay buyer whose recorded delivery standing falls below `BUYER_DEFAULT_SOLVENCY_STANDING` (40) now defaults at the due date. A buyer with no recorded standing record still pays in full.
+- Hedge-side options (short calls, long puts) require physical inventory or open-contract exposure (plus open long-call coverage for short calls); bullish options are unrestricted. Option quantity must be a whole multiple of the catalog `contract_size`.
+- Short-option margin calls only debit cash when cash covers the call; otherwise they open a 3-night cure window with `deposit_futures_margin` as the enabling tool and force-close the option after the window.
+- Deferred-pay signing now charges the published storage fee, and rolling a deferred-pay contract advances its payment terms to stay after the new delivery date.
+- Plan: unchanged. Golden/reference artifacts: none regenerated.
+

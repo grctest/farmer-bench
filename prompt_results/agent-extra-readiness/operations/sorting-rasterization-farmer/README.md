@@ -4,13 +4,17 @@ Audit report for `prompts/extra-prompts/operations/05-sorting-rasterization-farm
 
 ## Verdict
 
-**Pass with caveats.** Deterministic order sorting, preemption, coverage rasterization, both mask caps (512 runs / 100,000 cells) and the coverage invariant gate are live, deterministic and observable in real work-order state. The caveats are agent-surface items, not cosmetic guarantees:
+**Pass — all previously flagged caveats are implemented and verified.** Deterministic order sorting, preemption, coverage rasterization, both mask caps (512 runs / 100,000 cells) and the coverage invariant gate are live, deterministic and observable in real work-order state. The six agent-surface and doc-drift caveats from the original audit are now closed:
 
-- `start_work_order` rejects `priority` and silently drops `dueDay` (F-01).
-- The 512-run cap is correct but not reachable through the public tools on the shipped 2-zone field (F-02).
-- `get_observation` omits `cellM` / `doneRuns`; `get_work_orders` has them (F-03).
-- `verify_field`'s `advanceWorkOrder` calls drop the fallback note (F-04).
-- Two doc drifts (`MAX_COVERAGE_COLS` guard, dispatch due-day override) (F-05, F-06).
+- `start_work_order` accepts and persists `priority` and `dueDay` (F-01).
+- The 512-run cap is reachable through the public tool surface via `coveragePolygon` (F-02).
+- `get_observation` publishes `cellM` alongside `coverageRuns` / `coverageInvariants` (F-03).
+- `verify_field`'s advance path receives the fallback-note sink (F-04).
+- `MAX_COVERAGE_COLS` documentation matches the code (F-05).
+- `lat.md` documents the live dispatch fairness selector within the top class (F-06).
+- The cell-cap notice count matches the allocated grid (F-07).
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding implementation evidence.
 
 ## Evidence summary
 

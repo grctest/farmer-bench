@@ -2,23 +2,26 @@
 
 Audit of FarmBench agentic readiness for the narrow pH-management strategy in
 `prompts/scenario-prompts/58-lime-ph-farmer.md`. Re-derived from current source
-on 2026-12-29.
+on 2026-12-29; remediation implemented and regression-tested on 2026-12-31.
 
 ## Verdict
 
-**Partially functional** (source-verified).
+**Functional** (source-verified, all 10 findings implemented and
+regression-tested; no runtime 365-day probe).
 
-- **Technical support:** partial. Every stage of the lime loop is exposed,
-  reachable and has a live handler. The pH effect is applied to zoned soil and
-  reaches daily nutrient quality and harvest grading, but the primary settlement
-  path is broken: on zoned fields (every opening field) a completed lime work
-  order never debits lime inventory, never posts the fertilizer expense and
-  never stamps `field.lime`. Because the opening soil is pH 6.5 (inside the
-  optimal 6–7 band), the persona also has no sufficiency headroom to buy back.
-- **Economic result:** not established. No fixed-seed 365-day run was executed
-  (runtime behaviour is not re-probed). Opening state gives `phQualityFactor`
-  = 1.0, no lime inventory and no spreader, so the persona's edge is a pure
-  cost on seed 1's opening state. Do not infer profitability from the generic
+- **Technical support:** complete. Every stage of the lime loop is exposed,
+  reachable, has a live handler and now settles end to end: a zoned lime
+  completion consumes lime inventory, posts the field-tagged fertilizer
+  expense and stamps `field.lime`; the recommendation curve reaches the
+  requested target; per-zone pH is readable at 0.01 resolution; ledger variance
+  includes field-tagged soil-test, lime, fertilizer, fuel/wear and local
+  labour postings; stale lime raises an alert and the three-season rule is
+  reachable from `get_soil_report`.
+- **Economic result:** not established by a runtime run (no fixed-seed
+  365-day probe executed). Source-derived opening state is pH 6.5 (inside the
+  optimal 6–7 band) with no lime inventory and no spreader, so liming is a
+  pure cost on seed 1's opening state. That remains a scenario-design
+  observation, not a code defect; do not infer profitability from the generic
   reference year.
 - **Runtime-probed claims:** none.
 
@@ -34,7 +37,23 @@ on 2026-12-29.
 | Active domains | farm, livestock (60 layers), machinery, storage |
 | Runtime probe | **not performed** (no explicit operator authorization) |
 
-## Stage results
+## Stage results (post-remediation)
+
+| Stage | Technical status | Key outcome |
+|---|---|---|
+| 01 Orientation | Functional | 2 dp field/zone pH, zone `organicMatterPct` and `limeStatus` exposed; stale-lime alert names enabling tools |
+| 02 Testing | Functional | Soil-test posting field-tagged; advisory gate disclosed on lime booking |
+| 03 Recommendation | Functional | Tonnage curve inverts the engine response to reach `targetPh`; 4.5–8.5 / 0–8 bounds; `precisionAdvised` disclosed |
+| 04 Application | Functional | Zoned lime settles inventory, field-tagged ledger and `field.lime`; `expectedPhDelta` scales by zone share |
+| 05 Sufficiency | Functional | Zone pH feeds daily quality and harvest grading; field pH mirrored from zone commits |
+| 06 Cost control | Functional | `get_field_budget` ledger variance includes field-tagged costs and discloses untagged spend |
+| 07 Profit | Not established (economics) | Implementation complete; opening pH 6.5 still leaves zero sufficiency headroom — scenario design, not a defect |
+
+## Pre-remediation snapshot (2026-12-29)
+
+Preserved audit evidence from before the remediation.
+
+### Stage results (pre-remediation)
 
 | Stage | Technical status | Key issue |
 |---|---|---|

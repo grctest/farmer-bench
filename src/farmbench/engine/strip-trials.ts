@@ -238,7 +238,10 @@ export interface StripTrialVarietyDecision {
   readonly fieldId: string;
   readonly cropId: string;
   readonly varietyId: string;
-  readonly basis: 'strip_trial_high_confidence';
+  readonly basis:
+    | 'strip_trial_high_confidence'
+    | 'strip_trial_moderate_confidence'
+    | 'strip_trial_low_confidence';
   readonly annualMeanDifference: number;
   readonly confidence80: {
     readonly low: number;
@@ -250,7 +253,7 @@ export function stripTrialVarietyDecision(
   estimate: StripTrialEstimate,
 ): StripTrialVarietyDecision | null {
   if (
-    estimate.confidence !== 'high' ||
+    estimate.confidence === 'none' ||
     estimate.annualMeanDifference === null ||
     estimate.confidence80 === null
   ) {
@@ -267,10 +270,93 @@ export function stripTrialVarietyDecision(
     fieldId: estimate.fieldId,
     cropId: estimate.cropId,
     varietyId: winsB ? estimate.varietyB : estimate.varietyA,
-    basis: 'strip_trial_high_confidence',
+    basis:
+      estimate.confidence === 'high'
+        ? 'strip_trial_high_confidence'
+        : estimate.confidence === 'moderate'
+          ? 'strip_trial_moderate_confidence'
+          : 'strip_trial_low_confidence',
     annualMeanDifference: estimate.annualMeanDifference,
     confidence80: estimate.confidence80,
   };
+}
+
+/**
+ * Returns an in-flight trial that repeats the supplied design. Purpose: stop a
+ * farm paying twice for one conclusion while still letting a finished design be
+ * re-run in a later season. Owner: strip-trials; Sync: `run_strip_trial` calls
+ * this before charging cash.
+ */
+export function duplicateActiveStripTrial(
+  trials: readonly StripTrialRecord[] | undefined,
+  fieldId: string,
+  cropId: string,
+  varietyA: string,
+  varietyB: string,
+  clock: SimClock,
+): StripTrialRecord | undefined {
+  return (trials ?? []).find((trial) => {
+    if (
+      trial.fieldId !== fieldId ||
+      trial.cropId !== cropId ||
+      !sameStripTrialVarietyPair(trial, varietyA, varietyB)
+    ) {
+      return false;
+    }
+    const finalYear = trial.startYearIndex + trial.durationYears - 1;
+    return !stripTrialYearReady(trial, finalYear, clock);
+  });
+}
+
+function sameStripTrialVarietyPair(
+  trial: StripTrialRecord,
+  varietyA: string,
+  varietyB: string,
+): boolean {
+  return (
+    (trial.varietyA === varietyA && trial.varietyB === varietyB) ||
+    (trial.varietyA === varietyB && trial.varietyB === varietyA)
+  );
+}
+
+/**
+ * Published trial winner for a crop, if a completed trial's 80% interval
+ * excludes zero. Purpose: lets `plant_field` default and `get_crop_guide`
+ * surface the measured winner instead of leaving `state.stripTrials[].varietyId`
+ * as dead data. Owner: strip-trials; Sync: reads the same public seam
+ * `settleStripTrialsNight` writes.
+ */
+export function recommendedVarietyForCrop(
+  state: FarmState,
+  cropId: string,
+):
+  | {
+      readonly trialId: string;
+      readonly varietyId: string;
+      readonly basis: StripTrialVarietyDecision['basis'];
+    }
+  | undefined {
+  const trials = state.stripTrials ?? [];
+  for (const trial of trials) {
+    if (
+      trial.cropId !== cropId ||
+      trial.status !== 'complete' ||
+      trial.varietyId === undefined
+    ) {
+      continue;
+    }
+    return {
+      trialId: trial.id,
+      varietyId: trial.varietyId,
+      basis:
+        (trial.seasonsObserved ?? 0) >= 3
+          ? 'strip_trial_high_confidence'
+          : (trial.seasonsObserved ?? 0) >= 2
+            ? 'strip_trial_moderate_confidence'
+            : 'strip_trial_low_confidence',
+    };
+  }
+  return undefined;
 }
 
 /** True when a trial has an un-settled year available at this clock. */

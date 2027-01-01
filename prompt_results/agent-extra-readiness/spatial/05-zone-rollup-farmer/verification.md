@@ -85,3 +85,31 @@ tree as of 2026-12-29. Fixed seed `1`, ruleset `realism_v1`.
   function calls (probe 2).
 - Only `F-001` was probed; no live model provider was invoked.
 
+
+## Post-fix implementation verification (2026-12-31)
+
+Re-ran the narrow checks after the fixes. Commands and outcomes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/zone-rollup-readiness.test.ts tests/unit/engine/field-zones.test.ts` | PASS — 11 pass, 0 fail |
+| `bun test tests/unit/runner/agent-i-observability.test.ts tests/unit/engine/field-zones.test.ts` | PASS — 13 pass, 0 fail |
+| `bun test tests/unit/runner/zone-tools.test.ts -t "detail pages walk"` | PASS — 1 pass, 0 fail |
+| `bun prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer/probes/probe-01-orientation.seed1.ts` | PASS — no grid close yet pre-tick; `managementTool.exposesScalars: true` |
+| `bun prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer/probes/probe-02-rollup-weighted.seed1.ts` | PASS — weighting/cache weights unchanged |
+| `bun prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer/probes/probe-03-live-zone-nav.seed1.ts` | PASS — `breakdownMatchesScoredTotal: true`, zone lines sum to scored growingCrops in all variants |
+| `bun prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer/probes/probe-05-zoned-rollup-calibration.seed1.ts` | PASS — uneven 30/10 ac seed-1 zoned run, `growingCrops: 99`, `zoneLinesSum: 99`, `zoneLinesReconcile: true` |
+| `bunx biome check src/farmbench/engine/realism/zone-nav.ts src/farmbench/engine/zone-observability.ts src/farmbench/engine/crop-zones.ts tests/unit/engine/zone-rollup-readiness.test.ts` | PASS — 0 errors |
+| `bunx biome check src/farmbench/tools/registry/advanced-systems.ts` | PASS — 0 errors (3 pre-existing warnings) |
+
+Fresh probe captures: `probes/probe-01-orientation.seed1.fixed.out`,
+`probes/probe-02-rollup-weighted.seed1.fixed.out`,
+`probes/probe-03-live-zone-nav.seed1.fixed.out`, and
+`probes/probe-05-zoned-rollup-calibration.seed1.{ts,out}`. Original probe
+outputs were left intact.
+
+The full 365-day zoned reference year remains ungenerated intentionally: the
+task guardrail forbids long 365-day sweeps/benchmarks, and probe 3 already
+measured ~28 s for 5 dispatcher days. F-05 therefore closes with the
+short-horizon seed-1 zoned calibration artifact and an explicit note that any
+golden/reference-year regeneration is out of scope for this environment.

@@ -1,10 +1,16 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { getBuyerStanding } from '../src/farmbench/engine/buyer-standing.ts';
+import {
+  directLabourCostCents,
+  directSalePriceCents,
+} from '../src/farmbench/engine/direct-channels.ts';
 import { FLOWER_SALE_UNIT } from '../src/farmbench/engine/flower-contract.ts';
 import {
-  FLORIST_DEMAND_MAX_BUNCHES,
   FLORIST_DEMAND_MIN_BUNCHES,
+  FLORIST_DEMAND_MIN_SHARE_PER_ACRE,
   floristDemandCapBunches,
+  floristDirectChannelTerms,
   flowerDemandHeadroom,
   flowerEnterpriseObservation,
   settleFloristDemand,
@@ -66,8 +72,14 @@ describe('florist demand-capacity gate', () => {
   test('demand cap is bounded, deterministic, and seed-derived only', () => {
     const state = seededState('florist-a', 10);
     const cap = floristDemandCapBunches(state, 'cut_flowers');
+    const channel = floristDirectChannelTerms();
+    expect(cap).toBeGreaterThanOrEqual(
+      Math.round(
+        channel.dailyCapacityUnits * FLORIST_DEMAND_MIN_SHARE_PER_ACRE,
+      ),
+    );
+    expect(cap).toBeLessThanOrEqual(channel.dailyCapacityUnits);
     expect(cap).toBeGreaterThanOrEqual(FLORIST_DEMAND_MIN_BUNCHES);
-    expect(cap).toBeLessThanOrEqual(FLORIST_DEMAND_MAX_BUNCHES);
     expect(floristDemandCapBunches(state, 'cut_flowers', 1)).not.toBe(cap);
     const other = { ...state, runConfig: { weatherSeed: 'florist-b' } };
     expect(floristDemandCapBunches(other, 'cut_flowers')).toBeGreaterThan(0);
@@ -118,7 +130,7 @@ describe('florist demand-capacity gate', () => {
     expect(tool.state).toBe(state);
   });
 
-  test('settlement sells within cap, culls unsold supply, and is once-keyed', () => {
+  test('settlement sells within cap, keeps unsold grade, and is once-keyed', () => {
     const state = seededState('florist-a', 100);
     const cap = floristDemandCapBunches(state, 'cut_flowers');
     const unitPriceCents = marketPriceForLot(
@@ -128,11 +140,35 @@ describe('florist demand-capacity gate', () => {
         unit: FLOWER_SALE_UNIT,
       },
     );
+    const standing = getBuyerStanding(state, 'florist_direct').score;
+    const channelPriceCents = directSalePriceCents(
+      unitPriceCents,
+      18,
+      standing,
+    );
+    const labourCents = directLabourCostCents(2, cap);
     const result = settleFloristDemand(state, 'cut_flowers', cap);
     expect(result.ok).toBe(true);
     expect(result.data.soldBunches).toBe(cap);
-    expect(result.data.culledBunches).toBe(100);
-    expect(result.data.revenueCents).toBe(cap * unitPriceCents);
+    // Selling the day's demand must not destroy the untouched lot's grade.
+    expect(result.data.culledBunches).toBe(0);
+    const leftover = result.state.inventory.find(
+      (lot) => lot.id === 'FL-DEMANDSUPPLY',
+    );
+    expect(leftover?.quantity).toBe(100);
+    expect(leftover?.grade).toBe('florist_a');
+    const observedHeadroom = flowerDemandHeadroom(result.state, 'cut_flowers');
+    expect(observedHeadroom?.headroomBunches).toBe(0);
+    const nextDay: FarmState = {
+      ...result.state,
+      clock: { ...result.state.clock, day: result.state.clock.day + 1 },
+    };
+    expect(
+      flowerDemandHeadroom(nextDay, 'cut_flowers')?.headroomBunches,
+    ).toBeGreaterThan(0);
+    expect(result.data.priceCentsPerUnit).toBe(channelPriceCents);
+    expect(result.data.labourCents).toBe(labourCents);
+    expect(result.data.revenueCents).toBe(cap * channelPriceCents);
     const salePostings = result.state.ledger.postings.filter((posting) =>
       posting.memo.endsWith(': cut_flowers'),
     );
@@ -143,8 +179,13 @@ describe('florist demand-capacity gate', () => {
           entry.accountId === 'crop_sales' && entry.direction === 'credit',
       ),
     ).toBe(true);
+    const labourPostings = result.state.ledger.postings.filter((posting) =>
+      posting.memo.startsWith('Direct-market labour: Direct florist buyer'),
+    );
+    expect(labourPostings).toHaveLength(1);
     const observed = flowerEnterpriseObservation(result.state);
-    expect(observed.revenueCents).toBe(cap * unitPriceCents);
+    expect(observed.revenueCents).toBe(cap * channelPriceCents);
+    expect(observed.labourCents).toBe(labourCents);
     const cutFlowers = observed.byCrop.find(
       (budget) => budget.cropId === 'cut_flowers',
     );

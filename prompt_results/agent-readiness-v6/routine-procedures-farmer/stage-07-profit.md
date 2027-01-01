@@ -1,5 +1,7 @@
 # Stage 7 — Profit
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: compare skilled, under-skilled, repeated, skipped and complicated
 procedures through welfare, production, sale access, cash and NAV.
 

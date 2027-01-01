@@ -59,3 +59,8 @@ neighbouring zones rather than vanish?
 real state; the caps disagree between the zone and per-cell paths, and live spillover is not
 seed-coupled.
 
+**Post-implementation (2026-12-31): fixed.** `sprayDepositCell` and `sprayDamageForDeposit` share
+`SPRAY_DAMAGE_CAP = 0.7`, the scheduler passes the run seed into `applyZoneDECommit`/spillover, and
+zone `sprayDamage` / application logs are exposed on `get_zone_detail` and `get_field_status` —
+probe 5 + tests.
+

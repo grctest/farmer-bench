@@ -18,15 +18,13 @@ Boundary state and evidence use key-order-stable canonical JSON hashed with a fi
 
 [[src/farmbench/core/canonical.ts#canonicalStringify]] with [[src/farmbench/core/canonical.ts#canonicalHash]] and [[src/farmbench/core/canonical.ts#sha256HexUtf8]] is the committed contract: [[src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl]] hashes the state, ledger and event payloads on commit, while [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]] recomputes the digest on read and [[src/farmbench/engine/state/invariants.ts#assertStateInvariants]] rejects an invalid row. Key order is UTF-16 code-unit order through [[src/farmbench/core/canonical.ts#compareCodeUnits]], and [[src/farmbench/core/canonical.ts#CANONICAL_VERSION]] fixes the schema version; insertion order never changes a digest.
 
-[[src/farmbench/engine/state/canonical.ts#toCanonical]] and its `parseCanonicalEnvelope` / `encodeCanonical` / `hashCanonical` / `roundTripCanonical` siblings wrap a payload in a `version` + `kind` + opaque `payload` record with key-order-independent hashing, but no production seam currently calls them. They remain opt-in helpers: do not read the persistence boundary as a typed-envelope exchange.
+There is no `version` + `kind` wrapper on the boundary: the envelope helpers were retired, and persisted snapshots and manifests store the raw canonical JSON payload. A reader must not expect a typed-envelope exchange.
 
 ## Model canonicalization
 
-Model-level envelope helpers form an opt-in codec exercised by property tests rather than by the boundary serializer.
+Model-level checks hash domain models with the same raw canonical contract.
 
-[[src/farmbench/engine/state/model-canonical.ts#toModelCanonical]], [[src/farmbench/engine/state/model-canonical.ts#hashModel]] and [[src/farmbench/engine/state/model-canonical.ts#roundTripModel]] specialize the generic envelope functions for model-level checks; their only live callers are in [[tests/property/engine/state-canonical.test.ts]], which proves encode/decode and key-order stability.
-
-[[src/farmbench/engine/state/model-canonical.ts#StateModelMap]] enumerates the 14 models with an explicit round-trip contract — field, machine, inventory lot, structure, herd, apiary, parcel, ledger, market, work order, notice, scheduled item, event and finance. The kind parameter is typed as `keyof StateModelMap`, so a mismatched payload/kind pair is a compile-time error rather than a runtime surprise. The `StateModelKind` union keeps a `field` payload from being hashed as a `machine` by mistake; these checks compare canonical bytes across catalog versions rather than object identity.
+[[tests/property/engine/state-canonical.test.ts]] exercises key-order-stable canonical encoding and hashing over 14 representative domain models — field, machine, inventory lot, structure, herd, apiary, parcel, ledger, market, work order, notice, scheduled item, event and finance — asserting JSON round-trip equality and insertion-order independence.
 
 ## Opening scenarios
 
@@ -38,11 +36,11 @@ There are four listed openings: `standard` with an empty seed, plus `seed-varied
 
 ## Active domains
 
-Optional enterprises activate from state presence, not from configuration flags. Capability reports distinguish intentionally absent state from misconfigured state.
+Optional enterprises activate from state presence, not from configuration flags. The capability report is descriptive evidence; the dispatcher prerequisite check is the live domain gate.
 
-[[src/farmbench/engine/active-domains.ts#hasDomain]] and [[src/farmbench/engine/active-domains.ts#activeDomains]] resolve what is live, and [[src/farmbench/engine/active-domains.ts#domainCapabilityMap]] reports capabilities. [[src/farmbench/engine/active-domains.ts#assertDomainCapabilities]] fails if a dependent system runs without its domain.
+[[src/farmbench/engine/active-domains.ts#hasDomain]] and [[src/farmbench/engine/active-domains.ts#activeDomains]] resolve what is live, and [[src/farmbench/engine/active-domains.ts#domainCapabilityMap]] reports capabilities. The live domain gate is the dispatcher's `tool.prerequisite` check, which rejects with `TOOL_NOT_AVAILABLE` when [[src/farmbench/engine/active-domains.ts#hasDomain]] returns false; there is no separate persisted enterprise-enable flag.
 
-`farm` is always active. Livestock activates on a non-empty herd, apiary and `bees` on colonies, machinery on the machine list, storage on structures, manure on a filed MMP's `initialFiledAt`, and aquaculture on pond count. [[src/farmbench/engine/active-domains.ts#domainCapabilityMap]] reports both `enabled` and `present`: legacy state legitimately omits a seam, but a domain claiming to be enabled without the state that proves it is an error. This is the guard that keeps a tool from operating on an enterprise whose state seam was never populated; see [[state-seams#Manure and advanced systems]] for where those seams live. `activeEnterpriseDomains` is an exported alias of `activeDomains`, and `hasDomain` simply delegates to it; the alias exists for older callers, not a separate definition.
+`farm` is always active. Livestock activates on a non-empty herd, apiary and `bees` on colonies, machinery on the machine list, storage on structures, manure on a filed MMP's `initialFiledAt`, aquaculture on pond count, and land on an owned parcel (a `buy_land` buyout flips a leased parcel's tenure to owned). [[src/farmbench/engine/active-domains.ts#enterpriseSeams]] is the shared predicate set: it also tracks the optional enterprise seams (`diversified`, `ancillary`, `postharvest`, `landEnterprise`, `risk`, `marketSalePaths`, `valueAdded`, `coop`) that the opportunity relevance scorer and [[src/farmbench/engine/profit-opportunities.ts#activeDomainLeverIds]] read, so the observation's active-domain list and the lever scorer never disagree about whether an enterprise is active. [[src/farmbench/engine/active-domains.ts#domainCapabilityMap]] reports both `enabled` and `present`, and both fields are derived from the same state evidence because activation itself is state-derived; the map is an observational report, not an assertion. Tools that operate a configured enterprise declare a `tool.prerequisite` that the dispatcher checks against `hasDomain`; see [[state-seams#Manure and advanced systems]] for where the domain seams live. `domainCapabilityMap` rows carry an `activationTool` hint so an inactive domain names the tool call that enables it, and [[src/farmbench/engine/domain-coverage.ts#domainCoverageReport]] joins the active set with validator verdicts, available levers and the last Night stamp for the observation.
 
 ## NAV views
 

@@ -6,6 +6,25 @@ as of 2026-12-29 (fixed seed `1`, ruleset `realism_v1`).
 
 ## Verdict
 
+**Implemented and verified — the rollup is live, acreage-weighted, agent-readable,
+and its NAV audit split reconciles to the scored growing-crop total while grid
+quality is below 1.** All five findings from the original audit are enforced;
+the only caveat is that the full 365-day zoned reference-year artifact was not
+regenerated under the environment's compute guardrail, and a short-horizon
+seed-1 zoned calibration probe now records `qDayByZone` and zone NAV instead
+(see `probes/probe-05-zoned-rollup-calibration.seed1.out`).
+
+Post-fix changes: field/zone quality is projected into the observation and zone
+readers via the persisted `state.gridQuality` seam (`get_grid_status` prefers it
+over process-local tick stats); `zoneGrowingLines` applies the same zone quality
+factor as `zoneCropValues` so `get_nav_breakdown` zone lines sum to
+`growingCrops`; the live close delegates to `qDayForCell`; and
+`get_management_zones` / `define_management_zones` now surface the
+acreage-weighted `rollupZoneScalars`. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-fix-verified).
+
+### Original audit verdict (pre-fix record)
+
 **Pass with caveats — the rollup is live and correctly acreage-weighted, but the
 agent cannot reliably see field/zone quality, and the NAV zone lines disagree
 with the scored growing-crop total whenever grid quality is below 1.**
@@ -16,10 +35,10 @@ with the scored growing-crop total whenever grid quality is below 1.**
 - Uneven-zone weighting is correct: field quality weights zone means by acres,
   and the NAV penalty tracks zone acreage (probe 3: −521c big-zone-low vs −47c
   small-zone-low).
-- Two medium defects: field/zone grid quality is missing from the observation
+- Two medium defects (now fixed): field/zone grid quality is missing from the observation
   and zone readers (only a process-local `get_grid_status` stat exposes it), and
   `get_nav_breakdown`'s per-zone lines ignore the grid quality factor.
-- Two low defects: `qDayForCell` is a published helper with no live caller
+- Two low defects (now fixed): `qDayForCell` is a published helper with no live caller
   (duplicated by `kernels.ts#closeDayCell`), and `rollupZoneScalars` is computed
   but never surfaced to the agent.
 

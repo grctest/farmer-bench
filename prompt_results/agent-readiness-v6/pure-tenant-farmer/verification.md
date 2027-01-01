@@ -93,3 +93,49 @@ Run with Bun against the live registry (`exportToolSchemas`, `findTool`,
 - Actual profit/loss, NAV reconciliation, and a second-season lease cycle.
 - Behaviour of `harvest_field` / `activate_work_order` through real state ticks.
 - Any provider/LLM tool-call trace; no live model was invoked.
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+Narrow verification only — targeted `bun test` files, `bunx biome check` on the
+touched files, and `lat check`. No full-suite, type-check, build, benchmark or
+golden regeneration was run. Every command used `timeout 180`.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/pure-tenant-farmer-v6.test.ts` | **11 pass, 0 fail** (new PTF-01..PTF-11 regression suite) |
+| `bun test tests/unit/engine/enh-slice-16b.test.ts tests/unit/engine/notice-dodging-tenant-farmer.test.ts` | **20 pass, 0 fail** |
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts` | **15 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-16.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-negotiated-sale-and-lease-marketer-farmer.test.ts` | **16 pass, 0 fail** |
+| `bun test tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts` | **18 pass, 0 fail** |
+| `bun test tests/unit/engine/v6-acreage-report-spot-check.test.ts tests/unit/engine/fsa-arc-plc-night.test.ts` | **29 pass, 0 fail** |
+| `bun test tests/unit/engine/agent-readiness-wave-f.test.ts` | 9 pass, 1 pre-existing unrelated fail (`insurance and option lifecycle wiring > coverage void withholds indemnity and harvest price is the basis` — no lease code in that path) |
+| `bun test tests/unit/engine/coop-lease-night.test.ts` | 7 pass, 1 pre-existing unrelated fail (`crop-share and flex lease settlement > tool schedules and Night settles the crop_sales split` — `LOT_NOT_FROM_LEASE` from an earlier report's lot-attribution gate) |
+| `bun test tests/unit/engine/v3-owned-fixes.test.ts` | 11 pass, 1 pre-existing unrelated fail (`trigger-flex arguments are schema-valid...` — `revenueCents` is now an audited unsupported arg from an earlier report) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 pre-existing unrelated fail (`sell_spot.basis_cents_per_bu`) |
+| `bun test tests/unit/runner/enh-ignored-args-policy.test.ts` | 8 pass, 1 pre-existing unrelated fail (policy report row count 535 vs 539 tools; 4 tools lack a declared schema) |
+| `bunx biome check <touched files>` | 0 errors, 2 pre-existing warnings (`leases.ts` optional-chain suggestions) |
+| `lat check` | new/changed sections clean; the repo has pre-existing lat errors elsewhere |
+
+## Post-remediation stage gate summary
+
+| Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|
+| 1 Orientation | ✅ | ✅ | ✅ (read-only) | ✅ | ✅ (`get_lease_status` now publishes the effective per-acre rate + discount) | n/a | ✅ |
+| 2 Lease acquisition | ✅ (`structure`, `landlordId`, `fieldId`, `parcelId` all on the surface) | ✅ | ✅ | ✅ (mid-season backfill) | ✅ (wall reconciled) | ✅ | ✅ |
+| 3 Farming leased acres | ✅ | ✅ | ✅ | ✅ | ✅ (leased fields carry `parcelFeatures` + setbacks) | n/a | ✅ |
+| 4 Rent and settlement | ✅ | ✅ | ✅ | ✅ (renewal defers the new rent) | ✅ (wall quotes the renewed split for the renewal year) | ✅ | ✅ |
+| 5 Renewal and exit | ✅ | ✅ | ✅ | ✅ (termination releases possession; refusal runs to term end) | ✅ | ✅ | ✅ |
+| 6 Compliance and acreage | ✅ | ✅ | ✅ | ✅ (`farmAcreageForAid` = max(acres, pastureAcres)) | ✅ | ✅ | ✅ |
+| 7 Profit and repeatability | n/a | ✅ | not runtime-probed | not established | ✅ | ✅ | ✅ |
+
+## Remaining gaps (explicit)
+
+- A fixed-seed 365-day dispatcher run was still not executed in this pass; the
+  dollar-level economic result remains unmeasured.
+- The pre-existing failures listed above are in other reports' scope and were
+  left untouched.

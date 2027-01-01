@@ -68,3 +68,33 @@ All cited design documents were read and resolved:
 - Whether the credit path is economically profitable across seeds (and whether the incomplete-package 80% limit is a binding constraint in practice).
 - Whether the committed golden canaries still match after current state (not rerun).
 - Whether `operating_line_pre_freeze` restoration is reachable in a real year-1 run.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Commands run on this machine after the fixes (narrow, targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-farm-lender.test.ts` | **47 pass, 0 fail** (171 expect calls) — includes new regression blocks for C-1, M-4, L-4, H-3, M-2, M-3, M-5, M-6, M-7 plus the original FL/LEND suite |
+| `bun test tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` | **22 pass, 0 fail** — confirms H-2 (LCF-01 year-0 complete + rollover) and M-1 (LCF-11 collateral-sale marker winners) in the current tree |
+| `bun test tests/unit/engine/lender-cooperative-label-constraints.test.ts tests/unit/engine/enh-slice-03b.test.ts` | **19 pass, 0 fail** — band-pricing expectation updated to 115,200 for incomplete/WATCH; draw-ceiling behaviour intact |
+| `bun test tests/unit/engine/collateral-lien-badges.test.ts` | **6 pass, 1 fail** — the two H-1 tests pass (`trade_with_neighbour refuses a pledged lot`, `settle_negotiated_sale refuses a pledged subject lot`); the unrelated `settle_crop_share` test fails with `LOT_NOT_FROM_LEASE` (pre-existing, outside this report's scope) |
+| `bunx biome check <touched source/test files>` | **Pass** — type/lint clean on all 7 edited files (1 pre-existing info-level suggestion in `registry.ts`) |
+| `lat check` | **286 pre-existing repository errors; none in `lat.md/catalog.md` or `lat.md/finance.md`** (the two docs edited here) |
+| Scoped `tsc --noEmit -p tsconfig.farm-lender.json` | **Environment-limited** — did not finish within 180 s on the shared machine and was stopped; no type error was reported before stop. Biome check covers syntax/format of the edited files. |
+| Direct handler probe (C-1) | Before fix: duplicate `documents` produced duplicate `lender_doc:0:balance_sheet` and `assertStateInvariants` threw. After fix: one marker, invariants pass. |
+| Direct handler probe (H-3) | Before fix: 76,000¢ lot filed then pledged → persisted limit 32,832¢ + headroom 45,600¢. After fix: persisted limit 0¢ + headroom 45,600¢ → ceiling 45,600¢ (single 60% advance). |
+
+### Files changed
+
+- `src/farmbench/tools/registry/finance-credit.ts` — C-1 dedupe + document schema; M-4 constrained document list; H-3 pledge/release limit adjustment; M-5 denial reputation hit.
+- `src/farmbench/tools/registry/finance.ts` — M-4 `requiredDocuments`/`reviewWindow` fields in `get_lender_status`.
+- `src/farmbench/tools/registry.ts` — L-4 `projectionArtifactId` required-arg alternative.
+- `src/farmbench/engine/lender.ts` — M-2 waiver persistence; M-3 band terms; M-7 rollover exposure gate.
+- `src/farmbench/engine/finance.ts` — M-6 clear `lender_payoff:*` on new draw.
+- `lat.md/catalog.md` — L-1 catalog-identified display doc.
+- `lat.md/finance.md` — L-5 per-breach fee + cure-window persistence clarification.
+- `tests/unit/entity-readiness/contractors-farm-lender.test.ts` — new regression tests and updated FL-04 borrower fixture.
+- `tests/unit/engine/lender-cooperative-label-constraints.test.ts` — updated WATCH-band limit expectation.

@@ -240,7 +240,7 @@ describe('finance desk year boundary', () => {
     const markup = renderDesk(financeContext({}));
     expect(markup).toContain('Year boundary');
     expect(markup).toContain(
-      'No carryover is reported yet; it appears after the first crop-year boundary.',
+      'No carryover is reported yet. Carryover is the year-over-year delta published at the first crop-year boundary (day 366); paused or overdue orders belong under Obligations, not here.',
     );
   });
 

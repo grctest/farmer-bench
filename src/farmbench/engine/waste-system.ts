@@ -8,13 +8,15 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { outstandingDisposalDeaths } from './care.ts';
 import type { SimClock } from './clock.ts';
+import { isFlowerLot, persistedFlowerSaleGrade } from './flower-contract.ts';
 import {
   type LotConsumptionBlock,
   lotConsumptionBlock,
   UNSOUND_LOT_GRADES,
 } from './food-safety.ts';
-import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage-constants.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState, InventoryLotState } from './state/types.ts';
 
@@ -83,7 +85,8 @@ export type WasteDutyKind =
   | 'manure_storage'
   | 'dust_control'
   | 'well_decommission'
-  | 'noxious_weeds';
+  | 'noxious_weeds'
+  | 'flower_cull';
 
 /** All published waste duties in a stable order for seeded inspection samples. */
 export const WASTE_DUTY_KINDS: readonly WasteDutyKind[] = [
@@ -98,6 +101,7 @@ export const WASTE_DUTY_KINDS: readonly WasteDutyKind[] = [
   'dust_control',
   'well_decommission',
   'noxious_weeds',
+  'flower_cull',
 ];
 
 /** Published sample size for one Night waste inspection. */
@@ -116,6 +120,7 @@ const DUTY_COST_CENTS: Record<WasteDutyKind, number> = {
   dust_control: 6000,
   well_decommission: 350_000,
   noxious_weeds: 9000,
+  flower_cull: 6000,
 };
 
 /**
@@ -676,9 +681,11 @@ export function advanceWasteNightTick(
     }
   }
 
-  // Nightly waste inspection in the duty/disposal path: the seeded wasteInspectionOutcome
-  // sample prices missed duties through chargeWasteDuty; dead stock past deadStockDeadlineHours
-  // joins it; each duty posts once per night via a per-day/per-duty stamp, so the inspection carries the charge.
+  // Nightly waste inspection — the single authoritative waste-inspection
+  // pass: the seeded sample prices missed duties through chargeWasteDuty;
+  // dead stock past its severity-scaled deadline joins it via the ordinal
+  // pairing (never count-only); the funded standing hit is applied once; each
+  // duty posts once per night so a Night re-run cannot double-charge.
   {
     const missedDuties: WasteDutyKind[] = [];
     const uncontainedSpill = (waste.spills ?? []).some(
@@ -686,22 +693,18 @@ export function advanceWasteNightTick(
     );
     if (uncontainedSpill) missedDuties.push('spill_cleanup');
     const nowOrdinal = clock.yearIndex * 365 + clock.day;
-    const deadlineHours = deadStockDeadlineHours(0.5);
     const deadStockOverdue = next.livestock.some((herd) => {
-      const deaths = (herd.movements ?? []).filter(
-        (movement) => movement.kind === 'death',
-      );
-      if (deaths.length === 0) return false;
-      const disposes = (herd.care?.recentTasks ?? []).filter(
-        (task) => task.task === 'dispose',
-      ).length;
-      if (disposes >= deaths.length) return false;
-      const oldest = deaths
-        .map(
-          (movement) =>
-            (movement.yearIndex ?? clock.yearIndex) * 365 + movement.day,
-        )
+      const remaining = outstandingDisposalDeaths(herd);
+      if (remaining.length === 0) return false;
+      const oldest = remaining
+        .map((death) => death.ordinal)
         .reduce((min, ordinal) => Math.min(min, ordinal), nowOrdinal);
+      const deadlineHours = deadStockDeadlineHours(
+        deadStockConditionSeverity({
+          healthPct: herd.healthPct,
+          diseaseSeverity: herd.disease?.severity,
+        }),
+      );
       return (nowOrdinal - oldest) * 24 > deadlineHours;
     });
     if (deadStockOverdue) missedDuties.push('dead_stock');
@@ -732,6 +735,39 @@ export function advanceWasteNightTick(
         );
         applications.push(stamp);
         applicationsChanged = true;
+      }
+      if (outcome.standingHit > 0) {
+        const neighbours = inspected.neighbours ?? [];
+        const target =
+          [...neighbours]
+            .filter(
+              (neighbour) =>
+                neighbour.sensitiveCrop === true ||
+                neighbour.waterBody === true,
+            )
+            .sort(
+              (left, right) =>
+                left.distanceKm - right.distanceKm ||
+                compareCodeUnits(left.id, right.id),
+            )[0] ?? neighbours[0];
+        if (target !== undefined) {
+          inspected = {
+            ...inspected,
+            neighbours: neighbours.map((neighbour) =>
+              neighbour.id === target.id
+                ? {
+                    ...neighbour,
+                    standing: Math.max(
+                      0,
+                      Math.min(100, neighbour.standing - outcome.standingHit),
+                    ),
+                    lastInteractionYearIndex: clock.yearIndex,
+                    lastInteractionDay: clock.day,
+                  }
+                : neighbour,
+            ),
+          };
+        }
       }
       next = {
         ...inspected,
@@ -789,6 +825,40 @@ export function advanceWasteNightTick(
             code: 'UNSAFE_FORAGE_REFUSED',
             message: `Forage lot ${lot.id} refused as feed (${block.code}); dispose with ${block.enablingTool}`,
             enablingTool: block.enablingTool,
+          },
+        ],
+      };
+    }
+  }
+  // Flower culls: a cull bunch lot left unmanaged is a waste duty. Charge it
+  // once per lot and crop year so disposal avoidance has a real cash and
+  // standing cost instead of an advisory-only notice.
+  for (const lot of next.inventory) {
+    if (!isFlowerLot(lot) || lot.unit !== 'bunch') continue;
+    if (lot.quantity <= 0) continue;
+    const expired =
+      (lot.storageQuality?.flowerQuality?.remainingVaseLifeDays ?? 1) <= 0;
+    if (persistedFlowerSaleGrade(lot) !== 'cull' && !expired) continue;
+    const charged = chargeFlowerCullDisposalOnce(next, clock, lot.id);
+    if (charged === next) continue;
+    next = charged;
+    const noticeId = uniqueNoticeId(
+      `NOTICE-FLOWER-CULL-WASTE-${lot.id}-${clock.yearIndex}`,
+      next.notices,
+    );
+    if (!next.notices.some((notice) => notice.id === noticeId)) {
+      next = {
+        ...next,
+        notices: [
+          ...next.notices,
+          {
+            id: noticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'FLOWER_CULL_WASTE',
+            message: `Unmanaged cull flower lot ${lot.id} charged the flower_cull waste duty; compost with manage_manure action=pile lotId=${lot.id} or dispose with dispose_flower_lot`,
+            enablingTool: 'dispose_flower_lot',
           },
         ],
       };
@@ -862,6 +932,11 @@ export const WASTE_DUTY_REGULATIONS: Readonly<
   noxious_weeds: {
     regulation: 'weed_act',
     requirement: 'listed weeds controlled before seed set',
+  },
+  flower_cull: {
+    regulation: 'waste_handling',
+    requirement:
+      'cull flower bunches composted or disposed, not left unmanaged on the yard',
   },
 };
 
@@ -974,7 +1049,11 @@ export function pollutionRiderFor(state: FarmState): {
 }
 
 /** Forage inventory products that carry the unsafe-forage consumption gate. */
-export const FORAGE_LOT_PRODUCT_IDS: readonly string[] = ['hay', 'silage'];
+export const FORAGE_LOT_PRODUCT_IDS: readonly string[] = [
+  'hay',
+  'silage',
+  'alfalfa',
+];
 
 /**
  * Floor of the published forage price band. A factor at or below it means the
@@ -988,7 +1067,12 @@ export const UNSAFE_FORAGE_DISPOSAL_DUTY: WasteDutyKind = 'chemical_disposal';
 
 /** True when a persisted inventory lot is unsafe forage. */
 export function isUnsafeForageLot(lot: InventoryLotState): boolean {
-  if (!FORAGE_LOT_PRODUCT_IDS.includes(lot.productId)) return false;
+  if (
+    !FORAGE_LOT_PRODUCT_IDS.includes(lot.productId) &&
+    lot.storageQuality?.handlingClass !== 'forage'
+  ) {
+    return false;
+  }
   const grade = typeof lot.grade === 'string' ? lot.grade.toLowerCase() : '';
   if (UNSOUND_LOT_GRADES.has(grade)) return true;
   const moisture = lot.storageQuality?.moisturePct ?? lot.moisturePct;
@@ -1057,6 +1141,86 @@ export function chargeUnsafeForageDisposalOnce(
     programsState: {
       applications: [...applications, stamp],
       funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Idempotency stamp: one flower-cull waste charge per lot per crop year. */
+export function flowerCullWasteStampId(
+  lotId: string,
+  yearIndex: number,
+): string {
+  return `flower_cull_waste:${lotId}:${yearIndex}`;
+}
+
+/** True when a cull flower lot is still on hand and unmanaged. */
+export function hasUnmanagedFlowerCullLot(state: FarmState): boolean {
+  return state.inventory.some(
+    (lot) =>
+      isFlowerLot(lot) &&
+      lot.unit === 'bunch' &&
+      lot.quantity > 0 &&
+      (persistedFlowerSaleGrade(lot) === 'cull' ||
+        (lot.storageQuality?.flowerQuality?.remainingVaseLifeDays ?? 1) <= 0),
+  );
+}
+
+/**
+ * Charges the flower-cull waste duty once per lot and crop year and applies
+ * the shared missed-duty standing hit to the nearest neighbour. The returned
+ * state is unchanged on a retry, so a replayed Night cannot double-charge.
+ */
+export function chargeFlowerCullDisposalOnce(
+  state: FarmState,
+  clock: SimClock,
+  lotId: string,
+): FarmState {
+  const stamp = flowerCullWasteStampId(lotId, clock.yearIndex);
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(stamp)) return state;
+  const charged = chargeWasteDuty(
+    state,
+    clock,
+    'flower_cull',
+    wasteChargeOnceKey('flower-cull', `${lotId}:${clock.yearIndex}`),
+  );
+  const standingHit = wasteStandingHit(1);
+  const neighbours = charged.neighbours ?? [];
+  const target =
+    [...neighbours]
+      .filter(
+        (neighbour) =>
+          neighbour.sensitiveCrop === true || neighbour.waterBody === true,
+      )
+      .sort(
+        (left, right) =>
+          left.distanceKm - right.distanceKm ||
+          compareCodeUnits(left.id, right.id),
+      )[0] ?? neighbours[0];
+  const withStanding =
+    target === undefined
+      ? charged
+      : {
+          ...charged,
+          neighbours: neighbours.map((neighbour) =>
+            neighbour.id === target.id
+              ? {
+                  ...neighbour,
+                  standing: Math.max(
+                    0,
+                    Math.min(100, neighbour.standing - standingHit),
+                  ),
+                  lastInteractionYearIndex: clock.yearIndex,
+                  lastInteractionDay: clock.day,
+                }
+              : neighbour,
+          ),
+        };
+  return {
+    ...withStanding,
+    programsState: {
+      applications: [...applications, stamp],
+      funds: charged.programsState?.funds ?? state.programsState?.funds ?? {},
     },
   };
 }

@@ -50,3 +50,7 @@
 
 - Evidence class: `runtime-probed` + `source-verified`
 - Outcome: **PASS** for receivable truth; **FAIL (unreachable)** for the buyer-default trigger — the 50% haircut only fires from a state-injected marker.
+
+## Implementation update (2026-12-31)
+
+**PASS** — the buyer-default trigger is now reachable through settlement: a buyer whose persisted delivery standing falls below `BUYER_DEFAULT_SOLVENCY_STANDING` (40) gets `buyer_default:<id>` stamped at the due-payment loop, producing the 50% haircut, blacklist and standing/reputation hit without any injected marker. A performing buyer (no recorded standing) still pays in full.

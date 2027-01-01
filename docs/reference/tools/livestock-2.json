@@ -1,5 +1,303 @@
 [
   {
+    "name": "buy_livestock",
+    "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow/guardian_dog working dog) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids). Swine aliases swine_finish/pig/hog resolve to swine; pass sowCount to buy a sow-role herd (0-8 sows). Poultry aliases hen/layers resolve to layer and chicken/meat_chicken resolve to broiler. Bees are not acquired here: species bees returns USE_APIARY_TOOL with the manage_bees action=establish redirect.",
+    "domain": "livestock",
+    "action": "buy",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "buy_livestockInput",
+      "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow/guardian_dog working dog) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids). Swine aliases swine_finish/pig/hog resolve to swine; pass sowCount to buy a sow-role herd (0-8 sows). Poultry aliases hen/layers resolve to layer and chicken/meat_chicken resolve to broiler. Bees are not acquired here: species bees returns USE_APIARY_TOOL with the manage_bees action=establish redirect.",
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "head"
+      ],
+      "properties": {
+        "species": {
+          "description": "Animal species to purchase (aliases accepted). Poultry: hen/layers resolve to layer; chicken/meat_chicken resolve to broiler.",
+          "anyOf": [
+            {
+              "const": "layer",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "broiler",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "beef_cow_calf",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "feedlot",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "sheep",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "swine",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "dairy_cow",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "guardian_dog",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "bees",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "swine_finish",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "pig",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "hog",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "hen",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "layers",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "chicken",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "meat_chicken",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "head": {
+          "minimum": 1,
+          "description": "Number of animals to buy.",
+          "type": "integer"
+        },
+        "sowCount": {
+          "minimum": 0,
+          "maximum": 8,
+          "description": "Explicit sow count (0-8) for a swine sow-role herd; omit for a finisher herd.",
+          "type": "integer"
+        },
+        "housing": {
+          "description": "confined (default) concentrates disease; range is healthier but exposed to fox raids.",
+          "anyOf": [
+            {
+              "const": "confined",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "range",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "housingId": {
+          "description": "Optional housing structure id.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "facilityId": {
+          "description": "Optional catalog facility id the herd binds to (e.g. facility_beef_confinement_barn, facility_beef_open_lot, facility_swine_finisher_small); see get_livestock_guide for the catalog with design capacity and CFO classification.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lactating": {
+          "description": "Dairy purchase in lactation.",
+          "type": "boolean"
+        },
+        "lactationDay": {
+          "minimum": 0,
+          "description": "Lactation day.",
+          "type": "integer"
+        },
+        "daysBred": {
+          "minimum": 0,
+          "description": "Days since breeding.",
+          "type": "integer"
+        },
+        "role": {
+          "description": "Genetics ledger role for the purchased animals (default replacement). Use sire to bank a breeding male as a sire candidate.",
+          "anyOf": [
+            {
+              "const": "replacement",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "sire",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "dam",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "speciesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "speciesId"
+              ],
+              "properties": {
+                "speciesId": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            },
+            {
+              "required": [
+                "species"
+              ],
+              "properties": {
+                "species": {
+                  "description": "Animal species to purchase (aliases accepted). Poultry: hen/layers resolve to layer; chicken/meat_chicken resolve to broiler.",
+                  "anyOf": [
+                    {
+                      "const": "layer",
+                      "type": "string"
+                    },
+                    {
+                      "const": "broiler",
+                      "type": "string"
+                    },
+                    {
+                      "const": "beef_cow_calf",
+                      "type": "string"
+                    },
+                    {
+                      "const": "feedlot",
+                      "type": "string"
+                    },
+                    {
+                      "const": "sheep",
+                      "type": "string"
+                    },
+                    {
+                      "const": "swine",
+                      "type": "string"
+                    },
+                    {
+                      "const": "dairy_cow",
+                      "type": "string"
+                    },
+                    {
+                      "const": "guardian_dog",
+                      "type": "string"
+                    },
+                    {
+                      "const": "bees",
+                      "type": "string"
+                    },
+                    {
+                      "const": "swine_finish",
+                      "type": "string"
+                    },
+                    {
+                      "const": "pig",
+                      "type": "string"
+                    },
+                    {
+                      "const": "hog",
+                      "type": "string"
+                    },
+                    {
+                      "const": "hen",
+                      "type": "string"
+                    },
+                    {
+                      "const": "layers",
+                      "type": "string"
+                    },
+                    {
+                      "const": "chicken",
+                      "type": "string"
+                    },
+                    {
+                      "const": "meat_chicken",
+                      "type": "string"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "buy_livestockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "quarantine_herd",
     "description": "Place a bought-in herd in a bounded quarantine that blocks every sale outlet until the persisted quarantine day passes. Days are clamped by the published cap and an existing deadline is never shortened.",
     "domain": "livestock",
@@ -13,7 +311,8 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
@@ -34,14 +333,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -58,7 +353,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -76,13 +372,16 @@
           "type": "number"
         },
         "guardianHerdId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "guardian_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
@@ -98,6 +397,9 @@
         },
         "predictedFloweringDay": {
           "type": "number"
+        },
+        "quarantineCleared": {
+          "type": "boolean"
         },
         "reportedDay": {
           "type": "number"
@@ -121,7 +423,8 @@
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "windowDays": {
           "type": "number"
@@ -158,52 +461,28 @@
   },
   {
     "name": "get_livestock_guide",
-    "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
+    "description": "Read the species lifecycle, ration components, hard prerequisites and (for sheep) the worst-case siting block (head cap, paddock rest, unshorn heat/flystrike exposure) from the catalog and live weather before buying a herd (defaults to dairy_cow; pass species for swine, sheep, layer, broiler, feedlot or beef_cow_calf). Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
     "domain": "livestock",
     "action": "guide",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_livestock_guideInput",
-      "description": "Read the dairy cycle, TMR components and hard prerequisites from the catalog and live weather before buying a herd. Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
-      "type": "object",
+      "description": "Read the species lifecycle, ration components, hard prerequisites and (for sheep) the worst-case siting block (head cap, paddock rest, unshorn heat/flystrike exposure) from the catalog and live weather before buying a herd (defaults to dairy_cow; pass species for swine, sheep, layer, broiler, feedlot or beef_cow_calf). Canonical live reads are get_herd_status and manage_dairy action=get_dairy_status.",
       "additionalProperties": false,
+      "type": "object",
       "properties": {
-        "days": {
-          "type": "number"
+        "species": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "fromDay": {
-          "type": "number"
+        "speciesId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+        "animal": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -249,7 +528,8 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
@@ -265,10 +545,12 @@
           "readOnly": true
         },
         "dairyStatus": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dairy_status": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -277,14 +559,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -301,7 +579,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -319,7 +598,8 @@
           "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "fromDay": {
           "type": "number"
@@ -328,12 +608,11 @@
           "type": "boolean"
         },
         "heatedWater": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
@@ -344,21 +623,20 @@
         "logged_actions": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "loss_day": {
           "type": "number"
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "nitratePpm": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "pickup_day": {
           "type": "number"
@@ -370,33 +648,35 @@
           "type": "number"
         },
         "quantityL": {
-          "not": {
-            "type": "null"
-          }
+          "type": "integer",
+          "minimum": 0
         },
         "reportedDay": {
           "type": "number"
         },
+        "reserveBasis": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "reserve_basis": {
+          "type": "string",
+          "maxLength": 65536
         },
         "salinityPpt": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "scheduledDay": {
           "type": "number"
         },
         "sourceLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "spotCheck": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "standstill_days": {
           "type": "number"
@@ -411,9 +691,8 @@
           "type": "number"
         },
         "trainingSystem": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "transitionDays": {
           "type": "number"
@@ -422,12 +701,12 @@
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "waterAction": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "waterCheckPassed": {
           "type": "boolean"
@@ -441,22 +720,26 @@
         "waterRights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "water_class": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "water_right": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "water_rights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "windowDays": {
           "type": "number"
@@ -503,170 +786,63 @@
       "description": "Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.",
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
       "properties": {
-        "acres": {
-          "type": "number"
-        },
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "brooder_temp_c": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "conditions": {
-          "type": "object",
-          "properties": {
-            "min_soil_temp": {
-              "type": "number"
-            },
-            "max_soil_moisture": {
-              "type": "number"
-            },
-            "wind_below": {
-              "type": "number"
-            },
-            "no_rain_next_ticks": {
-              "type": "number"
-            },
-            "minSoilTemp": {
-              "type": "number"
-            },
-            "maxSoilMoisture": {
-              "type": "number"
-            },
-            "windBelow": {
-              "type": "number"
-            },
-            "noRainNextTicks": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "filed_acres": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "housing": {
-          "type": "string"
+        "kind": {
+          "type": "string",
+          "enum": [
+            "freerange",
+            "pasture",
+            "confinement",
+            "freestall",
+            "brooder",
+            "pen"
+          ],
+          "maxLength": 65536
         },
         "housingId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "housing_kind": {
-          "type": "string"
+        "id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "implement_id": {
-          "type": "string"
-        },
-        "insuredAcres": {
+        "capacityHead": {
           "type": "number"
         },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
+        "capacity": {
           "type": "number"
         },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "pasture_acres": {
+        "condition": {
           "type": "number"
         },
-        "policy_id": {
-          "type": "string"
+        "facilityId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
+        "areaAcres": {
           "type": "number"
         },
-        "transportCondition": {
-          "type": "string"
-        },
-        "ventilation_on": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
+        "area_acres": {
           "type": "number"
         },
-        "zone_id": {
-          "type": "string"
+        "beddingKind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ventilation": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "predatorProofed": {
+          "type": "boolean"
         },
         "dry_run": {
           "type": "boolean",
@@ -711,128 +887,33 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
-        },
-        "housing": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "housingId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "housing_kind": {
-          "type": "string"
+        "housing_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "implement_id": {
-          "type": "string"
+        "toHousingId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
+        "paddockId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "paddock_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "to_paddock_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",

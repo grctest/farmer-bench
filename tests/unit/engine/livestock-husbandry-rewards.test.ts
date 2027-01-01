@@ -360,7 +360,7 @@ describe('feed hazards and switches have health consequences', () => {
     expect(after?.productUnits).toBe(0);
   });
 
-  test('abrupt switches settle with time; gradual transitions do not', () => {
+  test('abrupt switches settle with time; a caller transitionDays claim is ignored', () => {
     const base = buySpecies('beef_cow_calf', 6);
     const herd = herdBySpecies(base, 'beef_cow_calf');
     const hay = base.inventory.find((lot) => lot.productId === 'hay');
@@ -397,12 +397,15 @@ describe('feed hazards and switches have health consequences', () => {
       transitionDays: 7,
     });
     expect(gradual.code).toBe('OK');
+    expect(
+      (gradual.data as { ignoredArgs?: string[] }).ignoredArgs ?? [],
+    ).toContain('transitionDays');
     const afterGradual = tickOnce(gradual.state);
     expect(
       afterGradual.notices.some(
         (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('cattle mineral fed to sheep books the dose and poisons on a curve', () => {

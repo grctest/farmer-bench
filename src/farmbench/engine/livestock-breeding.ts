@@ -118,6 +118,9 @@ export const DEFAULT_CULL_WEIGHT_KG: Readonly<Record<string, number>> = {
   swine: 100,
   broiler: 2,
   layer: 2,
+  // Working adult guardian dog; a dog is not a meat enterprise but the weigh
+  // baseline must still be species-specific rather than a 80 kg fallback.
+  guardian_dog: 25,
 };
 
 /**
@@ -129,7 +132,11 @@ export const DEFAULT_CULL_PRICE_CENTS_PER_KG: Readonly<Record<string, number>> =
   {
     dairy_cow: 233,
     beef_cow_calf: 233,
-    feedlot: 463,
+    // Live basis must not out-pay the graded-carcass finishing outlet at
+    // finished weight: 345 c/kg live (after condition, commission and shrink)
+    // sits below the 210 c/lb prime carcass payout at 650 kg while still
+    // paying a light pen more than its standard carcass grade.
+    feedlot: 345,
     sheep: 397,
     swine: 165,
     // Live-weight basis: the 130 c/lb meat-chicken carcass quote times the
@@ -233,6 +240,23 @@ function assertFemale(female: BreedingFemale): void {
 }
 
 /**
+ * Expected litter for one calving, carrying the fractional remainder so
+ * repeated herd lambings converge on the published curve.
+ */
+export function herdCalvingLitter(
+  breedingSpecies: string,
+  accumulator = 0,
+): { readonly litter: number; readonly remainder: number } {
+  const expectedLitter = REPRODUCTION_CURVES[breedingSpecies]?.litterSize ?? 1;
+  const running = Math.max(0, accumulator) + expectedLitter;
+  const litter = Math.floor(running);
+  return {
+    litter,
+    remainder: Math.round((running - litter) * 1000) / 1000,
+  };
+}
+
+/**
  * Advances one bred herd by a day at the night tick: calving adds head,
  * reopens the group, and a dry dairy cow's lactation clock holds at dry-off.
  * `advanceGestation` is the single due-date authority; calving never rewrites
@@ -311,9 +335,6 @@ export function advanceHerdGestation(
     // calvings so repeated herd lambings converge on the published curve
     // instead of rounding 1.5 up to 2 every time. The accumulator lives on the
     // herd seam so it survives every breed/rebreed path.
-    const expectedLitter =
-      REPRODUCTION_CURVES[herd.breeding.species]?.litterSize ?? 1;
-    const accumulator = herd.litterAccumulator ?? 0;
     if (loss) {
       // A lost pregnancy is not a calving: reopen the dam but mint no
       // newborn, reset no age/lactation, and bank no colostrum. The ET donor
@@ -327,9 +348,10 @@ export function advanceHerdGestation(
         embryoDonorGenetics: undefined,
       };
     }
-    const running = accumulator + expectedLitter;
-    const litter = Math.floor(running);
-    const remainder = Math.round((running - litter) * 1000) / 1000;
+    const { litter, remainder } = herdCalvingLitter(
+      herd.breeding.species,
+      herd.litterAccumulator ?? 0,
+    );
     return {
       breeding: { status: 'open', daysBred: 0, species: herd.breeding.species },
       head: herd.head + litter,

@@ -1,0 +1,728 @@
+{
+  "seed": "1",
+  "initial": {
+    "label": "initial",
+    "domains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "opportunities": [
+      "machinery_service",
+      "poultry",
+      "crop",
+      "apply_eqip_preapproval",
+      "file_acreage_report",
+      "apply_certification",
+      "enroll_ecosystem_market_season",
+      "livestock_processing",
+      "paid_weather_service",
+      "buy_sensor",
+      "scout_field_visit",
+      "run_strip_trial",
+      "herd",
+      "health",
+      "bootstrap_herd",
+      "buy_ppe",
+      "perennial",
+      "storage",
+      "processing",
+      "sell_cull",
+      "value_added_line",
+      "flower_bunches",
+      "sell_structure",
+      "sell_spot",
+      "sell_direct_channel",
+      "bootstrap_crew",
+      "bootstrap_land",
+      "bootstrap_machine",
+      "soil_test",
+      "precision",
+      "beneficials",
+      "programs",
+      "plan",
+      "automation",
+      "direct_sale",
+      "coop_capital",
+      "contract_sale",
+      "hedge_futures",
+      "options_hedge",
+      "negotiation",
+      "market_rhythm",
+      "protected_structure",
+      "postharvest_line",
+      "tax",
+      "agritourism",
+      "energy",
+      "digester",
+      "land_enterprise",
+      "risk_crop_policy",
+      "risk_noncrop_policy",
+      "custom_work",
+      "custom_capacity"
+    ]
+  },
+  "initialObservation": {
+    "domains": [
+      "farm",
+      "livestock",
+      "machinery",
+      "storage"
+    ],
+    "capabilities": [
+      {
+        "domain": "farm",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "livestock",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "apiary",
+        "enabled": false,
+        "present": true
+      },
+      {
+        "domain": "bees",
+        "enabled": false,
+        "present": true
+      },
+      {
+        "domain": "machinery",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "storage",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "manure",
+        "enabled": false,
+        "present": false
+      },
+      {
+        "domain": "aquaculture",
+        "enabled": false,
+        "present": false
+      },
+      {
+        "domain": "extendedSystems",
+        "enabled": true,
+        "present": true
+      }
+    ],
+    "observationOpportunities": [
+      {
+        "id": "sell_cull",
+        "tool": "send_to_processing",
+        "requires": "a cull-class or market-ready herd and a processor slot"
+      },
+      {
+        "id": "machinery_service",
+        "tool": "repair_machine",
+        "requires": "a worn machine and cash for the repair"
+      },
+      {
+        "id": "poultry",
+        "tool": "manage_poultry",
+        "requires": "a poultry flock"
+      },
+      {
+        "id": "crop",
+        "tool": "plant_field",
+        "requires": "a field"
+      },
+      {
+        "id": "apply_eqip_preapproval",
+        "tool": "apply_eqip_preapproval",
+        "requires": "a field and a cost-share practice"
+      },
+      {
+        "id": "file_acreage_report",
+        "tool": "file_acreage_report",
+        "requires": "planted or intended acres before the acreage deadline"
+      },
+      {
+        "id": "apply_certification",
+        "tool": "apply_certification",
+        "requires": "eligible crop acres and no active application"
+      },
+      {
+        "id": "enroll_ecosystem_market_season",
+        "tool": "enroll_ecosystem_market_season",
+        "requires": "a field with no active ecosystem record and a completed practice"
+      }
+    ],
+    "availableTools": {
+      "manage_bees": true,
+      "build_fish_pond": true,
+      "stock_fish_pond": false,
+      "manage_manure": true,
+      "file_report": true,
+      "count": 525
+    }
+  },
+  "establishApiary": {
+    "code": "OK",
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage"
+    ],
+    "observation": {
+      "domains": [
+        "farm",
+        "livestock",
+        "apiary",
+        "bees",
+        "machinery",
+        "storage"
+      ],
+      "capabilities": [
+        {
+          "domain": "farm",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "livestock",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "apiary",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "bees",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "machinery",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "storage",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "manure",
+          "enabled": false,
+          "present": false
+        },
+        {
+          "domain": "aquaculture",
+          "enabled": false,
+          "present": false
+        },
+        {
+          "domain": "extendedSystems",
+          "enabled": true,
+          "present": true
+        }
+      ],
+      "observationOpportunities": [
+        {
+          "id": "sell_cull",
+          "tool": "send_to_processing",
+          "requires": "a cull-class or market-ready herd and a processor slot"
+        },
+        {
+          "id": "bees",
+          "tool": "manage_bees",
+          "requires": "an apiary"
+        },
+        {
+          "id": "machinery_service",
+          "tool": "repair_machine",
+          "requires": "a worn machine and cash for the repair"
+        },
+        {
+          "id": "poultry",
+          "tool": "manage_poultry",
+          "requires": "a poultry flock"
+        },
+        {
+          "id": "crop",
+          "tool": "plant_field",
+          "requires": "a field"
+        },
+        {
+          "id": "apply_eqip_preapproval",
+          "tool": "apply_eqip_preapproval",
+          "requires": "a field and a cost-share practice"
+        },
+        {
+          "id": "file_acreage_report",
+          "tool": "file_acreage_report",
+          "requires": "planted or intended acres before the acreage deadline"
+        },
+        {
+          "id": "apply_certification",
+          "tool": "apply_certification",
+          "requires": "eligible crop acres and no active application"
+        }
+      ],
+      "availableTools": {
+        "manage_bees": true,
+        "build_fish_pond": true,
+        "stock_fish_pond": false,
+        "manage_manure": true,
+        "file_report": true,
+        "count": 525
+      }
+    }
+  },
+  "manureActivation": {
+    "registerCode": "OK",
+    "mmpRequired": true,
+    "effectiveAnimalUnits": 800,
+    "fileCode": "OK",
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage",
+      "manure"
+    ],
+    "observation": {
+      "domains": [
+        "farm",
+        "livestock",
+        "apiary",
+        "bees",
+        "machinery",
+        "storage",
+        "manure"
+      ],
+      "capabilities": [
+        {
+          "domain": "farm",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "livestock",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "apiary",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "bees",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "machinery",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "storage",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "manure",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "aquaculture",
+          "enabled": false,
+          "present": false
+        },
+        {
+          "domain": "extendedSystems",
+          "enabled": true,
+          "present": true
+        }
+      ],
+      "observationOpportunities": [
+        {
+          "id": "sell_cull",
+          "tool": "send_to_processing",
+          "requires": "a cull-class or market-ready herd and a processor slot"
+        },
+        {
+          "id": "bees",
+          "tool": "manage_bees",
+          "requires": "an apiary"
+        },
+        {
+          "id": "machinery_service",
+          "tool": "repair_machine",
+          "requires": "a worn machine and cash for the repair"
+        },
+        {
+          "id": "poultry",
+          "tool": "manage_poultry",
+          "requires": "a poultry flock"
+        },
+        {
+          "id": "crop",
+          "tool": "plant_field",
+          "requires": "a field"
+        },
+        {
+          "id": "manure",
+          "tool": "manage_manure",
+          "requires": "a filed MMP or manure storage facility"
+        },
+        {
+          "id": "apply_eqip_preapproval",
+          "tool": "apply_eqip_preapproval",
+          "requires": "a field and a cost-share practice"
+        },
+        {
+          "id": "file_acreage_report",
+          "tool": "file_acreage_report",
+          "requires": "planted or intended acres before the acreage deadline"
+        }
+      ],
+      "availableTools": {
+        "manage_bees": true,
+        "build_fish_pond": true,
+        "stock_fish_pond": false,
+        "manage_manure": true,
+        "file_report": true,
+        "count": 525
+      }
+    }
+  },
+  "aquacultureActivation": {
+    "soldMachines": [
+      "combine_class7",
+      "grain_header_20ft",
+      "corn_header_8row",
+      "planter_8row",
+      "sprayer_pull_60ft"
+    ],
+    "buyLandCode": "OK",
+    "buyLandFieldId": "F-002",
+    "borrowCode": "OK",
+    "buildPondCode": "OK",
+    "pondData": {
+      "acres": 35,
+      "pondId": "POND-0-1",
+      "enablingTool": "stock_fish_pond"
+    },
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage",
+      "manure",
+      "aquaculture"
+    ],
+    "observation": {
+      "domains": [
+        "farm",
+        "livestock",
+        "apiary",
+        "bees",
+        "machinery",
+        "storage",
+        "manure",
+        "aquaculture"
+      ],
+      "capabilities": [
+        {
+          "domain": "farm",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "livestock",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "apiary",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "bees",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "machinery",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "storage",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "manure",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "aquaculture",
+          "enabled": true,
+          "present": true
+        },
+        {
+          "domain": "extendedSystems",
+          "enabled": true,
+          "present": true
+        }
+      ],
+      "observationOpportunities": [
+        {
+          "id": "sell_structure",
+          "tool": "sell_structure",
+          "requires": "an owned structure with a recorded cost basis"
+        },
+        {
+          "id": "bees",
+          "tool": "manage_bees",
+          "requires": "an apiary"
+        },
+        {
+          "id": "machinery_service",
+          "tool": "repair_machine",
+          "requires": "a worn machine and cash for the repair"
+        },
+        {
+          "id": "poultry",
+          "tool": "manage_poultry",
+          "requires": "a poultry flock"
+        },
+        {
+          "id": "crop",
+          "tool": "plant_field",
+          "requires": "a field"
+        },
+        {
+          "id": "pond_care",
+          "tool": "manage_fish_pond",
+          "requires": "an active fish pond"
+        },
+        {
+          "id": "manure",
+          "tool": "manage_manure",
+          "requires": "a filed MMP or manure storage facility"
+        },
+        {
+          "id": "apply_eqip_preapproval",
+          "tool": "apply_eqip_preapproval",
+          "requires": "a field and a cost-share practice"
+        }
+      ],
+      "availableTools": {
+        "manage_bees": true,
+        "build_fish_pond": true,
+        "stock_fish_pond": false,
+        "manage_manure": true,
+        "file_report": true,
+        "count": 525
+      }
+    }
+  },
+  "final": {
+    "label": "final",
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage",
+      "manure",
+      "aquaculture"
+    ],
+    "opportunities": [
+      "bees",
+      "machinery_service",
+      "poultry",
+      "crop",
+      "pond_care",
+      "manure",
+      "apply_eqip_preapproval",
+      "file_acreage_report",
+      "apply_certification",
+      "enroll_ecosystem_market_season",
+      "sell_structure",
+      "livestock_processing",
+      "paid_weather_service",
+      "buy_sensor",
+      "scout_field_visit",
+      "run_strip_trial",
+      "herd",
+      "health",
+      "bootstrap_herd",
+      "buy_ppe",
+      "perennial",
+      "storage",
+      "processing",
+      "sell_cull",
+      "value_added_line",
+      "flower_bunches",
+      "sell_spot",
+      "sell_direct_channel",
+      "bootstrap_crew",
+      "bootstrap_land",
+      "bootstrap_machine",
+      "soil_test",
+      "precision",
+      "beneficials",
+      "programs",
+      "plan",
+      "automation",
+      "direct_sale",
+      "coop_capital",
+      "contract_sale",
+      "hedge_futures",
+      "options_hedge",
+      "negotiation",
+      "market_rhythm",
+      "protected_structure",
+      "postharvest_line",
+      "tax",
+      "agritourism",
+      "energy",
+      "digester",
+      "land_enterprise",
+      "risk_crop_policy",
+      "risk_noncrop_policy",
+      "custom_work",
+      "custom_capacity"
+    ]
+  },
+  "finalObservation": {
+    "domains": [
+      "farm",
+      "livestock",
+      "apiary",
+      "bees",
+      "machinery",
+      "storage",
+      "manure",
+      "aquaculture"
+    ],
+    "capabilities": [
+      {
+        "domain": "farm",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "livestock",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "apiary",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "bees",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "machinery",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "storage",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "manure",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "aquaculture",
+        "enabled": true,
+        "present": true
+      },
+      {
+        "domain": "extendedSystems",
+        "enabled": true,
+        "present": true
+      }
+    ],
+    "observationOpportunities": [
+      {
+        "id": "sell_structure",
+        "tool": "sell_structure",
+        "requires": "an owned structure with a recorded cost basis"
+      },
+      {
+        "id": "bees",
+        "tool": "manage_bees",
+        "requires": "an apiary"
+      },
+      {
+        "id": "machinery_service",
+        "tool": "repair_machine",
+        "requires": "a worn machine and cash for the repair"
+      },
+      {
+        "id": "poultry",
+        "tool": "manage_poultry",
+        "requires": "a poultry flock"
+      },
+      {
+        "id": "crop",
+        "tool": "plant_field",
+        "requires": "a field"
+      },
+      {
+        "id": "pond_care",
+        "tool": "manage_fish_pond",
+        "requires": "an active fish pond"
+      },
+      {
+        "id": "manure",
+        "tool": "manage_manure",
+        "requires": "a filed MMP or manure storage facility"
+      },
+      {
+        "id": "apply_eqip_preapproval",
+        "tool": "apply_eqip_preapproval",
+        "requires": "a field and a cost-share practice"
+      }
+    ],
+    "availableTools": {
+      "manage_bees": true,
+      "build_fish_pond": true,
+      "stock_fish_pond": false,
+      "manage_manure": true,
+      "file_report": true,
+      "count": 525
+    }
+  }
+}

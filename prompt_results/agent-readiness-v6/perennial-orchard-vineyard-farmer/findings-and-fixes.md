@@ -109,3 +109,44 @@ Resolved since the earlier pass (re-verified in source):
 - `sell_perennial_fruit` settles only at the lot's recorded book value, refuses refused grades, consumes the lot and respects liens; no caller price is read.
 - `perennialStandValueCents` is not a duplicate NAV path for blocks (it serves `CropStand.valuation.kind === 'perennial'`, e.g. alfalfa); block NAV lives in `structures` only.
 - `assertExpansionState` bounds block fields (`cropId`, `trainingSystem`, day 1..365, crop load 0..100, ≤4 yields, scores 0..1).
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings re-checked and remediated on the current tree. Original audit evidence above is preserved unchanged.
+
+| Finding | Severity | Status | Files and symbols changed | Tests / evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`perennialBearsWithinHorizon`; `perennialBlockView`; profile disclosure via `get_perennial_profiles`); `src/farmbench/tools/registry/perennial-blocks.ts` (`firstHarvestYearIndex`, `firstHarvestDay`, `bearsWithinHorizon`); `runConfig.runHorizonDays` already wired through `perennialRunHorizonYears` | `tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` `F-01` (default 365-day apple `NOT_BEARING`, 4-year `runHorizonDays` harvests apple; strawberry harvests on day 2) | Default 365-day horizon still cannot reach apple/grape/peach/cherry bearing (deliberate long-payback boundary, now disclosed with exact first harvest day); multi-year run config reaches bearing without accelerating profiles |
+| F-02 | High | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`establishBlock` optional `acres`, `perennialBlockAcres`, `perennialBlockValueCents(acresOverride)`, prune/thin/harvest/status acreage); `src/farmbench/tools/registry/perennial-blocks.ts` (`establish_perennial_block` `acres` property, `get_perennial_profiles` `availableLiquidityCents`/`affordableAcresForLiquidity`/`noAffordableBlock`) | `tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` `F-02` (40-acre block still `INSUFFICIENT_FUNDS` with cash unchanged; 10-acre strawberry block establishes from opening cash for 5,520,000c; profile affordability fence) | A block may occupy part of a field; whole-field blocks remain unaffordable on the standard opening |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`daysPastWindow`, new `blockLateDays`, thin alert severity) | v6 test `F-03` (day 2 strawberry thin alert has no "late" text and severity low; day 170 reports `20 day(s) late`, severity medium) | An impending window no longer opens as "late" or high severity; a block cannot be late for a window that closed before it was established |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`blockDiseasePressureDeltaForWeather`, `diseasePressureStampedField`, `recordBlockSkippedYear` via `boundedYieldHistory`, state-level `backfillSkippedYears`); `src/farmbench/engine/agronomy.ts` (night pass calls `diseasePressureStampedField`) | v6 test `F-04` (dry night no-op and neutral factor; humid wet night raises `diseasePressurePct`, fires `perennial:disease`, lowers `perennialBlockFactor`; apple harvest at year 4 backfills a skipped year 3) | A humid wet night now accrues persisted block disease; harvest backfill uses the single live skip writer |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_profiles` `yearsToBearing = bearingAgeYears - 1`, `yearsToBearingAtEstablishment`) | v6 test `F-05` (apple profile/status both 3 at establishment; strawberry both 0) | `yearsToBearing` in profiles now means remaining years at establishment, matching `get_perennial_status`/`perennialBlockView` |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`UNTHINNED_CROP_LOAD_UPLIFT_PCT`, `perennialBlockFactor` unthinned/current-year load) | v6 test `F-06` (unthinned bearing season factor is lower than the same block thinned at target) | A crop year not thinned carries natural over-crop, so paid thinning has a real quality effect |
+| F-07 | Low | **Implemented and verified** | `src/farmbench/tools/registry/perennial-blocks.ts` (`perennialCapacityGate` `enablingTool: 'advance_one_day'`) | v6 test `F-07`; updated `tests/unit/final-assets-perennial.test.ts` expectation | Owner-hour refusals now name the callable `advance_one_day` tool instead of reflection-only `end_day` |
+| F-08 | Low | **Implemented and verified** | `src/farmbench/tools/registry/perennial-blocks.ts` (frost refusal payload; removed `ignoredArgs`) | v6 test `F-08` (frost refusal has no `ignoredArgs`; frost_override absent from closed schema) | Frost refusal no longer advertises arguments the closed schema rejects |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/tools/registry/perennial-blocks.ts` (`record_block_yield` description; `get_perennial_status` `realizableMinusSalvageCents` replacing mislabeled `costVsRealizableValue`) | v6 test `F-09`; updated `tests/unit/engine/enh-slice-14b.test.ts` | Status key renamed to the formula it actually computes; description states `PRECONDITION_FAILED` |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/engine/perennial-blocks.ts` (`perennialBearsWithinHorizon`); `src/farmbench/engine/observe-alerts.ts`; `src/farmbench/tools/registry/perennial-blocks.ts` | v6 test `F-10` (2-year profile is not in a 1-year horizon; 1-year profile is; existing bearing-year flip test still passes) | Bearing horizon comparison now uses absolute bearing years instead of off-by-one remaining years |
+| F-11 | Low | **Implemented and verified** | `lat.md/crops.md` (9-tool list); `prompts/scenario-prompts/17-perennial-orchard-vineyard-farmer.md` ("nine") | v6 test `F-11` (9 registry entries; docs include `sell_perennial_fruit` and `get_perennial_profiles`) | Documentation and prompt now match the 9 registered tools |
+| F-12 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts` (`get_nav_breakdown` calls `detailedNavSync`) — caller already present on the current tree | v6 test `F-12` (`get_nav_breakdown.totalCents === detailedNavSync(state, state).total`) | None (was already wired; regression added) |
+
+### Verification commands
+
+- `bun test tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` — 12 pass, 0 fail.
+- `bun test tests/unit/final-assets-perennial.test.ts` — 8 pass, 0 fail (updated F-07 expectation and day-2 harvest clock).
+- `bun test tests/unit/engine/perennial-blocks.test.ts` — 14 pass, 0 fail.
+- `bun test tests/unit/engine/enh-slice-14b.test.ts` — 12 pass, 0 fail.
+- `bun test tests/perennial-provisional.test.ts` — 6 pass, 0 fail (day-200 clock to avoid frost and same-day gate).
+- `bun test tests/unit/asset-fixes-perennial.test.ts tests/unit/tools/perennial-block-schemas.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/backlog-r9-agent1.test.ts tests/unit/backlog-r50-agent1.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/engine/enh-perennial-block-sale.test.ts` — 6 pass, 0 fail.
+- `bun test tests/unit/engine/enh-slice-14.test.ts` — 7 pass, 1 pre-existing unrelated failure (`pasture rejection names the registered repair tool`).
+- `bun test tests/unit/engine/enh-wave-a-basis-bearing.test.ts` — P-02-6 perennial bearing gate 2 pass; other pre-existing unrelated failures remain.
+- `bunx biome check` on all touched files — 0 errors; only pre-existing warnings in untouched regions.
+- `lat check` — no errors for touched perennial docs; the repo-wide check still reports pre-existing errors elsewhere.
+
+### Documentation
+
+- `lat.md/crops.md` — 9-tool list, partial-block `acres`, affordability fence, unthinned crop-load uplift, live disease weather stamp and skipped-year writer.
+- `lat.md/tests/unit.md` — new `agent-readiness-v6-perennial-orchard-farmer` section.

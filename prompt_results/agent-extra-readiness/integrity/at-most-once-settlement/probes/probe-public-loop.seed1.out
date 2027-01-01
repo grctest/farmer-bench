@@ -1,0 +1,77 @@
+{
+  "seed": "1",
+  "publicLoop": {
+    "plantCode": "OK",
+    "autoLog": [
+      {
+        "action": "plant",
+        "workOrderId": "WO-001",
+        "filedByAgent": false
+      }
+    ],
+    "enrollCode": "OK",
+    "enrollEndsYearIndex": 0,
+    "enrollEndsDay": 365,
+    "verifyCode": "OK",
+    "verifyAccepted": true,
+    "verifiedRecordStatus": "verified",
+    "verifiedCreditsIssued": 14,
+    "verifiedSettlementQuoteCents": 25200,
+    "expiredAtClockAfterVerify": true,
+    "beforeNight": {
+      "day": 365,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 9986000,
+      "ledgerCashCents": 9986000,
+      "otherIncomeCents": 0,
+      "postingCount": 3,
+      "balanced": true
+    },
+    "afterLifecycle": {
+      "day": 365,
+      "phase": "morning",
+      "yearIndex": 0,
+      "cashCents": 10011200,
+      "ledgerCashCents": 10011200,
+      "otherIncomeCents": 25200,
+      "postingCount": 4,
+      "balanced": true
+    },
+    "cashDeltaCents": 25200,
+    "otherIncomeDeltaCents": 25200,
+    "settlementPostingCount": 1,
+    "settlementPostings": [
+      {
+        "id": "POST-000004",
+        "memo": "Auto-settle ecosystem credits ECO-0-120-1",
+        "onceKey": "ecosystem:F-001:0",
+        "entries": [
+          {
+            "accountId": "cash",
+            "direction": "debit",
+            "amountCents": 25200
+          },
+          {
+            "accountId": "other_income",
+            "direction": "credit",
+            "amountCents": 25200
+          }
+        ]
+      }
+    ],
+    "settled": true,
+    "finalRecordNote": "credits settled",
+    "finalRecordStatus": "expired",
+    "explicitAfterAutoCode": "NOT_VERIFIED",
+    "explicitAfterAutoData": {
+      "recordId": "ECO-0-120-1",
+      "status": "expired",
+      "enablingTool": "enroll_ecosystem_market_season"
+    },
+    "noticeIds": [
+      "NOTICE-ECOSYSTEM-SETTLED-ECO-0-120-1"
+    ],
+    "balanced": true
+  }
+}

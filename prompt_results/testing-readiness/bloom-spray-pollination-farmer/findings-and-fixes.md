@@ -172,3 +172,93 @@ expectations about fee cash flows.
   live colonies, storage downgrades are persisted, and the settlement invariant
   recomputes the payable. F-01 and F-02 are the gaps where the expected
   consequence does not reach the payable/realized outcome.
+
+---
+
+# Implementation status (2026-12-30)
+
+All findings are closed; no blocked items remain. F-01 and F-02 fixes were
+already present in the working tree when this implementation pass ran; they
+were verified end-to-end and covered with regressions. F-03 and F-04 were
+implemented in this pass.
+
+## F-01 (High) — Implemented and verified
+
+- **Status:** Implemented.
+- **Files/symbols:** `src/farmbench/engine/bees.ts` (`createApiarySystem`
+  settlement derivation: `sprayEvidence`, `bloomSprayBreach`, `bloomSpray`,
+  `sprayOrderId`); `src/farmbench/engine/apiary-gates.ts#contractBloomSpray`
+  (`appliedYearIndex`/`appliedDay`).
+- **Behavior:** `beekeeperFallout` now receives the persisted in-window
+  insecticide breach (`bloomSpray = bloomSprayBreach`) instead of re-testing
+  settlement-day flowering.
+- **Regression test:** `tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts`
+  → `F-01 a bloom spray on a grain_fill stand still docks the delivery fee`.
+- **Evidence (seed `1`, window 67–85, `WO-SPRAY-1` applied day 72):**
+  - `flowering`: clean `725700` → sprayed `544275` (`feeFactor 0.75`,
+    `beekeeperFeeDockShare 0.25`)
+  - `grain_fill`: clean `725700` → sprayed `544275` (identical dock)
+  - `bloomSpray: true`, `sprayOrderId: 'WO-SPRAY-1'`, deliveryBasis reads
+    `bloom spray on (WO-SPRAY-1)`.
+- **Intentional behavior change:** a persisted in-window spray now prices the
+  settlement fee even when the stand is past flowering on settlement night.
+
+## F-02 (High) — Implemented and verified
+
+- **Status:** Implemented.
+- **Files/symbols:** `src/farmbench/tools/livestock/registry-apiary-harvest.ts#harvestApiaryHoney`
+  stamps `origin.apiaryId`; `src/farmbench/engine/food-safety.ts#traceabilityComplete`
+  accepts `originApiaryId`.
+- **Regression test:** `tests/unit/runner/apiary-tools.test.ts` →
+  `harvests extracted honey in Evening and sells it at catalog price`
+  (sale `OK`, `revenueCents: 1500`).
+- **Evidence:** harvest `OK` mints `HNY-0-1-evening-3` with
+  `origin: { apiaryId: 'B-001', day: 1, yearIndex: 0 }`; `sell_product` returns
+  `OK` at 500 c/lb.
+
+## F-03 (Medium) — Implemented and verified
+
+- **Status:** Implemented.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/apiary-quality.ts#apiaryObservationProjection` —
+    computes `apiaryStorageQuality` and folds the worse stored grade into
+    `grade`, `honeyGrade.grade`, `honeyGrade.priceMultiplier`,
+    `honeyGrade.issues` and `honeyGrade.crystallized`.
+  - `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts#manageBeesGrade`
+    — publishes `grade`, `priceMultiplier` and merged `issues` from the
+    effective (hive + storage) grade.
+- **Regression tests:** `tests/unit/engine/honey-storage-environmental.test.ts`
+  → extended `grade read surfaces publish the storage-merged effectiveHoneyGrade`;
+  added `humid storage downgrade reaches the observation projection and grade readout`.
+- **Evidence:** after a humid night tick, persisted `honeyGrade: 'processing'`;
+  projection returns `grade: 'processing'`, `honeyGrade.grade: 'processing'`,
+  `honeyGrade.priceMultiplier: 0.4`; `manage_bees action=grade` returns
+  `grade: 'processing'`, `effectiveHoneyGrade: 'processing'`.
+- **Intentional behavior change:** the primary `grade` readout now matches
+  settlement/sale grading.
+
+## F-04 (Low) — Implemented and verified
+
+- **Status:** Implemented (description-only, as the report allowed).
+- **Files/symbols changed:** `src/farmbench/tools/livestock/apiary.ts`
+  `manage_bees` description now lists bare actions `offers, accept_contract,
+  cancel_contract, inspect_contracts` (removed the nonexistent `contracts`
+  wrapper).
+- **Regression test:** `tests/unit/runner/apiary-contract-tools.test.ts` →
+  `manage_bees advertises only contract actions the dispatcher accepts`
+  (asserts description and dispatches `offers`).
+- **Affected stale reference artifact (not regenerated):**
+  `docs/reference/tools/apiary.json` still holds the old description; running
+  `bun run docs:tools` would refresh it. No runtime behavior impact.
+
+## F-05 (Observation) — No change
+
+- Published internal-only booking-fee model. Arithmetic re-verified:
+  `round(7257 × 1 × 0.25) = 1814` for a zero-delivery contract.
+
+## Additional in-scope fix
+
+- `tests/unit/animal-fixes-high.test.ts`: added the required
+  `effectData.productId` to the spray work-order fixtures. Without it the
+  `isInsecticideProduct` filter added to `contractBloomSpray` threw a
+  `TypeError` on an unlabeled test work order.

@@ -10,11 +10,22 @@ import {
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
 import {
+  COMPLIANCE_APPLIED_PREFIX,
+  complianceFiledKey,
+} from '../../engine/compliance.ts';
+import {
+  COMPLIANCE_FILING_REQUIREMENTS,
+  scheduledComplianceDueDay,
+} from '../../engine/compliance-system.ts';
+import {
+  disasterRecoveryCapCents,
   disasterRecoveryKey,
+  disasterRecoveryPaidCents,
   farmAcreageForAid,
 } from '../../engine/disaster-aid.ts';
 import {
   ignoredLotOutletArgs,
+  lotWithdrawalActiveForState,
   type RefusedLotDisposal,
   refusedLotDisposal,
   sharedOutletLotBlock,
@@ -47,39 +58,52 @@ import {
   preventedPlantingClaimKey,
   preventedPlantingCumulativeKey,
   preventedPlantingDedupeKey,
+  preventedPlantingFieldKey,
   preventedPlantingPolicyAcresKey,
   RMA_INSURANCE_DEADLINES,
   recordedCropLossDay,
+  renewedCropPolicy,
   reportCropLossNotice,
   rmaInsurancePremiumCents,
 } from '../../engine/insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
+  assetCovered,
   CLAIM_NOTICE_DAYS,
   COINSURANCE_REQUIRED_PCT,
   claimNoticeMet,
   claimPayoutCents,
   coinsurancePayoutCents,
+  encodeNonCropInspection,
   encodeNonCropPolicy,
+  findNonCropInspection,
   findNonCropPolicy,
   hasInsuredAsset,
+  inspectNonCropPolicy,
   isNonCropClaimSettled,
+  NON_CROP_REENROLL_PREFIX,
   type NonCropLossEvidence,
+  type NonCropPolicyRecord,
   nonCropAnnualCapCents,
-  nonCropAssetValueCents,
   nonCropAnnualPaidCents,
   nonCropAnnualPaidKey,
   nonCropAssetClass,
+  nonCropAssetValueCents,
+  nonCropBilledPremiumCents,
   nonCropClaimCountKey,
+  nonCropInspectionSummary,
   nonCropLapsedYear,
-  nonCropPremiumCents,
+  nonCropLastLossMarker,
+  nonCropPremiumPaidKey,
   nonCropRateForAsset,
   nonCropReEnrolledDay,
   nonCropReEnrolledYear,
+  nonCropReportedDay,
+  nonCropReportedMarker,
   nonCropRequiredCents,
   nonCropSettledClaimKey,
   policyActive,
-  renewalPremiumCents,
+  policyCoversLossAbsoluteDay,
   resolveNonCropLoss,
 } from '../../engine/non-crop-insurance.ts';
 import { filedAcreageFor } from '../../engine/programs.ts';
@@ -119,7 +143,10 @@ export function insuranceOutletLotDecision(
   }
   const ignoredArgs = ignoredLotOutletArgs(overrides);
   const disposal = refusedLotDisposal(
-    sharedOutletLotBlock(lot, state.clock, 'insurance'),
+    sharedOutletLotBlock(lot, state.clock, 'insurance', {
+      state,
+      withdrawalActive: lotWithdrawalActiveForState(state, lot),
+    }),
     ignoredArgs,
   );
   return {
@@ -139,6 +166,7 @@ export function insuranceOutletLotDecision(
 function nonCropObservedLoss(
   state: FarmState,
   evidence: NonCropLossEvidence,
+  alreadySettled = false,
 ): {
   readonly noticeMet: boolean;
   readonly lossDay: number;
@@ -171,10 +199,50 @@ function nonCropObservedLoss(
   return {
     noticeMet:
       reportedAbsoluteDay >= lossAbsoluteDay &&
-      claimNoticeMet(lossAbsoluteDay, reportedAbsoluteDay, CLAIM_NOTICE_DAYS),
+      claimNoticeMet(
+        lossAbsoluteDay,
+        reportedAbsoluteDay,
+        CLAIM_NOTICE_DAYS,
+        alreadySettled,
+      ),
     lossDay: observed.day,
     lossYearIndex: observed.yearIndex,
   };
+}
+
+/**
+ * Whether the policy was in force on the recorded loss day (NCA-03) and the
+ * asset had been reported for insurance by then.
+ */
+function nonCropLossDayCoverage(
+  policy: NonCropPolicyRecord,
+  applications: readonly string[],
+  observed: { readonly lossDay: number; readonly lossYearIndex: number },
+): { readonly activeAtLoss: boolean; readonly reported: boolean } {
+  const reEnrolledYear = nonCropReEnrolledYear(applications, policy.policyId);
+  const reEnrolledDay =
+    reEnrolledYear === observed.lossYearIndex
+      ? nonCropReEnrolledDay(applications, policy.policyId)
+      : undefined;
+  const lossAbsoluteDay = observed.lossYearIndex * 365 + observed.lossDay;
+  const activeAtLoss = policyCoversLossAbsoluteDay(
+    policy.renewalDay,
+    lossAbsoluteDay,
+    reEnrolledDay,
+    {
+      yearIndex: observed.lossYearIndex,
+      lapsedYearIndex: nonCropLapsedYear(applications, policy.policyId),
+      reEnrolledYearIndex: reEnrolledYear,
+    },
+  );
+  const reported = nonCropReportedDay(applications, policy.policyId);
+  const reportedCovered =
+    reported === undefined
+      ? true
+      : observed.lossYearIndex > reported.yearIndex ||
+        (observed.lossYearIndex === reported.yearIndex &&
+          assetCovered(1, reported.day, observed.lossDay));
+  return { activeAtLoss, reported: reportedCovered };
 }
 
 /**
@@ -220,7 +288,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Enroll crop insurance: coverage is honored against harvested bushels at year end (indemnity on shortfall vs APH × coverage); insured acres beyond planted acres trigger a fraud finding at settlement. Optional crop (default corn). Pass action=cancel with policyId to cancel only before any current-year claim is filed (non-refundable, blocks later claims); action=renew restores coverage only through the sales-closing day and coverage starts on the renewal day, so earlier losses are not covered. The enrolled crop-year premium remains due on its published renewal day.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         if (stringArgAny(input, 'action', 'verb') === 'cancel') {
           const policyId = stringArg(input, 'policyId');
@@ -314,12 +382,11 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const updated = [...policies];
-          updated[index] = {
-            ...target,
-            status: 'active' as const,
-            coverageYearIndex: state.clock.yearIndex,
-            coverageStartDay: state.clock.day,
-          };
+          updated[index] = renewedCropPolicy(
+            target,
+            state.clock.yearIndex,
+            state.clock.day,
+          );
           return {
             state: { ...state, insurance: { policies: updated } },
             code: 'OK',
@@ -449,6 +516,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           'aph',
           'projectedPriceCents',
           'premiumRate',
+          'premiumCents',
+          'salesClosingDay',
+          'acreageReportDay',
+          'premiumDueDay',
           'subsidyPct',
         ].filter((name) => Object.hasOwn(input, name));
         const requestedPolicyId =
@@ -469,9 +540,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           state,
           crop,
           state.clock.yearIndex,
+          {
+            maxYieldBuPerAcre: context?.catalog?.crops.crops.find(
+              (candidate) => candidate.id === crop,
+            )?.yield_ceiling?.quantity,
+          },
         );
         const aph =
-          historyYields.length >= 4
+          historyYields.length > 0
             ? aphYieldFromHistory(historyYields, {
                 replacementYield: profile.aphBuPerAcre,
               })
@@ -502,7 +578,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           status: 'active' as const,
           coverageYearIndex: state.clock.yearIndex,
           coverageStartDay: currentDay,
-          ...(historyYields.length >= 4
+          ...(historyYields.length > 0
             ? { aphHistoryYears: Math.min(historyYields.length, 10) }
             : {}),
         };
@@ -514,11 +590,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         // marker is never backdated and never overrides an earlier real filing.
         const priorApplications = state.programsState?.applications ?? [];
         const salesClosingMarker = `filed:insurance_sales_closing:${currentDay}`;
+        const yearScopedSalesClosingMarker = complianceFiledKey(
+          'insurance_sales_closing',
+          state.clock.yearIndex,
+          currentDay,
+        );
         const applications = priorApplications.some((entry) =>
-          entry.startsWith('filed:insurance_sales_closing:'),
+          entry.startsWith(
+            `filed:insurance_sales_closing:${state.clock.yearIndex}:`,
+          ),
         )
           ? priorApplications
-          : [...priorApplications, salesClosingMarker];
+          : [
+              ...priorApplications,
+              salesClosingMarker,
+              yearScopedSalesClosingMarker,
+            ];
         return {
           state: {
             ...state,
@@ -641,28 +728,44 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           ...(Number.isSafeInteger(input['yearIndex']) ? ['yearIndex'] : []),
           ...(input['reportedDay'] !== undefined ? ['reportedDay'] : []),
         ];
-        const callerLossDay = Math.round(
-          numberArg(input, 'lossDay', currentDay),
-        );
+        const callerLossDayRaw = input['lossDay'] ?? input['loss_day'];
+        const callerLossDay =
+          typeof callerLossDayRaw === 'number' &&
+          Number.isFinite(callerLossDayRaw)
+            ? Math.round(callerLossDayRaw)
+            : undefined;
         const noticedLossDay =
           policy.claimYearIndex === yearIndex &&
           policy.claimLossDay !== undefined
             ? policy.claimLossDay
             : undefined;
-        // A harvest record is day-bearing evidence of when the loss became
-        // real: the caller cannot push the notice clock later than it.
+        // A harvest record or qualifying natural event is day-bearing
+        // evidence of when the loss became real: the caller cannot push the
+        // notice clock later than it, and with no state evidence the loss day
+        // must be stated rather than defaulting to today.
         const recordedLossDay = recordedCropLossDay(
           state,
           policy.cropId ?? 'corn',
           yearIndex,
         );
-        const lossDay =
-          noticedLossDay ?? recordedLossDay ?? callerLossDay;
+        const lossDay = noticedLossDay ?? recordedLossDay ?? callerLossDay;
         if (
           (noticedLossDay !== undefined || recordedLossDay !== undefined) &&
           lossDay !== callerLossDay
         ) {
           ignoredArgs.push('lossDay');
+        }
+        if (lossDay === undefined) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              policyId,
+              reason:
+                'provide lossDay: no harvest record or qualifying event dates the loss',
+              ignoredArgs,
+            },
+          };
         }
         const callerReportedDay = Math.round(
           numberArg(input, 'reportedDay', currentDay),
@@ -762,6 +865,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               policyId,
               reason:
                 'a filed acreage report and proof-of-loss document are required',
+              enablingTool: 'close_program_documents',
+              acceptedFormat: 'proof_of_loss:<crop>',
               ignoredArgs,
             },
           };
@@ -804,7 +909,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
                 code:
                   reported.claimNoticeMet === true
                     ? 'INSURANCE_CLAIM_FILED'
-                    : 'INSURANCE_CLAIM_LATE',
+                    : 'CLAIM_LATE',
                 message:
                   reported.claimNoticeMet === true
                     ? `Crop loss reported on ${policyId}; adjuster hold clears day ${reported.adjusterHoldUntilDay}`
@@ -812,8 +917,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               },
             ],
           },
-          code:
-            reported.claimNoticeMet === true ? 'OK' : 'INSURANCE_CLAIM_LATE',
+          code: reported.claimNoticeMet === true ? 'OK' : 'CLAIM_LATE',
           data: {
             policyId,
             yearIndex,
@@ -842,7 +946,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_prevented_planting',
       phase: 'M/A/E',
       description:
-        'File a prevented-planting claim on a current, effective policy for an active eligible event; the Night pass settles it as other-income indemnity via preventedPlantingCents.',
+        'File a prevented-planting claim on a current, effective policy for an active eligible event; the Night pass settles it as other-income indemnity via preventedPlantingCents. Pass fieldIds to scope the claim to specific unplanted fields: each named field must have no current-year stand of the crop, and only those fields are encumbered.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -863,7 +967,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             candidate.eventId === eventId &&
             candidate.yearIndex === state.clock.yearIndex &&
             state.clock.ticks >= candidate.startTick &&
-            state.clock.ticks <= candidate.expiresAtTick &&
+            state.clock.ticks < candidate.expiresAtTick &&
             PREVENTED_PLANTING_EVENT_IDS.includes(candidate.eventId),
         );
         if (event === undefined) {
@@ -875,6 +979,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               allowed: [...PREVENTED_PLANTING_EVENT_IDS],
               forceMajeureEventIds: insuranceForceMajeureEventIds(),
               forceMajeurePolicy: insuranceForceMajeurePolicyText(),
+            },
+          };
+        }
+        // A caller-staged catalog event (`arm_disaster_campaign` eventId
+        // branch, id shape `EV-<year>-armed-<id>-<day>`) is not a rolled
+        // peril. It must not stand as the qualifying force majeure for a
+        // prevented-planting indemnity (F-RF-03).
+        if (event.id.includes('-armed-')) {
+          return {
+            state,
+            code: 'UNLINKED_EVENT',
+            data: {
+              eventId,
+              reason: 'armed_event_is_not_a_rolled_peril',
+              enablingTool: 'get_events',
+              forceMajeureEventIds: insuranceForceMajeureEventIds(),
             },
           };
         }
@@ -949,6 +1069,46 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const yearIndex = state.clock.yearIndex;
+        // F-RF-04: prevented planting is field-scoped. A caller may name the
+        // fields it is claiming; every named field must be a real farm field
+        // and inside the policy's field set when one is declared.
+        const rawFieldIds = input['fieldIds'] ?? input['field_ids'];
+        const fieldIds: readonly string[] | undefined =
+          rawFieldIds === undefined
+            ? undefined
+            : Array.isArray(rawFieldIds)
+              ? rawFieldIds.filter(
+                  (entry): entry is string =>
+                    typeof entry === 'string' && entry.length > 0,
+                )
+              : [];
+        if (
+          rawFieldIds !== undefined &&
+          (fieldIds === undefined || fieldIds.length === 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldIds: rawFieldIds,
+              reason: 'fieldIds must be a non-empty list of field ids',
+              enablingTool: 'get_fields',
+            },
+          };
+        }
+        const unknownFieldIds = (fieldIds ?? []).filter(
+          (id) => !state.fields.some((field) => field.id === id),
+        );
+        if (unknownFieldIds.length > 0) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              fieldIds: unknownFieldIds,
+              enablingTool: 'get_fields',
+            },
+          };
+        }
         // F16-03 / PP-01 / F70-1: re-check the multiplier against real
         // farmland at filing as well as at settlement. `filedAcres` and
         // `insuredAcres` were earlier caller inputs and cannot be authority on
@@ -957,12 +1117,39 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const policyFieldIds = (policy.fields ?? []).filter((id) =>
           state.fields.some((field) => field.id === id),
         );
+        if (fieldIds !== undefined && policyFieldIds.length > 0) {
+          const outsidePolicy = fieldIds.filter(
+            (id) => !policyFieldIds.includes(id),
+          );
+          if (outsidePolicy.length > 0) {
+            return {
+              state,
+              code: 'INVALID_ACRES',
+              data: {
+                fieldIds: outsidePolicy,
+                policyFields: policyFieldIds,
+                reason: 'claimed fields are not covered by the policy',
+                enablingTool: 'get_insurance_status',
+              },
+            };
+          }
+        }
+        const claimedFieldAcres =
+          fieldIds === undefined
+            ? undefined
+            : fieldIds.reduce(
+                (total, id) =>
+                  total +
+                  (state.fields.find((field) => field.id === id)?.acres ?? 0),
+                0,
+              );
         const authority = insuredAcresAuthority(state, policyFieldIds);
         const maxClaimAcres = Math.min(
           report.filedAcres,
           policy.insuredAcres,
           farmEligibleAcres,
           authority.eligibleAcres,
+          ...(claimedFieldAcres === undefined ? [] : [claimedFieldAcres]),
         );
         if (acres > maxClaimAcres) {
           return {
@@ -981,7 +1168,12 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const blocked = preventedPlantingAcresBlock(state, crop, yearIndex);
+        const blocked = preventedPlantingAcresBlock(
+          state,
+          crop,
+          yearIndex,
+          fieldIds,
+        );
         if (blocked !== null) {
           return {
             state,
@@ -989,6 +1181,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               acres,
               crop,
+              blockCode: blocked.code,
               plantedAcres: blocked.code === 'CROP_PLANTED' ? blocked.acres : 0,
               harvestedAcres:
                 blocked.code === 'CROP_HARVESTED' ? blocked.acres : 0,
@@ -1066,6 +1259,58 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // The shared per-event recovery ceiling binds prevented planting the
+        // same way it binds feed/grazing aid and crop indemnity. Without this
+        // check a prevented-planting claim stacks on top of an already-paid
+        // disaster-aid or insurance recovery for the same event.
+        const recoveryCapCents = disasterRecoveryCapCents(maxClaimAcres);
+        const priorRecoveryCents = disasterRecoveryPaidCents(
+          state,
+          eventId,
+          undefined,
+          yearIndex,
+        );
+        if (priorRecoveryCents >= recoveryCapCents) {
+          return {
+            state,
+            code: 'CLAIM_DENIED',
+            data: {
+              code: 'RECOVERY_CAP_EXCEEDED',
+              policyId,
+              eventId,
+              crop,
+              acres,
+              reason:
+                'prior recoveries exhaust the shared cap for this event and year',
+              recoveryKey: disasterRecoveryKey(eventId, undefined, yearIndex),
+              priorRecoveryCents,
+              recoveryCapCents,
+              enablingTool: 'get_disaster_aid_status',
+            },
+          };
+        }
+        const clampedIndemnity = Math.min(
+          indemnity,
+          recoveryCapCents - priorRecoveryCents,
+        );
+        if (clampedIndemnity <= 0) {
+          return {
+            state,
+            code: 'CLAIM_DENIED',
+            data: {
+              code: 'RECOVERY_CAP_EXCEEDED',
+              policyId,
+              eventId,
+              crop,
+              acres,
+              reason: 'no recovery room remains for this event and year',
+              recoveryKey: disasterRecoveryKey(eventId, undefined, yearIndex),
+              priorRecoveryCents,
+              recoveryCapCents,
+              enablingTool: 'get_disaster_aid_status',
+            },
+          };
+        }
         // F16-05 / PP-02: never settle on the filing day. The final planting
         // day is a Jan-based RMA date, so convert it before comparing to run
         // days; the item settles no earlier than the day after that window
@@ -1084,38 +1329,63 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const settlementYearIndex =
           settlementDay <= state.clock.day ? yearIndex + 1 : yearIndex;
         const recoveryKey = disasterRecoveryKey(eventId, undefined, yearIndex);
-        const priorRecoveryCents =
-          state.programsState?.funds?.[recoveryKey] ?? 0;
+        const priorBucketCents = state.programsState?.funds?.[recoveryKey] ?? 0;
         const item = {
           id: itemId,
           dueDay: settlementDay,
           dueYearIndex: settlementYearIndex,
           kind: PREVENTED_PLANTING_KIND,
-          amountCents: indemnity,
+          amountCents: clampedIndemnity,
           productId: crop,
           quantity: acres,
           unit: 'acre',
+          policyId,
+          eventId,
+          ...(fieldIds === undefined ? {} : { fieldIds }),
         };
+        const noticeRequirement = COMPLIANCE_FILING_REQUIREMENTS.find(
+          (requirement) => requirement.id === 'prevented_planting_notice',
+        );
+        const noticeDueDay =
+          noticeRequirement === undefined
+            ? undefined
+            : scheduledComplianceDueDay(noticeRequirement, {
+                filedDay: null,
+                applicationDay: state.clock.day,
+              });
+        const noticeAppliedKey = `${COMPLIANCE_APPLIED_PREFIX}prevented_planting_notice:${state.clock.day}`;
+        const priorApplications = state.programsState?.applications ?? [];
+        const applications = priorApplications.includes(noticeAppliedKey)
+          ? priorApplications
+          : [...priorApplications, noticeAppliedKey];
         return {
           state: {
             ...state,
             scheduled: [...state.scheduled, item],
             programsState: {
-              applications: state.programsState?.applications ?? [],
+              applications,
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [claimKey]: 1,
                 [acresKey]: acres,
                 [cumulativeKey]: claimedAcres + acres,
                 [policyAcresKey]: policyClaimedAcres + acres,
+                ...(fieldIds === undefined
+                  ? {}
+                  : Object.fromEntries(
+                      fieldIds.map((id) => [
+                        preventedPlantingFieldKey(crop, yearIndex, id),
+                        acres,
+                      ]),
+                    )),
                 // PP cents join the shared per-event recovery ceiling. A
                 // dropped claim stays conservative (the room is still held)
                 // rather than minting an unaccounted indemnity.
                 [recoveryKey]:
-                  (Number.isSafeInteger(priorRecoveryCents) &&
-                  priorRecoveryCents > 0
-                    ? priorRecoveryCents
-                    : 0) + Math.round(indemnity),
+                  (Number.isSafeInteger(priorBucketCents) &&
+                  priorBucketCents > 0
+                    ? priorBucketCents
+                    : 0) + Math.round(clampedIndemnity),
               },
             },
           },
@@ -1125,6 +1395,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             eventId,
             crop,
             acres,
+            claimedFields: fieldIds ?? null,
             claimKey,
             acresKey,
             cumulativeKey,
@@ -1134,13 +1405,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             factor,
             finalPlantingDay: policy.finalPlantingDay,
             finalPlantingRunDay,
+            noticeDueDay,
             settlementDay,
             settlementYearIndex,
             encumberedAcres: claimedAcres + acres,
             harvestPriceCentsPerBu: policy.harvestPriceCentsPerBu,
             dec10CutoffDay,
             forceMajeurePolicy: insuranceForceMajeurePolicyText(),
-            indemnityCents: indemnity,
+            indemnityCents: clampedIndemnity,
+            unclampedIndemnityCents: indemnity,
+            recoveryCapCents,
+            priorRecoveryCents,
             recoveryKey,
             scheduledId: item.id,
             ignoredArgs: ['guaranteeCentsPerAcre', 'factor'].filter((name) =>
@@ -1164,7 +1439,6 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
         const callerClaimId = stringArgAny(input, 'claimId', 'noticeId');
-        const yearIndex = state.clock.yearIndex;
         const policy = (state.insurance?.policies ?? []).find(
           (candidate) => candidate.policyId === policyId,
         );
@@ -1177,17 +1451,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           appealPolicyTerms: INSURANCE_APPEAL_POLICY,
         } as const;
         // A caller id may only narrow to a denial already persisted for this
-        // policy and year; it can never select or mint a claim of its own.
+        // policy; it can never select or mint a claim of its own. No fixed
+        // crop year is supplied: a denial written on the final Night of year N
+        // must stay appealable in year N+1 while the 60-day window is open.
         const authoritativeDenial = findInsuranceClaimDenial(state, {
           policyId,
-          yearIndex,
         });
         const callerDenial =
           callerClaimId.length > 0
             ? findInsuranceClaimDenial(state, {
                 policyId,
                 claimId: callerClaimId,
-                yearIndex,
               })
             : null;
         const ignoredClaimId =
@@ -1264,6 +1538,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               deniedCents: denial.deniedCents,
               windowBasis: 'denial_day',
               denialDay: denialAbsoluteDay,
+              denialYearIndex: denial.yearIndex,
               ignoredArgs,
               ...appealPolicy,
             },
@@ -1316,6 +1591,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             deniedCents: denial.deniedCents,
             windowBasis: 'denial_day',
             denialDay: denialAbsoluteDay,
+            denialYearIndex: denial.yearIndex,
             policyId,
             claimId: denial.claimId,
             ignoredArgs,
@@ -1333,7 +1609,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_non_crop',
       phase: '*',
       description:
-        'Return non-crop insurance premium and payout. The loss must be backed by a recorded incident or an active event on the insured asset (NO_LOSS_RECORD otherwise); the notice clock runs from that recorded loss day, a caller lossDay is echoed only, and a supplied lossCents is only a hint clamped to the documented loss.',
+        'Return non-crop insurance premium and payout for the named policy. The policy id is required. The loss must be backed by a recorded incident or an active event on the insured asset (NO_LOSS_RECORD otherwise); the notice clock runs from that recorded loss day, a caller lossDay is echoed only, and a supplied lossCents is only a hint clamped to the documented loss.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
@@ -1367,7 +1643,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const observed = nonCropObservedLoss(state, resolved.evidence);
+        const settledKey = nonCropSettledClaimKey(
+          policyId,
+          resolved.evidence.reference,
+          state.clock.yearIndex,
+        );
+        const alreadySettled = isNonCropClaimSettled(
+          state.programsState?.funds,
+          policyId,
+          resolved.evidence.reference,
+          state.clock.yearIndex,
+        );
+        const observed = nonCropObservedLoss(
+          state,
+          resolved.evidence,
+          alreadySettled,
+        );
         if (observed === null) {
           return {
             state,
@@ -1383,16 +1674,23 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const lossCents = resolved.lossCents;
-        const active = policyActive(
-          policy.renewalDay,
-          state.clock.day,
-          nonCropReEnrolledDay(applications, policyId),
-          {
-            yearIndex: state.clock.yearIndex,
-            lapsedYearIndex: nonCropLapsedYear(applications, policyId),
-            reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
-          },
-        );
+        const coverage = nonCropLossDayCoverage(policy, applications, observed);
+        const active =
+          policyActive(
+            policy.renewalDay,
+            state.clock.day,
+            nonCropReEnrolledDay(applications, policyId),
+            {
+              yearIndex: state.clock.yearIndex,
+              lapsedYearIndex: nonCropLapsedYear(applications, policyId),
+              reEnrolledYearIndex: nonCropReEnrolledYear(
+                applications,
+                policyId,
+              ),
+            },
+          ) &&
+          coverage.activeAtLoss &&
+          coverage.reported;
         const noticeMet = observed.noticeMet;
         // A peril-backed loss is priced against the insured asset's real
         // replacement value; the bare book-value fallback keeps the persisted
@@ -1400,17 +1698,6 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const requiredCents = nonCropRequiredCents(state, policy, {
           perilBacked: resolved.evidence.source !== 'asset',
         });
-        const settledKey = nonCropSettledClaimKey(
-          policyId,
-          resolved.evidence.reference,
-          state.clock.yearIndex,
-        );
-        const alreadySettled = isNonCropClaimSettled(
-          state.programsState?.funds,
-          policyId,
-          resolved.evidence.reference,
-          state.clock.yearIndex,
-        );
         // F16-06: annual aggregate is state-derived and applies to quotes as
         // well as payments, so the disclosed quote cannot promise a payout the
         // claim boundary will refuse.
@@ -1420,9 +1707,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           policyId,
           state.clock.yearIndex,
         );
+        const persistedInspection = findNonCropInspection(
+          applications,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const inspection = nonCropInspectionSummary(
+          applications,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const excluded =
+          persistedInspection !== null &&
+          persistedInspection.exclusions.length > 0;
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
-          policyActive: active,
+          policyActive: active && !excluded,
           carriedCents: policy.carriedCents,
           requiredCents,
           deductibleCents: policy.deductibleCents,
@@ -1436,9 +1736,10 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           0,
           state.programsState?.funds?.[claimKey] ?? 0,
         );
-        const premium = renewalPremiumCents(
-          nonCropPremiumCents(policy.sumInsuredCents, policy.rate),
+        const premium = nonCropBilledPremiumCents(
+          policy,
           claimCount,
+          persistedInspection,
         );
         return {
           state,
@@ -1448,11 +1749,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             premiumCents: premium,
             payoutCents: payout,
             noticeMet,
+            claimNoticeDays: CLAIM_NOTICE_DAYS,
+            claimDeadlineDay: observed.lossDay + CLAIM_NOTICE_DAYS,
+            inspection,
+            underwriterExclusions: inspection.exclusions,
             lossDay: observed.lossDay,
             lossYearIndex: observed.lossYearIndex,
             lossDaySource: resolved.evidence.source,
             ...(callerLossDay === undefined ? {} : { callerLossDay }),
             policyActive: active,
+            policyActiveAtLoss: coverage.activeAtLoss,
+            reportedBeforeLoss: coverage.reported,
             lossCents,
             lossSource: resolved.evidence.source,
             lossReference: resolved.evidence.reference,
@@ -1491,6 +1798,67 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               'claimCount',
               'currentDay',
             ].filter((name) => Object.hasOwn(input, name)),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 32.05,
+    tool: {
+      name: 'inspect_non_crop_policy',
+      domain: 'insurance',
+      action: 'inspect_non_crop',
+      phase: 'M/A/E',
+      description:
+        'Run the annual underwriter inspection for a non-crop policy and persist the result. Upkeep debt or missing records raise the next renewal premium and add exclusions; a refused renewal (renewalOffered=false) lapses the policy at renewal. Returns premiumUpliftPct, exclusions, renewalOffered and the effective renewal premiumCents.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const policyId = stringArg(input, 'policyId');
+        const applications = state.programsState?.applications ?? [];
+        const policy = findNonCropPolicy(applications, policyId);
+        if (policy === null) {
+          return { state, code: 'UNKNOWN_POLICY', data: { policyId } };
+        }
+        const inspection = inspectNonCropPolicy(state, policy);
+        const marker = encodeNonCropInspection(
+          inspection,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const nextApplications = [
+          ...applications.filter(
+            (entry) =>
+              entry !== inspection.key &&
+              !entry.startsWith(`${inspection.key}:`),
+          ),
+          marker,
+        ];
+        const claimCount = Math.max(
+          0,
+          state.programsState?.funds?.[nonCropClaimCountKey(policyId)] ?? 0,
+        );
+        return {
+          state: {
+            ...state,
+            programsState: {
+              applications: nextApplications,
+              funds: state.programsState?.funds ?? {},
+            },
+          },
+          code: 'OK',
+          data: {
+            policyId,
+            inspected: true,
+            key: inspection.key,
+            premiumUpliftPct: inspection.premiumUpliftPct,
+            exclusions: inspection.exclusions,
+            renewalOffered: inspection.renewalOffered,
+            premiumCents: nonCropBilledPremiumCents(
+              policy,
+              claimCount,
+              inspection,
+            ),
           },
         };
       },
@@ -1605,6 +1973,13 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             : Math.round(numberArg(input, 'carriedCents', 0)),
           sumInsuredCents,
         );
+        const requiredCents =
+          assetValueCents !== null && assetValueCents > 0
+            ? Math.max(
+                1,
+                Math.round(assetValueCents * COINSURANCE_REQUIRED_PCT),
+              )
+            : Math.round(sumInsuredCents * COINSURANCE_REQUIRED_PCT);
         const record = {
           policyId,
           sumInsuredCents,
@@ -1612,7 +1987,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           renewalDay,
           deductibleCents,
           carriedCents,
-          requiredCents: Math.round(sumInsuredCents * COINSURANCE_REQUIRED_PCT),
+          requiredCents,
         };
         let encoded: string;
         try {
@@ -1627,10 +2002,16 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const applications = [
           ...(state.programsState?.applications ?? []),
           encoded,
+          nonCropReportedMarker(
+            policyId,
+            state.clock.yearIndex,
+            state.clock.day,
+          ),
         ];
         const count = applications.filter((entry) =>
           entry.startsWith('noncrop_policy:'),
         ).length;
+        const effectiveRequiredCents = nonCropRequiredCents(state, record);
         return {
           state: {
             ...state,
@@ -1644,7 +2025,18 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { ...record, assetClass, ignoredArgs },
+          data: {
+            ...record,
+            assetClass,
+            ignoredArgs,
+            premiumCents: nonCropBilledPremiumCents(record, 0, null),
+            requiredCents: effectiveRequiredCents,
+            coinsurancePct:
+              effectiveRequiredCents > 0
+                ? Math.min(1, carriedCents / effectiveRequiredCents)
+                : 1,
+            claimNoticeDays: CLAIM_NOTICE_DAYS,
+          },
         };
       },
     },
@@ -1662,21 +2054,103 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const policyId = stringArg(input, 'policyId');
         const applications = state.programsState?.applications ?? [];
-        if (findNonCropPolicy(applications, policyId) === null) {
+        const policy = findNonCropPolicy(applications, policyId);
+        if (policy === null) {
           return {
             state,
             code: 'UNKNOWN_POLICY',
             data: { policyId },
           };
         }
+        const currentYear = state.clock.yearIndex;
+        const reEnrollPrefix = `${NON_CROP_REENROLL_PREFIX}${encodeURIComponent(policyId)}:${currentYear}:`;
+        if (applications.some((entry) => entry.startsWith(reEnrollPrefix))) {
+          return {
+            state,
+            code: 'ALREADY_FILED',
+            data: {
+              policyId,
+              reEnrolledDay: nonCropReEnrolledDay(applications, policyId),
+              reEnrolledYearIndex: currentYear,
+            },
+          };
+        }
+        const active = policyActive(
+          policy.renewalDay,
+          state.clock.day,
+          nonCropReEnrolledDay(applications, policyId),
+          {
+            yearIndex: currentYear,
+            lapsedYearIndex: nonCropLapsedYear(applications, policyId),
+            reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
+          },
+        );
+        if (active) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              policyId,
+              alreadyEnrolled: true,
+              active: true,
+              reEnrolledYearIndex: nonCropReEnrolledYear(
+                applications,
+                policyId,
+              ),
+            },
+          };
+        }
+        // NCA-05: restoring cover prices a new term instead of minting free
+        // coverage; the paid marker stops Night billing the same year again.
+        const claimCount = Math.max(
+          0,
+          state.programsState?.funds?.[nonCropClaimCountKey(policyId)] ?? 0,
+        );
+        const inspection = findNonCropInspection(
+          applications,
+          policyId,
+          currentYear,
+        );
+        const premium = nonCropBilledPremiumCents(
+          policy,
+          claimCount,
+          inspection,
+        );
+        let nextState = state;
+        if (premium > 0) {
+          const ledger = postLedgerEntry(
+            state.ledger,
+            state.clock,
+            `Non-crop renewal ${policyId}`,
+            [
+              {
+                accountId: 'insurance',
+                direction: 'debit',
+                amountCents: premium,
+              },
+              { accountId: 'cash', direction: 'credit', amountCents: premium },
+            ],
+          );
+          nextState = {
+            ...nextState,
+            ledger,
+            finance: {
+              ...nextState.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+        }
+        const paidKey = nonCropPremiumPaidKey(policyId, currentYear);
+        const nextApplications = [
+          ...applications,
+          `${reEnrollPrefix}${state.clock.day}`,
+          ...(applications.includes(paidKey) ? [] : [paidKey]),
+        ];
         return {
           state: {
-            ...state,
+            ...nextState,
             programsState: {
-              applications: [
-                ...applications,
-                `noncrop_reenroll:${encodeURIComponent(policyId)}:${state.clock.yearIndex}:${state.clock.day}`,
-              ],
+              applications: nextApplications,
               funds: state.programsState?.funds ?? {},
             },
           },
@@ -1684,7 +2158,9 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             policyId,
             reEnrolledDay: state.clock.day,
-            reEnrolledYearIndex: state.clock.yearIndex,
+            reEnrolledYearIndex: currentYear,
+            alreadyEnrolled: false,
+            premiumCents: premium,
           },
         };
       },
@@ -1782,7 +2258,22 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const observed = nonCropObservedLoss(state, resolved.evidence);
+        const settledKey = nonCropSettledClaimKey(
+          policyId,
+          resolved.evidence.reference,
+          state.clock.yearIndex,
+        );
+        const alreadySettled = isNonCropClaimSettled(
+          state.programsState?.funds,
+          policyId,
+          resolved.evidence.reference,
+          state.clock.yearIndex,
+        );
+        const observed = nonCropObservedLoss(
+          state,
+          resolved.evidence,
+          alreadySettled,
+        );
         if (observed === null) {
           return {
             state,
@@ -1798,12 +2289,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const settledKey = nonCropSettledClaimKey(
-          policyId,
-          resolved.evidence.reference,
-          state.clock.yearIndex,
-        );
-        if ((state.programsState?.funds?.[settledKey] ?? 0) > 0) {
+        if (alreadySettled) {
           return {
             state,
             code: 'ALREADY_FILED',
@@ -1818,7 +2304,8 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         }
         const lossCents = resolved.lossCents;
         const noticeMet = observed.noticeMet;
-        const active = policyActive(
+        const coverage = nonCropLossDayCoverage(policy, applications, observed);
+        const activeAtClaim = policyActive(
           policy.renewalDay,
           state.clock.day,
           nonCropReEnrolledDay(applications, policyId),
@@ -1828,6 +2315,21 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             reEnrolledYearIndex: nonCropReEnrolledYear(applications, policyId),
           },
         );
+        const active =
+          activeAtClaim && coverage.activeAtLoss && coverage.reported;
+        const persistedInspection = findNonCropInspection(
+          applications,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const inspection = nonCropInspectionSummary(
+          applications,
+          policyId,
+          state.clock.yearIndex,
+        );
+        const excluded =
+          persistedInspection !== null &&
+          persistedInspection.exclusions.length > 0;
         // F16-06: per-policy annual aggregate, keyed by policy and crop year,
         // checked at the indemnity boundary and stamped with the payment.
         const annualCapCents = nonCropAnnualCapCents(policy);
@@ -1839,7 +2341,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
         const annualKey = nonCropAnnualPaidKey(policyId, state.clock.yearIndex);
         const payout = claimPayoutCents(lossCents, {
           noticeMet,
-          policyActive: active,
+          policyActive: active && !excluded,
           carriedCents: policy.carriedCents,
           requiredCents: nonCropRequiredCents(state, policy, {
             perilBacked: resolved.evidence.source !== 'asset',
@@ -1857,19 +2359,31 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               policyId,
               lossCents,
               noticeMet,
+              claimNoticeDays: CLAIM_NOTICE_DAYS,
+              claimDeadlineDay: observed.lossDay + CLAIM_NOTICE_DAYS,
+              inspection,
+              underwriterExclusions: inspection.exclusions,
               lossDay: observed.lossDay,
               lossYearIndex: observed.lossYearIndex,
               lossDaySource: resolved.evidence.source,
               ...(callerLossDay === undefined ? {} : { callerLossDay }),
               policyActive: active,
+              policyActiveAtLoss: coverage.activeAtLoss,
+              reportedBeforeLoss: coverage.reported,
               noticeDays: CLAIM_NOTICE_DAYS,
               annualCapCents,
               annualPaidCents,
-              reason: !active
+              reason: !activeAtClaim
                 ? 'policy lapsed; re-enrol before claiming'
-                : annualPaidCents >= annualCapCents
-                  ? 'annual aggregate exhausted for this policy year'
-                  : 'notice window missed, incident contained, or deductible exceeds the loss',
+                : !coverage.activeAtLoss
+                  ? 'loss predates re-enrolment'
+                  : !coverage.reported
+                    ? 'asset was not reported for insurance before the loss'
+                    : excluded
+                      ? `underwriter exclusion: ${inspection.exclusions.join(', ')}`
+                      : annualPaidCents >= annualCapCents
+                        ? 'annual aggregate exhausted for this policy year'
+                        : 'notice window missed, incident contained, or deductible exceeds the loss',
               ignoredArgs,
             },
           };
@@ -1892,6 +2406,14 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
           ],
         );
         const claimKey = nonCropClaimCountKey(policyId);
+        const lastLossMarker = nonCropLastLossMarker(
+          policyId,
+          observed.lossYearIndex,
+          observed.lossDay,
+        );
+        const nextApplications = applications.includes(lastLossMarker)
+          ? applications
+          : [...applications, lastLossMarker];
         const noticeId = uniqueNoticeId(
           `NOTICE-NONCROP-CLAIM-${policyId}-${state.clock.yearIndex}-${reportedDay}`,
           state.notices,
@@ -1905,7 +2427,7 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             programsState: {
-              applications,
+              applications: nextApplications,
               funds: {
                 ...(state.programsState?.funds ?? {}),
                 [claimKey]: (state.programsState?.funds?.[claimKey] ?? 0) + 1,
@@ -1931,11 +2453,17 @@ export const insuranceToolEntries: readonly OrderedToolDefinition[] = [
             lossCents,
             payoutCents: payout,
             noticeMet,
+            claimNoticeDays: CLAIM_NOTICE_DAYS,
+            claimDeadlineDay: observed.lossDay + CLAIM_NOTICE_DAYS,
+            inspection,
+            underwriterExclusions: inspection.exclusions,
             lossDay: observed.lossDay,
             lossYearIndex: observed.lossYearIndex,
             lossDaySource: resolved.evidence.source,
             ...(callerLossDay === undefined ? {} : { callerLossDay }),
             policyActive: active,
+            policyActiveAtLoss: coverage.activeAtLoss,
+            reportedBeforeLoss: coverage.reported,
             lossSource: resolved.evidence.source,
             lossReference: resolved.evidence.reference,
             documentedLossCents: resolved.evidence.lossCents,

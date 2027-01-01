@@ -179,7 +179,6 @@ describe('anti-mint invariant', () => {
     const equipmentHigh = await invoke('sell_machine', {
       machineId: 'utility_tractor_75',
       priceCents: HIGH,
-      reservePriceCents: HIGH,
     });
     expect(equipmentLow.code).toBe('OK');
     assertNoCallerPriceMint(baseline, equipmentLow, equipmentHigh, true, false);

@@ -4,10 +4,35 @@ Audit of `prompts/plan-prompt/contractors-01-custom-combine-harvest.md`, re-deri
 
 ## Verdict
 
-**Partially functional** — the `combine_harvest` service is real, reachable through `hire_contractor` (immediate and booked), charges the published `contractor_expense` once and harvests a mature stand through `applyCropWorkOrderCompletion`. The booked-Night path and the compact observation slice diverge from the immediate path in several material ways (shared harvest gates, combine loss parity, storage gate, NPC/marker-aware capacity).
+**Fully functional (post-remediation, 2026-12-31)** — the `combine_harvest`
+service is real, reachable through `hire_contractor` (immediate and booked),
+charges the published `contractor_expense` once, harvests a mature stand
+through `applyCropWorkOrderCompletion`, and now enforces the same harvest
+boundary gates, combine loss/dock physics and grain-storage gate on both the
+immediate and booked-Night paths. All nine findings (CH-01…CH-09) have been
+implemented and verified; see the Implementation status section in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical support:** `combine_harvest` is exposed once, provider-visible, phase `M/A/E`, and the core capacity/rate/reputation/penalty/settlement loop is wired end to end. Booked-Night harvest skips the shared harvest boundary gates and combine loss physics, both paths bypass the `BIN_FULL` storage gate, and observation capacity differs from the booking gate when NPCs or immediate-hire drawdowns exist. See [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result:** not established. No fixed-seed 365-day dispatcher run was executed (only the one-day probes under `probes/`); neither the 3500¢/acre reference rate nor the existing unit suite establishes the service's profitability. Economic claims below are source-derived only.
+- **Technical support:** `combine_harvest` is exposed once, provider-visible,
+  phase `M/A/E`; the core capacity/rate/reputation/penalty/settlement loop is
+  wired end to end and the previously open parity/observation/storage defects
+  are closed. Observation capacity now agrees with the live booking gate, and
+  `get_shared_market` reports one consistent capacity per week.
+- **Economic result:** not established. No fixed-seed 365-day dispatcher run was
+  executed (only the one-day probes under `probes/`); neither the 3500¢/acre
+  reference rate nor the existing unit suite establishes the service's
+  profitability. Economic claims below are source-derived only.
+
+### Post-remediation probe snapshot (2026-12-31)
+
+- `probes/probe-booked-vs-immediate.ts`: immediate and booked harvest both
+  harvest `7288` bu on the same mature corn stand; untrafficable field defers
+  booked (`bookedStandAfter: "mature"`, `bookedCashDelta: 0`); full bin blocks
+  immediate with `BIN_FULL` and defers booked (`binFullNotices: 1`, no cash).
+- `probes/probe-cch-audit.seed-cch-audit-01.ts`: observation week 0 and both
+  `get_shared_market` blocks now agree at `45.45% / 12 crew-days / 3500c`.
+
+The original 2026-12-28 audit evidence is preserved below.
 
 ## Evidence classes
 
@@ -28,6 +53,10 @@ season succeeds.
 
 ## Stage verdicts
 
+The table records the 2026-12-28 audit snapshot. After the 2026-12-31
+remediation every defect called out in these stage verdicts (CH-01…CH-09) is
+closed; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
 | Stage | Verdict | Primary evidence |
 |---|---|---|
 | 1. Identity, service ID, discovery | Partially functional | Service ID/constants/tools/schema verified; `get_shared_market`'s two capacity blocks disagree (`CH-04`) |
@@ -45,17 +74,17 @@ season succeeds.
 
 ## Findings summary
 
-| Id | Severity | Finding |
-|---|---|---|
-| CH-01 | High | Booked Night harvest skips the shared harvest boundary gates (`harvestGateOutcome`/`workWindowBlock`) |
-| CH-02 | Medium | Booked Night harvest omits `contractorCombine`, dropping combine loss/dock parity |
-| CH-03 | Medium | Observation capacity ignores NPC arena share, immediate-hire markers and booking `yearIndex` |
-| CH-04 | Medium | `get_shared_market` reports two disagreeing capacities in one response |
-| CH-05 | Medium | Immediate and booked contractor harvest bypass the `BIN_FULL` storage gate |
-| CH-06 | Low | Booked settlement persists no completed work order |
-| CH-07 | Low | Observation falls back to the `farmbench` seed where callers omit the run seed |
-| CH-08 | Low | `CONTRACTOR_SERVICES` duplicates the exported `CONTRACTOR_SERVICE_IDS` list |
-| CH-09 | Low | The bookable horizon is 8 weeks, not the 9 weeks stated in the prompt |
+| Id | Severity | Finding | Status (2026-12-31) |
+|---|---|---|---|
+| CH-01 | High | Booked Night harvest skips the shared harvest boundary gates (`harvestGateOutcome`/`workWindowBlock`) | Implemented and verified |
+| CH-02 | Medium | Booked Night harvest omits `contractorCombine`, dropping combine loss/dock parity | Implemented and verified |
+| CH-03 | Medium | Observation capacity ignores NPC arena share, immediate-hire markers and booking `yearIndex` | Implemented and verified |
+| CH-04 | Medium | `get_shared_market` reports two disagreeing capacities in one response | Implemented and verified |
+| CH-05 | Medium | Immediate and booked contractor harvest bypass the `BIN_FULL` storage gate | Implemented and verified |
+| CH-06 | Low | Booked settlement persists no completed work order | Implemented and verified |
+| CH-07 | Low | Observation falls back to the `farmbench` seed where callers omit the run seed | Implemented and verified |
+| CH-08 | Low | `CONTRACTOR_SERVICES` duplicates the exported `CONTRACTOR_SERVICE_IDS` list | Implemented and verified |
+| CH-09 | Low | The bookable horizon is 8 weeks, not the 9 weeks stated in the prompt | Implemented and verified |
 
 ## Report contents
 

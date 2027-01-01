@@ -7,23 +7,35 @@ tree on 2026-12-28.
 
 ## Verdict
 
-**Partially functional** (source-only — no runtime probe was run).
+**Implemented and verified (2026-12-31).**
 
-The complete loop is present end to end in source: profile, scale-gated purchase,
-rule binding, powered Night execution, real lot moisture/shrink/value mutation,
-condition wear, service, power gating, observation/alerts and NAV settlement.
-One High economic defect breaks parity with the manual drying authority on
-overflow lots (Night fuel is double-scaled down), plus Low schema/observation/
-recovery-hint drift.
+Every finding raised by the 2026-12-28 audit is resolved. The High economic
+defect (GDC-F1: Night overflow fuel double-scaled down) is fixed so the Night
+path matches the manual `dry_batch` fuel authority, and GDC-F2..GDC-F5 are fixed
+in the tool/notice/schema layers. GDC-F6 was already satisfied in the current
+tree (verified by regression test). GDC-F7 is resolved as an intentional design
+choice: the engine prices no grid electricity consumption for any load, so the
+8 kW controller remains an availability/backup gate and only outage generator
+fuel is metered. A new `manage_storage action=repair_dryer` seam makes the
+persisted-dryer recovery hint actionable.
 
-- **Technical support:** Partially functional. 10/12 stages fully source-resolved;
-  stage 5 (persisted effect) has a High fuel-accounting defect; stage 11
-  (failure/recovery) carries a Low enabling-tool mismatch.
+- **Technical support:** Fully functional. All 12 stages source-resolved and the
+  previously broken paths covered by regression tests.
 - **Economic result:** Not demonstrated. Direct annual costs (maintenance +
-  still-required labour + condition service if run nightly) exceed the only
-  priced benefit (0.5 h/day of scheduler capacity worth ≈900¢/day at the direct
-  labour rate, which is capacity, not cash). No grid electricity cost is metered
-  for the 8 kW load. Entity profitability cannot be established from source.
+  still-required labour + condition service if run nightly) still exceed the
+  only priced benefit (0.5 h/day of scheduler capacity worth ≈900¢/day at the
+  direct labour rate, which is capacity, not cash). No grid electricity cost is
+  metered for the 8 kW load (intentional, GDC-F7). Entity profitability cannot
+  be established from source.
+
+Original audit verdict (2026-12-28, pre-implementation), preserved for evidence:
+
+> **Partially functional** (source-only — no runtime probe was run). One High
+> economic defect breaks parity with the manual drying authority on overflow
+> lots (Night fuel is double-scaled down), plus Low schema/observation/
+> recovery-hint drift. Technical support: 10/12 stages fully source-resolved;
+> stage 5 (persisted effect) has a High fuel-accounting defect; stage 11
+> (failure/recovery) carries a Low enabling-tool mismatch.
 
 ## Fixed evidence profile
 

@@ -10,10 +10,10 @@
   "coverageFixed": {
     "twoZoneHalfField": false
   },
-  "orderSeed": "PARTIAL_FILL",
+  "orderSeed": "OK",
   "plant": "OK",
-  "orderFertilizer": "PARTIAL_FILL",
-  "smokeRetries": 1,
+  "orderFertilizer": "OK",
+  "smokeRetries": 0,
   "booked": {
     "code": "OK",
     "workOrder": {
@@ -30,7 +30,7 @@
         "Z-01": 0
       },
       "coverage": {
-        "cellM": 10,
+        "cellM": 1,
         "doneRuns": [],
         "doneAcres": 0
       }
@@ -39,9 +39,9 @@
   "settled": {
     "clock": {
       "yearIndex": 0,
-      "day": 122,
+      "day": 121,
       "phase": "afternoon",
-      "ticks": 485
+      "ticks": 481
     },
     "status": "complete",
     "zoneProgress": {
@@ -64,12 +64,12 @@
           "rateUnit": "lb/ac",
           "workedFraction": 1,
           "yearIndex": 0,
-          "day": 122
+          "day": 121
         }
       ]
     },
     "zoneN": {
-      "Z-01": 282.7,
+      "Z-01": 260.2,
       "Z-02": 95
     }
   },
@@ -78,5 +78,19 @@
     "hasDoneRuns": false,
     "hasCoverageNote": false,
     "hasWorkedFraction": false
+  },
+  "workOrdersRead": {
+    "code": "OK",
+    "hasWorkedFraction": true,
+    "hasCoverageRuns": true,
+    "row": {
+      "id": "WO-002",
+      "workedFraction": 1,
+      "coverageRuns": 1,
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "coverageInvariants": "pass"
+    }
   }
 }

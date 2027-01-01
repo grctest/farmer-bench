@@ -42,6 +42,7 @@ import {
   layerProductionFactor,
 } from '../../src/farmbench/engine/poultry.ts';
 import { husbandryProcedureScore } from '../../src/farmbench/engine/routine-husbandry.ts';
+import { certifiedRateMultiplier } from '../../src/farmbench/engine/safety.ts';
 import { ergonomicInjuryRate } from '../../src/farmbench/engine/safety-system.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { HerdState } from '../../src/farmbench/engine/state/herd-state.ts';
@@ -282,7 +283,8 @@ describe('canonical thermal and ergonomic constants', () => {
     const bare = ergonomicInjuryRate(10, 20, 0.5, false);
     const certified = ergonomicInjuryRate(10, 20, 0.5, true);
     expect(bare).toBeGreaterThan(0);
-    expect(certified / bare).toBeCloseTo(certifiedMitigationFactor(true), 6);
+    expect(certified).toBeGreaterThan(0);
+    expect(certified / bare).toBeCloseTo(certifiedRateMultiplier(true), 6);
   });
 
   test('the THI danger gate reads the canonical heat band', () => {

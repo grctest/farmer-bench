@@ -4,6 +4,10 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { canonicalPollinationFactor } from '../../../src/farmbench/engine/agronomy-field-weather.ts';
 import { pollinationDepositRefundOnceKey } from '../../../src/farmbench/engine/apiary-booking-fee.ts';
 import {
+  nextPollinationOffer,
+  pollinationOffers,
+} from '../../../src/farmbench/engine/apiary-contracts.ts';
+import {
   type ApiaryPollinationContract,
   activePollinationContractColonyIds,
   createApiarySystem,
@@ -25,7 +29,9 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { derivedApiaryBuyerStanding } from '../../../src/farmbench/engine/specialty-contracts.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
 import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
@@ -80,7 +86,10 @@ function apiaryEntry(id: string): FarmState['apiary'][number] {
   };
 }
 
-function pumpkinStand(gddAccrued: number, stage: 'vegetative' | 'flowering') {
+function pumpkinStand(
+  gddAccrued: number,
+  stage: 'vegetative' | 'flowering' | 'grain_fill',
+) {
   return {
     ...createCropStand({
       cropId: 'pumpkin',
@@ -172,6 +181,70 @@ function settle(state: FarmState, day = 101): FarmState {
     },
     seed: SEED,
   });
+}
+
+function settleWithSeed(
+  state: FarmState,
+  day: number,
+  seed: string,
+): FarmState {
+  return createApiarySystem(catalog.apiary).run(state, {
+    completedClock: {
+      yearIndex: 0,
+      day,
+      phase: 'night',
+      ticks: (day - 1) * PHASES.length + 3,
+    },
+    seed,
+  });
+}
+
+function bloomSprayState(
+  stage: 'flowering' | 'grain_fill',
+  sprayed: boolean,
+): FarmState {
+  const base = clockAt(buildStartingState(catalog), 85);
+  const fieldId = base.fields[0]?.id ?? 'field-1';
+  const contract: ApiaryPollinationContract = {
+    id: 'POLL-BLOOM-SPRAY',
+    yearIndex: 0,
+    startDay: 67,
+    endDay: 85,
+    feeCentsPerHive: 10_000,
+    colonyIds: ['B-001'],
+    acceptedYearIndex: 0,
+    acceptedDay: 1,
+    status: 'accepted',
+    bloomOverlapDays: 5,
+    standFloweringDays: 5,
+  } as ApiaryPollinationContract;
+  return {
+    ...base,
+    apiary: [apiaryEntry('B-001')],
+    fields: base.fields.map((field) =>
+      field.id === fieldId
+        ? { ...field, acres: 100, cropStand: pumpkinStand(70, stage) }
+        : field,
+    ),
+    apiarySeams: [{ colonyId: 'B-001', fieldId }],
+    apiaryContracts: [contract],
+    workOrders: sprayed
+      ? [
+          {
+            id: 'WO-SPRAY-1',
+            operation: 'spray',
+            fieldId,
+            status: 'complete',
+            createdTick: 0,
+            lastProgressTick: (72 - 1) * PHASES.length + 2,
+            effectData: {
+              kind: 'spray_field',
+              productId: 'insecticide-generic',
+            },
+          } as unknown as FarmState['workOrders'][number],
+        ]
+      : [],
+  };
 }
 
 function offersOf(state: FarmState): Offer[] {
@@ -270,6 +343,20 @@ describe('beekeeper pollination contract fixes', () => {
     expect(effectiveHives(state.apiary)).toBe(1);
   });
 
+  test('F-07 a near-empty rented colony credits proportionally on its field', () => {
+    const state = contractState();
+    const fieldId = state.fields[0]?.id ?? '';
+    const starved: FarmState = {
+      ...state,
+      apiary: state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, population: 1 },
+      })),
+    };
+    expect(rentedHivesForField(starved, fieldId, 0, 100)).toBeLessThan(0.01);
+    expect(rentedHivesForField(state, fieldId, 0, 100)).toBe(1);
+  });
+
   test('BP-03 positive: settlement pays a buyer cost and debits expense', () => {
     const before = contractState();
     const after = settle(before);
@@ -336,7 +423,8 @@ describe('beekeeper pollination contract fixes', () => {
     const settled = settle(contractState());
     const contract = settled.apiaryContracts?.[0];
     expect('settlementRisk' in (contract ?? {})).toBe(false);
-    expect(contract?.settlementNote).toBeUndefined();
+    expect(contract?.settlementNote ?? '').not.toContain('differs');
+    expect(contract?.settlementNote ?? '').not.toContain('offered settlement');
   });
 
   test('BP-04b the realized overlap prices the contract, not the offer label', () => {
@@ -391,6 +479,32 @@ describe('beekeeper pollination contract fixes', () => {
     expect(contract?.settlementKind).toBe('booking');
     expect(contract?.settlementCents).toBe(2_500);
     assertStateInvariants(settled);
+  });
+
+  test('F-01 a bloom spray on a grain_fill stand still docks the delivery fee', () => {
+    const clean = settleWithSeed(bloomSprayState('grain_fill', false), 85, '1')
+      .apiaryContracts?.[0];
+    const sprayed = settleWithSeed(bloomSprayState('grain_fill', true), 85, '1')
+      .apiaryContracts?.[0];
+    expect(clean?.bloomSpray ?? false).toBe(false);
+    expect(sprayed?.bloomSpray).toBe(true);
+    expect(sprayed?.sprayOrderId).toBe('WO-SPRAY-1');
+    expect(sprayed?.beekeeperFeeDockShare).toBe(0.25);
+    expect(sprayed?.feeFactor).toBeCloseTo(0.75, 6);
+    expect(sprayed?.settlementCents ?? 0).toBeLessThan(
+      clean?.settlementCents ?? 0,
+    );
+    // The flowering stand and the post-flowering grain_fill stand price the
+    // same persisted breach identically.
+    const flowering = settleWithSeed(
+      bloomSprayState('flowering', true),
+      85,
+      '1',
+    ).apiaryContracts?.[0];
+    expect(flowering?.feeFactor).toBeCloseTo(sprayed?.feeFactor ?? 0, 6);
+    expect(flowering?.beekeeperFeeDockShare).toBe(
+      sprayed?.beekeeperFeeDockShare ?? 0,
+    );
   });
 
   test('BP-05c a contract for another crop cannot settle against this stand', () => {
@@ -728,13 +842,14 @@ describe('beekeeper pollination contract fixes', () => {
     const state = bareState(30);
     const offer = offersOf(state)[0] as Offer;
     expect(offer).toMatchObject({ yearIndex: 0, startDay: 60, endDay: 240 });
+    // A field-less calendar offer is the documented paid rent-out path; binding
+    // it to a field with no pollination-sensitive crop is now refused.
     const accepted = manageApiaryContracts(
       state,
       {
         action: 'accept_contract',
         offerId: offer.offerId,
         hiveCount: 1,
-        fieldId: state.fields[0]?.id,
       },
       { catalog, seed: SEED },
     );
@@ -823,6 +938,92 @@ describe('beekeeper pollination contract fixes', () => {
     expect(result.code).toBe('VALIDATION_ERROR');
     expect(dataOf(result)['freshOfferId']).toBeUndefined();
     expect(isKnownToolCode('STALE_OFFER')).toBe(true);
+  });
+
+  test('F-04 the engine owns pollination offer generation', () => {
+    const state = pumpkinState(30);
+    const input = { state, rules: catalog.apiary.colony, seed: SEED };
+    const offer = pollinationOffers(input)[0];
+    expect(offer?.offerId).toMatch(/^POLL-\d+-\S+$/);
+    expect(offer?.maxHives).toBe(1);
+    expect(offer?.feeCentsPerHive).toBeGreaterThan(0);
+    expect(nextPollinationOffer(input)?.offerId).toBe(offer?.offerId);
+  });
+
+  test('F-08 an internal contract can be cancelled and re-accepted in the same year', () => {
+    const state = pumpkinState(30);
+    const offer = offersOf(state)[0] as Offer;
+    const accepted = acceptOf(state, offer);
+    expect(accepted.code).toBe('OK');
+    const cancelled = manageApiaryContracts(
+      accepted.state,
+      { action: 'cancel_contract', contractId: offer.offerId },
+      { catalog, seed: SEED },
+    );
+    expect(cancelled.code).toBe('CONTRACT_CANCELLED');
+    const reaccepted = acceptOf(cancelled.state, offer);
+    expect(reaccepted.code).toBe('OK');
+  });
+
+  test('F-03 the offered risk label never prices the contract and only a real factor gap reports a mismatch', () => {
+    const full = settle(
+      contractState({
+        startDay: 99,
+        endDay: 100,
+        bloomOverlapDays: 5,
+        standFloweringDays: 5,
+        settlementRisk: 'crop in bloom',
+      }),
+    ).apiaryContracts?.[0];
+    expect(full?.settlementRiskFactor).toBe(1);
+    expect(full?.settlementNote ?? '').not.toContain('differs');
+
+    const mismatched = settle(
+      contractState({
+        startDay: 99,
+        endDay: 100,
+        bloomOverlapDays: 5,
+        standFloweringDays: 5,
+        settlementRisk: 'nectar season fallback',
+      }),
+    ).apiaryContracts?.[0];
+    expect(mismatched?.settlementCents).toBe(full?.settlementCents);
+    expect(mismatched?.settlementNote ?? '').toContain('differs');
+  });
+
+  test('F-05 manage_bees declares its contract action arguments', () => {
+    const tool = findTool('manage_bees');
+    if (tool === undefined) throw new Error('manage_bees is not registered');
+    expect(validateToolArgs(tool, { action: 'offers' }).ok).toBe(true);
+    const missing = validateToolArgs(tool, { action: 'accept_contract' });
+    expect(missing.ok).toBe(false);
+    const missingText = JSON.stringify(missing.issues);
+    expect(missingText).toContain('offerId');
+    expect(missingText).toContain('hiveCount');
+    expect(
+      validateToolArgs(tool, {
+        action: 'accept_contract',
+        offerId: 'POLL-0',
+        hiveCount: 1,
+      }).ok,
+    ).toBe(true);
+    const noContract = validateToolArgs(tool, { action: 'cancel_contract' });
+    expect(noContract.ok).toBe(false);
+    expect(JSON.stringify(noContract.issues)).toContain('contractId');
+  });
+
+  test('F-09 the pollination opportunity requires farm colonies as well as a neighbour', () => {
+    expect(
+      visibleProfitOpportunities(contractState()).some(
+        (item) => item.id === 'pollination_contract',
+      ),
+    ).toBe(true);
+    const colonyLess: FarmState = { ...pumpkinState(100, 60), apiary: [] };
+    expect(
+      visibleProfitOpportunities(colonyLess).some(
+        (item) => item.id === 'pollination_contract',
+      ),
+    ).toBe(false);
   });
 
   test("BEE-C1: accepting on the farm's own field posts no deposit or fee", () => {

@@ -107,3 +107,90 @@ current tree:
 
 These are recorded as passed checks, not findings.
 
+
+---
+
+# Implementation status
+
+Updated 2026-12-31 after re-checking every finding against the current tree
+and implementing the remaining fixes. Every finding is now **Implemented and
+verified**; nothing is left as a follow-up.
+
+## F1 — Medium: `nutritionShareAlerts` dead published helper
+
+- **Status:** Implemented and verified.
+- **Current state:** the helper is now live through a real caller chain.
+  `nutritionShareAlerts` (`src/farmbench/engine/livestock-reserves.ts`) is
+  called from `reserveAlerts` (`src/farmbench/engine/livestock-reserves.ts`)
+  for every herd, and `reserveAlerts` is called from
+  `domainObservationAlerts` (`src/farmbench/engine/observe-alerts.ts`), which
+  `buildObservation` merges into the published alert list. A second live caller
+  exists in `src/farmbench/tools/registry/foundation.ts` (`get_herd_status`).
+- **Test/probe evidence:**
+  `tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` — "a starving
+  herd surfaces its nutrition share alert in the published observation"
+  (zero-feed herd yields `nutrition:feed-share:H-001`, severity `high`,
+  `enablingTool: 'manage_livestock'`). Seed-1 dispatcher probe
+  `get_observation` now reports `nutrition:feed-share:H-001` and
+  `nutrition:water-share:H-001` in `alertCount: 24`.
+- **Behavior change:** none (the seam was already wired in the current tree;
+  the regression test pins it end-to-end).
+
+## F2 — Low: observation `alerts` array unbounded
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/observe-views.ts#MAX_OBSERVED_ALERTS`
+  (new, 100), `src/farmbench/engine/observe.ts#buildObservation` (priority sort
+  then bounded slice), `Observation.alertCount` / `Observation.alertsDropped`
+  (`src/farmbench/engine/observe.ts`).
+- **Design:** mirrors the notice contract. The merged alert list is sorted by
+  `alertPriority` then id *before* slicing, so a critical alert can never be
+  evicted by the cap. `alertCount` is the merged total and `alertsDropped` is
+  the difference, computed from the same list.
+- **Test/probe evidence:**
+  `tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` — "the published
+  alert list is bounded with reconciling counts and keeps the critical row"
+  (131+ events collapse to `MAX_OBSERVED_ALERTS`, `alertCount`/`alertsDropped`
+  reconcile, the critical event is still at index 0). Seed-1 dispatcher probe:
+  `alertCount: 24`, `alerts.length: 24`, `alertsDropped` absent (under cap).
+- **Doc:** `lat.md/tools.md#Observations` now documents the alert bound and
+  reconciling counts.
+
+## F3 — Low: sort-before-merge in `buildObservationTail`
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/observe-views.ts#buildObservationTail`
+  now calls `mergeAlertsById(alertFanIn)` *before* sorting `allAlerts`, so a
+  duplicate that swaps in a higher-severity row cannot leave the list
+  unsorted for a direct consumer of the tail.
+- **Test/probe evidence:**
+  `tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` —
+  "`buildObservationTail` returns a sorted, de-duplicated alert list" (duplicate
+  `event:DUP` rows collapse to the critical row, unique ids, sorted by
+  `alertPriority` then id).
+
+## F4 — Info: no critical alerts in late-activating enterprise domains
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/bees.ts#apiaryAlerts` — a colony
+  with `population <= 0` (`apiary:dead:<id>`) is now `severity: 'critical'`;
+  `ApiaryAlert.severity` widened to include `critical`.
+- **Test/probe evidence:**
+  `tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` — "a dead apiary
+  colony raises a critical alert ahead of routine warnings".
+- **Behavior change:** a dead apiary colony now ranks at `critical` priority
+  (index ahead of `high` warnings) instead of `high`.
+
+## Verification commands (2026-12-31)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` | pass (4/4) |
+| `bun test tests/unit/engine/wave4-observation-fixes.test.ts tests/unit/engine/wave5-alert-fan-in-notice-delta.test.ts` | pass (12/12) |
+| `bun test tests/unit/engine/enh-w43-observation-visibility.test.ts tests/unit/engine/p0-observation-pipeline.test.ts` | 13 pass, 1 pre-existing fail (`opportunity relevance rotation`, unrelated) |
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts tests/unit/backlog-r5-observe-views.test.ts` | 21 pass, 2 pre-existing fails (`phenology` crop GDD target, unrelated) |
+| `bun test tests/unit/agent-readiness-v2-crossfile.test.ts` | 13 pass, 2 pre-existing fails (`WATER_FROZEN`, unrelated) |
+| `bunx tsc --noEmit` | pass |
+| `bunx biome check --diagnostic-level=error <4 touched files>` | pass |
+| seed-1 `get_observation` probe | pass (`alertCount: 24`, unique ids) |
+| `bun run lat check` | pre-existing repo-wide errors (279); no error on the added `lat.md/tools.md` link |

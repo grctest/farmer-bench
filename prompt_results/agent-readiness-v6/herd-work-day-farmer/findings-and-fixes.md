@@ -359,3 +359,51 @@ The previous `herd-work-day-farmer` report (dated 2026-12-28) recorded only a
 static anchor-existence pass. This run replaces every file in the folder with
 current-source findings; `prior/` and `probes/` (if present) were left
 untouched.
+
+---
+
+## Implementation status (post-remediation)
+
+Implemented on 2026-12-31. All findings below were fixed at the root cause and
+covered by targeted regressions in
+`tests/unit/engine/herd-work-v6.test.ts`. No finding was left partially
+implemented.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| HWD-01 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODE_LITERALS`, `DOMAIN_REJECTION_CODES`); `herdWorkCompletionGate` unchanged and now classified as a domain rejection | `herd-work-v6.test.ts` HWD-01 (registered code + `NOT_YET_DUE` envelope, state unchanged) |
+| HWD-02 | Medium | Implemented and verified | `src/farmbench/engine/herd-work.ts` `runWeighSession`, `runHoofTrimSession`, `runDrenchDecision` (return `sessionCostCents`, `overtimeCents`, total `costCents`) | `herd-work-v6.test.ts` HWD-02 (payload vs ledger debit) |
+| HWD-03 | Medium | Implemented and verified | `src/farmbench/engine/herd-work.ts` `restockVaccine`, `VACCINE_RESTOCK_COST_CENTS`, `herdWorkGuidance`, `herdWorkAlerts`; `src/farmbench/tools/registry/herd-work.ts` `restock_vaccine` action and status recovery block | `herd-work-v6.test.ts` HWD-03 (powered restock clears excursions; dark refusal; status names action) |
+| HWD-04 | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` `TREATMENT_PRODUCT_RULES.wormer` (adds `layer`, `broiler`) and `parasiteLoadForHerd` (persisted `fecEpg` burden for paddock-free herds); `src/farmbench/engine/herd-work.ts` `runDrenchDecision` clears the standing paddock load through `clearParasiteLoad` | `herd-work-v6.test.ts` HWD-04 (layer drench clears FEC burden; paddock burden falls and intake factor improves) |
+| HWD-06 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` `CONDITIONAL_REQUIRED_TOOL_ARGS.manage_herd_work` schedule group now `['kind', 'task']` | `herd-work-v6.test.ts` HWD-06 (`task` validates and books; missing kind/task and unknown task are refused) |
+| HWD-07 | Low | Implemented and verified | `src/farmbench/engine/livestock-breeding.ts` `DEFAULT_CULL_WEIGHT_KG.guardian_dog = 25`; `src/farmbench/engine/herd-work.ts` `runWeighSession` limits a muster to one BCS append per herd per day | `herd-work-v6.test.ts` HWD-07 (dog reading 20–30 kg; second same-day weigh does not grow the history; repeat is `ALREADY_CONTAINED`) |
+| HWD-08 | Low | Implemented and verified | `src/farmbench/engine/herd-work.ts` `herdWorkGuidance`; `src/farmbench/tools/registry/herd-work.ts` `status` payload; `src/farmbench/engine/observe.ts` `v6ObservationViews` `herdWork` | `herd-work-v6.test.ts` HWD-08 (fresh status/observation name `schedule`; pending blind drench names `run_herd_diagnostic`) |
+| HWD-09 | Low | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts` `WelfareReport.bodyConditionScore` and neutral-at-3 condition adjustment | `herd-work-v6.test.ts` HWD-09 (score 1 < 3 < 5; score 3 equals the legacy default) |
+| HWD-10 | Low | Implemented and verified | `src/farmbench/engine/herd-work.ts` `herdFecRecord` + `herdWorkAlerts` stale-FEC alert; tool `derivedFec` now shares `herdFecRecord` | `herd-work-v6.test.ts` HWD-10 (old FEC + pending drench raises `herdwork:fec-stale:H-001`; fresh/absent FEC does not) |
+| HWD-11 | Low | Implemented and verified | `src/farmbench/engine/herd-work.ts` `postHerdWorkSessionCost` now uses `payOrAccrue` (shortfall accrues to `accounts_payable`, never negative cash) | `herd-work-v6.test.ts` HWD-11 (drained cash leaves cash at 0 and adds 1,500 to accounts payable) |
+| HWD-12 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` `v6ObservationViews` `herdWork.sessions` includes optional `workOrderId` | `herd-work-v6.test.ts` HWD-12 (observation matches status work order id; legacy session omits the key) |
+
+### Resolved items re-verified
+
+| Id | Status | Evidence |
+|---|---|---|
+| HW-01 | Re-verified resolved | `scheduleHerdWorkDay` creates the proposed `herd_work` order and returns `activationPath: 'activate_work_order'`; `activateHerdWorkOrder` binds an operator |
+| HW-02 | Re-verified resolved | caller `skill` is collected into `ignoredArgs` on success and refusal |
+| HW-04 | Re-verified resolved | `feedHazardLotNotice` called from `livestock-tick.ts#advanceHerdForTick` |
+| HW-05 | Re-verified resolved | species `DEFAULT_CULL_WEIGHT_KG`; `vaccineEfficacy` re-export; `advanceHerdWorkNight` called from `labor-system.ts` |
+| HWD-05 | Re-verified resolved | `pruneCompletedHerdSessions` keeps completing musters bounded; session-cap test passes |
+
+### Intentional behavior changes
+
+- `manage_herd_work` completion payloads now report `costCents` as the full
+  posted session cost plus overtime, with the components available as
+  `sessionCostCents` and `overtimeCents`.
+- `manage_herd_work` gains a priced `restock_vaccine` action and a
+  `vaccineRecovery` status block. A shortfall on any herd-work settlement now
+  accrues to `accounts_payable` instead of driving cash negative.
+- `wormer` is now licensed for `layer` and `broiler`; a paddock-free herd's
+  persisted `fecEpg` burden is consumed by the tick, and a targeted drench
+  clears the standing paddock load as well as the herd FEC.
+- Herds with a persisted `conditionScore` other than 3 move the welfare score
+  by up to ±5 points; herds without a condition score and score-3 herds keep
+  the legacy total.

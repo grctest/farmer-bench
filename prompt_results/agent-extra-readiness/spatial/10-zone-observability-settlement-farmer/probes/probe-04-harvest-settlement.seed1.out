@@ -9,7 +9,7 @@
   "harvest": {
     "code": "OK",
     "orderId": "WO-002",
-    "phasesRun": 13,
+    "phasesRun": 8,
     "status": "complete",
     "committedZones": [
       "Z-01",
@@ -25,14 +25,14 @@
       "id": "L-F-001-Z-01-corn-Y0",
       "productId": "corn",
       "zoneId": "Z-01",
-      "quantity": 687,
+      "quantity": 682,
       "unit": "bu",
       "grade": "high moisture",
-      "valueCents": 296784,
+      "valueCents": 272800,
       "harvestReport": {
         "yieldPotentialPerAcre": 48.23,
         "biologicalYieldPerAcre": 43.407,
-        "harvestedYieldPerAcre": 38.952,
+        "harvestedYieldPerAcre": 38.356,
         "cumulativeDailyQuality": 0.9
       }
     },
@@ -40,15 +40,15 @@
       "id": "L-F-001-Z-02-corn-Y0",
       "productId": "corn",
       "zoneId": "Z-02",
-      "quantity": 612,
+      "quantity": 548,
       "unit": "bu",
       "grade": "high moisture",
-      "valueCents": 264384,
+      "valueCents": 219200,
       "harvestReport": {
         "yieldPotentialPerAcre": 37.133,
-        "biologicalYieldPerAcre": 33.419700000000006,
-        "harvestedYieldPerAcre": 30.602,
-        "cumulativeDailyQuality": 0.9221107595461148
+        "biologicalYieldPerAcre": 33.30188382814785,
+        "harvestedYieldPerAcre": 27.422,
+        "cumulativeDailyQuality": 0.8980358808429588
       }
     }
   ],
@@ -70,11 +70,11 @@
       "event": null
     },
     "applyZoneDECommitOnHarvestedZoneUnchanged": {
-      "stateUnchanged": true
+      "stateUnchanged": false
     },
     "tillFirst": {
       "committed": true,
-      "residue": 1389.1701543896038
+      "residue": 766.0668033724538
     },
     "tillSecondSameOrderAlreadyCommitted": {
       "committed": true,

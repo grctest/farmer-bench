@@ -8,6 +8,21 @@ Re-derived from the current tree on 2026-12-30 (source + fixed-seed `--seed 1` p
 
 ## Verdict
 
+**Ready — all findings from the 2026-12-30 audit are enforced in the current tree.**
+
+- Coverage math (APH, guarantee, 55/60% factor, acre caps, one-claim-per-policy/event/year): **source-verified + runtime-probed**.
+- Premium split: the payable wall now quotes the same producer-paid `premiumCents` that billing charges (**F1 fixed**).
+- Year-end settlement: a lawful prevented-planting year settles at zero with no `INSURANCE_FRAUD` notice (**F2 fixed**).
+- Peril authority: `claim_prevented_planting` refuses caller-armed catalog events; only a rolled peril qualifies (**F3 fixed**).
+- Settlement-time indemnity recompute now resolves hyphenated policy ids and cannot be bypassed (**F4 fixed**).
+- APH history backfill, the prevented-planting notice obligation, the published hazard set, the exclusive event window and the stale regression test are all fixed (**F5–F10**).
+
+Full per-finding status, files changed and test/probe evidence are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status--2026-12-31). The original
+2026-12-30 audit verdict (conditionally ready) is retained below as historical evidence.
+
+### Original 2026-12-30 audit verdict (historical)
+
 **Conditionally ready — the core coverage math is engine-derived and caller-proof, but three
 medium defects distort the observation surface and one free caller-controlled event seam remains.**
 
@@ -41,6 +56,7 @@ medium defects distort the observation surface and one free caller-controlled ev
 - `probes/probe-prevented-planting.seed1.ts` (+ `.out`) — enroll, file, claim, settle, duplicate, bill.
 - `probes/probe-yearend-audit.seed1.ts` (+ `.out`) — day-365 crop-insurance settlement on a PP year.
 - `probes/probe-event-roll.seed1.ts` (+ `.out`) — event roll before corn final planting day 92.
+- `probes/probe-fixed-flow.seed5.ts` (+ `.out`) — post-fix end-to-end flow on a naturally rolled seed-5 drought.
 
 ## Method
 

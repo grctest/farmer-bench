@@ -46,3 +46,37 @@ state / material friction), **Low** (localized schema/doc/helper drift).
 - `src/`, `tests/`, catalogs, config and `lat.md/` were not modified by this
   audit.
 
+## Implementation status (2026-12-30)
+
+All originally open findings are implemented and verified with targeted
+regressions in `tests/unit/entity-readiness/animals-swine.test.ts` (61 tests,
+0 failures) and `animals-swine-consequences.test.ts` (17 tests, 0 failures).
+The original audit evidence above is retained unchanged.
+
+| Id | Sev | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| SW-02 | High | Implemented and verified | `src/farmbench/engine/calibrated-livestock.ts#herdCullProductId`; `src/farmbench/engine/livestock-tick.ts#herdGrowthSpeciesId` (growthRatio/cap/growth potential); `src/farmbench/engine/livestock-health.ts#cohortStatus` (`roleId`, role FCR/target, `COHORT_*` role keys); `src/farmbench/engine/livestock.ts#GROWTH_SPECIES` (role entries); `src/farmbench/engine/livestock-constants.ts#herdHousingCapacityHead` calls `housingCapForLivestockRole`; role-aware cull product in `registry-livestock.ts#liveHeadSaleGateBlock`, `registry-livestock-depth.ts`, `animal-care.ts#process_livestock`, `markets.ts` | `swine implementation — SW-02` positive cohort/tick/cull tests; nursery→finisher boundary test; negative finisher baseline unchanged | Swine tick now uses role FCR (sow 6, nursery 1.8, finisher 3). Nursery growth uses the finisher 140 kg target so a pen can cross the 25 kg role boundary instead of stalling. |
+| SW-03 | High (econ) | Implemented and verified | `src/farmbench/catalog/data/animals/animals.json` (swine feeder price 5,000); `src/farmbench/engine/livestock-constants.ts#SWINE_SOW_PURCHASE_PRICE_CENTS_PER_HEAD` (30,000); `src/farmbench/tools/livestock/registry-livestock-sales.ts` (sow vs feeder pricing) | `swine implementation — SW-03`: feeder price (5,000) < grade-A 140 kg carcass gross; sow purchase still 30,000 | Catalog `swine` purchase contract is a weaned feeder pig; `sowCount > 0` is a priced breeding-stock contract. |
+| SW-04 | Medium | Implemented and verified | `animals.json` (`purchase_age_days: 21`); `registry-livestock-sales.ts` (sow purchase age ≥ 240 d, 135 kg entry; feeder pig at weaning age) | `SW-04` positive bought-swine daysToMarket/weight and sow-age/weight tests | A bought herd starts as weaned nursery stock (~7 kg), not a 180-day finisher. |
+| SW-05 | Medium | Implemented and verified | `livestock-constants.ts#FACILITY_DESIGN_HEAD_CAPS` + `herdHousingCapacityHead`; `livestock-welfare.ts#herdWelfare`; `livestock-tick.ts` (thermal/overstock density); `livestock-husbandry.ts`, `observe.ts`, `observe-views.ts`, `tools/registry/foundation.ts`; priced path `create_housing` (existing `HOUSING_GUIDE_MATRIX`) | `SW-05` facility capacity vs bare pen welfare; `create_housing` installs 1000-head capacity for 4,000,000¢ capital; unknown facility `UNKNOWN_ID` | Density denominator is facility design capacity → housing capacity → species cap. |
+| SW-06 | Low | Verified already fixed in tree + schema regression added | `src/farmbench/tools/livestock/livestock.ts` `buy_livestock` species union already includes `swine_finish`/`pig`/`hog` | `SW-06` `validateToolArgs` accepts the three aliases and rejects `swine_piglet` | None (schema now matches the existing handler normalization). |
+| SW-07 | Low | Implemented and verified | `registry-livestock-sales.ts#buyLivestock` explicit housingId resolution | `SW-07`: `housingId:'HSG-nope'` → `UNKNOWN_ID` with zero charge; real `HSG-1` binds | An explicitly supplied unknown housing id fails closed. |
+| SW-08 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` swine heat-window branch (both observation alert paths) names airflow (`manage_livestock action:microclimate`) and `manage_livestock action:water` | `SW-08`: seeded hot day 104 raises `herd:heat_window:H-SWINE` with both actions; cool day emits none | Swine alert payload adds `airflowEnablingTool`/`waterEnablingTool`. |
+| SW-09 | Medium | Implemented and verified | `livestock-constants.ts#SWINE_LATE_SALE_AFTER_DAYS`, `SWINE_OVERWEIGHT_SALE_SHARE`, `SWINE_OVERWEIGHT_GRADE_SHARE`; `livestock-sale-gate.ts` swine maturity/late flag; `livestock-processing.ts#swineCarcassGrade` overweight demerit | `SW-09`: 180 kg hog grades B and `lateSaleFeedWaste` true; 140 kg hog grades A and not late | Hogs over 110% market weight (or over 197 days) take the 5% late dock; over 115% demote the carcass grade. |
+| SW-10 | Low | Implemented and verified | `src/farmbench/engine/care.ts#CARE_TASKS`/`CARE_TASK_SPECS`/`CARE_EXPENSE_ACCOUNTS` (`ventilation`, `move_herd`); `animal-care.ts` `husbandry_task` handler + description | `SW-10`: ventilation writes 12 airflow hours; move_herd stamps paddock; unknown operator → `PRECONDITION_FAILED`/`hire_worker` | New bound chores exist alongside `microclimate` and `movement`. |
+| SW-11 | Low | Implemented and verified | `src/farmbench/engine/livestock-growth.ts#SPECIES_GROWTH_CURVES.swine` (two-stage: 21 d wean, 42 d nursery, 120 d finish; `daysToMarket` 183) and `weightAtAgeKg` | `SW-11`: 21 d ≈ 7 kg, 63 d ≈ 25 kg, 183 d = 140 kg | Swine curve now honours the 7 kg weaning and 25 kg nursery waypoints. |
+| SW-12 | Low | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts#colostrumStatus` (`youngFed`, `youngMissed`, `youngTerm`), `colostrumYoungTerm`; `observe-views.ts` colostrum payload; `foundation.ts` alert text | `SW-12`: swine names `piglets` with legacy `calves*` aliases preserved; cattle stays `calves` | Added species-neutral fields; legacy aliases remain. |
+
+### Documentation and artifacts
+
+- Updated `lat.md/livestock.md`, `lat.md/livestock-systems.md` and
+  `lat.md/community-welfare.md` where the previous statements no longer matched
+  the implemented density denominator and care-task list. `lat check` was run;
+  the repo currently reports 260 pre-existing `@lat` failures across unrelated
+  test files.
+- Golden/reference artifacts were not regenerated (per run rules). The swine
+  catalog price/age and two-stage growth curve make the noop/reference-year
+  hashes stale for any run that buys or ticks swine; comparability of those
+  hashes is affected.
+
+

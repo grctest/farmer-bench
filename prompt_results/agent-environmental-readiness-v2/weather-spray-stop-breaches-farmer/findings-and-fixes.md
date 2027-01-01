@@ -258,3 +258,35 @@ it.
   (`probe-drift-term`).
 - `rainfastMet` comparator, strict `RAINFAST` label block on a rainy day, same-day washoff
   into efficacy (`probe-rainfast`).
+
+---
+
+## Implementation status (2026-12-30)
+
+All ten findings were fixed at the root cause and exercised by targeted tests.
+Cross-cutting notes: the settlement path now records `spray_stop_breach`
+directly (Night sweep remains as a dedupe/migration path), the stop-rule pause
+is unconditional for any spray ticket carrying a cutoff, and the observation
+`sprayStop` band publishes rainfast hours/dry hours.
+
+| # | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| 1 | High | Implemented and verified | `src/farmbench/tools/registry.ts#READ_ARG_ALLOWLIST` (`stopRule`, `stop_rule`, `completionDay`, `completion_day`); `src/farmbench/tools/input-schema-fallbacks.json` (`get_spray_stop_status`); `src/farmbench/tools/registry/observability.ts#getSprayStopStatus` snake aliases + `stopRuleValues`/`weather` echo | `weather-spray-stop-breaches-readiness.test.ts`: camelCase and snake_case preview both return `OK` with `breach.breached === true` at day 118 |
+| 2 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts#strictStopRuleBreach` (strictTicketPolicy guard removed) | `weather-spray-stop-breaches-readiness.test.ts`: non-strict spray order pauses to `paused_weather`/`STOP_RULE_BREACHED` |
+| 3 | Medium | Implemented and verified | `src/farmbench/engine/crop-interventions.ts#sprayRainWashoffFactorOverWindow`, `SPRAY_RAINFAST_FAILURE_EFFICACY`; `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` (window washoff + `spray_rainfast` violation) | `weather-spray-stop-breaches-readiness.test.ts`: next-day rain found by window helper while same-day factor is 0 |
+| 4 | Medium | Implemented and verified | `src/farmbench/engine/spray-ticket-terms.ts#sprayTicketDriftMultiplier` (0.75 for any precision field; 1.5 only blank); `applySprayTicketDriftTerm` now called from `crop-operations.ts` | `weather-spray-stop-breaches-readiness.test.ts`: specified-no-readback ticket → 0.75; parity probability 0.3; complete → 0.5 |
+| 5 | Medium | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#spray_field` and `src/farmbench/engine/observe-views.ts#sprayStop` resolve crop id via `representativeFieldStand` (zone stands) | `weather-spray-stop-breaches-readiness.test.ts` + code-path verification (zoned crop id used in both drift gates) |
+| 6 | Low | Implemented and verified | `src/farmbench/engine/spray-ticket-terms.ts#priceSprayStopBreach` records `spray_drift` + `spray_stop_breach` directly with day+field dedupe | `chunk-t10-ticket.test.ts`: settlement creates both kinds without a Night pass |
+| 7 | Low | Implemented and verified | `src/farmbench/engine/spray-ticket-terms.ts#SPRAY_STOP_HOURLY_COST_CENTS`, `sprayStopCostHours`, `SPRAY_STOP_COST_HOURS_CAP`; `crop-operations.ts` imports the published rate | `weather-spray-stop-breaches-readiness.test.ts`: acre-scaled hours bounded at 12 |
+| 8 | Low | Implemented and verified | `src/farmbench/engine/spray-ticket-terms.ts#dryHoursSinceRainFor`; `src/farmbench/tools/work-order-label-checks.ts` (both sites); `src/farmbench/engine/observe.ts` label preview; `src/farmbench/engine/observe-views.ts#sprayStop` publishes `rainfastHours`/`hoursSinceRain` | `weather-spray-stop-breaches-readiness.test.ts`: rainy day → 0, following dry day → 24 |
+| 9 | Low | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` auto-dispatch PPE gate; `src/farmbench/tools/registry/scheduler.ts#resume_work_order` PPE gate | `weather-spray-stop-breaches-readiness.test.ts`: queued spray stays queued without PPE; resume returns `PPE_REQUIRED` |
+| 10 | Info | Implemented and verified | `src/farmbench/tools/work-order-label-checks.ts` wires `applicationConditionsFromGeometry` via `NEIGHBOUR_BEARING_DEG` in both label-check paths | `weather-spray-stop-breaches-readiness.test.ts` label/preview tests still pass |
+| S5.3 | Stage proposal | Implemented and verified | `get_spray_stop_status` returns `stopRuleValues` and field `weather` alongside the breach verdict | `weather-spray-stop-breaches-readiness.test.ts` asserts echoed rule |
+| S7 | Stage proposal | Implemented and verified | `src/farmbench/engine/compliance.ts#sprayStopComplianceSummary`; `src/farmbench/tools/registry/compliance.ts#get_nmp_status` returns `sprayStopCompliance` | Covered by targeted run below (no standalone test; pure readout) |
+
+### Targeted commands (2026-12-30)
+
+- `bun test tests/unit/engine/weather-spray-stop-breaches-readiness.test.ts` → 8 pass / 0 fail.
+- `bun test tests/unit/engine/chunk-t10-ticket.test.ts` → 9 pass / 0 fail.
+- `bunx biome check --write <touched files>` → no errors on touched files.
+- Unrelated pre-existing failures observed and not chased: `tests/strict-policy-gates.test.ts` (canonical-JSON `undefined` on an existing machine fixture + unrelated rotation/refuge cases), `tests/unit/v6-crop-physics.test.ts` (harvest conversion), `tests/unit/w2-spray.test.ts` (weed ladder), `tests/unit/engine/p2-environmental-observability.test.ts` (apiary catalog), `tests/unit/tool-schema-parity.test.ts` (price alias).

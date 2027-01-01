@@ -363,6 +363,8 @@ describe('wave 4 relevance and read menus', () => {
       creditsIssued: 10,
       registryFeeCents: 0,
       permanenceYears: 5,
+      settledYearIndex: 0,
+      settledDay: 100,
     };
     const pending = ecosystemPendingClawbackCents(record, program, {
       yearIndex: 0,

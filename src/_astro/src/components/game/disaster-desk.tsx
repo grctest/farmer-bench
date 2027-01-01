@@ -206,16 +206,16 @@ export function DisasterEventCard({
       hint={`Started day ${event.startDay} · ${event.daysActive} day${event.daysActive === 1 ? '' : 's'} active · ${event.daysRemaining} day${event.daysRemaining === 1 ? '' : 's'} remaining${event.compoundFactor === undefined ? '' : ` · compound ×${event.compoundFactor}`}${event.campaignId === undefined ? '' : ` · campaign ${event.campaignId}`}`}
     >
       <p className={`text-xs ${MUTED}`}>
-        Affects {event.affectedSystems.join(', ') || 'no system reported'}.
+        Affects {(event.affectedSystems ?? []).join(', ') || 'no system reported'}.
       </p>
       <p className={`text-[10px] ${MUTED}`}>
         Event id <span className="font-mono">{event.eventId}</span> - use this
         id when filing a claim or aid form.
       </p>
-      {event.contributingHazards.length === 0 ? null : (
+      {(event.contributingHazards ?? []).length === 0 ? null : (
         <p className={`text-xs ${MUTED}`}>
           Contributing hazards:{' '}
-          {event.contributingHazards
+          {(event.contributingHazards ?? [])
             .map((hazard) => titleCase(hazard.replace(/[_-]+/g, ' ')))
             .join(', ')}
           {event.campaignName === undefined ? '' : ` (${event.campaignName})`}

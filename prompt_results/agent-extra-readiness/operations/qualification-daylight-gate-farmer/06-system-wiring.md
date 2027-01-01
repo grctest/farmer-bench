@@ -39,3 +39,7 @@ Probes: `probes/probe-gates.seed1.ts|out`, `probes/probe-queue.seed1.ts|out`, `p
 
 **Works.** `createSchedulerSystem` is the live tick entry point and wires qualification, fatigue and daylight into dispatch and progression.
 
+
+---
+
+**Implementation status (post-fix):** the gaps recorded in this stage are fixed and verified; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md#implementation-verification-post-fix).

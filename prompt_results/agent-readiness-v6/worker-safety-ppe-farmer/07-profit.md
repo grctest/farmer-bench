@@ -48,3 +48,7 @@ Reconcile certification, PPE, compliance, injury, claim, cash and NAV effects; d
 - **Technical**: partially functional (see F-01..F-08); money paths are live and balanced.
 - **Economic**: **not verified** — no fixed-seed 365-day run. Source arithmetic suggests the protective investment is not self-financing on covered comp costs alone, which is a persona-level economic risk rather than a source defect.
 
+## Post-remediation status (2026-12-31)
+
+The Technical assessment above is the pre-remediation snapshot. All F-01..F-08 defects are implemented and verified; the money paths and NAV treatment described above were re-verified unchanged, and the Economic verdict remains "not verified" (no season run was authorised).
+

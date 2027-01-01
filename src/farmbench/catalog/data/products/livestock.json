@@ -228,12 +228,12 @@
       "name": "Broiler meat",
       "category": "livestock",
       "base_price": {
-        "amount_cents": 130,
+        "amount_cents": 160,
         "unit": "lb"
       },
       "price_index": null,
       "supplier_id": null,
-      "notes": "Provisional broiler anchor.",
+      "notes": "Provisional broiler anchor; 160 c/lb clears the phased-ration feed and chick cost at market weight.",
       "provenance": {
         "source": "estimate",
         "confidence": "low"

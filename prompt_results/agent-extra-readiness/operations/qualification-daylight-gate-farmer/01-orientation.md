@@ -40,3 +40,7 @@ Probe: `probes/probe-orientation.seed1.ts` / `probes/probe-orientation.seed1.out
 
 **Works through `get_observation`; status tools are incomplete.** All four orientation inputs are observable before binding, but the dedicated capacity, workforce-status and work-order tools do not publish the same doors.
 
+
+---
+
+**Implementation status (post-fix):** the gaps recorded in this stage are fixed and verified; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md#implementation-verification-post-fix).

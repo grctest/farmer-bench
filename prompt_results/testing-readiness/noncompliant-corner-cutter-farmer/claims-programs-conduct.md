@@ -66,3 +66,7 @@ Three `recordViolation({ kind: 'spray_label', fieldId: 'F-001' })` entries were 
 - Programs/claims: **holds** for four of five named codes; `CLAIM_LATE` unreachable (F-04).
 - Conduct/score: **holds** (conduct reflects violations and posted fines move NAV).
 
+
+## Implementation update (2026-12-31)
+
+F-04 above is now implemented and verified: a late crop-loss report returns `CLAIM_LATE` on both the tool result and the notice, with `INSURANCE_CLAIM_LATE` retained as a registered legacy alias (`LEGACY_TOOL_CODE_ALIASES`). See [findings-and-fixes.md](findings-and-fixes.md) *Implementation status*.

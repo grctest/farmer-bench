@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { effectivePlantingSeedRate } from '../../src/farmbench/engine/crop-completion.ts';
+import { refinedRotationQualityFactor } from '../../src/farmbench/engine/crop-quality.ts';
 import {
   MYCOTOXIN_RISK_COEFFICIENT,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
@@ -64,7 +65,7 @@ function parlorMachine(overrides: Partial<MachineState> = {}): MachineState {
     resaleValueCents: 9_000_000,
     fullConditionValueCents: 9_000_000,
     purchaseCostCents: 9_000_000,
-    parlorStalls: 6,
+    parlorStalls: 24,
     ...overrides,
   };
 }
@@ -268,7 +269,7 @@ describe('rotation advisory reaches stand quality once', () => {
     if (field === undefined) throw new Error('missing field');
     const result = createPlantingWorkOrder(
       state,
-      { fieldId: field.id, cropId, seedUnits },
+      { fieldId: field.id, cropId, seedUnits, frostOverride: true },
       { catalog, seed: SEED },
     );
     expect(['OK', 'QUEUED']).toContain(result.code);
@@ -279,7 +280,7 @@ describe('rotation advisory reaches stand quality once', () => {
     return effect.seedQuality;
   }
 
-  test('a tight rotation lowers whole-field stand quality once', () => {
+  test('a tight rotation prices quality once in the daily channel, not at planting', () => {
     const { state, seedUnits } = seededState('corn');
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -302,18 +303,18 @@ describe('rotation advisory reaches stand quality once', () => {
       'corn',
     );
     const tightQuality = plantedQuality(tightState, seedUnits, 'corn');
-    const expected = plantingRotationQuality(
-      tightField,
-      'corn',
-      state.clock.yearIndex,
-    );
-    expect(expected).toBeLessThan(1);
-    expect(tightQuality).toBeCloseTo(cleanQuality * expected, 5);
-    expect(tightQuality).toBeLessThan(cleanQuality);
-    expect(tightQuality).not.toBeCloseTo(cleanQuality * expected * expected, 5);
+    // The planting seedQuality is no longer haircut by the acceptance factor;
+    // refinedRotationQualityFactor owns the priced quality channel.
+    expect(tightQuality).toBeCloseTo(cleanQuality, 5);
+    expect(
+      refinedRotationQualityFactor(tightField.fieldHistory, 'corn'),
+    ).toBeLessThan(1);
+    expect(
+      plantingRotationQuality(tightField, 'corn', state.clock.yearIndex),
+    ).toBeLessThan(1);
   });
 
-  test('a zoned field takes its acre-weighted rotation penalty once', () => {
+  test('a zoned field prices rotation in the zone daily channel, not at planting', () => {
     const { state, seedUnits } = seededState('corn');
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -328,13 +329,15 @@ describe('rotation advisory reaches stand quality once', () => {
     const zonedState: FarmState = { ...state, fields: [zonedField] };
     const cleanQuality = plantedQuality(state, seedUnits, 'corn');
     const zonedQuality = plantedQuality(zonedState, seedUnits, 'corn');
+    expect(zonedQuality).toBeCloseTo(cleanQuality, 5);
     const expected = zonedRotationPenaltyFactor(
       zonedField,
       'corn',
       state.clock.yearIndex,
     );
     expect(expected).toBeLessThan(1);
-    expect(zonedQuality).toBeCloseTo(cleanQuality * expected, 5);
-    expect(zonedQuality).not.toBeCloseTo(cleanQuality * expected * expected, 5);
+    expect(
+      refinedRotationQualityFactor(zonedField.zoneHistories?.[zoneId], 'corn'),
+    ).toBeLessThan(1);
   });
 });

@@ -1,7 +1,9 @@
 /** Agent tools for field-access and water-control infrastructure assets. */
 import { errorMessage } from '../../core/errors.ts';
-import { nightlyBlowoutRisk } from '../../engine/agronomy-field-weather.ts';
-import { AUTOMATION_ASSET_PROFILES } from '../../engine/automation-profiles.ts';
+import {
+  blowoutProbabilityForField,
+  nightlyBlowoutRisk,
+} from '../../engine/agronomy-field-weather.ts';
 import {
   binSafetyStatus,
   type ResolvedBinEntrySafety,
@@ -16,10 +18,12 @@ import {
   MAX_DRYING_AIR_TEMP_C,
 } from '../../engine/drying.ts';
 import { isEventActive } from '../../engine/events.ts';
+import { PROVISIONAL_GRAIN_TEMPERATURE_C } from '../../engine/food-safety.ts';
 import { fuelDeliveryCostCents } from '../../engine/fuel-pricing.ts';
 import {
   addInfrastructureAsset,
   applyInfrastructureConstruction,
+  applyInfrastructureServiceDerates,
   FLOOD_PROTECTION_COST_PER_ASSET_CENTS,
   INFRASTRUCTURE_ASSET_KINDS,
   type InfrastructureAssetKind,
@@ -43,18 +47,23 @@ import {
   postLedgerEntry,
 } from '../../engine/ledger.ts';
 import { fieldPondDepthMm } from '../../engine/observe-views.ts';
+import { infrastructureDaysUntilDue } from '../../engine/infrastructure-service.ts';
 import {
   applyPowerAvailabilityBucket,
   GENERATOR_REGISTRATION_FUEL_L,
   GENERATOR_REGISTRATION_KW,
+  generatorReserveCapacityL,
   installGenerator,
 } from '../../engine/power-system.ts';
+import { infrastructureAssetNavCentsFor } from '../../engine/scoring-nav-helpers.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { storageAirForDay } from '../../engine/storage-logistics.ts';
 import {
   effectiveDrainageCoefficientMmPerDay,
   repairTileBlowout,
   tileBlowoutRepairCostCents,
+  yardRunoffObservation,
+  yardRunoffStateForFarm,
 } from '../../engine/tile-drainage.ts';
 import { controlledDrainageRetention } from '../../engine/water-operations.ts';
 import {
@@ -66,7 +75,7 @@ import {
   WINTERISATION_DEADLINE_DAY,
   winterisationStatus,
 } from '../../engine/water-rights.ts';
-import { weatherForRunDay } from '../../engine/weather.ts';
+import { weatherForRunDay, weatherForStateRead } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -154,7 +163,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         `Register an infrastructure asset (${INFRASTRUCTURE_ASSET_KINDS.join(', ')}) ` +
-        'at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped.',
+        'at the published registration cost; the engine sets condition, annual due day and repair cost from the kind, so caller-supplied conditionPct, dueDay and repairCostCents are ignored and echoed in ignoredArgs. An optional fieldId must name an existing field, and the inventory is capped. A registered generator installs hardware only: install the generator_auto_transfer automation via buy_automation so it can carry a grid outage.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -166,7 +175,9 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const assetKind = kind as InfrastructureAssetKind;
-        const id = stringArg(input, 'assetId') || `${kind}-${state.clock.day}`;
+        const id =
+          stringArg(input, 'assetId') ||
+          `${kind}-${state.clock.yearIndex}-${state.clock.day}`;
         const fieldId = stringArg(input, 'fieldId');
         if (
           fieldId.length > 0 &&
@@ -308,7 +319,11 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state: result.state,
             code: result.failed ? 'INSPECTION_DEFECT' : 'OK',
-            data: { asset: result.asset, failed: result.failed },
+            data: {
+              asset: result.asset,
+              failed: result.failed,
+              newlyFailed: result.newlyFailed,
+            },
           };
         } catch (error) {
           return {
@@ -463,7 +478,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           (asset) => ({
             ...asset,
             overdueDays: infrastructureOverdueDays(state, asset),
-            daysUntilDue: Math.max(0, asset.dueDay - state.clock.day),
+            daysUntilDue: infrastructureDaysUntilDue(state, asset),
             enablingTool:
               asset.failed === true
                 ? 'repair_infrastructure_asset'
@@ -512,32 +527,65 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_structure_status',
       phase: '*',
       description:
-        'Read structure condition, storm/flood damage, resale value and the derated energy capacity factor; damaged structures use repair_structure.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          structures: state.structures.map((structure) => ({
-            id: structure.id,
-            name: structure.name,
-            condition: structure.condition,
-            capacity: structure.capacity,
-            capacityUnit: structure.capacityUnit,
-            resaleValueCents: structure.resaleValueCents,
-            capacityFactor: energyCapacityFactor(structure.condition),
-            stormDamagePct: Math.min(
-              Math.max(0, 100 - structure.condition),
-              structure.stormDamagePct ?? 0,
-            ),
-            floodProtected: structure.floodProtected === true,
-            cause: structure.cause ?? null,
-            enablingTool:
-              structure.condition >= 100
-                ? 'sell_structure'
-                : 'repair_structure',
-          })),
+        'Read structure condition, storm/flood damage, resale value and the generic condition capacity factor (condition/100, used by energy installations); a worn structure can be repaired with repair_structure and sold at its condition-scaled quote with sell_structure. Pass structureId to focus one structure.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          structureId: { type: 'string' },
+          structure_id: { type: 'string' },
         },
-      }),
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const structureId = stringArgAny(input, 'structureId', 'structure_id');
+        if (
+          structureId.length > 0 &&
+          !state.structures.some((structure) => structure.id === structureId)
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: { structureId, enablingTool: 'get_structure_status' },
+          };
+        }
+        const structures =
+          structureId.length > 0
+            ? state.structures.filter(
+                (structure) => structure.id === structureId,
+              )
+            : state.structures;
+        return {
+          state,
+          code: 'OK',
+          data: {
+            structures: structures.map((structure) => ({
+              id: structure.id,
+              name: structure.name,
+              condition: structure.condition,
+              capacity: structure.capacity,
+              capacityUnit: structure.capacityUnit,
+              resaleValueCents: structure.resaleValueCents,
+              capacityFactor: energyCapacityFactor(structure.condition),
+              stormDamagePct: Math.min(
+                Math.max(0, 100 - structure.condition),
+                structure.stormDamagePct ?? 0,
+              ),
+              floodProtected: structure.floodProtected === true,
+              stormProtected: structure.stormProtected === true,
+              cause: structure.cause ?? null,
+              enablingTool:
+                structure.condition >= 100
+                  ? 'sell_structure'
+                  : 'repair_structure',
+              enablingTools:
+                structure.condition >= 100
+                  ? ['sell_structure']
+                  : ['sell_structure', 'repair_structure'],
+            })),
+          },
+        };
+      },
     },
   },
   {
@@ -557,20 +605,22 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
               readonly relativeHumidityPct: number;
             }
           | undefined;
-        try {
-          const weather = weatherForRunDay({
-            seed: context?.seed ?? 'farmbench',
-            climate: state.climate,
-            yearIndex: state.clock.yearIndex,
-            day: state.clock.day,
-          });
+        // One regime-aware weather authority: the bin-safety read must resolve
+        // the same day the storage read and the aeration engine do.
+        const weather = weatherForStateRead({
+          seed: context?.seed,
+          climate: state.climate,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          events: state.events,
+          tick: state.clock.ticks,
+        });
+        if (weather !== undefined) {
           daily = {
             tMinC: weather.tMinC,
             tMaxC: weather.tMaxC,
             relativeHumidityPct: weather.relativeHumidityPct,
           };
-        } catch {
-          daily = undefined;
         }
         const air = storageAirForDay({}, daily);
         const lotId = stringArgAny(asRecord(args), 'lotId', 'lot_id');
@@ -610,12 +660,26 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 lot.storageStructureId === undefined
                   ? undefined
                   : storageDustStatus(state, lot.storageStructureId);
+              // Grain temperature is a lot reading or the provisional warm
+              // assumption — never the day's air temperature, matching the
+              // storage read and the aeration engine.
+              const recordedTemperature =
+                typeof lot.grainTemperatureC === 'number' &&
+                Number.isFinite(lot.grainTemperatureC)
+                  ? lot.grainTemperatureC
+                  : undefined;
+              const grainTemperatureC =
+                recordedTemperature ?? PROVISIONAL_GRAIN_TEMPERATURE_C;
               return {
                 ...binSafetyStatus(
                   lot,
-                  lot.grainTemperatureC ?? air.airTemperatureC,
+                  grainTemperatureC,
                   lot.grainHumidityPct ?? air.relativeHumidityPct,
                 ),
+                grainTemperatureSource:
+                  recordedTemperature === undefined
+                    ? 'provisional_assumption'
+                    : 'lot_reading',
                 binEntry: binEntryAllowed(
                   entrySafety.oxygenPct,
                   crustedGrain,
@@ -712,7 +776,15 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === fieldId,
         );
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const active = burstActive(field, state.clock);
         const stamped =
@@ -835,11 +907,10 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'no installed automatic-transfer generator' },
           };
         }
-        // Tank cap: the generator cannot take more than its published reserve
-        // capacity (F-14-11).
-        const capacityL =
-          AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ??
-          GENERATOR_REGISTRATION_FUEL_L;
+        // Tank cap: derive the same installed reserve capacity that the
+        // installation paths added (transfer switch reserve plus registered
+        // infrastructure generator reserve).
+        const capacityL = generatorReserveCapacityL(state);
         const space = Math.max(0, capacityL - power.generatorFuelL);
         if (space <= 0) {
           return {
@@ -1095,7 +1166,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        "Read tile installation, condition, effective drainage capacity, blowout state, persisted blowout detail and today's storm-driven blowout probability per field. Repair restores 90% of design condition, not 100%.",
+        "Read tile installation, condition, effective drainage capacity, blowout state, persisted blowout detail, today's storm-driven blowout probability and the calm-weather seasonal blowout risk per field. repair_tile restores 90% of design condition, not 100%.",
       invoke: (state, args, context) => {
         let rainMm = 0;
         let windMs = 0;
@@ -1141,6 +1212,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             rainMm,
             windMs,
+            yard: yardRunoffObservation(yardRunoffStateForFarm(state)),
             fields: drainageFields.map((field) => {
               const drainage = field.drainage;
               if (drainage === undefined) {
@@ -1153,6 +1225,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   tileConditionPct: null,
                   effectiveDrainageMmPerDay: 0,
                   blowoutProbability: 0,
+                  seasonalBlowoutProbability: 0,
                   pondDepthMm: Math.round(fieldPondDepthMm(field) * 10) / 10,
                   enablingTool: 'install_tile',
                   enablingArgs: { fieldId: field.id },
@@ -1188,11 +1261,23 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                   day: state.clock.day,
                   drought,
                 }),
+                seasonalBlowoutProbability:
+                  Math.round(
+                    blowoutProbabilityForField({
+                      field,
+                      rainMm: 0,
+                      windMs: 0,
+                      storm: false,
+                      yearIndex: state.clock.yearIndex,
+                    }) * 1000,
+                  ) / 1000,
                 enablingTool: !drainage.tileInstalled
                   ? 'install_tile'
                   : drainage.tileBlowout
                     ? 'repair_tile'
-                    : 'manage_water_ops',
+                    : drainage.outletBlocked === true
+                      ? 'manage_water_ops action:unblock'
+                      : 'manage_water_ops',
                 enablingArgs: { fieldId: field.id },
               };
             }),
@@ -1215,7 +1300,18 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const index = state.fields.findIndex((field) => field.id === fieldId);
         const field = state.fields[index];
-        if (field === undefined || field.drainage === undefined) {
+        if (field === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
+        }
+        if (field.drainage === undefined) {
           return { state, code: 'NOT_FOUND', data: { fieldId } };
         }
         if (field.drainage.tileBlowout !== true) {
@@ -1238,7 +1334,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
           `Repair tile ${fieldId}`,
           [
             {
-              accountId: 'structures',
+              accountId: 'repairs',
               direction: 'debit',
               amountCents: costCents,
             },
@@ -1310,7 +1406,7 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'dispose_infrastructure_asset',
       phase: 'M/A/E',
       description:
-        'Retire a registered infrastructure asset that has no outlet through a structure sale. Refused while a live structure links to the asset (sell it first); removal posts no cash and drops the asset from its NAV sub-bucket.',
+        'Retire a registered infrastructure asset that has no outlet through a structure sale. Refused while a live structure links to the asset (sell it first); removal posts its condition-priced NAV basis as salvage proceeds to cash and drops the asset from its NAV sub-bucket.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -1347,9 +1443,74 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const salvageProceedsCents = infrastructureAssetNavCentsFor(asset);
+        const bookedBasisCents = Math.min(
+          Math.max(
+            0,
+            Math.round(
+              asset.registrationCostCents ??
+                infrastructureRegistrationCostCents(asset.kind),
+            ),
+          ),
+          Math.max(0, accountBalanceCents(state.ledger, 'structures')),
+        );
+        const gainCents = Math.max(0, salvageProceedsCents - bookedBasisCents);
+        const lossCents = Math.max(0, bookedBasisCents - salvageProceedsCents);
+        const entries = [
+          ...(salvageProceedsCents > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'debit' as const,
+                  amountCents: salvageProceedsCents,
+                },
+              ]
+            : []),
+          ...(bookedBasisCents > 0
+            ? [
+                {
+                  accountId: 'structures',
+                  direction: 'credit' as const,
+                  amountCents: bookedBasisCents,
+                },
+              ]
+            : []),
+          ...(gainCents > 0
+            ? [
+                {
+                  accountId: 'other_income',
+                  direction: 'credit' as const,
+                  amountCents: gainCents,
+                },
+              ]
+            : []),
+          ...(lossCents > 0
+            ? [
+                {
+                  accountId: 'losses',
+                  direction: 'debit' as const,
+                  amountCents: lossCents,
+                },
+              ]
+            : []),
+        ];
+        const ledger =
+          entries.length > 0
+            ? postLedgerEntry(
+                state.ledger,
+                state.clock,
+                `Dispose infrastructure asset ${assetId}`,
+                entries,
+              )
+            : state.ledger;
         return {
-          state: {
+          state: applyInfrastructureServiceDerates({
             ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
             extendedSystems: {
               ...state.extendedSystems,
               infrastructure: {
@@ -1357,9 +1518,17 @@ export const infrastructureToolEntries: readonly OrderedToolDefinition[] = [
                 assets: assets.filter((candidate) => candidate.id !== assetId),
               },
             },
-          },
+          }),
           code: 'OK',
-          data: { assetId, assetKind: asset.kind, disposed: true },
+          data: {
+            assetId,
+            assetKind: asset.kind,
+            disposed: true,
+            salvageProceedsCents,
+            bookValueCents: bookedBasisCents,
+            gainCents,
+            lossCents,
+          },
         };
       },
     },

@@ -103,3 +103,41 @@ Evidence classes used: `source-verified` only. `committed-artifact` was consulte
 - lat.md references unresolved: 0
 - Findings: GRH-01 (High), GRH-02 (High), GRH-04 (Medium), GRH-07 (Medium), GRH-06 (Low), GRH-08 (Low), GRH-09 (Low), GRH-10 (Low); GRH-03 and GRH-05 acknowledged resolved.
 - Runtime: not re-probed; no runtime success claimed.
+
+---
+
+## Remediation verification (2026-12-31)
+
+All commands were run in `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/v6-greenhouse-specialty-crop-farmer.test.ts` | **PASS** — 11 pass, 0 fail (39 expect calls). Covers GRH-01 driver registration/1-day smoke, GRH-04, GRH-06, GRH-07, GRH-08, GRH-09, GRH-10. |
+| `timeout 180 bun test tests/unit/engine/greenhouse-climate.test.ts tests/unit/transplant-chill-settlement.test.ts` | **PASS** — 30 pass, 0 fail (94 expect calls). Includes updated short-cash energy accrual test and GRH-02 queued hand-off test. |
+| `timeout 180 bun test tests/unit/entity-readiness/equipment-greenhouse.test.ts` | **PASS** — 25 pass, 0 fail (77 expect calls). Cooldown expectation updated to `ENABLING_TOOL_REQUIRED`. |
+| `timeout 180 bun test tests/unit/r54-agent3-greenhouse.test.ts` | **PASS** — 1 pass, 0 fail. |
+| `timeout 180 bunx biome check <touched files>` | **PASS** — 0 errors, 24 pre-existing warnings. |
+| `timeout 180 lat check` | Completed with **273 pre-existing errors** across unrelated files; no error references the edited `lat.md/crops.md` sections (lines ~220-222). Two pre-existing broken links remain at `lat.md/crops.md:53` and `:61`, untouched by this remediation. |
+| `timeout 180 bun -e "...runLifecycleDriver('protected_cultivation_year','1',365,{executionPath:'direct'})"` | **Timed out** (exit 124) at the 180s verification budget on the shared host (~0.8s per phase tick). No full-year NAV claim is made. |
+
+Observations:
+
+- `tests/unit/observation-completeness.test.ts` currently has 4 unrelated failures (`field.cropStand.qualityHistory.at` undefined in `observe-views.ts:6892`) caused by concurrent work outside this report's scope; they were not touched by this remediation.
+
+### Files changed in remediation
+
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/greenhouse-climate.ts`
+- `src/farmbench/engine/protected-cultivation.ts`
+- `src/farmbench/engine/transplants.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/tools/registry/greenhouse.ts`
+- `src/farmbench/tools/registry/machinery-repair.ts`
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`
+- `src/farmbench/tools/registry/markets-specialty.ts`
+- `src/farmbench/runner/lifecycle-drivers.ts`
+- `lat.md/crops.md`
+- `tests/unit/v6-greenhouse-specialty-crop-farmer.test.ts` (new)
+- `tests/unit/engine/greenhouse-climate.test.ts`
+- `tests/unit/entity-readiness/equipment-greenhouse.test.ts`

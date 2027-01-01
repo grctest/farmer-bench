@@ -50,3 +50,7 @@ Does an installed control decay, suppress only existing loss (never create damag
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: efficacy and decay are live and monotone; disclosure of the hidden driver remains incomplete.
+
+## Implementation update (2026-12-31)
+
+M-62-1 is implemented and verified. `wildlifeDamageBreakdown` is now the single authority for the damage factor and per-species `damageShare` (`remaining` after controls), and is published by `get_wildlife_status` and the field observation. The raw hidden pressure draw remains unpublished; only the settlement damage share is exposed, so the loss is attributable across stale sightings. Regression: `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts -t "M-62-1"` passes; `tests/unit/engine/p1-wildlife-pressure.test.ts` and `tests/unit/strict-policy-gates.test.ts` also pass.

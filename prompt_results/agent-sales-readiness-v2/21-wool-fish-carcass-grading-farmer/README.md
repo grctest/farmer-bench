@@ -2,7 +2,20 @@
 
 Runtime + source audit for `prompts/sales-prompts/21-wool-fish-carcass-grading-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Overall verdict
+## Implementation status (2026-12-30)
+
+**Implemented and verified for F-01, F-02, F-03, F-05, F-06, F-07, F-08, F-09, F-10, F-11, F-12 and F-13. One finding remains blocked by compute, not by code: the full fixed-seed 365-day dispatcher season (F-04).**
+
+- Every animal-product sale screen now quotes the authority the sale handler pays: wool/carcass lots via the livestock catalog base × `gradeMultiplier`, fish via `fishProvisionalPrice()` × `FISH_GRADE_MULTIPLIER`, with `enablingTool: 'sell_product'` or `'sell_fish'` (F-01).
+- Graded animal lots rank ahead of opening bulk inputs, the sales slice stays within its floor, and a 5+ lot inventory no longer drops the whole slice (F-02).
+- `sell_product { product: 'fish' }` redirects to its sole lawful outlet `sell_fish`; aquaculture is discoverable from `get_enterprise_status` and `get_fish_pond_status` (F-03).
+- `send_to_processing` sheep settles on the shared lamb carcass basis at the published 50% dressing share (F-05); `WOOL_CENTS_PER_LB` is derived from the catalog row and a run bundle that drifts is refused at boot (F-06); `get_fish_pond_status` publishes the grade, health thresholds and the fish-loop readiness block (F-07, F-13).
+- The unreachable processor weight dock is removed (accept/reject-only, F-08); the sheep observation readout reports the actual unsold clip lot (F-09); the weigh prerequisite names the real `manage_herd_work` schedule action (F-10); `sell_fish` rejects caller price arguments (F-11); the fish grade-C documentation matches the saleable discount (F-12).
+- **Blocked (F-04):** a full 365-day fixed-seed season was not run. A fresh fixed-seed 4-tick (one-day) timing probe measured **19,601 ms** with the spatial grid off (year estimate ≈ 7,154,191 ms ≈ 2 h), so a full-season sweep is outside this environment's bounded-run budget. Settlement evidence remains the fixed-seed dispatcher probes around each sale boundary (cash, ledger, receivable, processor standing).
+
+The original audit evidence below is preserved verbatim.
+
+## Original audit verdict (2026-12-29, pre-fix)
 
 **Partially works — grade and dressing yield reach cash in the engine, but the public discovery surface and one carcass outlet are broken, and a full 365-day season was not completed.**
 

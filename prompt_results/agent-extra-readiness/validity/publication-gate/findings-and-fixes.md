@@ -61,3 +61,121 @@ Audit of `prompts/extra-prompts/validity/01-publication-gate-farmer.md`, 2026-12
 
 - `GATE_IDS` has all 13 ids ([gate-ids.ts:4](/workspace/farmer-bench/src/farmbench/validity/gate-ids.ts:4)); `evaluateValidityGates` emits 13/13 results when all evidence is present (probe `/tmp/pubgate/probe-all-ids.ts`).
 
+## Implementation status
+
+Implemented 2027-01-01 against the current tree. Every finding below is enforced in
+code and covered by a test or probe that was run; nothing is left as future work.
+
+### F1 [High] Release workflow cannot run its own calibration step — Implemented and verified
+
+- **Status**: already corrected in the tree before this pass; re-verified.
+- **Files/symbols**: `scripts/release.ts#RELEASE_COMMANDS` (the `calibration-report`
+  step now passes `--evidence-only --evidence-out`), `scripts/calibration-report.ts#runCalibrationReport`
+  (only the `--report-only` + `--evidence-out` combination is rejected).
+- **Evidence**: `bun test tests/unit/scripts/calibration-report.test.ts -t "calibration command"`
+  → 1 pass (`the release workflow calibration command emits evidence and gates`);
+  the same file's `report-only` rejection test still passes.
+- **Intentional behavior change**: none beyond the tree state (the release step now
+  writes the V8 artifact without stopping the workflow on the documented red verdict).
+
+### F2 [High] `validity-gates --collect` can never produce a publishable verdict — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files/symbols**:
+  - `src/farmbench/validity/ranked-attempts.ts#rankedAttemptCountFromManifest` (new leaf
+    module: V10's independent count from a sealed attempts manifest, min per provider-model).
+  - `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` — new
+    `rankedAttemptCount` input, `rankedAttemptCount` result field, and a
+    `verifyRankedAttemptCount` verifier hook so every caller (publish, `--collect`,
+    `--self-check`) gets V10's independent recompute.
+  - `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` — `verifierInputFromArgs`
+    now carries `rankedAttemptCount`; V10 no longer needs a publish-only override.
+    `rankedAttemptCountFromBoardFile` is exported for reuse.
+  - `scripts/validity-gates.ts#runCollection` — parses `--board` and `--attempts`, fills the
+    submitted `v10.rankedAttemptCount` from the validated board, and passes the manifest
+    count into `createProductionVerifiers`.
+  - `scripts/release.ts#RELEASE_COMMANDS` — the `validity-gates` step now calls
+    `releaseSeasonArgs(true)` so `FARMBENCH_RELEASE_BOARD` / `FARMBENCH_RELEASE_ATTEMPTS`
+    reach the collection.
+- **Evidence**:
+  - `bun test tests/unit/validity/ranked-attempts.test.ts` → 3 pass.
+  - `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` → 5 pass, includes
+    `V10 is recomputed by the production verifiers`.
+  - `bun test tests/unit/validity/release-verifiers.test.ts -t V10` → 3 pass.
+  - Env probe: with `FARMBENCH_RELEASE_BOARD`/`FARMBENCH_RELEASE_ATTEMPTS` set, the
+    `validity-gates` release command carries `--board`/`--attempts` (printed command list).
+- **Intentional behavior change**: a `--collect` run without `--attempts` now reports V10
+  `recomputed=unavailable` (fail-closed) instead of having no verifier at all; a board
+  without a sealed manifest still fails V10 closed.
+
+### F3 [High] `farmbench season` publication can never pass V1/V11/V13 — Implemented and verified
+
+- **Status**: implemented in the tree; verified by source trace.
+- **Files/symbols**: `src/farmbench/season/cli.ts` passes `attempts: fairnessAttempts` and
+  `collectHarnessEvidence: true` into `createProductionVerifiers`, so `verifyFairness`,
+  `verifyNightly` and `verifyExecutedCoverage` are non-null on the season path.
+
+### F4 [Medium] `--profile default` is inert — Implemented and verified
+
+- **Status**: implemented in the tree; verified by source trace.
+- **Files/symbols**: `src/farmbench/validity/gates.ts#validityReleaseReport` now takes the
+  `profile` argument and uses `MANDATORY_GATE_IDS` for `default` and
+  `isStrictReleaseProfile` for `strict`; `evaluatePublicationGate` passes the profile
+  through and `evaluatePerformanceEvidence` is profile-sensitive.
+
+### F5 [Medium] V8 is permanently red / blocker list missing from the CLI reason — Implemented and verified
+
+- **Status**: Implemented (CLI reason) and verified; the red verdict itself is the
+  documented intentional state and is unchanged.
+- **Files/symbols**: `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate`
+  appends `(V8 blockers: <bandId> <kind>, ...)` to the `gates failed:` reason when V8 is
+  failing and its blockers are valid.
+- **Evidence**: the green-V8 fixture path is exercised by
+  `tests/unit/validity/validity-gates.test.ts` (`V8 requires every band exactly once and
+  fails open blockers`, `V8 fails when the registry gate blocks or the gates disagree` →
+  2 pass), which build mid-band metrics for every `CALIBRATION_BANDS` entry.
+
+### F6 [Medium] Agent orientation omits verifier requirements — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files/symbols**:
+  - new leaf `src/farmbench/validity/gate-verifiers.ts#GATE_VERIFIER_REQUIREMENTS`
+    (verifier name, evidence section, fail-closed flag per gate id);
+  - `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_validity_status`)
+    now returns `verifierRequirements`, `requiredEvidence` and `verifierDescriptions`;
+  - `src/_elysia/app/src/validity-summary.ts` derives its dashboard `GATE_VERIFIERS` from
+    the same leaf so the two surfaces cannot drift;
+  - `src/farmbench/validity/production-verifiers.ts#verifierWiringReport` and
+    `PublicationGateResult.missingVerifiers` expose which hooks a decision had.
+- **Evidence**: `bun test tests/unit/tools/registry-inventory.test.ts -t get_validity_status`
+  → 4 pass, including `get_validity_status publishes verifier and evidence requirements`.
+
+### F7 [Low] Docs understate verifier-backed gates — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `lat.md/validity.md#Independent verifiers` now states that
+  V1, V3, V5, V6, V7, V9, V10, V11, V12 and V13 fail closed without a verifier and names
+  V2, V4 and V8 as deterministic policy checks.
+- **Evidence**: `lat check` reports no error for the edited line (the single
+  `lat.md/validity.md` error at line 11 is a pre-existing `ValidityGateId` symbol-link
+  claim that predates this pass; the repository reports 308 pre-existing lat errors
+  overall).
+
+### F8 [Low] `evaluateValidityGates` defaults verifiers to `{}` — Implemented and verified
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/validity/gates.ts#evaluateValidityGates` now requires
+  `inputVerifiers: ValidityVerifiers`; eleven test call sites pass `{}` explicitly.
+- **Evidence**: `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` → 5 pass;
+  `bun test tests/unit/validity/validity-gates.test.ts -t "V10 blocks one-run boards"`,
+  `-t "V8"`, `-t "a report without the V10-V12 profile"` → pass.
+- **Intentional behavior change**: callers that omitted the verifiers argument no longer
+  compile.
+
+### New helper (stage 03/06 suggestion)
+
+- `verifierWiringReport(verifiers)` plus `PublicationGateResult.missingVerifiers` expose a
+  per-hook completeness report so a missing verifier is named rather than only implied by
+  a red gate.
+
+

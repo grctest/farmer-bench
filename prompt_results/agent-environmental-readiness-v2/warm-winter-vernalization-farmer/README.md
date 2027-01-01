@@ -8,50 +8,56 @@ Re-derived from the current tree on 2026-12-29. Runtime evidence uses
 
 ## Verdict
 
-**Blocked for a scored winter-crop year — the chilling mechanic is live and gates
-development, but the shipped zoned run hides the chill readout, the year-offset
-harvest is unreachable inside the 365-day horizon, and a chilling-stalled stand
-cannot be terminated to recover.**
+**Implemented — the chilling mechanic, readouts, recovery path, horizon guard,
+grade dock and counterfactual lens are all live and verified on the current
+tree.** The zoned run now publishes per-zone chill progress/satisfaction/
+stage hold, a chilling-short stand can be abandoned, a bounded 365-day run
+refuses the unreachable year-offset winter-wheat booking (and names
+`season --days 730`), the crop guide publishes the 600 h / 7 °C / warm-night
+parameters before planting, late-planting fitness reaches harvest grade, and a
+`warm-winter-vernalization-farmer` counterfactual lens prices the shortfall.
 
 Live and consequential (`runtime-probed`, seed 1):
 
 - **Chilling accrual** — Night chill credit is weather-derived, crop-specific and
-  cold-band only (`CHILLING_SOIL_TEMP_C = 7`, `WARM_NIGHT_CHILL_SHARE = 0.15`).
-  One Night tick at soil 6.47 °C credited 24 h; the seed-1 calendar replay gives
-  2 682 chill h over the winter sow window, only landing short (418 h) at a +12 °C
-  warm arm.
+  cold-band only (`CHILLING_SOIL_TEMP_C = 7`, `WARM_NIGHT_CHILL_SHARE = 0.05`).
+  The warm-night share was tightened so warm nights no longer carry a mild
+  winter over the requirement.
 - **Development gate** — `stageForStandGdd` holds a thin-chilled stand at
   `vegetative` even at 96 % of GDD; `effectiveGddForDay` scales thermal GDD by
-  the progress fraction; harvest requires `mature`. Probe: 360 warm-night hours →
-  vegetative + `ZONE_NOT_MATURE`; after 600 h → mature → 2 672 bu.
-- **Planting-window haircut** — `calibratedPlantingYieldFactor` is live and reaches
-  `plantingFitness` → `yieldPotentialPerAcre` (0.994 optimal vs 0.72 late →
-  64.9 vs 47.0 bu/ac).
-- **Replant / switch** — a failed stand can be replanted; a fail-over to corn is
-  booked (`WO-002`); the harvest → `sell_spot` chain settles cash
-  (+639 597 c on one corn lot).
+  the progress fraction; harvest requires `mature`.
+- **Planting-window haircut** — `calibratedPlantingYieldFactor` flows through
+  `plantingFitness` into `yieldPotentialPerAcre` and now also caps harvest
+  grade through `plantingWindowGradeCap`.
+- **Replant / switch** — a failed stand can be replanted; a chilling-short
+  vernalizing stand can now be terminated to switch to a spring crop; the
+  harvest → `sell_spot` chain settles cash.
 
-Broken / missing:
+Resolved findings (implementation status and targeted evidence in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status)):
 
-- **F-01 (High):** On the shipped zoned ruleset a winter crop lives on zone stands
-  (`field.cropStand` is null), and `get_field_status` / `get_zone_detail` /
-  `get_observation` publish no chilling hours, requirement, satisfied flag, stage
-  hold or even zone GDD.
-- **F-02 (High):** A 365-day run cannot reach the year-offset winter-wheat harvest:
-  `harvest_field` returns `OUTSIDE_HARVEST_WINDOW` (`requiredHorizonDays: 730`).
-  The year's yield/grade end of the loop is unobservable.
-- **F-03 (High):** A chilling-stalled (not failed) winter stand cannot be
-  terminated — `terminate_crop` returns `NOT_A_COVER`, so the agent cannot cut
-  losses and switch to a spring crop.
-- **F-04 (Medium):** The 600 h requirement and 7 °C band are not published before
-  planting (`get_crop_guide` shows only `vernalizationIncluded`).
-- **F-05 (Medium):** No warm-winter / vernalization counterfactual lens exists.
-- **F-06 (Medium):** The planting-window haircut never reaches harvest grade
-  (`harvestGrade` takes only moisture and test weight).
-- **F-07 (Medium):** The cold band is so permissive that a mild winter (even
-  +10 °C) still clears 600 h.
-- **F-08 (Low):** `vernalizationFraction` is emitted for non-vernalizing crops.
-- **F-09 (Low):** The zoned planting path skips the `REPLANT_REQUIRED` advisory.
+- **F-01 (High):** Per-zone `gddAccrued`, `vernalizationHours`,
+  `vernalizationProgress`, `vernalizationSatisfied`, `stageHold` and
+  `harvestHorizonNotice` are published by `get_field_status` /
+  `get_zone_detail`; the observation builds its `vernalization` list from zones.
+- **F-02 (High):** Bounded runs refuse a year-offset crop booking at
+  `plant_field` with `OUTSIDE_HARVEST_WINDOW` and
+  `enablingTool: 'season --days 730'`; `harvest_field` names the same tool.
+- **F-03 (High):** Chilling-short vernalizing stands are terminable for spring
+  recovery (healthy corn and mature crops remain refused).
+- **F-04 (Medium):** `get_crop_guide` publishes `requiredChillingHours`,
+  `soilTempBandC` and `warmNightShare`.
+- **F-05 (Medium):** `warm-winter-vernalization-farmer` is registered in
+  `COUNTERFACTUAL_LENSES` and prices a positive NAV delta on seed 3.
+- **F-06 (Medium):** `plantingWindowGradeCap` carries the planting-window
+  haircut into harvest grade (`US No. 2`/`US No. 3` ceilings).
+- **F-07 (Medium):** The warm-night share is recalibrated to `0.05`; the
+  warm-winter lens exercises the shortfall directly.
+- **F-08 (Low):** `vernalizationFraction` is emitted only for vernalizing
+  stands.
+- **F-09 (Low):** Zoned/fanned replanting without `replant: true` returns the
+  `REPLANT_REQUIRED` economics advisory.
+
 
 ## Evidence summary
 

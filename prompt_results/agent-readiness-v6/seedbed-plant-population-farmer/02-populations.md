@@ -54,3 +54,12 @@ provisional estimate rather than the value the ledger debits.
 - F-SP-04 (zoned plant drops establishment args)
 - F-SP-09 (zoned `seedCostCents` reported provisional vs ledger actual)
 - F-SP-12 (zoned path skips out-of-band warning and legacy cash check)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-12: the zoned path now computes and returns the same
+`population_out_of_band` warning as the whole-field path (measured over booked zone
+acres) and refuses `INSUFFICIENT_FUNDS` before a no-inventory cash ledger post. F-SP-09:
+the zoned response reports the posted `seedCostCents`. F-SP-04: `targetPopulationPerAcre`
+is persisted and applied to the zoned stand. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

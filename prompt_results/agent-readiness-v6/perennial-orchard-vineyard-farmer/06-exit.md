@@ -37,3 +37,7 @@
 - Exposed: pass · Reachable: pass · Executed: pass · Effective: pass · Observable: pass · Settled: pass · Repeatable: pass (next-year re-establish)
 - **Verdict: functional (source-verified; runtime not re-probed)**
 - Open issues: F-07 (owner-hour rejection names `end_day`), F-12 (unused `detailedNavSync` read helper).
+
+## Post-remediation status (2026-12-31)
+
+F-07 and F-12 are implemented and verified (`enablingTool: 'advance_one_day'`; `detailedNavSync` is the `get_nav_breakdown` readout path). The stage is functional with no open findings.

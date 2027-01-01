@@ -100,3 +100,7 @@ operations-log coverage (see [07-profit.md](07-profit.md)).
 **Fully functional technically, but economically inert for this persona.**
 Scheduler auto-filing makes manual logbook entry redundant for coverage; the
 unresolved prior finding M-38-1 is closed in source.
+
+---
+
+**Post-remediation (2026-12-31):** F-38-9 verified with a regression test (a bound entry clears only its own work order). Current tree also matches an unbound entry by action+target on the same field (pre-existing w4 contract); bound entries remain one-order-per-entry.

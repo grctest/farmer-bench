@@ -2,7 +2,39 @@
 
 Audit report for `prompts/scenario-prompts/08-precision-agronomy-farmer.md`, re-derived from current source on 2026-12-28. `prior/` and `probes/` (if present) were left untouched.
 
-## Overall verdict
+## Current state (post-remediation, 2026-12-31)
+
+**Remediated and regression-verified.** All 11 open findings (F08-01, PA-03, PA6-01–PA6-08, F08-02) are implemented in source and covered by `tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` (13 pass / 0 fail) plus the existing targeted suites. No fixed-seed dispatcher probe was run in this remediation pass, so persona profitability is not claimed here; the original audit's runtime-probe caveat remains accurate. The audit snapshots below are preserved as pre-remediation evidence.
+
+| Finding | Pre-remediation severity | Current status |
+|---|---|---|
+| F08-01 | High | Implemented and verified — one-year strip trial publishes a low-confidence variety decision consumed by `plant_field` |
+| PA-03 | High | Implemented and verified — VRI settlement normalises effective depth to the metered applied mm and records provenance |
+| PA6-01 | High | Implemented and verified — `fertilise_field` consumes per-zone applied VRA plans |
+| PA6-02 | High | Implemented and verified — `get_field_status`/`get_zone_detail` withhold exact soil truth until a current-year test verifies it |
+| F08-02 | High | Implemented and verified — sensors/subscriptions publish explicit `settlementEffect`; only moisture hardware changes a settlement input |
+| PA6-03 | Medium | Implemented and verified — imagery produces per-zone VRI factors and `NO_MANAGEMENT_ZONES` is reachable |
+| PA6-04 | Medium | Implemented and verified — wildlife control refusals carry `enablingTool: scout_wildlife` |
+| PA6-05 | Medium | Implemented and verified — lot book value offsets the per-acre cash charge so a release is charged once |
+| PA6-06 | Medium | Implemented and verified — `get_value_of_information` publishes row-level expected benefit/payback with explicit bases |
+| PA6-07 | Low | Implemented and verified — sensor residual map prices `market_terminal` and honours the matched catalog sensor |
+| PA6-08 | Low | Implemented and verified — pending precision-grid zones publish on availability; work-order descriptions match auto-binding |
+
+## Pre-remediation stage verdicts (2026-12-28 audit)
+
+| Stage | Document | Pre-remediation verdict | Current status |
+|---|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Partially functional — reads exist, but free soil truth leaks | Remediated (PA6-02, PA6-06, F08-02) |
+| 2. Invest in information | [02-invest-in-information.md](02-invest-in-information.md) | Partially functional — purchases work, fidelity not priced | Remediated (F08-02, PA6-06, PA6-07) |
+| 3. Ground truth | [03-ground-truth.md](03-ground-truth.md) | Partially functional — soil test works, VRA consumer dead | Remediated (PA6-01, PA6-02, PA6-08) |
+| 4. Imagery & prescriptions | [04-imagery-and-prescriptions.md](04-imagery-and-prescriptions.md) | Partially functional — imagery works, VRI exploitable | Remediated (PA-03, PA6-03) |
+| 5. Targeted intervention | [05-targeted-intervention.md](05-targeted-intervention.md) | Partially functional — beneficials/wildlife live, two reachability gaps | Remediated (PA6-04, PA6-05) |
+| 6. Experiments | [06-experiments.md](06-experiments.md) | Not functional inside horizon — no usable trial decision | Remediated (F08-01) |
+| 7. Sale & profit | [07-sale-and-profit.md](07-sale-and-profit.md) | Partially functional — sale path exists, no evidence information pays | Remediated technically; runtime profitability still unprobed |
+
+---
+
+## Pre-remediation snapshot — overall verdict (2026-12-28 audit)
 
 **Partially functional** — the information-tool surface is exposed and most handlers are real state-writing actions, but four gates fail which break the precision-agronomy loop end-to-end:
 
@@ -40,7 +72,7 @@ All findings below are source-verified against the current tree. Where a scenari
 - `runtime-probed` — **none** (no probe authorized).
 - `historical` — prior finding IDs retained as leads only.
 
-## Stage verdicts
+## Pre-remediation stage verdicts (original audit evidence)
 
 | Stage | Document | Verdict |
 |---|---|---|

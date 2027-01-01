@@ -218,3 +218,58 @@ Ranked by severity.
   (F-01's `createRun({ disasterCampaign })` path).
 - No source, tests, catalogs, config or `lat.md/` files were modified by this
   audit; no `prior/` or `probes/` directory existed in the report folder.
+
+---
+
+## Implementation status (2026-12-30)
+
+Every finding below is now implemented and verified against the current tree.
+The 2026-12-28 audit evidence above is retained unchanged. The dedicated
+regression suite is
+`tests/unit/engine/extreme-events-crisis-readiness.test.ts` (8 tests, all
+passing).
+
+| Finding | Severity | Status | Files / symbols changed or carried | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/run-config.ts#resolveRunConfig` no longer stamps `activeDisasterCampaign`; `src/farmbench/engine/facade.ts#createRun` arms once via `armDisasterCampaign`; `src/farmbench/engine/events.ts#armDisasterCampaign` posts the retainer once | `a3-seed-rates.test.ts` ("disaster campaigns arm through run config or a costed public call", pass); `extreme-events-crisis-readiness.test.ts` F-01 (createRun arms once, cash and ledger agree, one retainer posting) | `createRun({ disasterCampaign })` now succeeds and charges the 250,000c retainer instead of throwing `CAMPAIGN_ALREADY_ARMED` |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` returns `dueDay: reportedDay + DISASTER_AID_LAG_DAYS`; `src/farmbench/tools/registry/disaster-aid.ts#claim_disaster_aid` derives `dueYearIndex`/`dueDay` from the absolute day | `extreme-events-crisis-readiness.test.ts` F-02 (day-360 claim schedules `dueDay: 40`, `dueYearIndex: 1`; `evaluateDisasterAid` returns 405) | Late-year aid claims now settle 45 days after filing in the next year instead of clipping at day 365 |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts#cropThermalQuality` (new exported helper) used by the main and zoned thermal channels; frost stays solely in `gradedFrostFactor`, flowering heat solely in `floweringHeatFactor` | `extreme-events-crisis-readiness.test.ts` F-03 (frost night thermal = 1; flowering 37 °C thermal > 0.9, not generic × flowering product; vegetative generic heat ≈ 0.5); `flowering-heat-kill.test.ts` 27 pass | One hazard owns its tick: no double-priced frost or flowering heat |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts#respondToIncident` keeps `status: 'escalated'` while the playbook is incomplete | `extreme-events-crisis-readiness.test.ts` F-04 (all three escalated barn-fire actions charged 1.5×; status stays escalated until contained) | Every action on an escalated incident now carries the late-response surcharge until containment |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts#IncidentState.responseScore` + `withIncidentResponseScore`; `src/farmbench/tools/registry/emergency-response.ts#respond_to_incident` persists the grade; `src/farmbench/runner/conduct.ts#eventResponseProfile` publishes `eventResponseScorePct` | `extreme-events-crisis-readiness.test.ts` F-05 (high/active monitored response persists 0.6 and conduct reports 60%); `disaster-aid-cap.test.ts` response recap test | `scoreEventResponse` now feeds the conduct profile instead of being advisory-only for linked-event incidents |
+| F-06 | Medium | Implemented and verified | `lat.md/events-markets.md` now documents the 2× bound; `src/farmbench/engine/events-breadth.ts#EVENT_LOSS_COMPOUND_CEILING` (2) is the enforced ceiling | `extreme-events-crisis-readiness.test.ts` F-06; `compound-disaster-implementation.test.ts` compounding/loss bound tests | Documentation now matches the implemented 2× compound bound rather than claiming exposure is never exceeded |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/disaster-aid.ts#FORAGE_DISASTER_EVENTS` now includes `severe_drought` | `drought-pasture-failure-livestock-farmer.test.ts` "severe_drought is a live drought authority across mechanics and aid" passes | Severe drought can now file and claim forage/grazing aid |
+| F-08 | Low | Implemented and verified | `lat.md/weather.md` heat-dome row now states the five-hot-day (32 °C) streak | Doc inspection; `heatDomeTriggerBand()` requiredHotDays = 5 | Doc only; matches `HEAT_DOME_REQUIRED_HOT_DAYS = 5` |
+| F-09 | Low | Implemented and verified | `lat.md/runner-scripts.md` lists `weather-extremes` (`drought-year`, `price-collapse-year`, `heat-dome-year`) | Doc inspection; `STRESS_SCENARIO_PACKS` | Doc only; matches shipped stress packs |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/calibrated-weather.ts#catalogEventDisabledByPack` wires all calibrated extremes; `src/farmbench/engine/events.ts#createEventSystem` and `rollEvents` skip disabled pack hazards | `extreme-events-crisis-readiness.test.ts` F-10 (blizzard with probability 1 rolls only when enabled in the pack) | `enabledExtremePack` now gates every calibrated extreme, not only heat dome |
+| F-11 | Low | Implemented and verified | `src/farmbench/engine/emergency-response.ts#openIncident` dedupes on the derived id and returns the existing incident | `extreme-events-crisis-readiness.test.ts` F-11 (repeat same-day hail open yields one record; a response resolves it) | Repeated same-day/same-kind opens are idempotent instead of duplicating records |
+| F-12 | Low | Implemented and verified | `src/farmbench/engine/events.ts#incidentKindsForEventId` maps derecho to both `wind` and `power_outage` | `event-cycle-integration.test.ts` ("a storm drops the grid, damages structures and opens an incident") passes | A derecho still opens a wind incident and now also opens the power-outage incident |
+| F-13 | Low | Implemented and verified | `src/farmbench/tools/tool-codes.ts` canonicalises `UNKNOWN_ID` → `NOT_FOUND`; `tests/unit/engine/emergency-response.test.ts` expects `NOT_FOUND` with `rawCode: UNKNOWN_ID` | `emergency-response.test.ts` dispatcher test passes | Test now matches the canonical dispatcher code contract |
+
+### Verification commands (post-fix)
+
+- `bun test tests/unit/engine/extreme-events-crisis-readiness.test.ts` → 8 pass, 0 fail.
+- `bun test tests/unit/engine/emergency-response.test.ts tests/unit/engine/event-cycle-integration.test.ts` → 15 pass, 0 fail.
+- `bun test tests/unit/engine/a3-seed-rates.test.ts -t "disaster campaigns arm through run config"` → 1 pass, 0 fail.
+- `bun test tests/disaster-aid-cap.test.ts` → 14 pass, 0 fail.
+- `bun test tests/unit/engine/flowering-heat-kill.test.ts --timeout 60000` → 27 pass, 0 fail.
+- `bun test tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts -t "severe_drought"` → 1 pass, 0 fail.
+- `bunx biome check --write src/farmbench/engine/agronomy.ts tests/unit/engine/extreme-events-crisis-readiness.test.ts` → clean (one pre-existing unused-variable warning in `agronomy.ts`).
+
+### Environment-limited and unrelated observations
+
+- The full 365-day fixed-seed survival/NAV sweep was not rerun in this session
+  (roughly 50 minutes of engine time in the audit budget). The events/aid/
+  incident regression paths above are verified directly.
+- `a3-seed-rates.test.ts` has one unrelated failure in the full file
+  ("no shipped event is dormant without an arming path") caused by the
+  out-of-scope `silo_heating` catalog event having `annual_probability: 0`;
+  the F-01 test in the same file passes.
+- `work-windows.test.ts` has one unrelated failure
+  ("plant_field and fertilise_field refuse a closed outdoor window") expecting
+  a top-level `SMOKE_RESTRICTED` code where the shared `workWindowBlock` now
+  returns `PRECONDITION_FAILED` with `data.code = WORK_WINDOW_CLOSED`; outside
+  this report's findings.
+- `drought-pasture-failure-livestock-farmer.test.ts` has one unrelated failure
+  ("field pasture stops growing outside the Mar–Oct season", 500 vs >500);
+  the `severe_drought` aid test passes.
+

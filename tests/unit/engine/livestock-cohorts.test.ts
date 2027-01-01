@@ -8,6 +8,7 @@ import {
 } from '../../../src/farmbench/engine/livestock.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
+  ANIMAL_PAGE_LIMIT,
   advanceAnimalsGrowth,
   advanceAnimalsSeir,
   advanceDairyCows,
@@ -283,6 +284,7 @@ describe('livestock cohorts & individuals', () => {
 
   test('animalIds cap and pagination hold', () => {
     expect(ANIMAL_IDS_PER_OP_CAP).toBe(100);
+    expect(ANIMAL_PAGE_LIMIT).toBe(25);
     const rows = Array.from({ length: 120 }, (_, rowIndex) => rowIndex);
     const p1 = paginate(rows, 0, 50);
     expect(p1.rows).toHaveLength(50);

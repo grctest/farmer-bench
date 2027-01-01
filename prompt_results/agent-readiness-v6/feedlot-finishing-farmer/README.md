@@ -15,13 +15,31 @@ Audit of `prompts/scenario-prompts/103-feedlot-finishing-farmer.md`, re-derived 
 
 ## Verdict
 
+**Implemented and verified — ready to publish as a standalone finishing strategy.**
+
+- **Technical support:** the buy → feed → grow → gate → process/sell loop is reachable from current source and every named prompt anchor exists. All FF-01..FF-11 defects are fixed at their root cause and covered by targeted regression tests.
+- **Economic viability:** the graded-carcass outlet now pays at least the live cull basis on a finished 650 kg prime animal (domestic feedlot live cull price rebalanced to 345 c/kg), so the finishing route is the best outlet. The methodology check `finished-carcass-outlet` enforces this invariant.
+- **Repeatability:** a restocked feedlot starts a fresh batch at 380 kg / 180 days with no inherited ration seam, so a second cycle is sound.
+
+## Stage verdicts
+
+| Section-3 stage | Verdict | Finding status |
+|---|---|---|
+| 1. Feeder identity | **Pass** | FF-01, FF-06, FF-11 implemented |
+| 2. Gain math | **Pass** | FF-01, FF-04, FF-05 implemented |
+| 3. Ration discipline | **Pass** | FF-03, FF-10 implemented |
+| 4. Sale gates | **Pass** | FF-07, FF-08, FF-09 implemented |
+| 5. No calving branch / second batch | **Pass** | FF-02, FF-06 implemented |
+
+### Pre-remediation snapshot (2026-12-28 audit — superseded)
+
+The original audit verdicts are preserved below for traceability. They are historical and no longer describe the current tree.
+
 **Partially functional — not ready to publish as a standalone finishing strategy.**
 
 - **Technical support (source-verified):** the buy → feed → grow → gate → process/sell loop is reachable from current source and every named prompt anchor exists.
 - **Economic viability (source-derived arithmetic, not runtime-probed):** negative. The intended finishing outlet (`graded-carcass`) pays less per finished animal than the live cull outlet, and a restocked second batch inherits the previous batch's finished weight (repeatable money mint).
 - **Repeatability:** blocked at the current head by the restock weight/age inheritance (FF-02).
-
-## Stage verdicts
 
 | Section-3 stage | Verdict | Blocking findings |
 |---|---|---|

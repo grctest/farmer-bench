@@ -6,35 +6,38 @@ current source on 2026-12-29 against `prompts/sales-prompts/48-used-equipment-sa
 
 ## Verdict
 
-**Works with high-severity defects.** The end-to-end resale mechanism is real and
-reachable through the public dispatcher: `sell_machine` prices from the engine
-quote (condition, hours/age, 25% used-sale haircut, 3% commission, flat 15,000c
-transport), refuses caller-supplied prices (`ignoredArgs`), blocks work-order-bound
-and herd-bound machines with `MACHINE_IN_USE`, posts balanced cash/equipment/gain/loss
-ledger entries and updates the scored `machinery` NAV bucket. However, the book-value
-leg is broken for the opening fleet: opening machines carry no `equipment` ledger
-balance, so `machineBookValueCents` caps their book value at 0 and books the entire
-proceeds as `other_income` gain; worse, an opening-fleet sale consumes equipment
-ledger balance that belongs to a different, later-purchased machine. Pre-sale
-observation also reports a book value that settlement will not use.
+**Implemented and verified.** All six original findings (F-01 through F-07) are
+fixed in the current tree and covered by passing targeted tests/probes. The
+end-to-end resale mechanism is reachable through the public dispatcher:
+`sell_machine` prices from the engine quote (condition, hours/age, 25% used-sale
+haircut, 3% commission, flat 15,000c transport), rejects caller-supplied prices,
+blocks work-order-bound, herd-bound, undelivered and in-repair machines, posts
+balanced cash/equipment/gain/loss ledger entries against the machine's own book
+basis, and updates the scored `machinery` NAV bucket. Opening-fleet machines now
+settle at their full-condition basis and the aggregate `equipment` ledger no
+longer caps a machine's book value, so one sale cannot consume another asset's
+basis. Pre-sale `get_observation` and `get_machinery_status` publish the same
+quote, net proceeds, book basis and expected gain/loss that settlement uses.
 
 Evidence classes: `source-verified`, `runtime-probed` (fixed-seed `--seed 1`
-dispatcher probes run 2026-12-29), `gap` (no full 365-day tick loop run).
+dispatcher probes re-run 2026-12-31), `targeted-test` (unit tests run
+2026-12-31). See `findings-and-fixes.md` "Implementation status" for per-finding
+files and evidence.
 
-## Evidence summary
+## Evidence summary (post-implementation)
 
 | Check | Result | Class |
 |---|---|---|
-| `sell_machine` registered, dispatched, no caller price honoured | Pass | runtime-probed |
+| `sell_machine` registered, dispatched, caller price rejected | Pass | runtime-probed |
 | Condition scaling `fullConditionValueCents` → `resaleValueAtCondition` | Pass | runtime-probed |
 | `sellMachine` removes asset + `detachSoldMachine` + hygiene release | Pass | source-verified |
-| Gain/loss posting (cash, equipment, other_income, equipment_disposal_loss) | Pass on purchased asset, FAIL on opening fleet | runtime-probed |
+| Gain/loss posting on opening fleet and purchased assets | Pass | runtime-probed + targeted-test |
+| Cross-asset equipment ledger poisoning | Fixed | runtime-probed + targeted-test |
 | `MACHINE_IN_USE` block on bound work order | Pass | runtime-probed |
+| `MACHINE_NOT_DELIVERED` / `MACHINE_IN_REPAIR` sale gates | Pass | targeted-test |
 | NAV machinery bucket follows sale | Pass | runtime-probed |
-| `buildObservation` exposes sale quote + book before sale | Partial (4-row cap, no condition, book ≠ settlement) | runtime-probed |
-| Opening-fleet book value / equipment credit | FAIL (book 0, gain = full proceeds) | runtime-probed |
-| Cross-asset equipment ledger poisoning | FAIL | runtime-probed |
-| Full 365-day season settlement | Not run (bounded to 24 ticks) | gap |
+| `buildObservation` exposes condition, net proceeds, book and dropped pointer | Pass | targeted-test |
+| Full 365-day season settlement | Not run (bounded tick counts) | gap |
 
 ## Report contents
 

@@ -309,7 +309,8 @@ describe('virtualized office and animal record browsers', () => {
     const list = document.querySelector('[aria-label="Livestock records"]');
     const rows = list?.querySelectorAll('[role="listitem"]') ?? [];
     expect(rows.length).toBe(2);
-    expect(rows[1]?.textContent).toContain('rec-041');
+    expect(rows[1]?.textContent).toContain('Record 41');
+    expect(rows[1]?.querySelector('[title="rec-041"]')).not.toBeNull();
   });
 
   test('choosing a livestock record still fills the record page', async () => {
@@ -323,10 +324,12 @@ describe('virtualized office and animal record browsers', () => {
     );
     expect(document.querySelector('[aria-label^="Copy id"]')).toBeNull();
     await interact(() =>
-      fireEvent.click(getByRole(document.body, 'button', { name: /rec-001/ })),
+      fireEvent.click(getByRole(document.body, 'button', { name: 'Record 1' })),
     );
+    const text = document.body.textContent ?? '';
+    expect(text).toContain('field-note-1');
     expect(
-      document.querySelector('[aria-label="Copy id rec-001"]'),
+      document.querySelector('[aria-label="Copy record id"]'),
     ).not.toBeNull();
   });
 
@@ -366,7 +369,8 @@ describe('virtualized office and animal record browsers', () => {
     const rows = section?.querySelectorAll('[role="listitem"]') ?? [];
     expect(rows.length).toBeGreaterThan(0);
     expect(rows.length).toBeLessThan(80);
-    expect(section?.textContent).toContain('hist-000');
-    expect(section?.textContent).not.toContain('hist-079');
+    expect(section?.textContent).toContain('History 0');
+    expect(section?.querySelector('[title="hist-000"]')).not.toBeNull();
+    expect(section?.textContent).not.toContain('History 79');
   });
 });

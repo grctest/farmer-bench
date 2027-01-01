@@ -360,3 +360,44 @@ consultation alert.
 | Low | URN-07 | Legacy-advice freshness inconsistency |
 | Low | URN-08 | Documentation drift (machinery-labor; "wage/condition guidance") |
 | Low | URN-09 | `consult_union_rep` not front-loaded in the text tool list |
+
+---
+
+## Implementation status (re-verified 2026-12-31)
+
+All nine findings are now implemented and verified through targeted Bun tests
+and a Night payroll probe. The four findings that had already been corrected in
+the current source tree before this pass (URN-01, URN-04, URN-05 and the
+closure half of URN-06) were re-checked against source and pinned with
+regression tests; the remaining findings were fixed at the root cause.
+
+| ID | Severity | Status | Files / symbols changed | Verification evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| URN-01 | High | Implemented and verified | `src/farmbench/engine/consultation.ts#consultEnablingTool` (labour branch, cleared/lag handling) | `tests/unit/entity-readiness/contractors-union-representative.test.ts` — `URN-01: a labour reply names pay_payroll, never a crop tool` | None; labour replies map `treat`/`change_plan` → `pay_payroll`, `investigate` → `get_labour_compliance_status`, `no_action` → `none`, and never a crop tool. |
+| URN-02 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#UNION_PAYROLL_GRACE_DAYS`, `#unionRepPayrollGraceDays`, `#unionRepLabourAdvice`; `src/farmbench/engine/labor-system.ts` (payroll overdue aging); tool descriptions in `src/farmbench/tools/registry/consultation.ts` | `union-rep` test `URN-02: a fresh confident review grants payroll grace, a poor one none`; Night probe `/tmp/probe-union-grace.ts`: `no union overdue: 4 union overdue: 2` | A fresh confident union review now grants 2 days of payroll-deadline grace before the compounding late-payroll penalty starts. A stale or verification-advising reply still grants none and still blocks `pay_payroll`. |
+| URN-03 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#unionRepLabourAdvice` (`cleared`, `verificationRequired`), `#unionRepLabourBlock`, `#consultEnablingTool` | `union-rep` test `URN-03: a cleared second opinion lifts the payroll block`; `tests/consultation-conflict.test.ts` | A cleared `resolve_second_opinion` now lifts the union payroll block and the ready alert points at `pay_payroll`. |
+| URN-04 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#advanceConsultationNight` (`deliveryDay = clock.day + 1`) | `union-rep` test `URN-04: a day-D booking resolves on the night of day D for the 1-day lag` | A 1-day reply booked on day D resolves on day D's Night pass and is usable on day D+1 morning, matching the published `arrivalDay`. |
+| URN-05 | Low | Implemented and verified | `src/farmbench/tools/registry/consultation.ts` request/failure envelopes (merge `result.data`) | `union-rep` test `URN-05: request failures forward the engine detail payload` | None; `VALIDATION_ERROR` now includes `field`/`reason`/`arrivalYearIndex`/`arrivalDay`. |
+| URN-06 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#periodClosedResult` / `#ledgerRejectsPosting`, called from `#requestConsultation` and `#cancelConsultation`; `close_period` already refuses mid-year and `postLedgerEntry` throws classified `PeriodClosedError` | `union-rep` test `URN-06: a sealed ledger year rejects booking and cancelling cleanly` | Booking/cancelling in a sealed year returns `PRECONDITION_FAILED` with `enablingTool: get_balance_sheet` and leaves state untouched instead of throwing. |
+| URN-07 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#consultationIsFresh` (synthesise `arrival + STALE_ADVICE_DAYS` for legacy records), `#unionRepLabourAdvice` (delegates freshness) | `union-rep` test `URN-07: legacy advice freshness agrees across alert and block`; `tests/consultation-conflict.test.ts` updated to the inclusive boundary | Legacy records now share the inclusive `infoNotExpired` boundary with every other consultation record (expiry day is current, the next day is stale), so the alert and `unionRepLabourBlock` cannot disagree. |
+| URN-08 | Low | Implemented and verified | `lat.md/information-programs.md#Professional consultations`; `lat.md/machinery-labor.md#Labor`; `src/farmbench/tools/registry/consultation.ts` descriptions | `lat check` shows no errors for `information-programs` or `machinery-labor` sections; tool-description assertions in existing tests | Docs now describe the union reply as a payroll gate (plus grace) rather than wage/condition guidance. |
+| URN-09 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES` | `union-rep` test `URN-09: consult_union_rep is front-loaded in the text tool list` | `consult_union_rep` is now front-loaded in the truncated text-prompt tool list (list remains bounded to 200 names). |
+
+### Additional same-scope correctness fix (stage 13 observation)
+
+- Description: 24-record retention pruning could retire the latest resolved
+  union-rep record, silently clearing an `ADVICE_EXPIRED` payroll hold.
+- Fix: `src/farmbench/engine/consultation.ts#pruneResolvedForRetention` now
+  gives the latest resolved union-rep labour record top retention priority, so
+  it is evicted last instead of first.
+- Verification: type-check and the union-rep test file pass; covered by the
+  same retention path exercised in booking tests.
+
+### Known stale generated artifacts (not regenerated per instruction)
+
+The tool-description text for `manage_consultation` / `consult_union_rep` and
+the new union payroll-grace behavior change the derived API/tool description
+outputs. `bun run api:manifest` / `bun run docs:tools` were deliberately not
+run. Any golden/reference manifest that embeds the full tool description will
+be stale relative to this change and should be regenerated in a normal build
+window.

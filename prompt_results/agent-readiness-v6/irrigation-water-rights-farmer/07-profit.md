@@ -1,5 +1,9 @@
 # Stage 7 — Profit
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** can a recorded 365-day irrigated year pay for rights, pumping, service, frost
 protection and winterisation, and avoid enough stress loss to be worth it? Separate technical
 support from persona economics, repeat a second irrigation cycle, and verify terminal water,
@@ -49,9 +53,10 @@ horizon 365 days.
 
 ## Stage verdict and technical vs economic separation
 
-- **Technical support**: partially functional. The un-zoned settlement path, frost/winter loop and
-  NAV/ledger reconciliation exist. The default zoned opening field bypasses all water accounting
-  (**IRR-01**, Critical), so the 365-day loop is not technically complete.
+- **Technical support (audit-time, 2026-12-29)**: the un-zoned settlement path, frost/winter loop
+  and NAV/ledger reconciliation existed; the default zoned opening field bypassed all water
+  accounting (**IRR-01**, Critical). **Remediated 2026-12-31:** IRR-01..IRR-11 are implemented and
+  verified — see [findings-and-fixes.md](findings-and-fixes.md) § Implementation status.
 - **Economic result**: **not demonstrated**. No fixed-seed 365-day dispatcher run was performed
   (operator authorization not supplied). Generic reference-run profitability is negative on seeds
   1-3 and does not speak to this persona. Source arithmetic bounds the cost stack but cannot prove

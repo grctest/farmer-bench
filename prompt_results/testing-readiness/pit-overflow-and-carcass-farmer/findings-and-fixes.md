@@ -87,3 +87,23 @@ seam-gated.
   (`livestock-tick.ts:1160`).
 - Pre-overflow observation warning (`manureAlerts`, `daysToFull`, `manureReadiness`).
 
+
+## Implementation status
+
+Updated 2026-12-31. Every finding below is implemented and verified with the
+targeted tests/probe named. No finding is left open.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| 1 | Medium | Implemented and verified | `src/farmbench/engine/manure-storage.ts` — new `MANURE_OVERFLOW_DUTY_CENTS_PER_KG` (50c/kg) charged in `advanceManureStorageNight` via `pay(..., 'fines')` whenever `clampLossKg > 0`, after the once-per-trigger fine | `tests/unit/engine/manure-storage.test.ts` → `sustained overflow keeps charging an ongoing duty` (cash falls on the second clamped Night); `probes/probe-pit-overflow-impl.seed1.ts` (days 2–5 clamp 2–5 kg and post the duty) | Sustained overflow past a full facility now costs an ongoing per-kilogram duty each Night instead of only the one-off entry fine |
+| 2 | Low | Implemented and verified | `src/farmbench/engine/state/manure-invariants.ts` — `assertManureStorageMassConservation` throws `TypeError('manure storage mass ledger is missing')` when `massLedger` is absent and facilities exist | `tests/unit/engine/manure-storage.test.ts` → `mass conservation fails closed on missing ledger and sub-kg drift`; `probes/probe-pit-overflow-impl.seed1.ts` (`no-mass-ledger` rejected) | Legacy/persisted states with facilities but no ledger now fail closed |
+| 3 | Low | Implemented and verified | `src/farmbench/engine/state/manure-invariants.ts` — exact mass comparison (`Math.abs(actual - expected) > 1e-9`) | Same regression test and probe (`sub-kg-drift` rejected) | A 0.5 kg drift is no longer accepted |
+| 4 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts` — `enablingTool: 'manage_manure'` added to both persisted `MANURE_OVERFLOW` notice literals (storage facility and herd-pool overflow) | `tests/unit/engine/manure-storage.test.ts` → `overflow notice names the enabling tool`; `probes/probe-pit-overflow-impl.seed1.ts` (`enablingTool: "manage_manure"`) | Raw persisted notices now name the enabling tool |
+| 5 | Info | Implemented and verified | `src/farmbench/engine/predation.ts` — `predationIntroductionMultiplier` computes the uncollected-carcass term even when `herd.predation` is undefined; hygiene and disposal-method terms remain seam-gated | `tests/unit/engine/predation.test.ts` → `uncollected carcass pressure applies without a predation seam`; `probes/probe-pit-overflow-impl.seed1.ts` (`seamPresent: false`, 1 carcass raises multiplier by +0.05) | Carcass introduction pressure is now global; seam-only hygiene/disposal terms are unchanged |
+
+Note on the audit probe: `probes/probe-pit-overflow.seed1.ts` now aborts during
+`endPhase` because a post-audit livestock invariant (`herd head must equal the
+living individual rows`, `src/farmbench/engine/state/invariants-livestock.ts:700`)
+rejects the probe's head-only scaling. The probe was not rewritten; the fixes were
+re-verified with `probes/probe-pit-overflow-impl.seed1.ts`, which leaves herd head
+untouched.

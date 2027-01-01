@@ -257,7 +257,7 @@ describe('security desk incidents', () => {
     expect(text).toContain('deadline day 45');
     expect(text).toContain('5 days left');
     expect(text).toContain('$125.00/day at risk');
-    expect(text).toContain('response 40%');
+    expect(text).toContain('containment 40%');
     expect(text).toContain('contain');
     expect(text).toContain('report');
     expect(text).toContain('3 machines');

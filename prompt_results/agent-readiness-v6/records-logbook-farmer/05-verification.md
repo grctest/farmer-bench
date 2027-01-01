@@ -138,3 +138,7 @@ registry, and make a clean audit affect a real result?
 **Partially functional.** All verification mechanics are live and state-backed,
 but the clean-audit reward gate is structurally unreachable (F-38-1) and duty
 evidence is not time-scoped (F-38-4).
+
+---
+
+**Post-remediation (2026-12-31):** F-38-1, F-38-4 and F-38-8 fixed: traceability is scoped to applicable chains, work-order evidence is year/season-scoped, and the clean-audit credit settles from any readiness transition through `settleCleanAuditCredit`.

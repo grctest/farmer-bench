@@ -1,17 +1,17 @@
 # Testing prompt: The partial-delivery farmer
 
-Audit of `prompts/testing_prompts/19-partial-delivery-farmer.md` against the current source tree and a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29.
+Audit of `prompts/testing_prompts/19-partial-delivery-farmer.md` against the current source tree and a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29; implementation status updated 2026-12-31.
 
 ## Overall verdict
 
-**FAIL (blacklist gate missing on livestock product sales, live-head sales and quotes) — fractional head, value conservation and session recovery pass.**
+**PASS (2026-12-31)** — the original 2026-12-29 audit FAIL is resolved. Every blacklist gate on the livestock-product, live-head, cull, auction, processor and spot-quote outlets is implemented and verified, and `spotQuoteForLot`/logistics now price through the single `getBuyerStanding` accessor. See [Implementation status](findings-and-fixes.md#implementation-status). No claim below is a follow-up or deferred state.
 
 | Check | Verdict | Evidence |
 |---|---|---|
 | 1. Fractional head | **PASS** — every handler rejects a fractional head with `VALIDATION_ERROR`; `removeHeadAndValue` throws `RangeError` on a fractional input; no state change | `runtime-probed` |
 | 2. Value conservation | **PASS** — every accepted partial delivery conserved `valueRemoved + remaining === starting` exactly; reverse directions round-trip exactly | `runtime-probed` + `source-verified` |
-| 3. Blacklist before quote | **FAIL** — `sell_spot`, `sell_direct` and `send_to_processing` refuse a blacklisted buyer, but `sell_product` (livestock products), `manage_livestock action=sell` (live head), `cull_livestock` and `get_spot_quote` do not | `runtime-probed` + `source-verified` |
-| 4. Single accessor | **PARTIAL** — `getBuyerStanding` is the single authority and is neutral at score 50, but `spotQuoteForLot` reads `getReputationScore`/`reputationPriceMultiplier` directly, skipping delivery standing and regulator compliance | `runtime-probed` + `source-verified` |
+| 3. Blacklist before quote | **PASS** — `sell_spot`, `sell_direct`, `send_to_processing`, `sell_product` (product and processor pickup), `manage_livestock action=sell`, `manage_livestock action=auction`, `manage_livestock action=processor_delivery`, `cull_livestock` and `get_spot_quote` all refuse a blacklisted buyer with `BUYER_SUSPENDED` before quoting/settling | `tests/unit/partial-delivery-blacklist.test.ts` |
+| 4. Single accessor | **PASS** — `getBuyerStanding` is the single authority, neutral at score 50; `spotQuoteForLot` and elevator logistics settlement now apply `standing.priceMultiplier` (delivery standing + regulator compliance) and `get_spot_quote` matches `sell_spot` | `tests/unit/partial-delivery-blacklist.test.ts` |
 | 5. Session recovery | **PASS** — a rejected call leaves the state hash and invariants unchanged and the next valid call succeeds with a balanced ledger; the 3-strike lock clears at the next phase | `runtime-probed` |
 
 ## Evidence classes

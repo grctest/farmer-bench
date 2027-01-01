@@ -55,3 +55,32 @@ Zero-caller finding: `rumourTruthRate` (`info-network.ts:157`) is a deprecated a
 - Zero-caller symbols: 1 (`rumourTruthRate`).
 - lat.md references unresolved: 0.
 - Runtime findings: F1 (truth disclosure), F2 (weather source invariant), F3 (orientation gap).
+
+## Post-implementation verification (2026-12-30)
+
+Re-run against the fixed tree. Original audit evidence above is unchanged.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` | **30 pass, 0 fail** (includes new Honest-advice F1/F2 regressions and updated PWS-03/PWS-10) |
+| `bun test tests/market-advice-settlement.test.ts` | **9 pass, 0 fail** (weather staging/delivery, storm gate, price cap) |
+| `bunx tsc --noEmit -p tsconfig.scoped.json` (temporary config covering the five touched files) | **exit 0** |
+| `bunx biome check src/farmbench/engine/market-advice.ts src/farmbench/engine/state/invariants-extra.ts src/farmbench/tools/registry/info-advice.ts src/farmbench/engine/observe.ts tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` | **0 errors** (10 pre-existing warnings) |
+| `lat check` | 246 pre-existing errors elsewhere; **0 errors** for `lat.md/information-programs.md` or the touched files |
+| `bun run types` (whole repo) | Not completed in this environment: timed out after >8 minutes under CPU contention; the scoped `tsc` above covers every touched file |
+
+### Regression coverage added
+
+- `Honest-advice F1` (3 tests): cold fields equal `observation.value`; storm provisional response has no `storm`/`workWindowCode`; 365-day sweep leaks 0/365.
+- `Honest-advice F2` (1 test): dispatcher buys `paid_weather_service` for all five weather topics, passes invariants, stages `weatherSignalRequests`, and `advanceAdviceNight` delivers decision-usable signals that pass invariants.
+- `PWS-03 positive` repaired to the delivered-signal frost gate contract.
+- `PWS-10 negative` updated to assert the initial observation already publishes the static advice catalog and `enablingTool: 'get_advice'` with no phantom reads.
+
+### Pre-existing unrelated failures observed in adjacent suites
+
+These were already failing before this work and are outside F1–F4:
+
+- `enh-wave-a-basis-bearing.test.ts`: `herds[0].welfare` basis lacks `settlementInput`; uncovered advisory-label paths in catalogues.
+- `midfixes-cross-schema.test.ts`: `noticeEnablingTool('AUTOMATION_ASSET_WORN_OUT')` returns `service_automation` while the test expects `buy_automation`.
+- `enh-w43-observation-visibility.test.ts`: fixture read uses source id `extension` (unknown source in `adviceQuestionFit`); duplicate expiry alert.
+- Dealer/agronomist entity-readiness suites: unrelated failures in the batch run.

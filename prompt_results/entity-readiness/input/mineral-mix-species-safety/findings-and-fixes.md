@@ -110,3 +110,40 @@ Resolved-in-audit items named by the prompt are confirmed present and are **not*
 - `COPPER_TOXICITY_WITHDRAWAL_DAYS = 28`, `COPPER_TOXIC_MG_PER_HEAD = 50`, `COPPER_DOSING_PER_HEAD_CAP = 100` and `MAX_COPPER_DOSE_STAMPS = 16` are pinned by committed tests (`tests/ration-copper-safety.test.ts`, `tests/unit/engine/chunk-t6-copper.test.ts`).
 - `invariants-livestock.ts:167-178` validates `copperDoseStamps` uniqueness, bound and non-empty strings.
 - The `COPPER_RISK` observation alert (`observe.ts:4990-5020`) names `assess_copper_risk` as the enabling tool and recommends `sheep-mineral`.
+
+---
+
+## Implementation status (2027-01-01)
+
+All five findings are now implemented and verified by the regression suite
+`tests/unit/entity-readiness/input-mineral-mix-species-safety.test.ts` (9 tests,
+all pass). Existing copper/ration suites re-run green.
+
+| ID | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| MIN-01 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` — same-day `copperDoseStampKey` dedupe and bounded `copperDoseStamps` write; added `copperAlreadyDosed` outcome marker on the clean fallthrough when a repeat was suppressed | `MIN-01 same-day copper dose is stamped at most once` (2 tests): repeat call keeps head/health/cash and one stamp; consecutive days produce two stamps |
+| MIN-02 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` — posts `livestockWriteOffEntries(valueRemovedCents)` as `losses` debit / `livestock` credit on the copper death path and returns `valueRemovedCents`; the `feed` path write-off (already in `registry-livestock.ts`) remains | `MIN-02 copper deaths post a livestock write-off` (2 tests): losses debit equals the herd value removed; clean sheep-mineral posts none |
+| MIN-03 | Low | Implemented and verified | `src/farmbench/catalog/products.ts` optional `copper_mg_per_kg` / `species_scope`; `src/farmbench/catalog/data/products/feed.json` carries them for both SKUs; `src/farmbench/engine/livestock-ration.ts#registerFeedCompositionFromCatalog` + `#feedCompositionProfile`; `src/farmbench/catalog/loader.ts` registers the loaded catalog; `src/farmbench/engine/livestock-nutrition.ts` reads the profile and exports `cattleMineralCopperMgPerKg`; `src/farmbench/engine/observe-alerts.ts` publishes the live value | `MIN-03 feed copper composition is catalog-owned` (2 tests): shipped catalog carries 160/0 mg/kg and scope; an override to 0 mg/kg makes the cattle bag clean for sheep and the risk band `none` |
+| MIN-04 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` — posts the `feed` debit / `inventory` credit pair (`consumedLedger`) for the consumed lot share | `MIN-04 mineral consumption posts a feed expense` (2 tests): 4 kg of a 24,000 c / 100 kg lot posts 960 c to `feed` and credits `inventory` 960 c with no cash movement; over-quantity rejection posts nothing |
+| MIN-05 | Low | Implemented and verified | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` — `WITHDRAWAL_ACTIVE`, `WITHDRAWAL_BLOCKED` and `COHORT_MIXED_WITHDRAWAL` resolve to `get_food_safety_status` before the `otherwise` fallback | `MIN-05 withdrawal refusal names the food-safety status read` (1 test): all three codes resolve to `get_food_safety_status`; `DEADSTOCK_NOT_SALEABLE` unchanged |
+
+### Intentional behavior changes
+
+- A same-day repeat of `manage_livestock action=minerals` on a copper-bearing
+  lot no longer charges the poisoning again; it still consumes the lot quantity
+  and posts the feed expense, and reports `copperAlreadyDosed: true`.
+- Copper deaths on the `minerals` path now post a `losses` / `livestock`
+  write-off matching the herd value drop, reconciling the ledger with NAV.
+- The product catalog is now the copper/species authority for feed rows that
+  publish `copper_mg_per_kg` / `species_scope`; the engine literal remains the
+  fallback for rows without those fields and for unit tests that do not load a
+  catalog.
+- Withdrawal sale refusals now name `get_food_safety_status` instead of the
+  generic `manage_livestock action:inspect`.
+
+### Golden / reference artifacts
+
+`src/farmbench/catalog/data/products/feed.json` gained two optional fields per
+mineral SKU, which changes the catalog bundle hash referenced by any stored
+run manifest / reference-year artifact; those artifacts were not regenerated
+(per run instructions). No golden hash was recomputed.

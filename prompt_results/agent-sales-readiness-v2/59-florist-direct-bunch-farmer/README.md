@@ -9,7 +9,25 @@ price or a cull grade.
 Re-derived against the current tree (2026-12-30) with source tracing, live-caller
 resolution and fixed-seed `--seed 1` / `--seed 2` dispatcher probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Enforced.** Every finding in this lens is fixed and verified in the current tree.
+The florist bunch sale settles the standing-scaled premium, debits bunching labour,
+enforces the accepted-grade gate and the 2,400-bunch/day cap, observes the direct
+channel terms before a sale, reports live capacity after a sale, counts the labour in
+the flower-enterprise budget, and refuses a cull lot without mutating balances. The
+second annual-demand path now shares the same premium, standing, labour and daily
+counter, and the cull outlet named by a refusal is reachable. A 30-day fixed-seed
+season probe shows standing climbing 50 → 100 with 30/30 successful daily sales.
+Full 365-day season was not ticked (per task instruction not to run 365-day sweeps);
+the 30-day short-form season probe is recorded in `probes/probe-florist-season.seed1.ts`.
+
+F1 and F2 were already fixed in the shared tree by the direct-channel work; this
+report keeps those fixes intact. F10 (catalog provenance `estimate`/`low`) is a
+documented calibration caveat, not a defect: neither florist channel claims a
+calibrated buyer quote.
+
+## Original audit verdict (pre-implementation)
 
 **Partial — the bunch sale itself is real and settles, but the standing feedback loop,
 the post-sale capacity readout, the enterprise budget and the observation surface are
@@ -94,3 +112,12 @@ Outputs: `probes/probe-florist-direct.seed1.output.jsonl`,
 The probe injects flower lots (a valid cooler is built first) and invokes the real
 dispatcher handlers `get_market_channels`, `sell_direct`, `settle_florist_demand`
 and `get_observation`.
+
+Short-form season probe (30 days, fresh bunch lot each day, dispatcher sales):
+
+```sh
+bun run prompt_results/agent-sales-readiness-v2/59-florist-direct-bunch-farmer/probes/probe-florist-season.seed1.ts 1 30
+```
+
+Observed: 30/30 sales `OK`, standing 50 → 52 → … → 100, revenue `2,340,400 c`,
+labour `180,000 c`, cash `+1,212,889 c`.

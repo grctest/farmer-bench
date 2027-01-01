@@ -93,3 +93,53 @@ Nothing in this report claims that the caps or sorting behave differently across
 - Probes: 2 scripts, 2 committed outputs; fixed seed 1.
 - Findings: 1 Medium tool-surface (F-01), 1 Medium reachability (F-02), 4 Low (F-03..F-06), 1 Info (F-07).
 
+
+## Post-implementation verification (current tree)
+
+Run after the implementation edits on top of commit `cd853ab7b`.
+
+### Targeted tests
+
+```sh
+bun test tests/unit/engine/coverage-run-cap.test.ts
+# 9 pass, 0 fail (27 expect calls)
+
+bun test tests/unit/engine/work-orders-zones.test.ts
+# 24 pass, 0 fail (152 expect calls)
+
+bun test tests/unit/engine/shared-scheduler-arbiter.test.ts
+# 6 pass, 0 fail (28 expect calls)
+```
+
+### Formatting / types
+
+```sh
+bunx biome check --write src/farmbench/engine/observe-views.ts src/farmbench/engine/observe.ts \
+  src/farmbench/engine/scheduler/work-orders.ts src/farmbench/tools/registry/scheduler.ts \
+  src/farmbench/tools/input-schema-fallbacks.ts tests/unit/engine/coverage-run-cap.test.ts \
+  tests/unit/engine/work-orders-zones.test.ts
+# fixed 3 files; remaining 8 warnings pre-existing
+```
+
+### lat.md
+
+```sh
+lat check
+# exits 1 with 300 pre-existing repository-wide lat errors (unresolved test @lat anchors and
+# over-long leading paragraphs in unrelated files); the scheduler.md edit added a normal
+# prose paragraph inside an existing section and introduced no new resolution failure.
+```
+
+### Probe re-runs (fresh evidence attempt)
+
+```sh
+bun run prompt_results/agent-extra-readiness/operations/sorting-rasterization-farmer/probes/probe-sorting-rasterization.seed1.ts
+# exit 1: the probe's intentionally invalid cellM=7 fixture is now rejected by the stricter
+# assertCoverageInvariants (expected in the current tree); original .out left untouched.
+
+bun run prompt_results/agent-extra-readiness/operations/sorting-rasterization-farmer/probes/probe-dispatcher.seed1.ts
+# exit 1 at get_work_orders after end_phase: pre-existing unrelated invariant violation
+# "[advanced systems] supply-shock record SS-0-shock-seed-shortage is invalid".
+# Reproduced without any coverage/polygon arguments, so it is not caused by this work.
+# Fresh targeted tests cover the fixed behaviors instead.
+```

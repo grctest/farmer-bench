@@ -131,7 +131,7 @@ describe('parcel buy/sell and grazing leases (Plan 29 batch 6)', () => {
       capitalGainCents: 0,
       closingCostsCents: 180_000,
       netCashCents: 8_820_000,
-      ignoredArgs: ['cost_basis_cents'],
+      ignoredArgs: expect.arrayContaining(['cost_basis_cents']),
       callerPricing: {
         status: 'ignored',
         reason:

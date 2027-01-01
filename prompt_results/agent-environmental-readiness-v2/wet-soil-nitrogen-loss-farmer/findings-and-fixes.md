@@ -121,3 +121,25 @@ Severity-ranked findings for `prompts/environmental-prompts/04-wet-soil-nitrogen
 - **Where:** `src/farmbench/tools/registry-work-orders.ts` (`createFertilizerWorkOrder`, the `warnings` array built from `spreaderOutcome`, `spillOutcome`, `stagingWarnings`, `cornWarnings`).
 - **What happens:** `fallNitrogen.warnings` contains `wet_spring_loss:fall_applied_N_partially_lost ...`, but `createFertilizerWorkOrder` never appends `fallNitrogen.warnings` to the top-level `warnings` array. Probe P5: `data.warnings` only holds `"single_pass_upfront:leaching_before_peak_demand"`; the wet-spring warning sits only in `data.fallNitrogen.warnings`.
 - **Fix:** include `...(fallNitrogen?.warnings ?? [])` in the top-level `warnings` array, and keep the retained window in `fallNitrogen` for structured callers.
+
+## Implementation status (re-mediated 2026-12-30)
+
+All findings N04-01 through N04-15 were re-checked against the current `src/` tree and closed at the root cause. Targeted verification is in [verification.md](verification.md) §4.
+
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| N04-01 | High | Implemented and verified | `src/farmbench/tools/work-order-planning.ts#observedSpringPrecipMm`, `#fallNitrogenOrderCheck`; `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` | Probe: caller `springPrecipMm: 0` echoed in `ignoredArgs`; observed weather drives retention |
+| N04-02 | High | Implemented and verified | `src/farmbench/engine/soil.ts#SoilState.lastProcessFlux`, `#postNitrogenProcessFlux`; `observability.ts#getNitrogenBalance`; `observe-views.ts#projectFieldBlocks`; `observe-alerts.ts#environmentalReadinessAlerts` | Test asserts `anaerobicOnsetWfps` and settled flux; pre-drain WFPS drives gate and alert |
+| N04-03 | High | Implemented and verified | `src/farmbench/engine/soil.ts#DENITRIFICATION_ONSET_WFPS` (0.46), `#updateSoilWithFlux`; `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (ponding passed) | Test: 195 mm loam + 24 mm rain crosses onset, denitrification and leaching > 0 |
+| N04-04 | High | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts#writeZonePlots` syncs `field.soil` via acre-weighted delta; `get_field_status` / `get_zone_detail` expose zone soil | Probe: `field.soil.nitrateNitrogenKgHa` 55 → 130.097 after zoned pass |
+| N04-05 | High | Implemented and verified | `registry-work-order-zones.ts#bindRunnableCropWorkOrder` (fertilize branch, queued spreader hint); `registry-work-orders.ts#activateCropWorkOrderCore` forwards `attachmentId`/`implementId`; `registry-work-order-activation.ts` promotes queued orders | Probe: no spreader → `QUEUED`, `noCapableEquipment: true`, `enablingTool: 'buy_machine'` |
+| N04-06 | Medium | Implemented and verified | `work-order-planning.ts#fallNitrogenOrderCheck` assesses spring apps from observed spring rain | Test: spring application retention < dry retention with `wet_spring_loss` warning |
+| N04-07 | Medium | Implemented and verified | `observability.ts#getNitrogenBalance` `nitrogenAccount`; `compliance.ts#completedFertilizerApplications` (`quantityAppliedLb`, `nitrogenRetentionFactor`, `quantityCreditedLb`) | Test asserts `nitrogenAccount`; probe shows net retention/credited fields |
+| N04-08 | Medium | Implemented and verified | `soil.ts#lastProcessFlux.drainageMm`; `observability.ts#getNitrogenBalance` (`leachingBasis: 'last_settled_tick'`); `observe-views.ts#projectFieldBlocks` | Source-verified + test readout uses settled drainage |
+| N04-09 | Medium | Implemented and verified | `crop-zone-commit.ts#consumeFertilizer` resolves acres from `field.zones` / `order.zones` / `order.acres` | Probe: 40 ac × 100 lb consumed 4,000 lb (100,000 → 96,000) |
+| N04-10 | Medium | Implemented and verified | `agronomy-field-weather.ts#settleFieldWeatherAndSoil` (`pondedWaterMm`); `field-state.ts#FieldState.pondDepthMm`; `agronomy.ts` persists; `observe-views.ts#fieldPondDepthMm` | Test exercises `pondedWaterMm`; persistence source-verified |
+| N04-11 | Medium | Implemented and verified | `observability.ts#getFieldStatus` soil block adds nitrate/ammonium/activeOrganic/waterFilledPoreSpace/saturationBand/pendingSoilTest | Test asserts `nitrateNitrogenKgHa`, `ammoniumNitrogenKgHa`, `saturationBand` |
+| N04-12 | Medium | Implemented and verified | `agronomy.ts` zone `qualityForZone` multiplies `applyCropNutrientUptake` `nutrientQuality` by pH factor | Source-verified (F02 channel) |
+| N04-13 | Low | Implemented and verified | `soil.ts#nitrateLeachingKgHa` saturating `1 - exp(-drainage/basis)` | Test: large drainage leaches > 15% and < 100% |
+| N04-14 | Low | Implemented and verified | `soil.ts#applyNutrients` calls `assertNutrientMassBalance` | Test: `applyNutrients` conserves N pools |
+| N04-15 | Low | Implemented and verified | `registry-work-orders.ts#createFertilizerWorkOrder` merges `fallNitrogen.warnings` into top-level `warnings` | Test: wet-spring warning emitted; merge source-verified |

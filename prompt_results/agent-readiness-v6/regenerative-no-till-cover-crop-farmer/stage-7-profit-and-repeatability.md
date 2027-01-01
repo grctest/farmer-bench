@@ -14,7 +14,7 @@ Reconcile cover seed, amendment, field-work, storage, and sale costs; test a sec
 
 ## Verdict for this stage
 
-**Technical support: partial (source-verified).** All costs and proceeds post to double-entry ledger accounts (`seed`, `fertilizer`, `crop_protection`, `labor`/`repairs`/`fuel`, `storage`, `crop_sales`, `other_income`), and financial reports can read them. However the plan-variance readout is incomplete (F22-01), the graze-then-terminate credit is overstated (F22-B), and a repeat year can hit the lifetime amendment cap (F22-04) while `latestCropPlan` can misreport the plan (F22-05).
+**Technical support: complete (post-remediation, 2026-12-31).** All costs and proceeds post to double-entry ledger accounts (`seed`, `fertilizer`, `crop_protection`, `labor`/`repairs`/`fuel`, `storage`, `crop_sales`, `other_income`), and financial reports can read them. F22-01, F22-B, F22-04 and F22-05 were implemented and regression-tested (see `findings-and-fixes.md`).
 
 **Economic result: not established.** No fixed-seed 365-day runtime run was performed, and source arithmetic cannot establish that this persona turns a profit on seed 1. Generic reference-year profitability is not evidence for this narrower enterprize.
 

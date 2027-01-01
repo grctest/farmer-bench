@@ -1,0 +1,88 @@
+{
+  "seed": "1",
+  "order": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "orderId": "IMG-F-001-0-1-1",
+      "costCents": 180000
+    }
+  },
+  "advice": {
+    "nitrogenFactor": 0.887,
+    "irrigationFactor": 0.7,
+    "confidence": 0.9
+  },
+  "cash": {
+    "before": 10000000,
+    "beforePrescription": 9820000,
+    "after": 9775000,
+    "debit": 45000
+  },
+  "applyPrescription": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "orderId": "IMG-F-001-0-1-1",
+      "costCents": 45000
+    }
+  },
+  "fieldState": {
+    "variableIrrigation": [
+      {
+        "zoneId": "Z-01",
+        "factor": 0.7
+      },
+      {
+        "zoneId": "Z-02",
+        "factor": 0.7
+      }
+    ],
+    "zoneFactors": {
+      "Z-01": 0.7,
+      "Z-02": 0.7
+    },
+    "settlementWith10Mm": [
+      {
+        "zoneId": "Z-01",
+        "factor": 0.7,
+        "appliedMm": 10,
+        "effectiveMm": 7,
+        "acres": 20
+      },
+      {
+        "zoneId": "Z-02",
+        "factor": 0.7,
+        "appliedMm": 10,
+        "effectiveMm": 7,
+        "acres": 20
+      }
+    ]
+  },
+  "ledger": {
+    "entryCount": 3,
+    "lastEntries": [
+      {},
+      {}
+    ]
+  },
+  "unzonedBranch": {
+    "ok": false,
+    "code": "INVARIANT_VIOLATION",
+    "data": {
+      "tool": "apply_imagery_prescription",
+      "reason": "INVARIANT_VIOLATION",
+      "message": "[advanced systems] field F-001 zones must list 1..6 zones",
+      "domain": "advanced systems",
+      "verdicts": [
+        {
+          "domain": "advanced systems",
+          "ok": false,
+          "error": "field F-001 zones must list 1..6 zones"
+        }
+      ],
+      "cashBeforeCents": 9775000,
+      "cashAfterCents": 9775000
+    }
+  }
+}

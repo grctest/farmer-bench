@@ -3,7 +3,9 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import fc from 'fast-check';
 import {
+  CanonicalCacheMutationError,
   canonicalHash,
+  canonicalHashCached,
   canonicalStringify,
   sha256HexUtf8,
 } from '../../../src/farmbench/core/canonical.ts';
@@ -130,3 +132,58 @@ describe('canonicalStringify', () => {
 expectTypeOf(canonicalHash).not.toBeAny();
 expectTypeOf(canonicalStringify).not.toBeAny();
 expectTypeOf(sha256HexUtf8).not.toBeAny();
+expectTypeOf(canonicalHashCached).not.toBeAny();
+
+describe('canonicalHashCached mutation contract', () => {
+  const withVerify = <T>(run: () => T): T => {
+    const previous = process.env['FARMBENCH_VERIFY_CACHE'];
+    process.env['FARMBENCH_VERIFY_CACHE'] = '1';
+    try {
+      return run();
+    } finally {
+      if (previous === undefined) {
+        delete process.env['FARMBENCH_VERIFY_CACHE'];
+      } else {
+        process.env['FARMBENCH_VERIFY_CACHE'] = previous;
+      }
+    }
+  };
+
+  test('unchanged immutable read returns the same digest', () => {
+    const value = { a: 1, inner: { b: 2 } };
+    expect(canonicalHashCached(value)).toBe(canonicalHash(value));
+    expect(canonicalHashCached(value)).toBe(canonicalHashCached(value));
+  });
+  test('negative: in-place edit with verification enabled throws', () => {
+    const value: { a: number; inner: { b: number } } = {
+      a: 1,
+      inner: { b: 2 },
+    };
+    expect(canonicalHashCached(value)).toBe(canonicalHash(value));
+    withVerify(() => {
+      value.inner.b = 3;
+      expect(() => canonicalHashCached(value)).toThrow(
+        CanonicalCacheMutationError,
+      );
+    });
+  });
+
+  test('default configuration documents the stale cached digest', () => {
+    const previous = process.env['FARMBENCH_VERIFY_CACHE'];
+    delete process.env['FARMBENCH_VERIFY_CACHE'];
+    try {
+      const value: { a: number; inner: { b: number } } = {
+        a: 1,
+        inner: { b: 2 },
+      };
+      const before = canonicalHashCached(value);
+      value.inner.b = 3;
+      expect(canonicalHashCached(value)).toBe(before);
+      expect(canonicalHash(value)).not.toBe(before);
+    } finally {
+      if (previous !== undefined) {
+        process.env['FARMBENCH_VERIFY_CACHE'] = previous;
+      }
+    }
+  });
+});

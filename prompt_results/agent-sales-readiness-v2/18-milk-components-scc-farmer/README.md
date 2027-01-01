@@ -2,7 +2,41 @@
 
 Sales/valuation audit of `prompts/sales-prompts/18-milk-components-scc-farmer.md` against the current tree. Re-derived 2026-12-29 with static tracing and fixed-seed (`seed 1`) dispatcher probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-30)
+
+**Implemented and verified — the component/SCC/grade/spoilage settlement
+mechanics are live and real, and every structural blocker that stopped the
+365-day milk loop has been fixed and regression-tested.**
+
+- **What works (all now live, reachable and settled):** `milkComponentPricing`,
+  `milkSettlementMultiplier`, `milkGrade`, `milkSpoilageShare`, `milkAndBlock`,
+  `sccPriceAdjustmentCentsPerCwt` and `sellLivestockProduct` all have live
+  callers and change real settlement. Butterfat/protein and SCC tiers move the
+  payable amount; spoilage and warm-tank shares cut it; caller prices are
+  rejected; processor sales land in `receivables`; sales update buyer standing.
+  No doc-named helper is dead.
+- **Fixed in this pass (was blocking):** (1) calving no longer writes
+  `embryoDonorGenetics: undefined` into persisted state (F-01); (2) an active
+  treatment withdrawal no longer re-seeds mastitis from missed milkings (F-02);
+  (3) a first dairy herd can be bought lactating at a priced premium (F-03);
+  (4) automatic winter lay-up skips the milking parlor and bulk tank (F-04);
+  (5) `sales.saleableLots` surfaces milk lots with the component-pricing quote
+  and `sell_product` (F-05); (6) spoilage is clocked from the sold lot's own
+  origin (F-06); (7) the 4–9 °C graded partial dump is reachable at collect (F-07);
+  (8) the SCC ladder is monotone with no dead zones (F-08); (9) the documented
+  `manage_livestock` feed opt-ins validate (F-09); (10) the dairy observation
+  discloses the arrival standstill and certificate (F-10); (11) the sale echoes
+  the frozen component/SCC split (F-13), predicted grade/multiplier are
+  published in `get_dairy_status` and herd observation (F-14), and a fully
+  spoiled lot is disposed with a priced write-off (F-15).
+- **Remaining blockers:** none. Every finding is implemented and verified by a
+  regression test in `tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts`
+  (or the updated `enh-dairy-cull` / `livestock-dairy-depth` tests) and a
+  re-run seed-1 dispatcher probe; see
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+  and [verification.md](verification.md).
+
+## Original audit verdict (2026-12-29, pre-implementation)
 
 **Blocked end-to-end over a 365-day season — the component/SCC/grade/spoilage settlement mechanics are live and real, but a newly-started dairy farm cannot reach continuous milk sales for a full year.**
 

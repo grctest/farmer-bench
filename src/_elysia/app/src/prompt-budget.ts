@@ -37,6 +37,37 @@ function boundedStrings(value: unknown, cap: number): string[] | undefined {
   return items.length === 0 ? undefined : items;
 }
 
+function unobservableAlertsView(
+  value: unknown,
+): PromptBudgetTurnView['unobservableCriticalAlerts'] {
+  if (!Array.isArray(value)) return undefined;
+  const items: {
+    readonly id: string;
+    readonly severity?: string;
+    readonly enablingTool: string | null;
+    readonly deadlineDay: number | null;
+    readonly presentInPrompt: false;
+  }[] = [];
+  for (const raw of value) {
+    const record = asRecord(raw);
+    if (record === undefined) continue;
+    const id = boundedString(record['id']);
+    if (id === undefined) continue;
+    const severity = boundedString(record['severity']);
+    const enablingTool = boundedString(record['enablingTool']) ?? null;
+    const deadlineDay = finiteNumber(record['deadlineDay']) ?? null;
+    items.push({
+      id,
+      ...(severity === undefined ? {} : { severity }),
+      enablingTool,
+      deadlineDay,
+      presentInPrompt: false,
+    });
+    if (items.length >= MAX_IDS) break;
+  }
+  return items.length === 0 ? undefined : items;
+}
+
 /** One recorded turn, keeping only the disclosure fields the review shows. */
 function turnView(turn: unknown): PromptBudgetTurnView | undefined {
   const record = asRecord(turn);
@@ -67,6 +98,10 @@ function turnView(turn: unknown): PromptBudgetTurnView | undefined {
     record['droppedDeadlineAlertIds'],
     MAX_IDS,
   );
+  const droppedDeadlineIds = boundedStrings(
+    record['droppedDeadlineIds'],
+    MAX_IDS,
+  );
   const droppedCriticalEnablingTools = boundedStrings(
     record['droppedCriticalEnablingTools'],
     MAX_IDS,
@@ -75,8 +110,26 @@ function turnView(turn: unknown): PromptBudgetTurnView | undefined {
   const maxPromptChars = finiteNumber(record['maxPromptChars']);
   const toolSchemaChars = finiteNumber(record['toolSchemaChars']);
   const outputReserveChars = finiteNumber(record['outputReserveChars']);
+  const charsCut = finiteNumber(record['charsCut']);
+  const preTrimChars = finiteNumber(record['preTrimChars']);
+  const promptContentHash = boundedString(record['promptContentHash']);
   const alertsDropped = finiteNumber(record['alertsDropped']);
   const criticalAlertsDropped = finiteNumber(record['criticalAlertsDropped']);
+  const droppedCriticalAlertIdsTotal = finiteNumber(
+    record['droppedCriticalAlertIdsTotal'],
+  );
+  const droppedDeadlineAlertIdsTotal = finiteNumber(
+    record['droppedDeadlineAlertIdsTotal'],
+  );
+  const droppedDeadlineIdsTotal = finiteNumber(
+    record['droppedDeadlineIdsTotal'],
+  );
+  const droppedCriticalEnablingToolsTotal = finiteNumber(
+    record['droppedCriticalEnablingToolsTotal'],
+  );
+  const unobservableCriticalAlerts = unobservableAlertsView(
+    record['unobservableCriticalAlerts'],
+  );
   const collapsedRounds = finiteNumber(record['conversationCollapsedRounds']);
   return {
     day,
@@ -94,18 +147,37 @@ function turnView(turn: unknown): PromptBudgetTurnView | undefined {
     ...(toolSchemaChars === undefined ? {} : { toolSchemaChars }),
     ...(outputReserveChars === undefined ? {} : { outputReserveChars }),
     ...(record['truncated'] === true ? { truncated: true } : {}),
+    ...(charsCut === undefined ? {} : { charsCut }),
+    ...(preTrimChars === undefined ? {} : { preTrimChars }),
+    ...(promptContentHash === undefined ? {} : { promptContentHash }),
     ...(trimmedSections === undefined ? {} : { trimmedSections }),
     ...(alertsDropped === undefined ? {} : { alertsDropped }),
     ...(criticalAlertsDropped === undefined ? {} : { criticalAlertsDropped }),
     ...(droppedCriticalAlertIds === undefined
       ? {}
       : { droppedCriticalAlertIds }),
+    ...(droppedCriticalAlertIdsTotal === undefined
+      ? {}
+      : { droppedCriticalAlertIdsTotal }),
     ...(droppedDeadlineAlertIds === undefined
       ? {}
       : { droppedDeadlineAlertIds }),
+    ...(droppedDeadlineAlertIdsTotal === undefined
+      ? {}
+      : { droppedDeadlineAlertIdsTotal }),
+    ...(droppedDeadlineIds === undefined ? {} : { droppedDeadlineIds }),
+    ...(droppedDeadlineIdsTotal === undefined
+      ? {}
+      : { droppedDeadlineIdsTotal }),
     ...(droppedCriticalEnablingTools === undefined
       ? {}
       : { droppedCriticalEnablingTools }),
+    ...(droppedCriticalEnablingToolsTotal === undefined
+      ? {}
+      : { droppedCriticalEnablingToolsTotal }),
+    ...(unobservableCriticalAlerts === undefined
+      ? {}
+      : { unobservableCriticalAlerts }),
     ...(collapsedRounds === undefined ? {} : { collapsedRounds }),
   };
 }
@@ -114,12 +186,15 @@ function turnView(turn: unknown): PromptBudgetTurnView | undefined {
 function hasDisclosure(turn: PromptBudgetTurnView): boolean {
   return (
     turn.truncated === true ||
+    (turn.charsCut ?? 0) > 0 ||
     (turn.alertsDropped ?? 0) > 0 ||
     (turn.collapsedRounds ?? 0) > 0 ||
     (turn.trimmedSections?.length ?? 0) > 0 ||
     (turn.droppedCriticalAlertIds?.length ?? 0) > 0 ||
     (turn.droppedDeadlineAlertIds?.length ?? 0) > 0 ||
-    (turn.droppedCriticalEnablingTools?.length ?? 0) > 0
+    (turn.droppedDeadlineIds?.length ?? 0) > 0 ||
+    (turn.droppedCriticalEnablingTools?.length ?? 0) > 0 ||
+    (turn.unobservableCriticalAlerts?.length ?? 0) > 0
   );
 }
 

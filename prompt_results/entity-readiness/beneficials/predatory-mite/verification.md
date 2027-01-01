@@ -151,3 +151,45 @@ exported symbol). That record is not carried forward; it was not a defect.
 - Open findings: 10 (1 High, 1 Medium, 8 Low).
 - Runtime probes: 0.
 - No source/test/catalog/config/`lat.md/` file modified during the audit.
+
+---
+
+# Post-implementation verification (2026-12-31)
+
+All ten findings were re-checked against current source and verified with
+targeted runtime tests. Original audit evidence above is retained unchanged.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/beneficials-predatory-mite.test.ts` | **pass** — 19 pass, 0 fail (80 expects) |
+| `bun test tests/unit/biofixes-beneficials.test.ts tests/beneficial-release.test.ts` | **pass** — 20 pass, 0 fail |
+| `bun test tests/unit/engine/beneficial-window.test.ts tests/unit/engine/beneficial-expiry-alert.test.ts` | **pass** — 7 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` | **pass** — 13 pass, 0 fail (shared-code regression check) |
+| `bunx biome check src/farmbench/engine/beneficials.ts src/farmbench/engine/pests.ts src/farmbench/tools/registry/field-work.ts src/farmbench/catalog/source-register.ts tests/unit/entity-readiness/beneficials-predatory-mite.test.ts` | **pass** — no errors (only pre-existing style warnings) |
+| `bunx tsc --noEmit -p <scoped tsconfig covering touched files>` | **pass** — exit 0, no diagnostics |
+
+## Finding verification
+
+| ID | Status | Regression test (all in `tests/unit/entity-readiness/beneficials-predatory-mite.test.ts`) |
+|---|---|---|
+| P-01 | Implemented and verified | `P-01 consumed lot value is written down` (3 cases) |
+| P-02 | Implemented and verified | `P-02 target metadata matches the profile` (3 cases) |
+| P-03 | Implemented and verified | `P-03 documentation names the settlement seam` |
+| P-04 | Implemented and verified | `P-04 one economic price at the lot path` |
+| P-05 | Implemented and verified | `P-05 truncated window is reported` (2 cases) |
+| P-06 | Implemented and verified | `P-06 settlement-accurate suppression readout` (2 cases) |
+| P-07 | Implemented and verified | `P-07 threshold alert offers the biological alternative` (3 cases) |
+| P-08 | Implemented and verified | `P-08 actionable refusals` (2 cases) |
+| P-09 | Implemented and verified | `P-09 expired release history is retained` |
+| P-10 | Implemented and verified | `P-10 invariant bounds` |
+
+## Remaining limits
+
+- No full 365-day fixed-seed dispatcher run was executed (out of targeted
+  verification scope). The public `release_beneficials` tool was invoked
+  directly through `findTool('release_beneficials').invoke` with the loaded
+  catalog and a fixed seed.
+- Golden/reference artifact comparability was not recomputed (per scope
+  guardrail).

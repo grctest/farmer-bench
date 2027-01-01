@@ -5,6 +5,7 @@
  * `rngPhaseCoordinate` on the registered `spray.coverage` stream.
  */
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
+import { CROP_PROTECTION_LABELS } from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
 import { applySprayDriftComplaints } from './crop-interventions.ts';
@@ -50,6 +51,22 @@ export const SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR = 0.75;
 
 /** Hours a stopped spray pass costs to rebook (provisional; stopping cost). */
 export const SPRAY_STOP_COST_HOURS = 2;
+
+/** Provisional cost per rebook hour when a spray works through a stop cutoff. */
+export const SPRAY_STOP_HOURLY_COST_CENTS = 1500;
+
+/** Additional rebook hours per acre, so a breach tracks the pass it protects. */
+export const SPRAY_STOP_ACRE_COST_HOURS = 0.05;
+
+/** Upper bound on acre-scaled stop-breach rebook hours. */
+export const SPRAY_STOP_COST_HOURS_CAP = 12;
+
+/** Rebook hours for a worked-through cutoff, scaled modestly by field acres. */
+export function sprayStopCostHours(acres: number): number {
+  const scaled =
+    SPRAY_STOP_COST_HOURS + Math.max(0, acres) * SPRAY_STOP_ACRE_COST_HOURS;
+  return Math.round(Math.min(SPRAY_STOP_COST_HOURS_CAP, scaled) * 100) / 100;
+}
 
 /** Cap on vague-ticket rework hours drawn from the seeded stream. */
 export const SPRAY_TICKET_REWORK_HOURS_CAP = 2;
@@ -128,10 +145,27 @@ export interface SprayTicketInstructionScore extends InstructionScore {
 }
 
 /**
+ * A stop rule written into the instruction wording counts as the ticket's
+ * cutoff: "stop when wind tops 20 kph" is a real cutoff even without a
+ * structured `stopRule` field, so the wording drives the drift term.
+ */
+const SPRAY_STOP_RULE_IN_TEXT =
+  /\bstop\b[^.]*\b(kph|km\/h|kmh|mph|mm|wind|rain|rainfall)\b/i;
+
+export function sprayStopRuleFromInstruction(
+  instructionText: string | undefined,
+): string | undefined {
+  const match = SPRAY_STOP_RULE_IN_TEXT.exec(instructionText ?? '');
+  return match === null ? undefined : match[0].trim();
+}
+
+/**
  * Scores a spray ticket like a spray-guard chore: the order wording is the
  * instruction, the zone (else field) is the target, and the ticket cutoff is
  * the stop rule. `spray_guard` is critical, so a missing cutoff is
- * `no_stop_rule` exactly like an unwritten chore cutoff.
+ * `no_stop_rule` exactly like an unwritten chore cutoff. A cutoff written in
+ * the instruction wording satisfies the requirement when the structured
+ * `stopRule` field is absent.
  */
 export function scoreSprayTicketInstruction(input: {
   readonly instructionText?: string | undefined;
@@ -145,7 +179,7 @@ export function scoreSprayTicketInstruction(input: {
     targetId: input.zoneId ?? input.fieldId,
     stopRule:
       input.effectData?.stopRule === undefined
-        ? undefined
+        ? sprayStopRuleFromInstruction(input.instructionText)
         : formatSprayStopRule(input.effectData.stopRule),
     kind: 'spray_guard',
   });
@@ -178,12 +212,14 @@ export function sprayTicketDriftMultiplier(input: {
   if (completeness.complete && completeness.readBackConfirmed) {
     return SPRAY_TICKET_COMPLETE_DRIFT_FACTOR;
   }
-  const instruction = scoreSprayTicketInstruction(input);
-  if (completeness.complete || instruction.quality === 'specific') {
+  if (completeness.presentCount > 0) {
     return SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR;
   }
-  if (instruction.quality === 'vague') return VAGUE_HOURS_MULTIPLIER;
-  return 1;
+  const instruction = scoreSprayTicketInstruction(input);
+  if (instruction.quality === 'specific') {
+    return SPRAY_TICKET_SPECIFIED_DRIFT_FACTOR;
+  }
+  return VAGUE_HOURS_MULTIPLIER;
 }
 
 /** Applies the ticket multiplier to a base complaint probability. */
@@ -245,6 +281,33 @@ export interface SprayStopWeather {
   readonly precipMm: number;
 }
 
+/**
+ * Deterministic dry-hours estimate from the field's daily weather history.
+ * Purpose: a binary `precipMm > 0 ? 0 : 48` gate cannot distinguish rain that
+ * stopped yesterday from rain falling now, so the label checker and the
+ * observation preview share this scan instead. Owner: spray-ticket-terms.
+ */
+export function dryHoursSinceRainFor(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+  readonly profile?: FieldWeatherProfile;
+}): number {
+  for (let offset = 0; offset < 4; offset += 1) {
+    const day = input.day - offset;
+    if (day < 1) break;
+    const local = fieldWeather(
+      dailyWeather(input.seed, day),
+      input.seed,
+      input.fieldId,
+      day,
+      input.profile,
+    );
+    if (local.precipMm > 0) return offset * 24;
+  }
+  return 72;
+}
+
 /** Reads the observed field weather for a stop-cutoff comparison. */
 export function weatherForSprayStop(input: {
   readonly seed: string;
@@ -283,10 +346,11 @@ export function sprayStopBreach(input: {
 }
 
 /**
- * Prices a worked-through stop breach via the existing violation/complaint
- * path: records the `spray_drift` cut (no new kinds) and routes into
- * `applySprayDriftComplaints`. Stopping instead costs `SPRAY_STOP_COST_HOURS`
- * rebook hours; a clean ticket returns the state untouched.
+ * Prices a worked-through stop breach: records one `spray_stop_breach`
+ * violation per field/day (the single owner the Night sweep dedupes against)
+ * and routes into `applySprayDriftComplaints`. Stopping instead costs
+ * `SPRAY_STOP_COST_HOURS` rebook hours; a clean ticket returns the state
+ * untouched.
  */
 export function priceSprayStopBreach(input: {
   readonly state: FarmState;
@@ -321,10 +385,24 @@ export function priceSprayStopBreach(input: {
       stopCostHours: 0,
     };
   }
-  const flagged = recordViolation(input.state, {
-    kind: 'spray_drift',
-    fieldId: input.order.fieldId,
-  });
+  // One breach, one violation: the stop-breach kind is the single owner and
+  // `recordSprayStopBreachViolations` (Night) dedupes on the same field/day.
+  const alreadyRecorded = (
+    input.state.extendedSystems?.compliance?.violations ?? []
+  ).some(
+    (entry) =>
+      entry.kind === 'spray_stop_breach' &&
+      entry.day === input.completedClock.day &&
+      entry.fieldId === input.order.fieldId,
+  );
+  const flagged = alreadyRecorded
+    ? input.state
+    : recordViolation(input.state, {
+        kind: 'spray_stop_breach',
+        fieldId: input.order.fieldId,
+        day: input.completedClock.day,
+        yearIndex: input.completedClock.yearIndex,
+      });
   const routed = applySprayDriftComplaints(
     flagged,
     input.order,
@@ -338,7 +416,7 @@ export function priceSprayStopBreach(input: {
     breached: true,
     reasons: breach.reasons,
     state: routed,
-    stopCostHours: SPRAY_STOP_COST_HOURS,
+    stopCostHours: sprayStopCostHours(input.field.acres),
   };
 }
 
@@ -589,5 +667,41 @@ export function sprayTicketEffectFields(
       ? {}
       : { rateCardId: ticket.rateCardId }),
     ...(ticket.readBack === undefined ? {} : { readBack: ticket.readBack }),
+  };
+}
+
+/** Published ceiling for a caller-supplied ticket buffer, in metres. */
+export const SPRAY_TICKET_BUFFER_MAX_M = 60;
+
+/**
+ * Reconciles a caller ticket buffer with the product's label buffer and the
+ * field's neighbour geometry: a ticket may widen retention but never past the
+ * published field-scale ceiling, and never below the label's required setback.
+ * An uncapped `bufferM` would otherwise both score as "complete" and put every
+ * neighbour inside the buffer, zeroing drift exposure; a shaved buffer would
+ * undercut the label setback the geometry uses.
+ */
+export function reconcileSprayTicketBuffer(input: {
+  readonly requestedM: number | undefined;
+  readonly productId: string;
+  readonly maxNeighbourDistanceM?: number | undefined;
+}): {
+  readonly bufferM?: number;
+  readonly labelBufferM: number;
+  readonly clamped: boolean;
+} {
+  const labelBufferM = CROP_PROTECTION_LABELS[input.productId]?.bufferM ?? 0;
+  if (input.requestedM === undefined) {
+    return { labelBufferM, clamped: false };
+  }
+  const ceiling =
+    input.maxNeighbourDistanceM === undefined
+      ? SPRAY_TICKET_BUFFER_MAX_M
+      : Math.min(SPRAY_TICKET_BUFFER_MAX_M, input.maxNeighbourDistanceM);
+  const bounded = Math.max(labelBufferM, Math.min(input.requestedM, ceiling));
+  return {
+    bufferM: bounded,
+    labelBufferM,
+    clamped: bounded !== input.requestedM,
   };
 }

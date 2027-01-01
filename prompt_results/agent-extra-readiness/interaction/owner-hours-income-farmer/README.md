@@ -2,7 +2,17 @@
 
 Audit of `prompts/extra-prompts/interaction/04-owner-hours-income-farmer.md` against current source plus fixed-seed `--seed 1` dispatcher probes, 2026-12-29.
 
-## Verdict
+## Current verdict (post-implementation, 2026-12-31)
+
+**Supported — all flagged parity gaps are now enforced.** F1 (custom-work owner-hour parity) and F2 (shared owner-day budget) are implemented and verified with regression tests; F4 is confirmed as the documented cap-bounded repeat contract and pinned by a regression test. The original audit verdict below is retained as the 2026-12-29 snapshot.
+
+| Gap | Post-implementation state | Evidence |
+|---|---|---|
+| F1 custom-work owner hours | Derived from engine service hours; caller cannot understate | `ancillary-dominance-guard.test.ts` new regressions |
+| F2 shared owner-day budget | Projected onto `ownerHoursForState` and charged to `workedHoursToday` | same test file, shared-budget test |
+| F4 same-day repeat | Cap-bounded across phases; later day → `ALREADY_SETTLED` | same test file + `enh-finance-integrity.test.ts` |
+
+## Verdict (audit snapshot, 2026-12-29)
 
 **Supported with two medium parity gaps.** Wage settlement, hour-conflict rejection, completed-work evidence and cumulative phase/season caps match the published design. However, `record_ancillary_income` enforces the 12-hour owner bound only conditionally and never charges the shared owner-day budget, so custom work can bypass the hour limit that `accept_custom_job` enforces (see F1, F2 in [findings-and-fixes.md](findings-and-fixes.md)).
 

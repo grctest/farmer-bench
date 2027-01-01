@@ -339,6 +339,7 @@ describe('operations-log evidence binding', () => {
           },
         ],
       },
+      workerSeams: [{ workerId: 'W-1', spendLimitCents: 10_000_000 }],
       workOrders: [
         {
           id: 'WO-DELEGATE-1',

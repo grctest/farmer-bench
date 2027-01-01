@@ -134,3 +134,129 @@ on 2026-12-29 against the current tree. Evidence classes: `runtime-probed`
 - `manage_storage action=dry` is reachable via the dispatcher and returns a
   completed drying batch with cost, shrink and moisture.
 
+
+## Implementation status (2026-12-30)
+
+All audit findings below were re-checked against the current tree and fixed or
+verified. Two shared-tree behaviours uncovered during implementation are noted
+under F8 and under verification evidence.
+
+### F1 — HIGH — `unload_grain` bins grain without starting the storage-quality aging clock
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/storage-logistics.ts#storageQualityAtBinEntry`
+    (moved out of `tools/registry/storage.ts` and exported; it now also stamps
+    `gradeAtStorageEntry` when a new clock is created).
+  - `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`
+    imports `storageQualityAtBinEntry` and stamps every moved lot with the
+    resolved handling class and `state.clock`.
+  - `src/farmbench/engine/bin-entry.ts#performBinEntry` completes a missing
+    `storageQuality` record when the lot already carries a
+    `storageStructureId` (unbinned staged lots are left untouched).
+  - `src/farmbench/tools/registry/storage.ts` now imports the shared helper.
+- **Evidence:**
+  - `tests/unit/engine/stored-quality-aging-readiness.test.ts` → 10/10 pass
+    (`F1 unload_grain ...`, `F1 performBinEntry ...`).
+  - `probes/probe-unload-clock-fixed.ts` (seed 1, real Night ticks):
+    `AFTER_UNLOAD` stamps `storageQuality {storedDay: 1, gradeAtStorageEntry:
+    "US No. 1"}`; `AFTER_42_NIGHTS` reports `grade: "US No. 2"`,
+    `quantity: 284`, `storageLossPct: 0.0547`.
+  - The original `probe-unload-clock.ts` and `probe-dispatcher-aging-fast.ts`
+    cannot complete a Night tick on the current shared tree because of an
+    unrelated livestock invariant (`herd H-001 head must equal the living
+    individual rows`); the new probe clears `livestock` so the real
+    markets/agronomy Night systems run.
+
+### F2 — HIGH — the storage-aging ladder and the grain `storageLossPct` are not observable before the sale
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/observe-views-slices.ts#grainStorageView` publishes
+    `storageLossPct`, `daysStored`, `storageSensitive` and `projectedGrade30d`
+    on grain/oilseed lot rows (the `!rootLot` gate no longer hides grain
+    `storageLossPct`); `src/farmbench/engine/observe.ts` declares the fields.
+  - `src/farmbench/tools/registry/observability.ts#getStorageStatus` publishes
+    `grade`, `daysStored`, `storageLossPct`, `storageSensitive` and
+    `projectedGrade30d` on each grain row.
+  - `src/farmbench/engine/crop-quality.ts#cropQualitySaleOverlay` fills the same
+    grain-aging fields; `src/farmbench/engine/observe-views.ts` includes them in
+    `hasCropQualityOutlook`.
+  - `src/farmbench/tools/registry/quotes.ts#get_quality_schedule` publishes
+    `storageDaysLadder` (checkpoints + sensitive multiplier).
+- **Evidence:** `stored-quality-aging-readiness.test.ts` F2 cases assert the
+  observation row, `get_storage_status` row and `get_quality_schedule` ladder
+  (`US No. 1` at 120 stored days on `corn_early` → `US No. 3`).
+
+### F3 — HIGH — the sales observation slice drops the harvested/stored grain lot
+
+- **Status:** Implemented and verified (already enforced in the shared tree by
+  the saleable-lot ranking / budget fixes, confirmed by regression test).
+- **Files / symbols:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`
+  (`saleablePriority` ranks graded/priced lots ahead of inert inventory).
+- **Evidence:** `stored-quality-aging-readiness.test.ts` F3 test asserts the
+  harvested corn lot is present in `sales.saleableLots` ahead of opening
+  consumables; `probe-dispatcher-aging-fast.ts` `AT_HARVEST` transcript shows
+  `saleableIds: ["L-PROBE-1", ...]`.
+
+### F4 — MEDIUM-HIGH — drying does not restore an aged grade
+
+- **Status:** Implemented and verified with a bounded reconditioning ladder,
+  keeping the drying clock reset consistent.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/state/storage-state.ts` adds
+    `InventoryStorageQualityState.gradeAtStorageEntry` (stamped once at bin
+    entry).
+  - `src/farmbench/engine/crop-quality.ts#grainGradeAfterReconditioning` repairs
+    `high moisture` via `grainGradeAfterDrying` and, for a lot that aged down
+    the storage ladder from its bin-entry grade, recovers at most one step and
+    never past that entry grade.
+  - Wired into `drying.ts#dryGrainLot`, `storage.ts#dryBatch` (full and partial
+    merge), and `automation-effects.ts` Night dryer settlement.
+- **Evidence:** `stored-quality-aging-readiness.test.ts` F4 tests
+  (`US No. 3` + entry `US No. 1` → `US No. 2`; no entry grade → unchanged);
+  `probe-unload-clock-fixed.ts` `AFTER_DRY` shows `US No. 2 → US No. 1`,
+  `storageLossPct: 0`, `storedDay: 44`.
+
+### F5 — MEDIUM — storage capacity is fixed at 1,000 bu and the bin cannot be rebuilt
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/structures.ts`
+  `build_structure grain_bin_hopper` allocates the next free
+  `grain_bin_hopper_N` structure id and matching `grain-bin-hopper-N`
+  infrastructure asset id (and keeps the caller's `capacityBu`).
+- **Evidence:** `stored-quality-aging-readiness.test.ts` F5 test builds a
+  5,000-bu `grain_bin_hopper_2` and stores a 4,500-bu lot into it.
+
+### F6 — LOW — docs attribute ordinary grain aging to `advanceStoredCropQuality` only
+
+- **Status:** Implemented and verified.
+- **Files changed:** `lat.md/crops.md#Crop quality and rotation memory` now
+  names `market-system.ts#ageStoredGrainGradesNight` as the ordinary-grain
+  nightly writer, and describes the `high moisture` exclusion and bounded
+  reconditioning.
+- **Evidence:** `bunx lat check` — 242 pre-existing errors; no new error on the
+  updated crops.md paragraph or new symbol links.
+
+### F7 — LOW — `high moisture` grain never ages through the storage-days ladder
+
+- **Status:** Implemented and verified as a documented contract.
+- **Files changed:** `src/farmbench/engine/crop-quality.ts#grainGradeAfterStorageDays`
+  JSDoc and `lat.md/crops.md` state that wet lots are priced by the
+  moisture/drying gate and wet-holding risk path rather than the day ladder.
+- **Evidence:** `stored-quality-aging-readiness.test.ts` F7 test asserts
+  `grainGradeAfterStorageDays('high moisture', 300, true) === 'high moisture'`.
+
+### F8 — HIGH (discovered) — `unload_grain` had no input schema and the dispatcher rejected every call
+
+- **Status:** Implemented and verified.
+- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts#unloadGrainToolEntry`
+  declared no `inputSchema` and has no `input-schema-fallbacks.json` entry, so
+  `invokeTool('unload_grain', ...)` returned `VALIDATION_ERROR` with
+  `must NOT have additional properties` — making F1's natural bin-entry path
+  unreachable through the public tool surface.
+- **Fix:** added the `unload_grain` input schema
+  (`machineId`/`machine_id`, `structureId`/`structure_id`/`binId`/`bin_id`,
+  `bushels`/`bushels_bu`) and accepted `machine_id` in the handler.
+- **Evidence:** `probes/probe-unload-clock-fixed.ts` calls `unload_grain`
+  through `invokeTool` and receives `code: "OK"`.

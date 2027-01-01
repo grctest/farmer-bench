@@ -53,3 +53,146 @@ Ranked by severity. Re-derived on 2026-12-28 from the current tree. Evidence cla
 - `advanceAnimalsSeir` pen isolation and `ensureIndividuals` sentinel caps are enforced (`test-verified`); observation never dumps per-animal tables (`runtime-probed`).
 - Grid snapshot `checksumV2` and `grid-chunk-delta-v1` round-trip at 1/5/10 m; sharded Night close matches reference (`test-verified`).
 - `get_grid_status` is in `tools/registry/grid.ts` (documented path correction in [verification.md](verification.md)).
+
+## Implementation status
+
+Re-verified against the current tree on 2026-12-31.
+
+### F1 — HIGH — BLOCKED (environment/instruction-limited)
+
+- **Status:** Blocked.
+- **What was tried:** Re-ran the golden comparison against the current canary
+  (`bun test tests/golden/noop-run.test.ts`, 0 pass / 1 fail). The canary's
+  `catalogHash` is now `f213f8c1d8f70d478a45148bbfa30962eb789462764ca5d73968f6c915e0dbd4`
+  while the current tree produces
+  `2a2c304f6042ae9cca69f679b5ca5eeae1395e6e6196104823249409d305b5a2`.
+  `CHANGELOG.md` (Unreleased) already records that golden canaries and reference
+  artifacts still need regeneration after the remediation waves, and the task
+  instructions explicitly prohibit running
+  `bun run golden:update` / regeneration. Catalog sources were also still being
+  edited by parallel agents during this pass, so any local canary edit would be
+  stale immediately.
+- **Exact failing command:** `bun test tests/golden/noop-run.test.ts`
+- **Evidence:** expected `f213f8c1…`, received `2a2c304f…` at
+  `tests/golden/noop-run.test.ts:26`.
+- **Files/symbols changed:** none.
+- **Intentional behavior change:** none.
+
+### F2 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `tests/unit/engine/zone-persistence.test.ts` — updated the three stale
+    legacy assertions to the single-mode contract: every opening carries the
+    two-strip zones (`Z-01`/`Z-02`, 20 ac each), 1 m `gridRef` and per-zone
+    soils; `persistVariableRateToField(..., 'standard')` preserves pre-existing
+    realism `zones` and writes `managementZones`/`prescriptions`.
+- **Test evidence:** `bun test tests/unit/engine/zone-persistence.test.ts` →
+  **13 pass, 0 fail** (75 expects).
+- **Intentional behavior change:** none (tests only).
+
+### F3 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified (fix already present in the current tree
+  at `src/farmbench/engine/run-config.ts` — `resolveRunConfig` calls
+  `resolveLivestockDetail(selection.livestockDetail)`; no edit needed in this
+  pass).
+- **Files/symbols:** `src/farmbench/engine/run-config.ts#resolveRunConfig`,
+  `#resolveLivestockDetail`.
+- **Test evidence:**
+  - `bun test tests/unit/w1-run-config-detail.test.ts` → **8 pass, 0 fail**
+    (`resolveRunConfig honours the livestock detail selection`,
+    `createRun honours livestockDetail and pins zones and grid on`).
+  - Probe: `resolveRunConfig(catalog, { livestockDetail: 'herd' }).livestock`
+    → `{"detail":"herd"}`; `resolveLivestockDetail('bogus')` throws `RangeError`.
+- **Intentional behavior change:** none.
+
+### F4 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified (fix already present in the current tree:
+  `resolveSpatialConfig` pins `zonesEnabled`/`gridEnabled` to `true` and ignores
+  overrides, matching the single realism mode; the dead toggles are no longer
+  stored).
+- **Files/symbols:** `src/farmbench/engine/run-config.ts#resolveSpatialConfig`.
+- **Test evidence:** `bun test tests/unit/w1-run-config-detail.test.ts` →
+  **8 pass, 0 fail** (`createRun honours livestockDetail and pins zones and grid
+  on` asserts the overrides resolve to `{cellM:1, zonesEnabled:true,
+  gridEnabled:true}`); probe confirmed the same.
+- **Intentional behavior change:** spatial overrides of `zonesEnabled`/
+  `gridEnabled` are now ignored by design (single mode), so `adapterConfigDigest`
+  cannot diverge on them.
+
+### F5 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/scheduler/work-orders.ts#defaultCoverageCellM` (new):
+    picks the finest published coverage cell size (1/5/10 m) at or above the
+    field's grid resolution whose synthesized square mask fits
+    `WORK_ORDER_MASK_CELL_CAP`.
+  - `src/farmbench/tools/registry-work-order-zones.ts#planForZoneRequest`: takes
+    the field's `gridRef.cellM` and resolves the default coverage `cellM`
+    through `defaultCoverageCellM` (an explicit `cellM` is still honoured, and
+    an explicit 1 m request above the cap still falls back with the `cell-cap`
+    note).
+  - `src/farmbench/tools/registry-work-orders.ts` (`planOperationCapacity`):
+    passes `field.gridRef?.cellM` into `planForZoneRequest`.
+  - `lat.md/scheduler.md` and `lat.md/spatial-internals.md` now document the
+    resolution default and the hard `WORK_ORDER_MASK_CELL_CAP` boundary.
+  - `tests/unit/engine/work-orders-zones.test.ts`: added
+    `default coverage resolution follows the field grid and coarsens only under
+    the cell cap`.
+- **Test evidence:**
+  - `bun test tests/unit/engine/work-orders-zones.test.ts` → **24 pass, 0 fail**
+    (151 expects).
+  - Probe: `createOperationWorkOrder(state, 'till', { fieldId: 'F-001',
+    zoneId: 'Z-01' })` → `coverage.cellM === 1` (1 m mask is now reachable on
+    the 40-acre opening field for a zone-scoped order); whole-field
+    `zones: ['Z-01','Z-02']` → `cellM 5`, and advancing 20 ac reports
+    `maskDetail: 'full'` instead of `'cell-cap'`.
+  - `bun run lat check` run after the doc edits; the two edited sections resolve
+    their new links (remaining errors are pre-existing in unrelated files).
+- **Intentional behavior change:** zoned work-order orders now default their
+  coverage resolution to the field's grid resolution when under the cell cap
+  (1 m for the 20-acre zone order), coarsening to 5 m for the 40-acre whole-field
+  order instead of falling back to permille bands.
+
+### F6 — LOW — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/livestock-cohorts.ts#ANIMAL_PAGE_LIMIT` set to `25`
+    (aligned with the live `get_herd_status` detail cap and `OBS_PAGE_MAX`).
+  - `src/farmbench/tools/registry/foundation.ts#herdStatus` guard now uses
+    `ANIMAL_PAGE_LIMIT` for its default and cap (no hard-coded 25).
+  - `tests/unit/engine/livestock-cohorts.test.ts`: asserts
+    `ANIMAL_PAGE_LIMIT === 25` in `animalIds cap and pagination hold`.
+- **Test evidence:** `bun test tests/unit/engine/livestock-cohorts.test.ts -t
+  "animalIds cap and pagination hold"` → **1 pass, 0 fail**.
+- **Intentional behavior change:** the exported constant now matches the live
+  guard and tool schema (`maximum: 25`); no runtime page size changed.
+
+### F7 — LOW — Implemented and verified
+
+- **Status:** Implemented and verified (fix already present in the current tree:
+  `runTick` throws `TypeError` when a non-empty `systems` set is supplied without
+  `expected` unless `allowPartialSystems: true` is passed).
+- **Files/symbols:** `src/farmbench/engine/tick.ts#runTick`,
+  `src/farmbench/engine/facade.ts` (passes `standardSystemNames(...)` as
+  `expected`).
+- **Test evidence:**
+  - `bun test tests/unit/engine/tick-completeness.test.ts -t "assertSameSystemSet rejects missing and extra systems"` → **1 pass**.
+  - `bun test tests/unit/engine/tick-completeness.test.ts -t "runTick requires an expected set for a non-empty system set"` → **1 pass**.
+- **Intentional behavior change:** none.
+
+### Summary table
+
+| Finding | Severity | Status | Files/symbols |
+|---|---|---|---|
+| F1 | HIGH | Blocked (golden regeneration prohibited; catalog in flux) | none |
+| F2 | HIGH | Implemented and verified | `tests/unit/engine/zone-persistence.test.ts` |
+| F3 | MEDIUM | Implemented and verified | `run-config.ts#resolveRunConfig` |
+| F4 | MEDIUM | Implemented and verified | `run-config.ts#resolveSpatialConfig` |
+| F5 | MEDIUM | Implemented and verified | `work-orders.ts#defaultCoverageCellM`, `registry-work-order-zones.ts#planForZoneRequest`, `registry-work-orders.ts`, `lat.md` |
+| F6 | LOW | Implemented and verified | `livestock-cohorts.ts#ANIMAL_PAGE_LIMIT`, `foundation.ts` |
+| F7 | LOW | Implemented and verified | `tick.ts#runTick` |

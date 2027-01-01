@@ -152,3 +152,62 @@ does the following, in order:
 No live model provider was invoked; no file under `src/`, `tests/`, catalogs,
 config or `lat.md/` was modified.
 
+
+## Post-implementation verification (2026-12-30)
+
+Re-ran the fixed-seed (`1`) zero-owned-machine dispatcher probe and the targeted
+regression suites after implementing F-01..F-10. The audit evidence above is the
+pre-fix record and is unchanged.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun /tmp/probe-contractor.ts` (seed `1`, zero machines) | **pass** — `capacityZeroFleet` `machines 0, schedulableMachines 0` with `contractor.services` published; `get_contractor_rate` `OK` (`rateCents 5070`); till market quote `3930` = charged `3930`; `hire_contractor` with `cropId/seedUnits/seedUnit` `OK`; `plant_field` with the booked plant window `OK` (`standStage: planted`, `workOrderStatus: complete`) |
+| `bun test tests/unit/entity-readiness/contractors-capacity-guard.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-contractor-only-capacity.test.ts` | **11 pass, 0 fail** (F-01..F-10) |
+| `bun test tests/contractor-quote.test.ts tests/unit/entity-readiness/contractors-custom-planting.test.ts` | **25 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-crew-pools.test.ts tests/unit/engine/contractor-notice-text.test.ts` | **19 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-custom-drilling.test.ts` | **3 pass, 10 fail** — pre-existing `CONTRACTOR_UNAVAILABLE` for a 43–50 drill window (week 7 has 0 crew-days); reproduces unchanged when the `npcBookedSharePct` booking-gate change is reverted |
+| `bunx biome check <10 touched TS files>` | **clean** (10 pre-existing warnings only) |
+| `lat check` | pre-existing tree errors (252); the `contractorContext` link moved to `contractor-capacity.ts` and no new error was introduced by the edited sections |
+| `bun run types` | environment-limited: killed after the 900 s budget on this machine (no output produced) |
+
+### Probe outputs (seed `1`, zero owned machines)
+
+```json
+{
+  "capacityZeroFleet": {
+    "code": "OK", "crew": 1, "machines": 0, "trucks": 0, "schedulableMachines": 0,
+    "contractor": {
+      "weekIndex": 0, "availableCrewDays": 124,
+      "services": {
+        "till": {"availableCrewDays": 9, "remainingCapacityPct": 38.46, "quotedRateCentsPerAcre": 3930},
+        "plant": {"availableCrewDays": 10, "remainingCapacityPct": 40.21, "quotedRateCentsPerAcre": 4920},
+        "combine_harvest": {"availableCrewDays": 11, "remainingCapacityPct": 45.45, "quotedRateCentsPerAcre": 5070}
+      }
+    }
+  },
+  "get_contractor_rate": {"code": "OK", "rateCents": 5070, "quotedRatePerAcre": 5070},
+  "quoteVsChargeTill": {"marketQuote": 3930, "chargeCode": "OK", "charged": 3930},
+  "hireContractorTerms": {"code": "OK", "quotedRatePerAcre": 6530, "ratePerAcre": 6530},
+  "plantZeroMachines": {"code": "OK", "standStage": "planted", "workOrderStatus": "complete"}
+}
+```
+
+### Golden / reference artifacts
+
+No golden or reference artifact was regenerated. The quote/charge change alters
+charged contractor rates for every non-tiling service, so any golden that encodes
+an absolute contractor hire cost will differ; the affected comparability is
+recorded here rather than regenerated (the instructions forbid running
+`golden:update` / `reference:year`).
+
+### Additional targeted suites (2026-12-30)
+
+| Command | Result |
+|---|---|
+| `bun test tests/scheduler-capacity.test.ts tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | **46 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts` | **29 pass, 0 fail** |
+| `bun test tests/unit/engine/contractor-transaction-wellbeing-network.test.ts tests/unit/engine/contractor-forfeiture.test.ts` | **22 pass, 0 fail** |
+| `bunx lat check` (filtered to edited sections) | no errors from `machinery-labor.md`, `scheduler.md` or `unit-entity-readiness.md` edits |

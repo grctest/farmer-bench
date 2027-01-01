@@ -4,7 +4,9 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { runNightAutomations } from '../../../src/farmbench/engine/automation.ts';
 import {
+  AUTOMATION_CONDITION_WEAR_PER_NIGHT,
   type AutomationAssetKind,
   automationLoadKw,
   pausedAutomationAssetsForState,
@@ -13,6 +15,10 @@ import {
   convertFieldToEnergy,
   settleEnergyContracts,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   advancePowerNight,
@@ -87,8 +93,21 @@ function powerReadout(state: FarmState): PowerReadout {
 /** A funded farm with crop-free fields, as the energy settlement tests use. */
 function funded(): FarmState {
   const base = buildStartingState(catalog);
+  const ledger = postLedgerEntry(base.ledger, base.clock, 'test funding', [
+    { accountId: 'cash', direction: 'debit', amountCents: 100_000_000 },
+    {
+      accountId: 'owner_equity',
+      direction: 'credit',
+      amountCents: 100_000_000,
+    },
+  ]);
   return {
     ...base,
+    ledger,
+    finance: {
+      ...base.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
     runConfig: { ...base.runConfig, weatherSeed: 'power-continuity-seed' },
   };
@@ -132,7 +151,9 @@ describe('power continuity', () => {
     expect(generatorReserveHoursForState(buildStartingState(catalog))).toBe(0);
 
     const fresh = installGenerator(buildStartingState(catalog), 20, 200);
-    expect(generatorReserveHoursForState(fresh)).toBe((200 / generatorBurnForNight(20)) * 24);
+    expect(generatorReserveHoursForState(fresh)).toBe(
+      (200 / generatorBurnForNight(20)) * 24,
+    );
     expect(lowGeneratorReserveAlert(fresh)).toBeUndefined();
 
     const nearlyEmpty = installGenerator(buildStartingState(catalog), 20, 1);
@@ -179,7 +200,70 @@ describe('power continuity', () => {
     }
     expect(
       state.extendedSystems?.automationAssets?.assets[0]?.conditionPct,
-    ).toBe(80);
+    ).toBeCloseTo(100 - 20 * AUTOMATION_CONDITION_WEAR_PER_NIGHT, 6);
+  });
+
+  test('F1: a rule-bound generator switch wears exactly one profile wear point per carried outage Night', () => {
+    const base = installGenerator(buildStartingState(catalog), 20, 100);
+    const initialPower = base.extendedSystems?.power;
+    if (initialPower === undefined) throw new Error('missing power seam');
+    const state: FarmState = {
+      ...base,
+      automation: {
+        rules: [
+          {
+            id: 'R-gen',
+            kind: 'security',
+            assetId: 'AUTO-SW-F1',
+            enabled: true,
+            createdYearIndex: 0,
+            createdDay: 1,
+          },
+        ],
+      },
+      extendedSystems: {
+        ...base.extendedSystems,
+        power: { ...initialPower, gridUp: false, outageDaysRemaining: 2 },
+        automationAssets: {
+          assets: [
+            {
+              id: 'AUTO-SW-F1',
+              kind: 'generator_auto_transfer',
+              installedYearIndex: 0,
+              installedDay: 1,
+              conditionPct: 100,
+            },
+          ],
+        },
+      },
+    };
+    const first = runNightAutomations(state, {
+      ...state.clock,
+      phase: 'night',
+    });
+    const afterFirst = first.state.extendedSystems?.automationAssets?.assets[0];
+    expect(afterFirst?.conditionPct).toBeCloseTo(
+      100 - AUTOMATION_CONDITION_WEAR_PER_NIGHT,
+      6,
+    );
+    const firstWear = first.state.extendedSystems?.lastAutomationNight?.wears;
+    expect(firstWear).toHaveLength(1);
+    expect(firstWear?.[0]?.assetId).toBe('AUTO-SW-F1');
+    expect(firstWear?.[0]?.wearPct).toBeCloseTo(
+      AUTOMATION_CONDITION_WEAR_PER_NIGHT,
+      6,
+    );
+
+    const second = runNightAutomations(first.state, {
+      ...first.state.clock,
+      phase: 'night',
+    });
+    expect(
+      second.state.extendedSystems?.automationAssets?.assets[0]?.conditionPct,
+    ).toBeCloseTo(100 - 2 * AUTOMATION_CONDITION_WEAR_PER_NIGHT, 6);
+    expect(
+      second.state.extendedSystems?.lastAutomationNight?.wears?.[0]?.wearPct,
+    ).toBeCloseTo(AUTOMATION_CONDITION_WEAR_PER_NIGHT, 6);
   });
 
   test('MEX-01: a populated automation seam without a transfer switch is not usable backup', () => {

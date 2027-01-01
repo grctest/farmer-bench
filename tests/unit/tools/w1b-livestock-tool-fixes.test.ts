@@ -24,6 +24,22 @@ function props(name: string): Record<string, unknown> {
   return (schema.inputSchema['properties'] ?? {}) as Record<string, unknown>;
 }
 
+/** Seeded live outbreak: a reportable order requires a persisted record. */
+function withLiveDisease(state: FarmState, pathogen: string): FarmState {
+  return {
+    ...state,
+    livestock: state.livestock.map((herd) => ({
+      ...herd,
+      disease: {
+        pathogen,
+        severity: 0.3,
+        daysRemaining: 14,
+        quarantined: true,
+      },
+    })),
+  };
+}
+
 describe('v3 livestock tool schemas', () => {
   test('ration, movement and health arguments are provider-expressible', () => {
     const herd = props('manage_livestock');
@@ -80,7 +96,10 @@ describe('v3 livestock tool schemas', () => {
 
 describe('v3 livestock tool safety fixes', () => {
   test('repeat disease reports and depopulation keep notice ids unique', () => {
-    const state = buildStartingState(catalog);
+    const state = withLiveDisease(
+      buildStartingState(catalog),
+      'foot_and_mouth',
+    );
     const first = invoke('manage_livestock', state, {
       herdId: 'H-001',
       action: 'report_disease',
@@ -112,7 +131,10 @@ describe('v3 livestock tool safety fixes', () => {
   });
 
   test('depopulation indemnity ignores a caller rate', () => {
-    const state = buildStartingState(catalog);
+    const state = withLiveDisease(
+      buildStartingState(catalog),
+      'foot_and_mouth',
+    );
     const reported = invoke('manage_livestock', state, {
       herdId: 'H-001',
       action: 'report_disease',
@@ -200,7 +222,10 @@ describe('v3 livestock tool safety fixes', () => {
   });
 
   test('cull and processing respect quarantine and arrival standstill', () => {
-    const state = buildStartingState(catalog);
+    const state = withLiveDisease(
+      buildStartingState(catalog),
+      'foot_and_mouth',
+    );
     const reported = invoke('manage_livestock', state, {
       herdId: 'H-001',
       action: 'report_disease',
@@ -248,7 +273,7 @@ describe('v3 livestock tool safety fixes', () => {
     expect(() => assertStateInvariants(bought.state)).not.toThrow();
   });
 
-  test('collect unit kg mints an integer kg lot', () => {
+  test('collect unit kg refuses milk and names the lb unit', () => {
     const state = buildStartingState(catalog);
     const template = state.livestock[0];
     const parlor = state.machinery.machines[0];
@@ -282,15 +307,15 @@ describe('v3 livestock tool safety fixes', () => {
       product: 'milk',
       unit: 'kg',
     });
-    expect(result.code).toBe('OK');
-    const lot = result.state.inventory[result.state.inventory.length - 1];
-    expect(lot?.unit).toBe('kg');
-    expect(Number.isSafeInteger(lot?.quantity)).toBe(true);
-    expect(() => assertStateInvariants(result.state)).not.toThrow();
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect((result.data as { unit?: string }).unit).toBe('lb');
   });
 
   test('herd status exposes withdrawal and standstill state', () => {
-    const state = buildStartingState(catalog);
+    const state = withLiveDisease(
+      buildStartingState(catalog),
+      'foot_and_mouth',
+    );
     const reported = invoke('manage_livestock', state, {
       herdId: 'H-001',
       action: 'report_disease',

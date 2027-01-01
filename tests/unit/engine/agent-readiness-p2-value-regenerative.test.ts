@@ -241,12 +241,21 @@ describe('regenerative guards', () => {
     ).toBe(1);
   });
 
-  test('grazing is unavailable without a herd', () => {
+  test('grazing is unavailable without a ruminant herd', () => {
     const entry = intercroppingToolEntries.find(
       (candidate) => candidate.tool.name === 'graze_cover_crop',
     );
     expect(entry?.tool.available?.({ ...base(), livestock: [] })).toBe(false);
-    expect(entry?.tool.available?.(base())).toBe(true);
+    expect(entry?.tool.available?.(base())).toBe(false);
+    expect(
+      entry?.tool.available?.({
+        ...base(),
+        livestock: base().livestock.map((herd) => ({
+          ...herd,
+          speciesId: 'beef_cow_calf',
+        })),
+      }),
+    ).toBe(true);
     expect(entry?.tool.prerequisite).toBe('livestock');
   });
 });

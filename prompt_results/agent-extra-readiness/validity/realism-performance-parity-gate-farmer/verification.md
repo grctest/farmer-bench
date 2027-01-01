@@ -87,3 +87,21 @@ Command: `bun src/farmbench/cli.ts smoke --seed 1` -> exit 0, 4 phases advanced,
 - Required docs: read/resolved.
 - Runtime verdict: parity passes on bounded seed 1; comparator fails injected regressions; performance coverage does not exercise the live 1 m grid path and the tick budget is stale.
 
+
+## Implementation verification (2027-01-01)
+
+All checks below were run against the fixed tree on 2027-01-01 (Bun 1.5.0, Linux x64). Only narrow, targeted checks were run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/validity/realism-parity-gate.test.ts` | 8 pass, 0 fail (identity fields, missing/failed ruleset parity, aggregate sentinel, live-grid baseline label, budget boundary, 161,800-cell fixture) |
+| `bun test tests/unit/validity/performance.test.ts tests/unit/validity/ruleset-parity.test.ts` | 11 pass, 0 fail (including projection classification, opening-hash parity, default window >= 16) |
+| `bun test tests/unit/engine/sharded-parity-fixes.test.ts` | 8 pass, 0 fail (adds 0/1/2/4/8 shard state/layer digest parity and fail-closed notice test) |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t 'performance baseline'` | 1 pass, 0 fail |
+| `bunx biome check <8 touched files>` | No errors (after `--write` on `performance.ts` and the test files) |
+| `bunx tsc -p /tmp/tsconfig.scoped.json --noEmit` (scoped to changed files + dependency graph) | exit 0 |
+| `bun run types` | environment-limited: did not finish within a 240 s timeout (killed by SIGTERM); superseded by the scoped tsc check above |
+| `bun /tmp/probe-profile2.ts` (`runPerformanceProfile({samples:1, warmupSamples:0})`) | wall 30.9 s; labels `scoring_full:4 grid_night_close:1 grid_live_night_close:60 phase_commit:3 archive_write:4 archive_verify:2 manifest_write:2 provider_day:14760`; `seed=performance-profile`, `catalogHash=6e686015e7…`, `rulesetId=realism_v1`, `spatial={"cellM":1,"zonesEnabled":true,"gridEnabled":true}`, `realismDomainsActive=true`; `rulesetParity.pass=true`, `openingHashIdentical=true`, `hashIdentical=true`; `baselineRows=8` all `within`; aggregate parity `shardCount=0` with `parities=1,2,4,8` |
+| `bun run lat-coverage` | exit 1 on pre-existing tree-wide unanchored/duplicate `@lat` targets (not introduced by the touched files; the new test file carries an `@lat` citation) |
+
+No golden/reference artifacts were recomputed. The committed `realism/baseline/2026-12-01/baseline.perf.json` was only read to pin `grid_live_night_close` (53.64 ms p95); no baseline file was edited.

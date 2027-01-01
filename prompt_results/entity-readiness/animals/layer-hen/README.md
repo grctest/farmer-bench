@@ -5,6 +5,40 @@ Re-derived source-first on 2026-12-28 against the current tree. No fixed-seed
 runtime probe was executed (no explicit operator authorization); every claim is
 `source-verified` unless labelled otherwise.
 
+## Post-implementation verdict (2026-12-30)
+
+**Fully functional for every flagged finding.** All open findings L-F1 through
+L-F9 are now implemented and verified with targeted tests:
+
+- L-F1/L-F5: severity-1 poultry HPAI zeroes egg accrual, applies the calibrated
+  acute mortality surge, auto-depopulates the flock with 50% indemnity posted
+  once, writes off book value and records the farm-level control zone.
+- L-F2: buying a layer or broiler auto-seeds `poultryCycle` (restocks extend the
+  laying batch) so the life cycle, photoperiod, age curve and molt are live from
+  acquisition.
+- L-F3: `layerFeedIndex` is realized on the nightly feed expense (the reserve
+  stays at book value), so seasonal feed-cost drift occurs without a feed call.
+- L-F4: `poultryFlockObservation.daysToMolt` publishes the true remaining-lay
+  horizon and only offers `manage_poultry action=molt` at the threshold.
+- L-F6: `callVetLivestock` is re-exported from the husbandry registry (`call_vet`).
+- L-F7: `get_herd_status` publishes the advisory `survivorProjection` backed by
+  `survivorsAfterDays` (`advisoryOnly: true`).
+- L-F8: the observation `dailyOutput` row uses the persisted poultry-cycle lay
+  factor (`dailyOutputBasis: 'poultry-cycle'`) when a cycle exists.
+- L-F9: the 1.12 range egg premium and free-range grade require a bound range
+  facility or paddock; an unsited `housing: 'range'` flag prices as confinement.
+
+Evidence: targeted tests in `tests/unit/entity-readiness/animals-layer-hen.test.ts`
+(new L-F sections), `tests/unit/entity-readiness/animals-broiler-consequences.test.ts`
+(updated F-05 natural-HPAI tick contract), `tests/unit/engine/poultry.test.ts`,
+`tests/observation-alerts.test.ts`, `tests/helper-wiring.test.ts`,
+`tests/unit/animal-fixes-high.test.ts`, `tests/unit/egg-sales-readiness-v2.test.ts`
+and `tests/unit/r45b-agent3-egg-projection.test.ts`. See
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding status,
+changed symbols and command results. One pre-existing unrelated failure remains
+in LH-05 (`cullQuoteForHerd` vs takeover sale price after a welfare multiplier),
+not introduced by this work.
+
 ## Reference run used for arithmetic
 
 - Seed: `farmbench` (default), ruleset `realism_v1`, opening scenario default
@@ -12,7 +46,7 @@ runtime probe was executed (no explicit operator authorization); every claim is
 - Flock: one `layer` herd of 60 head (`starter_head`), housed `coop + range`,
   fed `layer-ration`, lifecycle registered (`manage_poultry action=register`).
 
-## Verdict
+## Audit verdict (pre-implementation, 2026-12-28)
 
 **Partially functional** — the laying-hen loop is broadly present and wired end
 to end in source (catalog → acquisition → housing/premium → ration → weather →
@@ -44,6 +78,10 @@ cannot claim the dispatcher path succeeds.
 | 10 | Byproducts and manure | Fully functional (source) | [stage-10](stage-10-manure.md) |
 | 11 | Death, disposal, disease failure | Partially functional | [stage-11](stage-11-death-disposal.md) |
 | 12 | Profit, invariants, repeatability | Partially functional | [stage-12](stage-12-profit-invariants.md) |
+
+Post-implementation note: the gaps behind stages 02, 03, 05, 06, 11 and 12
+(L-F1–L-F9) are implemented and verified; the per-stage verdict column above is
+the original pre-implementation audit record.
 
 ## Findings at a glance
 

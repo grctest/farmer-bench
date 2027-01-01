@@ -31,3 +31,7 @@
 - Exposed: pass · Reachable: pass · Executed: pass (read-only) · Effective: pass · Observable: pass · Settled: n/a
 - **Verdict: functional (source-verified; runtime not re-probed)**
 - Open issues: F-03 (misleading "N days late" before a window opens), F-05 (`yearsToBearing` in profiles is off by one vs status/view), F-10 (`bearsWithinHorizon` off-by-one for a 2-year profile, latent).
+
+## Post-remediation status (2026-12-31)
+
+F-03, F-05 and F-10 are implemented and verified (`tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts`). The stage is functional: profiles publish `yearsToBearing` matching status, `firstHarvestDay`/`bearsWithinHorizon` use absolute bearing years, and alerts no longer report false lateness. F-02 adds the `availableLiquidityCents`/`affordableAcresForLiquidity`/`noAffordableBlock` pre-commitment fence.

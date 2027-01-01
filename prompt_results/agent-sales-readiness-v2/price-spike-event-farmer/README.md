@@ -5,7 +5,20 @@ current tree (2026-12-28). Scope is one narrow sales lens: whether a seeded
 `price_spike` event bumps an evening close and changes realized sale proceeds
 through the public tool surface over a full 365-day season.
 
-## Verdict
+## Verdict (2026-12-31 — post-implementation)
+
+**Enforced end-to-end.** All eight findings in
+[findings-and-fixes.md](findings-and-fixes.md) are implemented and verified.
+A seeded `price_spike` now opens on a deterministic day (or a
+`priceSpikeScenario` arm path on seed 1), bumps the close by a real `1.32×`,
+lifts the harvested-lot book cap so the spiked quote reaches cash, clears the
+quote at `expiresAtTick` instead of leaking it, publishes its window and
+enabling tools on the observation/quote surfaces, and `get_events` accepts its
+documented `action` modes and returns one `{ events, count }` shape. Fresh
+evidence: `probes/probe-price-spike-fixed.seed1.out` and
+`tests/unit/agent-sales-readiness-v2-price-spike-event-farmer.test.ts`.
+
+## Original audit verdict (2026-12-28)
 
 **Reachable but distorted.** The price-spike mechanic is live and fully wired
 end-to-end when the event is present: `createEventSystem` persists the event,
@@ -55,6 +68,7 @@ All probes are standalone `bun` scripts; they assert nothing and print observed 
 | `probes/probe-price-spike-expiry.seed1.ts` | `probes/probe-price-spike-expiry.seed1.out` | expiry at tick 12; stale spiked close still settles 609 on day 4 |
 | `probes/probe-book-cap.ts` | `probes/probe-book-cap.out` | real corn lot book 460 vs spiked market 605 → engine quote 460 |
 | `probes/probe-natural-roll.seed7.ts` | `probes/probe-natural-roll.seed7.out` | contrast: natural seed-7 spike (day 24 night) and the same expiry leak |
+| `probes/probe-price-spike-fixed.seed1.ts` | `probes/probe-price-spike-fixed.seed1.out` | post-fix: seed-1 `priceSpikeScenario` arm, 1.32× close, book cap lifted (460→605), expiry resets to base, event flags/`enablingTools` published |
 
 ## Method
 

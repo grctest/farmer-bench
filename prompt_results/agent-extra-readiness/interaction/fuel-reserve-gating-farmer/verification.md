@@ -1,7 +1,8 @@
 # Verification
 
 Re-derived against the current `src/` and `lat.md/` tree on 2026-12-29 for
-`prompts/extra-prompts/interaction/12-fuel-reserve-gating-farmer.md`.
+`prompts/extra-prompts/interaction/12-fuel-reserve-gating-farmer.md`; fix
+verification refreshed on 2026-12-31.
 
 ## Evidence classes
 
@@ -45,8 +46,10 @@ finding here is day-scale runtime-probed or source-verified.
 
 Doc anchors resolved: `lat.md/machinery-labor.md#Fuel and logistics`,
 `lat.md/machinery-labor.md#Inputs and upkeep`, `lat.md/scheduler.md#Scheduling loop`.
-No `lat.md` claim about burn, reserve or delivery pricing was found to
-contradict the implementation; the docs do not claim a burn forecast.
+The audit found no contradicting `lat.md` claim at the time; the fix pass
+updated those docs to describe the shared fuel resume hold, tillage burn
+multiplier, advisory burn projection, top-level fuel alias, delivery-scheduled
+refuel envelope, fuel expense roll-up, and TMR tankless cash purchase.
 
 ## Live-caller audit of helpers the docs name
 
@@ -89,12 +92,44 @@ Probe determinism and injection notes:
 
 ## Test cross-check
 
-Existing focused tests were run and pass (20 tests, 0 fail):
+Fix verification (2026-12-31), run only on touched/focused targets:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/fuel-reserve-gating-farmer.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/w3-fuel.test.ts tests/unit/engine/p1-fuel-refuel.test.ts tests/unit/engine/p1-integration-fixes.test.ts tests/unit/entity-readiness/equipment-tmr-mixer.test.ts tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts tests/unit/fuel-reserve-gating-farmer.test.ts` | 69 pass, 2 fail |
+| `bunx biome check src/farmbench/tools/registry/inputs.ts src/farmbench/tools/registry/scheduler.ts src/farmbench/tools/input-schema-fallbacks.ts tests/unit/fuel-reserve-gating-farmer.test.ts` | 0 errors, 3 warnings (pre-existing `noShadow` in `scheduler.ts`) |
+| `lat check` (run because `lat.md` changed) | 278 pre-existing errors, none introduced by this change |
+
+The two failures are unrelated pre-existing lien-guard tests in
+`tests/unit/engine/p1-integration-fixes.test.ts` (`sell_bulk_lot refuses a
+pledged lot` and `sell_fish refuses pledged fish`: expected
+`SALE_REQUIRES_LIEN_RELEASE`, received `OK`). No file in the fuel-reserve
+changes touches those sale paths.
+
+The focused tests cover:
 
 - `tests/fuel-pricing.test.ts` — delivery price floor, tank overfill, reserve
   floor on the burn path.
 - `tests/unit/w3-fuel.test.ts` — shared diesel quote, delivered cost, reserve
   burn floor, pump premium, machinery-system burn floor.
+- `tests/unit/fuel-reserve-gating-farmer.test.ts` — F1 dry-tank resume gate,
+  F2 `FUEL_DELIVERY_SCHEDULED`, F3 fuel roll-up, F4 tillage tank draw, F5/F6/F8
+  observation projection/top-level alias/catalog base, F7 TMR cash fuel,
+  F10 no-tank `fuelReserveL: null`.
+- `tests/unit/entity-readiness/equipment-tmr-mixer.test.ts` — mixer fuel/wear
+  and reserve paths.
 
-These cover the helper contract but not the resume gate (F1) or the 0-litre
-`refuel` OK envelope (F2).
+## Fix-verification probe rerun (2026-12-31)
+
+All six fixed-seed probes were re-run in single-seed form and their `.out`
+artifacts regenerated:
+
+| Probe | Result |
+|---|---|
+| `probes/probe-01-orientation.seed1.ts` | OK; `burnForecastKeys: ['projection']`, top-level `fuel` present |
+| `probes/probe-02-quote-delivery.seed1.ts` | OK; empty-yard refuel returns `FUEL_DELIVERY_SCHEDULED`, `pendingDeliveryL: 100`, `enablingTool: refuel` |
+| `probes/probe-03-burn-reserve-gating.seed1.ts` | OK; `resumeView.allowed: false` / `decisionCode: FUEL_EMPTY`; `resume_work_order` code `FUEL_EMPTY`; order stays `paused_operator` |
+| `probes/probe-04-cost-posting.seed1.ts` | OK; burn posts wear only, prepaid→inventory→fuel_expense chain intact |
+| `probes/probe-05-economy.seed1.ts` | OK |
+| `probes/probe-06-settlement-evidence.seed1.ts` | OK |

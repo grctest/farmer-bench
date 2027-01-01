@@ -1,6 +1,49 @@
 # Prompt: The three-enterprise shared-capacity farmer
 
-Fresh source-first audit report for `prompts/scenario-prompts/105-three-enterprise-shared-capacity-farmer.md`, written on **2026-12-28** from the current `src/` and `lat.md/` tree.
+Source-first audit report for `prompts/scenario-prompts/105-three-enterprise-shared-capacity-farmer.md`, written on **2026-12-28**, with remediation status updated **2026-12-31**.
+
+## Remediation verdict (2026-12-31)
+
+**Implemented and verified**
+
+All six findings in [findings-and-fixes.md](findings-and-fixes.md) are implemented in the current tree and covered by `tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` (12 tests, passing):
+
+- **TESC-01** — ledger postings carry an optional structured `enterpriseId`; work-order, greenhouse, cooler and generator costs allocate into enterprise roll-ups surfaced by `get_enterprise_status`.
+- **TESC-02** — `DEFAULT_CAPACITY_RESOURCES` no longer publishes a dead `crew` value; `capacityResourcesForState` is the single `crew = 1 + employed` authority.
+- **TESC-03** — `phaseCrewHoursUsedForState` is the single shared phase pool consumed by `runScheduler`, `herdWorkPhaseHours` and `get_action_capacity`.
+- **TESC-04** — direct dairy and apiary chores (including apiary harvest) claim crew hours from that same phase pool and take the priced overtime path when exhausted.
+- **TESC-05** — `createOperationWorkOrder` validates `enterpriseId` and derives the field (or `greenhouse:<fieldId>` protected-cover) bucket so same-field enterprises interleave.
+- **TESC-06** — protected climate loops and flower coolers add to the shared power load; an outage without sufficient generator capacity holds degree-hours and skips the cooler cost with a recovery notice.
+
+The original 2026-12-28 audit evidence and pre-remediation tables are preserved verbatim under [Pre-remediation snapshot (2026-12-28 audit)](#pre-remediation-snapshot-2026-12-28-audit).
+
+## Findings at a glance (post-remediation)
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| TESC-01 | Medium | Implemented and verified | Shared-asset costs allocate to a structured `enterpriseId` cost-centre and roll up per enterprise |
+| TESC-02 | Low | Implemented and verified | Crew has one state-derived authority (`capacityResourcesForState`); `DEFAULT_CAPACITY_RESOURCES` carries no `crew` |
+| TESC-03 | High | Implemented and verified | Herd musters, work orders, care tasks, direct chores and apiary work share one phase crew pool |
+| TESC-04 | Medium | Implemented and verified | Direct dairy/apiary chores claim shared phase crew hours instead of bypassing the pool |
+| TESC-05 | Medium | Implemented and verified | Enterprise fairness keys are publicly addressable and protected fields derive a distinct greenhouse bucket |
+| TESC-06 | Medium | Implemented and verified | Greenhouse climate and cooler energy are coupled to the shared power budget with actionable notices |
+
+Implementation status details and test names: [findings-and-fixes.md#implementation-status](findings-and-fixes.md#implementation-status-2026-12-31).
+Verification commands and evidence: [verification.md](verification.md#implementation-verification-2026-12-31).
+
+## Report contents
+
+- [verification.md](verification.md) — anchor verification, span check, evidence ledger and remediation commands
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios and implementation status
+- [01-activation.md](01-activation.md) — stage 1: three-domain activation
+- [02-shared-capacity.md](02-shared-capacity.md) — stage 2: one shared capacity pool
+- [03-arbitration.md](03-arbitration.md) — stage 3: cross-enterprise arbitration and queue recovery
+- [04-shared-asset.md](04-shared-asset.md) — stage 4: shared cooler/generator accounting
+- [05-settlement.md](05-settlement.md) — stage 5: once-only settlement and NAV
+
+---
+
+## Pre-remediation snapshot (2026-12-28 audit)
 
 ## Audit header
 

@@ -431,7 +431,7 @@ describe('lens library', () => {
         finalHash: hash('c'),
         graded: false,
         reason:
-          'marked not profitable in the artifact; the seed selector grades only profitable seeds',
+          'marked not profitable in the artifact; the published lens set still grades the fallback fixture seed as a relative-delta fixture',
       },
     ],
     entries: [
@@ -513,6 +513,8 @@ describe('lens library', () => {
     const text = textOf(createElement(LensLibraryBody, { evidence }));
     expect(text).toContain('Lens library');
     expect(text).toContain('Seed selector');
+    expect(text).toContain('Fixture seed');
+    expect(text).toContain('public committed fixture seeds');
     expect(text).toContain('loss');
     expect(text).toContain('not graded');
     expect(text).toContain('Shared-evidence finding');

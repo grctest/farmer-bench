@@ -122,3 +122,51 @@ Additional source files read for the traces (not in the prompt's list):
 - Design-doc paths checked: 21; missing: 0.
 - Findings recorded: 3 High (F-01, F-02, F-03), 4 Medium (F-04, F-05, F-06,
   F-10), 4 Low (F-07, F-08, F-09, F-11).
+
+---
+
+## Post-remediation verification (2026-12-30)
+
+All commands were run from the repository root (`/workspace/farmer-bench`) and
+scoped to the touched/new files. No full-suite run, no golden regeneration.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write <12 touched src files>` | 0 errors (18 pre-existing warnings) |
+| `bun test tests/unit/v6-chicken-farmer.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/poultry.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/engine/species-husbandry.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/housing.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts` | 35 pass, 0 fail (after F-03 contract update) |
+| `bun test tests/unit/layer-eggs-consequences.test.ts` | 18 pass, 0 fail (after F-08 contract update) |
+| `bun test tests/unit/egg-sales-readiness-v2.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/w4-poultry.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/chunk-t5-poultry.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler-consequences.test.ts` | 23 pass, 0 fail |
+| `bun test tests/unit/w4-care.test.ts` | 12 pass, 0 fail |
+| `bun test tests/livestock-outage-gate.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/seasonal-predation-readiness.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | 27 pass, 0 fail |
+| `bun test tests/observation-alerts.test.ts` | 11 pass, 0 fail |
+| `lat check` | 255 pre-existing errors; none from the edited lat sections/symbols |
+
+### Pre-existing failures observed (not caused by, and not fixed by, this scope)
+
+| Command | Failure | Note |
+|---|---|---|
+| `bun test tests/unit/engine/enh-livestock-closure.test.ts` | 15 pass, 1 fail | `runTick([livestock])` throws `ledger cash must equal the finance cash balance` at the nightly manure charge; the same failure reproduces with the new housing-upkeep block disabled. |
+| `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts` | 30 pass, 1 fail | LH-05 `cullQuoteForHerd` omits `welfarePremiumMultiplier` while `manage_livestock sell` applies it (quote 150 vs sale 154). |
+| `bun test tests/unit/entity-readiness/workers-stockperson.test.ts` | 12 pass, 2 fail | SP-04 `PRODUCT_SPECIES_MISMATCH`, SP-07 `choreHoursReserved` — untouched code paths. |
+| `bun test tests/unit/engine/agent-readiness-wave-g.test.ts` | 15 pass, 1 fail | Cow purchase `parturitionId` expectation — untouched code path. |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail | `sell_spot.lotValueCents` — untouched code path. |
+| `bun test tests/golden/noop-run.test.ts` | 0 pass, 1 fail | Catalog hash changed by the F-03 `meat-chicken` price correction; golden not regenerated per scope rules. |
+
+### Environmental note
+
+The working tree already carried unrelated modifications when this
+remediation started (e.g. `docs/reference/tools*.json`, other agents' files);
+only the files listed in the Implementation status section were edited by this
+task.

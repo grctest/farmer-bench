@@ -4,7 +4,6 @@
  * draw is keyed by `(stream, day, phase, index)` and cross-chunk reductions sort by
  * chunk id, so worker count never changes results.
  */
-import { planGridShards } from './parallel/shards.ts';
 
 // @lat: [[spatial-realism#Spatial realism#Grid truth]]
 export const CHUNK_CELLS = 64;
@@ -340,27 +339,4 @@ export function hashCells(
     }
   }
   return (fnvHash >>> 0).toString(16).padStart(8, '0');
-}
-
-/** Splits chunk ids into `workers` contiguous id-ordered batches. */
-export function shardChunks(
-  grid: GridRef,
-  workers: number,
-  only?: ReadonlyArray<number>,
-): number[][] {
-  if (!Number.isInteger(workers) || workers < 1) {
-    throw new RangeError('workers must be a positive integer');
-  }
-  const ids =
-    only === undefined
-      ? null
-      : [...only].sort((lowerId, higherId) => lowerId - higherId);
-  const total = ids === null ? grid.chunks : ids.length;
-  const plan = planGridShards(grid.fieldId, total, workers);
-  return plan.map((shard) => {
-    const length = Math.max(0, shard.endCell - shard.startCell);
-    return ids === null
-      ? Array.from({ length }, (_, offset) => shard.startCell + offset)
-      : ids.slice(shard.startCell, shard.startCell + length);
-  });
 }

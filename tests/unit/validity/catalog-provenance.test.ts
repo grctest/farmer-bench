@@ -1,5 +1,8 @@
 /** Catalog provenance register projection. */
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { hashCatalogProvenance } from '../../../src/farmbench/catalog/loader.ts';
 import {
@@ -14,6 +17,7 @@ import {
   catalogProvenanceRegister,
   catalogProvenanceTag,
 } from '../../../src/farmbench/validity/catalog-provenance.ts';
+import { evaluatePublicationGate } from '../../../src/farmbench/validity/publish-gate.ts';
 
 // @lat: [[unit-validity#Validity unit tests#catalog-provenance]]
 describe('catalog provenance register', () => {
@@ -84,8 +88,56 @@ describe('catalog provenance register', () => {
     expect(register.uncoveredLowConfidence).toEqual([]);
   });
 
-  test('labels the register advisory so it is never read as a passing gate', () => {
-    expect(catalogProvenanceRegister().standing).toBe('advisory');
+  test('labels the register as an enforced gate, not advisory evidence', () => {
+    expect(catalogProvenanceRegister().standing).toBe('gate');
+  });
+
+  test('publish gate rejects an attempt whose catalog hashes drift from the live tree', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-attempt-hash-'));
+    try {
+      const live = catalogProvenanceRegister();
+      const evidencePath = join(directory, 'evidence.json');
+      const attemptsPath = join(directory, 'attempts.json');
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({
+          catalogProvenance: {
+            provenanceHash: live.provenanceHash,
+            counts: { untagged: live.counts.untagged },
+          },
+        }),
+      );
+      writeFileSync(
+        attemptsPath,
+        JSON.stringify([
+          {
+            runId: 'run-drifted',
+            modelKey: 'model',
+            provider: 'provider',
+            seed: '1',
+            score: {},
+            outcome: 'completed',
+            runConfigIdentity: {
+              rulesHash: 'rules',
+              catalogHash: 'not-the-live-bundle',
+              catalogProvenanceHash: live.provenanceHash,
+              scoringHash: 'scoring',
+            },
+          },
+        ]),
+      );
+      const result = await evaluatePublicationGate(
+        ['--evidence', evidencePath, '--attempts', attemptsPath],
+        {},
+        'default',
+        { collectHarnessEvidence: false },
+      );
+      expect(result.catalogProvenanceProblems ?? []).toContain(
+        'attempt run-drifted catalog hash does not match the live bundle',
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

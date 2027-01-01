@@ -102,11 +102,11 @@ describe('calibrated finance values (Plan 29 batch 3)', () => {
       winter_wheat: 635,
       oats: 240,
     });
-    expect(FSA_CALIBRATED_RULES.signupStartDay).toBe(259);
-    expect(FSA_CALIBRATED_RULES.signupEndDay).toBe(345);
-    expect(fsaSignupOpen(258)).toBe(false);
-    expect(fsaSignupOpen(300)).toBe(true);
-    expect(fsaSignupOpen(346)).toBe(false);
+    expect(FSA_CALIBRATED_RULES.signupStartDay).toBe(200);
+    expect(FSA_CALIBRATED_RULES.signupEndDay).toBe(286);
+    expect(fsaSignupOpen(199)).toBe(false);
+    expect(fsaSignupOpen(205)).toBe(true);
+    expect(fsaSignupOpen(287)).toBe(false);
     expect(fsaSequestrationCents(100_000)).toBe(5700);
     expect(fsaNetPaymentCents(100_000)).toBe(94_300);
     expect(FSA_CALIBRATED_RULES.paymentCapCents).toBe(12_500_000);

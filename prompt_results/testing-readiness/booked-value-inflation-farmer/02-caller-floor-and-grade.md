@@ -65,3 +65,9 @@ grade label never wins.
 their `ignoredArgs` (only `sell_direct` does). The grade still comes from state.
 See [findings-and-fixes.md](findings-and-fixes.md) F1.
 
+
+### Post-implementation note (2026-12-30)
+
+The grade-label observability gap is closed: all three outlets now echo a
+discarded caller grade in `ignoredArgs` (F1 implemented and verified). See
+[findings-and-fixes.md](findings-and-fixes.md).

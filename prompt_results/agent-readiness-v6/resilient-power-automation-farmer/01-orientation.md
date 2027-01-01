@@ -1,6 +1,6 @@
 # Stage 1 — Orientation
 
-Verdict: **Fully functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; F-03 remediated 2026-12-31; full runtime not re-probed)**
 
 The four orientation reads are admitted, available in every phase, and derive their
 answers from persisted state rather than caller labels.
@@ -80,3 +80,11 @@ answers from persisted state rather than caller labels.
   alias set; handler ignores unknown args and the read path is advisory.
 - `get_automation_status` correctly discloses `security.cameraEffect` and the
   `notice_only` truth from `AUTOMATION_ASSET_EFFECTS`.
+
+## Post-remediation status (2026-12-31)
+
+F-03 is implemented and verified: `schemaWithExtraArgs` now builds from the
+handler's strict recorded argument surface plus declared extras, so
+`get_power_status` exports `action`, `generatedKwh` and `dry_run` instead of the
+global fallback union. The original finding text above is preserved as the
+pre-remediation snapshot.

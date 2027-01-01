@@ -136,3 +136,23 @@ Also verified as present (not in the prompt anchor list but load-bearing):
 | F-05 | `process_livestock` defaults unweighed feedlot to 500 kg | source-verified |
 | F-06 | Live-sale outlets do not apply feedlot `not_ready` | source-verified |
 | F-07 | `withProcessorSlotBooking` is additive, not a coded refusal | source-verified |
+
+## Post-implementation verification (2026-12-30)
+
+The audit above is retained as original evidence. After implementing F-01..F-07 the
+following exact commands were run:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts` | 14 pass / 0 fail |
+| `bun test tests/livestock-outage-gate.test.ts` | pass |
+| `bun test tests/unit/w2-sale-gates.test.ts` | pass |
+| `bun test tests/unit/engine/animal-care-sale-posting.test.ts` | pass |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts` | 33 pass / 1 pre-existing fail (`FL-01 beef_feedlot` alias) |
+| `bun test tests/unit/engine/people-animals-labour-livestock.test.ts` | 1 pre-existing unrelated fail set (`donate`, `train_worker`, labour Night) |
+| `bunx biome check` on the nine touched source/test files | 0 errors, 8 pre-existing warnings |
+| `lat check` | 237 pre-existing repo-wide errors; no new error on `lat.md/livestock-systems.md` beyond the pre-existing `FEC_VALID_DAYS` broken link |
+| `bun run scripts/check-import-cycles.ts` | exits 1 on the pre-existing 125-module cycle; the husbandry -> grazing edge was removed by relocating manure constants to `livestock-constants.ts` |
+
+Open gaps resolved: F-01..F-07 are all implemented and verified. F-06 was resolved via
+the documented live-sale policy branch (see `findings-and-fixes.md#implementation-status`).

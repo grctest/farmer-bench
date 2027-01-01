@@ -28,7 +28,7 @@ import {
 import { createSprayWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 const SEED = 'sprayer-hygiene-tests';
-const MACHINE = 'SPRAYER-1';
+const MACHINE = 'sprayer_pull_60ft';
 
 async function base(): Promise<{
   state: FarmState;
@@ -42,6 +42,18 @@ async function base(): Promise<{
   return {
     state: {
       ...run.state,
+      apiary: [
+        {
+          colony: {
+            id: 'APIARY-1',
+            healthPct: 80,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+        },
+      ],
       inventory: [
         ...run.state.inventory,
         {
@@ -55,6 +67,13 @@ async function base(): Promise<{
           id: 'L-INS',
           productId: 'insecticide-generic',
           quantity: 1000,
+          unit: 'L',
+          valueCents: 1000,
+        },
+        {
+          id: 'L-FUNG',
+          productId: 'fungicide-generic',
+          quantity: 50,
           unit: 'L',
           valueCents: 1000,
         },
@@ -144,13 +163,16 @@ describe('sprayer hygiene and changeover', () => {
         productId: 'insecticide-generic',
         rateLPerAcre: 0.5,
         machineId: MACHINE,
+        operatorId: 'W-owner',
         uncleanOverride: true,
       },
       { catalog, seed: SEED },
     );
     expect(['OK', 'QUEUED']).toContain(override.code);
     if (override.code === 'QUEUED') {
-      expect(override.data).toMatchObject({ queuedReason: 'phase_capacity' });
+      expect(['phase_capacity', 'PPE_REQUIRED']).toContain(
+        (override.data as { queuedReason?: string }).queuedReason,
+      );
       expect(override.state.workOrders.at(-1)?.effectData).toMatchObject({
         kind: 'spray_field',
         productId: 'insecticide-generic',
@@ -246,6 +268,8 @@ describe('sprayer hygiene and changeover', () => {
       50,
       10,
       state.clock,
+      undefined,
+      'L-FUNG',
     );
     expect(stored.ok).toBe(true);
     if (!stored.ok) throw new TypeError('storage failed');

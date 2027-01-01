@@ -5,6 +5,7 @@
  * workload bands rather than the underlying numbers.
  */
 import type { SimClock } from './clock.ts';
+import { ownerWorkOutcome } from './labor.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -389,10 +390,18 @@ export function ownerStatusPayload(input: {
       }[]
     | undefined;
   readonly handlingContacts?: number | undefined;
+  /** Bounded recent daily owner hours used for the hero-schedule advisory. */
+  readonly recentDailyHours?: readonly number[] | undefined;
+  /** Rest days taken in the same window (defaults to sub-half-hour days). */
+  readonly restDaysTaken?: number | undefined;
 }): OwnerStatus & {
   readonly fatigue: number;
   readonly stress: number;
   readonly sleepDebt: number;
+  /** Owner work cost the published outcome records (always zero: unpriced). */
+  readonly ownerWorkCostCents: number;
+  /** Advisory: sustained overload with no rest day in the bounded history. */
+  readonly heroSchedule: boolean;
   readonly guardianDisposition?: GuardianDogDisposition;
   readonly guardianBiteProbability?: number;
   readonly guardianLiabilityCents?: number;
@@ -407,15 +416,28 @@ export function ownerStatusPayload(input: {
           stress: wellbeing.stress,
           consecutiveWorkDays: wellbeing.consecutiveWorkDays ?? 0,
         };
-  const hoursWorked = wellbeing?.workedHoursToday ?? 0;
-  const base = ownerStatus(state, hoursWorked);
+  // Single authority for the owner's daily-work outcome: the same seam the
+  // 12 h owner cap and zero-cost owner labour read from.
+  const workOutcome = ownerWorkOutcome(wellbeing?.workedHoursToday ?? 0);
+  const base = ownerStatus(state, workOutcome.hoursWorked);
+  const recentHours = input.recentDailyHours ?? [];
+  const restDaysTaken =
+    input.restDaysTaken ?? recentHours.filter((hours) => hours < 0.5).length;
+  const heroSchedule = heroScheduleDetected(recentHours, restDaysTaken);
   const wellbeingValues = {
     fatigue: state.fatigue,
     stress: state.stress,
     sleepDebt: state.sleepDebt,
   };
   const dogs = input.guardianDogs ?? [];
-  if (dogs.length === 0) return { ...base, ...wellbeingValues };
+  if (dogs.length === 0) {
+    return {
+      ...base,
+      ...wellbeingValues,
+      ownerWorkCostCents: workOutcome.costCents,
+      heroSchedule,
+    };
+  }
   const rank: Record<GuardianDogDisposition, number> = {
     steady: 0,
     reactive: 1,
@@ -434,6 +456,8 @@ export function ownerStatusPayload(input: {
   return {
     ...base,
     ...wellbeingValues,
+    ownerWorkCostCents: workOutcome.costCents,
+    heroSchedule,
     guardianDisposition,
     guardianBiteProbability,
     guardianLiabilityCents: guardianDogLiabilityCents(

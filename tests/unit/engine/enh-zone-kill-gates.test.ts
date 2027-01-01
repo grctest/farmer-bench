@@ -1,6 +1,10 @@
 /** Enhanced audit: zoned stands obey the shared whole-field kill gates. */
 import { describe, expect, test } from 'bun:test';
 import {
+  CANONICAL_VERSION,
+  canonicalHash,
+} from '../../../src/farmbench/core/canonical.ts';
+import {
   advanceAllZones,
   advanceZoneTick,
   harvestZone,
@@ -12,7 +16,11 @@ import {
   createCropStand,
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
-import { hashCanonical } from '../../../src/farmbench/engine/state/canonical.ts';
+
+/** Hashes a test payload under the legacy kind-tagged test envelope. */
+function hashCanonical(kind: string, payload: unknown): string {
+  return canonicalHash({ version: CANONICAL_VERSION, kind, payload });
+}
 
 // @lat: [[unit-engine#Engine unit tests#enh-zone-kill-gates]]
 function standFor(

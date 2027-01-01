@@ -7,13 +7,16 @@
  */
 
 import { growingCropValueCents } from './crop-valuation.ts';
+import { rotationPenaltyForZone } from './crop-zones.ts';
 import { validateRegisteredToolReference } from './enabling-tool-integrity.ts';
 import { isFlowerLot } from './flower-contract.ts';
 import {
   DEFAULT_CULL_WEIGHT_KG,
   defaultCullPriceCentsPerHead,
 } from './livestock-breeding.ts';
+import { enterpriseDailyOutput } from './livestock-depth.ts';
 import type { CropStand } from './phenology.ts';
+import { zoneGridQualityFactor } from './realism/zone-nav.ts';
 import {
   ZONE_STRESS_CRITICAL_LEVEL,
   ZONE_STRESS_WARN_LEVEL,
@@ -154,6 +157,37 @@ function refusedGrowingValueCents(stand: CropStand, acres: number): number {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
+/** Growing value of one zone stand after the settled grid quality factor.
+ *
+ * Mirrors `zoneCropValues`: a zone stand borrows compatible field valuation
+ * terms, and the quality factor is the zone's `qDayByZone` (falling back to
+ * the field `qDay`). Perennial stands do not belong to the growing bucket.
+ */
+function zoneGrowingValueCents(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  zone: {
+    readonly id: string;
+    readonly acres: number;
+    readonly cropStand?: CropStand;
+  },
+): number {
+  const zoneStand = zone.cropStand;
+  if (zoneStand === undefined || zoneStand.stage === 'failed') return 0;
+  const fieldValuation = field.cropStand?.valuation;
+  const valuation =
+    zoneStand.valuation ??
+    (fieldValuation !== undefined &&
+    field.cropStand?.cropId === zoneStand.cropId
+      ? fieldValuation
+      : undefined);
+  if (valuation === undefined || valuation.kind === 'perennial') return 0;
+  const priced: CropStand = { ...zoneStand, valuation };
+  const base = refusedGrowingValueCents(priced, zone.acres);
+  if (base <= 0) return 0;
+  return Math.round(base * zoneGridQualityFactor(state, field.id, zone.id));
+}
+
 /** Per-zone growing-crop values summing to the field growing total.
  *
  * When a field has no zones, emits one legacy-identical line (zoneId = fieldId).
@@ -176,17 +210,15 @@ export function zoneGrowingLines(state: FarmState): {
       readonly cropStand?: CropStand;
     }[];
     // Zone stands are the finer truth when present (D): value them directly
-    // even if no field-level stand exists. Standard (no zones) is untouched.
+    // even if no field-level stand exists, mirroring `zoneCropValues` so the
+    // published zone lines reconcile with the scored growth bucket.
     // Stands without valuation terms (never produced by the planting tools)
     // contribute zero rather than throwing inside a read-only report.
     const zoneStands = zones.filter(
       (zone) =>
-        zone.cropStand !== undefined &&
-        zone.cropStand.stage !== 'failed' &&
-        zone.cropStand.valuation !== undefined,
+        zone.cropStand !== undefined && zone.cropStand.stage !== 'failed',
     );
-    if (stand === undefined && zoneStands.length === 0) continue;
-    if (stand === undefined) {
+    if (zoneStands.length > 0) {
       for (const zone of zoneStands) {
         const zoneStand = zone.cropStand as CropStand;
         const progress = Math.min(
@@ -199,12 +231,13 @@ export function zoneGrowingLines(state: FarmState): {
           acres: zone.acres,
           cropId: zoneStand.cropId,
           progressFraction: Math.round(progress * 1000) / 1000,
-          valueCents: refusedGrowingValueCents(zoneStand, zone.acres),
+          valueCents: zoneGrowingValueCents(state, field, zone),
           cause: `zone stand ${zoneStand.cropId} ${zoneStand.stage} gdd ${Math.round(zoneStand.gddAccrued)}/${zoneStand.gddTarget} q=${zoneStand.cumulativeQuality.toFixed(3)}`,
         });
       }
       continue;
     }
+    if (stand === undefined) continue;
     const fieldTotal = refusedGrowingValueCents(stand, field.acres);
     if (zones.length === 0) {
       const progress = Math.min(1, stand.gddAccrued / stand.gddTarget);
@@ -219,33 +252,8 @@ export function zoneGrowingLines(state: FarmState): {
       });
       continue;
     }
-    // Per-zone stands when present; otherwise apportion field total.
-    const perZoneDirect = zones.map((zone) => {
-      const zoneStand = zone.cropStand;
-      if (zoneStand === undefined || zoneStand.stage === 'failed') return null;
-      if (zoneStand.valuation === undefined) return null;
-      return refusedGrowingValueCents(zoneStand, zone.acres);
-    });
-    if (perZoneDirect.every((zoneValue) => zoneValue !== null)) {
-      for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
-        const zone = zones[zoneIndex] as (typeof zones)[number];
-        const zoneStand = zone.cropStand as typeof stand;
-        const progress = Math.min(
-          1,
-          zoneStand.gddAccrued / zoneStand.gddTarget,
-        );
-        lines.push({
-          fieldId: field.id,
-          zoneId: zone.id,
-          acres: zone.acres,
-          cropId: zoneStand.cropId,
-          progressFraction: Math.round(progress * 1000) / 1000,
-          valueCents: perZoneDirect[zoneIndex] as number,
-          cause: `zone stand ${zoneStand.cropId} ${zoneStand.stage} gdd ${Math.round(zoneStand.gddAccrued)}/${zoneStand.gddTarget} q=${zoneStand.cumulativeQuality.toFixed(3)}`,
-        });
-      }
-      continue;
-    }
+    // No zone stands: scoring values the field stand, so apportion it by
+    // zone acres×yieldPotential (no grid quality factor at field level).
     const weights = zones.map(
       (zone) => zone.acres * ((zone.yieldPotentialPct ?? 100) / 100),
     );
@@ -399,6 +407,12 @@ export function livestockNavValueCents(
   opening?: FarmState['livestock'][number],
 ): number {
   const value = bounded(herd.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+  // Live-sale-only meat enterprises realise value only at sale: a growing
+  // batch must not accrue holding NAV from a live cull quote before any
+  // sale (`live_sale_only`), so the NAV authority carries book value.
+  if (enterpriseDailyOutput(herd.speciesId, 1).unit === 'live_sale_only') {
+    return value;
+  }
   // A bought herd has no opening record: price it from live state instead of
   // carrying raw book value at par (fb-bench MONEY-OR-NAV / E-T1).
   if (opening === undefined) return noOpeningHerdNavCents(herd, value);
@@ -577,6 +591,7 @@ export interface ZoneAlert {
   readonly type:
     | 'ZONE_COMPLETE'
     | 'ZONE_STRESS_ALERT'
+    | 'ZONE_ROTATION_ALERT'
     | 'PEN_HEALTH_ALERT'
     | 'WITHDRAWAL_ACTIVE'
     | 'FLOWER_CUT_STATUS';
@@ -608,6 +623,11 @@ const ZONE_ALERT_GUIDANCE: Readonly<
     requires:
       'scout_field on the stressed zone, then treat pest/disease pressure',
     enablingTool: 'scout_field',
+  },
+  ZONE_ROTATION_ALERT: {
+    requires:
+      'rotate to a crop whose published interval is satisfied, or wait; intervals and host groups come from get_crop_guide',
+    enablingTool: 'get_crop_guide',
   },
   PEN_HEALTH_ALERT: {
     requires: 'manage_livestock action:treat for the low-health cohort',
@@ -657,6 +677,54 @@ function lotZoneIdFromId(
 }
 
 /** Briefing deltas with cause chains (05 transparency rule). Read-only. */
+/** Per-zone repeat-cut readout sourced from the persisted cut ledger plus the
+ * zone's own flower lots. Purpose: a zone read must publish cut progress and
+ * latest grade even after every cut lot has been sold. */
+export interface ZoneFlowerCutReadout {
+  readonly cutCount: number;
+  readonly expectedCuts: number;
+  readonly bunchYield: number;
+  readonly latestGrade: string | null;
+  readonly latestVaseLifeDaysRemaining: number | null;
+  readonly enablingTool: string;
+}
+
+export function zoneFlowerCutReadout(
+  state: FarmState,
+  field: {
+    readonly id: string;
+    readonly zones?: readonly { readonly id: string }[];
+  },
+  zoneId: string,
+  cutting: CropStand['flowerCutting'],
+): ZoneFlowerCutReadout | undefined {
+  if (cutting === undefined) return undefined;
+  const zoneIds = (field.zones ?? []).map((zone) => zone.id);
+  const lots = state.inventory.filter((lot) => {
+    if (!isFlowerLot(lot)) return false;
+    const rec = lot as typeof lot & { readonly zoneId?: string };
+    const lotZoneId = rec.zoneId ?? lotZoneIdFromId(lot.id, field.id, zoneIds);
+    return lotZoneId === zoneId;
+  });
+  const bunchYield = lots.reduce(
+    (total, lot) => total + Math.max(0, lot.quantity),
+    0,
+  );
+  const latest = lots.at(-1);
+  const quality = latest?.storageQuality?.flowerQuality;
+  return {
+    cutCount: cutting.cutsThisYear,
+    expectedCuts: cutting.expectedCutsPerYear,
+    bunchYield,
+    latestGrade: quality?.grade ?? latest?.grade ?? null,
+    latestVaseLifeDaysRemaining: quality?.remainingVaseLifeDays ?? null,
+    enablingTool:
+      cutting.cutsThisYear >= cutting.expectedCutsPerYear
+        ? 'terminate_crop'
+        : 'harvest_field',
+  };
+}
+
 export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
   const alerts: ZoneAlert[] = [];
   for (const order of state.workOrders) {
@@ -735,7 +803,54 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
     }
   }
   for (const field of state.fields) {
-    const zones = (field.zones ?? []) as readonly { readonly id: string }[];
+    const zones = (field.zones ?? []) as readonly {
+      readonly id: string;
+      readonly acres: number;
+      readonly cropId?: string;
+      readonly cropStand?: { readonly cropId: string };
+      readonly priorCropHistory?: readonly {
+        readonly cropId: string;
+        readonly yearIndex: number;
+        readonly yieldPerAcre?: number;
+      }[];
+    }[];
+    for (const zone of zones) {
+      const history = zone.priorCropHistory ?? [];
+      if (history.length === 0) continue;
+      const candidateCropId =
+        zone.cropStand?.cropId ?? zone.cropId ?? history.at(-1)?.cropId;
+      if (candidateCropId === undefined) continue;
+      const penalty = rotationPenaltyForZone(
+        zone as Parameters<typeof rotationPenaltyForZone>[0],
+        candidateCropId,
+        state.clock.yearIndex,
+      );
+      if (penalty.penaltyFactor >= 1 && penalty.reasons.length === 0) continue;
+      alerts.push({
+        id: `ZONE_ROTATION_ALERT:${field.id}:${zone.id}`,
+        type: 'ZONE_ROTATION_ALERT',
+        severity: penalty.penaltyFactor <= 0.85 ? 'warn' : 'info',
+        message: `Zone ${zone.id} on ${field.id} has a tight rotation for ${candidateCropId} (penalty ${Math.round(penalty.penaltyFactor * 1000) / 1000}).`,
+        causeChain: [
+          `zone ${zone.id} history: ${history
+            .map((entry) => `${entry.cropId}:y${entry.yearIndex}`)
+            .join(', ')}`,
+          ...penalty.reasons,
+          'choose a rotated crop with a satisfied interval before planting',
+        ],
+        ...zoneAlertGuidance('ZONE_ROTATION_ALERT'),
+        zoneId: zone.id,
+        fieldId: field.id,
+      });
+    }
+  }
+  for (const field of state.fields) {
+    const zones = (field.zones ?? []) as readonly {
+      readonly id: string;
+      readonly cropStand?: {
+        readonly flowerCutting?: CropStand['flowerCutting'];
+      };
+    }[];
     const zoneIds = zones.map((candidate) => candidate.id);
     for (const zone of zones) {
       const lots = state.inventory.filter((lot) => {
@@ -745,18 +860,27 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
           rec.zoneId ?? lotZoneIdFromId(lot.id, field.id, zoneIds);
         return lotZoneId === zone.id;
       });
-      if (lots.length === 0) continue;
+      const cutting = zone.cropStand?.flowerCutting;
+      if (lots.length === 0 && cutting === undefined) continue;
+      const readout = zoneFlowerCutReadout(state, field, zone.id, cutting);
       const latest = lots.at(-1);
       const quality = latest?.storageQuality?.flowerQuality;
-      const grade = quality?.grade ?? latest?.grade ?? null;
-      const vaseLife = quality?.remainingVaseLifeDays ?? null;
+      const grade =
+        readout?.latestGrade ?? quality?.grade ?? latest?.grade ?? null;
+      const vaseLife =
+        readout?.latestVaseLifeDaysRemaining ??
+        quality?.remainingVaseLifeDays ??
+        null;
+      const cutCount = readout?.cutCount ?? lots.length;
       alerts.push({
         id: `FLOWER_CUT_STATUS:${field.id}:${zone.id}`,
         type: 'FLOWER_CUT_STATUS',
         severity: 'info',
-        message: `Zone ${zone.id} on ${field.id} has ${lots.length} flower cut(s); grade ${grade ?? 'unknown'}, vase life ${vaseLife ?? 'unknown'} days.`,
+        message: `Zone ${zone.id} on ${field.id} has ${cutCount} flower cut(s); grade ${grade ?? 'unknown'}, vase life ${vaseLife ?? 'unknown'} days.`,
         causeChain: [
-          `${lots.length} state-derived flower lot(s) carry zone ${zone.id}`,
+          readout === undefined
+            ? `${lots.length} state-derived flower lot(s) carry zone ${zone.id}`
+            : `persisted cut ledger reports ${readout.cutCount}/${readout.expectedCuts} cut(s); ${lots.length} state-derived lot(s) on hand`,
           grade === null
             ? 'no flower grade on the latest lot'
             : `latest lot grade ${grade}`,
@@ -767,7 +891,14 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
         ...zoneAlertGuidance('FLOWER_CUT_STATUS'),
         zoneId: zone.id,
         fieldId: field.id,
-        cutCount: lots.length,
+        cutCount,
+        ...(readout === undefined
+          ? {}
+          : {
+              expectedCuts: readout.expectedCuts,
+              bunchYield: readout.bunchYield,
+              enablingTool: readout.enablingTool,
+            }),
         flowerGrade: grade,
         vaseLifeDaysRemaining: vaseLife,
       });
@@ -828,7 +959,11 @@ export function buildZoneAlerts(state: FarmState): readonly ZoneAlert[] {
       });
     } else {
       const legacyBlocked = (herd.treatments ?? []).length;
-      if (legacyBlocked > 0 && individuals.length === 0) {
+      // Zone/pen detail must exist before a pen alert is published: a legacy
+      // herd with no cohorts or individual roster raises no zone/pen briefing.
+      const hasHerdDetail =
+        herd.individuals !== undefined || herd.cohorts !== undefined;
+      if (legacyBlocked > 0 && individuals.length === 0 && hasHerdDetail) {
         alerts.push({
           id: `WITHDRAWAL_ACTIVE:${herd.id}`,
           type: 'WITHDRAWAL_ACTIVE',

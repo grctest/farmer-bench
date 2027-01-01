@@ -18,11 +18,13 @@ import {
   ENERGY_SETTLEMENT_DAYS,
   energySeasonSolarMjTotal,
   energyWeatherSeedForState,
+  settleBiogasRevenue,
   settleEnergyContracts,
   windResourceMultiplier,
   windSeasonMeanMs,
 } from './diversified-enterprises.ts';
 import { createEventSystem } from './events.ts';
+import { createFieldConditionsSystem } from './field-conditions.ts';
 import { createFinanceSystem } from './finance-system.ts';
 import { createLaborSystem } from './labor-system.ts';
 import { createLivestockSystem } from './livestock.ts';
@@ -65,8 +67,10 @@ export interface StandardSystemOptions {
   readonly climate?: TickSystem;
   /** Catalog regimes used by the standard climate rollover when supplied. */
   readonly climateCatalog?: ClimateCatalog;
-  /** Catalog-backed ecosystem programmes settled by finance. */
+  /** Catalog-built ecosystem programmes settled by finance. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog land auctions used to close unbid-on lots in the nightly sweep. */
+  readonly landAuctions?: LoadedCatalogBundle['landAuctions'];
   /** Catalog certification definitions used by the nightly certification audit. */
   readonly certificationDefinitions?: readonly import('./certifications.ts').CertificationDefinition[];
   /** Optional supply-shock tick hook; supplied by the markets chunk. */
@@ -88,10 +92,12 @@ export function catalogSystemOptions(
   _runConfig?: RunConfigState,
 ): Pick<
   StandardSystemOptions,
+  | 'animals'
   | 'equipment'
   | 'dieselProduct'
   | 'supplyShocks'
   | 'ecosystemPrograms'
+  | 'landAuctions'
   | 'certificationDefinitions'
   | 'climateCatalog'
 > {
@@ -103,6 +109,7 @@ export function catalogSystemOptions(
     (product) => product.id === 'diesel',
   );
   return {
+    animals: catalog.animals,
     equipment: catalog.equipment,
     ...(dieselProduct === undefined ? {} : { dieselProduct }),
     ...(catalog.climate === undefined
@@ -119,6 +126,7 @@ export function catalogSystemOptions(
     ...(catalog.ecosystemMarkets === undefined
       ? {}
       : { ecosystemPrograms: catalog.ecosystemMarkets.programs }),
+    landAuctions: catalog.landAuctions,
     certificationDefinitions: catalog.certifications.certifications,
   };
 }
@@ -204,6 +212,44 @@ function settleEnergyAtYearEndNight(
   };
 }
 
+// @lat: [[enterprise-economics#Enterprise economics#Diversified enterprises]]
+/**
+ * F18-04: year-end Night pass for the annual biogas contract. Purpose: a
+ * forgotten manual day-365 `settle_biogas_revenue` call must not strand the
+ * digester's annual payment. Owner: systems assembly. Sync: the engine's
+ * per-digester-year once key makes a prior manual settlement a no-op here, and
+ * the same due-day/scale/power gates still apply.
+ */
+function settleBiogasAtYearEndNight(
+  state: FarmState,
+  context: TickSystemContext,
+): FarmState {
+  const clock = context.completedClock;
+  if (clock.phase !== 'night' || clock.day !== ENERGY_SETTLEMENT_DAYS) {
+    return state;
+  }
+  if ((state.extendedSystems?.diversified?.digesters.length ?? 0) === 0) {
+    return state;
+  }
+  const result = settleBiogasRevenue(state, clock);
+  if (!result.ok) return state;
+  return {
+    ...result.state,
+    notices: [
+      ...result.state.notices,
+      {
+        id: `NOTICE-BIOGAS-AUTO-SETTLED-${clock.yearIndex}`,
+        day: clock.day,
+        yearIndex: clock.yearIndex,
+        phase: clock.phase,
+        code: 'BIOGAS_AUTO_SETTLED',
+        message: `Year ${clock.yearIndex} biogas contract revenue was settled at the year-end Night pass.`,
+        enablingTool: 'settle_biogas_revenue',
+      },
+    ],
+  };
+}
+
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /** Names the exact system set createStandardSystems builds for the same options: the single contract for tick completeness, which runTick asserts the assembled set matches exactly. climate/scheduler/agronomy/machinery/labor/markets/finance always run; events/livestock/apiary/supplyShocks/competitors run when their option is present (scoring/observation are reporting passes, never ticks). */
@@ -213,6 +259,7 @@ export function standardSystemNames(
   return [
     'climate',
     ...(options.events === undefined ? [] : (['events'] as const)),
+    'fieldConditions',
     'scheduler',
     'agronomy',
     ...(options.animals === undefined ? [] : (['livestock'] as const)),
@@ -236,6 +283,7 @@ export function createStandardSystems(
   if (options.events !== undefined) {
     systems.push(createEventSystem(options.events));
   }
+  systems.push(createFieldConditionsSystem());
   systems.push(
     createSchedulerSystem({
       resources: options.resources ?? DEFAULT_CAPACITY_RESOURCES,
@@ -249,6 +297,9 @@ export function createStandardSystems(
       ...(options.dieselProduct === undefined
         ? {}
         : { dieselProduct: options.dieselProduct }),
+      ...(options.gridWorld === undefined
+        ? {}
+        : { gridWorld: options.gridWorld }),
     }),
   );
   systems.push(
@@ -300,13 +351,23 @@ export function createStandardSystems(
       : {
           certificationDefinitions: options.certificationDefinitions,
         }),
+    ...(options.animals === undefined
+      ? {}
+      : { animalCatalog: options.animals }),
+    ...(options.landAuctions === undefined
+      ? {}
+      : { landAuctions: options.landAuctions }),
   });
-  // Keep the single `finance` tick slot; the year-end energy pass is folded
-  // into it so the canonical system set and its name contract are unchanged.
+  // Keep the single `finance` tick slot; the year-end energy and biogas passes
+  // are folded into it so the canonical system set and its name contract are
+  // unchanged.
   systems.push({
     name: 'finance',
     run: (state, context) =>
-      settleEnergyAtYearEndNight(finance.run(state, context), context),
+      settleBiogasAtYearEndNight(
+        settleEnergyAtYearEndNight(finance.run(state, context), context),
+        context,
+      ),
   });
   return systems;
 }

@@ -105,7 +105,14 @@ async function finishedLotSession(seed: string, pledged: boolean) {
       extendedSystems: {
         ...state.extendedSystems,
         valueAdded: {
-          lines: [],
+          lines: [
+            {
+              id: 'VAL-VAL-0',
+              kind: 'cheese',
+              installedYearIndex: state.clock.yearIndex,
+              installedDay: state.clock.day,
+            },
+          ],
           batches: [
             {
               id: 'VAL-BATCH-1',
@@ -318,7 +325,7 @@ describe('processing fixes: profiles, order and labour bands', () => {
 
   test('value-added tool orders no longer collide with expansion orders', () => {
     expect(valueAddedToolEntries.map((entry) => entry.order)).toEqual([
-      144.2, 145.2, 146.2,
+      144.2, 145.2, 146.2, 146.3, 146.4, 146.6,
     ]);
     const expansionOrders = new Set(
       cropAnimalExpansionToolEntries.map((entry) => entry.order),

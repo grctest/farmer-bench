@@ -4,6 +4,8 @@ import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accruedLiabilitiesCents,
+  canonicalNavBreakdown,
+  computeDetailedNav,
   computeNav,
   DEFERRED_SALE_SETTLEMENT_RISK_PCT,
   deferredSaleClawbackCents,
@@ -15,6 +17,7 @@ import {
   scoreFarmRun,
   terminalNavAssessment,
   terminalSettlementPayout,
+  withNpcCapacityAdjustmentForState,
 } from '../../../src/farmbench/engine/scoring.ts';
 
 // @lat: [[unit-engine#Engine unit tests#terminal-period NAV hardening]]
@@ -28,7 +31,9 @@ describe('terminal-period NAV hardening', () => {
   test('terminal assessment reports liquidation, accrued liabilities and window', async () => {
     const run = await createRun({ seed: 'terminal-nav-assessment' });
     const assessment = terminalNavAssessment(run.state, 30, 365, 120_000);
-    expect(assessment.liquidation.total).toBe(forcedLiquidationNav(run.state));
+    expect(assessment.liquidation.total).toBe(
+      canonicalNavBreakdown(run.state, 'forced').total,
+    );
     expect(assessment.accruedLiabilitiesCents).toBeGreaterThanOrEqual(0);
     expect(assessment.deferredSaleClawbackCents).toBe(
       Math.round(120_000 * DEFERRED_SALE_SETTLEMENT_RISK_PCT),
@@ -56,7 +61,7 @@ describe('terminal-period NAV hardening', () => {
     const run = await createRun({ seed: 'terminal-settlement' });
     const inWindow = terminalSettlementPayout(run.state, 360, 365, 100_000);
     const expected =
-      forcedLiquidationBreakdown(run.state).total -
+      canonicalNavBreakdown(run.state, 'forced').total -
       deferredSaleClawbackCents(100_000, DEFERRED_SALE_SETTLEMENT_RISK_PCT) -
       accruedLiabilitiesCents(run.state);
     expect(inWindow.settled).toBe(true);
@@ -162,11 +167,26 @@ describe('terminal-period NAV hardening', () => {
     );
   });
 
-  test('same-state scoring shares one fold per basis', async () => {
+  test('same-state scoring applies each base own occupancy adjustment once', async () => {
     const run = await createRun({ seed: 'dual-basis-shared' });
     const score = scoreFarmRun(run.state, run.state);
-    expect(score.terminalBases?.holding).toBe(score.openingBases?.holding);
-    expect(score.terminalBases?.forced).toBe(score.openingBases?.forced);
+    const bankrupt = scoreFarmRun(run.state, run.state, 'bankrupt');
+    // Each terminal base is the opening fold plus that basis' own occupancy
+    // adjustment, and both bases are outcome-invariant for the same state.
+    expect(score.terminalBases?.holding.total).toBe(
+      (score.openingBases?.holding.total ?? 0) +
+        (score.terminalBases?.holding.npcCapacityAdjustmentCents ?? 0),
+    );
+    expect(score.terminalBases?.forced.total).toBe(
+      (score.openingBases?.forced.total ?? 0) +
+        (score.terminalBases?.forced.npcCapacityAdjustmentCents ?? 0),
+    );
+    expect(score.terminalBases?.holding.total).toBe(
+      bankrupt.terminalBases?.holding.total,
+    );
+    expect(score.terminalBases?.forced.total).toBe(
+      bankrupt.terminalBases?.forced.total,
+    );
   });
 
   test('scores always carry both bases; terminal follows the resolved outcome', async () => {
@@ -179,15 +199,26 @@ describe('terminal-period NAV hardening', () => {
     ) {
       throw new Error('completed score is missing a NAV basis');
     }
-    expect(completed.openingBases.holding.total).toBe(completed.opening.total);
-    expect(completed.openingBases.forced.total).toBe(
-      forcedLiquidationBreakdown(run.state).total,
+    const rawHolding = computeDetailedNav(run.state, run.state);
+    const rawForced = forcedLiquidationBreakdown(
+      run.state,
+      undefined,
+      run.state,
     );
-    expect(completed.terminalBases.holding.total).toBe(
-      completed.terminal.total,
+    const adjustedHolding = withNpcCapacityAdjustmentForState(
+      rawHolding,
+      run.state,
     );
-    expect(completed.terminalBases.forced.total).toBe(
-      forcedLiquidationBreakdown(run.state).total,
+    const adjustedForced = withNpcCapacityAdjustmentForState(
+      rawForced,
+      run.state,
+    );
+    expect(completed.openingBases.holding.total).toBe(rawHolding.total);
+    expect(completed.openingBases.forced.total).toBe(rawForced.total);
+    expect(completed.terminalBases.holding.total).toBe(adjustedHolding.total);
+    expect(completed.terminalBases.forced.total).toBe(adjustedForced.total);
+    expect(completed.terminal.total).toBe(
+      completed.terminalBases.holding.total,
     );
     const interrupted = scoreFarmRun(run.state, run.state, 'interrupted');
     if (interrupted.terminalBases === undefined) {
@@ -196,9 +227,7 @@ describe('terminal-period NAV hardening', () => {
     expect(interrupted.terminal.total).toBe(
       interrupted.terminalBases.forced.total,
     );
-    expect(interrupted.terminalBases.holding.total).toBe(
-      computeNav(run.state).total,
-    );
+    expect(interrupted.terminalBases.holding.total).toBe(adjustedHolding.total);
   });
 });
 

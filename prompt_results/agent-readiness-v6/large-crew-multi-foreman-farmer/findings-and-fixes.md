@@ -223,3 +223,43 @@ so a second occurrence in a later year cannot collide with the fixed id).
 | CRE-05 — withholding not disclosed | **Fixed**: `failedReviewWithholdingCents` + `pay_payroll.reviewWithheldCents` |
 | `verify_task` silent reviewer default / loose outcome | **Fixed**: reviewer defaults to `ORG_OWNER_ID`; outcome is validated `ok|bad` at both handler and engine |
 | CRE-01 — crew economics unproven | **Open / not verifiable** (source-only pass; no fixed-seed run) |
+
+---
+
+## Implementation status (post-remediation, 2026-12-31)
+
+All findings below were re-checked against the current source tree and remediated at the root cause. No
+guards, invariants, schemas or thresholds were weakened. Regression coverage lives in
+`tests/unit/agent-readiness-v6-large-crew-multi-foreman-farmer.test.ts` (13 tests, all passing).
+
+| Finding | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| CRE6-01 | High | **Implemented and verified** | `src/farmbench/engine/delegation.ts#advanceDelegationNight` (added `refused` to the early-return guard), `#delegationPolicyObservations` (excluded held refusals from `pendingCritical`/`projectedFailsClosed`) | `CRE6-01 a refused critical task is held through Night` (3 tests): refusal survives Night with reason intact, `reinstruct_task` → `accepted`, `verify_task(ok)` → `verified`; overdue accepted critical still `failed`; refused non-critical still `refused`; policy projection reports 0 pending for a held refusal |
+| CRE6-02 | High | **Implemented and verified** (already landed in current source; re-verified) | `src/farmbench/engine/labour-compliance.ts#advanceLabourComplianceNight` (no seam gate; obligations accrue to the published cap), `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight` (never charges labour filings), `src/farmbench/tools/registry/compliance.ts#file_labour_compliance` (now also echoes `priorChargedCents`) | New `CRE6-02 labour filing enforcement is not gated on the compliance seam` (2 tests): day 130 with no seam bills 125,000c of capped penalties with `LABOUR_FILING_OVERDUE` + `enablingTool: file_labour_compliance`, status reports the same charged total; a late filing on day 70 after a day-70 charge bills only the unbilled remainder and the next Night adds nothing. Existing `tests/unit/v6-labor-compliance-farmer.test.ts` (7/7) and `tests/unit/v6-finance-lease-insurance.test.ts` "unfiled labour obligations have a single charge owner" (pass) |
+| CRE6-03 | Medium | **Implemented and verified** | `src/farmbench/engine/delegation.ts#delegateWorkOrder` (`supervisorAvailable` → `MANAGER_EXHAUSTED`), `src/farmbench/tools/registry/delegation.ts` (maps `MANAGER_EXHAUSTED` to `enablingTool: set_worker_schedule`), `src/farmbench/tools/registry/labor.ts` `assign_task` handler (foreman availability gate, owner exempt) | `CRE6-03 a foreman must be available to delegate` (2 tests): rested foreman delegates; fatigued foreman returns `MANAGER_EXHAUSTED` from `delegate_work_order` and `assign_task` (with enabling tool and unchanged state); owner path still OK |
+| CRE6-04 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/delegation.ts` `delegate_work_order` failure mapping: `paused_*` → `enablingTool: resume_work_order` with `orderStatus` and a message naming the hand; `reserved` → `activate_work_order`; terminal/active statuses no longer advertise activation | `CRE6-04 paused orders advertise resume_work_order` (2 tests): paused order names `resume_work_order` and the worker id, non-mutating; complete order returns `WORK_ORDER_NOT_QUEUED` with no enabling tool; queued order delegates cleanly |
+| CRE6-05 | Low | **Implemented and verified** (already landed in current source; re-verified) | `src/farmbench/tools/registry/labor.ts` `set_worker_schedule` (only overwrites `timeOffDays` when supplied) | Existing `tests/unit/agent-readiness-v6-crew-development-farmer.test.ts` CW-12 (`set_worker_schedule preserves timeOffDays when omitted`) |
+| CRE6-06 | Low | **Implemented and verified** | `src/farmbench/tools/registry/labor-performance.ts` `get_worker_performance` (returns `UNKNOWN_WORKER` for an unknown id; known worker keeps the full report) | `CRE6-06 get_worker_performance rejects unknown workers` (2 tests): `W-nope` → `UNKNOWN_WORKER` with unchanged state; known worker → `OK` with full report. Stale contract tests updated in `tests/unit/entity-readiness/workers-foreman.test.ts` and `tests/unit/engine/worker-performance.test.ts` |
+| CRE6-07 | Low | **Implemented and verified** | `src/farmbench/engine/worker-performance.ts#delegationQuality` (`DELEGATION_QUALITY_WINDOW = 50`: scores the most recent bounded tickets) | `CRE6-07 delegationQuality uses a bounded recent window` (2 tests): 60 reviewed-bad + 60 reviewed-ok scores 1.0 before and after `retireSettledTaskAssignments`; one reviewed-bad among 50 lowers the metric; empty stays 0.5 |
+| CRE6-08 | Low | **Implemented and verified** (resolved by the CRE6-02 single-charge-owner fix) | `src/farmbench/engine/finance/payroll-night.ts` no longer emits `LABOUR_FILING_UNFILED`; the labour Night notice is `LABOUR_FILING_OVERDUE` with `enablingTool: file_labour_compliance` and `uniqueNoticeId` | `tests/unit/v6-finance-lease-insurance.test.ts` "unfiled labour obligations have a single charge owner" asserts no finance notice and a `LABOUR_FILING_OVERDUE` notice carrying the enabling tool; new CRE6-02 test repeats the assertion |
+
+### Intentional behaviour changes
+
+- A `refused` task is now a genuine hold: the Night pass leaves it open and only a manager re-instruction
+  (`reinstruct_task`) returns it to `accepted`; the old Night rewrite to `failed`/`done` is removed.
+- `delegate_work_order` and `assign_task` now require the named foreman manager to be rested and uninjured
+  (the owner stays exempt), matching `assign_report` and `verify_task`.
+- `delegate_work_order` no longer suggests `activate_work_order` for a paused order; it points at
+  `resume_work_order` and reports the order's status.
+- `get_worker_performance` on an unknown worker id now fails with `UNKNOWN_WORKER` instead of returning an
+  `OK` payload with `performance: null`.
+- `delegationQuality` is computed over the 50 most recent tickets instead of all retained tickets, so
+  retirement of settled history no longer moves the conduct metric.
+- `file_labour_compliance` now echoes `priorChargedCents` alongside the other penalty fields.
+
+### Out-of-scope observations (not changed)
+
+Targeted runs of some pre-existing test files still show failures caused by unrelated concurrent source
+changes outside this report's scope (e.g. `workers-foreman` FW-01/FW-02/FW-04/FW-06/FW-09, `deferred-wiring`
+scheduler/qualification tests, `wave-c-crew` hire-market and `NOT_TASK_MANAGER` tests). They are untouched
+by this remediation and were not "fixed" by weakening tests.

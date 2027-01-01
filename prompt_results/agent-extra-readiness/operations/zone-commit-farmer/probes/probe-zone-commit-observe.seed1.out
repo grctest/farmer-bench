@@ -1,0 +1,16 @@
+{
+  "field": {
+    "residueKgHa": 707.11,
+    "phosphorusStratification": 0.16733200530681513,
+    "soilMemoryMultiplier": 0.9254
+  },
+  "workOrder": {
+    "committedZones": [
+      "Z-01"
+    ],
+    "zoneProgress": {
+      "Z-01": 100,
+      "Z-02": 0
+    }
+  }
+}

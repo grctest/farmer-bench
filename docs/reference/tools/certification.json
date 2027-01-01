@@ -1,25 +1,32 @@
 [
   {
     "name": "apply_certification",
-    "description": "Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; a multi-year transition cannot pay inside 365 days and returns CONFIRM_REQUIRED (pass confirm:true to pay the fee anyway). Enrolment is state-gated on eligible crop acres plus welfare/grazing/habitat practice records, never on caller answers. Audits are seeded by the run seed and cannot be booked or scheduled. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.",
+    "description": "Enrol in a certification program by catalog id: organic, organic_transitional, welfare_certified, grass_fed, local_csa, pollinator_friendly. organic_transitional is a record-heavy, reduced-premium profile reachable in one season; a multi-year transition that cannot finish inside the run horizon returns CONFIRM_REQUIRED (pass confirm:true to pay the fee anyway). Enrolment is state-gated on eligible crop acres plus welfare/grazing/habitat practice records, never on caller answers; livestock-product programs (welfare_certified, grass_fed) are priced on the whole eligible acreage. Audits are seeded by the run seed and cannot be booked or scheduled. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.",
     "domain": "certification",
     "action": "apply_certification",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "apply_certificationInput",
-      "description": "Enrol in a certification program (organic, organic_transitional, welfare, grass-fed, local/CSA, pollinator-friendly). organic_transitional is a record-heavy, reduced-premium profile reachable in one season; a multi-year transition cannot pay inside 365 days and returns CONFIRM_REQUIRED (pass confirm:true to pay the fee anyway). Enrolment is state-gated on eligible crop acres plus welfare/grazing/habitat practice records, never on caller answers. Audits are seeded by the run seed and cannot be booked or scheduled. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.",
+      "description": "Enrol in a certification program by catalog id: organic, organic_transitional, welfare_certified, grass_fed, local_csa, pollinator_friendly. organic_transitional is a record-heavy, reduced-premium profile reachable in one season; a multi-year transition that cannot finish inside the run horizon returns CONFIRM_REQUIRED (pass confirm:true to pay the fee anyway). Enrolment is state-gated on eligible crop acres plus welfare/grazing/habitat practice records, never on caller answers; livestock-product programs (welfare_certified, grass_fed) are priced on the whole eligible acreage. Audits are seeded by the run seed and cannot be booked or scheduled. Use get_certifications to read each program auditProbabilityPct and annualRecordRequirement before enrolling.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "certification": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "certificationId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "certification_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "acres": {
           "type": "number",
@@ -27,14 +34,54 @@
         },
         "confirm": {
           "type": "boolean"
-        },
-        "answers": {
-          "type": "object"
-        },
-        "notes": {
-          "type": "string"
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "certification"
+              ],
+              "properties": {
+                "certification": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "certificationId"
+              ],
+              "properties": {
+                "certificationId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "certification_id"
+              ],
+              "properties": {
+                "certification_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "program"
+              ],
+              "properties": {
+                "program": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "title": "apply_certificationOutput",
@@ -73,31 +120,54 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "applicationId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "application_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "recordKind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "record_kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "day": {
           "type": "integer",
           "minimum": 1,
           "maximum": 365
+        },
+        "yearIndex": {
+          "type": "integer",
+          "minimum": 0
         },
         "year_index": {
           "type": "integer",
@@ -131,17 +201,21 @@
   },
   {
     "name": "get_certifications",
-    "description": "Read certification status, transition remaining, premium, records filed, audit history and per-program auditProbabilityPct / annualRecordRequirement. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
+    "description": "Read certification status, enrolled acres, transition remaining, premium, records filed, the annual record due day, audit history and per-program auditProbabilityPct / annualRecordRequirement / premiumValueCapCentsPerAcre. organic_transitional is reachable in one season; transitions longer than the run horizon are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
     "domain": "certification",
     "action": "get_certifications",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_certificationsInput",
-      "description": "Read certification status, transition remaining, premium, records filed, audit history and per-program auditProbabilityPct / annualRecordRequirement. organic_transitional is reachable in one season; longer transitions are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
+      "description": "Read certification status, enrolled acres, transition remaining, premium, records filed, the annual record due day, audit history and per-program auditProbabilityPct / annualRecordRequirement / premiumValueCapCentsPerAcre. organic_transitional is reachable in one season; transitions longer than the run horizon are flagged unreachableThisRun. Audits are seeded by the run seed and are not bookable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -149,8 +223,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -158,18 +240,42 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seasonId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -178,7 +284,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

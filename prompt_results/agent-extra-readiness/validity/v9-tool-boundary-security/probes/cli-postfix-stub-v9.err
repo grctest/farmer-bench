@@ -1,0 +1,3 @@
+$ bun src/farmbench/cli.ts validity --evidence "prompt_results/agent-extra-readiness/validity/v9-tool-boundary-security/probes/stub-v9-evidence.json"
+validity blocked: performance failed: performance evidence is missing
+error: script "farmbench" exited with code 1

@@ -34,6 +34,18 @@ const statusWithUndocumentedFlag = await call('get_field_status', {
   field_ids: ['F-001'],
   include_zones: true,
 });
+const statusWithCamelFieldId = await call('get_field_status', {
+  fieldId: 'F-001',
+  include_zones: true,
+});
+const statusWithoutZones = await call('get_field_status', {
+  fieldId: 'F-001',
+  include_zones: false,
+});
+const workOrders = await call('get_work_orders');
+const workOrderRows = Array.isArray(workOrders.data)
+  ? (workOrders.data as any[])
+  : [];
 const zoneDetail = await call('get_zone_detail', { fieldId: 'F-001', zoneId: 'Z-01' });
 const grid = await call('get_grid_status', { fieldId: 'F-001' });
 const gridRow = ((grid.data as any)?.grids ?? [])[0] ?? {};
@@ -62,14 +74,31 @@ const out: any = {
   getFieldStatus: {
     code: status.code,
     includeZonesFlagAccepted: statusWithUndocumentedFlag.code,
+    camelFieldIdAccepted: statusWithCamelFieldId.code,
+    includeZonesFalseOmitsZones:
+      ((statusWithoutZones.data as any)?.fields ?? [])[0]?.zones === undefined,
     rowKeys: keysOf(statusRow),
+    zoneRowKeys: keysOf((statusRow.zones ?? [])[0]),
     zones: (statusRow.zones ?? []).map((z: any) => ({
       zoneId: z.zoneId,
       acres: z.acres,
+      hasBurn: z.burn !== undefined,
+      hasSprayDamage: z.sprayDamage !== undefined,
+      hasApplicationLog: Array.isArray(z.applicationLog),
     })),
     hasSetbacks: /distanceToWaterM|distanceToWellM|distanceToHouseM|bufferM/i.test(statusJson),
     hasCoverageMask: /doneRuns|coverageMask|workedFraction/i.test(statusJson),
     driftBand: statusRow.sprayStop?.driftBand ?? null,
+  },
+  workOrders: {
+    code: workOrders.code,
+    rows: workOrderRows.length,
+    rowsWithCoverageRuns: workOrderRows.filter(
+      (row) => row.coverageRuns !== undefined,
+    ).length,
+    rowsWithWorkedFraction: workOrderRows.filter(
+      (row) => row.workedFraction !== undefined,
+    ).length,
   },
   getZoneDetail: {
     code: zoneDetail.code,
@@ -78,6 +107,8 @@ const out: any = {
     hasSetback: /setback|distanceTo|buffer/i.test(zoneJson),
     hasCoverage: /coverage|workedFraction/i.test(zoneJson),
     hasSoil: /nitrogenKgHa|soil/i.test(zoneJson),
+    hasApplicationLog: Array.isArray((zoneDetail.data as any)?.applicationLog),
+    hasSprayDamage: (zoneDetail.data as any)?.sprayDamage !== undefined,
   },
   gridStatus: {
     code: grid.code,

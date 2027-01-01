@@ -112,7 +112,7 @@ describe('grain sale gate', () => {
     expect(gate.blocks[2]?.status).toBe('blocked');
     const moisture = gate.blocks[3];
     expect(moisture?.status).toBe('blocked');
-    expect(moisture?.remedy).toContain('dry_batch');
+    expect(moisture?.remedy).toContain('Dry the batch in the Storage desk');
     expect(gate.blocks[0]?.status).toBe('not-published');
     expect(
       gate.blocks.find((block) => block.id === 'buyer-test')?.status,

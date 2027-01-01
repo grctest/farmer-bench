@@ -100,3 +100,68 @@ arguments are normalized snake→camel by `TOOL_ARG_ALIASES` (`field_id`,
 - Runtime dispatcher probe: not performed (no authorization).
 - Overall: source-verified wiring complete for all five stages; 5 Medium and 5 Low
   findings remain open. See [findings-and-fixes.md](findings-and-fixes.md).
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+All commands were run from the repo root `/workspace/farmer-bench`. Narrow checks
+only (targeted test files + biome on touched files); no full suite, builds or
+golden regeneration were run.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts` | **14 pass, 0 fail** (new F1–F10 regressions) |
+| `bun test tests/ecosystem-evidence.test.ts tests/unit/engine/ecosystem-settlement-once.test.ts` | **15 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/crp-carbon-double-dip.test.ts` | **13 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-15b.test.ts tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` | **24 pass, 0 fail** |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` | **9 pass, 0 fail** |
+| `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts tests/unit/fail-closed-evidence.test.ts` | 17 pass, 2 fail — both failures unrelated to this report (`power-export tool ignores a spoofed price`, `appeal_contract_default`); all ecosystem tests pass |
+| `bun test tests/unit/final-finance-schema-deadlines.test.ts tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` | 28 pass, 2 fail — both failures are missing `plan-prompt/*.md` fixtures, unrelated; the certified-organic ecosystem suite passes |
+| `bun test tests/unit/tools/tool-arg-keys.test.ts tests/unit/engine/wave-i-certifications-programs.test.ts` | 16 pass, 3 fail — unrelated pre-existing failures (ARC/PLC, EQIP, custom-work settlement); ecosystem wave-I tests pass |
+| `bun test tests/unit/engine/enh-slice-15.test.ts tests/unit/agent-readiness-v2-crossfile.test.ts` | 28 pass, 2 fail — unrelated sheep-work failures |
+| `bun test tests/unit/tools/schema-handler-parity.test.ts tests/unit/tool-schema-parity.test.ts` | 14 pass, 2 fail — unrelated global-vocabulary drift from concurrent edits; ecosystem aliases accepted |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 13 pass, 2 fail — unrelated concurrent tool-set additions + `sell_structure` |
+| `bun test tests/unit/validity/calibration.test.ts` | 8 pass, 2 fail — pre-existing deviation drift in unrelated bands; all new ecosystem bands pass |
+| `bun test tests/unit/catalog/source-register.test.ts` | 9 pass, 1 fail — pre-existing `withUrl > 0` expectation (the register has no URLs at HEAD either); required-coverage and provisional tests pass |
+
+### Lint / format
+
+`bunx biome check` was run on every touched file and is clean for them (the
+only remaining diagnostics are pre-existing `noShadow` warnings in
+non-ecosystem code and one info-level naming note):
+
+- `src/farmbench/engine/ecosystem-markets.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/state/advanced-systems-state.ts`
+- `src/farmbench/engine/state/invariants-advanced-systems.ts`
+- `src/farmbench/tools/registry-types.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`
+- `src/farmbench/tools/registry/programs.ts`
+- `src/farmbench/catalog/source-register.ts`
+- `src/farmbench/catalog/provisional.ts`
+- `src/farmbench/validity/calibration-bands-late.ts`
+- `scripts/calibration-report.ts`
+- `tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts`
+
+### Runtime probe
+
+A fixed-seed dispatcher probe (seed `ecosystem-credit-stacking-20261228`,
+standard/full, 365 days) was still not executed; the new regression suite
+exercises the public dispatcher tools (`file_log_entry`,
+`enroll_ecosystem_market`, `verify_ecosystem_credits`,
+`settle_ecosystem_credits`, `cancel_ecosystem_enrollment`, `get_observation`)
+in-process instead.
+
+### Verification summary
+
+- Findings F1–F10: **all implemented and verified**.
+- New regression tests: 14 passing.
+- Touched ecosystem suites: all passing.
+- Remaining failures observed during narrow verification are unrelated
+  pre-existing/concurrent-workspace failures and are listed above for
+  transparency.

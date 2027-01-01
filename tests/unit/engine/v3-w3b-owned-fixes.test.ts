@@ -149,6 +149,7 @@ describe('v3 wave-3b transplants', () => {
       {
         ok: false,
         code: 'TRANSPLANT_EXPIRED',
+        enablingTool: 'raise_transplants',
       },
     );
     const used = useTransplantBatch(raised.state, field.id, batch.id, {
@@ -169,8 +170,21 @@ describe('v3 wave-3b transplants', () => {
 describe('v3 wave-3b sprayer hygiene', () => {
   test('blight fungicide is a published mode and cleanout clears contamination', () => {
     expect(PRODUCT_MODE['fungicide-blight']).toBe('fungicide');
-    const state = base();
-    const registered = registerSprayer(state, 'sprayer-1', state.clock);
+    const baseState = base();
+    const state: FarmState = {
+      ...baseState,
+      inventory: [
+        ...baseState.inventory,
+        {
+          id: 'L-V3-BLIGHT',
+          productId: 'fungicide-blight',
+          quantity: 10,
+          unit: 'L',
+          valueCents: 1000,
+        },
+      ],
+    } as FarmState;
+    const registered = registerSprayer(state, 'sprayer_pull_60ft', state.clock);
     expect(registered.ok).toBe(true);
     if (!registered.ok) throw new TypeError('register failed');
     expect(
@@ -180,6 +194,8 @@ describe('v3 wave-3b sprayer hygiene', () => {
         10,
         365,
         state.clock,
+        undefined,
+        'L-V3-BLIGHT',
       ).ok,
     ).toBe(true);
     const hygiene = registered.state.extendedSystems?.sprayerHygiene;
@@ -191,12 +207,12 @@ describe('v3 wave-3b sprayer hygiene', () => {
         sprayerHygiene: {
           ...hygiene,
           contaminationByField: { 'F-001': 0.2 },
-          contaminationByMachine: { 'sprayer-1': { 'F-001': 0.2 } },
+          contaminationByMachine: { sprayer_pull_60ft: { 'F-001': 0.2 } },
         },
       },
     };
     expect(contaminationFactor(dirty, 'F-001')).toBe(0.2);
-    const cleaned = cleanSprayer(dirty, 'sprayer-1', dirty.clock);
+    const cleaned = cleanSprayer(dirty, 'sprayer_pull_60ft', dirty.clock);
     expect(cleaned.ok).toBe(true);
     if (cleaned.ok) {
       expect(contaminationFactor(cleaned.state, 'F-001')).toBe(0);
@@ -207,8 +223,33 @@ describe('v3 wave-3b sprayer hygiene', () => {
   });
 
   test('notice and storage effects are derivable from state', () => {
-    const state = base();
-    const registered = registerSprayer(state, 'sprayer-1', state.clock);
+    const baseState = base();
+    const state: FarmState = {
+      ...baseState,
+      apiary: [
+        {
+          colony: {
+            id: 'APIARY-1',
+            healthPct: 80,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+        },
+      ],
+      inventory: [
+        ...baseState.inventory,
+        {
+          id: 'L-V3-HERB',
+          productId: 'herbicide-grass',
+          quantity: 10,
+          unit: 'L',
+          valueCents: 1000,
+        },
+      ],
+    } as FarmState;
+    const registered = registerSprayer(state, 'sprayer_pull_60ft', state.clock);
     if (!registered.ok) throw new TypeError('register failed');
     const notified = notifyPollinators(
       registered.state,
@@ -231,6 +272,8 @@ describe('v3 wave-3b sprayer hygiene', () => {
       10,
       1,
       state.clock,
+      undefined,
+      'L-V3-HERB',
     );
     expect(stored.ok).toBe(true);
     if (stored.ok) {

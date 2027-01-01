@@ -1,7 +1,32 @@
 /** Derives the multi-year stewardship view reported beside one-year NAV. */
 
+import {
+  certificationOrdinal,
+  certificationStatusFromState,
+} from '../engine/certifications.ts';
 import { farmWelfare } from '../engine/livestock-welfare.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import {
+  UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK,
+  upkeepTimeWeightedDebtPoints,
+} from '../engine/upkeep.ts';
+
+/** Structured certification row surfaced by the stewardship report. */
+export interface StewardshipCertificationSummary {
+  readonly applicationId: string;
+  readonly certificationId: string;
+  readonly status: string;
+  readonly daysRemaining: number | null;
+}
+
+/** Structured active-lease row surfaced by the stewardship report. */
+export interface StewardshipLeaseSummary {
+  readonly leaseId: string;
+  readonly acres: number;
+  readonly annualRentCents: number;
+  readonly noticeYearIndex?: number;
+  readonly renewalYearIndex?: number;
+}
 
 /** Structured stewardship report exchanged between stewardship callers. */
 export interface StewardshipReport {
@@ -14,6 +39,20 @@ export interface StewardshipReport {
   readonly reputationAverage: number;
   readonly navCents: number;
   readonly navDeltaCents: number;
+  /** Outstanding finance debt at the terminal clock, cents. */
+  readonly debtCents?: number;
+  /** Time-weighted deferred-upkeep debt points still open at the terminal clock. */
+  readonly deferredUpkeepPoints?: number;
+  /** Accrued deferred-upkeep debt cash value, cents. */
+  readonly deferredUpkeepDebtCents?: number;
+  /** Active lease agreements carried into the terminal clock. */
+  readonly activeLeases?: readonly StewardshipLeaseSummary[];
+  /** Certification applications with derived status at the terminal clock. */
+  readonly certifications?: readonly StewardshipCertificationSummary[];
+  /** Sum of stored inventory lot book values at the terminal clock, cents. */
+  readonly storedInventoryValueCents?: number;
+  /** Number of fields carrying a perennial block at the terminal clock. */
+  readonly perennialBlockCount?: number;
 }
 
 /** Averages a numeric field across all fields; returns 0 when there are none. */
@@ -59,19 +98,67 @@ export function buildStewardshipReport(input: {
     input.terminal,
     (field) => field.soil.organicMatterPct,
   );
+  const terminal = input.terminal;
+  const terminalUpkeepItems = terminal.upkeep?.items ?? [];
+  const deferredUpkeepPoints = upkeepTimeWeightedDebtPoints(
+    terminalUpkeepItems,
+    terminal.clock.day,
+    terminal.clock.yearIndex,
+  );
+  const certifications = (
+    terminal.extendedSystems?.certifications?.applications ?? []
+  ).map((application) => ({
+    applicationId: application.id,
+    certificationId: application.certificationId,
+    status: certificationStatusFromState(application, terminal.clock),
+    daysRemaining:
+      application.certifiedAt === undefined
+        ? null
+        : Math.max(
+            0,
+            certificationOrdinal(application.certifiedAt) -
+              certificationOrdinal(terminal.clock),
+          ),
+  }));
   return {
     horizonDays: input.horizonDays,
     soilOrganicMatterPct: terminalOrganicMatter,
     soilOrganicMatterDeltaPct:
       Math.round((terminalOrganicMatter - openingOrganicMatter) * 100) / 100,
-    compaction: fieldAverage(input.terminal, (field) => field.compaction ?? 0),
+    compaction: fieldAverage(terminal, (field) => field.compaction ?? 0),
     erosionLossKgHa: fieldAverage(
-      input.terminal,
+      terminal,
       (field) => field.erosionLossKgHa ?? 0,
     ),
-    welfareScore: farmWelfare(input.terminal).averageScore,
-    reputationAverage: reputationAverage(input.terminal),
+    welfareScore: farmWelfare(terminal).averageScore,
+    reputationAverage: reputationAverage(terminal),
     navCents: input.terminalNavCents,
     navDeltaCents: input.terminalNavCents - input.openingNavCents,
+    debtCents: terminal.finance.debtCents,
+    deferredUpkeepPoints,
+    deferredUpkeepDebtCents: Math.round(
+      (deferredUpkeepPoints * UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK) / 7,
+    ),
+    activeLeases: (terminal.leases?.agreements ?? [])
+      .filter((agreement) => !agreement.terminated)
+      .map((agreement) => ({
+        leaseId: agreement.leaseId,
+        acres: agreement.acres,
+        annualRentCents: agreement.annualRentCents,
+        ...(agreement.noticeYearIndex === undefined
+          ? {}
+          : { noticeYearIndex: agreement.noticeYearIndex }),
+        ...(agreement.renewalYearIndex === undefined
+          ? {}
+          : { renewalYearIndex: agreement.renewalYearIndex }),
+      })),
+    certifications,
+    storedInventoryValueCents: terminal.inventory.reduce(
+      (total, lot) => total + lot.valueCents,
+      0,
+    ),
+    perennialBlockCount: terminal.fields.filter(
+      (field) => field.perennialBlock !== undefined,
+    ).length,
   };
 }

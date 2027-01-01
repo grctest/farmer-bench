@@ -62,7 +62,12 @@ describe('v6 night scheduler regressions', () => {
     const state = baseState();
     const seeded: FarmState = {
       ...state,
-      fields: state.fields.map((field) => ({ ...field, trafficable: true })),
+      fields: state.fields.map(
+        ({ zones: _zones, zoneSoils: _zoneSoils, ...field }) => ({
+          ...field,
+          trafficable: true,
+        }),
+      ),
       workOrders: [activePlantOrder(state)],
     };
     const system = createSchedulerSystem({

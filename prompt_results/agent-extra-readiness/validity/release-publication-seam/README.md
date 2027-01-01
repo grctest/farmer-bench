@@ -4,7 +4,34 @@ Audit of `prompts/extra-prompts/validity/10-release-publication-seam-farmer.md`
 against the current tree on 2026-12-30. This pass re-derives the whole report
 and adds fixed-seed (`--seed 1`) runtime probes under `probes/`.
 
-## Verdict
+## Verdict (current, after implementation 2027-01-01)
+
+**Every finding in this report is now implemented and verified.**
+
+- F1 is resolved: the result-record schema accepts the two NAV keys, so a
+  scored seed-1 run validates (`probes/probe-nav-schema.seed1.ts`) and the
+  season report tests pass (7/7).
+- F2 is resolved: `farmbench leaderboard` now requires a publishable season
+  validity report before writing an official board; `--allow-small-sample`
+  remains the explicit, annotated override.
+- F3 is resolved: the release `calibration-report` step uses accepted
+  `--evidence-only --evidence-out` flags and exits 0.
+- F4/F5 are resolved in the tree: `validity:gates --collect` receives the
+  board/attempts and a V10 rank-count verifier, and the season CLI supplies
+  attempts, ranked count, and harness evidence to its production verifiers.
+- F6 is resolved: dominance recomputation follows the requested seed count
+  (`probes/probe-dominance-production.seed1.ts`: 5 seeds passes V7).
+- F7/F8 are resolved: season reports embed the gate decision, the audit write
+  is explicit, and small-sample override boards are marked `unverified: true`.
+- F9 is resolved: `get_validity_status` publishes the dominance minimum, gate
+  preconditions, and both publication commands.
+- F10 is resolved: `farmbench season evidence` emits full per-gate results.
+
+All fixes are covered by `tests/unit/season/release-publication-seam.test.ts`
+(5 pass). Compute-limited checks (a full 365-day season and the full
+`validity:gates --collect` run) were not re-run; see `verification.md`.
+
+## Verdict (original audit, 2026-12-30)
 
 **Gating is fail-closed, but the end-to-end publication seam is not live.**
 

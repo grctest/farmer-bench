@@ -2,6 +2,29 @@
 
 Static, source-first audit of `prompts/scenario-prompts/96-flower-zone-specialist-farmer.md`, re-derived from the current tree on 2026-12-29. No source, tests, catalogs, configuration or `lat.md/` were modified. No `bun test`, no full check chain, no live model provider and no fixed-seed public-dispatcher probe were run (no operator authorization for a probe).
 
+## Implementation status (post-remediation, 2026-12-31)
+
+**Verdict: functional for the per-zone flower technical loop.** Every finding FZ-01..FZ-15 is implemented and verified by targeted regression tests. The defining loop is unblocked: a zone `cut_flowers` harvest now mints a cooler-stamped bunch lot that can be partially held (`manage_storage action=hold_flowers quantity=...`) and sold through `sell_direct channel=florist_direct`; the flower heat-grade band consumes persisted `floweringHotDays`; hot-day counters reset; zoned harvests stamp cooler setpoints; budget cut counts include zone scope; repeat-cut parity has a persisted skip record and invariant; an unready zone at commit is reported and left retryable; zone reads expose the cut ledger; zone redefinition is guarded; plan `cropId` is persisted; zone telemetry and zoned heat alerts are live; crop acres, planter parity, NAV authority and post-harvest/zero-bunch guards are wired.
+
+Economic result remains **not established by a full seeded 365-day run** (no such run was authorized/executed); the technical path is now reachable without the previous cooler deadlock.
+
+| # | Stage | Post-remediation result |
+|---|---|---|
+| 1 | Orientation | **Functional** — zone reads expose `flowerCutting` cut counters, expected cuts, grades and bunch yield (FZ-08) |
+| 2 | Zone setup | **Functional** — redefinition guard preserves provenance and refuses active stands (FZ-09); plan `cropId` persists (FZ-11) |
+| 3 | Per-zone planting | **Functional** — cropping-acre guard wired (FZ-12); planter parity verified in commit (FZ-04) |
+| 4 | Per-zone cut counts | **Functional** — unready commit reports ZONE_NOT_MATURE and stays retryable (FZ-07); skip records persisted (FZ-06); zero-bunch mint refused (FZ-15) |
+| 5 | Units and quality | **Functional** — flower heat grade active (FZ-02), hot-day reset (FZ-03), zone telemetry/heat alerts live (FZ-10), post-harvest line guard (FZ-14) |
+| 6 | Lot ids and no bushel fallback | **Functional** — cooler-stamped zoned lots, positive-quantity mint, bunch-only post-harvest path |
+| 7 | Repeat-cut parity | **Functional** — persisted per-zone counters, parity invariant with skip record, reads exposed (FZ-06, FZ-08) |
+| 8 | Observation, durability, profit | **Functional** — partial hold/sale reachable (FZ-01), budget cut count correct (FZ-05), NAV via `detailedNavSync` (FZ-13) |
+
+Details and evidence are in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Pre-remediation audit snapshot (2026-12-29, preserved evidence)
+
+The sections below preserve the original static audit record. Their "partially functional"/"not functional" statuses describe the pre-remediation snapshot, not the current tree.
+
 ## Audit header (recorded on every stage matrix)
 
 | Field | Value |

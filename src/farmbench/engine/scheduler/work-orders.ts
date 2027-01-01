@@ -5,21 +5,22 @@ import { absoluteRunDay } from '../../core/calendar.ts';
 import { FarmBenchError } from '../../core/errors.ts';
 import { createId, nextSequenceNumber } from '../../core/ids.ts';
 import type { FertilizerProductId } from '../fertilizer.ts';
+import type { ManureApplicationMethod } from '../manure-application.ts';
 import type { OperationPlan } from '../physics.ts';
 import {
-  CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE,
-  CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY,
-  quoteCustomHireReplacement,
-  customHireWindowAvailable as shopCustomHireWindowAvailable,
-} from '../shop.ts';
-import {
+  clipMaskToPolygon,
   type FieldPolygon,
   type FieldPolygonPoint,
   rasterizePasses,
   rasterizePolygon,
   workedFraction,
 } from '../spatial/coverage.ts';
-import { createGridRef, DirtyChunks, type GridRef } from '../spatial/grid.ts';
+import {
+  createGridRef,
+  DirtyChunks,
+  type GridRef,
+  gridGeometryFor,
+} from '../spatial/grid.ts';
 import type {
   GrowthStageAtApplication,
   VerifyCheckKind,
@@ -106,6 +107,20 @@ export const WORK_ORDER_OPERATIONS = [
 /** Named work order operation variant used across work orders. */
 export type WorkOrderOperation = (typeof WORK_ORDER_OPERATIONS)[number];
 
+/**
+ * Vocabulary operations that cannot be executed as a generic machine work
+ * order. Each maps to the published tool that performs the work instead, so a
+ * caller gets an actionable refusal rather than a dead-end proposal.
+ */
+export const NON_EXECUTABLE_WORK_ORDER_OPERATIONS: Readonly<
+  Partial<Record<WorkOrderOperation, string>>
+> = {
+  store_grain: 'manage_storage',
+  draw_grain: 'manage_storage',
+  milking: 'manage_herd_work',
+  herd_work: 'manage_herd_work',
+};
+
 /** Cap on switch time a live order can accumulate before it is worked off. */
 export const MAX_SWITCH_HOURS_PENDING = 8;
 
@@ -150,6 +165,17 @@ export const WORK_ORDER_DOMAINS = [
 
 export type WorkOrderDomain = (typeof WORK_ORDER_DOMAINS)[number];
 
+/** True when the order is deliberately performed by hand with no machine. */
+export function isHandOnlyWorkOrder(order: {
+  readonly operation: string;
+  readonly configuredAttachmentId?: string;
+}): boolean {
+  return (
+    order.configuredAttachmentId?.toLowerCase() === 'hand' &&
+    (order.operation === 'weed' || order.operation === 'harvest')
+  );
+}
+
 // @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Named work order effect data variant used across work orders. */
 export type WorkOrderEffectData =
@@ -173,6 +199,23 @@ export type WorkOrderEffectData =
       readonly varietyGddTarget?: number;
       /** Foundation seams (02/09): lot identity, plate/meter, down-force, tender, physics. */
       readonly seedLotId?: string;
+      /**
+       * Snapshot of the planted seed lot taken at booking. Purpose: the seed
+       * lot is consumed by planting, so identity-preservation gates need the
+       * purity/trait/SKU evidence to survive past the inventory draw-down.
+       * Owner: planting work order; Sync: copied from the seed lot at booking.
+       */
+      readonly seedLotSnapshot?: {
+        readonly lotKey?: string;
+        readonly purity?: number;
+        readonly traitLicensed?: boolean;
+        readonly certified?: boolean;
+        readonly productId?: string;
+        readonly approvedSkuId?: string;
+        readonly stewardshipAuditPassed?: boolean;
+        readonly refugeAcres?: number;
+        readonly refugeTotalAcres?: number;
+      };
       /** Seed settlement is deferred until a queued planting is dispatched. */
       readonly seedSettlementRequired?: boolean;
       readonly seedInventoryRequired?: boolean;
@@ -185,7 +228,6 @@ export type WorkOrderEffectData =
       readonly downForcePsi?: number;
       readonly tenderCleanoutVerified?: boolean;
       readonly contractId?: string;
-      readonly finalPlantingOverride?: boolean;
       readonly implementWeightKg?: number;
       readonly tyrePressureKpa?: number;
       readonly trafficLaneId?: string;
@@ -254,6 +296,13 @@ export type WorkOrderEffectData =
       readonly tankMixIds?: readonly string[];
       readonly waterVolumeLPerAc?: number;
       readonly expiredStockOverride?: boolean;
+      /**
+       * Lot the booking actually drew expired stock from. Purpose: the
+       * override is consent to one expired lot, not a blanket flag, so the
+       * completion notice can name what was applied. Owner: the spray booking
+       * gate; Sync: absent unless an expired lot was on the shelf.
+       */
+      readonly expiredStockLotId?: string;
       /** Sprayer hygiene: spraying across an unclean product changeover at risk. */
       readonly uncleanOverride?: boolean;
       /** T10 spray ticket (all optional): map/buffer/stop-rule/rate-card/read-back. */
@@ -280,6 +329,11 @@ export type WorkOrderEffectData =
        * calendar spray; absent means no stage claim was booked.
        */
       readonly growthStageAtApplication?: string;
+      /** Booking-time label policy persisted so activation re-checks the same mode. */
+      readonly strict?: boolean;
+      readonly labelPolicy?: 'standard' | 'strict';
+      /** Idempotency marker: the zoned field settlement already ran for this order. */
+      readonly spraySettled?: boolean;
     }
   | {
       readonly kind: 'irrigate_field';
@@ -310,12 +364,20 @@ export type WorkOrderEffectData =
   | {
       readonly kind: 'terminate_crop';
       readonly trafficOverride?: boolean;
+      /**
+       * Cover-biomass residue fate: `returned` (default) leaves the residue on
+       * the surface; `removed` forfeits the nitrogen credit and weed-seedbank
+       * suppression. Owner: engine cover termination.
+       */
+      readonly residueFate?: 'returned' | 'removed';
     }
   | {
       readonly kind: 'haul_grain';
       readonly lotId: string;
       readonly bushels: number;
       readonly dest: string;
+      /** Truck trips for a multi-load haul; absent means one truckload. */
+      readonly truckLoads?: number;
       /** Foundation seam (09/10): CDL exemption distance. */
       readonly cdlExemptMiles?: number;
       readonly trafficOverride?: boolean;
@@ -331,12 +393,40 @@ export type WorkOrderEffectData =
       readonly trafficOverride?: boolean;
     }
   | {
+      readonly kind: 'manure_soil';
+      readonly speciesId: string;
+      readonly head: number;
+      readonly housing: 'confined' | 'range';
+      readonly storageDays: number;
+      readonly applicationMethod: ManureApplicationMethod;
+      readonly groundFrozen?: boolean;
+      readonly groundSaturated?: boolean;
+      readonly snowCoverCm?: number;
+      readonly distanceToWaterM?: number;
+      readonly distanceToWellM?: number;
+      readonly distanceToHouseM?: number;
+      readonly hoursToIncorporation?: number;
+      readonly workedFraction?: number;
+    }
+  | {
       readonly kind: 'repair_tile';
       readonly repairCostCents: number;
       /** Foundation seam (01/05/09): blowout repair tooling + parts. */
       readonly toolingId?: string;
       readonly partsStatus?: string;
       readonly trafficOverride?: boolean;
+    }
+  | {
+      /**
+       * Contractor tile-drainage installation. Purpose: the recorded hire
+       * order must not read as a tillage pass to consumers filtering
+       * `operation === 'till'` without checking the effect seam.
+       */
+      readonly kind: 'tile_install';
+      /** Booking that commissioned the install, when settled from one. */
+      readonly bookingId?: string;
+      /** Locked price paid per acre, carried for the asset basis. */
+      readonly ratePerAcreCents?: number;
     }
   | {
       readonly kind: 'winterise_irrigation';
@@ -375,6 +465,18 @@ export type WorkOrderEffectData =
       readonly attachmentKind?: string;
       /** Loader construct sub-task priced against the bound attachment. */
       readonly subTask?: 'grade' | 'dig' | 'lift' | 'carry';
+      readonly trafficOverride?: boolean;
+    }
+  | {
+      /**
+       * Repair job bound to one registered infrastructure asset. Purpose: the
+       * construct completion must restore the asset it names, and the asset id
+       * is the claim key the tool surface validates against. Owner: work-order
+       * domain; stamped from `start_work_order` args by the construct path.
+       */
+      readonly kind: 'construct_infrastructure';
+      readonly assetId: string;
+      readonly conditionGain?: number;
       readonly trafficOverride?: boolean;
     }
   | {
@@ -483,6 +585,13 @@ export interface WorkOrderState {
    */
   readonly lastMachineId?: string | null;
   /**
+   * Operator binding retained at completion, so behind-the-machine
+   * verification can grade the worker who actually did the work after
+   * `completeWorkOrder` releases `operatorId`. Written only by the completing
+   * transition.
+   */
+  readonly lastOperatorId?: string | null;
+  /**
    * Tractor/payloader power unit behind a mounted implement, stamped at
    * activation so the power unit stays the fuel-paying machine and the tick
    * charges one diesel burn.
@@ -573,6 +682,11 @@ export interface CreateWorkOrderInput {
   readonly zones?: readonly WorkOrderZone[];
   /** REALISM (work-order coverage): coverage cell size in metres (default 10). */
   readonly cellM?: number;
+  /**
+   * REALISM (work-order coverage): optional field-shape polygon that clips the
+   * progress mask. Supplying a complex polygon exposes the RLE run cap.
+   */
+  readonly coveragePolygon?: FieldPolygon;
   readonly persistCoverageDirtyChunks?: boolean;
 }
 
@@ -596,6 +710,26 @@ const ALLOWED: Readonly<Record<WorkOrderStatus, readonly WorkOrderStatus[]>> = {
   cancelled: [],
   failed: [],
 };
+
+/**
+ * Legal next statuses for an order in `status`, derived from the single
+ * `ALLOWED` transition table. Returned as a fresh array so callers cannot
+ * mutate the shared table.
+ */
+export function allowedWorkOrderTransitions(
+  status: WorkOrderStatus,
+): readonly WorkOrderStatus[] {
+  return [...ALLOWED[status]];
+}
+
+/** Authoritative terminal status set shared by observation, phase cleanup and helpers. */
+export const TERMINAL_WORK_ORDER_STATUSES: ReadonlySet<WorkOrderStatus> =
+  new Set(['complete', 'cancelled', 'failed']);
+
+/** True when an order has reached a terminal status and can never transition again. */
+export function isTerminalWorkOrderStatus(status: WorkOrderStatus): boolean {
+  return TERMINAL_WORK_ORDER_STATUSES.has(status);
+}
 
 // @lat: [[weather#Weather and climate#Field weather#Per-field weather and soil settlement#Tile drainage, soil water, and pollination]]
 /** Creates a proposed work order with the dispatch geometry frozen. */
@@ -637,7 +771,7 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
     operation: input.operation,
     fieldId: input.fieldId,
     acres: input.acres,
-    enterpriseId: input.enterpriseId ?? input.fieldId,
+    enterpriseId: input.enterpriseId ?? input.domain ?? 'crop',
     domain: input.domain ?? 'crop',
     ...(zones === undefined ? {} : { zones }),
     ...(resolvedZoneId === undefined ? {} : { zoneId: resolvedZoneId }),
@@ -651,6 +785,9 @@ export function createWorkOrder(input: CreateWorkOrderInput): WorkOrderState {
             cellM: input.cellM ?? 10,
             doneRuns: [],
             doneAcres: 0,
+            ...(input.coveragePolygon === undefined
+              ? {}
+              : { polygon: input.coveragePolygon }),
           },
         }),
     ...(zoneProgress === undefined ? {} : { zoneProgress }),
@@ -769,11 +906,15 @@ export function activateWorkOrder(
 ): WorkOrderState {
   assertTransition(order, 'active');
   if (order.machineId === null || order.operatorId === null) {
-    throw new TypeError('active work order requires a machine and operator');
+    throw new FarmBenchError(
+      'VALIDATION_ERROR',
+      'active work order requires a machine and operator',
+    );
   }
   const verdict = options?.capabilityVerdict;
   if (verdict !== undefined && !verdict.ok) {
-    throw new TypeError(
+    throw new FarmBenchError(
+      'VALIDATION_ERROR',
       `active work order failed capability gate: ${verdict.code}`,
     );
   }
@@ -881,7 +1022,10 @@ export function resumeWorkOrder(
     order.status !== 'paused_operator' &&
     order.status !== 'paused_zone_blocked'
   ) {
-    throw new TypeError(`cannot resume a ${order.status} work order`);
+    throw new FarmBenchError(
+      'VALIDATION_ERROR',
+      `cannot resume a ${order.status} work order`,
+    );
   }
   if (order.machineId === null) {
     throw new TypeError('cannot resume a work order without a machine');
@@ -945,6 +1089,13 @@ export const MAX_COVERAGE_COLS = Math.floor(
 /** Stable fallback note (asserted by tests via the advanceWorkOrder note callback). */
 export const WORK_ORDER_MASK_FALLBACK_NOTE =
   '[work-orders] mask cap exceeded; falling back to permille bands';
+/**
+ * Mask/acres quantization note. This is a pure sanity check on the synthetic
+ * mask rasterization (the mask area tracks acres within grid rounding); it is
+ * never a cap fallback and must not reuse `WORK_ORDER_MASK_FALLBACK_NOTE`.
+ */
+export const WORK_ORDER_MASK_QUANTIZATION_NOTE =
+  '[work-orders] coverage mask quantization drifted from worked acres';
 
 /** Emits the §C fallback note through the caller-supplied sink.
  *
@@ -957,6 +1108,23 @@ function noteMaskFallback(
   onNote: ((message: string) => void) | undefined,
 ): void {
   onNote?.(`${WORK_ORDER_MASK_FALLBACK_NOTE}: ${orderId} (${reason})`);
+}
+
+function noteMaskQuantization(
+  orderId: string,
+  reason: string,
+  onNote: ((message: string) => void) | undefined,
+): void {
+  onNote?.(`${WORK_ORDER_MASK_QUANTIZATION_NOTE}: ${orderId} (${reason})`);
+}
+
+/** Maximum permille band column count in a fallback run list. */
+function maxPermilleBand(runs: readonly CoverageRun[]): number {
+  let max = 0;
+  for (const run of runs) {
+    if (run.c1 > max) max = run.c1;
+  }
+  return max;
 }
 
 /**
@@ -1012,6 +1180,62 @@ export function coverageGridForOrder(
   const grid = createGridRef(order.fieldId, widthM, lengthM, cellM);
   if (grid.cells > WORK_ORDER_MASK_CELL_CAP) return null;
   return grid;
+}
+
+/**
+ * Scales the real field width/length to an order-sized geometry hint so a
+ * partial-acreage order keeps the field's aspect ratio while its mask area
+ * still matches `orderAcres` within grid rounding.
+ */
+export function coverageGeometryForOrder(
+  field: {
+    readonly widthM: number;
+    readonly lengthM: number;
+    readonly acres: number;
+  },
+  orderAcres: number,
+): { readonly widthM: number; readonly lengthM: number } | undefined {
+  if (
+    !Number.isFinite(field.widthM) ||
+    field.widthM <= 0 ||
+    !Number.isFinite(field.lengthM) ||
+    field.lengthM <= 0 ||
+    !Number.isFinite(field.acres) ||
+    field.acres <= 0 ||
+    !Number.isFinite(orderAcres) ||
+    orderAcres <= 0
+  ) {
+    return undefined;
+  }
+  const scale = Math.min(1, Math.sqrt(orderAcres / field.acres));
+  if (!Number.isFinite(scale) || scale <= 0) return undefined;
+  return {
+    widthM: field.widthM * scale,
+    lengthM: field.lengthM * scale,
+  };
+}
+
+/**
+ * Finest published coverage resolution (1/5/10 m) at or above `preferred`
+ * whose synthesized mask fits under `WORK_ORDER_MASK_CELL_CAP`.
+ *
+ * Work-order coverage follows the field's grid truth (1 m in `realism_v1`)
+ * when the order's cell mask fits the cap, coarsening only as far as needed
+ * so a mask renders as true runs instead of permille bands.
+ */
+export function defaultCoverageCellM(
+  acres: number,
+  preferred: 1 | 5 | 10 = 1,
+): 1 | 5 | 10 {
+  if (!Number.isFinite(acres) || acres <= 0) return preferred;
+  const areaSqM = acres * ACRES_TO_SQM;
+  const candidates: readonly (1 | 5 | 10)[] =
+    preferred === 1 ? [1, 5, 10] : preferred === 5 ? [5, 10] : [10];
+  for (const cellM of candidates) {
+    const side = Math.ceil(Math.sqrt(areaSqM) / cellM);
+    if (side * side <= WORK_ORDER_MASK_CELL_CAP) return cellM;
+  }
+  return candidates[candidates.length - 1] ?? 10;
 }
 
 /**
@@ -1088,7 +1312,7 @@ export function rasterizeOrderCoverage(
   return { mask, dirty };
 }
 
-export function zoneStepPolygon(
+function zoneStepPolygon(
   grid: GridRef,
   zones: readonly WorkOrderZone[],
   zoneProgress: Readonly<Record<string, number>>,
@@ -1194,7 +1418,10 @@ export function advanceWorkOrder(
   coverageOptions?: AdvanceCoverageOptions,
 ): WorkOrderState {
   if (order.status !== 'active') {
-    throw new TypeError(`cannot advance a ${order.status} work order`);
+    throw new FarmBenchError(
+      'VALIDATION_ERROR',
+      `cannot advance a ${order.status} work order`,
+    );
   }
   if (!Number.isFinite(hours) || hours < 0) {
     throw new RangeError('work order hours must be non-negative');
@@ -1286,10 +1513,21 @@ export function advanceWorkOrder(
   if (grid !== null) {
     let mask: Float32Array;
     let dirty: DirtyChunks;
-    if (usePolygon) {
-      polygon =
-        suppliedPolygon ??
-        zoneStepPolygon(grid, zones, zoneProgress, order.acres);
+    if (suppliedPolygon !== undefined) {
+      // A caller-supplied field polygon clips the progress mask so progress
+      // stays acres-driven while the polygon governs the field shape.
+      const rasterized = rasterizeOrderCoverage(
+        grid,
+        zones,
+        zoneProgress,
+        order.acres,
+      );
+      mask = rasterized.mask;
+      dirty = rasterized.dirty;
+      clipMaskToPolygon(grid, suppliedPolygon, mask);
+      polygon = suppliedPolygon;
+    } else if (usePolygon) {
+      polygon = zoneStepPolygon(grid, zones, zoneProgress, order.acres);
       mask = new Float32Array(grid.cells);
       dirty = new DirtyChunks(grid.chunks);
       rasterizePolygon(grid, polygon, mask, dirty);
@@ -1304,13 +1542,20 @@ export function advanceWorkOrder(
       dirty = rasterized.dirty;
     }
     if (persistDirty) persistedDirtyChunks = dirty.dirtyList();
-    // Sanity: mask-implied acres must track acres-exact progress within
-    // one cell of quantization; acres math stays authoritative either way.
+    // Sanity: mask-implied acres must track acres-exact progress within the
+    // grid's ceil-rounding error plus one cell; acres math stays authoritative
+    // either way. This is a quantization check, never a cap fallback.
     const impliedAcres = workedFraction(mask) * order.acres;
     const cellAcres = (grid.cellM * grid.cellM) / ACRES_TO_SQM;
-    const tolerance = Math.max(cellAcres * 4, order.acres * 0.01);
+    const gridAcres = grid.cols * grid.rows * cellAcres;
+    const roundingSlack = Math.max(0, gridAcres - order.acres) + cellAcres;
+    const tolerance = Math.max(
+      cellAcres * 4,
+      order.acres * 0.01,
+      roundingSlack,
+    );
     if (Math.abs(impliedAcres - doneAcres) > tolerance) {
-      noteMaskFallback(
+      noteMaskQuantization(
         order.id,
         `mask ${impliedAcres.toFixed(3)} acres disagrees with ${doneAcres.toFixed(3)} worked acres`,
         onNote,
@@ -1318,8 +1563,13 @@ export function advanceWorkOrder(
     }
     const encoded = encodeMaskRuns(grid, mask);
     if (encoded.length > WORK_ORDER_MASK_RUN_CAP) {
-      noteMaskFallback(order.id, `${encoded.length} runs over cap`, onNote);
-      doneRuns = permilleBandsForProgress(zones, zoneProgress);
+      const bands = permilleBandsForProgress(zones, zoneProgress);
+      noteMaskFallback(
+        order.id,
+        `run-cap ${WORK_ORDER_MASK_RUN_CAP} exceeded (${encoded.length} runs); permille bands max ${maxPermilleBand(bands)}`,
+        onNote,
+      );
+      doneRuns = bands;
       maskDetail = 'run-cap';
     } else {
       doneRuns = encoded;
@@ -1329,17 +1579,41 @@ export function advanceWorkOrder(
     const areaSqM = order.acres * ACRES_TO_SQM;
     const cellM = order.coverage.cellM;
     const cells =
-      cellM > 0 ? areaSqM / (cellM * cellM) : Number.POSITIVE_INFINITY;
+      cellM === 1 || cellM === 5 || cellM === 10
+        ? (() => {
+            const sideM = Math.sqrt(areaSqM);
+            const widthM =
+              useFieldGeometry && geometry !== undefined
+                ? geometry.widthM
+                : sideM;
+            const heightM =
+              useFieldGeometry && geometry !== undefined
+                ? geometry.lengthM
+                : sideM;
+            return gridGeometryFor(widthM, heightM, cellM).cells;
+          })()
+        : cellM > 0
+          ? areaSqM / (cellM * cellM)
+          : Number.POSITIVE_INFINITY;
+    const bands = permilleBandsForProgress(zones, zoneProgress);
     // Persisted orders may carry a legacy resolution; the advance path stays
     // tolerant but never falls back silently.
     if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
-      noteMaskFallback(order.id, `unsupported cellM ${cellM}`, onNote);
+      noteMaskFallback(
+        order.id,
+        `unsupported-resolution cellM ${cellM}; permille bands max ${maxPermilleBand(bands)}`,
+        onNote,
+      );
       maskDetail = 'unsupported-resolution';
     } else if (cells > WORK_ORDER_MASK_CELL_CAP) {
-      noteMaskFallback(order.id, `${Math.round(cells)} cells over cap`, onNote);
+      noteMaskFallback(
+        order.id,
+        `cell-cap ${WORK_ORDER_MASK_CELL_CAP} exceeded (${Math.round(cells)} cells); permille bands max ${maxPermilleBand(bands)}`,
+        onNote,
+      );
       maskDetail = 'cell-cap';
     }
-    doneRuns = permilleBandsForProgress(zones, zoneProgress);
+    doneRuns = bands;
   }
   const progressPct = Math.min(100, (doneAcres / order.acres) * 100);
   const remainingDistanceKm = order.totalDistanceKm * (1 - progressPct / 100);
@@ -1367,6 +1641,28 @@ export function advanceWorkOrder(
 
 /** Coverage grid columns (per-mille bands per zone row). */
 export const COVERAGE_GRID_COLS = 100;
+
+/**
+ * Share of the order's acres the persisted coverage mask worked (0..1).
+ * Derived from the run list and the coverage resolution so an observability
+ * read shows real per-cell coverage without shipping the full mask.
+ */
+export function coverageWorkedFraction(
+  order: WorkOrderState,
+): number | undefined {
+  const coverage = order.coverage;
+  if (coverage === undefined) return undefined;
+  if (!(coverage.cellM > 0) || !(order.acres > 0)) return undefined;
+  const totalCells =
+    (order.acres * ACRES_TO_SQM) / (coverage.cellM * coverage.cellM);
+  if (!(totalCells > 0)) return undefined;
+  if (coverage.doneRuns.length === 0) return 0;
+  let workedCells = 0;
+  for (const run of coverage.doneRuns) {
+    workedCells += Math.max(0, run.r1 - run.r0) * Math.max(0, run.c1 - run.c0);
+  }
+  return Math.max(0, Math.min(1, workedCells / totalCells));
+}
 
 /** Done acres: coverage truth when present, legacy pct-derived otherwise. */
 export function doneAcresOf(order: WorkOrderState): number {
@@ -1464,6 +1760,7 @@ export function workOrderCoverageNote(
   order: WorkOrderState,
 ): WorkOrderCoverageNote | undefined {
   if (order.coverage === undefined) return undefined;
+  if (order.coverage.maskDetail === undefined) return undefined;
   switch (order.coverage.maskDetail) {
     case 'full':
       return { mapState: 'full' };
@@ -1475,7 +1772,7 @@ export function workOrderCoverageNote(
       };
     case 'cell-cap':
       return {
-        mapState: 'unavailable',
+        mapState: 'simplified',
         reason: 'cell-cap',
         capValue: WORK_ORDER_MASK_CELL_CAP,
       };
@@ -1491,7 +1788,20 @@ export function workOrderCoverageNote(
 /** Enforces `0<=pct<=100`, `doneAcres<=orderAcres`, runs sorted + non-overlapping. */
 export function assertCoverageInvariants(order: WorkOrderState): void {
   if (order.coverage === undefined) return;
-  const { doneAcres, doneRuns } = order.coverage;
+  const { cellM, doneAcres, doneRuns, maskDetail } = order.coverage;
+  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
+    throw new RangeError('coverage cellM must be 1, 5 or 10');
+  }
+  if (
+    maskDetail !== undefined &&
+    maskDetail !== 'full' &&
+    maskDetail !== 'run-cap' &&
+    maskDetail !== 'cell-cap' &&
+    maskDetail !== 'unsupported-resolution' &&
+    maskDetail !== 'unavailable'
+  ) {
+    throw new RangeError('coverage maskDetail is invalid');
+  }
   if (
     !Number.isFinite(doneAcres) ||
     doneAcres < 0 ||
@@ -1564,15 +1874,44 @@ export function assertCoverageInvariants(order: WorkOrderState): void {
 
 /** Completes a fully progressed order and releases both bindings. */
 export function completeWorkOrder(order: WorkOrderState): WorkOrderState {
-  if (order.progressPct < 100) {
-    throw new TypeError('cannot complete a work order below 100%');
-  }
   if (order.status === 'complete') return order;
+  if (order.progressPct < 100) {
+    throw new FarmBenchError(
+      'VALIDATION_ERROR',
+      'cannot complete a work order below 100%',
+    );
+  }
   assertTransition(order, 'complete');
   return withReleasedBindings(order, {
     status: 'complete',
     lastMachineId: order.machineId,
+    lastOperatorId: order.operatorId,
   });
+}
+
+/**
+ * Completes a recorded-only service order in one call with no machine or
+ * operator binding. Walks the legal proposed → queued → active → complete
+ * edges so every status change still passes `assertTransition` and the
+ * completion contract (`completeWorkOrder`).
+ */
+export function completeRecordedWorkOrder(
+  order: WorkOrderState,
+  tick: number,
+): WorkOrderState {
+  const queued = queueWorkOrder(order, 'recorded_service');
+  assertTransition(queued, 'active');
+  const active: WorkOrderState = {
+    ...queued,
+    status: 'active',
+    startedTick: queued.startedTick ?? tick,
+    lastProgressTick: tick,
+    lastProgressHours: 0,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+  };
+  return completeWorkOrder({ ...active, progressPct: 100 });
 }
 
 function compareWorkOrderUrgency(
@@ -1639,22 +1978,49 @@ export function sortWorkOrders(
   return result;
 }
 
-const TERMINAL_ORDER_STATUSES: ReadonlySet<WorkOrderStatus> = new Set([
-  'complete',
-  'cancelled',
-  'failed',
-]);
-
 /**
  * Absolute zero-based run day of an order's due date, when dated.
  *
- * An unanchored due date is treated as belonging to crop year 0, which is the
- * legacy behaviour; the Night pass anchors `dueYearIndex` the first time the
- * order is observed overdue.
+ * An unanchored due date is treated as belonging to `fallbackYearIndex` (0 by
+ * default for legacy callers). Callers that know the current crop year pass it
+ * so an order created in year >= 1 without a stamped due year is not reported
+ * as years overdue before the Night pass anchors it.
  */
-export function absoluteDueDay(order: WorkOrderState): number | null {
-  if (order.dueDay === null) return null;
-  return absoluteRunDay(order.dueYearIndex ?? 0, order.dueDay);
+export function absoluteDueDay(
+  order: WorkOrderState,
+  fallbackYearIndex = 0,
+): number | null {
+  if (order.dueDay == null) return null;
+  return absoluteRunDay(order.dueYearIndex ?? fallbackYearIndex, order.dueDay);
+}
+
+/**
+ * Stamps the pre-year-index coordinate convention onto legacy persisted work
+ * orders.
+ *
+ * Orders saved before `pausedYearIndex` / `dueYearIndex` existed carry only a
+ * crop-year day. The pre-year-index convention is crop year 0, so filling the
+ * missing year index with 0 keeps their TTL / overdue aging on absolute run
+ * days instead of restarting at the boundary. Returns the same array reference
+ * when nothing changes.
+ */
+export function normaliseLegacyWorkOrderYears(
+  orders: readonly WorkOrderState[],
+): readonly WorkOrderState[] {
+  let changed = false;
+  const normalised = orders.map((order) => {
+    const pausedMissing =
+      order.pausedDay != null && order.pausedYearIndex == null;
+    const dueMissing = order.dueDay != null && order.dueYearIndex == null;
+    if (!pausedMissing && !dueMissing) return order;
+    changed = true;
+    return {
+      ...order,
+      ...(pausedMissing ? { pausedYearIndex: 0 } : {}),
+      ...(dueMissing ? { dueYearIndex: 0 } : {}),
+    };
+  });
+  return changed ? normalised : orders;
 }
 
 /** True when a dated order is past due and still unfinished. */
@@ -1666,13 +2032,13 @@ export function isOverdue(
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
   }
-  if (order.dueDay === null) return false;
+  if (order.dueDay == null) return false;
   const overdue =
     currentYearIndex === undefined
       ? currentDay > order.dueDay
       : absoluteRunDay(currentYearIndex, currentDay) >
-        (absoluteDueDay(order) as number);
-  return overdue && !TERMINAL_ORDER_STATUSES.has(order.status);
+        (absoluteDueDay(order, currentYearIndex) as number);
+  return overdue && !isTerminalWorkOrderStatus(order.status);
 }
 
 // @lat: [[scheduler#Work scheduling#Scheduling loop]]
@@ -1690,6 +2056,7 @@ export function preemptForHigherPriority(
   >,
   currentDay: number,
   currentYearIndex: number,
+  currentTick?: number,
 ): { readonly orders: WorkOrderState[]; readonly preemptedIds: string[] } {
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
@@ -1708,7 +2075,8 @@ export function preemptForHigherPriority(
       order.status !== 'active' ||
       !holdsResource ||
       order.priority >= incoming.priority ||
-      order.id === incoming.id
+      order.id === incoming.id ||
+      (currentTick !== undefined && isStarvationProtected(order, currentTick))
     ) {
       return order;
     }
@@ -1759,6 +2127,19 @@ export function longestWaitingQueued(
 export const STARVATION_WAIT_TICKS = 40;
 
 /**
+ * True once an order has waited at least `STARVATION_WAIT_TICKS`, which makes
+ * it the queue's fairness escape candidate. Preemption must not undo a
+ * starvation promotion in the same dispatch pass, so a protected holder keeps
+ * its active slot instead of being pushed straight back to the queue.
+ */
+export function isStarvationProtected(
+  order: WorkOrderState,
+  currentTick: number,
+): boolean {
+  return queueWaitTicks(order, currentTick) >= STARVATION_WAIT_TICKS;
+}
+
+/**
  * Selects the next queued order for live dispatch.
  *
  * Strict priority wins until a queued order has waited `STARVATION_WAIT_TICKS`,
@@ -1772,10 +2153,7 @@ export function selectNextQueuedOrder(
   const queued = orders.filter((order) => order.status === 'queued');
   if (queued.length === 0) return null;
   const oldest = longestWaitingQueued(queued, currentTick);
-  if (
-    oldest !== null &&
-    queueWaitTicks(oldest, currentTick) >= STARVATION_WAIT_TICKS
-  ) {
+  if (oldest !== null && isStarvationProtected(oldest, currentTick)) {
     return oldest;
   }
   const head = sortWorkOrders(queued)[0];
@@ -1866,80 +2244,4 @@ function assertTransition(order: WorkOrderState, next: WorkOrderStatus): void {
       `invalid work order transition: ${order.status} -> ${next}`,
     );
   }
-}
-
-/* Custom-hire replacement window (shop + work-orders seam): paid cover while
- * the owned machine is out of service. Completes recorded-only at the real
- * quoted cost (fee/timing from the shop quote); no lots or inventory are minted.
- */
-
-/** Per-acre custom-hire window pass-through (integer cents, provisional). */
-export const CUSTOM_HIRE_WINDOW_CENTS_PER_ACRE = 900;
-/** Cap on acres covered by one recorded-only replacement window. */
-export const CUSTOM_HIRE_WINDOW_MAX_ACRES = 640;
-
-/** Recorded-only window completion exchanged with shop callers. */
-export interface CustomHireWindowCompletion {
-  readonly costCents: number;
-  readonly acres: number;
-  readonly coverDays: number;
-  readonly recordedOnly: true;
-  readonly mintsLots: false;
-  readonly mintsInventory: false;
-}
-
-// @lat: [[machinery-labor#Machinery, labor, and stores#Machinery wear]]
-/**
- * Prices a recorded-only replacement window at real cost: integer cents
- * from acres and the per-acre rate plus cover days at the shop per-day fee.
- * Pure — posts nothing and mints no lots or inventory.
- */
-export function customHireWindowCostCents(input: {
-  readonly acres: number;
-  readonly coverDays: number;
-  readonly rateCentsPerAcre?: number;
-  readonly feeCentsPerDay?: number;
-}): CustomHireWindowCompletion {
-  const quote = quoteCustomHireReplacement({
-    acres: input.acres,
-    downtimeDays: input.coverDays,
-    poolCrewDays: 0,
-    bookedCrewDays: 0,
-    clock: { yearIndex: 0, day: 1, phase: 'morning', ticks: 0 },
-  });
-  const acres =
-    Number.isFinite(input.acres) && input.acres > 0
-      ? Math.min(CUSTOM_HIRE_WINDOW_MAX_ACRES, input.acres)
-      : 0;
-  const coverDays = quote.coverDays;
-  const rate =
-    Number.isSafeInteger(input.rateCentsPerAcre) &&
-    (input.rateCentsPerAcre as number) >= 0
-      ? (input.rateCentsPerAcre as number)
-      : CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE;
-  const fee =
-    Number.isSafeInteger(input.feeCentsPerDay) &&
-    (input.feeCentsPerDay as number) >= 0
-      ? (input.feeCentsPerDay as number)
-      : CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY;
-  const defaultCostCents =
-    coverDays * CUSTOM_HIRE_REPLACEMENT_FEE_CENTS_PER_DAY +
-    Math.round(acres * CUSTOM_HIRE_REPLACEMENT_CENTS_PER_ACRE);
-  const requestedCostCents = coverDays * fee + Math.round(acres * rate);
-  return {
-    costCents: quote.feeCents - defaultCostCents + requestedCostCents,
-    acres,
-    coverDays,
-    recordedOnly: true,
-    mintsLots: false,
-    mintsInventory: false,
-  };
-}
-
-export function customHireWindowAvailable(input: {
-  readonly poolCrewDays: number;
-  readonly bookedCrewDays: number;
-  readonly requestedCrewDays?: number;
-}): { readonly available: boolean; readonly freeCrewDays: number } {
-  return shopCustomHireWindowAvailable(input);
 }

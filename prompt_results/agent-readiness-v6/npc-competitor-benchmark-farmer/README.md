@@ -6,7 +6,33 @@ no runtime dispatcher probe was authorised or executed, so no claim below says
 that a public tool call succeeded at runtime. Source-derived arithmetic is used
 only to prove bounds and contradictions.
 
-## Verdict
+## Current verdict (2026-12-31)
+
+**Implemented and verified.**
+
+All findings in this report are closed against the current tree (NPC-01, NPC-03,
+NPC-04, NPC-05 implemented; NPC-02 re-verified). Verification used targeted
+`bun test` files and `bunx biome check` on touched files; see
+[verification.md](verification.md) and the implementation status in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+- **NPC-01 (High):** the immediate `hire_contractor` path now applies the
+  published NPC contractor share through `bookContractor`, publishes the same
+  `remainingCapacityPct` as `get_contractor_market` on refusal, and
+  `shareArenaCapacity` delegates to the single `npcContractorSharePct`
+  authority.
+- **NPC-03 (Medium):** competitor `standing` advances daily from the bounded
+  return in both the engine tick and the runner preview, staying inside 0..100.
+- **NPC-04 (Low):** NPC supply pressure is consumed by the Night market pass
+  (`createMarketSystem` → `stepMarketPrices`), so the settled close moves while
+  `clearSharedMarket` remains an explicit read-only `projection: true`.
+- **NPC-05 (Low):** `relativeNavEvidence` is emitted on completed attempt
+  manifests as neighbour context (`AttemptManifest.relativeNav`) and never
+  enters the official leaderboard.
+- **NPC-02 (Low):** re-verified resolved — buyer ranking, matrix, delivery gate
+  and unified queue all include NPC elevator occupancy.
+
+## Pre-remediation audit verdict (2026-12-28 snapshot)
 
 **Partially functional.**
 
@@ -62,7 +88,17 @@ Evidence classes used in this report:
 - [04-choice.md](04-choice.md)
 - [05-reporting.md](05-reporting.md)
 
-## Findings at a glance
+## Findings at a glance (current, 2026-12-31)
+
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| NPC-01 (F109-01) | High | NPC contractor share is enforced on the immediate booking path and published consistently | Implemented and verified |
+| NPC-02 | Low | Buyer offers/matrix/settlement include NPC elevator occupancy | Resolved (re-verified) |
+| NPC-03 | Medium | Competitor `standing` advances daily as a bounded live race | Implemented and verified |
+| NPC-04 | Low | Shared-market NPC supply pressure settles the Night market close; clearing readout stays a projection | Implemented and verified |
+| NPC-05 | Low | `relativeNavEvidence` is emitted on completed attempt manifests beside the official board | Implemented and verified |
+
+### Pre-remediation findings snapshot (2026-12-28)
 
 | ID | Severity | Summary | Status |
 |---|---|---|---|

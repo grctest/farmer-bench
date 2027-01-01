@@ -14,8 +14,15 @@ through the public tool surface and the 365-day season?**
 
 ## Verdict
 
-**Partial — trimming is live and observable, but it is not lossless for
-decision-critical content on a realistic window.**
+**Resolved — all findings F1–F10 are implemented and verified (post-fix
+update 2026-12-31).** The original audit verdict was **Partial**. This README
+keeps the original audit evidence below intact; every finding now ends in
+"Implemented and verified" in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+Original audit verdict (2026-12-29): **Partial — trimming is live and
+observable, but it is not lossless for decision-critical content on a
+realistic window.**
 
 What works:
 
@@ -43,7 +50,8 @@ What works:
   `activate_work_order`, `pay_estimated_tax` etc. stay in the 200-name slice
   even when the alert/notice that named them was trimmed (`probe-06`).
 
-What is broken or missing for an agent:
+What was broken or missing for an agent at audit time (all now fixed and
+covered by regression tests matching F1–F10):
 
 - **The discovered window is unusable with a real model listing.** The native
   tool schema payload is 1,816,083 chars (520 tools), which exceeds every

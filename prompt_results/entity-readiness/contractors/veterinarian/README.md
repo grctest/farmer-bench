@@ -12,20 +12,26 @@ Audit of the hireable Veterinarian specialist described by
 
 ## Verdict
 
-**Partially functional** — the vet consultation and procedure surface exists
-and is wired end to end in source, with real ledger, state and invariant paths.
-Two vet guard paths return unregistered result codes that the dispatcher
-converts into harness faults; several medium/low gaps remain in next-tool
-routing, herd-disease observability, duplicate vet-visit pricing and docs.
+**Functional** — every finding from the original 2026-12-28 audit (`VETR-01`
+through `VETR-08`) is now implemented and verified. The vet consultation and
+procedure surface is wired end to end, all guard-path result codes are
+registered domain rejections, health replies route each suggestion to its real
+next tool, `get_herd_status` publishes disease/quarantine, the routine care
+task is documented distinctly from the scripted vet procedure, the `cosynch`
+alias resolves, and the standing fee scaling and script fee are documented.
 
-- **Technical support:** Partially functional. Consultation booking, 2-day reply
+- **Technical support:** Fully functional. Consultation booking, 2-day reply
   scheduling, `consult.reliability` resolution, `call_vet`, `issue_vet_script`,
   `pregnancy_check`, `assist_birth`, `euthanize_livestock`, routine procedures,
   preventive diagnostics, sync/ET and reputation/ledger wiring all resolve in
-  source. Guard-path faults (`VETR-01`, `VETR-02`) and medium gaps remain.
+  source, and the previously failing guard/routing/observability paths are
+  covered by regression tests.
 - **Economic result:** Not probed. Source-derived fees are reconciled in
   `13-profit-invariants-repeatability.md`; no claim of entity profitability is
   made from a source-only audit or from one seed.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the
+per-finding implementation status and verification evidence.
 
 ## Findings summary
 
@@ -69,6 +75,8 @@ routing, herd-disease observability, duplicate vet-visit pricing and docs.
   `replyState: 'ready'` advice alerts for every specialist, and
   `cancelConsultation` posts a `CONSULTATION_CANCELLED` notice plus a `losses`
   debit when the fee is forfeited (see `07-cancellation-failures.md`).
-- One committed entity test still asserts the old zero-alert post-reply
-  behavior; see the source/test note in `verification.md`.
-- No runtime probe, test run, or full check chain was executed.
+- The committed entity test that previously asserted the old zero-alert
+  post-reply behavior was updated to assert the current `replyState: 'ready'`
+  alert contract (see `verification.md`).
+- All 8 findings were implemented and verified by targeted tests on
+  2026-12-31; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status).

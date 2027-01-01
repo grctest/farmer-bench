@@ -196,3 +196,36 @@ value under the smallest seeded farm.
 - The prevented-planting indemnity is booked to `other_income` and adds to the event's shared
   `disaster_recovery` marker, but the 12,000 c/acre `DISASTER_AID_MAX_RATE_CENTS` ceiling is not
   enforced on the PP claim itself (only consumed by the later crop-loss/disaster-aid room check).
+
+---
+
+## Implementation status — 2026-12-31
+
+All ten findings and both extra stage observations are now enforced in the current tree.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | **Implemented and verified** | `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` now pushes `policy.premiumCents` directly; `lat.md/enterprise-economics.md`, `lat.md/finance-night.md` corrected | `tests/unit/engine/prevented-planting-authority.test.ts` "annual obligations wall reports the billed producer premium"; probes show wall `25700` = billed `25700` |
+| F2 | Medium | **Implemented and verified** | `src/farmbench/engine/finance/insurance-night.ts#insuranceSettlementNight` skips the `INSURANCE_FRAUD` zero-planted branch when `preventedPlantingEncumbranceAcresForCrop > 0` and still settles at 0; only excess-acres fraud remains | test "a lawful prevented-planting year does not trip the year-end fraud audit"; `probe-fixed-flow.seed5` year-end `fraudNotices: 0`, `settledYear: 0` |
+| F3 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/insurance.ts#insuranceToolEntries` (`claim_prevented_planting`) refuses caller-armed events (`event.id.includes('-armed-')`) with `UNLINKED_EVENT` / `armed_event_is_not_a_rolled_peril`; `lat.md/scheduler.md` updated | test "a caller-armed catalog event cannot support a prevented-planting claim"; original probe now returns `UNLINKED_EVENT` |
+| F4 | Low-Medium | **Implemented and verified** | `ScheduledItemState` (record-state.ts) gained optional `policyId`/`eventId`; `claim_prevented_planting` sets them; `settleDuePreventedPlanting` resolves identity from the item fields → `preventedPlantingClaimIdentityFor` → `preventedPlantingDedupeKeyParts` (hyphen-safe) before recomputing indemnity | `tests/unit/engine/enh-prevented-planting.test.ts` "recomputes a tampered scheduled indemnity for hyphenated policy ids" (`POL-1` vs `POL1` parity) |
+| F5 | Low | **Implemented and verified** | `src/farmbench/tools/registry/insurance.ts#enroll_insurance` calls `aphYieldFromHistory` for any non-empty history with `replacementYield: profile.aphBuPerAcre`; records `aphHistoryYears` | test "short APH histories route through the backfill helper" (3-year history no longer jumps to 205) |
+| F6 | Low | **Implemented and verified** | `src/farmbench/engine/compliance-system.ts#COMPLIANCE_FILING_REQUIREMENTS` gives `prevented_planting_notice` `dueDaysAfterApplication: 3`; `claim_prevented_planting` writes the `applied:prevented_planting_notice:<day>` marker and returns `noticeDueDay`; `file_report` clears it | test "the prevented-planting notice is a live, fileable compliance obligation" (due day 44, files OK); `probe-fixed-flow.seed5` `noticeDueDay 22` |
+| F7 | Low | **Implemented and verified** | `src/farmbench/engine/insurance.ts#insurancePremium` documented as a published-rate compatibility helper with no live caller; `lat.md/enterprise-economics.md` names `rmaInsurancePremiumCents` as the live authority | `rg` shows zero internal callers; doc/source agree |
+| F8 | Low | **Implemented and verified** | `src/farmbench/engine/insurance-engine.ts#PREVENTED_PLANTING_EVENT_IDS` extended with `severe_drought`, `blizzard`, `storm`, `derecho`, `wind`, `wildfire_smoke`, `heat_dome` | test "the severest weather hazards are claimable" |
+| F9 | Low | **Implemented and verified** | `claim_prevented_planting` event window now `clock.ticks < candidate.expiresAtTick`, matching `isEventActive` | test "claim window is exclusive on the expiry tick like isEventActive" |
+| F10 | Low | **Implemented and verified** | `tests/unit/engine/enh-prevented-planting.test.ts` defaults lowered to the seeded farm acreage; suite green | `bun test tests/unit/engine/enh-prevented-planting.test.ts` → 10 pass / 0 fail |
+| Stage-1.4 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observe.ts` publishes `finalPlantingRunDay` alongside `finalPlantingDay` in `get_insurance_status` (`policies[]` and `coverageBasis.policies[]`) | original probe `statusAfter.coverageBasisPolicies[0].finalPlantingRunDay = 92` |
+| Stage-2.3 | Low | **Implemented and verified** | `harvestYieldsBefore` accepts an optional `maxYieldBuPerAcre` cap; `enroll_insurance` passes the crop's catalog `yield_ceiling.quantity` so one outlier season cannot inflate APH | test "an outlier harvest year cannot push APH above the catalog yield ceiling" (`aph ≤ 220`) |
+
+### Notes on the original observations
+
+- Stage-5.2 (the `INSURANCE_FRAUD` notice was not appealable): the only reachable case was the
+  false zero-planted fraud on a lawful prevented-planting year, which F2 removes. A genuine
+  zero-planted policy with no prevented-planting encumbrance remains an audit finding, not a claim
+  denial.
+- The original probes under `probes/` are retained as audit evidence. Re-running them now shows
+  the F3 enforcement (caller-armed claim → `UNLINKED_EVENT`); `probes/probe-fixed-flow.seed5.ts`
+  (+ `.out`) is the fresh end-to-end evidence using a naturally rolled seed-5 drought.
+- The Info note about the shared recovery ceiling is superseded by later tree changes: the PP claim
+  now participates in the `disaster_recovery` shared cap.

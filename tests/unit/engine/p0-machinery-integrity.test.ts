@@ -22,13 +22,13 @@ import {
   resaleValueAtCondition,
   USED_MACHINE_SALE_HAIRCUT_PCT,
 } from '../../../src/farmbench/engine/machinery.ts';
-import { appraisalResaleCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   cleanSprayer,
   hygieneFor,
   recordSprayResidue,
   registerSprayer,
 } from '../../../src/farmbench/engine/sprayer-hygiene.ts';
+import { appraisalResaleCents } from '../../../src/farmbench/engine/transaction-friction.ts';
 import {
   createSession,
   invokeTool,
@@ -250,7 +250,12 @@ describe('P0 machinery integrity', () => {
     const machine = session.run.state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing opening machine');
     const youngQuote = machineSaleQuoteCents(machine);
-    const aged = { ...machine, engineHours: 5000 };
+    const aged = {
+      ...machine,
+      engineHours: 5000,
+      acquisitionYearIndex: session.run.state.clock.yearIndex - 5,
+      acquisitionDay: session.run.state.clock.day,
+    };
     const oldQuote = machineSaleQuoteCents(aged);
     expect(machineAgeYears(aged.engineHours)).toBeGreaterThan(
       machineAgeYears(machine.engineHours),
@@ -419,11 +424,11 @@ describe('P0 machinery integrity', () => {
     expect(repaired.code).toBe('OK');
     const data = repaired.data as {
       costCents: number;
-      publishedQuoteCents: number;
+      auditFullConditionQuoteCents: number;
       valueGainCents: number;
       netNavCents: number;
     };
-    expect(data.publishedQuoteCents).toBe(
+    expect(data.auditFullConditionQuoteCents).toBe(
       repairQuoteCents(fullConditionValueCents(machine), 20, false),
     );
     expect(data.costCents).toBe(dealerRepairQuoteCents(machine, 20, false));

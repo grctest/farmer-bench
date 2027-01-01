@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { applyFieldOperationCompletion } from '../src/farmbench/engine/crop-operations.ts';
+import { refinedRotationQualityFactor } from '../src/farmbench/engine/crop-quality.ts';
 import { applyZoneDECommit } from '../src/farmbench/engine/crop-zone-commit.ts';
 import {
   plantingRotationQuality,
@@ -126,7 +127,7 @@ describe('zone history consumption', () => {
 });
 
 describe('legume predecessor quality credit', () => {
-  test('an eligible successor after a legume gains the absolute 2% credit', () => {
+  test('an eligible successor after a legume gains the 2% credit once in refined quality', () => {
     const history = [
       { cropId: 'corn', yearIndex: 0 },
       { cropId: 'soybean', yearIndex: 1 },
@@ -140,7 +141,16 @@ describe('legume predecessor quality credit', () => {
       ...fieldFixture(),
       fieldHistory: history,
     } as FarmState['fields'][number];
-    expect(plantingRotationQuality(field, 'corn', 2)).toBeCloseTo(base * 1.02);
+    // plantingRotationQuality owns only the acceptance factor; the legume
+    // credit lives in refinedRotationQualityFactor and is never doubled.
+    expect(plantingRotationQuality(field, 'corn', 2)).toBeCloseTo(base);
+    const nonLegumePredecessor = [
+      { cropId: 'corn', yearIndex: 0 },
+      { cropId: 'barley', yearIndex: 1 },
+    ];
+    expect(refinedRotationQualityFactor(history, 'corn')).toBeGreaterThan(
+      refinedRotationQualityFactor(nonLegumePredecessor, 'corn'),
+    );
   });
 
   test('ineligible and non-legume predecessors keep the uncredited factor', () => {
@@ -153,6 +163,7 @@ describe('legume predecessor quality credit', () => {
       fieldHistory: history,
     } as FarmState['fields'][number];
     expect(plantingRotationQuality(field, 'canola', 2)).toBe(1);
+    expect(refinedRotationQualityFactor(history, 'canola')).toBe(1);
     const nonLegume = {
       ...fieldFixture(),
       fieldHistory: [{ cropId: 'corn', yearIndex: 1 }],

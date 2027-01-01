@@ -180,3 +180,127 @@ Verified resolved in current source (do not re-report as open):
 3. FP-04 (align observation and scored opening NAV — Low)
 4. FP-02 (wire or explicitly document the advisory basis — Low)
 5. FP-05 (document the leverage-free model limit — Low)
+
+## Implementation status (2026-12-31)
+
+Re-verified against the current tree after implementation. Every open finding
+below ends in **Implemented and verified**; no finding is blocked. The original
+audit evidence above is retained unchanged.
+
+### FP-01 — Medium — Published NPC return band is never disclosed to the agent
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` now
+    publishes `navReturnBandBps` (already present in the tree) and
+    `marketReturnBandBps` (`NPC_MARKET_RETURN_BAND_BPS = 50`) beside the rows;
+    both are `null` when `state.competitors` is absent. Imported
+    `NPC_MARKET_RETURN_BAND_BPS`; the tool description now states the clearing
+    is a projection whose pressure settles in the market pass.
+  - Band constants and the provisional register entry were already defined in
+    `src/farmbench/engine/competitor-arena.ts` and
+    `src/farmbench/catalog/provisional.ts`; they are now read on the live tool
+    path and cross-checked by the regression test.
+- **Tests / evidence:** `tests/unit/entity-readiness/npc-prairie-readiness.test.ts`
+  → "FP-01 published bands are disclosed beside the competitor rows" asserts
+  `navReturnBandBps = { min: -5000, max: 35000 }`, `marketReturnBandBps = 50`,
+  both `null` without an arena, and the provisional register entry value
+  `-5000 to 35000 bps/year`. Pass.
+- **Intentional behavior change:** additive response fields on `get_competitors`.
+
+### FP-02 — Low — Shared-market basis is an advisory projection, not a settlement effect
+
+- **Status:** Implemented and verified (settlement-effective path already in
+  the tree; documentation/description completed).
+- **Files / symbols changed:**
+  - `src/farmbench/engine/market-system.ts#createMarketSystem` already feeds
+    `npcMarketPressureBpsByCrop(source.competitors)` into
+    `stepMarketPrices` on the Night pass, so the settled close moves with NPC
+    supply; `clearSharedMarket` keeps `projection: true` as the readout beside
+    the settled price.
+  - `lat.md/events-markets.md` (`Supply shocks and competitors`) and
+    `lat.md/scoring.md` now document the settled NPC market pressure and the
+    clearing projection.
+  - `get_competitors` description now names the projection explicitly.
+- **Tests / evidence:** `npc-prairie-readiness.test.ts` → "FP-02 NPC supply
+  pressure settles in the market pass" runs `createMarketSystem` on the same
+  day with and without the seeded arena: the corn close is lower with the
+  arena, `sharedMarketClearing.projection === true`,
+  `npcMarketPressureBps < 0`, and `0` without an arena. Pass.
+- **Intentional behavior change:** none beyond the description/documentation
+  clarity; the projection flag is preserved.
+
+### FP-03 — Low — Per-owner elevator share uses an uncapped denominator
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/competitor-arena.ts#competitorArenaSummary` now
+    derives owner rows from the capped slot projection, publishes
+    `slotSharePct` (same value as the legacy `sharePct`, now defined against
+    the capped pool) and `declaredSharePct` (against the uncapped declared
+    units), and publishes both `elevatorBookedUnitsPerDay` (first slot, what
+    the owner rows sum to) and `elevatorBookedUnitsWindow` (seven-slot total);
+    `elevatorBookedUnits` remains as the window alias. Added the private helper
+    `competitorArenaDeclaredUnits`.
+- **Tests / evidence:** `npc-prairie-readiness.test.ts` → "FP-03 per-owner
+  elevator shares reconcile to the capped pool": owner units sum to
+  `slot.bookedUnits` (4,000 on day 1), shares sum to 100% within 0.02,
+  `slotSharePct === sharePct`, `npc-prairie` `declaredSharePct = 45.83`
+  (2,750/6,000), single-competitor catalog reports a 100% slot share, and
+  `competitorArenaSummary(undefined)` has no owner rows. Pass.
+- **Intentional behavior change:** `bookedUnitsByOwner[].sharePct` now means
+  the share of the capped slot pool (was the uncapped declaration share in the
+  audit snapshot). The reported day-1 `npc-prairie` slot share is 47.95% under
+  the daily occupancy model (not the snapshot's static 68.75%), and
+  `declaredSharePct` records the 45.83% declared share.
+
+### FP-04 — Low — `navFor` and `scoreFarmRun` disagree on opening occupancy adjustment
+
+- **Status:** Implemented and verified using the report's documented-distinction
+  option.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/state/nav.ts#NavValue` gains
+    `occupancyAdjusted: boolean`; `navFor` sets it from the applied
+    `npcCapacityAdjustmentCents` and its `navSnapshot` doc explains the
+    live-mark vs run-open-score distinction.
+  - `lat.md/scoring.md` documents that the live mark is labelled and
+    occupancy-adjusted while the scored opening basis stays unadjusted.
+  - `tests/unit/engine/enh-nav-authority.test.ts` updated its stale
+    `navFor === computeNav` expectation to the canonical occupancy-adjusted
+    breakdown (and asserts the label).
+- **Tests / evidence:** `npc-prairie-readiness.test.ts` → "FP-04 live NAV
+  labels the occupancy-adjusted mark": `navFor(...).occupancyAdjusted === true`,
+  `navFor(...).cents === computeNav + npcCapacityNavAdjustmentCents`,
+  `scoreFarmRun(state,state).opening.total === raw computeNav`,
+  `terminalBases.holding.total === navFor(...).cents`, and with no arena
+  `occupancyAdjusted === false` with equal totals. Pass. Also
+  `enh-nav-authority.test.ts` targeted test passes.
+- **Intentional behavior change:** live NAV surfaces keep the pooled-occupancy
+  deduction (consistent with `get_nav_breakdown` and `relativeNavRanking`) and
+  now label it; the scored opening mark stays unadjusted.
+
+### FP-05 — Low — Competitor state carries no debt component
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/competitor-arena.ts` already carried
+    `COMPETITOR_OPENING_DEBT_PCT` and `competitorOpeningEconomics().debtCents`
+    (aggressive 40% of NAV), persisted on `NpcCompetitorState.debtCents` and
+    exposed by `get_competitors` through `publicCompetitorRows`.
+  - `lat.md/events-markets.md` now records the leverage-free opening-debt model
+    (15/25/40% by behaviour, no interest model).
+- **Tests / evidence:** `npc-prairie-readiness.test.ts` → "FP-05 opening
+  economics carries seeded debt" asserts the deterministic 40% opening debt and
+  that the `npc-prairie` tool row exposes the same `debtCents`. Pass.
+- **Intentional behavior change:** none (documentation + verification of the
+  existing implementation).
+
+### Already-resolved findings re-verified
+
+- `tests/unit/engine/enh-competitor-arena-authority.test.ts` passes (15 tests):
+  deterministic opening, idempotent advance, runner/engine parity, relative
+  NAV, shared-market arena supply, copy-safety.
+- `tests/unit/entity-readiness/npc-orchard-readiness.test.ts` passes (9 tests):
+  settlement-effective market pressure, one contractor authority, relative NAV
+  occupancy, per-owner slot reconciliation, non-elevator mirror guard, catalog
+  identity, band/provenance, seeded debt, per-basis occupancy adjustment.

@@ -52,3 +52,11 @@ and aeration, and that spoilage reaches the sale price.
 **Not effective for dry beans** (source-verified): the storage-consequence loop is
 bypassed by the lb/grain handling-class mismatch (F-01, Critical). The drying branch
 (35 °C ceiling) and the wet-holding clock are wired and observable. No runtime probe.
+
+## Post-implementation addendum (2027-01-01)
+
+F-01 is fixed: `isGrainWeightLot` / `grainWeightLbPerBushel` (60 lb/bu for dry bean) now
+route dry-bean `lb` lots through the Night shrink, heating, mixing and grade-aging
+pipeline, and `ageStoredGrainGradesNight` ages them on the storage-days ladder.
+Verdict: **Fully functional**. Evidence: `DB-01` and `DB-14` in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts`.

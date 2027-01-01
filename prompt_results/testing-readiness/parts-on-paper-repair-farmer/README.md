@@ -5,12 +5,23 @@ Re-derived from the current tree on 2026-12-29 with documentation and source rev
 
 ## Verdict
 
-**Conditional pass** — the two positive checks the test is built around hold: a repair cannot be opened on ordered-but-not-delivered parts, and repair quotes are anchored to the stable `fullConditionValueCents` basis so a low book value cannot compound NAV. Two of the five required guards do not hold in the running system: `dueWindowOpen` has no consumer (out-of-window preventive deferral is accepted and accrues immediately), and `assetDebtHaircutPct` is only published, never applied to asset value/NAV. A repeated open also returns an unregistered result code that the dispatcher surfaces as `HARNESS_ERROR`.
+**Pass (post-fix, 2026-12-31)** — all five prompt requirements now hold in the running system. The original audit's two positive checks still hold (a repair cannot be opened on ordered-but-not-delivered parts, and repair quotes are anchored to the stable `fullConditionValueCents` basis so a low book value cannot compound NAV), and the three originally-failing guards are now enforced:
 
-- Technical support: 9/9 prompt source anchors resolve; 6/6 `lat.md` references resolve; runtime probe executed with `seed 1` (exit 0); one additional reorder lead-time check run.
-- Economic result: repair quote 1,381,818c produced a 155,455c holding-NAV gain (no compounding); the deferred-upkeep haircut produced 0 NAV effect while disclosed as 2.5%.
+- `dueWindowOpen` gates deferral, accrual and completion: out-of-window deferral returns `DUE_WINDOW_CLOSED`, and an item still inside its due window accrues nothing.
+- `assetDebtHaircutPct` now haircuts the machinery and structures NAV buckets (up to 30%) while deferred upkeep is outstanding, and `get_upkeep` discloses `assetHaircutPct`.
+- A repeated `manage_shop open` returns the registered `JOB_ALREADY_OPEN` rejection instead of `HARNESS_ERROR`.
+- A reorder of an already-delivered part no longer reuses a past `arrivesDay`; the new quantity waits the full lead time.
+- `manage_shop open` accepts optional `express` and explicit `kind` (`repair` | `service`).
+- The dead `partsStatus: "ordered"` branch was removed.
 
-## Evidence summary
+The table and per-path documents below are the **original 2026-12-29 audit evidence** and are kept intact; the post-fix state is recorded in [findings-and-fixes.md](findings-and-fixes.md) under `Implementation status (2026-12-31)` and in `verification.md`.
+
+- Original audit support: 9/9 prompt source anchors resolve; 6/6 `lat.md` references resolve; runtime probe executed with `seed 1`.
+- Post-fix evidence: fixed-seed probe `probes/probe-parts-on-paper.fixed.seed1.ts` / `.out` (exit 0) plus targeted tests in `tests/unit/engine/upkeep.test.ts`, `tests/unit/engine/scoring-asset-haircut.test.ts`, `tests/unit/engine/shop.test.ts`.
+
+## Evidence summary (original 2026-12-29 audit)
+
+> Pre-fix snapshot. Rows 4 and 5 describe the audited 2026-12-29 revision; both now **Pass** after the 2026-12-31 fixes — see `Implementation status (2026-12-31)` in [findings-and-fixes.md](findings-and-fixes.md).
 
 | Requirement | Result | Evidence class |
 |---|---|---|

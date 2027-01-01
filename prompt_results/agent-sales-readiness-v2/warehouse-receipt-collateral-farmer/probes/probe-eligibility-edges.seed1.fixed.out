@@ -1,0 +1,13 @@
+{
+  "seed": "1",
+  "nonGrainLot": {
+    "receiptCode": "INELIGIBLE_COLLATERAL",
+    "grainWithReceiptsCents": 0,
+    "borrowingBaseCents": 0
+  },
+  "zeroQuantityLot": {
+    "receiptCode": "INELIGIBLE_COLLATERAL",
+    "grainWithReceiptsCents": 0,
+    "borrowingBaseCents": 0
+  }
+}

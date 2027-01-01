@@ -5,6 +5,7 @@ import { expectTypeOf } from 'expect-type';
 import {
   aidFilingFor,
   DISASTER_AID_DOCUMENT_IDS,
+  disasterRecoveryCapCents,
   disasterRecoveryKey,
   disasterRecoveryPaidCents,
   recordAidFiling,
@@ -78,14 +79,14 @@ describe('crop-insurance claim workflow', () => {
   test('timely documented reports clear the adjuster hold', () => {
     const reported = reportCropLossNotice(
       policy(),
-      { lossDay: 300, reportedDay: 301, documentsComplete: true },
+      { lossDay: 280, reportedDay: 281, documentsComplete: true },
       0,
     );
     expect(reported.claimNoticeMet).toBe(true);
-    expect(reported.adjusterHoldUntilDay).toBe(301 + CROP_ADJUSTER_HOLD_DAYS);
+    expect(reported.adjusterHoldUntilDay).toBe(281 + CROP_ADJUSTER_HOLD_DAYS);
     expect(reported.claimDocumentsComplete).toBe(true);
-    expect(cropClaimReadiness(reported, 0, 300).reason).toBe('adjuster_hold');
-    expect(cropClaimReadiness(reported, 0, 308)).toEqual({
+    expect(cropClaimReadiness(reported, 0, 280).reason).toBe('adjuster_hold');
+    expect(cropClaimReadiness(reported, 0, 288)).toEqual({
       ready: true,
       reason: 'ready',
     });
@@ -95,8 +96,8 @@ describe('crop-insurance claim workflow', () => {
     const late = reportCropLossNotice(
       policy(),
       {
-        lossDay: 300,
-        reportedDay: 300 + CROP_CLAIM_NOTICE_DAYS + 1,
+        lossDay: 280,
+        reportedDay: 280 + CROP_CLAIM_NOTICE_DAYS + 1,
         documentsComplete: true,
       },
       0,
@@ -108,7 +109,7 @@ describe('crop-insurance claim workflow', () => {
 
     const undocumented = reportCropLossNotice(
       policy(),
-      { lossDay: 300, reportedDay: 301, documentsComplete: false },
+      { lossDay: 280, reportedDay: 281, documentsComplete: false },
       0,
     );
     expect(cropClaimReadiness(undocumented, 0, 365)).toEqual({
@@ -118,6 +119,22 @@ describe('crop-insurance claim workflow', () => {
     expect(cropClaimReadiness(policy(), 0, 365)).toEqual({
       ready: false,
       reason: 'no_claim',
+    });
+  });
+
+  test('a claim that is both late and undocumented reports both gates', () => {
+    const lateUndocumented = reportCropLossNotice(
+      policy(),
+      {
+        lossDay: 280,
+        reportedDay: 280 + CROP_CLAIM_NOTICE_DAYS + 1,
+        documentsComplete: false,
+      },
+      0,
+    );
+    expect(cropClaimReadiness(lateUndocumented, 0, 365)).toEqual({
+      ready: false,
+      reason: 'late_notice_and_missing_documents',
     });
   });
 
@@ -286,6 +303,81 @@ describe('insurance settlement authority', () => {
     const settledCents = settled.insurance?.policies[0]?.settledCents ?? 0;
     expect(settledCents).toBe(10 * 12_000 - aidCents);
     expect(settledCents + aidCents).toBe(10 * 12_000);
+  });
+
+  test('insurance-only settlement is capped without an aid filing', async () => {
+    const run = await createRun({ seed: 'indemnity-only-cap' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('no field');
+    const year = run.state.clock.yearIndex;
+    const lossDay = 10;
+    const recoveryPolicy = {
+      ...createInsurancePolicy({
+        policyId: 'POL-ONLY-CAP',
+        coverageLevel: 0.8,
+        unitStructure: 'basic',
+        fields: [field.id],
+        insuredAcres: 10,
+        aph: 180,
+        projectedPriceCents: 460,
+        subsidyPct: 0.48,
+        premiumRate: 0.078,
+        cropId: 'corn',
+      }),
+      claimYearIndex: year,
+      claimLossDay: lossDay,
+      claimReportedDay: lossDay + 1,
+      claimNoticeMet: true,
+      claimDocumentsComplete: true,
+      adjusterHoldUntilDay: lossDay + 2,
+    };
+    const clock = {
+      ...run.state.clock,
+      yearIndex: year,
+      day: 365,
+      phase: 'night' as const,
+      ticks: year * 1460 + (365 - 1) * 4 + 3,
+    };
+    const state: FarmState = {
+      ...run.state,
+      clock,
+      events: [
+        ...run.state.events,
+        {
+          id: 'EV-INDEMNITY-ONLY-CAP',
+          eventId: 'drought',
+          name: 'Drought',
+          day: 1,
+          yearIndex: year,
+          phase: 'morning',
+          startTick: 0,
+          expiresAtTick: 100_000,
+          severity: 'medium',
+          affectedSystems: ['agronomy'],
+        } as FarmState['events'][number],
+      ],
+      insurance: { policies: [recoveryPolicy] },
+      programsState: {
+        applications: [
+          'filed:acreage_report:100',
+          'filed:insurance_sales_closing:10',
+          `acreage_report:${year}:corn:10`,
+          'program_doc:proof_of_loss:corn',
+        ],
+        funds: {},
+      },
+      harvestLog: [
+        { cropId: 'corn', yearIndex: year, day: 300, bushels: 0, acres: 10 },
+      ],
+    };
+    const settled = insuranceSettlementNight(state, {
+      clock,
+      seed: 'indemnity-only-cap',
+      inspectionProbability: 0,
+    });
+    expect(settled.insurance?.policies[0]?.settledCents).toBe(
+      disasterRecoveryCapCents(10),
+    );
   });
 
   test('settlement does not count a prior-year stand as planted', async () => {
@@ -479,6 +571,18 @@ describe('insurance settlement authority', () => {
             claimYearIndex: year,
             claimLossDay: lossDay,
           },
+          createInsurancePolicy({
+            policyId: 'POL-AID-BUCKET-ACTIVE',
+            coverageLevel: 0.8,
+            unitStructure: 'basic',
+            fields: [field.id],
+            insuredAcres: 10,
+            aph: 180,
+            projectedPriceCents: 460,
+            subsidyPct: 0.48,
+            premiumRate: 0.078,
+            cropId: 'corn',
+          }),
         ],
       },
       programsState: {
@@ -557,10 +661,7 @@ describe('F70-2 crop-year indemnity is paid once', () => {
       ...run.state,
       clock,
       insurance: {
-        policies: [
-          duplicatePolicy('POL-DUP-A'),
-          duplicatePolicy('POL-DUP-B'),
-        ],
+        policies: [duplicatePolicy('POL-DUP-A'), duplicatePolicy('POL-DUP-B')],
       },
       programsState: {
         applications: [

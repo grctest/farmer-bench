@@ -244,3 +244,38 @@ shared `weatherForField` helper) so forecast and settlement read the same weathe
   `lotId` is passed; a mixed bushel/pound crop without a lot id is redirected by `lots[0].unit`.
   Both are confirmed above as `CRO-06` and `CRO-07`; fix both before claiming the marketing
   stage is fully functional.
+
+---
+
+## Implementation status (2026-12-31)
+
+Target-scoped verification only: no full suite, no whole-repo type check, no golden/reference
+regeneration.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| CRO-05 | Critical | Implemented and verified | `runner/lifecycle-drivers.ts#cropsOnlyOpeningState` (now exported): split fields re-derive zones, `gridRef` and `zoneSoils` with `buildOpeningStripZonesForField` + `attachRealismZonesToField` for each field's own acreage | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (each split field has zone acres ≤ field acres, `gridRef` present, `zoneStripsForField` does not throw) | Split crops-only fields now carry 20-ac two-zone truth each instead of inheriting the parent 40-ac zones |
+| CRO-06 | High | Implemented and verified | `tools/registry/markets-tool-sell-spot.ts#resolveSpotSaleLot` (new shared resolver); lien guard, hold, valuation, delivery queue and `sellSpotLot` settlement all use the same resolved lot. `enforceDelivery` resolved once before the lien gate | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (bin lot + pledged elevator lot with no `lotId` returns `SALE_REQUIRES_LIEN_RELEASE` naming the elevator lot; resolver prefers the elevator lot and honours a named lot; after release the elevator lot settles once and the bin lot is untouched) | A spot sale without `lotId` now consistently resolves one lot for every gate and settlement |
+| CRO-07 | Medium | Implemented and verified | `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor`: mixed bushel/non-bushel lots without `lotId` return `['sell_spot','sell_direct']` with a mixed-unit reason | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (mixed `bu`+`lb` sunflower redirects to both tools and names mixed units; all-`bu` corn keeps `sell_spot`/`settle_elevator`) | Mixed-unit crops are no longer routed by an arbitrary `lots[0].unit` |
+| CRO-08 | Medium | Implemented and verified | `engine/crop-completion-harvest.ts` BIN_FULL notice `sell_grain` → `sell_spot` (message updated); `engine/scheduler/index.ts#HaulComplianceVerdict` and its callers: `reduce_bushels` → `haul_load`, `reschedule` → `resume_work_order` (including activation and stop-rule notices) | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (source scan of the crop-loop files finds only registered `enablingTool` literals; `haulComplianceVerdict` returns a resolvable id; `sell_spot`, `haul_load`, `resume_work_order` are registered) | Refusals now name callable tools instead of dead ids |
+| CRO-09 | Low | Implemented and verified | `tools/registry/w3-read-tools.ts#predictedHarvestMoistureFor`: seven-day window now calls `weatherForRunDay` with `state.climate` and year-rollover-aware `(yearIndex, day)` | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (wet climate regime changes the forecast; standard climate remains comparable) | Forecast and harvest settlement now read the same climate-aware weather authority |
+| CRO-01 | High | **Blocked** (full fixed-seed artifact not generated in this environment) | Wired: `runner/lifecycle-drivers.ts#CropMarginSummary`, `#cropMarginSummary`, `DriverResult.cropMargin`, `DRIVER_BANDS.crops_only.referenceGenerator`; `scripts/crops-only-reference.ts` writes `docs/reference/crops-only-baseline.json` (seeds 1-3, 365 days, band ratio + ledger margin decomposition). `crops_only` band remains `provisional-interim` and is documented as a loss guard, not a profitability band | `tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` (band basis/generator wiring and ledger reconciliation of `cropMarginSummary`: revenue 1000 + FSA 50 − costs 200 = margin 850). The 365-day seeded run itself could not complete here: the driver executes 1,460 ticks and each tick is dominated by per-cell `cellDelta` RNG hashing (measured ~4–6 s/tick under the shared sandbox CPU), i.e. hours per seed. A seed-2 attempt stopped early by bankruptcy after 272 ticks (`terminalNavCents` −703,037); the run was stopped per operator instruction | Band evidence now names its generator and carries a ledger-derived margin; the committed artifact remains to be produced by the generator in a non-throttled environment |
+
+### Verification commands
+
+- `bun test tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` — 10 pass, 0 fail.
+- `bun test tests/unit/w4-inputs.test.ts -t "redirect|sell_product"` — 1 pass, 0 fail.
+- `bun test tests/collateral-receipt.test.ts` — 6 pass, 1 unrelated failure in the lender observation slice (`receiptedGrainCents`) from a concurrent shared-file change, not introduced here.
+- `bunx biome check <touched files>` — clean (warnings only).
+
+### Re-verified resolved findings
+
+- **CRO-03** remains resolved: `buildStartingState` attaches opening zones + `gridRef` via
+  `attachRealismZonesToField`; `SPATIAL_DEFAULTS` keeps zones/grid enabled.
+- **CRO-04** remains resolved: `requireSeedInventoryForPlantOrder` gates booking before
+  `consumeSeedInventoryForPlantOrder` runs on first scheduler bind; the opportunity slot
+  reservation is unchanged.
+
+Golden/reference artifacts: no golden or reference artifact was regenerated. The new
+`scripts/crops-only-reference.ts` generator is the only producer for
+`docs/reference/crops-only-baseline.json`.

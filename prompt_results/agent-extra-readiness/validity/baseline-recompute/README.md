@@ -57,3 +57,30 @@ No provider/model was invoked; no `src/`, test, catalog, config or `lat.md/` fil
 - A full strict-gate run (null + cash_out + survivalist) was **not** completed: one `null` 365-day run alone took ~38 minutes in this environment (see F6). The `null` row mismatch is sufficient to prove the gate fails closed.
 - The `cash_out` and `survivalist` 365-day rows were not re-measured (`not-observed`, time-bound).
 
+## Verdict after implementation (2026-01-01)
+
+**Not ready — one blocker remains and it is the stale committed baseline fixture (F1, Blocked).**
+
+Everything else the audit flagged is implemented and verified:
+
+- **F2–F10 implemented.** The recompute is now observable and persisted
+  (`get_validity_status.baseline`, `ValidityEvidence.baseline`,
+  `validityReleaseReport.baseline`, collection artifact `evidence.baseline`),
+  the publication gate can no longer skip baselines (a missing/stale persisted
+  verdict fails closed, and the release `validity-publish` step passes
+  `--baseline committed`), artifact provenance and horizon are parsed and
+  enforced, the dead helpers were deleted, the strict gate recomputes rows in
+  parallel, and the committed seed/drivers/horizon/tolerance are documented.
+- **F1 remains Blocked** with hard evidence: the committed
+  `COMMITTED_BASELINE_GATE_INPUT` still pins values that the shipped engine
+  no longer reproduces, and re-pinning requires three ~38-minute 365-day driver
+  runs (`timeout 60 bun run /tmp/probe-f1-timeout.ts` → exit 124; audit measured
+  `2_301_163 ms` for one row). Values were deliberately not hand-edited. The
+  strict gate therefore stays fail-closed, so the `validity-evidence` release
+  step still blocks — which is the correct behavior for a stale fixture.
+
+No "partially implemented" items remain: every F2–F10 finding is enforced by
+code plus a regression test; F1 is a compute-limited Blocked item with the exact
+failing command and the affected artifact named.
+
+

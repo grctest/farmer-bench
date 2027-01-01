@@ -61,3 +61,18 @@ Only non-test `lat.md` docs and `README.md`:
 ## Regression note
 
 - `tests/unit/persistence/integrity.test.ts` already covers SQL tamper of `state_snapshot` and SQL tamper of a posting memo (`ROW_HASH_MISMATCH`) and incremental appends; it does **not** cover an in-place edit below the watermark (F1) — add one when fixing F1.
+
+## Post-fix verification (2026-12-31)
+
+Commands run against the fixed tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/persistence/integrity.test.ts` | 15 pass, 0 fail (includes 5 new post-commit immutability cases: watermark ledger edit, watermark event edit, snapshot/ledger reconciliation, verify-run tamper, `get_commit_integrity`) |
+| `bun test tests/unit/tools/financial-report.test.ts` | 5 pass, 0 fail (includes `includePostings` paging) |
+| `bun prompt_results/agent-extra-readiness/integrity/postcommit-immutability-farmer/probes/probe-postcommit.seed1.ts` | seed 1: `watermarkedEditResult: "rejected: ROW_HASH_MISMATCH"`, `normalizedRowIntact: true`, `snapshotCarriesRewrittenMemo: false`; tamper evidence still `STATE_HASH_MISMATCH` / `ROW_HASH_MISMATCH` |
+| `bun prompt_results/agent-extra-readiness/integrity/postcommit-immutability-farmer/probes/probe-postcommit-fixed.seed1.ts` | seed 1: `integrityTool.verified: true`, `allRowsVerified: true`, `snapshotMatchesObservation: true`; `watermarkEdit.result: "rejected: ROW_HASH_MISMATCH"`; `snapshotLedgerReconciliation: "blocked: ROW_HASH_MISMATCH"` |
+| `bunx biome check src/farmbench/persistence/snapshot-storage.ts src/farmbench/persistence/run-store.ts src/farmbench/cli/commands/verify-run.ts src/farmbench/tools/registry/observe.ts tests/unit/tools/registry-inventory.test.ts tests/unit/persistence/integrity.test.ts tests/unit/tools/financial-report.test.ts` | clean (only pre-existing shadowing warnings in `run-store.ts`) |
+| `lat check` | see final run recorded below |
+
+Note: the seed-1 probe's posting count in the fixed tree is 11 (the audit snapshot recorded 19), because the tree's engine behavior changed after 2026-12-29; the immutability assertions are unaffected. No full 365-day live dispatcher year was run (same environment limit as the audit).

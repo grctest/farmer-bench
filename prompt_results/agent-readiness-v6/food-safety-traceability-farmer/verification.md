@@ -97,3 +97,42 @@ Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. Sou
 - Runtime probes: 0 (not authorized/performed).
 - Overall verdict: **Partially functional** (source-verified technical support); economic result **not established**.
 
+
+## Post-remediation verification (2026-12-31)
+
+Re-verified every finding against the current source after implementation; targeted checks only (no full suite or whole-repo type check).
+
+### Regression suite
+
+- `timeout 180 bun test tests/unit/engine/v6-food-safety-traceability.test.ts` — **13 pass, 0 fail** (H-37-1, F-02, F-04, F-05, F-06, F-07, F-08 positive and negative regressions).
+- `timeout 180 bun test tests/unit/engine/chain-audit-reachability.test.ts` — **11 pass, 0 fail** (F-03: all 31 duties evidenced from state, stored status returned, clean-audit credit reachable).
+- `timeout 180 bun test tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts tests/unit/w3-read-tools.test.ts` — **42 pass, 0 fail** (residue lab, preview parity, status readouts).
+- `timeout 180 bun test tests/unit/engine/livestock-dairy-depth.test.ts tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` — **25 pass, 0 fail** (milk gates, PHI/grain status).
+- `timeout 180 bun test tests/unit/engine/v3-finance-wiring.test.ts` — **25 pass, 1 pre-existing fail** (`graded-lot expiry`/UNIT_MISMATCH unrelated to these findings).
+- `timeout 180 bun test tests/unit/engine/graded-lot-expiry.test.ts` — 1 pre-existing fail (UNIT_MISMATCH).
+- `timeout 180 bun test tests/unit/tools/wave-a-value-added.test.ts tests/unit/processing-fixes-gates.test.ts` — 9 pass, 5 pre-existing fails (price/cost and unit drift unrelated to these findings).
+
+### Static checks
+
+- `timeout 180 bunx biome check <10 touched source files>` — **0 errors**, 10 pre-existing warnings (noShadow/useOptionalChain).
+- `timeout 60 bun -e "<validateRegisteredToolReference for the new hints>"` — all eight enabling-tool hints resolve `true`.
+
+### Defect re-check (post-remediation)
+
+| Id | Re-check result |
+|---|---|
+| H-37-1 | Fixed — finished-good gates and intake resolve lineage with `lotSourceHerdIds`; collected lots stamp `sourceHerdId`; finished lots stamp `sourceHerdId`. |
+| F-02 | Fixed — status `saleBlock` uses `lotWithdrawalProbe` + `lotFoodSafetySaleBlock` for raw and processed lots. |
+| F-03 | Fixed (in current source) — state-derived duty evidence covers all duties; handler returns stored status. |
+| F-04 | Fixed — unlisted treatment product enforces a published withdrawal floor. |
+| F-05 | Fixed — treatment ids unique per herd/tick via `treatmentIdSuffix`. |
+| F-06 | Fixed — residue preview uses per-lot `lotWithdrawalProbe`. |
+| F-07 | Fixed — milk withdrawal scoped to `lineageHerds`. |
+| F-08 | Fixed — status rows carry validated `enablingTool` hints. |
+
+### Final summary
+
+- Regression tests added: 13 (all pass).
+- Existing targeted tests re-run: 42 + 11 + 25 + 25 pass; 6 pre-existing failures in unrelated suites documented above.
+- Runtime probes (fixed-seed 365-day dispatcher): 0 (not authorized/performed).
+- Overall verdict: **Fully functional (technical support, source-verified and remediation-tested)**; economic result **not established**.

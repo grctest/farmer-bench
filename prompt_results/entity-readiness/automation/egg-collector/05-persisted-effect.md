@@ -35,3 +35,11 @@
 
 - `tests/unit/engine/automation-effects-model.test.ts` "a contaminated egg lot carries the stamp its disposal tool reads" asserts a `AUTO-EGG-*` lot, a 5% stamp and `disposeContaminatedEggs` success. Cited as committed-artifact, not re-run.
 
+## Post-remediation note (2026-12-30)
+
+EC-F3 is implemented: `autoEggCollection` now stamps the shared engine
+`eggGradeForHerd` label (herd-local shell quality + housing): `B` below 80%
+shell, `free-range A` for range housing, else `A`. Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts`
+("EC-F3 automated egg lot grade parity", 2 tests).
+

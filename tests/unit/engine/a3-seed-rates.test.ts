@@ -340,13 +340,13 @@ describe('A3 costed campaign arming and regime-aware GDD', () => {
     const state = { ...run.state, clock };
     const without = runTick(state, [createAgronomySystem(10)], {
       seed: run.seed,
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(without.climate).toBe(state.climate);
     const withAuthority = runTick(
       state,
       [createClimateSystem(climateCatalog), createAgronomySystem(10)],
       { seed: run.seed },
-    );
+    undefined, { allowPartialSystems: true });
     expect(withAuthority.climate?.regime).toBeDefined();
   });
 });

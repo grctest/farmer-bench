@@ -119,8 +119,8 @@ function withMatureCrop(): FarmState {
   };
 }
 
-describe('baling hire records cost without minting a hay lot', () => {
-  test('a ready windrow stays uncut and no lot is created', () => {
+describe('baling hire settles a ready windrow into a real hay lot', () => {
+  test('a ready windrow is baled, the lot is minted and one cost is debited', () => {
     const base = withWindrow(starter());
     const result = invoke(base, {
       service: 'baling',
@@ -129,14 +129,38 @@ describe('baling hire records cost without minting a hay lot', () => {
     });
     expect(result.code).toBe('OK');
     const data = dataOf(result);
-    expect(data['recordedOnly']).toBe(true);
-    expect(data['effect']).toBe('recorded');
-    expect(data['baleLotId']).toBeUndefined();
-    expect(result.state.extendedSystems?.forage?.lots ?? []).toHaveLength(0);
+    expect(data['recordedOnly']).toBe(false);
+    expect(data['effect']).toBe('baled');
+    const lots = result.state.extendedSystems?.forage?.lots ?? [];
+    expect(lots).toHaveLength(1);
+    expect(data['baleLotId']).toBe(lots[0]?.id);
     expect(result.state.extendedSystems?.forage?.fields[0]?.status).toBe(
-      'ready',
+      'baled',
     );
+    expect(
+      result.state.inventory.some(
+        (lot) => lot.id === lots[0]?.inventoryLotId && lot.productId === 'hay',
+      ),
+    ).toBe(true);
     expect(result.state.finance.cashCents).toBeLessThan(base.finance.cashCents);
+  });
+
+  test('a second hire on the already-baled field mints nothing and charges nothing', () => {
+    const base = withWindrow(starter());
+    const first = invoke(base, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+      acres: 2,
+    });
+    expect(first.code).toBe('OK');
+    const second = invoke(first.state, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+      acres: 2,
+    });
+    expect(second.code).toBe('PREREQUISITE');
+    expect(second.state.extendedSystems?.forage?.lots ?? []).toHaveLength(1);
+    expect(second.state.finance.cashCents).toBe(first.state.finance.cashCents);
   });
 });
 

@@ -133,3 +133,56 @@ After `end_phase` to morning day 2 the summary populates:
 - Reference validation: **catches after install**, with gaps before install,
   on embedded actions, and on state-published notice `enablingTool`.
 - Cross-session isolation of spatial deltas/telemetry: **broken**.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Re-ran focused checks against the fixed tree. No full-suite sweep was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | 16 pass / 0 fail (227 `expect()` calls); includes embedded-action rejection, blank-before-install, reloaded-module registry retention, state-supplied notice filtering, `get_observation` filtering and full alert surfaces |
+| `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 5 pass / 0 fail; includes scoped delta isolation, unscoped-delta-ignored-by-world-scoped-tick, and live spray tissue damage |
+| `bun test tests/unit/cross-session-cache-isolation.test.ts` | 6 pass / 0 fail; `get_grid_status` reports the queried session's own world tick stats |
+| `bun test tests/unit/engine/grid-audit-fixes.test.ts -t "GRID-05"` | 2 pass / 0 fail; world-scoped deltas and night delta dirty marking |
+| `bun run /tmp/fb40/probe.ts` (seed `1`) | `get_grid_status` OK and state unchanged; `limit:26` → `VALIDATION_ERROR`; forged summary keys → `VALIDATION_ERROR`; `fieldId:"F-NOPE"` → `NOT_FOUND` with `rawCode: UNKNOWN_ID` |
+| `bunx biome check src/farmbench/engine/observe-alerts.ts tests/unit/enabling-tool-integrity.test.ts` | No errors; 4 pre-existing warnings (shadowed `dueDay` variables) |
+| `bun run lat check` | Ran against the shared tree; 259 pre-existing repo-wide errors (unrelated files/symbols, e.g. missing `spatial-nutrients-spray-health.ts#burnFactorsForSoil` link at `lat.md/spatial-internals.md:15` and `lat.md/tool-plumbing.md:73` long paragraph). The corrected stale doc claims themselves are present and link to existing symbols; no error is attributable to this report's edits |
+
+Observed behavior after fixes:
+
+- `lat.md/spatial-internals.md#Cell kernels` matches the live tick
+  (`sprayDepositCell` called, damage folded into `physicalQuality`).
+- `lat.md/tool-plumbing.md#get_grid_status entry` matches the dispatcher
+  (`limit > 25` rejected with `VALIDATION_ERROR`; handler `BATCH_TOO_LARGE`
+  remains a direct-call guard).
+- `validateRegisteredToolReference('get_grid_status action:this_is_bogus')`
+  → `{ok:false, reason:'UNKNOWN_ACTION'}`;
+  `validateRegisteredToolReference('manage_livestock action=feed')` → OK.
+- A reloaded `enabling-tool-integrity` module instance keeps the installed
+  registry names (unknown reference still → `UNKNOWN_TOOL`).
+- Zone-commit deltas queued against one `GridWorld` never appear in another
+  world's tick.
+- `perennialPaybackAlerts` / `beneficialExpiryAlerts` now route through
+  `finalizeAlert` directly, so each alert reference is validated once.
+
+### Additional checks (paired pass)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-observation-schema.test.ts` | 15 pass / 0 fail |
+| `bun run /tmp/fb40-probe.ts` | bogus action → `UNKNOWN_ACTION`; valid action ok; injected notice dropped; `get_observation` leak `false`; world2 damage `0`, world1 damage `0.5` |
+| `bun run /tmp/fb40-preinstall.ts` | installed `undefined`; blank → `EMPTY_REFERENCE`; strict throws before install |
+| `bun run /tmp/fb40-reload.ts` | reloaded module sees installed names and rejects `totally_unknown_tool` |
+| `bun run types` | environment-limited — full `tsc --noEmit` exceeded the 120s cap; a scoped `tsc -p tsconfig.tmp-forged.json --noEmit` over the core touched files produced no diagnostics |
+
+Additional documentation touched in the tree (pre-existing to this pass):
+`lat.md/scoring.md` and `lat.md/tools.md` record `UNKNOWN_ACTION`, blank
+pre-install rejection, and reload-persistent installation.
+
+Pre-existing unrelated mismatch observed (out of scope):
+`tests/unit/w3-observation.test.ts` expects
+`noticeEnablingTool('ACREAGE_SPOT_CHECK_FAILED') === 'get_fsa_payment'`, while
+the tree maps it to `file_acreage_report` (asserted by
+`tests/unit/engine/v6-acreage-report-spot-check.test.ts`). Not modified.

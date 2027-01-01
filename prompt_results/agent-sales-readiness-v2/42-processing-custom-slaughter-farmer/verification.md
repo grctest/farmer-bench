@@ -57,3 +57,8 @@ Every anchor resolves; no cited symbol is uncalled. The prompt's "suspected dead
 - All `lat.md` references resolve.
 - Fixed-seed contract: every probe uses `createRun({ seed: '1' })` and `createSession` / `invokeTool`.
 
+## Implementation verification (2026-12-31)
+
+- `bun test tests/unit/engine/agent-sales-readiness-v2-processing-custom-slaughter.test.ts` — **13 pass / 0 fail**.
+- The worker's post-fix probes (pickup-day slot refusal, acceptance-weight bounds, cohort standstill) were run against the same seed-1 harness; no golden/reference artifacts were regenerated.
+

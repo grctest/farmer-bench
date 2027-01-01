@@ -34,9 +34,11 @@ function calibratedBandMidpoint(minimum: number, maximum: number): number {
 // @lat: [[marketing-channels#Marketing channels#Forward contracts and collections]]
 /**
  * Elevator contract fee bands, cents per bushel (Plan 29 §C). Exchange-traded
- * options and futures are out of scope; only forward-family contracts are
- * modeled. All bands are central Iowa, editions 2024/2025 & 2025/2026,
- * tolerance ±0.5¢/bu, named band test `contract-fee-bands`.
+ * futures carry their own expiry-aware per-side basis-point band because a
+ * deferred contract holds more clearing/carry risk than a near one; options
+ * remain flat at the exchange fee. All bands are central Iowa, editions
+ * 2024/2025 & 2025/2026, tolerance ±0.5¢/bu, named band test
+ * `contract-fee-bands`.
  */
 export const CONTRACT_FEE_BANDS = {
   htaLock: { minCentsPerBu: 2, maxCentsPerBu: 4 },
@@ -46,7 +48,21 @@ export const CONTRACT_FEE_BANDS = {
   minimumPricePremium: { minCentsPerBu: 15, maxCentsPerBu: 30 },
   minimumPriceService: { centsPerBu: 4 },
   deferredPayStorage: { centsPerBuPerMonth: 5 },
+  /** Per-side futures exchange fee, basis points of notional by days to expiry. */
+  futuresExpiry: { nearMaxDays: 90, nearBps: 1, deferredBps: 2 },
 } as const;
+
+/**
+ * Futures per-side exchange fee rate for a contract with `daysToExpiry` days
+ * left. A near contract pays the published near band; a deferred contract
+ * pays the deferred band. Owner: calibrated-finance. Sync: `EXCHANGE_FEE_BPS`
+ * mirrors the near band in `markets.ts`.
+ */
+export function futuresExpiryFeeBps(daysToExpiry: number): number {
+  const band = CONTRACT_FEE_BANDS.futuresExpiry;
+  const days = Number.isFinite(daysToExpiry) ? Math.max(0, daysToExpiry) : 0;
+  return days <= band.nearMaxDays ? band.nearBps : band.deferredBps;
+}
 
 /**
  * Published bounds for caller-supplied contract terms. A min-price floor may
@@ -121,6 +137,11 @@ export function deferredPayStorageFeeCents(
       storageMonths *
       CONTRACT_FEE_BANDS.deferredPayStorage.centsPerBuPerMonth,
   );
+}
+
+/** Published deferred-pay storage fee per bushel per storage month. */
+export function deferredPayStorageFeeCentsPerBuPerMonth(): number {
+  return CONTRACT_FEE_BANDS.deferredPayStorage.centsPerBuPerMonth;
 }
 
 // --- Crop insurance ------------------------------------------------------
@@ -204,6 +225,24 @@ export const RMA_CROP_PROFILES = {
     },
     finalPlantingDay: 140,
     preventedPlantingFactor: 0.55,
+  },
+  // Provisional dry-bean profile (estimate/low). Dry beans are quoted in ¢/lb,
+  // so price and APH use the catalog 60 lb/bu basis: 35¢/lb × 60 = 2100¢/bu and
+  // 2000 lb/ac ÷ 60 = 33.33 bu/ac. Day-170 final planting matches the non-RMA
+  // extension calendar so prevented-planting claims settle through the live
+  // insurance seam; premiums stay provisional pending a crop-specific RMA rating.
+  dry_bean: {
+    projectedPriceCentsPerBu: 2100,
+    harvestPriceCentsPerBu: 2100,
+    aphBuPerAcre: 2000 / 60,
+    producerPremiumCentsPerAcre: {
+      65: 300,
+      75: 520,
+      80: 800,
+      85: 1400,
+    },
+    finalPlantingDay: 170,
+    preventedPlantingFactor: 0.6,
   },
 } as const;
 
@@ -295,10 +334,28 @@ export const FSA_CALIBRATED_REFERENCE_CENTS = {
   oats: 240,
 } as const;
 
-/** 2026 FSA program rules (Plan 29 §C), calendar day-of-year. */
+/** 2026 FSA sign-up window in the published Jan-based calendar (Sep 16 - Dec 11). */
+export const FSA_SIGNUP_START_CALENDAR_DAY = 259;
+export const FSA_SIGNUP_END_CALENDAR_DAY = 345;
+
+/**
+ * Published sign-up window converted to the March-1 run clock.
+ * Purpose: the calendar window must be compared to run days, not raw Jan
+ * day-of-year, so it matches the RMA deadline conversion (F-RF-06).
+ */
+export const FSA_SIGNUP_START_RUN_DAY = runDayFromJanDayOfYear(
+  FSA_SIGNUP_START_CALENDAR_DAY,
+);
+export const FSA_SIGNUP_END_RUN_DAY = runDayFromJanDayOfYear(
+  FSA_SIGNUP_END_CALENDAR_DAY,
+);
+
+/** 2026 FSA program rules (Plan 29 §C); signup days are run days. */
 export const FSA_CALIBRATED_RULES = {
-  signupStartDay: 259,
-  signupEndDay: 345,
+  signupStartDay: FSA_SIGNUP_START_RUN_DAY,
+  signupEndDay: FSA_SIGNUP_END_RUN_DAY,
+  signupStartCalendarDay: FSA_SIGNUP_START_CALENDAR_DAY,
+  signupEndCalendarDay: FSA_SIGNUP_END_CALENDAR_DAY,
   baseAcreFactorPct: 85,
   arcRevenueGuaranteePct: 86,
   arcMaxPaymentPct: 10,
@@ -307,7 +364,7 @@ export const FSA_CALIBRATED_RULES = {
   sequestrationPct: 5.7,
 } as const;
 
-/** True on days inside the Sep 16 - Dec 11 sign-up window. */
+/** True on run days inside the Sep 16 - Dec 11 sign-up window (run days 200-286). */
 export function fsaSignupOpen(day: number): boolean {
   if (!Number.isSafeInteger(day)) {
     throw new RangeError('sign-up day must be a safe integer');
@@ -553,6 +610,10 @@ export const CALIBRATED_LENDERS = {
     minRatePct: 7.75,
     maxRatePct: 8.75,
     primeSpreadPct: 1,
+    // Covenant-breach step-ups are applied after the normal band clamp and
+    // capped here, so a breach stays observable in the charged rate without
+    // the line becoming unbounded.
+    crisisMaxRatePct: 10.75,
     termYears: 1,
     blanketLien: true,
   },

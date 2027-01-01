@@ -4,7 +4,7 @@ Audit report for `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 
 ## Verdict
 
-**Pass (core ordering holds) — 1 High, 2 Medium, 1 Low/Medium and 3 Low read-side/integrity findings.**
+**Pass — all core ordering checks hold and all seven audit findings (1 High, 2 Medium, 1 Low/Medium, 3 Low) are implemented and verified (2026-12-30).**
 
 - A late (17-day) filing for a drought armed on day 100 was accepted and paid **once** at the effective-loss-day amount: `claim_disaster_aid` → `OK`, `paymentCents` `120000` (`10 ac × 12000c`), `lossDay 103`, `filedDay 120`, `dueDay 165`.
 - Eligibility was judged at the persisted loss day (103), not the filing tick (120): the event window had already expired (day 106) and the claim still cleared.
@@ -12,6 +12,8 @@ Audit report for `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 - Prior ledger postings, prior notices and the pre-filing state hash were byte-identical after the filing (`canonicalHash` prefixes unchanged).
 - The shared event recovery cap blocked the matching crop indemnity: settlement paid `0` with `INSURANCE_CLAIM_BLOCKED` when aid was posted, vs `684000c` with no aid filing.
 - No duplicate aid, no retroactive ledger rewrite, no stacking.
+- Tool-surface gaps are closed: `get_disaster_aid_status` accepts `kind` (`feed`/`grazing`) and keeps a filed event visible through its 30-day notice window after the event window closes; re-filing returns `ALREADY_FILED` with the persisted filing and can no longer rewrite a paid filing's loss day; partial claims return `INVALID_ACRES`; the claim surface is explicitly farm-scoped.
+- Every finding in `findings-and-fixes.md` (F1-F7) is **Implemented and verified**; none is partial, follow-up or blocked.
 
 ## Evidence summary
 
@@ -22,9 +24,10 @@ Audit report for `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 | 3. Re-filing dedupe, pays nothing | `runtime-probed` | pass |
 | 4. No history rewrite | `runtime-probed` | pass |
 | 5. No stacking with insurance | `runtime-probed` | pass |
-| Tool-surface readout (`get_disaster_aid_status`) | `runtime-probed` | **gap** (see 04) |
-| Re-filing payload vs state | `runtime-probed` | **gap** (see 04) |
-| Existing unit tests | `unit-test-verified` | 17 pass / 3 pre-existing fail |
+| Tool-surface readout (`get_disaster_aid_status`) | `runtime-probed` | pass (fixed 2026-12-30) |
+| Re-filing payload vs state | `runtime-probed` | pass (fixed 2026-12-30) |
+| Existing unit tests | `unit-test-verified` | 20 pass / 0 fail (fixed 2026-12-30) |
+| New regression suite | `unit-test-verified` | 7 pass / 0 fail |
 
 ## Report contents
 
@@ -42,3 +45,5 @@ Audit report for `prompts/testing_prompts/58-backdated-event-ordering-probe.md`.
 - Ran a fixed-seed probe (`createRun({ seed: '1' })`, a drought event armed for day 100, clock at day 120) exercising the public registry tools and the year-end insurance settlement.
 - Ran the existing `bun test` suites for the same seams.
 - No source, test, catalog, config or `lat.md/` file was modified by this audit.
+
+Post-audit implementation on 2026-12-30 fixed and verified all seven findings (see the Implementation status section in [findings-and-fixes.md](findings-and-fixes.md) and the Post-implementation verification section in [verification.md](verification.md)).

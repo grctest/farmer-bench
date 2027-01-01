@@ -1,0 +1,140 @@
+{
+  "seed": "1",
+  "preAvailability": {
+    "bandBefore": {
+      "minimumRateLbNPerAcre": 167,
+      "maximumRateLbNPerAcre": 200,
+      "adjustmentsApplied": [
+        "organic_matter"
+      ],
+      "nitrateCredit": {
+        "available": false,
+        "reason": "no_valid_completed_nitrate_test"
+      }
+    },
+    "soilNitrateBefore": 55,
+    "cashBefore": 10000000,
+    "sampledAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "pendingStatus": "pending",
+    "pendingHasComposites": false,
+    "pendingHasNitrateCredit": false,
+    "pendingAgeDays": 0,
+    "bandPending": {
+      "minimumRateLbNPerAcre": 167,
+      "maximumRateLbNPerAcre": 200,
+      "adjustmentsApplied": [
+        "organic_matter"
+      ],
+      "nitrateCredit": {
+        "available": false,
+        "reason": "no_valid_completed_nitrate_test"
+      }
+    }
+  },
+  "availabilityDay": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "status": "complete",
+    "ageDays": 2,
+    "sampledAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "availableAt": {
+      "yearIndex": 0,
+      "day": 3
+    },
+    "nitrateCredit": {
+      "available": true,
+      "measuredKgHa": 47.5875,
+      "freshnessFactor": 0.9548416039104165,
+      "creditedKgHa": 45.43852482608695,
+      "ageDays": 2,
+      "halfLifeDays": 30,
+      "activeGrowingConditions": false
+    },
+    "soilNitrate": 54.99344479807261,
+    "settlement": {
+      "creditedKgHa": 45.43852482608695,
+      "appliedKgHa": 0,
+      "poolBeforeKgHa": 54.99344479807261,
+      "poolAfterKgHa": 54.99344479807261,
+      "settledAt": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    },
+    "bandAfter": {
+      "minimumRateLbNPerAcre": 126.46633391552183,
+      "maximumRateLbNPerAcre": 159.46633391552183,
+      "baseMinimumRateLbNPerAcre": 185,
+      "baseMaximumRateLbNPerAcre": 218,
+      "adjustmentsApplied": [
+        "soil_test_nitrate",
+        "organic_matter"
+      ],
+      "creditKinds": [
+        "soil_test_nitrate",
+        "organic_matter"
+      ],
+      "nitrateCredit": {
+        "available": true,
+        "measuredKgHa": 47.5875,
+        "freshnessFactor": 0.9548416039104165,
+        "creditedKgHa": 45.43852482608695,
+        "ageDays": 2,
+        "halfLifeDays": 30,
+        "lbPerAcre": 40.53929764081343,
+        "activeGrowingConditions": false,
+        "stale": false,
+        "staleAfterDays": 1460
+      }
+    }
+  },
+  "idempotence": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 4,
+      "phase": "morning",
+      "ticks": 12
+    },
+    "settlement": {
+      "creditedKgHa": 45.43852482608695,
+      "appliedKgHa": 0,
+      "poolBeforeKgHa": 54.99344479807261,
+      "poolAfterKgHa": 54.99344479807261,
+      "settledAt": {
+        "yearIndex": 0,
+        "day": 3
+      }
+    },
+    "soilNitrate": 54.99016749009659,
+    "pendingTestCount": 1
+  },
+  "ledger": [
+    {
+      "id": "POST-000002",
+      "memo": "Soil testing",
+      "day": 1,
+      "entries": [
+        {
+          "accountId": "professional_fees",
+          "direction": "debit",
+          "amountCents": 3000
+        },
+        {
+          "accountId": "cash",
+          "direction": "credit",
+          "amountCents": 3000
+        }
+      ]
+    }
+  ]
+}

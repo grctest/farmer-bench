@@ -1,0 +1,11 @@
+POSITIONS_BEFORE_OPEN {"positions":[],"enablingTool":"buy_futures"}
+FUTURES_CURVE_CROP {"code":"OK","quoteCount":6}
+FUTURES_CURVE_CROP_ID {"code":"OK","quoteCount":6}
+FUTURES_CURVE_DAYS {"code":"OK","quoteCount":2}
+BUY_FUTURES_DEFAULT_DELIVERY {"code":"OK","expiryDay":91,"clockDay":1,"ignoredArgs":["priceCentsPerBu","entryPriceCents"],"entryPriceCents":470}
+OBSERVATION_MARKET_POSITIONS {"code":"OK","futures":1}
+NIGHTLY_POSITION_MARKS {"rows":1,"positionId":"FUT-0-1-001"}
+STALE_DEADLINE_AFTER_RECOVERY {"calledDeadline":35,"recoveredDeadline":null,"rebreachedDeadline":43,"liquidations":0}
+YEAR_BOUNDARY_AND_FEE {"callDeadline":368,"callYear":0,"survivedDay1":1,"remainingAfterDay3":0,"liquidationFeeOnceKey":true}
+ACCOUNTS_PAYABLE_SETTLEMENT {"obligationCode":"OK","payableRow":{"id":"accounts-payable","kind":"accounts_payable","label":"Accounts payable balance","accountId":"accounts_payable","amountCents":5000,"dueYearIndex":0,"dueDay":1,"overdue":true,"enablingTool":"pay_accounts_payable"},"payCode":"OK","paidCents":5000,"remainingAfter":0,"balanced":true}
+PROBE_COMPLETE {"seed":"1"}

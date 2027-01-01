@@ -142,7 +142,8 @@ describe('project_cash_flow', () => {
           dueDay: base.clock.day + 2,
           dueYearIndex: base.clock.yearIndex,
           kind: 'contractor_booking',
-          amountCents: base.finance.cashCents + 500,
+          amountCents:
+            base.finance.cashCents + base.finance.operatingLineCents + 500,
           productId: 'custom_hire',
           quantity: 1,
           unit: 'crew-days',
@@ -180,7 +181,8 @@ describe('project_cash_flow', () => {
           dueDay: base.clock.day + 1,
           dueYearIndex: base.clock.yearIndex,
           kind: 'contractor_booking',
-          amountCents: base.finance.cashCents + 100,
+          amountCents:
+            base.finance.cashCents + base.finance.operatingLineCents + 100,
           productId: 'custom_hire',
           quantity: 1,
           unit: 'crew-days',

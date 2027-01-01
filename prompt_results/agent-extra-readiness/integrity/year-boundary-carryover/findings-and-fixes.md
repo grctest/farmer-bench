@@ -73,3 +73,63 @@ Re-derived on 2026-12-29 for `prompts/extra-prompts/integrity/08-year-boundary-c
 - `OVERDUE_BUMP_CAP` is a lifetime budget; priority stays at 7 across the boundary.
 - `financialLifecyclesNight` → `advanceFinancialLifecycles` settles year-keyed option/lifecycle records by `(yearIndex, day)` without a boundary reset.
 
+## Implementation status (2026-12-31)
+
+All six findings are implemented and verified. The original audit evidence above is retained unchanged.
+
+### F1 — Medium — Default 365-day season ends exactly at the year boundary
+
+- **Status:** Implemented and verified (documented contract + cross-boundary positive controls).
+- **Files changed:** `lat.md/season-workflows.md`.
+- **Change:** Documented that `SEASON_HORIZON_DAYS = 365` terminates a default season at absolute day 365 (`yearIndex 1, day 1`), so no post-boundary Night executes and cross-year Night settlement is observable only on longer horizons (730-day wheat baseline / `--days 730`). The benchmark horizon was deliberately not extended so the committed seed-1 baseline artifacts (`docs/reference/scripted-year-baseline.json` finalHash `362bcd64…`, `docs/reference/consequence-wheat-730d-baseline.json`) remain comparable.
+- **Evidence:** `bun run lat check` adds no new errors for `lat.md/season-workflows.md`. Positive controls for the boundary mechanics are the new tests in `tests/unit/engine/paused-order-carryover.test.ts` and `tests/unit/engine/queue-discipline.test.ts` (below).
+
+### F2 — Medium — Legacy/restored paused orders without `pausedYearIndex` restart the TTL at the boundary
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/scheduler/carry-over.ts#pausedDays`: when `currentYearIndex` is supplied, an absent `pausedYearIndex` resolves to crop year 0 (the pre-year-index coordinate) so the order continues to age on absolute run days.
+  - `src/farmbench/engine/scheduler/work-orders.ts#normaliseLegacyWorkOrderYears`: fills `pausedYearIndex = 0` for paused orders and `dueYearIndex = 0` for dated orders that predate the fields (returns the same array when nothing changes).
+  - `src/farmbench/engine/facade.ts#restoreRun` and `src/farmbench/runner/dispatcher.ts#createSession`: apply the normalisation on both restore and replay/resume load paths.
+- **Tests:** `tests/unit/engine/paused-order-carryover.test.ts` — "a legacy paused order without pausedYearIndex keeps its TTL across the boundary" and "session load stamps the legacy crop-year convention on paused orders".
+- **Probe evidence:** `probes/probe-year-boundary.postfix.out` → `legacyFallback`: `atBoundaryYear1Day2: 7` vs `withYearIndexSet: 7` (was `0`).
+- **Intentional behavior change:** legacy paused orders now age from year-0 absolute days instead of restarting their 21-day TTL at the boundary.
+
+### F3 — Medium — `pause_work_order` hardcodes an operator pause; weather/zone pause kinds unreachable
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry/scheduler.ts#pause_work_order`: derives the pause kind with `pausedKindForReason(reason)` (already wired), and now also accepts an optional validated `paused_kind` (`weather` / `operator` / `zone_blocked`) resolved through `isPausedKind`, making that published helper live and giving explicit caller control.
+  - `src/farmbench/tools/input-schema-fallbacks.ts`: registers `paused_kind` in the tool's honoured argument surface.
+- **Tests:** `tests/unit/engine/work-windows.test.ts` — "pause_work_order derives a weather pause from a weather reason" and "pause_work_order honours an explicit paused_kind argument".
+- **Probe evidence:** `probes/probe-year-boundary.postfix.out` → `setup.pausedOrderA`: explicit `paused_kind: 'operator'` with a `weather` reason produces `paused_operator`.
+- **Intentional behavior change:** an agent pausing with a weather/zone reason now gets the auto-resumable pause kind (existing tested mapping); an explicit `paused_kind` lets it override.
+
+### F4 — Low — Overdue auto-cancel doc/code off-by-one (21 vs 22 days)
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/scheduler/carry-over.ts#overdueCancelDue` now uses `overdueDays(...) >= OVERDUE_AUTO_CANCEL_DAYS`, matching `isPastAutoCancelThreshold` and the documented 21-day horizon.
+- **Tests:** `tests/unit/engine/queue-discipline.test.ts` — updated "overdue horizon helpers measure days past due and the cancel line"; new "overdue bump cap and paused TTL survive the year boundary" asserts the cancel fires at exactly 21 overdue days.
+- **Probe evidence:** `probes/probe-year-boundary.postfix.out` → `afterTtlExpiry.overdueAutoCancelNotices`: `"WO-002 overdue 21 days; auto-cancelled"` (was 22).
+
+### F5 — Low — `structuresWearNight` monthly cadence stretches across the boundary
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight` gates on the ordinal absolute run day `(absoluteRunDay(clock.yearIndex, clock.day) + 1) % 30 === 0`, so year 0 day 360 is followed by year 1 day 25 (a 30-day gap) instead of year 1 day 30 (35 days).
+- **Tests:** `tests/unit/engine/finance-night-subsystems.test.ts` — "structures wear keeps a 30-day cadence across the year boundary".
+- **Docs:** `lat.md/finance-night.md#Lifecycle and structure wear` updated to state the absolute-run-day cadence.
+
+### F6 — Low — No cross-year unit test for paused TTL / bump cap / lifecycle crossing
+
+- **Status:** Implemented and verified.
+- **Tests added:**
+  - `tests/unit/engine/paused-order-carryover.test.ts`: "paused TTL ages by absolute run days across the year boundary"; "a legacy paused order without pausedYearIndex keeps its TTL across the boundary"; "session load stamps the legacy crop-year convention on paused orders"; "calendar-keyed option lifecycles settle after the year boundary".
+  - `tests/unit/engine/queue-discipline.test.ts`: "overdue bump cap and paused TTL survive the year boundary" (bump stays at `OVERDUE_BUMP_CAP`, pause TTL and overdue cancel fire at exactly 21 days, machine released after the boundary).
+  - `tests/unit/engine/finance-night-subsystems.test.ts`: "structures wear keeps a 30-day cadence across the year boundary".
+- **Evidence:** all three test files pass (15/15, 13/13, 3/3).
+
+### Probe re-run
+
+- New probe: `probes/probe-year-boundary.postfix.ts` → `probes/probe-year-boundary.postfix.out` (the original `.seed1.*` evidence is untouched). It reproduces the audit's seed-1 scenario with an explicit operator pause and confirms: `pausedDays 7` at year 1 day 2, machine released/stale, overdue bump capped at 7, overdue cancel at 21 days, paused TTL cancel after 21 days, option settled on the year 1 day 5 Night, and legacy fallback `7`.
+
+

@@ -20,6 +20,7 @@ import {
   binMixingDockageCents,
   crackedGrainDockageCents,
   elevatorSettlementCents,
+  legacyElevatorSettlementCents,
 } from '../../../src/farmbench/engine/elevator.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { combineLossFromSettings } from '../../../src/farmbench/engine/harvest.ts';
@@ -532,9 +533,9 @@ describe('dispatcher: combine, forage, malting settlement', () => {
     const quantity = 1000;
     const price = 500;
     const badPayout =
-      elevatorSettlementCents(quantity, price, badDock, 0) -
+      legacyElevatorSettlementCents(quantity, price, badDock, 0) -
       binMixingDockageCents(quantity, price, 8);
-    const goodPayout = elevatorSettlementCents(quantity, price, 0, 0);
+    const goodPayout = legacyElevatorSettlementCents(quantity, price, 0, 0);
     expect(goodPayout).toBeGreaterThan(badPayout);
   });
 

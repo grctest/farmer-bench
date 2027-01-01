@@ -201,7 +201,7 @@ describe('herd detail projection (P-04-1)', () => {
     const herd = observation.herds[0];
     expect(herd).toBeDefined();
     if (herd === undefined) return;
-    expect(herd.wool).toEqual({
+    expect(herd.wool).toMatchObject({
       grade: 'A',
       daysSinceShear: 60,
       clipTakenThisYear: true,

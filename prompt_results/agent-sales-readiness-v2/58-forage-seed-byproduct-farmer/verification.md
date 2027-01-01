@@ -56,3 +56,27 @@ order 51.9), `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE`,
 - Runtime probes: 10 bounded dispatcher probes on seed 1
 - Full 365-day season probe: **not run** (time budget blocker)
 
+## Implementation verification (2026-12-31)
+
+Commands run, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-forage-seed-byproduct-farmer.test.ts` | **6 pass / 0 fail** (F-1, F-2/3/4/9, F-5, F-6) |
+| `bun test tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` | **19 pass / 0 fail** (incl. updated 800c lab fee) |
+| `bun test tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` | **7 pass / 0 fail** |
+| `bunx tsc --noEmit` | **pass** (exit 0, no diagnostics) |
+| `bunx biome check tests/unit/agent-sales-readiness-v2-forage-seed-byproduct-farmer.test.ts` | **pass** |
+| `lat check` | **pass** (exit 0, no diagnostics) |
+| `bunx biome check <touched src files>` | flags pre-existing format/warnings in untouched spans of `observe.ts`, `observe-views.ts`, `manure.ts`, `forage.ts`; no new lint error from the changed lines |
+| Dispatcher probe `sell_bulk_lot {inventoryLotId:'L-HAY', qty:100}` | `VALIDATION_ERROR`, `enablingTool:'sell_forage'`, cash/inventory unchanged |
+| Dispatcher probe `sell_bulk_lot {inventoryLotId:'L-MAN', qty:10}` | `OK`, `revenueCents:20` |
+| Dispatcher probe `sell_product {product:'manure'}` | `NOT_FOR_SALE` (manure-storage haulage reason) |
+| Dispatcher probe hay saleable row (book 11c, RFV 92) | `netQuoteCentsPerUnit:11`, `spotQuoteCentsPerUnit:11`, `testedRfv:92`, `enablingTool:'sell_forage'`; `sell_forage` settled `1100c` for 100 kg |
+| Direct engine `endPhase` timing (4 phases = 1 day) | **16,508 ms** (~4.1 s/day => ~25 min for 365 days) — F-7 environment-blocked |
+
+Unrelated pre-existing failures observed while checking nearby suites:
+`manure-fixes-settlement.test.ts` (3 pass / 2 fail, test fixture overwrites
+`levelKg` without updating `massLedger`) and `w3-observation.test.ts` (7 pass /
+2 fail, notice mapping and stale critical-slot assertion).
+

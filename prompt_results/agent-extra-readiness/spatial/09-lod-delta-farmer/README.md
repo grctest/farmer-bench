@@ -2,7 +2,18 @@
 
 Audit of `prompts/extra-prompts/spatial/09-lod-delta-farmer.md` through one narrow lens: **LOD coarsening is bounded, warned, and keeps dirty-chunk delays replayable**. Re-derived from the current tree on 2026-12-29, fixed seed `1`.
 
-## Verdict
+## Post-fix verdict (2026-12-31)
+
+**Ready for the LOD-delta lens — all ten audit findings (F-01 … F-10) are implemented and verified.**
+
+- `configure_field_grid` exposes bounded grid sizing (`cellM` 1/5/10 and per-field `maxGridMB`) through the public dispatcher, and the seed-1 field can be coarsened on the next tick with a non-null `GRID_LOD_DOWNGRADE` warning; `get_grid_status` also publishes a read-only LOD preview before the first tick.
+- Acquired fields (lease/buy/auction) now carry the two-strip zone layout and gridRef, so they enter the grid tick instead of being skipped.
+- `GRID_LOD_DOWNGRADE` survives the 100-notice cap; the morning observation exposes `grid.cellM`, `grid.lodDegraded`, `grid.lodWarning` and `grid.maxGridMB`; `lodBriefingWarning` is the single notice-text authority; `enforceLOD.mustWarn` is true whenever a warning exists.
+- `get_grid_delta` exposes the deterministic dirty-chunk delta read-only; `GridDelta`/`GridChunkDelta` carry `cellM` bound into `checksumV2` and reject a wrong-fidelity replay; `get_grid_status` has a pre-tick LOD preview.
+- Year-scale telemetry records `lodDegraded`/`lodWarning` per field in the reference-year attempt; the committed artifact was not regenerated (policy), see the artifact note in `findings-and-fixes.md`.
+- `computeDirtyChunks` is documented as the exact-diff reference helper while the live dirty source is the conservative `DirtyChunks` bitset.
+
+## Original audit verdict (2026-12-29)
 
 **Partially ready — the LOD and delta primitives are correct, bounded and deterministic when driven, and a downgrade warning does reach observation, but the coarsening path is not reachable through the public tool surface in the seed-1 season, two documented helpers have no live caller, and the year-scale evidence does not exercise coarsening.**
 
@@ -12,7 +23,7 @@ Audit of `prompts/extra-prompts/spatial/09-lod-delta-farmer.md` through one narr
 - **Fragile:** the LOD notice is a passive notice without `enablingTool`; it is tail-sliced out when >100 notices accumulate (probe 03: 121 notices → notice dropped).
 - **Not verified:** no live 365-day dispatcher year was run (see `verification.md`); the committed seed-1 reference artifact carries no LOD telemetry and 0 harvested crop lots.
 
-## Evidence summary
+## Evidence summary (pre-fix audit, 2026-12-29)
 
 | Stage | Result | Evidence |
 |---|---|---|

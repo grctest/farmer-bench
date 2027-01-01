@@ -623,6 +623,7 @@ describe('mud-trafficability readiness regressions', () => {
       machineId: 'row_crop_tractor_150',
       attachmentId: 'chisel_plow_12ft',
       operation: 'till',
+      tyrePressureKpa: 60,
     });
     await invokeTool(session, 'start_work_order', {
       operation: 'till',

@@ -322,18 +322,25 @@ describe('W3 specialty identity evidence (N-01/N-02)', () => {
 describe('W3 specialty deadlines and processed lineage (N-03/F-05/F-10)', () => {
   test('signing books a quantified delivery day and a deadline', () => {
     const state = baseState();
-    const signed = tool('sign_specialty_contract').invoke(state, {
+    // A caller can push the window later than the published day but cannot
+    // pull the IP corn delivery in front of its 240-day programme window.
+    const early = tool('sign_specialty_contract').invoke(state, {
       programmeId: 'ip_corn',
       deliveryDay: 200,
+    });
+    expect(early.code).toBe('VALIDATION_ERROR');
+    const signed = tool('sign_specialty_contract').invoke(state, {
+      programmeId: 'ip_corn',
+      deliveryDay: 250,
     });
     expect(signed.code).toBe('OK');
     const contract = (signed.state.extendedSystems?.signedSpecialtyContracts
       ?.contracts ?? [])[0];
-    expect(contract?.deliveryDay).toBe(200);
+    expect(contract?.deliveryDay).toBe(250);
     expect(contract?.deliveryYearIndex).toBe(state.clock.yearIndex);
     expect(contract?.tolerancePct).toBeGreaterThan(0);
     const deadlines = specialtyContractDeadlines(signed.state);
-    expect(deadlines.some((deadline) => deadline.dueDay === 200)).toBe(true);
+    expect(deadlines.some((deadline) => deadline.dueDay === 250)).toBe(true);
     expect(
       namedDeadlines(signed.state, state.clock.yearIndex, state.clock.day).some(
         (deadline) =>

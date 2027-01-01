@@ -3,12 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { applyUpkeepDeferredAccrual } from '../../../src/farmbench/engine/finance-upkeep.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   postUpkeepTimeWeightedAccrual,
   upkeepReserve,
   upkeepTimeWeightedDebtPoints,
 } from '../../../src/farmbench/engine/upkeep.ts';
+import { financeToolEntries } from '../../../src/farmbench/tools/registry/finance.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -59,16 +61,48 @@ describe('upkeep reserve', () => {
       debtPoints: 5,
       consequenceIfDeferred: 'rust',
       dueStartDay: 1,
-      dueEndDay: 30,
+      dueEndDay: 2,
       status: 'deferred' as const,
       deferredFromDay: 1,
     };
+    // Still inside the due window: the clock has not started.
     expect(upkeepTimeWeightedDebtPoints([item], 1)).toBe(0);
+    expect(upkeepTimeWeightedDebtPoints([item], 2)).toBe(0);
+    // Window closed on day 3; weekly accrual starts.
+    expect(upkeepTimeWeightedDebtPoints([item], 3)).toBe(5);
     expect(upkeepTimeWeightedDebtPoints([item], 8)).toBe(5);
     expect(upkeepTimeWeightedDebtPoints([item], 15)).toBe(10);
     expect(
       upkeepTimeWeightedDebtPoints([{ ...item, status: 'done' as const }], 30),
     ).toBe(0);
+  });
+
+  test('time-weighted debt carries deferral days across the crop-year boundary', () => {
+    const item = {
+      id: 'UP-XY',
+      kind: 'grease',
+      category: 'machinery' as const,
+      hours: 2,
+      materialsCostCents: 100,
+      debtPoints: 3,
+      consequenceIfDeferred: 'rust',
+      dueStartDay: 340,
+      dueEndDay: 360,
+      status: 'deferred' as const,
+      deferredFromDay: 355,
+      deferredFromYearIndex: 0,
+    };
+    // Same-year deferral inside the due window accrues nothing.
+    expect(upkeepTimeWeightedDebtPoints([item], 360, 0)).toBe(0);
+    // Deferred year 0 day 355, evaluated year 1 day 5: 15 elapsed days, window
+    // closed.
+    expect(upkeepTimeWeightedDebtPoints([item], 5, 1)).toBe(9);
+    // A legacy row without a year index never escalates across the boundary.
+    const legacy = {
+      ...item,
+      deferredFromYearIndex: undefined,
+    };
+    expect(upkeepTimeWeightedDebtPoints([legacy], 5, 1)).toBe(0);
   });
 
   test('the time-weighted top-up posts only the incremental leg', () => {
@@ -82,11 +116,11 @@ describe('upkeep reserve', () => {
       debtPoints: 5,
       consequenceIfDeferred: 'rust',
       dueStartDay: 1,
-      dueEndDay: 30,
+      dueEndDay: 10,
       status: 'deferred' as const,
       deferredFromDay: 1,
     };
-    // Deferred yesterday: nothing incremental, state untouched.
+    // Deferred today: nothing incremental, state untouched.
     const fresh = {
       ...base,
       upkeep: { items: [{ ...item, deferredFromDay: 15 }] },
@@ -111,6 +145,70 @@ describe('upkeep reserve', () => {
     ).toBe(true);
     // No upkeep ledger: strict no-op.
     expect(postUpkeepTimeWeightedAccrual(base, base.clock)).toBe(base);
+  });
+
+  test('defer_upkeep refuses work outside its due window', () => {
+    const tool = financeToolEntries.find(
+      (candidate) => candidate.tool.name === 'defer_upkeep',
+    )?.tool;
+    if (tool === undefined) throw new Error('missing defer_upkeep');
+    const state = buildStartingState(catalog);
+    const outOfWindow = tool.invoke(state, {
+      itemId: 'UP-EARLY',
+      category: 'machinery',
+      hours: 2,
+      materialsCostCents: 0,
+      debtPoints: 5,
+      dueStartDay: 200,
+      dueEndDay: 220,
+    });
+    expect(outOfWindow.code).toBe('DUE_WINDOW_CLOSED');
+    expect(outOfWindow.state.upkeep).toBeUndefined();
+
+    const inWindow = tool.invoke(state, {
+      itemId: 'UP-OPEN',
+      category: 'machinery',
+      hours: 2,
+      materialsCostCents: 0,
+      debtPoints: 5,
+      dueStartDay: 1,
+      dueEndDay: 30,
+    });
+    expect(inWindow.code).toBe('OK');
+    expect(inWindow.state.upkeep?.items[0]?.status).toBe('deferred');
+  });
+
+  test('deferred upkeep accrues nothing while its due window is open', () => {
+    const base = buildStartingState(catalog);
+    const state = {
+      ...base,
+      upkeep: {
+        items: [
+          {
+            id: 'UP-WINDOW',
+            kind: 'grease',
+            category: 'machinery' as const,
+            hours: 2,
+            materialsCostCents: 0,
+            debtPoints: 7,
+            consequenceIfDeferred: 'rust',
+            dueStartDay: 1,
+            dueEndDay: 30,
+            status: 'deferred' as const,
+            deferredFromDay: 1,
+            deferredFromYearIndex: 0,
+          },
+        ],
+      },
+    };
+    const insideWindow = clockOn(0, 15, 'night');
+    expect(applyUpkeepDeferredAccrual(state, insideWindow)).toBe(state);
+    const closedWindow = clockOn(0, 31, 'night');
+    const accrual = applyUpkeepDeferredAccrual(state, closedWindow);
+    expect(accrual).not.toBe(state);
+    expect(
+      accrual.notices.some((notice) => notice.code === 'UPKEEP_DEBT_ACCRUAL'),
+    ).toBe(true);
   });
 });
 

@@ -1,0 +1,106 @@
+{
+  "seed": "1",
+  "registry": {
+    "order_imagery": {
+      "registered": true,
+      "providerVisible": true,
+      "phase": "M/A/E",
+      "readOnly": null
+    },
+    "apply_imagery_prescription": {
+      "registered": true,
+      "providerVisible": true,
+      "phase": "M/A/E",
+      "readOnly": null
+    },
+    "get_imagery_status": {
+      "registered": true,
+      "providerVisible": true,
+      "phase": "*",
+      "readOnly": true
+    }
+  },
+  "dispatch": {
+    "statusBefore": {
+      "ok": true,
+      "code": "OK",
+      "orders": 0,
+      "alerts": 0,
+      "enablingTool": "order_imagery"
+    },
+    "order": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "orderId": "IMG-F-001-0-1-1",
+        "costCents": 90000
+      }
+    },
+    "statusAfter": {
+      "ok": true,
+      "orders": [
+        {
+          "id": "IMG-F-001-0-1-1",
+          "fieldId": "F-001",
+          "productId": "satellite_ndvi",
+          "orderedYearIndex": 0,
+          "orderedDay": 1,
+          "validUntilYearIndex": 0,
+          "validUntilDay": 15,
+          "expiresAt": {
+            "yearIndex": 0,
+            "day": 15
+          },
+          "daysToExpiry": 14,
+          "fresh": true,
+          "confidence": 0.808,
+          "advice": {
+            "nitrogenFactor": 0.917,
+            "irrigationFactor": 0.7,
+            "confidence": 0.808
+          }
+        }
+      ],
+      "stale": 0,
+      "expiringSoon": 0,
+      "alerts": []
+    }
+  },
+  "field": {
+    "id": "F-001",
+    "acres": 40,
+    "managementZones": [],
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "observationImagery": {
+      "orderId": "IMG-F-001-0-1-1",
+      "productId": "satellite_ndvi",
+      "orderedYearIndex": 0,
+      "orderedDay": 1,
+      "validUntilDay": 15,
+      "validUntilYearIndex": 0,
+      "confidence": 0.808,
+      "fresh": true,
+      "daysToExpiry": 14,
+      "nitrogenFactor": 0.917,
+      "irrigationFactor": 0.7,
+      "enablingTool": "apply_imagery_prescription"
+    }
+  },
+  "observation": {
+    "alertCount": 25,
+    "imageryAlerts": [],
+    "fieldIds": [
+      "F-001"
+    ],
+    "cashCentsAfter": 9910000
+  }
+}

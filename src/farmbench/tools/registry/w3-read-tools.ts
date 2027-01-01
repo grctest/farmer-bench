@@ -12,6 +12,7 @@ import {
   fishPondFieldBuildBlock,
   fishPondForField,
   fishPondStatus,
+  POND_CAPITAL_CENTS_PER_ACRE,
   POND_WATER_L_PER_ACRE_DAY,
 } from '../../engine/animal-enterprises.ts';
 import {
@@ -20,17 +21,22 @@ import {
   protectionProductLabel,
 } from '../../engine/application-constraints.ts';
 import { chainAuditReport } from '../../engine/chain-audit.ts';
+import { effectiveGradeForLot } from '../../engine/drying.ts';
 import {
   apiarySaleBlocked,
-  finishedGoodSaleBlock,
   herdWithdrawalActive,
+  herdWithdrawalTicksRemaining,
+  honeyResidueViolationActive,
+  lotFoodSafetySaleBlock,
   lotHoldActive,
-  matchingWithdrawalActive,
+  lotWithdrawalProbe,
+  RESIDUE_TEST_FEE_CENTS,
   RESIDUE_TEST_FINE_CENTS,
   RESIDUE_TESTED_PRODUCTS,
   residueTestRequired,
   traceabilityComplete,
   traceabilityLotId,
+  traceabilityRemediationTool,
 } from '../../engine/food-safety.ts';
 import {
   calibratedFieldDrydownRate,
@@ -38,26 +44,33 @@ import {
 } from '../../engine/harvest-moisture.ts';
 import {
   AQUACULTURE_SEASON_CHAIN,
+  chainDutyDueDay,
   chainSeasonStage,
   chainTimeCostMinutes,
   LIFECYCLE_CHAINS,
 } from '../../engine/lifecycle-chains.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
-  assessCopperPoisoning,
+  assessCopperRisk,
   dailyForageAllowanceKgPerHead,
   deficiencySeverity,
   mineralStatus,
 } from '../../engine/livestock-nutrition.ts';
 import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import {
+  LIME_BUFFER_PH_BAND,
+  LIME_TARGET_PH_BAND,
   limeRecommendationsByZone,
   type ManagementZone,
 } from '../../engine/soil-variable-rate.ts';
 import { REI_OVERRIDE_MODES } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import {
+  finishedGoodSaleGate,
+  finishedGoodSaleRefusal,
+} from '../../engine/value-added-processing.ts';
 import { irrigationWindowAdvice } from '../../engine/water-rights.ts';
-import { dailyWeather } from '../../engine/weather.ts';
+import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
@@ -117,10 +130,20 @@ export function aquacultureForField(
   const meteredSources =
     (water?.wells?.length ?? 0) + (water?.rights?.length ?? 0);
   const buildBlock = fishPondFieldBuildBlock(state, field);
+  const capitalCents = Math.round(field.acres * POND_CAPITAL_CENTS_PER_ACRE);
+  const blocker =
+    buildBlock ??
+    (state.finance.cashCents < capitalCents
+      ? {
+          reason: 'insufficient cash for pond capital',
+          enablingTool: 'borrow_operating_line',
+        }
+      : null);
   return {
     fieldId: field.id,
-    pondBuildable: buildBlock === null && field.acres > 0,
-    ...(buildBlock === null ? {} : { pondBuildBlocker: buildBlock }),
+    pondBuildable: blocker === null && field.acres > 0,
+    ...(blocker === null ? {} : { pondBuildBlocker: blocker }),
+    capitalCents,
     acresAvailable: field.acres,
     waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
     waterLPerDay: field.acres * POND_WATER_L_PER_ACRE_DAY,
@@ -174,14 +197,20 @@ export function predictedHarvestMoistureFor(
   const drydown = profile.field_drydown_rate_pct_per_day;
   const rewet = profile.field_rewet_pct_per_mm;
   if (maturity === null || drydown === null || rewet === null) return null;
-  let weatherDays: ReturnType<typeof dailyWeather>[];
+  let weatherDays: ReturnType<typeof weatherForRunDay>[];
   try {
-    weatherDays = Array.from({ length: 7 }, (_, index) =>
-      dailyWeather(
-        context.seed as string,
-        ((state.clock.day + index) % 365) + 1,
-      ),
-    );
+    const firstOrdinal = state.clock.yearIndex * 365 + (state.clock.day - 1);
+    weatherDays = Array.from({ length: 7 }, (_, index) => {
+      const absoluteDay = firstOrdinal + index;
+      const yearIndex = Math.floor(absoluteDay / 365);
+      const day = (absoluteDay % 365) + 1;
+      return weatherForRunDay({
+        seed: context.seed as string,
+        climate: state.climate,
+        yearIndex,
+        day,
+      });
+    });
   } catch {
     return null;
   }
@@ -228,7 +257,7 @@ const cropProtectionLabelTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Publish the engine crop-protection label table (rate, PHI, wind, buffer, stage, REI), the crop stage ladder and REI entry modes. Optional productId scopes one product; no application is made.',
+      'Publish the engine crop-protection label table (rate in L/ac, PHI, wind, buffer, stage, per-product REI), the crop stage ladder and REI entry modes. Optional productId scopes one product; no application is made.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const productId = stringArgAny(input, 'productId', 'product_id');
@@ -242,6 +271,7 @@ const cropProtectionLabelTool: OrderedToolDefinition = {
         .filter(([id]) => productId.length === 0 || id === productId)
         .map(([id, label]) => ({
           productId: id,
+          rateUnit: 'L/ac' as const,
           ...label,
           productLabel: protectionProductLabel(id, label),
         }));
@@ -270,17 +300,33 @@ const recommendLimeTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Per-zone lime recommendation in t/ac from measured field or completed soil-test pH and a caller targetPh. Optional bufferPh; read-only, no work order or stock debit.',
+      'Per-zone lime recommendation in t/ac from measured field or completed soil-test pH and a caller targetPh (4.5-8.5), optional bufferPh (0-8). Without a completed soil test the basis is the field scalar and precisionAdvised is false (run soil_test first). Read-only, no work order or stock debit.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
       properties: {
         fieldId: { type: 'string' },
         field_id: { type: 'string' },
-        targetPh: { type: 'number', exclusiveMinimum: 0 },
-        target_ph: { type: 'number', exclusiveMinimum: 0 },
-        bufferPh: { type: 'number' },
-        buffer_ph: { type: 'number' },
+        targetPh: {
+          type: 'number',
+          minimum: LIME_TARGET_PH_BAND.min,
+          maximum: LIME_TARGET_PH_BAND.max,
+        },
+        target_ph: {
+          type: 'number',
+          minimum: LIME_TARGET_PH_BAND.min,
+          maximum: LIME_TARGET_PH_BAND.max,
+        },
+        bufferPh: {
+          type: 'number',
+          minimum: LIME_BUFFER_PH_BAND.min,
+          maximum: LIME_BUFFER_PH_BAND.max,
+        },
+        buffer_ph: {
+          type: 'number',
+          minimum: LIME_BUFFER_PH_BAND.min,
+          maximum: LIME_BUFFER_PH_BAND.max,
+        },
       },
     },
     invoke: (state, args) => {
@@ -298,13 +344,18 @@ const recommendLimeTool: OrderedToolDefinition = {
         'targetPh',
         numberArg(input, 'target_ph', Number.NaN),
       );
-      if (!Number.isFinite(targetPh) || targetPh <= 0) {
+      if (
+        !Number.isFinite(targetPh) ||
+        targetPh < LIME_TARGET_PH_BAND.min ||
+        targetPh > LIME_TARGET_PH_BAND.max
+      ) {
         return {
           state,
           code: 'VALIDATION_ERROR',
           data: {
             field: 'targetPh',
-            reason: 'finite positive targetPh required',
+            reason: `targetPh must be a finite number within ${LIME_TARGET_PH_BAND.min}-${LIME_TARGET_PH_BAND.max}`,
+            acceptedBand: LIME_TARGET_PH_BAND,
           },
         };
       }
@@ -313,6 +364,21 @@ const recommendLimeTool: OrderedToolDefinition = {
         'bufferPh',
         numberArg(input, 'buffer_ph', Number.NaN),
       );
+      if (
+        Number.isFinite(suppliedBuffer) &&
+        (suppliedBuffer < LIME_BUFFER_PH_BAND.min ||
+          suppliedBuffer > LIME_BUFFER_PH_BAND.max)
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            field: 'bufferPh',
+            reason: `bufferPh must be within ${LIME_BUFFER_PH_BAND.min}-${LIME_BUFFER_PH_BAND.max}`,
+            acceptedBand: LIME_BUFFER_PH_BAND,
+          },
+        };
+      }
       const bufferPh = Number.isFinite(suppliedBuffer)
         ? suppliedBuffer
         : undefined;
@@ -347,6 +413,7 @@ const recommendLimeTool: OrderedToolDefinition = {
         targetPh,
         ...(bufferPh === undefined ? {} : { bufferPh }),
       });
+      const precisionAdvised = measured.length > 0;
       return {
         state,
         code: 'OK',
@@ -354,12 +421,15 @@ const recommendLimeTool: OrderedToolDefinition = {
           fieldId: field.id,
           targetPh,
           bufferPh: bufferPh ?? null,
-          basis:
-            measured.length > 0
-              ? 'completed soil-test composites'
-              : 'field soil pH (no completed soil test)',
+          basis: precisionAdvised
+            ? 'completed soil-test composites'
+            : 'field soil pH (no completed soil test)',
+          precisionAdvised,
           ...recommendation,
-          enablingTool: 'apply_lime',
+          // Without a completed test the next step is to sample, not to
+          // apply a field-scalar rate (F-LP-03).
+          enablingTool: precisionAdvised ? 'apply_lime' : 'soil_test',
+          applyEnablingTool: 'apply_lime',
         },
       };
     },
@@ -427,7 +497,7 @@ const foodSafetyStatusTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Current herd withdrawal/treatment countdowns, lot lineage and sale holds, and honey withdrawal for residue-tested products. Reports present state only; no seeded residue outcome is previewed.',
+      'Current herd withdrawal/treatment countdowns, lot lineage and sale holds, and honey withdrawal for residue-tested products. Also lists grain-lot grade and pre-harvest-interval (PHI) status so crop downgrades are visible without a full inventory dump. Reports present state only; no seeded residue outcome is previewed.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -441,6 +511,10 @@ const foodSafetyStatusTool: OrderedToolDefinition = {
       const residueLots = state.inventory.filter((lot) =>
         residueTestRequired(lot.productId),
       );
+      const grainLots = state.inventory.filter(
+        (lot) => !residueTestRequired(lot.productId) && lot.quantity > 0,
+      );
+      const apiaryBlocked = apiarySaleBlocked(state, 'honey_extracted');
       return {
         state,
         code: 'OK',
@@ -451,13 +525,18 @@ const foodSafetyStatusTool: OrderedToolDefinition = {
               herd.treatments ?? [],
               ticks,
             );
+            const withdrawalActive = herdWithdrawalActive(herd, ticks);
+            const withdrawalTicksRemaining = herdWithdrawalTicksRemaining(
+              herd,
+              ticks,
+            );
             return {
               herdId: herd.id,
               speciesId: herd.speciesId,
               head: herd.head,
               withdrawal: {
-                active: herdWithdrawalActive(herd, ticks),
-                ticksRemaining: eligibility.withdrawalTicksRemaining,
+                active: withdrawalActive,
+                ticksRemaining: withdrawalTicksRemaining,
                 blockingTreatmentId: eligibility.blockingTreatmentId,
                 treatments: (herd.treatments ?? []).map((treatment) => ({
                   id: treatment.id,
@@ -470,11 +549,31 @@ const foodSafetyStatusTool: OrderedToolDefinition = {
                   ),
                 })),
               },
+              enablingTool: withdrawalActive
+                ? 'manage_livestock action=treat'
+                : 'get_herd_status',
             };
           }),
           lots: residueLots.map((lot) => {
             const traceable = traceabilityComplete(lot);
             const hold = lot as typeof lot & { lotHoldUntilTick?: number };
+            const probe = lotWithdrawalProbe(
+              state.livestock,
+              lot,
+              ticks,
+              state.inventory,
+            );
+            // A processed finished good reads the live settlement gate
+            // (`finishedGoodSaleGate`): expiry and source-herd withdrawal are
+            // part of the block, so the readout agrees with sell_product.
+            const finishedGood = lot.productId.startsWith('processed_');
+            const saleBlock = finishedGood
+              ? finishedGoodSaleGate(state, lot, state.clock)
+              : lotFoodSafetySaleBlock({
+                  productId: lot.productId,
+                  withdrawalActive: probe.withdrawalActive,
+                  traceable,
+                });
             return {
               lotId: lot.id,
               productId: lot.productId,
@@ -483,22 +582,47 @@ const foodSafetyStatusTool: OrderedToolDefinition = {
               traceabilityLotId: traceabilityLotId(lot),
               holdActive: lotHoldActive(hold, ticks),
               holdUntilTick: hold.lotHoldUntilTick ?? null,
-              saleBlock: finishedGoodSaleBlock({
-                productId: lot.productId,
-                withdrawalActive: matchingWithdrawalActive(
-                  state.livestock,
-                  lot.productId,
-                  ticks,
-                ),
-                traceable,
-              }),
+              saleBlock,
+              enablingTool: finishedGood
+                ? (finishedGoodSaleRefusal(saleBlock, lot.id)?.enablingTool ??
+                  'sell_product')
+                : saleBlock === 'TRACEABILITY_INCOMPLETE'
+                  ? traceabilityRemediationTool(lot.productId)
+                  : saleBlock === 'WITHDRAWAL_ACTIVE'
+                    ? 'get_food_safety_status'
+                    : 'sell_product',
+            };
+          }),
+          grainLots: grainLots.map((lot) => {
+            const harvestReport = (
+              lot as {
+                readonly harvestReport?: { readonly phiViolated?: unknown };
+              }
+            ).harvestReport;
+            const phiViolated = harvestReport?.phiViolated === true;
+            const grade = effectiveGradeForLot(lot);
+            return {
+              lotId: lot.id,
+              productId: lot.productId,
+              grade,
+              persistedGrade: lot.grade ?? null,
+              phiViolated,
+              traceable: traceabilityComplete(lot),
+              traceabilityLotId: traceabilityLotId(lot),
+              enablingTool: 'sell_product',
             };
           }),
           apiary: {
-            withdrawalActive: apiarySaleBlocked(state, 'honey_extracted'),
+            withdrawalActive: apiaryBlocked,
             colonies: state.apiary.length,
+            enablingTool: !apiaryBlocked
+              ? 'manage_bees'
+              : honeyResidueViolationActive(state)
+                ? 'clear_honey_residue'
+                : 'manage_bees',
           },
           residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
+          residueTestFeeCents: RESIDUE_TEST_FEE_CENTS,
           residueTestFineCents: RESIDUE_TEST_FINE_CENTS,
           basis:
             'present withdrawal, lineage and hold state; no outcome preview',
@@ -569,6 +693,18 @@ const assessCopperRiskTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Dry-run copper-toxicity assessment for a named herd, product and quantity using the pure livestock-nutrition curve. Species and head come from state; no lot is consumed.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        herdId: { type: 'string' },
+        herd_id: { type: 'string' },
+        productId: { type: 'string' },
+        product_id: { type: 'string' },
+        quantityKg: { type: 'number', exclusiveMinimum: 0 },
+        quantity_kg: { type: 'number', exclusiveMinimum: 0 },
+      },
+    },
     invoke: (state, args) => {
       const input = asRecord(args);
       const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -591,7 +727,7 @@ const assessCopperRiskTool: OrderedToolDefinition = {
       if (herd === undefined) {
         return { state, code: 'UNKNOWN_ID', data: { herdId } };
       }
-      const assessment = assessCopperPoisoning({
+      const assessment = assessCopperRisk({
         speciesId: herd.speciesId,
         productId,
         quantityKg,
@@ -627,6 +763,14 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Published lifecycle chains and every duty with due window, operator minutes, enabling tools and consequence. Includes the separate aquaculture season chain marked as not yet catalog-published.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        chainId: { type: 'string' },
+        chain_id: { type: 'string' },
+      },
+    },
     invoke: (state, args) => {
       const input = asRecord(args);
       const chainId = stringArgAny(input, 'chainId', 'chain_id');
@@ -665,7 +809,9 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
               .reverse()
               .find(
                 (record) =>
-                  record.chainId === chain.id && record.dutyId === duty.id,
+                  record.chainId === chain.id &&
+                  record.dutyId === duty.id &&
+                  record.yearIndex === state.clock.yearIndex,
               );
             return {
               chainId: chain.id,
@@ -675,7 +821,7 @@ const lifecycleDutiesTool: OrderedToolDefinition = {
               tools: [...duty.toolNames],
               consequence: duty.consequence,
               status: auditRow?.status ?? 'not_audited',
-              dueDay: chain.seasonEndDay,
+              dueDay: chainDutyDueDay(chain, duty),
               yearIndex: latestRecord?.yearIndex ?? null,
               lastDay: latestRecord?.day ?? null,
               enablingTool: duty.toolNames[0] ?? 'file_log_entry',

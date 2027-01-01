@@ -80,7 +80,7 @@ export function applyUpkeepDeferredAccrual(
   const funds = state.programsState?.funds ?? {};
   const tickKey = upkeepDeferredAccrualTickKey(clock);
   if ((funds[tickKey] ?? 0) > 0) return state;
-  const totals = upkeepDebtByCategory(items);
+  const totals = upkeepDebtByCategory(items, clock.day);
   const totalPoints = Object.values(totals).reduce(
     (total, points) => total + points,
     0,

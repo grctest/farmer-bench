@@ -501,12 +501,79 @@ export function extremeAnnualProbability(extremeId: string): number {
 export const DEFAULT_ENABLED_EXTREME_PACK: readonly string[] =
   CALIBRATED_EXTREMES.map((extreme) => extreme.id);
 
+/**
+ * Catalog event id → calibrated extreme id aliases. The catalog and the
+ * calibrated table use different names for the same physical hazard; this map
+ * is the single seam that lets the pack gate, the outlook trigger lookup and
+ * agent-supplied ids resolve against either spelling.
+ */
+export const CATALOG_EVENT_TO_EXTREME_ID: Readonly<Record<string, string>> = {
+  drought: 'severe_drought',
+  flood: 'major_flood',
+  frost: 'late_spring_frost',
+  hail: 'severe_hail',
+};
+
+/** Calibrated extreme id → primary catalog event id. */
+export const EXTREME_ID_TO_CATALOG_EVENT: Readonly<Record<string, string>> = {
+  severe_drought: 'severe_drought',
+  major_flood: 'flood',
+  late_spring_frost: 'frost',
+  severe_hail: 'hail',
+  derecho: 'derecho',
+  blizzard: 'blizzard',
+  heat_dome: 'heat_dome',
+  early_autumn_freeze: 'early_autumn_freeze',
+};
+
+/**
+ * Resolves a catalog event id (or a calibrated id) to the calibrated extreme
+ * id. Returns undefined for hazards that are not calibrated extremes.
+ */
+export function calibratedExtremeIdForCatalogEvent(
+  catalogEventId: string,
+): string | undefined {
+  const alias = CATALOG_EVENT_TO_EXTREME_ID[catalogEventId];
+  if (alias !== undefined) return alias;
+  return CALIBRATED_EXTREMES.some((extreme) => extreme.id === catalogEventId)
+    ? catalogEventId
+    : undefined;
+}
+
+/** Resolves either a catalog event id or a calibrated id to a calibrated id. */
+export function resolveCalibratedExtremeId(
+  inputId: string,
+): string | undefined {
+  return calibratedExtremeIdForCatalogEvent(inputId);
+}
+
+/** Resolves a calibrated extreme id to its primary catalog event id. */
+export function catalogEventIdForExtreme(
+  extremeId: string,
+): string | undefined {
+  return EXTREME_ID_TO_CATALOG_EVENT[extremeId];
+}
+
 /** Heavier extremes are opt-in; only listed ids are enabled in an extreme pack. */
 export function extremeEnabled(
   extremeId: string,
   enabledExtremePack: readonly string[],
 ): boolean {
   return enabledExtremePack.includes(extremeId);
+}
+
+/**
+ * True when a catalog event is a calibrated extreme whose pack entry is
+ * disabled. Non-extreme hazards are never pack-gated.
+ */
+export function catalogEventDisabledByPack(
+  catalogEventId: string,
+  enabledExtremePack: readonly string[],
+): boolean {
+  const extremeId = calibratedExtremeIdForCatalogEvent(catalogEventId);
+  return (
+    extremeId !== undefined && !extremeEnabled(extremeId, enabledExtremePack)
+  );
 }
 
 /** Midpoint of a named severity band for an extreme. */

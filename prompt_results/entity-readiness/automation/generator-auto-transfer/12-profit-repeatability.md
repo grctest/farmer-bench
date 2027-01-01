@@ -75,3 +75,8 @@ rule.
 - **Economic viability:** negative standalone; positive only as optional
   insurance for a portfolio of powered automation assets whose avoided
   opportunity cost exceeds 225,700¢/yr plus fuel and service.
+
+**Post-implementation (2026-12-30):** F-01–F-06 are implemented and verified
+with the focused regression suite. The technical support result is now fully
+functional; the standalone economic result is unchanged. See
+`findings-and-fixes.md#Implementation status`.

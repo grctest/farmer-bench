@@ -5,6 +5,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { applyCropWorkOrderCompletion } from '../../../src/farmbench/engine/crop-completion.ts';
 import {
   applyHarvestDowntime,
+  combineLossFromSettings,
   effectHeaderMismatch,
   HEADER_MISMATCH_LOSS_PCT,
   harvestToInventory,
@@ -15,8 +16,6 @@ import {
 import {
   accumulateMachineOdometerKm,
   COMBINE_ROTOR_LOSS_BASE_PCT,
-  combineRotorLossPct,
-  crackedGrainDockPct,
   MACHINE_SERVICE_DISTANCE_KM,
   machineServiceOverdue,
 } from '../../../src/farmbench/engine/machinery.ts';
@@ -216,22 +215,24 @@ describe('CC9-001 published combine windows and calibration clearing are live', 
 
   test('the canonical published helpers share one loss contract', () => {
     expect(COMBINE_ROTOR_LOSS_BASE_PCT).toBe(2);
+    // A tuned in-window setup removes the untuned baseline and adds no loss.
     expect(
-      combineRotorLossPct({
-        groundSpeedKph: 8,
+      combineLossFromSettings({
+        groundSpeedKph: 5,
         cylinderConcaveMm: 12,
         fanRpm: 900,
       }),
-    ).toBe(0.02);
+    ).toMatchObject({ rotorLossPct: 0, crackedGrainPct: 0 });
+    // A faster pass (above the 7 kph window) loses more grain.
+    const fast = combineLossFromSettings({
+      groundSpeedKph: 12,
+      cylinderConcaveMm: 12,
+      fanRpm: 900,
+    });
+    expect(fast.rotorLossPct).toBeGreaterThan(0);
     expect(
-      combineRotorLossPct({
-        groundSpeedKph: 12,
-        cylinderConcaveMm: 12,
-        fanRpm: 900,
-      }),
-    ).toBe(0.08);
-    expect(
-      crackedGrainDockPct({ cylinderConcaveMm: 12, rotorSpeedRpm: 900 }),
+      combineLossFromSettings({ cylinderConcaveMm: 12, rotorSpeedRpm: 900 })
+        .crackedGrainPct,
     ).toBe(0);
   });
 
@@ -595,9 +596,7 @@ describe('CC9-007 configure_machine stamps machine combine settings', () => {
       (machine) => machine.machineId === unit.machineId,
     )?.combineSettings;
     expect(stored?.fanRpm).toBe(900);
-    expect(combineRotorLossPct(stored ?? {})).toBe(
-      COMBINE_ROTOR_LOSS_BASE_PCT / 100,
-    );
+    expect(combineLossFromSettings(stored ?? {}).rotorLossPct).toBe(0);
   });
 
   test('out-of-bound settings are refused and leave the seam untouched', () => {

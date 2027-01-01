@@ -135,6 +135,7 @@ const SPECIES_ID_ALIASES: Readonly<Record<string, string>> = {
   feeder: 'feedlot',
   feeder_cattle: 'feedlot',
   feedlot_cattle: 'feedlot',
+  beef_feedlot: 'feedlot',
   pig: 'swine',
   hog: 'swine',
   swine_finish: 'swine',
@@ -278,6 +279,19 @@ export function calibratedCullProductId(speciesId: string): string | undefined {
   return resolveLivestockRoleBaseline(speciesId)?.baseline.cullProductId;
 }
 
+/**
+ * Cull product for a persisted herd, resolved through its swine production
+ * role (nursery -> piglet, finisher/sow -> pork) so the sale paths cannot
+ * collapse a nursery pen onto the finisher pork outlet.
+ */
+export function herdCullProductId(
+  input: LivestockRoleInput,
+): string | undefined {
+  const role = livestockRoleForHerd(input);
+  if (role === undefined) return undefined;
+  return calibratedCullProductId(role);
+}
+
 /** Feed required in kg for a target gain in kg at the calibrated FCR. */
 export function feedForGainKg(
   species: CalibratedSpeciesId,
@@ -341,7 +355,9 @@ export const CALIBRATED_DAIRY = {
   dryPeriodDays: 60,
   peakYieldLbPerDay: { min: 85, max: 100 },
   daysToPeak: { min: 50, max: 60 },
-  rollingHerdAverageLbPerYear: { min: 24_500, max: 26_500 },
+  // Wood 305-day total at the peak-band midpoint (92.5 lb/day) is ~23,453 lb,
+  // so the published RHA band matches the curve it is derived from.
+  rollingHerdAverageLbPerYear: { min: 23_000, max: 25_500 },
   classIiiBaseCentsPerCwt: { min: 1750, max: 1950 },
   proteinBasePct: 3.1,
   proteinAdjustmentCentsPerLb: 210,
@@ -369,7 +385,7 @@ export function woodLactationYieldLbPerDay(
   const b = 0.2;
   const c = 0.0035;
   if (dayInMilk === 0) return 0;
-  if (dayInMilk > CALIBRATED_DAIRY.lactationDays) return 0;
+  if (dayInMilk >= CALIBRATED_DAIRY.lactationDays) return 0;
   const peakDay = b / c;
   const shapeAtPeak = peakDay ** b * Math.exp(-c * peakDay);
   const shape = dayInMilk ** b * Math.exp(-c * dayInMilk);
@@ -404,9 +420,10 @@ export function butterfatPriceAdjustmentCentsPerCwt(
 }
 
 /**
- * Somatic-cell-count price adjustment in cents per cwt: premium below 100k,
- * penalty in the 350-500k band, and rejection at or above 750k cells/mL or a
- * positive antibiotic screen.
+ * Somatic-cell-count price adjustment in cents per cwt: premium at or below
+ * 100k, a continuous monotone penalty ramp across 100k-350k, the published
+ * 350-500k penalty band, a further ramp across 500k-750k, and rejection at or
+ * above 750k cells/mL or a positive antibiotic screen.
  */
 export function sccPriceAdjustmentCentsPerCwt(input: {
   readonly somaticCellsPerMl: number;
@@ -441,7 +458,28 @@ export function sccPriceAdjustmentCentsPerCwt(input: {
       rejected: false,
     };
   }
-  return { adjustmentCentsPerCwt: 0, rejected: false };
+  const premium = CALIBRATED_DAIRY.sccPremiumCentsPerCwt;
+  const penalty = CALIBRATED_DAIRY.sccPenaltyCentsPerCwt;
+  const premiumMax = CALIBRATED_DAIRY.sccPremiumMaxSomaticCellsPerMl;
+  const penaltyMin = CALIBRATED_DAIRY.sccPenaltyMinCellsPerMl;
+  const penaltyMax = CALIBRATED_DAIRY.sccPenaltyMaxCellsPerMl;
+  const reject = CALIBRATED_DAIRY.sccRejectCellsPerMl;
+  // 100k-350k: ramp from the premium down to the penalty so every step up in
+  // SCC moves the price (the old 0-adjustment gap gave no decision signal).
+  if (input.somaticCellsPerMl < penaltyMin) {
+    const t =
+      (input.somaticCellsPerMl - premiumMax) / (penaltyMin - premiumMax);
+    return {
+      adjustmentCentsPerCwt: Math.round(premium + (penalty - premium) * t),
+      rejected: false,
+    };
+  }
+  // 500k-750k: keep punishing higher SCC right up to the calibrated reject.
+  const t = (input.somaticCellsPerMl - penaltyMax) / (reject - penaltyMax);
+  return {
+    adjustmentCentsPerCwt: Math.round(penalty + (penalty * 2 - penalty) * t),
+    rejected: false,
+  };
 }
 
 export const DAIRY_DRY_OFF_LACTATION_DAY =
@@ -616,6 +654,10 @@ export const CALIBRATED_DISEASE_RESPONSE = {
     depopulate: true,
     controlZoneMiles: 6.2,
     indemnityApplies: true,
+    // Acute HPAI is a catastrophic die-off, not an ordinary 14-day quarantine:
+    // the calibrated share of a flock lost on the first night of a severity-1
+    // outbreak before the remaining birds are depopulated.
+    acuteMortalityPerDay: 0.5,
   },
 } as const;
 

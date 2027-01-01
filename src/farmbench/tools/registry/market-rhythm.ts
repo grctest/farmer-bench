@@ -1,10 +1,19 @@
 /** Agent tool for market calendar, cash bids and weight classes. */
+import { getBuyerStanding } from '../../engine/buyer-standing.ts';
+import { resolvedHerdWeightKg } from '../../engine/livestock-growth.ts';
+import {
+  processorMeatProductId,
+  processorQuoteForHerd,
+} from '../../engine/livestock-processing.ts';
 import {
   cashBidCents,
+  cashBidSignalRef,
   enableMarketRhythm,
   MARKET_REPORTS,
   marketRhythmAlerts,
   marketRhythmStatus,
+  recordCashBid,
+  weightAdviceSpecies,
   weightClassAdvice,
 } from '../../engine/market-rhythm.ts';
 import {
@@ -16,6 +25,7 @@ import {
   marketPriceUnit,
   spotQuoteForLot,
 } from '../../engine/markets.ts';
+import { processorReputationKey } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { cullQuoteForHerd } from '../livestock/registry-livestock.ts';
 import {
@@ -28,21 +38,6 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[events-markets#Markets and risks#Market report rhythm]]
-function marketRhythmSpecies(speciesId: string): 'cattle' | 'hog' | undefined {
-  if (
-    speciesId === 'cattle' ||
-    speciesId === 'feedlot' ||
-    speciesId === 'beef_cow_calf' ||
-    speciesId === 'dairy_cow'
-  ) {
-    return 'cattle';
-  }
-  if (speciesId === 'hog' || speciesId === 'swine' || speciesId === 'pig') {
-    return 'hog';
-  }
-  return undefined;
-}
-
 /** Single entry point for scheduled market information. */
 export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -53,7 +48,29 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_markets',
       phase: 'M/A/E',
       description:
-        'Market rhythm: opt into scheduled report days, read the report calendar, read a noisy daily cash bid (optionally for a specific sale lot), or assess a live animal by species or persisted herd weight.',
+        'Market rhythm: read the report calendar, read a noisy daily cash bid (optionally for a specific sale lot), or assess a live animal by species or persisted herd weight. Sessions enable the report seam at creation unless the run disables it; send action=enable to opt in explicitly. Reports apply on the report day\'s Night pass after that day\'s close and limit-order sweep, so the repriced quote is visible the following morning. A cash bid is a bounded daily print that never exceeds the settleable engine quote; its signalRef can be passed to sell_spot as decision evidence while settlement stays at the engine quote.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['enable', 'calendar', 'bid', 'weight'],
+          },
+          crop: { type: 'string' },
+          cropId: { type: 'string' },
+          crop_id: { type: 'string' },
+          lotId: { type: 'string' },
+          lot_id: { type: 'string' },
+          species: { type: 'string' },
+          herdId: { type: 'string' },
+          herd_id: { type: 'string' },
+          weightKg: { type: 'number' },
+          weight_kg: { type: 'number' },
+          dry_run: { type: 'boolean' },
+        },
+        required: ['action'],
+      },
       invoke: (
         state: FarmState,
         args: unknown,
@@ -76,6 +93,9 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK' as const,
               data: {
                 ...marketRhythmStatus(state),
+                ...(context?.marketRhythmEnabledBy === undefined
+                  ? {}
+                  : { enabledBy: context.marketRhythmEnabledBy }),
                 reports: MARKET_REPORTS,
                 alerts: marketRhythmAlerts(state).map((alert) => alert.id),
               },
@@ -113,13 +133,32 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               }
               const referenceCents = state.market?.pricesCents[crop];
               const unboundBid = cashBidCents(state, crop, seed);
+              const unit = marketPriceUnit(crop, state.market?.priceProfiles);
+              const signalRef = cashBidSignalRef(
+                state.clock.yearIndex,
+                state.clock.day,
+                crop,
+              );
+              const nextState =
+                unboundBid === null || referenceCents === undefined
+                  ? state
+                  : recordCashBid(state, {
+                      signalRef,
+                      yearIndex: state.clock.yearIndex,
+                      day: state.clock.day,
+                      crop,
+                      bidCents: unboundBid,
+                      spotQuoteCentsPerUnit: referenceCents,
+                      bidBasis: 'market-close',
+                      unit,
+                    });
               return {
-                state,
+                state: nextState,
                 code: 'OK' as const,
                 data: {
                   crop: requestedCrop,
                   bidCents: unboundBid,
-                  unit: marketPriceUnit(crop, state.market?.priceProfiles),
+                  unit,
                   // Same comparison fields as the lot-bound form: the market
                   // close is the reference quote when no lot is named.
                   spotQuoteCentsPerUnit: referenceCents,
@@ -128,6 +167,11 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                       ? null
                       : unboundBid - referenceCents,
                   bidBasis: 'market-close',
+                  ...(unboundBid === null || referenceCents === undefined
+                    ? { signalPersisted: false }
+                    : { signalRef, signalPersisted: true }),
+                  settlementBasis: 'spotQuote',
+                  enablingTool: 'sell_spot',
                 },
               };
             }
@@ -168,8 +212,27 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
               seed,
               quote.priceCentsPerUnit,
             );
+            const signalRef = cashBidSignalRef(
+              state.clock.yearIndex,
+              state.clock.day,
+              lot.id,
+            );
+            const nextState =
+              bidCents === null
+                ? state
+                : recordCashBid(state, {
+                    signalRef,
+                    yearIndex: state.clock.yearIndex,
+                    day: state.clock.day,
+                    crop,
+                    bidCents,
+                    spotQuoteCentsPerUnit: quote.priceCentsPerUnit,
+                    bidBasis: 'lot-quote',
+                    unit: lot.unit,
+                    lotId: lot.id,
+                  });
             return {
-              state,
+              state: nextState,
               code: 'OK' as const,
               data: {
                 ...quote,
@@ -179,13 +242,17 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                 spreadCentsPerUnit:
                   bidCents === null ? null : bidCents - quote.priceCentsPerUnit,
                 bidBasis: 'lot-quote',
+                ...(bidCents === null
+                  ? { signalPersisted: false }
+                  : { signalRef, signalPersisted: true }),
+                settlementBasis: 'spotQuote',
                 enablingTool: 'sell_spot',
               },
             };
           }
           case 'weight': {
             const speciesArg = stringArgAny(input, 'species');
-            const speciesArgClass = marketRhythmSpecies(speciesArg);
+            const speciesArgClass = weightAdviceSpecies(speciesArg);
             const herdId = stringArgAny(input, 'herdId', 'herd_id');
             const herd =
               herdId.length === 0
@@ -204,7 +271,7 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
             const herdSpecies =
               herd === undefined
                 ? undefined
-                : marketRhythmSpecies(herd.speciesId);
+                : weightAdviceSpecies(herd.speciesId);
             if (herd !== undefined && herdSpecies === undefined) {
               return {
                 state,
@@ -242,12 +309,8 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
             }
             const weightKg =
               herd === undefined
-                ? numberArg(
-                    input,
-                    'weightKg',
-                    numberArg(input, 'weight_kg', 0),
-                  )
-                : herd.avgWeightKg;
+                ? numberArg(input, 'weightKg', numberArg(input, 'weight_kg', 0))
+                : resolvedHerdWeightKg(herd);
             if (
               herd === undefined &&
               (weightKg === undefined ||
@@ -283,11 +346,66 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
             }
             const assessment = weightClassAdvice(weightKg ?? 0, species);
             // Every outlet the advice can name, with the quote helper each
-            // one actually settles through where a shared helper exists.
+            // one actually settles through.
             const cullQuote =
               herd === undefined
                 ? undefined
                 : cullQuoteForHerd(state, herd, context);
+            const products = context?.catalog?.products.products ?? [];
+            const productPriceCents = (id: string): number =>
+              products.find((candidate) => candidate.id === id)?.base_price
+                .amount_cents ?? 0;
+            const processorStanding = getBuyerStanding(
+              state,
+              processorReputationKey(
+                context?.catalog?.markets.processors?.[0]?.id,
+              ),
+            );
+            const processingQuote =
+              herd === undefined
+                ? undefined
+                : (() => {
+                    const meatProductId = processorMeatProductId(
+                      herd.speciesId,
+                    );
+                    const specWeightKg = context?.catalog?.animals.animals.find(
+                      (candidate) => candidate.id === herd.speciesId,
+                    )?.weight_kg;
+                    return processorQuoteForHerd({
+                      state,
+                      herd,
+                      priceCentsPerLb:
+                        meatProductId === undefined
+                          ? 0
+                          : productPriceCents(meatProductId),
+                      cullPriceCentsPerHead: cullQuote?.priceCentsPerHead ?? 0,
+                      processorPriceMultiplier:
+                        processorStanding.priceMultiplier,
+                      ...(resolvedHerdWeightKg(herd) === undefined &&
+                      typeof specWeightKg === 'number'
+                        ? { liveWeightKg: specWeightKg }
+                        : {}),
+                    });
+                  })();
+            // A non-meat species quotes through the same state-derived cull
+            // quote `send_to_processing` settles, so fall back to it when the
+            // carcass quote is unavailable.
+            const processingGrossCents =
+              processingQuote !== undefined &&
+              processingQuote.expectedPayoutCents > 0
+                ? processingQuote.expectedPayoutCents
+                : (cullQuote?.priceCentsPerHead ?? 0) * (herd?.head ?? 0);
+            const processingPerHeadCents =
+              herd === undefined || herd.head <= 0
+                ? 0
+                : Math.round(processingGrossCents / herd.head);
+            const primaryQuoteAvailable = processingGrossCents > 0;
+            const primaryPriceCentsPerHead = primaryQuoteAvailable
+              ? processingPerHeadCents
+              : (cullQuote?.priceCentsPerHead ?? 0);
+            const primaryProceedsCents = primaryQuoteAvailable
+              ? processingGrossCents
+              : primaryPriceCentsPerHead * (herd?.head ?? 0);
             return {
               state,
               code: 'OK' as const,
@@ -303,58 +421,106 @@ export const marketRhythmToolEntries: readonly OrderedToolDefinition[] = [
                   ? { requestedSpecies: speciesArg }
                   : {}),
                 weightKg,
+                // A species-only read has no persisted herd weight, so its
+                // advice is ungrounded and names no outlet quote.
+                grounded: herd !== undefined,
                 ...(herd === undefined
                   ? { weightSource: 'caller-weight' }
                   : { herdId, weightSource: 'herd-state' }),
                 ...assessment,
                 ...(assessment.advice === 'sell' &&
                 herd !== undefined &&
-                cullQuote !== undefined
+                cullQuote !== undefined &&
+                processingQuote !== undefined
                   ? {
+                      quotes: {
+                        cull: {
+                          priceCentsPerHead: cullQuote.priceCentsPerHead,
+                          grossProceedsCents:
+                            cullQuote.priceCentsPerHead * herd.head,
+                          cullClass: cullQuote.cullClass,
+                          monthsLate: cullQuote.monthsLate,
+                          enablingTool: 'cull_livestock',
+                        },
+                        processing: {
+                          priceCentsPerHead: processingPerHeadCents,
+                          grossProceedsCents: processingGrossCents,
+                          expectedPayoutCents: processingGrossCents,
+                          quoteAvailable: primaryQuoteAvailable,
+                          payoutBasis:
+                            processingQuote?.quoteAvailable === true
+                              ? processingQuote.payoutBasis
+                              : 'state-derived cull quote per head',
+                          enablingTool: 'send_to_processing',
+                        },
+                      },
                       recommendation: {
+                        outlet: primaryQuoteAvailable
+                          ? 'send_to_processing'
+                          : 'cull_livestock',
                         headCount: herd.head,
-                        limitPriceCentsPerHead:
-                          cullQuote.priceCentsPerHead,
-                        grossProceedsCents:
-                          cullQuote.priceCentsPerHead * herd.head,
-                        proceedsBasis:
-                          'headCount × cull quote (before sale fees)',
+                        priceCentsPerHead: primaryPriceCentsPerHead,
+                        grossProceedsCents: primaryProceedsCents,
+                        proceedsBasis: primaryQuoteAvailable
+                          ? `headCount × processor quote (${processingQuote.payoutBasis}, before fees)`
+                          : 'headCount × cull quote (before sale fees)',
                       },
                     }
                   : {}),
-                ...(assessment.advice === 'sell'
+                ...(assessment.advice === 'sell' && herd !== undefined
                   ? {
-                      enablingTool: 'send_to_processing',
-                      ...(herd === undefined
-                        ? {}
-                        : {
-                            enablingArgs: {
-                              herdId,
-                              headCount: herd.head,
-                            },
-                            outlets: [
+                      enablingTool: primaryQuoteAvailable
+                        ? 'send_to_processing'
+                        : 'cull_livestock',
+                      enablingArgs: {
+                        herdId,
+                        headCount: herd.head,
+                      },
+                      outlets: [
+                        {
+                          tool: 'send_to_processing',
+                          args: { herdId, headCount: herd.head },
+                          priceCentsPerHead: processingPerHeadCents,
+                          grossProceedsCents: processingGrossCents,
+                          quoteAvailable: primaryQuoteAvailable,
+                          quoteBasis:
+                            processingQuote?.quoteAvailable === true
+                              ? processingQuote.payoutBasis
+                              : 'state-derived cull quote per head',
+                        },
+                        ...(cullQuote === undefined
+                          ? []
+                          : [
                               {
-                                tool: 'send_to_processing',
-                                args: { herdId, headCount: herd.head },
+                                tool: 'cull_livestock',
+                                args: { herdId },
+                                priceCentsPerHead: cullQuote.priceCentsPerHead,
+                                grossProceedsCents:
+                                  cullQuote.priceCentsPerHead * herd.head,
+                                cullClass: cullQuote.cullClass,
+                                monthsLate: cullQuote.monthsLate,
                               },
-                              ...(cullQuote === undefined
-                                ? []
-                                : [
-                                    {
-                                      tool: 'cull_livestock',
-                                      args: { herdId },
-                                      priceCentsPerHead:
-                                        cullQuote.priceCentsPerHead,
-                                      cullClass: cullQuote.cullClass,
-                                      monthsLate: cullQuote.monthsLate,
-                                    },
-                                  ]),
-                              {
-                                tool: 'manage_livestock',
-                                args: { action: 'sell', herdId },
-                              },
-                            ],
-                          }),
+                            ]),
+                        {
+                          tool: 'manage_livestock',
+                          args: { action: 'sell', herdId, head: herd.head },
+                        },
+                        {
+                          tool: 'manage_livestock',
+                          args: {
+                            action: 'auction',
+                            herdId,
+                            headCount: herd.head,
+                          },
+                          note: 'sealed-bid live ring; reserve basis is book (85% of book value) or premium (above the bid band)',
+                        },
+                      ],
+                    }
+                  : {}),
+                ...(assessment.advice === 'sell' && herd === undefined
+                  ? {
+                      groundingNote:
+                        'species-only read: pass herdId for a persisted weight and an outlet quote',
                     }
                   : {}),
               },

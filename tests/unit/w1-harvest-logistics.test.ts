@@ -22,7 +22,11 @@ function stateWithOrders(ids: readonly string[]): FarmState {
   const base = buildStartingState(catalog);
   return {
     ...base,
-    workOrders: ids.map((id) => ({ id })),
+    workOrders: ids.map((id) => ({
+      id,
+      operation: 'harvest',
+      status: 'queued',
+    })),
   } as unknown as FarmState;
 }
 
@@ -72,19 +76,54 @@ describe('bookCustomCrew input validation', () => {
   });
 });
 
-describe('assignGrainCart capacity validation', () => {
-  test('non-finite and sub-1 capacities are rejected without state corruption', () => {
+describe('assignGrainCart validation', () => {
+  test('empty ids are rejected without state corruption', () => {
     const state = stateWithOrders(['WO-1']);
-    for (const capacity of [Number.NaN, Number.POSITIVE_INFINITY, 0, 0.5]) {
-      const result = assignGrainCart(state, 'WO-1', 'CART-A', capacity);
+    for (const [orderId, cartId] of [
+      ['', 'CART-A'],
+      ['WO-1', ''],
+    ] as const) {
+      const result = assignGrainCart(state, orderId, cartId);
       expect(result.ok).toBe(false);
       if (result.ok) continue;
       expect(result.code).toBe('VALIDATION_ERROR');
       expect(result.state).toBe(state);
     }
     expect(logisticsFor(state).carts).toHaveLength(0);
-    const valid = assignGrainCart(state, 'WO-1', 'CART-A', 1);
+    const valid = assignGrainCart(state, 'WO-1', 'CART-A');
     expect(valid.ok).toBe(true);
+  });
+
+  test('cart capacity is derived from state, not the caller', () => {
+    const state = stateWithOrders(['WO-1']);
+    const result = assignGrainCart(state, 'WO-1', 'CART-A');
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const cart = logisticsFor(result.state).carts[0];
+    expect(cart?.cartCapacityBu).toBeGreaterThanOrEqual(1);
+    expect(cart?.cartCapacityBu).toBeLessThan(900);
+  });
+
+  test('duplicate assignment and non-live orders are refused', () => {
+    const state = stateWithOrders(['WO-1']);
+    const first = assignGrainCart(state, 'WO-1', 'CART-A');
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    const duplicate = assignGrainCart(first.state, 'WO-1', 'CART-A');
+    expect(duplicate.ok).toBe(false);
+    if (duplicate.ok) return;
+    expect(duplicate.code).toBe('DUPLICATE_RECORD');
+    const completed = {
+      ...first.state,
+      workOrders: first.state.workOrders.map((order) => ({
+        ...order,
+        status: 'complete' as const,
+      })),
+    } as FarmState;
+    const refused = assignGrainCart(completed, 'WO-1', 'CART-B');
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.code).toBe('PRECONDITION_FAILED');
   });
 });
 

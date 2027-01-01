@@ -247,3 +247,42 @@ cannot tell "herd too low" from "journey too long" by code.
   buyer-standing ignored.
 - Settlement: cash lands the same tick for product/live-head sales; processor
   payouts book a scheduled receivable collected on `pickupDay`.
+
+---
+
+## Implementation status (2026-12-30)
+
+Every finding in this report is now implemented and verified against the
+current tree. Several items had already been fixed in the tree by other work
+before this pass; those are marked **already in tree** and were re-verified.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| H-1 | High | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts#welfarePremiumMultiplier` (below-standard band now `0.85 + score/50*0.12`, new `WELFARE_BELOW_STANDARD_FLOOR = 0.85`); `lat.md/livestock-systems.md#Welfare and husbandry` (band table published) | New test `tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts`: `49→0.968`, `43→0.953`, `0→0.85`, monotonic, and a real product sale at score 40 settles `welfareMultiplier 0.946` with revenue `< 320`. Re-run probe `SELL_LOW`: herd score 40 → multiplier 0.946. |
+| H-2 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`LOT_NOT_CONTAMINATED`, `LOT_NOT_REFUSED`, plus `CONTROL_ZONE_BLOCK` and `RESIDUE_HOLD_ACTIVE` emitted by the sale gate/food-safety handlers). `LOT_QUARANTINED` and `FEED_SAFETY_HOLD` were already registered in the tree. | New tests: every food-safety refusal code is in `TOOL_RESULT_CODES`/`isKnownToolCode`; a dispatcher call to `dispose_contaminated_eggs` on a clean lot returns `LOT_NOT_CONTAMINATED` (not `HARNESS_ERROR`); engine `disposeContaminatedEggs` returns the same registered code. |
+| M-1 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#herdStatus` — `get_herd_status` herd payload now carries `welfare: { score, band, meetsMinimumStandard, premiumMultiplier, components, issues }` built from `herdWelfare`. | New test compares `get_herd_status.herds[0].welfare` with `get_observation.herds[0].welfare` (score and multiplier equal). Re-run probe `OBSERVE`: `getHerdStatusHasWelfare: true`. |
+| M-2 | Medium | Already fixed in tree — verified | `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` includes `processor_delivery`; `src/farmbench/tools/livestock/livestock.ts` description documents it; `lat.md/livestock-systems.md#Movement, processing, and reportables` names it. | `source-verified` against the current tree. |
+| M-3 | Medium | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts#herdWelfare` — stale bedding scores `0` (was `3`); a neglected, well-spaced confined layer flock now floors at `47 < 50`; documented in `lat.md/livestock-systems.md#Welfare and husbandry`. | New test: neglected 60-head confined layer (space 25 + housing 12 + SCC 10, stale bedding 0, care 0, health 0) scores 47, `meetsMinimumStandard false`, `premiumMultiplier < 1`. |
+| M-4 | Medium | Already fixed in tree — verified | `src/farmbench/tools/registry/species-husbandry.ts` description now reads "collects eggs into one saleable egg lot"; `src/farmbench/engine/species-husbandry.ts#performSpeciesChore` falls back to the unregistered layer flock's head count and books an `EGG-CHORE-...` saleable lot without a poultry cycle. | New test: `perform_species_chore`-equivalent `performSpeciesChore collect_eggs` on an unregistered layer flock succeeds and books an `EGG-CHORE-` lot. |
+| L-1 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#livestockProductWelfareMultiplier`; `SaleableLotObservation` (`src/farmbench/engine/observe.ts`) gains `welfareMultiplier` and `welfareAdjustedQuoteCentsPerUnit`; animal-product/egg/milk saleable lots populate them; `src/farmbench/engine/food-safety.ts#livestockProductSpeciesIds` publishes the product→species map. | New tests: seeded egg lot and milk lot both publish `welfareMultiplier` and `welfareAdjustedQuoteCentsPerUnit` through `get_observation.sales.saleableLots`. |
+| L-2 | Low | Implemented and verified | `WelfareCertificationObservation` (`src/farmbench/engine/observe.ts`) gains `certificationPremiumPct` and `welfareScorePremiumMaxPct`; `welfareCertificationView` (`src/farmbench/engine/observe-views.ts`) publishes both; `premiumPct` is documented as the certification program premium. | New test: `welfareCertification` carries `certificationPremiumPct: 8`, `welfareScorePremiumMaxPct: 8` beside `minimumStandard: 50` / `premiumFloor: 65`. |
+| L-3 | Low | Implemented and verified | `src/farmbench/engine/food-safety.ts#LOT_OUTLET_OVERRIDE_KEYS` gains `premiumPct`, `eggPremiumPct`, `welfarePremiumPct`. | New test: `sellLivestockProduct` echoes all three in `ignoredCallerArgs`. |
+| L-4 | Low | Implemented and verified | `src/farmbench/tools/tool-codes.ts` registers `DELIVERY_TRANSPORT_WELFARE_REJECTED`; `src/farmbench/tools/registry/markets.ts` and `src/farmbench/tools/livestock/registry-livestock-depth.ts` return it from the transport-welfare branch. | New test: `send_to_processing` with `transportCondition: 'poor'` returns `DELIVERY_TRANSPORT_WELFARE_REJECTED`; registry assertions. |
+| L-5 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock` adds `enablingTool: 'order_input'` to the `INSUFFICIENT_INVENTORY` refusal. | New test: missing ration lot returns `INSUFFICIENT_INVENTORY` with `enablingTool: 'order_input'`. |
+
+### Intentional behaviour changes
+
+- `welfarePremiumMultiplier` below 50 is now steeper (`0.85` at 0 → `0.968` at
+  49) than the legacy `0.9 → 0.998` curve.
+- Stale bedding contributes 0 welfare points instead of 3, making the 50
+  minimum standard reachable through care neglect alone.
+- Transport-welfare rejections now report `DELIVERY_TRANSPORT_WELFARE_REJECTED`
+  instead of `DELIVERY_REJECTED`.
+
+### Reference/golden artifact note
+
+The welfare curve and stale-bedding floor change scenario outputs for any
+off-standard or stale-bedding herd. Any golden/reference artifacts that encode
+those welfare scores/multipliers are now stale; they were not regenerated in
+this pass (`bun run golden:update` / `reference:year` / `api:manifest` are out
+of scope).

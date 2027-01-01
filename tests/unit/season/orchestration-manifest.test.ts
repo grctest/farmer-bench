@@ -1,6 +1,7 @@
 /** Season manifest auto-write. */
 import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
@@ -9,7 +10,10 @@ import {
   commitSeasonSeedSet,
   planSeasonAttempts,
 } from '../../../src/farmbench/season/manager.ts';
-import { readSeasonManifest } from '../../../src/farmbench/season/manifests.ts';
+import {
+  readPublicationSeasonManifest,
+  readSeasonManifest,
+} from '../../../src/farmbench/season/manifests.ts';
 import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
 
 /** Plan. */
@@ -71,6 +75,19 @@ describe('season manifest auto-write', () => {
     ).toBeUndefined();
   }, 120_000);
 
+  test('orchestration records invariant hub evidence on the attempt manifest', async () => {
+    const result = await orchestrateSeason(
+      plan(['model-a']),
+      () => new ScriptedProvider(() => ({ calls: [] })),
+      { maxRoundsPerPhase: 1 },
+    );
+    const invariant = result.manifests[0]?.invariant;
+    expect(invariant).toBeDefined();
+    expect(invariant?.checks).toBeGreaterThan(0);
+    expect(invariant?.failures).toBe(0);
+    expect(invariant?.finalVerdictsOk).toBe(true);
+  }, 120_000);
+
   test('orchestration leaves the manifest alone without a data directory', async () => {
     const result = await orchestrateSeason(
       plan(['model-a']),
@@ -112,6 +129,64 @@ describe('season manifest auto-write', () => {
       ).rejects.toThrow(/days per attempt must be a positive safe integer/);
     }
   });
+
+  test('close binds archive bytes when an archive content reader is supplied', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-content-reader-'));
+    try {
+      await orchestrateSeason(
+        plan(['model-a']),
+        () => new ScriptedProvider(() => ({ calls: [] })),
+        {
+          dataDir,
+          maxRoundsPerPhase: 1,
+          daysPerAttempt: 1,
+          manifestGeneratedAt: '2026-02-01T00:00:00.000Z',
+          archiveContentReader: (path) => readFile(path),
+        },
+      );
+      const stored = await readSeasonManifest(dataDir, 'auto-season');
+      expect(typeof stored.archiveContentSeal).toBe('string');
+      const publication = await readPublicationSeasonManifest(
+        dataDir,
+        'auto-season',
+      );
+      expect(publication.archiveContentSeal).toBe(stored.archiveContentSeal);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('a harness failure archives its run directory when a data directory is supplied', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-harness-archive-'));
+    try {
+      const result = await orchestrateSeason(
+        plan(['model-crash']),
+        () => {
+          throw new Error('adapter boom');
+        },
+        {
+          dataDir,
+          maxRoundsPerPhase: 1,
+          daysPerAttempt: 1,
+          preflight: false,
+          manifestGeneratedAt: '2026-02-01T00:00:00.000Z',
+        },
+      );
+      expect(
+        result.manifests.every(
+          (manifest) => typeof manifest.archivePath === 'string',
+        ),
+      ).toBe(true);
+      const stored = await readSeasonManifest(dataDir, 'auto-season');
+      expect(
+        stored.attempts.every(
+          (attempt) => typeof attempt.archivePath === 'string',
+        ),
+      ).toBe(true);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

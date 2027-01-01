@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   advanceHoneyStorage,
+  apiaryObservationProjection,
   apiaryStorageQuality,
   dryStorageSuitability,
   HONEY_STORAGE_CRYSTALLIZE_C,
@@ -129,11 +130,67 @@ describe('honey storage environmental readiness', () => {
     expect(graded.code).toBe('OK');
     const gradeRows = (
       graded.data as {
-        grades: { effectiveHoneyGrade: string; saleGrade: string }[];
+        grades: {
+          grade: string;
+          effectiveHoneyGrade: string;
+          saleGrade: string;
+        }[];
       }
     ).grades;
     expect(gradeRows[0]?.effectiveHoneyGrade).toBe('B');
     expect(gradeRows[0]?.saleGrade).toBe('B');
+    expect(gradeRows[0]?.grade).toBe('B');
+
+    const entry = state.apiary[0];
+    if (entry === undefined) throw new Error('missing apiary entry');
+    const projection = apiaryObservationProjection(entry, {
+      clock: state.clock,
+      fields: state.fields,
+      apiarySeams: state.apiarySeams ?? [],
+    });
+    expect(projection.grade).toBe('B');
+    expect(projection.honeyGrade.grade).toBe('B');
+    expect(projection.honeyGrade.priceMultiplier).toBe(0.9);
+  });
+
+  test('humid storage downgrade reaches the observation projection and grade readout', () => {
+    const base = establish(1);
+    const state: FarmState = {
+      ...base,
+      apiary: base.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 5 },
+        honeyMoisturePct: 17.5,
+        honeyFloralPurityPct: 95,
+        storageTempC: 28,
+        storageHumidityPct: 85,
+        storageDays: 30,
+      })),
+    };
+    const afterNight = nightTick(state);
+    const entry = afterNight.apiary[0];
+    if (entry === undefined) throw new Error('missing apiary entry');
+    expect(entry.honeyGrade).toBe('processing');
+    const projection = apiaryObservationProjection(entry, {
+      clock: afterNight.clock,
+      fields: afterNight.fields,
+      apiarySeams: afterNight.apiarySeams ?? [],
+    });
+    expect(projection.grade).toBe('processing');
+    expect(projection.settledGrade).toBe('processing');
+    expect(projection.honeyGrade.grade).toBe('processing');
+    expect(projection.honeyGrade.priceMultiplier).toBe(0.4);
+    const graded = manageBees(afterNight, { action: 'grade' }, { catalog });
+    expect(graded.code).toBe('OK');
+    const gradeRows = (
+      graded.data as {
+        grades: { grade: string; effectiveHoneyGrade: string }[];
+      }
+    ).grades;
+    expect(gradeRows[0]).toMatchObject({
+      grade: 'processing',
+      effectiveHoneyGrade: 'processing',
+    });
   });
 
   test('storage climate control offsets the store and charges weekly upkeep', () => {

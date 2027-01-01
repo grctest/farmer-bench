@@ -37,7 +37,11 @@ export function createLimeWorkOrder(
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
-    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+    return {
+      state,
+      code: 'UNKNOWN_FIELD',
+      data: { message: 'unknown field', enablingTool: 'get_fields', fieldId },
+    };
   }
   const productId =
     stringArgAny(input, 'productId', 'product_id', 'product') || 'lime';
@@ -201,17 +205,30 @@ export function createLimeWorkOrder(
   // Pre-consumption disclosure: the rate, field area, published working width
   // and the expected pH step are visible before the lime tons are spent. The
   // rate is locked once the pass completes, so a mis-set rate is not silently
-  // discovered as a yield shortfall after the fact.
+  // discovered as a yield shortfall after the fact. The engine scales the pH
+  // step to the treated share, so a zone-scoped order must preview that share
+  // rather than the whole-field rate (F-LP-10).
+  const treatedShare = field.acres > 0 ? acres / field.acres : 1;
   const effectiveRate = incorporationPlanned
-    ? rateValue
-    : Math.max(0.05, rateValue * 0.3);
+    ? rateValue * treatedShare
+    : Math.max(0.05, rateValue * 0.3) * treatedShare;
   const expectedPhDelta =
-    Math.round(
-      (applyLime(field.soil, effectiveRate).ph - field.soil.ph) * 1000,
-    ) / 1000;
+    effectiveRate <= 0
+      ? 0
+      : Math.round(
+          (applyLime(field.soil, effectiveRate).ph - field.soil.ph) * 1000,
+        ) / 1000;
   // Sufficiency and staleness are advisory: the only booking block above is
   // the pH ceiling the engine itself enforces, so these never promise a block.
   const agronomicWarnings: string[] = [];
+  const hasCompletedSoilTest = (field.soilTests ?? []).some((test) =>
+    soilTestResultAvailable(test, state.clock),
+  );
+  if (!hasCompletedSoilTest) {
+    agronomicWarnings.push(
+      'no completed soil test on file: the rate is not calibrated to measured pH; run soil_test for a composite-based recommendation',
+    );
+  }
   if (field.soil.ph >= LIME_SUFFICIENCY_PH_MIN) {
     agronomicWarnings.push(
       `field pH ${field.soil.ph} is already in the ${LIME_SUFFICIENCY_PH_MIN}-${LIME_PH_CEILING} sufficiency band; extra lime is unlikely to pay`,
@@ -296,7 +313,11 @@ export function createLimeVraWorkOrders(
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const field = state.fields.find((item) => item.id === fieldId);
   if (field === undefined) {
-    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+    return {
+      state,
+      code: 'UNKNOWN_FIELD',
+      data: { message: 'unknown field', enablingTool: 'get_fields', fieldId },
+    };
   }
   const rawZones =
     input['zoneIds'] ??

@@ -6,7 +6,11 @@
  * so the tick, cohort readout and agent tools share one age-structured model.
  */
 
-import { resolveLivestockRoleBaseline } from './calibrated-livestock.ts';
+import {
+  calibratedFeedConversionRatio,
+  livestockRoleForHerd,
+  resolveLivestockRoleBaseline,
+} from './calibrated-livestock.ts';
 
 export type AgeClass =
   | 'neonate'
@@ -32,6 +36,12 @@ export interface SpeciesGrowthCurve {
   readonly replacementRate: number;
   /** Productive lifespan before culling (days). */
   readonly lifespanDays: number;
+  /** Days from birth to weaning (swine two-stage curve). */
+  readonly weanAgeDays?: number;
+  /** Days from weaning to nursery exit (swine two-stage curve). */
+  readonly nurseryDays?: number;
+  /** Live weight at nursery exit / finisher entry (kg). */
+  readonly nurseryWeightKg?: number;
 }
 
 // @lat: [[livestock-systems#Livestock systems#Nutrition and growth]]
@@ -42,6 +52,14 @@ export interface SpeciesGrowthCurve {
  * livestock-health.ts and persisted avgWeightKg; weanWeightKg is not this.
  */
 export const FEEDLOT_PURCHASE_WEIGHT_KG = 380;
+
+/**
+ * Feeder-cattle placement age (days from birth) when bought into a feedlot.
+ * A bought-in feeder is placed after weaning; days on feed are measured from
+ * this placement age. Kept separate from WEAN_MIN_AGE_DAYS because feedlot
+ * stock is never weaned on-farm.
+ */
+export const FEEDLOT_PLACEMENT_AGE_DAYS = 180;
 
 /** Shared species growth curves constant used across livestock growth calculations. */
 export const SPECIES_GROWTH_CURVES: Readonly<
@@ -77,11 +95,16 @@ export const SPECIES_GROWTH_CURVES: Readonly<
     weanWeightKg: 7,
     marketWeightKg: 140,
     matureWeightKg: 220,
-    daysToMarket: 120,
+    // Two-stage swine cycle: 1.5 -> 7 kg by weaning (day 21), 7 -> 25 kg over
+    // the 42-day nursery, 25 -> 140 kg over the 120-day finishing stage.
+    daysToMarket: 183,
     peakDailyGainKg: 0.85,
     feedConversionRatio: 3,
     replacementRate: 0.4,
     lifespanDays: 900,
+    weanAgeDays: 21,
+    nurseryDays: 42,
+    nurseryWeightKg: 25,
   },
   // Stage-scoped swine roles: the nursery grows 15-55 lb stock to finisher
   // entry, while a breeding sow is already mature and cycles on the 160-day
@@ -175,6 +198,13 @@ export function ageClassForAge(speciesId: string, ageDays: number): AgeClass {
   return 'mature';
 }
 
+/** Normalised Gompertz-like progress from 0 to 1 over a stage. */
+function stageProgress(progress: number): number {
+  if (progress <= 0) return 0;
+  if (progress >= 1) return 1;
+  return (1 - Math.exp(-3.2 * progress)) / (1 - Math.exp(-3.2));
+}
+
 /** Weight on the species curve at a given age. */
 export function weightAtAgeKg(speciesId: string, ageDays: number): number {
   const curve = SPECIES_GROWTH_CURVES[speciesId];
@@ -183,14 +213,47 @@ export function weightAtAgeKg(speciesId: string, ageDays: number): number {
     throw new RangeError('age must be finite and non-negative');
   }
   if (ageDays <= 0) return curve.birthWeightKg;
+  // Two-stage swine curve: honour the weaning and nursery waypoints instead of
+  // folding the whole birth-to-market span into one early surge.
+  if (
+    curve.weanAgeDays !== undefined &&
+    curve.nurseryDays !== undefined &&
+    curve.nurseryWeightKg !== undefined
+  ) {
+    const weanAge = curve.weanAgeDays;
+    const nurseryEnd = weanAge + curve.nurseryDays;
+    if (ageDays <= weanAge) {
+      const share = Math.min(1, ageDays / Math.max(1, weanAge));
+      return (
+        curve.birthWeightKg + (curve.weanWeightKg - curve.birthWeightKg) * share
+      );
+    }
+    if (ageDays <= nurseryEnd) {
+      const share = Math.min(
+        1,
+        (ageDays - weanAge) / Math.max(1, curve.nurseryDays),
+      );
+      return (
+        curve.weanWeightKg +
+        (curve.nurseryWeightKg - curve.weanWeightKg) * share
+      );
+    }
+    if (ageDays <= curve.daysToMarket) {
+      const growDays = Math.max(1, curve.daysToMarket - nurseryEnd);
+      const share = Math.min(1, (ageDays - nurseryEnd) / growDays);
+      return (
+        curve.nurseryWeightKg +
+        (curve.marketWeightKg - curve.nurseryWeightKg) * share
+      );
+    }
+  }
   const progress = Math.min(1, ageDays / curve.daysToMarket);
-  // Normalised Gompertz-like curve that reaches market weight exactly.
-  const raw = 1 - Math.exp(-3.2 * progress);
-  const normaliser = 1 - Math.exp(-3.2);
-  const growth = progress >= 1 ? 1 : raw / normaliser;
-  const marketGain = curve.marketWeightKg - curve.birthWeightKg;
-  const marketWeight = curve.birthWeightKg + marketGain * growth;
-  if (ageDays <= curve.daysToMarket) return marketWeight;
+  if (ageDays <= curve.daysToMarket) {
+    // Normalised Gompertz-like curve that reaches market weight exactly.
+    const growth = stageProgress(progress);
+    const marketGain = curve.marketWeightKg - curve.birthWeightKg;
+    return curve.birthWeightKg + marketGain * growth;
+  }
   const matureProgress = Math.min(
     1,
     (ageDays - curve.daysToMarket) /
@@ -200,6 +263,37 @@ export function weightAtAgeKg(speciesId: string, ageDays: number): number {
     curve.marketWeightKg +
     (curve.matureWeightKg - curve.marketWeightKg) * matureProgress
   );
+}
+
+/**
+ * Single live-weight authority for a persisted herd: the weighed average when
+ * one exists, otherwise the species age curve for a herd that records its age.
+ * Every outlet (grade, payout, weigh default, status, weight advice) reads this
+ * so an unweighed herd cannot be graded at 0 kg while priced at another basis.
+ */
+export function resolvedHerdWeightKg(herd: {
+  readonly speciesId: string;
+  readonly avgWeightKg?: number;
+  readonly daysSinceBirth?: number;
+}): number | undefined {
+  if (
+    typeof herd.avgWeightKg === 'number' &&
+    Number.isFinite(herd.avgWeightKg) &&
+    herd.avgWeightKg > 0
+  ) {
+    return herd.avgWeightKg;
+  }
+  if (
+    typeof herd.daysSinceBirth !== 'number' ||
+    !Number.isFinite(herd.daysSinceBirth)
+  ) {
+    return undefined;
+  }
+  const curveWeight = weightAtAgeKg(
+    herd.speciesId,
+    Math.max(0, herd.daysSinceBirth),
+  );
+  return curveWeight > 0 ? curveWeight : undefined;
 }
 
 /** Daily gain ceiling at the animal's current weight and age. */
@@ -258,7 +352,6 @@ export const WEAN_MIN_AGE_DAYS: Readonly<Record<string, number>> = {
   dairy_cow: 180,
   sheep: 90,
   swine: 21,
-  feedlot: 180,
 };
 
 /** Share of market weight a calf must reach before weaning. */
@@ -266,10 +359,22 @@ export const WEAN_MIN_WEIGHT_SHARE = 0.35;
 
 // @lat: [[livestock-systems#Livestock systems#Weaning and young-stock sale]]
 /** Catalog product used when a weaned young animal is processed for sale. */
-export function weanedSaleProductId(speciesId: string): string | null {
+export function weanedSaleProductId(
+  speciesId: string,
+  herd?: {
+    readonly sowHead?: number;
+    readonly avgWeightKg?: number;
+    readonly daysSinceBirth?: number;
+  },
+): string | null {
   // Swine roles share the species but not the outlet: nursery and finisher
   // stock wean as piglets, while a breeding sow is culled, never weaned.
-  const roleId = resolveLivestockRoleBaseline(speciesId)?.roleId;
+  // A persisted sow herd resolves to `swine_sow` (not the species baseline),
+  // so it must not be offered the piglet outlet.
+  const roleId =
+    herd === undefined
+      ? resolveLivestockRoleBaseline(speciesId)?.roleId
+      : livestockRoleForHerd({ speciesId, ...herd });
   if (roleId === 'swine_nursery' || roleId === 'swine_finish') return 'piglet';
   if (roleId === 'swine_sow') return null;
   switch (speciesId) {
@@ -358,8 +463,10 @@ export function weanedHeadPremiumCents(
   head: number,
 ): number {
   // A breeding sow has no weaned outlet (see weanedSaleProductId), so she
-  // earns no weaned premium even when head is tagged as weaned.
+  // earns no weaned premium even when head is tagged as weaned. Feedlot stock
+  // is bought in after weaning and never has a weaned young-stock outlet.
   if (resolveLivestockRoleBaseline(speciesId)?.roleId === 'swine_sow') return 0;
+  if (speciesId === 'feedlot') return 0;
   const curve = SPECIES_GROWTH_CURVES[speciesId];
   if (curve === undefined || !Number.isSafeInteger(head) || head <= 0) return 0;
   return Math.round(curve.weanWeightKg * head * 20);
@@ -393,8 +500,14 @@ export function speciesStageReport(
     daysToMarket:
       gain <= 0 ? 0 : Math.ceil((curve.marketWeightKg - weightKg) / gain),
     dailyGainKg: Math.round(gain * 1000) / 1000,
+    // The night tick converts feed with the calibrated lifecycle ratio, so
+    // the growth readout must publish that same authority rather than the
+    // weight-scaled helper (which remains for the broiler grade ladder).
     feedConversionRatio:
-      Math.round(feedConversionAtWeight(speciesId, weightKg) * 100) / 100,
+      Math.round(
+        (calibratedFeedConversionRatio(speciesId) ??
+          feedConversionAtWeight(speciesId, weightKg)) * 100,
+      ) / 100,
     matureWeightKg: curve.matureWeightKg,
   };
 }

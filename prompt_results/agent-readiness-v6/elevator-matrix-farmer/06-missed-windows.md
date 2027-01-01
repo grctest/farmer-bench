@@ -51,3 +51,9 @@ All six are in `TOOL_RESULT_CODES`; `toolStatusForCode` maps them to `rejected` 
 | Recoverable | Pass | `SLOT_REQUIRED` / `DELIVERY_REQUIRED` / `NOT_AT_ELEVATOR` name the next tool; a missed booking is closed so the agent can re-book for a new day. |
 | Settled/durable | Pass | Ledger `losses`/`cash` posting; booking removal in `state.scheduled`; morning cash reads the ledger balance. |
 | Year boundary | Pass | Absolute-day comparison handles rollover; `dueYearIndex` optional default current year. |
+
+---
+
+## Post-remediation status (2026-12-31)
+
+EM-09 (dead `sell_spot` missed-window branch removed; `applyDeliveryWindowMisses` is the single authority) and EM-10 (delivery deadline enabling tool) are implemented and unit-test-verified. Stage remains fully functional. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

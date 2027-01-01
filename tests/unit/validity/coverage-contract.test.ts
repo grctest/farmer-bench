@@ -7,6 +7,14 @@ import {
   COVERAGE_WIRING,
   type CoverageWiringEntry,
 } from '../../../src/farmbench/validity/coverage-contract.ts';
+import {
+  assertExploitBotContractPinned,
+  assertMetamorphicContractPinned,
+  COVERAGE_CONTRACT_FINGERPRINT,
+  coverageContractFingerprint,
+  PINNED_EXPLOIT_BOT_IDS,
+  PINNED_REQUIRED_METAMORPHIC_IDS,
+} from '../../../src/farmbench/validity/coverage-pin.ts';
 import { EXPLOIT_BOT_IDS } from '../../../src/farmbench/validity/exploits.ts';
 import { REQUIRED_METAMORPHIC_IDS } from '../../../src/farmbench/validity/metamorphic.ts';
 
@@ -118,7 +126,12 @@ describe('coverage contract', () => {
       const text = source(entry.file);
       expect(text).toContain(entry.entryPoint);
       if (entry.assertsCoverage) {
-        expect(text).toMatch(/assert(?:Metamorphic|ExploitBot)Coverage\(\)/);
+        // Every path asserts the executed coverage variants, not enumeration
+        // only, so a present-but-failing bot or relation cannot pass preflight.
+        expect(text).toContain('assertExecutedMetamorphicCoverage()');
+        expect(text).toMatch(
+          /assertExploitBotCoverage\(\s*\{\s*requireExecuted:\s*true\s*\}\s*\)/,
+        );
       }
       if (entry.reachesReleaseReport) {
         expect(text).toMatch(/coverageContract|coveragePass/);
@@ -131,5 +144,32 @@ describe('coverage contract', () => {
     expect(collection).toContain('coveragePass: coverageContract.complete');
     expect(release).toContain('coverageContract');
     expect(release).toContain("'--collect'");
+  });
+
+  test('the coverage contract is pinned and refuses to shrink', () => {
+    expect(PINNED_EXPLOIT_BOT_IDS).toEqual(EXPLOIT_BOT_IDS);
+    expect(PINNED_REQUIRED_METAMORPHIC_IDS).toEqual(REQUIRED_METAMORPHIC_IDS);
+    expect(
+      coverageContractFingerprint({
+        exploitBots: EXPLOIT_BOT_IDS,
+        metamorphicRelations: REQUIRED_METAMORPHIC_IDS,
+      }),
+    ).toBe(COVERAGE_CONTRACT_FINGERPRINT);
+    expect(() => assertExploitBotContractPinned(EXPLOIT_BOT_IDS)).not.toThrow();
+    expect(() =>
+      assertMetamorphicContractPinned(REQUIRED_METAMORPHIC_IDS),
+    ).not.toThrow();
+    expect(() =>
+      assertExploitBotContractPinned(EXPLOIT_BOT_IDS.slice(0, -1)),
+    ).toThrow(/drifted from committed pin/);
+    expect(() =>
+      assertMetamorphicContractPinned(REQUIRED_METAMORPHIC_IDS.slice(0, -1)),
+    ).toThrow(/drifted from committed pin/);
+  });
+
+  test('wiringComplete treats the static-only nightly path as non-release', () => {
+    const contract = buildCoverageContract();
+    expect(contract.complete).toBe(true);
+    expect(contract.wiringComplete).toBe(true);
   });
 });

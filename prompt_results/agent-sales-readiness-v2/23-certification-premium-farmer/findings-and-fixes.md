@@ -161,3 +161,124 @@ current tree. Every finding cites a live-caller chain (`source-verified`) or a f
 | F6 | LOW | Failed audit has no notice / observation alert |
 | F7 | LOW | 3 failing certification unit tests |
 | F8 | INFO | No certification→standing effect |
+
+---
+
+## Implementation status
+
+Re-verified against the current tree after implementing the fixes. All findings are resolved;
+two are "no code change" because the tree had already wired the behaviour or the design has no
+standing contract to enforce. Verification commands and probe evidence are in
+[verification.md](verification.md); regression tests live in
+`tests/unit/sales-readiness-certification-premium.test.ts`.
+
+### F1 — HIGH — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `src/farmbench/engine/certifications.ts` —
+  `certificationEvidenceCorroborated` and new private
+  `certificationWorkOrderCompletedDay`; imports `clockAtTick`.
+- **Change:** a completed work order now corroborates a dated field record when either the
+  planned `dueDay`/`dueYearIndex` or, when `dueDay` is null, the completion day derived from
+  `lastProgressTick` (falling back to `startedTick`/`createdTick`) falls on or before the
+  evidence day in the same crop year. A future work date is still refused.
+- **Tests:** `tests/unit/sales-readiness-certification-premium.test.ts` — F1 tests (engine
+  corroboration and `log_certification_record` end-to-end) plus `C-04` in
+  `tests/unit/admin-fixes-certification.test.ts`.
+- **Probe:** `CERT_FIELD_RECORD` now returns `fieldRecordAttempt.code: "OK"` with
+  `evidenceFiled: true` instead of `VALIDATION_ERROR`.
+- **Intentional behaviour change:** field records no longer require a planned due date that no
+  public work-order creator supplies.
+
+### F2 — HIGH — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `src/farmbench/engine/observe-views-slices.ts` — `SALES_SLICE_FLOOR`,
+  `boundSalesSlices`; `src/farmbench/engine/observe.ts` — `catalogues.channels` mapping and its
+  row type.
+- **Change:** `credentials` joined `SALES_SLICE_FLOOR` so certification status/transition/premium
+  survives the sales character budget; when the budget is exceeded the catalog-wide
+  `availablePrograms` copy is dropped first (it is re-published by `get_certifications`), never
+  the enrolled certification rows. Channel catalogue rows now publish
+  `requiresCertification` (`channel.requires_certification ?? null`).
+- **Tests:** F2 test asserts the observation carries `credentials.certifications` under the
+  budget and that `food_hub.requiresCertification === 'local_csa'` while the spot channel is
+  `null`. `tests/unit/engine/p0-observation-exposure.test.ts` bounded/sales tests pass.
+- **Probe:** `CERT_PAID_HERD` and `CERT_FIELD_RECORD` now report `credentialsPresent: true`,
+  `certificationsInObservation: 1`, and `channelCataloguePublishesRequiresCertification: true`.
+- **Intentional behaviour change:** the observation always carries the seller's own certification
+  standing; the full catalog program list remains on `get_certifications`.
+
+### F3 — MEDIUM — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `src/farmbench/engine/certifications.ts` — `auditCertificationsNight`
+  (`passedAuditApplicationIds`), `resolveCertificationSale`;
+  `src/farmbench/engine/certification-audit.ts` — `withCertificationAuditOutcome`;
+  `src/farmbench/tools/registry/certification.ts` — `get_certifications` `auditOutcome`.
+- **Change:** a compliant claim whose seeded draw fires is audited and recorded as
+  `lastAuditPassed: true` (both on the Night sweep and at a sale attempt); a missed draw stays a
+  skip. `get_certifications` publishes `auditOutcome: 'passed' | 'skipped' | 'failed' | null`.
+- **Tests:** F3 test in `sales-readiness-certification-premium.test.ts`; the stale
+  "complete evidence is not night-audited" assertion in
+  `tests/unit/entity-readiness/contractors-certification-auditor.test.ts` was updated to the new
+  contract ("complete evidence passes its night audit").
+- **Probe:** `CERT_PAID_HERD` ends with `lastAuditPassed: true`, `lastAuditYearIndex: 0`,
+  `auditOutcome: "passed"`.
+- **Intentional behaviour change:** passing an audit is now a reachable, recorded outcome.
+
+### F4 — MEDIUM — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `src/farmbench/engine/certifications.ts` — `certificationExpectedRecords`.
+- **Change:** computes expected records from the application start year for every non-expired
+  status (certified, applying, suspended) instead of returning 0 unless certified. Expired claims
+  still report 0.
+- **Tests:** F4 tests (suspended claim returns 2; applying 3-year claim returns 2);
+  `tests/unit/crossfixes-observation.test.ts` now observes `expectedRecords: 1` for an applying
+  claim (previously failing).
+- **Probe:** `CERT_FIELD_RECORD` and `CERT_NO_RECORDS` suspended claims now report
+  `expectedRecords: 2`.
+
+### F5 — MEDIUM — ALREADY WIRED (VERIFIED) + REGRESSION TEST
+
+- **Re-check finding:** all four crop sale paths already call `certificationDefinitionsFor`
+  (`src/farmbench/tools/registry/certification.ts`), which wraps
+  `certificationsWithTransitional`: `markets-tool-sell-spot.ts` (`certificationDefinitionsFor`),
+  `market-channels.ts` (`:585`), `logistics.ts` (`:456`, `:2160`) and
+  `markets-specialty.ts` (`:947`). `markets.ts` also routes through the same helper. The original
+  audit's direct `catalog.certifications.certifications` references no longer exist in those
+  handlers.
+- **Tests:** F5 regression test asserts `certificationDefinitionsFor` appends
+  `organic_transitional` to a catalog that omits it.
+
+### F6 — LOW — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `src/farmbench/engine/certifications.ts` — calls
+  `withCertificationSuspendedNotices` from `auditCertificationsNight` and
+  `resolveCertificationSale`; `src/farmbench/engine/certification-audit.ts` —
+  `withCertificationSuspendedNotices`; `src/farmbench/engine/observe-alerts.ts` —
+  `domainObservationAlerts` suspension alert, notice code mapping and high-severity set.
+- **Change:** a caught certification failure appends `NOTICE-CERT-SUSPENDED-<n>` with code
+  `CERTIFICATION_SUSPENDED` and `enablingTool: 'reinstate_certification'`, and the observation
+  publishes a `certification:<applicationId>:suspended` high-severity alert naming
+  `reinstate_certification`.
+- **Tests:** F6 test asserts both the notice and the observation alert.
+- **Probe:** `CERT_NO_RECORDS` and `CERT_FIELD_RECORD` now return the suspension alert in
+  `observationAlertsAfter`.
+
+### F7 — LOW — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols:** `tests/unit/admin-fixes-certification.test.ts` — proration-basis assertion.
+- **Change:** the stale assertion expecting the old "enrolled acres" basis now asserts the
+  current `200 units/acre/year eligibility ledger` basis. Re-checking the tree showed the
+  original three failing tests had mostly been updated since the audit; the remaining stale
+  assertion was fixed. The suite passes 9/9.
+
+### F8 — INFO — RESOLVED (NO CODE CHANGE)
+
+- **Re-check finding:** no certification linkage exists in `community.ts`, `buyer-standing.ts`,
+  `reputation.ts` or `direct-channels.ts`, and the shipped `lat.md` docs do not define a
+  certification→standing contract (they promise neighbour standing from complaints and buyer
+  standing from delivery/default behaviour only). Certification value flows through sale price,
+  cash, the fraud fine and `certificationNavCents`.
+- **Decision:** this is an intentional design boundary, not a defect. Adding a new standing
+  mechanic would change unrelated settlement economics and is not required by any documented
+  contract, so no code change was made.
+

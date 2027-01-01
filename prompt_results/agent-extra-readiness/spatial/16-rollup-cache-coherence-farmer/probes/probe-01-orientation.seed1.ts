@@ -10,7 +10,6 @@ import {
   createSession,
   invokeTool,
 } from '../../../../../src/farmbench/runner/dispatcher.ts';
-import { buildObservation } from '../../../../../src/farmbench/engine/observe.ts';
 import { gridTickEnabled } from '../../../../../src/farmbench/engine/spatial/grid-tick.ts';
 import { rollupCacheStats } from '../../../../../src/farmbench/engine/spatial/parallel/rollup-cache.ts';
 
@@ -22,8 +21,8 @@ const state = run.state;
 const field = state.fields[0]!;
 const cache = session.gridWorld.rollupCache;
 
-const observation = buildObservation(state, { catalog });
-const obsJson = JSON.stringify(observation);
+const observation = await invokeTool(session, 'get_observation', {});
+const obsJson = JSON.stringify(observation.data);
 
 const fieldStatus: any = await invokeTool(session, 'get_field_status', {
   fieldId: field.id,

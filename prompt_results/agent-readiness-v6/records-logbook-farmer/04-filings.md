@@ -137,3 +137,7 @@ once-only Night charges?
 penalties priced and posted once). Gaps: `get_upcoming_obligations` does not
 list compliance deadlines (F-38-3), `movement_records` deadline input is
 caller-supplied (F-38-5), and one dead penalty branch remains.
+
+---
+
+**Post-remediation (2026-12-31):** F-38-3 verified (compliance filing deadlines on `get_upcoming_obligations`); F-38-5 fixed — dynamic `movement_records` application day comes only from persisted movement state and a caller `applicationDay` cannot backdate it.

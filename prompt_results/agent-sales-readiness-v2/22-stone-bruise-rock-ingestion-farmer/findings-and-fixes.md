@@ -183,3 +183,52 @@ fixed-seed `--seed 1` dispatcher probe (`runtime-probed`, see
 - `stone_pick` is reachable, decrements `stoneLoad` 2 → 1 (`crop-operations.ts:2088-2130`), and
   improves harvested quantity (4,609 → 4,924 cwt per zone).
 - The whole-field harvest path calls all stone/rock helpers (no dead export).
+
+---
+
+## Implementation status
+
+Re-verified 2026-12-30 against the current tree. Some findings were already fixed by
+other work in the tree before this implementation pass (F3, F6, F7); the rest were
+implemented here. The pre-fix evidence above is kept intact, and the re-run probe output
+is at [probes/probe-stone-bruise-season.post-fix.output.jsonl](probes/probe-stone-bruise-season.post-fix.output.jsonl).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Implemented and verified | `src/farmbench/engine/harvest.ts#boundMachineIdFor`; `crop-completion-harvest.ts#applyHarvestCompletion` (harvestMachine lookup, `applyHarvestDowntime`); `crop-zone-commit.ts#settleZonedRockIngestion` | `tests/unit/engine/stone-bruise-rock-ingestion.test.ts` → F1: completed order (`machineId: null`, `lastMachineId: 'M-COMBINE'`) sets `outOfService: true`, `readyTick = tick + 8` |
+| F2 | HIGH | Implemented and verified | `crop-zone-commit.ts#settleZonedRockIngestion` (once-per-work-order ledger memo guard) | `stone-bruise-rock-ingestion.test.ts` → F2: two-zone commit posts exactly one `Rock ingestion repair` |
+| F3 | HIGH | Already fixed in tree, re-verified | `crop-zone-commit.ts#settleZonedHarvest` folds `soilGradingQualityFactor({ stoneLoad, cropId })` into `valueFactor` | post-fix seed-1 probe: zoned STONY lot 4,211,352c vs CLEAN 4,787,532c (`0.88×` price drag); `zoned-harvest-parity.test.ts` stone-dockage test passes |
+| F4 | MEDIUM | Implemented and verified | `observe-views.ts` stone block uses `representativeFieldStand(field)`; `registry-work-orders.ts` `stone_pick` gate uses `representativeFieldStand(field)`; `observe-alerts.ts` already resolved zoned stands via `fieldZoneStands` | `stone-bruise-rock-ingestion.test.ts` → F4: zoned potato observation reports `stoneCeiling: 0`, `stoneBruiseRiskPct: 12` |
+| F5 | MEDIUM | Implemented and verified | `machinery-configure.ts` accepts `rockTrapEngaged` (writes `machine.rockTrap.engaged`); `input-schema-fallbacks.ts` advertises `rockTrapEngaged`/`rock_trap_engaged`; harvest machine lookup now resolves the retained binding so the trap is read at completion | `stone-bruise-rock-ingestion.test.ts` → F5: `configure_machine` returns OK with `rockTrap.engaged: true`; a trapped combine posts no rock repair |
+| F6 | MEDIUM | Already fixed in tree, re-verified | `tool-codes.ts` registers `NO_CONTRACT` in `DOMAIN_REJECTION_CODES`; `market-sale-paths.ts#noContractRefusal` returns `enablingTool: 'sign_marketing_contract'` | `tests/unit/produce-holding-readiness.test.ts` (`isKnownToolCode('NO_CONTRACT')`), `tests/unit/engine/root-cellar-frost.test.ts` (sell_spot returns `NO_CONTRACT`, not `HARNESS_ERROR`) |
+| F7 | MEDIUM | Already fixed in tree, re-verified | whole-field `crop-completion-harvest.ts` quantity no longer applies the stone dock; the single fold is `soilGradingQualityFactor` | post-fix seed-1 probe: whole-field STONY 10,800 cwt @ 814 vs CLEAN 10,800 cwt @ 925 (`0.88×` value only); `zoned-harvest-parity.test.ts` stone test |
+| F8 | MEDIUM | Implemented and verified | `crop-zones.ts#harvestZone`/`buildZoneHarvestLot` stamps `stoneLoad` and `rockIngestionDowntimeDays`; `crop-zone-commit.ts#settleZonedHarvest` exposes `stoneLoad`/`rockOutcome` into the zoned lot | `stone-bruise-rock-ingestion.test.ts` → F8: zoned dry-bean lot has `harvestReport.stoneLoad: 2` and `rockIngestionDowntimeDays: 2`; post-fix probe shows zoned potato lots carry `stoneLoad: 2` |
+| F9 | MEDIUM | Implemented and verified | `tools/registry/observability.ts` `get_field_status` row publishes `stoneCeiling`, `stoneBruiseRiskPct`, `stoneBruiseDockageShare`, `stoneStrikeOddsPct`, `stoneAfterPick`, `stoneBruiseRiskAfterPickPct` and the `stonePick` hint | `stone-bruise-rock-ingestion.test.ts` → F9: status row has ceiling 0, risk 12, after-pick 1, and `stonePick` |
+| F10 | LOW | Implemented and verified | `tools/registry/machinery.ts` `TIER_NOT_QUALIFIED` (buy and lease) now carries `requiresWorkerId` and `enablingSteps`: `hire_worker` → `manage_workforce certify` | `stone-bruise-rock-ingestion.test.ts` → F10: error names both steps |
+| F11 | LOW | Implemented and verified | `crop-completion-harvest.ts` and `crop-zone-commit.ts` gate `rockIngestionOutcome` on `isCombineHarvestCrop(cropId) \|\| isCombine`; the seeded `stones.damage` roll is independent of the rock ingestion outcome | `stone-bruise-rock-ingestion.test.ts` → F11: a potato harvester on a stony field posts no `Rock ingestion repair`; combine crop still does |
+| F12 | LOW | Implemented and verified | `crop-completion-harvest.ts` bruise sample uses `stoneBruiseRiskPct(field.stoneLoad, crop.id)`; `crop-quality.ts#harvestQualityOverlay` potato overlay bruise also follows the sensitivity curve; `crop-zone-commit.ts#settleZonedHarvest` stamps zoned `bruisePct` and `crop-zones.ts` writes it on the zoned lot | `stone-bruise-rock-ingestion.test.ts` → F12: potato load 0 → `bruisePct: 2`, load 2 → `bruisePct: 14`, and grades differ |
+
+### Intentional behaviour changes
+
+- **Combine-only rotor ingestion (F11).** `rockIngestionOutcome` now applies only to combine
+  harvests (`isCombineHarvestCrop(cropId) || isCombine`). Root lifters (potato, sugar beet,
+  pumpkin) no longer receive the 25,000c rock-ingestion bill or the two-day downtime; they keep
+  only the seeded `stones.damage` roll (8,500c × load + condition loss).
+- **Multi-zone rock is billed once per work order (F2).** The once-per-order guard is the ledger
+  memo `Rock ingestion repair (<orderId>) <fieldId>`.
+- **Machine binding at completion (F1, plus F5).** Harvester lookups now use
+  `boundMachineIdFor(order)` (`order.machineId ?? order.lastMachineId`), so combine settings,
+  rock-trap state, condition loss and grain-tank fill all see the machine a completed order
+  actually used.
+- **Zoned lots now carry `bruisePct`, `stoneLoad` and `rockIngestionDowntimeDays` (F8, F12).**
+- **`configure_machine` accepts `rockTrapEngaged` (F5).**
+
+### Additional correctness fixes in the same scope
+
+- Whole-field and zoned stone-damage rolls (`Harvester stone damage`) no longer depend on
+  `rockOutcome.damageCostCents > 0`; they are gated by `isStoneSensitiveCrop` + `stoneLoad > 0` +
+  not trapped, so root lifters keep the seeded stone strike after F11.
+- Zoned `Harvester stone damage` postings are also once-per-work-order and use the retained
+  machine binding for the condition loss.
+- `get_field_status` stone readout resolves the crop from zone stands, matching observation.
+

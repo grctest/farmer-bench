@@ -7,6 +7,8 @@
 // @lat: [[state-seams#State seams#Field and records]]
 export interface HarvestLogEntry {
   readonly cropId: string;
+  /** Field the harvested acres belong to; absent on legacy rows. */
+  readonly fieldId?: string;
   readonly yearIndex: number;
   readonly day: number;
   readonly bushels: number;

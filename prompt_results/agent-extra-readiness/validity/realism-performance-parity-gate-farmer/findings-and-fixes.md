@@ -76,3 +76,32 @@ Re-derived on 2026-12-30 from the current tree for `prompts/extra-prompts/validi
 
 Each fix should be covered by a positive and a negative test: a parity-preserving change passes, a projected-hash mismatch fails; a p95 inside the baseline passes, a p95 above `expected x toleranceMultiplier` fails; an unlabelled sample is skipped in default mode and rejected in strict mode; a missing required label fails. Seed-1 probes in this audit confirm the current comparator already behaves this way for injected inputs.
 
+
+## Implementation status
+
+Implemented on 2027-01-01 and verified with targeted unit tests and bounded probes (no full-year or release-suite job was run).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `scripts/validity-gates.ts` (`runCollection` folds `rulesetParity.pass` into `publishable`, emits `rulesetParity`); `src/farmbench/validity/performance.ts` (`runPerformanceProfile` calls `checkRulesetParity({seed:'1'})` and stores it; `rulesetParity` is part of the profile gate) | `bun /tmp/probe-profile2.ts`: `rulesetParity.pass=true`; `tests/unit/validity/realism-parity-gate.test.ts` passes |
+| F-02 | High | Implemented and verified | `src/farmbench/validity/performance-policy.ts` (new required baseline label `grid_live_night_close: 53.64`, alignment row); `src/farmbench/validity/performance.ts` (`liveGridNightCloseCellClose`, `LIVE_GRID_NIGHT_CLOSE_CELLS`, `grid_live_night_close` sample) | probe profile: `grid_live_night_close p95=60ms` vs limit 161ms; test asserts 161,800-cell fixture |
+| F-03 | High | Implemented and verified (advisory contract) | `src/farmbench/validity/performance-policy.ts` (`tick` description now "one canonical phase tick (13 live systems)"; provisional advisory handled by `summarizeBudgetChecks`) | `tests/unit/validity/realism-parity-gate.test.ts` boundary test: observation 25ms pass / 26ms fail, tick 5000ms provisional+advisory |
+| F-04 | High | Implemented and verified | `src/farmbench/validity/performance.ts` (`profileIdentityFailures`, `performanceProfileGate` carries `rulesetParity`); `scripts/validity-gates.ts` (`runProfile` payload `pass` requires `rulesetParity.pass`, `runCollection` `publishable`) | `realism-parity-gate.test.ts` fails a profile with missing/failed ruleset parity; profile gate pass requires it |
+| F-05 | Medium | Implemented and verified | `src/farmbench/validity/performance.ts` (`PerformanceProfile` now carries `seed`, `catalogHash`, `rulesetId`, `spatial`, `realismDomainsActive`, `rulesetParity`, `baselineRows`; populated in `runPerformanceProfile`) | probe profile printed seed/catalog/ruleset/spatial/realism/rulesetParity/baselineRows |
+| F-06 | Medium | Implemented and verified | `src/farmbench/validity/performance.ts` (`REALISM_OWNED_FIELD_KEYS`/`REALISM_OWNED_STATE_KEYS` exported, `standardParityProjection` classification, opening projected hash compared in `checkRulesetParity`, `RULESET_PARITY_DEFAULT_TICKS = 16`) | `tests/unit/validity/ruleset-parity.test.ts`: classification test, `openingHashIdentical`, default window >= 16 |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` (`shardParityNoticeForEntry` `failClosed` option throws on checksum divergence; `applyGridTickToState` passes `failClosed: true`) | `tests/unit/engine/sharded-parity-fixes.test.ts`: 0/1/2/4/8 shard state/layer digest parity + fail-closed notice test |
+| F-08 | Low | Implemented and verified | `src/farmbench/validity/performance.ts` (aggregate `parity.shardCount = 0` sentinel, `parityFailuresForSample` requires `parities` for `grid_night_close`); `scripts/validity-gates.ts` parity view requires the array; lat.md bench-only wording corrected | `realism-parity-gate.test.ts`: aggregate sentinel cannot replace parities; probe shows aggregate shardCount 0 and `parities 1,2,4,8` |
+| F-09 | Low | Implemented and verified | `src/farmbench/validity/performance.ts` (commit-store loop bound `warmupSamples + samples`, corrected comment); `src/farmbench/tools/registry/observe.ts` (`performance` readout already published; policy text now names the ruleset-parity gate) | probe profile with `samples:1, warmupSamples:0`; `get_validity_status` policy text updated |
+
+### Intentional behavior changes
+
+- `comparePerformanceProfile` / `comparePerformanceProfileStrict` now fail closed when a profile omits `seed`, `catalogHash`, `rulesetId`, `spatial`, `realismDomainsActive` or `rulesetParity`, and when `rulesetParity.pass` is false.
+- `checkRulesetParity` default window changed from 4 to 16 ticks (four days) and now also checks the projected opening hash.
+- `runPerformanceProfile` now measures a live-scale `grid_live_night_close` label and computes seed-1 ruleset parity, so a default profile run costs ~30 s on this host.
+- `shardParityNoticeForEntry` throws instead of only warning when called with `failClosed: true` (the live tick path) and the checksum diverges.
+
+### Environment-limited checks
+
+- `bun run types` did not complete within a 240 s timeout on this host (killed by SIGTERM, recorded as environment-limited).
+- A scoped `tsc --noEmit` over the changed files and their dependency graph (custom `tsconfig`) completed with exit code 0.
+- `bun run lat-coverage` exits 1 on pre-existing unanchored/duplicate `@lat` targets across the tree (including files untouched here); no new failure is attributable to these changes.

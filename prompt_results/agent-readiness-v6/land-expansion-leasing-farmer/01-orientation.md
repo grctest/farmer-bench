@@ -2,7 +2,8 @@
 
 ## Verdict
 
-**Partially functional** (source-verified). Every orientation tool is registered,
+**Functional** (source-verified, current tree 2026-12-31; the pre-remediation
+2026-12-28 verdict was "Partially functional", preserved below for provenance). Every orientation tool is registered,
 provider-visible and phase-open (`*`), and each returns state-derived economics.
 Two material observation gaps remain: `get_credit_status`/`get_lender_status`
 underwrite on operating-line debt only (LAND-06), and the covenant
@@ -47,3 +48,5 @@ underwrite on operating-line debt only (LAND-06), and the covenant
 - No observation of the exact `leaseNoticeRequiredDay` or renegotiation cap exists
   because no cap exists (see LAND-02).
 - Runtime probe: not performed.
+
+> Implementation status (2026-12-31): every finding raised in this stage is remediated and verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

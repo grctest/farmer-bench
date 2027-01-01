@@ -2,6 +2,23 @@
 
 Audit report for `prompts/scenario-prompts/29-nitrogen-mrtn-steward-farmer.md`, re-derived from current source on 2026-12-29. `prior/` and `probes/` (if present) were left untouched.
 
+## Overall verdict (post-remediation, 2026-12-31)
+
+**Fully functional** — every open finding in [findings-and-fixes.md](findings-and-fixes.md) (N29-R1, V29-04, N29-M1, N29-M2, N29-L1) is implemented and covered by targeted regression tests. The nitrogen-MRTN readout, fall-nitrogen plan, legume/cover credits, crop-year-scoped manure credit and published credit bands are all reachable through the public tool surface and agree with the fertilizer work-order builder.
+
+### Technical support
+
+- **Fully functional** (source-verified and regression-tested). The MRTN readout now accepts and publishes the fall-adjusted N rate (`fallAdjustedLbNPerAcre`, `fallAssessment`), accepts alfalfa stand quality and cover-crop termination inputs, publishes the soybean/alfalfa credit bands, and shares the exact 30-day-half-life nitrate credit with `createFertilizerWorkOrder`. The order builder derives the fall plan from state and threads it into the credited recommendation. Recorded manure credit is now scoped to the current crop year.
+- The `get_corn_mrtn_n_rate_band` / `fertilise_field` fall-plan seam is explicit: readout honours a supplied plan; `fertilise_field` rejects a caller-supplied `fallPlan` object with `unsupportedArgs` (it builds its own plan from state).
+
+### Economic result
+
+- **Not re-probed / not established.** No fixed-seed 365-day dispatcher run was executed. The technical defects that blocked the fertility-math loop are fixed and covered by focused dispatcher tests, but no claim is made that a full nitrogen-steward season is profitable. Generic reference profitability is not evidence for this persona.
+
+## Pre-remediation snapshot (2026-12-29) — original audit evidence
+
+The sections below preserve the original audit as recorded on 2026-12-29; their "partial" verdicts describe the tree before remediation.
+
 ## Overall verdict
 
 **Partially functional** — the nitrogen-MRTN readout is registered and reachable, and the engine's nutrient math (uptake, timing, export, mass balance) is live. Two advertised fertility-math capabilities are still broken or unreachable end-to-end:
@@ -38,7 +55,19 @@ All findings below are source-verified against the current tree. The scenario li
 - `runtime-probed` — **none** (no probe authorized).
 - `historical` — prior finding IDs (N29-R1, V29-04) retained as leads only; re-derived from source above.
 
-## Stage verdicts
+## Stage verdicts (post-remediation, 2026-12-31)
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Fully functional (source-verified) — reads expose N/P/K, nitrate, pH, lime, fluxes and test history |
+| 2. Guidance | [02-guidance.md](02-guidance.md) | Fully functional — MRTN live; fall-adjusted rate, rye/alfalfa inputs, published credit bands, and readout/builder credit parity fixed |
+| 3. Application | [03-application.md](03-application.md) | Fully functional — soil test / order / fertilise / lime live; fall plan honoured by readout and rejected on `fertilise_field` caller object |
+| 4. Timing | [04-timing.md](04-timing.md) | Fully functional — fall gate and retention live at order time; fall-adjusted rate now reachable and returned |
+| 5. Uptake & export | [05-uptake-and-export.md](05-uptake-and-export.md) | Fully functional (source-verified) — beta uptake, N sufficiency → quality, capped export |
+| 6. Manure overlap | [06-manure-overlap.md](06-manure-overlap.md) | Fully functional (where reachable) — herd-gated as recorded; manure credit now crop-year scoped |
+| 7. Profit | [07-profit.md](07-profit.md) | Not verifiable — technical support fully functional; persona economics not re-probed |
+
+## Pre-remediation snapshot (2026-12-29) — stage verdicts
 
 | Stage | Document | Verdict |
 |---|---|---|

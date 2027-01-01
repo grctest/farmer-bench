@@ -89,6 +89,35 @@ export function rasterizePolygon(
   return newlyWorked;
 }
 
+/**
+ * Clips an existing worked mask to an arbitrary field polygon: cells whose
+ * centre falls outside the polygon are cleared (1 -> 0). Returns the number of
+ * cleared cells. Used when a caller supplies a coverage polygon so progress
+ * still governs how much was worked while the polygon governs the field shape.
+ */
+export function clipMaskToPolygon(
+  grid: GridRef,
+  polygon: FieldPolygon,
+  mask: Float32Array,
+): number {
+  if (mask.length !== grid.cells) {
+    throw new RangeError('mask length must equal grid cell count');
+  }
+  let cleared = 0;
+  for (let row = 0; row < grid.rows; row += 1) {
+    const yM = (row + 0.5) * grid.cellM;
+    for (let col = 0; col < grid.cols; col += 1) {
+      const linearIndex = cellIndex(grid, row, col);
+      if (mask[linearIndex] !== 1) continue;
+      const xM = (col + 0.5) * grid.cellM;
+      if (pointInFieldPolygon(xM, yM, polygon.points)) continue;
+      mask[linearIndex] = 0;
+      cleared += 1;
+    }
+  }
+  return cleared;
+}
+
 export function polygonWorkedFraction(
   grid: GridRef,
   polygon: FieldPolygon,

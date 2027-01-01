@@ -2,20 +2,41 @@
 
 ## Overall verdict
 
-**Partially functional.**
+**Implemented and verified.**
 
-- **Technical support:** the lender loop is largely exposed and wired: the credit, package, collateral, lien-release, guarantee, distress, ledger, and NAV tools exist through `TOOL_REGISTRY`; the Night finance pass calls the covenant and interest paths; and pledged lots are guarded at the principal sale outlets. However, several core lender paths have source-verified defects, including an unreachable year-zero complete package and operating-line rollover, omitted covenant checks for term-loan-only borrowers, and an automatic term-loan servicing draw that ignores the persisted lender line limit.
-- **Economic viability:** **not established by this audit.** No fixed-seed public-dispatcher run was authorized, so this source-only audit makes no runtime profitability claim. The source arithmetic already shows that the first-year rollover path is structurally unreachable in a canonical 365-day season: the required prior-year tax return cannot exist at `yearIndex === 0`. That is a material constraint on the persona's seasonal edge regardless of seed.
+- **Technical support:** all twelve findings from the original source audit (LCF-01 through LCF-12) are remediated and covered by targeted tests. The lender loop is exposed and wired through `TOOL_REGISTRY`; the Night finance pass evaluates covenant and interest paths; pledged lots are guarded at the principal sale outlets. The remediation fixes the year-zero complete package and day-275 rollover (LCF-01), term-loan-only covenant exposure (LCF-02), persisted-line-limit servicing (LCF-03), D-rating status parity (LCF-04), returned-payment provenance (LCF-05), filing-day preservation (LCF-06), pending disbursement and pending-pledge visibility (LCF-07), state-derived underwriting inputs (LCF-08), overdraft-distress timing (LCF-09), livestock collateral resolution (LCF-10), the live collateral-sale covenant marker (LCF-11), and the effective draw ceiling readout (LCF-12).
+- **Economic viability:** **not established by a fixed-seed full-season run** in this remediation (no operator-authorized fixed-seed dispatcher probe was executed). The year-zero package and day-275 rollover obstruction documented in the audit is removed, so the seasonal lender edge is no longer structurally unreachable in a 365-day season. Targeted unit and handler-level tests verify the recorded technical behavior.
+
+## Post-remediation findings status
+
+| ID | Severity | Finding | Current status |
+| --- | --- | --- | --- |
+| LCF-01 | High | Year-zero complete lender package and day-275 rollover were unreachable | Implemented and verified |
+| LCF-02 | High | Covenant Night skipped term-loan-only borrowers | Implemented and verified |
+| LCF-03 | High | `serviceDueTermLoans` could draw beyond the persisted package limit | Implemented and verified |
+| LCF-04 | High | `get_credit_status` rewrote a recorded D rating to C | Implemented and verified |
+| LCF-05 | High | `record_returned_payment` could manufacture a commercial denial | Implemented and verified |
+| LCF-06 | Medium | Re-filing outside the review window could overwrite a timely filing day and degrade terms | Implemented and verified |
+| LCF-07 | Medium | Pending credit disbursements were not enumerated and the pledge view read a dead key | Implemented and verified |
+| LCF-08 | Medium | Commercial underwriting used inaccurate working-capital and DSCR proxies | Implemented and verified |
+| LCF-09 | Medium | Overdraft distress fired one night late and counted only deep overdrafts | Implemented and verified |
+| LCF-10 | Low | `pledge_collateral` advertised livestock but could not resolve a herd | Implemented and verified |
+| LCF-11 | Low | `no_collateral_sale_without_consent` had no writer | Implemented and verified |
+| LCF-12 | Low | `get_lender_status` omitted effective pledged headroom from the draw-capacity readout | Implemented and verified |
+
+All findings above remain detailed in [findings-and-fixes.md](findings-and-fixes.md), which now includes an Implementation status section.
 
 ## Audit basis
 
-- **Repository revision:** `412ab859d` (source-only inspection).
-- **Date:** 2026-12-29.
+- **Original audit repository revision:** `412ab859d` (source-only inspection on 2026-12-29).
+- **Remediation:** implemented and verified 2026-12-31; see [findings-and-fixes.md](findings-and-fixes.md) Implementation status and [verification.md](verification.md).
 - **Reference configuration for the planned season:** seed `1` (the runner's fixed fallback), ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks.
-- **Runtime evidence:** none. No `bun test`, no full check chain, no live provider, and no fixed-seed dispatcher probe were run. All material findings below are **source-verified** unless marked otherwise.
-- **Evidence classes:** **source-verified** (current source and design contract), **committed-artifact** (not used for current-status claims), **runtime-probed** (none), and **historical** (prior findings or notes only).
+- **Runtime evidence in the original audit:** none (source-only). The remediation adds targeted `bun test` evidence as recorded in [verification.md](verification.md).
+- **Evidence classes:** **source-verified** (current source and design contract), **committed-artifact** (not used for current-status claims), **runtime-probed** (targeted unit/handler tests in the remediation record), and **historical** (prior findings or notes only).
 
-## Findings at a glance
+## Pre-remediation findings snapshot (original audit evidence, preserved)
+
+The table below records the findings as written by the source-only audit on 2026-12-29. All are now implemented and verified; see the post-remediation table above and [findings-and-fixes.md](findings-and-fixes.md).
 
 | ID | Severity | Finding | Stage |
 | --- | --- | --- | --- |

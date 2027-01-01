@@ -1,0 +1,782 @@
+[
+  {
+    "name": "manage_consultation",
+    "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Standing-priced specialists (vet, nutritionist) scale their published fee by 0.95..1.05 with counterparty standing (0..100; neutral 50 = 1.0), and status publishes the effective `feeCents` for each specialist. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c fixed fee (standing does not price it), 3-day lag, 0.86 accuracy, 0.12 disclosed bias; a conflicting confident reply is rewritten to seek_second_opinion until resolve_second_opinion clears the conflict-verification spray hold (optional fieldId/field_id scopes that hold to one field), and the free bulletin second opinion costs 0.25 owner-hours with a 3-day delivery lag. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; a stale or verification-advising reply blocks pay_payroll until rebooked or a second opinion clears, and a fresh confident review grants 2 days of payroll-deadline grace. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+    "domain": "observe",
+    "action": "manage_consultation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_consultationInput",
+      "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Standing-priced specialists (vet, nutritionist) scale their published fee by 0.95..1.05 with counterparty standing (0..100; neutral 50 = 1.0), and status publishes the effective `feeCents` for each specialist. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c fixed fee (standing does not price it), 3-day lag, 0.86 accuracy, 0.12 disclosed bias; a conflicting confident reply is rewritten to seek_second_opinion until resolve_second_opinion clears the conflict-verification spray hold (optional fieldId/field_id scopes that hold to one field), and the free bulletin second opinion costs 0.25 owner-hours with a 3-day delivery lag. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; a stale or verification-advising reply blocks pay_payroll until rebooked or a second opinion clears, and a fresh confident review grants 2 days of payroll-deadline grace. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "specialistId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "specialist_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "subject": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "brief": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "requestId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "secondId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "secondConsultationId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "requestKey": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "consultationId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineral_product_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "properties": {
+                "action": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action"
+              ]
+            },
+            {
+              "properties": {
+                "verb": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "verb"
+              ]
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "not": {
+                "anyOf": [
+                  {
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "action"
+                    ]
+                  },
+                  {
+                    "properties": {
+                      "verb": {
+                        "type": "string",
+                        "const": "request"
+                      }
+                    },
+                    "required": [
+                      "verb"
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "allOf": [
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "specialistId": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialistId"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "specialist_id": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "specialist_id"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "topic": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "topic"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "subject": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "subject"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "brief": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "brief"
+                      ]
+                    },
+                    {
+                      "properties": {
+                        "question": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "question"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "request"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "request"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "specialistId"
+                    ],
+                    "properties": {
+                      "specialistId": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "specialist_id"
+                    ],
+                    "properties": {
+                      "specialist_id": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "topic"
+                    ],
+                    "properties": {
+                      "topic": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "subject"
+                    ],
+                    "properties": {
+                      "subject": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "brief"
+                    ],
+                    "properties": {
+                      "brief": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "question"
+                    ],
+                    "properties": {
+                      "question": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "apply_advice"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "apply_advice"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "consultationId"
+                    ],
+                    "properties": {
+                      "consultationId": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "requestId"
+                    ],
+                    "properties": {
+                      "requestId": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "cancel"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "cancel"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "resolve_second_opinion"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "resolve_second_opinion"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "id"
+                    ],
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "consultationId"
+                    ],
+                    "properties": {
+                      "consultationId": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "requestId"
+                    ],
+                    "properties": {
+                      "requestId": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "manage_consultationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "consult_union_rep",
+    "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. A stale or verification-advising reply blocks pay_payroll until rebooked or cleared by a second opinion; a fresh confident review grants 2 days of payroll-deadline grace. The reply is advisory and never hidden farm truth.",
+    "domain": "observe",
+    "action": "consult_union_rep",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "consult_union_repInput",
+      "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. A stale or verification-advising reply blocks pay_payroll until rebooked or cleared by a second opinion; a fresh confident review grants 2 days of payroll-deadline grace. The reply is advisory and never hidden farm truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "brief": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "question": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "requestKey": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "key": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "letterId": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "brief"
+          ],
+          "properties": {
+            "brief": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "question"
+          ],
+          "properties": {
+            "question": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "consult_union_repOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_work_windows",
+    "description": "Weather work windows: smoke/lightning day flags and the consolidated spray, harvest and outdoor windows for a field. The seam is enabled by default on a new run; action=enable is an idempotent opt-in for runs where workWindows was disabled.",
+    "domain": "observe",
+    "action": "manage_work_windows",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_work_windowsInput",
+      "description": "Weather work windows: smoke/lightning day flags and the consolidated spray, harvest and outdoor windows for a field. The seam is enabled by default on a new run; action=enable is an idempotent opt-in for runs where workWindows was disabled.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deficiency_flags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "smokeIndex": {
+          "type": "number"
+        },
+        "smokeTaintPct": {
+          "type": "number"
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "windowDays": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_work_windowsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

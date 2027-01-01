@@ -69,3 +69,21 @@ in [findings-and-fixes.md](findings-and-fixes.md).
 
 - Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: **held with low drift** — no hidden uplift, one outcome-coupling note
+
+## Post-fix status
+
+The outcome-coupling drift is fixed in `src/farmbench/engine/scoring.ts#scoreFarmRun`:
+each terminal base now computes its own `npcCapacityNavAdjustmentCents(...)`
+instead of inheriting the policy-selected basis' adjustment. The same terminal
+state now reports identical `terminalBases.holding` and `terminalBases.forced`
+under `completed` and `bankrupt`.
+
+- Post-fix probe: [probes/probe-flip-liquidation-fixes.seed1.out](probes/probe-flip-liquidation-fixes.seed1.out)
+  → `holdingOutcomeDeltaCents: 0`, `forcedOutcomeDeltaCents: 0`, `parityHolds: true`.
+- Regression tests: `tests/unit/engine/terminal-settlement-wiring.test.ts`
+  ("holding and forced terminal bases are outcome-invariant") and
+  `tests/unit/engine/terminal-nav-hardening.test.ts` ("same-state scoring
+  applies each base own occupancy adjustment once"; "scores always carry both
+  bases; terminal follows the resolved outcome").
+- `SCORING_POLICY_VERSION` bumped from `farmbench-scoring-v4` to
+  `farmbench-scoring-v5`.

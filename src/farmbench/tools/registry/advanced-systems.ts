@@ -1,4 +1,5 @@
 /** Advanced-systems tool entries: negotiation, options, ecosystem markets and supply shocks. */
+import { absoluteRunDay, daylightHoursForRunDay } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import {
   buyerStandingBlock,
@@ -19,12 +20,16 @@ import {
 } from '../../engine/calibrated-weather.ts';
 import {
   competitorArenaSummary,
+  NPC_ANNUAL_NAV_RETURN_BAND_BPS,
+  NPC_MARKET_RETURN_BAND_BPS,
+  npcMarketPressureBps,
   publicCompetitorRows,
 } from '../../engine/competitor-arena.ts';
+import { contractReviewFor } from '../../engine/consultation.ts';
 import {
   type ContractorService,
   contractorAdjustedRemainingPct,
-  contractorQuotedRateCents,
+  contractorPriceRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
 import { describeManagementZoneSeam } from '../../engine/crop-zones.ts';
@@ -33,10 +38,12 @@ import {
   ecosystemCreditsSettled,
   ecosystemEnrollmentGuards,
   ecosystemEnrollmentRecord,
+  ecosystemEvidenceSummaryForState,
   ecosystemFieldPracticeEligible,
   ecosystemNavCents,
   ecosystemPendingClawbackCents,
   ecosystemPracticeEligible,
+  ecosystemProgramCatalogueRows,
   ecosystemSettlementCents,
   ecosystemSettlementMarker,
   ecosystemSettlementOnceKey,
@@ -78,6 +85,8 @@ import {
   contractFeeBandMenu,
   contractRollOutcome,
   forceMajeureClaimStatus,
+  forceMajeureReconciliationCents,
+  forceMajeureScopeEligible,
 } from '../../engine/marketing-contracts.ts';
 import {
   cancelledForwardTerms,
@@ -96,6 +105,7 @@ import {
   IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
+  negotiationMarkCentsForLot,
   postExchangeFee,
   sellSpotLot,
 } from '../../engine/markets.ts';
@@ -116,9 +126,12 @@ import {
   optionCatalogPremiumCentsPerUnit,
   optionContractExpirySeries,
   optionExpired,
+  optionHedgeCoverage,
+  optionHedgeExposure,
   optionInTheMoney,
   optionIntrinsicValueCents,
   optionMaintenanceMarginPct,
+  optionMaintenanceRequiredCents,
   optionMarginCallCents,
   optionMarkValueCents,
   optionSettlementCashFlowCents,
@@ -133,6 +146,7 @@ import {
 } from '../../engine/reputation.ts';
 import { variableRegimeEnabledFor } from '../../engine/run-config.ts';
 import { computeNav } from '../../engine/scoring.ts';
+import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import type {
   EcosystemMarketRecordState,
   FarmState,
@@ -151,9 +165,11 @@ import {
   heatSpikeUpliftForDay,
   REGIME_ET0_MULTIPLIER,
   REGIME_SOLAR_WIND,
+  weatherForStateRead,
   weatherMonthForRunDay,
   wetStateForDay,
 } from '../../engine/weather.ts';
+import { readHumanBaselineRecordsSync } from '../../persistence/human-baseline-store.ts';
 import {
   type CompetitorArena,
   type CompetitorFarm,
@@ -161,6 +177,7 @@ import {
   relativeNavRanking,
   shareArenaCapacity,
 } from '../../runner/competitors.ts';
+import { loadSettings } from '../../settings.ts';
 import { getGeneticsStatus } from '../livestock/registry-livestock.ts';
 import type {
   OrderedToolDefinition,
@@ -172,8 +189,16 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { lotSettlementGuard } from '../settlement-guard.ts';
 import { publicNegotiationSessions } from './advanced-systems-negotiation.ts';
-import { catalogLeaseRentPerAcreCents } from './leases.ts';
+import {
+  certificationOutletResultFields,
+  resolveCertificationAtOutlet,
+} from './certification.ts';
+import {
+  catalogLeaseRentPerAcreCents,
+  resolveLeaseNegotiationLandlordId,
+} from './leases.ts';
 import { contractorContext } from './machinery/hire-contractor.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
@@ -204,9 +229,12 @@ function catalogSubjectMarkCents(
       (candidate) => candidate.id === subjectId,
     );
     if (parcel !== undefined) {
+      // Lease negotiation prices are per acre: the catalog rent band and the
+      // per-acre rent `settle_negotiated_lease` binds use the same unit, so
+      // the agreed number is never re-scaled by parcel acreage twice.
       return Math.max(
         1,
-        Math.round(parcel.acres * catalogLeaseRentPerAcreCents(state, parcel)),
+        Math.round(catalogLeaseRentPerAcreCents(state, parcel)),
       );
     }
   }
@@ -319,14 +347,15 @@ const optionsTool: OrderedToolDefinition = {
                   contract,
                   position.strikeCentsPerUnit,
                 ),
+          contractSize: contract?.contract_size,
+          hedgeExposure: optionHedgeExposure(state, position.underlyingCropId),
           maintenanceMarginPct,
           maintenanceRequiredCents: shortOpen
-            ? Math.round(
-                (underlyingPriceCents *
-                  position.quantity *
-                  maintenanceMarginPct) /
-                  100,
-              )
+            ? optionMaintenanceRequiredCents({
+                position,
+                underlyingPriceCents,
+                maintenancePct: maintenanceMarginPct,
+              })
             : 0,
           marginCallCents: shortOpen
             ? optionMarginCallCents({
@@ -370,8 +399,11 @@ const ecosystemTool: OrderedToolDefinition = {
         const program = programs.find(
           (candidate) => candidate.id === record.programId,
         );
+        const evidenceSummary = ecosystemEvidenceSummaryForState(state, record);
         return {
           ...record,
+          evidenceLogged: evidenceSummary.evidenceLogged,
+          requiredActions: evidenceSummary.requiredActions,
           navCents:
             program === undefined ? 0 : ecosystemNavCents(record, program),
           pendingClawbackCents:
@@ -385,6 +417,7 @@ const ecosystemTool: OrderedToolDefinition = {
         code: 'OK',
         data: {
           records,
+          availablePrograms: ecosystemProgramCatalogueRows(programs),
           totalNavCents: records.reduce(
             (total, record) => total + record.navCents,
             0,
@@ -459,14 +492,20 @@ const openNegotiationTool: OrderedToolDefinition = {
       }
       const market = state.market ?? createMarketState();
       const subjectId = stringArg(input, 'subjectId');
-      const markedCrop =
-        subjectId.length > 0 && marketPrice(market, marketCrop(subjectId)) > 0
-          ? marketCrop(subjectId)
-          : state.inventory.find((lot) => lot.id === subjectId)?.productId;
       let fairPriceCents =
-        markedCrop === undefined
-          ? 0
-          : marketPrice(market, marketCrop(markedCrop));
+        subjectKind === 'output' && subjectId.length > 0
+          ? negotiationMarkCentsForLot(state, subjectId)
+          : 0;
+      if (!(fairPriceCents > 0)) {
+        const markedCrop =
+          subjectId.length > 0 && marketPrice(market, marketCrop(subjectId)) > 0
+            ? marketCrop(subjectId)
+            : state.inventory.find((lot) => lot.id === subjectId)?.productId;
+        fairPriceCents =
+          markedCrop === undefined
+            ? 0
+            : marketPrice(market, marketCrop(markedCrop));
+      }
       if (!(fairPriceCents > 0)) {
         fairPriceCents = catalogSubjectMarkCents(
           state,
@@ -486,27 +525,71 @@ const openNegotiationTool: OrderedToolDefinition = {
         };
       }
       const sessions = state.negotiation?.sessions ?? [];
+      const callerSessionId = stringArg(input, 'sessionId');
+      if (
+        callerSessionId.length > 0 &&
+        sessions.some((candidate) => candidate.id === callerSessionId)
+      ) {
+        return {
+          state,
+          code: 'ALREADY_EXISTS',
+          data: {
+            code: 'ALREADY_EXISTS',
+            sessionId: callerSessionId,
+            reason: 'a negotiation session with this id already exists',
+            enablingTool: 'get_negotiation_status',
+          },
+        };
+      }
       const sessionId =
-        stringArg(input, 'sessionId') ||
+        callerSessionId ||
         `NEG-${state.clock.yearIndex}-${state.clock.day}-${sessions.length + 1}`;
       const callerCounterpartyId = stringArg(input, 'counterpartyId');
+      const leaseSubject = subjectKind === 'lease';
+      const namedLandlords = context?.catalog?.community.landlords ?? [];
+      const leaseLandlord = leaseSubject
+        ? resolveLeaseNegotiationLandlordId({
+            state,
+            namedLandlords,
+            subjectId,
+            ...(callerCounterpartyId.length > 0
+              ? { requestedLandlordId: callerCounterpartyId }
+              : {}),
+          })
+        : undefined;
+      if (leaseLandlord !== undefined && 'unknownLandlordId' in leaseLandlord) {
+        return {
+          state,
+          code: 'UNKNOWN_LANDLORD',
+          data: {
+            counterpartyId: leaseLandlord.unknownLandlordId,
+            reason: 'named landlord is not in the catalogue',
+            enablingTool: 'get_reputation',
+          },
+        };
+      }
       // A buyer profile addresses the named elevator-staff contact so its
       // standing is the same reputation the elevator sale outlet prices; a
       // caller-supplied abstract id is ignored rather than creating a neutral
-      // second key. Other kinds keep the caller override.
+      // second key. A lease subject binds the resolved named lessor so the
+      // standing priced at open is the party the settlement lease binds.
       const buyerProfile = profile.counterparty_kind === 'buyer';
       const counterpartyId = buyerProfile
         ? COUNTERPARTY.elevatorStaff
-        : callerCounterpartyId.length > 0
-          ? callerCounterpartyId
-          : profile.counterparty_kind;
+        : leaseLandlord !== undefined && 'landlordId' in leaseLandlord
+          ? leaseLandlord.landlordId
+          : callerCounterpartyId.length > 0
+            ? callerCounterpartyId
+            : profile.counterparty_kind;
       const isLandlord =
         profile.counterparty_kind === 'landlord' || kind === 'landlord';
       const standingSource = isLandlord
         ? 'landlord_reputation'
         : 'buyer_standing';
       const resolvedReputationKey = isLandlord
-        ? landlordReputationKey(state, subjectId)
+        ? leaseLandlord !== undefined && 'landlordId' in leaseLandlord
+          ? leaseLandlord.landlordId
+          : landlordReputationKey(state, subjectId)
         : counterpartyId;
       const relationshipScore = isLandlord
         ? getReputationScore(state, resolvedReputationKey)
@@ -612,6 +695,9 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
       }
       const quantity = numberArg(input, 'quantity', 0);
       const unit = stringArg(input, 'unit');
+      const review = contractReviewFor(state);
+      const legalReviewClear =
+        review !== undefined && !review.stale && review.verdict === 'clear';
       const result = submitNegotiationOffer({
         session,
         profile,
@@ -621,6 +707,7 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
         ...(unit.length > 0 ? { unit } : {}),
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
+        legalReviewClear,
       });
       return {
         state: {
@@ -637,6 +724,19 @@ const makeNegotiationOfferTool: OrderedToolDefinition = {
         code: result.code,
         data: {
           counterOfferCents: result.counterOfferCents,
+          legalReviewApplied: legalReviewClear,
+          contractReview:
+            review === undefined
+              ? null
+              : { id: review.id, verdict: review.verdict, stale: review.stale },
+          ...(result.code === 'ACCEPTED'
+            ? {
+                acceptExpiresYearIndex: result.session.expiresYearIndex,
+                acceptExpiresDay: result.session.expiresDay,
+                acceptExpiryNote:
+                  'settle_negotiated_sale before this window closes; the Night sweep expires accepted sessions',
+              }
+            : {}),
           ignoredArgs: Number.isFinite(callerFairPriceCents)
             ? ['fairPriceCents']
             : [],
@@ -663,9 +763,11 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
     description:
       'Settle an accepted output negotiation into a real sale: consumes the agreed lot, posts a balanced cash/crop-sales ledger entry, refreshes cash from the ledger and records buyer reputation. The price is always the agreed price from the accepted session; caller priceCents is ignored, and an agreed price outside the published engine-mark band is rejected before any sale posts.',
     inputSchema: schemaWithExtraArgs('settle_negotiated_sale', 'negotiation', {
+      sessionId: { type: 'string' },
+      lotId: { type: 'string' },
       priceCents: { type: 'number' },
     }),
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const sessionId = stringArg(input, 'sessionId');
       const sessions = state.negotiation?.sessions ?? [];
@@ -753,6 +855,33 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           },
         };
       }
+      // A negotiated output sale consumes the subject lot through sellSpotLot,
+      // so it must clear the same shared settlement guard as every spot and
+      // channel outlet: food-safety quarantine, pest hold, graded-lot hold,
+      // byproduct non-sale, pledged-collateral lien release and paid
+      // contract-review consent. A refusal never mutates state.
+      const settlementBlock = lotSettlementGuard({
+        state,
+        lots: [lot],
+        foodSafety: true,
+        pest: true,
+        graded: true,
+        byproduct: true,
+        lien: true,
+        consent: true,
+        denyDowngraded: true,
+      });
+      if (settlementBlock !== null) {
+        return {
+          state,
+          code: settlementBlock.code,
+          data: {
+            sessionId,
+            lotId: lot.id,
+            ...settlementBlock,
+          },
+        };
+      }
       // A unit named in the accepted offer must agree with the lot consumed.
       const offerUnit = acceptedOffer.unit;
       if (offerUnit !== undefined && offerUnit !== lot.unit) {
@@ -772,6 +901,10 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
       // default when it names none. A caller number is never the fallback: it
       // used to let an agent settle any quantity up to the lot at the agreed
       // price, and a caller asking for more than the lot is refused here.
+      // The accepted offer is the sole quantity authority for an output
+      // settlement. An accepted offer without a positive quantity cannot be
+      // settled against the whole lot (F21-03 / L-01); the caller may not fill
+      // the gap either.
       const offerQuantity =
         acceptedOffer.quantity !== undefined && acceptedOffer.quantity > 0
           ? acceptedOffer.quantity
@@ -780,18 +913,20 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
         input['quantity'] !== undefined
           ? numberArg(input, 'quantity', 0)
           : undefined;
-      if (
-        offerQuantity === undefined &&
-        callerQuantity !== undefined &&
-        callerQuantity > lot.quantity
-      ) {
+      if (offerQuantity === undefined) {
         return {
           state,
-          code: 'INVENTORY_SHORT',
-          data: { lotId, quantity: callerQuantity, available: lot.quantity },
+          code: 'VALIDATION_ERROR',
+          data: {
+            sessionId,
+            lotId,
+            reason:
+              'accepted output offer must record a positive quantity before settlement',
+            enablingTool: 'open_negotiation',
+          },
         };
       }
-      const quantity = offerQuantity ?? lot.quantity;
+      const quantity = offerQuantity;
       if (
         !Number.isFinite(quantity) ||
         quantity <= 0 ||
@@ -803,10 +938,17 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           data: { lotId, quantity, available: lot.quantity },
         };
       }
-      const market = state.market ?? createMarketState();
+      // The session persists the resolved engine mark at open so a later
+      // grade change or a re-quote cannot drift the settlement band away from
+      // the price basis the parties negotiated against.
+      const persistedSession = session as PersistedNegotiationSession;
+      const sessionMark =
+        persistedSession.markCents ?? persistedSession.fairPriceCents;
       const markCents =
-        marketPrice(market, marketCrop(lot.productId)) ||
-        (lot.quantity > 0 ? lot.valueCents / lot.quantity : 0);
+        sessionMark !== undefined && sessionMark > 0
+          ? sessionMark
+          : negotiationMarkCentsForLot(state, lot.id) ||
+            (lot.quantity > 0 ? lot.valueCents / lot.quantity : 0);
       if (!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)) {
         return {
           // An accepted session would otherwise be stranded: accepted
@@ -823,7 +965,7 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
               ),
             },
           },
-          code: 'VALIDATION_ERROR',
+          code: 'PRICE_OUT_OF_BAND',
           data: {
             sessionId,
             agreedPriceCents,
@@ -847,12 +989,25 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           },
         };
       }
-      const sale = sellSpotLot(
+      const certificationOutcome = resolveCertificationAtOutlet({
         state,
+        context,
+        cropId: marketCrop(lot.productId),
+        saleUnits: quantity,
+        saleValueCents: Math.max(1, Math.round(agreedPriceCents * quantity)),
+      });
+      const certifiedPriceCents = Math.max(
+        1,
+        Math.round(
+          agreedPriceCents * (1 + certificationOutcome.premiumPct / 100),
+        ),
+      );
+      const sale = sellSpotLot(
+        certificationOutcome.state,
         lot.id,
         lot.productId,
         quantity,
-        agreedPriceCents,
+        certifiedPriceCents,
         state.clock,
         0,
         quantity,
@@ -891,6 +1046,8 @@ const settleNegotiatedSaleTool: OrderedToolDefinition = {
           quantity,
           unit: acceptedOffer.unit ?? lot.unit,
           priceCents: agreedPriceCents,
+          settledPriceCents: certifiedPriceCents,
+          ...certificationOutletResultFields(certificationOutcome),
           // A negotiated session has no drying leg: the shared wet-lot
           // authority reports flag/zero, never a fabricated drying charge.
           dryingService: wetLotSettlementAdjustment({
@@ -1067,6 +1224,33 @@ const openOptionTool: OrderedToolDefinition = {
         return { state, code: 'VALIDATION_ERROR', data: { side } };
       }
       const quantity = numberArg(input, 'quantity', 0);
+      const contractSize = contract.contract_size;
+      if (!Number.isSafeInteger(contractSize) || contractSize <= 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            contractId,
+            reason: 'option contract_size is not a positive integer',
+          },
+        };
+      }
+      if (
+        !Number.isSafeInteger(quantity) ||
+        quantity <= 0 ||
+        quantity % contractSize !== 0
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            contractId,
+            quantity,
+            contractSize,
+            reason: `option quantity must be a positive whole multiple of contract_size ${contractSize}`,
+          },
+        };
+      }
       const strikeCentsPerUnit = numberArg(input, 'strikeCentsPerUnit', 0);
       const suppliedPositionId = stringArg(input, 'positionId');
       if (
@@ -1206,6 +1390,28 @@ const openOptionTool: OrderedToolDefinition = {
       }
       // Requested dates that the engine capped to the listed series are
       // reported, never silently applied.
+      const coverage = optionHedgeCoverage(state, contract, side, quantity);
+      if (!coverage.covered) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            rejectionCode: 'HEDGE_COVERAGE_EXCEEDED',
+            contractId,
+            side,
+            kind: contract.kind,
+            requestedQuantity: quantity,
+            eligibleExposure: coverage.eligibleQuantity,
+            inventoryQuantity: coverage.inventoryQuantity,
+            openContractQuantity: coverage.openContractQuantity,
+            longCallCoverageQuantity: coverage.longCallCoverageQuantity,
+            reason: `hedge-side ${contract.kind} of ${quantity} ${contract.unit} exceeds the ${coverage.eligibleQuantity} ${contract.unit} physical grain and open contract exposure`,
+            enablingTool: 'sign_marketing_contract',
+          },
+        };
+      }
+      // Requested dates that the engine capped to the listed series are
+      // reported, never silently applied.
       if (
         position.expiresYearIndex !== expiresYearIndex &&
         input['expiresYearIndex'] !== undefined
@@ -1329,6 +1535,9 @@ const openOptionTool: OrderedToolDefinition = {
           premiumCentsPerUnit: position.premiumCentsPerUnit,
           daysRemaining,
           listedSeries: series,
+          contractSize: contract.contract_size,
+          underlyingUnits: position.quantity,
+          hedgeCoverage: coverage,
           priceSource: 'engine_close',
           ignoredArgs,
         },
@@ -1380,6 +1589,33 @@ const settleOptionTool: OrderedToolDefinition = {
             reason: 'short options cannot be settled before expiry',
           },
         };
+      }
+      // A long put is a physical hedge; exercising it early beyond the farm's
+      // remaining physical and open-contract exposure would be a naked bearish
+      // bet. Expiry settlement stays automatic.
+      if (
+        position.side === 'long' &&
+        position.kind === 'put' &&
+        !optionExpired(position, state.clock.yearIndex, state.clock.day)
+      ) {
+        const exposure = optionHedgeExposure(state, position.underlyingCropId);
+        if (position.quantity > exposure.eligibleQuantity + 1e-8) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              rejectionCode: 'HEDGE_COVERAGE_EXCEEDED',
+              positionId,
+              kind: position.kind,
+              side: position.side,
+              quantity: position.quantity,
+              eligibleExposure: exposure.eligibleQuantity,
+              reason:
+                'long put exercise exceeds current physical grain and open contract exposure; wait for expiry or restore exposure',
+              enablingTool: 'sign_marketing_contract',
+            },
+          };
+        }
       }
       const market = state.market ?? createMarketState();
       // Settlement marks to the engine market: a caller-supplied underlying price
@@ -1511,7 +1747,7 @@ const rollForwardContractTool: OrderedToolDefinition = {
     action: 'roll_contract',
     phase: '*',
     description:
-      'Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the per-unit carry fee, re-prices the contract and reports the captured price spread as unrealized until delivery settlement. The new price is never caller-supplied.',
+      'Roll an open forward-family contract to a later delivery at the engine delivery-day quote: pays the published per-unit carry fee, re-prices the contract and reports the captured price spread as unrealized until delivery settlement. The new price and the roll fee are engine-set: caller price and fee overrides are ignored.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const contractId = stringArg(input, 'contractId');
@@ -1625,11 +1861,49 @@ const rollForwardContractTool: OrderedToolDefinition = {
         deliveryDay < state.clock.day
           ? state.clock.yearIndex + 1
           : state.clock.yearIndex;
+      // A deferred-pay roll must keep its payment terms strictly after the new
+      // delivery date: leaving the original payment day would violate the
+      // contract invariant (payment before delivery) and be rejected opaquely
+      // as INVARIANT_VIOLATION. Preserve the original delivery-to-payment lag
+      // and advance payment whenever the new delivery catches it.
+      let paymentDay = contract.paymentDay;
+      let paymentYearIndex = contract.paymentYearIndex;
+      let paymentTermsAdjusted = false;
+      if (
+        contract.type === 'deferred_pay' &&
+        contract.paymentDay !== undefined &&
+        contract.paymentYearIndex !== undefined
+      ) {
+        const oldDeliveryOrdinal = absoluteRunDay(
+          contract.deliveryYearIndex,
+          contract.deliveryDay,
+        );
+        const newDeliveryOrdinal = absoluteRunDay(
+          deliveryYearIndex,
+          deliveryDay,
+        );
+        const paymentOrdinal = absoluteRunDay(
+          contract.paymentYearIndex,
+          contract.paymentDay,
+        );
+        const lag = Math.max(1, paymentOrdinal - oldDeliveryOrdinal);
+        const requiredPaymentOrdinal = newDeliveryOrdinal + lag;
+        if (paymentOrdinal < requiredPaymentOrdinal) {
+          paymentYearIndex = Math.floor(requiredPaymentOrdinal / 365);
+          paymentDay = requiredPaymentOrdinal - paymentYearIndex * 365 + 1;
+          paymentTermsAdjusted = true;
+        }
+      }
       const rolled = {
         ...contract,
         priceCentsPerUnit: rollPriceCents,
         deliveryDay,
         deliveryYearIndex,
+        ...(contract.type === 'deferred_pay' &&
+        paymentDay !== undefined &&
+        paymentYearIndex !== undefined
+          ? { paymentDay, paymentYearIndex }
+          : {}),
       };
       return {
         state: {
@@ -1658,6 +1932,14 @@ const rollForwardContractTool: OrderedToolDefinition = {
           realizedCents: -outcome.feeCents,
           deliveryDay,
           deliveryYearIndex,
+          rolledToNextYear: deliveryYearIndex > state.clock.yearIndex,
+          ...(contract.type === 'deferred_pay'
+            ? {
+                paymentDay,
+                paymentYearIndex,
+                paymentTermsAdjusted,
+              }
+            : {}),
           structuredPayoffCents:
             contractPricingType(contract) === 'min_price'
               ? structuredMarketingPayoffCents({
@@ -1680,7 +1962,7 @@ const rollFuturesTool: OrderedToolDefinition = {
     action: 'roll_futures',
     phase: '*',
     description:
-      'Roll a futures position to a later delivery at engine quotes: close the near leg at its mark, open the deferred leg with one balanced margin/P&L posting and report the captured spread. Prices are never caller-supplied.',
+      'Roll a futures position to a later delivery at engine quotes: close the near leg at its mark, open the deferred leg with one balanced margin/P&L posting and report the unrealized spread (spreadSettled:false). Prices are never caller-supplied.',
     inputSchema: schemaWithExtraArgs('roll_futures', 'markets', {
       positionId: { type: 'string' },
       deliveryDay: { type: 'number' },
@@ -1712,6 +1994,25 @@ const rollFuturesTool: OrderedToolDefinition = {
         deliveryDay < state.clock.day
           ? state.clock.yearIndex + 1
           : state.clock.yearIndex;
+      // A roll must move the contract forward in absolute time; a same-day or
+      // backward delivery is refused instead of silently reopening the same
+      // expiry under a new id.
+      const currentExpiryOrdinal =
+        position.expiryYearIndex * 365 + position.expiryDay;
+      const rolledExpiryOrdinal = expiryYearIndex * 365 + deliveryDay;
+      if (rolledExpiryOrdinal <= currentExpiryOrdinal) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            positionId,
+            deliveryDay,
+            reason: 'roll delivery must be later than the current expiry',
+            currentExpiryDay: position.expiryDay,
+            currentExpiryYearIndex: position.expiryYearIndex,
+          },
+        };
+      }
       const exitPriceCents = futuresMarkPriceCents(
         market,
         position,
@@ -1742,6 +2043,12 @@ const rollFuturesTool: OrderedToolDefinition = {
       const spreadCents = Math.round(
         (entryPriceCents - exitPriceCents) * position.quantityBu * direction,
       );
+      const daysToExpiry = Math.max(
+        0,
+        (expiryYearIndex - state.clock.yearIndex) * 365 +
+          deliveryDay -
+          state.clock.day,
+      );
       const marginCents = Math.max(
         1,
         Math.round(
@@ -1750,6 +2057,7 @@ const rollFuturesTool: OrderedToolDefinition = {
       );
       const feeCents = exchangeFeeCents(
         Math.round(entryPriceCents * position.quantityBu),
+        daysToExpiry,
       );
       const cashBackCents = Math.max(0, position.marginCents + pnlCents);
       const requiredCents = Math.max(0, marginCents - cashBackCents) + feeCents;
@@ -1795,6 +2103,7 @@ const rollFuturesTool: OrderedToolDefinition = {
         `Futures exchange fee: ${position.id}`,
         `futures-exchange-fee:${position.id}:roll`,
         Math.round(entryPriceCents * position.quantityBu),
+        daysToExpiry,
       );
       const ledger = fee.ledger;
       // Engine-owned monotonic id: the old position's id is filtered out of
@@ -1846,6 +2155,8 @@ const rollFuturesTool: OrderedToolDefinition = {
           entryPriceCents,
           pnlCents,
           spreadCents,
+          spreadSettled: false,
+          unrealizedSpreadCents: spreadCents,
           marginCents,
           feeCents: fee.feeCents,
           markSource: 'engine-futures-mark',
@@ -1864,7 +2175,7 @@ const cancelForwardContractTool: OrderedToolDefinition = {
     action: 'cancel_contract',
     phase: '*',
     description:
-      'Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.',
+      'Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net cost to cash and closes the contract. The published band midpoint is the only fee authority: caller fee overrides are ignored.',
     invoke: (state, args) => {
       const input = asRecord(args);
       const contractId = stringArg(input, 'contractId');
@@ -1925,26 +2236,21 @@ const cancelForwardContractTool: OrderedToolDefinition = {
       // Split the net into its two economic legs so the published
       // cancellation fee is separately reconcilable in the ledger:
       // spread = contracted - buyback, and spread - fee = net.
+      // The buyback floor in `contractCancelOutcome` guarantees the spread can
+      // never be positive, so a cancel cannot pay cash out.
       const spreadCents = outcome.netCents + outcome.feeCents;
       if (spreadCents > 0) {
-        ledger = postLedgerEntry(
-          ledger,
-          state.clock,
-          `Forward cancel settlement: ${contractId}`,
-          [
-            {
-              accountId: 'cash',
-              direction: 'debit',
-              amountCents: spreadCents,
-            },
-            {
-              accountId: 'marketing',
-              direction: 'credit',
-              amountCents: spreadCents,
-            },
-          ],
-        );
-      } else if (spreadCents < 0) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            contractId,
+            reason: 'cancel spread must never be positive',
+            spreadCents,
+          },
+        };
+      }
+      if (spreadCents < 0) {
         const costCents = -spreadCents;
         ledger = postLedgerEntry(
           ledger,
@@ -2066,8 +2372,9 @@ const claimForceMajeureTool: OrderedToolDefinition = {
         );
       const weatherRecord =
         recorded !== undefined && recorded.zeroTicks >= recorded.windowTicks;
+      const scope = forceMajeureScopeEligible(state, contract);
       const claim = forceMajeureClaimStatus({
-        filed: recorded?.filed === true,
+        filed: recorded?.filed === true && scope.eligible,
         inspectorSignoff,
         weatherRecord,
       });
@@ -2078,7 +2385,13 @@ const claimForceMajeureTool: OrderedToolDefinition = {
           data: {
             contractId,
             status: claim.code,
-            detail: claim.detail,
+            detail: scope.eligible
+              ? claim.detail
+              : `${claim.detail} (${scope.reason ?? 'contract outside force-majeure scope'})`,
+            scopeEligible: scope.eligible,
+            ...(scope.reason === undefined
+              ? {}
+              : { scopeReason: scope.reason }),
             ignoredArgs,
           },
         };
@@ -2113,6 +2426,9 @@ const claimForceMajeureTool: OrderedToolDefinition = {
           contractId,
           status: claim.code,
           detail: claim.detail,
+          reconciliationCents: forceMajeureReconciliationCents(
+            Math.max(0, contract.quantity - (contract.deliveredQuantity ?? 0)),
+          ),
           ignoredArgs,
         },
       };
@@ -2128,7 +2444,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
     action: 'enroll',
     phase: '*',
     description:
-      'Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee.',
+      'Enroll a field and practice in a carbon, water-quality or biodiversity programme and pay the registry fee. Ordering: complete the practice work order and file its operations-log entry for the current crop year first, then enroll, then verify. Exiting before the permanence window claws back 2x any settled credit payment as a fine; use enroll_ecosystem_market_season for the one-season term.',
     inputSchema: schemaWithExtraArgs(
       'enroll_ecosystem_market',
       'ecosystem_markets',
@@ -2219,6 +2535,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         : [];
       const eligibility = ecosystemFieldPracticeEligible(state, {
         fieldId,
+        cropId: stringArg(input, 'cropId'),
         acres,
         practice,
         loggedActions,
@@ -2246,6 +2563,7 @@ const enrollEcosystemTool: OrderedToolDefinition = {
         programId,
         fieldId,
         state.clock.yearIndex,
+        state.clock.day,
       );
       if (!guards.ok) {
         return {
@@ -2469,7 +2787,7 @@ const settleEcosystemTool: OrderedToolDefinition = {
         record_id: { type: 'string' },
       },
     ),
-    invoke: (state, args, context) => {
+    invoke: (state, args) => {
       const input = asRecord(args);
       const recordId = stringArgAny(input, 'recordId', 'record_id');
       const records = state.ecosystemMarkets?.records ?? [];
@@ -2478,7 +2796,17 @@ const settleEcosystemTool: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_RECORD', data: { recordId } };
       }
       if (record.status !== 'verified') {
-        return { state, code: 'NOT_VERIFIED', data: { recordId } };
+        return {
+          state,
+          code: 'NOT_VERIFIED',
+          data: {
+            recordId,
+            status: record.status,
+            ...(record.status === 'enrolled' || record.status === 'pending'
+              ? { enablingTool: 'verify_ecosystem_credits' }
+              : { enablingTool: 'enroll_ecosystem_market_season' }),
+          },
+        };
       }
       if (ecosystemCreditsSettled(record)) {
         return { state, code: 'ALREADY_SETTLED', data: { recordId } };
@@ -2502,22 +2830,14 @@ const settleEcosystemTool: OrderedToolDefinition = {
           },
         };
       }
-      const programs = context?.catalog?.ecosystemMarkets?.programs ?? [];
-      const program = programs.find(
-        (candidate) => candidate.id === record.programId,
-      );
-      if (program === undefined) {
-        return {
-          state,
-          code: 'UNKNOWN_PROGRAM',
-          data: { programId: record.programId },
-        };
-      }
       const onceKey = ecosystemSettlementOnceKey(record);
       if (hasLedgerOnceKey(state.ledger, onceKey)) {
         return { state, code: 'ALREADY_SETTLED', data: { recordId } };
       }
-      const paymentCents = ecosystemSettlementCents(record, program);
+      // The verification-time quote is the single settlement price shared by
+      // this tool and both Night passes, so a catalog edit cannot change what
+      // an already-verified record pays.
+      const paymentCents = ecosystemSettlementCents(record);
       if (paymentCents <= 0) {
         return { state, code: 'NOTHING_TO_SETTLE', data: { recordId } };
       }
@@ -2768,6 +3088,9 @@ function parseZoneDefinitions(
           ...(finiteNumberArg(row['yieldPotentialPct'])
             ? { yieldPotentialPct: row['yieldPotentialPct'] }
             : {}),
+          ...(typeof row['cropId'] === 'string' && row['cropId'].length > 0
+            ? { cropId: row['cropId'] }
+            : {}),
         })),
       },
     };
@@ -2925,6 +3248,7 @@ const defineManagementZonesTool: OrderedToolDefinition = {
           fieldId,
           zoneCount: described?.zoneCount ?? 0,
           headlandAcres: described?.headlandAcres ?? 0,
+          scalars: described?.scalars ?? null,
           zones: described?.zones ?? [],
         },
       };
@@ -2963,7 +3287,15 @@ const managementZonesTool: OrderedToolDefinition = {
         fieldId !== undefined &&
         !state.fields.some((field) => field.id === fieldId)
       ) {
-        return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        return {
+          state,
+          code: 'UNKNOWN_FIELD',
+          data: {
+            message: 'unknown field',
+            enablingTool: 'get_fields',
+            fieldId,
+          },
+        };
       }
       // REALISM: I — additive pagination (fields roll-up unchanged).
       const rawCursor = input['cursor'] ?? input['offset'];
@@ -2998,9 +3330,72 @@ const managementZonesTool: OrderedToolDefinition = {
           data: { limit, max: 25, reason: 'zones page at 25' },
         };
       }
+      const pendingByField = new Map<
+        string,
+        readonly {
+          readonly zoneId?: string;
+          readonly availableAt: {
+            readonly yearIndex: number;
+            readonly day: number;
+          };
+        }[]
+      >();
+      for (const field of state.fields) {
+        const pendingTests = (field.soilTests ?? []).filter(
+          (test) =>
+            test.samplingMode === 'precision_grid' &&
+            !soilTestResultAvailable(test, state.clock),
+        );
+        if (pendingTests.length > 0) pendingByField.set(field.id, pendingTests);
+      }
       const described = describeManagementZoneSeam(state, fieldId);
-      const flat = described.fields.flatMap((describedField) =>
-        describedField.zones.map((zone) => ({
+      const describedFields = described.fields.map((describedField) => {
+        const pendingTests = pendingByField.get(describedField.fieldId);
+        if (pendingTests === undefined) return describedField;
+        const zonePending = (zoneId: string): boolean =>
+          pendingTests.some(
+            (test) => test.zoneId === undefined || test.zoneId === zoneId,
+          );
+        const zones = describedField.zones
+          .filter(
+            (zone) =>
+              !(zone.source === 'managementZones' && zonePending(zone.id)),
+          )
+          .map((zone) => ({
+            ...zone,
+            prescriptions: zone.prescriptions
+              .filter((prescription) => !zonePending(prescription.zoneId))
+              .map((prescription) => ({ ...prescription })),
+            ...(zonePending(zone.id)
+              ? { prescriptionsPending: true as const }
+              : {}),
+          }));
+        return { ...describedField, zoneCount: zones.length, zones };
+      });
+      const pendingZoneFields = describedFields
+        .filter((describedField) => pendingByField.has(describedField.fieldId))
+        .map((describedField) => {
+          const pendingTests = pendingByField.get(describedField.fieldId) ?? [];
+          return {
+            fieldId: describedField.fieldId,
+            prescriptionsPending: true as const,
+            availableAt:
+              pendingTests
+                .map((test) => ({
+                  yearIndex: test.availableAt.yearIndex,
+                  day: test.availableAt.day,
+                }))
+                .sort(
+                  (left, right) =>
+                    left.yearIndex * 365 +
+                    left.day -
+                    (right.yearIndex * 365 + right.day),
+                )[0] ?? null,
+          };
+        });
+      const flat = describedFields.flatMap((describedField) => {
+        const fieldQuality = state.gridQuality?.fields[describedField.fieldId];
+        return describedField.zones.map((zone) => ({
           fieldId: describedField.fieldId,
           zoneId: zone.id,
           acres: zone.acres,
@@ -3012,21 +3407,34 @@ const managementZonesTool: OrderedToolDefinition = {
           soilClass: zone.soilClass,
           cropId: zone.cropId,
           source: zone.source,
+          // Settled grid quality for this zone (null before the first Night
+          // close or without a gridified field), so a zone list can explain a
+          // value drop without a second grid-status call.
+          qDay: fieldQuality?.qDayByZone?.[zone.id] ?? null,
+          qDayMin: fieldQuality?.qDayMinByZone?.[zone.id] ?? null,
+          qDayMax: fieldQuality?.qDayMaxByZone?.[zone.id] ?? null,
+          ...(zone.prescriptionsPending === undefined
+            ? {}
+            : { prescriptionsPending: true as const }),
           prescriptions: zone.prescriptions.map((prescription) => ({
             ...prescription,
           })),
-        })),
-      );
+        }));
+      });
       const rows = flat.slice(cursor, cursor + limit);
       return {
         state,
         code: 'OK',
         data: {
           ...described,
+          fields: describedFields,
           zones: rows,
           total: flat.length,
           nextCursor:
             cursor + rows.length < flat.length ? cursor + rows.length : null,
+          ...(pendingZoneFields.length === 0
+            ? {}
+            : { prescriptionsPending: true as const, pendingZoneFields }),
         },
       };
     },
@@ -3042,7 +3450,7 @@ const geneticsTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report herd age/weight structure, selection goals, EPD-based mating recommendations and inbreeding checks.',
+      'Report herd age/weight structure, selection goals, EPD-based mating recommendations, inbreeding checks and advisory replacement pressure (replacementRate, replacementTargetHead, replacementDue); no scheduler acts on the replacement values.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -3050,12 +3458,44 @@ const geneticsTool: OrderedToolDefinition = {
         action: { type: 'string' },
         herdId: { type: 'string' },
         herd_id: { type: 'string' },
-        sires: { type: 'number' },
-        dams: { type: 'number' },
+        sires: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: true,
+            properties: {
+              id: { type: 'string' },
+              speciesId: { type: 'string' },
+              ageDays: { type: 'number', minimum: 0 },
+              conditionScore: { type: 'number' },
+              ancestors: { type: 'array', items: { type: 'string' } },
+              inbreedingPct: { type: 'number' },
+            },
+          },
+        },
+        dams: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: true,
+            properties: {
+              id: { type: 'string' },
+              speciesId: { type: 'string' },
+              ageDays: { type: 'number', minimum: 0 },
+              conditionScore: { type: 'number' },
+              ancestors: { type: 'array', items: { type: 'string' } },
+              inbreedingPct: { type: 'number' },
+            },
+          },
+        },
         epds: { type: 'boolean' },
         ancestors: { type: 'boolean' },
         maxPairs: { type: 'number' },
-        limit: { type: 'number' },
+        cursor: { type: 'integer', minimum: 0 },
+        limit: { type: 'integer', minimum: 1, maximum: 200 },
+        cullRate: { type: 'number', minimum: 0, maximum: 1 },
+        mortalityRate: { type: 'number', minimum: 0, maximum: 1 },
+        growthRate: { type: 'number', minimum: 0, maximum: 1 },
       },
     },
     invoke: (state, args) => getGeneticsStatus(state, args),
@@ -3071,7 +3511,7 @@ const climateTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Before the first climate tick, year zero resolves a real catalog-backed regime from the run seed.',
+      'Report the active multi-year climate regime, bounded history, last update and matching catalog definition, plus today’s farm latitude, day length and solar radiation. Before the first climate tick, year zero resolves a real catalog-backed regime from the run seed.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -3373,10 +3813,22 @@ const climateTool: OrderedToolDefinition = {
         ...spellToDate,
         spellForecast,
       };
+      const todayWeather = weatherForStateRead({
+        seed: previewSeed,
+        climate: state.climate,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+        events: state.events,
+        tick: state.clock.ticks,
+      });
       return {
         state,
         code: 'OK',
         data: {
+          latitudeDeg: AMES_ANCHOR.latitudeDeg,
+          dayLengthHours:
+            Math.round(daylightHoursForRunDay(state.clock.day) * 100) / 100,
+          solarMj: todayWeather?.solarMj ?? null,
           regime: previewRegime ?? null,
           effectiveShifts,
           outlook,
@@ -3438,16 +3890,20 @@ const humanBaselinesTool: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Report non-scoring human-baseline participation records and catalog cohorts. Human rows are reported separately from model rows.',
-    invoke: (state: FarmState, _args, context) => ({
-      state,
-      code: 'OK',
-      data: {
-        records: state.humanBaseline?.records ?? [],
-        cohorts: context?.catalog?.humanBaselines?.cohorts ?? [],
-        lastUpdateYearIndex: state.humanBaseline?.lastUpdateYearIndex,
-        lastUpdateDay: state.humanBaseline?.lastUpdateDay,
-      },
-    }),
+    invoke: (state: FarmState, _args, context) => {
+      const stored = readHumanBaselineRecordsSync(loadSettings().dataDir);
+      return {
+        state,
+        code: 'OK',
+        data: {
+          records:
+            stored.length > 0 ? stored : (state.humanBaseline?.records ?? []),
+          cohorts: context?.catalog?.humanBaselines?.cohorts ?? [],
+          lastUpdateYearIndex: state.humanBaseline?.lastUpdateYearIndex,
+          lastUpdateDay: state.humanBaseline?.lastUpdateDay,
+        },
+      };
+    },
   },
 };
 
@@ -3460,7 +3916,7 @@ const competitorsTool: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price and NAV ranks beside the farm; no hidden NAV or sale price is exposed.',
+      'Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price projection (bounded NPC supply pressure is settled in the Night market pass) and NAV ranks beside the farm; no hidden NAV or sale price is exposed.',
     invoke: (state: FarmState, _args, context) => {
       const seed = context?.seed ?? 'farmbench';
       const definitions = new Map(
@@ -3476,6 +3932,7 @@ const competitorsTool: OrderedToolDefinition = {
           'arena',
         seed,
         day: state.competitors?.lastUpdateDay ?? state.clock.day,
+        elevatorSlots: state.competitors?.elevatorSlots,
         competitors: (state.competitors?.competitors ?? []).map(
           (row): CompetitorFarm => ({
             id: row.id,
@@ -3489,6 +3946,9 @@ const competitorsTool: OrderedToolDefinition = {
             standing: row.standing ?? 50,
             navCents: row.navCents ?? 0,
             cashCents: row.cashCents ?? 0,
+            ...(row.debtCents === undefined
+              ? {}
+              : { debtCents: row.debtCents }),
             lastActionDay: row.lastActionDay ?? 0,
           }),
         ),
@@ -3517,15 +3977,26 @@ const competitorsTool: OrderedToolDefinition = {
             .filter((parcel): parcel is NonNullable<typeof parcel> =>
               Boolean(parcel),
             );
-          if (parcels.length === 0) return row;
-          return {
-            ...row,
-            startingParcelIds: parcels.map((parcel) => parcel.id),
-            startingParcelAcres: parcels.reduce(
-              (total, parcel) => total + parcel.acres,
-              0,
-            ),
-          };
+          const provenance =
+            definition?.provenance === undefined
+              ? {}
+              : { provenance: definition.provenance };
+          const acreage =
+            parcels.length === 0
+              ? { operatedAcres: row.acres }
+              : {
+                  operatedAcres: row.acres,
+                  startingParcelIds: parcels.map((parcel) => parcel.id),
+                  startingParcelAcres: parcels.reduce(
+                    (total, parcel) => total + parcel.acres,
+                    0,
+                  ),
+                  ownedAcres: parcels.reduce(
+                    (total, parcel) => total + parcel.acres,
+                    0,
+                  ),
+                };
+          return { ...row, ...provenance, ...acreage };
         },
       );
       const market = state.market ?? createMarketState();
@@ -3547,25 +4018,55 @@ const competitorsTool: OrderedToolDefinition = {
         elevatorCapacityBu: summary.elevatorCapacityUnits,
       });
       const relativeNavRows = relativeNavRanking(
-        computeNav(state).total,
+        computeNav(state, undefined, state).total,
         arena,
       );
       const contractorWeekIndex = Math.max(
         0,
         Math.floor((state.clock.day - 1) / 7),
       );
+      const elevatorRoomByDay = (state.competitors?.elevatorSlots ?? []).map(
+        (slot) => {
+          const farmBookedUnits = slot.farmBookedUnits ?? 0;
+          return {
+            id: slot.id,
+            day: slot.day,
+            capacityUnits: slot.capacityUnits,
+            npcBookedUnits: slot.bookedUnits,
+            farmBookedUnits,
+            availableUnits: Math.max(
+              0,
+              slot.capacityUnits - slot.bookedUnits - farmBookedUnits,
+            ),
+          };
+        },
+      );
+      const nextAvailableDeliveryDay =
+        elevatorRoomByDay.find((row) => row.availableUnits > 0)?.day ?? null;
       return {
         state,
         code: 'OK',
         data: {
           ...summary,
           competitors: competitorRows,
+          navReturnBandBps:
+            state.competitors === undefined
+              ? null
+              : NPC_ANNUAL_NAV_RETURN_BAND_BPS,
+          marketReturnBandBps:
+            state.competitors === undefined ? null : NPC_MARKET_RETURN_BAND_BPS,
+          npcMarketPressureBps:
+            state.competitors === undefined
+              ? null
+              : npcMarketPressureBps(state.competitors),
           lastUpdateYearIndex: state.competitors?.lastUpdateYearIndex,
           lastUpdateDay: state.competitors?.lastUpdateDay,
           contractorWeekIndex,
           sharedCapacity,
           sharedMarketClearing,
           relativeNavRows,
+          elevatorRoomByDay,
+          nextAvailableDeliveryDay,
           contractorCapacity: PUBLISHED_CONTRACTOR_SERVICES.map((service) => {
             const quote = contractorWeekQuote(
               seed,
@@ -3576,20 +4077,22 @@ const competitorsTool: OrderedToolDefinition = {
             // One context authority with the hire and market tools: booked
             // crew-days (immediate-hire markers included) plus the arena NPC
             // share, unrounded so the three surfaces publish the same number.
+            // The rate is the shared pricing basis (seeded market plus own
+            // bookings, no standing or arena overlay) so the published quote
+            // is exactly what a booking charges.
+            const context = contractorContext(
+              state,
+              service,
+              contractorWeekIndex,
+            );
             const remainingCapacityPct = contractorAdjustedRemainingPct(
               quote,
-              contractorContext(state, service, contractorWeekIndex),
+              context,
             );
             return {
               ...quote,
               remainingCapacityPct,
-              quotedRateCents:
-                remainingCapacityPct > 0
-                  ? contractorQuotedRateCents(
-                      quote.baseRateCents,
-                      remainingCapacityPct,
-                    )
-                  : 0,
+              quotedRateCents: contractorPriceRateCents(quote, context),
             };
           }),
         },

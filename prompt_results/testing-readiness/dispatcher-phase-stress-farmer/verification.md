@@ -95,4 +95,42 @@ The full-system 1,460-tick run (`probe-dispatcher-stress.seed1.ts` without `PROB
 
 ## Scope guard
 
-No `src/`, test, catalog, config, or `lat.md/` file was modified. No live model provider was called. No phase window or limit was changed to force a result.
+No `src/`, test, catalog, config, or `lat.md/` file was modified during the 2026-12-28 audit pass. No live model provider was called. No phase window or limit was changed to force a result.
+
+## Post-fix verification (2026-12-30)
+
+Re-verified against the fixed tree with focused tests and the audit's fixed-seed probes. Original audit outputs in `probes/*.seed1.out` are left untouched; post-fix outputs are `probes/*.after.seed1.out`.
+
+### Tests run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` | 7 pass, 0 fail (`34` expect() calls); covers night dry-run, validation 3-strike, night surface/rounds, cached batch metadata, transactional rollback, transcript flush, sleep and reflect schema |
+| `bun test tests/unit/runner/invoke-batch-independence.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-wave-h.test.ts` | 12 pass, 2 fail; both failures (`IE-2 night automation survives carry-over`, `opportunity rotation and named levers`) are unrelated concurrent-tree changes; the night dry-run and reflection tests pass |
+| `bunx biome check src/farmbench/runner/dispatcher.ts src/farmbench/runner/session-commit.ts src/farmbench/season/attempt.ts src/farmbench/tools/input-schema-fallbacks.ts tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` | 0 errors, 2 pre-existing warnings |
+
+### Probes re-run
+
+| Probe | Command | Exit | Post-fix output |
+|---|---|---|---|
+| Targeted night / strike / idempotency / commits | `bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-targeted.seed1.ts` | 0 | `probes/probe-targeted.after.seed1.out` (`record_spill dry_run:true` at Night → `OK`; 3-day sleep → `OK`, 13 snapshots) |
+| Daytime dry-run | `bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-dry-run.seed1.ts` | 0 | `probes/probe-dry-run.after.seed1.out` (preview `OK`, live hash unchanged) |
+| Fast stages 1-6 | `PROBE_SKIP_YEAR=1 bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-dispatcher-stress.seed1.ts` | 0 | `probes/probe-fast.after.seed1.out` (mixed batch → `BATCH_ROLLED_BACK`, state hash unchanged) |
+
+The 365-day rollover probe was not re-run (the task budget forbids long year sweeps); the year-rollover plumbing is unchanged by these fixes, and the final-transcript flush is covered by the focused regression test and `invoke-batch-independence.test.ts`.
+
+### Scope of implementation changes
+
+- `src/farmbench/runner/dispatcher.ts`: transactional batches (`invokeBatch`, `batchRollbackEnvelopes`, `BatchRollbackDiagnostic`, `lastBatchRollback`), Night dry-run exemption (`isDryRunPreview`, `nightDryRunPreview`), Night tool-surface filtering (`availableToolsForSession`), no phantom rounds (`chargeSessionRound`), wrapper-level three-strike accounting (`strikeFailureKey`, `strikeLockEnvelope`, `recordStrikeOutcome`), cached-batch round metadata, `flushSessionTranscript` re-export.
+- `src/farmbench/runner/session-commit.ts`: `flushSessionTranscript`.
+- `src/farmbench/season/attempt.ts`: flush final transcript on success and failure teardown.
+- `src/farmbench/tools/input-schema-fallbacks.ts`: typed `reflect` (boolean), `interrupt` (`critical`|`none`) and `wake_in_days`/`wakeInDays` (integer 1-30) so the documented `end_phase` arguments validate.
+- `lat.md/tools.md`, `lat.md/simulation.md`, `lat.md/runner-internals.md`: document rejection-inclusive three-strike accounting, the Night dry-run exemption, the Night tool surface and zero-budget round accounting, cached-batch round metadata, and `flushSessionTranscript`.
+- `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts`: new regression suite (7 tests).
+- `bunx biome check src/farmbench/runner/dispatcher.ts src/farmbench/runner/session-commit.ts src/farmbench/season/attempt.ts src/farmbench/tools/input-schema-fallbacks.ts tests/unit/runner/dispatcher-phase-stress-readiness.test.ts`: exit 0 (2 pre-existing `noShadow` warnings in `dispatcher.ts`).
+- `lat check`: exits 1 on 260 tree-wide findings from unrelated concurrent edits; none of the reported errors reference `lat.md/tools.md`, `lat.md/simulation.md` or `lat.md/runner-internals.md` (the three files changed in this pass).
+- `bun test tests/unit/runner/dispatcher-telemetry.test.ts`: 3 pass, 0 fail.
+- Reference artifact `docs/reference/tools/clock.json` is stale for the clock schema (generated elsewhere) and was not regenerated.
+
+Unrelated failures observed while running neighbouring suites (recorded honestly, not part of this report's fixes): `tests/unit/agent-readiness-wave-h.test.ts` (11 pass / 3 fail — IE-2 night automation, opportunity lever fixture, and `reflect` boolean schema coercion) and `tests/unit/runner/m6-hardening.test.ts` (7 pass / 4 fail — all `reflect:true` schema rejection or opening-state `start_work_order` `PRECONDITION_FAILED`); the failure-lockout tests in both files pass.

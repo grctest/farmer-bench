@@ -8,6 +8,7 @@ import {
 import {
   BASE_RATE_CENTS,
   bookContractor,
+  bookedCrewDaysForWeek,
   CONTRACTOR_RATE_CEILING_MULTIPLE,
   type ContractorWeekQuote,
   contractorAdjustedRemainingPct,
@@ -27,7 +28,9 @@ import {
   getReputationScore,
 } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { soilTrafficabilityReason } from '../../../src/farmbench/engine/soil.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { enableWorkWindows } from '../../../src/farmbench/engine/work-windows.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import fallbacks from '../../../src/farmbench/tools/input-schema-fallbacks.json';
 import {
@@ -230,7 +233,7 @@ describe('CT-03 - trafficability gates the hire and Night settlement', () => {
     });
     expect(result.code).toBe('FIELD_NOT_TRAFFICABLE');
     expect(dataOf(result)['reason']).toBe('frozen');
-    expect(dataOf(result)['enablingTool']).toBe('end_day');
+    expect(dataOf(result)['enablingTool']).toBe('advance_one_day');
     expect(result.state).toBe(frozen);
     expect(accountBalanceCents(result.state.ledger, 'contractor_expense')).toBe(
       accountBalanceCents(frozen.ledger, 'contractor_expense'),
@@ -432,12 +435,12 @@ describe('CT-09 - standing cannot buy crews beyond the physical pool', () => {
   });
 });
 
-describe('CT-10 - the eight-week horizon is enforced', () => {
+describe('CT-10 - the nine-week booking horizon is enforced', () => {
   test('a far-future window is refused with a rebooking hint', () => {
     const state = baseState();
     const field = firstField(state);
     const currentWeek = Math.floor((state.clock.day - 1) / 7);
-    const farDay = (currentWeek + 9) * 7 + 1;
+    const farDay = (currentWeek + 10) * 7 + 1;
     const result = invoke('hire_contractor', state, {
       service: 'till',
       fieldId: field.id,
@@ -445,7 +448,7 @@ describe('CT-10 - the eight-week horizon is enforced', () => {
       startDay: farDay,
     });
     expect(result.code).toBe('CONTRACTOR_UNAVAILABLE');
-    expect(dataOf(result)['horizonEndWeek']).toBe(currentWeek + 8);
+    expect(dataOf(result)['horizonEndWeek']).toBe(currentWeek + 9);
     expect('nextAvailableWeek' in dataOf(result)).toBe(true);
   });
 
@@ -500,7 +503,7 @@ describe('CT-12 - the daily observation carries the till quote surface', () => {
     const view = buildObservation(state, { seed: SEED });
     const quotes = view.contractor.quotes?.till;
     expect(quotes).toBeDefined();
-    expect(quotes?.weeks.length).toBe(8);
+    expect(quotes?.weeks.length).toBe(9);
     const market = dataOf(invoke('get_contractor_market', state, {}));
     const marketQuotes = market['quotes'] as readonly MarketQuoteRow[];
     const tillMarket = marketQuotes.find(
@@ -658,5 +661,366 @@ describe('hire description reflects the real field effects', () => {
     expect(tool.description).toContain('tiling');
     expect(tool.description).toContain('installs the tile system');
     expect(tool.description).toContain('completed hire');
+  });
+});
+
+function withClosedWorkWindow(
+  state: FarmState,
+  smokeIndex = 80,
+  lightningWindow = false,
+): FarmState {
+  const enabled = enableWorkWindows(state, SEED);
+  const today = enabled.extendedSystems?.workWindow?.today;
+  if (today === undefined) throw new Error('missing work window seam');
+  return {
+    ...enabled,
+    extendedSystems: {
+      ...enabled.extendedSystems,
+      workWindow: {
+        today: { ...today, smokeIndex, lightningWindow },
+      },
+    },
+  };
+}
+
+describe('CT-18 - the published quote is the rate that is charged', () => {
+  test('a standing rise or fall leaves the published quote equal to the charge', () => {
+    for (const delta of [20, -20]) {
+      const state = adjustReputation(
+        baseState(),
+        'contractor',
+        delta,
+        'published-quote parity',
+      );
+      const field = firstField(state);
+      const market = dataOf(invoke('get_contractor_market', state, {}));
+      const marketQuotes = market['quotes'] as readonly MarketQuoteRow[];
+      const marketTill = marketQuotes.find(
+        (candidate) => candidate.service === 'till',
+      );
+      if (marketTill === undefined) throw new Error('missing till quote');
+      const futureQuote = marketTill.weeks[1];
+      const booked = invoke('hire_contractor', state, {
+        service: 'till',
+        fieldId: field.id,
+        bookOnly: true,
+        startDay: state.clock.day + 7,
+        rateCentsPerAcre: futureQuote.quotedRateCents,
+      });
+      expect(booked.code).toBe('OK');
+      expect(dataOf(booked)['ratePerAcre']).toBe(futureQuote.quotedRateCents);
+      expect(dataOf(booked)['quotedRatePerAcre']).toBe(
+        futureQuote.quotedRateCents,
+      );
+      expect(dataOf(booked)['ignoredArgs']).toBeUndefined();
+    }
+  });
+
+  test('machinery status, observation and market publish the same till rate', () => {
+    const state = adjustReputation(
+      baseState(),
+      'contractor',
+      30,
+      'published-quote surfaces',
+    );
+    const market = dataOf(invoke('get_contractor_market', state, {}));
+    const marketTill = (market['quotes'] as readonly MarketQuoteRow[]).find(
+      (candidate) => candidate.service === 'till',
+    );
+    if (marketTill === undefined) throw new Error('missing till quote');
+    const status = dataOf(invoke('get_machinery_status', state, {}));
+    const statusTill = (
+      status['contractor'] as {
+        readonly quotes: readonly ContractorQuoteRow[];
+      }
+    ).quotes.find((candidate) => candidate.service === 'till');
+    if (statusTill === undefined) throw new Error('missing status quote');
+    expect(statusTill.quotedRateCents).toBe(
+      marketTill.weeks[0].quotedRateCents,
+    );
+    const observation = buildObservation(state, { seed: SEED });
+    expect(observation.contractor.quotes?.till?.weeks[0]?.quotedRateCents).toBe(
+      marketTill.weeks[0].quotedRateCents,
+    );
+    const competitors = dataOf(invoke('get_competitors', state, {}));
+    const competitorTill = (
+      competitors['contractorCapacity'] as
+        | readonly {
+            readonly service: string;
+            readonly quotedRateCents: number;
+          }[]
+        | undefined
+    )?.find((candidate) => candidate.service === 'till');
+    expect(competitorTill?.quotedRateCents).toBe(
+      marketTill.weeks[0].quotedRateCents,
+    );
+  });
+});
+
+describe('CT-19 - contractor till stamps the prepared-seedbed seam', () => {
+  test('an immediate hire stamps seedbedPrepared for the current year', () => {
+    const state = baseState();
+    const field = firstField(state);
+    expect(field.seedbedPrepared ?? false).toBe(false);
+    const result = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('OK');
+    const after = fieldOf(result.state, field.id);
+    expect(after.seedbedPrepared).toBe(true);
+    expect(after.seedbedYearIndex).toBe(
+      (result.state as FarmState).clock.yearIndex,
+    );
+    expect(after.seedbedQuality ?? 0).toBeGreaterThan(0);
+  });
+
+  test('a booked till stamps the seam at Night settlement', () => {
+    const state = dueBooking(baseState(), 'till', 4_000);
+    const field = firstField(state);
+    expect(field.seedbedPrepared ?? false).toBe(false);
+    const next = night(state);
+    const after = fieldOf(next, field.id);
+    expect(after.seedbedPrepared).toBe(true);
+    expect(after.seedbedYearIndex).toBe(next.clock.yearIndex);
+    expect(after.seedbedQuality ?? 0).toBeGreaterThan(0);
+  });
+
+  test('depthCm and passes are validated and applied', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const shallow = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+      depthCm: 5,
+    });
+    expect(shallow.code).toBe('OK');
+    expect(fieldOf(shallow.state, field.id).seedbedPrepared).toBe(false);
+    const rejected = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+      depthCm: 50,
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.state).toBe(state);
+  });
+
+  test('a no-till refusal leaves the seedbed unprepared', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const noTill = withField(state, field.id, { tillageSystem: 'no_till' });
+    const result = invoke('hire_contractor', noTill, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('TILLAGE_SYSTEM_CONFLICT');
+    expect(fieldOf(result.state, field.id).seedbedPrepared ?? false).toBe(
+      false,
+    );
+  });
+});
+
+describe('CT-20 - contractor till obeys the outdoor work-window gate', () => {
+  test('an immediate till is refused during a smoke restriction', () => {
+    const state = withClosedWorkWindow(baseState(), 80, false);
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(result)['code']).toBe('WORK_WINDOW_CLOSED');
+    expect(dataOf(result)['reason']).toBe('SMOKE_RESTRICTED');
+    expect(result.state).toBe(state);
+    expect(accountBalanceCents(result.state.ledger, 'contractor_expense')).toBe(
+      accountBalanceCents(state.ledger, 'contractor_expense'),
+    );
+    expect(fieldOf(result.state, field.id).seedbedPrepared ?? false).toBe(
+      false,
+    );
+  });
+
+  test('a lightning window also refuses an immediate till', () => {
+    const state = withClosedWorkWindow(baseState(), 0, true);
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(result)['reason']).toBe('LIGHTNING_WINDOW');
+  });
+
+  test('a due till booking on a closed window is deferred, not charged', () => {
+    const state = withClosedWorkWindow(
+      dueBooking(baseState(), 'till', 4_000),
+      80,
+      false,
+    );
+    const next = night(state);
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'CONTRACTOR_BOOKING_DEFERRED' &&
+          notice.message.includes('outdoor work window'),
+      ),
+    ).toBe(true);
+    expect(accountBalanceCents(next.ledger, 'contractor_expense')).toBe(
+      accountBalanceCents(state.ledger, 'contractor_expense'),
+    );
+    expect(
+      next.scheduled.some((item) => item.id === 'CONTRACTOR-till-TEST-1'),
+    ).toBe(true);
+  });
+
+  test('an open window still completes the hire', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('OK');
+  });
+});
+
+describe('CT-21 - settled bookings keep their crew-days drawn down', () => {
+  test('a settled till booking leaves the weekly marker behind', () => {
+    const state = dueBooking(baseState(), 'till', 4_000);
+    const weekIndex = Math.floor((state.clock.day - 1) / 7);
+    const before = bookedCrewDaysForWeek(
+      state,
+      'till',
+      weekIndex,
+      state.clock.yearIndex,
+    );
+    expect(before).toBe(4);
+    const next = night(state);
+    expect(
+      next.scheduled.some((item) => item.id === 'CONTRACTOR-till-TEST-1'),
+    ).toBe(false);
+    expect(
+      bookedCrewDaysForWeek(next, 'till', weekIndex, state.clock.yearIndex),
+    ).toBe(before);
+    expect(
+      bookedCrewDaysForWeek(next, 'till', weekIndex + 1, state.clock.yearIndex),
+    ).toBe(0);
+  });
+});
+
+describe('CT-22 - till trafficability is tile-aware', () => {
+  test('a tile-drained saturated field stays workable while a drainless one refuses', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const span = field.soil.fieldCapacityMm - field.soil.wiltingPointMm;
+    const dampSoil = {
+      ...field.soil,
+      waterMm: field.soil.wiltingPointMm + 0.955 * span,
+      pondDepthMm: undefined,
+    };
+    expect(soilTrafficabilityReason(dampSoil)).toBe('saturated');
+
+    const tiled = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(tiled.code).toBe('OK');
+    const tiledState = withField(tiled.state as FarmState, field.id, {
+      soil: dampSoil,
+    });
+    const drainless = withField(baseState(), field.id, { soil: dampSoil });
+    const refused = invoke('hire_contractor', drainless, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(refused.code).toBe('FIELD_NOT_TRAFFICABLE');
+    const allowed = invoke('hire_contractor', tiledState, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(allowed.code).toBe('OK');
+  });
+
+  test('frozen ground stays refused even with working tile', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const tiled = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: 4,
+    });
+    const frozen = withField(tiled.state as FarmState, field.id, {
+      soil: { ...field.soil, temperatureC: 0 },
+    });
+    const result = invoke('hire_contractor', frozen, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(result.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(dataOf(result)['reason']).toBe('frozen');
+  });
+});
+
+describe('CT-23 - shared market matches the contractor tools after an immediate hire', () => {
+  test('shared market and contractor market agree on booked crew-days', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const hired = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: 4,
+    });
+    expect(hired.code).toBe('OK');
+    const after = hired.state as FarmState;
+    const shared = dataOf(
+      invoke('get_shared_market', after, { service: 'till' }),
+    );
+    const sharedTill = (
+      shared['contractorCapacity'] as readonly {
+        readonly service: string;
+        readonly bookedCrewDays: number;
+      }[]
+    ).find((candidate) => candidate.service === 'till');
+    if (sharedTill === undefined) throw new Error('missing shared till row');
+    expect(sharedTill.bookedCrewDays).toBeGreaterThan(0);
+
+    const market = dataOf(invoke('get_contractor_market', after, {}));
+    const marketTill = (
+      market['quotes'] as readonly (ContractorQuoteRow & {
+        readonly weeks: readonly { readonly bookedCrewDays: number }[];
+      })[]
+    ).find((candidate) => candidate.service === 'till');
+    if (marketTill === undefined) throw new Error('missing market till row');
+    expect(marketTill.weeks[0]?.bookedCrewDays).toBe(sharedTill.bookedCrewDays);
+
+    const status = dataOf(invoke('get_machinery_status', after, {}));
+    const statusTill = (
+      status['contractor'] as {
+        readonly quotes: readonly (ContractorQuoteRow & {
+          readonly bookedCrewDays: number;
+        })[];
+      }
+    ).quotes.find((candidate) => candidate.service === 'till');
+    if (statusTill === undefined) throw new Error('missing status till row');
+    expect(statusTill.bookedCrewDays).toBe(sharedTill.bookedCrewDays);
+
+    expect(
+      (
+        shared['contractor'] as {
+          readonly weeks: readonly { readonly bookedCrewDays: number }[];
+        }
+      ).weeks[0]?.bookedCrewDays,
+    ).toBe(sharedTill.bookedCrewDays);
   });
 });

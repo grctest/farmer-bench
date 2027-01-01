@@ -5,6 +5,7 @@ import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { advanceReproductionNight } from './advanced-reproduction.ts';
+import { unionRepPayrollGraceDays } from './consultation.ts';
 import {
   type ContractorBookingEffectInput,
   settleDueContractorBookings,
@@ -17,6 +18,8 @@ import { isFlowerCropId } from './flower-contract.ts';
 import { advanceFlowerEnterpriseNight } from './flower-enterprise.ts';
 import { advanceForageNight } from './forage.ts';
 import { advanceGreenhouseNight } from './greenhouse-climate.ts';
+import { pruneHarvestLogisticsNight } from './harvest-logistics.ts';
+import { ageHealthProgrammeTasksNight } from './herd-health-programme.ts';
 import { advanceHerdWorkNight } from './herd-work.ts';
 import type {
   WorkerIllnessState,
@@ -25,9 +28,9 @@ import type {
 } from './labor.ts';
 import {
   failedReviewWithholdingCents,
+  failedStagedReviewWithholdingCents,
   fatigueGainForHours,
   flowerCutBookedHours,
-  HOURS_PER_ORDER_PHASE_TICK,
   NIGHT_FATIGUE_RECOVERY_POINTS,
   OWNER_OPERATOR_BANDS,
   operatorHoursWorkedOnDay,
@@ -41,12 +44,11 @@ import {
   advanceLabourComplianceNight,
   ppeStatus,
 } from './labour-compliance.ts';
+import { settleNightEmergency } from './labour-emergency.ts';
 import {
   jobSatisfaction,
   PAYROLL_DEADLINE_DAYS,
-  payrollDepositCents,
   payrollPenaltyCents,
-  resolveNightEmergency,
   retentionOfferCents,
   type WorkersCompSeverity,
   workersCompClaimCents,
@@ -67,6 +69,7 @@ import {
   ownerHoursAfterBinding,
   ownerHoursForState,
 } from './scheduler/capacity.ts';
+import { pruneExpiredAmendments } from './soil-amendments.ts';
 import {
   advanceHerdIncidentsNight,
   advanceSpeciesChoresNight,
@@ -75,7 +78,9 @@ import type { FarmState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import {
   choreHoursByOperatorForState,
+  choreHoursForWorkerOnDay,
   rollWorkerReliabilityNight,
+  upsertWorkerSeam,
 } from './task-assignments.ts';
 import type { TickSystem } from './tick.ts';
 import { advanceTransplantNight } from './transplants.ts';
@@ -84,10 +89,7 @@ import { advanceWaterOpsNight } from './water-operations.ts';
 import { burstActive } from './water-rights.ts';
 import { weatherForStateRead } from './weather.ts';
 import { advanceOwnerWellbeing } from './wellbeing-system.ts';
-import {
-  advanceWorkWindowNight,
-  workWindowGateForOrder,
-} from './work-windows.ts';
+import { workWindowGateForOrder } from './work-windows.ts';
 import { advanceWorkerPerformanceNight } from './worker-performance.ts';
 import { dutyHoursForWorkerOnDay } from './workforce.ts';
 
@@ -101,17 +103,26 @@ const QUIT_PROBABILITY = 0.05;
 const PROVISIONAL_WAGE_FLOOR_CENTS = 1_500;
 /** Extra fatigue charged per outstanding night chore at the next Night pass. */
 const NIGHT_WORK_FATIGUE_PER_CHORE = 5;
+/** Base Night injury hazard for an eight-hour flat-rate shift before mitigation. */
+const NIGHT_INJURY_BASE_RATE = 0.01;
 
+/**
+ * Night fatigue after recovery. Purpose: an ordinary eight-hour-or-shorter day
+ * sheds the full published recovery, while overtime hours reduce it linearly
+ * so a hand booked at the 1.5x daily cap cannot sit at a fixed point below the
+ * 90-point availability cutoff in `workerAvailable`.
+ */
 function nightFatigueAfterRecovery(
   fatigue: number,
   exposureCount: number,
+  bookedHours = 0,
 ): number {
   const exposureDebit =
     exposureCount > 0 ? exposureCount * NIGHT_WORK_FATIGUE_PER_CHORE : 0;
-  return Math.max(
-    0,
-    Math.min(100, fatigue + exposureDebit - NIGHT_FATIGUE_RECOVERY_POINTS),
-  );
+  const overtimeHours = Math.max(0, bookedHours - 8);
+  const recovery =
+    NIGHT_FATIGUE_RECOVERY_POINTS * Math.max(0, 1 - overtimeHours / 8);
+  return Math.max(0, Math.min(100, fatigue + exposureDebit - recovery));
 }
 
 /** Published cap on one operator day, as a multiple of the worker's shift. */
@@ -219,6 +230,115 @@ export function beeChoreWorkerAvailable(
   return availableApiaryCrew(state, chore) > 0;
 }
 
+/** Chosen qualified resource for one direct-charge bee chore. */
+export interface BeeChoreBinding {
+  readonly workerId: string;
+  readonly hours: number;
+  readonly owner: boolean;
+}
+
+/**
+ * True when one qualified worker (or the owner on an owner-only farm) has
+ * available daily hours for this chore. Purpose: a bee chore binds real
+ * capacity instead of letting one free hand take unlimited same-phase work.
+ * Owner: engine/labor-system.ts. Sync: reads the same worker seam the
+ * scheduler uses (`choreHoursToday`) and the owner `workedHoursToday` seam.
+ */
+export function beeChoreCrewAvailable(
+  state: FarmState,
+  chore: BeeChore,
+): boolean {
+  const hours = BEE_CHORE_HOURS[chore];
+  const workers = state.labour?.workers ?? [];
+  if (workers.length === 0) return ownerBeeChoreAvailable(state, hours);
+  return workers.some((worker) =>
+    workerHasBeeChoreCapacity(state, worker, hours),
+  );
+}
+
+/** True when the worker is fit and still has shift hours for this chore. */
+function workerHasBeeChoreCapacity(
+  state: FarmState,
+  worker: WorkerState,
+  hours: number,
+): boolean {
+  if (!workerAvailable(worker, hours)) return false;
+  const absoluteDay = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const bookedToday =
+    operatorHoursWorkedOnDay(state, worker.id, absoluteDay) +
+    choreHoursForWorkerOnDay(
+      state,
+      worker.id,
+      state.clock.yearIndex,
+      state.clock.day,
+    );
+  return bookedToday + hours <= worker.shiftHours;
+}
+
+/** Owner-only daily hour check shared by bee chore availability and binding. */
+function ownerBeeChoreAvailable(state: FarmState, hours: number): boolean {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  const fatigue = wellbeing?.fatigue ?? 0;
+  const worked = wellbeing?.workedHoursToday ?? 0;
+  return fatigue < 90 && worked + hours <= OWNER_OPERATOR_BANDS.maxHoursPerDay;
+}
+
+/** Selects the worker (or owner) that will take one bee chore. */
+export function selectBeeChoreWorker(
+  state: FarmState,
+  chore: BeeChore,
+): BeeChoreBinding | undefined {
+  const hours = BEE_CHORE_HOURS[chore];
+  const workers = state.labour?.workers ?? [];
+  if (workers.length === 0) {
+    return ownerBeeChoreAvailable(state, hours)
+      ? { workerId: ORG_OWNER_ID, hours, owner: true }
+      : undefined;
+  }
+  const chosen = workers.find((worker) =>
+    workerHasBeeChoreCapacity(state, worker, hours),
+  );
+  return chosen === undefined
+    ? undefined
+    : { workerId: chosen.id, hours, owner: false };
+}
+
+/** Persists the chore's hours against the selected worker's or owner's day. */
+export function recordBeeChoreHours(
+  state: FarmState,
+  binding: BeeChoreBinding,
+): FarmState {
+  if (binding.owner) {
+    const wellbeing = state.extendedSystems?.wellbeing;
+    if (wellbeing === undefined) return state;
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        wellbeing: {
+          ...wellbeing,
+          workedHoursToday: (wellbeing.workedHoursToday ?? 0) + binding.hours,
+        },
+      },
+    };
+  }
+  const absoluteDay = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const seams = state.workerSeams ?? [];
+  const prior = seams.find(
+    (entry) =>
+      entry.workerId === binding.workerId &&
+      entry.choreHoursTodayDay === absoluteDay,
+  );
+  return upsertWorkerSeam(state, {
+    workerId: binding.workerId,
+    choreHoursTodayDay: absoluteDay,
+    choreHoursToday: Math.min(
+      24,
+      (prior?.choreHoursToday ?? 0) + binding.hours,
+    ),
+  });
+}
+
 /**
  * Number of apiary hands available for a chore: one for an owner-only farm
  * (when the owner is rested), otherwise the employed workers who can work the
@@ -275,12 +395,9 @@ function rollInjury(
   const certified = isSafetyCertified(worker.certifications ?? []);
   const ppeFactor = ppeStatus(state).factor;
   const serious = !certified && worker.fatigue > 60;
-  const ergonomicRate = ergonomicInjuryRate(
-    hoursWorked,
-    worker.fatigue,
-    ppeFactor,
-    certified,
-  );
+  const ergonomicRate =
+    ergonomicInjuryRate(hoursWorked, worker.fatigue, ppeFactor, certified) *
+    Math.max(1, heatFactor);
   const ergonomicDraw = uniform(
     seed,
     'labor',
@@ -298,8 +415,12 @@ function rollInjury(
 
   if (hoursWorked < 8) return undefined;
   const rate =
-    safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor) *
-    heatFactor;
+    safetyIncidentRate(
+      certified,
+      NIGHT_INJURY_BASE_RATE,
+      worker.fatigue,
+      ppeFactor,
+    ) * heatFactor;
   const draw = uniform(
     seed,
     'labor',
@@ -337,16 +458,17 @@ export function injuryRiskFor(
   if (worker.injury !== undefined || worker.illness !== undefined) return 0;
   const certified = isSafetyCertified(worker.certifications ?? []);
   const ppeFactor = ppeStatus(state).factor;
-  const ergonomic = ergonomicInjuryRate(
-    hoursWorked,
-    worker.fatigue,
-    ppeFactor,
-    certified,
-  );
+  const ergonomic =
+    ergonomicInjuryRate(hoursWorked, worker.fatigue, ppeFactor, certified) *
+    Math.max(1, heatFactor);
   if (hoursWorked < 8) return Math.min(1, ergonomic);
   const incident =
-    safetyIncidentRate(certified, 0.0002, worker.fatigue, ppeFactor) *
-    heatFactor;
+    safetyIncidentRate(
+      certified,
+      NIGHT_INJURY_BASE_RATE,
+      worker.fatigue,
+      ppeFactor,
+    ) * heatFactor;
   return Math.min(1, ergonomic + (1 - ergonomic) * incident);
 }
 
@@ -424,6 +546,7 @@ function advanceOwnerWellbeingTick(
   state: FarmState,
   clock: FarmState['clock'],
   hoursByOperator: ReadonlyMap<string, number>,
+  seed?: string,
 ): FarmState {
   const wellbeing = state.extendedSystems?.wellbeing;
   if (wellbeing === undefined) return state;
@@ -455,18 +578,37 @@ function advanceOwnerWellbeingTick(
     },
     { hoursWorked, restDay: hoursWorked < 0.5, distress },
   );
+  const ownerInjury = rollOwnerInjury(state, clock, hoursWorked, seed);
   return {
     ...state,
     extendedSystems: {
       ...state.extendedSystems,
       wellbeing: {
         ...advanced,
+        ...(ownerInjury === undefined
+          ? {}
+          : { fatigue: Math.min(100, Math.max(advanced.fatigue, 90)) }),
         ...(distress > 0 ? { distress } : {}),
         workedHoursToday: 0,
       },
     },
     notices: [
       ...state.notices,
+      ...(ownerInjury === undefined
+        ? []
+        : [
+            {
+              id: uniqueNoticeId(
+                `NOTICE-OWNER-INJURY-${clock.yearIndex}-${clock.day}`,
+                state.notices,
+              ),
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'OWNER_INJURY',
+              message: `Owner injured (${ownerInjury.kind}); fatigue is ${Math.min(100, Math.max(advanced.fatigue, 90))}`,
+            },
+          ]),
       {
         id: uniqueNoticeId(
           `NOTICE-WELLBEING-${clock.yearIndex}-${clock.day}`,
@@ -479,6 +621,74 @@ function advanceOwnerWellbeingTick(
         message: 'Operator workload status updated',
       },
     ],
+  };
+}
+
+/**
+ * Pure projected injury hazard for the owner running a field-work day. The
+ * owner is not in `state.labour.workers`, so the same PPE, certification and
+ * heat terms the hired-hand roll uses must be evaluated here instead of
+ * silently disappearing for an owner-operated farm.
+ */
+export function ownerInjuryRiskFor(
+  state: FarmState,
+  hoursWorked: number,
+  heatFactor = 1,
+): number {
+  if (hoursWorked < 6) return 0;
+  const ownerWorker = state.labour?.workers.find(
+    (worker) => worker.id === ORG_OWNER_ID,
+  );
+  const certified = isSafetyCertified(ownerWorker?.certifications ?? []);
+  const fatigue =
+    ownerWorker?.fatigue !== undefined
+      ? ownerWorker.fatigue
+      : (state.extendedSystems?.wellbeing?.fatigue ?? 0);
+  const ppeFactor = ppeStatus(state).factor;
+  return Math.min(
+    1,
+    safetyIncidentRate(certified, NIGHT_INJURY_BASE_RATE, fatigue, ppeFactor) *
+      Math.max(1, heatFactor),
+  );
+}
+
+/** Night owner-injury roll, mirroring the hired-hand safety terms. */
+function rollOwnerInjury(
+  state: FarmState,
+  clock: FarmState['clock'],
+  hoursWorked: number,
+  seed: string | undefined,
+): WorkerInjuryState | undefined {
+  if (seed === undefined || hoursWorked < 6) return undefined;
+  const sprayed = state.workOrders.some(
+    (order) => order.operatorId === ORG_OWNER_ID && order.operation === 'spray',
+  );
+  if (!sprayed) return undefined;
+  const weather = weatherForStateRead({
+    seed,
+    climate: state.climate,
+    yearIndex: clock.yearIndex,
+    day: clock.day,
+    events: state.events,
+    tick: clock.ticks,
+  });
+  const heatFactor =
+    weather === undefined
+      ? 1
+      : heatInjuryFactor(weather.tMaxC, weather.relativeHumidityPct);
+  const risk = ownerInjuryRiskFor(state, hoursWorked, heatFactor);
+  const draw = uniform(
+    seed,
+    'labor',
+    clock.day,
+    rngPhaseCoordinate(clock.yearIndex, 'night', 'owner-injury', ORG_OWNER_ID),
+    0,
+  );
+  if (draw >= risk) return undefined;
+  return {
+    kind: 'heat_stress',
+    severity: 'minor',
+    daysRemaining: 2,
   };
 }
 /** State-derived effect inputs available to a due contractor booking. */
@@ -526,39 +736,164 @@ function resolvePersistedNightEmergencies(
   }
   let next = state;
   for (const kind of triggered) {
-    const noticeId = `NOTICE-NIGHT-EMERGENCY-${kind}-${clock.yearIndex}-${clock.day}`;
-    if (next.notices.some((notice) => notice.id === noticeId)) continue;
-    const outcome = resolveNightEmergency({
-      kind,
-      onCallHead: next.labourReserve?.onCallHead,
-      bondCents: next.labourReserve?.bondCents,
-    });
-    next = {
-      ...next,
-      labourReserve: {
-        ...next.labourReserve,
-        bondCents: outcome.bondAfterCents,
-        lastDrawYearIndex: clock.yearIndex,
-        lastDrawDay: clock.day,
-      },
-      notices: [
-        ...next.notices,
-        {
-          id: noticeId,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: outcome.covered
-            ? 'NIGHT_EMERGENCY_COVERED'
-            : 'NIGHT_EMERGENCY_UNCOVERED',
-          message: `${kind}: ${outcome.note}`,
-          enablingTool: 'resolve_night_emergency',
-        },
-      ],
-    };
+    // One shared settlement path: covered draws post the overtime from the
+    // bond and uncovered ones apply the published loss; the shared once-key
+    // stops the daytime tool from resolving the same emergency again.
+    next = settleNightEmergency(next, { kind }).state;
   }
   return next;
 }
+
+/** Shared inputs for one labor Night domain pass. */
+export interface LaborNightPassContext {
+  readonly clock: FarmState['clock'];
+  readonly seed: string;
+  readonly delegationAdvanced: boolean;
+  readonly crops?: CropCatalog;
+  readonly grainHandling?: GrainHandlingCatalog;
+}
+
+/** One ordered Night domain pass: a stable id plus its state-to-state run. */
+export interface LaborNightPass {
+  readonly id: string;
+  readonly run: (state: FarmState, context: LaborNightPassContext) => FarmState;
+}
+
+/**
+ * Ordered Night domain passes (delegation first, then the fixed tail). The
+ * composer iterates this list and a unit test pins the ids so a silent reorder
+ * fails loudly; order is ledger-posting order and therefore hash order.
+ */
+export const LABOR_NIGHT_PASSES: readonly LaborNightPass[] = [
+  {
+    id: 'delegation',
+    run: (state, context) =>
+      context.delegationAdvanced
+        ? state
+        : advanceDelegationNight(state, context.seed),
+  },
+  {
+    id: 'workerReliability',
+    run: (state) => rollWorkerReliabilityNight(state),
+  },
+  {
+    id: 'workerPerformance',
+    run: (state) => advanceWorkerPerformanceNight(state),
+  },
+  {
+    id: 'incidents',
+    run: (state, context) => advanceIncidentsNight(state, context.clock),
+  },
+  {
+    id: 'reproduction',
+    run: (state, context) =>
+      advanceReproductionNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'processing',
+    run: (state, context) => advanceProcessingNight(state, context.clock),
+  },
+  {
+    id: 'flowerEnterprise',
+    run: (state, context) => advanceFlowerEnterpriseNight(state, context.clock),
+  },
+  {
+    id: 'postharvest',
+    run: (state, context) => advancePostharvestNight(state, context.clock),
+  },
+  {
+    id: 'forage',
+    run: (state, context) =>
+      advanceForageNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'hatchery',
+    run: (state, context) =>
+      advanceHatcheryNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'layerProgram',
+    run: (state, context) => advanceLayerProgramNight(state, context.clock),
+  },
+  {
+    id: 'predation',
+    run: (state, context) =>
+      advancePredationNight(state, context.seed, context.clock),
+  },
+  {
+    id: 'greenhouse',
+    run: (state, context) =>
+      advanceGreenhouseNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'transplant',
+    run: (state, context) =>
+      advanceTransplantNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'waterOps',
+    run: (state, context) =>
+      advanceWaterOpsNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'herdWork',
+    run: (state, context) =>
+      advanceHerdWorkNight(state, context.clock, context.seed),
+  },
+  {
+    id: 'healthProgramme',
+    run: (state, context) => ageHealthProgrammeTasksNight(state, context.clock),
+  },
+  {
+    id: 'speciesChores',
+    run: (state, context) => advanceSpeciesChoresNight(state, context.clock),
+  },
+  {
+    id: 'herdIncidents',
+    run: (state, context) => advanceHerdIncidentsNight(state, context.clock),
+  },
+  {
+    id: 'contractorBookings',
+    run: (state, context) =>
+      settleDueContractorBookings(
+        state,
+        context.clock,
+        context.seed,
+        contractorBookingEffectInput(
+          state,
+          context.crops,
+          context.grainHandling,
+        ),
+      ),
+  },
+  {
+    id: 'harvestLogistics',
+    run: (state, context) =>
+      pruneHarvestLogisticsNight(
+        state,
+        context.clock.yearIndex,
+        context.clock.day,
+      ),
+  },
+  {
+    id: 'soilAmendments',
+    run: (state, context) => pruneExpiredAmendments(state, context.clock),
+  },
+  {
+    id: 'labourCompliance',
+    run: (state) => advanceLabourComplianceNight(state),
+  },
+  {
+    id: 'nightEmergencies',
+    run: (state, context) =>
+      resolvePersistedNightEmergencies(state, context.clock),
+  },
+];
+
+/** Ordered Night domain pass ids, in execution order. */
+export const LABOR_NIGHT_PASS_IDS: readonly string[] = LABOR_NIGHT_PASSES.map(
+  (pass) => pass.id,
+);
 
 /** Runs the full set of nightly domain passes in canonical order. */
 function runNightDomainPasses(
@@ -569,37 +904,17 @@ function runNightDomainPasses(
   crops?: CropCatalog,
   grainHandling?: GrainHandlingCatalog,
 ): FarmState {
-  let next = state;
-  if (!delegationAdvanced) next = advanceDelegationNight(next, seed);
-  next = rollWorkerReliabilityNight(next);
-  next = advanceWorkerPerformanceNight(next);
-  next = advanceIncidentsNight(next, clock);
-  next = advanceReproductionNight(next, clock, seed);
-  next = advanceProcessingNight(next, clock);
-  next = advanceFlowerEnterpriseNight(next, clock);
-  next = advancePostharvestNight(next, clock);
-  next = advanceForageNight(next, clock, seed);
-  next = advanceHatcheryNight(next, clock, seed);
-  next = advanceLayerProgramNight(next, clock);
-  next = advancePredationNight(next, seed, clock);
-  next = advanceWorkWindowNight(next, clock, seed, {
-    activeEvents: next.events,
-    completedTick: clock.ticks,
-  });
-  next = advanceGreenhouseNight(next, clock, seed);
-  next = advanceTransplantNight(next, clock, seed);
-  next = advanceWaterOpsNight(next, clock, seed);
-  next = advanceHerdWorkNight(next, clock, seed);
-  next = advanceSpeciesChoresNight(next, clock);
-  next = advanceHerdIncidentsNight(next, clock);
-  next = settleDueContractorBookings(
-    next,
+  const context: LaborNightPassContext = {
     clock,
     seed,
-    contractorBookingEffectInput(next, crops, grainHandling),
-  );
-  next = advanceLabourComplianceNight(next);
-  next = resolvePersistedNightEmergencies(next, clock);
+    delegationAdvanced,
+    ...(crops === undefined ? {} : { crops }),
+    ...(grainHandling === undefined ? {} : { grainHandling }),
+  };
+  let next = state;
+  for (const pass of LABOR_NIGHT_PASSES) {
+    next = pass.run(next, context);
+  }
   return next;
 }
 
@@ -625,41 +940,49 @@ export function createLaborSystem(
         : undefined;
       const nightWorkAllowed =
         nightWorkGate === undefined || nightWorkGate.code === 'OK';
-      // Fatigue couples to real field hours: each active/paused order bound to the
-      // operator counts ~2h per phase tick (provisional). `hoursByOperator` is the
-      // whole-day view with chores; pay accrual uses the order-only map since `assign_task` priced the chore.
+      // Fatigue couples to real field hours: the scheduler stamps each
+      // progressed order with the tick's actual field hours, so attribute
+      // `lastProgressHours` only when the order advanced on this tick instead
+      // of booking a flat provisional constant. `hoursByOperator` is the
+      // whole-day view with chores; pay accrual uses the order-only map since
+      // `assign_task` priced the chore.
       const orderHoursByOperator = new Map<string, number>();
       for (const order of state.workOrders) {
         // A weather pause releases the operator's hand (the machine stays
         // reserved), so it must not accrue payable operator hours. Mirror the
         // scheduler's `orderHoldsOperator` authority here.
-        if (
+        const countsOrder =
           (order.status === 'active' ||
+            order.status === 'complete' ||
             (order.status === 'paused_operator' &&
               order.pausedReason !== 'operator_no_show')) &&
           order.operatorId !== null &&
-          order.operatorId !== 'CONTRACTOR'
-        ) {
-          const field = state.fields.find(
-            (candidate) => candidate.id === order.fieldId,
-          );
-          const cropId = field?.cropStand?.cropId;
-          const cutHours =
-            cropId !== undefined &&
-            isFlowerCropId(cropId) &&
-            order.effectData?.kind === 'harvest_crop'
-              ? flowerCutBookedHours(
-                  cropId,
-                  order.acres,
-                  field?.cropStand?.biologicalYieldPerAcre ?? 0,
-                )
-              : 0;
-          orderHoursByOperator.set(
-            order.operatorId,
-            (orderHoursByOperator.get(order.operatorId) ?? 0) +
-              (cutHours > 0 ? cutHours : HOURS_PER_ORDER_PHASE_TICK),
-          );
-        }
+          order.operatorId !== 'CONTRACTOR';
+        if (!countsOrder) continue;
+        const progressedThisTick = order.lastProgressTick === clock.ticks;
+        const actualHours = progressedThisTick
+          ? Math.max(0, order.lastProgressHours ?? 0)
+          : 0;
+        const field = state.fields.find(
+          (candidate) => candidate.id === order.fieldId,
+        );
+        const cropId = field?.cropStand?.cropId;
+        const cutHours =
+          cropId !== undefined &&
+          isFlowerCropId(cropId) &&
+          order.effectData?.kind === 'harvest_crop'
+            ? flowerCutBookedHours(
+                cropId,
+                order.acres,
+                field?.cropStand?.biologicalYieldPerAcre ?? 0,
+              )
+            : 0;
+        const bookedHours = cutHours > 0 ? cutHours : actualHours;
+        if (bookedHours <= 0) continue;
+        orderHoursByOperator.set(
+          order.operatorId,
+          (orderHoursByOperator.get(order.operatorId) ?? 0) + bookedHours,
+        );
       }
       const hoursByOperator = new Map(orderHoursByOperator);
       for (const [operatorId, hours] of choreHoursByOperatorForState(state)) {
@@ -671,7 +994,12 @@ export function createLaborSystem(
       if (state.labour === undefined) {
         // Owner-only farms skip the wage paths below (no hired hands), but at
         // night still advance every domain pass the hired-labour path runs.
-        let alone = advanceOwnerWellbeingTick(state, clock, hoursByOperator);
+        let alone = advanceOwnerWellbeingTick(
+          state,
+          clock,
+          hoursByOperator,
+          seed,
+        );
         if (isNight) {
           // No delegation pass ran before this call on the owner-only path,
           // so let runNightDomainPasses run it (delegationAdvanced = false).
@@ -732,6 +1060,7 @@ export function createLaborSystem(
       let wagesPayable = state.labour.wagesPayableCents;
       let quits = 0;
       let injuries = 0;
+      let injuryIncidents = 0;
       const notices = [...delegationNight.notices];
       const compClaims: {
         readonly workerId: string;
@@ -742,6 +1071,25 @@ export function createLaborSystem(
       }[] = [];
       const delegationLabour = delegationNight.labour ?? state.labour;
       const recoveredNightExposureWorkerIds = new Set<string>();
+      // Staged critical pay on tickets auto-verified by the delegation Night
+      // releases to wages-payable here, using the same staged amount the
+      // fail-closed path would have escrowed.
+      const stagedReleaseByWorker = new Map<string, number>();
+      for (const task of delegationNight.taskAssignments ?? []) {
+        if (
+          task.workerId === undefined ||
+          task.pendingReviewPayCents === undefined ||
+          task.status !== 'verified' ||
+          task.reviewState !== 'reviewed_ok'
+        ) {
+          continue;
+        }
+        stagedReleaseByWorker.set(
+          task.workerId,
+          (stagedReleaseByWorker.get(task.workerId) ?? 0) +
+            Math.max(0, Math.round(task.pendingReviewPayCents)),
+        );
+      }
       const workers = delegationLabour.workers.map((worker) => {
         if (worker.id === ORG_OWNER_ID) {
           return {
@@ -815,6 +1163,23 @@ export function createLaborSystem(
             state,
             worker.id,
             absoluteRunDay(clock.yearIndex, clock.day),
+          ) +
+            choreHoursForWorkerOnDay(
+              state,
+              worker.id,
+              clock.yearIndex,
+              clock.day,
+            ),
+          rawHours,
+        );
+        // `planChore` already charged the chore's fatigue and overtime premium
+        // at assignment, so the whole-day cycle covers only order and duty
+        // hours; folding chores in here would double-charge both.
+        const cycleHours = Math.max(
+          operatorHoursWorkedOnDay(
+            state,
+            worker.id,
+            absoluteRunDay(clock.yearIndex, clock.day),
           ),
           rawHours,
         );
@@ -822,8 +1187,8 @@ export function createLaborSystem(
           isNight &&
           injury === undefined &&
           illness === undefined &&
-          bookedHours > 0
-            ? dailyLaborCycle(worker, bookedHours)
+          cycleHours > 0
+            ? dailyLaborCycle(worker, cycleHours)
             : undefined;
         const updated = updateWorkerDay(cycle?.worker ?? worker, {
           hoursWorked,
@@ -895,6 +1260,7 @@ export function createLaborSystem(
         if (rolledInjury !== undefined) {
           injury = rolledInjury;
           injuries += 1;
+          injuryIncidents += 1;
           notices.push({
             id: `NOTICE-INJURY-${worker.id}-${clock.yearIndex}-${clock.day}`,
             day: clock.day,
@@ -902,6 +1268,17 @@ export function createLaborSystem(
             phase: clock.phase,
             code: 'WORKER_INJURY',
             message: `${worker.id} injured (${rolledInjury.kind}); wages remain payable`,
+          });
+          notices.push({
+            id: uniqueNoticeId(
+              `NOTICE-SAFETY-${clock.yearIndex}-${clock.day}`,
+              notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'SAFETY_INCIDENT',
+            message: `Worker injury incident: ${worker.id} (${rolledInjury.kind})`,
           });
           // T11 comp-claim input: priced and posted in the Night snapshot
           // below, never from the reserve bond.
@@ -994,6 +1371,7 @@ export function createLaborSystem(
                 fatigue: nightFatigueAfterRecovery(
                   updated.fatigue,
                   nightExposure,
+                  bookedHours,
                 ),
               }
             : {}),
@@ -1017,11 +1395,17 @@ export function createLaborSystem(
           reviewFailedState,
           next,
         );
+        const stagedFailedPayCents = failedStagedReviewWithholdingCents(
+          reviewFailedState,
+          next,
+        );
         const settled = settleWorkerPay(
           next,
           failedPayCents > 0 ? failedPayCents : undefined,
+          stagedFailedPayCents,
         );
-        wagesPayable += settled.amountCents;
+        wagesPayable +=
+          settled.amountCents + (stagedReleaseByWorker.get(worker.id) ?? 0);
         if (settled.notice !== undefined) {
           notices.push({
             id: uniqueNoticeId(
@@ -1133,7 +1517,9 @@ export function createLaborSystem(
               payrollDueDay,
               clock.yearIndex,
               clock.day,
-            ) - PAYROLL_DEADLINE_DAYS,
+            ) -
+              PAYROLL_DEADLINE_DAYS -
+              unionRepPayrollGraceDays(state),
           );
         } else {
           payrollDueDay = undefined;
@@ -1173,7 +1559,6 @@ export function createLaborSystem(
                 wagesPayable,
                 wagesPayable,
               ),
-              payrollDepositCents: payrollDepositCents(wagesPayable, 1),
               quits,
               injuries,
               lastUpdateYearIndex: clock.yearIndex,
@@ -1194,9 +1579,37 @@ export function createLaborSystem(
                 ? { ...seam, nightExposureCount: 0 }
                 : seam,
             );
+      const releasedPendingTaskIds = new Set(
+        (delegationNight.taskAssignments ?? [])
+          .filter(
+            (task) =>
+              task.pendingReviewPayCents !== undefined &&
+              task.status === 'verified' &&
+              task.reviewState === 'reviewed_ok',
+          )
+          .map((task) => task.id),
+      );
+      const taskAssignmentsAfterRelease =
+        releasedPendingTaskIds.size === 0
+          ? delegationNight.taskAssignments
+          : (delegationNight.taskAssignments ?? []).map((task) =>
+              releasedPendingTaskIds.has(task.id)
+                ? (({ pendingReviewPayCents: _pending, ...rest }) => rest)(task)
+                : task,
+            );
       let next: FarmState = {
         ...delegationNight,
+        ...(taskAssignmentsAfterRelease === undefined
+          ? {}
+          : { taskAssignments: taskAssignmentsAfterRelease }),
         ...(clearedSeams === undefined ? {} : { workerSeams: clearedSeams }),
+        ...(injuryIncidents === 0
+          ? {}
+          : {
+              safety: {
+                incidents: (state.safety?.incidents ?? 0) + injuryIncidents,
+              },
+            }),
         labour: {
           workers,
           wagesPayableCents: wagesPayable,

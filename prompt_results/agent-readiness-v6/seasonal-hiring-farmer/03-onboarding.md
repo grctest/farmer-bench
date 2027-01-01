@@ -52,3 +52,7 @@ Confirmed with a pure-function introspection (`bun -e`) on the exported helper: 
 | Hire response publishes ramp days | pass | source-verified |
 | Observation publishes the same ramp days in a peak window | **fail (F-03)** | source-verified |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+F-03 is implemented and verified (the current source already passes `onboardingPhaseForDay(state.clock.day)` into `onboardingRampDaysRemaining` in `crewPayRampProjection`). The hire response and the observation now report the same peak-window ramp days. The pre-remediation fail row above is historical; current check: pass. Regression: `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` F-03.

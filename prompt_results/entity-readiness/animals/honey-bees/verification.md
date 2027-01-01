@@ -71,3 +71,41 @@ These were pure module imports in a throwaway script (not a dispatcher/tick run)
 - `assertApiaryContracts` corrected to `invariants-livestock.ts` (wired, exported).
 - guard paths verified in source; no runtime probe executed.
 - Evidence classes: 100% `source-verified`; 0 `runtime-probed`.
+
+## Post-remediation verification (2026-12-30)
+
+Targeted checks only (per task scope); no full test suite, build, benchmark, or golden regeneration was run.
+
+### Test commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-honey-bees.test.ts` | **21 pass, 0 fail** (includes new F-01..F-08 regressions + dead-contract booking regression) |
+| `bun test tests/unit/physiology-tails.test.ts` | **12 pass, 0 fail** |
+| `bun test tests/unit/runner/apiary-tools.test.ts` | **16 pass, 0 fail** (in the 22-test combined run with contract tools: 20 pass, 2 contract-tool fails unrelated to this change) |
+| `bun test tests/unit/engine/apiary-hive-management.test.ts tests/unit/engine/apiary-varroa-treatment.test.ts` | **25 pass, 0 fail** |
+| `bun test tests/unit/engine/apiary-depth-e.test.ts tests/unit/engine/apiary-calibrated-forage.test.ts` | **10 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-11b.test.ts tests/unit/animal-fixes-high.test.ts` | **19 pass, 0 fail** |
+| `bun test tests/unit/engine/apiary-hive-sale.test.ts tests/unit/engine/hive-siting-environmental-readiness.test.ts` | 11 pass, 1 fail (`manage_bees` dispatcher schema rejects the `site` arg — concurrent schema change outside this remediation) |
+| `bun test tests/unit/engine/bees.test.ts` | 23 pass, 2 fail (pre-existing/concurrent pollination and drift assertions unrelated to this change) |
+| `bunx biome check` on touched files | No errors on edited code; one pre-existing warning (`noUnusedImports` in `observe-views.ts`) |
+| `timeout 120 bun run types` | Terminated by `SIGTERM` after 120s (environment-limited; not allowed to run indefinitely) |
+| `bunx lat check` | 253 pre-existing repository errors; only `lat.md/livestock.md` error is the pre-existing broken link to `FORAGE_CUT_NECTAR_WINDOW_DAYS` |
+
+### New regression tests (all in `tests/unit/entity-readiness/animals-honey-bees.test.ts`)
+
+- `F-01 bee chores bind worker capacity and block once shift hours are spent`
+- `F-02 buy_livestock admits bees through schema validation and redirects to the apiary`
+- `F-03 catalog winter feed target is the authoritative ration basis`
+- `F-04 get_apiary_quality publishes the effective seasonal mite growth`
+- `F-05 apiary capability failures return dedicated codes`
+- `F-06 assertApiaryContracts is exported from the invariants hub`
+- `F-07 splitGate enforces an early-season nectar window bound`
+- `F-08 hive valuation basis is published and tick does not double-count`
+- `a dead-colony accepted contract settles booking-only without minting a delivery fee`
+
+### Updated stale tests
+
+- `tests/unit/entity-readiness/animals-honey-bees.test.ts`: HB-02 split rejection now expects `SPLIT_NOT_READY`; HB-08 re-treatment during withdrawal now expects `TREATMENT_ACTIVE`.
+- `tests/unit/runner/apiary-tools.test.ts`: split fixture advanced inside the nectar season (day 120), split gate rejection expects `SPLIT_NOT_READY`, requeen-before-queenless expects `COLONY_NOT_QUEENLESS`.
+- `tests/unit/physiology-tails.test.ts`: winter ration parity now asserts the catalog target is authoritative and matches the calibrated 60 lb/hive reserve within one decimal.

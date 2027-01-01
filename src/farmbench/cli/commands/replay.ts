@@ -14,8 +14,10 @@ import { stateHash } from '../../engine/facade.ts';
 import { gridLiveChecksum } from '../../engine/spatial/grid-tick.ts';
 import {
   gridSnapshotStatus,
+  readGridSnapshotsForSnapshot,
   readLatestGridSnapshots,
   restoreGridSnapshotsForReplay,
+  restoreGridSnapshotsForSnapshot,
 } from '../../persistence/grid-snapshots.ts';
 import { decodeJsonArtifact } from '../../persistence/persisted-json.ts';
 import { createSession, invokeTool } from '../../runner/dispatcher.ts';
@@ -29,11 +31,29 @@ import {
   seekCursor,
   stepCursor,
 } from '../../runner/replay-cursor.ts';
+import { isCatalogPinMismatchError } from '../../tools/tool-codes.ts';
 import { stateIdentity } from '../../validity/state-identity.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
-function strictEqualityRequested(explicit: boolean): boolean {
-  return explicit || process.argv.includes('--strict');
+/** Surfaces a catalog-pin mismatch as a coded CLI error, else the raw message. */
+function writeReplayFailure(
+  error: unknown,
+  writeError: (text: string) => void,
+  fallback: string,
+): void {
+  if (error instanceof SingleRunError) {
+    writeError(error.message);
+    return;
+  }
+  if (isCatalogPinMismatchError(error)) {
+    writeError(
+      `CATALOG_PIN_MISMATCH: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return;
+  }
+  writeError(error instanceof Error ? error.message : fallback);
 }
 
 export interface ReplayFrameView {
@@ -116,13 +136,7 @@ export async function runReplayFrames(
       },
     );
   } catch (error) {
-    if (error instanceof SingleRunError) {
-      writeError(error.message);
-      return 1;
-    }
-    writeError(
-      error instanceof Error ? error.message : 'Replay frames failed.',
-    );
+    writeReplayFailure(error, writeError, 'Replay frames failed.');
     return 1;
   }
 }
@@ -184,13 +198,7 @@ export async function runReplayDiff(
       },
     );
   } catch (error) {
-    if (error instanceof SingleRunError) {
-      writeError(error.message);
-      return 1;
-    }
-    writeError(
-      error instanceof Error ? error.message : 'Run state diff failed.',
-    );
+    writeReplayFailure(error, writeError, 'Run state diff failed.');
     return 1;
   }
 }
@@ -221,7 +229,6 @@ export async function runReplayResume(
           writeError('Run has no readable state snapshot.');
           return 1;
         }
-        const records = readLatestGridSnapshots(store.db, runId);
         const snapshots = store.readSnapshotStates(runId);
         const newest = snapshots.at(-1);
         if (newest === undefined) {
@@ -247,14 +254,38 @@ export async function runReplayResume(
             );
             return 2;
           }
+        } else {
+          // Without --until-day the newest committed frame is the verification
+          // target, so the replay must start from the frame before it. Comparing
+          // the newest frame with itself would report equality without
+          // replaying anything.
+          targetIndex = snapshots.length - 1;
+          target = snapshots[targetIndex];
         }
         // Replay from the frame BEFORE the target: resuming at the target
         // itself would compare it with itself and verify nothing.
-        const resumeIndex =
-          target === undefined
-            ? snapshots.length - 1
-            : Math.max(0, targetIndex - 1);
-        const resumeFrom = snapshots[resumeIndex] ?? newest;
+        const resumeIndex = targetIndex - 1;
+        if (resumeIndex < 0) {
+          writeError(
+            'replay --resume has no committed snapshot before the verification target to replay from',
+          );
+          return 2;
+        }
+        const resumeFrom = snapshots[resumeIndex];
+        if (resumeFrom === undefined) {
+          writeError('Run has no committed snapshot to resume from.');
+          return 1;
+        }
+        // Restore the grid rows bound to the frame being resumed, never the
+        // newest frame: attaching tick-N rasters to a tick-M state corrupts
+        // the replayed world. Opening frames have no grid rows, so replay
+        // re-derives the grid deterministically from the seed.
+        const records = readGridSnapshotsForSnapshot(
+          store.db,
+          runId,
+          resumeFrom.id,
+        );
+        const pendingJournal = store.listPendingPhaseJournal(runId);
         const catalog = await loadCatalogBundle();
         const session = createSession(
           {
@@ -292,8 +323,25 @@ export async function runReplayResume(
           target === undefined
             ? stateHash(run.state)
             : stateIdentity(target.state).canonical;
-        const equal = resumedStateHash === uninterruptedStateHash;
-        const strictEnabled = strictEqualityRequested(strict);
+        const stateEqual = resumedStateHash === uninterruptedStateHash;
+        // `stateHash` covers FarmState only; grid rasters live in `gridWorld`.
+        // Verify the replayed world against the persisted grid rows bound to
+        // the verified target frame so a grid divergence cannot pass silently.
+        const reinterpretedGrid = gridLiveChecksum(session.gridWorld);
+        const targetGrid =
+          target === undefined
+            ? null
+            : restoreGridSnapshotsForSnapshot(store.db, runId, target.id);
+        const persistedGridChecksum =
+          targetGrid !== null && targetGrid.recordCount > 0
+            ? targetGrid.checksum
+            : null;
+        const gridEqual =
+          persistedGridChecksum === null
+            ? null
+            : reinterpretedGrid === persistedGridChecksum;
+        const equal = stateEqual && (gridEqual ?? true);
+        const strictEnabled = strict;
         writeOutput(
           JSON.stringify(
             {
@@ -305,12 +353,24 @@ export async function runReplayResume(
               replayPerformed,
               untilDay: target?.clock.day ?? run.state.clock.day,
               advancedPhases,
+              restoredSnapshotId: resumeFrom.id,
               restoredFields: records.map(({ record }) => record.fieldId),
               restoredChecksum,
-              resumedChecksum: gridLiveChecksum(session.gridWorld),
+              resumedChecksum: reinterpretedGrid,
+              persistedGridChecksum,
+              gridEqual,
               resumedStateHash,
               uninterruptedStateHash,
+              stateEqual,
               equal,
+              pendingPhaseJournal: pendingJournal.map(
+                ({ tick, phase, state, createdAt }) => ({
+                  tick,
+                  phase,
+                  state,
+                  createdAt,
+                }),
+              ),
             },
             null,
             2,
@@ -320,13 +380,7 @@ export async function runReplayResume(
       },
     );
   } catch (error) {
-    if (error instanceof SingleRunError) {
-      writeError(error.message);
-      return 1;
-    }
-    writeError(
-      error instanceof Error ? error.message : 'Run replay resume failed.',
-    );
+    writeReplayFailure(error, writeError, 'Run replay resume failed.');
     return 1;
   }
 }
@@ -362,9 +416,18 @@ export async function runReplayProbe(
         }
         const targetTick =
           snapshots[snapshots.length - 1]?.tick ?? resumeFrom.tick;
-        const records = readLatestGridSnapshots(store.db, runId);
+        // Restore only the grid rows bound to the resumed frame: the opening
+        // frame has none, so the replay re-derives the grid from the seed.
+        const records = readGridSnapshotsForSnapshot(
+          store.db,
+          runId,
+          resumeFrom.id,
+        );
         const catalog = await loadCatalogBundle();
-        const replayOnce = async (): Promise<string> => {
+        const replayOnce = async (): Promise<{
+          readonly digest: string;
+          readonly gridChecksum: string;
+        }> => {
           const session = createSession(
             {
               seed: run.meta.seed,
@@ -401,17 +464,37 @@ export async function runReplayProbe(
               `replay --probe stopped after ${advanced} phases before tick ${targetTick}`,
             );
           }
-          return buildProbeDigest({
-            seed: run.meta.seed,
-            rulesetId: 'realism_v1',
-            calls,
-            tickHashes,
-            terminalHash: stateHash(session.run.state),
-          });
+          return {
+            digest: buildProbeDigest({
+              seed: run.meta.seed,
+              rulesetId: 'realism_v1',
+              calls,
+              tickHashes,
+              terminalHash: stateHash(session.run.state),
+            }),
+            gridChecksum: gridLiveChecksum(session.gridWorld),
+          };
         };
-        const firstDigest = await replayOnce();
-        const secondDigest = await replayOnce();
-        const equal = probeDigestsMatch(firstDigest, secondDigest);
+        const first = await replayOnce();
+        const second = await replayOnce();
+        const lastSnapshot = snapshots[snapshots.length - 1];
+        const targetGrid =
+          lastSnapshot === undefined
+            ? null
+            : restoreGridSnapshotsForSnapshot(store.db, runId, lastSnapshot.id);
+        const persistedGridChecksum =
+          targetGrid !== null && targetGrid.recordCount > 0
+            ? targetGrid.checksum
+            : null;
+        const gridEqual =
+          persistedGridChecksum === null
+            ? null
+            : first.gridChecksum === persistedGridChecksum &&
+              second.gridChecksum === persistedGridChecksum;
+        const equal =
+          probeDigestsMatch(first.digest, second.digest) &&
+          first.gridChecksum === second.gridChecksum &&
+          (gridEqual ?? true);
         writeOutput(
           JSON.stringify(
             {
@@ -421,8 +504,12 @@ export async function runReplayProbe(
               scope: 'fixed-seed-replay',
               resumeTick: resumeFrom.tick,
               targetTick,
-              firstDigest,
-              secondDigest,
+              firstDigest: first.digest,
+              secondDigest: second.digest,
+              firstGridChecksum: first.gridChecksum,
+              secondGridChecksum: second.gridChecksum,
+              persistedGridChecksum,
+              gridEqual,
               equal,
             },
             null,
@@ -433,13 +520,7 @@ export async function runReplayProbe(
       },
     );
   } catch (error) {
-    if (error instanceof SingleRunError) {
-      writeError(error.message);
-      return 1;
-    }
-    writeError(
-      error instanceof Error ? error.message : 'Run replay probe failed.',
-    );
+    writeReplayFailure(error, writeError, 'Run replay probe failed.');
     return 1;
   }
 }
@@ -454,6 +535,7 @@ export async function runReplay(
     readonly untilDay?: number;
     readonly strict?: boolean;
     readonly frames?: boolean;
+    readonly probe?: boolean;
     readonly offset?: number;
     readonly limit?: number;
   } = {},
@@ -467,10 +549,10 @@ export async function runReplay(
       writeError,
     );
   }
-  // `--probe` is accepted alongside `--resume` (the CLI router forwards the
-  // flag); it is the operator's explicit authorization to record and compare
-  // canonical replay digests.
-  if (process.argv.includes('--probe')) {
+  // `--probe` is the operator's explicit authorization to record and compare
+  // canonical replay digests; the router rejects incompatible flag combinations
+  // before reaching here.
+  if (options.probe === true) {
     return runReplayProbe(dir, writeOutput, writeError);
   }
   if (options.resume === true) {
@@ -548,11 +630,7 @@ export async function runReplay(
       },
     );
   } catch (error) {
-    if (error instanceof SingleRunError) {
-      writeError(error.message);
-      return 1;
-    }
-    writeError(error instanceof Error ? error.message : 'Run replay failed.');
+    writeReplayFailure(error, writeError, 'Run replay failed.');
     return 1;
   }
 }

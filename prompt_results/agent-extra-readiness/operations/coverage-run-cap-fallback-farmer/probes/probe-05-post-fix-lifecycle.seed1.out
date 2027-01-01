@@ -1,0 +1,32 @@
+{
+  "seed": "1",
+  "realGeometry": {
+    "widthM": 200,
+    "lengthM": 809
+  },
+  "terminal": {
+    "status": "complete",
+    "progressPct": 100,
+    "maskDetail": "cell-cap",
+    "dirtyChunks": null,
+    "invariantError": null,
+    "fallbackNoticeCount": 1,
+    "fallbackNoticeMessage": "[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (cell-cap 100000 exceeded (161874 cells); permille bands max 100)"
+  },
+  "observation": null,
+  "getWorkOrders": {
+    "coverageNote": {
+      "mapState": "unavailable",
+      "reason": "cell-cap",
+      "capValue": 100000
+    },
+    "coverageRuns": 2,
+    "coverageInvariants": "pass"
+  },
+  "runCap": {
+    "maskDetail": "run-cap",
+    "doneRuns": 1,
+    "noteHitFallback": true,
+    "note": "[work-orders] mask cap exceeded; falling back to permille bands: WO-CHECK-RUN (run-cap 512 exceeded (1661 runs); permille bands max 100)"
+  }
+}

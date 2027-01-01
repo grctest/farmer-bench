@@ -1,6 +1,6 @@
 # Stage 4 — Carry-over
 
-Verdict: **Partially functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; remediated and unit-tested 2026-12-31; full 365-day runtime not re-probed)**
 
 Resume reads, resume gates and manual resume are wired to the real re-validation
 state machine, and standing rules/assets persist across carries. The advertised
@@ -93,3 +93,16 @@ stays supported", but the generated read-tool schema keeps only the narrowed rea
 arguments; `pausedKind` and `windowOpen` are absent from `inputSchema` and
 `validationInputSchema`, so the Ajv `additionalProperties: false` validation
 rejects them before the handler's legacy branch runs.
+
+## Post-remediation status (2026-12-31)
+
+F-02 and F-04 are implemented and verified:
+
+- Both cancel branches book `max(RESUME_CANCELLATION_FEE_CENTS, retained seed
+  basis)`; a worked plant order books its persisted seed basis once and a
+  zero-progress order still refunds the seed settlement while booking the fee.
+- `get_work_order_resume` now exports and validates `pausedKind` and
+  `windowOpen`; the legacy branch returns `{ allowed: false }` without a
+  validation error.
+
+The original finding text above is preserved as the pre-remediation snapshot.

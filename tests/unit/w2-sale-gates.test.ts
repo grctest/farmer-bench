@@ -84,7 +84,21 @@ const spentHenLot: InventoryLotState = {
 };
 
 function quarantinedLayer(): FarmState {
-  const reported = invoke('manage_livestock', starter(), {
+  // A reportable order now requires a live outbreak of the same pathogen:
+  // seed the persisted record, then issue the state-owned standstill.
+  const seeded: FarmState = {
+    ...starter(),
+    livestock: starter().livestock.map((herd) => ({
+      ...herd,
+      disease: {
+        pathogen: 'foot_and_mouth',
+        severity: 0.3,
+        daysRemaining: 14,
+        quarantined: true,
+      },
+    })),
+  };
+  const reported = invoke('manage_livestock', seeded, {
     herdId: 'H-001',
     action: 'report_disease',
     pathogen: 'foot_and_mouth',

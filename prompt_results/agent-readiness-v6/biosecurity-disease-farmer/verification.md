@@ -126,3 +126,29 @@ All 11 prompt design docs resolve: `livestock-systems.md`, `livestock.md`,
 - No `src/`, test, catalog, config or `lat.md/` file was modified.
 - `prior/` and `probes/` do not exist in this folder and were not created.
 
+
+---
+
+## Implementation verification (2026-12-30)
+
+Commands run after implementing BD-1..BD-8, with exact results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-biosecurity-disease-farmer.test.ts` | 15 pass, 0 fail (58 expects) — BD-1..BD-8 positive and negative regressions |
+| `bun test tests/unit/w2-sale-gates.test.ts tests/unit/engine/e2-husbandry-followups.test.ts` | 17 pass, 2 fail — both failures are pre-existing unrelated (waterQuality fixture 0.95→0.188; apiary harvest chainAudit) |
+| `bun test tests/unit/tools/w1b-livestock-tool-fixes.test.ts tests/unit/engine/enh-slice-01.test.ts` | 19 pass, 2 fail — both failures are pre-existing unrelated (`rationId` missing from the provider fallback schema; `PARLOR_OVER_CAPACITY` on the kg-milk collect test) |
+| `bun test tests/unit/entity-readiness/animals-swine.test.ts tests/unit/entity-readiness/animals-broiler-consequences.test.ts` | 57 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts` | 35 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-01.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/predation.test.ts tests/unit/engine/seasonal-predation-readiness.test.ts` | 24 pass, 0 fail |
+| `bunx biome check <touched src + test files>` | No diagnostics on the edited hunks; two pre-existing unrelated diagnostics remain from concurrent edits (`animal-care.ts:2180` unused variable, `registry-livestock-sales.ts` import formatting) |
+| `bunx biome check tests/unit/agent-readiness-v6-biosecurity-disease-farmer.test.ts` | 0 errors after formatting |
+
+Note on the two unrelated failing tests: both were reported in files shared with
+concurrent work (water quality and apiary harvest; provider schema fallback and
+dairy parlour capacity) and do not exercise any of the BD fixes. Targeted
+biosecurity tests all pass.
+
+No `lat.md/` claim was invalidated by the implementation (the docs describe the
+pre-existing gates, not the previously missing evidence/species conditions).

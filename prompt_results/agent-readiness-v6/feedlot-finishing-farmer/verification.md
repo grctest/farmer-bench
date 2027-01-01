@@ -58,3 +58,43 @@ Re-derived from current source on 2026-12-28. All claims in this report are `sou
 - Focused on the finishing enterprise: feeder identity, gain, ration, sale gates, and the absence of a calving branch.
 - No audit of unrelated tech trees, owner home life, succession planning, or contractor management as a simulation.
 - No source, test, catalog, configuration or `lat.md/` files were modified; only the eight report files in this directory were written (overwriting the previous stubs).
+
+---
+
+## 7. Implementation verification (2026-12-31)
+
+Re-verified after implementing FF-01..FF-11. Evidence class: `source-verified` plus `runtime-probed` via targeted unit tests.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-feedlot-finishing-farmer.test.ts` | **17 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts tests/unit/v6-livestock-sales.test.ts` | **54 pass, 1 fail** (pre-existing unrelated failure: "forged vet clearance cannot shed a retired herd quarantine") |
+| `bun test tests/unit/w2-sale-gates.test.ts tests/unit/entity-readiness/animals-feedlot-cattle.test.ts` | **42 pass, 0 fail** |
+| `bun test tests/unit/engine/livestock-nutrition-water.test.ts tests/unit/engine/livestock-husbandry-rewards.test.ts` | **31 pass, 2 fail** (pre-existing unrelated: "cattle mineral fed to sheep...", "cold brooders smother chicks...") |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts` | **14 pass, 0 fail** |
+| `bunx biome check <touched files>` | **exit 0**, warnings only |
+
+### New regression coverage
+
+`tests/unit/agent-readiness-v6-feedlot-finishing-farmer.test.ts` covers:
+- FF-02: full-sale + restock resets 650 kg/342 d to 380 kg/180 d with no ration seam; top-up preserves live weight.
+- FF-03: `transitionDays: 7` cannot suppress the persisted acidosis stamp; re-feeding the same ration does not restamp.
+- FF-04: a full-ration feedlot tick gains ≤ 1.4585 / 4 kg.
+- FF-05: `speciesStageReport` and `cohortStatus` both report FCR 6.
+- FF-06: no feedlot wean-age entry, zero weaned premium, forged `weanedHead` fails the invariant.
+- FF-08: 650 kg prime carcass ≥ live cull net; 350 kg live > standard carcass; methodology check passes.
+- FF-09: a certificate older than the latest purchase is rejected; a fresh certificate clears.
+- FF-10: feed opt-in keys validate; unknown keys still rejected.
+- FF-11: `beef_feedlot` alias resolves; unknown alias returns `UNKNOWN_SPECIES`.
+
+### Still not verified
+
+- No full 365-day fixed-seed dispatcher run (the recorded seed `feedlot-finishing-audit-2026` remains unexecuted).
+- Whole-repo test suite, type-check, and golden regeneration were intentionally not run (narrow verification guardrail).
+- `lat.md` was not edited, so `lat check` was not run.
+
+### Stale artifacts
+
+None. The `graded-carcass` catalogue base price was left at 210 c/lb; the rebalance was applied to the feedlot live cull price only.

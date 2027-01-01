@@ -56,3 +56,28 @@ Extrapolation (clearly labelled, not a measured result): at ~4 notices/day a 365
 ## Files touched
 
 Only the markdown files in this report directory were written. `prior/` and `probes/` (not present in this run) were not modified. No source, test, catalog, config or `lat.md/` file was changed.
+
+## Implementation verification (2026-12-31)
+
+Commands run for the follow-up fixes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/tier0-notice-id.test.ts` | 5 pass, 0 fail (includes F3 dedup and F4 Night-retention regressions) |
+| `bun test tests/unit/providers/truncated-observation-farmer.test.ts -t "notice"` | 4 pass, 0 fail (includes F1 count-recompute and F2 actionable-ranking regressions) |
+| `bun test tests/unit/engine/p0-observation-pipeline.test.ts` (with the prompt test file above) | p0 file 8 pass, 0 fail |
+| `bun test tests/unit/providers/truncated-observation-farmer.test.ts` (full file) | 17 pass, 1 fail: pre-existing unrelated `transcript carries dropped totals` asserts `droppedDeadlineAlertIdsTotal > droppedDeadlineAlertIds.length`; both are 4 in the current tree. Not caused by the notice-cap changes (alert code untouched). |
+| `bun test tests/unit/engine/id-uniqueness-report.test.ts tests/unit/engine/wave5-alert-fan-in-notice-delta.test.ts` | 10 pass, 0 fail (F5 emit stable-id path confirmed) |
+| `bunx biome check --write <7 touched ts files>` | Fixed 3 formatting issues; check passes |
+| `timeout 120 lat check` | 281 pre-existing unrelated repo errors; no errors in `lat.md/providers.md`, `lat.md/tools.md`, `notice-retention.ts` or `prompt.ts` (filtered run returned no matches) |
+
+Files touched by the fixes:
+- `src/farmbench/providers/prompt.ts` — notice trim ranking + count recomputation
+- `src/farmbench/engine/state/invariants-notice-dedup.ts` — event-key-aware dedup report/assert
+- `src/farmbench/engine/state/record-state.ts` — optional `NoticeState.eventKey`
+- `src/farmbench/engine/tick.ts` — explicit event-key invariant loop + Night retention hook
+- `src/farmbench/engine/notice-retention.ts` — new bounded history helper
+- `lat.md/providers.md`, `lat.md/tools.md` — prompt trim/retention documentation
+- `tests/unit/engine/tier0-notice-id.test.ts`, `tests/unit/providers/truncated-observation-farmer.test.ts` — regression coverage
+
+Golden/reference impact: Night retention and prompt trim accounting change year-scale state hashes and prompt content after day ~100; no golden/reference files were regenerated (`bun run golden:update` etc. intentionally not run). Existing committed reference artifacts remain stale/comparable only at pre-retention horizons.

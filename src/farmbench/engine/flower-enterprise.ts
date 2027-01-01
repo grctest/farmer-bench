@@ -1,7 +1,20 @@
+import marketsCatalog from '../catalog/data/markets/markets.json' with {
+  type: 'json',
+};
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
-import type { SimClock } from './clock.ts';
+import { getBuyerStanding, recordBuyerSale } from './buyer-standing.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
+import {
+  clampStanding,
+  consumeDeliveryBookings,
+  directLabourCostCents,
+  directSaleDeliveryOutcome,
+  directSalePriceCents,
+  directSalesCounterKey,
+  directStandingDelta,
+} from './direct-channels.ts';
 import {
   FLOWER_CROP_IDS,
   FLOWER_GRADES,
@@ -29,8 +42,10 @@ import {
   settledLotPriceCents,
 } from './market-sale-paths.ts';
 import { marketPriceForLot } from './markets.ts';
+import { POSTHARVEST_LINES } from './postharvest.ts';
 import type { FarmState } from './state/types.ts';
 import { consumeInventoryQuantity } from './storage-logistics.ts';
+import { isTransplantCrop, TRANSPLANT_CROPS } from './transplants.ts';
 import {
   cropYearDeadline,
   recordNightNotice,
@@ -40,6 +55,56 @@ import {
 // @lat: [[flowers#Ornamental flower enterprise#Markets and settlement]]
 export const FLORIST_DEMAND_MIN_BUNCHES = 120;
 export const FLORIST_DEMAND_MAX_BUNCHES = 480;
+
+/**
+ * Per-acre share of the published florist direct-channel daily capacity that
+ * the named standing-order path may absorb. Purpose: the demand cap scales
+ * with the acreage actually growing the crop, so a 1-acre stand is not capped
+ * at the old farm-wide 480-bunch band, and the florist path shares one
+ * demand authority with `sell_direct`. Owner: engine/flower-enterprise.ts.
+ * Sync: the resulting cap is always bounded by the channel's own daily
+ * capacity from the markets catalog.
+ */
+export const FLORIST_DEMAND_MIN_SHARE_PER_ACRE = 0.5;
+export const FLORIST_DEMAND_MAX_SHARE_PER_ACRE = 1;
+
+/** The single direct florist buyer channel every flower sale settles through. */
+export const FLORIST_DIRECT_CHANNEL_ID = 'florist_direct';
+
+interface FloristDirectChannelTerms {
+  readonly name: string;
+  readonly pricePremiumPct: number;
+  readonly dailyCapacityUnits: number;
+  readonly labourMinutesPerUnit: number;
+}
+
+/**
+ * Resolves the published florist direct-channel terms from the catalog so the
+ * annual-demand settlement and `sell_direct` share one premium, daily cap and
+ * labour table instead of a forked flat-price path.
+ */
+export function floristDirectChannelTerms(): FloristDirectChannelTerms {
+  const channels = (
+    marketsCatalog as {
+      readonly channels?: readonly {
+        readonly id: string;
+        readonly name?: string;
+        readonly price_premium_pct?: number;
+        readonly daily_capacity_units?: number;
+        readonly labour_minutes_per_unit?: number;
+      }[];
+    }
+  ).channels;
+  const channel = channels?.find(
+    (candidate) => candidate.id === FLORIST_DIRECT_CHANNEL_ID,
+  );
+  return {
+    name: channel?.name ?? 'Direct florist buyer',
+    pricePremiumPct: channel?.price_premium_pct ?? 0,
+    dailyCapacityUnits: channel?.daily_capacity_units ?? 0,
+    labourMinutesPerUnit: channel?.labour_minutes_per_unit ?? 0,
+  };
+}
 
 // @lat: [[crops#Crops and soil#Orchard and perennial husbandry#Frost, cooler, and lot settlement]]
 /**
@@ -116,6 +181,7 @@ declare module './state/types.ts' {
 export interface FlowerDemandHeadroom {
   readonly cropId: FlowerCropId;
   readonly yearIndex: number;
+  readonly day: number;
   readonly demandCapBunches: number;
   readonly settledBunches: number;
   readonly headroomBunches: number;
@@ -129,7 +195,8 @@ export type FloristSettlementCode =
   | 'ALREADY_SETTLED'
   | 'NO_INVENTORY'
   | 'QUALITY_REFUSED'
-  | 'COOLING_REQUIRED';
+  | 'COOLING_REQUIRED'
+  | 'INSUFFICIENT_FUNDS';
 
 export interface FloristSettlementData {
   readonly cropId: string;
@@ -138,6 +205,10 @@ export interface FloristSettlementData {
   readonly soldBunches: number;
   readonly culledBunches: number;
   readonly revenueCents: number;
+  readonly labourCents?: number;
+  readonly priceCentsPerUnit?: number;
+  readonly standing?: number;
+  readonly nextStanding?: number;
   readonly demandCapBunches: number;
   readonly settledBunches: number;
   readonly headroomBunches: number;
@@ -168,7 +239,22 @@ function flowerDemandSeed(state: FarmState): string {
  * ids in `state.ledger.postings`; `labourPostingKeys` are persisted posting keys.
  */
 export interface FlowerCostProvenance {
-  readonly line: 'labour' | 'cooler' | 'packing' | 'cullLoss';
+  readonly line:
+    | 'labour'
+    | 'cooler'
+    | 'packing'
+    | 'cullLoss'
+    | 'transplants'
+    | 'protected'
+    | 'irrigation'
+    | 'pollination'
+    | 'postharvest'
+    | 'cutter'
+    | 'seed'
+    | 'fertilizer'
+    | 'lime'
+    | 'cropProtection'
+    | 'machinery';
   readonly amountCents: number;
   readonly ledgerPostingIds: readonly string[];
   readonly labourPostingKeys: readonly string[];
@@ -183,12 +269,25 @@ export interface FlowerEnterpriseBudget {
   readonly coolerCents: number;
   readonly packingCents: number;
   readonly cullLossCents: number;
+  readonly transplantCents: number;
+  readonly protectedCents: number;
+  readonly irrigationCents: number;
+  readonly pollinationCents: number;
+  readonly postharvestCents: number;
+  readonly cutterCents: number;
+  readonly seedCents: number;
+  readonly fertilizerCents: number;
+  readonly limeCents: number;
+  readonly cropProtectionCents: number;
+  readonly machineryCents: number;
   readonly costCents: number;
   readonly marginCents: number;
   readonly costStack: readonly FlowerCostProvenance[];
   readonly cutCount: number;
   /** Total budget cost divided by completed cuts, when any cut was recorded. */
   readonly costPerCutCents?: number;
+  /** Labour cost per bunch, from the persisted cut postings' bunch counts. */
+  readonly costPerBunchCents?: number;
   readonly bunchesOnHand: number;
   readonly cullBunches: number;
   readonly cullSharePct: number;
@@ -217,6 +316,17 @@ export interface FlowerEnterpriseObservation {
   readonly coolerCents: number;
   readonly packingCents: number;
   readonly cullLossCents: number;
+  readonly transplantCents: number;
+  readonly protectedCents: number;
+  readonly irrigationCents: number;
+  readonly pollinationCents: number;
+  readonly postharvestCents: number;
+  readonly cutterCents: number;
+  readonly seedCents: number;
+  readonly fertilizerCents: number;
+  readonly limeCents: number;
+  readonly cropProtectionCents: number;
+  readonly machineryCents: number;
   readonly costCents: number;
   readonly marginCents: number;
   /** Aggregate budget cost divided by completed cuts, when any cut exists. */
@@ -415,8 +525,16 @@ function labourLedgerPostings(
   state: FarmState,
   cropId: FlowerCropId,
 ): readonly FarmState['ledger']['postings'][number][] {
-  return state.ledger.postings.filter(
-    (posting) =>
+  return state.ledger.postings.filter((posting) => {
+    // Direct-market bunching labour is posted by `sell_direct` with the crop
+    // suffix so the flower budget sees the same cost the cash ledger debited.
+    if (
+      posting.memo.startsWith('Direct-market labour:') &&
+      posting.memo.endsWith(` (${cropId})`)
+    ) {
+      return true;
+    }
+    return (
       posting.memo.startsWith('Flower cut labour (') &&
       (posting.memo.endsWith(` ${cropId}`) ||
         (() => {
@@ -431,44 +549,93 @@ function labourLedgerPostings(
             'cropId' in effect &&
             effect.cropId === cropId
           );
-        })()),
-  );
+        })())
+    );
+  });
 }
 
 export function floristDemandCapBunches(
   state: FarmState,
   cropId: FlowerCropId | string,
   yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
 ): number {
   if (!isFlowerCropId(cropId)) return 0;
   const draw = uniform(
     flowerDemandSeed(state),
     'marketing',
     yearIndex,
-    `florist-demand:${cropId}`,
+    `florist-demand:${cropId}:${day}`,
     0,
   );
-  const span = FLORIST_DEMAND_MAX_BUNCHES - FLORIST_DEMAND_MIN_BUNCHES + 1;
-  return FLORIST_DEMAND_MIN_BUNCHES + Math.floor(draw * span);
+  const channel = floristDirectChannelTerms();
+  const share =
+    FLORIST_DEMAND_MIN_SHARE_PER_ACRE +
+    draw *
+      (FLORIST_DEMAND_MAX_SHARE_PER_ACRE - FLORIST_DEMAND_MIN_SHARE_PER_ACRE);
+  // A stand that is already cut still has inventory to clear, so the demand
+  // band never drops below one acre's worth.
+  const acres = Math.max(1, flowerProducingAcres(state, cropId));
+  const bandBunches = Math.round(
+    Math.max(FLORIST_DEMAND_MIN_BUNCHES, channel.dailyCapacityUnits * share) *
+      acres,
+  );
+  return Math.max(
+    1,
+    channel.dailyCapacityUnits > 0
+      ? Math.min(channel.dailyCapacityUnits, bandBunches)
+      : bandBunches,
+  );
+}
+
+/**
+ * Acreage currently growing one flower crop, whole-field stands and zoned
+ * stands alike. Purpose: the florist standing-order demand band scales with
+ * the acreage that actually produces the bunches. Owner:
+ * engine/flower-enterprise.ts.
+ */
+export function flowerProducingAcres(
+  state: FarmState,
+  cropId: FlowerCropId | string,
+): number {
+  return state.fields.reduce((total, field) => {
+    if (field.cropStand?.cropId === cropId) {
+      return total + Math.max(0, field.acres ?? 0);
+    }
+    const zoneAcres = (field.zones ?? [])
+      .filter((zone) => zone.cropStand?.cropId === cropId)
+      .reduce((sum, zone) => sum + Math.max(0, zone.acres ?? 0), 0);
+    return total + zoneAcres;
+  }, 0);
 }
 
 export function flowerDemandHeadroom(
   state: FarmState,
   cropId: FlowerCropId | string,
   yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
 ): FlowerDemandHeadroom | null {
   if (!isFlowerCropId(cropId)) return null;
-  const demandCapBunches = floristDemandCapBunches(state, cropId, yearIndex);
+  const demandCapBunches = floristDemandCapBunches(
+    state,
+    cropId,
+    yearIndex,
+    day,
+  );
   const settledBunches = (
     state.extendedSystems?.flowerDemand?.settlements ?? []
   )
     .filter(
-      (record) => record.cropId === cropId && record.yearIndex === yearIndex,
+      (record) =>
+        record.cropId === cropId &&
+        record.yearIndex === yearIndex &&
+        record.day === day,
     )
     .reduce((total, record) => total + record.soldBunches, 0);
   return {
     cropId,
     yearIndex,
+    day,
     demandCapBunches,
     settledBunches,
     headroomBunches: Math.max(0, demandCapBunches - settledBunches),
@@ -516,6 +683,29 @@ export function settleFloristDemand(
   if (requestedBunches > headroom.headroomBunches) {
     return fail('CAPACITY_EXCEEDED');
   }
+  // Same channel daily cap `sell_direct` enforces: the daily demand headroom
+  // must not let a second path bypass the 2,400-bunch/day channel ceiling.
+  const channel = floristDirectChannelTerms();
+  const priorSalePaths = state.extendedSystems?.marketSalePaths;
+  const sameSaleDay =
+    priorSalePaths?.directSalesDay === state.clock.day &&
+    priorSalePaths?.directSalesYearIndex === state.clock.yearIndex;
+  const priorDirectSales = sameSaleDay
+    ? (priorSalePaths?.directSales ?? {})
+    : {};
+  const channelSoldToday = Object.entries(priorDirectSales)
+    .filter(([entryKey]) =>
+      entryKey.startsWith(`${FLORIST_DIRECT_CHANNEL_ID}:`),
+    )
+    .reduce(
+      (total, [, value]) => total + (typeof value === 'number' ? value : 0),
+      0,
+    );
+  if (channelSoldToday + requestedBunches > channel.dailyCapacityUnits) {
+    return fail('CAPACITY_EXCEEDED', {
+      enablingTool: 'advance_one_day',
+    });
+  }
   const flowerLots = state.inventory.filter(
     (lot) =>
       lot.productId === headroom.cropId &&
@@ -558,6 +748,17 @@ export function settleFloristDemand(
           productId: headroom.cropId,
           unit: FLOWER_SALE_UNIT,
         });
+  // Shared direct-channel quote: standing scales the catalog premium exactly
+  // as `sell_direct` prices a bunch lot.
+  const standingBefore = getBuyerStanding(
+    state,
+    FLORIST_DIRECT_CHANNEL_ID,
+  ).score;
+  const channelPriceCentsPerUnit = directSalePriceCents(
+    Math.max(1, unitPriceCents),
+    channel.pricePremiumPct,
+    standingBefore,
+  );
   // Persisted-grade settlement: each taken bunch prices through the engine's
   // graded quote, so a Night decay downgrade reaches cash. The booked lot
   // value is only a cost basis and can never exceed the grade-adjusted quote.
@@ -571,12 +772,15 @@ export function settleFloristDemand(
     const bookValueCents =
       Number.isFinite(lot.valueCents) && lot.valueCents > 0
         ? Math.max(1, Math.round((lot.valueCents / lot.quantity) * take))
-        : Math.max(0, Math.round(take * unitPriceCents));
+        : Math.max(0, Math.round(take * channelPriceCentsPerUnit));
     const pricing = settledLotPriceCents({
       quantity: take,
       valueCents: bookValueCents,
       grade: effectiveSaleGrade(lot),
-      marketPriceCentsPerUnit: unitPriceCents,
+      marketPriceCentsPerUnit: channelPriceCentsPerUnit,
+      // The channel premium is engine-derived; the booked lot value is a cost
+      // basis and must not cap the advertised florist price.
+      bookValueIsCostBasisOnly: true,
       ...lotQualityPricingInputs(
         lot,
         hasOpenBuyerContract(state.market?.contracts, lot.productId),
@@ -591,10 +795,27 @@ export function settleFloristDemand(
     (total, entry) => total + entry.take,
     0,
   );
-  let culledBunches = 0;
+  // Bunching labour is a real cash cost of the florist settlement, identical
+  // to `sell_direct`, so the two flower sale paths cannot drift on margin.
+  const labourCents =
+    settledBunchCount > 0
+      ? directLabourCostCents(channel.labourMinutesPerUnit, settledBunchCount)
+      : 0;
+  if (labourCents > state.finance.cashCents) {
+    return fail('INSUFFICIENT_FUNDS', {
+      enablingTool: 'borrow_operating_line',
+      labourCents,
+    });
+  }
+  const culledBunches = 0;
   const takenByLot = new Map(
     takePrices.map((entry) => [entry.lotId, entry.take] as const),
   );
+  // Selling a subset of a lot never rewrites its grade: the leftover bunches
+  // keep the grade they earned, and their book value scales by the fraction
+  // retained so a 50-of-300 sale cannot leave 250 bunches at the pre-sale
+  // value. Only decayed lots (persisted sale grade cull) or an explicit
+  // disposal are culled, never a live premium lot just because demand ran out.
   const inventory = state.inventory.flatMap((lot) => {
     if (!flowerLots.includes(lot)) return [lot];
     if (!isSaleable(lot)) return [lot];
@@ -602,31 +823,19 @@ export function settleFloristDemand(
     if (taken <= 0) return [lot];
     const leftover = lot.quantity - taken;
     if (leftover <= 1e-9) return [];
-    culledBunches += leftover;
+    const scaledValueCents = Math.max(
+      0,
+      Math.round(lot.valueCents * (leftover / lot.quantity)),
+    );
     return [
       {
         ...lot,
         quantity: leftover,
-        grade: 'cull',
-        storageQuality: {
-          ...lot.storageQuality,
-          flowerQuality: {
-            ...(lot.storageQuality?.flowerQuality ?? {
-              grade: 'florist_c',
-              turgorPct: 0,
-              stemLengthCm: 0,
-              bloomCount: 0,
-              damagePct: 100,
-              initialVaseLifeDays: 0,
-              remainingVaseLifeDays: 0,
-            }),
-            grade: 'cull' as const,
-          },
-        },
+        valueCents: scaledValueCents,
       },
     ];
   });
-  const ledger =
+  let ledger =
     revenueCents > 0
       ? postLedgerEntry(
           state.ledger,
@@ -646,6 +855,46 @@ export function settleFloristDemand(
           ],
         )
       : state.ledger;
+  if (labourCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      state.clock,
+      `Direct-market labour: ${channel.name} (${headroom.cropId})`,
+      [
+        {
+          accountId: 'labor',
+          direction: 'debit',
+          amountCents: labourCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: labourCents,
+        },
+      ],
+    );
+  }
+  const deliveryOutcome =
+    settledBunchCount > 0
+      ? directSaleDeliveryOutcome(
+          { ...state, ledger },
+          FLORIST_DIRECT_CHANNEL_ID,
+          settledBunchCount,
+        )
+      : { fulfilled: false, deliveredOnTime: false, daysLate: 0 };
+  const standingAfter = clampStanding(
+    standingBefore +
+      directStandingDelta(
+        deliveryOutcome.fulfilled,
+        deliveryOutcome.deliveredOnTime,
+      ),
+  );
+  const dayKey = `${directSalesCounterKey(
+    FLORIST_DIRECT_CHANNEL_ID,
+    headroom.cropId,
+    FLOWER_SALE_UNIT,
+  )}:${state.clock.yearIndex}:${state.clock.day}`;
+  const salePathsBefore = state.extendedSystems?.marketSalePaths;
   const next: FarmState = {
     ...state,
     inventory,
@@ -670,16 +919,49 @@ export function settleFloristDemand(
           },
         ],
       },
+      marketSalePaths: {
+        contracts: salePathsBefore?.contracts ?? 0,
+        ...salePathsBefore,
+        directSales: {
+          ...priorDirectSales,
+          [dayKey]: (priorDirectSales[dayKey] ?? 0) + settledBunchCount,
+        },
+        directSalesDay: state.clock.day,
+        directSalesYearIndex: state.clock.yearIndex,
+        counterpartyStanding: {
+          ...(salePathsBefore?.counterpartyStanding ?? {}),
+          [FLORIST_DIRECT_CHANNEL_ID]: standingAfter,
+        },
+      },
     },
   };
+  const settledNext =
+    settledBunchCount > 0
+      ? recordBuyerSale(
+          next,
+          FLORIST_DIRECT_CHANNEL_ID,
+          Math.max(0, revenueCents - labourCents),
+        )
+      : next;
+  const nextStanding = getBuyerStanding(
+    settledNext,
+    FLORIST_DIRECT_CHANNEL_ID,
+  ).score;
   return {
     ok: true,
     code: 'OK',
-    state: next,
+    state:
+      settledBunchCount > 0
+        ? consumeDeliveryBookings(settledNext, FLORIST_DIRECT_CHANNEL_ID).state
+        : settledNext,
     data: data({
       soldBunches: settledBunchCount,
       culledBunches: Math.round(culledBunches),
       revenueCents,
+      labourCents,
+      priceCentsPerUnit: channelPriceCentsPerUnit,
+      standing: standingBefore,
+      nextStanding,
       headroomBunches: headroom.headroomBunches - settledBunchCount,
     }),
   };
@@ -826,7 +1108,9 @@ export function flowerEnterpriseBudget(
       total +
       // The sale grade (worst label, snapshot decay included) is the one the
       // outlet will pay, so the budget must not read an optimistic label.
-      (persistedFlowerSaleGrade(lot) === 'cull' ? Math.max(0, lot.quantity) : 0),
+      (persistedFlowerSaleGrade(lot) === 'cull'
+        ? Math.max(0, lot.quantity)
+        : 0),
     0,
   );
   const labourPostings = (
@@ -854,12 +1138,29 @@ export function flowerEnterpriseBudget(
     0,
   );
   const labourCents = labourPostingCents + labourLedgerCents;
-  const fieldCuts = state.fields.filter(
-    (field) =>
-      field.cropStand?.cropId === cropId &&
-      field.cropStand.flowerCutting?.cycleStartYearIndex === yearIndex,
-  ).length;
-  const postedCuts = new Set(labourPostings.map((posting) => posting.cut)).size;
+  const postingBunches = labourPostings.reduce(
+    (total, posting) => total + (posting.bunches ?? 0),
+    0,
+  );
+  const costPerBunchCents =
+    postingBunches > 0
+      ? Math.round(labourPostingCents / postingBunches)
+      : undefined;
+  // Zoned cuts post one labour key per (field/zone) cut, so the distinct key
+  // count is the real number of cuts; a whole-field stand posts one key per
+  // cut. When no labour postings exist yet, fall back to the persisted
+  // whole-field cut counters.
+  const fieldCuts = state.fields.reduce((total, field) => {
+    const stand = field.cropStand;
+    if (
+      stand?.cropId !== cropId ||
+      stand.flowerCutting?.cycleStartYearIndex !== yearIndex
+    ) {
+      return total;
+    }
+    return total + stand.flowerCutting.cutsThisYear;
+  }, 0);
+  const postedCuts = new Set(labourPostings.map((posting) => posting.key)).size;
   const coolerCents = flowerCoolerAllocation(state, yearIndex)[cropId];
   const coolerPostingIds = coolerPostings(state).map((posting) => posting.id);
   const salePostingIds = salePostings(state, cropId).map(
@@ -883,6 +1184,227 @@ export function flowerEnterpriseBudget(
   );
   const cullPostings = cullLossPostings(state, cropId);
   const cullLossCentsTotal = cullLossCents(cullPostings);
+  // High-input enabling costs: transplants, protected cover and energy,
+  // irrigation, pollination, the grading line and the flower cutter all belong
+  // to the crop that actually grows/uses them, never to unrelated crops.
+  const yearPostings = state.ledger.postings.filter(
+    (posting) => clockAtTick(posting.tick).yearIndex === yearIndex,
+  );
+  const postingDebitCents = (
+    posting: FarmState['ledger']['postings'][number],
+    accountId: string,
+  ): number =>
+    posting.entries.reduce(
+      (sum, entry) =>
+        sum +
+        (entry.accountId === accountId && entry.direction === 'debit'
+          ? entry.amountCents
+          : 0),
+      0,
+    );
+  const fieldGrowsCrop = (
+    field: FarmState['fields'][number],
+    id: string,
+  ): boolean =>
+    field.cropStand?.cropId === id ||
+    (field.fieldHistory ?? []).some(
+      (entry) => entry.cropId === id && entry.yearIndex === yearIndex,
+    ) ||
+    Object.values(field.zoneHistories ?? {}).some((entries) =>
+      entries.some(
+        (entry) => entry.cropId === id && entry.yearIndex === yearIndex,
+      ),
+    );
+  const cropFieldIds = new Set(
+    state.fields
+      .filter((field) => fieldGrowsCrop(field, cropId))
+      .map((field) => field.id),
+  );
+  const transplantLabel = isTransplantCrop(cropId)
+    ? TRANSPLANT_CROPS[cropId].label
+    : undefined;
+  const transplantPostings =
+    transplantLabel === undefined
+      ? []
+      : yearPostings.filter(
+          (posting) =>
+            posting.memo === `Transplant raising: ${transplantLabel}`,
+        );
+  const transplantCents = transplantPostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'seed'),
+    0,
+  );
+  const orderIdFromMemo = (memo: string): string | undefined => {
+    const open = memo.indexOf('(');
+    const close = memo.lastIndexOf(')');
+    const orderId =
+      open >= 0 && close > open ? memo.slice(open + 1, close) : '';
+    return orderId.length > 0 ? orderId : undefined;
+  };
+  const orderIdOwnsCrop = (
+    posting: FarmState['ledger']['postings'][number],
+  ): boolean => {
+    const orderId = orderIdFromMemo(posting.memo);
+    if (orderId === undefined) return false;
+    const order = state.workOrders.find(
+      (candidate) => candidate.id === orderId,
+    );
+    return order !== undefined && cropFieldIds.has(order.fieldId);
+  };
+  const seedPostings = yearPostings.filter((posting) =>
+    posting.memo.startsWith(`Crop seed use ${cropId} (`),
+  );
+  const seedCents = seedPostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'seed'),
+    0,
+  );
+  const fertilizerPostings = yearPostings.filter(
+    (posting) =>
+      posting.memo.startsWith('Apply ') &&
+      !posting.memo.startsWith('Apply lime ') &&
+      orderIdOwnsCrop(posting),
+  );
+  const fertilizerCents = fertilizerPostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'fertilizer'),
+    0,
+  );
+  const limePostings = yearPostings.filter(
+    (posting) =>
+      posting.memo.startsWith('Apply lime (') && orderIdOwnsCrop(posting),
+  );
+  const limeCents = limePostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'fertilizer'),
+    0,
+  );
+  const cropProtectionPostings = yearPostings.filter(
+    (posting) => posting.memo.startsWith('Spray ') && orderIdOwnsCrop(posting),
+  );
+  const cropProtectionCents = cropProtectionPostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'crop_protection'),
+    0,
+  );
+  const machineryPostings = yearPostings.filter(
+    (posting) =>
+      posting.fieldId !== undefined && cropFieldIds.has(posting.fieldId),
+  );
+  const machineryCents = machineryPostings.reduce(
+    (total, posting) =>
+      total +
+      postingDebitCents(posting, 'fuel') +
+      postingDebitCents(posting, 'repairs'),
+    0,
+  );
+  const protectedStructures = state.extendedSystems?.protectedStructures ?? [];
+  const cropStructures = protectedStructures.filter((structure) =>
+    cropFieldIds.has(structure.fieldId),
+  );
+  const structureShare =
+    protectedStructures.length === 0
+      ? 0
+      : cropStructures.length / protectedStructures.length;
+  const protectedPostings = yearPostings.filter((posting) => {
+    if (posting.memo.startsWith('Protected structure: ')) {
+      const marker = ' on ';
+      const index = posting.memo.lastIndexOf(marker);
+      if (index < 0) return false;
+      return cropFieldIds.has(posting.memo.slice(index + marker.length));
+    }
+    if (posting.memo.startsWith('Greenhouse energy: ')) {
+      return cropFieldIds.has(posting.memo.slice('Greenhouse energy: '.length));
+    }
+    return false;
+  });
+  const protectedFieldCents = protectedPostings.reduce(
+    (total, posting) =>
+      total +
+      postingDebitCents(posting, 'structures') +
+      postingDebitCents(posting, 'utilities'),
+    0,
+  );
+  const aggregateProtectedEnergyPostings = yearPostings.filter(
+    (posting) => posting.memo === 'Protected-structure energy',
+  );
+  const protectedEnergyShareCents = Math.round(
+    aggregateProtectedEnergyPostings.reduce(
+      (total, posting) => total + postingDebitCents(posting, 'utilities'),
+      0,
+    ) * structureShare,
+  );
+  const protectedCents = protectedFieldCents + protectedEnergyShareCents;
+  const protectedPostingIds = [
+    ...protectedPostings.map((posting) => posting.id),
+    ...(structureShare > 0
+      ? aggregateProtectedEnergyPostings.map((posting) => posting.id)
+      : []),
+  ];
+  const irrigationPostings = yearPostings.filter((posting) => {
+    if (!posting.memo.startsWith('Irrigate ')) return false;
+    const orderId = posting.memo.slice('Irrigate '.length);
+    const order = state.workOrders.find(
+      (candidate) => candidate.id === orderId,
+    );
+    return order !== undefined && cropFieldIds.has(order.fieldId);
+  });
+  const irrigationCents = irrigationPostings.reduce(
+    (total, posting) => total + postingDebitCents(posting, 'utilities'),
+    0,
+  );
+  const flowerCropsWithFields = FLOWER_CROP_IDS.filter((id) =>
+    state.fields.some((field) => fieldGrowsCrop(field, id)),
+  );
+  const pollinationShare =
+    flowerCropsWithFields.length === 0 ? 0 : 1 / flowerCropsWithFields.length;
+  const pollinationPostings = yearPostings.filter(
+    (posting) =>
+      posting.memo.startsWith('Establish apiary colony') ||
+      posting.memo === 'Bee winter feed' ||
+      posting.memo.startsWith('Apiary winter loss write-off') ||
+      posting.memo.startsWith('Dispose colony'),
+  );
+  const pollinationCents = Math.round(
+    pollinationPostings.reduce(
+      (total, posting) =>
+        total +
+        posting.entries.reduce(
+          (sum, entry) =>
+            sum + (entry.direction === 'debit' ? entry.amountCents : 0),
+          0,
+        ),
+      0,
+    ) * pollinationShare,
+  );
+  const gradingLabel = POSTHARVEST_LINES.flower_grading.label;
+  const postharvestPostings = yearPostings.filter(
+    (posting) =>
+      posting.memo === `Post-harvest line: ${gradingLabel}` ||
+      posting.memo.startsWith(`Post-harvest ${gradingLabel}: `),
+  );
+  const postharvestCents = postharvestPostings.reduce(
+    (total, posting) =>
+      total +
+      posting.entries.reduce(
+        (sum, entry) =>
+          sum + (entry.direction === 'debit' ? entry.amountCents : 0),
+        0,
+      ),
+    0,
+  );
+  const cutterPostings = yearPostings.filter(
+    (posting) => posting.memo === 'Equipment purchase flower_cutter',
+  );
+  const cutterCents = cutterPostings.reduce(
+    (total, posting) =>
+      total +
+      posting.entries.reduce(
+        (sum, entry) =>
+          sum +
+          (entry.direction === 'debit' && entry.accountId !== 'cash'
+            ? entry.amountCents
+            : 0),
+        0,
+      ),
+    0,
+  );
   const costStack: readonly FlowerCostProvenance[] = [
     {
       line: 'labour',
@@ -908,6 +1430,72 @@ export function flowerEnterpriseBudget(
       ledgerPostingIds: cullPostings.map((posting) => posting.id),
       labourPostingKeys: [],
     },
+    {
+      line: 'transplants',
+      amountCents: transplantCents,
+      ledgerPostingIds: transplantPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'protected',
+      amountCents: protectedCents,
+      ledgerPostingIds: [...new Set(protectedPostingIds)],
+      labourPostingKeys: [],
+    },
+    {
+      line: 'irrigation',
+      amountCents: irrigationCents,
+      ledgerPostingIds: irrigationPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'pollination',
+      amountCents: pollinationCents,
+      ledgerPostingIds: pollinationPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'postharvest',
+      amountCents: postharvestCents,
+      ledgerPostingIds: postharvestPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'cutter',
+      amountCents: cutterCents,
+      ledgerPostingIds: cutterPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'seed',
+      amountCents: seedCents,
+      ledgerPostingIds: seedPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'fertilizer',
+      amountCents: fertilizerCents,
+      ledgerPostingIds: fertilizerPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'lime',
+      amountCents: limeCents,
+      ledgerPostingIds: limePostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'cropProtection',
+      amountCents: cropProtectionCents,
+      ledgerPostingIds: cropProtectionPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
+    {
+      line: 'machinery',
+      amountCents: machineryCents,
+      ledgerPostingIds: machineryPostings.map((posting) => posting.id),
+      labourPostingKeys: [],
+    },
   ];
   const costCents = costStack.reduce(
     (total, line) => total + line.amountCents,
@@ -924,11 +1512,25 @@ export function flowerEnterpriseBudget(
     coolerCents,
     packingCents,
     cullLossCents: cullLossCentsTotal,
+    transplantCents,
+    protectedCents,
+    irrigationCents,
+    pollinationCents,
+    postharvestCents,
+    cutterCents,
+    seedCents,
+    fertilizerCents,
+    limeCents,
+    cropProtectionCents,
+    machineryCents,
     costCents,
     marginCents: revenueCents - costCents,
     costStack,
     cutCount,
-    ...(cutCount > 0 ? { costPerCutCents: Math.round(costCents / cutCount) } : {}),
+    ...(cutCount > 0
+      ? { costPerCutCents: Math.round(costCents / cutCount) }
+      : {}),
+    ...(costPerBunchCents === undefined ? {} : { costPerBunchCents }),
     bunchesOnHand,
     cullBunches,
     cullSharePct:
@@ -957,6 +1559,17 @@ export function flowerEnterpriseObservation(
   const coolerCents = total((budget) => budget.coolerCents);
   const packingCents = total((budget) => budget.packingCents);
   const cullLossCentsTotal = total((budget) => budget.cullLossCents);
+  const transplantCents = total((budget) => budget.transplantCents);
+  const protectedCents = total((budget) => budget.protectedCents);
+  const irrigationCents = total((budget) => budget.irrigationCents);
+  const pollinationCents = total((budget) => budget.pollinationCents);
+  const postharvestCents = total((budget) => budget.postharvestCents);
+  const cutterCents = total((budget) => budget.cutterCents);
+  const seedCents = total((budget) => budget.seedCents);
+  const fertilizerCents = total((budget) => budget.fertilizerCents);
+  const limeCents = total((budget) => budget.limeCents);
+  const cropProtectionCents = total((budget) => budget.cropProtectionCents);
+  const machineryCents = total((budget) => budget.machineryCents);
   const costCents = total((budget) => budget.costCents);
   const bunchesOnHand = total((budget) => budget.bunchesOnHand);
   const cullBunches = total((budget) => budget.cullBunches);
@@ -972,6 +1585,17 @@ export function flowerEnterpriseObservation(
     coolerCents,
     packingCents,
     cullLossCents: cullLossCentsTotal,
+    transplantCents,
+    protectedCents,
+    irrigationCents,
+    pollinationCents,
+    postharvestCents,
+    cutterCents,
+    seedCents,
+    fertilizerCents,
+    limeCents,
+    cropProtectionCents,
+    machineryCents,
     costCents,
     marginCents: revenueCents - costCents,
     ...(totalCuts > 0
@@ -1033,9 +1657,9 @@ export function advanceFlowerEnterpriseNight(
         cull || daysToExpiry <= 0
           ? 'is at the end of its vase life'
           : `expires in ${daysToExpiry} day(s)`
-      }; grade ${quality.grade}; sell with sell_direct or hold with manage_storage`,
+      }; grade ${quality.grade}; sell sound bunches with sell_direct, compost cull bunches with manage_manure or dispose them with dispose_flower_lot`,
       ...cropYearDeadline(expiryOrdinal),
-      enablingTool: 'sell_direct',
+      enablingTool: 'dispose_flower_lot',
     });
   }
   for (const settlement of state.extendedSystems?.flowerDemand?.settlements ??

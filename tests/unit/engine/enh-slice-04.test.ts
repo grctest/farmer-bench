@@ -95,7 +95,9 @@ function withStorageLevels(
 
 describe('enh slice 04: manure and compliance fixes', () => {
   test('exactly 500 AU falls back to the provisional winter ban', () => {
-    const registered = registerManureFacility(base(), 'MF-AU', 'pit', 2_500);
+    // 100 AU of storage design capacity at the 180-day storage basis plus the
+    // standard 400 AU facility lands exactly on the 500 AU threshold.
+    const registered = registerManureFacility(base(), 'MF-AU', 'pit', 450_000);
     if (!registered.ok) throw new TypeError(registered.code);
     const state = withLiquidHerd(
       withFirstField(registered.state, (field) => ({

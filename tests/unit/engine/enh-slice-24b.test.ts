@@ -138,13 +138,15 @@ describe('slice 24b: season publication minimum', () => {
   });
 
   test('RANK-01 a five-run board still publishes and the audit view stays annotated', () => {
+    // Five replicates of one committed seed are five independent samples.
     const five = Array.from({ length: 5 }, (_, index) =>
-      manifest({ runId: `run-${index}` }),
+      manifest({ runId: `run-${index}`, runNumber: index + 1 }),
     );
     const board = buildSeasonLeaderboard(five, { publication: true });
     expect(board.entries).toHaveLength(1);
     expect(board.entries[0]?.runCount).toBe(5);
     expect(board.entries[0]?.smallSample).toBeUndefined();
+    expect(board.entries[0]?.rankedSampleCount).toBe(5);
     const audit = buildSeasonLeaderboard([manifest()], {
       includeExcluded: true,
     });

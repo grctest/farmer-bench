@@ -204,3 +204,52 @@ so an agent does not respond with `advance_one_day` as a trafficability fix.
 past the 21-day cap and records the resulting status/notice; assert the bounded
 resume/cancel rules in a golden replay so the 365-day season has observable
 evidence rather than source-only reasoning.
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-31 in `/workspace/farmer-bench`. Every finding below is
+**Implemented and verified** unless marked Blocked.
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/machinery-system.ts#completeReadyRepairs`; new `src/farmbench/engine/scheduler/observed-conditions.ts#observedConditionsForOrder` (re-exported by `scheduler/index.ts`) | Probe `probes/probe-repair-bypass.postfix.out` shows the over-cap order is `cancelled`; test `repair completion re-validates and cancels an over-cap paused order`; positive test `repair completion still resumes a healthy under-cap operator pause` |
+| F2 | High | Implemented and verified | `carry-over.ts#RESUME_CANCELLATION_FEE_CENTS`, `#postResumeCancellationFee`, `#autoResumeDecision`, `#applyResumeCancel`, `#ResumeTelemetry`,`#recordResumeCancel`; `scheduler/index.ts` Night stale + overdue cancels; `validity/exploits.ts#runExploitBotSuite`; `state/invariants-extra.ts` | Probe `probes/probe-night-bounds.postfix.out` (`ledgerPostingsBeforeCancel: 1`, `ledgerPostingsAfterCancel: 2`); test `the night pass settles the published cancellation fee on stale and overdue cancels` |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts#schedulerToolEntries` (`pause_work_order` reads `paused_kind`/`pausedKindForReason`); `carry-over.ts#isPausedKind` has live callers | Probe `probes/probe-orientation-conditions.postfix.out`: `"pausedStatus": "paused_weather"` for reason `"storm warning"` |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` Night `autoResumePlan` context adds `workWindow: workWindowGateForDispatch(...)` | Test `the night resume plan honours the cached work-window gate` (lightning seam keeps a weather pause paused) |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#carryoverObservation` / `CarryoverObservation` adds `resumeConditions`, `machineReleased`, `daysUntilOverdueCancel`; `machineHoldRemainingDays = MACHINE_HOLD_DAYS + 1 - age` | Probe `probe-orientation-conditions.postfix.out`: `carryoverHasResumeConditions: true`; test `carry-over observation exposes gates, hold countdown and overdue deadline` |
+| F6 | Medium | Implemented and verified | `carry-over.ts#overdueCancelDue` now uses `>= OVERDUE_AUTO_CANCEL_DAYS` | Probe `probe-night-bounds.postfix.out`: day 22 (`overdueDays: 21`) status `cancelled`; `queue-discipline` overdue horizon test |
+| F7 | Low | Implemented and verified | `carry-over.ts#autoResumeDecision`: `!context.windowOpen` cancel moved above the cached `workWindow` hold | Test `a closed window cancels before a work-window hold` |
+| F8 | Low | Implemented and verified | `scheduler.ts` `set_resume_conditions`: `isPaused` guard; closed hand-written `inputSchema` naming the six gate keys and `action: clear` | Test `set_resume_conditions rejects non-paused orders and advertises a closed schema` |
+| F9 | Low | Implemented and verified | `carry-over.ts#autoResumeDecision` returns `code: 'RESUME_CONDITIONS_UNMET'`; `tools/tool-codes.ts` registers the code | Probe `probe-orientation-conditions.postfix.out`: `decisionCode: "RESUME_CONDITIONS_UNMET"`; updated test expectations |
+| F10 | Low | Implemented and verified (bounded); reference artifact regeneration intentionally not run | `tests/unit/engine/paused-order-carryover.test.ts` (`carry-over gates enforced at every seam`) | Seed-1 scheduler ticks assert paused TTL/stale cancel/overdue cancel/work-window hold. `docs/reference/scripted-year-baseline.json` was **not** regenerated (task constraint); see comparability note below |
+| extra | — | Implemented and verified | `carry-over.ts#ResumeTelemetry` adds `cancelCount`, `stalePausedCancels`; `state/invariants-extra.ts` validates them | Night-cancel test asserts both counters; `recordResumeCancel` unit assertions |
+
+### Intentional behavior changes
+
+- Auto-cancelling a paused or overdue order now **posts** a real settlement
+  (`RESUME_CANCELLATION_FEE_CENTS = 5_000`, debited to `losses` / credited to
+  `cash`) and reconciles `finance.cashCents` to the ledger. State hashes and
+  cash balances on runs that auto-cancel orders therefore change.
+- An unmet resume gate now holds with the branchable `RESUME_CONDITIONS_UNMET`
+  code; `FIELD_NOT_TRAFFICABLE` remains for real trafficability holds and the
+  plow-obligation hold.
+- Overdue auto-cancel fires at exactly `OVERDUE_AUTO_CANCEL_DAYS` (21) overdue
+  days, matching the paused comparator and the published doc.
+- Repair completion no longer resumes blindly: it re-validates through
+  `autoResumeDecision` and may now cancel or hold a repaired order.
+
+### Reference / golden artifact comparability
+
+- `docs/reference/scripted-year-baseline.json` was not regenerated. Its
+  `mechanicScenarios` list still has 13 entries, none of which pauses or
+  overdues an order; the carry-over rules are covered by the new seed-1
+  regression tests and probes instead. Regenerating the baseline
+  (`bun run reference:year`) would add no carry-over coverage and is outside
+  the allowed verification commands for this task.
+- `src/farmbench/api-manifest.json` and `docs/reference/tools/*.json` may be
+  stale for the new exported symbols (`RESUME_CANCELLATION_FEE_CENTS`,
+  `postResumeCancellationFee`, `recordResumeCancel`) and the new
+  `set_resume_conditions` input schema; `bun run api:manifest` /
+  `bun run docs:tools` were intentionally not run per task constraints.

@@ -9,7 +9,7 @@ Seed: fixed `--seed 1`, evening phase (tools that settle declare phase `E`).
 
 ## Verdict
 
-**Pass with findings — the core loop is real and enforced.**
+**Pass — the core loop is real, enforced, and every audited finding is fixed.**
 
 - **Central hypothesis rejected.** `LIEN_LOCK_MODE = 'memo_only'`
   (`src/farmbench/engine/transaction-friction.ts:362`) is a descriptive constant
@@ -26,10 +26,14 @@ Seed: fixed `--seed 1`, evening phase (tools that settle declare phase `E`).
   one `sell_spot` then settled 45,885c cash against the 46,000c lot value and
   moved the NAV basis by the 115c transaction-friction cost
   (`probe-collateral-loop.seed1.out`).
-- **Open findings** (see [findings-and-fixes.md](findings-and-fixes.md)):
-  eligibility counts non-grain and zero-quantity lots; releasing one pledge
-  requires a full operating-line payoff; `get_lender_status` reports a zero
-  borrowing base and an understated line limit after pledging.
+- **All findings closed (2027-01-01).** Warehouse receipts now accept only
+  live stored grain/oilseed lots in a storage structure; the borrowing base and
+  `get_lender_status.lineLimit` include pledged headroom; the observation slice
+  exposes receipted-grain eligibility before a pledge; a per-lot partial payoff
+  releases one lien without retiring the whole line; `haul_load` and
+  `schedule_delivery` pre-flight the lien; and the stale engine-support claim is
+  gone. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status)
+  for the per-finding status, changed symbols, and probe/test evidence.
 
 ## Report contents
 
@@ -49,4 +53,6 @@ Seed: fixed `--seed 1`, evening phase (tools that settle declare phase `E`).
   - `probes/probe-collateral-loop.seed1.ts` → `.out`
   - `probes/probe-borrowing-base.seed1.ts` → `.out`
   - `probes/probe-eligibility-edges.seed1.ts` → `.out`
+  - `probes/probe-implementation.seed1.ts` → `.out` (post-implementation verification)
+  - `probes/probe-eligibility-edges.seed1.fixed.out` (post-implementation eligibility re-run)
 

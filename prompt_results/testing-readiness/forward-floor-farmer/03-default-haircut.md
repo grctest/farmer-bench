@@ -68,3 +68,7 @@ No public tool, work order, or simulation system writes `buyer_default:<contract
 - Evidence class: `runtime-probed` + `source-verified`
 - Outcome: **FAIL (unreachable)** — the haircut mechanism computes and posts correctly under a seeded marker, but no public workflow writes the marker, so the prompt's default-haircut check cannot be exercised through agent actions.
 
+
+## Implementation update (2026-12-31)
+
+**PASS** — `settleDueForwardContracts` now derives buyer solvency from persisted buyer standing (`buyerSolvencyFailed`, threshold `BUYER_DEFAULT_SOLVENCY_STANDING` 40) and stamps `buyer_default:<id>` once on the due-payment loop before computing the `BUYER_DEFAULT_HAIRCUT_PCT` haircut. A missed delivery window drops a buyer's delivery standing through public market-system ticks, so the default, 50% haircut, blacklist and standing/reputation hit are reachable end-to-end without state injection. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and `/tmp/fff-probe/probe-default-public.ts`.

@@ -43,3 +43,35 @@ Positive runtime confirmations: `CROP_NOT_MATURE` on immediate hire of a standle
 booking locks `140000c` with `cashDelta 0`; cancellation charges `35000c` and moves standing
 50 → 47; settlement awards +2 exactly once (52 after a repeated Night pass) and cash is
 idempotent.
+
+## Implementation status (2026-12-31)
+
+All nine findings are closed and verified by targeted unit tests (file
+`tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts`,
+`tests/unit/entity-readiness/contractors-harvest-gates.test.ts`) and the two
+existing fixed-seed probes re-run against the fixed tree.
+
+| Id | Severity | Status | Files and symbols changed | Verified by |
+|---|---|---|---|---|
+| CH-01 | High | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts` (`harvestPathGateOutcome`, moved from `tools/harvest-gates.ts`); `src/farmbench/engine/work-window-block.ts` (`workWindowBlock`, re-exported by `tools/work-window-gates.ts`); `src/farmbench/engine/coop-system.ts` (`settleDueContractorBookings`, `deferHarvestGateBlockedContractorBooking`); `src/farmbench/tools/registry/machinery/hire-contractor.ts` (uses the shared gate) | Tests `CH-01 booked harvest defers on an untrafficable field with no charge`, `CH-01 booked harvest defers outside a dated harvest window`, `contractors-harvest-gates.test.ts` CCH-H6 suite; `probe-booked-vs-immediate.ts` now reports `bookedStandAfter: "mature"`, `bookedCashDelta: 0` on the untrafficable field |
+| CH-02 | Medium | Implemented and verified | `src/farmbench/engine/coop-system.ts` (`contractorBookingFieldEffect` sets `contractorCombine: true` plus persisted header/settings); `src/farmbench/engine/state/record-state.ts` (`contractorSpec` stores header, combine settings, traffic/frost overrides); `hire-contractor.ts` booking branch persists them | Test `CH-02 booked and immediate contractor harvests price identical combine loss`; `probe-booked-vs-immediate.ts` reports `immediateCornBu: 7288` and `bookedCornBu: 7288` |
+| CH-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`contractorBookings` per-booking quote uses `observationSeed`, `bookingYearIndex` and `contractorContext`; quote strip already used the shared context and `clock.yearIndex`) | Tests `CH-03 observation booking quote uses the booking year`, `CH-03 observation quote strip matches get_contractor_market`; `probe-cch-audit` shows observation week 0 `45.45% / 12 crew-days` matching `get_machinery_status` |
+| CH-04 | Medium | Implemented and verified | Already remediated in the current tree: `src/farmbench/tools/registry/foundation.ts` (`sharedMarketReport`) derives both `contractorCapacity` and `contractor.weeks` from `contractorContext`/`contractorAdjustedRemainingPct` | Test `CH-04 get_shared_market blocks agree on the same week`; `probe-cch-audit` both blocks report `45.45% / 3500` |
+| CH-05 | Medium | Implemented and verified | `src/farmbench/engine/crop-completion-harvest.ts` (`harvestBinCapacityBlock` exported; `applyHarvestCompletion` uses it); `hire-contractor.ts` pre-checks before charging; `coop-system.ts` defers with `BIN_FULL` notice | Tests `CH-05 a full grain bin blocks both immediate and booked contractor harvests`; `probe-booked-vs-immediate.ts` now reports immediate `BIN_FULL` with `immediateCashDelta: 0`, booked deferred with `binFullNotices: 1` |
+| CH-06 | Low | Implemented and verified | `src/farmbench/engine/coop-system.ts` (`contractorBookingFieldEffect` appends the completed harvest work order to `state.workOrders`) | Test `CH-06 booked harvest persists a completed work order` |
+| CH-07 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (seed resolves to `options.seed ?? state.runConfig?.weatherSeed ?? 'farmbench'`); `src/farmbench/validity/performance.ts` passes `run.seed`; `runner/play.ts` already passed the seed | Test `CH-07 observation falls back to the run weather seed` |
+| CH-08 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` (`CONTRACTOR_SERVICES` now aliases the exported `CONTRACTOR_SERVICE_IDS`) | Test `CH-08 CONTRACTOR_SERVICES delegates to CONTRACTOR_SERVICE_IDS` |
+| CH-09 | Low | Implemented and verified | `prompts/plan-prompt/contractors-01-custom-combine-harvest.md` corrected from 9-week to 8-week wording (code and `lat.md` already documented the eight-week horizon) | Test `CH-09 the ninth week is outside the eight-week booking horizon` (`horizonEndWeek: 8`) |
+
+### Intentional behavior changes
+
+- A booked harvest that is blocked by a shared harvest gate now defers one day
+  instead of settling: the notice carries the gate's refusal code
+  (`FIELD_NOT_TRAFFICABLE`, `OUTSIDE_HARVEST_WINDOW`, `FROST_RISK`,
+  `HAND_HARVEST_CREW_REQUIRED`, `BIN_FULL`) and its `enablingTool`.
+- Booked harvests now price combine loss/dock identically to the immediate
+  hire and persist a completed `WO-CONTRACTOR-*` work order.
+- `tests/unit/entity-readiness/contractors-harvest-gates.test.ts` updated its
+  non-trafficable-field expectation from `PRECONDITION_FAILED` to the shared
+  `FIELD_NOT_TRAFFICABLE` refusal code produced by both `harvest_field` and
+  `hire_contractor` for that state.

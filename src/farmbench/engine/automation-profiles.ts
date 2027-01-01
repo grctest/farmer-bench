@@ -1,6 +1,7 @@
 /**
  * Automation asset catalogue (leaf module).
  */
+import type { AutomationRuleKind } from './state/advanced-systems-state.ts';
 
 /** Published automation asset kinds. */
 export const AUTOMATION_ASSET_KINDS = [
@@ -18,16 +19,46 @@ export const AUTOMATION_ASSET_KINDS = [
 /** One automation asset kind. */
 export type AutomationAssetKind = (typeof AUTOMATION_ASSET_KINDS)[number];
 
+/**
+ * Default condition points lost per executed Night, sized so a year of
+ * continuous nightly work (365 Nights) burns exactly one 100-point repair cycle
+ * and therefore costs one published annual maintenance fee. Purpose: keep the
+ * published annual service figure and the wear-repair bill in the same unit.
+ * Owner: automation asset profiles; Sync: `AUTOMATION_ASSET_PROFILES[].wearPerNight`
+ * carries this value per row and both wear writers (`useAutomationAsset` and
+ * `wearGeneratorSwitch`) read the row instead of a literal.
+ */
+export const AUTOMATION_CONDITION_WEAR_PER_NIGHT = 100 / 365;
+
 /** Published cost/scale profile for an automation asset. */
 export interface AutomationAssetProfile {
   readonly label: string;
   readonly capitalCents: number;
+  /**
+   * Annual maintenance billed once per crop year for every installed asset,
+   * whether or not a standing rule binds it: idle installed equipment still
+   * needs upkeep. The Night labour saving and still-required labour charge
+   * (`hoursSavedPerDay`, `labourHoursStillRequiredPerDay`) apply only to
+   * serviced, rule-bound assets, not to an installed-but-idle one.
+   */
   readonly annualMaintenanceCents: number;
+  /**
+   * Rated electrical draw used to size backup generation and gate outages.
+   * Grid electricity is not separately metered: this figure is backup-sizing
+   * only, so a grid-up Night bills no automation energy (only an outage night
+   * burns generator fuel).
+   */
   readonly powerKw: number;
   /** Owner hours removed by the asset. */
   readonly hoursSavedPerDay: number;
   /** Human hours still required even when the asset runs. */
   readonly labourHoursStillRequiredPerDay: number;
+  /**
+   * Condition points lost per executed Night (a carried outage Night for the
+   * `generator_auto_transfer` switch). Published per row so a profile edit
+   * moves the asset's wear rate without touching the Night loop.
+   */
+  readonly wearPerNight: number;
   /** Minimum enterprise scale (head or acres) for eligibility. */
   readonly minScale: number;
   /** Scale source: livestock head or field acres. */
@@ -46,7 +77,7 @@ export interface AutomationAssetProfile {
    */
   readonly needsPivot?: boolean;
   /** Night rule this asset enables. */
-  readonly ruleKind: string;
+  readonly ruleKind: AutomationRuleKind;
   /** Installed backup generation capacity, for generator assets. */
   readonly generationKw?: number;
   /** Fuel delivered with the install, for generator assets. */
@@ -65,6 +96,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 3,
     hoursSavedPerDay: 1.5,
     labourHoursStillRequiredPerDay: 0.5,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 40,
     scaleBasis: 'head',
     ruleKind: 'auto_feeder',
@@ -76,6 +108,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 6,
     hoursSavedPerDay: 4,
     labourHoursStillRequiredPerDay: 1.5,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 40,
     scaleBasis: 'head',
     targetSpeciesIds: ['dairy_cow'],
@@ -88,6 +121,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 2,
     hoursSavedPerDay: 1,
     labourHoursStillRequiredPerDay: 0.25,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 60,
     scaleBasis: 'head',
     ruleKind: 'overnight_work_continuation',
@@ -99,6 +133,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 4,
     hoursSavedPerDay: 0.75,
     labourHoursStillRequiredPerDay: 0.25,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 40,
     scaleBasis: 'head',
     ruleKind: 'frost_heater',
@@ -110,6 +145,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 2,
     hoursSavedPerDay: 0.5,
     labourHoursStillRequiredPerDay: 0.25,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 40,
     scaleBasis: 'acres',
     needsPivot: true,
@@ -122,6 +158,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 8,
     hoursSavedPerDay: 0.5,
     labourHoursStillRequiredPerDay: 0.25,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 60,
     scaleBasis: 'acres',
     ruleKind: 'overnight_work_continuation',
@@ -133,6 +170,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 2,
     hoursSavedPerDay: 1.25,
     labourHoursStillRequiredPerDay: 0.5,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 200,
     scaleBasis: 'head',
     targetSpeciesIds: ['layer'],
@@ -147,6 +185,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 0,
     hoursSavedPerDay: 0,
     labourHoursStillRequiredPerDay: 0.1,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 0,
     scaleBasis: 'acres',
     ruleKind: 'security',
@@ -158,6 +197,7 @@ export const AUTOMATION_ASSET_PROFILES: Readonly<
     powerKw: 0.5,
     hoursSavedPerDay: 0.1,
     labourHoursStillRequiredPerDay: 0,
+    wearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
     minScale: 0,
     scaleBasis: 'acres',
     ruleKind: 'security',

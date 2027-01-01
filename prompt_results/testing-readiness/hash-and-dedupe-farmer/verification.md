@@ -104,3 +104,26 @@ and any `plans/` or `deferred/` subtrees were excluded as instructed.
 - Runtime probes: 8 scenarios executed; 6 passed as intended, 2 produced the hardening
   findings F-01 and F-02.
 
+
+## Implementation verification (2026-12-31)
+
+Commands run against the fixed tree, narrow and scoped:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/core/canonical.test.ts tests/unit/engine/observe-cache.test.ts tests/unit/validity/state-identity.test.ts` | PASS — 19 pass, 0 fail (includes new `canonicalHashCached mutation contract`, observation replace/mutation, and state-identity family tests) |
+| `bun test tests/unit/persistence/phase-journal-replay.test.ts` | PASS — 6 pass, 0 fail (includes `snapshot dedupe uniqueness > writeSnapshot is idempotent and the dedupe index rejects duplicates`) |
+| `bun /tmp/probe-hash-dedupe.ts` (seed `1`, no model provider) | PASS — `openingHashEqual: true`, `identity.canonical==stateHash: true`, `identity.rawSha256!=canonical: true`, `replacedFresh: true`, `canonicalCachedVerifyThrows: true`, `dedupeSameId: true`, `rawDuplicateRejected: true` |
+| `bun /tmp/probe-obs-verify.ts` (seed `1`) | PASS — `observationVerifyThrows: true` (in-place mutation with `FARMBENCH_VERIFY_CACHE=1` throws `CanonicalCacheMutationError`) |
+| `bun /tmp/probe-statehash.ts` (seed `1`) | PASS — `stateHash` changes after an in-place `finance.cashCents += 1` (`changed: true`) |
+| `bunx biome check src/farmbench/engine/observe.ts src/farmbench/core/canonical.ts tests/unit/core/canonical.test.ts tests/unit/engine/observe-cache.test.ts tests/unit/validity/state-identity.test.ts` | PASS — no fixes applied |
+| `bun run lat check` | Pre-existing repo-wide 262 errors (unrelated test/doc anchors); no error reported for the touched `lat.md` files or the new test anchor |
+
+Notes:
+
+- The opening `stateHash` for seed `1` in this tree is
+  `9db678a5348a786792092a0933a5392f81bf45a44eb15b1bcada409de6dc8d73` (changed since the
+  2026-12-29 audit because the state/catalog grew); the recompute and replay invariants are
+  unchanged.
+- No golden/reference artifacts were regenerated; no golden comparison was affected by the
+  F-01/F-02 fixes because default hashes and default cache behavior are byte-identical.

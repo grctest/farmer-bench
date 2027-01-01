@@ -6,22 +6,45 @@ still required, 40-head minimum, `set_milking` rule).
 
 ## Verdict
 
-**Partially functional** — source-verified only; no fixed-seed dispatcher probe
-was run.
+**Implemented and verified (post-fix, 2026-12-31)** — all six open findings
+(F-01..F-07 minus the already-correct F-06) are fixed in the current tree and
+covered by targeted tests.
 
-- **Technical support: partially functional.** Exposure, scale-gated purchase,
-  `set_milking` rule binding, Night execution, condition wear/service, the 6 kW
-  power gate, observation, NAV and resale all exist and resolve. The core effect
-  is only a stamp, and for any herd that has ever been collected the same-Night
-  livestock tick recomputes and overwrites that stamp (F-01). The `collect` gate
-  also accepts a robotic milker without checking power (F-02). `get_automation_status`
-  does not report last execution (F-03).
-- **Economic result: not established and not viable from the milker's own
-  output.** The asset mints no milk lot and no cash. Its cost stack is
-  18,000,000¢ capital + 900,000¢/yr maintenance + 985,500¢/yr of still-required
-  labour (1.5 h/day × 1,800¢/h) + a 6 kW load. Its only production channel is
-  unlocking `collect` without a milking parlor and avoiding missed-session yield
-  loss (up to 15% per missed session), which F-01 defeats for collected herds.
+- **Technical support: verified fixed.** The Night milking stamp now writes the
+  session fields the livestock tick reads (`lastMilkingOrdinal`/`milkingsToday`)
+  so it survives the same-Night roll (F-01). `collect` now requires the robot to
+  be powered and names `service_automation` for a worn-out unit (F-02).
+  `get_automation_status` reports `lastNight` and per-asset `lastRun` (F-03).
+  Scale refusals for head-based assets name `buy_livestock` and document the
+  40-head minimum (F-04). A failed `loadWithinBackup` names the power recovery
+  tool (F-05). `lat.md/providers.md` correctly maps `AUTOMATION_ASSET_WORN_OUT`
+  to `service_automation` (F-06). Unpowered/worn-out assets no longer accrue the
+  still-required labour charge (F-07).
+- **Economic result: unchanged from the audit.** The asset still mints no milk
+  lot and no cash; its cost stack is 18,000,000¢ capital + 900,000¢/yr
+  maintenance + 985,500¢/yr of still-required labour (when powered and bound)
+  + a 6 kW load. Its benefit remains unlocking `collect` without a parlor and
+  avoiding missed-session yield loss (up to 15% per missed session), which now
+  actually holds after the first collection (F-01 fixed). No fixed-seed runtime
+  profitability probe was authorized in this pass; technical support and
+  economic viability remain reported separately.
+
+<details>
+<summary>Original audit verdict (2026-12-28, superseded — findings now fixed)</summary>
+
+The 2026-12-28 pass was source-verified only with no fixed-seed dispatcher
+probe. It recorded: exposure, scale-gated purchase, `set_milking` rule binding,
+Night execution, condition wear/service, the 6 kW power gate, observation, NAV
+and resale all exist and resolve; the core effect was stamp-only and overwritten
+by the same-Night livestock tick for collected herds (F-01); the `collect` gate
+accepted a robotic milker without checking power (F-02); and
+`get_automation_status` did not report last execution (F-03). It also recorded
+that the asset mints no milk lot and no cash and carries an 18,000,000¢ capital +
+900,000¢/yr maintenance + 985,500¢/yr still-required labour + 6 kW cost stack.
+All open findings from that pass are now fixed and verified (see above and
+findings-and-fixes.md).
+
+</details>
 
 ## Fixed setup for this audit
 

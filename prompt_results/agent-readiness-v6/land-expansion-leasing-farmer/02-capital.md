@@ -2,7 +2,8 @@
 
 ## Verdict
 
-**Partially functional** (source-verified). Credit products, operating-line draws,
+**Functional** (source-verified, current tree 2026-12-31; the pre-remediation
+2026-12-28 verdict was "Partially functional", preserved below for provenance). Credit products, operating-line draws,
 emergency micro-loans and lender packages are wired end-to-end; caller-supplied
 rate/rating values are rejected or echoed as `ignoredArgs`. Two gaps: the
 commercial underwriting screen ignores term debt (LAND-06), and the
@@ -69,3 +70,5 @@ commercial underwriting screen ignores term debt (LAND-06), and the
   lots, so a parcel can never be pledged. Land-mortgage debt is instead handled by
   `landMortgageLoans` netting inside `sell_land`.
 - Runtime probe: not performed.
+
+> Implementation status (2026-12-31): every finding raised in this stage is remediated and verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

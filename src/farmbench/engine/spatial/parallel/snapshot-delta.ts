@@ -7,12 +7,22 @@ export interface GridDelta {
   readonly dirtyChunks: readonly number[];
   readonly payloadB64: string;
   readonly checksum: string;
-  /** Checksum over `cells`, `chunkCells`, `dirtyChunks` and the payload. */
+  /** Checksum over `cells`, `chunkCells`, `dirtyChunks`, `cellM` and the payload. */
   readonly checksumV2?: string;
+  /**
+   * Raster cell size the delta geometry belongs to (1/5/10 m). Optional so
+   * legacy flat deltas stay valid; when present it is bound into
+   * `checksumV2` so a coarsened delta cannot replay at the wrong fidelity.
+   */
+  readonly cellM?: 1 | 5 | 10;
 }
 
+/**
+ * Returns sorted dirty-chunk ids where any cell differs. Bench/test helper
+ * only: live dirty tracking is the per-field `DirtyChunks` bitset the tick
+ * marks (`grid-tick.ts#applyGridTickToState`), never a prev/curr raster diff.
+ */
 // @lat: [[spatial-internals#Spatial internals#Delta encoding]]
-/** Returns sorted dirty-chunk ids where any cell differs. */
 export function computeDirtyChunks(
   prev: Float32Array,
   curr: Float32Array,
@@ -79,6 +89,7 @@ export function encodeDelta(
   curr: Float32Array,
   dirtyChunks: readonly number[],
   chunkCells: number,
+  cellM?: 1 | 5 | 10,
 ): GridDelta {
   if (!Number.isSafeInteger(chunkCells) || chunkCells < 1)
     throw new RangeError('chunkCells must be positive');
@@ -113,7 +124,8 @@ export function encodeDelta(
     dirtyChunks: sorted,
     payloadB64: b64,
     checksum: hashBytes(bytes),
-    checksumV2: hashDeltaV2(curr.length, chunkCells, sorted, bytes),
+    checksumV2: hashDeltaV2(curr.length, chunkCells, sorted, bytes, cellM),
+    ...(cellM === undefined ? {} : { cellM }),
   };
 }
 
@@ -129,6 +141,14 @@ export function decodeDelta(
     throw new RangeError('delta cells must be a non-negative safe integer');
   }
   if (delta.cells !== base.length) throw new RangeError('delta cells mismatch');
+  if (
+    delta.cellM !== undefined &&
+    delta.cellM !== 1 &&
+    delta.cellM !== 5 &&
+    delta.cellM !== 10
+  ) {
+    throw new RangeError('delta cellM must be 1, 5 or 10');
+  }
   const dirtyChunks = sortedChunkIds(
     delta.dirtyChunks,
     delta.cells,
@@ -161,8 +181,13 @@ export function decodeDelta(
     throw new RangeError('delta checksumV2 is required');
   }
   if (
-    hashDeltaV2(delta.cells, delta.chunkCells, dirtyChunks, bytes) !==
-    delta.checksumV2
+    hashDeltaV2(
+      delta.cells,
+      delta.chunkCells,
+      dirtyChunks,
+      bytes,
+      delta.cellM,
+    ) !== delta.checksumV2
   ) {
     throw new RangeError('delta checksumV2 mismatch');
   }
@@ -197,8 +222,9 @@ function hashDeltaV2(
   chunkCells: number,
   dirtyChunks: readonly number[],
   bytes: Uint8Array,
+  cellM?: 1 | 5 | 10,
 ): string {
-  const metadata = `${cells}|${chunkCells}|${dirtyChunks.join(',')}|`;
+  const metadata = `${cells}|${chunkCells}|${dirtyChunks.join(',')}|${cellM === undefined ? '' : `${cellM}m|`}`;
   let fnvHash = 0x811c9dc5;
   for (let index = 0; index < metadata.length; index += 1) {
     fnvHash ^= metadata.charCodeAt(index);

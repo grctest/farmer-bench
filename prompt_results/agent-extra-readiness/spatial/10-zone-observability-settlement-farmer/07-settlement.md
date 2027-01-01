@@ -12,11 +12,11 @@ Drive `applyZoneCompletion`; is the per-zone commit idempotent with no double-co
 
 `probes/probe-04-harvest-settlement.seed1.ts` and `probes/probe-05-empty-eligibility.seed1.ts`:
 
-- A completed zoned harvest order carries `committedZones: ['Z-01','Z-02']`, one commit per zone, with no duplicate entries.
-- Re-calling `applyZoneCompletion(state, completedOrder, 'Z-01', clock)` on the already-committed order returns `committed: false` and `event: null`, with the state unchanged.
-- Re-calling `applyZoneDECommit` on the harvested zone returns a state with an identical `stateHash` (the zone is fallow, so the harvest branch returns early).
+- A completed zoned harvest order carries `committedZones: ['Z-01','Z-02']`, one commit per zone, with no duplicate entries (8 phases, `zoneProgress` 100/100).
+- Re-calling `applyZoneCompletion(state, completedOrder, 'Z-01', clock)` on the already-committed order returns `committed: false` and `event: null`.
+- Re-calling `applyZoneDECommit` on the harvested (fallow) zone mints no lot and leaves the stands unchanged; it appends an explanatory `ZONE_NOT_MATURE` notice to `state.notices` (state hash changes by that notice only).
 - For a committable operation (`till`) with two zones:
-  - first commit returns `committed: true` and applies the proportional effect (`residueKgHa: 1389.17`);
+  - first commit returns `committed: true` and applies the proportional effect (`residueKgHa: 766.07`);
   - a second call carrying the returned commit bit returns `committed: false` and the same state;
   - completeness is enforced: `applyZoneCompletion` throws if the zone progress is below 100, and the idempotency gate is `order.committedZones?.includes(zoneId)` at `src/farmbench/engine/scheduler/zone-commit.ts` line 66.
 - Live wiring: `src/farmbench/engine/scheduler/index.ts` calls `applyZoneCompletion` per newly completed zone (line 1162), sets the commit bit on the order, emits `ZONE_COMPLETE`, then calls `applyZoneDECommit` (line 1182) for the same zone. Zone D/E effects are skipped at the legacy whole-field completion gate (line 2662), so no double settlement path remains.

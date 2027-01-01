@@ -7,7 +7,11 @@ Re-derived from the current tree on 2026-12-28. Runtime probes used a fixed seed
 
 ## Verdict
 
-**Partial pass — the staleness flagging and expiry gates are live, but the refresh lifecycle is defective.**
+**Pass — all six findings (F1–F6) are implemented and verified.** Refreshing an imagery reading retires its stale alert, a season of 27 satellite refreshes stays inside the retained-order cap, stale prescription refusals forward the enabling tool and reason, expired advice emits one stale observation alert, unknown retained advice sources no longer abort observation, and `get_field_status` publishes the per-field imagery block.
+
+> Post-implementation status (2026-12-30): see [Implementation status](findings-and-fixes.md#implementation-status) and [post-implementation verification](verification.md#post-implementation-verification-2026-12-30). The original audit verdict below is preserved as the pre-fix record.
+
+**Original audit verdict (2026-12-28): Partial pass — the staleness flagging and expiry gates are live, but the refresh lifecycle is defective.**
 
 - Pre-expiry alerts fire on the published schedule (`IMAGERY_EXPIRY_WARNING_DAYS = 2`, `ADVICE_FRESHNESS_WARNING_DAYS = 2`) and name a callable tool (`order_imagery` / `get_advice`). Verified on seed 1.
 - `infoNotExpired` is consulted live before a dated record is consumed (imagery prescription refused on the expiry day+1; stale advice read refused; stale equipment recommendation refused).

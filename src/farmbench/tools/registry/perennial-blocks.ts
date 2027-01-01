@@ -1,5 +1,6 @@
 /** Tools for establishing and managing orchard and vineyard blocks. */
 
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { OWNER_OPERATOR_BANDS } from '../../engine/labor.ts';
 import {
   establishBlock,
@@ -8,7 +9,10 @@ import {
   isPerennialCropId,
   isTrainingSystem,
   PERENNIAL_PROFILES,
+  perennialBearsWithinHorizon,
+  perennialBlockAcres,
   perennialBlockAlerts,
+  perennialRunHorizonYears,
   pruneBlock,
   recordBlockYield,
   removeBlock,
@@ -61,7 +65,7 @@ function perennialCapacityGate(
         workedHoursToday,
         requestedHours: hours,
         maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
-        enablingTool: 'end_day',
+        enablingTool: 'advance_one_day',
       },
     };
   }
@@ -149,7 +153,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'establish_perennial_block',
       phase: 'M/A/E',
       description:
-        'Establish a priced apple, grape, peach, cherry or first-year-bearing strawberry block with a training system. Orchard ids are block-level and never enter the annual crop catalog.',
+        'Establish a priced apple, grape, peach, cherry or first-year-bearing strawberry block with a training system. Orchard ids are block-level and never enter the annual crop catalog. Omit acres to plant the whole field; pass acres (up to the field area) to scale the block to available capital.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -161,6 +165,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           crop_id: { type: 'string' },
           trainingSystem: { type: 'string' },
           training_system: { type: 'string' },
+          acres: { type: 'number' },
           dry_run: { type: 'boolean' },
         },
         allOf: [
@@ -212,6 +217,11 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           'trainingSystem',
           'training_system',
         );
+        const acresArg = input['acres'];
+        const acres =
+          typeof acresArg === 'number' && Number.isFinite(acresArg)
+            ? acresArg
+            : undefined;
         if (!isPerennialCropId(cropId) || !isTrainingSystem(trainingSystem)) {
           return {
             state,
@@ -231,6 +241,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           cropId,
           trainingSystem,
           state.clock,
+          acres,
         );
         return result.ok
           ? chargePerennialHours(
@@ -422,7 +433,6 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                 fieldId,
                 qualityRisk: frost.qualityRisk,
                 warnings: frost.warnings,
-                ignoredArgs: ['override', 'frost_override'],
               },
             };
           }
@@ -481,7 +491,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_block_yield',
       phase: 'M/A/E',
       description:
-        'Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. Duplicate-year and invalid scores are ignored.',
+        'Record one bounded annual advisory yield observation on a perennial block. Advisory only: it never changes biennial bearing and never consumes the year’s real harvest record. A duplicate year for the same kind or a score outside 0..1 is rejected with PRECONDITION_FAILED.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -593,52 +603,116 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, establishment cost, yield and price bands, and whether the block can monetize inside the 365-day horizon. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          ...ownerHourGateDisclosure(state),
-          profiles: Object.entries(PERENNIAL_PROFILES).map(
-            ([cropId, profile]) => ({
-              cropId,
-              label: profile.label,
-              bearingAgeYears: profile.bearingAgeYears,
-              careWindows: {
-                dormantPrune: {
-                  startDay: profile.dormantStartDay,
-                  endDay: profile.dormantEndDay,
-                },
-                fruitThin: {
-                  startDay: profile.thinStartDay,
-                  endDay: profile.thinEndDay,
-                },
-              },
-              establishmentCostCentsPerAcre:
-                profile.establishmentCostCentsPerAcre,
-              yieldLbPerAcreAtBearing: profile.yieldLbPerAcreAtBearing,
-              priceCentsPerLb: profile.priceCentsPerLb,
-              realizableValueCentsPerAcre: Math.round(
-                profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
-              ),
-              noMonetizationPath: profile.bearingAgeYears > 1,
-              inHorizonSaleOutlet:
-                profile.bearingAgeYears <= 1 ? 'sell_perennial_fruit' : null,
-              yearsToBearing: profile.bearingAgeYears,
-              ...(cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
-                ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }
-                : {}),
-              trainingSystems: Object.entries(TRAINING_SYSTEM_FACTORS).map(
-                ([system, factors]) => ({
-                  system,
-                  trainingSystemYieldFactor: factors.yieldFactor,
-                  trainingSystemCostFactor: factors.costFactor,
-                }),
-              ),
-            }),
+        'Pre-commitment disclosure for every orchard/vineyard profile: bearing age, care windows, bloom window, establishment cost, yield and price bands, and whether the block can monetize inside the run horizon. Read-only.',
+      invoke: (state) => {
+        const horizonYears = perennialRunHorizonYears(state);
+        const availableLiquidityCents =
+          state.finance.cashCents +
+          Math.max(
+            0,
+            state.finance.operatingLineCents - state.finance.debtCents,
+          );
+        const openFields = state.fields.filter(
+          (field) =>
+            field.perennialBlock === undefined &&
+            field.cropStand === undefined &&
+            field.enterpriseUse === undefined &&
+            field.energyUse === undefined,
+        );
+        const largestOpenFieldAcres = openFields.reduce(
+          (largest, field) => Math.max(largest, field.acres),
+          0,
+        );
+        const cheapestCostFactor = Math.min(
+          ...Object.values(TRAINING_SYSTEM_FACTORS).map(
+            (factors) => factors.costFactor,
           ),
-        },
-      }),
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            ...ownerHourGateDisclosure(state),
+            horizonYears,
+            availableLiquidityCents,
+            largestOpenFieldAcres,
+            profiles: Object.entries(PERENNIAL_PROFILES).map(
+              ([cropId, profile]) => {
+                const firstHarvestYearIndex = profile.bearingAgeYears - 1;
+                const bearsWithinHorizon =
+                  firstHarvestYearIndex <= horizonYears - 1;
+                const cheapestCostCentsPerAcre = Math.round(
+                  profile.establishmentCostCentsPerAcre * cheapestCostFactor,
+                );
+                const affordableAcresForLiquidity =
+                  cheapestCostCentsPerAcre > 0
+                    ? Math.max(
+                        0,
+                        Math.floor(
+                          availableLiquidityCents / cheapestCostCentsPerAcre,
+                        ),
+                      )
+                    : 0;
+                return {
+                  cropId,
+                  label: profile.label,
+                  bearingAgeYears: profile.bearingAgeYears,
+                  careWindows: {
+                    dormantPrune: {
+                      startDay: profile.dormantStartDay,
+                      endDay: profile.dormantEndDay,
+                    },
+                    fruitThin: {
+                      startDay: profile.thinStartDay,
+                      endDay: profile.thinEndDay,
+                    },
+                  },
+                  bloomWindow: {
+                    startDay: profile.bloomStartDay,
+                    endDay: profile.bloomEndDay,
+                  },
+                  establishmentCostCentsPerAcre:
+                    profile.establishmentCostCentsPerAcre,
+                  cheapestEstablishmentCostCentsPerAcre:
+                    cheapestCostCentsPerAcre,
+                  minBlockCostCents: Math.round(
+                    cheapestCostCentsPerAcre * largestOpenFieldAcres,
+                  ),
+                  affordableAcresForLiquidity,
+                  noAffordableBlock:
+                    largestOpenFieldAcres <= 0 ||
+                    affordableAcresForLiquidity < 1,
+                  yieldLbPerAcreAtBearing: profile.yieldLbPerAcreAtBearing,
+                  priceCentsPerLb: profile.priceCentsPerLb,
+                  realizableValueCentsPerAcre: Math.round(
+                    profile.yieldLbPerAcreAtBearing * profile.priceCentsPerLb,
+                  ),
+                  firstHarvestYearIndex,
+                  firstHarvestDay:
+                    firstHarvestYearIndex * DAYS_PER_CROP_YEAR + 1,
+                  bearsWithinHorizon,
+                  noMonetizationPath: !bearsWithinHorizon,
+                  inHorizonSaleOutlet: bearsWithinHorizon
+                    ? 'sell_perennial_fruit'
+                    : null,
+                  yearsToBearing: firstHarvestYearIndex,
+                  yearsToBearingAtEstablishment: firstHarvestYearIndex,
+                  ...(cropId === FAST_BEARING_PERENNIAL_PROVISIONAL.cropId
+                    ? { provisional: FAST_BEARING_PERENNIAL_PROVISIONAL }
+                    : {}),
+                  trainingSystems: Object.entries(TRAINING_SYSTEM_FACTORS).map(
+                    ([system, factors]) => ({
+                      system,
+                      trainingSystemYieldFactor: factors.yieldFactor,
+                      trainingSystemCostFactor: factors.costFactor,
+                    }),
+                  ),
+                };
+              },
+            ),
+          },
+        };
+      },
     },
   },
   {
@@ -652,6 +726,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Report perennial blocks, their training systems, crop load and overdue care. Read-only.',
       invoke: (state) => {
+        const horizonYears = perennialRunHorizonYears(state);
         const blocks = state.fields
           .filter((field) => field.perennialBlock !== undefined)
           .map((field) => {
@@ -662,14 +737,25 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                   block.cropId as keyof typeof PERENNIAL_PROFILES
                 ]
               : undefined;
+            const profileKnown = profile !== undefined;
             const ageYears =
               state.clock.yearIndex - block.establishedYearIndex + 1;
             const yearsToBearing =
               profile === undefined
                 ? null
                 : Math.max(0, profile.bearingAgeYears - ageYears);
+            const bearsWithinHorizon =
+              profile === undefined || yearsToBearing === null
+                ? null
+                : perennialBearsWithinHorizon(
+                    block,
+                    profile,
+                    horizonYears,
+                    state.clock.yearIndex,
+                  );
             const trainingFactors =
               TRAINING_SYSTEM_FACTORS[block.trainingSystem as TrainingSystem];
+            const blockAcres = perennialBlockAcres(field, block);
             const structureId = `PERENNIAL-${field.id}`;
             const salvageValueCents =
               state.structures.find((structure) => structure.id === structureId)
@@ -678,7 +764,7 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               profile === undefined
                 ? null
                 : Math.round(
-                    field.acres *
+                    blockAcres *
                       profile.yieldLbPerAcreAtBearing *
                       profile.priceCentsPerLb,
                   );
@@ -686,14 +772,14 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               profile === undefined
                 ? null
                 : Math.round(
-                    field.acres *
+                    blockAcres *
                       profile.establishmentCostCentsPerAcre *
                       (trainingFactors?.costFactor ?? 1),
                   );
             // Salvage is the exit value, establishment cost is the committed
             // capital: keep both comparisons separately labelled so a worn
             // structure cannot make the payback figure look better.
-            const costVsRealizableValue =
+            const realizableMinusSalvageCents =
               realizableValueCents === null
                 ? null
                 : realizableValueCents - (salvageValueCents ?? 0);
@@ -702,7 +788,8 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
                 ? null
                 : realizableValueCents - establishmentCostCents;
             const beyondHorizon =
-              (yearsToBearing !== null && yearsToBearing > 0) ||
+              !profileKnown ||
+              (yearsToBearing !== null && !bearsWithinHorizon) ||
               (realizableValueMinusEstablishmentCostCents !== null &&
                 realizableValueMinusEstablishmentCostCents <= 0);
             return {
@@ -710,16 +797,22 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
               ...block,
               trainingSystemYieldFactor: trainingFactors?.yieldFactor ?? null,
               trainingSystemCostFactor: trainingFactors?.costFactor ?? null,
+              profileKnown,
               yearsToBearing,
+              horizonYears,
+              bearsWithinHorizon,
+              acres: blockAcres,
               salvageValueCents,
               realizableValueCents,
               establishmentCostCents,
-              costVsRealizableValue,
+              realizableMinusSalvageCents,
               realizableValueMinusEstablishmentCostCents,
               paybackBeyondHorizon: beyondHorizon,
               ...(beyondHorizon
                 ? {
-                    warning: `Not bearing for ${String(yearsToBearing ?? 0)} more year(s); realizable value minus establishment cost is ${String(realizableValueMinusEstablishmentCostCents ?? 0)} cents, so a new block cannot repay within the 365-day scored year.`,
+                    warning: profileKnown
+                      ? `Not bearing for ${String(yearsToBearing ?? 0)} more year(s); realizable value minus establishment cost is ${String(realizableValueMinusEstablishmentCostCents ?? 0)} cents, so a new block cannot repay within the ${horizonYears}-year run horizon.`
+                      : `Unknown perennial profile for crop ${block.cropId}; bearing age and payback cannot be projected.`,
                   }
                 : {}),
             };
@@ -731,8 +824,9 @@ export const perennialBlockToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             blocks,
             alerts: perennialBlockAlerts(state).length,
+            horizonYears,
             horizonWarning: blocks.some((block) => block?.paybackBeyondHorizon)
-              ? 'Perennial establishment may not pay back within the 365-day horizon.'
+              ? `Perennial establishment may not pay back within the ${horizonYears}-year horizon.`
               : null,
           },
         };

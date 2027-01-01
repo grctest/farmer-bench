@@ -93,3 +93,40 @@ All resolved in the current tree.
 | `get_fixed_cost_calibration` / unknown tool (`NOT_FOUND`) | 0 | 0 |
 
 No hidden cash or NAV credit was produced by any refusal or by any requested seam.
+
+## Implementation re-verification (2026-12-31)
+
+Fixed-seed runtime probes and targeted checks were re-run against the post-fix tree.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/core/errors.ts src/farmbench/tools/tool-codes.ts src/farmbench/engine/animal-enterprises.ts src/farmbench/tools/registry/perennial-blocks.ts src/farmbench/engine/input-market.ts src/farmbench/tools/registry-work-order-planting.ts tests/unit/animal-fixes-critical.test.ts tests/unit/engine/perennial-blocks.test.ts tests/unit/w4-inputs.test.ts tests/strict-policy-gates.test.ts` | PASS (0 errors; 1 pre-existing `noShadow` warning) |
+| `bun test tests/unit/animal-fixes-critical.test.ts` | PASS (7 pass, 0 fail) |
+| `bun test tests/unit/engine/perennial-blocks.test.ts` | PASS (14 pass, 0 fail) |
+| `bun test tests/unit/w4-inputs.test.ts -t "refuge"` | PASS (7 pass, 0 fail; the unfiltered file has 2 pre-existing unrelated failures in sale routing / limit orders) |
+| `bun test tests/strict-policy-gates.test.ts -t "refuge"` | PASS (1 pass, 0 fail) |
+| `bun test tests/unit/engine/animal-enterprises-fish-grade.test.ts` | PASS (4 pass, 0 fail) |
+| `bun test tests/unit/tools/p0-specialty-gates-integrity.test.ts` | PASS (6 pass, 0 fail) |
+| `bun test tests/unit/w1-inputs-validation.test.ts` | PASS (3 pass, 0 fail) |
+| `bun test tests/unit/engine/specialty-input-depth.test.ts` | PASS (10 pass, 0 fail) |
+| `bunx lat check` | 267 pre-existing errors; none introduced by the edited `lat.md/marketing-channels.md` or `lat.md/crops.md` sections |
+| Fixed-seed boundary probe (`/tmp/probe-boundary.ts`) | PASS — see below |
+
+### Boundary probe results (seed 1)
+
+| Probe | Observed |
+|---|---|
+| `fishProvisionalPrice()` | `{ centsPerLb: 500, source: 'catalog', constantId: 'fish-cents-per-lb' }` |
+| `get_fish_pond_status` with the `fish-cents-per-lb` row removed | `CATALOG_UNAVAILABLE` (no numeric fallback) |
+| `order_input` refuge contract, no refuge args | `REFUGE_REQUIRED` |
+| `order_input` refuge contract, `20/100` | `PARTIAL_FILL` (accepted, attested) |
+| `order_input` refuge contract, then `5/100` | `REFUGE_SHORTFALL` (no longer admitted by a stale max) |
+| `establish_perennial_block` crop `olive` | `UNKNOWN_PRODUCT` |
+| `get_perennial_profiles` | `OK` (published profiles) |
+| `get_perennial_status` on a stored block with unknown `cropId: 'olive'` (tool-level) | `profileKnown: false`, `yearsToBearing: null`, `paybackBeyondHorizon: true`, unknown-profile warning |
+
+### Score-effect check
+
+All refusals above remain zero cash and zero NAV change; the only positive cash effect is the catalog-priced `sell_fish` settlement already recorded in the original audit.

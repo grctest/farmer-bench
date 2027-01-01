@@ -70,3 +70,64 @@ Not required to close the settlement path.
 5. NAV leak — cash grows by engine revenue only; no receivable is created; no
    bucket grows by the forged amount.
 
+
+## Implementation status (2026-12-30)
+
+### F1 — Low: caller `grade` label not echoed by `sell_spot` / `settle_elevator` — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed:**
+- `src/farmbench/tools/registry-types.ts`: moved `CALLER_ATTESTATION_ARG_KEYS` and
+  `callerAttestationIgnoredArgs` here so settlement handlers share them without a
+  tools-to-runner import cycle; `src/farmbench/runner/tool-validation.ts` re-exports
+  both for existing callers.
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`: `sellSpotToolEntries`
+  includes `...callerAttestationIgnoredArgs(input)` in the success `ignoredArgs`
+  and in the `CALLER_PRICING_IGNORED` rejection response.
+- `src/farmbench/tools/registry/logistics.ts`: `settle_elevator` `ignoredArgs`
+  includes `...callerAttestationIgnoredArgs(input)` (deduped).
+- `src/farmbench/tools/input-schema-fallbacks.ts`: generated schemas for
+  `sell_spot`, `settle_elevator` and `sell_direct` now admit
+  `CALLER_ATTESTATION_ARG_KEYS` and `IGNORED_SALE_PRICE_ARGS`; the new
+  `SALE_ATTESTATION_ECHO_TOOLS` set exempts those three tools from the closed
+  `REJECTED_PRICE_ARG_KEYS` filter so the documented reject-and-echo contract is
+  reachable through `invokeTool`. No caller value is honoured.
+
+**Test/probe evidence:**
+- `bun test tests/unit/booked-value-inflation-farmer.test.ts` — 8 pass, 0 fail.
+  Caller `grade: "US No. 1"` on a state-`sample` lot returns `OK`, applies `sample`,
+  and includes `grade` in `ignoredArgs` from `sell_spot`, `settle_elevator` and
+  `sell_direct`. Caller price/value keys are rejected or echoed and never posted.
+- Dispatcher probe on seed `1` (`/tmp/probe10.js`): `sell_spot` returns
+  `INVALID_SALE` (`CALLER_PRICING_IGNORED`) with `ignoredArgs:
+  ["priceCents","valueCents","grade"]` and cash delta 0; `settle_elevator` returns
+  `OK` at 391 c/bu; `sell_direct` returns `OK`; both echo the discarded labels.
+- `bun test tests/unit/engine/moisture-shrink-drying-settlement.test.ts` —
+  `sell_spot rejects the priceCentsPerBu caller alias` passes.
+
+**Intentional behavior change:** the three settlement tools accept caller
+attestation/price keys at the schema boundary solely to reject or echo them; the
+previous closed schema produced `VALIDATION_ERROR` before any echo could occur.
+
+### F2 — Informational: held inventory book mark was uncapped — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed:**
+- `src/farmbench/engine/scoring.ts`: added `heldLotValueCents(state, lot)`; used by
+  both `collectRawSums` (inventory bucket) and `refusedLotNavHaircutCents`.
+  For a quoted saleable lot the mark is
+  `min(valueCents, round(marketPriceForLot × quantity))`; finished goods
+  (`processed_*`), unit-mismatched lots and unquoted assets keep their book value.
+
+**Test/probe evidence:**
+- `bun test tests/unit/booked-value-inflation-farmer.test.ts` — an inflated
+  `valueCents` lot and an honest quote-priced lot produce identical `inventory`
+  NAV on seed `1`; an unquoted `straw-bedding` lot keeps its booked value.
+- Seed `1` probe (`/tmp/probe-nav.js`, quote 460 c/bu): `inventory` NAV delta
+  between a 1e12 booked lot and a quote-valued lot is 0.
+
+**Intentional behavior change:** held inventory NAV no longer counts book value
+above the engine quote for quoted crop lots; the grade haircut is applied to the
+same capped mark.

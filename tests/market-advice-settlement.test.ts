@@ -8,6 +8,7 @@ import {
   advanceAdviceNight,
   adviceBasisLockDecision,
   adviceHtaDecision,
+  adviceSalePriceCapBps,
   adviceSalePriceMultiplier,
   adviceSignalView,
   type PriceSignal,
@@ -106,7 +107,7 @@ function makeSignal(
     signalExpiry: expiry,
     capBps: overrides.capBps ?? ADVICE_SALE_PRICE_CAP_BPS,
     accuracy: overrides.accuracy ?? 0.6,
-    standingEffect: 'none',
+    standingEffect: 'advice-error-band',
   };
 }
 
@@ -138,7 +139,7 @@ describe('T01-03 delivered signal freshness and published metadata', () => {
     expect(signal.signalExpiry?.day).toBe(5);
     expect(signal.capBps).toBe(ADVICE_SALE_PRICE_CAP_BPS);
     expect(signal.accuracy).toBe(signal.observation.accuracy);
-    expect(signal.standingEffect).toBe('none');
+    expect(signal.standingEffect).toBe('advice-error-band');
 
     const read = invoke('get_advice', delivered, {
       signalRef: signal.signalRef,
@@ -148,14 +149,14 @@ describe('T01-03 delivered signal freshness and published metadata', () => {
     expect((dataOf(read)['signalExpiry'] as { day: number }).day).toBe(5);
     expect(dataOf(read)['capBps']).toBe(ADVICE_SALE_PRICE_CAP_BPS);
     expect(dataOf(read)['accuracy']).toBe(signal.observation.accuracy);
-    expect(dataOf(read)['standingEffect']).toBe('none');
+    expect(dataOf(read)['standingEffect']).toBe('advice-error-band');
     expect(dataOf(read)['advisoryOnly']).toBe(false);
 
     const view = adviceSignalView(delivered);
     expect(view?.expiresAt.day).toBe(4);
     expect(view?.signalExpiry.day).toBe(5);
     expect(view?.capBps).toBe(ADVICE_SALE_PRICE_CAP_BPS);
-    expect(view?.standingEffect).toBe('none');
+    expect(view?.standingEffect).toBe('advice-error-band');
   });
 
   test('a stale signal is refused and raises a distinct freshness alert', async () => {
@@ -214,15 +215,19 @@ describe('T01-03 weather signals and contract bridges', () => {
     expect(bought.code).toBe('OK');
     expect(dataOf(bought)['advisoryOnly']).toBe(true);
     expect(dataOf(bought)['decisionUsable']).toBe(false);
-    expect(infoOf(bought.state)?.weatherSignalRequests).toHaveLength(1);
+    expect(infoOf(bought.state)?.weatherSignalRequests ?? []).toHaveLength(0);
     const ref = String(dataOf(bought)['signalRef']);
+    const immediate = infoOf(bought.state)?.deliveredSignals?.[ref];
+    if (immediate === undefined)
+      throw new TypeError('no delivered weather signal');
+    expect(immediate.topic).toBe('storm');
     const delivered = night(bought.state, 2);
     const signal = infoOf(delivered)?.deliveredSignals?.[ref];
     if (signal === undefined)
       throw new TypeError('no delivered weather signal');
     expect(signal.topic).toBe('storm');
-    expect(signal.capBps).toBe(ADVICE_SALE_PRICE_CAP_BPS);
-    expect(signal.standingEffect).toBe('none');
+    expect(signal.capBps).toBe(adviceSalePriceCapBps('paid_weather_service'));
+    expect(signal.standingEffect).toBe('advice-error-band');
     expect(infoOf(delivered)?.weatherSignalRequests).toHaveLength(0);
   });
 
@@ -239,8 +244,10 @@ describe('T01-03 weather signals and contract bridges', () => {
     );
     expect(basisDecision.ok).toBe(true);
     if (basisDecision.ok) {
-      expect(basisDecision.appliedValue).toBe(30);
-      expect(basisDecision.standingEffect).toBe('none');
+      // The published observation is clamped to the band and settled as-is;
+      // accuracy shaped the observation at delivery, never a second shrink.
+      expect(basisDecision.appliedValue).toBe(50);
+      expect(basisDecision.standingEffect).toBe('advice-error-band');
       expect(basisDecision.capBps).toBe(ADVICE_SALE_PRICE_CAP_BPS);
     }
     const { accuracy: legacyAccuracy, ...legacyBasis } = makeSignal(
@@ -254,7 +261,7 @@ describe('T01-03 weather signals and contract bridges', () => {
         legacyBasis.signalRef,
         current,
       ),
-    ).toMatchObject({ ok: true, appliedValue: 30 });
+    ).toMatchObject({ ok: true, appliedValue: 50 });
     const htaDecision = adviceHtaDecision(state, hta.signalRef, current, 500);
     expect(htaDecision.ok).toBe(true);
     if (htaDecision.ok) expect(htaDecision.appliedValue).toBe(505);
@@ -303,8 +310,8 @@ describe('T01-03 weather signals and contract bridges', () => {
     expect(dataOf(heatResult)['adviceSignal']).toMatchObject({
       topic: 'heat',
       heatRisk: true,
-      advisoryOnly: true,
-      standingEffect: 'none',
+      advisoryOnly: false,
+      standingEffect: 'advice-error-band',
     });
 
     const stale = makeSignal('heat', 35, {

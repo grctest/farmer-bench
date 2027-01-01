@@ -64,8 +64,9 @@ export interface CatalogProvenanceConstant {
 
 /** Register projection carried on the evidence surface.
  *
- * `standing` is always `advisory`: the register is evidence beside the
- * publication gates, never a gate that passes or fails on its own.
+ * `standing` is `gate`: an untagged constant, an uncovered low-confidence row
+ * or a register/provenance hash drift fails the publication gate instead of
+ * being reported as advisory evidence beside it.
  */
 export interface CatalogProvenanceRegister {
   readonly provenanceHash: string;
@@ -78,7 +79,7 @@ export interface CatalogProvenanceRegister {
   readonly retrievalBacked: readonly string[];
   readonly constants: readonly CatalogProvenanceConstant[];
   readonly truncated: number;
-  readonly standing: 'advisory';
+  readonly standing: 'gate';
 }
 
 /** Options for the register projection. */
@@ -202,6 +203,6 @@ export function catalogProvenanceRegister(
     retrievalBacked: gap.retrievalBacked,
     constants: constants.slice(0, Math.max(0, limit)),
     truncated: Math.max(0, constants.length - Math.max(0, limit)),
-    standing: 'advisory',
+    standing: 'gate',
   };
 }

@@ -69,3 +69,40 @@ bun prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer/run/probe
 - Zero-caller anchors: 1 (`market-system.ts#counterpartySalePriceCents`)
 - Runtime probes: 3 (fixed seed 1)
 - Unresolved `lat.md` references: 0
+
+## Implementation verification (2026-12-30)
+
+Re-verified against the corrected tree. The original audit anchors above are
+kept as historical evidence; the live anchors moved as noted below.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/sales-readiness-buyer-reputation.test.ts` | 8 pass / 0 fail (F1/F2, F3/F4, F5, F6, F7, F8, F9, F10 regression coverage) |
+| `bun prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer/run/probe-reputation-loop.ts` | `OBS_DAY1`/`OBS_WITH_LOT` include `buyerStanding` (salesChars 9668 / 9894 ≤ 10,000); `PRICE_EFFECT` 25→449c, 50→460c, 75→471c, 100→483c with rising cash; `READ_TOOLS` `get_reputation {}` OK, `get_market_standing.buyers` present; `PERSISTED_BLACKLIST` returns `BUYER_BLACKLISTED`; `CALLER_PRICE` returns `INVALID_SALE / CALLER_PRICING_IGNORED` |
+| `bun prompt_results/agent-sales-readiness-v2/27-buyer-reputation-farmer/run/probe-contracts-default.ts` | `FORWARD_DELIVERY` 50→481,000c / 100→507,000c; `FORWARD_SHORTFALL` 473,000c vs 471,000c; `WET_LOT_FORWARD_DELIVERY` settles with `979.75 + 20.25 = 1000`, `crashed:false` |
+| `bun test tests/unit/observation-completeness-sales.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/v6-coop-hedging-farmer.test.ts` | 8 pass / 0 fail (includes `M-01 get_reputation` no-arg and `M-03` buyer default) |
+| `bun test tests/unit/v6-contract-derivatives-marketer.test.ts` | 12 pass / 0 fail (includes wet-lot reconciliation and low-standing buyer default) |
+| `bun test tests/unit/engine/p2-observation-market-paths.test.ts` | 10 pass / 1 pre-existing failure unrelated to this report (`marketReport` gained `basis`/`settlementInput` from a concurrent edit) |
+| `bunx biome check <all touched files>` | no errors (7 warnings from pre-existing code) |
+| `bun test tests/standing-pricing.test.ts` | blocked at import time by a concurrent tree edit (`settings.ts → runner/perturbation.ts → tools/registry.ts` cycle); not caused by this report's files |
+
+### Symbol anchors after the fixes
+
+- `engine/market-sale-paths.ts#SettledLotPricingInput.counterpartyPriceMultiplier`
+  and `settledLotPriceCents` apply standing after the lot-value cap.
+- `engine/markets.ts#counterpartySalePriceCents` is the live quote authority
+  (called by `tools/registry/markets-tool-sell-spot.ts`); `engine/market-system.ts`
+  re-exports it.
+- `engine/marketing-contracts.ts#signForwardContract` calls `buyerStandingBlock`
+  and applies `termsMultiplier` to the forward premium and signing fees;
+  `settleDueForwardContracts` writes the `buyer_default:` marker via
+  `buyerSolvencyFailed` and caps wet-lot tender.
+- `engine/observe-views-slices.ts` keeps `buyerStanding` and `contracts` in the
+  floor and prunes `gradeDiscountLadder` first.
+- `tools/tool-codes.ts` registers `BUYER_BLACKLISTED`.
+- `tools/registry/market-channels.ts#get_market_standing` publishes `buyers`.
+- `tools/input-schema-fallbacks.ts` types the rejected sale-price aliases as
+  numeric so the caller-price guard is reachable.

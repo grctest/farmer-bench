@@ -39,3 +39,7 @@ Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-yea
 - Exposed / Reachable / Executed: fall-anhydrous gate, wet-spring retention, top-dress cutoff, split-N efficacy, urea incorporation and nitrate decay all have live order-time or completion-time callers.
 - Effective: the fall-adjusted rate path is dead; nitrate decay differs between the readout and the builder.
 
+
+## Remediation note (2026-12-31)
+
+The defects recorded above are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md) (Implementation status) and [verification.md](verification.md) (Remediation verification). Current-state verdict: fully functional.

@@ -62,11 +62,18 @@ function crewed(
   seams: readonly {
     readonly workerId: string;
     readonly specialty: 'machine_operator' | 'spray_hand';
+    readonly cdlExemptMiles?: number;
   }[],
 ): FarmState {
   return {
     ...state,
-    workerSeams: [...(state.workerSeams ?? []), ...seams],
+    workerSeams: [
+      ...(state.workerSeams ?? []),
+      ...seams.map((seam) => ({
+        spendLimitCents: 10_000_000,
+        ...seam,
+      })),
+    ],
     extendedSystems: {
       ...state.extendedSystems,
       labourCompliance: {
@@ -268,7 +275,12 @@ describe('role/cert matching matrix: booking', () => {
         ...state,
         labour: { workers: [worker({ skill: 1 })], wagesPayableCents: 0 },
         workerSeams: [
-          { workerId: 'W-1', cdlExemptMiles: 5, specialty: 'machine_operator' },
+          {
+            workerId: 'W-1',
+            cdlExemptMiles: 5,
+            specialty: 'machine_operator',
+            spendLimitCents: 10_000_000,
+          },
         ],
       },
       [],
@@ -279,7 +291,7 @@ describe('role/cert matching matrix: booking', () => {
     expect(tightBooking.state.workOrders[0]?.status).toBe('proposed');
   });
 
-  test('till is the control: no cert, no skill, no CDL gate', () => {
+  test('till is the control: no CDL gate, but equipment training is required', () => {
     const state = buildStartingState(catalog);
     const bare = crewed(
       {
@@ -292,8 +304,23 @@ describe('role/cert matching matrix: booking', () => {
       [{ workerId: 'W-1', specialty: 'machine_operator' }],
     );
     expect(book(bare, proposed(state, 'WO-TILL', 'till'), 'W-1').code).toBe(
-      'OK',
+      'REGULATORY_BLOCK',
     );
+    const trained = crewed(
+      {
+        ...state,
+        labour: {
+          workers: [
+            worker({ skill: 1, certifications: ['equipment_training'] }),
+          ],
+          wagesPayableCents: 0,
+        },
+      },
+      [{ workerId: 'W-1', specialty: 'machine_operator' }],
+    );
+    expect(
+      book(trained, proposed(state, 'WO-TILL-OK', 'till'), 'W-1').code,
+    ).toBe('OK');
   });
 
   test('the owner is cert-exempt but fatigue still blocks', () => {
@@ -393,6 +420,20 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         ],
         wagesPayableCents: 0,
       },
+      workerSeams: [
+        {
+          workerId: 'W-1',
+          specialty: 'spray_hand',
+          spendLimitCents: 10_000_000,
+        },
+      ],
+      extendedSystems: {
+        ...state.extendedSystems,
+        labourCompliance: {
+          filings: state.extendedSystems?.labourCompliance?.filings ?? [],
+          ppe: [{ ppeId: 'applicator_respirator', quantity: 10 }],
+        },
+      },
     };
     const sent = dispatchTo(
       both,
@@ -422,7 +463,13 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         workers: [worker({ id: 'W-1', skill: 1 })],
         wagesPayableCents: 0,
       },
-      workerSeams: [{ workerId: 'W-1', cdlExemptMiles: 5 }],
+      workerSeams: [
+        {
+          workerId: 'W-1',
+          cdlExemptMiles: 5,
+          spendLimitCents: 10_000_000,
+        },
+      ],
     };
     // Same hand, same elevator run, tight exemption: no CDL, no dispatch.
     expect(
@@ -438,7 +485,12 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
         wagesPayableCents: 0,
       },
       workerSeams: [
-        { workerId: 'W-1', cdlExemptMiles: 5, specialty: 'machine_operator' },
+        {
+          workerId: 'W-1',
+          cdlExemptMiles: 5,
+          specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
+        },
       ],
     };
     expect(
@@ -462,7 +514,11 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
           }),
           worker({ id: 'W-low', skill: 0.3 }),
           worker({ id: 'W-cdl', skill: 1, certifications: ['cdl'] }),
-          worker({ id: 'W-plain', skill: 1 }),
+          worker({
+            id: 'W-plain',
+            skill: 1,
+            certifications: ['equipment_training'],
+          }),
         ],
         wagesPayableCents: 0,
       },
@@ -471,8 +527,13 @@ describe('role/cert matching matrix: auto-dispatch and resume', () => {
           workerId: 'W-plain',
           cdlExemptMiles: 5,
           specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
         },
-        { workerId: 'W-cdl', specialty: 'machine_operator' },
+        {
+          workerId: 'W-cdl',
+          specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
+        },
       ],
     };
     // Spray: applicator cert alone is not enough; WPS completes it.

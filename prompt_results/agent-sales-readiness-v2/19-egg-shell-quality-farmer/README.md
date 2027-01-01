@@ -2,7 +2,21 @@
 
 Sales/valuation audit of `prompts/sales-prompts/19-egg-shell-quality-farmer.md` against the current tree. Re-derived 2026-12-29 with source tracing and fixed-seed (`seed 1`) dispatcher probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-30)
+
+**Working end-to-end — every finding in `findings-and-fixes.md` is implemented and verified.**
+
+- **Shell-quality payoff is reachable in-season:** `nextLayerShellQualityPct` now decays from live health/feed sufficiency (a healthy full-fed flock holds 100, a health-collapsed flock falls below 80), so the B-grade band and the `<80` shell alert are reachable without forced molts. Regression: `tests/unit/egg-sales-readiness-v2.test.ts` F-02.
+- **Grade is discounted once:** the duplicate `eggLotShellMultiplier` was removed; the canonical `GRADE_DISCOUNTS` table applies B 0.9 / C 0.72 once while the continuous shell multiplier scales with the flock mean. Regression: F-08.
+- **Housing guide is live and honest:** the tick reads `HOUSING_GUIDE_MATRIX` feed/health/predation/disease rows; `eggHousingPremiumMultiplier` reads the herd's own housing kind (pasture 1.0, freerange 1.12); the dead `RANGE_EGG_PREMIUM_PCT` / `RANGE_FEED_UPLIFT` constants were removed and the pair fixture now reads the matrix. Regressions: F-05/F-06/F-07.
+- **`create_housing {predatorProofed:true}` protects the flock:** the tool's input schema now exposes its handler args, and `move_herd` copies the flag onto the herd (the fox gate reads it). Regression: F-03.
+- **Egg sale terms are observable:** `sales.saleableLots` prioritises egg lots, quotes catalog base × shell × housing × welfare per dozen, sets `enablingTool: 'sell_product'`, and previews spot friction; `eggLay` now publishes `shellQualityPct`, `grade`, `expectedPriceCentsPerDozen`, `predatorProofed` and a floor-egg risk warning; processor pickups appear in `sales.scheduledPickups`. Regressions: F-04/F-09/F-11.
+- **Quarantined lots return a registered refusal:** `LOT_QUARANTINED` and `FEED_SAFETY_HOLD` are registered result codes and the refusal names `dispose_contaminated_eggs` (or the feed-safety tool) instead of tripping a harness fault. Regression: F-01.
+- **Reputation follows the buyer:** spot sales move the elevator standing and only processor-channel sales move processor standing. Regression: F-10.
+
+See the appended "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md).
+
+### Original audit verdict (superseded, 2026-12-29)
 
 **Partially working — the shell-quality and guide-premium money flow is live at the public sale tool, but the documented shell-grade payoff is effectively unreachable in a 365-day season, the range flock dies without an obscure herd-level `predatorProofed` flag, and the observation hides/misquotes egg sale terms.**
 

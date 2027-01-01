@@ -14,6 +14,28 @@ Audit of `prompts/testing_prompts/31-chore-capacity-bypass-farmer.md` against th
 
 Findings are recorded in [findings-and-fixes.md](findings-and-fixes.md): 1 medium (an unset spend limit means unlimited delegate authority), 3 low, 1 info. None is a working bypass.
 
+## Post-implementation verdict (2026-12-30)
+
+**All six findings are implemented and verified; no bypass remains.**
+
+- The spend gate is now fail-closed: an unset delegate seam carries no authority (the owner is exempt), and `delegate_work_order` refusals name `manage_workforce` with the limit, job cost and approver.
+- `schedulableCrewSlots` now derives slots from the `availableCrewHours` budget and reacts to the reserve magnitude.
+- Standing duties reject duplicate assignees, cap reserved hours at each hand's daily shift capacity, and publish raw vs capped hours in `get_action_capacity`.
+- `setSpendLimit` requires an employed worker, and `planChore` itself refuses injured, ill or exhausted workers.
+
+See the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) for files, tests and intentional behavior changes.
+
+## Implementation status (2026-12-30)
+
+**All six findings are now enforced and regression-tested — no bypass remains.** The original audit evidence above is intact; see the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) for the per-finding map.
+
+- F1 (Medium): unset spend limit is fail-closed (`withinSpendAuthority` returns `false`); a delegate with no seam is refused with `APPROVAL_REQUIRED`.
+- F2 (Low): `APPROVAL_REQUIRED` now names `enablingTool: manage_workforce` and returns `{ limitCents, costCents, approverId }`.
+- F3 (Low): `schedulableCrewSlots` is a wrapper over `availableCrewHours`; the stale `max(1, crew-1)` expectation was replaced.
+- F4 (Low): duplicate assignee ids are rejected and `dutyHoursReservedForState` is capped per worker at `shiftHours × 1.5`; raw and capped values are published.
+- F5 (Info): `setSpendLimit` rejects unemployed non-owner workers with `WORKER_NOT_EMPLOYED`.
+- F6 (Info): `planChore` itself refuses injured, ill or exhausted workers with `OPERATOR_EXHAUSTED`.
+
 ## Evidence classes
 
 - `source-verified` — symbols and doc sections read in the current tree.

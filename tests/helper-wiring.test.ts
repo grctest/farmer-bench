@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import {
   cohortSurvivorProjection,
   survivorsAfterDays,
@@ -21,10 +22,14 @@ import {
   carryoverNitrateCredit,
   nitrateCreditDecay,
 } from '../src/farmbench/engine/nutrient-timing.ts';
+import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { residueTestFromLot } from '../src/farmbench/engine/sprayer-hygiene.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
+import { foundationToolEntries } from '../src/farmbench/tools/registry/foundation.ts';
 import { sprayerHygieneToolEntries } from '../src/farmbench/tools/registry/sprayer-hygiene.ts';
 import type { ToolInvocationContext } from '../src/farmbench/tools/registry-types.ts';
+
+const catalog = await loadCatalogBundle();
 
 // @lat: [[unit-root#Top-level tests#helper-wiring]]
 function stateFixture(): FarmState {
@@ -49,14 +54,16 @@ const policy: NonCropPolicyRecord = {
 };
 
 describe('EC-011 helpers gain live readouts', () => {
-  test('head-weighted tank temperature feeds the bulk-tank observation', () => {
+  test('hottest-tank temperature feeds the bulk-tank observation', () => {
     const herds = [
       { head: 40, tankTempC: 3 },
       { head: 10, tankTempC: 9 },
     ];
-    expect(headWeightedTankTempC(herds)).toBe(4.2);
+    // The commingled tank authority is the unclamped hottest herd, so a
+    // smaller warm herd cannot be diluted by a larger cool herd.
+    expect(headWeightedTankTempC(herds)).toBe(9);
     const observation = bulkTankObservation(herds);
-    expect(observation.tankTempC).toBe(4.2);
+    expect(observation.tankTempC).toBe(9);
     expect(observation.coolingOk).toBe(false);
     expect(observation.dumpShare).toBeGreaterThan(0);
     expect(observation).not.toHaveProperty('ledger');
@@ -71,6 +78,40 @@ describe('EC-011 helpers gain live readouts', () => {
     expect(projection.advisoryOnly).toBe(true);
     expect(projection.head).toBe(100);
     expect(projection).not.toHaveProperty('state');
+  });
+
+  test('get_herd_status publishes a read-only survivor projection', () => {
+    const state = buildStartingState(catalog);
+    const tool = foundationToolEntries.find(
+      (entry) => entry.tool.name === 'get_herd_status',
+    );
+    if (tool === undefined) throw new Error('missing get_herd_status');
+    const result = tool.tool.invoke(state, {}, {} as ToolInvocationContext);
+    expect(result.code).toBe('OK');
+    expect(result.state).toBe(state);
+    const herds = (
+      result.data as {
+        herds: {
+          head: number;
+          survivorProjection: {
+            advisoryOnly: boolean;
+            head: number;
+            horizonDays: number;
+            projectedSurvivors: number;
+            projectedLosses: number;
+          };
+        }[];
+      }
+    ).herds;
+    const herd = herds[0];
+    if (herd === undefined) throw new Error('missing herd');
+    expect(herd.survivorProjection.advisoryOnly).toBe(true);
+    expect(herd.survivorProjection.head).toBe(herd.head);
+    expect(herd.survivorProjection.horizonDays).toBeGreaterThan(0);
+    expect(herd.survivorProjection.projectedSurvivors).toBeLessThanOrEqual(
+      herd.head,
+    );
+    expect(herd.survivorProjection.projectedLosses).toBeGreaterThanOrEqual(0);
   });
 });
 

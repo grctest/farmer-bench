@@ -1,6 +1,9 @@
 # 06 — Condition follow-through
 
-**Stage status: Partially functional.** The condition chain is live and wired:
+**Post-remediation status (2026-12-31): Fully functional.** HWD-07 and HWD-09
+are implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Partially functional.** The condition chain is live and wired:
 `track_condition` seeds/clears the bounded 14-entry history,
 `nextBcsHistory` appends nightly on the live tick, `bcsTrend` and
 `conditionDrift` are called from real paths, `bodyConditionScore` is called from

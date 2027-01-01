@@ -420,9 +420,26 @@ describe('non-crop asset-policy registry and Night postings', () => {
     const paidState: FarmState = {
       ...insuredState,
       clock: { ...insuredState.clock, day: 100 },
+      extendedSystems: {
+        ...insuredState.extendedSystems,
+        incidents: [
+          {
+            id: 'INC-BLDG-3',
+            kind: 'barn_fire',
+            openedYearIndex: 0,
+            openedDay: 90,
+            status: 'open',
+            actions: [],
+            lossPosted: false,
+            assetIds: ['BLDG-3'],
+            damageWriteDownCents: 500_000,
+          },
+        ],
+      },
     };
     const paid = invokeInsurance(paidState, 'claim_non_crop_loss', {
       policyId: 'BLDG-3',
+      incidentId: 'INC-BLDG-3',
       lossCents: 100_000,
       lossDay: 90,
       reportedDay: 100,
@@ -433,26 +450,78 @@ describe('non-crop asset-policy registry and Night postings', () => {
     const lapsedState: FarmState = {
       ...insuredState,
       clock: { ...insuredState.clock, day: 200 },
+      extendedSystems: {
+        ...insuredState.extendedSystems,
+        incidents: [
+          {
+            id: 'INC-BLDG-3-LATE',
+            kind: 'barn_fire',
+            openedYearIndex: 0,
+            openedDay: 190,
+            status: 'open',
+            actions: [],
+            lossPosted: false,
+            assetIds: ['BLDG-3'],
+            damageWriteDownCents: 500_000,
+          },
+        ],
+      },
     };
     const denied = invokeInsurance(lapsedState, 'claim_non_crop_loss', {
       policyId: 'BLDG-3',
+      incidentId: 'INC-BLDG-3-LATE',
       lossCents: 100_000,
       lossDay: 190,
       reportedDay: 200,
     });
     expect(denied.code).toBe('CLAIM_DENIED');
-    // Renewal restores the response.
+    expect((denied.data as Record<string, unknown>)['reason']).toBe(
+      'policy lapsed; re-enrol before claiming',
+    );
+    // Renewal restores response for later losses, not a loss that predates it.
     const renewed = invokeInsurance(lapsedState, 'renew_non_crop_policy', {
       policyId: 'BLDG-3',
     });
     expect(renewed.code).toBe('OK');
     const repaid = invokeInsurance(renewed.state, 'claim_non_crop_loss', {
       policyId: 'BLDG-3',
+      incidentId: 'INC-BLDG-3-LATE',
       lossCents: 100_000,
       lossDay: 190,
       reportedDay: 200,
     });
-    expect(repaid.code).toBe('OK');
+    expect(repaid.code).toBe('CLAIM_DENIED');
+    expect((repaid.data as Record<string, unknown>)['reason']).toBe(
+      'loss predates re-enrolment',
+    );
+    const afterRenewal: FarmState = {
+      ...renewed.state,
+      clock: { ...renewed.state.clock, day: 203 },
+      extendedSystems: {
+        ...renewed.state.extendedSystems,
+        incidents: [
+          {
+            id: 'INC-BLDG-3-NEW',
+            kind: 'barn_fire',
+            openedYearIndex: 0,
+            openedDay: 201,
+            status: 'open',
+            actions: [],
+            lossPosted: false,
+            assetIds: ['BLDG-3'],
+            damageWriteDownCents: 500_000,
+          },
+        ],
+      },
+    };
+    const afterClaim = invokeInsurance(afterRenewal, 'claim_non_crop_loss', {
+      policyId: 'BLDG-3',
+      incidentId: 'INC-BLDG-3-NEW',
+      lossCents: 100_000,
+      lossDay: 201,
+      reportedDay: 203,
+    });
+    expect(afterClaim.code).toBe('OK');
   });
 
   test('notice window uses CLAIM_NOTICE_DAYS=30', () => {

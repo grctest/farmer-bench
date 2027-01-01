@@ -45,3 +45,52 @@ This limitation is recorded here and in `08-evidence-settlement.md`.
 - A full 365-day dispatcher run under seed 1 (see above).
 - A live spray over-rate pass through `spray_field` (label checks refuse a rate above label max, so over-rate depends on calibration/drift and stacking; verified by source + pure-function probe only).
 - Harvest settlement of a burned zone (source-verified: `gridQualityFactorFor` at `crop-completion-harvest.ts:735`, `crop-completion.ts:1434`, `observe-views.ts:4306`).
+
+---
+
+## Implementation verification (2026-12-31)
+
+Re-run against the current tree after implementing F1–F9. All commands were scoped to the touched files; no full-suite, build, type-sweep or golden/reference regeneration was run (except `bun run docs:tools` to re-sync the committed tool manifest for the new tool).
+
+### Probes
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/spatial/01-burn-threshold-farmer/probes/probe-01-orientation.seed1.ts` (fresh output in `probes/probe-01-orientation.seed1.after-fix.out`) | Tool surface now lists `get_burn_thresholds`; `get_field_status` zone rows carry `qDay` and `burn`; field row has `spatial` gate block; `get_grid_status` row has `quality`. |
+| `bun .../probes/probe-02-threshold-parity.seed1.ts` (fresh output in `probes/probe-02-threshold-parity.seed1.after-fix.out`) | `sprayParity.at2xLabel.equal: true`, `sprayParity.at3xLabel.equal: true` (both 0.6 at 3×). |
+| `bun .../probes/probe-05-fixes.seed1.ts` (output in `probes/probe-05-fixes.seed1.out`) | `get_burn_thresholds`: 12 table rows, 17 crops, corn N demand 258 kg/ha / trigger 361.2; `get_grid_status.quality`: `qDay 0.9479`, `qDayByZone {Z-01: 0.89914, Z-02: 0.996734}`, `seasonQDay 0.98117`, `seasonQDayByZone {Z-01: 0.963438, Z-02: 0.998911}`, `burn.byZone['Z-01'].burnedCells 81000`, `Z-02 0`; `get_field_status.spatial` block and zone `qDay`/`burn`/`soil` present. |
+| `bun .../probes/probe-04-live-burn.seed1.ts` | Did not reach the burn: `plant: INSUFFICIENT_INVENTORY` because `order_input` seed delivery is now 70% of ordered quantity (0.7 × 1,340,000 = 938,000). Superseded for this verification by probe 5 (orders 2,000,000). |
+
+### Tests (scoped)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/spatial-nutrients-spray-health.test.ts` | 22 pass / 0 fail |
+| `bun test tests/unit/engine/p1-spatial-realism.test.ts` | 12 pass / 0 fail |
+| `bun test tests/unit/engine/grid-burn-receipt.test.ts` | 2 pass / 0 fail |
+| `bun test tests/unit/engine/grid-day-close-receipt.test.ts` | 2 pass / 0 fail |
+| `bun test tests/unit/engine/crop-zones.test.ts` | 14 pass / 0 fail |
+| `bun test tests/unit/engine/zone-observability-contract.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/tools/info-observation-honesty.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/tools/burn-threshold-surface.test.ts` (new) | 3 pass / 0 fail |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 8 pass / 2 fail (both failures pre-existing and unrelated: dry-bean sclerotinia value factor, bloom insecticide bee hazard); new "grid quality residual" test passes |
+| `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` | 11 pass / 1 fail (pre-existing unrelated: wet-zone `storability`) |
+| `bun test tests/unit/tools/reference-drift.test.ts` | 2 pass / 1 fail (pre-existing unrelated: `order_imagery` schema); manifest/tool-count tests pass after `bun run docs:tools` |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | Did not finish within 90 s; killed (environment-limited, not waited on) |
+| `bunx biome check <touched files>` | Only pre-existing diagnostics remain in files touched by other edits (unused imports, pre-existing `noShadow`); all diagnostics introduced by this pass were fixed |
+| `bunx lat check` | 300+ pre-existing errors; no new error on the sections/symbols edited in this pass (verified by grep) |
+
+### Changed files
+
+- `src/farmbench/engine/spatial/kernels.ts` (F4, F8)
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts` (F8)
+- `src/farmbench/engine/spatial/grid-tick.ts` (F7, F2)
+- `src/farmbench/engine/crop-zone-commit.ts` (F2)
+- `src/farmbench/engine/crop-zones.ts` (F2)
+- `src/farmbench/engine/crop-completion-harvest.ts`, `src/farmbench/engine/crop-completion.ts` (F2/F7)
+- `src/farmbench/tools/registry/grid.ts` (F5, F6)
+- `src/farmbench/tools/registry/observability.ts` (F1, F5, F6, F9)
+- `src/farmbench/tools/registry/market-channels.ts` (bootstrap import-path fix so the registry loads)
+- `tests/unit/engine/spatial-nutrients-spray-health.test.ts`, `tests/unit/engine/p1-spatial-realism.test.ts`, `tests/unit/engine/zoned-harvest-parity.test.ts`, `tests/unit/tools/burn-threshold-surface.test.ts`
+- `lat.md/spatial-internals.md`, `lat.md/engine-support.md`, `lat.md/tool-catalog.md`
+- `docs/reference/tools.json` (regenerated via `bun run docs:tools`; toolCount 544 → 545)

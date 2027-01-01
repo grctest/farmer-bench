@@ -3,6 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-tools#Tool unit tests#update_memory tool]]
@@ -39,10 +43,18 @@ describe('update_memory tool', () => {
     const result = tool.invoke(run.state, {
       section: 'plans',
       value: 'plant corn',
+    });
+    const scratchpad = tool.invoke(result.state, {
       scratchpad: 'check moisture',
     });
 
     expect(result).toMatchObject({
+      code: 'OK',
+      data: {
+        sections: { plans: 'plant corn' },
+      },
+    });
+    expect(scratchpad).toMatchObject({
       code: 'OK',
       data: {
         sections: { plans: 'plant corn' },
@@ -393,11 +405,20 @@ describe('update_memory tool', () => {
   });
 
   describe('get_memory tool', () => {
-    test('preserves the full-state response when no query is supplied', async () => {
+    test('default read omits the archive and reports its length', async () => {
       const run = await createRun({ seed: 'full-memory-read' });
       const memory = {
         sections: { plans: 'plant corn' },
         scratchpad: 'today only',
+        archive: [
+          {
+            section: 'plans' as const,
+            value: 'old plan',
+            archivedAt: { yearIndex: 0, day: 1 },
+            reason: 'overwritten' as const,
+          },
+        ],
+        archiveOverflowCount: 2,
       };
       const state = { ...run.state, memory };
       const tool = findTool('get_memory');
@@ -405,8 +426,16 @@ describe('update_memory tool', () => {
         throw new TypeError('get_memory tool is not registered');
       }
 
-      expect(tool.invoke(state, {}).data).toBe(memory);
-      expect(tool.invoke(state, undefined).data).toBe(memory);
+      const read = tool.invoke(state, {});
+      expect(read.data).toMatchObject({
+        sections: { plans: 'plant corn' },
+        scratchpad: 'today only',
+        archiveLength: 1,
+        archiveOverflowCount: 2,
+        reminders: [],
+      });
+      expect(read.data).not.toHaveProperty('archive');
+      expect(read.data).toEqual(tool.invoke(state, undefined).data);
     });
 
     test('returns stable pages with optional section filtering', async () => {
@@ -434,15 +463,18 @@ describe('update_memory tool', () => {
           { key: 'plans', value: 'second' },
         ],
         nextCursor: 2,
+        reminders: [],
       });
       const secondPage = tool.invoke(state, { cursor: 2, limit: 2 });
       expect(secondPage.data).toEqual({
         items: [{ key: 'watch', value: 'third' }],
         nextCursor: null,
+        reminders: [],
       });
       expect(tool.invoke(state, { section: 'plans' }).data).toEqual({
         items: [{ key: 'plans', value: 'second' }],
         nextCursor: null,
+        reminders: [],
       });
     });
 
@@ -464,6 +496,146 @@ describe('update_memory tool', () => {
         data: { field: 'cursor' },
       });
       expect(result.state).toBe(state);
+    });
+  });
+});
+
+// @lat: [[unit-tools#Tool unit tests#update_memory tool]]
+describe('memory tool dispatcher contract', () => {
+  test('get_memory reaches archive pages, filters, ref recall and larger limits', async () => {
+    const run = await createRun({ seed: 'memory-dispatcher-read' });
+    const session = createSession(run);
+    await invokeTool(session, 'update_memory', {
+      patch: { plans: { p1: { text: 'alpha', refs: ['F-001'] } } },
+    });
+    await invokeTool(session, 'update_memory', {
+      patch: { plans: { p1: { text: 'beta', refs: ['F-001'] } } },
+    });
+    await invokeTool(session, 'update_memory', {
+      section: 'plans',
+      value: 'legacy plan',
+    });
+    await invokeTool(session, 'update_memory', {
+      section: 'plans',
+      value: 'newer plan',
+    });
+
+    const archive = await invokeTool(session, 'get_memory', {
+      archive: true,
+      cursor: 0,
+      limit: 25,
+    });
+    expect(archive.code).toBe('OK');
+    expect(archive.data).toMatchObject({
+      items: [
+        {
+          section: 'plans',
+          entryId: 'p1',
+          value: { text: 'alpha' },
+          reason: 'overwritten',
+        },
+        { section: 'plans', value: 'legacy plan', reason: 'overwritten' },
+      ],
+      nextCursor: null,
+    });
+
+    const filtered = await invokeTool(session, 'get_memory', {
+      archive: true,
+      section: 'plans',
+      entry_id: 'p1',
+      cursor: 0,
+      limit: 25,
+    });
+    expect(filtered.code).toBe('OK');
+    expect(filtered.data).toMatchObject({
+      items: [{ entryId: 'p1', value: { text: 'alpha' } }],
+    });
+
+    const recall = await invokeTool(session, 'get_memory', {
+      action: 'recall',
+      refs: ['F-001'],
+    });
+    expect(recall.code).toBe('OK');
+    expect(recall.data).toMatchObject({
+      hits: [{ section: 'plans', entryId: 'p1', matchedRefs: ['F-001'] }],
+    });
+
+    const largeLimit = await invokeTool(session, 'get_memory', {
+      cursor: 0,
+      limit: 50,
+    });
+    expect(largeLimit.code).toBe('OK');
+  });
+
+  test('update_memory reaches scratchpad, deleteSection and confirm_delete', async () => {
+    const run = await createRun({ seed: 'memory-dispatcher-write' });
+    const session = createSession(run);
+
+    const scratchpad = await invokeTool(session, 'update_memory', {
+      scratchpad: 'check moisture',
+    });
+    expect(scratchpad.code).toBe('OK');
+    const read = await invokeTool(session, 'get_memory', {});
+    expect(read.data).toMatchObject({ scratchpad: 'check moisture' });
+
+    await invokeTool(session, 'update_memory', {
+      section: 'notes',
+      value: 'legacy note',
+    });
+    const deleted = await invokeTool(session, 'update_memory', {
+      deleteSection: 'notes',
+    });
+    expect(deleted.code).toBe('OK');
+    expect(deleted.data).toMatchObject({
+      archive: [{ section: 'notes', value: 'legacy note', reason: 'deleted' }],
+    });
+
+    await invokeTool(session, 'update_memory', {
+      patch: {
+        notes: {
+          n1: { text: 'one' },
+          n2: { text: 'two' },
+          n3: { text: 'three' },
+          n4: { text: 'four' },
+        },
+      },
+    });
+    const bulk = await invokeTool(session, 'update_memory', {
+      patch: { notes: { n1: null, n2: null, n3: null, n4: null } },
+    });
+    expect(bulk.code).toBe('CONFIRM_REQUIRED');
+    const confirmed = await invokeTool(session, 'update_memory', {
+      patch: { notes: { n1: null, n2: null, n3: null, n4: null } },
+      confirm_delete: true,
+    });
+    expect(confirmed.code).toBe('OK');
+  });
+
+  test('default get_memory omits the archive and reports its length', async () => {
+    const run = await createRun({ seed: 'memory-dispatcher-summary' });
+    const session = createSession(run);
+    await invokeTool(session, 'update_memory', {
+      section: 'plans',
+      value: 'a',
+    });
+    await invokeTool(session, 'update_memory', {
+      section: 'plans',
+      value: 'b',
+    });
+
+    const summary = await invokeTool(session, 'get_memory', {});
+    expect(summary.code).toBe('OK');
+    expect(summary.data).toMatchObject({ archiveLength: 1, reminders: [] });
+    expect(summary.data).not.toHaveProperty('archive');
+
+    const page = await invokeTool(session, 'get_memory', {
+      archive: true,
+      limit: 1,
+    });
+    expect(page.code).toBe('OK');
+    expect(page.data).toMatchObject({
+      items: [{ value: 'a' }],
+      nextCursor: null,
     });
   });
 });

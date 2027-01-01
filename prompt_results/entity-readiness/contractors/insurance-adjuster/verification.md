@@ -81,3 +81,30 @@ Consulted (insurance-relevant sections via targeted reads/grep): `lat.md/events-
 - Whether the committed golden canaries / reference artifacts match current state (not rerun).
 - Whether `tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` (which expects `CLAIM_LATE`) still passes after the `INSURANCE_CLAIM_LATE` change (tests not run).
 - The full set of non-test `lat.md/` documents was not read end-to-end; insurance-relevant sections were read or grepped.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+The original audit verification above is preserved unchanged. Every finding has now been implemented and exercised with the narrowest relevant check; no full suite or directory-wide sweep was run.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster-impl.test.ts` | 17 pass, 0 fail (covers C-1, H-1, H-2, H-3, M-1, M-2, M-3, M-4, M-5, L-4, L-5, L-6) |
+| `bun test tests/unit/midfixes-contract-insurance.test.ts tests/unit/engine/enh-prevented-planting.test.ts` | 13 pass, 0 fail (renew/lapse, hyphenated prevented-planting recompute, event alias) |
+| `bun test tests/insurance-claims.test.ts tests/unit/contractfixes-insurance.test.ts` | 7 pass, 1 pre-existing fail (`tests/insurance-claims.test.ts:151` stale “claim loss day” anchor test; contract anchors to denial day per F16-08, unchanged by this work) |
+| `bun test tests/unit/engine/insurance-readiness-fixes.test.ts` | 8 pass, 1 pre-existing fail (RF-5 uses days 300/301 against the converted Dec-10 run day 285) |
+| `bun test tests/unit/agent-readiness-wave-h.test.ts` | 12 pass, 2 pre-existing fails (stale deadline kind `insurance_claim_cutoff` and an unrelated driver expectation) |
+| `bunx biome check <all touched src + test files>` | exit 0 (warnings only, all pre-existing) |
+| `bun run types` (`tsc --noEmit`) | timed out at 120s on this shared machine; recorded as environment-limited |
+| `lat check` | 293 pre-existing repo errors; filtered output shows none for the edited `finance-night.md` section or the new test file |
+| Ad-hoc schema probe (`validateToolArgs`) | `enroll_insurance` cancel/renew valid; `get_non_crop_insurance` policyId/policy_id valid; `claim_prevented_planting` event/eventId valid |
+
+### Findings still unverified after this pass
+
+- A fixed-seed 365-day public-dispatcher/provider run was not executed (not required by the findings and excluded by the narrow-check rule).
+- `bun run types` could not complete within the environment-limited 120-second cap; scoped Biome checks passed.
+- The three pre-existing stale tests listed above remain failing and were intentionally left untouched (outside this report's findings).

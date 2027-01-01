@@ -1,0 +1,47 @@
+{
+  "seed": "1",
+  "observationBeforePledge": {
+    "code": "OK",
+    "lenderDefined": true
+  },
+  "lenderStatusAfterPledge": {
+    "borrowingBaseCents": 0,
+    "pledgedCollateralHeadroomCents": 276000,
+    "effectiveBorrowingBaseCents": 276000,
+    "lineLimitCents": 198720
+  },
+  "haulPledgedLot": {
+    "code": "SALE_REQUIRES_LIEN_RELEASE",
+    "enablingTool": "pay_off_lien",
+    "quantityAfter": 1000
+  },
+  "partialRelease": {
+    "borrow": {
+      "code": "OK"
+    },
+    "partial": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-IMPL",
+        "payoffCents": 276000,
+        "remainingDebtCents": 724000,
+        "partial": true,
+        "requiredCents": 276000,
+        "paidCents": 276000,
+        "payoffReady": true,
+        "enablingTool": "release_lien"
+      }
+    },
+    "release": {
+      "code": "OK",
+      "data": {
+        "collateralId": "L-CORN-IMPL",
+        "released": true,
+        "remainingDebtCents": 724000
+      }
+    },
+    "sell": {
+      "code": "OK"
+    }
+  }
+}

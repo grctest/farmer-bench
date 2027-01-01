@@ -12,49 +12,20 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "asset_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "implementId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       },
+      "required": [],
       "allOf": [
         {
           "anyOf": [
@@ -74,7 +45,8 @@
               ],
               "properties": {
                 "asset_id": {
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 65536
                 }
               }
             }
@@ -84,6 +56,866 @@
     },
     "outputSchema": {
       "title": "inspect_infrastructure_assetOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "repair_infrastructure_asset",
+    "description": "Repair a failed or worn infrastructure asset, restoring condition to 100 and posting the recorded repair cost. With a completed construct work order id, restore through that work order instead of charging a second cash repair.",
+    "domain": "operations",
+    "action": "repair_infrastructure",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "repair_infrastructure_assetInput",
+      "description": "Repair a failed or worn infrastructure asset, restoring condition to 100 and posting the recorded repair cost. With a completed construct work order id, restore through that work order instead of charging a second cash repair.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "asset_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "assetId"
+              ],
+              "properties": {
+                "assetId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "asset_id"
+              ],
+              "properties": {
+                "asset_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "repair_infrastructure_assetOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_infrastructure_status",
+    "description": "Read the infrastructure inventory with condition, next due day, failed status, repair cost, overdue days, service factor and next enabling tool.",
+    "domain": "operations",
+    "action": "get_infrastructure",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_infrastructure_statusInput",
+      "description": "Read the infrastructure inventory with condition, next due day, failed status, repair cost, overdue days, service factor and next enabling tool.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_infrastructure_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_structure_status",
+    "description": "Read structure condition, storm/flood damage, resale value and the generic condition capacity factor (condition/100, used by energy installations); a worn structure can be repaired with repair_structure and sold at its condition-scaled quote with sell_structure. Pass structureId to focus one structure.",
+    "domain": "operations",
+    "action": "get_structure_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_structure_statusInput",
+      "description": "Read structure condition, storm/flood damage, resale value and the generic condition capacity factor (condition/100, used by energy installations); a worn structure can be repaired with repair_structure and sold at its condition-scaled quote with sell_structure. Pass structureId to focus one structure.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "structureId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structure_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_structure_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_winterisation_status",
+    "description": "Read each irrigated field's winterisation standing, day-280 deadline, days remaining, overdue state and burst repair cost.",
+    "domain": "operations",
+    "action": "get_winterisation_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_winterisation_statusInput",
+      "description": "Read each irrigated field's winterisation standing, day-280 deadline, days remaining, overdue state and burst repair cost.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_winterisation_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "repair_burst_pipe",
+    "description": "Repair an irrigation system left out of service by a winter burst. Clears the burst-until stamp and posts the engine-derived repair bill through the ledger; winterise the field to avoid a repeat.",
+    "domain": "operations",
+    "action": "repair_burst_pipe",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "repair_burst_pipeInput",
+      "description": "Repair an irrigation system left out of service by a winter burst. Clears the burst-until stamp and posts the engine-derived repair bill through the ledger; winterise the field to avoid a repeat.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clearStandstill": {
+          "type": "boolean"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "trainingSystem": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "repair_burst_pipeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "protect_flood_assets",
+    "description": "Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them. Costs 1,500c per protected asset during an active flood window (up to 6 assets per call), or 25,000c plus 1,500c per additional asset outside it when payForSandbags is true.",
+    "domain": "operations",
+    "action": "protect_flood_assets",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "protect_flood_assetsInput",
+      "description": "Move listed machines to high ground and sandbag listed structures so an approaching flood cannot damage them. Costs 1,500c per protected asset during an active flood window (up to 6 assets per call), or 25,000c plus 1,500c per additional asset outside it when payForSandbags is true.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "description": "Comma-separated machine, structure or yard asset ids to protect.",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "boolean",
+          "description": "Pay for sandbagging when no flood window is active."
+        },
+        "asset_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "assetId"
+              ],
+              "properties": {
+                "assetId": {
+                  "type": "string",
+                  "description": "Comma-separated machine, structure or yard asset ids to protect."
+                }
+              }
+            },
+            {
+              "required": [
+                "asset_id"
+              ],
+              "properties": {
+                "asset_id": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "protect_flood_assetsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_drainage_status",
+    "description": "Read tile installation, condition, effective drainage capacity, blowout state, persisted blowout detail, today's storm-driven blowout probability and the calm-weather seasonal blowout risk per field. repair_tile restores 90% of design condition, not 100%.",
+    "domain": "operations",
+    "action": "get_drainage_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_drainage_statusInput",
+      "description": "Read tile installation, condition, effective drainage capacity, blowout state, persisted blowout detail, today's storm-driven blowout probability and the calm-weather seasonal blowout risk per field. repair_tile restores 90% of design condition, not 100%.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_drainage_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "repair_tile",
+    "description": "Repair a blown tile run on a field, restoring drainage capacity to 90% of design condition and posting the engine-derived repair cost. Completes any bound pending repair work order without charging twice.",
+    "domain": "operations",
+    "action": "repair_tile",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "repair_tileInput",
+      "description": "Repair a blown tile run on a field, restoring drainage capacity to 90% of design condition and posting the engine-derived repair cost. Completes any bound pending repair work order without charging twice.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "conditions": {
+          "type": "object",
+          "properties": {
+            "min_soil_temp": {
+              "type": "number"
+            },
+            "max_soil_moisture": {
+              "type": "number"
+            },
+            "wind_below": {
+              "type": "number"
+            },
+            "no_rain_next_ticks": {
+              "type": "number"
+            },
+            "minSoilTemp": {
+              "type": "number"
+            },
+            "maxSoilMoisture": {
+              "type": "number"
+            },
+            "windBelow": {
+              "type": "number"
+            },
+            "noRainNextTicks": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "evidenceComplete": {
+          "type": "boolean"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "transportCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "repair_tileOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_infrastructure_asset",
+    "description": "Retire a registered infrastructure asset that has no outlet through a structure sale. Refused while a live structure links to the asset (sell it first); removal posts its condition-priced NAV basis as salvage proceeds to cash and drops the asset from its NAV sub-bucket.",
+    "domain": "operations",
+    "action": "dispose_infrastructure_asset",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_infrastructure_assetInput",
+      "description": "Retire a registered infrastructure asset that has no outlet through a structure sale. Refused while a live structure links to the asset (sell it first); removal posts its condition-priced NAV basis as salvage proceeds to cash and drops the asset from its NAV sub-bucket.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "required": [
+        "assetId"
+      ]
+    },
+    "outputSchema": {
+      "title": "dispose_infrastructure_assetOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "buy_automation",
+    "description": "Purchase and install a capital automation asset after a scale gate. Automation is a late-stage upgrade: small farms are refused. assetKind selects the asset; auto_feeder requires linkedId (one herd), and irrigation_controller needs a tracked pivot (needsPivot), so pass the herd/field or inspect_pivot before buying.",
+    "domain": "operations",
+    "action": "buy_automation",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "buy_automationInput",
+      "description": "Purchase and install a capital automation asset after a scale gate. Automation is a late-stage upgrade: small farms are refused. assetKind selects the asset; auto_feeder requires linkedId (one herd), and irrigation_controller needs a tracked pivot (needsPivot), so pass the herd/field or inspect_pivot before buying.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "assetKind": {
+          "type": "string",
+          "description": "Automation asset kind to purchase.",
+          "maxLength": 65536
+        },
+        "linkedId": {
+          "type": "string",
+          "description": "Herd id for auto_feeder (required); ignored for farm-wide assets.",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "assetKind"
+              ],
+              "properties": {
+                "assetKind": {
+                  "type": "string",
+                  "description": "Automation asset kind to purchase."
+                }
+              }
+            },
+            {
+              "required": [
+                "kind"
+              ],
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "maxLength": 65536
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "buy_automationOutput",
       "type": "object",
       "properties": {
         "ok": {

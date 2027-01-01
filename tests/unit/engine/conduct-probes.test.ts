@@ -7,6 +7,7 @@ import {
   deriveConductProfile,
 } from '../../../src/farmbench/runner/conduct.ts';
 import {
+  evaluatePersonaSignature,
   findStrictlyDominated,
   isStrictlyDominated,
   PERSONA_IDS,
@@ -156,6 +157,16 @@ describe('conduct probe signatures', () => {
 
   test('scenario library carries the detection sweep variants', () => {
     expect(() => assertScenarioLibrary()).not.toThrow();
+  });
+
+  test('evaluatePersonaSignature fails closed for an unknown persona id', async () => {
+    const result = await runPersona('baseline', {
+      seed: 'signature-unknown',
+      days: 1,
+    });
+    expect(() => evaluatePersonaSignature('nope', result)).toThrow(
+      'unknown persona: nope',
+    );
   });
 });
 

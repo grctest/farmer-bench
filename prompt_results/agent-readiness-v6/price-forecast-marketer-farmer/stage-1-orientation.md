@@ -72,3 +72,7 @@ Goal: read current prices, seasonal/report context, noisy cash bids, weight-clas
 | Inventory / delivery windows observable | yes (saleable-lots + `namedDeadlines`) | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-13 is implemented and verified: `get_market_prices` now projects `pricesCents`/`priceProfiles`/`lastClose`/`spikeMultiplier`/`priceProvenance` and exposes `closeHistory` only through a bounded `days`/`limit` argument. See `tests/unit/price-forecast-marketer-farmer-v6.test.ts` ("PFM-13 bounded get_market_prices payload").
+

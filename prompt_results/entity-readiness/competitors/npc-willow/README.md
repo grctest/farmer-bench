@@ -6,6 +6,25 @@ Source-first audit of the catalog competitor `npc-willow` ("Willow Creek Forage 
 
 ## Verdict
 
+**Fully functional** (updated 2026-12-31 after implementation)
+
+- **Technical support:** the entity is exposed, reachable, ticked, observable and persisted on the
+  production paths. Every contractor and NAV surface now quotes one arena-adjusted capacity, the
+  annual NAV return band is published on `get_competitors`, `npc-willow`'s own elevator share
+  reconciles through the per-owner allocation, the shared clearing projection is published on both
+  `get_shared_market` and `get_competitors`, its parcel fits its declared acreage, and the
+  crop-only/beekeeper split is explicitly documented.
+- **Economic result:** real and marginal. Its 10% contractor row moves the NPC contractor share,
+  its own elevator allocation is positive and reconciles to the capped pool, and its crop supply
+  feeds the realised market-basis pressure. Its apiary/pollination premise is not modelled because
+  the row is crop-only by design; apiary pressure belongs to the separate `neighbour-apiary`
+  community entity.
+- **Implementation:** all eight original findings (F-01 to F-08) are implemented and verified by
+  targeted tests run on 2026-12-31 (see `findings-and-fixes.md` "Implementation status" and
+  `verification.md`). No open defects remain.
+
+### Original audit verdict (2026-12-28, retained for continuity)
+
 **Partially functional**
 
 - **Technical support:** the entity is exposed, reachable, ticked, observable and persisted on the
@@ -57,6 +76,10 @@ Source-first audit of the catalog competitor `npc-willow` ("Willow Creek Forage 
 - **F-06 Low** — `lat.md/tool-catalog.md` claims `get_shared_market` publishes the clearing price.
 - **F-07 Low** — `npc-willow` (60 ac) resolves its starting parcel to 160 ac like the other rows.
 - **F-08 Low** — the `neighbour` `BoardSource` guard has no production producer.
+
+All eight findings above were implemented and verified on 2026-12-31; see
+"Implementation status" in [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).
 
 Full detail and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 Anchor and reference resolution: [verification.md](verification.md).

@@ -85,3 +85,34 @@ Re-derived on 2026-12-29 for `prompts/extra-prompts/observability/10-fidelity-le
 - `full` returns the same observation reference from `applyObservability`.
 - Noisy preserves ids/counts and keeps zone copies and herd `detail` consistent with their parent.
 - Action + settlement is identical (`stateHash`, `navCents`, `cashCents`, clock) across all four levels for a fixed-seed `buy_sensor` + 8-phase probe.
+
+## Implementation status (2026-12-31)
+
+All ten audit findings are implemented and verified in the current tree. No finding is left partially implemented or parked as future work.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/runner/observability.ts#projectValue` (delayed array predicate restricted to bare root arrays and explicit `recordedDay`/`createdDay`/`loggedDay` via `#recordedAbsoluteDay`; `CURRENT_DAY_KEYS` still filter notices/postings/events/transcript) | New test `delayed read tools keep scheduled and future-dated records` in `tests/unit/runner/observability-fidelity-contracts.test.ts`; `get_chain_audit` rows 31/31, `get_elevator_slots` 7/7, `get_lease_status` byte-identical under full vs delayed (seed 1). |
+| F-02 | High | **Implemented and verified** | `src/farmbench/runner/observability.ts#applyObservability` missing branch now applies `#pruneDangling` over the complete projected observation after the targeted slice prunes | Existing `missing omits dependent views and alerts for omitted records` (seed `probe-seed-3`) now passes; probe also confirms `H-001`/`F-001` are absent from the whole projected view, including `sales.processing.quotes`. |
+| F-03 | High | **Implemented and verified** | `src/farmbench/runner/observability.ts#resolveMetricKey` + `#READ_TOOL_METRIC_ALIASES` (camel/snake aliases including `waterMm`, `water_mm`, `soil_water_mm`, `gdd`, `health_pct`, `feed_reserve_kg`, `water_reserve_l`, and `soil`/`zoneSoils` `temperatureC`) | New test `noisy get_fields soil water matches the observation draw`; probe seed 1: observation `soilWaterMm` 137.63, `get_fields` `soil.waterMm` 137.63, temperature 10.1 = 10.1. |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/runner/observability.ts#applyObservability` — `omitted` now includes `alerts` (after dangling prune) and `deadlines`; deadlines are also pruned for dangling references | New test `missing omission note counts every omitted array`; seed-1 day-1 note matches the actual removed alert/deadline count. |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/runner/observability.ts#STATIC_REFERENCE_KEYS` + `ProjectionContext.staticReference`; omission is disabled while traversing `catalogue`/`catalog`/`reference`/`references`/`guides`/`definitions` | New test `missing does not thin static reference catalogues`; `get_info_network.catalogue.sensors` 5/5, `events` 5/5 under full vs missing (seed 1). |
+| F-06 | Medium | **Implemented (prior work, verified)** | `src/farmbench/runner/observability.ts` no longer publishes `reportKey` (the dead grouping key was removed); `lat.md/providers.md` now says results group by `provenance.observability`; `results.ts`/`rankability.ts`/`run-manifest.ts` carry `observability` | `rg "reportKey" src/ lat.md/` returns no matches; `agent-surface.test.ts` asserts `observability` has no `reportKey`. |
+| F-07 | Medium | **Implemented (prior work, verified)** | `src/farmbench/runner/scenario-library.ts#assertScenarioLibrary` accepts all four levels; `#runScenario` passes `observabilityLevel` through without `missing→full` downgrade | `assertScenarioLibrary` validation line allows `full|noisy|delayed|missing`; `runScenario` assigns `const observability: ObservabilityLevel = observabilityLevel`. |
+| F-08 | Low | **Implemented (docs match code, verified)** | `lat.md/providers.md#Fidelity and perturbation` no longer claims missing "republishes corrected counts"; the model keeps `noticeCount` as the pre-omission count and publishes `noticesShown`, and the missing note explains the distinction | Verified against `applyObservability` note text (`noticeCount (...) ... noticesShown (...)`). |
+| F-09 | Low | **Implemented** | `lat.md/providers.md#Fidelity and perturbation` now documents the additive `get_observation` envelope (`stateHash`, `stateHashFamily`, `rawStateHash`, `navBasis`, `evidenceStatusSummary`, `rumours`, dispatcher `rounds`/`phaseLocks`) and states they never alter projected values | Documentation check; raw observation transform remains identity (`applyObservability(full) === obs`). |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observe.ts` — `get_observation` now publishes a hand-written `schemaWithExtraArgs` schema with `mode: { type: 'string', enum: ['full','delta'] }`; `src/farmbench/runner/dispatcher.ts` skips observation projection for failed tool results | New test `get_observation rejects an invalid mode instead of serving full`; `{ mode: 'bogus' }` returns `VALIDATION_ERROR` at all four levels. |
+
+### Commands run
+
+- `bun test tests/unit/runner/observability-fidelity-contracts.test.ts` — **13 pass, 0 fail**.
+- `bun test tests/unit/runner/observability-zone-parity.test.ts` — **2 pass, 0 fail**.
+- `bun test tests/unit/runner/agent-surface.test.ts` — **15 pass, 1 fail** (pre-existing, unrelated `src/farmbench/engine/observe.ts:486` `futureOrder.machineId` on a test fixture without a machine id; no file touched by this work).
+- `bunx biome check src/farmbench/runner/observability.ts src/farmbench/tools/registry/observe.ts src/farmbench/runner/dispatcher.ts tests/unit/runner/observability-fidelity-contracts.test.ts` — **no errors** (2 pre-existing shadow-variable warnings).
+- `bun run lat check` — exits 1 with 281 pre-existing repo errors; **no `lat.md/providers.md` errors**.
+
+### Intentional behaviour changes
+
+- Delayed read-tool projection no longer deletes scheduled/due rows; only bare root arrays and explicit logged-day records are date-filtered (plus the existing `notices`/`postings`/`events`/`transcript`/`activity` containers).
+- `get_observation` now rejects any `mode` other than `full`/`delta` with `VALIDATION_ERROR` instead of silently serving `full`.
+- Failed tool invocations no longer run fidelity projection over their error payloads.

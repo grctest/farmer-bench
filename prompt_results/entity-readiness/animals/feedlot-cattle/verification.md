@@ -92,3 +92,47 @@ rg -n "auctionBookValueCentsPerHead|processor_delivery" src/farmbench/tools
 rg -n "cattlePhaseForAgeDays|cattlePhaseGainFactor" src/farmbench/engine
 rg -n "penConditionGainFactor|beddingConditionPct" src/farmbench/engine
 ```
+
+## Implementation verification (2026-12-30)
+
+Commands run on the implemented tree (narrowest relevant checks only).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts` | **34 pass / 0 fail** (121 expect calls) |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts` | **48 pass / 0 fail** (169 expect calls) |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts tests/unit/agent-readiness-v2-p2-crossfile.test.ts tests/unit/engine/agent-readiness-wave-g.test.ts tests/unit/engine/p0-livestock-integrity.test.ts tests/unit/w2-processing.test.ts tests/unit/wire-canonical-helpers.test.ts tests/unit/engine/livestock-depth-e.test.ts tests/livestock-outage-gate.test.ts` | 99 pass / 4 fail — all four failures are outside this report's scope and untouched by these edits (see "Unrelated failures observed") |
+| `bunx biome check <10 touched source/test files>` | **pass** (format fixed; no lint errors, 12 pre-existing style warnings) |
+| `bun run types` | **not completed in this environment** — aborted after >18 min with no output under load average ~9–14; a narrowed `tsc -p` including only the feedlot test also hit the 300 s timeout (`exit 124`). The changed symbols were reviewed for type compatibility manually; re-run `bun run types` on an idle machine. |
+| `lat check` | 242 pre-existing repo errors; no new error from this change (`carcassLotCents` link resolves; the two `livestock-systems` hits pre-exist) |
+
+### Unrelated failures observed (not caused by this change)
+
+Running the broader livestock batches surfaced pre-existing failures in files
+this report does not govern:
+
+- `tests/unit/engine/agent-readiness-wave-g.test.ts` — `buy accepts mature/bred stock and derives cash from the ledger` expects `ageDays: null`, receives `300` (beef_cow_calf purchase-age behaviour, untouched here).
+- `tests/unit/engine/p0-livestock-integrity.test.ts` — `milk cold chain is state-derived` failure (dairy tank physics, untouched here).
+- `tests/unit/runner/livestock-flows-e.test.ts` — several actions rejected by the closed `manage_livestock` input schema (`priceCentsPerHead`, `dailyCapacityHead`) and the `genetics` handler requiring candidates; no file touched by this report removes those schema keys.
+- `IE-10/aquaculture tick seams` — timed out under load.
+
+None of these touch the feedlot paths changed by FL-01 … FL-09.
+
+### New regression coverage
+
+`tests/unit/entity-readiness/animals-feedlot-cattle.test.ts` now contains
+per-finding positive/negative cases:
+
+- FL-01 `beef_feedlot` alias resolves at buy time; unknown alias rejected with no ledger post.
+- FL-02 both carcass outlets settle the same per-head carcass basis (± rounding); a 400 kg feedlot pen is `NOT_READY` on both with no cash/head change.
+- FL-03 days-on-feed phase bands (starter/grower/finisher over 180 days), starter mid-finish pays 0.8, omitting the phase cannot bypass the night check.
+- FL-04 `get_livestock_guide` publishes both feedlot facilities (600/1000 head, CFO true/false) and THI forecast; `buy_livestock` `facilityId` schema names cattle facilities.
+- FL-05 unregistered stale pen reads `muddy` with gain 0.85; freshly cleaned pen reads `clean` with 1.0.
+- FL-06 `manage_livestock` description lists `call_vet` (with `issue_vet_script`) and `processor_delivery`; unknown action still `VALIDATION_ERROR`.
+- FL-07 feedlot delivery returns the derived beef grade; grade-less acceptance defaults to `standard`, never `A`.
+- FL-08 invariant passes matching head/individuals and throws a named `TypeError` when head exceeds living rows.
+- FL-09 registry re-export is the engine `callVetLivestock` symbol.
+
+The runtime probe gaps in "What remains unverified" above (fixed-seed
+365-day dispatcher replay, cash/NAV reconciliation) remain unrun; the targeted
+unit regressions now exercise the previously broken branches directly.

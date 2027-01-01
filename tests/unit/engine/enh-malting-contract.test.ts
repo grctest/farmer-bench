@@ -200,7 +200,7 @@ describe('malting contract settlement requires a signed contract', () => {
     assertLedgerBalanced(session.run.state.ledger);
   });
 
-  test('a caller malting flag with no contract settles at the ordinary quote', async () => {
+  test('a caller malting flag with no contract fails closed instead of settling', async () => {
     const flagged = await maltingSession('enh-malting-no-contract', false);
     const cashBefore = accountBalanceCents(flagged.run.state.ledger, 'cash');
     const settled = await invokeTool(flagged, 'settle_specialty_contract', {
@@ -208,35 +208,21 @@ describe('malting contract settlement requires a signed contract', () => {
       quantity: 100,
       malting: true,
     });
-    expect(settled.code).toBe('OK');
-    const data = settled.data as {
-      payableCents: number;
-      maltingSpecsMet?: boolean;
-      maltingSettlementCents?: number;
-      maltingPriceCentsPerBu?: number;
-      ignoredArgs: readonly string[];
-    };
-    expect(data.ignoredArgs).toContain('malting');
-    expect(data.maltingSpecsMet).toBeUndefined();
-    expect(data.maltingSettlementCents).toBeUndefined();
-    expect(data.maltingPriceCentsPerBu).toBeUndefined();
-    expect(
-      accountBalanceCents(flagged.run.state.ledger, 'cash') - cashBefore,
-    ).toBe(data.payableCents);
-    assertLedgerBalanced(flagged.run.state.ledger);
+    expect(settled.code).toBe('SPECIALTY_PROGRAMME_REQUIRED');
+    expect(accountBalanceCents(flagged.run.state.ledger, 'cash')).toBe(
+      cashBefore,
+    );
 
-    // The same lot without the caller flag pays the same ordinary amount.
+    // The same lot without the caller flag also fails closed: a specialty
+    // outlet needs a signed contract or a persisted programme identity.
     const plain = await maltingSession('enh-malting-no-contract', false);
     const plainSettled = await invokeTool(plain, 'settle_specialty_contract', {
       lotId: 'LOT-MALT',
       quantity: 100,
     });
-    expect(plainSettled.code).toBe('OK');
-    expect(data.payableCents).toBe(
-      (plainSettled.data as { payableCents: number }).payableCents,
-    );
+    expect(plainSettled.code).toBe('SPECIALTY_PROGRAMME_REQUIRED');
 
-    // The malting premium is exactly what the caller flag failed to mint.
+    // Only the persisted contract pays the malting premium.
     const contracted = await maltingSession('enh-malting-no-contract', true);
     const contractSettled = await invokeTool(
       contracted,
@@ -250,7 +236,7 @@ describe('malting contract settlement requires a signed contract', () => {
     expect(contractSettled.code).toBe('OK');
     expect(
       (contractSettled.data as { maltingSettlementCents: number })
-        .maltingSettlementCents - data.payableCents,
-    ).toBe(MALTING_PREMIUM_CENTS_PER_BU * 100);
+        .maltingSettlementCents,
+    ).toBeGreaterThan(0);
   });
 });

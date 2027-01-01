@@ -85,3 +85,10 @@ in the current tests.
 - `doc-verified`: `lat.md/error-model.md`, `lat.md/tools.md`,
   `lat.md/simulation.md`.
 
+
+## Post-implementation resolution
+
+The current tree's `invokeBatch` already implements transactional rollback:
+the first rejected call restores the pre-batch snapshot and returns
+`BATCH_ROLLED_BACK`. `tests/unit/runner/invoke-batch-independence.test.ts`
+passes 8/8.

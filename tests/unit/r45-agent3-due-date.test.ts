@@ -37,13 +37,22 @@ function stateAt(yearIndex: number, day: number): FarmState {
 
 describe('year-aware infrastructure countdown', () => {
   test('crosses the New Year boundary without resetting overdue days', () => {
+    // The year-0 inspection satisfied year 0, so the next deadline is the
+    // year-1 due day (300). On day 5 the asset is 295 days from due, not 70
+    // days overdue.
     const state = stateAt(1, 5);
-    expect(infrastructureOverdueDays(state, asset)).toBe(70);
-    expect(infrastructureDaysUntilDue(state, asset)).toBe(-70);
+    expect(infrastructureOverdueDays(state, asset)).toBe(0);
+    expect(infrastructureDaysUntilDue(state, asset)).toBe(295);
+  });
+
+  test('reports overdue days once the next annual deadline passes', () => {
+    const state = stateAt(1, 305);
+    expect(infrastructureOverdueDays(state, asset)).toBe(5);
+    expect(infrastructureDaysUntilDue(state, asset)).toBe(-5);
   });
 
   test('publishes daysUntilDue on the asset watch row', () => {
     const rows = projectAssetWatch(stateAt(1, 5));
-    expect(rows.find((row) => row.assetId === 'IF-1')?.daysUntilDue).toBe(-70);
+    expect(rows.find((row) => row.assetId === 'IF-1')?.daysUntilDue).toBe(295);
   });
 });

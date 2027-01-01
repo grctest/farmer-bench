@@ -5,8 +5,8 @@ import {
   channelPremiumPct,
   directDeliveryOutcome,
 } from '../../src/farmbench/engine/direct-channels.ts';
-import { createActiveSubscription } from '../../src/farmbench/engine/info-subscriptions.ts';
 import { infoDate } from '../../src/farmbench/engine/info-state.ts';
+import { createActiveSubscription } from '../../src/farmbench/engine/info-subscriptions.ts';
 import { SPECIES_HEAT_RECOVERY_SHARE } from '../../src/farmbench/engine/livestock-ration.ts';
 import { marketPriceUnit } from '../../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
@@ -75,7 +75,9 @@ describe('f52r-6 no soil/cycle quote when a parcel has no purchase price', () =>
     if (entry === undefined) throw new Error('get_land_auctions missing');
     const result = entry.tool.invoke(state, {}, context);
     const data = result.data as {
-      landAuctions?: { lots?: { id: string; engineReserveCentsPerAcre?: number }[] };
+      landAuctions?: {
+        lots?: { id: string; engineReserveCentsPerAcre?: number }[];
+      };
     };
     const lot = data?.landAuctions?.lots?.find(
       (candidate) => candidate.id === 'auction_home_place_rent',
@@ -116,7 +118,10 @@ describe('pw-m3 subscribe can cancel coverage with no refund', () => {
     expect(result.state.finance.cashCents).toBe(withSub.finance.cashCents);
     const records =
       result.state.extendedSystems?.infoNetwork?.subscriptionRecords ?? [];
-    expect(records[0]?.expiresYearIndex).toBe(current.yearIndex);
-    expect(records[0]?.expiresDay).toBe(current.day);
+    // Cancellation ends coverage the same day without shortening the
+    // purchased term; the record stays as the audit of the prepaid term.
+    expect(records[0]?.cancelledAt).toEqual(current);
+    expect(records[0]?.expiresYearIndex).toBe(record.expiresYearIndex);
+    expect(records[0]?.expiresDay).toBe(record.expiresDay);
   });
 });

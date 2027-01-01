@@ -45,3 +45,20 @@ Every finding needs a positive and a negative scenario in the source test suite 
 
 - No source, tests, catalogs, configuration or `lat.md/` files were modified.
 - The scenario harness was not executed; all statements in this report are `source-verified`.
+
+## Implementation status (2026-12-30)
+
+All four open findings are implemented and verified by focused regression tests.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F15-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` — new `retireLivestockEnterprise(state, retiredHerdIds)` helper; `retire_enterprise` livestock branch | `bun test tests/unit/agent-readiness-v6-adaptive-strategy.test.ts` → "F15-02 livestock retirement settles herd-linked state" passes (6 pass, 0 fail) | `retire_enterprise target=livestock` now cancels non-terminal `herd_work` orders, closes open herd-work sessions, removes herd-bound `automation.rules`, marks active `genetics.records` as `culled`, and returns `retiredHerdIds`, `cancelledWorkOrderIds`, `closedSessionIds`, `removedAutomationRuleIds`, `culledGeneticsRecordIds` in `data` |
+| F15-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/labor.ts` — `fire_worker` handler; imports `MAX_TASK_MESSAGES` | Same test file → "F15-04 fire_worker refuses live work orders" (both positive and negative scenarios) pass | Firing a worker bound to non-terminal work orders now returns `PRECONDITION_FAILED` with `workOrderIds`, `reason`, `enablingTool: 'cancel_work_order'` and `enablingTools` while leaving state unchanged; successful firing closes open `taskAssignments` (`status: failed`, `attendance: no_show`, blocker `worker_terminated`) and returns `closedTaskIds` |
+| F15-05 | Low | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` — `set_resume_conditions` description and handler | Same test file → "F15-05 set_resume_conditions paused-order gate" passes; `tests/unit/agent-readiness-wave-h.test.ts` and `tests/unit/engine/p2-capacity-night-controls.test.ts` updated to the paused-only contract | `set_resume_conditions` now rejects non-paused orders with `VALIDATION_ERROR` / `reason: 'order is not paused'`; description lists the complete closed key set including `smoke_index_max` and `lightning_clear` |
+| F15-06 | Low | Implemented and verified | `src/farmbench/engine/run-config.ts` — `openingScenarioId` added to `RunConfigSelection` and `RunConfigState`; `resolveRunConfig` records it. `src/farmbench/engine/facade.ts` — `createRun` passes it through and builds state with `buildOpeningState(catalog, config.openingScenarioId ?? CANONICAL_OPENING_ID)` | Same test file → "F15-06 opening scenario selection through createRun" (selection + determinism + unknown-id rejection) passes | The public run surface can now select any listed opening scenario; `standard` remains the default and produces the canonical opening unchanged; unknown ids reject with `RangeError: unknown opening scenario: ...` |
+
+Stale tests updated (not deleted):
+
+- `tests/unit/agent-readiness-wave-h.test.ts`: asserts the queued/proposed order is rejected and stages a paused order before storing gates.
+- `tests/unit/engine/p2-capacity-night-controls.test.ts`: constructs the paused order with `resumeConditions` directly instead of setting gates on a proposed order.
+

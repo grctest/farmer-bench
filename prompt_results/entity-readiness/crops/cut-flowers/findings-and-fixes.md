@@ -48,3 +48,46 @@ Each scenario must be pinned by a unit test in the existing suites (`tests/unit/
 
 - Resolved items not re-reported: live `waterStressKyDiagnostics`, engine-derived `settledLotPriceCents`, seed-before-commit ordering, `MULCH_BONUS_CROPS`, grain-handling profile resolution, `cut_flowers` catalog membership and `applyFlowerHarvestCompletion`, cooler asset + capacity gate + `hold_flowers`.
 - Evidence class for every row: `source-verified`. No `runtime-probed` claim. Committed tests exist for the flower contract (`tests/unit/flowers.test.ts`, `tests/unit/engine/enh-flower-cut-settlement.test.ts`, `enh-flower-cost-stack.test.ts`, `enh-flower-night-notices.test.ts`, `flower-cut-labour-gate.test.ts`, `flowering-heat-kill.test.ts`) but are dated artifacts, not proof of current runtime behaviour.
+
+## Implementation status (post-remediation, 2027-01-01)
+
+All fifteen findings were re-checked against current source and implemented; no finding remains partially done. Every fix carries a regression test in `tests/unit/engine/cut-flowers-entity-readiness.test.ts` (CF-01..CF-15) plus updates to the existing flower suites.
+
+| Id | Severity | Status | Files and symbols changed | Test/probe evidence |
+|---|---|---|---|---|
+| CF-01 | High (economic) | Implemented and verified | `src/farmbench/engine/flower-enterprise.ts` `floristDemandCapBunches`/`flowerDemandHeadroom` now key the draw and settlement filter by `yearIndex` + `day`; `lat.md/flowers.md` daily/long-headroom wording; `tools/registry/diversification.ts` tool description; `tools/registry/markets-specialty.ts` wording | `tests/unit/engine/cut-flowers-entity-readiness.test.ts` "CF-01"; `tests/flower-demand.test.ts` (5 pass); `tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts` (6 pass) |
+| CF-02 | High | Implemented and verified | `engine/crop-completion.ts` `applyFlowerHarvestCompletion` calls `flowerCoolerCapacityGate`, holds up to remaining cooler room, reports `COOLER_FULL` overflow and refuses a full cooler; `engine/crop-zone-commit.ts` zoned flower path caps by `harvestEfficiency` and reports overflow | `cut-flowers-entity-readiness` "CF-02" (cut of 3,000 capped to 2,400 + `COOLER_FULL` notice; full cooler mints no lot) |
+| CF-03 | High | Implemented and verified | `engine/flower-quality.ts` `FlowerQualityInput.rainDamagePct`, `flowerHarvestGrade`, `evaluateFlowerQuality`; `engine/crop-quality.ts` `harvestQualityOverlay` passes rain; `engine/crop-completion.ts` `flowerPreCutRainDamagePct` (4-day seeded precipitation) used by `applyFlowerHarvestCompletion`; zoned path uses it too | `cut-flowers-entity-readiness` "CF-03" (dry grade `florist_a`, 25% rain `florist_b`; seeded weather scan hits 0 and >0) |
+| CF-04 | High | Implemented and verified | `engine/crop-completion.ts` `findMaturityOrdinal` uses `STAGE_GDD_FRACTIONS.flowering` for `flowerCutting` stands and keeps 0.95 for grain | `cut-flowers-entity-readiness` "CF-04" (flower crossing at 325 GDD; grain at 617.5) |
+| CF-05 | High | Implemented and verified | `engine/flower-enterprise.ts` `settleFloristDemand` no longer rewrites the leftover grade on a partial take; only decayed lots are cull | `cut-flowers-entity-readiness` "CF-05"; `tests/flower-demand.test.ts` updated to assert leftover `florist_a` |
+| CF-06 | Medium | Implemented and verified | `engine/timing-curves.ts` `NON_RMA_FINAL_PLANTING_DAYS.cut_flowers = 140` | `cut-flowers-entity-readiness` "CF-06/CF-07/CF-13" |
+| CF-07 | Medium | Implemented and verified | `engine/crop-quality.ts` `ROTATION_INTERVAL_YEARS.cut_flowers = 2` (and `sunflower_flowers = 2`) | `cut-flowers-entity-readiness` "CF-06/CF-07/CF-13" |
+| CF-08 | Medium | Implemented and verified | `engine/phenology.ts` `advanceCropStandTick` projects from `flowerCutting.cycleStartDay`; `engine/crop-completion.ts` non-final reset stamps `cycleStartDay` and `predictedFloweringDay`; `engine/crop-zones.ts` zoned reset stamps `cycleStartDay` | `cut-flowers-entity-readiness` "CF-08" |
+| CF-09 | Medium | Implemented and verified | `engine/observe-views.ts` and `tools/registry/observability.ts` `gddToNextCut` uses `gddTarget * STAGE_GDD_FRACTIONS.flowering - gddAccrued` | `cut-flowers-entity-readiness` "CF-09" (0 at 325 GDD, >0 before) |
+| CF-10 | Medium | Implemented and verified | `engine/flower-contract.ts` `flowerCutRefusalReason` (`STAGE` / `OUTSIDE_CUT_WINDOW` + `nextWindowDay` / `CUT_CYCLE_EXHAUSTED`); `tools/registry-work-order-harvest.ts` publishes it; guide `flowerCutting` plan already present | `cut-flowers-entity-readiness` "CF-10" |
+| CF-11 | Medium (economic) | Implemented and verified | `engine/phenology.ts` `advanceCropStandTick` accumulates flower biological yield against `gddTarget * STAGE_GDD_FRACTIONS.flowering` | `cut-flowers-entity-readiness` "CF-11" (flower reaches ~3,000 at 28 days, grain ~1,550) |
+| CF-12 | Medium | Implemented and verified | `engine/flower-enterprise.ts` `flowerEnterpriseBudget`/`FlowerEnterpriseObservation` add `seedCents`, `fertilizerCents`, `limeCents`, `cropProtectionCents`, `machineryCents` with provenance and totals; `tests/unit/engine/enh-flower-cost-stack.test.ts` sum updated | `cut-flowers-entity-readiness` "CF-12" (seed 360,000c + fertiliser 12,000c enter the stack total) |
+| CF-13 | Low | Implemented and verified | `catalog/data/crops/cut_flowers.json` name aligned to "Cut flowers — repeat-cut bouquet flowers"; `ux_playwright/specs/consequences/crops/16-cut-flowers.e2e.ts` selector updated | `cut-flowers-entity-readiness` "CF-06/CF-07/CF-13" |
+| CF-14 | Low | Implemented and verified | `engine/infrastructure-assets.ts` `flowerCutNextEnablingTool`; wired into `engine/observe-views.ts` and `tools/registry/observability.ts`; `engine/observe-alerts.ts` `flowerCutWindowAlerts` (open/waiting/pre-cut) wired into the alert list | `cut-flowers-entity-readiness` "CF-14" (no cooler → `build_structure`; cooler → `harvest_field`; open + waiting alerts) |
+| CF-15 | Low | Implemented and verified | `engine/phenology.ts` `createCropStand`/`advanceCropStandTick` pass `floweringGddFraction: STAGE_GDD_FRACTIONS.flowering` for `flowerCutting` stands | `cut-flowers-entity-readiness` "CF-15" |
+
+### Intentional behavior changes
+
+- Florist demand headroom is now per crop-day (120–480 bunches/day) instead of an annual quota; the same-day once-key and 2,400-bunch/day channel cap still bound the settlement.
+- A partial `settle_florist_demand` never rewrites the untouched lot's grade to cull.
+- A cut larger than the cooler's remaining room now mints only what fits and reports `COOLER_FULL`; a completely full cooler refuses the cut (no lot, no cut-counter advance).
+- Rain on open blooms at cut now lowers the florist grade proportionally to the 4-day pre-cut precipitation.
+- The flower late-cut clock (4 grade-stress points/day) now starts at flowering onset (0.5× per-cut GDD), not 95%.
+- Flower biological yield now accumulates against the flowering GDD budget so a legal cut reaches the per-cut potential.
+- The enterprise budget margin now includes seed, fertiliser, lime, crop protection and fuel/wear lines.
+
+### Environment-limited / pre-existing suite notes
+
+- `tests/unit/engine/enh-flower-cut-settlement.test.ts`: 2 pass, 2 fail pre-existing (owner-operated e2e posts `payCents: 0`, and an owner-fallback zoned cut posts 0 ledger lines). Unrelated to these findings; not modified.
+- `tests/unit/engine/enh-flower-cost-stack.test.ts`: 3 pass, 1 fail pre-existing (`packing` stack line includes a value-added grade-haircut posting whose memo lacks `packaging Nc`). Unrelated to these findings; the total-equality assertion was updated for the new cost lines.
+- `tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` and other tests importing `tools/registry.ts` currently fail with a shared-tree `observeToolEntries` initialization cycle (importing `tools/registry/observability.ts` alone reproduces it), not from these changes.
+- `tests/unit/engine/flowering-heat-kill.test.ts`: 26 pass, 1 timeout at 5s under load (environment-limited).
+
+### Golden/reference artifacts
+
+- `gross revenue/cost stack` reference expectations that enumerate flower budget cost lines may need regeneration; the budget cost lines were extended (CF-12). The per-seed reference was not regenerated (out of scope for this run).

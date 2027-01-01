@@ -54,3 +54,7 @@ Baseline (declared, not executed): seed 1 · `realism_v1` · `standard` opening 
 hard gate cannot be engaged through the public schema (R-01); zone history is
 hidden (R-03). No runtime claim.
 
+
+---
+
+**Post-remediation status (2026-12-31):** findings in this stage were implemented and verified; see the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md). The audit trace above is preserved as the pre-remediation snapshot.

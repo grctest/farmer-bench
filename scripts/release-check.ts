@@ -2,6 +2,12 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
+  COVERAGE_CONTRACT_FINGERPRINT,
+  coverageContractFingerprint,
+} from '../src/farmbench/validity/coverage-pin.ts';
+import { EXPLOIT_BOT_IDS } from '../src/farmbench/validity/exploits.ts';
+import { REQUIRED_METAMORPHIC_IDS } from '../src/farmbench/validity/metamorphic.ts';
+import {
   ENGINE_VERSION,
   SCHEMA_VERSION,
   VERSION,
@@ -74,6 +80,21 @@ export async function runReleaseCheck(
         'release-manifest.json lastSuccessfulRelease must pin version, engineVersion, and a git revision',
       );
     }
+  }
+  const coveragePin = asRecord(manifest['coverageContract']);
+  if (
+    coveragePin['exploitBots'] !== EXPLOIT_BOT_IDS.length ||
+    coveragePin['metamorphicRelations'] !== REQUIRED_METAMORPHIC_IDS.length ||
+    coveragePin['fingerprint'] !== COVERAGE_CONTRACT_FINGERPRINT ||
+    coveragePin['fingerprint'] !==
+      coverageContractFingerprint({
+        exploitBots: EXPLOIT_BOT_IDS,
+        metamorphicRelations: REQUIRED_METAMORPHIC_IDS,
+      })
+  ) {
+    failures.push(
+      'release-manifest.json coverageContract must pin the live exploit-bot and metamorphic relation contract',
+    );
   }
   const scripts = asRecord(packageJson['scripts']);
   for (const script of REQUIRED_SCRIPTS) {

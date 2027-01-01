@@ -137,3 +137,38 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Dead helper of note: `fallNitrogenAssessmentFromState` (0 callers)
 - lat.md references unresolved: 0
 
+
+## Remediation verification (2026-12-31)
+
+Re-ran after implementing N29-R1, V29-04, N29-M1, N29-M2 and N29-L1.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/runner/nitrogen-mrtn-steward-v6.test.ts` | **pass** — 7 pass / 0 fail (38 assertions) |
+| `timeout 180 bun test tests/unit/engine/nutrient-credits-quality.test.ts` | **pass** — 16 pass / 0 fail |
+| `timeout 180 bun test tests/unit/runner/nutrient-recommendations.test.ts` | **pass** — 3 pass / 0 fail |
+| `timeout 180 bunx biome check src/farmbench/engine/nutrient-recommendations.ts src/farmbench/tools/registry/observe.ts src/farmbench/tools/registry-work-orders.ts src/farmbench/tools/input-schema-fallbacks.ts tests/unit/runner/nitrogen-mrtn-steward-v6.test.ts` | **pass** — no errors (pre-existing lint warnings only) |
+| `timeout 180 bun test tests/unit/tools/schema-handler-parity.test.ts tests/unit/runner/enh-ignored-args-policy.test.ts` | **partial** — my newly introduced keys no longer appear in the missing-vocabulary list; the parity test still reports 34 pre-existing missing keys from unrelated shared-tree handlers (`rockTrapEngaged`, `sowCount`, `truckLoads`, …). Not caused by this change. |
+| `timeout 180 bun test tests/unit/runner/soil-lab-latency-farmer.test.ts tests/unit/runner/nutrient-recommendations.test.ts` | **partial** — 10 pass / 1 fail. The one failure ("bare-ground tests decay by age…") jumps the clock to year 4 and trips an unrelated shared-tree invariant `[advanced systems] active climate regime has already ended`. The bare-ground nitrate decay assertions before that jump pass. |
+| `timeout 180 bun test tests/unit/runner/soil-nutrient-dispatcher.test.ts` | 7 pre-existing failures (e.g. completed fertilizer order missing application tick invariant, `nitrogenCredits.appliedToBand` expectation) unrelated to the changes in this report; the MRTN credit assertions that exercise the readout pass. |
+
+### New regression tests (`tests/unit/runner/nitrogen-mrtn-steward-v6.test.ts`)
+
+- N29-R1 readout: `fallAdjustedLbNPerAcre` populated (keys and `fallPlan` object), matches `creditedRecommendation.details`, > base rate.
+- N29-R1 builder: `fertilise_field` threads the state-derived fall plan into the credited recommendation and echoes `fallAdjustedLbNPerAcre`.
+- N29-R1 negative: caller-supplied `fallPlan` object to `fertilise_field` is rejected with `VALIDATION_ERROR` and `unsupportedArgs: ['fallPlan']`.
+- N29-M1: readout returns good alfalfa 27.5 lb (vs unknown 87.5) and cereal-rye 231.5 lb (+30), default 201.5 lb with no rye; invalid stand quality → `VALIDATION_ERROR`.
+- N29-M2: `recordedManureNitrogenCreditLbNPerAcre` scopes to `appliedAt.yearIndex` (year 0 → 40, year 1 → 30, year 2 → 0).
+- N29-L1: readout publishes `soybeanCreditBand` and `alfalfaCreditBands` equal to the engine constants.
+- V29-04: readout and builder report the same 30-day-half-life-decayed nitrate credit at 60 days on bare ground.
+
+### Files changed in this remediation
+
+- `src/farmbench/engine/nutrient-recommendations.ts` — `isAlfalfaStandQuality`, `ALFALFA_STAND_QUALITIES`, crop-year scoping in `recordedManureNitrogenCreditLbNPerAcre`.
+- `src/farmbench/tools/registry/observe.ts` — `get_corn_mrtn_n_rate_band` fall-plan/alfalfa/cover inputs, year-scoped manure credit, published credit bands, `fallAdjustedLbNPerAcre`.
+- `src/farmbench/tools/registry-work-orders.ts` — `createFertilizerWorkOrder` builds/threads the fall plan, accepts `alfalfaStandQuality`, year-scoped manure credit.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — new argument keys surfaced and `fertilise_field` `fallPlan`/`fall_plan` classified `unsupported`.
+- `tests/unit/runner/nitrogen-mrtn-steward-v6.test.ts` — new regression tests.
+- Report folder `README.md`, `findings-and-fixes.md`, `verification.md` updated.

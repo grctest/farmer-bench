@@ -258,6 +258,7 @@ export interface SoilCeilingState {
  * barleyProteinPctFromNitrogen, and `proteinPct` is derived from their sum.
  */
 export interface ProteinInputState {
+  readonly yearIndex?: number;
   readonly nitrogenRateLbAc?: number;
   readonly nitrogenTiming?: GrowthStageAtApplication;
   readonly soilNSupplyLbAc?: number;
@@ -334,6 +335,12 @@ export interface ParasiteProgrammeState {
   readonly housingCheckDay?: number;
 }
 
+/** Baler bale size/density setting persisted on the baler configure seam. */
+export interface BaleSettingsState {
+  readonly size?: 'round' | 'square';
+  readonly densityKgPerM3?: number;
+}
+
 /** Machine configure/attach reservation: plates, headers, ballast, tyres. */
 export interface MachineConfigureState {
   readonly attachmentId?: string;
@@ -346,6 +353,14 @@ export interface MachineConfigureState {
   readonly trafficLaneId?: string;
   readonly downForcePsi?: number;
   readonly tenderCleanoutVerified?: boolean;
+  /**
+   * Baler bale size/density settings. Purpose: a configured bale setting must
+   * persist on the machine and stamp the bale lot with the chosen density, so
+   * bale weight is a real planning decision rather than a single quality flag.
+   * Owner: `configure_machine`; read by `baleForage` at settlement. An absent
+   * setting leaves the legacy bale maths unchanged.
+   */
+  readonly baleSettings?: BaleSettingsState;
   /**
    * Factory options physically fitted to the unit. Purpose: seeding quality
    * must follow the installed precision meter rather than a caller label.
@@ -418,7 +433,7 @@ export interface WorkerSeamState {
   readonly autoVerify?: boolean;
   /** Production specialty earned by training; gates skill-sensitive care. */
   readonly specialty?: string | undefined;
-  /** Delegated spending authority per job; absent means no limit. */
+  /** Delegated spending authority per job; absent means no delegate authority. */
   readonly spendLimitCents?: number | undefined;
   /** Count of paid certification exam attempts. */
   readonly certAttempts?: number | undefined;
@@ -497,6 +512,13 @@ export interface TaskAssignmentState {
   readonly refusalReason?: string;
   readonly workOrderId?: string;
   readonly ownerAudited?: boolean;
+  /**
+   * Critical chore pay held pending review. Purpose: a critical ticket is
+   * assigned on one day and can only fail closed on a later Night, so its pay
+   * must not settle as ordinary accrual before review exists. Released by
+   * `verifyTask` on `ok`, escrowed to `withheldPayCents` on fail-closed Night.
+   */
+  readonly pendingReviewPayCents?: number;
 }
 
 /** Instruction audit link: wording -> outcome, traceable without free-text parsing. */
@@ -536,6 +558,8 @@ export interface MachineAuctionListingState {
   readonly listedDay: number;
   readonly realisedPriceCents?: number;
   readonly relistCostCents?: number;
+  /** Number of times this listing has been relisted (fresh hammer draw). */
+  readonly relistCount?: number;
 }
 
 /** One named ration spec . Imbalance curves stay in livestock. */

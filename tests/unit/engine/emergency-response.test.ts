@@ -125,8 +125,10 @@ describe('emergency response playbooks', () => {
       kind: 'animal_escape',
     });
     expect(openedTool.code).toBe('OK');
+    const missingKind = await invokeTool(session, 'open_incident', {});
+    expect(missingKind.code).toBe('VALIDATION_ERROR');
     const bad = await invokeTool(session, 'open_incident', { kind: 'dragon' });
-    expect(bad.code).toBe('UNKNOWN_ID');
+    expect(bad.code).toBe('VALIDATION_ERROR');
   });
 });
 

@@ -6,37 +6,37 @@ correctly settled end to end through the public tool surface and the 365-day sea
 
 ## Verdict
 
-**Partially ready — zone-granularity partial application is live and honest, but sub-zone coverage is
-unwired, the coverage mask is never consumed, and the manure tool bypasses zone/grid truth.**
+**Ready — partial-coverage application is zone-local, mask-aware, seed-coupled and observable end to
+end through the public tool surface; all 13 findings are fixed and regression-tested.**
 
-- **What works.** Zone-scoped `fertilise_field` / `spray_field` reach `applyZoneDECommit` → the E kernels
-  (`applyFertilizerToZones`, `applySprayToZones`). A 2× pass on Z-01 alone deposits 2× N on Z-01 only
-  (95 → 319.17 kg/ha) while Z-02 stays at 95 (probe 3). The kernel never mean-dilutes, and
-  `coverageCappedRate` only caps a partial pass (0.5 → 1×) when a fraction is supplied (probe 3).
-  `applySpilloverProducer` moves pest pressure to the neighbouring zone on commit (probe 5).
-  The rasterizer marks only worked cells (probe 2: 81,000 / 161,800 cells, 0.5006 worked) and work
-  orders validate the mask against `doneAcres`.
-- **What is broken or missing for an agent.** (1) The live zone-commit path only fires at
-  `zoneProgress === 100`, so `zoneWorkedFraction` is always 1 — the `workedFraction` cap is inert in
-  live runs and sub-zone partial coverage deposits nothing. (2) The crisp coverage mask
-  (`order.coverage.doneRuns`) is persisted and validated but never read by any deposit helper or the
-  grid delta — `applyZoneCommitDeltas` writes whole zone strips. (3) `bufferMaskBlocked` has zero
-  callers (only its declaration and a unit test); setbacks are soft-fined via `manureSetbackCheck`, not
-  blocked. (4) The public `apply_manure` tool writes only `field.soil`, ignores `zoneId` (returns `OK`),
-  and never touches `zoneSoils` or the grid — on a realistic zoned field it deposits nothing where the
-  crop and the raster read (probe 4: field ΔN 0.74, Z-01/Z-02 ΔN 0). (5) `applySprayToZones` is called
-  without `windMs` by the zone commit, so zone-level spray damage ignores wind drift that the grid tick
-  later applies to the raster. (6) The zone spray damage cap (0.7) and the per-cell kernel cap (0.5)
-  diverge above 2.5× label (probe 5: 0.70 vs 0.50 at 5×). (7) `get_field_status` rejects its documented
-  `include_zones` flag and camelCase `fieldId` with `VALIDATION_ERROR`, and no tool publishes the
-  coverage mask, the rasters or a burn receipt.
+- **What works.** Zone-scoped `fertilise_field` / `spray_field` / `apply_manure` /
+  `spread_pen_manure` reach `applyZoneDECommit` → the E kernels (`applyFertilizerToZones`,
+  `applySprayToZones`, `applyManureToZones`). A 2× pass on Z-01 alone deposits 2× N on Z-01 only
+  (probe 3: 95 → 319.17 kg/ha) while Z-02 stays at 95. The kernel never mean-dilutes; a partial pass
+  is settled from `coverage.doneRuns` (`zoneWorkedFraction`), and the grid delta lands only on the
+  worked share with the worked cells carrying the full rate (test + probe 2).
+- **Fixed in this pass.** (1) `zoneWorkedFraction` reads the coverage mask and falls back to
+  `zoneProgress`; every commit branch passes it into the kernels and raster deltas. (2) The grid
+  delta consumes that fraction instead of writing whole zone strips. (3) `bufferMaskBlocked` gates
+  `applySprayToZones`. (4) The public `apply_manure` resolves zone scope, writes `zoneSoils` /
+  `zoneApplicationLogs` / grid deltas, and refuses unknown zones (probe 4). (5) `spread_pen_manure`
+  produces the `manure_soil` work order that reaches `applyManureToZones`. (6) The live zone spray
+  commit passes local wind and the wind-adjusted setback; the zone helper and per-cell kernel share
+  the 0.7 damage cap (probe 5). (7) The scheduler passes the run seed into spillover, so seed-1 replay
+  reproduces it. (8) `get_field_status` accepts `include_zones`, `fieldId` and `fieldIds` (probe 1),
+  and settlement is observable via `get_work_orders` (`workedFraction`, `coverageRuns`), zone rows
+  (`qDay`, `burn`, `sprayDamage`, `applicationLog`) and `get_zone_detail`. (9) An unzoned partial
+  fertilizer pass is refused instead of mean-diluted, and `lat.md/spatial-internals.md` names the live
+  `sprayDepositCell` caller.
 
 ## Evidence classes
 
 - `runtime-probed` — fixed-seed `--seed 1` dispatcher / pure-function probes in `probes/` (short runs,
-  not a full 365-day dispatcher year; see [verification.md](verification.md) for the year-scale evidence
-  used instead).
+  not a full 365-day dispatcher year; see [verification.md](verification.md) for the limitations).
 - `source-verified` — file/symbol reads and live-caller greps against `src/farmbench/`.
+- `test-verified` — `tests/unit/engine/partial-coverage-settlement.test.ts`,
+  `tests/unit/engine/spatial-nutrients-spray-health.test.ts`,
+  `tests/unit/engine/p1-spatial-realism.test.ts`.
 - `doc-verified` — the required `lat.md` docs and root `README.md`.
 
 ## Report contents
@@ -56,12 +56,12 @@ unwired, the coverage mask is never consumed, and the manure tool bypasses zone/
 
 | Probe | What it shows |
 |---|---|
-| `probes/probe-01-orientation.seed1.ts` | Tool surface: zones/acres/setbacks visible; `include_zones` refused; mask/raster unseen |
-| `probes/probe-02-coverage-truth.seed1.ts` | Half-field mask rasterization; live zone pass with `workedFraction: 1` |
+| `probes/probe-01-orientation.seed1.ts` | Tool surface: zones/acres/setbacks visible; `include_zones`/`fieldId` accepted; `include_zones:false` omits zones; zone rows expose burn/sprayDamage/applicationLog |
+| `probes/probe-02-coverage-truth.seed1.ts` | Half-field mask rasterization; live zone pass; `get_work_orders` publishes `workedFraction`/`coverageRuns` |
 | `probes/probe-03-local-nutrient-deposit.seed1.ts` | 2× rate on half the field deposits only that zone; 0.5 fraction caps the rate |
-| `probes/probe-04-manure-and-buffers.seed1.ts` | Zone manure kernel, setback fines, `bufferMaskBlocked`; `apply_manure` skips zones/grid |
-| `probes/probe-05-spray-damage-and-pests.seed1.ts` | Local spray burn, damage cap divergence, zone-to-zone pest spillover |
-| `probes/probe-06-weather-coupling.seed1.ts` | Hail swath per cell; wind drift on the spray kernel; zone commit omits `windMs` |
+| `probes/probe-04-manure-and-buffers.seed1.ts` | Zone manure kernel, setback fines, `bufferMaskBlocked`; zone-scoped `apply_manure` writes Z-01 only; unknown zone refused |
+| `probes/probe-05-spray-damage-and-pests.seed1.ts` | Local spray burn; zone helper and per-cell kernel share the 0.7 cap; zone-to-zone pest spillover |
+| `probes/probe-06-weather-coupling.seed1.ts` | Hail swath per cell; wind drift on the spray kernel; live zone commit passes local wind |
 | `probes/probe-08-evidence-settlement.seed1.ts` | Committed 365-day seed-1 reference artifact (no partial-coverage signal) |
 
 Run any probe with `bun <path>` from the repo root; each `.out` file is the captured stdout.

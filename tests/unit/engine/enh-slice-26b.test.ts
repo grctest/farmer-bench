@@ -288,7 +288,8 @@ describe('NEW-01 (07): delivery-miss penalty has one published rate', () => {
       },
     };
     expect(
-      getBuyerStanding(missed, COUNTERPARTY.elevator).deliveryMissPenaltyCents,
-    ).toBe(100 * DELIVERY_MISS_PENALTY_CENTS_PER_BU);
+      'deliveryMissPenaltyCents' in
+        getBuyerStanding(missed, COUNTERPARTY.elevator),
+    ).toBe(false);
   });
 });

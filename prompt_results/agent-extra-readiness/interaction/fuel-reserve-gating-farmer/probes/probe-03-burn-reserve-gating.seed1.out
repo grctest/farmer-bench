@@ -8,7 +8,9 @@
       "machineId": "row_crop_tractor_150",
       "fuelTankL": 0,
       "reserveL": 5,
-      "enablingTool": "refuel"
+      "enablingTool": "refuel",
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
     },
     "refuelCode": "OK",
     "refuelData": {
@@ -37,7 +39,9 @@
       "machineId": "row_crop_tractor_150",
       "requiredL": 15.54,
       "usableL": 1,
-      "enablingTool": "refuel"
+      "enablingTool": "refuel",
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
     }
   },
   "midOrderDry": {
@@ -57,25 +61,33 @@
       "code": "OK",
       "data": {
         "workOrderId": "WO-001",
-        "allowed": true,
-        "action": "resume",
+        "allowed": false,
+        "action": "hold",
+        "decisionCode": "FUEL_EMPTY",
+        "reason": "machine row_crop_tractor_150 is at the 5 L fuel reserve; refuel before resuming",
+        "enablingTool": "refuel",
+        "machineId": "row_crop_tractor_150",
+        "fuelTankL": 5,
+        "usableL": 0,
+        "requiredL": 15.54,
+        "reserveL": 5,
         "sunkCostCents": 0,
         "autoCancelPausedDays": 21
       }
     },
     "reActivateCode": "FUEL_EMPTY",
     "reActivateData": {
-      "operation": "till",
-      "machineId": "row_crop_tractor_150",
-      "fuelTankL": 5,
-      "reserveL": 5,
-      "enablingTool": "refuel"
+      "workOrderId": "WO-001",
+      "action": "hold",
+      "reason": "machine row_crop_tractor_150 is at the 5 L fuel reserve; refuel before resuming",
+      "cashBeforeCents": 9999500,
+      "cashAfterCents": 9999500
     },
-    "resumeWorkOrderCode": "OK",
-    "statusAfterResumeWorkOrder": "active",
+    "resumeWorkOrderCode": "FUEL_EMPTY",
+    "statusAfterResumeWorkOrder": "paused_operator",
     "endPhaseAfterResumeCode": "OK",
     "statusAfterResumeTick": "paused_operator",
-    "pausedReasonAfterResumeTick": "FUEL_EMPTY"
+    "pausedReasonAfterResumeTick": "machine refuel — tank dry"
   },
   "burnMeasurement": {
     "activateCode": "OK",

@@ -11,7 +11,9 @@ import {
   unharvestedHistoryMarkers,
   withUnharvestedCarryoverMarker,
 } from '../field-history.ts';
-import { postLedgerEntry } from '../ledger.ts';
+import { reverseSeedSettlementForWorkOrder } from '../input-market.ts';
+import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
+import { FUEL_TANK_RESERVE_L } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import { restoreTransplantBatchAfterAbandonedPlanting } from '../transplants.ts';
 import type { WorkOrderState } from './work-orders.ts';
@@ -19,6 +21,8 @@ import {
   absoluteDueDay,
   cancelWorkOrder,
   isOverdue,
+  queueWaitTicks,
+  STARVATION_WAIT_TICKS,
   sortWorkOrders,
 } from './work-orders.ts';
 
@@ -105,6 +109,14 @@ export function plowObligationResumeDecision(
 
 /** Days a machine stays committed to a paused order before it goes stale. */
 export const MACHINE_HOLD_DAYS = 5;
+
+/**
+ * Published cash settlement for an order that auto-cancels after it was
+ * paused or left overdue. Purpose: a stale pause is not free — the farm
+ * books the cancellation to `losses` and credits `cash`, so the exploit
+ * expectation matches a real ledger posting rather than a hard-coded number.
+ */
+export const RESUME_CANCELLATION_FEE_CENTS = 5_000;
 
 /** Hard cap: an order paused at or beyond this age is auto-cancelled. */
 export const AUTO_CANCEL_PAUSED_DAYS = 21;
@@ -381,7 +393,10 @@ export function isPausableCancelKind(kind: PausableCancelKind): boolean {
  *
  * With `currentYearIndex` supplied the age crosses year boundaries using
  * absolute run days. The two-argument form keeps the legacy same-crop-year
- * subtraction for callers/tests that do not know the current year.
+ * subtraction for callers/tests that do not know the current year. An order
+ * persisted without `pausedYearIndex` belongs to the pre-year-index crop-year
+ * 0 coordinate, so it ages from absolute day `pausedDay` instead of restarting
+ * the TTL at the boundary.
  */
 export function pausedDays(
   order: WorkOrderState,
@@ -391,16 +406,14 @@ export function pausedDays(
   if (!Number.isSafeInteger(currentDay) || currentDay < 0) {
     throw new RangeError('current day must be a non-negative safe integer');
   }
-  // Legacy/restored orders may carry an absent year index with a set day;
-  // treat it like the two-argument same-crop-year form instead of yielding NaN.
   if (order.pausedDay == null) return 0;
-  if (order.pausedYearIndex == null || currentYearIndex === undefined) {
+  if (currentYearIndex === undefined) {
     return Math.max(0, currentDay - order.pausedDay);
   }
   return Math.max(
     0,
     absoluteRunDay(currentYearIndex, currentDay) -
-      absoluteRunDay(order.pausedYearIndex, order.pausedDay),
+      absoluteRunDay(order.pausedYearIndex ?? 0, order.pausedDay),
   );
 }
 
@@ -554,17 +567,17 @@ export function overdueDays(
   if (!Number.isSafeInteger(currentDay) || currentDay < 1) {
     throw new RangeError('current day must be a positive safe integer');
   }
-  if (order.dueDay === null) return 0;
+  if (order.dueDay == null) return 0;
   if (currentYearIndex === undefined) {
     return Math.max(0, currentDay - order.dueDay);
   }
-  const due = absoluteDueDay(order);
+  const due = absoluteDueDay(order, currentYearIndex);
   if (due === null) return 0;
   return Math.max(0, absoluteRunDay(currentYearIndex, currentDay) - due);
 }
 
 /**
- * True when a non-terminal dated order is overdue and has aged past the
+ * True when a non-terminal dated order is overdue and has reached the
  * auto-cancel horizon. Terminal orders are never due for cancellation.
  */
 export function overdueCancelDue(
@@ -574,7 +587,7 @@ export function overdueCancelDue(
 ): boolean {
   return (
     isOverdue(order, currentDay, currentYearIndex) &&
-    overdueDays(order, currentDay, currentYearIndex) > OVERDUE_AUTO_CANCEL_DAYS
+    overdueDays(order, currentDay, currentYearIndex) >= OVERDUE_AUTO_CANCEL_DAYS
   );
 }
 
@@ -587,9 +600,9 @@ export function resumeWindowOpen(
   currentDay: number,
   currentYearIndex?: number,
 ): boolean {
-  if (order.dueDay === null) return true;
+  if (order.dueDay == null) return true;
   if (currentYearIndex === undefined) return currentDay <= order.dueDay;
-  const due = absoluteDueDay(order);
+  const due = absoluteDueDay(order, currentYearIndex);
   if (due === null) return true;
   return absoluteRunDay(currentYearIndex, currentDay) <= due;
 }
@@ -603,8 +616,11 @@ export type ResumeDecision =
         | 'WORK_ORDER_PAUSED'
         | 'NO_OPERATOR'
         | 'FIELD_NOT_TRAFFICABLE'
+        | 'RESUME_CONDITIONS_UNMET'
         | 'SMOKE_RESTRICTED'
-        | 'LIGHTNING_WINDOW';
+        | 'LIGHTNING_WINDOW'
+        | 'FUEL_EMPTY'
+        | 'FUEL_RESERVE_INSUFFICIENT';
       readonly reason: string;
       readonly enablingTool?: string;
       readonly restartDelayHours?: number;
@@ -643,12 +659,40 @@ export interface ResumeDecisionContext {
    * cancellation only — the cap never differs by kind.
    */
   readonly cancelKind?: PausableCancelKind;
+  /**
+   * Bound machine fuel read: the same 5 L reserve floor and first-session
+   * projection the activation pre-flight uses, so resume cannot tell an agent
+   * a dry tank is resumable.
+   */
+  readonly fuel?: {
+    readonly machineId: string;
+    readonly fuelTankL: number;
+    readonly usableL: number;
+    readonly requiredL: number;
+  };
   /** Cached-seam work-window verdict for outdoor crew work. */
   readonly workWindow?: {
     readonly code: string;
     readonly enablingTool: string;
     readonly restartDelayHours: number;
   };
+}
+
+/**
+ * Pre-paid input basis already consumed by a partially worked order. Seed
+ * booked when a plant order is settled remains sunk once field work starts; a
+ * zero-progress order gets the seed settlement reversed instead.
+ */
+function prepaidInputBasisCents(order: WorkOrderState): number {
+  const effect = order.effectData;
+  if (effect?.kind !== 'plant_crop' || effect.seedSettled !== true) return 0;
+  if (order.progressPct <= 0 && (order.lastProgressHours ?? 0) <= 0) return 0;
+  return Math.max(0, Math.round(effect.seedExpenseCents ?? 0));
+}
+
+/** Sunk cost booked when an order auto-cancels: the published fee floor plus any retained input basis. */
+function resumeCancelSunkCostCents(order: WorkOrderState): number {
+  return Math.max(RESUME_CANCELLATION_FEE_CENTS, prepaidInputBasisCents(order));
 }
 
 /**
@@ -670,6 +714,7 @@ export function autoResumeDecision(
   // Single cancel path: planting, harvest and zone-commit orders share this
   // cap check, so no kind completes or backfills coverage past the cap.
   const cancelKind = context.cancelKind ?? cancelParityKindForOrder(order);
+  const sunkCostCents = resumeCancelSunkCostCents(order);
 
   if (
     isPastAutoCancelThreshold(daysPaused) &&
@@ -679,7 +724,17 @@ export function autoResumeDecision(
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',
       reason: `paused ${daysPaused} days, past the ${AUTO_CANCEL_PAUSED_DAYS}-day cap`,
-      sunkCostCents: 0,
+      sunkCostCents,
+    };
+  }
+  // A closed agronomic window cancels before any hold: the order is past the
+  // point where waiting for trafficability or smoke could ever re-open it.
+  if (!context.windowOpen) {
+    return {
+      action: 'cancel',
+      code: 'WEATHER_WINDOW_CLOSED',
+      reason: 'agronomic window closed while the order was paused',
+      sunkCostCents,
     };
   }
   const restartDelayHours = context.workWindow?.restartDelayHours ?? 0;
@@ -709,14 +764,6 @@ export function autoResumeDecision(
       ...(resumeAfterTick === undefined ? {} : { resumeAfterTick }),
     };
   }
-  if (!context.windowOpen) {
-    return {
-      action: 'cancel',
-      code: 'WEATHER_WINDOW_CLOSED',
-      reason: 'agronomic window closed while the order was paused',
-      sunkCostCents: 0,
-    };
-  }
   if (context.field !== undefined && context.currentYearIndex !== undefined) {
     const plowHold = plowObligationResumeDecision(
       order,
@@ -738,7 +785,7 @@ export function autoResumeDecision(
   if (order.resumeConditions !== undefined && context.observed === undefined) {
     return {
       action: 'hold',
-      code: 'FIELD_NOT_TRAFFICABLE',
+      code: 'RESUME_CONDITIONS_UNMET',
       reason: 'observed conditions are required to re-validate resume gates',
     };
   }
@@ -748,7 +795,7 @@ export function autoResumeDecision(
   ) {
     return {
       action: 'hold',
-      code: 'FIELD_NOT_TRAFFICABLE',
+      code: 'RESUME_CONDITIONS_UNMET',
       reason: 'resume conditions are not met',
     };
   }
@@ -759,7 +806,58 @@ export function autoResumeDecision(
       reason: 'no certified operator is free',
     };
   }
+  if (context.fuel !== undefined) {
+    if (context.fuel.fuelTankL <= FUEL_TANK_RESERVE_L) {
+      return {
+        action: 'hold',
+        code: 'FUEL_EMPTY',
+        reason: `machine ${context.fuel.machineId} is at the ${FUEL_TANK_RESERVE_L} L fuel reserve; refuel before resuming`,
+        enablingTool: 'refuel',
+      };
+    }
+    if (context.fuel.requiredL > context.fuel.usableL + 1e-9) {
+      return {
+        action: 'hold',
+        code: 'FUEL_RESERVE_INSUFFICIENT',
+        reason: `machine ${context.fuel.machineId} has ${context.fuel.usableL} L usable but the first session needs ${Math.round(context.fuel.requiredL * 100) / 100} L; refuel before resuming`,
+        enablingTool: 'refuel',
+      };
+    }
+  }
   return { action: 'resume' };
+}
+
+/**
+ * Books the published cancellation settlement for an auto-cancelled order:
+ * debits `losses`, credits `cash` and keeps `finance.cashCents` in step with
+ * the ledger. Zero-cost calls are a no-op returning the same state.
+ */
+export function postResumeCancellationFee(
+  state: FarmState,
+  order: WorkOrderState,
+  reason: string,
+  clock: SimClock,
+  sunkCostCents: number,
+): FarmState {
+  const cost = Math.max(0, Math.round(sunkCostCents));
+  if (cost <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `${order.id} cancelled: ${reason}`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents: cost },
+      { accountId: 'cash', direction: 'credit', amountCents: cost },
+    ],
+  );
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
 }
 
 /**
@@ -779,25 +877,26 @@ export function applyResumeCancel(
     state,
     order,
   );
-  const cost = Math.max(0, Math.round(sunkCostCents));
-  const ledger =
-    cost > 0
-      ? postLedgerEntry(
-          state.ledger,
-          clock,
-          `${order.id} cancelled: ${reason}`,
-          [
-            { accountId: 'losses', direction: 'debit', amountCents: cost },
-            { accountId: 'cash', direction: 'credit', amountCents: cost },
-          ],
-        )
-      : state.ledger;
-  return {
-    ...cleanedState,
-    ledger,
-    workOrders: cleanedState.workOrders.map((candidate) =>
+  const paidState = postResumeCancellationFee(
+    cleanedState,
+    order,
+    reason,
+    clock,
+    sunkCostCents,
+  );
+  const settledOrderState = {
+    ...paidState,
+    workOrders: paidState.workOrders.map((candidate) =>
       candidate.id === order.id ? cancelled : candidate,
     ),
+  };
+  const reversal = reverseSeedSettlementForWorkOrder(
+    settledOrderState,
+    order.id,
+  );
+  return {
+    ...reversal.state,
+    ledger: reversal.state.ledger,
     notices: [
       ...cleanedState.notices,
       {
@@ -833,6 +932,14 @@ export interface ResumeTelemetry {
   readonly priorityOverrides: number;
   /** Paused orders the night re-validation marked eligible to resume. */
   readonly plannedResumes?: number;
+  /** Auto-cancellations booked through the resume decision or night pass. */
+  readonly cancelCount?: number;
+  /** Of those, cancellations of orders past the paused TTL. */
+  readonly stalePausedCancels?: number;
+  /** Orders dispatched through the STARVATION_WAIT_TICKS fairness escape. */
+  readonly starvationPromoted?: number;
+  /** Per-enterprise count of starvation-promoted dispatches. */
+  readonly starvationPromotedByEnterprise?: Readonly<Record<string, number>>;
 }
 
 /** Extended-systems augmentation for resume telemetry (additive, optional). */
@@ -858,6 +965,20 @@ export function recordResume(
   return { ...telemetry, resumeCount: telemetry.resumeCount + 1 };
 }
 
+/** Records one auto-cancelled paused or overdue order. */
+export function recordResumeCancel(
+  telemetry: ResumeTelemetry,
+  options: { readonly stalePaused?: boolean } = {},
+): ResumeTelemetry {
+  return {
+    ...telemetry,
+    cancelCount: (telemetry.cancelCount ?? 0) + 1,
+    ...(options.stalePaused === true
+      ? { stalePausedCancels: (telemetry.stalePausedCancels ?? 0) + 1 }
+      : {}),
+  };
+}
+
 /** Records hours an order spent paused while its machine stayed bound. */
 export function recordIdlePausedHours(
   telemetry: ResumeTelemetry,
@@ -880,6 +1001,115 @@ export function recordPriorityOverride(
 ): ResumeTelemetry {
   if (order.priority === previousPriority) return telemetry;
   return { ...telemetry, priorityOverrides: telemetry.priorityOverrides + 1 };
+}
+
+/**
+ * Records one dispatch that used the queue-age starvation escape, both in
+ * total and per originating enterprise, so fairness decisions are auditable.
+ */
+export function recordStarvationPromotion(
+  telemetry: ResumeTelemetry,
+  enterpriseId: string,
+): ResumeTelemetry {
+  const promoted = (telemetry.starvationPromoted ?? 0) + 1;
+  const byEnterprise = {
+    ...(telemetry.starvationPromotedByEnterprise ?? {}),
+  };
+  byEnterprise[enterpriseId] = (byEnterprise[enterpriseId] ?? 0) + 1;
+  return {
+    ...telemetry,
+    starvationPromoted: promoted,
+    starvationPromotedByEnterprise: byEnterprise,
+  };
+}
+
+/** Per-enterprise queue fairness read for observation and capacity tools. */
+export interface EnterpriseFairnessSummary {
+  readonly enterpriseId: string;
+  readonly queued: number;
+  readonly active: number;
+  readonly completed: number;
+  readonly preempted: number;
+  readonly starvationPromoted: number;
+  readonly maxWaitTicks: number;
+}
+
+/** Scheduler-wide fairness aggregate over the live queue. */
+export interface SchedulerFairnessSummary {
+  readonly starvationWaitTicks: number;
+  readonly starvationPromoted: number;
+  readonly enterprises: readonly EnterpriseFairnessSummary[];
+}
+
+/**
+ * Summarises queue fairness per originating enterprise from persisted state, so
+ * an agent can audit whether every enterprise's orders are making progress.
+ */
+export function schedulerFairnessSummary(
+  orders: readonly WorkOrderState[],
+  telemetry: ResumeTelemetry | undefined,
+  currentTick: number,
+): SchedulerFairnessSummary {
+  const byEnterprise = new Map<
+    string,
+    {
+      queued: number;
+      active: number;
+      completed: number;
+      preempted: number;
+      maxWaitTicks: number;
+    }
+  >();
+  for (const order of orders) {
+    const enterpriseId = order.enterpriseId ?? order.fieldId;
+    const row = byEnterprise.get(enterpriseId) ?? {
+      queued: 0,
+      active: 0,
+      completed: 0,
+      preempted: 0,
+      maxWaitTicks: 0,
+    };
+    if (order.status === 'queued') {
+      row.queued += 1;
+      row.maxWaitTicks = Math.max(
+        row.maxWaitTicks,
+        queueWaitTicks(order, currentTick),
+      );
+    } else if (order.status === 'active') {
+      row.active += 1;
+    } else if (order.status === 'complete') {
+      row.completed += 1;
+    }
+    if (
+      order.pausedReason?.startsWith('preempted by higher-priority') === true
+    ) {
+      row.preempted += 1;
+    }
+    byEnterprise.set(enterpriseId, row);
+  }
+  const promotedByEnterprise = telemetry?.starvationPromotedByEnterprise ?? {};
+  const enterprises: EnterpriseFairnessSummary[] = [...byEnterprise.entries()]
+    .map(([enterpriseId, row]) => ({
+      enterpriseId,
+      queued: row.queued,
+      active: row.active,
+      completed: row.completed,
+      preempted: row.preempted,
+      starvationPromoted: promotedByEnterprise[enterpriseId] ?? 0,
+      maxWaitTicks: row.maxWaitTicks,
+    }))
+    .sort((left, right) =>
+      left.enterpriseId < right.enterpriseId
+        ? -1
+        : left.enterpriseId > right.enterpriseId
+          ? 1
+          : 0,
+    );
+  return {
+    starvationWaitTicks: STARVATION_WAIT_TICKS,
+    starvationPromoted: telemetry?.starvationPromoted ?? 0,
+    enterprises,
+  };
 }
 
 /** Require observed. */

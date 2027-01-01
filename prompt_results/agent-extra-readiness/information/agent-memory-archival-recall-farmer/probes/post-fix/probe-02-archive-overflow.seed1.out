@@ -1,0 +1,268 @@
+{
+  "seed": "1",
+  "limit": 1000,
+  "totalWrites": 1005,
+  "archiveLength": 1000,
+  "overflowCount": 4,
+  "oldestRetained": "plan-4",
+  "newestRetained": "plan-1003",
+  "droppedBeforeFirst": 5,
+  "firstPage": {
+    "itemCount": 25,
+    "nextCursor": 25,
+    "overflowCount": 4,
+    "first": "plan-4",
+    "last": "plan-28"
+  },
+  "lastPage": {
+    "itemCount": 25,
+    "nextCursor": null,
+    "first": "plan-979",
+    "last": "plan-1003"
+  },
+  "dispatcherArchiveRead": {
+    "code": "OK",
+    "data": {
+      "items": [
+        {
+          "section": "plans",
+          "value": "plan-4",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-5",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-6",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-7",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-8",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-9",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-10",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-11",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-12",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-13",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-14",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-15",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-16",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-17",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-18",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-19",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-20",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-21",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-22",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-23",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-24",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-25",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-26",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-27",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        },
+        {
+          "section": "plans",
+          "value": "plan-28",
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "overwritten"
+        }
+      ],
+      "nextCursor": 25,
+      "overflowCount": 4,
+      "reminders": []
+    }
+  },
+  "dispatcherDefaultRead": {
+    "code": "OK",
+    "includesWholeArchive": false
+  },
+  "handlerArchivePage": {
+    "code": "OK",
+    "itemCount": 25,
+    "overflowCount": 4,
+    "nextCursor": 25
+  }
+}

@@ -113,3 +113,36 @@ entity's end-to-end loop.
 - `prior/` and `probes/` do not exist for this entity and were left untouched.
 - No runtime probe was performed; every finding here is source-verified.
 
+## Implementation status
+
+Implemented and regression-verified 2026-12-31. Each finding below ends in
+**Implemented and verified**; no finding is blocked.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| M-01 | Medium | Implemented and verified | `src/farmbench/engine/pests.ts#pestObservationAlerts`: emits a threshold alert with `enablingTool: 'release_beneficials'` naming compatible beneficial ids when the pressured guild has a published beneficial profile | `tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` — "M-01 aphid alert offers the release alternative" (positive soybean_aphid + negative potato_late_blight); `tests/unit/entity-readiness/beneficials-lacewing.test.ts` LW-03 |
+| L-01 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` (`effectiveDays`, `windowTruncated`, `isBeneficialWindowTruncated`); `src/farmbench/tools/registry/field-work.ts#release_beneficials` payload forwards `effectiveDays`/`windowTruncated` | `beneficials-lady-beetle.test.ts` L-01 (day 350 → `effectiveDays: 16`, `windowTruncated: true`; day 1 → 30 days, full band cost) |
+| L-02 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` + `consumeBeneficialLot`: consumed lot's book value is credited against the per-acre band (`cashChargeCents = costCents - inventoryCreditCents`); `beneficialCashNeededCents` mirrors it for eligibility. Intentional change: cash charge is `band - lot book value`, ledger balanced by an `inventory` credit. | `beneficials-lady-beetle.test.ts` L-02 (lot offsets cash charge; no-lot path still charges full band); `biofixes-beneficials.test.ts` lot-consumption test |
+| L-03 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#BeneficialResult` (`marginalSuppression`); handler payload forwards it | `beneficials-lady-beetle.test.ts` L-03 (overlapping release `marginalSuppression: 0`; post-expiry release restores `0.35` suppression factor drop) |
+| L-04 | Low | Implemented and verified | `lat.md/precision-agronomy.md#Beneficial insects`: settlement path names `cropRelevantBeneficialSuppression` → `fieldPestSuppression`; `beneficialFieldFactor` documented as advisory scouting read | `beneficials-lady-beetle.test.ts` L-04 doc-consistency assertion |
+| L-05 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials`: `UNKNOWN_PRODUCT` returns `validBeneficialIds` + `enablingTool`; refusals return `reason` + `beneficialRefusalEnablingTool(code)` | `beneficials-lady-beetle.test.ts` L-05 (unknown id lists ids; no-crop refusal names `plant_field`; success payload omits refusal-only fields) |
+| L-06 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials`: `suppression` derives from `pestProfileIdsForPressure` + `cropRelevantBeneficialSuppression` for the current stand/weather | `beneficials-lady-beetle.test.ts` L-06 (`grain_fill` → 1; susceptible `vegetative` → 0.65) |
+| L-07 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` appends to full history (no compaction) and persists `targetPestIds`; stale "expire on spray" comment corrected; `src/farmbench/engine/state/field-state.ts#BeneficialRelease` carries optional `targetPestIds`; `activeBeneficialReleaseView` reads it; `invariants-extra.ts` validates it | `beneficials-lady-beetle.test.ts` L-07 (7 records kept, active view has only new release and its target; invalid target rejected) |
+| L-08 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts` beneficial loop bounds `releasedDay` 1..365 and `releasedYearIndex >= 0` (and `targetPestIds` validity) | `beneficials-lady-beetle.test.ts` L-07 invariant test (day 0 and year -1 throw; valid passes) |
+
+### Additional correctness work in the same scope
+
+- `src/farmbench/engine/state/field-state.ts#BeneficialRelease` gained an
+  optional `targetPestIds` provenance field (L-07), validated by
+  `assertCropAnimalCareState`; historical records without the field still fall
+  back to the static profile.
+- No guards, invariants, schemas or thresholds were weakened.
+
+### Golden / reference artifacts
+
+No golden hash, reference-year snapshot or API manifest was regenerated. The
+new optional `targetPestIds` field only appears on beneficial release records;
+no golden/reference run in the tree creates beneficial releases, so no
+artifact comparability is affected.
+
+

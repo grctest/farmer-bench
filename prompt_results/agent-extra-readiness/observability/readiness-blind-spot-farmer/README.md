@@ -3,7 +3,30 @@
 Audit prompt: `prompts/extra-prompts/observability/03-readiness-blind-spot-farmer.md`.
 Re-derived from the current source tree on 2026-12-29, with fixed-seed (`seed = "1"`) dispatcher probes stored under `probes/`.
 
-## Verdict
+## Updated verdict (2026-12-31)
+
+**Ready — the readiness blind spot is closed.**
+
+All nine findings are enforced in the current tree:
+
+- readiness reasons are accepted directly by `husbandry_task` (and advertised as schema aliases) —
+  `probe-03` passes all five reasons;
+- every due chore carries its own due day and task (`HerdCareObservation.reasons`) — `probe-02`;
+- `blockedCapabilities` / `alternatives` are populated before the call — `probe-06`;
+- reserve readiness is proactive (`feed_reserve_low` / `water_reserve_low`) and the feed credit tops
+  the reserve to the cold-adjusted daily need — `probe-05` / `probe-08`;
+- duplicate reasons for one chore are de-duplicated per resolved task — `probe-04` day 9;
+- crew rows publish `qualifiedCareTasks` — `probe-07`;
+- care alerts name `husbandry_task` — test F7;
+- the `task` schema is an enum and the description lists every id — test F8;
+- reason-less rows state `presentBecause` — test F9.
+
+Regression coverage: `tests/unit/engine/readiness-blind-spot-farmer.test.ts` (9 passing tests).
+
+The original audit findings below are preserved as history; see the "Implementation status" section
+of `findings-and-fixes.md` for per-finding evidence and `verification.md` for the commands run.
+
+## Verdict (original audit, 2026-12-29)
 
 **Not ready — readiness is live but not actionable.**
 

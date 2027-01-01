@@ -2,7 +2,8 @@
 
 ## Verdict
 
-**Partially functional** (source-verified). Fixed, flex, crop-share and grazing
+**Functional** (source-verified, current tree 2026-12-31; the pre-remediation
+2026-12-28 verdict was "Partially functional", preserved below for provenance). Fixed, flex, crop-share and grazing
 lease creation; share settlement; notices, renewals, Night rent and missed-notice
 recovery are wired. Two defects break the effectiveness/settlement gate:
 `terminate_lease` leaves the leased field plantable after rent stops (LAND-03),
@@ -70,3 +71,5 @@ renegotiation surface is also registered twice (LAND-01).
   `decide_rent_renegotiation` tool. The duplicate surface is confusing and doubles
   the entry point to LAND-02.
 - Runtime probe: not performed.
+
+> Implementation status (2026-12-31): every finding raised in this stage is remediated and verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

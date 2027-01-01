@@ -15,7 +15,20 @@ Fresh audit report for `prompts/scenario-prompts/19-integrated-two-enterprise-fa
 | Evidence classes | `source-verified`, `committed-artifact`, `runtime-probed`, `historical` |
 | Runtime scope | Minimal fixed-seed public-dispatcher probes only; **no full 365-day play-through** was run and no live model provider was used |
 
-## Verdict
+## Current status (post-remediation, 2026-12-31)
+
+**Functional** — every open finding in scope is implemented and verified; no open item remains for this persona.
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F19-01 | — | Resolved (re-verified) | Harvest pollination settlement reads the persisted hive authority; hives raise the factor and root crops stay capped at 1. |
+| F19-02 | Medium | Implemented and verified | Forage cover and winter budget demand now derive from the herd's persisted ration state (`storedForageRationKgPerHead`); pasture/complete-TMR herds make no claim and a feed reserve offsets the uncovered need. |
+| F19-03 | High | Implemented and verified | The no-argument `plant_field` path pairs the owned planter with a capable power unit and activates the order; `activate_work_order` promotes a queued order instead of reporting `alreadyScheduled`. |
+| F19-04 | Low | Implemented and verified | On-farm `effectiveHives` is scoped by persisted `apiarySeams[].fieldId` through `effectiveHivesForField`; a colony seamed to one field no longer credits another, while no-seam colonies keep the farm-wide fallback. |
+
+The public crop path is runtime-probed through `plant_field` (active order with `row_crop_tractor_150` + `planter_8row`). Exact changes, tests, commands and probe evidence are recorded in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and [verification.md](verification.md#post-remediation-verification-2026-12-31).
+
+## Pre-remediation verdict snapshot (2026-12-28)
 
 **Partially functional**
 
@@ -23,7 +36,7 @@ Fresh audit report for `prompts/scenario-prompts/19-integrated-two-enterprise-fa
 - **Economic result (primary loop):** not established. The probe observed the establishment cost (25,000 c) and canola seed cost (151,470 c) but never reached a settlement sale in the 365-day horizon; no profitability claim is made for seed 1 or for generic reference runs.
 - **Alternate cattle + crop forage loop:** source-verified open issue F19-02 (forage head-day budget alerts still do not bind to actual herd consumption/ration state) remains Medium.
 
-## Findings at a glance
+## Pre-remediation findings snapshot (2026-12-28)
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
@@ -34,7 +47,9 @@ Fresh audit report for `prompts/scenario-prompts/19-integrated-two-enterprise-fa
 
 Details, exact file/symbol fixes, and positive/negative regression scenarios are in [findings-and-fixes.md](findings-and-fixes.md).
 
-## Evidence summary
+## Pre-remediation evidence summary (2026-12-28)
+
+Post-remediation checks are in [verification.md](verification.md#post-remediation-verification-2026-12-31).
 
 | Check | Result |
 |---|---|
@@ -63,5 +78,6 @@ Details, exact file/symbol fixes, and positive/negative regression scenarios are
 - [probes/probe-19-orientation.ts](probes/probe-19-orientation.ts) and `.seed1.log`
 - [probes/probe-19-beecrop-loop.ts](probes/probe-19-beecrop-loop.ts) and `.seed1.log`
 - [probes/probe-19-activation-diagnostic.ts](probes/probe-19-activation-diagnostic.ts) and `.seed1.log`
+- [probes/probe-19-v6-remediation.ts](probes/probe-19-v6-remediation.ts) and `.seed1.log` (post-remediation, 2026-12-31)
 
 Method: source-first re-derivation of the registry → dispatch → handler → engine → scheduler/Night → observation/ledger/scoring chain, plus minimal fixed-seed public-dispatcher probes. Prior reports were not used to establish current status; the prompt's post-remediation notes were re-checked against current source.

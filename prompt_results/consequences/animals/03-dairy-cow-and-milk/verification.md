@@ -87,3 +87,46 @@ All listed symbols were located by exact name (`\b`) in the file shown.
 - No dispatcher transcript means the exact NAV deltas, first-failure timings and per-seed economic sign are not measured.
 - `realism_v1` extra seams (per-cow `dairyPerCow`/`advanceDairyCows`, food safety) were read but not exercised.
 - The `M4` laundering path, `M1` per-lot spoilage age, `M2` parlor capacity and `M7` fire scope were confirmed as gaps from source only.
+
+## Post-implementation verification
+
+All findings were implemented and exercised against the current tree with `bun` tests (no golden/reference regeneration was run).
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/dairy-consequences.test.ts` | **25 pass / 0 fail** — end-to-end regressions for H1–H4, M1–M7, L1–L2 |
+| `bun test tests/unit/engine/livestock-dairy-depth.test.ts` | **16 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/animals-dairy-cow.test.ts` | **23 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor.test.ts` | **all pass** (parlor fixtures raised for the herd-head rule) |
+| `bun test tests/unit/engine/enh-parlor-sessions.test.ts` | 5 pass / 1 pre-existing `laidUp` fixture failure (`layUpYearIndex` unset, unrelated) |
+| `bun test tests/unit/engine/livestock-tank-gate.test.ts tests/dairy-observation.test.ts tests/helper-wiring.test.ts` | **all pass** |
+| `bun test tests/unit/entity-readiness/workers-milker.test.ts` | **24 pass / 0 fail** |
+| `bun test tests/unit/tools/wave-a-value-added.test.ts` | **all pass** after updating processed-good price expectation for M4 |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | `get_dairy_status` accepted; remaining failure is 4 pre-existing tool names (`dispose_refused_lot`, `dispose_residue_failed_lot`, `get_bee_spray_status`, `manage_pickup`) |
+| `bun test tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` | 33 pass / 2 pre-existing failures (`BT-02` unit comparison, `BT-04` hot-day tank) unrelated to these changes |
+| `./node_modules/.bin/biome check` (15 touched files) | **0 errors**, 18 pre-existing warnings (shadow/optional-chain) |
+| `lat check` | no dairy-related errors; repo-wide 239 pre-existing errors unrelated to this report |
+| `bun run types` | **Blocked by environment**: after ~26 min `tsc` aborted with `FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory` at ~4 GB heap; a narrower `tsc -p` over the touched dairy files also failed to finish within 240 s. No type diagnostics were emitted before the abort. |
+
+### Verified behaviours (new regression evidence)
+
+- `dairy-consequences.test.ts` drives the public tools `manage_livestock`, `cull_livestock`, `sell_product`, `manage_dairy`, `get_dairy_status` and the engine helpers `bulkTankObservation`, `headWeightedTankTempC`, `dairyPerCow`, `updateLivestock`, `processValueAddedBatch`, `seedHerdIncidentsFromEvents`.
+- H1: a hold recorded before culling the last head still returns `MILK_HOLD` on the orphaned lot; an expired hold settles.
+- H2: a 6 °C tank settles at exactly 0.6× the cool settlement (one haircut) and a 9 °C tank refuses.
+- H3: 600k SCC collects; 760k SCC dumps; per-cow default aligned to the 750 ladder.
+- H4: a 1-head 12 °C herd plus 39 cool heads yields the hottest 12 °C authority; a cool herd's collect sees a warm sibling tank.
+- M1: a day-1 lot can spoil while a fresh milking is on the same tank; a same-day lot is 0.
+- M2: a 40-head herd cannot use a 6-stall parlor; a 6-head herd fits and the round session releases.
+- M3: spill quarantine stamps a newly collected lot; `sell_product` returns `LOT_QUARANTINED`; `clean_spill` clears it.
+- M4: a discounted milk lot produces a discounted cheese lot and lower sale revenue.
+- M5: SCC 300 emits `dairy:<id>:scc_mastitis`; SCC 100 emits none.
+- M6: a feed shortfall scales product units; a full ration preserves the baseline.
+- M7: a fire incident produces a bounded head loss, out-of-service tank/parlor, and milk-lot quarantine; `repair_fire` clears the quarantine.
+- L1: `milk_screen` posts one 1200c fee, refuses a same-phase repeat, and a paid clear opens collect.
+- L2: `get_dairy_status` exists as a `'*'` read tool and reports `dumpShare` at night; `manage_dairy` stays `M/A/E`.
+
+### Artifacts not regenerated
+
+Per the task guardrails no golden or reference artifact was regenerated. Adding the standalone `get_dairy_status` read tool makes `src/farmbench/api-manifest.json` and any golden/reference manifest that enumerates the provider tool surface stale; comparability of those generated artifacts is limited to the pre-change tool union until `bun run api:manifest` (or the project's equivalent regeneration) is run by the maintainers.

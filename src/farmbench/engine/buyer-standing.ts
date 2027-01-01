@@ -89,7 +89,6 @@ export interface BuyerStanding {
   readonly band: ReputationBand;
   readonly priceMultiplier: number;
   readonly termsMultiplier: number;
-  readonly deliveryMissPenaltyCents: number;
   readonly blacklisted: boolean;
   /**
    * Which authority blacklisted the buyer: the score band, the persisted
@@ -100,6 +99,15 @@ export interface BuyerStanding {
   readonly reputationScore: number;
   readonly deliveryStanding: number | null;
 }
+
+/** Fee charged to rebuild trust with a score-band-blacklisted buyer. */
+export const BUYER_TRUST_REBUILD_FEE_CENTS = 25_000;
+
+/**
+ * Blended standing a granted trust rebuild restores to. Twenty is above the
+ * blacklist band floor (15) so the next sale is permitted again.
+ */
+export const BUYER_TRUST_REBUILD_TARGET_SCORE = 20;
 
 /**
  * Share of regulator standing carried into priced buyer terms.
@@ -165,17 +173,22 @@ export function getBuyerStanding(
       : Math.round((reputationScore + deliveryStanding) / 2);
   const complianceFactor = regulatorComplianceFactor(state);
   // The `delivery_miss:` funds key was retired after C12: delivery-window
-  // misses now post a once-keyed cash loss directly (applyDeliveryWindowMisses)
-  // and the booking is removed, so no authority writes a funds balance any
-  // longer. Keeping the standing field at zero preserves the published reader
-  // shape without pretending a dead read is a real penalty.
-  const penalty = 0;
+  // misses post a once-keyed cash loss directly (`applyDeliveryWindowMisses`)
+  // and the booking is removed, so no authority maintains a per-buyer miss
+  // balance. No money-shaped penalty field is published (it would always be 0);
+  // the standing move and Night ledger loss are the live consequence.
   const band = reputationBand(score);
   const blacklistedBuyers =
     state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [];
-  const listed = buyerStandingAliases(standingKey).some((key) =>
-    blacklistedBuyers.includes(key),
-  );
+  // A persisted list may name the pre-resolution key (for example
+  // `processor:<id>` before that processor has a reputation record), so the
+  // list is matched across every alias of both keys.
+  const listed = [
+    ...new Set([
+      ...buyerStandingAliases(standingKey),
+      ...buyerStandingAliases(buyerStandingKey(buyerId)),
+    ]),
+  ].some((key) => blacklistedBuyers.includes(key));
   const blacklistCause: BuyerStanding['blacklistCause'] = listed
     ? 'list'
     : band === 'blacklisted'
@@ -191,7 +204,6 @@ export function getBuyerStanding(
     termsMultiplier:
       Math.round(reputationTermsMultiplier(score) * complianceFactor * 10_000) /
       10_000,
-    deliveryMissPenaltyCents: penalty,
     blacklisted: blacklistCause !== null,
     blacklistCause,
     reputationScore,
@@ -201,9 +213,9 @@ export function getBuyerStanding(
 
 /**
  * Structural sale block raised for a blacklisted buyer, before any penalty.
- * A score-band blacklist has no appeal path today - the appeal tool only
- * accepts buyers on the persisted blacklist - so it points at the standing
- * readout instead of a dead-end appeal. A listed buyer keeps the appeal.
+ * A list blacklist is appealed through `appeal_contract_default`; a
+ * score-band blacklist has no default evidence to appeal, so it points at the
+ * dedicated `rebuild_buyer_trust` remediation instead of a read tool.
  */
 export function buyerStandingBlock(
   state: FarmState,
@@ -216,7 +228,7 @@ export function buyerStandingBlock(
     enablingTool:
       standing.blacklistCause === 'list'
         ? 'appeal_contract_default'
-        : 'get_market_standing',
+        : 'rebuild_buyer_trust',
   };
 }
 
@@ -230,10 +242,12 @@ export function recordBuyerSale(
   state: FarmState,
   buyerId: string,
   revenueCents: number,
+  eventKey?: string,
 ): FarmState {
   return recordSaleReputation(
     state,
     standingKeyForBuyer(state, buyerId),
     revenueCents,
+    eventKey,
   );
 }

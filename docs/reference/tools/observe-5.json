@@ -1,858 +1,96 @@
 [
   {
-    "name": "get_market_prices",
-    "description": "Return current market prices.",
+    "name": "get_herd_guide",
+    "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare), plus the catalog manure facilities with design head capacity and CFO classification. Provisional estimates flagged M13-10; no sensors.",
     "domain": "observe",
-    "action": "get_market_prices",
+    "action": "get_herd_guide",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_market_pricesInput",
-      "description": "Return current market prices.",
+      "title": "get_herd_guideInput",
+      "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare), plus the catalog manure facilities with design head capacity and CFO classification. Provisional estimates flagged M13-10; no sensors.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_market_pricesOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_soil_report",
-    "description": "Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.",
-    "domain": "observe",
-    "action": "get_soil_report",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_soil_reportInput",
-      "description": "Return soil-test history, completed results, and a low-confidence texture prior until a lab result is available.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_soil_reportOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_manure_applications",
-    "description": "Return retained manure application records; optionally filter by year_index.",
-    "domain": "observe",
-    "action": "get_manure_applications",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_manure_applicationsInput",
-      "description": "Return retained manure application records; optionally filter by year_index.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "application_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_manure_applicationsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_insurance_status",
-    "description": "Return the adjuster service descriptor, calibrated RMA deadlines, crop policies (including the projected 7-day hold), premium totals, decoded non-crop policies, active status and recorded claim counts. The adjuster is standing-neutral by design.",
-    "domain": "observe",
-    "action": "get_insurance",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_insurance_statusInput",
-      "description": "Return the adjuster service descriptor, calibrated RMA deadlines, crop policies (including the projected 7-day hold), premium totals, decoded non-crop policies, active status and recorded claim counts. The adjuster is standing-neutral by design.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "claimId": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_insurance_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_programs",
-    "description": "Return program applications and funds plus a derived readout: FSA eligibility, filed acreage, payment, dated deadlines and enabling tools, and the calibrated CRP contract term and payment month.",
-    "domain": "observe",
-    "action": "get_programs",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_programsInput",
-      "description": "Return program applications and funds plus a derived readout: FSA eligibility, filed acreage, payment, dated deadlines and enabling tools, and the calibrated CRP contract term and payment month.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "application_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_programsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "recalibrate_sensor",
-    "description": "Recalibrate a drifted moisture sensor (soil probe, soil-moisture sensor or weather station) at the published service fee. Reduces drift and restores accuracy so irrigation advice tightens again.",
-    "domain": "observe",
-    "action": "recalibrate_sensor",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "recalibrate_sensorInput",
-      "description": "Recalibrate a drifted moisture sensor (soil probe, soil-moisture sensor or weather station) at the published service fee. Reduces drift and restores accuracy so irrigation advice tightens again.",
-      "type": "object",
-      "required": [],
-      "properties": {
-        "sensor_id": {
-          "description": "Alias for sensorId.",
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "recalibrate_sensorOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_advice",
-    "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable signal: only `storm` is consumed by the work-order gate (lightning window) and `frost` informs the harvest frost check; `heat` and `cold` are advisory-only reads that never gate work, and `heatRisk` is disclosed for context. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.",
-    "domain": "observe",
-    "action": "get_advice",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_adviceInput",
-      "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable signal: only `storm` is consumed by the work-order gate (lightning window) and `frost` informs the harvest frost check; `heat` and `cold` are advisory-only reads that never gate work, and `heatRisk` is disclosed for context. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {},
-        "adviceReadId": {},
-        "read_id": {},
-        "signalRef": {},
-        "source": {},
-        "source_id": {},
-        "topic": {},
-        "crop_id": {},
-        "field_id": {},
-        "herd_id": {},
-        "lot_id": {},
-        "machine_id": {},
-        "order_id": {},
-        "worker_id": {},
-        "work_order_id": {},
-        "yearIndex": {},
-        "fromDay": {},
-        "toDay": {}
-      }
-    },
-    "outputSchema": {
-      "title": "get_adviceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_standing",
-    "description": "Return counterparty standing.",
-    "domain": "observe",
-    "action": "get_standing",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_standingInput",
-      "description": "Return counterparty standing.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "counterparty_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_standingOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_safety_status",
-    "description": "Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.",
-    "domain": "observe",
-    "action": "get_safety",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_safety_statusInput",
-      "description": "Return required safety certifications, worker certification coverage, the safety incident count and the most recent safety/regulatory notices.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "incident_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "notice_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_safety_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_wellbeing_status",
-    "description": "Return operator workload status: fatigue, stress, sleep debt and recommended rest.",
-    "domain": "observe",
-    "action": "get_wellbeing",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_wellbeing_statusInput",
-      "description": "Return operator workload status: fatigue, stress, sleep debt and recommended rest.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_wellbeing_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_info_network",
-    "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
-    "domain": "observe",
-    "action": "get_info_network",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_info_networkInput",
-      "description": "Return information network status, including sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_info_networkOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_coop_status",
-    "description": "Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.",
-    "domain": "observe",
-    "action": "get_coop",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_coop_statusInput",
-      "description": "Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_coop_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "run_residue_test",
-    "description": "Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge.",
-    "domain": "observe",
-    "action": "run_residue_test",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "run_residue_testInput",
-      "description": "Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "lotId": {
+        "crop": {
           "type": "string",
-          "minLength": 1
+          "maxLength": 65536
         },
-        "productId": {
-          "type": "string"
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
         },
-        "testKind": {
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
           "type": "string",
-          "enum": [
-            "antibiotic-screen",
-            "foreign-matter"
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "housingId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
           ]
         },
-        "sampleId": {
-          "type": "string"
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         }
-      },
-      "required": [
-        "lotId",
-        "testKind"
-      ]
+      }
     },
     "outputSchema": {
-      "title": "run_residue_testOutput",
+      "title": "get_herd_guideOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -876,32 +114,643 @@
     }
   },
   {
-    "name": "cancel_residue_test",
-    "description": "Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.",
+    "name": "get_nitrogen_guidance",
+    "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum and canola. Read-only; no rate is applied.",
     "domain": "observe",
-    "action": "cancel_residue_test",
-    "phase": "M/A/E",
+    "action": "get_nitrogen_guidance",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "cancel_residue_testInput",
-      "description": "Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.",
+      "title": "get_nitrogen_guidanceInput",
+      "description": "Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum and canola. Read-only; no rate is applied.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "lotId": {
+        "crop": {
           "type": "string",
-          "minLength": 1
+          "maxLength": 65536
         },
-        "sampleId": {
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rate_card_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_nitrogen_guidanceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
           "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
         }
       },
       "required": [
-        "lotId"
+        "ok",
+        "code"
       ]
+    }
+  },
+  {
+    "name": "get_burn_thresholds",
+    "description": "Per-cell nutrient burn and spray phytotoxicity thresholds: the locked threshold table, each crop full-season N/P/K demand and the kg/ha soil level where burn starts, plus which fields carry a grid so per-cell burn applies. Read-only; pair with fertilise_field and spray_field.",
+    "domain": "observe",
+    "action": "get_burn_thresholds",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_burn_thresholdsInput",
+      "description": "Per-cell nutrient burn and spray phytotoxicity thresholds: the locked threshold table, each crop full-season N/P/K demand and the kg/ha soil level where burn starts, plus which fields carry a grid so per-cell burn applies. Read-only; pair with fertilise_field and spray_field.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seasonId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
     },
     "outputSchema": {
-      "title": "cancel_residue_testOutput",
+      "title": "get_burn_thresholdsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_fertilizer_applications",
+    "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
+    "domain": "observe",
+    "action": "get_fertilizer_applications",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_fertilizer_applicationsInput",
+      "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "application_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_fertilizer_applicationsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_corn_mrtn_n_rate_band",
+    "description": "Return a provisional corn nitrogen MRTN recommendation for corn after soybean, corn, or alfalfa. When field_id is supplied, apply the shared recorded manure, organic-matter, rotation, and valid nitrate-N credits used by fertilizer work-order guidance.",
+    "domain": "observe",
+    "action": "get_nutrient_advice",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_corn_mrtn_n_rate_bandInput",
+      "description": "Return a provisional corn nitrogen MRTN recommendation for corn after soybean, corn, or alfalfa. When field_id is supplied, apply the shared recorded manure, organic-matter, rotation, and valid nitrate-N credits used by fertilizer work-order guidance.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "alfalfaStandQuality": {
+          "type": "string",
+          "enum": [
+            "good",
+            "fair",
+            "second_year",
+            "unknown"
+          ],
+          "maxLength": 65536
+        },
+        "alfalfa_stand_quality": {
+          "type": "string",
+          "enum": [
+            "good",
+            "fair",
+            "second_year",
+            "unknown"
+          ],
+          "maxLength": 65536
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "applicationDay": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "application_day": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "coverCropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "coverTerminationDaysBeforePlanting": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cover_crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cover_termination_days_before_planting": {
+          "type": "number",
+          "minimum": 0
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inhibitorUsed": {
+          "type": "boolean"
+        },
+        "inhibitor_used": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nitrogenForm": {
+          "type": "string",
+          "enum": [
+            "anhydrous",
+            "urea",
+            "uan",
+            "manure"
+          ],
+          "maxLength": 65536
+        },
+        "nitrogen_form": {
+          "type": "string",
+          "enum": [
+            "anhydrous",
+            "urea",
+            "uan",
+            "manure"
+          ],
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "previousCropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "previous_crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "previous_crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "soilTempC": {
+          "type": "number"
+        },
+        "soil_temp_c": {
+          "type": "number"
+        },
+        "springPrecipMm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "spring_precip_mm": {
+          "type": "number",
+          "minimum": 0
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_corn_mrtn_n_rate_bandOutput",
       "type": "object",
       "properties": {
         "ok": {

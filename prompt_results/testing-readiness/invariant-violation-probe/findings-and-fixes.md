@@ -300,3 +300,63 @@ rejection in `invokeBatch` (and update the independence test).
 - Recovery: rejected tools leave the state hash unchanged, receipts report
   before/after cash, and the session remains usable.
 
+
+---
+
+# Implementation status (2026-12-31)
+
+All findings were addressed against the current tree. Note that the per-family
+documents use a slightly different numbering for the two low-severity items
+(`03-scheduler-coverage.md` calls the coverage gap F4 and
+`04-ledger-money.md` calls the duplicate-account gap F5); they map to **F6** and
+**F7** in this file's canonical numbering.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 over-span owner hierarchy | High | **Implemented and verified** | `src/farmbench/engine/delegation.ts#assertOrgHierarchy` (effective-report span pass; removed node-side mis-check) | `tests/unit/engine/org-hierarchy-raw-seam.test.ts` (new `implicit owner reports are span-checked without a seam`) — 4/4 pass |
+| F2 unbound herd species housing cap | High | **Implemented and verified** | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` (+ `HERD_HOUSING_CAPS` import) | `tests/unit/engine/invariants-wave10-livestock.test.ts` (new `unbound herd species housing cap` cases) — 10/10 pass |
+| F3 tautological domain guard | Medium | **Implemented and verified** | `src/farmbench/engine/active-domains.ts` (`assertDomainCapabilities` removed), `src/farmbench/engine/facade.ts` (4 call sites removed), `lat.md/state-model.md` (`Active domains`) | `tests/unit/engine/invariant-hardening.test.ts` (`domain prerequisite gate`) — 7/7 pass |
+| F4 every-tick work-order validation | Medium | **Implemented and verified** | `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants` (work-order status/operation/progress checks) | `tests/unit/engine/invariant-hardening.test.ts`; `tests/unit/engine/every-tick-validation.test.ts` — 8/8 pass |
+| F5 domain-tagged hub errors | Medium | **Implemented and verified** | `src/farmbench/engine/state/invariants.ts#assertStateInvariants` (`[domain]` prefix) | `tests/unit/engine/invariant-hardening.test.ts` (`invariant hub domain attribution`) |
+| F6 coverage `cellM`/`maskDetail` validation | Low | **Implemented and verified** | `src/farmbench/engine/scheduler/work-orders.ts#assertCoverageInvariants` | `tests/unit/engine/work-orders-zones.test.ts` (new `coverage cellM and maskDetail must be published values`) — 23/23 pass |
+| F7 duplicate zero-value ledger rows | Low | **Implemented and verified** | `src/farmbench/engine/ledger.ts#assertLedgerBalanced` (`seenAccounts`) | `tests/unit/engine/invariant-hardening.test.ts` (`duplicate ledger account rows`) |
+| F8 batch semantics | Low | **Already resolved in tree; verified** | No code change (`dispatcher.ts#invokeBatch` already transactional, `BATCH_ROLLED_BACK`) | `tests/unit/runner/invoke-batch-independence.test.ts` — 8/8 pass |
+
+## Detail and intentional behavior changes
+
+- **F1.** `assertOrgHierarchy` now counts effective reports for every employed
+  non-owner worker through the same `managerFor` healing rule used by the org
+  chart, and enforces `effectiveReports[manager] <= spanFor(manager)`. The
+  incorrect node-side comparison (`node.directReports.length > spanFor(node.managerId)`)
+  is removed. A forged 11-worker crew with no `workerSeams` now throws
+  `manager W-owner exceeds span of control (11 > 10)` from both
+  `assertOrgHierarchy` and the full hub.
+- **F2.** `assertLivestock` rejects an unbound herd (neither `housingId` nor
+  `facilityId`) whose `head` exceeds `HERD_HOUSING_CAPS[speciesId]`, matching
+  the existing bound-housing capacity invariant. Herds bound to a housing row or
+  a catalog facility keep their larger capacity authority. Behavior change:
+  an unbound herd above its species cap is now invalid persisted state.
+  Existing test fixtures that swapped a 60-head layer herd to `dairy_cow`
+  without housing were corrected (`tests/unit/engine/advanced-reproduction.test.ts`
+  now binds a `HSG-REPRO` freestall of 200 head).
+- **F3.** Optional enterprises activate from state presence and no persisted
+  enablement flag exists, so `capability.enabled && !capability.present` was
+  unsatisfiable for every reachable `FarmState`. The dead assertion was
+  removed and `lat.md/state-model.md` now names the dispatcher `tool.prerequisite`
+  / `hasDomain` gate as the live domain gate. Behavior change: no runtime
+  validation behavior is lost; the capability map stays an observational report.
+- **F4.** `assertSummaryInvariants` (the cheap every-tick tier) now also checks
+  work-order status, operation vocabulary and `progressPct` range. An invalid
+  work-order operation is rejected on the first day-phase tick instead of
+  surviving until night close; the `validate: false` benchmark path still skips
+  the O(state) hub, as documented in `lat.md/simulation.md`.
+- **F5.** Every hub failure message is prefixed with `[<domain>]`, preserving
+  the original message text and the `RangeError` class where the inner check
+  threw one.
+- **F6.** `assertCoverageInvariants` validates `cellM` against `{1,5,10}` and
+  `maskDetail` against the `CoverageMaskDetail` union.
+- **F7.** `assertLedgerBalanced` rejects duplicate account rows by `accountId`.
+- **F8.** Current-tree `invokeBatch` is transactional: the first rejected call
+  restores the pre-batch snapshot and returns `BATCH_ROLLED_BACK` envelopes for
+  the accepted calls. The audit's "independent batch" observation is stale; the
+  current test pins rollback semantics.

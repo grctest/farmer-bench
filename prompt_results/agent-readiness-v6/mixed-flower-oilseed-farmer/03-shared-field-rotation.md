@@ -31,4 +31,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` 40 ac, zones `Z-0
 
 - **Partially functional**: shared history and rotation are wired for both crops, but the per-bushel crop-plan tool cannot record a flower plan (MXF-02).
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — `record_crop_plan` accepts a bunch-denominated flower plan (`unit: 'bunch'`, `targetYieldBunchesPerAcre`, `expectedPriceCentsPerBunch`) and rejects per-bushel flower pricing. The pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

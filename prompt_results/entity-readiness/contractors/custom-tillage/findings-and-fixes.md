@@ -349,3 +349,42 @@ than as findings:
 - **`contractorRate` RangeError.** Only a direct call at ≤ 0% remaining throws;
   the tool path pre-checks and returns structured `CONTRACTOR_UNAVAILABLE`. No
   harness crash was found.
+
+---
+
+## Implementation status (2026-12-31)
+
+All seven findings are now **Implemented and verified**. Each `Status: open in
+current source` line above records the audit-time state; the code and tests below
+are the post-fix state.
+
+| ID | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#get_competitors` (contractorCapacity now uses `contractorPriceRateCents`); the other read surfaces already used the same helper (`machinery.ts#contractorMarketView`, `observe-views.ts` till quote strips and booked `quotedRatePerAcre`, `foundation.ts#sharedMarketReport`), and `bookContractor` charges `contractorPriceRateCents` | `CT-18` in `tests/unit/entity-readiness/contractors-custom-tillage.test.ts`: published market/status/observation/competitor quote equals the hired `ratePerAcre` after a ±20 standing change, and below-quote offers still reject |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts` (`tillSettingsFromInput`, `depthCm`/`passes`/`depth_cm`/`passCount` schema keys, `till_soil` effectData on the synthetic till, spec persistence); `src/farmbench/engine/coop-system.ts#contractorBookingFieldEffect` (till `till_soil` effectData from the spec); `src/farmbench/engine/state/record-state.ts#ScheduledItemState.contractorSpec` (`depthCm`, `passes`) | `CT-19`: immediate and booked till set `seedbedPrepared`, same-year `seedbedYearIndex`, `seedbedQuality > 0`; `depthCm`/`passes` bounds validated; no-till leaves it false |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/work-window-block.ts#workWindowBlock` accepts `till` and maps it to the `outdoor` assessment; `hire-contractor.ts` immediate till branch calls it before mutation; `coop-system.ts#settleDueContractorBookings` defers a due till booking on a closed window (3-deferral forfeiture cap) | `CT-20`: smoke and lightning refuse with `PRECONDITION_FAILED` / `WORK_WINDOW_CLOSED` and no state change; a due booking defers without charge; an open window completes |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` writes the `hire_contractor_crew` marker for every week of the settled booking window via `accumulateContractorCrewMarker`; `bookedCrewDaysForWeek` reads it | `CT-21` and `tests/contractor-quote.test.ts`: booked crew-days stay drawn after settlement and are removed from the next week |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#fieldTrafficableForWork` / `#fieldWorkable` (tile-aware authority) used by `hire-contractor.ts` and `coop-system.ts`; observation publishes the same tile-aware flag | `CT-22`: a tile-drained saturated field is workable and completes a hire, while the drainless equivalent refuses `FIELD_NOT_TRAFFICABLE`; frozen stays refused |
+| F-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` computes per-service and per-week capacity through `contractorContext` → `bookedCrewDaysForWeek` | `CT-23`: after an immediate hire, `get_shared_market`, `get_contractor_market` and `get_machinery_status` report the same `bookedCrewDays` |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts` enforces `absoluteWeek <= currentAbsoluteWeek + 8` and publishes `horizonEndWeek = currentWeek + 9`; `bookContractor` scans 9 candidate weeks over the 8-week quote surface | `CT-10` (till) and `tests/contractor-quote.test.ts` ("the booking horizon scans nine weeks ahead over the eight-week surface") |
+
+### Intentional behaviour changes
+
+- The contractor `till` operation now stamps `seedbedPrepared`/`seedbedQuality`
+  through the one `applyFieldOperationCompletion` writer, so a custom-tilled
+  field earns the same same-year seedbed establishment factor an owned till pass
+  earns.
+- `hire_contractor` accepts optional `depthCm` (0 < depth ≤ 20) and `passes`
+  (1–3) for `till`; default is `{depthCm: 10, passes: 1}`. Values outside the
+  bounds return `VALIDATION_ERROR` without mutating state.
+- A `till` hire (immediate or settled) now observes the outdoor work window
+  (`SMOKE_RESTRICTED` / `LIGHTNING_WINDOW`), matching the owned `till` path.
+- The competitor-marketing surface (`get_competitors`) now publishes the seeded
+  pricing-basis rate, matching every other contractor read side.
+
+### Verification commands (see `verification.md` for exact output)
+
+- `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts` → 43 pass, 0 fail
+- `bun test tests/contractor-quote.test.ts` → 18 pass, 0 fail
+- `bunx biome check <touched files>` → 0 errors (4 pre-existing warnings)
+- `bunx tsc --noEmit -p tsconfig.till-check.json` → environment-limited (killed after 150s; no diagnostics emitted before kill)

@@ -1,5 +1,7 @@
 # Stage 1 — Orientation
 
+> **Post-remediation status (2026-12-31):** DC-10 is implemented and verified — `get_dairy_status` and `get_herd_status` publish `milkKgPerDay` from the calibrated Wood curve. The audit below is retained as the pre-remediation snapshot.
+
 Can a correct agent see age, production, condition, SCC, cull class/value,
 empty stalls, replacement due and slot capacity before it commits a turnover
 decision? Traced: `get_herd_status`, `get_genetics`, `get_observation`,

@@ -122,3 +122,41 @@ first; prior `agent-readiness-v6/`, `consequences/` and earlier
 - Zero-caller anchors: 1
 - Unexported anchors: 0
 - lat.md references unresolved: 0
+
+## Implementation verification (2026-12-30)
+
+Commands run (narrow, per-file):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-swine.test.ts` | **61 pass, 0 fail** (191 expects) |
+| `bun test tests/unit/entity-readiness/animals-swine-consequences.test.ts` | **17 pass, 0 fail** (47 expects) |
+| `bun test tests/unit/engine/livestock-depth-e.test.ts tests/unit/engine/housing.test.ts` | **28 pass, 0 fail** |
+| `bun test tests/unit/animal-fixes-high.test.ts tests/unit/animal-fixes-critical.test.ts` | **14 pass, 0 fail** |
+| `bunx biome check <22 touched source/test files>` | 0 errors (26 pre-existing warnings, 2 infos) |
+| `bun run catalog` | OK (catalog hash `d2d1afd0…`) |
+| `lat check` | Runs; 260 pre-existing repo-wide `@lat` failures, none from the edited `lat.md` lines or new symbols |
+| scoped `tsc -p tsconfig.swine.tmp.json` | **Environment-limited**: timed out at 240 s with no output; temp config removed |
+
+Targeted files exercised by the passing suites: `livestock-constants.ts`,
+`livestock-welfare.ts`, `livestock-tick.ts`, `livestock-health.ts`,
+`livestock-growth.ts`, `livestock-sale-gate.ts`, `livestock-processing.ts`,
+`livestock-husbandry.ts`, `livestock-nutrition.ts`,
+`calibrated-livestock.ts`, `care.ts`, `observe-alerts.ts`,
+`observe-views.ts`, `observe.ts`, `tools/registry/foundation.ts`,
+`tools/registry/animal-care.ts`, `tools/registry/markets.ts`,
+`registry-livestock-sales.ts`, `registry-livestock.ts`,
+`registry-livestock-depth.ts`, `catalog/data/animals/animals.json`, and the
+two swine test files.
+
+Two unrelated failures were observed when running shared suites touched by
+parallel work: `tests/unit/engine/agent-readiness-wave-g.test.ts` (beef-cow
+purchase-age expectation from a parallel catalog edit) and
+`tests/unit/engine/agent-readiness-v2-crossfile.test.ts` (SP-4 curing rounding
+in `value-added-processing`, not swine scope). Neither failure touches a swine
+assertion.
+
+Golden/reference artifacts were not regenerated. The swine catalog price/age
+and two-stage growth curve change the inputs of noop/reference-year hashes for
+runs that buy or tick swine, so those artifacts are reported as stale rather
+than rewritten.

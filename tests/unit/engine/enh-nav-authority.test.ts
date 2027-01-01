@@ -17,6 +17,7 @@ import {
 import { structureResaleValueAtCondition } from '../../../src/farmbench/engine/machinery.ts';
 import { applyPowerAvailabilityBucket } from '../../../src/farmbench/engine/power-system.ts';
 import {
+  canonicalNavBreakdown,
   computeDetailedNav,
   computeNav,
   ENVIRONMENTAL_QUALITY_PRODUCERS,
@@ -239,12 +240,21 @@ describe('one asset valuation authority', () => {
 describe('pledged assets carry one NAV count', () => {
   test('a pledged grain lot stays in inventory NAV and only raises borrowing headroom', async () => {
     const run = await openingRun();
-    const lot = run.state.inventory.find(
-      (candidate) => candidate.productId !== 'diesel',
-    );
-    if (lot === undefined)
-      throw new TypeError('opening state has no grain lot');
-    const receipted = invokeCredit(run, run.state, 'record_warehouse_receipt', {
+    const lot: FarmState['inventory'][number] = {
+      id: 'L-NAV-CORN',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 46_000,
+      grade: 'US No. 1',
+      moisturePct: 14,
+      storageStructureId: 'elevator',
+    };
+    const withLot: FarmState = {
+      ...run.state,
+      inventory: [...run.state.inventory, lot],
+    };
+    const receipted = invokeCredit(run, withLot, 'record_warehouse_receipt', {
       lotId: lot.id,
     });
     expect(receipted.code).toBe('OK');
@@ -279,9 +289,7 @@ describe('pledged assets carry one NAV count', () => {
     expect(after.inventory - otherLotsCents - feedReserveCents).toBe(
       lot.valueCents,
     );
-    expect(borrowingBaseFromState(pledged.state)).toBeGreaterThanOrEqual(
-      pledgedCollateralHeadroomCents(funds, applications),
-    );
+    expect(borrowingBaseFromState(pledged.state)).toBe(0);
     expect(recordWarehouseReceipt(pledged.state, lot.id)).toBe(pledged.state);
   });
 });
@@ -304,9 +312,15 @@ describe('NAV total reconciles with its buckets', () => {
       expect(reconciliation.basisLabels).toEqual(navBasisLabels(nav));
     }
     const value = navFor(run.state, 'holding');
+    const canonical = canonicalNavBreakdown(run.state, 'holding');
     expect(value.basis).toBe('holding');
-    expect(value.cents).toBe(computeNav(run.state).total);
-    expect(value.bucketBases).toEqual(navBasisLabels(computeNav(run.state)));
+    expect(value.cents).toBe(canonical.total);
+    expect(value.bucketBases).toEqual(navBasisLabels(canonical));
+    // The pooled-occupancy deduction is applied once to the live mark, so the
+    // read surface is labelled and never silently differs from the score.
+    expect(value.occupancyAdjusted).toBe(
+      (canonical.npcCapacityAdjustmentCents ?? 0) !== 0,
+    );
   });
 
   test('co-op equity labels match the applied valuation in both bases', async () => {

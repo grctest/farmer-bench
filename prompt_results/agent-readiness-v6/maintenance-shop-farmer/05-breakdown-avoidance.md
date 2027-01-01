@@ -4,7 +4,15 @@ Persona question: does condition and engine hours actually drive breakdown odds,
 grounding, cold-start risk and paused-order recovery — and do the shop tools reduce
 that risk?
 
-**Stage verdict: Functional (engine), with a recovery mismatch on the shop path.**
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** Shop jobs now persist and resume their paused
+work orders through the same gate as direct repairs (MSH-32), and the generic
+ready-tick pass no longer clears an open shop job's downtime.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Functional (engine), with a recovery mismatch on the shop path.**
 Every named helper has a live caller in `createMachinerySystem` or the scheduler.
 The defect is that the shop repair path does not ride the persisted pause/resume
 seam (MSH-32), so the "repair → resume" recovery is manual for shop jobs.

@@ -112,7 +112,7 @@ describe('T8 ledger shape: additive observer, absent in standard opens', () => {
       hours: 4,
       materialsCostCents: 10_000,
       debtPoints: 12,
-      dueStartDay: 100,
+      dueStartDay: 1,
       dueEndDay: 140,
     });
     expect(booked.code).toBe('OK');
@@ -157,7 +157,7 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
     });
   });
 
-  test('get_upkeep in standard returns the reserve proxy only', () => {
+  test('get_upkeep keeps the reserve proxy and adds zero-debt observer fields', () => {
     const state = buildStartingState(catalog);
     const got = tool('get_upkeep').invoke(state, {});
     const assetValueCents =
@@ -170,8 +170,12 @@ describe('T8 proxy preserved: upkeepReserve + neglect proxy byte-identical', () 
         0,
       );
     expect(got.code).toBe('OK');
-    expect(got.data).toEqual({
+    expect(got.data).toMatchObject({
       reserveCents: upkeepReserve(assetValueCents, 0.05, false).reserveCents,
+      ledgerSize: 0,
+      deferredCount: 0,
+      debtPoints: 0,
+      assetHaircutPct: 0,
     });
   });
 
@@ -206,7 +210,7 @@ describe('T8 read path: realism extends, standard never moves', () => {
       hours: 4,
       materialsCostCents: 10_000,
       debtPoints: 12,
-      dueStartDay: 100,
+      dueStartDay: 1,
       dueEndDay: 140,
     });
     const standard = tool('get_upkeep').invoke(booked.state, {});
@@ -249,7 +253,10 @@ describe('T8 Night wiring: realism-only deferred accrual', () => {
   });
 
   test('realism Night with deferred debt posts the daily accrual + notice', () => {
-    const base = buildStartingState(catalog);
+    const base = {
+      ...buildStartingState(catalog),
+      clock: clockOn(0, 120, 'morning'),
+    };
     const booked = tool('defer_upkeep').invoke(base, {
       itemId: 'UP-NIGHT',
       category: 'machinery',
@@ -260,7 +267,8 @@ describe('T8 Night wiring: realism-only deferred accrual', () => {
       dueEndDay: 140,
     });
     const state = realism(booked.state);
-    const clock = nightClock(state);
+    // The due window closed on day 140, so the night observer accrues from 141.
+    const clock = clockOn(0, 141, 'night');
     const standardNext = createFinanceSystem().run(booked.state, {
       completedClock: clock,
       seed: 't8-night-divergence',

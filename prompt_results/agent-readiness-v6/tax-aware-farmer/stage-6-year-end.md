@@ -50,3 +50,9 @@ cash-flow views, and verify the day-365 finance order and year-boundary persiste
 the day-365 night order is preserved. The close is not gated to year end, the balance
 sheet silently ignores arguments, and the invariant hub does not police prepaid-tax or
 filed-return parity.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-08 (`close_period` refuses mid-year with `PRECONDITION_FAILED`;
+`get_balance_sheet` echoes `ignoredArgs`) and TAX-AF-05 are implemented and verified.
+Stage verdict now: **Fully functional (technical)**.

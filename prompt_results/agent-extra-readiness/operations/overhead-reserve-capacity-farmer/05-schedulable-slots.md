@@ -65,3 +65,6 @@ number the scheduler will bind (F4).
 
 `source-verified`, `runtime-probed` (`probe-02`, `probe-03`, `probe-05`),
 `test-verified`.
+## Post-fix (2026-12-31)
+
+Resolved: `get_action_capacity` now nets `boundOperators` into `schedulableCrew`/`schedulableBindableCrew`, publishes `truckSlots`/`truckSlotsBound`/`truckSlotsFree` and `dispatchSlots`, and distinguishes `phaseCrewHours` from `availableCrewHours`; `schedulableCrewSlots` now matches dispatch. See [README.md](README.md) and [findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-fix-verification-2026-12-31).

@@ -55,3 +55,39 @@ Counts of files in `src/farmbench` referencing each symbol: `forecastWeatherWith
 - No live model provider was used; all calls go through `createRun` + `createSession` +
   `invokeTool`.
 - The executable probes are deterministic; rerunning them on seed 1 reproduces the values cited.
+
+## Post-fix verification (2026-12-30)
+
+All commands below were run from `/workspace/farmer-bench` after implementing F-01 through F-10.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/forecast-skill-auditor-fixes.test.ts` (with `--timeout 60000`) | 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-07.test.ts tests/unit/engine/enh-slice-23.test.ts tests/unit/w3-insurance.test.ts` | 23 pass, 0 fail |
+| `bun test tests/unit/engine/weather.test.ts` (`--timeout 60000`) | all pass when the pre-existing 5.2 s monthly-means test is allowed its timeout; calibration band test passes |
+| `bun test tests/unit/engine/forage.test.ts tests/unit/engine/forage-weather-environmental.test.ts tests/unit/engine/p2-environmental-observability.test.ts tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts` | 43 pass, 0 fail |
+| `bun test tests/harvest-context.test.ts tests/unit/engine/frost-chain-readiness.test.ts tests/unit/engine/frost-hardiness-authority.test.ts` | 26 pass; 1 unrelated pre-existing ledger test fails |
+| `bun test tests/unit/tools/information-economy.test.ts tests/unit/tools/registry-inventory.test.ts tests/unit/tools/schema-handler-parity.test.ts` | 24 pass, 6 unrelated pre-existing/shared-tree failures (clock invariant, schema vocabulary drift) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | passed inside the earlier 3-file run |
+
+### Probes re-run (stdout captured; original `.out` evidence left untouched)
+
+| Probe | Result |
+|---|---|
+| `probe-forecast-loop.seed1.ts` | `OK`; `variableTag: "tMaxC"`; `get_forecast_calibration {includeErrors:true}` returns `OK`; top-level `pending` equals `calibration.pending`; observation JSON now names `submit_forecast` |
+| `probe-price-calibration.seed1.ts` | `OK`; calibration `verified: 2`, `pending: 1`; `get_value_of_information` `OK` |
+| `probe-price-scored.seed1.ts` | price scored at D+1 (`actual 458`, `MAE 42`); weather `actual 10.5` (run-climate truth) |
+| `probe-coverage-basis.seed1.ts` | `day3.toolForecast 11.3` (regime truth `12.3` ± seeded noise); report `actual 10.8` matches run-climate truth; `intervalCoverage` and `legacyIntervalCoverage` both `coverage: 1` |
+| `probe-decision-effect.seed1.ts` | `forwardHarvestForecastMinC` -3.2 °C (regime-aware); sugar-beet gate still `requiresOverride: true`, `qualityRisk: 0.4` |
+| `probe-full-year.seed1.ts` | BLOCKED by an unrelated shared-tree schema regression: `end_phase {interrupt: 'none'}` now fails `VALIDATION_ERROR` (`interrupt must be boolean`) because `interrupt` was added to `EXTRA_BOOLEAN_TOOL_ARGS` outside this report's scope. An adapted script calling `end_phase {wake_in_days: 30}` (omitting `interrupt`) verified 4 day-1 forecasts: after 30 days, `verified: 3`, `pending: 1` (soybean day-200), `coverage: 1`, `mixedUnits: true`. The full 365-day run itself was not re-run because the shared host is heavily loaded (a full-year probe exceeded a 10-minute budget). |
+
+### Tooling checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check` on all touched source and test files | passes after formatting |
+| `bun run api:check` | pass — `public API manifest matches 1111 exports` |
+| `lat check` | exit 1 with 242 pre-existing repository errors; the two reported for `lat.md/weather.md` (`broken link livestock-systems#Weather-driven pickup outcomes`, missing `HAIL_BACKGROUND_INTENSITY_SHARE` symbol) are pre-existing and unrelated to the edited paragraph; zero errors reference `lat.md/marketing-channels.md` |
+| `bun run types` | NOT COMPLETED — `tsc --noEmit` exceeded a 600 s budget and was terminated with `SIGTERM`; a second standalone `bunx tsc --noEmit` run hit a 900 s timeout (exit 124). The shared host is heavily loaded and this repository's full typecheck could not finish within budget. All touched code is exercised (and therefore parsed/executed) by the passing `bun test` runs above. |

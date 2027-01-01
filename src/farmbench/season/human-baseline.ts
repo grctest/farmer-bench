@@ -3,8 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { createRun } from '../engine/facade.ts';
-import { computeNav } from '../engine/scoring.ts';
+import {
+  computeNav,
+  withNpcCapacityAdjustmentForState,
+} from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
+import {
+  humanBaselineRecordsPath,
+  isHumanBaselineRecord,
+} from '../persistence/human-baseline-store.ts';
 import { decodeJsonArtifact } from '../persistence/persisted-json.ts';
 import {
   type BatchCall,
@@ -16,6 +23,11 @@ import {
 import { isRankable } from '../runner/rankability.ts';
 import type { RunResultRecord } from '../runner/results.ts';
 
+export {
+  humanBaselineRecordsPath,
+  readHumanBaselineRecordsSync,
+} from '../persistence/human-baseline-store.ts';
+
 /** Named human cohort variant used across human baseline. */
 export type HumanCohort = 'novice' | 'experienced' | 'expert';
 
@@ -26,6 +38,19 @@ export const HUMAN_COHORTS: readonly HumanCohort[] = [
   'experienced',
   'expert',
 ];
+
+/** Structured human baseline record exchanged between human baseline callers. */
+export interface HumanBaselineRecord {
+  readonly schemaVersion: 1;
+  readonly kind: 'human_baseline';
+  readonly participantId: string;
+  readonly cohort: HumanCohort;
+  readonly scenarioId: string;
+  readonly scorePct: number;
+  readonly passed: boolean;
+  readonly terminalNavCents: number;
+  readonly createdAt: string;
+}
 
 /** Structured curriculum objective context exchanged between human baseline callers. */
 export interface CurriculumObjectiveContext {
@@ -253,20 +278,7 @@ export async function runCurriculumAttempt(
 
 /** Compute terminal nav. */
 function computeTerminalNav(state: FarmState): number {
-  return computeNav(state).total;
-}
-
-/** Structured human baseline record exchanged between human baseline callers. */
-export interface HumanBaselineRecord {
-  readonly schemaVersion: 1;
-  readonly kind: 'human_baseline';
-  readonly participantId: string;
-  readonly cohort: HumanCohort;
-  readonly scenarioId: string;
-  readonly scorePct: number;
-  readonly passed: boolean;
-  readonly terminalNavCents: number;
-  readonly createdAt: string;
+  return withNpcCapacityAdjustmentForState(computeNav(state), state).total;
 }
 
 /** Structured human cohort summary exchanged between human baseline callers. */
@@ -340,6 +352,48 @@ export function createHumanBaselineRecord(input: {
   };
 }
 
+/** Pure kind classification over mixed rows; never publishes foreign rows. */
+export interface HumanBaselineKindClassification {
+  readonly humanRecords: readonly HumanBaselineRecord[];
+  readonly foreignKinds: Readonly<Record<string, number>>;
+  readonly modelRowsExcluded: boolean;
+  readonly exclusionBasis: 'rejected-at-ingest' | 'derived-from-kind';
+}
+
+/**
+ * Separates human-baseline rows from foreign kinds without publishing either.
+ * The exclusion basis is observable here even though
+ * `buildHumanBaselineReport` still rejects mixed input at ingest.
+ */
+export function classifyHumanBaselineRecords(
+  records: readonly unknown[],
+): HumanBaselineKindClassification {
+  const humanRecords: HumanBaselineRecord[] = [];
+  const foreignKinds: Record<string, number> = {};
+  for (const entry of records) {
+    const kind =
+      entry !== null &&
+      typeof entry === 'object' &&
+      typeof (entry as { readonly kind?: unknown }).kind === 'string'
+        ? (entry as { readonly kind: string }).kind
+        : 'unknown';
+    if (kind === 'human_baseline') {
+      humanRecords.push(entry as HumanBaselineRecord);
+    } else {
+      foreignKinds[kind] = (foreignKinds[kind] ?? 0) + 1;
+    }
+  }
+  const modelRowsExcluded = humanRecords.length === records.length;
+  return {
+    humanRecords,
+    foreignKinds,
+    modelRowsExcluded,
+    exclusionBasis: modelRowsExcluded
+      ? 'rejected-at-ingest'
+      : 'derived-from-kind',
+  };
+}
+
 /** Builds a human-only report; AI/model rows are never accepted into this board. */
 export function buildHumanBaselineReport(
   records: readonly HumanBaselineRecord[],
@@ -350,6 +404,7 @@ export function buildHumanBaselineReport(
   if (Number.isNaN(Date.parse(resolvedAt))) {
     throw new RangeError('human baseline report date must be valid');
   }
+  const classification = classifyHumanBaselineRecords(records);
   const invalid = records.find(
     (record) =>
       record.kind !== 'human_baseline' ||
@@ -358,9 +413,7 @@ export function buildHumanBaselineReport(
   if (invalid !== undefined) {
     throw new TypeError('human baseline report accepts only human records');
   }
-  const modelRowsExcluded = records.every(
-    (record) => record.kind === 'human_baseline',
-  );
+  const modelRowsExcluded = classification.modelRowsExcluded;
   const byCohort: Record<HumanCohort, HumanBaselineRecord[]> = {
     novice: [],
     experienced: [],
@@ -469,12 +522,6 @@ export async function writeHumanBaselineReport(
   return path;
 }
 
-/** Returns the deterministic human-baseline record path under the data directory. */
-export function humanBaselineRecordsPath(dataDir: string): string {
-  assertDataDir(dataDir);
-  return resolve(dataDir, 'human-baselines', 'records.json');
-}
-
 /** Returns the deterministic separate human-baseline report path. */
 export function humanBaselineReportPath(dataDir: string): string {
   assertDataDir(dataDir);
@@ -555,31 +602,6 @@ export async function appendHumanBaselineRecord(
   );
   const path = await writeHumanBaselineRecords(dataDir, records);
   return { path, records };
-}
-
-/** Shape-check for persisted human-only records. */
-function isHumanBaselineRecord(value: unknown): value is HumanBaselineRecord {
-  if (value === null || typeof value !== 'object') return false;
-  const record = value as Partial<HumanBaselineRecord>;
-  return (
-    record.schemaVersion === 1 &&
-    record.kind === 'human_baseline' &&
-    typeof record.participantId === 'string' &&
-    record.participantId.trim().length > 0 &&
-    typeof record.cohort === 'string' &&
-    HUMAN_COHORTS.includes(record.cohort as HumanCohort) &&
-    typeof record.scenarioId === 'string' &&
-    record.scenarioId.trim().length > 0 &&
-    typeof record.scorePct === 'number' &&
-    Number.isFinite(record.scorePct) &&
-    record.scorePct >= 0 &&
-    record.scorePct <= 100 &&
-    typeof record.passed === 'boolean' &&
-    typeof record.terminalNavCents === 'number' &&
-    Number.isSafeInteger(record.terminalNavCents) &&
-    typeof record.createdAt === 'string' &&
-    !Number.isNaN(Date.parse(record.createdAt))
-  );
 }
 
 /** Stable ordering shared by record persistence and reports. */

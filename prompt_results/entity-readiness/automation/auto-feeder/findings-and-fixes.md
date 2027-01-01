@@ -23,6 +23,74 @@ and an unlinked feeder emits `AUTOMATION_NO_HERD`).
 
 ---
 
+## Implementation status
+
+Post-remediation on 2026-12-30. Every finding below is **Implemented and
+verified**.
+
+| Id | Severity | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| AF-M1 | High | Implemented and verified | `src/farmbench/engine/automation-assets.ts#activeAutomationAssetsForState`, `#automationLabourHoursForState`; `src/farmbench/engine/automation.ts#chargeAutomationLabourNight` (reads the same predicate) | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-M1 active automation labour credit" (3 tests) |
+| AF-M2 | High | Implemented and verified | `src/farmbench/engine/automation-assets.ts#AUTOMATION_CONDITION_WEAR_PER_NIGHT`, `#useAutomationAsset`, `#automationServiceObservation`; `lat.md/scheduler.md` | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-M2 wear-cycle billing"; updated `tests/unit/engine/automation-effects-model.test.ts`, `tests/unit/engine/costed-automation.test.ts` |
+| AF-L1 | Low | Implemented and verified | `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (debits `repairs`), `#sellAutomationAsset` (credits full `equipment` basis, debits `equipment_disposal_loss` for the shortfall) | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-L1 ledger classification"; updated `tests/unit/engine/automation-maintenance.test.ts` |
+| AF-L2 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts` `get_automation_status` (`lastNight`, `boundAssetIds`, `advisoryRuleIds`, per-rule `boundAssetId`/`advisory`); `src/farmbench/engine/automation.ts` (`AUTOMATION_RULE_ADVISORY` structured enabling tool); `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-L2 status surface" (2 tests) |
+| AF-L3 | Low | Implemented and verified | `src/farmbench/engine/power-system.ts#powerRecoveryToolForState`; `src/farmbench/engine/automation.ts` `POWER_UNAVAILABLE` notices; `src/farmbench/tools/registry/operations.ts` `get_power_status` (`recoveryTool`, conditional `enablingTool`) | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-L3 power recovery hints" (2 tests) |
+| AF-L4 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts` `buy_automation` refusal (`reason: HERD_REQUIRED`, `requiredArg: linkedId`, `enablingTool: get_herd_status`, message) | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-L4 missing linkedId refusal" |
+| AF-L5 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (unique ids, `auto_feeder` `linkedId` resolves to a live herd); `src/farmbench/runner/lifecycle-drivers-environmental.ts` (counterfactual asset links a live herd) | `tests/unit/engine/auto-feeder-readiness.test.ts` — "AF-L5 leverage invariants"; updated `tests/unit/engine/automation-maintenance.test.ts` fixture |
+
+### Intentional behavior changes
+
+- **AF-M1** — Only installed, serviced (`conditionPct > 0`) assets bound by an
+  enabled rule earn the published labour credit or incur the Night labour
+  charge. An installed-but-idle asset reports `assetCount: 0` and
+  `installedAssetCount: 1` in `automationLabourHoursForState`.
+- **AF-M2** — A working Night now wears `AUTOMATION_CONDITION_WEAR_PER_NIGHT`
+  (`100 / 365`) condition points instead of `1`, so 365 working Nights cost one
+  published annual-fee repair cycle. The year-boundary
+  `chargeAutomationAnnualMaintenance` charge is retained; a continuously
+  operating `auto_feeder` therefore costs 180,000¢ annual maintenance plus
+  ~180,000¢ wear repairs per year (360,000¢ total, down from ~837,000¢). The
+  `automationServiceObservation.serviceDueDay` estimate uses the same wear
+  rate.
+- **AF-L1** — Repair cost is now an expense (`repairs`). A sale credits the
+  full `equipment` acquisition basis and books the shortfall from
+  condition-scaled proceeds to `equipment_disposal_loss`, so the balance sheet
+  carries no phantom equipment residual.
+- **AF-L2** — `get_automation_status` rules now carry `boundAssetId` and
+  `advisory`, and the payload adds `lastNight`, `boundAssetIds`,
+  `advisoryRuleIds`. Advisory notices always carry a structured `enablingTool`.
+- **AF-L3** — `POWER_UNAVAILABLE` and `get_power_status` derive the recovery
+  tool from the power seam: no/insufficient generator or missing transfer
+  switch → `buy_automation`; dry reserve → `refuel_generator`; otherwise
+  `get_power_status`. A healthy grid-up farm keeps `enablingTool:
+  settle_power_export`.
+- **AF-L4** — `buy_automation` on an unlinked `auto_feeder` returns
+  `VALIDATION_ERROR` with a specific `HERD_REQUIRED` payload instead of a bare
+  validation failure.
+- **AF-L5** — `assertLeverageState` now rejects duplicate automation asset ids
+  and any `auto_feeder` whose `linkedId` is absent or does not resolve to a
+  live herd.
+
+### Golden / reference artifacts
+
+Condition wear is now fractional (`100 / 365`) and sale/repair ledger postings
+changed accounts. Any golden or reference-year artifact that records an
+automation asset's exact `conditionPct`, the `equipment` balance after a
+service/sale, or `equipment_disposal_loss` is stale by this change and was not
+regenerated per instruction. Its comparability impact is limited to
+automation-wearing fixtures and ledger balance-sheet totals; score NAV is
+unchanged because it values automation from asset state.
+
+### Remaining environment-limited checks
+
+The full repository `bun run types` did not finish within ~3 minutes on this
+machine and was killed; a scoped type check covering every touched source file
+passed. Pre-existing failures in unrelated test files (`ledger cash must equal
+the finance cash balance` fixtures, `resume_work_order`, `UNKNOWN_TOOL`) were
+observed and left untouched.
+
+
+
 ## AF-M1 (High) — unbound/worn labour credit
 
 **Evidence (source-verified).**

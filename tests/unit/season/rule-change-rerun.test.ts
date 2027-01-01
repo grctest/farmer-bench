@@ -69,4 +69,25 @@ describe('H-4 rule-change rerun gate', () => {
     expect(decision.required).toBe(false);
     expect(decision.pass).toBe(true);
   });
+
+  test('a registered erratum that requires a rerun forces the decision', () => {
+    const decision = evaluateRuleChangeRerun({
+      changedRules: [],
+      errataRequiresRerun: true,
+      currentEngineBuildHash: ENGINE,
+      committedRulesHash: RULES,
+      manifests: [],
+    });
+    expect(decision.required).toBe(true);
+    expect(decision.errataRequiresRerun).toBe(true);
+    expect(decision.pass).toBe(false);
+    const fresh = evaluateRuleChangeRerun({
+      changedRules: [],
+      errataRequiresRerun: true,
+      currentEngineBuildHash: ENGINE,
+      committedRulesHash: RULES,
+      manifests: [manifest()],
+    });
+    expect(fresh.pass).toBe(true);
+  });
 });

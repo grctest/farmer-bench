@@ -70,3 +70,7 @@ are consistent.
 ## Findings touching this stage
 
 - L-02 (Low): residual `finalPlantingOverride` parameter/type/invariant cell (public tools reject it).
+
+## Implementation note (2026-12-31)
+
+L-02 is fixed: `finalPlantingCoverage` no longer accepts an override parameter, `WorkOrderEffectData` no longer declares `finalPlantingOverride`, and `assertStateInvariants` rejects that key on persisted plant effect data. See `findings-and-fixes.md#implementation-status-2026-12-31`.

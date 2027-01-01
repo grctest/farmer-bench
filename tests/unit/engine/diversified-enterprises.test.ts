@@ -161,7 +161,11 @@ describe('diversified enterprises', () => {
     const rich = {
       ...base,
       finance: { ...base.finance, cashCents: 100_000_000 },
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 150 })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 150,
+        manureKg: 150 * 50,
+      })),
     };
     const built = buildDigester(rich, rich.clock);
     expect(built.ok).toBe(true);
@@ -169,10 +173,18 @@ describe('diversified enterprises', () => {
     expect(
       built.state.structures.some((s) => s.id.startsWith('DIGESTER')),
     ).toBe(true);
-    const settled = settleBiogasRevenue(built.state, rich.clock);
+    const settled = settleBiogasRevenue(built.state, {
+      ...rich.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    });
     expect(settled.ok).toBe(true);
     if (!settled.ok) throw new TypeError('biogas failed');
-    expect(settleBiogasRevenue(settled.state, rich.clock).ok).toBe(false);
+    expect(
+      settleBiogasRevenue(settled.state, {
+        ...rich.clock,
+        day: ENERGY_SETTLEMENT_DAYS,
+      }).ok,
+    ).toBe(false);
     const fieldId = built.state.fields[0]?.id ?? 'F-001';
     const nitrogenBefore = settled.state.fields[0]?.soil.nitrogenKgHa ?? 0;
     const applied = applyDigestate(settled.state, fieldId, rich.clock);
@@ -197,7 +209,9 @@ describe('diversified enterprises', () => {
       fieldId: session.run.state.fields[0]?.id ?? 'F-001',
       technology: 'solar',
     });
-    expect(['OK', 'INSUFFICIENT_FUNDS']).toContain(converted.code);
+    expect(['OK', 'INSUFFICIENT_FUNDS', 'INSUFFICIENT_CASH']).toContain(
+      converted.code,
+    );
   });
 });
 

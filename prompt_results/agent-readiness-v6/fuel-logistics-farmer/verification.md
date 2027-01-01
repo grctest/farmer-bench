@@ -103,3 +103,52 @@ Tool registry checks:
 - Economic viability: **not verified** — no runtime probe; source arithmetic is
   not used to claim profitability.
 - Overall: **Partially functional**.
+
+## Post-remediation verification (2026-12-31)
+
+### Changes verified
+
+- `src/farmbench/tools/registry/machinery-logistics.ts`: F-01 rationing,
+  F-03 ledger cash, F-06 fuel quality stamp.
+- `src/farmbench/engine/input-market.ts`: F-02 diesel grade stamp, F-09
+  duplicate-lot dedupe.
+- `src/farmbench/tools/registry/market-input-quote.ts`: F-07 `fuel_delivery`
+  in-transit.
+- `src/farmbench/engine/observe.ts`: F-08 `input_delivery` pending count.
+- `src/farmbench/engine/fuel-pricing.ts`: F-10 removed 120 c/L delivery floor.
+- `src/farmbench/engine/machinery-system.ts`: F-05 implement calibration in the
+  Night draw.
+- `src/farmbench/tools/registry/scheduler.ts`: F-04 `governingConstraints` /
+  `fuelBuffer` in `get_action_capacity`.
+- `src/farmbench/tools/registry/machinery.ts`: F-11 yard fuel in
+  `get_machinery_status`.
+- `src/farmbench/engine/state/invariants-extra.ts` +
+  `src/farmbench/engine/state/invariants.ts`: F-12 `fuel_delivery` validation
+  and yard-diesel cap invariant.
+- `tests/fuel-pricing.test.ts`: updated to the no-floor contract (F-10).
+- `tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts`: new regression
+  suite covering F-01..F-12.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` | 16 pass / 0 fail |
+| `timeout 180 bun test tests/fuel-pricing.test.ts tests/unit/w3-fuel.test.ts` | 20 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` | 9 pass / 0 fail |
+| `timeout 180 bunx biome check <touched files>` | 0 errors (lint warnings only, pre-existing) |
+
+### Environment note
+
+Two unrelated suites (`tests/unit/runner/machinery-09-tools.test.ts` and
+`tests/unit/engine/input-macro-stockout.test.ts`) show pre-existing failures
+unrelated to these changes: e.g. the opening `utility_tractor_75` reports
+`fuelTankL === fuelCapacityL === 70` so the legacy `winter grade` test receives
+`TANK_FULL`, and the input-macro test builds an `evening` clock without
+matching ticks (`INVARIANT_VIOLATION` on `[clock]`). Neither touches the fuel
+code paths changed here, and neither was modified.
+
+### Economic viability
+
+Still **not verified** — no fixed-seed 365-day dispatcher run was executed.
+

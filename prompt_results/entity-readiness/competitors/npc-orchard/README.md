@@ -4,10 +4,12 @@ Static audit report for `prompts/plan-prompt/competitor-02-npc-orchard.md`. Re-d
 
 ## Overall verdict
 
-**Partially functional** — source-only verification; no fixed-seed dispatcher replay was authorised or run.
+**Fully functional** — all eight findings (NO-09 to NO-17) are implemented in current source and verified by targeted fixed-seed regression tests run on 2026-12-31 (see the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md)). The 1,460-tick public dispatcher replay was still not run, so no long-horizon profitability claim is made.
 
-- **Technical support:** Partially functional. The `npc-orchard` catalog row, seeded opening, tick system, shared contractor/elevator gates, and non-official relative-NAV report are all source-wired. Several consequences are incomplete or inconsistent: shared market pressure is advisory only, one public contractor-capacity surface omits NPC occupancy, and the relative-NAV occupancy adjustment is unreachable through the live `get_competitors` path.
-- **Economic result:** Partially realised and not runtime-probed. `npc-orchard`'s 180 acres and 20% contractor share do reduce the farm's contractor and shared-elevator allowances through deterministic source paths, but the orchard does not move realised grain basis or settlement prices. No seed-specific profitability or NAV claim is made.
+- **Technical support:** Fully functional. The `npc-orchard` catalog row, seeded opening (NAV, cash, debt, standing), tick system, shared contractor/elevator gates, settlement-effective shared-market basis pressure, reconciling public capacity/owner readouts, relative-NAV occupancy adjustment, coherent certificate acreage, published return band and per-row provenance are all live and covered by regression tests.
+- **Economic result:** Realised. `npc-orchard`'s 180 operated acres (160 owned) and 20% contractor share reduce the farm's contractor and shared-elevator allowances through deterministic source paths, and the persisted NPC supply/pressure term now discounts realised grain basis and settlement prices at the evening market close. The official scoring mechanics are unchanged; no seed-specific profitability or NAV claim is made beyond the targeted probes.
+
+**Historical pre-remediation status:** the original static audit below found the entity partially functional; the evidence and finding text are preserved verbatim for traceability, with resolution recorded in "Implementation status" in findings-and-fixes.md.
 
 ## Evidence configuration
 
@@ -23,7 +25,9 @@ Any future fixed-seed replay should use the following recorded configuration:
 
 All material claims below are **source-verified** unless explicitly labelled otherwise. No committed artifact, runtime probe, or historical result is used as proof of today's behaviour. A scripted competitor must not read private farm state; `competitorOpeningEconomics` reads only the competitor definition and the shared seed. The later arena tick reads the shared public market close and mirrors farm delivery reservations into the shared slot projection, not private farm input or output decisions.
 
-## Stage results
+## Stage results (historical pre-remediation)
+
+The stage rows below record the original 2026-12-28 static audit. Every stage issue was subsequently resolved and verified; see "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
 
 | Stage | Result | Technical support | Economic relevance |
 |---|---|---|---|

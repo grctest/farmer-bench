@@ -195,3 +195,45 @@ All regressions above are proposed as source-unit tests in the existing suites
 (`tests/unit/engine/input-macro-stockout.test.ts`, `tests/unit/engine/soil-grading.test.ts`,
 `tests/unit/engine/varieties.test.ts`, `tests/unit/tool-schema-parity.test.ts`). None were run in this
 pass (audit constraint: no `bun test`).
+
+## Implementation status (remediation pass, 2026-12-31)
+
+Every open finding was re-derived against current source before editing. Four had already been
+remediated by earlier seed/soil passes; the rest were fixed at the root cause. All findings are
+**Implemented and verified** unless noted.
+
+| id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| VS-01 | Medium | Implemented and verified | `src/farmbench/engine/varieties.ts` (`VarietyFieldStress`, `VarietyDestinationFit`, `fitAdjustedChoice`, `rankVarietiesCanonical`); `src/farmbench/tools/registry/observe.ts` (`get_variety_ranking` schema + field-stress/destination folding + `assumptions.fieldStress/destination`); `src/farmbench/engine/state/types.ts` (`VarietyRankingDecisionState`, `ExtendedSystemsState.varietyRankingDecisions`); `src/farmbench/tools/registry-work-order-planting.ts` (`recordVarietyRankingDecision` on whole-field and zoned planting); `src/farmbench/tools/input-schema-fallbacks.ts` (`AUDITED_TOOL_ARG_KEYS.get_variety_ranking`); `lat.md/enterprise-economics.md` | `tests/unit/agent-readiness-v6-variety-selection-farmer.test.ts` VS-01 cases: class-B 0.85 scaling, stress penalty, destination echo/rejection, persisted `varietyRankingDecisions` decision. |
+| F-VS-01 | High | Implemented and verified | `src/farmbench/tools/registry/observe.ts` (`get_variety_ranking` explicit closed `schemaWithExtraArgs` with `remainingGdd`, `frostRisk`, `crop`/`cropId`/`crop_id`, `fieldId`/`field_id`, `fieldStress`, `destination`); `src/farmbench/tools/input-schema-fallbacks.ts` (audited args) | Boundary reads: `validateToolArgs(get_variety_ranking, {crop_id:'corn', remainingGdd:900, frostRisk:0.2})` now `ok:true`; unknown key still `additional properties`; handler echoes `assumptions.remainingGdd`/`frostRisk`. |
+| F-VS-02 | High | Implemented and verified (already present) | `src/farmbench/tools/registry/observe.ts` (`get_soil_report` `schemaWithExtraArgs` with `fieldId`/`field_id`, `stalenessRule`; unknown field returns `VALIDATION_ERROR`) | Boundary read `validateToolArgs(get_soil_report, {field_id:'F1'})` `ok:true`; test asserts scoped OK and unknown-field `VALIDATION_ERROR`. |
+| F-VS-03 | High | Implemented and verified | `src/farmbench/engine/input-market.ts` (`plantedRefugeAcresForProduct`, `refugeOrderGate` now rejects a compliant-looking attestation not backed by planted non-host cover and echoes `ignoredArgs`); `src/farmbench/engine/input-market.ts` JSDoc; `src/farmbench/tools/registry/inputs.ts` still forwards verified acres | Tests: unbacked `refugeAcres:20/refugeTotalAcres:100` → `REFUGE_REQUIRED`; planted soybean refuge → `OK`; shortfall → `REFUGE_SHORTFALL` with no scheduled item / ledger / cash change. `tests/strict-policy-gates.test.ts` and SSR-02 updated to the planted-cover contract. |
+| F-VS-04 | Medium | Implemented and verified (already present) | `src/farmbench/engine/specialty-contracts.ts#postStewardshipFine` once-key; callers `registry-work-order-planting.ts` and `registry-work-order-activation.ts` use `saved-trait-seed-fine:<lotKey>`; `registry/inputs.ts#relicense_seed` uses the same key | Test `F-VS-04` asserts a second post for the same once-key reports `alreadyPosted` and adds no ledger row; SSR-03 exercises plant/relicense. |
+| F-VS-05 | Medium | Implemented and verified | `src/farmbench/engine/input-market.ts#placeInputOrder` calls `seedOrderRefugeCheck({policy:'strict', state, productId, ...})` for refuge-requiring programmes and returns `refugeRequired`, `refugeCode`, `refugeRequiredPct` | Test: a backed refuge order returns `refugeChecked:true`, `refugeCompliant:true`, `refugeRequired:true`. |
+| F-VS-06 | Low | Implemented and verified (already present) | `src/farmbench/engine/input-market.ts#placeInputOrder` calls `supplierOrderFill` for the order-level fill; `inputAvailability` also delegates to it | Test: an order above the 20,000,000 seed cap returns `PARTIAL_FILL` with `fulfilledQuantity:20000000`; `input-macro-stockout.test.ts` passes. |
+| F-VS-07 | Low | Implemented | `src/farmbench/engine/input-market.ts#seedOrderRefugeCheck` JSDoc now describes the fail-closed gate, not "order-side only" | Source-verified; no runtime branch affected. |
+| F-VS-08 | Low | Implemented and verified | `src/farmbench/catalog/varieties.ts` (`varietyOrderDemandIndex`, `varietyOrderAvailability` `yearIndex` + deterministic demand); `src/farmbench/tools/registry/inputs.ts` passes `yearIndex`, deterministic demand and supplier stock | Test: hot `corn_full_110rm` on day 150 returns `STOCK_OUT`; cool `corn-105rm` on day 150 orders `OK`; early day-30 call keeps discount. |
+| F-VS-09 | Low | Implemented and verified | `src/farmbench/engine/varieties.ts#varietyStressSensitivities` shared helper; `src/farmbench/engine/crop-zones.ts#plantZone` resolves `resolveVarietyTraits` and writes sensitivities; `src/farmbench/engine/crop-completion.ts` uses the shared helper | Test: zoned `corn-115rm` stand has lower water sensitivity than the neutral zone stand. |
+| F-VS-10 | Low | Implemented and verified (already present) | `src/farmbench/engine/observe.ts#v6ObservationViews` filters `input_delivery` | Test: `buildObservation(order_input state).v6.logistics.pendingInputs === 1`. |
+
+### Intentional behavior changes
+
+- Ordering trait seed with a refuge obligation now requires an actual planted non-host refuge field
+  (live stand or active planting order) backing the attested acres. Caller numbers with no planted
+  cover return `REFUGE_REQUIRED` and are echoed in `ignoredArgs`.
+- `get_variety_ranking` with `fieldId` now folds the field's persisted stress (compaction, stone,
+  stale lime, water shortfall) into `expectedYieldFactor` and reports it under `assumptions.fieldStress`.
+- A variety SKU with deterministic dealer demand >= 0.95 sells out after day 120 through
+  `order_input` (the previously dead sell-out branch).
+- Planting persists `extendedSystems.varietyRankingDecisions[yearIndex:fieldId]`.
+
+### Verification commands (narrow)
+
+- `bun test tests/unit/agent-readiness-v6-variety-selection-farmer.test.ts` — 15 pass, 0 fail.
+- `bun test tests/unit/engine/crop-zones.test.ts` — 14 pass, 0 fail.
+- `bun test tests/unit/engine/input-macro-stockout.test.ts` — 12 pass, 0 fail.
+- `bun test tests/unit/engine/specialty-input-depth.test.ts` — 10 pass, 0 fail.
+- `bun test tests/strict-policy-gates.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` — 27 pass, 0 fail (SSR-02 updated to the planted-refuge backing contract; SSR-14 updated to the SSH-01 rationing contract where substitute recovery recovers a share of the shortfall and the order is a `PARTIAL_FILL`).
+- `bunx biome check <13 touched files>` — 0 errors (warnings only).
+- `lat check` — no new errors from the touched lat sections (pre-existing repo-wide errors remain).

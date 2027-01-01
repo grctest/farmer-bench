@@ -6,7 +6,19 @@ current source (`src/`) and current design docs (`lat.md/`), re-derived on
 
 ## Overall verdict
 
-**Partially functional**
+**Fully functional (source-verified, post-remediation)**
+
+The audit-time verdict was **Partially functional** (preserved below for the
+record). Findings F-01..F-11 were implemented and verified on 2026-12-30; see
+the Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md).
+
+| Axis | Result | Evidence class |
+|---|---|---|
+| Technical support | Fully functional: layer and broiler loops are exposed → reachable → executed → effective → settled in source; the registered layer program now out-produces the unregistered baseline, the hatchery/molt seam is coherent, and the housing capital/upkeep seam is live | source-verified (unit-tested) |
+| Economic result | Layer flock profitable; broiler batch now positive margin at catalog prices (160 c/lb); registered layer program out-yields the unregistered baseline; forced molt restarts the lay age curve at a per-head cost | source-derived arithmetic (not runtime-probed) |
+
+### Audit-time snapshot (2026-12-28, before remediation)
 
 | Axis | Result | Evidence class |
 |---|---|---|
@@ -15,7 +27,8 @@ current source (`src/`) and current design docs (`lat.md/`), re-derived on
 
 No fixed-seed dispatcher probe was run: the prompt allows one only with
 explicit operator authorization, which was not granted in this pass. Nothing
-below is claimed as `runtime-probed`.
+below is claimed as `runtime-probed`. The 2026-12-30 remediation was verified
+with targeted unit tests rather than a dispatcher probe.
 
 ## Model recorded for the economics
 

@@ -3,6 +3,7 @@
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import { withinHerdIncidencePct } from './livestock-cohorts.ts';
+import { applicableHealthTaskKinds } from './livestock-constants.ts';
 import { healthCoverageRiskFactor } from './livestock-health.ts';
 import {
   applyDairyHpaiMilkHold,
@@ -76,22 +77,30 @@ export function herdSharesWaterWith(
   herd: {
     readonly id: string;
     readonly paddockId?: string;
+    readonly housingId?: string;
     readonly head?: number;
   },
   herds: readonly {
     readonly id: string;
     readonly paddockId?: string;
+    readonly housingId?: string;
     readonly head?: number;
   }[],
 ): boolean {
-  if (typeof herd.paddockId !== 'string' || herd.paddockId.length === 0) {
-    return false;
-  }
+  const sharesPaddock =
+    typeof herd.paddockId === 'string' && herd.paddockId.length > 0;
+  // Confined poultry share a house's water line and air space rather than a
+  // paddock trough, so two live flocks in the same `housingId` couple on the
+  // same contact amplifier.
+  const sharesHousing =
+    typeof herd.housingId === 'string' && herd.housingId.length > 0;
+  if (!sharesPaddock && !sharesHousing) return false;
   return herds.some(
     (candidate) =>
       candidate.id !== herd.id &&
       (candidate.head ?? 0) > 0 &&
-      candidate.paddockId === herd.paddockId,
+      ((sharesPaddock && candidate.paddockId === herd.paddockId) ||
+        (sharesHousing && candidate.housingId === herd.housingId)),
   );
 }
 
@@ -162,16 +171,33 @@ export interface ProgrammeTaskLike {
   readonly lastDoneDay?: number;
 }
 
-/** Counts complete and in-date tasks, mirroring the programme coverage rule. */
-function programmeTaskCounts(
-  tasks: readonly ProgrammeTaskLike[],
-  now: number,
-  intervalDaysFor: (kind: string) => number | undefined,
-): { readonly done: number; readonly total: number } {
+const DEFAULT_TASK_INTERVAL_DAYS: Readonly<Record<string, number>> = {
+  vaccinate: 365,
+  preg_check: 60,
+  lameness_score: 30,
+  fec: 90,
+  scc: 30,
+};
+
+/**
+ * Per-herd programme coverage percentage over the species-applicable published
+ * task set, or null when no tasks are scheduled. A single completed task can no
+ * longer buy full coverage.
+ */
+export function programmeCoveragePct(
+  herd: HerdState,
+  clock: { readonly day: number; readonly yearIndex: number },
+): number | null {
+  const tasks = herd.healthProgramme?.tasks ?? [];
+  if (tasks.length === 0) return null;
+  const kinds = applicableHealthTaskKinds(herd.speciesId);
+  if (kinds.length === 0) return null;
+  const now = absoluteDay(clock.yearIndex, clock.day);
   let done = 0;
-  for (const task of tasks) {
-    if (task.status !== 'complete') continue;
-    const interval = intervalDaysFor(task.kind);
+  for (const kind of kinds) {
+    const task = tasks.find((entry) => entry.kind === kind);
+    if (task === undefined || task.status !== 'complete') continue;
+    const interval = DEFAULT_TASK_INTERVAL_DAYS[kind];
     if (
       interval === undefined ||
       task.lastDoneYearIndex === undefined ||
@@ -184,31 +210,7 @@ function programmeTaskCounts(
       absoluteDay(task.lastDoneYearIndex, task.lastDoneDay) + interval;
     if (now < nextDue) done += 1;
   }
-  return { done, total: tasks.length };
-}
-
-const DEFAULT_TASK_INTERVAL_DAYS: Readonly<Record<string, number>> = {
-  vaccinate: 365,
-  preg_check: 60,
-  lameness_score: 30,
-  fec: 90,
-  scc: 30,
-};
-
-/** Per-herd programme coverage percentage, or null when no tasks are scheduled. */
-export function programmeCoveragePct(
-  herd: HerdState,
-  clock: { readonly day: number; readonly yearIndex: number },
-): number | null {
-  const tasks = herd.healthProgramme?.tasks ?? [];
-  if (tasks.length === 0) return null;
-  const now = absoluteDay(clock.yearIndex, clock.day);
-  const { done, total } = programmeTaskCounts(
-    tasks,
-    now,
-    (kind) => DEFAULT_TASK_INTERVAL_DAYS[kind],
-  );
-  return total === 0 ? null : Math.round((done / total) * 100);
+  return Math.round((done / kinds.length) * 100);
 }
 
 /** Returns true when the herd is under a movement/sale quarantine. */
@@ -513,4 +515,33 @@ export function neighbourIntroductionMultiplier(
     uplift += (severity as number) * proximity * 0.25;
   }
   return Math.round(Math.min(NEIGHBOUR_PRESSURE_CAP, 1 + uplift) * 1000) / 1000;
+}
+
+/**
+ * Shared drive-alley, bunk and water-line contact for feedlot pens on one
+ * farm. A diseased pen exposes a neighbouring pen through the shared feed
+ * bunk and water line even when the two herds share no `paddockId`: each
+ * other live feedlot herd contributes `severity x 0.5` on shared premises or
+ * `severity x 0.25` for a co-resident farm pen, bounded by the same
+ * `WITHIN_HERD_CONTACT_CAP` and folded into `introductionMultiplier`.
+ */
+export function feedlotSharedFacilityMultiplier(
+  herd: HerdState,
+  allHerds: readonly HerdState[],
+): number {
+  if (herd.speciesId !== 'feedlot') return 1;
+  let uplift = 0;
+  for (const other of allHerds) {
+    if (other.id === herd.id) continue;
+    if (other.speciesId !== 'feedlot') continue;
+    if ((other.head ?? 0) <= 0) continue;
+    const severity = other.disease?.severity;
+    if (!Number.isFinite(severity) || (severity as number) <= 0) continue;
+    const samePremises =
+      herd.premisesId !== undefined && herd.premisesId === other.premisesId;
+    uplift += (severity as number) * (samePremises ? 0.5 : 0.25);
+  }
+  return (
+    Math.round(Math.min(WITHIN_HERD_CONTACT_CAP, 1 + uplift) * 1000) / 1000
+  );
 }

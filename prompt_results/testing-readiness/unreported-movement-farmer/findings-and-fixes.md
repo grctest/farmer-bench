@@ -191,3 +191,45 @@ and reportables` (or the cited section) stating that a T7 evasion stamps the
 contacted flock with the calibrated standstill and that manure from an HPAI
 flock is not separately restricted in this build (or wire a disposal gate if
 intended). No code change is required for this audit.
+
+## Implementation status (2026-12-31)
+
+Every finding below is implemented and verified against the current tree. The
+original audit evidence above is preserved; each row names the files/symbols
+changed and the test or probe that now covers it.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — `CONTROL_ZONE_BLOCK` unregistered result code | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES`) | `tests/unit/unreported-movement-farmer.test.ts` — `CONTROL_ZONE_BLOCK is a registered domain rejection code` asserts the code is in both lists, `isDomainRejectionCode` is true, and both `manage_livestock action=sell` and `send_to_processing` return `CONTROL_ZONE_BLOCK` with `session.harnessErrors` empty; seed-1 probe `controlZoneSale` now returns `CONTROL_ZONE_BLOCK` for both outlets |
+| F2 — farm-level control zone only written by `report_disease` | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#depopulateFollowup` (mirrors the herd's active radius onto `extendedSystems.diseaseControlZones` before removal); `src/farmbench/engine/livestock.ts` (night pass records every herd-carried radius via `recordDiseaseControlZone`); `src/farmbench/engine/livestock.ts#autoDepopulatePoultryHpai` and `registry-livestock-followups.ts` report handler already persisted the zone | `tests/unit/unreported-movement-farmer.test.ts` — `a state-owned control zone outlives the infected flock` (orderStandstill without `report_disease`, depopulate, healthy flock still `CONTROL_ZONE_BLOCK`); seed-1 probe `unreportedNaturalZone` now yields `farmZonesAfterDepop = [DZONE-high_path_ai-0]` and `postDepopGate = CONTROL_ZONE_BLOCK` |
+| F3 — clear-flag echo contract unreachable through the dispatcher | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`CROSSFIX_HANDLER_ARG_KEYS.manage_livestock`, `V3_HANDLER_ARG_KEYS`, `BOOLEAN_TOOL_ARGS`, `AUDITED_TOOL_ARG_KEYS.manage_livestock` echoed entry) | `tests/unit/unreported-movement-farmer.test.ts` — `clear-flag echo contract reaches the handler through the dispatcher` sends all six flags through `invokeTool` and gets `STANDSTILL_BLOCK` with all six in `ignoredArgs` and zero movements; seed-1 probe `dispatcherClearFlags` is now `STANDSTILL_BLOCK` (was `VALIDATION_ERROR`) |
+| F4 — `get_livestock_movements` rejects its `herdId` filter | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (`READ_ARG_ALLOWLIST` admits `herdId`/`herd_id` so the generated read schema keeps the filter) | `tests/unit/unreported-movement-farmer.test.ts` — `get_livestock_movements accepts its herdId filter` passes `{ herdId: 'H-001' }` and gets `OK` with one herd; seed-1 probe `movementReadout.herdIdFilter` is `OK` (was `VALIDATION_ERROR`) |
+| F5 — explicit-distance control-zone check not species-guarded | Low | Implemented and verified | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` — both the unresolved-distance and explicit-distance branches now apply the zone radius to every species (removed the avian-only fallback) | `tests/unit/unreported-movement-farmer.test.ts` — `the control zone blocks every species on both distance paths` sends a sheep through the tool and the explicit-distance gate and gets `CONTROL_ZONE_BLOCK` on both; seed-1 probe `controlZoneSheepToolPath` and `controlZoneGateSheep` agree |
+| F6 — `Manure management` has no pathogen/disposal consequence documented | Low | Implemented and verified | `lat.md/livestock-systems.md#Movement, processing, and reportables` now documents the `AVIAN_EVASION`/`EVASION_SPREAD` consequences and that an infected flock's manure carries no separate movement-evasion rule (ordinary `applyManure` nutrient/setback checks still apply) | `bunx lat check` resolves the new symbol link `[[src/farmbench/tools/registry/manure.ts#applyManure]]` |
+
+### Additional defect found and fixed in the same scope
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F7 — `manage_livestock action=depopulate all: true` rejected as `must be string` | Medium | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` — `all` added to `BOOLEAN_TOOL_ARGS` so the generated closed schema admits the boolean the handler reads (`input['all'] === true`) | `tests/unit/unreported-movement-farmer.test.ts` — `depopulate accepts the boolean all flag` and the indemnity-forfeiture test; seed-1 probe `indemnityAfterEvasion` is `OK` (0 c, `indemnityForfeited: true`) and `indemnityControl` pays 24,000 c again (both were `VALIDATION_ERROR` before the fix) |
+
+### Intentional behavior changes
+
+- A sheep/mammal inside an active HPAI zone radius is now refused through the
+  tool path as well as the explicit-distance gate (`CONTROL_ZONE_BLOCK`). The
+  previous split let a mammal sell through the tool while an explicit distance
+  blocked it; the gate is now uniformly fail-closed on the published radius.
+- A standstill order not filed through `report_disease` now writes the
+  farm-level `diseaseControlZones` record (at the Night pass and at
+  depopulation) so the zone cannot be lifted by depopulating the infected flock.
+- `all` on the generated fallback schemas is typed as a boolean instead of an
+  untyped string.
+
+### Artifact / golden impact
+
+No golden or reference artifacts were regenerated. The control-zone record and
+`all` boolean typing can change state hashes for runs that exercise a natural
+poultry HPAI draw or a `manage_livestock action=depopulate all: true` call, so
+stored golden/reference fixtures covering those paths may need the usual
+regeneration step by the maintainer. `bun run golden:update` and
+`bun run reference:year` were not run.

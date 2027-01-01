@@ -1,0 +1,863 @@
+{
+  "seed": "1",
+  "orientation": {
+    "beforePosting": {
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0,
+      "financeCashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 1,
+      "ledgerBalanced": true
+    },
+    "observationFinance": {
+      "cashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "cashReconciled": true,
+      "receivablesCents": 0,
+      "accountsPayableCents": 0,
+      "debtCents": 0,
+      "operatingLineCents": 5000000,
+      "navCents": 22151886,
+      "bankruptcyReason": null
+    },
+    "observationCashCents": 10000000,
+    "observationHasLedgerField": true,
+    "getFinance": {
+      "cashCents": 10000000,
+      "debtCents": 0,
+      "operatingLineCents": 5000000,
+      "termLoans": [],
+      "negativeCashDays": 0,
+      "overdraftDays": 0,
+      "insolventDays": 0,
+      "propertyTaxInstallmentsPaid": 0,
+      "ledgerCashCents": 10000000,
+      "cashReconciled": true,
+      "receivablesCents": 0,
+      "accountsPayableCents": 0,
+      "ledger": {
+        "balanced": true,
+        "periodStatus": {
+          "yearIndex": 0,
+          "closed": false,
+          "closedAtTick": null,
+          "postable": true,
+          "closedPeriods": []
+        },
+        "trialBalanceDigest": {
+          "nonZeroAccounts": 3,
+          "totalAccounts": 50,
+          "profitAndLossCents": 0,
+          "cashCents": 10000000
+        }
+      }
+    },
+    "getBalanceSheetCashRow": {
+      "accountId": "cash",
+      "type": "asset",
+      "balanceCents": 10000000
+    },
+    "getBalanceSheetTopKeys": [
+      "assetsCents",
+      "liabilitiesCents",
+      "equityCents",
+      "retainedProfitCents",
+      "balanced",
+      "trialBalance",
+      "periodStatus",
+      "recentPostings"
+    ]
+  },
+  "spotCashPosting": {
+    "tool": "sell_machine",
+    "code": "OK",
+    "proceedsCents": 312375,
+    "before": {
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0,
+      "financeCashCents": 10000000,
+      "ledgerCashCents": 10000000,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 1,
+      "ledgerBalanced": true
+    },
+    "after": {
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0,
+      "financeCashCents": 10312375,
+      "ledgerCashCents": 10312375,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 2,
+      "ledgerBalanced": true
+    },
+    "cashDeltaCents": 312375,
+    "ledgerDeltaCents": 312375,
+    "posting": {
+      "id": "POST-000002",
+      "memo": "Equipment sale utility_tractor_75",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 312375
+        },
+        {
+          "accountId": "other_income",
+          "direction": "credit",
+          "amountCents": 312375
+        }
+      ],
+      "onceKey": null
+    }
+  },
+  "receivablePosting": {
+    "signCode": "OK",
+    "signData": {
+      "id": "FWD-0-1-0001",
+      "type": "deferred_pay",
+      "cropId": "corn",
+      "buyer": "spot_elevator",
+      "quantity": 1000,
+      "unit": "bu",
+      "priceCentsPerUnit": 460,
+      "deliveryYearIndex": 0,
+      "deliveryDay": 1,
+      "deliverySlot": "afternoon",
+      "paymentYearIndex": 0,
+      "paymentDay": 5,
+      "receivableCents": 0,
+      "status": "open",
+      "deliveredQuantity": 0,
+      "grossDeliveredQuantity": 0,
+      "scaleShrinkQuantity": 0,
+      "dryingFeeCents": 0,
+      "shortfallQuantity": 0,
+      "settlementCents": null,
+      "signingFeeCents": 5000,
+      "termsMultiplier": 1,
+      "signingFeeMultiplier": 1,
+      "shortfallAdderCentsPerUnit": 15,
+      "deferredStorageFeeCents": 5000,
+      "deferredStorageMonths": 1,
+      "deferredStoragePaymentAfterJan1": false
+    },
+    "beforeSign": {
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0,
+      "financeCashCents": 10312375,
+      "ledgerCashCents": 10312375,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 2,
+      "ledgerBalanced": true
+    },
+    "afterSign": {
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0,
+      "financeCashCents": 10307375,
+      "ledgerCashCents": 10307375,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 3,
+      "ledgerBalanced": true
+    },
+    "afterDelivery": {
+      "day": 1,
+      "phase": "evening",
+      "ticks": 2,
+      "financeCashCents": 10307375,
+      "ledgerCashCents": 10307375,
+      "reconciled": true,
+      "receivablesCents": 460000,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 6,
+      "ledgerBalanced": true
+    },
+    "cashUnchangedOnDelivery": true,
+    "deliveryPosting": {
+      "id": "POST-000006",
+      "memo": "Forward contract delivery: FWD-0-1-0001",
+      "entries": [
+        {
+          "accountId": "receivables",
+          "direction": "debit",
+          "amountCents": 460000
+        },
+        {
+          "accountId": "crop_sales",
+          "direction": "credit",
+          "amountCents": 460000
+        }
+      ]
+    }
+  },
+  "receivableSettlement": {
+    "afterPayment": {
+      "day": 6,
+      "phase": "morning",
+      "ticks": 20,
+      "financeCashCents": 10765648,
+      "ledgerCashCents": 10765648,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 15,
+      "ledgerBalanced": true
+    },
+    "contractStatus": "settled",
+    "contractReceivableCents": 0,
+    "paymentPosting": {
+      "id": "POST-000010",
+      "memo": "Deferred payment received: FWD-0-1-0001",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 460000
+        },
+        {
+          "accountId": "receivables",
+          "direction": "credit",
+          "amountCents": 460000
+        }
+      ]
+    },
+    "receivablesCleared": true,
+    "cashIncreasedByReceivable": false
+  },
+  "receivableSettlementMeasure": {
+    "day": 6,
+    "phase": "morning",
+    "ticks": 20,
+    "financeCashCents": 10765648,
+    "ledgerCashCents": 10765648,
+    "reconciled": true,
+    "receivablesCents": 0,
+    "operatingLoanCents": 0,
+    "termLoanCents": 0,
+    "debtCents": 0,
+    "postingCount": 15,
+    "ledgerBalanced": true
+  },
+  "deferredPayAndTermLoans": {
+    "borrowCode": "OK",
+    "borrowData": {
+      "amountCents": 500000,
+      "consentRequested": false,
+      "consentGranted": false
+    },
+    "before": {
+      "day": 6,
+      "phase": "morning",
+      "ticks": 20,
+      "financeCashCents": 10765648,
+      "ledgerCashCents": 10765648,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 0,
+      "termLoanCents": 0,
+      "debtCents": 0,
+      "postingCount": 15,
+      "ledgerBalanced": true
+    },
+    "afterBorrow": {
+      "day": 6,
+      "phase": "morning",
+      "ticks": 20,
+      "financeCashCents": 11265648,
+      "ledgerCashCents": 11265648,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 0,
+      "debtCents": 500000,
+      "postingCount": 16,
+      "ledgerBalanced": true
+    },
+    "operatingLoanLedgerCents": 500000,
+    "borrowingCashDeltaCents": 500000,
+    "creditCode": "OK",
+    "creditData": {
+      "scheduledId": "CRD-0-6-1",
+      "product": "equipment_term",
+      "amountCents": 800000,
+      "cashCents": 11065648,
+      "rateBps": 1200,
+      "primePct": 8,
+      "ignoredArgs": [],
+      "borrowingBaseCents": 0,
+      "lagDays": 7,
+      "disbursementYearIndex": 0,
+      "disbursementDay": 13,
+      "nextApplicationDay": 13,
+      "nextApplicationYearIndex": 0,
+      "crossYearSettlement": false,
+      "lastApplicationDay": 358,
+      "advisoryOnly": false,
+      "loanId": "CREDIT-equipment_term-CRD-0-6-1",
+      "requiredDownPaymentCents": 200000,
+      "downPaymentPostedCents": 200000,
+      "downPaymentPct": 20,
+      "financedPrincipalCents": 800000
+    },
+    "afterRequest": {
+      "day": 6,
+      "phase": "morning",
+      "ticks": 20,
+      "financeCashCents": 11065648,
+      "ledgerCashCents": 11065648,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 0,
+      "debtCents": 500000,
+      "postingCount": 17,
+      "ledgerBalanced": true
+    },
+    "cashUnchangedOnRequest": false,
+    "disbursementDay": 13,
+    "afterDisbursement": {
+      "day": 14,
+      "phase": "morning",
+      "ticks": 52,
+      "financeCashCents": 11824844,
+      "ledgerCashCents": 11824844,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 800000,
+      "debtCents": 500120,
+      "postingCount": 29,
+      "ledgerBalanced": true
+    },
+    "termLoanLedgerCents": 800000,
+    "termLoansSumCents": 800000,
+    "termLoanPosting": {
+      "id": "POST-000028",
+      "memo": "Term loan issued CREDIT-equipment_term-CRD-0-6-1",
+      "entries": [
+        {
+          "accountId": "cash",
+          "direction": "debit",
+          "amountCents": 800000
+        },
+        {
+          "accountId": "term_loan",
+          "direction": "credit",
+          "amountCents": 800000
+        }
+      ]
+    }
+  },
+  "deferredPayAndTermLoansMeasure": {
+    "day": 14,
+    "phase": "morning",
+    "ticks": 52,
+    "financeCashCents": 11824844,
+    "ledgerCashCents": 11824844,
+    "reconciled": true,
+    "receivablesCents": 0,
+    "operatingLoanCents": 500000,
+    "termLoanCents": 800000,
+    "debtCents": 500120,
+    "postingCount": 29,
+    "ledgerBalanced": true
+  },
+  "nightReconciliation": {
+    "before": {
+      "day": 14,
+      "phase": "morning",
+      "ticks": 52,
+      "financeCashCents": 11824844,
+      "ledgerCashCents": 11824844,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 800000,
+      "debtCents": 500120,
+      "postingCount": 29,
+      "ledgerBalanced": true
+    },
+    "phases": [
+      {
+        "step": 1,
+        "code": "OK",
+        "nextPhase": "afternoon",
+        "day": 14,
+        "reflection": false,
+        "phase": "afternoon",
+        "ticks": 53,
+        "financeCashCents": 11824844,
+        "ledgerCashCents": 11824844,
+        "reconciled": true,
+        "receivablesCents": 0,
+        "operatingLoanCents": 500000,
+        "termLoanCents": 800000,
+        "debtCents": 500120,
+        "postingCount": 30,
+        "ledgerBalanced": true,
+        "hub": {
+          "ok": true
+        }
+      },
+      {
+        "step": 2,
+        "code": "OK",
+        "nextPhase": "evening",
+        "day": 14,
+        "reflection": false,
+        "phase": "evening",
+        "ticks": 54,
+        "financeCashCents": 11824844,
+        "ledgerCashCents": 11824844,
+        "reconciled": true,
+        "receivablesCents": 0,
+        "operatingLoanCents": 500000,
+        "termLoanCents": 800000,
+        "debtCents": 500120,
+        "postingCount": 31,
+        "ledgerBalanced": true,
+        "hub": {
+          "ok": true
+        }
+      },
+      {
+        "step": 3,
+        "code": "OK",
+        "nextPhase": "morning",
+        "day": 15,
+        "reflection": true,
+        "phase": "morning",
+        "ticks": 56,
+        "financeCashCents": 11797509,
+        "ledgerCashCents": 11797509,
+        "reconciled": true,
+        "receivablesCents": 0,
+        "operatingLoanCents": 500000,
+        "termLoanCents": 800263,
+        "debtCents": 500240,
+        "postingCount": 40,
+        "ledgerBalanced": true,
+        "hub": {
+          "ok": true
+        }
+      },
+      {
+        "step": 4,
+        "code": "OK",
+        "nextPhase": "afternoon",
+        "day": 15,
+        "reflection": false,
+        "phase": "afternoon",
+        "ticks": 57,
+        "financeCashCents": 11797509,
+        "ledgerCashCents": 11797509,
+        "reconciled": true,
+        "receivablesCents": 0,
+        "operatingLoanCents": 500000,
+        "termLoanCents": 800263,
+        "debtCents": 500240,
+        "postingCount": 41,
+        "ledgerBalanced": true,
+        "hub": {
+          "ok": true
+        }
+      }
+    ],
+    "after": {
+      "day": 15,
+      "phase": "afternoon",
+      "ticks": 57,
+      "financeCashCents": 11797509,
+      "ledgerCashCents": 11797509,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 800263,
+      "debtCents": 500240,
+      "postingCount": 41,
+      "ledgerBalanced": true
+    },
+    "hub": {
+      "ok": true
+    }
+  },
+  "balanceComputation": {
+    "directLedgerCashCents": 11797509,
+    "financeCashCents": 11797509,
+    "equal": true,
+    "cashAccountRow": {
+      "accountId": "cash",
+      "debitsCents": 12072375,
+      "creditsCents": 274866
+    },
+    "cashAccountNormalDirection": 11797509,
+    "postingCount": 41
+  },
+  "hubAssertion": {
+    "ledgerVerdict": {
+      "domain": "ledger",
+      "ok": true
+    },
+    "corruptedFinanceThrows": "[ledger] ledger cash must equal the finance cash balance",
+    "corruptedLedgerThrows": "ledger does not balance: debits 13125125 != credits 13125124",
+    "liveCallers": {
+      "dispatcher": "src/farmbench/runner/dispatcher.ts:1660 assertStateInvariants(nextState) after every state-changing tool call",
+      "tick": "src/farmbench/engine/tick.ts:122 assertStateInvariants(current) when validate is on",
+      "summaryTick": "src/farmbench/engine/tick.ts assertSummaryInvariants every tick",
+      "postLedgerEntry": "src/farmbench/engine/ledger.ts postLedgerEntry calls assertLedgerBalanced(next) on every posting"
+    }
+  },
+  "committedYearEvidence": {
+    "seed1Attempt": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    "mechanicScenarioCount": 12,
+    "allLedgerBalanced": true,
+    "seed1MechanicScenarios": [
+      {
+        "scenario": "pulse_grain_sale",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "8da3a8647b3e7ac67ab9f87fb5ea9f826f1029ab958d818ae51ebb9e4cce15ec",
+        "openingNavCents": 35160538,
+        "terminalNavCents": 35168686,
+        "profitCents": 8148,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 46000,
+        "toolCodes": [
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "sell_spot",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "limit_order_fill",
+        "seed": "1",
+        "core": false,
+        "outcome": "completed",
+        "finalHash": "d864a79ea2eed48f4f3d40a5959a79b561d748ded35723674c58946e14b11bc8",
+        "openingNavCents": 35110638,
+        "terminalNavCents": 35110638,
+        "profitCents": 0,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 0,
+        "toolCodes": [
+          {
+            "tool": "place_limit_order",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "futures_options_settlement",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "55a618a250ad4914908bb3ffecd670ad1bb60112bb62fcf9f8b28cc614410ab2",
+        "openingNavCents": 35110638,
+        "terminalNavCents": 35110635,
+        "profitCents": -3,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 3572,
+        "toolCodes": [
+          {
+            "tool": "buy_futures",
+            "code": "OK"
+          },
+          {
+            "tool": "close_position",
+            "code": "OK"
+          },
+          {
+            "tool": "open_option",
+            "code": "OK"
+          },
+          {
+            "tool": "settle_option",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "grade_moisture_settlement",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "e31d25ee77d8ac950bafb4aa04585d804714aa44351aa9c6aba8f82ac7ac068f",
+        "openingNavCents": 35160538,
+        "terminalNavCents": 35154242,
+        "profitCents": -6296,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 43691,
+        "toolCodes": [
+          {
+            "tool": "settle_elevator",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "specialty_ip_malting_sale",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "8da3a8647b3e7ac67ab9f87fb5ea9f826f1029ab958d818ae51ebb9e4cce15ec",
+        "openingNavCents": 35160538,
+        "terminalNavCents": 35168686,
+        "profitCents": 8148,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 46000,
+        "toolCodes": [
+          {
+            "tool": "get_malting_n_guidance",
+            "code": "OK"
+          },
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "sell_spot",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "certification_welfare_sale",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "0548308b1c66cfa1e94146a8e6cdda1cbda45cd53b06719a2899f82f1d2eb68f",
+        "openingNavCents": 35160538,
+        "terminalNavCents": 35168686,
+        "profitCents": 8148,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 46000,
+        "toolCodes": [
+          {
+            "tool": "apply_certification",
+            "code": "OK"
+          },
+          {
+            "tool": "get_welfare_report",
+            "code": "OK"
+          },
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "end_phase",
+            "code": "OK"
+          },
+          {
+            "tool": "sell_spot",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "livestock_cull_auction",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "c40df0ea153cabc4d04a1ef37c1e695155ed4689dfc975641e4a9c6149863ce6",
+        "openingNavCents": 35110638,
+        "terminalNavCents": 35109955,
+        "profitCents": -683,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 116,
+        "toolCodes": [
+          {
+            "tool": "cull_livestock",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "machinery_resale_auction",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "c79ac95781531ccf05716ee1ceca0c02fce723df91c49e591bb7b1201589a88a",
+        "openingNavCents": 35110638,
+        "terminalNavCents": 34203807,
+        "profitCents": -906831,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 891352,
+        "toolCodes": [
+          {
+            "tool": "list_machine_auction",
+            "code": "OK"
+          },
+          {
+            "tool": "settle_machine_auction",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "structure_land_sale",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "004e8af17653b811cd3415ac185683fb72264eb473a00e08d35225cc1831e229",
+        "openingNavCents": 40100638,
+        "terminalNavCents": 40000838,
+        "profitCents": -99800,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 4900000,
+        "toolCodes": [
+          {
+            "tool": "sell_land",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "energy_biogas_ecosystem_credits",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "cd561f457243a5dce7aa424ee16e98fd086f424cd9429dc317752e2268a6d28d",
+        "openingNavCents": 35112035,
+        "terminalNavCents": 35314579,
+        "profitCents": 202544,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 1003150,
+        "toolCodes": [
+          {
+            "tool": "settle_ecosystem_credits",
+            "code": "OK"
+          },
+          {
+            "tool": "build_digester",
+            "code": "OK"
+          },
+          {
+            "tool": "settle_biogas_revenue",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "custom_hire",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "60f703235e17fcfb53bea3aca119a3326c23a59cc2015a7c50aada248f3dc003",
+        "openingNavCents": 35110638,
+        "terminalNavCents": 35116626,
+        "profitCents": 5988,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 6000,
+        "toolCodes": [
+          {
+            "tool": "record_ancillary_income",
+            "code": "OK"
+          }
+        ]
+      },
+      {
+        "scenario": "forage_byproduct_sale",
+        "seed": "1",
+        "core": true,
+        "outcome": "completed",
+        "finalHash": "c848954db75269ce7ede858106e4734eda04b1dcb99022412020591b4a4df5a1",
+        "openingNavCents": 35120618,
+        "terminalNavCents": 35112434,
+        "profitCents": -8184,
+        "ledgerBalanced": true,
+        "targetAccount": "cash",
+        "targetValueFlowCents": 1800,
+        "toolCodes": [
+          {
+            "tool": "sell_forage",
+            "code": "OK"
+          }
+        ]
+      }
+    ]
+  },
+  "final": {
+    "allReconciled": true,
+    "state": {
+      "day": 15,
+      "phase": "afternoon",
+      "ticks": 57,
+      "financeCashCents": 11797509,
+      "ledgerCashCents": 11797509,
+      "reconciled": true,
+      "receivablesCents": 0,
+      "operatingLoanCents": 500000,
+      "termLoanCents": 800263,
+      "debtCents": 500240,
+      "postingCount": 41,
+      "ledgerBalanced": true
+    },
+    "hub": {
+      "ok": true
+    }
+  }
+}

@@ -71,14 +71,24 @@
       "z2N": 95
     },
     "soilAfter": {
-      "fieldN": 95.74,
-      "z1N": 95,
-      "z2N": 95
+      "fieldN": 96.48,
+      "z1N": 96.48,
+      "z2N": 96.48
     },
-    "fieldDeltaN": 0.74,
-    "z1DeltaN": 0,
-    "z2DeltaN": 0,
+    "fieldDeltaN": 1.48,
+    "z1DeltaN": 1.48,
+    "z2DeltaN": 1.48,
     "zoomedAccepted": "OK",
-    "zoneApplicationLogsPresent": false
+    "zoneApplicationLogsPresent": true
+  },
+  "zoneScopedApplyManure": {
+    "code": "OK",
+    "fieldDeltaN": 0.74,
+    "z1DeltaN": 1.48,
+    "z2DeltaN": 0,
+    "hasLog": true
+  },
+  "unknownZoneApplyManure": {
+    "code": "UNKNOWN_ZONE"
   }
 }

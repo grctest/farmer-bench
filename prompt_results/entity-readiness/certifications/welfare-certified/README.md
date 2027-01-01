@@ -6,22 +6,22 @@ current tree on 2026-12-28.
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (source-verified and regression-tested).**
 
 The certification is exposed, in-year reachable, state-gated, record-gated and
 sale-consequential in current source. Enrolment, evidence-corroborated records,
 the seeded Night audit, suspension and paid reinstatement, the 8% processor
 premium (`resolveCertificationSale`), and observation surfaces are all live and
-wired. Five open Medium findings keep it short of "fully functional": the
-live-stock premium is silently volume-capped by enrolled acres while the
-response claims it is not, a caller can under-enrol to a few dollars while the
-processor path has no cap, the processor-outlet gate is only enforced for named
-milk outlets, the annual record requirement has no deadline/alert surface, and
-`certificationExpectedRecords` disagrees with `certificationRecordsComplete`
-across the crop-year boundary. Lower-severity drift (wrong enabling tool on the
-withheld-premium notice, stale test assertion, duplicate-record counting,
-`get_programs` having no certification surface, no `expiresAt` writer) is also
-recorded.
+wired. All findings from the 2026-12-28 audit were re-derived against the
+current tree; the open Medium/Low findings (CER-02, CER-03, CER-07, CER-11,
+CER-12, CER-13, CER-14, CER-15, CER-16) and the stale test assertion (CER-08)
+are now implemented and verified by
+`tests/unit/entity-readiness/welfare-certified-implementation.test.ts`, with
+CERT-02's livestock premium uncapped and truthful, enrolment priced on the whole
+eligible acreage, direct-channel livestock sales withholding the
+processor-only premium, the annual-record due day published, expiry/renewal
+live, and `get_programs` exposing the certification surface. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
 
 ### Technical support
 
@@ -44,6 +44,12 @@ Every loop stage has a live caller in current source:
 
 No fixed-seed dispatcher probe, live model provider, `bun test` or full check
 chain was run; runtime behaviour is **not re-probed** in this pass.
+
+**Post-implementation (2026-12-31):** the findings are now covered by
+`tests/unit/entity-readiness/welfare-certified-implementation.test.ts` (14
+passing tests) plus the existing `welfare-certification-livestock` (9 passing)
+and `certifications-grass-fed` (29 passing) regression files. See
+[verification.md](verification.md).
 
 ### Economic result
 
@@ -81,18 +87,18 @@ arithmetic are in [stage-08-profit-invariants.md](stage-08-profit-invariants.md)
 | Id | Severity | Status | One-line |
 |---|---|---|---|
 | CER-01 | High | Resolved | sale observation derives `recordsComplete` from the gate |
-| CER-02 | Medium | Open | live premium capped by enrolled acres (claimed uncapped); caller-chosen acres |
-| CER-03 | Medium | Open | `certificationExpectedRecords` vs `certificationRecordsComplete` bucket mismatch |
+| CER-02 | Medium | Resolved | livestock premium uncapped with truthful basis; enrolment bills the whole eligible acreage |
+| CER-03 | Medium | Resolved | expected records and completeness share one year rule |
 | CER-04 | High | Resolved | certification tool surface registered and provider-visible |
 | CER-05 | High | Resolved | evidence-free record call rejected |
 | CER-06 | High | Resolved | single transitional definition |
-| CER-07 | Medium | Open | no annual-record deadline/alert; welfare card lacks the next enabling tool |
-| CER-08 | Low | Open | stale test assertion on `prorationBasis` text |
+| CER-07 | Medium | Resolved | annual-record deadline published; welfare card names the next enabling tool |
+| CER-08 | Low | Resolved | test assertion matches the current basis string |
 | CER-09 | High | Resolved | `transition_years: 0` makes the 8% premium in-year reachable |
 | CER-10 | High | Resolved | `recordWelfareReputation` has a live caller and moves processor standing |
-| CER-11 | Medium | Open | `expiresAt` read but never written — no expiry/renewal lifecycle |
-| CER-12 | Low | Open | duplicate evidence rows are counted |
-| CER-13 | Medium | Open | processor-outlet gate bypassed on `sell_direct` / non-milk `sell_product` |
-| CER-14 | Low | Open | `CERTIFICATION_PREMIUM_WITHHELD` maps to `apply_certification` |
-| CER-15 | Low | Open | `get_programs` exposes no certification surface |
-| CER-16 | Low | Open | lapsed suspension leaves a stale reinstatement deadline |
+| CER-11 | Medium | Resolved | `expiresAt` written; expiry/renewal lifecycle live |
+| CER-12 | Low | Resolved | duplicate evidence rows refused and deduped |
+| CER-13 | Medium | Resolved | processor-only gate enforced on `sell_direct` and explicit outlets |
+| CER-14 | Low | Resolved | withheld-premium notice names the cause-specific enabling tool |
+| CER-15 | Low | Resolved | `get_programs` exposes the certification surface |
+| CER-16 | Low | Resolved | lapsed suspension drops the reinstatement deadline |

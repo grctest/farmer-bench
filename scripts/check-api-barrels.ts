@@ -45,6 +45,26 @@ const opsMissing = difference(
   new Set([...opsFacingKeys].filter((name) => rootKeys.has(name))),
   opsKeys,
 );
+const opsFacets: readonly [string, object][] = [
+  ['public/ops-config.ts', opsConfig],
+  ['public/ops-runner.ts', opsRunner],
+  ['public/ops-season.ts', opsSeason],
+  ['public/ops-tools.ts', opsTools],
+  ['public/ops-validity.ts', opsValidity],
+];
+const facetDrift: { readonly facet: string; readonly missing: string[] }[] = [];
+for (const [facet, module] of opsFacets) {
+  const facetKeys = exportNames(module);
+  const missing = [
+    ...difference(facetKeys, opsKeys).map(
+      (name) => `${name} (missing from ops-surface.ts)`,
+    ),
+    ...difference(facetKeys, rootKeys).map(
+      (name) => `${name} (missing from index.ts)`,
+    ),
+  ];
+  if (missing.length > 0) facetDrift.push({ facet, missing });
+}
 let failed = false;
 
 if (engineOnlyExtra.length > 0 || engineFacetExtra.length > 0) {
@@ -68,6 +88,14 @@ if (opsMissing.length > 0) {
     'ops-facing exports present in index.ts but missing from ops-surface.ts:',
   );
   for (const name of opsMissing) console.error(`  - ${name}`);
+}
+
+for (const { facet, missing } of facetDrift) {
+  failed = true;
+  console.error(
+    `ops facet ${facet} has exports missing from the public surface:`,
+  );
+  for (const entry of missing) console.error(`  - ${entry}`);
 }
 
 if (failed) process.exit(1);

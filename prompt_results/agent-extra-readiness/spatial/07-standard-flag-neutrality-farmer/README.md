@@ -6,6 +6,14 @@ fixed-seed (`--seed 1`) runtime probes.
 
 ## Verdict
 
+**Post-implementation pass (2026-12-31) — explicit default spatial flags are hash-neutral; non-default grid/zone flags are pinned to the single realism mode; cellM is threaded into the opening grid; full spatial config is recorded in provenance/manifest and guarded by a validity parity check.**
+
+This updates the original audit verdict below, whose evidence is kept intact.
+The original audit's failing items (F1–F6) are all now Implemented and
+verified; see `findings-and-fixes.md#Implementation status`.
+
+Original audit verdict (2026-12-29), retained for provenance:
+
 **Conditional pass — default-equivalent explicit flags are hash-neutral; non-default spatial flags are hash-changing but physics-inert.**
 
 - An explicit `spatial` override equal to `SPATIAL_DEFAULTS` produces the exact

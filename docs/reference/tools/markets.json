@@ -1,86 +1,84 @@
 [
   {
     "name": "sell_bulk_lot",
-    "description": "Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata.",
+    "description": "Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata. Hay and silage are refused here and settle through sell_forage.",
     "domain": "markets",
     "action": "sell_bulk_lot",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "sell_bulk_lotInput",
-      "description": "Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata.",
+      "description": "Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata. Hay and silage are refused here and settle through sell_forage.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "drift_override": {
-          "type": "boolean"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "lot_id": {
-          "type": "string"
+        "inventory_lot_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "manureKg": {
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "qty": {
           "type": "number"
         },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "mismatchOverride": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "mismatch_override": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
+        "quantityKg": {
           "type": "number"
         },
-        "price_basis": {
-          "type": "string"
+        "quantity": {
+          "type": "number"
         },
-        "proteinLotId": {
-          "type": "string"
+        "priceCents": {
+          "type": "number"
         },
-        "seed_lot_id": {
-          "type": "string"
+        "priceCentsPerUnit": {
+          "type": "number"
         },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "spray_now_override": {
-          "type": "boolean"
-        },
-        "trafficOverride": {
-          "type": "boolean"
-        },
-        "verb": {
-          "type": "string"
+        "priceCentsPerKg": {
+          "type": "number"
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "inventoryLotId"
+          ],
+          "properties": {
+            "inventoryLotId": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "inventory_lot_id"
+          ],
+          "properties": {
+            "inventory_lot_id": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "lotId"
+          ],
+          "properties": {
+            "lotId": {
+              "type": "string"
+            }
+          }
+        }
+      ]
     },
     "outputSchema": {
       "title": "sell_bulk_lotOutput",

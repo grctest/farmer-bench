@@ -57,3 +57,14 @@ gate trusts a caller `seedSkuId`; and a late replant can throw out of the schedu
 - F-SP-07 (Critical: unguarded replant throw → tick crash)
 - F-SP-08 (High: all-occupied zoned field charges seed, commits nothing)
 - F-SP-10 (Low: `operator` alias absent from closed schema)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-01: the zoned signed-programme gate and persisted `seedSkuId` use the
+lot-derived SKU (a disagreeing caller value is echoed in `ignoredArgs`). F-SP-07: a zoned
+replant is pre-checked with `canReplantZone` at ticket time (`VALIDATION_ERROR` /
+`NO_REPLANT_WINDOW`) and the scheduler wraps `applyZoneDECommit` in a try/catch routed to
+`failCropSettlement`. F-SP-08: an all-occupied zoned field returns `FIELD_OCCUPIED` with
+the per-zone `zoneResults` and charges no seed. F-SP-10: the `plant_field` schema admits
+the documented `operator` alias. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

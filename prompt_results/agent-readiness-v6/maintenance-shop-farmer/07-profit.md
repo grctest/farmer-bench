@@ -4,7 +4,17 @@ Persona question: if the agent runs this shop discipline for 365 days, what cost
 and benefits actually land in cash and NAV, and is the strategy economically
 viable compared with reactive and no-maintenance controls?
 
-**Stage verdict: Not verifiable (runtime), and source-derived economics are
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Source-consistent (runtime probe not executed).** The shop repair
+quote now matches the NAV-restoring dealer quote, so the shop is no longer strictly
+dominated; parts lead time is respected on repeat orders; and only `realism_v1`
+exists (MSH-39). A fixed-seed 365-day dispatcher probe was not run, so full-season
+runtime profitability is withheld.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Not verifiable (runtime), and source-derived economics are
 unfavourable to the shop path.** No fixed-seed 365-day probe was authorized. The
 source allows a partial reconciliation of every term, and it shows the shop job
 path is strictly dominated by `repair_machine`. The routine-service path is

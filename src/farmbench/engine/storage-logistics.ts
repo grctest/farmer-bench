@@ -1,5 +1,6 @@
 /** Manages inventory movement, storage capacity, and grain logistics across the farm. */
 import { absoluteRunDay } from '../core/calendar.ts';
+import { assertNonNegativeInteger } from '../core/money.ts';
 import { CALIBRATED_MACHINERY } from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { PROVISIONAL_GRAIN_TEMPERATURE_C } from './food-safety.ts';
@@ -7,10 +8,47 @@ import { resolveAerationHumidity } from './harvest-moisture.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type {
   InventoryLotState,
+  InventoryStorageQualityState,
   StructureState,
 } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
 import { airTemperatureForPhase } from './weather.ts';
+
+/**
+ * Storage-quality record a bin entry must persist: the stored date starts the
+ * grade-aging clock and the handling class is read by the Night pass and sale gate.
+ * Fills missing fields only and records no `storability`, so one sweep shrinks a lot.
+ * Shared by every public bin-entry path (`store_grain`, `move`, `unload_grain`,
+ * `manage_storage action=enter_bin`) so a lot never lands in a bin without a clock.
+ */
+export function storageQualityAtBinEntry(
+  lot: InventoryLotState,
+  handlingClass: string,
+  clock: FarmState['clock'],
+): InventoryStorageQualityState | undefined {
+  const prior = lot.storageQuality;
+  const needsStamp =
+    prior === undefined ||
+    prior.storedYearIndex === undefined ||
+    prior.storedDay === undefined ||
+    prior.handlingClass === undefined ||
+    prior.cropId === undefined;
+  if (!needsStamp) return prior;
+  const startsClock = prior === undefined || prior.storedDay === undefined;
+  return {
+    ...prior,
+    cropId: prior?.cropId ?? lot.productId,
+    handlingClass:
+      prior?.handlingClass ??
+      (handlingClass === 'oilseed' ? 'oilseed' : 'grain'),
+    storedYearIndex: prior?.storedYearIndex ?? clock.yearIndex,
+    storedDay: prior?.storedDay ?? clock.day,
+    ...(prior?.storageLossPct === undefined ? { storageLossPct: 0 } : {}),
+    ...(startsClock && typeof lot.grade === 'string'
+      ? { gradeAtStorageEntry: lot.grade }
+      : {}),
+  };
+}
 
 /**
  * Residual value haircut after a dry-bean overheat: recovery is one bounded step
@@ -846,7 +884,6 @@ export function binPrepStampMatchesYear(
   ) {
     return false;
   }
-  if (lastBinPrepYearIndex !== clock.yearIndex) return false;
   const elapsed =
     clock.yearIndex * 365 +
     clock.day -
@@ -858,8 +895,9 @@ export function binPrepStampMatchesYear(
 
 /**
  * Resolves the Night-shrink/spoilage multiplier for one bin. Presence-agnostic:
- * any absent, partial, stale (>180 d), cross-year or future-dated prep record
- * returns 1.0. A stamp only prices the completed year it was written in.
+ * any absent, partial, stale (>180 d) or future-dated prep record returns 1.0;
+ * freshness is measured on absolute run days so a stamp carries across the
+ * year boundary until the 180-day window expires.
  */
 export function binPrepSpoilageMultiplier(
   structure:
@@ -982,7 +1020,11 @@ export function storedQuantityByUnit(
   );
 }
 
-/** Advances wet-grain holding time and applies any resulting spoilage. */
+/**
+ * Advances wet-grain holding time and reports any lot that crossed its limit.
+ * The tick helper only ages the clock; the physical spoilage debit is produced
+ * by `grainNightShrinkLoss` (drying.ts) in the same Night tick (`market-system.ts`).
+ */
 export function advanceWetHoldingClocks(
   inventory: readonly InventoryLotState[],
   elapsedHours: number,
@@ -1086,6 +1128,9 @@ export function consumeInventoryQuantity(
   }
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('settlement quantity must be finite and positive');
+  }
+  if (!lot.productId.startsWith('processed_')) {
+    assertNonNegativeInteger(quantity, 'settlement quantity');
   }
   if (quantity - lot.quantity > 1e-9) {
     throw new RangeError(

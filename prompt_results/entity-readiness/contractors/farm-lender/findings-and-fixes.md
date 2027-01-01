@@ -158,3 +158,44 @@ Severity scale: **Critical** (core-loop blocker, state corruption, harness crash
 - **Where:** `lender.ts#covenantRemedy` (`WAIVER_REQUEST_FEE_CENTS * breachCount`, `cureByDay = 306 + 7`).
 - **Reality:** the audit prompt says "a breach yields a 25,000¢ waiver fee ... cured by day 306". The implementation charges 25,000¢ for each breached covenant and sets the cure day to 313. The docs' 7-day cure window matches the code; the prompt's "306" is the check day, not the cure day.
 - **Fix:** clarify the intended economics (per-breach vs flat fee; cure window). If flat, cap `waiverFeeCents` at `WAIVER_REQUEST_FEE_CENTS`; if per-breach, document it. Keep the cure-day language consistent.
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings are addressed in the current tree. Several fixes had already landed in the shared source before this pass and were re-verified; the rest were implemented and covered by regression tests in `tests/unit/entity-readiness/contractors-farm-lender.test.ts`.
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| C-1 | Critical | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts` `file_lender_package` (dedupe `strings` + `keys`), `lenderDocumentListSchema` | `C-1 duplicate package documents...` (3 tests): duplicate file yields one marker + invariants pass; distinct docs across calls add once; dispatcher rejects duplicate array |
+| H-1 | High | Verified in current tree (no edit needed this pass) | `advanced-systems.ts#settle_negotiated_sale` via `lotSettlementGuard`; `community.ts#trade_with_neighbour` via `lienSaleStatusForLot` | `tests/unit/engine/collateral-lien-badges.test.ts` — `trade_with_neighbour refuses a pledged lot`, `settle_negotiated_sale refuses a pledged subject lot` pass |
+| H-2 | High | Verified in current tree (no edit needed this pass) | `lender.ts#OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE`; `finance-credit.ts#lenderDocumentEvidence` | `agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` LCF-01 (year-0 complete + rollover) passes |
+| H-3 | High | Implemented and verified | `finance-credit.ts#pledge_collateral` and `release_lien` adjust the persisted limit by the advance that moves between borrowing base and pledged headroom | `H-3 a post-filing pledge is not double-counted...`: 76,000¢ lot filed then pledged yields 45,600¢ ceiling (not 82,080¢) |
+| M-1 | Medium | Verified in current tree (no edit needed this pass) | `structures.ts` refusal writes `COVENANT_COLLATERAL_SALE_MARKER`; `lease-engine.ts` auto crop-share marks it | `agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` LCF-11 passes |
+| M-2 | Medium | Implemented and verified | `lender.ts#checkLenderCovenants`: waiver no longer deletes the breach input marker; the waiver marker prevents re-charge, so the step-up persists to the cure window | `M-2 ... persists through the cure window`: step-up remains on day 307, default recorded on day 314; clean-year negative test |
+| M-3 | Medium | Implemented and verified | `lender.ts#LENDER_BAND_TERMS`: STRONG 1.0, STABLE 0.97, WATCH 0.9, RESTRICTED 0.8 (+1 spread) | `M-3 standing bands price differently`; updated `lender-cooperative-label-constraints.test.ts` expectation (115,200) |
+| M-4 | Medium | Implemented and verified | `finance.ts#get_lender_status` publishes `requiredDocuments` and `reviewWindow {openDay, closeDay}`; `finance-credit.ts` schema constrains `documents`/`doc`/`documentIds` to the six names (plus projection ids) | `M-4 ...` positive status test and unknown-document schema refusal; `L-4` projection-only test |
+| M-5 | Medium | Implemented and verified | `finance-credit.ts` adverse `request_credit` denial branch calls `adjustReputation(state, LENDER_REPUTATION_KEY, -2, 'credit denial')`; advisory `record_credit_denial` unchanged | `M-5 ...` positive (reputation drops) and negative (advisory unchanged) |
+| M-6 | Medium | Implemented and verified | `finance.ts#borrowOperatingLine` clears `lender_payoff:*` on any new draw | `M-6 ...`: payoff→release→draw→release returns `PAYOFF_REQUIRED` |
+| M-7 | Medium | Implemented and verified | `lender.ts#rolloverOperatingLine` early-returns for a farm with no debt, no pending disbursement and no filed package | `M-7 negative: a zero-debt, unfiled farm keeps its opening line on day 275`; FL-04 borrower test updated to carry debt |
+| L-1 | Low | Implemented (doc) | `lat.md/catalog.md` describes the catalog-identified display and code-driven terms | `lat check` added no errors in that file |
+| L-2 | Low | Verified accurate | `lat.md/tool-plumbing.md` matches the M-1 writer in `structures.ts` | source read |
+| L-3 | Low | Verified fixed in current tree | `lenderDocumentEvidence` resolves year-0 opening evidence; year 1+ uses `file_tax_return` | source read + `LCF-01` |
+| L-4 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` `REQUIRED_TOOL_ARGS.file_lender_package` includes `projectionArtifactId` | `L-4 ...`: projection-only call reaches handler (`MISSING_DOCUMENT`, not missing-arg `VALIDATION_ERROR`) |
+| L-5 | Low | Documented | `lat.md/finance.md` states the 25,000¢ fee is per breached covenant and the cure-by day is 313; code unchanged (intentional) | `lat check` |
+
+### Intentional behavior changes
+
+- Standing bands now tighten the limit in steps (STRONG 100%, STABLE 97%, WATCH 90%, RESTRICTED 80%), so an incomplete package (WATCH) applies 0.8 × 0.9 = 0.72 of the base, not 0.8.
+- A written covenant waiver no longer deletes the underlying `new_debt_without_consent` / `collateral_sold_without_consent` input marker; the breach persists through the 7-day cure window and can default past day 313 unless the farm cures at the next clean check.
+- An authoritative commercial credit denial now reduces lender reputation by 2 points (once, when the denial is newly recorded).
+- A new operating-line draw clears existing `lender_payoff:*` artifacts, so a stale payoff cannot authorise a lien release while new debt is outstanding.
+- Day-275 rollover does nothing for a farm with no debt, no pending disbursement and no filed package (its opening line is retained).
+- Post-filing collateral pledges reduce the persisted package limit by the advance that moved out of the borrowing base; releases restore it. Pledge-before-filing still floors an empty borrowing base at the tier cap (documented rule), so the two orderings are not numerically identical, but neither exceeds `tierCap × factor + 0.6 × V`.
+
+### Verification notes
+
+- Targeted tests (all listed in verification.md) pass.
+- `bunx biome check` on the touched source/test files passes (one pre-existing info-level suggestion in `registry.ts`).
+- A scoped `tsc` run was started but exceeded 180 s on this shared machine and was stopped; this is environment-limited, not a reported failure.
+- `lat check` reports 286 pre-existing repository errors; none are in the two `lat.md` files edited here.

@@ -167,3 +167,151 @@ add both regressions.
 - Zone commits are idempotent and commit both zones for the capped order
   (`probe-02` `committedZones: ['Z-01','Z-02']`).
 
+
+## Implementation status (post-fix, 2026-12-31)
+
+Every finding below is **Implemented and verified** against the current tree.
+The original audit evidence above is preserved unchanged.
+
+### H1 — Quantization note no longer masquerades as a cap fallback (High) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/scheduler/work-orders.ts`
+  (`WORK_ORDER_MASK_QUANTIZATION_NOTE`, `noteMaskQuantization`,
+  `advanceWorkOrder`), `src/farmbench/engine/scheduler/work-orders.ts`
+  (`WORK_ORDER_MASK_FALLBACK_NOTE` unchanged).
+- **What changed:** the mask-vs-acres disagreement now emits the distinct
+  `WORK_ORDER_MASK_QUANTIZATION_NOTE`; `WORK_ORDER_MASK_FALLBACK_NOTE` is used
+  only when `doneRuns` actually becomes permille bands (run-cap/cell-cap/
+  unsupported-resolution). The tolerance now includes the grid's ceil-rounding
+  overshoot (`grid.cols*grid.rows*cellAcres - order.acres + cellAcres`), so the
+  coarse-resolution drift is no longer flagged at all.
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` ("a
+  resolution-driven mask drift is not reported as a cap fallback"); re-run of
+  `probes/probe-01-caps-boundaries.seed1.ts` now shows `notes: []` at `cellM 10`
+  and a cap-named note at `cellM 1`.
+
+### H2 — Run-cap fallback has a live producer (High) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/scheduler/work-orders.ts`
+  (`createWorkOrder` accepts `coveragePolygon`, stores `coverage.polygon`),
+  `src/farmbench/engine/spatial/coverage.ts` (`clipMaskToPolygon`),
+  `src/farmbench/tools/registry-work-order-zones.ts`
+  (`coveragePolygonFromInput`), `src/farmbench/tools/registry-work-orders.ts`
+  (`createOperationWorkOrder`), `src/farmbench/tools/registry/scheduler.ts`
+  (`start_work_order` schema exposes `coveragePolygon`/`coverage_polygon`).
+- **What changed:** a caller-supplied field-shape polygon clips the progress
+  mask; a complex (checkerboard) polygon produces >512 encoded runs on the 5 m
+  grid, driving the real run-cap fallback from the public tool surface.
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` ("a complex
+  coverage polygon exceeds the run cap and falls back to permille bands")
+  asserts `maskDetail: 'run-cap'`, permille `doneRuns`, a fallback note naming
+  `run-cap 512`, and passing `assertCoverageInvariants`.
+
+### M1 — Agent-facing coverage contract (Medium) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry/scheduler.ts` (`start_work_order`
+  description + `zoneId`/`zones`/`cellM`/`coveragePolygon` schema entries),
+  `src/farmbench/tools/registry/grid.ts` (`get_grid_status` publishes
+  `coverageCaps` and per-order `coverageNote`).
+- **Evidence:** `probes/probe-02-dispatcher-cap-order.seed1.ts` booking now shows
+  the order accepted with the documented cellM; `tests/unit/engine/coverage-run-cap.test.ts`
+  verifies `get_work_orders`; `get_grid_status` `coverageCaps` verified via the
+  script run recorded in `verification.md`.
+
+### M2 — Terminal orders keep bounded coverageNote (Medium) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry/observe.ts` (`get_work_orders`
+  maps each row to include bounded `coverageNote`, `coverageRuns`,
+  `coverageInvariants`), `src/farmbench/engine/observe-views.ts`
+  (`workOrderCoverageSlice`).
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` ("observation and
+  get_work_orders publish bounded coverage summary") asserts a completed
+  `cell-cap` order still returns `coverageNote` `{mapState:'unavailable',
+  reason:'cell-cap', capValue:100000}`, `coverageRuns: 1`, `coverageInvariants:
+  'pass'`.
+
+### M3 — Whole-field coverage and invalid cellM (Medium) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry-work-order-zones.ts`
+  (`cellMValidationError`, `planForZoneRequest` now throws on invalid cellM
+  instead of coercing, and honors an explicit `cellM` verbatim instead of
+  coarsening it away), `src/farmbench/tools/registry-work-orders.ts`
+  (`createOperationWorkOrder` rejects invalid `cellM` and rejects
+  `cellM`/`coveragePolygon` without `zoneId`/`zones`).
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` ("invalid cellM is
+  rejected instead of coerced to 10", "cellM without zone scoping is rejected",
+  "an explicit cellM is honored on the tool create path", "coveragePolygon
+  without zone scoping is rejected"). `probes/probe-05-post-fix-lifecycle.seed1.out`
+  confirms an explicit `cellM: 1` on 40 acres reaches the `cell-cap` fallback.
+- **Intentional behavior change:** callers that previously relied on silently
+  coercing an invalid `cellM` to 10 now receive `VALIDATION_ERROR`; an explicit
+  `cellM` above the cell cap now really falls back to permille bands (matching
+  lat.md's documented contract) instead of being silently coarsened.
+
+### M4 — Polygon/geometry/dirty-chunk seams wired (Medium) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/scheduler/index.ts` (`runScheduler`
+  now passes `coverageOptions` with real scaled field geometry and the
+  `polygonCoverageMaskingEnabled`/`coverageGeometryFromFieldEnabled` flags, and
+  persists `dirtyChunks` for zoned orders),
+  `src/farmbench/engine/scheduler/work-orders.ts` (`coverageGeometryForOrder`),
+  `src/farmbench/engine/run-config.ts` (`coverageGeometryFromFieldEnabledFor`
+  on by default; explicit `false` opts out).
+- **Evidence:** scheduler harness run (in `verification.md`) shows a 5 m zoned
+  order on the 200×809 m F-001 persists 3 chunks (real geometry, not the 4-chunk
+  square) and `maskDetail: 'full'`; a 1 m order still reports `cell-cap`.
+
+### L1 — Fresh orders no longer report `unknown` (Low) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/scheduler/work-orders.ts`
+  (`workOrderCoverageNote` returns `undefined` while `maskDetail` is absent).
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` ("a fresh order has
+  no coverage note until the first advance"); updated
+  `tests/unit/engine/work-orders-zones.test.ts` expectation.
+
+### L2 — Fallback notices deduped (Low) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/scheduler/index.ts` (`runScheduler`
+  seeds a `fallbackNoticeSeen` set from existing notices and suppresses
+  duplicates).
+- **Evidence:** scheduler harness in `verification.md` shows one
+  `WORK_ORDER_MASK_FALLBACK` notice for a cell-capped order across repeated
+  ticks.
+
+### L3 — `maxCols` dropped from published caps (Low) — Implemented and verified
+
+- **Files/symbols:** `src/_elysia/app/src/sessions/observation.ts`,
+  `src/_elysia/app/src/protocol.ts`,
+  `src/_astro/src/components/game/coverage-receipt.tsx`; updated
+  `src/_elysia/app/tests/observation.test.ts` and
+  `src/_astro/tests/coverage-receipt.test.ts`.
+- **Evidence:** `bun test src/_astro/tests/coverage-receipt.test.ts` (9 pass);
+  the coverageCaps assertion in `observation.test.ts` passed.
+
+### L4 — `coverageInvariants` and `coverageRuns` published to agents (Low) — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/observe-views.ts`
+  (`workOrderCoverageSlice`), `src/farmbench/engine/observe.ts`
+  (`WorkOrderObservation`), `src/farmbench/tools/registry/observe.ts`
+  (`get_work_orders`).
+- **Evidence:** `tests/unit/engine/coverage-run-cap.test.ts` (agent-facing
+  observability test).
+
+### L5 — Run-cap / quantization regressions (Low) — Implemented and verified
+
+- **Files/symbols:** new `tests/unit/engine/coverage-run-cap.test.ts` (7 tests).
+- **Evidence:** `bun test tests/unit/engine/coverage-run-cap.test.ts` → 7 pass.
+
+## Stale golden/reference artifacts (not regenerated)
+
+Network/API manifest and golden-hash regeneration commands (`bun run
+golden:update`, `bun run reference:year`, `bun run api:manifest`) were
+intentionally not run. The following artifacts are stale relative to the
+behavior changes and need regeneration in a dedicated pass:
+- `docs/reference/tools/field-work-*.json` — `start_work_order` schema gained
+  `zoneId`/`zones`/`cellM`/`coveragePolygon` descriptions; `get_grid_status`
+  gained `coverageCaps`; `get_work_orders` rows gained `coverageNote`,
+  `coverageRuns`, `coverageInvariants`.
+- Any golden/reference hash covering a zoned work-order scenario, because live
+  coverage masks now use scaled field geometry instead of a synthetic square
+  and `dirtyChunks` are persisted on zoned orders.

@@ -73,3 +73,44 @@ No source, test, catalog, config or `lat.md` files were modified by this audit.
 - lat.md references unresolved: 0.
 - Runtime probe: complete for all five checks.
 - Verdict: **Fail (High)** due to prevented-planting stacking past the shared recovery cap.
+
+## Post-implementation verification (2026-12-30)
+
+Re-ran the report's seams against the fixed tree with fixed seed `1`.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/disaster-aid-cap.test.ts` | **14 pass, 0 fail** — includes PP cap/order tests and kind-specific document tests |
+| `bun test tests/unit/engine/insurance-claims.test.ts` | **13 pass, 0 fail** — includes insurance-only cap + combined claim-readiness reason |
+| `bun test tests/unit/engine/enh-prevented-planting.test.ts` | **7 pass, 0 fail** — stale enrollment fixtures fixed |
+| `bun test tests/unit/engine/enh-insurance-policy-authority.test.ts` | **8 pass, 0 fail** — stale enrollment/event fixtures fixed |
+| `bun test tests/unit/engine/compound-disaster-implementation.test.ts` | **12 pass, 0 fail** — event loss bounded at exported 2× compound ceiling |
+| `bun prompt_results/testing-readiness/disaster-double-recovery-farmer/probes/recheck-disaster-double-recovery.seed1.ts` | exit 0 — post-fix JSON recorded in `probes/recheck-disaster-double-recovery.seed1.out` |
+| `bunx biome check <touched source/test files>` | 0 errors, 6 pre-existing/no-shadow warnings |
+| `lat check sections -- lat.md` / `lat check code-refs -- lat.md` | no errors for `events-markets` or `eventLossCents`; only pre-existing repo-wide errors remain |
+
+Additional targeted checks run against the touched seams (all pass):
+
+- `bun test tests/unit/tools/enh-disaster-notice-days.test.ts tests/unit/tools/backdated-event-ordering.test.ts` — 15 pass, 0 fail.
+- `bun test tests/unit/engine/w6-livestock-environment.test.ts tests/unit/agent-readiness-crossfile.test.ts` — 22 pass, 0 fail.
+- `bun test tests/unit/runner/caveat-fixes.test.ts` — 5 pass, 0 fail (the same two-file invocation also ran `tests/insurance-claims.test.ts`, whose pre-existing stale 100-acre enrollment fixture failure is unrelated to this report).
+- `bun run types` (whole-repo `tsc --noEmit`) — terminated by SIGTERM after the 90-second cap; environment-limited, no scoped type checker exists for the touched files.
+
+### Post-fix runtime probe (seed 1)
+
+| Finding | Probe result |
+|---|---|
+| 1. PP cap (aid then PP) | `aidCode=OK 480000c`, `ppCode=CLAIM_DENIED`, `ppDataCode=RECOVERY_CAP_EXCEEDED` |
+| 1. PP cap (PP then aid) | `ppCode=OK`, `ppIndemnity=480000=cap`, `aidCode=CLAIM_DENIED` |
+| 2. Insurance-only settlement | `settledCents=480000 = disasterRecoveryCapCents(40)` with no aid filing |
+| 3. Engine doc gate | `evaluateDisasterAid` with `requiredDocuments: []` → `MISSING_DOCUMENT` |
+| 4. Status vs filing | status `['feed_inventory','loss_evidence']`, `file_disaster_aid_documents(kind=feed)` → `OK` |
+| 5. Event loss bound | 100,000c exposure → plain `75000c`, `compoundFactor:50` → `150000c` (2× ceiling) |
+| 6. Claim readiness | late + undocumented → `{ ready: false, reason: 'late_notice_and_missing_documents' }` |
+
+### Outcome
+
+All six findings from the original audit are implemented and verified. The
+original audit evidence above is preserved unchanged.

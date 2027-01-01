@@ -1,6 +1,6 @@
 # Input bulk-buyer farmer — agentic readiness audit
 
-Audit of `prompts/scenario-prompts/65-input-bulk-buyer-farmer.md`. Re-derived source-first from the current `src/farmbench` tree on 2026-12-29. No earlier `agent-readiness*/`, `code-quality*/` or sales/environmental report was used to establish current status; prior reports were used only for finding-ID leads and probe suggestions.
+Audit of `prompts/scenario-prompts/65-input-bulk-buyer-farmer.md`. Re-derived source-first from the current `src/farmbench` tree on 2026-12-29. No earlier `agent-readiness*/`, `code-quality*/` or sales/environmental report was used to establish current status; prior reports were used only for finding-ID leads and probe suggestions. Remediation and regression verification were completed on 2026-12-31.
 
 ## Recorded run parameters (for any future replay)
 
@@ -14,13 +14,35 @@ Audit of `prompts/scenario-prompts/65-input-bulk-buyer-farmer.md`. Re-derived so
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical support); economic viability not runtime-probed.**
+
+- **Technical support:** all exposure, reachability, execution, settlement, observation, recovery and durability gates for the bulk procurement surface are implemented and regression-verified. The twelve open audit findings (IB-F01–IB-F12) are resolved, with tests in `tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts`.
+- **Economic viability:** **not established by a live 365-day run**. No fixed-seed full-season dispatcher probe was executed. The committed reference artifact remains dated evidence only; the corrected engine permits a genuine fuel buy-low path, removes the neutral-standing shortfill, and exposes prepaid in-transit exposure, but source and regression tests do not prove season profitability.
+- **Repeatability:** unique `PO-…`/`L-…` ids, one-time delivery, prepaid clearing, persisted category stock depletion/recharge and the yard-tank invariant now make repeated purchase and delivery cycles consistent.
+
+## Current stage verdicts (post-remediation)
+
+| Section-3 stage | Verdict | Current finding status |
+|---|---|---|
+| 1. Orientation | **Fully functional** | IB-F06 implemented; quotes, stock, shifts and pending inputs are visible |
+| 2. Macro pricing | **Fully functional** | IB-F04 (energy promise removed) and IB-F11 (diesel delivered/pump readout) implemented |
+| 3. Bulk fuel | **Fully functional** | IB-F01, IB-F02, IB-F03, IB-F08, IB-F09 implemented and verified |
+| 4. Bulk inputs | **Fully functional** | IB-F07, IB-F12, IB-F01, IB-F03 implemented and verified |
+| 5. Shocks | **Fully functional (source-verified)** | Transport/bridge ETA delay now reaches input and fuel deliveries; carry remains shock-gated by design |
+| 6. Cash interplay | **Fully functional** | IB-F05 implemented; prepaid in-transit is separate from payable totals |
+| 7. Profit | **Not runtime-probed** | No 365-day run; technical paths are covered by regression tests |
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The following is the original audit state, preserved for evidence; it does not describe the current tree.
+
+**Original verdict: Partially functional.**
 
 - **Technical support:** the bulk-purchase surface is exposed, reachable, validated, and wired to real engine mutations, ledger, NAV, and invariant paths for the normal fertilizer/chemical loop. Three High defects break parts of the fuel path and the "buy low" edge: delivered diesel from `order_input` is ungraded and cannot be burned (IB-F01), `fuelDeliveryCostCents` floors the delivered quote at 120 c/L so a macro dip can never lower yard diesel (IB-F02), and `order_input` accepts diesel while bypassing the 2,000 L yard cap and 15 c/L delivery fee (IB-F03).
 - **Economic viability:** **not established**. No runtime probe was run. Source-derived arithmetic shows a buy-low edge exists only on the commodity leg of fertilizer/chemical quotes (energy leg is dead, IB-F04); the fuel leg is clipped at its base price. The committed 365-day reference artifact (`docs/reference/scripted-year-baseline.json`, seeds 1–3) records no harvested crop lots and negative profit for all three seeds, so it does not demonstrate a profitable bulk-buying season.
 - **Repeatability:** the second purchase/delivery cycle is structurally sound (unique `PO-…`/`L-…` ids, one-time delivery, prepaid clearing); however the neutral-standing 10% shortfill (IB-F07) and the absence of a yard-tank invariant (IB-F08) make repeated cycles harder to reason about.
 
-## Stage verdicts
+**Original stage verdicts**
 
 | Section-3 stage | Verdict | Blocking findings |
 |---|---|---|

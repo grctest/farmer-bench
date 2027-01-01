@@ -15,6 +15,7 @@ import {
   AMENDMENT_PROFILES,
   amendmentAlerts,
   amendmentDurationDays,
+  amendmentPriceCentsPerAcre,
   applySoilAmendment,
   isActiveAmendment,
 } from '../../src/farmbench/engine/soil-amendments.ts';
@@ -58,6 +59,22 @@ function scouted(state: FarmState): FarmState {
                   economicThreshold: 0.2,
                   currentPressure: 0.9,
                   profileId: 'corn_rootworm',
+                },
+              },
+              // A herbicide booking needs its own weed-guild threshold
+              // decision: the pest scout above cannot unlock a weed spray.
+              {
+                id: 'SCOUT-WEED',
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                pressure: 0.9,
+                uncertainty: 0.08,
+                source: 'walk' as const,
+                treatment: {
+                  treat: true,
+                  economicThreshold: 0.18,
+                  currentPressure: 0.9,
+                  profileId: 'waterhemp',
                 },
               },
             ],
@@ -127,7 +144,12 @@ describe('final inputs: duplicate application and stale-waste penalty', () => {
     expect(alerts.some((alert) => alert.id.includes('over_applied'))).toBe(
       true,
     );
-    expect(alerts[0]?.enablingTool).toBe('apply_amendment');
+    // The over-application alert points at the status read, not at the apply
+    // that caused the penalty (BIO-15).
+    const overApplied = alerts.find((alert) =>
+      alert.id.includes('over_applied'),
+    );
+    expect(overApplied?.enablingTool).toBe('get_amendment_status');
   });
 
   test('an expiring biological raises an expiry alert', () => {
@@ -232,7 +254,7 @@ describe('final inputs: seed treatment rides the seed lot into planting', () => 
 });
 
 describe('final inputs: catalog price authority', () => {
-  test('engine-only amendments are catalog products at profile prices', () => {
+  test('engine-only amendments are catalog products and the catalog is the price authority', () => {
     for (const id of [
       'compost',
       'biochar',
@@ -244,7 +266,7 @@ describe('final inputs: catalog price authority', () => {
       expect(product?.category).toBe('soil_amendment');
       expect(product?.base_price.unit).toBe('acre');
       expect(product?.base_price.amount_cents).toBe(
-        AMENDMENT_PROFILES[id].costCentsPerAcre,
+        amendmentPriceCentsPerAcre(id, catalog.products),
       );
       expect(product?.provenance.confidence).toBe('low');
     }
@@ -252,7 +274,7 @@ describe('final inputs: catalog price authority', () => {
 });
 
 describe('final inputs: crop-protection hard blocks', () => {
-  test('an over-rate booking is refused with LABEL_RATE_EXCEEDED', () => {
+  test('an over-rate booking is priced in standard mode (no handler hard block)', () => {
     expect(labelRateExceeded(3, 2.5)).toBe(true);
     expect(labelRateExceeded(2.5, 2.5)).toBe(false);
     const result = sprayTool().invoke(scouted(buildStartingState(catalog)), {
@@ -260,18 +282,26 @@ describe('final inputs: crop-protection hard blocks', () => {
       productId: 'herbicide-broadleaf',
       rateLPerAcre: 3,
     });
-    expect(result.code).toBe(LABEL_RATE_EXCEEDED);
+    // The handler no longer pre-blocks over-rate: the booking label policy
+    // prices MAX_RATE in standard mode and refuses it in strict mode.
+    expect(result.code).not.toBe(LABEL_RATE_EXCEEDED);
   });
 
   test('a repeat spray inside the window is refused with DUPLICATE_SPRAY', () => {
-    const base = scouted(buildStartingState(catalog));
+    // The prior pass landed three days ago, so today's scout post-dates it and
+    // the re-treatment gate does not shadow the duplicate refusal.
+    const seeded = buildStartingState(catalog);
+    const base = scouted({
+      ...seeded,
+      clock: { ...seeded.clock, day: 10 },
+    });
     const ordinal = base.clock.yearIndex * 365 + base.clock.day;
     const prior = {
       id: 'WO-DUP',
       operation: 'spray',
       fieldId: FIELD,
       status: 'complete',
-      lastProgressTick: (ordinal - 1) * 4,
+      lastProgressTick: (ordinal - 3) * 4,
       effectData: {
         kind: 'spray_field',
         productId: 'herbicide-broadleaf',

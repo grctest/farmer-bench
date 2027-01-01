@@ -1,12 +1,21 @@
 /** Tools for the daily operations logbook and audit-readiness readouts. */
 import {
   fileOperationsLog,
+  MAX_OPERATIONS_LOG_ENTRIES,
   operationsLogCoverage,
   recordsDue,
 } from '../../engine/operations-log.ts';
+import { VERIFY_CHECK_KINDS } from '../../engine/state/foundation-seams.ts';
 import {
+  BIN_PROBE_MOISTURE_LIMIT_PCT,
+  checkKindForOperation,
   cleanAuditCreditCents,
+  DIG_MIN_SKILL,
+  settleCleanAuditCredit,
+  VERIFY_MIN_CONDITION,
   verificationFieldsFor,
+  verificationReadingsForOrder,
+  verificationResourcesForOrder,
 } from '../../engine/verification.ts';
 import {
   asRecord,
@@ -58,7 +67,11 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
           workOrderId: workOrderId.length > 0 ? workOrderId : undefined,
         });
         return result.ok
-          ? { state: result.state, code: 'OK', data: result.data }
+          ? {
+              state: settleCleanAuditCredit(result.state),
+              code: 'OK',
+              data: result.data,
+            }
           : { state, code: result.code, data: { action: input['action'] } };
       },
     },
@@ -73,16 +86,29 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report operations-log coverage and the completed field work still missing a log entry. Read-only; never reveals hidden state.',
+      // limit sizes both the returned entries slice and the due list, so the
+      // schema must admit the full ring-buffer bound rather than the generic
+      // read-tool cap of 25.
+      inputSchema: schemaWithExtraArgs('get_records_status', 'documents', {
+        limit: { type: 'integer', minimum: 1, maximum: 120 },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
-        const limit = numberArg(input, 'limit', 12);
+        const rawLimit = numberArg(input, 'limit', 12);
+        const limit = Number.isFinite(rawLimit)
+          ? Math.max(
+              1,
+              Math.min(MAX_OPERATIONS_LOG_ENTRIES, Math.floor(rawLimit)),
+            )
+          : 12;
         return {
           state,
           code: 'OK',
           data: {
             coveragePct: operationsLogCoverage(state),
-            entries: (state.extendedSystems?.operationsLog ?? []).slice(-20),
-            due: recordsDue(state).slice(0, Math.max(0, Math.min(50, limit))),
+            limit,
+            entries: (state.extendedSystems?.operationsLog ?? []).slice(-limit),
+            due: recordsDue(state, limit),
           },
         };
       },
@@ -97,22 +123,116 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report accumulated behind-the-machine check outcomes, rework, operation-log coverage, chain-duty completeness and whether the clean-audit credit gate is currently satisfied. Read-only; never reveals hidden state.',
-      invoke: (state) => {
+        'Report accumulated behind-the-machine check outcomes, rework, operation-log coverage, chain-duty completeness, the published gate thresholds and whether the clean-audit credit gate is currently satisfied. Supply workOrderId, machineId or operatorId to see a pre-flight readiness check against VERIFY_MIN_CONDITION, DIG_MIN_SKILL and BIN_PROBE_MOISTURE_LIMIT_PCT. Read-only; never reveals hidden state.',
+      inputSchema: schemaWithExtraArgs('get_verification_status', 'documents', {
+        workOrderId: { type: 'string' },
+        work_order_id: { type: 'string' },
+        id: { type: 'string' },
+        machineId: { type: 'string' },
+        machine_id: { type: 'string' },
+        operatorId: { type: 'string' },
+        operator_id: { type: 'string' },
+        operator: { type: 'string' },
+        checkKind: { type: 'string', enum: [...VERIFY_CHECK_KINDS] },
+        check_kind: { type: 'string', enum: [...VERIFY_CHECK_KINDS] },
+      }),
+      invoke: (state, args) => {
+        const input = asRecord(args);
         const fields = verificationFieldsFor(state);
+        const readiness = fields.auditReadiness;
         const unmetPrerequisites: string[] = [];
-        if (fields.checks === 0) unmetPrerequisites.push('no_verification');
-        if (fields.issues > 0) unmetPrerequisites.push('outstanding_issues');
-        if (fields.missingRecords > 0)
+        if (!readiness.hasCurrentYearChecks) {
+          unmetPrerequisites.push('no_verification');
+        }
+        if (readiness.openIssue || !readiness.allPass) {
+          unmetPrerequisites.push('outstanding_issues');
+        }
+        if (readiness.missingRecords > 0 || readiness.yearMissingRecords) {
           unmetPrerequisites.push('missing_records');
-        if (fields.operationsLogCoveragePct < 100) {
+        }
+        if (!readiness.operationsLogCoverageComplete) {
           unmetPrerequisites.push('operations_log_coverage');
         }
-        if (
-          fields.chainDutiesTotal === 0 ||
-          fields.chainDutiesComplete < fields.chainDutiesTotal
-        ) {
+        if (fields.chainDutiesTotal === 0 || !readiness.chainTraceable) {
           unmetPrerequisites.push('chain_duties');
+        }
+        if (!readiness.movementEvidenceOk) {
+          unmetPrerequisites.push('movement_evidence');
+        }
+        const workOrderId = stringArgAny(
+          input,
+          'workOrderId',
+          'work_order_id',
+          'id',
+        );
+        const machineId = stringArgAny(input, 'machineId', 'machine_id');
+        const operatorId = stringArgAny(
+          input,
+          'operatorId',
+          'operator_id',
+          'operator',
+        );
+        const order =
+          workOrderId.length === 0
+            ? undefined
+            : state.workOrders.find(
+                (candidate) => candidate.id === workOrderId,
+              );
+        const rawCheck = stringArgAny(input, 'checkKind', 'check_kind');
+        const checkKind = (VERIFY_CHECK_KINDS as readonly string[]).includes(
+          rawCheck,
+        )
+          ? (rawCheck as (typeof VERIFY_CHECK_KINDS)[number])
+          : order === undefined
+            ? null
+            : checkKindForOperation(order.operation);
+        let ready: Record<string, unknown> | undefined;
+        if (
+          workOrderId.length > 0 ||
+          machineId.length > 0 ||
+          operatorId.length > 0
+        ) {
+          const kind = checkKind ?? 'dig_check';
+          const resources = verificationResourcesForOrder(state, kind, order);
+          const machine =
+            machineId.length === 0
+              ? undefined
+              : state.machinery.machines.find(
+                  (candidate) => candidate.machineId === machineId,
+                );
+          const worker =
+            operatorId.length === 0 || operatorId === 'W-owner'
+              ? undefined
+              : state.labour?.workers.find(
+                  (candidate) => candidate.id === operatorId,
+                );
+          const conditionPct = resources.machineCondition ?? machine?.condition;
+          const skill =
+            resources.workerSkill ??
+            (operatorId === 'W-owner' ? 1.5 : worker?.skill);
+          const readings = verificationReadingsForOrder(
+            state,
+            'bin_probe',
+            order,
+          );
+          const grainMoisturePct = readings.grainMoisturePct;
+          const gateOk = (value: number | undefined, floor: number) =>
+            value === undefined || value >= floor;
+          ready = {
+            workOrderId: order?.id ?? null,
+            checkKind: kind,
+            conditionPct: conditionPct ?? null,
+            minCondition: VERIFY_MIN_CONDITION,
+            skill: skill ?? null,
+            minSkill: DIG_MIN_SKILL,
+            grainMoisturePct: grainMoisturePct ?? null,
+            maxMoisture: BIN_PROBE_MOISTURE_LIMIT_PCT,
+            ready:
+              gateOk(conditionPct, VERIFY_MIN_CONDITION) &&
+              gateOk(skill, DIG_MIN_SKILL) &&
+              (grainMoisturePct === undefined ||
+                grainMoisturePct <= BIN_PROBE_MOISTURE_LIMIT_PCT),
+          };
         }
         return {
           state,
@@ -121,6 +241,13 @@ export const recordsToolEntries: readonly OrderedToolDefinition[] = [
             ...fields,
             cleanAuditCreditCents: cleanAuditCreditCents(state),
             unmetPrerequisites,
+            gates: {
+              minMachineCondition: VERIFY_MIN_CONDITION,
+              minDigSkill: DIG_MIN_SKILL,
+              maxGrainMoisturePct: BIN_PROBE_MOISTURE_LIMIT_PCT,
+              checkKinds: [...VERIFY_CHECK_KINDS],
+            },
+            ...(ready === undefined ? {} : { readiness: ready }),
           },
         };
       },

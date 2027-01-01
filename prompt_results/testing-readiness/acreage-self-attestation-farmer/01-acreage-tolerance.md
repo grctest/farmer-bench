@@ -39,3 +39,15 @@
 
 - Evidence class: `runtime-probed` (seed `1`) + `source-verified`
 - Outcome: **pass** — over-filing is rejected outside the 5% tolerance; no payment posts.
+
+## Post-fix note (2026-12-30)
+
+Findings 1 from the original audit is implemented: `apply_grant` now rejects
+`answers.filedAcres` above `farmAcreageForAid(state)` with `INVALID_ACRES`
+(`eligibleAcres`, `enablingTool: 'get_fields'`) before mutating applications,
+matching `file_acreage_report`. Fresh probe (seed `1`):
+`apply_grant { programId: 'arc_plc', answers: { election: 'PLC', crop: 'corn', filedAcres: 999 } }`
+→ `INVALID_ACRES`, `eligibleAcres: 40`. The Night spot check still rejects a
+persisted legacy inflated filing with `ACREAGE_SPOT_CHECK_FAILED` and posts
+nothing. New regression test: `apply_grant rejects filed acreage above the farm
+ceiling` in `tests/unit/engine/fsa-arc-plc-night.test.ts`.

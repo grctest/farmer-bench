@@ -1,6 +1,10 @@
 /** Agent tool for realizing the NAV structures bucket through an engine-quoted sale. */
 
 import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from '../../engine/covenant-markers.ts';
+import {
   buildFixedStructure,
   buildFlowerCoolerStructure,
   buildGrainBinStructure,
@@ -9,7 +13,7 @@ import {
   infrastructureRegistrationCostCents,
   STRUCTURE_BUILD_SPECS,
   structureRecordedCostBasisCents,
-  structureSaleBasisCents,
+  structureSaleGrossCents,
 } from '../../engine/infrastructure-assets.ts';
 import { MAX_DAILY_WORKED_HOURS } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
@@ -17,7 +21,6 @@ import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   AUCTION_TRANSPORT_CENTS,
   auctionSettlement,
-  structureResaleValueAtCondition,
 } from '../../engine/machinery.ts';
 import { blockStructureId } from '../../engine/perennial-blocks.ts';
 import { postharvestLineForStructure } from '../../engine/postharvest.ts';
@@ -79,6 +82,19 @@ function structureInUse(
       enablingTool: 'remove_perennial_block',
     };
   }
+  // A stocked fish pond still holds live stock: selling the structure would
+  // discard the fish with no harvest or mortality accounting. The supported
+  // exit is harvesting the pond first.
+  const stockedPond = state.extendedSystems?.aquaculture?.ponds.find(
+    (pond) => pond.id === structureId && pond.fingerlings !== undefined,
+  );
+  if (stockedPond !== undefined) {
+    return {
+      inUse: true,
+      reason: 'fish pond is stocked with live fish',
+      enablingTool: 'harvest_fish_pond',
+    };
+  }
   // A processing or post-harvest line and its NAV structure share one id.
   // Selling the structure would recover the capital while the line keeps
   // producing, and a rebuild would then be refused as ALREADY_INSTALLED; the
@@ -101,7 +117,8 @@ function structureInUse(
   }
   const occupancy = state.inventory.some(
     (lot) =>
-      lot.storageStructureId === structureId &&
+      (lot.storageStructureId === structureId ||
+        lot.coldHoldingStructureId === structureId) &&
       typeof lot.quantity === 'number' &&
       lot.quantity > 0,
   );
@@ -193,23 +210,6 @@ function structureInUse(
     : { inUse: false };
 }
 
-/**
- * Engine-derived gross quote for a structure at its current condition. The
- * condition-scaled resale is capped at the cost basis recorded at build, so a
- * build→sell flip cannot mint cash above the capital it took to create the asset.
- */
-function structureSaleGrossCents(
-  state: FarmState,
-  structureId: string,
-): number {
-  const structure = state.structures.find((item) => item.id === structureId);
-  if (structure === undefined) return 0;
-  return Math.min(
-    structureResaleValueAtCondition(structure),
-    structureSaleBasisCents(structure),
-  );
-}
-
 // @lat: [[tool-plumbing#Tool plumbing#Structure sale and build tools#build_structure build path]]
 /** Shared structure sale tool entries constant used across structure calculations. */
 export const structuresToolEntries: readonly OrderedToolDefinition[] = [
@@ -261,7 +261,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (!lien.allowed) {
           return {
-            state,
+            state: withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER),
             code: 'SALE_REQUIRES_LIEN_RELEASE',
             data: {
               structureId,
@@ -274,7 +274,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           ...IGNORED_STRUCTURE_PRICE_ARGS,
           ...IGNORED_STRUCTURE_TRANSPORT_ARGS,
         ].filter((key) => input[key] !== undefined);
-        const grossCents = structureSaleGrossCents(state, structureId);
+        const grossCents = structureSaleGrossCents(structure);
         const bookedCostCents = structureRecordedCostBasisCents(structure);
         // Fail-closed sale-boundary invariant: no spec may be sold above the
         // cost basis booked when it was built.
@@ -455,7 +455,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
       action: 'build_structure',
       phase: 'M/A/E',
       description:
-        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; duplicates are refused.',
+        'Build a barn, machine shed, hopper grain bin, or flower cooler using the published build options. Debits cash once; owner hours are bounded and a named contractor charges a real wage instead. Appends a full-condition asset whose recorded resale basis is never above its booked cost, so a build→sale flip cannot mint cash; fixed structures refuse duplicates while grain bins and flower coolers allocate the next free id so additional capacity can always be built.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -479,7 +479,15 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
           if (fieldId.length > 0) {
             if (!state.fields.some((field) => field.id === fieldId)) {
-              return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+              return {
+                state,
+                code: 'UNKNOWN_FIELD',
+                data: {
+                  message: 'unknown field',
+                  enablingTool: 'get_fields',
+                  fieldId,
+                },
+              };
             }
             const gate = infrastructureFieldGate(state, fieldId);
             if (gate.blocked) {
@@ -495,13 +503,20 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             ...(input['capacityBu'] !== undefined ? ['capacityBu'] : []),
             ...(input['contractorId'] !== undefined ? ['contractorId'] : []),
           ];
-          const structureId = FLOWER_COOLER_BUILD_SPEC.id;
-          if (state.structures.some((item) => item.id === structureId)) {
-            return {
-              state,
-              code: 'DUPLICATE_STRUCTURE',
-              data: { structureId },
-            };
+          const structureIdBase = FLOWER_COOLER_BUILD_SPEC.id;
+          const assetIds = new Set(
+            (state.extendedSystems?.infrastructure?.assets ?? []).map(
+              (asset) => asset.id,
+            ),
+          );
+          let structureId = structureIdBase;
+          let coolerSuffix = 1;
+          while (
+            state.structures.some((item) => item.id === structureId) ||
+            assetIds.has(`${structureId}_asset`)
+          ) {
+            coolerSuffix += 1;
+            structureId = `${structureIdBase}_${coolerSuffix}`;
           }
           const costCents = FLOWER_COOLER_BUILD_SPEC.costCents;
           if (state.finance.cashCents < costCents) {
@@ -520,6 +535,13 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             ...(fieldId.length === 0 ? {} : { fieldId }),
           });
           const wellbeing = built.extendedSystems?.wellbeing;
+          const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+          const ownerHours = FLOWER_COOLER_BUILD_SPEC.ownerHours;
+          const ownerHoursApplied = Math.min(
+            ownerHours,
+            Math.max(0, MAX_DAILY_WORKED_HOURS - workedHoursToday),
+          );
+          const ownerHoursDeferred = ownerHours - ownerHoursApplied;
           const withHours =
             wellbeing === undefined
               ? built
@@ -529,9 +551,7 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
                     ...built.extendedSystems,
                     wellbeing: {
                       ...wellbeing,
-                      workedHoursToday:
-                        (wellbeing.workedHoursToday ?? 0) +
-                        FLOWER_COOLER_BUILD_SPEC.ownerHours,
+                      workedHoursToday: workedHoursToday + ownerHoursApplied,
                     },
                   },
                 };
@@ -541,7 +561,9 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               structureId,
               costCents,
-              ownerHours: FLOWER_COOLER_BUILD_SPEC.ownerHours,
+              ownerHours,
+              ownerHoursApplied,
+              ownerHoursDeferred,
               bunchCapacity: FLOWER_COOLER_BUILD_SPEC.capacityBunches,
               holdingTempC: FLOWER_COOLER_BUILD_SPEC.holdingTempC,
               holdingRhPct: FLOWER_COOLER_BUILD_SPEC.holdingRhPct,
@@ -569,13 +591,20 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
               data: { field: 'capacityBu' },
             };
           }
-          const structureId = 'grain_bin_hopper';
-          if (state.structures.some((item) => item.id === structureId)) {
-            return {
-              state,
-              code: 'DUPLICATE_STRUCTURE',
-              data: { structureId },
-            };
+          const structureIdBase = 'grain_bin_hopper';
+          const structureIds = new Set(state.structures.map((item) => item.id));
+          const assetIds = new Set(
+            (state.extendedSystems?.infrastructure?.assets ?? []).map(
+              (asset) => asset.id,
+            ),
+          );
+          let structureId = structureIdBase;
+          let assetId = 'grain-bin-hopper';
+          let binSuffix = 1;
+          while (structureIds.has(structureId) || assetIds.has(assetId)) {
+            binSuffix += 1;
+            structureId = `${structureIdBase}_${binSuffix}`;
+            assetId = `grain-bin-hopper-${binSuffix}`;
           }
           const costCents = Math.round(
             (infrastructureRegistrationCostCents('grain_bin') * capacityBu) /
@@ -596,11 +625,14 @@ export const structuresToolEntries: readonly OrderedToolDefinition[] = [
           }
           const built = buildGrainBinStructure(state, {
             id: structureId,
-            name: 'Grain bin (hopper)',
+            name:
+              binSuffix === 1
+                ? 'Grain bin (hopper)'
+                : `Grain bin (hopper ${binSuffix})`,
             capacityBu,
             costCents,
             fullResaleValueCents,
-            assetId: 'grain-bin-hopper',
+            assetId,
             clock: state.clock,
           });
           return {

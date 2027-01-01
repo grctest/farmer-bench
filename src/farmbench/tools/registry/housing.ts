@@ -24,6 +24,7 @@ import {
   FENCE_REPAIR_COST_CENTS,
   getHousingGuide,
   HOUSING_FULL,
+  HOUSING_GUIDE_MATRIX,
   type PaddockState as HousingPaddockState,
   type HousingState,
   herdHousingSeams,
@@ -223,14 +224,30 @@ function grazingPaddockFor(
  */
 
 /** Published matrix: free-range vs indoor economics. Read-only. */
-function invokeHerdGuide(state: FarmState): ToolInvocationResult {
+function invokeHerdGuide(
+  state: FarmState,
+  context?: ToolInvocationContext,
+): ToolInvocationResult {
   const guide = getHousingGuide();
+  // Pre-purchase disclosure of the catalog manure facilities: design capacity
+  // and CFO classification decide the MMP cost before buying a pen.
+  const facilities = (context?.catalog?.animals.manure_facilities ?? []).map(
+    (facility) => ({
+      id: facility.id,
+      speciesId: facility.species_id,
+      stage: facility.stage,
+      designHeadCapacity: facility.design_head_capacity,
+      isCfo: facility.is_cfo,
+      auFactor: facility.au_factor,
+    }),
+  );
   return {
     state,
     code: 'OK',
     data: {
       rows: guide.rows.map((row) => ({ ...row })),
       provenance: guide.provenance,
+      facilities,
       note: 'Provisional estimates flagged for M13-10 external review. No HM-46 sensor suite: published multipliers + labor/cost checks only.',
     },
   };
@@ -365,9 +382,50 @@ function invokeCreateHousing(
       },
     };
   }
+  // Housing capacity is a capital asset: creating a building costs its
+  // published per-head build price, not free space.
+  const capitalCents = Math.round(
+    candidate.capacityHead *
+      HOUSING_GUIDE_MATRIX[candidate.kind].capitalCentsPerHead,
+  );
+  if (!Number.isSafeInteger(capitalCents) || capitalCents < 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { housingId: id, reason: 'invalid housing capital cost' },
+    };
+  }
+  if (state.finance.cashCents < capitalCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        housingId: id,
+        kind: candidate.kind,
+        capacityHead,
+        capitalCents,
+      },
+    };
+  }
+  const ledger =
+    capitalCents > 0
+      ? postLedgerEntry(state.ledger, state.clock, `Housing capital: ${id}`, [
+          {
+            accountId: 'structures',
+            direction: 'debit',
+            amountCents: capitalCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: capitalCents },
+        ])
+      : state.ledger;
   return {
     state: {
       ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
       housings: [...(state.housings ?? []), candidate],
       programsState: {
         applications: state.programsState?.applications ?? [],
@@ -383,6 +441,7 @@ function invokeCreateHousing(
       kind: candidate.kind,
       capacityHead,
       condition,
+      capitalCents,
       facilityId: facility?.id ?? null,
     },
   };
@@ -402,7 +461,10 @@ function findHerd(state: FarmState, herdId: string) {
  * Moves a whole herd into a housing entry. Capacity overflow returns
  * HOUSING_FULL; a move naming a broken-fence paddock returns FENCE_DOWN.
  */
-function invokeMoveHerd(state: FarmState, args: unknown): ToolInvocationResult {
+export function invokeMoveHerd(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
   const input = asRecord(args);
   const herdId = stringArgAny(input, 'herdId', 'herd_id');
   const housingId = stringArgAny(
@@ -1088,6 +1150,40 @@ function invokeAssignPasture(
   };
 }
 
+/** Releases an empty paddock so the 64-paddock cap has a recovery path. */
+function invokeRemovePaddock(
+  state: FarmState,
+  args: unknown,
+): ToolInvocationResult {
+  const input = asRecord(args);
+  const paddockId = stringArgAny(input, 'paddockId', 'paddock_id');
+  const paddocks = state.paddocks ?? [];
+  if (paddockId.length === 0 || !paddocks.some((p) => p.id === paddockId)) {
+    return { state, code: 'UNKNOWN_ID', data: { paddockId } };
+  }
+  const occupant = state.livestock.find((herd) => herd.paddockId === paddockId);
+  if (occupant !== undefined) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        paddockId,
+        herdId: occupant.id,
+        reason: 'paddock is occupied; rotate the herd out first',
+        enablingTool: 'rotate_pasture',
+      },
+    };
+  }
+  return {
+    state: {
+      ...state,
+      paddocks: paddocks.filter((paddock) => paddock.id !== paddockId),
+    },
+    code: 'OK',
+    data: { paddockId, released: true, paddocks: paddocks.length - 1 },
+  };
+}
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals#Facilities and animal care]]
 // @lat: [[tool-catalog#Tool catalog#Field and animals]]
 /** Shared housing tool entries constant used across housing calculations. */
@@ -1100,8 +1196,8 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_herd_guide',
       phase: '*',
       description:
-        'Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.',
-      invoke: (state) => invokeHerdGuide(state),
+        'Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare), plus the catalog manure facilities with design head capacity and CFO classification. Provisional estimates flagged M13-10; no sensors.',
+      invoke: (state, _args, context) => invokeHerdGuide(state, context),
     },
   },
   {
@@ -1113,6 +1209,37 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Create a named housing entry (freerange/pasture/confinement/freestall/brooder/pen) with capacity, condition and optional acres/bedding/ventilation.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind'],
+        properties: {
+          action: { type: 'string' },
+          kind: {
+            type: 'string',
+            enum: [
+              'freerange',
+              'pasture',
+              'confinement',
+              'freestall',
+              'brooder',
+              'pen',
+            ],
+          },
+          housingId: { type: 'string' },
+          id: { type: 'string' },
+          capacityHead: { type: 'number' },
+          capacity: { type: 'number' },
+          condition: { type: 'number' },
+          facilityId: { type: 'string' },
+          areaAcres: { type: 'number' },
+          area_acres: { type: 'number' },
+          beddingKind: { type: 'string' },
+          ventilation: { type: 'string' },
+          predatorProofed: { type: 'boolean' },
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) =>
         invokeCreateHousing(state, args, context),
     },
@@ -1151,6 +1278,17 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Inspect a paddock fence (FENCE_DOWN when broken); pass repair:true to mend it.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          paddockId: { type: 'string' },
+          paddock_id: { type: 'string' },
+          repair: { type: 'boolean' },
+          fix: { type: 'boolean' },
+        },
+      },
       invoke: (state, args) => invokeFenceCheck(state, args),
     },
   },
@@ -1197,6 +1335,23 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         "Establish a paddock by transferring standing forage from the farm's assigned pasture fields (capped at 4,000 kg/ha); its value comes from the catalog forage mark and stand quality. Caller forageKgHa or price arguments are ignored. A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          paddockId: { type: 'string' },
+          paddock_id: { type: 'string' },
+          id: { type: 'string' },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          acres: { type: 'number' },
+          residualCm: { type: 'number' },
+          residual_cm: { type: 'number' },
+          forageKgHa: { type: 'number' },
+          forage_kg_ha: { type: 'number' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const paddocks = state.paddocks ?? [];
@@ -1326,6 +1481,27 @@ export const housingToolEntries: readonly OrderedToolDefinition[] = [
           },
         };
       },
+    },
+  },
+  {
+    order: 81.76,
+    tool: {
+      name: 'remove_paddock',
+      domain: 'livestock',
+      action: 'remove_paddock',
+      phase: 'M/A/E',
+      description:
+        'Release an empty paddock so the 64-paddock cap has a recovery path; refuses PRECONDITION_FAILED while a herd is bound.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          paddockId: { type: 'string' },
+          paddock_id: { type: 'string' },
+        },
+      },
+      invoke: (state, args) => invokeRemovePaddock(state, args),
     },
   },
   {

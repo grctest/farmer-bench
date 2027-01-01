@@ -269,3 +269,46 @@ F-01 … F-09. Re-checked against current source:
 `F-01` and `F-10` are why gate 8 and the economic verdict are **Partially
 functional**; `F-02` is why gate 6 is **Partially functional**; `F-04` is why
 gate 5 is **Partially functional**; `F-05` is the main economic under-pricing.
+
+---
+
+## Implementation status (2026-12-30)
+
+All findings below are **Implemented and verified** — no finding remains open.
+Evidence: `tests/unit/entity-readiness/animals-sheep-consequences.test.ts`
+(16 passing regression cases), plus the targeted suites listed in
+`verification.md`.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `engine/livestock-husbandry.ts#herdLamenessScoreForState`; `engine/livestock-processing.ts#sheepCarcassGradeForHerd`; `tools/livestock/registry-livestock.ts#cullQuoteForHerd`; `tools/registry/animal-care.ts` (cull + lamb mint); `tools/registry/markets.ts` (`send_to_processing` lamb grade); `tools/livestock/registry-livestock-depth.ts` (auction + processor delivery); `engine/observe-views.ts` (cull slice). | `06-sheep F-01 … positive` (wet + stale footbath + density → `lame_ewe`, grade below A) and `negative` (fresh footbath → `prime`). |
+| F-02 | Medium | **Implemented and verified** | `engine/species-husbandry.ts#sheepShearDueAlert`, `#sheepShearAlerts`; wired into `engine/observe-views.ts` alert fan-in and `tools/registry/foundation.ts` `get_herd_status` herd alerts (`code: SHEAR_DUE`, `enablingTool: shear_wool`). | `06-sheep F-02 … positive` (400-day unshorn → observation + `get_herd_status` alert, `wool.grade === 'C'`) and `negative` (shorn flock → no alert). |
+| F-03 | Medium | **Implemented and verified** | `tools/livestock/registry-livestock-followups.ts#mineralsFollowup`: stamps `copperDoseStampKey(lotId, year, day)` into the persisted ring, clamped by `MAX_COPPER_DOSE_STAMPS`; a same-day replay never re-poisons or re-bills. | `06-sheep F-03 … negative` (stamp increments once; replay adds no vet posting) and `positive` (`sheep-mineral` adds no stamp/treatment). |
+| F-04 | Medium | **Implemented and verified** | `engine/livestock-movements.ts#migrateHerdHealthStamps` now carries `copperDoseStamps`, `copperAttributionCapped`, `woolLastShearYearIndex`, `parasiteProgramme`, `care`, clamped `tickMortalityDebt` and `predation`; `tools/livestock/registry-livestock-sales.ts#migrateRetiredHerdStamps` extends its idempotency check. | `06-sheep F-04 … negative` (retired herd stamps/parasite/care/mortality survive replacement) and `positive` (fresh id starts clean). |
+| F-05 | Medium | **Implemented and verified** | `engine/animal-enterprises.ts#shearWool` checks funds and posts one `CARE_TASK_SPECS.shear.costCents` (2,000c) debit through `postLedgerEntry` after the clip succeeds; `tools/registry/crop-animal-expansion.ts` description updated. | `06-sheep F-05 / F-11 … negative` (cash −2,000c, one debit; replay `ALREADY_SHEARED` posts nothing). |
+| F-06 | Low | **Implemented and verified** | `engine/grazing.ts#PADDOCK_FENCE_BREAK_WIND_MS` (12 m/s) and `#advancePaddocksNight` wind leg; `engine/livestock.ts` passes `runWx.windMs`. A storm night now writes `fenceOk: false`; `graze_paddock`/`rotate_pasture` already refuse `FENCE_DOWN` and `fence_check repair` repairs. | `06-sheep F-06 … negative` (gale → `fenceOk === false` and `FENCE_DOWN`) and `positive` (calm night leaves fence up). |
+| F-07 | Low | **Implemented and verified** | `engine/animal-enterprises.ts#WOOL_KG_PER_HEAD` re-expressed from `WOOL_LB_PER_SHEEP_SHEARING × KG_PER_LB` (≈3.63 kg); `lat.md/livestock-systems.md` updated to describe the live lb authority. | `06-sheep F-05 / F-11 …` asserts `quantityLb === 80` for 10 head (`shearingYield` = 8 lb/head). |
+| F-08 | Low | **Implemented and verified** | `engine/species-husbandry.ts#performSpeciesChore`: `hoof_check` refreshes `parasiteProgramme.lastFootbath*` via `recordFootbath`; `parasite_check` refreshes `lastFec*`. Programme/lameness penalties now read the chore stamps. | `06-sheep F-08 … negative` (parasite_check stamps FEC but stale footbath still lame) and `positive` (hoof_check clears wet lameness). |
+| F-09 | Low | **Implemented and verified** | `engine/food-safety.ts#lotWithdrawalActiveForState`; passed from shared outlet callers in `engine/community.ts` (donation + neighbour), `engine/water-rights.ts`, `engine/dairy-operations.ts#milkOutletBlock`, `tools/registry/community.ts#donate`, `tools/registry/insurance.ts`, `tools/livestock/registry-livestock-sales.ts`; `processorDeliveryAcceptance` receives `quarantined`/`withdrawalActive`/`clinicalSick` at `tools/registry/markets.ts` and `tools/livestock/registry-livestock-depth.ts`. | `06-sheep F-09 … negative` (withdrawn source herd raises residue refusal on donation/trade) and `positive` (clean lot still donates/trades). |
+| F-10 | Medium | **Implemented and verified** | `engine/animal-enterprises.ts#woolMoistureTaintForState` (wet shear day or live spill incident) and `#woolGradeForHerd(..., { moistureTaint })`; wired at `shearWool`, `engine/observe-alerts.ts#herdDecisionProjection`, `tools/registry/animal-care.ts`, `tools/livestock/registry-livestock.ts`. | `06-sheep F-10 … negative` (wet day A → B; dry day stays A). |
+| F-11 | Low | **Implemented and verified** | `engine/animal-enterprises.ts#AnimalEnterpriseResult` carries `lotId`/`grade`/`valueCents`/`costCents`; `shearWool` returns them; `tools/registry/crop-animal-expansion.ts#shear_wool` exposes them. | `06-sheep F-05 / F-11 … negative` asserts `lotId === 'WOOL-0-H-SHEEP'`, grade, value and cost in the tool payload. |
+
+### Intentional behavior changes
+
+- `shear_wool` now charges the published 2,000c shearing cost (previously free).
+- A same-day replay of a direct `minerals` copper dose no longer re-poisons or re-bills.
+- Restocking a herd id carries copper dose stamps, shear year, parasite
+  programme, care stamps, mortality debt and predation history.
+- Severe wind (`windMs >= 12`) can now break a paddock fence on the Night pass.
+- A wet shear day (or live spill) moisture-taints the fleece, stepping the clip
+  grade down one notch.
+- `WOOL_KG_PER_HEAD` is now derived from the live `WOOL_LB_PER_SHEEP_SHEARING`
+  constant (≈3.63 kg instead of the stale 3.5 kg literal).
+
+### Stale-test repair
+
+- `tests/unit/engine/enh-herd-detail-view.test.ts`: changed the exact
+  `wool` equality to `toMatchObject` for the three persisted fleece fields
+  because the observation now also publishes the clip economics
+  (`clipLb`, `priceCentsPerLb`, `clipValueCents`) from the wool-value seam.
+  The test was not deleted; its core assertions remain.

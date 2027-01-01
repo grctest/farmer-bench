@@ -90,3 +90,43 @@ Derived on 2026-12-28 from the current tree for `prompts/sales-prompts/01-season
 | `BASE_PRICES_CENTS` | none | **dead alias (F4)** |
 | `DEFAULT_PRICE_PROFILES` | `createMarketState`, `stepMarketPrices`, `marketPriceUnit` | live |
 | `MARKET_BASE_PRICE_FALLBACK_PROVENANCE` | `createMarketState`, `marketPriceProvenance` | live |
+
+---
+
+## Implementation status (2026-12-31)
+
+Tree state when this pass started already contained earlier parallel-audit fixes (catalog `market_profile` support, `BASE_PRICES_CENTS` removal, `place_limit_order` schema, aligned quote field names, `get_market_prices` `days`/`limit`, delivery enforcement). Each finding was re-verified against the current source before changing anything.
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/catalog/market-calibration.ts#MARKET_SEASONAL_CALIBRATION` (new), `src/farmbench/engine/markets.ts` (constants read the catalog module), `src/farmbench/catalog/provisional.ts` (`MARKET_SEASONAL_CALIBRATION_ENTRIES` rows), `src/farmbench/catalog/source-register.ts` (source + non-required rows) | `tests/unit/agent-sales-readiness-v2-seasonal-price-path-farmer.test.ts` (calibration provisional/source rows); `probes/probe-market-path.ts` re-run: deterministic true, same path (min 389/max 514/mean 454.19). |
+| F2 | Medium | Implemented and verified | `src/farmbench/engine/market-sale-paths.ts#SettledLotPrice` (`bookValueCentsPerUnit`, `maxPayableCentsPerUnit`), `src/farmbench/engine/markets.ts#SpotLotQuote`/`spotQuoteForLot`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (response fields + description), `src/farmbench/tools/registry/quotes.ts` (`get_spot_quote` description) | Regression test "book-value payable ceiling": `get_spot_quote` returns `bookValueCentsPerUnit: 460`, `maxPayableCentsPerUnit === effectivePriceCentsPerUnit <= marketQuoteCentsPerUnit`. The anti-mint book cap itself is unchanged (still enforced). |
+| F3 | Medium | Implemented and verified | No new source change needed in this pass (tree already had the schema fix); regression test added in `tests/unit/agent-sales-readiness-v2-seasonal-price-path-farmer.test.ts` | `probes/probe-limit-order-schema.ts`: `publishedPriceCentsSchema = { "type": "number" }` (no `readOnly`); regression test: `priceCents` is writable and a schema-following `place_limit_order({crop, quantity, priceCents})` returns `OK` and parks a row. |
+| F4 | Low | Implemented and verified | `BASE_PRICES_CENTS` no longer exists in `src/farmbench` or `lat.md` (verified by `rg`); regression assertion added | `rg -n "BASE_PRICES_CENTS" src/farmbench lat.md` → no matches; test asserts the export is absent. |
+| F5 | Low | Implemented and verified | `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` now fills each catalog crop's unit through `catalogProfileUnit` (`catalogBasePriceForMarket(crop).unit`); `lat.md/events-markets.md` updated | `probes/probe-market-path.ts` re-run: `quoteUnitsAfterCreateMarketState` now `pumpkin: lb, dry_bean: lb, potato: cwt, sugar_beet: t, alfalfa: t, sunflower: lb, cut_flowers: bunch`; regression test asserts each unit. |
+| F6 | Low | Implemented and verified | Already aligned in tree (`get_spot_quote` and `sell_spot` both publish `marketQuoteCentsPerUnit`/`effectivePriceCentsPerUnit`, keeping `priceCentsPerUnit` as the legacy payable alias); regression test added | Regression test asserts `marketQuoteCentsPerUnit === marketPriceCentsPerUnit` and `effectivePriceCentsPerUnit === priceCentsPerUnit` on the live quote. |
+| F7 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts#get_market_prices`: `readOnly: true`, `inputSchema` with `crop`/`cropId`/`days`/`limit`, crop-scoped `pricesCents`/`basePricesCents`/`priceUnits`/`priceProfiles`/`priceProvenance`, description mentions `lastClose`/`priceProfiles`/`closeAgeDays`/`days` | Regression test: read-only tool, `get_market_prices({crop:'corn'})` scopes payload to corn; probe/description checks. |
+| F8 | Information | Implemented and verified (premise corrected) | `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` harvest peaks for `canola` (158), `dry_bean` (219), `potato` (199), `pumpkin` (225), `sugar_beet` (232) moved to their catalog harvest-window midpoints; `lat.md/events-markets.md` records the March-start run-day conversion | Audit premise was wrong for corn: `core/calendar.ts#CROP_YEAR_MONTHS` starts the crop year on March 1, so Sep 20 = day 204, Nov 10 = day 255 and corn's day-225 peak (Oct 11) is inside the window. Regression test enforces every `date_range` crop's `harvestPeakDay` within its catalog harvest run-day window. |
+| F9 | Information | Implemented and verified | Descriptions in `src/farmbench/tools/registry/observe.ts#get_market_prices`, `src/farmbench/tools/registry/quotes.ts#get_spot_quote`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot`; `lat.md/events-markets.md` | Documented that during day D evening the quote is the day-(D-1) close and `get_market_prices.closeAgeDays` reports the lag. |
+| F10 | Information | Implemented and verified | Scope note in `lat.md/events-markets.md#Markets and prices` | Documented that opening inventory has no crop lots (year-1 timing is post-harvest only) and multi-year runs unlock the pre-harvest pulse. |
+
+### Intentional behavior changes and artifact impact
+
+- Harvest peak days changed for five specialty crops whose peaks sat outside their catalog harvest windows (`canola`, `dry_bean`, `potato`, `pumpkin`, `sugar_beet`). The primary grain/oilseed paths (corn, soybean, wheat, oats, barley, sorghum, sunflower, alfalfa) keep their existing peak days and therefore their seeded prices.
+- Because `priceProfiles` is part of persisted state, `tests/golden/canary-hashes.ts` (`NOOP_GOLDEN_INITIAL_STATE_HASH`, `NOOP_GOLDEN_CANARY_HASHES`) is now stale for those five crops. Per the task guardrails the golden hashes were **not** regenerated; `catalogHash` is unchanged (no catalog JSON edited).
+- `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` gained seven `market-*` rows, changing `hashCatalogProvenance()` (not the catalog bundle hash).
+
+### Verification commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-seasonal-price-path-farmer.test.ts` | pass (9 tests) |
+| `bun prompt_results/.../probes/probe-market-path.ts` | pass; deterministic true; `quoteUnitsAfterCreateMarketState` now lb/cwt/t |
+| `bun prompt_results/.../probes/probe-limit-order-schema.ts` | `priceCents` schema `{ "type": "number" }` (no `readOnly`) |
+| `bun prompt_results/.../probes/probe-limit-order-id.ts` | placed `SCHED-0-1-0003`; invariant pass |
+| `bun prompt_results/.../probes/probe-spot-sale.ts` | forged price still rejected `INVALID_SALE`/`CALLER_PRICING_IGNORED`; direct engine caller price ignored. (Settlement now returns `DELIVERY_REQUIRED` because a parallel audit enabled physical delivery enforcement — not caused by this pass.) |
+| `bun test tests/unit/catalog/source-register.test.ts` | pass |
+| `bun test tests/unit/engine/enh-price-authority.test.ts` | 13 pass / 2 fail — pre-existing failures in this tree unrelated to this pass (`caller price attestations...` throws `sale price must be positive whole cents`; not touched by this pass) |
+| `bun test tests/unit/engine/markets-finance.test.ts` | 5 pre-existing failures in this tree unrelated to this pass (stale expectations: corn target uses 500c while catalog base is 460c; delivery notice `enablingTool`/`code`; unmanaged harvest-lot test) |
+| `bunx biome check <touched files>` | no errors (3 warnings pre-existing in touched files) |
+| `bunx lat check` | 307 pre-existing errors across `lat.md/tests/**` and long leading paragraphs; no errors for `lat.md/events-markets.md` or `market-calibration.ts` |

@@ -389,6 +389,7 @@ describe('delegation fatigue handoff', () => {
           workers: [{ ...worker, fatigue: 10 }],
           wagesPayableCents: 0,
         },
+        workerSeams: [{ workerId: 'W-1', spendLimitCents: 10_000_000 }],
       },
       'WO-INTEGRATION',
       'W-1',

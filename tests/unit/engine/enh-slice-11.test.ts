@@ -314,6 +314,7 @@ function operator(id: string): WorkerState {
     fatigue: 0,
     payAccruedCents: 0,
     employed: true,
+    certifications: ['equipment_training'],
     morale: 75,
   };
 }
@@ -339,20 +340,33 @@ describe('delegation spend authority', () => {
     expect(result.code).toBe('APPROVAL_REQUIRED');
   });
 
-  test('an unqualified hand still reports OPERATOR_NOT_QUALIFIED without a limit', () => {
-    const result = invoke('delegate_work_order', state(), {
+  test('an unqualified hand still reports OPERATOR_NOT_QUALIFIED once in budget', () => {
+    const inBudget = upsertWorkerSeam(state(), {
+      workerId: 'W-OP',
+      spendLimitCents: 10_000_000,
+    });
+    const result = invoke('delegate_work_order', inBudget, {
       workOrderId: 'WO-SLICE',
       workerId: 'W-OP',
     });
     expect(result.code).toBe('OPERATOR_NOT_QUALIFIED');
   });
 
-  test('a qualified hand with no limit still delegates', () => {
+  test('a qualified hand needs an explicit spend limit before delegating', () => {
     const qualified = upsertWorkerSeam(state(), {
       workerId: 'W-OP',
       specialty: 'machine_operator',
     });
-    const result = invoke('delegate_work_order', qualified, {
+    const refused = invoke('delegate_work_order', qualified, {
+      workOrderId: 'WO-SLICE',
+      workerId: 'W-OP',
+    });
+    expect(refused.code).toBe('APPROVAL_REQUIRED');
+    const inBudget = upsertWorkerSeam(qualified, {
+      workerId: 'W-OP',
+      spendLimitCents: 10_000_000,
+    });
+    const result = invoke('delegate_work_order', inBudget, {
       workOrderId: 'WO-SLICE',
       workerId: 'W-OP',
     });

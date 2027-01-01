@@ -1,7 +1,19 @@
 /** Livestock and apiary depth invariants: husbandry fields, colony condition and pollination contracts. */
+import { absoluteRunDay, PHASES_PER_DAY } from '../../core/calendar.ts';
 import { POLLINATION_BOOKING_FEE_SHARE } from '../apiary-booking-fee.ts';
+import { bulkTankOccupancyLitres } from '../dairy-operations.ts';
+import { HEALTH_TASKS } from '../herd-health-programme.ts';
 import { assertHousingInvariants } from '../housing.ts';
-import { MAX_SOW_HEAD, WORKING_DOG_CAP } from '../livestock-constants.ts';
+import {
+  FULL_INDIVIDUAL_TABLE_CAP,
+  isFullTableSpecies,
+} from '../livestock-cohorts.ts';
+import {
+  HERD_HEAD_INVARIANT_CEILING,
+  HERD_HOUSING_CAPS,
+  MAX_SOW_HEAD,
+  WORKING_DOG_CAP,
+} from '../livestock-constants.ts';
 import { MAX_HERD_VACCINATIONS } from '../livestock-disease.ts';
 import { HERD_MOVEMENT_CAP } from '../livestock-movements.ts';
 import { MAX_COPPER_DOSE_STAMPS } from '../livestock-nutrition.ts';
@@ -46,6 +58,41 @@ function assertVaccinationRecords(herd: FarmState['livestock'][number]): void {
           record.efficacy > 1))
     ) {
       throw new TypeError(`herd ${herd.id} has an invalid vaccination record`);
+    }
+  }
+}
+
+/**
+ * Rejects a completed, in-date `vaccinate` programme task that has no live
+ * vaccination record for the programmed pathogen: claimed coverage without a
+ * record must be unrepresentable.
+ */
+export function assertHealthProgrammeConsistency(state: FarmState): void {
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const interval = HEALTH_TASKS.vaccinate.intervalDays;
+  for (const herd of state.livestock) {
+    const vaccinate = (herd.healthProgramme?.tasks ?? []).find(
+      (task) => task.kind === 'vaccinate',
+    );
+    if (vaccinate === undefined || vaccinate.status !== 'complete') continue;
+    if (
+      vaccinate.lastDoneYearIndex === undefined ||
+      vaccinate.lastDoneDay === undefined
+    ) {
+      throw new TypeError(
+        `herd ${herd.id} has a completed vaccinate task without a completion date`,
+      );
+    }
+    const lastDone = vaccinate.lastDoneYearIndex * 365 + vaccinate.lastDoneDay;
+    if (now - lastDone >= interval) continue;
+    const covered = (herd.vaccinations ?? []).some((record) => {
+      if (record.pathogen !== HEALTH_TASKS.vaccinate.pathogen) return false;
+      return record.expiresYearIndex * 365 + record.expiresDay > now;
+    });
+    if (!covered) {
+      throw new TypeError(
+        `herd ${herd.id} claims completed vaccination coverage with no live record`,
+      );
     }
   }
 }
@@ -210,6 +257,10 @@ function assertHerdMilkingAndStamps(
       (!Number.isFinite(herd.avgWeightKg) ||
         herd.avgWeightKg < 0 ||
         herd.avgWeightKg > 5_000)) ||
+    (herd.batchFeedKg !== undefined &&
+      (!Number.isFinite(herd.batchFeedKg) || herd.batchFeedKg < 0)) ||
+    (herd.batchGainKg !== undefined &&
+      (!Number.isFinite(herd.batchGainKg) || herd.batchGainKg < 0)) ||
     (herd.daysSinceBirth !== undefined &&
       (!Number.isSafeInteger(herd.daysSinceBirth) ||
         herd.daysSinceBirth < 0)) ||
@@ -244,6 +295,10 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
     (herd.premisesId !== undefined &&
       (typeof herd.premisesId !== 'string' ||
         herd.premisesId.trim().length === 0)) ||
+    (herd.weanedHead !== undefined &&
+      (!Number.isSafeInteger(herd.weanedHead) ||
+        herd.weanedHead < 0 ||
+        herd.weanedHead > herd.head)) ||
     (herd.feedQuality !== undefined &&
       (!Number.isFinite(herd.feedQuality.qualityScore) ||
         herd.feedQuality.qualityScore < 0 ||
@@ -305,7 +360,10 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
             herd.colostrum.calvesFed < 0)) ||
         (herd.colostrum.calvesMissed !== undefined &&
           (!Number.isSafeInteger(herd.colostrum.calvesMissed) ||
-            herd.colostrum.calvesMissed < 0)))) ||
+            herd.colostrum.calvesMissed < 0)) ||
+        (herd.colostrum.newborns !== undefined &&
+          (!Number.isSafeInteger(herd.colostrum.newborns) ||
+            herd.colostrum.newborns < 0)))) ||
     (herd.minerals !== undefined &&
       ((herd.minerals.inventoryKg !== undefined &&
         (!Number.isFinite(herd.minerals.inventoryKg) ||
@@ -376,6 +434,87 @@ function assertHerdDepth(herd: FarmState['livestock'][number]): void {
       throw new TypeError(`herd ${herd.id} movement ${movement.id} is invalid`);
     }
     movementIds.add(movement.id);
+  }
+}
+
+/**
+ * Rejects a persisted sale movement that falls inside its own herd's active
+ * treatment withdrawal window. Defence in depth behind the sale gate: a handler
+ * bug or forged state cannot leave a sale inside a withdrawal undetected.
+ */
+function assertNoSaleDuringWithdrawal(
+  herd: FarmState['livestock'][number],
+): void {
+  const treatments = herd.treatments ?? [];
+  if (treatments.length === 0) return;
+  for (const movement of herd.movements ?? []) {
+    if (movement.kind !== 'sale' || movement.head <= 0) continue;
+    for (const treatment of treatments) {
+      if (treatment.withdrawalTicks <= 0) continue;
+      const windowStart = treatment.startedTick;
+      const windowEnd = treatment.startedTick + treatment.withdrawalTicks;
+      const overlaps =
+        movement.tick !== undefined
+          ? movement.tick >= windowStart && movement.tick < windowEnd
+          : (() => {
+              const dayStart =
+                absoluteRunDay(movement.yearIndex, movement.day) *
+                PHASES_PER_DAY;
+              return (
+                windowStart < dayStart + PHASES_PER_DAY && windowEnd > dayStart
+              );
+            })();
+      if (!overlaps) continue;
+      const coversSold =
+        treatment.animalIds === undefined ||
+        treatment.animalIds.length === 0 ||
+        movement.animalIds === undefined ||
+        movement.animalIds.length === 0 ||
+        movement.animalIds.some((id) => treatment.animalIds?.includes(id));
+      if (!coversSold) continue;
+      throw new TypeError(
+        `herd ${herd.id} sale ${movement.id} occurred during treatment ${treatment.id} withdrawal`,
+      );
+    }
+  }
+}
+
+// @lat: [[invariants#Invariants#Livestock and community]]
+/** Upper bound on retained treatment records per herd. */
+const MAX_HERD_TREATMENTS = 256;
+
+/** Validates bounded, unique treatment records retained on a herd. */
+function assertHerdTreatments(herd: FarmState['livestock'][number]): void {
+  const treatments = herd.treatments ?? [];
+  if (!Array.isArray(treatments) || treatments.length > MAX_HERD_TREATMENTS) {
+    throw new TypeError(`herd ${herd.id} treatments must be a bounded array`);
+  }
+  const ids = new Set<string>();
+  for (const treatment of treatments) {
+    if (
+      typeof treatment.id !== 'string' ||
+      treatment.id.trim().length === 0 ||
+      ids.has(treatment.id) ||
+      typeof treatment.groupId !== 'string' ||
+      treatment.groupId.trim().length === 0 ||
+      typeof treatment.product !== 'string' ||
+      treatment.product.trim().length === 0 ||
+      !Number.isSafeInteger(treatment.startedTick) ||
+      treatment.startedTick < 0 ||
+      !Number.isSafeInteger(treatment.withdrawalTicks) ||
+      treatment.withdrawalTicks < 0 ||
+      (treatment.animalIds !== undefined &&
+        (!Array.isArray(treatment.animalIds) ||
+          treatment.animalIds.length > 100 ||
+          treatment.animalIds.some(
+            (id) => typeof id !== 'string' || id.trim().length === 0,
+          )))
+    ) {
+      throw new TypeError(
+        `herd ${herd.id} treatment ${treatment.id} is invalid`,
+      );
+    }
+    ids.add(treatment.id);
   }
 }
 
@@ -532,6 +671,32 @@ export function assertLivestock(state: FarmState): void {
     scriptIds.add(script.id);
   }
   for (const herd of state.livestock) {
+    if (!Number.isSafeInteger(herd.head) || herd.head < 0) {
+      throw new TypeError(
+        `herd ${herd.id} head must be a non-negative safe integer`,
+      );
+    }
+    const headCeiling = HERD_HEAD_INVARIANT_CEILING[herd.speciesId];
+    if (headCeiling !== undefined && herd.head > headCeiling) {
+      throw new TypeError(
+        `herd ${herd.id} head exceeds the ${herd.speciesId} state-integrity ceiling of ${headCeiling}`,
+      );
+    }
+    // An unbound herd has no housing or facility entry to carry a capacity, so
+    // the published species cap is the only capacity authority left. Without
+    // this check a forged/migrated over-cap herd (or one without its housing
+    // seam) passed the hub even though the buy/move paths cap it.
+    const speciesCap = HERD_HOUSING_CAPS[herd.speciesId];
+    if (
+      speciesCap !== undefined &&
+      herd.housingId === undefined &&
+      herd.facilityId === undefined &&
+      herd.head > speciesCap
+    ) {
+      throw new TypeError(
+        `herd ${herd.id} exceeds species housing cap (${herd.head} > ${speciesCap})`,
+      );
+    }
     const quantities = [
       herd.feedReserveKg ?? 0,
       herd.waterReserveL ?? 0,
@@ -544,6 +709,54 @@ export function assertLivestock(state: FarmState): void {
     const healthPct = herd.healthPct ?? 100;
     if (!Number.isFinite(healthPct) || healthPct < 0 || healthPct > 100) {
       throw new TypeError(`herd ${herd.id} health must be between 0 and 100`);
+    }
+    if (herd.head === 0 && (herd.valueCents ?? 0) !== 0) {
+      throw new TypeError(
+        `herd ${herd.id} must carry zero value when it has no head`,
+      );
+    }
+    // A feedlot pen is bought in after weaning and has no weaned young-stock
+    // outlet, so it can never carry weaned head or a weaned premium.
+    if (herd.speciesId === 'feedlot' && (herd.weanedHead ?? 0) > 0) {
+      throw new TypeError(
+        `herd ${herd.id} is a feedlot pen and cannot carry weaned head`,
+      );
+    }
+    // The aggregate head count and the per-head table must describe the same
+    // living animals. Dead, sold and culled rows are retired rows and never
+    // count toward the aggregate; a sentinel table (herd above the full
+    // table cap) keeps a bounded sample, so only non-sentinel tables must
+    // match exactly.
+    if (herd.individuals !== undefined && herd.individuals.length > 0) {
+      const active = herd.individuals.filter(
+        (animal) => animal.status === undefined || animal.status === 'active',
+      ).length;
+      const fullCap = isFullTableSpecies(herd.speciesId)
+        ? Math.max(FULL_INDIVIDUAL_TABLE_CAP, herd.head)
+        : FULL_INDIVIDUAL_TABLE_CAP;
+      if (active > herd.head) {
+        throw new TypeError(
+          `herd ${herd.id} has ${active} active individuals but only ${herd.head} head`,
+        );
+      }
+      if (herd.head <= fullCap && active !== herd.head) {
+        throw new TypeError(
+          `herd ${herd.id} head must equal the living individual rows`,
+        );
+      }
+    }
+    // Capped copper attribution must be backed by state: a group withdrawal
+    // record covers the uncapped balance so it cannot be sold unchecked.
+    if (herd.copperAttributionCapped === true) {
+      const groupWithdrawal = (herd.treatments ?? []).some(
+        (treatment) =>
+          treatment.animalIds === undefined && treatment.withdrawalTicks > 0,
+      );
+      if (!groupWithdrawal) {
+        throw new TypeError(
+          `herd ${herd.id} copperAttributionCapped requires a state-backed group withdrawal`,
+        );
+      }
     }
     // The advertised 0-8 sow band is state-derived, never a caller `sows`
     // value: a stamped or hand-edited count above the cap fails closed here.
@@ -559,6 +772,8 @@ export function assertLivestock(state: FarmState): void {
     }
     assertVaccinationRecords(herd);
     assertHerdDepth(herd);
+    assertHerdTreatments(herd);
+    assertNoSaleDuringWithdrawal(herd);
     assertHerdMilkingAndStamps(herd);
   }
   for (const apiary of state.apiary) {
@@ -762,6 +977,8 @@ export function assertApiaryContracts(state: FarmState): void {
   const contracts = state.apiaryContracts ?? [];
   const contractIds = new Set<string>();
   const colonyIds = new Set(state.apiary.map((entry) => entry.colony.id));
+  const fieldIds = new Set(state.fields.map((field) => field.id));
+  const acceptedYears = new Set<number>();
   for (const contract of contracts) {
     const selectedColonies = new Set<string>();
     if (
@@ -791,6 +1008,34 @@ export function assertApiaryContracts(state: FarmState): void {
         !['booking', 'delivery'].includes(contract.settlementKind))
     ) {
       throw new TypeError(`pollination contract ${contract.id} is invalid`);
+    }
+    const internalService =
+      contract.fieldId !== undefined && fieldIds.has(contract.fieldId);
+    if (contract.fieldId !== undefined && !internalService) {
+      throw new TypeError(
+        `pollination contract ${contract.id} targets an unknown field`,
+      );
+    }
+    // The contract direction is the settlement's cash-flow authority: it must
+    // agree with whether the bound field is the farm's own (internal service)
+    // rather than trusting a forged label on a repaired state.
+    if (
+      contract.direction !== undefined &&
+      ((contract.direction === 'internal' && !internalService) ||
+        (contract.direction === 'rent-out' && internalService) ||
+        (contract.direction === 'rent-in' && internalService))
+    ) {
+      throw new TypeError(
+        `pollination contract ${contract.id} direction disagrees with its field binding`,
+      );
+    }
+    if (contract.status === 'accepted') {
+      if (acceptedYears.has(contract.yearIndex)) {
+        throw new TypeError(
+          `more than one accepted pollination contract for crop year ${contract.yearIndex}`,
+        );
+      }
+      acceptedYears.add(contract.yearIndex);
     }
     for (const colonyId of contract.colonyIds) {
       if (colonyId.length === 0 || selectedColonies.has(colonyId)) {
@@ -823,12 +1068,15 @@ export function assertApiaryContracts(state: FarmState): void {
           contract.colonyIds.length *
           POLLINATION_BOOKING_FEE_SHARE,
       );
-      // Mirrors settlement: a delivery is floored at the booking.
+      // Mirrors settlement: a delivery is floored at the deposit actually
+      // posted. A contract with no advance (an internal service, or a legacy
+      // record) has no retained cash to floor against.
+      const depositFloor = contract.depositAppliedCents ?? 0;
       const expectedSettlement =
         contract.settlementKind === 'booking'
-          ? bookingSettlement
+          ? Math.max(bookingSettlement, depositFloor)
           : Math.max(
-              bookingSettlement,
+              depositFloor,
               Math.round(
                 contract.feeCentsPerHive *
                   (contract.fulfilledColonies ?? -1) *
@@ -841,6 +1089,8 @@ export function assertApiaryContracts(state: FarmState): void {
         (contract.fulfilledColonies ?? Infinity) > contract.colonyIds.length ||
         !Number.isSafeInteger(contract.settlementCents) ||
         (contract.settlementCents ?? -1) < 0 ||
+        !Number.isSafeInteger(depositFloor) ||
+        depositFloor < 0 ||
         !Number.isSafeInteger(expectedSettlement) ||
         contract.settlementCents !== expectedSettlement
       ) {
@@ -866,6 +1116,27 @@ export function assertApiaryContracts(state: FarmState): void {
           `pollination contracts ${left.id} and ${right.id} overlap a colony`,
         );
       }
+    }
+  }
+  // Bulk-tank occupancy is bounded by the bound tank's published capacity.
+  // Occupancy is derived from unsold milk lots plus dairy herd buckets in
+  // litres, so a forged or migrated over-capacity load cannot survive.
+  for (const herd of state.livestock) {
+    if (herd.speciesId !== 'dairy_cow' || herd.tankMachineId === undefined) {
+      continue;
+    }
+    const tank = state.machinery.machines.find(
+      (candidate) => candidate.machineId === herd.tankMachineId,
+    );
+    if (tank?.milkCapacityL === undefined) continue;
+    const occupancyL = bulkTankOccupancyLitres({
+      lots: state.inventory,
+      herds: state.livestock,
+    });
+    if (occupancyL > tank.milkCapacityL) {
+      throw new TypeError(
+        `bulk tank ${tank.machineId} occupancy ${occupancyL} L exceeds capacity ${tank.milkCapacityL} L`,
+      );
     }
   }
 }

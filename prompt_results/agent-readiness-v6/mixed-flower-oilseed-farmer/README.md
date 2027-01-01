@@ -14,14 +14,35 @@ Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 
 ## Verdict
 
-**Partially functional** — source-only verification; runtime behaviour was not re-probed.
+**Implemented and verified (source and targeted regression tests)** — all nine findings (MXF-01..MXF-09) are closed.
 
-- Technical support: the mixed cut-flower + oilseed-sunflower loop is supported end-to-end at source for separate IDs, units, channels, shared field/rotation and shared labour. The remaining gaps are localised (no separate flower NAV line, no bunch-denominated crop plan, zoned flower lots reuse the `L-` prefix, `get_market_offers` hides direct buyers, a dead mass-path helper, cooler hint drift, and the flower grade overlay ignores flowering-heat days).
-- Economic result: **not established**. Source arithmetic cannot prove a fixed-seed 365-day run profits or reaches terminal state without a dispatcher probe.
+- Technical support: the mixed cut-flower + oilseed-sunflower loop is supported end-to-end at source for separate IDs, units, channels, shared field/rotation and shared labour. This pass closed the remaining gaps: a separate flower NAV line, bunch-denominated crop plans, `FL-` zoned flower lots, direct flower buyers in `get_market_offers`, a live `flowerLotMassPathRefusal` caller, cooler hints pointing at `sell_direct`, production `detailedNavSync` wiring, zoned flower yield parity, and flowering-hot-day grade input.
+- Economic result: **not established by a full fixed-seed season run**; source arithmetic and targeted regression tests prove the corrected contracts, not a 365-day terminal trajectory.
+- Verification: 11 new regression tests in `tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` plus the existing flower suites pass; see [verification.md](verification.md).
 
-## Findings at a glance
+## Findings at a glance (post-remediation)
 
-| Id | Severity | Finding |
+| Id | Severity | Finding | Status |
+|---|---|---|---|
+| MXF-01 | Medium | No separate flower enterprise NAV line (`computeNav` / `computeDetailedNav`; MX-07 still open) | Implemented and verified (flower bucket in `computeNav`; regression test) |
+| MXF-02 | Medium | `record_crop_plan` rejects flower crops with `NON_BUSHEL_LOT_CODE`; no bunch-denominated crop plan | Implemented and verified (bunch `unit` + bunch fields in `crop-plan.ts`, tool schema/docs) |
+| MXF-03 | Medium | Zoned flower harvest lots use `L-…-cutN`, not the `FL-` prefix (opening fields always have zones) | Implemented and verified (`FL-` zoned lot id in `harvestZone`) |
+| MXF-04 | Medium | `get_market_offers` filters out direct channels, so flower crops list no buyers | Implemented and verified (flower direct buyers + `directChannels` with capacity; oilseed unchanged) |
+| MXF-05 | Low | `flowerLotMassPathRefusal` has zero callers | Implemented and verified (wired into drying/aeration; `FLOWER_BUNCH_ONLY` registered) |
+| MXF-06 | Low | `flowerCoolerCapacityGate`/`flower_unit` alert point at `sell_product` instead of `sell_direct` | Implemented and verified (both point at `sell_direct`; regression test) |
+| MXF-07 | Low | `detailedNavSync` has no production caller (tests only) | Implemented and verified (`get_nav_breakdown` calls it; regression test) |
+| MXF-08 | Low | Zoned flower yield applies a 0.97 harvest efficiency; whole-field flower harvest does not | Implemented and verified (flower efficiency 1.0; grain keeps 0.97) |
+| MXF-09 | Medium | Flower `evaluateFlowerQuality` never receives persisted `floweringHotDays`, so the flower heat rule never alters florist grade (AUD-02 residual) | Implemented and verified (`harvestQualityOverlay` passes `floweringHotDays`; regression test) |
+
+Full detail, symbol-level fixes and regression evidence: [findings-and-fixes.md](findings-and-fixes.md).
+
+## Pre-remediation snapshot (original audit, 2026-12-29)
+
+The original static audit below is preserved verbatim as evidence of the pre-remediation state; its statuses are superseded by the post-remediation table above.
+
+**Partially functional** — source-only verification; runtime behaviour was not re-probed. The remaining gaps were localised (no separate flower NAV line, no bunch-denominated crop plan, zoned flower lots reuse the `L-` prefix, `get_market_offers` hides direct buyers, a dead mass-path helper, cooler hint drift, and the flower grade overlay ignores flowering-heat days).
+
+| Id | Severity | Finding (pre-remediation) |
 |---|---|---|
 | MXF-01 | Medium | No separate flower enterprise NAV line (`computeNav` / `computeDetailedNav`; MX-07 still open) |
 | MXF-02 | Medium | `record_crop_plan` rejects flower crops with `NON_BUSHEL_LOT_CODE`; no bunch-denominated crop plan |
@@ -32,8 +53,6 @@ Re-derived from the current `src/` and `lat.md/` tree on 2026-12-29.
 | MXF-07 | Low | `detailedNavSync` has no production caller (tests only) |
 | MXF-08 | Low | Zoned flower yield applies a 0.97 harvest efficiency; whole-field flower harvest does not |
 | MXF-09 | Medium | Flower `evaluateFlowerQuality` never receives persisted `floweringHotDays`, so the flower heat rule never alters florist grade (AUD-02 residual) |
-
-Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence classes
 

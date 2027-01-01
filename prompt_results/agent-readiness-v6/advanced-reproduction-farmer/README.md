@@ -7,6 +7,27 @@ live model provider, and no dispatcher probe were run.
 
 ## Verdict
 
+**Fully functional** — post-remediation (2026-12-30); every previously open
+finding is implemented and covered by targeted regression tests.
+
+- **Technical support: Fully functional.** Timed AI books with the species
+  protocol and optional sire/semen/nitrogen selection, resolves on the recorded
+  7/10/14-day AI date, writes `breedingInputs`, and raises pending/overdue and
+  failed-conception alerts. Embryo transfer gates donor and recipient
+  readiness, prunes its per-herd history, records the transfer on both herds,
+  delivers donor EPDs/inbreeding to the live Night calving path, and associates
+  its parturition forecast by `sourceHerdId`. The status tool publishes the
+  protocol catalogue and readiness for every breedable herd. Provider schemas
+  are closed, required argument groups are enforced, and `cosynch` is accepted
+  as an alias for `co_synch`.
+- **Economic result: Calibrated positive expectancy.** Source-verified
+  arithmetic plus a regression test now puts cow and sheep timed AI and cow and
+  sheep embryo transfer on a positive expected NAV basis at the published
+  species-calibrated fees and default cull quote. No full 365-day
+  model-provider run was executed in this environment.
+
+### Original audit verdict (2026-12-29, before remediation)
+
 **Partially functional** — source-verified only (runtime behaviour not re-probed).
 
 - **Technical support: Partially functional.** The timed-AI branch is wired
@@ -20,6 +41,18 @@ live model provider, and no dispatcher probe were run.
   published protocol prices and default cull quote, and embryo transfer
   structurally loss-making inside a 365-day horizon. Neither generic reference
   profitability nor one seed would prove persona profitability.
+
+### Post-remediation evidence
+
+- Every finding AR-01 through AR-09 is listed as **Implemented and verified** in
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+- Targeted tests: `tests/unit/engine/advanced-reproduction.test.ts`,
+  `tests/reproduction-schema.test.ts`, `tests/unit/w3-schema.test.ts`
+  (25 passing assertions in the core suite; additional related livestock suites
+  pass).
+- `lat.md/livestock-systems.md` and `lat.md/livestock.md` were updated to the
+  implemented behaviour; `lat check` reports only pre-existing unrelated
+  anchor-paragraph errors elsewhere in the tree.
 
 ## Run / artifact context
 
@@ -36,13 +69,17 @@ live model provider, and no dispatcher probe were run.
 
 | Stage | Verdict | File |
 |---|---|---|
-| 1 Orientation | Partially functional | [stage-1-orientation.md](stage-1-orientation.md) |
-| 2 Protocol booking | Partially functional | [stage-2-protocol-booking.md](stage-2-protocol-booking.md) |
-| 3 Timed AI | Partially functional | [stage-3-timed-ai.md](stage-3-timed-ai.md) |
-| 4 Embryo transfer | Partially functional | [stage-4-embryo-transfer.md](stage-4-embryo-transfer.md) |
-| 5 Alerts | Partially functional | [stage-5-alerts.md](stage-5-alerts.md) |
-| 6 Calving | Partially functional | [stage-6-calving.md](stage-6-calving.md) |
-| 7 Profit | Not demonstrated (source arithmetic only) | [stage-7-profit.md](stage-7-profit.md) |
+| 1 Orientation | Fully functional (post-remediation) | [stage-1-orientation.md](stage-1-orientation.md) |
+| 2 Protocol booking | Fully functional (post-remediation) | [stage-2-protocol-booking.md](stage-2-protocol-booking.md) |
+| 3 Timed AI | Fully functional (post-remediation) | [stage-3-timed-ai.md](stage-3-timed-ai.md) |
+| 4 Embryo transfer | Fully functional (post-remediation) | [stage-4-embryo-transfer.md](stage-4-embryo-transfer.md) |
+| 5 Alerts | Fully functional (post-remediation) | [stage-5-alerts.md](stage-5-alerts.md) |
+| 6 Calving | Fully functional (post-remediation) | [stage-6-calving.md](stage-6-calving.md) |
+| 7 Profit | Calibrated positive expectancy (arithmetic + test verified) | [stage-7-profit.md](stage-7-profit.md) |
+
+The stage files preserve the original 2026-12-29 audit evidence; the
+post-remediation verdict is recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Report contents
 

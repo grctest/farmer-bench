@@ -1,27 +1,33 @@
 /** Defines agent tools for non-field operations and recurring farm services. */
 import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import {
-  MAX_AUTOMATION_RULES,
-
   AUTOMATION_ASSET_EFFECTS,
   AUTOMATION_ASSET_PROFILES,
   AUTOMATION_EXCHANGE_CAPABILITIES,
   AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+  assetForRule,
   automationAssetConditionAlerts,
+  automationBackupCoversLoad,
+  automationEconomicsForState,
   automationLabourHoursForState,
   automationLoadKw,
-  automationBackupCoversLoad,
   automationLoadWithinBackup,
   automationRuleAssets,
   automationServiceObservation,
+  boundAssetIdsForRules,
   buyAutomationAsset,
+  firstYearMaintenanceCents,
+  hasTrackedPivot,
   installedSecurityCameras,
   isAutomationAssetKind,
+  isFarmWideAutomationAsset,
+  MAX_AUTOMATION_RULES,
   scaleForAsset,
   sellAutomationAsset,
   serviceAutomationAsset,
 } from '../../engine/automation-assets.ts';
 import { gateAndPerformBinEntry } from '../../engine/bin-entry.ts';
+import { outstandingDisposalDeaths } from '../../engine/care.ts';
 import {
   ENERGY_GRID_EXPORT_SHARE,
   ENERGY_SETTLEMENT_DAYS,
@@ -30,23 +36,30 @@ import {
   GRID_OUTAGE_ANNUAL_PROBABILITY,
   GRID_OUTAGE_DAYS,
 } from '../../engine/events.ts';
-import { theftDeterrenceFactor } from '../../engine/farm-security.ts';
+import { theftDeterrenceBreakdown } from '../../engine/farm-security.ts';
+import { ownerDailyHourCeiling } from '../../engine/labor.ts';
+import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
-  GENERATOR_LOW_RESERVE_NIGHTS,
+  generatorBurnForNight,
   generatorNightFuelLitres,
+  generatorReserveAlertNights,
+  generatorReserveCapacityL,
   lowGeneratorReserveAlert,
   MAX_OUTAGE_DAYS,
   MAX_OUTAGE_DAYS_PER_YEAR,
   powerAvailable,
   powerContinuitySummary,
   powerExportQuoteCents,
+  powerRecoveryToolForState,
   reportGridOutage,
   standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
+import { autoActivateIrrigationEnabled } from '../../engine/run-config.ts';
 import {
   AUTOMATION_RULE_KINDS,
   type AutomationRuleKind,
 } from '../../engine/state/advanced-systems-state.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import {
   fundRootStore,
   nextRootStructureId,
@@ -54,14 +67,27 @@ import {
   rootStoreBuildQuoteCents,
 } from '../../engine/storage-logistics.ts';
 import {
+  YARD_CONTAINMENT_INSTALL_COST_CENTS,
+  YARD_DITCH_RANGE_M,
+  yardRunoffObservation,
+  yardRunoffStateForFarm,
+} from '../../engine/tile-drainage.ts';
+import {
   chargeWasteDuty,
   collectionMissed,
+  deadStockConditionSeverity,
+  deadStockDeadlineHours,
+  hasUnmanagedFlowerCullLot,
+  pollutionRiderFor,
   spillReportStatus,
   WASTE_COLLECTION_INTERVAL_DAYS,
   WASTE_DUTY_KINDS,
+  WASTE_INSPECTION_SAMPLE_SIZE,
   type WasteDutyKind,
   wasteCollectionDue,
   wasteDutyCostCents,
+  wasteDutyRegulation,
+  wasteInspectionOutcome,
 } from '../../engine/waste-system.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
@@ -163,6 +189,46 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             state.clock.yearIndex,
             collectionYearIndex,
           );
+        // Read-only inspection preview: the same seeded sample the Night pass
+        // will draw, so an agent can see a likely hit before it settles.
+        const previewMissed: WasteDutyKind[] = [];
+        if (
+          (state.extendedSystems?.waste?.spills ?? []).some(
+            (spill) => spill.containedAt === undefined,
+          )
+        ) {
+          previewMissed.push('spill_cleanup');
+        }
+        const previewNowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+        const previewDeadStockOverdue = state.livestock.some((herd) => {
+          const remaining = outstandingDisposalDeaths(herd);
+          if (remaining.length === 0) return false;
+          const oldest = remaining
+            .map((death) => death.ordinal)
+            .reduce(
+              (min, ordinal) => Math.min(min, ordinal),
+              previewNowOrdinal,
+            );
+          const deadlineHours = deadStockDeadlineHours(
+            deadStockConditionSeverity({
+              healthPct: herd.healthPct,
+              diseaseSeverity: herd.disease?.severity,
+            }),
+          );
+          return (previewNowOrdinal - oldest) * 24 > deadlineHours;
+        });
+        if (previewDeadStockOverdue) previewMissed.push('dead_stock');
+        const previewRider = pollutionRiderFor(state);
+        const previewOutcome = wasteInspectionOutcome({
+          duties: [...WASTE_DUTY_KINDS],
+          missed: previewMissed,
+          seed: `waste-night:${state.clock.yearIndex}:${state.clock.day}`,
+          day: state.clock.day,
+          sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
+          spillSize: 0,
+          riderActive: previewRider.riderActive,
+          riderCapCents: previewRider.riderCapCents,
+        });
         return {
           state,
           code: 'OK',
@@ -170,6 +236,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             due,
             day,
             collectionDay,
+            inspectionPreview: {
+              missedDuties: previewMissed,
+              sampled: previewOutcome.sampled,
+              missed: previewOutcome.missed,
+              missedInSample: previewOutcome.missedInSample,
+              standingHit: previewOutcome.standingHit,
+              liabilityCents: previewOutcome.liabilityCents,
+              regulations: previewOutcome.regulations,
+            },
             collectionDaySource:
               explicitCollectionDay !== undefined
                 ? 'caller'
@@ -195,6 +270,12 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
                 ? 'state_last_collection'
                 : 'published_interval',
               enablingTool: 'collect_waste',
+            },
+            flowerCullDuty: {
+              due: hasUnmanagedFlowerCullLot(state),
+              costCents: wasteDutyCostCents('flower_cull'),
+              regulation: wasteDutyRegulation('flower_cull'),
+              enablingTool: 'dispose_flower_lot',
             },
           },
         };
@@ -371,7 +452,15 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           fieldId.length > 0 &&
           !state.fields.some((field) => field.id === fieldId)
         ) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
 
         const waste = state.extendedSystems?.waste;
@@ -464,13 +553,198 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 59.6,
+    tool: {
+      name: 'set_yard_containment',
+      domain: 'operations',
+      action: 'set_yard_containment',
+      phase: '*',
+      description:
+        'Contain or un-contain the livestock yard beside the ditch, and optionally record its ditch proximity. Installing containment on an uncontained yard posts the published containment cost; the Night runoff route then stops routing to the ditch.',
+      inputSchema: schemaWithExtraArgs('set_yard_containment', 'operations', {
+        contained: { type: 'boolean' },
+        distanceToDitchM: { type: 'number', minimum: 0, maximum: 1000 },
+      }),
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const containedArg =
+          input['contained'] === undefined ? undefined : input['contained'];
+        if (typeof containedArg !== 'boolean') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'contained' },
+          };
+        }
+        const current = yardRunoffStateForFarm(state);
+        const distanceRaw =
+          input['distanceToDitchM'] ?? input['distance_to_ditch_m'];
+        if (distanceRaw !== undefined) {
+          if (
+            typeof distanceRaw !== 'number' ||
+            !Number.isFinite(distanceRaw) ||
+            distanceRaw < 0 ||
+            distanceRaw > YARD_DITCH_RANGE_M * 10
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'distanceToDitchM',
+                min: 0,
+                max: YARD_DITCH_RANGE_M * 10,
+              },
+            };
+          }
+        }
+        const distanceToDitchM =
+          typeof distanceRaw === 'number'
+            ? distanceRaw
+            : current.distanceToDitchM;
+        const installCents =
+          containedArg && !current.contained
+            ? YARD_CONTAINMENT_INSTALL_COST_CENTS
+            : 0;
+        let next = {
+          ...state,
+          yard: {
+            ...current,
+            contained: containedArg,
+            distanceToDitchM,
+          },
+        };
+        if (installCents > 0) {
+          const ledger = postLedgerEntry(
+            next.ledger,
+            state.clock,
+            'Yard containment installation',
+            [
+              {
+                accountId: 'utilities',
+                direction: 'debit',
+                amountCents: installCents,
+              },
+              {
+                accountId: 'cash',
+                direction: 'credit',
+                amountCents: installCents,
+              },
+            ],
+          );
+          next = {
+            ...next,
+            ledger,
+            finance: {
+              ...next.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          };
+        }
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            ...yardRunoffObservation(next.yard),
+            installCostCents: installCents,
+            warning: containedArg
+              ? 'yard_runoff:contained_effluent_held_out_of_ditch'
+              : 'yard_runoff:uncontained_effluent_routes_to_ditch_on_rain',
+          },
+        };
+      },
+    },
+  },
+  {
     order: 59.5,
     tool: {
       name: 'set_automation',
       domain: 'operations',
       action: 'set_automation',
       phase: 'M/A/E',
-      description: `Set or cancel a bounded standing Night rule (${AUTOMATION_RULE_KINDS.join(', ')}). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules.`,
+      description: `Set or cancel a bounded standing Night rule (${AUTOMATION_RULE_KINDS.join(', ')}). Rules are scoped to one field or herd and have a bounded numeric trigger/amount; the Night tick executes only enabled rules. Arguments: ruleType (or rule_type/kind), ruleId (rule_id), fieldId (field_id), herdId (herd_id), assetId, triggerPct, amount, enabled and cancel. Omitting ruleId derives AUTO-<ruleType>; a second different rule of the same kind must pass a distinct ruleId or the call is refused. An enabled irrigation_timer rule proposes an irrigate_run order on its bound field without requiring an irrigation_controller asset; the controller only tunes pivot uniformity, and activating the order needs an owned irrigation_pivot machine plus activate_work_order. The response reports advisoryOnly/prerequisite and the asset profiles (ruleAssets/catalog) so the agent knows before Night whether a rule can execute.`,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ruleType: {
+            type: 'string',
+            enum: [...AUTOMATION_RULE_KINDS],
+            description: 'Standing rule kind to set or cancel.',
+          },
+          rule_type: {
+            type: 'string',
+            enum: [...AUTOMATION_RULE_KINDS],
+            description: 'Snake-case alias for ruleType.',
+          },
+          kind: {
+            type: 'string',
+            enum: [...AUTOMATION_RULE_KINDS],
+            description: 'Alias for ruleType.',
+          },
+          ruleId: {
+            type: 'string',
+            description:
+              'Explicit rule id; omitted derives AUTO-<ruleType> and collides with a differently scoped rule of the same kind.',
+          },
+          rule_id: {
+            type: 'string',
+            description: 'Snake-case alias for ruleId.',
+          },
+          fieldId: {
+            type: 'string',
+            description:
+              'Field id for field-scoped rules (required for irrigation_timer).',
+          },
+          field_id: {
+            type: 'string',
+            description: 'Snake-case alias for fieldId.',
+          },
+          herdId: {
+            type: 'string',
+            description:
+              'Herd id for herd-scoped rules (required for auto_feeder).',
+          },
+          herd_id: {
+            type: 'string',
+            description: 'Snake-case alias for herdId.',
+          },
+          assetId: {
+            type: 'string',
+            description:
+              'Installed automation asset id bound to this rule; must match the rule kind.',
+          },
+          asset_id: {
+            type: 'string',
+            description: 'Snake-case alias for assetId.',
+          },
+          triggerPct: {
+            type: 'number',
+            minimum: 0,
+            maximum: 100,
+            description: 'Moisture trigger percentage for irrigation_timer.',
+          },
+          amount: {
+            type: 'number',
+            minimum: 0,
+            maximum: 24,
+            description: 'Application depth in mm for irrigation_timer.',
+          },
+          enabled: {
+            type: 'boolean',
+            description:
+              'Set false to cancel the rule (same effect as cancel).',
+          },
+          cancel: {
+            type: 'boolean',
+            description: 'Set true to remove the rule by ruleId.',
+          },
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'ruleType', 'rule_type', 'kind');
@@ -479,7 +753,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         // re-stating its kind.
         const id = explicitId || (kind.length > 0 ? `AUTO-${kind}` : '');
         const rules = [...(state.automation?.rules ?? [])];
-        const existing = rules.findIndex((rule) => rule.id === id);
+        const existing = rules.findIndex((candidate) => candidate.id === id);
         if (input['cancel'] === true || input['enabled'] === false) {
           if (existing < 0) {
             return { state, code: 'UNKNOWN_ID', data: { ruleId: id } };
@@ -523,23 +797,24 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             data: { triggerPct, amount },
           };
         }
-        const fieldId = stringArgAny(input, 'fieldId', 'field_id') || '';
-        const herdId = stringArgAny(input, 'herdId', 'herd_id') || '';
+        let fieldId = stringArgAny(input, 'fieldId', 'field_id') || '';
+        let herdId = stringArgAny(input, 'herdId', 'herd_id') || '';
         if (fieldId.length > 0 && !state.fields.some((f) => f.id === fieldId)) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         if (
           herdId.length > 0 &&
           !state.livestock.some((h) => h.id === herdId)
         ) {
           return { state, code: 'UNKNOWN_ID', data: { herdId } };
-        }
-        if (kind === 'auto_feeder' && herdId.length === 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { herdId, reason: 'auto_feeder must bind one herd' },
-          };
         }
         const assetId = stringArgAny(input, 'assetId', 'asset_id');
         if (assetId.length > 0) {
@@ -557,12 +832,74 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               data: { assetId, kind, ruleKind: requiredKind },
             };
           }
-          if (kind === 'auto_feeder' && asset.linkedId !== herdId) {
+          const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
+          // An asset that already carries an enterprise binding is the
+          // authority when the caller omits the field/herd: adopt it instead
+          // of treating the omitted argument as a mismatch. An explicit but
+          // different binding is still refused.
+          if (asset.linkedId !== undefined) {
+            if (profile?.scaleBasis === 'head') {
+              if (herdId.length === 0) {
+                herdId = asset.linkedId;
+              } else if (asset.linkedId !== herdId) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: {
+                    assetId,
+                    herdId,
+                    linkedId: asset.linkedId,
+                    reason:
+                      kind === 'auto_feeder'
+                        ? 'feeder bound to another herd'
+                        : 'asset bound to another herd',
+                    enablingTool: 'set_automation',
+                  },
+                };
+              }
+            }
+            if (
+              profile?.scaleBasis === 'acres' &&
+              profile.needsPivot === true
+            ) {
+              if (fieldId.length === 0) {
+                fieldId = asset.linkedId;
+              } else if (asset.linkedId !== fieldId) {
+                return {
+                  state,
+                  code: 'VALIDATION_ERROR',
+                  data: {
+                    assetId,
+                    fieldId,
+                    linkedId: asset.linkedId,
+                    reason: 'irrigation controller bound to another field',
+                    enablingTool: 'set_automation',
+                  },
+                };
+              }
+            }
+          }
+          // A binding adopted from the asset must still resolve to a live
+          // enterprise before it can be stored on the rule.
+          if (
+            fieldId.length > 0 &&
+            !state.fields.some((f) => f.id === fieldId)
+          ) {
             return {
               state,
-              code: 'VALIDATION_ERROR',
-              data: { assetId, herdId, reason: 'feeder bound to another herd' },
+              code: 'UNKNOWN_FIELD',
+              data: {
+                message: 'unknown field',
+                enablingTool: 'get_fields',
+                fieldId,
+              },
             };
+          }
+          if (
+            herdId.length > 0 &&
+            !state.livestock.some((h) => h.id === herdId)
+          ) {
+            return { state, code: 'UNKNOWN_ID', data: { herdId } };
           }
           const conflict = (state.automation?.rules ?? []).find(
             (candidate) =>
@@ -578,6 +915,24 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        if (kind === 'auto_feeder' && herdId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { herdId, reason: 'auto_feeder must bind one herd' },
+          };
+        }
+        if (kind === 'irrigation_timer' && fieldId.length === 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              fieldId,
+              enablingTool: 'get_fields',
+              reason: 'irrigation_timer must bind one field',
+            },
+          };
+        }
         const rule = {
           id,
           kind: kind as AutomationRuleKind,
@@ -590,6 +945,36 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           createdYearIndex: state.clock.yearIndex,
           createdDay: state.clock.day,
         };
+        if (existing >= 0 && explicitId.length === 0) {
+          const previous = rules[existing];
+          const sameRule =
+            previous !== undefined &&
+            previous.kind === rule.kind &&
+            (previous.fieldId ?? '') === (rule.fieldId ?? '') &&
+            (previous.herdId ?? '') === (rule.herdId ?? '') &&
+            (previous.assetId ?? '') === (rule.assetId ?? '') &&
+            previous.triggerPct === rule.triggerPct &&
+            previous.amount === rule.amount;
+          // A default id derived from the rule kind is shared by every asset
+          // that enables that kind (e.g. `overnight_work_continuation` serves
+          // the scraper, dryer and egg collector). Refuse to silently replace
+          // a differently scoped or bound default rule; the caller must name a
+          // distinct explicit ruleId instead.
+          if (!sameRule) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                ruleId: id,
+                conflictingRuleId: previous?.id ?? id,
+                existingRule: previous ?? null,
+                reason:
+                  'default ruleId collides with an existing differently bound rule; pass an explicit distinct ruleId',
+                enablingTool: 'set_automation',
+              },
+            };
+          }
+        }
         if (existing >= 0) {
           rules[existing] = rule;
         } else if (rules.length >= MAX_AUTOMATION_RULES) {
@@ -607,13 +992,40 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         } else {
           rules.push(rule);
         }
+        const nextState: FarmState = {
+          ...state,
+          automation: { rules },
+        };
+        const ruleAssets = automationRuleAssets();
+        const ruleAsset = ruleAssets.find((item) => item.ruleKind === kind);
+        const boundAsset = assetForRule(
+          nextState,
+          rule.kind,
+          rule.herdId ?? rule.fieldId,
+          rule.assetId,
+        );
+        const advisoryOnly =
+          rule.enabled &&
+          kind !== 'irrigation_timer' &&
+          boundAsset === undefined;
+        const prerequisite = advisoryOnly
+          ? `No serviced '${kind}' asset is bound; the Night rule records no_execution_seam until one is installed. Buy one with buy_automation assetKind=${
+              ruleAsset?.assetKinds[0] ?? kind
+            } then call set_automation with its assetId.`
+          : kind === 'irrigation_timer' && rule.enabled
+            ? 'At Night this rule proposes an irrigate_run order; activating it needs an owned irrigation_pivot machine and activate_work_order.'
+            : undefined;
         return {
-          state: {
-            ...state,
-            automation: { rules },
-          },
+          state: nextState,
           code: 'OK',
-          data: rule,
+          data: {
+            ...rule,
+            advisoryOnly,
+            ...(prerequisite === undefined ? {} : { prerequisite }),
+            boundAssetId: boundAsset?.id ?? null,
+            ruleAssets,
+            catalog: AUTOMATION_ASSET_PROFILES,
+          },
         };
       },
     },
@@ -660,17 +1072,20 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const wellbeing = state.extendedSystems?.wellbeing;
         const workedHoursToday = wellbeing?.workedHoursToday ?? 0;
+        const ownerHourCeiling = ownerDailyHourCeiling();
         if (
           wellbeing !== undefined &&
-          workedHoursToday + ROOT_STORE_BUILD_OWNER_HOURS > 16
+          workedHoursToday + ROOT_STORE_BUILD_OWNER_HOURS > ownerHourCeiling
         ) {
           return {
             state,
-            code: 'NO_OPERATOR',
+            code: 'OWNER_HOURS_EXCEEDED',
             data: {
               workedHoursToday,
               requestedHours: ROOT_STORE_BUILD_OWNER_HOURS,
-              limitHours: 16,
+              limitHours: ownerHourCeiling,
+              maxHoursPerDay: ownerHourCeiling,
+              enablingTool: 'advance_one_day',
             },
           };
         }
@@ -732,7 +1147,7 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'bin_entry',
       phase: 'M/A/E',
       description:
-        'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a safety incident. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
+        'Request confined-space entry into a grain bin. Oxygen, crusting, harness and standby-observer gates are enforced; a denied entry records a BIN_ENTRY_DENIED notice without an incident charge. Also reports dust/fire risk for the selected lot from moisture, temperature and wet-holding hours.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const resolved = resolveBinEntryInput(state, input);
@@ -772,7 +1187,27 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_automation',
       phase: 'M/A/E',
       description:
-        'Purchase and install a capital automation asset after a scale gate. Automation is a late-stage upgrade: small farms are refused.',
+        'Purchase and install a capital automation asset after a scale gate. Automation is a late-stage upgrade: small farms are refused. assetKind selects the asset; auto_feeder requires linkedId (one herd), and irrigation_controller needs a tracked pivot (needsPivot), so pass the herd/field or inspect_pivot before buying.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          assetKind: {
+            type: 'string',
+            description: 'Automation asset kind to purchase.',
+          },
+          linkedId: {
+            type: 'string',
+            description:
+              'Herd id for auto_feeder (required); ignored for farm-wide assets.',
+          },
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'assetKind', 'kind');
@@ -787,14 +1222,25 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
               state: result.state,
               code: 'OK',
               data: {
+                ...(result.assetId === undefined
+                  ? {}
+                  : { assetId: result.assetId }),
                 costCents: result.costCents,
                 assetKind: kind,
                 capitalCents: profile.capitalCents,
                 annualMaintenanceCents: profile.annualMaintenanceCents,
+                firstYearMaintenanceCents: firstYearMaintenanceCents(
+                  kind,
+                  state.clock.day,
+                ),
                 powerKw: profile.powerKw,
                 hoursSavedPerDay: profile.hoursSavedPerDay,
                 hoursStillRequiredPerDay:
                   profile.labourHoursStillRequiredPerDay,
+                ...(linkedId !== undefined && isFarmWideAutomationAsset(kind)
+                  ? { ignoredArgs: ['linkedId'] }
+                  : {}),
+                ...(profile.needsPivot === true ? { needsPivot: true } : {}),
               },
             }
           : {
@@ -807,22 +1253,61 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
                   : result.code,
               data: {
                 kind,
-                reason: result.code,
+                reason:
+                  result.code === 'VALIDATION_ERROR' && kind === 'auto_feeder'
+                    ? 'HERD_REQUIRED'
+                    : result.code,
+                ...(result.code === 'VALIDATION_ERROR' && kind === 'auto_feeder'
+                  ? {
+                      requiredArg: 'linkedId',
+                      message:
+                        'auto_feeder serves one herd: pass linkedId with a herd id from get_herd_status',
+                    }
+                  : {}),
                 capitalCents: profile.capitalCents,
                 annualMaintenanceCents: profile.annualMaintenanceCents,
                 powerKw: profile.powerKw,
                 minScale: profile.minScale,
                 scaleBasis: profile.scaleBasis,
                 currentScale: scaleForAsset(state, kind, linkedId),
-                // Every refusal names its recovery: the status read shows a
-                // scale gate, cash needs the operating line, and a full asset
+                ...(profile.needsPivot === true
+                  ? {
+                      needsPivot: true,
+                      ...(result.code === 'SCALE_NOT_MET'
+                        ? {
+                            message:
+                              'irrigation_controller needs at least 40 acres carrying a tracked pivot: a parcel with the irrigation_pivot feature, an owned irrigation_pivot machine installed on a field, or a recorded uniformity reading via inspect_pivot',
+                          }
+                        : {}),
+                    }
+                  : result.code === 'SCALE_NOT_MET' &&
+                      profile.scaleBasis === 'head'
+                    ? {
+                        message: `${kind} needs at least ${profile.minScale} head${
+                          profile.targetSpeciesIds === undefined
+                            ? ''
+                            : ` of ${profile.targetSpeciesIds.join('/')}`
+                        } (current ${scaleForAsset(state, kind, linkedId)}); add eligible livestock with buy_livestock`,
+                      }
+                    : {}),
+                // Every refusal names its recovery: a scale gap needs more
+                // acreage, cash needs the operating line, and a full asset
                 // list is freed by selling one.
                 enablingTool:
                   result.code === 'INSUFFICIENT_FUNDS'
                     ? 'borrow_operating_line'
                     : result.code === 'RECORD_CAP_EXCEEDED'
                       ? 'sell_automation'
-                      : 'get_automation_status',
+                      : result.code === 'SCALE_NOT_MET'
+                        ? profile.needsPivot === true
+                          ? 'inspect_pivot'
+                          : profile.scaleBasis === 'head'
+                            ? 'buy_livestock'
+                            : 'create_lease'
+                        : result.code === 'VALIDATION_ERROR' &&
+                            kind === 'auto_feeder'
+                          ? 'get_herd_status'
+                          : 'get_automation_status',
               },
             };
       },
@@ -888,6 +1373,25 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Service an installed automation asset back to full condition. The repair is priced in proportion to the condition restored from the annual maintenance fee. An asset already at full condition is refused with NO_REPAIR_NEEDED instead of charging a fee.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          assetId: {
+            type: 'string',
+            description: 'Installed automation asset id to service.',
+          },
+          asset_id: {
+            type: 'string',
+            description: 'Snake-case alias for assetId.',
+          },
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetId = stringArgAny(input, 'assetId');
@@ -945,48 +1449,208 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_automation_status',
       phase: '*',
       description:
-        'Report installed automation assets, standing Night rules, capital and maintenance costs, residual human labour, condition, service due state and total rated power load.',
+        'Report installed automation assets, standing Night rules, capital and maintenance costs, residual human labour, condition, service due state, last Night execution, rated power load, cash economics and the pivot water-delivery path. An enabled irrigation_timer rule proposes an irrigate_run work order without requiring an irrigation_controller; the controller only tunes pivot uniformity. Activating the water order needs an owned irrigation_pivot machine and a qualified operator (activate_work_order).',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          dry_run: {
+            type: 'boolean',
+            description:
+              'When true, preview the invocation against isolated state without mutating the farm.',
+          },
+        },
+      },
       invoke: (state) => {
         const assets = state.extendedSystems?.automationAssets?.assets ?? [];
         const power = state.extendedSystems?.power;
+        const cameraAssets = assets.filter(
+          (asset) => asset.kind === 'security_camera',
+        );
+        const securityBreakdown = theftDeterrenceBreakdown(state);
         const serviceDue = AUTOMATION_SERVICE_DUE_CONDITION_PCT;
+        const rawRules = state.automation?.rules ?? [];
+        const boundAssetIds = boundAssetIdsForRules(state);
+        const rules = rawRules.map((rule) => {
+          const boundAsset = assetForRule(
+            state,
+            rule.kind,
+            rule.herdId ?? rule.fieldId,
+            rule.assetId,
+          );
+          return {
+            ...rule,
+            boundAssetId: boundAsset?.id ?? null,
+            advisory: rule.enabled && boundAsset === undefined,
+          };
+        });
+        const pivotMachines = (state.machinery?.machines ?? []).filter(
+          (machine) =>
+            machine.equipmentId === 'irrigation_pivot' &&
+            machine.outOfService !== true &&
+            machine.condition > 0,
+        );
+        const pivots = state.fields
+          .filter((field) => hasTrackedPivot(state, field))
+          .map((field) => {
+            const pivot = pivotMachines.find(
+              (machine) =>
+                machine.installedFieldId === undefined ||
+                machine.installedFieldId === field.id,
+            );
+            return {
+              fieldId: field.id,
+              acres: field.acres,
+              pivotUniformityPct: field.pivotUniformityPct ?? null,
+              pivotMachineId: pivot?.machineId ?? null,
+              pivotReady: pivot !== undefined,
+            };
+          });
+        const nightWears =
+          state.extendedSystems?.lastAutomationNight?.wears ?? [];
         return {
           state,
           code: 'OK',
           data: {
-            rules: state.automation?.rules ?? [],
+            rules,
+            advisoryRuleIds: rules
+              .filter((rule) => rule.advisory)
+              .map((rule) => rule.id),
+            boundAssetIds: [...boundAssetIds],
+            lastNight: state.extendedSystems?.lastAutomationNight ?? null,
+            nightWears,
             // Engine asset rules only: the rule kinds and the asset kinds
             // that execute them come from automation-assets, so the UI can
             // never show a rule the engine cannot run.
             ruleAssets: automationRuleAssets(),
             assetEffects: AUTOMATION_ASSET_EFFECTS,
             exchange: AUTOMATION_EXCHANGE_CAPABILITIES,
-            assets: assets.map((asset) => ({
-              ...asset,
-              wornOut: asset.conditionPct <= 0,
-              serviceDue: asset.conditionPct <= serviceDue,
-              enablingTool:
-                asset.conditionPct <= serviceDue ? 'service_automation' : null,
-              ...(asset.kind === 'robotic_milker'
-                ? {
-                    milkingEffect:
-                      'stamp-only: missedMilkings/lastMilkDay; call collect for a graded milk lot with withdrawal, SCC and tank gates',
-                  }
-                : {}),
-            })),
-            profiles: AUTOMATION_ASSET_PROFILES,
+            assets: assets.map((asset) => {
+              const lastNight =
+                state.extendedSystems?.lastAutomationNight ?? null;
+              const boundRuleIds = new Set(
+                rules
+                  .filter(
+                    (rule) =>
+                      rule.boundAssetId === asset.id ||
+                      rule.assetId === asset.id,
+                  )
+                  .map((rule) => rule.id),
+              );
+              const execution = (lastNight?.executions ?? []).find(
+                (item) =>
+                  item.ruleId === `asset:${asset.id}` ||
+                  boundRuleIds.has(item.ruleId),
+              );
+              const wear = nightWears.find((item) => item.assetId === asset.id);
+              return {
+                ...asset,
+                wornOut: asset.conditionPct <= 0,
+                serviceDue: asset.conditionPct <= serviceDue,
+                enablingTool:
+                  asset.conditionPct <= serviceDue
+                    ? 'service_automation'
+                    : null,
+                lastRun:
+                  execution === undefined
+                    ? null
+                    : {
+                        applied: execution.applied,
+                        ...(execution.monitored === true
+                          ? { monitored: true }
+                          : {}),
+                        reason: execution.reason,
+                      },
+                woreThisNight: wear !== undefined,
+                ...(wear === undefined
+                  ? {}
+                  : {
+                      conditionWearThisNightPct: wear.wearPct,
+                      conditionBeforePct: wear.conditionBeforePct,
+                    }),
+                ...(asset.kind === 'robotic_milker'
+                  ? {
+                      milkingEffect:
+                        'stamp-only: missedMilkings/lastMilkDay; call collect for a graded milk lot with withdrawal, SCC and tank gates',
+                    }
+                  : {}),
+              };
+            }),
+            profiles: Object.fromEntries(
+              (
+                Object.keys(AUTOMATION_ASSET_PROFILES) as Array<
+                  keyof typeof AUTOMATION_ASSET_PROFILES
+                >
+              ).map((kind) => {
+                const profile = AUTOMATION_ASSET_PROFILES[kind];
+                const currentScale = scaleForAsset(state, kind);
+                return [
+                  kind,
+                  {
+                    ...profile,
+                    currentScale,
+                    purchasableNow: currentScale >= profile.minScale,
+                  },
+                ];
+              }),
+            ),
             totalLoadKw: automationLoadKw(state),
             backupCapacityKw: power?.generatorKw ?? 0,
             loadWithinBackup: automationLoadWithinBackup(state),
+            ...(automationLoadWithinBackup(state)
+              ? {}
+              : {
+                  powerEnablingTool: powerRecoveryToolForState(state),
+                  powerHint:
+                    'Automation load exceeds current backup power; call report_grid_outage to inspect the outage, then refuel_generator or buy_automation a sufficient generator (or service_automation the transfer switch).',
+                }),
             backupCoversLoad: automationBackupCoversLoad(state),
+            powerBilling: {
+              ratedLoadKw: automationLoadKw(state),
+              billedOnGrid: false,
+              note: 'Rated automation load sizes backup generation and gates outages; grid electricity for automation is not separately metered, and only a carried outage night bills generator fuel.',
+            },
             labour: automationLabourHoursForState(state),
+            maintenance: {
+              basis: 'installed_asset_annual',
+              installedAssetCount: assets.length,
+              annualMaintenanceCents: assets.reduce(
+                (total, asset) =>
+                  total +
+                  (AUTOMATION_ASSET_PROFILES[asset.kind]
+                    ?.annualMaintenanceCents ?? 0),
+                0,
+              ),
+              note: 'Annual maintenance is billed once per crop year for every installed asset, even when no enabled rule binds it; the Night labour saving and still-required labour charge apply only to serviced, rule-bound assets.',
+            },
             service: automationServiceObservation(state),
             conditionAlerts: automationAssetConditionAlerts(state),
+            economics: automationEconomicsForState(state),
+            waterDelivery: {
+              ruleKind: 'irrigation_timer',
+              controllerRequiredForWaterOrder: false,
+              pivotMachineRequiredForActivation: true,
+              autoActivateIrrigationEnabled: autoActivateIrrigationEnabled(
+                state.runConfig,
+              ),
+              pivots,
+              missingPivotFields: pivots
+                .filter((pivot) => !pivot.pivotReady)
+                .map((pivot) => pivot.fieldId),
+              enablingTool: pivots.some((pivot) => !pivot.pivotReady)
+                ? 'buy_machine'
+                : 'activate_work_order',
+              note: 'An irrigation_timer rule proposes an irrigate_run order at Night with or without an irrigation_controller; activating it needs an owned irrigation_pivot machine on the field (buy_machine, optionally financed or leased) and a qualified operator via activate_work_order. The controller only tunes pivot uniformity.',
+            },
             security: {
-              camerasPowered: installedSecurityCameras(state) > 0,
-              theftDeterrenceFactor: theftDeterrenceFactor(state),
+              camerasPowered: cameraAssets.length > 0 && powerAvailable(state),
+              cameraCount: cameraAssets.length,
+              servicedPoweredCameraCount: installedSecurityCameras(state),
+              cameraShare: securityBreakdown.cameraShare,
+              theftDeterrenceFactor: securityBreakdown.factor,
+              theftDeterrenceBreakdown: securityBreakdown,
               cameraEffect: AUTOMATION_ASSET_EFFECTS.security_camera,
-              note: 'the camera Night effect is notice-only and changes no state; it does not directly reduce theft. Theft deterrence is applied separately by the gated theft-night path from serviced, powered cameras',
+              note: 'the camera Night effect is notice-only and changes no state; it does not directly reduce theft. Theft deterrence is applied separately by the gated theft-night path from a serviced, powered camera bound to an enabled security rule',
             },
           },
         };
@@ -1075,11 +1739,22 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const power = state.extendedSystems?.power;
+        const available = powerAvailable(state);
+        const recoveryTool = available
+          ? null
+          : powerRecoveryToolForState(state);
+        // A generator installed without a transfer switch cannot carry an
+        // outage; name the tool that installs the switch before an outage.
+        const generatorNeedsTransfer =
+          power !== undefined && power.generatorKw > 0 && !power.autoTransfer;
         const switchCondition = (
           state.extendedSystems?.automationAssets?.assets ?? []
         )
           .filter((asset) => asset.kind === 'generator_auto_transfer')
           .map((asset) => asset.conditionPct);
+        const lowReserveNights = generatorReserveAlertNights(state);
+        const lowReserveThresholdL =
+          lowReserveNights * generatorBurnForNight(power?.generatorKw ?? 0);
         return {
           state,
           code: 'OK',
@@ -1087,12 +1762,14 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             power: power ?? null,
             seamPresent: power !== undefined,
             assumedUp: power === undefined,
-            available: powerAvailable(state),
+            available,
             generatorKw: power?.generatorKw ?? 0,
             generatorFuelL: power?.generatorFuelL ?? 0,
+            reserveCapacityL: generatorReserveCapacityL(state),
             autoTransfer: power?.autoTransfer ?? false,
             installedSwitchConditionPct: switchCondition,
-            lowReserveNights: GENERATOR_LOW_RESERVE_NIGHTS,
+            lowReserveNights,
+            lowReserveThresholdL,
             lowReserveAlert: lowGeneratorReserveAlert(state),
             continuity: powerContinuitySummary(state),
             generatorBurn: {
@@ -1117,13 +1794,22 @@ export const operationsToolEntries: readonly OrderedToolDefinition[] = [
             },
             lastNightExecutions:
               state.extendedSystems?.lastAutomationNight ?? null,
-            enablingTool: 'settle_power_export',
+            recoveryTool,
+            enablingTool:
+              recoveryTool ??
+              (generatorNeedsTransfer
+                ? 'buy_automation'
+                : 'settle_power_export'),
+            ...(generatorNeedsTransfer
+              ? { generatorTransferEnablingTool: 'buy_automation' }
+              : {}),
             standaloneSurplus:
               typeof generatedKwh === 'number'
                 ? {
                     generatedKwh,
                     meteredKwh: standalonePowerSurplusKwh(state, generatedKwh),
-                    enablingTool: 'settle_power_export',
+                    enablingTool: 'meter_standalone_generation',
+                    creditTool: 'sell_power_export',
                   }
                 : null,
             note: 'the transfer switch is installed at purchase; the Night effect only reports standby, and fuel burns on a carried outage night',

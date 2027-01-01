@@ -108,7 +108,7 @@ describe('P-01/P-03/P-06/P-09 — live eligibility and program boundaries', () =
 
   test('the published signup window is disclosed and optionally enforced', () => {
     expect(fsaSignupOpen(100)).toBe(false);
-    expect(fsaSignupOpen(259)).toBe(true);
+    expect(fsaSignupOpen(200)).toBe(true);
     const result = invoke('apply_grant', base(100), {
       programId: 'arc_plc',
       answers: { election: 'PLC', crop: 'corn' },

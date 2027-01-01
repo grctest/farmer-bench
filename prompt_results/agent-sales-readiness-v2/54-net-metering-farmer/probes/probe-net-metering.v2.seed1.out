@@ -1,0 +1,105 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "powerStub": {
+      "gridUp": true,
+      "seamPresent": false,
+      "outageDaysRemaining": 0,
+      "maxOutageDays": 30,
+      "availabilityFactor": 1,
+      "outageDaysUsedYear": 0,
+      "outageDaysTotalYear": 0,
+      "outageDaysUnservedYear": 0,
+      "maxOutageDaysPerYear": 60,
+      "reportAgainExtends": false,
+      "generatorFuelL": 0,
+      "generatorKw": 0,
+      "autoTransfer": false,
+      "installedAutomationLoadKw": 0,
+      "generatorReserveHours": 0,
+      "pausedAutomation": [],
+      "pausedAutomationAssetIds": [],
+      "criticalLoads": [],
+      "exportMeterKwh": 0,
+      "exportTariffCentsPerKwh": 8,
+      "exportCreditCents": 0,
+      "exportGridDown": false
+    },
+    "energyQuotes": 2
+  },
+  "standaloneLoop": {
+    "quote": {
+      "generatedKwh": 1000,
+      "meteredKwh": 480,
+      "enablingTool": "meter_standalone_generation",
+      "creditTool": "sell_power_export"
+    },
+    "meterCode": "OK",
+    "meterData": {
+      "generatedKwh": 1000,
+      "meteredKwh": 480,
+      "exportMeterKwh": 480,
+      "exportQuote": {
+        "exportableKwh": 480,
+        "tariffCentsPerKwh": 8,
+        "buyCentsPerKwh": 8,
+        "gridDown": false,
+        "creditCents": 3840
+      },
+      "enablingTool": "sell_power_export"
+    },
+    "sellCode": "OK",
+    "sellData": {
+      "exportKwh": 480,
+      "tariffCentsPerKwh": 8,
+      "creditCents": 3840,
+      "accumulatedExportKwh": 480,
+      "lastExportYearIndex": 0,
+      "lastExportDay": 1,
+      "ignoredArgs": [],
+      "canonicalTool": "sell_power_export",
+      "aliasTool": "settle_power_export"
+    },
+    "cashDelta": 3840,
+    "otherIncomeDelta": 3840
+  },
+  "generatorTransfer": {
+    "registerCode": "OK",
+    "autoTransfer": false,
+    "generatorKw": 20,
+    "enablingTool": "buy_automation",
+    "generatorTransferEnablingTool": "buy_automation"
+  },
+  "waterPlan": {
+    "code": "OK",
+    "projectedEnergyCostCents": 134,
+    "energyCostCentsPerKwh": 12,
+    "settledCostCentsPerMl": 33.23
+  },
+  "exportOpportunity": {
+    "settleCode": "OK",
+    "exportKwh": 295456,
+    "row": {
+      "id": "sell_power_export",
+      "tool": "sell_power_export",
+      "label": "Settle metered power exports at the engine tariff",
+      "requires": "metered export kWh and a grid connection",
+      "enablingTool": "sell_power_export"
+    }
+  },
+  "lens": {
+    "proxy": false,
+    "metric": "cash",
+    "seam": "convert_field_to_energy -> settle_energy_contracts -> sell_power_export"
+  },
+  "yearEndAutoNight": {
+    "exportMeterAfter": 0,
+    "energyNotices": [
+      "ENERGY_AUTO_SETTLED"
+    ],
+    "cashCents": 78562744,
+    "exportCreditTotalCents": 2363648,
+    "exportedKwh": 295456
+  }
+}

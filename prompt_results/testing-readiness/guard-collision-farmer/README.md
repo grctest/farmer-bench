@@ -2,7 +2,34 @@
 
 Audit report for `prompts/testing_prompts/47-guard-collision-farmer.md`. Re-derived from the current tree on 2026-12-29 with source inspection and fixed-seed (`--seed 1`) runtime probes through both `invokeDirectTool` and `invokeTool`. No live model provider was invoked.
 
-## Verdict
+## Current verdict (post-implementation, 2026-12-31)
+
+**Pass — all audit findings are implemented and enforced.**
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. Simultaneous guards | Pass: first-match precedence is the implemented contract, and the winning guard is reported explicitly. Night's zero-budget window is documented; the night gate blocks writes. | probe A, regression test |
+| 2. Path parity | Pass: direct and dispatcher paths return the same code for the Night collision and the budget-exhausted rejection. | probe A/K, regression test |
+| 3. No half-applied mutation | Pass: rejected calls on both paths leave state hash, ledger and score unchanged; the dispatcher no longer auto-closes a budget-exhausted phase after a rejected call. | probe K/M, regression test |
+| 4. Specific code | Pass: `UNKNOWN_TOOL` and `TOOL_NOT_AVAILABLE` survive the envelope as the primary `code` (no generic `NOT_FOUND`/`PHASE_NOT_ALLOWED` aliasing). | probe A/J2, `zz-todo-v3-contracts` + `dispatcher-tool-matrix` tests |
+| 5. Session recoverability | Pass: valid reads still succeed after rejection; solvent budget-exhausted session recovers via `end_phase`. | probe E |
+| 6. Guard-order contract | Pass: `lat.md/runner-internals.md` and `invoke-guards.ts` now document the executed first-match order. | probe C/D, regression test |
+
+All findings F1–F8 are closed as implemented and verified. No finding is blocked.
+The audit-time verdict and evidence below are preserved unchanged as historical
+records of the pre-fix tree.
+
+## Implementation status (2026-12-31)
+
+**Pass — contract gaps closed.** All eight findings (F1–F8) are implemented and
+verified. Boundary guard codes are returned verbatim (`UNKNOWN_TOOL`,
+`TOOL_NOT_AVAILABLE`), a rejected budget-exhausted call no longer advances the
+phase on the dispatcher path, the first-match guard order and Night budget
+semantics are documented as implemented, and the bankrupt `endPhase` no-op is
+documented. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status)
+for per-finding evidence.
+
+## Audit verdict (2026-12-29, pre-fix)
 
 **Fail — contract gaps.** The collision is deterministic and state-safe, and the two execution paths agree on the *code* for the crafted collision, but three contract items fail:
 

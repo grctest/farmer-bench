@@ -142,3 +142,168 @@ Evidence classes:
 - `MACHINE_IN_USE`, `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `ALREADY_LISTED`,
   and the 32-listing cap all fire on the auction path.
 
+## Implementation status
+
+Implemented 2026-12-31 against the current tree. All findings below are
+**Implemented and verified** by the new fixed-seed probe
+`probes/probe-auction-fixes.seed1.ts` (output `probes/probe-auction-fixes.seed1.out`)
+and the regression suite `tests/unit/machinery-auction-readiness.test.ts` (6/6 pass).
+
+### F1 (High) — `get_observation` never shows a machine auction listing
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/engine/observe.ts` (`SalesObservation.machineAuctions`),
+  `src/farmbench/engine/observe-views.ts` (machine auction block builds the compact
+  rows), `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_FLOOR` now
+  contains `machineAuctions`).
+- **Evidence**: probe `OBS_AND_AUTHORITY.obsMachineAuctions` shows the live
+  `MA-planter_8row-0` row (status, reserve, hammer, reserveMet, enabling tool)
+  even though the budgeted `sales.auctions` block is still pruned
+  (`salesCharLength` 10,941). Regression test
+  `get_observation surfaces a live listing and the authority estimate`.
+- **Behavior**: the compact `sales.machineAuctions` rows are a floor slice and
+  always survive the 10,000-char sales budget; the full `sales.auctions` block
+  remains budgeted.
+
+### F2 (High) — Observation hammer estimate is uncapped and disagrees with settlement
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `machineryAuctionQuoteFor` moved into
+  `src/farmbench/engine/machinery.ts` (engine authority, re-exported from
+  `tools/registry/machinery-auction.ts`); `observe-views.ts` now calls it;
+  `quotes.ts#get_auction_quote` and `machinery-auction.ts` settle call the same
+  helper.
+- **Evidence**: probe `OBS_AND_AUTHORITY.observationEqualsSettlement: true`
+  (`quoteGrossCents` 735,675 = `settleGrossCents` 735,675); the old
+  observation path over-stated `grain_truck_25t` at 626,538 vs the settled
+  181,500. Regression test above.
+- **Behavior**: the observation mark now uses the capped settlement authority
+  and publishes `cappedByAuthority`, `authorityCeilingCents`, `wearPct` and
+  `agingPct`.
+
+### F3 (High) — Opening-fleet disposal books full proceeds as gain, credits no equipment
+
+- **Status**: Implemented and verified (already corrected in-tree by the prompt-48
+  `machineBookValueCents` single-argument basis; confirmed no regression).
+- **Files/symbols**: `src/farmbench/engine/machinery.ts#machineBookValueCents`
+  (basis = `purchaseCostCents ?? fullConditionValueCents`), consumed by
+  `settle_machine_auction`.
+- **Evidence**: probe `OPENING_DISPOSAL_ACCOUNTING` — `proceedsCents` 698,605,
+  `bookCents` 1,538,462, `gainCents` 0, `lossCents` 839,857, `equipment` ledger
+  −1,538,462. Regression test
+  `opening-fleet disposal credits equipment against the machine basis`.
+
+### F4 (Medium) — Undelivered machines can be listed and sold at auction
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/tools/registry/machinery-auction.ts` — added
+  `undeliveredMachineRefusal` and `machineDelivered` gates to
+  `list_machine_auction`, `settle_machine_auction` and `relist_machine_auction`
+  (leased check stays ahead of the delivery gate). Returns
+  `MACHINE_NOT_DELIVERED` with `availableDay`/`availableYearIndex` and
+  `enablingTool: 'cancel_machine_order'`.
+- **Evidence**: probe `DELIVERY_GATE` — day 1 `MACHINE_NOT_DELIVERED`, day 8
+  (`availableDay: 8`) `OK`. Regression test
+  `an undelivered machine cannot be listed until its delivery day`.
+- **Behavior**: the earlier "purchased subsoiler sold on day 1" control in the
+  original `probe-auction-edge.seed1.ts` is now refused at listing; that control
+  depended on the F4 defect.
+
+### F5 (Medium) — Age input is inert for the opening fleet
+
+- **Status**: Implemented and verified.
+- **Files/symbols**:
+  - `src/farmbench/engine/scenario.ts` — opening fleet now stamps
+    `acquisitionYearIndex = -machineAgeYears(engineHours)` and
+    `acquisitionDay = 1`.
+  - `src/farmbench/engine/machinery.ts#machineAgeYearsAt` — acquisition ordinal
+    arithmetic tolerates the prior-year offset.
+  - `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` — drops the
+    neutral-0 special case and uses `machineAgeYearsAt`, matching the resale / NAV
+    age authority (unstamped machines still fall back to the hours proxy).
+  - `src/farmbench/engine/machinery-system.ts` — nightly pass refreshes
+    calendar-stamped resale marks from the as-of clock.
+- **Evidence**: probe `OPENING_AGE_LIVE` — `utility_tractor_75` stamped
+  `{-3, 1}`, `agingPct` 0.15 at year 0 and 0.35 at year 4, `grossCents`
+  358,358 → 68,378 (`ageMovesHammer: true`). Regression test
+  `opening-fleet acquisition stamps make calendar age move the hammer`.
+- **Behavior**: opening-fleet hammer and NAV now age on the calendar with the
+  hours-proxy baseline; unstamped machines resolve age from engine hours in
+  both the auction and resale paths.
+
+### F6 (Medium) — Relist does not advance the sale day; same-day relist repeats
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `MachineAuctionListingState.relistCount` in
+  `state/foundation-seams.ts` (validated in `invariants-foundation.ts`);
+  `relist_machine_auction` increments it; `auctionRealisedGrossCents` folds
+  `relistCount` into the `machinery.auction` RNG coordinate
+  (`<machineId>#relist-N`); `machineryAuctionQuoteFor`, `get_auction_quote` and
+  the observation rows thread the live listing counter.
+- **Evidence**: probe `RELIST_REDRAW` — failed gross 735,675, same-day relist
+  gross 689,850, `relistCount: 1`, `freshDraw: true`. Regression test
+  `same-day relist draws fresh and relistCostCents tracks the listing`.
+- **Behavior**: a relist now produces a genuinely new hammer draw without
+  requiring the clock to advance.
+
+### F7 (Low) — Generated input schemas are global fallback unions
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: explicit `inputSchema` added to
+  `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`
+  (`tools/registry/machinery-auction.ts`) and `get_auction_quote`
+  (`tools/registry/quotes.ts`). `list_machine_auction` now accepts and echoes
+  `priceCents` (plus the other dealer price labels) through `ignoredArgs`
+  instead of a hard validation error; `machine_id`/`reserve_price_cents` and
+  `listing_id` aliases are read by the handlers.
+- **Evidence**: probe `SCHEMA_AND_IGNORED_PRICE` — list/settle schemas contain
+  only the 15/13 handler/price-echo properties (no `commissionBps`,
+  `priceCentsPerBu`, `transport_cents`); `listIgnoredArgs: ["priceCents"]`;
+  `get_auction_quote` exposes exactly `machineId`, `machine_id`, `head`,
+  `speciesId`, `species`, `herdId`, `herd_id`, `reserveBasis`. Regression test
+  `auction schemas are narrow and list echoes a forged price`.
+- **Behavior**: the advertised schemas now match the handler reads; caller
+  price labels are echoed, never priced.
+
+### F8 (Low) — Observation `relistCostCents` is a constant, not listing state
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/engine/observe-views.ts` publishes
+  `listing.relistCostCents ?? 0` instead of `AUCTION_RELIST_COST_CENTS`.
+- **Evidence**: probe `OBS_AND_AUTHORITY.failedRelistCost: 7500` after the failed
+  settle, and the opened row reports `relistCostCents: 0`. Regression test above.
+- **Behavior**: the observation reflects the listing's actual accumulated fee.
+
+### Stage-1 fix 3 — `get_machinery_status` auction block
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/tools/registry/machinery.ts`
+  (`get_machinery_status` machine rows now carry `auction`: live listing id,
+  status, reserve, `hammerEstimateCents`, `uncappedHammerEstimateCents`,
+  `cappedByAuthority`, `authorityCeilingCents`, `wearPct`, `agingPct`,
+  `reserveMet`, `relistCostCents`, `relistCount`, `enablingTool`).
+- **Evidence**: probe `OBS_AND_AUTHORITY.statusAuction` matches the quote and
+  listing. Regression test above.
+
+### Stage-2 fix 3 — Expose wear saturation and authority cap
+
+- **Status**: Implemented and verified.
+- **Files/symbols**: `src/farmbench/engine/transaction-friction.ts` exports
+  `APPRAISAL_WEAR_HOURS_SCALE` (5000), `APPRAISAL_MAX_WEAR_PCT` (0.6),
+  `appraisalWearPct` and `appraisalAgePct`; `machineryAuctionQuoteFor` exposes
+  `wearPct`, `agingPct` and `authorityCeilingCents`; `get_auction_quote` and
+  both settle payloads publish them.
+- **Evidence**: probe `OBS_AND_AUTHORITY.quoteFields` and regression test.
+
+### Notes on determinism / golden/reference artifacts
+
+- Base auction draws (relistCount 0) use the same RNG coordinate as before, so
+  deterministic seed-1 replays are unchanged. Opening-fleet resale marks keep
+  their hours-proxy basis at year 0 (the acquisition stamp reconstructs the same
+  age), so no golden/reference artifact needs regeneration for the opening state.
+- The pre-existing `tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts`
+  BT-02/BT-04 failures and `tests/unit/engine/p0-observation-exposure.test.ts`
+  grain-lot/parked-order quoting failures are unrelated to this report's scope
+  and were left untouched.
+
+

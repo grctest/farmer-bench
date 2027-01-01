@@ -1,8 +1,17 @@
 # Prompt: The seed-supply and refuge farmer
 
-Audit report for `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`, re-derived from the current tree on 2026-12-29. This pass is **source-first and source-only**. No fixed-seed dispatcher probe, no live model provider, no `bun test`, no full check chain was executed.
+Audit report for `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`, originally re-derived from the tree on 2026-12-29 and remediated on 2026-12-31. The original audit pass was source-first and source-only; the remediation added targeted regression tests (see `verification.md`). The final state is summarised under "Current verdict"; the original audit is preserved under "Pre-remediation snapshot".
 
-## Verdict
+## Current verdict (post-remediation, 2026-12-31)
+
+**Fully functional — technical support (source- and targeted-test-verified). Economic result: not established (no fixed-seed 365-day run).**
+
+- **Technical support: fully functional.** All 15 findings (SSR-01..SSR-15) are implemented and verified at source level with targeted regression tests. The seed-supply persona can now hit seed supply shocks, supplier strikes and price shocks, and reroute to a second seed supplier; the signed refuge obligation gates ordering, planting (whole-field and zoned) and settlement; stewardship licensing and fines are engine-derived with no caller bypass; supplier stock is cumulative; shock draws are per attempt; fractional lb/bu seed units round up; seed prices carry a live price index and a variety premium applied to order value; relicensing is idempotent; refuge records are never synthesised across records; substitutes are named and catalog-priced; and saved-seed quality is engine-derived.
+- **Economic result: not established.** No fixed-seed 365-day run was executed in this pass (only targeted unit tests), so no profitability claim is made.
+
+## Pre-remediation snapshot (audit, 2026-12-29)
+
+### Verdict
 
 **Partially functional**
 
@@ -28,7 +37,7 @@ Audit report for `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`, re-
 - [07-profit.md](07-profit.md) — early/late/short/cancelled/compliant economics through settlement
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
 
-## Findings summary
+### Findings summary (pre-remediation)
 
 | Rank | Id | Summary |
 |---|---|---|
@@ -45,3 +54,25 @@ Audit report for `prompts/scenario-prompts/64-seed-supply-refuge-farmer.md`, re-
 | Low | SSR-11 | Seed pricing is time-invariant; variety premium lost at 1-cent seed price |
 | Low | SSR-12 | `relicense_seed` fine has no precondition that the lot is actually in breach |
 
+
+## Findings status (post-remediation, 2026-12-31)
+
+| Id | Rank | Status | Evidence |
+|---|---|---|---|
+| SSR-01 | High | Implemented and verified | `shock-seed-shortage` in supply-shock catalog; `coop_standard` + `seed_alt` carry strike/price-shock exposure; new tests in `tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` |
+| SSR-02 | High | Implemented and verified | `refuge_record` programme obligation gates ordering and both planting paths (whole-field and zoned); tests cover REFUGE_REQUIRED, REFUGE_SHORTFALL and passing attestation |
+| SSR-03 | High | Implemented and verified | Caller `traitLicensed` rejected; `requireSeedInventoryForPlantOrder` refuses every unlicensed matched lot and posts the 50,000c fine; relicense clears the gate |
+| SSR-04 | Medium | Implemented and verified | `inputAvailabilityFactor(0.5) = 1`; neutral order fills the full request |
+| SSR-05 | Medium | Implemented and verified | Refuge gate runs only for programmes with `refuge_record`; `deriveIdentityRecord` keeps one complete persisted pair (no `field.acres` denominator override) |
+| SSR-06 | Medium | Implemented and verified | `productFamilyMatches` exposes `seed-<crop>::<variety>` on-hand/in-transit; consecutive orders deplete `stockByCategory` |
+| SSR-07 | Medium | Implemented and verified | `logistics.pendingInputs` and top-level `pendingInputs` both count real `input_delivery` rows |
+| SSR-08 | Medium | Implemented and verified | Persisted `orderSequence` attempt keys make a second same-day order draw fresh |
+| SSR-09 | Medium | Implemented and verified | `wholeSeedUnitsForRate` rounds fractional lb/bu units up (82.5 -> 83); seed-count units still reject fractions |
+| SSR-10 | Low | Implemented and verified | `supplierOrderFill` is the single fill helper on the order and quote paths |
+| SSR-11 | Low | Implemented and verified | Seed products carry `price_index: "seed"` with a commodity beta; variety premium applied to order value (6% on 1-cent seed) |
+| SSR-12 | Low | Implemented and verified | A second `relicense_seed` call returns `alreadyLicensed: true` with zero cash movement |
+| SSR-13 | Low | Implemented and verified | `persistedRefugeAcres` selects one complete record by compliance ratio; sparse records return `REFUGE_REQUIRED` |
+| SSR-14 | Low | Implemented and verified | Order result names `substituteSku` and its catalog unit price |
+| SSR-15 | Low | Implemented and verified | Caller germination/vigor/purity rejected; saved-seed quality is engine-derived (75 / 0.8 / 0.95) |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for per-finding files, symbols, intentional behavior changes and exact verification commands.

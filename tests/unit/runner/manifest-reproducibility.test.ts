@@ -9,6 +9,7 @@ import {
   canonicalHashCached,
   canonicalStringify,
   canonicalStringifyCached,
+  sha256HexUtf8,
 } from '../../../src/farmbench/core/canonical.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
@@ -127,7 +128,7 @@ describe('manifest reproducibility', () => {
     }
   });
 
-  test('an existing manifest with a wall-clock createdAt still verifies', async () => {
+  test('a tampered createdAt fails; legacy wall-clock needs an explicit allowance', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'manifest-legacy-'));
     try {
       const state = buildStartingState(catalog);
@@ -146,6 +147,11 @@ describe('manifest reproducibility', () => {
       );
       expect(
         await verifyRunManifest(directory, 'run-legacy', state, catalog.hash),
+      ).toBe(false);
+      expect(
+        await verifyRunManifest(directory, 'run-legacy', state, catalog.hash, {
+          allowLegacyCreatedAt: true,
+        }),
       ).toBe(true);
     } finally {
       rmSync(directory, { recursive: true, force: true });
@@ -173,5 +179,25 @@ describe('canonical hash authority', () => {
     expect(snapshot(session.run).stateHash).toBe(
       canonicalHash(session.run.state),
     );
+  });
+
+  test('observation publishes the canonical family and its raw crosswalk', async () => {
+    const run = await createRun({ seed: 'envelope-authority' });
+    const session = createSession(run);
+    session.systems = [];
+    session.expectedSystems = [];
+    const result = await invokeTool(session, 'get_observation');
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      readonly stateHash?: string;
+      readonly stateHashFamily?: string;
+      readonly rawStateHash?: string;
+    };
+    expect(data.stateHashFamily).toBe('canonical');
+    expect(data.stateHash).toBe(canonicalHash(session.run.state));
+    expect(data.rawStateHash).toBe(
+      sha256HexUtf8(canonicalStringify(session.run.state)),
+    );
+    expect(data.rawStateHash).not.toBe(data.stateHash);
   });
 });

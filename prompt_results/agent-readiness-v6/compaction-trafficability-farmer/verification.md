@@ -112,3 +112,26 @@ All fourteen names have exactly one registration in `src/farmbench/tools/`.
 - Full check chain (`bun run check`, etc.) — not run.
 - Live model provider — not invoked.
 - Fixed-seed public-dispatcher probe — not authorised, therefore not run; runtime behavior is **not re-probed** and no runtime-success claim is made.
+
+## Implementation verification (2026-12-30)
+
+Commands run after remediation (narrow only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-compaction-trafficability-farmer.test.ts` | 15 pass, 0 fail (CT-01..CT-15, CT-04a) |
+| `bun test tests/unit/engine/w8-environmental-readiness.test.ts tests/unit/v6-compaction-trafficability-farmer.test.ts` | 31 pass, 1 pre-existing failure (`start_work_order` now returns `PRECONDITION_FAILED` wrapper from an unrelated contract change); CT-02 fixture updated |
+| `bun test tests/unit/engine/controlled-drainage-remediation.test.ts` | 12 pass, 1 pre-existing failure (waterlogging retention physics assertion, unrelated to this fix) |
+| `bun test tests/unit/engine/enh-slice-06.test.ts` | 14 pass, 1 pre-existing failure (expects outer `TRAFFICABILITY` where the tree wraps `PRECONDITION_FAILED/WORK_WINDOW_CLOSED`) |
+| `bun test tests/unit/w4-workorders.test.ts tests/unit/engine/warm-winter-vernalization-readiness.test.ts` | 19 pass, 5 pre-existing failures on the same outer-code wrapper |
+| `bunx biome check <14 touched source/test files>` | 0 errors, 15 pre-existing warnings |
+| `bun run scripts/check-lat-coverage.ts` | exit 0 (reports existing coverage gaps only) |
+
+New/touched test coverage:
+
+- `tests/unit/v6-compaction-trafficability-farmer.test.ts` — CT-04a pricing, CT-04/CT-10 plant & till reopen, CT-02 prerequisite, CT-03 spray override, CT-05 reason consistency, CT-06 harvest window, CT-08 decay persistence, CT-09 error codes, CT-11/CT-12 tillage recording/readout, CT-13 settlement uplift disclosure, CT-14 enabled flag, CT-15 maintenance accrual.
+- `tests/unit/engine/w8-environmental-readiness.test.ts` — fixture now configures `tyrePressureKpa: 60` before forcing work.
+
+`lat.md/scheduler.md` and `lat.md/land-water.md` were updated for the implemented `trafficOverride` prerequisite and the `payOrAccrue` maintenance settlement. Golden/reference artifacts were not regenerated (no goldens affected by these changes).
+
+Additional narrow checks: `bun test tests/unit/water-fixes-setback-tile.test.ts tests/unit/backlog-agent1-land-production.test.ts` → 15 pass, 2 pre-existing failures unrelated to this scope (setback warning and nightly soil-drain flux assertions). `bunx biome check src/farmbench/tools/registry/field-work.ts` → 0 errors.

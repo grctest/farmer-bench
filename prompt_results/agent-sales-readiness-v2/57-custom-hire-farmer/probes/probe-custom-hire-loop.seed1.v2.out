@@ -1,0 +1,239 @@
+
+## ORIENTATION_CUSTOM_HIRE
+{
+  "hasSlice": true,
+  "licenceHeld": false,
+  "phase": "morning",
+  "phaseCapCents": 6000,
+  "remainingPhaseCapCents": 6000,
+  "remainingSeasonCapCents": 4000000,
+  "firstOffer": {
+    "offerId": "neighbour:neighbour-hansen:custom_harvest:0",
+    "service": "custom_harvest",
+    "source": "neighbour",
+    "rateCents": 5198,
+    "units": 1,
+    "hoursPerUnit": 2,
+    "ownerHours": 2,
+    "deadlineDay": 7,
+    "deadlineYearIndex": 0,
+    "fieldId": "neighbour-site:neighbour-hansen",
+    "siteStandStage": "mature",
+    "licenceRequired": false,
+    "enablingTool": "accept_custom_job"
+  },
+  "offerCount": 3
+}
+
+## QUOTE_PREFLIGHT_LIST
+{
+  "code": "OK",
+  "remainingPhaseCapCents": 6000,
+  "remainingSeasonCapCents": 4000000,
+  "offerCount": 3
+}
+
+## QUOTE_PREFLIGHT_ONE
+{
+  "code": "OK",
+  "daysLate": 0,
+  "lateLiabilityCents": 0,
+  "remainingPhaseCapCents": 6000
+}
+
+## POST_OFFER_ENGINE_TERMS
+{
+  "code": "OK",
+  "data": {
+    "offerId": "probe-offer",
+    "rateCents": 3375,
+    "units": 1,
+    "key": "custom_offer:probe-offer:3375:1:0",
+    "deadlineDay": 7,
+    "deadlineYearIndex": 0,
+    "ignoredArgs": [
+      "rateCents",
+      "units"
+    ]
+  },
+  "applications": [
+    "custom_offer:probe-offer:3375:1:0",
+    "custom_offer_deadline:probe-offer:0:7"
+  ]
+}
+
+## POST_OFFER_DUPLICATE_ID
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "offerId": "probe-offer",
+    "reason": "an offer with this id is already posted",
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 10000000
+  }
+}
+
+## RECORD_CALLER_COSTS_REJECTED
+{
+  "code": "VALIDATION_ERROR",
+  "data": {
+    "code": "CALLER_COSTS_NOT_ALLOWED",
+    "reason": "custom-work costs are engine-derived; caller cost arguments are not accepted",
+    "ignoredArgs": [
+      "fuelCents",
+      "laborCents"
+    ],
+    "enablingTool": "record_ancillary_income",
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 10000000
+  }
+}
+
+## RECORD_ENGINE_COSTED_MARGIN
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 3375,
+    "recordedCents": 3375,
+    "settlement": "settled",
+    "costCents": 900,
+    "marginCents": 2475,
+    "uncappedMarginCents": 2475,
+    "netCents": 2475,
+    "cappedCents": 0,
+    "dominanceTripped": false,
+    "dominanceBlocked": false,
+    "dominanceReason": null,
+    "phaseCapCents": 6000,
+    "remainingPhaseCapCents": 2625,
+    "phaseCapBeforeCents": 6000,
+    "seasonIncomeCents": 3375,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3996625,
+    "daysLate": 0,
+    "liabilityCents": 0,
+    "ignoredArgs": [
+      "rateCents",
+      "units"
+    ]
+  },
+  "cashDelta": 2475,
+  "standingsBefore": {
+    "cash": 10000000,
+    "contractor": 50,
+    "hansen": 50
+  },
+  "standingsAfter": {
+    "contractor": 51,
+    "hansen": 51
+  }
+}
+
+## REPLAY_SAME_DAY_EVENING
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "completionKey": "custom_work_settled:WO-PROBE-HARVEST:combine_class7",
+    "cashBeforeCents": 10002475,
+    "cashAfterCents": 10002475
+  }
+}
+
+## REPLAY_NEXT_DAY
+{
+  "code": "ALREADY_SETTLED",
+  "data": {
+    "completionKey": "custom_work_settled:WO-PROBE-HARVEST:combine_class7",
+    "cashBeforeCents": 10002475,
+    "cashAfterCents": 10002475
+  }
+}
+
+## DOMINANCE_BLOCKS_CUSTOM
+{
+  "code": "ANCILLARY_DOMINANCE",
+  "data": {
+    "offerId": "probe-offer",
+    "grossCents": 3375,
+    "recordedCents": 0,
+    "settlement": "blocked_by_cap",
+    "dominanceTripped": true,
+    "dominanceBlocked": true,
+    "dominanceReason": "phase",
+    "phaseCapCents": 6000,
+    "remainingPhaseCapCents": 0,
+    "phaseCapBeforeCents": 0,
+    "seasonIncomeCents": 1000,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3999000,
+    "reason": "custom-work income exhausted the dominance ceiling; this phase or season is closed to further settlement",
+    "enablingTool": "end_phase"
+  }
+}
+
+## LATE_LIABILITY_FULL_CLAIM
+{
+  "code": "OK",
+  "data": {
+    "grossCents": 3375,
+    "recordedCents": 3375,
+    "settlement": "settled",
+    "costCents": 900,
+    "marginCents": 2475,
+    "uncappedMarginCents": 2475,
+    "netCents": 2475,
+    "cappedCents": 0,
+    "dominanceTripped": false,
+    "dominanceBlocked": false,
+    "dominanceReason": null,
+    "phaseCapCents": 9000,
+    "remainingPhaseCapCents": 5625,
+    "phaseCapBeforeCents": 9000,
+    "seasonIncomeCents": 4375,
+    "seasonCapCents": 4000000,
+    "remainingSeasonCapCents": 3995625,
+    "daysLate": 5,
+    "liabilityCents": 2531,
+    "standingHit": 25,
+    "clientId": "neighbour:neighbour-hansen"
+  },
+  "losses": 2531,
+  "accountsPayable": 0
+}
+
+## ACCEPT_LATE_JOB_UNCLIPPED
+{
+  "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+  "code": "OK",
+  "data": {
+    "offerId": "neighbour:neighbour-orchard:custom_tillage:0",
+    "clientId": "neighbour:neighbour-orchard",
+    "rateCents": 3713,
+    "units": 2,
+    "ownerHours": 3,
+    "ownerHoursUsed": 3,
+    "ownerHoursBudget": 10,
+    "revenueCents": 6000,
+    "grossCents": 7426,
+    "cappedCents": 1426,
+    "settlement": "capped",
+    "liabilityCents": 3342,
+    "netCents": 2658,
+    "phaseCapCents": 6000,
+    "remainingPhaseCapCents": 0,
+    "remainingSeasonCapCents": 3989625,
+    "daysLate": 2,
+    "dominanceTripped": true,
+    "dominanceBlocked": false,
+    "dominanceReason": null,
+    "evidenceId": "WO-CONTRACTOR-CJ-neighbour:neighbour-orchard:custom_tillage:0",
+    "standingHit": 10,
+    "enablingTool": "quote_custom_job",
+    "fuelCents": 960,
+    "wearCents": 5,
+    "fuelBurnL": 8,
+    "basis": "own_machine",
+    "machineId": "chisel_plow_12ft",
+    "workOrderId": "WO-CONTRACTOR-CJ-neighbour:neighbour-orchard:custom_tillage:0"
+  }
+}

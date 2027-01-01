@@ -1,5 +1,7 @@
 # 1. Orientation
 
+> **Remediation status (2026-12-31): fully functional.** `maxColonies` is now published (HNY-11), observation bloom uses the seam field (HNY-15), and the `manage_bees` provider schema admits the platform arguments (HNY-08). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: partially functional** — every read the persona needs exists and is state-derived, but
 `get_apiary_quality` hides `maxColonies` (HNY-11) and the observation's bloom booleans use the calendar
 (HNY-15); the provider schema for `manage_bees` is incomplete (HNY-08).

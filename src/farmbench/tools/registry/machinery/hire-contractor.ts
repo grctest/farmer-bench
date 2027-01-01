@@ -1,27 +1,57 @@
 /** Hire-contractor tool entry, split from the machinery registry barrel. */
 
 import { uniqueNoticeId } from '../../../core/ids.ts';
-import { contractorRate } from '../../../engine/commercial-helpers.ts';
-import { npcContractorSharePct } from '../../../engine/competitor-arena.ts';
+
+export {
+  bookedCrewDaysForWeek,
+  contractorContext,
+} from '../../../engine/contractor-capacity.ts';
+
 import {
+  cropProtectionLotExpired,
+  duplicateSprayForField,
+  sprayDriftDecision,
+} from '../../../engine/application-constraints.ts';
+import { contractorRate } from '../../../engine/commercial-helpers.ts';
+import { driftComplaintRisk } from '../../../engine/community.ts';
+import {
+  accumulateContractorCrewMarker,
   BASE_RATE_CENTS,
   bookContractor,
+  bookedCrewDaysForWeek,
   CONTRACTOR_CANCELLATION_PCT,
+  CONTRACTOR_QUOTE_WEEKS,
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
   contractorAvailableCrewDays,
+  contractorContext,
+  contractorFeeMultiplier,
+  contractorPriceRemainingPct,
   contractorServiceEnablingTool,
   contractorWeekQuote,
   nextWeekWithCapacityFor,
 } from '../../../engine/contractor-capacity.ts';
 import { contractorTileInstallEffect } from '../../../engine/coop-system.ts';
 import { applyCropWorkOrderCompletion } from '../../../engine/crop-completion.ts';
+import { harvestBinCapacityBlock } from '../../../engine/crop-completion-harvest.ts';
 import { recordedHaulDistanceKmBasis } from '../../../engine/crop-haul.ts';
 import {
   applyFieldOperationCompletion,
   applySprayWorkOrder,
+  sprayDecisionWeather,
 } from '../../../engine/crop-operations.ts';
+import { representativeFieldStand } from '../../../engine/crop-zones.ts';
+import { contractorHireCents } from '../../../engine/equipment-acquisition.ts';
+import { isEventActive } from '../../../engine/events.ts';
+import {
+  baleForage,
+  balingCuringWindowForState,
+  forageFor,
+  forageWindrowProjectionForField,
+  isForageStorageId,
+} from '../../../engine/forage.ts';
+import { combineSettingsInBounds } from '../../../engine/harvest.ts';
 import { sprayPPEStocked } from '../../../engine/labour-compliance.ts';
 import { externalLaborAllowed } from '../../../engine/labour-management.ts';
 import {
@@ -29,53 +59,148 @@ import {
   postLedgerEntry,
 } from '../../../engine/ledger.ts';
 import { headerCoversCrop } from '../../../engine/machinery.ts';
+import {
+  plantingSoilTempPredicate,
+  plantingWindowGateForCrop,
+} from '../../../engine/planting-soil-forecast.ts';
 import { protectedSeasonExtensionDays } from '../../../engine/protected-cultivation.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
   getCounterpartyReputation,
 } from '../../../engine/reputation.ts';
+import { operatorQualifiedForOperation } from '../../../engine/scheduler/index.ts';
 import {
   allocateWorkOrderId,
   type WorkOrderEffectData,
 } from '../../../engine/scheduler/work-orders.ts';
-import {
-  isTrafficable,
-  soilTrafficabilityReason,
-} from '../../../engine/soil.ts';
+import { soilTrafficabilityReason } from '../../../engine/soil.ts';
 import { FOUNDATION_BOUNDS } from '../../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../../engine/state/types.ts';
+import { fieldWorkable } from '../../../engine/tile-drainage.ts';
 import {
   tillageConflictReason,
   tillageSystemForbids,
 } from '../../../engine/tillage-policy.ts';
+import { publishedFieldWeatherForField } from '../../../engine/weather.ts';
+import { harvestPathGateOutcome } from '../../harvest-gates.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArg,
   stringArgAny,
 } from '../../registry-types.ts';
-import { harvestGateOutcome } from '../../harvest-gates.ts';
-import { workWindowBlock } from '../../work-window-gates.ts';
 import { reservedInventoryQuantity } from '../../registry-work-orders.ts';
 import {
   applicatorCertifiedFor,
   applySprayLabelChecks,
   checkStandardSprayBlocks,
+  strictLabelPolicy,
+  waterSetbackSprayRefusal,
 } from '../../work-order-label-checks.ts';
 import { sprayLegalContextWithBuffer } from '../../work-order-planning.ts';
+import { workWindowBlock } from '../../work-window-gates.ts';
+import { sprayThresholdBlock } from '../field-work-resistance.ts';
 
 /**
  * Services whose hire records cost and crew-days only.
  * Purpose: flags bookings and responses that move no grain and need a separate
  * delivery tool. Owner: tools/registry/machinery.ts. Sync: keep in step with
  * the recorded-only branch of engine/coop-system.ts contractor booking effects.
+ * Baling is settled into the forage seam (a real bale lot), so it is no longer
+ * recorded-only.
  */
 const RECORDED_ONLY_CONTRACTOR_SERVICES: ReadonlySet<string> = new Set([
-  'baling',
   'hauling',
   'trucking',
 ]);
+
+/**
+ * Closed, hand-written provider schema for `hire_contractor`: every key the
+ * handler reads, with its alias spelling. Purpose: the generated fallback
+ * vocabulary omits handler-read keys such as `expiredStockOverride` and the
+ * combine settings, so the closed schema must declare them (F9). Owner:
+ * tools/registry/machinery/hire-contractor.ts. Sync: any new handler-read key
+ * must be added here.
+ */
+const HIRE_CONTRACTOR_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    service: { type: 'string' },
+    operation: { type: 'string' },
+    fieldId: { type: 'string' },
+    field_id: { type: 'string' },
+    acres: { type: 'number' },
+    bookOnly: { type: 'boolean' },
+    book_only: { type: 'boolean' },
+    startDay: { type: 'number' },
+    start_day: { type: 'number' },
+    endDay: { type: 'number' },
+    end_day: { type: 'number' },
+    cancellationPct: { type: 'number' },
+    cancellation_pct: { type: 'number' },
+    rateCentsPerAcre: { type: 'number' },
+    rate: { type: 'number' },
+    rateLPerAcre: { type: 'number' },
+    rateLPerAc: { type: 'number' },
+    rate_l_ac: { type: 'number' },
+    boundaryId: { type: 'string' },
+    boundary_id: { type: 'string' },
+    grade: { type: 'string' },
+    cropId: { type: 'string' },
+    crop_id: { type: 'string' },
+    seedUnits: { type: 'number' },
+    seed_units: { type: 'number' },
+    seedUnit: { type: 'string' },
+    seed_unit: { type: 'string' },
+    seedLotId: { type: 'string' },
+    seed_lot_id: { type: 'string' },
+    productId: { type: 'string' },
+    product_id: { type: 'string' },
+    expiredStockOverride: { type: 'boolean' },
+    expired_stock_override: { type: 'boolean' },
+    trafficOverride: { type: 'boolean' },
+    traffic_override: { type: 'boolean' },
+    depthCm: { type: 'number' },
+    depth_cm: { type: 'number' },
+    workingDepthCm: { type: 'number' },
+    passes: { type: 'number' },
+    passCount: { type: 'number' },
+    pass_count: { type: 'number' },
+    frostOverride: { type: 'boolean' },
+    frost_override: { type: 'boolean' },
+    headerId: { type: 'string' },
+    header_id: { type: 'string' },
+    header: { type: 'string' },
+    cylinderConcaveMm: { type: 'number' },
+    cylinder_concave_mm: { type: 'number' },
+    cylinderConcave: { type: 'number' },
+    fanRpm: { type: 'number' },
+    fan_rpm: { type: 'number' },
+    fanSpeed: { type: 'number' },
+    groundSpeedKph: { type: 'number' },
+    ground_speed_kph: { type: 'number' },
+    groundSpeed: { type: 'number' },
+    rotorSpeedRpm: { type: 'number' },
+    rotor_speed_rpm: { type: 'number' },
+    rotorSpeed: { type: 'number' },
+    sieveOpeningMm: { type: 'number' },
+    sieve_opening_mm: { type: 'number' },
+    dest: { type: 'string' },
+    destination: { type: 'string' },
+    lotId: { type: 'string' },
+    lot_id: { type: 'string' },
+    bushels: { type: 'number' },
+    qty: { type: 'number' },
+    quantity: { type: 'number' },
+    strict: { type: 'boolean' },
+    strictLabelMode: { type: 'boolean' },
+    strict_label_mode: { type: 'boolean' },
+    labelPolicy: { type: 'string', enum: ['standard', 'strict'] },
+    label_policy: { type: 'string', enum: ['standard', 'strict'] },
+  },
+};
 
 /**
  * Attaches an actionable refusal notice so contractor rejections surface in
@@ -111,75 +236,82 @@ function withContractorRefusalNotice(
 }
 
 /**
- * Crew-days booked on this farm for one contractor service week: an agent's own
- * prior bookings must not double-count against the seasonal pool. The crop year
- * comes from `dueYearIndex`, so a later-year booking cannot suppress this year's
- * capacity; settlement removes consumed items, so no consumed flag is read.
+ * Parses the shallow-tillage settings a contractor till hire may carry.
+ * Purpose: the contractor till path must stamp the same prepared-seedbed seam
+ * an owned `till` order gets, so the effect data is validated here and stashed
+ * on the booking spec instead of being dropped. Owner: machinery tool
+ * registry. Sync: same bounds as `planTillEffect` (0 < depthCm <= 20,
+ * 1 <= passes <= 3).
  */
-export function bookedCrewDaysForWeek(
-  state: FarmState,
-  service: string,
-  weekIndex: number,
-  yearIndex: number = state.clock.yearIndex,
-): number {
-  const scheduledDays = state.scheduled
-    .filter(
-      (item) =>
-        item.kind === 'contractor_booking' &&
-        item.productId === service &&
-        (item.dueYearIndex ?? state.clock.yearIndex) === yearIndex,
-    )
-    .reduce((total, item) => {
-      const spec = item.contractorSpec as
-        | { readonly startDay?: number; readonly endDay?: number }
-        | undefined;
-      const startDay = spec?.startDay ?? item.dueDay ?? 1;
-      const endDay = spec?.endDay ?? startDay;
-      const firstWeek = Math.floor((startDay - 1) / 7);
-      const lastWeek = Math.floor((endDay - 1) / 7);
-      if (weekIndex < firstWeek || weekIndex > lastWeek) return total;
-      const weekCount = lastWeek - firstWeek + 1;
-      const quantity = Math.max(0, item.quantity ?? 0);
-      const perWeek = Math.floor(quantity / weekCount);
-      const remainder = quantity % weekCount;
-      return total + perWeek + (weekIndex - firstWeek < remainder ? 1 : 0);
-    }, 0);
-  // Immediate hires and accepted custom jobs consume the same physical crew
-  // pool but complete without a scheduled booking row. They persist a crew-day
-  // marker so a second quote in the same week sees the reduced pool.
-  const markerDays = (prefix: string): number => {
-    const value =
-      state.programsState?.funds?.[
-        `${prefix}:${yearIndex}:${weekIndex}:${service}`
-      ] ?? 0;
-    return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-  };
-  return (
-    scheduledDays +
-    markerDays('hire_contractor_crew') +
-    markerDays('custom_job_crew')
-  );
+function tillSettingsFromInput(
+  input: Record<string, unknown>,
+):
+  | { readonly ok: true; readonly depthCm: number; readonly passes: number }
+  | { readonly ok: false; readonly data: Record<string, unknown> } {
+  const depthRaw =
+    input['depthCm'] ?? input['depth_cm'] ?? input['workingDepthCm'];
+  const passesRaw =
+    input['passes'] ?? input['passCount'] ?? input['pass_count'];
+  const depthCm = depthRaw === undefined ? 10 : depthRaw;
+  const passes = passesRaw === undefined ? 1 : passesRaw;
+  if (
+    typeof depthCm !== 'number' ||
+    !Number.isFinite(depthCm) ||
+    !(depthCm > 0 && depthCm <= 20)
+  ) {
+    return { ok: false, data: { field: 'depthCm', depthCm: depthRaw } };
+  }
+  if (
+    typeof passes !== 'number' ||
+    !Number.isInteger(passes) ||
+    passes < 1 ||
+    passes > 3
+  ) {
+    return { ok: false, data: { field: 'passes', passes: passesRaw } };
+  }
+  return { ok: true, depthCm, passes };
 }
 
-// @lat: [[scheduler#Work scheduling#Contractor service contracts]]
-/** Agent-specific contractor capacity context derived from state. */
-export function contractorContext(
-  state: FarmState,
-  service: string,
-  weekIndex: number,
-  yearIndex: number = state.clock.yearIndex,
-): {
-  bookedCrewDays: number;
-  contractorScore: number;
-  npcBookedSharePct: number;
+/** Combine header and bounded settings parsed from a contractor hire call. */
+function combineSettingsFromInput(input: Record<string, unknown>): {
+  readonly headerId: string;
+  readonly cylinderConcaveMm?: number;
+  readonly fanRpm?: number;
+  readonly groundSpeedKph?: number;
+  readonly rotorSpeedRpm?: number;
+  readonly sieveOpeningMm?: number;
 } {
+  const numeric = (...keys: string[]): number | undefined => {
+    for (const key of keys) {
+      const value = input[key];
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+    }
+    return undefined;
+  };
+  const cylinderConcaveMm = numeric(
+    'cylinderConcaveMm',
+    'cylinder_concave_mm',
+    'cylinderConcave',
+  );
+  const fanRpm = numeric('fanRpm', 'fan_rpm', 'fanSpeed');
+  const groundSpeedKph = numeric(
+    'groundSpeedKph',
+    'ground_speed_kph',
+    'groundSpeed',
+  );
+  const rotorSpeedRpm = numeric(
+    'rotorSpeedRpm',
+    'rotor_speed_rpm',
+    'rotorSpeed',
+  );
+  const sieveOpeningMm = numeric('sieveOpeningMm', 'sieve_opening_mm');
   return {
-    bookedCrewDays: bookedCrewDaysForWeek(state, service, weekIndex, yearIndex),
-    contractorScore: getCounterpartyReputation(state, 'contractor').score,
-    npcBookedSharePct: npcContractorSharePct(
-      state.competitors,
-      state.contractorCapacityPct ?? 100,
-    ),
+    headerId: stringArgAny(input, 'headerId', 'header_id', 'header'),
+    ...(cylinderConcaveMm === undefined ? {} : { cylinderConcaveMm }),
+    ...(fanRpm === undefined ? {} : { fanRpm }),
+    ...(groundSpeedKph === undefined ? {} : { groundSpeedKph }),
+    ...(rotorSpeedRpm === undefined ? {} : { rotorSpeedRpm }),
+    ...(sieveOpeningMm === undefined ? {} : { sieveOpeningMm }),
   };
 }
 
@@ -190,14 +322,77 @@ function tilingRatePerAcre(
   yearIndex: number,
 ): number {
   const quote = contractorWeekQuote(seed, 'tiling', weekIndex, yearIndex);
-  const remaining = Math.max(
-    1,
-    contractorAdjustedRemainingPct(
-      quote,
-      contractorContext(state, 'tiling', weekIndex),
-    ),
-  );
-  return contractorRate(BASE_RATE_CENTS.tiling, remaining);
+  const context = contractorContext(state, 'tiling', weekIndex, yearIndex);
+  const remaining = Math.max(1, contractorPriceRemainingPct(quote, context));
+  const base = contractorRate(BASE_RATE_CENTS.tiling, remaining);
+  const multiplier = contractorFeeMultiplier(context.contractorScore ?? 50);
+  return Math.max(1, Math.ceil((base * multiplier) / 10) * 10);
+}
+
+/**
+ * Refuses a baling hire whose scheduled day precedes the field's projected
+ * safe bale window. Fields with no live windrow stay advisory (the service is
+ * recorded-only and does not cure hay), but a wet windrow cannot be booked
+ * dry: the farmer must cure it through manage_forage first.
+ */
+function balingCuringBlock(
+  state: FarmState,
+  fieldId: string,
+  seed: string,
+  targetAbsoluteDay: number,
+):
+  | { code: 'CURING_WINDOW_NOT_MET'; data: Record<string, unknown> }
+  | undefined {
+  const projection = forageWindrowProjectionForField(state, fieldId, seed);
+  if (projection === undefined) return undefined;
+  const todayAbsoluteDay = state.clock.yearIndex * 365 + state.clock.day;
+  const safeAbsoluteDay =
+    projection.daysToBaleWindow === null
+      ? null
+      : todayAbsoluteDay + projection.daysToBaleWindow;
+  if (safeAbsoluteDay !== null && targetAbsoluteDay >= safeAbsoluteDay) {
+    return undefined;
+  }
+  return {
+    code: 'CURING_WINDOW_NOT_MET',
+    data: {
+      fieldId,
+      service: 'baling',
+      status: projection.status,
+      moisturePct: projection.moisturePct,
+      qualityPct: projection.qualityPct,
+      safeMoistureMinPct: projection.safeMoistureMinPct,
+      safeMoistureMaxPct: projection.safeMoistureMaxPct,
+      daysToBaleWindow: projection.daysToBaleWindow,
+      rainRiskDays: projection.rainRiskDays,
+      earliestSafeDay:
+        safeAbsoluteDay === null
+          ? null
+          : safeAbsoluteDay - state.clock.yearIndex * 365,
+      earliestSafeWeek:
+        projection.daysToBaleWindow === null
+          ? null
+          : Math.floor((state.clock.day - 1 + projection.daysToBaleWindow) / 7),
+      enablingTool: 'manage_forage',
+      reason:
+        projection.daysToBaleWindow === null
+          ? 'windrow has no safe curing window in the forecast; cure through manage_forage before hiring baling'
+          : `windrow needs ${projection.daysToBaleWindow} more curing day(s) to reach the safe bale band; cure through manage_forage before hiring baling`,
+    },
+  };
+}
+
+function balingCuringDisclosure(
+  state: FarmState,
+  fieldId: string,
+  seed: string,
+): Record<string, unknown> {
+  const projection = forageWindrowProjectionForField(state, fieldId, seed);
+  return {
+    daysToBaleWindow: projection?.daysToBaleWindow ?? null,
+    rainRiskDays: projection?.rainRiskDays ?? null,
+    curingWindow: balingCuringWindowForState(state, seed),
+  };
 }
 
 function nextAvailableWeekForService(
@@ -207,9 +402,11 @@ function nextAvailableWeekForService(
   fromWeek: number,
   crewDays: number,
   yearIndex: number,
+  accept?: (weekIndex: number) => boolean,
 ): number | null {
-  for (let offset = 0; offset < 8; offset += 1) {
+  for (let offset = 0; offset < CONTRACTOR_QUOTE_WEEKS; offset += 1) {
     const week = fromWeek + offset;
+    if (accept !== undefined && !accept(week)) continue;
     const quote = contractorWeekQuote(
       seed,
       service as ContractorService,
@@ -237,7 +434,8 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
     phase: 'M/A/E',
     available: externalLaborAllowed,
     description:
-      'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor hire with real field effect for harvest/spray/till/tiling (tiling installs the tile system; the recorded order is a completed hire, not a tillage pass); an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `baling`, `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated manage_forage/schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
+      'Book regional contractor capacity (combine_harvest/spraying/hauling/tiling/baling/trucking/till/plant/drill) for a field; rates are cents per acre (rateCentsPerAcre quotes and charges the same cents/acre unit). Capacity is checked against the contractor market and work is recorded as a completed contractor hire with real field effect for harvest/spray/till/tiling (tiling installs the tile system; the recorded order is a completed hire, not a tillage pass) and baling (a ready windrow is baled into a provenance lot and hay inventory with no owned baler; a curing or wet windrow is refused); an immediate spraying pass needs productId and a positive rateLPerAcre (the shared spray settlement consumes that product from inventory), otherwise it is rejected with enablingTool spray_field. Booked (startDay/bookOnly) spraying locks crew capacity only and writes no crop effect until spray_field is called. plant/drill immediate use is rejected — book a future window and call plant_field with the returned booking id and seed. `hauling` and `trucking` are recorded-only: they book crew-days, debit one locked cost (one distance basis per booking, never one per truck) and move no grain; call the gated schedule_delivery/haul_load tools to do the work. A service is required; a bare acres/rate call is rejected. Pass startDay (or bookOnly) to lock a future window with written spec terms (boundary, grade, dates, rate) under the documented 25% cancellation term instead of immediate use.',
+    inputSchema: HIRE_CONTRACTOR_INPUT_SCHEMA,
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const service =
@@ -274,6 +472,15 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           state,
           code: 'UNKNOWN_SERVICE',
           data: { service, validServices },
+        };
+      }
+      const tillSettings =
+        service === 'till' ? tillSettingsFromInput(input) : undefined;
+      if (tillSettings !== undefined && !tillSettings.ok) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: tillSettings.data,
         };
       }
       const bookOnly =
@@ -314,9 +521,17 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           };
         }
       }
-      const field = state.fields.find((field) => field.id === fieldId);
+      const field = state.fields.find((candidate) => candidate.id === fieldId);
       if (field === undefined) {
-        return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        return {
+          state,
+          code: 'UNKNOWN_FIELD',
+          data: {
+            message: 'unknown field',
+            enablingTool: 'get_fields',
+            fieldId,
+          },
+        };
       }
       if (field.energyUse !== undefined) {
         return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
@@ -347,7 +562,14 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           },
         };
       }
-      if (service === 'till' && !isTrafficable(field.soil)) {
+      if (
+        service === 'till' &&
+        !fieldWorkable(
+          field,
+          state.clock.day,
+          isEventActive(state.events, 'flood', state.clock.ticks),
+        )
+      ) {
         const reason = soilTrafficabilityReason(field.soil);
         return {
           state,
@@ -358,7 +580,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             enablingTool:
               reason === 'saturated'
                 ? 'manage_water_ops action:outlet'
-                : 'end_day',
+                : 'advance_one_day',
           },
         };
       }
@@ -375,6 +597,30 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             state,
             code: 'VALIDATION_ERROR',
             data: { fieldId, reason: 'frozen ground cannot be trenched' },
+          };
+        }
+        // Tiling is a real field operation: saturated ground that the `till`
+        // service refuses is refused here too, so a paid hire cannot run an
+        // untrafficable field.
+        if (
+          !fieldWorkable(
+            field,
+            state.clock.day,
+            isEventActive(state.events, 'flood', state.clock.ticks),
+          )
+        ) {
+          const reason = soilTrafficabilityReason(field.soil);
+          return {
+            state,
+            code: 'FIELD_NOT_TRAFFICABLE',
+            data: {
+              fieldId,
+              reason,
+              enablingTool:
+                reason === 'saturated'
+                  ? 'manage_water_ops action:outlet'
+                  : 'advance_one_day',
+            },
           };
         }
       }
@@ -401,7 +647,24 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       }
       // Whole-field services settle the field's authoritative acreage: a
       // caller-supplied smaller value cannot under-price the harvested area.
-      const acres = field.acres;
+      // Recorded-only services (hauling/trucking) move no grain, so a
+      // requested sub-area is honoured for pricing and persistence. Baling
+      // settles the live windrow, so its cut acreage is the billing basis.
+      const recordedOnlyService =
+        RECORDED_ONLY_CONTRACTOR_SERVICES.has(service);
+      const balingWindrow =
+        service === 'baling'
+          ? forageFor(state)?.fields.find(
+              (item) => item.fieldId === fieldId && item.status !== 'baled',
+            )
+          : undefined;
+      const acres =
+        balingWindrow !== undefined
+          ? (balingWindrow.cutAcres ?? field.acres)
+          : recordedOnlyService
+            ? requestedAcres
+            : field.acres;
+      const acresOverridden = acres !== requestedAcres;
       const seed =
         typeof context?.seed === 'string' ? context.seed : 'farmbench';
       // Spec'd future booking: locks a window with written terms instead of
@@ -450,8 +713,20 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           };
         }
         const endDayRaw = input['endDay'] ?? input['end_day'];
+        const currentWeekAtBooking = Math.floor((state.clock.day - 1) / 7);
+        // The default eight-day window clamps to the horizon so a booking in
+        // the last bookable week does not overhang it by its own default.
+        const horizonEndDayThisYear = Math.min(
+          365,
+          (currentWeekAtBooking + CONTRACTOR_QUOTE_WEEKS) * 7,
+        );
+        const defaultEndDay = Math.min(365, startDay + 7);
         const endDay =
-          endDayRaw === undefined ? Math.min(365, startDay + 7) : endDayRaw;
+          endDayRaw === undefined
+            ? startDay >= state.clock.day && startDay <= horizonEndDayThisYear
+              ? Math.min(defaultEndDay, horizonEndDayThisYear)
+              : defaultEndDay
+            : endDayRaw;
         if (
           typeof endDay !== 'number' ||
           !Number.isSafeInteger(endDay) ||
@@ -476,6 +751,17 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         // collide with this year's same calendar days.
         const bookingStart = bookingYearIndex * 365 + startDay;
         const bookingEnd = bookingYearIndex * 365 + endDay;
+        if (service === 'baling') {
+          const curingBlock = balingCuringBlock(
+            state,
+            fieldId,
+            seed,
+            bookingStart,
+          );
+          if (curingBlock !== undefined) {
+            return { state, code: curingBlock.code, data: curingBlock.data };
+          }
+        }
         const overlappingBooking = state.scheduled.find((item) => {
           if (
             item.kind !== 'contractor_booking' ||
@@ -540,21 +826,39 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         }
         const crewDays = Math.max(1, Math.ceil(acres / 10));
         const currentWeek = Math.floor((state.clock.day - 1) / 7);
-        // The advertised horizon is eight weeks ahead on absolute weeks, so a
-        // late-season booking for early next year is still nearly a year out.
+        // The booking scan reaches the published nine-week horizon on
+        // absolute weeks, so a late-season booking for early next year is
+        // still nearly a year out.
         const absoluteWeek = bookingYearIndex * 52 + startWeek;
         const currentAbsoluteWeek = state.clock.yearIndex * 52 + currentWeek;
-        if (absoluteWeek > currentAbsoluteWeek + 7) {
-          const horizonQuotes = Array.from({ length: 8 }, (_unused, offset) =>
-            contractorWeekQuote(
-              seed,
-              service as ContractorService,
-              currentWeek + offset,
-              state.clock.yearIndex,
-            ),
+        if (absoluteWeek > currentAbsoluteWeek + (CONTRACTOR_QUOTE_WEEKS - 1)) {
+          const horizonQuotes = Array.from(
+            { length: CONTRACTOR_QUOTE_WEEKS },
+            (_unused, offset) =>
+              contractorWeekQuote(
+                seed,
+                service as ContractorService,
+                currentWeek + offset,
+                state.clock.yearIndex,
+              ),
           );
+          const horizonAccept =
+            service === 'plant' || service === 'drill'
+              ? plantingSoilTempPredicate(state, {
+                  fieldId,
+                  ...(stringArgAny(input, 'cropId', 'crop_id').length > 0
+                    ? { cropId: stringArgAny(input, 'cropId', 'crop_id') }
+                    : {}),
+                  seed,
+                  ...(context?.catalog?.climate === undefined
+                    ? {}
+                    : { climateCatalog: context.catalog.climate }),
+                })
+              : undefined;
           const hintOffset = horizonQuotes.findIndex(
             (_quote, offset) =>
+              (horizonAccept === undefined ||
+                horizonAccept(currentWeek + offset)) &&
               nextWeekWithCapacityFor(
                 horizonQuotes.slice(offset, offset + 1),
                 0,
@@ -562,22 +866,31 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
                 contractorContext(state, service, currentWeek + offset),
               ) !== null,
           );
+          const horizonWindowGate = plantingWindowGateForCrop(
+            stringArgAny(input, 'cropId', 'crop_id') || undefined,
+          );
           return {
             state: withContractorRefusalNotice(
               state,
               'CONTRACTOR_UNAVAILABLE',
-              `Contractor ${service} week ${startWeek} is beyond the published eight-week horizon; inspect get_contractor_market.`,
+              `Contractor ${service} week ${startWeek} is beyond the nine-week booking horizon; inspect get_contractor_market.`,
             ),
             code: 'CONTRACTOR_UNAVAILABLE',
             data: {
               service,
               weekIndex: startWeek,
               requestedWeek: startWeek,
-              // Exclusive end of the eight bookable weeks (current..+7).
-              horizonEndWeek: currentWeek + 8,
+              // Exclusive end of the nine bookable weeks (current..+8).
+              horizonEndWeek: currentWeek + CONTRACTOR_QUOTE_WEEKS,
+              ...(service === 'plant' || service === 'drill'
+                ? {
+                    minSoilTempC: horizonWindowGate.minSoilTempC,
+                    finalPlantingRunDay: horizonWindowGate.finalPlantingRunDay,
+                  }
+                : {}),
               nextAvailableWeek:
                 hintOffset < 0 ? null : currentWeek + hintOffset,
-              reason: 'booking window exceeds the eight-week horizon',
+              reason: 'booking window exceeds the nine-week booking horizon',
             },
           };
         }
@@ -592,9 +905,41 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         // occupies, not only the first: the scheduled row spreads its
         // crew-days across the whole window.
         const endWeek = Math.floor((endDay - 1) / 7);
+        // The whole window must stay inside the same horizon the start week
+        // is bounded by; otherwise a startDay in range silently books crew-days
+        // weeks beyond the published quote surface.
+        const endAbsoluteWeek = bookingYearIndex * 52 + endWeek;
+        if (
+          endAbsoluteWeek >
+          currentAbsoluteWeek + (CONTRACTOR_QUOTE_WEEKS - 1)
+        ) {
+          return {
+            state: withContractorRefusalNotice(
+              state,
+              'CONTRACTOR_UNAVAILABLE',
+              `Contractor ${service} window ends in week ${endWeek}, beyond the nine-week booking horizon; inspect get_contractor_market.`,
+            ),
+            code: 'CONTRACTOR_UNAVAILABLE',
+            data: {
+              service,
+              weekIndex: endWeek,
+              requestedWeek: startWeek,
+              endWeek,
+              // Exclusive end of the nine bookable weeks (current..+8).
+              horizonEndWeek: currentWeek + CONTRACTOR_QUOTE_WEEKS,
+              reason:
+                'booking window end exceeds the nine-week booking horizon',
+            },
+          };
+        }
         const weekCount = endWeek - startWeek + 1;
         const perWeekCrewDays = Math.floor(crewDays / weekCount);
         const remainderCrewDays = crewDays % weekCount;
+        // The start week must absorb only its own share of a multi-week window;
+        // booking with the whole window total here would refuse a window the
+        // per-week loop above already proved fits.
+        const startWeekCrewDays =
+          perWeekCrewDays + (remainderCrewDays > 0 ? 1 : 0);
         for (let offset = 0; offset < weekCount; offset += 1) {
           const week = startWeek + offset;
           const neededCrewDays =
@@ -611,11 +956,12 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             contractorContext(state, service, week, bookingYearIndex),
           );
           if (weekAvailable < neededCrewDays) {
+            const singleWeek = weekCount === 1;
             return {
               state: withContractorRefusalNotice(
                 state,
                 'CONTRACTOR_UNAVAILABLE',
-                `Contractor ${service} week ${week} has ${weekAvailable} crew-day(s) free but the window needs ${neededCrewDays}; inspect get_contractor_market.`,
+                `Contractor ${service} week ${week} has ${weekAvailable} crew-day(s) free but the ${singleWeek ? 'booking' : 'window'} needs ${neededCrewDays}; inspect get_contractor_market.`,
               ),
               code: 'CONTRACTOR_UNAVAILABLE',
               data: {
@@ -624,17 +970,34 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
                 requestedWeek: startWeek,
                 neededCrewDays,
                 availableCrewDays: weekAvailable,
-                reason:
-                  'multi-week booking window exceeds capacity in a later week',
+                reason: singleWeek
+                  ? `Contractor ${service} week ${week} has ${weekAvailable} crew-day(s) free but the booking needs ${neededCrewDays}`
+                  : 'multi-week booking window exceeds capacity in a later week',
               },
             };
           }
+        }
+        if (
+          service !== 'tiling' &&
+          rateRaw !== undefined &&
+          (typeof rateRaw !== 'number' ||
+            !Number.isSafeInteger(rateRaw) ||
+            rateRaw < 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'rateCentsPerAcre',
+              reason: 'offered rate must be a whole cent at or above the quote',
+            },
+          };
         }
         const future = bookContractor({
           seed,
           service: service as ContractorService,
           weekIndex: startWeek,
-          crewDays,
+          crewDays: Math.max(1, startWeekCrewDays),
           ...(offeredRateCents === undefined ? {} : { offeredRateCents }),
           yearIndex: bookingYearIndex,
           bookedCrewDaysForWeek: (week) =>
@@ -652,14 +1015,37 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             data: {
               service,
               weekIndex: startWeek,
+              remainingCapacityPct: future.remainingCapacityPct,
               nextAvailableWeek: nextAvailableWeekForService(
                 state,
                 seed,
                 service,
                 startWeek,
-                crewDays,
+                Math.max(1, startWeekCrewDays),
                 bookingYearIndex,
+                service === 'plant' || service === 'drill'
+                  ? plantingSoilTempPredicate(state, {
+                      fieldId,
+                      ...(stringArgAny(input, 'cropId', 'crop_id').length > 0
+                        ? { cropId: stringArgAny(input, 'cropId', 'crop_id') }
+                        : {}),
+                      seed,
+                      ...(context?.catalog?.climate === undefined
+                        ? {}
+                        : { climateCatalog: context.catalog.climate }),
+                    })
+                  : undefined,
               ),
+              ...(service === 'plant' || service === 'drill'
+                ? {
+                    minSoilTempC: plantingWindowGateForCrop(
+                      stringArgAny(input, 'cropId', 'crop_id') || undefined,
+                    ).minSoilTempC,
+                    finalPlantingRunDay: plantingWindowGateForCrop(
+                      stringArgAny(input, 'cropId', 'crop_id') || undefined,
+                    ).finalPlantingRunDay,
+                  }
+                : {}),
             },
           };
         }
@@ -667,8 +1053,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           service === 'tiling'
             ? tilingRatePerAcre(state, seed, startWeek, bookingYearIndex)
             : future.booking.rateCents;
-        const offeredRate =
-          service === 'tiling' || rateRaw === undefined ? undefined : rateRaw;
+        // Every service, including tiling, enforces a whole-cent offer at or
+        // above the state-derived quote and echoes an over-market offer.
+        const offeredRate = rateRaw === undefined ? undefined : rateRaw;
         if (
           offeredRate !== undefined &&
           (typeof offeredRate !== 'number' ||
@@ -696,7 +1083,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
                   'over-market offer ignored; charged the published quote',
               }
             : undefined;
-        const lockedCostCents = Math.round(ratePerAcre * acres);
+        const lockedCostCents = contractorHireCents(acres, ratePerAcre);
         const dueYearIndex = bookingYearIndex;
         // Bookings are year- and field-scoped: a pruned or settled row from a
         // previous season (or another field) must never be re-minted by the
@@ -730,7 +1117,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           startWeek,
           bookingYearIndex,
         );
-        const recordedOnly = RECORDED_ONLY_CONTRACTOR_SERVICES.has(service);
+        const recordedOnly = recordedOnlyService;
         // Written crop/seed intent is optional at hire time; when supplied it
         // is persisted verbatim so the enabling plant can be checked against
         // the same terms the agent booked. Owner: machinery tool registry.
@@ -743,6 +1130,33 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             : undefined;
         const specSeedUnit = stringArgAny(input, 'seedUnit', 'seed_unit');
         const specSeedLotId = stringArgAny(input, 'seedLotId', 'seed_lot_id');
+        const specCombine =
+          service === 'combine_harvest'
+            ? combineSettingsFromInput(input)
+            : undefined;
+        if (
+          specCombine !== undefined &&
+          !combineSettingsInBounds(specCombine)
+        ) {
+          return {
+            state,
+            code: 'COMBINE_SETTINGS_OUT_OF_BOUNDS',
+            data: {
+              fieldId,
+              bounds: {
+                cylinderConcaveMm: [0, 30],
+                fanRpm: [400, 1500],
+                groundSpeedKph: [2, 12],
+              },
+            },
+          };
+        }
+        const specTrafficOverride =
+          input['trafficOverride'] === true ? true : undefined;
+        const specFrostOverride =
+          input['frostOverride'] === true || input['frost_override'] === true
+            ? true
+            : undefined;
         const bookingItem = {
           id: bookingId,
           dueDay: startDay,
@@ -774,13 +1188,55 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               : { seedUnits: specSeedUnits }),
             ...(specSeedUnit.length === 0 ? {} : { seedUnit: specSeedUnit }),
             ...(specSeedLotId.length === 0 ? {} : { seedLotId: specSeedLotId }),
+            ...(specCombine === undefined || specCombine.headerId.length === 0
+              ? {}
+              : { headerId: specCombine.headerId }),
+            ...(specCombine?.cylinderConcaveMm === undefined
+              ? {}
+              : { cylinderConcaveMm: specCombine.cylinderConcaveMm }),
+            ...(specCombine?.fanRpm === undefined
+              ? {}
+              : { fanRpm: specCombine.fanRpm }),
+            ...(specCombine?.groundSpeedKph === undefined
+              ? {}
+              : { groundSpeedKph: specCombine.groundSpeedKph }),
+            ...(specCombine?.rotorSpeedRpm === undefined
+              ? {}
+              : { rotorSpeedRpm: specCombine.rotorSpeedRpm }),
+            ...(specCombine?.sieveOpeningMm === undefined
+              ? {}
+              : { sieveOpeningMm: specCombine.sieveOpeningMm }),
+            ...(specTrafficOverride === undefined
+              ? {}
+              : { trafficOverride: specTrafficOverride }),
+            ...(specFrostOverride === undefined
+              ? {}
+              : { frostOverride: specFrostOverride }),
+            ...(service === 'till' &&
+            tillSettings !== undefined &&
+            tillSettings.ok
+              ? { depthCm: tillSettings.depthCm, passes: tillSettings.passes }
+              : {}),
+            ...(service === 'baling'
+              ? {
+                  storageId:
+                    stringArgAny(input, 'storageId', 'storage_id') || 'barn',
+                }
+              : {}),
           },
         } as const;
+        const nextState: FarmState = {
+          ...state,
+          scheduled: [...state.scheduled, bookingItem],
+        };
+        const postBookingContext = contractorContext(
+          nextState,
+          service,
+          startWeek,
+          bookingYearIndex,
+        );
         return {
-          state: {
-            ...state,
-            scheduled: [...state.scheduled, bookingItem],
-          },
+          state: nextState,
           code: 'OK',
           data: {
             booked: true,
@@ -788,6 +1244,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             service,
             fieldId,
             acres,
+            ...(acresOverridden ? { acresRequested: requestedAcres } : {}),
             ...(ignoredArgs === undefined ? {} : { ignoredArgs }),
             ...(boundaryId.length === 0 ? {} : { boundaryId }),
             ...(grade.length === 0 ? {} : { grade }),
@@ -806,9 +1263,16 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             ratePerAcre,
             lockedCostCents,
             weekIndex: startWeek,
+            ...(service === 'baling'
+              ? balingCuringDisclosure(state, fieldId, seed)
+              : {}),
             remainingCapacityPct: contractorAdjustedRemainingPct(
               startQuote,
-              contractorContext(state, service, startWeek),
+              postBookingContext,
+            ),
+            availableCrewDaysAfter: contractorAvailableCrewDays(
+              startQuote,
+              postBookingContext,
             ),
             cancellationPct: CONTRACTOR_CANCELLATION_PCT,
             cancellationPenaltyCents:
@@ -817,15 +1281,15 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         };
       }
       const weekIndex = Math.floor((state.clock.day - 1) / 7);
-      if (service === 'combine_harvest') {
-        const windowBlock = workWindowBlock(
+      if (service === 'baling') {
+        const curingBlock = balingCuringBlock(
           state,
           fieldId,
-          'harvest',
-          input['trafficOverride'] === true,
+          seed,
+          state.clock.yearIndex * 365 + state.clock.day,
         );
-        if (windowBlock !== null) {
-          return { state, code: windowBlock.code, data: windowBlock.data };
+        if (curingBlock !== undefined) {
+          return { state, code: curingBlock.code, data: curingBlock.data };
         }
       }
       const crewDays = Math.max(1, Math.ceil(acres / 10));
@@ -850,6 +1314,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           data: {
             service,
             weekIndex,
+            remainingCapacityPct: booking.remainingCapacityPct,
             nextAvailableWeek: nextAvailableWeekForService(
               state,
               seed,
@@ -890,7 +1355,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         offeredImmediateRate !== ratePerAcre
           ? { rateCentsPerAcre: offeredImmediateRate }
           : undefined;
-      const costCents = Math.round(ratePerAcre * acres);
+      const costCents = contractorHireCents(acres, ratePerAcre);
       if (state.finance.cashCents < costCents) {
         return {
           state,
@@ -906,7 +1371,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         combine_harvest: 'harvest',
         spraying: 'spray',
         hauling: 'haul',
-        tiling: 'till',
+        // Tiling installs subsurface tile; it is not a tillage pass, so the
+        // recorded hire is a custom_hire order with a tile_install effect.
+        tiling: 'custom_hire',
         baling: 'bale_straw',
         trucking: 'haul',
         till: 'till',
@@ -915,6 +1382,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       };
       const operation = opMap[service] ?? 'haul';
       const contractorHaul = service === 'hauling' || service === 'trucking';
+      // Recorded-only hauling/trucking never moves grain, so a grain lot is
+      // optional intent, not a requirement. When supplied it is echoed for
+      // context and never mutates inventory or elevator tickets.
       const haulLotId = contractorHaul
         ? stringArgAny(input, 'lotId', 'lot_id')
         : '';
@@ -931,23 +1401,12 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         haulLotId.length === 0
           ? undefined
           : state.inventory.find((lot) => lot.id === haulLotId);
-      if (contractorHaul && haulLotId.length === 0) {
-        return {
-          state,
-          code: 'ENABLING_TOOL_REQUIRED',
-          data: {
-            service,
-            enablingTool: 'schedule_delivery',
-            reason:
-              'contractor hauling needs a booked grain lot (lotId) and bushels to move',
-          },
-        };
-      }
-      if (contractorHaul && haulLot === undefined) {
+      if (contractorHaul && haulLotId.length > 0 && haulLot === undefined) {
         return { state, code: 'UNKNOWN_LOT', data: { lotId: haulLotId } };
       }
       if (
         contractorHaul &&
+        haulLotId.length > 0 &&
         (haulBushels <= 0 || (haulLot?.quantity ?? 0) < haulBushels - 1e-9)
       ) {
         return {
@@ -1023,6 +1482,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
       let syntheticSequence: number | undefined;
       let tileInstalled = false;
       let tileRelief = 0;
+      let contractorBaleLotId: string | undefined;
       if (
         operation === 'harvest' &&
         field.cropStand !== undefined &&
@@ -1113,13 +1573,18 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           // too: trafficability, the catalog dated window, frost risk and hand
           // labour. Same helper, same refusal codes as the owner-operated path.
           const cropRow = crops.crops.find((row) => row.id === cropId);
-          const gate = harvestGateOutcome({
+          const gate = harvestPathGateOutcome({
             state,
             field,
             cropId,
             ...(cropRow === undefined ? {} : { crop: cropRow }),
-            ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
-            args: input,
+            ...(typeof context?.seed === 'string'
+              ? { seed: context.seed }
+              : {}),
+            trafficOverride: input['trafficOverride'] === true,
+            frostOverride:
+              input['frostOverride'] === true ||
+              input['frost_override'] === true,
             seasonExtensionDays: protectedSeasonExtensionDays(field),
           });
           if (gate.kind === 'blocked') {
@@ -1143,6 +1608,28 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               },
             };
           }
+          if (cropRow !== undefined) {
+            const binBlock = harvestBinCapacityBlock({
+              state: next,
+              field,
+              crop: cropRow,
+            });
+            if (binBlock !== null) {
+              return {
+                state,
+                code: 'BIN_FULL',
+                data: {
+                  fieldId,
+                  cropId,
+                  expectedLotBushels: Math.ceil(binBlock.expectedLotBushels),
+                  availableBinBushels: binBlock.availableBinBushels,
+                  enablingTool: 'sell_spot',
+                  alsoConsider: 'build_structure',
+                  message: `Harvest on ${field.id} needs ${Math.ceil(binBlock.expectedLotBushels)} bu but no bin capacity remains; use sell_spot to free space or build_structure to add a bin; no charge posted`,
+                },
+              };
+            }
+          }
           const effectData: WorkOrderEffectData = {
             kind: 'harvest_crop',
             cropId,
@@ -1154,7 +1641,10 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             ...(rotorSpeedRpm === undefined ? {} : { rotorSpeedRpm }),
             ...(sieveOpeningMm === undefined ? {} : { sieveOpeningMm }),
             ...(gate.frost.gated
-              ? { frostOverride: true, frostQualityRisk: gate.frost.qualityRisk }
+              ? {
+                  frostOverride: true,
+                  frostQualityRisk: gate.frost.qualityRisk,
+                }
               : {}),
           };
           const harvestAllocation = allocateWorkOrderId(
@@ -1195,6 +1685,22 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           effectNote = 'harvested';
         }
       } else if (operation === 'spray') {
+        // Immediate contractor spraying must clear the same gates as the
+        // booked spray_field path (F1): field work-window, threshold scouting,
+        // duplicate-pass and the strict drift hold, before any chemical moves.
+        const sprayWindowBlock = workWindowBlock(
+          state,
+          fieldId,
+          'spray',
+          input['trafficOverride'] === true,
+        );
+        if (sprayWindowBlock !== null) {
+          return {
+            state,
+            code: sprayWindowBlock.code,
+            data: sprayWindowBlock.data,
+          };
+        }
         // Contractor spray is a real crop-protection pass, not a booking
         // stub: it needs a product and a positive application rate so the
         // shared spray settlement can consume inventory and write field
@@ -1246,6 +1752,98 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             },
           };
         }
+        const immediateThreshold = sprayThresholdBlock(
+          state,
+          fieldId,
+          productId,
+        );
+        if (immediateThreshold !== null) {
+          return {
+            state,
+            code: immediateThreshold.code,
+            data: immediateThreshold.data,
+          };
+        }
+        if (
+          duplicateSprayForField(
+            state.workOrders,
+            fieldId,
+            productId,
+            state.clock.yearIndex * 365 + state.clock.day,
+          )
+        ) {
+          return {
+            state,
+            code: 'DUPLICATE_SPRAY',
+            data: {
+              fieldId,
+              productId,
+              enablingTool: 'spray_field',
+              reason:
+                'an identical pass on this field is already live or completed inside the duplicate window',
+            },
+          };
+        }
+        const immediatePolicyRaw =
+          input['labelPolicy'] ?? input['label_policy'];
+        const immediateLabelPolicy =
+          immediatePolicyRaw === 'strict' || immediatePolicyRaw === 'standard'
+            ? immediatePolicyRaw
+            : undefined;
+        const immediateStrict =
+          strictLabelPolicy(
+            state,
+            immediateLabelPolicy === undefined
+              ? undefined
+              : { labelPolicy: immediateLabelPolicy },
+          ) ||
+          input['strict'] === true ||
+          input['strictLabelMode'] === true ||
+          input['strict_label_mode'] === true;
+        const immediateSeed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const immediateWeather = sprayDecisionWeather(
+          field,
+          immediateSeed,
+          state.clock.day,
+          {
+            ...(state.climate === undefined ? {} : { climate: state.climate }),
+            yearIndex: state.clock.yearIndex,
+          },
+        );
+        const immediateDrift = sprayDriftDecision({
+          risk: driftComplaintRisk(
+            state,
+            {
+              windMs: immediateWeather.windMs,
+              windDirectionDeg: immediateWeather.windDirectionDeg,
+            },
+            representativeFieldStand(field)?.cropId,
+            0,
+            publishedFieldWeatherForField(field).locationM,
+          ),
+        });
+        if (!immediateDrift.proceed && immediateStrict) {
+          return {
+            state,
+            code: 'LABEL_VIOLATION',
+            data: {
+              fieldId,
+              code: immediateDrift.code,
+              blocks: [
+                {
+                  zoneId: fieldId,
+                  reason: 'DRIFT_OFF_TARGET',
+                  detail: immediateDrift.detail,
+                },
+              ],
+              driftRisk: immediateDrift.risk,
+              tolerance: immediateDrift.tolerance,
+              enablingTool: 'get_drift_risk',
+              enablingTools: ['get_drift_risk', 'get_crop_protection_label'],
+            },
+          };
+        }
         const requestedL = rateRaw * acres;
         const matchingLots = state.inventory.filter(
           (lot) => lot.productId === productId && lot.unit === 'L',
@@ -1274,8 +1872,9 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
             },
           };
         }
+        const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
         const expiredLot = matchingLots.find((lot) =>
-          lot.id.toUpperCase().includes('EXPIRED'),
+          cropProtectionLotExpired(lot, nowOrdinal),
         );
         const expiredStockOverride =
           input['expiredStockOverride'] === true ||
@@ -1294,11 +1893,14 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         const spraySeed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         // Contractor-applied spray still needs a real, persisted certified
-        // applicator. A caller cannot attest one; an empty id fails closed for
-        // restricted-use products through the shared label checker.
+        // applicator who is also qualified to run the operation. A caller
+        // cannot attest one; an empty id fails closed for restricted-use
+        // products through the shared label checker.
         const certifiedContractorOperator =
-          state.labour?.workers.find((worker) =>
-            applicatorCertifiedFor(state, worker.id),
+          state.labour?.workers.find(
+            (worker) =>
+              applicatorCertifiedFor(state, worker.id) &&
+              operatorQualifiedForOperation(state, worker.id, 'spray'),
           )?.id ?? '';
         const legal = sprayLegalContextWithBuffer(
           input,
@@ -1306,6 +1908,10 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           field,
           productId,
         );
+        const setbackRefusal = waterSetbackSprayRefusal(state, field);
+        if (setbackRefusal !== null) {
+          return { state, ...setbackRefusal };
+        }
         const standardBlocks = checkStandardSprayBlocks({
           state,
           field,
@@ -1345,6 +1951,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           rateLPerAcre: rateRaw,
           seed: spraySeed,
           operatorId: certifiedContractorOperator,
+          legal,
         }).state;
         const sprayAllocation = allocateWorkOrderId(
           state.workOrders,
@@ -1384,8 +1991,59 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           typeof context?.seed === 'string' ? context.seed : undefined,
         );
         effectNote = 'spray_applied';
+      } else if (service === 'baling') {
+        // Baling settles the live windrow through the forage authority: a
+        // contractor bale costs its locked crew rate and mints the same
+        // provenance lot + hay inventory row an owned baler would.
+        if (balingWindrow === undefined) {
+          return {
+            state,
+            code: 'PREREQUISITE',
+            data: {
+              fieldId,
+              service,
+              enablingTool: 'manage_forage',
+              reason: 'no live windrow to bale; mow the forage first',
+            },
+          };
+        }
+        const storageIdRaw =
+          stringArgAny(input, 'storageId', 'storage_id') || 'barn';
+        if (!isForageStorageId(storageIdRaw)) {
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: { fieldId, storageId: storageIdRaw },
+          };
+        }
+        const baled = baleForage(
+          next,
+          fieldId,
+          acres,
+          storageIdRaw,
+          next.clock,
+          seed,
+          1,
+        );
+        if (!baled.ok) {
+          return {
+            state,
+            code: baled.code,
+            data: {
+              fieldId,
+              service,
+              enablingTool: 'manage_forage',
+              ...(baled.data === undefined ? {} : baled.data),
+            },
+          };
+        }
+        next = baled.state;
+        contractorBaleLotId = baled.data.id;
+        effectNote = 'baled';
       } else if (service === 'tiling') {
-        const installed = contractorTileInstallEffect(next, field.id, acres);
+        const installed = contractorTileInstallEffect(next, field.id, acres, {
+          paidRateCentsPerAcre: ratePerAcre,
+        });
         if (installed === null) {
           return {
             state,
@@ -1401,6 +2059,23 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
         // Real tillage effect through the existing till work path (no
         // second contractor model): residue, compaction relief, plough
         // flag and failed-stand clearing ride applyFieldOperationCompletion.
+        // The same outdoor work-window gate the farm's own till order uses
+        // applies here, so a paid pass cannot run in smoke or lightning.
+        const tillWindowBlock = workWindowBlock(
+          state,
+          fieldId,
+          'till',
+          input['trafficOverride'] === true,
+        );
+        if (tillWindowBlock !== null) {
+          return {
+            state,
+            code: tillWindowBlock.code,
+            data: tillWindowBlock.data,
+          };
+        }
+        // The till_soil effect data is what stamps the prepared-seedbed
+        // seam (`seedbedPrepared`/`seedbedQuality`) that planting consumes.
         const tillAllocation = allocateWorkOrderId(
           state.workOrders,
           state.workOrderIdSequence,
@@ -1426,6 +2101,14 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           pausedReason: null,
           pausedDay: null,
           pausedYearIndex: null,
+          effectData: {
+            kind: 'till_soil' as const,
+            depthCm: tillSettings?.ok ? tillSettings.depthCm : 10,
+            passes: tillSettings?.ok ? tillSettings.passes : 1,
+            ...(input['trafficOverride'] === true
+              ? { trafficOverride: true as const }
+              : {}),
+          },
         };
         next = applyFieldOperationCompletion(next, syntheticTill, next.clock);
         effectNote = 'tilled';
@@ -1479,33 +2162,46 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               },
             }
           : {}),
-      };
-      const consumedCrewKey = `hire_contractor_crew:${state.clock.yearIndex}:${weekIndex}:${service}`;
-      const hiredState = adjustReputation(
-          {
-            ...next,
-            workOrderIdSequence:
-              syntheticSequence ?? workOrderAllocation.sequence,
-            programsState: {
-              applications: next.programsState?.applications ?? [],
-              funds: {
-                ...(next.programsState?.funds ?? {}),
-                [consumedCrewKey]:
-                  (next.programsState?.funds?.[consumedCrewKey] ?? 0) +
-                  crewDays,
+        // A tiling hire records a tile-specific effect marker instead of a
+        // bare custom_hire/till order, so agronomy consumers cannot mistake
+        // it for a tillage pass.
+        ...(service === 'tiling' && tileInstalled
+          ? {
+              effectData: {
+                kind: 'tile_install' as const,
+                ratePerAcreCents: ratePerAcre,
               },
-            },
-            finance: {
-              ...next.finance,
-              cashCents: accountBalanceCents(chargedLedger, 'cash'),
-            },
-            ledger: chargedLedger,
-            workOrders: [...next.workOrders, contractorOrder],
+            }
+          : {}),
+      };
+      const hiredState = adjustReputation(
+        {
+          ...next,
+          workOrderIdSequence:
+            syntheticSequence ?? workOrderAllocation.sequence,
+          programsState: {
+            applications: next.programsState?.applications ?? [],
+            funds: accumulateContractorCrewMarker(
+              next.programsState?.funds ?? {},
+              {
+                yearIndex: state.clock.yearIndex,
+                weekIndex,
+                service,
+                crewDays,
+              },
+            ),
           },
-          COUNTERPARTY.contractor,
-          2,
-          'contractor job honoured',
-        );
+          finance: {
+            ...next.finance,
+            cashCents: accountBalanceCents(chargedLedger, 'cash'),
+          },
+          ledger: chargedLedger,
+          workOrders: [...next.workOrders, contractorOrder],
+        },
+        COUNTERPARTY.contractor,
+        2,
+        'contractor job honoured',
+      );
       return {
         state: hiredState,
         code: 'OK',
@@ -1513,6 +2209,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
           service,
           fieldId: field.id,
           acres,
+          ...(acresOverridden ? { acresRequested: requestedAcres } : {}),
           costCents,
           ratePerAcre,
           weekIndex,
@@ -1531,7 +2228,7 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
                   contractorServiceEnablingTool(service) ?? 'haul_load',
               }
             : {}),
-          ...(contractorHaul
+          ...(contractorHaul && haulLotId.length > 0
             ? {
                 recordedLotId: haulLotId,
                 recordedBushels: haulBushels,
@@ -1541,12 +2238,18 @@ export const hireContractorToolEntry: OrderedToolDefinition = {
               }
             : {}),
           effect: effectNote,
+          ...(contractorBaleLotId === undefined
+            ? {}
+            : { baleLotId: contractorBaleLotId }),
           ...(tileInstalled
             ? { tileInstalled: true, tileWaterloggingRelief: tileRelief }
             : {}),
           fuelCents: 0,
           wearHours: 0,
           machineId: null,
+          ...(service === 'baling'
+            ? balingCuringDisclosure(state, fieldId, seed)
+            : {}),
           booking: {
             crewDays,
             quotedRateCents: booking.booking.quotedRateCents,

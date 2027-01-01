@@ -155,3 +155,60 @@ Failing tests and their causes:
   was not captured.
 - The report folder did not contain a `prior/` or `probes/` directory in this
   pass, so no prior/probe files were touched.
+
+---
+
+## Post-fix verification (2026-12-30)
+
+All findings from the 2026-12-28 audit were re-checked against the current
+tree and are now implemented. The audit's original commands are kept above for
+history; the post-fix results below replace them as the current state.
+
+### Regression suite added
+
+`tests/unit/engine/extreme-events-crisis-readiness.test.ts` — 8 tests:
+
+- F-01 `createRun` arms a disaster campaign once and debits the retainer
+  (state, ledger cash and single retainer posting).
+- F-02 day-360 claim schedules `dueDay: 40`, `dueYearIndex: 1`; direct
+  `evaluateDisasterAid` returns 405.
+- F-03 `cropThermalQuality` keeps frost out of the thermal channel and does
+  not double-price flowering heat; an agronomy tick on seed `frost-probe` day
+  116 keeps a flowering corn stand's thermal quality above 0.9.
+- F-04 all escalated barn-fire actions are charged 1.5× and the status stays
+  escalated until contained.
+- F-05 a high/active monitored response persists `responseScore = 0.6` and the
+  conduct profile publishes `eventResponseScorePct = 60`.
+- F-06 `eventLossCents` is bounded at the 2× compound ceiling.
+- F-10 a blizzard with annual probability 1 rolls only when its id is in the
+  enabled extreme pack.
+- F-11 a repeated same-day/same-kind `openIncident` returns the same record and
+  one response resolves it.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/extreme-events-crisis-readiness.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/emergency-response.test.ts tests/unit/engine/event-cycle-integration.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/a3-seed-rates.test.ts -t "disaster campaigns arm through run config"` | 1 pass, 0 fail |
+| `bun test tests/disaster-aid-cap.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/flowering-heat-kill.test.ts --timeout 60000` | 27 pass, 0 fail |
+| `bun test tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts -t "severe_drought"` | 1 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/agronomy.ts tests/unit/engine/extreme-events-crisis-readiness.test.ts` | clean (1 pre-existing unused-variable warning) |
+
+### Remaining environment-limited / unrelated items
+
+- The full fixed-seed 365-day survival/NAV season was not rerun (roughly
+  50 minutes of engine time in the audit budget). Events-only and the
+  incident/aid/scoring paths are verified directly by the commands above.
+- No live model provider was used (no operator authorization).
+- Out-of-scope sibling failures currently present in the shared tree (not
+  caused by this report's fixes, and left untouched):
+  - `a3-seed-rates.test.ts` full-file: "no shipped event is dormant without an
+    arming path" (`silo_heating` has `annual_probability: 0`).
+  - `work-windows.test.ts`: "plant_field and fertilise_field refuse a closed
+    outdoor window" (top-level code is now `PRECONDITION_FAILED` with
+    `data.code = WORK_WINDOW_CLOSED`).
+  - `drought-pasture-failure-livestock-farmer.test.ts`: "field pasture stops
+    growing outside the Mar–Oct season" (500 vs >500).

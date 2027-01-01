@@ -16,7 +16,7 @@
     "daily_nectar_flow_kg": 0.12,
     "daily_mite_growth": 0.001,
     "daily_mortality_rate": 0.0005,
-    "winter_feed_target_kg": 15,
+    "winter_feed_target_kg": 27.22,
     "mite_treatment_days": 42,
     "mite_post_treatment_withdrawal_days": 14,
     "mite_immediate_efficacy": 0.83,

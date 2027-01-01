@@ -60,3 +60,40 @@ The failure-counter check sits at `invokeToolCore` before schema validation, but
 - **Night entry via `end_phase`:** evening close cascades through Night to the next morning and may enter Reflection; ordinary `invokeTool` sessions rarely sit at Night, so Night gates require a forced/resumed night session (as used in the probe).
 - **Year-rollover probe method:** physics systems were removed after session creation to fit the 1,460-tick rollover into the host budget. Snapshot/clock/commit plumbing is fully exercised; full-system ticking is covered by the heavy-phase probes and the repository's test suite.
 - **Phase-cadence snapshot storage growth (informational):** the full-system 1,460-tick probe exited with `SQLITE_FULL` because `openRunStore` defaults to `snapshotMode: 'phase'` and full 1 m grid snapshots for every phase filled the 10 GiB `/tmp` tmpfs in ~27 minutes. Season attempts pass `snapshotMode: 'nightly'` (`src/farmbench/season/attempt.ts:505`), so production runs are protected; direct `openRunStore` callers that do full-year runs should pass `snapshotMode: 'nightly'` or a retention policy explicitly.
+
+## Implementation status (2026-12-30)
+
+All seven findings are implemented against the current tree and verified with focused tests and fixed-seed probes. No finding remains blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-1 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher.ts`: `invokeBatch`, `batchRollbackEnvelopes`, `BatchRollbackDiagnostic`, `ToolSession.lastBatchRollback`; uses `snapshotSessionMutable` / `restoreSessionMutable` | `tests/unit/runner/invoke-batch-independence.test.ts` (8/8 pass); `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`a rejected batch restores state and reports rolledBack`); `probe-fast.after.seed1.out` (mixed batch → `BATCH_ROLLED_BACK`, state hash unchanged) |
+| F-2 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher.ts`: `isDryRunPreview`, `nightDryRunPreview` exempted from the phase-declaration and interactive-night gates; `availableToolsForSession` night branch advertises dry-run-capable tools | `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`dry_run previews remain callable at night...`); `tests/unit/agent-readiness-wave-h.test.ts` (`unsupported dry_run is rejected and night previews stay callable`); `probe-targeted.after.seed1.out` (`record_spill dry_run` → `OK`) |
+| F-3 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher.ts`: `strikeFailureKey`, `strikeLockEnvelope`, `recordStrikeOutcome` now wrap `invokeToolCore` so every rejection (guard/validation/handler) increments the canonical failure count | `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`identical schema-invalid calls reach the third-strike lock`); telemetry reports `failureCount: 3` and `LIMIT_REACHED` |
+| F-4 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts`: `availableToolsForSession` night branch filters to callable tools; `chargeSessionRound` returns early when `maxRoundsForPhase(phase) === 0` | `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`night advertises only callable tools and charges no phantom rounds`); `probe-targeted.after.seed1.out` night `roundsUsed: 0` |
+| F-5 | Low | Implemented and verified | `src/farmbench/runner/session-commit.ts`: `flushSessionTranscript`; `src/farmbench/runner/dispatcher.ts`: `SessionPersistence.store` includes `appendTranscriptEntries` and re-exports `flushSessionTranscript`; `src/farmbench/season/attempt.ts`: flush on success and failure teardown | `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`flushSessionTranscript commits the final entry after the last phase`) |
+| F-6 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts`: `invokeBatch` applies `withCurrentRoundMetadata` / `envelopeAfterBudgetClosure` to replayed entries | `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`replayed batch entries carry the same round metadata as the fresh call`) |
+| F-7 | Low | Implemented and verified | `lat.md/tool-domains.md` (Result codes): canonicalization at the dispatcher envelope boundary with `data.rawCode` preserving the legacy value | documentation matches live behavior; `probe-targeted.after.seed1.out` shows `NOT_FOUND` with `rawCode: "UNKNOWN_TOOL"` |
+
+### Additional correctness fix discovered during probe re-run
+
+- `end_phase` with the documented arguments was rejected by the generated closed schema: `{ wake_in_days: 3, interrupt: "none" }` failed with `VALIDATION_ERROR` (`/interrupt` "must be boolean") and `{ reflect: true }` failed with `/reflect` "must be string". `interrupt` lived in the generic `EXTRA_BOOLEAN_TOOL_ARGS` heuristic and `reflect` fell through to the untyped default string schema. Fixed in `src/farmbench/tools/input-schema-fallbacks.ts`: typed `reflect` as boolean, `interrupt` as `{ type: 'string', enum: ['critical', 'none'] }`, typed `wake_in_days`/`wakeInDays` as `{ type: 'integer', minimum: 1, maximum: 30 }` in `TYPED_TOOL_ARGS`, and removed `interrupt` from the boolean heuristic set. Covered by `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` (`end_phase accepts the documented wake_in_days and interrupt sleep arguments`) and `tests/unit/agent-readiness-wave-h.test.ts` (`read-only status tools are available in reflection`).
+
+### Intentional behavior changes
+
+- Batches are now transactional: any rejected call restores the pre-batch session snapshot and every accepted call is reported as `BATCH_ROLLED_BACK` with `rolledBack`, `failedIndex`, `preStateHash` and `postStateHash`. An isolated failed certification exam remains the one committed-failure exception.
+- Dry-run previews (`dry_run: true` on a tool whose domain supports it) are now callable at Night even when the tool's phase declaration is M/A/E, and Night advertises them.
+- Every rejected call (including schema/validation and pre-handler guard rejections) counts toward the three-strike lock.
+- Night calls no longer increment `roundsUsed` (Night has zero rounds).
+- `lat.md/tool-domains.md` already documents envelope-boundary canonicalization; `lat.md/tools.md`, `lat.md/simulation.md` and `lat.md/runner-internals.md` were updated to document rejection-inclusive strikes, the Night dry-run exemption, the Night tool surface/round accounting, cached-batch round metadata, and `flushSessionTranscript`. `lat check` was run; it reports 260 tree-wide findings from unrelated concurrent edits, none referencing these three files.
+
+### Verification summary
+
+- `bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` → 7 pass, 0 fail.
+- `bun test tests/unit/runner/invoke-batch-independence.test.ts` → 8 pass, 0 fail.
+- `bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-targeted.seed1.ts` → exit 0 (night dry-run `OK`, sleep `OK`, 13 snapshots).
+- `bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-dry-run.seed1.ts` → exit 0.
+- `PROBE_SKIP_YEAR=1 bun prompt_results/testing-readiness/dispatcher-phase-stress-farmer/probes/probe-dispatcher-stress.seed1.ts` → exit 0.
+- `bunx biome check <touched files>` → 0 errors (2 pre-existing warnings).
+
+`docs/reference/tools/clock.json` is a generated reference artifact that still records `interrupt: boolean` and `reflect: string`; it was not regenerated (reference regeneration is out of scope), so schema-comparison tooling may report that artifact as stale until the next generation pass.

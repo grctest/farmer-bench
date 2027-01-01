@@ -39,5 +39,27 @@ differs (`249` vs `211`), confirming seed sensitivity without changing the verdi
 
 ## Not verified
 
-- The full 365-day season loop (F8). The daily mechanics are proven; the season-level
-  cash/NAV/standing trajectory was not run due to the probe time cap.
+- The full 365-day season loop (F8) was attempted and exceeds the environment's probe
+  budget (365 days × ~0.15 s plus periodic ~15 s days > 300 s); the task instructions
+  also forbid 365-day sweeps. A 30-day short-form season probe
+  (`probes/probe-florist-season.seed1.ts 1 30`) completed and is recorded below.
+
+## Post-implementation verification (2026-12-31)
+
+Commands run and results:
+
+| Command | Result |
+|---|---|
+| `bun run prompt_results/agent-sales-readiness-v2/59-florist-direct-bunch-farmer/probes/probe-florist-direct.seed1.ts 1` | pass — sale 709 c, nextStanding 52, soldToday 100, cull refusal `cashDelta: 0` + `suggestedChannel`, `settle_florist_demand` 709 c/6000 labour, flower budget labour 15000 |
+| `bun run prompt_results/agent-sales-readiness-v2/59-florist-direct-bunch-farmer/probes/probe-florist-season.seed1.ts 1 30` | pass — 30/30 sales OK, standing 50→100, revenue 2,340,400 c, labour 180,000 c, cash +1,212,889 c |
+| `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts tests/unit/agent-sales-readiness-v2-direct-channel.test.ts` | 13 pass / 0 fail |
+| `bun test tests/flower-demand.test.ts` | 5 pass / 0 fail |
+| `bun test --preload ./src/farmbench/engine/animal-enterprises.ts tests/flower-cooler.test.ts` | 11 pass / 0 fail |
+| `bun test --preload ./src/farmbench/engine/animal-enterprises.ts tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts` | 22 pass / 0 fail |
+| `bun test --preload ./src/farmbench/engine/animal-enterprises.ts tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` | 30 pass / 0 fail |
+| `bunx biome check <touched files>` | no errors (8 pre-existing shadowing warnings) |
+
+Note: `tests/flower-cooler.test.ts` and several engine test files need the preload
+because of a pre-existing import cycle in `animal-enterprises.ts` ↔
+`livestock-processing.ts` / `livestock-husbandry.ts` present in the shared tree; it is
+outside this report's scope and was not modified.

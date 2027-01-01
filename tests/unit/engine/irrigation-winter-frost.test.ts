@@ -14,6 +14,7 @@ import {
   frostPlantingGate,
   frostProtectionOutcome,
   irrigationStageWeight,
+  irrigationWindowAdvice,
   pivotUniformityFactor,
   WINTERISATION_DEADLINE_DAY,
   walkPivotInspection,
@@ -167,9 +168,13 @@ describe('growth-stage irrigation weighting', () => {
     );
     const peakGain = (peak.fields[0]?.soil.waterMm ?? 0) - before;
     const offGain = (off.fields[0]?.soil.waterMm ?? 0) - before;
-    expect(peakGain).toBeCloseTo(7.5, 6);
+    // The stage weight is an advisory water-value weight, not a physical
+    // depth multiplier: the same ordered mm lands the same soil water.
+    expect(peakGain).toBeCloseTo(5, 6);
     expect(offGain).toBeCloseTo(5, 6);
-    expect(peakGain).toBeGreaterThan(offGain);
+    expect(irrigationWindowAdvice('corn', 'flowering').weight).toBeGreaterThan(
+      irrigationWindowAdvice('corn', 'vegetative').weight,
+    );
   });
 });
 
@@ -181,9 +186,14 @@ describe('pivot uniformity failures', () => {
       clogged: false,
     });
     expect(pivotUniformityFactor(95)).toMatchObject({
+      clogged: false,
+    });
+    expect(pivotUniformityFactor(95).factor).toBeGreaterThan(1);
+    expect(pivotUniformityFactor(85)).toMatchObject({
       factor: 1,
       clogged: false,
     });
+    expect(pivotUniformityFactor(100).factor).toBeCloseTo(1.1, 3);
     const clogged = pivotUniformityFactor(60);
     expect(clogged.clogged).toBe(true);
     expect(clogged.factor).toBeLessThan(1);
@@ -288,8 +298,11 @@ describe('frost planting gates', () => {
       frostPlantingGate({ cropId: 'pumpkin', forecastMinC: 5 }).gated,
     ).toBe(false);
     expect(frostPlantingGate({ cropId: 'corn', forecastMinC: -3 }).gated).toBe(
-      false,
+      true,
     );
+    expect(
+      frostPlantingGate({ cropId: 'winter_wheat', forecastMinC: -3 }).gated,
+    ).toBe(false);
     const cover = frostProtectionOutcome({
       forecastMinC: -2,
       protectedCrop: true,

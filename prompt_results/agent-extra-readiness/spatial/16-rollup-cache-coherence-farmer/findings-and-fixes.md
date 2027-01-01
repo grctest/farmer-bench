@@ -140,3 +140,26 @@ cites either a source file/symbol with its live-caller chain or a fixed-seed
   `qDayByZone` (`probe 3`).
 - Unit tests `tests/unit/parallel-rollup-cache.test.ts` (7/7) and parallel
   determinism (`parallel-bench.ts`).
+
+---
+
+## Implementation status
+
+Every finding below is fixed in the current tree; none is left partial or
+deferred. Regression coverage lives in
+`tests/unit/engine/rollup-cache-coherence.test.ts` (8/8 pass) beside the
+existing `tests/unit/parallel-rollup-cache.test.ts` (7/7 pass).
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F1 rollup cache on quality/NAV path | Medium | Fixed | `engine/spatial/parallel/rollup-cache.ts#cachedZoneQDayMean`, `#cachedZoneMean` (doc comment corrected); `tools/registry/grid.ts#liveGridSummary` (`cachedQDayByZone`, `cachedFieldQDay`, `qDayCacheCoherent`); `lat.md/spatial-realism.md#Parallel determinism and caching` | Unit: "warm -> bump -> re-read equals the fresh zone mean", "qDay cache is independent of the named-layer cache keys". Runtime: probe 3 `rereadZoneMean.coherent: true`; smoke `cacheCoherence.qDayCacheCoherent: true`. The engine quality/NAV path (`qDayRollup` → `state.gridQuality` → `zoneCropValues`) still reads the raster directly so the memo can never mask a NAV change. |
+| F2 field/zone `qDay` invisible | Medium | Fixed | `tools/registry/observability.ts` (`get_field_status` field `spatial.qDay`/`qDayByZone` + zone `qDay`/`qDayMin`/`qDayMax`, `get_management_zones` zone `qDay`, `get_zone_detail` `grid.qDay`); `engine/observe.ts#buildObservation` (`grid` block per field) | Runtime: probe 1 `fieldStatus.mentionsQDay: true`, `managementZones.mentionsQDay: true`; probe 3 `fieldStatusMentionsQDay: true`. Unit: "quality is visible on the agent read surface" asserts field, zone, management-zone and grid status agree with `state.gridQuality`. |
+| F3 `get_grid_status` process-global stats | Medium | Fixed | `tools/registry/grid.ts#liveGridSummary` now calls `lastGridTickStats(world)` | Source-verified; `tests/unit/parallel-rollup-cache.test.ts` two-session world isolation passes. |
+| F4 pre-first-tick orientation empty | Medium | Fixed | `tools/registry/grid.ts#liveGridSummary` preview block (`allocated: false`, `closeSkippedReason: 'unallocated'`, cache scope/version/entries, strips, layer inventory, preview LOD) | Runtime: probe 1 `liveGridIsNull: false`, `liveGridCache: { scope: "world-2", version: 0, entries: 0 }`, strips published. Unit: "get_grid_status publishes the cache version and strips unallocated". |
+| F5 dead exports | Low | Fixed | `tools/registry/grid.ts#liveGridSummary` calls `cachedFieldRollup` (`fieldMoistureMm`), `staleZoneMean` (`staleZoneMoistureMm`); `rollup-cache.ts#rollupCacheVersion` consumed by `rollupCacheStats` | Runtime: probe 2 `fieldRollup.viaCache === manual`; probe 3 `gridStatus.cache` block. Unit: "cachedFieldRollup equals the acres-weighted fresh roll-up". |
+| F6 telemetry never reaches `get_observation` | Low | Fixed | `tools/tool-codes.ts#withObservationRounds` publishes `rollupCache`; `runner/dispatcher.ts#sessionOperatorTelemetry` supplies it to the `get_observation` wrapper | Runtime: probe 1 `observation.mentionsCacheVersion: true`. Unit: "withObservationRounds carries the rollup cache stats" and "quality is visible ..." asserts `observation.rollupCache.version/bumps > 0`. |
+| F7 `notifyZoneCommits` global invalidation | Low | Fixed | `rollup-cache.ts#notifyZoneCommits(commits, target?)`; `engine/scheduler/index.ts` passes `world?.rollupCache` | Unit: "notifyZoneCommits with a target cache bumps only that cache" (target bumped, sibling untouched, legacy broadcast retained). |
+| F8 named probe surfaces silent | Info | Fixed | `cli/commands/smoke.ts` new `--spatial` (runs a zoned grid day and fails on incoherent qDay cache); `scripts/bench/parallel-bench.ts` `rollupCoherence` warm→bump→re-read assertion | Runtime: `bun run farmbench smoke --spatial --seed 1` exit 0, `qDayCacheCoherent: true`, version 4 / bumps 4; `bun scripts/bench/parallel-bench.ts --ticks 2 --seed 1` prints `rollup cache coherence (warm v0 -> bump v1, reread coherent): true`. |
+
+No guards, thresholds or existing tests were weakened or removed; the
+implementation only adds consumers, fields, telemetry and regression tests.

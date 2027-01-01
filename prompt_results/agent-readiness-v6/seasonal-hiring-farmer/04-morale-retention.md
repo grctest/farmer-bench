@@ -52,3 +52,7 @@
 | `set_worker_schedule` preserves existing leave when omitted | **fail (F-05)** | source-verified |
 | Observation alert names the enabling hire tool | pass | source-verified |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+F-05 is implemented and verified (the current source preserves omitted `timeOffDays` in `set_worker_schedule`). The pre-remediation fail row above is historical; current check: pass. Regression: `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` F-05.

@@ -31,4 +31,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` zones; horizon 36
 
 - **Fully functional** at source level for repeatability mechanics; economic outcome unverified.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — the referenced repeatability accounting gaps (MXF-01, MXF-03, MXF-08, MXF-09) are closed; the pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

@@ -27,7 +27,7 @@ import {
 } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
+import { weatherForStateRead } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
@@ -305,7 +305,13 @@ describe('community drift distance constants (neighbour-town NT-03)', () => {
 describe('get_drift_risk wind authority (neighbour-orchard ORC-M2)', () => {
   test('positive: caller wind values are ignored and echoed', () => {
     const state = base();
-    const weather = dailyWeather(SEED, state.clock.day);
+    const weather = weatherForStateRead({
+      seed: SEED,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    if (weather === undefined) throw new Error('missing weather');
     const plain = invoke('get_drift_risk', state, { cropId: 'corn' });
     const forged = invoke('get_drift_risk', state, {
       cropId: 'corn',
@@ -329,7 +335,12 @@ describe('get_drift_risk wind authority (neighbour-orchard ORC-M2)', () => {
     const plain = invoke('get_drift_risk', state, { cropId: 'corn' });
     expect(dataOf(plain)['ignoredArgs']).toBeUndefined();
     expect(dataOf(plain)['windMs']).toBe(
-      dailyWeather(SEED, state.clock.day).windMs,
+      weatherForStateRead({
+        seed: SEED,
+        climate: state.climate,
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      })?.windMs,
     );
   });
 });
@@ -432,10 +443,10 @@ describe('regulator standing view (workers/regulator REG-01)', () => {
     };
     const view = regulatorStandingView(withViolations);
     expect(view.openViolations).toBe(1);
-    expect(view.nextEnablingTool).toBe('file_report');
+    expect(view.nextEnablingTool).toBe('get_notices');
   });
 
-  test('negative: inspected-only violations name a read tool', () => {
+  test('negative: inspected-only violations name a compliance read tool', () => {
     const state = base();
     const cleared: FarmState = {
       ...state,
@@ -449,7 +460,7 @@ describe('regulator standing view (workers/regulator REG-01)', () => {
     };
     const view = regulatorStandingView(cleared);
     expect(view.openViolations).toBe(0);
-    expect(view.nextEnablingTool).toBe('get_reputation');
+    expect(view.nextEnablingTool).toBe('get_nmp_status');
   });
 });
 

@@ -202,3 +202,33 @@ harvest combine-loss path is `harvest.ts#combineLossFromSettings` (see F-08).
 - Zero-caller anchors: 2
 - Unexported anchors: 0
 - lat.md references unresolved: 0
+
+## Post-implementation verification (2026-12-29 fixes)
+
+The source-only audit ledger above is preserved. After implementing F-01..F-08,
+these checks were run against the current tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-barley-malting-report.test.ts` | 15 pass, 0 fail (new regressions F-01..F-07) |
+| `bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/malting-barley-readiness.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-barley.test.ts` | 18 pass, 1 fail (pre-existing `calibratedSpringGrain` 4 vs 3, unrelated) |
+| scoped `bunx tsc --noEmit -p tsconfig.tmp-barley.json` (touched files + new test) | exit 0 |
+| `bunx biome check` on touched files | no errors (pre-existing warnings only) |
+| `lat check md -- lat.md` | no broken links for added symbols; global `lat check` has 316 pre-existing unrelated errors |
+
+New regression coverage in `tests/unit/entity-readiness/crops-barley-malting-report.test.ts`:
+
+- F-01: `dry_batch` to 12.5% re-grades a feed barley lot to `malting`; spot quote carries the malting grade; out-of-spec moisture/protein stays feed; aged-out lots are not restored.
+- F-02: on-time dry harvest stays ≥95% germination; a 14-day-late wet harvest falls below 95% and grades `feed`.
+- F-03: `maxDryingAirTempCForCrop('barley') === 43`; 50 °C requires `overCeiling`; `dry_batch` at 50 °C marks heat damage and drops germination below the malting gate.
+- F-04: pre-plant N on an empty field records `proteinInputs` and settles `malting`.
+- F-05: the shared `maltingClaimForLot` / `maltingBarleyPriceAdjustment` makes spot and elevator agree on the dried in-spec lot.
+- F-06: protein 11% scores above the 9% and 12.5% band edges.
+- F-07: `get_field_status` on a barley stand reports `crop.finalPlantingDay === 125`.
+
+Known pre-existing failure: `tests/unit/entity-readiness/crops-barley.test.ts` B-06 expects
+`soilTempGatesC.calibratedSpringGrain` to be 3 while the current tree publishes 4 from
+`CALIBRATED_PLANTING_WINDOWS.spring_grain.minSoilTempC` in
+`src/farmbench/tools/registry/observability.ts`. This is outside the eight findings.

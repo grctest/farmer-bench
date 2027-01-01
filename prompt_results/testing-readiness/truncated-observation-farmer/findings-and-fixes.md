@@ -76,3 +76,27 @@ The head is cut on a character index, not a line boundary. When the cut lands in
 - Transcript window evidence for `truncated`, `budgetChars`, `maxPromptChars`, `alertsDropped`, `criticalAlertsDropped`, `droppedCriticalAlertIds`, `droppedDeadlineAlertIds` and `droppedCriticalEnablingTools`.
 - `delayed` / `missing` observability record `unobservableCriticalAlerts` on the window rather than hiding them.
 
+## Implementation status (2026-12-31)
+
+All six findings are implemented in the shared source tree and verified by
+`tests/unit/providers/truncated-observation-farmer.test.ts` plus a fresh run of
+`probe-truncated-observation.seed1.ts`.
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| 1 | High | Implemented and verified | `src/farmbench/providers/prompt.ts#truncatePromptToFloor`, `FLOOR_PAYLOAD_DETAILS`, `boundedToolsLine`, `cutPromptAtLineBoundary` | Tests: `4,000-character floor under alert flood` (both cases). Probe: `characterFloor.promptChars = 3931 <= 4000`, `truncated: true`; `realFloodFloorPayload.cutAt4000IsNull = false`; `floorPayloadRetainsDroppedEnablingTools.cutLength = 4000`. |
+| 2 | High | Implemented and verified | `src/farmbench/providers/prompt.ts#estimateToolSchemaReservation`, `MAX_TOOL_SCHEMA_WINDOW_SHARE`; `src/farmbench/providers/session.ts#runProviderDay` | Tests: `bounded tool-schema accounting` (2 cases). Probe: `dayLoopSchemaWindow.outcome = completed`, `maxPromptChars = 12000`, `toolSchemaChars = 4000` (bounded compact reservation). |
+| 3 | High | Implemented and verified | `src/farmbench/engine/observe.ts#NoticeObservation` (`severity`), `src/farmbench/engine/observe-views.ts` notice mapping + severity-ranked slice, `src/farmbench/engine/observe-alerts.ts#noticePriority`, `src/farmbench/providers/prompt.ts#trimPromptNotices` | Tests: `severity-ranked notice caps` (2 cases). Probe: `floodedObservation.noticeHasSeverityField = true`, `highSeverityNoticeKept = true`; `noticeCapTrimmed.firstNoticeId = NOT-003` (early high-severity notice survives). |
+| 4 | Medium | Implemented and verified | `src/farmbench/providers/prompt.ts#visibleToolNames` (uses `parseToolReference`) | Test: `manage_poultry is promoted from a composite alert hint`. Probe: prompt's `Available tools:` line now includes `manage_poultry` and `manage_water_ops`. |
+| 5 | Medium | Implemented and verified | `src/farmbench/providers/prompt.ts#cutPromptAtLineBoundary`, `boundedToolsLine`, `availableToolsLineInPrompt` | Test: `line-safe floor cuts`. Probe: `schemaTruncatedToolLine.moreSuffixPresent = true`, `toolsLineCount = 54`. |
+| 6 | Low | Implemented and verified | `src/farmbench/providers/session.ts#promptWindowEvidence` and `TranscriptEntry`; `src/farmbench/providers/prompt.ts#buildDayPrompt` always emits `*Total` when a dropped list is present | Tests: `replay evidence totals and unobservable critical alerts` (2 cases). Probe: `observability_delayed.windowUnobservableCriticalAlerts = 8`, `observability_missing... = 7`. |
+
+Intentional behavior changes:
+- Notice caps now rank by severity with a stable id tie-break instead of keeping
+  the newest/last ids.
+- `truncatePromptToFloor` progressively reduces the retained payload and only
+  returns `null` when even a single highest-severity `{id, enablingTool}` record
+  cannot fit.
+- Native tool-schema accounting reserves a bounded compact footprint (capped at
+  a fraction of the window) rather than the full pretty-printed schema JSON.
+- Dropped `*Total` fields are recorded whenever the bounded list is emitted.

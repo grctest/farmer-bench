@@ -83,3 +83,28 @@ No prompt-named helper lacks a caller. `buyerDefaultKey` has callers for read an
 - Zero-writer anchors: 1 (`buyerDefaultKey` — read/clear only).
 - Unregistered tool result codes on the path: 1 (`BUYER_BLACKLISTED`).
 - `lat.md` references unresolved: 0.
+
+## Post-implementation verification (2026-12-31)
+
+All commands run from the repo root against the current tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/contract-default-appeal-regression.test.ts` | **10 pass / 0 fail** (live solvency default, alias reputation write/read, registered blacklist code, deterministic appeal, exact reputation restore, scoped evidence gate, band-blacklist appeal, standing readout markers, budgeted observation slice, collection settlement without a contracts bucket) |
+| `bun prompt_results/agent-sales-readiness-v2/35-contract-default-appeal-farmer/run/probe-default-appeal.ts` | **exit 0**; output saved at `run/probe-default-appeal.after.output.txt` (blacklisted sign `BUYER_BLACKLISTED`; band appeal `APPEAL_DENIED`; `observationDefaultContractsPruned: false`; default `reputationScore` 26 then 51 after grant; no denial day) |
+| `bun test tests/unit/engine/p0-contracts-integrity.test.ts -t "contract-default appeal requires evidence"` | **2 pass / 0 fail** (stale `reviewDraw` assertion replaced with deterministic-grant assertion) |
+| `bun test tests/unit/engine/enh-slice-09.test.ts` | **8 pass / 0 fail** |
+| `bun test tests/unit/engine/enh-slice-26b.test.ts` | **12 pass / 0 fail** |
+| `bun test tests/unit/engine/markets-certification-contracts.test.ts` | contract-default tests pass; unrelated 19.5s `label wiring > over-rate spray` test fails (pre-existing) |
+| `bun test tests/unit/v6-coop-hedging-farmer.test.ts -t "M-03"` | **1 pass / 0 fail** (low-standing buyer default reachable and appealable) |
+| `bun test tests/unit/v6-contract-derivatives-marketer.test.ts -t "deferred"` | **2 pass / 0 fail** |
+| `bun test tests/unit/observation-completeness-sales.test.ts` | 8 pass / 1 fail; the sales/contracts observation tests pass, the one failure is an unrelated `NAV bucket livestock must be a safe integer` RangeError |
+| `bunx biome check <touched files>` | Only the new regression test needed import/format fixes (applied); remaining formatting findings are pre-existing in `p0-contracts-integrity.test.ts` |
+| `lat check` | 263 pre-existing repo-wide errors; no error mentions `marketing-channels` or the new regression test |
+
+Known pre-existing/unrelated failures observed in touched-area suites:
+
+- `tests/unit/engine/markets-lien-buyer-default.test.ts`: two "sale friction" tests return `DELIVERY_REQUIRED` (delivery enforcement unrelated to this report).
+- `tests/unit/engine/markets-slot-depth.test.ts`: "granted appeal clears buyer-default markers and files notice" times out on a clock-invariant violation from its malformed clock fixture (any tool call on that state trips it).
+- `tests/unit/fail-closed-evidence.test.ts`: its granted-appeal and receiving-inspection fixtures violate the market invariant (`forward contract contract-fc is invalid`) even on a read-only tool.
+- `tests/unit/engine/p0-contracts-integrity.test.ts`: "a delivery shortfall writes a seller-shortfall marker and payable" expects an accrued-payable message while the starting cash covers the buyback; shortfall code was not changed.

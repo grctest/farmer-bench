@@ -6,27 +6,45 @@
  */
 
 /** Calibrated default live-auction bid spread around the reference price. */
+import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
 import { kilogramsToPounds } from '../core/units.ts';
-import { defaultCullPriceCentsPerHead } from './livestock-breeding.ts';
+import { CULL_PRODUCT_BY_SPECIES } from './animal-enterprises.ts';
+import { getBuyerStanding } from './buyer-standing.ts';
+import { herdCullProductId } from './calibrated-livestock.ts';
+import {
+  DEFAULT_CULL_WEIGHT_KG,
+  defaultCullPriceCentsPerHead,
+} from './livestock-breeding.ts';
 import { cullClassForHerd } from './livestock-cohorts.ts';
-import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
+import {
+  SWINE_OVERWEIGHT_GRADE_SHARE,
+  WELFARE_MINIMUM_STANDARD,
+} from './livestock-constants.ts';
+import { geneticsBookValueAdjustment } from './livestock-genetics.ts';
+import {
+  feedConversionAtWeight,
+  resolvedHerdWeightKg,
+  SPECIES_GROWTH_CURVES,
+} from './livestock-growth.ts';
 import {
   COHORT_MARKET_WEIGHT_KG,
   isClinicallySick,
 } from './livestock-health.ts';
+import { herdLamenessScoreForState } from './livestock-husbandry.ts';
 import { evaluateRation } from './livestock-ration.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import {
   herdWelfare,
+  procedureSaleMultiplier,
   type TransportCondition,
   type TransportWelfareResult,
   transportWelfare,
-  WELFARE_MINIMUM_STANDARD,
   WELFARE_PREMIUM_FLOOR,
   welfarePremiumMultiplier,
 } from './livestock-welfare.ts';
 import { gradeMultiplier } from './market-sale-paths.ts';
+import type { GeneticsRecordState } from './state/advanced-systems-state.ts';
 import type { ScheduledItemState } from './state/record-state.ts';
 import type { FarmState, HerdState } from './state/types.ts';
 
@@ -57,6 +75,25 @@ export const MEAT_DRESSING_SHARE: Readonly<Record<string, number>> = {
   beef_cow_calf: 0.6,
 };
 
+/**
+ * Catalog product a species settles against on the processor carcass basis.
+ * Shared with the observation quote so a pre-sale read prices the same product
+ * `send_to_processing` will actually pay for.
+ */
+export const PROCESSOR_MEAT_PRODUCT_BY_SPECIES: Readonly<
+  Record<string, string>
+> = {
+  feedlot: 'graded-carcass',
+  swine: 'pork',
+  broiler: 'meat-chicken',
+  sheep: 'lamb',
+};
+
+/** Processed meat product id for a species, or undefined for a cull outlet. */
+export function processorMeatProductId(speciesId: string): string | undefined {
+  return PROCESSOR_MEAT_PRODUCT_BY_SPECIES[speciesId];
+}
+
 /** Dressed carcass pounds from live kilograms; non-meat species keep live weight. */
 export function carcassWeightLb(
   speciesId: string | undefined,
@@ -81,6 +118,51 @@ export function dressingShareFor(speciesId: string): number {
 }
 
 /**
+ * One carcass settlement for every per-pound meat outlet. Live kilograms are
+ * converted through the species' published dressing share, priced at the
+ * catalog quote per carcass pound and scaled by the canonical grade
+ * multiplier. Purpose: `send_to_processing` and `processor_delivery` (and the
+ * `process_livestock` mint, which uses the same arithmetic through
+ * `livestockProductLotAmounts`) cannot settle the same animal on two bases.
+ */
+export function carcassLotCents(input: {
+  readonly speciesId: string | undefined;
+  readonly headCount: number;
+  readonly avgWeightKg: number;
+  readonly priceCentsPerLb: number;
+  readonly grade?: string | null | undefined;
+  readonly dressingShare?: number | undefined;
+}): number | null {
+  if (
+    !Number.isSafeInteger(input.headCount) ||
+    input.headCount <= 0 ||
+    !Number.isSafeInteger(input.priceCentsPerLb) ||
+    input.priceCentsPerLb <= 0 ||
+    !Number.isFinite(input.avgWeightKg) ||
+    input.avgWeightKg <= 0
+  ) {
+    return null;
+  }
+  const requestedShare = input.dressingShare;
+  const share =
+    typeof requestedShare === 'number' &&
+    Number.isFinite(requestedShare) &&
+    requestedShare > 0 &&
+    requestedShare <= 1
+      ? requestedShare
+      : dressingShareFor(input.speciesId ?? '');
+  const quantity = Math.round(
+    input.headCount *
+      carcassWeightLb(input.speciesId, input.avgWeightKg, share),
+  );
+  if (!Number.isSafeInteger(quantity) || quantity <= 0) return null;
+  const valueCents = Math.round(
+    input.priceCentsPerLb * quantity * gradeMultiplier(input.grade),
+  );
+  return Number.isSafeInteger(valueCents) && valueCents > 0 ? valueCents : null;
+}
+
+/**
  * Published transport duration from the farm to the processor, in hours.
  * Purpose: a caller cannot improve or worsen transport welfare by attesting
  * its own duration; the one processor route is a fixed published assumption.
@@ -92,6 +174,28 @@ export const AUCTION_BASE_COMMISSION_BPS = 200;
 
 /** Standard per-head yardage (cents) when the ring charges handling. */
 export const AUCTION_YARDAGE_CENTS_PER_HEAD = 150;
+
+/**
+ * Share of the auction book value a seller reserve must clear on the standard
+ * (`book`) basis. One engine-owned fraction so the quote and the ring agree.
+ */
+export const AUCTION_RESERVE_FRACTION = 0.85;
+
+/**
+ * Reserve share on the `premium` basis. Sits above the top of the published
+ * bid band (`1 + AUCTION_BID_SPREAD_FRACTION / 2`), so a premium reserve makes
+ * a below-reserve outcome reachable without letting a caller name a price.
+ */
+export const AUCTION_PREMIUM_RESERVE_FRACTION = 1.12;
+
+/** Live-animal weigh shrink at the ring, as a percentage of sale lot weight. */
+export const AUCTION_SHRINK_PCT = 2.5;
+
+/** Flat failed-sale fee (cents) posted once per herd-day when a lot misses reserve. */
+export const AUCTION_FAILED_SALE_FEE_CENTS = 500;
+
+/** Engine-bounded reserve basis a seller may choose without naming a price. */
+export type AuctionReserveBasis = 'book' | 'premium';
 
 /** Calibrated default processor slot capacity (head per day). */
 export const DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD = 500;
@@ -128,10 +232,12 @@ export function processorDailyCapacity(input: {
   const ceilingHead =
     input.ceilingHead ?? DEFAULT_PROCESSOR_DAILY_CAPACITY_HEAD;
   const scaled = Math.ceil(totalHerdHead * PROCESSOR_CAPACITY_HEAD_SHARE);
-  const dailyCapacityHead = Math.max(
-    largestHerdHead,
-    Math.min(ceilingHead, Math.max(1, scaled)),
-  );
+  // An idle processor keeps its published default ceiling instead of
+  // collapsing to a 1-head readout when the last herd leaves the farm.
+  const dailyCapacityHead =
+    totalHerdHead === 0
+      ? ceilingHead
+      : Math.max(largestHerdHead, Math.min(ceilingHead, Math.max(1, scaled)));
   return {
     dailyCapacityHead,
     totalHerdHead,
@@ -183,9 +289,36 @@ export function processorCapacityGate(input: {
   };
 }
 
+/** Head booked across every processor ledger key for one calendar day. */
+export function processorLedgerHeadForDay(
+  state: FarmState,
+  yearIndex: number,
+  day: number,
+): { readonly head: number; readonly hasLedgerEntry: boolean } {
+  const ledger = (
+    state.extendedSystems as
+      | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorSlotLedger;
+  if (ledger === undefined) return { head: 0, hasLedgerEntry: false };
+  const suffix = `:${yearIndex}-${day}`;
+  let head = 0;
+  let hasLedgerEntry = false;
+  for (const [key, value] of Object.entries(ledger)) {
+    if (!key.endsWith(suffix)) continue;
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      head += Math.max(0, Math.floor(value));
+      hasLedgerEntry = true;
+    }
+  }
+  return { head, hasLedgerEntry };
+}
+
 /**
  * Daily processor slots derived from current herd scale and persisted usage.
- * Caller-supplied capacity is never consulted by a live outlet.
+ * Caller-supplied capacity is never consulted by a live outlet. Usage prefers
+ * the per-processor slot ledger and falls back to the legacy day-keyed usage
+ * for bookings persisted before the ledger existed.
  */
 export function processorCapacityForState(
   state: FarmState,
@@ -197,16 +330,27 @@ export function processorCapacityForState(
     herdHeads: state.livestock.map((herd) => herd.head),
   });
   const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
-  const usage = (
+  const ledger = processorLedgerHeadForDay(
+    state,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  const legacy = (
     state.extendedSystems as
       | { readonly processorDeliveryUsage?: Readonly<Record<string, number>> }
       | undefined
   )?.processorDeliveryUsage;
-  const usedToday = Math.max(0, usage?.[usageKey] ?? 0);
+  const usedToday = ledger.hasLedgerEntry
+    ? ledger.head
+    : Math.max(0, legacy?.[usageKey] ?? 0);
+  // Capacity never reads below head already booked for the day: the herd the
+  // booking was measured against has already left the farm.
+  const dailyCapacityHead = Math.max(capacity.dailyCapacityHead, usedToday);
   return {
     ...capacity,
+    dailyCapacityHead,
     usedToday,
-    remainingToday: Math.max(0, capacity.dailyCapacityHead - usedToday),
+    remainingToday: Math.max(0, dailyCapacityHead - usedToday),
   };
 }
 
@@ -264,10 +408,20 @@ export function processorBookedHead(
 }
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables#Herd-state settlement: grades, slots and tank temperature]]
+/** Published code when a slot booking would exceed the day's processor cap. */
+export const PROCESSOR_SLOT_FULL = 'PROCESSOR_SLOT_FULL';
+
+/** Discriminated result of booking head into a processor's day ledger. */
+export type ProcessorSlotBooking =
+  | { readonly ok: true; readonly ledger: Readonly<Record<string, number>> }
+  | { readonly ok: false; readonly code: typeof PROCESSOR_SLOT_FULL };
+
 /**
- * Returns the updated per-processor slot ledger with `head` booked. Callers
- * persist the returned record on `extendedSystems.processorSlotLedger`
- * alongside the legacy day-keyed usage so old readers keep binding.
+ * Books `head` into the per-processor-per-day slot ledger. Refuses with a
+ * coded result when the booking would exceed the day's state-derived
+ * capacity instead of silently summing past it; callers persist `ledger` on
+ * `extendedSystems.processorSlotLedger` alongside the legacy day-keyed usage
+ * so old readers keep binding.
  */
 export function withProcessorSlotBooking(
   state: FarmState,
@@ -275,18 +429,152 @@ export function withProcessorSlotBooking(
   yearIndex: number,
   day: number,
   head: number,
-): Readonly<Record<string, number>> {
+  dailyCapacityHead?: number,
+): ProcessorSlotBooking {
   const booked = processorBookedHead(state, processorId, yearIndex, day);
   const safeHead = Number.isSafeInteger(head) && head > 0 ? head : 0;
+  const capacity =
+    dailyCapacityHead ??
+    processorDailyCapacity({
+      herdHeads: state.livestock.map((herd) => herd.head),
+    }).dailyCapacityHead;
+  if (booked + safeHead > capacity) {
+    return { ok: false, code: PROCESSOR_SLOT_FULL };
+  }
   return {
-    ...((
-      state.extendedSystems as
-        | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
-        | undefined
-    )?.processorSlotLedger ?? {}),
-    [processorSlotLedgerKey({ processorId, yearIndex, day })]:
-      booked + safeHead,
+    ok: true,
+    ledger: {
+      ...((
+        state.extendedSystems as
+          | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
+          | undefined
+      )?.processorSlotLedger ?? {}),
+      [processorSlotLedgerKey({ processorId, yearIndex, day })]:
+        booked + safeHead,
+    },
   };
+}
+
+/**
+ * Releases booked head from the per-processor-per-day slot ledger and the
+ * legacy day-keyed usage after a pickup is cancelled, rescheduled or missed.
+ * Keys with no prior booking are left untouched and counts clamp at zero, so a
+ * cancel of a row booked before the slot ledger existed cannot go negative.
+ */
+export function releaseProcessorSlotBooking(
+  state: FarmState,
+  processorId: string,
+  yearIndex: number,
+  day: number,
+  head: number,
+): {
+  readonly ledger: Readonly<Record<string, number>> | undefined;
+  readonly usage: Readonly<Record<string, number>> | undefined;
+} {
+  const safeHead = Number.isSafeInteger(head) && head > 0 ? head : 0;
+  const existingLedger = (
+    state.extendedSystems as
+      | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorSlotLedger;
+  const existingUsage = (
+    state.extendedSystems as
+      | { readonly processorDeliveryUsage?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorDeliveryUsage;
+  if (safeHead === 0) {
+    return { ledger: existingLedger, usage: existingUsage };
+  }
+  const bookingKey = processorSlotLedgerKey({ processorId, yearIndex, day });
+  const usageKey = `${yearIndex}-${day}`;
+  const hasLedgerKey = existingLedger?.[bookingKey] !== undefined;
+  const hasUsageKey = existingUsage?.[usageKey] !== undefined;
+  if (!hasLedgerKey && !hasUsageKey) {
+    return { ledger: existingLedger, usage: existingUsage };
+  }
+  const current = processorBookedHead(state, processorId, yearIndex, day);
+  const ledger = {
+    ...(existingLedger ?? {}),
+    [bookingKey]: Math.max(0, current - safeHead),
+  };
+  const usage =
+    existingUsage === undefined || !hasUsageKey
+      ? existingUsage
+      : {
+          ...existingUsage,
+          [usageKey]: Math.max(0, (existingUsage[usageKey] ?? 0) - safeHead),
+        };
+  return { ledger, usage };
+}
+
+/**
+ * Moves a day's booked head to another day in the processor slot ledger and
+ * legacy usage map. The processor id is resolved from the ledger key suffix,
+ * because the Night pickup-miss pass runs without catalog context. Used when a
+ * missed pickup is automatically rescheduled to a later day so the old day's
+ * reservation is released and the new day is reserved.
+ */
+export function moveProcessorSlotBookingForDay(
+  state: FarmState,
+  from: { readonly yearIndex: number; readonly day: number },
+  to: { readonly yearIndex: number; readonly day: number },
+  head: number,
+): {
+  readonly ledger: Readonly<Record<string, number>> | undefined;
+  readonly usage: Readonly<Record<string, number>> | undefined;
+} {
+  const safeHead = Number.isSafeInteger(head) && head > 0 ? head : 0;
+  const existingLedger = (
+    state.extendedSystems as
+      | { readonly processorSlotLedger?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorSlotLedger;
+  const existingUsage = (
+    state.extendedSystems as
+      | { readonly processorDeliveryUsage?: Readonly<Record<string, number>> }
+      | undefined
+  )?.processorDeliveryUsage;
+  if (safeHead === 0) {
+    return { ledger: existingLedger, usage: existingUsage };
+  }
+  const fromSuffix = `:${from.yearIndex}-${from.day}`;
+  let ledger = existingLedger;
+  if (existingLedger !== undefined) {
+    let remaining = safeHead;
+    let next: Record<string, number> | undefined;
+    for (const [key, value] of Object.entries(existingLedger)) {
+      if (remaining <= 0) break;
+      if (!key.endsWith(fromSuffix)) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+      const moved = Math.min(Math.max(0, Math.floor(value)), remaining);
+      if (moved <= 0) continue;
+      next = next ?? { ...existingLedger };
+      next[key] = value - moved;
+      const prefix = key.slice(0, key.length - fromSuffix.length);
+      const toKey = `${prefix}:${to.yearIndex}-${to.day}`;
+      next[toKey] = (next[toKey] ?? 0) + moved;
+      remaining -= moved;
+    }
+    if (next !== undefined) ledger = next;
+  }
+  const fromUsageKey = `${from.yearIndex}-${from.day}`;
+  const toUsageKey = `${to.yearIndex}-${to.day}`;
+  let usage = existingUsage;
+  if (
+    existingUsage !== undefined &&
+    typeof existingUsage[fromUsageKey] === 'number'
+  ) {
+    const available = Math.max(0, Math.floor(existingUsage[fromUsageKey]));
+    const moved = Math.min(available, safeHead);
+    if (moved > 0) {
+      usage = {
+        ...existingUsage,
+        [fromUsageKey]: available - moved,
+        [toUsageKey]: (existingUsage[toUsageKey] ?? 0) + moved,
+      };
+    }
+  }
+  return { ledger, usage };
 }
 
 /** Weight bounds from the catalog animal spec, with a state-derived fallback. */
@@ -419,14 +707,33 @@ export function swineCarcassGrade(input: {
   if (condition < 2.5 || health < 85) demerits += 1;
   if (condition < 2 || health < 70 || weight <= 0) demerits += 1;
   if (marketWeightKg > 0 && weight < marketWeightKg * 0.8) demerits += 1;
+  // An over-fed hog past 115% of market weight is a poorer carcass: the
+  // late-sale penalty must reach the grade, not only the payout dock.
+  if (
+    marketWeightKg > 0 &&
+    weight > marketWeightKg * SWINE_OVERWEIGHT_GRADE_SHARE
+  )
+    demerits += 1;
   return demerits >= 2 ? 'C' : demerits === 1 ? 'B' : 'A';
 }
 
-/** Pork grade for a persisted herd, shared by the processing outlets. */
-export function swineCarcassGradeForHerd(herd: HerdState): SwineCarcassGrade {
+/**
+ * Pork grade for a persisted herd, shared by the processing outlets. The
+ * optional `avgWeightKg` is the outlet's resolved weight authority (weighed
+ * herd, cohort mean, or published cull default) so the grade cannot read a
+ * different live weight than the payout it prices.
+ */
+export function swineCarcassGradeForHerd(
+  herd: HerdState,
+  options?: { readonly avgWeightKg?: number },
+): SwineCarcassGrade {
   const health = herd.healthPct ?? 100;
   return swineCarcassGrade({
-    avgWeightKg: herd.avgWeightKg ?? 0,
+    avgWeightKg:
+      options?.avgWeightKg ??
+      resolvedHerdWeightKg(herd) ??
+      DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ??
+      0,
     conditionScore: herd.conditionScore ?? conditionScoreFromHealth(health),
     healthPct: health,
     quarantined: herd.disease?.quarantined === true,
@@ -468,14 +775,21 @@ export function sheepCarcassGrade(input: {
 }
 
 /** Sheep grade for a persisted herd, shared by the processing outlets. */
-export function sheepCarcassGradeForHerd(herd: HerdState): SheepCarcassGrade {
+export function sheepCarcassGradeForHerd(
+  herd: HerdState,
+  options?: { readonly lamenessScore?: number },
+): SheepCarcassGrade {
   const health = herd.healthPct ?? 100;
   return sheepCarcassGrade({
     avgWeightKg: herd.avgWeightKg ?? 0,
     conditionScore: herd.conditionScore ?? conditionScoreFromHealth(health),
     healthPct: health,
     quarantined: herd.disease?.quarantined === true,
-    cullClass: cullClassForHerd(herd).cullClass,
+    cullClass: cullClassForHerd(herd, {
+      ...(options?.lamenessScore === undefined
+        ? {}
+        : { lamenessScore: options.lamenessScore }),
+    }).cullClass,
   });
 }
 
@@ -504,13 +818,12 @@ export function applyLateSaleDiscountCents(
 
 /** Auction spread derived from persisted buyer standing (no caller lever). */
 export function auctionSpreadFractionForState(state: FarmState): number {
-  const standing =
-    state.extendedSystems?.marketSalePaths?.counterpartyStanding?.[
-      'livestock_buyer'
-    ] ?? 70;
+  // Read the one buyer-standing authority so past auction sales (which write
+  // the `livestock_buyer` reputation) and delivery standing move the ladder.
+  const standing = getBuyerStanding(state, 'livestock_buyer').score;
   const bounded = Number.isFinite(standing)
     ? Math.max(0, Math.min(100, standing))
-    : 70;
+    : 50;
   return (
     Math.round(AUCTION_BID_SPREAD_FRACTION * (0.5 + bounded / 200) * 1000) /
     1000
@@ -519,6 +832,9 @@ export function auctionSpreadFractionForState(state: FarmState): number {
 
 /** Calibrated processor welfare floor, shared with the welfare index. */
 export const DELIVERY_WELFARE_FLOOR = WELFARE_MINIMUM_STANDARD;
+
+/** Default days between booking and a processor pickup (within the forecast window). */
+export const PROCESSOR_PICKUP_DEFAULT_DAYS = 7;
 
 // @lat: [[tool-plumbing#Tool plumbing#Livestock sales and processing]]
 /**
@@ -535,17 +851,38 @@ export function processorPickupFromSale(input: {
   readonly day: number;
   readonly scheduledCount: number;
   readonly pickupDay?: number;
+  /** Unit of `head` when the pickup carries a non-head product quantity. */
+  readonly unit?: string;
+  /** Sold product lot identity so a cancel can restore the inventory lot. */
+  readonly soldProductId?: string;
+  /** Inventory unit restored on cancellation. */
+  readonly inventoryUnit?: string;
+  /** Inventory book value restored on cancellation. */
+  readonly inventoryBookValueCents?: number;
   /** Herd whose head was already written off when the pickup was booked. */
   readonly sourceHerdId?: string;
   readonly headAlreadyRemoved?: number;
 }): ScheduledItemState {
-  const requested = Math.max(1, Math.floor(input.pickupDay ?? input.day + 14));
+  const requested = Math.max(
+    1,
+    Math.floor(input.pickupDay ?? input.day + PROCESSOR_PICKUP_DEFAULT_DAYS),
+  );
   const provenance =
     input.sourceHerdId === undefined
       ? {}
       : {
           sourceHerdId: input.sourceHerdId,
           headAlreadyRemoved: Math.max(0, input.headAlreadyRemoved ?? 0),
+        };
+  const inventoryProvenance =
+    input.soldProductId === undefined ||
+    input.inventoryUnit === undefined ||
+    input.inventoryBookValueCents === undefined
+      ? {}
+      : {
+          soldProductId: input.soldProductId,
+          inventoryUnit: input.inventoryUnit,
+          inventoryBookValueCents: input.inventoryBookValueCents,
         };
   return {
     id: `PROC-${input.yearIndex}-${input.day}-${input.scheduledCount + 1}`,
@@ -555,8 +892,9 @@ export function processorPickupFromSale(input: {
     dueYearIndex: input.yearIndex + Math.floor((requested - 1) / 365),
     productId: input.species,
     quantity: input.head,
-    unit: 'head',
+    unit: input.unit ?? 'head',
     ...provenance,
+    ...inventoryProvenance,
   };
 }
 
@@ -712,6 +1050,139 @@ export interface AuctionResult {
   /** Full shared breakdown, or null when the lot did not sell. */
   readonly settlement: CullSettlement | null;
   readonly reason: 'OK' | 'RESERVE_NOT_MET' | 'NO_BIDS';
+}
+
+/**
+ * Book value per head from the catalog meat price, live weight and dressing
+ * share. One authority shared by the live ring and `get_auction_quote`.
+ */
+export function auctionBookValueCentsPerHead(
+  herd: HerdState,
+  options: {
+    readonly catalog?: LoadedCatalogBundle;
+    readonly geneticsRecords?: readonly GeneticsRecordState[];
+  } = {},
+): number {
+  const fallback = Math.max(
+    1,
+    Math.round(herd.valueCents / Math.max(1, herd.head)),
+  );
+  const productId =
+    herdCullProductId(herd) ?? CULL_PRODUCT_BY_SPECIES[herd.speciesId];
+  const product = options.catalog?.products.products.find(
+    (candidate) => candidate.id === productId,
+  );
+  const weightLb =
+    (herd.avgWeightKg ?? DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ?? 80) *
+    2.20462;
+  const pricePerLb =
+    product === undefined
+      ? 0
+      : product.base_price.amount_cents /
+        (product.base_price.unit === 'dozen' ? 12 : 1);
+  const rawValue = Math.round(pricePerLb * weightLb * 0.74);
+  const base =
+    product !== undefined && Number.isSafeInteger(rawValue) && rawValue > 0
+      ? rawValue
+      : fallback;
+  const adjustment = geneticsBookValueAdjustment(
+    options.geneticsRecords ?? [],
+    options.catalog?.genetics,
+    herd.speciesId,
+  );
+  const condition = Number.isFinite(herd.conditionScore)
+    ? Math.max(1, Math.min(5, herd.conditionScore as number))
+    : 3;
+  const conditionFactor = 0.85 + ((condition - 1) / 4) * 0.3;
+  return Math.max(
+    1,
+    Math.round(
+      base *
+        conditionFactor *
+        (1 + adjustment.premiumPct / 100 - adjustment.discountPct / 100),
+    ),
+  );
+}
+
+/** Structured live-lot pricing input shared by the ring and the read-only quote. */
+export interface AuctionLotPricingInput {
+  readonly state: FarmState;
+  readonly herd: HerdState;
+  readonly head: number;
+  readonly seedDraws: readonly number[];
+  readonly reserveBasis?: AuctionReserveBasis;
+  readonly catalog?: LoadedCatalogBundle;
+}
+
+/** One authoritative live-lot valuation: book, grade, welfare, ladder, reserve. */
+export interface AuctionLotPricing {
+  readonly baseCentsPerHead: number;
+  readonly welfareMultiplier: number;
+  readonly carcassGrade: string | null;
+  readonly gradeMultiplier: number | null;
+  readonly welfareAdjustedBaseCentsPerHead: number;
+  readonly spreadFraction: number;
+  readonly bids: readonly AuctionBid[];
+  readonly reserveBasis: AuctionReserveBasis;
+  readonly reserveCentsPerHead: number;
+}
+
+/**
+ * Prices one live-auction lot from persisted state and the published ring
+ * terms. The live handler and `get_auction_quote` both call this so the quote
+ * cannot advertise a different base, ladder or reserve than the settlement.
+ */
+export function auctionLotPricing(
+  input: AuctionLotPricingInput,
+): AuctionLotPricing {
+  const { state, herd } = input;
+  const welfare = herdWelfare(state, herd);
+  const baseCentsPerHead = auctionBookValueCentsPerHead(herd, {
+    ...(input.catalog === undefined ? {} : { catalog: input.catalog }),
+    geneticsRecords: state.genetics?.records ?? [],
+  });
+  const carcassGrade =
+    herd.speciesId === 'sheep'
+      ? sheepCarcassGradeForHerd(herd, {
+          lamenessScore: herdLamenessScoreForState(state, herd),
+        })
+      : null;
+  const gradedBaseCentsPerHead =
+    carcassGrade === null
+      ? baseCentsPerHead
+      : Math.round(baseCentsPerHead * gradeMultiplier(carcassGrade));
+  const welfareMultiplier = welfarePremiumMultiplier(welfare.score);
+  const procedureMultiplier = procedureSaleMultiplier(
+    herd.procedures,
+    state.clock.day,
+  );
+  const welfareAdjustedBaseCentsPerHead = Math.round(
+    gradedBaseCentsPerHead * welfareMultiplier * procedureMultiplier,
+  );
+  const ladder = auctionBidsForState(state, {
+    head: input.head,
+    priceCentsPerHead: welfareAdjustedBaseCentsPerHead,
+    seedDraws: input.seedDraws,
+  });
+  const reserveBasis = input.reserveBasis ?? 'book';
+  const reserveFraction =
+    reserveBasis === 'premium'
+      ? AUCTION_PREMIUM_RESERVE_FRACTION
+      : AUCTION_RESERVE_FRACTION;
+  return {
+    baseCentsPerHead,
+    welfareMultiplier,
+    carcassGrade,
+    gradeMultiplier:
+      carcassGrade === null ? null : gradeMultiplier(carcassGrade),
+    welfareAdjustedBaseCentsPerHead,
+    spreadFraction: ladder.spreadFraction,
+    bids: ladder.bids,
+    reserveBasis,
+    reserveCentsPerHead: Math.round(
+      welfareAdjustedBaseCentsPerHead * reserveFraction,
+    ),
+  };
 }
 
 /** Runs a sealed-bid live-animal auction against a seller reserve. */
@@ -923,6 +1394,31 @@ export function processorDeliverySlots(input: {
 export type MeatChickenGrade = 'A' | 'B' | 'C' | 'processing';
 
 /**
+ * Observed feed-conversion ratio for the current broiler batch, from the
+ * persisted `batchFeedKg` / `batchGainKg` accumulators written by the live
+ * tick. Returns undefined when no gain has accrued yet so callers can fall
+ * back to the state-derived curve read.
+ */
+export function observedBroilerFeedConversion(
+  herd: Pick<HerdState, 'speciesId' | 'batchFeedKg' | 'batchGainKg'>,
+): number | undefined {
+  if (herd.speciesId !== 'broiler') return undefined;
+  const feed = herd.batchFeedKg;
+  const gain = herd.batchGainKg;
+  if (
+    typeof feed !== 'number' ||
+    !Number.isFinite(feed) ||
+    feed <= 0 ||
+    typeof gain !== 'number' ||
+    !Number.isFinite(gain) ||
+    gain <= 0
+  ) {
+    return undefined;
+  }
+  return Math.round((feed / gain) * 100) / 100;
+}
+
+/**
  * Single authority for meat-chicken grade. Purpose: both processing outlets
  * and the sale path price the same live condition instead of one outlet
  * forging grade A. Owner: engine/livestock-processing.ts. Sync: uses the
@@ -997,7 +1493,7 @@ export interface DeliveryAcceptanceResult {
   readonly priceMultiplier: number;
   readonly reasons: readonly string[];
   readonly nextSlotDay: number | null;
-  /** Grade carried into the outlet's price multiplier (A keeps legacy lots neutral). */
+  /** Grade carried into the outlet's price multiplier (defaults to the lowest published beef grade). */
   readonly grade: string;
 }
 
@@ -1039,29 +1535,19 @@ export function processorDeliveryAcceptance(
     }
   }
   const accepted = reasons.length === 0;
-  const weightPenalty =
-    input.avgWeightKg < input.minWeightKg
-      ? Math.min(
-          0.2,
-          (input.minWeightKg - input.avgWeightKg) / input.minWeightKg,
-        )
-      : input.avgWeightKg > input.maxWeightKg
-        ? Math.min(
-            0.2,
-            (input.avgWeightKg - input.maxWeightKg) / input.maxWeightKg,
-          )
-        : 0;
-  // One published welfare-to-price curve feeds every buyer path; the old
-  // ad-hoc premium bands are retired in favour of the canonical multiplier.
+  // The processor is accept/reject-only on carcass weight: out-of-range
+  // weights already fail the gate above, so there is no partial weight
+  // dockage to price on accepted lots. One published welfare-to-price curve
+  // feeds every buyer path; the old ad-hoc premium bands are retired in
+  // favour of the canonical multiplier.
   const welfarePremium = welfarePremiumMultiplier(input.welfareScore) - 1;
-  const priceMultiplier =
-    Math.round((1 + welfarePremium - weightPenalty) * 1000) / 1000;
+  const priceMultiplier = Math.round((1 + welfarePremium) * 1000) / 1000;
   return {
     accepted,
     priceMultiplier,
     reasons,
     nextSlotDay: accepted ? (input.slotDay ?? null) : null,
-    grade: input.carcassGrade ?? 'A',
+    grade: input.carcassGrade ?? 'standard',
   };
 }
 
@@ -1190,6 +1676,193 @@ export function processorTransportSettlement(input: {
       : Math.max(0, input.head - transport.mortalityHead),
     code: rejected ? 'DELIVERY_WELFARE_BELOW_FLOOR' : 'OK',
   };
+}
+
+/**
+ * Single state-derived carcass grade for every processor outlet. Purpose: the
+ * markets `send_to_processing` outlet, `process_livestock` and the observation
+ * quote price the same animal identically instead of three copies drifting.
+ */
+export function carcassGradeForHerd(input: {
+  readonly state: FarmState;
+  readonly herd: HerdState;
+  readonly avgWeightKg: number;
+}): string {
+  const { state, herd, avgWeightKg } = input;
+  const welfare = herdWelfare(state, herd);
+  if (herd.speciesId === 'feedlot') return beefCarcassGradeForHerd(herd);
+  if (herd.speciesId === 'broiler') {
+    return meatChickenGrade({
+      avgWeightKg,
+      healthPct: herd.healthPct ?? 100,
+      welfareScore: welfare.score,
+      diseaseActive: herd.disease !== undefined,
+      quarantined: herd.disease?.quarantined === true,
+      feedConversionRatio:
+        observedBroilerFeedConversion(herd) ??
+        feedConversionAtWeight(herd.speciesId, avgWeightKg),
+    });
+  }
+  if (herd.speciesId === 'swine') {
+    return swineCarcassGradeForHerd(herd, { avgWeightKg });
+  }
+  if (herd.speciesId === 'sheep') {
+    return sheepCarcassGradeForHerd(herd, {
+      lamenessScore: herdLamenessScoreForState(state, herd),
+    });
+  }
+  const conditionScore =
+    herd.conditionScore ?? conditionScoreFromHealth(herd.healthPct ?? 100);
+  return calfCullGrade({
+    avgWeightKg,
+    conditionScore,
+    welfareScore: welfare.score,
+  });
+}
+
+/**
+ * Pre-sale processor quote for one herd. Purpose: an agent can price the
+ * carcass conversion, grade, welfare multiplier and expected receivable before
+ * committing head, using the same dressing share and grade table the live
+ * `send_to_processing` outlet applies. Pure and never mutates state.
+ */
+export interface ProcessorHerdQuote {
+  readonly speciesId: string;
+  readonly headCount: number;
+  readonly liveWeightKg: number;
+  readonly dressingShare: number;
+  readonly carcassWeightLb: number;
+  readonly carcassGrade: string;
+  readonly gradeMultiplier: number;
+  readonly welfareScore: number;
+  /** Published welfare-to-price curve value (not the transport-adjusted payout). */
+  readonly welfareMultiplier: number;
+  /** Multiplier actually applied to the carcass basis (welfare x transport). */
+  readonly transportPayoutMultiplier: number;
+  readonly priceCentsPerLb: number;
+  readonly basePayoutCents: number;
+  readonly expectedPayoutCents: number;
+  readonly payoutBasis: string;
+  readonly quoteAvailable: boolean;
+  readonly enablingTool: string;
+}
+
+export function processorQuoteForHerd(input: {
+  readonly state: FarmState;
+  readonly herd: HerdState;
+  /** Catalog carcass-product price per pound for the species' meat product. */
+  readonly priceCentsPerLb: number;
+  /** Per-head price for a non-meat cull outlet (spent hens). */
+  readonly cullPriceCentsPerHead?: number;
+  readonly processorPriceMultiplier?: number;
+  readonly transportCondition?: TransportCondition;
+  /** Effective live weight when the herd has no persisted average (catalog fallback). */
+  readonly liveWeightKg?: number;
+}): ProcessorHerdQuote {
+  const { state, herd } = input;
+  const speciesId = herd.speciesId;
+  const headCount = Math.max(0, Math.floor(herd.head));
+  const liveWeightKg = Math.max(0, input.liveWeightKg ?? herd.avgWeightKg ?? 0);
+  const welfare = herdWelfare(state, herd);
+  const carcassGrade = carcassGradeForHerd({
+    state,
+    herd,
+    avgWeightKg: liveWeightKg,
+  });
+  const dressingShare = dressingShareFor(speciesId);
+  const carcassWeightLbValue =
+    liveWeightKg > 0
+      ? Math.round(carcassWeightLb(speciesId, liveWeightKg) * 10) / 10
+      : 0;
+  const meatProductId = processorMeatProductId(speciesId);
+  let basePayoutCents = 0;
+  let payoutBasis: string;
+  let quoteAvailable = false;
+  if (meatProductId !== undefined) {
+    const carcassValue = carcassLotCents({
+      speciesId,
+      headCount,
+      avgWeightKg: liveWeightKg,
+      priceCentsPerLb: input.priceCentsPerLb,
+      grade: carcassGrade,
+      dressingShare,
+    });
+    basePayoutCents = carcassValue ?? 0;
+    quoteAvailable = carcassValue !== null;
+    payoutBasis = `${meatProductId} at ${Math.round(dressingShare * 100)}% dressing per head (${carcassGrade})`;
+  } else if (speciesId === 'layer') {
+    const perHead = input.cullPriceCentsPerHead ?? 0;
+    basePayoutCents = perHead * headCount;
+    quoteAvailable = perHead > 0 && headCount > 0;
+    payoutBasis = 'spent hens per head';
+  } else {
+    payoutBasis = `state-derived cull quote per head (${carcassGrade})`;
+    quoteAvailable = false;
+  }
+  const transport = processorTransportSettlement({
+    condition: input.transportCondition ?? 'standard',
+    hours: TRANSPORT_HOURS_TO_PROCESSOR,
+    head: headCount,
+    welfareScore: welfare.score,
+  });
+  const transportPayoutMultiplier = transport.payoutMultiplier;
+  const processorPriceMultiplier = input.processorPriceMultiplier ?? 1;
+  const expectedPayoutCents =
+    quoteAvailable && headCount > 0
+      ? Math.round(
+          Math.round(
+            (basePayoutCents / Math.max(1, headCount)) *
+              transport.effectiveHead *
+              transportPayoutMultiplier,
+          ) * processorPriceMultiplier,
+        )
+      : 0;
+  return {
+    speciesId,
+    headCount,
+    liveWeightKg,
+    dressingShare,
+    carcassWeightLb: carcassWeightLbValue,
+    carcassGrade,
+    gradeMultiplier: gradeMultiplier(carcassGrade),
+    welfareScore: welfare.score,
+    welfareMultiplier: welfarePremiumMultiplier(welfare.score),
+    transportPayoutMultiplier,
+    priceCentsPerLb: input.priceCentsPerLb,
+    basePayoutCents,
+    expectedPayoutCents,
+    payoutBasis,
+    quoteAvailable,
+    enablingTool: 'send_to_processing',
+  };
+}
+
+/** Remediation tool for a `processorDeliveryAcceptance` refusal reason. */
+export function processorDeliveryRejectionTool(
+  reasons: readonly string[],
+): string {
+  if (reasons.some((reason) => reason.includes('capacity'))) {
+    return 'get_processor_queue';
+  }
+  if (
+    reasons.some(
+      (reason) => reason === 'underweight' || reason === 'overweight',
+    )
+  ) {
+    return 'manage_herd_work action=schedule kind=weigh';
+  }
+  if (reasons.some((reason) => reason.includes('welfare'))) {
+    return 'manage_livestock action:inspect';
+  }
+  if (reasons.some((reason) => reason.includes('clinical'))) {
+    return 'manage_livestock action:treat';
+  }
+  if (
+    reasons.some((reason) => reason === 'quarantine' || reason === 'withdrawal')
+  ) {
+    return 'manage_livestock action:standstill_status';
+  }
+  return 'manage_livestock action:inspect';
 }
 
 /** Bid ladder at one authoritative spread; callers cannot pass a spread. */

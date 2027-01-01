@@ -1,0 +1,64 @@
+{
+  "seed": "1",
+  "estimator": {
+    "sharedReferenceDag": 220,
+    "naturalObservation": 224061,
+    "naturalBytes": 152521
+  },
+  "naturalModelMessage": {
+    "chars": 2019,
+    "cap": 2000,
+    "visibleAlertIds": [
+      "nutrition:feed-share:H-001",
+      "nutrition:water-share:H-001",
+      "reserve:feed:H-001",
+      "reserve:water:H-001"
+    ],
+    "visibleDeadlineIds": [
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "filing:insurance_sales_closing",
+      "insurance:rma:sales_closing",
+      "lender:review:0",
+      "filing:property_tax_installment_1",
+      "labour_filing:minimum_wage_report:0"
+    ],
+    "totalAlerts": 25,
+    "totalDeadlines": 6,
+    "hasDigestField": true,
+    "hasCriticalField": true,
+    "hasTruncatedField": true
+  },
+  "orientation": {
+    "promptMentionsCap": true,
+    "promptMentionsEnvelope": true,
+    "schemaMentionsTruncation": true
+  },
+  "criticalCoverage": {
+    "naturalHasHerdCare": true,
+    "naturalAlertsOmitted": 21,
+    "workOrders": [
+      "wo-paused"
+    ],
+    "workOrdersOmitted": 1,
+    "noticesOmitted": 1
+  },
+  "liveOvercap": {
+    "threw": false,
+    "ok": true,
+    "truncated": true,
+    "bytes": 2318496,
+    "limit": 524288,
+    "digest": 64,
+    "criticalKeys": [
+      "alerts",
+      "alertsOmitted",
+      "alertsTotal",
+      "deadlines",
+      "cashFlow",
+      "herdCare"
+    ],
+    "previewChars": 1316,
+    "transcriptResultDigest": "55fd92e2d8bba00b8f73ebe281f9fffb93e312170754857676ab76b072df3cce",
+    "transcriptResultLimit": 524288
+  }
+}

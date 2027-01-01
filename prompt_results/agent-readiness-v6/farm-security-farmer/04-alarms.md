@@ -2,7 +2,9 @@
 
 Goal: raise a bounded alarm, see a high-severity alert, pay for one investigation, clear the alert once, and recover when the cap is reached.
 
-**Stage verdict: Partially functional.** Recording, alerts, one-time investigation, bounded cap recovery and seeded ids all work; the investigation has **no effect on deterrence or theft loss** (FS-1), and no engine source raises alarms.
+**Post-remediation status (2026-12-31): Functional.** Open alarms at the theft site now raise the deterrence factor (`OPEN_ALARM_UPLIFT`) and paid investigation restores it (FS-1); `theftNight` raises an engine alarm at the theft site.
+
+**Original stage verdict (pre-remediation, 2026-12-29): Partially functional.** Recording, alerts, one-time investigation, bounded cap recovery and seeded ids all work; the investigation had **no effect on deterrence or theft loss** (FS-1), and no engine source raised alarms.
 
 ## Trace
 

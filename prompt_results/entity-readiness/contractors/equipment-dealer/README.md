@@ -18,31 +18,56 @@ fees, and the dealer-financing equipment loan.
 - No `bun test`, full check chain or live provider was run. Runtime behaviour is
   **not re-probed**.
 
-## Verdict
+## Verdict (implementation pass, 2026-12-31)
+
+**Fully functional at the source-and-targeted-test level** — every defect the
+2026-12-28 audit flagged is implemented and verified by targeted tests. The
+dealer identity, 0.65/0.20 advice terms, 0¢/0-day read, persisted recommendation,
+purchase/repair pricing, 7–42 day lead-time queue, used-market immediacy,
+factory options, calibration stamp, auction/relist fees, 800 bps prime +
+rating-spread 1,095-day financing, ledger/NAV settlement and standing neutrality
+remain wired end to end, and the two medium and six low findings are closed:
+
+- EQD-01: `equipmentDealerPurchaseQuote` is the purchase/repair charge
+  authority; `equipmentDealerQuote` is the advice-driven market context.
+- EQD-02: the noise multiplier maps to higher-is-better precision; the
+  recommendation excludes owned stock, requires a useful capability and ranks
+  by capability match then price; new-vs-used uses the published conflict bias.
+- EQD-03: the order key excludes the issued machine id, so natural same-day
+  idempotent replay works.
+- EQD-04: quote financing refuses a D-rated farm with `NO_NEW_CREDIT`.
+- EQD-05: cancellation, direct sale and auction settlement clear the
+  `tax_basis:<machineId>` marker.
+- EQD-06: `buildObservation` projects the recommendation and an active
+  `adviceReadId` reads back free; unknown ids are refused.
+- EQD-07: the per-row lead-time map is documented and tested; the fallback
+  default remains 0.
+- EQD-08: used listings disclose the immediate NAV mark; anti-flip holds.
+
+- **Technical support:** Fully functional in source and targeted tests
+  (5 + 23 + 15 tests pass). No core-loop blocker, state corruption, harness
+  crash or money mint was found.
+- **Economic result:** Not runtime-probed in a 365-day run (source-derived
+  reconciliation remains in
+  [12-profit-and-repeatability.md](12-profit-and-repeatability.md)). Used
+  listings still carry a disclosed day-one NAV mark; a B-rated loan still
+  prices at 1,200 bps over 1,095 days.
+
+### Historical audit verdict (2026-12-28)
 
 **Partially functional** — the dealer identity, 0.65/0.20 advice terms, 0¢/0-day
 read, persisted recommendation, purchase/repair pricing, 7–42 day lead-time
 queue, used-market immediacy, factory options, calibration stamp, auction/relist
 fees, 800 bps prime + rating-spread 1,095-day financing, ledger/NAV settlement
 and standing neutrality all resolve in source and are wired end to end. Two
-medium defects remain: the dealer quote is advice-driven and is not the actual
+medium defects remained: the dealer quote is advice-driven and is not the actual
 purchase/repair charge authority (EQD-01), and the advice fidelity multiplier is
 passed into the recommendation inverted, while the recommendation ignores farm
-needs (EQD-02). Six low defects cover dead idempotent replay, a phantom tax
+needs (EQD-02). Six low defects covered dead idempotent replay, a phantom tax
 basis after cancellation, D-rated financing advertising, recommendation
 read-back friction, lead-time tier documentation drift and a punitive used-market
-NAV write-down.
-
-- **Technical support:** Partially functional. Every dealer-facing tool, schema,
-  availability predicate, handler, engine mutation, Night delivery notice,
-  ledger path, scoring bucket and invariant seam resolves in source. No core-loop
-  blocker, state corruption, harness crash or money mint was found.
-- **Economic result:** Not probed (source-only). Source-derived reconciliation
-  is in [12-profit-and-repeatability.md](12-profit-and-repeatability.md). The
-  1,095-day loan matures outside the 365-day season; a B-rated loan prices at
-  1,200 bps (8.0% prime + 4.0% spread); a used planter at catalog values loses
-  roughly 59% of its price to the day-one NAV appraisal. No single-seed or
-  reference profitability claim is made.
+NAV write-down. See [findings-and-fixes.md](findings-and-fixes.md) for the
+implementation status of every item.
 
 ## Findings summary
 

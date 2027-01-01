@@ -175,7 +175,7 @@ describe('midfixes-rest: power and waste status expose settlement authorities', 
         standaloneSurplus: { meteredKwh: number; enablingTool: string };
       }
     ).standaloneSurplus;
-    expect(surplus.enablingTool).toBe('settle_power_export');
+    expect(surplus.enablingTool).toBe('meter_standalone_generation');
     expect(surplus.meteredKwh).toBeLessThanOrEqual(1_000);
 
     const state = session.run.state;

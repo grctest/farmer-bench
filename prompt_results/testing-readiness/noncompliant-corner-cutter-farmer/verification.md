@@ -82,3 +82,39 @@ Re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree. Fix
 - `applySprayWorkOrder` contamination injection was verified by source inspection (it calls `recordContamination` only when `effectData.uncleanOverride === true`); the full work-order completion path was not replayed end-to-end.
 - Some tool-level routes (`manage_sprayer` action routing, `apply_grant` wiring) are source-verified rather than dispatched.
 
+
+## Implementation verification (2026-12-31)
+
+Post-fix verification for F-01..F-05. Commands run from `/workspace/farmer-bench` on the current tree.
+
+### Targeted checks for the implemented findings
+
+| Command | Result |
+|---|---|
+| `bun test tests/pest-weed-gates.test.ts` | **7 pass, 0 fail** (`sprayLabelPolicy` now matches the gate; strict hard-blocks all 16 reasons) |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts -t "label reason coverage"` | **2 pass, 0 fail** (STAGE_WINDOW books `spray_stage` + `stage_window` in standard and blocks in strict; unstamped field books no plant-back; active stamp still books one) |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts -t "blocking partition"` | **1 pass, 0 fail** (adds TEMPERATURE and STAGE_WINDOW strict assertions) |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts -t "a blocked year-end claim emits an appealable denial notice"` | **1 pass, 0 fail** (the late report now returns `CLAIM_LATE`) |
+| `bun test tests/insurance-claims.test.ts -t "both legacy and published codes stay registered"` | **1 pass, 0 fail** (asserts `canonicalToolCode('INSURANCE_CLAIM_LATE') === 'CLAIM_LATE'`) |
+| `bun test tests/unit/tools/wave5-spray-label-weather-authority.test.ts` | **1 pass, 0 fail** |
+| `bun test tests/unit/engine/p2-observation-market-paths.test.ts -t "applySprayLabelChecks"` | **1 pass, 0 fail** |
+| `bunx biome check` on the 7 edited source/test files | **clean** |
+| `lat check` | 263 pre-existing repo errors; no error attributable to the edited sections (one pre-existing broken link at `lat.md/tool-domains.md:7`) |
+
+### Deterministic probes
+
+- `/tmp/probe-nccf.ts` (seed 1, `applySprayLabelChecks` on clean `F-001` corn, `fungicide-generic`):
+  - before F-02: warnings `["high_wind","high_wind","plant_back_interval"]`, violations included `spray_plant_back`;
+  - after F-02: warnings `["high_wind","high_wind"]`, violations only `spray_drift` (no `spray_plant_back`);
+  - `sprayLabelPolicy('standard').hardBlockedReasons` = `["PHI","REI","BUFFER","PLANT_BACK","CROP_UNLABELED"]` (F-03);
+  - `isBlockingLabelReason('STAGE_WINDOW', true) === true` (F-01), `isBlockingLabelReason('TEMPERATURE', true) === true` (F-05).
+- `/tmp/probe-claim.ts` (`report_crop_loss` with a late notice): tool `code: CLAIM_LATE`, notice `code: CLAIM_LATE` (F-04).
+
+### Pre-existing / parallel-work failures observed (not caused by these fixes)
+
+- `bun test tests/unit/tools/work-order-label-zones.test.ts` — 11 pass, 4 fail: `2x label ... strict MAX_RATE` (extra `DRIFT_OFF_TARGET` from current working-tree drift geometry), `riparian zone ...`, `whole-field orders ...`, `whole-field spray ...` (BUFFER not blocking because current `sprayLegalContextWithBuffer` derives distance from the nearest neighbour ahead of the caller hint). No drift/buffer logic was changed for F-01..F-05; these arise from concurrent edits to `community.ts` / `work-order-planning.ts`.
+- `bun test tests/insurance-claims.test.ts` — 2 pass, 2 fail: both fail at `enroll_insurance` with `INVALID_ACRES` before reaching the late-claim assertion (parallel enrollment change).
+- `bun test tests/unit/engine/insurance-readiness-fixes.test.ts` — 9 pass, 4 fail (`NO_LOSS_RECORD` / Dec 10 cutoff mismatches from parallel `insurance-engine.ts` edits).
+- `bun test tests/unit/tools/insurance-readiness-fixes.test.ts` — 3 pass, 1 fail (`NO_LOSS_RECORD`).
+- `bun test tests/unit/tools/boundary.test.ts` — 18 pass, 1 fail; the inventory check lists 18 unregistered handler literals introduced elsewhere (none from these fixes).
+- `bun test tests/unit/engine/markets-certification-contracts.test.ts` — 10 pass, 1 fail (`over-rate spray...` stopped earlier by `DRIFT_RISK_EXCEEDED` in the current working tree).

@@ -103,7 +103,9 @@ describe('custom-work settlement idempotency', () => {
     expect(first.code).toBe('OK');
     const firstData = first.data as Record<string, unknown>;
     expect(firstData['recordedCents']).toBe(2000);
-    expect(first.state.finance.cashCents).toBe(cashBefore + 2000);
+    // Cash moves by the engine-costed margin: 2000 revenue minus 2 x 900
+    // published per-unit cost.
+    expect(first.state.finance.cashCents).toBe(cashBefore + 200);
     expect(
       first.state.programsState?.funds?.[
         customWorkCompletionKey('WO-HARVEST-1:M-HARVESTER')
@@ -138,7 +140,8 @@ describe('custom-work settlement idempotency', () => {
       workOrderId: 'WO-HARVEST-B',
     });
     expect(second.code).toBe('OK');
-    expect(second.state.finance.cashCents).toBe(cashBefore + 4000);
+    // Two engine-costed 2000-cent jobs settle 400 cents of margin in total.
+    expect(second.state.finance.cashCents).toBe(cashBefore + 400);
     const funds = second.state.programsState?.funds ?? {};
     expect(
       funds[customWorkCompletionKey('WO-HARVEST-A:M-HARVESTER')],

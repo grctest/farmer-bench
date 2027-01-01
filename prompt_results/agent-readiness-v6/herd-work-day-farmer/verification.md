@@ -109,3 +109,41 @@ Additional files read for the trace: `engine/observe-views.ts`,
 - Findings: 1 High, 3 Medium, 7 Low (HWD-01, 02, 03, 04, 06–12).
 - Resolved and re-verified: HW-01, HW-02, HW-04, HW-05, HWD-05.
 - Runtime evidence: none (no dispatcher probe authorised).
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands below were run from `/workspace/farmer-bench` with `timeout 180`
+(or `timeout 120` as noted). No full suite or directory-wide sweep was run.
+
+| Command | Result | Notes |
+|---|---|---|
+| `timeout 180 bun test tests/unit/engine/herd-work-v6.test.ts` | **pass** — 17 passed, 0 failed | New regressions covering HWD-01, 02, 03, 04, 06, 07, 08, 09, 10, 11, 12 |
+| `timeout 180 bun test tests/unit/engine/herd-work.test.ts` | **pass** — 6 passed | Existing herd-work engine suite |
+| `timeout 180 bun test tests/unit/engine/herd-work-session-cap.test.ts` | **pass** — 2 passed | Existing session-cap suite |
+| `timeout 180 bun test tests/unit/environmental-graze-rest-regressions.test.ts` | **pass** — 8 passed | Paddock parasite-burden regression after HWD-04 change |
+| `timeout 180 bun test tests/observation-alerts.test.ts` | **pass** — 11 passed | Observation alert slice |
+| `timeout 180 bun test tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts` | **pass** — 15 passed | Welfare index and premium regressions after HWD-09 change |
+| `timeout 180 bun test tests/unit/w2-processing.test.ts` | **pass** — 11 passed | Welfare floor / processor acceptance regression |
+| `timeout 120 bunx biome check <touched files>` | **pass with pre-existing warnings** — 0 errors; 2 pre-existing `noShadow` warnings in `herd-work.ts` | Touched files: `engine/herd-work.ts`, `tools/registry/herd-work.ts`, `tools/tool-codes.ts`, `engine/livestock-breeding.ts`, `engine/livestock-husbandry.ts`, `engine/livestock-welfare.ts`, `engine/observe.ts`, `tests/unit/engine/herd-work-v6.test.ts` |
+| `timeout 120 bunx biome check src/farmbench/tools/registry.ts` | **pre-existing error** — `lint/complexity/noUselessTernary` at line 1180 (present in HEAD, not introduced here) | Our edit in that file is only the `schedule` conditional-required group |
+| `timeout 120 lat check` | **pre-existing errors only** — 273 errors repo-wide; no new errors from the edited `lat.md/livestock-systems.md` links | Verified no diagnostics reference the new `restockVaccine`, `VACCINE_RESTOCK_COST_CENTS` or `herdWorkGuidance` links |
+| `timeout 180 bun test tests/unit/w4-care.test.ts` | **blocked by pre-existing import cycle** — `registry.ts:211 Cannot access 'foundationToolEntries' before initialization` via `foundation.ts -> settings.ts -> runner/perturbation.ts -> tools/registry.ts` | Introduced by a concurrent working-tree edit to `runner/perturbation.ts`, not by this remediation. The equivalent herd-work gate assertions are exercised directly in `herd-work-v6.test.ts`. |
+
+### New source anchors
+
+| Anchor | File present | Symbol present | Exported |
+|---|---|---|---|
+| `src/farmbench/engine/herd-work.ts#herdFecRecord` | yes | yes | yes |
+| `src/farmbench/engine/herd-work.ts#restockVaccine` | yes | yes | yes |
+| `src/farmbench/engine/herd-work.ts#VACCINE_RESTOCK_COST_CENTS` | yes | yes | yes |
+| `src/farmbench/engine/herd-work.ts#herdWorkGuidance` | yes | yes | yes |
+| `src/farmbench/engine/livestock-welfare.ts#WelfareReport.bodyConditionScore` | yes | yes | n/a (type field) |
+
+### Outcome
+
+- Findings implemented and verified: HWD-01, HWD-02, HWD-03, HWD-04, HWD-06,
+  HWD-07, HWD-08, HWD-09, HWD-10, HWD-11, HWD-12.
+- Resolved items re-verified: HW-01, HW-02, HW-04, HW-05, HWD-05.
+- No blocking findings remain.

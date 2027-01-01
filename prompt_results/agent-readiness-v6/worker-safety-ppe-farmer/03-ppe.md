@@ -57,3 +57,7 @@ Specific gates also read stock:
 - **Settled**: pass — balanced `equipment`/`cash` posting, and cash cannot go negative through the purchase.
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot. The heat-readout parity (F-02) and injury/comp observability (F-03) referenced here are implemented and verified; the PPE purchase, allocation and hazard-factor paths were re-verified unchanged.
+

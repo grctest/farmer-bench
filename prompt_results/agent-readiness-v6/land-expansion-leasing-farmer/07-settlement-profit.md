@@ -2,7 +2,8 @@
 
 ## Verdict
 
-**Partially functional** (source-verified). The Night settlement order, ledger
+**Functional** (source-verified, current tree 2026-12-31; the pre-remediation
+2026-12-28 verdict was "Partially functional", preserved below for provenance). The Night settlement order, ledger
 posting, tax/upkeep/insurance/lease-rent charges, NAV buckets and invariant checks
 are in place and the land-enterprise NAV double count is gone. Two findings still
 make settled outcomes untrustworthy: LAND-03 (rent-free land after termination) and
@@ -62,3 +63,5 @@ No fixed-seed 365-day run was executed.
 - No fixed-seed 365-day run was executed; a source-only audit cannot claim the
   persona reaches terminal state or a profit.
 - Runtime probe: not performed.
+
+> Implementation status (2026-12-31): every finding raised in this stage is remediated and verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

@@ -38,6 +38,8 @@ export interface HarvestSummaryInput {
   readonly costCents: number;
   /** Cumulative crusting emergence-loss share (0..1), when known. */
   readonly crustingLossShare?: number;
+  /** Settled combine-starvation loss share (percent) from the cart assignment. */
+  readonly starvationLossPct?: number;
   /** Harvest-exported nutrients (kg/ha) for the year-over-year balance. */
   readonly nutrientExportKgHa?: {
     readonly nitrogenKgHa: number;
@@ -73,6 +75,7 @@ function mergeHarvestSummary(
   const testWeight =
     input.testWeightLbPerBu ?? prior.testWeightLbPerBu ?? undefined;
   const crustingLossShare = input.crustingLossShare ?? prior.crustingLossShare;
+  const starvationLossPct = input.starvationLossPct ?? prior.starvationLossPct;
   const sumNutrients = (
     priorValue:
       | {
@@ -120,6 +123,7 @@ function mergeHarvestSummary(
     grade: worstGrade([prior.grade, input.grade]),
     ...(testWeight === undefined ? {} : { testWeightLbPerBu: testWeight }),
     ...(crustingLossShare === undefined ? {} : { crustingLossShare }),
+    ...(starvationLossPct === undefined ? {} : { starvationLossPct }),
     revenueCents,
     costCents,
     netCents: revenueCents - costCents,
@@ -177,6 +181,9 @@ export function upsertHarvestSummary(
         ...(input.nutrientReturnedKgHa === undefined
           ? {}
           : { nutrientReturnedKgHa: input.nutrientReturnedKgHa }),
+        ...(input.starvationLossPct === undefined
+          ? {}
+          : { starvationLossPct: input.starvationLossPct }),
         revenueCents: input.revenueCents,
         costCents: input.costCents,
         netCents: input.revenueCents - input.costCents,

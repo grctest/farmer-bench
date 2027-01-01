@@ -65,3 +65,11 @@ One exported helper is dead (MC-07), and two live actions (`dry_off`,
   produces for 245 of the 365 days and then sits dry; the persona must buy cows
   already in lactation or breed to keep producing (not in scope for this audit).
 - No fixed-seed 365-day runtime evidence exists — see [07-profit.md](07-profit.md).
+
+## Post-remediation (2026-12-31)
+
+- **MC-07 — fixed:** the dead `lactationCurveFraction` export was removed and its
+  `lat.md/livestock.md` references updated; `woodLactationYieldLbPerDay` through
+  `dailyMilkKg` is the sole live curve.
+- **MC-10 — fixed:** `dry_off` and `set_milking` are now in
+  `MANAGE_LIVESTOCK_ACTIONS`, so the exported action vocabulary advertises both.

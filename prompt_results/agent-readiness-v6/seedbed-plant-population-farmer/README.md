@@ -4,7 +4,29 @@ Static, source-first audit of `prompts/scenario-prompts/57-seedbed-plant-populat
 Re-derived from the current tree on 2026-12-29. Prior report contents were overwritten;
 `prior/` and `probes/` were left untouched (neither exists in this folder).
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
+
+**Functional** — all twelve findings in [findings-and-fixes.md](findings-and-fixes.md)
+are implemented and verified on the current tree. The planting pipeline is live end to
+end and the persona's core edge reaches the default zoned field: planter depth,
+downforce, plate/meter, tender cleanout, implement weight/tyre pressure and traffic lane
+flow through the zoned commitment into the zone stand's establishment factor and yield
+potential; stand emergence is observable (zone rows plus a field roll-up);
+crusting is live per zone; replants are pre-checked and guarded; and a fully occupied
+field refuses instead of burning seed.
+
+- **Technical support:** implemented. Zoned planting shares the whole-field
+  establishment parser/validator and applies the same seedbed/setup terms; the
+  observation, replant, occupancy, SKU and seed-cost seams were repaired.
+- **Economic result:** not re-probed at runtime. No fixed-seed dispatcher probe was run;
+  source-derived arithmetic supports the persona loop but no seed-1 or reference-year
+  profitability claim is made here. See [verification.md](verification.md) for the exact
+  commands and tests that were run.
+
+## Pre-remediation audit snapshot (2026-12-29, preserved)
+
+> Recorded before remediation; retained as historical evidence. Current state is the
+> post-remediation verdict above.
 
 **Partially functional** — source-verified only. The planting pipeline is live end to end
 (ticket → binding → seed consumption → zoned stand → NAV), but the persona's core edge

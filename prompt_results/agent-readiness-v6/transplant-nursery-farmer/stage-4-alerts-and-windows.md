@@ -38,3 +38,7 @@
 - F102-09 (Low): transplant alerts are slice-only, not in top-level `allAlerts`.
 - F102-05 (Medium): queued orders bypass the window/consumption gate entirely after activation (handled in stage 2).
 
+
+## Post-remediation status (2026-12-31)
+
+The findings touching this stage (F102-02 through F102-11) are implemented and verified; see `findings-and-fixes.md` → "Implementation status" for changed symbols and test evidence. The stage verdict above is preserved as the original pre-remediation snapshot.

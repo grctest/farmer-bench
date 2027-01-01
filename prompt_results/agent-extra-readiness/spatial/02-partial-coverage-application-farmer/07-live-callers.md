@@ -61,3 +61,7 @@ apply_manure (tools/registry/manure.ts:842)
 **Mixed.** Fertilizer and spray deposit helpers are live from tool-driven work orders; the manure
 zone helper is unreachable and the buffer mask helper is dead.
 
+**Post-implementation (2026-12-31): fixed.** `applyManureToZones` is reachable from the
+`spread_pen_manure` tool work order; `bufferMaskBlocked` is called by `applySprayToZones`; and
+`workedFraction`/`coverageCappedRate` are now live mask-derived inputs.
+

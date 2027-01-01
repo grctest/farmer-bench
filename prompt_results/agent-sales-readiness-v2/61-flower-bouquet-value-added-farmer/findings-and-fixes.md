@@ -163,3 +163,24 @@ Evidence classes: `source-verified` (file/symbol + live-caller chain) and
 | F-06 | Low | provisional data | no catalog rows for finished flower products |
 | F-07 | Low | design nuance | cull input refused/disposed, not discounted |
 
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current `src/` tree; every finding below was
+re-checked with the fixed-seed probes and the new regression file
+`tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts`
+(`bun test tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts`
+→ 4 pass, 0 fail).
+
+| Id | Status | Files and symbols changed | Evidence |
+|---|---|---|---|
+| F-01 | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#valueAddedAlerts` (`enablingTool: 'sell_product'`, reworded message); `src/farmbench/tools/registry/market-channels.ts#sell_direct` (finished-good exemption from the ornamental non-flower guard); `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock` (a `processed_*` kg lot is not a bunch lot) | New test "the pending-expiry alert points at the tool that settles the lot" and "sell_direct settles a kg-denominated processed bouquet on direct channels"; `probes/flower-probe2.ts` now returns `OK` on `florist_direct` (4,578 c/kg × 5 kg), `direct_local` (4,410) and `direct_csa` (4,662), with `saleUnit: "kg"` |
+| F-02 | Implemented and verified | `src/farmbench/tools/tool-codes.ts` already registers `RESIDUE_HOLD_ACTIVE` and `TRACEABILITY_INCOMPLETE` in `TOOL_RESULT_CODE_LITERALS` and `BOUNDARY_RESULT_CODES` | `SEED=1 probes/flower-probe3.ts` returns clean domain code `RESIDUE_HOLD_ACTIVE` (not `HARNESS_ERROR`) for a held source lot; `probes/flower-probe4.ts` returns `UNSOUND_LOT` |
+| F-03 | Implemented and verified | `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status` now derives `saleBlock` and `enablingTool` for `processed_*` lots from `finishedGoodSaleGate`/`finishedGoodSaleRefusal` (expiry + inherited withdrawal + traceability), matching the settlement gate | New test "food-safety readout reports EXPIRED_PRODUCT matching the sale gate"; `probes/flower-probe2.ts` day-12 expired window now shows `saleBlock: "EXPIRED_PRODUCT"`, `enablingTool: "dispose_expired_finished_good"` alongside `sell_product` `EXPIRED_PRODUCT` |
+| F-04 | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood` accepts a batch at the expiry boundary (`!batch.spoiled && now < expires` refuses; otherwise writes off once behind `value-added-expired-disposal:<lotId>`) | `probes/flower-probe2.ts` day-12 (batch not yet Night-spoiled) now returns `disposeCode: "OK"` with `writtenOffCents: 206929`, `disposalCostCents: 2500`; existing `tests/unit/agent-sales-readiness-v2-value-added.test.ts` covers the shared boundary |
+| F-05 | Implemented and verified | `src/farmbench/tools/registry/markets.ts#sellFinishedGoodLot` is exported | New test "sellFinishedGoodLot is an exported anchor" |
+| F-06 | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` contains `processed_bouquet` (4,200 c/kg), `processed_wreath` (3,600) and `processed_dried_flowers` (5,800) with `estimate`/`low` provenance; `finishedGoodPriceCentsPerKg` reads the catalog row and falls back to `PROCESSING_LINES` | `rg` confirms the rows; registry price remains 4,200 c/kg in the probes |
+| F-07 | Not a defect (documented design) | `src/farmbench/engine/food-safety.ts#UNSOUND_LOT_GRADES` | Cull bunches remain refused at processing with `QUALITY_REFUSED` and disposed (`probes/flower-probe.ts` `C-cull`, 200 bunches, 5,000 c) as documented in `lat.md/flowers.md`; no code change made |
+
+The audit's original defect findings and probe output above are retained
+unchanged as the pre-fix evidence.

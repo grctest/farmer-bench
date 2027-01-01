@@ -132,3 +132,54 @@ Method: fixed-seed runtime probes (`probes/probe-wet-traffic-compaction.seed1.ts
 **Finding.** `TILLAGE_FORBIDDEN_OPERATIONS.no_till` contains `till`; deep ripping is built as a `till` work order, so a no-till field cannot be deep-ripped (`TILLAGE_SYSTEM_CONFLICT`, `NO_TILL_FORBIDS_TILL`).
 
 **Fix.** Treat a `deep_till` effect as a distinct operation for the tillage-conflict check (`tillageConflictReason` / `start_work_order` call) so no-till forbids surface tillage but allows a subsoiler pass.
+
+---
+
+## Implementation status (2026-12-30)
+
+All sixteen findings were re-verified against the current `src/` tree and
+implemented at the root cause. Verification used focused dispatcher scripts
+(seed `1`) plus the targeted compaction unit test; no golden/reference hashes
+were regenerated.
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#catalogImplementWeightKg` (shared); `src/farmbench/engine/crop-operations.ts#machinePhysicsForOrder` (resolves `machineId ?? lastMachineId`, attachment + catalog weight floor); `crop-completion.ts` reuses the shared helper | Dispatcher wet till (8,000 kg / 180 kPa, `trafficOverride`): order `complete`, `field.compaction = 0.2814` (was `null`) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/crop-completion.ts#applyZonedPlantCompaction`; `src/farmbench/engine/scheduler/index.ts` (called once on zoned plant completion, both zone-order and fan-out); zoned till final zone in `scheduler/zone-commit.ts#applyProportionalFieldEffect` | Dispatcher `plant_field` on shipped zoned F-001 (day 50, 16 °C, saturated, forced): order completes, both zones planted, `field.compaction = 0.3264` (was `null`) |
+| F3 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (createOperationWorkOrder + fertilize path return `PRECONDITION_FAILED` with `{ code: WORK_WINDOW_CLOSED, reason: windowGate.code }`) | Dispatcher wet till without override: `PRECONDITION_FAILED`, `code: WORK_WINDOW_CLOSED`, `reason: TRAFFICABILITY` (no `HARNESS_ERROR`) |
+| F4 | High | Implemented and verified | `src/farmbench/engine/crop-operations.ts#compactionAfterPass` (PAW fraction drives the wet branch); `soilGradingQualityFactor` call sites already pass `plantAvailableWaterFraction` | Pure physics at loam field capacity (water 200, 8,000 kg / 180 kPa): `{ wetBase: 0.15, uplift: 0.1764 }` (wet branch now reachable) |
+| F5 | High | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` `start_work_order` `inputSchema` (deep depth/spacing keys with `MACHINE_PHYSICS_BOUNDS`); `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` | Dispatcher `start_work_order {operation:'till', deepDepthCm:45, shankSpacingCm:30}` → `OK`, `effectData.kind: 'deep_till'` |
+| F6 | Medium | Implemented and verified | `src/farmbench/tools/registry/observe.ts#get_soil_report` payload publishes `compaction`, `compactionProjection`, `deepCompaction`, `rootingDepthCm` | `get_soil_report({fieldId:'F-001'})` after state set: `compaction 0.42`, projection present, `deepCompaction 0.5`, `rootingDepthCm 90` |
+| F7 | Medium | Implemented and verified | `src/farmbench/tools/registry/work-windows.ts` passes `sprayTrafficable`; engine default already fell back to the positional `trafficable` | `manage_work_windows action=read` on saturated F-001: `spray.code = TRAFFICABILITY`, `harvest.code = TRAFFICABILITY` |
+| F8 | Medium | Implemented and verified | `src/farmbench/engine/tillage-policy.ts` (`TILLAGE_COMPACTION_RELIEF_PER_DAY`, residue-cover daily relief, no `compactionFactor`) | One-tick settlement at compaction 0.5: conventional `0.49995`, no-till `0.49991` (was `0.497` no-till / `0.5` conventional) |
+| F9 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts` writes `deepCompactionCarryover(...).carried` at the day-365 night boundary (`DEEP_COMPACTION_ANNUAL_PERSISTENCE = 0.9`) | Full-year pure carry: `0.6 → 0.54` (`yearsElapsed: 1`, `daysElapsed: 365`); persisted writer uses the same boundary |
+| F10 | Medium | Implemented and verified | `src/farmbench/engine/soil.ts#UpdateSoilWithFlux` `infiltrationFactor`; `src/farmbench/engine/agronomy-field-weather.ts` passes `1 - 0.5 * compaction01` | Direct flux: 20 mm event with `infiltrationFactor: 0.55` reduces infiltration from 20 mm to 18.91 mm and end water from 160 to 158.91 mm |
+| F11 | Medium | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#COUNTERFACTUAL_SPECS` (`wet-traffic-compaction-farmer` field lens) | `COUNTERFACTUAL_LENSES.some(id === 'wet-traffic-compaction-farmer') === true` |
+| F12 | Low | Implemented and verified | `src/farmbench/engine/crop-operations.ts` till branch reads `field.deepCompaction ?? 0`; shallow pass leaves subsoil/rooting untouched | Shallow till on surface compaction 0.4: `deepCompaction: null` (was seeded from surface) |
+| F13 | Low | Implemented and verified | `src/farmbench/engine/agronomy.ts` night relief gated on PAW band (`PAW ≤ 1`) instead of `WFPS < 0.5` | Source-verified: field capacity no longer skips the nightly `× 0.999` relief |
+| F14 | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#get_field_status` row publishes `compactionProjection`, `deepCompaction`, `rootingDepthCm` | `get_field_status({fieldId})` after state set: projection present, `deepCompaction 0.5`, `rootingDepthCm 90` |
+| F15 | Low | Implemented and verified | `src/farmbench/engine/facade.ts` calls `enableWorkWindows(state, options.seed)` at run creation | `createRun({seed:'1'})` opening `extendedSystems.workWindow.today` is non-null |
+| F16 | Low | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` deep-rip args bypass the tillage conflict; `src/farmbench/engine/state/invariants-extra.ts#assertTillageState` exempts `deep_till` | On a `no_till` field: shallow till still `TILLAGE_SYSTEM_CONFLICT`, deep-rip `{deepDepthCm:45, shankSpacingCm:30}` returns `OK` with `effectData.kind = 'deep_till'` |
+
+### Intentional behavior changes
+
+- A till pass now charges a wet smear (`compactionAfterPass`) even though
+  `completeWorkOrder` releases the machine binding; the resolved physics uses
+  the last bound machine and the catalog implement-weight floor.
+- Zoned plant and zoned till completions now write one field-level compaction
+  value; previously the per-zone paths wrote none.
+- A non-trafficable till/fertilize refusal is a domain `PRECONDITION_FAILED`
+  (`WORK_WINDOW_CLOSED`) instead of an unregistered `TRAFFICABILITY` code.
+- Field capacity is now in the wet-uplift band, so wet passes charge the
+  documented `+0.15` wet base and wet weight/pressure coefficients.
+- `start_work_order` accepts the deep-rip keys (`deepDepthCm`, `shankSpacingCm`,
+  mm/inch and snake_case aliases).
+- `get_soil_report` and `get_field_status` publish the compaction projection and
+  subsoil state; `manage_work_windows` reports `spray` trafficability.
+- Per-tick tillage-policy relief is a small residue-cover-driven daily share
+  (not the per-pass `compactionFactor`), and the night freeze-thaw/biology
+  relief is no longer skipped at field capacity.
+- `deepCompactionCarryover` is now applied at the day-365 night boundary;
+  scalar infiltration mirrors the grid `1 - 0.5 * compaction01` modifier.
+- `no_till` still forbids surface tillage but permits a validated `deep_till`.
+- Added a paired `wet-traffic-compaction-farmer` counterfactual lens.

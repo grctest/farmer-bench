@@ -15,28 +15,14 @@ Drive `plantZone` per planned zone; is every intended zone planted exactly once?
 - `plantZone` maps only the matching `zoneId` (`zones.map(zone => zone.id !== input.zoneId ? zone : { ...planted })`) and `validateZonePlant` refuses an already-active zone with `ZONE_OCCUPIED`; re-entry through `applyZoneDECommit` also returns early when a zone is already active.
 - `probes/probe-02` confirms a zoned single-zone plant (`zoneId: 'Z-01'`) returns `OK` and books only `Z-01`.
 
-## What is broken or missing
+## What was broken and is now fixed
 
-**Finding F-01 (High): an all-ineligible whole-field plant still books and charges seed.**
+**Finding F-01 (High, fixed): an all-ineligible whole-field plant no longer books or charges seed.**
 
-- In `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (line 2036):
-
-  `const bookedIds = plantable.length > 0 ? plantable : scope.zoneIds;`
-
-  so when every zone is skipped (for example both zones already carry a crop), the fallback re-books all scope zones instead of refusing.
-- `probes/probe-05-empty-eligibility.seed1.ts` shows the live `plant_field` result:
-  - code `OK`;
-  - `zoneResults` both `ZONE_OCCUPIED`;
-  - a booked `active` order with `zones: [Z-01, Z-02]`;
-  - the probe seed lot drops from `2,680,000` to `1,340,000` seeds at booking;
-  - after the order completes, both zones still carry the original corn stands and the seed remains deducted (no refund).
-- This violates the intended per-zone semantics ("skipped zones are skipped"): the agent is charged seed for a booking that cannot plant anything.
-
-## Recommended fix
-
-- In `createZonedPlantingWorkOrder`, treat `plantable.length === 0` on a whole-field request as a refusal (or at minimum a non-booking notice): return a code such as `FIELD_OCCUPIED` / `NO_ELIGIBLE_ZONES` with `zoneResults` and the `MIXED_FIELD_USE_ZONE_TOOL` notice, and do not call `createOperationWorkOrder` or `consumeSeedInventoryForPlantOrder`.
-- Keep the mixed-field booking when at least one zone is plantable; only the empty-eligible case should refuse.
-- Add a regression test using `probes/probe-05` as the fixture (occupied-zones whole-field plant must not decrement seed inventory).
+- `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` now computes `bookedIds = plantable` and, when `plantable.length === 0`, returns `FIELD_OCCUPIED` (or the first blocked zone code) with `zoneResults` and `enablingTool` **before** `createOperationWorkOrder` and `consumeSeedInventoryForPlantOrder`.
+- `probes/probe-05-empty-eligibility.seed1.out` (seed 1): whole-field `plant_field` with both zones already carrying corn returns `FIELD_OCCUPIED`, `zoneResults` both `ZONE_OCCUPIED`, `booked: null`, and the seed lot is untouched (`seedBefore = seedAfter = 2,680,000`); both stands remain `active`.
+- Partial booking still occurs when at least one zone is plantable (`probes/probe-02-fanout-mixed-notice.seed1.out`: mixed field books only `Z-02`).
+- Regression test: `tests/unit/runner/zone-tools.test.ts` → `all-occupied whole-field plant refuses without booking an order or consuming seed`.
 
 ## Evidence
 

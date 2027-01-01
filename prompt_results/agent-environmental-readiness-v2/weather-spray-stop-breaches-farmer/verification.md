@@ -73,3 +73,44 @@ All scripts were executed with `bun`; outputs are saved beside each script as `.
 - lat.md references unresolved: 0.
 - Probes executed: 7; outputs: 7 `.out` files; probe errors: 0.
 - No `src/`, test, catalog, config, or `lat.md/` file was modified by this audit.
+
+## Implementation verification (2026-12-30)
+
+The audit findings were fixed in current source and verified with targeted checks only
+(no full suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/weather-spray-stop-breaches-readiness.test.ts` | 8 pass / 0 fail (preview schema camel+snake, unconditional stop pause, rainfast window, 0.75 specified drift tier, acre-scaled breach hours, deterministic dry hours, scheduler/resume PPE gate) |
+| `bun test tests/unit/engine/chunk-t10-ticket.test.ts` | 9 pass / 0 fail (settlement records `spray_drift` + `spray_stop_breach` directly) |
+| `bunx biome check --write <13 touched source files + 2 test files>` | no errors on touched files |
+
+Unrelated pre-existing failures observed and not chased: `tests/strict-policy-gates.test.ts`
+(canonical-JSON `undefined` in an existing machine fixture plus rotation/refuge cases),
+`tests/unit/v6-crop-physics.test.ts` (harvest unit conversion), `tests/unit/w2-spray.test.ts`
+(weed tool ladder), `tests/unit/engine/p2-environmental-observability.test.ts` (apiary
+catalog), and `tests/unit/tool-schema-parity.test.ts` (rejected price alias).
+
+### Changed symbols
+
+- `src/farmbench/tools/registry.ts` — `READ_ARG_ALLOWLIST` gains `stopRule`, `stop_rule`,
+  `completionDay`, `completion_day`; `input-schema-fallbacks.json` matches.
+- `src/farmbench/tools/registry/observability.ts` — `getSprayStopStatus` parses snake
+  aliases and echoes `stopRuleValues` + `weather`.
+- `src/farmbench/engine/scheduler/index.ts` — stop-rule pause unconditional; auto-dispatch
+  enforces `sprayPPEStocked`.
+- `src/farmbench/engine/crop-interventions.ts` — `sprayRainWashoffFactorOverWindow`,
+  `SPRAY_RAINFAST_FAILURE_EFFICACY`.
+- `src/farmbench/engine/crop-operations.ts` — window washoff, `spray_rainfast` violation,
+  `applySprayTicketDriftTerm` production call, published hourly rate import.
+- `src/farmbench/engine/spray-ticket-terms.ts` — drift tiers, direct `spray_stop_breach`
+  record, published `SPRAY_STOP_HOURLY_COST_CENTS` + `sprayStopCostHours`, `dryHoursSinceRainFor`.
+- `src/farmbench/tools/work-order-label-checks.ts` — deterministic dry hours and
+  `applicationConditionsFromGeometry` wiring.
+- `src/farmbench/tools/registry/field-work.ts`, `src/farmbench/engine/observe-views.ts` —
+  zoned stand crop id, `rainfastHours`/`hoursSinceRain` on `sprayStop`.
+- `src/farmbench/engine/observe.ts` — sprayStop type + label-preview dry hours.
+- `src/farmbench/engine/compliance.ts`, `src/farmbench/tools/registry/compliance.ts` —
+  `sprayStopComplianceSummary` in `get_nmp_status`.
+- `src/farmbench/tools/registry/scheduler.ts` — `resume_work_order` PPE gate.
+- `lat.md/compliance-trade.md`, `lat.md/tests/unit-engine.md` — updated behavior docs.

@@ -99,3 +99,30 @@ Key recorded values:
 - lat.md references: 6; unresolved: 0.
 - Probes run: 4; failures: 0.
 
+
+## Implementation verification (2026-12-30)
+
+Targeted post-fix checks (full suites were intentionally not run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/worker-heat-safety-readiness.test.ts` | 7 pass, 0 fail (19 expects) — F1–F8 and stage-2 heat evidence |
+| `bun test tests/unit/engine/safety-waste-depth.test.ts tests/unit/runner/observe-status-tools.test.ts tests/unit/engine/summer-heat-spike-readiness.test.ts tests/unit/engine/labour-compliance-safety.test.ts tests/unit/engine/equipment-labour-input-safety-wellbeing.test.ts tests/unit/v6-livestock-physiology.test.ts` | 50 pass, 0 fail (236 expects) |
+| `bun test tests/unit/engine/worker-heat-safety-readiness.test.ts tests/unit/runner/observe-status-tools.test.ts` | 17 pass, 0 fail (53 expects) |
+| `bunx biome check --write <8 touched files>` | no errors; 5 pre-existing warnings |
+
+Observed unrelated pre-existing failures when running the wider
+`chunk-t11-market.test.ts` and `v6-workforce-compliance.test.ts` files:
+`set_labour_reserve` returns `VALIDATION_ERROR` (so the T11 reserve/bond tests fail
+on the unchanged tool) and `hire_worker`/apiary gate assertions fail. These are not
+caused by this change set; the T11 Night-injury hook itself reached the injury
+notice/comp-claim path in that run.
+
+Intentional behavior/value changes recorded (no goldens regenerated):
+
+- Night injury base rate changed from `0.0002` to `0.01` (`NIGHT_INJURY_BASE_RATE`).
+- `ergonomicInjuryRate` certified multiplier changed from `0.75` to `0.5`.
+- `workerStrainExposure` now reports worked hours (0 when idle) instead of the
+  scheduled `shiftHours`.
+- `get_safety_status` payload gains `incidents`, `certificationCoverage` and
+  `enablingTools`; `get_worker_exposure` heat factor now uses regime-aware weather.

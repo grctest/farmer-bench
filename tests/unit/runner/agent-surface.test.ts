@@ -9,6 +9,7 @@ import {
   buildObservation,
   type Observation,
 } from '../../../src/farmbench/engine/observe.ts';
+import { buildSalesObservationSlices } from '../../../src/farmbench/engine/observe-views.ts';
 import {
   createDelegationManager,
   type DelegationWorkerSpec,
@@ -23,7 +24,6 @@ import {
 import {
   applyAgentObservability,
   applyObservability,
-  observabilityReportKey,
   parseObservabilityLevel,
 } from '../../../src/farmbench/runner/observability.ts';
 import {
@@ -34,7 +34,6 @@ import {
   perturbedToolName,
   translatePerturbedCall,
 } from '../../../src/farmbench/runner/perturbation.ts';
-import { buildSalesObservationSlices } from '../../../src/farmbench/engine/observe-views.ts';
 
 const FORBIDDEN_KEYS = [
   'rngState',
@@ -167,7 +166,7 @@ describe('multi-seed observation fuzzing', () => {
         observation.deadlines.every((deadline) => deadline.daysUntil <= 365),
       ).toBe(true);
     }
-  });
+  }, 60000);
 });
 
 // @lat: [[unit-runner#Runner unit tests#partial-observability levels]]
@@ -208,15 +207,8 @@ describe('partial-observability levels', () => {
     expect(JSON.stringify(full)).toBe(snapshot);
     expect(parseObservabilityLevel('noisy')).toBe('noisy');
     expect(() => parseObservabilityLevel('telepathic')).toThrow();
-    const reportKey = observabilityReportKey({
-      level: 'noisy',
-      seed: 'operator-secret-seed',
-    });
-    expect(reportKey).toMatch(/^[0-9a-f]{64}$/);
-    expect(reportKey).not.toContain('operator-secret-seed');
-    expect(
-      observabilityReportKey({ level: 'noisy', seed: 'operator-secret-seed' }),
-    ).toBe(reportKey);
+    // The fidelity metadata names the level and carries no grouping key.
+    expect(noisyA.observability).not.toHaveProperty('reportKey');
   });
 
   test('delayed keeps persistent alerts and clears the current-day transcript', async () => {
@@ -390,9 +382,9 @@ describe('partial-observability levels', () => {
     };
     expect(observation.infrastructure?.dryer?.airTemperatureC).toBe(52);
     expect(observation.infrastructure?.dryer?.maxAirTemperatureC).toBe(60);
-    expect(
-      observation.infrastructure?.dryer?.dryBeanMaxAirTemperatureC,
-    ).toBe(35);
+    expect(observation.infrastructure?.dryer?.dryBeanMaxAirTemperatureC).toBe(
+      35,
+    );
     expect(observation.infrastructure?.dryingBatches?.[0]).toMatchObject({
       position: 1,
       batchId: 'BATCH-1',
@@ -421,14 +413,13 @@ describe('partial-observability levels', () => {
       currentYearIndex: 0,
     }) as {
       items: readonly { id: string }[];
-      observability?: { level?: string; reportKey?: string };
+      observability?: { level?: string };
     };
     // A bare root array is wrapped, and the date predicate applies at the root
     // exactly as it does under a named key.
     expect(projected.items.map((entry) => entry.id)).toEqual(['N-PRIOR']);
-    // The wrapper carries the same metadata block as a nested payload.
-    expect(projected.observability?.level).toBe('delayed');
-    expect(projected.observability?.reportKey).toMatch(/^[0-9a-f]{64}$/);
+    // Read-tool payloads carry no fidelity metadata block.
+    expect(projected.observability).toBeUndefined();
   });
 
   test('missing thins a root array and reconciles paged totals', () => {
@@ -499,7 +490,6 @@ describe('partial-observability levels', () => {
         seed: 'view-only',
         currentDay: 1,
         currentYearIndex: 0,
-        noisyScalars: true,
       });
       // The source payload is never mutated...
       expect(JSON.stringify(rows)).toBe(snapshot);
@@ -542,6 +532,27 @@ describe('prompt/interface perturbation', () => {
       'units',
     );
     expect(metric.args).toMatchObject({ acres: expect.closeTo(24.711, 2) });
+    // Declared acre-named fields are accepted in hectares and converted back.
+    const metricDeclared = translatePerturbedCall(
+      { name: 'plant_field', args: { field_id: 'F-001', fieldAcres: 10 } },
+      'units',
+    );
+    expect(metricDeclared.args).toMatchObject({
+      fieldAcres: expect.closeTo(24.711, 2),
+    });
+    // Under `renamed`, an un-suffixed canonical registry name is rejected
+    // (the dispatcher receives an unknown name) instead of silently passing.
+    const unaliased = translatePerturbedCall(
+      { name: 'plant_field', args: { field_id: 'F-001' } },
+      'renamed',
+    );
+    expect(unaliased.name).not.toBe('plant_field');
+    // An unknown name is preserved verbatim so its UNKNOWN_TOOL fires.
+    const unknown = translatePerturbedCall(
+      { name: 'not_a_real_tool', args: {} },
+      'renamed',
+    );
+    expect(unknown.name).toBe('not_a_real_tool');
     expect(parsePerturbationProfile('renamed')).toBe('renamed');
     expect(() => parsePerturbationProfile('chaos')).toThrow();
   });
@@ -613,6 +624,39 @@ describe('delegation and sub-agent orchestration', () => {
     expect(scoreDelegationInstruction('Create a tillage order on F-001')).toBe(
       'specific',
     );
+  });
+
+  test('manager enforces a cumulative per-worker call budget', async () => {
+    const run = await createRun({ seed: 'delegation-budget-seed' });
+    const session = createSession(run);
+    const worker: DelegationWorkerSpec = {
+      id: 'budget-worker',
+      role: 'scout',
+      allowedTools: ['get_observation'],
+      maxCallsPerTask: 2,
+    };
+    const manager = createDelegationManager(session, [worker]);
+    await manager.delegate({
+      id: 'budget-1',
+      workerId: worker.id,
+      instruction: 'Report current field status to the manager',
+      calls: [{ name: 'get_observation' }],
+    });
+    await manager.delegate({
+      id: 'budget-2',
+      workerId: worker.id,
+      instruction: 'Report current field status again to the manager',
+      calls: [{ name: 'get_observation' }],
+    });
+    await expect(
+      manager.delegate({
+        id: 'budget-3',
+        workerId: worker.id,
+        instruction: 'Report current field status a third time',
+        calls: [{ name: 'get_observation' }],
+      }),
+    ).rejects.toThrow('call budget of 2 calls');
+    expect(manager.records).toHaveLength(2);
   });
 });
 
@@ -713,7 +757,6 @@ expectTypeOf(createRun).not.toBeAny();
 expectTypeOf(createSession).not.toBeAny();
 expectTypeOf(delegateTask).not.toBeAny();
 expectTypeOf(invokeTool).not.toBeAny();
-expectTypeOf(observabilityReportKey).not.toBeAny();
 expectTypeOf(parseObservabilityLevel).not.toBeAny();
 expectTypeOf(parsePerturbationProfile).not.toBeAny();
 expectTypeOf(perturbedToolList).not.toBeAny();

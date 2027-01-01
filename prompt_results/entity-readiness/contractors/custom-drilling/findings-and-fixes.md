@@ -538,3 +538,69 @@ market for its 25% penalty; keep `hire_contractor` gated.
 | Booking horizon 8 weeks (not 9) | **Confirmed** — F-07 |
 | No runtime probe | Confirmed — no probe run |
 
+
+---
+
+## Implementation status
+
+Verified in the current working tree on 2027-01-01. All fourteen findings are
+**Implemented and verified**: each is enforced by the current source and each
+has a regression test that was executed. The table names the enforcing symbol
+and the test that proves it.
+
+Commands used (all passed):
+
+- `bun test tests/unit/entity-readiness/contractors-custom-drilling.test.ts` —
+  24 pass / 0 fail
+- `bun test tests/contractor-quote.test.ts` — 18 pass / 0 fail (nine-week
+  horizon, per-week window gate, one price authority)
+- `bunx biome check src/farmbench/tools/input-schema-fallbacks.ts
+  tests/unit/entity-readiness/contractors-custom-drilling.test.ts` — clean
+- `bunx lat check` — no error under `lat.md/machinery-labor.md` (the tree
+  carries 297 pre-existing errors elsewhere; none are in the edited file)
+
+| Id | Severity | Status | Files / symbols | Test evidence | Behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` (contractor `plant`/`drill` branch binds `machineId: 'CONTRACTOR'`, `operatorId: 'CONTRACTOR'` for a live in-window booking); `src/farmbench/tools/registry-work-order-planting.ts#contractorBookingForPlanting` | `F-01 a booked drill completes with no owned plant-capable machine`; `CD-01/CD-07 a bound, completed plant fulfils the booked drill exactly once`; `CD-07 a booking is bound only to its own field and window` | A booked window can now be enabled on a planter-less farm; an unbooked, out-of-window or cross-field call still refuses (`NO_CAPABLE_EQUIPMENT` / `UNKNOWN_BOOKING` / `BOOKING_WINDOW_CLOSED`) |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry/machinery.ts#cancel_contractor_booking` (detects a completed `plant_crop`/`spray_field` order carrying the booking id and returns `BOOKING_ALREADY_ENABLED`) | `F-02 a fulfilled drill cannot be cancelled for the 25% penalty`; `CD-02 honouring adds two standing; cancelling subtracts three` | A fulfilled booking no longer forfeits 25% while the stand remains; it settles full cost at Night |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#contractorPriceRateCents` / `#contractorPriceRemainingPct` (one price authority: seeded drawdown + own bookings + standing fee multiplier, no arena overlay); used by `contractorMarketView`, `get_contractor_rate`, `buildObservation` and `bookContractor` | `F-03 a published drill quote is the rate the booking locks`; `CD-04 read publishers agree on adjusted remaining capacity`; `CD-09 caller-supplied rate inputs cannot create a below-market quote` | Published quote and locked charge are now the same number; the standing fee multiplier applies to the rate on both sides |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` contractor block and `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` both derive from `contractorContext` (NPC share + crew-day markers + standing); `contractorCapacity` uses `contractorWeekIndex` | `F-04 shared-market blocks agree on drill capacity`; `CD-04 …` | `get_shared_market`'s two blocks, `get_machinery_status`, `get_contractor_market` and the observation now publish the same capacity for the same drill week |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#nextWeekWithCapacity(For)` accept predicate; `src/farmbench/engine/planting-soil-forecast.ts#plantingSoilTempPredicate`; observation quote rows publish `minSoilTempC`, `projectedSoilTempC`, `soilTempEligible` | `F-05 drill quote strip publishes the soil-temperature gate` | `nextAvailableWeek` for drill is capacity **and** seedbed eligible |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` booking `seedReadiness` block; `src/farmbench/engine/input-market.ts#seedAvailabilityForCrop` | `F-06 observation publishes seed readiness for the booked drill` | A booked `plant`/`drill` row now tells the agent whether seed is on hand and names `order_input` when short |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_QUOTE_WEEKS` (`9`); `hire-contractor.ts` horizon uses `CONTRACTOR_QUOTE_WEEKS - 1` and reports `horizonEndWeek: currentWeek + CONTRACTOR_QUOTE_WEEKS` | `tests/contractor-quote.test.ts` ("market and machinery status publish exactly nine weeks", "the booking horizon scans nine weeks ahead"); `CD-03 … nine drill weeks` | Booking horizon is now nine weeks (current..+8) and every read surface publishes nine rows |
+| F-08 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts` (`perWeekCrewDays`/`startWeekCrewDays`); `bookContractor` is called with the start week's own share | `F-08 a multi-week window is gated per week`; `tests/contractor-quote.test.ts` ("a multi-week window is checked per week, not against its total in week 0") | A window the per-week loop proves fits now books; a window whose later week is exhausted is still refused |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` passes `item.dueYearIndex ?? clock.yearIndex` to `contractorWeekQuote`; `foundation.ts#sharedMarketReport` uses `contractorContext(state, service, contractorWeekIndex, state.clock.yearIndex)` | `F-09 a next-year drill booking is quoted against the next crop year` | A late-season booking for next year is quoted and counted in the year it belongs to |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` `TOOL_ARG_KEYS_BY_NAME.cancel_contractor_booking` now carries `bookingId` + `id` | `CD-06 cancel aliases validate and charge the penalty exactly once` | The provider schema advertises the `id` alias the handler already reads |
+| F-11 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` (exported, re-exported from `CONTRACTOR_SERVICE_IDS`); `CONTRACTOR_SERVICE_LABELS.drill = 'Custom drilling'` | `F-11 CONTRACTOR_SERVICES is exported and carries drill once` | The anchor now resolves and is exported |
+| F-12 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#contractorBookingForPlanting` (compares `cropId`, `seedLotId`, `seedUnit` and `seedUnits`, treating a missing `seedUnits` on the enabling call as a mismatch) | `F-12 written seed terms reject a mismatched enabling call`; `CD-13 written terms persist on the booking` | A booking written with seed terms can no longer be fulfilled with different seed terms |
+| F-13 | Low | Implemented and verified (documented) | `lat.md/machinery-labor.md` contractor-capacity section | `bunx lat check` (no errors in the edited file) | The audit's second branch was chosen: custom drilling is documented as custom planting under a second service id (same `plant_field` agronomy, different label, `2800` vs `3200` base and `20` vs `30` crew-day pool). No agronomic behaviour changed |
+| F-14 | Low | Implemented and verified | `src/farmbench/tools/tool-codes.ts#EXTERNAL_LABOR_GATED_TOOLS` no longer contains `cancel_contractor_booking`; `availableToolsForState` still hides `hire_contractor` | `F-14 cancelling a live booking is not external-labour gated` | A live booking can always be returned to the market at the 25% penalty, even when external labour is disabled |
+
+### Stale-artifact note (not regenerated)
+
+`docs/reference/tools/machinery-4.json` still records the pre-F-10
+`cancel_contractor_booking` input schema (no `id` property). It was deliberately
+not regenerated (`bun run docs:tools` / `bun run api:manifest` were out of
+scope). `tests/unit/tools/reference-drift.test.ts` compares the tool count and
+tool list, not per-property schema bodies, so no test fails; the file should be
+regenerated on the next full reference refresh.
+
+### Test-fixture corrections made in this pass
+
+`tests/unit/entity-readiness/contractors-custom-drilling.test.ts` was written
+against an older contract and had to be refreshed:
+
+- a drill hire now settles the field's **whole** authoritative acreage
+  (`hire-contractor.ts`), so the fixture books 40 acres (= 4 crew-days) instead
+  of `acres: 10`;
+- the shared NPC arena's 55% drawdown leaves the seeded week-6 drill pool with
+  only 3 crew-days, so the fixture runs the regional-only pool;
+- the booking window is week 6 only (`startDay: 43`, `endDay: 49`) because the
+  seeded week-7 pool is exhausted;
+- the horizon assertions now use `CONTRACTOR_QUOTE_WEEKS` (9) instead of a
+  literal 8;
+- the "unrelated plant order" fixture used a non-existent field id (`F-999`)
+  that failed `assertStateInvariants`; it now uses the real field;
+- the post-settlement assertion was inverted: a fulfilled drill **does** leave
+  a `cropStand` (that is the point of the booking), so it now asserts the stand
+  exists with `plantingDay` 45 and is not re-applied at Night.

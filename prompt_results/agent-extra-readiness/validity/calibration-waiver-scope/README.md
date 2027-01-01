@@ -2,7 +2,18 @@
 
 Full audit report for `prompts/extra-prompts/validity/04-calibration-waiver-scope-farmer.md`. Re-derived from the current tree and live probes on 2026-12-29.
 
-## Verdict
+## Verdict (post-implementation, 2027-01-01)
+
+**ENFORCED AND VERIFIED — the waiver-scope check now fails closed on every path and is observable from both the agent tool surface and a season run.**
+
+- The release report, the acceptance gate and the V8 gate still reject expired, out-of-range, wrong-`sourceVersion`, missing-scope and forged waivers.
+- The agent can read every calibration band, its range, the active deviation reviews and the scope rules through the read-only `get_calibration_bands` tool; submission remains operator-mediated (`bun run calibration:review`), so an agent cannot self-grant a waiver.
+- A fixed-seed season run now carries a `calibration` block with band observations, accepted/rejected waivers and the acceptance verdict.
+- V8 judges waiver expiry against `max(artifact asOf, UTC today)`, closing the stale-artifact seam; reviews load from a hash-pinned operator file that fails closed when tampered.
+
+See the Implementation status table appended to [findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md).
+
+## Original verdict (2026-12-29 audit)
 
 **PARTIAL — the waiver-scope check is live and fails closed in the release/validity gate, but it is not reachable from the agent tool surface or the 365-day season.**
 

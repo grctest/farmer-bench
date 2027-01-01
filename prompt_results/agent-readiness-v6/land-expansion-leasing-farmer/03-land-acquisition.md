@@ -2,7 +2,7 @@
 
 ## Verdict
 
-**Functional** (source-verified) for the core buy/sell/auction mechanics. Engine-owned
+**Functional** (source-verified, current tree 2026-12-31) for the core buy/sell/auction mechanics. Engine-owned
 pricing, closing costs, capital-gain handling, field materialisation, lien/stand
 guards and duplicate-id rejection are present. Residual gaps owned by other stages:
 LAND-03 (`terminate_lease` leak), LAND-05 (parcel lien guard unreachable).
@@ -59,3 +59,5 @@ LAND-03 (`terminate_lease` leak), LAND-05 (parcel lien guard unreachable).
   deliberate (`F52R-1` comment) but means a day-250 lease pays half the annual cash
   rent for that lease year.
 - Runtime probe: not performed.
+
+> Implementation status (2026-12-31): every finding raised in this stage is remediated and verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

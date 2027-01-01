@@ -4,6 +4,32 @@ Audit of `prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`, r
 
 ## Overall verdict
 
+**Functional — all v6 findings remediated (2026-12-31).**
+
+- **Technical support: functional.** Every named diversification, power-export, ancillary and exit tool (17 total, including both power-export names) is uniquely registered, provider-visible, phase-correct and schema-shaped, and the agritourism → field-to-energy → metered export → digester/digestate → ancillary income → NAV → retirement paths exist in source with once-keyed, balanced ledger postings. All eight open findings from the 2026-12-28 audit (F18-02 .. F18-09) are implemented in source and covered by regression tests; F18-01 was already resolved. See "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result: unchanged — not viable as a standalone one-season (365-day) profit path by source-derived arithmetic.** A 365-day season captures only one annual energy payment: solar first-year NAV ≈ −330,000 c/acre and wind ≈ −540,000 c/acre (published payback 7.5 / 8.75 years); agritourism, custom work and off-farm wages share a 4,000,000 c season ceiling; the digester is exactly NAV-neutral (`digesterNavDeltaCents() === 0`) and needs the opening 60-head herd raised to ≥100 head. This is an economic-calibration verdict, not a defect.
+
+## Findings disposition (post-remediation)
+
+| ID | Severity | Status | Implementation |
+|---|---|---|---|
+| F18-09 | Critical | Implemented and verified | `hostAgritourism` posts revenue/labour legs only when non-zero; exhausted caps return `OK` with `revenueCents: 0` |
+| F18-02 | High | Implemented and verified | Non-crop cover gate compares the day's cumulative headcount (`AGRITOURISM_NO_COVER_HEADS_PER_DAY`) |
+| F18-03 | Medium | Implemented and verified | Conversion is whole-field: sub-area `acres` is ignored/echoed and priced over the whole field |
+| F18-04 | Medium | Implemented and verified | `settleBiogasRevenue` gets the `NOT_DUE` due-day gate and a `settleBiogasAtYearEndNight` Night caller |
+| F18-05 | Medium | Implemented and verified | `record_ancillary_income` shares the owner-day budget and charges `wellbeing.workedHoursToday` |
+| F18-06 | Medium | Implemented and verified | Retiring a digester writes off stranded digestate lots and reports them |
+| F18-07 | Low | Implemented and verified | `harvest_dinner.maxHeadsPerDay` lowered to the reachable 19 |
+| F18-08 | Low | Implemented and verified | `get_enterprise_status`/`get_upcoming_obligations` expose the decommission/resale split and `accounts_payable` |
+
+## Pre-remediation audit snapshot (2026-12-28)
+
+> Preserved original audit evidence. The verdict, gate summary and findings summary
+> below describe the tree **before** the v6 remediation; the current state is the
+> "Findings disposition" table above.
+
+### Overall verdict (2026-12-28)
+
 **Partially functional**
 
 - **Technical support: Partially functional.** Every named diversification, power-export, ancillary and exit tool (17 total, including both power-export names) is uniquely registered, provider-visible, phase-correct and schema-shaped, and the agritourism → field-to-energy → metered export → digester/digestate → ancillary income → NAV → retirement paths exist in source with once-keyed, balanced ledger postings. Fixed-seed probes on seed `1` exercised the whole strategy end-to-end over the public dispatcher (including both NAV bases, decommission discharge and a second-year settlement). One Critical harness crash (F18-09), one High gate bypass (F18-02) and four Medium / two Low defects keep this strategy from a clean pass (see [findings-and-fixes.md](findings-and-fixes.md)).
@@ -17,7 +43,7 @@ Audit of `prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`, r
 - **Horizon:** 365 days × 4 phases = 1,460 ticks (`DAYS_PER_CROP_YEAR = 365`, `TICKS_PER_CROP_YEAR = 1460`).
 - **Evidence classes:** `source-verified` (current source reads), `source-derived arithmetic` (constant/catalog arithmetic, not proof of execution), `runtime-probed` (seed-1 public dispatcher probes), `committed-artifact` (existing tests read, not run).
 
-## Gate summary (five-step view)
+### Gate summary (five-step view, pre-remediation)
 
 | Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
 |---|---|---|---|---|---|---|---|
@@ -29,7 +55,7 @@ Audit of `prompts/scenario-prompts/18-diversified-ancillary-income-farmer.md`, r
 | 6 Monetization / exit / NAV | yes | yes | yes | partial (stranded digestate, F18-06) | yes | yes | n/a |
 | 7 Profit / repeatability | n/a | partial | n/a | no (one-season) | partial | partial | no |
 
-## Findings summary
+### Findings summary (pre-remediation)
 
 | ID | Severity | One-line |
 |---|---|---|

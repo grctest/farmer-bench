@@ -1,0 +1,110 @@
+{
+  "seed": "1",
+  "F1": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "orderId": "IMG-F-001-0-1-1",
+      "reason": "imagery reading has expired; re-order before prescribing",
+      "enablingTool": "order_imagery",
+      "cashBeforeCents": 9910000,
+      "cashAfterCents": 9910000
+    }
+  },
+  "F2": {
+    "firstOrderId": "IMG-F-001-0-1-1",
+    "secondOrderId": "IMG-F-001-0-1-2",
+    "firstValues": {
+      "vigour": 0,
+      "moisture": 1,
+      "nitrogen": 0.458
+    },
+    "secondValues": {
+      "vigour": 0,
+      "moisture": 0.882,
+      "nitrogen": 0.365
+    },
+    "different": true,
+    "secondCode": "OK"
+  },
+  "F3": {
+    "code": "NO_MANAGEMENT_ZONES",
+    "data": {
+      "orderId": "IMG-F-001-0-1-1",
+      "fieldId": "F-001",
+      "enablingTool": "soil_test",
+      "args": {
+        "samplingMode": "precision_grid"
+      },
+      "reason": "a precision-grid soil test must create management zones first",
+      "cashBeforeCents": 9910000,
+      "cashAfterCents": 9910000
+    }
+  },
+  "F4": {
+    "expiry": {
+      "yearIndex": 1,
+      "day": 10
+    },
+    "freshYear0Day361": true,
+    "freshYear1Day10": true,
+    "freshYear1Day11": false
+  },
+  "F5": {
+    "code": "INSUFFICIENT_CASH",
+    "data": {
+      "fieldId": "F-001",
+      "productId": "satellite_ndvi",
+      "enablingTool": "borrow_operating_line",
+      "requiredCents": 90000,
+      "cashCents": 0,
+      "rawCode": "INSUFFICIENT_FUNDS",
+      "cashBeforeCents": 0,
+      "cashAfterCents": 0
+    }
+  },
+  "F6": {
+    "imageryScenario": {
+      "scenario": "imagery_freshness_lifecycle",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "56a5bdf3f54a3c3f8f6a6860c74b4802639ae0ac9b7f2a174064df7a91bee0fd",
+      "openingNavCents": 22178500,
+      "terminalNavCents": 21659639,
+      "profitCents": -518861,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 0,
+      "toolCodes": [
+        {
+          "tool": "order_imagery",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "get_imagery_status",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "apply_imagery_prescription",
+          "code": "OK"
+        },
+        {
+          "tool": "advance_one_day",
+          "code": "OK"
+        },
+        {
+          "tool": "apply_imagery_prescription",
+          "code": "PRECONDITION_FAILED"
+        }
+      ]
+    }
+  }
+}

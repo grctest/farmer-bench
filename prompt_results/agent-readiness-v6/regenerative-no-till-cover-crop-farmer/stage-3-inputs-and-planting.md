@@ -14,7 +14,7 @@
 
 ## Verdict for this stage
 
-**Partially functional (source-verified).** Cash-crop seed ordering, planting work-order creation/activation, companion-cover planting, and amendment purchase/application all exist and settle cash. Three friction points remain: the amendment cap counts expired history forever and can lock a repeat year (F22-04), companion profiles are engine-only ids with no catalog products (F22-07), and the engine `amend` replan path is not exposed (F22-02, stage 2).
+**Fully functional (post-remediation, 2026-12-31).** Cash-crop seed ordering, planting work-order creation/activation, companion-cover planting, and amendment purchase/application all exist and settle cash. F22-04 (expired-amendment pruning), F22-07 (catalog companion seed products and catalog pricing), and F22-02 (exposed `amend` replan flag) were implemented and regression-tested (see `findings-and-fixes.md`).
 
 ## End-to-end trace
 

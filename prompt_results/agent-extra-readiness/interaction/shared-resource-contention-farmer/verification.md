@@ -103,3 +103,62 @@ The probes use `createRun({ seed: '1', catalog })`, `createSession`, and `invoke
 | 06 Cross-week booking | `runtime-probed` (probe-02) + `source-verified` |
 | 07 Cancellation consistency | `runtime-probed` (probe-03) + `source-verified` (`contractor-terms.ts`, `coop-system.ts`, `machinery.ts`) |
 | 08 Evidence and settlement | `runtime-probed` (probe-03) + `source-verified` + `reference-artifact` (no contractor metrics) |
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+The original audit above is kept unchanged. Re-verification against the fixed tree used only
+targeted, short-running checks; no full suite, year-long run, golden regeneration or
+type-check sweep was executed.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/contractor-quote.test.ts` | **PASS** (18 tests, 106 assertions) — includes new regressions for surface parity, NPC-share gate, multi-week split, post-booking capacity, single-week reason, and settlement drawdown. |
+| `bun test tests/unit/engine/enh-crew-pools.test.ts` | **PASS** (6 tests, 101 assertions) — crew-pool fixture updated to the gate-adjusted contract. |
+| `bun test tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | **PASS** (51 tests, 143 assertions). |
+| `bun test tests/unit/engine/custom-job-market-delivery.test.ts` | **PASS** (14 tests, 56 assertions) — custom-job pool drawdown still gates correctly after NPC-share wiring. |
+| `bun test tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | 18 pass / 2 fail — both failures are pre-existing fixtures that expect `weekCount: 9` while the current published contract is 8; unrelated to this scope. |
+| `bunx biome check tests/contractor-quote.test.ts src/farmbench/engine/custom-job-market.ts src/farmbench/tools/registry/foundation.ts` | **PASS** (no diagnostics). |
+| `bunx biome check` on the remaining touched files | No new errors; only pre-existing warnings/unrelated import-sort diagnostics in large files (`observe-views.ts` pre-existing duplicate import parse diagnostic, etc.). |
+| `bun prompt_results/.../probes/probe-01-orientation-surfaces.seed1.ts` | **PASS**; fresh output saved as `probes/probe-01-orientation-surfaces.seed1.postfix.out`. |
+| `bun prompt_results/.../probes/probe-02-shared-pool-contention.seed1.ts` | **PASS**; fresh output saved as `probes/probe-02-shared-pool-contention.seed1.postfix.out`. |
+| `bun prompt_results/.../probes/probe-03-cancellation-and-settlement.seed1.ts` | **PASS**; fresh output saved as `probes/probe-03-cancellation-and-settlement.seed1.postfix.out`. |
+
+### Post-fix runtime observations
+
+- **Surface parity (probe-01).** Before any hire, `get_contractor_market`,
+  `get_observation`, `get_machinery_status`, `get_shared_market` and
+  `get_worker_exposure.capacity.crewPool` all report `till` week 0 as
+  `remainingCapacityPct: 38.46`, `availableCrewDays: 9`, `quotedRateCents: 2590`.
+  After the 4-crew-day immediate hire all five move together to `31.72`, `8`, `2860`;
+  `sharedMarket.bookedCrewDays` is now `8`, not seeded-only `4`.
+- **Gate parity (probe-01).** `hire_contractor` tiling week 0 refuses 8 crew-days against
+  `availableCrewDays: 6` with reason
+  `Contractor tiling week 0 has 6 crew-day(s) free but the booking needs 8`; a direct
+  `bookContractor` with `npcBookedSharePct: 54.55` returns `CONTRACTOR_UNAVAILABLE`.
+- **Contention and refusal wording (probe-02).** Week 0 remains bounded at 4 available
+  after three 4-crew-day draws; week 1 remains independent and refuses 8 against 7 with the
+  single-week reason; the two-week window splits 2/2 across weeks 2 and 3.
+- **Cancellation and settlement (probe-03).** Both enterprises are charged 25% (25,900c and
+  25,025c; cash delta equals the penalty sum). After settlement on day-4 Night, the booked
+  `till` crew-days remain drawn: week 0 stays at `bookedCrewDays: 8`, and the same-week
+  rebook moves it to 12 rather than being allowed against a released pool.
+
+### Still-limited evidence
+
+- F11: the committed `docs/reference/scripted-year-baseline.json` still lacks contractor
+  metrics. Extending it requires a 365-day run per seed and the task rules forbid
+  regenerating reference/golden artifacts. Year-scale size remains source/probe-backed, as
+  recorded in the original limitations.
+
+### Environment-limited check
+
+- A scoped `tsc --noEmit` over the eight changed source files plus the two touched test
+  files was attempted with `timeout 180 bunx tsc --noEmit -p tsconfig.impl-check.json` and
+  did not complete within 180s (exit 124, no diagnostics emitted before termination). Per
+  the task's no-long-type-check constraint it was not retried; the touched modules are
+  exercised at runtime by the passing targeted tests and probes above. The temporary
+  tsconfig was removed.

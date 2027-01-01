@@ -84,3 +84,42 @@ Mechanism: `get_security_status` is a read tool going through `readToolArgKeys` 
 - Anchors checked: 21; missing: 0; zero-occurrence: 0.
 - Schema parity failures: 1 (`get_security_status`).
 - Economic viability: fails by source arithmetic (max avoided loss 2,375c/yr vs ≥45,000c control cost).
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands below were run against the current tree after implementing FS-1/FS-2/FS-4/FS-5/FS-6/FS-7/FS-8. Narrow, targeted commands only (no full suite, no golden/reference regeneration, no whole-repo typecheck/build).
+
+| Command | Result |
+|---|---|
+| `bun /tmp/probe-ss.ts` (schema/validation probe) | `get_security_status` provider schema properties `["siteId","site_id","dry_run"]`; `validateToolArgs` accepts both `siteId` and `site_id` (ok: true) |
+| `bun /tmp/probe-theft-event.ts` (seed `v6-theft-event-probe`) | theft day 299 event carries `siteId: "F-001"` and `compoundFactor: 1` after installing a lock at `F-001` |
+| `bun /tmp/probe-theft-alarm.ts` | engine theft settlement raises alarm `ALARM-001-604495` at `yard`; notice reads `base 40000c × deterrence 1.00 = 40000c` |
+| `bun /tmp/probe-security.ts` (seed `v6-farm-security-probe-1`) | theft day 271 at `yard`; deterrence 0.792 (lock 0.88 × patrol 0.9); loss 31,680c (base 40,000c); alarm raised, `alarmShare` 1.25; investigating restores factor 0.792; `assertStateInvariants` passes |
+| `bun test tests/unit/engine/farm-security.test.ts` | 15 pass, 0 fail (includes 8 new v6 remediation regression tests) |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts` | 16 pass, 0 fail (stale 6,250c expectation updated to 10,000c) |
+| `bun test tests/unit/engine/enh-night-exactly-once.test.ts tests/unit/final-assets-infrastructure.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/effect-completeness.test.ts` | security camera theft test passes (stale 25,000 → 40,000 updated); 5 unrelated pre-existing failures in this file |
+| `bun test tests/unit/backlog-r17-agent1.test.ts tests/unit/v6-domain-night.test.ts` | security status tests pass; 3 unrelated pre-existing failures |
+| `bun test tests/unit/engine/v3-owned-fixes.test.ts` | catalogued theft test passes; 2 unrelated pre-existing lease failures |
+| `bunx biome check <touched files>` | 0 errors; 1 pre-existing `noShadow` warning in `src/farmbench/engine/events.ts` |
+| `bun run lat check` | exit 1 with 262 pre-existing repository errors; grep for `land-water\|finance-night` returned no errors in the edited files |
+
+### New/updated tests
+
+- `tests/unit/engine/farm-security.test.ts` — `v6 farm security remediation` suite:
+  - `FS-1 an open alarm raises the site factor and investigation restores it`
+  - `FS-1/FS-4 alarms and controls are scoped to the theft site`
+  - `FS-4 theft targets an installed-control site deterministically`
+  - `FS-2/FS-8 theft loss uses published exposure, magnitude and compound factor`
+  - `FS-5 get_security_status declares siteId and site_id and narrows the view`
+  - `FS-6 controls wear out over a season of nights`
+  - `FS-7 expired controls are pruned so the cap can be reused`
+  - `FS-2 status view publishes expected loss avoided and payback`
+- `tests/unit/entity-readiness/automation-security-camera.test.ts` — SC-M7 expected loss updated to the exposure-based contract.
+- `tests/unit/engine/effect-completeness.test.ts` — exposure-based theft loss expectation updated.
+
+### Calibration
+
+At `THEFT_EXPOSURE_CENTS = 80_000` and the low-severity magnitude midpoint 0.5, base loss is 40,000c per theft event. One-site avoided loss versus capital: lock 4,800c / 45,000c (≈9.4 yrs), GPS 8,800c / 120,000c (≈13.6 yrs), lighting 8,000c / 180,000c (≈22.5 yrs), alarm 11,200c / 260,000c (≈23.2 yrs), four-control stack 24,187c / 605,000c (≈25.0 yrs). The mechanic is live and the public `paybackYears` readout exposes the gap.

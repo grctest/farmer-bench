@@ -1,0 +1,45 @@
+{
+  "F1_activation": "DAYLIGHT_WINDOW_CLOSED",
+  "F1_active_pause": {
+    "status": "paused_weather",
+    "reason": "daylight_closed",
+    "operatorId": null
+  },
+  "F1_active_resume": {
+    "status": "active",
+    "operatorId": "W-owner",
+    "progressed": 1
+  },
+  "F2_worker_cap": {
+    "qualified": false,
+    "dispatchStatus": "queued"
+  },
+  "F2_owner_cap": {
+    "qualified": false,
+    "dispatchStatus": "queued"
+  },
+  "F3_capacity": {
+    "code": "OK",
+    "hasDaylightHours": true,
+    "hasFieldHours": true,
+    "phases": [
+      "morning",
+      "afternoon",
+      "evening",
+      "night"
+    ]
+  },
+  "F3_workforce_status": {
+    "code": "OK",
+    "hasFatigue": true,
+    "hasSpendLimit": true,
+    "hasCertifications": true,
+    "hasQualifiedOperations": true
+  },
+  "F3_work_orders": {
+    "code": "OK",
+    "hasOperatorQualified": true,
+    "hasOperatorFatigue": true,
+    "hasDaylightLegal": true
+  }
+}

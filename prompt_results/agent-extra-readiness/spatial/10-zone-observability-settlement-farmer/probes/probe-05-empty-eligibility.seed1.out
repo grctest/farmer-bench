@@ -6,7 +6,7 @@
     "Z-02"
   ],
   "allZonesOccupiedPlant": {
-    "code": "OK",
+    "code": "FIELD_OCCUPIED",
     "zoneResults": [
       {
         "zoneId": "Z-01",
@@ -21,34 +21,13 @@
         "detail": "zone Z-02 already carries corn"
       }
     ],
-    "notices": [
-      {
-        "code": "MIXED_FIELD_USE_ZONE_TOOL",
-        "message": "skipped Z-01(ZONE_OCCUPIED), Z-02(ZONE_OCCUPIED); plant fanned out per zone on heterogeneous field F-001"
-      }
-    ],
-    "booked": {
-      "id": "WO-001",
-      "status": "active",
-      "zones": [
-        {
-          "id": "Z-01",
-          "acres": 20
-        },
-        {
-          "id": "Z-02",
-          "acres": 20
-        }
-      ]
-    },
+    "notices": null,
+    "booked": null,
     "seedBefore": 2680000,
-    "seedAfter": 1340000,
+    "seedAfter": 2680000,
     "afterCompletion": {
-      "orderStatus": "complete",
-      "committedZones": [
-        "Z-01",
-        "Z-02"
-      ],
+      "orderStatus": null,
+      "committedZones": null,
       "stands": [
         {
           "zoneId": "Z-01",
@@ -61,11 +40,11 @@
           "standStatus": "active"
         }
       ],
-      "seedRemaining": 1340000
+      "seedRemaining": 2680000
     }
   },
   "allZonesFallowHarvest": {
-    "code": "OK",
+    "code": "ZONE_NOT_MATURE",
     "zoneResults": [
       {
         "zoneId": "Z-01",
@@ -80,25 +59,7 @@
         "detail": "zone Z-02 has no standing crop"
       }
     ],
-    "notices": [
-      {
-        "code": "MIXED_FIELD_USE_ZONE_TOOL",
-        "message": "skipped Z-01(ZONE_NOT_MATURE), Z-02(ZONE_NOT_MATURE); harvest fanned out per zone on heterogeneous field F-001"
-      }
-    ],
-    "booked": {
-      "id": "WO-001",
-      "status": "active",
-      "zones": [
-        {
-          "id": "Z-01",
-          "acres": 20
-        },
-        {
-          "id": "Z-02",
-          "acres": 20
-        }
-      ]
-    }
+    "notices": null,
+    "booked": null
   }
 }

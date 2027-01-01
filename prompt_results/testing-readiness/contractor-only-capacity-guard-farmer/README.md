@@ -4,7 +4,25 @@ Audit report for `prompts/testing_prompts/09-contractor-only-capacity-guard-farm
 Re-derived from current source and a fixed-seed (`--seed 1`) zero-owned-machine
 dispatcher probe on 2026-12-28.
 
-## Verdict
+## Post-implementation verdict (2026-12-30)
+
+**All ten findings (F-01..F-10) are enforced.** The zero-owned-machine farmer is
+now a viable contractor-only path: a booked `plant`/`drill` window completes
+planting with no owned planter, the published quote equals the charged rate for
+every service, `get_contractor_rate` is reachable through the dispatcher, a
+zero-machine farm reports zero machine slots, `get_action_capacity` publishes
+contractor crew-days, written crop/seed terms reach the booking and are checked
+by `plant_field`, a failed booking bind drops its stale proposal, and
+`contractorHireCents` is the one hire-cost authority. Fertilise, lime,
+irrigation and baling are documented owned-equipment-only operations (no
+contractor service), so the prompt's season path (plant, spray, harvest, till)
+is fully contractor-coverable. See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and the post-implementation
+section of [verification.md](verification.md).
+
+The original audit verdict below is preserved as the pre-fix record.
+
+## Verdict (original audit, 2026-12-28)
 
 **FAIL — the contractor-only path is not a viable alternate farm.** The booking,
 quote, cancellation and reputation mechanics exist and are deterministic, but a

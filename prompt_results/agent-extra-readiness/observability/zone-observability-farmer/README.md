@@ -12,6 +12,18 @@ tool surface on a fixed seed.
 
 ## Verdict
 
+**PASS — every defect flagged by the audit is now implemented and verified.**
+The zone/grid/herd readers are registered, routed and callable; zone alerts are
+built with structured cause chains and warn/critical severity; the briefing
+mapping preserves both; cursor paging is exact and stable; zone-only crop truth
+now scouts through the alert's enabling tool; legacy shapes stay additive with
+no zone/pen detail; `pageAudit` is arithmetic and complete at every limit; and
+the wire error contract matches the documented schema bound. Post-fix evidence
+lives in [findings-and-fixes.md](findings-and-fixes.md#implementation-status)
+and [verification.md](verification.md#post-fix-verification).
+
+### Original audit verdict (2026-12-29, retained for traceability)
+
 **PARTIAL — live and correct in the common path, blocked for the zoned-crop
 shape.** The zone/grid/herd readers are registered, routed and callable; zone
 alerts are built with structured cause chains and warn/critical severity; the

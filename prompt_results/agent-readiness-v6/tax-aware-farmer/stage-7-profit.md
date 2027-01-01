@@ -74,3 +74,9 @@ profitability.
 plumbing reconciles and the second-cycle gates are year-scoped, but the two central
 economic levers (real §179 consumption and equipment/structure capital gains) are
 defective, and no probe was run to turn source arithmetic into a measured season P&L.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-01, TAX-AF-04 and TAX-AF-06 are implemented and verified with targeted tests
+(see `findings-and-fixes.md` "Implementation status"). Technical support: fully
+functional. Economic viability: not re-probed with a 365-day fixed-seed dispatcher run.

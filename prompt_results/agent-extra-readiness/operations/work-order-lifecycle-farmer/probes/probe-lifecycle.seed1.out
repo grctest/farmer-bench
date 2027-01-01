@@ -8,6 +8,7 @@
     "observationCode": "OK",
     "observedOrderKeys": [
       "acres",
+      "allowedTransitions",
       "areaRateAcH",
       "automation",
       "basePriority",
@@ -19,8 +20,10 @@
       "daylightLegal",
       "domain",
       "dueDay",
+      "enablingTool",
       "enterpriseId",
       "fieldId",
+      "governingConstraint",
       "id",
       "lastProgressHours",
       "lastProgressTick",
@@ -29,7 +32,9 @@
       "operation",
       "operatorId",
       "overdueBumps",
+      "overdueDays",
       "pausedDay",
+      "pausedDays",
       "pausedReason",
       "pausedYearIndex",
       "priority",
@@ -41,7 +46,7 @@
     ],
     "exposesStatus": true,
     "exposesOperation": true,
-    "exposesAvailableOperations": false,
+    "exposesAvailableOperations": true,
     "alerts": [
       {
         "id": "work_order:WO-001",
@@ -55,16 +60,16 @@
       "ok": false,
       "code": "VALIDATION_ERROR",
       "harness": false,
-      "stateBefore": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
-      "stateAfter": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateBefore": "223b54e8d5c61465a65656c0299659aa8f1883270d7ad58a5c49f43e0bafc017",
+      "stateAfter": "223b54e8d5c61465a65656c0299659aa8f1883270d7ad58a5c49f43e0bafc017",
       "stateUnchanged": true
     },
     "pause": {
       "ok": false,
       "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
-      "stateAfter": "e9d8cfc510a04d91d9c7f8756a239dced4a5c7800ddec33d1f21587e3f8c060e",
+      "stateBefore": "223b54e8d5c61465a65656c0299659aa8f1883270d7ad58a5c49f43e0bafc017",
+      "stateAfter": "223b54e8d5c61465a65656c0299659aa8f1883270d7ad58a5c49f43e0bafc017",
       "stateUnchanged": true,
       "message": "invalid work order transition: proposed -> paused_operator"
     }
@@ -95,32 +100,32 @@
       "ok": false,
       "code": "VALIDATION_ERROR",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
       "stateUnchanged": true
     },
     "activate_work_order_same_machine": {
       "ok": false,
-      "code": "MACHINE_OUT_OF_SERVICE",
+      "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
       "stateUnchanged": true
     },
     "activate_work_order_other_machine": {
       "ok": false,
-      "code": "IMPLEMENT_INCOMPATIBLE",
+      "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
       "stateUnchanged": true
     },
     "pause_work_order": {
       "ok": false,
       "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
       "stateUnchanged": true,
       "message": "invalid work order transition: complete -> paused_operator"
     },
@@ -128,8 +133,8 @@
       "ok": false,
       "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
       "stateUnchanged": true,
       "message": "invalid work order transition: complete -> cancelled"
     }
@@ -142,43 +147,41 @@
   },
   "terminalAdvisoryMutations": {
     "reorder_work_order": {
-      "ok": true,
-      "code": "OK",
+      "ok": false,
+      "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "e88b9967c1187b25e6f2297d2d0dbb3650b511ab729d09452d2a77b86aeb56c9",
-      "stateAfter": "8ae33f2ca3d675dcdbe0cc88809cdd31c7a7b7efe4661a219c07fba9d41f38be",
-      "stateUnchanged": false,
-      "priority": 9
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateUnchanged": true,
+      "priority": 0
     },
     "set_resume_conditions": {
-      "ok": true,
-      "code": "OK",
+      "ok": false,
+      "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "8ae33f2ca3d675dcdbe0cc88809cdd31c7a7b7efe4661a219c07fba9d41f38be",
-      "stateAfter": "5a214b2918ffdea774df0a98ef1cabd89cce99caa364cfd7f9e6c5c643c3fa43",
-      "stateUnchanged": false,
-      "resumeConditions": {
-        "min_soil_temp": 12
-      }
+      "stateBefore": "55b59066472fdff88ebf4e81282e933123a1104c55e971e9e8e44ec4f2d026be",
+      "stateAfter": "953340e05ba59e6b86fc8d4061e9153423de5be49c5819a68afbe546e9b5d7e2",
+      "stateUnchanged": false
     }
   },
   "completedVisibleInObservation": false,
+  "recentlyCompletedVisibleInObservation": true,
   "cancelled": {
     "cancelCode": "OK",
     "activate": {
       "ok": false,
-      "code": "MACHINE_OUT_OF_SERVICE",
+      "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
-      "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateBefore": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
+      "stateAfter": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
       "stateUnchanged": true
     },
     "cancelAgain": {
       "ok": false,
       "code": "LIMIT_REACHED",
       "harness": false,
-      "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
-      "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+      "stateBefore": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
+      "stateAfter": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
       "stateUnchanged": true,
       "message": "invalid work order transition: cancelled -> cancelled"
     },
@@ -188,10 +191,10 @@
     "ok": false,
     "code": "VALIDATION_ERROR",
     "harness": false,
-    "stateBefore": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
-    "stateAfter": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987",
+    "stateBefore": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
+    "stateAfter": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce",
     "stateUnchanged": true
   },
   "harnessErrorsRecorded": 0,
-  "finalStateHash": "889f14d2fc16a394a7a5a1e640b4a48d43f96a1bcd4aa3f7b28cfafddc191987"
+  "finalStateHash": "77f21119f51c4be8519275c7c9da7822ae166af41a25259b2d7d446fbdd624ce"
 }

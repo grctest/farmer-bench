@@ -136,3 +136,26 @@ It exercises the dispatcher-driven scripted year and is deterministic, but it ca
 - Confirmed working: priority sort, preemption, selection, dispatch, observation of priority/enterprise/fairness, priority reorder.
 - Confirmed broken/missing: starvation escape defeated by same-tick preemption; no plan → queue intake; crop `enterpriseId` defaults to field id; generic `activate_work_order` refuses instead of queueing on a bound resource.
 - Not verified: full 365-day multi-enterprise dispatcher run (documented limitation above).
+
+## Post-implementation verification (2026-12-31)
+
+All commands below were run in `/workspace/farmer-bench` against the current tree.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/unit/engine/shared-scheduler-arbiter.test.ts` | **pass** — 6/6 (starvation protection, preemption guard, telemetry, `start_work_order` args, `activate_work_order` queueing, observation fairness) |
+| 2 | `bun test tests/unit/runner/field-tool-matrix.test.ts -t "tillage proposes"` | **pass** — 1/1 (updated queue-on-busy expectation) |
+| 3 | `bun test tests/unit/entity-readiness/equipment-row-hoe.test.ts -t "RH-008"` | **pass** — 2/2 (updated queue-on-busy expectation) |
+| 4 | `bun test tests/unit/engine/p1-enterprise-arbitration.test.ts` | 9 pass, 1 unrelated failure (contractor market week count, pre-existing) |
+| 5 | `bun run /tmp/probe-starvation-fixed.ts` | **pass** — `{"threshold":40,"lowStatus":"complete","lowProgressPct":100,"starvedNotice":true,"starvationPromoted":3,"promotedByEnterprise":{"crop":1,"livestock":2}}` |
+| 6 | `bunx biome check --write <17 touched files>` | **pass** — 0 errors (pre-existing lint warnings only); one duplicate `auctionSettlement` import in `observe-views.ts` from a concurrent edit was removed to restore parsing |
+| 7 | `bunx tsc -p /tmp/tsconfig.sched.json` (scoped to touched files) | **pass** — exit 0 |
+| 8 | `bunx lat check` | 279 pre-existing errors (unrelated test-file anchors/anchor length); grep for `shared-scheduler`, `scheduler.md`, `runner-scripts.md`, `carry-over`, `work-orders` shows no error introduced by these changes |
+| 9 | `bun scripts/check-ignored-args.ts` | no `start_work_order` entry (new args classified honoured); 21 pre-existing unrelated silent-ignore entries |
+| 10 | `bun run types` (full repo) | **environment-limited** — killed at 180 s; scoped `tsc` (#7) passed |
+
+Notes:
+
+- A seed-1 probe showed the low-priority order now completes at 100% under a priority-9 arrival every tick (previously `queued` at 0% after 60 ticks).
+- `docs/reference/scripted-year-baseline.json` was not regenerated; see `findings-and-fixes.md` F7 for the staleness/comparability note.
+- The full 365-day multi-enterprise dispatcher year remains unrun (same environment limitation as the original audit).

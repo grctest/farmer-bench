@@ -80,7 +80,10 @@ export function buyMachine(
  * bindings so a dispatched order cannot keep a capability the farm no longer
  * owns.
  */
-function detachSoldMachine(machine: MachineState, soldId: string): MachineState {
+function detachSoldMachine(
+  machine: MachineState,
+  soldId: string,
+): MachineState {
   const clearAttachment = machine.attachmentId === soldId;
   const clearHeader = machine.headerId === soldId;
   const configure = machine.configure;
@@ -115,9 +118,7 @@ function detachSoldMachine(machine: MachineState, soldId: string): MachineState 
             ...(clearConfigureAttachment
               ? {}
               : { attachmentId: configure.attachmentId }),
-            ...(clearConfigureHeader
-              ? {}
-              : { headerId: configure.headerId }),
+            ...(clearConfigureHeader ? {} : { headerId: configure.headerId }),
           };
         })();
   return {
@@ -168,5 +169,5 @@ export function contractorHireCents(
   acres: number,
   rateCentsPerAcre: number,
 ): number {
-  return acres * rateCentsPerAcre;
+  return Math.round(acres * rateCentsPerAcre);
 }

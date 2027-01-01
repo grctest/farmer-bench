@@ -178,3 +178,118 @@ test for the zero-value branch.
   `losses`/`inventory` entry, then disappears from `get_inventory`.
 - **Negative:** a zero-value lot disposes without throwing, and the ledger unchanged.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+Every finding below is implemented at the root cause and verified by targeted
+regressions (`tests/unit/agent-readiness-v6-feed-hazard-auditor-farmer.test.ts`).
+No guard, threshold, schema or invariant was weakened.
+
+### F4 — Medium — Implemented and verified
+
+All four parts of the narrowed finding are closed:
+
+- **`FEED_HAZARD_LOT` alert projection.** Added
+  `FEED_HAZARD_LOT: 'manage_livestock'` to `NOTICE_TOOL_BY_CODE` and
+  `'FEED_HAZARD_LOT'` to `HIGH_SEVERITY_NOTICE_CODES` in
+  `src/farmbench/engine/observe-alerts.ts`. `get_observation` now publishes the
+  notice with `enablingTool: 'manage_livestock'` and severity `high`.
+- **Feed opt-ins reachable.** The provider and dispatch schemas were verified to
+  already expose `allowHazard`, `allowIncompleteRation`, `rationPolicy` and their
+  snake-case aliases (`fallbackArgKeysFor('manage_livestock')` /
+  `exportToolSchemas()`); the `manage_livestock` description in
+  `src/farmbench/tools/livestock/livestock.ts` now names them on the feed argument
+  list so they are discoverable.
+- **Named notice for damp/spoiled/wet/copper lots.** `feedHazardLotNotice` in
+  `src/farmbench/engine/livestock-depth.ts` accepts an explicit `trigger` verdict.
+  `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` now builds
+  `lotHazardTrigger` from the ingredient probe plus wet-holding, damp, spoilage and
+  copper-mismatch reasons and passes it to the notice so none of those downgrades
+  are silent.
+- **Copper head-loss write-off.** `feedLivestock` in
+  `src/farmbench/tools/livestock/registry-livestock.ts` computes the value delta
+  from `applyCopperPoisoning`, appends `livestockWriteOffEntries(delta)` to the
+  copper-treatment `postLedgerEntry` and once-keys it on
+  `COPPER-WRITEOFF:<herdId>:<yearIndex>:<day>`. The livestock account and herd value
+  now reconcile; a repeat dose on the same day does not double-post.
+
+Evidence: `F4 — feed-hazard wiring` tests (4 cases) pass:
+`FEED_HAZARD_LOT is a high-severity notice projected with an enabling tool`,
+`the feed opt-in arguments are exposed and admitted by validation`,
+`a damp active lot raises FEED_HAZARD_LOT and surfaces it in the observation`,
+`copper-poisoning head loss posts a matching livestock write-off`.
+
+Intentional behavior changes: damp/spoiled/wet/copper active lots now emit the
+named high-severity notice; copper poisonings now debit `losses` and credit
+`livestock` for the removed book value.
+
+### F5 — High — Implemented and verified
+
+`src/farmbench/engine/livestock-depth.ts#feedHazard` now reads the catalog-keyed
+`FEED_HAZARD_PROFILES` table (`cattle-grain`, `hay`, `silage`, `tmr-ration`,
+`soy-meal`, `fodder-roots`, `layer-ration`, `broiler-starter/grower/finisher`) with
+per-tick kg/head limits above the species' normal daily need, plus legacy free-text
+aliases (`nitrate-rich forage`, `moldy grain`, `whole cottonseed`, `urea`) for direct
+callers and older reports. `feedHazardTrigger` and `feedHazardLotNotice` read that
+single table, and the Night tick consumes it. `resolveMaterialVectorExposure` was
+also fed a true per-head dose (`quantityKg / head`) so a normal large-herd feed call
+cannot false-positive as a high-dose hazard.
+
+Evidence: `F5 — catalog-keyed ingredient hazard probe` tests (3 cases) pass:
+`catalog SKUs trigger above their safe dose; clean hay stays calm`,
+`a real catalog lot above the safe dose triggers the night downgrade and notice`,
+`a clean hay lot at a safe dose leaves the active-lot downgrade quiet`.
+Existing `feed-hazard lot trigger` tests in
+`tests/unit/engine/livestock-mitigation.test.ts` also still pass.
+
+Intentional behavior change: real catalog SKUs can now trigger the ingredient
+branch of the Night active-lot downgrade (`hazardHealthPenalty > 0` and a
+`FEED_HAZARD_LOT` notice) when fed above their safe per-head dose.
+
+### F6 — Medium — Implemented and verified
+
+- `mix_tmr` in `src/farmbench/tools/registry/inputs.ts` now checks every component
+  lot with `isLotQuarantined` and `feedSafetyAssay`: quarantined components return
+  `FEED_HOLD`, contaminated components return `UNSOUND_LOT`, both naming
+  `manage_livestock action=manage_feed_safety` and returning unchanged state. A
+  suspect component now stamps the worst assay (`hazardAssay: 'suspect'`) onto the
+  produced `tmr-ration` lot so the mix cannot read cleaner than its inputs.
+- `feedLivestock` in `src/farmbench/tools/livestock/registry-livestock.ts` now runs
+  the quarantine and contaminated-assay checks on every secondary `components` lot
+  debited, not only the primary lot.
+
+Evidence: `F6 — quarantine laundering` tests (2 cases) pass:
+`mix_tmr refuses a quarantined component and propagates a suspect assay`,
+`feed refuses a quarantined secondary component lot`. Existing TMR mixer tests in
+`tests/unit/entity-readiness/equipment-tmr-mixer.test.ts` still pass.
+
+Intentional behavior changes: quarantined/contaminated feed can no longer be
+laundered through `mix_tmr` or a declared secondary feed component; suspect assays
+propagate to the mixed lot.
+
+### F7 — Low — Implemented and verified
+
+`feedSafetyFollowup` in
+`src/farmbench/tools/livestock/registry-livestock-followups.ts` now treats a
+non-positive or non-safe-integer `lot.valueCents` as zero: it splices the lot and
+returns `OK` with `{ disposed: true, valueCents: 0 }` without calling
+`postLedgerEntry`. A positive-value lot still posts the balanced
+`losses`/`inventory` entry.
+
+Evidence: `F7 — feed-safety disposal on a zero-value lot` tests (2 cases) pass:
+`a zero-value lot disposes without throwing and leaves the ledger unchanged`,
+`a positive-value lot posts one balanced losses/inventory entry`.
+
+### Resolved items re-verified
+
+F1, F2 and F3 remain resolved in the current tree and were re-checked against
+`src/farmbench/tools/livestock/registry-livestock.ts#feedLivestock`,
+`src/farmbench/engine/livestock-depth.ts#feedSafetyAssay` and the provider key/
+description surfaces; `tests/ration-copper-safety.test.ts` passes unchanged.
+
+### Documentation
+
+`lat.md/nutrient-herd-detail.md` now describes the catalog-keyed
+`FEED_HAZARD_PROFILES` table instead of the obsolete free-text-only list.

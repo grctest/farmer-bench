@@ -1,18 +1,25 @@
 # Prompt: The reference-year-honesty farmer
 
 Audit of `prompts/extra-prompts/validity/03-reference-year-honesty-farmer.md`.
-Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-29.
+Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-29;
+fixes implemented on 2027-01-01 (see [Implementation status](findings-and-fixes.md#implementation-status-2027-01-01)).
 
 ## Verdict
 
-**The check is honest and live; the committed artifact fails it (stale baseline).**
+**The mechanism is honest and now fully wired; the committed artifact still fails it (F0 blocked).**
 
-- The drift check compares every recorded numeric field (`openingNavCents`, `terminalNavCents`, `profitCents`, `harvestedCropLots`), `finalHash`, `outcome` and `profitable` against a fresh dispatcher run; a numeric-only mismatch with a consistent `profitable` boolean **fails** (`runtime-probed`).
-- **But the committed reference artifact is stale:** an independent 365-day seed-1 recompute gives opening NAV `22,178,500` vs committed `35,110,638`, terminal `9,068,938` vs `12,064,668`, profit `-13,109,562` vs `-23,045,970`, and a different `finalHash`. The verbatim check comparison reports drift and exits 1 (`runtime-probed`, `probes/probe-recompute.seed1.out`, `probes/probe-drift-check.seed1.out`). The generator must be re-run (`bun run reference:year`).
-- No minimum-profit floor exists: the committed reference year is unprofitable for all three seeds; the 1-cent floor only polices the `profitable` flag and never rejects a loss (`runtime-probed`). The floor helper itself is dead when applied to recomputed attempts (F2).
-- V5 (`ReferencePolicyEvidence`) is recomputed from the committed artifact, gates the strict release profile (`verifyReference` from `createProductionVerifiers`), and fails closed on numeric/attempts-hash mismatch. It **does not re-run the driver and does not verify the artifact seal**, so it is artifact-consistency evidence, not drift evidence (`runtime-probed`).
-- The drift verdict surfaces as its own hard step in `scripts/release.ts#RELEASE_COMMANDS` (`reference-check`), not in `scripts/validity-gates.ts`, and is invisible to the agent: `get_validity_status` exposes gate ids only, and publication is not a public tool (`runtime-probed`).
-- The committed artifact is **unsealed** (no `artifactHash`) and records `ruleset: "standard"` while the generator now writes the resolved ruleset id; both are accepted by the parser by design (`runtime-probed`).
+- **F0 BLOCKED — stale baseline.** `docs/reference/scripted-year-baseline.json` is unsealed, still labelled `ruleset: "standard"` (shipped config resolves `realism_v1`), records no `difficulty`/`catalogHash`, and its seed-1 numbers drift from a fresh recompute (opening NAV `35,110,638` vs `22,178,500`, terminal `12,064,668` vs `9,068,938`, profit `-23,045,970` vs `-13,109,562`, different `finalHash`). Regenerating requires a full 365-day seed-1..3 run (`bun run reference:year`), which was prohibited, so the artifact was left untouched and every check fails closed: `probes/probe-artifact-header.out` records `artifact ruleset standard != current realism_v1`, `artifact difficulty undefined != current standard` and its shipped problems include "artifact is unsealed (no artifactHash); regenerate with `bun run reference:year`".
+- **F1–F8 implemented** (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01)):
+  - V5 (`referencePolicyEvidenceFromArtifact`) now requires a valid content seal and returns `null` (fail closed) while the artifact is unsealed (`F1`).
+  - The 1-cent floor helper runs on the **recorded** attempt rows, where it has teeth, beside the recorded-vs-recomputed `profitable` compare (`F2`).
+  - `get_validity_status` exposes a read-only `referenceYear` block and `scripts/validity-gates.ts --collect` emits a `referenceCheck` block (`F3`).
+  - Ruleset/difficulty/seal drift fail closed via `referenceArtifactMetadataProblems` (`F4`).
+  - `computeReferenceAttempts({ seeds })` replaces the duplicated bounded loop; the bounded path delegates to the published partial attestation (`F5`).
+  - `harvestedCropLots` comparison has a dedicated harvested-lot fixture (`F6`).
+  - `lat.md/validity-evidence.md` describes the real enforcement, no longer the dead floor claim (`F7`).
+  - `collectPartialReferenceEvidence` has a live caller in the partial drift check and its `gate.verdict` is surfaced (`F8`).
+- No minimum-profit floor exists: the committed reference year is unprofitable for all three seeds; the 1-cent floor only polices the recorded `profitable` claim and never rejects a loss.
+- The drift verdict surfaces both as a hard `reference-check` step in `scripts/release.ts#RELEASE_COMMANDS` and, now, in the `--collect` `referenceCheck` block and the agent-visible `referenceYear` status; publication is still not a public tool.
 
 ## Evidence summary
 
@@ -21,19 +28,20 @@ Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-
 | Artifact carries all required attempt fields | yes — 3 seeded attempts | `runtime-probed` |
 | `readReferenceArtifact` validates shape/duplicates/seal | yes — 3 malformed inputs rejected | `runtime-probed` |
 | `computeReferenceAttempts` recomputes from seed | yes — seed 1 executed through the dispatcher | `runtime-probed` |
-| Committed seed-1 attempt matches fresh recompute | **no** — NAV/profit/finalHash drift | `runtime-probed` |
+| Committed seed-1 attempt matches fresh recompute | **no** — NAV/profit/finalHash drift (F0 blocked) | `runtime-probed` |
+| Artifact header matches shipped config and seal | **no** — `ruleset standard != realism_v1`, no `difficulty`, unsealed | `runtime-probed` |
 | Drift check compares numeric fields, not just `profitable` | yes — NAV/profit/lots compared | `source-verified`, `runtime-probed` |
 | Boolean-only drift (numbers wrong, flag consistent) | **fails** — 3 drift problems | `runtime-probed` |
 | Real check comparison vs fresh recompute | **fails** (exit 1) | `runtime-probed` |
 | No minimum-profit rejection | yes — unprofitable year verifies | `runtime-probed` |
-| 1-cent floor only polices `profitable` flag | yes, but applied to recomputed values (dead) | `source-verified`, `runtime-probed` |
+| 1-cent floor polices the recorded `profitable` claim | yes — applied to committed rows (F2) | `source-verified`, `runtime-probed` |
 | V5 recomputed from artifact gates release | yes via `createProductionVerifiers` | `runtime-probed` |
-| V5 catches a driver-vs-artifact drift | **no** — only `reference:check` does | `source-verified` |
-| Drift verdict gates release workflow | yes — `reference-check` release step | `source-verified` |
-| Agent-visible validity tool exposes reference status | **no** | `runtime-probed` |
+| V5 accepts an unsealed/tampered artifact | **no** — returns `null`, fails closed (F1) | `runtime-probed` |
+| Agent-visible validity tool exposes reference status | yes — `referenceYear` block (F3) | `runtime-probed` |
+| Validity collection exposes the reference-year verdict | yes — `referenceCheck` block (F3) | `runtime-probed` |
 | Publication is a public tool | **no** — only `get_validity_status` | `runtime-probed` |
-| Committed artifact sealed | **no** — `artifactHash` absent | `runtime-probed` |
-| `collectPartialReferenceEvidence` has a live caller | **no** — public export, tests only | `source-verified` |
+| Committed artifact sealed | **no** — `artifactHash` absent (F0/F4) | `runtime-probed` |
+| `collectPartialReferenceEvidence` has a live caller | yes — `scripts/check-reference-year.ts` partial mode (F8) | `source-verified` |
 
 ## Report contents
 
@@ -52,5 +60,5 @@ Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-
 
 - Evidence classes: `source-verified` (file/symbol pair with a live-caller chain) and `runtime-probed` (fixed-seed `--seed 1` probe output recorded under `probes/`).
 - Probes run against `runScriptedFarmYears('1', 1, 'dispatcher', undefined, {allFields:true})`, `readReferenceArtifact`/`parseReferenceArtifact`, `profitabilityFloorProblems`, `evaluateValidityGates` (V5), `createProductionVerifiers`, `RELEASE_COMMANDS`, and the real `scripts/check-reference-year.ts` comparison block. No model provider was invoked.
-- Probe sources and raw outputs are in `probes/`. No `src/`, test, catalog, config or `lat.md/` file was modified.
+- Probe sources and raw outputs are in `probes/`. The 2026-12-29 audit modified no source; the 2027-01-01 implementation pass changed `scripts/reference-year-common.ts`, `scripts/check-reference-year.ts`, `src/farmbench/validity/reference-artifact.ts`, `src/farmbench/validity/reference-sample.ts`, `src/farmbench/tools/registry/observe.ts`, `scripts/validity-gates.ts`, three unit test files and two `lat.md/` paragraphs. `docs/reference/scripted-year-baseline.json` was **not** touched.
 

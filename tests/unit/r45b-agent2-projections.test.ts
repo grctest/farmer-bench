@@ -1,8 +1,7 @@
 /** Round-45b agent-2 sweep: engine-state projections rendered on owning desks. */
 import { describe, expect, test } from 'bun:test';
-import { fieldMoaResistanceDetail } from '../../src/farmbench/engine/agronomy.ts';
-import { createAgronomySystem } from '../../src/farmbench/engine/agronomy.ts';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { createAgronomySystem, fieldMoaResistanceDetail } from '../../src/farmbench/engine/agronomy.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
@@ -132,7 +131,7 @@ describe('replant recommendation clears on a recovered stand', () => {
     };
     const afterThin = runTick(thinState as never, [createAgronomySystem(10)], {
       seed: 'r45b-replant',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(afterThin.fields[0]?.cropStand?.replantRecommended).toBe(true);
 
     const recovered = {
@@ -157,7 +156,7 @@ describe('replant recommendation clears on a recovered stand', () => {
       recovered as never,
       [createAgronomySystem(10)],
       { seed: 'r45b-replant' },
-    );
+    undefined, { allowPartialSystems: true });
     expect(afterRecovered.fields[0]?.cropStand?.replantRecommended).toBe(false);
   });
 });

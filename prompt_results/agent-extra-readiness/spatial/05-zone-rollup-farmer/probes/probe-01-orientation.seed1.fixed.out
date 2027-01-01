@@ -1,0 +1,83 @@
+{
+  "seed": "1",
+  "ruleset": {
+    "rulesetId": "realism_v1",
+    "gridTickEnabled": true,
+    "spatial": {
+      "cellM": 1,
+      "zonesEnabled": true,
+      "gridEnabled": true
+    }
+  },
+  "zones": {
+    "count": 2,
+    "rows": [
+      {
+        "id": "Z-01",
+        "acres": 20,
+        "yieldPotentialPct": 113
+      },
+      {
+        "id": "Z-02",
+        "acres": 20,
+        "yieldPotentialPct": 87
+      }
+    ],
+    "managementTool": {
+      "code": "OK",
+      "exposesAcres": true,
+      "exposesYieldPotential": true,
+      "exposesQDay": false,
+      "exposesScalars": true
+    },
+    "zoneDetail": {
+      "code": "OK",
+      "exposesGrid": true,
+      "exposesQDay": false,
+      "exposesQuality": true
+    }
+  },
+  "observation": {
+    "mentionsZones": true,
+    "mentionsZoneAcres": true,
+    "mentionsQDay": false,
+    "mentionsGridQuality": false,
+    "mentionsFieldQuality": false,
+    "fieldKeyPresent": true
+  },
+  "nav": {
+    "code": "OK",
+    "totalCents": 22151886,
+    "growingCrops": 0,
+    "zoneLines": 0,
+    "zonesTotal": 0
+  },
+  "grid": {
+    "code": "OK",
+    "liveGridIsNull": true,
+    "gridRef": {
+      "fieldId": "F-001",
+      "cellM": 1,
+      "originEastingM": 0,
+      "originNorthingM": 0,
+      "widthCells": 200,
+      "heightCells": 809,
+      "chunkCells": 64
+    },
+    "mentionsQDay": false
+  },
+  "toolSurface": {
+    "toolCount": 545,
+    "zoneQualityTools": [
+      "define_management_zones",
+      "get_apiary_quality",
+      "get_grid_status",
+      "get_management_zones",
+      "get_nav_breakdown",
+      "get_quality_schedule",
+      "get_zone_alerts",
+      "get_zone_detail",
+      "report_grid_outage"
+    ]
+  }
+}

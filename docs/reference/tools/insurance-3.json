@@ -13,7 +13,8 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
@@ -21,11 +22,14 @@
         "animalIds": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "appealDay": {
           "type": "number"
@@ -34,45 +38,50 @@
           "type": "number"
         },
         "assetClass": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "assetId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "carriedCents": {
           "type": "number"
         },
         "claimId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -81,14 +90,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -108,13 +113,16 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "documentIds": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -135,75 +143,82 @@
           "type": "boolean"
         },
         "equipment_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "evidence": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "evidenceType": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "item": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "item_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "nightMove": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "pickup_day": {
           "type": "number"
@@ -212,24 +227,27 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rate": {
           "type": "number"
@@ -253,13 +271,15 @@
           "type": "number"
         },
         "structure_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sumInsuredCents": {
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
@@ -271,27 +291,30 @@
           "type": "number"
         },
         "unitStructure": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "windowDays": {
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -333,111 +356,135 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "claimId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -479,7 +526,8 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "advisoryOnly": {
           "type": "boolean"
@@ -491,7 +539,8 @@
           "type": "number"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "appealDay": {
           "type": "number"
@@ -500,17 +549,15 @@
           "type": "number"
         },
         "assetClass": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "assetId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bookCents": {
           "type": "number"
@@ -519,7 +566,8 @@
           "type": "number"
         },
         "claimId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "collateralValueCents": {
           "type": "number"
@@ -528,35 +576,39 @@
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "costCents": {
           "type": "number",
           "readOnly": true
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -565,14 +617,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -592,7 +640,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "deniedCents": {
           "type": "number"
@@ -613,20 +662,19 @@
           "type": "number"
         },
         "event": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "eventId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
@@ -635,16 +683,19 @@
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "incident_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "insuredAcres": {
           "type": "number"
@@ -653,7 +704,8 @@
           "type": "number"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "laborCents": {
           "type": "number"
@@ -662,7 +714,8 @@
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lossCents": {
           "type": "number"
@@ -671,29 +724,32 @@
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "notice_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "pickup_day": {
           "type": "number"
@@ -702,22 +758,23 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rateCents": {
           "type": "number"
@@ -729,9 +786,7 @@
           "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "scheduledDay": {
           "type": "number"
@@ -746,7 +801,8 @@
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
@@ -767,40 +823,38 @@
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "wearCents": {
           "type": "number"
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "windowDays": {
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

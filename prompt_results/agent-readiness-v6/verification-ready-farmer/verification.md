@@ -102,3 +102,27 @@ No duplicate name, placeholder or shadow registration was found for any named au
 - Findings: 1 Critical, 3 High, 7 Medium, 5 Low (16 total; see `findings-and-fixes.md`).
 - Runtime probe: **not performed** (permission not granted). No claim of runtime success is made anywhere in this report.
 - Workspace untouched: no edit to `src/`, tests, catalogs, config or `lat.md/`.
+
+---
+
+## Remediation verification (2026-12-31)
+
+Commands run (each with `timeout 180`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-verification-ready.test.ts` | **10 pass, 0 fail** (VRF-03/04/05/07/09/10/11/13/14/15) |
+| `bun test tests/unit/w3-read-tools.test.ts tests/unit/engine/chain-audit-reachability.test.ts` | **22 pass, 0 fail** |
+| `bun test tests/verification-telemetry.test.ts` | **8 pass, 0 fail** (VRF-02/16) |
+| `bun test tests/observation-alerts.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/labour-verification-apiary.test.ts` | 25 pass, 2 pre-existing unrelated fails (`task kinds bind real work`, `honey inventory, grading and buyer standing exist on the harvest path`) |
+| `bun test tests/unit/w3-schema.test.ts tests/unit/v6-observation-schema.test.ts` | 19 pass, 1 unrelated pre-existing fail (`published opportunities advertise registered tools only`) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 5 pass, 2 unrelated pre-existing fails (`sell_spot.basis_cents_per_bu`, `enroll_ecosystem_market_season.programId`) |
+| `bunx biome check <touched files>` | clean (warnings only after `--write`) |
+
+No full-suite run, build, benchmark or golden regeneration was performed, per
+the narrow-verification rule. No golden/reference artifact was left stale by
+the remediation.
+
+Report docs updated: README verdict and status table, this file, and
+`findings-and-fixes.md#implementation-status`.

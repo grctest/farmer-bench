@@ -209,3 +209,26 @@ digestate lots) or mark `settled: true` on the digester status.
 - **`convertFieldToEnergy`:** sets `energyUse`, adds one site/structure, no phantom
   inventory lot, refuses re-conversion.
 
+## Implementation status
+
+Implemented 2026-12-31 against the current tree. Every finding is resolved in code and
+verified by the regression suite `tests/unit/output-feeds-enterprise-fixes.test.ts`
+(9 tests, 46 assertions), unless marked otherwise.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Implemented and verified | `src/farmbench/tools/tool-codes.ts` — added `ALREADY_GRADED`, `INVALID_UNIT`, `NO_PROVENANCE` to `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` (`NO_CONTRACT` was already registered in the current tree) | `bun test tests/unit/output-feeds-enterprise-fixes.test.ts` — F1 tests assert `isKnownToolCode` and `isDomainRejectionCode` for all four codes, and that an already-graded pass returns registered `ALREADY_GRADED` |
+| F2 | HIGH | Implemented and verified | `src/farmbench/engine/postharvest.ts#processHarvestLot` copies `sourceHerdId` and `origin` onto the graded lot; `src/farmbench/engine/food-safety.ts#lotSourceHerdIds` also follows `sourceLotId`; `value-added-processing.ts` already persisted `sourceHerdId` and the gates already resolve through `lotSourceHerdIds` | Regression tests: value-added output keeps herd after source removal and enforces a post-removal withdrawal (`WITHDRAWAL_ACTIVE`); graded output keeps herd lineage |
+| F3 | MEDIUM | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` result data now includes `outputLotId` (tool registry spreads `result.data`) | Regression test asserts `data.outputLotId` resolves to the minted `processed_canning` inventory lot |
+| F4 | MEDIUM | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` already carries the `clock.day < ENERGY_SETTLEMENT_DAYS` `NOT_DUE` gate in the current tree (constant `ENERGY_SETTLEMENT_DAYS = 365`) | Regression test: day-1 settlement returns `NOT_DUE`; day-365 settlement returns `OK` and the ledger remains balanced |
+| F5 | LOW-MEDIUM | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` computes `gradeHaircutCents` and posts `losses` debit / `inventory` credit under `VALUE-ADDED-GRADE-HAIRCUT:<batchId>` | Regression test with a C-grade source asserts `sourceValueCents` is haircut and the loss entry exists; `assertLedgerBalanced` passes |
+| F6 | LOW | Blocked (artifact regeneration is explicitly out of scope) | No code change; `docs/reference/scripted-year-baseline.json` was not regenerated per instruction | Verified artifact still shows seed-1 `harvestedCropLots: 0`. This is a benchmark-evidence limitation, not a runtime defect; the comparable short-horizon evidence remains in `probes/` and the new regression tests |
+| F7 | LOW | Implemented and verified | `src/farmbench/runner/dispatcher.ts` — a tool blocked during the reflection window now returns `{ reason: 'REFLECTION_WINDOW_ACTIVE', window: 'reflection', enablingTool: 'end_day' }` in the `PHASE_NOT_ALLOWED` data | Regression test drives four `end_phase` calls, asserts the blocked response names the reflection phase and `end_day`, and confirms `end_day` then returns `OK` |
+| F8 | LOW | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` — `digesterStatus` now reports `settledThisYear`, and `enablingTool` advances to `apply_digestate` (or `null` with no digestate) once the year is settled | Regression test settles the year and asserts `get_enterprise_status` reports `settledThisYear: true` and `enablingTool: 'apply_digestate'` |
+
+Intentional behavior changes: value-added processing now posts the grade-haircut
+shortfall to `losses`/`inventory` (previously an unposted write-down); graded
+post-harvest lots now carry herd lineage; reflection-window and digester-status
+responses carry more actionable guidance. No guards were weakened.
+
+

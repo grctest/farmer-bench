@@ -63,3 +63,5 @@ assumption blocks production.
 - Evidence class: `source-verified`.
 - Outcome: production loop works on leased ground from source; water-feature
   observability gap (PTF-08); runtime not re-probed.
+
+**Post-remediation (2026-12-31):** `create_lease` and `lease_pasture` copy the parcel features and setbacks onto the field (PTF-08), so the irrigation observation and the order gate agree. See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

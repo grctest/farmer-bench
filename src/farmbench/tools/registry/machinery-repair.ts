@@ -21,11 +21,13 @@ import {
   pausedWorkOrderIdsForMachine,
   readyTickAfterDays,
   repairMachine,
-  repairNetNavCents,
   repairQuoteCents,
   repairValueGainCents,
 } from '../../engine/machinery.ts';
+import { syncProtectedStructureConditions } from '../../engine/protected-cultivation.ts';
+import { equipmentDealerPurchaseQuote } from '../../engine/quote.ts';
 import { sensorRecalibrationAction } from '../../engine/sensor-irrigation.ts';
+import { consumeShopPart } from '../../engine/shop.ts';
 import { assertStateInvariants } from '../../engine/state/invariants.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -47,6 +49,9 @@ const REPAIR_YARD_LABOUR_HOURS = 4;
  */
 const STRUCTURE_REPAIR_MAX_CONDITION_GAIN_PCT = 25;
 
+/** Share of a structure's full-condition value charged to add storm hardening. */
+const STORM_HARDEN_COST_SHARE = 0.05;
+
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor]]
 /** Shared repair tool entries constant used across machinery repair calculations. */
@@ -60,36 +65,39 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Repair a machine at its engine-calculated cost. Repairs take calendar time: the machine is down until its ready tick (dealer queue + parts lead time); express service costs +50% and saves a day. Yard repairs (vendor yard) run a day shorter on stocked parts plus crew labour with a skill gate, at half the cash cost; dealer repairs are cash + longer wait.',
-      inputSchema: Type.Object({
-        machineId: Type.String({
-          description: 'Machine to repair.',
-        }),
-        conditionGain: Type.Optional(
-          Type.Integer({
-            minimum: 1,
-            maximum: 100,
-            default: 20,
-            description: 'Condition points to restore (default 20).',
+      inputSchema: Type.Object(
+        {
+          machineId: Type.String({
+            description: 'Machine to repair.',
           }),
-        ),
-        vendor: Type.Optional(
-          Type.Union([Type.Literal('dealer'), Type.Literal('yard')], {
-            description:
-              'dealer (cash, longer queue) or yard (stocked parts plus crew, half cash cost). Yard requires an employed worker.',
-          }),
-        ),
-        workerId: Type.Optional(
-          Type.String({
-            description: 'Assigned worker for a yard repair.',
-          }),
-        ),
-        express: Type.Optional(
-          Type.Boolean({
-            description: 'Express service: +50% cost, one day faster.',
-          }),
-        ),
-      }),
-      invoke: (state, args) => {
+          conditionGain: Type.Optional(
+            Type.Integer({
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+              description: 'Condition points to restore (default 20).',
+            }),
+          ),
+          vendor: Type.Optional(
+            Type.Union([Type.Literal('dealer'), Type.Literal('yard')], {
+              description:
+                'dealer (cash, longer queue) or yard (stocked parts plus crew, half cash cost). Yard requires an employed worker.',
+            }),
+          ),
+          workerId: Type.Optional(
+            Type.String({
+              description: 'Assigned worker for a yard repair.',
+            }),
+          ),
+          express: Type.Optional(
+            Type.Boolean({
+              description: 'Express service: +50% cost, one day faster.',
+            }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const machineId = stringArg(input, 'machineId');
         const index = state.machinery.machines.findIndex(
@@ -245,45 +253,53 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         }
         let inventory = state.inventory;
         let partsValueCents = 0;
+        let consumedShopPart: ReturnType<typeof consumeShopPart>;
         if (vendor === 'yard') {
           const lotIndex = inventory.findIndex(
             (candidate) =>
               candidate.productId === 'spare-parts' && candidate.quantity >= 1,
           );
           if (lotIndex < 0) {
-            return {
-              state,
-              code: 'PARTS_UNAVAILABLE',
-              data: {
-                machineId,
-                reason: 'yard repair needs a stocked spare-parts lot',
-              },
-            };
+            // A shop part bought through `manage_shop action=order` satisfies
+            // the yard gate once it is on hand, so the gate stays replenishable.
+            consumedShopPart = consumeShopPart(state);
+            if (consumedShopPart === undefined) {
+              return {
+                state,
+                code: 'PARTS_UNAVAILABLE',
+                data: {
+                  machineId,
+                  reason:
+                    'yard repair needs a stocked spare-parts lot or an on-hand shop part',
+                },
+              };
+            }
+          } else {
+            const lot = inventory[lotIndex];
+            if (lot === undefined) {
+              return {
+                state,
+                code: 'PARTS_UNAVAILABLE',
+                data: { machineId },
+              };
+            }
+            partsValueCents =
+              lot.quantity <= 1
+                ? lot.valueCents
+                : Math.round(lot.valueCents / lot.quantity);
+            inventory =
+              lot.quantity <= 1
+                ? inventory.filter((_, lotIdx) => lotIdx !== lotIndex)
+                : inventory.map((candidate, lotIdx) =>
+                    lotIdx === lotIndex
+                      ? {
+                          ...candidate,
+                          quantity: candidate.quantity - 1,
+                          valueCents: candidate.valueCents - partsValueCents,
+                        }
+                      : candidate,
+                  );
           }
-          const lot = inventory[lotIndex];
-          if (lot === undefined) {
-            return {
-              state,
-              code: 'PARTS_UNAVAILABLE',
-              data: { machineId },
-            };
-          }
-          partsValueCents =
-            lot.quantity <= 1
-              ? lot.valueCents
-              : Math.round(lot.valueCents / lot.quantity);
-          inventory =
-            lot.quantity <= 1
-              ? inventory.filter((_, lotIdx) => lotIdx !== lotIndex)
-              : inventory.map((candidate, lotIdx) =>
-                  lotIdx === lotIndex
-                    ? {
-                        ...candidate,
-                        quantity: candidate.quantity - 1,
-                        valueCents: candidate.valueCents - partsValueCents,
-                      }
-                    : candidate,
-                );
         }
         // Repair as time, not just cash: the dealer queue and a
         // parts lead time gate the return to service; express halves the wait
@@ -334,7 +350,7 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         }
         // Published full-basis quote is retained for audit only; the charged
         // quote above is the NAV-consistent amount actually debited.
-        const publishedQuoteCents = repairQuoteCents(
+        const auditFullConditionQuoteCents = repairQuoteCents(
           fullConditionValueCents(machine),
           conditionGainApplied,
           express,
@@ -459,33 +475,55 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           machinery: { machines },
           inventory,
           ...(labour === undefined ? {} : { labour }),
+          ...(consumedShopPart === undefined
+            ? {}
+            : {
+                extendedSystems: {
+                  ...posted.extendedSystems,
+                  shop: consumedShopPart.shop,
+                },
+              }),
         };
-        assertStateInvariants(nextState);
+        assertStateInvariants(
+          nextState,
+          context?.catalog === undefined
+            ? undefined
+            : { grainHandling: context.catalog.grainHandling },
+        );
+        const dealerQuote =
+          machine.equipmentId === undefined
+            ? undefined
+            : equipmentDealerPurchaseQuote(state, context?.catalog, {
+                equipmentId: machine.equipmentId,
+                machineId,
+                conditionGainApplied,
+                express,
+              });
         return {
           state: nextState,
           code: 'OK',
           data: {
             ...repaired,
+            ...(dealerQuote === undefined ? {} : { dealerQuote }),
             costCents,
             chargedQuoteCents: costCents,
             chargedQuoteBasis: 'current_resale',
-            publishedQuoteCents,
-            publishedQuoteBasis: 'full_condition',
+            auditFullConditionQuoteCents,
+            auditFullConditionQuoteBasis: 'full_condition',
             quoteNote:
-              'publishedQuoteCents is the full-condition audit quote; repairQuote is the single settlement authority (partsCents + labourCents = repairs debit)',
+              'auditFullConditionQuoteCents is the full-condition audit quote; chargedQuoteCents and repairQuote are the single settlement authority (partsCents + labourCents = repairs debit)',
             repairQuote: quote,
             valueBasisCents: fullConditionValueCents(machine),
             valueGainCents: repairValueGainCents(machine, conditionGainApplied),
-            netNavCents: repairNetNavCents(
-              machine,
-              conditionGainApplied,
-              costCents,
-            ),
+            netNavCents: quote.netNavCents,
             partsCostCents: quote.partsCents,
             downtimeDays,
             express,
             vendor,
             partsInStock,
+            ...(consumedShopPart === undefined
+              ? {}
+              : { shopPartId: consumedShopPart.partId }),
             labour: {
               workerId: labourWorkerId,
               hours: vendor === 'yard' ? REPAIR_YARD_LABOUR_HOURS : 0,
@@ -504,7 +542,18 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repair_structure',
       phase: 'M/A/E',
       description:
-        'Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Requires a completed loader construct work order on that structure; use start_work_order then activate_work_order.',
+        'Repair a farm structure (barn, shed, bin, fence, water system, or a protected-cultivation greenhouse, high tunnel, nursery or cold frame) toward full condition at resale-proportional cost. Normal repairs require a completed loader construct work order on that structure; storm-damaged structures and installed protected-cultivation covers can be repaired directly (storm damage is crew-gated). Pass harden=true to add storm/hail hardening (halves future storm damage) at an extra published cost.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          structureId: { type: 'string' },
+          structure_id: { type: 'string' },
+          conditionGain: { type: 'number' },
+          harden: { type: 'boolean' },
+          hardenStorm: { type: 'boolean' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const structureId =
@@ -519,6 +568,10 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         if (structure === undefined) {
           return { state, code: 'UNKNOWN_STRUCTURE', data: { structureId } };
         }
+        const harden =
+          input['harden'] === true || input['hardenStorm'] === true;
+        const stormDamaged =
+          (structure.stormDamagePct ?? 0) > 0 || structure.cause !== undefined;
         const constructOrder = state.workOrders.find(
           (order) =>
             order.status === 'complete' &&
@@ -533,21 +586,24 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         const catalogEquipment = context?.catalog?.equipment.machines.find(
           (entry) => entry.id === constructMachine?.equipmentId,
         );
-        if (
-          structure.constructReady !== true ||
-          constructOrder === undefined ||
-          constructMachine === undefined ||
-          !machineDelivered(
+        const constructReady =
+          structure.constructReady === true &&
+          constructOrder !== undefined &&
+          constructMachine !== undefined &&
+          machineDelivered(
             constructMachine,
             state.clock.yearIndex,
             state.clock.day,
-          ) ||
-          machineGrounded(constructMachine) ||
-          constructMachine.outOfService === true ||
-          machineLaidUpForYear(constructMachine, state.clock.yearIndex) ||
-          (catalogEquipment !== undefined &&
-            !catalogEquipment.capabilities.includes('construct'))
-        ) {
+          ) &&
+          !machineGrounded(constructMachine) &&
+          constructMachine.outOfService !== true &&
+          !machineLaidUpForYear(constructMachine, state.clock.yearIndex) &&
+          (catalogEquipment === undefined ||
+            catalogEquipment.capabilities.includes('construct'));
+        const isProtectedCover = (
+          state.extendedSystems?.protectedStructures ?? []
+        ).some((installed) => installed.id === structureId);
+        if (!constructReady && !stormDamaged && !isProtectedCover) {
           return {
             state,
             code: 'PRECONDITION_FAILED',
@@ -557,6 +613,18 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
               enablingTool: 'start_work_order',
               followUpTool: 'activate_work_order',
             },
+          };
+        }
+        if (
+          stormDamaged &&
+          !constructReady &&
+          state.labour !== undefined &&
+          state.labour.workers.length === 0
+        ) {
+          return {
+            state,
+            code: 'NO_CREW',
+            data: { structureId, enablingTool: 'hire_worker' },
           };
         }
         const conditionGain = numberArg(input, 'conditionGain', 20);
@@ -576,7 +644,8 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           structure.condition + boundedGain,
         );
         const gainApplied = repairedCondition - structure.condition;
-        if (gainApplied <= 0) {
+        const hardenApplied = harden && structure.stormProtected !== true;
+        if (gainApplied <= 0 && !hardenApplied) {
           return {
             state,
             code: 'STRUCTURE_AT_FULL_CONDITION',
@@ -586,7 +655,14 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
         // Charge from the same stable full-condition basis that prices the
         // restored asset; pricing from the written-down resale mints NAV.
         const basis = assetFullConditionValueCents(structure);
-        const costCents = Math.max(1, Math.round((basis * gainApplied) / 100));
+        const repairCostCents = Math.max(
+          0,
+          Math.round((basis * gainApplied) / 100),
+        );
+        const hardenCostCents = hardenApplied
+          ? Math.max(1, Math.round(basis * STORM_HARDEN_COST_SHARE))
+          : 0;
+        const costCents = Math.max(1, repairCostCents + hardenCostCents);
         if (costCents > state.finance.cashCents) {
           return {
             state,
@@ -615,6 +691,13 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           ...(structure.floodProtected === undefined || repairedCondition < 100
             ? {}
             : { floodProtected: structure.floodProtected }),
+          ...(hardenApplied
+            ? {
+                stormProtected: true,
+                stormProtectedYearIndex: state.clock.yearIndex,
+                stormProtectedDay: state.clock.day,
+              }
+            : {}),
         };
         const posted = applyEffects(state, [
           {
@@ -638,10 +721,19 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
           repairedCondition >= 100
             ? clearLinkedStorageFailure(posted, structure, state.clock)
             : posted;
+        const repairedState = syncProtectedStructureConditions({
+          ...settled,
+          structures,
+        });
         return {
-          state: { ...settled, structures },
+          state: repairedState,
           code: 'OK',
-          data: { structureId, condition: repairedCondition, costCents },
+          data: {
+            structureId,
+            condition: repairedCondition,
+            costCents,
+            ...(hardenApplied ? { stormProtected: true, hardenCostCents } : {}),
+          },
         };
       },
     },
@@ -655,12 +747,15 @@ export const repairToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Recalibrate a drifted moisture sensor (soil probe, soil-moisture sensor or weather station) at the published service fee. Reduces drift and restores accuracy so irrigation advice tightens again.',
-      inputSchema: Type.Object({
-        sensorId: Type.String({ description: 'Installed sensor id.' }),
-        sensor_id: Type.Optional(
-          Type.String({ description: 'Alias for sensorId.' }),
-        ),
-      }),
+      inputSchema: Type.Object(
+        {
+          sensorId: Type.String({ description: 'Installed sensor id.' }),
+          sensor_id: Type.Optional(
+            Type.String({ description: 'Alias for sensorId.' }),
+          ),
+        },
+        { additionalProperties: false },
+      ),
       invoke: (state, args) => {
         const input = asRecord(args);
         const sensorId = stringArgAny(input, 'sensorId', 'sensor_id');

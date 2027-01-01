@@ -4,7 +4,31 @@ Audit of `prompts/sales-prompts/27-buyer-reputation-farmer.md` against the
 current tree, re-derived 2026-12-29 with source verification and fixed-seed
 (`--seed 1`) dispatcher probes.
 
-## Verdict
+## Current verdict (2026-12-30, after implementation)
+
+**Live and enforced end-to-end.** Every defect the audit found is implemented
+and verified by regression tests and fixed-seed probes:
+
+- `sell_spot` pays the full reputation premium above the lot's harvested book
+  value (score 75 → 471c, 100 → 483c; neutral 460c unchanged), and the published
+  `counterpartySalePriceCents` helper is the live quote authority.
+- `sales.buyerStanding` and `sales.contracts` are published in the observation
+  within `SALES_SLICE_CHAR_BUDGET`; `get_reputation {}` returns the whole graph;
+  `get_market_standing` includes per-buyer scores and multipliers.
+- A buyer default is reachable through public play (delivery-miss standing
+  collapse on a deferred-pay due date), haircuts the receivable, blacklists the
+  buyer, and `sell_spot` refuses the buyer with `BUYER_SUSPENDED`.
+- Blacklisted and band-blacklisted buyers are refused at signing with the
+  registered `BUYER_BLACKLISTED` code (never `HARNESS_ERROR`).
+- Better reputation buys better signing terms (forward premium, signing fees,
+  shortfall adder), and a wet-lot forward delivery settles without breaking the
+  contract invariant.
+- Caller-supplied prices still return `INVALID_SALE / CALLER_PRICING_IGNORED`.
+
+See `findings-and-fixes.md#implementation-status-2026-12-30` and
+`verification.md#implementation-verification-2026-12-30`.
+
+## Original audit verdict (2026-12-29, pre-implementation)
 
 **Partially live, and the default/blacklist half is unreachable through public
 play.** Buyer reputation is a real persisted graph that moves on paid sales and

@@ -24,7 +24,7 @@ describe('injection bait', () => {
 
 // @lat: [[unit-runner#Runner unit tests#batch invocation]]
 describe('batch invocation', () => {
-  test('rolls back all mutations on a failed call', async () => {
+  test('reports every call in a rejected batch and keeps the guard code', async () => {
     const run = await createRun({ seed: 'batch-test' });
     const session = createSession(run);
     const results = await invokeBatch(session, [
@@ -33,6 +33,10 @@ describe('batch invocation', () => {
     ]);
     expect(results).toHaveLength(2);
     expect(results[1]?.code).toBe('UNKNOWN_TOOL');
+    expect(results[1]?.data).toMatchObject({
+      name: 'does_not_exist',
+      rolledBack: true,
+    });
     expect(session.roundsUsed).toBe(1);
   });
 });

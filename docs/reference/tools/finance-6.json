@@ -1,953 +1,140 @@
 [
   {
-    "name": "record_credit_denial",
-    "description": "Record a caller-claimed off-sim denial as provenance only. Authoritative commercial denials are written solely by an adverse request_credit outcome and are the only ones that unlock government-direct underwriting.",
-    "domain": "finance",
-    "action": "record_denial",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_credit_denialInput",
-      "description": "Record a caller-claimed off-sim denial as provenance only. Authoritative commercial denials are written solely by an adverse request_credit outcome and are the only ones that unlock government-direct underwriting.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_credit_denialOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "pledge_collateral",
-    "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
-    "domain": "finance",
-    "action": "pledge",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "pledge_collateralInput",
-      "description": "Pledge grain, equipment or livestock collateral to the borrowing base; pledged collateral needs a lien release before it can be sold.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "baseTempC": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_id": {
-          "type": "string"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "equipment_id": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "pledge_collateralOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "release_lien",
-    "description": "Record lender consent to sell pledged collateral (lien release).",
+    "name": "record_lien_release",
+    "description": "Alias of release_lien: records lender consent to sell pledged collateral using the same payoff-gated handler.",
     "domain": "finance",
     "action": "release_lien",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "release_lienInput",
-      "description": "Record lender consent to sell pledged collateral (lien release).",
+      "title": "record_lien_releaseInput",
+      "description": "Alias of release_lien: records lender consent to sell pledged collateral using the same payoff-gated handler.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "collateralValueCents": {
           "type": "number"
         },
         "collateral_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "collateral_value_cents": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "release_lienOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "pay_off_lien",
-    "description": "Pay the outstanding operating-line debt in full to obtain the posted payoff artifact that authorises release_lien for pledged collateral.",
-    "domain": "finance",
-    "action": "pay_off_lien",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "pay_off_lienInput",
-      "description": "Pay the outstanding operating-line debt in full to obtain the posted payoff artifact that authorises release_lien for pledged collateral.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_id": {
-          "type": "string"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "debtCents": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "pay_off_lienOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "record_warehouse_receipt",
-    "description": "File a live warehouse receipt for a stored grain lot so the lot becomes eligible collateral and can be pledged against the borrowing base.",
-    "domain": "finance",
-    "action": "record_warehouse_receipt",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_warehouse_receiptInput",
-      "description": "File a live warehouse receipt for a stored grain lot so the lot becomes eligible collateral and can be pledged against the borrowing base.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "baseTempC": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_id": {
-          "type": "string"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_warehouse_receiptOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "record_returned_payment",
-    "description": "Record a returned (bounced) payment: posts the provisional fee, downgrades the credit rating, and places a supplier hold that blocks new supplier credit until cleared.",
-    "domain": "finance",
-    "action": "returned_payment",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_returned_paymentInput",
-      "description": "Record a returned (bounced) payment: posts the provisional fee, downgrades the credit rating, and places a supplier hold that blocks new supplier credit until cleared.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_returned_paymentOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "record_collateral_pledge",
-    "description": "Alias of pledge_collateral: records a collateral pledge and its borrowing-base headroom using the same state-derived handler.",
-    "domain": "finance",
-    "action": "pledge",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "record_collateral_pledgeInput",
-      "description": "Alias of pledge_collateral: records a collateral pledge and its borrowing-base headroom using the same state-derived handler.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "baseTempC": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_id": {
-          "type": "string"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "incorporated_within_24h_same_date": {
           "type": "boolean"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -956,7 +143,7 @@
       }
     },
     "outputSchema": {
-      "title": "record_collateral_pledgeOutput",
+      "title": "record_lien_releaseOutput",
       "type": "object",
       "properties": {
         "ok": {

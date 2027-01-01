@@ -28,7 +28,7 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
       action: 'train',
       phase: 'M/A/E',
       description:
-        'Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.',
+        'Train a hired worker ($125 cost, +0.1 skill, cap 2.0), or pass a named `certification` to sit its paid, seeded exam instead ($60 / 6,000c; a pass raises skill and grants the certificate, with bounded retries and a 7-day cooldown on failure). The exam path can also be taken through manage_workforce(action=certify). Competence is earned rather than assumed at hire.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
@@ -42,23 +42,6 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { reason: 'worker is not employed' },
-          };
-        }
-        if (worker.skill >= MAX_WORKER_SKILL) {
-          return {
-            state,
-            code: 'SKILL_CAPPED',
-            data: { workerId, skill: worker.skill, max: MAX_WORKER_SKILL },
-          };
-        }
-        if (state.finance.cashCents < TRAINING_COST_CENTS) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: {
-              enablingTool: 'borrow_operating_line',
-              requiredCents: TRAINING_COST_CENTS,
-            },
           };
         }
         const certification = stringArgAny(input, 'certification', 'cert');
@@ -112,8 +95,24 @@ export const laborTrainingToolEntries: readonly OrderedToolDefinition[] = [
                 },
               };
         }
+        if (worker.skill >= MAX_WORKER_SKILL) {
+          return {
+            state,
+            code: 'SKILL_CAPPED',
+            data: { workerId, skill: worker.skill, max: MAX_WORKER_SKILL },
+          };
+        }
+        if (state.finance.cashCents < TRAINING_COST_CENTS) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: TRAINING_COST_CENTS,
+            },
+          };
+        }
         const trained = trainWorker(worker, {
-          ...(certification.length === 0 ? {} : { certification }),
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         });

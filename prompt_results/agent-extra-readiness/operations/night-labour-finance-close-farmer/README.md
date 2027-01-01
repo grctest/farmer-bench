@@ -8,6 +8,18 @@ close ordering directly touches them.
 
 ## Verdict
 
+**Implemented and verified (2026-12-31) — the ordered Night pipeline is now
+exported, asserted and observable, the delegation policy projection matches the
+Night pass, `ownerWorkOutcome` is wired into the live owner readout, task-ledger
+pressure is published, and the payroll pass docstring matches the composer.**
+
+All six findings from the 2026-12-29 audit are fixed in code and covered by
+targeted regression tests/probes; see
+[Implementation status](findings-and-fixes.md#implementation-status). The
+original audit verdict and evidence are preserved below.
+
+Original audit verdict (2026-12-29):
+
 **Pass with findings — the ordered Night pipeline and fail-closed review are
 live and observable; one delegation projection is inert and the pass order is
 not exposed to the agent.**
@@ -34,7 +46,8 @@ What holds:
   failure into the rolling score.
 - `verify_task` releases the escrow into `wagesPayableCents` once.
 
-What needs fixing (details in [findings-and-fixes.md](findings-and-fixes.md)):
+What the audit flagged (all six implemented and verified on 2026-12-31;
+details in [findings-and-fixes.md](findings-and-fixes.md)):
 
 1. `delegationPolicyObservations` reports `pendingCritical`/`projectedFailsClosed`
    as `0` even when tonight's Night pass will fail or auto-verify a ticket —

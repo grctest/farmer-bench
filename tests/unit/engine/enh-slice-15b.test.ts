@@ -334,7 +334,7 @@ describe('land enterprise sweep ordering', () => {
         10,
         enrolled.state.clock,
       ),
-    ).toEqual({ ok: false, code: 'PRECONDITION_FAILED' });
+    ).toEqual({ ok: false, code: 'DUPLICATE_ENROLLMENT' });
   });
 });
 

@@ -91,3 +91,13 @@ The farm's relative-NAV row carries the occupancy cost while competitor rows do
 not (the NPCs receive the custom-work return in their daily economics instead).
 The asymmetry is intentional and documented at
 `competitor-arena.ts#npcCapacityNavAdjustmentForArena`.
+
+---
+
+## Implementation status (2026-12-31)
+
+**Implemented and verified.** NPC-05 is closed: `relativeNavEvidence` is produced
+by `src/farmbench/season/attempt.ts` and stored as `AttemptManifest.relativeNav`
+(neighbour context, never an official board row). NPC-03 is closed: competitor
+`standing` advances daily in engine and preview. NPC-01 is closed. See
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).

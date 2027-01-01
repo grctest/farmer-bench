@@ -122,3 +122,30 @@ phase-`*` tools are reachable in every phase.
 - No source, tests, catalogs, configuration or `lat.md/` files were modified.
 - No `bun test`, full check chain or model provider was run; the runtime path
   was not re-probed.
+
+## Post-implementation verification (2026-12-30)
+
+Commands run for the remaining AS-M3, AS-L4 and AS-L5 fixes plus regression
+tests for every finding:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/auto-scraper-readiness.test.ts tests/unit/engine/auto-feeder-readiness.test.ts` | pass — 18 tests, 0 fail (79 assertions) |
+| `bun test tests/unit/engine/automation-rules.test.ts` | 3 pass, 1 pre-existing unrelated failure (`no rules is a strict no-op` strict object identity; not in the auto_scraper finding set) |
+| `bunx biome check src/farmbench/tools/registry/operations.ts src/farmbench/engine/state/invariants-extra.ts tests/unit/engine/auto-scraper-readiness.test.ts` | pass — checked 3 files, no errors |
+| `bunx lat check` | ran; 260 pre-existing repo-wide latent link/section errors, no `lat.md/providers.md` error from the updated mapping |
+
+Files changed in this pass:
+
+- `src/farmbench/tools/registry/operations.ts` — `set_automation` default
+  rule-id conflict refusal (AS-M3).
+- `src/farmbench/engine/state/invariants-extra.ts` — `assertLeverageState`
+  head-based automation asset `linkedId` resolution (AS-L4).
+- `lat.md/providers.md` — `NOTICE_TOOL_BY_CODE` worn-out/advisory mapping
+  sentence (AS-L5).
+- `tests/unit/engine/auto-scraper-readiness.test.ts` — new end-to-end
+  regression coverage for AS-M1..AS-L4.
+
+Evidence classes for this pass: targeted unit-test execution (not a full
+fixed-seed 365-day dispatcher probe) plus source verification. No full suite,
+golden regeneration, or long-running benchmark was executed.

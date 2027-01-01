@@ -47,7 +47,7 @@ function parlor(overrides: Partial<MachineState> = {}): MachineState {
     lastServiceEngineHours: 0,
     resaleValueCents: 9_000_000,
     fullConditionValueCents: 9_000_000,
-    parlorStalls: 6,
+    parlorStalls: 24,
     ...overrides,
   };
 }
@@ -136,7 +136,10 @@ describe('equipfixes: milking is a machine-bound, wearing operation', () => {
 
 describe('equipfixes: bulk tank capacity is a real gate', () => {
   test('the published 2,000 L cap blocks collect and names the recovery tool', () => {
-    const base = withParlor({}, { tankMachineId: 'M-EQ-TANK' });
+    const base = withParlor(
+      {},
+      { tankMachineId: 'M-EQ-TANK', productUnits: 4_800 },
+    );
     const state: FarmState = {
       ...base,
       machinery: {
@@ -157,6 +160,7 @@ describe('equipfixes: bulk tank capacity is a real gate', () => {
     const result = collect(state);
     expect(result.code).toBe('TANK_FULL');
     expect(dataOf(result)['enablingTool']).toBe('sell_product');
+    expect(typeof dataOf(result)['requiredL']).toBe('number');
     expect(result.state).toBe(state);
   });
 

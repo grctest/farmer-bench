@@ -57,6 +57,8 @@ export interface InventoryLotState {
   quantity: number;
   unit: string;
   valueCents: number;
+  /** Field the lot originated from, when known; lets sales attribute to a field. */
+  readonly fieldId?: string;
   /**
    * Farm-mixed TMR ration seam: a `tmr-ration` lot carries the components and
    * setting it was actually mixed from, so feeding it later cannot invent
@@ -87,6 +89,14 @@ export interface InventoryLotState {
   /** Foundation seam (02): named lot id minted at order time. */
   readonly seedLotId?: string;
   storageStructureId?: string;
+  /**
+   * Cold-holding structure stamped on a finished processed lot whose raw
+   * source was cooler-held. Purpose: finished goods are kg-denominated and
+   * cannot share a bunch-capacity cooler's `storageStructureId` accounting,
+   * but the shelf-life multiplier still needs the holding temperature.
+   * Owner: value-added processing; Sync: read by finishedShelfLifeMultiplier.
+   */
+  coldHoldingStructureId?: string;
   /** Persisted staging state: present only while a grain lot sits outdoors. */
   stagedExposure?: StagedExposureState;
   /** Fractional bushels carried between Night storage settlements. */
@@ -99,6 +109,12 @@ export interface InventoryLotState {
   wetHoldingLimitHours?: number;
   moisturePct?: number | null;
   testWeight?: number | null;
+  /**
+   * Harvest protein carried beside `harvestReport.proteinPct`. Purpose: the
+   * malting gate reads the lot-carried measurement without a caller claim.
+   * Owner: the harvest writer; Sync: absent on non-grain lots.
+   */
+  readonly proteinPct?: number | null;
   /** Grain temperature and humidity captured at bin entry, used by dust-fire and spoilage gates. */
   readonly grainTemperatureC?: number;
   readonly grainHumidityPct?: number;
@@ -151,6 +167,14 @@ export interface InventoryLotState {
    */
   readonly foragePriceFactor?: number;
   /**
+   * State-derived settlement value multiplier stamped at harvest. Purpose: a
+   * root crop quality factor above 1 (high-sucrose sugar beet) must reach
+   * settlement, but no sale caller may raise the payable from a label. Owner:
+   * harvest settlement; Sync: written once at harvest from the same factor that
+   * computed `valueCents`, read by `settledLotPriceCents` and capped at 1.2.
+   */
+  readonly settledValueFactor?: number;
+  /**
    * Persisted pond identity for a harvested fish lot. Purpose: the fish grade
    * gate resolves the lot back to its pond without trusting a caller id.
    * Owner: animal enterprises; Sync: written once at harvest, absent on legacy
@@ -187,6 +211,8 @@ export interface InventoryLotState {
   /** Weaned-stock premium transferred from live head into this lot. */
   readonly weanedPremiumCents?: number;
   readonly quarantined?: boolean;
+  /** Persisted floor-egg contamination share (0..1) stamped at collection. */
+  readonly eggContaminationPct?: number;
   readonly origin?: {
     readonly herdId: string;
     readonly day: number;
@@ -200,6 +226,8 @@ export interface InventoryLotState {
     readonly avgWeightKg: number;
     readonly healthPct: number;
     readonly diseaseActive: boolean;
+    /** Observed/derived feed conversion captured at processing, when priced. */
+    readonly feedConversionRatio?: number;
   };
   readonly processedFromLotId?: string;
   readonly testedRfv?: number;
@@ -232,8 +260,29 @@ export interface InventoryLotState {
   readonly milkFatPct?: number;
   readonly milkProteinPct?: number;
   readonly scc?: number;
+  readonly componentMultiplier?: number;
+  readonly sccDiscount?: number;
   readonly netPriceMultiplier?: number;
+  /**
+   * Collection-time milk gate snapshot. Purpose: a hold, positive antibiotic
+   * screen or warm-tank reading must survive the source herd row being culled
+   * or reduced to zero head; the sale gate falls back to these persisted
+   * values when the origin herd is gone. Owner: livestock collection.
+   */
+  readonly milkHoldUntilTick?: number;
+  readonly antibioticScreenPositive?: boolean;
+  readonly tankTempC?: number;
+  readonly fireQuarantinedBy?: string;
+  readonly collectedOrdinal?: number;
   readonly expiryDay?: number;
+  /**
+   * Absolute day ordinal (yearIndex * 365 + day) after which a delivered
+   * crop-protection lot is past its label shelf life and must not be applied.
+   * Purpose: expiry is a clock fact, not a lot-id substring. Owner: the input
+   * delivery path; Sync: written once from `CROP_PROTECTION_LABELS` shelf life
+   * and read by the `spray_field` expiry gate and `get_inventory`.
+   */
+  readonly shelfLifeExpiresOrdinal?: number;
   // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Timing and retention]]
   readonly productExpiryDay?: number;
   /** Resolved aeration air and the day-bounded fan-hour counter; written only by `aerateGrainLot`. */
@@ -295,6 +344,13 @@ export interface InventoryStorageQualityState {
   readonly storedYearIndex?: number;
   readonly storedDay?: number;
   /**
+   * Grade the lot carried when it entered storage. Purpose: lets drying recover
+   * at most one age-lost ladder step without upgrading a harvest-grade lot that
+   * was never downgraded by storage age. Owner: storage; Sync: stamped once by
+   * `storageQualityAtBinEntry`.
+   */
+  readonly gradeAtStorageEntry?: string;
+  /**
    * Handling class of the stored lot. Purpose: lets one night pass apply the
    * correct loss curve (root/grain shrink vs produce rot, chilling injury and
    * ornamental vase-life decay) without trusting a caller label. Owner: crop
@@ -319,12 +375,21 @@ export interface InventoryStorageQualityState {
   /** Actual holding relative humidity in percent recorded at cool store entry. */
   readonly holdingRhPct?: number;
   /**
+   * Persisted holding tier for ornamental lots. Purpose: an ambient/no-cooler
+   * lot must remain distinguishable from a cooler-held lot after the cooler is
+   * removed or fails. Owner: storage/flower holding; Sync: written by harvest
+   * and `hold_flowers`, read by decay, sale gates and observation.
+   */
+  readonly holdingMode?: 'cooler' | 'no_cooler';
+  /**
    * Forced ventilation state of a root cellar. Purpose: the authoritative Night
    * decay path prices an unventilated cellar above the catalog band; a later
    * `configure_root_store` correction is visible on the same lot. Owner:
    * storage; Sync: defaults to on at store entry and is bounded to a boolean.
    */
   readonly ventilationOn?: boolean;
+  /** Persisted floor-egg contamination share (0..1) stamped at collection. */
+  readonly eggContaminationPct?: number;
   /**
    * Immutable-at-harvest flower grade snapshot decayed by the Night pass.
    * Purpose: a later sale cannot regrade a bunch by caller label, and vase-life

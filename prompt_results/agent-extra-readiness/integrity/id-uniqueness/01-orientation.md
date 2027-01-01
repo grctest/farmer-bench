@@ -34,5 +34,5 @@ Opening ids: fields `[F-001]`, herds `[H-001]` (60 layer head), machines are the
 ## Findings from this stage
 
 - `nextMachineId` returns `M-1` (no zero-pad) while `parseId('machine', 'M-1')` throws — see finding F3 in [findings-and-fixes.md](findings-and-fixes.md).
-- `home_place_40` is both parcel and lease id at baseline — see finding F4.
+- `home_place_40` is both parcel and lease id at baseline — see finding F6.
 - `I`, `C`, `DOC` prefixes are not minted by the code paths that own those entities (implements are machine rows; contracts use `FWD-`).

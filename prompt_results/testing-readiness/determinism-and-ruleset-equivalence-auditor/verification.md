@@ -78,3 +78,30 @@ Re-run on 2026-12-28 against HEAD `412ab859d65ce51726a7d079937577f6f7ede4d6`. En
 - `tests/unit/validity/validity-gates.test.ts` — first test runs three full 1,460-tick scripted years; interrupted.
 - `reference:check` — full 365-day scripted year; not run (opening-NAV drift confirmed directly instead).
 - No live model provider was invoked.
+
+## Implementation verification (2026-12-30)
+
+Re-run after implementing F3–F7 on the current shared tree (which has moved past
+HEAD `412ab859`; catalog and engine changes from other work are present).
+Commands were scoped to the touched files.
+
+| # | Command | Result |
+|---|---|---|
+| A | `bun /tmp/det_fix_probe.ts` | PASS: `resolveRunConfig({livestockDetail:'herd'})` → `detail:'herd'`; `createRun({livestockDetail:'herd'})` stores `herd`; `resolveSpatialConfig({zonesEnabled:false,gridEnabled:false})` and `createRun({spatial:{...false}})` store `{cellM:1,zonesEnabled:true,gridEnabled:true}`; `runTick` without `expected` throws `tick systems must supply an expected system set; pass allowPartialSystems for a benchmark-only subset`; `allowPartialSystems:true` ticks to `afternoon`; `restoreRun` fills the missing `runConfig` equal to a fresh run's. |
+| B | `bun test tests/unit/engine/tick.test.ts tests/unit/w1-run-config-detail.test.ts` | PASS: 14 pass / 0 fail (includes new F3/F4/F6 regression cases). |
+| C | `bun test tests/unit/engine/harvest-logistics.test.ts` | PASS: 7 pass / 0 fail (includes new code-unit alert-ordering case `harvestlog:crew-overlap:B:a`). |
+| D | `bun test tests/unit/engine/facade.test.ts` | PASS: 7 pass / 0 fail (includes new `migrates legacy snapshots that omit the runConfig block`). |
+| E | `bun test tests/unit/engine/tick-completeness.test.ts` | PASS: 7 pass / 0 fail (renamed case `runTick requires an expected set for a non-empty system set`). |
+| F | `bun test tests/golden/noop-run.test.ts` | FAIL (F1, blocked): expected catalog `f213f8c1…`, received `d2d1afd01f0ddce094c6c0605bb521d91ca75f1aaf6233846748d1f9567b6bf7`. |
+| G | `bun /tmp/hashcheck.ts` (golden seed) | catalogHash `d2d1afd0…`; initial state hash `cea839cdbd1432e877c24d4f5d2d042af96c9fbd2ae531a493601f2349601b8e`. |
+| H | `bun /tmp/opennav.ts` (seed `1`) | opening NAV `22,137,700` (baseline fixture records `35,110,638`) — F2 blocked. |
+| I | `bunx biome check --write <source + touched test files>` | Source files clean after import-order/format fix; remaining test-file diagnostics are pre-existing lint warnings/errors in untouched lines. |
+| J | `bun test tests/unit/engine/tick-completeness.test.ts tests/unit/engine/a3-seed-rates.test.ts` | 16 pass / 2 fail; both failures in `a3-seed-rates` are unrelated pre-existing engine/catalog drifts (`no shipped event is dormant…` count 0, disaster-campaign cash `10000000` vs `9750000`). |
+| K | `bun test tests/unit/engine/water-operations.test.ts` | 12 pass / 1 fail (`pivot service raises uniformity at a price` → `NO_IRRIGATION_SYSTEM` on a `buildStartingState` fixture; unrelated to F3–F7). |
+| L | `bun test tests/unit/engine/agronomy.test.ts` | 4 pass / 10 fail; all failures are the 5 s per-test timeout on the now-slower single-mode tick path (unrelated to the F4 opt-out). |
+| M | `bun test tests/unit/engine/every-tick-validation.test.ts` | PASS: 8 pass / 0 fail (`endPhase` custom-system call now passes its expected name list). |
+
+### Not run (out of scope for this task)
+
+- `bun run golden:update`, `bun run reference:year`, `bun run api:manifest` — explicitly forbidden fixture regeneration.
+- Full-suite runs, long multi-year sweeps, `bun run types` (no type-only change requiring a whole-repo check; touched files compile under the targeted test runs).

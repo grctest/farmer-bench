@@ -73,3 +73,9 @@ can rebind a reserved colony's seam mid-contract (`PS-04`).
 - [PS-03](findings-and-fixes.md#ps-03--medium--cross-year-acceptance-and-single-seam-overwrite)
 - [PS-04](findings-and-fixes.md#ps-04--medium--reposition-can-rebind-a-reserved-colonys-seam)
 
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All findings touching this stage are implemented and verified; see the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and the commands in [verification.md](verification.md#post-remediation-verification-2026-12-31).

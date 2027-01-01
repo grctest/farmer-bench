@@ -7,21 +7,26 @@ buyer-default haircut.
 
 ## Verdict
 
-**Partial / not enforced.** The deferred-pay sale loop exists end to end through the
-public dispatcher — sign, delivery into a state-priced `receivables` balance, then a single
-`evening` collection into `cash` — and the buyer-default haircut does apply once at
-collection. But the published fee authority `deferredPayStorageFeeCents` has **zero live
-callers**: no fee is charged at signing, delivery, or settlement, the schedule is absent
-from the published fee-band menu, and a caller cannot even name a fee argument (schema
-reject). So delayed settlement has **no price**, and the only fee schedule is a test-only
-helper. Additionally, the buyer-default path is unreachable from any public tool (no writer
-for `buyer_default:`), and `roll_forward_contract` cannot be called with the argument its
-handler reads.
+**Enforced (implementation verified 2026-12-31).** The deferred-pay sale loop is complete
+and priced through the public dispatcher: signing charges the published
+`deferredPayStorageFeeCents` schedule once from persisted state (quantity × delivery-to-
+payment months, with the Jan-1 carve-out), the schedule is published in the fee-band menu
+(`deferred_pay_storage`), a caller cannot inject or waive a fee, delivery books the
+gross state-priced `receivables` balance, and a single `evening` collection moves it to
+`cash` (or applies the published buyer-default haircut). The delivery-to-payment lag is
+bounded (`MAX_DEFERRED_PAYMENT_DAYS = 180`), the buyer-default path is reachable from public
+tools and appealable, and `roll_forward_contract` accepts the natural `contractId` argument.
 
-- Source anchors resolve: `deferredPayStorageFeeCents` (zero caller) and
-  `BUYER_DEFAULT_HAIRCUT_PCT` (live caller) both exist as cited.
-- Runtime evidence: fixed-seed `--seed 1` dispatcher probes confirm recognition, collection,
-  default haircut and the absent fee (see each stage document and `verification.md`).
+The original audit below re-derived the 2026-12-30 tree, where the fee authority had zero
+live callers and the default/roll paths were unreachable; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) for the
+per-finding status, changed files and verification evidence.
+
+- Source anchors resolve: `deferredPayStorageFeeCents` now has a live caller in
+  `signForwardContract`; `BUYER_DEFAULT_HAIRCUT_PCT` remains live at collection.
+- Runtime evidence: fixed-seed dispatcher tests confirm the fee, band publication,
+  recognition, collection, default haircut, deferral bound and the `contractId` roll
+  (see `verification.md` and each stage document).
 
 ## Evidence classes
 

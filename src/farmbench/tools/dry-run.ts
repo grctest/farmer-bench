@@ -33,7 +33,12 @@ export function invokeDryRun(
   // structuredClone preserves the input type; no assertion needed.
   const previewState = structuredClone(state);
   const previewArgs = structuredClone(args);
-  const result = tool.invoke(previewState, previewArgs, context);
+  // The wrapper owns preview semantics: the handler must not see `dry_run` or
+  // it may short-circuit with a handler-owned preview that returns the
+  // unchanged clone and reports `stateChanged: false`.
+  const { dry_run: _dryRun, ...handlerArgs } = asRecord(previewArgs);
+  void _dryRun;
+  const result = tool.invoke(previewState, handlerArgs, context);
   const previewDigest = canonicalHash(result.state);
   const previewChanges =
     previewDigest === canonicalHash(state)

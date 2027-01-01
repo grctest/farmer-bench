@@ -146,13 +146,25 @@ describe('greenhouse climate and IPM', () => {
     );
   });
 
-  test('a short-cash night emits a priced notice and posts nothing', async () => {
+  test('a short-cash night accrues the closed-mode bill to accounts payable', async () => {
     const initial = enabled(structured(await base()));
     const fieldId = initial.fields[0]?.id ?? '';
     const set = setGreenhouseClimate(initial, fieldId, 'heat', 20);
     if (!set.ok) throw new TypeError('set failed');
     const broke: FarmState = {
       ...set.state,
+      ledger: postLedgerEntry(set.state.ledger, set.state.clock, 'drain', [
+        {
+          accountId: 'repairs',
+          direction: 'debit',
+          amountCents: set.state.finance.cashCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: set.state.finance.cashCents,
+        },
+      ]),
       finance: { ...set.state.finance, cashCents: 0 },
     };
     const next = advanceGreenhouseNight(broke, broke.clock, SEED);
@@ -160,9 +172,11 @@ describe('greenhouse climate and IPM', () => {
       (entry) => entry.code === GREENHOUSE_ENERGY_UNPAID_CODE,
     );
     expect(notice).toBeDefined();
-    expect(notice?.message).toContain('cents due');
+    expect(notice?.message).toContain('accrued to accounts_payable');
     expect(next.finance.cashCents).toBe(0);
-    expect(next.ledger.postings).toEqual(broke.ledger.postings);
+    expect(
+      accountBalanceCents(next.ledger, 'accounts_payable'),
+    ).toBeGreaterThan(0);
     expect(greenhouseFor(next, fieldId)?.degreeHours).toBe(
       greenhouseFor(broke, fieldId)?.degreeHours,
     );

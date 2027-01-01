@@ -1,0 +1,8 @@
+observation sales.culls present: true
+sell_cull opportunity: {"id":"sell_cull","tool":"manage_livestock","label":"Sell a cull or market-ready animal at the engine quote","requires":"a cull-class herd","enablingTool":"manage_livestock action:sell"}
+status cull read: {"daysSinceBirth":400,"cullClass":"dairy_cow","monthsLate":0,"cullQuoteCentsPerHead":63609}
+get_cull_quote: {"cullClass":"dairy_cow","priceCentsPerHead":63609,"enablingTool":"manage_livestock action:sell"}
+outlet price parity: 64754 64754 equal= true
+settlement tickets: CULL-H-V2-A-0-1-1 CULL-H-V2-B-0-1-1
+cull_livestock careful payout: 330245
+cull_livestock poor payout: 233438 violation= true score= 20

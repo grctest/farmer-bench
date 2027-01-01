@@ -12,11 +12,14 @@ import {
   rmaPreventedPlantingFactor,
   rmaProducerPremiumCentsPerAcre,
 } from './calibrated-finance.ts';
-import type { SimClock } from './clock.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import { complianceFiledDay } from './compliance.ts';
 import { COMPLIANCE_FILING_REQUIREMENTS } from './compliance-system.ts';
 import {
   DISASTER_AID_NOTICE_DAYS,
+  disasterRecoveryCapCents,
+  disasterRecoveryKey,
+  disasterRecoveryPaidCents,
   FORAGE_DISASTER_EVENTS,
   farmAcreageForAid,
 } from './disaster-aid.ts';
@@ -87,6 +90,11 @@ export const INSURANCE_ADJUSTER_SERVICE = {
     'claim_prevented_planting',
     'appeal_insurance_denial',
     'get_insurance_status',
+    'get_non_crop_insurance',
+    'enroll_non_crop_policy',
+    'renew_non_crop_policy',
+    'claim_non_crop_loss',
+    'inspect_non_crop_policy',
   ],
   evidence: [
     'filed acreage report',
@@ -99,10 +107,16 @@ export const INSURANCE_ADJUSTER_SERVICE = {
 export const PREVENTED_PLANTING_EVENT_IDS: readonly string[] = [
   'flood',
   'drought',
+  'severe_drought',
   'frost',
   'hail',
   'cold_snap',
   'winter_storm',
+  'blizzard',
+  'storm',
+  'derecho',
+  'wind',
+  'wildfire_smoke',
   'heat_wave',
   'heat_dome',
 ] as const;
@@ -374,28 +388,132 @@ export function indemnityCents(
   return Math.round(shortfall * priceCents * acres);
 }
 
-export function indemnityCentsFromPolicy(
+/**
+ * Acres planted to `cropId` in `yearIndex`, derived from persisted evidence.
+ * Purpose: a failed stand can be terminated before harvest, which clears
+ * `field.cropStand`; a surviving stand is therefore not planting proof. Harvest
+ * summaries, harvest rows, live stands and completed planting work orders all
+ * count once per field, and `fieldIds` narrows the measure to an insured
+ * policy's fields. Owner: insurance-engine. Sync: the settlement fraud gate
+ * and `insuredUnitYield` read the same evidence.
+ */
+export function plantedAcresForCrop(
+  state: FarmState,
+  cropId: string,
+  yearIndex: number,
+  fieldIds?: ReadonlySet<string>,
+): number {
+  const scoped = fieldIds !== undefined && fieldIds.size > 0 ? fieldIds : null;
+  const summaryAcres = new Map<string, number>();
+  for (const summary of state.harvestSummaries ?? []) {
+    if (summary.cropId !== cropId || summary.yearIndex !== yearIndex) continue;
+    if (scoped !== null && !scoped.has(summary.fieldId)) continue;
+    summaryAcres.set(
+      summary.fieldId,
+      (summaryAcres.get(summary.fieldId) ?? 0) + summary.acres,
+    );
+  }
+  const fieldAcres = new Map(
+    state.fields.map((field) => [field.id, field.acres]),
+  );
+  const plantedFields = new Set<string>(summaryAcres.keys());
+  for (const field of state.fields) {
+    if (scoped !== null && !scoped.has(field.id)) continue;
+    if (
+      field.cropStand?.cropId === cropId &&
+      field.cropStand.plantingYear === yearIndex
+    ) {
+      plantedFields.add(field.id);
+    }
+  }
+  for (const order of state.workOrders ?? []) {
+    if (order.status !== 'complete') continue;
+    const effect = order.effectData;
+    if (effect?.kind !== 'plant_crop' || effect.cropId !== cropId) continue;
+    if (scoped !== null && !scoped.has(order.fieldId)) continue;
+    // A planting order is booked in the crop year its stand is planted; the
+    // order carries only its creation tick, so derive the year from it.
+    if (clockAtTick(order.createdTick).yearIndex !== yearIndex) continue;
+    plantedFields.add(order.fieldId);
+  }
+  let acres = 0;
+  for (const fieldId of plantedFields) {
+    acres += summaryAcres.get(fieldId) ?? fieldAcres.get(fieldId) ?? 0;
+  }
+  let fieldlessAcres = 0;
+  for (const entry of state.harvestLog ?? []) {
+    if (entry.cropId !== cropId || entry.yearIndex !== yearIndex) continue;
+    if (entry.fieldId !== undefined) {
+      if (scoped !== null && !scoped.has(entry.fieldId)) continue;
+      if (plantedFields.has(entry.fieldId)) continue;
+      plantedFields.add(entry.fieldId);
+      acres += entry.acres;
+    } else {
+      fieldlessAcres += entry.acres;
+    }
+  }
+  if (plantedFields.size === 0) acres += fieldlessAcres;
+  return acres;
+}
+
+/**
+ * Measured yield the policy indemnifies against. Purpose: RMA measures
+ * production on the insured unit, so a policy bound to named fields averages
+ * only those fields' harvest and stands instead of the whole farm's crop.
+ * Owner: insurance-engine. Sync: harvest summaries carry the per-field
+ * attribution legacy `harvestLog` rows lack; a policy with no field set keeps
+ * the farm-wide measure. `yearIndex` defaults to the clock year for direct
+ * callers, while year-end settlement passes the completed crop year explicitly.
+ */
+function insuredUnitYield(
   state: FarmState,
   policy: InsurancePolicy,
+  yearIndex = state.clock.yearIndex,
 ): number {
   const cropId = policy.cropId ?? 'corn';
-  let plantedAcres = 0;
+  const policyFields = new Set(policy.fields ?? []);
+  const scopedToFields = policyFields.size > 0;
   let harvestedBu = 0;
-  for (const entry of state.harvestLog ?? []) {
-    if (entry.cropId === cropId && entry.yearIndex === state.clock.yearIndex) {
-      plantedAcres += entry.acres;
+  const summaries = (state.harvestSummaries ?? []).filter(
+    (entry) => entry.cropId === cropId && entry.yearIndex === yearIndex,
+  );
+  if (summaries.length > 0) {
+    for (const summary of summaries) {
+      if (scopedToFields && !policyFields.has(summary.fieldId)) continue;
+      harvestedBu += summary.bushels;
+    }
+  } else {
+    const logEntries = (state.harvestLog ?? []).filter(
+      (entry) => entry.cropId === cropId && entry.yearIndex === yearIndex,
+    );
+    const anyFieldIds = logEntries.some((entry) => entry.fieldId !== undefined);
+    for (const entry of logEntries) {
+      if (
+        scopedToFields &&
+        anyFieldIds &&
+        (entry.fieldId === undefined || !policyFields.has(entry.fieldId))
+      ) {
+        continue;
+      }
       harvestedBu += entry.bushels;
     }
   }
-  for (const field of state.fields) {
-    if (
-      field.cropStand?.cropId === cropId &&
-      field.cropStand.plantingYear === state.clock.yearIndex
-    ) {
-      plantedAcres += field.acres;
-    }
-  }
-  const actualBuPerAcre = plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
+  const plantedAcres = plantedAcresForCrop(
+    state,
+    cropId,
+    yearIndex,
+    scopedToFields ? policyFields : undefined,
+  );
+  return plantedAcres > 0 ? harvestedBu / plantedAcres : 0;
+}
+
+export function indemnityCentsFromPolicy(
+  state: FarmState,
+  policy: InsurancePolicy,
+  yearIndex = state.clock.yearIndex,
+): number {
+  const cropId = policy.cropId ?? 'corn';
+  const actualBuPerAcre = insuredUnitYield(state, policy, yearIndex);
   const priceCentsPerBu =
     policy.harvestPriceCentsPerBu ??
     (Object.hasOwn(RMA_CROP_PROFILES, cropId)
@@ -487,6 +605,7 @@ export function harvestYieldsBefore(
   state: FarmState,
   cropId: string,
   yearIndex: number,
+  options: { readonly maxYieldBuPerAcre?: number } = {},
 ): number[] {
   const totalsByYear = new Map<number, { bushels: number; acres: number }>();
   for (const entry of state.harvestLog ?? []) {
@@ -504,7 +623,16 @@ export function harvestYieldsBefore(
   }
   return [...totalsByYear.entries()]
     .sort(([left], [right]) => left - right)
-    .map(([, totals]) => totals.bushels / totals.acres);
+    .map(([, totals]) => {
+      const actualYield = totals.bushels / totals.acres;
+      const ceiling = options.maxYieldBuPerAcre;
+      if (ceiling === undefined || !Number.isFinite(ceiling) || ceiling <= 0) {
+        return actualYield;
+      }
+      // A single outlier harvest cannot inflate a future APH above the crop's
+      // catalog yield ceiling (the same ceiling harvest settlement enforces).
+      return Math.min(actualYield, ceiling);
+    });
 }
 
 // @lat: [[enterprise-economics#Enterprise economics]]
@@ -564,6 +692,38 @@ export function preventedPlantingDedupeKey(itemId: string): string | null {
 }
 
 /**
+ * Splits a prevented-planting dedupe key (`<policy>-<event>-<year>`) into its
+ * identity parts. Purpose: hyphenated policy ids (the normal `POL-1` form)
+ * cannot be recovered by splitting on the first hyphen, so the closed event-id
+ * list anchors the split to the trailing event token. Owner: insurance-engine.
+ * Sync: `preventedPlantingDedupeKey` builds this exact key shape.
+ */
+export function preventedPlantingDedupeKeyParts(dedupeKey: string):
+  | {
+      readonly policyId: string;
+      readonly eventId: string;
+      readonly yearIndex: number;
+    }
+  | undefined {
+  for (const eventId of PREVENTED_PLANTING_EVENT_IDS) {
+    const suffix = `-${encodeURIComponent(eventId)}-`;
+    const anchor = dedupeKey.lastIndexOf(suffix);
+    if (anchor <= 0) continue;
+    const yearText = dedupeKey.slice(anchor + suffix.length);
+    const yearIndex = Number(yearText);
+    if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) continue;
+    const encodedPolicy = dedupeKey.slice(0, anchor);
+    if (encodedPolicy.length === 0) continue;
+    return {
+      policyId: decodeURIComponent(encodedPolicy),
+      eventId,
+      yearIndex,
+    };
+  }
+  return undefined;
+}
+
+/**
  * Funds marker key for one paid prevented-planting item per claim identity, so a
  * re-filed duplicate cannot pay on a later tick; stamped with the indemnity posting.
  */
@@ -615,19 +775,64 @@ export function preventedPlantingCumulativeKey(
 }
 
 /**
+ * Funds key marking one field encumbered by a prevented-planting claim in a
+ * crop year. Purpose: prevented planting is field-scoped so planting/harvest
+ * of an unencumbered field is not blocked by a claim on another field
+ * (F-RF-04). Owner: engine. Sync: the claim handler writes the same key.
+ */
+export function preventedPlantingFieldKey(
+  crop: string,
+  yearIndex: number,
+  fieldId: string,
+): string {
+  if (crop.length === 0) {
+    throw new RangeError('prevented-planting crop must not be empty');
+  }
+  if (fieldId.length === 0) {
+    throw new RangeError('prevented-planting field id must not be empty');
+  }
+  return `pp_field:${encodeURIComponent(crop)}:${yearIndex}:${encodeURIComponent(fieldId)}`;
+}
+
+/** True when any per-field prevented-planting marker exists for the crop year. */
+function preventedPlantingHasFieldMarkers(
+  state: FarmState,
+  crop: string,
+  yearIndex: number,
+): boolean {
+  const prefix = `pp_field:${encodeURIComponent(crop)}:${yearIndex}:`;
+  return Object.keys(state.programsState?.funds ?? {}).some((key) =>
+    key.startsWith(prefix),
+  );
+}
+
+/**
  * Prevented-planting acres encumbering one crop year. A crop that collected an
  * indemnity for staying unplanted cannot also be planted or harvested in the
  * same crop year; the marker is additive state, never a caller input.
+ * When `fieldId` is supplied, a per-field marker scopes the encumbrance to the
+ * fields actually claimed; legacy crop-wide markers still apply farm-wide.
  */
 export function preventedPlantingEncumbranceAcresForCrop(
   state: FarmState,
   crop: string,
   yearIndex: number,
+  fieldId?: string,
 ): number {
-  const acres =
-    state.programsState?.funds?.[
-      preventedPlantingCumulativeKey(crop, yearIndex)
-    ];
+  const funds = state.programsState?.funds ?? {};
+  if (fieldId !== undefined) {
+    const fieldAcres =
+      funds[preventedPlantingFieldKey(crop, yearIndex, fieldId)];
+    if (
+      typeof fieldAcres === 'number' &&
+      Number.isFinite(fieldAcres) &&
+      fieldAcres > 0
+    ) {
+      return fieldAcres;
+    }
+    if (preventedPlantingHasFieldMarkers(state, crop, yearIndex)) return 0;
+  }
+  const acres = funds[preventedPlantingCumulativeKey(crop, yearIndex)];
   return typeof acres === 'number' && Number.isFinite(acres) && acres > 0
     ? acres
     : 0;
@@ -652,19 +857,33 @@ export function preventedPlantingPolicyAcresKey(
 
 /**
  * Why the crop's acres no longer resolve to unplanted ground, or null. The same
- * gate runs at filing and settlement, so later planting or harvest drops the indemnity.
+ * gate runs at filing and settlement, so later planting or harvest drops the
+ * indemnity. Stands only count when planted in the claimed crop year
+ * (`plantingYear === yearIndex`), and `fieldIds` narrows the stand check to
+ * the fields actually claimed (F-RF-04).
  */
 export function preventedPlantingAcresBlock(
   state: FarmState,
   crop: string,
   yearIndex: number,
+  fieldIds?: readonly string[],
 ): {
   readonly code: 'CROP_PLANTED' | 'CROP_HARVESTED';
   readonly acres: number;
 } | null {
+  const claimedFields =
+    fieldIds === undefined || fieldIds.length === 0
+      ? undefined
+      : new Set(fieldIds);
   let standAcres = 0;
   for (const field of state.fields) {
-    if (field.cropStand?.cropId === crop) standAcres += field.acres;
+    if (claimedFields !== undefined && !claimedFields.has(field.id)) continue;
+    if (
+      field.cropStand?.cropId === crop &&
+      field.cropStand.plantingYear === yearIndex
+    ) {
+      standAcres += field.acres;
+    }
   }
   if (standAcres > 0) return { code: 'CROP_PLANTED', acres: standAcres };
   let harvestedAcres = 0;
@@ -677,6 +896,39 @@ export function preventedPlantingAcresBlock(
     return { code: 'CROP_HARVESTED', acres: harvestedAcres };
   }
   return null;
+}
+
+/**
+ * Policy and event identity for one prevented-planting dedupe key, resolved
+ * from the persisted claim marker the filing wrote. Purpose: settlement
+ * re-checks the shared per-event recovery ceiling against the same event and
+ * reads the same policy terms the filing used. Owner: insurance-engine. Sync:
+ * the `pp_claim:<policy>:<event>:<year>` key shape matches the claim handler.
+ */
+function preventedPlantingClaimIdentityFor(
+  state: FarmState,
+  dedupeKey: string,
+  yearIndex: number,
+): { readonly policyId: string; readonly eventId: string } | undefined {
+  const funds = state.programsState?.funds ?? {};
+  for (const key of Object.keys(funds)) {
+    if (!key.startsWith('pp_claim:')) continue;
+    const [, encodedPolicy, encodedEvent, year] = key.split(':');
+    if (
+      encodedPolicy === undefined ||
+      encodedEvent === undefined ||
+      Number(year) !== yearIndex
+    ) {
+      continue;
+    }
+    if (dedupeKey === `${encodedPolicy}-${encodedEvent}-${yearIndex}`) {
+      return {
+        policyId: decodeURIComponent(encodedPolicy),
+        eventId: decodeURIComponent(encodedEvent),
+      };
+    }
+  }
+  return undefined;
 }
 
 /** Settles due prevented-planting payments as other-income indemnity. */
@@ -727,7 +979,12 @@ export function settleDuePreventedPlanting(
       continue;
     }
     const crop = item.productId ?? 'corn';
-    const blocked = preventedPlantingAcresBlock(next, crop, clock.yearIndex);
+    const blocked = preventedPlantingAcresBlock(
+      next,
+      crop,
+      clock.yearIndex,
+      item.fieldIds,
+    );
     // The persisted claim is the acre marker written at filing. Re-read it so
     // a crafted item with no filed claim (or one whose acres were since
     // planted) settles nothing; legacy items without a marker fall back to the
@@ -784,23 +1041,138 @@ export function settleDuePreventedPlanting(
       paidClaimKeys.add(dedupeKey);
     }
     let amountCents = item.amountCents ?? 0;
+    const itemAmountCents = amountCents;
+    let recoveryAdjustment:
+      | {
+          readonly recoveryKey: string;
+          readonly bucketCents: number;
+          readonly reservationInBucket: number;
+          readonly payableCents: number;
+        }
+      | undefined;
     if (dedupeKey !== null) {
       // Recompute the indemnity from the persisted policy guarantee, the
       // calibrated prevented-planting factor and the claimed acres instead
       // of trusting the scheduled amount.
-      const policyId = decodeURIComponent(dedupeKey.split('-')[0] ?? '');
-      const policy = (next.insurance?.policies ?? []).find(
-        (candidate) => candidate.policyId === policyId,
+      const persistedIdentity = preventedPlantingClaimIdentityFor(
+        next,
+        dedupeKey,
+        clock.yearIndex,
       );
-      if (
-        policy !== undefined &&
-        Object.hasOwn(RMA_CROP_PROFILES, crop)
-      ) {
+      const keyParts = preventedPlantingDedupeKeyParts(dedupeKey);
+      const identity =
+        item.policyId !== undefined && item.eventId !== undefined
+          ? { policyId: item.policyId, eventId: item.eventId }
+          : (persistedIdentity ??
+            (keyParts !== undefined && keyParts.yearIndex === clock.yearIndex
+              ? { policyId: keyParts.policyId, eventId: keyParts.eventId }
+              : undefined));
+      const policyId = identity?.policyId;
+      const policy =
+        policyId === undefined
+          ? undefined
+          : (next.insurance?.policies ?? []).find(
+              (candidate) => candidate.policyId === policyId,
+            );
+      if (policy !== undefined && Object.hasOwn(RMA_CROP_PROFILES, crop)) {
         amountCents = preventedPlantingCentsForCrop(
           persistedAcres,
           insuranceGuaranteeCentsPerAcre(policy),
           crop as RmaCropId,
         );
+      }
+      // Re-check the shared per-event recovery ceiling from live state. The
+      // filing-time clamp is not enough on its own: an insurance settlement
+      // or another claim can consume room before this item comes due.
+      if (identity !== undefined) {
+        const recoveryKey = disasterRecoveryKey(
+          identity.eventId,
+          undefined,
+          clock.yearIndex,
+        );
+        const report = filedAcreageFor(
+          next.programsState?.applications ?? [],
+          clock.yearIndex,
+          crop,
+        );
+        const policyFieldIds = (policy?.fields ?? []).filter((id) =>
+          next.fields.some((field) => field.id === id),
+        );
+        const fieldEligibleAcres =
+          policyFieldIds.length > 0
+            ? policyFieldIds.reduce(
+                (total, id) =>
+                  total +
+                  Math.max(
+                    0,
+                    next.fields.find((field) => field.id === id)?.acres ?? 0,
+                  ),
+                0,
+              )
+            : farmAcreageForAid(next);
+        const maxClaimAcres = Math.min(
+          report?.filedAcres ?? persistedAcres,
+          policy?.insuredAcres ?? persistedAcres,
+          farmAcreageForAid(next),
+          fieldEligibleAcres,
+        );
+        const recoveryCapCents = disasterRecoveryCapCents(maxClaimAcres);
+        const bucketRaw = next.programsState?.funds?.[recoveryKey] ?? 0;
+        const bucketCents =
+          Number.isFinite(bucketRaw) && bucketRaw > 0 ? bucketRaw : 0;
+        // The filing wrote this claim's reserved indemnity into the bucket.
+        // Exclude only that reservation so the room is the genuine pre-claim
+        // headroom; a crafted item with no reservation gets no subtraction.
+        const reservationInBucket = Math.min(bucketCents, itemAmountCents);
+        const priorExcluding = Math.max(
+          0,
+          disasterRecoveryPaidCents(
+            next,
+            identity.eventId,
+            undefined,
+            clock.yearIndex,
+          ) - reservationInBucket,
+        );
+        const remainingRecovery = Math.max(
+          0,
+          recoveryCapCents - priorExcluding,
+        );
+        const payableCents = Math.min(amountCents, remainingRecovery);
+        if (payableCents <= 0) {
+          const nextBucket = Math.max(0, bucketCents - reservationInBucket);
+          next = {
+            ...next,
+            programsState: {
+              applications: next.programsState?.applications ?? [],
+              funds: {
+                ...(next.programsState?.funds ?? {}),
+                [recoveryKey]: nextBucket,
+              },
+            },
+            scheduled: next.scheduled.filter(
+              (scheduledItem) => scheduledItem.id !== item.id,
+            ),
+            notices: [
+              ...next.notices,
+              {
+                id: `NOTICE-PREVENTED-PLANTING-RECOVERY-CAP-${item.id}`,
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: 'PREVENTED_PLANTING_RECOVERY_CAP',
+                message: `Prevented-planting indemnity dropped for ${item.id}: shared recovery cap exhausted`,
+              },
+            ],
+          };
+          continue;
+        }
+        amountCents = payableCents;
+        recoveryAdjustment = {
+          recoveryKey,
+          bucketCents,
+          reservationInBucket,
+          payableCents,
+        };
       }
     }
     const ledger = postLedgerEntry(
@@ -843,6 +1215,27 @@ export function settleDuePreventedPlanting(
         },
       ],
     };
+    if (recoveryAdjustment !== undefined) {
+      // Reconcile the shared recovery marker with the amount actually paid:
+      // the filing reserved one amount and settlement may pay less when room
+      // shrank in the meantime.
+      const nextBucket = Math.max(
+        0,
+        recoveryAdjustment.bucketCents -
+          recoveryAdjustment.reservationInBucket +
+          recoveryAdjustment.payableCents,
+      );
+      next = {
+        ...next,
+        programsState: {
+          applications: next.programsState?.applications ?? [],
+          funds: {
+            ...(next.programsState?.funds ?? {}),
+            [recoveryAdjustment.recoveryKey]: nextBucket,
+          },
+        },
+      };
+    }
     if (paidKey !== null) {
       // Stamp the paid marker with the posting so a later re-file for the
       // same policy/event/year is a no-op (completed-state guard).
@@ -992,11 +1385,20 @@ function parseInsuranceDenialNotice(
 function deniedIndemnityForPolicy(
   state: FarmState,
   policy: InsurancePolicy,
+  yearIndex: number,
 ): number {
-  return indemnityCentsFromPolicy(state, policy);
+  return indemnityCentsFromPolicy(state, policy, yearIndex);
 }
 
-/** Resolves an authoritative denial for a policy/claim from run state. */
+/**
+ * Resolves an authoritative denial for a policy/claim from run state.
+ * Purpose: a denial is written on the final Night of a crop year, so the
+ * appeal must still resolve it in the next crop year while the 60-day window
+ * is open. Without an explicit year, the most recent recorded denial at or
+ * before the current year is authoritative; the window gate still refuses a
+ * stale appeal as `late`. Owner: insurance-engine. Sync: the appeal handler
+ * supplies no fixed year so the year roll does not hide the prior denial.
+ */
 export function findInsuranceClaimDenial(
   state: FarmState,
   input: {
@@ -1005,23 +1407,35 @@ export function findInsuranceClaimDenial(
     readonly yearIndex?: number;
   },
 ): InsuranceClaimDenial | null {
-  const yearIndex = input.yearIndex ?? state.clock.yearIndex;
   const policy = (state.insurance?.policies ?? []).find(
     (candidate) => candidate.policyId === input.policyId,
   );
   if (policy === undefined) return null;
+  const currentYear = state.clock.yearIndex;
+  let latest: InsuranceClaimDenial | null = null;
   for (const notice of state.notices) {
     const denial = parseInsuranceDenialNotice(notice);
+    if (denial === null || denial.policyId !== input.policyId) continue;
+    if (input.claimId !== undefined && denial.claimId !== input.claimId) {
+      continue;
+    }
+    if (input.yearIndex !== undefined) {
+      if (denial.yearIndex !== input.yearIndex) continue;
+    } else if (denial.yearIndex > currentYear) {
+      continue;
+    }
     if (
-      denial !== null &&
-      denial.policyId === input.policyId &&
-      denial.yearIndex === yearIndex &&
-      (input.claimId === undefined || denial.claimId === input.claimId)
+      latest === null ||
+      denial.yearIndex * 365 + denial.day >= latest.yearIndex * 365 + latest.day
     ) {
-      return denial;
+      latest = denial;
     }
   }
+  if (latest !== null) return latest;
+  const yearIndex = input.yearIndex ?? policy.claimYearIndex;
   if (
+    yearIndex === undefined ||
+    yearIndex > currentYear ||
     policy.claimYearIndex !== yearIndex ||
     policy.claimLossDay === undefined
   ) {
@@ -1038,7 +1452,7 @@ export function findInsuranceClaimDenial(
   return {
     policyId: policy.policyId,
     claimId: blocked.id,
-    deniedCents: deniedIndemnityForPolicy(state, policy),
+    deniedCents: deniedIndemnityForPolicy(state, policy, yearIndex),
     lossDay: policy.claimLossDay,
     yearIndex,
     day: blocked.day,
@@ -1059,10 +1473,10 @@ export function insuranceAppealAlreadyGranted(
 }
 
 /** Crop-insurance notice window: a loss must be reported within 72 hours. */
-export const CROP_CLAIM_NOTICE_DAYS = 3;
+export const CROP_CLAIM_NOTICE_DAYS = RMA_DEADLINES.noticeOfLossDays;
 
 /** Provisional adjuster hold after a reported crop loss, in crop-year days. */
-export const CROP_ADJUSTER_HOLD_DAYS = 7;
+export const CROP_ADJUSTER_HOLD_DAYS = RMA_DEADLINES.adjusterHoldDays;
 
 /** Structured crop-loss report exchanged between insurance claim callers. */
 export interface CropLossReportInput {
@@ -1126,22 +1540,79 @@ export function claimDocumentsFiledForCrop(
 /** Records a crop-loss notice, adjuster hold and document status on a policy. */
 /**
  * Recorded evidence for a crop loss day: the earliest harvest record for the
- * crop in the year. A caller's loss day is only a hint - a claim filed after
- * the crop was harvested cannot pretend the loss happened later. Stand-failure
- * stamps carry no day, so harvest is the day-bearing authority.
+ * crop in the year or the earliest qualifying natural event that could have
+ * caused the loss. Purpose: a caller cannot push the 72-hour notice clock
+ * later when the state already dates the loss. Owner: insurance-engine. Sync:
+ * the same force-majeure event set the prevented-planting and disaster-aid
+ * gates accept supplies event days; `harvestLog` supplies harvest days.
  */
 export function recordedCropLossDay(
   state: FarmState,
   cropId: string,
   yearIndex: number,
 ): number | undefined {
-  const days = (state.harvestLog ?? [])
-    .filter(
-      (entry) => entry.yearIndex === yearIndex && entry.cropId === cropId,
-    )
-    .map((entry) => entry.day)
-    .filter((day) => Number.isSafeInteger(day) && day >= 1 && day <= 365);
+  const days: number[] = [];
+  for (const entry of state.harvestLog ?? []) {
+    if (entry.yearIndex !== yearIndex || entry.cropId !== cropId) continue;
+    if (Number.isSafeInteger(entry.day) && entry.day >= 1 && entry.day <= 365) {
+      days.push(entry.day);
+    }
+  }
+  const qualifyingEvents = new Set(insuranceForceMajeureEventIds());
+  for (const event of state.events ?? []) {
+    if (event.yearIndex !== yearIndex) continue;
+    if (!qualifyingEvents.has(event.eventId)) continue;
+    if (Number.isSafeInteger(event.day) && event.day >= 1 && event.day <= 365) {
+      days.push(event.day);
+    }
+  }
   return days.length === 0 ? undefined : Math.min(...days);
+}
+
+const CROP_POLICY_CLAIM_MARKER_KEYS = [
+  'settledYear',
+  'settledCents',
+  'claimYearIndex',
+  'claimLossDay',
+  'claimReportedDay',
+  'claimNoticeMet',
+  'claimTimelinessReason',
+  'adjusterHoldUntilDay',
+  'claimDocumentsComplete',
+] as const;
+
+/**
+ * Clears a prior crop year's settlement and claim markers when coverage
+ * renews. Purpose: a renewed policy is a new coverage year; leaving a paid
+ * prior-year `settledCents` beside a new `claimYearIndex` breaks the
+ * paid-claim invariant and blocks the second-year claim. Owner:
+ * insurance-engine. Sync: callers that open a new coverage year use this so
+ * the invariant stays a one-year rule.
+ */
+export function renewedCropPolicy(
+  policy: InsurancePolicy,
+  yearIndex: number,
+  day: number,
+): InsurancePolicy {
+  const next: Record<string, unknown> = {
+    ...policy,
+    status: 'active',
+    coverageYearIndex: yearIndex,
+    coverageStartDay: day,
+  };
+  for (const key of CROP_POLICY_CLAIM_MARKER_KEYS) delete next[key];
+  return next as unknown as InsurancePolicy;
+}
+
+/** Drops a prior-year settlement marker before a new loss report is recorded. */
+function withoutPriorSettlement(policy: InsurancePolicy): InsurancePolicy {
+  if (policy.settledYear === undefined && policy.settledCents === undefined) {
+    return policy;
+  }
+  const next: Record<string, unknown> = { ...policy };
+  delete next.settledYear;
+  delete next.settledCents;
+  return next as unknown as InsurancePolicy;
 }
 
 export function reportCropLossNotice(
@@ -1181,7 +1652,7 @@ export function reportCropLossNotice(
     input.reportedDay - input.lossDay <= CROP_CLAIM_NOTICE_DAYS;
   const documentsComplete = input.documentsComplete === true;
   return {
-    ...policy,
+    ...withoutPriorSettlement(policy),
     claimYearIndex: yearIndex,
     claimLossDay: input.lossDay,
     claimReportedDay: input.reportedDay,
@@ -1196,6 +1667,7 @@ const CROP_CLAIM_BLOCK_REASONS = [
   'no_claim',
   'late_notice',
   'missing_documents',
+  'late_notice_and_missing_documents',
   'adjuster_hold',
 ] as const;
 
@@ -1223,9 +1695,14 @@ export function cropClaimReadiness(
   ) {
     return { ready: false, reason: 'no_claim' };
   }
-  if (policy.claimNoticeMet !== true)
-    return { ready: false, reason: 'late_notice' };
-  if (policy.claimDocumentsComplete !== true || documentsFiled === false) {
+  const noticeMet = policy.claimNoticeMet === true;
+  const documentsComplete =
+    policy.claimDocumentsComplete === true && documentsFiled !== false;
+  if (!noticeMet && !documentsComplete) {
+    return { ready: false, reason: 'late_notice_and_missing_documents' };
+  }
+  if (!noticeMet) return { ready: false, reason: 'late_notice' };
+  if (!documentsComplete) {
     return { ready: false, reason: 'missing_documents' };
   }
   if (

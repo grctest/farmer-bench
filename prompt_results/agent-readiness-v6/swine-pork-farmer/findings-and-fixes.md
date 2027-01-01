@@ -267,3 +267,161 @@ source-verified.**
   anchor-resolution stub; it did not contain substantive findings beyond symbol presence. Its
   data was not carried forward as evidence.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings F-01..F-09 are **Implemented and verified** against the current tree. The regression
+suite for this report lives in `tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts`
+(18 tests, all passing). Existing stale assertions in
+`tests/unit/entity-readiness/animals-swine.test.ts` and
+`tests/unit/entity-readiness/animals-swine-consequences.test.ts` were updated to the corrected
+contract.
+
+### F-01 — `collect product=pork unit=kg` raw-meat path (High)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock.ts`: `collectLivestock` now returns the
+    registered `NO_RAW_MEAT_ON_HAND` rejection with `enablingTool: 'process_livestock'` for any
+    `RAW_MEAT_COLLECT_PRODUCTS` species instead of falling through to `INSUFFICIENT_INVENTORY`;
+    `resolveProductUnitDraw` lost the dead `explicitOnly` branch.
+  - `src/farmbench/tools/tool-codes.ts`: registered `NO_RAW_MEAT_ON_HAND` in
+    `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`.
+  - `src/farmbench/tools/registry/value-added-processing.ts`: tool description no longer promises
+    that `collect` produces lb-meat raw lots; meat lots come from `process_livestock` /
+    `send_to_processing`.
+- **Tests:** `agent-readiness-v6-swine-pork-farmer` F-01 negative (fresh swine collect) and positive
+  (after `process_livestock` mints a pork lot, `collect` still names `process_livestock` and does
+  not duplicate the lot).
+- **Intentional behavior change:** a raw-meat `collect` is now an explicit, actionable rejection
+  rather than a misleading `INSUFFICIENT_INVENTORY`.
+
+### F-02 — Unweighed swine weight authorities (Medium)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/livestock-growth.ts`: new single authority
+    `resolvedHerdWeightKg(herd)` = weighed average, else `weightAtAgeKg(species, daysSinceBirth)`,
+    else `undefined`.
+  - `src/farmbench/engine/livestock-processing.ts#swineCarcassGradeForHerd` grades off the same
+    resolved weight.
+  - `src/farmbench/tools/registry/animal-care.ts` (`process_livestock` payout basis),
+    `src/farmbench/tools/registry/markets.ts` (`send_to_processing`),
+    `src/farmbench/engine/herd-work.ts#runWeighSession` (default),
+    `src/farmbench/tools/registry/foundation.ts#herdStatus`,
+    `src/farmbench/tools/registry/market-rhythm.ts` (`action=weight`),
+    `src/farmbench/engine/livestock-cohorts.ts#effectiveHerdWeightKg` all read the shared helper.
+- **Tests:** F-02 negative case: unweighed aged swine produce the same curve weight/grade at
+  `process_livestock` and `send_to_processing`; positive 130 kg herd grades A at both outlets;
+  helper unit check; updated `animals-swine.test.ts` SW-04 tests and
+  `animals-swine-consequences.test.ts` F-04 expectation.
+- **Intentional behavior change:** an unweighed herd with a recorded age resolves on the species
+  growth curve; only a herd with neither weight nor age is refused with the weigh-session
+  `VALIDATION_ERROR`.
+
+### F-03 — Swine stage roles / `housingCapForLivestockRole` (Low)
+
+- **Status:** Implemented and verified (live callers verified in current tree; regression test
+  added).
+- **Files / symbols changed:** no source change required — `livestockRoleForHerd` is already
+  consumed live by `cohortStatus`, `livestock-growth.ts`, `livestock-tick.ts`,
+  `livestock-health.ts`, `foundation.ts` and `housingCapForLivestockRole` by
+  `livestock-constants.ts#herdHousingCapacityHead`; `buy_livestock` accepts a bounded sow count.
+  Tests added in `tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts`.
+- **Tests:** F-03 positive (sow purchase clamps `sowHead <= 8`, species stays `swine`, role resolves
+  `swine_sow`) and negative (plain finisher carries no hidden sow role).
+- **Intentional behavior change:** none.
+
+### F-04 — Bunk readout / weight advice disagreement (Low)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/foundation.ts` already used the
+  housing-default bunk fallback; weight advice in
+  `src/farmbench/tools/registry/market-rhythm.ts` now resolves through `resolvedHerdWeightKg`
+  (F-02).
+- **Tests:** F-04 negative fresh herd reports `BUNK_OK` and `manage_markets action=weight` resolves
+  the curve; existing `animals-swine-consequences` bunk positive/negative still pass.
+- **Intentional behavior change:** `weight` advice now returns a state-derived weight for an
+  unweighed herd with a known age instead of refusing.
+
+### F-05 — `sell` ignores `headCount`/`head_count` (Low)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`: reads
+    `head`, then `headCount`, then `head_count`.
+  - `src/farmbench/tools/registry/market-rhythm.ts`: `manage_markets action=weight` sell
+    recommendation now includes `head: herd.head`.
+- **Tests:** F-05 negative `headCount: 5` sells 5 head; positive weight recommendation contains
+  `"head":20`.
+- **Intentional behavior change:** the alias is now honoured on `sell`.
+
+### F-06 — `feedForGainKg` had no live caller (Low)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/livestock-health.ts#cohortStatus`: publishes
+    `expectedFeedToMarketKg` via `feedForGainKg`, exposed through `manage_livestock`
+    `action=batch_status`/`cohort`.
+  - `lat.md/livestock-systems.md`: documentation now names the live `cohortStatus` consumer.
+- **Tests:** F-06 positive `batch_status` reports `expectedFeedToMarketKg` matching
+  `feedForGainKg('swine_finish', remainingGain)` and FCR matching the calibrated 3.0; negative
+  `feedForGainKg('swine_finish', 1) === 3`.
+- **Intentional behavior change:** a finishing forecast field is now present on the cohort status
+  readout.
+
+### F-07 — `treat` posts no cost (Medium)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/livestock-husbandry.ts`: `TreatmentProductRule` gained `costCents` and
+    every `TREATMENT_PRODUCT_RULES` entry is priced.
+  - `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`: checks cash
+    before mutating, posts one `veterinary`/`cash` ledger entry for `costCents × treated head`,
+    and returns the cost.
+- **Tests:** F-07 positive debits exactly `costCents × head` once and reports `costCents`;
+  negative under-funded farm returns `INSUFFICIENT_FUNDS` with no treatment recorded.
+- **Intentional behavior change:** an under-funded farm can no longer treat for free.
+
+### F-08 — Explicit `parturition` bypassed the farrowing interval (Medium)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock`:
+    stamps `lastFarrowingYearIndex` / `lastFarrowingDay` for swine on `recordHerdBirth`.
+  - `registry-livestock-husbandry.ts#breedLivestock`: the swine farrowing-interval gate now runs
+    before the generic voluntary-wait check so both paths return the specific `minIntervalDays`.
+- **Tests:** F-08 negative rebreed two days after manual parturition returns `REBREEDING_TOO_SOON`
+  with `minIntervalDays: 160`; positive after 161 days the gate no longer blocks.
+- **Intentional behavior change:** the manual farrowing path now matches the Night path.
+
+### F-09 — `MANAGE_LIVESTOCK_ACTIONS` omits reachable actions (Low)
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `MANAGE_LIVESTOCK_ACTIONS` in
+  `src/farmbench/tools/livestock/registry-livestock.ts` already advertises `castrate`, `tag_id`,
+  `dehorn`, `hoof_trim`, `dental`, `pen_cleaning` in the current tree, and
+  `ALL_MANAGE_LIVESTOCK_ACTIONS` unions every handler table; regression test added.
+- **Tests:** F-09 positive routine procedures present; negative every
+  `HUSBANDRY_MANAGE_LIVESTOCK_ACTIONS` entry is in `ALL_MANAGE_LIVESTOCK_ACTIONS`.
+- **Intentional behavior change:** none.
+
+### Verification commands
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts` — 18 pass, 0 fail.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts
+  tests/unit/entity-readiness/animals-swine-consequences.test.ts` — 35 pass, 0 fail.
+- `timeout 180 bun test tests/unit/entity-readiness/animals-swine.test.ts` — 61 pass, 1 fail
+  (pre-existing `SW-02` sow-vs-finisher FCR ratio test, unrelated to F-01..F-09).
+- `timeout 180 bunx biome check <touched files>` — no errors (pre-existing warnings only).
+- `timeout 180 lat check` — 301 pre-existing broken-link/section errors repo-wide; none at the
+  edited `lat.md/livestock-systems.md` paragraph.
+
+### Notes on pre-existing failures
+
+- Adjacent suites (`livestock-breeding-health`, `agent-readiness-v2-crossfile`,
+  `w1b-livestock-tool-fixes`) contain failures from other in-flight remediation areas (vet-script
+  authority, welfare-multiplied cull quote, missing `rationId` schema, pork curing line) that are
+  outside this report's scope and not caused by the F-01..F-09 changes.

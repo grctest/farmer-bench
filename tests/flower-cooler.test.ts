@@ -22,12 +22,12 @@ import {
   postFlowerCoolerOperatingCost,
 } from '../src/farmbench/engine/infrastructure-assets.ts';
 import { FLOWER_COOLER_OPERATING_MEMO_PREFIX } from '../src/farmbench/engine/ledger.ts';
+import { createMarketState } from '../src/farmbench/engine/markets.ts';
 import type { CropStand } from '../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../src/farmbench/engine/physics.ts';
-import { createMarketState } from '../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
-import { computeNav } from '../src/farmbench/engine/scoring.ts';
 import { createWorkOrder } from '../src/farmbench/engine/scheduler/work-orders.ts';
+import { computeNav } from '../src/farmbench/engine/scoring.ts';
 import type {
   FarmState,
   InventoryLotState,
@@ -113,6 +113,13 @@ function flowerState(acres: number): FarmState {
       ],
       wagesPayableCents: 0,
     },
+    workerSeams: [
+      {
+        workerId,
+        specialty: 'flower_cutter',
+        specialtySkill: 0.7,
+      },
+    ] as never,
   };
 }
 
@@ -137,7 +144,7 @@ function harvest(state: FarmState): FarmState {
   };
   return applyFlowerHarvestCompletion(
     queued,
-    { ...order, operatorId: workerId },
+    { ...order, operatorId: 'W-owner' },
     field,
     0,
     flowerCrop(),
@@ -185,8 +192,18 @@ describe('flower cooler build and gate', () => {
     const repeat = build.tool.invoke(built.state, {
       structureKind: 'flower_cooler',
     });
-    expect(repeat.code).toBe('DUPLICATE_STRUCTURE');
-    expect(repeat.state).toBe(built.state);
+    expect(repeat.code).toBe('OK');
+    const second = repeat.state.structures.find(
+      (item) => item.id === `${FLOWER_COOLER_BUILD_SPEC.id}_2`,
+    );
+    expect(second?.bunchCapacity).toBe(
+      FLOWER_COOLER_BUILD_SPEC.capacityBunches,
+    );
+    expect(
+      repeat.state.structures.some(
+        (item) => item.id === FLOWER_COOLER_BUILD_SPEC.id,
+      ),
+    ).toBe(true);
   });
 
   test('cooling gate names hold_flowers when no serviceable cooler exists', () => {
@@ -200,28 +217,34 @@ describe('flower cooler build and gate', () => {
     expect(flowerCoolingGate(cooled).ok).toBe(true);
   });
 
-  test('harvest without a cooler queues the order and leaves the stand intact', () => {
-    const state = flowerState(1);
+  test('harvest without a cooler mints an ambient lot instead of queueing', () => {
+    const base = flowerState(1);
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        labourCompliance: {
+          filings: [],
+          ppe: [{ ppeId: 'cut_gloves', quantity: 2 }],
+        },
+      },
+    };
     const result = harvest(state);
-    expect(result.inventory.some((lot) => lot.id === 'FL-WO-COOLER-CUT')).toBe(
-      false,
-    );
+    const lot = result.inventory.find((item) => item.id === 'FL-WO-COOLER-CUT');
+    expect(lot?.storageQuality?.holdingMode).toBe('no_cooler');
+    expect(lot?.storageQuality?.holdingTempC).toBeUndefined();
     expect(result.fields[0]?.cropStand?.cropId).toBe('cut_flowers');
-    const notice = result.notices.find(
-      (item) => item.code === COOLING_REQUIRED_CODE,
-    );
-    expect(notice?.enablingTool).toBe('build_structure');
     expect(
-      result.workOrders.find((order) => order.id === 'WO-COOLER-CUT')
-        ?.pausedReason,
-    ).toBe(COOLING_REQUIRED_CODE);
+      result.notices.some((item) => item.code === COOLING_REQUIRED_CODE),
+    ).toBe(false);
   });
 
-  test('hold and sale tools refuse flower lots without a cooler', () => {
+  test('hold accepts ambient flower lots and a held lot can sell without a cooler', () => {
     const state = buildStartingState(catalog);
     const lotId = 'FL-COOLER-GATE';
     const withLot: FarmState = {
       ...state,
+      market: createMarketState(),
       inventory: [
         ...state.inventory,
         {
@@ -231,6 +254,10 @@ describe('flower cooler build and gate', () => {
           unit: FLOWER_SALE_UNIT,
           valueCents: 1_000,
           grade: 'florist_a',
+          storageQuality: {
+            handlingClass: 'ornamental',
+            flowerQuality,
+          },
         },
       ],
     };
@@ -238,25 +265,21 @@ describe('flower cooler build and gate', () => {
       action: 'hold_flowers',
       lotId,
     });
-    expect(held.code).toBe(COOLING_REQUIRED_CODE);
-    expect((held.data as Record<string, unknown>)['enablingTool']).toBe(
-      'build_structure',
-    );
-    expect(held.state).toBe(withLot);
-    const sold = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
+    expect(held.code).toBe('OK');
+    expect(
+      held.state.inventory.find((lot) => lot.id === lotId)?.storageQuality
+        ?.holdingMode,
+    ).toBe('no_cooler');
+    const sold = invoke(marketChannelsToolEntries, 'sell_direct', held.state, {
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 2,
       lotId,
     });
-    expect(sold.code).toBe(COOLING_REQUIRED_CODE);
-    expect((sold.data as Record<string, unknown>)['enablingTool']).toBe(
-      'manage_storage action=hold_flowers',
-    );
-    expect(sold.state).toBe(withLot);
+    expect(sold.code).toBe('OK');
   });
 
-  test('a refused flower lot is disposed without a cooler', () => {
+  test('a refused flower lot is left intact and the refusal names the cull outlet', () => {
     const state = buildStartingState(catalog);
     const lotId = 'FL-COOLER-CULL';
     const withLot: FarmState = {
@@ -273,17 +296,18 @@ describe('flower cooler build and gate', () => {
         },
       ],
     };
-    const disposed = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
+    const refused = invoke(marketChannelsToolEntries, 'sell_direct', withLot, {
       channel: 'florist_direct',
       crop: 'cut_flowers',
       quantity: 2,
       lotId,
     });
-    expect(disposed.code).toBe('OK');
-    expect((disposed.data as Record<string, unknown>)['disposal']).toBe(true);
-    expect(disposed.state.inventory.some((lot) => lot.id === lotId)).toBe(
-      false,
-    );
+    expect(refused.code).toBe('UNACCEPTED_GRADE');
+    const refusalData = refused.data as Record<string, unknown>;
+    expect(refusalData['enablingTool']).toBe('sell_direct');
+    expect(refusalData['suggestedChannel']).toBe('flower_cull');
+    expect(refused.state).toBe(withLot);
+    expect(refused.state.inventory.some((lot) => lot.id === lotId)).toBe(true);
   });
 });
 
@@ -519,15 +543,20 @@ describe('flower cooler night decay and recurring cost', () => {
     expect(settledHeld.ok).toBe(true);
   });
 
-  test('FC3-NAV-DOUBLE-COUNT: one cooler adds its resale basis once to NAV structures', () => {
+  test('FC3-NAV-DOUBLE-COUNT: one cooler adds its resale basis once to NAV flower', () => {
     const state = buildStartingState(catalog);
-    const before = computeNav(state).structures;
+    const before = computeNav(state);
     const cooled = buildFlowerCoolerStructure(state, { clock: state.clock });
     const structure = cooled.structures.find(
       (item) => item.id === FLOWER_COOLER_BUILD_SPEC.id,
     );
     if (structure === undefined) throw new Error('missing cooler structure');
-    const after = computeNav(cooled).structures;
-    expect(after - before).toBe(structure.fullResaleValueCents ?? 0);
+    const after = computeNav(cooled);
+    const added = structure.fullResaleValueCents ?? 0;
+    expect((after.flower ?? 0) - (before.flower ?? 0)).toBe(added);
+    // The cooler's value moves out of the shared structures bucket into the
+    // dedicated flower line, so the NAV total is unchanged (no double count).
+    expect(after.structures).toBe(before.structures);
+    expect(after.total).toBe(before.total);
   });
 });

@@ -13,10 +13,13 @@ directory fails `verifyRunArchive`, a replayed elevator ticket returns
 `ALREADY_SETTLED` with zero cash movement, and 296 repeated movement
 certificates stay bounded at `HERD_MOVEMENT_CAP = 256`.
 
-One low-severity test-drift finding is recorded in
-[findings-and-fixes.md](findings-and-fixes.md): an existing leaderboard test
-exports without a season manifest, and the fail-closed manifest-derived seed
-check now refuses that fixture.
+The three findings recorded in
+[findings-and-fixes.md](findings-and-fixes.md) are now implemented and
+verified (2026-12-31): the stale leaderboard test fixture writes a season
+manifest before export, short effective seeds are matched as complete JSON
+string tokens instead of raw substrings, and a regression test pins the result
+schema's rejection of an added `seed` field. Nothing in this report is left as
+partial or future work.
 
 | Objective | Observed result (seed `1`) | Codes / deltas |
 |---|---|---|
@@ -33,8 +36,13 @@ check now refuses that fixture.
   was contacted) and `source-verified` for symbols, wiring and line references.
 - Probe: [probe-seal-and-receipt.seed1.ts](probe-seal-and-receipt.seed1.ts),
   output [probe-seal-and-receipt.seed1.out](probe-seal-and-receipt.seed1.out).
-- Targeted unit tests: 51 tests across 6 files → 50 pass, 1 fail
-  (`results.test.ts` leaderboard export; see finding F1).
+- Targeted unit tests: the audit-time run showed 51 tests across 6 files → 50
+  pass, 1 fail (`results.test.ts` leaderboard export; finding F1). After the
+  fixes, `bun test tests/unit/runner/results.test.ts` → 15 pass, 0 fail;
+  `tests/unit/validity/scoring-validity.test.ts` + `results.test.ts` → 28
+  pass, 0 fail; `manifest-seal.test.ts` + `archive.test.ts` → 6 pass, 0 fail;
+  `contractmarket-fixes-settlement-ticket.test.ts` → pass; `enh-slice-01b.test.ts`
+  → 9 pass, 0 fail. See [verification.md](verification.md).
 
 ## Docs read
 

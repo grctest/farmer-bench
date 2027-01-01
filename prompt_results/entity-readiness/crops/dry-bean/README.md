@@ -5,17 +5,20 @@ Audit re-derived from current source on 2026-12-29 (workspace HEAD, no runtime p
 
 ## Overall verdict
 
-**Partially functional** (source-only; no fixed-seed dispatcher probe was run).
+**Fully functional** (source-verified, implementation section appended 2027-01-01). All six
+findings (F-01..F-06) are implemented and covered by regression tests in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts` (DB-14..DB-19, 31 passing).
 
-- **Technical support:** mostly present and wired — catalog identity, planting calendar,
+- **Technical support:** complete and wired — catalog identity, planting calendar,
   agronomy/phenology, nutrient uptake, harvest settlement, quality refusal, the 35 °C
   dry-bean drying ceiling and the 0.8x unsigned-contract fallback all resolve in the
-  current tree. One core loop is not effective: the Night grain-storage consequence
-  pipeline (shrink, heating, co-storage mixing, storage grade aging, BIN_FULL intake)
-  keys on `unit === 'bu'` or the oilseed weight predicate, and dry beans are minted in
-  pounds under a `handling_class: "grain"` profile, so a stored dry-bean lot never
-  shrinks, heats, mixes or regrades even though it is `storage_sensitive`. Split and
-  foreign-material grading has no producer. See [findings-and-fixes.md](findings-and-fixes.md).
+  current tree. The Night grain-storage consequence pipeline now also reaches
+  dry-bean `lb` lots through the shared `isGrainWeightLot` / `grainWeightLbPerBushel`
+  (60 lb/bu) predicate: stored dry-bean lots shrink, heat, mix and regrade, a full
+  bushel bin now blocks the harvest (`BIN_FULL`), split/foreign-material grading has a
+  harvest producer, direct channels book pounds, the dead `weatherYearFor` export is
+  removed, and dry beans carry a provisional RMA prevented-planting profile.
+  See [findings-and-fixes.md](findings-and-fixes.md).
 - **Economic result:** not re-probed. No fixed-seed 365-day dispatcher run was executed;
   the catalog 2,000 lb/ac ceiling is an illustration, not realised revenue.
 
@@ -58,3 +61,7 @@ Every material claim is labelled:
 | F-04 | Medium | Direct-channel sale unit resolves to `bu` for dry beans (reported `saleUnit`, capacity) |
 | F-05 | Low | `weatherYearFor` is exported with no production caller |
 | F-06 | Low | Dry beans have no RMA prevented-planting profile despite a 170 final planting day |
+
+**Status: all six implemented and verified** (DB-14..DB-19 in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts`). See the "Implementation status"
+section of [findings-and-fixes.md](findings-and-fixes.md).

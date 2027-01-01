@@ -73,7 +73,7 @@ async function programState(options: {
         'arc_plc:PLC:corn',
         `acreage_report:0:corn:${options.filedAcres(plantedAcres)}:100`,
         ...(options.documentsClosed === true
-          ? ['program_docs_closed:arc_plc']
+          ? ['program_docs_closed:0:arc_plc']
           : []),
       ],
       funds: {},

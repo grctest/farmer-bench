@@ -53,3 +53,7 @@
 | Observable / recoverable | Pass (`IDENTITY_GATES_FAILED` lists `failed` gates and `enablingTool`) |
 | Settled / durable | Pass (gates recomputed from persisted state; breach posts zero) |
 | Repeatable / economical | Fail (no seed output) |
+
+## Post-remediation status (2026-12-31)
+
+See `findings-and-fixes.md#implementation-status` and `verification.md#post-remediation-verification-2026-12-31`. The original stage verdict above is preserved as the pre-remediation audit record; the current implementation is functional and regression-tested.

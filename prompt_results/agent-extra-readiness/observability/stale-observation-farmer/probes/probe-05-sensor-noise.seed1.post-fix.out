@@ -1,0 +1,171 @@
+{
+  "seed": "1",
+  "orders": {
+    "baseline": {
+      "id": "IMG-F-001-0-1-1",
+      "confidence": 0.808,
+      "values": {
+        "vigour": 0,
+        "moisture": 1,
+        "nitrogen": 0.458
+      },
+      "advice": {
+        "nitrogenFactor": 0.917,
+        "irrigationFactor": 0.7,
+        "confidence": 0.808
+      }
+    },
+    "withWeatherStation": {
+      "id": "IMG-F-001-0-1-2",
+      "confidence": 0.904,
+      "values": {
+        "vigour": 0,
+        "moisture": 0.941,
+        "nitrogen": 0.458
+      }
+    },
+    "withSoilProbeAlso": {
+      "id": "IMG-F-001-0-1-3",
+      "confidence": 0.904,
+      "values": {
+        "vigour": 0.01,
+        "moisture": 0.976,
+        "nitrogen": 0.562
+      }
+    }
+  },
+  "purchases": {
+    "weatherStation": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "sensor": "farm_weather_station",
+        "kind": "weather_station",
+        "quantity": 1,
+        "fieldId": null,
+        "costCents": 65000,
+        "ownerHours": 4,
+        "noiseMultiplier": 0.5,
+        "installed": [
+          {
+            "id": "SEN-farm_weather_station-0-1-1",
+            "sensorId": "farm_weather_station",
+            "kind": "weather_station",
+            "fieldId": null,
+            "installedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 10,
+            "expiresDay": 1,
+            "noiseMultiplier": 0.5,
+            "coverageAcres": null,
+            "costCents": 65000
+          }
+        ],
+        "catalogAuthority": "engine/info-sensors.ts#SENSOR_CATALOG"
+      }
+    },
+    "soilProbe": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "sensor": "soil_moisture_probe",
+        "kind": "soil_probe",
+        "quantity": 1,
+        "fieldId": "F-001",
+        "costCents": 24000,
+        "ownerHours": 1.5,
+        "noiseMultiplier": 0.62,
+        "installed": [
+          {
+            "id": "SEN-soil_moisture_probe-0-1-2",
+            "sensorId": "soil_moisture_probe",
+            "kind": "soil_probe",
+            "fieldId": "F-001",
+            "installedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "expiresYearIndex": 4,
+            "expiresDay": 1,
+            "noiseMultiplier": 0.62,
+            "coverageAcres": 60,
+            "costCents": 24000
+          }
+        ],
+        "catalogAuthority": "engine/info-sensors.ts#SENSOR_CATALOG"
+      }
+    }
+  },
+  "installedSensorSummaries": [
+    {
+      "id": "SEN-farm_weather_station-0-1-1",
+      "sensorId": "farm_weather_station",
+      "kind": "weather_station",
+      "fieldId": null,
+      "noiseMultiplier": 0.5,
+      "expiresYearIndex": 10,
+      "expiresDay": 1
+    },
+    {
+      "id": "SEN-soil_moisture_probe-0-1-2",
+      "sensorId": "soil_moisture_probe",
+      "kind": "soil_probe",
+      "fieldId": "F-001",
+      "noiseMultiplier": 0.62,
+      "expiresYearIndex": 4,
+      "expiresDay": 1
+    }
+  ],
+  "multipliers": {
+    "weatherNow": 0.5,
+    "allKindsNow": 0.31,
+    "weatherAtExpiryDay": 0.5,
+    "weatherAfterExpiry": 1
+  },
+  "getSensors": {
+    "sensors": [
+      {
+        "sensorId": "farm_weather_station",
+        "noiseMultiplier": 0.5,
+        "fieldId": null
+      },
+      {
+        "sensorId": "soil_moisture_probe",
+        "noiseMultiplier": 0.62,
+        "fieldId": "F-001"
+      }
+    ],
+    "expired": 0
+  },
+  "observationSensorCoverage": {
+    "installedCount": 2,
+    "marketNoiseMultiplier": 1,
+    "weatherNoiseMultiplier": 0.5,
+    "sensors": [
+      {
+        "id": "SEN-farm_weather_station-0-1-1",
+        "sensorId": "farm_weather_station",
+        "kind": "weather_station",
+        "fieldId": null,
+        "coverageAcres": null,
+        "noiseMultiplier": 0.5,
+        "active": true,
+        "drift": 0,
+        "accuracy": 0.5
+      },
+      {
+        "id": "SEN-soil_moisture_probe-0-1-2",
+        "sensorId": "soil_moisture_probe",
+        "kind": "soil_probe",
+        "fieldId": "F-001",
+        "coverageAcres": 60,
+        "noiseMultiplier": 0.62,
+        "active": true,
+        "drift": 0,
+        "accuracy": 0.38
+      }
+    ]
+  }
+}

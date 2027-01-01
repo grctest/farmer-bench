@@ -85,3 +85,38 @@ tree as of 2026-12-29. Fixed seed `1`, ruleset `realism_v1`.
 - Only the opening farm (F-001, 40 ac, 200×809 m, Z-01/Z-02) was probed; other
   fields were not.
 - No live model provider was invoked.
+
+---
+
+## Implementation verification (2026-12-31)
+
+Post-fix re-checks run against the current tree. The audit's original probes and
+sources above are unchanged; fresh probe captures were written to
+`probes/*.recheck.out`.
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write <10 touched src/test files>` then `bunx biome check <same files>` | 0 errors, 7 pre-existing unrelated warnings |
+| `bunx biome check --write scripts/reference-year-common.ts tests/unit/validity/reference-prose.test.ts` | Fixed formatting; clean |
+| `bun test tests/unit/w1-run-config-detail.test.ts` | 9 pass, 0 fail (`createRun threads spatial.cellM into the field gridRef`) |
+| `bun test tests/unit/engine/work-orders-zones.test.ts` | 28 pass, 0 fail (`planForZoneRequest defaults coverage…`, cap note now `simplified`) |
+| `bun test tests/unit/tools/burn-threshold-surface.test.ts` | 4 pass, 0 fail (`field observation names the 1 m grid geometry`) |
+| `bun test tests/unit/engine/partial-coverage-settlement.test.ts` | 11 pass, 0 fail (mask geometry seam) |
+| `bun test tests/unit/engine/coverage-mask-note.test.ts tests/unit/engine/coverage-run-cap.test.ts` | 13 pass, 0 fail (`cell-cap → simplified`) |
+| `bun test src/_astro/tests/coverage-receipt.test.ts` | 9 pass, 0 fail (cell-cap receipt renders degraded placeholder) |
+| `bun test tests/unit/validity/reference-prose.test.ts` | 9 pass, 0 fail (`grid evidence summary compacts the settled 1 m grid seam`) |
+| `bun run lat check` | exit 1: 302 pre-existing repo errors; none mention `spatial-realism`, `gridTickEnabled`, or the reworded 1,460-slice text |
+| `bun prompt_results/.../probes/probe-01-orientation.seed1.ts` | exit 0; observation `mentionsGrid: true`, `mentionsCellM: true`; `gridMentions` includes `start_work_order` and `get_field_status`; geometry matches |
+| `bun prompt_results/.../probes/probe-02-allocation-tick.seed1.ts` | exit 0; 18 layers × 161,800 cells, 52 chunks; `GRID_TICKS_PER_YEAR 1460`; checksum changes and replays; `cellRngIndex` stable |
+| `bun prompt_results/.../probes/probe-03-coverage-cap.seed1.ts` | exit 0; 1 m whole field → `cell-cap` + `{mapState:'simplified', capValue:100000}`; default 40-ac order → `orderCellM 5`; 5 m / one-zone stay `full` |
+| `bun prompt_results/.../probes/probe-04-grid-observability.seed1.ts` | exit 0; observation `fieldKeys` includes `grid`; fallow `gridQuality` `{fields:{}}` as expected |
+| `bun run types` | terminated by 180 s timeout (`exit 0` from timeout wrapper; SIGTERM). Environment-limited; not reported as a pass. |
+
+Fresh output files: `probes/probe-01-orientation.recheck.out`,
+`probes/probe-02-allocation-tick.recheck.out`,
+`probes/probe-03-coverage-cap.recheck.out`,
+`probes/probe-04-grid-observability.recheck.out`.
+
+Blocked: regenerating `docs/reference/scripted-year-baseline.json` (F7) requires
+`bun run reference:year` (three 365-day dispatcher years), excluded from this
+pass by the task constraints.

@@ -16,9 +16,11 @@
 
 import { contractReviewBlock } from '../engine/consultation.ts';
 import { byproductSaleGate } from '../engine/diversified-enterprises.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from '../engine/forage-constants.ts';
 import { lienSaleGuard } from '../engine/lender.ts';
 import { lotFoodSafetyBlock } from '../engine/livestock-sale-gate.ts';
 import type { FarmState, InventoryLotState } from '../engine/state/types.ts';
+import { storagePestBuyerGate } from '../engine/storage-logistics.ts';
 import { gradedLotSaleGate } from '../engine/value-added-processing.ts';
 
 /** Structured refusal shared by every outlet that consumes a lot. */
@@ -40,10 +42,14 @@ export interface LotSettlementGuardInput {
   readonly graded?: boolean;
   /** Byproduct lots with no honest sale path (default true). */
   readonly byproduct?: boolean;
+  /** Pest-contaminated lot buyer refusal (default true). */
+  readonly pest?: boolean;
   /** Pledged-collateral lien release (default true). */
   readonly lien?: boolean;
-  /** Paid contract-review consent (default false; primary paths opt in). */
+  /** Paid contract-review consent (default true; every settlement outlet opts in). */
   readonly consent?: boolean;
+  /** Strict channels also refuse a `downgraded` contract review. */
+  readonly denyDowngraded?: boolean;
   /** Enabling tool for a food-safety hold; outlet-specific. */
   readonly holdEnablingTool?: string;
 }
@@ -51,13 +57,33 @@ export interface LotSettlementGuardInput {
 /**
  * Returns the first refusal for the supplied lots, or `null` when every
  * enabled authority allows the settlement. Check order is fixed: quarantine,
- * graded hold, byproduct, lien, consent.
+ * pest contamination, graded hold, byproduct, lien, consent.
  */
 export function lotSettlementGuard(
   input: LotSettlementGuardInput,
 ): LotSettlementBlock | null {
   const { state, lots } = input;
   const applications = state.programsState?.applications ?? [];
+  // Wet-baling combustion hazard: a forage-handling lot (including a graded
+  // alfalfa lot minted by harvest_field) above the catalog severe moisture
+  // band is a hard refusal at every outlet, not just the forage seam. Checked
+  // before the feed-safety hold so the refusal names the specific hazard.
+  for (const lot of lots) {
+    if (lot.storageQuality?.handlingClass !== 'forage') continue;
+    const moisture = lot.storageQuality.moisturePct ?? lot.moisturePct ?? null;
+    if (
+      typeof moisture === 'number' &&
+      Number.isFinite(moisture) &&
+      moisture >= WET_BALING_SEVERE_MOISTURE_PCT
+    ) {
+      return {
+        code: 'WET_BALING_COMBUSTION_RISK',
+        lotId: lot.id,
+        reason: `forage lot moisture ${moisture}% is at or above the ${WET_BALING_SEVERE_MOISTURE_PCT}% wet-baling combustion limit`,
+        enablingTool: 'manage_forage',
+      };
+    }
+  }
   if (input.foodSafety !== false) {
     const hold = lotFoodSafetyBlock(lots);
     if (hold !== null) {
@@ -70,6 +96,17 @@ export function lotSettlementGuard(
     }
   }
   for (const lot of lots) {
+    if (input.pest !== false) {
+      const pest = storagePestBuyerGate(state, lot.id);
+      if (!pest.ok) {
+        return {
+          code: pest.code,
+          lotId: lot.id,
+          reason: `lot is pest-contaminated; use ${pest.data.enablingTool} for a paid bait/clean before sale`,
+          enablingTool: pest.data.enablingTool,
+        };
+      }
+    }
     if (input.graded !== false) {
       const graded = gradedLotSaleGate(state, lot, state.clock);
       if (graded !== null) {
@@ -110,8 +147,10 @@ export function lotSettlementGuard(
       }
     }
   }
-  if (input.consent === true) {
-    const review = contractReviewBlock(state);
+  if (input.consent !== false) {
+    const review = contractReviewBlock(state, {
+      denyDowngraded: input.denyDowngraded === true,
+    });
     if (review !== null) {
       return {
         code: review.code,

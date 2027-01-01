@@ -1,6 +1,7 @@
 /** Conflict, second-opinion reconciliation and advice-expiry gates. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   applyNutritionistAdvice,
@@ -14,7 +15,6 @@ import {
   unionRepLabourBlock,
 } from '../src/farmbench/engine/consultation.ts';
 import type { CropStand } from '../src/farmbench/engine/phenology.ts';
-import { clockAtTick, PHASES } from '../src/farmbench/engine/clock.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../src/farmbench/engine/state/invariants.ts';
 import type {
@@ -177,10 +177,18 @@ describe('conflict gate', () => {
       CONFLICT_SEED,
     );
     expect(second.ok).toBe(true);
-    expect(consultationsFor(second.state)[0]?.secondOpinion?.cleared).toBe(
-      true,
+    const opinion = consultationsFor(second.state)[0]?.secondOpinion;
+    expect(opinion?.cleared).toBe(true);
+    // A free extension-bulletin second opinion carries a 3-day delivery lag.
+    expect(sprayThresholdBlock(second.state, fieldId)?.code).toBe(
+      'BELOW_ACTION_THRESHOLD',
     );
-    expect(sprayThresholdBlock(second.state, fieldId)).toBeNull();
+    const eligible = atDay(
+      second.state,
+      opinion?.eligibleYearIndex ?? 0,
+      opinion?.eligibleDay ?? 1,
+    );
+    expect(sprayThresholdBlock(eligible, fieldId)).toBeNull();
   });
 
   test('a persisted conflicted confident spray hold is refused until cleared', async () => {
@@ -233,18 +241,42 @@ describe('conflict gate', () => {
       NUTRITION_SEED,
     );
     expect(second.ok).toBe(true);
-    const applied = applyNutritionistAdvice(second.state, record?.id ?? '');
+    const opinion = consultationsFor(second.state)[0]?.secondOpinion;
+    const eligible = atDay(
+      second.state,
+      opinion?.eligibleYearIndex ?? 0,
+      opinion?.eligibleDay ?? 1,
+    );
+    const applied = applyNutritionistAdvice(eligible, record?.id ?? '', {
+      herdId: 'H-DAIRY',
+    });
     expect(applied.ok).toBe(true);
     assertStateInvariants(applied.state);
   });
 });
 
 describe('second opinion reconciliation', () => {
+  const unionRecord = (
+    state: FarmState,
+    id: string,
+    overrides: Partial<ConsultationRecord>,
+  ): ConsultationRecord =>
+    synthetic(state, {
+      id,
+      specialistId: 'union_rep',
+      topic: 'labour',
+      costCents: SPECIALISTS.union_rep.costCents,
+      conflictOfInterest: false,
+      ...overrides,
+    });
+
   test('two persisted paid replies are reconciled and both sources recorded', async () => {
     const state = await base();
-    const target = synthetic(state, { id: 'CONSULT-A' });
-    const second = synthetic(state, {
-      id: 'CONSULT-B',
+    const target = unionRecord(state, 'CONSULT-A', {
+      suggestion: 'treat',
+      confidence: 0.8,
+    });
+    const second = unionRecord(state, 'CONSULT-B', {
       suggestion: 'investigate',
       confidence: 0.85,
     });
@@ -267,11 +299,67 @@ describe('second opinion reconciliation', () => {
     assertStateInvariants(result.state);
   });
 
-  test('a low-confidence second reply fails reconciliation', async () => {
+  test('a conflicted specialist cannot corroborate its own conflict hold', async () => {
     const state = await base();
-    const target = synthetic(state, { id: 'CONSULT-A' });
+    const target = synthetic(state, {
+      id: 'CONSULT-A',
+      suggestion: 'treat',
+      confidence: 0.9,
+    });
     const second = synthetic(state, {
       id: 'CONSULT-B',
+      suggestion: 'treat',
+      confidence: 0.9,
+    });
+    const withBoth = withConsultations(state, [target, second]);
+    const result = resolveSecondOpinion(
+      withBoth,
+      target.id,
+      state.clock,
+      'reconcile-seed',
+      second.id,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect(result.state).toBe(withBoth);
+    expect(String(result.data?.['reason'] ?? '')).toContain('conflicted');
+  });
+
+  test('a stale second reply is refused without mutation', async () => {
+    const state = await base();
+    const target = unionRecord(state, 'CONSULT-A', {
+      suggestion: 'treat',
+      confidence: 0.8,
+    });
+    const second = unionRecord(state, 'CONSULT-B', {
+      suggestion: 'investigate',
+      confidence: 0.85,
+      expiresYearIndex: 0,
+      expiresDay: 1,
+    });
+    const withBoth = withConsultations(state, [target, second]);
+    const later = atDay(withBoth, 0, 5);
+    const result = resolveSecondOpinion(
+      later,
+      target.id,
+      later.clock,
+      'reconcile-seed',
+      second.id,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect(result.state).toBe(later);
+  });
+
+  test('a low-confidence second reply fails reconciliation', async () => {
+    const state = await base();
+    const target = unionRecord(state, 'CONSULT-A', {
+      suggestion: 'treat',
+      confidence: 0.8,
+    });
+    const second = unionRecord(state, 'CONSULT-B', {
       suggestion: 'no_action',
       confidence: 0.4,
     });
@@ -288,6 +376,26 @@ describe('second opinion reconciliation', () => {
       consultationsFor(result.state).find((request) => request.id === target.id)
         ?.secondOpinion?.cleared,
     ).toBe(false);
+  });
+
+  test('a consult cannot corroborate itself', async () => {
+    const state = await base();
+    const target = unionRecord(state, 'CONSULT-A', {
+      suggestion: 'treat',
+      confidence: 0.8,
+    });
+    const withTarget = withConsultations(state, [target]);
+    const result = resolveSecondOpinion(
+      withTarget,
+      target.id,
+      state.clock,
+      'reconcile-seed',
+      target.id,
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect(result.state).toBe(withTarget);
   });
 
   test('an unknown second reply is refused without mutation', async () => {
@@ -347,7 +455,11 @@ describe('union advice expiry', () => {
     const seam = withConsultations(state, [record]);
     const fresh = unionRepLabourAdvice(atDay(seam, 0, 99));
     expect(fresh?.stale).toBe(false);
-    const staleState = atDay(seam, 0, 100);
+    // The legacy record uses the same inclusive freshness window as every
+    // other consultation record: expiry day (arrival + STALE_ADVICE_DAYS) is
+    // still current, the following day is stale.
+    expect(unionRepLabourAdvice(atDay(seam, 0, 100))?.stale).toBe(false);
+    const staleState = atDay(seam, 0, 101);
     expect(unionRepLabourAdvice(staleState)?.stale).toBe(true);
     expect(unionRepLabourBlock(staleState)?.code).toBe('ADVICE_EXPIRED');
     expect(STALE_ADVICE_DAYS).toBe(90);

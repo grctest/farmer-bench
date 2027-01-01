@@ -130,7 +130,7 @@ describe('manure labour: owner-hour gate and debit', () => {
       windrowId: nearCap.id,
     });
     expect(refused.code).toBe('OWNER_HOURS_EXCEEDED');
-    expect(dataOf(refused)['enablingTool']).toBe('end_day');
+    expect(dataOf(refused)['enablingTool']).toBe('advance_one_day');
     expect(workedToday(refused.state)).toBe(
       OWNER_OPERATOR_BANDS.maxHoursPerDay,
     );
@@ -368,16 +368,24 @@ describe('terminate_intercrop direct mutation', () => {
     const state = base();
     const planted = plantIntercrop(state, FIELD, 'clover', state.clock);
     if (!planted.ok) throw new Error(planted.code);
-    const before = planted.state.fields.find((field) => field.id === FIELD)
-      ?.soil.nitrateNitrogenKgHa;
+    // A companion starts as seed: grow it to its forage ceiling before testing
+    // the once-per-crop-year N-credit guard.
+    const grown = {
+      ...planted.state,
+      fields: planted.state.fields.map((field) =>
+        field.id === FIELD ? { ...field, forageKgHa: 2400 } : field,
+      ),
+    };
+    const before = grown.fields.find((field) => field.id === FIELD)?.soil
+      .nitrateNitrogenKgHa;
     const clock = { ...state.clock, day: state.clock.day + 30 };
-    const ended = terminateIntercrop(planted.state, FIELD, clock);
+    const ended = terminateIntercrop(grown, FIELD, clock);
     expect(ended.ok).toBe(true);
     if (!ended.ok) return;
     const credited = ended.state.fields.find((field) => field.id === FIELD)
       ?.soil.nitrateNitrogenKgHa;
     expect(credited ?? 0).toBeGreaterThan(before ?? 0);
-    expect(ended.state.workOrders).toEqual(planted.state.workOrders);
+    expect(ended.state.workOrders).toEqual(grown.workOrders);
     const again = terminateIntercrop(ended.state, FIELD, clock);
     expect(again.ok).toBe(false);
     expect(

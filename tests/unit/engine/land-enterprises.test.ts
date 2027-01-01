@@ -7,6 +7,7 @@ import {
   enrollLandEnterprise,
   isLandEnterpriseId,
   landEnterpriseAlerts,
+  landEnterpriseClawbackPreviewCents,
   landEnterpriseStatusView,
   sweepExpiredLandEnterprises,
   terminateLandEnterprise,
@@ -118,7 +119,7 @@ describe('reconsidered land enterprises', () => {
         10,
         first.state.clock,
       ),
-    ).toEqual({ ok: false, code: 'PRECONDITION_FAILED' });
+    ).toEqual({ ok: false, code: 'DUPLICATE_ENROLLMENT' });
   });
 
   test('early exit claws back part of the payment and frees the field', () => {
@@ -158,14 +159,15 @@ describe('reconsidered land enterprises', () => {
       state.clock,
     );
     if (!enrolled.ok) throw new TypeError('enroll failed');
+    const id = enrolled.data.enrollment.id;
+    const payment = enrolled.data.enrollment.annualPaymentCents;
+    const clawback = landEnterpriseClawbackPreviewCents(enrolled.state, id);
     const ended = terminateLandEnterprise(
       enrolled.state,
-      enrolled.data.enrollment.id,
+      id,
       enrolled.state.clock,
     );
     if (!ended.ok) throw new TypeError('terminate failed');
-    const payment = enrolled.data.enrollment.annualPaymentCents;
-    const clawback = Math.round(payment * 0.2);
     expect(ended.state.finance.cashCents).toBe(cashBefore + payment - clawback);
     expect(
       enrollLandEnterprise(
@@ -175,7 +177,7 @@ describe('reconsidered land enterprises', () => {
         10,
         ended.state.clock,
       ),
-    ).toEqual({ ok: false, code: 'PRECONDITION_FAILED' });
+    ).toEqual({ ok: false, code: 'DUPLICATE_ENROLLMENT' });
     const view = landEnterpriseStatusView(ended.state);
     expect(view.cycles).toHaveLength(1);
     expect(view.cycles[0]).toMatchObject({

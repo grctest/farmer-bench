@@ -16,15 +16,18 @@ fixed-seed runtime probe. No live model provider was invoked.
 
 ## Source symbol anchors
 
+Line numbers below were re-checked on 2026-12-31 (they shifted since the
+2026-12-29 audit; the symbols and exports are unchanged).
+
 | Anchor | File present | Symbol present | Exported |
 |---|---|---|---|
-| `src/farmbench/runner/results.ts#stripPrivateArtifactFields` | yes | yes (`:806`) | yes |
-| `src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed` | yes | yes (`:832`) | yes |
-| `src/farmbench/runner/results.ts#verifySealedRunResultRecord` | yes | yes (`:753`) | yes |
-| `src/farmbench/season/manifests.ts#sealManifestContentHashes` | yes | yes (`:111`) | yes |
+| `src/farmbench/runner/results.ts#stripPrivateArtifactFields` | yes | yes (`:863`) | yes |
+| `src/farmbench/runner/results.ts#assertPublicArtifactDisclosesNoSeed` | yes | yes (`:889`) | yes |
+| `src/farmbench/runner/results.ts#verifySealedRunResultRecord` | yes | yes (`:807`) | yes |
+| `src/farmbench/season/manifests.ts#sealManifestContentHashes` | yes | yes (`:113`) | yes |
 | `src/farmbench/persistence/archive.ts#verifyRunArchive` | yes | yes (`:253`) | yes |
-| `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` | yes | yes (`:1177`) | yes |
-| `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | yes (`:57`) | yes |
+| `src/farmbench/engine/elevator.ts#elevatorSettlementTicketId` | yes | yes (`:1262`) | yes |
+| `src/farmbench/engine/livestock-movements.ts#HERD_MOVEMENT_CAP` | yes | yes (`:60`) | yes |
 
 Additional symbols exercised and resolved:
 
@@ -123,3 +126,37 @@ fail-closed manifest requirement); no source was modified by this audit.
   and the probe summary above.
 - `source-verified`: the anchor maps and wiring above.
 - `documented`: semantic claims read from the `lat.md` references.
+
+---
+
+## Implementation re-verification (2026-12-31)
+
+After implementing the findings in [findings-and-fixes.md](findings-and-fixes.md),
+the following narrow checks were run against the current tree.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/results.test.ts` | 15 pass, 0 fail (includes the repaired leaderboard-export fixture, the new short-seed token test and the new `seed`-field rejection test) |
+| `bun test tests/unit/validity/scoring-validity.test.ts tests/unit/runner/results.test.ts` | 28 pass, 0 fail |
+| `bun test tests/unit/season/manifest-seal.test.ts tests/unit/persistence/archive.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/contractmarket-fixes-settlement-ticket.test.ts` | pass (settlement ticket unit tests) |
+| `bun test tests/unit/engine/enh-slice-01b.test.ts` | 9 pass, 0 fail |
+| `bunx biome check --write src/farmbench/runner/results.ts tests/unit/runner/results.test.ts` | clean after formatting fix |
+| `bun prompt_results/testing-readiness/seal-and-receipt-farmer/probe-seal-and-receipt.seed1.ts` | exit 0; output matches the stored audit output except `receipt.navDeltaFirst` is now `0` (was `-4000`) |
+
+Notes:
+
+- `tests/unit/contractmarket-fixes-settlement-ticket.test.ts` and the other files
+  in the audit list pass. Two tests in
+  `tests/unit/engine/herd-value-and-cap-fixes.test.ts`
+  (`fractional mass lots pass the hub while count lots stay integral` and
+  `subscription source sets compare element-wise and reject duplicates`) fail in
+  the shared tree for unrelated reasons (fractional inventory quantity and
+  subscription catalog checks); they are outside this report's findings and were
+  not modified.
+- No golden, reference, or manifest regeneration command was run.
+- The re-run probe confirms all five objectives still hold after the fixes and
+  the newer settlement change: field hygiene, seal recomputation, archive
+  verification, receipt id replay refusal and the 256-row movement cap.

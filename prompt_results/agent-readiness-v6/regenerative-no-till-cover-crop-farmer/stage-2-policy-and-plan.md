@@ -14,7 +14,7 @@
 
 ## Verdict for this stage
 
-**Partially functional (source-verified).** The no-till policy persists and is read by work-order creation, the scheduler fuel/wear path, and the agronomy erosion/residue path. Crop-plan budgets are explicitly caller assumptions and do not enter settlement. Two residual defects: the engine's `amend` replan flag is unreachable from `record_crop_plan` (F22-02), and realized plan variance only sees the two harvest-repair postings that carry `fieldId` (F22-01). `latestCropPlan` also ignores crop year (F22-05).
+**Fully functional (post-remediation, 2026-12-31).** The no-till policy persists and is read by work-order creation, the scheduler fuel/wear path, and the agronomy erosion/residue path. Crop-plan budgets are explicitly caller assumptions and do not enter settlement. F22-02 (`amend` schema + handler forwarding), F22-01 (field attribution and account-aware variance) and F22-05 (crop-year scoping) were implemented and regression-tested (see `findings-and-fixes.md`).
 
 ## End-to-end trace
 

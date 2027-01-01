@@ -247,3 +247,39 @@ No Critical findings in this pass.
 | DC-10 | 1 |
 | DC-11 | 6 |
 
+
+---
+
+## Implementation status
+
+Re-verified and remediated on 2026-12-31 against the current source tree. Every
+in-scope finding is implemented; the regression suite
+`tests/unit/agent-readiness-v6-dairy-cull-replacement-farmer.test.ts` passes
+15/15.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| DC-03 | High | Implemented and verified | Added `src/farmbench/engine/livestock-cull-quote.ts#cullQuoteForHerdState`; `registry-livestock.ts#cullQuoteForHerd` delegates; `animal-care.ts#cull_livestock` prices through the shared quote, applies welfare, and only honours caller `cullClass`/`monthsLate` that worsen the quote | `agent-readiness-v6-dairy-cull-replacement-farmer.test.ts` DC-03 cases (parity with quote, prime-cow full value, caller prime/price rejected) |
+| DC-04 | Medium | Implemented and verified (already present in current tree) | `metadata/livestock.ts` description derives from `ALL_MANAGE_LIVESTOCK_ACTIONS`; `MANAGE_LIVESTOCK_ACTIONS` contains `auction` and `processor_delivery` | Same test file DC-04 schema-description case; existing `registry-livestock-depth.ts` handlers unchanged |
+| DC-05 | Medium | Implemented and verified | `livestock-husbandry.ts#arrivalStandstill` accepts selected `animalIds` and ignores purchases that did not include them; `livestock-sale-gate.ts` passes `animalIds`; `registry-livestock-sales.ts` records `animalIds` and individual records on top-up purchases | Same test file DC-05 cases (old cow exempt, new arrival blocked, whole-herd purchase still blocks, movement carries the new ids); `tests/unit/w2-sale-gates.test.ts` passes |
+| DC-06 | Low | Implemented and verified | `observe-views.ts` builds `sales.culls` from `cullQuoteForHerdState` and publishes `cullLivestockPayoutCentsPerHead`; `observe.ts#SalesCullObservation` declares it | Same test file DC-06 case: observation payout equals the subsequent `cull_livestock` payout |
+| DC-07 | Low | Implemented and verified | `input-schema-fallbacks.ts` `CROSSFIX_HANDLER_ARG_KEYS.cull_livestock` advertises `animalIds`, `cohortId`, `tag`, `scope`, `cullClass`, `monthsLate` | Same test file DC-07 schema case and scoped-cull cases |
+| DC-08 | Low | Implemented and verified | `animal-care.ts#cull_livestock` and `registry-livestock.ts#sellLivestock` return `enablingTool: livestockSaleEnablingTool('DEADSTOCK_NOT_SALEABLE')` (`husbandry_task action:dispose`) on scoped deadstock | Same test file DC-08 case (both tools, no state change) |
+| DC-09 | Low | Implemented and verified | `registry-livestock-sales.ts#purchaseTargetHerd` resolves the explicit `replacesHerdId`, then the live same-species herd, then the first same-species row; `buyLivestock` facade and `buyLivestockFromSales` share it | Same test file DC-09 case (stale zero-head first row, live second row priced and topped up) |
+| DC-10 | Low | Implemented and verified | `foundation.ts#get_herd_status` and `animal-care.ts#dairyStatusData` publish `milkKgPerDay` from the calibrated Wood curve; `woodLactationYieldLbPerDay` now returns 0 at day 305 as well as day 0 | Same test file DC-10 cases (day 60 > 0, day 0/305 = 0, `get_herd_status` projection) |
+| DC-11 | Low | Implemented and verified | `get_herd_status` and `get_genetics` descriptions mark `replacement*` values as advisory | Same tool description check in DC-11 scope (schema text) |
+
+Intentional behavior changes:
+
+- `cull_livestock` now applies the state cull-class curve instead of paying the
+  undiscounted engine cull value; a caller can still only worsen the class via
+  `cullClass` and cannot pass a price.
+- `arrivalStandstill` is per-animal for recorded top-ups; a purchase movement
+  with no `animalIds` (new herd or legacy row) still blocks every head.
+- Wood daily yield returns 0 at day 305 (end of the 305-day lactation), matching
+  the DC-10 positive-regression contract.
+- `woodLactationYieldLbPerDay` boundary change makes `milkKgPerDay` 0 on day 305;
+  golden/reference artifacts that capture day-305 milk may need regeneration
+  (not regenerated in this pass per instructions).
+
+Resolved prior items re-verified: DC-01, DC-02, prior Medium F2 remain resolved.

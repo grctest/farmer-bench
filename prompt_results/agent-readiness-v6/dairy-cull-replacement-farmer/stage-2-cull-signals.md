@@ -1,5 +1,7 @@
 # Stage 2 — Cull signals
 
+> **Post-remediation status (2026-12-31):** DC-03 and DC-06 are implemented and verified — `cull_livestock` now prices through the shared `cullQuoteForHerdState` class curve, and `sales.culls` publishes a matching `cullLivestockPayoutCentsPerHead`. The audit below is retained as the pre-remediation snapshot.
+
 Trace the state-derived cull class, weight/condition value, dry-off timing, SCC
 and lateness; verify caller labels can only worsen, never upgrade, the quote.
 

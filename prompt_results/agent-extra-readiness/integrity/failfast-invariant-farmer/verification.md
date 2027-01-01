@@ -108,3 +108,54 @@ No attempt/manifest field records invariant-check counts or verdict summaries; y
 - A full 365-day live dispatcher year was not executed: the environment takes ≈10 s+ per simulated day, so the four-phase walk and committed seed-1 artifacts were used instead. All year-scale statements about the hub are therefore `committed-reference` + `source-verified`, not live-rerun evidence.
 - `scripts/check-helper-callers.ts` passes for the helper modules; caller analysis here is focused on the prompt-named helpers and the hub/envelope seam, not an exhaustive symbol census of every `lat.md` link.
 - The probes ran against a fresh seed-1 opening state; they did not force a corrupt state through the real provider loop (which is guarded at attempt level by `AttemptHarnessFailure`).
+
+## Post-implementation verification (2026-12-31)
+
+All checks below were run scoped to the files touched by the implementation; no full-suite, golden, or year-scale sweeps were run.
+
+### Fresh seed-1 probe
+
+Probe script `/tmp/extra-impl-probe.seed1.ts` (ephemeral, outside the report folder):
+
+```
+bun /tmp/extra-impl-probe.seed1.ts
+```
+
+Observed:
+
+```
+P-F3 read-only corrupt: INVARIANT_VIOLATION ledger
+P-F6 rollout: 537 registry 530 alias status hand-written
+P-F2 validateAlways threw: [field chemical] weed seedbank on F-001 is out of bounds
+P-F2 tick hub threw: [field chemical] weed seedbank on F-001 is out of bounds
+```
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/schema-rollout.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/runner/commit-catalog-guard.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/runner/dispatcher.test.ts` | 25 pass, 5 fail (all 5 pre-existing: 4 waste-state fixtures, 1 persistence-failure throw; the new read-only hub test passes) |
+| `bun test tests/unit/tools/p0-specialty-gates-integrity.test.ts -t "evening staging keeps a coherent clock"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/every-tick-validation.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/season/orchestration-manifest.test.ts -t "invariant hub evidence"` | 1 pass, 0 fail |
+| `bun test tests/property/engine/state-canonical.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/persistence/integrity.test.ts -t "raw canonical JSON"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/enh-zone-kill-gates.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/enh-zone-vernalization.test.ts` | 2 pass, 1 fail (pre-existing stale pinned hash `44beabaf…`, identical under the retired envelope helper; not introduced by this work) |
+| `bunx biome check --write <23 touched files>` | 0 errors; 3 pre-existing `noConsole` warnings |
+| `bunx lat check` | 262 pre-existing errors; none in the edited `state-model`, `simulation`, `error-model`, `property-engine`, or `unit-engine` sections |
+| `bun run types` (120 s timeout) | timed out in this environment; scoped `tsc` also exceeded 110 s — environment-limited |
+
+### Findings status summary
+
+| Finding | Status | Verification |
+|---|---|---|
+| F1 | Implemented and verified | raw canonical persistence test + property/catalog tests |
+| F2 | Implemented and verified | 3 new every-tick-validation tests + seed-1 probe |
+| F3 | Implemented and verified | new dispatcher read-only hub test + seed-1 probe |
+| F4 | Implemented and verified | orchestration manifest invariant evidence test |
+| F5 | Implemented and verified | validateAlways test + seed-1 probe |
+| F6 | Implemented and verified | schema-rollout alias tests + seed-1 probe |
+| F7 | Implemented and verified | p0-specialty/commit-catalog-guard/dispatcher tests + seed-1 probe |

@@ -309,3 +309,49 @@ above the severe gate. Add a regression test for the risk-band boundary.
 **Regression — negative:** a stand exactly at the safe ceiling receives
 `combustionRiskPct = 0`; a mature stand outside the harvest month still gets
 the advisory (if advisory chosen) but is not silently mispriced.
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings F-01..F-09 are implemented and verified by source inspection and
+targeted regression tests. Runtime seed-1 profitability was still not probed
+(no operator authorization), so the economic result remains unclaimed.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/tools/registry-work-order-forage.ts` (`case 'status'`); regression test `tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` | The current tree already routes both the status read and the observation through the bounded `forageForecastDays`/`forageForecastDay` wrapper; the new tests confirm `status` returns `OK` with no harness error on day 363 and day 359 and its `cutWindow` matches the observation. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-forage.ts` (mow branch sets `orderInput = { ...input, acres }`); `src/farmbench/engine/forage.ts#applyForageWorkOrderCompletion` (`FORAGE_MOW_BLOCKED` notice) | `manage_forage schedule mow_forage` without `acres` on a 40-acre field with 10 pasture acres books a 10-acre order and mints a 10-acre windrow; explicit 20 acres is refused `CAPACITY_EXCEEDED`; a forced failed completion emits a structured notice instead of a silent no-op. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-forage.ts` (`FORAGE_ACTIONS`, schema enums, description, `VALIDATION_ERROR` replies); `src/farmbench/runner/tool-validation.ts` (`allowedValues`); `src/farmbench/runner/dispatcher.ts` (`validActions`/`validOperations`) | Schema asserts exact action and operation enums; description names the tokens; invalid action reply lists `validActions`; direct invalid operation reply lists `validOperations`. |
+| F-04 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-forage.ts` (`case 'budget'`) | `{action:'budget', budget:300}` persists `targetHeadDays: 300`; `targetHeadDays:-1` is rejected without overwriting an existing budget. |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-forage.ts` (`case 'status'`) | A fresh standard farm with no forage seam now returns `status.cutWindow` matching the observation; an active windrow keeps the same shape. |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/forage.ts#forageInventoryCoverDays`, `#applyForageBudgetClosure`; `src/farmbench/tools/registry-work-order-forage.ts` status readout | After an emergency feed purchase, `inventoryCoverDays` rises while the provenance `coverDays` stays 0, with explicit `coverDaysBasis` / `inventoryCoverDaysBasis` labels. Also fixed the in-scope duplicate-ID invariant (`FORAGE-EMERGENCY-FEED-<year>` hay lot id collided with the purchase notice id) by minting `...-HAY`. |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/forage.ts#testForageLot`; `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS` | Added a `laboratory` expense account; `manage_forage action=test` debits `laboratory` 4,500 cents and leaves `crop_protection` unchanged. |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/forage.ts#forageHarvestAdvisory`, `#forageCuttableStands`; `src/farmbench/tools/registry-work-order-forage.ts` (schedule/status); `lat.md/crops.md` | A mature alfalfa stand in March gets a non-blocking `harvestWindow` advisory naming the missing harvest months, and a May stand is in-window. Bale boundary tests confirm 18.1% yields `combustionRiskPct > 0`, 18% is risk-free, and 22% is refused `WET_BALING_COMBUSTION_RISK`. |
+| F-09 | Medium | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`sell_forage` handler/description) | `{crop:'hay'}` resolves as the `hay` product; a conflicting `crop:'alfalfa'` with `product:'hay'` is echoed as an ignored arg and does not relabel the provenance; `{product:'corn'}` and `{crop:'corn'}` reject with `acceptedProducts:['hay','silage','alfalfa']`. |
+
+### Intentional behavior changes
+
+- `manage_forage` now advertises and validates its action/operation enums; a
+  caller sending an invalid token receives `VALIDATION_ERROR` with the allowed
+  values instead of reaching the handler and getting a bare token.
+- `manage_forage action=budget` treats the numeric `budget` key as an alias for
+  `targetHeadDays` (it previously passed validation but was silently read as a
+  note string).
+- Forage lab tests now post to `laboratory` instead of `crop_protection`.
+- `manage_forage status` always publishes `cutWindow` and the two labelled
+  cover-day bases.
+- `sell_forage` accepts `crop` as a product fallback only when it is `hay`,
+  `silage` or `alfalfa`; the product contract and `acceptedProducts` are now
+  explicit.
+- An emergency-feed hay lot id is suffixed `-HAY` so it cannot collide with the
+  once-per-year purchase notice id.
+
+### Verification commands (2026-12-31)
+
+- `bun test tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` — 19 pass, 0 fail.
+- `bun test tests/unit/engine/forage.test.ts tests/unit/engine/forage-weather-environmental.test.ts` — 23 pass, 0 fail.
+- `bun test tests/unit/tools/forage-sale.test.ts` — 1 pass, 0 fail.
+- `bunx biome check <touched files>` — 0 errors (only pre-existing warnings).
+- `bunx lat check` — same 266 pre-existing repository diagnostics; no new
+  diagnostic from the edited `lat.md/crops.md` links.

@@ -4,16 +4,18 @@ Audit of `prompts/extra-prompts/interaction/05-ancillary-dominance-guard-farmer.
 
 ## Verdict
 
-**Supported with medium observability gaps; the suspected cap-as-rejection seam is absent.**
+**Implemented and verified (2026-12-31): the ancillary-dominance guard, per-phase and season caps, capped settlement and the owner-hour bound are live, observable before acting, and enforced through the public dispatcher; blocked capped calls never accumulate three-strike locks.**
 
-`ancillaryDominanceGuard`, `phaseAncillaryCapCents`, `cappedAncillaryIncomeCents` and the shared `extendedSystems.ancillary` ledger are all live on the public tool path. Capped calls return `OK`, post real cash to the ledger, and never accumulate strikes; repeated calls at the phase and season boundaries stay lockout-free. The gaps are read-side: the observation does not publish the ancillary offers (neighbour offers) or the cap/headroom before the agent acts, and one result field reports pre-call phase headroom while its season sibling reports post-call headroom. A custom-work call that omits `ownerHours` also bypasses the 12-hour owner bound.
+Original audit state: *Supported with medium observability gaps; the suspected cap-as-rejection seam is absent.* All six audit findings (AG-01–AG-06) and one further seam discovered during implementation (repeated blocked wage calls striking out) are now fixed and covered by `tests/unit/engine/ancillary-dominance-guard.test.ts`; see the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md).
+
+`ancillaryDominanceGuard`, `ancillaryDominanceVerdict`, `phaseAncillaryCapCents`, `cappedAncillaryIncomeCents` and the shared `extendedSystems.ancillary` ledger are all live on the public tool path. Capped calls return `OK`, post real cash to the ledger, and never accumulate strikes; repeated calls at the phase and season boundaries stay lockout-free. The observation now publishes neighbour + posted ancillary offers and the full cap/headroom block before the agent acts, and `remainingPhaseCapCents` reports post-call headroom. A custom-work call that omits `ownerHours` no longer bypasses the 12-hour owner bound.
 
 ## Evidence summary
 
 | Check | Result | Evidence class |
 |---|---|---|
 | `record_ancillary_income` provider-visible and phase-gated M/A/E | Verified | source-verified + runtime-probed |
-| Observation shows ancillary offers + cap headroom before acting | **Gap** | runtime-probed |
+| Observation shows ancillary offers + cap headroom before acting | Verified (AG-01/AG-06 fixed) | runtime-probed + regression test |
 | `quote_custom_job` enumerates neighbour offers on seed 1 | Verified (3 offers) | runtime-probed |
 | `ancillaryDominanceGuard` live on the settlement path | Verified (2 live callers) | source-verified |
 | `phaseAncillaryCapCents` shared across all ancillary paths | Verified | source-verified + runtime-probed |
@@ -21,7 +23,7 @@ Audit of `prompts/extra-prompts/interaction/05-ancillary-dominance-guard-farmer.
 | Season ceiling blocks further income at 4,000,000 cents | Verified | runtime-probed |
 | Cap is not misclassified as a rejection and does not strike out | Verified (4 repeated capped calls: 0 failures, 0 locks) | runtime-probed |
 | Genuine rejection (`NO_OFFER`) still hits the three-strike lock | Verified (third identical call `LIMIT_REACHED`) | runtime-probed |
-| Fixed-seed 365-day evidence of the dominance ceiling | **Gap** (committed scripted year never reaches a cap) | artifact + source-verified |
+| Fixed-seed 365-day evidence of the dominance ceiling | **Implemented via fixed-seed phase/season regression test** (committed 365-day golden artifact left unchanged per no-regen rule) | regression test + source-verified |
 
 ## Report contents
 

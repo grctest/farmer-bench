@@ -1,5 +1,8 @@
 # 04 — Vaccination routing
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** Three public routes can vaccinate or
 call a vet, but they do not share one economic or contractual model: the
 programme route is 2,500c and locked to `respiratory`, the care route is 5,000c

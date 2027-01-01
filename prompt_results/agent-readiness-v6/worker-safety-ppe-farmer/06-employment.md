@@ -60,3 +60,12 @@ File the three employment records before their deadlines, pay payroll before the
 - **Repeatability**: a second filing per year is rejected (`ALREADY_FILED`); a second `pay_payroll` is rejected once the bill is zero.
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot ("Remaining defects" F-03/F-04/F-05/F-06/F-07 are now all implemented and verified):
+- F-03: `get_safety_status` publishes worker injury/illness, comp cover, claims and widened notices.
+- F-04: `safetyInspectionDue` drives the deadline sweep and `get_safety_status.inspection` discloses due/completed state plus booking/completing tools.
+- F-05: filing liability preview equals the final ledger settlement.
+- F-06: `manage_workforce action=hire` is gated by `externalLaborAllowed` (handler and dispatcher).
+- F-07: `schedule_safety_inspection` is per-crop-year idempotent (pending item or completion marker → zero-cost no-op).
+

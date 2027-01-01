@@ -48,6 +48,12 @@ Verifies the season-manifest tool returns a valid persisted bundle, reports NOT_
 
 Covers [[tests/unit/tools/season-manifest-tool.test.ts]] with 1 test.
 
+## get_human_baselines reads persisted records
+
+Verifies the human-baselines tool returns stored records from the persisted store, stays read-only, and reports an empty list when none exist.
+
+Covers [[tests/unit/tools/human-baselines-tool.test.ts]] with 1 test.
+
 ## one-off task dispatch ()
 
 Verifies one-off task dispatch: vague instructions cost 1.5x precise ones for the same chore; unwritten orders fail; unsupervised night stock work fails closed.
@@ -577,3 +583,9 @@ The exported provider schemas come from [[src/farmbench/tools/registry.ts#export
 Verifies the get_shared_market service argument: the schema publishes the contractor-service enum, the boundary accepts every handler spelling and refuses unknown services, and the selected service drives the contractor block.
 
 Covers [[tests/unit/tools/shared-market-service.test.ts]] with 3 tests.
+
+## agent-readiness-v6-seasonal-hiring-farmer
+
+Verifies the seasonal-hiring-farmer findings: bare hires are capped by the weekly pool, night emergencies settle once across Night and the tool, the ramp and leave readouts stay consistent, and the emergency schedule is published.
+
+Covers [[tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts]] with 9 tests.

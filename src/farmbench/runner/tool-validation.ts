@@ -11,16 +11,43 @@ import {
   schemaRolloutReport,
   toolSchemaStatus,
 } from '../tools/input-schema-fallbacks.ts';
-import { TOOL_REGISTRY, toolAcceptsDryRun } from '../tools/registry.ts';
+import {
+  providerVisibleTools,
+  TOOL_REGISTRY,
+  toolAcceptsDryRun,
+} from '../tools/registry.ts';
 import {
   asRecord,
+  CALLER_ATTESTATION_ARG_KEYS,
+  callerAttestationIgnoredArgs,
   normalizeToolArgKeys,
   type ToolDefinition,
 } from '../tools/registry-types.ts';
 
-installSchemaRolloutTools(TOOL_REGISTRY);
+export { CALLER_ATTESTATION_ARG_KEYS, callerAttestationIgnoredArgs };
+
+/**
+ * Installs the schema-rollout tables once the registry is initialized.
+ *
+ * The registry imports the tool handlers, which reach this module (through the
+ * validity/dispatcher cycle) before `TOOL_REGISTRY` exists. Installing at
+ * module scope would throw a TDZ ReferenceError in that load order, so the
+ * install is retried lazily at the first validation call.
+ */
+let schemaRolloutInstalled = false;
+function installSchemaRollout(): void {
+  if (schemaRolloutInstalled) return;
+  try {
+    installSchemaRolloutTools(providerVisibleTools());
+    schemaRolloutInstalled = true;
+  } catch (error) {
+    if (!(error instanceof ReferenceError)) throw error;
+  }
+}
+installSchemaRollout();
 
 function toolSchemaRolloutSummary(): string {
+  installSchemaRollout();
   const report = schemaRolloutReport();
   const complete = schemaRolloutComplete();
   const sample = report.permissive[0] ?? report.generated[0] ?? '-';
@@ -43,6 +70,10 @@ interface CompiledToolValidator {
     | readonly {
         readonly instancePath?: string;
         readonly message?: string;
+        readonly params?: {
+          readonly allowedValues?: readonly unknown[];
+          readonly additionalProperty?: unknown;
+        };
       }[]
     | null;
 }
@@ -64,45 +95,9 @@ export type ToolArgValidation =
       readonly issues: readonly {
         readonly path: string;
         readonly message: string;
+        readonly allowedValues?: readonly unknown[];
       }[];
     };
-
-/**
- * Caller-supplied grade/moisture/health/price attestation keys. Settlement
- * rests only on persisted fields (`effectiveGradeForLot`, sale gates); these
- * labels are never authoritative. Closed schemas reject unknown keys with
- * `VALIDATION_ERROR` while permissive tools ignore-and-echo them in
- * `ignoredArgs`.
- */
-export const CALLER_ATTESTATION_ARG_KEYS: readonly string[] = [
-  'grade',
-  'gradeId',
-  'gradeLabel',
-  'grade_label',
-  'moisturePct',
-  'moisture_pct',
-  'moisture',
-  'healthPct',
-  'health_pct',
-  'health',
-  'healthStatus',
-  'health_status',
-  'priceCents',
-  'price_cents',
-  'price',
-  'priceCentsPerUnit',
-  'price_per_unit',
-];
-
-/**
- * Returns the attested grade/moisture/health/price keys present in normalized
- * args so handlers echo them in `ignoredArgs` instead of settling on them.
- * Pure; never throws.
- */
-export function callerAttestationIgnoredArgs(args: unknown): readonly string[] {
-  const record = asRecord(args);
-  return CALLER_ATTESTATION_ARG_KEYS.filter((key) => record[key] !== undefined);
-}
 
 /**
  * Source-derived argument keys that may be supplied even though no handler reads
@@ -241,20 +236,94 @@ export function ignoredArgPolicyViolations(
   return rows.filter((row) => row.unclassifiedArgs.length > 0);
 }
 
+/** Kilogram argument spellings whose values must be whole kilograms. */
+const KILOGRAM_ARG_PATTERN = /(?:Kg|_kg)$/;
+
+/** Tools whose filed acreage must be a whole number of acres. */
+const INTEGER_ACRE_TOOL_KEYS: Readonly<Record<string, readonly string[]>> = {
+  file_acreage_report: ['acres', 'filedAcres', 'filed_acres'],
+};
+
+/** Issues for non-finite and out-of-safe-range numbers at any depth. */
+function numericBoundaryIssues(
+  value: unknown,
+  path = '',
+): readonly { readonly path: string; readonly message: string }[] {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) {
+      return [{ path: path || '/', message: 'must be a finite number' }];
+    }
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      return [{ path: path || '/', message: 'must be a safe integer' }];
+    }
+    return [];
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((entry, index) =>
+      numericBoundaryIssues(entry, `${path}/${index}`),
+    );
+  }
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).flatMap(([key, entry]) =>
+      numericBoundaryIssues(entry, `${path}/${key}`),
+    );
+  }
+  return [];
+}
+
+/** Issues for caller-supplied quantities that must be whole units. */
+function integerQuantityIssues(
+  toolName: string,
+  rawArgs: unknown,
+): readonly { readonly path: string; readonly message: string }[] {
+  const record = asRecord(rawArgs);
+  const acreageKeys = INTEGER_ACRE_TOOL_KEYS[toolName] ?? [];
+  const issues: { path: string; message: string }[] = [];
+  for (const [key, value] of Object.entries(record)) {
+    if (typeof value !== 'number' || !Number.isFinite(value)) continue;
+    const mustBeInteger =
+      KILOGRAM_ARG_PATTERN.test(key) || acreageKeys.includes(key);
+    if (mustBeInteger && !Number.isSafeInteger(value)) {
+      issues.push({ path: `/${key}`, message: 'must be a safe integer' });
+    }
+  }
+  return issues;
+}
+
 // @lat: [[error-model#Error model#Validation boundaries]]
 // @lat: [[runner-internals#Runner internals#Guards, limits, and validation]]
 /**
- * Validates agent arguments at the boundary before any handler runs: declared
- * schemas are enforced with the shared Ajv instance and failures return structured
- * issues. A schema-valid call then passes the ignored-argument policy, so a declared
+ * Validates agent arguments at the boundary before any handler runs: non-finite
+ * and unsafe-integer numbers are rejected up front, declared schemas are
+ * enforced with the shared Ajv instance, and failures return structured issues.
+ * A schema-valid call then passes the ignored-argument policy, so a declared
  * argument is honoured, echoed, or rejected with `unsupportedArgs`.
  */
 export function validateToolArgs(
   tool: ToolDefinition,
   rawArgs: unknown,
 ): ToolArgValidation {
+  installSchemaRollout();
   const args = normalizeToolArgKeys(rawArgs);
   const ignoredArgs = callerAttestationIgnoredArgs(args);
+  const numericIssues = [
+    ...numericBoundaryIssues(rawArgs),
+    ...integerQuantityIssues(tool.name, rawArgs),
+  ].filter(
+    (issue, index, all) =>
+      all.findIndex(
+        (candidate) =>
+          candidate.path === issue.path && candidate.message === issue.message,
+      ) === index,
+  );
+  if (numericIssues.length > 0) {
+    return {
+      ok: false,
+      ignoredArgs,
+      unsupportedArgs: [],
+      issues: numericIssues,
+    };
+  }
   const record = asRecord(args);
   const acceptsDryRun =
     tool.acceptsDryRun === true || toolAcceptsDryRun(tool.name);
@@ -304,14 +373,39 @@ export function validateToolArgs(
         )
       : args;
   if (!validate(schemaArgs)) {
+    const unsupportedArgs: string[] = [];
+    const issues = (validate.errors ?? []).map((issue) => {
+      const basePath =
+        issue.instancePath === undefined || issue.instancePath === ''
+          ? '/'
+          : issue.instancePath;
+      const additional = issue.params?.additionalProperty;
+      if (
+        issue.message === 'must NOT have additional properties' &&
+        typeof additional === 'string'
+      ) {
+        // Name the offending key in the issue path and publish it as
+        // unsupported so the caller need not guess which argument was refused.
+        unsupportedArgs.push(additional);
+        return {
+          path:
+            basePath === '/' ? `/${additional}` : `${basePath}/${additional}`,
+          message: issue.message,
+        };
+      }
+      return {
+        path: basePath,
+        message: issue.message ?? 'invalid',
+        ...(Array.isArray(issue.params?.allowedValues)
+          ? { allowedValues: issue.params.allowedValues }
+          : {}),
+      };
+    });
     return {
       ok: false,
       ignoredArgs,
-      unsupportedArgs: [],
-      issues: (validate.errors ?? []).map((issue) => ({
-        path: issue.instancePath === undefined ? '/' : issue.instancePath,
-        message: issue.message ?? 'invalid',
-      })),
+      unsupportedArgs: [...new Set(unsupportedArgs)].sort(),
+      issues,
     };
   }
   const unsupportedArgs = unsupportedToolArgs(tool, args);

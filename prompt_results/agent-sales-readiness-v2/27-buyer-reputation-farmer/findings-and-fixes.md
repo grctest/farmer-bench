@@ -52,3 +52,36 @@ suite (or a fixed-seed dispatcher probe):
   modify `src/`.
 - The prior static-only report was overwritten: this run re-derives findings from
   the current tree with runtime probes.
+
+## Implementation status (2026-12-30)
+
+All findings were re-checked against the live tree and implemented (or
+re-verified where a fix was already present) with regression coverage in
+`tests/unit/sales-readiness-buyer-reputation.test.ts` and the fixed-seed
+probes. No finding remains blocked or partially implemented.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `engine/market-sale-paths.ts#SettledLotPricingInput.counterpartyPriceMultiplier`, `settledLotPriceCents`; `tools/registry/markets-tool-sell-spot.ts` (`lotBaseQuote`, `counterpartyPriceMultiplier`) | Regression test `F1/F2` in `tests/unit/sales-readiness-buyer-reputation.test.ts`; `probe-reputation-loop.ts` now quotes 471c at 75 and 483c at 100 with matching cash (2,320,764c / 2,377,733c vs 2,263,794c neutral). Neutral is unchanged at 460c. |
+| F2 | High | Implemented and verified | `engine/markets.ts#counterpartySalePriceCents` (moved here to avoid a registry cycle, re-exported by `engine/market-system.ts`); live caller `tools/registry/markets-tool-sell-spot.ts` builds the destination quote through it | Regression test `F1/F2` asserts `marketQuoteCentsPerUnit === counterpartySalePriceCents(...)`; no dead export remains. |
+| F3 | High | Implemented and verified | `engine/marketing-contracts.ts#buyerSolvencyFailed`, `BUYER_DEFAULT_SOLVENCY_STANDING`, `settleDueForwardContracts` (writes `buyerDefaultKey` on low delivery standing) | Regression test `F3/F4` drives five missed delivery windows (standing below 40), settles a due deferred-pay contract: `buyer_default:` marker written, 5,000c receivable haircut 50% (2,500c cash), `blacklistedBuyers` contains the buyer, `defaults === 1`. |
+| F4 | High | Implemented and verified | `engine/buyer-standing.ts#buyerStandingBlock` reached through the F3 default cascade; `markets-tool-sell-spot.ts` refuses the sale | Regression test `F3/F4`: after the default, `sell_spot` returns `BUYER_SUSPENDED`; a never-defaulted control buyer still sells (`OK`). |
+| F5 | High | Implemented and verified | `engine/marketing-contracts.ts#settleDueForwardContracts` caps tendered gross to remaining so `delivered + shrink === quantity` | Regression test `F5`: 16.5%-moisture lot delivers `979.75 + 20.25 = 1000` and `assertStateInvariants` passes; `probe-contracts-default.ts` no longer throws. |
+| F6 | Medium | Implemented and verified | `engine/observe-views-slices.ts` (`SALES_SLICE_PRUNE_ORDER` adds `gradeDiscountLadder`, `SALES_SLICE_FLOOR` adds `buyerStanding`/`contracts`, nested row trim); `engine/observe-views.ts` (buy-side counterparty priority, contracts slice published when blacklist non-empty) | Regression test `F6`: observation contains `sales.buyerStanding` (elevator row) and `sales.contracts.blacklistedBuyers`; serialized sales length ≤ `SALES_SLICE_CHAR_BUDGET`. Probe: `salesChars` 9668 / 9894 ≤ 10,000. |
+| F7 | Medium | Implemented and verified | `tools/registry.ts` no longer requires `counterpartyId` for `get_reputation`; handler's whole-graph branch in `tools/registry/community.ts` is live | Regression test `F7`: `get_reputation {}` returns `OK` with all counterparties; per-id read still works. Probe `READ_TOOLS` shows `OK` and 23 counterparties. |
+| F8 | Medium | Implemented and verified | `tools/tool-codes.ts` registers `BUYER_BLACKLISTED`; `engine/marketing-contracts.ts#signForwardContract` uses `buyerStandingBlock` (list *and* band) | Regression test `F8`: listed and band-blacklisted buyers both return `BUYER_BLACKLISTED`; probe `PERSISTED_BLACKLIST` no longer yields `HARNESS_ERROR`. |
+| F9 | Medium | Implemented and verified | `engine/marketing-contracts.ts#signForwardContract` scales the forward premium and signing fees by the buyer's `termsMultiplier` and publishes `termsMultiplier`, `signingFeeMultiplier`, `shortfallAdderCentsPerUnit` (neutral = byte-identical) | Regression test `F9`: trusted signs at 483c vs neutral 481c, lower shortfall adder and lower deferred storage fee. Probe `FORWARD_DELIVERY` at100 = 483c / 507,000c vs at50 481c / 481,000c. |
+| F10 | Low | Implemented and verified | `tools/registry/market-channels.ts#get_market_standing` adds a per-buyer `buyers` snapshot (score, band, priceMultiplier, termsMultiplier, blacklisted, blacklistCause, deliveryStanding) | Regression test `F10`: `get_market_standing` returns the elevator score 100 and >1 multipliers. |
+| F11 | Medium (discovered) | Implemented and verified | `tools/input-schema-fallbacks.ts` (sale-price aliases `priceCentsPerUnit`, `price_per_unit`, `priceCentsPerBu`, `premiumCentsPerUnit` typed numeric) | The caller-price probe regressed to `VALIDATION_ERROR: must be string`; now it returns `INVALID_SALE / CALLER_PRICING_IGNORED` as the report expects. |
+
+### Intentional behaviour changes
+
+- `sell_spot` now applies buyer standing after the lot book-value cap, so a
+  trusted buyer's premium is no longer clamped to the harvested lot's cost
+  basis. Neutral (50) remains exactly the base quote.
+- `sign_marketing_contract` now applies `termsMultiplier` to the forward
+  premium and signing fees; a non-neutral buyer signs at a different price than
+  before, neutral is unchanged.
+- `get_market_standing` gained a `buyers` object (additive schema change).
+- `sign_marketing_contract` refusal for a band-blacklisted buyer is now
+  `BUYER_BLACKLISTED` (previously signing succeeded for band-only blacklists).

@@ -171,3 +171,120 @@ include the most recent posting ids in `get_balance_sheet`.
 - Property and unit ledger tests pass (15/15); committed seed-1 reference `ledgerBalanced: true`
   on 12/12 mechanic scenarios.
 
+
+---
+
+## Implementation status
+
+Status after implementation and verification on 2026-12-31. Every finding is
+implemented; no finding is left partial.
+
+### F1 — CRITICAL — Closing a period wedged the session on the next `end_phase`
+
+**Status:** Implemented and verified.
+
+- `close_period` ([[src/farmbench/tools/registry/finance-tax.ts#financeTaxToolEntries]])
+  no longer seals the in-progress crop year. A mid-year call returns a
+  `PRECONDITION_FAILED` domain refusal, so no tick posting can collide with a
+  premature seal.
+- `src/farmbench/engine/tick.ts#runTick` now closes the completed crop year
+  automatically after the final Night pass, when the clock rolls into the next
+  crop year.
+- `src/farmbench/runner/dispatcher.ts` wraps the `advanceInteractivePhase`
+  call in the `end_phase` branch in `try/catch` and returns a rejected envelope
+  (with `enablingTool` when the error carries one) instead of letting a tick
+  fault escape `invokeTool`.
+- Evidence: `tests/unit/engine/period-close-watermark.test.ts` (mid-year close
+  refused, next `end_phase` advances; rollover seals year 0), and
+  `probes/probe-closed-period.seed1.v2.out` →
+  `midYearClose.endPhaseOk: true`, `rollover.newYearIndex: 1`.
+
+### F2 — CRITICAL — `postLedgerEntry` dropped the `closed`/`closedAtTick` seal
+
+**Status:** Implemented and verified.
+
+- `src/farmbench/engine/ledger.ts#LedgerState` adds the persisted
+  `closedYears` list; `postLedgerEntry` now preserves `closed`, `closedAtTick`
+  and `closedYears` when it builds the next ledger.
+- Evidence: `probes/probe-closed-period.seed1.v2.out` →
+  `seal.sealPreservedAfterNextYearPost: true`; same-year posts throw
+  `PeriodClosedError`.
+
+### F3 — HIGH — Marker, watermark and trial balance disagreed; closed year re-opened P&L
+
+**Status:** Implemented and verified.
+
+- Closed-year state now lives only on `LedgerState.closedYears`.
+  `ledgerPeriodStatus` derives the status the writer and `get_balance_sheet`
+  both read; the old `programsState` marker is no longer written.
+- `postLedgerEntry` rejects any posting whose crop year is in `closedYears`,
+  so a closed year cannot reopen its P&L.
+- `stateProbeAudit`'s `post-close` row reads `closedYears` plus the close tick.
+- Evidence: `ledgerPeriodStatus` assertions in
+  `tests/unit/engine/period-close-watermark.test.ts`;
+  `probes/probe-closed-period.seed1.v2.out` → `statusYear0.postable: false`,
+  `statusYear1.postable: true`, `rollover.postCloseAudit.ok: true`.
+
+### F4 — HIGH — Closed-period refusal was reported as `HARNESS_ERROR`
+
+**Status:** Implemented and verified.
+
+- Added `PeriodClosedError` in `src/farmbench/core/errors.ts`.
+- `classifyToolError` maps it to `PERIOD_CLOSED` with `harness: false` and
+  `enablingTool: 'get_balance_sheet'`; `PERIOD_CLOSED` is registered in
+  `DOMAIN_REJECTION_CODES`. The dispatcher surfaces the `enablingTool` on
+  rejected envelopes.
+- Evidence: `classifyToolError` test in
+  `tests/unit/engine/period-close-watermark.test.ts` and
+  `probes/probe-closed-period.seed1.v2.out` → `sameYearClassified`.
+
+### F5 — MEDIUM — No Night pass closed a period; close was a manual, phase-limited tool
+
+**Status:** Implemented and verified (option (a): automatic rollover close).
+
+- `runTick` closes the completing crop year after the final Night pass.
+- `close_period` is now a status/refusal tool with a description and
+  `lat.md/tool-catalog.md` update documenting the automatic rollover contract.
+  `lat.md/finance.md#Ledger` now describes `closedYears` and the automatic
+  year-end seal.
+- Evidence: rollover test and probe above; `lat check` shows no new errors on
+  the touched lat.md lines (pre-existing repo-wide lat errors unchanged).
+
+### F6 — MEDIUM — Period status and trial balance were not in observation / `get_credit_status`
+
+**Status:** Implemented and verified.
+
+- `src/farmbench/engine/ledger.ts#ledgerObservationSlice` adds a compact
+  `{ balanced, periodStatus, trialBalanceDigest }` slice.
+- `buildObservation` publishes it as `observation.ledger`; `get_finance`
+  adds `ledger`; `get_credit_status` adds `periodStatus` and `trialBalance`.
+- Evidence: `probes/probe-closed-period.seed1.v2.out` →
+  `orientation.observationLedger`, `financeHasLedger: true`,
+  `creditHasPeriodStatus: true`, `creditHasTrialBalance: true`.
+
+### F7 — LOW — Raw journal postings were not exposed to the agent
+
+**Status:** Implemented and verified.
+
+- `get_balance_sheet` now returns a bounded `recentPostings` view (newest 25:
+  `id`, `day`, `phase`, `tick`, `memo`, `entries`), so an agent can inspect the
+  journal to confirm a post-close mutation was rejected.
+- Evidence: `probes/probe-closed-period.seed1.v2.out` →
+  `orientation.recentPostingsCount: 1`.
+
+### Behaviour changes and stale artifacts
+
+- A closed crop year now seals at year rollover (after day 365 Night) rather
+  than accepting a manual mid-year close. This changes the ledger state after
+  a year rollover, so any committed golden/reference artifact whose state hash
+  or ledger snapshots extend past a year boundary is stale. Affected:
+  `docs/reference/scripted-year-baseline.json` (and any reference check that
+  re-runs a full year). These artifacts were **not** regenerated per
+  instructions; recompute them on a machine with the full reference budget.
+- `probes/probe-closed-period.seed1.ts` encoded the old contract (mid-year
+  `close_period` success and tick-watermark semantics) and is left untouched as
+  prior evidence; `probes/probe-closed-period.seed1.v2.ts` (+ `.out`) is the
+  post-fix probe.
+- The pre-existing failure in
+  `tests/unit/p0-canonical-persistence.test.ts` (`sellSpotLot` diesel message)
+  is unrelated to this lens and untouched.

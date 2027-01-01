@@ -60,3 +60,8 @@ F-04 and F-05 on resale bookkeeping.
 - **F-05 (Low):** selling below 100% condition credits only proceeds to
   `equipment`, leaving the un-recovered book value stranded in the account
   (matching machinery sales use `equipment_disposal_loss`).
+
+**Post-implementation (2026-12-30):** F-04 and F-05 are implemented and
+verified; farm-wide links are sanitized and resale retires the full equipment
+basis with the disposal loss posted. See
+`findings-and-fixes.md#Implementation status`.

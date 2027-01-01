@@ -81,17 +81,26 @@ export function infrastructureRegistrationCostCents(
  * Whole overdue days for an asset at the supplied clock. Purpose: inspection
  * and the Night failure pass must share one clock, otherwise a never-inspected
  * asset resets its overdue days at every year boundary. Owner: infrastructure.
- * Sync: a never-inspected asset is overdue from its persisted registration
- * year; legacy assets without that stamp fall back to the previous year.
+ * Sync: an inspection satisfies the whole crop year it happens in, so the next
+ * annual deadline is the due day of the following year; a never-inspected asset
+ * is overdue from its persisted registration year; legacy assets without that
+ * stamp fall back to the previous year.
  */
+function infrastructureDueOrigin(
+  state: FarmState,
+  asset: InfrastructureAssetState,
+): number {
+  if (asset.lastInspectedYearIndex !== undefined) {
+    return asset.lastInspectedYearIndex + 1;
+  }
+  return asset.registeredYearIndex ?? state.clock.yearIndex - 1;
+}
+
 export function infrastructureOverdueDays(
   state: FarmState,
   asset: InfrastructureAssetState,
 ): number {
-  const origin =
-    asset.lastInspectedYearIndex ??
-    asset.registeredYearIndex ??
-    state.clock.yearIndex - 1;
+  const origin = infrastructureDueOrigin(state, asset);
   return Math.max(
     0,
     (state.clock.yearIndex - origin) * 365 + state.clock.day - asset.dueDay,
@@ -107,10 +116,7 @@ export function infrastructureDaysUntilDue(
   state: FarmState,
   asset: InfrastructureAssetState,
 ): number {
-  const origin =
-    asset.lastInspectedYearIndex ??
-    asset.registeredYearIndex ??
-    state.clock.yearIndex - 1;
+  const origin = infrastructureDueOrigin(state, asset);
   return -(
     (state.clock.yearIndex - origin) * 365 +
     state.clock.day -
@@ -189,6 +195,15 @@ export const DRAINAGE_ASSET_KINDS = [
 ] as const;
 
 /**
+ * Bounded service uplift a working drainage asset confers over the no-asset
+ * baseline on its field. Purpose: a healthy culvert/ditch must be worth its
+ * registration rather than being a pure liability; owner: infrastructure; sync:
+ * provisional `estimate/low`, consumed by the agronomy physical-quality fold
+ * through the persisted `field.infrastructureServiceFactor`.
+ */
+export const FIELD_INFRASTRUCTURE_SERVICE_UPLIFT = 0.05;
+
+/**
  * Condition-derived service factor for one kind including its published
  * failure floor. Purpose: a failed asset degrades rather than disappears for
  * services that still trickle; owner: infrastructure. Sync: no matching asset
@@ -241,15 +256,26 @@ export function fieldInfrastructureServiceFactor(
         .map((asset) => asset.kind),
     ),
   ];
-  return (
+  const base =
     Math.round(
       kinds.reduce(
         (factor, kind) =>
           factor * infrastructureKindFactor(state, kind, fieldId),
         1,
       ) * 1000,
-    ) / 1000
+    ) / 1000;
+  // A working drainage asset is a positive service over the no-asset baseline:
+  // the crossing/waterway sheds surface water the absent asset cannot.
+  const healthyDrainage = DRAINAGE_ASSET_KINDS.some(
+    (kind) =>
+      kinds.includes(kind) &&
+      infrastructureKindFactor(state, kind, fieldId) >= 1,
   );
+  const uplift = healthyDrainage
+    ? Math.round((base * (1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT)) * 1000) /
+      1000
+    : base;
+  return Math.min(1 + FIELD_INFRASTRUCTURE_SERVICE_UPLIFT, uplift);
 }
 
 /**
@@ -260,7 +286,17 @@ export function fieldInfrastructureServiceFactor(
  * untouched and a recovered asset restores factor 1.
  */
 export function applyInfrastructureServiceDerates(state: FarmState): FarmState {
-  if ((state.extendedSystems?.infrastructure?.assets ?? []).length === 0) {
+  const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+  // A farm that never held an asset stays bit-identical; a disposed last asset
+  // must still clear the derate it persisted on its field.
+  if (
+    assets.length === 0 &&
+    !state.fields.some(
+      (field) =>
+        (field.infrastructureServiceFactor ?? 1) !== 1 ||
+        (field.drainage?.assetServiceFactor ?? 1) !== 1,
+    )
+  ) {
     return state;
   }
   let changed = false;

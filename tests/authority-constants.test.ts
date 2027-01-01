@@ -67,9 +67,9 @@ describe('T12-02 one authority per published table', () => {
     expect(aggressive?.navCents).toBeGreaterThan(0);
   });
 
-  test('MILK_SCC_THRESHOLDS is the one published 200/250/750k tier table', () => {
+  test('MILK_SCC_THRESHOLDS is the one published 100/250/750k tier table', () => {
     expect(MILK_SCC_THRESHOLDS).toEqual({
-      elevated: 200,
+      elevated: 100,
       mastitis: 250,
       limit: 750,
     });
@@ -85,12 +85,12 @@ describe('T12-02 one authority per published table', () => {
       id: 'C-1',
       daysInMilk: 100,
       peakYieldKg: 25,
-      somaticCellCount: MILK_SCC_THRESHOLDS.limit + 1,
+      somaticCellCount: MILK_SCC_THRESHOLDS.limit,
       mastitisCases: 0,
     };
     expect(milkAndBlock(cow).blockReason).toBe('SCC');
     expect(
-      milkAndBlock({ ...cow, somaticCellCount: MILK_SCC_THRESHOLDS.limit })
+      milkAndBlock({ ...cow, somaticCellCount: MILK_SCC_THRESHOLDS.limit - 1 })
         .blockReason,
     ).toBe('OK');
     expect(milkSccDiscountFactor(100)).toBeGreaterThan(
@@ -109,11 +109,12 @@ describe('single-sourced SCC tiers drive welfare and diagnostics', () => {
       herdWelfare(state, { ...herd, scc }).sccScore;
     expect(scoreAt(MILK_SCC_THRESHOLDS.elevated)).toBe(10);
     expect(scoreAt(MILK_SCC_THRESHOLDS.elevated + 1)).toBe(6);
-    expect(scoreAt(MILK_SCC_THRESHOLDS.limit)).toBe(6);
+    expect(scoreAt(MILK_SCC_THRESHOLDS.limit - 1)).toBe(6);
+    expect(scoreAt(MILK_SCC_THRESHOLDS.limit)).toBe(1);
     expect(scoreAt(MILK_SCC_THRESHOLDS.limit + 1)).toBe(1);
     const flagged = herdWelfare(state, {
       ...herd,
-      scc: MILK_SCC_THRESHOLDS.limit + 1,
+      scc: MILK_SCC_THRESHOLDS.limit,
     });
     expect(flagged.issues).toContain('high SCC');
   });

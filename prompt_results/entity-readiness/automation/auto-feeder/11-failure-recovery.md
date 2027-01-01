@@ -52,3 +52,8 @@ recovery hint (AF-L3).
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional
+
+**Post-remediation (2026-12-30):** AF-L3/AF-L4 implemented — the
+`POWER_UNAVAILABLE` recovery hint is seam-derived and the missing-`linkedId`
+refusal names `linkedId`/`get_herd_status`. Verified by
+`tests/unit/engine/auto-feeder-readiness.test.ts`.

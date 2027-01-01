@@ -86,3 +86,40 @@ Derived on 2026-12-28 from the current tree for `prompts/sales-prompts/02-report
 | `buildObservation` | `get_observation` | live |
 
 No zero-caller symbol was found in this slice. The named suspect seam (rhythm off by default) is handled by `createSession`; the remaining blockers are the calendar/harvest mismatch (F1) and the book-value cap (F2), not missing wiring.
+
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified in the current tree. The original
+audit evidence above is preserved verbatim; this section records the changes
+and fresh evidence.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS` (moved `supply_demand` from day 250 to day 300, inside the year-0 corn/soybean harvest window) | `probe-harvest-vs-report-calendar.ts` → `firstYearReachableReportSales: ["supply_demand@300:corn","supply_demand@300:soybean"]`; new test `F1 report calendar is harvest-aligned`; updated day-250 fixtures in `tests/unit/engine/market-rhythm.test.ts`, `enh-slice-07b.test.ts`, `enh-wave-d-market-notices-compliance.test.ts` |
+| F2 | High | Implemented and verified | `src/farmbench/engine/market-rhythm.ts#MarketRhythmState.appliedCropBps`; `src/farmbench/engine/markets.ts#reportLiftedCrop`; `src/farmbench/engine/markets.ts#spotQuoteForLot`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`sell_spot` passes `bookValueIsCostBasisOnly` when the crop's current-year report lift is positive) | `probe-report-day-fixed.ts` → seed 1 pre quote 460c capped, post-report quote 469c, `sell_spot` OK at 469c, gross 46,900c; new tests `F2 favorable report reaches cash` and `a quiet (rhythm-disabled) lot stays book-capped`; caller-price guard unchanged |
+| F3 | Medium | Implemented and verified | `src/farmbench/engine/market-rhythm.ts#reportStepBps` (direction alternates by published schedule index; magnitude stays the seeded draw inside `bandBps`) | `probe-report-calendar-365.ts` seed 1 steps now `+30, -34, +40, -96, +83`; new test `F3 report directions are balanced and bounded` across seeds 1–4 |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/markets.ts#SpotLotQuote` now publishes `marketQuoteCentsPerUnit` and `effectivePriceCentsPerUnit` beside the legacy `marketPriceCentsPerUnit`/`priceCentsPerUnit`; descriptions in `quotes.ts#get_spot_quote` and `markets-tool-sell-spot.ts#sell_spot` state both values and the book cap | New F2 test asserts `get_spot_quote` and `sell_spot` return the same `marketQuoteCentsPerUnit` and `effectivePriceCentsPerUnit` |
+| F5 | Low | Implemented and verified | `src/farmbench/engine/market-rhythm.ts#MarketRhythmStatus` / `marketRhythmStatus` add `asOf: {yearIndex, day, phase}` for enabled and disabled states (calendar and `get_input_market` inherit it) | New test `F5 calendar reports its own clock position`; `manage_markets action=calendar` output includes `asOf` |
+| F6 | Low | Implemented and verified | No engine change needed; regression test pins the live caller `src/farmbench/engine/finance-system.ts` → `advanceMarketRhythmNight` | New test `F6 finance Night caller advances the report` drives `end_phase` across the day-90 night and asserts `planting_intentions@0`, `appliedReportBps`, notice and the seeded price move against a rhythm-disabled counterfactual |
+| F7 | Low | Implemented and verified | `src/farmbench/tools/registry/market-rhythm.ts` (`manage_markets` description) and `src/farmbench/tools/registry/markets.ts` (`place_limit_order` description) document that a report lands after the same-day close and limit sweep and is visible next morning; `lat.md/events-markets.md` updated | New test `F7 report timing is documented` |
+| F8 | Info | Implemented and verified (documentation) | `lat.md/events-markets.md` states the seam is stamped at session creation, that no shipped benchmark/play path passes `disableMarketRhythm`, and that a raw run without a session keeps the seam absent | Source-verified; no runtime change needed |
+
+### Intentional behaviour changes
+
+- `MARKET_REPORTS`: `supply_demand` moved from day 250 to day 300, so one
+  year-0 report falls after corn/soybean harvest and a first-season farmer has
+  saleable grain to trade into it.
+- `reportStepBps`: direction now alternates with the published schedule index
+  (even reports lift, odd reports fall) while the magnitude stays the seeded
+  draw bounded by the report's band. Every seed/year has both directions; the
+  old "seed 1 is all bearish" property is gone.
+- The spot quote now treats the engine quote as the price authority above the
+  lot's harvested cost basis once a favorable report has lifted that crop in
+  the current year (matching the existing price-spike and ranked-elevator
+  paths). Before any report lift the `min(book, quote)` cap still applies, so
+  non-report sale paths keep their previous economics.
+- `marketRhythmStatus` now carries `asOf`; the seam carries `appliedCropBps`.
+
+### Blocked
+
+None. Every finding was implemented and verified locally.

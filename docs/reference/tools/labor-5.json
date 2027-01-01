@@ -1,5 +1,123 @@
 [
   {
+    "name": "complete_safety_inspection",
+    "description": "Complete a booked worker safety inspection by its schedule item id. Repeating a completion for the same crop year is a no-op, never a second notice or charge.",
+    "domain": "labor",
+    "action": "complete_safety_inspection",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "complete_safety_inspectionInput",
+      "description": "Complete a booked worker safety inspection by its schedule item id. Repeating a completion for the same crop year is a no-op, never a second notice or charge.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "evidenceComplete": {
+          "type": "boolean"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "item": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "item_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "notice_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "schedulePickup": {
+          "type": "boolean"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "complete_safety_inspectionOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "pay_payroll",
     "description": "Pay down the accrued wage bill before the 7-day deadline. Wages post to labor and the comp premium on covered hands posts to insurance as a distinct line; overdue bills compound a nightly fines penalty in finance (never from the reserve bond).",
     "domain": "labor",
@@ -13,7 +131,8 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
@@ -22,7 +141,8 @@
           "type": "number"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "appealDay": {
           "type": "number"
@@ -31,18 +151,20 @@
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -51,14 +173,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -75,7 +193,8 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -90,22 +209,26 @@
           "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "laborCents": {
           "type": "number"
@@ -114,30 +237,35 @@
           "type": "number"
         },
         "lineId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "pickup_day": {
           "type": "number"
@@ -146,32 +274,41 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "reportedDay": {
           "type": "number"
         },
+        "reserveBasis": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "reserve_basis": {
+          "type": "string",
+          "maxLength": 65536
         },
         "scheduledDay": {
           "type": "number"
@@ -183,7 +320,8 @@
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
@@ -195,27 +333,29 @@
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "windowDays": {
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -261,131 +401,147 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "claimId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "costCents": {
           "type": "number",
           "readOnly": true
         },
         "coverageLevel": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "covered": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "deficiency_flags": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "schedulePickup": {
           "type": "boolean"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "workersCompCovered": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "workers_comp": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -419,131 +575,243 @@
   },
   {
     "name": "train_worker",
-    "description": "Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.",
+    "description": "Train a hired worker ($125 cost, +0.1 skill, cap 2.0), or pass a named `certification` to sit its paid, seeded exam instead ($60 / 6,000c; a pass raises skill and grants the certificate, with bounded retries and a 7-day cooldown on failure). The exam path can also be taken through manage_workforce(action=certify). Competence is earned rather than assumed at hire.",
     "domain": "labor",
     "action": "train",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "train_workerInput",
-      "description": "Train a hired worker: $125 cost and +0.1 skill (cap 2.0). A named certification is not granted here; it requires a paid, seeded exam through manage_workforce(action=certify) with bounded retries. Competence is earned rather than assumed at hire.",
+      "description": "Train a hired worker ($125 cost, +0.1 skill, cap 2.0), or pass a named `certification` to sit its paid, seeded exam instead ($60 / 6,000c; a pass raises skill and grants the certificate, with bounded retries and a 7-day cooldown on failure). The exam path can also be taken through manage_workforce(action=certify). Competence is earned rather than assumed at hire.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "certificateOnFile": {
+          "type": "boolean"
+        },
+        "certificate_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "certification": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "channelCapLb": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "costCents": {
           "type": "number",
           "readOnly": true
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "horizonDays": {
+          "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
-        },
-        "licenceGranted": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "logged_actions": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "loss_day": {
+          "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operatorSkill": {
           "type": "number"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "predictedFloweringDay": {
+          "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
         },
         "skill": {
           "type": "number"
         },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "windowDays": {
+          "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -553,399 +821,6 @@
     },
     "outputSchema": {
       "title": "train_workerOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_workforce",
-    "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation, book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, read a worker status, or pay for a seeded certification exam.",
-    "domain": "labor",
-    "action": "manage_workforce",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_workforceInput",
-      "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation, book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, read a worker status, or pay for a seeded certification exam.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "assignees": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bookCents": {
-          "type": "number"
-        },
-        "cert": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "certification": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "chore": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "dairyStatus": {
-          "type": "string"
-        },
-        "dairy_status": {
-          "type": "string"
-        },
-        "depth_mm": {
-          "type": "number"
-        },
-        "duty": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "duty_id": {
-          "type": "string"
-        },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "intervalDays": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "limit_cents": {
-          "type": "number"
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator": {
-          "type": "string"
-        },
-        "operatorSkill": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "specialty": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "spray_now_override": {
-          "type": "boolean"
-        },
-        "task": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "manage_workforceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "assign_report",
-    "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
-    "domain": "labor",
-    "action": "assign_report",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "assign_reportInput",
-      "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "manager_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "assign_reportOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "verify_task",
-    "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
-    "domain": "labor",
-    "action": "verify_task",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "verify_taskInput",
-      "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "outcome": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "reviewer_id": {
-          "type": "string"
-        },
-        "task": {
-          "type": "string"
-        },
-        "task_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "verify_taskOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_org_chart",
-    "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
-    "domain": "labor",
-    "action": "get_org_chart",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_org_chartInput",
-      "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_org_chartOutput",
       "type": "object",
       "properties": {
         "ok": {

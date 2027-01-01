@@ -2,32 +2,45 @@
 
 Static, source-first audit of the `till` custom-hire service ("Custom tillage") for
 `prompts/plan-prompt/contractors-07-custom-tillage.md`. Re-derived from the current
-`src/farmbench` tree and `lat.md` on 2026-12-28.
+`src/farmbench` tree and `lat.md` on 2026-12-28; implementation status appended
+2026-12-31.
 
 ## Overall verdict
 
-**Partially functional**
+**Implemented and verified**
 
-The service is exposed once, reachable, booked through a state-derived quote, and
-it completes a real `till` field operation through
+All seven findings from the 2026-12-28 audit are fixed in the current tree and
+covered by targeted regressions. The published contractor quote now equals the
+charged rate on every read surface (F-01); contractor `till` stamps the
+prepared-seedbed seam through `applyFieldOperationCompletion` (F-02) and obeys
+the outdoor work-window gate (F-03); booked crew-days remain drawn down after
+settlement (F-04); the trafficability gate is tile-aware (F-05); `get_shared_market`
+uses the same own-booking authority as the contractor tools (F-06); and the
+nine-week booking horizon matches the prompt and the eight-week quote surface
+(F-07). The mandatory checks are recorded in
+[verification.md](verification.md) and the per-finding implementation notes are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+### Audit-time findings (2026-12-28, pre-fix)
+
+The original audit classified the service as partially functional: it was
+exposed once, reachable, booked through a state-derived quote, and it completed a
+real `till` field operation through
 `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (residue,
 compaction, organic matter, weed seedbank, phosphorus stratification, failed-stand
 clearing and lime incorporation) with one `contractor_expense` posting and a
-persisted ±standing delta. However, the current source has material gaps in the
-round-trip contract: the published quote differs from the charged rate whenever
-contractor standing is not 50 or the farm already holds crew-days in that week
-(F-01); a contractor till never stamps the prepared-seedbed seam (F-02); the
-outdoor work-window gate is bypassed for till (F-03); booked crew-days return to
-the weekly pool on settlement (F-04); the trafficability gate disagrees with the
-published tile-aware field flag (F-05); and `get_shared_market` computes own
-bookings differently from the contractor tools (F-06).
+persisted ±standing delta. The material gaps then recorded were: published quote
+vs charged rate (F-01), missing prepared-seedbed seam (F-02), bypassed outdoor
+work-window gate (F-03), booked crew-days returning to the weekly pool (F-04),
+raw-soil trafficability disagreement (F-05), `get_shared_market` own-booking
+mismatch (F-06), and the eight-week/nine-week horizon mismatch (F-07).
 
-- **Technical support:** source-verified end-to-end loop present, with the defects
-  above. No runtime probe was performed, so dispatcher success is not claimed.
-- **Economic result:** not established. Source arithmetic gives the 2500–6250¢/acre
-  band and shows the missing seedbed establishment credit (F-02), but no fixed-seed
-  365-day season was re-probed. Generic reference profitability is not evidence for
-  this entity.
+- **Technical support:** source-verified end-to-end loop present; all seven gaps
+  now implemented and verified by targeted tests.
+- **Economic result:** not established. A fixed-seed 365-day season was not
+  re-probed; source arithmetic gives the 2500–6250¢/acre band with the seedbed
+  establishment credit now reachable from a contractor till. Generic reference
+  profitability is not evidence for this entity.
 
 ## Evidence context
 
@@ -38,7 +51,7 @@ bookings differently from the contractor tools (F-06).
 | Difficulty | `standard` |
 | Opening scenario | `src/farmbench/engine/scenario.ts#buildStartingState` with the loaded catalog bundle |
 | Horizon | 365 days / 1460 ticks |
-| Runtime status | **Not re-probed.** No public-dispatcher probe was executed (no operator authorization). |
+| Runtime status | **Audit-time:** not re-probed. **Post-fix (2026-12-31):** targeted `bun test` regressions pass (CT-01…CT-23 and `tests/contractor-quote.test.ts`); see [verification.md](verification.md). |
 
 Evidence classes used: `source-verified` (all stage claims), `committed-artifact`
 (not used for current status), `runtime-probed` (none), `historical` (prior report
@@ -46,35 +59,36 @@ placeholders only; not relied on).
 
 ## Findings
 
-| ID | Severity | Title |
-|---|---|---|
-| F-01 | High | Published contractor quote diverges from the rate actually charged |
-| F-02 | Medium | Contractor `till` never stamps the prepared-seedbed seam |
-| F-03 | Medium | Contractor `till` bypasses the outdoor work-window gate |
-| F-04 | Medium | Booked crew-days return to the weekly pool on settlement |
-| F-05 | Medium | Contract till trafficability uses raw soil, disagreeing with tile-aware field state |
-| F-06 | Medium | `get_shared_market` own-booking capacity differs from the contractor tools |
-| F-07 | Low | Prompt says 9-week scan via `nextWeekWithCapacity`; code/tests implement an 8-week horizon |
+| ID | Severity | Title | Status |
+|---|---|---|---|
+| F-01 | High | Published contractor quote diverges from the rate actually charged | Implemented and verified |
+| F-02 | Medium | Contractor `till` never stamps the prepared-seedbed seam | Implemented and verified |
+| F-03 | Medium | Contractor `till` bypasses the outdoor work-window gate | Implemented and verified |
+| F-04 | Medium | Booked crew-days return to the weekly pool on settlement | Implemented and verified |
+| F-05 | Medium | Contract till trafficability uses raw soil, disagreeing with tile-aware field state | Implemented and verified |
+| F-06 | Medium | `get_shared_market` own-booking capacity differs from the contractor tools | Implemented and verified |
+| F-07 | Low | Prompt says 9-week scan via `nextWeekWithCapacity`; code/tests implement an 8-week horizon | Implemented and verified |
 
 Full detail, root causes, exact fixes and positive/negative regression scenarios are
-in [findings-and-fixes.md](findings-and-fixes.md).
+in [findings-and-fixes.md](findings-and-fixes.md). Post-fix implementation notes
+are appended as [Implementation status](findings-and-fixes.md#implementation-status-2026-12-31).
 
 ## Stage verdicts
 
 | # | Stage | Verdict |
 |---|---|---|
-| 01 | Identity, service ID and discovery | Fully functional (source-verified) |
-| 02 | Effect versus record | Partially functional (seedbed seam missing) |
-| 03 | Seasonal capacity windows | Partially functional (quote/charge and trafficability parity) |
-| 04 | Booking, lead time and capacity | Partially functional (capacity release on settlement) |
-| 05 | Pricing, rate curve and reputation | Partially functional (quote/charge divergence) |
-| 06 | Quality of service and enabling-tool gates | Partially functional (work-window bypass) |
+| 01 | Identity, service ID and discovery | Fully functional (implemented and verified) |
+| 02 | Effect versus record | Fully functional (seedbed seam implemented and verified) |
+| 03 | Seasonal capacity windows | Fully functional (quote/charge and trafficability parity verified) |
+| 04 | Booking, lead time and capacity | Fully functional (capacity retention on settlement verified) |
+| 05 | Pricing, rate curve and reputation | Fully functional (quote/charge parity verified) |
+| 06 | Quality of service and enabling-tool gates | Fully functional (outdoor work-window gate verified) |
 | 07 | Cancellation, penalties and failure modes | Fully functional (source-verified) |
-| 08 | Fields, herds, machines and staff | Partially functional (trafficability parity) |
+| 08 | Fields, herds, machines and staff | Fully functional (tile-aware trafficability verified) |
 | 09 | Settlement, ledger and NAV | Fully functional (source-verified) |
-| 10 | Standing and reputation consequences | Partially functional (published rate parity) |
-| 11 | Observation and next enabling tool | Partially functional (shared-market parity) |
-| 12 | Profit, invariants and repeatability | Not verifiable economically; technical loop source-verified |
+| 10 | Standing and reputation consequences | Fully functional (published rate parity verified) |
+| 11 | Observation and next enabling tool | Fully functional (shared-market parity verified) |
+| 12 | Profit, invariants and repeatability | Technical loop verified; economic profitability not established |
 
 ## Report contents
 

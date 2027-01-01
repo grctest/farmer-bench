@@ -68,3 +68,7 @@ Break-even is `cost ÷ (100000 × 0.18 × efficacy)` because every species' `min
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: discovery works; two defects weaken the payback decision.
+
+## Implementation update (2026-12-31)
+
+VP-62-2 and VP-62-3 are implemented and verified. Recommendations are computed only from a fresh noisy sighting (`freshWildlifeObservation`), never from `wildlifePressure`; the payback threshold now prices the field's planted crop catalog value (`cropValueCentsPerAcre` via `pestCropValueCentsPerAcre`) and the responses disclose `cropValueBasis` (`catalog` or `provisional_flat_proxy`). Regression: `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts -t "VP-62-2"` and `-t "VP-62-3"` pass.

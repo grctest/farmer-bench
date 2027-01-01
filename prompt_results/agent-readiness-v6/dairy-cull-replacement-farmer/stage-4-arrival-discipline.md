@@ -1,5 +1,7 @@
 # Stage 4 — Arrival discipline
 
+> **Post-remediation status (2026-12-31):** DC-05 and DC-08 are implemented and verified — top-up purchases record `animalIds` and the arrival standstill is per-animal, while scoped deadstock rejections name `husbandry_task action:dispose`. The audit below is retained as the pre-remediation snapshot.
+
 Trace purchase movements, the six-day arrival standstill, quarantine,
 withdrawal and movement-certificate prerequisites before resale or processing.
 

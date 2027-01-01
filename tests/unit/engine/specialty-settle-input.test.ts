@@ -3,12 +3,14 @@ import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
-import { plantingBlocked } from '../../../src/farmbench/engine/specialty-contracts.ts';
+import {
+  plantingBlocked,
+  SPECIALTY_PROGRAMME_TERMS,
+} from '../../../src/farmbench/engine/specialty-contracts.ts';
 import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
-import { SPECIALTY_CONTRACT_DOC_ROWS } from '../../../src/farmbench/tools/registry/observe.ts';
 
 /** Evening-phase session for M/A/E tools, on a clock-consistent tick. */
 function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
@@ -131,7 +133,11 @@ async function identitySession(options: {
           unit: 'bag',
           valueCents: 10_000,
           seedLot: { lotKey: 'SEED-SPEC-1', purity: 0.99 },
-          specialtyIdentity: { approvedSkuId: options.seedProductId },
+          specialtyIdentity: {
+            approvedSkuId: options.seedProductId,
+            refugeAcres: 25,
+            refugeTotalAcres: 100,
+          },
         },
         ...base.run.state.inventory.map((lot) => {
           if (lot.id !== 'LOT-SPEC') return lot;
@@ -164,11 +170,24 @@ async function identitySession(options: {
 // @lat: [[unit-engine#Engine unit tests#specialty settlement wiring]]
 describe('specialty settlement wiring', () => {
   test('posts a cash/crop_sales ledger memo on settle', async () => {
-    const session = eveningSession(await createRun({ seed: 'specialty-memo' }));
-    stageLot(session);
+    const session = await identitySession({
+      seed: 'specialty-memo',
+      programmeId: 'ip_corn',
+      lotProductId: 'corn',
+      seedProductId: 'seed-corn',
+      documents: [
+        'approved_seed_sku',
+        'isolation_record',
+        'cleanout_log',
+        'off_type_sample',
+        'refuge_record',
+      ],
+      contractId: 'SPEC-MEMO',
+    });
     const cashBefore = session.run.state.finance.cashCents;
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'LOT-SPEC',
+      contractId: 'SPEC-MEMO',
       quantity: 100,
       priceCentsPerUnit: 500,
     });
@@ -194,10 +213,23 @@ describe('specialty settlement wiring', () => {
   });
 
   test('consumes one processor delivery slot when buyer and slot are given', async () => {
-    const session = eveningSession(await createRun({ seed: 'specialty-slot' }));
-    stageLot(session);
+    const session = await identitySession({
+      seed: 'specialty-slot',
+      programmeId: 'ip_corn',
+      lotProductId: 'corn',
+      seedProductId: 'seed-corn',
+      documents: [
+        'approved_seed_sku',
+        'isolation_record',
+        'cleanout_log',
+        'off_type_sample',
+        'refuge_record',
+      ],
+      contractId: 'SPEC-SLOT',
+    });
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'LOT-SPEC',
+      contractId: 'SPEC-SLOT',
       quantity: 100,
       priceCentsPerUnit: 500,
       buyer: 'specialty_processor',
@@ -216,9 +248,20 @@ describe('specialty settlement wiring', () => {
   });
 
   test('reserved specialty slots create a delivery-window booking consumed at settlement', async () => {
-    const session = eveningSession(
-      await createRun({ seed: 'specialty-window' }),
-    );
+    const session = await identitySession({
+      seed: 'specialty-window',
+      programmeId: 'ip_corn',
+      lotProductId: 'corn',
+      seedProductId: 'seed-corn',
+      documents: [
+        'approved_seed_sku',
+        'isolation_record',
+        'cleanout_log',
+        'off_type_sample',
+        'refuge_record',
+      ],
+      contractId: 'SPEC-WINDOW',
+    });
     const reserved = await invokeTool(session, 'settle_specialty_contract', {
       reserveSlot: true,
       buyer: 'specialty_processor',
@@ -234,9 +277,9 @@ describe('specialty settlement wiring', () => {
     expect(booking?.dueDay).toBe(40);
     expect(booking?.quantity).toBe(100);
 
-    stageLot(session);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'LOT-SPEC',
+      contractId: 'SPEC-WINDOW',
       quantity: 100,
       buyer: 'specialty_processor',
       deliverySlot: 'morning',
@@ -292,6 +335,7 @@ describe('specialty settlement wiring', () => {
         'isolation_record',
         'cleanout_log',
         'off_type_sample',
+        'refuge_record',
       ],
       contractId,
     });
@@ -386,14 +430,22 @@ describe('specialty settlement wiring', () => {
     const session = eveningSession(await createRun({ seed: 'specialty-docs' }));
     const offers = await invokeTool(session, 'get_market_offers', {});
     expect(offers.code).toBe('OK');
+    const expectedRows = SPECIALTY_PROGRAMME_TERMS.flatMap((terms) =>
+      terms.documents.map((document) => ({
+        crop: terms.programmeId,
+        document,
+        required: true,
+      })),
+    );
     expect(
       (offers.data as Record<string, unknown>)['specialtyContractDocs'],
-    ).toEqual(SPECIALTY_CONTRACT_DOC_ROWS);
-    expect(SPECIALTY_CONTRACT_DOC_ROWS.length).toBeGreaterThan(0);
+    ).toEqual(expectedRows);
+    expect(expectedRows.length).toBeGreaterThan(0);
+    expect(expectedRows.some((row) => row.crop === 'florist_recurring')).toBe(
+      true,
+    );
     expect(
-      SPECIALTY_CONTRACT_DOC_ROWS.every(
-        (row) => row.required && row.document.length > 0,
-      ),
+      expectedRows.every((row) => row.required && row.document.length > 0),
     ).toBe(true);
   });
 });
@@ -493,7 +545,7 @@ describe('input COD and ETA revision', () => {
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
-expectTypeOf(SPECIALTY_CONTRACT_DOC_ROWS).not.toBeAny();
+expectTypeOf(SPECIALTY_PROGRAMME_TERMS).not.toBeAny();
 expectTypeOf(createRun).not.toBeAny();
 expectTypeOf(createSession).not.toBeAny();
 expectTypeOf(invokeTool).not.toBeAny();

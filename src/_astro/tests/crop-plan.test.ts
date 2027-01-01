@@ -17,6 +17,7 @@ describe('fieldStress', () => {
   test('flags cold soil, low water, blocked traffic and compaction', () => {
     const chips = fieldStress({
       soilTemperatureC: 8,
+      minSoilTempC: 12,
       soilWaterMm: 5,
       wiltingPointMm: 10,
       fieldCapacityMm: 30,
@@ -28,6 +29,7 @@ describe('fieldStress', () => {
     });
     const byLabel = new Map(chips.map((chip) => [chip.label, chip]));
     expect(byLabel.get('Soil temp')?.tone).toBe('warning');
+    expect(byLabel.get('Soil temp')?.value).toContain('gate 12 °C');
     expect(byLabel.get('Soil water')?.value).toContain('low');
     expect(byLabel.get('Soil water')?.tone).toBe('warning');
     expect(byLabel.get('Season GDD')?.value).toBe('42%');
@@ -79,14 +81,17 @@ describe('fieldStress', () => {
     expect(chip?.value).toBe('12.5 mm 24h · 20 mm 48h');
   });
 
-  test('shows crust loss as a warning and escalates above 20%', () => {
+  test('shows crust loss and uses the engine replant verdict for tone', () => {
     expect(fieldStress({ crustLossPct: 0 })).toEqual([]);
     expect(fieldStress({ crustLossPct: 12.5 })).toEqual([
-      { label: 'Crust loss', value: '12.5% stand', tone: 'warning' },
+      { label: 'Crust loss', value: '12.5% stand', tone: 'info' },
     ]);
-    const [danger] = fieldStress({ crustLossPct: 25 });
+    const [danger] = fieldStress({
+      crustLossPct: 25,
+      replantRecommended: true,
+    });
     expect(danger?.label).toBe('Crust loss');
-    expect(danger?.value).toBe('25% stand');
+    expect(danger?.value).toBe('25% stand · replant recommended');
     expect(danger?.tone).toBe('danger');
   });
 

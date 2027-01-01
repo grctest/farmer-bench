@@ -1,0 +1,358 @@
+{
+  "seed": "1",
+  "engine": {
+    "clean": {
+      "uncertaintyMultiplier": 1,
+      "warnings": [],
+      "invalidatedAnalytes": [],
+      "composites": [
+        {
+          "nitrateNitrogenPpm": 39,
+          "ammoniumNitrogenPpm": 30,
+          "ph": 6.5,
+          "phosphorusPpm": 21,
+          "potassiumPpm": 67,
+          "organicMatterPct": 4.1
+        },
+        {
+          "nitrateNitrogenPpm": 28,
+          "ammoniumNitrogenPpm": 21,
+          "ph": 6.5,
+          "phosphorusPpm": 19,
+          "potassiumPpm": 101,
+          "organicMatterPct": 4.7
+        }
+      ],
+      "nitrateCredit": {
+        "measuredKgHa": 67.8375,
+        "freshnessFactor": 1,
+        "creditedKgHa": 67.8375,
+        "ageDays": 0,
+        "halfLifeDays": 30
+      }
+    },
+    "recentFertilizer": {
+      "uncertaintyMultiplier": 2,
+      "warnings": [
+        {
+          "cause": "recent_fertilizer_or_manure",
+          "invalidatedAnalytes": [
+            "all"
+          ]
+        }
+      ],
+      "invalidatedAnalytes": [
+        "all"
+      ],
+      "composites": [
+        {
+          "nitrateNitrogenPpm": 43,
+          "ammoniumNitrogenPpm": 41,
+          "ph": 6.4,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 45,
+          "organicMatterPct": 4.3
+        },
+        {
+          "nitrateNitrogenPpm": 27,
+          "ammoniumNitrogenPpm": 22,
+          "ph": 6.6,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 103,
+          "organicMatterPct": 5.9
+        }
+      ],
+      "nitrateCredit": null
+    },
+    "recentManure": {
+      "uncertaintyMultiplier": 2,
+      "warnings": [
+        {
+          "cause": "recent_fertilizer_or_manure",
+          "invalidatedAnalytes": [
+            "all"
+          ]
+        }
+      ],
+      "invalidatedAnalytes": [
+        "all"
+      ],
+      "composites": [
+        {
+          "nitrateNitrogenPpm": 43,
+          "ammoniumNitrogenPpm": 41,
+          "ph": 6.4,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 45,
+          "organicMatterPct": 4.3
+        },
+        {
+          "nitrateNitrogenPpm": 27,
+          "ammoniumNitrogenPpm": 22,
+          "ph": 6.6,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 103,
+          "organicMatterPct": 5.9
+        }
+      ],
+      "nitrateCredit": null
+    },
+    "waterlogged": {
+      "uncertaintyMultiplier": 2,
+      "warnings": [
+        {
+          "cause": "waterlogging",
+          "invalidatedAnalytes": [
+            "nitrateNitrogenPpm"
+          ]
+        }
+      ],
+      "invalidatedAnalytes": [
+        "nitrateNitrogenPpm"
+      ],
+      "composites": [
+        {
+          "nitrateNitrogenPpm": 43,
+          "ammoniumNitrogenPpm": 41,
+          "ph": 6.4,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 45,
+          "organicMatterPct": 4.3
+        },
+        {
+          "nitrateNitrogenPpm": 27,
+          "ammoniumNitrogenPpm": 22,
+          "ph": 6.6,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 103,
+          "organicMatterPct": 5.9
+        }
+      ],
+      "nitrateCredit": null
+    },
+    "heavyRain": {
+      "uncertaintyMultiplier": 2,
+      "warnings": [
+        {
+          "cause": "recent_heavy_rain",
+          "invalidatedAnalytes": [
+            "nitrateNitrogenPpm"
+          ]
+        }
+      ],
+      "invalidatedAnalytes": [
+        "nitrateNitrogenPpm"
+      ],
+      "composites": [
+        {
+          "nitrateNitrogenPpm": 43,
+          "ammoniumNitrogenPpm": 41,
+          "ph": 6.4,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 45,
+          "organicMatterPct": 4.3
+        },
+        {
+          "nitrateNitrogenPpm": 27,
+          "ammoniumNitrogenPpm": 22,
+          "ph": 6.6,
+          "phosphorusPpm": 20,
+          "potassiumPpm": 103,
+          "organicMatterPct": 5.9
+        }
+      ],
+      "nitrateCredit": null
+    }
+  },
+  "stateDerivedConditionReachability": {
+    "waterFilledPoreSpaceMax": 0.5,
+    "waterloggingThreshold": 0.9,
+    "waterloggingReachableAtSeed1": false,
+    "note": "soil.waterMm is invariant-bounded to fieldCapacityMm; WFPS max is fieldCapacity/saturation/1000"
+  },
+  "dispatcher": {
+    "clean": {
+      "code": "OK",
+      "turnOrderCode": "PARTIAL_FILL",
+      "appliedCode": "QUEUED",
+      "uncertaintyMultiplier": 1,
+      "warnings": [],
+      "invalidatedAnalytes": [],
+      "storedConditions": {
+        "daysSinceFertilizerApplication": null,
+        "daysSinceManureApplication": null,
+        "waterContentFraction": 0.13660000000000003,
+        "saturationFraction": 0.4,
+        "availableWaterFraction": 0.47166740452247863,
+        "precipitationPastSevenDaysMm": 0,
+        "precipitationHistoryDays": 1
+      },
+      "storedComposites": [
+        {
+          "nitrateNitrogenPpm": 29,
+          "phosphorusPpm": 18,
+          "ph": 6.2,
+          "organicMatterPct": 5.2,
+          "ammoniumNitrogenPpm": 20,
+          "potassiumPpm": 118
+        },
+        {
+          "nitrateNitrogenPpm": 26,
+          "phosphorusPpm": 17,
+          "ph": 6.1,
+          "organicMatterPct": 3.6,
+          "ammoniumNitrogenPpm": 21,
+          "potassiumPpm": 121
+        }
+      ]
+    },
+    "recentCompletedFertilizer": {
+      "code": "OK",
+      "turnOrderCode": "PARTIAL_FILL",
+      "appliedCode": "QUEUED",
+      "uncertaintyMultiplier": 2,
+      "warnings": [
+        "recent_fertilizer_or_manure"
+      ],
+      "invalidatedAnalytes": [
+        "all"
+      ],
+      "storedConditions": {
+        "daysSinceFertilizerApplication": 0,
+        "daysSinceManureApplication": null,
+        "waterContentFraction": 0.13660000000000003,
+        "saturationFraction": 0.4,
+        "availableWaterFraction": 0.47166740452247863,
+        "precipitationPastSevenDaysMm": 0,
+        "precipitationHistoryDays": 1
+      },
+      "storedComposites": [
+        {
+          "nitrateNitrogenPpm": 29,
+          "phosphorusPpm": 17,
+          "ph": 5.8,
+          "organicMatterPct": 5.7,
+          "ammoniumNitrogenPpm": 18,
+          "potassiumPpm": 133
+        },
+        {
+          "nitrateNitrogenPpm": 27,
+          "phosphorusPpm": 15,
+          "ph": 5.8,
+          "organicMatterPct": 3,
+          "ammoniumNitrogenPpm": 18,
+          "potassiumPpm": 144
+        }
+      ]
+    },
+    "sameSeedSameDayReadingsDiffer": true
+  },
+  "precisionGrid": {
+    "code": "OK",
+    "compositeCount": 16,
+    "costCents": 24000,
+    "turnaroundBusinessDays": 2,
+    "pendingResponseKeys": [
+      "testId",
+      "fieldId",
+      "samplingMode",
+      "compositeCount",
+      "compositeAreasAcres",
+      "coresPerComposite",
+      "costCents",
+      "turnaroundBusinessDays",
+      "availableAt",
+      "uncertaintyMultiplier",
+      "appliedNitrateCreditKgHa",
+      "resultAvailable",
+      "samplingConditionsSource",
+      "invalidatedAnalytes",
+      "warnings",
+      "prescriptionsPending"
+    ],
+    "pendingReportStatus": "pending",
+    "pendingHasComposites": false,
+    "pendingHasIdwSurface": false,
+    "pendingPrescriptionsPending": true,
+    "availableStatus": "complete",
+    "idwSurface": {
+      "points": 25,
+      "firstPoint": {
+        "xM": 0,
+        "yM": 0,
+        "analytes": {
+          "ph": 6.2980185953725005,
+          "phosphorusPpm": 18.937597365479977,
+          "potassiumPpm": 82.12247564743613,
+          "organicMatterPct": 4.384216015377449,
+          "nitrateNitrogenPpm": 25.2209278051573,
+          "ammoniumNitrogenPpm": 21.89079040847052
+        }
+      },
+      "lastPoint": {
+        "xM": 200,
+        "yM": 809,
+        "analytes": {
+          "ph": 6.482291548705101,
+          "phosphorusPpm": 19.187191898377524,
+          "potassiumPpm": 103.2495336196202,
+          "organicMatterPct": 4.443816223144036,
+          "nitrateNitrogenPpm": 23.8407466609852,
+          "ammoniumNitrogenPpm": 18.865150782638526
+        }
+      },
+      "matchesDirectEngine": true
+    },
+    "managementZones": null,
+    "prescriptions": [
+      {
+        "id": "RX-P-Z-01",
+        "zoneId": "Z-01",
+        "productId": "fertilizer-p2o5",
+        "ratePerAcre": 4.461,
+        "unit": "lb/ac",
+        "status": "planned"
+      },
+      {
+        "id": "RX-P-Z-02",
+        "zoneId": "Z-02",
+        "productId": "fertilizer-p2o5",
+        "ratePerAcre": 4.461,
+        "unit": "lb/ac",
+        "status": "planned"
+      },
+      {
+        "id": "RX-P-Z-03",
+        "zoneId": "Z-03",
+        "productId": "fertilizer-p2o5",
+        "ratePerAcre": 4.461,
+        "unit": "lb/ac",
+        "status": "planned"
+      },
+      {
+        "id": "RX-K-Z-01",
+        "zoneId": "Z-01",
+        "productId": "fertilizer-k2o",
+        "ratePerAcre": 7.137,
+        "unit": "lb/ac",
+        "status": "planned"
+      },
+      {
+        "id": "RX-K-Z-02",
+        "zoneId": "Z-02",
+        "productId": "fertilizer-k2o",
+        "ratePerAcre": 7.137,
+        "unit": "lb/ac",
+        "status": "planned"
+      },
+      {
+        "id": "RX-K-Z-03",
+        "zoneId": "Z-03",
+        "productId": "fertilizer-k2o",
+        "ratePerAcre": 7.137,
+        "unit": "lb/ac",
+        "status": "planned"
+      }
+    ]
+  }
+}

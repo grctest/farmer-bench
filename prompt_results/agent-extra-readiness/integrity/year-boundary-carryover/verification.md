@@ -78,3 +78,39 @@ No other state was modified; all transitions otherwise ran through public tools 
 - The option lifecycle fixture was injected directly (no public far-dated option tool in the probe); it was then processed through the real Night composer.
 - The probe's run was seed `1`; no profitability claim is made (consistent with the seed-1 reference outcome).
 
+## Post-implementation verification (2026-12-31)
+
+Commands run against the fixed tree (targeted only; no full suite / golden regeneration):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/paused-order-carryover.test.ts` | 15 pass / 0 fail (87 expect calls). New: boundary TTL (7/21 days), legacy `pausedYearIndex` fallback, session-load normalisation, option expiry at year 1 day 5. |
+| `bun test tests/unit/engine/queue-discipline.test.ts` | 13 pass / 0 fail (48 expect calls). Updated overdue cancel boundary; new cross-year bump-cap + TTL/overdue cancel test. |
+| `bun test tests/unit/engine/finance-night-subsystems.test.ts` | 3 pass / 0 fail (16 expect calls). New 30-day wear cadence across the boundary test. |
+| `bun test tests/unit/engine/work-windows.test.ts -t "pause_work_order"` | 2 pass / 0 fail. Covers derived weather pause and explicit `paused_kind`. (The full file has one unrelated pre-existing failure: `plant_field and fertilise_field refuse a closed outdoor window` expects `SMOKE_RESTRICTED` and receives `PRECONDITION_FAILED` at `fertilise_field`; no touched code path is involved.) |
+| `bunx biome check <11 touched files>` | 0 errors; 6 pre-existing `noShadow` warnings only. |
+| `bun run lat check` | 266 pre-existing global errors; the edited `lat.md` lines add no new errors (only pre-existing broken links at `lat.md/scheduler.md:53`). |
+| `bun prompt_results/agent-extra-readiness/integrity/year-boundary-carryover/probes/probe-year-boundary.postfix.ts` | Pass; output in `probes/probe-year-boundary.postfix.out`. |
+
+### Post-fix probe observations (`seed 1`)
+
+| Check | Observed |
+|---|---|
+| Explicit pause kind | `pause_work_order { reason: 'weather', paused_kind: 'operator' }` → `paused_operator` |
+| Paused TTL across boundary | `pausedDays 7` at year 1 day 2; machine released (`stale: true`, `machineId: null`); cancelled at year 1 day 16 with "WO-001 auto-cancelled after 21 paused days" |
+| Overdue bump cap across boundary | `priority 7`, `overdueBumps 7`, `overdueDays 9` at year 1 day 2; still capped at 7 at year 1 day 16 |
+| Overdue auto-cancel horizon | cancelled with "WO-002 overdue 21 days; auto-cancelled" (previously 22) |
+| Calendar-keyed option lifecycle | `OPT-PROBE-1` settles on the year 1 day 5 Night (`OPTION_AUTO_SETTLED`) |
+| Legacy fallback | `pausedDays({pausedDay: 360, pausedYearIndex: null}, 2, 1)` = `7` (previously `0`) |
+
+The original `.seed1.ts` / `.seed1.out` evidence was left untouched; the post-fix probe is an added file.
+
+### Implementation summary by finding
+
+- F1: `lat.md/season-workflows.md` documents the 365-day terminal boundary; cross-boundary mechanics verified by tests.
+- F2: `pausedDays` defaults missing `pausedYearIndex` to year 0 when a current year is supplied; `normaliseLegacyWorkOrderYears` stamps legacy `pausedYearIndex`/`dueYearIndex` on `restoreRun` and `createSession`.
+- F3: `pause_work_order` derives the pause kind from the reason and accepts an explicit validated `paused_kind` via `isPausedKind`.
+- F4: `overdueCancelDue` uses `>= OVERDUE_AUTO_CANCEL_DAYS`, matching `isPastAutoCancelThreshold` and the docs.
+- F5: `structuresWearNight` keys its 30-day cadence on the ordinal absolute run day.
+- F6: cross-year regression tests added across `paused-order-carryover.test.ts`, `queue-discipline.test.ts` and `finance-night-subsystems.test.ts`.
+

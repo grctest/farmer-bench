@@ -308,3 +308,112 @@ orders.
 - **`manage_water_ops` action enum, alias expansion and required alternatives** are aligned with
   the handler and with `fallbackArgKeysFor` (target/forecast aliases appear via the audited
   honoured surface and the hand-written schema).
+
+---
+
+## Implementation status (2026-12-31)
+
+All eleven findings are implemented against the current `src/` tree and covered by the new
+regression suite `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts`
+(15 tests, 53 assertions, all green). Behaviour changes are intentional and are called out per
+finding below.
+
+### IRR-01 — Critical — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/engine/crop-zone-commit.ts` (`ZONE_DE_OPS`,
+  `applyZoneDECommit` `irrigate_run` case now a defensive no-op).
+- **Effect:** zoned `irrigate_run` orders fall through to the existing single
+  `applyCropWorkOrderCompletion` → `applyIrrigateCompletion` completion hook; water rights,
+  well capacity, energy, `IRR-` events and `field.soil.waterMm` are booked once per order.
+- **Evidence:** `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts`
+  (`IRR-01 …`) runs a real zoned `irrigate_field` through 3 phases and asserts `usedMl`,
+  `IRR-` event volume, `vriSettlement` and `get_water_status.pumpedTodayMm > 0`.
+- **Intentional change:** irrigation is no longer settled per zone.
+
+### IRR-02 — High — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`
+  (`deliveryFactor = uniformityFactor × setback.efficacyFactor`, added `zoneDeliveryScale`,
+  clamped field and per-zone `effectiveMm` to the metered `appliedMm`).
+- **Effect:** stage weight is now advisory only (`irrigationWindowAdvice` /
+  `IRRIGATION_STAGE_WEIGHTS`) and VRI multipliers redistribute the pumped depth without
+  minting water; energy, rights and soil water share one metered basis.
+- **Evidence:** `IRR-02 …` tests (flowering corn + 1.5 VRI on all zones; seedling stage).
+- **Intentional change:** the same ordered mm now adds the same soil water regardless of stage;
+  peak-window value remains published as advice.
+
+### IRR-03 — High — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `tests/unit/engine/precision-p2-fixes.test.ts` (expects `50`/`150`
+  and the conservation invariant `Σ(appliedMm × acres) === orderedAppliedMm × totalAcres`);
+  `tests/unit/engine/irrigation-winter-frost.test.ts` (stage weight is advisory, soil gain equal).
+- **Evidence:** `precision-p2-fixes.test.ts` VRI test passes; `irrigation-winter-frost.test.ts`
+  passes 8/8.
+
+### IRR-04 — Medium — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/engine/water-operations.ts#waterOpsAlerts`
+  (pre-freeze forecast alert with `enablingTool: 'manage_water_ops action:frost'`);
+  `src/farmbench/tools/registry/water-operations.ts` frost handler (seeded forecast is the only
+  authority; differing caller `forecastMinC` echoed in `ignoredArgs`).
+- **Evidence:** `IRR-04 …` tests (cold seeded forecast alert; warm seeded day refuses
+  `forecastMinC: -50` with `NO_FORECAST_FROST` and reports `ignoredArgs`).
+
+### IRR-05 — Medium — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/engine/water-rights.ts` (new
+  `WELL_WEAR_PCT_PER_ML`, well condition wear in `applyIrrigateCompletion`);
+  `src/farmbench/tools/registry/water.ts#test_well` (refuses condition 100 with
+  `ALREADY_CONTAINED` and no debit).
+- **Evidence:** `IRR-05 …` tests (pumping lowers condition and `wellCapacityMm`, `test_well`
+  +5 for 25,000 c; fresh well refused uncharged). Updated
+  `tests/unit/engine/dryland-water-limited-stress.test.ts` to the new contract (3/3 pass).
+- **Intentional change:** `test_well` no longer charges a no-op fee on a full-condition well.
+
+### IRR-06 — Medium — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/field-work.ts` (`inspect_pivot`
+  now advisory-only and echoes mismatched caller readings); `src/farmbench/engine/water-rights.ts`
+  (new `PIVOT_UNIFORMITY_WEAR_PER_PASS` / `PIVOT_UNIFORMITY_FLOOR_PCT`, wear in
+  `applyIrrigateCompletion`).
+- **Evidence:** `IRR-06 …` tests (caller 100 does not overwrite persisted 60; pumping 17 passes
+  drops uniformity below 85 and `pivotUniformityFactor < 1`).
+- **Intentional change:** `servicePivot`/irrigation controller are the only uniformity writers.
+
+### IRR-07 — Medium — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** resolved via IRR-01 removal of the per-zone `zoneSoils[].waterMm`
+  writer in `src/farmbench/engine/crop-zone-commit.ts`; `field.soil.waterMm` is the single zoned
+  water truth consumed by the field ET / Ky channel.
+- **Evidence:** `IRR-07 …` test asserts zoned settlement raises `field.soil.waterMm` while the
+  dead `zoneSoils[].waterMm` snapshot is unchanged.
+
+### IRR-08 — Low — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/tools/input-schema-fallbacks.json` removes `mm`
+  from `schedule_irrigation`, so the exported closed schema no longer advertises it.
+- **Evidence:** `IRR-08 …` test asserts the exported schema omits `mm`.
+
+### IRR-09 — Low — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/water.ts#get_water_status` resolves
+  field water once, prices `sources[].settledCostCentsPerMl` and a new per-field
+  `settledCostCentsPerMl` off the resolved well's pump efficiency and field tariff.
+- **Evidence:** `IRR-09 …` test asserts projected capacity and nonzero cost on the opening
+  home-yard field, and zero capacity on a field with no irrigation features.
+- **Note:** the lazy default capacity projection already resolved in current source.
+
+### IRR-10 — Low — IMPLEMENTED AND VERIFIED
+
+- **Current source already met the corrected contract:** partial `acres` is refused with
+  `VALIDATION_ERROR`, `acres` is not echoed in `ignoredArgs`, and full-field rights write
+  `field.acres`.
+- **Evidence:** regression added in `IRR-10 …` (`acres: 20` refused; `acres: 40` OK with no
+  `acres` in `ignoredArgs`).
+
+### IRR-11 — Low — IMPLEMENTED AND VERIFIED
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/crop-animal-expansion.ts`
+  (`schedule_fertigation` now reads `rateLbPerAcre` / `rate_lb_ac` / `rateLbPerAc`);
+  `src/farmbench/tools/input-schema-fallbacks.json` adds the aliases to its fallback keys.
+- **Evidence:** `IRR-11 …` test books both orders from `rate_lb_ac: 40`.

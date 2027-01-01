@@ -292,6 +292,63 @@ describe('pollination contract timing readiness', () => {
     expect(() => assertStateInvariants(accepted.state)).not.toThrow();
   });
 
+  test('F-03 a field-less rent-out contract settles delivery cash into custom_work', () => {
+    const base = buildStartingState(catalog);
+    const established = manageBees(
+      base,
+      { action: 'establish' },
+      { catalog, seed: SEED },
+    );
+    const state: FarmState = {
+      ...established.state,
+      fields: established.state.fields.map((field) => {
+        const { cropStand: _cleared, ...withoutStand } = field;
+        return withoutStand;
+      }),
+    };
+    const offer = offersOf(state)[0];
+    const accepted = manageApiaryContracts(
+      state,
+      {
+        action: 'accept_contract',
+        offerId: offer?.offerId ?? '',
+        hiveCount: 1,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(accepted.code).toBe('OK');
+    const contract = accepted.state.apiaryContracts?.[0];
+    if (contract === undefined) throw new Error('missing contract');
+    const cashBefore = accountBalanceCents(accepted.state.ledger, 'cash');
+    const incomeBefore = accountBalanceCents(
+      accepted.state.ledger,
+      'custom_work',
+    );
+    const settled = createApiarySystem(catalog.apiary).run(accepted.state, {
+      completedClock: {
+        ...accepted.state.clock,
+        day: contract.endDay,
+        phase: 'night',
+      },
+      seed: SEED,
+    }) as FarmState;
+    const settledContract = settled.apiaryContracts?.[0];
+    expect(settledContract?.status).toBe('settled');
+    expect(settledContract?.settlementKind).toBe('delivery');
+    expect(settledContract?.fulfilledColonies).toBe(1);
+    const payable =
+      (settledContract?.settlementCents ?? 0) -
+      (settledContract?.depositAppliedCents ?? 0);
+    expect(payable).toBeGreaterThan(0);
+    expect(accountBalanceCents(settled.ledger, 'custom_work')).toBe(
+      incomeBefore + payable,
+    );
+    expect(accountBalanceCents(settled.ledger, 'cash')).toBe(
+      cashBefore + payable,
+    );
+    expect(() => assertStateInvariants(settled)).not.toThrow();
+  });
+
   test('F-06 offers publish the fee ceiling, coverage and yield breakdown', () => {
     const { state } = pumpkinState(1, 40);
     const offer = offersOf(state)[0];

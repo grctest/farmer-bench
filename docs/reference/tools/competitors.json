@@ -1,17 +1,21 @@
 [
   {
     "name": "get_competitors",
-    "description": "Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price and NAV ranks beside the farm; no hidden NAV or sale price is exposed.",
+    "description": "Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price projection (bounded NPC supply pressure is settled in the Night market pass) and NAV ranks beside the farm; no hidden NAV or sale price is exposed.",
     "domain": "competitors",
     "action": "get_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_competitorsInput",
-      "description": "Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price and NAV ranks beside the farm; no hidden NAV or sale price is exposed.",
+      "description": "Report scripted NPC competitor farms and elevator slots, one shared contractor-capacity pool, the NPC-shared market clearing price projection (bounded NPC supply pressure is settled in the Night market pass) and NAV ranks beside the farm; no hidden NAV or sale price is exposed.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -19,8 +23,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -28,9 +40,30 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -39,7 +72,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -69,14 +103,14 @@
   },
   {
     "name": "get_shared_market",
-    "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default plant).",
+    "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed nine-week contractor block (default plant).",
     "domain": "competitors",
     "action": "get_shared_market",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_shared_marketInput",
-      "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed eight-week contractor block (default plant).",
+      "description": "Report the shared competitor market, labour, contractor and elevator arena, including the contractor market source and per-service capacity (tiling included). Pass service=<contractorServiceId> to select the detailed nine-week contractor block (default plant).",
       "type": "object",
       "properties": {
         "service": {
@@ -84,39 +118,48 @@
           "enum": [
             "till",
             "plant",
+            "drill",
             "combine_harvest",
             "spraying",
             "hauling",
             "trucking",
-            "tiling"
+            "tiling",
+            "baling"
           ],
-          "description": "Contractor service for the detailed eight-week block (default plant)."
+          "description": "Contractor service for the detailed nine-week block (default plant).",
+          "maxLength": 65536
         },
         "contractor_service": {
           "type": "string",
           "enum": [
             "till",
             "plant",
+            "drill",
             "combine_harvest",
             "spraying",
             "hauling",
             "trucking",
-            "tiling"
+            "tiling",
+            "baling"
           ],
-          "description": "Alias for service."
+          "description": "Alias for service.",
+          "maxLength": 65536
         },
         "contractorService": {
           "type": "string",
           "enum": [
             "till",
             "plant",
+            "drill",
             "combine_harvest",
             "spraying",
             "hauling",
             "trucking",
-            "tiling"
+            "tiling",
+            "baling"
           ],
-          "description": "Alias for service."
+          "description": "Alias for service.",
+          "maxLength": 65536
         }
       },
       "additionalProperties": false
@@ -147,45 +190,30 @@
   },
   {
     "name": "get_elevator_slots",
-    "description": "Report shared-elevator capacity bookings contested by the farm and NPCs.",
+    "description": "Report shared-elevator capacity bookings contested by the farm and NPCs, optionally for a specific crop-year day.",
     "domain": "competitors",
     "action": "get_elevator_slots",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_elevator_slotsInput",
-      "description": "Report shared-elevator capacity bookings contested by the farm and NPCs.",
+      "description": "Report shared-elevator capacity bookings contested by the farm and NPCs, optionally for a specific crop-year day.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "action": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
+        "day": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 25
+          "maximum": 365
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "dayIndex": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
         }
       }
     },

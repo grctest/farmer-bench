@@ -1,0 +1,40 @@
+{
+  "aidThenPp": {
+    "aidCode": "OK",
+    "aidCents": 480000,
+    "recovered": 480000,
+    "ppCode": "CLAIM_DENIED",
+    "ppDataCode": "RECOVERY_CAP_EXCEEDED"
+  },
+  "ppThenAid": {
+    "ppCode": "OK",
+    "ppIndemnity": 480000,
+    "cap": 480000,
+    "aidCode": "CLAIM_DENIED"
+  },
+  "engineDocGate": {
+    "code": "MISSING_DOCUMENT"
+  },
+  "statusVsFiling": {
+    "required": [
+      "feed_inventory",
+      "loss_evidence"
+    ],
+    "fileCode": "OK"
+  },
+  "eventLoss": {
+    "plain": 75000,
+    "compound": 150000,
+    "exposure": 100000
+  },
+  "insuranceOnlySettlement": {
+    "settledCents": 480000,
+    "cap": 480000
+  },
+  "claimReadiness": {
+    "both": {
+      "ready": false,
+      "reason": "late_notice_and_missing_documents"
+    }
+  }
+}

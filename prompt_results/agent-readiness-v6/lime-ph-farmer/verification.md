@@ -99,3 +99,55 @@ Additional anchors cited by this audit (also present):
 - The scenario driver (`scripted_farm_year`) was not executed; the opening
   state above is read from `buildStartingState`, and runtime driver effects are
   unverified.
+
+## Remediation verification (2026-12-31)
+
+All commands run from `/workspace/farmer-bench` with `timeout 180`; only
+targeted files were checked (no full suite, no directory-wide sweeps, no
+builds, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` | 14 pass, 0 fail (50 expects) |
+| `timeout 180 bun test tests/unit/engine/lime-advice-observation.test.ts tests/unit/w3-read-tools.test.ts` | 14 pass, 0 fail |
+| `timeout 180 bun test tests/vra-schema.test.ts` | 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/equipment-lime-capable-spreader.test.ts` | 22 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 5 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts tests/unit/final-cross-observation.test.ts` | 21 pass, 0 fail |
+| `timeout 180 bun test tests/unit/w4-workorders.test.ts -t "LIME-3"` | 1 pass, 0 fail (rewritten LIME-3) |
+| `timeout 180 bun test tests/unit/w4-workorders.test.ts` | 9 pass, 4 fail — 4 pre-existing unrelated failures (plant quality stamp, harvest activation, work-window gate `LIGHTNING_WINDOW` vs `PRECONDITION_FAILED`, traffic override); untouched by this remediation |
+| `timeout 180 bun test tests/harvest-context.test.ts` | 5 pass, 1 fail — pre-existing unrelated ledger-balance failure in the weed-charge test; untouched |
+| `timeout 180 bunx biome check <all touched src + test files>` | exit 0 (warnings only, no errors) |
+| `timeout 180 bun run lat-coverage` | exit 1 — repo-wide pre-existing unanchored/duplicate `@lat` diagnostics (976 source files, 29 unanchored, 14 unreferenced, 10 duplicate); the new test carries an `@lat` citation; no new diagnostics attributable to this remediation |
+
+### Files changed
+
+- `src/farmbench/engine/crop-zone-commit.ts` — zoned lime settlement
+  (`settleZonedLime`), fieldId tagging of local postings.
+- `src/farmbench/engine/crop-operations.ts` — fieldId tagging on
+  `applyLimeWorkOrder` / `applyFertilizerWorkOrder` postings.
+- `src/farmbench/engine/soil-variable-rate.ts` — `LIME_NEUTRAL_PH`,
+  `limePhResponse`, `LIME_TARGET_PH_BAND`, `LIME_BUFFER_PH_BAND`, inverted
+  `limeRecommendationTonsPerAcre`, `expectedPh` on zone recommendations.
+- `src/farmbench/engine/soil.ts` — `applyLime` delegates to `limePhResponse`;
+  re-exports the shared constants.
+- `src/farmbench/tools/registry-work-order-lime.ts` — treated-share
+  `expectedPhDelta`, no-test advisory warning.
+- `src/farmbench/tools/registry/w3-read-tools.ts` — `recommend_lime` bounds,
+  `precisionAdvised`, `enablingTool: soil_test`.
+- `src/farmbench/tools/registry/observability.ts` — 2 dp pH, zone
+  `organicMatterPct` and `limeStatus` in `get_field_status` / `get_zone_detail` / rollup.
+- `src/farmbench/tools/registry/field-work.ts` — field-tagged soil-test posting.
+- `src/farmbench/tools/registry/observe.ts` — `get_soil_report` `stalenessRule`
+  (`within_horizon` | `three_season`); `limeAdvice.recommendation` type.
+- `src/farmbench/engine/scheduler/index.ts` — field-tagged `postWorkOrderCosts`.
+- `src/farmbench/engine/crop-plan.ts` — `untaggedCostsCents` + `scope` on
+  `cropPlanLedgerVariance`.
+- `src/farmbench/engine/crop-completion.ts` — field-tagged flower-cut labour posting.
+- `src/farmbench/engine/observe-alerts.ts` — in-band zero rate / `recommendation`,
+  `limeStalenessAlerts`.
+- `src/farmbench/engine/observe-views.ts` — wire `limeStalenessAlerts` into `allAlerts`.
+- `lat.md/crops.md`, `lat.md/tool-catalog.md`, `lat.md/precision-agronomy.md` — doc updates.
+- `tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` — new regression suite (14 tests).
+- `tests/unit/w4-workorders.test.ts`, `tests/unit/w3-read-tools.test.ts`,
+  `tests/unit/engine/lime-advice-observation.test.ts` — updated obsolete expectations.

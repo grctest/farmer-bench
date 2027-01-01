@@ -36,3 +36,9 @@ The out-of-window item is treated as immediately deferrable and immediately accr
 
 - Evidence class: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: **fail** — the due-window predicate is dead with respect to the deferral/accrual/completion paths.
+
+## Post-fix status (2026-12-31)
+
+- F1 fixed: out-of-window `defer_upkeep` is refused with `DUE_WINDOW_CLOSED`; `deferUpkeepItem`, `upkeepDebtByCategory` and `upkeepTimeWeightedDebtPoints` all consult `dueWindowOpen`, so in-window items accrue nothing.
+- Evidence: `probes/probe-parts-on-paper.fixed.seed1.out` (stage 2), `tests/unit/engine/upkeep.test.ts` (7 pass).
+- Final outcome: **pass**.

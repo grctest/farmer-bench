@@ -4,11 +4,13 @@ Audit of `prompts/sales-prompts/44-negotiated-sale-farmer.md`, re-derived from t
 
 ## Verdict
 
-**Pass with defects** — the hidden-reservation / geometric-concession / hard-band sale loop is live end-to-end through the public tool surface.
+**Pass — all audited defects implemented and verified (2026-12-31)** — the hidden-reservation / geometric-concession / hard-band sale loop is live end-to-end through the public tool surface, the mark is now grade-aware, the concession schedule converges on the hidden reservation, negotiation is discoverable from observation, and repeated offers no longer trip the strike lockout.
 
 - Reservation prices are seeded from `seed` + session + day and never read from caller input; the public session shape omits them.
 - `make_negotiation_offer` mutates persisted session state through the dispatcher; `settle_negotiated_sale` settles at the engine-derived agreed price, ignores a caller `priceCents`, refuses an out-of-band price, posts real cash, and moves buyer standing.
-- Defects remain in the economics and in discoverability: the negotiation mark is grade-blind (a US No. 3 lot settled 17.8% above its grade-adjusted spot quote), the per-round concession schedule moves ~0.5 c/bu over four rounds, and observation does not surface `open_negotiation`/`settle_negotiated_sale`.
+- Fixed in this pass: the negotiation mark and settlement band now anchor on `spotQuoteForLot` for inventory-lot subjects (F-01); the per-round concession schedule is recalibrated to converge within 10% of the hidden reservation by the last round (F-02); observation publishes a floored `sales.negotiation` slice and the `negotiation` opportunity (F-03); repeating an identical offer returns `COUNTERED` without a three-strike lock (F-04); the season probe now completes a real harvest → negotiate → settle chain (F-05); an accepted offer discloses its settle-before-expiry window. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+Original audit snapshot (kept for traceability): a US No. 3 lot once settled at `515` against a `437` grade-adjusted spot quote; the concession schedule moved only `453 → 453 → 454 → 454`; observation did not surface `open_negotiation`/`settle_negotiated_sale`.
 
 ## Evidence summary
 

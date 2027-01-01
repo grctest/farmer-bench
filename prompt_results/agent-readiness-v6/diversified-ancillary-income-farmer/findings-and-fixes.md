@@ -98,3 +98,61 @@ Ranking: Critical = core-loop blocker, state corruption, harness crash, money mi
 - Fixed-seed public-dispatcher probes on seed `1` were run in-memory (`probes/probe-18-*.ts`); no live model provider, `bun test`, or full check chain was run. Runtime evidence is recorded as `runtime-probed` and quoted with the exact probe label.
 - Findings summary: 1 Critical (F18-09), 1 High (F18-02), 4 Medium (F18-03, F18-04, F18-05, F18-06), 2 Low (F18-07, F18-08). F18-01 is resolved and re-verified.
 
+---
+
+## Implementation status (2026-12-31)
+
+All eight open findings (F18-02 .. F18-09) are **implemented and verified** in the current tree. New regression coverage lives in `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` (15 tests, all passing); existing suites that encoded the pre-fix contracts were updated to the corrected contract.
+
+| ID | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F18-09 | Critical | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` — revenue leg posted only when `revenueCents > 0`, labour leg only when `labourCostCents > 0` | New tests "F18-09 …" (2): exhausted morning cap returns `OK` with `revenueCents: 0`, `ancillaryCapped: true`, no zero-amount posting, invariants pass; public `offer_agritourism` returns `OK`. Probe `probe-18-agritourism.ts` `PHASE_CAP_AFTERNOON` now `OK:0` instead of `HARNESS_ERROR` |
+| F18-02 | High | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#hostAgritourism` (cover gate moved after the day's `bookedHeads` sum and compared to `bookedHeads + heads`; `INSURANCE_REQUIRED` now reports `dailyHeadsTotal`, `bookedHeads`, `heads`, `liabilityCentsRequired`, `insuredHeadExemption`); `src/farmbench/engine/programs.ts` adds `AGRITOURISM_NO_COVER_HEADS_PER_DAY = 20` used by `nonCropCoverageForAgritourism` and the gate | New tests "F18-02 …" (2): 15 + 10 split with no policy is refused `INSURANCE_REQUIRED` (`dailyHeadsTotal: 25`, no new event/posting); with a non-crop policy both settle `OK`. `tests/unit/engine/p1-enterprise-arbitration.test.ts` day-budget test now carries a policy |
+| F18-03 | Medium | Implemented and verified (intentional behavior change) | `src/farmbench/engine/diversified-enterprises.ts#energyConversionQuote` prices the whole field and adds `requestedAcres`; `#convertFieldToEnergy` data reports whole-field `acres`, `requestedAcres`, `staged: false`; `src/farmbench/tools/registry/diversification.ts#convert_field_to_energy` echoes `ignoredArgs: ['acres']` and documents the schema property; `src/farmbench/runner/lifecycle-drivers-environmental.ts` solar lens uses the whole-field hosted lease | New tests "F18-03 …" (2): `acres: 5` converts all 40 acres at whole-field capital; opening cash returns `INSUFFICIENT_FUNDS` with `requiredCents = 40 × 900,000`; `plant_field` still returns `FIELD_IS_ENERGY_SITE`. Staged-era expectations in `p0-energy-ecosystem-integrity.test.ts`, `solar-radiation-readiness.test.ts`, `enh-energy-lifecycle.test.ts`, `enh-energy-structure-sale.test.ts`, `enh-power-continuity.test.ts` updated to the whole-field contract |
+| F18-04 | Medium | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` adds the `NOT_DUE` gate on `ENERGY_SETTLEMENT_DAYS`; `src/farmbench/engine/systems.ts` adds `settleBiogasAtYearEndNight` inside the `finance` tick slot (same once-key discipline, `BIOGAS_AUTO_SETTLED` notice) | New tests "F18-04 …" (2): day-1 settlement is `NOT_DUE`, day-365 settles once (`ALREADY_SETTLED` replay); the year-end Night pass settles the contract once. Biogas-settlement tests in `diversified-enterprises.test.ts`, `energy-settlement.test.ts`, `enh-energy-lifecycle.test.ts`, `enh-energy-structure-sale.test.ts`, `p0-energy-ecosystem-integrity.test.ts`, `p1-settlement-economy.test.ts` now advance the clock to day 365 |
+| F18-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts#record_ancillary_income` replaces the private 12 h ceiling with the shared `ownerHoursForState` budget (`ownerHoursBudget`, 10 h) and writes `wellbeing.workedHoursToday` on every successful path | New tests "F18-05 …" (2): a 9 h day rejects a 2 h call with `remainingOwnerHours: 1`; 4 h + 4 h accumulate to 8 h and a third 3 h call is refused. `tests/unit/tools/tier0-money-exploits.test.ts` and `tests/unit/engine/p1-ancillary-income.test.ts` adjusted to 5 h calls so the phase-cap/dominance assertions still reach their guard |
+| F18-06 | Medium | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#retireDiversifiedEnterprise` writes off remaining `digestate` lots on `target: 'digester'` (debit `losses` / credit `inventory`, balanced) and reports `strandedDigestateKg` / `strandedDigestateCents` | New tests "F18-06 …" (2): 1,500 kg / 3,000 c digestate becomes a write-off with no digestate left in inventory and the ledger balanced; a retirement with no digestate reports zeros |
+| F18-07 | Low | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#AGRITOURISM_OFFERINGS.harvest_dinner.maxHeadsPerDay` 24 → 19 (8 h / 25 min per head = 19.2) | New test "F18-07 …": 19 heads is accepted, 24 is `CAPACITY_EXCEEDED`, and the published band equals the highest accepted headcount |
+| F18-08 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts#get_enterprise_status` `energyEconomics` adds `resaleShare`, `decommissionShare`, `resaleValueCentsPerAcre`, `decommissionLiabilityCentsPerAcre`; `src/farmbench/tools/registry/finance.ts#get_upcoming_obligations` adds `accountsPayableCents` and a `payables` row for the `accounts_payable` balance | New tests "F18-08 …" (2): solar economics publish 0.1 / 0.6 shares and 90,000 / 540,000 c per acre; after `build_digester` the obligations payload lists 200,000 c of `accounts_payable` |
+
+### Intentional behavior changes
+
+- **F18-03**: `convert_field_to_energy` no longer stages a sub-area conversion. The cropping pipeline (`plant_field`, `harvest_field`, valuation and scoring) is full-field by contract, so a partial energy conversion could not leave the rest of the field croppable; the tool now converts the whole field, charges whole-field capital, echoes a supplied `acres` in `ignoredArgs`, and reports the actual `acres` and `requestedAcres`. `minStageAcres` / `minCapitalCents` / `affordableAcres` remain published as per-acre affordability diagnostics.
+- **F18-05**: `record_ancillary_income` now refuses work past the shared 10-hour sustainable owner-day budget (a single 10–12 h call is refused), matching `hostAgritourism`.
+- **F18-04**: `settle_biogas_revenue` refuses before `ENERGY_SETTLEMENT_DAYS`; earlier same-day settlements now require the year-end day or the Night pass.
+- **F18-07**: the published `harvest_dinner` ceiling drops from 24 to 19 heads so the advertised band matches the enforced owner-hour gate.
+
+### Verification commands run (2026-12-31)
+
+```
+bun test tests/unit/engine/v6-diversified-ancillary-fixes.test.ts           # 15 pass / 0 fail
+bun test tests/unit/engine/diversified-enterprises.test.ts                 # 5 pass / 1 pre-existing fail (INSUFFICIENT_CASH alias)
+bun test tests/unit/engine/p1-ancillary-income.test.ts                     # 2 pass / 0 fail
+bun test tests/energy-settlement.test.ts tests/unit/engine/enh-energy-lifecycle.test.ts   # 11 pass / 0 fail
+bun test tests/unit/engine/enh-energy-structure-sale.test.ts               # 3 pass / 0 fail
+bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts           # 11 pass / 1 pre-existing fail (power-export spoofed-price validation)
+bun test tests/unit/engine/p1-settlement-economy.test.ts                   # 4 pass / 1 pre-existing fail (processing value)
+bun test tests/unit/tools/tier0-money-exploits.test.ts                     # 4 pass / 0 fail
+bun test tests/unit/engine/solar-radiation-readiness.test.ts               # 13 pass / 0 fail
+bun test tests/unit/engine/enh-power-continuity.test.ts                    # 8 pass / 0 fail
+bun test tests/unit/engine/p1-enterprise-arbitration.test.ts               # 7 pass / 3 pre-existing fails
+bun test tests/unit/engine/waste-rumour-ancillary.test.ts                  # 10 pass / 1 pre-existing fail (canonical custom-offer rate)
+bun test tests/unit/engine/custom-hire-operator-tools.test.ts              # 7 pass / 0 fail
+bun test tests/unit/engine/wave-i-certifications-programs.test.ts          # 9 pass / 3 pre-existing fails (2 certification, 1 canonical rate)
+bun test tests/unit/engine/a3-seed-rates.test.ts tests/unit/energy-fixes-weather.test.ts # 13 pass / 1 pre-existing fail
+bun test tests/unit/energy-fixes-export.test.ts                            # 5 pass / 1 pre-existing fail (grid-down export quote)
+bun test tests/unit/engine/weather-damage-to-panels-farmer.test.ts tests/unit/engine/w8-environmental-readiness.test.ts # 22 pass / 1 pre-existing fail
+bunx biome check <touched files>                                            # 0 errors; pre-existing noShadow warnings only
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-agritourism.ts   # F18-02/09/07 no longer reproduce
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-ancillary.ts     # F18-05 no longer reproduces
+bun prompt_results/agent-readiness-v6/diversified-ancillary-income-farmer/probes/probe-18-biogas.ts        # F18-04 NOT_DUE observed
+```
+
+Pre-existing workspace failures unrelated to these findings (other in-flight changes): the `INSUFFICIENT_FUNDS → INSUFFICIENT_CASH` legacy alias in `tool-codes.ts`, `post_custom_offer` now rejecting caller `rateCents`/`units` (`VALIDATION_ERROR`), `settle_power_export` spoofed-price validation, a processing value-cent expectation, an event-catalog dormant-probability check, a till domain-rejection check, and contractor/community renegotiation checks. None were modified by this work.
+
+### Notes
+
+- `lat.md/enterprise-economics.md` updated for the daily cumulative cover gate, whole-field conversion, shared owner-hour budget and the biogas due-day/Night settlement.
+- Golden/reference artifacts were not regenerated; no golden artifact is affected by these source fixes (no `bun run golden:update`, `reference:year` or `api:manifest` was run).
+- Probe seeds and pre-fix results are preserved in the "Probe evidence" sections above; the reruns confirm the defects no longer reproduce.
+

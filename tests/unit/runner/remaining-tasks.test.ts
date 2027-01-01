@@ -51,12 +51,13 @@ describe('infrastructure asset lifecycle', () => {
     expect(registered.code).toBe('OK');
     expect(registered.data).toMatchObject({
       id: 'A-CULVERT',
-      conditionPct: 80,
+      conditionPct: 100,
       repairCostCents: 15_000,
       ignoredArgs: [],
     });
     const assetId = (registered.data as { id: string }).id;
 
+    // An on-time inspection of a healthy culvert passes with no condition loss.
     const inspected = await invokeTool(
       session,
       'inspect_infrastructure_asset',
@@ -68,7 +69,25 @@ describe('infrastructure asset lifecycle', () => {
     expect(
       (inspected.data as { asset: { conditionPct: number } }).asset
         .conditionPct,
-    ).toBe(80);
+    ).toBe(100);
+
+    // A year-0 inspection satisfies the crop year it happens in, so roll the
+    // seeded year-1 deadline (day 365, overdue 245) until it detects a defect.
+    let defectCode = 'OK';
+    for (let yearIndex = 1; yearIndex <= 40 && defectCode === 'OK'; yearIndex += 1) {
+      session.run = {
+        ...session.run,
+        state: {
+          ...session.run.state,
+          clock: { ...session.run.state.clock, yearIndex, day: 365 },
+        },
+      };
+      const defect = await invokeTool(session, 'inspect_infrastructure_asset', {
+        assetId,
+      });
+      defectCode = defect.code;
+    }
+    expect(defectCode).toBe('INSPECTION_DEFECT');
 
     const repaired = await invokeTool(session, 'repair_infrastructure_asset', {
       assetId,

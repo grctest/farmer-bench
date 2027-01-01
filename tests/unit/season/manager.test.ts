@@ -90,6 +90,14 @@ describe('season manager', () => {
       seasonArchiveContentHash('content-of:archive-1'),
     );
     expect(sealed.archiveSeal).not.toBe(summary.archiveSeal);
+    // Archive existence is verified when a verifier is supplied, so a dangling
+    // path no longer satisfies closure.
+    expect(
+      assertSeasonCloseable([completedAttempt], undefined, () => true),
+    ).toMatchObject({ archived: 1 });
+    expect(() =>
+      assertSeasonCloseable([completedAttempt], undefined, () => false),
+    ).toThrow(/archive archive-1 does not exist/);
   });
 
   test('replaces only archived harness failures on the same seed', () => {

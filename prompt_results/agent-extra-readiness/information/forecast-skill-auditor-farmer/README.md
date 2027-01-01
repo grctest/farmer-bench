@@ -7,7 +7,21 @@ Lens: whether forecast intervals and forecast skill scoring are live, observable
 for an agent playing a 365-day season through the public tool surface — including price
 forecasts.
 
-## Verdict
+## Current verdict (post-fix, 2026-12-30)
+
+**All findings implemented and verified.**
+
+Every defect flagged by the 2026-12-28 audit (F-01 through F-10) has been fixed in the current
+tree and covered by regression tests and re-run probes. The forecast submission → calibration
+loop is live end-to-end on `--seed 1`; regional forecasts, calibration and interval coverage now
+share one regime-aware truth basis (the run's `state.climate`), `get_forecast_calibration` accepts
+`includeErrors`, `mixedUnits` reflects distinct units, `submit_forecast` reports a correct pending
+count, the free-tier forecast bands preserve `ForecastInterval.variable`, the observation names
+`submit_forecast`, the weather-only type is renamed, and forecast ids cannot collide after
+pruning. See the Implementation status section in
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Audit verdict (2026-12-28)
 
 **Works with defects.**
 

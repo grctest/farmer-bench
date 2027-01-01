@@ -140,3 +140,53 @@ and are not proof that today's source still succeeds.
 
 None. Source and docs were sufficient to classify the service and produce the
 deliverables. The audit was intentionally source-only.
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Commands were run against the current tree after the F-01…F-07 changes. Only
+narrow, targeted checks were executed (no full suite, no golden regeneration).
+
+### Passed
+
+- `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts`
+  → **43 pass, 0 fail** (146 expect() calls). Covers the original CT-01…CT-17
+  regressions plus new CT-18…CT-23 for quote/charge parity (F-01), the
+  prepared-seedbed seam and `depthCm`/`passes` bounds (F-02), the outdoor
+  work-window gate on immediate/settled till (F-03), settlement crew-day
+  retention (F-04), tile-aware trafficability (F-05), and shared-market
+  own-booking parity (F-06). CT-10 covers the nine-week horizon (F-07).
+- `bun test tests/contractor-quote.test.ts`
+  → **18 pass, 0 fail** (107 expect() calls). Includes the eight-week quote
+  surface, nine-week booking horizon, standing/quote parity, settled crew-day
+  retention and shared-market parity.
+- `bunx biome check src/farmbench/tools/registry/advanced-systems.ts src/farmbench/tools/registry/machinery/hire-contractor.ts src/farmbench/engine/coop-system.ts src/farmbench/engine/work-window-block.ts src/farmbench/engine/state/record-state.ts tests/unit/entity-readiness/contractors-custom-tillage.test.ts`
+  → **0 errors** (4 pre-existing `noShadow` warnings in the large
+  hire-contractor/advanced-systems files).
+
+### Environment-limited / unrelated
+
+- `bunx tsc --noEmit -p tsconfig.till-check.json` (scoped temporary config for
+  the touched files) → **killed after 150 s without diagnostics**; the whole
+  dependency graph type-check is too slow for the audit's narrow-check budget.
+  No type errors were reported before the kill; runtime tests and biome clean.
+- `bun test tests/unit/engine/work-windows.test.ts` → 13 pass, 1 pre-existing
+  fail (`plant_field and fertilise_field refuse a closed outdoor window`: the
+  tools return `PRECONDITION_FAILED` while the old test expects
+  `SMOKE_RESTRICTED`). `workWindowBlock` already returned `PRECONDITION_FAILED`
+  before this task; the failure is outside custom tillage.
+- `bun test tests/unit/entity-readiness/contractors-capacity-guard.test.ts` →
+  7 pass, 1 pre-existing fail (`a booked plant window completes planting with no
+  owned machinery`: `BOOKING_TERM_MISMATCH` at `plant_field`). Unrelated to
+  `till`; no tillage code path is involved.
+
+### What remains not verified
+
+- A fixed-seed 365-day season outcome / economic profitability for custom
+  tillage was not re-probed (no dispatcher season run per the narrow-check
+  budget). The technical loop is source- and test-verified; profitability is
+  still not established.
+- `lat.md` was not modified: the existing claims already describe the pricing
+  parity and nine-week horizon that the code now implements.
+

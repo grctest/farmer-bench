@@ -6,6 +6,8 @@ import {
   crpPaymentDay as calibratedCrpPaymentDay,
   eqipReimbursementLagDays,
   FSA_DEADLINE_BASIS_DAY,
+  FSA_ELECTION_WINDOWS,
+  fsaElectionDeadlineFor,
 } from '../src/farmbench/engine/calibrated-finance.ts';
 import {
   crpPaymentDay,
@@ -230,33 +232,42 @@ describe('CRP enrollment gates and once-only posting', () => {
 });
 
 describe('single-sourced acreage deadline readout', () => {
-  test('day 30 is a basis label while the calibrated window is authoritative', () => {
+  test('the active election window is the only published deadline', () => {
     expect(FSA_DEADLINE_BASIS_DAY).toBe(30);
     expect(FSA_AUTHORITATIVE_DEADLINE_DAY).toBe(programSignupWindow().endDay);
-    const state = baseState(1);
-    const deadlines = namedDeadlines(
+    const applications = ['arc_plc:PLC:corn', 'crp:home_place_40'];
+    const dayOne = namedDeadlines(
       {
-        ...state,
-        programsState: {
-          applications: ['arc_plc:PLC:corn', 'crp:home_place_40'],
-          funds: {},
-        },
+        ...baseState(1),
+        programsState: { applications, funds: {} },
       },
       1,
       1,
     );
-    expect(deadlines.find((item) => item.kind === 'fsa_election')?.dueDay).toBe(
-      FSA_AUTHORITATIVE_DEADLINE_DAY,
+    expect(dayOne.find((item) => item.kind === 'fsa_election')?.dueDay).toBe(
+      30,
     );
-    expect(
-      deadlines.find((item) => item.kind === 'fsa_election_basis')?.dueDay,
-    ).toBe(30);
-    expect(deadlines.find((item) => item.kind === 'crp_rental')?.dueDay).toBe(
+    expect(dayOne.some((item) => item.kind === 'fsa_election_basis')).toBe(
+      false,
+    );
+    expect(dayOne.find((item) => item.kind === 'crp_rental')?.dueDay).toBe(
       crpPaymentDay(),
+    );
+
+    const windowDay = namedDeadlines(
+      {
+        ...baseState(300),
+        programsState: { applications, funds: {} },
+      },
+      1,
+      300,
+    );
+    expect(windowDay.find((item) => item.kind === 'fsa_election')?.dueDay).toBe(
+      programSignupWindow().endDay,
     );
   });
 
-  test('finance tool publishes the calibrated window and deadlineBasis', () => {
+  test('finance tool publishes the calibrated windows and active deadline', () => {
     const tool = findTool('file_acreage_report');
     if (tool === undefined) throw new Error('missing file_acreage_report');
     const result = tool.invoke(
@@ -268,8 +279,8 @@ describe('single-sourced acreage deadline readout', () => {
       },
     );
     const data = result.data as Record<string, unknown>;
-    expect(data['deadlineBasis']).toBe(30);
-    expect(data['electionDeadlineDay']).toBe(FSA_AUTHORITATIVE_DEADLINE_DAY);
+    expect(data['electionWindows']).toEqual([...FSA_ELECTION_WINDOWS]);
+    expect(data['electionDeadlineDay']).toBe(fsaElectionDeadlineFor(137));
     expect(data['signupWindow']).toEqual(programSignupWindow());
   });
 });

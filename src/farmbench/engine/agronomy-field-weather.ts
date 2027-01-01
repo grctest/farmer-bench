@@ -554,6 +554,12 @@ export function settleFieldWeatherAndSoil(input: {
           hours: 6,
           currentDay: context.completedClock.day,
         });
+  // Carry the prior surface pond into the pre-drain pore filling so ponded
+  // water reaches the WFPS that drives denitrification.
+  const carriedPondMm = Math.max(
+    0,
+    field.pondDepthMm ?? field.drainage?.pondDepthMm ?? 0,
+  );
   const soilWeatherFlux = updateSoilWithFlux(field.soil, {
     precipMm: precipitationMm,
     et0Mm:
@@ -565,6 +571,11 @@ export function settleFieldWeatherAndSoil(input: {
     hours: 6,
     drainageRetentionFactor,
     tileDrainageMm,
+    pondedWaterMm: carriedPondMm,
+    // Mirror the grid kernel's compaction infiltration penalty
+    // (`1 - 0.5 * compaction01`) into the scalar water/trafficability truth.
+    infiltrationFactor:
+      1 - 0.5 * Math.max(0, Math.min(1, field.compaction ?? 0)),
   });
   // This quarter-day flux is the sole writer of tile drainage to soil water;
   // the Night drainage seam publishes drainedMm only as advice. Report the
@@ -625,6 +636,7 @@ export function settleFieldWeatherAndSoil(input: {
               field.soil.organicMatterPct,
             ),
           ),
+          context.completedClock.day,
         );
   if (drainage !== undefined) {
     drainage = { ...drainage, pondDepthMm };

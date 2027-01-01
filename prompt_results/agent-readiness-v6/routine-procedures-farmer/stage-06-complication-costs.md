@@ -1,5 +1,7 @@
 # Stage 6 — Complication costs
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: what does a seeded complication actually do — treatment record,
 follow-up deadline, withdrawal, health/condition loss, extra cash — and is
 there a recovery path?

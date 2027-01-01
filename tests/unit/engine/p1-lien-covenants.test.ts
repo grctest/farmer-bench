@@ -75,7 +75,9 @@ describe('P1 lien sale guards', () => {
       parcelId: parcel.parcelId,
     });
     expect(blocked.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
-    const lotId = session.run.state.inventory[0]?.id;
+    const lotId = session.run.state.inventory.find(
+      (lot) => lot.unit === 'bu',
+    )?.id;
     if (lotId !== undefined) {
       const guarded = createSession({
         ...run,

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   planMultiZoneOperation,
   planOperation,
@@ -17,6 +18,7 @@ import {
   coverageColumnSlices,
   coverageGridForOrder,
   createWorkOrder,
+  defaultCoverageCellM,
   derivedProgressPct,
   doneAcresOf,
   encodeMaskRuns,
@@ -39,6 +41,8 @@ import {
 } from '../../../src/farmbench/engine/scheduler/zone-commit.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import { soilMemoryYieldFactor } from '../../../src/farmbench/engine/yield.ts';
+import { planForZoneRequest } from '../../../src/farmbench/tools/registry-work-order-zones.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
 const field = { acres: 40, widthM: 200, lengthM: 809 };
@@ -399,6 +403,27 @@ describe('work-order zones & coverage (Agent C)', () => {
     };
     expect(() => assertCoverageInvariants(tampered)).toThrow(/sorted/);
   });
+
+  test('coverage cellM and maskDetail must be published values', () => {
+    const order = zonedOrder('WO-Z-009', [20, 20]);
+    expect(() =>
+      assertCoverageInvariants({
+        ...order,
+        coverage: { cellM: 2, doneRuns: [], doneAcres: 0 },
+      }),
+    ).toThrow(/coverage cellM/);
+    expect(() =>
+      assertCoverageInvariants({
+        ...order,
+        coverage: {
+          cellM: 10,
+          doneRuns: [],
+          doneAcres: 0,
+          maskDetail: 'bogus' as never,
+        },
+      }),
+    ).toThrow(/coverage maskDetail/);
+  });
 });
 
 describe('work-order coverage note', () => {
@@ -428,7 +453,7 @@ describe('work-order coverage note', () => {
         ...advanced,
         coverage: { cellM: 10, doneRuns: [], doneAcres: 0 },
       }),
-    ).toEqual({ mapState: 'unknown' });
+    ).toBeUndefined();
     const legacy = createWorkOrder({
       id: 'WO-NOTE-LEGACY',
       operation: 'till',
@@ -516,7 +541,9 @@ describe('zone tools & scheduler integration (Agent C)', () => {
     let zoneCompletes = 0;
     let orderCompletes = 0;
     for (let tickIndex = 0; tickIndex < 40; tickIndex += 1) {
-      current = runTick(current, [scheduler]);
+      current = runTick(current, [scheduler], undefined, undefined, {
+        allowPartialSystems: true,
+      });
       const order = current.workOrders[0];
       if (order === undefined) throw new Error('missing order');
       zoneCompletes = current.notices.filter(
@@ -707,6 +734,84 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     expect(newlyCompletedZones(half, done)).toEqual(['Z-2', 'Z-3']);
   });
 
+  test('default coverage resolution follows the field grid and coarsens only under the cell cap', () => {
+    // The 40-acre opening field at 1 m is ~161k cells, so the default
+    // coarsens to 5 m; a smaller zone order keeps the field's 1 m truth.
+    expect(defaultCoverageCellM(40, 1)).toBe(5);
+    expect(defaultCoverageCellM(20, 1)).toBe(1);
+    expect(defaultCoverageCellM(40, 5)).toBe(5);
+    expect(defaultCoverageCellM(40, 10)).toBe(10);
+    // An explicit 1 m request above the cap still falls back at advance time.
+    const gridAtOne = coverageGridForOrder({
+      fieldId: 'F-001',
+      acres: 40,
+      coverage: { cellM: 1, doneRuns: [], doneAcres: 0 },
+    });
+    expect(gridAtOne).toBeNull();
+    // A 20-acre order at the default 1 m fits under the cap.
+    const small = coverageGridForOrder({
+      fieldId: 'F-001',
+      acres: 20,
+      coverage: {
+        cellM: defaultCoverageCellM(20, 1),
+        doneRuns: [],
+        doneAcres: 0,
+      },
+    });
+    expect(small).not.toBeNull();
+    expect(small?.cellM).toBe(1);
+  });
+
+  test('planForZoneRequest defaults coverage to the field grid truth', () => {
+    const whole = planForZoneRequest(
+      field,
+      {
+        acres: 40,
+        zones: [
+          { id: 'Z-1', acres: 20 },
+          { id: 'Z-2', acres: 20 },
+        ],
+      },
+      implement,
+      {},
+      1,
+    );
+    // The 40-acre order at the field's 1 m truth exceeds the cell cap, so the
+    // default coarsens to 5 m instead of silently falling back to the old 10 m.
+    expect(whole.cellM).toBe(5);
+    const half = planForZoneRequest(
+      field,
+      {
+        acres: 20,
+        zoneId: 'Z-1',
+        zoneAcres: 20,
+        zones: [{ id: 'Z-1', acres: 20 }],
+      },
+      implement,
+      {},
+      1,
+    );
+    expect(half.cellM).toBe(1);
+    // An omitted fieldCellM still starts from the 1 m default and coarsens
+    // under the same cap logic.
+    const legacy = planForZoneRequest(field, { acres: 40 }, implement, {});
+    expect(legacy.cellM).toBe(5);
+    const explicit = planForZoneRequest(
+      field,
+      {
+        acres: 40,
+        zones: [
+          { id: 'Z-1', acres: 20 },
+          { id: 'Z-2', acres: 20 },
+        ],
+      },
+      implement,
+      { cellM: 1 },
+      1,
+    );
+    expect(explicit.cellM).toBe(1);
+  });
+
   test('above the cell cap falls back to permille bands with a note', () => {
     const notes: string[] = [];
     const hugePlan = planOperation(
@@ -746,6 +851,13 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     expect(
       notes.some((note) => note.includes(WORK_ORDER_MASK_FALLBACK_NOTE)),
     ).toBe(true);
+    expect(
+      notes.some(
+        (note) =>
+          note.includes('cell-cap 100000 exceeded') &&
+          note.includes('162409 cells'),
+      ),
+    ).toBe(true);
     expect(advanced.coverage?.doneRuns).toEqual(
       permilleBandsForProgress(
         advanced.zones ?? [],
@@ -754,7 +866,7 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     );
     expect(advanced.coverage?.maskDetail).toBe('cell-cap');
     expect(workOrderCoverageNote(advanced)).toEqual({
-      mapState: 'unavailable',
+      mapState: 'simplified',
       reason: 'cell-cap',
       capValue: WORK_ORDER_MASK_CELL_CAP,
     });
@@ -762,6 +874,86 @@ describe('work-order cell masks (Phase 2 §C)', () => {
     expect(advanced.zoneProgress).toEqual({ 'Z-1': 100, 'Z-2': 0 });
     expect(() => assertCoverageInvariants(advanced)).not.toThrow();
     expect(WORK_ORDER_MASK_CELL_CAP).toBeGreaterThan(0);
+  });
+});
+
+describe('zone commit observation readout', () => {
+  test('field observation exposes residue, P stratification and soil-memory multiplier', () => {
+    const base = buildStartingState(catalog);
+    const seeded: FarmState = {
+      ...base,
+      fields: base.fields.map((entry) =>
+        entry.id === 'F-001'
+          ? {
+              ...entry,
+              residueKgHa: 1000,
+              phosphorusStratification: 0.2,
+            }
+          : entry,
+      ),
+    };
+    const order = {
+      ...zonedOrder('WO-OBS-1', [20, 20]),
+      zoneProgress: { 'Z-1': 100, 'Z-2': 0 },
+    };
+    const first = applyZoneCompletion(seeded, order, 'Z-1', seeded.clock);
+    const state: FarmState = { ...first.state, workOrders: [first.order] };
+    const observation = buildObservation(state, { catalog, seed: '1' });
+    const observedField = observation.fields.find(
+      (entry) => entry.id === 'F-001',
+    );
+    const persisted = first.state.fields.find((entry) => entry.id === 'F-001');
+    expect(observedField?.residueKgHa).toBeCloseTo(1000 * Math.sqrt(0.5), 2);
+    expect(observedField?.phosphorusStratification).toBeCloseTo(
+      0.2 * Math.sqrt(0.7),
+      6,
+    );
+    expect(typeof observedField?.soilMemoryMultiplier).toBe('number');
+    const expected = soilMemoryYieldFactor({
+      ...(persisted?.weedSeedbank === undefined
+        ? {}
+        : { weedSeedbank: persisted.weedSeedbank }),
+      ...(persisted?.herbicideCarryover === undefined
+        ? {}
+        : { herbicideCarryover: persisted.herbicideCarryover }),
+      phosphorusStratification: persisted?.phosphorusStratification ?? 0.2,
+      ...(persisted?.erosionLossKgHa === undefined
+        ? {}
+        : { erosionLossKgHa: persisted.erosionLossKgHa }),
+    });
+    expect(observedField?.soilMemoryMultiplier).toBeCloseTo(
+      Math.round(expected * 10000) / 10000,
+      4,
+    );
+  });
+
+  test('observation work orders expose committedZones after a zone commit', () => {
+    const base = buildStartingState(catalog);
+    const order = {
+      ...zonedOrder('WO-OBS-2', [20, 20]),
+      zoneProgress: { 'Z-1': 100, 'Z-2': 100 },
+      committedZones: ['Z-1', 'Z-2'],
+    };
+    const observation = buildObservation(
+      { ...base, workOrders: [order] },
+      { catalog, seed: '1' },
+    );
+    const observed = observation.workOrders.find(
+      (entry) => entry.id === 'WO-OBS-2',
+    );
+    expect(observed?.committedZones).toEqual(['Z-1', 'Z-2']);
+  });
+
+  test('applyZoneCompletion returns the committed order without a second stamp', () => {
+    const base = buildStartingState(catalog);
+    const order = {
+      ...zonedOrder('WO-OBS-3', [20, 20]),
+      zoneProgress: { 'Z-1': 100, 'Z-2': 0 },
+    };
+    const first = applyZoneCompletion(base, order, 'Z-1', base.clock);
+    expect(first.committed).toBe(true);
+    expect(first.order.committedZones).toEqual(['Z-1']);
+    expect(commitZone(first.order, 'Z-1')).toBe(first.order);
   });
 });
 

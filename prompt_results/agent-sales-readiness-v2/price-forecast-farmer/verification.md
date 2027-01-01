@@ -84,3 +84,29 @@ OBS_SALES_PRESENT true ["saleableLots","gradeDiscountLadder","assetSales","eleva
 - `lat.md/tests/**`, `plans/` and `deferred/` were not read, per the prompt.
 - No files in `src/`, tests, catalogs, config or `lat.md/` were modified; only
   this report folder's markdown files were written.
+
+## Post-implementation verification (2026-12-31)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/price-forecast-marketer-farmer-v6.test.ts` | pass (12/12) — PFM-02 forecast-skill sale seam, PFM-09 monotonic forecast id, PFM-01 400 cap, PFM-07 observation forecast subjects. |
+| `bun test tests/unit/price-forecast-resolved-outcomes.test.ts` | pass (3/3) — past-due price forecast resolves from the recorded close with observation `resolvedCount === 1`; future forecast stays pending; `get_forecast_calibration` schema exposes `includeErrors` and `submit_forecast` is registered. |
+| Scoped `bunx tsc --noEmit -p tsconfig.pff-check.json` (temporary config covering `marketing-plan.ts`, `market-system.ts`, `observe.ts`, new test) | pass (no diagnostics). |
+| `bunx biome check src/farmbench/engine/marketing-plan.ts src/farmbench/engine/market-system.ts tests/unit/price-forecast-resolved-outcomes.test.ts` | pass; one pre-existing `noShadow` warning at `market-system.ts:1286` unrelated to this change. |
+| `bunx lat check` | pass after updating `lat.md/tool-catalog.md` and `lat.md/information-programs.md`. |
+
+### New regression test
+
+`tests/unit/price-forecast-resolved-outcomes.test.ts` exercises the Night
+resolution pass end-to-end through the public dispatcher (`submit_forecast` →
+`advance_one_day` × 4 → `state.forecasts` + `get_observation` +
+`get_forecast_calibration`), proving `resolvedYearIndex`, `resolvedDay`,
+`realizedValue`, `error` and `v6.forecast.resolvedCount` now populate.
+
+### Golden/reference impact
+
+`tests/unit/price-forecast-marketer-farmer-v6.test.ts` PFM-02 and the new test
+use derived state; no golden hash regeneration was run. If any full-year golden
+captures `state.forecasts` resolution or `v6.forecast.resolvedCount`, its hash
+will change because forecast rows now resolve after their target day — the
+underlying realized close and calibration numbers are unchanged.

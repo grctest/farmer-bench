@@ -42,3 +42,51 @@ Each finding needs a positive and a negative regression in the source test suite
 - The prompt's `contractor_expense` expectation is not what the current implementation does: tile charges are capitalised to `structures` (consistent with the committed regression). The actionable defect is the basis mismatch (F-01), not the account name.
 - The prompt's current-implementation note says "no High or Critical finding is verified open". This pass re-derived F-01 from current source arithmetic, so that statement is not carried forward.
 - No source, tests, catalogs, config or `lat.md/` were modified during this audit.
+
+---
+
+# Implementation status (2026-12-31)
+
+All twelve findings are IMPLEMENTED and verified by targeted tests. Evidence is
+`runtime-probed` through the tool handlers (`tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts`)
+plus the corrected shared quote-surface tests.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/coop-system.ts#contractorTileInstallEffect` (optional `paidRateCentsPerAcre` now becomes the installed `TileSystem.installCostCentsPerAcre`); callers in `hire-contractor.ts` immediate path and `coop-system.ts` settlement pass the locked per-acre rate | `TDI-F01` tests: immediate and booked hire assert `fieldTileDrainageValueCents(drainage) === costCents` and `tile.installCostCentsPerAcre === ratePerAcre` (was 95,000¢/acre). |
+| F-02 | Medium | Implemented and verified | New `CONTRACTOR_QUOTE_WEEKS = 9` in `contractor-capacity.ts#CONTRACTOR_QUOTE_WEEKS`; used in `machinery.ts#get_contractor_market`, `machinery.ts#get_machinery_status`, `observe-views.ts#quoteWeeksFor`, `foundation.ts#sharedMarketReport`, `hire-contractor.ts` horizon/horizonQuotes/horizonEndDay/nextAvailableWeekForService, `contractor-capacity.ts#bookContractor` candidate scan. Descriptions updated to nine weeks. | `TDI-M1` + `TDI-F02`: market `weekCount === 9`, status/observation strips length 9; `contractor-quote.test.ts` 18 pass. |
+| F-03 | Medium | Implemented (already in tree) and verified | `coop-system.ts#settleDueContractorBookings` accumulates `hire_contractor_crew:<year>:<week>:<service>` markers per settled week via `accumulateContractorCrewMarker`. | `TDI-F03`: settlement writes marker; `bookedCrewDaysForWeek === 4`; cancelled booking leaves 0. |
+| F-04 | Medium | Implemented and verified | `coop-system.ts#contractorTileInstallEffect` computes `derivedDrainageGeometry({ slopePct: slopePctForField(field), soilClass: field.soilClass })`, passes geometry to `installTile`, stamps `installYearIndex = state.clock.yearIndex` | `TDI-F04`: fractions equal derived geometry (>0) and `installYearIndex === clock.yearIndex`. |
+| F-05 | Medium | Implemented (already in tree) and verified | `foundation.ts#sharedMarketReport` reads `contractorContext`/`contractorAvailableCrewDays`; week loop now 9 weeks | `TDI-F05`: shared market tiling booked +4 / available drops after an immediate hire; `CT-23`. |
+| F-06 | Medium | Implemented and verified | `observe-alerts.ts#tillBookingAlerts` now includes `productId === 'tiling'`, emits `contractor:tiling:<id>` naming `cancel_contractor_booking`, the 25% penalty and due day | `TDI-F06`: alert present before settlement, absent after. |
+| F-07 | Low | Implemented and verified | `hire-contractor.ts` booking branch: `offeredRate` no longer forced `undefined` for `tiling`; below-quote returns `VALIDATION_ERROR`, over-market echoed in `ignoredArgs` | `TDI-F07`: below-quote refused with unchanged state; over-market accepted at quote with `ignoredArgs`. |
+| F-08 | Low | Implemented (already in tree) and verified | `contractorPriceRateCents` (physical basis + `contractorFeeMultiplier`) shared by market/status/`get_contractor_rate`/`bookContractor`/`tilingRatePerAcre` | `TDI-M1` (status == market at high standing), `TDI-H3` (published == debit), `contractor-quote` parity tests. |
+| F-09 | Low | Implemented (already in tree) and verified | `observe.ts` `Observation.contractor.quotes.tiling` declared with weeks/nextAvailableWeek/nextAction | `TDI-F02` + `TDI-M2` runtime observation reads. |
+| F-10 | Low | Implemented (already in tree) and verified | `machinery.ts#CONTRACTOR_SERVICES` is now an exported alias of `contractor-capacity.ts#CONTRACTOR_SERVICE_IDS` | `TDI-F10`: identity check and every canonical service quotes in `contractorMarketView`. |
+| F-11 | Low | Implemented and verified | Added `tile_install` variant to `WorkOrderEffectData` (`scheduler/work-orders.ts`); `hire-contractor.ts` maps tiling to `operation: 'custom_hire'` and stamps `effectData: { kind: 'tile_install', ratePerAcreCents }` | `TDI-F11`: order operation is `custom_hire` with `tile_install`; till hire records no `tile_install`. |
+| F-12 | Low | Implemented and verified | `hire-contractor.ts` tiling branch checks `fieldWorkable(...)` and returns `FIELD_NOT_TRAFFICABLE` with enabling hint; `contractorTileInstallEffect` returns null for untrafficable ground so settlement defers with the trafficability reason | `TDI-F12`: saturated field refused non-destructively; saturated booked hire defers without charging/installing. |
+
+## Intentional behavior changes
+
+- F-01: a contractor-installed tile system now stores the paid per-acre rate as its
+  `installCostCentsPerAcre` basis (so `fieldTileDrainageValueCents`, whose holding
+  basis equals the charge) instead of the 95,000¢/acre catalog default. Repair cost
+  (`tileBlowoutRepairCostCents`, 8% of basis) scales proportionally.
+- F-02: the published quote/status/observation/shared-market window widens from 8 to
+  9 weeks; stale test expectations in `tests/contractor-quote.test.ts`,
+  `contractors-custom-tillage.test.ts`, `contractors-custom-combine-harvest.test.ts`
+  and `contractors-custom-spraying.test.ts` were updated to the nine-week contract.
+- F-11: `hire_contractor service:tiling` now records a `custom_hire` work order with
+  a `tile_install` effect instead of a bare `till` order, so agronomy consumers
+  filtering `operation === 'till'` do not mistake it for a tillage pass.
+- F-12: tiling (immediate and booked) now refuses/defers on saturated or frozen
+  ground with `FIELD_NOT_TRAFFICABLE`, matching the `till` service.
+
+## Artifact comparability note
+
+No golden hashes (`tests/golden/canary-hashes.ts`), reference-year, or API manifest
+artifacts were regenerated. The nine-week quote window changes the length of
+`contractor.quotes.*.weeks` arrays in observations and `get_contractor_market` /
+`get_machinery_status`; any pre-existing full-observation snapshot or reference
+artifact that pins an 8-element quote array is stale and should be regenerated
+separately (not done here per instructions).

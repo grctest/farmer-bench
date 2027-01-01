@@ -6,9 +6,13 @@ Audit of `prompts/extra-prompts/information/14-advisor-standing-farmer.md` again
 
 ## Verdict
 
-**Partial / not a live trust signal.** The standing band is published, the weighting number is published, and the truth guard holds. But the weighting is display-only (`STANDING_WEIGHT` only scales a prose precision note); it changes no advice value, no recommendation, no work order, and no settlement. It is also not an *advisor* standing at all — it is the farm's own instantaneous credit band derived from cash/debt, not counterparty reputation earned through behaviour.
+**Implemented: advisor standing is now a live, reputation-derived trust signal.** The audit below originally found the weighted standing band display-only and farm-credit-based. After the fixes recorded in [findings-and-fixes.md](findings-and-fixes.md), advisor standing is derived from each advice source's persisted reputation (`advisorStandingReport`), the published standing weight scales the advice `observation.errorBand` (a weaker advisor → wider band, reported value unchanged), is published structurally as `appliedPrecisionBandCents`/`weightApplication` with `standingEffect: 'advice-error-band'`, and feeds the bounded price adjustment (`advicePrecisionConfidence`) and the harvest frost gate. `get_advice`, `get_standing` and `get_info_network` all surface the band and weighting, the truth guard remains clean, and the farm credit band is published separately as `creditStanding`.
+
+> Original audit finding (kept for provenance): the standing band was published, the weighting number was published, and the truth guard held, but the weighting was display-only (`STANDING_WEIGHT` only scaled a prose precision note) and was derived from the farm's own credit posture rather than counterparty reputation.
 
 ## Stage summary
+
+The rows below are the original audit observations, kept for provenance. The post-fix state for every row is recorded in [findings-and-fixes.md](findings-and-fixes.md) under “Implementation status” (standing now derives from advisor reputation, the weighted error band is live, `get_info_network` surfaces it, and the weighting is published structurally).
 
 | Stage | Verdict | Evidence |
 |---|---|---|
@@ -31,6 +35,7 @@ Audit of `prompts/extra-prompts/information/14-advisor-standing-farmer.md` again
 
 - `probes/probe-standing-advice.seed1.ts` → `probes/probe-standing-advice.seed1.out`
 - `probes/probe-weighting-effect.seed1.ts` → `probes/probe-weighting-effect.seed1.out`
+- `probes/probe-advisor-standing-live.seed1.ts` → `probes/probe-advisor-standing-live.seed1.out` (post-fix evidence: reputation → advisor standing → weighted error band → damped sale multiplier, no `truth` leak)
 
 ## Report contents
 

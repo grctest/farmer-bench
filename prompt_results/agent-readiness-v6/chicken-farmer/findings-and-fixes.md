@@ -328,3 +328,189 @@ origin-stamped egg lot (the `SPECIES_CHORES` label already says so:
   `BROILER_GROWOUT_DAYS`, `dailyMortality`, `reserveCoverageDays`,
   `checkHousingCapacity` all have live callers.
 - `assertPoultryState` / `assertPredationState` are wired into the invariant hub.
+
+---
+
+## Implementation status (2026-12-30)
+
+All eleven findings were re-checked against current source and resolved at the
+root cause. Status below uses **Implemented and verified** or **Already correct
+in current source**.
+
+| ID | Severity | Status |
+|---|---|---|
+| F-01 | High | Implemented and verified |
+| F-02 | High | Implemented and verified |
+| F-03 | High | Implemented and verified |
+| F-04 | Medium | Implemented and verified (clock wiring already present; age readouts added) |
+| F-05 | Medium | Implemented and verified |
+| F-06 | Medium | Implemented and verified |
+| F-07 | Low | Implemented and verified |
+| F-08 | Low | Implemented and verified |
+| F-09 | Low | Implemented and verified |
+| F-10 | Medium | Implemented and verified |
+| F-11 | Low | Already correct in current source; regression test added |
+
+### F-01 (High) — Registered layer program strictly dominated — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/poultry.ts`: new published
+  `UNREGISTERED_LAYER_YIELD_MULTIPLIER = 0.75`.
+- `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`:
+  applies that dock to the layer fallback when `layerCycle === null`.
+- `lat.md/livestock.md`: documents the yield dock.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` —
+a 60-hen registered flock out-yields the same unregistered flock over 365 days;
+light 8 zeroes registered lay while the unregistered baseline stays positive;
+the dock constant is `< 1`.
+
+### F-02 (High) — Forced molt net-negative, never resets lay age — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/poultry.ts`:
+  - `MOLT_COST_CENTS_PER_HEAD = 15`; `startForcedMolt` charges
+    `max(MOLT_COST_CENTS, birdCount × 15)`.
+  - `MOLT_RESET_MATURE_DAYS = 100`; the `advanceLayerProgramNight` recovery
+    branch re-stamps `placementYearIndex/placementDay` (with `ageOffsetDays`)
+    so `layerAgeFactor` restarts near `0.95` after recovery.
+- `lat.md/livestock.md`: documents per-head molt cost and the age reset.
+
+Tests: `tests/unit/v6-chicken-farmer.test.ts` — an aged laying batch molts,
+recovers with `matureDays` reset and lay multiplier ≥ 0.9; the 500-bird molt
+costs `500 × 15`; a second molt / insufficient cash refuses without charging.
+
+Note on the illustrative positive regression: the proposed day-300 → day-365
+window cannot be cash-positive for any implementation that keeps the published
+45-day 15% suppression, because the 45-day output loss exceeds the 65-day
+remaining horizon at any multiplier ≤ 1. The implemented fix makes the second
+lay cycle real for an aged flock with a remaining horizon long enough to repay
+the suppression.
+
+### F-03 (High) — Broiler grow-out loss-making at catalog prices — Implemented
+
+Files/symbols:
+- `src/farmbench/catalog/data/products/livestock.json`: `meat-chicken` base
+  `130 → 160` c/lb (the option-A anchor recalculation).
+- `lat.md/livestock.md`: broiler benchmark anchor updated.
+- `tests/unit/entity-readiness/animals-broiler.test.ts`: the F-12 benchmark
+  test now asserts a positive margin.
+- Stale golden artifact: `tests/golden/canary-hashes.ts` (catalog hash) is
+  documented as stale, not regenerated, per the task rules.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` and the updated
+`animals-broiler.test.ts` assert a positive per-head list-price margin and a
+positive 300-head batch margin.
+
+### F-04 (Medium) — `manage_poultry status` layMultiplier without the clock — Implemented
+
+Current source already passed `state.clock` to both `layerProductionFactor`
+and `layerLayMultiplier`; the audit's "no second argument" note was stale.
+
+Files/symbols:
+- `src/farmbench/engine/poultry.ts`: exported `layerBatchAgeDays` and
+  `layerAgeFactor`.
+- `src/farmbench/tools/registry/poultry.ts`: `status` batch view now publishes
+  `ageDays` and `ageFactor` alongside the clock-derived `layMultiplier`.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — at day 200 the status
+`layMultiplier` equals `layerProductionFactor(herd, clock).multiplier` and the
+batch view publishes the same age/age-factor the tick uses.
+
+### F-05 (Medium) — Free housing capacity and uncharged housing upkeep — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/housing.ts`: `HousingGuideRow.capitalCentsPerHead`
+  added to every `HOUSING_GUIDE_MATRIX` row (freerange 2000, pasture 500,
+  confinement 4000, freestall 8000, brooder 1500, pen 800).
+- `src/farmbench/tools/registry/housing.ts#invokeCreateHousing`: debits
+  `capacityHead × capitalCentsPerHead` from `cash` to `structures` (refuses
+  `INSUFFICIENT_FUNDS` before creating).
+- `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`: charges the
+  published `housingCostCentsPerHeadDay × head` each Night to `utilities`,
+  once-keyed per herd-night, resolving housing kind through
+  `housingKindForHerd`.
+- `lat.md/community-welfare.md`: documents both charges.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — `create_housing` debits the
+capital once; a confined 60-head layer herd adds 120 c night utilities while a
+range herd adds 0.
+
+### F-06 (Medium) — Movement certificate blocks all sales after purchase — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/poultry.ts#poultryAlerts` and
+  `#poultryNextActions`: when `certificateForHerd` is null, publish an alert
+  and a next action naming `manage_livestock action=movement`.
+- `lat.md/livestock.md`: documents the next-action helper's clock/movement
+  read.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — after `buy_livestock` both the
+alert and next-action name `manage_livestock action=movement`; no action
+appears on a native herd; issuing the certificate clears it.
+
+### F-07 (Low) — `set_eggs` placement estimate ignores rearing — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/poultry.ts#setIncubatorEggs`: `expectedPlacementDays`
+  is the hatch day (year-wrap aware) and a new
+  `notStartedLayingUntilDays` = hatch + 126 rearing days is returned.
+- `src/farmbench/tools/registry/poultry.ts`: forwards the new field and
+  documents the 126-day rearing window in the tool description.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — set eggs on day 1 returns
+hatch day 22 and point-of-lay day 148; the batch actually hatches on day 22.
+
+### F-08 (Low) — `collect_eggs` unusable on an unregistered layer flock — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/species-husbandry.ts`: the `collect_eggs` branch falls
+  back to `floor(herd.head)` laying head for an unregistered layer flock.
+- `src/farmbench/engine/species-husbandry.ts#speciesChoreAlerts`: unregistered
+  layer `collect_eggs` no longer points at `manage_poultry action=register`.
+- `lat.md/livestock-systems.md`: documents the unregistered path.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` (unregistered layer mints the
+`EGG-CHORE` lot; broiler still refused) and updated
+`tests/unit/layer-eggs-consequences.test.ts` contract.
+
+### F-09 (Low) — `buy_livestock` schema omits handler aliases — Implemented
+
+Files/symbols:
+- `src/farmbench/tools/livestock/livestock.ts`: `buy_livestock` exported
+  schema now admits `hen`, `layers`, `chicken`, `meat_chicken` and documents
+  `hen/layers → layer`, `chicken/meat_chicken → broiler`.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — `validateToolArgs` accepts the
+four aliases and rejects an unknown species; `chicken` resolves to `broiler`
+and `hen` to `layer`.
+
+### F-10 (Medium) — `perform_species_chore` bypasses scheduler crew capacity — Implemented
+
+Files/symbols:
+- `src/farmbench/engine/species-husbandry.ts`: `SPECIES_CHORES` entries carry
+  published `hours`; `performSpeciesChore` claims them against
+  `phaseCapacity(...).crewHours` using `careTaskHoursForPhase` +
+  `directChoreHoursForPhase`, refusing `PRECONDITION_FAILED` with the same
+  capacity payload and `enablingTool: assign_task` as `husbandry_task`;
+  `SPECIES_CHORE_CARE_TASKS` prevents double counting of chores that already
+  record a care task.
+- `src/farmbench/engine/care.ts#careTaskHoursForPhase`: shared claim helper,
+  also reused by `husbandry_task`.
+- `src/farmbench/engine/herd-work.ts`: `HerdChorePhaseUsage.hours`,
+  `recordDirectHerdChore(..., hours)` and `directChoreHoursForPhase`.
+- `src/farmbench/tools/registry/species-husbandry.ts`: passes the non-care
+  chore hours into `recordDirectHerdChore`.
+- `lat.md/livestock-systems.md`: documents the crew-hour claim.
+
+Test: `tests/unit/v6-chicken-farmer.test.ts` — a single chore succeeds while a
+phase whose crew hours are already claimed refuses with the capacity payload;
+the existing `animals-broiler.test.ts` chore-cap and
+`species-husbandry.test.ts` suites still pass.
+
+### F-11 (Low) — Chore description / behaviour drift — Already correct
+
+The current `perform_species_chore` description already states that
+`collect_eggs` collects eggs into one saleable egg lot, matching the handler.
+Regression test: `tests/unit/v6-chicken-farmer.test.ts` and the existing
+`tests/unit/layer-eggs-consequences.test.ts` description assertion.

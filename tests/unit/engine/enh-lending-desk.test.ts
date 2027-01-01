@@ -235,7 +235,9 @@ describe('co-op call deferral', () => {
 
 describe('co-op call id', () => {
   test('one authoritative call id per crop year', () => {
-    const joined = memberState();
+    const base = memberState();
+    // The annual issuer opens on the published issue day (day 30).
+    const joined = { ...base, clock: { ...base.clock, day: 30 } };
     const first = tool('schedule_coop_capital_call').invoke(
       joined,
       {},

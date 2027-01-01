@@ -73,3 +73,40 @@ Every fix needs a positive and a negative regression scenario in the existing
 test suite; see the per-finding scenarios above and the probe proposal in
 [verification.md](verification.md). No source, tests, catalogues, config or
 `lat.md/` were modified during this audit.
+
+## Implementation status (2026-12-30)
+
+All findings F-BG-01 .. F-BG-13 are **Implemented and verified** against the
+current tree. Status legend: **Implemented and verified** = the code path is
+fixed and covered by a passing positive + negative regression test.
+
+| Id | Sev | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-BG-01 | High | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#geneticsTool.inputSchema` | `tests/unit/agent-readiness-v6-breeding-genetics.test.ts` — schema exposes `cursor`/`limit`/`cullRate`/`mortalityRate`/`growthRate` and array `sires`/`dams`; `validateToolArgs` accepts paging/candidates and rejects `sires:5`, `cursor:-1`, unknown keys |
+| F-BG-02 | High | Implemented and verified | `src/farmbench/engine/livestock-detail-tick.ts#HerdDetailTickInput/advanceHerdDetail`, `src/farmbench/engine/livestock-tick.ts#applyDetail`; donor/sireId threading already in tree | `agent-readiness-v6-breeding-genetics.test.ts` — `advanceHerdDetail` writes offspring with `sireId`, `damId` and sire-EPD-derived `epds`; existing `advanced-reproduction.test.ts` ET donor birth test passes |
+| F-BG-03 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock/#assistBirthLivestock` (removed `daysSinceBirth: 0`) | `agent-readiness-v6-breeding-genetics.test.ts` — parturition and assist_birth keep `daysSinceBirth: 900`, colostrum stamp set, `get_genetics.ageDays` stays 900, immediate rebreed is `REBREEDING_TOO_SOON` (not `BREEDING_NOT_READY`) |
+| F-BG-04 | Medium | Implemented and verified (was fixed in tree; re-verified) | `src/farmbench/engine/advanced-reproduction.ts#normalizeSyncProtocolId`, `#syncProtocolCatalogue` | existing `tests/unit/engine/advanced-reproduction.test.ts` "cosynch alias is accepted and the status tool publishes the protocol catalogue" passes |
+| F-BG-05 | Medium | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts#CROSSFIX_HANDLER_ARG_KEYS.manage_livestock`, `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` | `agent-readiness-v6-breeding-genetics.test.ts` — provider schema has `method`/`sireId`(sire_id)/`heatDetection`/`nitrogenTankLevelPct`/`breedingSpecies`; description lists `genetics`, `mating_plan`, `auction`, `processor_delivery` |
+| F-BG-06 | Medium | Implemented and verified (was fixed in tree; re-verified) | `src/farmbench/engine/advanced-reproduction.ts#prunedTransfers` | existing `advanced-reproduction.test.ts` "embryo transfers prune capped history, record the donor and gate donor readiness" passes |
+| F-BG-07 | Medium | Implemented and verified | `src/farmbench/engine/livestock-cohorts.ts#calveAnimals` (newborn id now `<herd>-NB<year>-<day>-<n>`) | `agent-readiness-v6-breeding-genetics.test.ts` — same day in year 0 and year 1 produce distinct ids |
+| F-BG-08 | Medium | Implemented and verified | `src/farmbench/engine/livestock-genetics.ts#geneticsAdjustedHeadPriceCents`, `src/farmbench/tools/livestock/registry-livestock.ts#liveSaleListedPriceCentsPerHead/#cullQuoteForHerd`, `src/farmbench/tools/registry/animal-care.ts#cull_livestock` | `agent-readiness-v6-breeding-genetics.test.ts` — high-EPD herd pays more at `cull_livestock` and `manage_livestock action=sell`; zero-EPD herd unchanged |
+| F-BG-09 | Low | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#herdStatus` calvingDue predicate | `agent-readiness-v6-breeding-genetics.test.ts` — `get_herd_status.calvingDue` surfaces `BREED-ET-H-001-0-10` |
+| F-BG-10 | Low | Implemented and verified (was fixed in tree; re-verified) | `src/farmbench/engine/livestock-detail-tick.ts` (growth EPDs + `sireGrowthProjection` consumer) | existing `tests/unit/engine/herd-value-and-cap-fixes.test.ts` passes; live tick wiring at `livestock-detail-tick.ts:421-435` |
+| F-BG-11 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-depth.ts#getGeneticsStatus/#manageLivestockDepth` | `agent-readiness-v6-breeding-genetics.test.ts` — opening layer herd returns `VALIDATION_ERROR` naming `buy_livestock`/`dairy_cow`; unknown id stays `UNKNOWN_ID`; breeding herd returns `OK` |
+| F-BG-12 | Low | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts#buy_livestock.inputSchema` (role), `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` | `agent-readiness-v6-breeding-genetics.test.ts` — `buy_livestock {role:'sire'}` banks sire records that appear as mate-selection sire candidates; invalid role refused |
+| F-BG-13 | Medium | Implemented and verified | `src/farmbench/tools/registry/advanced-reproduction.ts` pending filter; timed-AI semen fee already in tree | `agent-readiness-v6-breeding-genetics.test.ts` — `pending` is 1 with `herdId` filter and 2 unfiltered; existing `advanced-reproduction.test.ts` asserts the timed-AI semen fee |
+
+### Intentional behaviour changes
+
+- Manual `parturition` / `assist_birth` no longer reset `daysSinceBirth`; the
+  persisted `colostrum.lastBirth*` stamp is the newborn/rebreeding clock (matches
+  the Night gestation path).
+- Newborn animal/genetics ids now carry `yearIndex`, so cross-year births never
+  collide.
+- Live sale (`manage_livestock action=sell`) and `cull_livestock` now apply the
+  same `geneticsBookValueAdjustment` premium/discount as auction and processor
+  delivery.
+- `buy_livestock` accepts an optional `role` to bank purchased animals as a
+  sire/dam ledger role (default remains `replacement`).
+- `get_genetics` returns a specific prerequisite (`buy_livestock` + breedable
+  species) instead of the generic candidate error on a non-breedable herd.

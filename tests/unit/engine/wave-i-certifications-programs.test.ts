@@ -3,7 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { loadCertificationCatalog } from '../../../src/farmbench/catalog/certifications.ts';
 import { loadEcosystemMarketCatalog } from '../../../src/farmbench/catalog/ecosystem-markets.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { eqipCoverCropRateCentsPerAcre } from '../../../src/farmbench/engine/calibrated-finance.ts';
+import {
+  eqipCoverCropRateCentsPerAcre,
+  fsaElectionDeadlineFor,
+} from '../../../src/farmbench/engine/calibrated-finance.ts';
 import {
   auditCertificationsNight,
   certificationDaysRemaining,
@@ -102,11 +105,16 @@ describe('wave I certification and program fixes', () => {
     });
     expect(outcome.premiumPct).toBe(0);
     expect(outcome.recordsIncompleteApplicationIds).toContain('CERT-T2');
+    const auditClock = {
+      ...run.state.clock,
+      day: run.state.clock.day + 4,
+      ticks: run.state.clock.ticks + 16,
+    };
     const audited = auditCertificationsNight({
-      state: outcome.state,
+      state: { ...outcome.state, clock: auditClock },
       definitions: [definition],
       seed: 'wave-i-records',
-      clock: run.state.clock,
+      clock: auditClock,
       recordViolation,
     });
     expect(audited.auditedApplicationIds).toContain('CERT-T2');
@@ -156,7 +164,10 @@ describe('wave I certification and program fixes', () => {
     });
     expect(rejected.code).toBe('DEADLINE_PASSED');
     expect((rejected.data as { deadlineDay: number }).deadlineDay).toBe(
-      FSA_ENROLMENT_DEADLINE_DAY,
+      fsaElectionDeadlineFor(FSA_ENROLMENT_DEADLINE_DAY + 1),
+    );
+    expect((rejected.data as { windowClosed: boolean }).windowClosed).toBe(
+      true,
     );
   });
 
@@ -180,7 +191,7 @@ describe('wave I certification and program fixes', () => {
             crop: 'corn',
             filedAcres: field!.acres,
           }),
-          programDocsClosedKey('arc_plc'),
+          programDocsClosedKey('arc_plc', 0),
         ],
         funds: {},
       },
@@ -345,7 +356,9 @@ describe('wave I ecosystem and finance tool fixes', () => {
     const run = await createRun({ seed: 'wave-i-clawback' });
     const state: FarmState = {
       ...run.state,
-      ecosystemMarkets: { records: [verified] },
+      ecosystemMarkets: {
+        records: [{ ...verified, settledYearIndex: 0, settledDay: 200 }],
+      },
     };
     const session = createSession({ ...run, state });
     const before = state.finance.cashCents;
@@ -530,7 +543,7 @@ describe('wave I engine wiring fixes', () => {
       moisturePct: 20,
       grade: 'high moisture',
     };
-    expect(dryGrainLot(lot, 15, 8).lot.grade).toBe('US No. 2');
+    expect(dryGrainLot(lot, 15, 8).lot.grade).toBe('US No. 1');
     expect(dryGrainLot(lot, 17, 8).lot.grade).toBe('US No. 3');
     expect(dryGrainLot(lot, 20, 8).lot.grade).toBe('high moisture');
   });

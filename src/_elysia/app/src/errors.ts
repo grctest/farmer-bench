@@ -1,5 +1,6 @@
 import { ParseError, ValidationError } from 'elysia';
 import type { UnknownRecord } from 'type-fest';
+import { isCatalogPinMismatchError } from '../../../farmbench/tools/tool-codes.ts';
 import { requestIdFor } from './ids.ts';
 import {
   type ApiErrorCode,
@@ -166,6 +167,11 @@ export function toApiError(error: unknown): ApiError {
     return new ApiError('BAD_REQUEST', error.message);
   }
   if (error instanceof TypeError) {
+    if (isCatalogPinMismatchError(error)) {
+      return new ApiError('RUN_INVALID', error.message, {
+        toolResultCode: 'CATALOG_PIN_MISMATCH',
+      });
+    }
     return new ApiError('RUN_INVALID', error.message);
   }
   return internal();

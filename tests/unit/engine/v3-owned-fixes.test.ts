@@ -107,7 +107,10 @@ describe('v3 lease settlement fixes', () => {
       (entry) => entry.id === data.pastureFieldId,
     );
     expect(state.fields.length).toBe(fieldsBefore + 1);
-    expect(field?.pastureAcres).toBe(100);
+    // One AUM carries the beef species sustainable-stocking footprint
+    // (1 / 2 AU/ha x 2.471 acres/ha = 1.2355 acres), rounded up to whole
+    // field acres (100 AUM -> 124 acres).
+    expect(field?.pastureAcres).toBe(124);
     expect(field?.forageKgHa).toBeGreaterThan(0);
     const agreement = state.leases?.agreements.find(
       (entry) => entry.leaseId === data.leaseId,

@@ -12,24 +12,41 @@ import {
 // @lat: [[unit-engine#Engine unit tests#id-allocator-high-water]]
 describe('shared id allocators', () => {
   test('machine ids clear live machines and embedded loan references', () => {
-    expect(nextMachineId({ machinery: { machines: [] } })).toBe('M-1');
+    expect(nextMachineId({ machinery: { machines: [] } })).toBe('M-001');
     expect(
       nextMachineId({
         machinery: { machines: [{ machineId: 'M-2' }, { machineId: 'M-4' }] },
       }),
-    ).toBe('M-5');
+    ).toBe('M-005');
     expect(
       nextMachineId({
         machinery: { machines: [] },
         finance: { termLoans: [{ id: 'equipment-loan-M-7-1' }] },
       }),
-    ).toBe('M-8');
+    ).toBe('M-008');
     expect(
       nextMachineId({
         machinery: { machines: [{ machineId: 'M-2' }] },
         finance: { termLoans: [{ id: 'equipment-loan-M-005-1' }] },
       }),
-    ).toBe('M-6');
+    ).toBe('M-006');
+    expect(
+      nextMachineId({
+        machinery: { machines: [] },
+        extendedSystems: { machineIdHighWater: 9 },
+      }),
+    ).toBe('M-010');
+    expect(
+      nextMachineId({
+        machinery: { machines: [] },
+        notices: [
+          {
+            id: 'NOTICE-LEASE-EXPIRED-0-1-M-011',
+            message: 'Leased machine M-011 returned at expiry',
+          },
+        ],
+      }),
+    ).toBe('M-012');
   });
 
   test('machine ids clear terminal work-order and scheduled references', () => {
@@ -38,13 +55,13 @@ describe('shared id allocators', () => {
         machinery: { machines: [] },
         workOrders: [{ machineId: null, lastMachineId: 'M-3' }],
       }),
-    ).toBe('M-4');
+    ).toBe('M-004');
     expect(
       nextMachineId({
         machinery: { machines: [] },
         scheduled: [{ id: 'LEASE-M-5-2', productId: 'M-5' }],
       }),
-    ).toBe('M-6');
+    ).toBe('M-006');
   });
 
   test('field ids clear live fields and persisted lease references', () => {
@@ -114,7 +131,7 @@ describe('id allocation across a sell/re-buy pivot', () => {
       financing: { loanId: string };
     };
     expect(secondData.machineId).not.toBe(firstMachineId);
-    expect(secondData.machineId).toBe('M-2');
+    expect(secondData.machineId).toBe('M-002');
     expect(secondData.financing.loanId).toBe(
       `equipment-loan-${secondData.machineId}-2`,
     );

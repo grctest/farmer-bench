@@ -4,6 +4,21 @@ Runtime + source audit of `prompts/sales-prompts/40-malting-barley-settlement-fa
 
 ## Overall verdict
 
+**Implemented and verified (post-fix).** Every finding F-01–F-16 is enforced in the current tree and covered by fixed-seed seed-1 regression tests; the full 365-day season remains environment-limited (F-17) and is disclosed in [08-settlement-and-evidence.md](08-settlement-and-evidence.md).
+
+### What is now enforced
+
+- The malting premium is contract-only on both rails: `settle_specialty_contract` requires a signed contract bound to the lot and `settle_elevator` applies the malting increment only when a signed `malting_barley` contract exists with an open delivery window (`settle_elevator` otherwise pays the plain grade quote and reports `maltingEnablingTool: settle_specialty_contract`).
+- The default certified `seed-barley` germinates at 96% (above the 95% malting gate) and caller `germinationPct`/`vigor`/`purity` claims on `order_input` are rejected at schema validation.
+- Zoned barley fields record `field.proteinInputs` from the fertiliser pass, so nitrogen rate/timing moves harvest protein; with no recorded program the harvest falls back to soil N; prior-year programs are cleared at harvest/termination and ignored by the year-dated writer.
+- `get_malting_n_guidance` accepts `fieldId`/`soilNSupplyLbAc`/`nitrogenTiming`/`seedLotId` and publishes the 95% germination target plus a pass/fail flag.
+- `get_quality_schedule`, `get_specialty_terms` and the new `get_specialty_contract_status` tool publish the 40 c/bu feed discount, the spec band, document status, delivery window and a malting claim preview.
+- Settlement responses report the paid per-bushel price, `contractPriceCentsPerBu`, the out-of-spec `maltingReason`, and `settlementCents` equal to `payableCents`.
+- `valueFactor` produces an in-band protein cash gradient through the shared `maltingBarleyPriceAdjustment`, and `sell_spot` pays the malting premium so the advertised `enablingTool` resolves to a paying tool.
+- `get_observation` ranks harvested grain ahead of starter consumables, publishes `saleableLotsDropped`, and exposes `identityPreserved` under `sales.credentials.identityPreserved`.
+
+### Original audit verdict (2026-12-29, retained)
+
 **Partially working — the spec-driven malting price is real and settles to cash on the contract path, but the spec gate is not the only way to claim the premium and the shipped default farm cannot reach an in-spec malting lot.**
 
 - **Works:** `maltingBarleyQuality` computes the grade from persisted protein, moisture, germination and DON state; `maltingContractClaimStatus` gates the contract claim (`MALTING_SPEC_REQUIRED` on a missing spec, `maltingSpecsMet: false` out of band); `maltingBarleySettlementCents` pays `market + 150 c/bu` in spec and `feed quote − 40 c/bu` out of spec; the constants `MALTING_PREMIUM_CENTS_PER_BU` (150) and `MALTING_FEED_DISCOUNT_CENTS_PER_BU` (40) are consumed by live payments in both settlement paths; caller price/protein/moisture/germination marks are rejected or echoed in `ignoredArgs`; a signed contract without its five documents fails with `MISSING_DOCUMENT` naming `file_specialty_document`; the tool roles (`sign_specialty_contract`, `file_specialty_document`, `sample_lot`, `record_isolation`, `get_specialty_terms`, `settle_specialty_contract`) are registered and routed.

@@ -16,6 +16,7 @@ import { NAMED_LANDLORD_ID } from './lease-shared.ts';
 import { createLedgerState, postLedgerEntry } from './ledger.ts';
 import {
   applyStructureConditionWrite,
+  machineAgeYears,
   withRecomputedResale,
 } from './machinery.ts';
 import { fuelCapacityFor } from './machinery-system.ts';
@@ -43,6 +44,7 @@ import type {
   InventoryLotState,
   LandParcelState,
   MachineState,
+  ReputationState,
   StructureState,
 } from './state/types.ts';
 import { microclimateForIdentity } from './weather.ts';
@@ -424,6 +426,24 @@ export function attachRealismZonesToField(
   };
 }
 
+/**
+ * Adds the standard two-strip zone layout (and its gridRef) to a field
+ * materialized mid-run (leased, bought or auctioned). Acquired fields then
+ * enter the grid tick instead of silently falling out of the spatial model.
+ */
+export function attachRealismZonesForAcquiredField(
+  field: FieldState,
+  cellM?: SpatialCellM,
+): FieldState {
+  const zones = buildOpeningStripZonesForField({
+    fieldId: field.id,
+    acres: field.acres,
+    widthM: field.widthM,
+    ...(field.soilClass === undefined ? {} : { soilClass: field.soilClass }),
+  });
+  return attachRealismZonesToField(field, zones, cellM ?? field.gridRef?.cellM);
+}
+
 const MAX_OPENING_SETBACK_M = 1_000;
 
 function boundedOpeningSetback(value: number | undefined): number | undefined {
@@ -479,12 +499,19 @@ export interface StartingStateOptions {
     readonly distanceToHouseM?: number;
   };
   readonly coherentMicroclimateIdentityEnabled?: boolean;
+  /**
+   * Persisted standing carried into a new season. Purpose: lets a second
+   * season start from the prior run's counterparty reputation instead of
+   * reseeding neutral. Omitted (the default) keeps the canonical neutral
+   * opening byte-identical.
+   */
+  readonly reputationSeed?: ReputationState;
 }
 
 /**
- * Legacy selector keys stay accepted so existing callers keep compiling, but
- * they no longer select anything: every opening carries realism zones and the
- * stored gridRef uses the default 1 m cell size.
+ * Opening selectors. `rulesetId` stays accepted for legacy callers and fails
+ * closed on anything but `realism_v1`; `cellM` selects the stored gridRef's
+ * cell size (default 1 m) so the opening grid matches `spatial.cellM`.
  */
 type StartingStateOptionsWithLegacySelectors = StartingStateOptions & {
   readonly rulesetId?: RulesetId;
@@ -511,6 +538,11 @@ export function buildStartingState(
   catalog: LoadedCatalogBundle,
   options: StartingStateOptionsWithLegacySelectors = {},
 ): FarmState {
+  if (options.rulesetId !== undefined && options.rulesetId !== 'realism_v1') {
+    throw new RangeError(
+      `unknown ruleset: ${String(options.rulesetId)} (only realism_v1 exists)`,
+    );
+  }
   const leases = catalog.parcels.parcels.filter(
     (parcel) => parcel.starting_lease,
   );
@@ -568,6 +600,10 @@ export function buildStartingState(
         machine.condition > 0
           ? Math.round((machine.resale_value_cents * 100) / machine.condition)
           : machine.resale_value_cents;
+      // Opening-fleet ownership basis: the engine-hour age proxy discloses how
+      // old each unit already is, so stamp a matching acquisition date (a
+      // prior-year offset) instead of leaving the calendar-age branch dead.
+      const openingAgeYears = machineAgeYears(machine.engine_hours);
       return withRecomputedResale(
         {
           machineId: machine.machine_id,
@@ -579,6 +615,8 @@ export function buildStartingState(
           winterExposureEligible: true,
           resaleValueCents: 0,
           fullConditionValueCents,
+          acquisitionYearIndex: -openingAgeYears,
+          acquisitionDay: 1,
           ...(capacity === null
             ? {}
             : {
@@ -641,15 +679,46 @@ export function buildStartingState(
             [
               marketCrop(crop.id),
               {
-                sourceId: `catalog:${crop.id}#provenance.economics`,
-                sourceLabel: 'Catalog crop economics',
+                sourceId: `crop-base-price-${crop.id}`,
+                sourceLabel: 'Catalog crop base price (provisional register)',
                 confidence: crop.provenance.economics.confidence,
                 citation: `catalog/data/crops/${crop.id}.json#provenance.economics`,
+                provenanceRegistered: true,
               },
             ],
           ],
     ),
   );
+  // Catalog market profiles (peak days, pulse shape, per-crop volatility) are
+  // read here so the seasonal path is catalog-backed instead of a code literal.
+  const marketProfileOverrides: Record<
+    string,
+    Partial<import('./markets.ts').MarketPriceProfile>
+  > = {};
+  for (const crop of catalog.crops.crops) {
+    const profile = crop.market_profile;
+    if (profile === undefined) continue;
+    marketProfileOverrides[marketCrop(crop.id)] = {
+      preHarvestPeakDay: profile.pre_harvest_peak_day,
+      harvestPeakDay: profile.harvest_peak_day,
+      ...(profile.pre_harvest_premium === undefined
+        ? {}
+        : { preHarvestPremium: profile.pre_harvest_premium }),
+      ...(profile.pre_harvest_width_days === undefined
+        ? {}
+        : { preHarvestWidthDays: profile.pre_harvest_width_days }),
+      ...(profile.harvest_discount === undefined
+        ? {}
+        : { harvestDiscount: profile.harvest_discount }),
+      ...(profile.harvest_width_days === undefined
+        ? {}
+        : { harvestWidthDays: profile.harvest_width_days }),
+      ...(profile.volatility === undefined
+        ? {}
+        : { volatility: profile.volatility }),
+      ...(profile.unit === undefined ? {} : { unit: profile.unit }),
+    };
+  }
   const openingInventoryValueCents = INVENTORY.reduce(
     (total, lot) => total + lot.valueCents,
     0,
@@ -678,14 +747,10 @@ export function buildStartingState(
   );
 
   const soil = startingSoil();
-  const openingSetbacks = boundedOpeningSetbackFields(
-    options.setbackDistances === undefined
-      ? undefined
-      : {
-          ...parcelSetbackDistances(lease.features),
-          ...options.setbackDistances,
-        },
-  );
+  const openingSetbacks = boundedOpeningSetbackFields({
+    ...parcelSetbackDistances(lease.features),
+    ...(options.setbackDistances ?? {}),
+  });
   const baseField: FieldState = {
     id: 'F-001',
     parcelId: lease.id,
@@ -715,7 +780,9 @@ export function buildStartingState(
     ...openingSetbacks,
   };
   // Every opening carries a realistic two-strip zone layout + gridRef +
-  // distinct per-zone soils; the stored gridRef uses the default 1 m cell size.
+  // distinct per-zone soils; the stored gridRef follows the requested
+  // `spatial.cellM` (default 1 m) so the run config cannot disagree with the
+  // field's grid truth.
   const openingZones = buildOpeningStripZonesForField({
     fieldId: baseField.id,
     acres: baseField.acres,
@@ -728,7 +795,7 @@ export function buildStartingState(
     attachRealismZonesToField(
       baseField,
       openingZones,
-      undefined,
+      options.cellM,
       openingZoneSoilsForField({
         soil: baseField.soil,
         fieldId: baseField.id,
@@ -752,6 +819,20 @@ export function buildStartingState(
     }),
   );
 
+  const neutralReputation = createReputationState([
+    ...Object.values(COUNTERPARTY),
+    NAMED_LANDLORD_ID,
+    ...neighbours.map((neighbour) => `neighbour:${neighbour.id}`),
+  ]);
+  const reputation: ReputationState =
+    options.reputationSeed === undefined
+      ? neutralReputation
+      : {
+          counterparties: {
+            ...neutralReputation.counterparties,
+            ...options.reputationSeed.counterparties,
+          },
+        };
   const state: FarmState = {
     schemaVersion: 1,
     configId: 'standard',
@@ -762,11 +843,16 @@ export function buildStartingState(
       operatingLineCents: OPERATING_LINE_CENTS,
       termLoans: [],
       negativeCashDays: 0,
+      overdraftDays: 0,
       insolventDays: 0,
       propertyTaxInstallmentsPaid: 0,
     },
     leases: { agreements: [startingLease] },
-    market: createMarketState(marketBasePrices, marketBasePriceProvenance),
+    market: createMarketState(
+      marketBasePrices,
+      marketBasePriceProvenance,
+      marketProfileOverrides,
+    ),
     land: { parcels },
     fields,
     machinery: { machines },
@@ -794,13 +880,15 @@ export function buildStartingState(
         consecutiveWorkDays: 0,
         workedHoursToday: 0,
       },
+      // Seed an empty waste seam so the Night inspection (including the
+      // dead-stock duty) runs on an untouched farm instead of being opt-in
+      // by accident.
+      waste: {
+        spills: [],
+      },
     },
     neighbours,
-    reputation: createReputationState([
-      ...Object.values(COUNTERPARTY),
-      NAMED_LANDLORD_ID,
-      ...neighbours.map((neighbour) => `neighbour:${neighbour.id}`),
-    ]),
+    reputation,
   };
 
   const withInfrastructure = OPENING_INFRASTRUCTURE.reduce<FarmState>(
@@ -816,6 +904,8 @@ export function buildStartingState(
       }),
     state,
   );
-  assertStateInvariants(withInfrastructure);
+  assertStateInvariants(withInfrastructure, {
+    grainHandling: catalog.grainHandling,
+  });
   return withInfrastructure;
 }

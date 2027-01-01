@@ -93,3 +93,9 @@ are caught at the hub boundary as well.
   `ledger.ts:664-683`, `invariants.ts:1310-1360`, `core/money.ts`,
   `core/units.ts`.
 - `doc-verified`: `lat.md/finance.md` (`Ledger`), `lat.md/state-model.md`.
+
+## Post-implementation resolution
+
+`assertLedgerBalanced` now rejects duplicate account rows by `accountId`,
+closing the duplicate-zero-row finding (canonical F7). Regression case in
+`tests/unit/engine/invariant-hardening.test.ts`.

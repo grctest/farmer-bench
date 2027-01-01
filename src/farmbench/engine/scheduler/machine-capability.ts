@@ -656,6 +656,8 @@ export function machineCapabilityVerdict(
         reason:
           `implement needs ${boundEquip.required_power_hp} hp but the power unit offers ` +
           `${boundEquip.power_hp ?? 'unknown'} hp`,
+        requiredPowerHp: boundEquip.required_power_hp,
+        offeredPowerHp: boundEquip.power_hp ?? null,
         enablingTool: 'configure_machine',
       },
     };
@@ -844,6 +846,8 @@ export function machineCapabilityVerdict(
             reason:
               `implement needs ${requiredHp} hp but the power unit offers ` +
               `${powerHp ?? 'unknown'} hp`,
+            requiredPowerHp: requiredHp,
+            offeredPowerHp: powerHp,
           },
         };
       }

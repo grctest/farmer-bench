@@ -6,13 +6,34 @@ Re-derived from the current tree on 2026-12-28 for `prompts/environmental-prompt
 
 ## Verdict
 
-**Conditionally ready — the overwintering model is live and consequential, but the honey-profit loop has two hard blockers.**
+**Ready.** All 14 findings from the 2026-12-28 audit are implemented and covered by targeted tests. The overwintering model is live and consequential, and the honey-profit loop now closes end-to-end.
 
 - **Winter survival, feed shortfall, queen failure and Varroa carryover are live, state-mutating, and calibrated.** A fixed-seed probe showed a fed/treated apiary ending with 3/4 survivors at full health (`MITE=0.08`, apiary value 51,273c) versus an untreated apiary ending with 2/4 survivors at health 0 (`MITE=1.00`, apiary value 0c). Winter loss is not cosmetic.
-- **Honey cannot be sold through the public tool surface.** `harvestApiaryHoney` creates lots with no origin/traceability stamp, so `sell_product` rejects them with `TRACEABILITY_INCOMPLETE`; no tool can repair the lot lineage. This blocks the honey-focused profit path.
-- **Pollination contracts cannot pay the farm.** Every offer names one of the farm's own fields, so `pollinationContractIsInternal` marks every accepted contract `internal` (no deposit, no fee, `nightPayableCents = 0`).
-- **A winter Varroa treatment is blocked by residual honey.** Harvest floors to whole pounds, leaving ~0.2 kg on the hive; `manage_bees action=treat` then returns `LABEL_VIOLATION` unless `force: true`, which condemns the crop and sets a farm-wide chemical-residue flag that blocks all honey sales.
-- **In a single 365-day run, winter loss settles on the final tick (day 365 night).** Spring recovery of survivors is only visible with `--years 2+`.
+- **Harvested honey now sells through the public tool surface.** `harvestApiaryHoney` stamps the lot `origin.apiaryId`, which `traceabilityComplete` accepts, so `sell_product` succeeds without any test-only patch. A full-supers harvest also clears the sub-pound rounding remainder, so a legal (non-forced) Varroa treatment follows immediately.
+- **Pollination contracts can pay the farm.** `pollinationOffers` always publishes the field-less calendar offer; accepting it without a `fieldId` creates a `direction: 'rent-out'` contract that posts a booking deposit and settles the delivery cash to `custom_work`.
+- **Orientation is complete.** `get_apiary_quality` and `ApiaryObservation` publish `nextQueenCheckDay`, `queenCheckDaysUntil`, `queenFailureProbability`, `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks` and the calibrated winter-survivor expectation; `deriveWinterRisk` now includes the queenless penalty.
+- **Horizon.** Winter loss settles on day 365 Night; run the lens with `--years 2+` to observe spring recovery of survivors in the scored window (documented in the prompt).
+
+## Implementation status
+
+| Finding | Severity | Status |
+|---|---|---|
+| F1 Honey traceability | Critical | Implemented and verified |
+| F2 Residual honey blocks treatment | High | Implemented and verified |
+| F3 Pollination contracts payable | Medium | Implemented and verified |
+| F4 Queen checkpoint exposure | Medium | Implemented and verified |
+| F5 `deriveWinterRisk` queenless risk | Medium | Implemented and verified |
+| F6 Apiary test baseline | — | Implemented and verified |
+| F7 Single-year scoring horizon | Medium | Implemented and verified (prompt horizon documented) |
+| F8 Farm-wide residue signposting | Medium | Implemented and verified |
+| F9 Starvation grace cap documentation | Low | Implemented and verified |
+| F10 Calibrated survivor expectation | Low | Implemented and verified |
+| F11 Seasonal feed-ETA alert gating | Low | Implemented and verified |
+| F12 Split daughter queen requirement | Low | Implemented and verified |
+| F13 Reserve details in `get_apiary_quality` | Low | Implemented and verified |
+| F14 `lat.md` winter-loss attribution | Low | Implemented and verified |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the per-finding file/symbol and test evidence, and [verification.md](verification.md) for the exact targeted commands.
 
 ## Evidence classes used
 
@@ -47,10 +68,10 @@ Test baseline at audit time: `bun test` over the six apiary test files produced 
 
 | Stage | Status |
 |---|---|
-| 1. Orientation | Works, with a queen-checkpoint observability gap |
-| 2. Winter survival curve | Live and consequential; `apiaryWinterSurvivors` is advisory text only |
+| 1. Orientation | Works; next queen checkpoint, reserves and calibrated survivor expectation exposed |
+| 2. Winter survival curve | Live and consequential; `apiaryWinterSurvivors` is advisory text only (documented) |
 | 3. Feed shortfall | Live; day-60/day-365 deficit settlement weakens/kills colonies |
-| 4. Queen failure | Live; requeening recovers; next checkpoint not surfaced |
-| 5. Varroa carryover | Live and compounding; treatment blocked by residual honey |
-| 6. Spring build | Live over multi-year runs; honey sale and pollination revenue blocked |
-| 7. Profit | Overwintering is rewarded, but honey revenue path is unreachable |
+| 4. Queen failure | Live; requeening recovers; next checkpoint is published |
+| 5. Varroa carryover | Live and compounding; harvest clears the supers for a legal pre-winter treatment |
+| 6. Spring build | Live over multi-year runs; honey sale and paid pollination rent-out both settle |
+| 7. Profit | Overwintering is rewarded and honey/pollination revenue is reachable |

@@ -1,8 +1,49 @@
 # Liquidity-manager farmer — agentic readiness audit
 
-Audit of the cash-flow-guardian treasury loop for `prompts/scenario-prompts/34-liquidity-manager-farmer.md`, re-derived from current source on 2026-12-29.
+Audit of the cash-flow-guardian treasury loop for `prompts/scenario-prompts/34-liquidity-manager-farmer.md`, re-derived from current source on 2026-12-29 and remediated/verified on 2026-12-31.
 
-## Verdict
+## Current status (post-remediation, 2026-12-31)
+
+**Verdict: Fully functional at the technical/source level. Persona economics remain unproven by a fixed-seed dispatcher run.**
+
+- **Technical support — fully functional (source-verified + targeted regression tests).**
+  All 12 findings (LM-01..LM-12) are implemented and covered by
+  `tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` (17 passing
+  tests). The treasury loop is exposed once, phase-open, reachable, executed and
+  settled through the ledger/NAV/invariant path. The shared
+  `operatingLineDrawCeilingCents` authority now backs `project_cash_flow`,
+  `Observation.cashFlow`, `borrow_operating_line` and the Night term-loan
+  auto-draw, so the projection, observation and draw gates agree.
+- **Economic result — not established.** No fixed-seed 365-day public-dispatcher
+  probe for this persona was run. The committed generic baseline is unchanged
+  evidence only (not a persona profitability claim).
+
+## Remediation implementation status
+
+| ID | Rank | Status | Summary of fix |
+|---|---|---|---|
+| LM-01 | Medium | Implemented and verified | `project_cash_flow` uses the shared `operatingLineDrawCeilingCents` headroom and derives `critical` from `projectedBalanceWithCreditCents < 0`; `Observation.cashFlow` uses the same ceiling. |
+| LM-02 | Medium | Implemented and verified | `serviceDueTermLoans` already draws within `operatingLineDrawCeilingCents`; regression added. |
+| LM-03 | Medium | Implemented and verified | D rating reports `NO_NEW_CREDIT` and refuses approval; regression added. |
+| LM-04 | Medium | Implemented and verified | `get_credit_status` now publishes the same `recorded`/`hypothetical` wrapper shape as `get_lender_status`; both descriptions document it. |
+| LM-05 | Medium | Implemented and verified | `project_cash_flow` publishes a `coverage` disclaimer naming excluded income sources and the enabling tools. |
+| LM-06 | Low | Implemented and verified | Structures lien refusal writes `COVENANT_COLLATERAL_SALE_MARKER`; release clears it. |
+| LM-07 | Low | Implemented and verified | Overdraft distress uses the separate `overdraftDays` counter incremented before the gate; regression added. |
+| LM-08 | Low | Implemented and verified | `Observation.nav` publishes both `holdingCents` and `forcedCents`; regression added. |
+| LM-09 | Low | Implemented and verified | Lender consent is year-stamped (`lender_consent:new_debt:<year>`), so prior-year consent cannot suppress the new year's marker. |
+| LM-10 | Low | Implemented and verified | `loan_due:<id>` deadline names `repay_term_loan` instead of the inspection tool. |
+| LM-11 | Low | Implemented and verified | `repay_operating_line` description is interest-first and reports `interestPortionCents`/`principalPortionCents`. |
+| LM-12 | Low | Implemented and verified | `request_credit` rejects an unresolved `collateralId` with `UNKNOWN_COLLATERAL` before scheduling. |
+
+Regression coverage: `tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts`.
+See [findings-and-fixes.md](findings-and-fixes.md) for per-finding files/symbols and
+[verification.md](verification.md) for exact commands and results.
+
+---
+
+## Pre-remediation snapshot (2026-12-29)
+
+### Verdict
 
 **Partially functional**
 

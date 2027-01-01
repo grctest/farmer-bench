@@ -100,7 +100,9 @@ describe('drought-pasture-failure livestock farmer fixes', () => {
     const herd = {
       ...source,
       head: 10,
-      waterReserveL: 1_000,
+      // Layer need is 0.25 L/head/day, so 10 L is ~4 days wet and ~2.7 days
+      // at the 1.5x drought multiplier.
+      waterReserveL: 10,
       // Heated trough so the read on the spring day is not discounted by
       // freeze share; this test isolates the drought water-need multiplier.
       waterQuality: { qualityScore: 1, frozenFraction: 0, heated: true },

@@ -20,11 +20,19 @@ export function sprayEfficacyForField(
       ? recentSpray.effectData.productId
       : undefined;
   if (productId === undefined) return 1;
+  const applyingMachineId =
+    recentSpray?.effectData?.kind === 'spray_field'
+      ? (recentSpray.effectData.sprayerMachineId ??
+        recentSpray.configuredAttachmentId ??
+        recentSpray.machineId ??
+        undefined)
+      : undefined;
   const base = sprayEfficacyMultiplier(
     state,
     productId,
     fieldId,
     completedClock,
+    applyingMachineId ?? undefined,
   );
   if (recentSpray?.effectData?.kind !== 'spray_field') return base;
   const overapplyPct = recentSpray.effectData.overapplyPct ?? 0;

@@ -74,7 +74,7 @@ Covers [[tests/contractor-hire-recorded-only.test.ts]] with 5 tests.
 
 ## contractor-quote
 
-Verifies published contractor quote surface: market and machinery status publish exactly eight weeks; the booking horizon matches the eight-week quote surface; quotes and rates are ceiled to whole dimes.
+Verifies published contractor quote surface: market and machinery status publish exactly nine weeks; the booking horizon scans nine weeks ahead over the nine-week surface; quotes and rates are ceiled to whole dimes.
 
 Covers [[tests/contractor-quote.test.ts]] with 10 tests.
 
@@ -166,7 +166,7 @@ Covers [[tests/haul-capacity.test.ts]] with 4 tests.
 
 Verifies EC-011 helpers gain live readouts: head-weighted tank temperature feeds the bulk-tank observation; survivor projection is advisory and never credits deaths; nitrate credit decays and dedupes by application identity.
 
-Covers [[tests/helper-wiring.test.ts]] with 6 tests.
+Covers [[tests/helper-wiring.test.ts]] with 7 tests.
 
 ## infrastructure-observation
 
@@ -176,7 +176,7 @@ Covers [[tests/infrastructure-observation.test.ts]] with 5 tests.
 
 ## insurance-claims
 
-Verifies INSURANCE_CLAIM_LATE is the published late-claim code: a late report returns the same code on the notice and tool result; both legacy and published codes stay registered during transition; a denial recorded after the loss does...
+Verifies CLAIM_LATE is the published late-claim code: a late report returns the same code on the notice and result; both codes stay registered (INSURANCE_CLAIM_LATE aliases to CLAIM_LATE); a denial recorded after the loss does...
 
 Covers [[tests/insurance-claims.test.ts]] with 4 tests.
 
@@ -281,6 +281,12 @@ Covers [[tests/storage-bin-prep.test.ts]] with 7 tests.
 Verifies opt-in rotation policy: advisory scoring is unchanged; strict rejects with an enabling hint; planting refuses a tight rotation under opt-in without mutating state; advisory score unchanged; strict incomplete ticket carries a hint.
 
 Covers [[tests/strict-policy-gates.test.ts]] with 8 tests.
+
+## unreported-movement-farmer
+
+Covers the T7 unreported-movement audit: the control-zone code reaches the agent as a rejected result, clear flags are echoed, the `herdId` movement filter is admitted, and a zone outlives the depopulated flock.
+
+Covers [[tests/unit/unreported-movement-farmer.test.ts]] with 7 tests.
 
 ## verification-telemetry
 

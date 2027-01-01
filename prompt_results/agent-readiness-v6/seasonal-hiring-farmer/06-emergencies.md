@@ -54,3 +54,7 @@
 | One resolution per emergency per day across both paths | **fail (F-02)** | source-verified |
 | Emergency schedule visible before a call | **fail (F-04)** | source-verified |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+F-02 and F-04 are implemented and verified. `settleNightEmergency` in `src/farmbench/engine/labour-emergency.ts` is now the single settlement authority used by both the Night pass and `resolve_night_emergency`: it prices the state on-call wage, posts covered `labor`/`cash` overtime, applies the published uncovered losses, and shares the `NOTICE-NIGHT-EMERGENCY-<kind>-<year>-<day>` once-key (a repeat daytime call returns `ALREADY_RESOLVED`). The reserve observation and `set_labour_reserve` response publish the emergency schedule and bond coverage. The pre-remediation F-02/F-04 rows above are historical; current checks: pass. Regression: `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` F-02 and F-04.

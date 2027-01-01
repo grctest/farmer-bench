@@ -1407,7 +1407,7 @@ export function summarizeCalibrationBands(
 }
 
 /** Current UTC date; the documented expiry fallback when no artifact date is supplied. */
-function calibrationReviewAsOf(): string {
+export function calibrationReviewAsOf(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
@@ -1420,40 +1420,37 @@ function calibrationReviewAsOf(): string {
  */
 export function calibrationAcceptanceGate(
   results: readonly CalibrationBandResult[],
-  reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  reviews: readonly CalibrationDeviationReview[] = activeCalibrationDeviationReviews(),
   asOf: string = calibrationReviewAsOf(),
 ): CalibrationAcceptanceGate {
   const blockerRegistry = CALIBRATION_ACCEPTANCE_BLOCKERS;
   const blockerReconciliation = calibrationBlockerReconciliation(results);
   const blockers: string[] = [];
   const blockedIds = new Set<string>();
+  let evidenceBlockers = 0;
   for (const result of results) {
     if (result.disposition === 'missing-observation') {
       blockers.push(`${result.id}: missing observation`);
       blockedIds.add(result.id);
+      evidenceBlockers += 1;
     } else if (result.disposition === 'incompatible-units') {
       blockers.push(`${result.id}: unit mismatch`);
       blockedIds.add(result.id);
+      evidenceBlockers += 1;
     }
-  }
-  if (blockers.length > 0) {
-    return {
-      ok: false,
-      status: 'blocked',
-      reason: `${blockers.length} calibration band(s) lack usable evidence`,
-      blockers,
-      blockerRegistry,
-      blockerReconciliation,
-    };
   }
   const documented = results.filter(
     (result) => result.disposition === 'documented',
   );
   // A documented deviation needs a scoped accept review; none auto-passes.
+  // Every blocker is accumulated: a missing observation must not hide a
+  // documented deviation that lacks a review.
+  let deviationBlockers = 0;
   for (const result of documented) {
     if (deviationReviewFor(result, reviews, asOf)?.decision !== 'accept') {
       blockers.push(`${result.id}: unreviewed out-of-band deviation`);
       blockedIds.add(result.id);
+      deviationBlockers += 1;
     }
   }
   // A registered blocker is held open on purpose; a band review cannot waive it.
@@ -1464,13 +1461,24 @@ export function calibrationAcceptanceGate(
     registryBlockers += 1;
   }
   if (blockers.length > 0) {
+    const reasons: string[] = [];
+    if (evidenceBlockers > 0) {
+      reasons.push(
+        `${evidenceBlockers} calibration band(s) lack usable evidence`,
+      );
+    }
+    if (deviationBlockers > 0) {
+      reasons.push(
+        `${deviationBlockers} calibration deviation(s) are not covered by a scoped review`,
+      );
+    }
+    if (registryBlockers > 0) {
+      reasons.push(`${registryBlockers} from the acceptance registry`);
+    }
     return {
       ok: false,
       status: 'blocked',
-      reason:
-        registryBlockers > 0
-          ? `${blockers.length} calibration blocker(s) remain open (${registryBlockers} from the acceptance registry)`
-          : `${blockers.length} calibration deviation(s) are not covered by a scoped review`,
+      reason: `${blockers.length} calibration blocker(s): ${reasons.join('; ')}`,
       blockers,
       blockerRegistry,
       blockerReconciliation,
@@ -1495,110 +1503,27 @@ export function calibrationAcceptanceGate(
  * band; `reject` keeps the deviation visible and fail-closed until mechanics or
  * the band changes. Every accepted deviation remains listed in the report.
  */
-export type CalibrationDeviationDecision = 'accept' | 'reject';
+import {
+  activeCalibrationDeviationReviews,
+  CALIBRATION_REVIEW_AS_OF,
+  CALIBRATION_REVIEW_SOURCE_VERSION,
+  type CalibrationDeviationDecision,
+  type CalibrationDeviationReview,
+  CALIBRATION_DEVIATION_REVIEWS as DEFAULT_CALIBRATION_DEVIATION_REVIEWS,
+  loadCalibrationDeviationReviewFile,
+} from './calibration-reviews.ts';
 
-/** Structured calibration deviation review exchanged between calibration callers. */
-export interface CalibrationDeviationReview {
-  readonly bandId: string;
-  readonly sourceId: string;
-  readonly decision: CalibrationDeviationDecision;
-  readonly rationale: string;
-  readonly owner: string;
-  readonly issue: string;
-  /** Source packet/version the sign-off applies to (scope binding). */
-  readonly sourceVersion?: string;
-  /** Inclusive observation range the sign-off covers; outside it, fail closed. */
-  readonly observedMin?: number;
-  readonly observedMax?: number;
-  /** ISO date after which the waiver no longer applies. */
-  readonly expiresOn?: string;
-  /** Follow-up owner request when the review cannot be closed in this chunk. */
-  readonly seamRequest?: string;
-}
+export {
+  CALIBRATION_REVIEW_AS_OF,
+  CALIBRATION_REVIEW_SOURCE_VERSION,
+  type CalibrationDeviationDecision,
+  type CalibrationDeviationReview,
+  loadCalibrationDeviationReviewFile,
+};
 
 /** Shared calibration deviation reviews constant used across calibration calculations. */
 export const CALIBRATION_DEVIATION_REVIEWS: readonly CalibrationDeviationReview[] =
-  [
-    {
-      bandId: 'corn-gdd-to-maturity',
-      sourceVersion: 'packet-v1',
-      observedMin: 1400,
-      observedMax: 1450,
-      expiresOn: '2027-12-31',
-      sourceId: 'corn-gdd-to-maturity-c-days',
-      decision: 'accept',
-      rationale:
-        'The packet GDD table prints Celsius base/upper temperatures but an unlabelled maturity target. The 2450-2700 target equals about 1361-1500 C-days under the Fahrenheit convention; the catalog value of 1425 C-days is inside that range. Keep the engine value and treat the original band as a Fahrenheit-labelled packet row.',
-      owner: 'agronomy',
-      issue: 'crop-phenology-unverified',
-    },
-    {
-      bandId: 'soybean-gdd-to-maturity',
-      sourceVersion: 'packet-v1',
-      observedMin: 1190,
-      observedMax: 1210,
-      expiresOn: '2027-12-31',
-      sourceId: 'soybean-gdd-to-maturity-c-days',
-      decision: 'accept',
-      rationale:
-        'The packet soybean target of 2200-2500 converts to about 1222-1389 C-days. The catalog value of 1200 C-days is within the recorded tolerance of the converted lower bound, so the deviation is a unit-convention artifact rather than a separate value error.',
-      owner: 'agronomy',
-      issue: 'crop-phenology-unverified',
-    },
-    {
-      bandId: 'soil-denitrification-onset',
-      sourceVersion: 'packet-v1',
-      observedMin: 0.59,
-      observedMax: 0.61,
-      expiresOn: '2027-12-31',
-      sourceId: 'soil-denitrification-wfps-threshold',
-      decision: 'accept',
-      rationale:
-        'The packet near-saturation trigger of about 0.85 WFPS is an upper-bound loss condition, while the engine deliberately starts anaerobic loss at 0.60 WFPS. Accept the earlier engine onset as conservative and keep 0.60 in the provisional inventory; the source band remains the near-saturation reference.',
-      owner: 'agronomy',
-      issue: 'soil-chemistry-unverified',
-      seamRequest:
-        'C2/agronomy: if the packet near-saturation rule is intended as the sole trigger, align dailyDenitrificationLossKgHa and update this band; otherwise publish 0.60 as the onset threshold.',
-    },
-    {
-      bandId: 'soybean-planting-loss-late',
-      sourceVersion: 'packet-v1',
-      observedMin: 0.0068,
-      observedMax: 0.0072,
-      expiresOn: '2027-12-31',
-      sourceId: 'soybean-planting-loss-late-pct-per-day',
-      decision: 'accept',
-      rationale:
-        'The packet gives two late phases (0.4%/day after May 20 and 1.2%/day after June 5). The engine single slope of 0.7%/day sits between them, so accept it as a blended late-season slope and keep the band record for the phase-specific follow-up.',
-      owner: 'agronomy',
-      issue: 'planting-timing-unverified',
-    },
-    {
-      bandId: 'soil-ph-optimum',
-      sourceVersion: 'packet-v1',
-      observedMin: 5.7,
-      observedMax: 5.9,
-      expiresOn: '2027-12-31',
-      sourceId: 'soil-ph-optimum',
-      decision: 'accept',
-      rationale:
-        'The band records the agronomic optimum pH (6-7), but the now-dynamic texture profiles seed silt-loam topsoil at pH 5.8, a realistic slightly acidic starting condition that motivates liming. Accept the texture-derived starting pH as intentional and keep the optimum band for the sufficiency follow-up.',
-      owner: 'agronomy',
-      issue: 'soil-chemistry-unverified',
-      seamRequest:
-        'C2/agronomy: if the starting pH is meant to sit inside the optimum band, adjust the silt-loam texture profile and this waiver together; otherwise publish the texture-derived starting pH as the band basis.',
-    },
-  ];
-
-/** Finds the recorded decision for a band, or null when none was needed. */
-/**
- * Deterministic review baseline for callers that need reproducible expiry
- * checks. Live callers pass the artifact or run date; when no date is supplied,
- * expiry is judged against the current UTC date.
- */
-export const CALIBRATION_REVIEW_AS_OF = '2026-11-14';
-
-export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
+  DEFAULT_CALIBRATION_DEVIATION_REVIEWS;
 
 /**
  * Finds the review that covers an observed deviation. A waiver is scoped to the
@@ -1608,7 +1533,7 @@ export const CALIBRATION_REVIEW_SOURCE_VERSION = 'packet-v1';
  */
 export function deviationReviewFor(
   result: Pick<CalibrationBandResult, 'id' | 'observed' | 'sourceId'>,
-  reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  reviews: readonly CalibrationDeviationReview[] = activeCalibrationDeviationReviews(),
   asOf: string = calibrationReviewAsOf(),
 ): CalibrationDeviationReview | null {
   return (
@@ -1665,7 +1590,7 @@ export function calibrationBlockerReconciliation(
  */
 export function calibrationEvidence(
   results: readonly CalibrationBandResult[],
-  reviews: readonly CalibrationDeviationReview[] = CALIBRATION_DEVIATION_REVIEWS,
+  reviews: readonly CalibrationDeviationReview[] = activeCalibrationDeviationReviews(),
   asOf: string = calibrationReviewAsOf(),
 ): {
   readonly metrics: readonly {

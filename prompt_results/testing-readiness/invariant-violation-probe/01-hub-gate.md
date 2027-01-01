@@ -69,3 +69,11 @@ needed for direct invariant calls. Dispatcher probes used seed `1`.
   `facade.ts:300-345`, `snapshot-storage.ts:356-379`.
 - `doc-verified`: `lat.md/simulation.md`, `lat.md/invariants.md`,
   `lat.md/error-model.md`.
+
+## Post-implementation resolution
+
+- `assertStateInvariants` now prefixes every failure with `[<domain>]` (F5).
+- `assertSummaryInvariants` now validates work-order status, operation and
+  `progressPct`, so an invalid operation fails the first day-phase tick (F4);
+  the night-close cadence for the full hub is unchanged and still documented in
+  `lat.md/simulation.md`.

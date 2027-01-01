@@ -30,3 +30,7 @@ All four rejection paths behaved as documented.
 ## Conclusion
 
 The canonical order and set-equality gate work on the default benchmark path. The only gap is that `runTick`'s set-equality check is optional for direct custom-system callers; record as a comparability-hardening fix (F4), not a current benchmark failure.
+
+## Implementation status (2026-12-30)
+
+F4 is fixed and verified — see [findings-and-fixes.md#Implementation status](findings-and-fixes.md#implementation-status): a non-empty `systems` list must now supply `expected` (exact match) or an explicit `allowPartialSystems: true` benchmark opt-out.

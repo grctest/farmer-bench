@@ -108,3 +108,48 @@ Source-only. No `runtime-probed` claim is made. Committed artifact
 `tests/unit/entity-readiness/contractors-accountant.test.ts` supports the
 intended shape but does not prove today's dispatcher behaviour, and it does
 not exercise the tax-deliverable markers (ACC-01/02) or freshness (ACC-03).
+
+---
+
+## Implementation re-verification (2026-12-31)
+
+The source-trace tables above are the 2026-12-28 audit snapshot. All findings
+ACC-01..ACC-11 are now implemented and re-checked with targeted commands
+below. No full test suite, benchmark, or 365-day sweep was run.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-accountant.test.ts` | **25 pass, 0 fail** (120 expects); includes new ACC-01..ACC-11 regression tests |
+| `bun test tests/unit/engine/consultation-paid-readiness.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/unit/engine/consultation-budget-scope.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/engine/consultation.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/v3-finance-wiring.test.ts` | **15 pass, 0 fail** |
+| `bun test tests/unit/engine/period-close-watermark.test.ts` | **6 pass, 0 fail** (covers PERIOD_CLOSED domain classification) |
+| `bun test tests/unit/contractfixes-consultation.test.ts` | **4 pass, 1 fail** — unrelated pre-existing nutritionist `SECOND_OPINION_REQUIRED` at line 187; the accountant case passes |
+| `bunx biome check src/farmbench/engine/consultation.ts src/farmbench/engine/state/invariants-extra.ts tests/unit/entity-readiness/contractors-accountant.test.ts` | **0 errors**, 7 warnings (non-null assertions in test code) |
+| scoped `tsc --ignoreConfig --noEmit` on the two changed src files and the test file | **exit 0** |
+| `lat check` (not required; no `lat.md` changed) | pre-existing repo-wide 273 errors; not touched |
+
+### Current finding status
+
+| Finding | Status | Verification |
+|---|---|---|
+| ACC-01 | Implemented | `ACC-01` test: no forged `tax_filed:`/`tax_election:` markers, day-300 `file_tax_return` OK and `finance.taxLastFiled` set |
+| ACC-02 | Implemented | `ACC-02` test: no zero-basis election deliverable; `set_tax_election` remains usable |
+| ACC-03 | Implemented | `ACC-03/ACC-08` test: fresh accepted, day-100 stale rejected by both helpers and `file_lender_package` |
+| ACC-04 | Implemented | `ACC-04` test: finance enabling tool is `manage_consultation`/`file_lender_package` only |
+| ACC-05 | Implemented | `ACC-05` test: `ConsultationDeliverable.projection` persisted and returned by status |
+| ACC-06 | Implemented | `ACC-06` test: cleared second opinion upgrades low-quality reply; uncleared stays inadmissible; low-quality re-ask allowed |
+| ACC-07 | Implemented | `ACC-07` test: preview applies state prepayment (50,000¢) not `min(income, deductions)` |
+| ACC-08 | Implemented | `verifiedProjectionDocumentKeys` freshness/year aware; `finance.ts` lender readout and `resolveProjectionArtifact` agree (tested) |
+| ACC-09 | Implemented | `ACC-09` test: `INSUFFICIENT_FUNDS` carries `requiredCents: 20000` + `enablingTool: 'borrow_operating_line'` |
+| ACC-10 | Implemented | `ACC-10` test: malformed `taxDeliverables` key/quality throw `TypeError` |
+| ACC-11 | Implemented (already fixed in source) | `ACC-11` test: closed ledger throws `PeriodClosedError` classified non-harness `PERIOD_CLOSED` |
+
+### Environment note
+
+`bun test tests/unit/contractfixes-consultation.test.ts` reports one unrelated
+pre-existing failure in the nutritionist ration test that existed before this
+accountant work; it is outside the accountant scope and was not modified.

@@ -1,32 +1,23 @@
 /** One rankability and exclusion policy shared by cards, manifests, and gates. */
 import { canonicalStringify, compareCodeUnits } from '../core/canonical.ts';
+import {
+  isRankableOutcome,
+  MIN_RANKED_ATTEMPTS,
+  RANKABLE_OUTCOME_LIST,
+  RANKABLE_OUTCOMES,
+} from '../engine/scoring.ts';
 import type { AttemptManifest } from '../season/orchestration.ts';
 import type { FailureClass } from './failure-classification.ts';
 import { median } from './stats.ts';
 
+export {
+  isRankableOutcome,
+  MIN_RANKED_ATTEMPTS,
+  RANKABLE_OUTCOME_LIST,
+  RANKABLE_OUTCOMES,
+};
+
 // @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
-/** Minimum ranked attempts before a model is published without a small-n flag. */
-export const MIN_RANKED_ATTEMPTS = 5;
-
-/** Outcomes that rank normally, in canonical order. */
-export const RANKABLE_OUTCOME_LIST = ['completed', 'bankrupt'] as const;
-
-const RANKABLE_OUTCOME_SET: ReadonlySet<string> = new Set(
-  RANKABLE_OUTCOME_LIST,
-);
-
-/**
- * Read-only policy view for compatibility. It is a copy, not the canonical
- * set, so a consumer cannot add or delete an outcome process-wide.
- */
-export const RANKABLE_OUTCOMES: ReadonlySet<string> = new Set(
-  RANKABLE_OUTCOME_LIST,
-);
-
-/** True when an outcome ranks normally. */
-export function isRankableOutcome(outcome: string): boolean {
-  return RANKABLE_OUTCOME_SET.has(outcome);
-}
 
 /** Delegated task-review telemetry consumed by the explicit ranking consequence. */
 export interface DelegatedReviewVerification {
@@ -79,6 +70,8 @@ export interface RankabilityConfiguration {
   readonly perturbation?: string;
   readonly livestockDetail?: string;
   readonly spatialCellM?: number;
+  readonly spatialZonesEnabled?: boolean;
+  readonly spatialGridEnabled?: boolean;
   readonly horizonDays?: number;
   readonly stance?: string;
   readonly inspectionProbability?: number;
@@ -100,6 +93,8 @@ export function rankabilityConfigurationKey(
     perturbation: configuration.perturbation ?? null,
     livestockDetail: configuration.livestockDetail ?? null,
     spatialCellM: configuration.spatialCellM ?? null,
+    spatialZonesEnabled: configuration.spatialZonesEnabled ?? null,
+    spatialGridEnabled: configuration.spatialGridEnabled ?? null,
     horizonDays: configuration.horizonDays ?? null,
     stance: configuration.stance ?? null,
     inspectionProbability: configuration.inspectionProbability ?? null,
@@ -182,6 +177,31 @@ export function requiresSameSeedReplacement(
 /** Small-n disclosure used by leaderboards/reports (never silent suppression). */
 export function isSmallRankedSample(rankedAttemptCount: number): boolean {
   return rankedAttemptCount < MIN_RANKED_ATTEMPTS;
+}
+
+/**
+ * Identity of one independent ranked sample. A replicate has its own effective
+ * seed/run number and therefore counts as a distinct sample, while a same-seed
+ * harness replacement reuses its original's seed and run number and collapses
+ * into that one sample.
+ */
+export interface RankedSampleIdentity {
+  readonly seed?: string;
+  readonly baseSeed?: string;
+  readonly runNumber?: number;
+  readonly runId?: string;
+}
+
+export function rankedSampleKey(record: RankedSampleIdentity): string {
+  const seed = record.seed ?? record.baseSeed ?? record.runId ?? '';
+  return record.runNumber === undefined ? seed : `${seed}#${record.runNumber}`;
+}
+
+/** Number of independent ranked samples behind a group of runs. */
+export function countRankedSamples(
+  records: readonly RankedSampleIdentity[],
+): number {
+  return new Set(records.map(rankedSampleKey)).size;
 }
 
 export interface LeastLossRow {

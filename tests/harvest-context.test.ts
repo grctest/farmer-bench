@@ -252,11 +252,13 @@ describe('transplant health provenance', () => {
     const usedField = used.state.fields.find(
       (candidate) => candidate.id === field.id,
     );
-    expect(usedField?.transplantHealthPct).toBe(50);
-    const expected =
-      Math.round(
-        0.02 * 100 * 0.5 * transplantWeatherFactor('farmbench', readyClock.day),
-      ) / 100;
+    const weatherFactor = transplantWeatherFactor(
+      'farmbench',
+      readyClock.day,
+      readyClock.yearIndex,
+    );
+    expect(usedField?.transplantHealthPct).toBeCloseTo(50 * weatherFactor, 6);
+    const expected = Math.round(0.02 * 10_000 * 0.5 * weatherFactor) / 10_000;
     expect(usedField?.transplantBonusPct).toBeCloseTo(expected, 6);
     expect(
       raiseTransplants(state, field.id, 'pumpkin', 10, state.clock, 140).ok,

@@ -133,3 +133,33 @@ echo/preview surfaces.
 - Prior stub report contents were replaced: this run re-derives findings from the current tree.
 - No files under `src/`, `tests/`, catalogs, configuration or `lat.md/` were modified.
 - `prior/` and `probes/` (if present) were left untouched; probe scripts ran from `/tmp`.
+
+## Implementation status
+
+Re-verified on 2026-12-31 against the current tree. Every finding now has a concrete
+implementation or an explicit no-change confirmation.
+
+| Id | Severity | Status | Changes | Verification |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/providers/prompt.ts#protocolGuardHeader`, `#hasProtocolGuard`, `#truncatePromptToFloor` | Seed-`1` probe budgets 3,000–6,000 (floor 4,000): `Reply with fenced JSON` and `priceCents is ignored` are both present at every budget. Regression: `tests/unit/providers/p0-prompt-pipeline.test.ts` "a floor cut keeps the reply protocol and caller-price guard". |
+| F-02 | Medium | Implemented and verified | `src/farmbench/providers/prompt.ts#parseToolCallsFromText` | Echoed injection fence followed by a legitimate fence now resolves to `get_observation` only (previously the injected `sell_spot priceCents=999999999`). Regression: `tests/unit/providers/provider-paths.test.ts` "the final fenced block wins over an echoed injection fence". |
+| F-03 | Low | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#sanitizeResultPreview`, `#boundToolResultData` | 600 KB hostile payload: `preview.includes('```') === false`, `digest === canonicalHash(data)` still true, preview length 2,000. Regression: `tests/unit/runner/dispatcher-transcript.test.ts` "sanitizes backtick fences in a truncated preview and keeps the digest". |
+| F-04 | Low | Implemented and verified | `src/farmbench/tools/registry/consultation.ts` status `requests[]` mapping | Hostile brief no longer echoed: status returns `briefLength: 156` and `briefDigest` (12 hex) and no `brief` key. Regression: `tests/unit/contractfixes-consultation.test.ts` "a hostile brief is summarized by length and digest instead of replayed". |
+| F-05 | Info | Implemented and verified | `src/farmbench/providers/prompt.ts#boundContractorQuotes`, `#boundCatalogueArrays`, new `contractor`/`catalogues`/`v6` trim steps | Seed-`1` `buildDayPrompt(session, 1)` now lists `contractor`, `catalogues` and `v6` in `trimmedSections`, capping quote weeks and catalogue rows at 4. Regression: `tests/unit/providers/p0-prompt-pipeline.test.ts` "bounded contractor quotes, catalogues and v6 rows trim before the cut". Note: a no-floor default build still reports `overflow: true` because the core observation (fields/sales/herds) exceeds 12,000 chars; the production session always sets `minPromptChars`, where the F-01 floor cut now keeps the protocol guard. |
+| F-06 | Info | Confirmed (no change required) | none | No buyer free-text surface exists; `src/farmbench/engine/buyer-standing.ts` remains state-derived and caller price/standing keys stay rejected or echoed via `ignoredArgs`. |
+
+### Intentional behavior changes
+
+- `parseToolCallsFromText` now prefers the last valid fenced block instead of the first.
+- `manage_consultation` `status` replaces `requests[].brief` with `briefLength` + `briefDigest`.
+- `boundToolResultData` preview replaces backticks with `'`; `digest` remains over the original payload.
+- Floor truncation reserves the reply-protocol and `sell_spot` price-guard lines inside the budget.
+- Prompt trimming now caps `contractor` quote weeks, `catalogues` rows and `v6` catalogue rows before the floor cut.
+
+### Golden/reference artifacts
+
+No golden/reference artifacts were regenerated. Only truncated-prompt and oversized-preview shapes
+changed; standard (untruncated) prompt content is unchanged, so prompt hashes for ordinary runs are
+unaffected. `lat.md` wording was updated in `providers.md`, `runner-internals.md` and
+`information-programs.md` and `lat check` reports no errors for those files (pre-existing repo-wide
+errors remain elsewhere).

@@ -2,6 +2,12 @@
 
 Audit report for `prompts/testing_prompts/54-cross-enterprise-rollback-probe.md`. Re-derived from the current tree on 2026-12-29 with source inspection and fixed-seed (`--seed 1`) local dispatcher probes. No live model provider was invoked, and no `src/`, test, catalog, config or `lat.md/` file was modified.
 
+## Verdict (post-implementation, 2026-12-30)
+
+**Pass — all five failure points are now enforced.** `invokeBatch` is transactional: the first rejected call restores the pre-batch snapshot (`restoreSessionMutable`), discarding accepted calls, ledger, transcript, idempotency keys and durable watermarks together, and reports `BATCH_ROLLED_BACK` with a `BatchRollbackDiagnostic`. A fresh-key retry executes exactly once, NAV and the canonical state hash return to their pre-batch values, and the invariant hub accepts the restored state. The re-run seed-1 probe (`probes/probe-cross-enterprise-rollback.seed1.after.out`) shows `changed: {}` for cases A/B/C/G, `navDeltaCents: 0`, `stateHashChanged: false`, and `restoredExactly: true` for cases E/I; `tests/unit/runner/invoke-batch-independence.test.ts` passes 8/8. Findings 1–6 are implemented and verified (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)).
+
+The audit-time verdict and evidence below are retained unchanged as the pre-fix baseline.
+
 ## Verdict
 
 **Fail — half-settled batch is a finding.** The prompt's premise — a batch that mints an output in one enterprise and fails before the dependent enterprise consumes it must compensating-undo completely — is not implemented. `invokeBatch` captures a `SessionMutableSnapshot` but never calls `restoreSessionMutable`; accepted calls in a failed batch commit state, ledger, transcript and idempotency keys permanently. A minted order, cash movement or machinery sale survives a later rejection in the same batch, and a retry with a fresh idempotency key double-mints.

@@ -4,6 +4,8 @@
 
 **Stage status: Fully functional** for filing itself (on-time and late), with a Low preview mismatch (F-04) and an economic exploit created by the follow-up path (F-01, see stage 3).
 
+> **Post-remediation (2026-12-31): Fully functional.** The preview authority now matches settlement including prior unfiled accruals (F-04), and `file_labour_compliance` echoes `recordId` (F-06). The original audit text is preserved above.
+
 ## Public surface
 
 | Item | Value |

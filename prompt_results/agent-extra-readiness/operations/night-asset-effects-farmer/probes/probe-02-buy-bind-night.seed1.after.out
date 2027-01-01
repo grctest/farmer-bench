@@ -1,0 +1,27 @@
+command: bun probes/probe-02-buy-bind-night.seed1.ts   (post-fix 2026-12-31)
+
+buy_automation auto_feeder -> OK 
+buy_automation ventilation_controller -> OK 
+buy_automation security_camera -> OK 
+buy_automation robotic_milker -> SCALE_NOT_MET {"kind":"robotic_milker","reason":"SCALE_NOT_MET","capitalCents":18000000,"annualMaintenanceCents":900000,"powerKw":6,"minScale":40,"scaleBasis":"head","currentScale":0,"message":"robotic_milker needs at least 40 head of dairy_cow (current 0); add eligible livestock with buy_livestock","enablingTool":"buy_livestock","cashBeforeCents":5300000,"cashAfterCents":5300000}
+buy_automation irrigation_controller -> SCALE_NOT_MET {"kind":"irrigation_controller","reason":"SCALE_NOT_MET","capitalCents":1200000,"annualMaintenanceCents":90000,"powerKw":2,"minScale":40,"scaleBasis":"acres","currentScale":0,"needsPivot":true,"message":"irrigation_controller needs at least 40 acres carrying a tracked pivot: a parcel with the irrigation_pivot feature, an owned irrigation_pivot machine installed on a field, or a recorded uniformity reading via inspect_pivot","enablingTool":"inspect_pivot","cashBeforeCents":5300000,"cashAfterCents":5300000}
+assets AUTO-ASSET-1:auto_feeder:H-001:100, AUTO-ASSET-2:ventilation_controller:H-001:100, AUTO-ASSET-3:security_camera:-:100
+set_automation R-feed -> OK 
+set_automation R-frost -> OK 
+set_automation R-cam -> OK 
+night end_phase -> OK {"yearIndex":0,"day":2,"phase":"morning","ticks":4}
+feed lot 1880
+herd reserve 118.02 health 82.5
+conditions after night1 AUTO-ASSET-1:99.72602739726027, AUTO-ASSET-2:99.72602739726027, AUTO-ASSET-3:99.72602739726027
+lastNight {"yearIndex":0,"day":1,"executions":[{"ruleId":"R-feed","kind":"auto_feeder","applied":true,"assetId":"AUTO-ASSET-1","reason":"asset_executed:auto_feeder:0.5h_hands_required"},{"ruleId":"R-frost","kind":"frost_heater","applied":true,"assetId":"AUTO-ASSET-2","reason":"asset_executed:ventilation_controller:0.25h_hands_required"},{"ruleId":"R-cam","kind":"security","applied":true,"assetId":"AUTO-ASSET-3","reason":"asset_executed:security_camera:0h_hands_required"}],"wears":[{"assetId":"AUTO-ASSET-1","kind":"auto_feeder","conditionBeforePct":100,"conditionAfterPct":99.72602739726027,"wearPct":0.273973},{"assetId":"AUTO-ASSET-2","kind":"ventilation_controller","conditionBeforePct":100,"conditionAfterPct":99.72602739726027,"wearPct":0.273973},{"assetId":"AUTO-ASSET-3","kind":"security_camera","conditionBeforePct":100,"conditionAfterPct":99.72602739726027,"wearPct":0.273973}]}
+posting Yard runoff ditch cleanup [{"accountId":"utilities","direction":"debit","amountCents":525},{"accountId":"cash","direction":"credit","amountCents":525}]
+posting Automation annual maintenance [{"accountId":"utilities","direction":"debit","amountCents":330000},{"accountId":"cash","direction":"credit","amountCents":330000}]
+posting Automation labour upkeep [{"accountId":"labor","direction":"debit","amountCents":1350},{"accountId":"cash","direction":"credit","amountCents":1350}]
+posting Coop bedding [{"accountId":"bedding","direction":"debit","amountCents":96},{"accountId":"inventory","direction":"credit","amountCents":96}]
+posting Livestock feed: H-001 [{"accountId":"feed","direction":"debit","amountCents":79},{"accountId":"inventory","direction":"credit","amountCents":79}]
+posting Manure handling: H-001 (layer) [{"accountId":"labor","direction":"debit","amountCents":60},{"accountId":"cash","direction":"credit","amountCents":60}]
+posting Housing upkeep: H-001 (confinement) [{"accountId":"utilities","direction":"debit","amountCents":120},{"accountId":"cash","direction":"credit","amountCents":120}]
+posting Livestock mortality book-value write-down [{"accountId":"losses","direction":"debit","amountCents":1600},{"accountId":"livestock","direction":"credit","amountCents":1600}]
+posting Lease rent home_place_40 [{"accountId":"rent","direction":"debit","amountCents":54000},{"accountId":"cash","direction":"credit","amountCents":54000}]
+posting Upkeep reserve [{"accountId":"repairs","direction":"debit","amountCents":1593},{"accountId":"cash","direction":"credit","amountCents":1593}]
+notices night CHAIN_WINDOW_OPEN, CHAIN_WINDOW_OPEN, CHAIN_WINDOW_OPEN, YARD_RUNOFF_TO_DITCH, AUTOMATION_MAINTENANCE, AUTOMATION_LABOUR_UPKEEP, AUTOMATION_FEED_DELIVERED, AUTOMATION_VENTILATION_DONE, AUTOMATION_SECURITY_MONITORED, AUTOMATION_EXECUTED, AUTOMATION_EXECUTED, AUTOMATION_EXECUTED, WATER_AVAILABILITY_LOW, STOCK_WATER_FROZEN, HERD_HUNGER_THIRST, HERD_ATTRITION, WELLBEING_STATUS, WASTE_STATUS, COMPLIANCE_STATUS

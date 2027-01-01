@@ -4,6 +4,7 @@
  * and upkeep deferral have a consequence).
  * Owner: engine/finance/. Sync: runs third/fourth in the Night order.
  */
+import { absoluteRunDay } from '../../core/calendar.ts';
 import { applyStructureConditionWrite } from '../machinery.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -11,14 +12,20 @@ import type { FinanceNightContext } from './night-context.ts';
 // @lat: [[finance-night#Night finance internals#Lifecycle and structure wear]]
 export const MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5;
 
-/** Applies monthly structures wear from weather and use. */
+/**
+ * Applies monthly structures wear from weather and use.
+ *
+ * The cadence is keyed to the ordinal absolute run day (`yearIndex * 365 +
+ * day`) rather than the resetting crop-year `clock.day`, so the 30-day
+ * interval stays 30 days when a Night crosses the year boundary.
+ */
 export function structuresWearNight(
   state: FarmState,
   ctx: FinanceNightContext,
 ): FarmState {
   // Structures wear from weather and use; monthly provisional decrement
   // so repair_structure and upkeep deferral have a real consequence.
-  if (ctx.clock.day % 30 !== 0) {
+  if ((absoluteRunDay(ctx.clock.yearIndex, ctx.clock.day) + 1) % 30 !== 0) {
     return state;
   }
   const worn: FarmState = {

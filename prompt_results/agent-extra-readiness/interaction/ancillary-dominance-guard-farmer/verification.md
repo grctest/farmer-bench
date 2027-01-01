@@ -76,3 +76,28 @@ Verification date: 2026-12-29. Current `src/` and `lat.md/` tree.
 - `lat.md` references: all resolved (10 files read).
 - Runtime probes: 13 scenarios executed on seed 1; no probe crashed or was skipped.
 - Unverified: full 365-day live dispatcher re-run; year-scale cap coverage in committed artifacts (AG-05); no live-provider behaviour.
+
+## Implementation verification (2026-12-31)
+
+Re-verified after implementing AG-01–AG-06 and the blocked-wage strike fix. All commands run from the repo root.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/ancillary-dominance-guard.test.ts` | **8 pass, 0 fail** (new: observation cap block + offers, owner-hour bound without `ownerHours`, post-call phase headroom, blocked custom-work repeat, season ceiling + notice, repeated blocked wage calls no strikes/locks, fixed-seed phase walk 6000/9000/4500, dominance verdict) |
+| `bun test tests/unit/engine/custom-hire-operator-tools.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/p1-ancillary-income.test.ts tests/unit/tools/tier0-money-exploits.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/helper-readout-wiring.test.ts tests/unit/engine/waste-ancillary-income.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/waste-rumour-ancillary.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/p1-enterprise-arbitration.test.ts -t "dominance guard zeroes repeat capped work"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/p1-enterprise-arbitration.test.ts` | 9 pass, 1 fail — the failure is the unrelated pre-existing `contractor market quotes ...` (`quotes[0].weeks` length 8 vs 9), untouched by this work |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts -t "custom-hire"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts` | 14 pass, 4 fail — all 4 failures are unrelated pre-existing slice tests (grain lots, parked limit orders, cull candidacy, deadstock disposal); the custom-hire test passes |
+| `bunx biome check <9 touched files>` | Exit 0; 16 warnings / 1 info pre-existing, no errors |
+| `bun run types` (timeout 60 s) | Environment-limited: timed out (`SIGTERM`, exit 124) before finishing; not a reported type failure |
+
+Seed-1 manual probe after the fixes (`/tmp/probe-strike.ts`, public dispatcher): a capped wage call returns `OK` (6000), then four identical blocked calls return `ANCILLARY_DOMINANCE` with `failureCounts.size === 0` and `lockedCalls.size === 0`.
+
+### Artifact impact
+
+`docs/reference/scripted-year-baseline.json` was not regenerated (golden regeneration is out of scope for this task). Its committed values remain unchanged, so reference comparability is unaffected; the year-scale cap coverage is provided instead by the new fixed-seed phase-walk and season-ceiling regression tests. A future reference-year regeneration would still show the scripted year below the cap (8,500 cents/day afternoon vs 9,000 cap, 3,102,500 season total vs 4,000,000 ceiling).

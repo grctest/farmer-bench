@@ -9,11 +9,20 @@ import {
   STORY_COUNTY_LAND,
 } from '../../engine/calibrated-finance.ts';
 import { clockAtTick } from '../../engine/clock.ts';
+import { complianceFiledKey } from '../../engine/compliance.ts';
 import { CREDIT_PRODUCT_TERM_DAYS } from '../../engine/credit.ts';
-import { standingCropOnField } from '../../engine/crop-zone-commit.ts';
+import { uncoveredObligationOnceKey } from '../../engine/finance/obligations-night.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
-import { PASTURE_FORAGE_CEILING_KG_HA } from '../../engine/housing-grazing.ts';
 import {
+  AU_PER_HEAD_BY_SPECIES,
+  PASTURE_FORAGE_CEILING_KG_HA,
+} from '../../engine/housing-grazing.ts';
+import {
+  parcelOutstandingRentCents,
+  parcelSaleEstimate,
+} from '../../engine/land-sale.ts';
+import {
+  acresPerAnimalUnitMonth,
   CROP_SHARE_KIND,
   clampAnimalUnitMonths,
   clampGrazingRatePerAumCents,
@@ -21,7 +30,8 @@ import {
   commodityCycleIndex,
   createLeaseAgreement,
   cropShareLotPriceCents,
-  GRAZING_ACRES_PER_AUM,
+  DEFAULT_AUM_SPECIES,
+  isKnownAumSpecies,
   LEASE_INSTALLMENT_DAYS,
   LEASE_NOTICE_DAY,
   LEASE_TERM_LENGTH_DAYS,
@@ -34,7 +44,6 @@ import {
   leaseStructureSettlement,
   nextLeaseSequenceId,
   pendingLeaseSettlements,
-  remainingContractedLeaseRentCents,
 } from '../../engine/lease-engine.ts';
 import { NAMED_LANDLORD_ID } from '../../engine/lease-shared.ts';
 import {
@@ -42,7 +51,11 @@ import {
   leaseNoticeRequiredDay,
   missedNoticeRecurrenceDay,
 } from '../../engine/leases.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
 import {
   landMortgageLoanId,
   landMortgageLoans,
@@ -50,6 +63,7 @@ import {
 } from '../../engine/lender.ts';
 import { cropShareReservedQuantity } from '../../engine/market-sale-paths.ts';
 import {
+  expireNegotiationSession,
   negotiationAcceptedOffer,
   negotiationAgreedPriceCents,
   reopenNegotiationSession,
@@ -57,26 +71,28 @@ import {
 import {
   grazingLeaseCents,
   PARCEL_MAX_LTV_PCT,
-  parcelCapitalGainCents,
-  parcelCapitalGainSignedCents,
   parcelClosingCostsCents,
-  parcelCostBasisCents,
   parcelMinimumDownPaymentCents,
-  parcelSaleNetCashCents,
-  parcelSaleQuoteCents,
   revaluedLandQuoteCents,
+  startingLeaseBuyoutPricePerAcreCents,
 } from '../../engine/parcel-transfers.ts';
 import {
+  crpEcosystemConflict,
   crpEnrollmentEffects,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
   parseAcreageReportKey,
   programStackingAllowed,
   programStackingConflict,
 } from '../../engine/programs.ts';
+import { attachRealismZonesForAcquiredField } from '../../engine/scenario.ts';
 import { createSoil, type SoilTexture } from '../../engine/soil.ts';
 import { buildFieldGridRef } from '../../engine/spatial/field-grid-ref.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { landBasisKey, recordPurchaseBasis } from '../../engine/tax.ts';
+import {
+  fieldSetbackDistancesFromFeatures,
+  withFieldSetbacks,
+} from '../../engine/water-rights.ts';
 import {
   asRecord,
   hasLeaseBindingAuthority,
@@ -208,21 +224,36 @@ export function catalogLeaseRentPerAcreCents(
 }
 
 /**
- * Buyout quote for the one `starting_lease` parcel: the lowest published
- * per-acre sale price in the catalog (the engine quote adds closing costs); a
- * parcel with no sale listings anywhere cannot be bought out.
+ * Resolves the named lessor a lease negotiation prices and binds.
+ * Purpose: keeps the standing priced at open identical to the lessor bound at
+ * settlement. Owner: leases registry; sync with `open_negotiation` and
+ * `settle_negotiated_lease`. Order: an existing agreement's landlord for the
+ * subject, then a caller-named catalog landlord, then the first catalog lessor.
  */
-function startingLeaseBuyoutPricePerAcreCents(
-  parcels: readonly {
-    readonly purchase_price_cents_per_acre: number | null;
-  }[],
-): number | null {
-  const prices = parcels.flatMap((parcel) =>
-    parcel.purchase_price_cents_per_acre === null
-      ? []
-      : [parcel.purchase_price_cents_per_acre],
+export function resolveLeaseNegotiationLandlordId(input: {
+  readonly state: FarmState;
+  readonly namedLandlords: readonly { readonly id: string }[];
+  readonly subjectId: string;
+  readonly requestedLandlordId?: string;
+}): { readonly landlordId: string } | { readonly unknownLandlordId: string } {
+  const agreements = input.state.leases?.agreements ?? [];
+  const existing = agreements.find(
+    (agreement) =>
+      agreement.leaseId === input.subjectId ||
+      agreement.parcelId === input.subjectId,
   );
-  return prices.length === 0 ? null : Math.min(...prices);
+  if (existing !== undefined) {
+    return { landlordId: existing.landlordId };
+  }
+  const requested = input.requestedLandlordId ?? '';
+  if (requested.length > 0) {
+    return input.namedLandlords.some((candidate) => candidate.id === requested)
+      ? { landlordId: requested }
+      : { unknownLandlordId: requested };
+  }
+  return {
+    landlordId: input.namedLandlords[0]?.id ?? NAMED_LANDLORD_ID,
+  };
 }
 
 /**
@@ -269,66 +300,6 @@ function leaseNoticeStatus(
   };
 }
 
-type ZoneWithStand = {
-  readonly id: string;
-  readonly cropStand?: {
-    readonly cropId: string;
-    readonly stage: string;
-    readonly valuation?: { readonly kind?: string };
-  };
-};
-
-/**
- * Single land-sale crop gate. Delegates stand detection to
- * `standingCropOnField`, so a whole-field stand and every management-zone
- * stand are refused with the same `CROP_STAND_BLOCKS_SALE` payload. A failed or
- * perennial stand is not a growing annual crop and does not block the sale.
- */
-function standBlocksLandSale(field: FarmState['fields'][number]):
-  | {
-      readonly fieldId: string;
-      readonly zoneId?: string;
-      readonly cropId?: string;
-      readonly stage?: string;
-      readonly kind?: string;
-      readonly zoneIds: readonly string[];
-    }
-  | undefined {
-  const standing = standingCropOnField(field);
-  if (!standing.wholeField && standing.zoneIds.length === 0) return undefined;
-  if (standing.wholeField && field.cropStand !== undefined) {
-    const stand = field.cropStand;
-    if (stand.stage !== 'failed' && stand.valuation?.kind !== 'perennial') {
-      return {
-        fieldId: field.id,
-        ...(stand.cropId.length > 0 ? { cropId: stand.cropId } : {}),
-        stage: stand.stage,
-        ...(stand.valuation?.kind === undefined
-          ? {}
-          : { kind: stand.valuation.kind }),
-        zoneIds: standing.zoneIds,
-      };
-    }
-  }
-  const zones = (field.zones as readonly ZoneWithStand[] | undefined) ?? [];
-  const zone = zones.find((candidate) =>
-    standing.zoneIds.includes(candidate.id),
-  );
-  const stand = zone?.cropStand;
-  return {
-    fieldId: field.id,
-    ...(zone === undefined ? {} : { zoneId: zone.id }),
-    ...(stand !== undefined && stand.cropId.length > 0
-      ? { cropId: stand.cropId }
-      : {}),
-    ...(stand?.stage === undefined ? {} : { stage: stand.stage }),
-    ...(stand?.valuation?.kind === undefined
-      ? {}
-      : { kind: stand.valuation.kind }),
-    zoneIds: standing.zoneIds,
-  };
-}
-
 function leasedFieldIdsForParcel(
   state: FarmState,
   parcelId: string,
@@ -371,35 +342,7 @@ function parcelEncumbrances(
   );
   const leaseIds = boundLeases.map((lease) => lease.leaseId);
   const activeLeases = boundLeases.filter((lease) => !lease.terminated);
-  const paid = LEASE_INSTALLMENT_DAYS.map((day) => day < state.clock.day) as [
-    boolean,
-    boolean,
-  ];
-  let outstandingRentCents = 0;
-  for (const lease of activeLeases) {
-    const structure = lease.structure ?? 'fixed';
-    if (structure === 'flex' || structure === 'crop_share') {
-      outstandingRentCents += pendingLeaseSettlements(
-        state,
-        lease.leaseId,
-      ).reduce((total, pending) => {
-        const quoted = pending.quotedLandlordCents;
-        return (
-          total +
-          (typeof quoted === 'number' && Number.isFinite(quoted) && quoted > 0
-            ? quoted
-            : lease.annualRentCents)
-        );
-      }, 0);
-    } else {
-      outstandingRentCents += remainingContractedLeaseRentCents(
-        lease,
-        state.clock.day,
-        paid,
-        LEASE_INSTALLMENT_DAYS,
-      );
-    }
-  }
+  const outstandingRentCents = parcelOutstandingRentCents(state, parcelId);
   const scheduledIds = state.scheduled
     .filter(
       (item) =>
@@ -554,7 +497,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'create',
       phase: 'M/A/E',
       description:
-        'Lease a catalog parcel for cash rent. Requires parcelId; materializes a leased parcel and a plantable field. Rent defaults to the Story County cash-rent band when no rate is supplied.',
+        'Lease a catalog parcel for cash rent, flex, 50/50 crop-share, or grazing terms. Requires parcelId; materializes a leased parcel and a plantable field. Pass structure (fixed|flex|crop_share|grazing) and optional landlordId; rent defaults to the Story County cash-rent band when no rate is supplied.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         if (
@@ -585,7 +528,19 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         if (parcel === undefined) {
           return { state, code: 'UNKNOWN_PARCEL', data: { parcelId } };
         }
-        if (state.land.parcels.some((held) => held.parcelId === parcel.id)) {
+        const heldParcel = state.land.parcels.find(
+          (held) => held.parcelId === parcel.id,
+        );
+        const existingAgreements = state.leases?.agreements ?? [];
+        const activeLease = existingAgreements.some(
+          (agreement) =>
+            !agreement.terminated &&
+            (agreement.parcelId === parcel.id ||
+              agreement.leaseId === parcel.id),
+        );
+        // An owned parcel or one with a live agreement stays unavailable;
+        // a parcel whose only agreement was terminated can be re-leased.
+        if (activeLease || heldParcel?.tenure === 'owned') {
           return { state, code: 'ALREADY_HELD', data: { parcelId } };
         }
         const acres = numberArg(input, 'acres', parcel.acres);
@@ -632,6 +587,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const conflict = leaseIdentityConflict(agreements, {
           leaseId,
           parcelId: parcel.id,
+          yearIndex: state.clock.yearIndex,
         });
         if (conflict !== null) {
           return {
@@ -648,17 +604,53 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           parcelId: parcel.id,
           landlordId,
           source: 'negotiated',
+          termStartYearIndex: state.clock.yearIndex,
+          createdDay: state.clock.day,
         });
-        const fieldId = nextFieldId(state);
+        const existingField = state.fields.find(
+          (field) => field.parcelId === parcel.id,
+        );
+        const fieldId = existingField?.id ?? nextFieldId(state);
         const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
-        return {
-          state: {
-            ...state,
-            leases: {
-              agreements: [...(state.leases?.agreements ?? []), lease],
+        // Catalog parcel features belong to the acreage, not to the opening
+        // field alone: irrigation, flood-risk and program readers resolve them
+        // from the field, so a leased field must carry the same feature list
+        // and the setbacks those features imply.
+        const parcelFeatures = [...parcel.features];
+        const materializedField = attachRealismZonesForAcquiredField(
+          withFieldSetbacks(
+            {
+              id: fieldId,
+              parcelId: parcel.id,
+              acres,
+              widthM: sideM,
+              lengthM: sideM,
+              soilClass: parcel.soil_class,
+              ...(parcelFeatures.length === 0 ? {} : { parcelFeatures }),
+              trafficable: true,
+              gddAccrued: 0,
+              soil: createSoil(soilTextureForParcel(parcel)),
+              gridRef: buildFieldGridRef({
+                fieldId,
+                widthM: sideM,
+                lengthM: sideM,
+              }),
             },
-            land: {
-              parcels: [
+            fieldSetbackDistancesFromFeatures(parcelFeatures),
+          ),
+        );
+        const fields =
+          existingField === undefined
+            ? [...state.fields, materializedField]
+            : state.fields.map((field) => {
+                if (field.id !== fieldId) return field;
+                const { cropStand: _releasedCropStand, ...rest } = field;
+                void _releasedCropStand;
+                return { ...rest, ...materializedField };
+              });
+        const parcels =
+          heldParcel === undefined
+            ? [
                 ...state.land.parcels,
                 {
                   parcelId: parcel.id,
@@ -667,27 +659,26 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   tenure: 'leased' as const,
                   annualRentCents: lease.annualRentCents,
                 },
-              ],
+              ]
+            : state.land.parcels.map((parcelState) =>
+                parcelState.parcelId === parcel.id
+                  ? {
+                      ...parcelState,
+                      acres,
+                      soilClass: parcel.soil_class,
+                      tenure: 'leased' as const,
+                      annualRentCents: lease.annualRentCents,
+                    }
+                  : parcelState,
+              );
+        return {
+          state: {
+            ...state,
+            leases: {
+              agreements: [...(state.leases?.agreements ?? []), lease],
             },
-            fields: [
-              ...state.fields,
-              {
-                id: fieldId,
-                parcelId: parcel.id,
-                acres,
-                widthM: sideM,
-                lengthM: sideM,
-                soilClass: parcel.soil_class,
-                trafficable: true,
-                gddAccrued: 0,
-                soil: createSoil(soilTextureForParcel(parcel)),
-                gridRef: buildFieldGridRef({
-                  fieldId,
-                  widthM: sideM,
-                  lengthM: sideM,
-                }),
-              },
-            ],
+            land: { parcels },
+            fields,
           },
           code: 'OK',
           data: {
@@ -711,7 +702,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_negotiated',
       phase: 'M/A/E',
       description:
-        'Bind an accepted lease negotiation to a real catalog parcel: creates a lease whose rent is the session agreed price bounded by the published band, records the session id and named lessor, and marks the session settled. A caller parcelId cannot override the session subject.',
+        'Bind an accepted lease negotiation to a real catalog parcel: creates a lease whose per-acre rent is the session agreed price bounded by the published band, records the session id and named lessor, and marks the session settled. A caller parcelId cannot override the session subject.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         if (
@@ -735,6 +726,34 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (session === undefined) {
           return { state, code: 'UNKNOWN_SESSION', data: { sessionId } };
+        }
+        // An accepted session is a settlement deadline, not a permanent right:
+        // a lease bound after the window closes would lock in a stale quote.
+        // Persist the expiration exactly like `settle_negotiated_sale`.
+        const liveSession = expireNegotiationSession(
+          session,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        if (liveSession.status !== session.status) {
+          return {
+            state: {
+              ...state,
+              negotiation: {
+                ...state.negotiation,
+                sessions: sessions.map((candidate) =>
+                  candidate.id === session.id ? liveSession : candidate,
+                ),
+              },
+            },
+            code: 'EXPIRED',
+            data: {
+              sessionId,
+              expiresYearIndex: session.expiresYearIndex,
+              expiresDay: session.expiresDay,
+              enablingTool: 'reopen_negotiation',
+            },
+          };
         }
         if (session.subjectKind !== 'lease') {
           return {
@@ -769,13 +788,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'ALREADY_HELD', data: { parcelId } };
         }
         const namedLandlords = context?.catalog?.community.landlords ?? [];
-        const landlordId = namedLandlords.some(
-          (candidate) => candidate.id === session.counterpartyId,
-        )
-          ? session.counterpartyId
-          : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
-        const annualRentCentsPerAcre =
-          clampLeaseRentPerAcreCents(agreedPriceCents);
+        const landlordResolution = resolveLeaseNegotiationLandlordId({
+          state,
+          namedLandlords,
+          subjectId: parcel.id,
+          requestedLandlordId: session.counterpartyId,
+        });
+        const landlordId =
+          'landlordId' in landlordResolution
+            ? landlordResolution.landlordId
+            : (namedLandlords[0]?.id ?? NAMED_LANDLORD_ID);
+        // The agreed session price is a per-acre rate (the same unit
+        // `catalogSubjectMarkCents` quotes for a lease), so the clamp and the
+        // `acres * per-acre` product in `createLeaseAgreement` each scale the
+        // rent exactly once.
+        const annualRentCentsPerAcre = clampLeaseRentPerAcreCents(
+          Math.round(agreedPriceCents),
+        );
         const agreements = state.leases?.agreements ?? [];
         const leaseId =
           stringArg(input, 'leaseId') ||
@@ -783,6 +812,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const conflict = leaseIdentityConflict(agreements, {
           leaseId,
           parcelId: parcel.id,
+          yearIndex: state.clock.yearIndex,
         });
         if (conflict !== null) {
           return {
@@ -800,6 +830,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           landlordId,
           sessionId,
           source: 'negotiated',
+          termStartYearIndex: state.clock.yearIndex,
+          createdDay: state.clock.day,
         });
         const fieldId = nextFieldId(state);
         const sideM = Math.max(
@@ -826,7 +858,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
             fields: [
               ...state.fields,
-              {
+              attachRealismZonesForAcquiredField({
                 id: fieldId,
                 parcelId: parcel.id,
                 acres: parcel.acres,
@@ -841,7 +873,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                   widthM: sideM,
                   lengthM: sideM,
                 }),
-              },
+              }),
             ],
             negotiation: {
               ...state.negotiation,
@@ -853,7 +885,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { ...lease, fieldId, sessionId, agreedPriceCents },
+          data: {
+            ...lease,
+            fieldId,
+            sessionId,
+            // The agreed negotiated price was per acre; report the actual
+            // annual obligation bound by the lease alongside that rate.
+            agreedPriceCents: lease.annualRentCents,
+            agreedPriceCentsPerAcre: annualRentCentsPerAcre,
+          },
         };
       },
     },
@@ -1163,7 +1203,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               ? state.fields
               : [
                   ...state.fields,
-                  {
+                  attachRealismZonesForAcquiredField({
                     id: fieldId,
                     parcelId: parcel.id,
                     acres,
@@ -1178,7 +1218,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                       widthM: sideM,
                       lengthM: sideM,
                     }),
-                  },
+                  }),
                 ],
             ...(isBuyout
               ? {
@@ -1233,7 +1273,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_land',
       phase: 'M/A/E',
       description:
-        'Sell an owned parcel at the engine-quoted market price net of sale closing costs; the capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked while a whole-field or zoned growing crop stand occupies the parcel, and while a work order or installed machine is bound to it. Outstanding lease rent is settled in the sale posting; leases, scheduled rent, ponds, protected structures, land enrollments and field-bound infrastructure assets are retired with the fields.',
+        'Sell an owned parcel at the engine-quoted market price net of sale closing costs; installed tile drainage on its fields is priced into the sale and the basis credited back to structures. The capital gain against the recorded basis is posted to other_income. Caller-supplied salePriceCents/costBasisCents are ignored. Blocked while a whole-field or zoned growing crop stand occupies the parcel, and while a work order or installed machine is bound to it. Outstanding lease rent is settled in the sale posting; leases, scheduled rent, ponds, protected structures, land enrollments and field-bound infrastructure assets are retired with the fields.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const parcelId = stringArgAny(input, 'parcelId', 'parcel_id');
@@ -1274,15 +1314,16 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const ignoredArgs = clearingKeys.filter(
           (key) => input[key] !== undefined,
         );
-        const blockingField = state.fields
-          .filter((field) => field.parcelId === parcelId)
-          .map((field) => ({ field, blocked: standBlocksLandSale(field) }))
-          .find((candidate) => candidate.blocked !== undefined);
-        if (
-          blockingField !== undefined &&
-          blockingField.blocked !== undefined
-        ) {
-          const blocked = blockingField.blocked;
+        const catalogParcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        const estimate = parcelSaleEstimate(
+          state,
+          held,
+          catalogParcel?.purchase_price_cents_per_acre,
+        );
+        if (estimate.standBlock !== undefined) {
+          const blocked = estimate.standBlock;
           return {
             state,
             code: 'PRECONDITION_FAILED',
@@ -1310,31 +1351,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A permitted sale only reaches here with stands that did not block:
+        // failed annuals or perennial valuations. Those are the stands the
+        // sale actually clears, so the payload is not structurally empty.
         const clearedStands = state.fields
           .filter(
             (field) =>
-              field.parcelId === parcelId && field.cropStand !== undefined,
+              field.parcelId === parcelId &&
+              field.cropStand !== undefined &&
+              (field.cropStand.stage === 'failed' ||
+                field.cropStand.valuation?.kind === 'perennial'),
           )
           .map((field) => ({
             fieldId: field.id,
             stage: field.cropStand?.stage,
             kind: field.cropStand?.valuation?.kind,
           }));
-        const catalogParcel = context?.catalog?.parcels.parcels.find(
-          (candidate) => candidate.id === parcelId,
-        );
-        const pricingInput = {
-          marketValueCents: held.marketValueCents,
-          purchasePriceCentsPerAcre:
-            catalogParcel?.purchase_price_cents_per_acre,
-          acres: held.acres,
-        };
-        const bookQuoteCents = parcelSaleQuoteCents(pricingInput);
-        const salePriceCents = revaluedLandQuoteCents({
-          bookMarketValueCents: bookQuoteCents,
-          acres: held.acres,
-          yearIndex: state.clock.yearIndex,
-        });
+        const salePriceCents = estimate.salePriceCents;
         if (!Number.isSafeInteger(salePriceCents) || salePriceCents <= 0) {
           return {
             state,
@@ -1346,7 +1379,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const costBasisCents = parcelCostBasisCents(pricingInput);
+        const costBasisCents = estimate.basisCents;
         if (!Number.isSafeInteger(costBasisCents) || costBasisCents < 0) {
           return {
             state,
@@ -1358,25 +1391,19 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const capitalGainCents = parcelCapitalGainCents(
-          salePriceCents,
-          costBasisCents,
-        );
-        const capitalLossCents = Math.max(0, costBasisCents - salePriceCents);
-        const saleGainLossCents = parcelCapitalGainSignedCents(
-          salePriceCents,
-          costBasisCents,
-        );
-        const closingCostsCents = parcelClosingCostsCents(salePriceCents);
-        const netCashCents = parcelSaleNetCashCents(salePriceCents);
+        const bookQuoteCents = estimate.bookQuoteCents;
+        const landQuoteCents = estimate.landQuoteCents;
+        const tileValueCents = estimate.tileValueCents;
+        const capitalGainCents = estimate.capitalGainCents;
+        const capitalLossCents = estimate.capitalLossCents;
+        const saleGainLossCents = estimate.saleGainLossCents;
+        const closingCostsCents = estimate.closingCostsCents;
+        const netCashCents = estimate.netCashCents;
         const bookBasisCents = costBasisCents;
         const mortgageLoans = landMortgageLoans(state, parcelId);
-        const mortgagePayoffCents = mortgageLoans.reduce(
-          (total, loan) => total + loan.balanceCents,
-          0,
-        );
+        const mortgagePayoffCents = estimate.mortgagePayoffCents;
         const paidLoanIds = new Set(mortgageLoans.map((loan) => loan.id));
-        const cashProceedsCents = netCashCents - mortgagePayoffCents;
+        const cashProceedsCents = estimate.cashProceedsCents;
         const encumbrances = parcelEncumbrances(state, parcelId);
         // Work orders and installed machines are not auto-cancelled: a silent
         // cancel would destroy a booked job. Refuse with named enabling tools
@@ -1444,6 +1471,22 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         // sale proceeds in the same posting instead of crediting cash twice
         // (which the ledger rejects) or leaving the rent obligation stranded.
         const cashAfterRentCents = cashProceedsCents - outstandingRentCents;
+        // Installed tile lives in the `structures` NAV bucket and was debited
+        // to that ledger account at install. The sale pays it out in the same
+        // quote, so credit `structures` back; any residual above the live
+        // balance is income rather than a negative asset account.
+        const structuresBalanceCents = Math.max(
+          0,
+          accountBalanceCents(state.ledger, 'structures'),
+        );
+        const structuresCreditCents = Math.min(
+          tileValueCents,
+          structuresBalanceCents,
+        );
+        const tileGainCents = Math.max(
+          0,
+          tileValueCents - structuresCreditCents,
+        );
         const ledger = postLedgerEntry(
           state.ledger,
           state.clock,
@@ -1466,6 +1509,24 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'debit',
               amountCents: closingCostsCents,
             },
+            ...(structuresCreditCents > 0
+              ? [
+                  {
+                    accountId: 'structures',
+                    direction: 'credit' as const,
+                    amountCents: structuresCreditCents,
+                  },
+                ]
+              : []),
+            ...(tileGainCents > 0
+              ? [
+                  {
+                    accountId: 'other_income',
+                    direction: 'credit' as const,
+                    amountCents: tileGainCents,
+                  },
+                ]
+              : []),
             ...(outstandingRentCents > 0
               ? [
                   {
@@ -1633,6 +1694,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             parcelId,
             acres: held.acres,
             salePriceCents,
+            landQuoteCents,
+            tileValueCents,
             costBasisCents,
             capitalGainCents,
             capitalLossCents,
@@ -1643,7 +1706,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             cashProceedsCents,
             termLoanIds: mortgageLoans.map((loan) => loan.id),
             bookQuoteCents,
-            revaluationApplied: salePriceCents > bookQuoteCents,
+            revaluationApplied: landQuoteCents > bookQuoteCents,
             priceSource: 'engine_quote',
             basisSource: 'parcel_state',
             ignoredArgs,
@@ -1675,7 +1738,30 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Take a pasture or grazing lease priced per acre or per AUM; records a lease agreement for the grazing term.',
-      invoke: (state, args) => {
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          action: { type: 'string' },
+          acres: { type: 'number' },
+          animalUnitMonths: { type: 'number' },
+          animal_unit_months: { type: 'number' },
+          rateCentsPerAcre: { type: 'number' },
+          rate_cents_per_acre: { type: 'number' },
+          rateCentsPerAum: { type: 'number' },
+          rate_cents_per_aum: { type: 'number' },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          leaseId: { type: 'string' },
+          lease_id: { type: 'string' },
+          parcelId: { type: 'string' },
+          parcel_id: { type: 'string' },
+          speciesId: { type: 'string' },
+          species_id: { type: 'string' },
+          species: { type: 'string' },
+        },
+      },
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const rawAcres = input['acres'];
         const rawRateAcre =
@@ -1706,6 +1792,17 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const boundField = state.fields.find(
           (field) => field.id === requestedFieldId,
         );
+        if (requestedFieldId.length > 0 && boundField === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              fieldId: requestedFieldId,
+              availableFieldIds: state.fields.map((field) => field.id),
+              reason: 'no field with this id; omit fieldId to lease new ground',
+            },
+          };
+        }
         // A bound field is the capacity authority: pricing caller acres above
         // it would charge rent for land the lease does not cover.
         if (
@@ -1729,12 +1826,32 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           rawAum > 0 &&
           typeof rawRateAum === 'number' &&
           rawRateAum > 0;
+        const requestedSpecies = stringArgAny(
+          input,
+          'speciesId',
+          'species_id',
+          'species',
+        );
+        const aumSpeciesId =
+          requestedSpecies.length > 0 ? requestedSpecies : DEFAULT_AUM_SPECIES;
+        if (perAum && !isKnownAumSpecies(aumSpeciesId)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              reason: 'unknown AUM species',
+              speciesId: aumSpeciesId,
+              knownSpeciesIds: Object.keys(AU_PER_HEAD_BY_SPECIES),
+            },
+          };
+        }
+        const acresPerAum = acresPerAnimalUnitMonth(aumSpeciesId);
         let quotedAcres =
           typeof rawAcres === 'number' && rawAcres > 0
             ? rawAcres
             : (boundField?.acres ??
               (perAum && typeof rawAum === 'number'
-                ? Math.round(rawAum * GRAZING_ACRES_PER_AUM * 100) / 100
+                ? Math.ceil(Math.round(rawAum * acresPerAum * 1000) / 1000)
                 : 0));
         let boundedAum: number | undefined;
         if (perAum && typeof rawAum === 'number') {
@@ -1742,6 +1859,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             boundedAum = clampAnimalUnitMonths(
               rawAum,
               boundField?.acres ?? quotedAcres,
+              aumSpeciesId,
             );
           } catch {
             return {
@@ -1754,7 +1872,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           }
           quotedAcres = Math.max(
             quotedAcres,
-            Math.round(boundedAum * GRAZING_ACRES_PER_AUM * 100) / 100,
+            Math.ceil(Math.round(boundedAum * acresPerAum * 1000) / 1000),
           );
         }
         const acres = boundField === undefined ? quotedAcres : boundField.acres;
@@ -1764,6 +1882,34 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             code: 'VALIDATION_ERROR',
             data: { reason: 'grazing lease needs positive acres or AUM' },
           };
+        }
+        if (
+          boundField !== undefined &&
+          typeof rawAcres === 'number' &&
+          rawAcres !== boundField.acres
+        ) {
+          ignoredArgs.push('acres');
+        }
+        if (
+          typeof rawAum === 'number' &&
+          boundedAum !== undefined &&
+          boundedAum !== rawAum
+        ) {
+          ignoredArgs.push('animalUnitMonths');
+        }
+        if (
+          typeof rawRateAcre === 'number' &&
+          ratePerAcre !== undefined &&
+          ratePerAcre !== rawRateAcre
+        ) {
+          ignoredArgs.push('rateCentsPerAcre');
+        }
+        if (
+          typeof rawRateAum === 'number' &&
+          ratePerAum !== undefined &&
+          ratePerAum !== rawRateAum
+        ) {
+          ignoredArgs.push('rateCentsPerAum');
         }
         // Price the acres the lease actually records, never a larger caller
         // figure that the bound field cannot carry.
@@ -1841,6 +1987,7 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           leaseId,
           parcelId,
           pastureFieldId: fieldId,
+          yearIndex: state.clock.yearIndex,
         });
         if (conflict !== null) {
           return {
@@ -1868,10 +2015,14 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ? {
                 animalUnitMonths: boundedAum,
                 rateCentsPerAum: ratePerAum,
+                aumSpeciesId,
+                acresPerAnimalUnitMonth: acresPerAum,
               }
             : {}),
           pastureFieldId: fieldId,
           source: 'negotiated',
+          termStartYearIndex: state.clock.yearIndex,
+          createdDay: state.clock.day,
         });
         const fields = state.fields.map((field) =>
           field.id === fieldId
@@ -1886,28 +2037,41 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             : field,
         );
         const sideM = Math.max(10, Math.round(Math.sqrt(acres * 4046.8564224)));
-        const materialized =
+        const catalogParcel = context?.catalog?.parcels.parcels.find(
+          (candidate) => candidate.id === parcelId,
+        );
+        const pastureFeatures =
+          boundField?.parcelFeatures ?? catalogParcel?.features ?? [];
+        const materialized: readonly FarmState['fields'][number][] =
           boundField === undefined
             ? [
                 ...fields,
-                {
-                  id: fieldId,
-                  parcelId,
-                  acres,
-                  widthM: sideM,
-                  lengthM: sideM,
-                  soilClass: 'loam',
-                  trafficable: true,
-                  gddAccrued: 0,
-                  soil: createSoil('loam' as SoilTexture),
-                  pastureAcres: acres,
-                  forageKgHa: Math.min(PASTURE_FORAGE_CEILING_KG_HA, 1500),
-                  gridRef: buildFieldGridRef({
-                    fieldId,
-                    widthM: sideM,
-                    lengthM: sideM,
-                  }),
-                },
+                attachRealismZonesForAcquiredField(
+                  withFieldSetbacks(
+                    {
+                      id: fieldId,
+                      parcelId,
+                      acres,
+                      widthM: sideM,
+                      lengthM: sideM,
+                      soilClass: 'loam',
+                      ...(pastureFeatures.length === 0
+                        ? {}
+                        : { parcelFeatures: [...pastureFeatures] }),
+                      trafficable: true,
+                      gddAccrued: 0,
+                      soil: createSoil('loam' as SoilTexture),
+                      pastureAcres: acres,
+                      forageKgHa: Math.min(PASTURE_FORAGE_CEILING_KG_HA, 1500),
+                      gridRef: buildFieldGridRef({
+                        fieldId,
+                        widthM: sideM,
+                        lengthM: sideM,
+                      }),
+                    },
+                    fieldSetbackDistancesFromFeatures(pastureFeatures),
+                  ),
+                ),
               ]
             : fields;
         const parcels = state.land.parcels.some(
@@ -1938,6 +2102,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             ...lease,
             fieldId,
             pastureAcres: acres,
+            ...(boundedAum === undefined
+              ? {}
+              : {
+                  animalUnitMonths: boundedAum,
+                  aumSpeciesId,
+                  acresPerAnimalUnitMonth: acresPerAum,
+                }),
             ignoredArgs,
           },
         };
@@ -1969,6 +2140,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           inventoryLotId: { type: 'string' },
           bushels: { type: 'number' },
           quantity: { type: 'number' },
+          quantityKg: { type: 'number' },
+          quantityBu: { type: 'number' },
           priceCentsPerUnit: { type: 'number' },
           price: { type: 'number' },
           landlordSharePct: { type: 'number' },
@@ -2022,7 +2195,6 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           'revenueCents',
           'triggerCents',
           'bonusSharePct',
-          'bushels',
           'priceCentsPerUnit',
           'price',
           'landlordSharePct',
@@ -2041,6 +2213,30 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           state.scheduled,
         );
         if (structure === 'flex') {
+          const flexMarker = `flex_settlement:${leaseId}:${state.clock.yearIndex}`;
+          const existingFlex =
+            (state.programsState?.applications ?? []).includes(flexMarker) ||
+            state.scheduled.some(
+              (item) =>
+                item.kind === CROP_SHARE_KIND &&
+                item.productId === leaseId &&
+                item.unit === 'flex' &&
+                (item.dueYearIndex ?? state.clock.yearIndex) ===
+                  state.clock.yearIndex,
+            );
+          if (existingFlex) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                leaseId,
+                yearIndex: state.clock.yearIndex,
+                reason:
+                  'a flex settlement is already scheduled or settled for this lease and crop year',
+                enablingTool: 'get_lease_status',
+              },
+            };
+          }
           const cycle = commodityCycleIndex(state.market);
           const flexPct = 50;
           const leaseParcelId = agreement.parcelId ?? agreement.leaseId;
@@ -2092,7 +2288,10 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 },
               ],
               programsState: {
-                applications: [...(state.programsState?.applications ?? [])],
+                applications: [
+                  ...(state.programsState?.applications ?? []),
+                  flexMarker,
+                ],
                 funds: {
                   ...(state.programsState?.funds ?? {}),
                   cropshare_request_seq: sequence,
@@ -2140,6 +2339,26 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const leaseParcelId = agreement.parcelId ?? agreement.leaseId;
+        const attributableLotIds = attributableLotIdsForLease(
+          state,
+          leaseParcelId,
+        );
+        if (!attributableLotIds.has(lot.id)) {
+          return {
+            state,
+            code: 'LOT_NOT_FROM_LEASE',
+            data: {
+              leaseId,
+              parcelId: leaseParcelId,
+              lotId: lot.id,
+              reason:
+                'crop-share settlement requires grain from the leased parcel',
+              enablingTool: 'settle_crop_share',
+              ignoredArgs,
+            },
+          };
+        }
         const pendingHaul = state.workOrders.find(
           (order) =>
             order.effectData?.kind === 'haul_grain' &&
@@ -2166,7 +2385,15 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           0,
           Math.floor(lot.quantity - reservedQuantity + 1e-9),
         );
-        const delivered = numberArg(input, 'quantity', 0);
+        const delivered = numberArg(
+          input,
+          'quantity',
+          numberArg(
+            input,
+            'bushels',
+            numberArg(input, 'quantityBu', numberArg(input, 'quantityKg', 0)),
+          ),
+        );
         if (
           !Number.isSafeInteger(delivered) ||
           delivered <= 0 ||
@@ -2260,8 +2487,8 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_lease_status',
       phase: '*',
       description:
-        'Return the current lease agreements with structure, annual rent, installments, notice/renewal days and the next rent due date.',
-      invoke: (state, args) => {
+        'Return the current lease agreements with structure, annual rent, the effective per-acre rent, installments, notice/renewal days and the next rent due date.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const requested = stringArgAny(input, 'leaseId', 'lease_id');
         const agreements = (state.leases?.agreements ?? []).filter(
@@ -2273,6 +2500,19 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         }
         const applications = state.programsState?.applications ?? [];
         const leases = agreements.map((agreement) => {
+          // The readout must reconcile: annual rent = effective per-acre rate
+          // x acres. The catalog rate is published beside it so an opening
+          // discount (or a negotiated band price) is visible rather than a
+          // silent mismatch between the catalog and the signed rent.
+          const catalogParcel = context?.catalog?.parcels.parcels.find(
+            (candidate) =>
+              candidate.id === (agreement.parcelId ?? agreement.leaseId),
+          );
+          const catalogRate = catalogParcel?.annual_rent_cents_per_acre ?? null;
+          const annualRentCentsPerAcre =
+            agreement.acres > 0
+              ? agreement.annualRentCents / agreement.acres
+              : 0;
           const noticePrefix = `lease_notice:${agreement.leaseId}:`;
           const notice =
             applications.find(
@@ -2280,15 +2520,30 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
                 entry.startsWith(noticePrefix) &&
                 entry.split(':')[3] !== undefined,
             ) ?? applications.find((entry) => entry.startsWith(noticePrefix));
-          const upcoming = LEASE_INSTALLMENT_DAYS.map((day, index) => ({
-            day,
-            amountCents: agreement.installments[index] ?? 0,
-            unpaid:
-              !agreement.terminated &&
-              (agreement.structure ?? 'fixed') !== 'flex' &&
-              (agreement.structure ?? 'fixed') !== 'crop_share' &&
-              day >= state.clock.day,
-          }));
+          const upcoming = LEASE_INSTALLMENT_DAYS.map((day, index) => {
+            const structure = agreement.structure ?? 'fixed';
+            const shareSettled =
+              structure === 'flex' || structure === 'crop_share';
+            const paid =
+              hasLedgerOnceKey(
+                state.ledger,
+                `settlement:lease-rent:${agreement.leaseId}:${state.clock.yearIndex}:${day}`,
+              ) ||
+              hasLedgerOnceKey(
+                state.ledger,
+                uncoveredObligationOnceKey(
+                  `lease_rent:${agreement.leaseId}:${day}`,
+                  state.clock.yearIndex,
+                ),
+              );
+            const outstanding = !agreement.terminated && !shareSettled && !paid;
+            return {
+              day,
+              amountCents: agreement.installments[index] ?? 0,
+              unpaid: outstanding && day >= state.clock.day,
+              missed: outstanding && day < state.clock.day,
+            };
+          });
           const noticeParts = notice === undefined ? [] : notice.split(':');
           const noticeFiledDay =
             noticeParts[2] === undefined ? null : Number(noticeParts[2]);
@@ -2297,6 +2552,13 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
           return {
             ...agreement,
             structure: agreement.structure ?? 'fixed',
+            annualRentCentsPerAcre,
+            ...(catalogRate === null
+              ? {}
+              : { catalogAnnualRentCentsPerAcre: catalogRate }),
+            ...(catalogRate === null || catalogRate <= 0
+              ? {}
+              : { rentDiscountFactor: annualRentCentsPerAcre / catalogRate }),
             noticeFiledDay,
             ...(noticeFiledYearIndex === undefined
               ? {}
@@ -2345,12 +2607,24 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const legacyKey = `lease_notice:${leaseId}:${filedDay}`;
         const key = `${legacyKey}:${state.clock.yearIndex}`;
         const applications = state.programsState?.applications ?? [];
+        // Giving notice is also the lease_notice compliance filing, so the
+        // farm-wide compliance row clears with the per-lease deadline.
+        const complianceKey = `filed:lease_notice:${filedDay}`;
+        const yearScopedComplianceKey = complianceFiledKey(
+          'lease_notice',
+          state.clock.yearIndex,
+          filedDay,
+        );
         const nextApplications = [
           ...applications.filter(
             (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
           ),
           key,
-          legacyKey,
+          ...(applications.some((entry) =>
+            entry.startsWith(`filed:lease_notice:${state.clock.yearIndex}:`),
+          )
+            ? []
+            : [complianceKey, yearScopedComplianceKey]),
         ];
         return {
           state: {
@@ -2415,17 +2689,122 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
         const applications = (state.programsState?.applications ?? []).filter(
           (entry) => !entry.startsWith(`lease_notice:${leaseId}:`),
         );
+        const releasedParcelId = agreement.parcelId ?? agreement.leaseId;
+        const parcels = state.land.parcels.filter(
+          (parcel) =>
+            parcel.parcelId !== releasedParcelId ||
+            parcel.tenure !== 'leased' ||
+            agreements.some(
+              (candidate) =>
+                !candidate.terminated &&
+                (candidate.parcelId ?? candidate.leaseId) === parcel.parcelId,
+            ),
+        );
+        // A terminated lease must not leave its field plantable. Mirror the
+        // sell_land cleanup: retire the field and every field-bound record so
+        // no work order, pond, structure, enrollment or asset is stranded on
+        // an acre nobody rents any more.
+        const releasedFieldIds = new Set(
+          state.fields
+            .filter(
+              (field) =>
+                field.parcelId === releasedParcelId ||
+                field.id === agreement.pastureFieldId,
+            )
+            .map((field) => field.id),
+        );
+        const remainingFields = state.fields.filter(
+          (field) => !releasedFieldIds.has(field.id),
+        );
+        const remainingWorkOrders = state.workOrders.filter(
+          (order) => !releasedFieldIds.has(order.fieldId),
+        );
+        const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+        const remainingPonds = ponds.filter(
+          (pond) => !releasedFieldIds.has(pond.fieldId),
+        );
+        const protectedStructures =
+          state.extendedSystems?.protectedStructures ?? [];
+        const remainingProtected = protectedStructures.filter(
+          (structure) => !releasedFieldIds.has(structure.fieldId),
+        );
+        const landEnterprises = state.extendedSystems?.landEnterprises;
+        const remainingEnrollments = (
+          landEnterprises?.enrollments ?? []
+        ).filter((entry) => !releasedFieldIds.has(entry.fieldId));
+        const remainingCycles = (landEnterprises?.cycles ?? []).filter(
+          (cycle) => !releasedFieldIds.has(cycle.fieldId),
+        );
+        const assets = state.extendedSystems?.infrastructure?.assets ?? [];
+        const remainingAssets = assets.filter(
+          (asset) =>
+            asset.fieldId === undefined || !releasedFieldIds.has(asset.fieldId),
+        );
+        const clearedScheduled = state.scheduled.filter(
+          (item) =>
+            item.productId !== leaseId &&
+            !(
+              item.contractorSpec !== undefined &&
+              releasedFieldIds.has(item.contractorSpec.fieldId)
+            ),
+        );
         return {
           state: {
             ...state,
             leases: { agreements },
+            land: { ...state.land, parcels },
+            fields: remainingFields,
+            workOrders: remainingWorkOrders,
+            ...(ponds.length === remainingPonds.length &&
+            protectedStructures.length === remainingProtected.length &&
+            (landEnterprises?.enrollments?.length ?? 0) ===
+              remainingEnrollments.length &&
+            (landEnterprises?.cycles?.length ?? 0) === remainingCycles.length &&
+            assets.length === remainingAssets.length
+              ? {}
+              : {
+                  extendedSystems: {
+                    ...state.extendedSystems,
+                    ...(ponds.length === remainingPonds.length
+                      ? {}
+                      : {
+                          aquaculture: {
+                            ...state.extendedSystems?.aquaculture,
+                            ponds: remainingPonds,
+                          },
+                        }),
+                    ...(protectedStructures.length === remainingProtected.length
+                      ? {}
+                      : { protectedStructures: remainingProtected }),
+                    ...((landEnterprises?.enrollments?.length ?? 0) ===
+                      remainingEnrollments.length &&
+                    (landEnterprises?.cycles?.length ?? 0) ===
+                      remainingCycles.length
+                      ? {}
+                      : {
+                          landEnterprises: {
+                            ...landEnterprises,
+                            enrollments: remainingEnrollments,
+                            ...(landEnterprises?.cycles === undefined
+                              ? {}
+                              : { cycles: remainingCycles }),
+                          },
+                        }),
+                    ...(assets.length === remainingAssets.length
+                      ? {}
+                      : {
+                          infrastructure: {
+                            ...state.extendedSystems?.infrastructure,
+                            assets: remainingAssets,
+                          },
+                        }),
+                  },
+                }),
             programsState: {
               applications,
               funds: state.programsState?.funds ?? {},
             },
-            scheduled: state.scheduled.filter(
-              (item) => item.productId !== leaseId,
-            ),
+            scheduled: clearedScheduled,
             notices: [
               ...state.notices,
               {
@@ -2576,6 +2955,23 @@ export const leasesToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'PROGRAM_CONFLICT',
             data: { parcelId, programId: key, conflictsWith: conflicting },
+          };
+        }
+        const ecosystemConflict = crpEcosystemConflict(
+          state,
+          parcelId,
+          state.clock.yearIndex,
+        );
+        if (ecosystemConflict !== undefined) {
+          return {
+            state,
+            code: 'PROGRAM_CONFLICT',
+            data: {
+              parcelId,
+              programId: key,
+              conflictsWith: ecosystemConflict.recordId,
+              fieldId: ecosystemConflict.fieldId,
+            },
           };
         }
         return {

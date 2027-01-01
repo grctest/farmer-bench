@@ -29,9 +29,15 @@ export const MARKET_REPORTS = [
   { id: 'crop_progress', day: 190, crops: ['corn', 'soybean'], bandBps: 120 },
   {
     id: 'supply_demand',
-    day: 250,
+    day: 300,
     crops: ['corn', 'soybean', 'wheat'],
     bandBps: 180,
+  },
+  {
+    id: 'flower_holiday_demand',
+    day: 126,
+    crops: ['cut_flowers', 'sunflower_flowers'],
+    bandBps: 140,
   },
   { id: 'livestock_on_feed', day: 210, crops: ['cattle', 'hog'], bandBps: 140 },
 ] as const;
@@ -62,11 +68,36 @@ export interface WeightClassAssessment {
   readonly targetKg: number;
 }
 
+/** One persisted daily cash bid the sale rails can reference as evidence. */
+export interface PersistedCashBid {
+  readonly signalRef: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly crop: string;
+  readonly bidCents: number;
+  readonly spotQuoteCentsPerUnit: number;
+  readonly bidBasis: 'market-close' | 'lot-quote';
+  readonly unit: string;
+  readonly lotId?: string;
+}
+
+/** Maximum retained cash-bid records (bounded JSON state, oldest evicted). */
+export const MAX_PERSISTED_CASH_BIDS = 24;
+
 /** Optional market-rhythm seam. */
 export interface MarketRhythmState {
   readonly appliedReports: readonly string[];
   /** Applied step in basis points per `${reportId}@${yearIndex}`, for audit. */
   readonly appliedReportBps?: Readonly<Record<string, number>>;
+  /**
+   * Cumulative applied report step per `${crop}@${yearIndex}`. A positive
+   * value means a scheduled report lifted that crop's year, which the spot
+   * quote reads to decide whether the engine quote may exceed the lot's
+   * harvested cost basis.
+   */
+  readonly appliedCropBps?: Readonly<Record<string, number>>;
+  /** Bounded daily cash bids keyed by their stable signal reference. */
+  readonly cashBids?: Readonly<Record<string, PersistedCashBid>>;
 }
 
 /** Augmentation: market rhythm is optional and canonically omitted. */
@@ -81,6 +112,12 @@ declare module './state/types.ts' {
  * defaults to the published band of the named report so a caller that omits
  * it can never apply an out-of-contract magnitude; an unknown report with no
  * band is rejected instead of drawing an arbitrary one.
+ *
+ * The magnitude comes from the isolated `markets.report` stream, while the
+ * direction alternates with the published schedule index (even reports lift,
+ * odd reports fall). That keeps a full year from being all one sign so the
+ * announcement-timing branch always has at least one favorable report, while
+ * staying deterministic, bounded and symmetric across the schedule.
  */
 export function reportStepBps(
   seed: string,
@@ -96,7 +133,16 @@ export function reportStepBps(
     );
   }
   const draw = uniform(seed, 'markets.report', day, `report:${reportId}`, 0);
-  return Math.round((draw - 0.5) * 2 * Math.max(0, band));
+  const bounded = Math.max(0, band);
+  const reportIndex = MARKET_REPORTS.findIndex(
+    (report) => report.id === reportId,
+  );
+  if (reportIndex < 0) {
+    // An unknown report with an explicit band keeps the raw symmetric draw.
+    return Math.round((draw - 0.5) * 2 * bounded);
+  }
+  const magnitude = Math.round(Math.abs(draw - 0.5) * 2 * bounded);
+  return reportIndex % 2 === 0 ? magnitude : -magnitude;
 }
 
 /** Cap on market lifecycle notices one crop day may add to the inbox. */
@@ -151,6 +197,12 @@ export interface MarketRhythmStatus {
   readonly enabled: boolean;
   readonly source: 'persisted-state';
   readonly appliedReports: readonly string[];
+  /** Current clock position, so the calendar read is self-contained. */
+  readonly asOf: {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly phase: SimClock['phase'];
+  };
   readonly nextReport?: {
     readonly id: string;
     readonly day: number;
@@ -164,9 +216,19 @@ export interface MarketRhythmStatus {
  * `enableMarketRhythm` stamps.
  */
 export function marketRhythmStatus(state: FarmState): MarketRhythmStatus {
+  const asOf = {
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    phase: state.clock.phase,
+  };
   const rhythm = state.extendedSystems?.marketRhythm;
   if (rhythm === undefined) {
-    return { enabled: false, source: 'persisted-state', appliedReports: [] };
+    return {
+      enabled: false,
+      source: 'persisted-state',
+      appliedReports: [],
+      asOf,
+    };
   }
   const applied = rhythm.appliedReports;
   const next = MARKET_REPORTS.filter(
@@ -189,6 +251,7 @@ export function marketRhythmStatus(state: FarmState): MarketRhythmStatus {
     enabled: true,
     source: 'persisted-state',
     appliedReports: [...applied],
+    asOf,
     ...(next === undefined ? {} : { nextReport: next }),
   };
 }
@@ -276,6 +339,12 @@ export function advanceMarketRhythmNight(
       basePricesCents: basePrices,
     };
   })();
+  const priorCropBps = state.extendedSystems.marketRhythm.appliedCropBps ?? {};
+  const appliedCropBps: Record<string, number> = { ...priorCropBps };
+  for (const [crop, bps] of bpsByCrop) {
+    const key = `${marketCrop(crop)}@${clock.yearIndex}`;
+    appliedCropBps[key] = (appliedCropBps[key] ?? 0) + bps;
+  }
   return appendBoundedMarketNotices(
     {
       ...state,
@@ -283,6 +352,7 @@ export function advanceMarketRhythmNight(
       extendedSystems: {
         ...state.extendedSystems,
         marketRhythm: {
+          ...state.extendedSystems.marketRhythm,
           appliedReports: [
             ...applied,
             ...due.map((report) => `${report.id}@${clock.yearIndex}`),
@@ -291,6 +361,7 @@ export function advanceMarketRhythmNight(
             ...state.extendedSystems.marketRhythm.appliedReportBps,
             ...bpsByReport,
           },
+          appliedCropBps,
         },
       },
     },
@@ -305,7 +376,21 @@ export function advanceMarketRhythmNight(
   );
 }
 
-/** Read-only noisy daily bid around the market close or an authoritative lot quote. */
+/** Stable reference id for one persisted daily cash bid. */
+export function cashBidSignalRef(
+  yearIndex: number,
+  day: number,
+  subject: string,
+): string {
+  return `cashbid:${yearIndex}:${day}:${subject}`;
+}
+
+/**
+ * Read-only noisy daily bid around the market close or an authoritative lot
+ * quote. The draw is keyed to the crop-day (not the phase) so the morning read
+ * is the same bid the evening sale sees, and it is clamped to the settleable
+ * quote so a bid can never promise more than settlement pays.
+ */
 export function cashBidCents(
   state: FarmState,
   crop: string,
@@ -325,12 +410,67 @@ export function cashBidCents(
     seed,
     'markets.report',
     state.clock.day,
-    // The coordinate carries year and phase too: the same crop-day in a
-    // different year or phase is a different bid, not a replay.
-    `bid:${marketCropId}:${state.clock.yearIndex}:${state.clock.phase}`,
+    // Year-scoped but phase-stable: the same crop-day in a different year is
+    // a different bid, while morning and evening read one daily print.
+    `bid:${marketCropId}:${state.clock.yearIndex}`,
     0,
   );
-  return Math.max(1, Math.round(current * (0.98 + cadence * 0.04)));
+  const noisy = Math.round(current * (0.98 + cadence * 0.04));
+  return Math.max(1, Math.min(current, noisy));
+}
+
+/**
+ * Records one daily cash bid on the persisted rhythm seam, bounded to the most
+ * recent `MAX_PERSISTED_CASH_BIDS` refs. The sale rails resolve the returned
+ * `signalRef` through `adviceSaleDecision`, so the bid is traceable evidence
+ * while the engine quote stays the settlement authority.
+ */
+export function recordCashBid(
+  state: FarmState,
+  bid: PersistedCashBid,
+): FarmState {
+  const rhythm = state.extendedSystems?.marketRhythm ?? {
+    appliedReports: [],
+  };
+  const existing = rhythm.cashBids ?? {};
+  const merged: Record<string, PersistedCashBid> = {
+    ...existing,
+    [bid.signalRef]: bid,
+  };
+  const refs = Object.keys(merged);
+  if (refs.length > MAX_PERSISTED_CASH_BIDS) {
+    for (const stale of refs.slice(0, refs.length - MAX_PERSISTED_CASH_BIDS)) {
+      delete merged[stale];
+    }
+  }
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      marketRhythm: { ...rhythm, cashBids: merged },
+    },
+  };
+}
+
+/**
+ * Maps a persisted species id to its marketing class. Shared so the
+ * `manage_markets` weight route and the herd observation advise one class.
+ */
+export function weightAdviceSpecies(
+  speciesId: string,
+): 'cattle' | 'hog' | undefined {
+  if (
+    speciesId === 'cattle' ||
+    speciesId === 'feedlot' ||
+    speciesId === 'beef_cow_calf' ||
+    speciesId === 'dairy_cow'
+  ) {
+    return 'cattle';
+  }
+  if (speciesId === 'hog' || speciesId === 'swine' || speciesId === 'pig') {
+    return 'hog';
+  }
+  return undefined;
 }
 
 /** Live-weight marketing class advice. */
@@ -404,7 +544,11 @@ export function supplyShockReadContext(
     ...(shippable === undefined
       ? {}
       : {
-          rationingPct: supplyShockRationingPct(active, shippable),
+          rationingPct: supplyShockRationingPct(
+            active,
+            shippable,
+            productId.length === 0 ? undefined : productId,
+          ),
           priceMultiplier: supplyShockPriceMultiplier(
             active,
             shippable,

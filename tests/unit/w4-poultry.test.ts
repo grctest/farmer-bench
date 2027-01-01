@@ -89,8 +89,13 @@ describe('SC-01: egg collection credits dozen-valued units', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const herd = herdIn(result.state, 'H-001');
-    expect(herd.productUnits).toBe(before);
+    expect(herd.productUnits).toBe(before - 4 * 12);
     expect(herd.speciesDetail?.eggsCollectedDozens).toBe(4);
+    const lot = result.state.inventory.find(
+      (candidate) => candidate.id === result.data.eggLotId,
+    );
+    expect(lot?.quantity).toBe(4 * 12);
+    expect(lot?.productId).toBe('eggs');
     const repeat = performSpeciesChore(
       result.state,
       'H-001',
@@ -268,7 +273,8 @@ describe('ENV-024: poultry next actions reach observation', () => {
       (action) => action.id === 'poultry:next:register:H-001',
     );
     expect(register).toBeDefined();
-    expect(register?.enablingTool).toBe('manage_poultry action=register');
+    expect(register?.enablingTool).toBe('manage_poultry');
+    expect(register?.action).toBe('register');
     expect(register?.severity).toBe('low');
   });
 
@@ -296,7 +302,8 @@ describe('ENV-024: poultry next actions reach observation', () => {
       (action) => action.id === 'poultry:next:light:W4-LAY',
     );
     expect(light).toBeDefined();
-    expect(light?.enablingTool).toBe('manage_poultry action=light');
+    expect(light?.enablingTool).toBe('manage_poultry');
+    expect(light?.action).toBe('light');
   });
 
   test('buildObservation publishes next actions as alerts and a derived field', () => {
@@ -310,6 +317,7 @@ describe('ENV-024: poultry next actions reach observation', () => {
     const alert = observation.alerts.find(
       (item) => item.id === 'poultry:next:register:H-001',
     );
-    expect(alert?.enablingTool).toBe('manage_poultry action=register');
+    expect(alert?.enablingTool).toBe('manage_poultry');
+    expect(alert?.action).toBe('register');
   });
 });

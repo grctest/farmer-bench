@@ -286,3 +286,37 @@ alias exactly once.
 - **Second-opinion free source:** `extension_bulletin` is published at 0¢ by
   design; the finding (AGRO-02) is that the resolution path skips its lag and
   owner hours and re-rolls daily.
+
+---
+
+## Implementation status (post-remediation, 2026-12-31)
+
+All seven findings were implemented at the root cause and verified
+runtime-probed with targeted Bun tests. The audit evidence above is preserved
+unchanged; this section records what changed.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| AGRO-01 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#consultEnablingTool` (optional `current`, cleared crop branch), `#consultationAlerts` (cleared alert message/enabling tool), `#secondOpinionClearedAt`; `src/farmbench/tools/registry/consultation.ts` (status uses `state.clock`) | `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` — `AGRO-001 positive` (cleared alert `enablingTool === 'spray_field'`, message "verification cleared", redundant resolve returns `PRECONDITION_FAILED`), `AGRO-01 negative` |
+| AGRO-02 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#resolveSecondOpinion` — charges `extension_bulletin.ownerHours` through `chargeAdviceHours`, refuses `NO_OPERATOR` at the 16h advice seam, stamps `eligibleYearIndex`/`eligibleDay` = resolve day + `source.lagDays`, keys the draw on the request (`requestedDay`) instead of `clock.day`; `#secondOpinionClearedAt` consumed by `sprayThresholdBlock` and `applyNutritionistAdvice`; invariants validate the new fields | `AGRO-001 positive` (eligible day = clock day + 3, spray hold clears only on eligible day), `AGRO-02 positive` (owner-hours +0.25, same confidence on later day), `AGRO-02 negative` (`NO_OPERATOR`, no record write, state unchanged); `tests/consultation-conflict.test.ts` updated and passing |
+| AGRO-03 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#cropConsultantStanding` returns `{score, band}` only (inert `price`/`terms` removed); `src/farmbench/tools/registry/consultation.ts` description states the crop fee is fixed; `COUNTERPARTY.cropConsultant` confirmed read by `src/farmbench/engine/advisories.ts#advisorStandingReport` | `AGRO-03 positive` (status has no `price`/`terms`, fee stays 15,000¢, advisor standing score moves on booking) |
+| AGRO-04 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#advanceConsultationNight` stores pre-rewrite `recommendedSuggestion` on conflicted `treat`/`change_plan` replies; `#consultEnablingTool` surfaces `spray_field`/`record_crop_plan`/`scout_field` per stored intent after clearance; `ConsultationRecord` + invariant validation; tool description documents the rewrite | `AGRO-04 positive` (confident conflicted reply retains `recommendedSuggestion`, cleared alert names matching tool), `AGRO-04 negative` (fresh conflicted reply never presents `treat`/`change_plan`) |
+| AGRO-05 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#requestConsultation` accepts optional `fieldId`, persists it; `src/farmbench/tools/registry/consultation.ts` exposes `fieldId`/`field_id` on both schemas and status; `src/farmbench/tools/registry/field-work-resistance.ts#sprayThresholdBlock` filters `fieldId === undefined || fieldId === fieldId` and returns `consultId` | `AGRO-05 positive` (scoped field A holds only A, unscoped holds both), `AGRO-05 negative` (`fieldId` schema + persisted) |
+| AGRO-06 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#requestConsultation` exempts `adviceApplied`/cleared second-opinion records and returns `existingId`, `windowDays`, `retryYearIndex`, `retryDay` in `DUPLICATE_CONSULT` | `AGRO-06 positive` (duplicate payload retry day, re-ask succeeds after window) |
+| AGRO-07 | Low | Implemented and verified | `tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` `AGRO-006 positive` now asserts alias name/action/invoke and behavioural booking instead of object identity | `AGRO-006 positive` passes; alias-amplification negative still passes |
+
+### Intentional behaviour changes
+
+- A free `extension_bulletin` second opinion is no longer instantaneous or
+  re-rollable: it charges published owner hours, becomes effective after its
+  3-day delivery lag, and its draw is keyed to the request rather than the
+  clock day.
+- `cropConsultantStanding` no longer publishes `price`/`terms` (the agronomist
+  is fixed-fee); standing remains visible via `score`/`band`, and the
+  `crop_consultant` reputation key is read by the information-network advisor
+  standing report.
+- A conflicted confident crop/nutrition reply keeps its pre-rewrite intent in
+  `recommendedSuggestion`, used only to name the next enabling tool after
+  clearance; `suggestion` remains the immutable persisted draw.
+- The crop-consult spray hold accepts an optional `fieldId` scope; unscoped
+  consults keep the previous farm-wide hold.

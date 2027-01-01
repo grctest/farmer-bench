@@ -115,3 +115,49 @@ livestockDetail in {herd, individual}
 7. repeat on a herd detail and an individual detail run to pin CN-G
 ```
 Record the seed/ruleset/opening/detail on any result.
+
+## 6. Implementation pass (2026-12-30)
+
+All checks were narrow and limited to touched files; no full-suite run, no
+golden or reference regeneration, and no manifest regeneration.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` | **23 pass, 0 fail** (74 expect calls) — CN-D…CN-R regressions |
+| `bun test tests/unit/engine/chunk-t6-copper.test.ts` | **9 pass, 0 fail** (102 expect calls) |
+| `bun test tests/unit/entity-readiness/animals-sheep.test.ts` | **23 pass, 0 fail** |
+| `bun test tests/unit/backlog-r4-engine-fields-a.test.ts` | 6 pass, 8 fail (pre-existing field-projection failures; the colostrum projection test passes) |
+| `bun test tests/unit/engine/enh-livestock-closure.test.ts` | 15 pass, 1 fail (pre-existing `ledger cash must equal the finance cash balance` in the 3-year tick; colostrum window test passes) |
+| `bun test tests/unit/engine/e2-husbandry-followups.test.ts` | 9 pass, 2 fail (pre-existing water-quality salinity and apiary audit assertions; colostrum/mineral tests pass) |
+| `bun test tests/unit/engine/livestock-breeding-health.test.ts` | 22 pass, 4 fail (pre-existing) |
+| `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` | 14 pass, 2 fail (pre-existing footbath/parasite assertions) |
+| `bun test tests/unit/w3-observation.test.ts` | 8 pass, 1 fail (pre-existing) |
+
+### Module-import check (CN-L)
+
+```
+bun -e "import './src/farmbench/engine/livestock-nutrition.ts'"   # exit 0
+bun -e "import './src/farmbench/engine/grazing.ts'"               # exit 0
+```
+
+### Lint (touched files)
+
+```
+bunx biome check <touched files>
+```
+
+Remaining diagnostics are pre-existing in unrelated code; no new diagnostics were
+introduced by this pass (the new test file is clean).
+
+### Behavior changes recorded for later golden/reference review
+
+- `colostrumFollowup` now posts a balanced `feed` debit / `cash` credit per litre
+  fed (`COLOSTRUM_REPLACER_CENTS_PER_LITRE = 500`), which changes cash flow for
+  any run that feeds colostrum. Any dated golden/reference artifact that
+  exercises colostrum feeding is stale and was **not** regenerated here.
+- `assistBirthLivestock` uses the ewe litter accumulator and the shared dam-side
+  dystocia synthesis, and the `vet` method now retains a residual severe loss
+  chance. Dated artifacts pinning the old one-calf/never-lose behavior are stale.
+- The colostrum window closes at age 2 (`ageDays < 2`) rather than age 3.

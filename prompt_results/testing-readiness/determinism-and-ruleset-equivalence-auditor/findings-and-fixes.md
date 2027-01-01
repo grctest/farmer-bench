@@ -61,3 +61,27 @@ Ranked by severity for the determinism and ruleset-equivalence audit. Re-derived
 - Call-pattern invariance holds across `callId` choices, batching and idempotent replay.
 - Season seed commitment, replicate derivation and mismatch rejection are deterministic and locale-independent.
 - Metamorphic suite 12/12; nightly harness 20,000 examples `blocked:false`; ruleset parity pass; archive root stable and verifiable.
+
+## Implementation status
+
+Re-verified against the current tree (the shared workspace has moved past HEAD
+`412ab859`; the verification below ran on 2026-12-30). Findings F3–F7 are fixed
+and exercised; F1/F2 are environment-blocked as described.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | HIGH | **Blocked (environment-limited)** | none (golden fixtures must not be regenerated here) | `bun test tests/golden/noop-run.test.ts` still fails at the catalog pin: current `catalogHash = d2d1afd0…`, `NOOP_GOLDEN_CATALOG_HASH = f213f8c1…` (`tests/golden/canary-hashes.ts`); current golden-seed initial state hash `cea839cd…` vs pinned `7d456359…`. The catalog content has moved again via unrelated in-tree changes (`git diff --stat 412ab859 HEAD -- src/farmbench/catalog`), and `bun run golden:update` is explicitly out of scope for this task. |
+| F2 | HIGH | **Blocked (environment-limited)** | none (reference fixture must not be regenerated here) | `bun /tmp/opennav.ts` reports seed `1` opening NAV `22,137,700`, while `docs/reference/scripted-year-baseline.json` records `35,110,638`; full `reference:year` is out of scope for this task and the fixture is not hand-edited. |
+| F3 | MEDIUM | **Implemented and verified** | `src/farmbench/engine/run-config.ts#resolveRunConfig` now uses `resolveLivestockDetail(selection.livestockDetail)` instead of hard-coding `individual`. | `tests/unit/w1-run-config-detail.test.ts` new cases `resolveRunConfig honours the livestock detail selection` and `createRun honours livestockDetail and pins zones and grid on`; probe `bun /tmp/det_fix_probe.ts` printed `detail: "herd"` for both `resolveRunConfig` and `createRun`. |
+| F4 | MEDIUM | **Implemented and verified** | `src/farmbench/engine/tick.ts#RunTickOptions.allowPartialSystems` and `#runTick` now throw when a non-empty `systems` set omits `expected` unless the explicit opt-out is passed. | `tests/unit/engine/tick.test.ts` new case `rejects a non-empty system set when expected is omitted`; `tests/unit/engine/tick-completeness.test.ts` renamed case `runTick requires an expected set for a non-empty system set`; probe `bun /tmp/det_fix_probe.ts` showed the TypeError text and that `allowPartialSystems: true` still ticks. 101 existing unit-tick call sites were updated to pass the explicit opt-out. |
+| F5 | LOW | **Implemented and verified** | `src/farmbench/engine/harvest-logistics.ts` (crew-overlap alert ordering), `src/farmbench/engine/finance-system.ts` (inventory lot ordering), `src/farmbench/runner/dispatcher.ts` (phase-lock ordering) now use `compareCodeUnits`; no `localeCompare` remains in `src/farmbench/`. | `tests/unit/engine/harvest-logistics.test.ts` new case `overlap alert ids order crew ids by code unit, not locale` yields `harvestlog:crew-overlap:B:a`. |
+| F6 | LOW | **Implemented and verified** | `src/farmbench/engine/run-config.ts#resolveSpatialConfig` now always resolves `zonesEnabled: true` and `gridEnabled: true` from `SPATIAL_DEFAULTS` (override cannot store a dead `false`). | `tests/unit/w1-run-config-detail.test.ts` spatial assertions now include `resolveSpatialConfig({zonesEnabled:false,gridEnabled:false})`; `createRun honours livestockDetail and pins zones and grid on`; probe `bun /tmp/det_fix_probe.ts` confirmed stored `{cellM:1, zonesEnabled:true, gridEnabled:true}`. |
+| F7 | INFO | **Implemented and verified** | `src/farmbench/engine/facade.ts#restoreRun` fills the single-mode `runConfig` (including `weatherSeed = options.seed`) when a restored legacy snapshot omits the whole block. | `tests/unit/engine/facade.test.ts` new case `migrates legacy snapshots that omit the runConfig block`; probe `bun /tmp/det_fix_probe.ts` reported restored `runConfig` equal to a fresh run's. |
+
+### Behaviour changes introduced
+
+- `createRun({ livestockDetail })` and `resolveRunConfig(catalog, { livestockDetail })` now honour the selection instead of silently forcing `individual`.
+- A direct `runTick` caller with a non-empty system list must pass `expected` or `allowPartialSystems: true`; custom partial ticks are no longer silent.
+- `resolveSpatialConfig` ignores `zonesEnabled`/`gridEnabled` overrides and always stores the single-mode `true` values.
+- `restoreRun` no longer leaves a legacy snapshot without `runConfig` to fall back to `herd`/`farmbench` physics on the next tick.
+- The three ordering sites use code-unit collation; observable ordering is unchanged for the current ASCII ids.

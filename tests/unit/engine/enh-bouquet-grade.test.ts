@@ -21,8 +21,13 @@ interface SaleData {
   grade: string;
   priceCentsPerUnit: number;
   revenueCents: number;
+  labourCents: number;
   ignoredArgs?: string[];
 }
+
+// direct_local publishes a 10% headline premium, scaled by standing (50) to
+// an effective 5% before the persisted grade discount.
+const DIRECT_LOCAL_PRICE = Math.round(REGISTER_CENTS_PER_KG * 1.05);
 
 type BouquetContext = Awaited<ReturnType<typeof bouquetContext>>;
 
@@ -121,10 +126,10 @@ describe('finished bouquet grade pricing', () => {
     expect(standard.result.code).toBe('OK');
     expect(premium.data.grade).toBe('florist_a');
     expect(standard.data.grade).toBe('florist_c');
-    expect(premium.data.priceCentsPerUnit).toBe(REGISTER_CENTS_PER_KG);
+    expect(premium.data.priceCentsPerUnit).toBe(DIRECT_LOCAL_PRICE);
     expect(standard.data.priceCentsPerUnit).toBe(
       Math.round(
-        REGISTER_CENTS_PER_KG * (1 - (GRADE_DISCOUNTS['florist_c'] ?? 0)),
+        DIRECT_LOCAL_PRICE * (1 - (GRADE_DISCOUNTS['florist_c'] ?? 0)),
       ),
     );
     expect(premium.data.priceCentsPerUnit).toBeGreaterThan(
@@ -135,8 +140,12 @@ describe('finished bouquet grade pricing', () => {
     );
     expect(premium.consumed).toBe(QUANTITY);
     expect(standard.consumed).toBe(QUANTITY);
-    expect(premium.cashDelta).toBe(premium.data.revenueCents);
-    expect(standard.cashDelta).toBe(standard.data.revenueCents);
+    expect(premium.cashDelta).toBe(
+      premium.data.revenueCents - premium.data.labourCents,
+    );
+    expect(standard.cashDelta).toBe(
+      standard.data.revenueCents - standard.data.labourCents,
+    );
   });
 
   test('a caller grade label cannot upgrade a florist_c bouquet', async () => {

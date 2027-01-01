@@ -82,3 +82,26 @@ assigns a task, so it does not cover this slice.
 - lat.md references unresolved: 0
 - Runtime probes executed: 4
 
+
+## Implementation verification (2026-12-31)
+
+Commands run against the fixed tree, narrow scoped only.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/delegation-policy-projection.test.ts` | pass — 4 tests (includes new F1 same-day regression) |
+| `bun test tests/unit/engine/night-pass-order.test.ts` | pass — 4 tests (F3 published order, F4 pinned finance/labour pass arrays, day-365 move, taskLedger) |
+| `bun test tests/unit/engine/night-labour-finance-close-regressions.test.ts` | pass — 2 tests (F2 owner work outcome, F5 task ledger + alert escalation) |
+| `bun test tests/unit/engine/foreman-autonomy-policy.test.ts` | pass — 3 tests |
+| `bun test tests/unit/engine/worker-performance.test.ts` | pass — 12 tests |
+| `bun prompt_results/.../probes/probe-foreman-autonomy-projection.seed1.ts` | re-ran: `before` now reports `pendingCritical: 1`, `projectedFailsClosed: 1` (autoVerify false) and `projectedAutoVerified: 1` (autoVerify true) |
+| `bun prompt_results/.../probes/probe-fail-closed-review.seed1.ts` | re-ran: ticket fails at Night, 4000c withheld, `get_worker_performance.reviewWithheldCents: 4000`, `verify_task(ok)` releases to `wagesPayableCents: 4000` |
+| `bun prompt_results/.../probes/probe-reorder-pass-order.seed1.v2.ts` | added refreshed probe (old one predates the `expected` guard): swapped set throws `tick systems must follow canonical order; labor is out of order`; canonical `payrollPenaltyAssessedCents: 1653` vs swapped `929` |
+| `bunx tsc --noEmit -p tsconfig.nlf-check.json` (temporary scoped config, removed) | exited 0 with no diagnostics |
+| `bunx biome check <11 touched files>` | no errors (5 pre-existing warnings in observe-views.ts) |
+| `bun test tests/golden/noop-run.test.ts` | fails at `createRun` on a stale catalog hash (`f213f8c1...` vs `1f0f4ef5...`), pre-existing and independent of this change; not regenerated |
+
+Not run: the 365-day `probe-year-fail-closed.seed1.ts` (estimate >10 min for
+two branches on this container); its committed output remains the previous
+audit evidence. The full standard-system year was not run (same environment
+limitation documented above).

@@ -1,0 +1,37 @@
+{
+ "fresh": {
+  "crewHours": 6,
+  "phaseCrewHours": 6,
+  "availableCrewHours": 5.66,
+  "overheadReserveHours": 1.36,
+  "schedulableCrew": 1,
+  "boundOperators": 0,
+  "trucks": 1,
+  "truckSlots": 1,
+  "truckSlotsBound": 0,
+  "truckSlotsFree": 1,
+  "dispatchSlots": 1
+ },
+ "afterBind": {
+  "schedulableCrew": 0,
+  "schedulableBindableCrew": 0,
+  "boundOperators": 1,
+  "boundMachines": 1,
+  "dispatchSlots": 0,
+  "truthDispatchSlots": 0
+ },
+ "truckBound": {
+  "reportedTrucks": 1,
+  "truckSlots": 1,
+  "truckSlotsBound": 1,
+  "truckSlotsFree": 0,
+  "boundTruckSlots": 1
+ },
+ "schedulableCrewSlots": {
+  "crew": 3,
+  "reserve": 2.36,
+  "helper": 3,
+  "crewSlotsAfterReserves": 3,
+  "dispatchSlots": 3
+ }
+}

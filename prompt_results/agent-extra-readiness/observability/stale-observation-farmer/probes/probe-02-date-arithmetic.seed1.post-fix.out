@@ -1,0 +1,75 @@
+{
+  "infoNotExpiredBoundary": {
+    "day14": true,
+    "day15": true,
+    "day16": false
+  },
+  "crossYear": {
+    "expires": {
+      "expiresYearIndex": 1,
+      "expiresDay": 5
+    },
+    "atYear0Day365": true,
+    "atYear1Day5": true,
+    "atYear1Day6": false
+  },
+  "addInfoDays": {
+    "wrapFromDay360Plus10": {
+      "yearIndex": 1,
+      "day": 5
+    },
+    "sameYearPlus14": {
+      "yearIndex": 0,
+      "day": 15
+    }
+  },
+  "compareInfoDates": {
+    "same": 0,
+    "later": 1,
+    "yearWrap": 1
+  },
+  "offsetInfoDays": {
+    "minus14FromDay1": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "minus1FromDay1": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "plus400": {
+      "yearIndex": 1,
+      "day": 36
+    },
+    "negativeArbitrary": {
+      "yearIndex": 0,
+      "day": 1
+    }
+  },
+  "throws": {
+    "threwNegativeYear": "information year index must be non-negative",
+    "threwDay366": "information day must be between 1 and 365",
+    "threwNegativeAdd": "information day offset must be non-negative"
+  },
+  "imagery": {
+    "expiryForDay1Order": {
+      "yearIndex": 0,
+      "day": 15
+    },
+    "freshDay14": true,
+    "freshDay15": true,
+    "freshDay16": false,
+    "daysToExpiryDay14": 1,
+    "daysToExpiryDay15": 0,
+    "daysToExpiryDay16": -1,
+    "legacyNoYearField_expiry": {
+      "yearIndex": 0,
+      "day": 15
+    },
+    "legacyWrappedNoYearField_expiry": {
+      "yearIndex": 1,
+      "day": 10
+    },
+    "legacyWrapped_freshAtDay361": true
+  }
+}

@@ -94,3 +94,30 @@ tests/unit/runner/agent-surface.test.ts`
 - Every `src/...ts#symbol` cited in the report was checked for file presence, symbol
   presence and at least one occurrence beyond its declaration.
 - No source files, tests, catalogs, config or `lat.md` were modified by this audit.
+
+---
+
+## Implementation verification (2026-12-30)
+
+Commands run after the fixes (all targeted, no full suite, no golden regeneration):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/pickup-risk-weather.test.ts` | **7 pass, 0 fail** — new regression coverage for unknown >7-day forecast risk, forecast-based preview, forced-heat cutoff/shrink/grade downgrade, product pickup unit, 14-day `get_herd_status` unknown, observation full readout, `manage_pickup` reschedule/cancel |
+| `bun test tests/unit/engine/processing-pickup-writeoff.test.ts tests/unit/engine/w6-livestock-environment.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/engine/livestock-dairy-depth.test.ts -t "missed processor pickup"` | **1 pass, 0 fail** |
+| `bun test tests/unit/runner/agent-surface.test.ts -t "prices herd risk"` | **1 pass, 0 fail** |
+| `bun test tests/unit/tools/markets-processor-schema.test.ts` | **2 pass, 0 fail** |
+| `bun test tests/standing-pricing.test.ts` | 5 pass, 1 fail — the processor-settlement-lag test passes with the new 7-day default; the single failure ("lender reputation terms price interest with a neutral no-op") is a pre-existing unrelated failure in the same file |
+| `bunx biome check <12 touched files>` | Fixed 5 files; no errors remaining (7 pre-existing warnings) |
+
+New test file: `tests/unit/engine/pickup-risk-weather.test.ts`.
+
+Key implementation anchors:
+- `src/farmbench/engine/livestock-health.ts#processorPickupRiskPreview`
+- `src/farmbench/engine/livestock-health.ts#PICKUP_WEATHER_SHRINK_MAX_PCT` /
+  `PICKUP_GRADE_DOWNGRADE_PCT` / `PICKUP_HEAT_GRADE_DOWNGRADE_TMAX_C`
+- `src/farmbench/engine/livestock-processing.ts#PROCESSOR_PICKUP_DEFAULT_DAYS`
+- `src/farmbench/tools/livestock/registry-livestock-pickup.ts#managePickup`
+- `src/farmbench/tools/registry/markets.ts` (`manage_pickup`, order 74.2)
+- `lat.md/livestock-systems.md#Weather-driven pickup outcomes`

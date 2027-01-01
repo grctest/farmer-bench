@@ -7,18 +7,22 @@ market tech trees except where batch rollback touches them.
 
 ## Verdict
 
-**Fail — batch rollback is not wired into the live dispatcher.** The
-`snapshotSessionMutable` / `restoreSessionMutable` pair is real and the clone
-side works when called directly, but `invokeBatch` takes a snapshot and never
-restores it: a mid-batch failing step leaves earlier mutations in place, later
-calls still execute, and the agent has no surface that reports a rollback. The
-shipped behaviour matches `lat.md/tools.md#Dispatcher sessions` ("no batch-level
-rollback path") and contradicts `lat.md/runner-internals.md#Session snapshots
-and perturbation` ("implement transactional batches").
+**Pass — batch rollback is wired into the live dispatcher and verified.**
+The `snapshotSessionMutable` / `restoreSessionMutable` pair is live in
+`invokeBatch`: calls run in order, the first rejected call restores the
+pre-batch snapshot, later calls are skipped, and every accepted call's ledger,
+transcript, idempotency, call-id fingerprints, harness faults, grid raster and
+queued zone-commit deltas are discarded together. The result is observable on
+each receipt (`rolledBack`, `failedIndex`, `BATCH_ROLLED_BACK`) and through
+`sessionOperatorTelemetry` (`lastBatchRollback`) on `get_observation`.
 
-- Technical support: 8 findings; 2 high, 3 medium, 3 low.
-- Runtime evidence: 2 fixed-seed `--seed 1` dispatcher probes executed under
-  [`probes/`](probes/).
+- Original audit: 8 findings; 2 high, 3 medium, 3 low. All 8 are now
+  **implemented and verified**; see the "Implementation status" section of
+  [findings-and-fixes.md](findings-and-fixes.md).
+- Runtime evidence: the original two fixed-seed `--seed 1` dispatcher probes
+  under [`probes/`](probes/) are retained, plus
+  [`probes/probe-batch-rollback-fixed.seed1.ts`](probes/probe-batch-rollback-fixed.seed1.ts)
+  re-run against the fixed code.
 - Year-scale evidence: not re-probed; the committed seed-1 reference artifact is
   cited with its limitation recorded in [verification.md](verification.md).
 
@@ -48,12 +52,14 @@ and perturbation` ("implement transactional batches").
 - [probes/probe-intra-batch-rollback.seed1.out](probes/probe-intra-batch-rollback.seed1.out)
 - [probes/probe-snapshot-restore.seed1.ts](probes/probe-snapshot-restore.seed1.ts)
 - [probes/probe-snapshot-restore.seed1.out](probes/probe-snapshot-restore.seed1.out)
+- [probes/probe-batch-rollback-fixed.seed1.ts](probes/probe-batch-rollback-fixed.seed1.ts)
+- [probes/probe-batch-rollback-fixed.seed1.out](probes/probe-batch-rollback-fixed.seed1.out)
 
 ## Method
 
 - Every cited `src/...ts#symbol` was checked in the current tree and traced to
   its live caller (or the absence of one).
-- Both probes are fixed seed `1`, use the public dispatcher surface only, and
+- All probes are fixed seed `1`, use the public dispatcher surface only, and
   call no live model provider.
 - A full 365-day live dispatcher year was not executed: one simulated day costs
   ~14 s in this environment (the probe measured ~5–6 s per `end_phase`). The

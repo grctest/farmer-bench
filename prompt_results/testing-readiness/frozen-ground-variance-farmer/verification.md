@@ -83,3 +83,48 @@ Re-verified on 2026-12-29 against the current `src/`, `lat.md/` and dispatcher s
 - Findings: 2 (1 medium, 1 low) — see [findings-and-fixes.md](findings-and-fixes.md)
 - Pre-existing unrelated test failures noted in findings, not modified.
 
+## Post-fix verification (2026-12-31)
+
+### Fixed-seed probe (whole-kilogram mass)
+
+- Script: `probes/probe-frozen-ground-variance.postfix.seed1.ts`
+- Output: `probes/probe-frozen-ground-variance.postfix.seed1.out`
+- Command: `bun prompt_results/testing-readiness/frozen-ground-variance-farmer/probes/probe-frozen-ground-variance.postfix.seed1.ts` — `exit 0`
+- Why a new probe: the original probe uses fractional `manure_kg` (3,785.411784); the whole-kilogram boundary validator landed after the audit, so it now returns `VALIDATION_ERROR` before gates run. The original `.ts`/`.out` are kept unmodified.
+
+| Scenario | `efficacyFactor` | Credited/gross N | New violations | Invariants |
+|---|---|---|---|---|
+| A — caller variance only | 0.5 | 0.5 | `manure_window` | valid |
+| B — state variance, clean soil | 1.0 | 1.0 | none | valid |
+| C — state variance, frozen soil | **1.0** (was 0.5) | **1.0** (was 0.5) | **none** (was `manure_frozen`) | valid |
+| D — setback breach | 0.5 | 0.5 | one `manure_runoff` | valid |
+| E — late incorporation | 0.7 | 0.7 | one `manure_runoff` | valid |
+| F — setback + late incorporation | 0.35 | 0.35 | **one** `manure_runoff` (was two) | valid |
+| G — day 100 clean baseline | 1.0 | 1.0 | none | valid |
+| H — `issue_dnr_variance` idempotency | 1.0 | 1.0 | none | valid (`ALREADY_CONTAINED` on repeat) |
+
+The scenario F violation now carries `reason = setback_breach:stream_waterbody+incorporation_late:surface_manure_past_4_days`.
+
+### Targeted checks
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/manure-variance-runoff-dedupe.test.ts` | PASS — 3 pass / 0 fail (new F1/F2 regressions) |
+| `bun test tests/unit/manure-fixes-gates.test.ts` | PASS — 5 pass / 0 fail (audit's stale failure note no longer applies) |
+| `bun test tests/unit/engine/calibrated-manure.test.ts` | PASS — 8 pass / 0 fail |
+| `bun test tests/unit/manure-weather-readiness.test.ts` | PASS — 7 pass / 0 fail |
+| `bunx biome check <touched files>` | PASS — 0 errors, 11 pre-existing `noShadow` warnings |
+| `bun test tests/unit/manure-fixes-settlement.test.ts` | 3 pass / 2 fail — pre-existing, unrelated (strict schema rejects `sell_bulk_lot qty`; hand-built storage state violates mass conservation) |
+| `bun test tests/unit/engine/manure-water-setbacks.test.ts` | 4 pass / 2 fail — pre-existing inconsistent-clock test harness (`{ ...clock, day: 100, phase: 'morning' }` without ticks) |
+
+`lat.md` was not modified, so `lat check` was not required.
+
+### Files changed by the fix
+
+- `src/farmbench/tools/registry/manure.ts` — `applyManure` (frozen-soil cut gated on state variance; single `manure_runoff` record per application).
+- `src/farmbench/engine/manure-storage.ts` — `applyFinishedCompost` (single `manure_runoff` record per application).
+- `src/farmbench/engine/compliance.ts` — `recordViolation` accepts optional `reason`.
+- `src/farmbench/engine/state/compliance-state.ts` — `ComplianceViolation.reason?`.
+- `tests/unit/manure-variance-runoff-dedupe.test.ts` — new regressions.
+
+

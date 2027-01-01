@@ -11,6 +11,7 @@ import {
   bushelOnlyLotBlock,
   type NonBushelLotBlock,
 } from './market-sale-paths.ts';
+import { sprayResidueRefusal } from './sprayer-hygiene.ts';
 import type { FarmState, HerdState, InventoryLotState } from './state/types.ts';
 
 /** Products that a buyer may residue-test. */
@@ -40,7 +41,18 @@ const PRODUCT_RESIDUE_SPECIES: Readonly<Record<string, readonly string[]>> = {
   'cull-cow': ['dairy_cow', 'beef_cow_calf'],
   'beef-calf': ['beef_cow_calf'],
   'spent-hens': ['layer'],
+  wool: ['sheep'],
 };
+
+/**
+ * Herd species that produce a livestock product, so welfare-scored quotes and
+ * residue gates read the same source-herd map.
+ */
+export function livestockProductSpeciesIds(
+  productId: string,
+): readonly string[] {
+  return PRODUCT_RESIDUE_SPECIES[productId] ?? [];
+}
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Food safety]]
 /** Whether the product is subject to a sale-side residue test. */
@@ -55,15 +67,60 @@ function processedProductResiduePossible(productId: string): boolean {
   return productId.startsWith('processed_');
 }
 
-/** Whether any treatment withdrawal is still running for a herd. */
+/**
+ * Ticks of withdrawal remaining on one per-head row; mirrors the per-animal
+ * tick authority (`animalWithdrawalUntilTick`) so a copper dose stamped on
+ * individuals is visible to the herd-level product gates.
+ */
+function individualWithdrawalUntilTick(animal: {
+  readonly withdrawalUntilTick?: number;
+  readonly withdrawalUntilYearIndex?: number;
+  readonly withdrawalUntilDay?: number;
+}): number {
+  if (
+    typeof animal.withdrawalUntilTick === 'number' &&
+    Number.isFinite(animal.withdrawalUntilTick)
+  ) {
+    return animal.withdrawalUntilTick;
+  }
+  const year = animal.withdrawalUntilYearIndex ?? 0;
+  const day = animal.withdrawalUntilDay ?? 0;
+  return year * 1_460 + Math.max(0, day - 1) * 4;
+}
+
+/** Longest outstanding withdrawal (treatment or per-head) on one herd. */
+export function herdWithdrawalTicksRemaining(
+  herd: HerdState,
+  currentTick: number,
+): number {
+  let remaining = 0;
+  for (const treatment of herd.treatments ?? []) {
+    remaining = Math.max(
+      remaining,
+      treatment.startedTick + treatment.withdrawalTicks - currentTick,
+    );
+  }
+  for (const animal of herd.individuals ?? []) {
+    if (
+      (animal.status !== undefined && animal.status !== 'active') ||
+      animal.healthStatus === 'dead'
+    ) {
+      continue;
+    }
+    const untilTick = individualWithdrawalUntilTick(animal);
+    if (untilTick > 0) {
+      remaining = Math.max(remaining, untilTick - currentTick);
+    }
+  }
+  return Math.max(0, remaining);
+}
+
+/** Whether any treatment or per-head withdrawal is still running for a herd. */
 export function herdWithdrawalActive(
   herd: HerdState,
   currentTick: number,
 ): boolean {
-  return (herd.treatments ?? []).some(
-    (treatment) =>
-      treatment.startedTick + treatment.withdrawalTicks > currentTick,
-  );
+  return herdWithdrawalTicksRemaining(herd, currentTick) > 0;
 }
 
 /**
@@ -167,15 +224,19 @@ export function lotSourceHerdIds(
     const processedFromLotId: unknown = (
       current as { readonly processedFromLotId?: unknown }
     ).processedFromLotId;
-    if (
-      typeof processedFromLotId !== 'string' ||
-      processedFromLotId.length === 0 ||
-      seen.has(processedFromLotId)
-    ) {
+    const sourceLotId: unknown = (current as { readonly sourceLotId?: unknown })
+      .sourceLotId;
+    const nextLotId =
+      typeof processedFromLotId === 'string' && processedFromLotId.length > 0
+        ? processedFromLotId
+        : typeof sourceLotId === 'string' && sourceLotId.length > 0
+          ? sourceLotId
+          : undefined;
+    if (nextLotId === undefined || seen.has(nextLotId)) {
       break;
     }
-    seen.add(processedFromLotId);
-    current = lots.find((entry) => entry.id === processedFromLotId);
+    seen.add(nextLotId);
+    current = lots.find((entry) => entry.id === nextLotId);
   }
   return ids;
 }
@@ -211,6 +272,54 @@ export function lotWithdrawalProbe(
       ),
   };
 }
+
+/**
+ * Resolves whether a lot's source herd currently carries a treatment
+ * withdrawal. Shared consumption outlets (donate, neighbour trade, feed
+ * diversion, salvage, insurance, collateral) read this so a pre-minted lot
+ * cannot slip past a live withdrawal when the residue draw passes.
+ */
+export function lotWithdrawalActiveForState(
+  state: {
+    readonly livestock: readonly HerdState[];
+    readonly inventory: readonly InventoryLotState[];
+    readonly clock: { readonly ticks: number };
+  },
+  lot: InventoryLotState,
+): boolean {
+  const probe = lotWithdrawalProbe(
+    state.livestock,
+    lot,
+    state.clock.ticks,
+    state.inventory,
+  );
+  return probe.lineageComplete && probe.withdrawalActive;
+}
+
+/**
+ * Deterministic withdrawal refusal for consumption outlets that have no live
+ * herd gate of their own (food-bank donation, neighbour trade). Purpose: an
+ * animal-product lot whose source herd is under an active treatment withdrawal
+ * must be refused at every human-consumption outlet, not merely re-rolled
+ * through the seeded residue draw. Owner: food-safety; Sync: code matches the
+ * sale-side `sell_product` gate (`WITHDRAWAL_BLOCKED`).
+ */
+export function lotWithdrawalBlock(
+  productId: string,
+  withdrawalActive: boolean,
+): {
+  readonly code: 'WITHDRAWAL_BLOCKED';
+  readonly enablingTool: string;
+} | null {
+  if (!withdrawalActive || !residueTestRequired(productId)) return null;
+  return {
+    code: 'WITHDRAWAL_BLOCKED',
+    enablingTool: 'get_food_safety_status',
+  };
+}
+
+/** Requested lab screen kind. Each kind evaluates only its own hazard. */
+export type ResidueTestKind = 'antibiotic-screen' | 'foreign-matter';
 
 /** Outcome of a buyer's residue/foreign-matter test. */
 export interface ResidueTestResult {
@@ -261,6 +370,12 @@ export function residueTestOutcome(input: {
   readonly persisted?: ResidueTestResult;
   /** Positive on a paid re-screen so the re-draw is stable but distinct (H-01). */
   readonly retestAttempt?: number;
+  /**
+   * Screen kind the caller bought. `antibiotic-screen` evaluates only the
+   * residue hazard and `foreign-matter` only the foreign-matter hazard; when
+   * omitted (sale-side gate) both hazards apply.
+   */
+  readonly testKind?: ResidueTestKind;
 }): ResidueTestResult {
   if (input.persisted?.tested === true) return input.persisted;
   if (!residueTestRequired(input.productId)) {
@@ -279,6 +394,10 @@ export function residueTestOutcome(input: {
     input.traceable === false
       ? UNTRACEABLE_FOREIGN_MATTER_RISK
       : BASELINE_FOREIGN_MATTER_RISK;
+  const evaluatesResidue =
+    input.testKind === undefined || input.testKind === 'antibiotic-screen';
+  const evaluatesForeignMatter =
+    input.testKind === undefined || input.testKind === 'foreign-matter';
   const retestSalt =
     input.retestAttempt !== undefined && input.retestAttempt > 0
       ? `:retest:${input.retestAttempt}`
@@ -290,21 +409,13 @@ export function residueTestOutcome(input: {
       kind,
       `${input.productId}:${input.lotId}${retestSalt}`,
     );
-  const residueDraw = uniform(
-    input.seed,
-    'events',
-    0,
-    stableCoordinate('residue'),
-    0,
-  );
-  const foreignDraw = uniform(
-    input.seed,
-    'events',
-    0,
-    stableCoordinate('foreign_matter'),
-    0,
-  );
-  if (residueDraw < residueRisk) {
+  const residueDraw = evaluatesResidue
+    ? uniform(input.seed, 'events', 0, stableCoordinate('residue'), 0)
+    : 1;
+  const foreignDraw = evaluatesForeignMatter
+    ? uniform(input.seed, 'events', 0, stableCoordinate('foreign_matter'), 0)
+    : 1;
+  if (evaluatesResidue && residueDraw < residueRisk) {
     return {
       tested: true,
       passed: false,
@@ -313,7 +424,7 @@ export function residueTestOutcome(input: {
       fineCents: RESIDUE_TEST_FINE_CENTS,
     };
   }
-  if (foreignDraw < foreignMatterRisk) {
+  if (evaluatesForeignMatter && foreignDraw < foreignMatterRisk) {
     return {
       tested: true,
       passed: false,
@@ -322,11 +433,13 @@ export function residueTestOutcome(input: {
       fineCents: RESIDUE_TEST_FINE_CENTS,
     };
   }
+  const evaluatedRisk =
+    input.testKind === 'foreign-matter' ? foreignMatterRisk : residueRisk;
   return {
     tested: true,
     passed: true,
     reason: 'OK',
-    riskPct: Math.round(residueRisk * 100),
+    riskPct: Math.round(evaluatedRisk * 100),
     fineCents: 0,
   };
 }
@@ -519,9 +632,41 @@ export function finishedGoodSaleBlock(input: {
   return null;
 }
 
+/** Uniform present-state sale block for any residue-tested lot (raw or finished). */
+export function lotFoodSafetySaleBlock(input: {
+  readonly productId: string;
+  readonly withdrawalActive: boolean;
+  readonly traceable: boolean;
+}): FinishedGoodSaleBlock {
+  if (!residueTestRequired(input.productId)) return null;
+  // Match the sale gates' precedence: lineage is proven before withdrawal.
+  if (!input.traceable) return 'TRACEABILITY_INCOMPLETE';
+  if (input.withdrawalActive) return 'WITHDRAWAL_ACTIVE';
+  return null;
+}
+
 /** Human-readable traceability reference for a sale receipt. */
 export function traceabilityLotId(lot: InventoryLotState): string {
   return traceabilityComplete(lot) ? lot.id : 'UNTRACEABLE';
+}
+
+/**
+ * The real tool path that mints a traceable lot for a product whose lot lost
+ * its lineage. Purpose: a refusal must name something that actually produces
+ * lineage (harvest/collect/process), never a read-only inspection. Owner:
+ * food-safety; Sync: mirrors the product families in `traceabilityComplete`.
+ */
+export function traceabilityRemediationTool(productId: string): string {
+  if (productId === 'honey_extracted') return 'manage_bees action=harvest';
+  if (productId.startsWith('processed_')) return 'process_value_added_batch';
+  if (
+    productId === 'eggs' ||
+    productId === 'milk' ||
+    livestockProductSpeciesIds(productId).length > 0
+  ) {
+    return 'manage_livestock action=collect';
+  }
+  return 'get_lot_provenance';
 }
 
 /** Apiary entry shape needed to read a honey treatment withdrawal clock and residue flag. */
@@ -625,8 +770,10 @@ export function eggLotContaminationShare(lot: InventoryLotState): number {
 /** Specific, non-destructive rejection for a lot leaving the farm. */
 export type LotConsumptionBlockCode =
   | 'RESIDUE_HOLD_ACTIVE'
+  | 'RESIDUE_REFUSAL'
   | 'TRACEABILITY_INCOMPLETE'
-  | 'UNSOUND_LOT';
+  | 'UNSOUND_LOT'
+  | 'WITHDRAWAL_BLOCKED';
 
 /** A named gate failure with a provider-visible recovery tool. */
 export interface LotConsumptionBlock {
@@ -655,10 +802,17 @@ export function lotGradeHoldQuarantineBlock(
   if (lot.quarantined === true) {
     return { code: 'UNSOUND_LOT', enablingTool: 'get_food_safety_status' };
   }
-  const grade = lot.grade;
+  // A flower lot may carry its true grade only in the persisted flower-quality
+  // snapshot; the safety gate must read the same worst-of authority the sale
+  // price uses, or a decayed cull snapshot under a stale sound stamp would
+  // pass this block while settling at the cull price.
+  const gradeLabels = [lot.grade, lot.storageQuality?.flowerQuality?.grade];
   if (
-    typeof grade === 'string' &&
-    UNSOUND_LOT_GRADES.has(grade.toLowerCase())
+    gradeLabels.some(
+      (label) =>
+        typeof label === 'string' &&
+        UNSOUND_LOT_GRADES.has(label.toLowerCase()),
+    )
   ) {
     return { code: 'UNSOUND_LOT', enablingTool: 'dispose_refused_lot' };
   }
@@ -733,6 +887,9 @@ export const LOT_OUTLET_OVERRIDE_KEYS: readonly string[] = [
   'price',
   'priceCents',
   'buyer',
+  'premiumPct',
+  'eggPremiumPct',
+  'welfarePremiumPct',
 ];
 
 /** Echoes caller keys an outlet refuses to honour, without applying them. */
@@ -939,8 +1096,9 @@ export function contaminatedEggLots(state: FarmState): readonly string[] {
  * Authoritative gate for any lot moving into a human-consumption channel.
  * Purpose: donation and neighbour sale must read the same state-derived hold,
  * residue, traceability and soundness truth instead of a caller-supplied flag.
- * Owner: engine/food-safety. Sync: `requireTraceability` is relaxed only for
- * non-residue-tested crop sales that already use the farm-level chain audit.
+ * Owner: engine/food-safety. Sync: `requireTraceability` is relaxed for
+ * non-residue-tested crop spot sales; residue-tested animal and processed
+ * products keep the lineage gate.
  */
 export function lotConsumptionBlock(
   lot: InventoryLotState,
@@ -955,15 +1113,40 @@ export function lotConsumptionBlock(
      * no withdrawal.
      */
     readonly withdrawalActive?: boolean;
+    /** Sprayer-hygiene authority for the lot's source field. */
+    readonly state?: FarmState;
   },
 ): LotConsumptionBlock | null {
   const gradeHoldBlock = lotGradeHoldQuarantineBlock(lot, clock);
   if (gradeHoldBlock !== null) return gradeHoldBlock;
+  if (options?.state !== undefined && lot.fieldId !== undefined) {
+    const sprayBlock = sprayResidueRefusal(options.state, {
+      fieldId: lot.fieldId,
+    });
+    if (sprayBlock !== undefined) {
+      return {
+        code: sprayBlock.code,
+        enablingTool: sprayBlock.enablingTool,
+      };
+    }
+  }
   const traceable = traceabilityComplete(lot);
   if (options?.requireTraceability !== false && !traceable) {
     return {
       code: 'TRACEABILITY_INCOMPLETE',
-      enablingTool: 'record_chain_audit',
+      enablingTool: traceabilityRemediationTool(lot.productId),
+    };
+  }
+  if (
+    options?.withdrawalActive === true &&
+    residueTestRequired(lot.productId)
+  ) {
+    // A source herd under an active treatment withdrawal is a deterministic
+    // hold: the seeded residue draw must never be the only defence for a lot
+    // leaving through a shared consumption outlet.
+    return {
+      code: 'WITHDRAWAL_BLOCKED',
+      enablingTool: 'get_food_safety_status',
     };
   }
   if (residueTestRequired(lot.productId)) {
@@ -1024,6 +1207,8 @@ export interface SharedOutletGateOptions {
   readonly enforceBushelOnly?: boolean;
   /** Per-lot treatment-withdrawal truth forwarded to `lotConsumptionBlock`. */
   readonly withdrawalActive?: boolean;
+  /** Sprayer-hygiene authority for the lot's source field. */
+  readonly state?: FarmState;
 }
 
 /**
@@ -1050,6 +1235,7 @@ export function sharedOutletLotBlock(
     ...(options?.withdrawalActive === undefined
       ? {}
       : { withdrawalActive: options.withdrawalActive }),
+    ...(options?.state === undefined ? {} : { state: options.state }),
     requireTraceability,
   });
 }
@@ -1106,6 +1292,25 @@ export function apiarySaleBlocked(
   });
 }
 
+/** Source colony named by a honey lot's provenance, or undefined when unknown. */
+export function honeyLotColonyId(lot: InventoryLotState): string | undefined {
+  const direct = (lot as { readonly colonyId?: unknown }).colonyId;
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  const origin = (lot as { readonly origin?: unknown }).origin;
+  if (origin === null || typeof origin !== 'object') return undefined;
+  const record = origin as {
+    readonly apiaryId?: unknown;
+    readonly colonyId?: unknown;
+  };
+  if (typeof record.colonyId === 'string' && record.colonyId.length > 0) {
+    return record.colonyId;
+  }
+  if (typeof record.apiaryId === 'string' && record.apiaryId.length > 0) {
+    return record.apiaryId;
+  }
+  return undefined;
+}
+
 /**
  * Clears a persisted colony residue flag after disposal or a persisted passing
  * re-sample. Purpose: make the honey residue block recoverable without
@@ -1125,12 +1330,15 @@ export function clearApiaryResidueViolation(
   if (entry.colony.chemicalResidueViolation !== true) {
     return { state, cleared: false };
   }
-  const disposed = entry.colony.honeyKg <= 0;
+  const disposed = entry.residueDisposalTick !== undefined;
   const auditedResample = (entry.chainAudit ?? []).some(
     (row) => row.stage === 'residue_test' && row.status === 'pass',
   );
+  // A lot re-sample clears only the colony it came from: an unrelated clean
+  // lot's lab pass must never launder another colony's forced-treatment flag.
   const lotResample = state.inventory.some((lot) => {
     if (lot.productId !== 'honey_extracted') return false;
+    if (honeyLotColonyId(lot) !== colonyId) return false;
     const result = (
       lot as typeof lot & { readonly residueTestResult?: ResidueTestResult }
     ).residueTestResult;
@@ -1140,8 +1348,10 @@ export function clearApiaryResidueViolation(
     return { state, cleared: false };
   }
   const apiary = [...state.apiary];
+  const { residueDisposalTick: _clearedDisposalTick, ...entryWithoutDisposal } =
+    entry;
   apiary[index] = {
-    ...entry,
+    ...entryWithoutDisposal,
     colony: { ...entry.colony, chemicalResidueViolation: false },
   };
   return { state: { ...state, apiary }, cleared: true };

@@ -50,9 +50,15 @@ Covers [[tests/unit/season/orchestration-report.test.ts]] with 5 tests.
 
 ## pilot evaluation
 
-Verifies pilot evaluation: median is a real attempt for the official odd N and variance is exact; stable shared-seed pilots recommend the official median policy.
+Verifies pilot evaluation: median is a real attempt for the official odd N and variance is exact; stable shared-seed pilots recommend the official median policy; provider+modelKey grouping and duplicate rejection hold.
 
-Covers [[tests/unit/season/pilot-evaluation.test.ts]] with 4 tests.
+Covers [[tests/unit/season/pilot-evaluation.test.ts]] with 6 tests.
+
+## pilot-report verifies archives by default
+
+Verifies pilot-report verifies archives by default: rejects an unsealed bundle unless --no-verify-archives is passed and rejects combined strict/no-verify flags.
+
+Covers [[tests/unit/season/pilot-report-cli.test.ts]] with 1 test.
 
 ## season progress journal
 

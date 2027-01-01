@@ -158,6 +158,7 @@ describe('guided farm action catalog', () => {
                 field_id: { type: 'string' },
                 tonsPerAcre: { type: 'number', minimum: 0 },
                 spreaderId: { type: 'string' },
+                acres: { type: 'number' },
                 incorporationPlanned: { type: 'boolean' },
               },
             },
@@ -169,6 +170,8 @@ describe('guided farm action catalog', () => {
     expect(lime?.inputs.map((input) => input.key)).toEqual([
       'tonsPerAcre',
       'spreaderId',
+      'acres',
+      'incorporation_planned',
     ]);
   });
 

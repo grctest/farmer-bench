@@ -135,3 +135,33 @@ The direct non-test Markdown files under `lat.md/` were indexed for headings/ide
 
 All required source anchors resolve and the current owner of `manureHandlingEconomics` is confirmed as `src/farmbench/engine/grazing.ts`. The static trace establishes a critical provider-schema blocker (`establish_paddock` lacks `acres`) and several source-verified grazing/lease defects, while leaving runtime behavior and profitability unverified.
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All open findings F1–F15 were re-checked against current source and fixed or confirmed already-fixed. Targeted verification was run (no full suite, typecheck, or golden regeneration).
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts` | 18 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-slice-16.test.ts tests/unit/engine/housing.test.ts` | 23 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-slice-16b.test.ts tests/unit/p2-environmental-observability.test.ts` | 21 pass / 2 fail (both pre-existing: p2 vernalization `history`, p2 stocking expectation was updated and re-run below) |
+| `timeout 180 bun test tests/unit/p2-environmental-observability.test.ts -t "publishes stocking density"` | 1 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/flex-crop-share-remediation.test.ts -t "FL-6"` | 1 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/agent-readiness-wave-f.test.ts` | 8 pass / 2 fail (pre-existing zero per-acre lease validation and insurance indemnity; AUM test passes) |
+| `timeout 180 bunx biome check --max-diagnostics=100 <touched source/test files>` | 0 errors, warnings only |
+| `timeout 180 lat check` | 285 pre-existing errors; edited paragraph introduced none |
+
+### Public dispatcher/schema probes
+
+- `exportToolSchemas()` now includes `acres`, `residualCm`, and `forageKgHa` on `establish_paddock`, `repair`/`fix` on `fence_check`, and numeric `rateCentsPerAum`/`species` spellings on `lease_pasture`.
+- Dispatcher calls verified in the new regression test: `lease_pasture` (per-acre, per-AUM species-aware, unknown field, bound field, clamped rate), `terminate_lease`, `establish_paddock`, `remove_paddock`, `assign_pasture`, `rotate_pasture`, `graze_paddock`, `fence_check`, `get_field_status`, `get_lease_status`.
+
+### Pre-existing failures not caused by this remediation
+
+- `tests/unit/p2-environmental-observability.test.ts` vernalization test throws on missing `qualityHistory` in the test fixture.
+- `tests/unit/engine/agent-readiness-wave-f.test.ts` first test passes `annualRentCentsPerAcre: 0` to `createLeaseAgreement` (validation rejects) and insurance indemnity case returns 0.
+- `docs/reference/tools.json` is now stale by one entry because the public `remove_paddock` tool was added; the audit instructions prohibit regenerating reference/golden artifacts. Regenerate with `bun run docs:tools` when the reference manifest is next refreshed. `tests/unit/tools/reference-drift.test.ts` also has pre-existing failures (expected count 531 vs registry 538 before the new tool).

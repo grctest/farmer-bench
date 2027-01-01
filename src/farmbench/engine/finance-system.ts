@@ -4,7 +4,10 @@
  */
 
 import type { EcosystemProgram } from '../catalog/schemas.ts';
+import { compareCodeUnits } from '../core/canonical.ts';
+import type { SimClock } from './clock.ts';
 import { advanceConsultationNight } from './consultation.ts';
+import { wearSecurityControlsNight } from './farm-security.ts';
 import {
   inspectionLotteryNight,
   statusNoticesNight,
@@ -66,7 +69,7 @@ function inventoryCarryChargeNight(
   );
   if (!active) return state;
   const lots = [...state.inventory].sort((left, right) =>
-    left.id.localeCompare(right.id),
+    compareCodeUnits(left.id, right.id),
   );
   let total = 0;
   for (const lot of lots) {
@@ -117,10 +120,178 @@ export interface FinanceSystemOptions {
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
   /** Catalog certification definitions used by the nightly certification audit. */
   readonly certificationDefinitions?: readonly import('./certifications.ts').CertificationDefinition[];
+  /** Animal facility catalog used by the nightly MMP applicability check. */
+  readonly animalCatalog?: import('../catalog/schemas.ts').AnimalCatalog;
+  /** Catalog land auctions used to close unbid-on lots and post notices. */
+  readonly landAuctions?: import('../catalog/schemas.ts').LandAuctionCatalog;
 }
 
 // @lat: [[design-decisions#Design decisions#Hash order]]
 // @lat: [[finance#Finance and capital#Night settlement]]
+/** One ordered Night finance pass: a stable id plus its state-to-state run. */
+export interface FinanceNightPass {
+  readonly id: string;
+  readonly run: (
+    state: FarmState,
+    context: FinanceNightPassContext,
+  ) => FarmState;
+}
+
+/** Shared inputs for one finance Night pass. */
+export interface FinanceNightPassContext {
+  readonly night: FinanceNightContext;
+  /** The tick's post-advance clock (`advanceAdviceNight` delivers on it). */
+  readonly stateClock: SimClock;
+}
+
+const taxAuditPass: FinanceNightPass = {
+  id: 'taxAudit',
+  run: (state, context) => taxAuditNight(state, context.night),
+};
+
+const patronagePass: FinanceNightPass = {
+  id: 'patronage',
+  run: (state, context) => patronageNight(state, context.night),
+};
+
+/**
+ * Ordered Night finance passes for an ordinary night. Order is ledger-posting
+ * order and therefore hash order; the composer iterates this list and a unit
+ * test pins the ids so a silent reorder fails loudly.
+ */
+export const FINANCE_NIGHT_PASSES: readonly FinanceNightPass[] = [
+  {
+    id: 'communityComplaints',
+    run: (state, context) => communityComplaintsNight(state, context.night),
+  },
+  {
+    id: 'financialLifecycles',
+    run: (state, context) => financialLifecyclesNight(state, context.night),
+  },
+  {
+    id: 'structuresWear',
+    run: (state, context) => structuresWearNight(state, context.night),
+  },
+  {
+    id: 'wearSecurityControls',
+    run: (state, context) =>
+      wearSecurityControlsNight(state, context.night.clock),
+  },
+  {
+    id: 'insuranceBilling',
+    run: (state, context) => insuranceBillingNight(state, context.night),
+  },
+  {
+    id: 'payrollPenalty',
+    run: (state, context) => payrollPenaltyNight(state, context.night),
+  },
+  {
+    id: 'insuranceSettlement',
+    run: (state, context) => insuranceSettlementNight(state, context.night),
+  },
+  taxAuditPass,
+  {
+    id: 'leaseRent',
+    run: (state, context) => leaseRentNight(state, context.night),
+  },
+  patronagePass,
+  {
+    id: 'theft',
+    run: (state, context) => theftNight(state, context.night),
+  },
+  {
+    id: 'grantReceipts',
+    run: (state, context) => grantReceiptsNight(state, context.night),
+  },
+  {
+    id: 'inspectionLottery',
+    run: (state, context) => inspectionLotteryNight(state, context.night),
+  },
+  {
+    id: 'disposalCompounding',
+    run: (state, context) => disposalCompoundingNight(state, context.night),
+  },
+  {
+    id: 'crpRental',
+    run: (state, context) => crpRentalNight(state, context.night),
+  },
+  {
+    id: 'machineryLease',
+    run: (state, context) => machineryLeaseNight(state, context.night),
+  },
+  {
+    id: 'propertyTax',
+    run: (state, context) => propertyTaxNight(state, context.night),
+  },
+  {
+    id: 'upkeepReserve',
+    run: (state, context) => upkeepReserveNight(state, context.night),
+  },
+  {
+    id: 'statusNotices',
+    run: (state, context) => statusNoticesNight(state, context.night),
+  },
+  {
+    id: 'interestAccrual',
+    run: (state, context) => interestAccrualNight(state, context.night),
+  },
+  {
+    id: 'settlementSweeps',
+    run: (state, context) => settlementSweepsNight(state, context.night),
+  },
+  {
+    id: 'consultation',
+    run: (state, context) =>
+      advanceConsultationNight(state, context.night.clock, context.night.seed),
+  },
+  {
+    id: 'advice',
+    run: (state, context) => advanceAdviceNight(state, context.stateClock),
+  },
+  {
+    id: 'manureStorage',
+    run: (state, context) =>
+      advanceManureStorageNight(state, context.night.clock, context.night.seed),
+  },
+  {
+    id: 'marketRhythm',
+    run: (state, context) =>
+      advanceMarketRhythmNight(state, context.night.clock, context.night.seed),
+  },
+  {
+    id: 'inventoryCarry',
+    run: (state, context) => inventoryCarryChargeNight(state, context.night),
+  },
+  {
+    id: 'stripTrials',
+    run: (state, context) => settleStripTrialsNight(state, context.night.seed),
+  },
+  {
+    id: 'covenants',
+    run: (state, context) => covenantsNight(state, context.night),
+  },
+];
+
+/** Ordinary-night finance pass ids, in execution order. */
+export const FINANCE_NIGHT_PASS_IDS: readonly string[] =
+  FINANCE_NIGHT_PASSES.map((pass) => pass.id);
+
+/**
+ * Resolves the ordered pass list for one Night. Day 365 moves the tax audit
+ * after patronage so cooperative cash is included in measured income; every
+ * other night keeps the ordinary order.
+ */
+export function financeNightPasses(
+  patronageSettlesTonight: boolean,
+): readonly FinanceNightPass[] {
+  if (!patronageSettlesTonight) return FINANCE_NIGHT_PASSES;
+  return FINANCE_NIGHT_PASSES.flatMap((pass) => {
+    if (pass.id === 'taxAudit') return [];
+    if (pass.id === 'patronage') return [pass, taxAuditPass];
+    return [pass];
+  });
+}
+
 /**
  * Night finance composer — structure wear, lending, insurance, leases, tax and
  * upkeep subsystems in fixed historical order.
@@ -149,45 +320,24 @@ export function createFinanceSystem(
         ...(options.certificationDefinitions === undefined
           ? {}
           : { certificationDefinitions: options.certificationDefinitions }),
+        ...(options.animalCatalog === undefined
+          ? {}
+          : { animalCatalog: options.animalCatalog }),
+        ...(options.landAuctions === undefined
+          ? {}
+          : { landAuctions: options.landAuctions }),
       };
       // Patronage posts once on day 365. On that night the tax audit runs
       // after patronage so coop patronage cash is part of measured income;
       // every other night keeps its historical slot.
-      const patronageSettlesTonight = clock.day === 365;
-      let next = communityComplaintsNight(state, ctx);
-      next = financialLifecyclesNight(next, ctx);
-      next = structuresWearNight(next, ctx);
-      next = insuranceBillingNight(next, ctx);
-      next = payrollPenaltyNight(next, ctx);
-      next = insuranceSettlementNight(next, ctx);
-      if (!patronageSettlesTonight) {
-        next = taxAuditNight(next, ctx);
+      const passContext: FinanceNightPassContext = {
+        night: ctx,
+        stateClock: state.clock,
+      };
+      let next = state;
+      for (const pass of financeNightPasses(clock.day === 365)) {
+        next = pass.run(next, passContext);
       }
-      next = leaseRentNight(next, ctx);
-      next = patronageNight(next, ctx);
-      if (patronageSettlesTonight) {
-        next = taxAuditNight(next, ctx);
-      }
-      next = theftNight(next, ctx);
-      next = grantReceiptsNight(next, ctx);
-      next = inspectionLotteryNight(next, ctx);
-      next = disposalCompoundingNight(next, ctx);
-      next = crpRentalNight(next, ctx);
-      next = machineryLeaseNight(next, ctx);
-      next = propertyTaxNight(next, ctx);
-      next = upkeepReserveNight(next, ctx);
-      next = statusNoticesNight(next, ctx);
-      next = interestAccrualNight(next, ctx);
-      next = settlementSweepsNight(next, ctx);
-      next = advanceConsultationNight(next, ctx.clock, ctx.seed);
-      next = advanceAdviceNight(next, ctx.clock);
-      next = advanceManureStorageNight(next, ctx.clock, ctx.seed);
-      next = advanceMarketRhythmNight(next, ctx.clock, ctx.seed);
-      next = inventoryCarryChargeNight(next, ctx);
-      next = settleStripTrialsNight(next, ctx.seed);
-      // Covenant and insolvency finalization must observe the complete Night:
-      // inventory carry and later auxiliary settlements can change cash/NAV.
-      next = covenantsNight(next, ctx);
       return next;
     },
   };

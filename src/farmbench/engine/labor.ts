@@ -8,6 +8,10 @@ import {
   type FlowerCropId,
 } from './flower-contract.ts';
 import { flowerCutPPEStocked } from './labour-compliance.ts';
+import {
+  onboardingHoursFactorForWorker,
+  onboardingPhaseForDay,
+} from './labour-ramp.ts';
 import type { FarmState } from './state/types.ts';
 
 export const FLOWER_CUT_SPECIALTY = {
@@ -19,6 +23,18 @@ export const FLOWER_CUT_SPECIALTY = {
 export const FLOWER_CUT_HOURS_PER_ACRE: Readonly<Record<string, number>> = {
   cut_flowers: 12,
   sunflower_flowers: 8,
+};
+
+/**
+ * Published crew size per flower cut. Purpose: `FLOWER_CUT_HOURS_PER_ACRE` is
+ * the total crew-hours per acre, so the per-hand booking and the daily shift
+ * gate must divide by this crew size instead of charging one hand the whole
+ * field. Owner: engine/labor.ts. Sync: mirrors `HAND_HARVEST_LABOUR` crew
+ * sizes in `engine/scheduler/capacity.ts`.
+ */
+export const FLOWER_CUT_CREW_SIZE: Readonly<Record<string, number>> = {
+  cut_flowers: 4,
+  sunflower_flowers: 3,
 };
 
 export const FLOWER_CUT_STEM_CUT_RATE = 2500;
@@ -44,8 +60,13 @@ export interface FlowerCutLabourPosting {
   readonly yearIndex: number;
   readonly cut: number;
   readonly workerId: string;
+  /** Per-hand booked hours for this cut (field crew-hours / crew size). */
   readonly hours: number;
   readonly payCents: number;
+  /** Bunches minted by this cut, when the settlement knows the lot size. */
+  readonly bunches?: number;
+  /** Labour cost per bunch in cents (payCents / bunches). */
+  readonly costPerBunchCents?: number;
 }
 
 export interface FlowerCutLabourState {
@@ -201,7 +222,10 @@ export function updateWorkerDay(
 export function flowerCutHoursForAcres(cropId: string, acres: number): number {
   const rate = FLOWER_CUT_HOURS_PER_ACRE[cropId];
   if (rate === undefined || !Number.isFinite(acres) || acres <= 0) return 0;
-  return Math.round(Math.min(24, acres * rate) * 100) / 100;
+  // Total crew-hours for the field. The per-hand share is derived by dividing
+  // by the published crew size in `postFlowerCutLabour`; a field cut spans
+  // several crew-days, so it must not be clamped to one worker's 24 h day.
+  return Math.round(acres * rate * 100) / 100;
 }
 
 export function flowerCutHoursValueFactor(hours: number): number {
@@ -245,8 +269,53 @@ export interface FlowerCutLabourResult {
    * `OPERATOR_EXHAUSTED`, `PREREQUISITE`).
    */
   readonly code?: string;
-  /** Tool that resolves the refusal (hire a cutter, buy gloves). */
-  readonly enablingTool?: 'hire_worker' | 'buy_ppe';
+  /** Tool that resolves the refusal (hire a cutter, buy gloves, train). */
+  readonly enablingTool?:
+    | 'hire_worker'
+    | 'buy_ppe'
+    | 'train_worker'
+    | 'manage_workforce';
+}
+
+// @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
+/**
+ * Employed, available hands qualified for an ornamental cut: the published
+ * `flower_cutter` specialty and its skill floor. Purpose: the crew gate and
+ * the settlement share one qualified-hand predicate. Owner: engine/labor.ts.
+ */
+function flowerCutQualifiedWorkers(
+  state: FarmState,
+  _cropId: string,
+): readonly WorkerState[] {
+  const seams = new Map(
+    (state.workerSeams ?? []).map((seam) => [seam.workerId, seam] as const),
+  );
+  return (state.labour?.workers ?? []).filter(
+    (candidate) =>
+      candidate.employed &&
+      workerAvailable(candidate, 0) &&
+      candidate.skill >= FLOWER_CUT_SPECIALTY.minSkill &&
+      seams.get(candidate.id)?.specialty === FLOWER_CUT_SPECIALTY.id,
+  );
+}
+
+/** True when a booked custom contractor crew covers today's cut. */
+function flowerCutContractorCrewCovers(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  crewSize: number,
+  acres: number,
+): boolean {
+  const crews = state.extendedSystems?.harvestLogistics?.crews ?? [];
+  return crews.some(
+    (crew) =>
+      crew.cropId === cropId &&
+      (crew.crewSize ?? 0) >= crewSize &&
+      (crew.bookedAcres ?? 0) >= acres &&
+      day >= crew.startDay &&
+      day < crew.startDay + crew.days,
+  );
 }
 
 // @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
@@ -264,6 +333,8 @@ export function postFlowerCutLabour(
      * book their own labour instead of deduping into the first one.
      */
     readonly scope?: string;
+    /** Bunches minted by this cut; used to persist the per-bunch cost basis. */
+    readonly bunches?: number;
   },
 ): FlowerCutLabourResult {
   const key = flowerCutPostingKey(
@@ -274,6 +345,64 @@ export function postFlowerCutLabour(
   );
   const existing = flowerCutLabourPosting(state, key);
   if (existing !== undefined) return { state, posting: existing };
+  if (input.workerId === 'W-owner') {
+    if (!flowerCutPPEStocked(state)) {
+      return {
+        state,
+        reason: 'cut_gloves PPE is required for a flower cut (buy_ppe)',
+        code: 'PPE_REQUIRED',
+        enablingTool: 'buy_ppe',
+      };
+    }
+    const totalCrewHours = flowerCutHoursForAcres(input.cropId, input.acres);
+    if (totalCrewHours <= 0) {
+      return {
+        state,
+        reason: 'no published cut rate for these acres',
+        code: 'PREREQUISITE',
+      };
+    }
+    const day = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+    const workingState = recordOperatorHoursWorked(
+      state,
+      'W-owner',
+      totalCrewHours,
+      day,
+    );
+    const bunchCount =
+      input.bunches !== undefined &&
+      Number.isFinite(input.bunches) &&
+      input.bunches > 0
+        ? input.bunches
+        : undefined;
+    const posting: FlowerCutLabourPosting = {
+      key,
+      cropId: input.cropId,
+      yearIndex: input.yearIndex,
+      cut: input.cut,
+      workerId: 'W-owner',
+      hours: totalCrewHours,
+      payCents: 0,
+      ...(bunchCount === undefined
+        ? {}
+        : { bunches: bunchCount, costPerBunchCents: 0 }),
+    };
+    return {
+      state: {
+        ...workingState,
+        extendedSystems: {
+          ...workingState.extendedSystems,
+          flowerCutLabour: {
+            postings: [
+              ...(state.extendedSystems?.flowerCutLabour?.postings ?? []),
+              posting,
+            ],
+          },
+        },
+      },
+      posting,
+    };
+  }
   const worker = state.labour?.workers.find(
     (candidate) => candidate.id === input.workerId,
   );
@@ -285,6 +414,24 @@ export function postFlowerCutLabour(
       enablingTool: 'hire_worker',
     };
   }
+  if (worker.skill < FLOWER_CUT_SPECIALTY.minSkill) {
+    return {
+      state,
+      reason: `a flower cutter needs skill ${FLOWER_CUT_SPECIALTY.minSkill} (train_worker)`,
+      code: 'SKILL_TOO_LOW',
+      enablingTool: 'train_worker',
+    };
+  }
+  const seam = state.workerSeams?.find((entry) => entry.workerId === worker.id);
+  if (seam?.specialty !== FLOWER_CUT_SPECIALTY.id) {
+    return {
+      state,
+      reason:
+        'a flower cut requires the flower_cutter specialty (manage_workforce)',
+      code: 'SPECIALTY_REQUIRED',
+      enablingTool: 'manage_workforce',
+    };
+  }
   if (!flowerCutPPEStocked(state)) {
     return {
       state,
@@ -293,61 +440,123 @@ export function postFlowerCutLabour(
       enablingTool: 'buy_ppe',
     };
   }
-  const hours = flowerCutHoursForAcres(input.cropId, input.acres);
-  if (hours <= 0) {
+  const totalCrewHours = flowerCutHoursForAcres(input.cropId, input.acres);
+  if (totalCrewHours <= 0) {
     return {
       state,
       reason: 'no published cut rate for these acres',
       code: 'PREREQUISITE',
     };
   }
-  if (
-    !withinOperatorDailyShiftCap(
-      state,
-      worker,
-      hours,
-      absoluteRunDay(state.clock.yearIndex, state.clock.day),
-    )
-  ) {
+  const crewSize = FLOWER_CUT_CREW_SIZE[input.cropId] ?? 1;
+  const day = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const qualified = flowerCutQualifiedWorkers(state, input.cropId);
+  const contractorCovers = flowerCutContractorCrewCovers(
+    state,
+    input.cropId,
+    state.clock.day,
+    crewSize,
+    input.acres,
+  );
+  if (qualified.length < crewSize && !contractorCovers) {
     return {
       state,
-      reason: 'flower cut exceeds the daily shift cap',
+      reason: `a crew of ${crewSize} qualified flower cutters is required (hire_worker)`,
       code: 'OPERATOR_EXHAUSTED',
       enablingTool: 'hire_worker',
     };
   }
-  const updated = updateWorkerDay(worker, {
-    hoursWorked: hours,
-    overtimeAllowed: true,
-    overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
-  });
-  const workedState = recordOperatorHoursWorked(
-    state,
-    worker.id,
-    hours,
-    absoluteRunDay(state.clock.yearIndex, state.clock.day),
-  );
-  const payCents = updated.payAccruedCents - worker.payAccruedCents;
+  const phase = onboardingPhaseForDay(state.clock.day);
+  const crew = [
+    worker,
+    ...qualified.filter((candidate) => candidate.id !== worker.id),
+  ].slice(0, Math.max(1, crewSize));
+  const updatedWorkers = new Map<string, WorkerState>();
+  let workingState = state;
+  let payCents = 0;
+  let primaryHours = 0;
+  for (const member of crew) {
+    // A ramped hand is slower on the cut, so their per-hand share grows by the
+    // published onboarding hours multiplier instead of staying flat.
+    const rampFactor =
+      member.hiredDay === undefined
+        ? 1
+        : onboardingHoursFactorForWorker(member, phase, state.clock);
+    const perWorkerHours =
+      Math.round((totalCrewHours / crewSize) * rampFactor * 100) / 100;
+    const memberSeam = workingState.workerSeams?.find(
+      (entry) => entry.workerId === member.id,
+    );
+    const choreHours =
+      memberSeam?.choreHoursTodayDay === day
+        ? (memberSeam.choreHoursToday ?? 0)
+        : 0;
+    const remaining =
+      member.shiftHours * 1.5 -
+      operatorHoursWorkedOnDay(workingState, member.id, day) -
+      choreHours;
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      if (member.id === worker.id) {
+        return {
+          state,
+          reason: 'flower cut exceeds the daily shift cap',
+          code: 'OPERATOR_EXHAUSTED',
+          enablingTool: 'hire_worker',
+        };
+      }
+      continue;
+    }
+    // The field cut spans crew-days, so only the completion day's slice is
+    // charged against the daily seam while the job's per-hand share is paid.
+    const todayHours = Math.min(perWorkerHours, remaining);
+    const updated = updateWorkerDay(member, {
+      hoursWorked: todayHours,
+      paidHours: perWorkerHours,
+      overtimeAllowed: true,
+      overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
+    });
+    workingState = recordOperatorHoursWorked(
+      workingState,
+      member.id,
+      todayHours,
+      day,
+    );
+    updatedWorkers.set(member.id, updated);
+    payCents += updated.payAccruedCents - member.payAccruedCents;
+    if (member.id === worker.id) primaryHours = perWorkerHours;
+  }
+  const bunchCount =
+    input.bunches !== undefined &&
+    Number.isFinite(input.bunches) &&
+    input.bunches > 0
+      ? input.bunches
+      : undefined;
   const posting: FlowerCutLabourPosting = {
     key,
     cropId: input.cropId,
     yearIndex: input.yearIndex,
     cut: input.cut,
     workerId: input.workerId,
-    hours,
+    hours: primaryHours,
     payCents,
+    ...(bunchCount === undefined
+      ? {}
+      : {
+          bunches: bunchCount,
+          costPerBunchCents: Math.round(payCents / bunchCount),
+        }),
   };
   return {
     state: {
-      ...workedState,
+      ...workingState,
       labour: {
         ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
-        workers: state.labour?.workers.map((candidate) =>
-          candidate.id === worker.id ? updated : candidate,
-        ) ?? [updated],
+        workers: state.labour?.workers.map(
+          (candidate) => updatedWorkers.get(candidate.id) ?? candidate,
+        ) ?? [...updatedWorkers.values()],
       },
       extendedSystems: {
-        ...state.extendedSystems,
+        ...workingState.extendedSystems,
         flowerCutLabour: {
           postings: [
             ...(state.extendedSystems?.flowerCutLabour?.postings ?? []),
@@ -364,9 +573,11 @@ export function postFlowerCutLabour(
 /**
  * Fatigue shed at Night by a resting hired hand, whether idle or on approved
  * leave. Purpose: published recovery lever that keeps ordinary hands from
- * locking themselves out at the 90-point availability cutoff. Owner:
- * engine/labor.ts. Sync: the Night labor loop is the sole writer and uses the
- * same constant for the `timeOffDays` branch, which additionally lifts morale.
+ * locking themselves out at the 90-point availability cutoff. The Night pass
+ * scales this linearly down by overtime hours worked that day, so sustained
+ * maximum-length shifts still cross the cutoff. Owner: engine/labor.ts. Sync:
+ * the Night labor loop is the sole writer and uses the same constant for the
+ * `timeOffDays` branch, which additionally lifts morale.
  */
 export const NIGHT_FATIGUE_RECOVERY_POINTS = 12;
 
@@ -402,17 +613,27 @@ export interface WorkerPaySettlement {
 export function settleWorkerPay(
   worker: WorkerState,
   failedCriticalPayCents?: number,
+  stagedFailedPayCents?: number,
 ): WorkerPaySettlement {
   const accrued = worker.payAccruedCents;
   // Only the explicit task-derived amount can withhold. A worker review label
   // is a quality signal (`taskReviewScore`/`reviewState`), not a wage hold:
   // using it here re-withheld a reviewed-bad hand's entire accrual nightly.
   const requested = failedCriticalPayCents ?? 0;
-  const withheldCents = Math.max(
+  const accruedWithheld = Math.max(
     0,
     Math.min(accrued, Number.isFinite(requested) ? Math.round(requested) : 0),
   );
-  const amountCents = accrued - withheldCents;
+  // Critical pay staged on a task never entered `payAccruedCents`, so it is
+  // escrowed directly. The two amounts are disjoint by construction.
+  const staged = Math.max(
+    0,
+    Number.isFinite(stagedFailedPayCents)
+      ? Math.round(stagedFailedPayCents as number)
+      : 0,
+  );
+  const withheldCents = accruedWithheld + staged;
+  const amountCents = accrued - accruedWithheld;
   const {
     reviewState: _review,
     failedCriticalPayCents: _failed,
@@ -505,10 +726,39 @@ export function failedReviewWithholdingCents(
       (task) =>
         task.workerId === worker.id &&
         task.status === 'failed' &&
-        task.reviewState !== 'reviewed_ok',
+        task.reviewState !== 'reviewed_ok' &&
+        // Task-staged critical pay is escrowed by the staged path, not from
+        // current accrual, so it must not price against `payAccruedCents`.
+        task.pendingReviewPayCents === undefined,
     )
     .reduce(
       (total, task) => total + failedTaskWithholdingCents(worker, task.hours),
+      0,
+    );
+}
+
+/**
+ * Pay staged on a critical ticket that just failed this Night. Purpose: the
+ * one-day chore path settles before the ticket is overdue, so the failure
+ * Night must pull the task-staged amount into escrow even though the worker's
+ * current accrual is zero.
+ */
+export function failedStagedReviewWithholdingCents(
+  state: FarmState,
+  worker: WorkerState,
+): number {
+  const tasks = state.taskAssignments ?? [];
+  return tasks
+    .filter(
+      (task) =>
+        task.workerId === worker.id &&
+        task.status === 'failed' &&
+        task.reviewState !== 'reviewed_ok' &&
+        task.pendingReviewPayCents !== undefined,
+    )
+    .reduce(
+      (total, task) =>
+        total + Math.max(0, Math.round(task.pendingReviewPayCents ?? 0)),
       0,
     );
 }
@@ -542,6 +792,15 @@ export const OWNER_OPERATOR_BANDS = {
   maxHoursPerDay: labourCatalog.owner_operator.max_hours_per_day,
   overtimeMultiplier: labourCatalog.owner_operator.overtime_multiplier,
 } as const;
+
+/**
+ * Single published ceiling for owner daily work hours. Purpose every owner-hour
+ * gate (field dispatch, machine purchase, storage build, advice, consultation)
+ * reads the same catalog-derived band instead of a drifting literal.
+ */
+export function ownerDailyHourCeiling(): number {
+  return OWNER_OPERATOR_BANDS.maxHoursPerDay;
+}
 
 /** Hours one active/paused work order charges an operator per phase tick. */
 export const HOURS_PER_ORDER_PHASE_TICK = 2;

@@ -64,18 +64,18 @@ Status values: pending, running, done, blocked, failed. Resumable: drop rows mar
 | prompt_results/agent-environmental-readiness-v2/stock-water-freezing-farmer | done | 2026-12-30T13:57:36Z | 2026-12-30T13:57:36Z | 14 | Implemented; targeted tests pass |
 | prompt_results/agent-environmental-readiness-v2/storm-outage-automation-farmer | done | 2026-12-30T14:08:09Z | 2026-12-30T14:08:09Z | 10 | Implemented; 8/8 targeted tests |
 | prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer | done | 2026-12-30T14:19:25Z | 2026-12-30T14:19:25Z | 8 | Implemented; 7/7 targeted tests |
-| prompt_results/agent-environmental-readiness-v2/summer-heat-spike-farmer | running | 2026-12-30T14:19:25Z | | | | |
-| prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/thermal-index-early-warning-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/weather-damage-to-panels-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/weather-fly-lameness-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/weather-livestock-sale-logistics-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/wind-drift-downwind-exposure-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/winter-colony-survival-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer | pending | | | | |
-| prompt_results/agent-environmental-readiness-v2/yard-runoff-ditch-contamination-farmer | pending | | | | |
+| prompt_results/agent-environmental-readiness-v2/summer-heat-spike-farmer | done | 2026-12-30T14:27:24Z | 2026-12-30T14:27:24Z | 16 | Implemented; 6/6 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer | done | 2026-12-30T14:37:34Z | 2026-12-30T14:37:34Z | 12 | Implemented; 8/8 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/thermal-index-early-warning-farmer | done | 2026-12-30T14:44:09Z | 2026-12-30T14:44:09Z | 8 | Implemented; 5/5 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer | done | 2026-12-30T15:03:28Z | 2026-12-30T15:03:28Z | 10 | Implemented; 6/6 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer | done | 2026-12-30T15:15:28Z | 2026-12-30T15:15:28Z | 9 | Implemented; 11/11 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/weather-damage-to-panels-farmer | done | 2026-12-30T15:28:34Z | 2026-12-30T15:28:34Z | 14 | Implemented; 6/6 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/weather-fly-lameness-farmer | done | 2026-12-30T15:37:51Z | 2026-12-30T15:37:51Z | 14 | Implemented; 10/10 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/weather-livestock-sale-logistics-farmer | done | 2026-12-30T15:43:45Z | 2026-12-30T15:43:45Z | 9 | Implemented; 7/7 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer | done | 2026-12-30T15:51:10Z | 2026-12-30T15:51:10Z | 12 | Implemented; 8/8 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer | done | 2026-12-30T15:58:19Z | 2026-12-30T15:58:19Z | 15 | Implemented; 5/5 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer | done | 2026-12-30T16:09:15Z | 2026-12-30T16:09:15Z | 16 | Implemented; 1/1 targeted test |
+| prompt_results/agent-environmental-readiness-v2/wind-drift-downwind-exposure-farmer | done | 2026-12-30T16:21:40Z | 2026-12-30T16:21:40Z | 14 | Implemented; 7/7 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/winter-colony-survival-farmer | done | 2026-12-30T16:31:18Z | 2026-12-30T16:31:18Z | 14 | Implemented; targeted tests pass |
+| prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer | done | 2026-12-30T16:37:55Z | 2026-12-30T16:37:55Z | 9 | Implemented; 7/7 targeted tests |
+| prompt_results/agent-environmental-readiness-v2/yard-runoff-ditch-contamination-farmer | done | 2026-12-30T16:46:15Z | 2026-12-30T16:46:15Z | 9 | Implemented; 3/3 targeted tests |

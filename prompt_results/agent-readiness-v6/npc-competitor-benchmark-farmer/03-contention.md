@@ -122,3 +122,17 @@ one-way (NPC NAV follows market price; price does not follow NPC supply).
   `queuedBu`, and `remainingReceivingBu`/`unifiedReceivingQueue` include NPC
   occupancy.
 - **NPC-04 (Low)** — shared basis projection has no settlement consumer.
+
+---
+
+## Implementation status (2026-12-31)
+
+**Fully functional after remediation.** NPC-01 is implemented and verified: the
+immediate `hire_contractor` path enforces the arena NPC share through
+`bookContractor`, both immediate and future refusals publish
+`remainingCapacityPct`, observation and market reads share
+`contractorContext`, and `shareArenaCapacity` delegates to
+`npcContractorSharePct`. NPC-04 is implemented via `npcMarketPressureBpsByCrop`
+feeding the Night `stepMarketPrices` close, while `clearSharedMarket` stays an
+explicit `projection: true`. See [findings-and-fixes.md](findings-and-fixes.md)
+and [verification.md](verification.md).

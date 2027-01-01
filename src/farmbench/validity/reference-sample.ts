@@ -22,6 +22,7 @@ export interface ReferenceSeedSample {
   readonly outcome: string;
   readonly profitable: boolean;
   readonly profitCents: number;
+  readonly openingNavCents: number;
   readonly navCents: number;
   readonly harvestedCropLots: number;
   readonly finalHash: string;
@@ -117,6 +118,7 @@ const COMPARED_FIELDS: readonly (readonly [
 ])[] = [
   ['finalHash', 'finalHash'],
   ['outcome', 'outcome'],
+  ['openingNavCents', 'openingNavCents'],
   ['navCents', 'terminalNavCents'],
   ['profitCents', 'profitCents'],
   ['harvestedCropLots', 'harvestedCropLots'],
@@ -139,10 +141,40 @@ function recordedAttempt(
   );
 }
 
+/** Lens fields compared field by field, with the key each records under. */
+const COMPARED_LENS_FIELDS: readonly (readonly [
+  keyof ReferenceLensSample,
+  string,
+])[] = [
+  ['deltaCents', 'deltaCents'],
+  ['pass', 'pass'],
+  ['carefulHash', 'carefulHash'],
+  ['controlHash', 'controlHash'],
+];
+
+function recordedLens(
+  committedArtifact: unknown,
+  lens: string,
+): Record<string, unknown> | undefined {
+  if (typeof committedArtifact !== 'object' || committedArtifact === null) {
+    return undefined;
+  }
+  const lenses = (committedArtifact as { lensCounterfactuals?: unknown })
+    .lensCounterfactuals;
+  if (!Array.isArray(lenses)) return undefined;
+  return lenses.find(
+    (entry): entry is Record<string, unknown> =>
+      typeof entry === 'object' &&
+      entry !== null &&
+      (entry as { lens?: unknown }).lens === lens,
+  );
+}
+
 /** Resolves the attestation's gate verdict by comparing every recorded artifact field with its recomputed sample. */
 export function resolveReferenceSampleGate(
   committedArtifact: unknown,
   seedSamples: readonly ReferenceSeedSample[],
+  lensSamples: readonly ReferenceLensSample[] = [],
 ): ReferenceSampleGate {
   if (seedSamples.length === 0) {
     return {
@@ -168,6 +200,20 @@ export function resolveReferenceSampleGate(
       drifts.push(`profitable (seed ${sample.seed})`);
     }
   }
+  for (const sample of lensSamples) {
+    const recorded = recordedLens(committedArtifact, sample.lens);
+    if (recorded === undefined) {
+      return {
+        verdict: 'not-evaluated',
+        reason: `committed artifact records no lens counterfactual for ${sample.lens}`,
+      };
+    }
+    for (const [field, recordedKey] of COMPARED_LENS_FIELDS) {
+      if (recorded[recordedKey] !== sample[field]) {
+        drifts.push(`${field} (lens ${sample.lens})`);
+      }
+    }
+  }
   if (drifts.length > 0) {
     return {
       verdict: 'fail',
@@ -176,7 +222,7 @@ export function resolveReferenceSampleGate(
   }
   return {
     verdict: 'pass',
-    reason: `${seedSamples.length} sampled attempts match the committed artifact on finalHash, outcome, NAV, profit, harvested lots and profitability; no profitability floor is applied`,
+    reason: `${seedSamples.length} sampled attempts match the committed artifact on finalHash, outcome, NAV, profit, harvested lots and profitability${lensSamples.length > 0 ? `; ${lensSamples.length} sampled lens pairs match deltaCents, pass and both terminal hashes` : ''}; no profitability floor is applied`,
   };
 }
 
@@ -210,6 +256,7 @@ export async function collectPartialReferenceEvidence(
       outcome: result.score.outcome,
       profitable: result.score.profitable,
       profitCents: result.score.profitCents,
+      openingNavCents: result.score.opening.total,
       navCents: result.navCents,
       harvestedCropLots: result.harvestedCropLots,
       finalHash: result.finalHash,
@@ -239,7 +286,11 @@ export async function collectPartialReferenceEvidence(
     coverage: 'partial',
     complete: false,
     ranked: false,
-    gate: resolveReferenceSampleGate(input.committedArtifact, seedSamples),
+    gate: resolveReferenceSampleGate(
+      input.committedArtifact,
+      seedSamples,
+      lensSamples,
+    ),
     generatedAt,
     generatedAtCallerSupplied: input.generatedAt !== undefined,
     seedSamples,

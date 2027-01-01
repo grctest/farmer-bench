@@ -69,3 +69,28 @@ Re-derived on 2026-12-29 from commit `412ab859d` and fixed-seed `--seed 1` probe
 - No 365-day live dispatcher year was run (see [verification.md](verification.md) and [08-evidence-settlement.md](08-evidence-settlement.md)); evidence is a short fixed-seed `--seed 1` probe plus the live scheduler paths and source verification.
 - The run-cap probe needs a synthetic 200-zone order; it is an exported-helper probe, not a public-tool path.
 
+
+## Implementation status
+
+All originally flagged findings were implemented and verified against the current tree (`cd853ab7b` plus the implementation edits below).
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 `start_work_order` rejects `priority` / drops `dueDay` | Medium | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` `start_work_order` schema now declares `priority` and `dueDay`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` validates and forwards both into `createWorkOrder`; `src/farmbench/tools/input-schema-fallbacks.ts` marks `priority`/`dueDay` honoured | `bun test tests/unit/engine/shared-scheduler-arbiter.test.ts` → `start_work_order accepts enterpriseId, domain, priority and dueDay` pass |
+| F-02 512-run cap unreachable through public tools | Medium | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts#start_work_order` exposes `coveragePolygon`; `src/farmbench/tools/registry-work-orders.ts#coveragePolygonFromInput` + `createOperationWorkOrder` persist it; `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` clips the mask to the polygon so a complex polygon exceeds the run cap; `src/farmbench/tools/input-schema-fallbacks.ts` allow-lists `coveragePolygon`, `coverage_polygon`, `cellM`, `cell_m` | `bun test tests/unit/engine/coverage-run-cap.test.ts` → `the public start_work_order path can reach the run cap with a coveragePolygon` pass (run-cap 512 notice via public tools) |
+| F-03 Observation omits `cellM` / `doneRuns` | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#workOrderCoverageSlice` publishes `cellM` beside `coverageRuns`/`coverageInvariants`; `src/farmbench/engine/observe.ts#WorkOrderObservation` adds `cellM` | `bun test tests/unit/engine/coverage-run-cap.test.ts` → `observation and get_work_orders publish bounded coverage summary` asserts `cellM` |
+| F-04 `verify_field` advance paths drop the fallback note | Low | Implemented | `src/farmbench/tools/registry/scheduler.ts` `verify_field` now passes an `onNote` sink to `advanceWorkOrder` and emits any returned note through `applyEffects` as `WORK_ORDER_MASK_FALLBACK` | Source-verified; the verify order carries no `coverage`, so the sink is a guard for future coverage-bearing verify orders |
+| F-05 Doc drift: `MAX_COVERAGE_COLS` guard | Low | Implemented and verified | `lat.md/scheduler.md#Coverage and zones` and `lat.md/spatial-internals.md#Coverage masks` already state `MAX_COVERAGE_COLS` no longer constrains run coordinates; `coverageGridForOrder` only tests `grid.cells > WORK_ORDER_MASK_CELL_CAP` | `rg` confirms no stale `columns exceed MAX_COVERAGE_COLS` claim |
+| F-06 Doc drift: dispatch selector fairness override | Low | Implemented and verified | `lat.md/scheduler.md#Scheduling loop` now notes `selectNextQueuedOrder` takes the sorted head's `(priority, enterprise)` class then dispatches the longest-waiting order until `STARVATION_WAIT_TICKS` | `lat check` (pre-existing repo-wide errors noted in verification.md) |
+| F-07 Cell-cap notice count is area-derived | Info | Implemented and verified | `src/farmbench/engine/scheduler/work-orders.ts#advanceWorkOrder` now derives the `cell-cap` count from `gridGeometryFor` (using the same geometry hint as `coverageGridForOrder`) | `bun test tests/unit/engine/work-orders-zones.test.ts` → `above the cell cap falls back to permille bands with a note` asserts `162409 cells` |
+
+### Intentional behavior changes
+
+- `get_observation` work-order entries now include `cellM` (bounded number, never the mask run list).
+- The `cell-cap` fallback note count now matches the allocated grid (`ceil(width/cellM) * ceil(height/cellM)`) instead of the raw area ratio (`161874 → 162409` for the 40-acre `cellM=1` order).
+- `start_work_order` now accepts `coveragePolygon` / `coverage_polygon` from the public tool surface (previously only the engine helper accepted it).
+- `verify_field` now threads the mask fallback note sink into its internal advance; existing verify orders have no coverage so their observable output is unchanged.
+
+### Stale-evidence note
+
+The original committed probes were produced on commit `412ab859d`. On the current stricter tree the export probe stops because `assertCoverageInvariants` now rejects the deliberately invalid `cellM = 7` fixture, and the dispatcher probe stops on a pre-existing unrelated `advanced systems` supply-shock invariant violation raised by `get_work_orders` after `end_phase` (reproduced without any coverage/polygon arguments). The original `.out` files are left untouched; fresh regression tests above cover the fixed behavior.

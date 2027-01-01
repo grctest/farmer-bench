@@ -67,3 +67,12 @@ or downgrades its settlement grade, and the degraded outcome reaches cash and NA
   export status; every cited `lat.md` section exists in the current documentation.
 - Runtime probes were executed with Bun 1.5.0 from scripts under `/tmp` (not inside
   the repository). No `src/`, test, catalog, config or `lat.md/` file was modified.
+
+## Post-implementation status (2026-12-31)
+
+All findings are closed. F-01 (advisory grade ceiling) now uses `effectiveGradeForLot`;
+F-02's flower refusal exit disposes the whole cull lot while returning
+`UNACCEPTED_GRADE` and its test passes; F-03's helper JSDoc now documents the
+Night-tick spoilage pairing; F-04's `silo_heating` event is wired in `events.ts` and
+tested; F-05 is verified as intended. The physical-decay verdict stands: no
+value-sheltering path was found. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status).

@@ -30,6 +30,24 @@ describe('session operator telemetry', () => {
     expect(telemetry.transcriptLength).toBe(3);
   });
 
+  test('three-strike lock telemetry records the third failure', async () => {
+    const run = await createRun({ seed: 'operator-telemetry-lock' });
+    const session = createSession(run);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await invokeTool(session, 'definitely_not_a_tool', {});
+    }
+    const telemetry = sessionOperatorTelemetry(session);
+    const lock = telemetry.phaseLocks.find(
+      (entry) => entry.tool === 'definitely_not_a_tool',
+    );
+    expect(lock).toMatchObject({
+      tool: 'definitely_not_a_tool',
+      failureCount: 3,
+    });
+    expect(lock?.clearingPhase).toBeDefined();
+    expect(lock?.expectedRecoveryTick).toBeDefined();
+  });
+
   test('observation finance block carries a per-run NAV snapshot', async () => {
     const run = await createRun({ seed: 'operator-telemetry-nav' });
     const observation = buildObservation(run.state);

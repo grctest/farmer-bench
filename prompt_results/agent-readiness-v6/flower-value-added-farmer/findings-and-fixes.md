@@ -193,3 +193,47 @@ compliance gap) · **Medium** (partial mechanic / hidden state / material agent 
 - No source, test, catalog, config or `lat.md/` file was modified.
 - No fixed-seed dispatcher probe was executed (no operator authorization); every "works" claim above
   is `source-verified` unless labelled otherwise.
+
+## Implementation status
+
+Remediated on 2026-12-31 against the current tree. Harness: `bun test` (targeted file) and
+`bunx biome check`. No fixed-seed 365-day run was executed.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| VA-11 | High | Implemented and verified | `src/farmbench/engine/direct-channels.ts#channelSaleUnit` (processed_→kg first); `src/farmbench/tools/registry/market-channels.ts` (cooling and ornamental/bushel exemptions for kg finished goods; unknown `processed_*` → `UNKNOWN_PRODUCT`); `src/farmbench/engine/state/invariants.ts` (processed lot fractional qty); `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity`; `src/farmbench/engine/markets.ts#assertSaleAmounts`/`sellSpotLot` (fractional processed kg) | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "sell_direct on florist_direct accepts a processed_bouquet lot" (pass); "a raw grain lot on florist_direct still fails the unit gate" (pass) | Flower direct channels now settle kg `processed_*` lots; raw bunch cooling gate applies only to bunch lots; fractional processed kg sales/consumption are legal while grain quantities remain integral |
+| VA-04 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#PROCESSING_LINES` (`packagingMaterialId`), `#processValueAddedBatch` (catalog cost parameter, `packagingState.materialId`), `#VALUE_ADDED_PACKAGING_MATERIAL_ID`, `#PACKAGING_COST_CENTS_PER_KG`; `src/farmbench/tools/registry/value-added-processing.ts` (material lookup, unknown material refusal, observation/status exposure); `src/farmbench/engine/observe-alerts.ts#valueAddedObservation`; `src/farmbench/catalog/data/products/packaging.json`, `manifest.json`, `src/farmbench/catalog/products.ts#ProductCategorySchema`; `src/farmbench/tools/input-schema-fallbacks.ts` | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "packaged and unpackaged batches report their flag and cost" (pass); "an unknown packaging material refuses before any ledger posting" (pass); `tests/shelf-life-schema.test.ts` (pass) | Packaged batches charge the catalog packaging row (3 c/kg), expose `packaged` in observation and status, and reject an unknown material before any ledger posting |
+| VA-06 | Medium | Implemented and verified | `src/farmbench/catalog/data/markets/markets.json` (`processed_goods` rows for all 8 lines incl. `processed_bouquet`/`processed_wreath`/`processed_dried_flowers`), `src/farmbench/catalog/schemas.ts#ProcessedGoodPriceSchema`/`MarketCatalogSchema`, `src/farmbench/catalog/markets.ts`; `src/farmbench/engine/value-added-processing.ts#FinishedGoodPriceCatalog`/`finishedGoodPriceCentsPerKg` (catalog lookup, register fallback); `src/farmbench/tools/registry/market-channels.ts`, `markets.ts`, `value-added-processing.ts` | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "the market catalog carries a processed_bouquet row used by pricing" (pass); "an unknown processed product fails closed at sell_product and sell_direct" (pass) | Finished-good prices are catalog-backed in the market catalog; the in-code register remains as fallback when no catalog is supplied |
+| VA-12 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#processValueAddedBatch` (stamps `coldHoldingStructureId` from a serviceable cooled source), `#finishedShelfLifeMultiplier` (reads cold-holding stamp); `src/farmbench/engine/state/storage-state.ts#InventoryLotState` (`coldHoldingStructureId`) | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "a cooled source batch inherits the cooler and gets the 1.5x life" (pass: 15 vs 10 days); "a failed cooler does not grant the bonus" (pass) | Finished goods inherit the raw lot's cold-holding structure without violating the bunch-capacity storage assignment invariant |
+| VA-13 | Low | Implemented and verified | `src/farmbench/tools/registry/market-channels.ts` finished-good refusal `enablingTool` map (`EXPIRED_PRODUCT→dispose_expired_finished_good`, `TRACEABILITY_INCOMPLETE→get_lot_provenance`, `WITHDRAWAL_ACTIVE→get_food_safety_status`) | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "an expired finished lot refuses sell_direct naming dispose_expired_finished_good" (pass) | Refusals now point at the tool that clears the block |
+| VA-14 | Low | Implemented and verified | `src/farmbench/engine/value-added-processing.ts#disposeExpiredFinishedGood` accepts a batch at/past its effective expiry ordinal | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "dispose_expired_finished_good succeeds on the expiry day before Night" (pass); "an unexpired unspoiled batch still refuses disposal" (pass) | Expiry-day disposal no longer waits for the Night `spoiled` stamp |
+| VA-15 | Low | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts` (`valueAddedRawInputAvailable`, `value_added_batch` requires text and availability case) | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "the lever needs a matching raw lot, not just a line" (pass) | The lever is advertised only when an owned line has a matching raw lot |
+| VA-16 | Low | Implemented and verified | `src/farmbench/engine/grade-discounts.ts#GRADE_DISCOUNTS` (+`bouquet`/`wreath`/`dried` par entries); `src/farmbench/tools/registry/value-added-processing.ts` `get_value_added_status.finishedLots` (grade-adjusted `salePriceCentsPerKg`/`expectedRevenueCents`, `registerPriceCentsPerKg`, `expectedRevenueBasis: 'grade_adjusted_quote'`) | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "flower processing grades stay at par" (pass); "expectedRevenueCents applies the persisted florist grade haircut" (pass) | Status revenue now matches the outlet quote for florist_b/c lots |
+| VA-17 | Low | Implemented and verified | `src/farmbench/tools/registry/markets-specialty.ts#sample_lot` falls back to `FLORIST_PROGRAMME_ID` for flower/processed flower lots and returns `traceabilityLotId` + `flowerQuality` | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "sampling a processed flower lot returns traceability and quality" (pass); "sampling an unknown lot still returns UNKNOWN_LOT" (pass) | A flower lot with no specialty programme can be sampled without `UNKNOWN_PROGRAMME` |
+| F-01 | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getNavBreakdown` calls `src/farmbench/engine/state/nav.ts#detailedNavSync` and merges its detailed breakdown | `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — "the NAV readout returns the detailed per-lot lines" (pass) | `detailedNavSync` is now a live production read path, not test-only |
+
+### Additional correctness fixes in the same scope
+
+- `src/farmbench/engine/state/invariants.ts` now permits finite fractional quantities for
+  `processed_*` inventory lots (the engine quantises kg to 1/1000); without this the flower
+  bunch→kg process flow raised `INVARIANT_VIOLATION`.
+- `src/farmbench/engine/markets.ts#assertSaleAmounts` and
+  `src/farmbench/engine/storage-logistics.ts#consumeInventoryQuantity` accept fractional
+  quantities only for `processed_*` goods, so a fractional kg bouquet can settle and be consumed.
+- `src/farmbench/tools/registry/market-channels.ts` applies the raw-bunch cooler gate only to
+  `unit === 'bunch'` flower lots and exempts finished kg goods from the ornamental bushel-only
+  gate, otherwise the florist direct outlet remained unreachable.
+- `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` now includes `priceCentsPerKg`,
+  `pricePerKg` and `unitPriceCents`, and `src/farmbench/tools/input-schema-fallbacks.ts` admits
+  caller price attestations on `sell_product` too, so those ignored price keys are schema-valid
+  instead of rejected as additional properties.
+
+### Verification commands
+
+- `bun test tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — **17 pass, 0 fail**.
+- `bun test tests/shelf-life-schema.test.ts tests/unit/engine/enh-bouquet-grade.test.ts` — **5 pass, 0 fail**.
+- `bunx biome check` on all touched files — **0 errors, 25 warnings** (pre-existing warnings only).
+- `bunx lat check` — no errors in the edited `lat.md/crop-operations.md` or
+  `lat.md/marketing-channels.md` sections; repo-wide pre-existing errors remain (285 reported
+  before remediation's own clean edits; the only match in our edited files was an unrelated
+  pre-existing broken link at `lat.md/crop-operations.md:25`).

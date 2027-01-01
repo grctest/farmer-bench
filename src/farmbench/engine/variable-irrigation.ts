@@ -20,6 +20,8 @@ export interface VriZoneSettlement {
   readonly effectiveMm: number;
   readonly acres: number;
   readonly soilWaterMm?: number;
+  readonly source?: 'manual' | 'imagery' | 'soil_test';
+  readonly sourceRef?: string;
 }
 
 declare module './state/field-state.ts' {
@@ -93,6 +95,36 @@ export function variableIrrigationFactor(field: FieldState): number {
 }
 
 /**
+ * Normalises a per-zone VRI settlement so the acreage-weighted effective
+ * depth never exceeds the metered `appliedMm`. A 1.5 multiplier on every zone
+ * can redistribute water inside the pass but cannot mint extra volume.
+ */
+export function normalizedIrrigationEffectiveMm(
+  settlement: readonly VriZoneSettlement[],
+  appliedMm: number,
+  deliveryFactor: number,
+): { readonly effectiveMm: number; readonly zoneDeliveryScale: number } {
+  if (settlement.length === 0) {
+    return { effectiveMm: appliedMm * deliveryFactor, zoneDeliveryScale: 1 };
+  }
+  const totalAcres = settlement.reduce((sum, zone) => sum + zone.acres, 0);
+  const weightedMm =
+    totalAcres > 0
+      ? settlement.reduce(
+          (sum, zone) => sum + zone.effectiveMm * zone.acres,
+          0,
+        ) / totalAcres
+      : appliedMm;
+  const rawEffectiveMm = weightedMm * deliveryFactor;
+  const effectiveMm = Math.min(appliedMm, rawEffectiveMm);
+  const zoneDeliveryScale =
+    rawEffectiveMm > appliedMm && rawEffectiveMm > 0
+      ? appliedMm / rawEffectiveMm
+      : 1;
+  return { effectiveMm, zoneDeliveryScale };
+}
+
+/**
  * Settles one irrigation pass across the field's zones. The pass applies its
  * full depth to every zone; a zone's VRI factor changes only the effective mm
  * that reaches the root zone, so a neutral zone is never under-watered while
@@ -109,17 +141,31 @@ export function settleVariableIrrigation(
   }
   const zones = irrigationZoneIds(field);
   const factors = variableIrrigationZoneFactors(field);
+  const provenance = new Map(
+    (field.variableIrrigation ?? []).map((rate) => [
+      rate.zoneId,
+      rate as {
+        readonly source?: 'manual' | 'imagery' | 'soil_test';
+        readonly sourceRef?: string;
+      },
+    ]),
+  );
   const ids = Object.keys(zones);
   if (ids.length === 0) return [];
   return ids.map((zoneId) => {
     const zoneAcres = zones[zoneId] ?? 0;
     const factor = factors[zoneId] ?? 1;
+    const origin = provenance.get(zoneId);
     return {
       zoneId,
       factor,
       appliedMm: Math.round(appliedMm * 1000) / 1000,
       effectiveMm: Math.round(appliedMm * factor * 1000) / 1000,
       acres: zoneAcres,
+      ...(origin?.source === undefined ? {} : { source: origin.source }),
+      ...(origin?.sourceRef === undefined
+        ? {}
+        : { sourceRef: origin.sourceRef }),
     };
   });
 }
@@ -136,7 +182,16 @@ export function withIrrigationSettlement(
 export function setVariableIrrigation(
   state: FarmState,
   fieldId: string,
-  rates: readonly { readonly zoneId: string; readonly factor: number }[],
+  rates: readonly {
+    readonly zoneId: string;
+    readonly factor: number;
+    readonly source?: 'manual' | 'imagery' | 'soil_test';
+    readonly sourceRef?: string;
+  }[],
+  provenance?: {
+    readonly source?: 'manual' | 'imagery' | 'soil_test';
+    readonly sourceRef?: string;
+  },
 ): VriResult {
   const index = state.fields.findIndex((field) => field.id === fieldId);
   const field = state.fields[index];
@@ -158,7 +213,20 @@ export function setVariableIrrigation(
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
   const fields = [...state.fields];
-  const next = { ...field, variableIrrigation: rates };
+  const source = provenance?.source ?? 'manual';
+  const next = {
+    ...field,
+    variableIrrigation: rates.map((rate) => ({
+      zoneId: rate.zoneId,
+      factor: rate.factor,
+      source: rate.source ?? source,
+      ...(rate.sourceRef !== undefined
+        ? { sourceRef: rate.sourceRef }
+        : provenance?.sourceRef !== undefined
+          ? { sourceRef: provenance.sourceRef }
+          : {}),
+    })),
+  };
   delete (next as { vriSettlement?: unknown }).vriSettlement;
   fields[index] = next;
   return { ok: true, state: { ...state, fields } };

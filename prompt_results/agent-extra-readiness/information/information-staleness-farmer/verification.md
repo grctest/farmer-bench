@@ -140,3 +140,55 @@ Season span was also verified directly (`/tmp/probe-crossyear.ts`, seed 1):
 - `imageryFresh` on year 1 / day 9 → `true`; on year 1 / day 10 → `false`.
 - `imageryAlerts` on year 1 / day 8 → one pre-expiry alert (`daysToExpiry: 1`, `enablingTool: order_imagery`); on year 1 / day 10 → stale (`daysToExpiry: -1`).
 - A 14-day revisit product needs 27 refreshes for 365 days; `order #13 → RECORD_CAP_EXCEEDED` with 12 retained.
+
+## Post-implementation verification (2026-12-30)
+
+Re-run after implementing F1–F6 and fixing the `imagery.test.ts` unzoned fixture.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/imagery.test.ts tests/unit/engine/enh-w43-observation-visibility.test.ts` | **19 pass, 0 fail** (109 expect calls) on first run; a later re-run picked up an unrelated parallel edit and failed only `opportunity relevance rotation > previously unranked levers rotate into the top eight for usable states` (`profit-opportunities.ts` added availability cases); filtered re-runs of both advice tests and the full `imagery.test.ts` stayed **13 pass / 0 fail** and **2 pass / 0 fail** |
+| `bun test tests/unit/backlog-r54-agent1.test.ts` | **2 pass, 0 fail** |
+| `bunx biome check src/farmbench/engine/imagery.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/imagery.ts src/farmbench/tools/registry/observability.ts src/farmbench/engine/observe-alerts.ts src/farmbench/engine/info-network.ts tests/unit/engine/imagery.test.ts` | 0 errors (13 pre-existing warnings, 1 info) |
+| `bun run /tmp/probe-staleness-fixed.ts` (seed `'1'`) | See probe output below |
+| `bun run /tmp/probe-cap-fixed3.ts` (seed `'1'`) | `ordered 14 ... retained 12 alerts 0` |
+
+### New regression tests (all pass)
+
+- `precision imagery and decision support > refreshing a field retires its stale imagery alert` (F1)
+- `precision imagery and decision support > a season of refreshes stays inside the retained-order cap` (F2, 27 refreshes, retained ≤ 12, invariants pass)
+- `precision imagery and decision support > a stale prescription refusal forwards the enabling tool` (F3, through `invokeTool`)
+- `precision imagery and decision support > get_field_status publishes the field imagery block` (F6)
+- `pre-expiry advice alerts in the observation > a read expiring inside the warning window is published before it lapses` (F5, existing test now passes)
+- `pre-expiry advice alerts in the observation > an already-expired read appears once as the stale alert, not as pre-expiry` (F4, existing test now passes)
+- `precision imagery and decision support > prescription refuses unzoned fields and stale readings` (fixture fixed; passes)
+
+### Seed-1 dispatcher probe (/tmp/probe-staleness-fixed.ts)
+
+```
+cash0 10000000 order day1 OK {"orderId":"IMG-F-001-0-1-1","costCents":90000}
+day13 stale 0 expiringSoon 1 alerts [{"id":"imagery:IMG-F-001-0-1-1","days":2}]
+day16 ( 16 ) stale 1 alerts [{"id":"imagery:IMG-F-001-0-1-1","days":-1}]
+stale prescription PRECONDITION_FAILED {"orderId":"IMG-F-001-0-1-1","reason":"imagery reading has expired; re-order before prescribing","enablingTool":"order_imagery"}
+refresh OK {"orderId":"IMG-F-001-0-16-2","costCents":180000}
+after refresh alerts [] orders 2
+obs imagery alerts after refresh []
+get_field_status imagery {"orderId":"IMG-F-001-0-16-2","productId":"drone_thermal","orderedYearIndex":0,"orderedDay":16,"validUntilDay":23,"validUntilYearIndex":0,"confidence":0.9,"fresh":true,"daysToExpiry":7,"nitrogenFactor":0.857,"irrigationFactor":0.711,"enablingTool":"apply_imagery_prescription"}
+get_advice OK
+expired advice alerts ["advice:stale:advice:...:extension_bulletin:price:corn"]
+```
+
+### Seed-1 cap probe (/tmp/probe-cap-fixed3.ts)
+
+```
+ordered 14 codes OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK,OK retained 12 alerts 0
+ids IMG-F-001-0-1-3,...,IMG-F-001-0-1-14
+```
+
+The earlier cap-probe attempt was blocked transiently by a parallel edit in `src/farmbench/engine/profit-opportunities.ts` (`assertOpportunityAvailabilityCoverage` module-level assertion); the file was not modified by this work and the probe re-ran cleanly once the parallel edit settled.
+
+### Type check attempt
+
+`timeout 150 bun run types` (`tsc --noEmit`) did not finish within 150 s and was terminated with `SIGTERM`. This is environment-limited whole-repo type checking, not a reported type error; the scoped `biome check` and targeted test runs cover the touched files.

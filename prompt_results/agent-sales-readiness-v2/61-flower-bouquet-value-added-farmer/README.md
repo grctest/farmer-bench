@@ -6,6 +6,21 @@ current source and fixed-seed dispatcher probes on 2026-12-30.
 
 ## Verdict
 
+**All originally flagged defects are now implemented and verified.** The
+finished-flower value-added loop works end-to-end: a bouquet line is buildable,
+a graded cut-flower bunch lot processes into a kg-denominated
+`processed_bouquet` lot that preserves the source florist grade and dated shelf
+life, and the lot settles through `sell_product` (and, since the F-01 fix,
+through `sell_direct` on direct channels) at the engine-published 4,200 c/kg
+register price into real cash and buyer standing. Holding the lot past its
+10-day shelf life produces the Night spoilage write-down and blocks the sale
+with `EXPIRED_PRODUCT` instead of minting cash; the food-safety readout now
+agrees (`saleBlock: "EXPIRED_PRODUCT"`), `dispose_expired_finished_good`
+accepts the expiry boundary, the pending-expiry alert names `sell_product`, and
+the held-source refusal is a clean registered `RESIDUE_HOLD_ACTIVE` domain code.
+
+### Baseline audit verdict (pre-fix, preserved)
+
 **Works end-to-end with named defects.** A bouquet line is buildable, a graded
 cut-flower bunch lot processes into a kg-denominated `processed_bouquet` lot
 that preserves the source florist grade and dated shelf life, and the lot
@@ -40,6 +55,11 @@ The defects are on the agent-facing seams, not the core settlement:
 | [6. Sale tool](stage-6-sale-tool.md) | works via `sell_product`; `sell_direct` is broken for finished flowers |
 | [7. Caller price](stage-7-caller-price.md) | works (ignored and reported) |
 | [8. Settlement and evidence](stage-8-settlement-evidence.md) | works |
+
+Post-implementation (2026-12-31): the F-01 through F-05 defects recorded below
+are fixed and verified — see
+[Implementation status](findings-and-fixes.md#implementation-status). The stage
+table above preserves the original audit-time statuses.
 
 - [Findings and fixes](findings-and-fixes.md)
 - [Verification](verification.md)

@@ -118,3 +118,48 @@ All resolved: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `livestock.md`,
   reachability, not that a dispatcher path succeeds at runtime.
 - No `bun test`, full check chain, or live model provider was run.
 - `src/`, `tests/`, catalogs, config and `lat.md/` were not modified.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-milk-component-scc-farmer.test.ts` | PASS — 20 pass, 0 fail (48 expect) |
+| `timeout 180 bun test tests/unit/equipfixes-dairy.test.ts` | PASS — 6 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/dairy-consequences.test.ts` | PASS — 25 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts` | PASS — 10 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | PASS — 23 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/herd-health-programme.test.ts` | PASS — 12 pass, 0 fail |
+| `timeout 180 bun test tests/unit/tools/w1b-livestock-tool-fixes.test.ts` | 10 pass, 1 fail (pre-existing `manage_livestock` schema missing `kind`) |
+| `timeout 180 bun test tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` | 34 pass, 1 fail (pre-existing BT-04 mortality write-down posting to `losses`; BT-02 stale test fixed and passing) |
+| `timeout 180 bun test tests/unit/entity-readiness/animals-dairy-cow.test.ts` | 41 pass, 1 fail (pre-existing F-10 dry-off gate) |
+| `timeout 180 bun test tests/unit/tools/registry-inventory.test.ts` | 5 pass, 1 fail (pre-existing canonical tool-union drift) |
+| `timeout 180 bunx biome check <16 touched files>` | PASS — 0 errors, 26 pre-existing warnings |
+| `timeout 180 bun run lat check` | Only pre-existing unrelated broken link (`apiary-quality.ts#FORAGE_CUT_NECTAR_WINDOW_DAYS`) |
+
+### Regression coverage map
+
+`tests/unit/agent-readiness-v6-milk-component-scc-farmer.test.ts` contains one or
+more positive/negative tests per finding: MC-03 (2), MC-04 (3), MC-05 (2),
+MC-06 (3), MC-07 (1), MC-08 (1), MC-09 (1), MC-10 (1), MC-11 (1), MC-12 (1),
+MC-13 (1), MC-14 (1), MC-15 (2).
+
+### Stale tests corrected
+
+- `tests/unit/equipfixes-dairy.test.ts` — full-tank case now derives occupancy
+  from state (herd productUnits) instead of the ignored `milkUsedL` counter.
+- `tests/unit/entity-readiness/equipment-bulk-milk-tank.test.ts` — BT-02 now
+  compares `milkUnitsToLitres(productUnits)` against the tank's litre capacity.
+- `tests/unit/tools/w1b-livestock-tool-fixes.test.ts` — `collect product=milk
+  unit=kg` now expects `VALIDATION_ERROR` naming `lb` (was expecting an
+  unsellable kg lot).
+
+### Not run
+
+- No full test suite, whole-repo type check, build, benchmark, golden
+  regeneration, or fixed-seed 365-day dispatcher probe (outside the authorised
+  narrow verification scope).
+

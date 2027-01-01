@@ -12,7 +12,7 @@ async function bankruptSession(seed: string) {
   const run = await createRun({ seed });
   const session = createSession(run);
   Object.assign(session.run.state.finance, {
-    defaultedLoanId: 'TL-TERMINAL-TEST',
+    insolventDays: 3,
   });
   return session;
 }
@@ -45,7 +45,7 @@ describe('bankruptcy terminal gate', () => {
     expect(status.ok).toBe(true);
     if (!status.ok) throw new Error('expected insolvency status');
     expect(String((status.data as Record<string, unknown>)['reason'])).toBe(
-      'loan_default',
+      'insolvent',
     );
   });
 

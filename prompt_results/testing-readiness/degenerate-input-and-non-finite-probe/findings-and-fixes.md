@@ -155,3 +155,109 @@ fail `assertStateInvariants`.
   probe; no non-finite value reached state or score.
 - Agent-facing zero-acre harvest and work-order paths reject with
   `VALIDATION_ERROR` / invariant `TypeError`.
+
+
+## Implementation status (2026-12-30)
+
+All five findings were re-checked against the current tree and implemented at the
+root cause. Verification used the report's own fixed-seed probes plus a new
+regression test module. No finding remains partial or blocked.
+
+### F-1 (High) — Non-finite tool arguments throw out of the dispatcher before schema validation
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/runner/dispatcher.ts` —
+  `safeHashArgs`, `idempotencyKey`, `invokeToolDispatch` (callId fingerprint) and
+  `invokeToolCore` (`failureKey`). Non-finite numbers, unsafe integers, bigints,
+  functions, symbols and cycles are projected to tagged strings only for hashing;
+  the original arguments still reach `validateToolArgs` and the handler.
+- **Test / probe evidence:**
+  `probes/probe-degenerate.seed1.ts` now returns `VALIDATION_ERROR` for all 20
+  boundary probes (previously 15 threw `TypeError`); `throws = 0`; every rejected
+  call leaves `stateHash` and NAV unchanged. Regression test
+  `tests/unit/runner/degenerate-input-safety.test.ts` ("non-finite numbers return
+  VALIDATION_ERROR and leave state unchanged").
+- **Intentional behavior change:** rejected malformed calls no longer crash the
+  dispatcher; they now produce the canonical `VALIDATION_ERROR` envelope and still
+  consume the round budget exactly as other boundary rejections do.
+
+### F-2 (High) — Out-of-safe-range integers pass Ajv and throw in the failure-key hash
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/runner/tool-validation.ts` —
+  `numericBoundaryIssues` (runs before Ajv, any nesting depth) and
+  `integerQuantityIssues` in `validateToolArgs`; `src/farmbench/runner/dispatcher.ts`
+  `safeHashArgs` keeps the failure-key hash safe even for a malformed payload.
+- **Test / probe evidence:** direct `validateToolArgs(findTool('buy_livestock'),
+  { species: 'layer', head: 9007199254740992 })` returns `ok: false` with a
+  `/head` `must be a safe integer` issue; dispatch returns `VALIDATION_ERROR` for
+  all four out-of-safe-range probes. Regression test
+  `tests/unit/runner/degenerate-input-safety.test.ts` ("out-of-safe-range integers
+  are rejected with a safe-integer issue").
+- **Intentional behavior change:** unsafe integers are rejected for every tool
+  argument, not only the four probed tools.
+
+### F-3 (Medium) — Fractional kilograms are accepted at the schema boundary and mutate state
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/runner/tool-validation.ts` — `KILOGRAM_ARG_PATTERN`
+    (`/(?:Kg|_kg)$/`), `INTEGER_ACRE_TOOL_KEYS` (`file_acreage_report`), and
+    `integerQuantityIssues`.
+  - `src/farmbench/tools/registry.ts` — `INTEGER_TOOL_ARG_OVERRIDES` advertises
+    whole-number schemas for `apply_manure`, `sell_product`, `sell_forage` and
+    `file_acreage_report` kg/acreage arguments.
+  - `src/farmbench/tools/registry/manure.ts` — `applyManure` requires a safe
+    integer `manureKg`.
+  - `src/farmbench/tools/registry/finance.ts` — `file_acreage_report` now requires
+    `Number.isSafeInteger(filedAcres)`.
+- **Test / probe evidence:** `probes/probe-degenerate.seed1.ts` returns
+  `VALIDATION_ERROR` and unchanged state hash for `apply_manure manure_kg: 0.5`,
+  `sell_product quantityKg: 1.5` and `file_acreage_report acres: 1.5`. Regression
+  test `tests/unit/runner/degenerate-input-safety.test.ts` ("fractional kilograms
+  are rejected before a handler mutates state").
+- **Intentional behavior change:** the agent boundary now accepts only whole
+  kilograms for `*Kg`/`*_kg` arguments and whole filed acres in
+  `file_acreage_report`. Existing fixtures in
+  `tests/unit/runner/manure-application.test.ts` and
+  `tests/unit/engine/calibrated-manure.test.ts` were updated from pound/gallon
+  conversion decimals (907.18474, 3785.411784) to whole kilograms. Engine-level
+  fractional mass sale (`quantity` via `sellSpotLot`) is unchanged and still
+  documented by `lat.md/marketing-channels.md`.
+
+### F-4 (Medium) — Direct harvest completion accepts zero acreage and mints a zero lot
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion` now
+  throws `TypeError(\`harvest work order ${order.id} requires a positive field
+  area\`)` when `field.acres` is non-finite or `<= 0`; the residue divisor at
+  `applyHarvestFieldChanges` is consequently guarded by the same positive-area
+  precondition.
+- **Test / probe evidence:** `probes/probe-zero-acre-harvest.seed1.ts` now reports
+  `applyHarvest: { ok: false, errorType: "TypeError", message: "harvest work order
+  WO-ZERO-1 requires a positive field area" }`. Regression test
+  `tests/unit/runner/degenerate-input-safety.test.ts` ("direct zero-acre harvest
+  completion throws without minting a lot").
+- **Intentional behavior change:** a direct engine settlement of a zero-acre
+  harvest is now a hard failure instead of minting a 0-quantity/0-value lot.
+
+### F-5 (Low–Medium) — `removeHeadAndValue` drains book value from an empty herd with zero head removed
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/livestock-value.ts#removeHeadAndValue` now throws
+    `RangeError('cannot remove head from an empty herd')` for a positive-head
+    request against a zero-head herd (`requestedHead === 0` still returns zeros).
+  - `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` rejects a
+    zero-head herd carrying non-zero `valueCents`.
+- **Test / probe evidence:** `probes/probe-empty-herd.seed1.ts` reports
+  `removeHeadOneRequest: { ok: false, errorType: "RangeError", message: "cannot
+  remove head from an empty herd" }` and `stateInvariants: TypeError` for the
+  zero-head herd with book value. Regression test
+  `tests/unit/runner/degenerate-input-safety.test.ts` ("empty herd cannot remove
+  head or persist positive book value").
+- **Intentional behavior change:** an empty herd with positive book value is no
+  longer a persistable state; `tests/unit/entity-readiness/animals-guardian-dog.test.ts`
+  was updated to give its forged empty-dog fixture `valueCents: 0` so the intended
+  empty-herd guardian-stamp invariant is the one exercised.

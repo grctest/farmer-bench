@@ -108,3 +108,50 @@ All prompt-cited symbols resolve to an exported declaration in the named file; o
 - Anchors checked: 28; missing: 0; unexported: 0.
 - Runtime probes executed: 7 scripts + 33 unit tests (all pass).
 - Findings recorded: 6 (see [findings-and-fixes.md](findings-and-fixes.md)).
+
+## Post-implementation verification (2026-12-30)
+
+After implementing F1–F6 and the regression tests, the following narrow checks were run (no full-suite sweep, no golden/reference regeneration):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/emergency-micro-loan.test.ts tests/unit/engine/covenant-marker-cure.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/finance-night-wiring.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/calibrated-finance.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/debt-spiral-underwriting.test.ts` | 6 pass, 0 fail (new F1–F6 regression coverage) |
+| `bun test tests/unit/engine/enh-slice-03b.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/p1-lien-covenants.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/engine/finance-credit-chunk24.test.ts` | 32 pass, 0 fail (stale fixture updated) |
+| `bun test tests/credit-authority.test.ts` | 8 pass, 0 fail (stale fixture updated) |
+| `bun test tests/unit/tools/government-guarantee-principal.test.ts` | 1 pass, 0 fail |
+| `bun test tests/unit/backlog-agent2.test.ts` | 25 pass, 0 fail |
+| `bun test tests/unit/admin-fixes-finance.test.ts` | 7 pass, 0 fail |
+| `bunx biome check <touched files>` | only pre-existing findings remain (formatter drift at `credit.ts:259`, `lender.ts:1133`, and pre-existing import-order warnings in untouched blocks) |
+| scoped `tsc --noEmit` on the touched source and test files | exit 0, no errors |
+| `lat check` | no new errors from the updated `lat.md/finance.md` or new `lat.md/tests/unit-engine.md` section; repository pre-existing errors unchanged |
+
+Pre-existing failures observed in adjacent suites but not caused by these changes (verified by inspection of the untouched code paths): `tests/unit/engine/enh-credit-refusal-reasons.test.ts` (1 fail: `pay_off_lien` now returns `enablingTool: 'sell_spot'`; stale assertion), `tests/unit/w2-finance.test.ts` (1 fail: LE-03 oversized loan hits the 20% down-payment cash check), `tests/unit/v6-finance-lease-insurance.test.ts` (2 fails: FSA stacking refusal code and a ledger-consistency fixture), `tests/unit/engine/enh-slice-03.test.ts` (1 fail: standing-factor line-rate fixture).
+
+### Behavior executed by the new regression tests
+
+- F1: `request_credit` on a levered farm returns `CREDIT_DENIED` with `reason: 'COMMERCIAL_DENIAL: debt_to_asset_above_0_70'`; `get_credit_status` returns `approved: false` beside the same `commercialDenialScreen`.
+- F2: `underwritingInputsFromState` counts a 20,000,000c term loan with zero operating-line debt, giving `debtToAsset > 0.7` and `dscr < 1.15`, and the screen refuses the commercial request.
+- F3: `serviceDueTermLoans` draws only to the persisted `lender_line_limit:0:cents = 800_000` and defaults the 900,000c loan.
+- F4: `checkLenderCovenants` at day 314 freezes `operatingLineCents` to `debtCents`; `borrow_operating_line` returns `COVENANT_DEFAULT` (`enablingTool: 'get_lender_status'`) and the engine refuses the draw.
+- F5: `project_cash_flow` reports `availableCreditCents: 50_000` and `coveredByLineCredit: false` under a 100,000c persisted cap with 50,000c outstanding.
+- F6: a -100c overdraft increments `overdraftDays` (not `negativeCashDays`), and three overdraft days trigger `OVERDRAFT_DISTRESS`.
+
+## Final implementation verification pass (2026-12-30 21:50 UTC)
+
+Re-ran narrowly against the final tree after the follow-up `creditProductAvailable` / `creditDenialEnablingTool` alignment:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/debt-spiral-underwriting.test.ts` | 6 pass, 0 fail (26 expect calls) |
+| `bun test tests/unit/engine/enh-slice-03b.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/calibrated-finance.test.ts tests/unit/engine/emergency-micro-loan.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/covenant-marker-cure.test.ts tests/unit/engine/finance-night-wiring.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/r48b-agent3-distress-clock.test.ts` | 1 pass, 0 fail |
+| `bun test tests/credit-authority.test.ts tests/unit/engine/finance-credit-chunk24.test.ts tests/unit/engine/credit-insurance-specialty-contracts.test.ts` | 56 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/credit.ts src/farmbench/tools/registry/finance-credit.ts` | pass (0 errors) |
+| `lat check` (filtered for `debt-spiral`/`finance.md`/`underwriting`/`lender.ts`/`credit.ts`/`covenant`) | no errors from this report; 256 pre-existing repository-wide errors unchanged |

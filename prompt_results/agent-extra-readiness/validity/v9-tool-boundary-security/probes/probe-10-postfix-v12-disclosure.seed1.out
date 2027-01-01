@@ -1,0 +1,16 @@
+{
+  "evidenceCarriesSeed": false,
+  "commitment": "01f4565ad5198a76e93a2b9a534cf15f0cf8ac111bfff49ae604f73d765b0368",
+  "v12WithSeed": {
+    "pass": true,
+    "evidence": "seedDisclosure=true (commitmentValid=true; seedAbsent=true; artifacts=1); parity=true; compared=1; profileParity=verified"
+  },
+  "v12WithoutSeed": {
+    "pass": false,
+    "evidence": "seedDisclosure=unavailable; parity=true; compared=1; profileParity=verified"
+  },
+  "v12Leaked": {
+    "pass": false,
+    "evidence": "seedDisclosure=false (commitmentValid=true; seedAbsent=false; artifacts=1); parity=true; compared=1; profileParity=verified"
+  }
+}

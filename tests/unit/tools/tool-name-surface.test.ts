@@ -6,6 +6,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { buildDayPrompt } from '../../../src/farmbench/providers/session.ts';
 import {
   availableTools,
@@ -18,11 +19,18 @@ import {
   findTool,
   INFORMATION_DOMAIN_TOOL_NAMES,
   isAgentAdmitted,
+  listTools,
+  PLACEHOLDER_TOOL_NAMES,
   providerVisibleTools,
   resolveToolName,
   TOOL_NAME_ALIASES,
 } from '../../../src/farmbench/tools/registry.ts';
-import { measureLiveToolBoundary } from '../../../src/farmbench/validity/capabilities.ts';
+import { canonicalToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
+import {
+  declaredToolAllowlist,
+  measureLiveToolBoundary,
+  measureToolBoundary,
+} from '../../../src/farmbench/validity/capabilities.ts';
 
 const ALIAS_NAMES = Object.keys(TOOL_NAME_ALIASES);
 const MAX_PROMPT_TOOL_NAMES = 200;
@@ -62,11 +70,19 @@ describe('one tool-name surface', () => {
     }
   });
 
-  test('V9 boundary evidence is consistent', () => {
+  test('V9 boundary evidence compares the export to the committed allowlist', () => {
     const boundary = measureLiveToolBoundary();
+    expect(boundary.declaredTools).toEqual(declaredToolAllowlist());
     expect(boundary.undeclared).toEqual([]);
     expect(boundary.missing).toEqual([]);
     expect(boundary.declaredToolsOnly).toBe(true);
+    // A tool exposed outside the committed allowlist must be detected.
+    const injected = measureToolBoundary({
+      declaredTools: boundary.declaredTools,
+      exposedTools: [...boundary.exposedTools, 'shell_exec'],
+    });
+    expect(injected.declaredToolsOnly).toBe(false);
+    expect(injected.undeclared).toEqual(['shell_exec']);
   });
 
   test('every alias is in the one alias table and dispatches', async () => {
@@ -166,5 +182,73 @@ describe('one tool-name surface', () => {
     };
     expect(data.rawCode).toBe('UNKNOWN_ID');
     expect(data.available?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test('information-domain priority names are registered canonical tools', () => {
+    const registryNames = new Set(listTools().map((tool) => tool.name));
+    for (const name of INFORMATION_DOMAIN_TOOL_NAMES) {
+      expect(registryNames.has(name), name).toBe(true);
+    }
+    expect(INFORMATION_DOMAIN_TOOL_NAMES.has('scout_field')).toBe(true);
+    expect(INFORMATION_DOMAIN_TOOL_NAMES.has('request_consultation')).toBe(
+      false,
+    );
+  });
+
+  test('state discovery admits only provider-visible tools', async () => {
+    const session = await baseSession();
+    const visible = new Set(providerVisibleTools().map((tool) => tool.name));
+    for (const phase of ['morning', 'afternoon', 'evening', 'night']) {
+      for (const tool of availableToolsForState(session.run.state, phase)) {
+        expect(visible.has(tool.name), `${tool.name}@${phase}`).toBe(true);
+      }
+    }
+  });
+
+  test('placeholder tools stay registered but never provider-visible', () => {
+    const placeholders = listTools()
+      .filter((tool) => tool.placeholder === true)
+      .map((tool) => tool.name)
+      .sort();
+    expect([...PLACEHOLDER_TOOL_NAMES].sort()).toEqual(placeholders);
+    const visible = new Set(providerVisibleTools().map((tool) => tool.name));
+    for (const name of PLACEHOLDER_TOOL_NAMES) {
+      expect(visible.has(name), name).toBe(false);
+    }
+  });
+
+  test('night discovery hides mutation tools and keeps read-only reads', async () => {
+    const run = await createRun({ seed: 'tool-name-surface-night' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: clockAtTick(3),
+      },
+    };
+    const stateNames = new Set(
+      availableToolsForState(session.run.state, 'night').map(
+        (tool) => tool.name,
+      ),
+    );
+    const sessionNames = new Set(availableTools(session));
+    expect(stateNames.has('scout_field_visit')).toBe(false);
+    expect(stateNames.has('get_info_network')).toBe(true);
+    expect(sessionNames.has('scout_field_visit')).toBe(false);
+    expect(sessionNames.has('get_info_network')).toBe(true);
+    const networkCall = await invokeTool(session, 'get_info_network', {});
+    expect(networkCall.ok).toBe(true);
+    const scoutCall = await invokeTool(session, 'scout_field_visit', {
+      fieldId: 'F-001',
+      focus: 'pest',
+    });
+    expect(scoutCall.code).toBe('PHASE_NOT_ALLOWED');
+  });
+
+  test('canonicalToolCode normalizes result codes, not tool-name aliases', () => {
+    expect(canonicalToolCode('INSUFFICIENT_FUNDS')).toBe('INSUFFICIENT_CASH');
+    expect(canonicalToolCode('get_field_weather')).toBe('get_field_weather');
+    expect(resolveToolName('get_field_weather')).toBe('get_field_microclimate');
   });
 });

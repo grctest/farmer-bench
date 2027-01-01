@@ -128,3 +128,27 @@ That means the documented "fail-fast guard" is not the live guard at the commit 
 - Over-sale and over-application are refused with no negative state write (P9).
 - Prior report contents were replaced from the current tree; `prior/` and `probes/` (if present) were left untouched.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All nine findings were re-checked against the current tree, fixed at the root cause, and verified with targeted tests/probes. Only pre-existing unrelated test failures remain (listed in verification.md).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/engine/state/invariants.ts` (`isFractionalInventoryUnit` removed; `assertNonNegative` treats every inventory quantity as an integer); `lat.md/core-primitives.md`, `lat.md/invariants.md` | `safe-integer-quantity.test.ts` "invariant hub rejects fractional mass and volume lot quantities"; fertilise probe (4506 lb); post-harvest probe (824/169 cwt); 2-day walk clean |
+| F2 | High | Implemented and verified | `src/farmbench/engine/storage-logistics.ts` (`consumeInventoryQuantity`), `src/farmbench/engine/crop-operations.ts` (`consumeFertilizerInventory`), `src/farmbench/engine/postharvest.ts` (`processHarvestLot`), `src/farmbench/engine/markets.ts` (`assertSaleAmounts` now guards all units) | `safe-integer-quantity.test.ts` "consumeInventoryQuantity rejects a fractional settlement quantity"; markets/fertilise probes |
+| F3 | High | Implemented and verified | `src/farmbench/engine/state/invariants.ts` imports `assertSafeInteger` and calls it in `assertNonNegative` | hub regressions in `safe-integer-quantity.test.ts`; `bun run biome check` clean |
+| F4 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (`requestedQuantityLb = Math.round(rateValue * acres)`, `reservedInventoryQuantity` rounds per order), `src/farmbench/engine/crop-operations.ts` (`quantityLb = Math.round(...)`), `src/farmbench/engine/crop-zone-commit.ts` (`required = Math.round(...)`) | fertilise probe: rate 12.345 lb/ac on 40 ac leaves 4506 lb (was 4506.2); `safe-integer-quantity.test.ts` fertilise test |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/postharvest.ts` (`kgToLotUnit` rounds mass units; `processHarvestLot` clamps consumed/kept units to capacity and lot) | `tests/unit/engine/v3-w1c-fixes.test.ts` "post-harvest grading rounds lots…" now passes (previously failed); cwt probe; `safe-integer-quantity.test.ts` |
+| F6 | Low | Implemented and verified | `src/farmbench/engine/postharvest.ts` (`remaining` clamped at 1e-9; ledger posting skipped when `costCents === 0 && premiumCents === 0`) | post-harvest probe: second pass on a used-out line returns `CAPACITY_EXCEEDED` instead of `HARNESS_ERROR`; `safe-integer-quantity.test.ts` |
+| F7 | Low | Implemented (documented) | `lat.md/core-primitives.md` documents `applyRatioHalfEven`, `allocateMoney`, `fromScaledInteger` as public API helpers, not engine write-path guards | `lat check` (no new errors in edited sections); static caller check unchanged (`public/core.ts` + tests only) |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` (`storageCondition.lots` adds `productId`, `quantity`, `unit`, `valueCents`); alias `rateLbPerAcre` verified already wired in `registry-work-orders.ts` / `input-schema-fallbacks.ts` | `safe-integer-quantity.test.ts` observation + alias assertions; fertilise probe alias `QUEUED` |
+| F9 | Info | Implemented (artifact not regenerated) | `src/farmbench/runner/scripted.ts` (`QuantityIntegritySummary`, `quantityIntegritySummary`); `scripts/reference-year-common.ts` and `scripts/check-reference-year.ts` attempt rows; schema field optional so the committed artifact still validates | `safe-integer-quantity` type surface; committed `docs/reference/scripted-year-baseline.json` is stale-but-valid (optional field) and was **not** regenerated per environment limits |
+
+### Intentional behavior changes
+
+- **Inventory quantities are now whole units in every unit, including mass/volume.** Previously `kg`, `lb`, `cwt`, `short_ton`, `tonne` and `L` lots could hold fractional quantities. Any public path that used to leave fractions now rounds (post-harvest, fertiliser) or rejects a fractional settlement/sale (`consumeInventoryQuantity`, `assertSaleAmounts`). This invalidates the previous golden/reference hashes only for runs that perform post-harvest grading or fractional fertiliser application; the committed reference artifacts were intentionally not regenerated.
+- **`fertilise_field` stores the unrounded rate but reserves/applies a rounded total** (`Math.round(rate * acres)`), so the persisted reservation now matches the consumed quantity exactly.
+- **Residual capacity at the end of a post-harvest day now reports `CAPACITY_EXCEEDED`** instead of crashing with a zero-cost ledger posting.

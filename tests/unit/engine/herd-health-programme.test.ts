@@ -127,24 +127,113 @@ describe('preventive herd health', () => {
     ).toBe(1);
   });
 
-  test('overdue work is reported and completion restores coverage', () => {
+  test('a failed cold-chain vaccination leaves no record or coverage and stays due', () => {
+    const scheduled = scheduleHealthProgramme(
+      base(),
+      HERD,
+      'vaccinate',
+      base().clock,
+    );
+    expect(scheduled.ok).toBe(true);
+    if (!scheduled.ok) throw new TypeError('schedule failed');
+    const warmed: FarmState = {
+      ...scheduled.state,
+      extendedSystems: {
+        ...scheduled.state.extendedSystems,
+        herdWork: {
+          sessions: [],
+          drenchResistance: {},
+          fridgeTempC: 20,
+          fridgeExcursions: 10,
+        },
+      },
+    };
+    const failed = runHealthDiagnostic(
+      warmed,
+      HERD,
+      'vaccinate',
+      1,
+      warmed.clock,
+      'cold-chain-fail',
+    );
+    expect(failed.ok).toBe(true);
+    if (!failed.ok) throw new TypeError('diagnostic failed');
+    expect(failed.data.vaccineEfficacy).toBe(0);
+    expect(failed.data.vaccineEffective).toBe(false);
+    expect(failed.data.result).toBe(0);
+    const herd = failed.state.livestock.find((entry) => entry.id === HERD);
+    expect(herd?.vaccinations ?? []).toHaveLength(0);
+    const task = herd?.healthProgramme?.tasks.find(
+      (entry) => entry.kind === 'vaccinate',
+    );
+    expect(task?.status).toBe('scheduled');
+    expect(task?.lastDoneDay).toBeUndefined();
+    expect(task?.result).toBe(0);
+    expect(healthProgrammeCoverage(failed.state)).toBe(0);
+    expect(
+      dueHealthTasks(failed.state).some((entry) => entry.kind === 'vaccinate'),
+    ).toBe(true);
+    expect(() => assertStateInvariants(failed.state)).not.toThrow();
+    // The paid attempt does not lock retries out for a year.
+    const retry = runHealthDiagnostic(
+      failed.state,
+      HERD,
+      'vaccinate',
+      1,
+      failed.state.clock,
+      'cold-chain-fail',
+    );
+    expect(retry.ok).toBe(true);
+  });
+
+  test('invariants reject completed vaccination coverage without a live record', () => {
+    const scheduled = scheduleHealthProgramme(
+      base(),
+      HERD,
+      'vaccinate',
+      base().clock,
+    );
+    expect(scheduled.ok).toBe(true);
+    if (!scheduled.ok) throw new TypeError('schedule failed');
+    const clock = scheduled.state.clock;
+    const forged: FarmState = {
+      ...scheduled.state,
+      livestock: scheduled.state.livestock.map((herd) =>
+        herd.id === HERD
+          ? {
+              ...herd,
+              healthProgramme: {
+                tasks: (herd.healthProgramme?.tasks ?? []).map((task) =>
+                  task.kind === 'vaccinate'
+                    ? {
+                        ...task,
+                        status: 'complete' as const,
+                        lastDoneYearIndex: clock.yearIndex,
+                        lastDoneDay: clock.day,
+                      }
+                    : task,
+                ),
+              },
+            }
+          : herd,
+      ),
+    };
+    expect(() => assertStateInvariants(forged)).toThrow();
+  });
+
+  test('overdue work is reported and completion raises species-applicable coverage', () => {
     const state = buildStartingState(catalog);
     const clock = { ...state.clock, yearIndex: 2, day: 100 };
-    const scheduled = scheduleHealthProgramme(
-      state,
-      HERD,
-      'lameness_score',
-      clock,
-    );
+    const scheduled = scheduleHealthProgramme(state, HERD, 'fec', clock);
     expect(scheduled.ok).toBe(true);
     if (!scheduled.ok) throw new TypeError('schedule failed');
     const baseState = { ...scheduled.state, clock: { ...clock, day: 200 } };
     expect(
-      dueHealthTasks(baseState).some((task) => task.kind === 'lameness_score'),
+      dueHealthTasks(baseState).some((task) => task.kind === 'fec'),
     ).toBe(true);
     expect(
       herdHealthAlerts(baseState).some(
-        (alert) => alert.id === `health:${HERD}:lameness_score`,
+        (alert) => alert.id === `health:${HERD}:fec`,
       ),
     ).toBe(true);
     expect(
@@ -155,7 +244,7 @@ describe('preventive herd health', () => {
     const done = runHealthDiagnostic(
       baseState,
       HERD,
-      'lameness_score',
+      'fec',
       1,
       baseState.clock,
       'lameness-seed',
@@ -163,7 +252,7 @@ describe('preventive herd health', () => {
     expect(done.ok).toBe(true);
     if (!done.ok) throw new TypeError('diagnostic failed');
     expect(dueHealthTasks(done.state)).toHaveLength(0);
-    expect(healthProgrammeCoverage(done.state)).toBe(100);
+    expect(healthProgrammeCoverage(done.state)).toBe(50);
   });
 
   test('invariants reject malformed health tasks', () => {
@@ -202,12 +291,12 @@ describe('preventive herd health', () => {
     expect(status.code).toBe('OK');
     const scheduled = await invokeTool(session, 'schedule_health_programme', {
       herdId: HERD,
-      kind: 'preg_check',
+      kind: 'fec',
     });
     expect(scheduled.code).toBe('OK');
     const diagnostic = await invokeTool(session, 'run_herd_diagnostic', {
       herdId: HERD,
-      kind: 'preg_check',
+      kind: 'fec',
       operatorSkill: 1,
     });
     expect(diagnostic.code).toBe('OK');
@@ -216,6 +305,46 @@ describe('preventive herd health', () => {
       kind: 'dragon',
     });
     expect(bad.code).toBe('UNKNOWN_TASK');
+  });
+
+  test('get_herd_health_status exposes cold-chain efficacy and the last outcome', async () => {
+    const run = await createRun({ seed: 'herd-health-cold-chain' });
+    const session = createSession(run);
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          herdWork: {
+            sessions: [],
+            drenchResistance: {},
+            fridgeTempC: 20,
+            fridgeExcursions: 10,
+          },
+        },
+      },
+    };
+    await invokeTool(session, 'schedule_health_programme', {
+      herdId: HERD,
+      kind: 'vaccinate',
+    });
+    const diagnostic = await invokeTool(session, 'run_herd_diagnostic', {
+      herdId: HERD,
+      kind: 'vaccinate',
+    });
+    expect(diagnostic.code).toBe('OK');
+    expect(
+      (diagnostic.data as { vaccineEffective?: boolean }).vaccineEffective,
+    ).toBe(false);
+    const status = await invokeTool(session, 'get_herd_health_status', {
+      herdId: HERD,
+    });
+    expect(status.code).toBe('OK');
+    expect(status.data).toMatchObject({
+      vaccineEfficacy: 0,
+      vaccineEffective: false,
+    });
   });
 
   test('an unnamed herd read discloses the default when several exist', async () => {

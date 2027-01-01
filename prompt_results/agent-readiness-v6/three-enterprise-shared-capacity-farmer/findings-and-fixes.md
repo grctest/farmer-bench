@@ -83,3 +83,36 @@ Confirmed against current source, per the re-audit guard:
 - TESC-01 and TESC-02 are the still-open items named in the prompt's post-remediation notes and were re-confirmed at their current symbol owners; the resolved items were not re-reported.
 - No source, tests, catalogs, configuration or `lat.md/` were modified.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All six open findings are implemented in the current tree and covered by
+`tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts`
+(12 tests). `bunx biome check` passes with no errors on every touched file.
+
+| Finding | Severity | Status | Files and symbols changed | Test evidence | Behaviour change |
+|---|---|---|---|---|---|
+| TESC-01 | Medium | Implemented and verified | `src/farmbench/engine/ledger.ts` (`LedgerPosting.enterpriseId`, `postLedgerEntry`, `payOrAccrue`, `withPostingEnterpriseId`, `ledgerCostByEnterprise`); `src/farmbench/engine/scheduler/index.ts` (`postWorkOrderCosts`); `src/farmbench/engine/infrastructure-assets.ts` (`postFlowerCoolerOperatingCost`); `src/farmbench/engine/power-system.ts` (`advancePowerNight`, `SHARED_POWER_ENTERPRISE_ID`); `src/farmbench/engine/greenhouse-climate.ts` (`chargeGreenhouseEnergy*`); `src/farmbench/tools/registry/diversification.ts` (`get_enterprise_status` `sharedCostAllocation`) | `TESC-01 ledger enterprise allocation > positive` / `negative` | Postings now carry an optional structured `enterpriseId`; work-order costs use `order.enterpriseId ?? order.fieldId`, greenhouse and cooler costs use their field enterprise key, and generator fuel is attributed to `shared:power`. `get_enterprise_status` rolls expenses up per enterprise and reports unattributed postings only under `unallocated` (never parsed from `memo`). The field is optional and canonically omitted, so untouched postings keep their old shape. |
+| TESC-02 | Low | Implemented and verified | `src/farmbench/engine/scheduler/capacity.ts` (`CapacityResources.crew` optional, `DEFAULT_CAPACITY_RESOURCES` without `crew`, `phaseCapacity` owner-floor fallback); callers in `scheduler/index.ts`, `tools/registry/scheduler.ts`, `tools/registry/animal-care.ts`, `tools/registry-work-order-activation.ts`, `engine/observe-views.ts` | `TESC-02 DEFAULT_CAPACITY_RESOURCES has no crew authority > positive` / `negative` | The constant no longer publishes a dead `crew: 2`. Crew is derived only as `1 + employed`; callers without state fall back to the one-person owner floor, and no `crew` value can mint phantom slots. |
+| TESC-03 | High | Implemented and verified | `src/farmbench/engine/herd-work.ts` (`phaseCrewHoursUsedForState`, `herdWorkPhaseHours`); `src/farmbench/engine/scheduler/index.ts` (`runScheduler` subtracts shared phase usage from `crewHoursBudget`) | `TESC-03 one shared phase crew budget > positive` / `negative` | Progressed work orders, completed herd musters, direct chores, care tasks and apiary chores now all subtract from one derived phase budget; the previous independent muster and scheduler budgets are gone. A muster completes only when the shared pool still covers its hours. |
+| TESC-04 | Medium | Implemented and verified | `src/farmbench/engine/herd-work.ts` (`recordDirectHerdChore` shared-pool bound, `DIRECT_LIVESTOCK_CHORE_HOURS`); `src/farmbench/engine/bees.ts` (`ApiaryState.choreHours`); `src/farmbench/tools/livestock/registry-livestock.ts` (direct chore hours passed); `src/farmbench/tools/livestock/registry-livestock-bees.ts` (`withApiaryChoreCount` persists phase hours, harvest routed through it); `src/farmbench/tools/registry/scheduler.ts` (`get_action_capacity` publishes `phaseCrewHoursUsed` / `remainingCrewHours`) | `TESC-04 direct chores and apiary use the shared phase pool > positive` (livestock and apiary) | Direct livestock chores claim `0.5` crew hours per chore and apiary chores record their bound `BEE_CHORE_HOURS` into the same phase pool (harvest now binds a qualified worker through `selectBeeChoreWorker`/`recordBeeChoreHours`). Once the shared pool is exhausted (`crewHoursBound`), a chore takes the priced overtime recovery path instead of silently booking a phantom hand. |
+| TESC-05 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (`createOperationWorkOrder` validates `enterpriseId` and derives the default field/greenhouse key); existing `scheduler/work-orders.ts` round-robin bucket unchanged | `TESC-05 enterprise fairness key is publicly addressable > positive` / `negative` | Protected-field work orders now default to `greenhouse:<fieldId>` and open-field orders to the field id, so same-field greenhouse and crop orders interleave in `sortWorkOrders`. A malformed `enterpriseId` is rejected with `VALIDATION_ERROR`; well-formed caller keys (including existing custom tests) remain accepted. |
+| TESC-06 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` (`PROTECTED_CLIMATE_LOAD_KW`, `FLOWER_COOLER_LOAD_KW`, `protectedClimateLoadKw`, `flowerCoolerLoadKw`, `sharedFacilityLoadKw`, `powerAvailable`, `powerUnavailableReason`); `src/farmbench/engine/greenhouse-climate.ts` (`GREENHOUSE_POWER_UNAVAILABLE_CODE`, power gate and notice); `src/farmbench/engine/infrastructure-assets.ts` (cooler power gate and notice) | `TESC-06 greenhouse and cooler energy obey the shared power budget > positive` / `negative` | Protected climate loops and coolers now add to the shared power load checked by `powerAvailable`. During an outage where the generator cannot carry the load, the greenhouse holds (closed mode, zero degree-hours) with a `GREENHOUSE_POWER_UNAVAILABLE` notice naming the recovery tool, and the cooler skips its once-keyed cost with a `FLOWER_COOLER_POWER_UNAVAILABLE` notice. With adequate generator capacity both still operate and bill once. |
+
+### Regression test file
+
+`tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts`
+— 12 tests, all passing:
+
+- TESC-01: ledger enterprise roll-up equals the farm expense total; unallocated postings stay unallocated.
+- TESC-02: `DEFAULT_CAPACITY_RESOURCES` has no `crew`; `crew === 1 + employed`; caller-supplied crew is ignored.
+- TESC-03: work-order hours and a completed muster share one phase budget; a 4-hour muster fails `CAPACITY_EXCEEDED` when only 3 hours remain; previous-phase usage does not leak.
+- TESC-04: direct livestock chores and apiary chores contribute to the shared phase pool.
+- TESC-05: protected-field orders derive the `greenhouse:` bucket; malformed `enterpriseId` is rejected.
+- TESC-06: outage with an undersized generator holds degree-hours and skips the cooler cost; an adequate generator still runs both.
+
+### Verification commands
+
+See [verification.md](verification.md#implementation-verification-2026-12-31).

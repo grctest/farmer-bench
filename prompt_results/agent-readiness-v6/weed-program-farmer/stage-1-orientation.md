@@ -52,3 +52,9 @@ Two observation gaps noted (F-41-1, F-41-2).
   **not** published by `weedRiskView` or the observation `weedRisk` block.
 - F-41-2: `weedRisk.projection` is an uncontrol-aware forecast (callers pass
   `controlsPerSeason: 0`).
+
+---
+
+## Post-remediation note (2026-12-31)
+
+F-41-1 and F-41-2 are implemented (2026-12-31): `get_field_status`, the observation field view and `scout_field` now publish `mechanicalResistance`, and `weedRisk.projectionBasis` publishes the assumed escapes/controls.

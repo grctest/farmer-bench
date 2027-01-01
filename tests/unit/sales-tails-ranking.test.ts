@@ -186,10 +186,12 @@ describe('sales tails: buyer ranking', () => {
       rankingBypassed: boolean;
       rankedBuyerId: string;
     };
-    expect(bestData.rankedBuyerId).toBe('direct_csa');
+    // Direct channels sell through direct rails, so the elevator matrix ranks
+    // the elevator/co-op set; the explicit non-top dest is flagged as a bypass.
+    expect(bestData.rankedBuyerId).toBe('coop_contract');
     expect(bypassData.rankingBypassed).toBe(
       bestData.rankedBuyerId !== 'spot_elevator',
     );
-    expect(bypassData.rankedBuyerId).toBe('direct_csa');
+    expect(bypassData.rankedBuyerId).toBe('coop_contract');
   });
 });

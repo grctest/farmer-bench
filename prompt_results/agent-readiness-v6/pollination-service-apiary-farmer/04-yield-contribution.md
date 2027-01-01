@@ -74,3 +74,9 @@ both call the same `canonicalPollinationFactor`; and rented colonies are exclude
 - [PS-02 — Critical](findings-and-fixes.md#ps-02--critical--paid-pollination-rent-out-is-unreachable)
 - [PS-05 — Low](findings-and-fixes.md#ps-05--low--no-shipped-scenario-or-driver-exercises-the-paid-loop)
 
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All findings touching this stage are implemented and verified; see the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and the commands in [verification.md](verification.md#post-remediation-verification-2026-12-31).

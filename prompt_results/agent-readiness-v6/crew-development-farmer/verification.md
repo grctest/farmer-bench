@@ -175,3 +175,71 @@ Notes: snake_case aliases are the provider spelling; camelCase aliases remain ac
 - Runtime probes: 0
 - Tests executed: 0
 
+## Implementation verification (2026-12-30)
+
+After implementing CW-04 — CW-12, these exact commands were run (narrow checks only; no full suite, no builds, no golden regeneration, no fixed-seed 365-day probe):
+
+### `bun test tests/unit/agent-readiness-v6-crew-development-farmer.test.ts`
+
+```
+15 pass
+0 fail
+79 expect() calls
+Ran 15 tests across 1 file.
+```
+
+Covers CW-04 (hint + `manage_workforce spend_limit` recovery), CW-05 (estimate replaces proxy; cheap order; 5,000c floor), CW-06 (second round `NOT_DUE`, single charge, next-day round; shift-cap `OPERATOR_EXHAUSTED`/`end_day`), CW-07 (matched specialty factor higher, ≤1.1; capacity unchanged), CW-08 (training-only charge; max-skill exam with $70 cash; `ALREADY_CONTAINED`), CW-09 (lowered limit `APPROVAL_REQUIRED`; lost specialty `OPERATOR_NOT_QUALIFIED`), CW-10 (set/clear tool + engine; fail-closed preserved; ceiling), CW-11 (`careScope: herd` records care; `reservation_only` leaves care untouched), CW-12 (`timeOffDays` preserved; explicit 0 clears).
+
+### `bun test tests/unit/engine/workforce.test.ts tests/unit/engine/chore-capacity-bypass-regression.test.ts`
+
+```
+25 pass
+0 fail
+125 expect() calls
+Ran 25 tests across 2 files.
+```
+
+Existing suites were updated to the corrected contract (computed `costCents`, the `argument`/`workerId` hint fields) rather than weakened. This also re-verifies CW-01 (`AUTHORITY_EXCEEDED`), CW-02 (`equipmentOperationSafetyGate`) and CW-03 (Night duplicate guard).
+
+### `bun test tests/verification-telemetry.test.ts tests/care-welfare-evidence.test.ts`
+
+```
+15 pass
+0 fail
+65 expect() calls
+Ran 15 tests across 2 files.
+```
+
+### `bun test tests/unit/entity-readiness/workers-livestock-worker.test.ts`
+
+```
+22 pass
+1 fail
+92 expect() calls
+Ran 23 tests across 1 file.
+```
+
+The one failure is `LW-04 > a completed 1-hour duty accrues one hour of pay`: `labor-system.ts` now accrues day-scoped duty hours only on the Night pass (`isNight`), while the test ticks `morning` and expects `payAccruedCents = 2000`. This is unrelated to CW-04 — CW-12 and is not modified by this pass. `LW-12` (updated to the CW-06 `NOT_DUE` contract) passes.
+
+### `bunx biome check <touched files>`
+
+Checked: `src/farmbench/engine/workforce.ts`, `engine/delegation.ts`, `engine/scheduler/index.ts`, `engine/crop-completion-harvest.ts`, `tools/registry/workforce.ts`, `tools/registry/labor-training.ts`, `tools/registry/labor.ts`, `tools/registry/delegation.ts`, `tools/livestock/registry-livestock.ts`, `tests/unit/agent-readiness-v6-crew-development-farmer.test.ts`, `tests/unit/engine/workforce.test.ts`, `tests/unit/engine/chore-capacity-bypass-regression.test.ts`, `tests/unit/entity-readiness/workers-livestock-worker.test.ts`.
+
+```
+Checked 12 files / 1 file
+Found 18 warnings (pre-existing noNonNullAssertion)
+0 errors
+```
+
+### `bun run scripts/check-lat-coverage.ts`
+
+Ran after editing `lat.md/machinery-labor.md`. Output ended with the pre-existing repo-wide coverage backlog (`lat coverage: 964 source files, 19 unanchored, 8 unreferenced, 6 duplicate, 0 over-shared, 350 tests unanchored`); no new diagnostic names a file or symbol changed by this pass.
+
+### Concurrent-workspace note
+
+This run shared the source tree with other simultaneous audit-fix agents. Unrelated pre-existing failures were observed in `tests/unit/entity-readiness/workers-foreman.test.ts` / `workers-spray-hand.test.ts` (`hire_worker` → `CATALOG_REQUIRED`) and `workers-machine-operator-specialty.test.ts` (operators without `equipment_training`); they come from concurrent edits outside this task and were not touched here.
+
+### Probe
+
+No fixed-seed public-dispatcher probe was run for this folder (no authorization); no runtime claim is made beyond the targeted engine unit tests above.
+

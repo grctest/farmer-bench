@@ -2,6 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
+import { resolveRunConfig } from '../src/farmbench/engine/run-config.ts';
 import {
   erosionLossKgHaPerYear,
   phosphorusPotassiumRunoffKgHa,
@@ -17,17 +19,20 @@ import {
 } from '../src/farmbench/runner/scenario-library.ts';
 import {
   runSalesMechanicScenario,
-  runScriptedFarmYears,
   SALES_MECHANIC_CORE_SCENARIOS,
   SALES_MECHANIC_SCENARIOS,
 } from '../src/farmbench/runner/scripted.ts';
+import { collectPartialReferenceEvidence } from '../src/farmbench/validity/reference-sample.ts';
+import { checkCanonicalReplayFixture } from './canonical-replay-fixture.ts';
 import {
+  catalogHashDriftProblem,
   computeReferenceAttempts,
   PUBLISHED_PROFITABILITY_FLOOR_CENTS,
   profitabilityFloorProblems,
   REFERENCE_SEEDS,
   readReferenceArtifact,
   recordDrift,
+  referenceArtifactMetadataProblems,
   referenceYears,
 } from './reference-year-common.ts';
 
@@ -53,34 +58,18 @@ function positiveIntOption(name: string): number | undefined {
 }
 
 type ReferenceAttempts = Awaited<ReturnType<typeof computeReferenceAttempts>>;
-type ReferenceAttempt = ReferenceAttempts['attempts'][number];
-
-async function boundedReferenceAttempts(
-  limit: number,
-  years: number,
-): Promise<ReferenceAttempts> {
-  const attempts: ReferenceAttempt[] = [];
-  for (const seed of REFERENCE_SEEDS.slice(0, limit)) {
-    const result = await runScriptedFarmYears(
-      seed,
-      years,
-      'dispatcher',
-      undefined,
-      { allFields: true },
-    );
-    attempts.push({
-      seed,
-      outcome: result.score.outcome,
-      openingNavCents: result.score.opening.total,
-      terminalNavCents: result.score.terminal.total,
-      profitCents: result.score.profitCents,
-      profitable: result.score.profitable,
-      harvestedCropLots: result.harvestedCropLots,
-      finalHash: result.finalHash,
-    });
-  }
-  return { years, attempts };
-}
+/** The comparison shape both the full and the partial path expose. */
+type ReferenceAttempt = Pick<
+  ReferenceAttempts['attempts'][number],
+  | 'seed'
+  | 'outcome'
+  | 'openingNavCents'
+  | 'terminalNavCents'
+  | 'profitCents'
+  | 'profitable'
+  | 'harvestedCropLots'
+  | 'finalHash'
+>;
 
 async function boundedLensCounterfactuals(
   limit: number,
@@ -119,13 +108,42 @@ if (partial) {
 }
 
 const artifact = readReferenceArtifact();
-const expected =
+// Partial mode recomputes through the published partial-attestation helper so
+// the bounded path is the wired one and its gate verdict is surfaced; the
+// horizon still comes from the live authority, never the artifact being
+// checked (RYH-10).
+let partialAttestation:
+  | Awaited<ReturnType<typeof collectPartialReferenceEvidence>>
+  | undefined;
+const expected: {
+  readonly years: number;
+  readonly attempts: readonly ReferenceAttempt[];
+} =
   seedLimit === undefined
     ? await computeReferenceAttempts()
-    : // The horizon comes from the live authority, never the artifact being
-      // checked: reading the artifact here made the later years comparison
-      // self-referential (RYH-10).
-      await boundedReferenceAttempts(seedLimit, await referenceYears());
+    : await (async () => {
+        const attestation = await collectPartialReferenceEvidence({
+          seeds: REFERENCE_SEEDS.slice(0, seedLimit),
+          lensIds: COUNTERFACTUAL_LENSES.slice(0, lensLimit ?? 0).map(
+            (spec) => spec.id,
+          ),
+          committedArtifact: artifact,
+        });
+        partialAttestation = attestation;
+        return {
+          years: await referenceYears(),
+          attempts: attestation.seedSamples.map((sample) => ({
+            seed: sample.seed,
+            outcome: sample.outcome,
+            openingNavCents: sample.openingNavCents,
+            terminalNavCents: sample.navCents,
+            profitCents: sample.profitCents,
+            profitable: sample.profitable,
+            harvestedCropLots: sample.harvestedCropLots,
+            finalHash: sample.finalHash,
+          })),
+        };
+      })();
 
 const EXPLAIN = process.argv.includes('--explain');
 const differences: {
@@ -151,6 +169,34 @@ const problems: string[] = [];
 if (artifact['kind'] !== 'reference-year-baseline') {
   problems.push('artifact kind is not reference-year-baseline');
 }
+// Bind the published year proof to the catalog bundle it was produced with.
+const catalog = await loadCatalogBundle();
+const catalogDrift = catalogHashDriftProblem(
+  artifact['catalogHash'],
+  catalog.hash,
+);
+if (catalogDrift !== null) {
+  problems.push(catalogDrift);
+}
+// The artifact must be produced under the same ruleset/difficulty the shipped
+// config resolves: a stale label makes the reference year incomparable.
+const currentRunConfig = resolveRunConfig(catalog, {});
+const currentRulesetId = currentRunConfig.rulesetId;
+recordDifference('ruleset', artifact['ruleset'], currentRulesetId);
+recordDifference(
+  'difficulty',
+  artifact['difficulty'],
+  currentRunConfig.difficulty,
+);
+// The artifact must be produced under the same ruleset/difficulty the shipped
+// config resolves and must carry a matching seal: a stale label or an edited
+// body makes the reference year incomparable.
+for (const problem of referenceArtifactMetadataProblems(artifact, {
+  ruleset: currentRulesetId,
+  difficulty: currentRunConfig.difficulty,
+})) {
+  problems.push(problem);
+}
 recordDifference('years', artifact['years'], expected.years);
 if (artifact['years'] !== expected.years) {
   problems.push(
@@ -166,12 +212,6 @@ if (!Array.isArray(committed) || committed.length !== REFERENCE_SEEDS.length) {
       ? expected.attempts
       : expected.attempts.slice(0, seedLimit);
   for (const attempt of verifiedAttempts) {
-    for (const problem of profitabilityFloorProblems(
-      [attempt],
-      PUBLISHED_PROFITABILITY_FLOOR_CENTS,
-    )) {
-      problems.push(problem);
-    }
     const recorded = committed.find(
       (entry) =>
         typeof entry === 'object' &&
@@ -181,6 +221,30 @@ if (!Array.isArray(committed) || committed.length !== REFERENCE_SEEDS.length) {
     if (recorded === undefined) {
       problems.push(`missing attempt for seed ${attempt.seed}`);
       continue;
+    }
+    // The published floor polices the recorded claim: a published
+    // `profitable: true` whose recorded profit is below the floor (or a
+    // published `false` at or above it) fails closed. Recomputed attempts
+    // already satisfy `profitable === profitCents > 0`, so the helper only has
+    // teeth on the committed rows.
+    const recordedProfit = recorded['profitCents'];
+    const recordedProfitable = recorded['profitable'];
+    if (
+      typeof recordedProfit === 'number' &&
+      typeof recordedProfitable === 'boolean'
+    ) {
+      for (const problem of profitabilityFloorProblems(
+        [
+          {
+            seed: attempt.seed,
+            profitCents: recordedProfit,
+            profitable: recordedProfitable,
+          },
+        ],
+        PUBLISHED_PROFITABILITY_FLOOR_CENTS,
+      )) {
+        problems.push(problem);
+      }
     }
     const fieldPrefix = `attempts[${attempt.seed}]`;
     recordDifference(
@@ -459,12 +523,35 @@ if (
         `lensCounterfactuals[${result.lens}]`,
         recorded,
         result as unknown as Record<string, unknown>,
-        ['deltaCents', 'seed', 'carefulHash', 'controlHash', 'metric', 'pass'],
+        [
+          'deltaCents',
+          'seed',
+          'carefulHash',
+          'controlHash',
+          'metric',
+          'pass',
+          'proxy',
+        ],
       ),
     );
     for (const problem of assertLensCounterfactualDelta(recorded, result)) {
       problems.push(problem);
     }
+  }
+}
+
+const replayFixture = await checkCanonicalReplayFixture();
+for (const difference of replayFixture.differences) {
+  problems.push(`canonical replay fixture ${difference}`);
+}
+
+if (partialAttestation !== undefined) {
+  // The published partial-attestation helper resolves the V5 verdict from its
+  // bounded samples; surface it as a problem instead of an implicit pass.
+  if (partialAttestation.gate.verdict !== 'pass') {
+    problems.push(
+      `partial reference attestation gate ${partialAttestation.gate.verdict}: ${partialAttestation.gate.reason}`,
+    );
   }
 }
 
@@ -475,6 +562,18 @@ if (EXPLAIN) {
         kind: 'reference-year-diff',
         differences,
         problemCount: problems.length,
+        ...(partialAttestation === undefined
+          ? {}
+          : {
+              attestation: {
+                coverage: partialAttestation.coverage,
+                complete: partialAttestation.complete,
+                gate: partialAttestation.gate,
+                seedSamples: partialAttestation.seedSamples.length,
+                lensSamples: partialAttestation.lensSamples.length,
+                fingerprint: partialAttestation.fingerprint,
+              },
+            }),
       },
       null,
       2,

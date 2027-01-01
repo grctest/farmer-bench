@@ -8,6 +8,7 @@ import {
   type ScoutingFocus,
   type SensorKind,
 } from './info-state.ts';
+import type { SensorState } from './state/sensing-state.ts';
 
 /** One purchasable sensor or station in the information catalog. */
 export interface SensorDefinition {
@@ -186,6 +187,44 @@ export function activeSensors(
   );
 }
 
+/**
+ * Live service state of one installed sensor, joined from the sensing seam.
+ * Purpose: the installed record only carries the catalog baseline, while drift
+ * and accuracy are accrued nightly and recovered by recalibration in
+ * `state.sensors`; a listing that showed only the catalog multiplier hid how
+ * far a device had degraded before the drift notice arrived.
+ */
+export interface SensorServiceState {
+  readonly active: boolean;
+  readonly drift: number;
+  readonly accuracy: number;
+  readonly outageUntilYearIndex?: number;
+  readonly outageUntilDay?: number;
+}
+
+/** Joins `state.sensors` service state onto an installed sensor record. */
+export function sensorServiceStateFor(
+  sensors: readonly SensorState[] | undefined,
+  installed: InstalledSensor,
+): SensorServiceState {
+  const live = (sensors ?? []).find((entry) => entry.id === installed.id);
+  const baselineAccuracy = Math.max(
+    0,
+    Math.min(1, 1 - installed.noiseMultiplier),
+  );
+  return {
+    active: live?.active ?? true,
+    drift: live?.drift ?? 0,
+    accuracy: live?.accuracy ?? baselineAccuracy,
+    ...(live?.outageUntilYearIndex === undefined
+      ? {}
+      : { outageUntilYearIndex: live.outageUntilYearIndex }),
+    ...(live?.outageUntilDay === undefined
+      ? {}
+      : { outageUntilDay: live.outageUntilDay }),
+  };
+}
+
 export function duplicateActiveSensor(
   sensors: readonly InstalledSensor[] | undefined,
   sensorId: string,
@@ -265,18 +304,45 @@ export function marketSensorMultiplier(
 }
 
 /**
+ * Published settlement effect of a sensor kind. Only hardware that narrows
+ * the soil-moisture reading used by `schedule_irrigation` changes a settlement
+ * input; the other devices improve advisory observations only.
+ */
+export function sensorSettlementEffect(
+  kind: SensorKind,
+): 'advised_irrigation_depth' | 'none' {
+  return kind === 'soil_probe' || kind === 'weather_station'
+    ? 'advised_irrigation_depth'
+    : 'none';
+}
+
+/**
  * Residual value of a public sensor kind, derived from the same catalog that
  * `buy_sensor` debits. Valuation must price an installed sensor at or below its
  * purchase cost so buying one cannot mint net asset value.
  */
-export function sensorResidualCents(kind: string): number {
+export function sensorResidualCents(kind: string, sensorId?: string): number {
+  if (sensorId !== undefined) {
+    const matched = SENSOR_CATALOG.find((entry) => entry.id === sensorId);
+    if (matched !== undefined) return matched.costCents;
+  }
+  if (kind === 'field_sensor' || kind === 'yield_monitor') {
+    const byKind = SENSOR_CATALOG.filter((entry) => entry.kind === kind);
+    if (byKind.length > 0) {
+      return byKind.reduce(
+        (total, entry) => Math.min(total, entry.costCents),
+        Number.POSITIVE_INFINITY,
+      );
+    }
+  }
   const catalogId: Record<string, string> = {
-    soil_moisture: 'rain_gauge',
-    field_sensor: 'rain_gauge',
+    soil_moisture: 'soil_moisture_probe',
     soil_probe: 'soil_moisture_probe',
     weather_station: 'farm_weather_station',
-    yield_monitor: 'yield_monitor',
+    market_terminal: 'market_terminal',
     imagery: 'market_terminal',
+    yield_monitor: 'yield_monitor',
+    field_sensor: 'rain_gauge',
   };
   const id = catalogId[kind];
   if (id === undefined) return 0;

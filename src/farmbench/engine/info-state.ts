@@ -48,6 +48,12 @@ export interface ActiveSubscription {
   readonly startedAt: InfoDate;
   readonly expiresYearIndex: number;
   readonly expiresDay: number;
+  /**
+   * Day the farm cancelled coverage, if it did. Cancellation ends benefits
+   * immediately without refund; the purchased term end stays on the record so
+   * the prepaid term cannot be rewritten by the caller.
+   */
+  readonly cancelledAt?: InfoDate;
   readonly costCents: number;
   readonly noiseMultiplier: number;
   /** Advice source ids whose marginal visit cost is waived while active. */
@@ -185,6 +191,10 @@ export interface AdviceRead {
   readonly errorBand: number;
   readonly observedAt: InfoDate;
   readonly expiresAt: InfoDate;
+  /** Fee actually charged for this read; preserved after later subscriptions. */
+  readonly chargedCostCents?: number;
+  /** Lag actually applied to this read; preserved after later subscriptions. */
+  readonly deliveredLagDays?: number;
   /** Forecast overnight minimum in Celsius, for topic-driven frost gates. */
   readonly minTempC?: number;
   /** Dealer equipment recommendation, present only on equipment-topic reads. */
@@ -200,8 +210,11 @@ export interface AdviceRead {
 export interface EquipmentAdviceRecommendation {
   readonly equipmentId: string;
   readonly newOrUsed: 'new' | 'used';
+  /** accuracy × observation precision × (1 - bias), rounded to 2 decimals. */
   readonly confidence: number;
   readonly enablingTool: 'buy_machine';
+  /** Farm-needed capabilities the recommended row satisfies. */
+  readonly matchedCapabilities?: readonly string[];
 }
 
 /** Upper bound on retained advice reads so the seam stays bounded and JSON-safe. */
@@ -214,9 +227,22 @@ export interface InfoEconomyExtension {
   readonly scoutingHistory?: readonly ScoutingFieldHistory[];
   readonly stripTrials?: readonly StripTrialRecord[];
   readonly marketingPlan?: MarketingPlanRecord | null;
+  /** Bounded marketing-plan revision history, newest last. */
+  readonly marketingPlanHistory?: readonly MarketingPlanRecord[];
   readonly forecastSubmissions?: readonly ForecastSubmission[];
   /** Retained advice reads: the only seam work gates may consume. */
   readonly adviceReads?: readonly AdviceRead[];
+  /** Persisted event attendance: each knowledge flag with its crop-year day. */
+  readonly attendance?: readonly EventAttendanceRecord[];
+}
+
+/** One persisted event attendance record: the granted flag with provenance. */
+export interface EventAttendanceRecord {
+  readonly eventId: string;
+  readonly flagId: string | null;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: string;
 }
 
 const ADVICE_SEED_TOKEN_DOMAIN = 'farmbench-advice-seed-token-v1';

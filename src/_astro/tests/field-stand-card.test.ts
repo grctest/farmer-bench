@@ -87,7 +87,7 @@ describe('FieldStandCard', () => {
     expect(notFlagged).not.toContain('Replant recommended');
   });
 
-  test('warns on crust loss above 20 percent, not at 20', () => {
+  test('shows crust loss without inventing a client-side threshold', () => {
     const high = render(
       createElement(FieldStandCard, {
         context: contextWith([
@@ -95,12 +95,8 @@ describe('FieldStandCard', () => {
         ]),
       }),
     );
-    expect(high.document.body.textContent).toContain('35%');
-    expect(
-      [...high.document.querySelectorAll('.text-warning')]
-        .map((element) => element.textContent)
-        .join(' '),
-    ).toContain('High crust loss');
+    expect(high.document.body.textContent).toContain('35% of emergence');
+    expect(high.document.body.textContent).not.toContain('High crust loss');
 
     const boundary = textOf(
       createElement(FieldStandCard, {
@@ -114,11 +110,16 @@ describe('FieldStandCard', () => {
     const above = textOf(
       createElement(FieldStandCard, {
         context: contextWith([
-          { fieldId: 'F-3', crop: { id: 'corn' }, crustLossPct: 20.5 },
+          {
+            fieldId: 'F-3',
+            crop: { id: 'corn' },
+            crustLossPct: 20.5,
+            replantRecommended: true,
+          },
         ]),
       }),
     );
-    expect(above).toContain('High crust loss');
+    expect(above).toContain('Replant recommended');
   });
 
   test('labels the weather outlook as an estimate with units', () => {
@@ -241,7 +242,7 @@ describe('FieldStandCard', () => {
     );
     expect(text).toContain('3 of 9 this year');
     expect(text).toContain('next cut after 120.5 GDD');
-    expect(text).toContain('cut with harvest_field');
+    expect(text).toContain('cut with Harvest Field');
     expect(text).toContain('Bloom stage: Not published');
   });
 
@@ -292,7 +293,7 @@ describe('FieldStandCard', () => {
     expect(text).toContain('Establishment credit');
     expect(text).toContain('2%');
     expect(text).toContain('stand 4,370 of 4,900 target');
-    expect(text).toContain('next step raise_transplants');
+    expect(text).toContain('next step: Raise Transplants');
   });
 
   test('hides a zero establishment credit instead of reconciling nothing', () => {

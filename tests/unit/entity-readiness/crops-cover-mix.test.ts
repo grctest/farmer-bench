@@ -119,8 +119,8 @@ function terminate(state: FarmState): FarmState {
 }
 
 describe('CM-01 soil-service credit posts once from the catalog', () => {
-  test('positive: one balanced posting of acres x 5000 and a matching NAV gain', () => {
-    const before = coverState(400);
+  test('positive: one balanced posting of acres x 5000 at full biomass', () => {
+    const before = coverState(750);
     const field = before.fields[0];
     if (field === undefined) throw new Error('no field');
     const after = terminate(before);
@@ -140,7 +140,7 @@ describe('CM-01 soil-service credit posts once from the catalog', () => {
   });
 
   test('negative: a second termination and a non-cover field never re-post', () => {
-    const first = terminate(coverState(400));
+    const first = terminate(coverState(750));
     const second = terminate(first);
     expect(second.ledger.postings.length).toBe(first.ledger.postings.length);
     expect(soilServiceCreditCents(second.ledger)).toBe(
@@ -152,7 +152,7 @@ describe('CM-01 soil-service credit posts once from the catalog', () => {
   });
 
   test('the posting is a valid balanced double-entry record', () => {
-    const after = terminate(coverState(400));
+    const after = terminate(coverState(750));
     expect(() =>
       postLedgerEntry(after.ledger, after.clock, 'duplicate', [
         { accountId: 'cash', direction: 'debit', amountCents: 100 },
@@ -630,7 +630,25 @@ describe('CM-14 zoned termination sources the catalog credit', () => {
       ] as unknown as Parameters<typeof terminateZoneCover>[0],
       'z1',
     );
-    expect(zones[0]?.priorCropHistory?.[0]?.yieldPerAcre).toBe(38);
+    expect(zones[0]?.priorCropHistory?.[0]?.nitrogenCreditLbAc).toBe(0);
+    const fullStand = terminateZoneCover(
+      [
+        {
+          id: 'z1',
+          crops: undefined,
+          cropStand: {
+            cropId: 'cover_mix',
+            stage: 'vegetative',
+            gddAccrued: 750,
+            gddTarget: 750,
+            plantingFitness: 1,
+          },
+          plantingYear: 0,
+        },
+      ] as unknown as Parameters<typeof terminateZoneCover>[0],
+      'z1',
+    );
+    expect(fullStand[0]?.priorCropHistory?.[0]?.nitrogenCreditLbAc).toBe(38);
     const merged = mergePriorCropHistoriesToField(zones, []);
     expect(merged.some((entry) => entry.cropId === 'cover_mix')).toBe(true);
     expect(merged.length).toBeLessThanOrEqual(4);

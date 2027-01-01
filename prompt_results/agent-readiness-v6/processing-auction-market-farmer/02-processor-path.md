@@ -43,3 +43,13 @@ Schema parity: `send_to_processing` exposes `species`, `headCount`/`head`/`head_
 - Effective: partially — pricing/grades are state-derived and fail closed; capacity is enforced for today only and future pickup reservations are dropped (PA-01).
 - Observable/recoverable: `NO_DELIVERY_SLOT` discloses `dailyCapacityHead`, `usedToday`, plan; `get_processor_queue` shows today's queue; enabling tool guidance present. Future-day capacity not disclosed.
 - Settled/durable: receivable posts once at send, cash collected once at Night, scheduled row removed; cross-year `dueYearIndex` supported.
+
+## Post-remediation (2026-12-31)
+
+PA-01 is implemented and verified. `send_to_processing` derives the pickup-day
+`(yearIndex, day)`, reads `processorBookedHead` for that day, and persists
+`withProcessorSlotBooking` (and `processorDeliveryUsage`) against the pickup
+day; a future booking no longer consumes today's capacity.
+`process_livestock`/`sell_product channel=processor` pickups now reserve the
+same slot ledger (PA-02). Regression coverage: see
+`tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`.

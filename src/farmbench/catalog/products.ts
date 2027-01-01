@@ -10,7 +10,6 @@ export const ProductCategorySchema = Type.Union([
   Type.Literal('fertilizer'),
   Type.Literal('soil_amendment'),
   Type.Literal('fuel'),
-  Type.Literal('utility'),
   Type.Literal('bee_supply'),
   Type.Literal('livestock'),
   Type.Literal('seed'),
@@ -18,6 +17,7 @@ export const ProductCategorySchema = Type.Union([
   Type.Literal('feed'),
   Type.Literal('bedding'),
   Type.Literal('housing'),
+  Type.Literal('packaging'),
 ]);
 
 const PriceIndexIdSchema = Type.Union([
@@ -25,6 +25,7 @@ const PriceIndexIdSchema = Type.Union([
   Type.Literal('chemical'),
   Type.Literal('diesel'),
   Type.Literal('feed'),
+  Type.Literal('seed'),
 ]);
 
 const ProvenanceSchema = Type.Object(
@@ -97,6 +98,13 @@ export const InputProductSchema = Type.Object(
       ),
     ),
     notes: Type.Optional(Type.String({ minLength: 1 })),
+    copper_mg_per_kg: Type.Optional(Type.Number({ minimum: 0 })),
+    species_scope: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), {
+        minItems: 1,
+        uniqueItems: true,
+      }),
+    ),
     provenance: ProvenanceSchema,
   },
   { additionalProperties: false },
@@ -160,7 +168,7 @@ export const ProductManifestSchema = Type.Object(
     }),
     price_indices: Type.Array(InputPriceIndexSchema, {
       minItems: 1,
-      maxItems: 4,
+      maxItems: 5,
     }),
     supplier_policies: Type.Array(InputSupplierPolicySchema, {
       minItems: 1,
@@ -179,7 +187,7 @@ export const ProductCatalogSchema = Type.Object(
     schema_version: Type.Literal(1),
     price_indices: Type.Array(InputPriceIndexSchema, {
       minItems: 1,
-      maxItems: 4,
+      maxItems: 5,
     }),
     supplier_policies: Type.Array(InputSupplierPolicySchema, {
       minItems: 1,

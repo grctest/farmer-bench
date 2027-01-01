@@ -120,3 +120,46 @@ All 22 prompt anchors resolve; no anchor is missing, unexported or zero-caller.
 | `runtime-probed` | None (not authorized) |
 | `historical` | Prior report files were read as leads only and fully overwritten |
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-movement-certificate-farmer.test.ts` | 20 pass, 0 fail (MC-1..MC-13 regressions) |
+| `timeout 180 bun test tests/unit/engine/enh-slice-01b.test.ts tests/unit/engine/chain-audit-reachability.test.ts` | 20 pass, 0 fail |
+| `timeout 180 bun test tests/unit/unreported-movement-farmer.test.ts` | 7 pass, 0 fail |
+| `timeout 180 bun test tests/unit/wire-canonical-helpers.test.ts` | 10 pass, 0 fail |
+| `timeout 180 bun test tests/unit/w4-records.test.ts` | 8 pass, 0 fail |
+| `timeout 180 bunx biome check <touched files>` | 0 errors; 16 pre-existing lint warnings in touched files |
+| `timeout 180 lat check` | 283 repository-wide pre-existing errors; filtered output has no diagnostic for `lat.md/nutrient-herd-detail.md` or the movement symbols |
+| `bun /tmp/probe-mc.ts`, `bun /tmp/probe-mc4.ts`, `bun /tmp/probe-mc11.ts` (workspace probe scripts) | confirmed MC-4/6/7/11/12/13 behavior after edits |
+
+### Files changed
+
+- `src/farmbench/engine/livestock-reportable.ts` (`standstillStatus`)
+- `src/farmbench/engine/livestock-movements.ts` (`appendHerdMovement`, `issueMovementCertificate`, `movementReport`, new zone helpers)
+- `src/farmbench/engine/verification.ts` (`movementEvidenceAudit`, `verificationFieldsFor`)
+- `src/farmbench/engine/compliance.ts` (`firstLivestockMovementDay`, `auditMovementRecords`, `auditComplianceFilings`, sweep/requirements)
+- `src/farmbench/engine/observe-alerts.ts` (`arrivalStandstill(..., herd.purchaseOnFile)`)
+- `src/farmbench/engine/observe-views.ts` (`movementCertificate`)
+- `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`movementFollowup`, `standstillFollowup`)
+- `src/farmbench/tools/registry/foundation.ts` (`herdStatus`, `get_livestock_movements`)
+- `src/farmbench/tools/registry/compliance.ts` (`file_report` description/applications)
+- `src/farmbench/tools/registry/records.ts` (`get_verification_status`)
+- `lat.md/nutrient-herd-detail.md`
+- `tests/unit/agent-readiness-v6-movement-certificate-farmer.test.ts` (new)
+
+### Unrelated workspace failures observed
+
+- `timeout 180 bun test tests/unit/engine/e2-husbandry-followups.test.ts` and
+  `tests/unit/v6-chicken-farmer.test.ts`: fail during import with
+  `ReferenceError: Cannot access 'WOOL_LB_PER_SHEEP_SHEARING' before
+  initialization` at `src/farmbench/engine/animal-enterprises.ts:80` (pre-existing
+  circular-import state in the shared worktree; not caused by the touched files).
+- `timeout 180 bun test tests/unit/engine/tax-compliance-night.test.ts`: 4
+  pre-existing compliance-sweeper expectations fail outside this report's
+  movement scope; the movement-records regression in the new test file passes.

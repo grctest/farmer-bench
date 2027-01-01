@@ -10,6 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { plantBackMet } from '../../../src/farmbench/engine/application-constraints.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
@@ -17,6 +18,7 @@ import {
   createSprayWorkOrder,
 } from '../../../src/farmbench/tools/registry-work-orders.ts';
 import {
+  applySprayLabelChecks,
   checkZoneSprayBlocks,
   isBlockingLabelReason,
 } from '../../../src/farmbench/tools/work-order-label-checks.ts';
@@ -91,6 +93,10 @@ describe('§E blocking partition', () => {
     expect(isBlockingLabelReason('WIND_SPEED', true)).toBe(true);
     expect(isBlockingLabelReason('DRIFT_OFF_TARGET', true)).toBe(true);
     expect(isBlockingLabelReason('RUP_UNCERTIFIED', true)).toBe(true);
+    expect(isBlockingLabelReason('TEMPERATURE')).toBe(false);
+    expect(isBlockingLabelReason('TEMPERATURE', true)).toBe(true);
+    expect(isBlockingLabelReason('STAGE_WINDOW')).toBe(false);
+    expect(isBlockingLabelReason('STAGE_WINDOW', true)).toBe(true);
   });
 });
 
@@ -144,7 +150,13 @@ describe('§E spray create: off-label rate policy on the targeted zone', () => {
     const data = created.data as {
       blocks: readonly { zoneId: string; reason: string }[];
     };
-    expect(data.blocks).toEqual([{ zoneId: 'Z-01', reason: 'MAX_RATE' }]);
+    // The over-rate is refused at the zone gate together with any other strict
+    // cut; the MAX_RATE block must be present and zone-scoped.
+    expect(
+      data.blocks.some(
+        (block) => block.zoneId === 'Z-01' && block.reason === 'MAX_RATE',
+      ),
+    ).toBe(true);
     // A refused order books nothing: no work order and no priced violation.
     expect(created.state.workOrders).toHaveLength(state.workOrders.length);
     expect(
@@ -321,15 +333,29 @@ describe('§E spray create: setback blocks per zone in the single mode', () => {
 describe('§E spray create: PHI/REI refuse per zone, only where targeted', () => {
   test('PHI breach blocks the sprayed zone; neighbor zones are not evaluated', async () => {
     const { state, fieldId, day } = await zonedState('e-phi-block');
+    // PHI derives only from a persisted pending harvest order, never a caller day.
+    const withPendingHarvest: FarmState = {
+      ...state,
+      workOrders: [
+        ...state.workOrders,
+        {
+          id: 'WO-HARVEST-PHI',
+          fieldId,
+          operation: 'harvest',
+          status: 'queued',
+          dueDay: day,
+          dueYearIndex: state.clock.yearIndex,
+        } as unknown as FarmState['workOrders'][number],
+      ],
+    };
     const blocked = createSprayWorkOrder(
-      state,
+      withPendingHarvest,
       {
         field_id: fieldId,
         product_id: 'herbicide-broadleaf',
         rate_l_ac: 2.5,
         zoneId: 'Z-02',
         distance_to_sensitive_m: 500,
-        harvest_day: day,
       },
       { catalog, seed: 'e-phi-block' },
     );
@@ -344,15 +370,30 @@ describe('§E spray create: PHI/REI refuse per zone, only where targeted', () =>
 
   test('REI breach blocks the sprayed zone', async () => {
     const { state, fieldId } = await zonedState('e-rei-block');
+    // REI derives from the persisted field.rei stamp, never a caller hour count.
+    const withRei: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === fieldId
+          ? {
+              ...candidate,
+              rei: {
+                untilTick: state.clock.ticks + 2,
+                untilDay: state.clock.day,
+                untilYearIndex: state.clock.yearIndex,
+              },
+            }
+          : candidate,
+      ),
+    };
     const blocked = createSprayWorkOrder(
-      state,
+      withRei,
       {
         field_id: fieldId,
         product_id: 'herbicide-broadleaf',
         rate_l_ac: 2.5,
         zoneId: 'Z-01',
         distance_to_sensitive_m: 500,
-        hours_since_application: 0,
       },
       { catalog, seed: 'e-rei-block' },
     );
@@ -494,6 +535,141 @@ describe('§E fertilize create: top-dress cut-off carries per-zone lines', () =>
       zones?: readonly { zoneId: string }[];
     };
     expect(data.zones?.map((zone) => zone.zoneId)).toEqual(['Z-01']);
+  });
+});
+
+describe('§E label reason coverage: stage window and plant-back state', () => {
+  test('an out-of-window stage books a spray_stage violation and blocks in strict mode', async () => {
+    const run = await createRun({ seed: 'e-stage-window' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const state: FarmState = {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-BLIGHT',
+          productId: 'fungicide-blight',
+          quantity: 500,
+          unit: 'L',
+          valueCents: 100_000,
+        },
+      ],
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              cropStand: {
+                cropId: 'potato',
+                plantingYear: run.state.clock.yearIndex,
+                plantingDay: 1,
+                stage: 'planted',
+                gddAccrued: 0,
+                gddTarget: 1_200,
+                baseTempC: 10,
+              } as unknown as FarmState['fields'][number]['cropStand'],
+              distanceToWaterM: 500,
+            }
+          : candidate,
+      ),
+    };
+    const args = {
+      field_id: field.id,
+      product_id: 'fungicide-blight',
+      rate_l_ac: 1.0,
+      distance_to_sensitive_m: 500,
+    };
+    const standard = createSprayWorkOrder(state, args, {
+      catalog,
+      seed: 'e-stage-window',
+    });
+    expect(standard.code).toBe('QUEUED');
+    expect((standard.data as { warnings?: string[] }).warnings ?? []).toContain(
+      'stage_window',
+    );
+    const violations =
+      standard.state.extendedSystems?.compliance?.violations ?? [];
+    expect(
+      violations.some(
+        (violation) =>
+          violation.kind === 'spray_stage' && violation.fieldId === field.id,
+      ),
+    ).toBe(true);
+
+    const strict = createSprayWorkOrder(
+      state,
+      { ...args, labelPolicy: 'strict' },
+      { catalog, seed: 'e-stage-window' },
+    );
+    expect(strict.code).toBe('LABEL_VIOLATION');
+    expect(
+      (strict.data as { blocks: readonly { reason: string }[] }).blocks.map(
+        (block) => block.reason,
+      ),
+    ).toContain('STAGE_WINDOW');
+  });
+
+  test('an unstamped field books no plant-back violation; an active stamp still books one', async () => {
+    const run = await createRun({ seed: 'e-plantback-clean' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const potato = {
+      ...field,
+      cropStand: {
+        cropId: 'potato',
+        plantingYear: run.state.clock.yearIndex,
+        plantingDay: 1,
+        stage: 'vegetative',
+        gddAccrued: 100,
+        gddTarget: 1_200,
+        baseTempC: 10,
+      } as unknown as FarmState['fields'][number]['cropStand'],
+    };
+    expect(plantBackMet(undefined, 0)).toBe(true);
+    expect(plantBackMet(undefined, 14)).toBe(false);
+
+    const clean = applySprayLabelChecks({
+      state: run.state,
+      field: potato,
+      productId: 'fungicide-blight',
+      rateLPerAcre: 1.0,
+      seed: 'e-plantback-clean',
+      operatorId: '',
+    });
+    expect(clean.warnings).not.toContain('plant_back_interval');
+    expect(
+      (clean.state.extendedSystems?.compliance?.violations ?? []).some(
+        (violation) => violation.kind === 'spray_plant_back',
+      ),
+    ).toBe(false);
+
+    const stamped: FarmState = {
+      ...run.state,
+      fields: [
+        {
+          ...potato,
+          plantBackAppliedDay: run.state.clock.day,
+          plantBackAppliedYear: run.state.clock.yearIndex,
+          plantBackRequiredDays: 14,
+        },
+      ],
+    };
+    const active = applySprayLabelChecks({
+      state: stamped,
+      field: stamped.fields[0] as FarmState['fields'][number],
+      productId: 'fungicide-blight',
+      rateLPerAcre: 1.0,
+      seed: 'e-plantback-clean',
+      operatorId: '',
+    });
+    // Plant-back is a planting restriction, never a re-spray gate: an active
+    // stamp does not warn or record a spray_plant_back violation on a spray.
+    expect(active.warnings).not.toContain('plant_back_interval');
+    expect(
+      (active.state.extendedSystems?.compliance?.violations ?? []).some(
+        (violation) => violation.kind === 'spray_plant_back',
+      ),
+    ).toBe(false);
   });
 });
 

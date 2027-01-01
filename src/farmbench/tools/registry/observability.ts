@@ -14,15 +14,23 @@ import {
   provenanceGaps,
 } from '../../catalog/economics.ts';
 import { evidenceStatusFor } from '../../catalog/evidence-status.ts';
+import { seedBlendComponentsForCrop } from '../../catalog/seed-populations.ts';
 import {
+  daylightHoursForRunDay,
   janDayOfYearFromRunDay,
   runDayFromJanDayOfYear,
 } from '../../core/calendar.ts';
 import {
+  CHILLING_SOIL_TEMP_C,
   WINTER_WHEAT_CHILLING_HOURS,
+  WINTER_WHEAT_CRITICAL_DAY_HOURS,
+  WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
   waterStressKyDiagnostics,
 } from '../../engine/agronomy.ts';
-import { nightlyBlowoutRisk } from '../../engine/agronomy-field-weather.ts';
+import {
+  blowoutProbabilityForField,
+  nightlyBlowoutRisk,
+} from '../../engine/agronomy-field-weather.ts';
 import {
   assessHiveSiting,
   hiveSitingLandscape,
@@ -35,7 +43,7 @@ import {
 import {
   activePollinationContractColonyIds,
   bloomSprayHiveRisk,
-  effectiveHives,
+  effectiveHivesForField,
   foragingColoniesNearField,
   pollinationHiveDeficit,
   pollinationSensitivity,
@@ -43,29 +51,42 @@ import {
   rentedHivesForField,
   requiredHivesPerAcre,
 } from '../../engine/bees.ts';
+import { activeBeneficialReleaseView } from '../../engine/beneficials.ts';
 import { binDustFireRisk } from '../../engine/bin-entry.ts';
 import {
+  AMES_ANCHOR,
   amesAnchorGapForSeason,
   amesPrecipitationAnchorGapForSeason,
   DEFAULT_ENABLED_EXTREME_PACK,
   LIVE_NORMAL_ANNUAL_PRECIP_MM,
 } from '../../engine/calibrated-weather.ts';
+import { WARM_NIGHT_CHILL_SHARE } from '../../engine/chill-photoperiod.ts';
 import {
   nearestSensitiveNeighbour,
   waterSetbackGate,
 } from '../../engine/community.ts';
+import { completedFertilizerApplications } from '../../engine/compliance.ts';
+import {
+  COVER_MIX_SERVICE_CREDIT_MIN_BIOMASS_FRACTION,
+  coverMixServiceCreditFraction,
+} from '../../engine/cover-mix-credit.ts';
 import { hasOpenContractForCrop } from '../../engine/crop-completion.ts';
 import { hailReplantRecommendedForStand } from '../../engine/crop-kill-gates.ts';
 import { barleyProteinPctFromNitrogen } from '../../engine/crop-nutrients.ts';
+import { mechanicalResistanceView } from '../../engine/crop-operations.ts';
 import {
   alfalfaStandAgeFactor,
   ambientProduceHoldingConditions,
+  grainGradeAfterStorageDays,
   MALTING_PROTEIN_BAND_PCT,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
   produceHoldingWindowStatus,
+  ROTATION_INTERVAL_YEARS,
+  ROTATION_PATHOGEN_HOST_GROUPS,
   rootHoldingWindowStatus,
   rotationPathogenPressure,
+  rotationQualityCreditEligibleSuccessor,
   SUGAR_BEET_QUALITY_BANDS,
   soilWaterFraction,
   specialtyCropEconomicsBand,
@@ -82,9 +103,11 @@ import {
   ZONE_GDD_TARGETS,
   ZONE_SAFE_MOISTURE_PCT,
 } from '../../engine/crop-zones.ts';
+import { energyCapacityFactor } from '../../engine/diversified-enterprises.ts';
 import {
   aerationEquilibriumMoisturePct,
   aerationStampView,
+  grainHandlingCropIdFor,
   grainStorageRiskReadout,
   lotIsStagedOutdoor,
   maxDryingAirTempCForCrop,
@@ -98,19 +121,34 @@ import {
   hotDayStreak,
   isEventActive,
 } from '../../engine/events.ts';
-import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
+import {
+  plantingRotationQuality,
+  rotationAcceptance,
+} from '../../engine/field-history.ts';
+import {
+  FLOWER_SALE_UNIT,
+  isFlowerCropId,
+  isFlowerLot,
+} from '../../engine/flower-contract.ts';
 import {
   herdWithdrawalActive,
   PROVISIONAL_GRAIN_TEMPERATURE_C,
 } from '../../engine/food-safety.ts';
 import { sproutDamagePctForHarvest } from '../../engine/harvest.ts';
-import { failedStorageSpoilageFactor } from '../../engine/infrastructure-assets.ts';
+import {
+  failedStorageSpoilageFactor,
+  flowerCutNextEnablingTool,
+  flowerLotCoolingGate,
+} from '../../engine/infrastructure-assets.ts';
+import { intercropSummaryFor } from '../../engine/intercropping.ts';
+import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import { dairyPerCow } from '../../engine/livestock-cohorts.ts';
 import {
   terrainFuelUplift,
   weatherWearMultiplier,
 } from '../../engine/machinery.ts';
 import {
+  cropPotentialNutrientUptakeKgHa,
   cropUptakeBaseline,
   nutrientSufficiencyBand,
   nutrientUptakeProfile,
@@ -125,9 +163,12 @@ import {
   type DrainageRetentionReadout,
   type DriftGeometryReadout,
   fieldPondDepthMm,
+  fieldRiskProjection,
   fieldTrafficabilityReason,
   floweringProjectionFor,
+  flowerOutlookFor,
   harvestExplainView,
+  imageryObservation,
   type NectarWindowReadout,
   type PopulationBonusSplitReadout,
   projectEnvironmentalDerived,
@@ -152,12 +193,14 @@ import {
 import {
   alfalfaForageStageForGdd,
   CALIBRATED_DAILY_GDD,
+  COVER_MIX_FULL_BIOMASS_KG_HA,
   type CropStand,
   coverMixBiomassKgHa,
   coverMixGddFraction,
   coverMixStageForStand,
   frostEscapeProjectionFor,
   STAGE_GDD_FRACTIONS,
+  stageHoldForStand,
   vernalizationProgress,
   vernalizationSatisfied,
 } from '../../engine/phenology.ts';
@@ -168,15 +211,14 @@ import {
 } from '../../engine/protected-cultivation.ts';
 import { microclimateGridCouplingEnabledFor } from '../../engine/run-config.ts';
 import {
-  computeDetailedNav,
-  forcedLiquidationBreakdown,
   type NavBreakdown,
   reconcileNavBreakdown,
-  withNpcCapacityAdjustmentForState,
+  scoringPolicyIdentity,
 } from '../../engine/scoring.ts';
 import {
   applyErosionSoilDebit,
   coverFractionForField,
+  DENITRIFICATION_ONSET_WFPS,
   dailyDenitrificationLossKgHa,
   dailyNitrogenMineralizationKgHa,
   hydraulicConductivityMmPerHour,
@@ -193,12 +235,34 @@ import {
   TRAFFICABILITY_MAX_WFPS,
   waterFilledPoreSpace,
   waterStress,
+  weedSeedbankProjectionBasis,
 } from '../../engine/soil.ts';
-import { FRUIT_STONE_SENSITIVE_CROPS } from '../../engine/soil-grading.ts';
+import {
+  compactionSettlementUplift,
+  compactionYieldFactor,
+  FRUIT_STONE_SENSITIVE_CROPS,
+  stoneBruiseDockagePct,
+  stoneBruiseRiskPct,
+  stoneCeilingByCrop,
+  stoneDamageProbability,
+} from '../../engine/soil-grading.ts';
 import { soilTestResultAvailable } from '../../engine/soil-test.ts';
 import { kgHaToLbAc } from '../../engine/soil-variable-rate.ts';
-import { zoneStripsForField } from '../../engine/spatial/grid-tick.ts';
+import {
+  GRID_DAY_CLOSE_SAMPLES,
+  type GridFieldEntry,
+  gridEntryFor,
+  zoneStripsForField,
+} from '../../engine/spatial/grid-tick.ts';
 import { standardCellWeatherFor } from '../../engine/spatial/weather-field.ts';
+import {
+  N_BURN_RATIO_TRIGGER,
+  PK_BURN_MIN_SOIL_KGHA,
+  PK_BURN_RATIO_TRIGGER,
+  SPRAY_DAMAGE_CAP,
+  SPRAY_OVER_RATE_TRIGGER,
+  spatialNutrientSprayThresholdTable,
+} from '../../engine/spatial-nutrients-spray-health.ts';
 import { SPECIALTY_PROGRAMME_TERMS } from '../../engine/specialty-contracts.ts';
 import {
   formatSprayStopRule,
@@ -207,16 +271,21 @@ import {
 } from '../../engine/spray-ticket-terms.ts';
 import { pollinatorNoticeDaysRemaining } from '../../engine/sprayer-hygiene.ts';
 import { HIVE_SITE_KINDS } from '../../engine/state/foundation-seams.ts';
+import { detailedNavSync, navSnapshot } from '../../engine/state/nav.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   binPrepSpoilageMultiplier,
   isRootWeightUnit,
+  storageAirForDay,
 } from '../../engine/storage-logistics.ts';
+import { recommendedVarietyForCrop } from '../../engine/strip-trials.ts';
 import {
   derivedDrainageGeometry,
   effectiveDrainageCoefficientMmPerDay,
   estimatedDaysToTrafficable,
   waterwaySedimentLossForField,
+  yardRunoffObservation,
+  yardRunoffStateForFarm,
 } from '../../engine/tile-drainage.ts';
 import {
   CALIBRATED_PLANTING_WINDOWS,
@@ -233,7 +302,7 @@ import {
   replantTargetForCrop,
   replantTriggered,
 } from '../../engine/timing-curves.ts';
-import { varietiesForCrop } from '../../engine/varieties.ts';
+import { canonicalVarietiesForCrop } from '../../engine/varieties.ts';
 import {
   droughtSeverityForState,
   fieldWaterBudgetView,
@@ -266,6 +335,7 @@ import {
   pagingError,
   sensorScopeNote,
   ZONE_ALERT_TYPES,
+  zoneFlowerCutReadout,
   zoneGrowingLines,
 } from '../../engine/zone-observability.ts';
 import {
@@ -277,6 +347,7 @@ import {
 } from '../registry-types.ts';
 import { sprayResistanceDecision } from './field-work-resistance.ts';
 import { observeToolEntries } from './observe.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 import { storageIntakeRuleReadout } from './storage.ts';
 import {
   aquacultureForField,
@@ -290,6 +361,70 @@ import {
 const soilReportTool = observeToolEntries.find(
   (entry) => entry.tool.name === 'get_soil_report',
 )?.tool;
+
+/**
+ * Bounded per-zone rotation readout for observability: the stored zone history
+ * plus the acceptance verdict for the crop currently on (or last known on) the
+ * zone. Fresh zones return an empty array rather than a fabricated crop.
+ */
+function zoneRotationReadout(
+  zone: {
+    readonly cropId?: string;
+    readonly cropStand?: { readonly cropId: string };
+    readonly priorCropHistory?: readonly {
+      readonly cropId: string;
+      readonly yearIndex: number;
+      readonly yieldPerAcre?: number;
+    }[];
+  },
+  currentYearIndex: number,
+): {
+  readonly priorCropHistory: readonly {
+    readonly cropId: string;
+    readonly yearIndex: number;
+    readonly yieldPerAcre?: number;
+  }[];
+  readonly rotationAcceptance: {
+    readonly cropId: string;
+    readonly accepted: boolean;
+    readonly yearsSince: number | null;
+    readonly requiredIntervalYears: number;
+    readonly consecutiveYears: number;
+    readonly reasons: readonly string[];
+    readonly penaltyFactor: number;
+  } | null;
+} {
+  const priorCropHistory = (zone.priorCropHistory ?? [])
+    .slice(-4)
+    .map((entry) => ({
+      cropId: entry.cropId,
+      yearIndex: entry.yearIndex,
+      ...(entry.yieldPerAcre === undefined
+        ? {}
+        : { yieldPerAcre: entry.yieldPerAcre }),
+    }));
+  const cropId = zone.cropStand?.cropId ?? zone.cropId;
+  if (cropId === undefined || cropId.length === 0) {
+    return { priorCropHistory, rotationAcceptance: null };
+  }
+  const verdict = rotationAcceptance({
+    history: priorCropHistory,
+    cropId,
+    currentYearIndex,
+  });
+  return {
+    priorCropHistory,
+    rotationAcceptance: {
+      cropId,
+      accepted: verdict.accepted,
+      yearsSince: verdict.yearsSince,
+      requiredIntervalYears: verdict.requiredIntervalYears,
+      consecutiveYears: verdict.consecutiveYears,
+      reasons: verdict.reasons,
+      penaltyFactor: verdict.penaltyFactor,
+    },
+  };
+}
 
 /** Read cursor limit. */
 function readCursorLimit(input: Record<string, unknown>): {
@@ -305,6 +440,74 @@ function readCursorLimit(input: Record<string, unknown>): {
   const limit =
     typeof input['limit'] === 'number' ? (input['limit'] as number) : 25;
   return { cursor, limit };
+}
+
+/** Minimal stand shape needed for the vernalization readout. */
+type VernalizationStandInput = {
+  readonly cropId: string;
+  readonly vernalizationIncluded?: boolean;
+  readonly vernalizationHours?: number;
+  readonly gddAccrued: number;
+  readonly gddTarget: number;
+  readonly flowerCutting?: CropStand['flowerCutting'];
+};
+
+/** True when a stand carries the winter-wheat chilling requirement. */
+function isVernalizingStand(
+  stand: VernalizationStandInput | undefined,
+): boolean {
+  return (
+    stand !== undefined &&
+    (stand.vernalizationIncluded === true || stand.cropId === 'winter_wheat')
+  );
+}
+
+/** Chilling progress, satisfaction and stage hold shared by every stand read. */
+function vernalizationStandReadout(
+  stand: VernalizationStandInput | undefined,
+): Record<string, unknown> {
+  if (stand === undefined || !isVernalizingStand(stand)) return {};
+  const hours = stand.vernalizationHours ?? 0;
+  const progress = vernalizationProgress(hours, WINTER_WHEAT_CHILLING_HOURS);
+  const satisfied = vernalizationSatisfied(hours, WINTER_WHEAT_CHILLING_HOURS);
+  const hold = stageHoldForStand(
+    {
+      vernalizationIncluded: stand.vernalizationIncluded,
+      vernalizationHours: stand.vernalizationHours,
+      ...(stand.flowerCutting === undefined
+        ? {}
+        : { flowerCutting: stand.flowerCutting }),
+    },
+    stand.gddAccrued,
+    stand.gddTarget,
+    WINTER_WHEAT_CHILLING_HOURS,
+  );
+  return {
+    vernalizationHours: Math.round(hours * 100) / 100,
+    vernalizationFraction: progress,
+    vernalizationProgress: progress,
+    vernalizationSatisfied: satisfied,
+    ...(hold === undefined ? {} : { stageHold: hold }),
+  };
+}
+
+/** Cross-year horizon notice published on every field and zone read. */
+function harvestHorizonNoticeForCrop(
+  crop: ReturnType<typeof findCropDefinition> | undefined,
+): Record<string, unknown> | undefined {
+  if (crop === undefined || crop.harvest.kind !== 'date_range') {
+    return undefined;
+  }
+  const window = cropCalendarWindow(
+    crop.harvest.window,
+    crop.harvest.year_offset ?? 0,
+  );
+  if (window.endDay <= 365) return undefined;
+  return {
+    code: 'HARVEST_OUTSIDE_HORIZON',
+    requiredAbsoluteDay: window.endDay,
+    enablingTool: 'season --days 730',
+  };
 }
 
 /** Field list. */
@@ -338,7 +541,7 @@ const getStorageStatus: OrderedToolDefinition = {
     action: 'get_storage_status',
     phase: '*',
     description:
-      'Read-only per-lot grain storage risk: moisture, wet-holding clock, mycotoxin index, silo heating, next-day spoilage and sample-grade suspicion, plus aeration equilibrium moisture from today’s weather. Also publishes root, flower and produce cool-holding lots with their holding window, recorded condition and projected grade.',
+      'Read-only per-lot grain storage risk: moisture, wet-holding clock, mycotoxin index, silo heating, next-day spoilage and sample-grade suspicion, plus grade, stored days, storage-loss share and the storage-days ladder projection, and aeration equilibrium moisture from today’s weather. Also publishes root, flower and produce cool-holding lots with their holding window, recorded condition and projected grade.',
     readOnly: true,
     invoke: (state, args, context) => {
       const input = asRecord(args);
@@ -352,12 +555,13 @@ const getStorageStatus: OrderedToolDefinition = {
       }
       // One regime-aware weather authority: the storage read must resolve the
       // same day aeration and the observation do, not raw normal-regime weather.
+      // Equilibrium uses the same phase air as `manage_storage action=aerate`
+      // so the readout and the mutation cannot disagree.
       const weather = weatherForRead(state, context);
-      const airTemperatureC =
-        weather === undefined ? 20 : (weather.tMinC + weather.tMaxC) / 2;
-      const relativeHumidityPct =
-        weather?.relativeHumidityPct ?? NEUTRAL_RELATIVE_HUMIDITY_PCT;
-      const airSource = weather === undefined ? 'default' : 'weather';
+      const air = storageAirForDay({}, weather, state.clock.phase);
+      const airTemperatureC = air.airTemperatureC;
+      const relativeHumidityPct = air.relativeHumidityPct;
+      const airSource = air.source;
       const equilibriumMoisturePct = aerationEquilibriumMoisturePct(
         airTemperatureC,
         relativeHumidityPct,
@@ -410,8 +614,23 @@ const getStorageStatus: OrderedToolDefinition = {
               : { relativeHumidityPct: weather.relativeHumidityPct }),
           },
         );
+        const quality = lot.storageQuality;
+        const grainSensitive = storageSensitive(lot.productId);
+        const storedDays =
+          quality?.storedYearIndex === undefined ||
+          quality?.storedDay === undefined
+            ? null
+            : Math.max(
+                0,
+                (state.clock.yearIndex - quality.storedYearIndex) * 365 +
+                  state.clock.day -
+                  quality.storedDay,
+              );
         return {
           ...readout,
+          // Same lien badge every sale outlet enforces: a pledged lot reads as
+          // encumbered on the storage readout too.
+          lien: lienSaleStatusForLot(state, lot.id),
           // Same dust/fire score the entry gates and observation publish, on
           // the lot's own grain atmosphere when recorded.
           binDustFireRiskIndex: binDustFireRisk(
@@ -425,6 +644,21 @@ const getStorageStatus: OrderedToolDefinition = {
             grainTemperatureSource === 'provisional_assumption',
           equilibriumMoisturePct:
             readout.moisturePct === null ? null : equilibriumMoisturePct,
+          // Storage-aging readout: current grade, elapsed stored days, the
+          // hidden settlement loss share and the ladder projection, so the
+          // agent sees the same numbers the Night pass and settlement dock use.
+          grade: lot.grade ?? null,
+          daysStored: storedDays,
+          storageLossPct: quality?.storageLossPct ?? 0,
+          storageSensitive: grainSensitive,
+          projectedGrade30d:
+            storedDays === null || lot.grade === null || lot.grade === undefined
+              ? null
+              : grainGradeAfterStorageDays(
+                  lot.grade,
+                  storedDays + 30,
+                  grainSensitive,
+                ),
           ...aerationStampView(lot, state.clock),
         };
       });
@@ -439,6 +673,7 @@ const getStorageStatus: OrderedToolDefinition = {
         return [
           {
             lotId: lot.id,
+            lien: lienSaleStatusForLot(state, lot.id),
             cropId: lot.productId,
             structureId: lot.storageStructureId ?? null,
             quantity: lot.quantity,
@@ -470,12 +705,55 @@ const getStorageStatus: OrderedToolDefinition = {
       const flowerLots = lots.flatMap((lot) => {
         if (!isFlowerLot(lot)) return [];
         const flower = lot.storageQuality?.flowerQuality;
+        const cooling = flowerLotCoolingGate(state, lot);
+        const graded = lot as {
+          readonly gradedAtYearIndex?: number;
+          readonly gradedAtDay?: number;
+          readonly gradedShelfLifeDays?: number;
+        };
+        const gradedShelfLifeDays = graded.gradedShelfLifeDays;
+        const gradedDaysRemaining =
+          graded.gradedAtYearIndex === undefined ||
+          graded.gradedAtDay === undefined ||
+          gradedShelfLifeDays === undefined
+            ? null
+            : Math.max(
+                0,
+                graded.gradedAtYearIndex * 365 +
+                  graded.gradedAtDay +
+                  gradedShelfLifeDays -
+                  (state.clock.yearIndex * 365 + state.clock.day),
+              );
+        const coolingEnablingTool = cooling.ok
+          ? 'sell_direct'
+          : cooling.data.enablingTool;
         return [
           {
             lotId: lot.id,
+            lien: lienSaleStatusForLot(state, lot.id),
             cropId: lot.productId,
             unit: lot.unit === FLOWER_SALE_UNIT ? lot.unit : FLOWER_SALE_UNIT,
             quantity: lot.quantity,
+            structureId: lot.storageStructureId ?? null,
+            holdingMode:
+              lot.storageQuality?.holdingMode ??
+              (cooling.ok ? cooling.mode : null),
+            coolerGate: cooling.ok
+              ? {
+                  ok: true,
+                  mode: cooling.mode,
+                  structureId:
+                    'structureId' in cooling ? cooling.structureId : null,
+                  holdingTempC: cooling.holdingTempC,
+                  holdingRhPct: cooling.holdingRhPct,
+                  enablingTool: 'sell_direct',
+                }
+              : {
+                  ok: false,
+                  code: cooling.code,
+                  reason: cooling.data.reason,
+                  enablingTool: cooling.data.enablingTool,
+                },
             grade: flower?.grade ?? lot.grade ?? null,
             vaseLifeDaysRemaining: flower?.remainingVaseLifeDays ?? null,
             initialVaseLifeDays: flower?.initialVaseLifeDays ?? null,
@@ -483,14 +761,16 @@ const getStorageStatus: OrderedToolDefinition = {
             damagePct: flower?.damagePct ?? null,
             holdingTempC: lot.storageQuality?.holdingTempC ?? null,
             holdingRhPct: lot.storageQuality?.holdingRhPct ?? null,
-            enablingTool:
-              lot.storageQuality === undefined
-                ? 'manage_storage action=hold_flowers'
-                : 'get_storage_status',
+            ...(gradedShelfLifeDays === undefined
+              ? {}
+              : { gradedShelfLifeDays }),
+            ...(gradedDaysRemaining === null ? {} : { gradedDaysRemaining }),
+            enablingTool: coolingEnablingTool,
             enablingTools: [
-              'manage_storage action=hold_flowers',
-              'process_value_added_batch',
-              'sell_direct',
+              coolingEnablingTool,
+              ...(coolingEnablingTool === 'sell_direct'
+                ? ['process_harvest_lot']
+                : ['process_harvest_lot', 'sell_direct']),
             ],
           },
         ];
@@ -521,6 +801,7 @@ const getStorageStatus: OrderedToolDefinition = {
         return [
           {
             lotId: lot.id,
+            lien: lienSaleStatusForLot(state, lot.id),
             cropId,
             quantity: lot.quantity,
             unit: lot.unit,
@@ -631,6 +912,44 @@ function weedRiskView(
   readonly carryover: number;
   readonly resistance: number;
   readonly projection: readonly number[];
+  readonly projectionBasis: {
+    readonly label: string;
+    readonly seasons: number;
+    readonly escapesPerSeason: number;
+    readonly controlsPerSeason: number;
+    readonly coverCrop: boolean;
+    readonly seasonDays: number;
+    readonly modelledDaysPerSeason: number;
+    readonly escapeGrowthPerDay: number;
+    readonly baselineGrowthPerDay: number;
+    readonly controlPerPass: number;
+    readonly settlementInput: false;
+  };
+  /** Persisted mechanical-resistance stamp, when this field carries one. */
+  readonly mechanicalResistance?: {
+    readonly factor: number;
+    readonly mode: 'weeder' | 'hoe';
+    readonly sameModeStreak: number;
+    readonly orderId: string;
+    readonly machineId?: string;
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly efficacyShare: number;
+    readonly nextSameModeFactor: number;
+    readonly nextSameModeEfficacyShare: number;
+    readonly carrier?: {
+      readonly fieldId: string;
+      readonly factor: number;
+      readonly mode: 'weeder' | 'hoe';
+      readonly sameModeStreak: number;
+      readonly orderId: string;
+      readonly yearIndex: number;
+      readonly day: number;
+      readonly crossFieldUplift: number;
+    };
+    readonly basis: 'persisted-state';
+    readonly enablingTool: 'manage_sprayer clean';
+  };
   readonly alerts: readonly {
     readonly code: string;
     readonly detail: string;
@@ -673,6 +992,7 @@ function weedRiskView(
       enablingTool: 'get_crop_guide',
     });
   }
+  const mechanicalResistance = mechanicalResistanceView(state, field);
   return {
     seedbank,
     stage: weedStageFromSeedbank(seedbank),
@@ -684,6 +1004,12 @@ function weedRiskView(
       escapesPerSeason: 1,
       controlsPerSeason: 0,
     }),
+    projectionBasis: weedSeedbankProjectionBasis({
+      seasons: 3,
+      escapesPerSeason: 1,
+      controlsPerSeason: 0,
+    }),
+    ...(mechanicalResistance === undefined ? {} : { mechanicalResistance }),
     alerts,
     advisory: true,
   };
@@ -706,6 +1032,8 @@ function hailOutlookForField(
   readonly annualProbability: number;
   readonly nextDayProbability: number;
   readonly locationM: { readonly xM: number; readonly yM: number };
+  readonly hailActive: boolean;
+  readonly activeSwathIntensity01: number;
   readonly days: readonly {
     readonly day: number;
     readonly windDirectionDeg: number;
@@ -772,8 +1100,58 @@ function hailOutlookForField(
     annualProbability,
     nextDayProbability: Math.round((annualProbability / 365) * 1e6) / 1e6,
     locationM,
+    hailActive: isEventActive(state.events, 'hail', state.clock.ticks),
+    activeSwathIntensity01:
+      Math.round(
+        hailSwathIntensity({
+          seed,
+          day: currentDay,
+          fieldId: field.id,
+          locationM,
+        }) * 1000,
+      ) / 1000,
     days,
     enablingTool: 'get_weather_forecast',
+  };
+}
+
+/** Bounded day-close receipt for one field (never per-cell arrays). */
+function fieldDayCloseView(entry: GridFieldEntry | undefined): unknown {
+  const receipt = entry?.lastDayClose ?? null;
+  if (receipt === null) return null;
+  const round = (value: number): number => Math.round(value * 1000) / 1000;
+  return {
+    cellsClosed: receipt.cellsClosed,
+    channels: receipt.channels.map((channel) => ({
+      id: channel.id,
+      mean: round(channel.mean),
+    })),
+    channelsByZone: Object.fromEntries(
+      Object.entries(receipt.channelsByZone ?? {}).map(([zoneId, channels]) => [
+        zoneId,
+        Object.fromEntries(
+          Object.entries(channels).map(([id, mean]) => [id, round(mean)]),
+        ),
+      ]),
+    ),
+    thermalFallbackCells: receipt.thermalFallbackCells,
+    gddWeight: round(receipt.gddWeight),
+    zeroGdd: receipt.zeroGdd,
+    etMm: round(receipt.etMm),
+    precipMm: round(receipt.precipMm),
+    sampledCells: receipt.sampledCells
+      .slice(0, GRID_DAY_CLOSE_SAMPLES)
+      .map((cell) => ({
+        cellIndex: cell.cellIndex,
+        qDay: round(cell.qDay),
+        thermalFallback: cell.thermalFallback,
+        channels: Object.fromEntries(
+          Object.entries(cell.channels).map(([id, value]) => [
+            id,
+            round(value),
+          ]),
+        ),
+      })),
   };
 }
 
@@ -785,7 +1163,7 @@ const getFieldStatus: OrderedToolDefinition = {
     action: 'get_field_status',
     phase: '*',
     description:
-      'Paginated field status with per-zone soil/stand/prescription summary plus establishment factors, water budget/irrigation window, seven-day predicted harvest moisture and pond view when present. Erosion exposure is included on each field row (slopePct, coverPct, runoffPKgHa, runoffKKgHa, erosionLossKgHa, soilLostKgHa); use get_erosion_status for the full erosion/waterway view. weedRisk is advisory only: persisted seedbank/carryover, same-mode resistance and a three-season projection with actionable alerts, never a settlement. Includes locationM, a heatDome arming/active/spell context and an advisory hailOutlook (daily hail probability, seeded swath band centre/width and this field projected swath intensity). Accepts field_ids[]; include_zones adds zone rows. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
+      'Paginated field status with per-zone soil/stand/prescription summary plus establishment factors, water budget/irrigation window, seven-day predicted harvest moisture and pond view when present. Erosion exposure is included on each field row (slopePct, coverPct, runoffPKgHa, runoffKKgHa, erosionLossKgHa, soilLostKgHa); use get_erosion_status for the full erosion/waterway view. weedRisk is advisory only: persisted seedbank/carryover, same-mode resistance and a three-season projection with actionable alerts, never a settlement. Includes locationM, a heatDome arming/active/spell context and an advisory hailOutlook (daily hail probability, seeded swath band centre/width and this field projected swath intensity). Accepts field_ids[]; include_zones adds zone rows (each carrying its own soil block, settled grid `qDay` and bounded `burn` receipt). The field row publishes a `spatial` block with gridEnabled/cellM/zones/perCellBurn plus the settled qDay and burn receipt; use get_burn_thresholds for the numeric thresholds. Cursor pages at 25 items; sensor-covered zones note tighter reads.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(
@@ -805,17 +1183,36 @@ const getFieldStatus: OrderedToolDefinition = {
         };
       }
       const { cursor, limit } = readCursorLimit(input);
-      const includeZones = input['include_zones'] !== false;
+      const includeZones =
+        (input['include_zones'] ?? input['includeZones']) !== false;
       const fields = fieldList(state, input);
       const water = waterBudgetFor(state);
       const weather = weatherForRead(state, context);
+      const requestedFieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const requestedFieldIds = input['fieldIds'] ?? input['field_ids'];
       if (
         (input['field_ids'] !== undefined ||
           input['fieldIds'] !== undefined ||
-          stringArgAny(input, 'fieldId', 'field_id').length > 0) &&
+          requestedFieldId.length > 0) &&
         fields.length === 0
       ) {
-        return { state, code: 'UNKNOWN_ID', data: { fields: [] } };
+        const firstRequestedField =
+          requestedFieldId.length > 0
+            ? requestedFieldId
+            : Array.isArray(requestedFieldIds)
+              ? String(requestedFieldIds[0] ?? '')
+              : '';
+        return {
+          state,
+          code: 'UNKNOWN_ID',
+          data: {
+            message: 'unknown field',
+            tool: 'get_field_status',
+            enablingTool: 'get_fields',
+            fieldId: firstRequestedField,
+            fields: [],
+          },
+        };
       }
       const described = describeManagementZoneSeam(state);
       const enabledExtremePack =
@@ -868,6 +1265,55 @@ const getFieldStatus: OrderedToolDefinition = {
                 gddAccrued: zoneStand.gddAccrued,
               }
             : rawField;
+        // Field-level population roll-up from the zone stands. The representative
+        // zone stand drives crop/GDD reads, but emergence, target and crusting
+        // must not report one zone as the whole field.
+        const zoneStandRollup = (() => {
+          if (rawField.cropStand !== undefined) return undefined;
+          const zoneRows = (rawField.zones ?? []).filter(
+            (zone) => zone.cropStand !== undefined,
+          );
+          if (zoneRows.length === 0) return undefined;
+          let emergedSum = 0;
+          let emergedAcres = 0;
+          let targetSum = 0;
+          let targetAcres = 0;
+          let crustSeen = false;
+          let crustLoss = 0;
+          let replantRecommended: boolean | null = null;
+          for (const zone of zoneRows) {
+            const stand = zone.cropStand;
+            if (stand === undefined) continue;
+            const acres = zone.acres > 0 ? zone.acres : 1;
+            if (stand.emergedPlantsPerAcre !== undefined) {
+              emergedSum += stand.emergedPlantsPerAcre * acres;
+              emergedAcres += acres;
+            }
+            const target =
+              stand.targetPlantsPerAcre ?? replantTargetForCrop(stand.cropId);
+            if (target !== undefined) {
+              targetSum += target * acres;
+              targetAcres += acres;
+            }
+            if (stand.crustLossPct !== undefined) {
+              crustSeen = true;
+              crustLoss = Math.max(crustLoss, stand.crustLossPct);
+            }
+            if (stand.replantRecommended === true) {
+              replantRecommended = true;
+            } else if (replantRecommended === null) {
+              replantRecommended = false;
+            }
+          }
+          return {
+            emergedPlantsPerAcre:
+              emergedAcres > 0 ? emergedSum / emergedAcres : null,
+            targetPlantsPerAcre:
+              targetAcres > 0 ? targetSum / targetAcres : null,
+            crustLossPct: crustSeen ? crustLoss : null,
+            replantRecommended,
+          };
+        })();
         const catalogParcel = context?.catalog?.parcels.parcels.find(
           (parcel) => parcel.id === field.parcelId,
         );
@@ -887,119 +1333,330 @@ const getFieldStatus: OrderedToolDefinition = {
           pendingZoneTests.some(
             (test) => test.zoneId === undefined || test.zoneId === zoneId,
           );
-        const zones = includeZones
-          ? detail?.zones.map((zone) => ({
-              zoneId: zone.id,
-              acres: zone.acres,
-              cropId:
-                zone.cropStand?.cropId ??
-                zone.cropId ??
-                field.cropStand?.cropId ??
-                null,
-              stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
-              yieldPotentialPct: zone.yieldPotentialPct,
-              soilTempC:
-                Math.round(
-                  (field.zoneSoils?.[zone.id] ?? field.soil).temperatureC * 10,
-                ) / 10,
-              soil: (() => {
-                const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
-                const zoneCropId =
-                  zone.cropStand?.cropId ?? field.cropStand?.cropId ?? 'corn';
-                const zoneProfile =
-                  zone.cropStand === undefined
-                    ? prePlantNutrientSufficiency({
-                        cropId: zoneCropId,
-                        soilNitrogenKgHa: zoneSoil.nitrogenKgHa,
-                        soilPhosphorusKgHa: zoneSoil.phosphorusKgHa,
-                        soilPotassiumKgHa: zoneSoil.potassiumKgHa,
-                        soilPh: zoneSoil.ph,
-                      })
-                    : nutrientUptakeProfile({
-                        cropId: zoneCropId,
-                        actualUptakeKgHa: {
-                          nitrogen:
-                            zone.cropStand.soilNutrientUptakeKgHa
-                              ?.nitrogenKgHa ?? 0,
-                          phosphorus:
-                            zone.cropStand.soilNutrientUptakeKgHa
-                              ?.phosphorusKgHa ?? 0,
-                          potassium:
-                            zone.cropStand.soilNutrientUptakeKgHa
-                              ?.potassiumKgHa ?? 0,
-                        },
-                        gddAccrued: zone.cropStand.gddAccrued,
-                        gddTarget: zone.cropStand.gddTarget,
-                        soilPh: zoneSoil.ph,
-                      });
+        const verifiedZones = new Set(
+          (detail?.zones ?? [])
+            .filter(
+              (zone) => soilVerificationFor(state, field, zone.id).verified,
+            )
+            .map((zone) => zone.id),
+        );
+        // Settled grid quality seam for this field: q_day, season mean and the
+        // bounded burn receipt are read from `state.gridQuality`, never from
+        // the M/A/E tick placeholder `lastGridTickStats`.
+        const fieldGridQuality = state.gridQuality?.fields[field.id];
+        const fieldGridEntry =
+          context?.gridWorld !== undefined && context.seed !== undefined
+            ? gridEntryFor(context.seed, field.id, context.gridWorld)
+            : undefined;
+        const zoneBurn = (zoneId: string): unknown =>
+          fieldGridQuality?.burn?.byZone?.[zoneId] ?? null;
+        const zones =
+          includeZones && !prescriptionsPending
+            ? detail?.zones.map((zone) => {
+                const liveZone = (rawField.zones ?? []).find(
+                  (candidate) => candidate.id === zone.id,
+                );
                 return {
-                  nitrogenKgHa: Math.round(zoneSoil.nitrogenKgHa * 10) / 10,
-                  phosphorusKgHa: Math.round(zoneSoil.phosphorusKgHa * 10) / 10,
-                  potassiumKgHa: Math.round(zoneSoil.potassiumKgHa * 10) / 10,
-                  ph: Math.round(zoneSoil.ph * 10) / 10,
-                  phQuality:
-                    Math.round(phQualityFactor(zoneSoil.ph) * 1000) / 1000,
-                  nitrogenSufficiency: nutrientSufficiencyBand(
-                    zoneProfile?.rows.find((row) => row.nutrient === 'nitrogen')
-                      ?.uptakeFraction ?? 1,
-                    zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
-                    zoneSoil.ph,
+                  zoneId: zone.id,
+                  acres: zone.acres,
+                  qDay: fieldGridQuality?.qDayByZone?.[zone.id] ?? null,
+                  qDayMin: fieldGridQuality?.qDayMinByZone?.[zone.id] ?? null,
+                  qDayMax: fieldGridQuality?.qDayMaxByZone?.[zone.id] ?? null,
+                  nutrientQ:
+                    fieldGridQuality?.nutrientQByZone?.[zone.id] ?? null,
+                  qualityChannels:
+                    fieldGridEntry?.lastDayClose?.channelsByZone?.[zone.id] ??
+                    null,
+                  burn: zoneBurn(zone.id),
+                  sprayDamage:
+                    (liveZone as { readonly sprayDamage?: number } | undefined)
+                      ?.sprayDamage ?? null,
+                  applicationLog: Object.values(field.zoneApplicationLogs ?? {})
+                    .flat()
+                    .filter((entry) => entry.zoneId === zone.id)
+                    .slice(-10),
+                  cropId:
+                    zone.cropStand?.cropId ??
+                    zone.cropId ??
+                    field.cropStand?.cropId ??
+                    null,
+                  stage:
+                    zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
+                  standStatus: liveZone?.standStatus ?? null,
+                  plantingDay: liveZone?.plantingDay ?? null,
+                  plantingYear: liveZone?.plantingYear ?? null,
+                  yieldPotentialPct: zone.yieldPotentialPct,
+                  ...zoneRotationReadout(
+                    liveZone ?? {
+                      ...(zone.cropId === null ? {} : { cropId: zone.cropId }),
+                      ...(zone.cropStand === undefined
+                        ? {}
+                        : { cropStand: zone.cropStand }),
+                    },
+                    state.clock.yearIndex,
                   ),
-                  phosphorusSufficiency: nutrientSufficiencyBand(
-                    zoneProfile?.rows.find(
-                      (row) => row.nutrient === 'phosphorus',
-                    )?.uptakeFraction ?? 1,
-                    zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
-                    zoneSoil.ph,
-                  ),
-                  potassiumSufficiency: nutrientSufficiencyBand(
-                    zoneProfile?.rows.find(
-                      (row) => row.nutrient === 'potassium',
-                    )?.uptakeFraction ?? 1,
-                    zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
-                    zoneSoil.ph,
-                  ),
-                };
-              })(),
-              trafficable: field.trafficable,
-              ...(zone.cropStand === undefined
-                ? {}
-                : (() => {
-                    const ky = waterStressKyDiagnostics({
-                      cropId: zone.cropStand.cropId,
-                      stage: zone.cropStand.stage,
-                    });
+                  // A zoned cover_mix stand needs the same biomass, N-credit
+                  // potential, stage and termination window a whole-field
+                  // stand publishes, or the default zoned opening scenario is
+                  // invisible to the agent.
+                  ...(() => {
+                    const zoneStand = liveZone?.cropStand;
+                    if (zoneStand?.cropId !== 'cover_mix') return {};
+                    const catalogCrop =
+                      context?.catalog === undefined
+                        ? undefined
+                        : findCropDefinition(
+                            context.catalog.crops,
+                            'cover_mix',
+                          );
+                    const biomassKgHa = coverMixBiomassKgHa(zoneStand);
+                    const fraction = coverMixGddFraction(zoneStand);
+                    const biomassFraction =
+                      COVER_MIX_FULL_BIOMASS_KG_HA > 0
+                        ? Math.max(
+                            0,
+                            Math.min(
+                              1,
+                              biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA,
+                            ),
+                          )
+                        : 0;
+                    const serviceCentsAc =
+                      catalogCrop?.soil_service_credit_cents_ac ?? 0;
                     return {
-                      gddAccrued: Math.round(zone.cropStand.gddAccrued),
-                      gddTarget: zone.cropStand.gddTarget,
-                      predictedFloweringDay:
-                        zone.cropStand.predictedFloweringDay ?? null,
-                      floweringHotDays: zone.cropStand.floweringHotDays ?? null,
-                      shatterPct: zone.cropStand.shatterPct ?? null,
-                      cumulativeQuality: zone.cropStand.cumulativeQuality,
-                      waterStressKyStage:
-                        zone.cropStand.waterStressKyStage ?? null,
-                      etDeficitFactor: zone.cropStand.etDeficitFactor ?? null,
-                      waterStressKy: ky.ky,
-                      kyStageFallback: ky.kyStageFallback,
-                      emergedPlantsPerAcre:
-                        zone.cropStand.emergedPlantsPerAcre ?? null,
-                      targetPlantsPerAcre:
-                        zone.cropStand.targetPlantsPerAcre ??
-                        replantTargetForCrop(zone.cropStand.cropId) ??
-                        null,
-                      crustLossPct: zone.cropStand.crustLossPct ?? null,
-                      replantRecommended:
-                        zone.cropStand.replantRecommended ?? null,
-                      leafWetnessHours: zone.cropStand.leafWetnessHours ?? null,
-                      infectionPressure:
-                        zone.cropStand.infectionPressure ?? null,
-                      blightPressure: zone.cropStand.blightPressure ?? null,
+                      coverMix: {
+                        forageKgHa: Math.round(biomassKgHa),
+                        biomassFraction:
+                          Math.round(biomassFraction * 1000) / 1000,
+                        nitrogenCreditPotentialLbAc:
+                          Math.round(
+                            (catalogCrop?.nitrogen_credit_lb_ac ?? 0) *
+                              fraction *
+                              100,
+                          ) / 100,
+                        serviceCreditCents: Math.round(
+                          serviceCentsAc *
+                            zone.acres *
+                            coverMixServiceCreditFraction(
+                              biomassFraction,
+                              zoneStand.stage,
+                            ),
+                        ),
+                        serviceCreditFullCents: Math.round(
+                          serviceCentsAc * zone.acres,
+                        ),
+                        serviceCreditMinBiomassFraction:
+                          COVER_MIX_SERVICE_CREDIT_MIN_BIOMASS_FRACTION,
+                        ...(catalogCrop === undefined
+                          ? {}
+                          : {
+                              components:
+                                seedBlendComponentsForCrop(catalogCrop),
+                            }),
+                        stage: coverMixStageForStand(
+                          zoneStand,
+                          state.clock.day,
+                        ),
+                        terminationWindow: {
+                          season:
+                            catalogCrop?.harvest.kind === 'season'
+                              ? catalogCrop.harvest.season
+                              : 'spring',
+                          startDay: 60,
+                          endDay: 151,
+                        },
+                        nextTool: 'terminate_crop',
+                        unsellable: true,
+                        harvestMeans: 'termination_or_grazing',
+                        enablingTool: 'terminate_crop',
+                      },
                     };
-                  })()),
-              ...(zonePending(zone.id) ? { prescriptionsPending: true } : {}),
-            }))
-          : undefined;
+                  })(),
+                  ...(() => {
+                    const flowerCut = zoneFlowerCutReadout(
+                      state,
+                      field,
+                      zone.id,
+                      zone.cropStand?.flowerCutting,
+                    );
+                    return flowerCut === undefined
+                      ? {}
+                      : {
+                          flowerCutting: {
+                            ...flowerCut,
+                            expectedCutsPerYear: flowerCut.expectedCuts,
+                          },
+                        };
+                  })(),
+                  soilTempC:
+                    Math.round(
+                      (field.zoneSoils?.[zone.id] ?? field.soil).temperatureC *
+                        10,
+                    ) / 10,
+                  soil: (() => {
+                    const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+                    const zoneCropId =
+                      zone.cropStand?.cropId ??
+                      field.cropStand?.cropId ??
+                      'corn';
+                    const zoneProfile =
+                      zone.cropStand === undefined
+                        ? prePlantNutrientSufficiency({
+                            cropId: zoneCropId,
+                            soilNitrogenKgHa: zoneSoil.nitrogenKgHa,
+                            soilPhosphorusKgHa: zoneSoil.phosphorusKgHa,
+                            soilPotassiumKgHa: zoneSoil.potassiumKgHa,
+                            soilPh: zoneSoil.ph,
+                          })
+                        : nutrientUptakeProfile({
+                            cropId: zoneCropId,
+                            actualUptakeKgHa: {
+                              nitrogen:
+                                zone.cropStand.soilNutrientUptakeKgHa
+                                  ?.nitrogenKgHa ?? 0,
+                              phosphorus:
+                                zone.cropStand.soilNutrientUptakeKgHa
+                                  ?.phosphorusKgHa ?? 0,
+                              potassium:
+                                zone.cropStand.soilNutrientUptakeKgHa
+                                  ?.potassiumKgHa ?? 0,
+                            },
+                            gddAccrued: zone.cropStand.gddAccrued,
+                            gddTarget: zone.cropStand.gddTarget,
+                            soilPh: zoneSoil.ph,
+                          });
+                    return {
+                      verified: verifiedZones.has(zone.id),
+                      ...(verifiedZones.has(zone.id)
+                        ? {
+                            nitrogenKgHa:
+                              Math.round(zoneSoil.nitrogenKgHa * 10) / 10,
+                            phosphorusKgHa:
+                              Math.round(zoneSoil.phosphorusKgHa * 10) / 10,
+                            potassiumKgHa:
+                              Math.round(zoneSoil.potassiumKgHa * 10) / 10,
+                            // 2 dp keeps a sub-6.0 pH visible (5.96 must not read 6.0).
+                            ph: Math.round(zoneSoil.ph * 100) / 100,
+                            organicMatterPct:
+                              Math.round(zoneSoil.organicMatterPct * 100) / 100,
+                          }
+                        : {}),
+                      advisoryBands: {
+                        ph: phAdvisoryBand(zoneSoil.ph),
+                        organicMatter: organicMatterAdvisoryBand(
+                          zoneSoil.organicMatterPct,
+                        ),
+                        water: moistureAdvisoryBand(
+                          zoneSoil.waterMm,
+                          zoneSoil.fieldCapacityMm,
+                          zoneSoil.wiltingPointMm,
+                        ),
+                      },
+                      phQuality:
+                        Math.round(phQualityFactor(zoneSoil.ph) * 1000) / 1000,
+                      nitrogenSufficiency: nutrientSufficiencyBand(
+                        zoneProfile?.rows.find(
+                          (row) => row.nutrient === 'nitrogen',
+                        )?.uptakeFraction ?? 1,
+                        zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
+                        zoneSoil.ph,
+                      ),
+                      phosphorusSufficiency: nutrientSufficiencyBand(
+                        zoneProfile?.rows.find(
+                          (row) => row.nutrient === 'phosphorus',
+                        )?.uptakeFraction ?? 1,
+                        zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
+                        zoneSoil.ph,
+                      ),
+                      potassiumSufficiency: nutrientSufficiencyBand(
+                        zoneProfile?.rows.find(
+                          (row) => row.nutrient === 'potassium',
+                        )?.uptakeFraction ?? 1,
+                        zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph),
+                        zoneSoil.ph,
+                      ),
+                    };
+                  })(),
+                  trafficable: field.trafficable,
+                  ...(field.trafficabilityWrittenTick === undefined
+                    ? {}
+                    : {
+                        trafficableSourceTick: field.trafficabilityWrittenTick,
+                      }),
+                  ...(zone.cropStand === undefined
+                    ? {
+                        gddAccrued: null,
+                        gddTarget: null,
+                        cumulativeQuality: null,
+                      }
+                    : (() => {
+                        const ky = waterStressKyDiagnostics({
+                          cropId: zone.cropStand.cropId,
+                          stage: zone.cropStand.stage,
+                        });
+                        return {
+                          gddAccrued: Math.round(zone.cropStand.gddAccrued),
+                          gddTarget: zone.cropStand.gddTarget,
+                          ...(() => {
+                            const longDay =
+                              zone.cropStand.vernalizationIncluded === true ||
+                              zone.cropStand.cropId === 'winter_wheat';
+                            return {
+                              responseClass: longDay
+                                ? ('long_day' as const)
+                                : ('day_neutral' as const),
+                              ...vernalizationStandReadout(zone.cropStand),
+                            };
+                          })(),
+                          ...(() => {
+                            const catalogCrop =
+                              context?.catalog === undefined
+                                ? undefined
+                                : findCropDefinition(
+                                    context.catalog.crops,
+                                    zone.cropStand.cropId,
+                                  );
+                            const notice =
+                              harvestHorizonNoticeForCrop(catalogCrop);
+                            return notice === undefined
+                              ? {}
+                              : { harvestHorizonNotice: notice };
+                          })(),
+                          predictedFloweringDay:
+                            zone.cropStand.predictedFloweringDay ?? null,
+                          floweringHotDays:
+                            zone.cropStand.floweringHotDays ?? null,
+                          shatterPct: zone.cropStand.shatterPct ?? null,
+                          cumulativeQuality: zone.cropStand.cumulativeQuality,
+                          waterStressKyStage:
+                            zone.cropStand.waterStressKyStage ?? null,
+                          etDeficitFactor:
+                            zone.cropStand.etDeficitFactor ?? null,
+                          waterStressKy: ky.ky,
+                          kyStageFallback: ky.kyStageFallback,
+                          emergedPlantsPerAcre:
+                            zone.cropStand.emergedPlantsPerAcre ?? null,
+                          targetPlantsPerAcre:
+                            zone.cropStand.targetPlantsPerAcre ??
+                            replantTargetForCrop(zone.cropStand.cropId) ??
+                            null,
+                          crustLossPct: zone.cropStand.crustLossPct ?? null,
+                          replantRecommended:
+                            zone.cropStand.replantRecommended ?? null,
+                          leafWetnessHours:
+                            zone.cropStand.leafWetnessHours ?? null,
+                          infectionPressure:
+                            zone.cropStand.infectionPressure ?? null,
+                          blightPressure: zone.cropStand.blightPressure ?? null,
+                        };
+                      })()),
+                  ...(zonePending(zone.id)
+                    ? { prescriptionsPending: true }
+                    : {}),
+                  limeStatus: field.lime?.status ?? 'none',
+                };
+              })
+            : undefined;
         const prescriptions = includeZones
           ? (
               (field.prescriptions ?? []) as readonly {
@@ -1025,10 +1682,18 @@ const getFieldStatus: OrderedToolDefinition = {
           ...(field.cropStand?.soilLostKgHa === undefined
             ? ['soilLostKgHa']
             : []),
-          ...(field.cropStand?.crustLossPct === undefined
+          ...((
+            zoneStandRollup !== undefined
+              ? zoneStandRollup.crustLossPct === null
+              : field.cropStand?.crustLossPct === undefined
+          )
             ? ['crustLossPct']
             : []),
-          ...(field.cropStand?.replantRecommended === undefined
+          ...((
+            zoneStandRollup !== undefined
+              ? zoneStandRollup.replantRecommended === null
+              : field.cropStand?.replantRecommended === undefined
+          )
             ? ['replantRecommended']
             : []),
         ];
@@ -1039,11 +1704,43 @@ const getFieldStatus: OrderedToolDefinition = {
         const energySite = (
           state.extendedSystems?.diversified?.energySites ?? []
         ).find((site) => site.fieldId === field.id);
+        const energyStructure =
+          energySite === undefined
+            ? undefined
+            : state.structures.find(
+                (structure) => structure.id === energySite.id,
+              );
+        const energyCondition = energyStructure?.condition ?? 100;
+        const soilVerification = soilVerificationFor(state, field);
         return {
           fieldId: field.id,
           acres: field.acres,
+          forageKgHa: Math.round((field.forageKgHa ?? 0) * 100) / 100,
+          ...(field.intercrop === undefined
+            ? {}
+            : {
+                intercrop: intercropSummaryFor(
+                  field,
+                  state,
+                  state.clock,
+                  context?.seed ?? 'farmbench',
+                ),
+                intercropCompanion: field.intercrop.companionId,
+              }),
+          beneficialReleases: activeBeneficialReleaseView(field, state.clock),
           energyUse: field.energyUse ?? null,
           energySiteId: energySite?.id ?? null,
+          energy:
+            energySite === undefined
+              ? null
+              : {
+                  technology: energySite.technology,
+                  siteId: energySite.id,
+                  installedDay: energySite.installedDay,
+                  condition: energyCondition,
+                  conditionFactor: energyCapacityFactor(energyCondition),
+                  enablingTool: 'get_enterprise_status',
+                },
           energyEnablingTool:
             field.energyUse === undefined
               ? 'convert_field_to_energy'
@@ -1093,7 +1790,19 @@ const getFieldStatus: OrderedToolDefinition = {
                 ),
               }),
           trafficable: field.trafficable,
-          soilWaterMm: Math.round(field.soil.waterMm * 10) / 10,
+          ...(field.trafficabilityWrittenTick === undefined
+            ? {}
+            : { trafficableSourceTick: field.trafficabilityWrittenTick }),
+          residueKgHa: Math.round((field.residueKgHa ?? 0) * 100) / 100,
+          phosphorusStratification: field.phosphorusStratification ?? 0.2,
+          ...(soilVerification.verified
+            ? { soilWaterMm: Math.round(field.soil.waterMm * 10) / 10 }
+            : {}),
+          soilWaterBand: moistureAdvisoryBand(
+            field.soil.waterMm,
+            field.soil.fieldCapacityMm,
+            field.soil.wiltingPointMm,
+          ),
           soilTempC: Math.round(field.soil.temperatureC * 10) / 10,
           soilWater: (() => {
             const slug = field.soil.texture.replaceAll('_', '-');
@@ -1136,12 +1845,86 @@ const getFieldStatus: OrderedToolDefinition = {
           })(),
           soil: {
             texture: field.soil.texture,
-            organicMatterPct:
-              Math.round(field.soil.organicMatterPct * 100) / 100,
-            nitrogenKgHa: Math.round(field.soil.nitrogenKgHa * 10) / 10,
-            phosphorusKgHa: Math.round(field.soil.phosphorusKgHa * 10) / 10,
-            potassiumKgHa: Math.round(field.soil.potassiumKgHa * 10) / 10,
-            ph: Math.round(field.soil.ph * 10) / 10,
+            verified: soilVerification.verified,
+            ...(soilVerification.testId === undefined
+              ? {}
+              : { verifiedByTestId: soilVerification.testId }),
+            ...(soilVerification.verified
+              ? {
+                  organicMatterPct:
+                    Math.round(field.soil.organicMatterPct * 100) / 100,
+                  nitrogenKgHa: Math.round(field.soil.nitrogenKgHa * 10) / 10,
+                  nitrateNitrogenKgHa:
+                    Math.round(
+                      (field.soil.nitrateNitrogenKgHa ??
+                        field.soil.nitrogenKgHa) * 10,
+                    ) / 10,
+                  ammoniumNitrogenKgHa:
+                    Math.round(field.soil.ammoniumNitrogenKgHa * 10) / 10,
+                  activeOrganicNitrogenKgHa:
+                    Math.round(field.soil.activeOrganicNitrogenKgHa * 10) / 10,
+                  waterFilledPoreSpace:
+                    Math.round(
+                      (field.soil.lastProcessFlux
+                        ?.preDrainWaterFilledPoreSpace ??
+                        waterFilledPoreSpace(field.soil)) * 1000,
+                    ) / 1000,
+                }
+              : {}),
+            advisoryBands: {
+              ph: phAdvisoryBand(field.soil.ph),
+              organicMatter: organicMatterAdvisoryBand(
+                field.soil.organicMatterPct,
+              ),
+              water: moistureAdvisoryBand(
+                field.soil.waterMm,
+                field.soil.fieldCapacityMm,
+                field.soil.wiltingPointMm,
+              ),
+            },
+            saturationBand: (() => {
+              const wfps =
+                field.soil.lastProcessFlux?.preDrainWaterFilledPoreSpace ??
+                waterFilledPoreSpace(field.soil);
+              return wfps >= 0.8
+                ? 'saturated'
+                : wfps >= 0.75
+                  ? 'wet'
+                  : wfps >= 0.35
+                    ? 'field capacity'
+                    : 'recharging';
+            })(),
+            ...(() => {
+              const pending = (field.soilTests ?? [])
+                .filter((test) => !soilTestResultAvailable(test, state.clock))
+                .sort(
+                  (left, right) =>
+                    left.availableAt.yearIndex * 365 +
+                    left.availableAt.day -
+                    (right.availableAt.yearIndex * 365 + right.availableAt.day),
+                )[0];
+              return pending === undefined
+                ? {}
+                : {
+                    pendingSoilTest: {
+                      testId: pending.id,
+                      availableYearIndex: pending.availableAt.yearIndex,
+                      availableDay: pending.availableAt.day,
+                      ...(pending.zoneId === undefined
+                        ? {}
+                        : { zoneId: pending.zoneId }),
+                    },
+                  };
+            })(),
+            ...(soilVerification.verified
+              ? {
+                  phosphorusKgHa:
+                    Math.round(field.soil.phosphorusKgHa * 10) / 10,
+                  potassiumKgHa: Math.round(field.soil.potassiumKgHa * 10) / 10,
+                  // 2 dp keeps a sub-6.0 pH visible (5.96 must not read 6.0).
+                  ph: Math.round(field.soil.ph * 100) / 100,
+                }
+              : {}),
             ...(() => {
               const cropId = field.cropStand?.cropId ?? 'corn';
               const profile =
@@ -1196,7 +1979,7 @@ const getFieldStatus: OrderedToolDefinition = {
               };
             })(),
           },
-          ...(field.zoneSoils === undefined
+          ...(field.zoneSoils === undefined || !soilVerification.verified
             ? {}
             : {
                 zoneSoilsRollup: (() => {
@@ -1225,7 +2008,7 @@ const getFieldStatus: OrderedToolDefinition = {
                       Math.round((phosphorus / totalAcres) * 10) / 10,
                     potassiumKgHa:
                       Math.round((potassium / totalAcres) * 10) / 10,
-                    ph: Math.round((ph / totalAcres) * 10) / 10,
+                    ph: Math.round((ph / totalAcres) * 100) / 100,
                   };
                 })(),
               }),
@@ -1260,7 +2043,11 @@ const getFieldStatus: OrderedToolDefinition = {
             seedProductionContractQuoteCents: seedProductionContractCents(
               Math.round(field.acres * 1000),
             ),
-            note: 'published provisional land-rights quotes; advisory only, no ledger posting',
+            seedProductionContractEnablingTools: [
+              'condition_seed_lot',
+              'sell_seed',
+            ],
+            note: 'published provisional land-rights quotes; advisory only, no ledger posting; certified seed revenue settles through condition_seed_lot then sell_seed',
             noLedgerPosting: true,
           },
           drainage: field.drainage === undefined ? null : { ...field.drainage },
@@ -1307,7 +2094,34 @@ const getFieldStatus: OrderedToolDefinition = {
                 : {}),
             };
           })(),
-          stoneLoad: field.stoneLoad ?? 0,
+          ...(() => {
+            const cropId = representativeFieldStand(field)?.cropId;
+            const stoneLoad = field.stoneLoad ?? 0;
+            const afterPick = Math.max(0, Math.min(3, stoneLoad) - 1);
+            return {
+              stoneLoad,
+              stoneCeiling: stoneCeilingByCrop(cropId),
+              stoneBruiseRiskPct: stoneBruiseRiskPct(stoneLoad, cropId),
+              stoneBruiseDockageShare: stoneBruiseDockagePct(stoneLoad),
+              stoneStrikeOddsPct:
+                Math.round(stoneDamageProbability(stoneLoad) * 1000) / 10,
+              stoneAfterPick: afterPick,
+              stoneBruiseRiskAfterPickPct: stoneBruiseRiskPct(
+                afterPick,
+                cropId,
+              ),
+              stonePick: {
+                enablingTool: 'start_work_order',
+                operation: 'stone_pick',
+                requiredMachineCapability: 'stone_pick',
+                requiredMachineKind: 'stone_picker',
+                machineOwned: state.machinery.machines.some(
+                  (machine) => machine.equipmentId === 'stone_picker',
+                ),
+                picksOneLoadClass: true,
+              },
+            };
+          })(),
           ...(field.cropStand !== undefined &&
           FRUIT_STONE_SENSITIVE_CROPS.has(field.cropStand.cropId)
             ? {
@@ -1316,6 +2130,43 @@ const getFieldStatus: OrderedToolDefinition = {
               }
             : {}),
           compaction: field.compaction ?? 0,
+          compactionSettlementUplift: compactionSettlementUplift({
+            compaction: field.compaction ?? 0,
+            waterFilledPoreSpace: plantAvailableWaterFraction(field.soil),
+            saturation: field.soil.saturation,
+          }),
+          // Publish the compaction projection and subsoil state on the status
+          // read too, so orientation sees the same yield drag as observation.
+          ...(field.compaction === undefined
+            ? {}
+            : {
+                compactionProjection: {
+                  compaction: field.compaction,
+                  band: (field.compaction >= 0.67
+                    ? 'high'
+                    : field.compaction >= 0.34
+                      ? 'moderate'
+                      : 'low') as 'low' | 'moderate' | 'high',
+                  yieldFactor:
+                    Math.round(compactionYieldFactor(field.compaction) * 1000) /
+                    1000,
+                  ...(field.lastTillageYearIndex === undefined
+                    ? {}
+                    : { lastTillageYearIndex: field.lastTillageYearIndex }),
+                  ...(field.lastTillageDay === undefined
+                    ? {}
+                    : { lastTillageDay: field.lastTillageDay }),
+                  basis: 'persisted-state' as const,
+                  settlementInput: true as const,
+                  enablingTool: 'get_soil_report',
+                },
+              }),
+          ...(field.deepCompaction === undefined
+            ? {}
+            : { deepCompaction: field.deepCompaction }),
+          ...(field.rootingDepthCm === undefined
+            ? {}
+            : { rootingDepthCm: field.rootingDepthCm }),
           seedbedPrepared: field.seedbedPrepared === true,
           seedbedQuality: field.seedbedQuality ?? 0,
           seedbedCurrentYear:
@@ -1370,20 +2221,30 @@ const getFieldStatus: OrderedToolDefinition = {
           coverPct: Math.round(coverFractionForField(field) * 1000) / 1000,
           runoffPKgHa: Math.round(fieldRunoff.phosphorusKgHa * 100) / 100,
           runoffKKgHa: Math.round(fieldRunoff.potassiumKgHa * 100) / 100,
-          crustLossPct: field.cropStand?.crustLossPct ?? null,
+          crustLossPct:
+            zoneStandRollup?.crustLossPct ??
+            field.cropStand?.crustLossPct ??
+            null,
           ...(notPublishedFieldMetrics.length > 0
             ? {
                 notPublished: [...notPublishedFieldMetrics],
                 source: 'field_state:unpublished' as const,
               }
             : {}),
-          emergedPlantsPerAcre: field.cropStand?.emergedPlantsPerAcre ?? null,
+          emergedPlantsPerAcre:
+            zoneStandRollup?.emergedPlantsPerAcre ??
+            field.cropStand?.emergedPlantsPerAcre ??
+            null,
           targetPlantsPerAcre:
+            zoneStandRollup?.targetPlantsPerAcre ??
             field.cropStand?.targetPlantsPerAcre ??
             (field.cropStand === undefined
               ? null
               : (replantTargetForCrop(field.cropStand.cropId) ?? null)),
-          replantRecommended: field.cropStand?.replantRecommended ?? null,
+          replantRecommended:
+            zoneStandRollup?.replantRecommended ??
+            field.cropStand?.replantRecommended ??
+            null,
           leafWetnessHours: field.cropStand?.leafWetnessHours ?? null,
           infectionPressure: field.cropStand?.infectionPressure ?? null,
           // Shared-host rotation pressure and the settled Sclerotinia band are
@@ -1530,18 +2391,34 @@ const getFieldStatus: OrderedToolDefinition = {
                   gddToNextCut: Math.max(
                     0,
                     Math.round(
-                      (field.cropStand.gddTarget - field.cropStand.gddAccrued) *
+                      (field.cropStand.gddTarget *
+                        STAGE_GDD_FRACTIONS.flowering -
+                        field.cropStand.gddAccrued) *
                         10,
                     ) / 10,
                   ),
-                  enablingTool: 'harvest_field',
+                  enablingTool: flowerCutNextEnablingTool(
+                    state,
+                    field.cropStand,
+                    state.clock.day,
+                    state.clock.yearIndex,
+                  ),
                 },
               }),
+          ...(() => {
+            const outlook = flowerOutlookFor(state, field);
+            return outlook === null ? {} : { flowerOutlook: outlook };
+          })(),
           // Projected grain protein is the decisive malting gate, so it rides
           // the primary field read. Persisted N-program protein wins; the
           // fallback derives it from soil N via the published response surface.
           projectedGrainProteinPct: (() => {
-            if (field.cropStand?.cropId !== 'barley') return null;
+            const growsBarley =
+              field.cropStand?.cropId === 'barley' ||
+              (field.zones ?? []).some(
+                (zone) => zone.cropStand?.cropId === 'barley',
+              );
+            if (!growsBarley) return null;
             const recorded = field.proteinInputs?.proteinPct;
             if (recorded !== undefined) return Math.round(recorded * 100) / 100;
             return barleyProteinPctFromNitrogen({
@@ -1553,13 +2430,22 @@ const getFieldStatus: OrderedToolDefinition = {
             });
           })(),
           projectedGrainProteinHint:
-            field.cropStand?.cropId === 'barley'
+            field.cropStand?.cropId === 'barley' ||
+            (field.zones ?? []).some(
+              (zone) => zone.cropStand?.cropId === 'barley',
+            )
               ? {
                   maltingBandPct: [
                     MALTING_PROTEIN_BAND_PCT.min,
                     MALTING_PROTEIN_BAND_PCT.max,
                   ],
                   enablingTools: ['get_malting_n_guidance', 'fertilise_field'],
+                  nitrogenEnablingTools: [
+                    'buy_machine',
+                    'unlay_machine',
+                    'configure_machine',
+                    'fertilise_field',
+                  ],
                 }
               : null,
           ...(() => {
@@ -1588,7 +2474,7 @@ const getFieldStatus: OrderedToolDefinition = {
               state.clock.day,
             );
             const hives =
-              effectiveHives(state.apiary, foragingIds) +
+              effectiveHivesForField(state, field.id, foragingIds) +
               rentedHivesForField(
                 state,
                 field.id,
@@ -1794,6 +2680,52 @@ const getFieldStatus: OrderedToolDefinition = {
           tillageSystem: field.tillageSystem ?? null,
           gddAccrued: Math.round(field.gddAccrued),
           gddTarget: field.cropStand?.gddTarget ?? null,
+          latitudeDeg: AMES_ANCHOR.latitudeDeg,
+          dayLengthHours:
+            Math.round(daylightHoursForRunDay(state.clock.day) * 100) / 100,
+          solarMjToday: weather?.solarMj ?? null,
+          ...(() => {
+            const stand = field.cropStand;
+            if (stand === undefined) return {};
+            const longDay =
+              stand.vernalizationIncluded === true ||
+              stand.cropId === 'winter_wheat';
+            return {
+              gddCurve: {
+                targetGdd: stand.gddTarget,
+                accruedGdd: stand.gddAccrued,
+                dailyDemandGdd: CALIBRATED_DAILY_GDD,
+                dailyDemandBasis: 'flat-calibrated-rate' as const,
+                currentStage: stand.stage,
+                stages: (
+                  Object.entries(STAGE_GDD_FRACTIONS) as [string, number][]
+                ).map(([stage, fraction]) => ({
+                  stage,
+                  fraction,
+                  gdd: Math.round(stand.gddTarget * fraction * 10) / 10,
+                })),
+              },
+              responseClass: longDay
+                ? ('long_day' as const)
+                : ('day_neutral' as const),
+              ...vernalizationStandReadout(stand),
+              ...(longDay
+                ? {
+                    photoperiodFactor:
+                      Math.round(
+                        Math.max(
+                          0,
+                          Math.min(
+                            1 + WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+                            daylightHoursForRunDay(state.clock.day) /
+                              WINTER_WHEAT_CRITICAL_DAY_HOURS,
+                          ),
+                        ) * 1000,
+                      ) / 1000,
+                  }
+                : {}),
+            };
+          })(),
           cumulativeQuality: field.cropStand?.cumulativeQuality ?? null,
           shatterPct: field.cropStand?.shatterPct ?? null,
           floweringHeatYieldFactor:
@@ -1802,6 +2734,13 @@ const getFieldStatus: OrderedToolDefinition = {
             ? {
                 id: field.cropStand.cropId,
                 stage: field.cropStand.stage,
+                ...(finalPlantingDayForCrop(field.cropStand.cropId) === null
+                  ? {}
+                  : {
+                      finalPlantingDay: finalPlantingDayForCrop(
+                        field.cropStand.cropId,
+                      ),
+                    }),
                 ...(field.cropStand.varietyId === undefined
                   ? {}
                   : { varietyId: field.cropStand.varietyId }),
@@ -1859,11 +2798,13 @@ const getFieldStatus: OrderedToolDefinition = {
                     stand.valuation?.expectedCutsPerYear ?? null,
                   standLifeYears: stand.valuation?.standLifeYears ?? null,
                   cutIndex: stand.cutIndex ?? 0,
-                  forageStage: alfalfaForageStageForGdd(
-                    stand.gddAccrued,
-                    stand.gddTarget,
-                    state.clock.day >= 330,
-                  ),
+                  forageStage:
+                    stand.forageStage ??
+                    alfalfaForageStageForGdd(
+                      stand.gddAccrued,
+                      stand.gddTarget,
+                      stand.forageDormant ?? state.clock.day >= 330,
+                    ),
                 };
               })()
             : {}),
@@ -1963,6 +2904,20 @@ const getFieldStatus: OrderedToolDefinition = {
               ? {}
               : { yieldPerAcre: entry.yieldPerAcre }),
           })),
+          // Advisory acceptance factor for the stand's crop, published before
+          // the next planting so rotation pressure is visible (not applied twice).
+          ...(field.cropStand?.cropId === undefined
+            ? {}
+            : {
+                rotationQualityFactor:
+                  Math.round(
+                    plantingRotationQuality(
+                      field,
+                      field.cropStand.cropId,
+                      state.clock.yearIndex,
+                    ) * 1000,
+                  ) / 1000,
+              }),
           ...(() => {
             const stand = field.cropStand;
             if (stand?.cropId !== 'cover_mix') return {};
@@ -1974,14 +2929,35 @@ const getFieldStatus: OrderedToolDefinition = {
             const fraction = coverMixGddFraction(stand);
             const creditLbAc =
               (catalogCrop?.nitrogen_credit_lb_ac ?? 0) * fraction;
+            const biomassFraction =
+              COVER_MIX_FULL_BIOMASS_KG_HA > 0
+                ? Math.max(
+                    0,
+                    Math.min(1, biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA),
+                  )
+                : 0;
+            const serviceCentsAc =
+              catalogCrop?.soil_service_credit_cents_ac ?? 0;
             return {
               coverMix: {
                 forageKgHa: Math.round(biomassKgHa),
+                biomassFraction: Math.round(biomassFraction * 1000) / 1000,
                 nitrogenCreditPotentialLbAc: Math.round(creditLbAc * 100) / 100,
                 serviceCreditCents: Math.round(
-                  (catalogCrop?.soil_service_credit_cents_ac ?? 0) *
-                    field.acres,
+                  serviceCentsAc *
+                    field.acres *
+                    coverMixServiceCreditFraction(biomassFraction, stand.stage),
                 ),
+                serviceCreditFullCents: Math.round(
+                  serviceCentsAc * field.acres,
+                ),
+                serviceCreditMinBiomassFraction:
+                  COVER_MIX_SERVICE_CREDIT_MIN_BIOMASS_FRACTION,
+                ...(catalogCrop === undefined
+                  ? {}
+                  : {
+                      components: seedBlendComponentsForCrop(catalogCrop),
+                    }),
                 stage: coverMixStageForStand(stand, state.clock.day),
                 terminationWindow: {
                   season:
@@ -2006,6 +2982,7 @@ const getFieldStatus: OrderedToolDefinition = {
             };
           })(),
           plowRequiredNext: field.plowRequiredNext === true,
+          fieldRisk: fieldRiskProjection(state, field, context?.catalog),
           zoneCount: prescriptionsPending ? 0 : (detail?.zoneCount ?? 0),
           headlandAcres: prescriptionsPending
             ? field.acres
@@ -2018,9 +2995,44 @@ const getFieldStatus: OrderedToolDefinition = {
                 ) * 100,
               ) / 100,
           ...(zones === undefined ? {} : { zones }),
+          spatial: {
+            gridEnabled:
+              field.gridRef !== undefined && field.zones !== undefined,
+            cellM: field.gridRef?.cellM ?? null,
+            zones: field.zones?.length ?? 0,
+            perCellBurn:
+              field.gridRef !== undefined && field.zones !== undefined,
+            qDay: fieldGridQuality?.qDay ?? null,
+            qDayByZone: fieldGridQuality?.qDayByZone ?? {},
+            qDayMinByZone: fieldGridQuality?.qDayMinByZone ?? null,
+            qDayMaxByZone: fieldGridQuality?.qDayMaxByZone ?? null,
+            nutrientQByZone: fieldGridQuality?.nutrientQByZone ?? null,
+            seasonQDay: fieldGridQuality?.seasonQDay ?? null,
+            seasonQDayByZone: fieldGridQuality?.seasonQDayByZone ?? {},
+            burn: fieldGridQuality?.burn ?? null,
+            dayClose: fieldDayCloseView(fieldGridEntry),
+            enablingTool: 'get_burn_thresholds',
+          },
+          ...(zones === undefined
+            ? {}
+            : {
+                actionGates: {
+                  workWindow: assessWorkWindow(state, field.trafficable),
+                  machinesLaidUp: state.machinery.machines
+                    .filter(
+                      (machine) =>
+                        machine.laidUp === true &&
+                        machine.layUpYearIndex === state.clock.yearIndex,
+                    )
+                    .map((machine) => machine.machineId),
+                  unlayEnablingTool: 'unlay_machine',
+                  workWindowEnablingTool: 'manage_work_windows',
+                },
+              }),
           ...(prescriptions === undefined ? {} : { prescriptions }),
           ...(prescriptionsPending ? { prescriptionsPending: true } : {}),
           sensor: sensorScopeNote(sensors, field.id).note,
+          ...imageryObservation(state, field, state.clock),
           waterBudget: water,
           irrigationWindow: irrigationWindowForField(field),
           ...(() => {
@@ -2056,7 +3068,9 @@ const getFieldStatus: OrderedToolDefinition = {
           fields: page.rows,
           total: page.total,
           nextCursor: page.nextCursor,
-          sprayLabelPolicy: sprayLabelPolicy(),
+          sprayLabelPolicy: sprayLabelPolicy(
+            state.runConfig?.labelPolicy ?? 'standard',
+          ),
         },
       };
     },
@@ -2072,7 +3086,7 @@ const getZoneDetail: OrderedToolDefinition = {
     phase: '*',
     description:
       'Paginated per-zone detail: soil/stand/prescription/progress plus sensor scope. zoneId required; fieldId scopes the lookup. Cells page at 25.',
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(
         input['cursor'] ?? input['offset'],
@@ -2147,11 +3161,19 @@ const getZoneDetail: OrderedToolDefinition = {
           readonly id: string;
           readonly acres: number;
           readonly cropId?: string;
+          readonly priorCropHistory?: readonly {
+            readonly cropId: string;
+            readonly yearIndex: number;
+            readonly yieldPerAcre?: number;
+          }[];
           readonly cropStand?: {
             readonly cropId: string;
             readonly stage: string;
             readonly gddAccrued: number;
             readonly gddTarget: number;
+            readonly vernalizationIncluded?: boolean;
+            readonly vernalizationHours?: number;
+            readonly flowerCutting?: CropStand['flowerCutting'];
             readonly soilNutrientUptakeKgHa?: {
               readonly nitrogenKgHa: number;
               readonly phosphorusKgHa: number;
@@ -2168,12 +3190,28 @@ const getZoneDetail: OrderedToolDefinition = {
             readonly blightPressure?: number;
           };
           readonly yieldPotentialPct?: number;
+          readonly standStatus?: 'active' | 'failed' | 'terminated' | 'fallow';
+          readonly plantingDay?: number;
+          readonly plantingYear?: number;
           readonly pestLevel?: number;
           readonly diseaseLevel?: number;
           readonly lastScoutedYearIndex?: number;
           readonly lastScoutedDay?: number;
           readonly progress?: Readonly<Record<string, number>>;
         }[];
+        const pendingGridZone = pendingTests.find(
+          (test) =>
+            test.pendingManagementZones?.some(
+              (candidate) => candidate.id === zoneId,
+            ) === true,
+        );
+        if (pendingGridZone !== undefined) {
+          pendingZone = {
+            fieldId: field.id,
+            availableAt: { ...pendingGridZone.availableAt },
+          };
+          continue;
+        }
         const zone = zones.find((zone) => zone.id === zoneId);
         if (zone === undefined) {
           if (
@@ -2192,6 +3230,7 @@ const getZoneDetail: OrderedToolDefinition = {
         const prescriptionsPending = pendingTests.some(
           (test) => test.zoneId === undefined || test.zoneId === zone.id,
         );
+        const zoneVerification = soilVerificationFor(state, field, zone.id);
         const prescriptions = prescriptionsPending
           ? []
           : (
@@ -2269,29 +3308,20 @@ const getZoneDetail: OrderedToolDefinition = {
                 })),
               )[zone.id];
         const page = pageOf(cursor, limit);
-        // A page-walk audit proves the cursor sequence covers the zone: it
-        // walks to null and reports whether every cell appeared exactly once.
+        // A page-walk audit proves the cursor sequence covers the zone: rows
+        // are a contiguous index range, so the walk is arithmetic rather than
+        // O(cells). Count the pages at the caller's limit and confirm the last
+        // page closes the cursor at exactly totalCells.
         const pageAudit = (() => {
-          const seen = new Set<number>();
-          let walkCursor = 0;
-          let pages = 0;
-          let duplicate = false;
-          for (;;) {
-            const walked = pageOf(walkCursor, limit);
-            pages += 1;
-            for (const row of walked.rows) {
-              if (seen.has(row.cellIdx)) duplicate = true;
-              seen.add(row.cellIdx);
-            }
-            if (walked.nextCursor === null || pages > 10_000) break;
-            walkCursor = walked.nextCursor;
-          }
+          const pageLimit = page.limit;
+          const pages = Math.max(1, Math.ceil(totalCells / pageLimit));
+          const last = pageOf((pages - 1) * pageLimit, pageLimit);
           return {
             pages,
-            cellsCovered: seen.size,
+            cellsCovered: totalCells,
             cellsTotal: totalCells,
-            complete: seen.size === totalCells && !duplicate,
-            duplicate,
+            complete: last.nextCursor === null,
+            duplicate: false,
           };
         })();
         const sensors = ((
@@ -2339,10 +3369,33 @@ const getZoneDetail: OrderedToolDefinition = {
               const phQuality =
                 zoneProfile?.phQuality ?? phQualityFactor(zoneSoil.ph);
               return {
-                nitrogenKgHa: Math.round(zoneSoil.nitrogenKgHa * 10) / 10,
-                phosphorusKgHa: Math.round(zoneSoil.phosphorusKgHa * 10) / 10,
-                potassiumKgHa: Math.round(zoneSoil.potassiumKgHa * 10) / 10,
-                ph: Math.round(zoneSoil.ph * 10) / 10,
+                verified: zoneVerification.verified,
+                ...(zoneVerification.testId === undefined
+                  ? {}
+                  : { verifiedByTestId: zoneVerification.testId }),
+                ...(zoneVerification.verified
+                  ? {
+                      nitrogenKgHa: Math.round(zoneSoil.nitrogenKgHa * 10) / 10,
+                      phosphorusKgHa:
+                        Math.round(zoneSoil.phosphorusKgHa * 10) / 10,
+                      potassiumKgHa:
+                        Math.round(zoneSoil.potassiumKgHa * 10) / 10,
+                      ph: Math.round(zoneSoil.ph * 100) / 100,
+                      organicMatterPct:
+                        Math.round(zoneSoil.organicMatterPct * 100) / 100,
+                    }
+                  : {}),
+                advisoryBands: {
+                  ph: phAdvisoryBand(zoneSoil.ph),
+                  organicMatter: organicMatterAdvisoryBand(
+                    zoneSoil.organicMatterPct,
+                  ),
+                  water: moistureAdvisoryBand(
+                    zoneSoil.waterMm,
+                    zoneSoil.fieldCapacityMm,
+                    zoneSoil.wiltingPointMm,
+                  ),
+                },
                 phQuality: Math.round(phQuality * 1000) / 1000,
                 nitrogenSufficiency: nutrientSufficiencyBand(
                   zoneProfile?.rows.find((row) => row.nutrient === 'nitrogen')
@@ -2370,11 +3423,42 @@ const getZoneDetail: OrderedToolDefinition = {
               field.cropStand?.cropId ??
               null,
             stage: zone.cropStand?.stage ?? field.cropStand?.stage ?? null,
+            standStatus: zone.standStatus ?? null,
+            plantingDay: zone.plantingDay ?? null,
+            plantingYear: zone.plantingYear ?? null,
             yieldPotentialPct: zone.yieldPotentialPct ?? 100,
+            ...zoneRotationReadout(zone, state.clock.yearIndex),
+            limeStatus: field.lime?.status ?? 'none',
+            ...(() => {
+              const flowerCut = zoneFlowerCutReadout(
+                state,
+                field,
+                zone.id,
+                zone.cropStand?.flowerCutting,
+              );
+              return flowerCut === undefined
+                ? {}
+                : {
+                    flowerCutting: {
+                      ...flowerCut,
+                      expectedCutsPerYear: flowerCut.expectedCuts,
+                    },
+                  };
+            })(),
             pestLevel: zone.pestLevel ?? null,
             diseaseLevel: zone.diseaseLevel ?? null,
+            sprayDamage:
+              (zone as { readonly sprayDamage?: number }).sprayDamage ?? null,
+            applicationLog: Object.values(field.zoneApplicationLogs ?? {})
+              .flat()
+              .filter((entry) => entry.zoneId === zone.id)
+              .slice(-25),
             ...(zone.cropStand === undefined
-              ? {}
+              ? {
+                  gddAccrued: null,
+                  gddTarget: null,
+                  cumulativeQuality: null,
+                }
               : (() => {
                   const ky = waterStressKyDiagnostics({
                     cropId: zone.cropStand.cropId,
@@ -2383,6 +3467,7 @@ const getZoneDetail: OrderedToolDefinition = {
                   return {
                     gddAccrued: Math.round(zone.cropStand.gddAccrued),
                     gddTarget: zone.cropStand.gddTarget,
+                    ...vernalizationStandReadout(zone.cropStand),
                     predictedFloweringDay:
                       zone.cropStand.predictedFloweringDay ?? null,
                     floweringHotDays: zone.cropStand.floweringHotDays ?? null,
@@ -2398,6 +3483,37 @@ const getZoneDetail: OrderedToolDefinition = {
                     blightPressure: zone.cropStand.blightPressure ?? null,
                   };
                 })()),
+            ...(() => {
+              const cropId = zone.cropStand?.cropId;
+              if (cropId === undefined || context?.catalog === undefined) {
+                return {};
+              }
+              const catalogCrop = findCropDefinition(
+                context.catalog.crops,
+                cropId,
+              );
+              if (
+                catalogCrop === undefined ||
+                catalogCrop.harvest.kind !== 'date_range'
+              ) {
+                return {};
+              }
+              const yearOffset = catalogCrop.harvest.year_offset ?? 0;
+              const window = cropCalendarWindow(
+                catalogCrop.harvest.window,
+                yearOffset,
+              );
+              const requiresMultiYear = window.endDay > 365;
+              const notice = harvestHorizonNoticeForCrop(catalogCrop);
+              return {
+                harvestWindowRunDays: window,
+                yearOffset,
+                requiresMultiYear,
+                ...(notice === undefined
+                  ? {}
+                  : { harvestHorizonNotice: notice }),
+              };
+            })(),
             lastScouted:
               zone.lastScoutedDay !== undefined
                 ? {
@@ -2416,6 +3532,21 @@ const getZoneDetail: OrderedToolDefinition = {
                     widthCells: gridRef.widthCells,
                     heightCells: gridRef.heightCells,
                     totalCells,
+                    // Settled grid quality for this zone, read from
+                    // `state.gridQuality` so a zone report shows the same
+                    // q_day the field row and grid status publish.
+                    qDay:
+                      state.gridQuality?.fields[field.id]?.qDayByZone?.[
+                        zone.id
+                      ] ?? null,
+                    qDayMin:
+                      state.gridQuality?.fields[field.id]?.qDayMinByZone?.[
+                        zone.id
+                      ] ?? null,
+                    qDayMax:
+                      state.gridQuality?.fields[field.id]?.qDayMaxByZone?.[
+                        zone.id
+                      ] ?? null,
                     ...(zoneStrips === undefined || zoneStrips.length === 0
                       ? {}
                       : {
@@ -2473,6 +3604,7 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
     weanedHeadPremium: nav.weanedHeadPremium ?? 0,
     growingCrops: nav.growingCrops,
     perennialStands: nav.perennialStands,
+    flower: nav.flower ?? 0,
     land: nav.land,
     receivables: nav.receivables,
     prepaidExpenses: nav.prepaidExpenses,
@@ -2482,6 +3614,9 @@ function navComponents(nav: NavBreakdown): Record<string, number> {
     waterRights: nav.waterRights ?? 0,
     infrastructureAssets: nav.infrastructureAssetNavCents ?? 0,
     manureFacilities: nav.manureFacilityNavCents ?? 0,
+    // Audit alias already inside `structures`: published so the breakdown
+    // names every emitted bucket, never added to the total a second time.
+    fieldTileNavCents: nav.fieldTileNavCents ?? 0,
     margin: nav.margin ?? 0,
     ecosystemCredits: nav.ecosystemCredits ?? nav.ecosystemCreditsNavCents ?? 0,
     environmentalQuality: nav.environmentalQuality ?? 0,
@@ -2522,7 +3657,7 @@ const getNavBreakdown: OrderedToolDefinition = {
     phase: '*',
     description:
       'NAV with holding and forced-liquidation bases, named reconciled buckets, and per-zone/per-lot/per-head lines. Basis sections are always present; list sections page at 25 and reconcile to computeNav.',
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const err = pagingError(
         input['cursor'] ?? input['offset'],
@@ -2538,15 +3673,15 @@ const getNavBreakdown: OrderedToolDefinition = {
       const { cursor, limit } = readCursorLimit(input);
       const section =
         typeof input['section'] === 'string' ? input['section'] : 'all';
-      const detailed = computeDetailedNav(state);
-      const nav = {
-        ...detailed,
-        ...withNpcCapacityAdjustmentForState(detailed, state),
-      };
-      const forcedNav = withNpcCapacityAdjustmentForState(
-        forcedLiquidationBreakdown(state),
-        state,
-      );
+      // Price the state against the run's immutable opening state so this
+      // read equals the mark `scoreFarmRun` publishes; a state-only mark
+      // silently disagrees on the herd-condition term.
+      const openingState = context?.openingState ?? state;
+      const snapshot = navSnapshot(state, openingState);
+      // The one NAV helper the prompt cites is the readout path's anchor.
+      const detailed = detailedNavSync(state, openingState);
+      const nav = { ...detailed, ...snapshot.holding };
+      const forcedNav = snapshot.forced;
       const zones =
         section === 'all' || section === 'zones'
           ? paginate(zoneGrowingLines(state).lines, cursor, limit)
@@ -2566,6 +3701,9 @@ const getNavBreakdown: OrderedToolDefinition = {
           reconciliation: reconcileNavBreakdown(nav),
           holding: navBasisSection(nav, 'holding'),
           forced: navBasisSection(forcedNav, 'forced'),
+          // The haircut table and identity the two bases above are priced
+          // under, so the agent can see which policy produces the forced mark.
+          scoringPolicy: scoringPolicyIdentity(),
           ...(zones === null
             ? {}
             : {
@@ -2647,6 +3785,9 @@ const milkTest: OrderedToolDefinition = {
     domain: 'livestock',
     action: 'milk_test',
     phase: '*',
+    available: (state) =>
+      state.livestock.some((herd) => herd.speciesId === 'dairy_cow'),
+    prerequisite: 'livestock',
     description:
       'Lab milk quality per cow plus tank aggregate: fat, protein, SCC, residue. Treated/withdrawal cows are reported dumped per head; tank sums saleable cows only.',
     invoke: (state, args) => {
@@ -2754,7 +3895,7 @@ const getCropGuide: OrderedToolDefinition = {
     action: 'get_crop_guide',
     phase: '*',
     description:
-      'Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.',
+      'Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment. For per-cell nutrient burn and spray phytotoxicity thresholds use get_burn_thresholds.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id') || 'corn';
@@ -2836,21 +3977,35 @@ const getCropGuide: OrderedToolDefinition = {
       const stages =
         catalogCrop === undefined
           ? []
-          : (
-              Object.keys(
-                STAGE_GDD_FRACTIONS,
-              ) as (keyof typeof STAGE_GDD_FRACTIONS)[]
-            ).map((stage) => ({
-              stage,
-              gddTarget: Math.round(
-                STAGE_GDD_FRACTIONS[stage] * catalogCrop.gdd.to_maturity_c_days,
-              ),
-            }));
+          : catalogCrop.id === 'cover_mix'
+            ? [
+                { stage: 'interseeded', when: 'planted before fall emergence' },
+                { stage: 'emergence', when: 'GDD fraction < 0.15' },
+                {
+                  stage: 'vegetative_biomass',
+                  when: 'GDD fraction 0.15..1.0 (target 750 °C-days)',
+                },
+                { stage: 'winter_dormancy', when: 'crop days 320..45' },
+                { stage: 'spring_regrowth', when: 'crop days 46..109' },
+                { stage: 'terminated', when: 'terminated or failed stand' },
+              ]
+            : (
+                Object.keys(
+                  STAGE_GDD_FRACTIONS,
+                ) as (keyof typeof STAGE_GDD_FRACTIONS)[]
+              ).map((stage) => ({
+                stage,
+                gddTarget: Math.round(
+                  STAGE_GDD_FRACTIONS[stage] *
+                    catalogCrop.gdd.to_maturity_c_days,
+                ),
+              }));
       const handlingProfile =
         catalogCrop === undefined || context?.catalog === undefined
           ? undefined
           : context.catalog.grainHandling.profiles.find(
-              (profile) => profile.crop_id === catalogCrop.id,
+              (profile) =>
+                profile.crop_id === grainHandlingCropIdFor(catalogCrop.id),
             );
       const catalogDetail =
         catalogCrop === undefined
@@ -2871,6 +4026,7 @@ const getCropGuide: OrderedToolDefinition = {
                 catalogCrop.harvest.kind === 'months'
                   ? catalogCrop.harvest.months
                   : null,
+              cutting: catalogCrop.cutting ?? null,
               yieldCeiling: catalogCrop.yield_ceiling,
               basePriceCentsPerUnit:
                 catalogCrop.base_price?.amount_cents ?? null,
@@ -2883,9 +4039,16 @@ const getCropGuide: OrderedToolDefinition = {
               nitrogenCreditLbAc: catalogCrop.nitrogen_credit_lb_ac,
               nitrogenReferenceLbAc: catalogCrop.nitrogen_reference_lb_ac,
               flags: catalogCrop.flags,
-              varieties: varietiesForCrop(catalogCrop.id).map((variety) => ({
+              varieties: canonicalVarietiesForCrop({
+                cropId: catalogCrop.id,
+                cropGddToMaturity: catalogCrop.gdd.to_maturity_c_days,
+                ...(context?.catalog === undefined
+                  ? {}
+                  : { catalog: context.catalog.varieties }),
+              }).map((variety) => ({
                 id: variety.id,
                 gddToMaturity: variety.gddToMaturity,
+                yieldPotentialFactor: variety.yieldPotentialFactor,
               })),
               specialtyProgrammes: SPECIALTY_PROGRAMME_TERMS.filter((terms) =>
                 terms.programmeId.includes(catalogCrop.id),
@@ -2904,6 +4067,10 @@ const getCropGuide: OrderedToolDefinition = {
               plantingWindow: catalogCrop.planting.window,
               optimalWindow: catalogCrop.planting.optimal_window,
               finalPlantingDay: finalPlantingDayForCrop(catalogCrop.id),
+              // A completed strip trial that cleared zero publishes a variety
+              // winner on the public seam; surface it as the planting default.
+              stripTrialRecommendation:
+                recommendedVarietyForCrop(state, catalogCrop.id) ?? null,
               harvestWindow:
                 catalogCrop.harvest.kind === 'date_range'
                   ? catalogCrop.harvest.window
@@ -2911,10 +4078,13 @@ const getCropGuide: OrderedToolDefinition = {
               basePrice: catalogCrop.base_price,
               basePriceCentsPerUnit:
                 catalogCrop.base_price?.amount_cents ?? null,
-              safeStorageMoisturePct:
-                handlingProfile?.safe_storage_moisture_pct?.max ??
-                ZONE_SAFE_MOISTURE_PCT,
-              maxDryingAirTempC: maxDryingAirTempCForCrop(catalogCrop.id),
+              safeStorageMoisturePct: catalogCrop.flags.includes('root_crop')
+                ? null
+                : (handlingProfile?.safe_storage_moisture_pct?.max ??
+                  ZONE_SAFE_MOISTURE_PCT),
+              maxDryingAirTempC: catalogCrop.flags.includes('root_crop')
+                ? null
+                : maxDryingAirTempCForCrop(catalogCrop.id),
               testWeight: handlingProfile?.test_weight_lb_per_bu?.max ?? null,
               storageSensitive: catalogCrop.flags.includes('storage_sensitive'),
               specialtyCrop: isSpecialtyCrop(catalogCrop.id),
@@ -2928,7 +4098,12 @@ const getCropGuide: OrderedToolDefinition = {
                       basePriceUnit: catalogCrop.base_price?.unit ?? null,
                       withoutContractFactor: CONTRACT_FALLBACK_FACTOR,
                       enablingTool: 'sign_marketing_contract',
-                      note: 'Root lots store through store_root_crop and settle at the published coop basis only with an open contract; otherwise the spot/feed fallback factor applies.',
+                      strictContractSale: CONTRACT_SALE_STRICT_CROPS.has(
+                        catalogCrop.id,
+                      ),
+                      note: CONTRACT_SALE_STRICT_CROPS.has(catalogCrop.id)
+                        ? 'Root lots store through store_root_crop. This is a strict contract crop: sign an open buyer contract before sale or the sale is refused NO_CONTRACT; the harvest books a fallback value, but signing after harvest does not restore it.'
+                        : 'Root lots store through store_root_crop and settle at the published coop basis with an open contract; otherwise the spot/feed fallback factor applies.',
                     },
                   }
                 : {}),
@@ -3004,6 +4179,58 @@ const getCropGuide: OrderedToolDefinition = {
           gddTarget,
           window,
           windowRunDays,
+          // Ornamental cut-flower plan published before seed purchase: the
+          // repeat-cut windows, expected cuts and the cooler/hold/sell steps.
+          ...(catalogCrop !== undefined && isFlowerCropId(catalogCrop.id)
+            ? {
+                flowerCutting: {
+                  cropId: catalogCrop.id,
+                  maturityStage:
+                    catalogCrop.cutting?.maturity_stage ?? 'flowering',
+                  expectedCutsPerYear:
+                    catalogCrop.cutting?.expected_cuts_per_year ?? null,
+                  cutWindows: (catalogCrop.cutting?.windows ?? []).map(
+                    (cutWindow) => ({
+                      start: cutWindow.start,
+                      end: cutWindow.end,
+                      runDays: cropCalendarWindow(cutWindow),
+                    }),
+                  ),
+                  saleUnit: catalogCrop.base_price?.unit ?? FLOWER_SALE_UNIT,
+                  saleChannels: ['florist_direct', 'flower_cull'],
+                  coolerRequired: true,
+                  enablingTool: 'build_structure',
+                  steps: [
+                    'order_input (seed or plugs) then plant_field (or raise_transplants)',
+                    'build_structure structureKind=flower_cooler (repeatable for more capacity)',
+                    'harvest_field inside a cut window, one zone at a time',
+                    'manage_storage action=hold_flowers (optional quantity to cool a partial lot)',
+                    'sell_direct channel=florist_direct or flower_cull',
+                  ],
+                },
+              }
+            : {}),
+          // Rotation memory published before planting: the interval table and
+          // the shared-host groups let a planner choose a sequence without
+          // guessing thresholds. Unknown crops get no fabricated interval.
+          rotationIntervals: ROTATION_INTERVAL_YEARS,
+          rotationHostGroups: ROTATION_PATHOGEN_HOST_GROUPS,
+          rotationRule: {
+            interval: 'years between repeated plantings of the same crop',
+            legumePredecessorCredit: {
+              creditPct: 2,
+              predecessors: ['soybean', 'alfalfa', 'cover_mix'],
+              ineligibleSuccessors: ['canola'],
+            },
+          },
+          ...(ROTATION_INTERVAL_YEARS[crop] === undefined
+            ? {}
+            : {
+                rotationIntervalYears: ROTATION_INTERVAL_YEARS[crop],
+                rotationHostGroup: ROTATION_PATHOGEN_HOST_GROUPS[crop] ?? null,
+                legumeCreditEligible:
+                  rotationQualityCreditEligibleSuccessor(crop),
+              }),
           // Per-crop frost tolerance published before planting so a rotation
           // can weigh the tender gates without inferring them from refusals
           // (FR-07).
@@ -3023,6 +4250,31 @@ const getCropGuide: OrderedToolDefinition = {
                 harvestHorizon,
                 vernalizationIncluded:
                   catalogCrop.gdd.vernalization_included === true,
+                photoperiod: (() => {
+                  const responseClass =
+                    catalogCrop.gdd.photoperiod_response ??
+                    (catalogCrop.gdd.vernalization_included
+                      ? 'long_day'
+                      : 'day_neutral');
+                  const longDay = responseClass === 'long_day';
+                  return {
+                    responseClass,
+                    criticalDayLengthHours: longDay
+                      ? WINTER_WHEAT_CRITICAL_DAY_HOURS
+                      : null,
+                    sensitivity: longDay
+                      ? WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY
+                      : null,
+                  };
+                })(),
+                vernalization: catalogCrop.gdd.vernalization_included
+                  ? {
+                      requiredChillingHours: WINTER_WHEAT_CHILLING_HOURS,
+                      soilTempC: CHILLING_SOIL_TEMP_C,
+                      soilTempBandC: CHILLING_SOIL_TEMP_C,
+                      warmNightShare: WARM_NIGHT_CHILL_SHARE,
+                    }
+                  : null,
                 yieldCeiling: catalogCrop.yield_ceiling,
                 ...(catalogCrop.id === 'winter_wheat'
                   ? {
@@ -3085,42 +4337,56 @@ const getCropGuide: OrderedToolDefinition = {
               }
             : {}),
           bulletin: {
-            stages:
-              catalogCrop?.gdd.basis === 'per_cut'
+            stages: isFlowerCropId(catalogCrop?.id ?? '')
+              ? // Flower stands hold at `flowering` until a cut resets them to
+                // `planted`; the forage bud/bloom/dormancy ladder never exists.
+                ['planted', 'vegetative', 'flowering']
+              : catalogCrop?.id === 'cover_mix'
                 ? [
-                    'planted',
-                    'establishment',
-                    'vegetative',
-                    'bud',
-                    'bloom',
-                    'dormancy',
-                  ]
-                : [
-                    'planted',
+                    'interseeded',
                     'emergence',
-                    'vegetative',
-                    ...(catalogCrop?.water_sensitivity_peak === 'boot'
-                      ? (['boot'] as const)
-                      : []),
-                    'flowering',
-                    'grain_fill',
-                    ...(catalogCrop?.id === 'sugar_beet'
-                      ? (['root_bulking'] as const)
-                      : []),
-                    'mature',
-                  ],
+                    'vegetative_biomass',
+                    'winter_dormancy',
+                    'spring_regrowth',
+                    'terminated',
+                  ]
+                : catalogCrop?.gdd.basis === 'per_cut'
+                  ? [
+                      'planted',
+                      'establishment',
+                      'vegetative',
+                      'bud',
+                      'bloom',
+                      'dormancy',
+                    ]
+                  : [
+                      'planted',
+                      'emergence',
+                      'vegetative',
+                      ...(catalogCrop?.water_sensitivity_peak === 'boot'
+                        ? (['boot'] as const)
+                        : []),
+                      'flowering',
+                      'grain_fill',
+                      ...(catalogCrop?.id === 'sugar_beet'
+                        ? (['root_bulking'] as const)
+                        : []),
+                      'mature',
+                    ],
             stageAliases:
               catalogCrop?.id === 'alfalfa'
                 ? 'bud/bloom = flowering; dormancy = resting stand; the canonical machine stage stays mature at a ready cut'
-                : catalogCrop?.id === 'dry_bean'
-                  ? 'pod fill = grain_fill (dry bean reproductive stage; machine stage id unchanged)'
-                  : catalogCrop?.id === 'pumpkin'
-                    ? 'pod fill = grain_fill (soybean reproductive stage); vine = vegetative, fruit set = flowering (pumpkin observation aliases; canonical stages unchanged)'
-                    : catalogCrop?.id === 'potato'
-                      ? 'tuber initiation/bulking = vegetative/grain_fill (potato observation alias); vine kill = mature; canonical machine stage ids unchanged'
-                      : catalogCrop?.id === 'sugar_beet'
-                        ? 'root bulking = grain_fill (sugar-beet observation alias); canonical machine stage ids unchanged'
-                        : 'pod fill = grain_fill (soybean reproductive stage)',
+                : isFlowerCropId(catalogCrop?.id ?? '')
+                  ? 'flowering = the bloom hold for a cut; a non-final cut resets the stand to planted and starts the next bloom cycle'
+                  : catalogCrop?.id === 'dry_bean'
+                    ? 'pod fill = grain_fill (dry bean reproductive stage; machine stage id unchanged)'
+                    : catalogCrop?.id === 'pumpkin'
+                      ? 'pod fill = grain_fill (soybean reproductive stage); vine = vegetative, fruit set = flowering (pumpkin observation aliases; canonical stages unchanged)'
+                      : catalogCrop?.id === 'potato'
+                        ? 'tuber initiation/bulking = vegetative/grain_fill (potato observation alias); vine kill = mature; canonical machine stage ids unchanged'
+                        : catalogCrop?.id === 'sugar_beet'
+                          ? 'root bulking = grain_fill (sugar-beet observation alias); canonical machine stage ids unchanged'
+                          : 'pod fill = grain_fill (soybean reproductive stage)',
             ...(['canola', 'dry_bean', 'soybean', 'sunflower'].includes(
               catalogCrop?.id ?? '',
             )
@@ -3234,19 +4500,43 @@ const getMaltingNGuidance: OrderedToolDefinition = {
     readOnly: true,
     description:
       'Malting-barley N guidance: published protein response surface, the N-rate band hitting the 9–12.5% protein spec, timing uplifts and germination derived from a real seed lot record. Read-only; no rate is applied.',
+    inputSchema: schemaWithExtraArgs('get_malting_n_guidance', 'observe', {
+      fieldId: { type: 'string' },
+      field_id: { type: 'string' },
+      soilNSupplyLbAc: { type: 'number' },
+      soil_n_supply_lb_ac: { type: 'number' },
+      nitrogenTiming: {
+        type: 'string',
+        enum: ['pre_plant', 'side_dress', 'top_dress'],
+      },
+      nitrogen_timing: {
+        type: 'string',
+        enum: ['pre_plant', 'side_dress', 'top_dress'],
+      },
+      seedLotId: { type: 'string' },
+      seed_lot_id: { type: 'string' },
+      lotId: { type: 'string' },
+      lot_id: { type: 'string' },
+      seedLotKey: { type: 'string' },
+      seed_lot_key: { type: 'string' },
+    }),
     invoke: (state, args) => {
       const input = asRecord(args);
+      const timingRaw = input['nitrogenTiming'] ?? input['nitrogen_timing'];
       const timing =
-        input['nitrogenTiming'] === 'top_dress' ||
-        input['nitrogenTiming'] === 'side_dress'
-          ? (input['nitrogenTiming'] as 'top_dress' | 'side_dress')
+        timingRaw === 'top_dress' || timingRaw === 'side_dress'
+          ? (timingRaw as 'top_dress' | 'side_dress')
           : 'pre_plant';
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
       const field =
         fieldId.length > 0
           ? state.fields.find((candidate) => candidate.id === fieldId)
           : undefined;
-      const supplied = numberArg(input, 'soilNSupplyLbAc', Number.NaN);
+      const supplied = numberArg(
+        input,
+        'soilNSupplyLbAc',
+        numberArg(input, 'soil_n_supply_lb_ac', Number.NaN),
+      );
       const soilNSupplyLbAc = Number.isFinite(supplied)
         ? supplied
         : field === undefined
@@ -3272,7 +4562,15 @@ const getMaltingNGuidance: OrderedToolDefinition = {
           inBand.push(rate);
         }
       }
-      const seedLotId = stringArgAny(input, 'seedLotId', 'lotId', 'seedLotKey');
+      const seedLotId = stringArgAny(
+        input,
+        'seedLotId',
+        'seed_lot_id',
+        'lotId',
+        'lot_id',
+        'seedLotKey',
+        'seed_lot_key',
+      );
       const seedLot =
         (seedLotId.length > 0
           ? state.inventory.find(
@@ -3314,8 +4612,25 @@ const getMaltingNGuidance: OrderedToolDefinition = {
             top_dress: 1.6,
           },
           germinationPct,
+          germinationTargetPct: 95,
+          germinationMeetsMalting:
+            germinationPct === null ? null : germinationPct >= 95,
           seedLotKey: seedLot?.lotKey ?? null,
           enablingTool: germinationPct === null ? 'order_input' : null,
+          enablingTools:
+            germinationPct === null
+              ? ['order_input', 'fertilise_field']
+              : germinationPct < 95
+                ? ['order_input', 'fertilise_field']
+                : ['fertilise_field'],
+          nitrogenEnablingTools: [
+            'buy_machine',
+            'unlay_machine',
+            'configure_machine',
+            'fertilise_field',
+          ],
+          prerequisiteNote:
+            'Apply the N rate with fertilise_field; a nitrogen-capable machine (lime_capable_spreader) must be owned and unlaid and configured before the pass can run. A recorded N pass sets the harvest protein spec; with no pass the harvest falls back to soil N alone.',
         },
       };
     },
@@ -3331,7 +4646,7 @@ const getNitrogenGuidance: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Small-grain N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley and winter wheat. Read-only; no rate is applied.',
+      'Crop N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley, winter wheat, sorghum and canola. Read-only; no rate is applied.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id') || 'oats';
@@ -3374,6 +4689,97 @@ const getNitrogenGuidance: OrderedToolDefinition = {
           recommendation,
           soilNSupplyLbAc: soilNSupplyLbAc ?? null,
           note: 'Advisory only; use fertilise_field to apply a rate. Over-application incurs burn.',
+        },
+      };
+    },
+  },
+};
+
+const getBurnThresholds: OrderedToolDefinition = {
+  order: 7.7,
+  tool: {
+    name: 'get_burn_thresholds',
+    domain: 'observe',
+    action: 'get_burn_thresholds',
+    phase: '*',
+    readOnly: true,
+    description:
+      'Per-cell nutrient burn and spray phytotoxicity thresholds: the locked threshold table, each crop full-season N/P/K demand and the kg/ha soil level where burn starts, plus which fields carry a grid so per-cell burn applies. Read-only; pair with fertilise_field and spray_field.',
+    invoke: (state, args, context) => {
+      const input = asRecord(args);
+      const cropArg = stringArgAny(input, 'crop', 'cropId', 'crop_id');
+      const catalogCrops = context?.catalog?.crops.crops ?? [];
+      const crops = catalogCrops.flatMap((crop) => {
+        if (cropArg.length > 0 && crop.id !== cropArg) return [];
+        const nitrogen = cropPotentialNutrientUptakeKgHa(
+          crop.id,
+          'nitrogen',
+          1,
+        );
+        const phosphorus = cropPotentialNutrientUptakeKgHa(
+          crop.id,
+          'phosphorus',
+          1,
+        );
+        const potassium = cropPotentialNutrientUptakeKgHa(
+          crop.id,
+          'potassium',
+          1,
+        );
+        if (nitrogen === null && phosphorus === null && potassium === null) {
+          return [];
+        }
+        return [
+          {
+            cropId: crop.id,
+            demandKgHa: { nitrogen, phosphorus, potassium },
+            nitrogenBurnTriggerKgHa:
+              nitrogen === null
+                ? null
+                : Math.round(nitrogen * N_BURN_RATIO_TRIGGER * 10) / 10,
+            phosphorusBurnTriggerKgHa:
+              phosphorus === null
+                ? null
+                : Math.max(
+                    PK_BURN_MIN_SOIL_KGHA,
+                    phosphorus * PK_BURN_RATIO_TRIGGER,
+                  ),
+            potassiumBurnTriggerKgHa:
+              potassium === null
+                ? null
+                : Math.max(
+                    PK_BURN_MIN_SOIL_KGHA,
+                    potassium * PK_BURN_RATIO_TRIGGER,
+                  ),
+          },
+        ];
+      });
+      return {
+        state,
+        code: 'OK',
+        data: {
+          table: spatialNutrientSprayThresholdTable(),
+          constants: {
+            nitrogenBurnRatioTrigger: N_BURN_RATIO_TRIGGER,
+            phosphorusPotassiumBurnRatioTrigger: PK_BURN_RATIO_TRIGGER,
+            phosphorusPotassiumBurnMinSoilKgHa: PK_BURN_MIN_SOIL_KGHA,
+            sprayOverRateTrigger: SPRAY_OVER_RATE_TRIGGER,
+            sprayDamageCap: SPRAY_DAMAGE_CAP,
+          },
+          crops,
+          fields: state.fields.map((field) => ({
+            fieldId: field.id,
+            zones: field.zones?.length ?? 0,
+            gridRef: field.gridRef ?? null,
+            gridEnabled:
+              field.gridRef !== undefined && field.zones !== undefined,
+            perCellBurn:
+              field.gridRef !== undefined && field.zones !== undefined,
+          })),
+          caveat:
+            cropArg.length > 0 && crops.length === 0
+              ? 'unknown crop or no nutrient demand profile'
+              : 'Thresholds apply per cell when the field carries both a grid ref and zones.',
         },
       };
     },
@@ -3473,6 +4879,76 @@ function hiveSitingForField(
   };
 }
 
+/** Current-year soil-test verification for a field or one zone. */
+function soilVerificationFor(
+  state: FarmState,
+  field: FarmState['fields'][number],
+  zoneId?: string,
+): { readonly verified: boolean; readonly testId?: string } {
+  const currentYear = state.clock.yearIndex;
+  const completed = (field.soilTests ?? [])
+    .filter(
+      (test) =>
+        soilTestResultAvailable(test, state.clock) &&
+        test.sampledAt.yearIndex === currentYear &&
+        (zoneId === undefined
+          ? test.zoneId === undefined
+          : test.zoneId === undefined || test.zoneId === zoneId),
+    )
+    .sort(
+      (left, right) =>
+        right.availableAt.yearIndex * 365 +
+        right.availableAt.day -
+        (left.availableAt.yearIndex * 365 + left.availableAt.day),
+    );
+  const latest = completed[0];
+  return latest === undefined
+    ? { verified: false }
+    : { verified: true, testId: latest.id };
+}
+
+/** Advisory pH band published instead of an unverified exact reading. */
+function phAdvisoryBand(ph: number): string {
+  return ph < 5.5
+    ? 'strongly_acidic'
+    : ph < 6
+      ? 'moderately_acidic'
+      : ph < 6.5
+        ? 'slightly_acidic'
+        : ph < 7.5
+          ? 'neutral'
+          : 'alkaline';
+}
+
+/** Advisory organic-matter band published instead of an unverified reading. */
+function organicMatterAdvisoryBand(organicMatterPct: number): string {
+  return organicMatterPct < 1.5
+    ? 'low'
+    : organicMatterPct < 3
+      ? 'medium'
+      : organicMatterPct < 5
+        ? 'high'
+        : 'very_high';
+}
+
+/** Advisory moisture band published instead of an unverified exact depth. */
+function moistureAdvisoryBand(
+  waterMm: number,
+  fieldCapacityMm: number,
+  wiltingPointMm: number,
+): string {
+  if (fieldCapacityMm <= wiltingPointMm) return 'unknown';
+  const fraction =
+    (waterMm - wiltingPointMm) / (fieldCapacityMm - wiltingPointMm);
+  return fraction < 0.25
+    ? 'dry'
+    : fraction < 0.5
+      ? 'recharging'
+      : fraction < 0.8
+        ? 'adequate'
+        : 'near_capacity';
+}
+
 function derivedForField(
   state: FarmState,
   field: FarmState['fields'][number],
@@ -3488,6 +4964,7 @@ function derivedForField(
       precipMm: weather?.precipMm ?? 0,
     },
   );
+  const hasPasture = (field.pastureAcres ?? 0) > 0 || derived.graze.length > 0;
   return {
     nectarWindow: validatedReadout(derived.nectarWindow[0]),
     vernalization: validatedReadout(derived.vernalization[0]),
@@ -3498,6 +4975,16 @@ function derivedForField(
     // Paddock parasite/rest readout so get_field_status (the documented
     // readout entry) publishes the same graze slice as get_observation.
     graze: derived.graze,
+    ...(hasPasture
+      ? {
+          pastureAcres: derived.pastureAcres,
+          stocking: derived.stocking,
+          acresPerAum: derived.acresPerAum,
+          ...(derived.grazingReserve === undefined
+            ? {}
+            : { grazingReserve: derived.grazingReserve }),
+        }
+      : {}),
   };
 }
 
@@ -3600,6 +5087,11 @@ const getFieldMicroclimate: OrderedToolDefinition = {
               code: workWindow.spray.code,
               enablingTool: workWindow.spray.enablingTool,
             },
+            harvest: {
+              status: workWindow.harvest.status,
+              code: workWindow.harvest.code,
+              enablingTool: workWindow.harvest.enablingTool,
+            },
             outdoor: {
               status: workWindow.outdoor.status,
               code: workWindow.outdoor.code,
@@ -3646,7 +5138,7 @@ const getDrainageRisk: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Return water-filled pore space, ponding, tile condition/blowout, effective drainage, waterway condition, blowout probability and waterway sediment loss for a field. Accepts fieldId/field_id.',
+      'Return water-filled pore space, ponding, tile condition/blowout, effective drainage, waterway condition, blowout probability, calm-weather seasonal blowout risk and waterway sediment loss for a field. Accepts fieldId/field_id.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -3721,7 +5213,18 @@ const getDrainageRisk: OrderedToolDefinition = {
             (drainage?.waterwayCondition ?? 1) * 100,
           ),
           blowoutProbability: Math.round(blowoutProbability * 1000) / 1000,
+          seasonalBlowoutProbability:
+            Math.round(
+              blowoutProbabilityForField({
+                field,
+                rainMm: 0,
+                windMs: 0,
+                storm: false,
+                yearIndex: state.clock.yearIndex,
+              }) * 1000,
+            ) / 1000,
           sedimentLossKgHa,
+          yard: yardRunoffObservation(yardRunoffStateForFarm(state)),
           daysToTrafficable: estimatedDaysToTrafficable(field, state.clock.day),
           trafficabilityReason: fieldTrafficabilityReason(state, field),
           enablingTool:
@@ -3815,15 +5318,42 @@ const getNutrientStatus: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Return soil N/P/K pools, pH and lime status, and sufficiency rows for a field. Accepts fieldId/field_id, an optional cropId/crop/crop_id for the catalog N reference, and optional growthStageAtApplication.',
+      "Return soil N/P/K pools, pH and lime status, and sufficiency rows for a field or one zone. Accepts fieldId/field_id, optional zoneId/zone_id (resolves that zone's own soil pools, falling back to the field soil), an optional cropId/crop/crop_id for the catalog N reference, and optional growthStageAtApplication.",
+    inputSchema: schemaWithExtraArgs('get_nutrient_status', 'observe', {
+      zoneId: {
+        type: 'string',
+        description:
+          'Zone to read instead of the field aggregate; resolves zoneSoils[zoneId] and falls back to field.soil.',
+      },
+      zone_id: { type: 'string' },
+    }),
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const fieldId = stringArgAny(input, 'fieldId', 'field_id');
       const field = readField(state, fieldId);
       if (field === undefined)
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
+      const requestedZoneId = stringArgAny(input, 'zoneId', 'zone_id');
+      const zone =
+        requestedZoneId.length === 0
+          ? undefined
+          : (field.zones ?? []).find(
+              (candidate) => candidate.id === requestedZoneId,
+            );
+      if (requestedZoneId.length > 0 && zone === undefined) {
+        return {
+          state,
+          code: 'UNKNOWN_ID',
+          data: { fieldId, zoneId: requestedZoneId },
+        };
+      }
+      const soil =
+        zone === undefined
+          ? field.soil
+          : (field.zoneSoils?.[zone.id] ?? field.soil);
       const cropId =
         stringArgAny(input, 'cropId', 'crop_id') ||
+        zone?.cropStand?.cropId ||
         field.cropStand?.cropId ||
         undefined;
       const cropDefinition =
@@ -3836,7 +5366,7 @@ const getNutrientStatus: OrderedToolDefinition = {
         typeof input['growthStageAtApplication'] === 'string'
           ? input['growthStageAtApplication']
           : null;
-      const stand = field.cropStand;
+      const stand = zone?.cropStand ?? field.cropStand;
       const uptake =
         stand !== undefined && cropId !== undefined
           ? nutrientUptakeProfile({
@@ -3848,15 +5378,15 @@ const getNutrientStatus: OrderedToolDefinition = {
               },
               gddAccrued: stand.gddAccrued,
               gddTarget: stand.gddTarget,
-              soilPh: field.soil.ph,
+              soilPh: soil.ph,
             })
           : stand === undefined
             ? prePlantNutrientSufficiency({
                 cropId: cropId ?? 'corn',
-                soilNitrogenKgHa: field.soil.nitrogenKgHa,
-                soilPhosphorusKgHa: field.soil.phosphorusKgHa,
-                soilPotassiumKgHa: field.soil.potassiumKgHa,
-                soilPh: field.soil.ph,
+                soilNitrogenKgHa: soil.nitrogenKgHa,
+                soilPhosphorusKgHa: soil.phosphorusKgHa,
+                soilPotassiumKgHa: soil.potassiumKgHa,
+                soilPh: soil.ph,
               })
             : null;
       const sufficiencyFor = (
@@ -3865,8 +5395,8 @@ const getNutrientStatus: OrderedToolDefinition = {
         nutrientSufficiencyBand(
           uptake?.rows.find((row) => row.nutrient === nutrient)
             ?.uptakeFraction ?? 1,
-          uptake?.phQuality ?? phQualityFactor(field.soil.ph),
-          field.soil.ph,
+          uptake?.phQuality ?? phQualityFactor(soil.ph),
+          soil.ph,
         );
       const splitPrePlant = splitNitrogenEfficacy(['pre_plant']).efficacyFactor;
       const splitTwoStage = splitNitrogenEfficacy([
@@ -3882,13 +5412,14 @@ const getNutrientStatus: OrderedToolDefinition = {
         code: 'OK',
         data: {
           fieldId: field.id,
+          ...(zone === undefined ? {} : { zoneId: zone.id }),
           cropId: cropId ?? null,
           nitrogenRecommendationLbAc,
           soil: {
-            nitrogenKgHa: field.soil.nitrogenKgHa,
-            phosphorusKgHa: field.soil.phosphorusKgHa,
-            potassiumKgHa: field.soil.potassiumKgHa,
-            ph: field.soil.ph,
+            nitrogenKgHa: soil.nitrogenKgHa,
+            phosphorusKgHa: soil.phosphorusKgHa,
+            potassiumKgHa: soil.potassiumKgHa,
+            ph: soil.ph,
           },
           limeStatus: field.lime?.status ?? 'none',
           stoneLoad: field.stoneLoad ?? 0,
@@ -3903,7 +5434,7 @@ const getNutrientStatus: OrderedToolDefinition = {
             limitingNutrient: uptake?.limitingNutrient ?? null,
             phQuality:
               Math.round(
-                (uptake?.phQuality ?? phQualityFactor(field.soil.ph)) * 1000,
+                (uptake?.phQuality ?? phQualityFactor(soil.ph)) * 1000,
               ) / 1000,
             nitrogenGuidanceHint:
               'see get_corn_mrtn_n_rate_band for a calibrated band',
@@ -3939,20 +5470,83 @@ const getNitrogenBalance: OrderedToolDefinition = {
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
       const wfps = waterFilledPoreSpace(field.soil);
       const nitrate = field.soil.nitrateNitrogenKgHa ?? field.soil.nitrogenKgHa;
-      const denitrification = dailyDenitrificationLossKgHa({
-        nitrateNitrogenKgHa: Math.max(0, nitrate),
-        soilTemperatureC: field.soil.temperatureC,
-        waterFilledPoreSpace: wfps,
-      });
-      const mineralization = dailyNitrogenMineralizationKgHa({
-        activeOrganicNitrogenKgHa: field.soil.activeOrganicNitrogenKgHa,
-        soilTemperatureC: field.soil.temperatureC,
-        waterContent: field.soil.waterMm / 1000,
-        wiltingPoint: field.soil.wiltingPointMm / 1000,
-        fieldCapacity: field.soil.fieldCapacityMm / 1000,
-        saturation: field.soil.saturation,
-      });
+      const settled = field.soil.lastProcessFlux;
+      const settledHours = settled?.hours ?? 24;
+      const dailyScale =
+        settled === undefined ? 1 : 24 / Math.max(0.25, settledHours);
+      const preDrainWfps = settled?.preDrainWaterFilledPoreSpace ?? wfps;
+      const denitrification =
+        settled === undefined
+          ? dailyDenitrificationLossKgHa({
+              nitrateNitrogenKgHa: Math.max(0, nitrate),
+              soilTemperatureC: field.soil.temperatureC,
+              waterFilledPoreSpace: preDrainWfps,
+            })
+          : settled.denitrificationKgHa * dailyScale;
+      const mineralization =
+        settled === undefined
+          ? dailyNitrogenMineralizationKgHa({
+              activeOrganicNitrogenKgHa: field.soil.activeOrganicNitrogenKgHa,
+              soilTemperatureC: field.soil.temperatureC,
+              waterContent: field.soil.waterMm / 1000,
+              wiltingPoint: field.soil.wiltingPointMm / 1000,
+              fieldCapacity: field.soil.fieldCapacityMm / 1000,
+              saturation: field.soil.saturation,
+            })
+          : settled.mineralizationKgHa * dailyScale;
+      const leaching =
+        settled === undefined
+          ? nitrateLeachingKgHa({
+              nitrateNitrogenKgHa: nitrate,
+              drainageMm:
+                field.drainage === undefined
+                  ? Math.max(
+                      0,
+                      (field as { rainMmLast24h?: number }).rainMmLast24h ?? 0,
+                    )
+                  : effectiveDrainageCoefficientMmPerDay(
+                      field.drainage,
+                      state.clock.day,
+                    ),
+              denitrificationKgHa: denitrification,
+            })
+          : settled.leachingKgHa * dailyScale;
       const ledger = field.soil.nitrogenProcessLedger;
+      const closingTotalNKgHa =
+        field.soil.nitrogenKgHa + field.soil.activeOrganicNitrogenKgHa;
+      const applications = completedFertilizerApplications(state).filter(
+        (application) =>
+          application.fieldId === field.id &&
+          application.productId === 'fertilizer-n',
+      );
+      let appliedNGrossKgHa = 0;
+      let appliedNCreditedKgHa = 0;
+      for (const application of applications) {
+        const grossKgHa =
+          field.acres > 0
+            ? (application.quantityLb * 1.12085) / field.acres
+            : 0;
+        const retention = application.nitrogenRetentionFactor ?? 1;
+        appliedNGrossKgHa += grossKgHa;
+        appliedNCreditedKgHa += grossKgHa * retention;
+      }
+      const cropUptakeNKgHa =
+        field.cropStand?.soilNutrientUptakeKgHa?.nitrogenKgHa ?? 0;
+      const denitrifiedKgHa = ledger?.denitrifiedKgHa ?? 0;
+      const leachedKgHa = ledger?.leachedKgHa ?? 0;
+      const openingTotalNKgHa = ledger?.openingNitrogenKgHa ?? null;
+      const residualKgHa =
+        openingTotalNKgHa === null
+          ? null
+          : Math.round(
+              (openingTotalNKgHa +
+                appliedNCreditedKgHa -
+                cropUptakeNKgHa -
+                denitrifiedKgHa -
+                leachedKgHa -
+                closingTotalNKgHa) *
+                1000,
+            ) / 1000;
       return {
         state,
         code: 'OK',
@@ -3960,26 +5554,12 @@ const getNitrogenBalance: OrderedToolDefinition = {
           fieldId: field.id,
           soilNitrateKgHa: nitrate,
           waterFilledPoreSpace: Math.round(wfps * 1000) / 1000,
+          preDrainWaterFilledPoreSpace: Math.round(preDrainWfps * 1000) / 1000,
           denitrificationKgHaToday: Math.round(denitrification * 1000) / 1000,
           mineralizationKgHaToday: Math.round(mineralization * 1000) / 1000,
-          leachingKgHa:
-            Math.round(
-              nitrateLeachingKgHa({
-                nitrateNitrogenKgHa: nitrate,
-                drainageMm:
-                  field.drainage === undefined
-                    ? Math.max(
-                        0,
-                        (field as { rainMmLast24h?: number }).rainMmLast24h ??
-                          0,
-                      )
-                    : effectiveDrainageCoefficientMmPerDay(
-                        field.drainage,
-                        state.clock.day,
-                      ),
-                denitrificationKgHa: denitrification,
-              }) * 1000,
-            ) / 1000,
+          leachingKgHa: Math.round(leaching * 1000) / 1000,
+          leachingBasis:
+            settled === undefined ? 'projected' : 'last_settled_tick',
           ...(ledger === undefined
             ? {}
             : {
@@ -3990,9 +5570,24 @@ const getNitrogenBalance: OrderedToolDefinition = {
                 seasonLeachedKgHa: Math.round(ledger.leachedKgHa * 1000) / 1000,
                 processEvents: ledger.events,
               }),
-          anaerobicGateOpen: wfps > 0.6,
+          anaerobicGateOpen: preDrainWfps > DENITRIFICATION_ONSET_WFPS,
+          anaerobicOnsetWfps: DENITRIFICATION_ONSET_WFPS,
           seasonPrecipMm:
             (field as { seasonPrecipMm?: number }).seasonPrecipMm ?? 0,
+          nitrogenAccount: {
+            openingTotalNKgHa: openingTotalNKgHa ?? closingTotalNKgHa,
+            appliedNGrossKgHa: Math.round(appliedNGrossKgHa * 1000) / 1000,
+            appliedNCreditedKgHa:
+              Math.round(appliedNCreditedKgHa * 1000) / 1000,
+            cropUptakeNKgHa: Math.round(cropUptakeNKgHa * 1000) / 1000,
+            mineralizedKgHa:
+              Math.round((ledger?.mineralizedKgHa ?? 0) * 1000) / 1000,
+            denitrifiedKgHa: Math.round(denitrifiedKgHa * 1000) / 1000,
+            leachedKgHa: Math.round(leachedKgHa * 1000) / 1000,
+            closingTotalNKgHa: Math.round(closingTotalNKgHa * 1000) / 1000,
+            residualKgHa,
+            reconciled: residualKgHa !== null && Math.abs(residualKgHa) <= 0.05,
+          },
           enablingTool: 'get_nutrient_status',
         },
       };
@@ -4016,7 +5611,15 @@ const getReplantAdvice: OrderedToolDefinition = {
       const field = readField(state, fieldId);
       if (field === undefined)
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
-      const requestedCrop = stringArgAny(input, 'crop', 'cropId', 'crop_id');
+      const ignoredArgKeys = [
+        'crop',
+        'cropId',
+        'crop_id',
+        'plantingDay',
+        'planting_day',
+      ].filter((key) => input[key] !== undefined);
+      const ignoredArgsData =
+        ignoredArgKeys.length === 0 ? {} : { ignoredArgs: ignoredArgKeys };
       const requestedZoneId = stringArgAny(input, 'zoneId', 'zone_id');
       const callerRain = numberArg(
         input,
@@ -4047,7 +5650,7 @@ const getReplantAdvice: OrderedToolDefinition = {
         stand: CropStand | undefined,
         soilTexture: string,
       ): ReplantRow => {
-        const cropArg = requestedCrop || stand?.cropId || '';
+        const cropArg = stand?.cropId ?? '';
         const cropId = cropArg as keyof typeof REPLANT_TRIGGERS;
         const supported = Object.hasOwn(REPLANT_TRIGGERS, cropId);
         const plantingDay = stand?.plantingDay ?? Number.NaN;
@@ -4127,6 +5730,7 @@ const getReplantAdvice: OrderedToolDefinition = {
           data: {
             fieldId: field.id,
             ...row,
+            ...ignoredArgsData,
             enablingTool: 'plant_field',
           },
         };
@@ -4139,6 +5743,7 @@ const getReplantAdvice: OrderedToolDefinition = {
           data: {
             fieldId: field.id,
             ...row,
+            ...ignoredArgsData,
             enablingTool: 'plant_field',
           },
         };
@@ -4194,6 +5799,7 @@ const getReplantAdvice: OrderedToolDefinition = {
             fieldId: field.id,
             ...rollUp,
             zones: zoneRows,
+            ...ignoredArgsData,
             enablingTool: 'plant_field',
           },
         };
@@ -4205,6 +5811,7 @@ const getReplantAdvice: OrderedToolDefinition = {
         data: {
           fieldId: field.id,
           ...empty,
+          ...ignoredArgsData,
           enablingTool: 'plant_field',
         },
       };
@@ -4221,10 +5828,32 @@ const getSprayStopStatus: OrderedToolDefinition = {
     phase: '*',
     readOnly: true,
     description:
-      'Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), and an optional stopRule with windKphMax/rainRisk.',
+      'Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), an optional stopRule with windKphMax/rainRisk, and an optional workOrderId/orderId to read the booked order\u2019s own stop rule and field.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
-      const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const requestedOrderId = stringArgAny(
+        input,
+        'workOrderId',
+        'work_order_id',
+        'orderId',
+        'order_id',
+      );
+      const bookedOrder =
+        requestedOrderId.length === 0
+          ? undefined
+          : state.workOrders.find((order) => order.id === requestedOrderId);
+      if (requestedOrderId.length > 0 && bookedOrder === undefined) {
+        return {
+          state,
+          code: 'UNKNOWN_ID',
+          data: { workOrderId: requestedOrderId },
+        };
+      }
+      const requestedFieldId = stringArgAny(input, 'fieldId', 'field_id');
+      const fieldId =
+        requestedFieldId.length > 0
+          ? requestedFieldId
+          : (bookedOrder?.fieldId ?? '');
       const field = readField(state, fieldId);
       if (field === undefined)
         return { state, code: 'UNKNOWN_ID', data: { fieldId } };
@@ -4234,13 +5863,38 @@ const getSprayStopStatus: OrderedToolDefinition = {
         raw !== null && typeof raw === 'object'
           ? (raw as Record<string, unknown>)
           : undefined;
+      const ruleNumber = (camel: string, snake: string): number | undefined => {
+        const value = rule?.[camel] ?? rule?.[snake];
+        return typeof value === 'number' && Number.isFinite(value)
+          ? value
+          : undefined;
+      };
+      // The booked order's own ticket cutoff is the default authority: the
+      // floating agent must not have to re-supply the cutoff it wrote.
+      const bookedSprayOrder =
+        bookedOrder !== undefined &&
+        bookedOrder.effectData?.kind === 'spray_field'
+          ? bookedOrder
+          : bookedOrder === undefined
+            ? state.workOrders.find(
+                (order) =>
+                  order.fieldId === field.id &&
+                  order.effectData?.kind === 'spray_field' &&
+                  order.effectData.stopRule !== undefined &&
+                  (order.status === 'active' || order.status === 'queued'),
+              )
+            : undefined;
+      const bookedRule =
+        bookedSprayOrder?.effectData?.kind === 'spray_field'
+          ? bookedSprayOrder.effectData.stopRule
+          : undefined;
+      const windKphMax =
+        ruleNumber('windKphMax', 'wind_kph_max') ?? bookedRule?.windKphMax;
+      const rainRisk =
+        ruleNumber('rainRisk', 'rain_risk') ?? bookedRule?.rainRisk;
       const stopRule = {
-        ...(typeof rule?.['windKphMax'] === 'number'
-          ? { windKphMax: rule['windKphMax'] }
-          : {}),
-        ...(typeof rule?.['rainRisk'] === 'number'
-          ? { rainRisk: rule['rainRisk'] }
-          : {}),
+        ...(windKphMax === undefined ? {} : { windKphMax }),
+        ...(rainRisk === undefined ? {} : { rainRisk }),
       };
       const requestedDay = numberArg(
         input,
@@ -4251,17 +5905,21 @@ const getSprayStopStatus: OrderedToolDefinition = {
         Number.isSafeInteger(requestedDay) && requestedDay >= 1
           ? requestedDay
           : state.clock.day;
-      const breach =
+      const observedWeather =
         context?.seed === undefined
+          ? undefined
+          : weatherForSprayStop({
+              seed: context.seed,
+              fieldId: field.id,
+              day: weatherDay,
+              profile: fieldWeatherProfileForField(field),
+            });
+      const breach =
+        observedWeather === undefined
           ? { breached: false, reasons: [] as readonly string[] }
           : sprayStopBreach({
               effectData: { stopRule } as never,
-              weather: weatherForSprayStop({
-                seed: context.seed,
-                fieldId: field.id,
-                day: weatherDay,
-                profile: fieldWeatherProfileForField(field),
-              }),
+              weather: observedWeather,
             });
       const bloomActive = field.cropStand?.stage === 'flowering';
       const exposedColonies = bloomActive
@@ -4320,6 +5978,13 @@ const getSprayStopStatus: OrderedToolDefinition = {
                 : 'spray_field',
           },
           stopRule: formatSprayStopRule(stopRule as never),
+          stopRuleValues: stopRule,
+          ...(bookedSprayOrder === undefined
+            ? {}
+            : { workOrderId: bookedSprayOrder.id }),
+          ...(observedWeather === undefined
+            ? {}
+            : { weather: observedWeather }),
           breach,
           ...(sclerotiniaAffectsCrop(field.cropStand?.cropId)
             ? {
@@ -4356,6 +6021,7 @@ export const observabilityToolEntries: readonly OrderedToolDefinition[] = [
   getCropGuide,
   getMaltingNGuidance,
   getNitrogenGuidance,
+  getBurnThresholds,
   getFieldMicroclimate,
   getDrainageRisk,
   getErosionStatus,

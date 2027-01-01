@@ -87,16 +87,21 @@ const WORKER = {
 };
 
 function crewed(state: FarmState): FarmState {
+  const crew = [
+    { ...WORKER, id: workerId },
+    ...Array.from({ length: 3 }, (_, index) => ({
+      ...WORKER,
+      id: `${workerId}-${index + 2}`,
+    })),
+  ];
   return {
     ...state,
-    labour: { workers: [WORKER], wagesPayableCents: 0 },
-    workerSeams: [
-      {
-        workerId,
-        specialty: 'machine_operator',
-        specialtySkill: 0.7,
-      } as never,
-    ],
+    labour: { workers: crew, wagesPayableCents: 0 },
+    workerSeams: crew.map((worker) => ({
+      workerId: worker.id,
+      specialty: 'flower_cutter',
+      specialtySkill: 0.7,
+    })) as never,
     extendedSystems: {
       ...state.extendedSystems,
       labourCompliance: {
@@ -182,7 +187,9 @@ describe('cut work order end-to-end', () => {
     };
     let bound = false;
     for (let index = 0; index < 12; index += 1) {
-      current = runTick(current, [scheduler]);
+      current = runTick(current, [scheduler], undefined, undefined, {
+        allowPartialSystems: true,
+      });
       const order = current.workOrders.find(
         (entry) => entry.id === 'WO-CUT-E2E',
       );
@@ -225,7 +232,9 @@ describe('cut work order end-to-end', () => {
     expect(bookedCents).toBeGreaterThan(0);
     expect(budget?.labourCents).toBe(bookedCents);
     // A further scheduler tick cannot settle the completed order again.
-    const after = runTick(current, [scheduler]);
+    const after = runTick(current, [scheduler], undefined, undefined, {
+      allowPartialSystems: true,
+    });
     expect(labourLedgerLines(after)).toHaveLength(1);
   });
 

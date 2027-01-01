@@ -51,3 +51,61 @@ Severity-ranked, from the current tree and fixed-seed `--seed 1` probes on 2026-
 
 - **Full 365-day probe blocked by performance.** `advance_one_day` measured 15.3 s at seed 1, extrapolating to ~93 minutes for 1,460 ticks. Probes used real dispatcher state harnesses + one live `advance_one_day` wet-clock tick + `runDetectionSweep` instead.
 - Every finding should have a positive and a negative regression test in `tests/unit/`; the probes above can be converted directly (seed 1, dispatcher `invokeTool`).
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree. Every finding is either implemented and verified by a test (or documented as already-fixed in the tree) or left with explicit evidence.
+
+### F-01 (High) — Residue-test failure path unreachable for lawful saleable lots — **Implemented and verified**
+
+- **Change:** `src/farmbench/tools/registry/food-safety-residue-lab.ts`
+  - `residueLabGate` no longer returns `WITHDRAWAL_ACTIVE` for an active treatment withdrawal; it still refuses quarantined herds and the shared lot hold/unsound gate.
+  - `run_residue_test` now derives `withdrawalActive` from persisted herd state (`lotWithdrawalProbe` + `matchingWithdrawalActive`) and passes it to `residueTestOutcome` instead of the hardcoded `withdrawalActive: false`. The response now also publishes `withdrawalActive`.
+- **Effect:** a traceable milk/egg lot from a treated herd can produce a failing (`RESIDUE`, 65% risk, 30,000 c fine) screen; once the withdrawal lapses the persisted failure rejects a sale with `RESIDUE_REJECTED`, docks `livestock_buyer` by 10 and the once-keyed fine is not posted twice. The sale-side `WITHDRAWAL_ACTIVE` guard is untouched.
+- **Tests:** updated `tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts` (two stale tests that encoded the old "screen refused during withdrawal" contract) and added `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` (F-01 regression: treated-herd screen fails → withdrawal lapses → `sell_product` returns `RESIDUE_REJECTED` with buyer standing 60).
+- **Intentional behavior change:** `run_residue_test` is now allowed while a herd withdrawal is active; withdrawal risk is priced by the seeded screen instead of a free refusal.
+
+### F-02 (High) — `get_observation` hides harvested/downgraded lots behind a 4-lot id-sorted cap — **Implemented and verified**
+
+- **Status:** the tree already carried the fix from a prior audit: `buildSalesObservationSlices` ranks marketable/graded lots ahead of inert consumables and publishes `saleableLotsDropped` + `inventoryLookupTool: 'get_inventory'`.
+- **Regression added:** `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` (F-02): after adding a PHI-downgraded harvested lot to the four opening consumable lots, `sales.saleableLots[0]` is the harvested lot with `phiViolated: true`, and `saleableLotsDropped >= 1`.
+
+### F-03 (Medium) — Crop traceability not enforced at sale, contradicting the docs — **Implemented (documentation corrected)**
+
+- **Change:** `lat.md/compliance-trade.md` ("Food safety" leading paragraph) now states that residue tests and withdrawals gate animal sales, traceability gates residue-tested animal, processed and alternate-outlet sales, and primary grain spot sales deliberately relax the per-lot lineage check. `src/farmbench/engine/food-safety.ts#lotConsumptionBlock`'s sync comment was corrected to match.
+- **Rationale:** `sell_spot`, `market-channels`, `sharedOutletLotBlock('neighbour_sale')` and the waste system deliberately pass `requireTraceability: residueTestRequired(...)` for crops; tightening grain spot sales would be a broad gameplay change outside this finding and conflicting fixtures across the suite. The docs now match implemented behavior.
+- **Verified:** `lat check` (no new error for `lat.md/compliance-trade.md`) and the residue-tested `TRACEABILITY_INCOMPLETE` behavior remains covered by `tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts` (FSL-07).
+
+### F-04 (Medium) — Downgraded/PHI lot carried at par in inventory NAV until sold — **Implemented and verified**
+
+- **Change:** `src/farmbench/engine/scoring.ts#refusedLotNavHaircutCents` now also marks down held lots whose settlement grade (`effectiveGradeForLot`) carries a published discount (`gradeDiscountResolution`), so a persisted `sample`/PHI or wet-held lot cannot sit at par in writing NAV.
+- **Test:** `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` (F-04): a `sample` lot marks inventory NAV down 69,000 c (15% of 460,000) versus an identical `US No. 1` lot.
+- **Intentional behavior change:** `computeNav` inventory bucket is lower for lots whose effective settlement grade is discounted; `lot.valueCents` is unchanged so settlement caps and discounts are not double-counted.
+
+### F-05 (Medium) — PHI handling diverges between zoned and whole-field harvest — **Implemented and verified**
+
+- **Change:** aligned zoned harvest with the canonical whole-field policy (harvest, force `sample`, record violation):
+  - `src/farmbench/engine/crop-zones.ts#harvestZone` no longer throws `ZONE_PHI_BLOCKED`; `phiViolated` is computed from `isZonePhiBlocked`, the lot grade is forced to `sample`, and the zone lot's `harvestReport.phiViolated` is stamped.
+  - `src/farmbench/engine/zone-fanout.ts#planHarvestFanout` no longer skips a PHI zone.
+  - `src/farmbench/engine/crop-zone-commit.ts` no longer skips the PHI zone and records a `spray_label` violation (`recordViolation`) when the harvested zone was inside PHI.
+- **Tests:** updated `tests/unit/engine/crop-zones.test.ts` and `tests/unit/runner/zone-tools.test.ts` to expect the sample-grade/violation outcome; added `F-05` regression in `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts`.
+- **Intentional behavior change:** zoned harvest inside PHI now succeeds with a sample-grade lot and `spray_label` violation rather than returning `ZONE_PHI_BLOCKED`.
+
+### F-06 (Low) — `droughtOutletAdvisory` reports the stale lot grade for a sample lot — **Implemented and verified**
+
+- **Change:** `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock` now derives its base grade from `effectiveGradeForLot(input.lot)` rather than the raw `lot.grade`, so the advisory quotes the grade the lot will actually settle at.
+- **Test:** `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` (F-06): a wet-held lot persisted as `US No. 1` is reported as `sample` by `droughtOutletLotBlock`.
+
+### F-07 (Low) — Grain PHI status not surfaced by `get_food_safety_status` — **Implemented and verified**
+
+- **Change:** `src/farmbench/tools/registry/w3-read-tools.ts#get_food_safety_status` now publishes a `grainLots` array for non-residue-tested lots with `grade` (effective settlement grade), `persistedGrade`, `phiViolated`, `traceable` and `traceabilityLotId`, and its description mentions grain PHI state.
+- **Test:** `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` (F-07): a PHI-downgraded corn lot appears in `grainLots` with `grade: 'sample'` and `phiViolated: true`.
+
+### F-08 (Info) — Caller price rejection, canonical grade table and anti-mint — **No action (sound)**
+
+- Unchanged; existing tests cover `CALLER_PRICING_IGNORED`, `GRADE_DISCOUNTS` object identity and sample rate 0.15.
+
+### Notes
+
+- No golden/reference artifacts were regenerated.
+- The full 365-day dispatcher season remains out of scope for this environment (tick cost); the verification probes are unchanged.

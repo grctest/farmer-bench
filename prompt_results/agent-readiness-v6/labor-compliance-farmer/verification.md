@@ -83,3 +83,27 @@ Read-only introspection (`bun run` of `exportToolSchemas()` / `validateToolArgs(
 1. Read `lat.md/compliance-trade.md`, `machinery-labor.md`, `environmental-systems.md`, `finance.md`, `finance-night.md`, `community-welfare.md`, `scoring.md`, `scheduler.md`, `tool-catalog.md`, `tool-plumbing.md`, `validity-evidence.md`; `README.md`; `CHANGELOG.md`.
 2. Read `src/farmbench/engine/labour-compliance.ts` (full), `compliance-system.ts` (penalty), `compliance.ts` (sweep + requirements), `labor.ts` (settle/withholding), `labour-management.ts` (payroll constants), `safety.ts`, `safety-system.ts`, `labor-system.ts` (injury/payroll/Night pass), `finance/payroll-night.ts` (full), `finance-system.ts` (order), `tools/registry/compliance.ts` (941-1060), `tools/registry/labor-payroll.ts` (full), `tools/registry/observe.ts` (get_safety_status), `observe-alerts.ts` (named deadlines, labour compliance observation, notice maps), `observe-views.ts` (crew readiness PPE, deadlines), `state/invariants-extra.ts` (460-489).
 3. Ran no builds, no tests, no probes.
+
+## Implementation verification (2026-12-31)
+
+All six findings were re-derived against current source, fixed, and verified with targeted commands.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/v6-labor-compliance-farmer.test.ts` | **PASS** — 7 tests, 34 assertions (F-01 x2, F-02, F-03, F-04 x2, F-06). |
+| `timeout 180 bun test tests/unit/v6-workforce-compliance.test.ts -t "never-filed"` | **PASS** — 1 test (cumulative accrual now asserted). |
+| `timeout 180 bun test tests/unit/v6-finance-lease-insurance.test.ts` | F-05 single-owner test **PASS**; 2 pre-existing unrelated failures (`operating-line repayment is clamped to available cash`, honey-withdrawal counterparty check). |
+| `timeout 180 bun test tests/unit/engine/labour-compliance-safety.test.ts` | **PASS** — 5 tests. |
+| `timeout 180 bun test tests/unit/engine/compliance-year-growth.test.ts` | **PASS** — 2 tests (including unfiled labour accrual across year boundary). |
+| `timeout 180 bunx biome check <8 touched files>` | **PASS** — 0 errors, 8 pre-existing warnings. |
+| `timeout 180 bun run lat-coverage` | Exit 1 on pre-existing repo-wide duplicate-target/unanchored-test debt; no reported issue in the edited `compliance-trade`/`finance-night` sections. |
+
+### Source changes verified
+
+- `src/farmbench/engine/labour-compliance.ts` — `advanceLabourComplianceNight` (no seam early-return, cumulative obligation delta, year-scoped follow-up, prior-obligation-aware follow-up, `changed` no-op guard), `labourFilingAnnualLiabilityCents` (single preview authority), `fileLabourFiling` (`recordId` echo).
+- `src/farmbench/tools/registry/compliance.ts` — `recordId` in `file_labour_compliance` data; `get_labour_compliance_status` previews pass prior charged cents.
+- `src/farmbench/tools/registry/observe.ts` — `get_safety_status` worker injury/illness/comp fields and notice filter.
+- `src/farmbench/engine/finance/payroll-night.ts` — unfiled-obligation loop removed (single owner).
+- `src/farmbench/engine/observe-alerts.ts` — `LABOUR_FILING_OVERDUE` counted and mapped to `file_labour_compliance`.
+- `lat.md/compliance-trade.md`, `lat.md/finance-night.md` — corrected descriptions of the implemented penalty behaviour.
+- `tests/unit/v6-labor-compliance-farmer.test.ts` — new regression suite; `tests/unit/v6-workforce-compliance.test.ts`, `tests/unit/v6-finance-lease-insurance.test.ts` — stale assertions updated to the corrected contract.

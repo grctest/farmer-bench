@@ -51,6 +51,31 @@ function stagedState(): FarmState {
   };
 }
 
+function standardBinState(): FarmState {
+  const base = buildStartingState(catalog);
+  return {
+    ...base,
+    clock: { ...base.clock, phase: 'evening' },
+    market: {
+      ...(base.market ?? {}),
+      pricesCents: { ...(base.market?.pricesCents ?? {}), corn: 500 },
+    },
+    inventory: [
+      ...base.inventory,
+      {
+        id: 'L-STANDARD-BIN',
+        productId: 'corn',
+        quantity: 100,
+        unit: 'bu' as const,
+        valueCents: 50_000,
+        grade: 'US No. 1',
+        moisturePct: 14,
+        storageStructureId: 'grain_bin_hopper',
+      },
+    ],
+  };
+}
+
 describe('sales tails: delivery enforcement', () => {
   test('a caller cannot opt out of the engine delivery mandate', () => {
     const state = stagedState();
@@ -159,5 +184,66 @@ describe('sales tails: delivery enforcement', () => {
     };
     const kept = applyDeliveryWindowMisses(onTime, onTime.clock);
     expect(kept.finance.cashCents).toBe(onTime.finance.cashCents);
+  });
+
+  test('standard opening: sell_spot cannot bypass the delivery gate', () => {
+    const state = standardBinState();
+    expect(state.elevator).toBeUndefined();
+    const before = state.finance.cashCents;
+    const blocked = sellSpot(state, {
+      lotId: 'L-STANDARD-BIN',
+      crop: 'corn',
+      quantity: 10,
+    });
+    expect(blocked.code).toBe('DELIVERY_REQUIRED');
+    expect(blocked.data).toMatchObject({ enablingTool: 'haul_load' });
+    expect(blocked.state.finance.cashCents).toBe(before);
+    const counterparties = blocked.state.reputation?.counterparties ?? {};
+    expect(counterparties['grain_bin_hopper']).toBeUndefined();
+    expect(Object.keys(counterparties).length).toBe(
+      Object.keys(state.reputation?.counterparties ?? {}).length,
+    );
+  });
+
+  test('standard opening: a delivered lot settles against buyer standing, not a bin id', () => {
+    const state = standardBinState();
+    const delivered: FarmState = {
+      ...state,
+      inventory: state.inventory.map((lot) =>
+        lot.id === 'L-STANDARD-BIN'
+          ? { ...lot, storageStructureId: 'elevator' }
+          : lot,
+      ),
+    };
+    const sold = sellSpot(delivered, {
+      lotId: 'L-STANDARD-BIN',
+      crop: 'corn',
+      quantity: 10,
+    });
+    expect(sold.code).toBe('OK');
+    const buyer = sold.data['buyer'] as string;
+    const counterparties = sold.state.reputation?.counterparties ?? {};
+    expect(counterparties['grain_bin_hopper']).toBeUndefined();
+    expect(counterparties[buyer]).toBeDefined();
+  });
+
+  test('a same-day evening spot sale settles with no false delivery miss', () => {
+    const state = stagedState();
+    const delivered: FarmState = {
+      ...state,
+      clock: { ...state.clock, phase: 'evening' },
+      inventory: state.inventory.map((lot) =>
+        lot.id === 'L-TAILS-DELIVERY'
+          ? { ...lot, storageStructureId: 'elevator' }
+          : lot,
+      ),
+    };
+    const sold = sellSpot(delivered, {
+      lotId: 'L-TAILS-DELIVERY',
+      crop: 'corn',
+      quantity: 10,
+    });
+    expect(sold.code).toBe('OK');
+    expect(sold.data).not.toHaveProperty('deliveryWindowMissed');
   });
 });

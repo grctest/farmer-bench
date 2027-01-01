@@ -1,7 +1,6 @@
 # Stage 7 — Profit
 
-Verdict: **Economic result not established (source-derived arithmetic; no runtime
-probe, no fixed-seed 365-day run, no no-backup control executed)**
+Verdict: **Technical support fully functional (remediated 2026-12-31); economic result not established (no fixed-seed 365-day run or no-backup control executed)**
 
 Technical support is separated from economics. The uptime loop is implemented
 throughout; whether it returns more than it costs is a function of outage
@@ -65,3 +64,10 @@ run was performed.
   the holding basis); forced liquidation is the 0.6 haircut.
 - The 30-night outage cap means the modelled worst single outage consumes 30 L of a
   200 L reserve, leaving two further worst-case outages before fuel exhaustion.
+
+## Post-remediation status (2026-12-31)
+
+The technical gaps behind the capital/service/fuel reconciliation (F-01, F-05)
+and automation persistence (F-02, F-06) are resolved and unit-tested. Economic
+viability remains **not established** because no fixed-seed 365-day run with a
+no-backup control was executed.

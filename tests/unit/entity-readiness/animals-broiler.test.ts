@@ -6,14 +6,24 @@ import { careTaskClaimedThisTick } from '../../../src/farmbench/engine/care.ts';
 import {
   divergentHerdCapacitySpecies,
   HERD_HOUSING_CAPS,
+  MANURE_HANDLING_CENTS_PER_HEAD_DAY,
 } from '../../../src/farmbench/engine/livestock-constants.ts';
-import { enterpriseDailyOutput } from '../../../src/farmbench/engine/livestock-depth.ts';
+import {
+  broilerBatchBenchmark,
+  enterpriseDailyOutput,
+} from '../../../src/farmbench/engine/livestock-depth.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
-import { meatChickenGrade } from '../../../src/farmbench/engine/livestock-processing.ts';
+import {
+  MEAT_DRESSING_SHARE,
+  meatChickenGrade,
+} from '../../../src/farmbench/engine/livestock-processing.ts';
 import {
   assessBrooder,
   broilerPhaseForAge,
+  cullPriceCurve,
   evaluateRation,
+  heatBandsForSpecies,
+  rationSwitchPenalty,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
 import {
   insideControlZone,
@@ -43,6 +53,7 @@ import {
 } from '../../../src/farmbench/engine/poultry.ts';
 import { procedureAllowsSpecies } from '../../../src/farmbench/engine/routine-husbandry.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { environmentalQualityBreakdown } from '../../../src/farmbench/engine/scoring.ts';
 import {
   brooderTargetTempC,
   performSpeciesChore,
@@ -56,6 +67,8 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
+import { livestockNavValueCents } from '../../../src/farmbench/engine/zone-observability.ts';
+import { cullQuoteForHerd } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { HERD_CAPACITY_CAPS } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -433,16 +446,14 @@ describe('BR-04 and BR-05: phase-correct ration and pinned boundaries', () => {
 
 describe('BR-06: heat intake applies to unmanaged herds and is forecast', () => {
   function findWindow(): { hot: number; cool: number } {
+    const coolBoundC = heatBandsForSpecies('broiler').intakeOnsetC;
+    let hot = -1;
+    let cool = -1;
     for (let day = 1; day <= 340; day += 1) {
-      const hot = weatherForRunDay({ seed: SEED, yearIndex: 0, day }).tMaxC;
-      const coolDays = [0, 1, 2, 3].map(
-        (offset) =>
-          weatherForRunDay({ seed: SEED, yearIndex: 0, day: day + 3 + offset })
-            .tMaxC,
-      );
-      if (hot >= 32 && coolDays.every((value) => value < 32)) {
-        return { hot: day, cool: day + 3 };
-      }
+      const tMaxC = weatherForRunDay({ seed: SEED, yearIndex: 0, day }).tMaxC;
+      if (hot < 0 && tMaxC >= 32) hot = day;
+      if (cool < 0 && tMaxC < coolBoundC) cool = day;
+      if (hot >= 0 && cool >= 0) return { hot, cool };
     }
     throw new Error('no hot/cool weather window found for the test seed');
   }
@@ -454,6 +465,26 @@ describe('BR-06: heat intake applies to unmanaged herds and is forecast', () => 
     const hotDiscipline = herdDiscipline(herd, disciplineInput(hot));
     expect(hotDiscipline.gainMultiplier).toBeLessThan(0.95);
     expect(hotDiscipline.notices.join(' ')).toContain('heat stress');
+  });
+
+  test('broilers are heat-sensitive below the cattle 32 C onset', () => {
+    let mildDay = -1;
+    for (let day = 1; day <= 340; day += 1) {
+      const tMaxC = weatherForRunDay({ seed: SEED, yearIndex: 0, day }).tMaxC;
+      if (tMaxC >= 28 && tMaxC < 32) {
+        mildDay = day;
+        break;
+      }
+    }
+    if (mildDay < 0) throw new Error('no 28-32 C day found for the test seed');
+    const herd = broilerHerd({ daysSinceBirth: 30 });
+    const broiler = herdDiscipline(herd, disciplineInput(mildDay));
+    expect(broiler.gainMultiplier).toBeLessThan(1);
+    expect(broiler.notices.join(' ')).toContain('heat stress');
+    const cattleHerd = { ...herd, speciesId: 'beef_cow_calf' };
+    expect(
+      herdDiscipline(cattleHerd, disciplineInput(mildDay)).gainMultiplier,
+    ).toBe(1);
   });
 
   test('an approaching heat window raises an alert with enabling tools', () => {
@@ -805,5 +836,196 @@ describe('BR-12, BR-13 and BR-14: routine seams, cap parity and sale-only output
     const layer = herdDecisionProjection(herdIn(state, 'H-001'), state);
     expect(layer.dailyOutput.unit).toBe('eggs');
     expect(layer.dailyOutput.unitsPerDay).toBeGreaterThan(0);
+  });
+});
+
+describe('BR-15: sale-only NAV, quote, switch, late dock, chores and benchmark', () => {
+  test('a growing broiler batch carries book value in NAV before sale (F-01)', () => {
+    const state = broilerState(
+      broilerHerd({
+        head: 1000,
+        valueCents: 400_000,
+        daysSinceBirth: 30,
+        avgWeightKg: 1.6,
+      }),
+    );
+    expect(environmentalQualityBreakdown(state).herdConditionCents).toBe(0);
+    const herd = herdIn(state, 'H-BROILER');
+    expect(livestockNavValueCents(herd, undefined)).toBe(herd.valueCents);
+    // A non-live-sale species still receives the state-derived mark.
+    const layer = broilerHerd({
+      speciesId: 'layer',
+      head: 5,
+      valueCents: 12_345,
+      avgWeightKg: undefined,
+      daysSinceBirth: 400,
+    });
+    expect(livestockNavValueCents(layer, undefined)).not.toBe(12_345);
+  });
+
+  test('a day-0 unweighed broiler quote uses the age curve, not the 2 kg default (F-05)', () => {
+    const dayZero = broilerHerd({
+      head: 300,
+      daysSinceBirth: 0,
+      avgWeightKg: undefined,
+      valueCents: 120_000,
+    });
+    const quote = cullQuoteForHerd(broilerState(dayZero), dayZero);
+    expect(quote.monthsLate).toBeGreaterThan(5);
+    expect(quote.cullClass).toBe('not_ready');
+    expect(quote.priceCentsPerHead).toBeLessThan(50);
+    expect(quote.carcassLb).toBeLessThan(0.5);
+  });
+
+  test('not_ready meat is priced below prime and a sick mature flock is docked (F-06)', () => {
+    const curve = cullPriceCurve({
+      cullClass: 'not_ready',
+      basePriceCentsPerHead: 1000,
+      monthsLate: 0,
+    });
+    expect(curve.cullClass).toBe('not_ready');
+    expect(curve.multiplier).toBe(0.85);
+    expect(curve.priceCentsPerHead).toBe(850);
+    const healthy = broilerHerd({ daysSinceBirth: 63, avgWeightKg: 3.5 });
+    const sick = broilerHerd({
+      daysSinceBirth: 63,
+      avgWeightKg: 3.5,
+      healthPct: 60,
+    });
+    const healthyQuote = cullQuoteForHerd(broilerState(healthy), healthy);
+    const sickQuote = cullQuoteForHerd(broilerState(sick), sick);
+    expect(sickQuote.cullClass).toBe('not_ready');
+    expect(sickQuote.monthsLate).toBe(0);
+    expect(sickQuote.priceCentsPerHead).toBeLessThan(
+      healthyQuote.priceCentsPerHead,
+    );
+  });
+
+  test('an abrupt ration switch costs gain as well as health (F-07)', () => {
+    const active = rationSwitchPenalty({
+      lastChangeOrdinal: 10,
+      clockOrdinal: 12,
+    });
+    expect(active).toEqual({
+      active: true,
+      healthPenaltyPerDay: 0.6,
+      gainMultiplier: 0.9,
+    });
+    expect(
+      rationSwitchPenalty({ lastChangeOrdinal: 10, clockOrdinal: 17 }).active,
+    ).toBe(false);
+    const base = broilerHerd({
+      daysSinceBirth: 10,
+      feedLot: { components: ['broiler-starter'] },
+    });
+    const switched = broilerHerd({
+      daysSinceBirth: 10,
+      feedLot: {
+        components: ['broiler-starter'],
+        lastRationChangeYearIndex: 0,
+        lastRationChangeDay: 8,
+      },
+    });
+    const baseGain = herdDiscipline(base, disciplineInput(10)).gainMultiplier;
+    const switchedGain = herdDiscipline(
+      switched,
+      disciplineInput(10),
+    ).gainMultiplier;
+    expect(switchedGain).toBeCloseTo(baseGain * 0.9, 5);
+  });
+
+  test('a late live sale takes the 5% dock and an on-time sale does not (F-11)', () => {
+    const late = broilerHerd({ daysSinceBirth: 80, avgWeightKg: 3.5 });
+    const onTime = broilerHerd({ daysSinceBirth: 63, avgWeightKg: 3.5 });
+    const soldLate = invoke('manage_livestock', broilerState(late), {
+      herdId: 'H-BROILER',
+      action: 'sell',
+      head: 10,
+    });
+    expect(soldLate.code).toBe('OK');
+    expect(
+      (soldLate.data as { lateSaleFeedWaste?: boolean }).lateSaleFeedWaste,
+    ).toBe(true);
+    expect(
+      (soldLate.data as { lateSaleDiscountCents?: number })
+        .lateSaleDiscountCents,
+    ).toBeGreaterThan(0);
+    const soldOnTime = invoke('manage_livestock', broilerState(onTime), {
+      herdId: 'H-BROILER',
+      action: 'sell',
+      head: 10,
+    });
+    expect(soldOnTime.code).toBe('OK');
+    expect(
+      (soldOnTime.data as { lateSaleFeedWaste?: boolean }).lateSaleFeedWaste,
+    ).toBeUndefined();
+    const culledLate = invoke('cull_livestock', broilerState(late), {
+      herdId: 'H-BROILER',
+      headCount: 10,
+    });
+    expect(culledLate.code).toBe('OK');
+    expect(
+      (culledLate.data as { lateSaleFeedWaste?: boolean }).lateSaleFeedWaste,
+    ).toBe(true);
+    const culledOnTime = invoke('cull_livestock', broilerState(onTime), {
+      herdId: 'H-BROILER',
+      headCount: 10,
+    });
+    expect(culledOnTime.code).toBe('OK');
+    expect(
+      (culledOnTime.data as { lateSaleFeedWaste?: boolean }).lateSaleFeedWaste,
+    ).toBeUndefined();
+  });
+
+  test('species chores consume the direct phase allowance (F-10)', () => {
+    const registered = registerSpeciesDetail(broilerState(), 'H-BROILER');
+    if (!registered.ok) throw new Error(registered.code);
+    const result = invoke('perform_species_chore', registered.state, {
+      herdId: 'H-BROILER',
+      choreId: 'check_brooder',
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      directCharge?: boolean;
+      choreCount?: number;
+      chorePhaseCap?: number;
+    };
+    expect(data.directCharge).toBe(true);
+    expect(data.choreCount).toBe(1);
+    expect(data.chorePhaseCap).toBeGreaterThan(0);
+  });
+
+  test('the list-price broiler benchmark records a positive margin (F-12/F-03)', () => {
+    const productPrice = (productId: string): number => {
+      const product = catalog.products.products.find(
+        (candidate) => candidate.id === productId,
+      );
+      const amount = product?.base_price.amount_cents;
+      if (amount === undefined) throw new Error(`missing product ${productId}`);
+      return amount;
+    };
+    const animal = catalog.animals.animals.find(
+      (candidate) => candidate.id === 'broiler',
+    );
+    if (animal === undefined) throw new Error('missing broiler animal');
+    const benchmark = broilerBatchBenchmark({
+      chickCentsPerHead: animal.purchase_price_cents_per_head,
+      starterCentsPerKg: productPrice('broiler-starter'),
+      growerCentsPerKg: productPrice('broiler-grower'),
+      finisherCentsPerKg: productPrice('broiler-finisher'),
+      dailyFeedKgPerHead: 0.11,
+      growoutDays: 63,
+      marketWeightKg: 3.5,
+      dressingShare: MEAT_DRESSING_SHARE['broiler'] ?? 0.72,
+      meatCentsPerLb: productPrice('meat-chicken'),
+      manureHandlingCentsPerHeadDay: MANURE_HANDLING_CENTS_PER_HEAD_DAY,
+    });
+    expect(benchmark.costCentsPerHead).toBeGreaterThan(
+      animal.purchase_price_cents_per_head,
+    );
+    expect(benchmark.revenueCentsPerHead).toBeGreaterThan(0);
+    // F-03: broiler grow-out must clear the phased-ration feed and chick cost
+    // at catalog prices, not sit structurally loss-making.
+    expect(benchmark.grossMarginCentsPerHead).toBeGreaterThan(0);
   });
 });

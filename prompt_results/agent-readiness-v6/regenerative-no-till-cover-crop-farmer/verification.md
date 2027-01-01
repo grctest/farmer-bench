@@ -147,3 +147,46 @@ No prompt-anchored symbol had zero live callers beyond its declaration. The only
 - Zero-caller prompt anchors: 0
 - lat.md references unresolved: 0
 - Open findings: 3 Medium (F22-01, F22-B, F22-04) + 4 Low (F22-02, F22-05, F22-06, F22-07)
+
+## Post-remediation verification (2026-12-31)
+
+Targeted verification only. No full-suite, repo-wide type check, build, golden
+regeneration, or full-season runtime probe was run.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-regenerative-farmer.test.ts` | **pass** — 11 pass, 0 fail (F22-01 x3, F22-B, F22-02 x2, F22-04 x2, F22-05, F22-06, F22-07) |
+| `timeout 180 bun test tests/unit/engine/intercropping.test.ts` | **pass** — 17 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/soil-amendments.test.ts` | **pass** — 8 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/crop-care-expansion.test.ts` | **pass** — 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/night-pass-order.test.ts` | **pass** — 4 pass, 0 fail (pinned ids include new `soilAmendments` pass) |
+| `timeout 180 bun test tests/unit/catalog/loader.test.ts` | **pass** — 9 pass, 0 fail (new companion seed products validate) |
+| `timeout 180 bunx biome check <all touched files>` | **no errors from changed lines**; one pre-existing formatter diagnostic remains in `src/farmbench/engine/labor-system.ts` (arrow-body wrapping in untouched pass blocks) |
+| `timeout 180 bun test tests/unit/w4-workorders.test.ts` | surface baseline failures unrelated to this remediation (frost/lightning window expectations, 4 fail / 9 pass) |
+| `timeout 180 bun test tests/harvest-context.test.ts` | provenance test passes; unrelated pre-existing ledger-journal test fails (1 fail / 5 pass) |
+| `timeout 180 bun test tests/unit/tools/wave-c-regenerative.test.ts` | pre-existing baseline failures (rye/clover same-year re-termination and gridRef invariant/timeout; 2 fail / 2 pass) |
+
+### Post-remediation source anchors
+
+- `src/farmbench/engine/ledger.ts` — `LedgerPosting.fieldId`, `postLedgerEntry(..., fieldId)`
+- `src/farmbench/engine/crop-plan.ts` — `cropPlanLedgerVariance`, `realizedRevenueCents`, year-scoped `latestCropPlan`
+- `src/farmbench/engine/intercropping.ts` — `companionSeedCostCentsPerAcre`, `plantIntercrop` catalog price, field-tagged `pay`
+- `src/farmbench/engine/soil-amendments.ts` — `pruneExpiredAmendments`, field-tagged posting
+- `src/farmbench/engine/effects.ts` — `PostEffect.fieldId`
+- `src/farmbench/engine/crop-operations.ts` — spray/stop-credit field tags, till terminates cover stand
+- `src/farmbench/engine/scheduler/index.ts`, `src/farmbench/engine/harvest.ts`, `src/farmbench/engine/state/storage-state.ts`, `src/farmbench/engine/markets.ts`, `src/farmbench/engine/drying.ts` — lot/field provenance and field-tagged sale/storage postings
+- `src/farmbench/tools/registry/field-work.ts` — `record_crop_plan` schema extras + `amend` forwarding
+- `src/farmbench/tools/registry/intercropping.ts` — catalog pricing context
+- `src/farmbench/catalog/data/products/seed.json`, `src/farmbench/catalog/data/realism/seed_skus.json` — companion seed products
+- `src/farmbench/engine/labor-system.ts` — Night pass `soilAmendments`
+
+### Post-remediation finding status
+
+- F22-01: Implemented and verified
+- F22-B: Implemented and verified
+- F22-02: Implemented and verified
+- F22-04: Implemented and verified
+- F22-05: Implemented and verified
+- F22-06: Implemented and verified
+- F22-07: Implemented and verified
+- Open findings: 0

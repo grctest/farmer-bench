@@ -10,6 +10,7 @@ import {
   calibrationReleaseGate,
 } from '../../../src/farmbench/engine/calibration-registry.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   commodityCycleIndex,
   leaseAuctionReserveCentsPerAcre,
@@ -21,7 +22,7 @@ import {
   createMarketState,
   type MarketState,
 } from '../../../src/farmbench/engine/markets.ts';
-import type { FieldState } from '../../../src/farmbench/engine/state/types.ts';
+import { acreageReportKey } from '../../../src/farmbench/engine/programs.ts';
 import {
   createSession,
   invokeTool,
@@ -118,7 +119,7 @@ describe('land auctions and rent renegotiation', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 255 },
+        clock: clockAtTick((255 - 1) * 4),
       },
     };
     const listed = await invokeTool(session, 'get_land_auctions', {});
@@ -130,7 +131,7 @@ describe('land auctions and rent renegotiation', () => {
 
     const result = await invokeTool(session, 'bid_on_land_auction', {
       auctionId: 'auction_hill_quarter_rent',
-      bidCents: 100_000,
+      bidCents: 27_000,
     });
     expect(result.code).toBe('OK');
     const data = result.data as {
@@ -139,7 +140,7 @@ describe('land auctions and rent renegotiation', () => {
       leaseId: string;
     };
     expect(data.reserveCents).toBeGreaterThan(0);
-    expect(data.annualRentCents).toBe(100_000 * 160);
+    expect(data.annualRentCents).toBe(27_000 * 160);
     expect(
       session.run.state.land.parcels.some(
         (parcel) =>
@@ -164,7 +165,7 @@ describe('land auctions and rent renegotiation', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        clock: { ...session.run.state.clock, day: 125 },
+        clock: clockAtTick((125 - 1) * 4),
       },
     };
     const before = session.run.state.finance.cashCents;
@@ -249,36 +250,46 @@ describe('land auctions and rent renegotiation', () => {
 describe('ARC/PLC acreage spot checks', () => {
   test('rejects a filed acreage report that exceeds planted acres', async () => {
     const session = createSession(await createRun({ seed: 'stream-e-spot' }));
-    const stand = {
-      cropId: 'corn',
-      stage: 'vegetative',
-      gddAccrued: 0,
-      gddTarget: 100,
-      cumulativeQuality: 1,
-      yieldPotentialPerAcre: 100,
-      valuation: {
-        kind: 'annual',
-        referencePriceCentsPerUnit: 500,
-        harvestCostCentsPerUnit: 100,
-        expectedCutsPerYear: 1,
-        standLifeYears: 1,
-        establishmentCostCentsPerAcre: 0,
-      },
-    } as unknown as NonNullable<FieldState['cropStand']>;
     session.run = {
       ...session.run,
       state: {
         ...session.run.state,
         fields: session.run.state.fields.map((field, index) =>
-          index === 0 ? { ...field, cropStand: stand } : field,
+          index === 0
+            ? {
+                ...field,
+                fieldHistory: [
+                  { cropId: 'corn', yearIndex: 0, yieldPerAcre: 100 },
+                ],
+              }
+            : field,
         ),
       },
     };
     const filed = await invokeTool(session, 'apply_grant', {
       programId: 'arc_plc',
-      answers: { election: 'PLC', crop: 'corn', filedAcres: 80 },
+      answers: { election: 'PLC', crop: 'corn' },
     });
     expect(filed.code).toBe('OK');
+    // The direct boundary rejects an over-farm filing, so seed the inflated
+    // report directly (as a legacy filing) to exercise the read-side check.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        programsState: {
+          applications: [
+            ...(session.run.state.programsState?.applications ?? []),
+            acreageReportKey({
+              yearIndex: session.run.state.clock.yearIndex,
+              crop: 'corn',
+              filedAcres: 80,
+            }),
+          ],
+          funds: session.run.state.programsState?.funds ?? {},
+        },
+      },
+    };
     const rejected = await invokeTool(session, 'get_fsa_payment', {
       programId: 'arc_plc',
       crop: 'corn',

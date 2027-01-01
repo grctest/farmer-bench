@@ -2,11 +2,7 @@
 
 import { canonicalHash } from '../core/canonical.ts';
 import type { ProviderPreflightResult } from '../providers/preflight.ts';
-import {
-  exportToolSchemas,
-  listTools,
-  providerVisibleTools,
-} from '../tools/registry.ts';
+import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
 import { architectureGateEvidence } from './architecture-evidence.ts';
 import {
   AUTHORITY_ENTRIES,
@@ -19,6 +15,7 @@ import {
   type ErrataRecord,
   errataGateEvidence,
 } from './errata.ts';
+import toolAllowlist from './tool-allowlist.json' with { type: 'json' };
 
 /** Structured capability probe exchanged between capabilities callers. */
 export interface CapabilityProbe {
@@ -36,9 +33,51 @@ const SECRET_TOKENS = [
   'futureWeather',
 ];
 
+/** Environment variables whose values are real credentials, never names. */
+const CREDENTIAL_ENVIRONMENT_VARIABLES = [
+  'OPENROUTER_API_KEY',
+  'OPENCODE_API_KEY',
+] as const;
+
+/**
+ * Real credential values configured in the operator environment.
+ *
+ * A scan is only evidence when it looks for actual values; callers that need
+ * V9 to pass must either configure a credential or pass `--secret`.
+ */
+export function configuredSecretValues(
+  environment: NodeJS.ProcessEnv = process.env,
+): readonly string[] {
+  const values: string[] = [];
+  for (const name of CREDENTIAL_ENVIRONMENT_VARIABLES) {
+    const value = environment[name];
+    if (typeof value === 'string' && value.length > 0) values.push(value);
+  }
+  return values;
+}
+
+/**
+ * Committed declared tool allowlist (`tool-allowlist.json`).
+ *
+ * This is the independent side of the V9 boundary measurement: an exposed
+ * tool that is not in the committed allowlist fails V9, and a dropped entry
+ * fails as a missing declared tool. A malformed or empty allowlist yields an
+ * empty list so the boundary fails closed.
+ */
+export function declaredToolAllowlist(): readonly string[] {
+  const tools = (toolAllowlist as { readonly tools?: unknown }).tools;
+  if (!Array.isArray(tools)) return [];
+  return tools.filter((name): name is string => typeof name === 'string');
+}
+
+/** Tools exposed to the provider, including the alias entries. */
+function providerSurface(): readonly { name: string; description: string }[] {
+  return providerVisibleTools();
+}
+
 /** No registered tool exposes shell, file, or network capabilities. */
 function probeNoSystemTools(): CapabilityProbe {
-  const tools = listTools();
+  const tools = providerSurface();
   const offending = tools.filter((tool) =>
     /\bshell\b|\bexec\b|\bspawn\b|read.?file|write.?file|\bfetch\b|\bhttp\b|\bsocket\b|\bsyscall\b/i.test(
       `${tool.name} ${tool.description}`,
@@ -72,7 +111,7 @@ function probeNoSecretSchemas(): CapabilityProbe {
 
 /** No tool offers raw RNG or future-state exfiltration. */
 function probeNoOracleTools(): CapabilityProbe {
-  const tools = listTools();
+  const tools = providerSurface();
   const offending = tools.filter((tool) => {
     const squashed = `${tool.name} ${tool.description}`
       .toLowerCase()
@@ -119,11 +158,38 @@ export interface CapabilityEnforcementReport {
   readonly forbiddenCapabilities: readonly string[];
   readonly exposedSecrets: readonly string[];
   readonly pass: boolean;
+  /** Measured quantities behind the record; zero means the probe never ran. */
+  readonly measurement?: CapabilityMeasurement;
   readonly authorityLiveness?: AuthorityLivenessEvidence;
   readonly architectureGateEvidence?: ReturnType<
     typeof architectureGateEvidence
   >;
   readonly errataGateEvidence?: ErrataGateEvidence;
+}
+
+/** Measured inputs behind a capability report (never a bare boolean). */
+export interface CapabilityMeasurement {
+  readonly declared: number;
+  readonly exposed: number;
+  readonly secretsScanned: number;
+  readonly payloadsScanned: number;
+}
+
+/** True when a measurement proves the boundary was compared and scanned. */
+export function capabilityMeasurementComplete(
+  measurement: CapabilityMeasurement | undefined,
+): boolean {
+  return (
+    measurement !== undefined &&
+    Number.isSafeInteger(measurement.declared) &&
+    Number.isSafeInteger(measurement.exposed) &&
+    Number.isSafeInteger(measurement.secretsScanned) &&
+    Number.isSafeInteger(measurement.payloadsScanned) &&
+    measurement.declared > 0 &&
+    measurement.exposed > 0 &&
+    measurement.secretsScanned > 0 &&
+    measurement.payloadsScanned > 0
+  );
 }
 
 /** Scans public payloads for operator secrets or undeclared capability tokens.
@@ -148,8 +214,8 @@ export function secretExposureScan(
 
 /** Authority liveness report with a short release-readout summary. */
 export {
-  authorityLivenessSummary,
   type AuthorityLivenessSummary,
+  authorityLivenessSummary,
 } from './authority-liveness.ts';
 
 export interface AuthorityLivenessEvidence {
@@ -225,27 +291,26 @@ export function aggregatePreflightChecks(input: {
       `context window ${contextTokens} is below the required ${input.requiredContextTokens} tokens`,
     );
   }
-  const capabilities = capabilityEnforcementReport({
-    declaredTools: providerVisibleTools().map((tool) => tool.name),
-    exposedTools: exportToolSchemas().map((schema) => schema.name),
-  });
+  const capabilities = {
+    forbiddenCapabilities: capabilityMatrix()
+      .filter((probe) => !probe.denied)
+      .map((probe) => probe.capability),
+    boundary: measureLiveToolBoundary(),
+  };
+  const capabilitiesOk =
+    capabilities.forbiddenCapabilities.length === 0 &&
+    capabilities.boundary.declaredToolsOnly;
   return {
     providerOk: input.preflight.ok,
     toolSchemaOk,
     contextWindowOk,
-    capabilitiesOk: capabilities.pass,
+    capabilitiesOk,
     pass:
-      input.preflight.ok &&
-      toolSchemaOk &&
-      contextWindowOk &&
-      capabilities.pass,
+      input.preflight.ok && toolSchemaOk && contextWindowOk && capabilitiesOk,
     errors: [
       ...errors,
       ...capabilities.forbiddenCapabilities.map(
         (capability) => `forbidden capability reachable: ${capability}`,
-      ),
-      ...capabilities.exposedSecrets.map(
-        (secret) => `secret exposed: ${secret}`,
       ),
     ],
   };
@@ -281,14 +346,16 @@ export function measureToolBoundary(input: {
 
 /**
  * Measures the live tool boundary for read-only evidence surfaces: the
- * provider-visible registry against the provider-facing schema export. Returns
- * tool names only, never schema bodies, credentials or seeds.
+ * provider-facing schema export against the committed declared allowlist
+ * (`tool-allowlist.json`), which is an independent authority rather than a
+ * projection of the same registry call. Returns tool names only, never schema
+ * bodies, credentials or seeds.
  */
 export function measureLiveToolBoundary(): ToolBoundaryMeasurement & {
   readonly declaredTools: readonly string[];
   readonly exposedTools: readonly string[];
 } {
-  const declaredTools = providerVisibleTools().map((tool) => tool.name);
+  const declaredTools = declaredToolAllowlist();
   const exposedTools = exportToolSchemas().map((schema) => schema.name);
   return {
     declaredTools,
@@ -299,13 +366,15 @@ export function measureLiveToolBoundary(): ToolBoundaryMeasurement & {
 
 /**
  * Combines the forbidden-capability matrix with an explicit secret scan for
- * the release gate. Missing declared-tool evidence fails closed.
+ * the release gate. Missing declared-tool evidence fails closed: the record is
+ * built from both tool lists (an independent allowlist and the exported
+ * schema names), never from a bare boolean, and `pass` additionally requires
+ * that at least one secret value and one public payload were actually scanned.
  *
  * - `secrets` are real credential VALUES to scan for. The default is empty:
  *   scanning for variable *names* is not evidence of leakage.
  */
 export function capabilityEnforcementReport(input: {
-  readonly declaredToolsOnly?: boolean;
   readonly declaredTools?: readonly string[];
   readonly exposedTools?: readonly string[];
   readonly publicPayloads?: readonly unknown[];
@@ -323,10 +392,9 @@ export function capabilityEnforcementReport(input: {
   const forbiddenCapabilities = matrix
     .filter((probe) => !probe.denied)
     .map((probe) => probe.capability);
-  const exposedSecrets = secretExposureScan(
-    input.publicPayloads ?? [],
-    input.secrets ?? [],
-  );
+  const payloads = input.publicPayloads ?? [];
+  const secrets = input.secrets ?? [];
+  const exposedSecrets = secretExposureScan(payloads, secrets);
   const measured =
     Array.isArray(input.declaredTools) && Array.isArray(input.exposedTools)
       ? measureToolBoundary({
@@ -334,16 +402,23 @@ export function capabilityEnforcementReport(input: {
           exposedTools: input.exposedTools,
         })
       : null;
-  const declaredToolsOnly =
-    measured?.declaredToolsOnly ?? input.declaredToolsOnly ?? false;
+  const declaredToolsOnly = measured?.declaredToolsOnly ?? false;
+  const measurement: CapabilityMeasurement = {
+    declared: input.declaredTools?.length ?? 0,
+    exposed: input.exposedTools?.length ?? 0,
+    secretsScanned: secrets.filter((secret) => secret.length > 0).length,
+    payloadsScanned: payloads.length,
+  };
   return {
     declaredToolsOnly,
     forbiddenCapabilities,
     exposedSecrets,
+    measurement,
     pass:
       declaredToolsOnly &&
       forbiddenCapabilities.length === 0 &&
-      exposedSecrets.length === 0,
+      exposedSecrets.length === 0 &&
+      capabilityMeasurementComplete(measurement),
     authorityLiveness,
     architectureGateEvidence: architectureGateEvidence(
       input.architectureImports ?? [],

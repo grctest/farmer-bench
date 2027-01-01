@@ -82,6 +82,13 @@ export interface AdapterDrift {
   readonly rulesetChanged: boolean;
   readonly detailChanged: boolean;
   readonly cellChanged: boolean;
+  readonly zonesEnabledChanged: boolean;
+  readonly gridEnabledChanged: boolean;
+  readonly difficultyChanged: boolean;
+  readonly observabilityChanged: boolean;
+  readonly perturbationChanged: boolean;
+  readonly stanceChanged: boolean;
+  readonly inspectionProbabilityChanged: boolean;
   readonly requiresNewEntry: boolean;
 }
 
@@ -106,6 +113,18 @@ export function detectAdapterDrift(
   const rulesetChanged = left.rulesetId !== right.rulesetId;
   const detailChanged = left.livestockDetail !== right.livestockDetail;
   const cellChanged = left.spatialCellM !== right.spatialCellM;
+  const zonesEnabledChanged =
+    left.spatialZonesEnabled !== right.spatialZonesEnabled;
+  const gridEnabledChanged =
+    left.spatialGridEnabled !== right.spatialGridEnabled;
+  // Fairness knobs change the observation/prompt surface and therefore the
+  // comparison row just like the fidelity labels above.
+  const difficultyChanged = left.difficulty !== right.difficulty;
+  const observabilityChanged = left.observability !== right.observability;
+  const perturbationChanged = left.perturbation !== right.perturbation;
+  const stanceChanged = left.stance !== right.stance;
+  const inspectionProbabilityChanged =
+    left.inspectionProbability !== right.inspectionProbability;
   return {
     providerChanged,
     modelChanged,
@@ -116,6 +135,13 @@ export function detectAdapterDrift(
     rulesetChanged,
     detailChanged,
     cellChanged,
+    zonesEnabledChanged,
+    gridEnabledChanged,
+    difficultyChanged,
+    observabilityChanged,
+    perturbationChanged,
+    stanceChanged,
+    inspectionProbabilityChanged,
     requiresNewEntry:
       providerChanged ||
       modelChanged ||
@@ -125,7 +151,14 @@ export function detectAdapterDrift(
       scoringChanged ||
       rulesetChanged ||
       detailChanged ||
-      cellChanged,
+      cellChanged ||
+      zonesEnabledChanged ||
+      gridEnabledChanged ||
+      difficultyChanged ||
+      observabilityChanged ||
+      perturbationChanged ||
+      stanceChanged ||
+      inspectionProbabilityChanged,
   };
 }
 

@@ -174,3 +174,36 @@ run.
 3. RP-05 (uniform sale pricing).
 4. RP-03, RP-06, RP-07 (Low hygiene).
 
+## Implementation status
+
+Implemented on 2026-12-31. All six open findings are **Implemented and verified**; RP-01 was re-verified as still resolved. Verification used the new targeted suite `tests/unit/agent-readiness-v6-routine-procedures.test.ts` (14 cases, all passing) plus the existing procedure/auction/processing suites listed below.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| RP-01 | Resolved | Re-verified resolved | No change needed: `procedureAdjustedSaleCents` / `procedureSaleMultiplier` live in `registry-livestock.ts#sellLivestock` and `livestock-cull-quote.ts#cullQuoteForHerdState`; `SKILL_TOO_LOW` still names `train_worker`; caller skill remains rejected/ignored rather than honoured | `tests/unit/v6-livestock-physiology.test.ts` (procedure history feeds welfare/multiplier), `tests/unit/agent-readiness-v6-routine-procedures.test.ts` (RP-03/RP-05/RP-06) |
+| RP-02 | Medium | Implemented and verified | `engine/routine-husbandry.ts`: `followUpCompletedDay`, `outstandingProcedureFollowUps`; `tools/livestock/registry-livestock-husbandry.ts`: `followUpRoutineProcedure`, `follow_up` in `HUSBANDRY_ACTION_HANDLERS`; `engine/observe.ts`: `v6.procedure` now carries `followUpProcedureId`, `followUpDueDay`, `followUpOutstanding`, `withdrawalTicks`, `complicationCostCents`; `engine/observe-alerts.ts`: `domainObservationAlerts` emits `procedure:follow_up:<herd>` alert naming `manage_livestock action:follow_up`; `tools/registry/foundation.ts`: `get_herd_status` withdrawal block publishes `followUpDueDay`/`followUpProcedureId`/`followUpCount`; `tools/livestock/livestock.ts`: description documents `follow_up`; `tools/livestock/registry-livestock.ts`: `follow_up` in `MANAGE_LIVESTOCK_ACTIONS` | RP-02 positive: seeded complication publishes `followUpDueDay`, `get_herd_status` shows it, alert exists, `manage_livestock action=follow_up` clears it and a repeat returns `PRECONDITION_FAILED`; negative: clean procedure has no deadline/alert |
+| RP-03 | Low | Implemented and verified | `tools/livestock/registry-livestock-husbandry.ts`: deleted swine `WRONG_SPECIES` precheck so `applyRoutineProcedure` owns `SPECIES_NOT_ALLOWED`; `engine/routine-husbandry.ts`: `procedureSequenceFromId` replaces trailing-digit regex and trusts `procedureSequence` high-water | RP-03 positive: swine `dehorn` returns `SPECIES_NOT_ALLOWED` with no cash/record; hyphenated `H-1-2` advances `procedureSequence` with unique ids; negative: fresh herd starts at sequence 1 |
+| RP-04 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts`: `dehorn`, `castrate`, `tag_id`, `hoof_trim`, `dental`, `follow_up` added to `MANAGE_LIVESTOCK_ACTIONS` (now 69); `tools/livestock/livestock.ts`: routine-procedure names and follow-up action added to `manage_livestock` description; generated action enum follows `ALL_MANAGE_LIVESTOCK_ACTIONS`; `lat.md/tool-plumbing.md` count updated | RP-04 positive: `MANAGE_LIVESTOCK_ACTIONS` and exported schema enum/description contain all procedure names; negative: `inspect`/`sell` still present, unknown prose absent |
+| RP-05 | Medium | Implemented and verified | `engine/livestock-processing.ts#auctionLotPricing`: applies `procedureSaleMultiplier`; `tools/registry/markets.ts#send_to_processing`: meat and spent-hen branches use `procedureAdjustedSaleCents(..., procedureSaleMultiplier)`; `tools/livestock/registry-livestock-depth.ts#processor_delivery`: applies `procedureAdjustedSaleCents`; `tools/registry/animal-care.ts#process_livestock`: applies `procedureAdjustedSaleCents`; `cull_livestock` and `sell` already used the same helper | RP-05 positive: clean vs complicated history moves `cullQuoteForHerdState`, `auctionLotPricing`, `send_to_processing` spent-hen payout in the same direction; negative: multiplier remains bounded `[0.97, 1.03]` |
+| RP-06 | Low | Implemented and verified | `engine/routine-husbandry.ts`: `routineOperatorAvailable` called in `applyRoutineProcedure`; `routineProcedureQualified` now also checks `workerAvailable(worker, worker.shiftHours)` (employed/injury/illness/time-off/fatigue) | RP-06 positive: fired high-skill worker -> `OPERATOR_NOT_QUALIFIED` with `enablingTool: manage_workforce`; negative: employed certified worker still succeeds |
+| RP-07 | Low | Implemented and verified | `tools/livestock/registry-livestock.ts`: `DIRECT_LIVESTOCK_CHORE_ACTIONS` now includes `dehorn`, `castrate`, `hoof_trim`, `dental`, `pen_cleaning` (and already had `tag_id`) | RP-07 positive: ninth direct chore (`hoof_trim`) reports `choreCapacityBound` and `overtimeCents > 0`; negative: first chore reports `directCharge: true`, `choreCount: 1`, `overtimeCents: 0` |
+
+### Intentional behaviour changes
+
+- A routine complication now has an actionable follow-up deadline (`followUpDueDay`) surfaced in `get_observation`, `get_herd_status`, and a domain alert; `manage_livestock action=follow_up` clears it at no cash fee and stamps `followUpCompletedDay`.
+- Every live-animal and carcass outlet now applies the same bounded procedure-history multiplier (`cull_livestock`, `sell`, `auction`, `processor_delivery`, `send_to_processing`, `process_livestock`).
+- A named routine operator must be an available, employed worker; unknown operator ids still fall through to `SKILL_TOO_LOW` (preserving the existing recovery message).
+- Swine species rejection now uses the engine's single `SPECIES_NOT_ALLOWED` code instead of the old `WRONG_SPECIES` precheck.
+- The five routine procedures and `pen_cleaning` now consume the direct-chore phase allowance.
+
+### Verification commands run
+
+- `bun test tests/unit/agent-readiness-v6-routine-procedures.test.ts` — **14 pass, 0 fail**.
+- `bun test tests/unit/agent-readiness-v6-conception-weaning.test.ts tests/unit/v6-livestock-physiology.test.ts` — **38 pass, 0 fail**.
+- `bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` — **11 pass, 0 fail**.
+- `bun test tests/entity-ids.test.ts tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` — **19 pass, 0 fail**.
+- `bun test tests/unit/husbandry-pen-cleaning.test.ts` — **1 pass**.
+- `bun test tests/unit/w1-routine-skill.test.ts tests/unit/engine/animal-care-expansion.test.ts` — **4 pass, 5 fail** on a pre-existing shared-tree schema rule that rejects the legacy `skill` argument as an additional property in `manage_livestock` (the tests pass `skill: 1`); no coarse routine-procedure logic is involved. This is outside the six findings and was not modified.
+- `bunx biome check <touched files>` — no errors in the touched/added test file or in the six changed engine/registry files; the two pre-existing `assist/source/organizeImports` diagnostics in `observe.ts` and `observe-alerts.ts` remain from the shared tree.
+- `lat check` — reports 300 pre-existing broken links/anchors across unrelated lat.md files; the edited line in `lat.md/tool-plumbing.md` is clean.
+

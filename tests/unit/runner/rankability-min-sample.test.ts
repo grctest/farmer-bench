@@ -1,11 +1,13 @@
 /** Least-loss evaluation signal discloses its sample size. */
 import { describe, expect, test } from 'bun:test';
 import {
+  countRankedSamples,
   isRankableOutcome,
   leastLossRanking,
   leastLossSummary,
   MIN_RANKED_ATTEMPTS,
   RANKABLE_OUTCOMES,
+  rankedSampleKey,
 } from '../../../src/farmbench/runner/rankability.ts';
 import type { AttemptManifest } from '../../../src/farmbench/season/orchestration.ts';
 
@@ -41,11 +43,34 @@ describe('least-loss sample disclosure', () => {
     expect(summary.smallSample).toBe(false);
   });
 
-  test('mutating the exported outcome view cannot change the policy', () => {
-    const view = RANKABLE_OUTCOMES as Set<string>;
-    view.add('agent_failure');
-    view.delete('completed');
-    expect(isRankableOutcome('agent_failure')).toBe(false);
-    expect(isRankableOutcome('completed')).toBe(true);
+  test('the published outcome view is the live policy object', () => {
+    for (const outcome of ['completed', 'bankrupt', 'agent_failure']) {
+      expect(RANKABLE_OUTCOMES.has(outcome)).toBe(isRankableOutcome(outcome));
+    }
+    expect([...RANKABLE_OUTCOMES].sort()).toEqual(['bankrupt', 'completed']);
+  });
+});
+
+// @lat: [[unit-runner#Runner unit tests#least-loss sample disclosure]]
+describe('ranked sample identity', () => {
+  test('replicates of one committed seed are distinct samples', () => {
+    const replicates = Array.from({ length: MIN_RANKED_ATTEMPTS }, (_, index) => ({
+      baseSeed: '1',
+      runNumber: index + 1,
+    }));
+    expect(countRankedSamples(replicates)).toBe(MIN_RANKED_ATTEMPTS);
+  });
+
+  test('a same-seed replacement collapses into its original sample', () => {
+    expect(
+      rankedSampleKey({ seed: '1', runNumber: 1 }),
+    ).toBe(rankedSampleKey({ seed: '1', runNumber: 1 }));
+    expect(
+      countRankedSamples([
+        { baseSeed: '1', runNumber: 1 },
+        { baseSeed: '1', runNumber: 1 },
+        { baseSeed: '2', runNumber: 1 },
+      ]),
+    ).toBe(2);
   });
 });

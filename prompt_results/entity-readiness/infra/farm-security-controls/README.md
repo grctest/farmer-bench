@@ -1,8 +1,18 @@
 # Farm security controls — entity readiness audit
 
-Static audit report for `prompts/plan-prompt/infra-10-farm-security-controls.md`, re-derived from current source on 2026-12-29.
+Static audit report for `prompts/plan-prompt/infra-10-farm-security-controls.md`, re-derived from current source on 2026-12-29, then implemented and re-verified on 2027-01-01.
 
 ## Verdict
+
+**Fully functional (implemented and verified on 2027-01-01)**
+
+Every finding raised by the 2026-12-29 audit (`F-S1` … `F-S9`) is now implemented in source and covered by a passing targeted test or fixed-seed dispatcher probe — no finding is left open, partial, or deferred. See `findings-and-fixes.md#Implementation status (2027-01-01)` for the per-finding files, tests and intentional behaviour changes.
+
+- **Technical support:** `SECURITY_CONTROLS` is the single control catalog, the five-tool family is registered with explicit `required`/enum schemas, `installSecurityControl` prunes expired records and posts a price, `theftDeterrenceBreakdown` is the single site-scoped deterrence authority (camera, capped additive controls, patrol recency, open-alarm uplift, perimeter exposure) and `theftNight` settles the loss with it, raises an alarm at the theft site and posts once into `losses`/`cash`/`accounts_payable`. Controls are now priced so a single control's expected annual saving beats its cost, and the theft event fires only in years whose seeded occurrence draw passes the catalog `annual_probability` of 0.05.
+- **Economic result:** Viable inside the 365-day horizon. With `THEFT_EXPOSURE_CENTS = 2,000,000` (2,000,000c × 0.5 severity magnitude × 0.05 annual probability = 50,000c expected annual loss) the cheapest control (lock, 4,000c, 0.12 coverage) saves 6,000c/yr — payback 0.67 yr (`get_security_status` reports `paybackYears: 0.7`). The full one-site basket still leaves a positive loss and never zeroes it.
+- **Runtime:** Re-probed with a fixed-seed `security-audit` dispatcher probe (see `verification.md`): `get_security_status` → install lock → factor 0.88, avoided 6,000c, payback 0.7 yr, duplicate rejected, missing `controlId` rejected at the boundary, snake-case alias accepted.
+
+### Original audit verdict (2026-12-29, retained as evidence)
 
 **Partially functional**
 

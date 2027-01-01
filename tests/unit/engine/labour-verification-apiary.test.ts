@@ -12,12 +12,16 @@ import {
   certificationPremiumPct,
   resolveCertificationSale,
 } from '../../../src/farmbench/engine/certifications.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { resolveNightEmergency } from '../../../src/farmbench/engine/labour-management.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { SPECIALTY_TASK_REQUIREMENTS } from '../../../src/farmbench/engine/task-assignments.ts';
+import {
+  SPECIALTY_TASK_REQUIREMENTS,
+  upsertWorkerSeam,
+} from '../../../src/farmbench/engine/task-assignments.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock-bees.ts';
 import { certificationToolEntries } from '../../../src/farmbench/tools/registry/certification.ts';
@@ -82,11 +86,15 @@ function hireSteady(
     skill,
     hourlyWageCents: 2000,
     shiftHours: 8,
-    reliabilityScore: 0.95,
-    noShowProb: 0,
   });
   expect(hired.code).toBe('OK');
-  return hired.state;
+  // The hire contract caps reliability at the seeded weekly pool; these task
+  // tests need a deterministic steady hand, so stamp the seam directly.
+  return upsertWorkerSeam(hired.state, {
+    workerId,
+    reliabilityScore: 0.95,
+    noShowProb: 0.05,
+  });
 }
 
 /** Grants the earned specialty a gated chore checks. */
@@ -350,7 +358,7 @@ describe('task kinds bind real work', () => {
 // @lat: [[unit-engine#Engine unit tests#tick-level reserve and night emergencies]]
 describe('tick-level reserve and night emergencies', () => {
   test('a funded reserve covers a night calving at overtime cost', () => {
-    let state = baseState();
+    let state = hireSteady(baseState(), 'W-RES', 0.6);
     const reserved = invokeLabor(state, 'set_labour_reserve', {
       onCallHead: 1,
       bondCents: 20000,
@@ -407,8 +415,21 @@ describe('tick-level reserve and night emergencies', () => {
       productUnits: 50,
       manureKg: 0,
     };
+    const base = baseState();
+    const coolerEvent = {
+      id: 'EV-TEST-COOLER',
+      eventId: 'cooler_failure',
+      name: 'Bulk tank cooler failure',
+      day: base.clock.day,
+      yearIndex: base.clock.yearIndex,
+      phase: 'morning' as const,
+      startTick: base.clock.ticks,
+      expiresAtTick: base.clock.ticks + 16,
+      severity: 'medium' as const,
+      affectedSystems: ['livestock'],
+    };
     const uncovered = invokeLabor(
-      { ...baseState(), livestock: [dairy] },
+      { ...base, livestock: [dairy], events: [...base.events, coolerEvent] },
       'resolve_night_emergency',
       { kind: 'cooler_failure' },
     );
@@ -416,11 +437,19 @@ describe('tick-level reserve and night emergencies', () => {
     expect(
       uncovered.state.livestock.find((herd) => herd.id === 'H-D')?.productUnits,
     ).toBe(0);
-    let coveredState = invokeLabor(baseState(), 'set_labour_reserve', {
-      onCallHead: 1,
-      bondCents: 20000,
-    }).state;
-    coveredState = { ...coveredState, livestock: [{ ...dairy }] };
+    let coveredState = invokeLabor(
+      hireSteady(baseState(), 'W-COOL', 0.6),
+      'set_labour_reserve',
+      {
+        onCallHead: 1,
+        bondCents: 20000,
+      },
+    ).state;
+    coveredState = {
+      ...coveredState,
+      livestock: [{ ...dairy }],
+      events: [...coveredState.events, coolerEvent],
+    };
     const covered = invokeLabor(coveredState, 'resolve_night_emergency', {
       kind: 'cooler_failure',
     });
@@ -809,13 +838,36 @@ describe('audit linkage and the certification premium', () => {
 
   test('records filing feeds the audit packet', () => {
     const { state, applicationId } = enrolled();
-    let filed = hireSteady(state, 'W-A1', 1.0);
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const day5 = clockAtTick((5 - 1) * 4);
+    const worked: FarmState = {
+      ...state,
+      clock: day5,
+      workOrders: [
+        ...state.workOrders,
+        {
+          ...state.workOrders[0],
+          id: 'WO-CERT-EVIDENCE',
+          fieldId: field.id,
+          status: 'complete',
+          dueDay: 1,
+          dueYearIndex: 0,
+          progressPct: 100,
+          lastProgressTick: 1,
+        },
+      ],
+    };
+    let filed = hireSteady(worked, 'W-A1', 1.0);
     const assigned = invokeLabor(filed, 'assign_task', {
       kind: 'records_filing',
       workerId: 'W-A1',
       instructionText:
         'File the input receipts and spray logs in the office binder for the audit.',
       targetId: applicationId,
+      fieldId: field.id,
+      recordKind: 'spray',
+      recordDay: 1,
     });
     expect(assigned.code).toBe('OK');
     expect(
@@ -835,13 +887,65 @@ describe('audit linkage and the certification premium', () => {
     ).toBe(1);
   });
 
+  test('an evidence-free records filing leaves the record counter unchanged', () => {
+    const { state, applicationId } = enrolled();
+    let filed = hireSteady(state, 'W-A1', 1.0);
+    const assigned = invokeLabor(filed, 'assign_task', {
+      kind: 'records_filing',
+      workerId: 'W-A1',
+      instructionText: 'File the receipts.',
+      targetId: applicationId,
+    });
+    expect(assigned.code).toBe('OK');
+    expect(
+      (assigned.data as { filedApplicationId?: string }).filedApplicationId,
+    ).toBeUndefined();
+    expect(
+      (assigned.data as { certificationRecordBlocked?: string })
+        .certificationRecordBlocked,
+    ).toContain('dated evidence');
+    filed = assigned.state;
+    const application =
+      filed.extendedSystems?.certifications?.applications.find(
+        (candidate) => candidate.id === applicationId,
+      );
+    expect(application?.recordCount).toBe(0);
+    expect(application?.records ?? []).toHaveLength(0);
+  });
+
   test('a filed farm keeps its premium; an unfiled farm loses it at inspection', () => {
     const definitions = catalog.certifications.certifications;
     const filedSetup = enrolled();
-    let filed = hireSteady(filedSetup.state, 'W-A2', 1.0);
-    filed = invokeCert(filed, 'log_certification_record', {
+    const field = filedSetup.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const day5 = clockAtTick((5 - 1) * 4);
+    const worked: FarmState = {
+      ...filedSetup.state,
+      clock: day5,
+      workOrders: [
+        ...filedSetup.state.workOrders,
+        {
+          ...filedSetup.state.workOrders[0],
+          id: 'WO-CERT-FILED',
+          fieldId: field.id,
+          status: 'complete',
+          dueDay: 1,
+          dueYearIndex: 0,
+          progressPct: 100,
+          lastProgressTick: 1,
+        },
+      ],
+    };
+    let filed = hireSteady(worked, 'W-A2', 1.0);
+    const recorded = invokeCert(filed, 'log_certification_record', {
       applicationId: filedSetup.applicationId,
-    }).state;
+      fieldId: field.id,
+      kind: 'spray',
+      day: 1,
+      yearIndex: 0,
+    });
+    expect(recorded.code).toBe('OK');
+    filed = recorded.state;
     const passed = invokeLabor(filed, 'compile_audit_packet', {});
     expect(passed.code).toBe('OK');
     expect(
@@ -858,16 +962,16 @@ describe('audit linkage and the certification premium', () => {
         definitions,
         'corn',
         passed.state.clock,
-        { outletRequiresCertification: true },
+        { outletCertification: 'local_csa' },
       ),
     ).toBeGreaterThan(0);
 
     const unfiledSetup = enrolled();
     const failed = invokeLabor(
-      unfiledSetup.state,
+      { ...unfiledSetup.state, clock: day5 },
       'compile_audit_packet',
       {},
-      'audit-35',
+      'audit-11',
     );
     expect(failed.code).toBe('AUDIT_FAILED');
     expect(

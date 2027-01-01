@@ -2,6 +2,7 @@
 import { type FlowerQualityState, isFlowerGrade } from '../flower-quality.ts';
 import { MAX_ADVICE_READS } from '../info-state.ts';
 import { FORECAST_SUBMISSION_LIMIT } from '../marketing-plan.ts';
+import { SCOUTING_HISTORY_LIMIT } from '../scouting.ts';
 import type {
   FarmState,
   FieldCropQualityState,
@@ -126,6 +127,7 @@ function assertFieldSensingState(fields: readonly FieldState[]): void {
         !unitInterval(observation.pressure) ||
         !unitInterval(observation.uncertainty) ||
         !SENSOR_SOURCES.has(observation.source) ||
+        (observation.zoneId !== undefined && !nonEmpty(observation.zoneId)) ||
         (observation.note !== undefined && observation.note.length > 500)
       ) {
         throw new TypeError(
@@ -607,6 +609,39 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
   if (!Array.isArray(reads) || reads.length > MAX_ADVICE_READS) {
     throw new TypeError('infoNetwork.adviceReads must be a bounded array');
   }
+  const scoutingHistory = info.scoutingHistory ?? [];
+  if (!Array.isArray(scoutingHistory)) {
+    throw new TypeError('infoNetwork.scoutingHistory must be an array');
+  }
+  const scoutingIds = new Set<string>();
+  for (const entry of scoutingHistory) {
+    if (
+      !nonEmpty(entry.fieldId) ||
+      !Array.isArray(entry.records) ||
+      entry.records.length > SCOUTING_HISTORY_LIMIT
+    ) {
+      throw new TypeError('infoNetwork.scoutingHistory entry is invalid');
+    }
+    for (const record of entry.records) {
+      if (
+        !nonEmpty(record.id) ||
+        scoutingIds.has(record.id) ||
+        record.fieldId !== entry.fieldId ||
+        typeof record.costCents !== 'number' ||
+        !Number.isFinite(record.costCents) ||
+        record.costCents < 0 ||
+        !Number.isFinite(record.ownerHours) ||
+        record.ownerHours < 0 ||
+        !Number.isFinite(record.noiseMultiplier) ||
+        record.noiseMultiplier < 0
+      ) {
+        throw new TypeError(
+          'infoNetwork.scoutingHistory contains an invalid or duplicate scouting record',
+        );
+      }
+      scoutingIds.add(record.id);
+    }
+  }
   const readIds = new Set<string>();
   for (const read of reads) {
     // The published read id is the only stable seam the Night sweep can key
@@ -626,12 +661,45 @@ function assertInfoNetworkExtendedState(state: FarmState): void {
         (!Number.isFinite(read.minTempC) ||
           read.minTempC < -100 ||
           read.minTempC > 70)) ||
+      (read.chargedCostCents !== undefined &&
+        (!Number.isSafeInteger(read.chargedCostCents) ||
+          read.chargedCostCents < 0)) ||
+      (read.deliveredLagDays !== undefined &&
+        (!Number.isSafeInteger(read.deliveredLagDays) ||
+          read.deliveredLagDays < 0)) ||
       !validInfoDate(read.observedAt.yearIndex, read.observedAt.day) ||
-      !validInfoDate(read.expiresAt.yearIndex, read.expiresAt.day)
+      !validInfoDate(read.expiresAt.yearIndex, read.expiresAt.day) ||
+      (read.recommendation !== undefined &&
+        !validEquipmentRecommendation(read.recommendation))
     ) {
       throw new TypeError('infoNetwork.adviceReads entry is invalid');
     }
   }
+}
+
+/** Validates the persisted dealer equipment recommendation shape. */
+function validEquipmentRecommendation(recommendation: {
+  readonly equipmentId?: unknown;
+  readonly newOrUsed?: unknown;
+  readonly confidence?: unknown;
+  readonly enablingTool?: unknown;
+  readonly matchedCapabilities?: unknown;
+}): boolean {
+  return (
+    nonEmpty(recommendation.equipmentId) &&
+    (recommendation.newOrUsed === 'new' ||
+      recommendation.newOrUsed === 'used') &&
+    typeof recommendation.confidence === 'number' &&
+    Number.isFinite(recommendation.confidence) &&
+    recommendation.confidence >= 0 &&
+    recommendation.confidence <= 1 &&
+    recommendation.enablingTool === 'buy_machine' &&
+    (recommendation.matchedCapabilities === undefined ||
+      (Array.isArray(recommendation.matchedCapabilities) &&
+        recommendation.matchedCapabilities.every((capability) =>
+          nonEmpty(capability),
+        )))
+  );
 }
 
 /** Validates a bounded crop-calendar date used by advice reads. */

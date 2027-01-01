@@ -6,13 +6,27 @@ fixed-seed dispatcher probe (seed `1`, no model provider).
 
 ## Verdict
 
-**Partially protected — one High-severity laundering gap.** The core gates hold:
-a bare `verified:true` does not clear honey residue, caller grades/prices are
-ignored and echoed, IP identity gates refuse before pricing, saved trait seed
-is fined, and blocked sales refuse before any quote. However, the honey residue
-flag can be cleared by an unrelated clean lot's passed lab test (F-01), and the
-documented refuge obligation is vacuous for all published programmes (F-02,
-plus credential-free refuge attestation F-03).
+**Fully protected as of the implementation pass.** Every finding in this report
+has been fixed and verified against the current tree:
+
+- F-01 (High, cross-lot honey residue clearance): the honey lot re-sample
+  branch of `clearApiaryResidueViolation` is now colony-scoped and harvested
+  honey lots stamp their source `colonyId`.
+- F-02 (High, vacuous refuge obligation): `refuge_record` is a required
+  document on the trait/IP programmes, and `specialtyIdentityGates` fails
+  closed when the persisted record carries no refuge acreage.
+- F-03 (Medium, caller refuge attestation): `refugeOrderGate` only reads
+  persisted field/lot acreage and echoes caller values in `ignoredArgs`.
+- F-04 (Low, refusal vs downgrade): the stricter hard refusal is confirmed and
+  documented; `contaminationDowngrade` is state-derived.
+- F-05 (Low, contradictory `ipSettlementCents`): the diagnostic quote is
+  omitted when no persisted gates exist.
+- F-06 (Low, misleading `clear_honey_residue` description): the description
+  names the state-derived routes and the echoed `verified` flag.
+
+See the appended `Implementation status` section in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for files,
+symbols, tests and probes.
 
 ## Evidence summary
 
@@ -27,6 +41,12 @@ plus credential-free refuge attestation F-03).
 | Saved trait seed fine | yes — 50,000c, cash -50,000 (D1) |
 | Refusal before quote | yes (E1, C1) |
 | Source anchors | 14/14 resolve; 0 missing |
+
+The table above records the original 2026-12-29 audit evidence. After the
+implementation pass, the two failing rows are re-probed and now hold:
+cross-lot honey clearance is refused (`VALIDATION_ERROR`, colony flag survives)
+and the `ip_corn` refuge gate fails closed with `failed:["refuge"]`; secret-free
+refuge attestation is refused with `REFUGE_REQUIRED`.
 
 ## Report contents
 

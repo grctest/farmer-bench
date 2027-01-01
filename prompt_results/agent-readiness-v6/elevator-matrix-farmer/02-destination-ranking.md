@@ -62,3 +62,9 @@ sort by net desc, then queueWaitHours asc, then buyerId
 - It does not expose a public `rank_haul_destinations` tool (correct — only `get_elevator_matrix` is registered; `rankHaulDestinations` and `scheduleHaulBooking` are internal helpers).
 - It does not accept caller basis, premium or discount as settlement truth: `deriveBuyerTerms` and the catalog own them, and `settle_elevator` echoes caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` into `ignoredArgs`.
 - It does not estimate grade dockage/mycotoxin/inspection for a lot; only settlement applies those.
+
+---
+
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** EM-03 (per-receiver NPC queue), EM-04 (receiving capacity = unloading throughput authority), EM-05 (booked destination keeps its premium/basis at settlement) and EM-08 (matrix schema `crop_id`/`moisturePct`) are implemented and unit-test-verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

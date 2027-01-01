@@ -7,12 +7,15 @@ reachable, functional and correctly settled through the public tool surface
 over a full 365-day season — including the named suspect seam of a hard-coded
 zero energy leg.
 
-## Verdict
+## Post-implementation verdict (2026-12-31)
+
+**Pass.** All audit findings are implemented and verified: input quotes publish the catalog-derived commodity baseline and registered provenance, macro betas are registered provisional data with a calibration band, the energy betas are explicitly zero with the rationale documented, the observation surfaces the newly harvested lot and buyer terms, bulk quote previews match the ordered tier, and rejected macro keys are named. Regression suite `tests/unit/engine/macro-coupling-readiness.test.ts` passes 6/6. F-09's one-year structural horizon is documented. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+### Original audit verdict (2026-12-28, pre-fix)
 
 **Conditional pass — the commodity-leg coupling is live, observable and
 settles real cash and inventory/NAV, but the energy leg is hard-coded to zero
 and the calibration baseline is split.**
-
 - Technical support: **7/7** prompt anchors resolve with live caller chains
   (0 zero-caller symbols).
 - Runtime-probed (seed 1): `get_input_market` quote, `order_input` settlement,
@@ -26,6 +29,32 @@ and the calibration baseline is split.**
   Medium (calibration split, beta registration, no combined read, hidden
   saleable lot, one-year horizon harvest 0), F-06/F-07/F-08 Low — see
   [findings-and-fixes.md](findings-and-fixes.md).
+
+## Verdict after implementation (2026-12-31)
+
+**Pass.** The audit verdict above is the 2026-12-28 snapshot; every finding
+has since been implemented and verified, or, for F-09, resolved by the
+documented one-year horizon limit.
+
+- F-01: energy betas are explicitly zero until an energy ticker exists, the
+  readout publishes zero and documents it; no dead coefficient is advertised.
+- F-02/F-04: `get_input_market` and each quote publish `commodityReference`
+  (`crop`, `priceCents`, `basePriceCents`, `movePct`, `basePriceProvenance`)
+  naming the catalog corn profile as the baseline.
+- F-03: `macro-coupling-betas` has a provisional register row, a source row, a
+  calibration band, a default calibration observation, and the manifest
+  `input-index-coefficients` requirement is closed.
+- F-05/F-06/F-07: saleable lots are ranked before slicing with a dropped
+  count; `buyerTerms` publishes from persisted standing even with no
+  counterparty rows; `get_input_market` accepts a quantity preview.
+- F-08: rejected unknown arguments are named by path and `unsupportedArgs`.
+- F-09: the committed one-year reference remains `harvestedCropLots: 0` by
+  design; the one-year structural horizon limit is documented in
+  `lat.md/validity-evidence.md`.
+
+Evidence: `probes/probe-macro-impl-verify.seed1.out` and the new
+`tests/unit/engine/macro-coupling-readiness.test.ts` suite; results in
+[verification.md](verification.md).
 
 ## Report contents
 

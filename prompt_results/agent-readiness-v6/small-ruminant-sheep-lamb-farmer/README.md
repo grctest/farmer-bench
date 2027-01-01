@@ -14,6 +14,36 @@ Audit of `prompts/scenario-prompts/12-small-ruminant-sheep-lamb-farmer.md`, re-d
 
 No seed/ruleset/horizon claim of profitability is made. Source-derived arithmetic only proves feasibility (e.g. the ewe 147-day gestation fits inside 365 days).
 
+## Current verdict (post-remediation, 2026-12-31)
+
+**Functional in source; all open findings remediated and verified by targeted tests.** A fixed-seed 365-day runtime probe was still not executed, so the economic result remains unprobed; no economic performance claim is made.
+
+All seven open findings (F12-03..F12-09) are implemented and verified. The High direct-drench compliance asymmetry is closed by a shared `applyDrenchProtocol` authority, the shearing annual gate is enforced before charging, hoof care has a cross-path daily guard, caller `skill` is rejected at the closed schema boundary, sheep-only tools require a livestock herd, `fec_test`/`drench` reject non-programme species, and the wool unit authority is single-sourced. See [findings-and-fixes.md](findings-and-fixes.md) for implementation evidence and [verification.md](verification.md) for exact commands.
+
+| ID | Severity | Status |
+|---|---|---|
+| F12-03 | High | Implemented and verified |
+| F12-04 | Medium | Implemented and verified |
+| F12-05 | Medium | Implemented and verified |
+| F12-06 | Low | Implemented and verified |
+| F12-07 | Low | Implemented and verified |
+| F12-08 | Low | Implemented and verified |
+| F12-09 | Low | Implemented and verified (already derived in current source) |
+
+| Stage | Document | Stage verdict (post-remediation) |
+|---|---|---|
+| 1 Orientation | [01-orientation.md](01-orientation.md) | Functional |
+| 2 Acquisition | [02-acquisition.md](02-acquisition.md) | Functional (not runtime-probed) |
+| 3 Registration/chores | [03-registration-and-chores.md](03-registration-and-chores.md) | Functional (not runtime-probed) |
+| 4 Routine procedures | [04-routine-procedures.md](04-routine-procedures.md) | Functional (F12-05/06 fixed) |
+| 5 Health & shearing | [05-health-and-shearing.md](05-health-and-shearing.md) | Functional (F12-03/04/08/09 fixed) |
+| 6 Predation & pasture | [06-predation-and-pasture.md](06-predation-and-pasture.md) | Functional (not runtime-probed) |
+| 7 Sale & profit | [07-sale-and-profit.md](07-sale-and-profit.md) | Functional technically; economic not probed |
+
+## Pre-remediation snapshot (2026-12-28 audit)
+
+The sections below preserve the original audit evidence as recorded before remediation.
+
 ## Overall verdict
 
 **Partially functional** (source-only; runtime not re-probed).

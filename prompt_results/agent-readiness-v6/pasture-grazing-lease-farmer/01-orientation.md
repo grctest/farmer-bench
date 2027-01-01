@@ -36,3 +36,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** `get_field_status` now publishes field `pastureAcres`, `grazingReserve`, `stocking` and the paddock `graze` readout via the shared projection authority (F13), and the fence failure/repair path is reachable (F6). Verified by the F13/F6 regression tests in `tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts`.
+

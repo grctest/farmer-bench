@@ -14,7 +14,6 @@ import {
   HOUSING_GUIDE_MATRIX,
 } from '../../../../src/farmbench/engine/housing.ts';
 import { gradeMultiplier } from '../../../../src/farmbench/engine/market-sale-paths.ts';
-import { RANGE_EGG_PREMIUM_PCT } from '../../../../src/farmbench/engine/grazing.ts';
 import { eggShellQualityMultiplier } from '../../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 
 const log = (label: string, data: unknown) =>
@@ -43,7 +42,7 @@ log('HOUSING_MATRIX', {
 log('EGG_PREMIUM_FOR', {
   freerange: eggPremiumMultiplierFor('freerange'),
   confinement: eggPremiumMultiplierFor('confinement'),
-  RANGE_EGG_PREMIUM_PCT,
+  rangePremiumPct: eggPremiumMultiplierFor('freerange') - 1,
 });
 log('GRADE_MULTIPLIERS', {
   A: gradeMultiplier('A'),

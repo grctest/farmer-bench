@@ -1,6 +1,12 @@
 /** Spec-table CLI parser: one loop, per-flag values, preserved messages. */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
@@ -11,6 +17,7 @@ import {
   stringFlag,
 } from '../../../src/farmbench/cli/args.ts';
 import { runRunCommand } from '../../../src/farmbench/cli/commands/run.ts';
+import { SCORING_POLICY_HASH } from '../../../src/farmbench/engine/scoring.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 
 const RUN_SPECS = [
@@ -108,6 +115,19 @@ describe('scored run persistence', () => {
       expect(readdirSync(runDir)).toEqual(
         expect.arrayContaining(['run.sqlite', 'manifest.json', 'archive.json']),
       );
+      // The deterministic driver must persist the same sealed result-card shape
+      // a model attempt produces, carrying the live scoring policy identity.
+      const card = JSON.parse(
+        readFileSync(
+          join(dir, 'results', 'scripted', 'local', `${runId}.json`),
+          'utf8',
+        ),
+      ) as {
+        readonly provenance?: { readonly scoringHash?: string };
+        readonly provenanceFingerprint?: string;
+      };
+      expect(card.provenance?.scoringHash).toBe(SCORING_POLICY_HASH);
+      expect(card.provenanceFingerprint?.length).toBeGreaterThan(0);
       const store = openRunStore(join(runDir, 'run.sqlite'), {
         readonly: true,
       });

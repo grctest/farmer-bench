@@ -27,7 +27,6 @@ import {
   validateRunResultRecord,
 } from '../../src/farmbench/runner/results.ts';
 import { listScenarios } from '../../src/farmbench/runner/scenario-library.ts';
-import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
 import { landAuctionsToolEntries } from '../../src/farmbench/tools/registry/land-auctions.ts';
 import { machineryToolEntries } from '../../src/farmbench/tools/registry/machinery.ts';
 import { forageToolEntries } from '../../src/farmbench/tools/registry-work-order-forage.ts';
@@ -168,9 +167,9 @@ describe('lease renegotiation and lender covenant', () => {
       },
     };
     const result = invokeTool(
-      communityToolEntries as never,
+      landAuctionsToolEntries as never,
       state,
-      'negotiate_lease',
+      'request_rent_renegotiation',
       { leaseId },
     );
     expect(result.code).toBe('OK');

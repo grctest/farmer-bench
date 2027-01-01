@@ -18,21 +18,31 @@ authorization).
 
 ## Overall verdict
 
-**Partially functional** — the single-crop loop is exposed, registered and largely wired
-end to end from catalog through harvest, storage, settlement and scoring, but several
-advertised `oats` mechanics are advisory, absent or ungated:
+**Fully functional** (source-verified; implementation section appended 2027-01-01). All nine
+findings (F-01..F-09) are implemented and covered by regression tests in
+`tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-17..OAT-25, 13 passing; the
+existing oats suite stays green at 32 passing). The single-crop loop is exposed, registered
+and wired end to end from catalog through harvest, storage, settlement and scoring, and the
+previously advisory or missing oats mechanics are now enforced or wired:
 
-- the Jul 5–25 harvest window is advisory for `oats` (no `OUTSIDE_HARVEST_WINDOW` gate);
-- the food-grade oats contract lists `moisture_record` / `test_weight_record` documents
-  that are never checked against the lot's persisted moisture or test weight;
-- `oats` has no small-grain pest/disease profile;
-- `coop_contract` and `direct_csa` channels omit `oats` from `markets.json`;
-- the nutrient uptake baseline targets 100 bu/ac above the 90 bu/ac ceiling.
+- the Jul 5–25 harvest window is enforced by the shared harvest gate (`OUTSIDE_HARVEST_WINDOW`);
+- the food-grade oats contract now gates its +75 c/bu premium on the lot's persisted
+  12.5–13% moisture and 32 lb/bu test weight, settling an off-spec lot at the 0.8×
+  spot fallback and recording the reason;
+- oats carries the small-grain fusarium head-blight profile and protectant window, so
+  scouting gates its sprays;
+- `coop_contract` and `direct_csa` list oats alongside spot and the food hub;
+- the nutrient uptake baseline now targets the 90 bu/ac catalog ceiling (scale 1.0);
+- straw is a saleable `straw-bedding` byproduct with a once-keyed `other_income` outlet;
+- the dead `weatherYearFor` export is gone and `advanceStandDayWithClimate` now has a
+  production caller;
+- oats' shared 60 °C drying-air ceiling is documented in `lat.md`.
 
 Technical support and economic viability are reported separately:
 
 - **Technical support:** 16/16 report sections traced; 48/48 named prompt anchors
-  resolve in current source; 5 substantive findings (2 High, 3 Medium) plus 4 Low.
+  resolve in current source; all findings implemented and verified (see
+  [findings-and-fixes.md](findings-and-fixes.md)).
 - **Economic viability:** not established. No fixed-seed 365-day run was executed, and
   no seed-1 or reference profitability is treated as proof for `oats`.
 

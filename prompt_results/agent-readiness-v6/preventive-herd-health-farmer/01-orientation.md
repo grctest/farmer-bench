@@ -1,5 +1,8 @@
 # 01 — Orientation
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** The three read paths exist and are
 reachable, but the preventive-health status read is incomplete and can be
 misleading: it publishes farm-wide coverage (100 when nothing is scheduled) and

@@ -73,3 +73,44 @@ the current symbols (`attempt.ts#terminalSettlementPosting`, `scoring.ts#termina
 - `lat.md` headings checked: 6/6 present.
 - New findings this pass: FSA-01 (confirm), FSA-02, FSA-03, FSA-04, FSA-05.
 
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+All commands were narrow (no full suite, no whole-repo type check, no golden regeneration) and run
+from `/workspace/farmer-bench` with a 180s timeout.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/fsa-insolvency-recovery.test.ts tests/unit/runner/bankruptcy-gate.test.ts` | 13 pass, 0 fail |
+| `timeout 180 bun test tests/unit/tools/bankruptcy-terminal-freeze.test.ts` | 3 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/nav-liquidation-sales.test.ts` | 7 pass, 1 fail (pre-existing `sell_spot` `DELIVERY_REQUIRED`, unrelated) |
+| `timeout 180 bun test tests/unit/engine/terminal-settlement-wiring.test.ts tests/unit/nav-authority.test.ts` | 9 pass, 2 fail (pre-existing `nav-authority` herd-condition and storage/heating assertions, unrelated) |
+| `timeout 180 bun test tests/unit/tools/registry-inventory.test.ts tests/unit/runner/invoke-guards.test.ts` | 6 pass, 2 fail (pre-existing 7-tool inventory drift and `sell_structure` validation, unrelated) |
+| `timeout 120 bunx biome check <touched files>` | 0 errors (4 pre-existing warnings) |
+| `bunx tsc --noEmit -p <temp scoped tsconfig over the touched files>` | exit 0 |
+| `timeout 120 lat check` | no new errors in the touched `lat.md` sections (272 pre-existing repo errors elsewhere) |
+| Fixed-seed probe (seed 1, `createRun`) | `terminalSettlementPayout` and `settleInsolvency` executed; marker, cash delta and posting count verified |
+
+## What was executed at runtime now
+
+- Seed 1 `createRun`, terminal state (`finance.insolventDays = 3`):
+  `terminalSettlementPayout` -> `payoutCents = 17405438`, `recoveredCents = 108000`;
+  `settleInsolvency` -> ledger +1 posting, cash delta = payout, `insolvencySettlement` marker set;
+  repeat call returns the same state reference.
+- Identical probe with an operating-line debt (5,000,000c): `finance.debtCents = 0`,
+  `accountBalanceCents(ledger, 'operating_loan') = 0`, ledger balanced.
+- Indebted terminal state (60,000,000c debt): `remainingDebtCents > 0`, `payoutCents = 0`, and
+  `recoveredCents` is greater than the legacy five-class total (includes structures).
+- `exportToolSchemas()` comparison before/after: `settle_insolvency` added; read tools no longer
+  advertise `dry_run`; `get_insolvency_status` has an empty closed schema;
+  `get_fsa_payment` accepts calculator and ARC/PLC keys.
+
+## Remaining unverified
+
+- No fixed-seed 365-day live provider run was executed; the real seed-1 insolvency day remains
+  source-derived (earliest end of day 3 Night), as recorded in the pre-remediation snapshot.
+- `docs/reference/tools/*.json` reference artifacts were not regenerated and remain stale.

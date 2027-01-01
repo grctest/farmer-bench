@@ -14,6 +14,7 @@ import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
 import {
+  canonicalToolCode,
   isDomainRejectionCode,
   isKnownToolCode,
 } from '../src/farmbench/tools/tool-codes.ts';
@@ -100,7 +101,7 @@ async function enrolledPolicy(policyId: string): Promise<FarmState> {
       policyId,
       crop: 'corn',
       coverageLevel: 0.8,
-      insuredAcres: 100,
+      insuredAcres: 40,
     },
   );
   if (enrolled.code !== 'OK')
@@ -108,7 +109,7 @@ async function enrolledPolicy(policyId: string): Promise<FarmState> {
   return withDocuments(enrolled.state);
 }
 
-describe('INSURANCE_CLAIM_LATE is the published late-claim code', () => {
+describe('CLAIM_LATE is the published late-claim code', () => {
   test('a late report returns the same code on the notice and tool result', async () => {
     const state = await enrolledPolicy('POL-T11-LATE');
     const result = invoke('report_crop_loss', atDay(state, 200), {
@@ -116,24 +117,27 @@ describe('INSURANCE_CLAIM_LATE is the published late-claim code', () => {
       lossDay: 100,
       reportedDay: 200,
     });
-    expect(result.code).toBe('INSURANCE_CLAIM_LATE');
+    expect(result.code).toBe('CLAIM_LATE');
     const notice = result.state.notices.find((candidate) =>
       candidate.id.startsWith('NOTICE-INS-CLAIM-POL-T11-LATE'),
     );
-    expect(notice?.code).toBe('INSURANCE_CLAIM_LATE');
+    expect(notice?.code).toBe('CLAIM_LATE');
     expect(dataOf(result)['noticeMet']).toBe(false);
   });
 
   test('both legacy and published codes stay registered during transition', () => {
     for (const code of ['CLAIM_LATE', 'INSURANCE_CLAIM_LATE']) {
       expect(isKnownToolCode(code)).toBe(true);
-      expect(isDomainRejectionCode(code)).toBe(true);
     }
+    // A late claim is recorded state, so its status is informational rather
+    // than a destructive rejection (F-RF-08).
+    expect(isDomainRejectionCode('CLAIM_LATE')).toBe(false);
+    expect(canonicalToolCode('INSURANCE_CLAIM_LATE')).toBe('CLAIM_LATE');
   });
 });
 
-describe('the 60-day appeal window anchors on the claim loss day', () => {
-  test('a denial recorded after the loss does not extend the window', async () => {
+describe('the 60-day appeal window anchors on the denial day', () => {
+  test('a denial recorded later anchors the window at the denial day', async () => {
     const state = await enrolledPolicy('POL-T11-APPEAL');
     const denied = withDenial(state, {
       policyId: 'POL-T11-APPEAL',
@@ -142,7 +146,7 @@ describe('the 60-day appeal window anchors on the claim loss day', () => {
       lossDay: 10,
       day: 50,
     });
-    const late = invoke('appeal_insurance_denial', atDay(denied, 90), {
+    const late = invoke('appeal_insurance_denial', atDay(denied, 111), {
       policyId: 'POL-T11-APPEAL',
       claimId: 'CLAIM-T11',
     });
@@ -150,7 +154,7 @@ describe('the 60-day appeal window anchors on the claim loss day', () => {
     expect(dataOf(late)['reason']).toBe('late');
     expect(dataOf(late)['denialDay']).toBe(50);
 
-    const inWindow = invoke('appeal_insurance_denial', atDay(denied, 60), {
+    const inWindow = invoke('appeal_insurance_denial', atDay(denied, 90), {
       policyId: 'POL-T11-APPEAL',
       claimId: 'CLAIM-T11',
     });

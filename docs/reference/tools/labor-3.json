@@ -1,5 +1,178 @@
 [
   {
+    "name": "pay_bonus",
+    "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage within the published band, and both lift morale so good hands stay through the peak.",
+    "domain": "labor",
+    "action": "bonus",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "pay_bonusInput",
+      "description": "Pay a retention bonus and/or grant a raise: cash bonus posts to the ledger now, the raise lifts the wage within the published band, and both lift morale so good hands stay through the peak.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "bonus_cents": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "raise_pct": {
+          "type": "number"
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "pay_bonusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "coach_worker",
     "description": "Record one coaching session for a hand who has completed reviewed work. Requires at least one finished task for that worker. Bounded per worker and raises the rolling quality score; no free cash benefit.",
     "domain": "labor",
@@ -13,52 +186,46 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "completed": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -67,12 +234,11 @@
           "type": "number"
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
@@ -81,111 +247,114 @@
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "sessionId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "strikeCentsPerUnit": {
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
         "yieldScore": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -231,47 +400,43 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -280,12 +445,11 @@
           "type": "number"
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
@@ -294,105 +458,106 @@
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "strikeCentsPerUnit": {
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
         "yieldScore": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -438,111 +603,128 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "autoVerify": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "nightMove": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "owner_hours": {
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "reviewThreshold": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -587,6 +769,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -594,8 +780,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -603,21 +797,44 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -627,205 +844,6 @@
     },
     "outputSchema": {
       "title": "get_worker_performanceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_labour_reserve",
-    "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
-    "domain": "labor",
-    "action": "reserve",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_labour_reserveInput",
-      "description": "Roster the tick-level on-call reserve and fund its overtime bond. Night calvings, burst pipes and cooler failures draw on this within the tick; the bond must cover the overtime draw and the roster must name a head.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "bond_cents": {
-          "type": "number"
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "callPct": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "coverageLevel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "head_count": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "on_call_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "snow_cover_cm": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_labour_reserveOutput",
       "type": "object",
       "properties": {
         "ok": {

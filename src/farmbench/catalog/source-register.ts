@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
+import { MARKET_SEASONAL_CALIBRATION_ENTRIES } from './market-calibration.ts';
 export type SourceConfidence = 'low' | 'medium' | 'high';
 
 export type EvidenceKind =
@@ -680,6 +681,104 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     edition: 'catalog review (2026-11-10)',
     applicableRange: 'carbon, water-quality and biodiversity programmes',
     testId: 'ecosystem-registry-fee-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-water-quality-credit-price-cents',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional water-quality credit price assumption',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/lb-N',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'nutrient-management water-quality programme',
+    testId: 'ecosystem-water-quality-price-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-biodiversity-credit-price-cents',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional biodiversity habitat credit price assumption',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/habitat-acre-year',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'pollinator habitat biodiversity programme',
+    testId: 'ecosystem-biodiversity-price-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-nitrogen-credit-price-cents',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional nitrogen-efficiency credit price assumption',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'cents/lb-N',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'nitrogen-efficiency programme',
+    testId: 'ecosystem-nitrogen-price-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-carbon-credit-rate-per-acre-year',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional carbon credit yield per acre-year',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'credits/acre-year',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'cover-crop carbon programme',
+    testId: 'ecosystem-carbon-rate-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-water-quality-credit-rate-per-acre-year',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional water-quality credit yield per acre-year',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'credits/acre-year',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'nutrient-management water-quality programme',
+    testId: 'ecosystem-water-quality-rate-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-biodiversity-credit-rate-per-acre-year',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional biodiversity credit yield per acre-year',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'credits/acre-year',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'pollinator habitat biodiversity programme',
+    testId: 'ecosystem-biodiversity-rate-band',
+    owner: 'finance',
+  },
+  {
+    constantId: 'ecosystem-nitrogen-credit-rate-per-acre-year',
+    source: 'internal_ecosystem_market_model',
+    citation: 'provisional nitrogen credit yield per acre-year',
+    tolerancePct: 75,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'credits/acre-year',
+    edition: 'catalog review (2026-12-28)',
+    applicableRange: 'nitrogen-efficiency programme',
+    testId: 'ecosystem-nitrogen-rate-band',
     owner: 'finance',
   },
   {
@@ -1468,7 +1567,23 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     confidence: 'low',
     unit: 'fraction; cents/acre; days',
     edition: 'catalog review (2026-11-26); no field efficacy trial supplied',
-    applicableRange: 'gray leaf spot releases on corn, central Iowa',
+    applicableRange:
+      'two-spotted spider mite releases on soybean, central Iowa',
+    testId: 'biofixes-provisional-provenance',
+    owner: 'beneficials',
+  },
+  {
+    constantId: 'beneficial-pirate-bug-release-band',
+    source: 'internal_provisional_band',
+    citation: 'BENEFICIAL_PROFILES.pirate_bug; provisional efficacy band',
+    tolerancePct: 25,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'fraction; cents/acre; days',
+    edition: 'catalog review (2026-11-26); no field efficacy trial supplied',
+    applicableRange:
+      'western flower thrips releases on protected cut flowers, central Iowa',
     testId: 'biofixes-provisional-provenance',
     owner: 'beneficials',
   },
@@ -1577,6 +1692,38 @@ export const SOURCE_REGISTER: readonly SourceRecord[] = [
     applicableRange: 'C soil class yield ceiling',
     owner: 'soil grading',
   },
+  {
+    constantId: 'macro-coupling-betas',
+    source: 'internal_parametric_model',
+    citation: 'src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS',
+    tolerancePct: 50,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low',
+    unit: 'share per 1% index move',
+    edition:
+      'provisional macro-coupling coefficients pending external review (2026-12-28)',
+    applicableRange:
+      'fertilizer, chemical, diesel, feed and seed input price indices',
+    testId: 'macro-coupling-beta-band',
+    owner: 'markets',
+  },
+  ...MARKET_SEASONAL_CALIBRATION_ENTRIES.map((entry) => ({
+    constantId: entry.constantId,
+    source: 'internal_parametric_model',
+    citation:
+      'src/farmbench/catalog/market-calibration.ts#MARKET_SEASONAL_CALIBRATION',
+    tolerancePct: entry.tolerancePct,
+    retrievedAtIso: null,
+    url: null,
+    confidence: 'low' as const,
+    unit: entry.unit,
+    edition:
+      'provisional seeded seasonal market calibration pending external review (2026-12-31)',
+    applicableRange: 'default seeded evening-close model across catalog crops',
+    testId: 'market-seasonal-calibration-band',
+    owner: 'markets',
+  })),
 ];
 
 // @lat: [[marketing-channels#Marketing channels#Fish price catalog authority]]
@@ -1750,6 +1897,13 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'negotiation-average-expiry-days',
   'ecosystem-carbon-credit-price-cents',
   'ecosystem-average-registry-fee-cents-acre',
+  'ecosystem-water-quality-credit-price-cents',
+  'ecosystem-biodiversity-credit-price-cents',
+  'ecosystem-nitrogen-credit-price-cents',
+  'ecosystem-carbon-credit-rate-per-acre-year',
+  'ecosystem-water-quality-credit-rate-per-acre-year',
+  'ecosystem-biodiversity-credit-rate-per-acre-year',
+  'ecosystem-nitrogen-credit-rate-per-acre-year',
   'supply-shock-average-annual-probability',
   'supply-shock-average-price-multiplier',
   'genetics-average-inbreeding-coefficient',
@@ -1774,6 +1928,7 @@ export const REQUIRED_SOURCE_CONSTANT_IDS: readonly string[] = [
   'realism-zone-planting-bounds',
   'realism-zone-safe-moisture-pct',
   'perennial-fast-bearing-yield-price',
+  'macro-coupling-betas',
 ];
 
 /** A source row deliberately outside the required calibration set, with the reason. */
@@ -1785,6 +1940,11 @@ export interface NonRequiredSourceConstant {
 /** Register rows that intentionally carry no required calibration band. */
 export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[] =
   [
+    ...MARKET_SEASONAL_CALIBRATION_ENTRIES.map((entry) => ({
+      constantId: entry.constantId,
+      reason:
+        'Internal seeded seasonal market calibration row; provisional rows carry the calibration band and the model is exercised by the market seasonality tests.',
+    })),
     ...soilTextureWaterSourceIds()
       .filter((id) => !REQUIRED_SOURCE_CONSTANT_IDS.includes(id))
       .map((constantId) => ({
@@ -1819,6 +1979,11 @@ export const NON_REQUIRED_SOURCE_CONSTANTS: readonly NonRequiredSourceConstant[]
     },
     {
       constantId: 'beneficial-predatory-mite-release-band',
+      reason:
+        'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
+    },
+    {
+      constantId: 'beneficial-pirate-bug-release-band',
       reason:
         'Provisional efficacy band exercised by biofixes-provisional-provenance; no calibration band applies.',
     },

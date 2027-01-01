@@ -363,6 +363,17 @@ describe('lease settlement', () => {
         ticks: CURRENT_TICK,
       },
       leases: { agreements: [lease] },
+      fields: [
+        {
+          ...(base().fields[0] as FarmState['fields'][number]),
+          id: 'F-CS',
+          parcelId: 'LEASE-CS-PARCEL',
+          gridRef: {
+            ...(base().fields[0] as FarmState['fields'][number]).gridRef!,
+            fieldId: 'F-CS',
+          },
+        },
+      ],
       inventory: [
         ...base().inventory,
         {
@@ -371,6 +382,7 @@ describe('lease settlement', () => {
           quantity: 100,
           unit: 'bu',
           valueCents: 50_000,
+          fieldId: 'F-CS',
         },
       ],
     };
@@ -442,12 +454,13 @@ describe('lease settlement', () => {
     });
     expect(refused.state).toBe(pledged);
     expect(() =>
-      recordLienRelease([`collateral_pledge:${parcelId}`], parcelId),
+      recordLienRelease([`collateral_pledge:${parcelId}`], parcelId, 0),
     ).toThrow(/payoff artifact required/);
     expect(
       recordLienRelease(
         [`collateral_pledge:${parcelId}`, `lender_payoff:${parcelId}`],
         parcelId,
+        0,
       ),
     ).toContain(`lien_release:${parcelId}`);
   });

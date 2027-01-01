@@ -1,12 +1,22 @@
 /** Generates market conditions and executes commodity pricing and sale calculations. */
+
+import {
+  catalogBasePriceForMarket,
+  cropBasePriceConstantId,
+} from '../catalog/crop-base-prices.ts';
+import { MARKET_SEASONAL_CALIBRATION } from '../catalog/market-calibration.ts';
 import { ToolInputError } from '../core/errors.ts';
 import { assertNonNegativeInteger } from '../core/money.ts';
 import { normal, rngPhaseCoordinate } from '../core/rng.ts';
+import { getBuyerStanding } from './buyer-standing.ts';
+import { futuresExpiryFeeBps } from './calibrated-finance.ts';
 import type { Phase } from './clock.ts';
-import { effectiveGradeForLot } from './drying.ts';
+import { settlementGradeForLot } from './drying.ts';
 import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
+import { traceabilityComplete } from './food-safety.ts';
 import type { ForageState } from './forage.ts';
 import { type LedgerState, postLedgerEntry } from './ledger.ts';
+import { lienSaleStatusForLot } from './lender.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
@@ -17,10 +27,13 @@ import {
   type SettledLotPrice,
   settledLotPriceCents,
 } from './market-sale-paths.ts';
-import { COUNTERPARTY, getReputationScore } from './reputation.ts';
+import { COUNTERPARTY } from './reputation.ts';
 import type { InventoryStorageQualityState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
-import { consumeInventoryQuantity } from './storage-logistics.ts';
+import {
+  consumeInventoryQuantity,
+  storagePestBuyerGate,
+} from './storage-logistics.ts';
 import { gradedLotSettlementBlock } from './value-added-processing.ts';
 
 /** Structured market close exchanged between markets callers. */
@@ -43,6 +56,23 @@ export interface MarketPriceProfile {
   readonly preHarvestPeakDay: number;
   readonly harvestPeakDay: number;
   /**
+   * Optional per-profile seasonal shape. Purpose: a crop whose market is
+   * driven by a single gift-holiday pulse (ornamentals) can carry a pulse
+   * wide or strong enough to clear the stationary noise band without
+   * rescaling the grain profiles that share `seasonalMarketFactor`. Absent
+   * fields fall back to the published global defaults.
+   */
+  readonly preHarvestPremium?: number;
+  readonly harvestDiscount?: number;
+  readonly preHarvestWidthDays?: number;
+  readonly harvestWidthDays?: number;
+  /**
+   * Optional per-crop daily log-volatility. Purpose: ornamentals trade on
+   * their own demand pulse instead of inheriting the grain/oilseed noise
+   * band. Absent falls back to `CROP_DAILY_VOLATILITY`.
+   */
+  readonly volatility?: number;
+  /**
    * Unit the base price is quoted in (cents per unit). Grain and livestock
    * references stay per bushel; ornamentals are quoted per bunch.
    * Purpose: keeps a 650c/bunch quote from being read as 650c/bu at sale.
@@ -58,6 +88,12 @@ export interface MarketPriceProvenance {
   readonly sourceLabel: string;
   readonly confidence: 'low' | 'medium' | 'high';
   readonly citation: string;
+  /**
+   * True when `sourceId` resolves to a row in SOURCE_REGISTER or
+   * PROVISIONAL_REGISTER, so an agent can tell a registered quote from a bare
+   * code literal or catalog JSON pointer.
+   */
+  readonly provenanceRegistered?: boolean;
 }
 
 /** Structured market state exchanged between markets callers. */
@@ -99,7 +135,7 @@ export function recordMarketClose(
 /**
  * Exchange-style hedge position. Futures are the agent's pre-harvest price lock:
  * a short locks today's price for future delivery, a long speculates on rises.
- * Provisional margin model: 8% initial, 4% maintenance with forced liquidation.
+ * Provisional margin model: 8% initial, 6% maintenance with forced liquidation.
  */
 export interface FuturesPosition {
   readonly id: string;
@@ -114,6 +150,8 @@ export interface FuturesPosition {
   readonly markCents?: number;
   /** Unrealized P&L at the last nightly mark-to-market, in cents. */
   readonly unrealizedCents?: number;
+  /** Maintenance floor persisted by the last nightly mark-to-market, in cents. */
+  readonly marginFloorCents?: number;
   /** Crop-year index of the last nightly mark. */
   readonly lastMarkYearIndex?: number;
   /** Crop-year day of the last nightly mark. */
@@ -170,13 +208,38 @@ export const EXCHANGE_FEE_MIN_CENTS = 1;
 /**
  * Exchange fee for one traded side. Notional is the traded price times the
  * quantity in the position's own unit; a non-positive notional is not charged
- * because no contract changed hands.
+ * because no contract changed hands. A futures caller passes `daysToExpiry`
+ * so the per-side rate follows [[calibrated-finance#CONTRACT_FEE_BANDS]];
+ * omitting it keeps the flat published `EXCHANGE_FEE_BPS` rate (options and
+ * legacy callers).
  */
-export function exchangeFeeCents(notionalCents: number): number {
+export function exchangeFeeCents(
+  notionalCents: number,
+  daysToExpiry?: number,
+): number {
+  if (daysToExpiry !== undefined) {
+    return futuresExchangeFeeCents(notionalCents, daysToExpiry);
+  }
   if (!Number.isFinite(notionalCents) || notionalCents <= 0) return 0;
   return Math.max(
     EXCHANGE_FEE_MIN_CENTS,
     Math.round((notionalCents * EXCHANGE_FEE_BPS) / 10_000),
+  );
+}
+
+/**
+ * Futures per-side exchange fee for a contract with a known time to expiry.
+ * Owner: markets. Sync: the band lives in `CONTRACT_FEE_BANDS.futuresExpiry`.
+ */
+export function futuresExchangeFeeCents(
+  notionalCents: number,
+  daysToExpiry: number,
+): number {
+  if (!Number.isFinite(notionalCents) || notionalCents <= 0) return 0;
+  const bps = futuresExpiryFeeBps(daysToExpiry);
+  return Math.max(
+    EXCHANGE_FEE_MIN_CENTS,
+    Math.round((notionalCents * bps) / 10_000),
   );
 }
 
@@ -196,8 +259,9 @@ export function postExchangeFee(
   memo: string,
   onceKey: string,
   notionalCents: number,
+  daysToExpiry?: number,
 ): { readonly ledger: LedgerState; readonly feeCents: number } {
-  const feeCents = exchangeFeeCents(notionalCents);
+  const feeCents = exchangeFeeCents(notionalCents, daysToExpiry);
   if (feeCents <= 0) return { ledger, feeCents: 0 };
   const next = postLedgerEntry(
     ledger,
@@ -223,13 +287,33 @@ export const IGNORED_SALE_PRICE_ARGS: readonly string[] = [
   'price',
   'price_cents',
   'priceCentsPerUnit',
+  'priceCentsPerKg',
+  'pricePerKg',
+  'unitPriceCents',
   'price_per_unit',
+  'priceCentsPerBu',
+  'price_cents_per_bu',
+  'entryPriceCents',
+  'entry_price_cents',
+  'exitPriceCents',
+  'exit_price_cents',
+  'priceCentsPerCwt',
+  'price_cents_per_cwt',
+  'priceCentsPerLb',
+  'price_cents_per_lb',
+  'basisCentsPerBu',
+  'basis_cents_per_bu',
+  'premiumCentsPerBu',
+  'premium_cents_per_bu',
   'salePriceCents',
   'valueCents',
   'value_cents',
   'lotValueCents',
   'premiumCents',
   'premiumCentsPerUnit',
+  'premiumPct',
+  'premiumPercent',
+  'premium_pct',
   'underlyingPriceCents',
   'markCents',
   'markValueCents',
@@ -291,6 +375,8 @@ export interface ForwardMarketingContract {
   readonly receivableCents?: number;
   readonly shortfallQuantity: number;
   readonly settlementCents: number | null;
+  /** Force-majeure relief reconciliation posted once at the delivery date. */
+  readonly reconciliationCents?: number;
   /** Agreed basis (cents/unit over the delivery-day futures reference) for `basis` contracts. */
   readonly basisCentsPerUnit?: number;
   /** True once an HTA contract has been priced via `price_hta`. */
@@ -299,6 +385,8 @@ export interface ForwardMarketingContract {
   readonly capacityBu?: number;
   /** Quality spec: lots wetter than this (moisture pct) are skipped at settle. */
   readonly maxMoisturePct?: number;
+  /** Signing-time fees charged for this contract (basis/HTA/min-price/storage). */
+  readonly signingFeeCents?: number;
 }
 
 /**
@@ -344,40 +432,65 @@ export function marketPriceUnit(
 }
 
 /**
- * Documented fallback seasonal profiles. Peak days are provisional code
- * literals; catalog provenance is reported through `priceProvenance` when the
- * caller supplies it.
+ * Catalog base price for a market crop profile. Purpose: the fallback profile
+ * table and a normal catalog-seeded run must quote the same number, so the
+ * fallback cannot drift into a stale code literal. `hay`, `silage`, `cattle`
+ * and `hog` have no crop catalog base price and stay explicit literals below.
  */
-export const DEFAULT_PRICE_PROFILES: Readonly<
+function catalogProfileBasePriceCents(cropId: string): number {
+  const row = catalogBasePriceForMarket(cropId);
+  if (row === undefined) {
+    throw new TypeError(`catalog has no base_price for crop ${cropId}`);
+  }
+  return row.amountCents;
+}
+
+/**
+ * Quote unit for a catalog-backed fallback profile. Purpose: a profile must
+ * carry the catalog unit (`lb`, `cwt`, `t`, `bu`) so `marketPriceUnit` cannot
+ * silently relabel a pound or ton quote as bushels when no catalog bundle
+ * supplied an explicit `market_profile.unit`.
+ */
+function catalogProfileUnit(cropId: string): string | undefined {
+  return catalogBasePriceForMarket(cropId)?.unit;
+}
+
+/**
+ * Documented fallback seasonal profiles. Base prices are read from the crop
+ * catalog itself (corn 460c, soybean 1150c, ...) so the no-catalog path cannot
+ * quote a literal the catalog does not publish; the peak days remain
+ * provisional code literals.
+ */
+const DEFAULT_PRICE_PROFILES_BASE: Readonly<
   Record<string, MarketPriceProfile>
 > = {
   corn: {
-    basePriceCents: 500,
+    basePriceCents: catalogProfileBasePriceCents('corn'),
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   soybean: {
-    basePriceCents: 1200,
+    basePriceCents: catalogProfileBasePriceCents('soybean'),
     preHarvestPeakDay: 150,
     harvestPeakDay: 225,
   },
   wheat: {
-    basePriceCents: 600,
+    basePriceCents: catalogProfileBasePriceCents('wheat'),
     preHarvestPeakDay: 85,
     harvestPeakDay: 130,
   },
   oats: {
-    basePriceCents: 350,
+    basePriceCents: catalogProfileBasePriceCents('oats'),
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },
   barley: {
-    basePriceCents: 450,
+    basePriceCents: catalogProfileBasePriceCents('barley'),
     preHarvestPeakDay: 100,
     harvestPeakDay: 145,
   },
   sorghum: {
-    basePriceCents: 500,
+    basePriceCents: catalogProfileBasePriceCents('sorghum'),
     preHarvestPeakDay: 175,
     harvestPeakDay: 240,
   },
@@ -385,39 +498,44 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
   // (about $7.50/bu at the 30 lb/bu test weight), so the fallback must use the
   // same per-pound basis instead of a $20/bu literal that no outlet agrees on.
   sunflower: {
-    basePriceCents: 25,
+    basePriceCents: catalogProfileBasePriceCents('sunflower'),
     preHarvestPeakDay: 175,
     harvestPeakDay: 240,
   },
+  // Canola harvests Jul 25 - Aug 15 = run days 147-168; peak at window midpoint.
   canola: {
-    basePriceCents: 1_800,
-    preHarvestPeakDay: 150,
-    harvestPeakDay: 215,
+    basePriceCents: catalogProfileBasePriceCents('canola'),
+    preHarvestPeakDay: 120,
+    harvestPeakDay: 158,
   },
+  // Pumpkin harvests Oct 1 - Oct 20 = run days 215-234; peak at window midpoint.
   pumpkin: {
-    basePriceCents: 1_500,
-    preHarvestPeakDay: 220,
-    harvestPeakDay: 270,
+    basePriceCents: catalogProfileBasePriceCents('pumpkin'),
+    preHarvestPeakDay: 190,
+    harvestPeakDay: 225,
   },
+  // Dry bean harvests Sep 20 - Oct 20 = run days 204-234; peak at window midpoint.
   dry_bean: {
-    basePriceCents: 3_000,
+    basePriceCents: catalogProfileBasePriceCents('dry_bean'),
     preHarvestPeakDay: 175,
-    harvestPeakDay: 235,
+    harvestPeakDay: 219,
   },
+  // Potato harvests Aug 15 - Oct 15 = run days 168-229; peak at window midpoint.
   potato: {
-    basePriceCents: 1_200,
-    preHarvestPeakDay: 215,
-    harvestPeakDay: 270,
+    basePriceCents: catalogProfileBasePriceCents('potato'),
+    preHarvestPeakDay: 160,
+    harvestPeakDay: 199,
   },
   sugar_beet: {
     // Catalog sugar beet is 4,800c/t; the fallback must not underprice it 8x
-    // when no catalog is loaded.
-    basePriceCents: 4_800,
-    preHarvestPeakDay: 220,
-    harvestPeakDay: 275,
+    // when no catalog is loaded. Harvests Sep 20 - Nov 15 = run days 204-260;
+    // peak at window midpoint.
+    basePriceCents: catalogProfileBasePriceCents('sugar_beet'),
+    preHarvestPeakDay: 190,
+    harvestPeakDay: 232,
   },
   alfalfa: {
-    basePriceCents: 15_000,
+    basePriceCents: catalogProfileBasePriceCents('alfalfa'),
     preHarvestPeakDay: 140,
     harvestPeakDay: 152,
   },
@@ -448,60 +566,104 @@ export const DEFAULT_PRICE_PROFILES: Readonly<
   // Ornamental profiles are cents per bunch, not per bushel: the pre-harvest
   // peak carries the gift-holiday demand pulse, the harvest peak the summer
   // wedding/late-season cut window. Provisional pending a flower buyer quote.
+  // Peak days sit inside the catalog cut windows (1 Jun - 20 Sep, run days
+  // 93-204): run day 126 is 4 July (holiday gifting) and 204 is 20 September
+  // (last cut). A 10% pulse clears the ~2.8% stationary noise band.
   cut_flowers: {
-    basePriceCents: 650,
-    preHarvestPeakDay: 45,
-    harvestPeakDay: 250,
+    basePriceCents: catalogProfileBasePriceCents('cut_flowers'),
+    preHarvestPeakDay: 126,
+    harvestPeakDay: 204,
+    preHarvestPremium: 0.1,
+    preHarvestWidthDays: 18,
+    harvestDiscount: 0.1,
+    harvestWidthDays: 24,
+    volatility: 0.012,
     unit: FLOWER_SALE_UNIT,
   },
   sunflower_flowers: {
-    basePriceCents: 900,
-    preHarvestPeakDay: 130,
-    harvestPeakDay: 215,
+    basePriceCents: catalogProfileBasePriceCents('sunflower_flowers'),
+    preHarvestPeakDay: 146,
+    harvestPeakDay: 204,
+    preHarvestPremium: 0.1,
+    preHarvestWidthDays: 18,
+    harvestDiscount: 0.1,
+    harvestWidthDays: 24,
+    volatility: 0.012,
     unit: FLOWER_SALE_UNIT,
   },
 };
 
 /**
- * Fallback base prices derived from the seasonal profiles. Purpose: one
- * authority for the fallback table, so a new profile can never be missing
- * from it. Live runs override these from the crop catalog (which carries
- * `provenance.economics`); these values remain the fallback for no-catalog
- * and tool-fallback call paths.
+ * Documented fallback seasonal profiles with each catalog crop's quote unit
+ * filled from the shipped catalog (`lb`, `cwt`, `t`, `bu` or `bunch`), so a
+ * value-unit crop cannot silently report a bushel quote.
  */
-export const BASE_PRICES_CENTS: Readonly<Record<string, number>> =
-  Object.fromEntries(
-    Object.entries(DEFAULT_PRICE_PROFILES).map(([crop, profile]) => [
-      crop,
-      profile.basePriceCents,
-    ]),
-  );
+export const DEFAULT_PRICE_PROFILES: Readonly<
+  Record<string, MarketPriceProfile>
+> = Object.fromEntries(
+  Object.entries(DEFAULT_PRICE_PROFILES_BASE).map(([crop, profile]) => {
+    if (profile.unit !== undefined) return [crop, profile];
+    const unit = catalogProfileUnit(crop);
+    return [crop, unit === undefined ? profile : { ...profile, unit }];
+  }),
+);
 
-/** Provenance for the code-literal fallback base prices. */
+/**
+ * Provenance for a no-catalog base price when the crop has no catalog row.
+ */
 export const MARKET_BASE_PRICE_FALLBACK_PROVENANCE: MarketPriceProvenance = {
-  sourceId: 'code-literal:markets.ts#BASE_PRICES_CENTS',
+  sourceId: 'code-literal:markets.ts#DEFAULT_PRICE_PROFILES',
   sourceLabel:
     'Provisional code-literal base price (catalog value when supplied)',
   confidence: 'low',
   citation:
-    'src/farmbench/engine/markets.ts#BASE_PRICES_CENTS and #DEFAULT_PRICE_PROFILES; catalog crops carry provenance.economics',
+    'src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES; catalog crops carry provenance.economics',
 };
 
-const COMMON_DAILY_VOLATILITY = 0.006;
-const CROP_DAILY_VOLATILITY = 0.012;
-const DAILY_MEAN_REVERSION = 0.12;
-const PRE_HARVEST_PREMIUM = 0.04;
-const HARVEST_DISCOUNT = 0.1;
+/**
+ * Provenance for a crop base price resolved from the shipped crop catalog:
+ * the same `crop-base-price-<crop>` id the provisional register carries, so
+ * the agent-facing `priceSourceId` traces to a register row.
+ */
+export function catalogMarketBasePriceProvenance(
+  crop: string,
+): MarketPriceProvenance {
+  const row = catalogBasePriceForMarket(crop);
+  if (row === undefined) return MARKET_BASE_PRICE_FALLBACK_PROVENANCE;
+  return {
+    sourceId: cropBasePriceConstantId(row.cropId),
+    sourceLabel: 'Catalog crop base price (provisional register)',
+    confidence: 'low',
+    citation: `catalog/data/crops/${row.cropId}.json#provenance.economics`,
+    provenanceRegistered: true,
+  };
+}
+
+const COMMON_DAILY_VOLATILITY =
+  MARKET_SEASONAL_CALIBRATION.commonDailyVolatility;
+const CROP_DAILY_VOLATILITY = MARKET_SEASONAL_CALIBRATION.cropDailyVolatility;
+const DAILY_MEAN_REVERSION = MARKET_SEASONAL_CALIBRATION.meanReversion;
+const PRE_HARVEST_PREMIUM = MARKET_SEASONAL_CALIBRATION.preHarvestPremium;
+const HARVEST_DISCOUNT = MARKET_SEASONAL_CALIBRATION.harvestDiscount;
+const PRE_HARVEST_WIDTH_DAYS = MARKET_SEASONAL_CALIBRATION.preHarvestWidthDays;
+const HARVEST_WIDTH_DAYS = MARKET_SEASONAL_CALIBRATION.harvestWidthDays;
 
 // @lat: [[events-markets#Markets and risks#Markets and prices]]
 /** Initializes market state from the supplied inputs, applying required defaults. */
 export function createMarketState(
   basePricesCents: Readonly<Record<string, number>> = {},
   provenance: Readonly<Record<string, MarketPriceProvenance>> = {},
+  profileOverrides: Readonly<Record<string, Partial<MarketPriceProfile>>> = {},
 ): MarketState {
   const priceProfiles: Record<string, MarketPriceProfile> = {
     ...DEFAULT_PRICE_PROFILES,
   };
+  for (const [crop, override] of Object.entries(profileOverrides)) {
+    const key = marketCrop(crop);
+    const base = priceProfiles[key];
+    if (base === undefined) continue;
+    priceProfiles[key] = { ...base, ...override };
+  }
   for (const [crop, basePriceCents] of Object.entries(basePricesCents)) {
     const key = marketCrop(crop);
     if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
@@ -527,7 +689,7 @@ export function createMarketState(
   const priceProvenance: Record<string, MarketPriceProvenance> = {};
   for (const crop of Object.keys(pricesCents)) {
     priceProvenance[crop] =
-      provenance[crop] ?? MARKET_BASE_PRICE_FALLBACK_PROVENANCE;
+      provenance[crop] ?? catalogMarketBasePriceProvenance(crop);
   }
   return {
     pricesCents,
@@ -547,7 +709,7 @@ export function marketPriceProvenance(
 ): MarketPriceProvenance {
   return (
     state.priceProvenance?.[marketCrop(crop)] ??
-    MARKET_BASE_PRICE_FALLBACK_PROVENANCE
+    catalogMarketBasePriceProvenance(crop)
   );
 }
 
@@ -571,10 +733,19 @@ export function seasonalMarketFactor(
     profile.preHarvestPeakDay,
   );
   const harvestDistance = circularDayDistance(day, profile.harvestPeakDay);
-  const preHarvestPulse = Math.exp(-0.5 * (preHarvestDistance / 45) ** 2);
-  const harvestPulse = Math.exp(-0.5 * (harvestDistance / 36) ** 2);
+  const preHarvestWidthDays =
+    profile.preHarvestWidthDays ?? PRE_HARVEST_WIDTH_DAYS;
+  const harvestWidthDays = profile.harvestWidthDays ?? HARVEST_WIDTH_DAYS;
+  const preHarvestPulse = Math.exp(
+    -0.5 * (preHarvestDistance / preHarvestWidthDays) ** 2,
+  );
+  const harvestPulse = Math.exp(
+    -0.5 * (harvestDistance / harvestWidthDays) ** 2,
+  );
   return (
-    1 + PRE_HARVEST_PREMIUM * preHarvestPulse - HARVEST_DISCOUNT * harvestPulse
+    1 +
+    (profile.preHarvestPremium ?? PRE_HARVEST_PREMIUM) * preHarvestPulse -
+    (profile.harvestDiscount ?? HARVEST_DISCOUNT) * harvestPulse
   );
 }
 
@@ -585,6 +756,12 @@ export function stepMarketPrices(
   day: number,
   phase: string,
   yearIndex = 0,
+  /**
+   * Optional per-crop NPC local-basis pressure in bps (negative = discount).
+   * Purpose: let the shared competitor arena move realised basis without
+   * changing the seeded price innovation; a zero/absent map is an exact no-op.
+   */
+  pressureBpsByCrop?: Readonly<Record<string, number>>,
 ): MarketState {
   if (!Number.isSafeInteger(day) || day < 1 || day > 365) {
     throw new RangeError('market day must be an integer from 1 to 365');
@@ -609,7 +786,7 @@ export function stepMarketPrices(
   );
   const innovationVariance =
     COMMON_DAILY_VOLATILITY ** 2 + CROP_DAILY_VOLATILITY ** 2;
-  const stationaryVariance =
+  const defaultStationaryVariance =
     innovationVariance / (1 - (1 - DAILY_MEAN_REVERSION) ** 2);
 
   // Event bumps are an overlay on the unshocked close. Reading the baseline
@@ -622,11 +799,22 @@ export function stepMarketPrices(
       next[crop] = price;
       continue;
     }
+    const cropVolatility = profile.volatility ?? CROP_DAILY_VOLATILITY;
+    // Per-crop volatility (catalog-driven when supplied) re-derives the
+    // stationary variance the same way the default band does, so a crop with
+    // its own noise band keeps an unbiased log-normal mean.
+    const stationaryVariance =
+      profile.volatility === undefined
+        ? defaultStationaryVariance
+        : (COMMON_DAILY_VOLATILITY ** 2 + cropVolatility ** 2) /
+          (1 - (1 - DAILY_MEAN_REVERSION) ** 2);
     const priorSeasonalFactor =
       state.lastClose === undefined
         ? 1
         : seasonalMarketFactor(crop, state.lastClose.day, state.priceProfiles);
-    const priorTarget = profile.basePriceCents * priorSeasonalFactor;
+    const pressureFactor = 1 + (pressureBpsByCrop?.[crop] ?? 0) / 10_000;
+    const priorTarget =
+      profile.basePriceCents * priorSeasonalFactor * pressureFactor;
     const priorDeviation = Math.log(price / priorTarget);
     const cropShock = normal(
       seed,
@@ -635,13 +823,14 @@ export function stepMarketPrices(
       rngPhaseCoordinate(yearIndex, 'evening', 'crop', crop),
       0,
       0,
-      CROP_DAILY_VOLATILITY,
+      cropVolatility,
     );
     const deviation =
       (1 - DAILY_MEAN_REVERSION) * priorDeviation + commonShock + cropShock;
     const target =
       profile.basePriceCents *
-      seasonalMarketFactor(crop, day, state.priceProfiles);
+      seasonalMarketFactor(crop, day, state.priceProfiles) *
+      pressureFactor;
     next[crop] = Math.max(
       1,
       Math.round(target * Math.exp(deviation - stationaryVariance / 2)),
@@ -652,6 +841,37 @@ export function stepMarketPrices(
     pricesCents: next,
     basePricesCents: next,
     lastClose: { yearIndex, day },
+  };
+}
+
+/**
+ * Applies a published market-event price multiplier to the unshocked close.
+ * Purpose: one overlay authority so the live market system and the forecast
+ * replay walk read the same event-adjusted close. A multiplier of 1 (or less)
+ * restores the unshocked close immediately instead of retaining a stale spiked
+ * close past expiry.
+ */
+export function applyMarketPriceMultiplier(
+  market: MarketState,
+  multiplier: number,
+): MarketState {
+  const basePrices = market.basePricesCents ?? market.pricesCents;
+  if (!(multiplier > 1)) {
+    return {
+      ...market,
+      pricesCents: basePrices,
+      spikeMultiplier: 1,
+    };
+  }
+  return {
+    ...market,
+    pricesCents: Object.fromEntries(
+      Object.entries(basePrices).map(([crop, price]) => [
+        crop,
+        Math.max(1, Math.round(price * multiplier)),
+      ]),
+    ),
+    spikeMultiplier: multiplier,
   };
 }
 
@@ -806,14 +1026,14 @@ export function sellSpot(
   scaleShrinkQuantity: number;
   scaleShrinkPct: number;
 } {
-  assertSaleAmounts(quantity, priceCentsPerUnit);
+  assertSaleAmounts(quantity, priceCentsPerUnit, crop);
   const lot = farm.inventory.find(
     (item) => item.productId === crop && item.quantity > 0,
   );
   if (lot === undefined) {
     throw new RangeError(`no inventory lot for ${crop}`);
   }
-  assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
+  assertSaleAmounts(quantity, priceCentsPerUnit, crop);
   return sellSpotLot(
     farm,
     lot.id,
@@ -832,6 +1052,18 @@ export function sellSpot(
   );
 }
 
+/**
+ * True when a scheduled market report has lifted this crop's quote in the
+ * current year. The spot quote treats the engine quote as the price authority
+ * (not the lot's harvested cost basis) once news has repriced the crop, so a
+ * favorable announcement reaches cash exactly like any other market gain.
+ */
+export function reportLiftedCrop(state: FarmState, crop: string): boolean {
+  const key = `${marketCrop(crop)}@${state.clock.yearIndex}`;
+  const lift = state.extendedSystems?.marketRhythm?.appliedCropBps?.[key] ?? 0;
+  return lift > 0;
+}
+
 /** Authoritative spot quote and the state signals behind it for one lot. */
 export interface SpotLotQuote {
   readonly lotId: string;
@@ -839,18 +1071,60 @@ export interface SpotLotQuote {
   readonly crop: string;
   /** Raw inventory product id the lot carries, so `sell_spot` can match it. */
   readonly saleCropId: string;
+  /** Pre-sale effective price actually payable per lot unit (`priceCentsPerUnit` legacy alias). */
   readonly priceCentsPerUnit: number;
+  /** Seeded/live market close per unit before grade, standing and book-value rules. */
   readonly marketPriceCentsPerUnit: number;
+  /** Same market close under the shared name used by `sell_spot`. */
+  readonly marketQuoteCentsPerUnit: number;
+  /** Same payable price under the shared name used by `sell_spot`. */
+  readonly effectivePriceCentsPerUnit: number;
   readonly gradeAdjustedMarketPriceCents: number;
   readonly grade: string;
   readonly buyerId: string;
   readonly source: 'lot-value' | 'market-grade';
+  /** True when the lot's booked value capped the payable below the market quote. */
+  readonly bookCapped?: boolean;
+  /** Lot book value per unit (the harvest cost basis) when persisted. */
+  readonly bookValueCentsPerUnit?: number;
+  /** Published ceiling on the per-unit payable when the book cap applies. */
+  readonly maxPayableCentsPerUnit?: number;
+  /** True when an active market event (price spike) adjusted the quote. */
+  readonly eventAdjusted?: boolean;
   readonly refusal?: SettledLotPrice['refusal'];
   readonly refusalReason?: SettledLotPrice['refusalReason'];
   readonly disposal?: SettledLotPrice['disposal'];
 }
 
 // @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
+/**
+ * Applies a counterparty's reputation to the state-derived market quote for a
+ * crop. The base always comes from market state, never from a caller, so a
+ * trusted buyer's premium and a blacklisted buyer's discount cannot be forged.
+ */
+export function counterpartySalePriceCents(
+  state: FarmState,
+  counterpartyId: string,
+  crop: string,
+  expectedUnit?: string,
+): number {
+  const market = state.market ?? createMarketState();
+  // Fail closed when the caller's booked unit differs from the quote unit;
+  // never let a caller turn a bunch quote into a bushel settlement.
+  if (
+    expectedUnit !== undefined &&
+    marketPriceUnit(crop, market.priceProfiles) !== expectedUnit
+  ) {
+    return 0;
+  }
+  const basePriceCents = marketPrice(market, crop);
+  if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
+    return 0;
+  }
+  const standing = getBuyerStanding(state, counterpartyId);
+  return Math.max(1, Math.round(basePriceCents * standing.priceMultiplier));
+}
+
 /**
  * Single authoritative pre-sale spot quote for a stored lot. The base always
  * comes from market state, never from a caller; grade and buyer standing are
@@ -879,8 +1153,8 @@ export function spotQuoteForLot(
   const crop = marketCrop(lot.productId);
   const market = state.market ?? createMarketState();
   const basePriceCents = marketPrice(market, crop);
-  const grade = effectiveGradeForLot(lot);
-  const counterpartyScore = getReputationScore(state, buyerId);
+  const grade = settlementGradeForLot(state, lot);
+  const standing = getBuyerStanding(state, buyerId);
   const marketPriceCentsPerUnit = basePriceCents;
   const extra = lot as {
     readonly valueCents?: number;
@@ -890,6 +1164,7 @@ export function spotQuoteForLot(
   };
   const pricing = settledLotPriceCents({
     quantity: lot.quantity,
+    traceable: traceabilityComplete(lot),
     ...(typeof extra.valueCents === 'number'
       ? { valueCents: extra.valueCents }
       : {}),
@@ -908,7 +1183,15 @@ export function spotQuoteForLot(
     ),
     grade,
     marketPriceCentsPerUnit,
-    counterpartyScore,
+    eventPriceMultiplier: market.spikeMultiplier ?? 1,
+    counterpartyPriceMultiplier: standing.priceMultiplier,
+    // A favorable scheduled report is a real market repricing: once it has
+    // lifted the crop's quote, the engine quote is the price authority and the
+    // lot's harvested book value is cost basis only (matching the price-spike
+    // and ranked-elevator paths).
+    ...(reportLiftedCrop(state, crop)
+      ? { bookValueIsCostBasisOnly: true }
+      : {}),
   });
   if (!(basePriceCents > 0)) {
     return {
@@ -917,10 +1200,15 @@ export function spotQuoteForLot(
       saleCropId: lot.productId,
       priceCentsPerUnit: 0,
       marketPriceCentsPerUnit: 0,
+      marketQuoteCentsPerUnit: 0,
+      effectivePriceCentsPerUnit: 0,
       gradeAdjustedMarketPriceCents: 0,
       grade,
       buyerId,
       source: 'market-grade',
+      bookCapped: false,
+      maxPayableCentsPerUnit: 0,
+      eventAdjusted: (market.spikeMultiplier ?? 1) > 1,
       ...(pricing.refusal === undefined ? {} : { refusal: pricing.refusal }),
       ...(pricing.refusalReason === undefined
         ? {}
@@ -934,16 +1222,56 @@ export function spotQuoteForLot(
     saleCropId: lot.productId,
     priceCentsPerUnit: pricing.priceCentsPerUnit,
     marketPriceCentsPerUnit,
+    marketQuoteCentsPerUnit: marketPriceCentsPerUnit,
+    effectivePriceCentsPerUnit: pricing.priceCentsPerUnit,
     gradeAdjustedMarketPriceCents: pricing.gradeAdjustedMarketPriceCents,
     grade: pricing.grade,
     buyerId,
     source: pricing.source,
+    bookCapped: pricing.bookCapped === true,
+    ...(pricing.settledValueCentsPerUnit === null
+      ? {}
+      : { bookValueCentsPerUnit: pricing.settledValueCentsPerUnit }),
+    maxPayableCentsPerUnit:
+      pricing.maxPayableCentsPerUnit ?? pricing.priceCentsPerUnit,
+    eventAdjusted: pricing.eventAdjusted === true,
     ...(pricing.refusal === undefined ? {} : { refusal: pricing.refusal }),
     ...(pricing.refusalReason === undefined
       ? {}
       : { refusalReason: pricing.refusalReason }),
     ...(pricing.disposal === undefined ? {} : { disposal: pricing.disposal }),
   };
+}
+
+/**
+ * Engine mark for a negotiated output sale of an inventory lot.
+ * Purpose: negotiation fair price and settlement band use the same
+ * grade-adjusted authoritative quote as the spot path instead of the flat
+ * commodity mark. Owner: markets. Sync: falls back to the commodity mark
+ * only when no lot quote can be produced (for example an ornamental lot).
+ */
+export function negotiationMarkCentsForLot(
+  state: FarmState,
+  lotId: string,
+): number {
+  const lot = state.inventory.find(
+    (item) => item.id === lotId && item.quantity > 0,
+  );
+  if (lot === undefined) return 0;
+  try {
+    const quote = spotQuoteForLot(state, lot.id, COUNTERPARTY.elevator);
+    if (quote.refusal === undefined && quote.priceCentsPerUnit > 0) {
+      return quote.priceCentsPerUnit;
+    }
+  } catch {
+    // A lot the spot path refuses (e.g. ornamental) keeps the commodity mark.
+  }
+  const market = state.market ?? createMarketState();
+  const commodity = marketPrice(market, marketCrop(lot.productId));
+  if (commodity > 0) return commodity;
+  return typeof lot.valueCents === 'number' && lot.quantity > 0
+    ? Math.round(lot.valueCents / lot.quantity)
+    : 0;
 }
 
 // @lat: [[crops#Crops and soil#Forage enterprise]]
@@ -989,7 +1317,7 @@ export function sellSpotLot(
   scaleShrinkQuantity: number;
   scaleShrinkPct: number;
 } {
-  assertSaleAmounts(quantity, priceCentsPerUnit);
+  assertSaleAmounts(quantity, priceCentsPerUnit, crop);
   if (!Number.isSafeInteger(dryingFeeCents) || dryingFeeCents < 0) {
     throw new RangeError('drying fee must be non-negative whole cents');
   }
@@ -1012,7 +1340,7 @@ export function sellSpotLot(
   ) {
     throw new RangeError(`insufficient ${crop} inventory`);
   }
-  assertSaleAmounts(quantity, priceCentsPerUnit, lot.unit);
+  assertSaleAmounts(quantity, priceCentsPerUnit, crop);
   // Every spot/elevator settlement funnels through here, so a graded lot's
   // dated shelf life and withdrawal hold are enforced once, before any
   // inventory or cash mutation. The caller can never clear them with args.
@@ -1020,6 +1348,14 @@ export function sellSpotLot(
   if (gradedBlock !== null) {
     throw new ToolInputError(
       `${gradedBlock.code}: ${gradedBlock.reason}; use ${gradedBlock.enablingTool}`,
+    );
+  }
+  // A pest-contaminated lot cannot settle through any engine sale path; the
+  // one paid recovery is the bait/clean the refusal names.
+  const pestGate = storagePestBuyerGate(farm, lotId);
+  if (!pestGate.ok) {
+    throw new ToolInputError(
+      `${pestGate.code}: lot ${pestGate.data.lotId} is pest-contaminated; use ${pestGate.data.enablingTool} for a paid bait/clean before sale`,
     );
   }
   const cropShareReserved = cropShareReservedQuantity(farm, lotId);
@@ -1061,7 +1397,7 @@ export function sellSpotLot(
   // A mycotoxin-suspect lot cannot be upgraded even by a state-derived price:
   // every outlet settles it at the engine's sample-grade quote.
   const settlementPriceCents =
-    effectiveGradeForLot(lot) === 'sample' || !priceIsStateDerived
+    settlementGradeForLot(farm, lot) === 'sample' || !priceIsStateDerived
       ? authoritativePriceCents
       : priceCentsPerUnit;
   const grossRevenueCents =
@@ -1118,11 +1454,19 @@ export function sellSpotLot(
       amountCents: grossRevenueCents,
     },
   ];
+  const lienStatus = lienSaleStatusForLot(farm, lotId);
+  // Memo-only lien lock: automatic/default settlements that reach this funnel
+  // note the pledge on the ledger posting instead of a silent encumbrance.
+  const lienMemo = lienStatus.pledged
+    ? `${postingMemo} [lien pledge:${lotId} ${lienStatus.releaseRequired ? 'active' : 'released'}]`
+    : postingMemo;
   const ledger = postLedgerEntry(
     farm.ledger,
     postingClock,
-    postingMemo,
+    lienMemo,
     entries,
+    undefined,
+    lot.fieldId,
   );
   const nextState: FarmState = {
     ...farm,
@@ -1174,12 +1518,14 @@ export function sellSpotLot(
 function assertSaleAmounts(
   quantity: number,
   priceCentsPerUnit: number,
-  unit?: string,
+  product?: string,
 ): void {
   if (!Number.isFinite(quantity) || quantity <= 0) {
     throw new RangeError('sale quantity must be finite and positive');
   }
-  if (unit !== undefined && unit !== 'kg' && unit !== 'lb' && unit !== 'L') {
+  // Finished processed goods are minted in fractional kg; kernel/grain lots
+  // keep the integral quantity contract.
+  if (!(product?.startsWith('processed_') ?? false)) {
     assertNonNegativeInteger(quantity, 'sale quantity');
   }
   if (!Number.isSafeInteger(priceCentsPerUnit) || priceCentsPerUnit <= 0) {

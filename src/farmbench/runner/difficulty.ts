@@ -5,12 +5,12 @@
  */
 
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
-import { hashCatalogBundle } from '../catalog/loader.ts';
 import { postLedgerEntry } from '../engine/ledger.ts';
 import {
   FALLBACK_PARCEL_QUALITY,
   FALLBACK_SHOCK_MULTIPLIER,
   FALLBACK_STARTING_CAPITAL,
+  weightCatalogEventsForDifficulty,
 } from '../engine/run-config.ts';
 import type {
   DifficultyTier,
@@ -95,8 +95,9 @@ export function difficultyRunConfig(tier: DifficultyTier): RunConfigState {
     difficulty: tier,
     observability: config.observability,
     profileIds: [`difficulty:${tier}`, `observability:${config.observability}`],
-    // Stored run-config multipliers are bounded to [0, 1]; the event system
-    // derives the higher hard/stress multiplier from the difficulty label.
+    // Stored run-config multipliers are bounded to [0, 1]; the effective
+    // hard/stress multiplier is exposed by `difficultyEvidence(tier)` and
+    // `shockFrequencyMultiplierFor(config)`.
     ...(config.shockFrequencyMultiplier <= 1
       ? { shockFrequencyMultiplier: config.shockFrequencyMultiplier }
       : {}),
@@ -160,33 +161,21 @@ export function applyDifficultyToState(
 }
 
 /**
- * Reweights catalog event probabilities and market volatility for a tier.
- * The returned bundle is a deep copy with an updated content hash so the run
- * record never claims a tier used the standard catalog.
+ * Reweights catalog event annual probabilities for a tier (clamped to 1) and
+ * marks the bundle with the tier so the event system skips its own dynamic
+ * multiplier instead of applying the shock frequency twice. The returned
+ * bundle is a deep copy with an updated content hash so the run record never
+ * claims a tier used the standard catalog. Market volatility is not changed by
+ * this helper; only event probabilities are reweighted. This is the same
+ * engine helper (`weightCatalogEventsForDifficulty`) that `createRun` applies
+ * on the live run path for non-standard tiers.
  */
 export function applyDifficultyToCatalog(
   catalog: LoadedCatalogBundle,
   tier: DifficultyTier,
 ): LoadedCatalogBundle {
-  const config = difficultyTierConfig(tier);
-  if (config.shockFrequencyMultiplier === 1) return catalog;
-  const clone = structuredClone(catalog) as LoadedCatalogBundle;
-  const events = {
-    ...clone.events,
-    events: clone.events.events.map((event) => ({
-      ...event,
-      annual_probability: Math.min(
-        1,
-        event.annual_probability * config.shockFrequencyMultiplier,
-      ),
-    })),
-  };
-  const updated: LoadedCatalogBundle = {
-    ...clone,
-    events,
-    hash: hashCatalogBundle({ ...clone, events }),
-  };
-  return updated;
+  difficultyTierConfig(tier);
+  return weightCatalogEventsForDifficulty(catalog, tier);
 }
 
 /** Reports the difficulty-tier configuration as a compact evidence row. */

@@ -58,3 +58,11 @@ values. Verify all readouts derive from one state position.
 the schema hides the documented what-if inputs (`get_tax_forms`) and the documented
 `rateBps` (`get_tax_status`), so a schema-following agent cannot configure the readout
 it was told to compare.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-02 (provider schema exposes `get_tax_forms` what-if keys, `assetId`/`method`, and
+`get_tax_status.rateBps`), TAX-AF-07 (`get_tax_status` description states the day-300
+filing window and enabling tools) and TAX-AF-11 (prepaid-input deduction tied to actual
+`prepaid_expenses` spend, exposed in `get_tax_forms`) are implemented and verified.
+Stage verdict now: **Fully functional (technical)**.

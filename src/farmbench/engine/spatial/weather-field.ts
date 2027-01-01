@@ -35,6 +35,23 @@ export const HAIL_SWATH_PEAK_BASE = 0.35;
 export const HAIL_SWATH_PEAK_SPAN = 0.65;
 /** Shared drift exposure factor constant used across weather field calculations. */
 export const DRIFT_EXPOSURE_FACTOR = 0.08;
+/**
+ * Wind speed (m/s) at which `driftExposure01` reaches its full magnitude; below
+ * it the roll budget and exposure scale linearly, so calm air drifts nothing.
+ */
+export const DRIFT_WIND_REFERENCE_MS = 12;
+/**
+ * Fraction of the convective rain correlation removed at the field corner so a
+ * sub-kilometre field still shows within-field rain structure instead of the
+ * ~1% residual noise the 8.5 km county decay leaves.
+ */
+export const FIELD_LOCAL_RAIN_DECORRELATION = 0.25;
+/**
+ * Management-quality debit for a cell exposed to spray drift (0..1). Applied
+ * in the grid tick so `driftExposure01` is priced at label rate, not only
+ * through the over-label tissue-damage path.
+ */
+export const DRIFT_QUALITY_DEBIT = 0.05;
 
 /** Optional direction and hail exposure inputs for a cell weather delta. */
 export interface CellDeltaOptions {
@@ -113,11 +130,26 @@ export function cellGeometryFor(input: {
   const storm =
     input.convectiveCell ?? convectiveCellForDay(input.seed, input.day);
   const distanceKm = Math.hypot(cellX - storm.xM, cellY - storm.yM) / 1000;
+  // Field-local rain structure: the 8.5 km county decay is nearly flat across
+  // a sub-kilometre field, so fade the correlation toward the field edges.
+  // Weight along-field more than across it, since convective bands are
+  // column-dominant; the centroid cell keeps the county value.
+  const normalizedX =
+    input.cols <= 1 ? 0 : (input.col + 0.5) / input.cols - 0.5;
+  const normalizedY =
+    input.rows <= 1 ? 0 : (input.row + 0.5) / input.rows - 0.5;
+  const localSpan = Math.min(
+    1,
+    0.75 * Math.abs(normalizedX) + 0.25 * Math.abs(normalizedY),
+  );
+  const correlation =
+    convectiveRainCorrelation(distanceKm) *
+    (1 - FIELD_LOCAL_RAIN_DECORRELATION * localSpan);
   return {
     cellX,
     cellY,
     distanceKm,
-    correlation: convectiveRainCorrelation(distanceKm),
+    correlation,
     columnFraction: input.cols <= 1 ? 0.5 : input.col / (input.cols - 1),
   };
 }
@@ -220,6 +252,35 @@ export function hailSwathForDay(
 }
 
 /**
+ * Field-level hail intensity derived from the same `hailSwathForDay` band the
+ * crop grid paints, so the grid physical debit and the stand-kill gate can
+ * never disagree about whether a field/day was hit. Returns the band peak
+ * (0..1) or 0 when the day carries no active swath.
+ */
+export function hailSwathIntensityForField(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+  readonly windDirectionDeg?: number;
+  readonly locationM?: FieldLocation;
+  readonly hailRiskMultiplier?: number;
+}): number {
+  const swath = hailSwathForDay(
+    input.seed,
+    input.fieldId,
+    input.day,
+    1,
+    input.windDirectionDeg ?? 90,
+    input.locationM,
+  );
+  if (!swath.active || swath.halfWidthU <= 0) return 0;
+  const risk = Number.isFinite(input.hailRiskMultiplier)
+    ? Math.max(0, input.hailRiskMultiplier as number)
+    : 1;
+  return Math.max(0, Math.min(1, swath.peak * risk));
+}
+
+/**
  * Per-cell weather delta and swath masks: temperature noise plus bounded profile
  * delta, correlation-weighted precip residual, linear hail falloff and a per-day
  * drift mask. Per-cell spread is the only path; there is no legacy field-level one.
@@ -313,8 +374,13 @@ export function cellDelta(
     `${chunkKey}/${phase}/d`,
     salt,
   );
-  let downwind =
-    windU >= 0 ? geometry.columnFraction : 1 - geometry.columnFraction;
+  // Wind speed sets how much drift there can be; wind direction sets which
+  // side of the field is downwind. A `windU >= 0` test was always true for
+  // `windMs`, so calm air previously drifted exactly as hard as a gale.
+  const windScale = Number.isFinite(windU)
+    ? Math.min(1, Math.max(0, windU) / DRIFT_WIND_REFERENCE_MS)
+    : 0;
+  let downwind = geometry.columnFraction;
   const direction = options.windDirectionDeg;
   if (direction !== undefined && Number.isFinite(direction)) {
     const eastComponent = Math.sin((direction * Math.PI) / 180);
@@ -326,8 +392,8 @@ export function cellDelta(
     }
   }
   const driftExposure01 =
-    driftRoll < DRIFT_EXPOSURE_FACTOR * downwind
-      ? Math.min(1, 0.3 + downwind * 0.7)
+    windScale > 0 && driftRoll < DRIFT_EXPOSURE_FACTOR * downwind * windScale
+      ? Math.min(1, (0.3 + downwind * 0.7) * windScale)
       : 0;
   return { tempDeltaC, precipFactor, hailSwath01, driftExposure01 };
 }

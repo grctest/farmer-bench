@@ -104,9 +104,10 @@ describe('v3: FSA readout agrees with settlement', () => {
       referencePriceCentsPerBu: FSA_CALIBRATED_REFERENCE_CENTS.corn,
       effectivePriceCentsPerBu: spot,
     });
+    const benchmarkCentsPerAcre = 180 * FSA_CALIBRATED_REFERENCE_CENTS.corn;
     const grossArc = arcPaymentCents({
       baseAcres: 40,
-      benchmarkRevenueCentsPerAcre: 150_000,
+      benchmarkRevenueCentsPerAcre: benchmarkCentsPerAcre,
       actualRevenueCentsPerAcre: spot * 180,
     });
     const makeState = (election: 'ARC' | 'PLC') =>
@@ -116,9 +117,9 @@ describe('v3: FSA readout agrees with settlement', () => {
           [
             `arc_plc:${election}:${corn}`,
             acreageReportKey({ yearIndex: 0, crop: corn, filedAcres: 40 }),
-            programDocsClosedKey('arc_plc'),
+            programDocsClosedKey('arc_plc', 0),
           ],
-          { [`fsa_arc_benchmark_${corn}`]: 150_000 },
+          { [`fsa_arc_benchmark_${corn}`]: benchmarkCentsPerAcre },
         ),
         programs: {
           ...base.programs,
@@ -142,7 +143,24 @@ describe('v3: program document closure tool', () => {
       (candidate) => candidate.tool.name === 'close_program_documents',
     );
     expect(entry).toBeDefined();
-    const state = baseState();
+    const base = baseState();
+    const state: FarmState = {
+      ...base,
+      events: [
+        {
+          id: 'EV-FEED',
+          eventId: 'drought',
+          name: 'Drought',
+          day: base.clock.day,
+          yearIndex: base.clock.yearIndex,
+          phase: base.clock.phase,
+          startTick: base.clock.ticks,
+          expiresAtTick: base.clock.ticks + 40,
+          severity: 'high',
+          affectedSystems: ['livestock'],
+        },
+      ],
+    };
     const missing = entry!.tool.invoke(state, {
       programId: 'feed_disaster',
       documents: ['feed_inventory'],
@@ -160,7 +178,9 @@ describe('v3: program document closure tool', () => {
     expect(closed.code).toBe('OK');
     const apps = closed.state.programsState?.applications ?? [];
     expect(apps).toContain(programDocFiledKey('feed_inventory'));
-    expect(apps).toContain(programDocsClosedKey('feed_disaster'));
+    expect(apps).toContain(
+      programDocsClosedKey('feed_disaster', state.clock.yearIndex),
+    );
   });
 
   test('closure status requires every transitive document', () => {
@@ -185,7 +205,10 @@ describe('v3: tax elections are state-derived', () => {
     expect(invalid.ok).toBe(false);
     expect(invalid.violations).toContain('BASIS_NOT_RECORDED');
     expect(invalid.election.expensingLimitCents).toBe(0);
-    expect(invalid.ignoredArgs).toContain('expensingLimitCents');
+    // A valid expensing limit within the Section 179 cap is honoured; the
+    // unrecorded asset cost is the rejected figure echoed as ignored.
+    expect(invalid.ignoredArgs).toContain('assetCostCents');
+    expect(invalid.ignoredArgs).not.toContain('expensingLimitCents');
   });
 
   test('recorded purchase basis drives calibrated expensing', () => {
@@ -309,9 +332,7 @@ describe('v3: insurance rate is asset-derived', () => {
     expect(nonCropRateForAsset(state, machineId)).toBe(
       nonCropRateForAsset(state, machineId),
     );
-    expect(nonCropRateForAsset(state, 'UNKNOWN')).toBeGreaterThan(
-      nonCropRateForAsset(state, machineId),
-    );
+    expect(() => nonCropRateForAsset(state, 'UNKNOWN')).toThrow(RangeError);
   });
 });
 

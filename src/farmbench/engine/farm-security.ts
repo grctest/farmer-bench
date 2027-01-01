@@ -5,10 +5,14 @@
  * realized loss by `theftDeterrenceFactor`, so controls and fresh patrols have
  * real economic value rather than a read-only indicator.
  */
+import eventsCatalog from '../catalog/data/events/events.json' with {
+  type: 'json',
+};
 import { nextSequenceAfter, uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { installedSecurityCameras } from './automation-assets.ts';
 import type { SimClock } from './clock.ts';
+import { eventLossCents } from './events-breadth.ts';
 import {
   type InfrastructureAssetKind,
   infrastructureKindFactor,
@@ -22,28 +26,28 @@ import type { FarmState } from './state/types.ts';
 export const SECURITY_CONTROLS = {
   lighting: {
     label: 'Yard and entrance lighting',
-    costCents: 180_000,
+    costCents: 6_500,
     coverage: 0.2,
     powerRequired: true,
     persistenceDays: 365,
   },
   alarm: {
     label: 'Perimeter alarm',
-    costCents: 260_000,
+    costCents: 8_500,
     coverage: 0.28,
     powerRequired: true,
     persistenceDays: 365,
   },
   lock: {
     label: 'Improved locks and latches',
-    costCents: 45_000,
+    costCents: 4_000,
     coverage: 0.12,
     powerRequired: false,
     persistenceDays: 365,
   },
   gps_tracker: {
     label: 'Machine GPS tracker',
-    costCents: 120_000,
+    costCents: 7_000,
     coverage: 0.22,
     powerRequired: false,
     persistenceDays: 365,
@@ -52,6 +56,11 @@ export const SECURITY_CONTROLS = {
 
 /** One security control id. */
 export type SecurityControlId = keyof typeof SECURITY_CONTROLS;
+
+/** Published security control ids in catalog order. */
+export const SECURITY_CONTROL_IDS: readonly SecurityControlId[] = Object.keys(
+  SECURITY_CONTROLS,
+) as SecurityControlId[];
 
 /** Upper bound on retained security controls. */
 export const MAX_SECURITY_CONTROLS = 12;
@@ -65,6 +74,52 @@ export const CAMERA_LOSS_SHARE = 0.25;
 /** Cost of one patrol or alarm investigation. */
 export const PATROL_COST_CENTS = 1_200;
 export const INVESTIGATION_COST_CENTS = 800;
+
+/**
+ * Published reference theft exposure before magnitude scaling. Purpose: the
+ * theft settlement must price the same exposure the realism catalog publishes
+ * (`catalog/data/realism/events.json#event_theft_exposure_cents`). Owner:
+ * farm-security. Sync: `theftNight` passes this into `eventLossCents`. The
+ * exposure is sized so an installed control's expected annual saving can beat
+ * its one-off price inside a 365-day horizon.
+ */
+export const THEFT_EXPOSURE_CENTS = 2_000_000;
+
+/**
+ * Published annual probability that a theft year occurs. Purpose: the status
+ * view's expected-loss and payback arithmetic must price the same frequency
+ * the event catalog uses (`catalog/data/events/events.json#theft`). Owner:
+ * farm-security. Sync: read from the catalog row at module load.
+ */
+export const THEFT_ANNUAL_PROBABILITY = (() => {
+  const row = eventsCatalog.events.find((event) => event.id === 'theft');
+  return row === undefined ? 0 : row.annual_probability;
+})();
+
+/**
+ * Ceiling on combined control coverage at one site. Purpose: distinct controls
+ * must not multiply the deterrence share past a published bound; coverage adds
+ * up and then stops at this cap, so retail purchases can never reach the 0.05
+ * clamp. Owner: farm-security. Sync: `theftDeterrenceBreakdown` clamps the
+ * summed `coverage × condition` terms at this value.
+ */
+export const MAX_CONTROL_COVERAGE = 0.6;
+
+/**
+ * Realized-loss uplift per uninvestigated alarm at the theft site. Purpose:
+ * answering alarms with paid investigations must measurably lower theft loss,
+ * not only clear an alert. Owner: farm-security. Sync:
+ * `theftDeterrenceBreakdown` multiplies `1 + this * openAlarms`.
+ */
+export const OPEN_ALARM_UPLIFT = 0.25;
+
+/**
+ * Nightly condition wear for installed security controls (same annual cadence
+ * as automation assets: 100 points over 365 Nights). Purpose: the condition term
+ * in deterrence must decay like a real asset. Owner: farm-security. Sync:
+ * `wearSecurityControlsNight` subtracts this from `conditionPct`.
+ */
+export const SECURITY_CONDITION_WEAR_PER_NIGHT = 100 / 365;
 
 /**
  * Published realized-loss uplift when a perimeter asset is degraded or
@@ -129,6 +184,33 @@ export function isValidSecuritySite(state: FarmState, siteId: string): boolean {
     state.fields.some((field) => field.id === siteId) ||
     (state.land?.parcels ?? []).some((parcel) => parcel.parcelId === siteId)
   );
+}
+
+/**
+ * Deterministic site a theft event strikes. Purpose: theft must respect the
+ * site scope of controls and patrols instead of being farm-wide. Owner:
+ * farm-security. Sync: installed control sites are the candidate targets (the
+ * yard when no control exists), chosen by a seeded draw per crop year.
+ */
+export function theftSiteId(
+  state: FarmState,
+  seed: string,
+  yearIndex: number,
+): string {
+  const controlSites = [
+    ...new Set(
+      (state.extendedSystems?.security?.controls ?? []).map(
+        (control) => control.siteId,
+      ),
+    ),
+  ].sort();
+  const candidates = controlSites.length > 0 ? controlSites : ['yard'];
+  const draw = uniform(seed, 'events', yearIndex, 'theft-site', 0);
+  const index = Math.min(
+    candidates.length - 1,
+    Math.floor(draw * candidates.length),
+  );
+  return candidates[index] ?? 'yard';
 }
 
 /** One bounded installed control at a farm site. */
@@ -203,6 +285,22 @@ function paySecurity(
   };
 }
 
+/** Drops controls whose persistence window has elapsed. */
+function pruneExpiredControls(
+  controls: readonly SecurityControlRecord[],
+  clock: SimClock,
+): readonly SecurityControlRecord[] {
+  return controls.filter((control) => {
+    const profile = SECURITY_CONTROLS[control.controlId];
+    if (profile === undefined) return false;
+    const elapsed =
+      (clock.yearIndex - control.installedYearIndex) * 365 +
+      clock.day -
+      control.installedDay;
+    return elapsed <= profile.persistenceDays;
+  });
+}
+
 /** Buys and installs one security control at a site. */
 export function installSecurityControl(
   state: FarmState,
@@ -218,7 +316,10 @@ export function installSecurityControl(
   if (profile.powerRequired && !powerAvailable(state)) {
     return { ok: false, code: 'POWER_UNAVAILABLE' };
   }
-  const controls = state.extendedSystems?.security?.controls ?? [];
+  const controls = pruneExpiredControls(
+    state.extendedSystems?.security?.controls ?? [],
+    clock,
+  );
   if (controls.some((c) => c.siteId === siteId && c.controlId === controlId)) {
     return { ok: false, code: 'DUPLICATE_CONTROL' };
   }
@@ -437,6 +538,33 @@ export function investigateSecurityAlarm(
   };
 }
 
+/** Applies one Night of bounded condition wear to installed controls. */
+export function wearSecurityControlsNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const security = state.extendedSystems?.security;
+  if (security === undefined || security.controls.length === 0) return state;
+  const controls = pruneExpiredControls(security.controls, clock).map(
+    (control) => ({
+      ...control,
+      conditionPct: Math.max(
+        0,
+        Math.round(
+          (control.conditionPct - SECURITY_CONDITION_WEAR_PER_NIGHT) * 1000,
+        ) / 1000,
+      ),
+    }),
+  );
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      security: { ...security, controls },
+    },
+  };
+}
+
 /** One status-facing control projection with coverage and remaining days. */
 function securityControlView(
   control: SecurityControlRecord,
@@ -452,11 +580,15 @@ function securityControlView(
   readonly persistenceDays: number;
   readonly daysRemaining: number;
   readonly conditionPct: number;
+  readonly expired: boolean;
+  readonly nextEnablingTool: string | null;
 } {
   const profile = SECURITY_CONTROLS[control.controlId];
   const installedOrdinal =
     control.installedYearIndex * 365 + control.installedDay;
   const now = state.clock.yearIndex * 365 + state.clock.day;
+  const expired =
+    profile === undefined || now - installedOrdinal > profile.persistenceDays;
   return {
     id: control.id,
     siteId: control.siteId,
@@ -471,6 +603,8 @@ function securityControlView(
         ? 0
         : Math.max(0, profile.persistenceDays - (now - installedOrdinal)),
     conditionPct: control.conditionPct,
+    expired,
+    nextEnablingTool: expired ? 'install_security_control' : null,
   };
 }
 
@@ -480,12 +614,14 @@ function securityControlView(
  * path applies, so a 1.25x factor is never a mystery multiplier.
  */
 export interface TheftDeterrenceBreakdown {
-  /** Loss share from serviced cameras (CAMERA_LOSS_SHARE, or 1 with none). */
+  /** Loss share from serviced, bound cameras (CAMERA_LOSS_SHARE, or 1 with none). */
   readonly cameraShare: number;
   /** Combined loss share from installed, powered, serviced controls. */
   readonly controlShare: number;
   /** Loss share from a fresh patrol (0.9 when fresh, else 1). */
   readonly patrolShare: number;
+  /** Realized-loss uplift from open (uninvestigated) alarms at the site. */
+  readonly alarmShare: number;
   /** Perimeter exposure multiplier from failed or missing assets. */
   readonly exposureShare: number;
   /** Product of every share before the 0.05..1 clamp. */
@@ -497,9 +633,9 @@ export interface TheftDeterrenceBreakdown {
 }
 
 // @lat: [[finance-night#Night finance internals#Transfers and compliance]]
-/** Multiplicative realized-loss shares from cameras, controls, patrol and exposure.
- * An explicit site only credits that site's patrol; without one the most
- * recent patrol on any site keeps the legacy farm-wide behaviour. */
+/** Multiplicative realized-loss shares from cameras, controls, patrol, open
+ * alarms and exposure. An explicit site credits only that site's controls,
+ * patrol and alarms; without one the legacy farm-wide behaviour is kept. */
 export function theftDeterrenceBreakdown(
   state: FarmState,
   siteId?: string,
@@ -508,8 +644,9 @@ export function theftDeterrenceBreakdown(
     installedSecurityCameras(state) > 0 ? CAMERA_LOSS_SHARE : 1;
   const security = state.extendedSystems?.security;
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  let controlShare = 1;
+  let controlCoverage = 0;
   for (const control of security?.controls ?? []) {
+    if (siteId !== undefined && control.siteId !== siteId) continue;
     const profile = SECURITY_CONTROLS[control.controlId];
     const elapsed =
       (state.clock.yearIndex - control.installedYearIndex) * 365 +
@@ -524,8 +661,17 @@ export function theftDeterrenceBreakdown(
       continue;
     }
     if (profile.powerRequired && !powerAvailable(state)) continue;
-    controlShare *= 1 - profile.coverage * (control.conditionPct / 100);
+    controlCoverage += profile.coverage * (control.conditionPct / 100);
   }
+  const controlShare =
+    Math.round((1 - Math.min(MAX_CONTROL_COVERAGE, controlCoverage)) * 1000) /
+    1000;
+  const openAlarms = (security?.alarms ?? []).filter(
+    (alarm) =>
+      !alarm.investigated && (siteId === undefined || alarm.siteId === siteId),
+  );
+  const alarmShare =
+    Math.round((1 + OPEN_ALARM_UPLIFT * openAlarms.length) * 1000) / 1000;
   const patrolFresh = (stamp: SecurityPatrolStamp | undefined): boolean => {
     if (stamp === undefined) return false;
     const sincePatrol = now - (stamp.yearIndex * 365 + stamp.day);
@@ -545,13 +691,19 @@ export function theftDeterrenceBreakdown(
   const exposureShare = theftExposureFactor(state);
   const rawFactor =
     Math.round(
-      cameraShare * controlShare * patrolShare * exposureShare * 1000,
+      cameraShare *
+        controlShare *
+        patrolShare *
+        alarmShare *
+        exposureShare *
+        1000,
     ) / 1000;
   const clamped = Math.max(0.05, Math.min(1, rawFactor));
   return {
     cameraShare,
     controlShare,
     patrolShare,
+    alarmShare,
     exposureShare,
     rawFactor,
     factor: clamped,
@@ -568,7 +720,8 @@ export function theftDeterrenceFactor(
 }
 
 /** Status-facing view of installed controls, camera wear and patrol cover.
- * A site narrows the patrol recency to that site; omitting it uses the latest. */
+ * A site narrows controls, patrol recency, alarms and economics to that site;
+ * omitting it keeps the farm-wide legacy view. */
 export function securityStatusView(
   state: FarmState,
   siteId?: string,
@@ -582,6 +735,11 @@ export function securityStatusView(
   readonly failedPerimeterAssetIds: readonly string[];
   readonly powered: boolean;
   readonly patrolDaysRemaining: number;
+  readonly expectedTheftLossCentsPerYear: number;
+  readonly expectedLossAvoidedCentsPerYear: number;
+  readonly installedControlCostCents: number;
+  readonly paybackYears: number | null;
+  readonly nextEnablingTool: string | null;
   readonly securityCameras: readonly {
     readonly id: string;
     readonly conditionPct: number;
@@ -600,19 +758,55 @@ export function securityStatusView(
           security.lastPatrolDay !== undefined
         ? security.lastPatrolYearIndex * 365 + security.lastPatrolDay
         : undefined;
+  const scopedControls = (security?.controls ?? []).filter(
+    (control) => siteId === undefined || control.siteId === siteId,
+  );
+  const expectedTheftLossCentsPerYear = Math.round(
+    eventLossCents({
+      eventId: 'theft',
+      severity: 'low',
+      exposureCents: THEFT_EXPOSURE_CENTS,
+    }) * THEFT_ANNUAL_PROBABILITY,
+  );
+  const factor = theftDeterrenceFactor(state, siteId);
+  const expectedLossAvoidedCentsPerYear = Math.round(
+    expectedTheftLossCentsPerYear * (1 - factor),
+  );
+  const installedControlCostCents = scopedControls.reduce(
+    (total, control) =>
+      total + (SECURITY_CONTROLS[control.controlId]?.costCents ?? 0),
+    0,
+  );
+  const controlViews = scopedControls.map((control) =>
+    securityControlView(control, state),
+  );
+  const alerts = securityAlerts(state);
+  const nextEnablingTool =
+    alerts[0]?.enablingTool ??
+    (controlViews.some((view) => view.expired)
+      ? 'install_security_control'
+      : null);
   return {
-    controls: (security?.controls ?? []).map((control) =>
-      securityControlView(control, state),
-    ),
+    controls: controlViews,
     alarms: security?.alarms ?? [],
-    openAlarms: securityAlerts(state).length,
-    theftDeterrenceFactor: theftDeterrenceFactor(state, siteId),
+    openAlarms: alerts.length,
+    theftDeterrenceFactor: factor,
     theftDeterrenceFactors: theftDeterrenceBreakdown(state, siteId),
     theftExposureFactor: theftExposureFactor(state),
     failedPerimeterAssetIds: failedPerimeterAssetIds(state),
     powered: powerAvailable(state),
     patrolDaysRemaining:
       patrolStamp === undefined ? 0 : Math.max(0, 7 - (now - patrolStamp)),
+    expectedTheftLossCentsPerYear,
+    expectedLossAvoidedCentsPerYear,
+    installedControlCostCents,
+    paybackYears:
+      expectedLossAvoidedCentsPerYear > 0
+        ? Math.round(
+            (installedControlCostCents / expectedLossAvoidedCentsPerYear) * 10,
+          ) / 10
+        : null,
+    nextEnablingTool,
     securityCameras: (state.extendedSystems?.automationAssets?.assets ?? [])
       .filter((asset) => asset.kind === 'security_camera')
       .map((asset) => ({

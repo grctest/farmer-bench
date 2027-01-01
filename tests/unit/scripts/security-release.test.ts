@@ -1,6 +1,6 @@
 /** Security and release checks. */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
@@ -13,6 +13,29 @@ import { runReleaseCheck } from '../../../scripts/release-check.ts';
 import { runMethodologyChecks } from '../../../src/farmbench/validity/methodology.ts';
 
 // @lat: [[unit-scripts#Script unit tests#security and release checks]]
+function createReleaseRepo(): string {
+  const cwd = mkdtempSync(join(tmpdir(), 'farmbench-release-'));
+  writeFileSync(join(cwd, 'bun.lock'), '{}\n');
+  writeFileSync(
+    join(cwd, 'release-manifest.json'),
+    JSON.stringify({ name: 'farmbench', version: '0.1.1' }),
+  );
+  const run = (args: readonly string[]) => {
+    const result = Bun.spawnSync(['git', ...args], { cwd });
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `git ${args.join(' ')} failed: ${result.stderr.toString()}`,
+      );
+    }
+  };
+  run(['init', '--quiet']);
+  run(['config', 'user.email', 'test@example.com']);
+  run(['config', 'user.name', 'Test']);
+  run(['add', '-A']);
+  run(['commit', '--quiet', '-m', 'init']);
+  return cwd;
+}
+
 describe('security and release checks', () => {
   test('security audit has no high findings and covers the locked graph', async () => {
     const audit = await auditSecurity(process.cwd());
@@ -40,9 +63,9 @@ describe('security and release checks', () => {
       'architecture',
       'catalog',
       'calibration-report',
+      'nightly-gate',
       'validity-gates',
       'validity-publish',
-      'nightly-gate',
       'reference-check',
       'golden',
       'cli-help',
@@ -51,6 +74,9 @@ describe('security and release checks', () => {
     const validityIndex = RELEASE_COMMANDS.findIndex(
       (step) => step.name === 'validity-gates',
     );
+    const nightlyIndex = RELEASE_COMMANDS.findIndex(
+      (step) => step.name === 'nightly-gate',
+    );
     const goldenIndex = RELEASE_COMMANDS.findIndex(
       (step) => step.name === 'golden',
     );
@@ -58,10 +84,22 @@ describe('security and release checks', () => {
     expect(RELEASE_COMMANDS[validityIndex]?.command).toContain('--baseline');
     expect(RELEASE_COMMANDS.some((step) => step.name === 'golden')).toBe(true);
     expect(RELEASE_COMMANDS.some((step) => step.name === 'smoke')).toBe(true);
+    // The nightly gate owns the sweep and pins its hashes against the
+    // committed baseline; the collection consumes that artifact instead of
+    // paying for a second 20,000-example sweep.
+    const nightlyCommand = RELEASE_COMMANDS[nightlyIndex]?.command ?? [];
+    expect(nightlyCommand).toContain('--nightly');
+    expect(nightlyCommand).toContain('--check');
+    expect(nightlyCommand).toContain('docs/reference/nightly-baseline.json');
+    expect(nightlyCommand).toContain('--out');
+    expect(nightlyIndex).toBeLessThan(validityIndex);
+    expect(RELEASE_COMMANDS[validityIndex]?.command).toContain(
+      '--nightly-artifact',
+    );
   });
 
   test('dry-run release executes every gate and writes release.json', async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'farmbench-release-'));
+    const cwd = createReleaseRepo();
     try {
       const executed: string[][] = [];
       const result = await runReleaseWorkflow({
@@ -69,6 +107,14 @@ describe('security and release checks', () => {
         write: () => {},
         execute: async (command) => {
           executed.push([...command]);
+          const joined = command.join(' ');
+          if (joined.includes('validity:gates -- --collect')) {
+            mkdirSync(join(cwd, 'dist'), { recursive: true });
+            writeFileSync(
+              join(cwd, 'dist', 'validity-evidence-collection.json'),
+              JSON.stringify({ publishable: true, evidence: {} }),
+            );
+          }
           return 0;
         },
       });
@@ -92,10 +138,10 @@ describe('security and release checks', () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
 
   test('release workflow fails closed when the validity gate is non-zero', async () => {
-    const cwd = mkdtempSync(join(tmpdir(), 'farmbench-release-gate-'));
+    const cwd = createReleaseRepo();
     try {
       const executed: string[] = [];
       const result = await runReleaseWorkflow({
@@ -104,7 +150,7 @@ describe('security and release checks', () => {
         execute: async (command) => {
           const joined = command.join(' ');
           executed.push(joined);
-          return joined.includes('validity:gates') ? 1 : 0;
+          return joined.includes('validity:gates -- --collect') ? 1 : 0;
         },
       });
       expect(result.ok).toBe(false);
@@ -112,10 +158,68 @@ describe('security and release checks', () => {
       expect(executed.some((command) => command.includes('tests/golden'))).toBe(
         false,
       );
+      // The blocked run still writes its evidence so a reviewer can see which
+      // step failed instead of an empty dist directory.
+      const releasePath = join(cwd, 'dist', 'release.json');
+      const release = (await Bun.file(releasePath).json()) as {
+        publishable?: boolean;
+        blockedBy?: string;
+        checks?: readonly { name: string; exitCode: number }[];
+      };
+      expect(release.publishable).toBe(false);
+      expect(release.blockedBy).toBe('validity-gates');
+      expect(
+        release.checks?.some(
+          (check) => check.name === 'validity-gates' && check.exitCode === 1,
+        ),
+      ).toBe(true);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
+
+  test('release workflow names a performance breach instead of validity-gates', async () => {
+    const cwd = createReleaseRepo();
+    try {
+      const result = await runReleaseWorkflow({
+        cwd,
+        write: () => {},
+        execute: async (command) => {
+          const joined = command.join(' ');
+          if (joined.includes('validity:gates -- --collect')) {
+            mkdirSync(join(cwd, 'dist'), { recursive: true });
+            writeFileSync(
+              join(cwd, 'dist', 'validity-evidence-collection.json'),
+              JSON.stringify({
+                publishable: false,
+                evidence: {},
+                performance: {
+                  pass: false,
+                  failures: ['scoring: 51ms > 50ms'],
+                  advisoryFailures: [],
+                },
+                performanceParity: {
+                  pass: false,
+                  failures: ['scoring_full: p95 751ms > 750ms'],
+                },
+              }),
+            );
+            return 1;
+          }
+          return 0;
+        },
+      });
+      expect(result.ok).toBe(false);
+      expect(result.blockedBy).toBe('performance');
+      expect(result.performance?.pass).toBe(false);
+      expect(result.performance?.failures).toEqual([
+        'scoring: 51ms > 50ms',
+        'scoring_full: p95 751ms > 750ms',
+      ]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   test('methodology formula examples execute and pass', () => {
     const result = runMethodologyChecks();

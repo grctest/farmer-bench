@@ -138,3 +138,61 @@ No Critical findings (no core-loop blocker, state corruption, harness crash or m
 - **F12-02** (`shearWool` care stamp): `shearWool` calls `recordCareTask(state, herdId, 'shear', clock)` before `applyWoolClip`, and `recordCareTask` writes `care.lastShearYearIndex`/`lastShearDay`, which `shearReliefActive` reads. Confirmed live.
 - **`advancePredationNight`** has a Night caller (`labor-system.ts:571`); **`advancePaddocksNight`** has a Night caller (`livestock.ts:452`). Confirmed live.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All open findings in this report are implemented and verified with targeted tests. No finding is left partially implemented or deferred.
+
+### F12-03 — High — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/herd-work.ts`: new shared `applyDrenchProtocol` (`DrenchProtocolInput`, `DrenchProtocolResult`), `runDrenchDecision` refactored to call it; resistance accumulator update and `lastDrenchProduct` moved into the shared authority.
+  - `src/farmbench/tools/livestock/registry-livestock-parasites.ts`: `handleParasiteActions` drench branch now calls `applyDrenchProtocol`, so product-rule lookup, species match, `assessTreatmentPrecision`, published `defaultWithdrawalTicks`, resistance accumulator, `fecEpg` clean-out and paddock load clear are identical to the mustered path.
+- **Behavior change:** direct `drench` now rejects unknown products (`VALIDATION_ERROR`), wrong-species products (`PRODUCT_SPECIES_MISMATCH`) and restricted products without a live vet script (`VET_SCRIPT_REQUIRED`), and returns the product rule's `withdrawalTicks` instead of hardcoded 48.
+- **Tests / evidence:** `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` (`F12-03` suite: restricted refusal, unknown/mismatch refusal, targeted clean-out + 48-tick withdrawal + resistance accumulator, mustered parity). `tests/unit/engine/livestock-breeding-health.test.ts` and `tests/unit/engine/livestock-husbandry-reproduction.test.ts` drench fixtures updated from unknown `wormer-b` to published `wormer`.
+
+### F12-04 — Medium — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/livestock-husbandry.ts`: new `sheepShearGate` used by `applyWoolClip`.
+  - `src/farmbench/tools/registry/animal-care.ts`: `husbandry_task` checks `sheepShearGate` before any cost/care mutation; the `applyWoolClip` result code is now also checked defensively.
+- **Behavior change:** a repeat `husbandry_task task=shear` on a flock already shorn this year returns `ALREADY_SHEARED` with no cash debit, no duplicate care record and no second wool lot.
+- **Tests / evidence:** `F12-04` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` (second shear refused, cash unchanged, one `WOOL-` lot).
+
+### F12-05 — Medium — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/care.ts`: new `footTrimHandledThisDay` checking `foot_trim` care records, same-day routine `hoof_trim` procedure records and same-day species `hoof_check` stamps.
+  - `src/farmbench/engine/routine-husbandry.ts`: `applyRoutineProcedure` consults the guard and records a `foot_trim` care task on successful `hoof_trim`.
+  - `src/farmbench/engine/species-husbandry.ts`: `performSpeciesChore` consults the guard for `hoof_check`.
+  - `src/farmbench/engine/herd-work.ts`: `runHoofTrimSession` consults the guard.
+  - `src/farmbench/tools/registry/animal-care.ts`: `husbandry_task` consults the guard before charging for `foot_trim`.
+- **Behavior change:** same-day cross-path hoof care now returns `PRECONDITION_FAILED` with no charge; the routine procedure also stamps the shared `foot_trim` duty.
+- **Tests / evidence:** `F12-05` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` (species chore blocks routine trim; routine trim blocks `husbandry_task foot_trim`).
+
+### F12-06 — Low — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`: removed dead `ignoredArgs: ['skill']` echoes from `routineProcedureHusbandry` and `assistBirthLivestock`.
+- **Contract chosen:** `manage_livestock` keeps its closed schema that excludes caller `skill`; `skill` is rejected at the boundary with `VALIDATION_ERROR`, matching `fallbackArgKeysFor` and the existing `w3-schema`/`v6-observation-schema` assertions.
+- **Tests / evidence:** `F12-06` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts`; `tests/unit/w1-routine-skill.test.ts` and `tests/unit/engine/animal-care-expansion.test.ts` updated to the corrected contract.
+
+### F12-07 — Low — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry.ts`: added `shear_wool`, `register_species_detail`, `perform_species_chore` and `get_species_status` to `LIVESTOCK_ONLY_TOOLS`.
+  - `src/farmbench/tools/registry/crop-animal-expansion.ts`: `shear_wool` now has `available` (a sheep herd exists) and `prerequisite: 'livestock'`.
+- **Tests / evidence:** `F12-07` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` (no-livestock state hides the tools; sheep herd shows `shear_wool`; a stranded wool lot keeps `sell_product` visible).
+
+### F12-08 — Low — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock-parasites.ts`: new `PARASITE_PROGRAMME_EXCLUDED_SPECIES` + `speciesSupportsParasiteProgramme`; `handleParasiteActions` gates both `fec_test` and `drench` with `WRONG_SPECIES` for guardian dogs / bees before any charge.
+- **Tests / evidence:** `F12-08` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` (guardian-dog `fec_test` and `drench` refused with no charge; sheep FEC still OK).
+
+### F12-09 — Low — Implemented and verified (already derived in current source)
+
+- **Files / symbols checked:** `src/farmbench/engine/animal-enterprises.ts` already exports `WOOL_KG_PER_HEAD = WOOL_LB_PER_SHEEP_SHEARING * KG_PER_LB` (no longer a stale 3.5 constant), and `lat.md/livestock-systems.md` publishes the derived `8 lb ≈ 3.63 kg` value. No code change was required in this pass; the audit snapshot predated the fix.
+- **Tests / evidence:** `F12-09` suite in `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts`.

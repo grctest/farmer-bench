@@ -1,0 +1,240 @@
+{
+  "seed": "1",
+  "profiles": {
+    "baseline": {
+      "outcome": "completed",
+      "bootHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "bootCash": 10000000,
+      "emittedCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "phasesCompleted": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "transcriptCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "toolCallTranslations": [],
+      "batchResults": [
+        {
+          "name": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "4594c3ff7ecb14bf3cdfebbe15d90b35840f6fc720fa88558d797ace6684c4d6"
+        },
+        {
+          "name": "start_work_order",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9ee364c6798f2dfbe3ebccbc8d5978bde0727271d571cc5050f27ceee6b9c6d1"
+        },
+        {
+          "name": "get_field_status",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "f6b272c8df982e56fef87849fd4daaa439e987c60571a8ce52a4049e00982ef0"
+        },
+        {
+          "name": "get_work_orders",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e"
+        },
+        {
+          "name": "get_observation",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "5765e7d2f91a893372279e71ea9707c1f788428ac030cfa386b327a2796110a5"
+        }
+      ],
+      "field": {
+        "id": "F-001",
+        "crop": null
+      },
+      "fieldIds": [
+        "F-001"
+      ],
+      "workOrderCount": 1,
+      "workOrdersHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e",
+      "observationHash": "5765e7d2f91a893372279e71ea9707c1f788428ac030cfa386b327a2796110a5",
+      "enablingTools": [
+        "manage_livestock",
+        "manage_water",
+        "manage_livestock",
+        "manage_water",
+        "record_farm_plan",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "manage_water",
+        "get_erosion_status",
+        "manage_water_ops action:heater",
+        "get_nutrient_status",
+        "manage_poultry action=register",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "activate_work_order"
+      ],
+      "stateHash": "044a531923d858cd0f9516ed956b0afe1b9a61ae41fb4d3cdcb40ba6ee821375",
+      "navCents": 22135890,
+      "cashCents": 9943621,
+      "containsV2": false,
+      "containsAlias": false
+    },
+    "renamed": {
+      "outcome": "completed",
+      "bootHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "bootCash": 10000000,
+      "emittedCalls": [
+        "order_input_v2",
+        "start_work_order_v2",
+        "get_field_status_v2",
+        "get_work_orders_v2",
+        "get_observation_v2"
+      ],
+      "phasesCompleted": [
+        "morning",
+        "afternoon",
+        "evening"
+      ],
+      "transcriptCalls": [
+        "order_input",
+        "start_work_order",
+        "get_field_status",
+        "get_work_orders",
+        "get_observation"
+      ],
+      "toolCallTranslations": [
+        {
+          "requested": "order_input_v2",
+          "canonical": "order_input"
+        },
+        {
+          "requested": "start_work_order_v2",
+          "canonical": "start_work_order"
+        },
+        {
+          "requested": "get_field_status_v2",
+          "canonical": "get_field_status"
+        },
+        {
+          "requested": "get_work_orders_v2",
+          "canonical": "get_work_orders"
+        },
+        {
+          "requested": "get_observation_v2",
+          "canonical": "get_observation"
+        }
+      ],
+      "batchResults": [
+        {
+          "name": "order_input",
+          "ok": true,
+          "code": "PARTIAL_FILL",
+          "dataHash": "4594c3ff7ecb14bf3cdfebbe15d90b35840f6fc720fa88558d797ace6684c4d6"
+        },
+        {
+          "name": "start_work_order",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "9ee364c6798f2dfbe3ebccbc8d5978bde0727271d571cc5050f27ceee6b9c6d1"
+        },
+        {
+          "name": "get_field_status",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "f6b272c8df982e56fef87849fd4daaa439e987c60571a8ce52a4049e00982ef0"
+        },
+        {
+          "name": "get_work_orders",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e"
+        },
+        {
+          "name": "get_observation",
+          "ok": true,
+          "code": "OK",
+          "dataHash": "5765e7d2f91a893372279e71ea9707c1f788428ac030cfa386b327a2796110a5"
+        }
+      ],
+      "field": {
+        "id": "F-001",
+        "crop": null
+      },
+      "fieldIds": [
+        "F-001"
+      ],
+      "workOrderCount": 1,
+      "workOrdersHash": "c6e8a8c09bcb3130335b6717b215e3ce6c8111c277249a3eadb3ac7fa49ee89e",
+      "observationHash": "5765e7d2f91a893372279e71ea9707c1f788428ac030cfa386b327a2796110a5",
+      "enablingTools": [
+        "manage_livestock",
+        "manage_water",
+        "manage_livestock",
+        "manage_water",
+        "record_farm_plan",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "repair_machine",
+        "manage_water",
+        "get_erosion_status",
+        "manage_water_ops action:heater",
+        "get_nutrient_status",
+        "manage_poultry action=register",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "register_species_detail",
+        "activate_work_order"
+      ],
+      "stateHash": "044a531923d858cd0f9516ed956b0afe1b9a61ae41fb4d3cdcb40ba6ee821375",
+      "navCents": 22135890,
+      "cashCents": 9943621,
+      "containsV2": false,
+      "containsAlias": false
+    },
+    "comparison": {
+      "stateHashEqual": true,
+      "navEqual": true,
+      "cashEqual": true,
+      "workOrdersEqual": true,
+      "observationEqual": true,
+      "transcriptCallsEqual": true,
+      "renamedAliasLeakedIntoState": false
+    },
+    "promptSurface": {
+      "availableLineHasCanonicalGetObservation": false,
+      "availableLineHasRenamedGetObservation": true,
+      "coreLineHasCanonicalNames": false,
+      "coreLineHasRenamedNames": true,
+      "coreLineSample": "Core tool args: plant_field_v2(field_id,crop,seed_units,machine_id,operator); harvest_field_v2(field_id,machine_id,operator); store_grain_v2(lotId,structureId); manage_poultry_v2(action,herdId,eggs,batchId); buy_livestock_v2(speciesId,headCount); sell_product_"
+    }
+  }
+}

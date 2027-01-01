@@ -89,3 +89,34 @@ This limitation is recorded as finding F10 and in
 - `runtime-probed (dispatcher)`: probe 1 (orientation/gate/resume).
 - `runtime-probed (seeded tick)`: probes 2 and 3 (bounds/bypass).
 - `reference-artifact`: `docs/reference/scripted-year-baseline.json` inspection.
+
+## Post-fix verification (2026-12-31)
+
+Commands executed against the current tree after implementing the findings:
+
+| command | result |
+|---|---|
+| `bun test tests/unit/engine/paused-order-carryover.test.ts` | **pass** — 22 pass, 0 fail (15 original + 7 new regression tests) |
+| `bun test tests/unit/engine/queue-discipline.test.ts` | **pass** — 13 pass, 0 fail |
+| `bunx biome check <11 touched files>` | **pass** — 0 errors, 11 pre-existing `noShadow` warnings |
+| `bunx tsc --noEmit -p tsconfig.carryover-check.json` | **pass** — exit 0 |
+| `lat check` | no new errors for `lat.md/scheduler.md` (288 pre-existing repo-wide errors unchanged; scheduler line 53 link errors are pre-existing) |
+| `bun run probes/probe-orientation-conditions.postfix.ts` | **pass** — `paused_weather`, `carryoverHasResumeConditions: true`, `RESUME_CONDITIONS_UNMET`, final `active` |
+| `bun run probes/probe-night-bounds.seed1.ts` | **pass** — `ledgerPostingsBeforeCancel: 1` → `ledgerPostingsAfterCancel: 2`; overdue cancel at `overdueDays: 21` (day 22) |
+| `bun run probes/probe-repair-bypass.seed1.ts` | **pass** — repair-completion order now `cancelled` (not `active`) |
+
+Notes:
+
+- The original orientation probe (`probe-orientation-conditions.seed1.ts`) makes
+  11 tool calls while a session phase caps at 10 rounds, so in the current tree
+  the session auto-advances its phase before the final resume; the final order
+  is then dispatched/completed. The concise postfix probe confirms the same
+  assertions (gate code, carry-over gate visibility, clear-and-resume) within
+  the round budget without overwriting the original capture.
+- `tests/unit/engine/p2-capacity-night-controls.test.ts` was updated to expect
+  `RESUME_CONDITIONS_UNMET`; the file currently also has pre-existing failures
+  from unrelated tree changes (`start_work_order` PRECONDITION_FAILED
+  SMOKE_RESTRICTED on seed `p2-resume-gate`, a clock-invariant fixture issue,
+  and an `IMPLEMENT_INCOMPATIBLE` fixture) which are out of this report's scope.
+- No golden/reference regeneration commands (`bun run golden:update`,
+  `bun run reference:year`, `bun run api:manifest`) were run.

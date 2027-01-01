@@ -120,3 +120,46 @@ and `CHANGELOG.md` (root).
   outcomes and timing are source-derived reasoning, not observed run outputs. A minimal fixed-seed
   public-dispatcher probe would be required (with explicit operator authorization) to convert
   these to `runtime-probed`.
+
+## Implementation verification (2026-12-30)
+
+The 2026-12-29 sections above are the original source-only audit and are kept intact. The following
+commands were run after implementing F-01..F-09.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-swine-consequences.test.ts` | **pass** — 17 tests, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-swine.test.ts tests/unit/entity-readiness/animals-swine-consequences.test.ts` | **pass** — 51 tests, 0 fail |
+| `bun test tests/unit/engine/manure-storage.test.ts tests/manure-compliance.test.ts tests/unit/engine/integration-handoff.test.ts tests/unit/animal-fixes-critical.test.ts tests/care-welfare-evidence.test.ts tests/unit/husbandry-pen-cleaning.test.ts` | 40 pass, 1 fail — `GD-01` guardian-dog `GUARDIAN_WALK_STALE` in `animal-fixes-critical.test.ts` is a shared-tree predation failure outside the swine scope |
+| `bunx biome check <touched files>` | 0 errors (33 pre-existing warnings) |
+| `bun run types` | see note below |
+| `lat check` | 246 errors (shared-tree pre-existing; none reference the new symbols) |
+
+### New regression tests
+
+`tests/unit/entity-readiness/animals-swine-consequences.test.ts` covers F-01..F-09:
+
+- F-01 `spread_pen_manure` books a `manure_soil` order and applies on completion; empty pool refuses.
+- F-02 `get_herd_status` bunk readout uses the housing default; narrow recorded bunk still crowded.
+- F-03 `buy_livestock` and `get_livestock_guide` accept `pig`/`hog`/`swine_finish` aliases.
+- F-04 `process_livestock` grade and payout use the same resolved weight; 130 kg herd grades A.
+- F-05 one Night tick honours `MANURE_CAPTURE_SHARE`.
+- F-06 `herdSharesWaterWith` is state-derived (separate herds false, shared paddock true).
+- F-07 plain finisher purchase has no `sowHead`; explicit `sowCount` buys a sow herd.
+- F-08 overflowing pen pool raises `MANURE_OVERFLOW` notice + `manure_overflow` violation + cost.
+- F-09 pen-cleaning label states the per-head pricing basis.
+
+### Type check note
+
+`bun run types` was started after the edits; on this environment it did not complete inside the
+run budget (matching the sibling reports' note about the shared-tree `tsc` slowness). The new and
+modified files were checked with `biome check` and exercised by the regression tests above.
+
+### Stale reference artifacts (not regenerated)
+
+- `src/farmbench/api-manifest.json`: the new public tool `spread_pen_manure` and the added
+  `buy_livestock` input field `sowCount` / alias literals add API surface. The manifest was not
+  regenerated (`bun run api:manifest` is out of scope per the task instructions); `bun run
+  api:check` would flag the diff until it is regenerated. Comparability: additive public surface
+  only (no existing tool's contract changed); existing golden hashes are unaffected by the new
+  tool because it is opt-in.

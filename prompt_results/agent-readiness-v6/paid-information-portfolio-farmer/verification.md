@@ -161,3 +161,59 @@ consumer for every anchor above (no zero-caller anchor found).
   `findings-and-fixes.md`.
 - Overall result: **PARTIAL agentic readiness** (2 High, 3 Low).
 
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+All checks below were run against the current checkout after implementing the
+fixes listed in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+Every command was run with `timeout 180`.
+
+| Command | Result |
+| --- | --- |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts` | **12 pass / 0 fail** (new regression file) |
+| `timeout 180 bun test tests/unit/information-roi-fixes.test.ts` | **8 pass / 0 fail** |
+| `timeout 180 bun test tests/market-advice-settlement.test.ts` | **9 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/tools/enh-info-value.test.ts` | **3 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/engine/owned-sensor-noise-farmer.test.ts` | **7 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/tools/information-economy.test.ts` | **13 pass / 2 fail** — both pre-existing and unrelated: (1) `sensor-tightened tMinC keeps a signed p10 below zero` (weather band sign, untouched); (2) `strip trials cost money and produce noisy multi-year results` fails with `[advanced systems] active climate regime has already ended` at simulated year 2 (scenario/climate invariant, untouched) |
+| `timeout 180 bunx biome check <touched files>` | **exit 0** — 4 pre-existing warnings, 0 errors |
+
+`bunx biome check` touched files: `src/farmbench/engine/strip-trials.ts`,
+`src/farmbench/engine/marketing-plan.ts`,
+`src/farmbench/engine/market-advice.ts`,
+`src/farmbench/tools/registry/info-economy.ts`,
+`src/farmbench/tools/registry/info-value.ts`,
+`src/farmbench/tools/registry/markets-tool-sell-spot.ts`,
+`src/farmbench/tools/registry-work-order-planting.ts`,
+`src/farmbench/tools/tool-codes.ts`,
+`src/farmbench/tools/input-schema-fallbacks.ts`,
+`tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts`.
+
+## Areas re-verified
+
+- **F110-04** — `stripTrialVarietyDecision` accepts a completed 2-year trial
+  whose 80% CI excludes zero; `settleStripTrialsNight` writes `varietyId` onto
+  `state.stripTrials`.
+- **F110-01 / INF-01** — `plant_field(useTrialRecommendation: true)` plants the
+  trial winner (default and explicit), returns `NO_TRIAL_RECOMMENDATION` with
+  `enablingTool: 'get_trial_results'` when no trial exists, and echoes an
+  ignored caller `variety`; `get_value_of_information` exposes a
+  `decision` block with `settlementInput: false`, the expected price delta and
+  the `sell_spot`/`plant_field` consumers; `sell_spot` applies a bounded
+  `saleSharePct` when a fresh, crop-matched price signal is supplied without an
+  explicit quantity.
+- **F110-05** — `record_marketing_plan` seeds an unset crop target price from
+  the latest verified price forecast whose realised error is ≤15%; with no
+  forecast the target stays unset.
+- **F110-03** — `get_sensors` returns `noiseByFocus` (all 1 with no sensors;
+  `moisture`/`weather` < 1 after installing a farm weather station).
+- **INF-02** — a duplicate in-flight `run_strip_trial` returns `DUPLICATE_TRIAL`
+  with cash and ledger unchanged; a completed design can be repeated later.
+
+## Not run (by instruction)
+
+Full test suite, directory-wide sweeps, whole-repo type checks, builds,
+benchmarks and golden regeneration were not run. No golden/reference artifact
+was regenerated.

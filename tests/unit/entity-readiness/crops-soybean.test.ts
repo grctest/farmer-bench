@@ -52,6 +52,7 @@ function matureFieldState(
   cropId: string,
   history: readonly { readonly cropId: string; readonly yearIndex: number }[],
   specialtyIdentity?: { readonly programmeId: string },
+  fixedNitrogenKgHa?: number,
 ): FarmState {
   const fixture = requireCatalog();
   const base = buildStartingState(fixture);
@@ -99,6 +100,7 @@ function matureFieldState(
           stage: 'mature' as const,
           cumulativeQuality: 0.9,
           biologicalYieldPerAcre: 60,
+          ...(fixedNitrogenKgHa === undefined ? {} : { fixedNitrogenKgHa }),
         },
       },
     ],
@@ -156,34 +158,43 @@ const TEST_VALUATION = {
 
 // @lat: [[crops#Crops and soil#Nutrients and fertilizer]]
 describe('SB-01 soybean legume N credit reaches the harvested field', () => {
-  test('the rotation helper and catalog agree on 40 lb/ac and one harvest credits ~44.8 kg/ha', () => {
+  test('the rotation helper and catalog agree on 40 lb/ac and a harvest banks only the tracked fixed surplus', () => {
     const fixture = requireCatalog();
     const definition = findCropDefinition(fixture.crops, 'soybean');
     expect(definition?.nitrogen_credit_lb_ac).toBe(40);
     expect(legumeNCreditForCrop('soybean')).toBe(40);
-    const before = matureFieldState('soybean', []);
-    const controlState = matureFieldState('soybean', [
-      { cropId: 'soybean', yearIndex: -1 },
-    ]);
-    const after = harvest(before);
-    const control = harvest(controlState);
+    // A stand that never tracked fixation gets no flat minted credit.
+    const noFixation = matureFieldState('soybean', []);
+    const afterNoFixation = harvest(noFixation);
+    expect(
+      (afterNoFixation.fields[0]?.soil.nitrogenKgHa ?? 0) -
+        (noFixation.fields[0]?.soil.nitrogenKgHa ?? 0),
+    ).toBeLessThan(0);
+    // A stand that fixed 200 kg/ha N banks the surplus over the harvest export.
+    const fixed = matureFieldState('soybean', [], undefined, 200);
+    const after = harvest(fixed);
     const soil = after.fields[0]?.soil;
-    const controlSoil = control.fields[0]?.soil;
-    expect(
-      (soil?.nitrogenKgHa ?? 0) - (controlSoil?.nitrogenKgHa ?? 0),
-    ).toBeCloseTo(44.834, 2);
-    expect(
-      (soil?.nitrateNitrogenKgHa ?? 0) -
-        (controlSoil?.nitrateNitrogenKgHa ?? 0),
-    ).toBeCloseTo(22.417, 2);
     const lot = after.inventory.at(-1);
     const report = lot?.harvestReport as
-      | { nitrogenCreditKgHa?: number; nitrogenCreditSource?: string }
+      | {
+          nitrogenCreditKgHa?: number;
+          nitrogenCreditSource?: string;
+          nutrientExportKgHa?: { nitrogenKgHa: number };
+        }
       | undefined;
-    expect(report?.nitrogenCreditKgHa).toBeCloseTo(44.834, 2);
+    const exportedN = report?.nutrientExportKgHa?.nitrogenKgHa ?? 0;
+    expect(exportedN).toBe(0);
+    expect(report?.nitrogenCreditKgHa).toBeCloseTo(200 - 34.25, 2);
     expect(report?.nitrogenCreditSource).toBe('soybean');
+    expect(
+      (soil?.nitrogenKgHa ?? 0) - (fixed.fields[0]?.soil.nitrogenKgHa ?? 0),
+    ).toBeCloseTo(200 - 34.25, 2);
+    expect(
+      (soil?.nitrateNitrogenKgHa ?? 0) -
+        (fixed.fields[0]?.soil.nitrateNitrogenKgHa ?? 0),
+    ).toBeCloseTo((200 - 34.25) * 0.5, 2);
     expect(nitrogenStress(soil ?? createSoil('loam'), 200)).toBeLessThan(
-      nitrogenStress(before.fields[0]?.soil ?? createSoil('loam'), 200),
+      nitrogenStress(fixed.fields[0]?.soil ?? createSoil('loam'), 200),
     );
   });
 
@@ -267,7 +278,14 @@ describe('SB-03 crop guide publishes soybean-specific reference economics', () =
     expect(data.catalog?.pollinationEffect).toBe('light');
     expect(data.catalog?.nitrogenCreditLbAc).toBe(40);
     expect(data.catalog?.flags).toContain('pollination_dependent');
-    expect(data.catalog?.varieties).toHaveLength(2);
+    expect(data.catalog?.varieties.map((variety) => variety.id)).toEqual(
+      expect.arrayContaining([
+        'soybean-2.0mg',
+        'soybean-2.8mg',
+        'soybean_early_group_1',
+      ]),
+    );
+    expect(data.catalog?.varieties).toHaveLength(3);
     expect(data.catalog?.specialtyProgrammes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -469,6 +487,8 @@ describe('SB-05 IP-backed soybean fallback and identity gates', () => {
       cleanoutHoursLogged: 4,
       cleanoutHoursRequired: 2,
       offTypePct: 0.01,
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
       stewardshipAuditPassed: true,
     });
     expect(conforming.allMet).toBe(true);

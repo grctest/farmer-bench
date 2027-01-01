@@ -125,9 +125,17 @@ describe('CF-16/SP-15 processor slots', () => {
       context,
     );
     expect(accepted.code).toBe('OK');
-    const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
+    // The slot ledger binds the pickup day, not the request day.
+    const pickupDay = (accepted.data as { pickupDay: number }).pickupDay;
+    const usageKey = `${state.clock.yearIndex}-${pickupDay}`;
     expect(
       accepted.state.extendedSystems?.processorDeliveryUsage?.[usageKey],
+    ).toBe(600);
+    const processorId = catalog.markets.processors[0]?.id ?? 'processor';
+    expect(
+      accepted.state.extendedSystems?.processorSlotLedger?.[
+        `${processorId}:${state.clock.yearIndex}-${pickupDay}`
+      ],
     ).toBe(600);
 
     const second = tool(
@@ -150,9 +158,16 @@ describe('CF-16/SP-15 processor slots', () => {
       context,
     );
     expect(queueResult.code).toBe('OK');
+    const queueData = queueResult.data as {
+      remainingToday: number;
+      bookedByPickupDay: { day: number; head: number }[];
+    };
+    expect(queueData.remainingToday).toBe(600);
     expect(
-      (queueResult.data as { remainingToday: number }).remainingToday,
-    ).toBe(0);
+      queueData.bookedByPickupDay.some(
+        (entry) => entry.day === pickupDay && entry.head === 600,
+      ),
+    ).toBe(true);
   });
 });
 

@@ -211,8 +211,21 @@ describe('unreported-movement fine settlement', () => {
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables]]
 describe('depopulation indemnity and evasion', () => {
   function reportedState(): FarmState {
+    const base = startState();
+    const seeded: FarmState = {
+      ...base,
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        disease: {
+          pathogen: 'foot_and_mouth',
+          severity: 0.3,
+          daysRemaining: 14,
+          quarantined: true,
+        },
+      })),
+    };
     const reported = manageLivestock(
-      startState(),
+      seeded,
       { action: 'report_disease', herdId: 'H-001', pathogen: 'foot_and_mouth' },
       { catalog },
     );

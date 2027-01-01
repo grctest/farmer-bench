@@ -87,3 +87,48 @@ Each probe writes its captured stdout to the sibling `.out` file.
   plus the pure-kernel probes 5/6.
 - Full-day timings were not re-run across seeds; only seed 1 was probed, matching the prompt.
 
+
+## Post-implementation verification (2026-12-31)
+
+The findings above were the pre-fix audit. All 13 are now implemented; this section records the
+narrow post-fix checks run against the current tree.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/partial-coverage-settlement.test.ts` | **11 pass / 0 fail**, 44 expect() calls (5.3 s) |
+| `bun test tests/unit/engine/spatial-nutrients-spray-health.test.ts tests/unit/engine/p1-spatial-realism.test.ts` | **34 pass / 0 fail**, 17,882 expect() calls (6.6 s) |
+| `bunx biome check src/farmbench/engine/crop-zone-commit.ts src/farmbench/tools/registry/manure.ts src/farmbench/engine/spatial-nutrients-spray-health.ts src/farmbench/tools/registry/observability.ts` | **0 errors**, 14 lint warnings (unused imports / shadow; no format errors) |
+| `bunx biome check src/farmbench/engine/spatial/grid-tick.ts` | **0 errors**, 0 warnings |
+| `bunx biome check tests/unit/engine/partial-coverage-settlement.test.ts` | **0 errors**, 0 warnings |
+| `bun prompt_results/.../probes/probe-01..06.seed1.ts` | all **exit 0**; `.out` files refreshed |
+| `lat check` | 302 repo-wide errors (pre-existing, outside this report); `lat check md -- lat.md` filtered for `spatial-internals` returned no errors |
+
+### Refreshed probe signals
+
+- **Probe 1 (orientation):** `includeZonesFlagAccepted: "OK"`, `camelFieldIdAccepted: "OK"`,
+  `includeZonesFalseOmitsZones: true`; zone rows expose `burn`, `sprayDamage`, `applicationLog`;
+  `get_work_orders` row keys include `coverageRuns` / `workedFraction`.
+- **Probe 2 (coverage truth):** live zone-scoped `fertilise_field` books `WO-002` (`cellM: 1`),
+  completes with `committedZones: ["Z-01"]`, settles `zoneN` `Z-01: 260.2 / Z-02: 95`, and
+  `get_work_orders` publishes `workedFraction: 1`, `coverageRuns: 1`, `mapState: "full"`.
+  (The probe now uses `seed_units: 800000` and auto-bound operator because the current supplier
+  partial-fill cap is 844,200 seeds and `fertilise_field`'s schema no longer accepts a bare
+  `operator` arm; these are probe-fixture changes, not engine behavior changes.)
+- **Probe 4 (manure/buffers):** `zoneScopedApplyManure` → `OK` with `z1DeltaN: 1.48`,
+  `z2DeltaN: 0`, `fieldDeltaN: 0.74`, `hasLog: true`; `unknownZoneApplyManure` → `UNKNOWN_ZONE`.
+- **Probe 5 (spray):** `kernelCap.damage: 0.7` matches `zoneSprayDamageCap: 0.7`; spillover remains
+  capped and seeded.
+- **Probe 6 (weather):** unchanged; `applySprayToZones` still prices wind when supplied, and the
+  live zone commit now supplies it (asserted in the test suite).
+
+### Comparability and limitations
+
+- No golden/reference artifact was regenerated. `docs/reference/scripted-year-baseline.json` is
+  unchanged, so year-scale baseline numbers remain comparable to the pre-fix tree.
+- Probe 2's fixture changed as noted above; its settlement numbers are not directly comparable to
+  the pre-fix `.out` (different seed quantity), but the asserted invariants (only Z-01 changes,
+  mask exposure, log) are unchanged in meaning.
+- No full 365-day dispatcher year was run in this environment; short `--seed 1` dispatcher probes
+  plus the targeted unit suites remain the evidence base.

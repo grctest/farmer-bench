@@ -238,3 +238,27 @@ CARE_TASKS", but `CARE_TASKS` has 16 entries (`care.ts:18-33`).
 - `applyWoolClip` is double-mint safe (annual gate + lot-id guard).
 - `settleDueProcessing` posts once-keyed payment and missed-pickup write-off.
 - No duplicate tool registrations among the audited welfare tools.
+
+## Implementation status (2026-12-31)
+
+All eleven findings are implemented and verified against the current tree.
+
+| ID | Severity | Status | Files / symbols | Evidence | Behaviour change |
+|---|---|---|---|---|---|
+| WPF-01 | High | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` (`cull_livestock` payout) | Current handler applies `welfarePremiumMultiplier` and `procedureAdjustedSaleCents(procedureSaleMultiplier(...))`; `tests/unit/agent-readiness-v6-welfare-premium-farmer.test.ts` WPF-01 cases | Cull payout now cites the same welfare + procedure factors as `manage_livestock sell`. |
+| WPF-02 | High | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts` (`LIVE_SALE_TRANSPORT_HOURS_MAX`, `LIVE_SALE_TRANSPORT_HOURS_DEFAULT`, `clampLiveSaleTransportHours`); `src/farmbench/tools/livestock/registry-livestock.ts` (sell); `src/farmbench/tools/livestock/registry-livestock-depth.ts` (auction) | New test file WPF-02 cases (clamp 40→12 with `ignoredArgs`, poor×12 violation) | Caller `transportHours`/`hours` above 12 h is clamped to the published ceiling and echoed in `ignoredArgs` at live sale and auction. |
+| WPF-03 | Medium | Implemented and verified | `src/farmbench/engine/livestock-sale-gate.ts` (JSDoc); live-head outlets in `registry-livestock.ts`, `registry-livestock-depth.ts`, `animal-care.ts`, `markets.ts`, `engine/livestock-processing.ts` (`auctionLotPricing`) | WPF-03 auction test; existing RP-05 suite passes | `procedureSaleMultiplier` applies at every live-head outlet (sell, auction, cull, processor delivery, send_to_processing, process_livestock); JSDoc narrowed from "every outlet" to live-head outlets. |
+| WPF-04 | Medium | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts` (`WELFARE_PREMIUM_FLOOR` 65→60, `WELFARE_MAX_PREMIUM` 0.08→0.12); `lat.md/livestock-systems.md`; `tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts` | New WPF-04 test cases; updated v2 test passes | Premium begins at 60 and reaches ×1.12 at 100 (×1.115 at the reachable 98); below-standard discount unchanged. |
+| WPF-05 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-depth.ts` (herd welfare-floor and transport-welfare `DELIVERY_REJECTED` / `DELIVERY_TRANSPORT_WELFARE_REJECTED`) | New WPF-05 test case | Welfare-floor rejections carry `enablingTool: 'get_welfare_report'`. |
+| WPF-06 | Low | Implemented and verified | `src/farmbench/engine/livestock-welfare.ts` (`herdWelfare` bedding component); `lat.md/livestock-systems.md` | New WPF-06 test cases (dairy stale vs ledger-less beef) | Stale bedding scores 0 for every species with a care ledger; a herd with no care ledger is not punished. |
+| WPF-07 | Low | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` (`sheepShearGate` before charge; `clip.code` check) | Existing `tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` F12-04 passes; WPF-07 case | Second same-year shear returns `ALREADY_SHEARED` without re-stamping `lastShearDay`. |
+| WPF-08 | Low | Implemented and verified | `src/farmbench/engine/routine-husbandry.ts` (`applyRoutineProcedure`) | New WPF-08 test case; `tests/unit/husbandry-pen-cleaning.test.ts` passes | `pen_cleaning` grants one +1.0 health credit (procedure delta) instead of +1.5; `hoof_trim` no longer double-credits the care-task delta. |
+| WPF-09 | Low | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts` (`manage_livestock` description emits `Registered actions: ${ALL_MANAGE_LIVESTOCK_ACTIONS.join(', ')}`) | New WPF-09 test case | Every routable `manage_livestock` action is discoverable from the schema description. |
+| WPF-10 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`processor_delivery` `ignoredArgs`) | New WPF-10 test cases | Caller `transportHours`/`hours` are echoed in `ignoredArgs`; 4 h processor journey is still used. |
+| WPF-11 | Low | Implemented | `lat.md/community-welfare.md` (`CARE_TASKS` count 18→19) | `lat check` shows no error on edited lines | Documentation count matches the 19-entry `CARE_TASKS` table. |
+
+Intentional behaviour changes: WPF-04 premium band widened
+(`WELFARE_PREMIUM_FLOOR` 60, `WELFARE_MAX_PREMIUM` 0.12) and WPF-02 clamps a
+caller-declared live-sale/auction journey at 12 hours. Stale expired
+expectations in `tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts`
+were updated to the corrected contract.

@@ -1,0 +1,44 @@
+{
+  "seed": "1",
+  "f01_staleStatus": {
+    "code": "OK",
+    "observedPressure": null,
+    "staleObservation": true,
+    "recommendationsPresent": false,
+    "staleRecommendations": {
+      "reason": "stale-sighting",
+      "enablingTool": "scout_wildlife"
+    },
+    "fieldDamageFactor": null
+  },
+  "f02_enforcementRequiresSighting": {
+    "unscoutedCode": "SCOUT_REQUIRED",
+    "staleCode": "SCOUT_REQUIRED"
+  },
+  "f07_advisoryInstallDoesNotActivate": {
+    "beforeActivationNotice": true,
+    "advisoryCode": "OK",
+    "economicPayback": null,
+    "sightingRequired": true,
+    "damageModelActiveAfter": false,
+    "engineFactorAfter": 1
+  },
+  "f04_scoutingHistoryWildlife": {
+    "hasWildlifeEntry": true,
+    "observationsCount": 1
+  },
+  "f05_scoutOwnerHours": {
+    "code": "OK",
+    "ownerHours": 0.75,
+    "workedDelta": 0.75,
+    "ignoredArgs": [
+      "noiseMultiplier"
+    ]
+  },
+  "f06_subThresholdProportionalDamage": {
+    "deerDay300": 0.13,
+    "deerThreshold": 0.13157894736842105,
+    "belowThreshold": true,
+    "engineFactor": 0.994
+  }
+}

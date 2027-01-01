@@ -7,22 +7,29 @@ engine and dispatcher probes.
 
 ## Verdict
 
-**Pass with findings (provisional)** — the bounded paused TTL, the bounded
-nightly overdue bump and the `autoResumeDecision` re-validation state machine
-are live, state-derived and observable in seeded runs. The paused TTL cancels
-on the exact 21-day night boundary and not before; the overdue bump stops at 7;
-the overdue cancel horizon fires; and `get_work_order_resume` /
-`resume_work_order` / `pause_work_order` / `set_resume_conditions` round-trip
-through the public dispatcher. Five live seams still break the guarantee:
-repair-completion auto-resume bypasses `autoResumeDecision`; field-work orders
-are created undated so the overdue path is unreachable for the main tool
-surface; the bootstrapped Night resume plan tool contradicts the Night pass for
-operator pauses; `pause_work_order` ignores the reason-to-kind mapping; and the
-Night auto-resume pass ignores the cached work-window gate. See
-[findings-and-fixes.md](findings-and-fixes.md).
+**Pass — all bounded-TTL and overdue-bump guarantees are enforced end to end
+after implementation.** The bounded paused TTL, the bounded nightly overdue
+bump and the `autoResumeDecision` re-validation state machine are live,
+state-derived and observable in seeded runs. The paused TTL cancels on the
+exact 21-day night boundary and not before; the overdue bump stops at 7; the
+overdue cancel horizon fires at the documented 21-day boundary; and
+`get_work_order_resume` / `resume_work_order` / `pause_work_order` /
+`set_resume_conditions` round-trip through the public dispatcher.
 
-- Technical support: 12 findings; 2 high, 6 medium, 4 low.
-- Runtime evidence: 6 seed-1 probes (2 public dispatcher, 4 seeded engine tick).
+The five live seams originally flagged are closed: repair completion
+re-validates through `autoResumeDecision` and settles cancels; field-work orders
+carry a due day so the overdue path is reachable; the Night resume plan tool
+and the Night pass share one context (operator pauses report `hold`); the pause
+tool maps the reason to the published pause kind; and the Night pass includes
+the cached work-window gate. The remaining findings (F5–F11) are implemented
+and verified. Only F12 (refreshing the sealed 365-day reference artifact with a
+new pause/overdue scenario) is **Blocked** because reference regeneration is
+explicitly out of scope for this environment; the same contract is enforced by
+targeted seed-1 tests and probes. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+- Technical support: 12 findings; 11 implemented and verified, 1 blocked (F12).
+- Runtime evidence: seed-1 probes under `probes/` plus the focused unit tests.
 - Year-scale evidence: see [08-evidence-settlement.md](08-evidence-settlement.md).
 
 ## Evidence classes

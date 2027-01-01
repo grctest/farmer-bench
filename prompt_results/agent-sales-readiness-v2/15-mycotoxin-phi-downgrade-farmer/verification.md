@@ -82,3 +82,50 @@ Probe scripts lived in `/tmp/probe15/` (outside the repo); each used the real en
 - **365-day full dispatcher season not run.** `advance_one_day` costs ~15.3 s at seed 1 (measured twice: 15,349 ms and 17,348 ms), so 1,460 ticks ≈ 90–95 min. Replaced with the dispatcher state harnesses above, one live tick for the wet clock, the real Night finance pass, and `runDetectionSweep` for year-length detection economics.
 - The PHI/stand state in P1/P5 was constructed through the same engine helpers the real tick uses (`applyCropWorkOrderCompletion`, `createCropStand`) because growing a crop to day 250 through the dispatcher would itself require ~250 `advance_one_day` calls at 15 s each.
 - No changes were made to `src/`, `tests/`, catalogs, config or `lat.md/`.
+
+## Implementation verification — 2026-12-30
+
+Re-run against the fixed tree. Every command below was executed from `/workspace/farmer-bench`.
+
+### Targeted unit tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` | **7 pass / 0 fail** — new regressions F-01, F-02, F-03, F-04, F-05, F-06, F-07 |
+| `bun test tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts` | **30 pass / 0 fail** — F-01 updated withdrawal-lab tests + all FSL suites |
+| `bun test tests/unit/engine/crop-zones.test.ts` | **14 pass / 0 fail** — F-05 zone PHI downgrade test updated |
+| `bun test tests/unit/engine/sales-grade-haircut-readiness.test.ts tests/unit/engine/moisture-shrink-drying-settlement.test.ts tests/unit/w3-read-tools.test.ts tests/unit/engine/drought-heat-bloom-fixes.test.ts tests/unit/engine/p0-observation-exposure.test.ts` | **51 pass / 1 fail** — the single failure (`cull candidacy exposes class, months late and read quote`) is a pre-existing observation-fixture mismatch unrelated to this report's changes |
+| `bun test tests/unit/runner/zone-tools.test.ts` | pre-existing failures (`plant_field` `VALIDATION_ERROR`, `strip intercropping requires 2..6 strips`, clock invariant) make this suite red independently of this work; the updated PHI expectation (`Z-01` ok:true) is retained |
+
+### Lint / format
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/engine/water-rights.ts src/farmbench/tools/registry/w3-read-tools.ts src/farmbench/engine/scoring.ts src/farmbench/tools/registry/food-safety-residue-lab.ts src/farmbench/engine/crop-zones.ts src/farmbench/engine/zone-fanout.ts src/farmbench/engine/crop-zone-commit.ts src/farmbench/engine/food-safety.ts tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts` | no errors introduced in the touched files (only pre-existing `noShadow`/`noUnusedImports` warnings) |
+| `lat check` | no error for `lat.md/compliance-trade.md`; repository-wide pre-existing lat warnings remain (243 errors, unchanged by this work) |
+
+### New regression tests (in `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts`)
+
+- **F-01** `a treated herd screen can fail, then the sale rejects and fines once` — `run_residue_test` on a traceable milk lot from a treated herd returns `withdrawalActive: true`, `passed: false`, `finePosted: true`; after the withdrawal lapses `sell_product` returns `RESIDUE_REJECTED` with `buyerStanding: 60` and `finePosted: false` (once-only).
+- **F-02** `a fresh sample lot appears in saleableLots ahead of opening consumables` — `sales.saleableLots[0].lotId === 'L-HARVEST-PHI'`, `phiViolated: true`, `saleableLotsDropped >= 1`, `inventoryLookupTool === 'get_inventory'`.
+- **F-03** `grain spot sales relax per-lot lineage while residue-tested milk does not` — a bare corn lot sells through `sell_spot` while an untraceable milk lot returns `TRACEABILITY_INCOMPLETE`.
+- **F-04** `a sample lot is marked down 15% while a US No. 1 lot stays at par` — `computeNav(...).inventory` differs by exactly 69,000 c (15% of 460,000).
+- **F-05** `a zoned harvest inside PHI yields a sample lot with phiViolated` — `harvestZone` (previously threw `ZONE_PHI_BLOCKED`) now returns grade `sample` + `harvestReport.phiViolated: true`; a non-PHI zone stays undowngraded.
+- **F-06** `a wet-held US No. 1 lot is reported as sample in the advisory` — `droughtOutletLotBlock(...).grade === 'sample'`.
+- **F-07** `a PHI-downgraded grain lot is listed with grade and phiViolated` — `get_food_safety_status(...).grainLots` includes the lot with `grade: 'sample'` and `phiViolated: true`.
+
+### Source anchors updated
+
+| Finding | Files/symbols changed |
+|---|---|
+| F-01 | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`residueLabGate`, `run_residue_test`) |
+| F-02 | no source change (fix already in tree); new regression test only |
+| F-03 | `lat.md/compliance-trade.md` ("Food safety"), `src/farmbench/engine/food-safety.ts` (`lotConsumptionBlock` sync comment) |
+| F-04 | `src/farmbench/engine/scoring.ts` (`refusedLotNavHaircutCents`) |
+| F-05 | `src/farmbench/engine/crop-zones.ts` (`harvestZone`), `src/farmbench/engine/zone-fanout.ts` (`planHarvestFanout`), `src/farmbench/engine/crop-zone-commit.ts` (harvest commit) |
+| F-06 | `src/farmbench/engine/water-rights.ts` (`droughtOutletLotBlock`) |
+| F-07 | `src/farmbench/tools/registry/w3-read-tools.ts` (`get_food_safety_status`) |
+
+### Type check
+
+- `bun run types` (repo-wide `tsc --noEmit`) was attempted twice and could not complete in this environment: the first run aborted after ~20 min with `FATAL ERROR: Ineffective mark-compacts near heap limit ... JavaScript heap out of memory` (SIGABRT, exit 134); a scoped `tsc -p` covering only the touched modules with `--max-old-space-size=8192` timed out at 600 s (exit 124) with no diagnostics. This is an environment/CPU-budget blocker, not a reported type error. The changed modules were loaded and exercised at runtime by the passing bun tests above.

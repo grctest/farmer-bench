@@ -64,3 +64,7 @@ N/P/K and burn locally instead of a whole-field mean?
 is honest and never averaged field-wide, but the `workedFraction` guard is dead in live runs and the
 burn result is not observable.
 
+**Post-implementation (2026-12-31): fixed.** The mask-derived `workedFraction` is now passed through
+`applyZoneDECommit`, and the burn/strike truth is observable via `get_field_status` zone rows
+(`qDay`, `burn`, `sprayDamage`, `applicationLog`) and `get_zone_detail` — test + probe 1.
+

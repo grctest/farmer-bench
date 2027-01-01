@@ -54,3 +54,10 @@ is simply not part of that path. `cachedFieldRollup` is dead code.
   the cached field rollup is part of this chain.
 - Surface `qDayByZone` in `get_field_status` so the agent can read quality
   where it inspects a field, not only through `get_grid_status`.
+
+## Implementation status (2027-01-01)
+
+**Fixed (observability).** `cachedFieldRollup` and `cachedZoneQDayMean` are
+live readers and `get_field_status` / zone readers publish `qDay`; the engine
+`qDayRollup` path stays cache-independent by design (F1, F2, F5). Evidence:
+probe 2, probe 3, `rollup-cache-coherence.test.ts`.

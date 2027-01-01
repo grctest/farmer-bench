@@ -103,3 +103,21 @@ The happy-path settlement must be considered unsafe for benchmarking until F-01 
 - **Late and duplicate notices pay nothing.** The probe confirmed `INSURANCE_CLAIM_LATE` settled at zero and a second report returned `ALREADY_FILED`.
 
 
+
+## Implementation status (2026-12-31)
+
+All seven findings are implemented and verified against the live dispatcher/engine.
+
+| Finding | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/engine/insurance-engine.ts`: `insuredUnitYield(state, policy, yearIndex)`, `indemnityCentsFromPolicy(state, policy, yearIndex)`, `deniedIndemnityForPolicy`; `src/farmbench/engine/finance/insurance-night.ts`: `insuranceSettlementNight` and `adjudicateReportedCropClaimsNight` pass the completed `clock.yearIndex` | `tests/unit/engine/sales-readiness-revenue-protection.test.ts` — two tests settle through `runTick` + `createFinanceSystem` at a real day-365 Night rollover: 40 bu/ac pays 2,356,000c (shortfall), 200 bu/ac pays 0 |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/insurance-engine.ts`: new exported `plantedAcresForCrop`; `src/farmbench/engine/finance/insurance-night.ts` uses it for the fraud/planted audit | `tests/unit/engine/sales-readiness-revenue-protection.test.ts` — completed `plant_crop` work order after `cropStand` cleared pays the total-loss guarantee with no `INSURANCE_FRAUD` notice |
+| F-03 | High | Implemented and verified | `src/farmbench/tools/registry/observe.ts`: `aphSource`/`aphHistoryYears` derive exclusively from persisted `policy.aphHistoryYears`; `tests/unit/engine/enh-slice-08b.test.ts`: stale short-history test replaced with backfill expectations plus a 1-year case | `bun test tests/unit/engine/enh-slice-08b.test.ts -t "short history"` (1 pass); F-03 provenance test in `sales-readiness-revenue-protection.test.ts` reports `rma_profile` when no persisted history exists |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/insurance-engine.ts`: field-scoped `insuredUnitYield` and `plantedAcresForCrop`; `HarvestLogEntry.fieldId` added in `src/farmbench/engine/state/sensing-state.ts` and written by `crop-completion.ts`, `crop-completion-harvest.ts`, `crop-zone-commit.ts`; settlement fraud check scoped to `policy.fields` | `tests/unit/engine/sales-readiness-revenue-protection.test.ts` two-field settlement test; existing `contractors-insurance-adjuster-impl.test.ts` H-3 test passes |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/insurance.ts`: `ignoredArgs` now includes `premiumCents`, `salesClosingDay`, `acreageReportDay`, `premiumDueDay`; `src/farmbench/tools/input-schema-fallbacks.ts`: removed `enroll_insurance` from `PRICE_ARGS_USED_BY_TOOL` | Exact-set boundary assertion in `sales-readiness-revenue-protection.test.ts` |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts`: `coverageBasis` adds `noticeOfLossDays`, `adjusterHoldDays`, and per-quote `finalPlantingDay`/`finalPlantingRunDay`; `src/farmbench/engine/insurance-engine.ts` aliases `CROP_CLAIM_NOTICE_DAYS`/`CROP_ADJUSTER_HOLD_DAYS` to `RMA_DEADLINES` | `sales-readiness-revenue-protection.test.ts` coverage-basis assertion (3 days, 7 days, corn day 151) |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts`: `coverageLadder` is the sorted union of coverage keys across every `RMA_CROP_PROFILES` entry | Same coverage-basis test compares against the union of all profiles |
+
+**Intentional behavior changes:** year-end settlement now measures the completed crop year (not the rolled-over year); terminated failed stands still count as planted ground; partial-field policies measure only their insured unit; status `aphSource` reflects only the persisted APH basis; and enrollment now echoes all discarded premium/deadline terms.
+
+**Note:** `enh-slice-08b.test.ts` has unrelated pre-existing failures caused by `insuredAcres: 100` against the current 40-acre seed field; those tests are outside this report's scope.

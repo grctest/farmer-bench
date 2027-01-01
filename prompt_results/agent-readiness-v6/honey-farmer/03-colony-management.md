@@ -1,5 +1,7 @@
 # 3. Colony management
 
+> **Remediation status (2026-12-31): fully functional.** The exported schema admits `quantityKg` and `quantityL` (HNY-08), and `forage` geography is state-derived (HNY-14). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: fully functional (source-derived)** — every management action mutates/persists state,
 charges an engine-owned cost, blocks on missing inventory/labour/cash with a named enabling tool, and
 reaches the live `createApiarySystem` tick. The provider schema omits `quantityKg`/`quantityL` (HNY-08).

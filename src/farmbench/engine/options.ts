@@ -5,7 +5,8 @@ import {
   DAYS_PER_CROP_YEAR,
   runDayFromCalendarDate,
 } from '../core/calendar.ts';
-import type { OptionsPositionState } from './state/types.ts';
+import { marketCrop } from './markets.ts';
+import type { FarmState, OptionsPositionState } from './state/types.ts';
 
 declare module './state/advanced-systems-state.ts' {
   interface OptionsPositionState {
@@ -17,6 +18,12 @@ declare module './state/advanced-systems-state.ts' {
     readonly markYearIndex?: number;
     /** Crop-year day of the persisted mark. */
     readonly markDay?: number;
+    /**
+     * Per-unit time value paid at open (premium minus intrinsic). The nightly
+     * mark decays this same base by sqrt(remaining / listedTerm), so the entry
+     * mark equals the entry premium and the quote and mark share one model.
+     */
+    readonly entryTimeValueCentsPerUnit?: number;
   }
 }
 
@@ -58,6 +65,9 @@ export function optionCatalogPremiumCentsPerUnit(
   );
 }
 
+/** Synthetic full term used when a quote caller supplies no listed term. */
+export const DEFAULT_OPTION_QUOTE_TERM_DAYS = 364;
+
 /**
  * Engine option quote: intrinsic value at the live underlying close plus the
  * remaining sqrt-of-time value, floored by the published catalog percentage.
@@ -69,6 +79,12 @@ export function quoteOptionPremiumCents(input: {
   readonly underlyingPriceCents: number;
   readonly daysRemaining: number;
   readonly volatilityPct?: number;
+  /**
+   * Full listed term in days. The quote's sqrt-time value is evaluated against
+   * this denominator so a position opened today carries its full time value
+   * and decays toward zero at expiry. Defaults to the published quote term.
+   */
+  readonly termDays?: number;
   /** Counterparty reputation score; lower standing widens the premium. */
   readonly standingScore?: number;
 }): number {
@@ -90,22 +106,18 @@ export function quoteOptionPremiumCents(input: {
       ? Math.max(0, input.underlyingPriceCents - input.strikeCentsPerUnit)
       : Math.max(0, input.strikeCentsPerUnit - input.underlyingPriceCents);
   const volatility = input.volatilityPct ?? 20;
-  // Reuse the published time-value helper on a unit long position so the
-  // premium decays with the same sqrt-of-time curve as the nightly mark.
-  const timeValue = optionTimeValueCents(
-    {
-      premiumCentsPerUnit: catalogFloor,
-      quantity: 1,
-      side: 'long',
-      openedYearIndex: 0,
-      openedDay: 1,
-      expiresYearIndex: 0,
-      expiresDay: 365,
-    },
-    0,
-    Math.max(1, 365 - Math.min(365, input.daysRemaining)),
-    volatility,
+  // One sqrt-of-time model shared by the quote and the nightly mark: the
+  // catalog floor is the time-value base and the contract's listed term is
+  // the denominator. Evaluating at `termDays === daysRemaining` (the open
+  // path) puts the position at full time value on day one.
+  const termDays = Math.max(
+    1,
+    input.termDays ?? DEFAULT_OPTION_QUOTE_TERM_DAYS,
   );
+  const timeShare = Math.sqrt(
+    Math.min(1, Math.max(0, input.daysRemaining) / termDays),
+  );
+  const timeValue = Math.round(catalogFloor * (volatility / 100) * timeShare);
   const premiumCents = Math.max(
     catalogFloor,
     Math.round(intrinsic + timeValue),
@@ -143,6 +155,7 @@ export function optionPremiumCentsPerUnit(
   daysRemaining?: number,
   volatilityPct?: number,
   standingScore?: number,
+  termDays?: number,
 ): number {
   if (underlyingPriceCents === undefined || daysRemaining === undefined) {
     return Math.max(
@@ -160,6 +173,7 @@ export function optionPremiumCentsPerUnit(
     daysRemaining,
     ...(volatilityPct === undefined ? {} : { volatilityPct }),
     ...(standingScore === undefined ? {} : { standingScore }),
+    ...(termDays === undefined ? {} : { termDays }),
   });
 }
 
@@ -268,7 +282,21 @@ export function openOptionPosition(
     daysRemaining,
     input.volatilityPct,
     input.standingScore,
+    daysRemaining,
   );
+  // Store the entry time value (paid premium minus intrinsic) so the mark
+  // decays the same base the quote charged. Without an engine close the
+  // position keeps the legacy catalog-floor time model.
+  const entryIntrinsicPerUnit =
+    input.underlyingPriceCents === undefined
+      ? undefined
+      : input.contract.kind === 'call'
+        ? Math.max(0, input.underlyingPriceCents - input.strikeCentsPerUnit)
+        : Math.max(0, input.strikeCentsPerUnit - input.underlyingPriceCents);
+  const entryTimeValueCentsPerUnit =
+    entryIntrinsicPerUnit === undefined
+      ? undefined
+      : Math.max(0, premiumCentsPerUnit - Math.round(entryIntrinsicPerUnit));
   const marginCents = optionMarginCents({
     contract: input.contract,
     side: input.side,
@@ -290,6 +318,9 @@ export function openOptionPosition(
     expiresYearIndex,
     expiresDay,
     status: 'open',
+    ...(entryTimeValueCentsPerUnit === undefined
+      ? {}
+      : { entryTimeValueCentsPerUnit }),
     ...(marginCents > 0 ? { marginCents } : {}),
   };
 }
@@ -314,11 +345,17 @@ export function optionIntrinsicValueCents(
   return Math.round(spread * exposure);
 }
 
-/** Simple remaining-time value used for mark-to-market, never negative. */
+/**
+ * Remaining-time value used for mark-to-market, never negative. A position
+ * opened from an engine close carries its entry time value per unit and decays
+ * that base by sqrt(remaining / listedTerm); a legacy position without the
+ * stored base keeps the catalog premium times the volatility share.
+ */
 export function optionTimeValueCents(
   position: Pick<
     OptionsPositionState,
     | 'premiumCentsPerUnit'
+    | 'entryTimeValueCentsPerUnit'
     | 'quantity'
     | 'side'
     | 'expiresYearIndex'
@@ -341,13 +378,10 @@ export function optionTimeValueCents(
   );
   const timeShare = Math.sqrt(remaining / totalDays);
   const sign = position.side === 'long' ? 1 : -1;
-  return Math.round(
-    position.premiumCentsPerUnit *
-      position.quantity *
-      timeShare *
-      (volatilityPct / 100) *
-      sign,
-  );
+  const baseCentsPerUnit =
+    position.entryTimeValueCentsPerUnit ??
+    position.premiumCentsPerUnit * (volatilityPct / 100);
+  return Math.round(baseCentsPerUnit * position.quantity * timeShare * sign);
 }
 
 /** Mark value of a position, signed for long or short exposure. */
@@ -369,6 +403,11 @@ export function optionMarkValueCents(
  * real margin call through `optionMarginCallCents`.
  */
 export const OPTION_MAINTENANCE_MARGIN_RATE = 0.2;
+
+/** Nights granted to cure an option margin call before forced liquidation. */
+export const OPTION_MARGIN_CURE_DAYS = 3;
+/** Registered tool that deposits cash margin to cure a call. */
+export const OPTION_MARGIN_ENABLING_TOOL = 'deposit_futures_margin';
 
 /** Maintenance percentage passed to the option margin-call helper. */
 export function optionMaintenanceMarginPct(): number {
@@ -537,6 +576,45 @@ export function optionSettlementCashFlowCents(
   };
 }
 
+/**
+ * Maintenance margin required for a short option position. The exposure basis
+ * is the strike plus the option's intrinsic value, which is direction-correct
+ * for both kinds: a short call's requirement grows as the underlying rises
+ * above the strike, and a short put's grows as the underlying falls below it.
+ */
+export function optionMaintenanceRequiredCents(input: {
+  readonly position: Pick<
+    OptionsPositionState,
+    'kind' | 'side' | 'quantity' | 'strikeCentsPerUnit'
+  >;
+  readonly underlyingPriceCents: number;
+  readonly maintenancePct: number;
+}): number {
+  const { position } = input;
+  if (position.side !== 'short') return 0;
+  if (
+    !Number.isFinite(input.underlyingPriceCents) ||
+    input.underlyingPriceCents < 0
+  ) {
+    throw new RangeError('underlying price must be finite and non-negative');
+  }
+  if (
+    !Number.isFinite(input.maintenancePct) ||
+    input.maintenancePct < 0 ||
+    input.maintenancePct > 100
+  ) {
+    throw new RangeError('maintenance percentage must be in [0, 100]');
+  }
+  const intrinsicPerUnit =
+    position.kind === 'call'
+      ? Math.max(0, input.underlyingPriceCents - position.strikeCentsPerUnit)
+      : Math.max(0, position.strikeCentsPerUnit - input.underlyingPriceCents);
+  const basisCentsPerUnit = position.strikeCentsPerUnit + intrinsicPerUnit;
+  return Math.round(
+    (basisCentsPerUnit * position.quantity * input.maintenancePct) / 100,
+  );
+}
+
 /** Recomputes the maintenance-margin shortfall on a short option position. */
 export function optionMarginCallCents(input: {
   readonly position: OptionsPositionState;
@@ -545,18 +623,97 @@ export function optionMarginCallCents(input: {
 }): number {
   const { position } = input;
   if (position.side !== 'short' || position.status !== 'open') return 0;
-  if (
-    !Number.isFinite(input.maintenancePct) ||
-    input.maintenancePct < 0 ||
-    input.maintenancePct > 100
-  ) {
-    throw new RangeError('maintenance percentage must be in [0, 100]');
-  }
-  const required = Math.round(
-    (input.underlyingPriceCents * position.quantity * input.maintenancePct) /
-      100,
-  );
+  const required = optionMaintenanceRequiredCents(input);
   return Math.max(0, required - (position.marginCents ?? 0));
+}
+
+/** Persisted physical grain and open-contract exposure for one crop. */
+export interface OptionHedgeExposure {
+  readonly cropId: string;
+  readonly inventoryQuantity: number;
+  readonly openContractQuantity: number;
+  readonly eligibleQuantity: number;
+}
+
+/**
+ * Derives the hedgeable bushel exposure for a crop from persisted state only:
+ * unpriced grain inventory plus open forward-contract quantity. Caller values
+ * never enter, so an option cannot claim coverage the farm does not own.
+ */
+export function optionHedgeExposure(
+  state: FarmState,
+  cropId: string,
+): OptionHedgeExposure {
+  const crop = marketCrop(cropId);
+  let inventoryQuantity = 0;
+  for (const lot of state.inventory ?? []) {
+    if (marketCrop(lot.productId) !== crop) continue;
+    if (lot.unit !== 'bu') continue;
+    inventoryQuantity += Math.max(0, lot.quantity);
+  }
+  let openContractQuantity = 0;
+  for (const contract of state.market?.contracts ?? []) {
+    if (contract.status !== 'open') continue;
+    if (marketCrop(contract.cropId) !== crop) continue;
+    if (contract.unit !== 'bu') continue;
+    openContractQuantity += Math.max(
+      0,
+      contract.quantity - contract.deliveredQuantity,
+    );
+  }
+  return {
+    cropId,
+    inventoryQuantity,
+    openContractQuantity,
+    eligibleQuantity: inventoryQuantity + openContractQuantity,
+  };
+}
+
+/** Hedge coverage decision for one proposed option position. */
+export interface OptionHedgeCoverage extends OptionHedgeExposure {
+  /** Open long calls of the same underlying that can cover a short call. */
+  readonly longCallCoverageQuantity: number;
+  readonly hedgeSide: boolean;
+  readonly requiredQuantity: number;
+  readonly covered: boolean;
+}
+
+/**
+ * Hedge-side options (short call / long put) are limited to persisted physical
+ * exposure plus open long-call coverage. Bullish positions are unrestricted.
+ */
+export function optionHedgeCoverage(
+  state: FarmState,
+  contract: OptionContractDefinition,
+  side: 'long' | 'short',
+  quantity: number,
+): OptionHedgeCoverage {
+  const exposure = optionHedgeExposure(state, contract.underlying_crop_id);
+  const crop = marketCrop(contract.underlying_crop_id);
+  const longCallCoverageQuantity =
+    contract.kind === 'call' && side === 'short'
+      ? (state.options?.positions ?? [])
+          .filter(
+            (position) =>
+              position.status === 'open' &&
+              position.side === 'long' &&
+              position.kind === 'call' &&
+              marketCrop(position.underlyingCropId) === crop,
+          )
+          .reduce((total, position) => total + position.quantity, 0)
+      : 0;
+  const hedgeSide =
+    (contract.kind === 'call' && side === 'short') ||
+    (contract.kind === 'put' && side === 'long');
+  const eligibleQuantity = exposure.eligibleQuantity + longCallCoverageQuantity;
+  return {
+    ...exposure,
+    longCallCoverageQuantity,
+    eligibleQuantity,
+    hedgeSide,
+    requiredQuantity: hedgeSide ? quantity : 0,
+    covered: !hedgeSide || quantity <= eligibleQuantity + 1e-8,
+  };
 }
 
 /** Cash payoff of a minimum-price or deferred structured-marketing contract. */

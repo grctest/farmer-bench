@@ -42,7 +42,7 @@ export const EVENT_MAGNITUDES: Readonly<
   fire: { low: 0.55, high: 1.25 },
   theft: { low: 0.25, high: 0.75 },
   winter_storm: { low: 0.45, high: 1.15 },
-  neighbour_drift_complaint: { low: 0.25, high: 0.75 },
+  neighbour_drift_complaint: { low: 0.75, high: 1.5 },
   neighbour_odour_complaint: { low: 0.25, high: 0.75 },
   neighbour_runoff_complaint: { low: 0.35, high: 0.85 },
   neighbour_noise_complaint: { low: 0.2, high: 0.65 },
@@ -124,6 +124,9 @@ export function stockOutImpact(input: {
   return { priceMultiplier, availabilityPct };
 }
 
+/** Highest compound multiplier overlapping active hazards can apply. */
+export const EVENT_LOSS_COMPOUND_CEILING = 2;
+
 /** Asset/financial loss factor for a quoted exposure in cents. */
 export function eventLossCents(input: {
   readonly eventId: string;
@@ -141,7 +144,7 @@ export function eventLossCents(input: {
     input.compoundFactor === undefined
       ? 1
       : Number.isFinite(input.compoundFactor) && input.compoundFactor >= 1
-        ? Math.min(2, input.compoundFactor)
+        ? Math.min(EVENT_LOSS_COMPOUND_CEILING, input.compoundFactor)
         : 1;
   return Math.round(
     input.exposureCents *

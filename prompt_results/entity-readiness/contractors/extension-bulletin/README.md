@@ -10,33 +10,54 @@ or live model provider was run; no fixed-seed dispatcher probe was executed.
 
 ## Verdict
 
-**Partially functional** — source-verified only. The `extension_bulletin` loop
-is registered, reachable, executed, persisted and observed, but two High
-defects break a 365-day operational loop and the advertised error model:
+**Fixed and enforced** (re-verified 2026-12-31). Every finding from the
+2026-12-29 audit is now implemented in source and covered by
+`tests/unit/entity-readiness/contractors-extension-bulletin.test.ts`
+(21 passing tests):
 
-- `EB-04` — the advice owner-hour counter never resets, so any season of reads
-  permanently blocks itself at 16 accumulated hours (64 `extension_bulletin`
-  reads).
-- `EB-05` — published accuracy does not bound the realized direction; the noise
-  is multiplicative and bias-dominated, so a 0.78-accuracy source never flips
-  the sign of its read.
-- plus `EB-06` (lag delivered one day late on the live tick), `EB-07` (3-day lag
-  never applied to extension weather/equipment topics), `EB-01` (flat 100 bps
-  price-signal cap), `EB-02` (no cumulative owner-hour accounting surface),
-  `EB-03` (economic viability unverifiable from source) and Low items.
+- `EB-04` — the advice owner-hour counter resets on the Night rollover, so a
+  365-day season no longer blocks itself at 16 cumulative hours.
+- `EB-05` — the published accuracy is the realized directional hit rate: a
+  seeded sign flips the reported value with probability `1 - accuracy`.
+- `EB-06` — the Night close that rolls into the due day delivers the signal,
+  so a lag-3 read bought on day D is usable on day D+3.
+- `EB-07` — weather and equipment reads stage the same delayed signal as
+  market reads.
+- `EB-01` — the price-signal cap is per source (100 bps floor, 300 bps ceiling,
+  168 bps for the bulletin) and `sell_spot` echoes the applied cap, value and
+  error band.
+- `EB-02` — `get_advice` and the `info` observation slice publish the owner
+  hours spent today and the remaining daily budget.
+- `EB-03` — each retained price read reconciles against the latest realized
+  market close with a signed error and an outcome count.
+- Low items `EB-08`..`EB-12` — opening observation profiles, pre-delivery
+  `signalRef` disclosure, typed source/topic schema keys, day-keyed noise and
+  `NO_OPERATOR` recovery.
 
-- **Technical support:** Partially functional — exposed, reachable, executed,
-  persisted, with the 16-hour counter leaking across days and lag/error-band
-  semantics weaker than published.
-- **Economic result:** **Not verifiable** from source; no runtime probe. Only
-  `price` signals reach settlement, through a ±100 bps capped multiplier
-  (`EB-01`), and published accuracy is not a directional probability (`EB-05`).
+- **Technical support:** Functional — exposed, reachable, executed, persisted
+  and observed, with the daily owner-hour budget, the published lag and the
+  published error model all enforced.
+- **Economic result:** Verifiable from state — a fresh price signal moves a
+  `sell_spot` quote only inside its per-source published cap, and each read
+  records a signed realized result once a later close exists.
+
+### Original audit verdict (superseded, kept as evidence)
+
+The 2026-12-29 source-only pass recorded **Partially functional — source-verified
+only**, flagging `EB-04` (the advice owner-hour counter never resets), `EB-05`
+(published accuracy did not bound the realized direction), `EB-06` (lag
+delivered one day late on the live tick), `EB-07` (3-day lag never applied to
+extension weather/equipment topics), `EB-01` (flat 100 bps price-signal cap),
+`EB-02` (no cumulative owner-hour accounting surface), `EB-03` (economic
+viability unverifiable from source) and Low items. Every one of those is now
+closed by the implementation status in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
 
 ### Recorded fixed framing (for any future probe)
 
 | Field | Value |
 |---|---|
-| Seed | `eb-audit-2026` (chosen; no runtime probe executed) |
+| Seed | `eb-audit-2026` (chosen; no runtime probe executed on 2026-12-29) |
 | Ruleset | default `createRun` rules |
 | Opening scenario | `buildStartingState(catalog)` (default catalog bundle) |
 | Horizon | 365 days, `yearIndex 0`, day 1..365, 4 phases/day |

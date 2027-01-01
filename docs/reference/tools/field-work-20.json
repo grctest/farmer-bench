@@ -1,448 +1,146 @@
 [
   {
-    "name": "build_processing_line",
-    "description": "Buy a cheese, butter, canning, freezing, curing, bouquet, wreath or dried-flower line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
+    "name": "order_imagery",
+    "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published. An installed farm weather station reduces reading noise; soil probes and field sensors do not affect imagery.",
     "domain": "field_work",
-    "action": "build_processing_line",
+    "action": "order_imagery",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_processing_lineInput",
-      "description": "Buy a cheese, butter, canning, freezing, curing, bouquet, wreath or dried-flower line. Posts capital, adds a NAV-bearing structure and exposes daily capacity.",
+      "title": "order_imageryInput",
+      "description": "Buy one noisy satellite or drone reading for a field. Stores only bounded estimates with confidence; hidden field truth is never published. An installed farm weather station reduces reading noise; soil probes and field sensors do not affect imagery.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
+        "advisoryOnly": {
+          "type": "boolean"
         },
         "animal_id": {
-          "type": "string"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
-        },
-        "kind": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "lineKind": {
-          "not": {
-            "type": "null"
-          }
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_processing_lineOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_protected_structure_status",
-    "description": "Report installed protected structures and their published yield and energy effects.",
-    "domain": "field_work",
-    "action": "get_protected_structure_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_protected_structure_statusInput",
-      "description": "Report installed protected structures and their published yield and energy effects.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_protected_structure_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "process_value_added_batch",
-    "description": "Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.",
-    "domain": "field_work",
-    "action": "process_value_added_batch",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "process_value_added_batchInput",
-      "description": "Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "batchId": {
-          "type": "string"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inputProductId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "line_id": {
-          "type": "string"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "outputProductId": {
-          "type": "string"
-        },
-        "packaged": {
-          "type": "boolean"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
-        },
-        "ppeStock": {
-          "type": "number",
-          "minimum": 0
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "product": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "quantity": {
+        "soilMoistureMm": {
           "type": "number"
         },
-        "quantityL": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "quantity_bu": {
-          "type": "number",
-          "minimum": 0
-        },
-        "quantity_kg": {
+        "soilNSupplyLbAc": {
           "type": "number"
         },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "strikeCentsPerUnit": {
+        "soilTempC": {
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
-        "unit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "units": {
-          "type": "number"
-        },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -451,7 +149,7 @@
       }
     },
     "outputSchema": {
-      "title": "process_value_added_batchOutput",
+      "title": "order_imageryOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -475,49 +173,59 @@
     }
   },
   {
-    "name": "set_variable_irrigation",
-    "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
+    "name": "apply_imagery_prescription",
+    "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
     "domain": "field_work",
-    "action": "set_variable_irrigation",
+    "action": "apply_imagery_prescription",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_variable_irrigationInput",
-      "description": "Record per-zone irrigation multipliers from the agent’s own zone map (0.5–1.5, at most six zones).",
+      "title": "apply_imagery_prescriptionInput",
+      "description": "Turn one fresh imagery reading into per-zone variable irrigation multipliers on a zoned field. Rejected when no management zones exist.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "VRI": {
-          "type": "string"
-        },
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "creep_zone_warmed": {
           "type": "boolean"
         },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -526,14 +234,13 @@
           "type": "number"
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "fromDay": {
+        "from_day": {
           "type": "number"
         },
         "fuelLitresPerBu": {
@@ -542,71 +249,100 @@
         "hailRiskMultiplier": {
           "type": "number"
         },
-        "map_ref": {
-          "not": {
-            "type": "null"
-          }
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "priceCentsPerBu": {
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "include_zones": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
           "type": "number"
         },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "rates": {
-          "type": "array",
-          "maxItems": 6,
-          "items": {
-            "type": "object",
-            "properties": {
-              "zoneId": {
-                "type": "string"
-              },
-              "zone_id": {
-                "type": "string"
-              },
-              "factor": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 3
-              }
-            },
-            "additionalProperties": true
-          }
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateLbPerAc": {
+          "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "strikeCentsPerUnit": {
           "type": "number"
         },
-        "verb": {
-          "type": "string"
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "vri": {
-          "type": "string"
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -615,7 +351,7 @@
       }
     },
     "outputSchema": {
-      "title": "set_variable_irrigationOutput",
+      "title": "apply_imagery_prescriptionOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -639,68 +375,84 @@
     }
   },
   {
-    "name": "get_value_added_status",
-    "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
+    "name": "get_imagery_status",
+    "description": "Report imagery readings, derived input advice and stale-reading alerts. Optionally scope the read to one field with fieldId. Read-only.",
     "domain": "field_work",
-    "action": "get_value_added_status",
+    "action": "get_imagery_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_value_added_statusInput",
-      "description": "Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.",
+      "title": "get_imagery_statusInput",
+      "description": "Report imagery readings, derived input advice and stale-reading alerts. Optionally scope the read to one field with fieldId. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "fromDay": {
           "type": "number"
         },
-        "grainLotId": {
-          "type": "string"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "inventoryLotId": {
-          "type": "string"
+        "inputProductId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 25
         },
-        "lineId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -709,85 +461,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_value_added_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "schedule_irrigation",
-    "description": "Propose an irrigation pass from a noisy soil-moisture reading. An installed soil probe narrows the error; the exact hidden moisture is never revealed.",
-    "domain": "field_work",
-    "action": "schedule_irrigation",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "schedule_irrigationInput",
-      "description": "Propose an irrigation pass from a noisy soil-moisture reading. An installed soil probe narrows the error; the exact hidden moisture is never revealed.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "maturityMoisturePct": {
-          "type": "number"
-        },
-        "mm": {
-          "type": "number"
-        },
-        "moisturePct": {
-          "type": "number"
-        },
-        "schedulePickup": {
-          "type": "boolean"
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "soilNSupplyLbAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilTempC": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "schedule_irrigationOutput",
+      "title": "get_imagery_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

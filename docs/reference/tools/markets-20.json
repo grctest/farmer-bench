@@ -1,47 +1,87 @@
 [
   {
-    "name": "cancel_forward_contract",
-    "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+    "name": "get_enterprise_status",
+    "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, fish ponds, and the published offering catalogue.",
     "domain": "markets",
-    "action": "cancel_contract",
+    "action": "get_enterprise_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "cancel_forward_contractInput",
-      "description": "Cancel an open forward-family contract into the spot market using the published buyback adder and cancellation fee. Posts the deterministic net gain or cost to cash and closes the contract.",
+      "title": "get_enterprise_statusInput",
+      "description": "Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, fish ponds, and the published offering catalogue.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "cancelFeeCents": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
           "type": "number"
         },
-        "contract_id": {
-          "type": "string"
+        "enterpriseId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+        "fromDay": {
+          "type": "number"
         },
-        "openBreaches": {
-          "not": {
-            "type": "null"
-          }
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "spotCheck": {
-          "not": {
-            "type": "null"
-          }
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
         },
-        "verb": {
-          "type": "string"
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "siteId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -50,7 +90,660 @@
       }
     },
     "outputSchema": {
-      "title": "cancel_forward_contractOutput",
+      "title": "get_enterprise_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_flower_enterprise_budget",
+    "description": "Read the state-derived flower-enterprise budget for one flower crop or all flower crops in a year: revenue with posting ids, the per-crop labour/cooler/packing/cull-loss cost stack with provenance, margin, cull share and demand headroom.",
+    "domain": "markets",
+    "action": "get_flower_enterprise_budget",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_flower_enterprise_budgetInput",
+      "description": "Read the state-derived flower-enterprise budget for one flower crop or all flower crops in a year: revenue with posting ids, the per-crop labour/cooler/packing/cull-loss cost stack with provenance, margin, cull share and demand headroom.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "enterpriseId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_flower_enterprise_budgetOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_flower_lot",
+    "description": "Dispose of cull or unsellable ornamental bunches: the default paid disposal posts the published per-bunch loss and removes the bunches, while passing facilityId diverts a cull flower lot into a compost windrow through the same feedstock authority as manage_manure action=pile. Never mints cash and accepts flower lot ids only.",
+    "domain": "markets",
+    "action": "dispose_flower_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_flower_lotInput",
+      "description": "Dispose of cull or unsellable ornamental bunches: the default paid disposal posts the published per-bunch loss and removes the bunches, while passing facilityId diverts a cull flower lot into a compost windrow through the same feedstock authority as manage_manure action=pile. Never mints cash and accepts flower lot ids only.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "animalIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "cullClass": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cullRate": {
+          "type": "number"
+        },
+        "documentIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "dose_ml_per_head": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "facility_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manureKg": {
+          "type": "number"
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "dispose_flower_lotOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_florist_demand",
+    "description": "Settle held flower bunches to the florist within the seed-derived daily demand headroom using the same florist_direct premium, standing, bunching labour and 2,400-bunch/day channel cap as sell_direct; a request above headroom is refused with CAPACITY_EXCEEDED and the untouched lot keeps its earned grade. Caller headroom, capacity and price arguments are ignored.",
+    "domain": "markets",
+    "action": "settle_florist_demand",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_florist_demandInput",
+      "description": "Settle held flower bunches to the florist within the seed-derived daily demand headroom using the same florist_direct premium, standing, bunching labour and 2,400-bunch/day channel cap as sell_direct; a request above headroom is refused with CAPACITY_EXCEEDED and the untouched lot keeps its earned grade. Caller headroom, capacity and price arguments are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "channelCapLb": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "premiumChannel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "price_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_florist_demandOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "retire_enterprise",
+    "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
+    "domain": "markets",
+    "action": "retire_enterprise",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "retire_enterpriseInput",
+      "description": "Divest one enterprise (livestock, apiary, energy or digester) so a two-enterprise farm can drop a seeded third line; removes its assets and records.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enterpriseId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enterprise": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "retire_enterpriseOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_expired_finished_good",
+    "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
+    "domain": "markets",
+    "action": "dispose_expired_finished_good",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_expired_finished_goodInput",
+      "description": "Dispose of one expired processed or post-harvest graded lot. Writes off its remaining book value and posts the standard disposal charge; processed-lot disposal also frees its finished-batch record.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bookCents": {
+          "type": "number"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "dispose_expired_finished_goodOutput",
       "type": "object",
       "properties": {
         "ok": {

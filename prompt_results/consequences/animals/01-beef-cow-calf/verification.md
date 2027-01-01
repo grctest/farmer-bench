@@ -76,3 +76,29 @@ See `findings-and-fixes.md` → “Resolved since prior audit”. The immediate 
 - The exact seed-1, seed-2, seed-3, 730-day, and `realism_v1` outcomes remain unmeasured.
 - `lat.md/livestock.md` and `lat.md/livestock-systems.md` were read as design context, not as proof of live behavior; the implementation files above are the authority.
 - No file under `src/`, `tests/`, configuration, `lat.md/`, the shared README, or other prompt folders was modified by this audit.
+
+## Implementation verification (2026-12-30)
+
+Every finding F-01..F-09 was implemented and its positive/negative regression pair added to `tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts`. Commands actually run and their results:
+
+| Command | Result |
+|---|---|
+| `node_modules/.bin/biome check --write` on the 23 touched src/test files | 4 formatting fixes applied; final check: **0 errors**, 12 warnings (pre-existing shadow/noUnusedPattern warnings), 2 infos |
+| `bun test tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts` | **19 pass, 0 fail** (59 assertions) — F-01..F-09 positive and negative pairs |
+| `bun test tests/unit/entity-readiness/animals-beef-cow-calf.test.ts tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts tests/unit/w1-buy-livestock.test.ts tests/unit/engine/herd-health-programme.test.ts tests/unit/engine/livestock-husbandry-reproduction.test.ts tests/unit/engine/p0-livestock-integrity.test.ts` | **86 pass, 2 fail**; the two failures are outside this report's changed symbols: `fly season without a programme strikes; prevention holds` (sheep health margin) and `milk cold chain is state-derived; caller tankTempC cannot hide a warm tank` |
+| `bun test tests/unit/w1-buy-livestock.test.ts` | **4 pass, 0 fail** (updated beef mature-purchase assertion + caller-age-ignored contract on `dairy_cow`) |
+| `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts tests/unit/entity-readiness/workers-livestock-worker.test.ts tests/unit/engine/cold-wet-newborn-fixes.test.ts tests/unit/engine/winter-cold-readiness.test.ts tests/unit/engine/e2-husbandry-followups.test.ts` | **67 pass, 4 fail**; failures are in unrelated spend/wage/apiary-chain tests, not the F-01..F-09 code paths |
+| `bun -e "import './src/farmbench/engine/livestock-nutrition.ts'"` | Blocked by a pre-existing runtime import-cycle TDZ in the shared tree (`ReferenceError: Cannot access 'COPPER_DOSING_PER_HEAD_CAP' before initialization` at `src/farmbench/engine/livestock-sale-gate.ts:107`). This cycle (`livestock-nutrition → grazing → housing → … → invariants-extra → species-husbandry → poultry → livestock-sale-gate → livestock-nutrition`) does not involve any file changed by F-01..F-09, and it blocks suites that import `livestock-nutrition` first (e.g. `tests/unit/engine/livestock-cohorts.test.ts`, `tests/unit/engine/livestock-husbandry-rewards.test.ts`, `tests/unit/w2-nutrition.test.ts`). |
+| `node_modules/.bin/tsc --noEmit` (and a targeted `--ignoreConfig` run on the new test file) | **Blocked by environment**: neither run completed within a ~15-minute budget on this filesystem (no output emitted). Bun compiled and ran every touched module via the test suite (`19 pass, 0 fail`), and the one generic spread helper was separately type-checked in isolation with tsc. |
+
+### Probe evidence (before/after)
+
+- F-01: bought herd on day 1 Night → `avgWeightKg: 550`, `conditionScore >= 3`, `clinicalSick !== true`, sale gate not `CLINICAL_SICK`; a 250 kg control herd → `conditionScore 1.04`, `clinicalSick: true`, gate `CLINICAL_SICK`.
+- F-02: disposed day-1 death with 20 later chores → `staleDisposalClock` null and no compounding cash change; undisposed death at day 8 → cash reduced once and Night replay is a byte-identical state.
+- F-03: 40-point fire → 30 after Night 1, 22.5 after Night 2; 80 nights of decay removes the incident; `registerHerdIncident` returns the live incident unchanged.
+- F-04: 6 beef heads / 60 kg feed / 100 L water at −5 °C unheated → `reserve:feed`, `reserve:water` (`manage_water`), `reserve:water-frozen` alerts; `domainObservationAlerts` emits `reserve:water` for 100 L water because the baseline is 50 L/head; well-stocked at 15 °C → none.
+- F-05: layer programme completed, beef programme open → `get_herd_health_status(coveragePct)` for beef is 0; adding layer tasks leaves the beef number unchanged.
+- F-06: tick probe on the bare assigned paddock vs the same herd with full fields → reserve 982 vs 992.8 after one Night; `paddockPastureIntake` returns 0 for a bare paddock and debits a full one.
+- F-07: 9 Nights unbedded → `bedding` reason and positive health penalty; fresh day-7 bedding at day 9 → no penalty.
+- F-08: 48-tick scoped treatment → `withdrawalUntilTick: 48`; blocked at tick 47, allowed at tick 48.
+- F-09: day-350 stamp inspected year-2 day 5 → `beddingAgeDays: 20`, `beddingDry: false`; two-day-old stamp → `2`, `true`.

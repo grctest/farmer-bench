@@ -281,7 +281,7 @@ describe('open_option argument echoes', () => {
     const baseArgs = {
       contractId: 'opt-corn-call-dec',
       side: 'long',
-      quantity: 1_000,
+      quantity: 5_000,
       strikeCentsPerUnit: 500,
     };
     const baseline = invoke('open_option', run.state, baseArgs, context);

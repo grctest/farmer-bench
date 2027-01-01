@@ -1,5 +1,7 @@
 # 4. Pollination
 
+> **Remediation status (2026-12-31): fully functional.** Field-less offers now settle the rent-out fee in cash, and farm-field offers publish `internalService: true` with `feePayableCentsPerHive: 0` (HNY-07). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: partially functional** — discovery, acceptance, reservation, seam binding, bloom
 overlap evidence and settlement are implemented and live, but the public surface can only bind
 farm-owned fields, which forces every contract to `direction:'internal'` and pays no fee (HNY-07).

@@ -87,9 +87,11 @@ describe('crossfix infrastructure NAV bucket', () => {
 describe('crossfix crew-slot automation hook', () => {
   test('published net labour saving reduces the daily overhead reserve', () => {
     const base = buildStartingState(catalog);
+    const herdId = base.livestock[0]?.id;
     const asset: AutomationAssetState = {
       id: 'AUTO-CROSS-1',
       kind: 'auto_feeder',
+      ...(herdId === undefined ? {} : { linkedId: herdId }),
       installedYearIndex: 0,
       installedDay: 1,
       conditionPct: 100,
@@ -99,6 +101,19 @@ describe('crossfix crew-slot automation hook', () => {
       extendedSystems: {
         ...base.extendedSystems,
         automationAssets: { assets: [asset] },
+      },
+      automation: {
+        rules: [
+          {
+            id: 'RULE-CROSS-FEED',
+            kind: 'auto_feeder',
+            ...(herdId === undefined ? {} : { herdId }),
+            assetId: 'AUTO-CROSS-1',
+            enabled: true,
+            createdYearIndex: 0,
+            createdDay: 1,
+          },
+        ],
       },
     };
     const saved = automationLabourHoursForState(automated).netHoursSavedPerDay;

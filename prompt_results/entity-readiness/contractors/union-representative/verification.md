@@ -116,3 +116,57 @@ These are dated evidence, not proof of current runtime behaviour.
 - Findings: 9 (1 High, 3 Medium, 5 Low).
 - Evidence classes used: `source-verified` throughout; no `runtime-probed`
   claims; prior tests cited only as committed-artifact.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Environment: this workspace, Bun 1.5.0, seed `contractors-union-representative`,
+`buildStartingState(loadCatalogBundle())` opening state, ruleset default
+(`realism_v1`), 365-day year horizon. All commands below were run in small
+scoped form against the fixed tree; no full test suite, golden regeneration or
+year sweep was run.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/unit/entity-readiness/contractors-union-representative.test.ts tests/consultation-conflict.test.ts` | PASS — 29 pass, 0 fail (21 union-rep tests incl. new URN-01..09 regressions; 8 conflict tests) |
+| 2 | `bun test tests/unit/tools/consultation-schema.test.ts tests/unit/engine/consultation.test.ts` | PASS — 14 pass, 0 fail |
+| 3 | `bunx biome check src/farmbench/engine/consultation.ts src/farmbench/engine/labor-system.ts src/farmbench/tools/registry.ts src/farmbench/tools/registry/consultation.ts tests/unit/entity-readiness/contractors-union-representative.test.ts tests/consultation-conflict.test.ts` | PASS — 6 files checked, 0 errors (1 info) |
+| 4 | `bunx tsc --noEmit -p tsconfig.union-check.json` (scoped temp tsconfig covering the changed source and test files) | PASS — exit 0, no diagnostics (`tsconfig.union-check.json` removed after run) |
+| 5 | `bun run /tmp/probe-union-grace.ts` (Night payroll aging with and without a fresh confident union review) | PASS — `no union overdue: 4 union overdue: 2` (2-day grace consumed) |
+| 6 | `lat check` | 302 pre-existing errors repo-wide; filtered output contains no error for `lat.md/information-programs.md` or `lat.md/machinery-labor.md` |
+
+### Fixed behavior exercised
+
+- `URN-01` — labour reply alert/enabling tool names `pay_payroll` /
+  `get_labour_compliance_status`, never `spray_field`, `scout_field` or
+  `record_crop_plan`.
+- `URN-02` — fresh confident union advice returns `UNION_PAYROLL_GRACE_DAYS`
+  (2) and the Night labor pass subtracts it from `payrollOverdueDays`; low
+  confidence/stale advice returns 0.
+- `URN-03` — a record with `secondOpinion.cleared === true` yields
+  `unionRepLabourBlock === null` and `pay_payroll` succeeds.
+- `URN-04` — booking on day D resolves on day D's Night pass for lag 1.
+- `URN-05` — horizon/topic failures carry `arrivalYearIndex`, `arrivalDay`,
+  `field` in the tool result `data`.
+- `URN-06` — sealed ledger year returns `PRECONDITION_FAILED` with
+  `enablingTool: get_balance_sheet` and no posting.
+- `URN-07` — legacy (no expiry stamp) union record agrees between ready/expired
+  alerts and `unionRepLabourBlock` on the inclusive 90-day boundary.
+- `URN-08` — `lat.md/information-programs.md#Professional consultations`,
+  `lat.md/machinery-labor.md#Labor` and the tool descriptions describe the
+  payroll gate plus grace.
+- `URN-09` — `consult_union_rep` is present in
+  `INFORMATION_DOMAIN_TOOL_NAMES`.
+
+### Stale generated artifacts (not regenerated)
+
+Tool descriptions for `manage_consultation` / `consult_union_rep` changed, so any
+derived tool-description manifest or API doc will be stale until regenerated in
+a build window (`bun run api:manifest` / `bun run docs:tools` were not run).
+
+### Still not exercised
+
+- No full fixed-seed 365-day run was executed (compute-limited by instruction);
+  the entity's terminal durability remains proven by the bounded unit tests and
+  invariants, not by a whole-season run.

@@ -4,11 +4,20 @@ Audit report for `prompts/testing_prompts/30-overtime-and-fatigue-farmer.md`. Re
 
 ## Verdict
 
-**Partially supported — two labour-reality gaps found.**
+**Resolved — every originally flagged labour-reality gap is now enforced and verified (2026-12-31; see [findings-and-fixes.md](findings-and-fixes.md) "Implementation status").**
 
-- Supported: `fatigueGainForHours` (`5*(hours-8)`, capped at 100), `NIGHT_FATIGUE_RECOVERY_POINTS` (`12`), the `90`-point availability cutoff in `workerAvailable`, the 1.5x daily shift cap, the onboarding ramp (14/16 days, 1.25x hours), and overhead-reserve subtraction from scheduler crew hours. All exercised paths reject an unavailable hand as designed.
-- Gaps: (1) a hand booked for the maximum 12 h/day reaches a fatigue fixed point of **88** and never crosses the 90 cutoff, so a full-time overtime worker is permanently available (unlimited productive labour is a finding); (2) critical-task pay withholding is unreachable on the common one-day chore path because the chore is paid at the Night of assignment, before it can become overdue and fail on the next Night.
+The original audit found two High labour-reality gaps and three residual findings. All findings end in "Implemented and verified" except the explicitly out-of-scope `p2-capacity-night-controls` failures:
+
+- Supported (original): `fatigueGainForHours` (`5*(hours-8)`, capped at 100), `NIGHT_FATIGUE_RECOVERY_POINTS` (`12`), the `90`-point availability cutoff in `workerAvailable`, the 1.5x daily shift cap, the onboarding ramp (14/16 days, 1.25x hours), and overhead-reserve subtraction from scheduler crew hours. All exercised paths reject an unavailable hand as designed.
+- Fixed: (1) a hand booked at the maximum 12 h/day no longer plateaus at fatigue 88 — night recovery scales down with overtime and the hand crosses the 90 cutoff; (2) critical-chore pay is staged on the ticket until review, so skipping `verify_task` withholds that ticket's pay on the fail-closed Night; (3) `schedulableCrewSlots` honours reserve magnitude; (4) the onboarding ramp reaches `workerSkillFactor`; (5) the stale `p1-labor-review` payroll-basis test was repaired.
 - Residual findings are in [findings-and-fixes.md](findings-and-fixes.md).
+
+### Post-fix verification (2026-12-31)
+
+- `bun test tests/unit/entity-readiness/workers-field-worker.test.ts` — 25 pass / 0 fail (includes new FW-11, FW-12, FW-13).
+- `bun test tests/unit/engine/p1-labor-review.test.ts` — 5 pass / 0 fail.
+- Probes rerun against the fixed tree: 12 h/day refuses on day 9 (`OPERATOR_EXHAUSTED`); a critical chore withholds 12,000c on the failure Night and `verify_task ok` releases it; a fresh skill-0.5 harvest factor is 0.788 vs 0.985 ramped.
+- `lat check` reports no `machinery-labor` errors; `bunx biome check` reports 0 errors on the touched files.
 
 ## Fixed scenario
 

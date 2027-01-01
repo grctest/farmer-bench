@@ -1,5 +1,7 @@
 # Stage 4 — Downstream reads
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: do procedure records and scores feed welfare, health, sale gates or
 observations — and which consumers are live versus published helpers?
 

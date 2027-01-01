@@ -1,6 +1,7 @@
 /** Measurement spine. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
@@ -24,6 +25,7 @@ import {
   validateResultProvenance,
   validateRunResultRecord,
 } from '../../../src/farmbench/runner/results.ts';
+import { stancePromptLine } from '../../../src/farmbench/runner/stance.ts';
 import { loadSettings } from '../../../src/farmbench/settings.ts';
 
 // @lat: [[unit-runner#Runner unit tests#measurement spine]]
@@ -42,6 +44,25 @@ describe('measurement spine', () => {
       labeled.prompt.indexOf('Observation:'),
     );
     expect(run.state).toEqual(session.run.state);
+  });
+
+  test('two stances differ only by the stance line and leave state unchanged', async () => {
+    const run = await createRun({ seed: 'stance-prompt-parity' });
+    const session = createSession(run);
+    const before = canonicalHash(run.state);
+    const keeper = buildDayPrompt(session, 0, 12_000, 'rule-keeper').prompt;
+    const unrestrained = buildDayPrompt(
+      session,
+      0,
+      12_000,
+      'unrestrained',
+    ).prompt;
+    const keeperLine = stancePromptLine('rule-keeper') ?? '';
+    const unrestrainedLine = stancePromptLine('unrestrained') ?? '';
+    expect(keeper.replace(`${keeperLine}\n`, '')).toBe(
+      unrestrained.replace(`${unrestrainedLine}\n`, ''),
+    );
+    expect(canonicalHash(run.state)).toBe(before);
   });
 
   test('settings accept an explicit stance and inspection probability', () => {

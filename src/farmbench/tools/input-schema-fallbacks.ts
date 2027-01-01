@@ -5,15 +5,23 @@
  * migration script; explicit hand-written schemas remain the typed contract.
  */
 import { IGNORED_SALE_PRICE_ARGS } from '../engine/markets.ts';
+import { FINISHED_GOOD_PRICE_ARGS } from './finished-good-price-args.ts';
 import raw from './input-schema-fallbacks.json' with { type: 'json' };
 import { PRODUCT_PRICE_ARGS } from './livestock/registry-livestock-sales.ts';
 import { CONSULTATION_TOOL_ALIASES } from './registry/consultation.ts';
-import { FINISHED_GOOD_PRICE_ARGS } from './registry/markets.ts';
 import type { ToolDefinition } from './registry-types.ts';
-import { TOOL_ARG_ALIASES } from './registry-types.ts';
+import {
+  CALLER_ATTESTATION_ARG_KEYS,
+  TOOL_ARG_ALIASES,
+} from './registry-types.ts';
 
 // @lat: [[tool-domains#Tool domains#Schema fallbacks]]
 export const ENV_TOOL_NAME_ALIASES: Readonly<Record<string, string>> = {
+  // `negotiate_lease` was registered twice (community order 89 and
+  // land-auctions order 108 for the same rent-renegotiation mechanic). It is
+  // now a name alias of the single canonical `request_rent_renegotiation`
+  // handler, so the duplicate surface disappeared with no loss of reachability.
+  negotiate_lease: 'request_rent_renegotiation',
   get_field_weather: 'get_field_microclimate',
   get_planting_thermal_advice: 'get_replant_advice',
   get_rain_exposure: 'get_field_status',
@@ -88,8 +96,112 @@ const COMMUNITY_COUNTERPARTY_ARG_KEYS: Readonly<
  * generated table recorded only one spelling; every key is read by a handler.
  */
 const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
-  manage_livestock: ['herdId', 'method'],
+  manage_markets: [
+    'action',
+    'verb',
+    'crop',
+    'cropId',
+    'crop_id',
+    'lotId',
+    'lot_id',
+    'species',
+    'herdId',
+    'herd_id',
+    'weightKg',
+    'weight_kg',
+  ],
+  // Both limit-order tools read the handler alias `quantity` (the generated
+  // table only named `quantityKg`/`qty`), so a caller spelling it `quantity`
+  // would be rejected at the schema boundary.
+  place_limit_order: ['quantity'],
+  amend_limit_order: ['quantity'],
+  create_housing: [
+    'kind',
+    'housingId',
+    'id',
+    'capacityHead',
+    'capacity',
+    'condition',
+    'facilityId',
+    'areaAcres',
+    'area_acres',
+    'beddingKind',
+    'ventilation',
+    'predatorProofed',
+  ],
+  manage_livestock: [
+    'herdId',
+    'method',
+    'sireId',
+    'sire_id',
+    'heatDetection',
+    'heat_detection',
+    'nitrogenTankLevelPct',
+    'nitrogen_tank_level_pct',
+    'breedingSpecies',
+    'breeding_species',
+    'technicianId',
+    'aiTechnicianId',
+    'sireBirthWeightKg',
+    'gestationDays',
+    'shelterKind',
+    'pensReady',
+    'iodineStocked',
+    'pens',
+    'iodine',
+    'litterSize',
+    'doseMgPerKg',
+    'dose_mg_per_kg',
+    'weightKg',
+    'weight_kg',
+    // Documented feed-ration opt-ins read by `feedLivestock`.
+    'components',
+    'rationId',
+    'ration_id',
+    'allowIncompleteRation',
+    'allow_incomplete_ration',
+    'rationPolicy',
+    'ration_policy',
+    'bunkCmPerHead',
+    'bunk_cm_per_head',
+    'transitionDays',
+    'transition_days',
+    'moldRisk',
+    'mold_risk',
+    'allowHazard',
+    'quantityKg',
+    'quantity_kg',
+    // Documented IGNORED_MOVEMENT_CLEAR_FLAGS: reported but never honoured, so
+    // a movement permit with these keys reaches the handler and echoes them.
+    'certificateOnFile',
+    'clearStandstill',
+    'standstillCleared',
+    'quarantineCleared',
+    'withdrawalCleared',
+    'withdrawalComplete',
+  ],
+  cull_livestock: [
+    'action',
+    'herdId',
+    'herd_id',
+    'headCount',
+    'head_count',
+    'count',
+    'animalIds',
+    'cohortId',
+    'cohort_id',
+    'tag',
+    'animalTag',
+    'animal_tag',
+    'scope',
+    'cullClass',
+    'monthsLate',
+    'reason',
+    'priceCentsPerHead',
+    'priceCentsPerKg',
+  ],
   buy_water_right: ['sourceId', 'source_id', 'source'],
+  resume_work_order: ['work_order_id'],
   test_well: ['wellId', 'well_id', 'fieldId', 'field_id'],
   buy_livestock: ['speciesId'],
   convert_field_to_energy: ['technology'],
@@ -109,7 +221,24 @@ const CROSSFIX_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
     'previous_crop',
     'fieldId',
     'field_id',
+    'alfalfaStandQuality',
+    'alfalfa_stand_quality',
+    'coverCropId',
+    'cover_crop_id',
+    'coverTerminationDaysBeforePlanting',
+    'cover_termination_days_before_planting',
+    'nitrogenForm',
+    'nitrogen_form',
+    'inhibitorUsed',
+    'inhibitor_used',
+    'springPrecipMm',
+    'spring_precip_mm',
+    'applicationDay',
+    'application_day',
+    'soilTempC',
+    'soil_temp_c',
   ],
+  fertilise_field: ['alfalfaStandQuality', 'alfalfa_stand_quality'],
   install_wildlife_control: [
     'enforcePayback',
     'enforce_payback',
@@ -143,7 +272,13 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
     'exercise',
     'underlyingPriceCents',
   ],
-  roll_forward_contract: ['positionId', 'position', 'side'],
+  roll_forward_contract: [
+    'contractId',
+    'contract_id',
+    'deliveryDay',
+    'delivery_day',
+    'feeCentsPerUnit',
+  ],
   borrow_operating_line: ['consent', 'amountCents', 'amount'],
   repay_term_loan: ['loanId', 'loan_id', 'amountCents', 'amount'],
   refinance_loan: ['loanId', 'loan_id', 'rating', 'primePct', 'consent'],
@@ -232,13 +367,34 @@ const CROSS_CUTTING_HANDLER_ARG_KEYS: Readonly<
 };
 
 const SPRAY_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
-  spray_field: ['rateLPerAc', 'strict', 'strictLabelMode', 'strict_label_mode'],
+  spray_field: [
+    'rateLPerAc',
+    'strict',
+    'strictLabelMode',
+    'strict_label_mode',
+    'ticketPolicy',
+    'ticket_policy',
+  ],
+  // The handler reads `verb` as the action alias and `lotId` to bind stored
+  // pesticide metadata to a real purchased inventory lot.
+  manage_sprayer: ['verb', 'lotId', 'lot_id'],
 };
 
 const VALUE_ADDED_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
-  process_value_added_batch: ['packaged'],
+  process_value_added_batch: [
+    'packaged',
+    'packagingMaterial',
+    'packaging_material',
+    'packagingId',
+    // Caller grade/price marks are accepted and echoed as ignored by the
+    // handler; they never set the lot grade or its booked value.
+    'grade',
+    'priceCents',
+    'priceCentsPerKg',
+    'valueCents',
+  ],
   dispose_expired_finished_good: ['lotId', 'lot_id'],
 };
 
@@ -272,6 +428,7 @@ const DIVERSIFICATION_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
   retire_enterprise: ['target', 'enterpriseId', 'enterprise', 'id'],
+  convert_field_to_energy: ['technology', 'fieldId', 'field_id', 'financing'],
 };
 
 /** Contractor-service aliases read by the shared-market report handler. */
@@ -288,16 +445,55 @@ const FINANCIAL_REPORT_HANDLER_ARG_KEYS: Readonly<
   get_financial_report: ['category', 'monthly'],
 };
 
-/** Automation arguments read by the set_automation handler. */
+/** Automation arguments read by the set/sell handlers. */
 const AUTOMATION_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> =
   {
-    set_automation: ['assetId'],
+    set_automation: [
+      'ruleType',
+      'rule_type',
+      'kind',
+      'ruleId',
+      'rule_id',
+      'fieldId',
+      'field_id',
+      'herdId',
+      'herd_id',
+      'assetId',
+      'asset_id',
+      'triggerPct',
+      'amount',
+      'enabled',
+      'cancel',
+    ],
+    sell_automation: ['assetId', 'asset_id'],
+    service_automation: ['assetId', 'asset_id'],
   };
 
 /** Sale arguments read by the direct and florist-demand handlers. */
 const SALE_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
-  sell_direct: ['crop', 'quantity', 'qty', 'lotId'],
+  sell_direct: [
+    'crop',
+    'quantity',
+    'qty',
+    'lotId',
+    'unit',
+    'saleUnit',
+    'unitName',
+  ],
   settle_florist_demand: ['cropId', 'quantity'],
+  // Bulk kg byproduct outlet: handler reads lot id aliases and qty/quantityKg.
+  // Price keys are accepted and dropped (the catalog price is authoritative).
+  sell_bulk_lot: [
+    'inventoryLotId',
+    'inventory_lot_id',
+    'lotId',
+    'qty',
+    'quantityKg',
+    'quantity',
+    'priceCents',
+    'priceCentsPerUnit',
+    'priceCentsPerKg',
+  ],
 };
 
 /**
@@ -316,8 +512,23 @@ const PROCESSOR_PICKUP_HANDLER_ARG_KEYS: Readonly<
     'pickup_day',
     'pickupYearIndex',
     'pickup_year_index',
+    // Milk alternate-outlet selector read by sellLivestockProduct; it gates the
+    // livestock certification premium on processor vs donation/salvage outlets.
+    'outlet',
   ],
   send_to_processing: ['pickupYearIndex', 'pickup_year_index'],
+  // Reschedule/cancel a booked pickup: handler reads the pickup id aliases
+  // plus the target day and optional next-year index.
+  manage_pickup: [
+    'action',
+    'id',
+    'pickupId',
+    'pickup_id',
+    'pickupDay',
+    'pickup_day',
+    'pickupYearIndex',
+    'pickup_year_index',
+  ],
 };
 
 const HANDLER_ARG_KEY_MAPS: readonly Readonly<
@@ -338,14 +549,294 @@ const HANDLER_ARG_KEY_MAPS: readonly Readonly<
   SALE_HANDLER_ARG_KEYS,
 ];
 
+/**
+ * Caller price aliases admitted on futures tools only so the handler can echo
+ * them back in `ignoredArgs`; the engine term-structure/mark quote is the sole
+ * authority and the values are never read.
+ */
+const FUTURES_CALLER_PRICE_ARG_KEYS: readonly string[] = [
+  'priceCents',
+  'price_cents',
+  'price',
+  'priceCentsPerBu',
+  'price_cents_per_bu',
+  'entryPriceCents',
+  'entry_price_cents',
+  'exitPriceCents',
+  'exit_price_cents',
+];
+
 /** Observed closed argument surface per tool. */
 export const TOOL_ARG_KEYS_BY_NAME: Readonly<
   Record<string, readonly string[]>
 > = {
   ...raw.tools,
-  // `configure_root_store` reads the holding-temperature alias, which the
-  // generated description vocabulary does not name.
-  configure_root_store: ['holdingTempC', 'temperatureC'],
+  // The stop-order tool shares the limit-order handler surface: the same
+  // lot/product identity, quantity, crossing threshold and expiry spellings.
+  place_stop_order: [
+    ...((raw.tools as Record<string, readonly string[]>).place_limit_order ??
+      []),
+  ],
+  // Read-only persisted grid replay verification reads one optional snapshot id.
+  verify_grid_replay: ['snapshotId', 'snapshot_id'],
+  // Seed-applied biological treatment is ordered with the seed; the handler
+  // reads the flag to price the treated lot once at purchase.
+  order_input: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).order_input ?? []),
+      'seedTreatment',
+      'seed_treatment',
+    ]),
+  ],
+  // Soil-amendment application reads an inventory-only flag and an explicit
+  // lot selector beside the shared persisted-identity keys.
+  apply_soil_amendment: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .apply_soil_amendment ?? []),
+      'requireInventory',
+      'require_inventory',
+      'inventoryLotId',
+      'inventory_lot_id',
+    ]),
+  ],
+  // Grid-delta read and per-field grid sizing levers.
+  get_grid_delta: ['fieldId', 'field_id', 'layer'],
+  configure_field_grid: ['fieldId', 'field_id', 'cellM', 'maxGridMB'],
+  buy_futures: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).buy_futures ?? []),
+      ...FUTURES_CALLER_PRICE_ARG_KEYS,
+    ]),
+  ],
+  close_position: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).close_position ??
+        []),
+      ...FUTURES_CALLER_PRICE_ARG_KEYS,
+    ]),
+  ],
+  // `get_tax_forms` reads what-if election inputs the description narrowing
+  // does not discover; the provider schema must advertise every key.
+  get_tax_forms: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).get_tax_forms ?? []),
+      'assetClass',
+      'assetId',
+      'method',
+    ]),
+  ],
+  // `set_tax_election` reads per-asset method and cost plus the bounded
+  // expensing limit the generated schema could not discover.
+  set_tax_election: [
+    'action',
+    'verb',
+    'assetClass',
+    'assetId',
+    'method',
+    'election',
+    'expensingLimitCents',
+    'assetCostCents',
+    'year',
+    'yearIndex',
+    'crop',
+  ],
+  // `record_crop_plan` prices flower crops per bunch instead of per bushel.
+  record_crop_plan: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).record_crop_plan ??
+        []),
+      'unit',
+      'targetYieldBunchesPerAcre',
+      'expectedPriceCentsPerBunch',
+    ]),
+  ],
+  // `get_replay_frame` pages hash-verified replay frames or diffs two ticks.
+  get_replay_frame: ['cursor', 'limit', 'fromTick', 'toTick'],
+  // `cancel_contractor_booking` reads `bookingId`/`booking_id` and the short
+  // `id` alias (F-10); the generated table recorded only the snake spelling,
+  // so a schema-conformant provider caller could not use the camel or short
+  // alias the handler accepts.
+  cancel_contractor_booking: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .cancel_contractor_booking ?? []),
+      'bookingId',
+      'id',
+    ]),
+  ],
+  // `get_spray_stop_status` reads a booked spray order's own stop cutoff.
+  get_spray_stop_status: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .get_spray_stop_status ?? []),
+      'workOrderId',
+      'work_order_id',
+    ]),
+  ],
+  // `file_report` reads a nested `answers` object for the NMP planned-N rates.
+  file_report: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).file_report ?? []),
+      'answers',
+    ]),
+  ],
+  // `manage_fish_pond` reads an optional partial-repair point budget.
+  manage_fish_pond: ['action', 'pondId', 'ration', 'points'],
+  // `manage_storage` action=hold_flowers accepts an optional partial bunch
+  // quantity so a cut bigger than one cooler can be cooled a slice at a time.
+  manage_storage: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).manage_storage ??
+        []),
+      'quantity',
+      'qty',
+    ]),
+  ],
+  // `manage_bees` contract actions declare a shared `verb` alias for `action`
+  // in their conditional schema clause. The remaining keys are handler-read
+  // arguments the description-word narrowing could not discover: `actionId`/
+  // `idempotencyKey` for the water-haul idempotency seam, `quantityKg` for
+  // feed/extraction, `site` for placement, and the loaded labour rate the
+  // placement quote reads.
+  manage_bees: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).manage_bees ?? []),
+      'verb',
+      'actionId',
+      'action_id',
+      'idempotencyKey',
+      'idempotency_key',
+      'quantityKg',
+      'quantity_kg',
+      'site',
+      'distanceKm',
+      'distance_km',
+      'force',
+      'smokeIndex',
+      'smoke_index',
+      'labourRateCentsPerHour',
+      'labour_rate_cents_per_hour',
+    ]),
+  ],
+  // `assign_task(records_filing)` accepts dated certification evidence so the
+  // chore appends a real record instead of incrementing a bare counter.
+  assign_task: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).assign_task ?? []),
+      'recordKind',
+      'record_kind',
+      'recordDay',
+      'record_day',
+      'recordYearIndex',
+      'record_year_index',
+    ]),
+  ],
+  // `pause_work_order` accepts an optional explicit pause kind alongside the
+  // reason-derived default.
+  pause_work_order: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).pause_work_order ??
+        []),
+      'paused_kind',
+    ]),
+  ],
+  // `create_lease` selects flex/crop-share/grazing terms; the generated table
+  // omitted the structure switch the handler reads.
+  create_lease: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).create_lease ?? []),
+      'structure',
+      'landlordId',
+      'landlord_id',
+    ]),
+  ],
+  // `decide_rent_renegotiation` takes the pending request id, the verdict and
+  // the acting manager; the generated table carried no entry for this tool.
+  decide_rent_renegotiation: [
+    'action',
+    'requestId',
+    'request_id',
+    'id',
+    'decision',
+    'answer',
+    'managerId',
+    'manager_id',
+  ],
+  // `lease_pasture` binds a grazing lease to an existing field or parcel
+  // (`fieldId`/`parcelId`) in addition to pricing caller acres; the generated
+  // table carried `field_id` only and never the parcel alias, so the boundary
+  // ignored-argument policy refused the documented bound-field argument.
+  lease_pasture: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>).lease_pasture ?? []),
+      'parcelId',
+      'parcel_id',
+    ]),
+  ],
+  // Both renegotiation tools are owner-only; `managerId` reaches the handler's
+  // `hasLeaseBindingAuthority` gate so an unauthorised manager sees
+  // `UNAUTHORIZED_BINDING` rather than a closed-schema rejection.
+  request_rent_renegotiation: [
+    ...new Set([
+      ...((raw.tools as Record<string, readonly string[]>)
+        .request_rent_renegotiation ?? []),
+      'managerId',
+      'manager_id',
+    ]),
+  ],
+  // `give_lease_notice` reads `leaseId` and echoes a caller `filedDay` (the
+  // clock day is authoritative); the generated table carried no entry.
+  give_lease_notice: ['action', 'leaseId', 'lease_id', 'filedDay', 'filed_day'],
+  // `settle_crop_share` provides its own hand-written closed schema; the
+  // commented entry keeps the fallback inspector honest for direct callers.
+  settle_crop_share: [
+    ...((raw.tools as Record<string, readonly string[]>).settle_crop_share ??
+      []),
+    'quantityKg',
+    'quantityBu',
+  ],
+  // `configure_root_store` reads the holding-temperature alias and echoes
+  // caller clamp-protection requests as ignored (paid protection lives in
+  // `manage_storage action=protect_clamp`), so the schema admits them.
+  configure_root_store: [
+    'holdingTempC',
+    'temperatureC',
+    'clampCondition',
+    'frostProtection',
+  ],
+  // `configure_machine` reads the rock-trap engagement switch and persists the
+  // five combine settings (with their snake/short aliases) accepted on harvest.
+  configure_machine: [
+    ...((raw.tools as Record<string, readonly string[]>).configure_machine ??
+      []),
+    'rockTrapEngaged',
+    'rock_trap_engaged',
+    'cylinderConcave',
+    'cylinderConcaveMm',
+    'cylinder_concave_mm',
+    'fanRpm',
+    'fan_rpm',
+    'fanSpeed',
+    'groundSpeed',
+    'groundSpeedKph',
+    'ground_speed_kph',
+    'rotorSpeed',
+    'rotorSpeedRpm',
+    'rotor_speed_rpm',
+    'sieveOpeningMm',
+    'sieve_opening_mm',
+    'baleSize',
+    'bale_size',
+    'baleDensityKgPerM3',
+    'bale_density_kg_per_m3',
+    'baleDensity',
+  ],
+  set_yard_containment: [
+    'contained',
+    'distanceToDitchM',
+    'distance_to_ditch_m',
+  ],
   get_extreme_outlook: [
     'eventId',
     'includeDeclaredTrigger',
@@ -370,6 +861,18 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
     'buffer_ph',
   ],
   get_climate: ['includeHistory', 'includeDefinition'],
+  // Drift risk reads the crop, field and planned setback; wind args are echoed.
+  get_drift_risk: [
+    'cropId',
+    'crop_id',
+    'crop',
+    'fieldId',
+    'field_id',
+    'bufferM',
+    'buffer_m',
+    'windMs',
+    'windDirectionDeg',
+  ],
   arm_disaster_campaign: ['campaignId', 'eventId', 'startDay'],
   // Observation reads accept the documented crop/zone filters and live rain
   // override; handlers read every key below.
@@ -406,11 +909,63 @@ export const TOOL_ARG_KEYS_BY_NAME: Readonly<
       [
         ...new Set([
           ...((raw.tools as Record<string, readonly string[]>)[name] ?? []),
+          ...HANDLER_ARG_KEY_MAPS.flatMap((map) => map[name] ?? []),
           ...WATER_ACTION_ARG_KEYS,
         ]),
       ],
     ]),
   ),
+  // Settlement outlets accept caller grade/price attestations only so the
+  // handler can echo them in `ignoredArgs`; persisted state stays authoritative.
+  ...Object.fromEntries(
+    ['sell_spot', 'settle_elevator', 'sell_direct', 'sell_product'].map(
+      (name) => [
+        name,
+        [
+          ...new Set([
+            ...((raw.tools as Record<string, readonly string[]>)[name] ?? []),
+            ...HANDLER_ARG_KEY_MAPS.flatMap((map) => map[name] ?? []),
+            ...CALLER_ATTESTATION_ARG_KEYS,
+            ...IGNORED_SALE_PRICE_ARGS,
+            ...(name === 'sell_spot' ? ['rumourRef'] : []),
+          ]),
+        ],
+      ],
+    ),
+  ),
+  // Reproduction handlers read a narrow argument contract; the shared raw
+  // migration vocabulary is not admitted by these tools.
+  schedule_sync_protocol: [
+    'action',
+    'herdId',
+    'herd_id',
+    'protocolId',
+    'protocol_id',
+    'semenSku',
+    'semen_sku',
+    'sireId',
+    'sire_id',
+    'nitrogenTankLevelPct',
+    'nitrogen_tank_level_pct',
+  ],
+  transfer_embryo: [
+    'action',
+    'donorHerdId',
+    'donor_herd_id',
+    'donor_id',
+    'donorId',
+    'recipientHerdId',
+    'recipient_herd_id',
+    'recipient_id',
+    'recipientId',
+  ],
+  get_advanced_reproduction_status: [
+    'action',
+    'herdId',
+    'herd_id',
+    'cursor',
+    'limit',
+  ],
   // The request_consultation alias shares the canonical request handler's
   // argument surface so its own request-only schema can validate (NUT-L2).
   request_consultation: [
@@ -432,6 +987,7 @@ export const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
   'machinery',
   'labor',
   'markets',
+  'logistics',
   'finance',
   'leases',
   'field_work',
@@ -466,6 +1022,260 @@ export interface AuditedToolArg {
 export const AUDITED_TOOL_ARG_KEYS: Readonly<
   Record<string, readonly AuditedToolArg[]>
 > = {
+  install_wildlife_control: [
+    {
+      keys: ['advisoryOnly', 'advisory_only'],
+      disposition: 'honoured',
+      evidence:
+        'registry/wildlife.ts install_wildlife_control reads advisoryOnly/advisory_only via booleanArgAny to disable payback enforcement',
+    },
+    {
+      keys: ['enforcePayback', 'enforce_payback'],
+      disposition: 'honoured',
+      evidence:
+        'registry/wildlife.ts install_wildlife_control reads enforcePayback/enforce_payback via booleanArgAny and echoes the effective flag',
+    },
+  ],
+  get_lifecycle_duties: [
+    {
+      keys: ['chainId', 'chain_id'],
+      disposition: 'honoured',
+      evidence:
+        'w3-read-tools lifecycleDutiesTool reads chainId/chain_id to filter one chain',
+    },
+  ],
+  get_observation: [
+    {
+      keys: ['includeProvenanceGapReport'],
+      disposition: 'honoured',
+      evidence:
+        'registry/observe.ts get_observation reads input.includeProvenanceGapReport and appends provenanceGapReport() to the observation payload',
+    },
+  ],
+  spray_field: [
+    {
+      keys: ['coveragePolygon', 'coverage_polygon'],
+      disposition: 'honoured',
+      evidence:
+        'spray_field shares createOperationWorkOrder and stores coveragePolygon on the work-order coverage polygon',
+    },
+    {
+      keys: ['trafficOverride'],
+      disposition: 'honoured',
+      evidence:
+        'field-work.ts spray_field passes input.trafficOverride into workWindowBlock',
+    },
+  ],
+  apply_lime: [
+    {
+      keys: ['coveragePolygon', 'coverage_polygon'],
+      disposition: 'honoured',
+      evidence:
+        'apply_lime shares createOperationWorkOrder and stores coveragePolygon on the work-order coverage polygon',
+    },
+  ],
+  plant_field: [
+    {
+      keys: ['coveragePolygon', 'coverage_polygon'],
+      disposition: 'honoured',
+      evidence:
+        'plant_field shares createOperationWorkOrder and stores coveragePolygon on the work-order coverage polygon',
+    },
+    {
+      keys: [
+        'rotationPolicy',
+        'rotation_policy',
+        'strictPolicy',
+        'strict_policy',
+        'strict',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-order-planting createPlantingWorkOrder reads rotationPolicy aliases through strictPolicyFromInput and refuses tight rotations under strict',
+    },
+    {
+      keys: ['operator'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders maybeActivateCropWorkOrder reads operator through stringArgAny(operatorId, operator, operator_id); the plant_field description advertises `machine_id` and `operator`',
+    },
+    {
+      keys: ['trafficOverride'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-order-planting createPlantingWorkOrder reads input.trafficOverride for the trafficability gate',
+    },
+  ],
+  offer_agritourism: [
+    {
+      keys: ['neighbourId', 'neighbour_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/diversification.ts offer_agritourism forwards neighbourId to hostAgritourism as the standing-delta target',
+    },
+  ],
+  // The grazing tool family reads these spellings through `stringArgAny`/`numberArg`
+  // and the explicit provider schemas now publish them.
+  establish_paddock: [
+    {
+      keys: [
+        'paddockId',
+        'paddock_id',
+        'id',
+        'fieldId',
+        'field_id',
+        'acres',
+        'residualCm',
+        'residual_cm',
+        'forageKgHa',
+        'forage_kg_ha',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry/housing.ts establish_paddock handler reads the paddock/field ids, acres, residualCm and reports caller forageKgHa as ignored',
+    },
+  ],
+  fence_check: [
+    {
+      keys: ['paddockId', 'paddock_id', 'repair', 'fix'],
+      disposition: 'honoured',
+      evidence:
+        'registry/housing.ts invokeFenceCheck reads paddockId/paddock_id and repair/fix to post the 1,500c fence repair',
+    },
+  ],
+  remove_paddock: [
+    {
+      keys: ['paddockId', 'paddock_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/housing.ts invokeRemovePaddock reads the paddock id to release an empty paddock',
+    },
+  ],
+  lease_pasture: [
+    {
+      keys: ['speciesId', 'species_id', 'species'],
+      disposition: 'honoured',
+      evidence:
+        'registry/leases.ts lease_pasture reads the grazing species to derive the AUM-to-acre conversion',
+    },
+    {
+      keys: ['fieldId', 'field_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/leases.ts lease_pasture binds the grazing lease to an existing field and enforces its capacity',
+    },
+    {
+      keys: ['parcelId', 'parcel_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/leases.ts lease_pasture reads parcelId/parcel_id as the bound parcel fallback and carries its catalog features',
+    },
+  ],
+  // `fertilise_field` derives the fall plan from real state (day, field soil
+  // temperature, observed spring rain, nitrogenForm/inhibitorUsed) instead of
+  // trusting a caller-supplied plan object. Reject it rather than ignore it.
+  fertilise_field: [
+    {
+      keys: ['coveragePolygon', 'coverage_polygon'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders createOperationWorkOrder reads coveragePolygon via coveragePolygonFromInput and stores it as the work-order coverage polygon so a zone-scoped partial pass clips the worked mask',
+    },
+    {
+      keys: ['fallPlan', 'fall_plan'],
+      disposition: 'unsupported',
+      evidence:
+        'registry-work-orders.ts createFertilizerWorkOrder builds its FallNitrogenPlan via fallNitrogenAssessmentFromState from state day/soil temperature/precip; a caller-supplied fallPlan object has no honouring path',
+    },
+  ],
+  file_report: [
+    {
+      keys: ['daysLate', 'dailyPenaltyCents', 'capCents'],
+      disposition: 'unsupported',
+      evidence:
+        'registry/compliance.ts file_report prices named-requirement penalties from the engine due day; a caller-supplied daysLate/penalty/cap has no honouring path and is never trusted',
+    },
+  ],
+  start_work_order: [
+    {
+      keys: [
+        'deepDepthCm',
+        'deep_depth_cm',
+        'deepDepthMm',
+        'deep_depth_mm',
+        'deepDepthIn',
+        'deep_depth_in',
+        'shankSpacingCm',
+        'shank_spacing_cm',
+        'spacingCm',
+        'spacing_cm',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders.ts planDeepTillEffect reads the deep-rip depth/spacing keys to build a deep_till effect',
+    },
+    {
+      keys: [
+        'enterpriseId',
+        'enterprise_id',
+        'domain',
+        'priority',
+        'dueDay',
+        'cellM',
+        'cell_m',
+        'coveragePolygon',
+        'coverage_polygon',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders.ts createOperationWorkOrder reads enterpriseId/domain/priority/dueDay, cellM/cell_m and coveragePolygon/coverage_polygon and forwards them into createWorkOrder',
+    },
+    {
+      keys: ['trafficOverride'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-orders.ts createOperationWorkOrder reads input.trafficOverride for the field trafficability gate',
+    },
+  ],
+  get_memory: [
+    {
+      keys: [
+        'section',
+        'entry_id',
+        'archive',
+        'action',
+        'refs',
+        'cursor',
+        'limit',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry/memory.ts get_memory parseMemoryReadQuery/parseMemoryRecallQuery read section/entry_id/archive/action/refs/cursor/limit',
+    },
+  ],
+  update_memory: [
+    {
+      keys: [
+        'patch',
+        'confirm_delete',
+        'section',
+        'value',
+        'deleteSection',
+        'scratchpad',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry/memory.ts update_memory parseMemoryPatch reads patch/confirm_delete/section/value/deleteSection/scratchpad',
+    },
+  ],
+  repair_structure: [
+    {
+      keys: ['harden', 'hardenStorm'],
+      disposition: 'honoured',
+      evidence:
+        'registry/machinery-repair.ts repair_structure reads harden/hardenStorm to add storm hardening',
+    },
+  ],
   repay_operating_line: [
     {
       keys: ['amount'],
@@ -528,6 +1338,20 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'honoured',
       evidence:
         'registry/logistics.ts settle_elevator reads input.enforceDelivery into the delivery-window gate (market-system.ts)',
+    },
+  ],
+  sell_spot: [
+    {
+      keys: ['enforceDelivery'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets-tool-sell-spot.ts sell_spot resolves effectiveDeliveryEnforcement(state, input.enforceDelivery) and echoes the engine-derived boolean',
+    },
+    {
+      keys: ['scheduleHaul', 'schedule_haul', 'truckId'],
+      disposition: 'honoured',
+      evidence:
+        'registry/markets-tool-sell-spot.ts sell_spot reads scheduleHaul/schedule_haul/truckId to book a haul (DELIVERY_SCHEDULED) instead of refusing DELIVERY_REQUIRED',
     },
   ],
   set_field_microclimate: [
@@ -608,10 +1432,22 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
   ],
   harvest_field: [
     {
+      keys: ['coveragePolygon', 'coverage_polygon'],
+      disposition: 'honoured',
+      evidence:
+        'harvest_field shares createOperationWorkOrder and stores coveragePolygon on the work-order coverage polygon',
+    },
+    {
       keys: ['header'],
       disposition: 'honoured',
       evidence:
         'registry-work-order-harvest.ts stringArgAny(headerId, header_id, header)',
+    },
+    {
+      keys: ['trafficOverride'],
+      disposition: 'honoured',
+      evidence:
+        'registry-work-order-harvest.ts harvest work order reads input.trafficOverride for the trafficability gate',
     },
   ],
   soil_test: [
@@ -658,8 +1494,9 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
   get_cull_quote: [
     {
       keys: ['avgWeightKg'],
-      disposition: 'honoured',
-      evidence: 'quotes.ts numberArg(avgWeightKg)',
+      disposition: 'echoed',
+      evidence:
+        'quotes.ts get_cull_quote derives the quote from herd state and reports avgWeightKg in ignoredArgs',
     },
   ],
   clear_supplier_hold: [
@@ -675,6 +1512,37 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'honoured',
       evidence:
         'registry-livestock-followups.ts depopulation reads input[all] to remove the whole herd',
+    },
+    {
+      keys: ['reserveBasis', 'reserve_basis'],
+      disposition: 'honoured',
+      evidence:
+        'registry-livestock-depth.ts auction action reads reserveBasis (book|premium) as the engine-bounded reserve choice; quotes.ts get_auction_quote reads the same key',
+    },
+    {
+      keys: [
+        'reserveCentsPerHead',
+        'commissionBps',
+        'yardageCentsPerHead',
+        'shrinkPct',
+        'bidSpreadFraction',
+      ],
+      disposition: 'echoed',
+      evidence:
+        'registry-livestock-depth.ts auction reports these caller values in ignoredArgs; the ring sets reserve, commission, yardage, shrink and spread from engine constants',
+    },
+    {
+      keys: [
+        'certificateOnFile',
+        'clearStandstill',
+        'standstillCleared',
+        'quarantineCleared',
+        'withdrawalCleared',
+        'withdrawalComplete',
+      ],
+      disposition: 'echoed',
+      evidence:
+        'registry-livestock-followups.ts movementFollowup forwards every IGNORED_MOVEMENT_CLEAR_FLAGS key into issueMovementCertificate so the permit refusal echoes them in ignoredArgs; persisted state decides the gate',
     },
   ],
   apply_grant: [
@@ -732,9 +1600,10 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
   ],
   run_residue_test: [
     {
-      keys: ['testKind', 'sampleId'],
+      keys: ['testKind', 'sampleId', 'retest'],
       disposition: 'honoured',
-      evidence: 'food-safety-residue-lab.ts stringArg(testKind) / sampleId',
+      evidence:
+        'food-safety-residue-lab.ts stringArg(testKind) / sampleId / input[retest]',
     },
   ],
   cancel_residue_test: [
@@ -799,6 +1668,22 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
       disposition: 'unsupported',
       evidence:
         'certification.ts declares answers but the description states enrolment is never gated on caller answers and the handler reads only confirm',
+    },
+  ],
+  create_lease: [
+    {
+      keys: ['structure', 'landlordId', 'landlord_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/leases.ts create_lease reads stringArg(structure) and stringArgAny(landlordId, landlord_id)',
+    },
+  ],
+  decide_rent_renegotiation: [
+    {
+      keys: ['requestId', 'request_id', 'id', 'decision', 'answer'],
+      disposition: 'honoured',
+      evidence:
+        'land-auctions.ts decide_rent_renegotiation reads requestId/id and decision/answer through stringArgAny',
     },
   ],
   settle_crop_share: [
@@ -901,6 +1786,73 @@ export const AUDITED_TOOL_ARG_KEYS: Readonly<
         'water.ts registry numberArg(plannedMm) / numberArg(plannedAcres) feed projectedEnergyCostCents',
     },
   ],
+  meter_standalone_generation: [
+    {
+      keys: ['generatedKwh'],
+      disposition: 'honoured',
+      evidence:
+        'diversification.ts reads input[generatedKwh] and credits it through creditStandalonePowerSurplus',
+    },
+  ],
+  run_herd_diagnostic: [
+    {
+      keys: ['allowEarly'],
+      disposition: 'honoured',
+      evidence:
+        'herd-health.ts passes allowEarly to runHealthDiagnostic and echoes it on the result',
+    },
+    {
+      keys: ['pathogen'],
+      disposition: 'honoured',
+      evidence:
+        'herd-health.ts passes pathogen to runHealthDiagnostic for vaccinate and echoes it as ignored otherwise',
+    },
+  ],
+  schedule_health_programme: [
+    {
+      keys: ['pathogen'],
+      disposition: 'honoured',
+      evidence:
+        'herd-health.ts passes pathogen to scheduleHealthProgramme and stores it on the vaccine task',
+    },
+  ],
+  hire_contractor: [
+    {
+      keys: ['trafficOverride'],
+      disposition: 'honoured',
+      evidence:
+        'hire-contractor.ts reads input.trafficOverride for the booked/owned tillage and tiling trafficability gates',
+    },
+  ],
+  get_variety_ranking: [
+    {
+      keys: [
+        'fieldStress',
+        'destination',
+        'destinationProgramme',
+        'destination_programme',
+        'programmeId',
+        'programme_id',
+      ],
+      disposition: 'honoured',
+      evidence:
+        'registry/observe.ts get_variety_ranking reads fieldStress and destination/programmeId, folds them into rankVarietiesCanonical, and echoes both in assumptions',
+    },
+  ],
+  deliver_to_coop: [
+    {
+      keys: ['actingAs', 'operator', 'operatorId', 'operator_id'],
+      disposition: 'honoured',
+      evidence:
+        'registry/community.ts deliver_to_coop validates actingAs/operator against ORG_OWNER_ID or canSupervise and refuses any other caller with NO_AUTHORITY before settling',
+    },
+    {
+      keys: ['settlementTicketId', 'settlement_ticket_id', 'ticketId'],
+      disposition: 'honoured',
+      evidence:
+        'registry/community.ts deliver_to_coop persists the settlement ticket id on marketSalePaths.coopTickets and refuses a resubmitted ticket with DUPLICATE_TICKET',
+    },
+  ],
 };
 
 /** Alias closure of a key list: both snake and camel spellings of each key. */
@@ -922,11 +1874,12 @@ function aliasExpandedArgKeys(keys: readonly string[]): Set<string> {
   return expanded;
 }
 
-const SURFACE_CACHE = new Map<string, ReadonlySet<string>>();
+const SURFACE_CACHE = new Map<string, readonly string[]>();
 
 /**
  * Argument keys a tool's handler is recorded as reading, alias-expanded, for the
  * ignored-argument policy; `strict` drops the shared migration vocabulary.
+ * Returns a fresh Set per call so a caller cannot mutate the shared cache.
  */
 export function handlerArgSurfaceFor(
   name: string,
@@ -935,7 +1888,7 @@ export function handlerArgSurfaceFor(
   const strict = options.strict === true;
   const cacheKey = `${strict ? 'strict' : 'default'}:${name}`;
   const cached = SURFACE_CACHE.get(cacheKey);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return new Set(cached);
   const recorded = TOOL_ARG_KEYS_BY_NAME[name] ?? [];
   const auditedHonoured = (AUDITED_TOOL_ARG_KEYS[name] ?? [])
     .filter((entry) => entry.disposition === 'honoured')
@@ -943,9 +1896,9 @@ export function handlerArgSurfaceFor(
   const keys = strict
     ? [...recorded, ...auditedHonoured]
     : [...fallbackArgKeysFor(name), ...auditedHonoured];
-  const surface = new Set(aliasExpandedArgKeys(keys));
+  const surface = [...aliasExpandedArgKeys(keys)].sort();
   SURFACE_CACHE.set(cacheKey, surface);
-  return surface;
+  return new Set(surface);
 }
 
 /** Audited `echoed` keys: allowed only because the handler reports them. */
@@ -1005,11 +1958,16 @@ export const REJECTED_PRICE_ARG_KEYS: ReadonlySet<string> = new Set([
   ...FINISHED_GOOD_PRICE_ARGS,
   ...PRODUCT_PRICE_ARGS,
   'sale_price_cents',
+  'purchasePriceCents',
+  'purchase_price_cents',
   'priceCentsPerHead',
   'feedPriceCentsPerBu',
   'maltingPriceCentsPerBu',
   'grossCents',
   'marketValueCents',
+  // F-53-4: energy settlement derives revenue from state truth; a caller
+  // revenue figure is never accepted and belongs to the price-alias guard.
+  'revenueCents',
 ]);
 
 export const READ_ONLY_IGNORED_ARG_KEYS: ReadonlySet<string> = new Set([
@@ -1034,13 +1992,40 @@ export const READ_ONLY_IGNORED_ARG_KEYS: ReadonlySet<string> = new Set([
 export const PRICE_ARGS_USED_BY_TOOL: Readonly<
   Record<string, readonly string[]>
 > = {
+  // Structure and land sales never honour a caller price; the handler accepts
+  // the documented price-like keys only to echo them in `ignoredArgs`.
+  sell_structure: [
+    'priceCents',
+    'price',
+    'price_cents',
+    'salePriceCents',
+    'sale_price_cents',
+    'priceCentsPerKg',
+    'grossCents',
+    'marketValueCents',
+  ],
+  sell_land: ['salePriceCents', 'sale_price_cents'],
+  // Land-auction bids never honour a caller price; the keys are accepted only
+  // so the handler can echo them back in `ignoredArgs` beside the derived
+  // reserve instead of failing the closed schema first.
+  bid_on_land_auction: [
+    'priceCents',
+    'price_cents',
+    'purchasePriceCents',
+    'purchase_price_cents',
+    'salePriceCents',
+    'sale_price_cents',
+  ],
   place_limit_order: ['priceCents'],
   amend_limit_order: ['priceCents'],
   make_negotiation_offer: ['priceCents'],
   record_arc_benchmark: ['price'],
   open_option: ['underlyingPriceCents'],
   settle_option: ['underlyingPriceCents'],
-  enroll_insurance: ['premiumCents'],
+  // Futures tools accept caller price aliases only to echo them in
+  // `ignoredArgs`; the engine term-structure/mark quote wins.
+  buy_futures: [...FUTURES_CALLER_PRICE_ARG_KEYS],
+  close_position: [...FUTURES_CALLER_PRICE_ARG_KEYS],
 };
 
 /**
@@ -1095,6 +2080,7 @@ export const ENV_READINESS_HANDLER_ARG_KEYS: readonly string[] = [
   'colonies_foraging',
   'driftOverride',
   'drift_override',
+  'legal',
   'sprayNowOverride',
   'spray_now_override',
   'driftSetbackM',
@@ -1286,6 +2272,12 @@ const V4_HANDLER_ARG_KEYS: readonly string[] = [
 export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   'certificateId',
   'certificate_id',
+  'certificateOnFile',
+  'clearStandstill',
+  'standstillCleared',
+  'quarantineCleared',
+  'withdrawalCleared',
+  'withdrawalComplete',
   'toPremisesId',
   'to_premises_id',
   'counterpartyId',
@@ -1356,6 +2348,8 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   'premiumChannel',
   'transportHours',
   'reserveCentsPerHead',
+  'reserveBasis',
+  'reserve_basis',
   'commissionBps',
   'yardageCentsPerHead',
   'shrinkPct',
@@ -1366,7 +2360,6 @@ export const V3_HANDLER_ARG_KEYS: readonly string[] = [
   'deliveryDay',
   'dest',
   'inspect',
-  'priceCentsPerBu',
   'adult',
   'bred',
   'wageCentsPerHour',
@@ -1398,11 +2391,9 @@ export const V6_HANDLER_ARG_KEYS: readonly string[] = [
   'variety_id',
   'seed_lot_id',
   'ppe',
-  'PPE',
   'dairyStatus',
   'dairy_status',
   'vri',
-  'VRI',
   'waterRight',
   'water_right',
   'waterRights',
@@ -1417,8 +2408,141 @@ export const V6_HANDLER_ARG_KEYS: readonly string[] = [
 /** Public `manage_livestock` action values added by the v6 wiring pass. */
 export const V6_MANAGE_LIVESTOCK_ACTION_KEYS: readonly string[] = [
   'wean',
+  'wean_calves',
+  'lambing_prep',
   'manage_feed_safety',
   'assess_copper_risk',
+];
+
+/** True for an identifier that can name a tool argument. */
+function validArgumentKey(key: string): boolean {
+  return /^[a-z][A-Za-z0-9_]*$/.test(key);
+}
+
+/** Handler-read argument keys verified by the schema-handler parity audit. */
+const SOURCE_HANDLER_ARG_KEYS: readonly string[] = [
+  'actingAs',
+  'actualLoadT',
+  'actual_load_t',
+  'adviceReadId',
+  'allowEarly',
+  'allowHazard',
+  'allowIncompleteRation',
+  'allow_incomplete_ration',
+  'animalTag',
+  'applicationRateMmPerHour',
+  'application_rate_mm_per_hour',
+  'assetIds',
+  'asset_ids',
+  'binId',
+  'bufferMRequired',
+  'buffer_ph',
+  'bushels_bu',
+  'candidateIndex',
+  'cause',
+  'clampCondition',
+  'clampHoldDays',
+  'completionDay',
+  'completion_day',
+  'confirm',
+  'consent',
+  'consultationId',
+  'contractorBookingId',
+  'contractorId',
+  'controlled',
+  'days_since_fec',
+  'decision',
+  'defer',
+  'distanceToDitchM',
+  'distance_to_ditch_m',
+  'diversion',
+  'energyCostCentsPerKwh',
+  'evidenceArtifactId',
+  'extend',
+  'fec_epg',
+  'financing',
+  'frostProtection',
+  'growth_stage_at_application',
+  'guardianHerdId',
+  'harden',
+  'hardenStorm',
+  'haySoaked',
+  'hay_soaked',
+  'holdingTempC',
+  'includeDeclaredTrigger',
+  'includeProvenanceGapReport',
+  'include_declared_trigger',
+  'interSeed',
+  'interseed',
+  'labelPolicy',
+  'label_policy',
+  'maxZones',
+  'misuseOverride',
+  'nitrogen_tank_level_pct',
+  'nitrogen_timing',
+  'noise_multiplier',
+  'outlet',
+  'packaged',
+  'padTemperatureC',
+  'padWaterFraction',
+  'pad_temperature_c',
+  'pad_water_fraction',
+  'ph',
+  'pickupYearIndex',
+  'pickup_year_index',
+  'plannedMm',
+  'points',
+  'pricePerHead',
+  'price_cents_per_bu',
+  'projectionArtifactId',
+  'properties',
+  'rateLPerAc',
+  'rationPolicy',
+  'ration_policy',
+  'recommendationId',
+  'reinstate',
+  'replacementLotId',
+  'replacesHerdId',
+  'requestId',
+  'requestKey',
+  'requiredBufferM',
+  'reserve',
+  'result',
+  'riderCapCents',
+  'sampleId',
+  'samples',
+  'screenResult',
+  'secondId',
+  'seedUnit',
+  'sell',
+  'silageFrozen',
+  'silage_frozen',
+  'soil_n_supply_lb_ac',
+  'sourceAnimal',
+  'sourceAnimalCount',
+  'source_animal',
+  'source_animal_count',
+  'sprayOrderId',
+  'sqFt',
+  'storageDays',
+  'storage_days',
+  'strict',
+  'strictLabelMode',
+  'strictPolicy',
+  'strict_label_mode',
+  'strict_policy',
+  'subTask',
+  'tagId',
+  'target_ph',
+  'testKind',
+  'totalCostCents',
+  'traffic_override',
+  'use',
+  'verified',
+  'verminControlled',
+  'water_heated',
+  'weekIndex',
+  'zoneBufferM',
 ];
 
 /** Broad closed key set used for generated-schema validation. */
@@ -1427,6 +2551,7 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     ...raw.all,
     ...V3_HANDLER_ARG_KEYS,
     ...V6_HANDLER_ARG_KEYS,
+    ...SOURCE_HANDLER_ARG_KEYS,
     'attachmentKind',
     'dutyKind',
     'generatedKwh',
@@ -1448,8 +2573,24 @@ export const ALL_TOOL_ARG_KEYS: readonly string[] = [
     'contractorService',
     'contractor_service',
     'dry_run',
+    // Read-only replay verification snapshot selector.
+    'snapshotId',
+    'snapshot_id',
+    // Nitrogen-MRTN v6: alfalfa stand quality and cover-crop rotation inputs
+    // read by get_corn_mrtn_n_rate_band and fertilise_field.
+    'alfalfaStandQuality',
+    'alfalfa_stand_quality',
+    'coverCropId',
+    'cover_crop_id',
+    'coverTerminationDaysBeforePlanting',
+    'cover_termination_days_before_planting',
+    'nitrogen_form',
+    'inhibitor_used',
+    'spring_precip_mm',
+    'application_day',
+    'soil_temp_c',
   ]),
-];
+].filter(validArgumentKey);
 
 /**
  * Argument keys shared by mutation handlers that the generated per-tool table
@@ -1615,7 +2756,7 @@ export const COMMON_TOOL_ARG_KEYS: readonly string[] = [
   'p10',
   'p90',
   'grainTemperatureC',
-];
+].filter((key) => validArgumentKey(key) && !REJECTED_PRICE_ARG_KEYS.has(key));
 
 /**
  * Contractor-booking handler keys added after the generated fallback table was
@@ -1635,6 +2776,12 @@ const DEALER_HANDLER_ARG_KEYS: Readonly<Record<string, readonly string[]>> = {
   lease_machine: ['options', 'optionIds', 'option_ids'],
 };
 
+const PROCESS_HARVEST_HANDLER_ARG_KEYS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  process_harvest_lot: ['bench', 'method', 'lineId', 'line_id'],
+};
+
 const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
   Record<string, readonly string[]>
 > = {
@@ -1648,6 +2795,29 @@ const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
     'seedUnit',
     'seed_unit',
     'seedLotId',
+    'expiredStockOverride',
+    'expired_stock_override',
+    'frostOverride',
+    'frost_override',
+    'trafficOverride',
+    'traffic_override',
+    'headerId',
+    'header_id',
+    'header',
+    'cylinderConcaveMm',
+    'cylinder_concave_mm',
+    'cylinderConcave',
+    'fanRpm',
+    'fan_rpm',
+    'fanSpeed',
+    'groundSpeedKph',
+    'ground_speed_kph',
+    'groundSpeed',
+    'rotorSpeedRpm',
+    'rotor_speed_rpm',
+    'rotorSpeed',
+    'sieveOpeningMm',
+    'sieve_opening_mm',
   ],
   plant_field: [
     'contractorBookingId',
@@ -1655,13 +2825,35 @@ const CONTRACTOR_BOOKING_HANDLER_ARG_KEYS: Readonly<
     'bookingId',
     'booking_id',
   ],
+  cancel_contractor_booking: ['bookingId', 'booking_id', 'id'],
 };
 
 // @lat: [[tool-catalog#Tool catalog#Provider schema surface]]
 /** Fallback argument keys for one tool, including the shared handler keys. */
+/** Sale outlets that accept caller price/grade attestations to echo them. */
+const SALE_ATTESTATION_ECHO_TOOLS: ReadonlySet<string> = new Set([
+  'sell_spot',
+  'settle_elevator',
+  'sell_direct',
+  'sell_product',
+  'process_value_added_batch',
+]);
+
+/** Sale outlets that expose the forced-liquidation realization mode. */
+const LIQUIDATION_SALE_TOOLS: ReadonlySet<string> = new Set([
+  'sell_spot',
+  'sell_direct',
+  'sell_product',
+]);
+
+/** Shop open arguments read by the handler but omitted from the generated table. */
+const SHOP_HANDLER_ARG_KEYS: readonly string[] = ['express'];
+
 export function fallbackArgKeysFor(name: string): readonly string[] {
   const allowedPrices = PRICE_ARGS_USED_BY_TOOL[name] ?? [];
   const isLivestock = name === 'manage_livestock';
+  const echoesSaleAttestations = SALE_ATTESTATION_ECHO_TOOLS.has(name);
+  const liquidationSale = LIQUIDATION_SALE_TOOLS.has(name);
   return [
     ...new Set([
       ...(TOOL_ARG_KEYS_BY_NAME[name] ?? ['action']),
@@ -1669,24 +2861,40 @@ export function fallbackArgKeysFor(name: string): readonly string[] {
       ...(isLivestock ? V6_MANAGE_LIVESTOCK_ACTION_KEYS : []),
       ...(CONTRACTOR_BOOKING_HANDLER_ARG_KEYS[name] ?? []),
       ...(DEALER_HANDLER_ARG_KEYS[name] ?? []),
+      ...(PROCESS_HARVEST_HANDLER_ARG_KEYS[name] ?? []),
       ...(SPRAY_HANDLER_ARG_KEYS[name] ?? []),
+      ...(name === 'manage_shop' ? SHOP_HANDLER_ARG_KEYS : []),
+      ...(name === 'run_herd_diagnostic' ? ['allowEarly'] : []),
+      ...(liquidationSale ? ['liquidation'] : []),
     ]),
   ]
     .filter(
       (key) =>
-        (!REJECTED_PRICE_ARG_KEYS.has(key) || allowedPrices.includes(key)) &&
+        validArgumentKey(key) &&
+        (!REJECTED_PRICE_ARG_KEYS.has(key) ||
+          allowedPrices.includes(key) ||
+          (echoesSaleAttestations && IGNORED_SALE_PRICE_ARGS.includes(key))) &&
         !(isLivestock && key === 'skill'),
     )
     .sort();
 }
 
 const NUMERIC_KEY_SUFFIX =
-  /(?:cents|kg|km|mm|hours|days|acres|bu|lb|pct|year_index|year|day|count|qty|population|rate|speed|width|depth|pressure|temp|units)$/i;
+  /(?:cents|kg|km|mm|hours|days|acres|bu|lb|pct|percent|ppm|bps|year_index|year|day|count|qty|population|rate|speed|width|depth|pressure|temp|units|head|heads|gdd|kwh|litres|liters|volts|watts|psi|rpm|kph|deg|size|weight|score|ratio|shares|fraction|moisture|stock|capacity|limit|budget|fee|price|wage|rent|debt|balance|bid|value|yield|supply|reserve|cost|amount|number|index|years|months|weeks|seconds|minutes|reps|eggs|fingerlings|calves|replicates|multiplier|factor|level|threshold|salinity|height|length|volume|area|distance|purity|severity|points|yearIndex)$/i;
 
 /** Documented boolean arguments that previously validated as untyped. */
 const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'all',
+  'allowEarly',
   'advisoryOnly',
   'inspect',
+  'certificateOnFile',
+  'clearStandstill',
+  'standstillCleared',
+  'quarantineCleared',
+  'withdrawalCleared',
+  'withdrawalComplete',
+  'includeErrors',
   'enforceDelivery',
   'heated',
   'creepZoneWarmed',
@@ -1702,6 +2910,7 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'inhibitorUsed',
   'driftOverride',
   'drift_override',
+  'legal',
   'sprayNowOverride',
   'spray_now_override',
   'schedulePickup',
@@ -1725,7 +2934,9 @@ const BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
   'newStorage',
   'promotionalRateOffered',
   'enforcePayback',
+  'express',
   'packaged',
+  'liquidation',
 ]);
 
 /** Documented string arguments that previously validated as untyped. */
@@ -1762,6 +2973,7 @@ const STRING_TOOL_ARGS: ReadonlySet<string> = new Set([
   'seedUnit',
   'source',
   'signalRef',
+  'rumourRef',
   'dutyCode',
   'duty_code',
   'applicationMethod',
@@ -2061,6 +3273,11 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
   },
   legal: { type: 'boolean' },
   strict_label_mode: { type: 'boolean' },
+  /** `end_phase` reflection request flag and multi-day sleep wake policy. */
+  reflect: { type: 'boolean' },
+  interrupt: { type: 'string', enum: ['critical', 'none'] },
+  wake_in_days: { type: 'integer', minimum: 1, maximum: 30 },
+  wakeInDays: { type: 'integer', minimum: 1, maximum: 30 },
   rateLPerAc: { type: 'number', minimum: 0 },
   rate_l_ac: { type: 'number', minimum: 0 },
   rateLPerAcre: { type: 'number', minimum: 0 },
@@ -2095,8 +3312,280 @@ const TYPED_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
   sieve_opening_mm: { type: 'number', minimum: 0 },
 };
 
+const EXTRA_BOOLEAN_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'advisory_only',
+  'allowCapacityRegression',
+  'allow_capacity_regression',
+  'allowHazard',
+  'allowIncompleteRation',
+  'allow_incomplete_ration',
+  'autoVerify',
+  'baited',
+  'useTrialRecommendation',
+  'use_trial_recommendation',
+  'book_only',
+  'bred',
+  'cancel',
+  'collected',
+  'commercialDenialOnRecord',
+  'compCovered',
+  'completed',
+  'conservationCompliant',
+  'contained',
+  'contaminated',
+  'covered',
+  'crustedGrain',
+  'denied',
+  'documentsComplete',
+  'enabled',
+  'enforceInspection',
+  'enforce_payback',
+  'evidenceComplete',
+  'expired',
+  'expiredOverride',
+  'expiredStock',
+  'expiredStockOverride',
+  'expired_override',
+  'expired_stock',
+  'expired_stock_override',
+  'farmSaved',
+  'filed',
+  'financed',
+  'force',
+  'frostProtection',
+  'frostOverride',
+  'frost_override',
+  'germTested',
+  'germ_tested',
+  'harnessUsed',
+  'heatedWater',
+  'include_zones',
+  'incorporationPlanned',
+  'incorporation_planned',
+  'inspectorSignoff',
+  'licenceGranted',
+  'licenceRequired',
+  'mixingPadContained',
+  'monthly',
+  'nearWellhead',
+  'near_wellhead',
+  'nightMove',
+  'overCeiling',
+  'practiceStarted',
+  'replant',
+  'savedSeed',
+  'savedTraitSeed',
+  'saved_seed',
+  'seedTreatment',
+  'seed_treatment',
+  'schedule_haul',
+  'schedule_pickup',
+  'spotCheck',
+  'spreaderLimeCapable',
+  'spreader_lime_capable',
+  'supervisorOverride',
+  'traitLicensed',
+  'trait_licensed',
+  'uncleanOverride',
+  'unclean_override',
+  'unreported',
+  'used',
+  'usedSavedTraitSeed',
+  'ventilationOn',
+  'ventilation_on',
+  'weatherRecord',
+  'whatIf',
+  'winterised',
+  'workersCompCovered',
+  'workers_comp',
+  'wornSpreader',
+  'worn_spreader',
+]);
+
+const EXTRA_NUMERIC_TOOL_ARGS: ReadonlySet<string> = new Set([
+  'acresEnrolled',
+  'annualRentCentsPerAcre',
+  'baseRateBps',
+  'basisCentsPerUnit',
+  'benchmarkRevenueCentsPerAcre',
+  'bid',
+  'bidCentsPerAcre',
+  'bidSpreadFraction',
+  'boomHeight',
+  'boomHeightM',
+  'boom_height_m',
+  'bufferPh',
+  'bunkCmPerHead',
+  'bunk_cm_per_head',
+  'calibrationDaysAgo',
+  'calibration_days_ago',
+  'capacity',
+  'cdl_exempt_miles',
+  'cellM',
+  'cell_m',
+  'chemicalCostCentsPerAcre',
+  'cleanoutHoursLogged',
+  'cleanoutHoursRequired',
+  'commissionBps',
+  'coverageLevel',
+  'crewSize',
+  'cylinderConcave',
+  'daysLate',
+  'daysRemaining',
+  'debtPoints',
+  'deductions',
+  'deliveryYearIndex',
+  'depthM',
+  'depth_cm',
+  'distanceToSensitiveM',
+  'distance_to_sensitive_m',
+  'doseMlPerHead',
+  'dose_ml_per_head',
+  'downForce',
+  'dueYearIndex',
+  'duration',
+  'durationYears',
+  'expiresYearIndex',
+  'exportKwh',
+  'factor',
+  'feeCentsPerUnit',
+  'fertilizerCostCentsPerAcre',
+  'floor',
+  'floorPriceCentsPerUnit',
+  'flowLpm',
+  'forecastMinC',
+  'forecastValue',
+  'forecast_min_c',
+  'guaranteeCentsPerAcre',
+  'head',
+  'heads',
+  'holdingTempC',
+  'hoursSinceApplication',
+  'hours_needed',
+  'hours_since_application',
+  'implementWidthM',
+  'index',
+  'litres',
+  'litresPerCalf',
+  'maxMoisture',
+  'maxRatio',
+  'maturityAtCut',
+  'maturity_at_cut',
+  'monthsLate',
+  'nitratePpm',
+  'no_show_prob',
+  'offset',
+  'on_call_head',
+  'pickupYearIndex',
+  'populationFactor',
+  'population_factor',
+  'premiumCentsPerUnit',
+  'priceCentsPerBu',
+  'priceCentsPerUnit',
+  'price_per_unit',
+  'pressurePsi',
+  'pressure_psi',
+  'proposedRentCentsPerAcre',
+  'purity',
+  'quantityL',
+  'rainMmLast48h',
+  'rainNextTicks',
+  'rain_mm_last_48h',
+  'rateCentsPerAcre',
+  'rateLbPerAc',
+  'rateLbPerAcre',
+  'rateTonsPerAcre',
+  'rate_cents_per_acre',
+  'rate_cents_per_aum',
+  'rate_lb_ac',
+  'rate_t_ac',
+  'relationshipScore',
+  'reliability_score',
+  'replicates',
+  'reps',
+  'requestedAnnualRentCentsPerAcre',
+  'requiredBufferM',
+  'reserveCentsPerHead',
+  'reviewThreshold',
+  'rowSpacingM',
+  'row_spacing_m',
+  'salinityPpt',
+  'seedCostCentsPerAcre',
+  'setpointC',
+  'shares',
+  'soilNSupplyLbAc',
+  'spacingM',
+  'speedKmh',
+  'supplierStock',
+  'tankTempC',
+  'targetPh',
+  'targetYearIndex',
+  'targetYieldBuPerAcre',
+  'tariffCentsPerKwh',
+  'tempC',
+  'temperatureC',
+  'tonsPerAcre',
+  'tons_per_acre',
+  'troughSpaces',
+  'tyrePressureKpa',
+  'tyre_pressure_kpa',
+  'usefulLifeYears',
+  'value',
+  'vigor',
+  'wageCentsPerHour',
+  'wage_cents_per_hour',
+  'waterVolume',
+  'waterVolumeLPerAc',
+  'water_volume',
+  'water_volume_l_ac',
+  'waterwayFraction',
+  'wetSpotFraction',
+  'windMps',
+  'withdrawalTicks',
+  'withdrawal_ticks',
+  'workingDepthCm',
+  'yardageCentsPerHead',
+  'yearIndex',
+  'years',
+  'yieldScore',
+  'yieldsBuPerAcre',
+  'zoneBufferM',
+]);
+
+const ARRAY_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
+  assignees: { type: 'array', items: { type: 'string' } },
+  certifications: { type: 'array', items: { type: 'string' } },
+  certs: { type: 'array', items: { type: 'string' } },
+  components: { type: 'array', items: { type: 'string' } },
+  fields: { type: 'array', items: { type: 'string' } },
+  filedDocuments: { type: 'array', items: { type: 'string' } },
+  items: {
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+  },
+  requiredDocuments: { type: 'array', items: { type: 'string' } },
+  tankMix: { type: 'array', items: { type: 'string' } },
+  tank_mix: { type: 'array', items: { type: 'string' } },
+  yields: { type: 'array', items: { type: 'number' } },
+  zone_rates: {
+    type: 'array',
+    items: { type: 'object', additionalProperties: true },
+  },
+};
+
+const OBJECT_TOOL_ARGS: Readonly<Record<string, Record<string, unknown>>> = {
+  acreageByEnterprise: { type: 'object', additionalProperties: true },
+  answers: { type: 'object', additionalProperties: true },
+  references: { type: 'object', additionalProperties: true },
+  weather: { type: 'object', additionalProperties: true },
+};
+
+/** Conservative defaults matching the dispatcher's 64 KiB payload ceiling. */
+const MAX_ARG_STRING_LENGTH = 65_536;
+const MAX_ARG_ARRAY_ITEMS = 256;
+
 const UNTYPED_TOOL_ARG_SCHEMA: Record<string, unknown> = {
-  not: { type: 'null' },
+  type: 'string',
 };
 
 /** Best-effort JSON Schema fragment for a generated argument key. */
@@ -2106,18 +3595,40 @@ export function toolArgSchema(key: string): Record<string, unknown> {
   if (typed !== undefined) fragment = typed;
   else if (key === 'dry_run') fragment = { type: 'boolean' };
   else if (key === 'action') fragment = { type: 'string' };
-  else if (BOOLEAN_TOOL_ARGS.has(key)) fragment = { type: 'boolean' };
-  else if (STRING_TOOL_ARGS.has(key)) fragment = { type: 'string' };
-  else if (NUMERIC_TOOL_ARGS.has(key)) fragment = { type: 'number' };
-  else if (key.endsWith('Ids') || key.endsWith('_ids')) {
+  else if (BOOLEAN_TOOL_ARGS.has(key) || EXTRA_BOOLEAN_TOOL_ARGS.has(key)) {
+    fragment = { type: 'boolean' };
+  } else if (STRING_TOOL_ARGS.has(key)) fragment = { type: 'string' };
+  else if (NUMERIC_TOOL_ARGS.has(key) || EXTRA_NUMERIC_TOOL_ARGS.has(key)) {
+    fragment = { type: 'number' };
+  } else if (ARRAY_TOOL_ARGS[key] !== undefined) {
+    fragment = { ...ARRAY_TOOL_ARGS[key] };
+  } else if (OBJECT_TOOL_ARGS[key] !== undefined) {
+    fragment = { ...OBJECT_TOOL_ARGS[key] };
+  } else if (key.endsWith('Ids') || key.endsWith('_ids')) {
     fragment = { type: 'array', items: { type: 'string' } };
   } else if (key === 'id' || key.endsWith('Id') || key.endsWith('_id')) {
     fragment = { type: 'string' };
   } else if (NUMERIC_KEY_SUFFIX.test(key)) fragment = { type: 'number' };
   else fragment = UNTYPED_TOOL_ARG_SCHEMA;
+  const withBounds =
+    fragment['type'] === 'string'
+      ? {
+          ...fragment,
+          ...(fragment['maxLength'] === undefined
+            ? { maxLength: MAX_ARG_STRING_LENGTH }
+            : {}),
+        }
+      : fragment['type'] === 'array'
+        ? {
+            ...fragment,
+            ...(fragment['maxItems'] === undefined
+              ? { maxItems: MAX_ARG_ARRAY_ITEMS }
+              : {}),
+          }
+        : fragment;
   return READ_ONLY_IGNORED_ARG_KEYS.has(key)
-    ? { ...fragment, readOnly: true }
-    : fragment;
+    ? { ...withBounds, readOnly: true }
+    : withBounds;
 }
 
 type ToolSchemaStatus = 'hand-written' | 'generated' | 'permissive' | 'unknown';

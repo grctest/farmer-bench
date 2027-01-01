@@ -6,11 +6,11 @@ The lens is one narrow slice of the farm: **continuous wind speed × direction �
 
 ## Verdict
 
-**Partial — the continuous drift engine is live and consequential, but the agent-facing decision surface is internally inconsistent and the profit lens is a soil proxy.**
+**Implemented — the continuous wind-drift engine is live, internally coherent, and exposed end-to-end through the public tool surface.**
 
-- **Technical support:** continuous drift risk (`driftComplaintRisk`), wind-scaled setback (`driftSetbackDistanceM`), geometric deposition (`driftDepositionFactor`), the spray hold/proceed gate (`sprayDriftDecision` wired into `spray_field` and observation), and the complaint → standing → NAV chain (`applySprayDriftComplaints`) all execute and mutate persisted state.
-- **Decision-surface coherence:** **not** coherent. Two different tolerances are live (`0.25` in `get_drift_risk` vs `0.35` in `spray_field`/observation), the risk and deposition paths use **opposite wind-direction conventions (180° apart)**, `get_drift_risk`'s advertised `bufferM` argument is rejected by dispatch validation, and `driftGeometry.nearestTargetDistanceM` reports kilometres under a metre name.
-- **Profit lens:** the committed counterfactual for this prompt is `soilLens('wind-drift-downwind-exposure-farmer', 'soil.organicMatterPct + N', FERTILE, DEPLETED, ['sheltered', 'wind-drifted'])` — a soil proxy whose careful/control hashes are shared by 11 environmental lenses. No fixed-seed 365-day drift-specific economic differential exists.
+- **Technical support:** continuous drift risk (`driftComplaintRisk`), wind- and direction-scaled setback (`driftSetbackDistanceM`), geometric deposition (`driftDepositionFactor`), the spray hold/proceed gate (`sprayDriftDecision` wired into `spray_field` and observation), and the complaint → standing → NAV chain (`applySprayDriftComplaints`) all execute and mutate persisted state.
+- **Decision-surface coherence:** **coherent.** `DRIFT_RISK_TOLERANCE` (0.25) is the single tolerance authority for `get_drift_risk`, the `spray_field` gate and observation; all authorities share the meteorological ("from") wind convention through `downwindBearingDeg`; `get_drift_risk`'s `bufferM`/`cropId`/`fieldId` arguments are admitted by its closed provider schema; `driftGeometry.nearestTargetDistanceM` reports metres and points at `get_drift_risk`; forecasts publish a `windDirectionDeg` band; gate, observation and settlement share the regime-aware weather resolver.
+- **Profit lens:** the counterfactual is a wind-drift geometry lens (`windDriftLens`): identical soil, field location × wind direction × neighbour distance priced through `driftDepositionFactor`. The committed baseline hash is intentionally not regenerated in this pass (recorded in `verification.md`).
 
 ## Evidence summary
 

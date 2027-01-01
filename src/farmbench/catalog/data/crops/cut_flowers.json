@@ -1,6 +1,6 @@
 {
   "id": "cut_flowers",
-  "name": "Annual cut flowers (mixed bedding)",
+  "name": "Cut flowers — repeat-cut bouquet flowers",
   "category": "flowers",
   "stand_life_years": 1,
   "cutting": {
@@ -16,7 +16,7 @@
   "gdd": {
     "base_c": 5,
     "upper_c": 30,
-    "to_maturity_c_days": 650,
+    "to_maturity_c_days": 300,
     "basis": "per_cut",
     "vernalization_included": false
   },
@@ -45,6 +45,16 @@
     "amount_cents": 650,
     "unit": "bunch",
     "basis": "spot_reference"
+  },
+  "market_profile": {
+    "pre_harvest_peak_day": 126,
+    "harvest_peak_day": 204,
+    "pre_harvest_premium": 0.1,
+    "pre_harvest_width_days": 18,
+    "harvest_discount": 0.1,
+    "harvest_width_days": 24,
+    "volatility": 0.012,
+    "unit": "bunch"
   },
   "soil_service_credit_cents_ac": null,
   "water_sensitivity_peak": "flowering",

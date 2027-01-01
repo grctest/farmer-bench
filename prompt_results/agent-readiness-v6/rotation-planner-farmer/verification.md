@@ -160,3 +160,19 @@ and rotation memory; Tillage strategy and field plans), `crop-operations.md`
 - Documented defects: R-01 … R-14 (`findings-and-fixes.md`)
 - Runtime-probed claims: 0
 
+## Remediation verification (2026-12-31)
+
+Exact commands run and results:
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts tests/field-history.test.ts`
+  → **24 pass, 0 fail** (78 expect calls). Covers R-01..R-14 regression scenarios plus the updated legume-credit contract.
+- `timeout 180 bun test tests/unit/wave2-scheduler-rotation.test.ts tests/unit/engine/zone-persistence.test.ts tests/unit/engine/crop-zones.test.ts`
+  → **32 pass, 0 fail** (155 expect calls). Confirms the corrected single-channel rotation pricing and existing zone/history behaviour.
+- `timeout 180 bun test tests/unit/v6-observation-schema.test.ts`
+  → rotation expectation updated to `get_field_status` passes; an unrelated pre-existing opportunity-enablingTool assertion (`manage_livestock action:sell`) also fails and was not touched (outside this report's scope).
+- `timeout 180 bunx biome check` on the 13 touched source files and 4 touched test files
+  → formatting applied; only pre-existing unrelated lint diagnostics remain in untouched parts of `crop-completion-harvest.ts` (empty unused imports) and `field-work.ts` (unused import / shadowed lambda parameter). No new diagnostics introduced by the remediation diff.
+- No `lat.md` file was changed, so `lat check` was not required.
+- No fixed-seed 365-day probe was run; economic result remains **not established**.
+- Reference/golden artifacts: `docs/reference/tools/*.json` may be stale for the updated `plant_field` / `record_crop_plan` / `get_crop_guide` schemas and outputs; **not regenerated** per the scope rule.
+

@@ -12,6 +12,7 @@ import {
   plantZone,
   type ZoneWithCrop,
 } from '../../../src/farmbench/engine/crop-zones.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
@@ -49,7 +50,7 @@ function withZones(
   if (field === undefined) throw new Error('missing field');
   return {
     ...state,
-    clock: { ...state.clock, day },
+    clock: clockAtTick((day - 1) * 4),
     fields: state.fields.map((candidate) =>
       candidate.id === field.id
         ? {
@@ -131,7 +132,9 @@ async function runAllOrders(
       (order) => order.status === 'active',
     );
     if (!active) current = activateFirstPending(current);
-    current = runTick(current, [scheduler]);
+    current = runTick(current, [scheduler], undefined, undefined, {
+      allowPartialSystems: true,
+    });
   }
   return current;
 }
@@ -383,7 +386,7 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
     ).toBe(true);
   });
 
-  test('whole-field harvest fans out to mature zones; PHI blocks per zone', async () => {
+  test('whole-field harvest fans out to mature zones; PHI downgrades per zone', async () => {
     const run = await createRun({ seed: 'zone-tools-harvest' });
     const session = createSession(run);
     const budget = { count: 0 };
@@ -445,10 +448,9 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       notices?: { code: string }[];
     };
     const byId = new Map(data.zoneResults.map((line) => [line.zoneId, line]));
-    expect(byId.get('Z-01')).toMatchObject({
-      ok: false,
-      code: 'ZONE_PHI_BLOCKED',
-    });
+    // A PHI zone still harvests (sample grade + violation), matching the
+    // whole-field path instead of refusing per zone.
+    expect(byId.get('Z-01')).toMatchObject({ ok: true });
     expect(byId.get('Z-02')).toMatchObject({ ok: true });
     expect(
       (data.notices ?? []).some(
@@ -456,13 +458,14 @@ describe('W2-D zone tools + fan-out + D/E commits', () => {
       ),
     ).toBe(true);
 
-    // Zone-scoped harvest of the PHI-blocked zone refuses with the per-zone code.
-    const blocked = await call(session, budget, 'harvest_field', {
+    // Zone-scoped harvest of a zone that is now committed is refused by the
+    // duplicate-order gate rather than the old PHI block.
+    const again = await call(session, budget, 'harvest_field', {
       fieldId: field.id,
       zoneId: 'Z-01',
       frostOverride: true,
     });
-    expect(blocked.code).toBe('ZONE_PHI_BLOCKED');
+    expect(again.code).not.toBe('ZONE_PHI_BLOCKED');
   });
 
   test('zoned frost harvest requires override and persists quality risk', async () => {
@@ -995,6 +998,228 @@ describe('zone observability read lane', () => {
       fieldId: field.id,
     });
     expect(grid.code).toBe('OK');
+  });
+});
+
+describe('zone fan-out empty eligibility and persisted skip notice', () => {
+  test('all-fallow whole-field harvest refuses without booking an order', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres / 2 }, { acres: field.acres / 2 }],
+    });
+    setState(session, {
+      ...session.run.state,
+      fields: session.run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              zones: zones as unknown as NonNullable<
+                typeof candidate.zones
+              >,
+            }
+          : candidate,
+      ),
+    });
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'combine_class7',
+      attachmentId: 'corn_header_8row',
+      operation: 'harvest',
+    });
+    const before = session.run.state.workOrders.length;
+    const res = await invokeTool(session, 'harvest_field', {
+      fieldId: field.id,
+      frostOverride: true,
+    });
+    expect(res.code).toBe('ZONE_NOT_MATURE');
+    const data = res.data as {
+      zoneResults?: { zoneId: string; ok: boolean; code?: string }[];
+    };
+    expect(data.zoneResults?.length).toBe(2);
+    expect(data.zoneResults?.every((line) => !line.ok)).toBe(true);
+    expect(session.run.state.workOrders.length).toBe(before);
+  });
+
+  test('all-occupied whole-field plant refuses without booking an order or consuming seed', async () => {
+    const run = await createRun({ seed: 'zone-all-occupied-plant' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres / 2 }, { acres: field.acres / 2 }],
+    });
+    const planted = zones.reduce(
+      (current, zone) =>
+        plantZone(current, {
+          fieldId: field.id,
+          zoneId: zone.id,
+          cropId: 'corn',
+          day: 120,
+          yearIndex: 0,
+          zoneAcres: zone.acres,
+          soilTempC: 20,
+          catalogMaxYield: 220,
+        }),
+      zones,
+    );
+    const base = withZones(session, planted, 120);
+    const seedUnits = 33_500 * field.acres * 2;
+    setState(session, {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-TEST-SEED-CORN',
+          productId: 'seed-corn',
+          quantity: seedUnits,
+          unit: 'seeds',
+          valueCents: seedUnits,
+        },
+      ],
+    });
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    const before = session.run.state.workOrders.length;
+    const res = await invokeTool(session, 'plant_field', {
+      fieldId: field.id,
+      cropId: 'corn',
+      seedUnits: 33_500 * field.acres,
+      frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(res.code).toBe('FIELD_OCCUPIED');
+    const data = res.data as {
+      zoneResults?: { zoneId: string; ok: boolean; code?: string }[];
+    };
+    expect(data.zoneResults?.length).toBe(2);
+    expect(
+      data.zoneResults?.every(
+        (line) => !line.ok && line.code === 'ZONE_OCCUPIED',
+      ),
+    ).toBe(true);
+    expect(session.run.state.workOrders.length).toBe(before);
+    const seedLot = session.run.state.inventory.find(
+      (lot) => lot.id === 'L-TEST-SEED-CORN',
+    );
+    expect(seedLot?.quantity).toBe(seedUnits);
+  });
+
+  test('mixed-field whole-field plant persists MIXED_FIELD_USE_ZONE_TOOL to get_notices', async () => {
+    const run = await createRun({ seed: 'zone-mixed-notice-persisted' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres / 2 }, { acres: field.acres / 2 }],
+    });
+    const planted = plantZone(zones, {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 120,
+      yearIndex: 0,
+      zoneAcres: zones[0]?.acres ?? 50,
+      soilTempC: 12,
+      catalogMaxYield: 220,
+    });
+    const base = withZones(session, planted, 120);
+    const seedUnits = 140000 * zones[1]!.acres;
+    setState(session, {
+      ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-TEST-SEED-SOY',
+          productId: 'seed-soybean',
+          quantity: seedUnits,
+          unit: 'seeds',
+          valueCents: seedUnits,
+        },
+      ],
+    });
+    await invokeTool(session, 'configure_machine', {
+      machineId: 'row_crop_tractor_150',
+      attachmentId: 'planter_8row',
+      operation: 'plant',
+    });
+    const res = await invokeTool(session, 'plant_field', {
+      fieldId: field.id,
+      cropId: 'soybean',
+      seedUnits,
+      frostOverride: true,
+      machine_id: 'row_crop_tractor_150',
+      operator: 'W-owner',
+    });
+    expect(res.code).toBe('OK');
+    const persisted = session.run.state.notices.find(
+      (notice) => notice.code === 'MIXED_FIELD_USE_ZONE_TOOL',
+    );
+    expect(persisted).toBeDefined();
+    expect(persisted?.message).toContain('Z-01');
+    expect(persisted?.enablingTool).toBe('get_zone_detail');
+    const notices = await invokeTool(session, 'get_notices', {});
+    expect(notices.code).toBe('OK');
+    expect(JSON.stringify(notices.data)).toContain('MIXED_FIELD_USE_ZONE_TOOL');
+  });
+
+  test('per-zone reads expose standStatus, planting day and GDD progress', async () => {
+    const run = await createRun({ seed: 'zone-obs-stand-readout' });
+    const session = createSession(run);
+    const field = session.run.state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const { zones } = buildStripField({
+      fieldId: field.id,
+      fieldAcres: field.acres,
+      strips: [{ acres: field.acres / 2 }, { acres: field.acres / 2 }],
+    });
+    const planted = plantZone(zones, {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+      cropId: 'corn',
+      day: 120,
+      yearIndex: 0,
+      zoneAcres: zones[0]?.acres ?? 50,
+      soilTempC: 12,
+      catalogMaxYield: 220,
+    });
+    setState(session, withZones(session, planted, 120));
+    const status = await invokeTool(session, 'get_field_status', {
+      fieldId: field.id,
+      include_zones: true,
+    });
+    expect(status.code).toBe('OK');
+    const statusZones =
+      (status.data as { fields?: { zones?: Record<string, unknown>[] }[] })
+        .fields?.[0]?.zones ?? [];
+    const z01 = statusZones.find((zone) => zone.zoneId === 'Z-01');
+    expect(z01?.['standStatus']).toBe('active');
+    expect(z01?.['plantingDay']).toBe(120);
+    expect(z01?.['plantingYear']).toBe(0);
+    expect(typeof z01?.['gddAccrued']).toBe('number');
+    expect(typeof z01?.['gddTarget']).toBe('number');
+    const detail = await invokeTool(session, 'get_zone_detail', {
+      fieldId: field.id,
+      zoneId: 'Z-01',
+    });
+    expect(detail.code).toBe('OK');
+    const detailData = detail.data as Record<string, unknown>;
+    expect(detailData['standStatus']).toBe('active');
+    expect(detailData['plantingDay']).toBe(120);
+    expect(detailData['plantingYear']).toBe(0);
+    expect(typeof detailData['gddAccrued']).toBe('number');
+    expect(typeof detailData['gddTarget']).toBe('number');
   });
 });
 

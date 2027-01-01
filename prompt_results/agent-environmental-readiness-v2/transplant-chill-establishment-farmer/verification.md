@@ -77,3 +77,27 @@ Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree, with fi
 - Prompt-listed lat.md references: 4/4 resolved
 - Runtime probes executed: 5
 - Overall verdict: **Broken** (settlement blockers F-01 / F-02; queued hand-off F-03; weather-resolution caveat F-04)
+
+## Post-implementation verification (2026-12-30)
+
+Re-ran targeted checks against the current tree after implementing F-01..F-08 and the stage-1 fixes.
+
+| Command | Result | What it verifies |
+|---|---|---|
+| `bun test tests/unit/transplant-chill-settlement.test.ts` | **6 pass, 0 fail** | zoned + whole-field transplant settlement, basis-point bonus, persisted-climate/microclimate preview, queued hand-off consumption + activation |
+| `bun test tests/harvest-context.test.ts -t "transplant health provenance"` | **1 pass, 0 fail** | batch health and weather factors scale the persisted field bonus |
+| `bun test tests/unit/entity-readiness/equipment-greenhouse.test.ts` | **25 pass, 0 fail** | greenhouse/transplant helper invariants remain intact |
+| `bun prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer/probes/probe-settlement-blocker.seed1.ts` | zoned `tickError: null`, whole-field `completionError: null` | both settlement blockers are resolved |
+| `bun prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer/probes/probe-orientation.seed1.ts` | card present, `establishmentBasis: "seeded night minimum times batch health; the same estimate is banked at hand-off settlement"`, `targetPlantsPerAcre: 5000`, `coverageAcres: 4`, `costCents: 160000` | orientation now publishes batch sizing and the settling basis |
+| `bunx biome check` on touched files (see implementation run) | no errors | formatting/lint check on touched files |
+
+### Root-cause fixes verified
+
+- **F-01:** `applyPlantCompletion` now derives the expected population factor from `transplantBatchSnapshot.cells / (transplants-per-acre × order.acres)`; a 20,000-cell dry-bean order completes with `populationFactor 0.1`.
+- **F-02:** `validateZonePlant`, `plantZone` and the zone state invariant allow `transplantScaled` factors below 0.2; the zoned settlement tick succeeds.
+- **F-03:** `plant_transplants` consumes the batch and stamps the chill factor for both active and queued orders; `activateOperationWorkOrder` promotes an explicitly bound queued order; binding refuses/queues with an actionable planter path.
+- **F-04:** preview, forecast, hand-off and frost gate share `weatherForField` with persisted `state.climate` and the field microclimate; verified 0/365 factor mismatch against `weatherForField` with context and 0/365 persisted-climate mismatch without microclimate.
+- **F-05:** bonuses are kept in basis points (`0.02 × 0.9 = 0.018` for pumpkin on a cold hand-off), not rounded to whole percent.
+- **F-06:** `MAX_TRANSPLANT_CELLS` is 5,000,000 (enough for a full 40-acre stand of every transplant crop); `TRANSPLANT_CROPS` publishes per-crop `plantsPerAcre`, so the card reports target population and coverage and full-stand nursery costs are now sized to the plant target.
+- **F-07:** `plant_transplants` requires a destination `fieldId`/`field_id`, accepts optional `zoneId`/`zone_id` and `replant`, auto-replants failed stands, and `useTransplantBatch` allows failed/replantRecommended stands.
+- **F-08:** observation basis text now states the preview is the same estimate banked at settlement.

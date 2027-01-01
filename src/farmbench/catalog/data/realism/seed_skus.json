@@ -78,6 +78,26 @@
       "value": "lb"
     },
     {
+      "id": "seed-clover",
+      "description": "Red clover companion seed (clover); 3200 cents per acre",
+      "value": "acre"
+    },
+    {
+      "id": "seed-vetch",
+      "description": "Hairy vetch cover seed (vetch); 2600 cents per acre",
+      "value": "acre"
+    },
+    {
+      "id": "seed-cereal_rye",
+      "description": "Cereal rye cover seed (cereal_rye); 1900 cents per acre",
+      "value": "acre"
+    },
+    {
+      "id": "seed-oats_nurse",
+      "description": "Oats nurse crop seed (oats_nurse); 2200 cents per acre",
+      "value": "acre"
+    },
+    {
       "id": "seed-cut_flowers",
       "description": "Annual cut flower seed mix (cut_flowers); 8 cents per seeds",
       "value": "seeds"
@@ -89,12 +109,32 @@
     },
     {
       "id": "plug-cut_flowers",
-      "description": "Annual cut flower plugs (50-cell tray) (cut_flowers); 45 cents per cell",
+      "description": "Annual cut flower plugs (50-cell tray) (cut_flowers); 12 cents per cell",
       "value": "cell"
     },
     {
       "id": "plug-sunflower_flowers",
-      "description": "Ornamental sunflower plugs (50-cell tray) (sunflower_flowers); 60 cents per cell",
+      "description": "Ornamental sunflower plugs (50-cell tray) (sunflower_flowers); 15 cents per cell",
+      "value": "cell"
+    },
+    {
+      "id": "plug-pumpkin",
+      "description": "Pumpkin plugs (50-cell tray) (pumpkin); 3 cents per cell",
+      "value": "cell"
+    },
+    {
+      "id": "plug-dry_bean",
+      "description": "Dry bean plugs (50-cell tray) (dry_bean); 8 cents per cell",
+      "value": "cell"
+    },
+    {
+      "id": "plug-potato",
+      "description": "Potato plugs (50-cell tray) (potato); 4 cents per cell",
+      "value": "cell"
+    },
+    {
+      "id": "plug-sugar_beet",
+      "description": "Sugar beet plugs (50-cell tray) (sugar_beet); 3 cents per cell",
       "value": "cell"
     }
   ],

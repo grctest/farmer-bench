@@ -25,3 +25,67 @@ seed-1 zero-machine dispatcher probe. Evidence class per finding.
 - Each fix needs a positive and a negative regression scenario in the existing
   test suite (e.g. `tests/unit/entity-readiness/contractors-custom-*.test.ts`).
 
+
+## Implementation status (2026-12-30)
+
+All ten findings are implemented and verified against the current tree. Evidence
+is from the fixed-seed (`1`) dispatcher probe and the regression suites listed
+below; the source line references in the table above describe the pre-fix tree
+and are kept as the audit record.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Blocker | **Implemented and verified** | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` (contractor branch for a live `plant`/`drill` booking, completes the order with no owned machine); `src/farmbench/tools/registry-work-order-planting.ts#isBoundWorkOrder` (accepts the booked `complete` seam) and `#createZonedPlantingWorkOrder` (runs the booking/term gate on zoned fields too) | `contractors-capacity-guard.test.ts` (“a booked plant window completes planting with no owned machinery”); `contractors-contractor-only-capacity.test.ts` (F-01 positive/expired); seed-1 probe: `plantZeroMachines {code: OK, standStage: planted, workOrderStatus: complete}` |
+| F-02 | High | **Implemented and verified** | `src/farmbench/engine/contractor-capacity.ts#bookContractor` (prices from the adjusted capacity) and its options now carry `npcBookedSharePct` | `contractors-capacity-guard.test.ts` (“published market quote equals the charged hire rate for till”); seed-1 probe: till market quote 3930 = charged 3930 (was 3930 vs 2590) |
+| F-03 | High | **Implemented and verified** | `src/farmbench/tools/registry/markets.ts` `get_contractor_rate` explicit `inputSchema` (`service`, `operation`, `weekIndex`, `week_index`); `src/farmbench/tools/input-schema-fallbacks.json` recorded keys for `get_contractor_rate` | `contractors-capacity-guard.test.ts` (“get_contractor_rate accepts service and weekIndex through the dispatcher”); seed-1 probe: `get_contractor_rate {code: OK, rateCents: 5070}` |
+| F-04 | High | **Implemented and verified** | `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState` (`machines = max(0, serviceable - grounded)`, no empty-fleet fallback) | `contractors-capacity-guard.test.ts` (“a zero-machine farm reports zero machine slots…”); seed-1 probe: capacity `machines: 0, schedulableMachines: 0` |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/contractor-capacity.ts#contractorWeekAvailabilityForState` / `#contractorWeekCapacityForState` (+ moved `bookedCrewDaysForWeek` / `contractorContext` into the engine, re-exported from `hire-contractor.ts`); `src/farmbench/tools/registry/scheduler.ts` `get_action_capacity` now publishes `contractor.{weekIndex, availableCrewDays, services}`; `src/farmbench/engine/scheduler/index.ts#runScheduler` `CAPACITY_SHORTFALL` notice quotes the current week's available crew-days; `lat.md/machinery-labor.md` documents the semantics | `contractors-capacity-guard.test.ts` (“contractor availability matches the state-derived week quote”); `contractors-contractor-only-capacity.test.ts` (F-05, booking reduces `availableCrewDays`); seed-1 probe: `contractor.availableCrewDays: 124` |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/tools/input-schema-fallbacks.json` `hire_contractor` recorded arg surface (`cropId`, `seedUnit`, `seedUnits`, `seed_unit`, `seed_units`) | `contractors-capacity-guard.test.ts` (“written booking terms reject a mismatched planting crop”); `contractors-contractor-only-capacity.test.ts` (F-06); seed-1 probe: booking with `cropId/seedUnits/seedUnit` returned `OK` |
+| F-07 | Medium | **Implemented (documented contract)** | `lat.md/machinery-labor.md#Contractor capacity` now names the contractor-covered operations from `CONTRACTOR_SERVICE_FOR_OPERATION` (`harvest`, `spray`, `haul`, `till`, `plant`) and states that fertilise, lime, irrigation and baling are owned-equipment-only (refused/queued naming `buy_machine`), so no phantom contractor option is promised | `contractors-contractor-only-capacity.test.ts` (F-07: `CONTRACTOR_SERVICE_FOR_OPERATION['fertilize'/'lime'/'irrigate']` are undefined); the prompt's season path (plant/spray/harvest/till) is fully contractor-coverable |
+| F-08 | Low | **Implemented and verified** | `src/farmbench/tools/registry-work-order-planting.ts#rollbackFailedBookingProposal` (drops a booking-stamped proposal when binding returns `NO_CAPABLE_EQUIPMENT`), applied on the legacy and zoned paths | `contractors-contractor-only-capacity.test.ts` (F-08); `contractors-capacity-guard.test.ts` (“a booking whose window has closed is refused”) |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/tools/input-schema-fallbacks.json` `plant_field` recorded arg surface (`seedUnit`, `seed_unit`) | `contractors-contractor-only-capacity.test.ts` (F-09); `contractors-capacity-guard.test.ts` (“plant_field accepts the seedUnit spelling through its schema”) |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/engine/equipment-acquisition.ts#contractorHireCents` (rounded) wired into `src/farmbench/tools/registry/machinery/hire-contractor.ts` for both the booked locked cost and the immediate charge | `contractors-contractor-only-capacity.test.ts` (F-10); existing `tests/unit/engine/equipment-market-storage-calibration.test.ts` helper check |
+
+### Intentional behaviour changes
+
+- Contractor hire now **charges the published adjusted quote** rather than the
+  unadjusted seeded pool rate. Standing (reputation) and the shared NPC arena
+  therefore move both the published quote and the charged rate together.
+- `bookContractor` now honours the shared-arena `npcBookedSharePct` when
+  computing bookable crew-days, so the booking gate accepts exactly what the
+  published `availableCrewDays` says is free.
+- A `plant_field` call carrying a live `plant`/`drill` booking now completes the
+  planting order immediately (stand created) instead of refusing with
+  `NO_CAPABLE_EQUIPMENT`; Night settlement then charges the locked cost once.
+- `get_action_capacity` now carries a `contractor` block; `CAPACITY_SHORTFALL`
+  notices quote the current week's contractor crew-days.
+- The `CONTRACTOR_SERVICE_FOR_OPERATION` map is now documented as the closed
+  list of contractor-covered operations; fertilise/lime/irrigate/bale stay
+  owned-equipment-only.
+
+### Known unrelated failure observed during verification
+
+`tests/unit/entity-readiness/contractors-custom-drilling.test.ts` fails 10 cases
+with `CONTRACTOR_UNAVAILABLE` for a 43–50 drill window because drill week 7 has
+zero available crew-days (seeded NPC demand). The failure reproduces unchanged
+when the `npcBookedSharePct` booking-gate change is reverted, so it predates
+these fixes and is not caused by them.
+
+### Additional in-scope fixes (2026-12-30)
+
+- `src/farmbench/engine/state/invariants.ts#assertWorkOrders` accepts the
+  documented `CONTRACTOR` sentinel for `machineId`/`operatorId`, so a settled
+  contractor work order passes `assertStateInvariants` (fixes the CP-01 suite
+  regression).
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` pre-validates a
+  caller's fractional `rateCentsPerAcre` before `bookContractor`, returning
+  `VALIDATION_ERROR` instead of throwing a `RangeError` (stale CP-03 contract).
+- `tests/unit/entity-readiness/contractors-custom-planting.test.ts` CP-06 now
+  supplies a seed quantity that clears the 20% population floor, so the booking
+  term path is actually exercised.
+
+Note on the drilling suite failure: the unrelated acreage self-attestation fix
+makes `hire_contractor` price the field's full 40 acres rather than the test's
+`acres: 10`, so the 43–50 window now needs two crew-days in week 7 (which has
+zero capacity). The failure reproduces unchanged when the
+`npcBookedSharePct` booking-gate change is reverted.

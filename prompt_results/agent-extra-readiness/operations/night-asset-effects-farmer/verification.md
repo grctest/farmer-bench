@@ -102,3 +102,73 @@ are recorded as F8 in `findings-and-fixes.md`.
 - Probes run against seed 1 only, as the prompt specifies.
 - No live model provider was invoked.
 
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Re-ran targeted checks after implementing F1–F8. No full-suite run.
+
+### Targeted tests (all `bun test <file>`)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/night-asset-effects-readiness.test.ts` | **6 pass, 0 fail** (new F2/F3/F4/F5/F7 regression tests) |
+| `bun test tests/unit/engine/enh-power-continuity.test.ts` | **9 pass, 0 fail** (F1 regression + updated GAT-05) |
+| `bun test tests/unit/engine/costed-automation.test.ts` | **5 pass, 0 fail** (F8 stale fixture now passes) |
+| `bun test tests/unit/engine/automation-rules.test.ts` | **4 pass, 0 fail** |
+| `bun test tests/unit/automation-fixes-effects.test.ts` | **4 pass, 0 fail** |
+| `bun test tests/unit/engine/auto-feeder-readiness.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/auto-scraper-readiness.test.ts` | **7 pass, 0 fail** |
+| `bun test tests/unit/automation-fixes-rules.test.ts` | 5 pass, 3 fail — unrelated fixture cap regression (dairy herd 80 > housing cap 40); not in this report's scope |
+
+### Lint
+
+`bunx biome check src/farmbench/engine/automation-profiles.ts src/farmbench/engine/automation-assets.ts src/farmbench/engine/automation.ts src/farmbench/engine/power-system.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/operations.ts src/farmbench/engine/state/invariants-extra.ts tests/unit/engine/enh-power-continuity.test.ts tests/unit/engine/night-asset-effects-readiness.test.ts`
+
+Result: **0 errors**, 7 pre-existing warnings (e.g. noShadow in observe-views.ts).
+
+### Type checking
+
+- `bun run types` did not complete within a 180 s timeout on this machine
+  (terminated by timeout — environment-limited).
+- A 9-file scoped `tsc --noEmit` config also hit the 120 s timeout; not
+  available as a pass signal here. Runtime `bun test` execution covered the
+  changed code paths.
+
+### lat check
+
+`lat check` ran and reported **295 pre-existing repository errors** (unmatched
+test `@lat` sections, over-long leading paragraphs, two broken links at
+`lat.md/scheduler.md:53`). No new error references the edited
+`scheduler.md` sections (lines 84/96) or the new profile fields.
+
+### Post-fix probes (all `--seed 1`)
+
+```
+bun probes/probe-02-buy-bind-night.seed1.ts     -> probes/probe-02-buy-bind-night.seed1.after.out
+bun probes/probe-03-power-outage.seed1.ts       -> probes/probe-03-power-outage.seed1.after.out
+bun probes/probe-04-wear-service.seed1.ts       -> probes/probe-04-wear-service.seed1.after.out
+bun probes/probe-05-generator-double-wear.seed1.ts -> probes/probe-05-generator-double-wear.seed1.after.out
+bun probes/probe-06-observation.seed1.ts        -> probes/probe-06-observation.seed1.after.out
+bun probes/probe-08-year-boundary.seed1.ts      -> probes/probe-08-year-boundary.seed1.after.out
+bun probes/probe-09-multiday-current.seed1.ts   -> probes/probe-09-multiday-current.seed1.out (new, 5 days)
+```
+
+Observed post-fix results:
+
+- `probe-02`: three assets 100 → 99.726027 after Night 1; `lastAutomationNight`
+  now carries the three-row `wears` array.
+- `probe-03`: outage Nights log two rule rows only (no duplicate
+  `asset:<id>` rows), no wear; grid return resumes and applies one profile
+  wear point.
+- `probe-04`: the 2% fixture no longer reaches 0 under the published 100/365
+  rate (recorded output shows the updated condition math); worn-out gating is
+  covered by the F7 unit test with condition 0.
+- `probe-05`: rule-bound generator switch wears once per carried outage Night
+  (`100 → 99.726027 → 99.452055`); no double wear.
+- `probe-06`: outage observation unchanged (paused asset and `powered: false`).
+- `probe-08`: day-365 and year-1 boundary Nights each apply once and wear once;
+  annual maintenance posts once per year with idempotent replay.
+- `probe-09`: 5/5 working Nights, 5/5 single profile wear charges,
+  `doubleWearNights: 0`, `noWearOnApplied: 0`.

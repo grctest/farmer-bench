@@ -175,3 +175,47 @@ alternatively seed a `row_hoe` onto the standard opening fleet.
   `src/farmbench/engine/agronomy.ts`, wired at the Night agronomy settlement.
   Confirmed `source-verified`.
 
+
+---
+
+## Implementation status (remediated 2026-12-31)
+
+All five findings are IMPLEMENTED and verified in the current tree. No finding is
+left partial or deferred.
+
+| ID | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F-41-1 | Medium | Implemented and verified | `src/farmbench/engine/crop-operations.ts` (`weedResistanceCarrierFor`, `mechanicalResistanceView`, `MechanicalResistanceView`, `MechanicalResistanceCarrier`); `src/farmbench/tools/registry/observability.ts` (`weedRiskView`); `src/farmbench/engine/observe-views.ts` (observation `weedRisk`); `src/farmbench/engine/observe-alerts.ts` (`fieldDecisionProjection`); `src/farmbench/tools/registry/field-work.ts` (`scout_field`) | `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` "F-41-1 persisted mechanical resistance is observable before the next pass" (3 tests: no stamp on clean field; streak 1 -> 2 raising factor, rotated hoe resets to streak 1; cleanout removes the cross-field carrier). `bun test` 13 pass |
+| F-41-2 | Low | Implemented and verified | `src/farmbench/engine/soil.ts` (`WEED_SEEDBANK_ESCAPE_GROWTH_PER_DAY`, `..._BASELINE_GROWTH_PER_DAY`, `..._CONTROL_PER_PASS`, `..._COVER_SUPPRESSION_PER_DAY`, `..._SEASON_DAYS`, `weedSeedbankProjectionBasis`); `observability.ts` (`weedRiskView`), `observe-views.ts` (`weedRisk`), `observe-alerts.ts` (weed alert now uses the same escapes=1/controls=0 cadence and publishes the basis) | `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` "F-41-2 advisory seedbank projection publishes its cadence" (3 tests: control lowers the bank, projection never mutates the field, read publishes the same basis); `tests/unit/engine/soil.test.ts` 16 pass |
+| F-41-3 | Low | Implemented and verified | New `src/farmbench/catalog/weed-ladder.ts` (`loadWeedLadderCatalog`, `WeedLadderCatalogRow`); `src/farmbench/catalog/loader.ts` (`CatalogBundle.weedLadder`, `loadCatalogBundle`, `buildCatalogBundle`, `hashCatalogBundle`); `src/farmbench/tools/registry/field-work.ts` (`scout_field` reads `context.catalog.weedLadder`) | `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` "F-41-3 weed ladder is bundled in the catalog" (bundle publishes the row, `weedLadderSource: 'catalog'`; a bundle without the row falls back to `'constants'`); `tests/pest-weed-gates.test.ts` 7 pass |
+| F-41-4 | Low | Implemented and verified (already present in current source) | No source change needed: `STAGE_WINDOW` is already in `STRICT_POLICY_LABEL_REASONS` (`src/farmbench/engine/application-constraints.ts`) and mapped in `violationKindForLabelReason` (`spray_stage`) / `sprayWarningForLabelReason` (`stage_window`) in `src/farmbench/tools/work-order-label-checks.ts` | `tests/unit/tools/work-order-label-zones.test.ts` "an out-of-window stage books a spray_stage violation and blocks in strict mode" passes; `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` "F-41-4 STAGE_WINDOW is a priced standard cut and a strict block" (2 tests) |
+| F-41-5 | Low | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` `start_work_order` description now names `operation=weed`, `tool=weeder|hoe|hand`, `mechanical_weeder`/`row_hoe`, `buy_machine`/`lease_machine`, `get_machinery_status` and the `VALIDATION_ERROR`/`ownedImplements` refusal | `tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` "F-41-5 start_work_order names the weed implement prerequisite" (3 tests: description, refusal shape without implement, booking once a weeder is owned) |
+
+### Intentional behavior changes
+
+- `get_field_status`, the observation field view and `scout_field` now publish
+  `mechanicalResistance` whenever the field carries a persisted weed-resistance
+  stamp (absent otherwise); `weedRisk` also publishes `projectionBasis`.
+- The weed alert's advisory projection now uses the same escapes=1/controls=0
+  cadence as the status read (previously the alert defaulted to 1 control per
+  season and disagreed with `get_field_status`).
+- `scout_field` now reports `weedLadderSource: 'catalog'` for loaded bundles
+  because the catalog bundle carries the shipped weed-ladder row.
+- `start_work_order` description gained the weed capability note.
+
+### Dated artifact note
+
+`tests/golden/canary-hashes.ts#NOOP_GOLDEN_CATALOG_HASH` was already stale before
+this change (pre-change bundle hash `e6c6ed4f…` vs pinned `f213f8c1…`) and
+remains stale after the additive `weedLadder` catalog field
+(`bde262c9…`). It was intentionally not regenerated.
+
+### Verification commands (narrow)
+
+- `bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` — 13 pass, 0 fail
+- `bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts tests/unit/final-bio-weeds.test.ts` — 19 pass, 0 fail
+- `bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts tests/unit/engine/structure-invariant.test.ts` — 15 pass, 0 fail
+- `bun test tests/pest-weed-gates.test.ts` — 7 pass, 0 fail
+- `bun test tests/unit/engine/soil.test.ts` — 16 pass, 0 fail
+- `bun test tests/unit/tools/work-order-label-zones.test.ts` — 11 pass, 4 fail (pre-existing, unrelated: `WATER_SETBACK_VIOLATION` returned instead of `LABEL_VIOLATION` on the setback-zone cases)
+- `bunx biome check <10 touched files>` — 0 errors, 23 pre-existing warnings

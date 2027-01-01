@@ -77,7 +77,8 @@ describe('ticket booking: specified persists, blank books and runs', () => {
     expect(order.effectData).toMatchObject({
       kind: 'spray_field',
       mapRef: 'MAP-7',
-      bufferM: 10,
+      // A ticket buffer is reconciled up to the label's required setback.
+      bufferM: 15,
       stopRule: { windKphMax: 20, rainRisk: 2 },
       rateCardId: 'RC-3',
       readBack: { confirmed: true, day: 120, operatorId: 'W-owner' },
@@ -265,7 +266,7 @@ describe('precision pays, vagueness costs (chore mirror, no second grader)', () 
 
 // @lat: [[unit-engine#Engine unit tests#stop rules bite via the existing complaint path]]
 describe('stop rules bite via the existing complaint path', () => {
-  test('worked-through wind breach records spray_drift and a complaint', async () => {
+  test('worked-through wind breach records one stop-breach violation and a complaint', async () => {
     const { catalog, state, field } = await stocked();
     const booked = createSprayWorkOrder(
       state,
@@ -292,7 +293,7 @@ describe('stop rules bite via the existing complaint path', () => {
           name: 'Downwind Farm',
           kind: 'farm',
           distanceKm: 0.5,
-          bearing: 'east',
+          bearing: 'north',
           sensitiveCrop: true,
         }),
       ],
@@ -313,10 +314,18 @@ describe('stop rules bite via the existing complaint path', () => {
     expect(priced.stopCostHours).toBeGreaterThan(0);
     const violationsAfter =
       priced.state.extendedSystems?.compliance?.violations?.length ?? 0;
+    // One breach, one violation: `spray_stop_breach` is the single owner and
+    // the Night sweep dedupes on the same field/day.
     expect(violationsAfter).toBe(violationsBefore + 1);
+    const newKinds = (
+      priced.state.extendedSystems?.compliance?.violations ?? []
+    )
+      .slice(violationsBefore)
+      .map((entry) => entry.kind);
+    expect(newKinds).toEqual(['spray_stop_breach']);
     expect(
       priced.state.extendedSystems?.compliance?.violations?.at(-1),
-    ).toMatchObject({ kind: 'spray_drift', fieldId: field.id });
+    ).toMatchObject({ kind: 'spray_stop_breach', fieldId: field.id });
     // The worked-through pass rides the existing drift-complaint path.
     expect(priced.state.neighbours?.[0]?.complaints).toBe(1);
     expect(

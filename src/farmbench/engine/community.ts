@@ -7,16 +7,28 @@
  */
 import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { compareCodeUnits } from '../core/canonical.ts';
-import { sprayDriftDecision as applicationSprayDriftDecision } from './application-constraints.ts';
-import { chainAuditReport } from './chain-audit.ts';
+import {
+  sprayDriftDecision as applicationSprayDriftDecision,
+  DRIFT_RISK_TOLERANCE,
+  downwindBearingDeg,
+} from './application-constraints.ts';
 import type { SimClock } from './clock.ts';
+import {
+  bulkTankObservation,
+  MILK_REFERENCE_FAT_PCT,
+  MILK_REFERENCE_PROTEIN_PCT,
+  milkOutletBlock,
+} from './dairy-operations.ts';
 import { eventMagnitude } from './events-breadth.ts';
 import {
   apiarySaleBlocked,
   ignoredLotOutletArgs,
+  lotWithdrawalActiveForState,
+  lotWithdrawalBlock,
   type RefusedLotDisposal,
   refusedLotDisposal,
   sharedOutletLotBlock,
+  traceabilityComplete,
 } from './food-safety.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import { adjustReputation, recordCommunityReputation } from './reputation.ts';
@@ -62,6 +74,13 @@ export const MAX_SECURITY_ALARM_COMPLAINTS_PER_SEASON = 12;
 
 /** Minimum co-op neighbour standing for the trusted-member premium band. */
 export const COMMUNITY_COOP_PREMIUM_MIN_STANDING = 65;
+
+/** Neighbour standing band that earns the trusted-member co-op delivery premium. */
+export const COOP_PREMIUM_NEIGHBOUR_BAND: CommunityStandingBand = 'friendly';
+
+/** Minimum neighbour standing for the trusted-member co-op delivery premium. */
+export const COOP_PREMIUM_MIN_NEIGHBOUR_STANDING =
+  COMMUNITY_COOP_PREMIUM_MIN_STANDING;
 
 /** Raw severity interpolation used when a catalog event supplies a band. */
 const EVENT_SEVERITY_RAW: Readonly<Record<string, number>> = {
@@ -299,6 +318,18 @@ export function deriveDonationTransferId(
   return `donation-${state.clock.yearIndex}-${state.clock.day}-${neighbourId}-${sourceId}`;
 }
 
+/**
+ * Standing earned by a product gift, scaled with the units donated. Purpose: a
+ * large whole-lot gift must be worth at least as much as a one-unit tip so
+ * splitting a lot across days cannot farm the standing cap. Owner: community
+ * engine. Sync: bounded by the 8-point product ceiling and never zero for a
+ * positive gift.
+ */
+export function productDonationStandingGain(quantity: number): number {
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  return Math.min(8, Math.max(1, Math.ceil(quantity / 15)));
+}
+
 // @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Shared outlet refusals]]
 /**
  * Donation-outlet decision for one lot: a held, condemned or crop-refused lot is
@@ -317,7 +348,9 @@ export function donationOutletDecision(
 } {
   const ignoredArgs = ignoredLotOutletArgs(overrides);
   const block = sharedOutletLotBlock(lot, state.clock, 'donation', {
+    state,
     enforceBushelOnly: true,
+    withdrawalActive: lotWithdrawalActiveForState(state, lot),
     ...(seed === undefined ? {} : { seed }),
   });
   const disposal = refusedLotDisposal(block, ignoredArgs);
@@ -387,10 +420,13 @@ export function averageCommunityStanding(state: {
 export type NeighbourSaleBlockCode =
   | 'HONEY_WITHDRAWAL_ACTIVE'
   | 'WITHDRAWAL_ACTIVE'
+  | 'WITHDRAWAL_BLOCKED'
   | 'TRACEABILITY_INCOMPLETE'
   | 'RESIDUE_HOLD_ACTIVE'
   | 'UNSOUND_LOT'
-  | 'EXPIRED_PRODUCT';
+  | 'EXPIRED_PRODUCT'
+  | 'SCC_REJECTED'
+  | 'COOLER_FAILURE';
 
 /**
  * Authoritative food-safety gate for neighbour trades and food-bank donations.
@@ -408,8 +444,11 @@ export function neighbourSaleBlock(
   readonly code: NeighbourSaleBlockCode;
   readonly enablingTool: string;
   readonly disposal?: RefusedLotDisposal;
+  readonly detail?: {
+    readonly lotId?: string | null;
+    readonly withdrawalActive?: boolean;
+  };
 } | null {
-  const traceable = chainAuditReport(state).traceable;
   if (productId === 'honey_extracted') {
     if (apiarySaleBlocked(state, productId)) {
       return {
@@ -417,22 +456,38 @@ export function neighbourSaleBlock(
         enablingTool: 'manage_bees action:harvest honey after withdrawal',
       };
     }
-    return traceable
+    // Honey lineage is a lot property stamped at harvest, never the farm-level
+    // chain-audit summary: a harvested lot carries origin.apiaryId.
+    const honeyTraceable =
+      lot !== undefined
+        ? traceabilityComplete(lot)
+        : state.inventory.some(
+            (candidate) =>
+              candidate.productId === 'honey_extracted' &&
+              candidate.quantity > 0 &&
+              traceabilityComplete(candidate),
+          );
+    return honeyTraceable
       ? null
       : {
           code: 'TRACEABILITY_INCOMPLETE',
-          enablingTool: 'record_chain_audit',
+          enablingTool: 'manage_bees action=harvest',
         };
   }
   // Finished dairy/livestock goods face the same withdrawal and traceability gate as
   // every finished-good outlet; raw animal products stay sellable, priced by the seeded
   // residue test. Every lot reads the shared gates with neighbour parity (no bushel enforcement).
   if (lot !== undefined) {
+    const withdrawalActive = lotWithdrawalActiveForState(state, lot);
+    const withdrawalBlock = lotWithdrawalBlock(productId, withdrawalActive);
+    if (withdrawalBlock !== null) return withdrawalBlock;
     const outletBlock = sharedOutletLotBlock(
       lot,
       state.clock,
       'neighbour_sale',
       {
+        state,
+        withdrawalActive,
         ...(seed === undefined ? {} : { seed }),
       },
     );
@@ -440,16 +495,68 @@ export function neighbourSaleBlock(
       const disposal = refusedLotDisposal(outletBlock);
       return { ...outletBlock, ...(disposal === null ? {} : { disposal }) };
     }
+    // Alternate milk outlets (donation, neighbour trade) must enforce the same
+    // grade/SCC/warm-tank truth as the processor so a weak lot cannot exit
+    // unpriced through a softer gate.
+    if (productId === 'milk') {
+      const milkLot = lot as typeof lot & {
+        readonly milkFatPct?: number;
+        readonly milkProteinPct?: number;
+        readonly scc?: number;
+        readonly tankTempC?: number;
+        readonly antibioticScreenPositive?: boolean;
+      };
+      const dairyHerds = state.livestock.filter(
+        (herd) => herd.speciesId === 'dairy_cow',
+      );
+      const lotTempC =
+        typeof milkLot.tankTempC === 'number' &&
+        Number.isFinite(milkLot.tankTempC)
+          ? milkLot.tankTempC
+          : 0;
+      const milkGate = milkOutletBlock({
+        outlet: 'donation',
+        fatPct: milkLot.milkFatPct ?? MILK_REFERENCE_FAT_PCT,
+        proteinPct: milkLot.milkProteinPct ?? MILK_REFERENCE_PROTEIN_PCT,
+        scc: milkLot.scc ?? 100,
+        tankTempC: Math.max(
+          bulkTankObservation(dairyHerds).tankTempC,
+          lotTempC,
+        ),
+        antibioticScreenPositive:
+          milkLot.antibioticScreenPositive === true ||
+          dairyHerds.some((herd) => herd.antibioticScreenPositive === true),
+        withdrawalActive,
+        lot,
+        clock: state.clock,
+        ...(seed === undefined ? {} : { seed }),
+      });
+      if (!milkGate.allowed) {
+        return {
+          code:
+            milkGate.code === 'SCC_REJECTED'
+              ? 'SCC_REJECTED'
+              : milkGate.code === 'DUMPED'
+                ? 'COOLER_FAILURE'
+                : 'UNSOUND_LOT',
+          enablingTool: milkGate.enablingTool,
+        };
+      }
+    }
   }
   const gradedBlock =
     lot === undefined ? null : gradedLotSaleGate(state, lot, state.clock);
   if (gradedBlock !== null) {
+    if (gradedBlock === 'EXPIRED_PRODUCT') {
+      return {
+        code: gradedBlock,
+        enablingTool: 'dispose_expired_finished_good',
+      };
+    }
     return {
       code: gradedBlock,
-      enablingTool:
-        gradedBlock === 'EXPIRED_PRODUCT'
-          ? 'dispose_expired_finished_good'
-          : 'wait for source herd withdrawal to end',
+      enablingTool: 'get_food_safety_status',
+      detail: { lotId: lot.id, withdrawalActive: true },
     };
   }
   if (!productId.startsWith('processed_')) {
@@ -464,8 +571,11 @@ export function neighbourSaleBlock(
       block === 'EXPIRED_PRODUCT'
         ? 'dispose_expired_finished_good'
         : block === 'WITHDRAWAL_ACTIVE'
-          ? 'wait for source herd withdrawal to end'
+          ? 'get_food_safety_status'
           : 'record_chain_audit',
+    ...(block === 'WITHDRAWAL_ACTIVE'
+      ? { detail: { lotId: lot?.id ?? null, withdrawalActive: true } }
+      : {}),
   };
 }
 
@@ -474,10 +584,7 @@ function pricedStandingPoints(standing: number, donatedPoints: number): number {
   const donated = Number.isFinite(donatedPoints)
     ? Math.max(0, Math.min(COMMUNITY_MAX_STANDING, Math.round(donatedPoints)))
     : 0;
-  return (
-    clamped -
-    Math.min(donated, Math.max(0, clamped - COMMUNITY_DEFAULT_STANDING))
-  );
+  return Math.max(0, clamped - Math.min(donated, clamped));
 }
 
 /** Summarises the community for observation tools. */
@@ -1012,7 +1119,7 @@ export function waterSetbackGate(
     requiredM: WATER_SETBACK_MIN_DISTANCE_M,
     violation,
     code: violation ? 'WATER_SETBACK_VIOLATION' : null,
-    enablingTool: violation ? 'spray_field' : null,
+    enablingTool: violation ? 'set_field_setbacks' : null,
   };
 }
 
@@ -1038,10 +1145,44 @@ export function driftBufferMitigationFactor(
 }
 
 /**
+ * One neighbour's drift vector relative to a field source point. Purpose: the
+ * complaint settlement geometry and the risk readout must project the same
+ * neighbour placement, so they can never judge opposite sides of the farm.
+ * Owner: community engine. Sync: catalogue distanceKm/bearing are field-relative.
+ */
+export interface NeighbourDriftGeometry {
+  readonly distanceM: number;
+  readonly distanceKm: number;
+  readonly bearingDeg: number;
+  readonly targetM: { readonly xM: number; readonly yM: number };
+}
+
+export function neighbourDriftGeometry(
+  neighbour: NeighbourState,
+  sourceM: { readonly xM: number; readonly yM: number } = { xM: 0, yM: 0 },
+): NeighbourDriftGeometry {
+  const bearingDeg =
+    NEIGHBOUR_BEARING_DEG[neighbour.bearing] ?? NEIGHBOUR_BEARING_DEG.north;
+  const distanceM = Math.max(0, neighbour.distanceKm * 1000);
+  const bearingRad = (bearingDeg * Math.PI) / 180;
+  return {
+    distanceM,
+    distanceKm: distanceM / 1000,
+    bearingDeg,
+    targetM: {
+      xM: sourceM.xM + Math.sin(bearingRad) * distanceM,
+      yM: sourceM.yM + Math.cos(bearingRad) * distanceM,
+    },
+  };
+}
+
+/**
  * Continuous drift risk over wind speed, direction, neighbour geometry and an
  * optional planned spray buffer. Purpose: the risk readout must move with the
  * mitigation the agent is planning; buffer compliance itself is still the
  * label gate's decision, never this advisory number's. Owner: community engine.
+ * Sync: neighbour placement is shared with `applySprayDriftComplaints` through
+ * `neighbourDriftGeometry`, and wind direction is meteorological ("from").
  */
 export function driftComplaintRisk(
   state: { readonly neighbours?: readonly NeighbourState[] },
@@ -1051,17 +1192,21 @@ export function driftComplaintRisk(
   },
   sprayedCropId?: string,
   bufferM = 0,
+  sourceM: { readonly xM: number; readonly yM: number } = { xM: 0, yM: 0 },
 ): number {
   const neighbours = state.neighbours ?? [];
   if (neighbours.length === 0) return 0;
   const windMs = weather?.windMs ?? 0;
   const windDirectionDeg = weather?.windDirectionDeg;
   const downwindDeg =
-    windDirectionDeg === undefined ? null : (windDirectionDeg + 180) % 360;
+    windDirectionDeg === undefined
+      ? null
+      : downwindBearingDeg(windDirectionDeg);
   const windFactor = Math.max(0, Math.min(1.5, windMs / 5));
   let risk = 0;
   for (const neighbour of neighbours) {
     if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) continue;
+    const geometry = neighbourDriftGeometry(neighbour, sourceM);
     const sensitivity =
       neighbour.kind === 'water_body' || neighbour.waterBody
         ? 1
@@ -1070,17 +1215,15 @@ export function driftComplaintRisk(
           : neighbour.kind === 'town'
             ? 0.5
             : 0.7;
-    const proximity = 1 / (1 + neighbour.distanceKm * neighbour.distanceKm);
+    const proximity = 1 / (1 + geometry.distanceKm * geometry.distanceKm);
     let alignment = UNKNOWN_WIND_ALIGNMENT;
     if (downwindDeg !== null) {
-      const bearingDeg =
-        NEIGHBOUR_BEARING_DEG[neighbour.bearing] ?? NEIGHBOUR_BEARING_DEG.north;
-      const delta = ((bearingDeg - downwindDeg + 540) % 360) - 180;
+      const delta = ((geometry.bearingDeg - downwindDeg + 540) % 360) - 180;
       alignment = Math.max(0, Math.cos((delta * Math.PI) / 180));
     }
     const bufferFactor = driftBufferMitigationFactor(
       bufferM,
-      neighbour.distanceKm * 1000,
+      geometry.distanceM,
     );
     risk +=
       0.6 *
@@ -1095,7 +1238,8 @@ export function driftComplaintRisk(
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Application label checks]]
 /** Published continuous drift-risk tolerance above which a spray must hold. */
-export const SPRAY_DRIFT_RISK_TOLERANCE = 0.25;
+/** Mirrors the single tolerance authority owned by application-constraints. */
+export const SPRAY_DRIFT_RISK_TOLERANCE = DRIFT_RISK_TOLERANCE;
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Perception schemas and observation]]
 /** Hold-or-proceed decision from the continuous drift risk and its tolerance. */
@@ -1139,6 +1283,8 @@ export function recordDriftComplaint(
   sprayedCropId: string | undefined,
   clock: SimClock,
   magnitude?: number,
+  sourceM?: { readonly xM: number; readonly yM: number },
+  recordKey?: string,
 ): { readonly state: FarmState; readonly chain: DriftComplaintChain } | null {
   const neighbour = findNeighbour(state, neighbourId);
   if (neighbour === undefined) return null;
@@ -1147,6 +1293,8 @@ export function recordDriftComplaint(
     { neighbours: [neighbour] },
     weather,
     sprayedCropId,
+    0,
+    sourceM,
   );
   const effectiveMagnitude = magnitude ?? 0.5 + risk;
   return recordDriftComplaintAtMagnitude(
@@ -1156,8 +1304,16 @@ export function recordDriftComplaint(
     weather,
     sprayedCropId,
     clock,
+    sourceM,
+    recordKey,
   );
 }
+
+/**
+ * Extra magnitude per prior spray complaint at the same neighbour. Purpose: a
+ * season of repeated drift is materially worse than one isolated incident.
+ */
+export const DRIFT_COMPLAINT_REPEAT_ESCALATION = 0.5;
 
 /**
  * Files a drift complaint chain at a caller-derived magnitude. Purpose: a
@@ -1173,6 +1329,8 @@ export function recordDriftComplaintAtMagnitude(
   weather: { readonly windMs?: number; readonly windDirectionDeg?: number },
   sprayedCropId: string | undefined,
   clock: SimClock,
+  sourceM?: { readonly xM: number; readonly yM: number },
+  recordKey?: string,
 ): { readonly state: FarmState; readonly chain: DriftComplaintChain } | null {
   const neighbour = findNeighbour(state, neighbourId);
   if (neighbour === undefined) return null;
@@ -1181,18 +1339,25 @@ export function recordDriftComplaintAtMagnitude(
     { neighbours: [neighbour] },
     weather,
     sprayedCropId,
+    0,
+    sourceM,
   );
-  const effectiveMagnitude = clampComplaintMagnitude(magnitude);
+  const priorSprayComplaints = neighbourComplaintRecords(neighbour).filter(
+    (record) => record.source === 'spray',
+  ).length;
+  const effectiveMagnitude = clampComplaintMagnitude(
+    magnitude + DRIFT_COMPLAINT_REPEAT_ESCALATION * priorSprayComplaints,
+  );
   const standingDelta = complaintStandingDelta('drift', effectiveMagnitude);
-  const spraySequence =
-    neighbourComplaintRecords(neighbour).filter(
-      (record) => record.source === 'spray',
-    ).length + 1;
+  const spraySequence = priorSprayComplaints + 1;
   const next = recordNeighbourComplaint(state, neighbourId, clock, {
     kind: 'drift',
     magnitude: effectiveMagnitude,
     source: 'spray',
-    recordKey: `COMPLAINT-SPRAY-${neighbourId}-${clock.yearIndex}-${clock.day}-${spraySequence}`,
+    recordKey:
+      recordKey !== undefined && recordKey.length > 0
+        ? recordKey
+        : `COMPLAINT-SPRAY-${neighbourId}-${clock.yearIndex}-${clock.day}-${spraySequence}`,
   });
   const standing =
     findNeighbour(next, neighbourId)?.standing ?? neighbour.standing;
@@ -1685,16 +1850,16 @@ export function complaintChain(state: {
   /** Magnitude band the complaint record carries, when one was recorded. */
   readonly evidenceBand: 'low' | 'medium' | 'high' | null;
 }[] {
+  const allRecords = (state.neighbours ?? []).flatMap(
+    neighbourComplaintRecords,
+  );
   const recordsById = new Map(
-    (state.neighbours ?? [])
-      .flatMap(neighbourComplaintRecords)
-      .map((record) => [record.id, record] as const),
+    allRecords.map((record) => [record.id, record] as const),
   );
   return (state.notices ?? [])
     .filter((notice) => isComplaintNoticeCode(notice.code ?? ''))
     .map((notice) => {
       const code = notice.code ?? '';
-      const record = recordsById.get(notice.id);
       const codeKind: CommunityComplaintKind =
         code === 'CROP_DAMAGE_COMPLAINT'
           ? 'crop_damage'
@@ -1705,6 +1870,20 @@ export function complaintChain(state: {
               : (COMMUNITY_COMPLAINT_KINDS.find((candidate) =>
                   code.includes(candidate.toUpperCase()),
                 ) ?? 'odour');
+      const noticeSource = (candidate: ComplaintRecord): boolean =>
+        code !== 'SPRAY_DRIFT_COMPLAINT' || candidate.source === 'spray';
+      const record =
+        recordsById.get(notice.id) ??
+        (notice.neighbourId === undefined
+          ? undefined
+          : allRecords.find(
+              (candidate) =>
+                candidate.neighbourId === notice.neighbourId &&
+                candidate.kind === codeKind &&
+                candidate.day === (notice.day ?? 0) &&
+                candidate.yearIndex === (notice.yearIndex ?? 0) &&
+                noticeSource(candidate),
+            ));
       const kind = record?.kind ?? codeKind;
       const source =
         record?.source ??
@@ -2143,6 +2322,8 @@ export function communityAlerts(state: {
     readonly day: number;
     readonly code: string;
     readonly message: string;
+    readonly neighbourId?: string;
+    readonly yearIndex?: number;
   }[];
 }): readonly {
   readonly id: string;
@@ -2150,6 +2331,13 @@ export function communityAlerts(state: {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  /** Raw notice/complaint id the response tool accepts. */
+  readonly complaintId: string;
+  readonly noticeId: string;
+  /** Neighbour the persisted complaint targets, when known. */
+  readonly neighbourId?: string;
+  readonly day: number;
+  readonly yearIndex: number;
 }[] {
   return (state.notices ?? [])
     .filter((notice) => isComplaintNoticeCode(notice.code))
@@ -2159,6 +2347,13 @@ export function communityAlerts(state: {
       message: `${notice.message}; respond_to_complaint to mitigate and restore standing`,
       severity: 'medium' as const,
       enablingTool: 'respond_to_complaint',
+      complaintId: notice.id,
+      noticeId: notice.id,
+      ...(notice.neighbourId === undefined
+        ? {}
+        : { neighbourId: notice.neighbourId }),
+      day: notice.day,
+      yearIndex: notice.yearIndex ?? 0,
     }));
 }
 

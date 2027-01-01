@@ -150,3 +150,37 @@ names found unresolved ids: `sell_grain`, `sign_forward_contract`, `dry_batch`,
   (`CRO-07`, `CRO-08`). Low: 1 (`CRO-09`).
 - Overall verdict: **Partially functional**; economic result not demonstrated; runtime not
   verified.
+
+## Implementation verification (2026-12-31)
+
+Target-scoped runs only, per the report's verification rules.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` | 10 pass, 0 fail (CRO-05 split zones/grid, CRO-06 shared lot resolver + lien/settlement, CRO-07 mixed-unit redirect, CRO-08 enabling-tool scan + haul verdict, CRO-09 climate-aware moisture forecast, CRO-01 band wiring + margin reconciliation) |
+| `bun test tests/unit/w4-inputs.test.ts -t "redirect\|sell_product"` | 1 pass, 0 fail |
+| `bun test tests/collateral-receipt.test.ts` | 6 pass, 1 fail in `lender observation slice` (`receiptedGrainCents`) — unrelated shared-file change from a concurrent implementation, not touched by this report |
+| `bunx biome check <touched files>` | clean (warnings only) |
+
+Touched source files checked by biome:
+`src/farmbench/tools/registry/w3-read-tools.ts`,
+`src/farmbench/tools/registry/market-sale-redirect.ts`,
+`src/farmbench/engine/scheduler/index.ts`,
+`src/farmbench/engine/crop-completion-harvest.ts`,
+`src/farmbench/tools/registry/markets-tool-sell-spot.ts`,
+`src/farmbench/runner/lifecycle-drivers.ts`,
+`tests/unit/agent-readiness-v6-crops-only-farmer.test.ts`,
+`scripts/crops-only-reference.ts`.
+
+### CRO-01 run blocker evidence
+
+- The fixed-seed crops-only driver occupies 1,460 ticks for a 365-day year.
+- Measured per-tick cost in this sandbox: ~4-6 s/tick (`endPhase` / `applyGridTickToState`
+  CPU profile dominated by `cellDelta` → `uniform`/blake2 per cell), i.e. hours per seed.
+- A seed-2 attempt exited early via bankruptcy after 272 ticks with `terminalNavCents`
+  −703,037 before the background probe was stopped per operator instruction.
+- No `docs/reference/crops-only-baseline.json` was written; `scripts/crops-only-reference.ts`
+  is the committed generator and `DRIVER_BANDS.crops_only.referenceGenerator` names it.
+
+No golden or reference artifacts were regenerated. Re-verified CRO-03 and CRO-04 remain
+resolved (see `findings-and-fixes.md#implementation-status`).

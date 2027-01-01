@@ -1,0 +1,60 @@
+{
+  "seed": "1",
+  "observationOk": true,
+  "before": {
+    "workOrders": 0,
+    "roundsUsed": 1,
+    "transcriptLength": 1
+  },
+  "batchResults": [
+    {
+      "ok": false,
+      "code": "BATCH_ROLLED_BACK",
+      "data": {
+        "rolledBack": true,
+        "failedIndex": 1,
+        "index": 0
+      }
+    },
+    {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "rolledBack": true,
+        "failedIndex": 1,
+        "index": 1
+      }
+    },
+    {
+      "ok": false,
+      "code": "BATCH_ROLLED_BACK",
+      "data": {
+        "rolledBack": true,
+        "failedIndex": 1,
+        "index": 2
+      }
+    }
+  ],
+  "after": {
+    "workOrders": 0,
+    "roundsUsed": 2,
+    "transcriptLength": 1
+  },
+  "telemetry": {
+    "preStateHash": "206abf1f35dff66b64d262322f6f0421c07f1054c9edc0054a431244d92211e7",
+    "postStateHash": "ce409765423dc0841187a53a4adbac5efcae1dd1eeb02e3c3bc1422092e7fbd0",
+    "rolledBack": true,
+    "failedCallIndex": 1,
+    "restoredGridChecksum": "811c9dc5",
+    "restoredGridSnapshotId": null
+  },
+  "observations": {
+    "restored": true,
+    "skippedLaterCall": true,
+    "rolledBackReceipt": true,
+    "callIdReleasedAfterRollback": {
+      "ok": true,
+      "code": "OK"
+    }
+  }
+}

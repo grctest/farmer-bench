@@ -79,30 +79,8 @@
         "valueCents": 40500
       }
     ],
-    "laidUpAfterNight": [
-      "utility_tractor_75",
-      "row_crop_tractor_150",
-      "planter_8row",
-      "combine_class7",
-      "grain_header_20ft",
-      "corn_header_8row",
-      "grain_truck_25t",
-      "sprayer_pull_60ft",
-      "chisel_plow_12ft",
-      "field_cultivator_15ft"
-    ],
-    "unlayResults": {
-      "utility_tractor_75": "OK",
-      "row_crop_tractor_150": "OK",
-      "planter_8row": "OK",
-      "combine_class7": "OK",
-      "grain_header_20ft": "OK",
-      "corn_header_8row": "OK",
-      "grain_truck_25t": "OK",
-      "sprayer_pull_60ft": "OK",
-      "chisel_plow_12ft": "OK",
-      "field_cultivator_15ft": "OK"
-    },
+    "laidUpAfterNight": [],
+    "unlayResults": {},
     "yardRefuelCode": "OK",
     "yardRefuelData": {
       "machineId": "row_crop_tractor_150",
@@ -115,33 +93,33 @@
       "quotedDeliveryCents": 0,
       "consumedBookCents": 12000,
       "effectiveCentsPerL": 120,
-      "ledgerPostingId": "POST-000033",
+      "ledgerPostingId": "POST-000014",
       "fuelReserveL": 5,
       "usableL": 95,
       "fuelTankL": 100,
       "winterDiesel": false
     },
     "chainActivateCode": "OK",
-    "postingsBeforeBurn": 33,
+    "postingsBeforeBurn": 14,
     "postingsAfterBurn": [
       {
-        "id": "POST-000034",
+        "id": "POST-000015",
         "memo": "WO-001 costs",
         "entries": [
           {
             "accountId": "repairs",
             "direction": "debit",
-            "amountCents": 422
+            "amountCents": 502
           },
           {
             "accountId": "cash",
             "direction": "credit",
-            "amountCents": 422
+            "amountCents": 502
           }
         ]
       },
       {
-        "id": "POST-000035",
+        "id": "POST-000016",
         "memo": "Coop bedding",
         "entries": [
           {
@@ -171,7 +149,7 @@
       {
         "accountId": "inventory",
         "debitsCents": 348500,
-        "creditsCents": 12576
+        "creditsCents": 12480
       },
       {
         "accountId": "prepaid_expenses",
@@ -180,13 +158,13 @@
       },
       {
         "accountId": "repairs",
-        "debitsCents": 172015,
+        "debitsCents": 2095,
         "creditsCents": 0
       },
       {
         "accountId": "cash",
         "debitsCents": 10000000,
-        "creditsCents": 266575
+        "creditsCents": 97300
       }
     ],
     "fuelPostings": [
@@ -286,7 +264,7 @@
         ]
       },
       {
-        "id": "POST-000006",
+        "id": "POST-000007",
         "day": 1,
         "phase": "night",
         "memo": "Coop bedding",
@@ -304,7 +282,7 @@
         ]
       },
       {
-        "id": "POST-000009",
+        "id": "POST-000011",
         "day": 2,
         "phase": "morning",
         "memo": "Receive fuel delivery FUEL-YARD-0",
@@ -322,27 +300,9 @@
         ]
       },
       {
-        "id": "POST-000032",
+        "id": "POST-000014",
         "day": 2,
         "phase": "morning",
-        "memo": "Coop bedding",
-        "entries": [
-          {
-            "accountId": "bedding",
-            "direction": "debit",
-            "amountCents": 96
-          },
-          {
-            "accountId": "inventory",
-            "direction": "credit",
-            "amountCents": 96
-          }
-        ]
-      },
-      {
-        "id": "POST-000033",
-        "day": 2,
-        "phase": "afternoon",
         "memo": "Refuel row_crop_tractor_150 (yard)",
         "entries": [
           {
@@ -358,9 +318,9 @@
         ]
       },
       {
-        "id": "POST-000035",
+        "id": "POST-000016",
         "day": 2,
-        "phase": "afternoon",
+        "phase": "morning",
         "memo": "Coop bedding",
         "entries": [
           {
@@ -390,8 +350,8 @@
       },
       "category": "expense",
       "revenueCents": 0,
-      "expensesCents": 182614,
-      "netCents": -182614,
+      "expensesCents": 12598,
+      "netCents": -12598,
       "byAccount": [
         {
           "accountId": "fuel_expense",
@@ -403,26 +363,26 @@
           "accountId": "repairs",
           "name": "Repairs",
           "type": "expense",
-          "amountCents": 170422
+          "amountCents": 502
         },
         {
           "accountId": "bedding",
           "name": "Bedding",
           "type": "expense",
-          "amountCents": 192
+          "amountCents": 96
         }
       ],
       "environmentalQuality": {
         "structureConditionCents": -2827382,
-        "soilQualityCents": -26515,
+        "soilQualityCents": -27738,
         "standingCents": 0,
         "landlordStandingCents": 0,
         "honeyGradeCents": 0,
-        "herdConditionCents": -40399,
+        "herdConditionCents": -39901,
         "powerContinuityCents": 0,
         "traceabilityCreditCents": 0,
         "residueComplianceCents": 0,
-        "totalCents": -2894296
+        "totalCents": -2895021
       }
     }
   }

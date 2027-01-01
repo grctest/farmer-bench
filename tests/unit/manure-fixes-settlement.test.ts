@@ -189,14 +189,15 @@ describe('manure fixes: single mass drawdown owner', () => {
 describe('manure fixes: facility/compliance decoupling', () => {
   test('registered storage design capacity feeds the MMP AU authority', async () => {
     const state = await storedState();
+    // 180 days of beef-baseline manure per AU: 600 AU needs 600 * 25 * 180 kg.
     const big = registerManureFacility(
       buildStartingState(catalog),
       'MF-LAGOON',
       'lagoon',
-      625_000,
+      2_700_000,
     );
     if (!big.ok) throw new TypeError('lagoon registration failed');
-    expect(manureStorageAnimalUnits(big.state)).toBe(25_000);
+    expect(manureStorageAnimalUnits(big.state)).toBe(600);
     const status = manureManagementStatus(big.state, catalog.animals);
     expect(status.animalUnitCapacity).toBeGreaterThanOrEqual(1_000);
     expect(status.constructionPermitReviewRequired).toBe(true);
@@ -210,7 +211,7 @@ describe('manure fixes: facility/compliance decoupling', () => {
       1_000,
     );
     if (!small.ok) throw new TypeError('small registration failed');
-    expect(manureStorageAnimalUnits(small.state)).toBe(40);
+    expect(manureStorageAnimalUnits(small.state)).toBe(0.22);
     expect(
       manureManagementStatus(small.state, catalog.animals)
         .constructionPermitReviewRequired,

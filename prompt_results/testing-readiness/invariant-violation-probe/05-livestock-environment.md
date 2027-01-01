@@ -99,3 +99,10 @@ rejecting unknown keys before persistence.
   `invariants-community.ts`.
 - `doc-verified`: `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
   `lat.md/environmental-systems.md`, `lat.md/invariants.md`.
+
+## Post-implementation resolution
+
+`assertLivestock` now rejects an unbound herd (no `housingId`/`facilityId`)
+above `HERD_HOUSING_CAPS[speciesId]`, closing canonical F2. A bound housing or
+catalog facility still supplies the larger capacity authority. Regression cases
+in `tests/unit/engine/invariants-wave10-livestock.test.ts`.

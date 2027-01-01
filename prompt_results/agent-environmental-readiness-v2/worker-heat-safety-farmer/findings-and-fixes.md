@@ -149,3 +149,25 @@ current tree, 2026-12-29. Evidence classes: `source-verified` and `runtime-probe
 | 4 Assignment gate | F1, F9 |
 | 5 Outcome | F1, F2, F3, F5 |
 
+
+## Implementation status
+
+Implemented 2026-12-30. Targeted evidence comes from
+`tests/unit/engine/worker-heat-safety-readiness.test.ts` (new) plus the existing
+targeted safety/observe suites listed in [verification.md](verification.md).
+
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 — Worker injuries never reach the incident record; worker notices filtered out | High | Implemented and verified | `engine/labor-system.ts#advanceLabourDay` (increments `state.safety.incidents`, emits `SAFETY_INCIDENT`); `tools/registry/observe.ts#observeToolEntries` (order 56 notice filter adds `WORKER_INJURY`/`WORKER_COMP_CLAIM`) | `worker-heat-safety-readiness.test.ts` ("Night injury roll records an incident and files safety notices") + `safety-waste-depth.test.ts` |
+| F2 — Night injury/strain rolls unreachable | High | Implemented and verified | `engine/labor-system.ts` (`NIGHT_INJURY_BASE_RATE = 0.01`, shared by `rollInjury` and `injuryRiskFor`); heat multiplier also applies to the strain branch | `worker-heat-safety-readiness.test.ts` finds a Night injury under seed `hot-safety-0` at fatigue 100 and asserts the injury/notice/incident; `summer-heat-spike-readiness.test.ts` passes |
+| F3 — `get_worker_exposure` reads raw `dailyWeather` | Medium | Implemented and verified | `tools/registry/labor.ts#laborToolEntries` (order 49.85) now reads `weatherForStateRead` with a regime-aware `weatherForRunDay` type fallback | `worker-heat-safety-readiness.test.ts` ("get_worker_exposure heat factor matches the regime-aware safety read" on day 96) |
+| F4 — Certified ergonomic mitigation 0.75, not 0.5 | Medium | Implemented and verified | `engine/safety-system.ts#ergonomicInjuryRate` uses `certifiedRateMultiplier(certified)` | `worker-heat-safety-readiness.test.ts` ("certified operators halve the ergonomic strain rate"); updated `v6-livestock-physiology.test.ts` ratio expectation to 0.5 |
+| F5 — Chore hours excluded from Night hazard roll | Medium | Implemented and verified | `engine/labor-system.ts` `bookedHours` adds `choreHoursForWorkerOnDay(...)` | `worker-heat-safety-readiness.test.ts` ("chore hours feed the Night injury roll") |
+| F6 — `get_safety_status` orientation gaps | Low | Implemented and verified | `tools/registry/observe.ts` order 56 adds `incidents`, `certificationCoverage`, `enablingTools` | `worker-heat-safety-readiness.test.ts` ("get_safety_status publishes incidents, coverage and enabling tools") |
+| F7 — `strainExposure` uses scheduled shift hours | Low | Implemented and verified | `engine/safety-system.ts#workerStrainExposure` takes optional `hoursWorked`; `observe.ts` and `registry/labor.ts` pass `operatorHoursWorkedOnDay + choreHoursForWorkerOnDay` | `worker-heat-safety-readiness.test.ts` ("workerStrainExposure uses worked hours instead of scheduled shift") |
+| F8 — `safetyInspectionDue` has no production caller | Low | Implemented and verified | `engine/observe-alerts.ts#namedDeadlines` derives the last completion day from the `safety_inspection_done:<year>` marker plus its `SAFETY_INSPECTION_DONE` notice and calls `safetyInspectionDue` | `worker-heat-safety-readiness.test.ts` ("inspection deadline uses safetyInspectionDue cadence") |
+| F9 — Incident notice id not once-keyed; no agent caller; cost account | Low | Implemented and verified (account unchanged) | `engine/safety.ts#recordSafetyIncident` uses `uniqueNoticeId`; agent facing incident posting is closed by the F1 settlement wiring. Cost remains on the existing `professional_fees` chart account (adding a new account would change the frozen chart/ledger surface). | `safety-waste-depth.test.ts` ("record → count + notice"); F1 test above |
+| Stage 2 heat-in-strain-branch proposal | Medium | Implemented and verified | `engine/labor-system.ts#rollInjury` and `#injuryRiskFor` multiply the ergonomic rate by `heatFactor` for shifts ≥ 6 h | `summer-heat-spike-readiness.test.ts` ("hot day emits a worker heat alert and projects the real heat risk") |
+
+No findings remain blocked. The pre-fix probe outputs under `probes/` are kept as
+historical evidence and were intentionally not regenerated.

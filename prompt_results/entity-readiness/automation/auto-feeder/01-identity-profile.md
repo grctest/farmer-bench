@@ -58,3 +58,7 @@ head counts toward the 40-head gate, while the effect feeds any linked herd.
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional (profile + exposure); Low invariant gap recorded
+
+**Post-remediation (2026-12-30):** AF-L5 implemented — `assertLeverageState`
+now rejects duplicate asset ids and any `auto_feeder` without a live linked
+herd. Verified by `tests/unit/engine/auto-feeder-readiness.test.ts`.

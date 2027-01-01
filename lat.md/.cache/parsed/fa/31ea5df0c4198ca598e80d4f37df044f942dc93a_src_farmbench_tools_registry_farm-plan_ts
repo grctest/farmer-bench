@@ -1,2 +1,2 @@
-v6:b3f9732332cc08eb75803d494a018feaa593e7b0
-{"path":"src/farmbench/tools/registry/farm-plan.ts","symbols":[{"name":"farmPlanToolEntries","kind":"const","startLine":18,"endLine":121,"signature":"const farmPlanToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":9.204586999956518,"hashMs":0.051340000005438924,"cacheReadMs":6.7090819999575615,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9560719999717548}}
+v6:b4fad476129c8f8c2d0d3870cb96f65cd8eebfa4
+{"path":"src/farmbench/tools/registry/farm-plan.ts","symbols":[{"name":"farmPlanToolEntries","kind":"const","startLine":18,"endLine":121,"signature":"const farmPlanToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4740959999980987,"hashMs":0.037149999996472616,"cacheReadMs":2.218226999997569,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.685938000002352}}

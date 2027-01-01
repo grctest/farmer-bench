@@ -4,10 +4,25 @@ Audit report for `prompts/scenario-prompts/83-labor-compliance-farmer.md`, re-de
 
 ## Verdict
 
-**Partially functional**
+**Fully functional — all six findings remediated and verified (2026-12-31).**
 
-- **Technical support: Partially functional.** The paperwork-clean employer loop is wired end to end from the public tools through engine mutation, Night passes, ledger, observation and invariants. Filings, PPE and payroll are exposed, reachable and executed. However, the core penalty authority is economically broken: an unfiled filing is charged once on the first night past its deadline and then marker-frozen, so it never accrues to the published cap, while filing late can reach the full cap (F-01, High). A second-year re-charge of a one-day-late record and an observability gap in `get_safety_status` are also open (F-02, F-03).
-- **Economic result: not re-probed.** No fixed-seed public-dispatcher probe or 365-day season was executed in this pass (no explicit operator authorization was supplied). The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is not this persona and is unprofitable on all three seeds, so it does not establish persona profitability.
+- **Technical support: Fully functional.** The paperwork-clean employer loop is wired end to end from the public tools through engine mutation, Night passes, ledger, observation and invariants, and the F-01..F-06 defects from the 2026-12-29 audit are implemented and covered by targeted regression tests.
+  - F-01 High: unfiled obligations now accrue nightly to the published cap, including on farms with no pre-existing labour seam.
+  - F-02 Medium: late-record follow-ups are scoped to the record's own crop year.
+  - F-03 Medium: `get_safety_status` publishes per-worker injury/illness, workers-comp coverage and a premium/claims summary, and includes `WORKER_ILLNESS` notices.
+  - F-04 Low: late-filing previews match the eventual ledger settlement, including prior unfiled accruals.
+  - F-05 Low: `advanceLabourComplianceNight` is the single owner of unfiled-obligation charges.
+  - F-06 Low: `file_labour_compliance` echoes its created `recordId`.
+- **Economic result: supported by source arithmetic; no fatal 365-day persona probe.** The F-01 inversion (never filing ~30x cheaper than filing late) is removed: an unfiled obligation now accrues to the same published cap as a late filing. The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is not this persona and is unprofitable on all three seeds, so it does not establish persona profitability; no fixed-seed season probe was run in this remediation pass.
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The following is the original audit verdict, preserved as evidence of the pre-remediation state. Every finding it lists is now implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and [verification.md](verification.md#implementation-verification-2026-12-31).
+
+> **Partially functional**
+>
+> - **Technical support: Partially functional.** The paperwork-clean employer loop is wired end to end from the public tools through engine mutation, Night passes, ledger, observation and invariants. Filings, PPE and payroll are exposed, reachable and executed. However, the core penalty authority is economically broken: an unfiled filing is charged once on the first night past its deadline and then marker-frozen, so it never accrues to the published cap, while filing late can reach the full cap (F-01, High). A second-year re-charge of a one-day-late record and an observability gap in `get_safety_status` are also open (F-02, F-03).
+> - **Economic result: not re-probed.** No fixed-seed public-dispatcher probe or 365-day season was executed in this pass (no explicit operator authorization was supplied). The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is not this persona and is unprofitable on all three seeds, so it does not establish persona profitability.
 
 ## Evidence classes used
 

@@ -36,6 +36,7 @@ const REAL_DOMAINS = new Set([
   'storage',
   'manure',
   'aquaculture',
+  'land',
 ]);
 
 describe('domain capability desk slice', () => {

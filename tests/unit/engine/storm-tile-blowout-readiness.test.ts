@@ -166,7 +166,13 @@ describe('storm-tile-blowout readiness', () => {
         },
       ],
     };
-    const blown = runTick(state, [createAgronomySystem(10)], { seed });
+    const blown = runTick(
+      state,
+      [createAgronomySystem(10)],
+      { seed },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const blownField = blown.fields[0];
     expect(blownField?.drainage?.tileBlowout).toBe(true);
     expect(
@@ -395,9 +401,15 @@ describe('storm-tile-blowout readiness', () => {
         ticks: (rainDay - 1) * PHASES_PER_DAY + 3,
       },
     };
-    const ticked = runTick(state, [createAgronomySystem(10)], {
-      seed: 'ready-sediment',
-    });
+    const ticked = runTick(
+      state,
+      [createAgronomySystem(10)],
+      {
+        seed: 'ready-sediment',
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const settled = ticked.fields[0];
     expect(settled?.lastNightlySoilLoss).toBeDefined();
     expect(

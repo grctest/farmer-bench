@@ -49,5 +49,6 @@ describe('herd climate projection', () => {
     expect(typeof herd['heatFertilityCeilingC']).toBe('number');
     expect(typeof herd['droughtForageFactor']).toBe('number');
     expect(typeof herd['coverDaysRemaining']).toBe('number');
+    expect(herd['thermalEnablingTool']).toBe('manage_livestock action:shelter');
   });
 });

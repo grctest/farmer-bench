@@ -83,13 +83,30 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('a supported loss settles at the documented amount and clamps a hint', async () => {
-    const state = asOf(
-      await enroll('NC-BARN', 1_000_000, 1_000_000, 400_000),
-      2,
-    );
+    const base = await enroll('NC-BARN', 1_000_000, 1_000_000, 1_000_000);
+    const state: FarmState = {
+      ...asOf(base, 2),
+      events: [
+        {
+          id: 'EV-BARN-FIRE',
+          eventId: 'fire',
+          name: 'Fire',
+          day: 1,
+          yearIndex: base.clock.yearIndex,
+          phase: 'morning',
+          startTick: base.clock.ticks,
+          expiresAtTick: base.clock.ticks + 20,
+          severity: 'high',
+          affectedSystems: ['structures'],
+          damagedAssetIds: ['NC-BARN'],
+          damageWriteDownCents: 400_000,
+        },
+      ],
+    };
     const cashBefore = state.finance.cashCents;
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-BARN',
+      eventId: 'fire',
       lossCents: 999_999,
       lossDay: 1,
       reportedDay: 2,
@@ -102,7 +119,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
       documentedLossCents: number;
       ignoredArgs: readonly string[];
     };
-    expect(data.lossSource).toBe('asset');
+    expect(data.lossSource).toBe('event');
     expect(data.lossCents).toBe(400_000);
     expect(data.documentedLossCents).toBe(400_000);
     expect(data.payoutCents).toBe(400_000);
@@ -111,6 +128,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
 
     const partial = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-BARN',
+      eventId: 'fire',
       lossCents: 150_000,
       lossDay: 1,
       reportedDay: 2,
@@ -120,9 +138,29 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('the sum-insured cap still holds', async () => {
-    const state = asOf(await enroll('NC-CAPPED', 100, 100, 5_000_000), 2);
+    const base = await enroll('NC-CAPPED', 100, 100, 125);
+    const state: FarmState = {
+      ...asOf(base, 2),
+      events: [
+        {
+          id: 'EV-CAPPED-FIRE',
+          eventId: 'fire',
+          name: 'Fire',
+          day: 1,
+          yearIndex: base.clock.yearIndex,
+          phase: 'morning',
+          startTick: base.clock.ticks,
+          expiresAtTick: base.clock.ticks + 20,
+          severity: 'high',
+          affectedSystems: ['structures'],
+          damagedAssetIds: ['NC-CAPPED'],
+          damageWriteDownCents: 125,
+        },
+      ],
+    };
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-CAPPED',
+      eventId: 'fire',
       lossDay: 1,
       reportedDay: 2,
     });
@@ -133,6 +171,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
 
     const oversized = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-CAPPED',
+      eventId: 'fire',
       lossCents: 101,
       lossDay: 1,
       reportedDay: 2,
@@ -144,7 +183,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
     const enrolled = await enroll('NC-INCIDENT', 1_000_000);
     const state: FarmState = {
       ...enrolled,
-      clock: { ...enrolled.clock, day: 3 },
+      clock: { ...enrolled.clock, day: 4 },
       extendedSystems: {
         ...enrolled.extendedSystems,
         incidents: [
@@ -156,6 +195,8 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
             status: 'open',
             actions: [],
             lossPosted: false,
+            assetIds: ['NC-INCIDENT'],
+            damageWriteDownCents: 200_000,
           },
         ],
       },
@@ -164,7 +205,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
       policyId: 'NC-INCIDENT',
       incidentId: 'INC-TEST',
       lossDay: 1,
-      reportedDay: 3,
+      reportedDay: 4,
     });
     expect(claim.code).toBe('OK');
     const data = claim.data as { lossSource: string; lossCents: number };
@@ -173,7 +214,7 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
   });
 
   test('an active event on the insured asset supports a magnitude-derived loss', async () => {
-    const base = await enroll('NC-EVENT', 1_000_000, 1_000_000, 500_000);
+    const base = await enroll('NC-EVENT', 500_000, 500_000, 500_000);
     const state: FarmState = {
       ...base,
       clock: { ...base.clock, ticks: base.clock.ticks + 1, day: 2 },
@@ -190,6 +231,8 @@ describe('RF-17 residual: lossCents is derived from recorded state', () => {
           severity: 'high',
           affectedSystems: ['machinery'],
           targetMachineId: 'NC-EVENT',
+          damagedAssetIds: ['NC-EVENT'],
+          damageWriteDownCents: 300_000,
         },
       ],
     };

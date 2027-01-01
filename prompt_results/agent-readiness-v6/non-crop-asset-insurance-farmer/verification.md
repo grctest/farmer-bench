@@ -158,3 +158,61 @@ behavior. No test was run in this pass.
   (NCA-10).
 - Runtime behavior: **not re-probed**.
 
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+Narrow, targeted verification only: no full suite, no build, no golden
+regeneration. Every test command ran under `timeout 180`.
+
+## Exact commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/noncrop-agent-readiness-v6.test.ts` | 19 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-noncrop-insurance.test.ts tests/unit/engine/insurance-rf17-loss-derivation.test.ts` | 10 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/insurance-night-wiring.test.ts -t "non-crop asset-policy"` | 5 pass / 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | 21 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-slice-08.test.ts -t "non-crop"` | 3 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-slice-08b.test.ts` | 3 pass / 5 fail (only unrelated pre-existing `INVALID_ACRES` crop tests fail; both non-crop coinsurance cases pass) |
+| `timeout 180 bun test tests/unit/engine/insurance-readiness-fixes.test.ts` | 8 pass / 1 fail (unrelated pre-existing RF-5 `CLAIM_LATE`; non-crop cases pass) |
+| `timeout 180 bun test tests/unit/tools/tier0-economic-exploits.test.ts -t "non-crop quote"` | 2 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/event-cycle-integration.test.ts` | 9 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/credit-insurance-specialty-contracts.test.ts` | 16 pass / 0 fail |
+| `timeout 120 bunx biome check <all touched source/test files>` | no errors; warnings only |
+| `timeout 180 bunx lat check` | new test `@lat` reference resolved; no new doc errors |
+
+## Schema re-check
+
+The post-remediation `get_non_crop_insurance` exported read schema now carries
+`policy_id` (and the required `policyId`/`policy_id` `allOf` alternatives).
+`validateToolArgs(tool, {})` is `ok: false`; both
+`{ policy_id: 'BLDG-1' }` and `{ policyId: 'BLDG-1' }` are `ok: true` (see the
+NCA-02 test in `noncrop-agent-readiness-v6.test.ts`).
+
+## New/updated regression tests
+
+- `tests/unit/engine/noncrop-agent-readiness-v6.test.ts` (new; 19 tests):
+  NCA-01, NCA-02, NCA-03, INS-02, NCA-04, NCA-05, NCA-06, NCA-07, NCA-09,
+  NCA-10.
+- Updated stale non-crop fixtures to the corrected evidence contract:
+  `enh-noncrop-insurance`, `insurance-rf17-loss-derivation`,
+  `insurance-night-wiring`, `contractors-insurance-adjuster`,
+  `enh-slice-08`, `enh-slice-08b`, `insurance-readiness-fixes`,
+  `tier0-economic-exploits`, `registry-inventory`.
+
+## Known unrelated pre-existing failures observed (not in scope)
+
+- `insurance-night-wiring.test.ts`: two insurance-appeal tests fail at
+  `enroll_insurance` with `INVALID_ACRES` (changed crop enrollment authority).
+- `insurance-readiness-fixes.test.ts`: RF-5 "crop-loss reports apply the Dec 10
+  hard cutoff" returns `CLAIM_LATE`.
+- `enh-slice-08.test.ts` / `enh-slice-08b.test.ts`: crop cases fail with
+  `INVALID_ACRES`.
+- `enh-slice-14b.test.ts`: perennial strawberry hint expectation.
+- `tier0-economic-exploits.test.ts`: unrelated crop/processor cases.
+- `p1-enterprise-arbitration.test.ts`: two unrelated cases.
+
+None of these touch the non-crop tool surface or the files listed in this
+report's remediation.

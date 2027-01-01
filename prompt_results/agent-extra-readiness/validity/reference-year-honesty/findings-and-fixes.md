@@ -97,7 +97,30 @@ Evidence classes: `source-verified` (file/symbol + live-caller chain) and `runti
 8. F7 (low) — doc/code mismatch on the floor.
 9. F8 (low) — `collectPartialReferenceEvidence` published with no caller.
 
-## Overall verdict
+## Overall verdict (2026-12-29 audit; superseded by "Implementation status" below)
 
 **Fail on the shipped baseline, pass on the mechanism.** The reference-year honesty loop is real — numeric fields are genuinely recomputed from the seed via the dispatcher, compared field by field, and no profitability floor is enforced — but the committed `docs/reference/scripted-year-baseline.json` is stale and the check reports NAV/profit/finalHash drift for seed 1, so the tree currently fails `bun run reference:check`. V5 is artifact-only, the 1-cent floor helper is dead, and the verdict is not exposed to the agent/validity surface.
+
+## Implementation status (2027-01-01)
+
+F1–F8 are implemented in the current tree with regression tests. F0 is **BLOCKED**: regenerating `docs/reference/scripted-year-baseline.json` requires a full 365-day seed-1..3 scripted run (`bun run reference:year`), which is prohibited for this pass, so the artifact is left untouched and every check around it now fails closed with exact evidence.
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F0 stale committed artifact | High | **BLOCKED** | `docs/reference/scripted-year-baseline.json` (unsealed, `ruleset: "standard"`, no `difficulty`, no `catalogHash`); `scripts/check-reference-year.ts` comparison block | `probes/probe-artifact-header.out` (header problems), `probes/probe-recompute.seed1.out` + `probes/probe-drift-check.seed1.out` (seed-1 NAV/profit/finalHash drift), `tests/unit/validity/reference-prose.test.ts` "the committed artifact fails closed as unsealed and ruleset-stale" |
+| F1 V5 artifact-only, no seal check | Medium | Implemented | `src/farmbench/validity/reference-artifact.ts#referenceArtifactSeal`, `#referencePolicyEvidenceFromArtifact` (returns `null` unless `sealed && valid`) | `tests/unit/validity/reference-artifact-seal.test.ts` (seal status + V5 fails closed while unsealed) |
+| F2 floor helper dead on recomputed attempts | Medium | Implemented | `scripts/check-reference-year.ts` (applies `profitabilityFloorProblems` to `recorded['profitCents']`/`recorded['profitable']` before the numeric compare); `scripts/reference-year-common.ts#profitabilityFloorProblems` | `tests/unit/validity/reference-prose.test.ts` "the profitability floor fails both mismatched claims" |
+| F3 verdict invisible to agent/validity surface | Medium | Implemented | `src/farmbench/tools/registry/observe.ts` (`get_validity_status` → `referenceYear: referenceYearStatus()`); `scripts/validity-gates.ts` (`referenceCheck` block in the `--collect` output); `src/farmbench/validity/reference-artifact.ts#referenceYearStatus` | `tests/unit/validity/reference-artifact-seal.test.ts` "the reference-year status orients an agent on the committed artifact"; `probes/probe-artifact-header.out` |
+| F4 unsealed artifact, stale ruleset/difficulty | Low | Implemented | `scripts/reference-year-common.ts#referenceArtifactMetadataProblems` (ruleset + difficulty + recomputed seal), called from `scripts/check-reference-year.ts`; `parseReferenceArtifact` still accepts an absent seal for the legacy committed file | `tests/unit/validity/reference-prose.test.ts` `reference-year artifact header drift` (3 tests) |
+| F5 duplicated recompute loop | Low | Implemented | `scripts/reference-year-common.ts#computeReferenceAttempts({ seeds })`; `boundedReferenceAttempts` removed from `scripts/check-reference-year.ts` | `rg -n boundedReferenceAttempts scripts/ src/` → no matches; partial mode now delegates to the published attestation helper |
+| F6 `harvestedCropLots` always zero | Low | Implemented | `src/farmbench/validity/reference-sample.ts#resolveReferenceSampleGate` compares the field; dedicated harvested-lot fixture | `tests/unit/validity/reference-attestation.test.ts` "a harvested-lot count is compared, not just recorded" |
+| F7 docs overstate the floor helper | Low | Implemented | `lat.md/validity-evidence.md#Baselines` now names the recorded-row floor plus the field compare and `referenceArtifactMetadataProblems` | diff of `lat.md/validity-evidence.md` |
+| F8 `collectPartialReferenceEvidence` has no caller | Low | Implemented | `scripts/check-reference-year.ts` partial (`--seeds`/`--lenses`) mode calls it and turns a non-`pass` `gate.verdict` into a drift problem; `lat.md/season-workflows.md` updated from the stale `gate: null` claim | same file; `rg -n collectPartialReferenceEvidence scripts/` → `scripts/check-reference-year.ts` |
+
+### Notes
+
+- **F0 evidence (blocked).** The check now reports, for the committed artifact: "artifact ruleset standard != current realism_v1", "artifact difficulty undefined != current standard" and "artifact is unsealed (no artifactHash); regenerate with `bun run reference:year`" (`probes/probe-artifact-header.out`), in addition to the seed-1 `openingNavCents`/`terminalNavCents`/`profitCents`/`finalHash` drift recorded on 2026-12-29. V5 now fails closed too (`referencePolicyEvidenceFromArtifact()` returns `null` while the artifact is unsealed), so the release gate cannot pass on the stale file either.
+- **F5/F8 interplay.** The full path and the generator share `computeReferenceAttempts`; the bounded partial path delegates its recompute to `collectPartialReferenceEvidence` (the published partial-attestation helper) so the gate verdict it returns has a live consumer instead of a second, divergent loop. The partial helper samples with `allFields` taken from the artifact being checked and does not book the reference-year vet consultation, so its recompute is a bounded attestation, not a substitute for the full check (the script still prints `partial — not full verification`).
+- **Incidental test repairs** in the same touched test file: the `gridEvidenceSummary` fixture now supplies `notices: []` and expects the new `lodDegraded`/`lodWarning`/`strips` fields, which `gridEvidenceSummary` reads since the grid-evidence change. No guard, threshold or assertion was weakened.
+- **Not modified:** `docs/reference/scripted-year-baseline.json`, any `PUBLISHED_PROFITABILITY_FLOOR_CENTS`/gate threshold, or any other report folder.
 

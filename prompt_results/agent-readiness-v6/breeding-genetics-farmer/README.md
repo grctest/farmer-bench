@@ -3,7 +3,13 @@
 Re-derived source-first on 2026-12-29 from the current tree for
 `prompts/scenario-prompts/47-breeding-genetics-farmer.md`.
 
-## Verdict
+> **Implementation status (2026-12-30): all findings F-BG-01 .. F-BG-13 are
+> implemented and verified.** The verdict below records the pre-fix audit state;
+> see the Implementation status section at the end of this file and
+> [findings-and-fixes.md](findings-and-fixes.md) for per-finding fixes and
+> regression evidence.
+
+## Pre-remediation audit verdict (2026-12-29, preserved)
 
 - **Overall: Partially functional** (technical support).
 - **Technical support:** the public tool surface, registries, ledger, sale
@@ -37,7 +43,7 @@ Re-derived source-first on 2026-12-29 from the current tree for
 - **runtime-probed** — none (no dispatcher probe authorized).
 - **historical** — prior finding ids referenced only for continuity.
 
-## Stage results
+## Pre-remediation stage results (2026-12-29, preserved)
 
 | Stage | Technical verdict | Economic verdict |
 |---|---|---|
@@ -96,3 +102,32 @@ Re-derived source-first on 2026-12-29 from the current tree for
   → persisted state/invariants → observation → ledger/NAV.
 - No source, tests, catalogues, configuration or `lat.md/` files were modified.
 - No dispatcher probe was run, so no `runtime-probed` claim is made.
+
+## Implementation status (2026-12-30)
+
+**Final verdict: implemented and verified.** All thirteen findings
+(F-BG-01 .. F-BG-13) are fixed in the current tree and covered by positive and
+negative regressions in
+`tests/unit/agent-readiness-v6-breeding-genetics.test.ts` plus the existing
+`advanced-reproduction`, `w4-genetics`, `w3-schema` and
+`herd-value-and-cap-fixes` suites. The stage-level verdicts above record the
+pre-fix audit state and are preserved as evidence.
+
+| Id | Status |
+|---|---|
+| F-BG-01 | Implemented and verified |
+| F-BG-02 | Implemented and verified |
+| F-BG-03 | Implemented and verified |
+| F-BG-04 | Implemented and verified |
+| F-BG-05 | Implemented and verified |
+| F-BG-06 | Implemented and verified |
+| F-BG-07 | Implemented and verified |
+| F-BG-08 | Implemented and verified |
+| F-BG-09 | Implemented and verified |
+| F-BG-10 | Implemented and verified |
+| F-BG-11 | Implemented and verified |
+| F-BG-12 | Implemented and verified |
+| F-BG-13 | Implemented and verified |
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+for the per-finding files, symbols, tests and intentional behaviour changes.

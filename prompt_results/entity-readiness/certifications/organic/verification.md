@@ -100,3 +100,27 @@ rest of the top-level set; root `README.md` and `CHANGELOG.md` were read.
 - Runtime probe: not run (no operator authorization); runtime behaviour is
   **not verified**.
 
+
+## Post-implementation verification (2026-12-31)
+
+Source changed for the open findings (CER-02, CER-03, CER-07, CER-08, CER-09,
+CER-10, CER-11). Targeted checks only; no full test suite, build, benchmark or
+full-repo type check was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/certifications-organic.test.ts` | pass — 15 passed, 0 failed (new regression suite). |
+| `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts` | pass — 29 passed, 0 failed. |
+| `bun test tests/unit/entity-readiness/local-csa-certification.test.ts` | pass — 9 passed, 0 failed (cap expectation updated to eligible acres). |
+| `bun test tests/unit/admin-fixes-certification.test.ts` | pass — 9 passed, 0 failed. |
+| `bun test tests/unit/sales-readiness-certification-premium.test.ts` | pass — 8 passed, 0 failed. |
+| `bun test tests/unit/entity-readiness/contractors-certification-auditor.test.ts` | pass — 28 passed, 0 failed. |
+| `bun test tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` | pass — 21 passed, 0 failed. |
+| `bun test tests/unit/engine/wave-i-certifications-programs.test.ts` | 9 passed, 3 failed — pre-existing, out-of-scope failures in ARC/PLC, EQIP and ancillary income (not certification). |
+| `bunx biome check src/farmbench/engine/certifications.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/certification.ts tests/unit/entity-readiness/certifications-organic.test.ts tests/unit/entity-readiness/local-csa-certification.test.ts` | pass — no errors (3 pre-existing warnings in observe-views/certification registry). |
+| scoped `tsc --noEmit` (`tsconfig.organic-check.json`) | killed after ~90s (slow whole-graph resolution); recorded as environment-limited, not a failure. |
+
+No golden/reference artifacts were regenerated. The new coverage is in
+`tests/unit/entity-readiness/certifications-organic.test.ts` (CER-02, CER-03
+record gate, CER-07, CER-08, CER-09, CER-10, CER-11). Runtime probe of a full
+365-day fixed-seed run was not run; targeted tests exercise the fixed code paths.

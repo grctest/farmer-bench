@@ -6,6 +6,22 @@ tree on 2026-12-28.
 
 ## Verdict
 
+**Fully functional after implementation (2026-12-30)** — every finding in this
+report (FL-01 … FL-09) is implemented and verified by the feedlot regression
+suite.
+
+- **Technical support (current):** the alias, both carcass outlets, the
+  days-on-feed phase clock, prefab facility disclosure, pen-condition gain,
+  advertised actions, delivery default grade, head↔individual invariant and
+  prompt anchor are all enforced in code and covered by tests. The
+  `processor_delivery` outlet now refuses a non-ready feedlot pen and settles
+  on the same carcass-lb basis as `send_to_processing`.
+- **Economic result:** source arithmetic still shows a thin positive margin on
+  paper for a 60-head pen reaching 650 kg at ~day 162; a fixed-seed 365-day
+  cash/NAV run was not re-executed in this pass.
+
+### Original audit verdict (retained for provenance)
+
 **Partially functional** — source-verified; runtime behaviour was not re-probed.
 
 - **Technical support:** the acquisition, ration, disease/withdrawal, grading,
@@ -73,3 +89,13 @@ tree on 2026-12-28.
 
 No `prior/` or `probes/` directory existed in this folder; none was created or
 modified.
+
+## Implementation status (2026-12-30)
+
+All nine findings are **Implemented and verified** — FL-01, FL-02, FL-03,
+FL-04, FL-05, FL-06, FL-07, FL-08 and FL-09. Per-finding files, symbols,
+regression tests and intentional behaviour changes are recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status); the
+exact commands and results are in [verification.md](verification.md).
+
+No finding is left as a follow-up and none is blocked.

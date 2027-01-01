@@ -1,19 +1,24 @@
 [
   {
     "name": "get_bee_treatment_guard",
-    "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
+    "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used, falling back to the first live colony (with noHoneyByHive) when none holds honey. Explicit supersOn remains available for dry-run previews.",
     "domain": "bees",
     "action": "get_bee_guard",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_bee_treatment_guardInput",
-      "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used. Explicit supersOn remains available for dry-run previews.",
+      "description": "State-aware treatment guard for a colony: reports live mite load, honey on the hive, treatment withdrawal status and whether a forced treatment would condemn the supers. Honey from a treated hive is held off sale until the withdrawal window clears. Pass colonyId; without it the first honey-bearing colony is used, falling back to the first live colony (with noHoneyByHive) when none holds honey. Explicit supersOn remains available for dry-run previews.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
           "type": "integer",
@@ -22,8 +27,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -31,9 +44,30 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "supers_on": {
           "type": "boolean"
@@ -45,12 +79,131 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
       "title": "get_bee_treatment_guardOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_bee_spray_status",
+    "description": "Read-only bloom-spray pollinator status for a field: live foraging colonies, active pollinator notice and remaining days, restricted products, bloom-spray hazard and the nearest sensitive neighbour.",
+    "domain": "bees",
+    "action": "get_bee_spray_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_bee_spray_statusInput",
+      "description": "Read-only bloom-spray pollinator status for a field: live foraging colonies, active pollinator notice and remaining days, restricted products, bloom-spray hazard and the nearest sensitive neighbour.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inputProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "notice_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "outputProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_bee_spray_statusOutput",
       "type": "object",
       "properties": {
         "ok": {

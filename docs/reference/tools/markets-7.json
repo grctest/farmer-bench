@@ -13,13 +13,20 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "programme_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "programme": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -29,6 +36,463 @@
     },
     "outputSchema": {
       "title": "get_specialty_termsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_specialty_contract_status",
+    "description": "Read signed specialty contract status: delivery year/day and whether the window is open, required documents filed/missing, identity gates and a malting claim preview for a lot. Read-only; no cash or inventory mutation.",
+    "domain": "markets",
+    "action": "get_specialty_contract_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_specialty_contract_statusInput",
+      "description": "Read signed specialty contract status: delivery year/day and whether the window is open, required documents filed/missing, identity gates and a malting claim preview for a lot. Read-only; no cash or inventory mutation.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programme_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_specialty_contract_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "settle_specialty_contract",
+    "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs). The same certification premium gate as spot sales applies to the settled cash.",
+    "domain": "markets",
+    "action": "settle_specialty",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "settle_specialty_contractInput",
+      "description": "Settle a specialty contract against a real inventory lot (lotId required; quantity capped at the lot and decremented). Prices mark to the engine market; caller price marks are accepted but ignored (see ignoredArgs). The same certification premium gate as spot sales applies to the settled cash.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "buyer": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cleanoutHoursLogged": {
+          "type": "number"
+        },
+        "cleanoutHoursRequired": {
+          "type": "number"
+        },
+        "cleanout_hours_logged": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cleanout_hours_required": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contaminated": {
+          "type": "boolean"
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractKind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "deliverySlot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "delivery_slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "discountCents": {
+          "type": "number"
+        },
+        "discount_cents": {
+          "type": "number"
+        },
+        "diversion": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "feedPriceCentsPerBu": {
+          "type": "number"
+        },
+        "feed_price_cents_per_bu": {
+          "type": "number"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "germinationPct": {
+          "type": "number"
+        },
+        "germination_pct": {
+          "type": "number"
+        },
+        "grade": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ipPremiumCentsPerBu": {
+          "type": "number"
+        },
+        "ip_premium_cents_per_bu": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "malting": {
+          "type": "boolean"
+        },
+        "maltingPriceCentsPerBu": {
+          "type": "number"
+        },
+        "malting_price_cents_per_bu": {
+          "type": "number"
+        },
+        "moisturePct": {
+          "type": "number"
+        },
+        "moisture_pct": {
+          "type": "number"
+        },
+        "offTypePct": {
+          "type": "number"
+        },
+        "off_type_pct": {
+          "type": "number"
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "passedSpec": {
+          "type": "boolean"
+        },
+        "passed_spec": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "priceCentsPerUnit": {
+          "type": "number"
+        },
+        "price_cents_per_unit": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinPct": {
+          "type": "number"
+        },
+        "protein_pct": {
+          "type": "number"
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "reserveSlot": {
+          "type": "boolean"
+        },
+        "reserve_slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "savedTraitSeed": {
+          "type": "boolean"
+        },
+        "saved_trait_seed": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "usedSavedTraitSeed": {
+          "type": "boolean"
+        },
+        "used_saved_trait_seed": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "isolationDistanceM": {
+          "type": "number"
+        },
+        "variety": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "varietyApproved": {
+          "type": "boolean"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "settle_specialty_contractOutput",
       "type": "object",
       "properties": {
         "ok": {

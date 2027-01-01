@@ -1,8 +1,33 @@
 # The grain dry-down and moisture farmer — agentic readiness audit
 
-Source audit for `prompts/scenario-prompts/31-drydown-moisture-farmer.md`, re-derived from the current tree on 2026-12-29.
+Source audit for `prompts/scenario-prompts/31-drydown-moisture-farmer.md`, re-derived from the current tree on 2026-12-29. Remediation implemented and verified on 2026-12-31.
 
-## Overall verdict
+## Overall verdict (current, post-remediation)
+
+**Fully functional** — all six open findings (DD-01 through DD-06) are implemented and verified; DD-07 remains resolved and DD-08 remains refuted. The moisture tech tree is wired end to end through the public tool surface (orientation → cut timing → drying → aeration → wet-grain risk → sale → settlement) with corrected drying-fee scaling, bin-gated aeration, phase-consistent equilibrium, crop-aware storage status, honest `forecastMinC` handling, and a single litres-per-point fuel unit.
+
+- **Technical support:** `source-verified` and regression-tested (see [findings-and-fixes.md](findings-and-fixes.md) "Implementation status"). No open defect remains in this report's scope.
+- **Economic result:** **not re-probed.** No fixed-seed 365-day dispatcher run was executed, so no profitability claim is made for this persona.
+- The `2026-12-29` audit tables below are preserved as a **pre-remediation snapshot** (they show the then-current "Partially functional" statuses).
+
+## Current finding index
+
+| ID | Severity | Summary | Current status |
+|---|---|---|---|
+| DD-01 | High | On-farm dryer fee ignores moisture points | Implemented and verified |
+| DD-02 | Medium | `aerate` can dry a lot that is not in any bin | Implemented and verified |
+| DD-03 | Medium | `get_storage_status` equilibrium uses daily-mean air | Implemented and verified |
+| DD-04 | Low | `grainStorageRiskReadout.status` hard-codes 15% | Implemented and verified |
+| DD-05 | Low | `harvest_field` advertises `forecastMinC` but ignores it | Implemented and verified |
+| DD-06 | Low | Dryer fuel "litres" vs calibrated "gallons" unit drift | Implemented and verified |
+| DD-07 | Resolved | `resolveAerationHumidity` has a production caller | Re-verified resolved |
+| DD-08 | Refuted | `targetMoisturePct`/`availableHours` schema claim | Re-verified refuted |
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The material below is the original pre-remediation audit record, preserved for evidence.
+
+### Pre-remediation overall verdict
 
 **Partially functional** — the moisture tech tree is wired end to end through the public tool surface (orientation → cut timing → drying → aeration → wet-grain risk → sale → settlement), but three live defects weaken the persona's core economic edge and two readouts are internally inconsistent.
 

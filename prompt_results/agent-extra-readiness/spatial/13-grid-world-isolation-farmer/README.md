@@ -7,11 +7,22 @@ the current tree on 2026-12-29 with fixed seed `1` (`realism_v1`, 1 m grid).
 
 ## Verdict
 
-**Partial pass — core world and rollup-cache isolation works through the public
-dispatcher path, but cross-session isolation breaks on the live zone-commit
-delta queue and on `get_grid_status` telemetry.**
+**Audit verdict (2026-12-29): partial pass** — core world and rollup-cache
+isolation worked through the public dispatcher path, but cross-session
+isolation broke on the live zone-commit delta queue and on `get_grid_status`
+telemetry.
 
-What works (probe-backed):
+**Post-implementation verdict (2026-01-01): pass** — all eight findings (F-01
+through F-08) are now implemented and verified. Rasters, rollup caches and
+zone-commit deltas are world-scoped end-to-end (scheduler → commit → queue →
+drain), `get_grid_status` reports the queried session's own tick stats and
+publishes world/cache orientation before the first tick, cache statistics are
+fully visible, `cachedFieldRollup`/`staleZoneMean` are wired into the public
+grid tool, and a committed short two-session probe plus year-bench telemetry
+cover the isolation evidence seam. See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) for per-finding evidence.
+
+What works (probe-backed, original audit):
 
 - `createSession` creates a fresh `GridWorld` (`store`, `rollupCache`, `lastStats`)
   per session; two seed-1 sessions have distinct objects, distinct cache scopes
@@ -30,7 +41,8 @@ What works (probe-backed):
 - Dropping a world releases its cache from the `WeakRef` registry and surviving
   sessions keep ticking independently (probe 3).
 
-Defects (see [findings-and-fixes.md](findings-and-fixes.md)):
+Defects found by the audit (all F-01 to F-08 are now implemented and
+verified — see [findings-and-fixes.md](findings-and-fixes.md)):
 
 - **F-01 (High):** zone-commit deltas are queued with no world scope from the
   live scheduler path, and `drainZoneCommitDeltas` always drains the global
@@ -67,6 +79,19 @@ Defects (see [findings-and-fixes.md](findings-and-fixes.md)):
 | Pre-first-tick orientation | **Fail** (`liveGrid: null`) | runtime-probed |
 | Disposal / GC of a world | Pass | runtime-probed |
 | Year-scale isolation evidence | Not present (committed seed-1 artifact lacks spatial evidence; short probes only) | source-verified + probe limitation |
+
+Post-implementation re-check (2026-01-01, current tree):
+
+| Check | Result | Evidence |
+|---|---|---|
+| Zone-commit scoping (F-01) | Pass | scoped queue + drain; live-path regression tests pass |
+| `get_grid_status` world telemetry (F-02) | Pass | `lastGridTickStats(context.gridWorld)`; test passes |
+| Pre-first-tick orientation (F-03) | Pass | `allocated:false`, `seed`, `worldScope`, full `cache`; probe shows orientation |
+| Owning-world invalidation (F-04) | Pass | `notifyZoneCommits(count, world.rollupCache)`; test passes |
+| Per-session telemetry scopes (F-05) | Pass | scopes filtered to own cache; test passes |
+| `cachedFieldRollup`/`staleZoneMean` wired (F-06) | Pass | `get_grid_status` `fieldMoistureMm` + `staleZoneMoistureMm` |
+| Year-bench spatial telemetry (F-07) | Pass (script) | `tick-bench.ts` emits `gridLiveChecksum`/`rollupCache`; committed probe adds two-session checksums; committed `bench.json` not regenerated |
+| Full cache stats in tool (F-08) | Pass | `liveGrid.cache` carries `hits/misses/entries/staleEntries/lastBumpReason` |
 
 ## Report contents
 

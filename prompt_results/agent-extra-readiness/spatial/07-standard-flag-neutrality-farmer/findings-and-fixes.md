@@ -110,3 +110,93 @@ probe result.
 | System-set divergence throws | PASS |
 | Equal NAV cannot hide drift | FAIL (structurally, F6) |
 | 365-day observable evidence | LIMITED (no seed-1 year fixture, F5) |
+
+## Implementation status
+
+Implementation pass completed on 2026-12-31 in the shared working tree. The
+original audit evidence above is preserved; these are the post-implementation
+states.
+
+### F1 — HIGH: spatial flags are hashed but never read
+- Status: **Implemented and verified**.
+- Files / symbols: `src/farmbench/engine/run-config.ts#resolveSpatialConfig`
+  now ignores `gridEnabled`/`zonesEnabled` overrides and always returns
+  `SPATIAL_DEFAULTS` (only `cellM ∈ {1,5,10}` remains selectable);
+  `src/farmbench/engine/scenario.ts#buildStartingState` comment updated;
+  `src/farmbench/engine/spatial/grid-tick.ts` stale `standard` comments
+  removed. Regression coverage:
+  `tests/unit/w1-run-config-detail.test.ts` (explicit default selection and
+  `gridEnabled:false`/`zonesEnabled:false` produce the same opening
+  `stateHash`), `checkStandardFlagNeutrality`, and
+  `tests/golden/spatial-flag-neutrality.test.ts` (seed 1, transcription of
+  flags across sampled phases).
+- Evidence: `bun test tests/unit/w1-run-config-detail.test.ts` 10 pass;
+  `bun test tests/unit/validity/ruleset-parity.test.ts` 5 pass;
+  `bun test tests/golden/spatial-flag-neutrality.test.ts` 1 pass.
+- Intentional behavior change: non-default `gridEnabled`/`zonesEnabled`
+  overrides no longer enter the hashed run config; they resolve to the single
+  realism mode instead of producing hash drift with no physics effect.
+
+### F2 — MEDIUM: cellM override discarded by opening builder
+- Status: **Implemented and verified**.
+- Files / symbols: `src/farmbench/engine/facade.ts#createRun` threads
+  `config.spatial.cellM` through `buildOpeningState` into
+  `src/farmbench/engine/scenario.ts#buildStartingState` and
+  `#attachRealismZonesToField`, which builds the stored grid geometry at that
+  cell size (`buildFieldGridRef`). Stale legacy-selector comment corrected.
+- Evidence: `tests/unit/w1-run-config-detail.test.ts` "createRun threads
+  spatial.cellM into the field gridRef" passes (`cellM: 5`,
+  `widthCells = 40`, `heightCells = 162`); whole file 10 pass.
+
+### F3 — MEDIUM: livestockDetail selection ignored
+- Status: **Implemented and verified**.
+- Files / symbols: `src/farmbench/engine/run-config.ts#resolveRunConfig` now
+  calls `resolveLivestockDetail(selection.livestockDetail)` instead of
+  hardcoding `individual`.
+- Evidence: `tests/unit/w1-run-config-detail.test.ts` tests
+  `resolveRunConfig honours the livestock detail selection` and
+  `createRun honours livestockDetail and pins zones and grid on` pass
+  (10 pass total).
+
+### F4 — LOW: docs claim gridTickEnabled returns false for standard
+- Status: **Implemented and verified**.
+- Files / symbols: `lat.md/spatial-realism.md` states the single realism mode
+  and that `gridTickEnabled` has no `standard` branch; stale
+  `standard`-ruleset wording in `src/farmbench/engine/spatial/grid-tick.ts`
+  doc comments corrected.
+- Evidence: `bun run lat check`; no errors reported for the changed
+  `spatial-realism` entry (the command still reports 307 pre-existing errors
+  elsewhere in the shared tree, none of them in the touched entries).
+
+### F5 — LOW: no committed seed-1 year-scale neutrality fixture
+- Status: **Implemented and verified** (bounded fixed-seed fixture; full
+  1,460-tick replay remains environment-limited for the same cost reason
+  documented in `lat.md/tests/golden.md`).
+- Files / symbols: added `tests/golden/spatial-flag-neutrality.test.ts`
+  (seed `1`, default vs explicit-equal vs disabled-flags runs, opening and 4
+  sampled phases) and its `lat.md/tests/golden.md` spec section. Added
+  `src/farmbench/validity/performance.ts#checkStandardFlagNeutrality`.
+- Evidence: `bun test tests/golden/spatial-flag-neutrality.test.ts` 1 pass;
+  `bun test tests/unit/validity/ruleset-parity.test.ts` 5 pass.
+
+### F6 — LOW: stateHash absent from comparability surface / provenance gap
+- Status: **Implemented and verified**.
+- Files / symbols: added
+  `src/farmbench/validity/performance.ts#checkStandardFlagNeutrality` comparing
+  default vs explicit-equal vs flag-disabled run state hashes across sampled
+  ticks, wired into `scripts/validity-gates.ts` (`harnessPass`).
+  `src/farmbench/persistence/run-manifest.ts` now records and verifies
+  `spatialZonesEnabled`/`spatialGridEnabled` beside `spatialCellM`;
+  `src/farmbench/runner/results.ts` provenance schema/digest, `season/attempt.ts`
+  provenance, `runner/rankability.ts` config key and
+  `validity/bundles.ts#detectAdapterDrift` carry the same two flags.
+- Evidence: `bun test tests/unit/validity/ruleset-parity.test.ts` 5 pass;
+  `bun test tests/unit/persistence/run-manifest.test.ts` 6 pass;
+  `bun test tests/unit/runner/results.test.ts` 17 pass;
+  `bun test tests/unit/validity/scoring-validity.test.ts` 13 pass.
+- Note: `scoreFarmRun` remains NAV-only by design; the hash comparability
+  guard now lives in the validity harness rather than in scoring.
+- Intentional behavior change: persisted adapter provenance digests now include
+  the two spatial flags, so digests computed before this change are not
+  comparable (same class of comparability break already recorded for
+  `rulesetId`/`livestockDetail`/`spatialCellM`).

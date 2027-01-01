@@ -106,3 +106,34 @@ Each script used `createRun({ seed: '1' })` and did not write source, catalog, c
 - Check 4 (receivable truth): **PASS**
 - Check 5 (standing persistence): **FAIL** — re-sign returns `HARNESS_ERROR`; band blacklist not enforced at signing
 
+
+## Implementation verification (2026-12-31)
+
+All checks below were run against the current shared tree after the implementation changes. Only narrow, targeted commands were used.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/markets-certification-contracts.test.ts` | 10 pass, 1 fail — the 1 failure is pre-existing and unrelated (`label wiring > over-rate spray is allowed but recorded for inspection`, spray code check). The rewritten `a seller shortfall books a buyback without blacklisting the buyer` passes. |
+| `bun test tests/unit/engine/markets-slot-depth.test.ts` | 15 pass, 1 fail — the new `the engine echoes unused floor and basis keys without a wrapper` passes; the 1 failure (`granted appeal clears buyer-default markers and files notice`) is a pre-existing seed-scan timeout in the shared tree. |
+| `bun test tests/unit/sales-readiness-buyer-reputation.test.ts` | 8 pass, 0 fail — includes `F8 blacklisted and band-blacklisted buyers are refused with a registered code` and `F3/F4 delivery-miss collapse defaults a deferred-pay buyer and blocks the sale`. |
+| `bun test tests/unit/engine/forward-floor-farmer.test.ts` | 5 pass, 0 fail — dedicated report coverage: term-band clamp, engine unused-key echo, `end_phase` e2e buyer-default haircut with re-sign `BUYER_BLACKLISTED` (0 harness errors), score-band signing refusal, blocked-buyer due-contract notice. |
+| `bunx biome check --write src/farmbench/engine/marketing-contracts.ts tests/unit/engine/markets-slot-depth.test.ts tests/unit/engine/markets-certification-contracts.test.ts tests/unit/sales-readiness-buyer-reputation.test.ts` | clean (formatting fixed in 2 files, then re-checked). |
+| `lat check` | no errors in touched sections (`marketing-channels`, this report's tests); 265 pre-existing errors remain elsewhere in the shared tree (unrelated unresolved `@lat` links and long leading paragraphs). |
+| `bun /tmp/fff-probe/probe-f4.ts` | `forward/hta/deferred_pay` forged floor+basis → `OK`, engine price, `ignoredArgs: ['floorPriceCentsPerUnit','basisCentsPerUnit']`; `min_price` forged → `529`, `ignoredArgs: ['floorPriceCentsPerUnit','floor','basisCentsPerUnit']`; `basis` forged → `basis: 50`, `ignoredArgs: ['basisCentsPerUnit','basis','floorPriceCentsPerUnit']`; in-band `min_price` floor 486 → no ignored args. |
+| `bun /tmp/fff-probe/probe-default-public.ts` | Public sign (`deferred_pay`, 10 bu, price 460) → delivery (`pending_payment`, receivable 4520) → overdue delivery standing collapse (score 33, deliveryStanding 16) → settlement: `buyer_default:FWD-0-1-0001` marker, `blacklistedBuyers: ['spot_elevator']`, standing 26 `blacklistCause: 'list'`; re-sign returns `BUYER_BLACKLISTED` with `harnessErrors 0`. |
+
+### Files changed in this pass
+
+- `src/farmbench/engine/marketing-contracts.ts` — engine-level `ignoredArgs` echo for unused floor/basis keys (F4). (F1/F2/F3 fixes were already present in the tree and are verified here.)
+- `tests/unit/engine/markets-certification-contracts.test.ts` — stale shortfall test rewritten (F5).
+- `tests/unit/engine/markets-slot-depth.test.ts` — new engine-level ignored-args regression test (F4).
+- `tests/unit/sales-readiness-buyer-reputation.test.ts` — asserts zero harness errors on the blacklist rejection path (F2/F3).
+- `tests/unit/engine/forward-floor-farmer.test.ts` — dedicated report regression suite (clamp, engine ignored-args echo, dispatcher e2e default haircut, band refusal, blocked-contract notice).
+- `lat.md/tests/unit-engine.md` — test-section descriptions updated for the rewritten/added tests (F5/F4).
+
+### Probe scripts
+
+- `/tmp/fff-probe/probe-f4.ts` — public tool ignored-args coverage across all contract types.
+- `/tmp/fff-probe/probe-default-public.ts` — end-to-end buyer-default haircut from public signing without a state-injected marker.

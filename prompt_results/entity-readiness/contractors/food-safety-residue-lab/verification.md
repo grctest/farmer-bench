@@ -103,3 +103,42 @@ chain and a live model provider were not run.
 - New findings: 2 Critical, 3 High, 7 Medium, 3 Low.
 - Carried-over findings: H-1 not resolved (current source contradicts note);
   LAB-01 and LAB-03 resolved; LAB-02 still open.
+
+## Post-implementation verification (2026-12-31)
+
+Runtime verification after implementing every finding:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts` | 41 pass / 0 fail |
+| `bun test tests/unit/runner/apiary-tools.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/contractfixes-contractors.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/engine/honey-storage-environmental.test.ts` | 8 pass / 0 fail |
+| `bunx biome check <11 touched files>` | 0 errors (13 pre-existing warnings) |
+| `bunx tsc --noEmit` | exit 0 |
+| `lat check` | no new errors from the edited lat.md sections (pre-existing unrelated repo errors remain) |
+
+Re-checked spot claims:
+
+| Check | Result |
+|---|---|
+| `RESIDUE_HOLD_ACTIVE` in `tool-codes.ts` (`isKnownToolCode`) | **yes** (LAB-C1) |
+| Honey harvest lot carries `origin.apiaryId` and sells end to end | **yes** (LAB-C2) |
+| `run_residue_test` uses per-lot withdrawal probe | **yes** (LAB-H1) |
+| Cash-short residue fine accrues to `accounts_payable`, `fineDeferredCents` exposed | **yes** (LAB-H2) |
+| Tainted colony harvest refused; clearance requires recorded disposal or colony pass | **yes** (LAB-H3) |
+| `run_residue_test.testKind` screens only its hazard | **yes** (LAB-M1) |
+| Replay of failed screen free; explicit `retest:true` charges once | **yes** (LAB-M2) |
+| `get_food_safety_status`/`get_residue_status` publish `residueTestFeeCents` | **yes** (LAB-M3) |
+| `clear_honey_residue` emits a registered enabling tool | **yes** (LAB-M4) |
+| `get_residue_status` uses per-lot withdrawal preview | **yes** (LAB-M5) |
+| Donation/neighbour milk uses the per-lot withdrawal probe | **yes** (LAB-M6) |
+| Paid residue violation is inspected once; lottery adds no second fine | **yes** (LAB-M7) |
+| `cancel_residue_test` returns `OK`/`pendingScreen:false` for an untested lot | **yes** (LAB-L1) |
+| Lab tools and `assertFoodSafetyState` documented in `lat.md` | **yes** (LAB-L2) |
+| Fee and fine post through once-keyed ledger helpers | **yes** (LAB-L3) |
+
+Golden/reference artifacts whose state hash includes a residue failure, a forced honey
+treatment, or a cash-short fine may be stale and were not regenerated; the comparability
+impact is that persisted state now carries the accounts-payable liability, the
+`inspected:true` residue violation, and the `residueDisposalTick` apiary marker.

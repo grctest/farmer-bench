@@ -31,11 +31,6 @@ async function hire(
   return (hired.data as { id: string }).id;
 }
 
-function ignoredArgsOf(result: { data?: unknown }): readonly string[] {
-  const data = result.data as { ignoredArgs?: readonly string[] } | undefined;
-  return data?.ignoredArgs ?? [];
-}
-
 describe('routine procedure operator skill comes from state', () => {
   test('a low-skill operator is refused', async () => {
     const run = await createRun({ seed: 'w1-skill-low' });
@@ -55,14 +50,19 @@ describe('routine procedure operator skill comes from state', () => {
     const session = createSession(run);
     const herdId = await cattleHerdId(session);
     const workerId = await hire(session, 0.3);
-    const result = await invokeTool(session, 'manage_livestock', {
+    const forged = await invokeTool(session, 'manage_livestock', {
       action: 'dental',
       herdId,
       operatorId: workerId,
       skill: 10,
     });
+    expect(forged.code).toBe('VALIDATION_ERROR');
+    const result = await invokeTool(session, 'manage_livestock', {
+      action: 'dental',
+      herdId,
+      operatorId: workerId,
+    });
     expect(result.code).toBe('SKILL_TOO_LOW');
-    expect(ignoredArgsOf(result)).toContain('skill');
   });
 
   test('an unattended procedure uses the named owner skill', async () => {
@@ -75,10 +75,8 @@ describe('routine procedure operator skill comes from state', () => {
     const result = await invokeTool(session, 'manage_livestock', {
       action: 'dental',
       herdId,
-      skill: 0.2,
     });
     expect(result.code).toBe('OK');
-    expect(ignoredArgsOf(result)).toContain('skill');
   });
 
   test('a stockperson may perform invasive procedures', async () => {

@@ -37,20 +37,23 @@ function stackState(): FarmState {
     market: createMarketState(),
     finance: { ...base.finance, cashCents: 100_000_000 },
     labour: {
-      workers: [
-        {
-          id: workerId,
-          role: 'flower_cutter',
-          skill: 0.7,
-          hourlyWageCents: 2_000,
-          shiftHours: 12,
-          fatigue: 0,
-          payAccruedCents: 0,
-          employed: true,
-        },
-      ],
+      workers: Array.from({ length: 4 }, (_, index) => ({
+        id: index === 0 ? workerId : `${workerId}-${index + 1}`,
+        role: 'flower_cutter',
+        skill: 0.7,
+        hourlyWageCents: 2_000,
+        shiftHours: 12,
+        fatigue: 0,
+        payAccruedCents: 0,
+        employed: true,
+      })),
       wagesPayableCents: 0,
     },
+    workerSeams: Array.from({ length: 4 }, (_, index) => ({
+      workerId: index === 0 ? workerId : `${workerId}-${index + 1}`,
+      specialty: 'flower_cutter',
+      specialtySkill: 0.7,
+    })) as never,
     extendedSystems: {
       ...base.extendedSystems,
       labourCompliance: {
@@ -155,7 +158,21 @@ describe('flower enterprise cost stack with provenance', () => {
     );
     expect(stackTotal).toBe(row.costCents);
     expect(row.costCents).toBe(
-      row.labourCents + row.coolerCents + row.packingCents + row.cullLossCents,
+      row.labourCents +
+        row.coolerCents +
+        row.packingCents +
+        row.cullLossCents +
+        row.transplantCents +
+        row.protectedCents +
+        row.irrigationCents +
+        row.pollinationCents +
+        row.postharvestCents +
+        row.cutterCents +
+        row.seedCents +
+        row.fertilizerCents +
+        row.limeCents +
+        row.cropProtectionCents +
+        row.machineryCents,
     );
     expect(observed.costCents).toBe(
       observed.byCrop.reduce((total, budget) => total + budget.costCents, 0),

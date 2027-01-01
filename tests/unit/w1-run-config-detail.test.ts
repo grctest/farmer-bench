@@ -1,7 +1,11 @@
 /** Single mode: 1 m spatial truth, zones/grid on, and individual livestock detail. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { createRun, endPhase } from '../../src/farmbench/engine/facade.ts';
+import {
+  createRun,
+  endPhase,
+  snapshot,
+} from '../../src/farmbench/engine/facade.ts';
 import {
   resolveLivestockDetail,
   resolveRunConfig,
@@ -25,6 +29,9 @@ describe('single mode run config', () => {
       zonesEnabled: true,
       gridEnabled: true,
     });
+    expect(
+      resolveSpatialConfig({ zonesEnabled: false, gridEnabled: false }),
+    ).toEqual({ cellM: 1, zonesEnabled: true, gridEnabled: true });
     expect(() => resolveSpatialConfig({ cellM: 3 as never })).toThrow(
       RangeError,
     );
@@ -55,6 +62,42 @@ describe('single mode run config', () => {
     ).toThrow(RangeError);
   });
 
+  test('resolveRunConfig honours the livestock detail selection', () => {
+    expect(
+      resolveRunConfig(catalog, { livestockDetail: 'herd' }).livestock,
+    ).toEqual({ detail: 'herd' });
+    expect(
+      resolveRunConfig(catalog, { livestockDetail: 'cohort' }).livestock,
+    ).toEqual({ detail: 'cohort' });
+  });
+
+  test('createRun honours livestockDetail and pins zones and grid on', async () => {
+    const run = await createRun({
+      seed: 'single-mode-selection',
+      livestockDetail: 'herd',
+      spatial: { zonesEnabled: false, gridEnabled: false },
+    });
+    expect(run.state.runConfig?.livestock?.detail).toBe('herd');
+    expect(run.state.runConfig?.spatial).toEqual({
+      cellM: 1,
+      zonesEnabled: true,
+      gridEnabled: true,
+    });
+  });
+
+  test('createRun threads spatial.cellM into the field gridRef', async () => {
+    const run = await createRun({
+      seed: 'single-mode-cellm',
+      spatial: { cellM: 5 },
+    });
+    expect(run.state.runConfig?.spatial.cellM).toBe(5);
+    const field = run.state.fields[0];
+    if (field === undefined) throw new TypeError('missing field');
+    expect(field.gridRef?.cellM).toBe(5);
+    expect(field.gridRef?.widthCells).toBe(Math.ceil(200 / 5));
+    expect(field.gridRef?.heightCells).toBe(Math.ceil(809 / 5));
+  });
+
   test('createRun carries 1 m spatial truth and individual detail into state', async () => {
     const run = await createRun({ seed: 'single-mode-config' });
     expect(run.state.runConfig).toMatchObject({
@@ -66,6 +109,22 @@ describe('single mode run config', () => {
     if (field === undefined) throw new TypeError('missing field');
     expect(field.zones?.length).toBeGreaterThan(0);
     expect(field.gridRef?.cellM).toBe(1);
+  });
+
+  test('explicit default spatial selection and disabled flags are opening-hash neutral', async () => {
+    const base = await createRun({ seed: 'single-mode-neutrality' });
+    const explicit = await createRun({
+      seed: 'single-mode-neutrality',
+      spatial: SPATIAL_DEFAULTS,
+    });
+    const flagsOff = await createRun({
+      seed: 'single-mode-neutrality',
+      spatial: { cellM: 1, zonesEnabled: false, gridEnabled: false },
+    });
+    expect(snapshot(explicit).stateHash).toBe(snapshot(base).stateHash);
+    expect(snapshot(flagsOff).stateHash).toBe(snapshot(base).stateHash);
+    expect(explicit.state.runConfig?.spatial).toEqual(SPATIAL_DEFAULTS);
+    expect(flagsOff.state.runConfig?.spatial).toEqual(SPATIAL_DEFAULTS);
   });
 
   test('a default run ticks past day 2 with individual detail intact', async () => {

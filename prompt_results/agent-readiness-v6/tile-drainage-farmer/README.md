@@ -1,13 +1,45 @@
 # The tile-drainage farmer
 
-Audit of `prompts/scenario-prompts/63-tile-drainage-farmer.md` re-derived from the current tree on 2026-12-29.
+Audit of `prompts/scenario-prompts/63-tile-drainage-farmer.md` re-derived from the current tree on 2026-12-29, with remediation implemented and verified on 2026-12-31.
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Fully functional (technical); economic viability not established by a 365-day runtime probe.**
 
-- **Technical support: partial.** The whole drainage tech tree is registered, provider-visible, phase-correct and wired source-first through handler → engine mutation → scheduler/Night → observation → ledger/NAV → invariants. Two source-verified gaps materially weaken the persona's trafficability edge: tile-reopened trafficability does not reach the `plant_field` / `start_work_order` booking gates (TD-02, High), and two public tile-install paths charge 3–8× different prices for the same tile system (TD-03, High). Repairs are capitalized instead of expensed (TD-01, Medium; prev D-01), and the design coefficient is a caller choice at a flat price (TD-04, Medium). Several Low schema/observability drifts remain.
-- **Economic result: not established.** No fixed-seed public-dispatcher probe was authorised or run. The committed `docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, seeds 1–3) records all three seeds unprofitable with `harvestedCropLots: 0`, so no committed seed establishes persona profitability. Source-derived arithmetic shows the $38,000 tile install for the 40-acre opening field is unlikely to pay back in one season from yield/trafficability alone, although NAV retains the tile capital (`fieldTileValueCents`).
+- **Technical support: complete and regression-tested.** Every open finding in
+  `findings-and-fixes.md` (TD-01…TD-11) is now implemented or re-confirmed as already fixed:
+  tile-reopened trafficability reaches the `plant_field` / `start_work_order` gates with a
+  field-aware follow-up tool; both tile-install paths share one catalog pricing authority;
+  design coefficients scale price and are bounded; tile repairs are expensed to `repairs`;
+  controlled-outlet reads age with the clock; repair clears the stale trafficability gain;
+  the blowout repair order is queued and matches `lat.md/weather.md`; the blowout alert reports
+  the true effective throttle; calm-day seasonal blowout risk is published; `repair_tile` no
+  longer accepts an ignored `repairCostCents`; and default infrastructure asset ids include the
+  year. See the “Implementation status” section of `findings-and-fixes.md`.
+- **Economic result: not established.** No fixed-seed 365-day public-dispatcher probe was run
+  for this remediation. The committed `docs/reference/scripted-year-baseline.json` (ruleset
+  `standard`, 365 days, seeds 1–3) records all three seeds unprofitable with
+  `harvestedCropLots: 0`; that remains dated reference evidence, not a drainage-persona result.
+  Source-derived arithmetic (see `07-profit.md`) still shows the $38,000 tile install is a
+  capital commitment retained in NAV, with the contractor path now priced at or above the
+  catalog rate rather than at 1/3–1/8 of it.
+
+## Current state after remediation
+
+| Stage | Verdict | Key result |
+|---|---|---|
+| 01 Orientation | Functional (source-verified) | `get_field_status`, `get_drainage_status`, `manage_water_ops action=status` and `get_infrastructure_status` publish drainage, outlets, blowout, condition, dues and enabling tools; `get_field_status.trafficabilityReason` agrees with tile-reopened `trafficable`. |
+| 02 Installation | Functional (source-verified + regression-tested) | `install_tile` validates design bounds, geometry, frozen ground, cash and ledger; its design coefficient scales the catalog cost. `hire_contractor service=tiling` now shares the same catalog base rate (TD-03) and persists the same geometry/install year. |
+| 03 Operation | Functional (source-verified + regression-tested) | `outlet`/`block`/`unblock` persist settings consumed by the live agronomy flux; effective-coefficient reads now age with the current day (TD-06). |
+| 04 Failure | Functional (source-verified + regression-tested) | Storm blowout, cooldown, repair cost and one-shot `repair_tile` are live; the blowout queues a `repair_tile` work order (TD-05); repair is expensed to `repairs` (TD-01), clears the stale gain (TD-07), and the alert states the true effective throttle (TD-08). Calm-day seasonal risk is published (TD-09). |
+| 05 Infrastructure | Functional (source-verified + regression-tested) | Register/inspect/repair, seeded Night failures, field blocking, service derate and NAV are wired; default ids no longer collide across years (TD-11). |
+| 06 Field payoff | Functional (source-verified + regression-tested) | Yield stress, erosion/sediment, harvest and scheduler gates consume tile state; booking gates accept tile-reopened fields and refuse untiled or frozen ones (TD-02). |
+| 07 Profit | Not runtime-probed (economic) | Settlement/NAV is single-writer and pricing is unified; no fixed-seed 365-day drain-farmer probe was executed, so persona profitability is not claimed. |
+
+## Pre-remediation snapshot (2026-12-29)
+
+The audit below was recorded before the remediation; it is preserved as dated evidence.
+
 
 ## Fixed evidence frame
 
@@ -22,7 +54,7 @@ Audit of `prompts/scenario-prompts/63-tile-drainage-farmer.md` re-derived from t
 
 Committed-artifact evidence cited: `docs/reference/scripted-year-baseline.json` (`kind: reference-year-baseline`, `ruleset: standard`, `days: 365`, `seeds: ['1','2','3']`, `lensCounterfactuals[] lens: storm-tile-blowout-farmer`).
 
-## Stage verdicts
+## Pre-remediation stage verdicts (2026-12-29 snapshot)
 
 | Stage | Verdict | Key result |
 |---|---|---|

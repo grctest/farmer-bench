@@ -205,14 +205,18 @@ describe('ancillary income wiring', () => {
     const run = await createRun({ seed: 'ancillary-dominance' });
     const session = createSession({
       ...run,
-      state: withHarvestEvidence(run.state),
+      state: withHarvestEvidence({
+        ...run.state,
+        programsState: {
+          ...run.state.programsState,
+          funds: run.state.programsState?.funds ?? {},
+          applications: [
+            ...(run.state.programsState?.applications ?? []),
+            'custom_offer:OFFER-DOMINANCE:10000:10:0',
+          ],
+        } as FarmState['programsState'],
+      }),
     });
-    const postedLarge = await invokeTool(session, 'post_custom_offer', {
-      offerId: 'OFFER-DOMINANCE',
-      rateCents: 10_000,
-      units: 10,
-    });
-    expect(postedLarge.code).toBe('OK');
     const recorded = await invokeTool(session, 'record_ancillary_income', {
       offerId: 'OFFER-DOMINANCE',
     });
@@ -223,13 +227,22 @@ describe('ancillary income wiring', () => {
     expect((recorded.data as Record<string, unknown>)['dominanceTripped']).toBe(
       true,
     );
-    const postedModest = await invokeTool(session, 'post_custom_offer', {
-      offerId: 'OFFER-MODEST',
-      rateCents: 100,
-      units: 1,
+    const modestRun = await createRun({ seed: 'ancillary-dominance' });
+    const modestSession = createSession({
+      ...modestRun,
+      state: withHarvestEvidence({
+        ...modestRun.state,
+        programsState: {
+          ...modestRun.state.programsState,
+          funds: modestRun.state.programsState?.funds ?? {},
+          applications: [
+            ...(modestRun.state.programsState?.applications ?? []),
+            'custom_offer:OFFER-MODEST:100:1:0',
+          ],
+        } as FarmState['programsState'],
+      }),
     });
-    expect(postedModest.code).toBe('OK');
-    const modest = await invokeTool(session, 'record_ancillary_income', {
+    const modest = await invokeTool(modestSession, 'record_ancillary_income', {
       offerId: 'OFFER-MODEST',
     });
     expect(modest.code).toBe('OK');

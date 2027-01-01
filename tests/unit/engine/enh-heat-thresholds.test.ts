@@ -190,7 +190,7 @@ describe('flowering heat-kill uses each crop minimum, not the dome threshold', (
       { ...state, clock: clockAtTick((day - 1) * 4 + 3), fields },
       [createAgronomySystem(10)],
       { seed },
-    ).fields[0]?.cropStand;
+    undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
   };
 
   test('the per-crop minimum is read from crop data with a documented default', () => {

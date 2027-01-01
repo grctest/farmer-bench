@@ -496,7 +496,7 @@ describe('agronomy tick keeps a hot flowering corn stand alive below the kill ba
       },
       [createAgronomySystem(10)],
       { seed },
-    ).fields[0]?.cropStand;
+    undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
 
   test('a hot but sub-lethal day grades the stand without failing it', () => {
     const scenario = findFieldDay(
@@ -579,7 +579,7 @@ describe('flowering heat settlement and the seed-1 lethal day', () => {
       },
       [createAgronomySystem(10)],
       { seed },
-    ).fields[0]?.cropStand;
+    undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
 
   test('seed 1 day 143 reaches the corn kill threshold and kills a flowering stand', () => {
     const local = weatherForField({

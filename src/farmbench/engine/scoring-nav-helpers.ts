@@ -3,7 +3,10 @@
  * infrastructure, manure storage and retained compliance filings, each priced once
  * and reused. An absent seam is exactly neutral so opening baselines stay unchanged.
  */
-import { infrastructureRegistrationCostCents } from './infrastructure-assets.ts';
+import {
+  type InfrastructureAssetState,
+  infrastructureRegistrationCostCents,
+} from './infrastructure-assets.ts';
 import { manureFacilityRegistrationCostCents } from './manure-storage.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -21,6 +24,24 @@ export function bounded(
 }
 
 /**
+ * Book value of one registered infrastructure asset: registration cost scaled
+ * by condition, with a failed asset carrying one repair-cost write-down.
+ */
+export function infrastructureAssetNavCentsFor(
+  asset: InfrastructureAssetState,
+): number {
+  const basis =
+    asset.registrationCostCents ??
+    infrastructureRegistrationCostCents(asset.kind);
+  const condition = bounded(asset.conditionPct, 0, 100, 100) / 100;
+  const writeDown = asset.failed === true ? asset.repairCostCents : 0;
+  return Math.max(
+    0,
+    Math.round(basis * condition) - Math.round(writeDown ?? 0),
+  );
+}
+
+/**
  * Book value of registered infrastructure: registration cost scaled by condition,
  * with a failed asset carrying one repair-cost write-down. Absent seam is neutral.
  */
@@ -31,17 +52,7 @@ export function infrastructureAssetNavValueCents(
   return (state.extendedSystems?.infrastructure?.assets ?? []).reduce(
     (total, asset) => {
       if (excludeIds !== undefined && excludeIds.has(asset.id)) return total;
-      // One cost-basis authority: the registering tool stamps the actual
-      // registration cost; legacy assets fall back to the catalog rate.
-      const basis =
-        asset.registrationCostCents ??
-        infrastructureRegistrationCostCents(asset.kind);
-      const condition = bounded(asset.conditionPct, 0, 100, 100) / 100;
-      const writeDown = asset.failed === true ? asset.repairCostCents : 0;
-      return (
-        total +
-        Math.max(0, Math.round(basis * condition) - Math.round(writeDown))
-      );
+      return total + infrastructureAssetNavCentsFor(asset);
     },
     0,
   );

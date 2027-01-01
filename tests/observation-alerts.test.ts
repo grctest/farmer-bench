@@ -2,7 +2,6 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { herdWorkAlerts } from '../src/farmbench/engine/herd-work.ts';
-import { enterpriseDailyOutput } from '../src/farmbench/engine/livestock-depth.ts';
 import {
   herdDecisionProjection,
   labourComplianceObservation,
@@ -14,6 +13,7 @@ import {
   buildObservationContext,
   buildObservationTail,
 } from '../src/farmbench/engine/observe-views.ts';
+import { layerProductionFactor } from '../src/farmbench/engine/poultry.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import {
   speciesChoreAlerts,
@@ -108,14 +108,19 @@ describe('observation rows and alerts with enabling tools', () => {
     const row = herdDecisionProjection(herdIn(state, 'H-001'), state);
     const eggLay = row.eggLay;
     if (eggLay === undefined) throw new Error('missing eggLay row');
-    expect(row.dailyOutput).toEqual(
-      enterpriseDailyOutput('layer', herdIn(state, 'H-001').head),
-    );
-    expect(row.dailyOutputBasis).toBe('catalogue-reference');
+    const herd = herdIn(state, 'H-001');
+    const lay = layerProductionFactor(herd, state.clock);
+    expect(row.dailyOutput).toEqual({
+      speciesId: 'layer',
+      unit: 'eggs',
+      unitsPerDay: Math.round(herd.head * 0.85 * lay.multiplier * 100) / 100,
+      note: 'persisted poultry cycle lay multiplier',
+    });
+    expect(row.dailyOutputBasis).toBe('poultry-cycle');
     expect(eggLay.uncollectedEggs).toBe(25);
     expect(eggLay.layMultiplier).toBeGreaterThan(0);
-    expect(eggLay.enablingTool).toContain('perform_species_chore');
-    expect(eggLay.enablingTool).toContain('collect_eggs');
+    expect(eggLay.enablingTool).toBe('perform_species_chore');
+    expect(eggLay.action).toBe('collect_eggs');
     expect(eggLay.enablingId).toBe('collect_eggs');
     expect(eggLay.data).toMatchObject({
       choreId: 'collect_eggs',
@@ -251,7 +256,7 @@ describe('observation rows and alerts with enabling tools', () => {
     const alerts = valueAddedAlerts(state);
     const pending = alerts.find((alert) => alert.id.includes('pending_expiry'));
     expect(pending).toBeDefined();
-    expect(pending?.enablingTool).toBe('sell_direct');
+    expect(pending?.enablingTool).toBe('sell_product');
     expect(pending?.deadlineDay).toBe(base.clock.day - 8 + 15);
     expect(pending?.data?.['freshAsOfDay']).toBe(base.clock.day);
     expect(valueAddedAlerts(starter()).length).toBe(0);

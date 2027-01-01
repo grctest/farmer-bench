@@ -7,6 +7,7 @@ import {
   processHarvestLot,
 } from '../../../src/farmbench/engine/postharvest.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   buildProcessingLine,
@@ -128,6 +129,49 @@ describe('structure and processing-line lifecycle', () => {
     expect(processed.ok).toBe(false);
     if (processed.ok) throw new TypeError('processing survived decommission');
     expect(processed.code).toBe('UNKNOWN_ID');
+  });
+
+  test('VA-01: a rebuilt post-harvest line after decommission allocates a fresh id', () => {
+    const base = wealthy();
+    const first = buildPostharvestLine(base, 'wash_pack', base.clock);
+    if (!first.ok) throw new TypeError('first build failed');
+    const firstId = first.state.extendedSystems?.postharvest?.lines[0]?.id;
+    if (firstId === undefined) throw new TypeError('missing first id');
+    const decommissioned = decommissionPostharvestLine(first.state, firstId);
+    expect(decommissioned.ok).toBe(true);
+    if (!decommissioned.ok) throw new TypeError('decommission failed');
+    const rebuilt = buildPostharvestLine(
+      decommissioned.state,
+      'wash_pack',
+      decommissioned.state.clock,
+    );
+    expect(rebuilt.ok).toBe(true);
+    if (!rebuilt.ok) throw new TypeError('rebuild failed');
+    const secondId =
+      rebuilt.state.extendedSystems?.postharvest?.lines[0]?.id ?? '';
+    expect(secondId).not.toBe(firstId);
+    expect(rebuilt.state.structures.map((item) => item.id)).toContain(firstId);
+    expect(rebuilt.state.structures.map((item) => item.id)).toContain(secondId);
+    expect(() => assertStateInvariants(rebuilt.state)).not.toThrow();
+  });
+
+  test('negative: a hand-crafted duplicate post-harvest line id fails the invariant', () => {
+    const base = wealthy();
+    const built = buildPostharvestLine(base, 'wash_pack', base.clock);
+    if (!built.ok) throw new TypeError('build failed');
+    const line = built.state.extendedSystems?.postharvest?.lines[0];
+    if (line === undefined) throw new TypeError('missing line');
+    const duplicated: FarmState = {
+      ...built.state,
+      extendedSystems: {
+        ...built.state.extendedSystems,
+        postharvest: {
+          lines: [line, { ...line, kind: 'hydro_cooler' }],
+          lineHighWater: 1,
+        },
+      },
+    };
+    expect(() => assertStateInvariants(duplicated)).toThrow();
   });
 
   test('decommission is refused while a finished batch is active', () => {

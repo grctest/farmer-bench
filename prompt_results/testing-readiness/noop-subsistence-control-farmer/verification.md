@@ -55,3 +55,18 @@ The CLI's default 1 m run was not allowed to complete due to environment latency
 - Persistence: **pass when wired**; default no-op driver **does not persist** (Medium finding).
 - Blockers: default 1 m `farmbench run --seed 1` did not finish within the audit window because of per-tick agronomy cost; the 10 m prefix equivalence and the 1-day driver probe were used to bound the verification.
 
+
+## Post-fix verification (2026-12-31)
+
+Re-run narrow checks against the implemented fixes (no full suite, no golden regeneration):
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/testing-readiness/noop-subsistence-control-farmer/probes/noop-control-fixes-probe.ts` | Pass. F-04 `itemCount:3 dueCount:1 deferredCount:1 debtProxyCents:1000 debtPoints:5`; F-05 `steps:4 requestedSteps:4 outcome:completed navBasis:holding bankruptcyReason:null`; F-06 `reflectionEntered:true reflectCode:OK dayCloseCode:OK sleepCode:OK wakeDay:3 wakePhase:morning`; F-07 band `{minTerminalNavRatio:0,maxTerminalNavRatio:1}` accepts ratio 0.2 and rejects 1.2 |
+| `bun test tests/unit/engine/upkeep-observation.test.ts tests/unit/engine/scoring-asset-haircut.test.ts tests/unit/runner/noop-control-band.test.ts` | 3 pass / 0 fail (F-03, F-04, F-07) |
+| `bun test tests/unit/runner/dispatcher-scripted.test.ts -t "exposes terminal metadata\|persists per-phase\|exercises reflect"` | 3 pass / 0 fail (F-02, F-05, F-06): terminal metadata; session persistence snapshots ticks 0..4 with phases morning/afternoon/evening/night/morning; reflect + `wake_in_days:3` reaches day 4 morning tick 12 |
+| `bun test tests/unit/cli.test.ts -t "persists the default no-op"` | 1 pass / 0 fail: `farmbench run --seed … --horizon-days 1` writes `~scripted/~local` run dir, verified archive manifest, snapshots ticks 0..4; JSON includes `requestedSteps`, `outcome`, `navBasis`, `bankruptcyReason` |
+| `bunx biome check <touched src/test files>` | Exit 0 (4 pre-existing style warnings, no errors) |
+| `bun -e "createRun({seed:'1'}) / snapshot / scoreFarmRun"` | Seed 1 opens at snapshot NAV 22,151,886 / scored holding 22,178,500 (vs committed reference 35,110,638 opening and 12,083,605 terminal); confirms F-01 staleness without a full-year run |
+
+Narrow checks not re-run (environment-limited or out of scope): the 365-day 1 m CLI replay and `bun run reference:year` (hours / prohibited by task rules); the 10 m full-season probe and all prior audit tables above remain the recorded audit evidence. The default no-op persistence gap in the audit summary is now closed (see the CLI test above); all other audit results stand.

@@ -1,7 +1,6 @@
 /** D-owned whole-field fan-out (route-and-price law): whole-field verbs on heterogeneous fields BOOK and fan out per zone, never refused. `MIXED_FIELD_USE_ZONE_TOOL` is a notice on the booked order with per-zone outcome lines head-lining skips; `standard` (no `zones` key) never reaches this module. */
 import {
   isZoneHarvestReady,
-  isZonePhiBlocked,
   validateZonePlant,
   type ZoneWithCrop,
 } from './crop-zones.ts';
@@ -9,6 +8,7 @@ import {
   croppingAcresForLandEnterprise,
   croppingAcresZoneIds,
 } from './land-enterprises.ts';
+import type { FarmState } from './state/types.ts';
 
 export interface CroppingAcresField {
   readonly acres: number;
@@ -161,8 +161,39 @@ export function mixedFieldNotice(
   };
 }
 
-/** Sorts outcome lines so skips head-line (never silently partial). */
-export function headlineSkips(
+/**
+ * Persists the mixed-field notice into `state.notices` so later reads
+ * (`get_notices`) can recover which zones were skipped and why. The id is
+ * stable per field/verb/clock tick, so a retried booking in the same phase
+ * does not duplicate the notice.
+ */
+export function appendMixedFieldNotice(
+  state: FarmState,
+  fieldId: string,
+  verb: 'plant' | 'harvest',
+  lines: readonly ZoneOutcomeLine[],
+): FarmState {
+  const notice = mixedFieldNotice(fieldId, verb, lines);
+  const id = `NOTICE-MIXED-FIELD-${verb.toUpperCase()}-${fieldId}-${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`;
+  if (state.notices.some((existing) => existing.id === id)) return state;
+  return {
+    ...state,
+    notices: [
+      ...state.notices,
+      {
+        id,
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: notice.code,
+        message: notice.message,
+        enablingTool: 'get_zone_detail',
+      },
+    ],
+  };
+}
+
+/** Sorts outcome lines so skips head-line (never silently partial). */export function headlineSkips(
   lines: readonly ZoneOutcomeLine[],
 ): ZoneOutcomeLine[] {
   return [...lines].sort(
@@ -334,14 +365,9 @@ export function planHarvestFanout(
         detail: `zone ${zoneId} stage ${stand.stage} gdd ${Math.round(stand.gddAccrued)}/${stand.gddTarget}`,
       };
     }
-    if (isZonePhiBlocked(zone, day, yearIndex)) {
-      return {
-        zoneId,
-        ok: false,
-        code: 'ZONE_PHI_BLOCKED',
-        detail: `zone ${zoneId} PHI until day ${zone.pesticidePhiUntilDay}`,
-      };
-    }
+    // A zone inside a pre-harvest interval harvests with a sample-grade
+    // downgrade and a spray_label violation (matching the whole-field path),
+    // so it is not a hard fan-out block.
     return { zoneId, ok: true };
   });
 }

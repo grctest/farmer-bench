@@ -3,10 +3,12 @@
  * definition of a valid farm. A new optional state seam needs a matching invariant
  * here (or a documented exemption); per-domain files stay free of cross-domain imports. */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
 import grainHandlingCatalog from '../../catalog/data/grain-handling.json' with {
   type: 'json',
 };
-import { CANONICAL_UNITS } from '../../core/units.ts';
+import type { GrainHandlingCatalog } from '../../catalog/grain-handling.ts';
+import { assertSafeInteger } from '../../core/money.ts';
 import { fieldMoaResistance } from '../agronomy.ts';
 import { assertBinEntryState } from '../bin-entry.ts';
 import { clockAtTick, PHASES } from '../clock.ts';
@@ -20,6 +22,7 @@ import {
   COOP_CALL_PAYABLE_PREFIX,
   coopCallDebtKey,
 } from '../coop-system.ts';
+import { grainWeightLbPerBushel, isGrainWeightLot } from '../crop-quality.ts';
 import { assertDryingBatchState } from '../drying.ts';
 import {
   isFertilizerProductId,
@@ -65,6 +68,7 @@ import {
 import {
   assertAdviceState,
   assertAidFilings,
+  assertAquacultureState,
   assertCertifications,
   assertConditions,
   assertConsultationState,
@@ -102,11 +106,13 @@ import {
   assertValueAddedState,
   assertVerificationState,
   assertWaterOpsState,
+  assertYardDieselCap,
 } from './invariants-extra.ts';
 import { assertFoundationSeams } from './invariants-foundation.ts';
 import { assertInsuranceState } from './invariants-insurance.ts';
 import {
   assertApiaryContracts,
+  assertHealthProgrammeConsistency,
   assertLivestock,
   assertPoultryState,
   assertPredationState,
@@ -121,6 +127,13 @@ import {
 } from './manure-invariants.ts';
 import type { FarmState } from './types.ts';
 
+export { assertApiaryContracts };
+
+/** Catalog context threaded so validation uses the run's pinned bundle. */
+export interface StateInvariantContext {
+  readonly grainHandling?: GrainHandlingCatalog;
+}
+
 // @lat: [[design-decisions#Design decisions#Immutable state]]
 // @lat: [[invariants#Invariants#Invariant hub]]
 // @lat: [[simulation#Simulation core#Farm state and invariants]]
@@ -128,7 +141,7 @@ import type { FarmState } from './types.ts';
 /** Rejects state that violates the cheap invariants checked at every phase boundary. */
 const STATE_INVARIANT_DOMAINS: readonly {
   readonly domain: string;
-  readonly check: (state: FarmState) => void;
+  readonly check: (state: FarmState, context?: StateInvariantContext) => void;
 }[] = [
   {
     domain: 'schema',
@@ -156,6 +169,7 @@ const STATE_INVARIANT_DOMAINS: readonly {
   { domain: 'leverage', check: assertLeverageState },
   { domain: 'diversified', check: assertDiversifiedState },
   { domain: 'expansion', check: assertExpansionState },
+  { domain: 'aquaculture', check: assertAquacultureState },
   { domain: 'delegation', check: assertDelegationState },
   { domain: 'farm plan', check: assertFarmPlanState },
   { domain: 'imagery', check: assertImageryState },
@@ -170,6 +184,10 @@ const STATE_INVARIANT_DOMAINS: readonly {
   { domain: 'verification', check: assertVerificationState },
   { domain: 'tillage', check: assertTillageState },
   { domain: 'livestock', check: assertLivestock },
+  {
+    domain: 'health programme',
+    check: assertHealthProgrammeConsistency,
+  },
   { domain: 'poultry', check: assertPoultryState },
   { domain: 'predation', check: assertPredationState },
   { domain: 'apiary contracts', check: assertApiaryContracts },
@@ -185,6 +203,7 @@ const STATE_INVARIANT_DOMAINS: readonly {
   { domain: 'compliance', check: assertComplianceState },
   { domain: 'waste', check: assertWasteState },
   { domain: 'scheduled items', check: assertScheduledItems },
+  { domain: 'yard diesel cap', check: assertYardDieselCap },
   { domain: 'aid filings', check: assertAidFilings },
   { domain: 'work orders', check: assertWorkOrders },
   { domain: 'soils', check: assertSoils },
@@ -253,8 +272,50 @@ export interface StateInvariantVerdict {
   readonly error?: string;
 }
 
-export function assertStateInvariants(state: FarmState): void {
-  for (const entry of STATE_INVARIANT_DOMAINS) entry.check(state);
+/** Mutable run-scoped hub evidence; filled only inside a scoped attempt. */
+export interface InvariantCheckEvidence {
+  checks: number;
+  failures: number;
+}
+
+const INVARIANT_EVIDENCE_STORAGE =
+  new AsyncLocalStorage<InvariantCheckEvidence>();
+
+/** Runs a callback with an invariant-check evidence sink scoped to its async context. */
+export function withInvariantEvidence<T>(
+  evidence: InvariantCheckEvidence,
+  fn: () => T,
+): T {
+  return INVARIANT_EVIDENCE_STORAGE.run(evidence, fn);
+}
+
+function recordInvariantCheck(failed: boolean): void {
+  const sink = INVARIANT_EVIDENCE_STORAGE.getStore();
+  if (sink === undefined) return;
+  sink.checks += 1;
+  if (failed) sink.failures += 1;
+}
+
+export function assertStateInvariants(
+  state: FarmState,
+  context?: StateInvariantContext,
+): void {
+  for (const entry of STATE_INVARIANT_DOMAINS) {
+    try {
+      entry.check(state, context);
+    } catch (error) {
+      recordInvariantCheck(true);
+      // Attach the failing domain so a single fail-fast message attributes to
+      // exactly one subsystem; the raw per-domain message stays intact.
+      const message = error instanceof Error ? error.message : String(error);
+      const tagged = `[${entry.domain}] ${message}`;
+      if (error instanceof RangeError) {
+        throw new RangeError(tagged);
+      }
+      throw new TypeError(tagged);
+    }
+  }
+  recordInvariantCheck(false);
 }
 
 /**
@@ -263,10 +324,11 @@ export function assertStateInvariants(state: FarmState): void {
  */
 export function stateInvariantVerdicts(
   state: FarmState,
+  context?: StateInvariantContext,
 ): readonly StateInvariantVerdict[] {
   return STATE_INVARIANT_DOMAINS.map((entry) => {
     try {
-      entry.check(state);
+      entry.check(state, context);
       return { domain: entry.domain, ok: true };
     } catch (error) {
       return {
@@ -278,11 +340,15 @@ export function stateInvariantVerdicts(
   });
 }
 
-/** Cheap constant-time invariant tier run after every tick, in every phase. */
+/** Low-cost invariant tier run after every tick, in every phase. */
 export function assertSummaryInvariants(state: FarmState): void {
   if (state.schemaVersion !== 1) {
     throw new TypeError('state schemaVersion must be 1');
   }
+  // Re-check the journal-to-account projection on every tick so a direct write
+  // to a ledger account row that bypasses postLedgerEntry is caught on the
+  // phase boundary instead of waiting for the Night-close hub.
+  assertLedgerBalanced(state.ledger);
   if (accountBalanceCents(state.ledger, 'cash') !== state.finance.cashCents) {
     throw new TypeError('ledger cash must equal the finance cash balance');
   }
@@ -309,6 +375,28 @@ export function assertSummaryInvariants(state: FarmState): void {
       `state contains a negative or unsafe quantity: ${details}`,
     );
   }
+  // The closed work-order vocabulary is cheap to check and is the corruption
+  // class a day-phase tick can introduce; catch it here instead of waiting for
+  // the night-close hub scan.
+  for (const order of state.workOrders) {
+    if (!WORK_ORDER_STATUSES.includes(order.status)) {
+      throw new TypeError(`work order ${order.id} has an invalid status`);
+    }
+    if (!WORK_ORDER_OPERATIONS.includes(order.operation)) {
+      throw new TypeError(`work order ${order.id} has an invalid operation`);
+    }
+    if (
+      !Number.isFinite(order.progressPct) ||
+      order.progressPct < 0 ||
+      order.progressPct > 100
+    ) {
+      throw new TypeError(`work order ${order.id} progress must be 0..100`);
+    }
+  }
+  // Duplicate ids are the corruption class a day-phase mutation can introduce
+  // without breaking any scalar balance, so check them on the every-tick tier
+  // instead of deferring to the Night-close hub.
+  assertUniqueIds(state);
 }
 
 /**
@@ -592,7 +680,8 @@ function assertComplianceState(state: FarmState): void {
       (filing.feeCents !== SYNTHETIC_NMP_FILING_FEE_CENTS &&
         filing.feeCents !== LEGACY_NMP_FILING_FEE_CENTS) ||
       (filing.thresholdEnforcement !== 'disabled' &&
-        filing.thresholdEnforcement !== 'unconfigured') ||
+        filing.thresholdEnforcement !== 'unconfigured' &&
+        filing.thresholdEnforcement !== 'enforced') ||
       filing.annualRecordDeadlineEnforcement !== 'unconfigured' ||
       !Array.isArray(filing.fieldPlans) ||
       filing.fieldPlans.length === 0
@@ -786,6 +875,67 @@ export function assertFieldChemicalState(state: FarmState): void {
         `weed resistance stamp on ${field.id} is out of bounds`,
       );
     }
+    // REI closure: an open re-entry window must be a real tick stamp, and its
+    // day/year mirror must stay inside the clock range.
+    if (field.rei !== undefined) {
+      const rei = field.rei;
+      if (
+        (rei.untilTick !== undefined &&
+          (!Number.isSafeInteger(rei.untilTick) || rei.untilTick < 0)) ||
+        (rei.untilDay !== undefined &&
+          (!Number.isSafeInteger(rei.untilDay) ||
+            rei.untilDay < 1 ||
+            rei.untilDay > 365)) ||
+        (rei.untilYearIndex !== undefined &&
+          (!Number.isSafeInteger(rei.untilYearIndex) || rei.untilYearIndex < 0))
+      ) {
+        throw new TypeError(`REI clock on ${field.id} is out of bounds`);
+      }
+    }
+    // Plant-back stamp: the applied day/year and required interval are one
+    // coherent record, bounded to the crop-year and a sane interval.
+    if (
+      field.plantBackRequiredDays !== undefined &&
+      (!Number.isFinite(field.plantBackRequiredDays) ||
+        field.plantBackRequiredDays < 0 ||
+        field.plantBackRequiredDays > 365)
+    ) {
+      throw new TypeError(
+        `plant-back required days on ${field.id} is out of bounds`,
+      );
+    }
+    if (field.plantBackAppliedDay !== undefined) {
+      if (
+        !Number.isSafeInteger(field.plantBackAppliedDay) ||
+        field.plantBackAppliedDay < 1 ||
+        field.plantBackAppliedDay > 365 ||
+        field.plantBackAppliedYear === undefined ||
+        !Number.isSafeInteger(field.plantBackAppliedYear) ||
+        field.plantBackAppliedYear < 0
+      ) {
+        throw new TypeError(`plant-back stamp on ${field.id} is out of bounds`);
+      }
+    }
+    if (field.sprayRateByProduct !== undefined) {
+      for (const [productId, rate] of Object.entries(
+        field.sprayRateByProduct,
+      )) {
+        if (productId.length === 0 || !Number.isFinite(rate) || rate < 0) {
+          throw new TypeError(
+            `spray rate for ${productId || 'unknown'} on ${field.id} is out of bounds`,
+          );
+        }
+      }
+      if (
+        field.sprayRateYearIndex !== undefined &&
+        (!Number.isSafeInteger(field.sprayRateYearIndex) ||
+          field.sprayRateYearIndex < 0)
+      ) {
+        throw new TypeError(
+          `spray rate crop year on ${field.id} is out of bounds`,
+        );
+      }
+    }
   }
 }
 
@@ -916,7 +1066,10 @@ function assertStructures(state: FarmState): void {
 }
 
 /** Ensures stored lots are assigned to compatible available structures. */
-function assertStorageAssignments(state: FarmState): void {
+function assertStorageAssignments(
+  state: FarmState,
+  context?: StateInvariantContext,
+): void {
   for (const structure of state.structures) {
     assertBinPrepRecord(structure);
   }
@@ -944,7 +1097,7 @@ function assertStorageAssignments(state: FarmState): void {
         typeof lot.wetHoldingLimitHours !== 'number' ||
         !Number.isFinite(lot.wetHoldingLimitHours) ||
         lot.wetHoldingLimitHours <= 0 ||
-        lot.unit !== 'bu')
+        (lot.unit !== 'bu' && !isGrainWeightLot(lot)))
     ) {
       throw new TypeError(
         `inventory lot ${lot.id} has an invalid wet-holding clock`,
@@ -954,7 +1107,11 @@ function assertStorageAssignments(state: FarmState): void {
     // clock plus safe moisture means a stale timer would keep pricing wet-bin
     // loss on grain that is already dry.
     if (hasWetHoldingHours && typeof lot.moisturePct === 'number') {
-      const profile = grainHandlingCatalog.profiles.find(
+      // Resolve against the run's pinned bundle when supplied; the static JSON
+      // import is the fallback for catalog-less validation calls.
+      const profile = (
+        context?.grainHandling?.profiles ?? grainHandlingCatalog.profiles
+      ).find(
         (candidate) =>
           candidate.crop_id === lot.productId &&
           (candidate.handling_class === 'grain' ||
@@ -983,11 +1140,21 @@ function assertStorageAssignments(state: FarmState): void {
       );
     }
     if (structure.capacityUnit !== lot.unit) {
-      throw new TypeError(
-        `inventory lot ${lot.id} unit does not match storage ${structureId}`,
-      );
+      // The oilseed weight bridge stores a pounds-denominated oilseed lot in a
+      // bushel bin (`store_grain`/`move` convert on the test-weight basis), so
+      // that pairing is compatible; every other unit mismatch is not.
+      if (!(structure.capacityUnit === 'bu' && isGrainWeightLot(lot))) {
+        throw new TypeError(
+          `inventory lot ${lot.id} unit does not match storage ${structureId}`,
+        );
+      }
     }
-    const occupied = (occupiedByStructure.get(structureId) ?? 0) + lot.quantity;
+    const occupiedLotQuantity =
+      structure.capacityUnit === 'bu' && isGrainWeightLot(lot)
+        ? lot.quantity / (grainWeightLbPerBushel(lot.productId) ?? 1)
+        : lot.quantity;
+    const occupied =
+      (occupiedByStructure.get(structureId) ?? 0) + occupiedLotQuantity;
     if (!Number.isFinite(occupied)) {
       throw new TypeError(`storage ${structureId} occupancy is invalid`);
     }
@@ -1034,13 +1201,19 @@ function assertWorkOrders(state: FarmState): void {
     if (!Number.isFinite(order.acres) || order.acres <= 0) {
       throw new TypeError(`work order ${order.id} acres must be positive`);
     }
-    if (!state.fields.some((field) => field.id === order.fieldId)) {
+    if (
+      !state.fields.some((field) => field.id === order.fieldId) &&
+      !(state.extendedSystems?.customJobMarket?.sites ?? []).some(
+        (site) => site.siteId === order.fieldId,
+      )
+    ) {
       throw new TypeError(
         `work order ${order.id} references unknown field ${order.fieldId}`,
       );
     }
     if (
       order.machineId !== null &&
+      order.machineId !== 'CONTRACTOR' &&
       !state.machinery.machines.some(
         (machine) => machine.machineId === order.machineId,
       )
@@ -1052,6 +1225,7 @@ function assertWorkOrders(state: FarmState): void {
     if (
       order.operatorId !== null &&
       order.operatorId !== 'W-owner' &&
+      order.operatorId !== 'CONTRACTOR' &&
       !(state.labour?.workers ?? []).some(
         (worker) => worker.id === order.operatorId && worker.employed,
       )
@@ -1509,12 +1683,54 @@ const UNIQUE_ID_COLLECTIONS: readonly UniqueIdCollection[] = [
     name: 'bound operator',
     ids: (state) => boundOperatorIds(state.workOrders),
   },
+  {
+    name: 'automation asset',
+    ids: (state) =>
+      (state.extendedSystems?.automationAssets?.assets ?? []).map(
+        (asset) => asset.id,
+      ),
+  },
+  {
+    name: 'infrastructure asset',
+    ids: (state) =>
+      (state.extendedSystems?.infrastructure?.assets ?? []).map(
+        (asset) => asset.id,
+      ),
+  },
 ];
 
 /** Rejects duplicate identifiers in state collections. */
 function assertUniqueIds(state: FarmState): void {
+  const failures: {
+    readonly label: string;
+    readonly duplicates: readonly string[];
+  }[] = [];
   for (const collection of UNIQUE_ID_COLLECTIONS) {
-    assertUnique(collection.ids(state), collection.name);
+    const ids = collection.ids(state);
+    if (new Set(ids).size === ids.length) continue;
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const id of ids) {
+      if (seen.has(id)) duplicates.add(id);
+      seen.add(id);
+    }
+    failures.push({
+      label: collection.name,
+      duplicates: [...duplicates].sort(),
+    });
+  }
+  const crossCollisions = crossCollectionIdCollisions(state);
+  if (failures.length === 1 && crossCollisions.length === 0) {
+    throw new TypeError(`state contains duplicate ${failures[0]?.label} IDs`);
+  }
+  if (failures.length > 0 || crossCollisions.length > 0) {
+    const parts = [
+      ...failures.map(
+        (failure) => `${failure.label} (${failure.duplicates.join(', ')})`,
+      ),
+      ...crossCollisions.map((collision) => `cross-collection ${collision}`),
+    ];
+    throw new TypeError(`state contains duplicate IDs: ${parts.join('; ')}`);
   }
   if (
     state.workOrderIdSequence !== undefined &&
@@ -1523,6 +1739,81 @@ function assertUniqueIds(state: FarmState): void {
   ) {
     throw new TypeError('work-order ID sequence is invalid or behind live IDs');
   }
+  const machineHighWater = state.extendedSystems?.machineIdHighWater;
+  if (machineHighWater !== undefined) {
+    const highestMachineId = state.machinery.machines.reduce(
+      (highest, machine) => {
+        const match = /^M-(\d+)$/.exec(machine.machineId);
+        const sequence = match?.[1] === undefined ? 0 : Number(match[1]);
+        return Number.isSafeInteger(sequence)
+          ? Math.max(highest, sequence)
+          : highest;
+      },
+      0,
+    );
+    if (
+      !Number.isSafeInteger(machineHighWater) ||
+      machineHighWater < highestMachineId
+    ) {
+      throw new TypeError('machine id high-water mark is behind live ids');
+    }
+  }
+}
+
+/** Entity id namespaces that must stay disjoint across collections. */
+const CROSS_COLLECTION_ENTITY_NAMES = new Set([
+  'parcel',
+  'machine',
+  'term loan',
+  'structure',
+  'inventory lot',
+  'herd',
+  'apiary colony',
+  'event',
+  'obligation',
+  'notice',
+  'scheduled item',
+  'work order',
+  'field',
+  'lease',
+  'labour worker',
+]);
+
+/**
+ * Pairs whose ids coincide by design: a lease agreement is keyed by parcel,
+ * and a Night deadline notice mirrors its own id onto the deadline wall.
+ */
+const ALLOWED_CROSS_COLLECTION_PAIRS = new Set([
+  'lease|parcel',
+  'notice|scheduled item',
+]);
+
+/**
+ * Values shared between two entity id collections that are meant to be
+ * disjoint. Derived reference collections (bound machine, leased parcel, ...)
+ * intentionally repeat their target's id and are not compared.
+ */
+export function crossCollectionIdCollisions(
+  state: FarmState,
+): readonly string[] {
+  const idOwners = new Map<string, string[]>();
+  for (const collection of UNIQUE_ID_COLLECTIONS) {
+    if (!CROSS_COLLECTION_ENTITY_NAMES.has(collection.name)) continue;
+    for (const id of collection.ids(state)) {
+      const owners = idOwners.get(id);
+      if (owners === undefined) idOwners.set(id, [collection.name]);
+      else if (!owners.includes(collection.name)) owners.push(collection.name);
+    }
+  }
+  const collisions: string[] = [];
+  for (const [id, owners] of idOwners) {
+    if (owners.length < 2) continue;
+    const pair = [...owners].sort().join('|');
+    if (owners.length === 2 && ALLOWED_CROSS_COLLECTION_PAIRS.has(pair))
+      continue;
+    collisions.push(`${id} (${[...owners].sort().join(', ')})`);
+  }
+  return collisions.sort();
 }
 
 /** One per-collection uniqueness check row, published for the Integrity desk. */
@@ -1584,12 +1875,32 @@ export function stateProbeAudit(
     }
     if (debits !== credits) unbalanced += 1;
   }
-  const closed = state.ledger.closed === true;
-  const closedAtTick = state.ledger.closedAtTick;
-  const postClose =
-    closed && closedAtTick !== undefined
-      ? postings.filter((posting) => posting.tick > closedAtTick).length
-      : 0;
+  const closedYears = state.ledger.closedYears;
+  const hasClosedYear = closedYears !== undefined && closedYears.length > 0;
+  const closedStates: readonly number[] = closedYears ?? [];
+  const closedYearSet = new Set(closedStates);
+  let postClose = 0;
+  if (hasClosedYear) {
+    const closedAtTick = state.ledger.closedAtTick;
+    // `closedAtTick` is the latest seal tick; every posting at or before it
+    // belongs to a period that was open when it was made. Anything after it
+    // inside a closed year is a mutation of a sealed period.
+    postClose =
+      closedAtTick === undefined
+        ? 0
+        : postings.filter(
+            (posting) =>
+              posting.tick > closedAtTick &&
+              closedYearSet.has(clockAtTick(posting.tick).yearIndex),
+          ).length;
+  } else if (state.ledger.closed === true) {
+    const closedAtTick = state.ledger.closedAtTick;
+    postClose =
+      closedAtTick === undefined
+        ? 0
+        : postings.filter((posting) => posting.tick > closedAtTick).length;
+  }
+  const closed = hasClosedYear || state.ledger.closed === true;
   const uniqueness = stateUniquenessChecks(state);
   const duplicated = uniqueness.filter((row) => !row.unique).length;
   return [
@@ -1606,8 +1917,8 @@ export function stateProbeAudit(
       ok: postClose === 0,
       detail: closed
         ? postClose === 0
-          ? 'no posting after the closed watermark'
-          : `${postClose} postings after the closed watermark`
+          ? 'no posting in a closed crop year'
+          : `${postClose} postings in a closed crop year`
         : 'ledger period is open',
     },
     {
@@ -1682,25 +1993,16 @@ function assertMachineInstallSeam(state: FarmState): void {
   }
 }
 
-/** Ensures a collection contains no repeated values. */
-function assertUnique(values: string[], label: string): void {
-  if (new Set(values).size !== values.length) {
-    throw new TypeError(`state contains duplicate ${label} IDs`);
-  }
-}
-
-/** Units whose inventory quantities are legally fractional. */
-function isFractionalInventoryUnit(unit: string): boolean {
-  return (
-    (CANONICAL_UNITS.mass as readonly string[]).includes(unit) ||
-    (CANONICAL_UNITS.volume as readonly string[]).includes(unit) ||
-    unit === 't'
-  );
-}
-
-/** Rejects quantities that must not fall below zero. */
+/** Rejects quantities that must not fall below zero and must stay safe integers. */
 function assertNonNegative(state: FarmState): void {
   const fractionalLabels = new Set<string>();
+  // Processed goods are minted in fractional kg (quantised to 1/1000 kg by
+  // processValueAddedBatch), so their quantity is finite rather than integral.
+  for (const lot of state.inventory) {
+    if (lot.productId.startsWith('processed_')) {
+      fractionalLabels.add(`inventory.${lot.id}.quantity`);
+    }
+  }
   const values = [
     ...state.land.parcels.flatMap((parcel) => [
       {
@@ -1730,19 +2032,17 @@ function assertNonNegative(state: FarmState): void {
       value: state.finance.negativeCashDays ?? 0,
     },
     {
+      label: 'finance.overdraftDays',
+      value: state.finance.overdraftDays ?? 0,
+    },
+    {
       label: 'finance.insolventDays',
       value: state.finance.insolventDays ?? 0,
     },
-    ...state.inventory.flatMap((lot) => {
-      const quantityLabel = `inventory.${lot.id}.quantity`;
-      if (isFractionalInventoryUnit(lot.unit)) {
-        fractionalLabels.add(quantityLabel);
-      }
-      return [
-        { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
-        { label: quantityLabel, value: lot.quantity },
-      ];
-    }),
+    ...state.inventory.flatMap((lot) => [
+      { label: `inventory.${lot.id}.valueCents`, value: lot.valueCents },
+      { label: `inventory.${lot.id}.quantity`, value: lot.quantity },
+    ]),
     ...state.machinery.machines.flatMap((machine) => [
       {
         label: `machinery.${machine.machineId}.resaleValueCents`,
@@ -1816,11 +2116,17 @@ function assertNonNegative(state: FarmState): void {
       value: field.acres,
     })),
   ];
-  const invalidValues = values.filter(({ label, value }) =>
-    fractionalLabels.has(label)
-      ? !Number.isFinite(value) || value < 0
-      : !Number.isSafeInteger(value) || value < 0,
-  );
+  const invalidValues = values.filter(({ label, value }) => {
+    if (fractionalLabels.has(label)) {
+      return !Number.isFinite(value) || value < 0;
+    }
+    try {
+      assertSafeInteger(value, label);
+    } catch {
+      return true;
+    }
+    return value < 0;
+  });
   if (!Number.isSafeInteger(state.finance.cashCents)) {
     throw new TypeError('finance.cashCents must be a safe integer');
   }
@@ -1836,6 +2142,7 @@ function assertNonNegative(state: FarmState): void {
 
 /** Checks land parcels for valid ownership and acreage state. */
 function assertLand(state: FarmState): void {
+  const agreements = state.leases?.agreements ?? [];
   for (const parcel of state.land.parcels) {
     if (parcel.tenure === 'owned' && parcel.marketValueCents === undefined) {
       throw new TypeError(
@@ -1847,6 +2154,25 @@ function assertLand(state: FarmState): void {
         `leased parcel ${parcel.parcelId} cannot have a mortgage balance`,
       );
     }
+  }
+  // A terminated lease that leaves its field behind would hand the acreage
+  // back to the farmer rent-free. Whenever a lease agreement references a
+  // leased parcel, at least one such agreement must still be active.
+  for (const field of state.fields) {
+    const parcel = state.land.parcels.find(
+      (candidate) => candidate.parcelId === field.parcelId,
+    );
+    if (parcel?.tenure !== 'leased') continue;
+    const related = agreements.filter(
+      (agreement) =>
+        (agreement.parcelId ?? agreement.leaseId) === parcel.parcelId ||
+        agreement.pastureFieldId === field.id,
+    );
+    if (related.length === 0) continue;
+    if (related.some((agreement) => !agreement.terminated)) continue;
+    throw new TypeError(
+      `leased field ${field.id} on parcel ${parcel.parcelId} has no active lease`,
+    );
   }
 }
 

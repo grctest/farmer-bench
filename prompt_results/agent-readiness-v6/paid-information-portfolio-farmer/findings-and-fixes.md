@@ -225,3 +225,41 @@ succeeds and posts exactly one expense; a different variety pair, a different
 field, or the same design after the first trial is `complete` in a later year
 succeeds; two trials for different crops on the same field are both allowed.
 
+
+---
+
+# Implementation status
+
+Remediation pass on 2026-12-31 against the current checkout. Every in-scope
+finding is **Implemented and verified** with a targeted regression test; no
+finding is left partial or deferred.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+| --- | --- | --- | --- | --- |
+| F110-04 | High | Implemented and verified (already fixed in tree; re-verified) | `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision` (accepts any confidence whose 80% CI excludes zero) | `tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts` → "F110-04 a two-year strip trial reaches a variety decision"; also `tests/unit/information-roi-fixes.test.ts` |
+| F110-01 / INF-01 | High | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (`useTrialRecommendation`, `NO_TRIAL_RECOMMENDATION`, `ignoredArgs`); `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (`decision` block, `settlementInput: false`); `src/farmbench/engine/market-advice.ts#adviceSaleSharePct` / `freshestPriceSignalForCrop`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` (bounded `saleSharePct` when quantity omitted); `src/farmbench/tools/tool-codes.ts` (`NO_TRIAL_RECOMMENDATION`); `src/farmbench/tools/input-schema-fallbacks.ts/.json` (`useTrialRecommendation` boolean) | "F110-01 decision bridge" suite (5 tests): `get_value_of_information` names consumers and stays advisory; fresh price signal reports a bounded expected-return delta; `plant_field` refuses without a trial; `plant_field` plants the trial winner and echoes the ignored caller variety; `sell_spot` holds back a bounded share on a below-quote fresh signal |
+| F110-05 | Low | Implemented and verified | `src/farmbench/engine/marketing-plan.ts#calibratedPriceTargets` (+ `PRICE_FORECAST_TARGET_TOLERANCE_PCT`); `src/farmbench/tools/registry/info-economy.ts#record_marketing_plan` seeds an unset `targetPriceCentsPerUnit` from the latest verified in-tolerance price forecast | "F110-05 a verified price forecast seeds the marketing plan target" (2 tests) |
+| F110-03 | Low | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts#get_sensors` returns `noiseByFocus` (pest/weed/nutrient/moisture/stand + weather/market) computed at the current `infoDate`, with optional `fieldId` scope | "F110-03 get_sensors publishes per-focus noise multipliers" (2 tests) |
+| INF-02 | Low | Implemented and verified | `src/farmbench/engine/strip-trials.ts#duplicateActiveStripTrial`; `src/farmbench/tools/registry/info-economy.ts#run_strip_trial` returns `DUPLICATE_TRIAL`; `src/farmbench/tools/tool-codes.ts` registers `DUPLICATE_TRIAL` | "INF-02 duplicate strip trials are refused" (2 tests: duplicate refused with no charge; completed design repeatable later) |
+
+## Intentional behaviour changes
+
+- `run_strip_trial` refuses an identical in-flight design with `DUPLICATE_TRIAL`
+  before charging cash (`existingTrialId`, `enablingTool: 'get_trial_results'`).
+  A design whose final trial year is already ready may still be repeated.
+- `plant_field` accepts `useTrialRecommendation` (boolean). When true with no
+  completed strip-trial winner it returns `NO_TRIAL_RECOMMENDATION`; when true
+  with a winner it plants that variety and echoes any caller `variety` in
+  `ignoredArgs`. The existing silent default (no explicit variety) is unchanged.
+- `sell_spot` applies a bounded `saleSharePct` (up to 25% hold-back, weighted by
+  published precision) when the caller omits `quantity` and supplies a fresh,
+  crop-matched price signal below the engine quote. Explicit quantities are
+  never rescaled.
+- `record_marketing_plan` seeds an unset crop target price from the latest
+  verified price forecast within 15% error; explicit targets always win.
+- `get_sensors` now publishes `noiseByFocus` (previously missing despite the
+  description promising it).
+
+## Commands and results
+
+See [verification.md](verification.md) for the exact commands.

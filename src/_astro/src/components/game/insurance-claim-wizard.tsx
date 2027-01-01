@@ -115,6 +115,10 @@ export function InsuranceClaimWizard({
   };
   const plan = insurancePlan(input);
   const claimBlocked = plan.claimBlock !== undefined;
+  const appealAction = actions.find(
+    (entry) =>
+      entry.toolName === 'appeal_insurance_denial' && entry.available,
+  );
   const canNext = state.step === 0 ? policy !== undefined : cause !== undefined;
 
   const confirm = (): void => {
@@ -210,7 +214,9 @@ export function InsuranceClaimWizard({
           }))}
           note="The claim form opens with this policy and acreage. The engine prices any indemnity."
           footer={
-            plan.warnings.length === 0 && (action === undefined || action.available) ? null : (
+            plan.warnings.length === 0 &&
+            (action === undefined || action.available) &&
+            appealAction === undefined ? null : (
               <div className="space-y-1 text-[11px]">
                 {action !== undefined && !action.available ? (
                   <p className="text-destructive">
@@ -240,32 +246,24 @@ export function InsuranceClaimWizard({
                       {warning}
                     </p>
                   ))}
-                {(() => {
-                  const appeal = actions.find(
-                    (entry) =>
-                      entry.toolName === 'appeal_insurance_denial' &&
-                      entry.available,
-                  );
-                  if (appeal === undefined) return null;
-                  return (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        const prefill: Record<string, unknown> = {};
-                        const key = appeal.propertyKeys.find((entry) =>
-                          /policy/i.test(entry),
-                        );
-                        if (key !== undefined && policy !== undefined) {
-                          prefill[key] = policy.id;
-                        }
-                        onOpenAction(appeal.id, prefill);
-                      }}
-                    >
-                      {appeal.label}
-                    </Button>
-                  );
-                })()}
+                {appealAction === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const prefill: Record<string, unknown> = {};
+                      const key = appealAction.propertyKeys.find((entry) =>
+                        /policy/i.test(entry),
+                      );
+                      if (key !== undefined && policy !== undefined) {
+                        prefill[key] = policy.id;
+                      }
+                      onOpenAction(appealAction.id, prefill);
+                    }}
+                  >
+                    {appealAction.label}
+                  </Button>
+                )}
               </div>
             )
           }

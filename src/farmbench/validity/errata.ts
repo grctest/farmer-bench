@@ -56,12 +56,15 @@ export interface RuleChangeRerunEvidence {
   readonly changedRules: readonly string[];
   readonly currentEngineBuildHash?: string;
   readonly committedRulesHash?: string;
+  /** True when a registered erratum for this version demands a rerun. */
+  readonly errataRequiresRerun?: boolean;
   readonly manifests: readonly RerunEvidenceManifest[];
 }
 
 /** Outcome of a rule-change rerun decision. */
 export interface RuleChangeRerunDecision {
   readonly required: boolean;
+  readonly errataRequiresRerun: boolean;
   readonly fresh: readonly RerunEvidenceManifest[];
   readonly stale: readonly RerunEvidenceManifest[];
   readonly pass: boolean;
@@ -75,12 +78,14 @@ export interface RuleChangeRerunDecision {
 export function evaluateRuleChangeRerun(
   evidence: RuleChangeRerunEvidence,
 ): RuleChangeRerunDecision {
+  const errataRequiresRerun = evidence.errataRequiresRerun === true;
   const required =
     ERRATA_VERSION_POLICY.requiresRerunForRuleChange &&
-    requiresRerunForRuleChange(evidence.changedRules);
+    (requiresRerunForRuleChange(evidence.changedRules) || errataRequiresRerun);
   if (!required) {
     return {
       required: false,
+      errataRequiresRerun: false,
       fresh: evidence.manifests,
       stale: [],
       pass: true,
@@ -110,6 +115,7 @@ export function evaluateRuleChangeRerun(
   const stale = evidence.manifests.filter((manifest) => !isFresh(manifest));
   return {
     required: true,
+    errataRequiresRerun,
     fresh,
     stale,
     pass: evidence.manifests.length > 0 && stale.length === 0,

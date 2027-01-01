@@ -166,3 +166,49 @@ bun test tests/unit/runner/commit-catalog-guard.test.ts \
 - Zero-caller anchors: 1 (`restoreRun` → F-2)
 - Unexported anchors: 0
 - lat.md references unresolved: 0
+
+## Post-implementation verification (2026-12-31)
+
+Changes affect `scripts/` (reference artifact), `src/farmbench` (invariants,
+snapshot guard, tool codes, CLI replay), `src/_elysia` (API boundary), and
+`lat.md/catalog.md`. Only targeted checks were run.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts` | **7 pass / 0 fail** (new F-1/F-3/F-4/F-5 regression tests) |
+| `bun test tests/unit/runner/commit-catalog-guard.test.ts tests/unit/engine/catalog-reference-detach-durability.test.ts` | **16 pass / 0 fail** |
+| `bun test tests/unit/livestock-purchase-catalog-detach.test.ts tests/unit/livestock-breed-catalog-detach.test.ts` | **2 pass / 0 fail** |
+| `bun test tests/unit/tools/boundary.test.ts tests/unit/validity/reference-prose.test.ts` | 26 pass / **1 pre-existing fail** — `every literal handler code is registered in the taxonomy` lists 16 unrelated codes (`TRAFFIC_OVERRIDE_NOT_EQUIPPED`, `LOT_BLOCKED`, …) not touched here; `CATALOG_PIN_MISMATCH` is registered and absent from the list. The reference-prose file is 8 pass / 0 fail. |
+| `bunx biome check --write <touched files>` | 0 errors; remaining 3 warnings are pre-existing (shadowed identifiers in untouched code paths) |
+| `bun /tmp/catprobe/probe-fixed.ts` | `observationOk: true`, `sharedRefsOpening: []`, `guardPass: true`; edited catalog hash changes; `createSession` refuses with `run catalog hash … does not match loaded catalog …`; `classifiedCode: CATALOG_PIN_MISMATCH`, `codeKnown: true` |
+| `lat check` | ran; `lat.md/catalog.md` change adds no error (pre-existing 263-error baseline across unrelated files) |
+| `bun scripts/check-reference-year.ts --help` | **blocked by pre-existing TDZ error** (`lifecycle-drivers-environmental.ts` → `animal-enterprises.ts`: `Cannot access 'WOOL_LB_PER_SHEEP_SHEARING' before initialization`), unrelated to these edits (direct `import scripted.ts` succeeds); the reference-year checker could not be executed here. |
+
+### Test names (regression coverage)
+
+`tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts`:
+
+- `F-4: invariants resolve grain handling from the pinned catalog` — static
+  fallback rejects a dry lot with a live wet clock; a pinned grain-handling
+  context replaces the static lookup (relaxed ceiling passes, stricter ceiling
+  rejects).
+- `F-3: writeSnapshotImpl guards embedded catalog references` — `store.writeSnapshot`
+  with an embedded catalog object throws `catalog object reference`; clean
+  writes succeed when a catalog is supplied.
+- `F-5: catalog pin mismatch gets a structured tool code` — restore/resume
+  TypeErrors classify as `CATALOG_PIN_MISMATCH` (`harness: false`), unrelated
+  TypeErrors stay `HARNESS_ERROR`, `isKnownToolCode('CATALOG_PIN_MISMATCH')`.
+- `F-1: the year artifact binds a catalog hash when present` — absent hash
+  accepted for the legacy artifact; match passes; mismatch reports
+  `reference drift: catalog hash …`; malformed value reported; the schema
+  accepts 64 chars and rejects 63.
+
+### Environment note
+
+The full-year reference regeneration (`bun run reference:year`) was not run, per
+the constrained-compute instructions. The committed
+`docs/reference/scripted-year-baseline.json` therefore still predates
+`catalogHash`; the schema/checker accept its absence and enforce the field once
+regenerated.

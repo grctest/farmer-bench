@@ -2,17 +2,17 @@
 
 Audit of `prompts/scenario-prompts/39-resilient-power-automation-farmer.md` against
 current source and the current `lat.md/` implementation map. Re-derived from the
-current tree on 2026-12-29.
+current tree on 2026-12-29 and remediated/verified on 2026-12-31.
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
 
-**Partially functional** (source-verified; not runtime-probed).
+**Fully functional (source-verified and unit-tested; full 365-day runtime not re-probed).**
 
 | Result | Value |
 |---|---|
-| Overall verdict | Partially functional |
-| Technical support | Partially functional — every stage has a live registry entry, availability path, handler and engine seam; two Medium continuity defects and several Low contract drifts remain |
-| Economic result | Not established / not re-probed — source-derived arithmetic shows the backup capital is large relative to avoided outage cost; no fixed-seed 365-day run or no-backup control was executed |
+| Overall verdict | Fully functional — all eight findings fixed at the root cause and covered by targeted regression tests |
+| Technical support | Fully functional — every stage has a live registry entry, availability path, handler, engine seam and settled ledger/NAV path; F-01..F-08 are resolved |
+| Economic result | Not established — source-derived arithmetic still shows the backup capital is large relative to avoided outage cost; no fixed-seed 365-day run or no-backup control was executed |
 
 ## Provenance of the intended run
 
@@ -26,8 +26,10 @@ current tree on 2026-12-29.
   No alternate opening scenario is selected by the public run surface.
 - **Horizon**: 365 crop-year days (`DAYS_PER_CROP_YEAR`), four phases per day
   (`PHASE_WINDOWS`).
-- **Runtime behaviour**: not re-probed. Every claim below is `source-verified`
-  unless labelled otherwise.
+- **Runtime behaviour**: the original audit was source-only; remediation added
+  targeted unit tests and dispatcher probes (recorded in
+  [verification.md](verification.md)). A full fixed-seed 365-day dispatcher run
+  was not performed.
 
 ## Scope
 
@@ -37,7 +39,25 @@ hand, survives grid outages, and preserves automation across scheduler carry-ove
 Land expansion, livestock breeding, energy sales and post-death succession are out
 of scope.
 
-## Findings summary
+## Findings summary (post-remediation)
+
+All findings from the 2026-12-29 audit are implemented and verified:
+
+| Id | Severity | Area | Remediation status |
+|---|---|---|---|
+| F-01 | Medium | Power | Implemented and verified — selling the transfer switch clears `autoTransfer`/source; a seam without a switch or explicit source is not usable; state invariant enforces it |
+| F-02 | Medium | Carry-over | Implemented and verified — both cancel branches book `max(published fee, retained seed basis)`; `applyResumeCancel` posts once |
+| F-03 | Low | Schema | Implemented and verified — `schemaWithExtraArgs` uses the strict handler arg surface plus declared extras |
+| F-04 | Low | Schema | Implemented and verified — `pausedKind`/`windowOpen` are exported and validated for `get_work_order_resume` |
+| F-05 | Low | Power | Implemented and verified — `refuel_generator` capacity derives from `generatorReserveCapacityL` (switch + infrastructure reserves) |
+| F-06 | Low | Automation | Implemented and verified — `set_automation` refuses an `irrigation_timer` without `fieldId` (`enablingTool: get_fields`) and the invariant mirrors it |
+| F-07 | Low | Invariants | Implemented and verified — automation and infrastructure asset ids are in `UNIQUE_ID_COLLECTIONS` |
+| F-08 | Low | Anchors | Implemented and verified — `invokeMoveHerd`, `automationCapitalCents`, `sensorCapitalCents`, `assembleNav` are exported |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the full fix descriptions,
+regression scenarios, and the per-finding implementation status.
+
+### Pre-remediation findings snapshot (2026-12-29)
 
 | Id | Severity | Area | Finding |
 |---|---|---|---|
@@ -69,5 +89,5 @@ and positive/negative regression scenarios.
 
 - **source-verified** — read directly from current `src/` and `lat.md/` in this pass (all findings and stage traces).
 - **committed-artifact** — none relied on.
-- **runtime-probed** — none (no dispatcher run, no live provider, no `bun test`).
+- **runtime-probed** — targeted unit tests and dispatcher probes executed on 2026-12-31 (see [verification.md](verification.md)); no fixed-seed 365-day run.
 - **historical** — the prompt's prior-audit notes and the previously committed report are used only to preserve context and are not treated as current proof.

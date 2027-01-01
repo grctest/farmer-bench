@@ -3,6 +3,7 @@ import type { ProductCatalog } from '../catalog/products.ts';
 import type { SupplyShockDefinition } from '../catalog/schemas.ts';
 import { uniform } from '../core/rng.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { shockFrequencyMultiplierFor } from './run-config.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -139,14 +140,18 @@ export function supplyShockAffectsProduct(
   );
 }
 
-/** Tightest rationing cap across active shocks for a category. */
+/** Tightest rationing cap across active shocks for a category or product. */
 export function supplyShockRationingPct(
   records: readonly SupplyShockRecordState[] | undefined,
   category: SupplyShockRecordState['category'],
+  productId?: string,
+  clock?: SupplyShockClock,
 ): number {
+  const eligible =
+    clock === undefined ? records : activeSupplyShocks(records, clock);
   let cap = 100;
-  for (const record of records ?? []) {
-    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
+  for (const record of eligible ?? []) {
+    if (!supplyShockAffectsProduct(record, category, productId)) {
       continue;
     }
     cap = Math.min(cap, record.rationingPct ?? 100);
@@ -171,14 +176,15 @@ export function activeRationingShock(
   );
 }
 
-/** Union of published substitute names across active shocks for a category. */
+/** Union of published substitute names across active shocks for a category or product. */
 export function supplyShockSubstitutes(
   records: readonly SupplyShockRecordState[] | undefined,
   category: SupplyShockRecordState['category'],
+  productId?: string,
 ): readonly string[] {
   const substitutes = new Set<string>();
   for (const record of records ?? []) {
-    if (record.status !== 'active' || !shockAffectsCategory(record, category)) {
+    if (!supplyShockAffectsProduct(record, category, productId)) {
       continue;
     }
     for (const substitute of record.substitutes ?? []) {
@@ -220,17 +226,18 @@ export function rationedSupplyQuantity(input: {
     throw new RangeError('rationing percentage must be in [0, 100]');
   }
   const substitutes = input.substitutes ?? [];
-  const recovery =
+  const substituteShare =
     substitutes.length > 0 ? (input.substituteRecoveryPct ?? 50) : 0;
-  const available =
-    input.desiredQuantity *
-    Math.min(1, input.rationingPct / 100 + recovery / 100);
-  const availableQuantity = Math.round(available * 1000) / 1000;
+  const base = input.desiredQuantity * (input.rationingPct / 100);
+  const shortfall = input.desiredQuantity - base;
+  const recovered = shortfall * (substituteShare / 100);
+  const availableQuantity =
+    Math.round(Math.min(input.desiredQuantity, base + recovered) * 1000) / 1000;
   return {
     availableQuantity,
     shortfallQuantity:
       Math.round((input.desiredQuantity - availableQuantity) * 1000) / 1000,
-    substituteUsed: substitutes.length > 0 && recovery > 0,
+    substituteUsed: substitutes.length > 0 && recovered > 0,
   };
 }
 
@@ -290,8 +297,7 @@ export function advanceSupplyShocks(
   if (lastYear !== clock.yearIndex) {
     const multiplier =
       input.frequencyMultiplier ??
-      input.state.runConfig?.shockFrequencyMultiplier ??
-      1;
+      shockFrequencyMultiplierFor(input.state.runConfig);
     const rolled = rollSupplyShocks({
       seed: input.seed,
       definitions: input.definitions,
@@ -335,7 +341,7 @@ export function advanceSupplyShocks(
       lastUpdateDay: clock.day,
     },
   };
-  if (started.length > 0 || expired.length > 0) {
+  if (started.length > 0) {
     next = revalidateSupplyShockExposure({
       state: next,
       clock,
@@ -385,9 +391,10 @@ export interface SupplyShockRevalidationResult {
 }
 
 /**
- * Revalidates active purchases and contracts after a shock starts or ends.
+ * Revalidates active purchases and contracts after a new shock starts.
  * Rationed input deliveries are reduced and refunded; transport/bridge shocks
- * push pending deliveries to the published re-route date.
+ * push pending deliveries to the published re-route date. Deliveries already
+ * rationed when a shock started stay reduced when it later expires.
  */
 export function revalidateSupplyShockExposure(input: {
   readonly state: FarmState;
@@ -447,12 +454,20 @@ export function revalidateSupplyShockExposure(input: {
       continue;
     }
     const shockCategory = category as SupplyShockRecordState['category'];
-    const rationingPct = supplyShockRationingPct(input.active, shockCategory);
+    const rationingPct = supplyShockRationingPct(
+      input.active,
+      shockCategory,
+      order.productId,
+    );
     if (rationingPct >= 100) {
       scheduled.push(order);
       continue;
     }
-    const substitutes = supplyShockSubstitutes(input.active, shockCategory);
+    const substitutes = supplyShockSubstitutes(
+      input.active,
+      shockCategory,
+      order.productId,
+    );
     const rationed = rationedSupplyQuantity({
       desiredQuantity: order.quantity,
       rationingPct,
@@ -543,8 +558,25 @@ export function revalidateSupplyShockExposure(input: {
     next = {
       ...next,
       scheduled: next.scheduled.map((item) => {
+        const affectedDeliveryCategory =
+          item.kind === 'input_delivery' || item.kind === 'fuel_delivery'
+            ? (productCategoryById.get(item.productId ?? '') ??
+              (item.productId === 'diesel' ? 'fuel' : undefined))
+            : undefined;
+        const isDelayTarget =
+          item.kind === 'delivery' ||
+          (affectedDeliveryCategory !== undefined &&
+            delayShocks.some(
+              (record) =>
+                record.category === affectedDeliveryCategory ||
+                record.affectedProductCategories?.includes(
+                  affectedDeliveryCategory,
+                ) === true ||
+                record.affectedProductIds?.includes(item.productId ?? '') ===
+                  true,
+            ));
         if (
-          item.kind !== 'delivery' ||
+          !isDelayTarget ||
           item.dueYearIndex === undefined ||
           !isOnOrAfter(
             item.dueYearIndex,

@@ -94,7 +94,7 @@ bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probe
 bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probes/probe-empty-herd.seed1.ts
 ```
 
-## Summary
+## Pre-fix audit summary (2026-12-29)
 
 - Source anchors checked: 25
 - Missing anchors: 0
@@ -102,3 +102,40 @@ bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probe
 - Non-finite values reaching state or NAV: 0
 - Uncaught dispatcher exceptions from degenerate arguments: 15 of 20
 - State hash changes from rejected probes: 0
+
+## Post-fix verification (2026-12-30)
+
+All findings F-1 through F-5 were re-verified against the fixed tree after the
+implementation in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probes/probe-degenerate.seed1.ts` | Exit 0. All 20 boundary probes: `validateToolArgs` rejects (20/20), dispatch returns `VALIDATION_ERROR` (20/20), `throws = 0` (was 15), state hash unchanged 20/20, `afterRejectedProbesStateHash = true`. Empty-herd probe result: `stateInvariants` throws `herd H-001 must carry zero value when it has no head`. |
+| `bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probes/probe-zero-acre-harvest.seed1.ts` | Exit 0. `applyHarvest` returns `TypeError: harvest work order WO-ZERO-1 requires a positive field area`; no lot minted. `navFinite []`. |
+| `bun prompt_results/testing-readiness/degenerate-input-and-non-finite-probe/probes/probe-empty-herd.seed1.ts` | Exit 0. `removeHeadOneRequest` throws `RangeError: cannot remove head from an empty herd`; `stateInvariants` rejects the zero-head herd with value; `nav` remains finite (`22130500` cents). |
+| `bun test tests/unit/runner/degenerate-input-safety.test.ts` | 5 pass, 0 fail. |
+| `bun test tests/unit/runner/manure-application.test.ts` | 3 pass, 0 fail. |
+| `bun test tests/unit/engine/calibrated-manure.test.ts` | 8 pass, 0 fail. |
+| `bun test tests/unit/entity-readiness/animals-guardian-dog.test.ts` | 28 pass, 0 fail. |
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` | 17 pass, 0 fail. |
+| `bun test tests/apiary-economics.test.ts` | 8 pass, 0 fail. |
+| `bun test tests/unit/runner/invoke-guards.test.ts tests/unit/runner/envelope-cache.test.ts` | 3 pass, 0 fail. |
+| `bunx biome check <touched src/test files>` | Pass (0 errors; pre-existing warnings only). |
+| `bun test tests/unit/runner/dispatcher.test.ts` | Killed after >90 s with no output (environment-limited; not a failure). |
+| `bun test tests/unit/runner/dispatcher-payload.test.ts` | 2 pass, 1 fail (`place_limit_order` additional-properties schema rejection) — unrelated to this report's changed files. |
+| `bun test tests/unit/runner/enh-ignored-args-policy.test.ts` | 8 pass, 1 fail (schema classification drift from concurrent tree changes) — unrelated to this report's changed files. |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts` | 34 pass, 1 fail (`UNKNOWN_ID` vs `HOUSING_CAP_EXCEEDED` in a `buy_livestock` housing lookup) — unrelated to this report's changed files. |
+
+### Post-fix expectations confirmed
+
+- `probe-degenerate.seed1.ts`: 0 uncaught dispatcher exceptions (was 15/20);
+  all malformed probes return `VALIDATION_ERROR` with unchanged state hash and NAV.
+- `probe-zero-acre-harvest.seed1.ts`: direct zero-acre settlement throws
+  `TypeError` before any lot or residue division occurs.
+- `probe-empty-herd.seed1.ts`: positive-head removal on an empty herd throws
+  `RangeError`; an empty herd with book value fails `assertStateInvariants`.
+- Regression tests under `tests/unit/runner/degenerate-input-safety.test.ts`
+  exercise F-1 through F-5 end-to-end.

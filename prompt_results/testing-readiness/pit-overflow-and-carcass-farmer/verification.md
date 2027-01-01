@@ -67,3 +67,43 @@ Outputs saved alongside the scripts as `.out` (stderr `.err` is empty). Summary:
 - Runtime probes executed: 2 (seed 1; enteric seed sweep 1–12)
 - Evidence classes: `runtime-probed`, `source-verified`
 
+
+## Implementation verification (2026-12-31)
+
+Commands run from the repository root after implementing the five findings:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/manure-storage.test.ts tests/unit/engine/predation.test.ts` | pass — 25 tests, 0 fail |
+| `bun test tests/unit/tools/manure-schema-and-invariant.test.ts` | pass — 8 tests, 0 fail |
+| `bun test tests/unit/engine/enh-slice-04b.test.ts` | pass — 9 tests, 0 fail |
+| `bun test tests/unit/engine/automation-effects-model.test.ts` | pass — 8 tests, 0 fail |
+| `bunx biome check src/farmbench/engine/manure-storage.ts src/farmbench/engine/state/manure-invariants.ts src/farmbench/engine/predation.ts tests/unit/engine/manure-storage.test.ts tests/unit/engine/predation.test.ts` | pass — 0 errors (5 pre-existing `noShadow` warnings) |
+| `bun prompt_results/testing-readiness/pit-overflow-and-carcass-farmer/probes/probe-invariants-dispatcher.seed1.ts` | pass — `no-mass-ledger` now rejected (`manure storage mass ledger is missing`), double-debit and mass-mint still rejected |
+| `bun prompt_results/testing-readiness/pit-overflow-and-carcass-farmer/probes/probe-pit-overflow-impl.seed1.ts` | pass — output saved as `probes/probe-pit-overflow-impl.seed1.out` |
+
+New regression tests added:
+
+- `tests/unit/engine/manure-storage.test.ts`:
+  - `sustained overflow keeps charging an ongoing duty`
+  - `overflow notice names the enabling tool`
+  - `mass conservation fails closed on missing ledger and sub-kg drift`
+- `tests/unit/engine/predation.test.ts`:
+  - `uncollected carcass pressure applies without a predation seam`
+
+New probe evidence (`probes/probe-pit-overflow-impl.seed1.out`):
+
+- Overflow days 2–5 clamp 2–5 kg with `enablingTool: "manage_manure"` on the
+  persisted `MANURE_OVERFLOW` notice; cash decreases each Night.
+- `massConservation`: intact not rejected; `sub-kg-drift` rejected
+  (`manure storage mass is not conserved`); `no-mass-ledger` rejected
+  (`manure storage mass ledger is missing`).
+- `predationCoupling`: `seamPresent: false`, multiplier 1.25 with no carcass and
+  1.3 with one uncollected carcass.
+
+Environment-limited note: the original `probes/probe-pit-overflow.seed1.ts` now
+aborts in `endPhase` on a post-audit livestock invariant
+(`herd head must equal the living individual rows`,
+`src/farmbench/engine/state/invariants-livestock.ts:700`) because it scales
+`head` without scaling individual rows. The probe was left unmodified; the
+adapted probe above verifies the fixed paths without mutating head.

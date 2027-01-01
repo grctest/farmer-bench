@@ -58,3 +58,55 @@ No working bypass was found: chore kinds are bounded, duties clamp capacity to z
 2. F2 (make the rejection actionable in one call).
 3. F4 + F3 (capacity readout honesty and duplicate-duty validation).
 4. F5 + F6 (doc/engine consistency).
+
+## Implementation status
+
+All six findings are enforced at the root cause and covered by regression tests. The engine/registry fixes were present in the current tree at implementation time; the stale `schedulableCrewSlots` test was replaced and new regression tests were added for F1–F6.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/engine/workforce.ts#withinSpendAuthority` (fail-closed when the seam limit is absent or `<= 0`; owner exempt) | `tests/unit/engine/workforce.test.ts`: `spend limit returns APPROVAL_REQUIRED for a larger delegated order` (active asserts `withinSpendAuthority(withOrder, 'W-foreman', 100) === false`); `an unset spend limit refuses delegation fail-closed with an actionable payload` (fresh hand, no seam, 10-acre order → `APPROVAL_REQUIRED`, nothing mutated) |
+| F2 | Low | Implemented and verified | `src/farmbench/tools/registry/delegation.ts#delegate_work_order` maps `APPROVAL_REQUIRED` to `enablingTool: 'manage_workforce'`; `src/farmbench/engine/delegation.ts#delegateWorkOrder` returns `{ limitCents, costCents, approverId }` on both manager and worker refusals | `tests/unit/engine/workforce.test.ts`: `the delegation tool maps APPROVAL_REQUIRED to the manage_workforce remedy` (asserts `enablingTool`, `limitCents`, `costCents`, `approverId` and an unchanged state) |
+| F3 | Low | Implemented and verified | `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` reimplemented as a pure wrapper over `availableCrewHours` (modest reserve keeps the full crew; a reserve that consumes all shift hours returns 0); `lat.md/scheduler.md#Capacity` names `availableCrewHours` / `crewSlotsAfterReserves` as the dispatch authority | `tests/unit/engine/task-assignments.test.ts`: `the reserve is never zero by default and subtracts from the shared hour budget` (replaces the stale `max(1, crew-1)` expectation; 2 crew with default reserve → 2, reserve 100 → 0) |
+| F4 | Low | Implemented and verified | `src/farmbench/engine/workforce.ts#setStandingDuty` rejects duplicate assignee ids (`VALIDATION_ERROR`, field `assignees`); `#dutyHoursReservedForState` caps each worker's claim at `shiftHours × 1.5`; `#dutyHoursRequestedForState` publishes the raw claim; `get_action_capacity` reports `dutyHoursReserved` and `dutyHoursReservedRaw` | `tests/unit/engine/workforce.test.ts`: `standing duty rejects duplicate assignees and caps per-worker duty hours` (2.25 h raw claim on a 1 h shift reserves 1.5 h; both capacity fields match) |
+| F5 | Info | Implemented and verified | `src/farmbench/engine/workforce.ts#setSpendLimit` rejects unemployed non-owner workers with `WORKER_NOT_EMPLOYED`; doc comment now reads "Sets a worker's per-job spending authority" | `tests/unit/engine/workforce.test.ts`: `spending limits require an employed hand` |
+| F6 | Info | Implemented and verified | `src/farmbench/engine/task-assignments.ts#planChore` refuses fatigue `>= 90`, injury and illness with `OPERATOR_EXHAUSTED` and `enablingTool: 'rest_worker'` at the engine level | `tests/unit/engine/task-assignments.test.ts`: `an injured, ill or exhausted worker cannot be planned onto a chore directly` |
+
+### Intentional behavior changes
+
+- F1: a delegate with no `spendLimitCents` seam is now refused (`APPROVAL_REQUIRED`) instead of treated as unlimited. The owner remains exempt.
+- F3: `schedulableCrewSlots` no longer reserves one whole slot for any positive reserve; it subtracts the phase share of the reserve from the shared crew-hour budget. A modest reserve leaves the full crew schedulable; only a reserve that exhausts the shift hours yields zero slots.
+- F4: duplicate assignee ids on a standing duty are rejected instead of silently stacking hours.
+
+### Verification commands
+
+- `bun test tests/unit/engine/task-assignments.test.ts` → 17 pass, 0 fail.
+- `bun test tests/unit/engine/workforce.test.ts` → 16 pass, 0 fail.
+- `bunx biome check tests/unit/engine/task-assignments.test.ts tests/unit/engine/workforce.test.ts` → clean.
+
+## Implementation status (2026-12-30)
+
+All six findings are implemented and verified against the current tree. No finding remains blocked.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/engine/workforce.ts#withinSpendAuthority` (fail-closed for non-owner; `W-owner` exempt); `src/farmbench/engine/state/foundation-seams.ts` seam comment; `lat.md/machinery-labor.md` | `tests/unit/engine/chore-capacity-bypass-regression.test.ts` → 2 F1 tests; existing `workforce.test.ts` / `v6-workforce-compliance.test.ts` old-contract expectations flipped; seed-1 probe: unset `withinSpendAuthority(state,'W-1',40) === false`, `withinSpendAuthority(state,'W-owner',40) === true`, `delegateWorkOrder(no seam)` refused, and a set limit permits delegation |
+| F2 | Low | Implemented and verified | `src/farmbench/engine/delegation.ts#OrgResult` (optional `data`) and `delegateWorkOrder` spend refusals; `src/farmbench/tools/registry/delegation.ts#delegate_work_order` | Regression test asserts `enablingTool: 'manage_workforce'`, `limitCents: 100`, `costCents: 18000`, `approverId: 'W-REG'`; seed-1 probe shows the same payload for a 40-acre (72,000¢) order |
+| F3 | Low | Implemented and verified | `src/farmbench/engine/scheduler/capacity.ts#schedulableCrewSlots` now wraps `availableCrewHours` over an 8-hour crew shift instead of returning `max(1, crew - 1)`; `lat.md/scheduler.md#Capacity` names `crewSlotsAfterReserves`/`availableCrewHours` as the dispatch authority | Regression tests: `schedulableCrewSlots(3, 3.36) === 3`, `schedulableCrewSlots(3, 203.36) === 0`; updated `tests/unit/engine/p2-capacity-night-controls.test.ts` and `task-assignments.test.ts` stale slot-back expectation |
+| F4 | Low | Implemented and verified | `src/farmbench/engine/workforce.ts#setStandingDuty` and `#setSprayStandingDuty` reject duplicate assignee ids with `VALIDATION_ERROR`; `#dutyHoursReservedForState` caps each worker at `shiftHours × 1.5`; new `#dutyHoursRequestedForState` publishes the raw claim; `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` adds `dutyHoursReservedRaw` | Regression tests: duplicate roster refused with unchanged state; 16 duties on one 8h hand report `dutyHoursReserved === 12` and `dutyHoursReservedRaw > 12` through `get_action_capacity` |
+| F5 | Info | Implemented and verified | `src/farmbench/engine/workforce.ts#setSpendLimit` now returns `WORKER_NOT_EMPLOYED` for an unemployed worker; tool description in `src/farmbench/tools/registry/workforce.ts` now says "worker spending limit" | Regression test: unemployed worker refused with `WORKER_NOT_EMPLOYED` and unchanged state |
+| F6 | Info | Implemented and verified | `src/farmbench/engine/task-assignments.ts#planChore` now refuses fatigue ≥ 90, injury and illness with `OPERATOR_EXHAUSTED` and `enablingTool: 'rest_worker'` before planning | Regression test: injured worker refused directly through `planChore` |
+
+### Intentional behavior changes
+
+- **F1:** `withinSpendAuthority` no longer treats an absent seam as unlimited for non-owner workers. An owner (`W-owner`) remains exempt; every hired hand must be given an explicit bounded `spendLimitCents` before a work order can be delegated to it. Existing tests that expected the old "no limit means unlimited" contract were updated (workforce, v6-workforce-compliance, enh-slice-11, deferred-wiring, integration-handoff, care-welfare-evidence, verification-telemetry, workers-foreman, workers-spray-hand).
+- **F1/F2:** the spend gate runs before operation qualification, so an over-limit order returns the actionable `APPROVAL_REQUIRED` payload rather than a qualification error; qualification tests now seed a bounded limit.
+- **F3:** `schedulableCrewSlots` now reflects the reserve magnitude instead of always holding one slot back; the reserve floor is unchanged for dispatch (`crewSlotsAfterReserves` was already authoritative).
+- **F4:** duplicate assignee ids in a duty roster are rejected rather than counted multiple times; duty reserve hours are capped at the assignees' daily shift capacity, and the raw request is exposed separately (`dutyHoursReservedRaw`).
+- **F6:** `planChore` fails closed for injured, ill or exhausted workers at the engine, not only at the `assign_task` wrapper.
+
+### Notes / environment limits
+
+- The audit's arithmetic for the 40-acre till job (`5,000 + 40 × 1,800 = 77,000¢`) does not match `delegatedJobCostCents`, which uses `max(5_000, acres × 1_800) = 72,000¢`. The regression tests assert the implemented constant.
+- `bunx tsc --noEmit` did not finish within a 120 s timeout on this shared machine (no output) and is recorded below as environment-limited.
+- Full `lat check` reports many pre-existing unrelated section-reference errors elsewhere in the tree; no new error references the updated `scheduler.md#Capacity` or `machinery-labor.md` text.

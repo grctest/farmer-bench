@@ -44,6 +44,7 @@ the co-op code paths under test.
 | `run/probe-coop-season.ts` / `.output.txt` | join → capital call → delivery → day-365 patronage split → NAV haircut → failure write-down |
 | `run/probe-coop-call-tools.ts` / `.output.txt` | schedule / duplicate-refusal / defer / pay tool path and ignored caller terms |
 | `run/probe-coop-gating.ts` / `.output.txt` | post-failure and post-departure delivery and patronage (F1/F2) |
+| `run/probe-coop-gating-fixed.ts` / `.output.txt` | post-fix gating, channel enabling tool, status/observation reads and scheduled-income projection (2026-12-31) |
 
 ## Commands used
 
@@ -68,3 +69,29 @@ patronage path) also passed `assertStateInvariants`, including the
 - The probe does not exercise the full default→failure escalation
   (`settleOverdueCoopCalls` → `scheduleEngineCoopFailure`), which was checked by
   source chain only (Stages 5–6).
+
+## Implementation verification (2026-12-31)
+
+Commands run after the fixes (all from `/workspace/farmer-bench`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` | 8 pass / 0 fail (new regression suite: F1–F7) |
+| `bun test tests/unit/runner/observe-status-tools.test.ts` | 10 pass / 0 fail |
+| `bun test tests/unit/v6-coop-hedging-farmer.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/engine/coop-call-default-debt.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/w2-finance.test.ts tests/unit/runner/finance-obligations-tools.test.ts` | 9 pass / 2 fail — pre-existing tree failures unrelated to co-op (`LE-03` loan cap, cash-flow alert observation) |
+| `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts` | 19 pass / 5 fail — pre-existing tree failures in premium/standing/capacity/default paths, none touched by the fix |
+| `bun test tests/unit/sales-tails-coop.test.ts` | 4 pass / 1 fail — pre-existing `directDeliveryOutcome` path, untouched |
+| `bun prompt_results/agent-sales-readiness-v2/37-coop-patronage-farmer/run/probe-coop-gating-fixed.ts` | exit 0; `deliveryWhileFailed` / `scheduleWhileFailed` / `recordFailureWhileFailed` / `leaveWhileFailed` all `PRECONDITION_FAILED`; `failedYearPatronageNotices: []`; `coopChannelEnablingTool: "deliver_to_coop"`; `observationCoop.enablingTool: "join_coop"`; `repeatLeave` second call `PRECONDITION_FAILED`/`ALREADY_DEPARTED`, standing 47 → 47; `cashFlowPatronage.scheduledIncomeCents: 5000` |
+| `bunx biome check src/farmbench/engine/coop-status.ts` | clean |
+| `bunx biome lint <touched files>` | 0 errors (4 pre-existing warnings) |
+| `bunx tsc --noEmit` (scoped grep for touched files) | no type errors in touched files |
+| `lat check` | 266 pre-existing errors; none in the edited `lat.md/community-welfare.md` / `lat.md/finance.md` sections |
+
+Environment note: the original `run/probe-coop-gating.ts` and
+`run/probe-coop-season.ts` still abort inside a full Night tick on an unrelated
+in-tree invariant (`[livestock] herd H-001 head must equal the living individual
+rows` from `payrollPenaltyNight`). `probe-coop-gating-fixed.ts` exercises the
+same dispatcher surface without that tick. No golden/reference artifacts were
+regenerated.

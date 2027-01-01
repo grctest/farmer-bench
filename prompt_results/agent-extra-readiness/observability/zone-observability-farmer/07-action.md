@@ -69,3 +69,8 @@ field with a stand. It dead-ends with `NO_CROP` for zone-only crop truth, which
 is the state the zone planting system itself produces. Fix in
 [findings-and-fixes.md](findings-and-fixes.md) (F1).
 
+
+**Post-fix note (2026-12-31):** resolved — `scout_field` now resolves the
+scoped zone's own stand, then the field's representative stand, before
+returning `NO_CROP`. Re-run probe-05 shows `zoneOnlyCropTruth.scoutCode: "OK"`.
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status).

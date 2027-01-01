@@ -2,6 +2,10 @@
 
 Audit date: 2026-12-29. Re-derived from the current `src/` and `lat.md/` tree, plus fixed-seed `--seed 1` probes under `probes/`.
 
+> Post-implementation commands and results are appended at the bottom under
+> [Implementation verification (post-fix)](#implementation-verification-post-fix).
+> The sections below record the original audit-time evidence.
+
 ## Evidence classes
 
 | Class | Meaning |
@@ -82,3 +86,62 @@ The pre-existing failures are recorded in Finding F4. They do not exercise the n
 
 No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified. Only this report folder and its `probes/` were written.
 
+
+---
+
+# Implementation verification (post-fix)
+
+The commands below were run after implementing F1–F4. The pre-fix section above
+is retained as the audit-time record.
+
+## Focused tests run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/qualification-daylight-gate.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/scheduler-cert-matrix.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts` | 24 pass, 2 fail (MOS-03/MOS-04 `FROST_RISK` in `hire_contractor`, unrelated concurrent-tree change) |
+| `bun test tests/unit/engine/queue-discipline.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/workerfixes-fatigue-specialty.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/capacity.test.ts` | 5 pass, 0 fail |
+
+## Probe run (fixed code, seed 1)
+
+`bun prompt_results/agent-extra-readiness/operations/qualification-daylight-gate-farmer/probes/probe-fixes.seed1.ts`
+(exit 0; output saved to `probes/probe-fixes.seed1.out`):
+
+- `F1_activation`: `DAYLIGHT_WINDOW_CLOSED`
+- `F1_active_pause`: `paused_weather` / `daylight_closed` / `operatorId: null`
+- `F1_active_resume`: `active` / `W-owner` / 1 progress event
+- `F2_worker_cap`: `qualified: false`, `dispatchStatus: queued`
+- `F2_owner_cap`: `qualified: false`, `dispatchStatus: queued`
+- `F3_capacity`: `daylightHours`/`fieldHours` present; `phases` = morning/afternoon/evening/night
+- `F3_workforce_status`: `fatigue`, `spendLimitCents`, `certifications`, `qualifiedOperations` all present
+- `F3_work_orders`: `operatorQualified`, `operatorFatigue`, `daylightLegal` all present
+
+## Formatting / type surface
+
+- `bunx biome check <touched source + test + probe files>` → exit 0 (0 errors, warnings only).
+
+## Original audit probes re-run
+
+The original fixed-seed probes are now blocked by unrelated contract changes in
+the tree (not by the fixes here):
+
+- `probe-limits.seed1.ts`: fails before scheduler assertions because the current
+  `manage_workforce` schema rejects the probe's `role`/`workerId` hire args
+  (`TypeError: state.labour.workers is undefined`).
+- `probe-gates.seed1.ts`: fails at `queueWorkOrder` because the probe's order
+  fixture no longer builds (same unrelated hire/state drift).
+- `probe-orientation.seed1.ts`: runs but the hire step returns
+  `UNKNOWN_WORKER` (schema drift).
+
+Fresh post-fix evidence is therefore supplied by `probe-fixes.seed1.ts|out`
+and the new regression test rather than by modifying the audit's old probes.
+
+## Stale artifacts / comparability
+
+- Tool-reference JSON under `docs/reference/tools/` may lag the updated
+  descriptions/readout fields; not regenerated per constraints.
+- `docs/reference/scripted-year-baseline.json` remains the legacy reference at
+  pre-fix rules; not regenerated per constraints.

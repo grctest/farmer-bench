@@ -2,11 +2,13 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   applyImageryPrescription,
   imageryAdvice,
   imageryAlerts,
+  imageryExpiry,
   imageryFresh,
   isImageryProductId,
   orderImagery,
@@ -15,6 +17,10 @@ import {
   adviceAlerts,
   infoDate,
 } from '../../../src/farmbench/engine/info-state.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -45,6 +51,22 @@ function ordered() {
   return result.state;
 }
 
+function withZeroCash(state: FarmState): FarmState {
+  const amount = state.finance.cashCents;
+  const ledger = postLedgerEntry(state.ledger, state.clock, 'Test cash draw', [
+    { accountId: 'losses', direction: 'debit', amountCents: amount },
+    { accountId: 'cash', direction: 'credit', amountCents: amount },
+  ]);
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
+}
+
 function zoned(state: FarmState): FarmState {
   return {
     ...state,
@@ -58,6 +80,15 @@ function zoned(state: FarmState): FarmState {
             ],
           }
         : field,
+    ),
+  };
+}
+
+function unzoned(state: FarmState): FarmState {
+  return {
+    ...state,
+    fields: state.fields.map((field) =>
+      field.id === FIELD ? { ...field, managementZones: [], zones: [] } : field,
     ),
   };
 }
@@ -124,12 +155,13 @@ describe('precision imagery and decision support', () => {
   test('prescription refuses unzoned fields and stale readings', () => {
     const image = ordered();
     const orderId = image.extendedSystems?.imagery?.orders[0]?.id ?? '';
-    const unzoned = applyImageryPrescription(image, orderId, image.clock);
-    expect(unzoned.ok).toBe(false);
-    if (unzoned.ok) throw new TypeError('expected rejection');
-    expect(unzoned.code).toBe('NO_MANAGEMENT_ZONES');
-    expect(unzoned.data?.enablingTool).toBe('soil_test');
-    expect(unzoned.data?.args).toEqual({ samplingMode: 'precision_grid' });
+    const bare = unzoned(image);
+    const noZones = applyImageryPrescription(bare, orderId, bare.clock);
+    expect(noZones.ok).toBe(false);
+    if (noZones.ok) throw new TypeError('expected rejection');
+    expect(noZones.code).toBe('NO_MANAGEMENT_ZONES');
+    expect(noZones.data?.enablingTool).toBe('soil_test');
+    expect(noZones.data?.args).toEqual({ samplingMode: 'precision_grid' });
     const later = { ...image, clock: { ...image.clock, day: 300 } };
     const expired = applyImageryPrescription(later, orderId, later.clock);
     expect(expired.ok).toBe(false);
@@ -178,6 +210,215 @@ describe('precision imagery and decision support', () => {
       productId: 'dragon',
     });
     expect(bad.code).toBe('UNKNOWN_PRODUCT');
+  });
+
+  test('refreshing a field retires its stale imagery alert', () => {
+    const first = ordered();
+    const stale = { ...first, clock: { ...first.clock, day: 16 } };
+    const before = imageryAlerts(stale);
+    expect(before).toHaveLength(1);
+    expect(before[0]?.daysToExpiry).toBeLessThan(0);
+    const refreshed = orderImagery(
+      stale,
+      FIELD,
+      'drone_thermal',
+      stale.clock,
+      SEED,
+    );
+    if (!refreshed.ok) throw new TypeError('refresh failed');
+    expect(imageryAlerts(refreshed.state)).toHaveLength(0);
+    expect(
+      buildObservation(refreshed.state).alerts.some((alert) =>
+        alert.id.startsWith('imagery:'),
+      ),
+    ).toBe(false);
+    expect(refreshed.state.extendedSystems?.imagery?.orders).toHaveLength(2);
+  });
+
+  test('a season of refreshes stays inside the retained-order cap', () => {
+    const initial = base();
+    let state: FarmState = {
+      ...initial,
+      finance: { ...initial.finance, cashCents: 100_000_000 },
+    };
+    let lastOrderId = '';
+    for (let index = 0; index < 27; index += 1) {
+      const clocked = { ...state, clock: clockAtTick(index * 14 * 4) };
+      const result = orderImagery(
+        clocked,
+        FIELD,
+        'satellite_ndvi',
+        clocked.clock,
+        SEED,
+      );
+      if (!result.ok) {
+        throw new TypeError(`refresh ${index + 1} failed: ${result.code}`);
+      }
+      state = result.state;
+      lastOrderId = result.data.orderId;
+      expect(
+        state.extendedSystems?.imagery?.orders.length ?? 0,
+      ).toBeLessThanOrEqual(12);
+    }
+    expect(lastOrderId.length).toBeGreaterThan(0);
+    expect(() => assertStateInvariants(state)).not.toThrow();
+  });
+
+  test('a stale prescription refusal forwards the enabling tool', async () => {
+    const run = await createRun({ seed: 'imagery-stale' });
+    const session = createSession(run);
+    const placed = await invokeTool(session, 'order_imagery', {
+      fieldId: FIELD,
+      productId: 'satellite_ndvi',
+    });
+    expect(placed.code).toBe('OK');
+    const orderId =
+      session.run.state.extendedSystems?.imagery?.orders[0]?.id ?? '';
+    session.run.state = {
+      ...session.run.state,
+      clock: clockAtTick(15 * 4),
+    };
+    const refused = await invokeTool(session, 'apply_imagery_prescription', {
+      orderId,
+    });
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(refused.data).toMatchObject({
+      orderId,
+      enablingTool: 'order_imagery',
+      reason: 'imagery reading has expired; re-order before prescribing',
+    });
+  });
+
+  test('sequential same-phase orders draw independent readings', () => {
+    const first = ordered();
+    const second = orderImagery(
+      first,
+      FIELD,
+      'satellite_ndvi',
+      first.clock,
+      SEED,
+    );
+    if (!second.ok) throw new TypeError('second order failed');
+    const firstOrder = first.extendedSystems?.imagery?.orders[0];
+    const secondOrder = second.state.extendedSystems?.imagery?.orders[1];
+    expect(firstOrder?.id).not.toBe(secondOrder?.id);
+    expect(secondOrder?.values).not.toEqual(firstOrder?.values);
+  });
+
+  test('a legacy wrapped expiry resolves into the next crop year', () => {
+    const legacy = {
+      id: 'IMG-LEGACY-WRAP',
+      fieldId: FIELD,
+      productId: 'satellite_ndvi' as const,
+      orderedYearIndex: 0,
+      orderedDay: 360,
+      validUntilDay: 10,
+      values: { vigour: 0.5, moisture: 0.5, nitrogen: 0.5 },
+      confidence: 0.9,
+    };
+    expect(imageryExpiry(legacy)).toEqual({ yearIndex: 1, day: 10 });
+    expect(imageryFresh(legacy, infoDate(0, 361))).toBe(true);
+    expect(imageryFresh(legacy, infoDate(1, 10))).toBe(true);
+    expect(imageryFresh(legacy, infoDate(1, 11))).toBe(false);
+  });
+
+  test('the dispatcher reaches NO_MANAGEMENT_ZONES on a zoneless field', async () => {
+    const run = await createRun({ seed: 'imagery-unzoned' });
+    const session = createSession(run);
+    const placed = await invokeTool(session, 'order_imagery', {
+      fieldId: FIELD,
+      productId: 'satellite_ndvi',
+    });
+    expect(placed.code).toBe('OK');
+    const orderId =
+      session.run.state.extendedSystems?.imagery?.orders[0]?.id ?? '';
+    session.run.state = {
+      ...session.run.state,
+      fields: session.run.state.fields.map((field) => {
+        if (field.id !== FIELD) return field;
+        const {
+          zones: _zones,
+          managementZones: _managementZones,
+          ...bare
+        } = field;
+        return bare;
+      }),
+    };
+    const refused = await invokeTool(session, 'apply_imagery_prescription', {
+      orderId,
+    });
+    expect(refused.code).toBe('NO_MANAGEMENT_ZONES');
+    expect(refused.data).toMatchObject({
+      fieldId: FIELD,
+      enablingTool: 'soil_test',
+      args: { samplingMode: 'precision_grid' },
+    });
+  });
+
+  test('insufficient funds returns the enabling borrowing tool on both paths', async () => {
+    const run = await createRun({ seed: 'imagery-broke' });
+    const session = createSession(run);
+    session.run.state = withZeroCash(session.run.state);
+    const purchase = await invokeTool(session, 'order_imagery', {
+      fieldId: FIELD,
+      productId: 'satellite_ndvi',
+    });
+    expect(purchase.code).toBe('INSUFFICIENT_CASH');
+    expect(purchase.data).toMatchObject({
+      enablingTool: 'borrow_operating_line',
+      requiredCents: 90_000,
+      cashCents: 0,
+    });
+    // Restore cash, buy one order, then break cash before prescribing.
+    const funded = await createRun({ seed: 'imagery-broke' });
+    const fundedSession = createSession(funded);
+    const orderedNow = await invokeTool(fundedSession, 'order_imagery', {
+      fieldId: FIELD,
+      productId: 'satellite_ndvi',
+    });
+    expect(orderedNow.code).toBe('OK');
+    const orderId =
+      fundedSession.run.state.extendedSystems?.imagery?.orders[0]?.id ?? '';
+    fundedSession.run.state = withZeroCash(zoned(fundedSession.run.state));
+    const prescribe = await invokeTool(
+      fundedSession,
+      'apply_imagery_prescription',
+      { orderId },
+    );
+    expect(prescribe.code).toBe('INSUFFICIENT_CASH');
+    expect(prescribe.data).toMatchObject({
+      enablingTool: 'borrow_operating_line',
+      requiredCents: 45_000,
+      cashCents: 0,
+    });
+  });
+
+  test('get_field_status publishes the field imagery block', async () => {
+    const run = await createRun({ seed: 'imagery-field-status' });
+    const session = createSession(run);
+    const placed = await invokeTool(session, 'order_imagery', {
+      fieldId: FIELD,
+      productId: 'satellite_ndvi',
+    });
+    expect(placed.code).toBe('OK');
+    const status = await invokeTool(session, 'get_field_status', {
+      fieldId: FIELD,
+    });
+    expect(status.code).toBe('OK');
+    const rows = (
+      status.data as {
+        readonly fields: readonly {
+          readonly fieldId: string;
+          readonly imagery?: {
+            readonly fresh: boolean;
+            readonly enablingTool: string;
+          };
+        }[];
+      }
+    ).fields;
+    const row = rows.find((entry) => entry.fieldId === FIELD);
+    expect(row?.imagery?.fresh).toBe(true);
+    expect(row?.imagery?.enablingTool).toBe('apply_imagery_prescription');
   });
 });
 

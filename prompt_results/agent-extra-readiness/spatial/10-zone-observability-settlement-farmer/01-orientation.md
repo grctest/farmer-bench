@@ -14,20 +14,16 @@ The read surfaces are `get_field_status` (zone rows) and `get_zone_detail`, both
 
 Runtime probe `probes/probe-01-orientation.seed1.ts` (seed 1, `realism_v1`):
 
-- `get_field_status` accepts `field_ids` and returns two zones for `F-001` (20 acres each) keyed by `zoneId`, with `cropId`, `stage` and `yieldPotentialPct` (113 for `Z-01`, 87 for `Z-02`).
-- `get_zone_detail` returns `zoneId`, `acres`, `cropId`, `stage`, `yieldPotentialPct`, `pestLevel`, `diseaseLevel`, `progress`, prescriptions and the zone grid page.
+- `get_field_status` accepts `field_ids` and returns two zones for `F-001` (20 acres each) keyed by `zoneId`, with `cropId`, `stage`, `yieldPotentialPct` (113 for `Z-01`, 87 for `Z-02`), plus `standStatus`, `plantingDay`, `plantingYear`, `gddAccrued`, `gddTarget` and `cumulativeQuality`.
+- `get_zone_detail` returns `zoneId`, `acres`, `cropId`, `stage`, `yieldPotentialPct`, `pestLevel`, `diseaseLevel`, `progress`, prescriptions, the zone grid page and the same per-zone stand/GDD fields (`standStatus`, `plantingDay`, `plantingYear`, `gddAccrued`, `gddTarget`, `cumulativeQuality`).
 - `get_observation` includes the field's zone data (`mentionsZones: true`).
-- A zone with no crop reads `cropId: null`, `stage: null`; this is distinguishable from a planted zone.
+- A zone with no crop reads `cropId: null`, `stage: null`, `standStatus: null`; this is distinguishable from a planted zone.
+- `get_field_status` accepts `include_zones: true` (`probes/probe-01-orientation.seed1.out`: `codeWithIncludeZonesFlag: "OK"`, `includeZonesFlagOk: true`, 2 zone rows).
 
-## What is broken or missing
+## What was broken and is now fixed
 
-1. **Per-zone progress and stand state are not exposed (findings F-04).** `get_field_status` zone rows contain only `acres`, `cropId`, `stage`, `yieldPotentialPct`, `zoneId`; `get_zone_detail` exposes no `gddAccrued`, `gddTarget`, `standStatus`, `cumulativeQuality`, `plantingDay` or `qualityHistory`. An agent cannot tell how close a zone is to harvest or why it is failing without trying a harvest and reading the rejection detail (`zone Z-01 stage X gdd N/M`). Source: `src/farmbench/tools/registry/observability.ts` field-status zone mapping and `get_zone_detail` return object; `src/farmbench/engine/crop-zones.ts#isZoneHarvestReady`.
-2. **`include_zones` is advertised but rejected by the schema (findings F-05).** The tool description (`observability.ts` around line 509) says `include_zones adds zone rows`, and the handler reads `input['include_zones'] !== false`, but the published schema has `additionalProperties: false` without an `include_zones` property. Probe 01 shows `get_field_status` with `include_zones: true` returns `VALIDATION_ERROR` (`must NOT have additional properties`). Zones are included by default, so the data is still reachable.
-
-## Recommended fix
-
-- Add `gddAccrued`, `gddTarget`, `standStatus`, `cumulativeQuality`, `plantingDay`/`plantingYear` to the zone rows returned by `get_field_status` and `get_zone_detail`.
-- Add `include_zones: { type: "boolean" }` to the `get_field_status` input schema (or correct the description and remove the `input['include_zones']` branch).
+1. **Per-zone progress and stand state are exposed (F-04, fixed).** `get_field_status` zone rows and `get_zone_detail` now publish `standStatus`, `plantingDay`, `plantingYear`, `gddAccrued`, `gddTarget` and `cumulativeQuality` from the live `zone.cropStand`/`zone.standStatus` (`src/farmbench/tools/registry/observability.ts`). `probes/verify-impl-mixed-notice-observability.seed1.out` shows `standStatus: active`, `plantingDay: 120`, `plantingYear: 0`, `gddAccrued: 3`, `gddTarget: 1425`, `cumulativeQuality: 1`.
+2. **`include_zones` is accepted by the schema (F-05, fixed).** `include_zones` is published in the fallback input schema (`src/farmbench/tools/input-schema-fallbacks.ts`/`.json`) and the handler reads `input['include_zones'] ?? input['includeZones']`; probe 01 returns `OK` with zone rows.
 
 ## Evidence
 

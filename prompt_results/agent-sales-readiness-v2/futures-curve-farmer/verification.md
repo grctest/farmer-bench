@@ -1,5 +1,28 @@
 # Verification
 
+## Current verification (2026-12-31)
+
+Commands run after implementing F-01..F-06:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/enh-futures-curve.test.ts tests/unit/engine/enh-futures-roll.test.ts tests/unit/engine/enh-futures-mark.test.ts tests/unit/engine/enh-futures-settlement-integrity.test.ts tests/unit/engine/enh-futures-fees.test.ts` | **12 pass, 0 fail**, 641 expect() calls |
+| `bun test tests/unit/engine/sales-readiness-futures-curve.test.ts` | **8 pass, 0 fail** (F-01..F-06 regressions) |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts` | 16 pass, 2 fail (pre-existing unrelated failures in `grain lots ...` and `parked limit orders ...`; the new observation cases and budget test pass) |
+| `bun prompt_results/agent-sales-readiness-v2/futures-curve-farmer/probes/probe-futures-curve-v2-short.seed1.ts` | **exit 0**; curve three rows, price echo, deferred fee 458 vs near 235, forward roll `spreadSettled:false`, observation `futuresCurve` + `marketPositions`, day-300 `deliveryYearIndex:1`, ledger balanced |
+| `bun prompt_results/agent-sales-readiness-v2/futures-curve-farmer/probes/probe-futures-curve-yearwrap.seed1.ts` | **exit 0**; day-300 d30 row reports `deliveryYearIndex:1`, `daysToExpiry:95`, quote 468 matching the buy |
+| `bunx biome check --write <13 touched ts files>` | passed; 2 files formatted, remaining warnings pre-existing |
+| `lat check` | 300 pre-existing errors; no error in the edited `lat.md/events-markets.md` or `lat.md/marketing-channels.md`; the new test's @lat link was removed |
+| `bunx tsc --noEmit` | timed out at 180 s (environment-limited) |
+
+Original long probe limitation: `probe-futures-curve.seed1.ts` now halts at
+`endPhase` with a partial system set (`tick systems must supply an expected
+system set`) and then a supply-shock invariant during the fast 180-day advance,
+both unrelated to futures pricing. The short probe drives the same public
+dispatcher stages without that clock advance.
+
+## Original verification (2026-12-28)
+
 Re-verified on 2026-12-28 against the current `src/` and `lat.md/` tree, plus
 fixed-seed dispatcher probes.
 

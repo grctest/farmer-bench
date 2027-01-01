@@ -68,3 +68,7 @@ stand, and failed replant attempts are non-destructive.
 ## Stage verdict
 
 **Functional in source**, with **F28-A** open and **V28-02** re-confirmed fixed.
+
+## Implementation note (2026-12-31)
+
+F28-A is fixed; `get_replant_advice` no longer lets a caller crop override the persisted stand crop, and caller planting-day overrides are echoed in `ignoredArgs`. See `findings-and-fixes.md#implementation-status-2026-12-31`.

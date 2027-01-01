@@ -252,3 +252,29 @@ round-trip with `weanedHead=6` fails with a `TypeError`.
 - **C-02 (`calvingDue` dueDay/dueYearIndex with forecastOnly)** — confirmed
   present in `observe-views.ts` and `foundation.ts`; not re-reported.
 - **C-04 (scratch files)** — outside this audit's source lens; not assessed.
+
+## Implementation status (2026-12-30)
+
+All findings **F-01..F-10** are **Implemented and verified**. Regression coverage
+lives in `tests/unit/agent-readiness-v6-conception-weaning.test.ts` (21 passing
+tests) in addition to the re-run of
+`tests/unit/entity-readiness/animals-beef-cow-calf.test.ts`,
+`tests/unit/agent-readiness-v6-breeding-genetics.test.ts` and
+`tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts`.
+
+| Id | Sev | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` (`youngStockAgeFor`, `youngStockWeightKg`); `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`weanFollowup`); `src/farmbench/tools/registry/animal-care.ts` (`processLivestock`); `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`manageLivestockDepth`); `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`breedLivestock`, `pregnancyCheckLivestock`) | `F-01 young-stock age reads the persisted birth stamp` — 179d refused, 180d accepted, forged `daysSinceBirth`/`weightKg` ignored, `growth_curve` age 45 after calving | Weaning, `growth_curve` and rebreeding now measure the calf's persisted birth/farrowing stamp (with growth-curve weight for stamped calves) instead of the mature dam's `daysSinceBirth`/`avgWeightKg`; legacy stamp-less herds keep the old fallback |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts` (`MANAGE_LIVESTOCK_ACTIONS`); `src/farmbench/tools/livestock/livestock.ts` (`livestockToolEntries` description); `src/farmbench/tools/input-schema-fallbacks.ts` (`V6_MANAGE_LIVESTOCK_ACTION_KEYS`) | `F-02 weaning and lambing actions are advertised` — enum contains `wean`/`wean_calves`/`lambing_prep`, description names weaning and `beef-calf`, schema validates `action=wean`, unknown action still rejected | `wean`, `wean_calves` and `lambing_prep` are now advertised on `manage_livestock` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`CROSSFIX_HANDLER_ARG_KEYS.manage_livestock`, `V6_MANAGE_LIVESTOCK_ACTION_KEYS`) | `F-03 provider schema admits breeding/shelter/lambing levers` — exported schema exposes `heatDetection`, `nitrogen_tank_level_pct`, `technicianId`, `sireBirthWeightKg`, `gestationDays`, `pensReady`, `iodineStocked`, `shelter_kind`; validation accepts the call and rejects `sireGenomeMagic` | Provider schema now admits technician/sire/gestation/shelter/lambing arguments (with one spelling per alias pair) |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/advanced-reproduction.ts` (`advancedReproductionToolEntries`) | `F-04 timed-AI description agrees with protocol daysToAi` — description names `7/10/14-day`, never `next Night`; `SYNC_PROTOCOLS` confirms 10/14/7 | Description now matches the published AI dates (code behaviour unchanged) |
+| F-05 | Medium | Implemented and verified | `lat.md/livestock-systems.md` (`Weaning and young-stock sale`) | `F-05 bovine conception-to-weaning horizon` — pre-bred `daysBred=270` cows calve at day 13 and can wean at day 193 ≤ 365; day-1 fresh breeding still needs > 365 | Documented the 463-day bovine chain and the pre-bred-purchase/sheep/swine workaround; no gestation/wean thresholds shortened |
+| F-06 | Medium | Implemented and verified | `src/farmbench/tools/registry.ts` (`LIVESTOCK_ONLY_TOOLS`) | `F-06 give_colostrum is herd-gated` — hidden with `livestock: []`, visible after `buy_livestock`, direct dispatch non-destructive | `give_colostrum` is now herd-gated like the other nine livestock-only tools |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`marketsToolEntries` `send_to_processing` handler) | `F-07 send_to_processing honours the head alias` — `{head:1}` passes validation and reaches the gate; `head:1.5` returns `VALIDATION_ERROR` without mutation | `send_to_processing` now reads `head` as a `headCount` fallback |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`enterpriseAlerts`) | `F-08 assist-window alert fires at seven days` — alert at 6 days, absent at 8 and 20 days, enabling tool `manage_livestock` | New high-severity `calving:<herd>:assist` alert when the 7-day `assist_birth` window opens |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`breedLivestock` replaces prior forecast row); `src/farmbench/engine/livestock.ts` (`createLivestockSystem` retires resolved rows); `src/farmbench/engine/observe-views.ts` (`calvingDue` picks latest due row) | `F-09 stale forecast-only calving rows are retired` — Night calving removes the forecast row; rebreeding leaves one row; `calvingDue` reports the latest | Rebreeding replaces the herd's `forecastOnly` parturition row instead of accumulating; a resolved pregnancy retires it |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-livestock.ts` (`assertHerdDepth`) | `F-10 weanedHead is invariant bounded` — `weanedHead=head` passes, `weanedHead>head` throws `TypeError` | Invariants now reject `weanedHead` above live head or non-integer/negative values |
+
+Re-audit guards remain unchanged: `mortalityCheck` is still absent from
+`src/` and `tests/` (C-01 resolved); `calvingDue.dueDay`/`dueYearIndex` with
+`forecastOnly` remains present (C-02 resolved).

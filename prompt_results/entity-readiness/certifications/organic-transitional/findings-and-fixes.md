@@ -26,3 +26,45 @@ Prior-audit mapping: CER-02 remains open here as OT-05; CER-03 remains open here
 - No Critical finding was identified in source: the primary enrolment → records → premium → audit → suspension → fine → observation path is wired, and no caller can mint cash or forge a premium.
 - Prior finding IDs preserved where the prompt named them: CER-02 → OT-05, CER-03 → OT-09. CER-01/CER-04/CER-05/CER-06 are re-derived as resolved and not re-reported.
 - A fixed-seed dispatcher probe was not executed; all entries above are `source-verified` only.
+
+## Implementation status (2026-12-31)
+
+Cross-checked every finding against the current tree before editing. OT-02, OT-03, OT-04, OT-06, OT-07, OT-09 and OT-11b were already resolved in source; the remaining findings were fixed in this pass. No finding is blocked.
+
+| Id | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| OT-01 | High | Implemented and verified | `src/farmbench/tools/registry/certification.ts` — new `resolveCertificationAtOutlet`, `certificationOutletResultFields`; `src/farmbench/tools/registry/community.ts` — `deliver_to_coop`, `trade_with_neighbour`; `src/farmbench/tools/registry/advanced-systems.ts` — `settle_negotiated_sale` (also added the missing `context` invoke parameter and `settledPriceCents`) | `tests/unit/entity-readiness/organic-transitional-implementation.test.ts` OT-01 positive (9% premium at all three outlets) and negative (withheld + reason naming the application) |
+| OT-02 | High | Already resolved in source; verified | `src/farmbench/engine/certifications.ts#reinstateCertification` preserves `application.records` (current tree) | `organic-transitional-implementation.test.ts` OT-02; existing reinstatement tests |
+| OT-03 | Low | Already resolved in source; verified | `certificationExpectedRecords` now uses `certificationLastRequiredRecordYear` and the published grace window | `tests/unit/entity-readiness/certifications-organic.test.ts` CER-07 |
+| OT-04 | Medium | Already resolved in source; verified | Value-based cap `CERTIFICATION_PREMIUM_ELIGIBLE_VALUE_CENTS_PER_ACRE` + `cert_premium_value_cents` ledger; `settle_elevator` and `sell_product` now also pass `saleValueCents` | `certifications-organic.test.ts` CER-02/CER-09; `local-csa-certification.test.ts` CER-02 |
+| OT-05 | Medium | Implemented and verified | `markets.ts` (`sell_forage`, `sell_product`), `markets-tool-sell-spot.ts`, `logistics.ts`, `registry-livestock-sales.ts`, `markets-specialty.ts` publish `enrolledAcres`, `certificationSaleUnits`, `certificationProrationBasis`, `certificationAnnualValueCapCents`, `certificationEligibleSaleValueCents` and `premiumWithheldReason`; `certification.ts` shared `certificationOutletResultFields`; `get_certifications`/observation already publish `acres` and the cap fields | `organic-transitional-implementation.test.ts` OT-05 (`sell_spot` and `sell_forage` carry cap basis and withheld reason) |
+| OT-06 | Medium | Already resolved in source; verified | `src/farmbench/tools/registry/labor.ts` `records_filing` requires corroborated dated evidence | Existing tests in `tests/unit/engine/labour-verification-apiary.test.ts` (evidence-free filing leaves `recordCount` 0; corroborated filing adds one) |
+| OT-07 | Low | Already resolved in source; verified | `src/farmbench/engine/observe-alerts.ts` `namedDeadlines` uses `suspendedUntilYearIndex`/`suspendedUntilDay` and drops lapsed suspensions | `tests/unit/entity-readiness/certifications-grass-fed.test.ts` CER-19 |
+| OT-08 | Low | Implemented and verified | `src/farmbench/engine/certifications.ts` — `ORGANIC_TRANSITIONAL_CROP_IDS` (15 crops) on the fallback definition; `src/farmbench/engine/observe-views.ts#certificationRows` now wraps `certificationsWithTransitional` | `organic-transitional-implementation.test.ts` OT-08 (tools and observation agree on 15 crops with no `*` on a stripped bundle) |
+| OT-09 | Low | Already resolved in source; comment updated | `certificationPremiumPct` doc comment now names the records gate; module header updated to state that an audit draw can suspend and fine | `src/farmbench/engine/certifications.ts` source |
+| OT-10 | Low | Implemented and verified | `src/farmbench/tools/registry/certification.ts` — removed unused `answers` and `notes` properties from `apply_certification.inputSchema` (schema keeps `additionalProperties:false`) | `organic-transitional-implementation.test.ts` OT-10 |
+| OT-11 | Low | Implemented and verified | `src/farmbench/engine/labour-management.ts#applyCertificationInspection` no longer puts missed-draw incomplete claims into `passedApplicationIds`; on a fired draw it now calls `recordViolation`, `settleCertificationFraudFines` (exported from `certifications.ts`) and `withCertificationSuspendedNotices` | `organic-transitional-implementation.test.ts` OT-11 (caught incomplete claim: passed `[]`, `certification_fraud` violation, 50,000¢ cash fine; complete claim passes clean) |
+| OT-11b | Low | Already resolved in source; verified | `src/farmbench/tools/registry/compliance.ts#certificationRequirementRows` uses `certificationStatus` for the row status and enabling tool | `organic-transitional-implementation.test.ts` OT-11b (lapsed suspension reads certified + `log_certification_record`) |
+
+### Incidental defects fixed in scope
+
+- `src/farmbench/tools/registry/markets.ts` `sell_forage` referenced an undefined `liquidationMode` (ReferenceError on every reached sale); now reads `input['liquidation'] === true` like `sell_product`.
+- `src/farmbench/tools/registry/advanced-systems.ts#settle_negotiated_sale` invoke did not declare `context`; the resolver wiring needs it. Added the parameter and returned `settledPriceCents`.
+
+### Golden / reference artifacts
+
+No golden hash or reference-year artifact was regenerated. None of the touched paths change the default (uncertified) sale prices: the premium multiplier is 1 when no claim covers the crop, and the `sell_forage` `liquidationMode` fix only replaces a crash path. If any downstream golden fixture happens to cover a certified co-op/neighbour/negotiated sale or the packet-audit fine, it would need comparison against the new behaviour.
+
+### Tests and checks run
+
+- `bun test tests/unit/entity-readiness/organic-transitional-implementation.test.ts` — 9 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/certifications-organic.test.ts tests/unit/admin-fixes-certification.test.ts` — 24 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/contractors-certification-auditor.test.ts tests/unit/sales-readiness-certification-premium.test.ts` — 36 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/local-csa-certification.test.ts tests/unit/w3-observation.test.ts` — 17 pass / 1 pre-existing failure unrelated to certification (`notice enabling tools`).
+- `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts tests/unit/engine/labour-verification-apiary.test.ts` — 48 pass / 8 pre-existing failures unrelated to certification (task-hours, reserve, night-emergency and verify-flow tests).
+- `bun test tests/unit/engine/enh-slice-09b.test.ts tests/unit/sales-tails-coop.test.ts` — 14 pass / 1 pre-existing failure (`direct standing comes from real delivery outcomes`).
+- `bun test tests/unit/final-finance-certification-programs.test.ts tests/unit/workerfixes-community.test.ts` — 8 pass / 3 pre-existing failures (donation authority / over-cap).
+- `bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts tests/unit/engine/markets-certification-contracts.test.ts` — 29 pass / 2 pre-existing failures (spray over-rate, competitor arena).
+- `bun test tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` — 21 pass / 0 fail.
+- `bunx biome check --write <12 touched files>` — 0 errors (21 pre-existing warnings, 1 info).
+- `bun run types` — terminated after 120s wall-clock limit (environment-limited; no result).

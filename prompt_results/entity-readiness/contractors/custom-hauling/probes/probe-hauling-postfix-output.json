@@ -1,0 +1,106 @@
+{
+  "seed": "contractors-custom-hauling-probe-2026-12-28",
+  "ruleset": "standard",
+  "postfix": true,
+  "discovery": {
+    "marketFirstWeek": {
+      "service": "hauling",
+      "weekIndex": 0,
+      "poolCrewDays": 56,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "baseRateCents": 700,
+      "quotedRateCents": 700,
+      "index": 0.326,
+      "label": "Custom hauling",
+      "seededBookedCrewDays": 0,
+      "availableCrewDays": 25,
+      "quotedRateCentsPerAcre": 700
+    },
+    "sharedHauling": {
+      "service": "hauling",
+      "weekIndex": 0,
+      "poolCrewDays": 56,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "baseRateCents": 700,
+      "quotedRateCents": 700,
+      "index": 0,
+      "availableCrewDays": 25
+    },
+    "agree": true,
+    "contractorSource": "npc_arena"
+  },
+  "horizon": {
+    "ninthWeek": {
+      "code": "OK",
+      "data": {
+        "booked": true,
+        "bookingId": "CONTRACTOR-hauling-0-F-001-57-1",
+        "service": "hauling",
+        "fieldId": "F-001",
+        "acres": 40,
+        "startDay": 57,
+        "endDay": 63,
+        "dueYearIndex": 0,
+        "crewDays": 4,
+        "recordedOnly": true,
+        "nextEnablingTool": "haul_load",
+        "quotedRatePerAcre": 700,
+        "ratePerAcre": 700,
+        "lockedCostCents": 28000,
+        "weekIndex": 8,
+        "remainingCapacityPct": 42.81,
+        "availableCrewDaysAfter": 29,
+        "cancellationPct": 0.25,
+        "cancellationPenaltyCents": 7000
+      }
+    },
+    "endDayOverhang": {
+      "code": "CONTRACTOR_UNAVAILABLE",
+      "data": {
+        "service": "hauling",
+        "weekIndex": 17,
+        "requestedWeek": 1,
+        "endWeek": 17,
+        "horizonEndWeek": 9,
+        "reason": "booking window end exceeds the nine-week booking horizon",
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      }
+    }
+  },
+  "bookingAndImmediate": {
+    "bookingCode": "OK",
+    "alertId": "contractor:hauling:CONTRACTOR-hauling-0-F-001-5-1",
+    "alertEnablingTool": "haul_load",
+    "alertMessage": "CONTRACTOR-hauling-0-F-001-5-1: hauling hire on F-001 (40 acres, week 0) records 28000c locked only — no grain moved; call schedule_delivery or haul_load to actually deliver, get_contractor_market to rebook, or cancel_contractor_booking to forfeit 7000c (25%) due day 5",
+    "immediateCode": "OK",
+    "immediateData": {
+      "service": "hauling",
+      "fieldId": "F-001",
+      "acres": 40,
+      "costCents": 28400,
+      "ratePerAcre": 710,
+      "weekIndex": 0,
+      "reputationDelta": 2,
+      "contractorReputationScore": 52,
+      "recordedOnly": true,
+      "nextEnablingTool": "haul_load",
+      "effect": "recorded",
+      "fuelCents": 0,
+      "wearHours": 0,
+      "machineId": null,
+      "booking": {
+        "crewDays": 4,
+        "quotedRateCents": 710
+      }
+    }
+  },
+  "yearRollover": {
+    "firstWeek": 51,
+    "scannedWeek1": 52,
+    "explicitNextYearWeek0": 52,
+    "agree": true
+  }
+}

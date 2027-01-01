@@ -109,3 +109,35 @@ Additional live owners examined (not named in the prompt but on the path):
 - Runtime probe: not performed (no operator authorization; no fixed-seed dispatcher run).
 - Seed / ruleset / horizon: N/A for runtime; ruleset `standard`, horizon 365 days.
 
+## Implementation verification (2026-12-30)
+
+Commands were run from the repo root against the implemented tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-beneficial-insects.test.ts` | PASS — 17 tests, 0 fail (covers BI-01, BI-02, BI-03, BI-04, BI-05, BI-06, BI-07, BI-08, BI-09). |
+| `bun test tests/beneficial-release.test.ts tests/unit/biofixes-beneficials.test.ts tests/unit/engine/beneficial-window.test.ts tests/unit/engine/greenhouse-climate.test.ts tests/unit/engine/greenhouse-ipm-wiring.test.ts tests/unit/crossfixes-invariants.test.ts tests/unit/engine/crop-protection-harvest-settlement.test.ts` | PASS — all green. |
+| `bun test tests/apiary-economics.test.ts` | PASS — 8 tests (every beneficial profile has a catalog row; lot-backed release still consumes). |
+| `bun test tests/unit/catalog/products.test.ts` | FAIL — `catalog.products` length 74 vs hard-coded 68; unrelated product-catalog drift from concurrent work (not caused by this report's findings). |
+| `bun test tests/unit/runner/protection-harvest-dispatcher.test.ts -t "entry inside REI blocks"` | FAIL (pre-existing) — `start_work_order` returns `VALIDATION_ERROR` on the test's incomplete `rei` seam before activation; the REI decision code itself is covered green by the new BI-08 test. |
+| `bunx biome check <changed src/tests files>` | PASS — 0 errors (8 pre-existing `noShadow` warnings). |
+| `node_modules/.bin/tsc --noEmit --pretty false` | PASS — no diagnostics emitted. |
+
+Targeted implementation probes (also the regression suite):
+
+- BI-03: soybean field, `lady_beetle` release (non-settled `waterhemp` guild) yields the same `qualityHistory.pestQuality` as no release; `predatory_mite` on a `grain_fill` soybean field (settled TSSM guild) lowers it.
+- BI-01: lot quantity 2 / value 3,600 → quantity 1 / value 1,800; last unit → 0 / 0; missing/mismatched/empty lots → `INSUFFICIENT_INVENTORY` with no mutation; zero-quantity lot with value throws in `assertHistoryAndGradedLots`.
+- BI-02: protected `cut_flowers` field enables greenhouse and releases `predatory_mite` with a real cash charge; `winter_wheat` returns `INCOMPATIBLE_BENEFICIAL` before charging.
+- BI-04: 40-acre field with a 1-acre greenhouse is charged 1,800¢ for `lady_beetle` (one covered acre).
+- BI-05: day-100 release active day 128, inactive day 129; year-0 day-365 release inactive on year-1 day-1.
+- BI-06: year-0 `BEN-001`; year-1 release after pruning `BEN-002`; `beneficialReleaseSequence = 2`.
+- BI-07: `fieldPestQuality` with `beneficialFactor = 1` returns exactly `0.9`.
+- BI-08: `activate_work_order` inside REI returns `SAFETY_BLOCK`; supervisor override returns `OK` and records an illness notice + acknowledgement.
+- BI-09: strict availability reports `beneficials` unavailable on the opening state and available for a planted soybean field with cash.
+
+Note on `bun run types`: the wrapper took unusually long under machine load, so the type check was run directly as `node_modules/.bin/tsc --noEmit --pretty false`, which exited with no diagnostics.
+
+Post-implementation anchor changes: `reiEntryOutcome` is no longer a zero-production-caller anchor — `src/farmbench/tools/registry-work-order-activation.ts` routes REI activation through it (BI-08). `pestProfileIdsForPressure` remains a published helper used by its unit tests but is no longer a live settlement caller (BI-03). The BI-04 disease-share clause was already present in `createAgronomySystem` at re-audit time; only the release-price clause needed code.
+
+Seed / ruleset / horizon for the regression tests: fixed seed `v6-beneficial-insects` (plus per-test seed strings), ruleset `standard`, opening state `buildStartingState` modified with a planted `soybean`/`cut_flowers` stand.
+

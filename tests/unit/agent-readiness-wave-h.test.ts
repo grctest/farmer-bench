@@ -97,11 +97,27 @@ describe('opportunity rotation and named levers', () => {
       'enroll_insurance',
       'enroll_non_crop_policy',
       'sign_marketing_contract',
-      'record_ancillary_income',
-      'build_fish_pond',
+      'quote_custom_job',
     ]) {
       expect(tools).toContain(name);
     }
+    // The pond lever is withheld while the seed field is leased; once an owned
+    // free field and the full-field capital exist it is advertised.
+    expect(tools).not.toContain('build_fish_pond');
+    const owned = {
+      ...state,
+      land: {
+        ...state.land,
+        parcels: state.land.parcels.map((parcel) => ({
+          ...parcel,
+          tenure: 'owned' as const,
+        })),
+      },
+      finance: { ...state.finance, cashCents: 100_000_000 },
+    } as FarmState;
+    expect(
+      visibleProfitOpportunities(owned).map((item) => item.tool),
+    ).toContain('build_fish_pond');
   });
 
   test('a harvested barley lot exposes the specialty lever', () => {
@@ -187,6 +203,25 @@ describe('resume tools', () => {
     });
     expect(proposed.code).toBe('OK');
     const id = (proposed.data as { id?: string }).id ?? 'WO-001';
+    // Resume gates attach only to a paused order: a queued/proposed order
+    // cannot carry stale gates into dispatch.
+    const rejected = await invokeTool(session, 'set_resume_conditions', {
+      workOrderId: id,
+      conditions: { min_soil_temp: 5 },
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect((rejected.data as { reason?: string }).reason).toBe(
+      'order is not paused',
+    );
+    const pausedState = {
+      ...session.run.state,
+      workOrders: session.run.state.workOrders.map((order) =>
+        order.id === id
+          ? { ...order, status: 'paused_weather' as const }
+          : order,
+      ),
+    };
+    session.run = { ...session.run, state: pausedState };
     const set = await invokeTool(session, 'set_resume_conditions', {
       workOrderId: id,
       conditions: { min_soil_temp: 5 },
@@ -226,7 +261,7 @@ describe('reflection read access', () => {
 });
 
 describe('dry-run boundary', () => {
-  test('unsupported dry_run is rejected and night previews are gated', async () => {
+  test('unsupported dry_run is rejected and night previews stay callable', async () => {
     const run = await createRun({ seed: 'wave-h-dryrun' });
     const session = createSession(run);
     const unsupported = await invokeTool(session, 'get_observation', {
@@ -235,14 +270,24 @@ describe('dry-run boundary', () => {
     expect(unsupported.code).toBe('VALIDATION_ERROR');
     (session.run as { state: FarmState }).state = {
       ...session.run.state,
-      clock: { ...session.run.state.clock, phase: 'night' as const },
+      clock: { ...session.run.state.clock, phase: 'night' as const, ticks: 3 },
     };
-    const night = await invokeTool(session, 'buy_machine', {
-      equipmentId: 'utility_tractor_75',
-      machineId: 'M-NIGHT',
+    const before = session.run.state;
+    const night = await invokeTool(session, 'record_spill', {
+      material: 'diesel',
+      quantity: 5,
+      unit: 'L',
       dry_run: true,
     });
-    expect(night.code).toBe('PHASE_NOT_ALLOWED');
+    expect(night.code).toBe('OK');
+    expect(night.data).toMatchObject({ dryRun: true });
+    expect(session.run.state).toBe(before);
+    const mutation = await invokeTool(session, 'record_spill', {
+      material: 'diesel',
+      quantity: 5,
+      unit: 'L',
+    });
+    expect(mutation.code).toBe('PHASE_NOT_ALLOWED');
   });
 });
 

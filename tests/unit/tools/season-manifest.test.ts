@@ -40,6 +40,30 @@ describe('season manifest tool', () => {
       });
       const missing = tool.invoke(state, { seasonId: 'no-such-season' });
       expect(missing.code).toBe('NOT_FOUND');
+
+      // A hand-edited attempt with a stale content hash must fail closed.
+      writeFileSync(
+        join(seasonDir, 'manifest.json'),
+        JSON.stringify({
+          schemaVersion: 1,
+          seasonId: 'test-season',
+          generatedAt: '2026-01-01T00:00:00.000Z',
+          attempts: [
+            {
+              runId: 'test-season:model:seed:1',
+              seasonId: 'test-season',
+              provider: 'scripted',
+              modelKey: 'model',
+              seed: 'seed',
+              outcome: 'completed',
+              navCents: 123,
+              contentHash: 'deadbeef',
+            },
+          ],
+        }),
+      );
+      const tampered = tool.invoke(state, { seasonId: 'test-season' });
+      expect(tampered.code).toBe('VALIDATION_ERROR');
     } finally {
       if (previous === undefined) delete process.env['FARMBENCH_DATA_DIR'];
       else process.env['FARMBENCH_DATA_DIR'] = previous;

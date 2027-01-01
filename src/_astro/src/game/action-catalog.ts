@@ -2638,7 +2638,7 @@ const DEFINITIONS: readonly GameActionDefinition[] = [
     toolName: 'post_custom_offer',
   },
   {
-    id: 'chain-audit',
+    id: 'chain-audit-report',
     verb: 'market',
     label: 'Run a chain audit',
     description:

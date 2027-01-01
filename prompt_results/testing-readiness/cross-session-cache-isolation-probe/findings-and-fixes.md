@@ -29,3 +29,33 @@ Method: fixed-seed runtime probes plus source inspection. Evidence classes are p
 - Caching had no score effect in any probe: state hashes and NAV inputs were unchanged for identical seeds and distinct for different seeds.
 - Out-of-scope items (farmer home life, succession) were not exercised.
 
+## Implementation status
+
+All seven findings are resolved against the current tree; each is verified by a
+targeted regression test or the existing wired CLI path.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/grid.ts#liveGridSummary` now calls `lastGridTickStats(world)` | `tests/unit/cross-session-cache-isolation.test.ts` → `get_grid_status reports the queried session own world tick stats` (asserts B reports its own `morning` while A's last world stat is `afternoon`) |
+| F-02 | Medium (latent) | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts`: `applyZoneDECommit`, `applyPenManureZoneSpread`, `writeZonePlots`, `queueZoneRasterDeltas` thread an optional `GridWorld \| string` scope into `queueZoneCommitDelta`; `src/farmbench/engine/spatial/grid-tick.ts#drainZoneCommitDeltas` only reads the unscoped fallback map when no world is supplied; `src/farmbench/engine/scheduler/index.ts#runScheduler` / `createSchedulerSystem` pass the world (or seed) scope | `tests/unit/engine/zone-commit-grid-delta.test.ts` → `a scoped zone delta never drains into another session world` (A's delta leaves B identical to a control world; A applies it once) and `an unscoped pending delta is ignored by a world-scoped tick` |
+| F-03 | Low | Implemented and verified | `src/farmbench/runner/session-commit.ts#sessionSpatialTelemetry` filters `liveRollupCacheStats()` to `session.gridWorld.rollupCache.scope` | `tests/unit/cross-session-cache-isolation.test.ts` → `session telemetry lists only its own rollup cache scope` |
+| F-04 | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts`: `SURFACE_CACHE` stores sorted `readonly string[]`; `handlerArgSurfaceFor` returns a fresh `Set` per call | `tests/unit/cross-session-cache-isolation.test.ts` → `handlerArgSurfaceFor returns a fresh set that callers cannot corrupt` |
+| F-05 | Low | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` clears `rollupCache.staleEntries` alongside `entries` | `tests/unit/cross-session-cache-isolation.test.ts` → `rolling back a session clears stale rollup generations` |
+| F-06 | Low | Implemented and verified | Already wired: `src/farmbench/cli/commands/compare-archives.ts#runCompareArchivesCommand` calls `compareRunArchives`; no source change needed. | `tests/unit/cross-session-cache-isolation.test.ts` → `independently seeded archives compare with sorted differences and identical false`; existing `tests/unit/validity/scoring-validity.test.ts` comparator test and `tests/unit/cli.test.ts` `compare-archives` CLI test |
+| F-07 | Info | Implemented and verified | `src/farmbench/engine/spatial/parallel/rollup-cache.ts#notifyZoneCommits` accepts an optional target `RollupCache`; `src/farmbench/engine/scheduler/index.ts` passes `world?.rollupCache` and `src/farmbench/engine/systems.ts#createStandardSystems` forwards `gridWorld` to the scheduler | `tests/unit/cross-session-cache-isolation.test.ts` → `notifyZoneCommits with a target cache does not bump other live caches`; existing `tests/unit/parallel-rollup-cache.test.ts` broadcast hook test still passes |
+
+### Intentional behavior changes
+
+- `get_grid_status` now reports the queried session's grid tick telemetry rather than whichever session ticked last.
+- Zone-commit raster deltas are scoped to the owning world/seed; a world-scoped tick no longer drains the unscoped legacy map.
+- Per-session spatial telemetry no longer enumerates other live cache scopes.
+- `handlerArgSurfaceFor` allocates a fresh `Set` per call (callers can no longer mutate the shared cache).
+- Session rollback drops stale roll-up generations.
+- A targeted `notifyZoneCommits(count, cache)` bumps only that cache; the no-target broadcast stays for direct unscoped engine calls.
+
+### Lat documentation
+
+No `lat.md` claim became false: the broadcast fallback for unscoped direct
+engine calls is retained, so the existing `notifyZoneCommits` description
+remains accurate. No `lat.md` edit or `lat check` was required.
+

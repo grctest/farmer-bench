@@ -20,11 +20,19 @@ function setClock(
   yearIndex: number,
   day: number,
 ) {
+  const phaseIndex = ['morning', 'afternoon', 'evening', 'night'].indexOf(
+    session.run.state.clock.phase,
+  );
   session.run = {
     ...session.run,
     state: {
       ...session.run.state,
-      clock: { ...session.run.state.clock, yearIndex, day },
+      clock: {
+        ...session.run.state.clock,
+        yearIndex,
+        day,
+        ticks: (yearIndex * 365 + (day - 1)) * 4 + Math.max(0, phaseIndex),
+      },
     },
   };
 }
@@ -310,9 +318,9 @@ describe('information economy', () => {
     });
     expect(first.code).toBe('OK');
     expect(session.run.state.marketingPlan?.targets.length).toBe(1);
-    const second = await invokeTool(session, 'set_marketing_plan', {
-      status: 'active',
-      targets: [
+    const second = await invokeTool(session, 'record_marketing_plan', {
+      strategy: 'forward',
+      crops: [
         {
           cropId: 'corn',
           targetPriceCentsPerUnit: 520,
@@ -363,7 +371,7 @@ describe('information economy', () => {
     const submitted = await invokeTool(session, 'submit_forecast', {
       variable: 'price',
       subjectId: 'corn',
-      targetDay: session.run.state.clock.day,
+      targetDay: session.run.state.clock.day + 1,
       value: 500,
     });
     expect(submitted.code).toBe('OK');
@@ -398,6 +406,35 @@ describe('information economy', () => {
     const session = await sessionFor('stream-b-scout-treatment');
     const fieldId = session.run.state.fields[0]?.id;
     if (fieldId === undefined) throw new Error('starting field missing');
+    // The default seed-1 field is zoned: its crop stand lives on the zones,
+    // not on `field.cropStand`. The paid visit must resolve the zone stand.
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: session.run.state.fields.map((field) =>
+          field.id === fieldId
+            ? {
+                ...field,
+                zones: (field.zones ?? []).map((zone, index) =>
+                  index === 0
+                    ? {
+                        ...zone,
+                        cropStand: {
+                          cropId: 'corn',
+                          plantingYear: 0,
+                          plantingDay: 1,
+                          stage: 'vegetative',
+                          gddAccrued: 200,
+                        },
+                      }
+                    : zone,
+                ),
+              }
+            : field,
+        ),
+      },
+    };
     const result = await invokeTool(session, 'scout_field_visit', {
       fieldId,
       focus: 'pest',

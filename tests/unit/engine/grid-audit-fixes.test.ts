@@ -20,6 +20,7 @@ import {
 } from '../../../src/farmbench/engine/soil.ts';
 import {
   applyGridTickToState,
+  clearPendingZoneCommitDeltas,
   createGridWorld,
   decodeFieldDelta,
   encodeFieldDelta,
@@ -457,6 +458,30 @@ describe('GRID-05 world-scoped zone deltas', () => {
     if (entryA === undefined) throw new Error('world A never allocated');
     expect(meanOf(entryA.field.layers.nitrogenKgHa)).toBeGreaterThan(
       untouched + 100,
+    );
+  });
+
+  test('clearing pending deltas keeps that world untouched', () => {
+    const fieldId = 'F-CLEAR';
+    const state = realismState(fieldId, { widthM: 128, lengthM: 64 });
+    const controlWorld = createGridWorld();
+    const clearedWorld = createGridWorld();
+    queueZoneCommitDelta(
+      { fieldId, zoneId: 'Z-01', nitrogenKgHa: 500 },
+      clearedWorld,
+    );
+    clearPendingZoneCommitDeltas(clearedWorld);
+    const clock = clockAt(dryDay(state, fieldId), 'morning');
+    applyGridTickToState(state, SEED, clock, { world: controlWorld });
+    applyGridTickToState(state, SEED, clock, { world: clearedWorld });
+    const control = gridEntryFor(SEED, fieldId, controlWorld);
+    const cleared = gridEntryFor(SEED, fieldId, clearedWorld);
+    if (control === undefined || cleared === undefined) {
+      throw new Error('grid never allocated');
+    }
+    expect(meanOf(cleared.field.layers.nitrogenKgHa)).toBeCloseTo(
+      meanOf(control.field.layers.nitrogenKgHa),
+      6,
     );
   });
 

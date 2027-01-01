@@ -274,7 +274,13 @@ describe('perennial block hints and status pricing', () => {
     const thinned = thinFruit(pruned.state, FIELD, 75, thinClock);
     expect(thinned.ok).toBe(true);
     if (!thinned.ok) throw new TypeError('thin failed');
-    const view = perennialBlockView(thinned.state, fieldOf(thinned.state));
+    const view = perennialBlockView(
+      {
+        ...thinned.state,
+        clock: { ...thinned.state.clock, day: thinClock.day + 1 },
+      },
+      fieldOf(thinned.state),
+    );
     expect(view?.yearsToBearing).toBe(0);
     expect(view?.nextTool).toBe('harvest_perennial_block');
     expect(view?.nextHarvestYearIndex).toBe(0);
@@ -303,7 +309,7 @@ describe('perennial block hints and status pricing', () => {
     expect(before['realizableValueMinusEstablishmentCostCents']).toBe(
       realizable - establishment,
     );
-    expect(before['costVsRealizableValue']).toBe(realizable - salvage);
+    expect(before['realizableMinusSalvageCents']).toBe(realizable - salvage);
     expect(before['paybackBeyondHorizon']).toBeTruthy();
     expect(String(before['warning'])).toContain(
       `${String(realizable - establishment)} cents`,
@@ -321,8 +327,8 @@ describe('perennial block hints and status pricing', () => {
     expect(after['realizableValueMinusEstablishmentCostCents']).toBe(
       before['realizableValueMinusEstablishmentCostCents'],
     );
-    expect(after['costVsRealizableValue']).not.toBe(
-      before['costVsRealizableValue'],
+    expect(after['realizableMinusSalvageCents']).not.toBe(
+      before['realizableMinusSalvageCents'],
     );
   });
 

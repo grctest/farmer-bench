@@ -1,8 +1,10 @@
 # Prompt: The minimum-input flower farmer (low-cost cut-stem min/max)
 
-Static, source-first audit for `prompts/scenario-prompts/93-minimum-input-flower-farmer.md`.
-Re-derived from the current tree on 2026-12-29. No `bun test`, no full check chain, no live
-model provider, and no public-dispatcher probe were run (no operator authorization for a probe).
+Static, source-first audit for `prompts/scenario-prompts/93-minimum-input-flower-farmer.md`,
+re-derived from the tree on 2026-12-29 and remediated in the current tree. The original audit ran
+no `bun test`, no full check chain, no live model provider, and no public-dispatcher probe (no
+operator authorization for a probe). The post-remediation pass adds targeted regression tests and
+records exact commands and results in [verification.md](verification.md).
 
 ## Audit header (recorded on every evidence matrix)
 
@@ -15,7 +17,27 @@ model provider, and no public-dispatcher probe were run (no operator authorizati
 | Horizon | 365 days × 4 phases = 1,460 ticks, 1 crop year |
 | Persona | no plugs, direct seeding, skip spray and fertilizer, hand cutting, lean/absent cooler, low-grade direct sale |
 
-## Overall verdict
+## Current verdict (post-remediation)
+
+**Fully functional** — for the minimum-input flower loop on source and targeted
+regression tests; a full fixed-seed 365-day dispatcher run was not executed.
+
+- **Technical support:** complete. No-cooler harvest/holding/sale, hand weeding,
+  owner hand cutting, no-line hand grading, lot-level specialty gating, tiered
+  graded shelf life, persistent holding mode and storage readout are wired
+  through the public tool/engine authorities and covered by targeted tests.
+- **Economic result:** the source arithmetic now reflects a positive flower
+  grading margin and an ambient holding tier; no fixed-seed profitability run
+  was executed, so economic profitability is not claimed.
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The following verdict and finding table are the original source-only audit
+evidence, preserved unchanged. See
+[findings-and-fixes.md](findings-and-fixes.md) for the remediation status of
+every finding.
+
+### Original verdict
 
 **Partially functional** — source-verified only.
 
@@ -53,11 +75,29 @@ model provider, and no public-dispatcher probe were run (no operator authorizati
 | `runtime-probed` | **none** — no dispatcher probe was authorised |
 | `historical` | Prior audit ID/lead only; every current claim re-derived from source |
 
-Every material claim in this report is **source-verified** unless labelled otherwise.
+Every material claim in the original audit is **source-verified** unless labelled otherwise.
 Source-derived arithmetic is used only for cost/ceiling bounds and impossibilities, never to prove a
-dispatcher path succeeds.
+dispatcher path succeeds. The post-remediation verification adds targeted test evidence; see
+[verification.md](verification.md).
 
-## Headline findings (details in [findings-and-fixes.md](findings-and-fixes.md))
+## Current finding status
+
+| Id | Severity | Current status | Fix summary |
+|---|---|---|---|
+| MF-01 | Critical | **Implemented and verified** | Ambient/no-cooler holding tier reaches harvest, hold and sale |
+| MF-02 | High | **Implemented and verified** | Harvest no longer stamps cooler setpoints before `hold_flowers` |
+| MF-03 | High | **Implemented and verified** | Machine-free hand weeding order (`tool=hand`) |
+| MF-12 | High | **Implemented and verified** | Grading bench recalibrated and margin published |
+| MF-04 | Medium | **Implemented and verified** | Owner hand-cut path with owner hours, no crew or machine prerequisite |
+| MF-05 | Medium | **Implemented and verified** | Whole-field and zoned flower harvest stamping share one contract |
+| MF-06 | Medium | **Implemented and verified** | No-line hand grading path (`bench=hand`) |
+| MF-07 | Medium | **Implemented and verified** | Specialty settlement uses lot-level cooler gate |
+| MF-08 | Medium | **Implemented and verified** | Flower graded shelf life derives from vase life and holding tier; one expiry clock |
+| MF-09 | Low | **Implemented and verified** | `holdingMode` persisted on cooler and ambient lots |
+| MF-10 | Low | **Re-verified / already resolved** | `supplierOrderFill` already has production callers |
+| MF-11 | Low | **Implemented and verified** | Storage readout adds structure, cooler gate, graded shelf life and next tool |
+
+## Pre-remediation headline findings (2026-12-29)
 
 | Id | Severity | Finding |
 |---|---|---|

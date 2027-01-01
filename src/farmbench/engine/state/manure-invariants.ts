@@ -336,7 +336,12 @@ export function assertManureStorageMassConservation(state: FarmState): void {
     }
   }
   const ledger = storage.massLedger;
-  if (ledger === undefined) return;
+  if (ledger === undefined) {
+    if (storage.facilities.length > 0) {
+      throw new TypeError('manure storage mass ledger is missing');
+    }
+    return;
+  }
   const expected =
     ledger.filledKg -
     ledger.appliedKg -
@@ -350,7 +355,7 @@ export function assertManureStorageMassConservation(state: FarmState): void {
   if (
     !Number.isFinite(expected) ||
     !Number.isFinite(actual) ||
-    Math.abs(actual - expected) > 1
+    Math.abs(actual - expected) > 1e-9
   ) {
     throw new TypeError('manure storage mass is not conserved');
   }

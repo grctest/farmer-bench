@@ -58,3 +58,7 @@ Goal: record a marketing plan, confirm the alias, revisions, crop/acre/share val
 | Caller-authored economics reach settlement | no | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-14 is implemented and verified: marketing plans keep the last 10 revisions (`MARKETING_PLAN_HISTORY_LIMIT`), exposed through `get_marketing_plan` as `history` newest-last. See `tests/unit/price-forecast-marketer-farmer-v6.test.ts`.
+

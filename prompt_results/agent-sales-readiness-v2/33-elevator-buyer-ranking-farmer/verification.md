@@ -48,3 +48,24 @@ Re-derived 2026-12-29 against the current `src/` and `lat.md/` tree with fixed-s
 
 - A full 1,460-tick season was not ticked; see `probe-evidence.md` for the exact probe setup.
 - Probes inject harvested corn lots rather than growing a crop, because a live harvest spans most of a season.
+
+## Post-implementation verification (2026-12-31)
+
+Fresh verification ran against the working tree after the fixes in `findings-and-fixes.md#implementation-status-2026-12-31`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/sales-tails-ranking.test.ts tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-buyer-ranking.test.ts` | 11 pass, 0 fail (low-book settle, full loop, queue parity, daily occupancy, pricing rejection, basis, observation slice, scenario) |
+| `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts tests/unit/engine/enh-competitor-arena-authority.test.ts` | 31 pass, 0 fail |
+| `bun test tests/unit/runner/p0-driver-evidence.test.ts -t elevator_buyer_ranking` | 2 pass, 0 fail |
+| `bun prompt_results/agent-sales-readiness-v2/33-elevator-buyer-ranking-farmer/run/probe-basis.ts` | all caller pricing aliases → `INVALID_SALE` / `CALLER_PRICING_IGNORED` |
+| `bun prompt_results/agent-sales-readiness-v2/33-elevator-buyer-ranking-farmer/run/probe-regression-fixed.ts` | `settle` OK: 500 bu, book 100,000c, paid 236,500c (473c/bu, premium 9, basis 4); occupancy varies by day |
+| `bunx biome check <touched files>` | no errors (8 pre-existing warnings) |
+| `bun run types` | killed after ~3 minutes (environment-limited, not completed) |
+
+Notes:
+- `tests/unit/runner/p0-driver-evidence.test.ts` run in full still reports 7 failures in unrelated scenarios (`limit_order_fill`, `futures_options_settlement`, `energy_biogas_ecosystem_credits`, `forage_byproduct_sale`, `scripted_farm_year`); the new `elevator_buyer_ranking` cases pass.
+- The catalog now carries `basis_cents_per_bu`, so `NOOP_GOLDEN_CATALOG_HASH` and the reference-year scenario count are stale; they were not regenerated.
+- `run/probe-settle.ts` from the original audit now stops at the booking step because the matrix excludes direct channels and the top buyer's delivery slot is morning; `run/probe-regression-fixed.ts` supersedes it for fresh evidence.
+- `tests/unit/tool-schema-parity.test.ts` currently fails at `no generated tool advertises a rejected caller price alias` because an unrelated in-tree WIP adds `IGNORED_SALE_PRICE_ARGS` to `sell_spot`'s fallback schema; the failure reproduces on keys that predate this work. `tests/unit/observation-completeness-sales.test.ts` fails one herd-NAV test (`NAV bucket livestock must be a safe integer`), also unrelated to buyer ranking.

@@ -102,3 +102,33 @@ Seed `1`; ruleset `standard`; opening scenario default; observability `full`; de
 - Zero-caller anchor: **1** (`weatherYearFor`, F-09).
 - Open findings: F-01 (High), F-02/F-03 (Medium), F-04–F-09 (Low).
 - Runtime behaviour: **not re-probed**; no claim of runtime success is made.
+
+## Implementation verification (2026-01-01)
+
+Static re-verification is unchanged; the commands below were run against the
+fixed tree on 2026-01-01 (narrow scope only, per the implementation task).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-corn-early-report.test.ts` | 16 pass, 0 fail (new regression file for F-01..F-08) |
+| `bun test tests/unit/engine/calibrated-agronomy.test.ts tests/unit/engine/canola-entity-audit.test.ts` | 25 pass, 1 fail — pre-existing `planting soil-temperature gates` assertion (`spring_grain` expects 3, table publishes 4); unrelated to this work and already noted by the corn report |
+| `bun test tests/unit/entity-readiness/crops-alfalfa.test.ts tests/unit/entity-readiness/crops-corn.test.ts` | 44 pass, 0 fail (guide handling-profile parity for `alfalfa` hay and `corn`) |
+| `bun test tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` | 17 pass, 0 fail (`get_replant_advice` unchanged for existing crops) |
+| `bunx biome check src/farmbench/engine/timing-curves.ts src/farmbench/engine/field-history.ts src/farmbench/catalog/economics.ts src/farmbench/tools/registry/observability.ts tests/unit/entity-readiness/crops-corn-early-report.test.ts` | 0 errors, 5 pre-existing warnings (`noShadow` in `observability.ts`, unchanged) |
+| `bun run lat check` | 316 pre-existing repo-wide errors; 0 from this change (the new `lat.md/crops.md` sentences and the new `unit-entity-readiness#crops-corn-early-report` section resolve their links) |
+| `rg -n "weatherYearFor" src tests lat.md` | no matches — the dead export is gone (F-09) |
+
+Files changed by the implementation:
+
+- `src/farmbench/engine/timing-curves.ts` (F-01 `REPLANT_TRIGGERS.corn_early`, F-04 `CALIBRATED_PLANTING_WINDOWS.corn_early.lateTiers`)
+- `src/farmbench/engine/field-history.ts` (F-02 `UNHARVESTED_HISTORY_MARKERS.corn_early`)
+- `src/farmbench/tools/registry/observability.ts` (F-03 guide handling-profile alias)
+- `src/farmbench/catalog/economics.ts` (F-06 `provenanceConfidenceFor`, `provenanceGaps` reads it)
+- `src/farmbench/catalog/data/varieties/varieties.json` (F-07 `corn_full_110rm` disease resistance 45 → 60)
+- `lat.md/crops.md`, `lat.md/tests/unit-entity-readiness.md` (F-02/F-04/F-08 documentation and the new test anchor)
+- `tests/unit/entity-readiness/crops-corn-early-report.test.ts` (new, 16 tests)
+
+No golden/reference artifact was regenerated or recomputed. No finding is left
+partially implemented: F-01..F-09 are either implemented and verified above or
+(F-05) resolved by documenting the RMA profile as the single authority rather
+than reverting a prior audit fix.

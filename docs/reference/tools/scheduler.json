@@ -1,17 +1,21 @@
 [
   {
     "name": "get_action_capacity",
-    "description": "Return current phase capacity after overhead, standing-duty, milking and enabled one-off chore reserves, with queue depth and schedulable crew.",
+    "description": "Return current phase capacity. `crewHours` and `phaseCrewHours` are raw phase crew hours after the milking share only; `availableCrewHours` is the post-reserve usable crew-hour budget. `daylightHours`, `fieldHours` and the four-phase `phases` table publish the same daylight window the scheduler enforces, so a binding outside daylight is visible before activation. `schedulableCrew` and `schedulableBindableCrew` are free operator slots after the reserve and bound operators, `schedulableMachines` is machines minus bound machines, and `truckSlotsFree` is trucks minus bound truck slots; `dispatchSlots` is the binding crew/machine slot count dispatch can bind now.",
     "domain": "scheduler",
     "action": "capacity",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_action_capacityInput",
-      "description": "Return current phase capacity after overhead, standing-duty, milking and enabled one-off chore reserves, with queue depth and schedulable crew.",
+      "description": "Return current phase capacity. `crewHours` and `phaseCrewHours` are raw phase crew hours after the milking share only; `availableCrewHours` is the post-reserve usable crew-hour budget. `daylightHours`, `fieldHours` and the four-phase `phases` table publish the same daylight window the scheduler enforces, so a binding outside daylight is visible before activation. `schedulableCrew` and `schedulableBindableCrew` are free operator slots after the reserve and bound operators, `schedulableMachines` is machines minus bound machines, and `truckSlotsFree` is trucks minus bound truck slots; `dispatchSlots` is the binding crew/machine slot count dispatch can bind now.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -19,18 +23,59 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 25
         },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -39,7 +84,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",

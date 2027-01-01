@@ -2,6 +2,7 @@
 
 import { runDayFromCalendarDate } from '../../core/calendar.ts';
 import { isFlowerCropId } from '../flower-contract.ts';
+import { OPTION_MARGIN_CURE_DAYS } from '../options.ts';
 import {
   AUTOMATION_RULE_KINDS,
   PERTURBATION_PROFILE_IDS,
@@ -50,6 +51,7 @@ const OBSERVABILITY_LEVELS: ReadonlySet<string> = new Set([
   'full',
   'noisy',
   'delayed',
+  'missing',
 ]);
 
 const PERTURBATION_PROFILES: ReadonlySet<string> = new Set(
@@ -145,6 +147,7 @@ const ECOSYSTEM_STATUSES: ReadonlySet<string> = new Set([
 const SHOCK_CATEGORIES: ReadonlySet<string> = new Set([
   'fuel',
   'fertilizer',
+  'seed',
   'parts',
   'grid',
   'bridge',
@@ -185,6 +188,14 @@ function assertAutomation(automation: AutomationState | undefined): void {
     ) {
       throw new TypeError(
         `automation rule ${rule.id} has unknown kind ${String(rule.kind)}`,
+      );
+    }
+    if (
+      rule.kind === 'irrigation_timer' &&
+      (rule.fieldId === undefined || rule.fieldId.length === 0)
+    ) {
+      throw new TypeError(
+        `automation rule ${rule.id} irrigation_timer must bind one field`,
       );
     }
     if (typeof rule.enabled !== 'boolean') {
@@ -252,7 +263,23 @@ function assertExtendedScalarSeams(state: FarmState): void {
       forceMajeure.zeroTicks < 0 ||
       !Number.isSafeInteger(forceMajeure.windowTicks) ||
       forceMajeure.windowTicks < 1 ||
-      typeof forceMajeure.filed !== 'boolean')
+      typeof forceMajeure.filed !== 'boolean' ||
+      (forceMajeure.filedYearIndex !== undefined &&
+        (!Number.isSafeInteger(forceMajeure.filedYearIndex) ||
+          forceMajeure.filedYearIndex < 0)) ||
+      (forceMajeure.filedDay !== undefined &&
+        (!Number.isSafeInteger(forceMajeure.filedDay) ||
+          forceMajeure.filedDay < 1 ||
+          forceMajeure.filedDay > 365)) ||
+      (forceMajeure.expiresYearIndex !== undefined &&
+        (!Number.isSafeInteger(forceMajeure.expiresYearIndex) ||
+          forceMajeure.expiresYearIndex < 0)) ||
+      (forceMajeure.expiresDay !== undefined &&
+        (!Number.isSafeInteger(forceMajeure.expiresDay) ||
+          forceMajeure.expiresDay < 1 ||
+          forceMajeure.expiresDay > 365)) ||
+      (forceMajeure.contractId !== undefined &&
+        typeof forceMajeure.contractId !== 'string'))
   ) {
     throw new TypeError('force majeure record is invalid');
   }
@@ -442,7 +469,8 @@ function assertRealismContracts(state: FarmState): void {
               zone.plantingDay > 365)) ||
           (zone.populationFactor !== undefined &&
             (!Number.isFinite(zone.populationFactor) ||
-              zone.populationFactor < 0.2 ||
+              zone.populationFactor <
+                (zone.transplantScaled === true ? 0 : 0.2) ||
               zone.populationFactor > 1.5)) ||
           (zone.rowSpacingM !== undefined &&
             (!Number.isFinite(zone.rowSpacingM) ||
@@ -453,7 +481,16 @@ function assertRealismContracts(state: FarmState): void {
           (zone.cropStand !== undefined &&
             zone.cropId !== undefined &&
             zone.cropStand.cropId !== zone.cropId) ||
-          !optionalDate(zone.pesticidePhiUntilYear, zone.pesticidePhiUntilDay)
+          !optionalDate(
+            zone.pesticidePhiUntilYear,
+            zone.pesticidePhiUntilDay,
+          ) ||
+          (zone.flowerCutSkip !== undefined &&
+            (!nonEmpty(zone.flowerCutSkip.code) ||
+              !Number.isSafeInteger(zone.flowerCutSkip.yearIndex) ||
+              zone.flowerCutSkip.yearIndex < 0 ||
+              !Number.isSafeInteger(zone.flowerCutSkip.cut) ||
+              zone.flowerCutSkip.cut < 1))
         ) {
           throw new TypeError(`field ${field.id} zone ${zone.id} is invalid`);
         }
@@ -480,6 +517,44 @@ function assertRealismContracts(state: FarmState): void {
           );
         }
       }
+      // Cross-zone repeat-cut parity: sibling flower zones in the same cycle
+      // must advance cuts together unless a persisted skip record explains the
+      // lag on the trailing zone.
+      const flowerGroups = new Map<string, (typeof zones)[number][]>();
+      for (const zone of zones) {
+        const cutting = zone.cropStand?.flowerCutting;
+        if (cutting === undefined) continue;
+        const key = `${zone.cropStand?.cropId ?? ''}:${cutting.cycleStartYearIndex}`;
+        const group = flowerGroups.get(key) ?? [];
+        group.push(zone);
+        flowerGroups.set(key, group);
+      }
+      for (const group of flowerGroups.values()) {
+        if (group.length < 2) continue;
+        const maxCuts = Math.max(
+          ...group.map(
+            (zone) => zone.cropStand?.flowerCutting?.cutsThisYear ?? 0,
+          ),
+        );
+        for (const zone of group) {
+          const cutting = zone.cropStand?.flowerCutting;
+          if (cutting === undefined) continue;
+          if (cutting.cutsThisYear >= maxCuts) continue;
+          const skip = zone.flowerCutSkip;
+          const explained =
+            skip !== undefined &&
+            skip.yearIndex === cutting.cycleStartYearIndex &&
+            skip.cut > cutting.cutsThisYear &&
+            skip.cut <= maxCuts;
+          if (!explained) {
+            throw new TypeError(
+              `field ${field.id} zone ${zone.id} flower cut parity mismatch: ` +
+                `${cutting.cutsThisYear} cut(s) against sibling ${maxCuts} ` +
+                'without a persisted skip record',
+            );
+          }
+        }
+      }
       if (acres > field.acres + 0.01) {
         throw new TypeError(
           `field ${field.id} realism zone acres exceed field acres`,
@@ -499,6 +574,36 @@ function assertRealismContracts(state: FarmState): void {
       ) {
         throw new TypeError(`field ${field.id} gridRef is invalid`);
       }
+    }
+    if (
+      field.gridMaxMB !== undefined &&
+      !(field.gridMaxMB > 0 && Number.isFinite(field.gridMaxMB))
+    ) {
+      throw new TypeError(`field ${field.id} gridMaxMB must be positive`);
+    }
+  }
+  const zoneIdsByField = new Map<string, ReadonlySet<string>>();
+  for (const field of state.fields) {
+    zoneIdsByField.set(
+      field.id,
+      new Set((field.zones ?? []).map((zone) => zone.id)),
+    );
+  }
+  for (const lot of state.inventory) {
+    if (lot.zoneId === undefined) continue;
+    if (lot.fieldId !== undefined) {
+      const ids = zoneIdsByField.get(lot.fieldId);
+      if (ids === undefined || !ids.has(lot.zoneId)) {
+        throw new TypeError(
+          `inventory lot ${lot.id} zoneId ${lot.zoneId} does not resolve on field ${lot.fieldId}`,
+        );
+      }
+    } else if (
+      ![...zoneIdsByField.values()].some((ids) => ids.has(lot.zoneId ?? ''))
+    ) {
+      throw new TypeError(
+        `inventory lot ${lot.id} zoneId ${lot.zoneId} does not resolve on any field`,
+      );
     }
   }
   for (const herd of state.livestock) {
@@ -575,6 +680,7 @@ function assertRunConfig(config: RunConfigState | undefined): void {
     config.microclimateGridCouplingEnabled,
     config.variableRegimeEnabled,
     config.enableVariableRegime,
+    config.requireSprayTicketComplete,
   ];
   const spatialOk =
     spatial === undefined ||
@@ -779,7 +885,13 @@ function assertOptionsPosition(
     ) ||
     !OPTION_STATUSES.has(position.status) ||
     !optionalNonNegative(position.marginCents, Number.MAX_SAFE_INTEGER) ||
-    !optionalFinite(position.realizedCents)
+    !optionalFinite(position.realizedCents) ||
+    (position.marginCallDeadlineDay !== undefined &&
+      (!Number.isSafeInteger(position.marginCallDeadlineDay) ||
+        position.marginCallDeadlineDay < 1 ||
+        position.marginCallDeadlineDay > 365 + OPTION_MARGIN_CURE_DAYS)) ||
+    (position.marginCallYearIndex !== undefined &&
+      !isYear(position.marginCallYearIndex))
   ) {
     throw new TypeError(`options position ${position.id} is invalid`);
   }
@@ -823,6 +935,18 @@ function assertCompetitors(arena: CompetitorArenaState | undefined): void {
   if (!optionalDate(arena.lastUpdateYearIndex, arena.lastUpdateDay)) {
     throw new TypeError('competitors last-update date is invalid');
   }
+  if (
+    arena.marketPressureBps !== undefined &&
+    (!Number.isFinite(arena.marketPressureBps) ||
+      Math.abs(arena.marketPressureBps) > 10_000)
+  ) {
+    throw new TypeError('competitors.marketPressureBps is invalid');
+  }
+  for (const [crop, supply] of Object.entries(arena.npcSupplyBuByCrop ?? {})) {
+    if (!nonEmpty(crop) || !isNonNegativeFinite(supply)) {
+      throw new TypeError('competitors.npcSupplyBuByCrop is invalid');
+    }
+  }
 }
 
 /** Assert competitor. */
@@ -837,6 +961,7 @@ function assertCompetitor(
     !isPositiveFinite(competitor.acres) ||
     !optionalFinite(competitor.navCents) ||
     !optionalFinite(competitor.cashCents) ||
+    !optionalNonNegative(competitor.debtCents, 1e15) ||
     !boundedStringArray(competitor.cropIds, 32) ||
     !optionalNonNegative(competitor.labourCrew, 10_000) ||
     !optionalNonNegative(competitor.machineCount, 10_000) ||
@@ -1128,6 +1253,7 @@ function assertEcosystemRecord(
   if (
     !nonEmpty(record.programId) ||
     (record.fieldId !== undefined && !fieldIds.has(record.fieldId)) ||
+    (record.cropId !== undefined && !nonEmpty(record.cropId)) ||
     !nonEmpty(record.practice) ||
     !ECOSYSTEM_STATUSES.has(record.status) ||
     !isPositiveFinite(record.acres) ||

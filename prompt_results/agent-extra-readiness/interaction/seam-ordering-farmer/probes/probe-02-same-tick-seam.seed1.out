@@ -11,7 +11,7 @@
       },
       "tick1": {
         "code": "OK",
-        "schedulerSawTrafficable": true,
+        "schedulerSawTrafficable": false,
         "agronomyWroteTrafficableAfterTick": false,
         "agronomyReasonAfterTick": "frozen",
         "observationAfterTick": {
@@ -20,7 +20,7 @@
           "trafficableSourceTick": 1,
           "trafficableAsOf": "0:1:afternoon"
         },
-        "consumerSawFreshProducerValue": false
+        "consumerSawFreshProducerValue": true
       },
       "tick2": {
         "code": "OK",
@@ -38,7 +38,7 @@
       },
       "tick1": {
         "code": "OK",
-        "schedulerSawTrafficable": false,
+        "schedulerSawTrafficable": true,
         "agronomyWroteTrafficableAfterTick": true,
         "agronomyReasonAfterTick": "trafficable",
         "observationAfterTick": {
@@ -47,7 +47,7 @@
           "trafficableSourceTick": 1,
           "trafficableAsOf": "0:1:afternoon"
         },
-        "consumerSawFreshProducerValue": false
+        "consumerSawFreshProducerValue": true
       },
       "tick2": {
         "code": "OK",

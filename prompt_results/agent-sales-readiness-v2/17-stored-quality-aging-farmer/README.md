@@ -2,7 +2,26 @@
 
 Runtime + source audit for `prompts/sales-prompts/17-stored-quality-aging-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Overall verdict
+## Post-implementation verdict (2026-12-30)
+
+**All audited findings are now enforced end-to-end through the public tool
+surface.** The natural bin-entry path starts the storage-quality clock
+(`unload_grain` and `enter_bin` stamp `storageQuality`, and `unload_grain` is
+now callable through the dispatcher), the sales and storage readouts publish
+the grain `storageLossPct`, elapsed stored days, storage-sensitivity and the
+30-day grade projection, `get_quality_schedule` publishes the storage-days
+ladder, drying recovers one bounded age-lost ladder step (plus the moisture
+grade and storage-loss dock), multiple grain bins can be built at caller-chosen
+capacity, and the `lat.md` docs name both nightly grain-aging writers.
+
+- **Verified:** `tests/unit/engine/stored-quality-aging-readiness.test.ts`
+  (10 pass) and `probes/probe-unload-clock-fixed.ts` (seed 1, 42 real Night
+  ticks: unload → US No. 1 → US No. 2 → drop → dry → US No. 1).
+- **Implementation detail:** [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+  has per-finding status, files, tests and discovered seam F8
+  (`unload_grain` had no input schema and the dispatcher rejected every call).
+
+## Original audit verdict (2026-12-29)
 
 **Partially working — nightly storage aging and settlement coupling are live and cash-real, but the natural bin-entry path never starts the aging clock, the sales observation drops the harvested lot and hides the grain `storageLossPct`, and drying cannot restore a grade lost to stored days.**
 

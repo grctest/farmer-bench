@@ -1,0 +1,16 @@
+{
+  "probe": "dominance-production-verifier",
+  "seed": "1",
+  "fiveSeeds": {
+    "evidenceSeeds": 5,
+    "recomputedSeeds": 5,
+    "v7Pass": true,
+    "v7Evidence": "strategies=23; seeds=5; obviousRiskFreeDominant=false; recomputed=match"
+  },
+  "fourSeeds": {
+    "evidenceSeeds": 4,
+    "recomputedSeeds": 4,
+    "v7Pass": true,
+    "v7Evidence": "strategies=23; seeds=4; obviousRiskFreeDominant=false; recomputed=match"
+  }
+}

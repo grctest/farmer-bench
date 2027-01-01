@@ -101,3 +101,10 @@ that builds 11 employed workers with no seams and expects a span error.
   `invariants-foundation.ts:279-380`, `machinery.ts:1346-1356`.
 - `doc-verified`: `lat.md/invariants.md`, `lat.md/machinery-labor.md`,
   `lat.md/scheduler.md`, `lat.md/state-model.md`.
+
+## Post-implementation resolution
+
+`assertOrgHierarchy` now enforces span over the effective reports of every
+employed worker (including implicit owner reports), closing F1. Regression
+case: `tests/unit/engine/org-hierarchy-raw-seam.test.ts`
+(`implicit owner reports are span-checked without a seam`).

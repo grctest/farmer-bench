@@ -3,21 +3,31 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   bookContractor,
+  bookedCrewDaysForWeek,
   CONTRACTOR_CANCELLATION_PCT,
+  CONTRACTOR_SERVICE_FOR_OPERATION,
   cancellationPenaltyCents,
   contractorPoolCrewDays,
+  contractorPriceRateCents,
   contractorWeekQuote,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import { settleDueContractorBookings } from '../../../src/farmbench/engine/coop-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { domainObservationAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
+import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { getCounterpartyReputation } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { runScheduler } from '../../../src/farmbench/engine/scheduler/index.ts';
+import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   ScheduledItemState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  CONTRACTOR_SERVICES,
+  contractorMarketView,
+} from '../../../src/farmbench/tools/registry/machinery.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-baling]]
@@ -462,5 +472,380 @@ describe('CB-08 capacity is keyed by crop year', () => {
         ?.weeks[0]?.remainingCapacityPct as number;
     expect(pct(withStale)).toBe(pct(clean));
     expect(pct(withCurrent)).toBeLessThan(pct(clean));
+  });
+});
+
+describe('CB-AUD-01 quote and charge share one pricing basis', () => {
+  test('standing changes capacity but not the published price or charged rate', () => {
+    const quote = contractorWeekQuote(SEED, 'baling', 0);
+    const low = contractorPriceRateCents(quote, {
+      bookedCrewDays: 0,
+      contractorScore: 0,
+    });
+    const high = contractorPriceRateCents(quote, {
+      bookedCrewDays: 0,
+      contractorScore: 100,
+    });
+    expect(low).toBe(high);
+    expect(low).toBeGreaterThan(0);
+    const lowBooked = bookContractor({
+      seed: SEED,
+      service: 'baling',
+      weekIndex: 0,
+      crewDays: 1,
+      contractorScore: 0,
+    });
+    const highBooked = bookContractor({
+      seed: SEED,
+      service: 'baling',
+      weekIndex: 0,
+      crewDays: 1,
+      contractorScore: 100,
+    });
+    expect(lowBooked.ok).toBe(true);
+    expect(highBooked.ok).toBe(true);
+    if (lowBooked.ok && highBooked.ok) {
+      expect(lowBooked.booking.rateCents).toBe(highBooked.booking.rateCents);
+    }
+  });
+
+  test('the market quote equals the rate hire_contractor charges that week', () => {
+    const state = baseState();
+    const market = invoke('get_contractor_market', state, {});
+    const quote = marketData(market).quotes.find(
+      (row) => row.service === 'baling',
+    )?.weeks[0] as { quotedRateCents: number } | undefined;
+    expect(quote?.quotedRateCents ?? 0).toBeGreaterThan(0);
+    const below = invoke('hire_contractor', state, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+      rateCentsPerAcre: (quote?.quotedRateCents ?? 0) - 1,
+    });
+    expect(below.code).toBe('VALIDATION_ERROR');
+    const hired = invoke('hire_contractor', state, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+      rateCentsPerAcre: quote?.quotedRateCents,
+    });
+    expect(hired.code).toBe('OK');
+    expect((hired.data as { ratePerAcre: number }).ratePerAcre).toBe(
+      quote?.quotedRateCents,
+    );
+  });
+});
+
+describe('CB-AUD-02 immediate hire obeys the NPC arena share', () => {
+  test('a full NPC share refuses an immediate baling hire without spending', () => {
+    const state = baseState();
+    const arenaState: FarmState = {
+      ...state,
+      contractorCapacityPct: 0,
+      competitors: {
+        competitors: [
+          {
+            id: 'npc-1',
+            contractorCapacityPct: 100,
+          },
+        ],
+      } as unknown as FarmState['competitors'],
+    };
+    const result = invoke('hire_contractor', arenaState, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(result.code).toBe('CONTRACTOR_UNAVAILABLE');
+    expect(result.state.finance.cashCents).toBe(arenaState.finance.cashCents);
+  });
+
+  test('a partial arena share lowers capacity in quote, hire and observation alike', () => {
+    const state = baseState();
+    const arenaState: FarmState = {
+      ...state,
+      contractorCapacityPct: 50,
+      competitors: {
+        competitors: [
+          {
+            id: 'npc-1',
+            contractorCapacityPct: 50,
+          },
+        ],
+      } as unknown as FarmState['competitors'],
+    };
+    const clean = invoke('get_contractor_market', state, {});
+    const market = invoke('get_contractor_market', arenaState, {});
+    const cleanPct = marketData(clean).quotes.find(
+      (row) => row.service === 'baling',
+    )?.weeks[0]?.remainingCapacityPct as number;
+    const arenaPct = marketData(market).quotes.find(
+      (row) => row.service === 'baling',
+    )?.weeks[0]?.remainingCapacityPct as number;
+    expect(arenaPct).toBeLessThan(cleanPct);
+    const observation = buildObservation(arenaState, { seed: SEED });
+    expect(
+      observation.contractor.quotes?.baling?.weeks[0]?.remainingCapacityPct,
+    ).toBe(arenaPct);
+  });
+});
+
+describe('CB-AUD-03 observation quote strip matches the booking context', () => {
+  test('an immediate baling hire reduces the observation quote and matches the market', () => {
+    const state = baseState();
+    const before = buildObservation(state, { seed: SEED }).contractor.quotes
+      ?.baling?.weeks[0]?.remainingCapacityPct as number;
+    const hired = invoke('hire_contractor', state, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(hired.code).toBe('OK');
+    const observation = buildObservation(hired.state, { seed: SEED });
+    const after =
+      observation.contractor.quotes?.baling?.weeks[0]?.remainingCapacityPct;
+    expect(after).toBeLessThan(before);
+    const market = invoke('get_contractor_market', hired.state, {});
+    const marketPct = marketData(market).quotes.find(
+      (row) => row.service === 'baling',
+    )?.weeks[0]?.remainingCapacityPct;
+    expect(after).toBe(marketPct);
+    expect(
+      observation.contractor.quotes?.baling?.weeks[0]?.quotedRateCents,
+    ).toBe(
+      (
+        marketData(market).quotes.find((row) => row.service === 'baling')
+          ?.weeks[0] as { quotedRateCents: number } | undefined
+      )?.quotedRateCents,
+    );
+  });
+});
+
+describe('CB-AUD-04 settlement keeps the crew-day drawdown', () => {
+  test('an honoured booking keeps its week drawn down after settlement', () => {
+    const booked = futureBalingBooking(5);
+    const settled = settleDueContractorBookings(
+      booked,
+      atNight(booked, 5).clock,
+      SEED,
+    );
+    // The settled booking writes the per-week consumption marker and the
+    // control state with the same reputation sees a less drawn-down market.
+    expect(bookedCrewDaysForWeek(settled, 'baling', 0)).toBe(2);
+    const afterSettlement = invoke('get_contractor_market', settled, {});
+    const afterPct = marketData(afterSettlement).quotes.find(
+      (row) => row.service === 'baling',
+    )?.weeks[0]?.remainingCapacityPct as number;
+    const control: FarmState = {
+      ...settled,
+      programsState: { applications: [], funds: {} },
+    };
+    const controlPct = marketData(
+      invoke('get_contractor_market', control, {}),
+    ).quotes.find((row) => row.service === 'baling')?.weeks[0]
+      ?.remainingCapacityPct as number;
+    expect(afterPct).toBeLessThan(controlPct);
+    expect(() => assertStateInvariants(settled)).not.toThrow();
+  });
+});
+
+describe('CB-AUD-05 baling hire joins the swath curing window', () => {
+  test('a curing windrow refuses an early baling hire until manage_forage cures it', () => {
+    const state = baseState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const withCuring: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        forage: {
+          fields: [
+            {
+              fieldId: field.id,
+              cropId: 'alfalfa',
+              cutYearIndex: state.clock.yearIndex,
+              cutDay: Math.max(0, state.clock.day - 1),
+              moisturePct: 32,
+              qualityPct: 90,
+              rainHits: 0,
+              status: 'curing',
+            },
+          ],
+          lots: [],
+          tests: [],
+        },
+      },
+    };
+    const refused = invoke('hire_contractor', withCuring, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(refused.code).toBe('CURING_WINDOW_NOT_MET');
+    expect((refused.data as { enablingTool?: string }).enablingTool).toBe(
+      'manage_forage',
+    );
+    expect(refused.state).toBe(withCuring);
+    expect(
+      buildObservation(withCuring, { seed: SEED }).contractor.quotes?.baling
+        ?.curingWindow?.windrows.length,
+    ).toBe(1);
+  });
+
+  test('a ready windrow publishes the safe window and still mints no hay', () => {
+    const state = baseState();
+    const field = state.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const withReady: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        forage: {
+          fields: [
+            {
+              fieldId: field.id,
+              cropId: 'alfalfa',
+              cutYearIndex: state.clock.yearIndex,
+              cutDay: Math.max(0, state.clock.day - 5),
+              moisturePct: 18,
+              qualityPct: 90,
+              rainHits: 0,
+              status: 'ready',
+            },
+          ],
+          lots: [],
+          tests: [],
+        },
+      },
+    };
+    const hired = invoke('hire_contractor', withReady, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(hired.code).toBe('OK');
+    const data = hired.data as {
+      daysToBaleWindow?: number | null;
+      rainRiskDays?: number | null;
+      curingWindow?: { earliestDaysToBaleWindow: number | null };
+    };
+    expect(data.daysToBaleWindow).toBe(0);
+    expect(data.curingWindow?.earliestDaysToBaleWindow).toBe(0);
+    expect(hired.state.extendedSystems?.forage?.lots ?? []).toHaveLength(0);
+  });
+});
+
+describe('CB-AUD-06 bale_straw shortfall names the contractor fallback', () => {
+  test('CONTRACTOR_SERVICE_FOR_OPERATION maps bale_straw to baling', () => {
+    expect(CONTRACTOR_SERVICE_FOR_OPERATION['bale_straw']).toBe('baling');
+  });
+
+  test('a queued bale_straw order emits hire_contractor on capacity shortfall', () => {
+    const base = baseState();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const order = {
+      ...createWorkOrder({
+        id: 'WO-BALE',
+        operation: 'till',
+        fieldId: field.id,
+        acres: 10,
+        plan: planOperation(
+          { acres: 10, widthM: 100, lengthM: 100 },
+          { implementWidthM: 6, speedKmh: 8, baseEfficiency: 0.8 },
+        ),
+        createdTick: 0,
+      }),
+      operation: 'bale_straw' as const,
+      status: 'queued' as const,
+    };
+    const state: FarmState = { ...base, workOrders: [order] };
+    const result = runScheduler(
+      state,
+      4,
+      state.clock,
+      { crew: 3, machines: 0, trucks: 1, overheadReserveHours: 0 },
+      catalog.crops,
+      'cb-aud-06',
+      catalog.equipment,
+    );
+    const notice = result.state.notices.find(
+      (candidate) =>
+        candidate.code === 'CAPACITY_SHORTFALL' &&
+        candidate.message.startsWith('WO-BALE '),
+    );
+    expect(notice?.enablingTool).toBe('hire_contractor');
+    expect(notice?.message.includes('baling')).toBe(true);
+  });
+});
+
+describe('CB-AUD-07 public discovery anchors', () => {
+  test('the published service list exposes baling parameters', () => {
+    expect(CONTRACTOR_SERVICES).toContain('baling');
+    expect(
+      contractorMarketView(baseState(), SEED, 1).rows.some(
+        (row) => row.service === 'baling',
+      ),
+    ).toBe(true);
+    const baling = CONTRACTOR_SERVICES.includes('baling')
+      ? contractorWeekQuote(SEED, 'baling', 0)
+      : undefined;
+    expect(baling?.baseRateCents).toBe(1400);
+  });
+});
+
+describe('CB-AUD-08 crew-day markers are bounded and validated', () => {
+  test('a new-year hire prunes earlier-year markers', () => {
+    const state = baseState();
+    const booked = invoke('hire_contractor', state, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(booked.code).toBe('OK');
+    const oldKey = Object.keys(booked.state.programsState?.funds ?? {}).find(
+      (key) => key.startsWith('hire_contractor_crew:'),
+    );
+    expect(oldKey).toBeDefined();
+    const yearTwo: FarmState = {
+      ...booked.state,
+      clock: { ...booked.state.clock, yearIndex: 3 },
+    };
+    const hired = invoke('hire_contractor', yearTwo, {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(hired.code).toBe('OK');
+    const funds = hired.state.programsState?.funds ?? {};
+    expect(oldKey && oldKey in funds).toBe(false);
+    expect(
+      Object.keys(funds).some((key) =>
+        key.startsWith('hire_contractor_crew:3:'),
+      ),
+    ).toBe(true);
+  });
+
+  test('a valid crew marker passes the state invariant', () => {
+    const booked = invoke('hire_contractor', baseState(), {
+      service: 'baling',
+      fieldId: FIELD_ID,
+    });
+    expect(booked.code).toBe('OK');
+    expect(() => assertStateInvariants(booked.state)).not.toThrow();
+  });
+
+  test('a negative crew-day marker fails the state invariant', () => {
+    const state = baseState();
+    const broken: FarmState = {
+      ...state,
+      programsState: {
+        applications: [],
+        funds: { ['hire_contractor_crew:0:0:baling']: -1 },
+      },
+    };
+    expect(() => assertStateInvariants(broken)).toThrow();
+  });
+});
+
+describe('CB-AUD-09 baling quote next action matches the recorded-only contract', () => {
+  test('the baling quote tells the agent to manage_forage', () => {
+    const observation = buildObservation(baseState(), { seed: SEED });
+    const baling = observation.contractor.quotes?.baling;
+    expect(baling?.nextAction).toBe('manage_forage');
+    expect(baling?.recordedOnly).toBe(true);
+    expect(baling?.nextEnablingTool).toBe('manage_forage');
   });
 });

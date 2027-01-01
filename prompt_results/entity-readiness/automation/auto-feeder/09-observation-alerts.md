@@ -76,3 +76,10 @@ gaps (AF-L2) and one hint mismatch (AF-L3).
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional; Low completeness gaps
+
+**Post-remediation (2026-12-30):** AF-L2/AF-L3 implemented —
+`get_automation_status` publishes `lastNight`, `boundAssetIds`,
+`advisoryRuleIds` and per-rule `boundAssetId`/`advisory`; advisory notices
+carry a structured enabling tool and `AUTOMATION_RULE_ADVISORY` maps to
+`set_automation`; `get_power_status` publishes a conditional recovery hint.
+Verified by `tests/unit/engine/auto-feeder-readiness.test.ts`.

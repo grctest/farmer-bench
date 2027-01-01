@@ -77,3 +77,26 @@ Occurrence counts are `\bSYMBOL\b` matches across `src/` (declaration included).
   `relativeNavEvidence` (validity evidence helper, test-only); `tagBoardRows('neighbour')` (F-08)
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
+
+---
+
+## Implementation verification (2026-12-31)
+
+Targeted checks run after the implementation:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/npc-willow-readiness.test.ts` | PASS — 8 tests, 42 assertions (F-01..F-08) |
+| `bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts tests/unit/season/board-source.test.ts` | PASS — 14 tests, 56 assertions |
+| `bun test tests/unit/entity-readiness/npc-orchard-readiness.test.ts` | PASS — 9 tests, 63 assertions |
+| `bun test tests/unit/engine/enh-competitor-arena-authority.test.ts` | PASS — 15 tests, 85 assertions |
+| `bun test tests/unit/entity-readiness/npc-hansen-readiness.test.ts tests/unit/entity-readiness/npc-prairie-readiness.test.ts` | PASS — 10 tests, 79 assertions |
+| `bunx biome check tests/unit/entity-readiness/npc-willow-readiness.test.ts` | PASS — no issues |
+| `bunx biome check src/farmbench/engine/observe-views.ts tests/unit/entity-readiness/npc-willow-readiness.test.ts` | PASS — warnings only (pre-existing shadowed variable / info) |
+| `bunx biome check src/farmbench/tools/registry/foundation.ts` | FAIL — pre-existing `assist/source/organizeImports` error over the whole pre-existing import block; no new lint error from the changed lines |
+| `lat check` | FAIL — 273 pre-existing repository errors (none introduced by this change; the two edited `lat.md` files add no new error) |
+| `bunx tsc --noEmit -p <scoped tsconfig covering the touched files>` | Environment-limited: did not finish within the scoped time budget and was terminated; no type error output was produced |
+
+Runtime probes are still zero (no long 365-day dispatcher sweep was run). Behaviour change was
+verified through the tool invocation path in `npc-willow-readiness.test.ts` and the existing
+competitor suites listed above.

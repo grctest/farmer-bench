@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   farmPlanAlerts,
@@ -122,6 +123,63 @@ describe('whole-farm planning and budgeting', () => {
       capitalIntentCents: 0,
     });
     expect(bad.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('a fieldless filing is rejected at the dispatcher boundary', async () => {
+    const run = await createRun({ seed: 'farm-plan-tools' });
+    const session = createSession(run);
+    const fieldless = await invokeTool(session, 'record_farm_plan', {});
+    expect(fieldless.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.extendedSystems?.farmPlan).toBeUndefined();
+    const partial = await invokeTool(session, 'record_farm_plan', {
+      plannedRevenueCents: 100_000,
+    });
+    expect(partial.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('superseded amendments are pruned at the archive cap so new years can file', () => {
+    const baseState = {
+      ...base(),
+      clock: clockAtTick(0),
+    };
+    let state = baseState;
+    for (let year = 0; year < 6; year++) {
+      state = { ...state, clock: clockAtTick(year * 365 * 4) };
+      const initial = recordFarmPlan(state, PLAN, state.clock);
+      expect(initial.ok).toBe(true);
+      if (!initial.ok) throw new TypeError('filing failed');
+      state = initial.state;
+      const amended = recordFarmPlan(
+        state,
+        { ...PLAN, amend: true },
+        state.clock,
+      );
+      expect(amended.ok).toBe(true);
+      if (!amended.ok) throw new TypeError('amendment failed');
+      state = amended.state;
+    }
+    expect(state.extendedSystems?.farmPlan?.plans).toHaveLength(12);
+    state = { ...state, clock: clockAtTick(6 * 365 * 4) };
+    const nextYear = recordFarmPlan(state, PLAN, state.clock);
+    expect(nextYear.ok).toBe(true);
+    if (!nextYear.ok) throw new TypeError('new year filing failed');
+    const retained = nextYear.state.extendedSystems?.farmPlan?.plans ?? [];
+    expect(retained).toHaveLength(7);
+    expect(retained.map((plan) => plan.yearIndex)).toEqual([
+      0, 1, 2, 3, 4, 5, 6,
+    ]);
+    expect(retained.every((plan) => plan.supersedes === undefined)).toBe(true);
+    expect(() => assertStateInvariants(nextYear.state)).not.toThrow();
+    const amendNextYear = recordFarmPlan(
+      nextYear.state,
+      { ...PLAN, amend: true },
+      nextYear.state.clock,
+    );
+    expect(amendNextYear.ok).toBe(true);
+    if (!amendNextYear.ok) throw new TypeError('amendment failed');
+    expect(amendNextYear.data.plan.revision).toBe(1);
+    expect(amendNextYear.data.plan.supersedes).toBe(nextYear.data.plan.id);
+    expect(() => assertStateInvariants(amendNextYear.state)).not.toThrow();
   });
 });
 

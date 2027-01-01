@@ -219,3 +219,126 @@ the pre-batch state; add a regression test.
 | F7 | Low | `tools.md` and `runner-internals.md` contradict on batch rollback |
 | F8 | Low | By-reference `run` snapshot is an unguarded immutability assumption |
 
+---
+
+## Implementation status (2026-12-31)
+
+All eight findings are implemented and verified against the current tree.
+
+### F1 — Critical — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/dispatcher.ts#invokeBatch`,
+  `#batchRollbackEnvelopes`; `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable`.
+- **Change:** `invokeBatch` records the first rejected envelope's index, calls
+  `restoreSessionMutable(session, snapshot)`, rebuilds every accepted call as
+  `BATCH_ROLLED_BACK` with `rolledBack`, `failedIndex`, `preStateHash` and
+  `postStateHash`, and records `session.lastBatchRollback`. A failed isolated
+  certification exam remains the documented non-transactional path.
+- **Evidence:** `tests/unit/runner/invoke-batch-independence.test.ts` — "a
+  rejected call rolls back the batch successes", "a minted input order is
+  undone when the dependent call rejects", "a rolled-back machinery sale
+  restores NAV and the state hash"; `probes/probe-batch-rollback-fixed.seed1.out`
+  (`observations.restored = true`, work orders `0 → 0`).
+
+### F2 — High — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/dispatcher.ts#invokeBatch`.
+- **Change:** the call loop now breaks on the first rejected envelope; remaining
+  calls never execute and are emitted as `BATCH_ROLLED_BACK` rejection envelopes
+  (N-in/N-out preserved).
+- **Evidence:** test "a failing step skips later calls in the batch"
+  (`['BATCH_ROLLED_BACK', 'VALIDATION_ERROR', 'BATCH_ROLLED_BACK']`);
+  `probes/probe-batch-rollback-fixed.seed1.out`
+  (`observations.skippedLaterCall = true`).
+
+### F3 — High — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/dispatcher.ts#invokeBatch`,
+  `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable`.
+- **Change:** `restoreSessionMutable` is now invoked from the live batch path
+  on every rejected batch; the dispatcher barrel export has a production caller.
+- **Evidence:** `rg` shows the `invokeBatch` call site; the tests above exercise
+  rollback through the public dispatcher surface.
+
+### F4 — Medium — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/session-snapshot.ts`
+  (`SessionMutableSnapshot`, `snapshotSessionMutable`, `restoreSessionMutable`);
+  `src/farmbench/engine/spatial/grid-tick.ts#clearPendingZoneCommitDeltas`.
+- **Change:** the snapshot now captures `callIdFingerprints`, `harnessErrors`,
+  `gridWorld.lastStats`, roll-up cache stats/version and restores them; restore
+  clears this session's queued zone-commit deltas
+  (`clearPendingZoneCommitDeltas(world)` and `(seed)`) so the next grid tick
+  cannot apply a reversed zone commit.
+- **Evidence:** tests "a rolled-back batch releases call ids consumed by the
+  failed batch", "restore recovers dropped transcript entries, not just the
+  length", "restore clears rollup cache and restores cache version and lastStats",
+  "rollback drops queued zone-commit deltas from the grid world", and
+  `tests/unit/engine/grid-audit-fixes.test.ts` — "clearing pending deltas keeps
+  that world untouched".
+
+### F5 — Medium — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/dispatcher.ts#ToolFailureData`,
+  `#BatchRollbackDiagnostic`, `#sessionOperatorTelemetry`;
+  `src/farmbench/engine/spatial/grid-tick.ts#gridLiveChecksum`.
+- **Change:** failed and rolled-back receipts set `rolledBack`/`failedIndex`
+  (plus `preStateHash`/`postStateHash`); `sessionOperatorTelemetry` exposes
+  `lastBatchRollback` with `restoredGridChecksum` and the pre-batch
+  `restoredGridSnapshotId` (from the saved checkpoint when a store is attached);
+  `get_observation` returns the telemetry, so the restored rollback outcome is
+  publicly observable.
+- **Evidence:** `sessionOperatorTelemetry(session).lastBatchRollback` asserted
+  in the rollback tests; `probes/probe-batch-rollback-fixed.seed1.out` shows the
+  diagnostic (`rolledBack: true`, `failedCallIndex: 1`,
+  `restoredGridChecksum: "811c9dc5"`).
+
+### F6 — Low — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/session-snapshot.ts`
+  `SnapshotSessionOptions` / `snapshotSessionMutable`;
+  `src/farmbench/runner/dispatcher.ts#invokeBatch`.
+- **Change:** `invokeBatch` detects batches whose calls are all read-only and
+  passes `skipGridClone: true`, so the raster is only deep-cloned for batches
+  that can mutate it.
+- **Evidence:** test "read-only snapshots skip the grid raster deep clone"
+  (`shallow.gridStore === session.gridWorld.store`, `full.gridStore !== ...`).
+
+### F7 — Low — Implemented and verified
+
+- **Files/symbols:** `lat.md/runner-internals.md#Session snapshots and
+  perturbation`, `lat.md/tools.md#Dispatcher sessions`.
+- **Change:** both documents now describe transactional batches, the skipped
+  later calls, the rollback diagnostic, the cleared zone-commit deltas, the
+  read-only clone skip and the verification digest guard.
+- **Evidence:** `bun run lat check` reports no new errors for the changed
+  sections (pre-existing repository-wide lat errors are unchanged).
+
+### F8 — Low — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/runner/session-snapshot.ts`
+  (`SessionMutableSnapshot.runStateHash`, `snapshotSessionMutable`,
+  `restoreSessionMutable`).
+- **Change:** under `FARMBENCH_VERIFY_CACHE=1` the snapshot captures the
+  canonical `stateHash` and restore throws if the snapshot's run state was
+  mutated in place during the batch, turning the immutability assumption into an
+  enforced guard.
+- **Evidence:** test "restore rejects a snapshot whose run state mutated in
+  place".
+
+### Verification commands (pass/fail)
+
+- `bun test tests/unit/runner/invoke-batch-independence.test.ts` — 18 pass, 0 fail.
+- `bun test tests/unit/engine/grid-audit-fixes.test.ts -t "clearing pending deltas"`
+  — 1 pass, 0 fail.
+- `bunx biome check <touched files>` — 0 errors (pre-existing style warnings only).
+- `bun prompt_results/.../probes/probe-batch-rollback-fixed.seed1.ts` — exit 0,
+  rollback/skip/telemetry confirmed.
+- `bun run lat check` — no new errors in the changed sections.
+
+### Intentional behavior change
+
+A mid-batch rejection now aborts the whole batch: later calls are skipped and
+earlier accepted calls are undone, rather than committed independently. A failed
+isolated certification exam remains exempt so its fee and cooldown still commit.
+

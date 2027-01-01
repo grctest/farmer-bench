@@ -29,7 +29,7 @@ Sell livestock and machines so the collections shrink and ids are freed; then a 
 
 - **The livestock collection never shrinks.** Selling all head leaves a zero-head herd row at `H-001`; the "shrink and free an id" half of the pivot is unreachable. This is an auditability/reachability gap, not a uniqueness violation.
 - No path in the tree removes a herd row (`grep` for `livestock` filters shows only reads), so the persisted `herdIdHighWater` guard is never exercised by a same-species sell/re-buy.
-- The freed `M-1` slot is kept reserved only accidentally: `nextMachineId` scans `programsState.applications`, not a persisted machine high-water. See finding F1 in [findings-and-fixes.md](findings-and-fixes.md).
+- The freed `M-1` slot is kept reserved only accidentally: `nextMachineId` scans `programsState.applications`, not a persisted machine high-water. See finding F2 in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence class
 

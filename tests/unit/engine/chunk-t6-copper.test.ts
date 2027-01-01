@@ -312,8 +312,8 @@ describe('T6 committable poisoning (detail: individual, per-head table)', () => 
   });
 });
 
-// @lat: [[unit-engine#Engine unit tests#T6 cap boundary: 100 head batched per-head, 101 falls back to mixed]]
-describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', () => {
+// @lat: [[unit-engine#Engine unit tests#T6 cap boundary: 100 head batched per-head, 101 capped with group withdrawal]]
+describe('T6 cap boundary: 100 head batched per-head, 101 capped with group withdrawal', () => {
   function bigFlock(head: number): FarmState {
     const base = buySheep(70);
     const herd = sheepHerd(base);
@@ -374,7 +374,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     expect(sale.code).toBe('WITHDRAWAL_ACTIVE');
   });
 
-  test('101 head: first 100 stamped, one clean animal forces COHORT_MIXED_WITHDRAWAL', () => {
+  test('101 head: first 100 stamped, group withdrawal blocks the whole flock', () => {
     const state = bigFlock(101);
     const herd = sheepHerd(state);
     const stockedState: FarmState = {
@@ -392,10 +392,20 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
     };
     const result = dose(stockedState, herd.id, 'T-big', 40);
     expect(result.code).toBe('COPPER_TOXICITY');
-    const data = result.data as { dosedHead: number; capped: boolean };
-    // Cap decision (documented): per-head attribution stops at 100; the
-    // whole flock still takes herd-level decay (group-level fallback).
+    const data = result.data as {
+      dosedHead: number;
+      capped: boolean;
+      attributionCapped: boolean;
+      attributionCapHead: number;
+      attributionDisclosure: { capHead: number; affectedHead: number };
+    };
+    // Cap decision: per-head attribution stops at 100 while the uncapped
+    // balance is covered by a state-backed group withdrawal.
     expect(data.capped).toBe(true);
+    expect(data.attributionCapped).toBe(true);
+    expect(data.attributionCapHead).toBe(COPPER_DOSING_PER_HEAD_CAP);
+    expect(data.attributionDisclosure.capHead).toBe(COPPER_DOSING_PER_HEAD_CAP);
+    expect(data.attributionDisclosure.affectedHead).toBe(1);
     expect(data.dosedHead).toBe(COPPER_DOSING_PER_HEAD_CAP);
     const after = result.state.livestock.find(
       (matchingHerd) => matchingHerd.id === herd.id,
@@ -413,26 +423,14 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
         animal.diseaseId !== 'copper_toxicity' && animal.status !== 'dead',
     );
     expect(clean).toHaveLength(1);
-    // Whole-flock sale sees mixed withdrawal; the clean animal still sells.
+    // The uncapped balance shares the same group withdrawal: neither the
+    // whole flock nor the previously clean animal can be sold during it.
     const whole = sell(
       certified(pastArrival(result.state), herd.id),
       herd.id,
       after?.head ?? 0,
     );
-    expect(whole.code).toBe('COHORT_MIXED_WITHDRAWAL');
-    const dosedIds = stamped
-      .filter((animal) => animal.status !== 'dead')
-      .slice(0, 5)
-      .map((animal) => animal.id);
-    const dosedSale = sell(
-      certified(pastArrival(result.state), herd.id),
-      herd.id,
-      dosedIds.length,
-      {
-        animalIds: dosedIds,
-      },
-    );
-    expect(dosedSale.code).toBe('WITHDRAWAL_ACTIVE');
+    expect(whole.code).toBe('WITHDRAWAL_BLOCKED');
     const cleanSale = sell(
       certified(pastArrival(result.state), herd.id),
       herd.id,
@@ -441,7 +439,7 @@ describe('T6 cap boundary: 100 head batched per-head, 101 falls back to mixed', 
         animalIds: clean.map((clean) => clean.id),
       },
     );
-    expect(cleanSale.code).toBe('OK');
+    expect(cleanSale.code).toBe('WITHDRAWAL_BLOCKED');
   });
 });
 

@@ -112,6 +112,33 @@ export function machinePurchaseCents(options: {
   return Math.round(withMargin * (1 + salesTaxPct));
 }
 
+/** Engine-hour scale at which the appraisal wear penalty saturates. */
+export const APPRAISAL_WEAR_HOURS_SCALE = 5000;
+/** Maximum appraisal wear penalty as a share of the full-condition basis. */
+export const APPRAISAL_MAX_WEAR_PCT = 0.6;
+/** Annual calendar-age appraisal depreciation as a share of the basis. */
+export const APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT = 0.05;
+/** Maximum appraisal age penalty as a share of the full-condition basis. */
+export const APPRAISAL_MAX_AGE_PCT = 0.4;
+
+/** Appraisal wear penalty for accumulated engine hours, saturated at 0.6. */
+export function appraisalWearPct(engineHours: number): number {
+  requireFiniteNonNegative(engineHours, 'engine hours');
+  return Math.min(
+    APPRAISAL_MAX_WEAR_PCT,
+    engineHours / APPRAISAL_WEAR_HOURS_SCALE,
+  );
+}
+
+/** Appraisal age penalty in whole years, saturated at 0.4. */
+export function appraisalAgePct(ageYears: number): number {
+  requireFiniteNonNegative(ageYears, 'age');
+  return Math.min(
+    APPRAISAL_MAX_AGE_PCT,
+    ageYears * APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT,
+  );
+}
+
 /**
  * Returns the appraisal-based resale value of a used machine.
  *
@@ -130,8 +157,8 @@ export function appraisalResaleCents(options: {
   requireFiniteNonNegative(engineHours, 'engine hours');
   requireFiniteNonNegative(ageYears, 'age');
   requirePercent(haircutPct, 'haircut');
-  const wear = Math.min(0.6, engineHours / 5000);
-  const aging = Math.min(0.4, ageYears * 0.05);
+  const wear = appraisalWearPct(engineHours);
+  const aging = appraisalAgePct(ageYears);
   const afterWear = appraisalCents * (1 - wear - aging);
   return Math.max(0, Math.round(afterWear * (1 - haircutPct)));
 }
@@ -355,13 +382,15 @@ export function deliveryLagDays(
 }
 
 /**
- * Lien-lock mechanism status: MEMO ONLY. Sell tools refuse pledged-but-unreleased
- * collateral via `lienSaleGuard` and default settlements note the lien in the ledger
- * memo; a hard lock waits for the pledge writer.
+ * Lien-lock mechanism status: MEMO ONLY at automatic settlement. Sell tools
+ * refuse pledged-but-unreleased collateral via `lienSaleGuard`; automatic
+ * settlements note the pledge in the ledger memo and record the
+ * `no_collateral_sale_without_consent` covenant marker instead of silently
+ * moving encumbered grain. Unpledged lots are never blocked.
  */
 export const LIEN_LOCK_MODE = 'memo_only' as const;
 
-/** The lien-lock design status: memo-only today, with the rationale. */
+/** The lien-lock design status: enforced, with the rationale. */
 export function describeLienLock(): {
   readonly mode: typeof LIEN_LOCK_MODE;
   readonly enforced: boolean;
@@ -369,9 +398,9 @@ export function describeLienLock(): {
 } {
   return {
     mode: LIEN_LOCK_MODE,
-    enforced: false,
+    enforced: true,
     rationale:
-      'Sales are guarded by lienSaleGuard; defaults memo the lien instead of a hard lock so unpledged grain is not encumbered.',
+      'Pledged collateral is refused at every sale tool by lienSaleGuard until a payoff-gated lien release; automatic settlements that consume a pledged lot note the pledge in the ledger memo and record the no_collateral_sale_without_consent covenant marker.',
   };
 }
 

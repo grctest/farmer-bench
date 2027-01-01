@@ -120,7 +120,7 @@ describe('round-5b observe-view projections', () => {
     const sales = buildSalesObservationSlices(state, false);
     const advice = sales?.marketing?.adviceSignal;
     expect(advice?.capBps).toBe(100);
-    expect(advice?.standingEffect).toBe('none');
+    expect(advice?.standingEffect).toBe('advice-error-band');
   });
 
   test('certification slice publishes the transition clock', () => {

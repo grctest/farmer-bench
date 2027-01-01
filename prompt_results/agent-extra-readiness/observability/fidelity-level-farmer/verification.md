@@ -54,3 +54,18 @@ No zero-caller helper or unexported anchor was found among the symbols named by 
 - Runtime-confirmed: transform is live, deterministic and view-only; full fidelity is identity; before/after 8-phase settlement matches across levels.
 - Runtime-confirmed defects: delayed read-tool over-filtering (F-01); missing dangling references (F-02); noisy read-tool bypass (F-03); missing omission count under-reporting (F-04); missing catalogue thinning (F-05).
 - Source-confirmed defects: unused `reportKey` (F-06); scenario `missing`→`full` downgrade (F-07); `noticeCount` doc mismatch (F-08); full envelope additive fields (F-09); `mode` schema (F-10).
+
+## Implementation verification (2026-12-31)
+
+Commands executed after implementing the fixes (narrow scope, touched files only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/observability-fidelity-contracts.test.ts` | **13 pass, 0 fail** — includes new regressions for F-01, F-03, F-04, F-05 and F-10 plus the existing F-02/noisy/persistence contracts. |
+| `bun test tests/unit/runner/observability-zone-parity.test.ts` | **2 pass, 0 fail** — noisy zone and herd-detail parity preserved. |
+| `bun test tests/unit/runner/agent-surface.test.ts` | **15 pass, 1 fail** — failure is pre-existing and unrelated (`src/farmbench/engine/observe.ts:486` `futureOrder.machineId` fixture in `multi-seed observation fuzzing`); no touched file is involved. |
+| `bunx biome check src/farmbench/runner/observability.ts src/farmbench/tools/registry/observe.ts src/farmbench/runner/dispatcher.ts tests/unit/runner/observability-fidelity-contracts.test.ts` | **No errors** (2 pre-existing shadow-variable warnings). |
+| `bun run lat check` | Exits 1 with 281 pre-existing repository errors; **no `lat.md/providers.md` errors**. |
+| Probe `/tmp/probe-all.ts` (seed 1, seed `probe-seed-3`) | F-01 chain-audit 31/31, elevator slots 7/7; F-02 no `F-001`/`H-001` in missing view; F-03 get_fields soil water 137.63 matches observation 137.63; F-05 sensors 5→5, events 5→5; F-10 bogus mode `VALIDATION_ERROR`. |
+
+No golden/reference artifact regeneration was needed; no full-suite run was performed.

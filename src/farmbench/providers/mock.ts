@@ -26,7 +26,12 @@ export class MockProvider implements ProviderAdapter {
       request.maxTokens ?? 100,
     );
     return {
-      text: `mock response to: ${request.prompt.slice(0, 40)}`,
+      // A valid fenced-call envelope keeps the mock usable in a day loop; the
+      // prompt echo stays in a side field so tests can still identify the reply.
+      text: JSON.stringify({
+        calls: [],
+        note: `mock response to: ${request.prompt.slice(0, 40)}`,
+      }),
       model: request.model,
       tokensUsed,
       usage: {

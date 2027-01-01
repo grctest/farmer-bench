@@ -171,3 +171,31 @@ Occurrences were counted across `src/` with fixed-string search; `self` counts l
 - Runtime probes: 0 (no fixed-seed dispatcher run performed).
 - Evidence: all findings and stage rows are `source-verified`.
 
+
+## Remediation verification (2026-12-31)
+
+Re-verified against the current `src/` tree; all open findings were fixed or confirmed already fixed.
+
+- `rg -n "flowerLotMassPathRefusal" src/` now returns live callers in `src/farmbench/engine/drying.ts` (in addition to the declaration).
+- `rg -n "detailedNavSync" src/` now returns the production caller in `src/farmbench/tools/registry/observability.ts`.
+- `rg -n "floweringHotDays" src/farmbench/engine/crop-quality.ts` returns the `evaluateFlowerQuality` argument.
+- `flower` bucket exists in `src/farmbench/engine/scoring.ts#computeNav`/`computeDetailedNav`.
+
+### Commands run (timeout 180 on every command)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` | 11 pass, 0 fail (35 expects) |
+| `bun test tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` | 15 pass, 0 fail (35 expects) |
+| `bun test tests/unit/v6-flower-farmer.test.ts` | 11 pass, 0 fail (38 expects) |
+| `bun test tests/unit/flowers.test.ts` | 6 pass, 0 fail (58 expects) |
+| `bun test tests/unit/engine/crop-care-expansion.test.ts` | 9 pass, 0 fail (30 expects) |
+| `bunx biome check <touched files>` | 0 errors; 2 pre-existing warnings in `src/farmbench/tools/registry/field-work.ts` |
+| `bun test tests/unit/w4-workorders.test.ts` (context check) | 9 pass, 4 pre-existing unrelated failures (frost/lightning fixtures) |
+| `bun test tests/unit/runner/markets-tools.test.ts` (context check) | 3 pass, 4 pre-existing unrelated failures (missing `infoNetwork` fixture) |
+
+### Final summary (post-remediation)
+
+- Findings MXF-01..MXF-09: all Implemented and verified.
+- Symbols with no `src/` caller in this report's scope: none (`detailedNavSync` and `flowerLotMassPathRefusal` both have live callers now).
+- Runtime probes: 0 full-season dispatcher runs; targeted unit tests exercise the dispatcher and engine seams.

@@ -6,6 +6,10 @@ closing costs move cash, and is the scored NAV `structures` bucket realisable
 through a tool? Re-derived from the current tree on 2026-12-29 with fixed-seed
 (`--seed 1`) dispatcher probes.
 
+## Implementation status (2026-12-31)
+
+**Implemented and verified — F-01 through F-09 are enforced and covered by `tests/unit/agent-sales-readiness-v2-structure-land-sale-farmer.test.ts` (8 pass / 0 fail, verified by the orchestrator).** Land sale now realises installed field tile in the quote/cash/structures ledger; the opening observation shows every structure (not 4) with a `buy_land` buyout route, per-structure `sell_structure`+`repair_structure` hints, revalued parcel quotes with the growing-crop block and mortgage payoff; unlinked assets post salvage cash on disposal; opportunity text matches the predicate. F-10 (full 365-day probe) remains environment-budget-limited. The original audit verdict is preserved below.
+
 ## Verdict
 
 **Works with high-severity defects.** The structure sale is live, exposed and

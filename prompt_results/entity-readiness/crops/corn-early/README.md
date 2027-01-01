@@ -16,6 +16,37 @@ Audit of the single entity **`corn_early` ("Corn (early hybrid)")** against `pro
 
 ## Overall verdict
 
+**Functional (all nine findings closed on 2026-01-01).** The original audit
+verdict below is kept as the pre-fix record; see
+[Implementation status](findings-and-fixes.md#implementation-status-2026-01-01)
+for the fix table and the regression tests.
+
+### Updated verdict (2026-01-01)
+
+- **Technical support: Functional.** Every defect the audit flagged is now
+  enforced in `src/` and covered by a regression: `corn_early` has a published
+  replant trigger (18,000/ac floor, 32,000/ac target, day-145 deadline), an
+  `unharvested_corn_early` year-boundary marker, a `get_crop_guide`
+  grain-handling profile that resolves to the inherited `corn` profile, steeper
+  calibrated late-planting tiers than corn, aligned catalog/engine
+  disease-resistance bands, one provenance-confidence resolver that never
+  assumes a sourced value, and a documented variety-selected early maturity.
+  The dead `weatherYearFor` export is gone; `weatherForStateRead` is the live
+  regime-aware resolver. No finding is left partially implemented or deferred.
+- **Economic result: not re-probed.** No fixed-seed dispatcher probe was
+  authorised or executed. The catalog/scoping arithmetic (195 bu/ac × 460¢/bu
+  ceiling, 9,408¢/ac seed vs 9,800¢/ac for `corn-95rm`, 150 lb/ac N) still
+  resolves from committed catalog rows; realized P&L, drying bills and grading
+  outcomes were not executed.
+- **One premise correction (F-05):** the tree intentionally keeps the
+  provisional `RMA_CROP_PROFILES.corn_early` (day-155 final planting,
+  prevented-planting 0.55). A prior corn-report fix (`CE-04`) added and asserted
+  it, so the prompt's "explicitly non-RMA" wording is not supported by the
+  current tree; the RMA profile is the single final-planting authority and
+  `finalPlantingCoverage` voids after day 155 as published.
+
+### Original audit verdict (2026-12-29, pre-fix)
+
 **Partially functional.**
 
 - **Technical support: Partially functional.** The `corn_early` catalog entity is distinct and reachable end to end — identity, 33,500 seeds/ac, 1,250 GDD (10/30 °C), 195 bu/ac ceiling, Apr 10–May 25 window, Sep 5–Oct 15 harvest, 460¢/bu, 150 lb/ac N, and the aliases to `corn` for 56 lb/bu handling, water-stress Ky, continuous-corn rotation, specialty spread, and grain handling are all source-verified at their live call sites. Three reachable identity-coverage defects remain: `corn_early` has no `REPLANT_TRIGGERS` entry, no `UNHARVESTED_HISTORY_MARKERS` entry, and `get_crop_guide` resolves its grain-handling profile by exact `crop_id`, returning `null` instead of the inherited `corn` profile.
@@ -36,6 +67,11 @@ Audit of the single entity **`corn_early` ("Corn (early hybrid)")** against `pro
 | F-09 | Low | Exported `weather.ts#weatherYearFor` has no caller in `src/` or `tests/` |
 
 See [findings-and-fixes.md](findings-and-fixes.md) for exact symbols, fixes and regression scenarios.
+
+All nine findings are closed in the current tree; the per-finding fix table,
+files changed and regression evidence are in
+[findings-and-fixes.md § Implementation status](findings-and-fixes.md#implementation-status-2026-01-01),
+and the exact commands run are in [verification.md](verification.md#implementation-verification-2026-01-01).
 
 ## Evidence classes
 

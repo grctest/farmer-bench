@@ -18,8 +18,10 @@ import {
   plantIntercrop,
   terminateIntercrop,
 } from '../../../src/farmbench/engine/intercropping.ts';
+import { strawIncomeAlreadyPosted } from '../../../src/farmbench/engine/market-sale-paths.ts';
 import { smallGrainNitrogenRecommendation } from '../../../src/farmbench/engine/nutrient-recommendations.ts';
 import {
+  createCropStand,
   FLOWERING_GDD_FRACTION,
   predictedFloweringDayFor,
   stageForGdd,
@@ -193,7 +195,7 @@ function matureState(
 }
 
 describe('OAT-01 straw_yielding flag mints a byproduct lot at harvest', () => {
-  test('oats harvest mints one straw-bedding kg lot plus other_income', () => {
+  test('oats harvest mints one straw-bedding kg lot booked at sale', () => {
     const scenario = matureState('oats', 1100, 90);
     const harvested = applyCropWorkOrderCompletion(
       scenario.state,
@@ -211,11 +213,11 @@ describe('OAT-01 straw_yielding flag mints a byproduct lot at harvest', () => {
     expect(straw?.unit).toBe('kg');
     expect(Number.isSafeInteger(straw?.quantity ?? 0)).toBe(true);
     expect(straw?.valueCents).toBeGreaterThan(0);
-    expect(
-      harvested.ledger.postings.some((posting) =>
-        posting.memo.includes('Straw byproduct'),
-      ),
-    ).toBe(true);
+    // Straw income is booked only when the lot is sold, so the harvest mints
+    // an unposted inventory lot rather than an other_income ledger posting.
+    expect(straw === undefined ? false : strawIncomeAlreadyPosted(straw)).toBe(
+      false,
+    );
   });
 
   test('a non-straw crop mints no lot and a pre-mature harvest is rejected', () => {
@@ -259,7 +261,32 @@ describe('OAT-02 oats nurse companion persists and changes quality', () => {
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing starting field');
     const clock = { ...base.clock, day: 90 };
-    const planted = plantIntercrop(base, field.id, 'oats_nurse', clock);
+    const earlyStand = {
+      ...createCropStand({
+        cropId: 'oats',
+        baseTempC: 5,
+        gddTarget: 1000,
+        plantingDay: 90,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 50,
+        yieldUnit: 'bu',
+      }),
+      stage: 'emergence' as const,
+      gddAccrued: 100,
+    };
+    const withCashCrop = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, cropStand: earlyStand }
+          : candidate,
+      ),
+    };
+    const planted = plantIntercrop(withCashCrop, field.id, 'oats_nurse', clock);
     expect(planted.ok).toBe(true);
     if (!planted.ok) return;
     const withRole = planted.state.fields.find((f) => f.id === field.id);
@@ -268,7 +295,17 @@ describe('OAT-02 oats nurse companion persists and changes quality', () => {
     expect(intercropFactor(withRole, clock)).toBeLessThan(1);
 
     const later = { ...clock, day: 130 };
-    const terminated = terminateIntercrop(planted.state, field.id, later);
+    // A companion starts as seed; grow it to the nutrition profile ceiling
+    // before termination so the banked nitrogen credit is non-zero.
+    const grown = {
+      ...planted.state,
+      fields: planted.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, forageKgHa: 1_800 }
+          : candidate,
+      ),
+    };
+    const terminated = terminateIntercrop(grown, field.id, later);
     expect(terminated.ok).toBe(true);
     if (!terminated.ok) return;
     const after = terminated.state.fields.find((f) => f.id === field.id);
@@ -448,6 +485,7 @@ describe('OAT-05 catalog mould coefficient reaches oats grade', () => {
       wetHoldingHours: 120,
       grainTemperatureC: 20,
       grade: 'US No. 1',
+      storageStructureId: 'grain_bin_hopper',
     };
     expect(effectiveGradeForLot(wetLot)).toBe('sample');
     const state: FarmState = {
@@ -471,7 +509,12 @@ describe('OAT-05 catalog mould coefficient reaches oats grade', () => {
     const aeratedLot = aerated.state.inventory.find(
       (item) => item.id === lotId,
     );
-    expect(aeratedLot?.moisturePct).toBeLessThanOrEqual(13);
+    // Aeration now reads the state-derived air, so the lot moves toward that
+    // day's equilibrium moisture rather than a caller-chosen 13% target.
+    expect(aeratedLot?.moisturePct ?? 99).toBeLessThan(18);
+    expect(aeratedLot?.moisturePct ?? 99).toBeGreaterThanOrEqual(
+      aerated.data['equilibriumMoisturePct'] as number,
+    );
     const aeratedGrade = effectiveGradeForLot({
       productId: 'oats',
       grade: aeratedLot?.grade ?? null,
@@ -532,6 +575,7 @@ describe('OAT-06 population band converts catalog units to seeds/ac', () => {
         seed_units: 0.5 * field.acres,
         machineId,
         operatorId: 'W-owner',
+        frostOverride: true,
       },
       { catalog: fixture, seed: 'oats-pop-low' },
     );

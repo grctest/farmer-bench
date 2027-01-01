@@ -1,5 +1,7 @@
 # Verification
 
+This document records the original audit verification (2026-12-29, pre-fix snapshot) and the post-implementation verification (2026-12-31). The top sections below are the original audit record; the "Implementation verification (2026-12-31)" section at the end supersedes them for the current tree.
+
 Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree with fixed seed `1`. Both `source-verified` and `runtime-probed` checks were performed.
 
 ## Source symbol anchors and live caller chains
@@ -76,4 +78,33 @@ Method: `bun` against the current tree, `createRun({ seed: '1' })` + `createSess
 
 - Seed: `1`.
 - No live model provider was called.
-- No `src/`, test, catalog, config or `lat.md/` changes were made; `prior/` and `probes/` were not touched.
+- No `src/`, test, catalog, config or `lat.md/` changes were made; `prior/` and `probes/` were not touched. *(Original audit snapshot, 2026-12-29; superseded by the section below.)*
+
+## Implementation verification (2026-12-31)
+
+Fixed seed `1`, no live model provider. Commands were run narrow (touched files only), per the compute guardrails.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts tests/unit/engine/ip-identity-state-gates.test.ts` | 26 pass, 0 fail (36.72s) |
+| `bun test tests/unit/tools/p0-specialty-gates-integrity.test.ts tests/unit/engine/specialty-settle-input.test.ts` | 16 pass, 0 fail (11.27s) |
+| `bunx biome check src/farmbench/tools/registry/markets-specialty.ts src/farmbench/engine/specialty-contracts.ts src/farmbench/engine/observe-views.ts tests/unit/engine/ip-identity-preserved-settlement.test.ts` | No errors (warnings only; 4 files checked) |
+| `lat check` | No errors in the new `ip-identity-preserved-settlement` / `ip-identity-state-gates` lat sections after trimming the section summary; repository-wide pre-existing lint errors remain unrelated |
+
+### Behaviour confirmed by the passing regression tests
+
+- Late-signed contract (`day 250`, `deliveryYearIndex: 1`, `deliveryDay: 240`) is blocked from settling in year 0 (`DELIVERY_WINDOW_NOT_OPEN`).
+- `IDENTITY_GATES_FAILED` publishes a per-gate remediation map, never `sample_lot`.
+- `record_isolation` rejects unknown field/lot ids and distances above the field geometry.
+- `get_observation` returns `sales.credentials.identityPreserved` (sampled IP lot with gates, sample id, remediation) and `sales.credentials.specialtyContracts` (documents filed/missing, window, premium).
+- A failed lot takes the published 40c/bu feed diversion via `diversion: 'feed'`, otherwise fails closed.
+- Settlement echoes the bound contract's programme terms, not caller `contractKind`.
+- The clamped caller discount is applied on the IP settlement branch.
+- Crop scope is enforced for non-flower programmes.
+- Settlement fails closed with `SPECIALTY_PROGRAMME_REQUIRED` without a contract or persisted programme identity.
+- A late delivery moves `counterpartyStanding` down.
+- `get_specialty_terms` list form carries programme summaries.
+
+### Blocker
+
+- F-15 full 365-day fixed-seed dispatcher season remains unrun (compute-limited: ~1.72 s/tick × 1,460 ticks ≈ 42 minutes). The design and accounting boundary are verified with the tests above.

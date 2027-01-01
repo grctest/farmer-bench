@@ -1,10 +1,13 @@
 /** Defines agent tools for inspecting active events and their effects. */
 import {
+  CALIBRATED_EXTREMES,
+  catalogEventIdForExtreme,
   DEFAULT_ENABLED_EXTREME_PACK,
   extremeAnnualProbability,
   extremeEnabled,
   extremeSeverityMidpoint,
   extremeTriggerBasis,
+  resolveCalibratedExtremeId,
 } from '../../engine/calibrated-weather.ts';
 import {
   activeHazardCount,
@@ -23,6 +26,7 @@ import {
   isEventActive,
 } from '../../engine/events.ts';
 import {
+  eventMagnitude,
   eventStage,
   summarizeEventBreadth,
 } from '../../engine/events-breadth.ts';
@@ -54,7 +58,7 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_events',
       phase: '*',
       description:
-        'Return revealed event records. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.',
+        'Return revealed event records as `{ events, count }`. Use action=summary for staged, magnitudes and affected systems; action=chains for lifecycle-chain status; default returns the raw event list.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -111,13 +115,22 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const events = state.events.map((event) => ({
+          ...event,
+          stage: eventStage(event, state.clock.ticks),
+          magnitude: eventMagnitude(
+            event.eventId,
+            event.severity,
+            event.rawSeverity,
+          ),
+        }));
         return {
           state,
           code: 'OK',
-          data: state.events.map((event) => ({
-            ...event,
-            stage: eventStage(event, state.clock.ticks),
-          })),
+          data: {
+            events,
+            count: events.length,
+          },
         };
       },
     },
@@ -131,7 +144,7 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Return the calibrated extreme trigger, return interval, enabled pack status and live band for any calibrated extreme id (heat_dome, major_flood, derecho, severe_drought, severe_hail, late_spring_frost, early_autumn_freeze, blizzard). Pass includeDeclaredTrigger for the declared trigger and live band. Read-only.',
+        'Return the calibrated extreme trigger, return interval, enabled pack status and live band for any calibrated extreme id or catalog event alias (heat_dome, major_flood/flood, derecho, severe_drought/drought, severe_hail/hail, late_spring_frost/frost, early_autumn_freeze, blizzard). Pass includeDeclaredTrigger for the declared trigger and live band. Read-only.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -143,7 +156,19 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
       },
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        const eventId = stringArg(input, 'eventId') || 'heat_dome';
+        const requestedId = stringArg(input, 'eventId') || 'heat_dome';
+        const eventId = resolveCalibratedExtremeId(requestedId);
+        if (eventId === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              eventId: requestedId,
+              validIds: CALIBRATED_EXTREMES.map((extreme) => extreme.id),
+              enablingTool: 'get_extreme_outlook',
+            },
+          };
+        }
         const includeDeclaredTrigger =
           input['includeDeclaredTrigger'] === true ||
           input['include_declared_trigger'] === true;
@@ -156,22 +181,35 @@ export const eventsToolEntries: readonly OrderedToolDefinition[] = [
           state.climate?.enabledExtremePack ??
           state.runConfig?.enabledExtremePack ??
           DEFAULT_ENABLED_EXTREME_PACK;
+        const catalogEvents = context?.catalog?.events.events ?? [];
+        const catalogEventId = catalogEvents.some(
+          (event) => event.id === requestedId,
+        )
+          ? requestedId
+          : (catalogEventIdForExtreme(eventId) ?? eventId);
+        const catalogEvent = catalogEvents.find(
+          (event) => event.id === catalogEventId,
+        );
         const heatDome = eventId === 'heat_dome';
         const matchingEvent = state.events.find(
-          (event) => event.eventId === eventId,
+          (event) =>
+            event.eventId === catalogEventId ||
+            event.eventId === requestedId ||
+            event.eventId === eventId,
         );
-        const triggered = isEventActive(
-          state.events,
-          eventId,
-          state.clock.ticks,
-        );
+        const triggered =
+          isEventActive(state.events, catalogEventId, state.clock.ticks) ||
+          isEventActive(state.events, eventId, state.clock.ticks);
         return {
           state,
           code: 'OK',
           data: {
             eventId,
+            catalogEventId,
             enabled: extremeEnabled(eventId, enabledPack),
-            annualProbability: extremeAnnualProbability(eventId),
+            annualProbability:
+              catalogEvent?.annual_probability ??
+              extremeAnnualProbability(eventId),
             triggered,
             enablingTool: 'get_events',
             ...(eventId === 'severe_drought'

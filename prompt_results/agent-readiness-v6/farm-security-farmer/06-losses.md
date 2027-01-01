@@ -2,7 +2,9 @@
 
 Goal: trace theft event generation → `theftNight` → severity loss × deterrence → cash cap → single ledger posting → observable notice, without corrupting invariants.
 
-**Stage verdict: Functional mechanically (source-verified); the loss magnitude is far below the control cost (FS-2).**
+**Post-remediation status (2026-12-31): Functional.** Theft loss now derives from `THEFT_EXPOSURE_CENTS` via `eventLossCents` (magnitude + compound factor) and is site-scoped; the engine raises an alarm at the theft site (FS-1/FS-2/FS-4/FS-8).
+
+**Original stage verdict (pre-remediation, 2026-12-29): Functional mechanically (source-verified); the loss magnitude was far below the control cost (FS-2).**
 
 ## Event generation (events system)
 

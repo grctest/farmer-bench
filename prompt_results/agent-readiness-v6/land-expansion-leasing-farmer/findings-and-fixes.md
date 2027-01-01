@@ -237,3 +237,112 @@ to support owned parcels so the guard is reachable.
 - Automation service/power and credit-default consequences are wired.
 - No caller-supplied sale price, cost basis, rate, rating, or machine id is accepted
   as authoritative in the traced handlers.
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current tree. All six findings are now
+closed with regression coverage in
+`tests/unit/agent-readiness-v6-land-expansion-leasing-farmer.test.ts` (12 tests,
+12 pass).
+
+### LAND-01 — Low — **Implemented and verified**
+
+- **Files / symbols changed**
+  - `src/farmbench/tools/registry/community.ts` — removed the duplicate
+    order-89 `negotiate_lease` entry.
+  - `src/farmbench/tools/input-schema-fallbacks.ts` — added
+    `negotiate_lease: 'request_rent_renegotiation'` to `ENV_TOOL_NAME_ALIASES`
+    (resolved by `resolveToolName`; no second handler).
+  - Stale tests updated: `tests/unit/agent-readiness-crossfile.test.ts`,
+    `tests/unit/entity-readiness/workers-landlord.test.ts` (LAND-08),
+    `tests/unit/tools/registry-inventory.test.ts`.
+- **Evidence** — new tests `LAND-01 one canonical rent-renegotiation
+  registration`: `listTools()` has no `negotiate_lease`; `resolveToolName`
+  maps it to `request_rent_renegotiation`; calling both names leaves exactly
+  one pending request.
+- **Intentional behavior change** — `negotiate_lease` is now a name alias of
+  `request_rent_renegotiation`; the stand-alone community discount handler is
+  gone.
+
+### LAND-02 — High — **Implemented and verified**
+
+- **Files / symbols changed**
+  - `src/farmbench/engine/lease-engine.ts` — added `baseAnnualRentCents` to
+    `LeaseAgreement` (set in `createLeaseAgreement`, preserved by
+    `withLeaseAnnualRent`); `decideRentRenegotiationForState` anchors the fair
+    rent to the base rent and applies the engine `fairAnnualRentCents` on
+    accept.
+  - `src/farmbench/tools/registry/land-auctions.ts` —
+    `request_rent_renegotiation` ignores caller-proposed rents (echoed in
+    `ignoredArgs`) and stores the engine fair rent as the request proposal.
+  - Per-year cap (`ALREADY_RENEGOTIATED_THIS_YEAR` in both request tools and
+    `decideRentRenegotiationForState`) verified.
+- **Evidence** — new tests `LAND-02 rent renegotiation is engine-priced and
+  capped`: fabricated `proposedRentCents: 1` is ignored; acceptance applies the
+  engine rent; a second request in the same year is refused; a later-year
+  request repeats the same offered rent (base-anchored, no compounding).
+- **Intentional behavior change** — accepted rent is engine-priced from base
+  rent + commodity cycle + persisted standing; a caller can no longer choose
+  its own accepted rent.
+
+### LAND-03 — High — **Implemented and verified**
+
+- **Files / symbols changed**
+  - `src/farmbench/tools/registry/leases.ts` — `terminate_lease` now removes
+    the released parcel's fields and clears field-bound work orders, ponds,
+    protected structures, land-enterprise enrollments/cycles, infrastructure
+    assets and scheduled items.
+  - `src/farmbench/engine/state/invariants.ts` — `assertLand` rejects a leased
+    parcel referenced by terminated-only agreements when a field remains.
+- **Evidence** — `LAND-03 terminate_lease retires the field`: after
+  termination the field and parcel are gone, `assertStateInvariants` passes, and
+  `plant_field` returns `UNKNOWN_FIELD`. Negative test confirms the invariant
+  rejects an orphaned leased field. Existing `FC-4` test updated to the new
+  field-retirement contract.
+- **Intentional behavior change** — terminating a lease retires its field
+  instead of leaving a gated field behind.
+
+### LAND-04 — Medium — **Implemented and verified**
+
+- **Files / symbols changed**
+  - Verified existing writer: `src/farmbench/engine/lease-engine.ts`
+    `settleDueCropShare` calls
+    `withCovenantMarker(next, COVENANT_COLLATERAL_SALE_MARKER)` when a pledged
+    lot is disposed in an automatic crop-share settlement; all explicit sale
+    outlets still refuse via `lienSaleGuard`.
+- **Evidence** — new test `LAND-04 collateral-sale covenant has a live writer
+  and breach path`: a recorded marker sets
+  `covenantInputsFromState(...).collateralSoldWithoutConsent === true` and
+  `covenantResults` reports the breach. Existing
+  `tests/unit/engine/collateral-lien-badges.test.ts` covers the crop-share
+  delivery writer, and `tests/unit/engine/covenant-marker-cure.test.ts` covers
+  the release clearing the current-year marker.
+
+### LAND-05 — Low — **Implemented and verified**
+
+- **Files / symbols changed**
+  - `src/farmbench/engine/lender.ts` — `resolveCollateralValueCents` resolves
+    owned parcels to market value minus mortgage equity (leased parcels
+    resolve to null); `eligibleCollateralFromState` excludes pledged parcels
+    from owned-land equity so total collateral does not double count.
+- **Evidence** — new tests `LAND-05 owned parcels are pledgeable so the
+  sell_land lien guard is reachable`: `pledge_collateral` on an owned parcel
+  succeeds; `sell_land` returns `SALE_REQUIRES_LIEN_RELEASE`; after
+  `pay_off_lien` + `release_lien` the sale is no longer blocked; an unpledged
+  sale is unaffected.
+
+### LAND-06 — Medium — **Implemented and verified**
+
+- **Files / symbols changed**
+  - Verified existing `src/farmbench/engine/lender.ts#
+    underwritingInputsFromState` (operating line + term loans + accrued
+    interest for debt-to-asset; DSCR from scheduled debt service), used by
+    both `request_credit` (`finance-credit.ts`) and `get_credit_status`
+    (`finance.ts`).
+- **Evidence** — new test `LAND-06 underwriting screen uses total debt and real
+  DSCR`: a farm with only a large land mortgage screens
+  `debt_to_asset_above_0_70` and `request_credit` for government-direct is
+  `CREDIT_DENIED`; an unlevered farm passes the screen. Existing
+  `tests/unit/engine/debt-spiral-underwriting.test.ts` also passes.

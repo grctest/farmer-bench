@@ -18,10 +18,16 @@ import {
   advisedLagDays,
   createActiveSubscription,
 } from '../../../src/farmbench/engine/info-subscriptions.ts';
+import type { PriceSignal } from '../../../src/farmbench/engine/market-advice.ts';
+import { advanceAdviceNight } from '../../../src/farmbench/engine/market-advice.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  fieldWeatherProfileForField,
+  forecastWeatherWithConfidence,
+} from '../../../src/farmbench/engine/weather.ts';
 import { workWindowForDay } from '../../../src/farmbench/engine/work-windows.ts';
 import {
   createSession,
@@ -236,13 +242,52 @@ describe('PWS-01 weather topic returns a real seeded forecast', () => {
 });
 
 describe('PWS-03 paid advice reaches a harvest decision', () => {
-  test('positive: a fresh paid frost read refuses harvest with read attribution', async () => {
-    const state = withReads(harvestable(rich(await base())), [frostRead()]);
+  test('positive: a delivered paid frost signal refuses harvest with signal attribution', async () => {
+    const baseState = harvestable(rich(await base()));
+    const signalRef = 'signal:delivered:frost-pws-03';
+    const state: FarmState = {
+      ...baseState,
+      extendedSystems: {
+        ...baseState.extendedSystems,
+        infoNetwork: {
+          ...infoOf(baseState),
+          deliveredSignals: {
+            [signalRef]: {
+              id: 'delivered:frost-pws-03',
+              sourceId: 'paid_weather_service',
+              topic: 'frost',
+              signalRef,
+              observation: {
+                sourceId: 'paid_weather_service',
+                kind: 'weather_service',
+                value: -5,
+                errorBand: 1,
+                accuracy: 0.82,
+                bias: 0.01,
+                conflictOfInterest: false,
+              },
+              observedAt: { yearIndex: 0, day: 1 },
+              dueAt: { yearIndex: 0, day: 1 },
+              expiresYearIndex: 0,
+              expiresDay: 4,
+              costCents: 0,
+              ownerHours: 0,
+              expiresAt: { yearIndex: 0, day: 4 },
+              signalExpiry: { yearIndex: 0, day: 4 },
+              capBps: 100,
+              accuracy: 0.82,
+              standingEffect: 'advice-error-band',
+            },
+          },
+        },
+      },
+    };
     const result = createOperationWorkOrder(state, 'harvest', {
       fieldId: state.fields[0]!.id,
     });
     expect(result.code).toBe('FROST_RISK');
-    expect(dataOf(result)['adviceReadId']).toBe(FROST_READ_ID);
+    expect(dataOf(result)['signalRef']).toBe(signalRef);
+    expect(dataOf(result)['enablingTool']).toBe('get_advice');
     expect(JSON.stringify(result)).not.toContain(SEED);
   });
 
@@ -416,9 +461,22 @@ describe('PWS-10 the service is observable', () => {
     ).toBe(true);
   });
 
-  test('negative: a run with no seam publishes no phantom info view', async () => {
+  test('negative: a run with no seam publishes no phantom reads or subscriptions', async () => {
     const observation = buildObservation(rich(await base()), { seed: SEED });
-    expect(observation.info).toBeUndefined();
+    expect(observation.info?.enablingTool).toBe('get_advice');
+    expect(observation.info?.adviceSources.map((source) => source.id)).toEqual([
+      'neighbour_coffee',
+      'extension_bulletin',
+      'crop_consultant',
+      'herd_veterinarian',
+      'farm_lender',
+      'equipment_dealer',
+      'market_analyst',
+      'paid_weather_service',
+    ]);
+    expect(observation.info?.adviceReads).toEqual([]);
+    expect(observation.info?.pendingAdvice).toEqual([]);
+    expect(observation.info?.subscriptionIds).toEqual([]);
   });
 });
 
@@ -554,5 +612,391 @@ describe('PWS-04 detailed forecast bands require weather_premium', () => {
       (premiumData.forecasts[0]?.confidence.tMaxC.p10 ?? 0);
     expect(premiumWidth).toBeLessThan(freeWidth);
     assertStateInvariants(premiumSession.run.state);
+  });
+});
+
+describe('Honest-advice F1: provisional weather reads never publish the raw truth', () => {
+  test('cold read centres every published temperature field on the noisy observation', async () => {
+    const state = rich(await base());
+    const result = invoke('get_advice', state, {
+      source: 'extension_bulletin',
+      topic: 'cold',
+    });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    const observation = data['observation'] as { readonly value: number };
+    const forecast = data['forecast'] as {
+      readonly point: { readonly tMinC: number };
+      readonly confidence: {
+        readonly tMinC: {
+          readonly p10: number;
+          readonly p50: number;
+          readonly p90: number;
+        };
+      };
+    };
+    expect(data['coldIndex']).toBe(observation.value);
+    expect(forecast.point.tMinC).toBe(observation.value);
+    expect(forecast.confidence.tMinC.p50).toBe(observation.value);
+    expect(forecast.confidence.tMinC.p10).toBeLessThanOrEqual(
+      observation.value,
+    );
+    expect(forecast.confidence.tMinC.p90).toBeGreaterThanOrEqual(
+      observation.value,
+    );
+  });
+
+  test('storm read omits the categorical truth and work-window verdict', async () => {
+    const data = dataOf(
+      invoke('get_advice', rich(await base()), {
+        source: 'paid_weather_service',
+        topic: 'storm',
+      }),
+    );
+    expect(data['storm']).toBeUndefined();
+    expect(data['workWindowCode']).toBeUndefined();
+  });
+
+  test('a 365-day cold sweep never publishes the raw forecast truth', async () => {
+    const baseState = rich(await base());
+    const adviceField = baseState.fields.find(
+      (field) => field.cropStand !== undefined,
+    );
+    const fieldOptions =
+      adviceField === undefined
+        ? undefined
+        : {
+            fieldId: adviceField.id,
+            profile: fieldWeatherProfileForField(adviceField),
+            ...(baseState.climate === undefined
+              ? {}
+              : { climate: baseState.climate }),
+            yearIndex: 0,
+          };
+    let differing = 0;
+    let leaked = 0;
+    for (let day = 1; day <= 365; day += 1) {
+      const state = { ...baseState, clock: clockAtTick((day - 1) * 4) };
+      const result = invoke('get_advice', state, {
+        source: 'extension_bulletin',
+        topic: 'cold',
+      });
+      expect(result.code).toBe('OK');
+      const data = dataOf(result);
+      const observation = data['observation'] as { readonly value: number };
+      const forecast = data['forecast'] as {
+        readonly point: { readonly tMinC: number };
+      };
+      const targetDay = Math.min(365, day + 1);
+      const truth = forecastWeatherWithConfidence(
+        SEED,
+        targetDay,
+        targetDay - day,
+        day,
+        fieldOptions,
+      ).point.tMinC;
+      if (observation.value !== truth) {
+        differing += 1;
+        if (data['coldIndex'] === truth || forecast.point.tMinC === truth) {
+          leaked += 1;
+        }
+      }
+      expect(data['coldIndex']).toBe(observation.value);
+      expect(forecast.point.tMinC).toBe(observation.value);
+    }
+    expect(differing).toBeGreaterThan(0);
+    expect(leaked).toBe(0);
+  });
+});
+
+describe('Honest-advice F2: paid weather commits through the dispatcher', () => {
+  test('every weather topic delivers a valid same-day signal', async () => {
+    for (const topic of [
+      'weather',
+      'heat',
+      'cold',
+      'storm',
+      'frost',
+    ] as const) {
+      const run = await createRun({ seed: SEED });
+      const session = createSession(run);
+      const advice = await invokeTool(session, 'get_advice', {
+        source: 'paid_weather_service',
+        topic,
+      });
+      expect(advice.ok).toBe(true);
+      assertStateInvariants(session.run.state);
+      const info = session.run.state.extendedSystems?.infoNetwork;
+      const ref = (advice.data as { signalRef?: string }).signalRef;
+      expect(typeof ref).toBe('string');
+      const signal = info?.deliveredSignals?.[ref as string];
+      expect(signal?.topic).toBe(topic);
+      expect(signal?.observation.value).toBeDefined();
+      const delivered = advanceAdviceNight(session.run.state, clockAtTick(0));
+      assertStateInvariants(delivered);
+      expect(
+        delivered.extendedSystems?.infoNetwork?.deliveredSignals?.[
+          ref as string
+        ]?.topic,
+      ).toBe(topic);
+    }
+  });
+});
+
+function deliveredSignal(
+  topic: string,
+  value: number,
+  overrides: Partial<PriceSignal> = {},
+): PriceSignal {
+  const observedAt = { yearIndex: 0, day: 1 };
+  return {
+    id: `delivered:${topic}`,
+    sourceId: 'paid_weather_service',
+    topic,
+    signalRef: `signal:${topic}`,
+    observation: {
+      sourceId: 'paid_weather_service',
+      kind: 'weather_service',
+      value,
+      errorBand: 0.05,
+      accuracy: 0.82,
+      bias: 0.01,
+      conflictOfInterest: false,
+    },
+    observedAt,
+    dueAt: observedAt,
+    expiresYearIndex: 0,
+    expiresDay: 4,
+    costCents: 0,
+    ownerHours: 0,
+    expiresAt: { yearIndex: 0, day: 4 },
+    signalExpiry: { yearIndex: 0, day: 4 },
+    capBps: 100,
+    accuracy: 0.82,
+    standingEffect: 'advice-error-band',
+    ...overrides,
+  };
+}
+
+function withSignals(
+  state: FarmState,
+  signals: readonly PriceSignal[],
+): FarmState {
+  const deliveredSignals: Record<string, PriceSignal> = {};
+  for (const signal of signals) deliveredSignals[signal.signalRef] = signal;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      infoNetwork: {
+        ...infoOf(state),
+        deliveredSignals: {
+          ...infoOf(state).deliveredSignals,
+          ...deliveredSignals,
+        },
+      },
+    },
+  };
+}
+
+describe('PW-01 heat and cold gate work', () => {
+  test('positive: heat refuses harvest/spray/plant at the published trigger', async () => {
+    const state = harvestable(rich(await base()));
+    const hot = withSignals(state, [deliveredSignal('heat', 35)]);
+    for (const operation of ['harvest', 'spray', 'plant'] as const) {
+      const result = createOperationWorkOrder(hot, operation, {
+        fieldId: state.fields[0]!.id,
+      });
+      expect(result.code).toBe('HEAT_RISK');
+      expect(dataOf(result)['enablingTool']).toBe('get_advice');
+    }
+    const cool = withSignals(state, [deliveredSignal('heat', 20)]);
+    expect(
+      createOperationWorkOrder(cool, 'harvest', {
+        fieldId: state.fields[0]!.id,
+      }).code,
+    ).not.toBe('HEAT_RISK');
+  });
+
+  test('positive: cold refuses a frost-tender harvest only below the threshold', async () => {
+    const state = harvestable(rich(await base()));
+    const cold = withSignals(state, [deliveredSignal('cold', -2)]);
+    const gated = createOperationWorkOrder(cold, 'harvest', {
+      fieldId: state.fields[0]!.id,
+    });
+    expect(gated.code).toBe('COLD_RISK');
+    expect(dataOf(gated)['enablingTool']).toBe('get_advice');
+    const mild = withSignals(state, [deliveredSignal('cold', 4)]);
+    expect(
+      createOperationWorkOrder(mild, 'harvest', {
+        fieldId: state.fields[0]!.id,
+      }).code,
+    ).not.toBe('COLD_RISK');
+  });
+});
+
+describe('PW-20 storm signal gates only its observed day', () => {
+  test('positive: an aged same-day-only storm signal stops blocking', async () => {
+    const state = harvestable(rich(await base()));
+    const storm = deliveredSignal('storm', 1, { topicData: { storm: true } });
+    const sameDay = withSignals(state, [storm]);
+    expect(
+      createOperationWorkOrder(sameDay, 'till', {
+        fieldId: state.fields[0]!.id,
+      }).code,
+    ).toBe('LIGHTNING_WINDOW');
+    const later = withSignals({ ...state, clock: clockAtTick(2 * 4) }, [storm]);
+    expect(
+      createOperationWorkOrder(later, 'till', {
+        fieldId: state.fields[0]!.id,
+      }).code,
+    ).not.toBe('LIGHTNING_WINDOW');
+  });
+});
+
+describe('PW-17 zero-lag paid weather is decision-usable the same day', () => {
+  test('positive: the returned signalRef resolves in deliveredSignals at once', async () => {
+    const state = rich(await base());
+    const result = invoke('get_advice', state, {
+      source: 'paid_weather_service',
+      topic: 'weather',
+    });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    const ref = data['signalRef'] as string;
+    expect(data['decisionUsableAt']).toEqual({
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    });
+    expect(infoOf(result.state).deliveredSignals?.[ref]?.topic).toBe('weather');
+    expect(infoOf(result.state).weatherSignalRequests ?? []).toHaveLength(0);
+  });
+});
+
+describe('PW-18 a zero-owner-hour read ignores the owner-hours cap', () => {
+  test('positive: 17 logged hours still allows the paid weather read', async () => {
+    const baseState = rich(await base());
+    const loaded: FarmState = {
+      ...baseState,
+      extendedSystems: {
+        ...baseState.extendedSystems,
+        infoNetwork: {
+          ...infoOf(baseState),
+          adviceOwnerHoursToday: 18,
+        },
+      },
+    };
+    const paid = invoke('get_advice', loaded, {
+      source: 'paid_weather_service',
+      topic: 'weather',
+    });
+    expect(paid.code).toBe('OK');
+    const free = invoke('get_advice', loaded, {
+      source: 'extension_bulletin',
+      topic: 'weather',
+    });
+    expect(free.code).toBe('NO_OPERATOR');
+  });
+});
+
+describe('PW-19 published frostGate matches the harvest gate', () => {
+  test('positive: a gated paid frost read equals the harvest FROST_RISK verdict', async () => {
+    let matched = false;
+    for (let day = 1; day <= 365 && !matched; day += 1) {
+      const state = harvestable(rich(await base()));
+      const dayState: FarmState = {
+        ...state,
+        clock: clockAtTick((day - 1) * 4),
+      };
+      const read = invoke('get_advice', dayState, {
+        source: 'paid_weather_service',
+        topic: 'frost',
+        field_id: state.fields[0]!.id,
+      });
+      expect(read.code).toBe('OK');
+      const data = dataOf(read);
+      if (data['frostGate'] === true) {
+        matched = true;
+        expect(data['cropId']).toBe('potato');
+        const order = createOperationWorkOrder(read.state, 'harvest', {
+          fieldId: state.fields[0]!.id,
+        });
+        expect(order.code).toBe('FROST_RISK');
+      }
+    }
+    expect(matched).toBe(true);
+  });
+});
+
+describe('PW-21 same-day dedupe survives more than 24 keys', () => {
+  test('positive: the 25th+ read cannot re-bill the first pair', async () => {
+    let state = rich(await base());
+    state = subscribe(state, 'market_news');
+    state = subscribe(state, 'advisory_desk');
+    const topics = [
+      'price',
+      'yield',
+      'basis',
+      'hta',
+      'supply_shock',
+      'buyer_reputation',
+      'weather',
+      'heat',
+      'cold',
+      'storm',
+      'frost',
+      'equipment',
+    ];
+    const pairs: [string, string][] = [];
+    for (const topic of topics) pairs.push(['market_analyst', topic]);
+    for (const topic of topics) pairs.push(['equipment_dealer', topic]);
+    pairs.push(['paid_weather_service', 'weather']);
+    for (const [source, topic] of pairs) {
+      const result = invoke('get_advice', state, { source, topic });
+      expect(result.code).toBe('OK');
+      state = result.state;
+    }
+    expect(infoOf(state).adviceRequestKeys?.length).toBeGreaterThan(24);
+    const before = state.ledger.postings.length;
+    const again = invoke('get_advice', state, {
+      source: pairs[0]![0],
+      topic: pairs[0]![1],
+    });
+    expect(again.code).toBe('DUPLICATE_ADVICE_REQUEST');
+    expect(again.state.ledger.postings.length).toBe(before);
+  });
+});
+
+describe('PW-02 free weather sources stage decision signals', () => {
+  test('positive: extension_bulletin stages and delivers a frost signal', async () => {
+    const state = rich(await base());
+    const result = invoke('get_advice', state, {
+      source: 'extension_bulletin',
+      topic: 'frost',
+    });
+    expect(result.code).toBe('OK');
+    const ref = dataOf(result)['signalRef'] as string;
+    expect(typeof ref).toBe('string');
+    expect(infoOf(result.state).weatherSignalRequests ?? []).toHaveLength(1);
+    const delivered = advanceAdviceNight(
+      result.state,
+      clockAtTick((result.state.clock.day + 2) * 4),
+    );
+    expect(
+      delivered.extendedSystems?.infoNetwork?.deliveredSignals?.[ref]?.topic,
+    ).toBe('frost');
+  });
+});
+
+describe('PW-22 ignored keys are echoed', () => {
+  test('positive: supplied herd_id is echoed without changing behaviour', async () => {
+    const state = rich(await base());
+    const result = invoke('get_advice', state, {
+      source: 'paid_weather_service',
+      topic: 'weather',
+      herd_id: 'herd-1',
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['ignoredArgs']).toEqual({ herd_id: 'herd-1' });
   });
 });

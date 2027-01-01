@@ -5,13 +5,19 @@ import {
   isStorageSensitiveCrop,
 } from '../../../src/farmbench/catalog/crops.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { RMA_CROP_PROFILES } from '../../../src/farmbench/engine/calibrated-finance.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { excessNitrogenHarvestOverlay } from '../../../src/farmbench/engine/crop-completion.ts';
+import { harvestBinCapacityBlock } from '../../../src/farmbench/engine/crop-completion-harvest.ts';
 import {
   diseaseIntervalInoculum,
   grainGradeAfterStorageDays,
+  grainWeightLbPerBushel,
+  isGrainWeightLot,
   refinedRotationQualityFactor,
   rotationPathogenPressure,
 } from '../../../src/farmbench/engine/crop-quality.ts';
+import { channelSaleUnit } from '../../../src/farmbench/engine/direct-channels.ts';
 import {
   cropHeatDamageShare,
   effectiveDryingAirTempC,
@@ -21,10 +27,13 @@ import {
   STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER,
   withWetHoldingClockAtHarvest,
 } from '../../../src/farmbench/engine/drying.ts';
+import { harvestToInventory } from '../../../src/farmbench/engine/harvest.ts';
+import { preventedPlantingCentsForCrop } from '../../../src/farmbench/engine/insurance-engine.ts';
 import {
   GRADE_DISCOUNTS,
   settledLotPriceCents,
 } from '../../../src/farmbench/engine/market-sale-paths.ts';
+import { ageStoredGrainGradesNight } from '../../../src/farmbench/engine/market-system.ts';
 import { cropUptakeBaseline } from '../../../src/farmbench/engine/nutrient-demand.ts';
 import {
   PEST_PROFILES,
@@ -42,6 +51,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   CONTRACT_FALLBACK_FACTOR,
   contractSettlementMode,
+  finalPlantingCoverage,
 } from '../../../src/farmbench/engine/timing-curves.ts';
 import {
   etDeficitYieldFactor,
@@ -449,7 +459,18 @@ describe('DB-08 the published harvest window gates dry-bean orders', () => {
       clock: { ...base.clock, day },
       fields: base.fields.map((candidate) =>
         candidate.id === field.id
-          ? { ...candidate, cropStand: { ...stand, stage: 'mature' } }
+          ? {
+              ...candidate,
+              cropStand: { ...stand, stage: 'mature' },
+              ...(candidate.zones === undefined
+                ? {}
+                : {
+                    zones: candidate.zones.map((zone) => ({
+                      ...zone,
+                      cropStand: { ...stand, stage: 'mature' },
+                    })),
+                  }),
+            }
           : candidate,
       ),
     };
@@ -461,7 +482,7 @@ describe('DB-08 the published harvest window gates dry-bean orders', () => {
     });
     expect(result.code).toBe('OUTSIDE_HARVEST_WINDOW');
     const data = result.data as Record<string, unknown>;
-    expect(data['enablingTool']).toBe('end_day');
+    expect(data['enablingTool']).toBe('advance_one_day');
   });
 
   test('the catalog window run days are used rather than calendar months', () => {
@@ -593,5 +614,241 @@ describe('DB-13 heat-damaged lots price consistently with their label', () => {
     expect(unknown.priceCentsPerUnit).toBe(
       settledLotPriceCents({ ...base, grade: 'US No. 3' }).priceCentsPerUnit,
     );
+  });
+});
+
+describe('DB-14 lb dry-bean lots enter the Night storage pipeline (F-01)', () => {
+  test('dry beans resolve a 60 lb/bu weight basis and count as grain-weight lots', () => {
+    expect(grainWeightLbPerBushel('dry_bean')).toBe(60);
+    expect(isGrainWeightLot({ productId: 'dry_bean', unit: 'lb' })).toBe(true);
+    expect(isGrainWeightLot({ productId: 'dry_bean', unit: 'bu' })).toBe(false);
+    expect(grainWeightLbPerBushel('pumpkin')).toBeUndefined();
+  });
+
+  test('a wet lb dry-bean lot shrinks through the 60 lb/bu conversion', () => {
+    const lbInput = {
+      lot: {
+        id: 'L-DB-LB',
+        productId: 'dry_bean',
+        quantity: 60_000,
+        unit: 'lb',
+        moisturePct: 20,
+        valueCents: 60_000 * 35,
+      },
+      prepMultiplier: 1,
+      moistureSpreadPct: 0,
+      stagedOutdoor: false,
+      storageSensitive: true,
+    };
+    const buInput = {
+      ...lbInput,
+      lot: { ...lbInput.lot, quantity: 1_000, unit: 'bu' },
+    };
+    const lbResult = grainNightShrinkLoss(lbInput);
+    const buResult = grainNightShrinkLoss(buInput);
+    expect(lbResult.loss).toBeGreaterThan(0);
+    expect(lbResult.loss).toBeCloseTo(buResult.loss * 60, 0);
+  });
+
+  test('ageStoredGrainGradesNight ages a stored lb dry-bean lot', () => {
+    const clock = clockAtTick((100 - 1) * 4 + 3);
+    const lot = {
+      id: 'L-DB-AGE',
+      productId: 'dry_bean',
+      quantity: 6_000,
+      unit: 'lb',
+      valueCents: 6_000 * 35,
+      grade: 'US No. 1',
+      moisturePct: 16,
+      storageQuality: {
+        cropId: 'dry_bean',
+        storedYearIndex: 0,
+        storedDay: 1,
+        handlingClass: 'grain',
+        storageLossPct: 0,
+      },
+    };
+    const aged = ageStoredGrainGradesNight([lot], clock);
+    expect(aged[0]?.grade).not.toBe('US No. 1');
+  });
+
+  test('a non-weight lot is left unchanged by the Night grade aging', () => {
+    const clock = clockAtTick((100 - 1) * 4 + 3);
+    const lot = {
+      id: 'L-OTHER',
+      productId: 'pumpkin',
+      quantity: 6_000,
+      unit: 'lb',
+      valueCents: 6_000 * 35,
+      grade: 'US No. 1',
+      moisturePct: 16,
+      storageQuality: {
+        cropId: 'pumpkin',
+        storedYearIndex: 0,
+        storedDay: 1,
+        handlingClass: 'grain',
+        storageLossPct: 0,
+      },
+    };
+    const aged = ageStoredGrainGradesNight([lot], clock);
+    expect(aged[0]?.grade).toBe('US No. 1');
+  });
+});
+
+describe('DB-15 the BIN_FULL gate covers lb dry-bean harvests (F-02)', () => {
+  function dryBeanStand() {
+    return {
+      ...createCropStand({
+        cropId: 'dry_bean',
+        baseTempC: 10,
+        gddTarget: 1100,
+        plantingDay: 130,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 2000,
+        yieldUnit: 'lb',
+      }),
+      stage: 'mature' as const,
+    };
+  }
+
+  test('full bushel bins block an lb dry-bean harvest', () => {
+    const base = buildStartingState(requireCatalog());
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('starting state has no field');
+    const stand = dryBeanStand();
+    const state: FarmState = {
+      ...base,
+      fields: base.fields.map((candidate) =>
+        candidate.id === field.id
+          ? { ...candidate, cropStand: stand }
+          : candidate,
+      ),
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-FILL',
+          productId: 'corn',
+          quantity: 1_000,
+          unit: 'bu',
+          valueCents: 0,
+          storageStructureId: 'grain_bin_hopper',
+        },
+      ],
+    };
+    const crop = findCropDefinition(requireCatalog().crops, 'dry_bean');
+    if (crop === undefined) throw new Error('dry_bean catalog row missing');
+    const block = harvestBinCapacityBlock({
+      state,
+      field: { ...field, cropStand: stand },
+      crop,
+    });
+    expect(block).not.toBeNull();
+    expect(block?.expectedLotBushels).toBeGreaterThan(0);
+  });
+
+  test('a bin with room does not spuriously block the harvest', () => {
+    const base = buildStartingState(requireCatalog());
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('starting state has no field');
+    const stand = dryBeanStand();
+    const crop = findCropDefinition(requireCatalog().crops, 'dry_bean');
+    if (crop === undefined) throw new Error('dry_bean catalog row missing');
+    const block = harvestBinCapacityBlock({
+      state: base,
+      field: { ...field, cropStand: stand },
+      crop,
+    });
+    expect(block).toBeNull();
+  });
+});
+
+describe('DB-16 split / foreign-material grading has a producer (F-03)', () => {
+  test('a harvested lot carries splits and FM, and a split refusal zeroes the sale', () => {
+    const lot = harvestToInventory({
+      id: 'L-DB-SPLITS',
+      cropId: 'dry_bean',
+      harvestedQuantity: 6_000,
+      unit: 'lb',
+      moisturePct: 16,
+      testWeight: 60,
+      grade: 'US No. 1',
+      valueCentsPerUnit: 35,
+      splitsPct: 12,
+      foreignMaterialPct: 2,
+      combineLossApplied: true,
+    });
+    expect(lot.splitsPct).toBe(12);
+    expect(lot.foreignMaterialPct).toBe(2);
+    const priced = settledLotPriceCents({
+      cropId: 'dry_bean',
+      lotId: lot.id,
+      quantity: lot.quantity,
+      valueCentsPerUnit: lot.valueCents / lot.quantity,
+      marketPriceCentsPerUnit: 35,
+      basePriceCentsPerUnit: 35,
+      grade: lot.grade,
+      moisturePct: 16,
+      splitsPct: lot.splitsPct,
+      foreignMaterialPct: lot.foreignMaterialPct,
+    });
+    expect(priced.refusal?.code).toBe('CROP_QUALITY_REFUSED');
+  });
+
+  test('a clean lot with no splits sells without refusal', () => {
+    const priced = settledLotPriceCents({
+      cropId: 'dry_bean',
+      lotId: 'L-DB-CLEAN',
+      quantity: 6_000,
+      valueCentsPerUnit: 35,
+      marketPriceCentsPerUnit: 35,
+      basePriceCentsPerUnit: 35,
+      grade: 'US No. 1',
+      moisturePct: 15,
+    });
+    expect(priced.refusal).toBeUndefined();
+  });
+});
+
+describe('DB-17 direct channels book dry beans in pounds (F-04)', () => {
+  test('direct_csa and food_hub declare lb and channelSaleUnit resolves lb', () => {
+    const catalog = requireCatalog();
+    for (const id of ['direct_csa', 'food_hub']) {
+      const channel = catalog.markets.channels.find((row) => row.id === id);
+      expect(channel?.unit_by_crop?.['dry_bean']).toBe('lb');
+      expect(channelSaleUnit(channel, 'dry_bean', 'lb')).toBe('lb');
+    }
+    const cornChannel = catalog.markets.channels.find(
+      (row) => row.id === 'direct_csa',
+    );
+    expect(channelSaleUnit(cornChannel, 'corn', 'bu')).toBe('bu');
+  });
+});
+
+describe('DB-18 dry beans carry a provisional RMA prevented-planting profile (F-06)', () => {
+  test('the 170 final planting day gates real insurance with a 0.6 factor', () => {
+    const profile = RMA_CROP_PROFILES.dry_bean;
+    expect(profile).toBeDefined();
+    expect(profile.finalPlantingDay).toBe(170);
+    expect(profile.preventedPlantingFactor).toBe(0.6);
+    expect(profile.projectedPriceCentsPerBu).toBe(2100);
+    expect(profile.aphBuPerAcre).toBeCloseTo(2000 / 60, 4);
+    expect(finalPlantingCoverage('dry_bean', 170)).toBe('covered');
+    expect(finalPlantingCoverage('dry_bean', 171)).toBe('void_uninsured');
+    expect(preventedPlantingCentsForCrop(10, 100_000, 'dry_bean')).toBe(
+      600_000,
+    );
+  });
+});
+
+describe('DB-19 dead weather helper is gone from the export surface (F-05)', () => {
+  test('weatherYear remains the live year sweep and weatherYearFor is not exported', async () => {
+    const weather = await import('../../../src/farmbench/engine/weather.ts');
+    expect(typeof weather.weatherYear).toBe('function');
+    expect(typeof weather.weatherForRunDay).toBe('function');
+    expect('weatherYearFor' in weather).toBe(false);
   });
 });

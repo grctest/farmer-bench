@@ -2,6 +2,12 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  dealerRepairQuoteCents,
+  repairValueGainCents,
+} from '../../../src/farmbench/engine/machinery.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   completeRepairJob,
@@ -14,9 +20,23 @@ import {
 } from '../../../src/farmbench/engine/shop.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
+import { shopToolEntries } from '../../../src/farmbench/tools/registry/shop.ts';
 
 async function base(): Promise<FarmState> {
   return buildStartingState(await loadCatalogBundle());
+}
+
+/** Coherent clock advanced by whole days from the current state clock. */
+function clockAfter(state: FarmState, days: number) {
+  const day = state.clock.day + days;
+  return clockAtTick(
+    (state.clock.yearIndex * 365 + day - 1) * 4 +
+      PHASES.indexOf(state.clock.phase),
+  );
 }
 
 // @lat: [[machinery-labor#Shop, parts and preventive maintenance]]
@@ -106,6 +126,90 @@ describe('shop, parts and preventive maintenance', () => {
     expect(
       shopAlerts(overdue).some((alert) => alert.id.startsWith('shop:due:')),
     ).toBe(true);
+  });
+
+  test('reordering an arrived part keeps delivered stock and waits the lead time', async () => {
+    const state = await base();
+    const first = orderParts(state, 'oil_filter', 1, state.clock);
+    if (!first.ok) throw new TypeError('first order failed');
+    const arrived: FarmState = {
+      ...first.state,
+      clock: clockAfter(first.state, 2),
+    };
+    expect(onHandParts(arrived, 'oil_filter')).toBe(1);
+    const reorder = orderParts(arrived, 'oil_filter', 5, arrived.clock);
+    if (!reorder.ok) throw new TypeError('reorder failed');
+    // The previously delivered unit stays on hand; the new batch is inbound.
+    expect(onHandParts(reorder.state, 'oil_filter')).toBe(1);
+    const line = shopFor(reorder.state).parts.find(
+      (item) => item.partId === 'oil_filter',
+    );
+    expect(line?.quantity).toBe(6);
+    expect(line?.arrivesDay).toBe(arrived.clock.day + 2);
+    const afterArrival: FarmState = {
+      ...reorder.state,
+      clock: clockAfter(reorder.state, 2),
+    };
+    expect(onHandParts(afterArrival, 'oil_filter')).toBe(6);
+    expect(() => assertStateInvariants(reorder.state)).not.toThrow();
+  });
+
+  test('manage_shop open honours express and explicit service kind', async () => {
+    const state = await base();
+    const machine = state.machinery.machines[0];
+    if (machine === undefined) throw new TypeError('no machine');
+    const stocked = orderParts(state, 'oil_filter', 1, state.clock);
+    if (!stocked.ok) throw new TypeError('stock failed');
+    const arrived: FarmState = {
+      ...stocked.state,
+      clock: clockAfter(stocked.state, 2),
+    };
+    const entry = shopToolEntries.find(
+      (candidate) => candidate.tool.name === 'manage_shop',
+    );
+    if (entry === undefined) throw new TypeError('missing manage_shop');
+    const opened = entry.tool.invoke(arrived, {
+      action: 'open',
+      machineId: machine.machineId,
+      partId: 'oil_filter',
+      express: true,
+      kind: 'service',
+    });
+    expect(opened.code).toBe('OK');
+    const job = shopFor(opened.state).jobs[0];
+    expect(job?.kind).toBe('service');
+    const gain = Math.min(20, Math.max(0, 100 - machine.condition));
+    expect(job?.quoteCents).toBe(dealerRepairQuoteCents(machine, gain, true));
+    expect(job?.quoteCents ?? 0).toBeLessThanOrEqual(
+      Math.ceil(repairValueGainCents(machine, gain) * 1.5),
+    );
+  });
+
+  test('a repeated open is a clean registered rejection at the dispatcher', async () => {
+    const run = await createRun({ seed: '1' });
+    const machine = run.state.machinery.machines[0];
+    if (machine === undefined) throw new TypeError('no machine');
+    const stocked = orderParts(run.state, 'oil_filter', 1, run.state.clock);
+    if (!stocked.ok) throw new TypeError('stock failed');
+    const arrived: FarmState = {
+      ...stocked.state,
+      clock: clockAfter(stocked.state, 2),
+    };
+    const opened = openRepairJob(
+      arrived,
+      machine.machineId,
+      'oil_filter',
+      arrived.clock,
+    );
+    if (!opened.ok) throw new TypeError('open failed');
+    const session = createSession({ ...run, state: opened.state });
+    const second = await invokeTool(session, 'manage_shop', {
+      action: 'open',
+      machineId: machine.machineId,
+      partId: 'oil_filter',
+    });
+    expect(second.status).toBe('rejected');
+    expect(second.code).toBe('JOB_ALREADY_OPEN');
   });
 });
 

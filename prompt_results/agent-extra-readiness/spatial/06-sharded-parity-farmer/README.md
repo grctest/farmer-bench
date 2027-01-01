@@ -2,7 +2,19 @@
 
 Audit of `prompts/extra-prompts/spatial/06-sharded-parity-farmer.md` — does the reference/sharded Night-close parity harness actually compare two implementations and publish a trustworthy result? Re-derived on 2026-12-29 from current source plus fixed-seed (`--seed 1`) probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Implemented and verified — every finding in this report is fixed in the current tree.** The parity harness now publishes a trustworthy, canonical-checksum-gated verdict and is reachable/observable by an agent:
+
+- `parityFailuresForSample` (and therefore `comparePerformanceProfile` → `performanceParity.pass` → `publishable`) gates on canonical 6dp `checksumScalar` identity; exact-bit identity and digests are published diagnostics. The performance profile now evaluates an 18-layer interleaved raster with non-associative values.
+- `shardParityNoticeForEntry` and the new `gridShardParityForEntry` shape the live layers into one interleaved `cells × 18` raster with `layers = 18`, matching the kernel stride, and report "grid reduction parity".
+- `get_grid_status` publishes a per-field `shardParity` block and the new read-only `get_shard_parity` tool returns it on demand, so an agent playing a season can observe the guarantee.
+- The summary `parity` block carries the worst-case shard count (8), `--profile` publishes per-count deltas, `grid_night_close` is timed on the 8-shard path, the contradictory `advisory` flag is gone, and `hashF32` hashes true 4-byte float32 values.
+- `verifyNightCloseParity` is now called by `runPerformanceProfile`; the dead `shardChunks` export was removed and its test retargeted to `planGridShards`. Omitting `shardCount` now defaults to 4 shards.
+
+See `findings-and-fixes.md#Implementation status (2026-12-31)` for the per-finding table and `verification.md` for the commands and results. The original audit verdict below is retained as evidence.
+
+## Audit verdict (pre-implementation — retained evidence)
 
 **Partially working — the comparison is real and wired into the release gate, but the published guarantee is not trustworthy and is not reachable by an agent.**
 

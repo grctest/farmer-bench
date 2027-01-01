@@ -13,6 +13,10 @@ import {
   grazingDaysAvailable,
   type PastureState,
 } from './housing-grazing.ts';
+import {
+  DAILY_FEED_KG_PER_HEAD,
+  DAILY_WATER_L_PER_HEAD,
+} from './livestock-constants.ts';
 import type { FarmState } from './state/types.ts';
 
 export interface ReserveQuality {
@@ -154,6 +158,7 @@ export function conditionDrift(input: {
   readonly thermalStress?: number;
   readonly diseaseSeverity?: number;
   readonly deficiencySeverity?: number;
+  readonly husbandryStress?: number;
 }): ConditionDriftResult {
   const condition = assertCondition(input.conditionScore);
   const feed = clamp01(input.feedSufficiency);
@@ -162,6 +167,7 @@ export function conditionDrift(input: {
   const thermal = Math.max(0, input.thermalStress ?? 0);
   const disease = clamp01(input.diseaseSeverity ?? 0);
   const deficiency = clamp01(input.deficiencySeverity ?? 0);
+  const husbandry = Math.max(0, input.husbandryStress ?? 0);
   const reasons: string[] = [];
   let delta = 0.02;
   if (deficiency > 0) {
@@ -183,6 +189,10 @@ export function conditionDrift(input: {
   if (disease > 0) {
     delta -= disease * 0.2;
     reasons.push('disease load');
+  }
+  if (husbandry > 0) {
+    delta -= husbandry * 0.15;
+    reasons.push('husbandry pressure');
   }
   if (health < 0.5) {
     delta -= 0.1;
@@ -304,8 +314,36 @@ export function reserveCoverageDaysForHerd(
   return reserveCoverageDays(reserve, dailyNeedPerHead * Math.max(0, head));
 }
 
+/** Per-head need rows for the herd's deterministic nutrition allocator. */
+export function herdNutritionNeeds(
+  herdId: string,
+  head: number,
+  feedNeedPerHead: number,
+  waterNeedPerHead: number,
+): HeadNeed[] {
+  const count = Math.max(0, Math.floor(head));
+  const needs: HeadNeed[] = [];
+  for (let index = 0; index < count; index += 1) {
+    needs.push({
+      id: `${herdId}:${index}`,
+      feedNeed: feedNeedPerHead,
+      waterNeed: waterNeedPerHead,
+    });
+  }
+  return needs;
+}
+
+/** Structured reserve alert with the enabling tool that clears it. */
+export interface ReserveAlertDetail {
+  readonly kind: 'feed_quality' | 'water_frozen' | 'feed_cover' | 'water_cover';
+  readonly message: string;
+  readonly enablingTool: 'manage_livestock' | 'manage_water';
+  readonly action?: 'feed' | 'fill';
+}
+
 /** Builds the agent-facing reserve quality/coverage report for one herd. */
 export function reserveQualityReport(input: {
+  readonly herdId?: string;
   readonly feedReserveKg: number;
   readonly feedReserveValueCents: number;
   readonly waterReserveL: number;
@@ -331,6 +369,18 @@ export function reserveQualityReport(input: {
   readonly feedDaysRemaining: number;
   readonly waterDaysRemaining: number;
   readonly alerts: readonly string[];
+  readonly alertDetails: readonly ReserveAlertDetail[];
+  readonly worstHunger: HungerTier;
+  readonly worstThirst: ThirstTier;
+  readonly affectedHead: number;
+  readonly hungryHeads: number;
+  readonly thirstyHeads: number;
+  readonly hungryShare: number;
+  readonly thirstyShare: number;
+  readonly feedShare: number;
+  readonly waterShare: number;
+  readonly feedShortfall: boolean;
+  readonly waterShortfall: boolean;
 } {
   const valuePerKg =
     input.feedReserveKg > 0
@@ -366,26 +416,85 @@ export function reserveQualityReport(input: {
   const usableFeedKg = usableReserve(input.feedReserveKg, feedQuality);
   const usableWaterL = usableReserve(input.waterReserveL, waterQuality);
   const head = input.head === undefined ? 1 : Math.max(0, input.head);
-  const feedNeed = input.dailyFeedKg * head;
-  const waterNeed = input.dailyWaterL * head;
+  const feedDays = reserveCoverageDaysForHerd(
+    usableFeedKg,
+    input.dailyFeedKg,
+    head,
+  );
+  const waterDays = reserveCoverageDaysForHerd(
+    usableWaterL,
+    input.dailyWaterL,
+    head,
+  );
   const alerts: string[] = [];
-  if (feedQuality < 0.8) alerts.push('low feed quality');
-  if (frozenWaterFraction > 0) alerts.push('water frozen');
-  if (reserveCoverageDays(usableFeedKg, feedNeed) < 1) {
-    alerts.push('feed under one day');
+  const alertDetails: ReserveAlertDetail[] = [];
+  const pushAlert = (detail: ReserveAlertDetail): void => {
+    alerts.push(detail.message);
+    alertDetails.push(detail);
+  };
+  if (feedQuality < 0.8) {
+    pushAlert({
+      kind: 'feed_quality',
+      message: 'low feed quality',
+      enablingTool: 'manage_livestock',
+      action: 'feed',
+    });
   }
-  if (reserveCoverageDays(usableWaterL, waterNeed) < 1) {
-    alerts.push('water under one day');
+  if (frozenWaterFraction > 0) {
+    pushAlert({
+      kind: 'water_frozen',
+      message: 'water frozen',
+      enablingTool: 'manage_water',
+    });
   }
+  if (feedDays < 1) {
+    pushAlert({
+      kind: 'feed_cover',
+      message: 'feed under one day',
+      enablingTool: 'manage_livestock',
+      action: 'feed',
+    });
+  }
+  if (waterDays < 1) {
+    pushAlert({
+      kind: 'water_cover',
+      message: 'water under one day',
+      enablingTool: 'manage_water',
+      action: 'fill',
+    });
+  }
+  const nutrition = herdDetailNutritionStatus({
+    herdId: input.herdId ?? '',
+    needs: herdNutritionNeeds(
+      input.herdId ?? '',
+      head,
+      input.dailyFeedKg,
+      input.dailyWaterL,
+    ),
+    usableFeed: usableFeedKg,
+    usableWater: usableWaterL,
+  });
   return {
     feedQuality,
     waterQuality,
     frozenWaterFraction,
     usableFeedKg: Math.round(usableFeedKg * 100) / 100,
     usableWaterL: Math.round(usableWaterL * 100) / 100,
-    feedDaysRemaining: roundDays(reserveCoverageDays(usableFeedKg, feedNeed)),
-    waterDaysRemaining: roundDays(reserveCoverageDays(usableWaterL, waterNeed)),
+    feedDaysRemaining: roundDays(feedDays),
+    waterDaysRemaining: roundDays(waterDays),
     alerts,
+    alertDetails,
+    worstHunger: nutrition.worstHunger,
+    worstThirst: nutrition.worstThirst,
+    affectedHead: nutrition.affectedHead,
+    hungryHeads: nutrition.hungryHeads,
+    thirstyHeads: nutrition.thirstyHeads,
+    hungryShare: nutrition.hungryShare,
+    thirstyShare: nutrition.thirstyShare,
+    feedShare: nutrition.feedShare,
+    waterShare: nutrition.waterShare,
+    feedShortfall: nutrition.feedShortfall,
+    waterShortfall: nutrition.waterShortfall,
   };
 }
 
@@ -411,11 +520,20 @@ export interface PublishedReserveStatus {
 }
 
 export function publishedReserveStatus(input: {
+  readonly herdId?: string;
   readonly feedReserveKg: number;
   readonly feedReserveValueCents: number;
   readonly waterReserveL: number;
   readonly tMinC: number;
   readonly heatedWater?: boolean;
+  readonly waterQualityScore?: number;
+  readonly troughSpaces?: number;
+  readonly flowLpm?: number;
+  readonly waterSizing?: {
+    readonly adequate: boolean;
+    readonly requiredSpaces: number;
+    readonly requiredFlowLpm: number;
+  } | null;
   readonly dailyFeedKg: number;
   readonly dailyWaterL: number;
   readonly head: number;
@@ -583,11 +701,8 @@ export function allocateProportionalShares(
 }
 
 /**
- * @deprecated Use allocateProportionalShares; retained for compatibility.
+ * Tiers every head's shares without changing their timing.
  */
-export const allocateSequentialShares = allocateProportionalShares;
-
-/** Tiers every head's shares without changing their timing. */
 export function tierHeadsNutrition(
   heads: readonly HeadNutritionShare[],
 ): HeadNutritionTier[] {
@@ -785,6 +900,10 @@ export interface ReserveAlertOptions {
   readonly dailyFeedKgPerHerd?: (
     herd: FarmState['livestock'][number],
   ) => number;
+  /** Per-herd water-need override (species catalog baseline aware). */
+  readonly dailyWaterLPerHerd?: (
+    herd: FarmState['livestock'][number],
+  ) => number | undefined;
   /** Per-herd heating authority (shared stock-water round). */
   readonly heatedWaterPerHerd?: (
     herd: FarmState['livestock'][number],
@@ -823,24 +942,38 @@ export function reserveAlerts(
     options.feedAlertDays ?? DEFAULT_FEED_ALERT_DAYS,
   );
   const tMinC = options.tMinC ?? DEFAULT_ALERT_T_MIN_C;
-  const dailyFeedKg = Math.max(
-    0,
-    options.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
-  );
-  const dailyWaterL = Math.max(
-    0,
-    options.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
-  );
+  const dailyFeedKg =
+    options.dailyFeedKgPerHead === undefined
+      ? undefined
+      : Math.max(0, options.dailyFeedKgPerHead);
+  const dailyWaterL =
+    options.dailyWaterLPerHead === undefined
+      ? undefined
+      : Math.max(0, options.dailyWaterLPerHead);
   const droughtActive = droughtActiveForState(state, state.clock);
   const alerts: ReserveAlert[] = [];
   for (const herd of state.livestock ?? []) {
     const herdTMinC = options.tMinCPerHerd?.(herd) ?? tMinC;
-    const herdDailyFeedKg = options.dailyFeedKgPerHerd?.(herd) ?? dailyFeedKg;
+    const herdDailyFeedKg = Math.max(
+      0,
+      options.dailyFeedKgPerHerd?.(herd) ??
+        dailyFeedKg ??
+        DAILY_FEED_KG_PER_HEAD[herd.speciesId] ??
+        DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+    );
+    const herdDailyWaterL = Math.max(
+      0,
+      options.dailyWaterLPerHerd?.(herd) ??
+        dailyWaterL ??
+        DAILY_WATER_L_PER_HEAD[herd.speciesId] ??
+        DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+    );
     const herdHeated =
       options.heatedWaterPerHerd?.(herd) ??
       options.heatedWater ??
       herd.waterQuality?.heated === true;
     const report = reserveQualityReport({
+      herdId: herd.id,
       feedReserveKg: herd.feedReserveKg ?? 0,
       feedReserveValueCents: herd.feedReserveValueCents ?? 0,
       waterReserveL: herd.waterReserveL ?? 0,
@@ -855,8 +988,13 @@ export function reserveAlerts(
       ...(herd.waterQuality?.flowLpm === undefined
         ? {}
         : { flowLpm: herd.waterQuality.flowLpm }),
+      waterSizing: herdWaterSizing(
+        herd.speciesId,
+        herd.head,
+        herd.waterQuality,
+      ),
       dailyFeedKg: herdDailyFeedKg,
-      dailyWaterL: dailyWaterNeedLPerHead(dailyWaterL, droughtActive),
+      dailyWaterL: dailyWaterNeedLPerHead(herdDailyWaterL, droughtActive),
       head: herd.head,
     });
     if (report.feedDaysRemaining < alertDays) {
@@ -897,6 +1035,11 @@ export function reserveAlerts(
         enablingTool: 'get_herd_status',
       });
     }
+    alerts.push(
+      ...nutritionShareAlerts(
+        nutritionStatusFromReport(herd.id, report, herd.head),
+      ),
+    );
   }
   return alerts;
 }
@@ -911,8 +1054,73 @@ export interface HerdDetailNutritionStatus {
   readonly thirstyHeads: number;
   readonly hungryShare: number;
   readonly thirstyShare: number;
+  readonly feedShare: number;
+  readonly waterShare: number;
   readonly feedShortfall: boolean;
   readonly waterShortfall: boolean;
+}
+
+/** Projects a reserve report into the herd-detail nutrition status shape. */
+export function nutritionStatusFromReport(
+  herdId: string,
+  report: Pick<
+    ReturnType<typeof reserveQualityReport>,
+    | 'worstHunger'
+    | 'worstThirst'
+    | 'affectedHead'
+    | 'hungryHeads'
+    | 'thirstyHeads'
+    | 'hungryShare'
+    | 'thirstyShare'
+    | 'feedShare'
+    | 'waterShare'
+    | 'feedShortfall'
+    | 'waterShortfall'
+  >,
+  head: number,
+): HerdDetailNutritionStatus {
+  return {
+    herdId,
+    head,
+    worstHunger: report.worstHunger,
+    worstThirst: report.worstThirst,
+    affectedHead: report.affectedHead,
+    hungryHeads: report.hungryHeads,
+    thirstyHeads: report.thirstyHeads,
+    hungryShare: report.hungryShare,
+    thirstyShare: report.thirstyShare,
+    feedShare: report.feedShare,
+    waterShare: report.waterShare,
+    feedShortfall: report.feedShortfall,
+    waterShortfall: report.waterShortfall,
+  };
+}
+
+/** Trough/flow sizing from persisted water records, mirroring sizeWater. */
+export function herdWaterSizing(
+  speciesId: string,
+  head: number,
+  waterQuality:
+    | { readonly troughSpaces?: number; readonly flowLpm?: number }
+    | undefined,
+): {
+  readonly adequate: boolean;
+  readonly requiredSpaces: number;
+  readonly requiredFlowLpm: number;
+} | null {
+  const troughSpaces = waterQuality?.troughSpaces;
+  const flowLpm = waterQuality?.flowLpm;
+  if (troughSpaces === undefined || flowLpm === undefined) return null;
+  const safeHead = Math.max(1, Math.floor(head));
+  const perSpace =
+    speciesId === 'dairy_cow' || speciesId === 'beef_cow_calf' ? 10 : 20;
+  const requiredSpaces = Math.max(1, Math.ceil(safeHead / perSpace));
+  const requiredFlowLpm = Math.round((safeHead / 10) * 0.5 * 10) / 10;
+  return {
+    adequate: troughSpaces >= requiredSpaces && flowLpm >= requiredFlowLpm,
+    requiredSpaces,
+    requiredFlowLpm,
+  };
 }
 
 export function herdDetailNutritionStatus(input: {
@@ -927,6 +1135,14 @@ export function herdDetailNutritionStatus(input: {
     input.usableWater,
   );
   const affected = new Set([...flags.hungryIds, ...flags.thirstyIds]);
+  const totalFeedNeed = input.needs.reduce(
+    (total, need) => total + need.feedNeed,
+    0,
+  );
+  const totalWaterNeed = input.needs.reduce(
+    (total, need) => total + need.waterNeed,
+    0,
+  );
   return {
     herdId: input.herdId,
     head: flags.head,
@@ -937,6 +1153,10 @@ export function herdDetailNutritionStatus(input: {
     thirstyHeads: flags.thirstyHeads,
     hungryShare: flags.hungryShare,
     thirstyShare: flags.thirstyShare,
+    feedShare:
+      totalFeedNeed > 0 ? Math.min(1, input.usableFeed / totalFeedNeed) : 1,
+    waterShare:
+      totalWaterNeed > 0 ? Math.min(1, input.usableWater / totalWaterNeed) : 1,
     feedShortfall: flags.feedShortfall,
     waterShortfall: flags.waterShortfall,
   };

@@ -4,6 +4,13 @@ Audit of `prompts/scenario-prompts/61-beneficial-insects-farmer.md`, re-derived 
 
 ## Overall verdict
 
+**Fully functional (technical support)** — every defect raised by the 2026-12-29 audit (BI-01 through BI-09) has been implemented at the root cause and verified by targeted regression tests. The biological-control release loop is wired end to end (`release_beneficials` and `manage_greenhouse action=beneficials` → cash and dated release records → crop-quality suppression → harvest quality and yield), lot-backed releases now write down inventory and net the cash charge, protected crops have reachable beneficials, and per-guild settlement matches reads.
+
+- **Technical support**: Fully functional. BI-01 through BI-09 implemented and verified; no open findings, no blockers. Evidence in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+- **Economic result**: not established. No fixed-seed 365-day profitability run was executed; the source arithmetic in [07-profit.md](07-profit.md) is a sensitivity analysis only and makes no profitability claim.
+
+### Original audit verdict (2026-12-29, superseded by the implementation above)
+
 **Partially functional** — the biological-control release loop is wired end to end in current source (`release_beneficials` and `manage_greenhouse action=beneficials` → cash and dated release records → crop-quality suppression → harvest quality and yield), but the audit found source-verified defects that make settlement materially inaccurate and the lot-backed path uneconomic. Runtime behaviour was **not re-probed**.
 
 - **Technical support**: Partially functional. Core loop present and live; defects BI-01 through BI-09 remain.
@@ -18,6 +25,8 @@ Audit of `prompts/scenario-prompts/61-beneficial-insects-farmer.md`, re-derived 
 | Opening scenario | `buildStartingState` default: one 40-acre field `F-001`, no crop stand, cash 10,000,000¢, day 1, year 0, morning; no protected structure; no beneficial inventory |
 | Horizon | 365 days (`DAYS_PER_CROP_YEAR`), 4 phases/day (`PHASES_PER_DAY`) |
 | Runtime probe | none — runtime behaviour marked not re-probed |
+
+**Implementation verification (2026-12-30):** targeted Bun regression tests (`tests/unit/v6-beneficial-insects.test.ts` plus the existing beneficial/greenhouse/pest suites), `bunx biome check`, and `tsc --noEmit` all pass; see [verification.md](verification.md) and the implementation status in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence classes
 

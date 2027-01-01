@@ -7,19 +7,19 @@ Seed: `1` (fixed). Evidence classes: `source-verified`, `engine-probed`, `dispat
 
 ## Overall verdict
 
-**CONDITIONALLY READY — the delayed, noisy, decision-readable soil loop works end-to-end, but the latency contract leaks through one read path and the decision seam is advisory-only.**
+**READY — every defect recorded by this audit is implemented and verified.**
 
-The core loop is real: `soil_test` charges per-composite cash and records a seeded record, `soilTestTurnaroundDays` + `addSoilTestBusinessDays` set a delayed availability day, `soilTestResultAvailable` withholds composites/credit/IDW until that day, sampling conditions visibly change the noisy reading, the available test changes the MRTN band, and a night settlement stamps the record once.
+The core loop works end-to-end: `soil_test` charges per-composite cash and records a seeded record, `soilTestTurnaroundDays` + `addSoilTestBusinessDays` set a delayed availability day, `soilTestResultAvailable` withholds composites/credit/IDW until that day, sampling conditions visibly change the noisy reading, the available test changes the MRTN band and now the booked `fertilise_field` rate, and a night settlement stamps the record once with visible applied kg/ha.
 
-Defects recorded (details in [findings-and-fixes.md](findings-and-fixes.md)):
+Original audit findings (all now implemented; details and evidence in [findings-and-fixes.md](findings-and-fixes.md) → Implementation status):
 
-1. **High** — `get_management_zones` publishes pending precision-grid management zones and P/K prescription rates immediately after `soil_test`, before the lab result is available.
-2. **Medium** — `get_soil_report` rejects the documented `fieldId`/`field_id` argument at dispatcher validation (`VALIDATION_ERROR`), while its alias `get_soil_status` accepts it.
-3. **Medium** — an old soil test on bare ground never decays: the MRTN band uses full `freshnessFactor = 1`, while `createFertilizerWorkOrder` always decays the same record. The two advisory consumers disagree.
-4. **Medium** — the nitrate credit is advisory-only: it changes the MRTN band and can add a `corn_underfed` warning, but it never changes the nitrogen rate that `fertilise_field` books.
-5. **Low** — the state-derived sampling-condition path can never trigger the `waterlogging` invalidation (WFPS max 0.5 vs threshold 0.9); the `recent_heavy_rain` gate is unreachable at seed 1 (max 7-day rain 23.8 mm).
-6. **Low** — `scout_field_visit` has no effect on soil-test sampling conditions (the prompt's assumed mechanism does not exist).
-7. **Low** — `settleSoilTestNitrateCredits` stamps `nitrateCreditSettlement` even when the top-up gap is zero, and the record does not expose the actually applied kg/ha.
+1. **High** — `get_management_zones` now withholds pending precision-grid management zones and P/K prescription rates until availability.
+2. **Medium** — `get_soil_report` and its alias `get_soil_status` both accept the documented `fieldId`/`field_id` argument (verified + regression test).
+3. **Medium** — bare-ground tests decay by age through one shared decision helper; the MRTN band, fertilizer work order, report and settlement agree; results older than 1,460 days are flagged `stale`.
+4. **Medium** — the nitrate credit now changes the booked N rate: a `fertilizer_n` order with no supplied rate defaults to the credited recommendation, and every `fertilizer-n` result echoes `creditedRateLbNPerAcre`/`nitrateCreditLbNPerAcre` and warns when a supplied rate is below the credited rate (pre-plant included).
+5. **Low** — state-derived sampling conditions now use the reachable pre-drain plant-available water fraction, so the `waterlogging` invalidation fires at seed 1; `recent_heavy_rain` is reachable at seed 1 (87.9 mm max 7-day rain).
+6. **Low** — a fresh (`<=3` days) moisture `scout_field_visit` observation now feeds subsequent soil-test sampling conditions (precipitation history and available water).
+7. **Low** — `settleSoilTestNitrateCredits` now exposes `appliedKgHa`, `poolBeforeKgHa` and `poolAfterKgHa`, and `get_soil_report` surfaces `nitrateCreditSettlement`.
 
 ## Stage documents
 
@@ -27,12 +27,12 @@ Defects recorded (details in [findings-and-fixes.md](findings-and-fixes.md)):
 |---|---|---|
 | 1. Sampling | [01-sampling.md](01-sampling.md) | Works; caller sampling conditions correctly ignored + echoed |
 | 2. Turnaround | [02-turnaround.md](02-turnaround.md) | Works; bounded, seeded, business-day calendar |
-| 3. Availability gate | [03-availability-gate.md](03-availability-gate.md) | Gate works; **pending zone leak + fieldId schema defect** |
-| 4. Noisy reading | [04-noisy-reading.md](04-noisy-reading.md) | Works (engine + dispatcher); waterlogging branch unreachable |
-| 5. Credit timing | [05-credit-timing.md](05-credit-timing.md) | Credit gated correctly; settlement reporting gap |
-| 6. Dating | [06-dating.md](06-dating.md) | Age exposed; **bare-ground staleness not decayed; consumers disagree** |
-| 7. Decision | [07-decision.md](07-decision.md) | Band changes after availability; **rate remains caller-set** |
-| 8. Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Cash + ledger + record settle; applied kg/ha not exposed |
+| 3. Availability gate | [03-availability-gate.md](03-availability-gate.md) | Gate works; pending zone leak and fieldId schema defect fixed |
+| 4. Noisy reading | [04-noisy-reading.md](04-noisy-reading.md) | Works (engine + dispatcher); waterlogging and heavy-rain branches reachable at seed 1 |
+| 5. Credit timing | [05-credit-timing.md](05-credit-timing.md) | Credit gated correctly; settlement reports applied kg/ha |
+| 6. Dating | [06-dating.md](06-dating.md) | Age exposed; bare-ground staleness decayed; consumers agree; stale flag |
+| 7. Decision | [07-decision.md](07-decision.md) | Band changes after availability and defaults the booked `fertilise_field` rate |
+| 8. Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Cash + ledger + record settle; applied kg/ha surfaced |
 
 ## Supporting evidence
 
@@ -43,6 +43,8 @@ Defects recorded (details in [findings-and-fixes.md](findings-and-fixes.md)):
   - `probe-02-condition-noise.seed1.{ts,out}`
   - `probe-03-credit-decision.seed1.{ts,out}`
   - `probe-04-pending-and-scout.seed1.{ts,out}`
+  - `probe-*.seed1.post-fix.out` — post-fix reruns of the same scripts
+    captured after implementation.
 
 ## Re-run
 

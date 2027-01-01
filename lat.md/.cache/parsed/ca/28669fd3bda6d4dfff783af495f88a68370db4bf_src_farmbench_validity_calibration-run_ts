@@ -1,0 +1,2 @@
+v6:0807fc85595c99a6709f0b6c247b472fae6827b4
+{"path":"src/farmbench/validity/calibration-run.ts","symbols":[{"name":"CalibrationRunEvidence","kind":"interface","startLine":16,"endLine":46,"signature":"interface CalibrationRunEvidence {"},{"name":"calibrationRunEvidence","kind":"function","startLine":54,"endLine":81,"signature":"function calibrationRunEvidence("}],"timings":{"readMs":2.1233179999981076,"hashMs":0.09502000000065891,"cacheReadMs":1.4860999999946216,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.5681890000050771}}

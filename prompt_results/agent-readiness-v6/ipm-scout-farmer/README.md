@@ -4,10 +4,25 @@ Audit of `prompts/scenario-prompts/40-ipm-scout-farmer.md`, re-derived from the 
 
 ## Overall verdict
 
-**Partially functional** — the threshold-scouting tech tree is exposed and wired end-to-end (scout → threshold advice → spray work order → activation → completion settlement → harvest/NAV), but three High-severity defects sit in the treatment decision itself: the threshold decision is never re-checked at spray activation (IPM-01), resistance is gated on the field-wide peak rather than the product's mode so mode rotation cannot pass once any mode saturates (IPM-04), and scouting record identity collides between the free walk and the paid visit (IPM-03), with a zone-scoped scout still persisted as a field-level read (IPM-02).
+**Fully functional (source-verified; targeted regressions pass)** — all open findings IPM-01 through IPM-10 have been implemented and verified with targeted regression tests. The threshold-scouting loop now re-checks the economic threshold at activation/resume, scopes zone reads, allocates unique scouting record IDs through one shared allocator, gates resistance per product mode, resets the projection streak per season, uses stage- and guild-aware alerts and economic thresholds, suppresses re-treatment inside the minimum interval, aligns the paid visit with the walk's epidemiology model, and defers the RUP certification cut to activation.
 
-- Technical support: **source-verified defects**; no fixed-seed dispatcher probe was executed.
-- Economic result: **not verified**. Source-derived arithmetic shows threshold treatment can pay at catalogue values; no seed-1 or multi-seed run was performed and no profit claim is made.
+- Technical support: **source-verified and regression-tested**; no fixed-seed dispatcher probe was executed.
+- Economic result: **not verified at runtime**. Source-derived arithmetic shows threshold treatment can pay at catalogue values; no seed-1 or multi-seed run was performed and no profit claim is made.
+
+## Remediation status (2026-12-31)
+
+| ID | Severity | Current status |
+|---|---|---|
+| IPM-01 | High | Implemented and verified — threshold re-checked at activation and resume |
+| IPM-02 | High | Implemented and verified — zone-scoped reads carry scope and cannot authorize whole-field sprays |
+| IPM-03 | High | Implemented and verified — one shared scouting ID allocator plus invariant |
+| IPM-04 | High | Implemented and verified — resistance gate evaluates the incoming product mode |
+| IPM-05 | Medium | Implemented and verified — per-season streak reset and trajectory published |
+| IPM-06 | Medium | Implemented and verified — stage- and guild-aware alerts; economic threshold on status |
+| IPM-07 | Medium | Implemented and verified — recent control suppresses treat and the gate enforces the interval |
+| IPM-08 | Medium | Implemented and verified — paid visit uses the walk's state-derived epidemiology |
+| IPM-09 | Low | Implemented and verified — `nextFieldScoutingId` wired to walk/visit/worker |
+| IPM-10 | Low | Implemented and verified — RUP cut deferred to activation when no operator is bound |
 
 ## Audit configuration (planned; not executed)
 
@@ -27,7 +42,21 @@ Audit of `prompts/scenario-prompts/40-ipm-scout-farmer.md`, re-derived from the 
 - **runtime-probed** — none.
 - **historical** — prior finding IDs (`IPM-01`, `IPM-02`, `H-40-1`, `M-40-3`) carried forward only as labels.
 
-## Stage verdicts
+## Stage verdicts (current, post-remediation)
+
+| # | Stage | Verdict | Evidence |
+|---|---|---|---|
+| 1 | [Orientation](01-orientation.md) | Functional — economic threshold now published beside pressure | source-verified + targeted tests |
+| 2 | [Scouting](02-scouting.md) | Functional — shared unique IDs, zone scope, visit/walk epidemiology parity | source-verified + targeted tests |
+| 3 | [Thresholds](03-thresholds.md) | Functional — stage/guild-aware alerts and recent-control suppression | source-verified + targeted tests |
+| 4 | [Treatment](04-treatment.md) | Functional — threshold re-checked at activation/resume; per-mode resistance gate | source-verified + targeted tests |
+| 5 | [Alternatives](05-alternatives.md) | Functional (source) — beneficials and mechanical weeding | source-verified |
+| 6 | [Trajectory](06-trajectory.md) | Functional — per-season streak reset and trajectory publication | source-verified + targeted tests |
+| 7 | [Profit](07-profit.md) | Not verified (economics); wiring source-verified | source-derived arithmetic, no run |
+
+## Pre-remediation snapshot (2026-12-29 audit — retained)
+
+### Pre-remediation stage verdicts
 
 | # | Stage | Verdict | Evidence |
 |---|---|---|---|
@@ -40,6 +69,10 @@ Audit of `prompts/scenario-prompts/40-ipm-scout-farmer.md`, re-derived from the 
 | 7 | [Profit](07-profit.md) | Not verified (economics); wiring source-verified | source-verified arithmetic, no run |
 
 ## Findings (see [findings-and-fixes.md](findings-and-fixes.md))
+
+All findings below were implemented and verified on 2026-12-31; see the appendices in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Pre-remediation findings list (2026-12-29 audit — retained)
 
 | ID | Severity | Title |
 |---|---|---|

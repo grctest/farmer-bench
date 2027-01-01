@@ -118,3 +118,41 @@ Not verified (and explicitly not claimed):
 - Source-derived arithmetic (e.g. F-01's NAV delta) is conditional on the traced path executing; it is not a runtime measurement.
 - No live provider, no full check chain, no `bun test`.
 - Prior audit folders (including `agent-readiness-v6`, `agent-environmental-readiness-v2`, etc.) were not used to establish current status.
+
+---
+
+# Implementation verification (2026-12-31)
+
+Post-implementation re-verification after applying the F-01..F-12 fixes. The
+original audit sections above are preserved as the audit-time record.
+
+## Commands run and results
+
+| Command | Scope | Result |
+|---|---|---|
+| `bun test tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | acceptance + new F-01..F-12 regressions | **36 pass / 0 fail** (210 expects) — previously 20 tests with 2 failures on the 9-week scan |
+| `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts tests/unit/entity-readiness/contractors-custom-spraying.test.ts` | shared quote-strip length changes in sibling contractor tests | **63 pass / 0 fail** (after updating the 8→9 week assertions) |
+| `bun test tests/contractor-quote.test.ts` | shared contractor quote surface | **18 pass / 0 fail** (after updating 8→9 week assertions) |
+| `bun test tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | shared quote-strip length | **all combine-harvest tests pass** (0 fail) |
+| `bunx biome format --write <13 touched files>` | formatting | formatted 13 files, fixed 3 |
+| `bunx biome check <touched src files>` | lint | 0 errors; 14 pre-existing warnings (unused-import / noShadow, not introduced here) |
+| `bunx tsc --noEmit` | full type check (required for `WorkOrderEffectData` change) | exit 0 |
+| `lat check` | design-doc graph after editing `lat.md/tests/unit-root.md` | 300 pre-existing repo-wide errors; none attributable to this change |
+
+## Source changes
+
+- `src/farmbench/engine/contractor-capacity.ts` — added `CONTRACTOR_QUOTE_WEEKS = 9`; `bookContractor` candidate scan uses it.
+- `src/farmbench/engine/coop-system.ts` — `contractorTileInstallEffect(state, fieldId, acres, { paidRateCentsPerAcre })`: paid basis in `TileSystem.installCostCentsPerAcre`, derived geometry, `installYearIndex`, trafficability gate; settlement passes locked rate and reports trafficability reason.
+- `src/farmbench/engine/scheduler/work-orders.ts` — new `tile_install` variant on `WorkOrderEffectData`.
+- `src/farmbench/engine/observe-alerts.ts` — `tillBookingAlerts` includes `tiling` with `cancel_contractor_booking` + penalty.
+- `src/farmbench/engine/observe-views.ts` — quote strip length uses `CONTRACTOR_QUOTE_WEEKS`.
+- `src/farmbench/tools/registry/foundation.ts` — shared market week block uses `CONTRACTOR_QUOTE_WEEKS`; descriptions updated to nine weeks.
+- `src/farmbench/tools/registry/machinery.ts` — `get_machinery_status` / `get_contractor_market` use `CONTRACTOR_QUOTE_WEEKS`; descriptions updated.
+- `src/farmbench/tools/registry/machinery/hire-contractor.ts` — nine-week horizon via `CONTRACTOR_QUOTE_WEEKS`; tiling booking rate enforcement (F-07); tiling trafficability gate (F-12); tiling immediate install passes paid rate; `custom_hire` operation + `tile_install` effect (F-11).
+- `tests/...` — new F-01..F-12 regression blocks in `contractors-tile-drainage-installer.test.ts`; stale 8-week expectations in `contractor-quote.test.ts`, `contractors-custom-tillage.test.ts`, `contractors-custom-combine-harvest.test.ts`, `contractors-custom-spraying.test.ts` updated to 9 weeks.
+- `lat.md/tests/unit-root.md` — quote-surface test description updated from eight to nine weeks.
+
+## Known pre-existing unrelated failures (not introduced or fixed here)
+
+- `tests/unit/entity-readiness/contractors-contractor-only-capacity.test.ts` — 4 failures where `plant_field` rejects `contractorBookingId` (`additionalProperties`); pre-existing in the tree, outside this entity's scope.
+- `tests/unit/tools/shared-market-service.test.ts` — 2 failures (default service expectation `drill` vs `plant`; `baling` accepted by the service enum); pre-existing, unrelated to the tiling changes.

@@ -7,7 +7,7 @@ import {
 import type { SimClock } from './clock.ts';
 import {
   DEFAULT_BUSHEL_WEIGHT_LB,
-  ELEVATOR_HANDLING_CENTS_PER_BU,
+  handlingFeeCents,
   POUNDS_PER_SHORT_TON,
   TRUCK_PAYLOAD_SHORT_TONS,
 } from './elevator.ts';
@@ -104,7 +104,7 @@ export function hasHaulReceipt(state: FarmState, orderId: string): boolean {
  * computed here and posted once alongside the receipt it belongs to.
  */
 export function haulHandlingFeeCents(bushels: number): number {
-  return Math.round(bushels * ELEVATOR_HANDLING_CENTS_PER_BU);
+  return handlingFeeCents(bushels);
 }
 
 /** Deterministic haul-spill record id: one release per haul order. */

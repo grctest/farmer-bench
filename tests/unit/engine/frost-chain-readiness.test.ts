@@ -6,8 +6,8 @@ import { applyHarvestCompletion } from '../../../src/farmbench/engine/crop-compl
 import { evaluateCropKillGates } from '../../../src/farmbench/engine/crop-kill-gates.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
-import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   advanceWaterOpsNight,
@@ -404,7 +404,7 @@ describe('FR-06..FR-08 orientation surfaces', () => {
     );
     expect(result?.code).toBe('OK');
     expect(result?.data).toMatchObject({
-      structureCapacity: { max: 20, oneStructurePerField: true },
+      structureCapacity: { max: 20, oneStructurePerField: false },
     });
   });
 

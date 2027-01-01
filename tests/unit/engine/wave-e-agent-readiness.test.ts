@@ -1,8 +1,15 @@
 /** Wave-E agent-readiness regression tests: amendment N rate and forage economics. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+} from '../../../src/farmbench/core/calendar.ts';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
-import { initialClock } from '../../../src/farmbench/engine/clock.ts';
+import {
+  clockAtTick,
+  initialClock,
+} from '../../../src/farmbench/engine/clock.ts';
 import { amendmentNitrogenCreditPerTick } from '../../../src/farmbench/engine/crop-nutrients.ts';
 import {
   advanceForageNight,
@@ -28,11 +35,31 @@ const SEED = 'wave-e-regression';
 
 async function base(): Promise<FarmState> {
   const catalog = await loadCatalogBundle();
-  return buildStartingState(catalog);
+  const state = buildStartingState(catalog);
+  // A forage cut needs measured standing biomass and the same mowed area on
+  // the field, so the opening field carries assigned pasture.
+  return {
+    ...state,
+    fields: state.fields.map((field, index) =>
+      index === 0
+        ? {
+            ...field,
+            pastureAcres: field.acres,
+            forageKgHa: 3_000,
+          }
+        : field,
+    ),
+  };
 }
 
 function forgeClock(day: number): SimClock {
   return { ...initialClock(), day };
+}
+
+/** A clock whose tick, day and phase agree: the Night pass runs on phase 3. */
+function nightClockForDay(day: number): SimClock {
+  const bounded = Math.min(DAYS_PER_CROP_YEAR, Math.max(1, day));
+  return clockAtTick((bounded - 1) * PHASES_PER_DAY + PHASES_PER_DAY - 1);
 }
 
 function forageOrder(
@@ -46,7 +73,7 @@ function forageOrder(
   const effectData = {
     kind: 'forage_field' as const,
     operation,
-    cropId: 'alfalfa',
+    cropId: 'cover_mix',
     ...extra,
   };
   return {
@@ -85,7 +112,7 @@ function readyWindrow(state: FarmState): FarmState {
   for (let day = 2; day <= 90; day += 1) {
     next = {
       ...next,
-      clock: { ...next.clock, day: Math.min(365, day) },
+      clock: nightClockForDay(day),
     };
     next = advanceForageNight(next, next.clock, SEED);
     if (forageFor(next)?.fields[0]?.status === 'ready') break;
@@ -171,8 +198,8 @@ describe('forage economy regressions', () => {
     let field = fieldLot;
     let barn = barnLot;
     for (let day = 2; day <= 40; day += 1) {
-      field = { ...field, clock: { ...field.clock, day } };
-      barn = { ...barn, clock: { ...barn.clock, day } };
+      field = { ...field, clock: nightClockForDay(day) };
+      barn = { ...barn, clock: nightClockForDay(day) };
       field = advanceForageNight(field, field.clock, SEED);
       barn = advanceForageNight(barn, barn.clock, SEED);
     }
@@ -283,7 +310,9 @@ describe('forage economy regressions', () => {
     const ready: FarmState = {
       ...state,
       fields: state.fields.map((field) =>
-        field.id === fieldId ? { ...field, forageKgHa: 3_000 } : field,
+        field.id === fieldId
+          ? { ...field, acres: 4, pastureAcres: 4, forageKgHa: 3_000 }
+          : field,
       ),
     };
     const cut = mow(ready, fieldId);

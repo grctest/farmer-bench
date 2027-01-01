@@ -19,8 +19,13 @@ import {
 import {
   advanceFlowerQuality,
   evaluateFlowerQuality,
+  flowerPollinationFactorFromHistory,
 } from './flower-quality.ts';
-import { FORAGE_STORAGE } from './forage-constants.ts';
+import {
+  FORAGE_STORAGE,
+  forageMoistureSpoilageMultiplier,
+  forageSafeMoistureMaxPct,
+} from './forage-constants.ts';
 import { DEFAULT_GRADE_DISCOUNT, GRADE_DISCOUNTS } from './grade-discounts.ts';
 import { harvestGrade } from './harvest.ts';
 import {
@@ -31,6 +36,7 @@ import {
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import { marketCrop } from './markets.ts';
 import type { CropStage, CropStand } from './phenology.ts';
+import { stoneBruiseRiskPct } from './soil-grading.ts';
 import type {
   FarmState,
   FieldCropQualityState,
@@ -789,6 +795,7 @@ export function refinedRotationQualityFactor(
     factor *= 0.96;
   }
   if (
+    last !== cropId &&
     rotationQualityCreditEligibleSuccessor(cropId) &&
     (last === 'soybean' || last === 'alfalfa' || last === 'cover_mix')
   ) {
@@ -1018,6 +1025,27 @@ export function produceHoldingLoss(input: {
 
 // @lat: [[crops#Crops and soil#Yield and harvest#Harvest grading and settlement]]
 /**
+ * Grade ceiling for a winter stand whose planting-window fitness is degraded.
+ * The planting-window haircut already reaches yield potential; this carries
+ * the same late-sown penalty into the harvest grade so the published factor
+ * reaches both ends of settlement rather than yield only.
+ */
+export function plantingWindowGradeCap(input: {
+  readonly cropId: string;
+  readonly plantingFitness?: number;
+  readonly vernalizationIncluded?: boolean;
+}): string | null {
+  if (input.cropId !== 'winter_wheat' && input.vernalizationIncluded !== true) {
+    return null;
+  }
+  const fitness = input.plantingFitness;
+  if (typeof fitness !== 'number' || !Number.isFinite(fitness)) return null;
+  if (fitness < 0.75) return 'US No. 3';
+  if (fitness < 0.9) return 'US No. 2';
+  return null;
+}
+
+/**
  * One-call harvest overlay for specialty crops: tare shrink, sugar grade,
  * potato curing/storability, produce fruit-water grade and holding state, and
  * alfalfa stand-age forage quality.
@@ -1036,6 +1064,10 @@ export function harvestQualityOverlay(input: {
           | 'hailDamagePct'
           | 'frostDamagePct'
           | 'etDeficitFactor'
+          | 'plantingFitness'
+          | 'vernalizationIncluded'
+          | 'floweringHotDays'
+          | 'qualityHistory'
         >
       >
   >;
@@ -1078,10 +1110,13 @@ export function harvestQualityOverlay(input: {
   // Bounded handling bruise: careful hand-picking leaves pumpkin sound; a
   // non-scoped potato digger on stony ground bruises tubers. Derived from
   // persisted field/caller truth, never from a sale-time grade label.
-  const fieldStonePct =
+  // The bruise sample follows the crop's published stone sensitivity curve
+  // (0.04/load x root 1.5x => 6/12/18% at loads 1/2/3), so a single stone class
+  // can no longer book the same bruise sample as a fully stony seedbed.
+  const stoneBruiseRiskPctValue =
     input.stoneStatePct !== undefined
       ? clamp(input.stoneStatePct, 0, 100)
-      : clamp((input.field.stoneLoad ?? 0) * 4, 0, 12);
+      : stoneBruiseRiskPct(input.field.stoneLoad, input.cropId);
   const overlayBruisePct =
     input.cropId === 'pumpkin'
       ? input.handHarvestHandling === 'rough'
@@ -1090,7 +1125,7 @@ export function harvestQualityOverlay(input: {
       : input.cropId === 'potato'
         ? clamp(
             2 +
-              fieldStonePct * 0.5 +
+              stoneBruiseRiskPctValue +
               (input.diggerTypeId !== undefined &&
               !input.diggerTypeId.includes('potato')
                 ? 8
@@ -1106,19 +1141,19 @@ export function harvestQualityOverlay(input: {
       infectionPressurePct: (input.stand.infectionPressure ?? 0) * 100,
       hailDamagePct: (input.stand.hailDamagePct ?? 0) * 100,
       frostDamagePct: (input.stand.frostDamagePct ?? 0) * 100,
+      // `rainDamagePct` arrives as a bounded 0..1 fraction (1.0 = 30 mm over
+      // the pre-cut window); the florist grade ladder scores percent damage.
+      rainDamagePct: clamp(input.rainDamagePct ?? 0, 0, 1) * 100,
       waterStressPct:
         (input.stand.etDeficitFactor === undefined
           ? 1 - soilWaterFraction(input.field)
           : Math.max(0, 1 - input.stand.etDeficitFactor)) * 100,
       delayedDays: input.daysDelayed,
+      floweringHotDays: input.stand.floweringHotDays ?? 0,
+      pollinationFactor: flowerPollinationFactorFromHistory(
+        input.stand.qualityHistory,
+      ),
     });
-    const flowerProfile = grainHandlingCatalog.profiles.find(
-      (candidate) =>
-        candidate.crop_id === input.cropId &&
-        candidate.handling_class === FLOWER_HANDLING_CLASS,
-    );
-    const holdingTemp = flowerProfile?.safe_storage_temperature_c;
-    const holdingRh = flowerProfile?.safe_storage_relative_humidity_pct;
     return {
       quantityFactor: 1,
       valueFactor: clamp(1 - (GRADE_DISCOUNTS[flower.grade] ?? 0), 0.35, 1),
@@ -1131,12 +1166,6 @@ export function harvestQualityOverlay(input: {
         storability: 1,
         storageLossPct: 0,
         flowerQuality: flower,
-        ...(holdingTemp === null || holdingTemp === undefined
-          ? {}
-          : { holdingTempC: rangeMidpoint(holdingTemp, 4) }),
-        ...(holdingRh === null || holdingRh === undefined
-          ? {}
-          : { holdingRhPct: rangeMidpoint(holdingRh, 92) }),
       },
     };
   }
@@ -1172,6 +1201,7 @@ export function harvestQualityOverlay(input: {
           : cure.grade,
       quality: {
         ...stored,
+        handlingClass: 'root',
         curingDays: cure.curingDays,
         storability: cure.storability,
         storageLossPct: 0,
@@ -1198,6 +1228,7 @@ export function harvestQualityOverlay(input: {
       grade: sugar.grade,
       quality: {
         ...stored,
+        handlingClass: 'root',
         sugarContentPct: sugar.sugarContentPct / 100,
         tarePct: sugar.tarePct / 100,
         storability: storage.storability,
@@ -1354,10 +1385,34 @@ export function harvestQualityOverlay(input: {
       quality: stored,
     };
   }
+  // Immature-grain dock for corn: a stand cut before it finishes grain fill
+  // loses test weight and value. The day count is derived from the stand's own
+  // GDD history (never a caller claim); a three-day tolerance absorbs normal
+  // stage-boundary noise, then value falls 1%/day capped at 20%.
+  if (input.cropId === 'corn' || input.cropId === 'corn_early') {
+    const daysEarly = Math.max(0, input.daysBeforeMaturity ?? 0);
+    const immatureDock = Math.min(0.2, Math.max(0, daysEarly - 3) * 0.01);
+    return {
+      quantityFactor: 1,
+      valueFactor: 1 - immatureDock,
+      grade: plantingWindowGradeCap({
+        cropId: input.cropId,
+        plantingFitness: input.stand.plantingFitness,
+        vernalizationIncluded: input.stand.vernalizationIncluded,
+      }),
+      ...(DISEASE_PRESSURE_CROP_IDS.has(input.cropId)
+        ? { quality: stored }
+        : {}),
+    };
+  }
   return {
     quantityFactor: 1,
     valueFactor: 1,
-    grade: null,
+    grade: plantingWindowGradeCap({
+      cropId: input.cropId,
+      plantingFitness: input.stand.plantingFitness,
+      vernalizationIncluded: input.stand.vernalizationIncluded,
+    }),
     ...(DISEASE_PRESSURE_CROP_IDS.has(input.cropId) ? { quality: stored } : {}),
   };
 }
@@ -1460,10 +1515,17 @@ export function advanceStoredCropQuality(
     // Ornamental bunches decay by vase life, not grain number or produce rot: a cold-held
     // flower lot downgrades monotonically without ever acquiring a US-number or rotted label.
     if (quality?.handlingClass === FLOWER_HANDLING_CLASS) {
-      // Processed flower goods carry their own batch shelf-life clock
-      // (`advanceProcessingNight`); running vase-life decay on the same lot
-      // would decay the finished product twice.
-      if (lot.productId.startsWith('processed_')) return lot;
+      // Processed flower goods and graded lots carry their own shelf-life
+      // clock (`advancePostharvestNight`); running vase-life decay on the same
+      // lot would give it two independent expiry clocks.
+      if (
+        lot.productId.startsWith('processed_') ||
+        lot.id.includes('-GRADED') ||
+        (lot as { readonly gradedAtYearIndex?: number }).gradedAtYearIndex !==
+          undefined
+      ) {
+        return lot;
+      }
       const flower = quality.flowerQuality;
       if (
         flower === undefined ||
@@ -1496,39 +1558,46 @@ export function advanceStoredCropQuality(
             ? undefined
             : linkedCooler.condition > STRUCTURE_FAILED_CONDITION_PCT
           : linkedCooler !== undefined && flowerLotCoolingGate(state, lot).ok;
+      const persistedHoldingMode = quality.holdingMode;
       const holdingMode =
-        linkedCooler === undefined
+        persistedHoldingMode ??
+        (linkedCooler === undefined
           ? undefined
           : coolingHealthy
             ? 'cooler'
-            : 'no_cooler';
+            : 'no_cooler');
+      const useCooler =
+        holdingMode === 'cooler' ||
+        (holdingMode === undefined && linkedCooler !== undefined);
       const decayed = advanceFlowerQuality({
         quality: flower,
         days,
         ...(holdingMode === undefined ? {} : { holdingMode }),
-        ...(linkedCooler === undefined
+        ...(useCooler
           ? {
+              ...(linkedCooler?.holdingTempC === undefined
+                ? {}
+                : { holdingTemperatureC: linkedCooler.holdingTempC }),
+              ...(linkedCooler?.holdingRhPct === undefined
+                ? {}
+                : { holdingRhPct: linkedCooler.holdingRhPct }),
+            }
+          : {
               ...(quality.holdingTempC === undefined
                 ? {}
                 : { holdingTemperatureC: quality.holdingTempC }),
               ...(quality.holdingRhPct === undefined
                 ? {}
                 : { holdingRhPct: quality.holdingRhPct }),
-            }
-          : {
-              ...(linkedCooler.holdingTempC === undefined
-                ? {}
-                : { holdingTemperatureC: linkedCooler.holdingTempC }),
-              ...(linkedCooler.holdingRhPct === undefined
-                ? {}
-                : { holdingRhPct: linkedCooler.holdingRhPct }),
             }),
         spoilageFactor:
-          linkedCooler === undefined
+          holdingMode === 'no_cooler'
             ? 1
-            : state === undefined
-              ? flowerCoolerSpoilageFactor(linkedCooler)
-              : failedStorageSpoilageFactor(state, lot.storageStructureId),
+            : linkedCooler === undefined
+              ? 1
+              : state === undefined
+                ? flowerCoolerSpoilageFactor(linkedCooler)
+                : failedStorageSpoilageFactor(state, lot.storageStructureId),
       });
       const unchanged =
         decayed.grade === flower.grade &&
@@ -1545,6 +1614,13 @@ export function advanceStoredCropQuality(
       const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 1);
       const appliedLoss = Math.max(targetLoss, previousLoss);
       const keep = (1 - appliedLoss) / (1 - previousLoss);
+      // A vase-life downgrade moves the lot onto a deeper grade haircut, so the
+      // persisted book value must follow the grade: a `cull` bunch lot cannot
+      // keep its florist_a book value and rely only on the NAV haircut.
+      const gradeDiscountBefore = GRADE_DISCOUNTS[flower.grade] ?? 0;
+      const gradeDiscountAfter = GRADE_DISCOUNTS[decayed.grade] ?? 0;
+      const gradeKeep =
+        (1 - gradeDiscountAfter) / Math.max(0.01, 1 - gradeDiscountBefore);
       changed = true;
       return {
         ...lot,
@@ -1552,7 +1628,7 @@ export function advanceStoredCropQuality(
         ...(lot.unit === FLOWER_SALE_UNIT
           ? { quantity: Math.round(lot.quantity * keep) }
           : {}),
-        valueCents: Math.round(lot.valueCents * keep),
+        valueCents: Math.round(lot.valueCents * keep * gradeKeep),
         storageQuality: {
           ...quality,
           ...(unchanged ? {} : { flowerQuality: decayed }),
@@ -1578,7 +1654,10 @@ export function advanceStoredCropQuality(
         storageId !== undefined && Object.hasOwn(FORAGE_STORAGE, storageId)
           ? FORAGE_STORAGE[storageId as keyof typeof FORAGE_STORAGE]
           : FORAGE_STORAGE.barn;
-      const moistureMultiplier = (quality.moisturePct ?? 0) >= 22 ? 1.6 : 1;
+      const moistureMultiplier = forageMoistureSpoilageMultiplier(
+        quality.moisturePct ?? 0,
+        forageSafeMoistureMaxPct(quality.cropId ?? lot.productId),
+      );
       const monthly = (band.monthlyLossPct * moistureMultiplier) / 100;
       const targetLoss = clamp(1 - (1 - monthly) ** (elapsed / 30), 0, 0.95);
       const previousLoss = clamp(quality.storageLossPct ?? 0, 0, 0.95);
@@ -1836,10 +1915,18 @@ export function advanceStoredCropQuality(
         tarePct: nextTarePct / 100,
       };
     }
+    // Bushel grain and pounds-denominated oilseed lots are already shrunk by
+    // the Night grain-shrink pass in market-system; this sweep records only
+    // the loss share and grade so quantity/value are never debited twice.
+    const nightGrainOwned = lot.unit === 'bu' || isGrainWeightLot(lot);
     return {
       ...lot,
-      quantity: Math.round(lot.quantity * keep),
-      valueCents: Math.round(lot.valueCents * keep * qualityKeep),
+      ...(nightGrainOwned
+        ? {}
+        : {
+            quantity: Math.round(lot.quantity * keep),
+            valueCents: Math.round(lot.valueCents * keep * qualityKeep),
+          }),
       ...(grade === null ? {} : { grade }),
       ...(storedGermination === undefined ||
       storedGermination === lot.germinationPct
@@ -1926,6 +2013,10 @@ export const ROTATION_INTERVAL_YEARS: Readonly<Record<string, number>> = {
   sorghum: 1,
   pumpkin: 2,
   cover_mix: 0,
+  // Annual ornamental flowers share the sclerotinia host group, so a repeat
+  // planting on the same ground carries the same interval as the other hosts.
+  cut_flowers: 2,
+  sunflower_flowers: 2,
 };
 
 /** Years since the crop last appeared in the bounded field history. */
@@ -2291,9 +2382,85 @@ export function maltingBarleyQuality(input: {
     accepted,
     grade: accepted ? 'malting' : 'feed',
     valueFactor: accepted
-      ? clamp(1 + (11 - Math.abs(input.proteinPct - 11)) * 0.01, 0.95, 1.08)
+      ? clamp(1.08 - Math.abs(input.proteinPct - 11) * 0.02, 0.95, 1.08)
       : clamp(0.65 + quality * 0.15, 0.65, 0.8),
     ...(reason === undefined ? {} : { reason }),
+  };
+}
+
+/**
+ * Malting-barley acceptance resolved from lot-carried spec values. Purpose:
+ * every sale rail (spot, elevator, specialty contract) and the shared sale
+ * grade gate must reach the same malting/feed answer for one lot, including
+ * the missing-spec fallback. Owner: crop quality; Sync: wraps
+ * `maltingBarleyQuality` and the canonical `MALTING_PROTEIN_BAND_PCT` band.
+ */
+export interface MaltingLotClaim {
+  readonly missingSpec: boolean;
+  readonly accepted: boolean;
+  readonly grade: string;
+  readonly reason: string;
+  readonly valueFactor: number;
+  readonly proteinPct?: number;
+  readonly moisturePct?: number;
+  readonly germinationPct?: number;
+}
+
+/** Resolves the malting claim for persisted lot/caller spec values. */
+export function maltingClaimForLot(input: {
+  readonly proteinPct?: number | null;
+  readonly moisturePct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly donRiskPct?: number | null;
+  readonly fusariumRejected?: boolean;
+  readonly cumulativeQuality?: number | null;
+}): MaltingLotClaim {
+  const read = (value: number | null | undefined): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0
+      ? value
+      : undefined;
+  const proteinPct = read(input.proteinPct);
+  const moisturePct = read(input.moisturePct);
+  const germinationPct = read(input.germinationPct);
+  if (
+    proteinPct === undefined ||
+    moisturePct === undefined ||
+    germinationPct === undefined
+  ) {
+    return {
+      missingSpec: true,
+      accepted: false,
+      grade: 'feed',
+      reason:
+        'malting contract requires protein, moisture and germination spec',
+      valueFactor: 0.65,
+    };
+  }
+  const quality = maltingBarleyQuality({
+    proteinPct,
+    moisturePct,
+    germinationPct,
+    ...(typeof input.cumulativeQuality === 'number' &&
+    Number.isFinite(input.cumulativeQuality)
+      ? { cumulativeQuality: input.cumulativeQuality }
+      : {}),
+    ...(typeof input.donRiskPct === 'number' &&
+    Number.isFinite(input.donRiskPct)
+      ? { donRiskPct: input.donRiskPct }
+      : {}),
+    ...(input.fusariumRejected === undefined
+      ? {}
+      : { fusariumRejected: input.fusariumRejected }),
+  });
+  return {
+    missingSpec: false,
+    accepted: quality.accepted,
+    grade: quality.grade,
+    reason: quality.reason ?? 'malting spec met',
+    valueFactor: quality.valueFactor,
+    proteinPct,
+    moisturePct,
+    germinationPct,
   };
 }
 
@@ -2542,6 +2709,27 @@ export function decayedGerminationPct(
 }
 
 /**
+ * Bounded germination loss from a single over-ceiling drying batch. Purpose:
+ * drying air above the crop ceiling (43 C for malting barley) destroys
+ * germination energy that no later reconditioning restores, so the malting
+ * gate must see the loss on the lot. Owner: crop quality; Sync: the share is
+ * the engine's `cropHeatDamageShare` for the batch; any positive share costs
+ * at least 2 points so a hot batch always clears the 95% malting gate.
+ */
+export function germinationAfterHeatDamage(
+  germinationPct: number,
+  heatDamageShare: number,
+): number {
+  if (!(heatDamageShare > 0)) {
+    return Math.round(Math.max(0, Math.min(100, germinationPct)) * 10) / 10;
+  }
+  const loss = Math.max(2, Math.min(50, heatDamageShare * 200));
+  return (
+    Math.round(Math.max(0, Math.min(100, germinationPct) - loss) * 10) / 10
+  );
+}
+
+/**
  * Published barley moisture dock rows, cents/bu. Purpose: the 15% severe gate
  * prices through every outlet instead of generic grain logic alone. Owner:
  * crop quality; Sync: consumed by settledLotPriceCents dock rows.
@@ -2777,6 +2965,10 @@ export interface CropQualitySaleOverlay {
   readonly sugarBeetStorability?: number;
   readonly germinationDecayPctPer30Days?: number;
   readonly projectedGerminationPct?: number;
+  readonly daysStored?: number;
+  readonly storageLossPct?: number;
+  readonly storageSensitive?: boolean;
+  readonly projectedGrade30d?: string | null;
 }
 
 export function cropQualitySaleOverlay(
@@ -2855,6 +3047,24 @@ export function cropQualitySaleOverlay(
           ),
         }
       : {}),
+    // Ordinary grain/oilseed storage-aging overlay: elapsed stored days, the
+    // settlement loss share and the storage-days ladder's 30-day projection.
+    ...(quality === undefined ||
+    (quality.handlingClass !== 'grain' && quality.handlingClass !== 'oilseed')
+      ? {}
+      : {
+          daysStored: elapsedDays,
+          storageLossPct: quality.storageLossPct ?? 0,
+          storageSensitive: isStorageSensitiveCrop(lot.productId),
+          projectedGrade30d:
+            grade === null || grade === undefined
+              ? null
+              : grainGradeAfterStorageDays(
+                  grade,
+                  elapsedDays + 30,
+                  isStorageSensitiveCrop(lot.productId),
+                ),
+        }),
   };
 }
 
@@ -2954,6 +3164,63 @@ export function isOilseedWeightLot(lot: {
   return lot.unit === 'lb' && oilseedLbPerBushel(lot.productId) !== undefined;
 }
 
+/**
+ * Bushel-equivalent weight for any pounds-denominated grain or oilseed lot.
+ * Purpose: a dry-bean or wheat lot carried in pounds converts to bushel bins
+ * and elevator rates on the same published test weight as an oilseed. Owner:
+ * catalog grain handling; Sync: use the `test_weight_lb_per_bu` band midpoint
+ * for handling_class `grain` or `oilseed`; crops without a weight basis return
+ * undefined so callers keep their existing unit behavior.
+ */
+export function grainWeightLbPerBushel(cropId: string): number | undefined {
+  const resolved = cropId === 'corn_early' ? 'corn' : cropId;
+  const profile = grainHandlingCatalog.profiles.find(
+    (candidate) =>
+      candidate.crop_id === resolved &&
+      (candidate.handling_class === 'grain' ||
+        candidate.handling_class === 'oilseed'),
+  );
+  const band = profile?.test_weight_lb_per_bu;
+  if (band === null || band === undefined) return undefined;
+  return (band.min + band.max) / 2;
+}
+
+/** True when a lot is pounds-denominated grain/oilseed with a catalog weight basis. */
+export function isGrainWeightLot(lot: {
+  readonly productId: string;
+  readonly unit: string;
+}): boolean {
+  return (
+    lot.unit === 'lb' && grainWeightLbPerBushel(lot.productId) !== undefined
+  );
+}
+
+/**
+ * Bushel occupancy of one storage bin. Purpose: every capacity gate and desk
+ * readout measures a bin in the same unit — bushel lots count as-is and
+ * pounds-denominated oilseed lots convert on the catalog test-weight basis.
+ * Owner: crop quality (the oilseed weight authority); Sync: shared by
+ * `store_grain`, `manage_storage action=move`, intake readouts and the
+ * storage observation slice so a legal move is never refused as over-capacity.
+ */
+export function binOccupancyBu(
+  inventory: readonly Pick<
+    InventoryLotState,
+    'storageStructureId' | 'quantity' | 'productId' | 'unit'
+  >[],
+  structureId: string,
+): number {
+  return inventory.reduce((total, lot) => {
+    if (lot.storageStructureId !== structureId) return total;
+    const lbPerBu = isGrainWeightLot(lot)
+      ? grainWeightLbPerBushel(lot.productId)
+      : undefined;
+    return (
+      total + (lbPerBu === undefined ? lot.quantity : lot.quantity / lbPerBu)
+    );
+  }, 0);
+}
+
 /** Published test weight band (lb/bu) from the catalog grain profile. */
 export interface GrainTestWeightBand {
   readonly testWeightLbPerBu: number;
@@ -2974,15 +3241,27 @@ export function grainMoistureBandsForCrop(cropId: string): {
   readonly safeMaxPct: number | null;
   readonly dryingGatePct: number | null;
 } {
+  // Grain-handling profiles are keyed by the harvested crop id (`corn`), not
+  // the market alias (`corn_early`), so resolve the same way the test-weight
+  // reader does before missing the crop's safe band.
+  const profileCropId = cropId === 'corn_early' ? 'corn' : cropId;
   const profile = grainHandlingCatalog.profiles.find(
     (candidate) =>
-      candidate.crop_id === cropId &&
+      candidate.crop_id === profileCropId &&
       (candidate.handling_class === 'grain' ||
-        candidate.handling_class === 'oilseed'),
+        candidate.handling_class === 'oilseed' ||
+        candidate.handling_class === 'hay'),
   );
   const idealMax = profile?.ideal_harvest_moisture_pct?.max;
+  const haySafeMax = profile?.safe_storage_moisture_pct?.max;
+  const isHay = profile?.handling_class === 'hay';
   return {
-    gradeCeilingPct: Math.min(15.5, idealMax ?? 15.5),
+    // Hay has a different moisture idiom: ideal baling is 14-16% and the safe
+    // storage band runs to 18%, so the grain 15.5% ceiling would downgrade a
+    // correctly cured bale to `high moisture`. Use the hay safe ceiling instead.
+    gradeCeilingPct: isHay
+      ? (haySafeMax ?? 18)
+      : Math.min(15.5, idealMax ?? 15.5),
     safeMaxPct: profile?.safe_storage_moisture_pct?.max ?? null,
     dryingGatePct: profile?.elevator_drying_gate_pct ?? null,
   };
@@ -3119,7 +3398,12 @@ export function grainTestWeightBand(
     published === null || published === undefined
       ? FALLBACK_GRAIN_TEST_WEIGHT_LB
       : (published.min + published.max) / 2;
-  const derived = Math.round((base - 2 + quality * 6) * 10) / 10;
+  // Published grain bands can drop below the published floor at poor stand
+  // quality so the `light test weight` grade is reachable from live harvest
+  // state; crops without a published band keep the legacy fallback shape.
+  const derivedFloor =
+    published === null || published === undefined ? base - 2 : base - 3;
+  const derived = Math.round((derivedFloor + quality * 6) * 10) / 10;
   // Sorghum's catalog band is a calibrated grade rule (56 lb/bu), unlike corn's
   // advisory 56 reference; clamp the derived value to the published band so a
   // high-quality sorghum lot cannot drift to a corn-like 60 lb/bu.
@@ -3162,11 +3446,99 @@ export function grainGradeAfterDrying(
   return grade;
 }
 
+/** Worst-to-best ladder a drying batch may recover one age-lost step along. */
+const RECONDITIONING_GRADE_LADDER: readonly string[] = [
+  'sample',
+  'US No. 3',
+  'US No. 2',
+  'US No. 1',
+];
+
+/**
+ * Grade a dried lot earns when the batch is also a bounded reconditioning:
+ * the moisture repair in `grainGradeAfterDrying` always applies, and a lot that
+ * sat long enough to fall down the storage-days ladder from its bin-entry grade
+ * recovers exactly one rung, never past that entry grade. A harvest-grade lot
+ * that never aged (or was downgraded by a non-age cap) is left unchanged.
+ */
+export function grainGradeAfterReconditioning(
+  grade: string | null | undefined,
+  moisturePct: number,
+  safeMoistureMaxPct?: number | null,
+  gradeAtStorageEntry?: string | null,
+): string | null {
+  const afterDrying = grainGradeAfterDrying(
+    grade,
+    moisturePct,
+    safeMoistureMaxPct,
+  );
+  if (afterDrying === null || afterDrying === undefined) return afterDrying;
+  const currentIndex = RECONDITIONING_GRADE_LADDER.indexOf(afterDrying);
+  const entryIndex =
+    gradeAtStorageEntry === null || gradeAtStorageEntry === undefined
+      ? -1
+      : RECONDITIONING_GRADE_LADDER.indexOf(gradeAtStorageEntry);
+  if (currentIndex < 0 || entryIndex < 0 || currentIndex >= entryIndex) {
+    return afterDrying;
+  }
+  return (
+    RECONDITIONING_GRADE_LADDER[Math.min(entryIndex, currentIndex + 1)] ??
+    afterDrying
+  );
+}
+
+/**
+ * Grade a dried lot carries after a batch. Purpose: a malting-barley lot that
+ * graded `feed` only because its field moisture was above the 13.5% malting
+ * limit must regain `malting` once dried in spec, using the lot's persisted
+ * protein/germination/DON truth; every drying rail (manual and automated,
+ * full and partial batch) calls this one helper. A lot that aged out of
+ * malting in storage (`gradeAtStorageEntry === 'malting'`) keeps its aged
+ * grade, and a lot missing the protein/germination spec stays feed.
+ * Owner: crop quality; Sync: `maltingClaimForLot` and the reconditioning
+ * ladder above.
+ */
+export function grainGradeAfterDryingBatch(input: {
+  readonly productId: string;
+  readonly grade: string | null | undefined;
+  readonly moisturePct: number;
+  readonly safeMoistureMaxPct?: number | null;
+  readonly gradeAtStorageEntry?: string | null;
+  readonly proteinPct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly donRiskPct?: number | null;
+  readonly fusariumRejected?: boolean;
+  readonly cumulativeQuality?: number | null;
+}): string | null {
+  const reconditioned = grainGradeAfterReconditioning(
+    input.grade,
+    input.moisturePct,
+    input.safeMoistureMaxPct,
+    input.gradeAtStorageEntry,
+  );
+  if (input.productId !== 'barley' || reconditioned !== 'feed') {
+    return reconditioned;
+  }
+  // A lot that aged down from malting in storage is not restored by drying.
+  if (input.gradeAtStorageEntry === 'malting') return reconditioned;
+  const claim = maltingClaimForLot({
+    proteinPct: input.proteinPct,
+    moisturePct: input.moisturePct,
+    germinationPct: input.germinationPct,
+    donRiskPct: input.donRiskPct,
+    fusariumRejected: input.fusariumRejected,
+    cumulativeQuality: input.cumulativeQuality,
+  });
+  return !claim.missingSpec && claim.accepted ? 'malting' : reconditioned;
+}
+
 /**
  * Grades a stored grain lot after elapsed days. A `storage_sensitive` lot
  * ages one and a half times faster than an ordinary grain lot; unflagged
- * lots keep the published thresholds unchanged. Owner: crop quality;
- * Sync: flag source is `catalog/crops.ts#isStorageSensitiveCrop`.
+ * lots keep the published thresholds unchanged. `high moisture` is excluded
+ * from the ladder: a wet lot is priced by the moisture/drying gate and the
+ * wet-holding risk path instead. Owner: crop quality; Sync: flag source is
+ * `catalog/crops.ts#isStorageSensitiveCrop`.
  */
 export function grainGradeAfterStorageDays(
   grade: string | null | undefined,

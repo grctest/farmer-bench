@@ -4,7 +4,16 @@
  * and thermal micro-environments. All helpers are pure and catalog-free, referencing
  * shipped feed SKUs only.
  */
-import { normalizeLivestockSpeciesId } from './calibrated-livestock.ts';
+import {
+  baseLivestockSpeciesId,
+  normalizeLivestockSpeciesId,
+} from './calibrated-livestock.ts';
+import {
+  HEAT_BANDS,
+  HEAT_REFERENCE_HUMIDITY_PCT,
+  SHEAR_HEAT_RECOVERY_SHARE,
+} from './livestock-constants.ts';
+import { FEEDLOT_PLACEMENT_AGE_DAYS } from './livestock-growth.ts';
 import {
   publishedCoverDays,
   reserveQualityReport,
@@ -141,6 +150,61 @@ export function cattlePhaseForAgeDays(
   return 'finisher';
 }
 
+/** Feedlot placement age (days from birth) shared with the buy handler. */
+export { FEEDLOT_PLACEMENT_AGE_DAYS };
+
+/**
+ * Feedlot finishing phase windows measured in days on feed (post-placement),
+ * so a 180-day finish traverses starter -> grower -> finisher. Age-from-birth
+ * bands left a placed feeder (age 180) stuck in `grower` for the whole finish.
+ */
+export const FEEDLOT_PHASES = [
+  { phase: 'starter' as const, untilDay: 60 },
+  { phase: 'grower' as const, untilDay: 120 },
+  { phase: 'finisher' as const, untilDay: 10_000 },
+];
+
+/** Expected feedlot phase from days on feed (post-placement). */
+export function feedlotPhaseForDaysOnFeed(
+  daysOnFeed: number,
+): 'starter' | 'grower' | 'finisher' {
+  const safe = Number.isFinite(daysOnFeed) ? Math.max(0, daysOnFeed) : 0;
+  for (const entry of FEEDLOT_PHASES) {
+    if (safe <= entry.untilDay) return entry.phase;
+  }
+  return 'finisher';
+}
+
+/**
+ * Expected cattle feed phase from persisted age. Feedlot clocks from placement
+ * (days on feed); other cattle use their age-from-birth bands.
+ */
+export function cattlePhaseForHerd(
+  speciesId: string,
+  daysSinceBirth: number | undefined,
+): 'starter' | 'grower' | 'finisher' {
+  const age = daysSinceBirth ?? 0;
+  if (speciesId === 'feedlot') {
+    return feedlotPhaseForDaysOnFeed(age - FEEDLOT_PLACEMENT_AGE_DAYS);
+  }
+  return cattlePhaseForAgeDays(age);
+}
+
+/**
+ * Phase declaration actually credited for cattle: a feedlot pen with no
+ * declared phase is still on the placement (starter) band, so omitting the
+ * label cannot bypass the nightly phase discipline. Other cattle without a
+ * declaration stay neutral.
+ */
+export function cattleDeclaredPhase(
+  speciesId: string,
+  declared: 'starter' | 'grower' | 'finisher' | undefined,
+  expected: 'starter' | 'grower' | 'finisher',
+): 'starter' | 'grower' | 'finisher' {
+  if (declared !== undefined) return declared;
+  return speciesId === 'feedlot' ? 'starter' : expected;
+}
+
 export function cattlePhaseGainFactor(
   phase: 'starter' | 'grower' | 'finisher' | undefined,
   expectedPhase: 'starter' | 'grower' | 'finisher',
@@ -198,21 +262,26 @@ export function evaluateRation(
   ageDays?: number,
   mixedComponents?: readonly string[],
 ): RationCompleteness {
-  const ration = SPECIES_RATIONS[speciesId];
+  // Species aliases and role ids resolve to the published ration card through
+  // the shared normaliser, so `dairy`/`swine_nursery` can never slip past the
+  // card into the unknown-species branch and be handed a free complete ration.
+  const canonicalSpeciesId = baseLivestockSpeciesId(speciesId);
+  const ration = SPECIES_RATIONS[canonicalSpeciesId];
   if (ration === undefined) {
     return {
-      completeness: 1,
+      completeness: 0,
       missing: [],
-      complete: true,
+      complete: false,
       substituteOnly: false,
-      outputMultiplier: 1,
+      outputMultiplier: 0.5,
+      code: 'UNKNOWN_SPECIES',
     };
   }
   const fed = new Set(fedComponents.filter(isRationProduct));
   // Only the current phase is required for broilers; the other two SKUs are
   // deliberately absent from a phase-correct bin, not "missing" feed.
   const required: readonly RationProduct[] =
-    speciesId === 'broiler' && ageDays !== undefined
+    canonicalSpeciesId === 'broiler' && ageDays !== undefined
       ? [`broiler-${broilerPhaseForAge(ageDays)}`]
       : ration.required;
   // A forbidden SKU is never a valid component even when every required line
@@ -237,10 +306,19 @@ export function evaluateRation(
       code: 'FORBIDDEN_COMPONENT',
     };
   }
-  if (speciesId === 'dairy_cow') {
+  if (canonicalSpeciesId === 'dairy_cow') {
     // A persisted mix composition is authoritative over the bare lot label:
-    // a label-only TMR is a 0.75 substitute until its components are recorded.
-    if (fed.has('tmr-ration') && mixedComponents === undefined) {
+    // a label-only TMR with no component evidence at all is a 0.75 substitute
+    // until its components are recorded. A caller that declares the four TMR
+    // components alongside the label is scored on that declared set instead.
+    const hasDeclaredComponent = TMR_COMPONENTS.some((component) =>
+      fed.has(component),
+    );
+    if (
+      fed.has('tmr-ration') &&
+      mixedComponents === undefined &&
+      !hasDeclaredComponent
+    ) {
       return {
         completeness: 0,
         missing: [...TMR_COMPONENTS],
@@ -250,10 +328,12 @@ export function evaluateRation(
         code: 'RATION_INCOMPLETE',
       };
     }
+    // The bare `tmr-ration` label never masks a declared component set: when
+    // no persisted mix exists, completeness is scored on the declared lines.
     const effective =
-      fed.has('tmr-ration') && mixedComponents !== undefined
+      mixedComponents !== undefined
         ? new Set(mixedComponents.filter(isRationProduct))
-        : fed;
+        : new Set([...fed].filter((component) => component !== 'tmr-ration'));
     if (effective.has('tmr-ration')) {
       return {
         completeness: 1,
@@ -291,6 +371,51 @@ export function evaluateRation(
     substituteOnly,
     outputMultiplier: missing.length === 0 ? 1 : substituteOnly ? 0.7 : 0.45,
   };
+}
+
+/**
+ * The persisted ration output multiplier for a herd's last fill, read from the
+ * `feedLot` seam through the same `evaluateRation` card the nightly pass uses.
+ * Returns undefined when no ration has been recorded, so callers that have no
+ * persisted state stay bit-identical to the legacy path.
+ */
+export function persistedRationOutputMultiplier(
+  speciesId: string,
+  feedLot:
+    | {
+        readonly components?: readonly string[];
+        readonly rationOutputDebitPct?: number;
+      }
+    | undefined,
+  daysSinceBirth?: number,
+): number | undefined {
+  if (feedLot?.components === undefined) return undefined;
+  const completeness = evaluateRation(
+    speciesId,
+    feedLot.components,
+    daysSinceBirth,
+  );
+  const debit = Math.min(1, Math.max(0, feedLot.rationOutputDebitPct ?? 0));
+  return completeness.outputMultiplier * (1 - debit);
+}
+
+/**
+ * True while the persisted 7-day TMR top-dress window is open (the same clock
+ * comparison the milk-yield helper applies). Absent state is inactive.
+ */
+export function tmrTopDressActive(
+  herd: {
+    readonly fedTMRUntilYear?: number;
+    readonly fedTMRUntilDay?: number;
+  },
+  clock: { readonly yearIndex: number; readonly day: number },
+): boolean {
+  return (
+    herd.fedTMRUntilYear !== undefined &&
+    (herd.fedTMRUntilYear > clock.yearIndex ||
+      (herd.fedTMRUntilYear === clock.yearIndex &&
+        (herd.fedTMRUntilDay ?? 0) >= clock.day))
+  );
 }
 
 /** Feed-hazard codes raised on the feed path. */
@@ -333,7 +458,7 @@ export const FEED_COMPOSITION_CATALOG: Readonly<
   'mineral-mix': {
     productId: 'mineral-mix',
     copperMgPerKg: 160,
-    speciesScope: ['beef_cow_calf', 'feedlot', 'dairy_cow'],
+    speciesScope: ['beef_cow_calf', 'feedlot', 'dairy_cow', 'swine'],
     hazard: {
       code: 'COPPER_TOXICITY',
       healthPenalty: 12,
@@ -346,19 +471,201 @@ export const FEED_COMPOSITION_CATALOG: Readonly<
     copperMgPerKg: 0,
     speciesScope: ['sheep'],
   },
+  hay: {
+    productId: 'hay',
+    copperMgPerKg: 5,
+    speciesScope: [
+      'layer',
+      'broiler',
+      'beef_cow_calf',
+      'feedlot',
+      'sheep',
+      'swine',
+      'dairy_cow',
+    ],
+  },
+  silage: {
+    productId: 'silage',
+    copperMgPerKg: 7,
+    speciesScope: [
+      'layer',
+      'broiler',
+      'beef_cow_calf',
+      'feedlot',
+      'sheep',
+      'swine',
+      'dairy_cow',
+    ],
+  },
+  'cattle-grain': {
+    productId: 'cattle-grain',
+    copperMgPerKg: 8,
+    speciesScope: [
+      'layer',
+      'broiler',
+      'beef_cow_calf',
+      'feedlot',
+      'swine',
+      'dairy_cow',
+    ],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'cattle-grain is not on the sheep ration card',
+    },
+  },
+  'soy-meal': {
+    productId: 'soy-meal',
+    copperMgPerKg: 15,
+    speciesScope: ['broiler', 'swine'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'soy-meal is not on this species ration card',
+    },
+  },
+  'fodder-roots': {
+    productId: 'fodder-roots',
+    copperMgPerKg: 5,
+    speciesScope: ['swine'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'fodder-roots are not on this species ration card',
+    },
+  },
+  'layer-ration': {
+    productId: 'layer-ration',
+    copperMgPerKg: 8,
+    speciesScope: ['layer', 'broiler'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'layer-ration is not on this species ration card',
+    },
+  },
+  'tmr-ration': {
+    productId: 'tmr-ration',
+    copperMgPerKg: 25,
+    speciesScope: ['dairy_cow'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'tmr-ration is not on this species ration card',
+    },
+  },
+  'broiler-starter': {
+    productId: 'broiler-starter',
+    copperMgPerKg: 8,
+    speciesScope: ['broiler'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'broiler-starter is not on this species ration card',
+    },
+  },
+  'broiler-grower': {
+    productId: 'broiler-grower',
+    copperMgPerKg: 8,
+    speciesScope: ['broiler'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'broiler-grower is not on this species ration card',
+    },
+  },
+  'broiler-finisher': {
+    productId: 'broiler-finisher',
+    copperMgPerKg: 8,
+    speciesScope: ['broiler'],
+    hazard: {
+      code: 'SPECIES_CROSS_USE',
+      healthPenalty: 1,
+      valueFactor: 0.8,
+      note: 'broiler-finisher is not on this species ration card',
+    },
+  },
 };
+
+/**
+ * Composition overrides published by the loaded product catalog. The literal
+ * `FEED_COMPOSITION_CATALOG` remains the fallback so engine unit tests and any
+ * caller without a catalog keep the pinned provisional numbers.
+ */
+const catalogFeedComposition: Record<string, FeedCompositionProfile> = {};
+
+/** Shape of the catalog fields that set feed copper content and species scope. */
+export interface CatalogFeedCompositionProduct {
+  readonly id: string;
+  readonly category: string;
+  readonly copper_mg_per_kg?: number;
+  readonly species_scope?: readonly string[];
+}
+
+/**
+ * Registers the feed composition published in the loaded product catalog so
+ * a catalog operator editing `copper_mg_per_kg` / `species_scope` changes the
+ * engine copper authority. Feed rows without either field keep the literal.
+ */
+export function registerFeedCompositionFromCatalog(
+  products: readonly CatalogFeedCompositionProduct[],
+): void {
+  for (const key of Object.keys(catalogFeedComposition)) {
+    delete catalogFeedComposition[key];
+  }
+  for (const product of products) {
+    if (product.category !== 'feed') continue;
+    if (
+      product.copper_mg_per_kg === undefined &&
+      product.species_scope === undefined
+    ) {
+      continue;
+    }
+    const base = FEED_COMPOSITION_CATALOG[product.id];
+    catalogFeedComposition[product.id] = {
+      productId: product.id as RationProduct,
+      copperMgPerKg: product.copper_mg_per_kg ?? base?.copperMgPerKg ?? 0,
+      speciesScope: product.species_scope ?? base?.speciesScope ?? [],
+      ...(base?.hazard === undefined ? {} : { hazard: base.hazard }),
+    };
+  }
+}
+
+/** Composition profile for a feed SKU: catalog override first, literal fallback. */
+export function feedCompositionProfile(
+  productId: string,
+): FeedCompositionProfile | undefined {
+  return (
+    catalogFeedComposition[productId] ?? FEED_COMPOSITION_CATALOG[productId]
+  );
+}
+
+/** Band feed-quality factors for a hazardous active lot. */
+export const FEED_HAZARD_QUALITY_FACTOR = {
+  high: 0.5,
+  medium: 0.75,
+} as const;
 
 export function feedHazardFromCatalog(
   productId: string,
   speciesId: string,
 ): FeedHazardAssessment | null {
-  const profile = FEED_COMPOSITION_CATALOG[productId];
+  const profile = feedCompositionProfile(productId);
   if (profile === undefined || profile.hazard === undefined) return null;
   const species = normalizeLivestockSpeciesId(speciesId);
+  if (profile.speciesScope.includes(species)) return null;
+  // Copper toxicity is a sheep-specific sensitivity: only a copper-bearing
+  // mineral profile poisons, never a low-copper grain or forage SKU.
   if (
-    species !== 'sheep' ||
-    profile.speciesScope.includes(species) ||
-    !(profile.copperMgPerKg > 0)
+    profile.hazard.code === 'COPPER_TOXICITY' &&
+    (species !== 'sheep' || !(profile.copperMgPerKg > 0))
   ) {
     return null;
   }
@@ -438,21 +745,56 @@ export function assessFeedHazard(input: {
 export const RATION_TRANSITION_DAYS = 7;
 
 /**
+ * True when a feed moves the herd onto a different ration component set (or a
+ * new ration id), derived only from the persisted feedLot. This is the single
+ * authority for the acidosis switch stamp: the manual feed handler and the
+ * automatic feeder both call it, so no caller argument can suppress the clock.
+ */
+export function rationChangedFromPersisted(
+  prior:
+    | { readonly components?: readonly string[]; readonly rationId?: string }
+    | undefined,
+  nextComponents: readonly string[],
+  requestedRationId?: string,
+): boolean {
+  if (prior === undefined || prior.components === undefined) return false;
+  if (
+    requestedRationId !== undefined &&
+    requestedRationId !== '' &&
+    requestedRationId !== (prior.rationId ?? '')
+  ) {
+    return true;
+  }
+  return (
+    nextComponents.some(
+      (component) => !(prior.components ?? []).includes(component),
+    ) ||
+    (prior.components ?? []).some(
+      (component) => !nextComponents.includes(component),
+    )
+  );
+}
+
+/**
  * Whether a stored ration change is still inside the acidosis window.
  * Recency is measured from the feedLot seam dates against a clock ordinal.
  */
 export function rationSwitchPenalty(input: {
   readonly lastChangeOrdinal: number | null;
   readonly clockOrdinal: number;
-}): { readonly active: boolean; readonly healthPenaltyPerDay: number } {
+}): {
+  readonly active: boolean;
+  readonly healthPenaltyPerDay: number;
+  readonly gainMultiplier: number;
+} {
   if (input.lastChangeOrdinal === null) {
-    return { active: false, healthPenaltyPerDay: 0 };
+    return { active: false, healthPenaltyPerDay: 0, gainMultiplier: 1 };
   }
   const elapsed = input.clockOrdinal - input.lastChangeOrdinal;
   if (elapsed < 0 || elapsed >= RATION_TRANSITION_DAYS) {
-    return { active: false, healthPenaltyPerDay: 0 };
+    return { active: false, healthPenaltyPerDay: 0, gainMultiplier: 1 };
   }
-  return { active: true, healthPenaltyPerDay: 0.6 };
+  return { active: true, healthPenaltyPerDay: 0.6, gainMultiplier: 0.9 };
 }
 
 /** Structured water sizing exchanged between livestock ration callers. */
@@ -828,23 +1170,48 @@ export function priceByproductAgainstRation(input: {
   };
 }
 
-export const HEAT_BANDS = {
-  intakeOnsetC: 32,
-  intakeFloorC: 38,
-  healthOnsetC: 32,
-  mortalityOnsetC: 35,
-  humidityOnsetPct: 55,
-  fertilityOnsetC: 27,
-  fertilityFloorC: 38,
-  heatDangerThi: 80,
-} as const;
+/** Canonical ambient heat thresholds; sourced from the dependency-free constants. */
+export { HEAT_BANDS, HEAT_REFERENCE_HUMIDITY_PCT };
+
+/** Per-species thermal bands; species absent from the map use `HEAT_BANDS`. */
+export type SpeciesHeatBands = {
+  readonly intakeOnsetC: number;
+  readonly intakeFloorC: number;
+  readonly healthOnsetC: number;
+  readonly mortalityOnsetC: number;
+  readonly humidityOnsetPct: number;
+  readonly fertilityOnsetC: number;
+  readonly fertilityFloorC: number;
+  readonly heatDangerThi: number;
+};
+
+// @lat: [[livestock-systems#Livestock systems#Thermal indices]]
+/**
+ * Broilers are more heat-sensitive than cattle: intake starts falling around
+ * 28 C and mortality begins from 31 C, while the shared cattle bands keep the
+ * published 32/35 C thresholds.
+ */
+export const BROILER_HEAT_BANDS: SpeciesHeatBands = {
+  ...HEAT_BANDS,
+  intakeOnsetC: 28,
+  intakeFloorC: 34,
+  healthOnsetC: 28,
+  mortalityOnsetC: 31,
+};
+
+const SPECIES_HEAT_BANDS: Readonly<Record<string, SpeciesHeatBands>> = {
+  broiler: BROILER_HEAT_BANDS,
+};
+
+/** Returns the thermal band set for a species (shared bands by default). */
+export function heatBandsForSpecies(speciesId?: string): SpeciesHeatBands {
+  if (speciesId === undefined) return HEAT_BANDS;
+  return SPECIES_HEAT_BANDS[speciesId] ?? HEAT_BANDS;
+}
 
 export const HEAT_INTAKE_FLOOR = 0.7;
 
 export const HEAT_FERTILITY_FLOOR = 0.5;
-
-/** Humidity at which the temperature-only published bands are anchored. */
-export const HEAT_REFERENCE_HUMIDITY_PCT = 50;
 
 export const HEAT_HUMIDITY_ONSET_PCT = HEAT_BANDS.humidityOnsetPct;
 
@@ -922,6 +1289,8 @@ function temperatureHumidityIndex(tempC: number, rhPct: number): number {
 /** Persisted thermal-lever inputs that modify heat-driven feed intake. */
 export interface HeatIntakeInput {
   readonly tMaxC: number;
+  /** Species whose thermal bands apply; omitted keeps the shared bands. */
+  readonly speciesId?: string;
   readonly relativeHumidityPct?: number;
   /** Hours of mechanical airflow from the persisted ventilation seam. */
   readonly airflowHours?: number;
@@ -953,14 +1322,15 @@ export function heatIntakeFactor(
         }
       : inputOrTMaxC;
   const tMaxC = input.tMaxC;
-  if (!Number.isFinite(tMaxC) || tMaxC < HEAT_BANDS.intakeOnsetC) return 1;
-  const intakeSpan = HEAT_BANDS.intakeFloorC - HEAT_BANDS.intakeOnsetC;
+  const bands = heatBandsForSpecies(input.speciesId);
+  if (!Number.isFinite(tMaxC) || tMaxC < bands.intakeOnsetC) return 1;
+  const intakeSpan = bands.intakeFloorC - bands.intakeOnsetC;
   let factor =
-    tMaxC >= HEAT_BANDS.intakeFloorC
+    tMaxC >= bands.intakeFloorC
       ? HEAT_INTAKE_FLOOR
       : Math.round(
           (1 -
-            ((tMaxC - HEAT_BANDS.intakeOnsetC) / intakeSpan) *
+            ((tMaxC - bands.intakeOnsetC) / intakeSpan) *
               (1 - HEAT_INTAKE_FLOOR)) *
             1000,
         ) / 1000;
@@ -995,7 +1365,7 @@ export function heatIntakeFactor(
 }
 
 export const SPECIES_HEAT_RECOVERY_SHARE: Readonly<Record<string, number>> = {
-  sheep: 0.5,
+  sheep: SHEAR_HEAT_RECOVERY_SHARE,
   dairy_cow: 0.5,
   beef_cow_calf: 0.4,
   feedlot: 0.4,
@@ -1026,6 +1396,7 @@ export interface HerdHeatFactor {
 export function heatFactorForHerd(input: HerdHeatInput): HerdHeatFactor {
   const weather: HeatIntakeInput = {
     tMaxC: input.tMaxC,
+    speciesId: input.speciesId,
     ...(input.relativeHumidityPct === undefined
       ? {}
       : { relativeHumidityPct: input.relativeHumidityPct }),
@@ -1092,6 +1463,7 @@ export function mitigateThermalLoad(input: {
   readonly thermalHealthPenalty: number;
   readonly tMaxC: number;
   readonly shelterKind: string | undefined;
+  readonly speciesId?: string;
 }): MitigatedThermalLoad {
   const relief = shelterThermalRelief(input.shelterKind);
   if (!relief.applied || input.thermalHealthPenalty <= 0) {
@@ -1103,7 +1475,9 @@ export function mitigateThermalLoad(input: {
     };
   }
   const heatLeg =
-    input.tMaxC >= HEAT_BANDS.healthOnsetC ? input.thermalHealthPenalty : 0;
+    input.tMaxC >= heatBandsForSpecies(input.speciesId).healthOnsetC
+      ? input.thermalHealthPenalty
+      : 0;
   const coldLeg = input.thermalHealthPenalty - heatLeg;
   const thermalHealthPenalty =
     Math.round(
@@ -1138,25 +1512,27 @@ export function thermalBandsForDay(
     tMinC: number;
     relativeHumidityPct?: number;
   },
+  speciesId?: string,
 ): ThermalBands {
   // Weather is required input: unit tests without a seed fail loudly instead
   // of silently skipping thermal stress under mild defaults.
   const wx = dailyWx();
+  const bands = heatBandsForSpecies(speciesId);
   let thermalMortality = 0;
   let thermalHealthPenalty = 0;
-  if (wx.tMaxC >= HEAT_BANDS.mortalityOnsetC) {
+  if (wx.tMaxC >= bands.mortalityOnsetC) {
     thermalMortality += 0.02 / 365;
     thermalHealthPenalty += 1;
-  } else if (wx.tMaxC >= HEAT_BANDS.healthOnsetC) {
+  } else if (wx.tMaxC >= bands.healthOnsetC) {
     thermalHealthPenalty += 0.5;
   }
   // Humid heat adds a bounded health load on the same day band as the intake
   // loss; a dry or humidity-free day keeps the published dry-bulb bands.
   if (
-    wx.tMaxC >= HEAT_BANDS.healthOnsetC &&
+    wx.tMaxC >= bands.healthOnsetC &&
     wx.relativeHumidityPct !== undefined &&
     Number.isFinite(wx.relativeHumidityPct) &&
-    wx.relativeHumidityPct >= HEAT_HUMIDITY_ONSET_PCT
+    wx.relativeHumidityPct >= bands.humidityOnsetPct
   ) {
     const rh = wx.relativeHumidityPct;
     thermalHealthPenalty +=
@@ -1187,6 +1563,21 @@ export interface ShelterRelief {
   readonly coldFactor: number;
   readonly applied: boolean;
   readonly note: string;
+}
+
+/**
+ * The shelter seam the thermal tick should honour for a herd. A guardian-dog
+ * yard carries `yardSiting.sheltered` rather than `shelterKind`, so an explicit
+ * `shelterKind` always wins and a sheltered yard otherwise resolves to the
+ * `shelter` profile (GD-05). Without this, `repair_yard` and the confined-yard
+ * purchase contract never reached heat/cold relief.
+ */
+export function effectiveShelterKind(herd: {
+  readonly shelterKind?: string;
+  readonly yardSiting?: { readonly sheltered?: boolean };
+}): string | undefined {
+  if (herd.shelterKind !== undefined) return herd.shelterKind;
+  return herd.yardSiting?.sheltered === true ? 'shelter' : undefined;
 }
 
 /**
@@ -1465,11 +1856,31 @@ export function orphanBudget(
 /** Named cull class variant used across livestock ration. */
 export type CullClass =
   | 'aged_sow'
+  | 'aged_cow'
   | 'dairy_cow'
   | 'open_cow'
   | 'spent_hen'
   | 'lame_ewe'
+  | 'not_ready'
   | 'prime';
+
+/**
+ * One cull-class discount table shared by the price curve and caller-class
+ * validation. `ready` is an explicit full-schedule alias for a market-ready
+ * meat batch (never a silent fall-through), and `not_ready` docks an
+ * underweight or low-health batch even at zero lateness.
+ */
+export const CULL_CLASS_MULTIPLIER: Readonly<Record<string, number>> = {
+  prime: 1,
+  ready: 1,
+  aged_sow: 0.4,
+  aged_cow: 0.55,
+  dairy_cow: 0.6,
+  open_cow: 0.72,
+  lame_ewe: 0.55,
+  spent_hen: 0.25,
+  not_ready: 0.85,
+};
 
 // @lat: [[livestock-systems#Livestock systems#Movement, processing, and reportables#Herd-state settlement: grades, slots and tank temperature]]
 /**
@@ -1487,25 +1898,23 @@ export function cullPriceCurve(input: {
   readonly priceCentsPerHead: number;
   readonly note: string;
 } {
+  const requested = input.cullClass ?? 'prime';
   const cls: CullClass =
-    input.cullClass === 'aged_sow' ||
-    input.cullClass === 'dairy_cow' ||
-    input.cullClass === 'open_cow' ||
-    input.cullClass === 'spent_hen' ||
-    input.cullClass === 'lame_ewe'
-      ? input.cullClass
+    requested === 'aged_sow' ||
+    requested === 'aged_cow' ||
+    requested === 'dairy_cow' ||
+    requested === 'open_cow' ||
+    requested === 'spent_hen' ||
+    requested === 'lame_ewe' ||
+    requested === 'not_ready'
+      ? requested
       : 'prime';
-  const baseCurve: Record<CullClass, number> = {
-    aged_sow: 0.4,
-    dairy_cow: 0.6,
-    prime: 1,
-    open_cow: 0.72,
-    spent_hen: 0.25,
-    lame_ewe: 0.55,
-  };
+  // `ready` is priced at the prime schedule on purpose (explicitly, not via the
+  // unknown-class default) so market-ready meat never silently reads as prime.
+  const baseMultiplier = CULL_CLASS_MULTIPLIER[cls] ?? 1;
   const late = Math.max(0, Math.floor(input.monthsLate ?? 0));
   const multiplier =
-    Math.round(baseCurve[cls] * (1 - Math.min(0.5, late * 0.05)) * 1000) / 1000;
+    Math.round(baseMultiplier * (1 - Math.min(0.5, late * 0.05)) * 1000) / 1000;
   return {
     cullClass: cls,
     multiplier,
@@ -1564,6 +1973,14 @@ export interface HerdRationStatus {
   readonly heatAdjustedFeedKg: number;
   /** Heat-adjusted daily water need (L, whole herd). */
   readonly heatAdjustedWaterL: number;
+  /** Species daily feed need basis used for the cover arithmetic (kg/head). */
+  readonly dailyFeedKgPerHead: number;
+  /** Species daily water need basis used for the cover arithmetic (L/head). */
+  readonly dailyWaterLPerHead: number;
+  /** Next feeding/watering tool when the herd is uncovered or frozen. */
+  readonly enablingTool?: string;
+  /** Next action for `enablingTool`, omitted when reserves are adequate. */
+  readonly enablingAction?: string;
 }
 
 export function gainPerKgFeed(gainKg: number, feedKg: number): number {
@@ -1632,13 +2049,24 @@ export function herdRationStatus(input: {
   const baseWaterNeed = input.dailyWaterL * Math.max(0, input.head);
   const feedNeed = baseFeedNeed * heatFactor;
   const waterNeed = baseWaterNeed * waterHeatMultiplier;
+  const feedDaysRemaining = publishedCoverDays(reserves.usableFeedKg, feedNeed);
+  const waterDaysRemaining = publishedCoverDays(
+    reserves.usableWaterL,
+    waterNeed,
+  );
+  const enabling =
+    feedDaysRemaining < 1
+      ? { enablingTool: 'manage_livestock', enablingAction: 'feed' }
+      : reserves.frozenWaterFraction > 0
+        ? { enablingTool: 'manage_water', enablingAction: 'thaw' }
+        : {};
   return {
     herdId: input.herdId,
     speciesId: input.speciesId,
     rationComplete: ration.complete,
     completeness: ration.completeness,
-    feedDaysRemaining: publishedCoverDays(reserves.usableFeedKg, feedNeed),
-    waterDaysRemaining: publishedCoverDays(reserves.usableWaterL, waterNeed),
+    feedDaysRemaining,
+    waterDaysRemaining,
     gainPerKgFeed: gainPerKgFeed(
       input.cumulativeGainKg ?? 0,
       input.cumulativeFeedKg ?? 0,
@@ -1646,5 +2074,8 @@ export function herdRationStatus(input: {
     heatIntakeFactor: heatFactor,
     heatAdjustedFeedKg: Math.round(feedNeed * 10) / 10,
     heatAdjustedWaterL: Math.round(waterNeed * 10) / 10,
+    dailyFeedKgPerHead: input.dailyFeedKg,
+    dailyWaterLPerHead: input.dailyWaterL,
+    ...enabling,
   };
 }

@@ -9,14 +9,17 @@ import {
   pollinationOfferKey,
 } from '../../engine/apiary-booking-fee.ts';
 import {
+  type PollinationOffer,
+  pollinationOffers,
+} from '../../engine/apiary-contracts.ts';
+import {
   type ApiaryPollinationContract,
   activePollinationContractColonyIds,
-  apiaryBloomActive,
   effectiveHives,
+  effectiveHivesForField,
   hiveMoveStress,
   POLLINATION_BOOKING_FEE_SHARE,
   pollinationContractIsInternal,
-  pollinationOfferFeeCentsPerHive,
   pollinationSensitivity,
   rentedHivesForField,
   requiredHivesPerAcre,
@@ -28,11 +31,11 @@ import {
   hasLedgerOnceKey,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
-import { gddForDay, stageForStandGdd } from '../../engine/phenology.ts';
+import { perennialBlockBloomWindow } from '../../engine/perennial-blocks.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { floweringHeatRecordedFactor } from '../../engine/timing-curves.ts';
 import { droughtSeverityForState } from '../../engine/water-rights.ts';
-import { weatherForRunDay, weatherForStateRead } from '../../engine/weather.ts';
+import { weatherForStateRead } from '../../engine/weather.ts';
 import { effectiveWorkWindowSmokeIndex } from '../../engine/work-windows.ts';
 import {
   asRecord,
@@ -43,294 +46,31 @@ import {
 } from '../registry-types.ts';
 import { withHiveMoveStressNotice } from './registry-apiary-upkeep.ts';
 
-export interface PollinationOffer {
-  readonly offerId: string;
-  readonly yearIndex: number;
-  readonly startDay: number;
-  readonly endDay: number;
-  readonly feeCentsPerHive: number;
-  readonly maxHives: number;
-  readonly counterpartyId?: string;
-  readonly counterpartyName?: string;
-  readonly fieldId?: string;
-  readonly cropId?: string;
-  readonly settlementRisk: string;
-  readonly observationOnly?: boolean;
-  readonly acres?: number;
-  readonly requiredHives?: number;
-  readonly requiredHivesPerAcre?: number;
-  readonly coverageAtMaxHives?: number;
-  readonly yieldDeltaPctAtFullCoverage?: number;
-  readonly feeBasis?: string;
-  readonly advisory?: string;
-}
-
-type FieldedContract = ApiaryPollinationContract & {
-  readonly fieldId?: string;
-  readonly cropId?: string;
-};
-
-type Stand = NonNullable<FarmState['fields'][number]['cropStand']>;
-
-function boundedDay(day: number): number {
-  return Math.max(1, Math.min(365, Math.round(day)));
-}
-
 /**
- * Days after today until the stand crosses a GDD threshold, walking the run's
- * seasonal weather instead of extrapolating today's daily rate for the whole
- * remaining season. Returns 0 when the stand has already crossed.
+ * Adapter from the tool's invocation context to the engine offer generator:
+ * the engine owns the offer terms, the tool only supplies the loaded catalog
+ * nectar-season rules and the run seed.
  */
-function gddDaysAhead(input: {
-  readonly state: FarmState;
-  readonly stand: Stand;
-  readonly seed: string;
-  readonly yearIndex: number;
-  readonly today: number;
-  readonly targetGdd: number;
-}): number {
-  const { stand, state, today } = input;
-  if (stand.gddAccrued >= input.targetGdd) return 0;
-  let accrued = stand.gddAccrued;
-  let offset = 0;
-  while (accrued < input.targetGdd && offset < 365) {
-    offset += 1;
-    const absoluteDay = today + offset;
-    const day = ((absoluteDay - 1) % 365) + 1;
-    const dayYear = input.yearIndex + Math.floor((absoluteDay - 1) / 365);
-    const weather = weatherForRunDay({
-      seed: input.seed,
-      ...(state.climate === undefined ? {} : { climate: state.climate }),
-      yearIndex: dayYear,
-      day,
-    });
-    accrued += gddForDay(
-      stand.baseTempC,
-      weather.tMinC,
-      weather.tMaxC,
-      stand.upperTempC ?? Number.POSITIVE_INFINITY,
-    );
-  }
-  return offset;
-}
-
-/** Projects the 50–70% of maturity GDD bloom window from the stand's own GDD. */
-function projectedBloomWindow(input: {
-  readonly state: FarmState;
-  readonly stand: Stand;
-  readonly seed: string;
-  readonly yearIndex: number;
-  readonly today: number;
-}): { readonly startDay: number; readonly endDay: number } {
-  const startOffset = gddDaysAhead({
-    ...input,
-    targetGdd: input.stand.gddTarget * 0.5,
-  });
-  const endOffset = gddDaysAhead({
-    ...input,
-    targetGdd: input.stand.gddTarget * 0.7,
-  });
-  const startDay = boundedDay(
-    input.today + (startOffset > 0 ? startOffset : -7),
-  );
-  const endDay = boundedDay(
-    Math.max(startDay, input.today + (endOffset > 0 ? endOffset : 14)),
-  );
-  return {
-    startDay: Math.min(startDay, endDay),
-    endDay: Math.max(startDay, endDay),
-  };
-}
-
-/** Builds crop-bloom-timed offers, falling back to the catalog nectar season. */
-function pollinationOffers(
+function offersForToolContext(
   state: FarmState,
-  context?: ToolInvocationContext,
+  context: ToolInvocationContext | undefined,
   fieldId?: string,
   cropId?: string,
 ): PollinationOffer[] {
   const rules = context?.catalog?.apiary.colony;
-  if (rules === undefined) return [];
-  const contracts = state.apiaryContracts ?? [];
-  const seed = typeof context?.seed === 'string' ? context.seed : '';
-  const weatherSeed = seed.length > 0 ? seed : 'farmbench';
-  const currentYear = state.clock.yearIndex;
-  const today = state.clock.day;
-  const bloomWindows = state.fields
-    .filter((field) => fieldId === undefined || field.id === fieldId)
-    .flatMap((field) => {
-      const stand = field.cropStand;
-      if (stand === undefined) return [];
-      // A failed stand cannot pollinate: it publishes no offer.
-      if (stand.stage === 'failed') return [];
-      if (cropId !== undefined && stand.cropId !== cropId) return [];
-      if (pollinationSensitivity(stand.cropId) <= 0) return [];
-      try {
-        const { startDay, endDay } = projectedBloomWindow({
-          state,
-          stand,
-          seed: weatherSeed,
-          yearIndex: currentYear,
-          today,
-        });
-        const stage =
-          stand.stage === 'flowering'
-            ? 'flowering'
-            : stageForStandGdd(stand, stand.gddAccrued, stand.gddTarget);
-        return [
-          {
-            fieldId: field.id,
-            cropId: stand.cropId,
-            startDay,
-            endDay,
-            observationOnly: startDay <= today,
-            acres: field.acres,
-            requiredHives: Math.ceil(
-              field.acres * requiredHivesPerAcre(stand.cropId),
-            ),
-            requiredHivesPerAcre: requiredHivesPerAcre(stand.cropId),
-            projected: stage !== 'flowering',
-            settlementRisk:
-              stage === 'flowering'
-                ? 'crop in bloom'
-                : endDay < state.clock.day
-                  ? 'projected window elapsed'
-                  : `projected bloom from ${stage}`,
-          },
-        ];
-      } catch {
-        return [];
-      }
-    });
-  const startDay = rules.nectar_season_start_day;
-  const endDay = rules.nectar_season_end_day;
-  const calendarBloom =
-    fieldId === undefined &&
-    cropId === undefined &&
-    startDay <= endDay &&
-    today >= startDay &&
-    today <= endDay;
-  const projectedThisYear =
-    calendarBloom ||
-    (startDay <= endDay && today < startDay) ||
-    bloomWindows.some((window) => window.endDay >= today);
-  let yearIndex = projectedThisYear ? currentYear : currentYear + 1;
-  if (contracts.some((contract) => contract.yearIndex === yearIndex)) {
-    yearIndex += 1;
-  }
-  if (yearIndex > currentYear + 1) return [];
-  const reserved = new Set(
-    contracts
-      .filter(
-        (contract) =>
-          contract.status === 'accepted' && contract.yearIndex === yearIndex,
-      )
-      .flatMap((contract) => contract.colonyIds),
-  );
-  const maxHives = state.apiary.filter(
-    (entry) =>
-      entry.colony.population > 0 &&
-      entry.colony.healthPct > 0 &&
-      !reserved.has(entry.colony.id),
-  ).length;
-  if (maxHives === 0) return [];
-  // The farm is the beekeeper in this market: it rents its own colonies out.
-  // The district beekeeper neighbour is the named counterparty on every offer
-  // (and on the accepted contract) so `inspect_contracts` says who is on the
-  // other side instead of leaving the identity implicit.
-  const beekeeperNeighbour = state.neighbours?.find(
-    (neighbour) => neighbour.kind === 'beekeeper',
-  );
-  const counterparty =
-    beekeeperNeighbour === undefined
-      ? {}
-      : {
-          counterpartyId: beekeeperNeighbour.id,
-          counterpartyName: beekeeperNeighbour.name,
-        };
-  const feeCentsPerHive = pollinationOfferFeeCentsPerHive(seed, yearIndex);
-  const feeBasis = `feeCentsPerHive is a ceiling: settlement scales by delivered colonies, coverage, forage, anthesis heat and bloom overlap, floored at the ${Math.round(POLLINATION_BOOKING_FEE_SHARE * 100)}% booking fee`;
-  const coverageFor = (
-    requiredHives: number | undefined,
-    offerCropId: string | undefined,
-  ): {
-    readonly coverageAtMaxHives: number;
-    readonly yieldDeltaPctAtFullCoverage?: number;
-  } => {
-    const coverage =
-      requiredHives !== undefined && requiredHives > 0
-        ? Math.min(1, maxHives / requiredHives)
-        : 1;
-    const sensitivity =
-      offerCropId === undefined ? 0 : pollinationSensitivity(offerCropId);
-    return {
-      coverageAtMaxHives: Math.round(coverage * 1000) / 1000,
-      ...(sensitivity > 0
-        ? {
-            yieldDeltaPctAtFullCoverage:
-              Math.round(0.15 * sensitivity * 1000) / 10,
-          }
-        : {}),
-    };
-  };
-  // An offer whose booking deposit was refunded was cancelled: it stays out
-  // of the published list instead of being advertised forever.
-  const refunded = (offerId: string): boolean =>
-    hasLedgerOnceKey(state.ledger, pollinationDepositRefundOnceKey(offerId));
-  if (bloomWindows.length > 0) {
-    return bloomWindows
-      .map((window) => ({
-        offerId: `POLL-${yearIndex}-${window.fieldId}`,
-        yearIndex,
-        startDay: window.startDay,
-        endDay: window.endDay,
-        feeCentsPerHive,
-        maxHives,
-        ...counterparty,
-        fieldId: window.fieldId,
-        cropId: window.cropId,
-        acres: window.acres,
-        requiredHives: window.requiredHives,
-        requiredHivesPerAcre: window.requiredHivesPerAcre,
-        ...coverageFor(window.requiredHives, window.cropId),
-        feeBasis,
-        ...(window.observationOnly ? { observationOnly: true } : {}),
-        ...(window.projected && !window.observationOnly
-          ? {
-              advisory:
-                'projected bloom window: re-check manage_bees action=offers before bloom; the window moves as GDD accrues',
-            }
-          : {}),
-        settlementRisk: window.settlementRisk,
-      }))
-      .filter((offer) => !refunded(offer.offerId));
-  }
-  if (fieldId !== undefined || cropId !== undefined) return [];
-  if (startDay > endDay) return [];
-  return (
-    [
-      {
-        offerId: `POLL-${yearIndex}`,
-        yearIndex,
-        startDay,
-        endDay,
-        feeCentsPerHive,
-        maxHives,
-        ...counterparty,
-        feeBasis,
-        ...(calendarBloom ? { observationOnly: true } : {}),
-        settlementRisk: apiaryBloomActive(today)
-          ? 'calendar bloom fallback'
-          : 'nectar season fallback',
-      },
-    ] as const
-  ).filter((offer) => !refunded(offer.offerId));
+  return pollinationOffers({
+    state,
+    ...(rules === undefined ? {} : { rules }),
+    ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
+    ...(fieldId === undefined ? {} : { fieldId }),
+    ...(cropId === undefined ? {} : { cropId }),
+  });
 }
 
 /**
  * Next pollination offer for a state/filter: the published symbol the
  * environmental readiness prompt names. Returns undefined when no offer is
- * available for the filter.
+ * available for the filter. Delegates to the engine generator.
  */
 export function nextPollinationOffer(
   state: FarmState,
@@ -338,10 +78,11 @@ export function nextPollinationOffer(
   fieldId?: string,
   cropId?: string,
 ): PollinationOffer | undefined {
-  return pollinationOffers(state, context, fieldId, cropId)[0];
+  return offersForToolContext(state, context, fieldId, cropId)[0];
 }
 
-// @lat: [[tool-plumbing#Tool plumbing#Bees and apiary]]
+export type { PollinationOffer };
+
 /** Applies the requested changes to apiary contracts and reports the resulting state. */
 export function manageApiaryContracts(
   state: FarmState,
@@ -366,9 +107,7 @@ export function manageApiaryContracts(
       state.clock.day,
     );
     const droughtActive = droughtActiveForState(state, state.clock);
-    const droughtSeverity = droughtActive
-      ? droughtSeverityForState(state)
-      : 0;
+    const droughtSeverity = droughtActive ? droughtSeverityForState(state) : 0;
     const smokeIndex =
       effectiveWorkWindowSmokeIndex(state, state.clock.ticks) ?? 0;
     const contracts = (state.apiaryContracts ?? []).map((contract) => {
@@ -392,7 +131,9 @@ export function manageApiaryContracts(
       const acres = contract.acres ?? field?.acres;
       if (cropId === undefined || acres === undefined) return contract;
       const hives =
-        effectiveHives(state.apiary, foragingIds) +
+        (contract.fieldId === undefined
+          ? effectiveHives(state.apiary, foragingIds)
+          : effectiveHivesForField(state, contract.fieldId, foragingIds)) +
         (contract.fieldId === undefined
           ? 0
           : rentedHivesForField(
@@ -448,7 +189,7 @@ export function manageApiaryContracts(
     }
     const fieldId = stringArg(input, 'fieldId');
     const cropId = stringArg(input, 'cropId');
-    const offers = pollinationOffers(
+    const offers = offersForToolContext(
       state,
       context,
       fieldId === '' ? undefined : fieldId,
@@ -612,7 +353,7 @@ export function manageApiaryContracts(
     const cropId = stringArg(input, 'cropId');
     // `fieldId` is the accept binding target, not a filter: filtering here
     // would hide a field-less calendar offer that the caller wants to bind.
-    const currentOffers = pollinationOffers(
+    const currentOffers = offersForToolContext(
       state,
       context,
       undefined,
@@ -703,7 +444,11 @@ export function manageApiaryContracts(
       return {
         state,
         code: 'UNKNOWN_FIELD',
-        data: { fieldId: bindingFieldId, enablingTool: 'get_fields' },
+        data: {
+          message: 'unknown field',
+          fieldId: bindingFieldId,
+          enablingTool: 'get_fields',
+        },
       };
     }
     if (boundField?.cropStand?.stage === 'failed') {
@@ -718,12 +463,42 @@ export function manageApiaryContracts(
         },
       };
     }
+    if (boundField !== undefined) {
+      const boundCropId =
+        boundField.cropStand?.cropId ?? boundField.perennialBlock?.cropId;
+      const boundBlockWindow =
+        boundField.perennialBlock === undefined
+          ? undefined
+          : perennialBlockBloomWindow(boundField.perennialBlock.cropId);
+      if (
+        boundCropId === undefined ||
+        pollinationSensitivity(boundCropId) <= 0 ||
+        (boundField.perennialBlock !== undefined &&
+          boundBlockWindow === undefined)
+      ) {
+        return {
+          state,
+          code: 'PRECONDITION_FAILED',
+          data: {
+            fieldId: bindingFieldId,
+            reason:
+              boundCropId === undefined
+                ? 'the bound field has neither a pollination-sensitive crop stand nor a perennial block'
+                : 'the bound field crop has no pollination mapping',
+            enablingTool:
+              boundCropId === undefined
+                ? 'get_perennial_profiles'
+                : 'get_fields',
+            ...(boundCropId === undefined
+              ? { alternativeTool: 'plant_field' }
+              : {}),
+          },
+        };
+      }
+    }
     const reserved = new Set(
       (state.apiaryContracts ?? [])
-        .filter(
-          (prior) =>
-            prior.status === 'accepted' && prior.yearIndex === offer.yearIndex,
-        )
+        .filter((prior) => prior.status === 'accepted')
         .flatMap((prior) => prior.colonyIds),
     );
     const colonyIds = state.apiary
@@ -736,10 +511,23 @@ export function manageApiaryContracts(
       .slice(0, hiveCount)
       .map((entry) => entry.colony.id);
     if (colonyIds.length !== hiveCount) {
+      const liveHives = state.apiary.filter(
+        (entry) => entry.colony.population > 0 && entry.colony.healthPct > 0,
+      ).length;
       return {
         state,
         code: 'NO_LIVING_COLONIES',
-        data: { hiveCount, availableHives: colonyIds.length },
+        data: {
+          hiveCount,
+          availableHives: colonyIds.length,
+          ...(liveHives > colonyIds.length
+            ? {
+                reason:
+                  'live colonies are reserved by accepted pollination contracts; cancel or wait for settlement',
+                enablingTool: 'manage_bees action=cancel_contract',
+              }
+            : {}),
+        },
       };
     }
     if (

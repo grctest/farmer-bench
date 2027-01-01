@@ -107,3 +107,50 @@ Accordingly, all runtime claims remain unverified, and this audit makes no profi
 - No source, test, catalog, configuration or `lat.md/` file was modified.
 - The report folder was overwritten only under `prompt_results/entity-readiness/competitors/npc-orchard/`.
 
+
+---
+
+# Implementation verification (2026-12-31)
+
+Post-remediation checks run against the current tree. The original 2026-12-28 static verification above is preserved as historical evidence.
+
+## Files changed
+
+- `src/farmbench/engine/competitor-arena.ts`
+- `src/farmbench/engine/state/advanced-systems-state.ts`
+- `src/farmbench/engine/state/invariants-advanced-systems.ts`
+- `src/farmbench/engine/markets.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/runner/competitors.ts`
+- `src/farmbench/tools/registry/advanced-systems.ts`
+- `src/farmbench/tools/registry/foundation.ts`
+- `src/farmbench/tools/registry/logistics.ts`
+- `src/farmbench/catalog/loader.ts`
+- `src/farmbench/catalog/data/competitors/competitors.json`
+- `tests/unit/entity-readiness/npc-orchard-readiness.test.ts` (new)
+- `tests/unit/engine/enh-competitor-arena-authority.test.ts` (updated stale summary contract)
+- `tests/unit/entity-readiness/competitors-elevator-queue.test.ts` (updated stale parcel and queue-cadence expectations)
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/npc-orchard-readiness.test.ts` | 9 pass, 0 fail (NO-09 through NO-17 regressions) |
+| `bun test tests/unit/engine/enh-competitor-arena-authority.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts` | 9 pass, 0 fail |
+| `bunx biome check --write <touched files>` | exit 0, 28 pre-existing style warnings, 0 errors |
+| `bun test tests/unit/engine/run-competitors-option.test.ts` | 2 pass, 1 fail — pre-existing unrelated `createRun` observability validation failure ("an unknown observability level is refused"), untouched by this work |
+| `bun test tests/unit/runner/drivers-scenarios-competitors.test.ts` | environment-limited: killed after 60s (long lifecycle-driver run) |
+| `bun run types` | environment-limited: timed out at 100s (whole-repo `tsc --noEmit`) |
+| `bun /tmp/probe-npc-orchard.ts` | confirmed NO-10 rows agree (41.44% on all three surfaces), NO-11 relative farm NAV equals `navFor`, slot owners sum to 4000, NO-14/15/16 fields present |
+| `bun /tmp/probe2.ts` | confirmed `get_competitors` farm relative NAV (`22151886`) equals `navFor(state, 'holding').cents` (`22151886`) with occupancy `0.619457` |
+| `bun /tmp/probe3.ts` | confirmed market close corn price with roster `436` vs empty `446`, idempotent on repeated same completed clock |
+| `bun /tmp/probe4.ts` | 60-day replay: corn pressure ratio settled at `0.9763` (no compounding or runaway) |
+
+## Fixed seed
+
+Seed `orchard-audit-2026`, ruleset `realism_v1`, loaded catalog with default starting state. Targeted market/tool probes only; the full 365-day / 1,460-tick dispatcher replay was not run.
+
+## Golden / reference artifacts
+
+Not regenerated per task constraints. `tests/golden/canary-hashes.ts` (catalog hash, opening state hash, sampled price/state hashes) and any reference-year/API-manifest outputs embedding state or catalog hashes are expected to be stale. Comparability impact: competitor-enabled runs now carry persisted pressure/debt/owner-allocation fields and a lower grain basis; competitor-absent market pricing is unchanged.

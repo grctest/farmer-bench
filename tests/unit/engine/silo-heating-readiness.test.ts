@@ -231,6 +231,7 @@ describe('silo-heating readiness fixes', () => {
       clock: { ...run.state.clock, day: 1, phase: 'night', ticks: 3 },
     });
     const after = runTick(state, market, { seed }, undefined, {
+      allowPartialSystems: true,
       validate: false,
     });
     expect(after.notices.some((notice) => notice.code === 'SILO_HEATING')).toBe(

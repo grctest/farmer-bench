@@ -27,8 +27,11 @@ import { applyEffects } from './effects.ts';
 import { accountBalanceCents } from './ledger.ts';
 import {
   COLLATERAL_PLEDGE_PENDING_PREFIX,
+  covenantDefaultOnLine,
   deriveCollateralFunds,
   isCollateralPledged,
+  LIEN_PAYOFF_PREFIX,
+  operatingLineDrawCeilingCents,
   pendingPledgeFor,
   recordCollateralPledge,
 } from './lender.ts';
@@ -215,6 +218,8 @@ export function postCustomWorkLateLiability(
 /**
  * Routes a custom-work standing hit to a sale-priced counterparty and to
  * community neighbour standing, so late work reaches real prices and terms.
+ * The named neighbour's `neighbour:<id>` reputation record is updated too, so
+ * its `lastReason`/`defaults` match the timely path.
  */
 export function applyCustomWorkStandingHit(
   state: FarmState,
@@ -228,12 +233,79 @@ export function applyCustomWorkStandingHit(
   const canonical = clientId.startsWith('neighbour:')
     ? clientId.slice('neighbour:'.length)
     : clientId;
+  const knownNeighbour = (state.neighbours ?? []).some(
+    (neighbour) => neighbour.id === canonical,
+  );
+  const withNeighbourRecord = knownNeighbour
+    ? adjustReputation(
+        withBuyer,
+        `neighbour:${canonical}`,
+        -Math.abs(hit),
+        reason,
+        postingClock,
+      )
+    : withBuyer;
   return adjustNeighbourStanding(
-    withBuyer,
+    withNeighbourRecord,
     canonical,
     -Math.abs(hit),
     postingClock,
   );
+}
+
+/** Evidence that a hired-out machine actually performed harvest work. */
+export interface HarvestWorkEvidence {
+  readonly ok: boolean;
+  readonly orderId?: string;
+  readonly machineId?: string;
+  readonly hours: number;
+}
+
+/**
+ * Finds a completed, machine-bound harvest work order as work evidence. A
+ * bare posted offer cannot pay: the work order must be a completed harvest
+ * with a machine on record. Reads persisted work-order truth, never caller
+ * hours. Shared by `accept_custom_job`'s posted lane and
+ * `record_ancillary_income` so both outlets enforce one evidence gate.
+ */
+export function completedHarvestWorkEvidence(
+  state: FarmState,
+  input: Record<string, unknown> = {},
+): HarvestWorkEvidence {
+  const requestedOrderId =
+    typeof input['workOrderId'] === 'string' && input['workOrderId'].length > 0
+      ? input['workOrderId']
+      : typeof input['work_order_id'] === 'string' &&
+          input['work_order_id'].length > 0
+        ? input['work_order_id']
+        : undefined;
+  const requestedMachineId =
+    typeof input['machineId'] === 'string' && input['machineId'].length > 0
+      ? input['machineId']
+      : typeof input['machine_id'] === 'string' &&
+          input['machine_id'].length > 0
+        ? input['machine_id']
+        : undefined;
+  for (const order of state.workOrders) {
+    if (order.operation !== 'harvest' || order.status !== 'complete') continue;
+    if (requestedOrderId !== undefined && order.id !== requestedOrderId) {
+      continue;
+    }
+    const machineId = order.machineId ?? order.lastMachineId ?? undefined;
+    if (machineId === undefined || machineId === null) continue;
+    if (requestedMachineId !== undefined && machineId !== requestedMachineId) {
+      continue;
+    }
+    const hours = Math.max(0, order.lastProgressHours ?? 0);
+    if (
+      order.progressPct >= 100 ||
+      hours > 0 ||
+      typeof order.lastProgressTick === 'number'
+    ) {
+      return { ok: true, orderId: order.id, machineId, hours };
+    }
+  }
+  return { ok: false, hours: 0 };
 }
 
 // @lat: [[finance#Finance and capital#Final finance parity pass#Idempotent settlement and observation parity#Once-only settlement keys]]
@@ -296,6 +368,9 @@ export function borrowOperatingLine(
   if (!Number.isSafeInteger(amountCents) || amountCents <= 0) {
     throw new ToolInputError('borrow amount must be a positive safe integer');
   }
+  if (covenantDefaultOnLine(state)) {
+    throw new RangeError('operating line is in covenant default');
+  }
   const headroomCents = pledgedCollateralHeadroomCents(
     deriveCollateralFunds(state),
   );
@@ -308,7 +383,7 @@ export function borrowOperatingLine(
   // `debtCents` is the NAV authority and must move together with the ledger:
   // pre-book it so the invariant `debt === operating_loan + accrued_interest`
   // holds in the intermediate state the effect applier validates.
-  return applyEffects(
+  const borrowed = applyEffects(
     {
       ...state,
       finance: {
@@ -328,6 +403,20 @@ export function borrowOperatingLine(
     ],
     postingClock,
   );
+  // Any new operating draw recreates lender exposure, so a stale payoff
+  // artifact cannot authorise a future lien release while debt is outstanding.
+  const applications = borrowed.programsState?.applications ?? [];
+  const cleared = applications.filter(
+    (entry) => !entry.startsWith(LIEN_PAYOFF_PREFIX),
+  );
+  if (cleared.length === applications.length) return borrowed;
+  return {
+    ...borrowed,
+    programsState: {
+      applications: cleared,
+      funds: borrowed.programsState?.funds ?? {},
+    },
+  };
 }
 
 /** Synchronizes debt records with the current finance state. */
@@ -715,10 +804,16 @@ export function serviceDueTermLoans(
       0,
       loan.balanceCents - next.finance.cashCents,
     );
-    const availableCreditCents = Math.max(
-      0,
-      next.finance.operatingLineCents - next.finance.debtCents,
-    );
+    // The auto-draw is a draw like any other: it must honour the persisted
+    // lender package ceiling and pledged-collateral headroom, not just the
+    // tier cap, and it is blocked while the line is in covenant default.
+    // A shortfall is left to the default path below.
+    const availableCreditCents = covenantDefaultOnLine(next)
+      ? 0
+      : Math.max(
+          0,
+          operatingLineDrawCeilingCents(next) - next.finance.debtCents,
+        );
     if (requiredDrawCents > 0 && availableCreditCents > 0) {
       next = borrowOperatingLine(
         next,
@@ -1057,6 +1152,7 @@ export function settleDueCreditDisbursements(
             ),
             pledgeId,
             loanId,
+            clock,
           ),
           funds: next.programsState?.funds ?? {},
         },

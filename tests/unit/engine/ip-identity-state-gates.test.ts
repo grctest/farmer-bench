@@ -128,6 +128,7 @@ async function stageSession(seed: string, options: StageOptions = {}) {
       'isolation_record',
       'cleanout_log',
       'off_type_sample',
+      'refuge_record',
       'malting_spec',
     ],
     settledLotIds: [],
@@ -220,6 +221,7 @@ describe('state-derived IP identity evidence', () => {
       'isolation',
       'cleanout',
       'offType',
+      'refuge',
       'audit',
     ]);
   });
@@ -287,7 +289,12 @@ describe('state-derived IP identity evidence', () => {
     expect(badSettle.code).toBe('IDENTITY_GATES_FAILED');
     const badData = badSettle.data as Record<string, unknown>;
     expect(badData['settlementCents']).toBe(0);
-    expect(badData['enablingTool']).toBe('sample_lot');
+    expect(badData['enablingTool']).toBe('order_input');
+    expect(badData['enablingTools']).toEqual({
+      approvedSku: 'order_input',
+      cleanout: 'clean_implement',
+      refuge: 'order_input',
+    });
     expect(badData['failed']).toEqual(
       expect.arrayContaining(['approvedSku', 'cleanout', 'refuge']),
     );
@@ -301,7 +308,7 @@ describe('state-derived IP identity evidence', () => {
     expect(badData['identityRecord']).toMatchObject({
       approvedSkuId: 'seed-soybean',
       refugeAcres: 5,
-      refugeTotalAcres: 40,
+      refugeTotalAcres: 100,
       offTypePct: 0.01,
       cleanoutHoursLogged: 0,
       cleanoutHoursRequired: 2,
@@ -314,6 +321,45 @@ describe('state-derived IP identity evidence', () => {
       sampledYearIndex: 0,
       stewardshipAuditPassed: true,
     });
+  });
+
+  test('a refuge-requiring programme fails closed with no persisted refuge record', async () => {
+    const gates = specialtyIdentityGates('ip_corn', {
+      approvedSkuId: 'seed-corn',
+      isolationDistanceM: 60,
+      isolationRequiredM: 50,
+      cleanoutHoursLogged: 4,
+      cleanoutHoursRequired: 2,
+      offTypePct: 0.01,
+      stewardshipAuditPassed: true,
+    });
+    expect(gates.refuge).toBe(false);
+    expect(gates.allMet).toBe(false);
+    expect(specialtyIdentityFailures(gates)).toEqual(['refuge']);
+    expect(
+      specialtyIdentityGates('ip_corn', {
+        approvedSkuId: 'seed-corn',
+        isolationDistanceM: 60,
+        isolationRequiredM: 50,
+        cleanoutHoursLogged: 4,
+        cleanoutHoursRequired: 2,
+        offTypePct: 0.01,
+        refugeAcres: 20,
+        refugeTotalAcres: 100,
+        stewardshipAuditPassed: true,
+      }).allMet,
+    ).toBe(true);
+
+    const session = await stageSession('ip-no-refuge');
+    const settled = await invokeTool(session, 'settle_specialty_contract', {
+      lotId: 'L-HARVEST-IP',
+      contractId: 'SPEC-TEST-IP',
+      quantity: 100,
+    });
+    expect(settled.code).toBe('IDENTITY_GATES_FAILED');
+    const data = settled.data as Record<string, unknown>;
+    expect(data['failed']).toEqual(['refuge']);
+    expect(data['settlementCents']).toBe(0);
   });
 
   test('a saved trait seed licence breach fines cash and records the audit', async () => {

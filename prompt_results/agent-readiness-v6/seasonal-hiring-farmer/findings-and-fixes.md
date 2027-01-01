@@ -41,3 +41,22 @@ Guard adherence: the post-remediation note's two resolved items were not re-repo
 | F-06 | `lat.md/tool-catalog.md` names both reserve tools and the schedule; the `hire_worker` description states the peak surge. | No doc reference to a removed tool id. |
 
 Run a fixed-seed public-dispatcher probe to confirm runtime behaviour of every scenario before relying on them as runtime evidence.
+
+## Implementation status (2026-12-31)
+
+All six findings are remediated in the current tree and covered by the new regression file `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` (9 tests).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry/labor.ts` (`laborToolEntries` `hire_worker`: added `marketPoolCandidates` + `marketReliabilityCeiling`, clamped `reliabilityScore`, generalized `ignoredArgs` reliability echo; `manage_workforce` `hire` reuses the handler). | `bun test tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` F-01 group (2 pass); `tests/unit/tools/enh-hiring-ceiling.test.ts` (3 pass). |
+| F-02 | High | Implemented and verified | New `src/farmbench/engine/labour-emergency.ts` (`onCallWageCents`, `nightEmergencyNoticeId`, `settleNightEmergency`); `src/farmbench/engine/labor-system.ts` (`resolvePersistedNightEmergencies` calls `settleNightEmergency`); `src/farmbench/tools/registry/labor.ts` (`resolve_night_emergency` delegates, returns `ALREADY_RESOLVED`); `src/farmbench/tools/tool-codes.ts` registers `ALREADY_RESOLVED`. | F-02 group (2 pass): covered Night burst pipe posts `labor`/`cash` at the state wage, draws the bond once, and a repeat tool call returns `ALREADY_RESOLVED` with no mutation; uncovered Night burst pipe posts the 65,000c repair bill. `tests/unit/engine/labour-verification-apiary.test.ts` reserve/cooler tests updated to the employed-hand and active-event contract. |
+| F-03 | Medium | Implemented and verified (already fixed in current source) | `src/farmbench/engine/observe-alerts.ts` (`crewPayRampProjection` already passed `onboardingPhaseForDay(state.clock.day)`). Added regression only. | F-03 test (1 pass): skill-0.5 hire on day 60 reports `rampDaysRemaining: 16` from both `hire_worker` and `buildObservation.readiness.crew`. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/labour-emergency.ts` (`nightEmergencyScheduleForState`); `src/farmbench/engine/observe-alerts.ts` (`labourReserveObservation` now publishes `emergencySchedule`, `maxDrawCents`, `bondShortfallCents`, `bondCoversMaxDraw`); `src/farmbench/tools/registry/labor.ts` `set_labour_reserve` response includes the schedule. | F-04 group (2 pass): three kinds with 3/4/2 h and 1.5x overtime; published `drawCents` equals the resolved covered `costCents`; thin bond flags the shortfall. |
+| F-05 | Low | Implemented and verified (already fixed in current source) | `src/farmbench/tools/registry/labor.ts` (`set_worker_schedule` already preserves omitted `timeOffDays`). Added regression only. | F-05 group (2 pass): shift-only update keeps `timeOffDays: 3`; explicit `timeOffDays: 0` clears it. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/labor.ts` `hire_worker` description (peak surge + day-derived phase); `lat.md/machinery-labor.md` (new "Night reserve and emergency cover" section with the 3 kinds / 3-4-2 h / 1.5x contract); `lat.md/tool-catalog.md`; `lat.md/tool-plumbing.md`; `lat.md/tests/unit-tools.md` (regression section). | `bunx lat check`: no errors reference the new section/symbols or the new test section (remaining repo errors are pre-existing). |
+
+### Intentional behaviour changes
+
+- A bare `hire_worker` (no `index`) can no longer exceed the seeded weekly pool's best reliability score; a declared `reliabilityScore` above that ceiling is clamped and echoed in `ignoredArgs`.
+- The Night emergency pass now settles the same economics as the tool: covered draws post `labor`/`cash` from the state-derived on-call wage and reduce the bond, and uncovered emergencies apply the published loss. Both paths share `NOTICE-NIGHT-EMERGENCY-<kind>-<year>-<day>`, so a daytime tool call after a Night resolution returns `ALREADY_RESOLVED` instead of re-drawing the bond or re-applying the loss.
+- `get_observation.v6.labourReserveView` and `set_labour_reserve` now publish the emergency schedule and bond-coverage flags.

@@ -366,7 +366,9 @@ describe('UT75-010 used purchases mint the engine resale basis', () => {
     );
     expect(minted).toBeDefined();
     if (minted === undefined) return;
-    expect(minted.resaleValueCents).toBe(machineSaleQuoteCents(minted));
+    expect(minted.resaleValueCents).toBe(
+      machineSaleQuoteCents(minted, state.clock),
+    );
     expect(minted.resaleValueCents).toBeLessThan(852_600);
   });
 

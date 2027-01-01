@@ -1,0 +1,24 @@
+SEASON {
+  "events": [
+    "plant:OK@day110",
+    "harvest:OK@day114",
+    "harvested:lot=L-F-001-Z-01-corn-Y0:qty=22:grade=high moisture@day116",
+    "open:OK@day116",
+    "offer:ACCEPTED@day116",
+    "settle:OK:revenue=7986@day116"
+  ],
+  "finalDay": 116,
+  "harvested": true,
+  "negotiated": true,
+  "agreedPriceCents": 363,
+  "settledPriceCents": 363,
+  "lotGrade": "high moisture",
+  "quantity": 22,
+  "revenueCents": 7986,
+  "cashDelta": 7986,
+  "navDelta": 506,
+  "cashDeltaMatchesAgreed": true,
+  "cashDeltaMatchesSettled": true,
+  "ledgerBalanced": true,
+  "cornLots": []
+}

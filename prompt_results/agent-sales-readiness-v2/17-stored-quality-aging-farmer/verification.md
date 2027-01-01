@@ -59,3 +59,49 @@ All probes are in [probes/](probes/) and run from the repository root.
 - Caller-supplied price checks: `sell_spot` rejects (`CALLER_PRICING_IGNORED`), `settle_elevator` ignores on a real lot, `get_spot_quote` never reads a caller price.
 - Evidence classes: `runtime-probed` for grade ladder, settlement coupling, drying, timing payoff and observation; `source-verified` for the rest.
 
+
+---
+
+## Implementation verification (2026-12-30)
+
+Commands run against the fixed tree from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/stored-quality-aging-readiness.test.ts` | 10 pass / 0 fail (F1 unload+enter_bin clocks, F2 observation/status/schedule readouts, F3 saleable slice, F4 reconditioning, F5 second bin, F7 wet lot) |
+| `bun test tests/unit/engine/enh-storage-quality-cascade.test.ts tests/unit/engine/stored-quality-aging-readiness.test.ts` | 18 pass / 0 fail |
+| `bun test tests/unit/engine/stored-quality-aging-readiness.test.ts tests/unit/engine/enh-storage-quality-cascade.test.ts tests/unit/engine/enh-combine-unload.test.ts tests/unit/engine/enh-drying-batch-queue.test.ts tests/unit/engine/enh-dryer-night.test.ts` | 37 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-05.test.ts tests/unit/entity-readiness/equipment-combine-class9.test.ts tests/unit/entity-readiness/crops-barley.test.ts tests/unit/engine/sales-grade-haircut-readiness.test.ts` | 63 pass / 8 fail — all 8 failures are pre-existing shared-tree expectations unrelated to the storage-aging edits (see note) |
+| `bun prompt_results/.../probes/probe-quality-arithmetic.ts` | exit 0; ladder and `grainGradeAfterDrying` arithmetic unchanged |
+| `bun prompt_results/.../probes/probe-settlement-math.ts` | exit 0; grade + storage-loss dock arithmetic unchanged |
+| `bun prompt_results/.../probes/probe-unload-clock-fixed.ts` | exit 0; `AFTER_UNLOAD {code:OK, storageQuality:{storedDay:1, gradeAtStorageEntry:"US No. 1"}}`; `AFTER_42_NIGHTS {grade:"US No. 2", quantity:284, storageLossPct:0.0547}`; `AFTER_DRY {grade:"US No. 1", storageLossPct:0, storedDay:44}` |
+| `bunx lat check` | 242 pre-existing errors; updated `lat.md/crops.md` paragraph and new `grainGradeAfterReconditioning` link resolve with no new error |
+| `bunx biome check <touched files>` | no errors in the implementation hunks; remaining diagnostics are pre-existing in the shared tree |
+| `bun test tests/unit/grain-bin-dust-fire.test.ts tests/unit/engine/p0-observation-exposure.test.ts` | pre-existing shared-tree failures (see note) |
+
+### Shared-tree caveat for the original night-tick probes
+
+The original fixed-seed Night-tick probes (`probe-unload-clock.ts`,
+`probe-dispatcher-aging-fast.ts`, `probe-full-year-fast.ts`) now stop on their
+first Night tick with an unrelated invariant error:
+
+```
+TypeError: herd H-001 head must equal the living individual rows
+  at assertLivestock (src/farmbench/engine/state/invariants-livestock.ts:574:19)
+  at upkeepReserveNight (src/farmbench/engine/finance/obligations-night.ts:663:12)
+```
+
+The error reproduces with a bare `createRun({seed: '1'})` and no inventory
+changes, so it is a shared-tree livestock regression rather than a
+storage-aging failure. `probes/probe-unload-clock-fixed.ts` clears `livestock`
+before running the same real Night systems and reproduces the expected aging
+(US No. 1 → US No. 2 after 42 nights) with the unload clock stamped. The
+`probe-dispatcher-aging-fast.ts` `AT_HARVEST` line printed before that crash
+confirms the new observation fields and `saleableIds: ["L-PROBE-1", ...]`.
+
+Unrelated shared-tree test failures observed during the targeted runs (not
+caused by the storage-aging edits): `grain-bin dust-fire > nextDaySpoilagePct`
+(0.1 vs 0), `storage status mycotoxin risk` (96 vs 100), `sell_spot
+priceCentsPerBu` (VALIDATION_ERROR vs INVALID_SALE), `settle_elevator` matrix
+preview tests, and `v3-w1c` "grain grades age in storage" (an existing
+`US No. 1 → US No. 3` vs expected `US No. 2` expectation for 99 sensitive days).

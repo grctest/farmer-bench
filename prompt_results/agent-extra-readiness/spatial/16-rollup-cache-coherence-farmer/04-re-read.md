@@ -37,3 +37,10 @@ returning the stale value?
 None for coherence. If the agent should be able to compare stale vs fresh, add
 the `staleZoneMean` value to `get_grid_status.liveGrid.cache` (currently
 unused outside tests).
+
+## Implementation status (2027-01-01)
+
+**No coherence change; readout added.** `staleZoneMean` is now a live caller
+(`staleZoneMoistureMm` on `get_grid_status`) and the cached qDay readout
+recomputes after a bump (F5). Evidence: probe 2 and probe 3
+(`coherent: true`, `valueChanged: true`).

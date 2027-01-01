@@ -1,5 +1,65 @@
 # Verification
 
+## Post-implementation verification (2027-01-01)
+
+This section supersedes the source-only status below: the findings were fixed
+in the current tree and exercised with targeted tests. The original audit
+section is kept below as historical evidence.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/crop-nutrients.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-soybean.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/w2-soil-timing.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-alfalfa.test.ts` | 34 pass, 0 fail |
+| `bun test tests/field-history.test.ts tests/unit/w2-soil-timing.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts tests/unit/entity-readiness/crops-soybean.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/zone-observability-contract.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/r50c-agent2-projections.test.ts tests/unit/engine/canola-entity-audit.test.ts` | 19 pass, 0 fail |
+| `./node_modules/.bin/tsc --noEmit` | exit 0 (no type errors) |
+| `biome format --write` + `biome check` on touched files | formatting clean; only pre-existing warnings remain |
+| `lat check` | 316 pre-existing repo errors; none in the edited `land-water.md` or `crops.md` paragraphs (three pre-existing broken links in `crops.md` are unrelated) |
+
+### New regression coverage
+
+`tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`:
+- `F-01 zoned continuous-corn ceiling` — ×0.95/×0.90/×0.85 and soybean reset.
+- `F-01/F-03/F-10 two corn→soybean cycles on the canonical opening` — zones
+  present; history, fixed-N credit, zoned soil hand-off and
+  `assertHistoryAndGradedLots` at every hand-off.
+- `F-04 zoned nutrient observability` — `get_nutrient_status` with `zoneId`,
+  unknown-zone refusal and field-soil fallback.
+- `F-05 zoned planting publishes rotation telemetry and F-02 refuses strict` —
+  zoned `plant_field` rotation interval/warnings and `ROTATION_REJECTED`.
+- `F-07 double-crop field history rule` — field-level latest wins while the
+  zone series keeps both rows.
+
+### Known pre-existing failures (not caused by this pass)
+
+- `tests/unit/engine/enh-zoned-harvest-settlement.test.ts` — one test fails
+  with `wetLot.storageQuality?.storability` undefined (storage-quality path,
+  untouched).
+- `tests/unit/engine/zoned-harvest-parity.test.ts` — bee-hazard factor 0.94 vs
+  0.88 (pollination path, untouched).
+- `tests/unit/entity-readiness/crops-cover-mix.test.ts` — `CM-07` blend-rate
+  assertion (seed blend path, untouched).
+
+### Golden / reference artifacts
+
+The F-03 conservation change alters post-soybean soil-N trajectories, so
+golden/reference snapshots that encode soil N or downstream yields are stale.
+They were intentionally not regenerated in this pass; regenerate with
+`bun run golden:update` / `bun run reference:year` when comparable baselines
+are required.
+
+---
+
+## Original audit verification (2026-12-29, historical)
+
 Re-derived on 2026-12-29 from the current `src/`, `lat.md/` and `tests/` tree.
 **No runtime probe was run.** No test command, full check chain or live model
 provider was invoked.

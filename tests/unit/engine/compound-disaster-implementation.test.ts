@@ -14,7 +14,10 @@ import {
   createEventSystem,
   eventSeverityMagnitude,
 } from '../../../src/farmbench/engine/events.ts';
-import { eventLossCents } from '../../../src/farmbench/engine/events-breadth.ts';
+import {
+  EVENT_LOSS_COMPOUND_CEILING,
+  eventLossCents,
+} from '../../../src/farmbench/engine/events-breadth.ts';
 import { applyStructureWeatherDamage } from '../../../src/farmbench/engine/infrastructure-assets.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -173,6 +176,26 @@ describe('compound disaster readiness implementation', () => {
       compoundFactor: 1.25,
     });
     expect(compounded).toBeGreaterThan(high);
+  });
+
+  test('event loss is bounded at the exported compound ceiling', () => {
+    const exposure = 100_000;
+    expect(EVENT_LOSS_COMPOUND_CEILING).toBe(2);
+    const plain = eventLossCents({
+      eventId: 'hail',
+      severity: 'high',
+      rawSeverity: 1,
+      exposureCents: exposure,
+    });
+    expect(plain).toBe(exposure);
+    const compounded = eventLossCents({
+      eventId: 'hail',
+      severity: 'high',
+      rawSeverity: 1,
+      exposureCents: exposure,
+      compoundFactor: 50,
+    });
+    expect(compounded).toBe(exposure * EVENT_LOSS_COMPOUND_CEILING);
   });
 
   test('event severity magnitude keeps compound amplification above 1', () => {

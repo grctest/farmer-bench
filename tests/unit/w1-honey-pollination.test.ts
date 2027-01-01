@@ -24,7 +24,15 @@ function acceptedContractState(): FarmState {
     { catalog },
   );
   if (accepted.code !== 'OK') throw new Error('contract was not accepted');
-  return accepted.state;
+  // Bind the colony to a farm field that holds no standing crop: the field
+  // delivery evidence is absent, so settlement stays on the booking fee.
+  const colonyId = accepted.state.apiary[0]?.colony.id;
+  const fieldId = accepted.state.fields[0]?.id;
+  if (colonyId === undefined || fieldId === undefined) return accepted.state;
+  return {
+    ...accepted.state,
+    apiarySeams: [{ colonyId, fieldId }],
+  };
 }
 
 function settle(

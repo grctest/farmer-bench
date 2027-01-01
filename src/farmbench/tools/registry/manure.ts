@@ -2,6 +2,10 @@
 
 import { evidenceStatusFor } from '../../catalog/evidence-status.ts';
 import { recordViolation } from '../../engine/compliance.ts';
+import {
+  penManureKgPerDay,
+  penManureZoneSpread,
+} from '../../engine/grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
@@ -30,7 +34,14 @@ import {
   MANURE_PROVISIONAL_FREEBOARD_PCT,
   removeManureFromPool,
 } from '../../engine/manure-storage.ts';
-import { applyNutrients, withOrganicMatter } from '../../engine/soil.ts';
+import {
+  applyNutrientFlux,
+  applyNutrients,
+  type NutrientApplication,
+  withOrganicMatter,
+} from '../../engine/soil.ts';
+import { queueZoneCommitDelta } from '../../engine/spatial/grid-tick.ts';
+import type { ZoneApplicationLogEntry } from '../../engine/spatial-nutrients-spray-health.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   activatePollutionRider,
@@ -48,6 +59,11 @@ import {
   stringArgAny,
   type ToolInvocationContext,
 } from '../registry-types.ts';
+import { resolveZoneRequest } from '../registry-work-order-zones.ts';
+import {
+  createOperationWorkOrder,
+  maybeActivateCropWorkOrder,
+} from '../registry-work-orders.ts';
 
 function sellBulkLot(
   state: FarmState,
@@ -115,6 +131,22 @@ function sellBulkLot(
       state,
       code: 'UNKNOWN_PRODUCT',
       data: { productId: lot.productId },
+    };
+  }
+  // Hay and silage have their own RFV- and book-value-aware outlet. Paying the
+  // flat catalog price here would let an agent skip the paid lab test and leave
+  // the FORAGE_STORAGE provenance lot out of sync with the inventory row.
+  if (lot.productId === 'hay' || lot.productId === 'silage') {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        inventoryLotId: lotId,
+        productId: lot.productId,
+        reason:
+          'hay and silage settle through sell_forage at the RFV-adjusted, book-value-capped price',
+        enablingTool: 'sell_forage',
+      },
     };
   }
   const quantityKg = input['qty'] ?? input['quantityKg'] ?? input['quantity'];
@@ -227,7 +259,11 @@ function applyManure(
   const fieldId = stringArgAny(input, 'fieldId', 'field_id');
   const fieldIndex = state.fields.findIndex((field) => field.id === fieldId);
   if (fieldIndex < 0) {
-    return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+    return {
+      state,
+      code: 'UNKNOWN_FIELD',
+      data: { message: 'unknown field', enablingTool: 'get_fields', fieldId },
+    };
   }
 
   const herdId = stringArgAny(input, 'herdId', 'herd_id');
@@ -245,7 +281,7 @@ function applyManure(
   const manureKg = input['manureKg'] ?? input['manure_kg'];
   if (
     typeof manureKg !== 'number' ||
-    !Number.isFinite(manureKg) ||
+    !Number.isSafeInteger(manureKg) ||
     manureKg <= 0
   ) {
     return {
@@ -253,7 +289,7 @@ function applyManure(
       code: 'VALIDATION_ERROR',
       data: {
         field: 'manure_kg',
-        reason: 'manure amount must be a finite positive number',
+        reason: 'manure amount must be a positive whole number of kilograms',
       },
     };
   }
@@ -267,19 +303,46 @@ function applyManure(
   }
 
   const requestedAcres = input['acres'];
-  const acres = requestedAcres === undefined ? field.acres : requestedAcres;
   if (
-    typeof acres !== 'number' ||
-    !Number.isFinite(acres) ||
-    acres <= 0 ||
-    acres > field.acres
+    requestedAcres !== undefined &&
+    (typeof requestedAcres !== 'number' ||
+      !Number.isFinite(requestedAcres) ||
+      requestedAcres <= 0 ||
+      requestedAcres > field.acres)
   ) {
+    return {
+      state,
+      code: 'CAPACITY_EXCEEDED',
+      data: { acres: requestedAcres, fieldAcres: field.acres },
+    };
+  }
+  // Zone scope resolves through the same authority as every other field
+  // application: an unknown zoneId is refused, and a zone-targeted pass lands
+  // on that zone's soil/raster instead of the scalar field pool.
+  const zoneRequest = resolveZoneRequest(field, input, field.acres);
+  if (zoneRequest.error !== undefined) {
+    return {
+      state,
+      code: zoneRequest.error.code,
+      data: zoneRequest.error.data,
+    };
+  }
+  const acres = zoneRequest.acres;
+  if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
     return {
       state,
       code: 'CAPACITY_EXCEEDED',
       data: { acres, fieldAcres: field.acres },
     };
   }
+  const fieldZones = (field.zones ?? field.managementZones ?? []) as readonly {
+    readonly id: string;
+    readonly acres: number;
+  }[];
+  const zonedField = fieldZones.length > 0;
+  const targetZoneIds =
+    zoneRequest.zones?.map((zone) => zone.id) ??
+    (zonedField ? fieldZones.map((zone) => zone.id) : []);
 
   const applicationMethod =
     input['applicationMethod'] ?? input['application_method'];
@@ -481,6 +544,10 @@ function applyManure(
       'thousand_gallons' && animalUnitCapacity >= 500;
   let winterAssessment: ReturnType<typeof manureWinterSpreadAssessment> | null =
     null;
+  // A regulator variance is the one exemption from the calibrated winter rule.
+  // It must also lift the duplicate frozen-soil cut below, or an authorised
+  // frozen-ground spread is still penalised.
+  let winterVarianceActive = false;
   if (useCalibratedWinter) {
     const weatherSnowCoverCm = manureSnowCoverCm(winterWeather);
     const groundFrozen =
@@ -496,6 +563,7 @@ function applyManure(
       state,
       state.clock.yearIndex,
     );
+    winterVarianceActive = emergencyDnrVariance;
     winterAssessment = manureWinterSpreadAssessment({
       cropYearDay: state.clock.day,
       nutrientBasis: MANURE_PROFILES[calculation.profileId].nutrientBasis,
@@ -527,7 +595,7 @@ function applyManure(
       herdId,
     });
   }
-  if (field.soil.temperatureC <= 0) {
+  if (field.soil.temperatureC <= 0 && !winterVarianceActive) {
     manureWarnings.push(`frozen_ground:${field.soil.temperatureC}C`);
     efficacyFactor *= 0.5;
     flagged = recordViolation(flagged, {
@@ -536,16 +604,15 @@ function applyManure(
       herdId,
     });
   }
+  // One `manure_runoff` record per application: a spread that trips several
+  // runoff rules is still a single violation for the inspection lottery.
+  const runoffReasons: string[] = [];
   if (typeof context?.seed === 'string') {
     const todayRainMm = winterWeather.precipMm;
     if (todayRainMm > 25) {
       manureWarnings.push(`heavy_rain:${todayRainMm}mm_runoff`);
       efficacyFactor *= 0.5;
-      flagged = recordViolation(flagged, {
-        kind: 'manure_runoff',
-        fieldId,
-        herdId,
-      });
+      runoffReasons.push('heavy_rain');
     }
   }
   // Setbacks and incorporation timing: free will with fines. Breaching the
@@ -595,20 +662,12 @@ function applyManure(
   if (setbackDistancesUnknown) {
     manureWarnings.push('setback_unknown:state_distances_required');
     efficacyFactor *= 0.5;
-    flagged = recordViolation(flagged, {
-      kind: 'manure_runoff',
-      fieldId,
-      herdId,
-    });
+    runoffReasons.push('setback_unknown');
   }
   if (setback.breach) {
     manureWarnings.push(...setback.warnings);
     efficacyFactor *= setback.efficacyFactor;
-    flagged = recordViolation(flagged, {
-      kind: 'manure_runoff',
-      fieldId,
-      herdId,
-    });
+    runoffReasons.push(...setback.warnings);
   }
   const incorporation = manureIncorporationTiming({
     applicationMethod,
@@ -617,11 +676,7 @@ function applyManure(
   if (!incorporation.onTime) {
     manureWarnings.push(...incorporation.warnings);
     efficacyFactor *= incorporation.efficacyFactor;
-    flagged = recordViolation(flagged, {
-      kind: 'manure_runoff',
-      fieldId,
-      herdId,
-    });
+    runoffReasons.push(...incorporation.warnings);
   }
   // Freeboard is checked from stored levels, never from a caller flag; an
   // unsafe store cuts efficacy and records the same runoff violation so the
@@ -639,10 +694,14 @@ function applyManure(
   if (unsafeStore) {
     manureWarnings.push('unsafe_freeboard:storage_too_full');
     efficacyFactor *= 0.5;
+    runoffReasons.push('unsafe_freeboard');
+  }
+  if (runoffReasons.length > 0) {
     flagged = recordViolation(flagged, {
       kind: 'manure_runoff',
       fieldId,
       herdId,
+      reason: runoffReasons.join('+'),
     });
   }
   const priorRunoffBreaches = (
@@ -664,8 +723,9 @@ function applyManure(
   // efficacy factor explicit, so the ledger stays invariant-clean
   // (applied == yearOneAvailable - volatilized) and MRTN consumers apply the
   // factor exactly once. The SCALED values settle into the soil above.
+  const recordId = `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`;
   const record: DrawnApplicationRecord = {
-    id: `MANURE-${String(priorRecords.length + 1).padStart(5, '0')}`,
+    id: recordId,
     appliedAt: { ...flagged.clock },
     herdId,
     speciesId: herd.speciesId,
@@ -714,13 +774,84 @@ function applyManure(
     );
   }
   const fields = [...flagged.fields];
-  fields[fieldIndex] = {
-    ...(flagged.fields[fieldIndex] ?? field),
-    // Manure builds organic matter slowly (provisional rate, capped at 8%).
-    soil: withOrganicMatter(
+  const targetZoneSet = new Set(targetZoneIds);
+  let fieldSoil: FarmState['fields'][number]['soil'];
+  let zoneSoils:
+    | Record<string, FarmState['fields'][number]['soil']>
+    | undefined;
+  let zoneApplicationLogs:
+    | Record<string, readonly ZoneApplicationLogEntry[]>
+    | undefined;
+  if (zonedField) {
+    zoneSoils = { ...(field.zoneSoils ?? {}) };
+    zoneApplicationLogs = { ...(field.zoneApplicationLogs ?? {}) };
+    let weightedN = 0;
+    let weightedP = 0;
+    let weightedK = 0;
+    for (const zone of fieldZones) {
+      if (!targetZoneSet.has(zone.id)) continue;
+      const prior = zoneSoils[zone.id] ?? field.soil;
+      const fed = applyNutrientFlux(prior, {
+        applied: scaled.soilApplication,
+        cropUptake: {},
+        losses: {},
+      });
+      const soil = {
+        ...fed,
+        organicMatterPct: Math.min(8, fed.organicMatterPct + 0.02),
+      };
+      zoneSoils[zone.id] = soil;
+      const share = field.acres > 0 ? zone.acres / field.acres : 0;
+      weightedN += (soil.nitrogenKgHa - prior.nitrogenKgHa) * share;
+      weightedP += (soil.phosphorusKgHa - prior.phosphorusKgHa) * share;
+      weightedK += (soil.potassiumKgHa - prior.potassiumKgHa) * share;
+      const delta = {
+        fieldId: field.id,
+        zoneId: zone.id,
+        nitrogenKgHa: soil.nitrogenKgHa - prior.nitrogenKgHa,
+        phosphorusKgHa: soil.phosphorusKgHa - prior.phosphorusKgHa,
+        potassiumKgHa: soil.potassiumKgHa - prior.potassiumKgHa,
+        ph: soil.ph - prior.ph,
+        organicMatterPct: soil.organicMatterPct - prior.organicMatterPct,
+      };
+      queueZoneCommitDelta(delta, context?.gridWorld ?? context?.seed);
+      const entry: ZoneApplicationLogEntry = {
+        zoneId: zone.id,
+        fieldId: field.id,
+        workOrderId: recordId,
+        productId: `manure:${herd.speciesId}`,
+        kind: 'manure',
+        ratePerAcre: Math.round((manureKg / Math.max(1, acres)) * 100) / 100,
+        rateUnit: 'kg/ac',
+        yearIndex: state.clock.yearIndex,
+        day: state.clock.day,
+      };
+      zoneApplicationLogs[`${recordId}:${zone.id}`] = [entry];
+    }
+    const fieldApplication: NutrientApplication = {
+      ...(weightedN > 0 ? { nitrogenKgHa: weightedN } : {}),
+      ...(weightedP > 0 ? { phosphorusKgHa: weightedP } : {}),
+      ...(weightedK > 0 ? { potassiumKgHa: weightedK } : {}),
+    };
+    fieldSoil =
+      Object.keys(fieldApplication).length === 0
+        ? field.soil
+        : applyNutrientFlux(field.soil, {
+            applied: fieldApplication,
+            cropUptake: {},
+            losses: {},
+          });
+  } else {
+    fieldSoil = withOrganicMatter(
       applyNutrients(field.soil, scaled.soilApplication),
       (manureKg / Math.max(1, acres)) * 0.0001,
-    ),
+    );
+  }
+  fields[fieldIndex] = {
+    ...(flagged.fields[fieldIndex] ?? field),
+    soil: fieldSoil,
+    ...(zoneSoils === undefined ? {} : { zoneSoils }),
+    ...(zoneApplicationLogs === undefined ? {} : { zoneApplicationLogs }),
   };
   const poolDraw = removeManureFromPool(flagged, manureKg, herdId);
   if (poolDraw.removedKg < manureKg - 1e-9) {
@@ -845,6 +976,183 @@ function applyManure(
   };
 }
 
+/**
+ * Per-pen manure spread: turns a herd's captured pen manure into a `fertilize`
+ * work order carrying the frozen `manure_soil` effect. The book step prices the
+ * pen capture (`penManureKgPerDay` × storage days) through
+ * `penManureZoneSpread` and draws that mass once from the herd pool; completion
+ * applies it to zone soil through the E kernel (`applyPenManureZoneSpread` on
+ * zoned fields, the whole-field kernel otherwise).
+ */
+function spreadPenManure(
+  state: FarmState,
+  args: unknown,
+  context?: ToolInvocationContext,
+) {
+  const input = asRecord(args);
+  const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+  const fieldIndex = state.fields.findIndex((field) => field.id === fieldId);
+  if (fieldIndex < 0) {
+    return {
+      state,
+      code: 'UNKNOWN_FIELD',
+      data: {
+        message: 'unknown field',
+        enablingTool: 'get_fields',
+        fieldId,
+      },
+    };
+  }
+  const herdId = stringArgAny(input, 'herdId', 'herd_id');
+  const herdIndex = state.livestock.findIndex((herd) => herd.id === herdId);
+  if (herdIndex < 0) {
+    return { state, code: 'UNKNOWN_ID', data: { herdId } };
+  }
+  const herd = state.livestock[herdIndex];
+  const field = state.fields[fieldIndex];
+  if (herd === undefined || field === undefined) {
+    throw new TypeError('pen manure lookup returned an invalid index');
+  }
+  const applicationMethod =
+    input['applicationMethod'] ?? input['application_method'];
+  if (!isManureApplicationMethod(applicationMethod)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'application_method',
+        supported: [
+          'immediate_incorporation',
+          'incorporated_within_1_to_4_days',
+          'surface_broadcast',
+        ],
+      },
+    };
+  }
+  if (herd.head <= 0) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, head: herd.head, reason: 'herd has no live head' },
+    };
+  }
+  const availableManureKg = Math.max(0, herd.manureKg ?? 0);
+  const housing: 'confined' | 'range' =
+    herd.housing === 'range' ? 'range' : 'confined';
+  const dailyKg = penManureKgPerDay({
+    speciesId: herd.speciesId,
+    head: herd.head,
+    housing,
+  });
+  if (!(dailyKg > 0)) {
+    return {
+      state,
+      code: 'UNSUPPORTED',
+      data: {
+        speciesId: herd.speciesId,
+        reason: 'species has no published manure capture rate',
+      },
+    };
+  }
+  if (availableManureKg <= 0) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, availableManureKg },
+    };
+  }
+  const storageDays = availableManureKg / dailyKg;
+  const zones = field.zones ?? [];
+  const targetZoneIds =
+    zones.length > 0 ? zones.map((zone) => zone.id) : [field.id];
+  const plan = penManureZoneSpread({
+    speciesId: herd.speciesId,
+    head: herd.head,
+    housing,
+    storageDays,
+    fieldId: field.id,
+    workOrderId: 'PENDING',
+    targetZoneIds,
+    targetAcres: field.acres,
+    fieldAcres: field.acres,
+    applicationMethod,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    ...(field.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: field.distanceToWaterM }),
+    ...(field.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: field.distanceToWellM }),
+    ...(field.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: field.distanceToHouseM }),
+  });
+  const manureKg = plan.spreadInput.manureKg;
+  const created = createOperationWorkOrder(
+    state,
+    'fertilize',
+    {
+      fieldId: field.id,
+      acres: field.acres,
+      ...(zones.length === 0
+        ? {}
+        : {
+            zones: zones.map((zone) => ({
+              id: zone.id,
+              acres: zone.acres,
+            })),
+          }),
+    },
+    {
+      kind: 'manure_soil',
+      speciesId: herd.speciesId,
+      head: herd.head,
+      housing,
+      storageDays,
+      applicationMethod,
+      ...(field.distanceToWaterM === undefined
+        ? {}
+        : { distanceToWaterM: field.distanceToWaterM }),
+      ...(field.distanceToWellM === undefined
+        ? {}
+        : { distanceToWellM: field.distanceToWellM }),
+      ...(field.distanceToHouseM === undefined
+        ? {}
+        : { distanceToHouseM: field.distanceToHouseM }),
+    },
+  );
+  if (created.code !== 'OK') return created;
+  const booked = maybeActivateCropWorkOrder(input, context, created, {
+    requireRunnable: true,
+  });
+  if (booked.code !== 'OK' && booked.code !== 'QUEUED') return booked;
+  const poolDraw = removeManureFromPool(booked.state, manureKg, herdId);
+  if (poolDraw.removedKg < manureKg - 1e-9) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: { herdId, manureKg, availableManureKg },
+    };
+  }
+  const workOrder = poolDraw.state.workOrders.at(-1);
+  return {
+    state: poolDraw.state,
+    code: booked.code,
+    data: {
+      workOrderId: workOrder?.id,
+      fieldId: field.id,
+      herdId,
+      manureKg,
+      storageDays,
+      applicationMethod,
+      winterBan: plan.winterBan,
+      setbackBreach: plan.setbackBreach,
+      ...(plan.warnings.length > 0 ? { warnings: plan.warnings } : {}),
+    },
+  };
+}
+
 // @lat: [[tool-plumbing#Tool plumbing#System tool groups#Land and manure]]
 // @lat: [[environmental-systems#Environmental systems#Manure application]]
 /** Shared manure tool entries constant used across manure calculations. */
@@ -857,8 +1165,20 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'apply_manure',
       phase: '*',
       description:
-        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 animal units derived from herd and catalog; any supplied animal_unit_capacity is ignored). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
+        'Apply manure already accumulated by a supported herd, update field N/P/K, and retain a record. Requires herd_id, field_id, manure_kg, and application_method (immediate_incorporation, incorporated_within_1_to_4_days, or surface_broadcast). Optional zoneId or zones[] scopes the application to specific management zones (unknown ids are refused); on a zoned field the deposit lands on zoneSoils and the live grid raster instead of only the scalar field pool. Optional calibrated inputs: hours_to_incorporation (volatilization band), water_class/incorporated_within_24h_same_date/permanent_vegetated_buffer_ft (200/50/800 ft setbacks), and snow_cover_cm/ground_frozen/emergency_dnr_variance (split winter rule for liquid CFO manure above 500 animal units derived from herd and catalog; any supplied animal_unit_capacity is ignored). Free will with fines: unsafe applications are allowed at reduced efficacy and recorded for inspection. Profiles are provisional; application labor, machinery, and cost are not modeled.',
       invoke: (state, args, context) => applyManure(state, args, context),
+    },
+  },
+  {
+    order: 19.02,
+    tool: {
+      name: 'spread_pen_manure',
+      domain: 'field_work',
+      action: 'spread_pen_manure',
+      phase: 'M/A/E',
+      description:
+        "Book a per-pen manure spread work order from a herd's captured manure. Reads head, species and housing from persisted herd state, prices the pen capture through penManureKgPerDay × storage days (MANURE_CAPTURE_SHARE, winter/setback gates), draws the mass once from the herd manure pool, and applies it to zone soil through the E kernel on completion. Requires herd_id, field_id and application_method; caller storage days and manure amounts are ignored.",
+      invoke: (state, args, context) => spreadPenManure(state, args, context),
     },
   },
   {
@@ -972,7 +1292,36 @@ export const manureToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_bulk_lot',
       phase: 'M/A/E',
       description:
-        'Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata.',
+        'Sell a bulk kg lot of home-grown feed or manure at its catalog price. Requires inventoryLotId and qty; caller price overrides are ignored and the lot value is removed pro rata. Hay and silage are refused here and settle through sell_forage.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          inventoryLotId: { type: 'string' },
+          inventory_lot_id: { type: 'string' },
+          lotId: { type: 'string' },
+          qty: { type: 'number' },
+          quantityKg: { type: 'number' },
+          quantity: { type: 'number' },
+          priceCents: { type: 'number' },
+          priceCentsPerUnit: { type: 'number' },
+          priceCentsPerKg: { type: 'number' },
+        },
+        anyOf: [
+          {
+            required: ['inventoryLotId'],
+            properties: { inventoryLotId: { type: 'string' } },
+          },
+          {
+            required: ['inventory_lot_id'],
+            properties: { inventory_lot_id: { type: 'string' } },
+          },
+          {
+            required: ['lotId'],
+            properties: { lotId: { type: 'string' } },
+          },
+        ],
+      },
       invoke: (state, args, context) => sellBulkLot(state, args, context),
     },
   },

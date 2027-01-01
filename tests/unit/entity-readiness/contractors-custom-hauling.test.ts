@@ -8,6 +8,8 @@ import {
   CONTRACTOR_CANCELLATION_PCT,
   CONTRACTOR_RATE_CEILING_MULTIPLE,
   contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
+  contractorContext,
   contractorWeekQuote,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import { settleDueContractorBookings } from '../../../src/farmbench/engine/coop-system.ts';
@@ -20,6 +22,7 @@ import { getCounterpartyReputation } from '../../../src/farmbench/engine/reputat
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { scoreFarmRun } from '../../../src/farmbench/engine/scoring.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   ScheduledItemState,
@@ -506,5 +509,247 @@ describe('CH-11 / CH-12 — penalty consistency and delivery axle gate', () => {
 
     const hireResult = hire(base, { startDay: 5, bookOnly: true });
     expect(hireResult.code).toBe('OK');
+  });
+});
+
+describe('CH-23..CH-28 — capacity, horizon, alerting, recorded-only and invariants', () => {
+  test('booking gate enforces the published NPC-arena capacity', async () => {
+    const run = await createRun({ seed: `${SEED}-arena`, catalog });
+    const state = run.state;
+    const quote = contractorWeekQuote(
+      SEED,
+      'hauling',
+      0,
+      state.clock.yearIndex,
+    );
+    const context = contractorContext(state, 'hauling', 0);
+    const published = contractorAvailableCrewDays(quote, context);
+    expect(context.npcBookedSharePct).toBeGreaterThan(0);
+    if (context.npcBookedSharePct === 0) return;
+    const over = bookContractor({
+      seed: SEED,
+      service: 'hauling',
+      weekIndex: 0,
+      crewDays: published + 1,
+      yearIndex: state.clock.yearIndex,
+      ...context,
+    });
+    expect(over.ok).toBe(false);
+    const exact = bookContractor({
+      seed: SEED,
+      service: 'hauling',
+      weekIndex: 0,
+      crewDays: published,
+      yearIndex: state.clock.yearIndex,
+      ...context,
+    });
+    expect(exact.ok).toBe(true);
+  });
+
+  test('advertised market quote equals the charged booking rate after standing moves', () => {
+    const first = hire(starter(), {
+      fieldId: starter().fields[0]?.id,
+      acres: 10,
+    });
+    expect(first.code).toBe('OK');
+    const market = tool('get_contractor_market').invoke(
+      first.state,
+      {},
+      { catalog, seed: SEED },
+    );
+    expect(market.code).toBe('OK');
+    const quotes = dataOf(market).quotes ?? [];
+    const hauling = quotes.find((entry) => entry.service === 'hauling');
+    const advertised = hauling?.weeks[0]?.quotedRateCents;
+    const booked = tool('hire_contractor').invoke(
+      first.state,
+      {
+        service: 'hauling',
+        fieldId: first.state.fields[0]?.id,
+        startDay: 5,
+        bookOnly: true,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(booked.code).toBe('OK');
+    expect(dataOf(booked).ratePerAcre).toBe(advertised);
+  });
+
+  test('shared market and contractor market agree on all eight hauling weeks', () => {
+    const state = starter();
+    const market = dataOf(
+      tool('get_contractor_market').invoke(state, {}, { catalog, seed: SEED }),
+    );
+    const shared = dataOf(
+      tool('get_shared_market').invoke(
+        state,
+        { service: 'hauling' },
+        { catalog, seed: SEED },
+      ),
+    );
+    const hauling = (market.quotes ?? []).find(
+      (entry) => entry.service === 'hauling',
+    );
+    expect(hauling).toBeDefined();
+    for (let index = 0; index < 8; index += 1) {
+      const expected = hauling?.weeks[index];
+      const actual = (shared.contractor as Record<string, unknown>)
+        .weeks as readonly Record<string, unknown>[];
+      expect(actual[index]?.['remainingCapacityPct']).toBe(
+        expected?.remainingCapacityPct,
+      );
+      expect(actual[index]?.['quotedRateCents']).toBe(
+        expected?.quotedRateCents,
+      );
+    }
+  });
+
+  test('observation booking capacity matches the observation market quote', () => {
+    const result = booked(3);
+    const observation = buildObservation(result.state);
+    const booking = observation.contractor.bookings[0] as
+      | Record<string, unknown>
+      | undefined;
+    const quotes = observation.contractor.quotes?.hauling?.weeks ?? [];
+    const weekIndex = booking?.['weekIndex'] as number;
+    const marketWeek = quotes.find(
+      (week) => (week as { weekIndex: number }).weekIndex === weekIndex,
+    ) as { remainingCapacityPct: number } | undefined;
+    expect(booking?.['remainingCapacityPct']).toBe(
+      marketWeek?.remainingCapacityPct,
+    );
+  });
+
+  test('an endDay past the booking horizon is refused without scheduling', () => {
+    const state = starter();
+    const before = state.scheduled.length;
+    const result = hire(state, {
+      startDay: 8,
+      endDay: 120,
+      acres: 40,
+      bookOnly: true,
+    });
+    expect(result.code).toBe('CONTRACTOR_UNAVAILABLE');
+    expect(dataOf(result).horizonEndWeek).toBe(9);
+    expect(result.state.scheduled.length).toBe(before);
+    const inside = hire(state, {
+      startDay: 8,
+      endDay: 15,
+      acres: 40,
+      bookOnly: true,
+    });
+    expect(inside.code).toBe('OK');
+  });
+
+  test('a hauling booking raises an alert naming delivery tools and penalty', () => {
+    const result = booked(5);
+    const id = bookingOf(result.state).id;
+    const observation = buildObservation(result.state);
+    const alert = observation.alerts.find(
+      (candidate) => candidate.id === `contractor:hauling:${id}`,
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('haul_load');
+    expect(alert?.message).toContain('haul_load');
+    expect(alert?.message).toContain('schedule_delivery');
+    expect(alert?.message).toContain('25%');
+    const cancelled = tool('cancel_contractor_booking').invoke(result.state, {
+      bookingId: id,
+    });
+    expect(cancelled.code).toBe('OK');
+    const after = buildObservation(cancelled.state);
+    expect(
+      after.alerts.some(
+        (candidate) => candidate.id === `contractor:hauling:${id}`,
+      ),
+    ).toBe(false);
+  });
+
+  test('an immediate recorded-only hauling hire needs no grain lot', () => {
+    const state = starter();
+    const tickets = state.elevator?.tickets ?? 0;
+    const inventoryBefore = JSON.stringify(state.inventory);
+    const postings = state.ledger.postings.length;
+    const result = hire(state, { acres: 10 });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data.recordedOnly).toBe(true);
+    expect(data.nextEnablingTool).toBe('haul_load');
+    expect(JSON.stringify(result.state.inventory)).toBe(inventoryBefore);
+    expect(result.state.elevator?.tickets ?? 0).toBe(tickets);
+    expect(result.state.ledger.postings.length - postings).toBe(1);
+  });
+
+  test('a supplied lot on a recorded-only hire still moves nothing', () => {
+    const base = starter();
+    const lot = {
+      id: 'L-RECORDED-HAUL',
+      productId: 'corn',
+      quantity: 500,
+      unit: 'bu',
+      valueCents: 50_000,
+    };
+    const state: FarmState = { ...base, inventory: [...base.inventory, lot] };
+    const result = hire(state, {
+      acres: 10,
+      lotId: lot.id,
+      bushels: 400,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.inventory.find((row) => row.id === lot.id)?.quantity,
+    ).toBe(500);
+    expect(result.state.inventory.some((row) => row.id.endsWith('-ELEV'))).toBe(
+      false,
+    );
+  });
+
+  test('late-year quote scan normalizes week 52 to next year week 0', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 360 },
+    };
+    const market = dataOf(
+      tool('get_contractor_market').invoke(state, {}, { catalog, seed: SEED }),
+    );
+    const quotes = market.quotes ?? [];
+    const hauling = quotes.find((entry) => entry.service === 'hauling');
+    expect(hauling).toBeDefined();
+    const scanned = hauling?.weeks[1];
+    const explicit = contractorWeekQuote(SEED, 'hauling', 0, 1);
+    expect(scanned?.poolCrewDays).toBe(explicit.poolCrewDays);
+    expect(scanned?.remainingCapacityPct).toBe(explicit.remainingCapacityPct);
+  });
+
+  test('invariants reject malformed contractor booking windows', () => {
+    const result = booked(5);
+    const item = bookingOf(result.state);
+    const spec = item.contractorSpec as Record<string, unknown>;
+    const badEnd: FarmState = {
+      ...result.state,
+      scheduled: result.state.scheduled.map((candidate) =>
+        candidate.id === item.id
+          ? {
+              ...candidate,
+              contractorSpec: { ...spec, endDay: 2 },
+            }
+          : candidate,
+      ),
+    };
+    expect(() => assertStateInvariants(badEnd)).toThrow();
+    const badWeek: FarmState = {
+      ...result.state,
+      scheduled: result.state.scheduled.map((candidate) =>
+        candidate.id === item.id
+          ? {
+              ...candidate,
+              contractorSpec: { ...spec, weekIndex: 20 },
+            }
+          : candidate,
+      ),
+    };
+    expect(() => assertStateInvariants(badWeek)).toThrow();
+    expect(() => assertStateInvariants(result.state)).not.toThrow();
   });
 });

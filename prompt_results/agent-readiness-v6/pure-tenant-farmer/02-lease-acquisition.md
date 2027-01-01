@@ -59,3 +59,5 @@ materialization, tenure, unique IDs and auction windows.
 - Evidence class: `source-verified` + `local-static-check` (schema/validator).
 - Outcome: partially functional; acquisition works for fixed/grazing/auction,
   flex/crop-share discoverability broken; runtime not re-probed.
+
+**Post-remediation (2026-12-31):** `create_lease` exposes `structure`, `lease_pasture` exposes (and accepts) `fieldId`/`parcelId`, and a mid-season lease backfills its day-1 installment (PTF-02, PTF-04, PTF-05). See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

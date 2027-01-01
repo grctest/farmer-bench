@@ -12,7 +12,14 @@ probe).
 
 ## Overall verdict
 
-**Pass with minor observability defects — zone composition is live, exact and
+**Post-implementation status (2026-12-31): Pass — the observation now exposes
+the residue, phosphorus-stratification and soil-memory multiplier readouts, the
+work-order view carries `committedZones`, the scheduler no longer re-stamps the
+commit bit, and the spatial-health documentation matches the C-owned/D-E
+split. All four findings are implemented and verified; see
+[Implementation status](findings-and-fixes.md#implementation-status-2026-12-31).**
+
+Original audit verdict (pre-fix, kept for the audit record): **Pass with minor observability defects — zone composition is live, exact and
 idempotent, but the agent cannot see two of the multiplier inputs nor an
 explicit committed-zone/multiplier readout, and the second commit is stamped
 twice in code (harmlessly).**
@@ -68,3 +75,22 @@ twice in code (harmlessly).**
   `docs/reference/scripted-year-baseline.json` (which is `ruleset: "standard"`,
   no zone fields — context only). This limitation is recorded in
   [verification.md](verification.md).
+
+## Implementation status (2026-12-31)
+
+All findings from the audit have been implemented and verified:
+
+- **F1 (medium) fixed:** `get_observation` field rows now expose
+  `residueKgHa`, `phosphorusStratification` and a derived read-only
+  `soilMemoryMultiplier`; `get_field_status` mirrors the two raw scalars.
+- **F2 (low) fixed:** observation work-order rows now include `committedZones`;
+  `lat.md/scheduler.md` states that zone commit is scheduler-internal and that
+  agents read committed zones from the observation/work-order surface.
+- **F3 (low) fixed:** `runScheduler` uses the order returned by
+  `applyZoneCompletion` and only runs the D/E commit on a real commit.
+- **F4 (informational) fixed:** `lat.md/engine-support.md` clarifies that
+  C-owned zone commits change field-level scalars and memo caches only, while
+  D/E commits queue per-zone grid deltas via `queueZoneCommitDelta`.
+
+New evidence: `probes/probe-zone-commit-observe.seed1.ts` (with `.out`) and
+the regression tests in `tests/unit/engine/work-orders-zones.test.ts`.

@@ -1,0 +1,44 @@
+{
+  "seed": "1",
+  "before": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+  "afterPreview": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+  "stateChangedByPreview": false,
+  "preview": {
+    "ok": true,
+    "status": "ok",
+    "code": "OK",
+    "dryRun": true,
+    "stateChanged": true,
+    "previewDigest": "e595f320849c7a683abb0c8440abe71181aaf86088907b25a006e9bb0f6b90c4",
+    "previewChanges": [
+      "extendedSystems"
+    ]
+  },
+  "rejectedReadOnReadOnly": {
+    "ok": false,
+    "status": "rejected",
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "get_observation",
+      "issues": [
+        {
+          "path": "/dry_run",
+          "message": "dry_run is not supported for this tool"
+        }
+      ],
+      "activity": {
+        "transcript": [
+          {
+            "tick": 0,
+            "phase": "morning",
+            "round": 1,
+            "toolCalls": [
+              "record_spill"
+            ],
+            "errorCode": null
+          }
+        ]
+      }
+    }
+  }
+}

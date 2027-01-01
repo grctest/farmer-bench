@@ -112,3 +112,41 @@ marked not re-probed.
 - Open findings: 0 Critical, 0 High, 3 Medium (PW-01..PW-03), 7 Low
   (PW-04..PW-10)
 - Runtime-probed claims: none
+
+## Post-remediation verification (2026-12-31)
+
+Commands run in `/workspace/farmer-bench` (narrow, scoped checks only; no full
+suite, no golden regeneration, no whole-repo type check):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/beneficials-parasitic-wasp.test.ts` | **20 pass, 0 fail** — PW-01..PW-10 regression suite |
+| `bun test tests/unit/entity-readiness/beneficials-lady-beetle.test.ts tests/unit/entity-readiness/beneficials-lacewing.test.ts` | **27 pass, 0 fail** — sibling entity suites after the `STAGE_INELIGIBLE` contract update |
+| `bun test tests/unit/biofixes-beneficials.test.ts tests/unit/v6-beneficial-insects.test.ts` | **35 pass, 0 fail** — shared beneficial engine/settlement suites |
+| `bun test tests/beneficial-release.test.ts tests/unit/midfixes-rest-beneficials.test.ts tests/unit/engine/beneficial-window.test.ts tests/unit/engine/beneficial-expiry-alert.test.ts` | **15 pass, 0 fail** |
+| `bunx biome check src/farmbench/engine/beneficials.ts src/farmbench/tools/tool-codes.ts src/farmbench/tools/registry/field-work.ts tests/unit/entity-readiness/beneficials-parasitic-wasp.test.ts` | **no errors** (pre-existing warnings only) |
+| `bun /tmp/probe-parasitic-wasp.ts` (seed `parasitic-wasp-audit-2026`, corn stand) | emergence → `OK`, cost `104000` (= 40 ac × 2600), suppression `0.6`, effectiveDays `25`; flowering → `STAGE_INELIGIBLE` with `enablingTool: scout_field`, cash unchanged |
+| `bun test tests/unit/crossfixes-codes-schema.test.ts` | 5 pass, 1 fail — **pre-existing, unrelated**: literal codes from other waves (`NUTRITION_SHARE`, `LOT_BLOCKED`, …) are unregistered; `STAGE_INELIGIBLE` is registered |
+
+Probe script (new, single-seed/short form) — `/tmp/probe-parasitic-wasp.ts`:
+
+```ts
+const run = await createRun({ seed: 'parasitic-wasp-audit-2026' });
+// corn stand at emergence -> invokeTool('release_beneficials', {fieldId, beneficialId:'parasitic_wasp'})
+// corn stand at flowering -> same call
+```
+
+Output:
+
+```
+emergence: OK {"costCents":104000,"suppression":0.6,"effectiveDays":25,"economics":false}
+flowering: STAGE_INELIGIBLE {"fieldId":"F-001","beneficialId":"parasitic_wasp","reason":"the crop has passed every target pest susceptible stage for this release","enablingTool":"scout_field",...,"cashBeforeCents":10000000,"cashAfterCents":10000000}
+```
+
+### Result summary after remediation
+
+- Open findings: **0** (all PW-01..PW-10 implemented and verified).
+- Source anchors resolved: 12/12 (unchanged).
+- Runtime probe: run for the release seam (emergence success + flowering
+  refusal); the full 365-day economic reconciliation was not simulated (its
+  arithmetic is unchanged and now disclosed by the advisory).

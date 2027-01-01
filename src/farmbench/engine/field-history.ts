@@ -3,7 +3,6 @@ import { groupBy, mapValues, sortBy, takeLast, uniqueBy, values } from 'remeda';
 import {
   ROTATION_INTERVAL_YEARS,
   ROTATION_PATHOGEN_HOST_GROUPS,
-  rotationQualityCreditEligibleSuccessor,
 } from './crop-quality.ts';
 import type { FieldHistoryEntry, FieldState } from './state/types.ts';
 
@@ -14,6 +13,13 @@ export interface FieldHistoryRecord {
   readonly cropId: string;
   readonly yearIndex: number;
   readonly yieldPerAcre?: number;
+  /**
+   * Banked cover-crop nitrogen credit (lb/ac) recorded at termination.
+   * Purpose: keeps the cover-mix N credit out of the grain `yieldPerAcre`
+   * slot, which is a harvest quantity. Owner: engine cover termination;
+   * Sync: reads fall back to `yieldPerAcre` for legacy records.
+   */
+  readonly nitrogenCreditLbAc?: number;
 }
 
 /**
@@ -23,11 +29,18 @@ export interface FieldHistoryRecord {
  */
 export function withFieldHistory<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
->(field: T, cropId: string, yearIndex: number, yieldPerAcre?: number): T {
+>(
+  field: T,
+  cropId: string,
+  yearIndex: number,
+  yieldPerAcre?: number,
+  nitrogenCreditLbAc?: number,
+): T {
   const record: FieldHistoryRecord = {
     cropId,
     yearIndex,
     ...(yieldPerAcre === undefined ? {} : { yieldPerAcre }),
+    ...(nitrogenCreditLbAc === undefined ? {} : { nitrogenCreditLbAc }),
   };
   const history: FieldHistoryRecord[] = [];
   let replaced = false;
@@ -63,27 +76,6 @@ export function hasHistoryRecordForCropYear(
   );
 }
 
-const LEGUME_QUALITY_PREDECESSORS: ReadonlySet<string> = new Set([
-  'soybean',
-  'alfalfa',
-  'cover_mix',
-]);
-
-function legumePredecessorQualityCredit(
-  history: readonly { readonly cropId: string }[] | undefined,
-  cropId: string,
-): number {
-  const predecessor = history?.at(-1)?.cropId;
-  if (
-    predecessor === undefined ||
-    !LEGUME_QUALITY_PREDECESSORS.has(predecessor) ||
-    !rotationQualityCreditEligibleSuccessor(cropId)
-  ) {
-    return 1;
-  }
-  return 1.02;
-}
-
 /**
  * Appends a field history row at most once per crop-year, so repeat calls from a
  * lifecycle agent cannot flood the bounded store; a different crop replaces that
@@ -91,11 +83,23 @@ function legumePredecessorQualityCredit(
  */
 export function withFieldHistoryOncePerCropYear<
   T extends { readonly fieldHistory?: readonly FieldHistoryRecord[] },
->(field: T, cropId: string, yearIndex: number, yieldPerAcre?: number): T {
+>(
+  field: T,
+  cropId: string,
+  yearIndex: number,
+  yieldPerAcre?: number,
+  nitrogenCreditLbAc?: number,
+): T {
   if (hasHistoryRecordForCropYear(field.fieldHistory, cropId, yearIndex)) {
     return field;
   }
-  return withFieldHistory(field, cropId, yearIndex, yieldPerAcre);
+  return withFieldHistory(
+    field,
+    cropId,
+    yearIndex,
+    yieldPerAcre,
+    nitrogenCreditLbAc,
+  );
 }
 
 /** The recent crop sequence, oldest first (e.g. corn-soy-corn). */
@@ -404,19 +408,17 @@ export function mergePriorCropHistoriesToField(
   const existingKeys = new Set(
     existing.map((entry) => `${entry.cropId}:${entry.yearIndex}`),
   );
-  const series = [
-    ...existing,
-    ...uniqueBy(
-      zones.flatMap((zone) => zone.priorCropHistory ?? []),
-      (entry) => `${entry.cropId}:${entry.yearIndex}`,
-    ).filter(
-      (entry) => !existingKeys.has(`${entry.cropId}:${entry.yearIndex}`),
-    ),
-  ];
-  const latestByYear = mapValues(
-    groupBy(series, (record) => record.yearIndex),
+  const zoneOnly = uniqueBy(
+    zones.flatMap((zone) => zone.priorCropHistory ?? []),
+    (entry) => `${entry.cropId}:${entry.yearIndex}`,
+  ).filter((entry) => !existingKeys.has(`${entry.cropId}:${entry.yearIndex}`));
+  // The field store is authoritative for a year it already carries: a stale
+  // zone row for the same year must never roll it back to an earlier crop.
+  const latestByYear: Record<number, FieldHistoryEntry> = mapValues(
+    groupBy(zoneOnly, (record) => record.yearIndex),
     (records) => records.reduce((_, record) => record),
   );
+  for (const entry of existing) latestByYear[entry.yearIndex] = entry;
   return takeLast(
     sortBy(values(latestByYear), (record) => record.yearIndex),
     4,
@@ -659,6 +661,12 @@ export interface PlantingQualityField
  * history. Zoned fields with mirrored zone histories use the acre-weighted
  * zone penalty; legacy fields use the field-level rotation acceptance.
  */
+/**
+ * Acceptance-derived rotation factor for a field at planting. Purpose: keep the
+ * `rotationAcceptance` verdict as the single acceptance seam; the legume +2%
+ * successor credit (owned by `refinedRotationQualityFactor`) is not repeated
+ * here, so a clean seedbed cannot clip it away.
+ */
 export function plantingRotationQuality(
   field: Pick<FieldState, 'acres' | 'fieldHistory' | 'zoneHistories' | 'zones'>,
   cropId: string,
@@ -670,16 +678,21 @@ export function plantingRotationQuality(
   ) {
     return zonedRotationPenaltyFactor(field, cropId, yearIndex);
   }
-  return (
-    rotationAcceptance({
-      history: field.fieldHistory,
-      cropId,
-      currentYearIndex: yearIndex,
-    }).penaltyFactor *
-    legumePredecessorQualityCredit(field.fieldHistory, cropId)
-  );
+  return rotationAcceptance({
+    history: field.fieldHistory,
+    cropId,
+    currentYearIndex: yearIndex,
+  }).penaltyFactor;
 }
 
+/**
+ * ADVISORY helper: no production caller. Planting does not write a history
+ * row (harvest and the marked-crop carry-over writer do); the live
+ * establishment-quality path is `plantingRotationQuality` applied to stand
+ * `seedQuality` at plant-order time in both whole-field and zoned paths. This
+ * helper only seeds a planting row with no yield and the derived
+ * `initialQuality` for callers/tests that want to model that projection.
+ */
 /**
  * Seeds a planting with a history record (no yield yet) and the rotation-
  * derived initial quality factor, so prior harvests price the next season.
@@ -714,6 +727,13 @@ export const UNHARVESTED_HISTORY_MARKERS: Readonly<Record<string, string>> =
   Object.freeze({
     pumpkin: 'unharvested_pumpkin',
     dry_bean: 'unharvested_dry_bean',
+    canola: 'unharvested_canola',
+    // `corn_early` is a management variant of corn, not a separate pathogen
+    // host (both sit in the `corn_row_crop` host group), so its unharvested
+    // carry-over is published under its own id and prices the same
+    // bounded fitness haircut for a successor corn, corn_early or other
+    // host-group crop.
+    corn_early: 'unharvested_corn_early',
   });
 
 /** Named unharvested marker for a crop, or undefined when none is published. */

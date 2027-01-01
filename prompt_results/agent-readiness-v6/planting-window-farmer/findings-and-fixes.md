@@ -85,3 +85,23 @@ Critical → High → Medium → Low.
 - A plant booking on a farm with no serviceable machine returns `NO_CAPABLE_EQUIPMENT` from
   `bindRunnableCropWorkOrder` while leaving the proposal in state; the order is re-activatable once a
   machine exists. Worth watching, not a proven defect.
+
+## Implementation status (2026-12-31)
+
+All open findings in this folder are fixed and verified against the current source.
+
+| Finding | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F28-A — `get_replant_advice` caller crop override | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getReplantAdvice`: crop sourced only from `stand.cropId`; caller `crop`/`cropId`/`crop_id` and `plantingDay`/`planting_day` echoed in `ignoredArgs` (all return branches) | `tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` — "F28-A caller crop cannot override the persisted stand crop", "F28-A caller plantingDay is echoed in ignoredArgs and never drives the trigger" (pass) |
+| L-01 — replant description/schema drift | Low | Implemented and verified | Existing tree fix confirmed: `src/farmbench/tools/input-schema-fallbacks.ts` `HANDLER_ARG_KEY_MAPS.get_replant_advice` admits `crop`, `cropId`, `crop_id`, `rainMmLast48h`, `rain_mm_last_48h`, `zoneId`, `zone_id`; exported schema exposes them | `tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` — "L-01 replant advice schema admits crop, crop_id and rain override" (pass); `validateToolArgs` accepts `{fieldId,crop}` and rejects unknown keys |
+| L-02 — residual `finalPlantingOverride` internal parameter/invariant cell | Low | Implemented and verified | `src/farmbench/engine/timing-curves.ts#finalPlantingCoverage` override parameter removed; `src/farmbench/engine/crop-completion.ts` call updated; `src/farmbench/engine/scheduler/work-orders.ts` effect type field removed; `src/farmbench/engine/state/invariants-foundation.ts` rejects `finalPlantingOverride` on persisted plant `effectData`; stale engine tests updated to corrected contract; `lat.md/crops.md` and `lat.md/tests/unit-engine.md` updated | `tests/unit/agent-readiness-v6-planting-window-farmer.test.ts` — "L-02 persisted plant effect data rejects finalPlantingOverride", "L-02 public plant_field still rejects finalPlantingOverride" (pass); updated final-planting tests in `tests/unit/engine/soil-planting-rewards.test.ts` and `tests/unit/engine/planting-establishment.test.ts` (pass) |
+
+### Re-verified resolved items
+
+- **V28-01 (High):** public planting tools still reject `finalPlantingOverride` / `final_planting_override` with `VALIDATION_ERROR` in both creation paths (`registry-work-order-planting.ts`); re-confirmed by the new `plant_field` test.
+- **V28-02 (High):** `get_replant_advice` reads persisted `stand.plantingDay` and `stand.crustRain48hMm`; caller `plantingDay` is now echoed in `ignoredArgs` and never drives the trigger (regression test passes).
+
+### Intentional behavior changes
+
+- `finalPlantingCoverage(cropId, plantingDay)` no longer accepts an override; post-deadline planting always voids coverage at `FINAL_PLANTING_VOID_FACTOR` (0.7) when settled through the engine.
+- A `get_replant_advice` call with a caller-supplied crop now reports the persisted stand crop and lists the caller crop/planting-day keys in `ignoredArgs` instead of letting them change the report.

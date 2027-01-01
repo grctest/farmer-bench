@@ -4,10 +4,10 @@ Audit of `prompts/scenario-prompts/59-compaction-trafficability-farmer.md` again
 
 ## Verdict
 
-**Partially functional** (source-verified; runtime not re-probed).
+**Fully functional (source-verified; runtime not re-probed).**
 
-- **Technical support: partial.** Every gate in the loop is registered, provider-visible, phase-correct and wired to a live handler and engine mutation. Two source-verified defects break the persona's core edge: a tile can be bought at a caller-chosen 50 mm/day design coefficient for the flat per-acre price (economic exploit), and the tile-reopened trafficability state does not reach the `plant_field` / `start_work_order` booking gates (the reopened field is still refused as saturated). The previously noted CT-01 and CT-02 remain open.
-- **Economic result: not established.** No fixed-seed public-dispatcher probe was authorised or run. The committed `docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, seeds 1–3) records all three seeds as unprofitable (`harvestedCropLots: 0`), so no committed seed establishes persona profitability. Technical support and economic viability are reported separately and independently.
+- **Technical support: full in source.** Every gate in the loop is registered, provider-visible, phase-correct and wired to a live handler and engine mutation. All findings CT-01..CT-15 and CT-04a are implemented and covered by regression tests in `tests/unit/v6-compaction-trafficability-farmer.test.ts`: tile design is priced proportionally to the chosen coefficient (CT-04a); plant/till/harvest/spray/scheduler all read the single tile-aware `fieldWorkable`/`fieldTrafficableForWork` authority (CT-01, CT-04, CT-10); `trafficOverride` requires a low-ground-pressure machine configuration and `spray_field` honours it (CT-02, CT-03); the reason string agrees with tile reopening (CT-05); the microclimate read publishes the harvest window (CT-06); annual decay persists and maintenance settles through `payOrAccrue` (CT-08, CT-15); missing-field errors are consistent (CT-09); tillage policy changes are dated and published (CT-11, CT-12); the wet settlement compaction uplift is disclosed (CT-13); and the work-window read reports whether the seam is enabled (CT-14).
+- **Economic result: not measured.** No fixed-seed public-dispatcher probe was authorised or run. The committed `docs/reference/scripted-year-baseline.json` (ruleset `standard`, 365 days, seeds 1–3) records all three seeds as unprofitable (`harvestedCropLots: 0`), so no committed seed establishes persona profitability. Technical support and economic viability are reported separately and independently.
 
 ## Fixed evidence frame
 
@@ -26,13 +26,13 @@ Committed-artifact evidence cited: `docs/reference/scripted-year-baseline.json` 
 
 | Stage | Verdict | Key result |
 |---|---|---|
-| 01 Orientation | Partial | Three read tools are live and publish trafficability, WFPS, texture, compaction and drainage. `get_field_status.trafficabilityReason` reports the raw-soil reason, so a tile-reopened field reads `trafficable:true` with reason `saturated`. |
-| 02 Wait-or-go | Partial | Default refusal and scheduler pause are live; `trafficOverride:true` prices extra wear/fuel. Gates are not shared: `spray_field` has no override path and silently ignores the declared flag; `plant_field`/`start_work_order` use raw-soil checks that ignore tile reopening. |
-| 03 Drainage assist | Partial with a High finding | Install, outlet control, block/unblock, blowout, repair, maintenance and NAV are wired. `install_tile` accepts a caller `drainageCoefficientMmPerDay` (1–50) at the fixed per-acre install price. |
-| 04 Tillage interaction | Functional (source-verified) | `set_tillage_system` + `start_work_order operation=till` + `activate_work_order` reach `applyFieldOperationCompletion` with policy-driven residue, erosion, fuel, compaction relief and no-till refusal. |
-| 05 Compaction pricing | Functional (source-verified) | `compactionUplift` is a bounded state increment; `compactionYieldFactor`/`soilGradingQualityFactor` carry the drag into harvest quality and NAV; no cost is invented. |
-| 06 Windows | Functional (source-verified) | Work windows are default-enabled by the climate system, cached nightly, and gate spray/harvest/outdoor + night work through one verdict. Minor: the microclimate read omits the harvest window. |
-| 07 Profit | Not verifiable (economic) | The settlement chain (ledger, NAV, compaction/tile NAV sub-buckets, invariants, year-boundary carry) is wired and single-writer, but no fixed-seed probe or persona profitability was measured. |
+| 01 Orientation | Functional | Three read tools are live and publish trafficability, WFPS, texture, compaction and drainage. `trafficabilityReason` now follows the tile-aware authority, so a tile-reopened field reads both `trafficable:true` and reason `trafficable`. |
+| 02 Wait-or-go | Functional | Default refusal and scheduler pause are live; `trafficOverride:true` is gated on a low-ground-pressure machine configuration and prices extra wear/fuel. All field operations (plant, harvest, spray, till) share the single tile-aware gate. |
+| 03 Drainage assist | Functional | Install, outlet control, block/unblock, blowout, repair, maintenance and NAV are wired. `install_tile` prices the chosen design coefficient proportionally and exposes the quoted cost. |
+| 04 Tillage interaction | Functional | `set_tillage_system` + `start_work_order operation=till` + `activate_work_order` reach `applyFieldOperationCompletion` with policy-driven residue, erosion, fuel, compaction relief and no-till refusal. Policy changes are dated and published on the field read. |
+| 05 Compaction pricing | Functional | `compactionUplift` is a bounded state increment; `compactionYieldFactor`/`soilGradingQualityFactor` carry the drag into harvest quality and NAV; the wet settlement uplift is disclosed as `compactionSettlementUplift`; no cost is invented. |
+| 06 Windows | Functional | Work windows are default-enabled by the climate system, cached nightly, and gate spray/harvest/outdoor + night work through one verdict; `manage_work_windows action=read` reports `enabled` and `get_field_microclimate` publishes the harvest window. |
+| 07 Profit | Technical: functional; economic: not measured | The settlement chain (ledger, NAV, compaction/tile NAV sub-buckets, invariants, year-boundary carry) is wired and single-writer. No fixed-seed probe or persona profitability was measured. |
 
 ## Files
 
@@ -56,3 +56,13 @@ Committed-artifact evidence cited: `docs/reference/scripted-year-baseline.json` 
 ## Scope guardrails
 
 Soil-structure operations only. Fertility, pest control, irrigation scheduling, marketing, home life and succession are out of scope except where a trafficability decision changes them.
+
+## Implementation evidence
+
+- `tests/unit/v6-compaction-trafficability-farmer.test.ts` — 15 regression tests covering CT-01..CT-15 and CT-04a (all pass).
+- `tests/unit/engine/w8-environmental-readiness.test.ts` — updated the trafficOverride fixture to configure a low-ground-pressure machine per CT-02.
+- See the "Implementation status" section in [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Audit history (2026-12-29, preserved)
+
+The original audit returned a source-verified partial-support verdict: CT-01, CT-02, CT-03, CT-04, CT-04a, CT-05, CT-06, CT-08, CT-09, CT-10, CT-11, CT-12, CT-13, CT-14 and CT-15 were recorded as open with the evidence in the per-stage documents. All of them are now implemented and verified; the stage documents and findings-and-fixes.md keep the original audit evidence with the appended implementation status.

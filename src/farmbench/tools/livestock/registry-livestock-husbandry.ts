@@ -2,14 +2,21 @@
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
+  DAIRY_DRY_OFF_LACTATION_DAY,
+  dairyDryOffDue,
+} from '../../engine/calibrated-livestock.ts';
+import {
   dailyMilkKg,
   dryOffEconomics,
   rebreedingStatus,
-  shouldDryOff,
 } from '../../engine/dairy-operations.ts';
 import { recordHealthTaskOutcome } from '../../engine/herd-health-programme.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { callVetLivestock } from '../../engine/livestock/call-vet.ts';
+
+export { callVetLivestock };
+
+import { damSideDystociaRisk } from '../../engine/care.ts';
 import {
   advanceGestation,
   BREEDING_WINDOWS,
@@ -18,6 +25,7 @@ import {
   defaultSireBirthWeightKg,
   FEEDLOT_NOT_BREEDABLE,
   herdBreedingSpecies,
+  herdCalvingLitter,
 } from '../../engine/livestock-breeding.ts';
 import {
   ANIMAL_IDS_PER_OP_CAP,
@@ -34,11 +42,14 @@ import { REPRODUCTION_CURVES } from '../../engine/livestock-growth.ts';
 import {
   cohortStatus,
   recordTreatment,
+  treatmentIdSuffix,
 } from '../../engine/livestock-health.ts';
 import {
   assessTreatmentPrecision,
+  herdWithDamSideDystociaWeight,
   TREATMENT_PRODUCT_RULES,
   vetScriptFor,
+  youngStockAgeFor,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
@@ -57,6 +68,7 @@ import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
 import {
   applyRoutineProcedure,
   isRoutineProcedure,
+  outstandingProcedureFollowUps,
   ROUTINE_PROCEDURES,
   routineOperatorSkill,
 } from '../../engine/routine-husbandry.ts';
@@ -131,11 +143,24 @@ function dryOffLivestock(
     };
   }
   const daysInMilk = herd.lactationDay ?? 0;
-  if (shouldDryOff(daysInMilk)) {
+  if (dairyDryOffDue(daysInMilk)) {
+    // The Night tick stops milking at the same `dairyDryOffDue` boundary;
+    // calling dry-off on an already-dry cow is idempotent instead of refusing
+    // with an action that can never succeed inside the dry window.
+    const livestock = [...state.livestock];
+    livestock[index] = { ...herd, productUnits: 0 };
     return {
-      state,
-      code: 'VALIDATION_ERROR',
-      data: { herdId, reason: 'cow is already dry' },
+      state: { ...state, livestock },
+      code: 'OK',
+      data: {
+        herdId,
+        daysInMilk,
+        alreadyDry: true,
+        milkForgoneKgPerDay: 0,
+        feedSavedKgPerDay: 0,
+        feedSavedCentsPerDay: 0,
+        dryPeriodDays: 60,
+      },
     };
   }
   const animal = context?.catalog?.animals.animals.find(
@@ -178,7 +203,7 @@ function dryOffLivestock(
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
-    lactationDay: 305,
+    lactationDay: DAIRY_DRY_OFF_LACTATION_DAY,
     productUnits: 0,
     mastitis: Math.max(0, (herd.mastitis ?? 0) - 1),
     scc: Math.min(herd.scc ?? 100, 300),
@@ -284,27 +309,6 @@ function breedLivestock(
       data: { herdId, reason: 'herd is already bred' },
     };
   }
-  const rebreeding = rebreedingStatus({
-    species: expected,
-    daysSinceBirth: herd.daysSinceBirth ?? 9_999,
-    gestationDays: BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays,
-  });
-  if (herd.daysSinceBirth !== undefined && !rebreeding.eligible) {
-    return {
-      state,
-      code: 'REBREEDING_TOO_SOON',
-      data: {
-        herdId,
-        speciesId: herd.speciesId,
-        daysSinceBirth: herd.daysSinceBirth,
-        voluntaryWaitDays: rebreeding.voluntaryWaitDays,
-        daysUntilEligible: Math.max(
-          0,
-          rebreeding.voluntaryWaitDays - herd.daysSinceBirth,
-        ),
-      },
-    };
-  }
   // A sow's next litter cannot be booked before the published farrowing
   // interval. The timestamp is persisted at farrowing, so a caller cannot
   // forge readiness by resetting an age or condition argument.
@@ -333,9 +337,57 @@ function breedLivestock(
       };
     }
   }
-  // Readiness gate: open females at species age/condition floors settle; no age on record assumes maturity.
+  // The rebreeding interval measures from the last calving stamp, not the
+  // dam's lifetime age: a cow that calved recently must wait out the voluntary
+  // waiting period even when her age is well past the 450-day floor.
+  const calvingClock = youngStockAgeFor(herd, state.clock);
+  const daysSinceCalving = calvingClock.fromBirthStamp
+    ? calvingClock.ageDays
+    : undefined;
+  const rebreedingDays = daysSinceCalving ?? herd.daysSinceBirth;
+  const rebreeding = rebreedingStatus({
+    species: expected,
+    daysSinceBirth: rebreedingDays ?? 9_999,
+    gestationDays: BREEDING_WINDOWS[expected]?.gestationDays ?? gestationDays,
+  });
+  if (rebreedingDays !== undefined && !rebreeding.eligible) {
+    return {
+      state,
+      code: 'REBREEDING_TOO_SOON',
+      data: {
+        herdId,
+        speciesId: herd.speciesId,
+        daysSinceBirth: rebreedingDays,
+        ...(daysSinceCalving === undefined ? {} : { daysSinceCalving }),
+        voluntaryWaitDays: rebreeding.voluntaryWaitDays,
+        daysUntilEligible: Math.max(
+          0,
+          rebreeding.voluntaryWaitDays - rebreedingDays,
+        ),
+      },
+    };
+  }
+  // Readiness gate: open females at species age/condition floors settle. A
+  // beef cow with no recorded age cannot prove she clears the 450-day floor,
+  // so the gate stays conservative instead of assuming maturity.
   const readinessWindow = BREEDING_WINDOWS[breeding] ?? BREEDING_WINDOWS['cow'];
   if (readinessWindow !== undefined) {
+    if (
+      herd.speciesId === 'beef_cow_calf' &&
+      herd.daysSinceBirth === undefined
+    ) {
+      return {
+        state,
+        code: 'BREEDING_NOT_READY',
+        data: {
+          herdId,
+          speciesId: herd.speciesId,
+          reason: 'age not recorded for the breeding-age floor',
+          ageUnknown: true,
+          minAgeDays: readinessWindow.minAgeDays,
+        },
+      };
+    }
     const readinessAge = herd.daysSinceBirth ?? readinessWindow.minAgeDays;
     const readinessCondition = Math.max(
       1,
@@ -653,7 +705,20 @@ function breedLivestock(
       ...state,
       ...(method === 'ai' ? { ledger, finance } : {}),
       livestock,
-      scheduled: [...state.scheduled, item],
+      scheduled: [
+        // One forecast-only due row per herd: a rebreeding replaces the
+        // previous forecast instead of shadowing it with the oldest date.
+        ...state.scheduled.filter(
+          (existing) =>
+            !(
+              existing.kind === 'parturition' &&
+              existing.forecastOnly === true &&
+              (existing.sourceHerdId === herd.id ||
+                existing.id.startsWith(`BREED-${herd.id}-`))
+            ),
+        ),
+        item,
+      ],
       ...(genetics === state.genetics ? {} : { genetics }),
     },
     code: 'OK',
@@ -716,12 +781,16 @@ function pregnancyCheckLivestock(
       ? BREEDING_WINDOWS[breeding.species]
       : undefined;
   const breedingTag = breedingSpeciesForHerd(herd.speciesId);
+  const calvingClock = youngStockAgeFor(herd, state.clock);
   const rebreeding =
     breedingTag === null
       ? undefined
       : rebreedingStatus({
           species: breedingTag,
-          daysSinceBirth: herd.daysSinceBirth ?? 0,
+          daysSinceBirth:
+            (calvingClock.fromBirthStamp
+              ? calvingClock.ageDays
+              : herd.daysSinceBirth) ?? 0,
           gestationDays:
             window?.gestationDays ??
             BREEDING_WINDOWS[breedingTag]?.gestationDays ??
@@ -820,14 +889,21 @@ function assistBirthLivestock(
       data: { method, allowed: ['jack', 'vet', 'section'] },
     };
   }
+  // Dam-side risk shares the automatic tick's synthesis so an unweighed sire
+  // rolls the same watch/severe risk the status readout publishes.
+  const damRisk = damSideDystociaRisk(herd);
+  const riskHerd =
+    damRisk.sireWeightKnown || damRisk.score <= 0
+      ? herd
+      : herdWithDamSideDystociaWeight(herd, damRisk);
   const risk = dystociaRisk({
-    speciesId: herd.speciesId,
-    ...(herd.breedingInputs?.sireBirthWeightKg === undefined
+    speciesId: riskHerd.speciesId,
+    ...(riskHerd.breedingInputs?.sireBirthWeightKg === undefined
       ? {}
-      : { sireBirthWeightKg: herd.breedingInputs.sireBirthWeightKg }),
-    ...(herd.avgWeightKg === undefined
+      : { sireBirthWeightKg: riskHerd.breedingInputs.sireBirthWeightKg }),
+    ...(riskHerd.avgWeightKg === undefined
       ? {}
-      : { damWeightKg: herd.avgWeightKg }),
+      : { damWeightKg: riskHerd.avgWeightKg }),
   });
   const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
   // Assisted-birth skill comes from the assigned worker, never the caller.
@@ -853,12 +929,31 @@ function assistBirthLivestock(
   }
   let calfLost = false;
   let damHealthPenalty = 0;
+  const seedValue =
+    typeof context?.seed === 'string' ? context.seed : 'farmbench';
   if (method === 'section') {
     // The section ladder top: the calf always lives, the dam pays a week.
     damHealthPenalty = 5;
+  } else if (method === 'vet' && risk.severity !== 'routine') {
+    // The vet call saves most severe cases but not all: a residual seeded
+    // loss keeps the section ladder top meaningfully better than the vet.
+    const draw = uniform(
+      seedValue,
+      'livestock',
+      state.clock.day,
+      rngPhaseCoordinate(
+        state.clock.yearIndex,
+        state.clock.phase,
+        'assist_birth_vet',
+        herd.id,
+      ),
+      1,
+    );
+    if (draw < risk.jackLossProbability * 0.25 * (2 - operatorSkill)) {
+      calfLost = true;
+      damHealthPenalty = 6;
+    }
   } else if (method === 'jack' && risk.severity !== 'routine') {
-    const seedValue =
-      typeof context?.seed === 'string' ? context.seed : 'farmbench';
     const draw = uniform(
       seedValue,
       'livestock',
@@ -888,16 +983,23 @@ function assistBirthLivestock(
     ],
   );
   const livestock = [...state.livestock];
+  // An embryo-transfer pregnancy ends at this birth: drop the donor stamp
+  // without writing an `undefined` own property into persisted state.
+  const { embryoDonorGenetics: _assistBirthDonor, ...herdBeforeAssistBirth } =
+    herd;
+  // Same litter authority as the automatic calving path: ewe litters carry
+  // the published average through the persisted accumulator.
+  const { litter, remainder } = herdCalvingLitter(
+    breeding.species,
+    herd.litterAccumulator ?? 0,
+  );
   const birthed = recordHerdBirth(
     {
-      ...herd,
-      head: calfLost ? herd.head : herd.head + 1,
+      ...herdBeforeAssistBirth,
+      head: calfLost ? herd.head : herd.head + litter,
       healthPct: Math.max(0, (herd.healthPct ?? 100) - damHealthPenalty),
-      daysSinceBirth: 0,
-      ...(calfLost ? {} : { newbornHead: 1 }),
-      // An embryo-transfer pregnancy ends at this birth: drop the donor stamp
-      // so later calves of this dam are not attributed to the donor.
-      embryoDonorGenetics: undefined,
+      litterAccumulator: remainder,
+      ...(calfLost ? {} : { newbornHead: litter }),
       breeding: {
         status: 'open' as const,
         daysBred: 0,
@@ -908,7 +1010,7 @@ function assistBirthLivestock(
         : {}),
     },
     state.clock,
-    COLOSTRUM_LITRES_PER_CALF,
+    litter * COLOSTRUM_LITRES_PER_CALF,
   );
   livestock[index] = calfLost
     ? appendHerdMovement(birthed, {
@@ -921,7 +1023,7 @@ function assistBirthLivestock(
       })
     : appendHerdMovement(birthed, {
         kind: 'birth',
-        head: 1,
+        head: litter,
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
         premisesId: birthed.premisesId ?? `PREM-${herd.id}`,
@@ -945,9 +1047,9 @@ function assistBirthLivestock(
       method,
       feeCents: FEE_CENTS,
       operatorSkill,
-      ...(input['skill'] === undefined ? {} : { ignoredArgs: ['skill'] }),
       dystociaSeverity: risk.severity,
       dystociaNote: risk.note,
+      litter,
     },
   };
 }
@@ -1127,12 +1229,56 @@ function treatLivestock(
       data: { herdId, reason: 'animalIds exceeds cap' },
     };
   }
+  // The drug is not free: price the product per treated head from the same
+  // published rule the dose/withdrawal gate uses, and post once only on an
+  // accepted treatment. An under-funded farm cannot treat without cash.
+  const treatedHead =
+    scopedAnimalIds !== undefined && scopedAnimalIds.length > 0
+      ? scopedAnimalIds.length
+      : Math.max(0, herd.head);
+  const treatmentCostCents = (labelRule?.costCents ?? 0) * treatedHead;
+  if (treatmentCostCents > 0 && state.finance.cashCents < treatmentCostCents) {
+    return {
+      state,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        herdId,
+        product: labelProduct,
+        costCents: treatmentCostCents,
+        cashCents: state.finance.cashCents,
+        enablingTool: 'borrow_operating_line',
+      },
+    };
+  }
+  const ledger =
+    treatmentCostCents > 0
+      ? postLedgerEntry(state.ledger, state.clock, `Treatment: ${herd.id}`, [
+          {
+            accountId: 'veterinary',
+            direction: 'debit',
+            amountCents: treatmentCostCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: treatmentCostCents,
+          },
+        ])
+      : state.ledger;
+  const finance =
+    treatmentCostCents > 0
+      ? {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        }
+      : state.finance;
   const record = recordTreatment(
     herd.id,
     product,
     state.clock.ticks,
     withdrawalTicks,
     scopedAnimalIds,
+    treatmentIdSuffix(herd.treatments ?? [], herd.id, state.clock.ticks),
   );
   const livestock = [...state.livestock];
   // Mastitis treatment clears active cases only at a curing dose
@@ -1171,6 +1317,7 @@ function treatLivestock(
             healthStatus: 'treated' as const,
             withdrawalUntilDay: normDay,
             withdrawalUntilYearIndex: untilYear,
+            withdrawalUntilTick: state.clock.ticks + withdrawalTicks,
           }
         : animal,
     );
@@ -1188,11 +1335,12 @@ function treatLivestock(
     ...(individuals === undefined ? {} : { individuals }),
   };
   return {
-    state: { ...state, livestock },
+    state: { ...state, livestock, ledger, finance },
     code: precision.code === 'TREATMENT_OK' ? 'OK' : precision.code,
     data: {
       herdId,
       treatmentId: record.id,
+      costCents: treatmentCostCents,
       withdrawalTicks,
       doseAssessment: precision.doseAssessment,
       precisionNote: precision.note,
@@ -1428,18 +1576,6 @@ function routineProcedureHusbandry(
   if (!isRoutineProcedure(action)) {
     return { state, code: 'UNKNOWN_PROCEDURE', data: { action } };
   }
-  const speciesDeniedForSwine = new Set(['dehorn', 'hoof_trim', 'dental']);
-  if (herd.speciesId === 'swine' && speciesDeniedForSwine.has(action)) {
-    return {
-      state,
-      code: 'WRONG_SPECIES',
-      data: {
-        action,
-        speciesId: herd.speciesId,
-        reason: 'procedure not supported for swine',
-      },
-    };
-  }
   const alreadyRecorded = (herd.procedures ?? []).some(
     (record) =>
       record.procedureId === action &&
@@ -1459,7 +1595,6 @@ function routineProcedureHusbandry(
   }
   const operatorId = stringArgAny(input, 'operatorId', 'operator_id');
   const skill = routineOperatorSkill(state, operatorId);
-  const ignoredArgs = input['skill'] === undefined ? [] : ['skill'];
   const result = applyRoutineProcedure(
     state,
     herd.id,
@@ -1481,7 +1616,6 @@ function routineProcedureHusbandry(
           : result.code === 'SKILL_TOO_LOW'
             ? { enablingTool: 'train_worker' }
             : {}),
-        ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       },
     };
   }
@@ -1491,7 +1625,6 @@ function routineProcedureHusbandry(
     data: {
       herdId: herd.id,
       action,
-      ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
       costCents: Math.max(
         1,
         Math.round(
@@ -1499,6 +1632,54 @@ function routineProcedureHusbandry(
         ),
       ),
       complication: result.complication,
+    },
+  };
+}
+
+/** Clears the pending complication follow-up deadlines on a herd. */
+function followUpRoutineProcedure(
+  state: FarmState,
+  input: Record<string, unknown>,
+  herd: HerdState,
+  index: number,
+  _context: ToolInvocationContext | undefined,
+): ToolInvocationResult {
+  const action = stringArg(input, 'action') || 'follow_up';
+  const procedureFilter = stringArgAny(input, 'procedureId', 'procedure');
+  const outstanding = outstandingProcedureFollowUps(herd.procedures).filter(
+    (record) =>
+      procedureFilter.length === 0 || record.procedureId === procedureFilter,
+  );
+  if (outstanding.length === 0) {
+    return {
+      state,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId: herd.id,
+        action,
+        reason: 'no outstanding procedure follow-up',
+      },
+    };
+  }
+  const clearedIds = new Set(outstanding.map((record) => record.id));
+  const procedures = (herd.procedures ?? []).map((record) =>
+    clearedIds.has(record.id)
+      ? { ...record, followUpCompletedDay: state.clock.day }
+      : record,
+  );
+  const livestock = [...state.livestock];
+  livestock[index] = { ...herd, procedures };
+  return {
+    state: { ...state, livestock },
+    code: 'OK',
+    data: {
+      herdId: herd.id,
+      action,
+      procedureIds: outstanding.map((record) => record.procedureId),
+      clearedCount: outstanding.length,
+      followUpDueDay: outstanding[0]?.followUpDueDay,
+      followUpCompletedDay: state.clock.day,
+      costCents: 0,
     },
   };
 }
@@ -1575,15 +1756,15 @@ function parturitionLivestock(
     seed: context?.seed ?? 'farmbench',
   });
   const colostrumReserveL = litter * COLOSTRUM_LITRES_PER_CALF;
+  // The ET pregnancy is over: clear the donor stamp so it cannot leak into the
+  // dam's next, naturally-sired calf, without persisting an `undefined` key.
+  const { embryoDonorGenetics: _parturitionDonor, ...herdBeforeParturition } =
+    herd;
   const birthed = recordHerdBirth(
     {
-      ...herd,
+      ...herdBeforeParturition,
       head: herd.head + litter,
-      daysSinceBirth: 0,
       newbornHead: litter,
-      // The ET pregnancy is over: clear the donor stamp so it cannot leak
-      // into the dam's next, naturally-sired calf.
-      embryoDonorGenetics: undefined,
       breeding: { status: 'open', daysBred: 0, species: breeding.species },
       ...(herd.speciesId === 'dairy_cow'
         ? { lactationDay: 0, mastitis: 0, scc: 80, missedMilkings: 0 }
@@ -1592,13 +1773,24 @@ function parturitionLivestock(
     state.clock,
     colostrumReserveL,
   );
+  // A sow's next litter cannot be booked before the published farrowing
+  // interval. Mirror the Night path so the explicit parturition tool stamps
+  // the same `lastFarrowing*` clock the breed gate reads.
+  const birthedWithFarrowing =
+    herd.speciesId === 'swine'
+      ? {
+          ...birthed,
+          lastFarrowingYearIndex: state.clock.yearIndex,
+          lastFarrowingDay: state.clock.day,
+        }
+      : birthed;
   const livestock = [...state.livestock];
-  livestock[index] = appendHerdMovement(birthed, {
+  livestock[index] = appendHerdMovement(birthedWithFarrowing, {
     kind: 'birth',
     head: litter,
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
-    premisesId: birthed.premisesId ?? `PREM-${herd.id}`,
+    premisesId: birthedWithFarrowing.premisesId ?? `PREM-${herd.id}`,
     note: 'parturition completed',
   });
   return {
@@ -1646,4 +1838,9 @@ const HUSBANDRY_ACTION_HANDLERS: Readonly<
   hoof_trim: routineProcedureHusbandry,
   dental: routineProcedureHusbandry,
   pen_cleaning: routineProcedureHusbandry,
+  follow_up: followUpRoutineProcedure,
 };
+
+/** Husbandry action names accepted by `manage_livestock`. */
+export const HUSBANDRY_MANAGE_LIVESTOCK_ACTIONS: readonly string[] =
+  Object.keys(HUSBANDRY_ACTION_HANDLERS);

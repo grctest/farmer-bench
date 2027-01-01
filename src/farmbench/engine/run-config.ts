@@ -4,6 +4,7 @@
  * livestock detail); difficulty and observability never change rules or scoring.
  */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { hashCatalogBundle } from '../catalog/loader.ts';
 import { DEFAULT_ENABLED_EXTREME_PACK } from './calibrated-weather.ts';
 import { postLedgerEntry } from './ledger.ts';
 import type {
@@ -46,10 +47,29 @@ export interface RunConfigSelection {
   readonly strictLODEnforcementEnabled?: boolean;
   /** Spray label policy; standard (the default) prices cuts, strict refuses. */
   readonly labelPolicy?: 'strict' | 'standard';
+  /**
+   * Refuse a spray booking whose ticket is incomplete. Off by default so
+   * legacy runs still book blank tickets; on, an incomplete ticket returns
+   * `INCOMPLETE_TICKET` with the missing fields.
+   */
+  readonly requireSprayTicketComplete?: boolean;
   readonly shardParityCheckEnabled?: boolean;
   readonly microclimateGridCouplingEnabled?: boolean;
   readonly variableRegimeEnabled?: boolean;
   readonly enableVariableRegime?: boolean;
+  /**
+   * Seed-varied opening scenario id. Purpose: lets the public run surface
+   * select a deterministic non-canonical opening; defaults to `standard`.
+   * Owner: run-config; Sync: resolved from `opening-scenarios.ts` and recorded
+   * here as provenance.
+   */
+  readonly openingScenarioId?: string;
+  /**
+   * Scored run horizon in days. Purpose: a longer multi-year horizon lets
+   * perennial blocks reach bearing instead of treating one 365-day year as the
+   * only horizon. Owner: run-config; Sync: read by `perennialRunHorizonYears`.
+   */
+  readonly runHorizonDays?: number;
   readonly disasterCampaign?: {
     readonly campaignId: string;
     readonly startDay: number;
@@ -60,6 +80,20 @@ export interface RunConfigSelection {
    */
   readonly floodScenario?: {
     readonly startDay: number;
+  };
+  /**
+   * Arms one catalog `price_spike` on a chosen day so a fixed-seed year can
+   * exercise the price-spike sale loop even when the 20% natural draw misses.
+   */
+  readonly priceSpikeScenario?: {
+    readonly startDay: number;
+  };
+  /**
+   * Arms a named catalog supply shock at run creation so a fixed-seed
+   * validation year exercises an input shock even when the annual draw misses.
+   */
+  readonly supplyShockScenario?: {
+    readonly shockId: string;
   };
 }
 
@@ -78,17 +112,26 @@ declare module './state/advanced-systems-state.ts' {
     readonly sprayStandingPricingEnabled?: boolean;
     readonly strictLODEnforcementEnabled?: boolean;
     readonly labelPolicy?: 'strict' | 'standard';
+    readonly requireSprayTicketComplete?: boolean;
     readonly shardParityCheckEnabled?: boolean;
     readonly microclimateGridCouplingEnabled?: boolean;
     readonly variableRegimeEnabled?: boolean;
     readonly enableVariableRegime?: boolean;
+    readonly openingScenarioId?: string;
     readonly weatherSeed?: string;
+    readonly runHorizonDays?: number;
     readonly activeDisasterCampaign?: {
       readonly campaignId: string;
       readonly startDay: number;
     };
     readonly activeFloodScenario?: {
       readonly startDay: number;
+    };
+    readonly activePriceSpikeScenario?: {
+      readonly startDay: number;
+    };
+    readonly activeSupplyShockScenario?: {
+      readonly shockId: string;
     };
   }
 }
@@ -135,10 +178,12 @@ export function resolveSpatialConfig(
   if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
     throw new RangeError('spatial.cellM must be one of 1, 5, 10.');
   }
+  // Single realism mode: zones and grid are always on, so a caller cannot
+  // disable them into a stored-but-unread toggle. Any override is ignored.
   return {
     cellM,
-    zonesEnabled: override?.zonesEnabled ?? SPATIAL_DEFAULTS.zonesEnabled,
-    gridEnabled: override?.gridEnabled ?? SPATIAL_DEFAULTS.gridEnabled,
+    zonesEnabled: SPATIAL_DEFAULTS.zonesEnabled,
+    gridEnabled: SPATIAL_DEFAULTS.gridEnabled,
   };
 }
 
@@ -212,7 +257,21 @@ export const FALLBACK_OBSERVABILITY: Readonly<
     missingRecordPct: 10,
     ambiguousAlertPct: 25,
   },
+  missing: {
+    noisePct: 0,
+    delayHours: 0,
+    missingRecordPct: 20,
+    ambiguousAlertPct: 0,
+  },
 };
+
+/** Validates a positive integer run horizon in days. */
+function normalizeRunHorizonDays(days: number): number {
+  if (!Number.isSafeInteger(days) || days < 1) {
+    throw new RangeError('runHorizonDays must be a positive integer');
+  }
+  return days;
+}
 
 /** Validates a fixed-seed flood arm day against the 365-day horizon. */
 export function normalizeFloodScenario(input: { readonly startDay: number }): {
@@ -228,6 +287,87 @@ export function normalizeFloodScenario(input: { readonly startDay: number }): {
   return { startDay: input.startDay };
 }
 
+/** Validates a fixed-seed price-spike arm day against the 365-day horizon. */
+export function normalizePriceSpikeScenario(input: {
+  readonly startDay: number;
+}): { readonly startDay: number } {
+  if (
+    !Number.isSafeInteger(input.startDay) ||
+    input.startDay < 1 ||
+    input.startDay > 365
+  ) {
+    throw new RangeError(
+      'priceSpikeScenario.startDay must be an integer in 1..365',
+    );
+  }
+  return { startDay: input.startDay };
+}
+
+/** Validates a fixed-seed supply-shock scenario's catalog shock id. */
+export function normalizeSupplyShockScenario(input: {
+  readonly shockId: string;
+}): { readonly shockId: string } {
+  if (typeof input.shockId !== 'string' || input.shockId.length === 0) {
+    throw new RangeError(
+      'supplyShockScenario.shockId must be a non-empty catalog shock id',
+    );
+  }
+  return { shockId: input.shockId };
+}
+
+/** Shock-frequency multiplier published for a difficulty tier in the catalog. */
+export function shockMultiplierForTier(
+  catalog: LoadedCatalogBundle,
+  difficulty: DifficultyTier,
+): number {
+  const tier = catalog.runModes?.difficulty_tiers.find(
+    (candidate) => candidate.id === difficulty,
+  );
+  if (catalog.runModes !== undefined && tier === undefined) {
+    throw new RangeError(`unknown difficulty tier: ${difficulty}`);
+  }
+  return (
+    tier?.shock_frequency_multiplier ?? FALLBACK_SHOCK_MULTIPLIER[difficulty]
+  );
+}
+
+/**
+ * Bakes a difficulty tier's shock-frequency weighting into the catalog's event
+ * annual probabilities (clamped to 1) and records the tier on the bundle so the
+ * event system skips its own dynamic multiplier instead of applying the shock
+ * weighting twice. The returned bundle is a deep copy with an updated content
+ * hash so the run record never claims a tier used the standard catalog. Only
+ * event probabilities are reweighted; rules and scoring are untouched.
+ */
+export function weightCatalogEventsForDifficulty(
+  catalog: LoadedCatalogBundle,
+  difficulty: DifficultyTier,
+): LoadedCatalogBundle {
+  const weightedFor = catalog.events.weighted_for_tier;
+  if (weightedFor === difficulty) return catalog;
+  if (weightedFor !== undefined) {
+    throw new RangeError(
+      `catalog is already weighted for difficulty tier ${weightedFor}, not ${difficulty}`,
+    );
+  }
+  const multiplier = shockMultiplierForTier(catalog, difficulty);
+  if (multiplier === 1) return catalog;
+  const clone = structuredClone(catalog) as LoadedCatalogBundle;
+  const events = {
+    ...clone.events,
+    events: clone.events.events.map((event) => ({
+      ...event,
+      annual_probability: Math.min(1, event.annual_probability * multiplier),
+    })),
+    weighted_for_tier: difficulty,
+  };
+  return {
+    ...clone,
+    events,
+    hash: hashCatalogBundle({ ...clone, events }),
+  };
+}
+
 /**
  * Resolves a complete run config from the loaded run-modes catalog.
  * Unknown labels fail closed instead of silently falling back to a default.
@@ -237,6 +377,7 @@ export function resolveRunConfig(
   selection: RunConfigSelection = {},
 ): RunConfigState {
   const spatial = resolveSpatialConfig(selection.spatial);
+  const openingScenarioId = selection.openingScenarioId;
   const difficulty = selection.difficulty ?? 'standard';
   const tier = catalog.runModes?.difficulty_tiers.find(
     (candidate) => candidate.id === difficulty,
@@ -265,9 +406,13 @@ export function resolveRunConfig(
   return {
     rulesetId: 'realism_v1',
     spatial,
-    livestock: { detail: 'individual' },
+    livestock: { detail: resolveLivestockDetail(selection.livestockDetail) },
     difficulty,
     observability,
+    ...(openingScenarioId === undefined ? {} : { openingScenarioId }),
+    ...(selection.runHorizonDays === undefined
+      ? {}
+      : { runHorizonDays: normalizeRunHorizonDays(selection.runHorizonDays) }),
     ...(selection.perturbationProfile === undefined
       ? {}
       : { perturbationProfile: selection.perturbationProfile }),
@@ -286,9 +431,11 @@ export function resolveRunConfig(
     ...(selection.polygonCoverageMaskingEnabled === true
       ? { polygonCoverageMaskingEnabled: true }
       : {}),
-    ...(selection.coverageGeometryFromFieldEnabled === true
-      ? { coverageGeometryFromFieldEnabled: true }
-      : {}),
+    ...(selection.coverageGeometryFromFieldEnabled === false
+      ? { coverageGeometryFromFieldEnabled: false }
+      : selection.coverageGeometryFromFieldEnabled === true
+        ? { coverageGeometryFromFieldEnabled: true }
+        : {}),
     ...(selection.liveHazardTriggersEnabled === true
       ? { liveHazardTriggersEnabled: true }
       : {}),
@@ -308,6 +455,9 @@ export function resolveRunConfig(
     ...(selection.labelPolicy === undefined
       ? {}
       : { labelPolicy: selection.labelPolicy }),
+    ...(selection.requireSprayTicketComplete === true
+      ? { requireSprayTicketComplete: true }
+      : {}),
     ...(selection.shardParityCheckEnabled === true
       ? { shardParityCheckEnabled: true }
       : {}),
@@ -321,13 +471,27 @@ export function resolveRunConfig(
     selection.enableVariableRegime === true
       ? { variableRegimeEnabled: true }
       : {}),
-    ...(selection.disasterCampaign === undefined
-      ? {}
-      : { activeDisasterCampaign: selection.disasterCampaign }),
+    // A disasterCampaign selection is armed (and its retainer charged) once
+    // by createRun; it is not stamped into the resolved config so the arm
+    // path cannot see a pre-existing campaign and skip the retainer.
     ...(selection.floodScenario === undefined
       ? {}
       : {
           activeFloodScenario: normalizeFloodScenario(selection.floodScenario),
+        }),
+    ...(selection.priceSpikeScenario === undefined
+      ? {}
+      : {
+          activePriceSpikeScenario: normalizePriceSpikeScenario(
+            selection.priceSpikeScenario,
+          ),
+        }),
+    ...(selection.supplyShockScenario === undefined
+      ? {}
+      : {
+          activeSupplyShockScenario: normalizeSupplyShockScenario(
+            selection.supplyShockScenario,
+          ),
         }),
     // The run-config invariant bounds the stored multiplier to [0, 1]. Higher
     // tier multipliers are derived from `difficulty` by the event system.
@@ -347,6 +511,13 @@ export function reservedRasterKernelsEnabled(config?: RunConfigState): boolean {
   return config?.enableReservedRasterKernels === true;
 }
 
+/** True when the run refuses spray bookings with an incomplete ticket. */
+export function requireSprayTicketCompleteEnabledFor(
+  config?: RunConfigState,
+): boolean {
+  return config?.requireSprayTicketComplete === true;
+}
+
 /** True only for an explicit opt-in; absent flags stay off and byte-identical. */
 export function powerAvailabilityBucketEnabled(
   config?: RunConfigState,
@@ -364,10 +535,15 @@ export function polygonCoverageMaskingEnabledFor(
   return config?.polygonCoverageMaskingEnabled === true;
 }
 
+/**
+ * Field-geometry coverage masks are on by default: the scheduler passes the
+ * real field width/length so cell masks match field shape; explicit `false`
+ * keeps the legacy synthetic square for byte-identical replays.
+ */
 export function coverageGeometryFromFieldEnabledFor(
   config?: RunConfigState,
 ): boolean {
-  return config?.coverageGeometryFromFieldEnabled === true;
+  return config?.coverageGeometryFromFieldEnabled !== false;
 }
 
 export function strictResumeObservedEnabled(config?: RunConfigState): boolean {

@@ -67,3 +67,8 @@ pass is partial?
 kernel is unreachable from a tool, the public tool deposits to the wrong soil pool on zoned fields,
 and the published buffer mask has no caller.
 
+**Post-implementation (2026-12-31): fixed.** `apply_manure` resolves zone scope, writes `zoneSoils`,
+`zoneApplicationLogs` and grid deltas, and refuses unknown zones; `spread_pen_manure` produces the
+`manure_soil` work order that reaches `applyManureToZones`; `bufferMaskBlocked` gates
+`applySprayToZones` — probe 4 + tests.
+

@@ -91,3 +91,50 @@ All 20 anchors resolve and are referenced beyond their own declaration.
 - Zero-caller anchors: 0
 - Runtime probes: none executed (no operator authorisation)
 - Findings re-derived: F-CP1..F-CP6 (see [findings-and-fixes.md](findings-and-fixes.md))
+
+---
+
+## Follow-up verification (2026-12-29 implementation pass)
+
+Runtime checks executed against the fixed tree. Every command was scoped to the
+files this report touches.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/inputs-crop-protection.test.ts` | **13 pass / 0 fail** (new regression file: F-CP1..F-CP6) |
+| `bun test tests/unit/final-pest-inputs.test.ts` | **8 pass / 0 fail** (duplicate-spray fixture refreshed for the weed scout + re-treatment gate) |
+| `bun test tests/unit/agent-readiness-v6-spray-ticket-writer-farmer.test.ts` | **13 pass / 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | **14 pass / 0 fail** |
+| `bun test tests/unit/w2-spray.test.ts` | 3 fail — shared-tree noise from another worker's drift-geometry edit (`weather.ts`, `w2-spray.test.ts` dirty in the working tree); not reachable from this report's changes |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts` | 4 fail — shared-tree noise from another worker's earlier `WATER_SETBACK_VIOLATION` gate; not reachable from this report's changes |
+| `npx tsc --noEmit -p tsconfig.json` | clean (0 errors) |
+| `bunx biome check <touched files>` | clean after `--write` formatting (warnings only) |
+| `bun run lat check` | 297 pre-existing repo-wide errors; `lat.md/compliance-trade.md` reports only 3 unrelated pre-existing broken links (lines 13, 15, 101), none introduced by this pass |
+
+### New regression coverage
+
+`tests/unit/entity-readiness/inputs-crop-protection.test.ts` (13 tests):
+
+- F-CP1: `rate_l_ac` and `rateLPerAcre` book identically with no
+  `LABEL_RATE_EXCEEDED`; strict over-rate refused through the same gate.
+- F-CP2: delivery stamps `shelfLifeExpiresOrdinal`; an in-date lot books, the
+  same lot is `EXPIRED_STOCK` once the ordinal passes; a legacy `EXPIRED` lot id
+  is still refused; `get_inventory` publishes `shelfLifeRemainingDays`/`expired`.
+- F-CP3: a second identical booking returns `DUPLICATE_SPRAY` while the first
+  is queued, creates no new order, and a different product still books.
+- F-CP4: an inventory shortfall returns `INVENTORY_SHORT` /
+  `workOrderStatus: 'rejected'` / `enablingTool: 'order_input'` / `missingL` and
+  creates no work order; the same call books after delivery.
+- F-CP5: `sprayLabelPolicy('standard').priceOnlyReasons` contains `ANNUAL_RATE`
+  and `sprayLabelPolicy('strict').hardBlockedReasons` contains it; an over-cap
+  pass books with the `annual_rate_exceeded` warning.
+- F-CP6: in-date stock + `expiredStockOverride: true` completes with no
+  violation and no `EXPIRED_STOCK_APPLIED` notice; expired stock + override
+  records the notice (naming the lot) and the `spray_label` violation.
+
+### Artifact staleness
+
+`spray_field`'s description text changed in this pass, so
+`docs/reference/tools/*.json` is stale; it was intentionally not regenerated
+(`bun run api:manifest` / `bun run docs:tools` are long-running and the docs
+tree is already dirty from parallel work).

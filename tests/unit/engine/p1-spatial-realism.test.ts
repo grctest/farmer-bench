@@ -433,7 +433,7 @@ describe('P1 zone crop value and coverage caps', () => {
 
 // @lat: [[spatial-realism#Spatial realism#Parallel determinism and caching]]
 describe('P1 closed q_day reaches harvest settlement', () => {
-  test('a degraded grid quality lowers the settled corn lot', () => {
+  test('a degraded zone grid quality lowers the settled corn lot', () => {
     const base = buildStartingState(catalog, { rulesetId: 'realism_v1' });
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -469,6 +469,7 @@ describe('P1 closed q_day reaches harvest settlement', () => {
       operation: 'harvest',
       fieldId: field.id,
       acres: field.acres,
+      zoneId: 'Z-01',
       machineId: null,
       operatorId: null,
       priority: 0,
@@ -486,15 +487,17 @@ describe('P1 closed q_day reaches harvest settlement', () => {
       pausedYearIndex: null,
       effectData: { kind: 'harvest_crop', cropId: 'corn' },
     };
-    const settle = (qDay: number): FarmState => {
+    // The grid factor is the zone's residual against the field mean (finding n:
+    // the field q_day is not re-applied on top of the agronomy fold).
+    const settle = (zoneQDay: number): FarmState => {
       const state: FarmState = {
         ...base,
         fields: [{ ...field, cropStand: stand }],
         gridQuality: {
           fields: {
             [field.id]: {
-              qDay,
-              qDayByZone: {},
+              qDay: 1,
+              qDayByZone: { 'Z-01': zoneQDay },
               yearIndex: 0,
               day: 200,
               checksum: 'test',

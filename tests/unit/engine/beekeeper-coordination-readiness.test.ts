@@ -182,7 +182,7 @@ describe('pollinator notice lifecycle', () => {
     const created = notifyPollinators(
       state,
       state.fields[0]?.id ?? 'F-001',
-      '',
+      'B-001',
       state.clock,
     );
     expect(created.ok).toBe(true);
@@ -193,13 +193,21 @@ describe('pollinator notice lifecycle', () => {
       state.clock,
     );
     expect(bad.ok).toBe(false);
-    if (!bad.ok) expect(bad.code).toBe('UNKNOWN_ID');
+    if (!bad.ok) expect(bad.code).toBe('UNKNOWN_APIARY');
+    const empty = notifyPollinators(
+      state,
+      state.fields[0]?.id ?? 'F-001',
+      '',
+      state.clock,
+    );
+    expect(empty.ok).toBe(false);
+    if (!empty.ok) expect(empty.code).toBe('UNKNOWN_APIARY');
   });
 
   test('a bound notice covers only the order it was bound to', () => {
     const state = base();
     const fieldId = state.fields[0]?.id ?? 'F-001';
-    const created = notifyPollinators(state, fieldId, '', state.clock);
+    const created = notifyPollinators(state, fieldId, 'B-001', state.clock);
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const bound = bindPollinatorNoticeToOrder(
@@ -258,7 +266,7 @@ describe('bloom harvest bee-hazard factor', () => {
     const state = floweringField(healthy);
     const fieldId = state.fields[0]?.id ?? 'F-001';
     const dayOrdinal = state.clock.yearIndex * 365 + state.clock.day;
-    const notified = notifyPollinators(state, fieldId, '', state.clock);
+    const notified = notifyPollinators(state, fieldId, 'B-001', state.clock);
     if (!notified.ok) throw new Error('notify failed');
     const sprays = [
       {
@@ -291,7 +299,7 @@ describe('agent-facing pollinator readouts', () => {
     const alertId = `crop:pollinator_notice_required:${fieldId}`;
     const before = buildObservation(state, { seed: 'test-seed' });
     expect(before.alerts.some((alert) => alert.id === alertId)).toBe(true);
-    const notified = notifyPollinators(state, fieldId, '', state.clock);
+    const notified = notifyPollinators(state, fieldId, 'B-001', state.clock);
     if (!notified.ok) throw new Error('notify failed');
     const after = buildObservation(notified.state, { seed: 'test-seed' });
     expect(after.alerts.some((alert) => alert.id === alertId)).toBe(false);

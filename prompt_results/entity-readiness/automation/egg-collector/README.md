@@ -4,12 +4,14 @@ Re-derived from current source on 2026-12-28 for `prompts/plan-prompt/automation
 
 ## Overall verdict
 
-**Partially functional**
+**Implemented and verified (post-remediation, 2026-12-30).**
 
-- **Technical support: supported.** The single `egg_collector` asset is registered, scale-gated, purchasable, rule-bindable, executes a real Night effect that removes accrued eggs from persisted layer herds and adds a real inventory lot, decays condition, services, is power-gated, is observed, settles once in cash/ledger/NAV, and is invariant-checked. Every stage below traces to live source.
-- **Economic viability: not viable in a 365-day season.** A nightly-running collector pays for ~365 condition points of service (≈730,000¢/yr at the published 2,000¢/point), plus 200,000¢/yr annual maintenance and 328,500¢/yr labour upkeep (0.5 h/day at 1,800¢/h) ≈ 1,258,500¢/yr, while the egg value (≈1,654,000¢/yr for 200 layers at 0.85 eggs/head/day × 320¢/dozen) is earned by manually collecting without the asset. The 3,200,000¢ capital does not pay back inside the year.
+- **Technical support: implemented end to end and verified.** All seven findings (EC-F1..EC-F7) are now implemented in source and covered by a fixed-seed regression suite (`tests/unit/engine/egg-collector-readiness.test.ts`). Purchase and scale gate, rule binding, powered Night execution, the 0.08 dozen/head egg lot with a matching grade, condition wear and service, power gating, observation, NAV and resale all resolve to live callers. See the Implementation status section in [findings-and-fixes.md](findings-and-fixes.md) and the post-remediation commands in [verification.md](verification.md). The original audit evidence below is retained for history.
+- **Economic viability: still not viable in a single 365-day season at current pricing.** Post-remediation wear is `100/365` condition points per working Night (`AUTOMATION_CONDITION_WEAR_PER_NIGHT`), so 365 working Nights cost one published annual-maintenance repair (200,000¢) instead of ~730,000¢. Annual cash upkeep is ≈728,500¢ (200,000¢ maintenance + 200,000¢ wear repairs + 328,500¢ still-required hands). Even crediting the full ≈1,653,500¢/yr egg value (which manual collection already earns), the 3,200,000¢ capital pays back in ≈3.5 years, beyond a 365-day season. This is a modeled pricing outcome, not an engine defect (see [12-profit-repeatability.md](12-profit-repeatability.md)).
 
-No runtime probe was performed; every material claim is `source-verified` (or committed-artifact for the committed unit tests cited where needed). The prior pass was an anchor-only checker; this report re-derives the full operational loop.
+## Post-remediation note
+
+The original audit below was `source-verified` only. On 2026-12-30 a fixed-seed, in-process engine regression suite was run against the remediated tree (see [verification.md](verification.md#post-remediation-verification)); all EC-F1..EC-F7 regression cases pass. No full-season dispatcher probe or golden regeneration was run.
 
 ## Fixed audit scenario (recorded for every evidence item)
 

@@ -78,3 +78,28 @@ Scripts live in `/tmp/safeint-probes/` (not committed). Every run uses the publi
 - Runtime probes: 11; all reproducible with seed 1.
 - Zero-caller published guards/helpers: 2 (`applyRatioHalfEven`, `allocateMoney`), plus `fromScaledInteger` (no production caller).
 
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Commands run after the fixes, with exact results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/safe-integer-quantity.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/v3-w1c-fixes.test.ts -t "post-harvest grading rounds"` | 1 pass, 0 fail (previously failed) |
+| `bun test tests/unit/engine/v3-w1c-fixes.test.ts` | 7 pass, 7 pre-existing unrelated fails |
+| `bun test tests/unit/engine/invariants.test.ts tests/unit/engine/postharvest-don-sample-grade.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/harvest.test.ts tests/unit/engine/graded-lot-expiry.test.ts` | 15 pass, 1 pre-existing unrelated fail (`EXPIRED_PRODUCT` vs `UNIT_MISMATCH`) |
+| `bun test tests/unit/engine/storage-move-unit.test.ts tests/unit/engine/storage-transaction-depth.test.ts tests/unit/engine/value-added-processing.test.ts tests/unit/engine/enh-storage-quality-cascade.test.ts` | 21 pass, 4 pre-existing unrelated fails |
+| `bun test tests/unit/runner/fertilizer-work-orders.test.ts` | 1 fail, pre-existing clock fixture mismatch (`state clock tick/day/phase dimensions disagree`) |
+| `bun /tmp/probe-fertilise.ts` | `fertilise QUEUED`; lot L-FERT remaining `4506` (safe int); `assertStateInvariants` PASS; `rateLbPerAcre` alias QUEUED |
+| `bun /tmp/probe-postharvest.ts` | `raw 824 cwt` / `graded 169 cwt` (both safe ints); hub PASS; second pass `CAPACITY_EXCEEDED` |
+| `bun /tmp/probe-walk.ts` | 2-day seed-1 walk: `bad= 0`, 0 fractional lots |
+| `bunx biome check <11 touched source/script files + new test>` | 0 errors (warnings only) |
+| `bunx lat check` | 265 pre-existing errors; no errors reported for `core-primitives` / `invariants` edited sections or the new test spec |
+
+### Pre-existing failures note
+
+The failing tests listed above fail for reasons outside this report's scope (clock fixture mismatch in `stateAt`, value-added duplicate/capacity ordering, expiry unit mismatch). They were not introduced by these fixes; the only test that flipped from fail to pass is the post-harvest rounding regression.

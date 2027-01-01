@@ -77,6 +77,8 @@ export interface ImageryOrder {
   /** Calendar year in which `validUntilDay` falls (for full-date freshness). */
   readonly validUntilYearIndex?: number;
   readonly values: ImageryValues;
+  /** Per-zone noisy readings captured at order time when zones exist. */
+  readonly zoneValues?: Readonly<Record<string, ImageryValues>>;
   readonly confidence: number;
 }
 
@@ -85,8 +87,14 @@ export const IMAGERY_EXPIRY_WARNING_DAYS = 2;
 
 /** The full dated expiry of an imagery reading. */
 export function imageryExpiry(order: ImageryOrder): InfoDate {
+  // A legacy record may carry only a day-of-year expiry; a wrapped day means
+  // the expiry landed in the following crop year.
+  const inferredYear =
+    order.validUntilDay < order.orderedDay
+      ? order.orderedYearIndex + 1
+      : order.orderedYearIndex;
   return infoDate(
-    order.validUntilYearIndex ?? order.orderedYearIndex,
+    order.validUntilYearIndex ?? inferredYear,
     order.validUntilDay,
   );
 }
@@ -135,8 +143,67 @@ export type ImageryResult =
         readonly enablingTool?: string;
         readonly args?: Readonly<Record<string, string>>;
         readonly reason?: string;
+        readonly requiredCents?: number;
+        readonly cashCents?: number;
       };
     };
+
+/** Next free identifier suffix so evicted orders never cause id reuse. */
+function nextImageryOrderSequence(orders: readonly ImageryOrder[]): number {
+  let max = 0;
+  for (const order of orders) {
+    const suffix = Number(order.id.slice(order.id.lastIndexOf('-') + 1));
+    if (Number.isSafeInteger(suffix) && suffix > max) max = suffix;
+  }
+  return max + 1;
+}
+
+/**
+ * Keeps the retained list bounded without ever dead-ending a refresh.
+ *
+ * Superseded readings (a field already has a newer order) are evicted
+ * oldest-first until the list is back inside `MAX_IMAGERY_ORDERS`; the newest
+ * reading for every field is always kept, so the list can only exceed the cap
+ * when the cap is smaller than the number of fields carrying readings.
+ */
+function pruneImageryOrders(
+  orders: readonly ImageryOrder[],
+): readonly ImageryOrder[] {
+  if (orders.length <= MAX_IMAGERY_ORDERS) return orders;
+  const newestIndexByField = new Map<string, number>();
+  for (const [index, order] of orders.entries()) {
+    const currentIndex = newestIndexByField.get(order.fieldId);
+    if (currentIndex === undefined) {
+      newestIndexByField.set(order.fieldId, index);
+      continue;
+    }
+    const current = orders[currentIndex];
+    if (current === undefined) continue;
+    const currentOrdinal = current.orderedYearIndex * 365 + current.orderedDay;
+    const candidateOrdinal = order.orderedYearIndex * 365 + order.orderedDay;
+    if (candidateOrdinal >= currentOrdinal) {
+      newestIndexByField.set(order.fieldId, index);
+    }
+  }
+  const supersededIndexes = orders.flatMap((order, index) =>
+    newestIndexByField.get(order.fieldId) === index ? [] : [index],
+  );
+  supersededIndexes.sort((left, right) => {
+    const leftOrder = orders[left];
+    const rightOrder = orders[right];
+    if (leftOrder === undefined || rightOrder === undefined) return 0;
+    return (
+      leftOrder.orderedYearIndex * 365 +
+        leftOrder.orderedDay -
+        (rightOrder.orderedYearIndex * 365 + rightOrder.orderedDay) ||
+      left - right
+    );
+  });
+  const drop = new Set(
+    supersededIndexes.slice(0, orders.length - MAX_IMAGERY_ORDERS),
+  );
+  return orders.filter((_, index) => !drop.has(index));
+}
 
 /** Buys one imagery reading; hidden truth is never stored. */
 export function orderImagery(
@@ -151,17 +218,25 @@ export function orderImagery(
   const profile = IMAGERY_PRODUCTS[productId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const orders = state.extendedSystems?.imagery?.orders ?? [];
-  if (orders.length >= MAX_IMAGERY_ORDERS) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
   if (state.finance.cashCents < profile.costCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: profile.costCents,
+        cashCents: state.finance.cashCents,
+      },
+    };
   }
+  // Each paid order gets its own stream coordinate: the product and the
+  // monotonic order sequence make repeated same-phase purchases independent.
+  const sequence = nextImageryOrderSequence(orders);
   const phase = rngPhaseCoordinate(
     clock.yearIndex,
     clock.phase,
     'imagery',
-    fieldId,
+    `${fieldId}:${productId}:${sequence}`,
   );
   const truth: ImageryValues = {
     vigour: Math.max(0, Math.min(1, field.cropStand?.cumulativeQuality ?? 0)),
@@ -190,6 +265,69 @@ export function orderImagery(
         normal(seed, 'imagery', clock.day, phase, 2, 0, noiseScale),
     ),
   };
+  const zoneValues =
+    field.managementZones === undefined || field.managementZones.length === 0
+      ? undefined
+      : Object.fromEntries(
+          field.managementZones.map((zone, index) => {
+            const zoneSoil = field.zoneSoils?.[zone.id] ?? field.soil;
+            const zoneTruth: ImageryValues = {
+              vigour: truth.vigour,
+              moisture: Math.max(0, Math.min(1, zoneSoil.waterMm / 100)),
+              nitrogen: Math.max(
+                0,
+                Math.min(1, zoneSoil.nitrateNitrogenKgHa / 100),
+              ),
+            };
+            const zonePhase = rngPhaseCoordinate(
+              clock.yearIndex,
+              clock.phase,
+              'imagery-zone',
+              `${fieldId}:${productId}:${sequence}:${zone.id}:${index}`,
+            );
+            return [
+              zone.id,
+              {
+                vigour: clamp(
+                  zoneTruth.vigour +
+                    normal(
+                      seed,
+                      'imagery',
+                      clock.day,
+                      zonePhase,
+                      0,
+                      0,
+                      noiseScale,
+                    ),
+                ),
+                moisture: clamp(
+                  zoneTruth.moisture +
+                    normal(
+                      seed,
+                      'imagery',
+                      clock.day,
+                      zonePhase,
+                      1,
+                      0,
+                      noiseScale,
+                    ),
+                ),
+                nitrogen: clamp(
+                  zoneTruth.nitrogen +
+                    normal(
+                      seed,
+                      'imagery',
+                      clock.day,
+                      zonePhase,
+                      2,
+                      0,
+                      noiseScale,
+                    ),
+                ),
+              } satisfies ImageryValues,
+            ];
+          }),
+        );
   const confidence =
     Math.round(Math.max(0.1, 1 - noiseScale * 2) * 1000) / 1000;
   const expiry = addInfoDays(
@@ -197,7 +335,7 @@ export function orderImagery(
     profile.revisitDays,
   );
   const order: ImageryOrder = {
-    id: `IMG-${fieldId}-${clock.yearIndex}-${clock.day}-${orders.length + 1}`,
+    id: `IMG-${fieldId}-${clock.yearIndex}-${clock.day}-${sequence}`,
     fieldId,
     productId,
     orderedYearIndex: clock.yearIndex,
@@ -205,8 +343,15 @@ export function orderImagery(
     validUntilDay: expiry.day,
     validUntilYearIndex: expiry.yearIndex,
     values,
+    ...(zoneValues === undefined ? {} : { zoneValues }),
     confidence,
   };
+  // A refresh never dead-ends on the retainer cap: superseded readings are
+  // evicted oldest-first so a field can be re-ordered all season long.
+  const retainedOrders = pruneImageryOrders([...orders, order]);
+  if (retainedOrders.length > MAX_IMAGERY_ORDERS) {
+    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -235,7 +380,7 @@ export function orderImagery(
       },
       extendedSystems: {
         ...state.extendedSystems,
-        imagery: { orders: [...orders, order] },
+        imagery: { orders: retainedOrders },
       },
     },
     data: { orderId: order.id, costCents: profile.costCents },
@@ -250,12 +395,17 @@ export interface ImageryAdvice {
 }
 
 /** Converts an imagery reading into bounded input multipliers. */
-export function imageryAdvice(order: ImageryOrder): ImageryAdvice {
+export function imageryAdvice(
+  order: ImageryOrder,
+  zoneId?: string,
+): ImageryAdvice {
+  const values =
+    zoneId === undefined
+      ? order.values
+      : (order.zoneValues?.[zoneId] ?? order.values);
   return {
-    nitrogenFactor:
-      Math.round((1.1 - order.values.nitrogen * 0.4) * 1000) / 1000,
-    irrigationFactor:
-      Math.round((1.2 - order.values.moisture * 0.5) * 1000) / 1000,
+    nitrogenFactor: Math.round((1.1 - values.nitrogen * 0.4) * 1000) / 1000,
+    irrigationFactor: Math.round((1.2 - values.moisture * 0.5) * 1000) / 1000,
     confidence: order.confidence,
   };
 }
@@ -285,10 +435,7 @@ export function applyImageryPrescription(
     (candidate) => candidate.id === order.fieldId,
   );
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
-  const zones =
-    field.managementZones !== undefined && field.managementZones.length > 0
-      ? field.managementZones
-      : (field.zones ?? []);
+  const zones = field.managementZones ?? [];
   if (zones.length === 0) {
     return {
       ok: false,
@@ -302,16 +449,24 @@ export function applyImageryPrescription(
     };
   }
   if (state.finance.cashCents < PRESCRIPTION_COST_CENTS) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FUNDS',
+      data: {
+        enablingTool: 'borrow_operating_line',
+        requiredCents: PRESCRIPTION_COST_CENTS,
+        cashCents: state.finance.cashCents,
+      },
+    };
   }
-  const advice = imageryAdvice(order);
   const irrigation = setVariableIrrigation(
     state,
     order.fieldId,
     zones.map((zone) => ({
       zoneId: zone.id,
-      factor: advice.irrigationFactor,
+      factor: imageryAdvice(order, zone.id).irrigationFactor,
     })),
+    { source: 'imagery', sourceRef: order.id },
   );
   if (!irrigation.ok) return { ok: false, code: irrigation.code };
   const ledger = postLedgerEntry(
@@ -349,6 +504,7 @@ export function applyImageryPrescription(
 export interface ImageryAlert {
   readonly id: string;
   readonly kind: 'event';
+  readonly fieldId: string;
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: 'order_imagery';
@@ -360,15 +516,29 @@ export interface ImageryAlert {
  *
  * An alert fires in the days *before* expiry too, so an agent can refresh the
  * reading in time; every alert names `order_imagery` as the enabling tool.
+ * Only the latest reading per field drives alerts, so re-ordering a field
+ * resolves the stale alert it raised.
  */
 export function imageryAlerts(state: FarmState): readonly ImageryAlert[] {
   const now = infoDate(state.clock.yearIndex, state.clock.day);
-  return (state.extendedSystems?.imagery?.orders ?? [])
+  const latestByField = new Map<string, ImageryOrder>();
+  for (const order of state.extendedSystems?.imagery?.orders ?? []) {
+    const existing = latestByField.get(order.fieldId);
+    if (
+      existing === undefined ||
+      order.orderedYearIndex * 365 + order.orderedDay >=
+        existing.orderedYearIndex * 365 + existing.orderedDay
+    ) {
+      latestByField.set(order.fieldId, order);
+    }
+  }
+  return [...latestByField.values()]
     .map((order) => ({ order, days: imageryDaysToExpiry(order, now) }))
-    .filter(({ days }) => days < 0 || days <= IMAGERY_EXPIRY_WARNING_DAYS)
+    .filter(({ days }) => days <= IMAGERY_EXPIRY_WARNING_DAYS)
     .map(({ order, days }) => ({
       id: `imagery:${order.id}`,
       kind: 'event' as const,
+      fieldId: order.fieldId,
       message:
         days < 0
           ? `Imagery reading for ${order.fieldId} is stale`

@@ -7,6 +7,7 @@ import {
   advancePestPressure,
   advancePestPressureAccumulator,
   createPestPressureAccumulator,
+  cropSprayWindowAlert,
   PEST_MAX_DAILY_ACCRUAL_BASIS_POINTS,
   PEST_PRESSURE_CAP_BASIS_POINTS,
   PEST_PROFILES,
@@ -21,7 +22,6 @@ import {
   pestSettledValueFactor,
   pestSettlementEconomics,
   projectResistanceTrajectory,
-  cropSprayWindowAlert,
   sclerotiniaAffectsCrop,
   sclerotiniaHostCropIds,
 } from '../../../src/farmbench/engine/pests.ts';
@@ -140,10 +140,11 @@ describe('untreated-vs-treated loss bands (M5-08)', () => {
   });
 
   test('resistance compounds under repeated same-mode use', () => {
-    // Three same-mode uses per season: season 1 adds 0.1 + 0.2, then caps at 1.
+    // Three same-mode uses per season, but the streak resets each season:
+    // season 1 adds 0.1 + 0.2, season 2 adds 0.1 + 0.2, season 3 the same.
     expect(
       projectResistanceTrajectory({ seasons: 3, sameModeUsesPerSeason: 3 }),
-    ).toEqual([0.3, 1, 1]);
+    ).toEqual([0.3, 0.6, 0.9]);
     // Clean rotation never trips the penalty.
     expect(
       projectResistanceTrajectory({ seasons: 3, sameModeUsesPerSeason: 0 }),
@@ -309,7 +310,8 @@ describe('bounded consecutive-day pest pressure', () => {
     expect(sclerotiniaAffectsCrop(undefined)).toBe(false);
   });
 
-  test('scouting pressure is a bounded recent peak', () => {    const history = [
+  test('scouting pressure is a bounded recent peak', () => {
+    const history = [
       { yearIndex: 0, day: 1, pressure: 0.9 },
       { yearIndex: 0, day: 3, pressure: 0.4 },
       { yearIndex: 0, day: 20, pressure: 0.1 },

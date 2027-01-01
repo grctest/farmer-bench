@@ -2,6 +2,8 @@
 
 Re-derived from the current tree on 2026-12-28 for `prompts/scenario-prompts/08-precision-agronomy-farmer.md`. All claims are **source-verified**; no runtime probe was authorized or executed. Prior finding IDs (F08-01, F08-02, PA-03) are retained as leads and re-confirmed.
 
+> The status column in the table below is the **pre-remediation audit snapshot** (2026-12-28). Current implementation status is in the appended [Implementation status](#implementation-status) section.
+
 | Id | Severity | Status | Summary |
 |---|---|---|---|
 | F08-01 | High | open (retained) | A 1-year strip trial cannot produce a variety decision inside the 365-day horizon |
@@ -133,3 +135,40 @@ Re-derived from the current tree on 2026-12-28 for `prompts/scenario-prompts/08-
 - No `src/`, tests, catalogs, configuration or `lat.md/` files were modified during this audit.
 - Prior report files in this directory were overwritten; `prior/` and `probes/` (if present) were not touched.
 - No runtime behaviour is claimed.
+
+---
+
+## Implementation status
+
+Re-verified and remediated on 2026-12-31 against the current tree. All 11 open findings are now implemented and verified by targeted tests; the primary regression suite is `tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` (13 pass / 0 fail). No fixed-seed dispatcher probe was executed; the report's runtime-probe caveat remains.
+
+| Id | Severity | Status | Files / symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F08-01 | High | Implemented and verified (source already satisfied, regression added) | `src/farmbench/engine/strip-trials.ts#stripTrialVarietyDecision`, `#recommendedVarietyForCrop`; `src/farmbench/tools/registry-work-order-planting.ts` (`useTrialRecommendation`) | new F08-01 test; `tests/unit/information-roi-fixes.test.ts -t "one-year strip trial"` | A single completed season whose 80% interval excludes zero publishes a low-confidence variety decision; 2–3 year trials keep the moderate/high basis. |
+| PA-03 | High | Implemented and verified | `src/farmbench/engine/variable-irrigation.ts#normalizedIrrigationEffectiveMm`, `#setVariableIrrigation` (`source`/`sourceRef`), `#settleVariableIrrigation`; `src/farmbench/engine/water-rights.ts` (`applyIrrigateCompletion`); `src/farmbench/engine/state/field-state.ts` (`variableIrrigation` provenance) | new PA-03 test (all-1.5 normalises to the metered `appliedMm`); existing `precision-p2-fixes.test.ts -t "VRI settles per zone"` | Effective depth can never exceed metered `appliedMm`; imagery-derived VRI records carry provenance (`source: 'imagery'`, `sourceRef`). |
+| PA6-01 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` (per-zone applied/planned prescription lookup, `prescriptionIds`); `src/farmbench/tools/registry/field-work.ts` (`fertilise_field` description) | new PA6-01 test: zone A 40 lb/ac yields a 40 lb/ac work order with `RX-VRA-...`; `tests/vra-schema.test.ts` passes | `fertilise_field` with `zoneId` and no explicit rate consumes that zone's applied VRA plan; whole-field orders may also use applied plans. |
+| PA6-02 | High | Implemented and verified | `src/farmbench/tools/registry/observability.ts#soilVerificationFor`, `#phAdvisoryBand`, `#organicMatterAdvisoryBand`, `#moistureAdvisoryBand`; `get_field_status` and `get_zone_detail` soil blocks | new PA6-02 test: fresh field has `soil.verified=false` and no exact analytes; completed current-year test unlocks them. Updated stale tests: `agent-readiness-v6-lime-ph-farmer.test.ts`, `observability-fidelity-contracts.test.ts` | Exact N/P/K/pH/OM/water/WFPS are withheld until a completed current-year soil test; advisory bands and sufficiency bands remain published. |
+| F08-02 | High | Implemented and verified (publish explicit settlement effect) | `src/farmbench/engine/info-sensors.ts#sensorSettlementEffect`; `src/farmbench/tools/registry/info-economy.ts` (`get_sensors`, `get_subscriptions`); `src/farmbench/tools/registry/info-value.ts` rows | new F08-02 test; `agent-readiness-v6-paid-information-portfolio-farmer.test.ts` passes | Sensors/subscriptions now publish `settlementEffect`; only soil-moisture-capable hardware (`soil_probe`, `weather_station`) names `advised_irrigation_depth` (`schedule_irrigation`), all other rows are `none`. |
+| PA6-03 | Medium | Implemented and verified | `src/farmbench/engine/imagery.ts#orderImagery` (`zoneValues`), `#imageryAdvice(order, zoneId)`, `#applyImageryPrescription` (management-zone-only guard, per-zone rates) | new PA6-03 tests: different zone moisture yields different VRI factors; a standard field with no management zones reaches `NO_MANAGEMENT_ZONES`; `tests/unit/engine/imagery.test.ts` passes | Imagery prescriptions now require `managementZones` (precision-grid soil test) even when realism `zones` exist, and write per-zone factors from per-zone readings. |
+| PA6-04 | Medium | Implemented and verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` (structured refusal data); `src/farmbench/tools/registry/wildlife.ts` (`enablingTool: 'scout_wildlife'`) | new PA6-04 test; `tests/unit/engine/wildlife.test.ts` and `biofixes-wildlife.test.ts` pass (updated exact-equality assertion) | `SCOUT_REQUIRED` and `BELOW_ECONOMIC_THRESHOLD` refusals now name `scout_wildlife` and carry observed pressure/threshold when applicable. |
+| PA6-05 | Medium | Implemented and verified (source already satisfied; regression added) | `src/farmbench/engine/beneficials.ts#releaseBeneficials`, `#consumeBeneficialLot` | new PA6-05 regression test; `tests/unit/v6-beneficial-insects.test.ts` BI-01 tests | A consumed lot's book value is credited against the per-acre fee, so total cash + inventory charge is exactly once. |
+| PA6-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-value.ts#infoValueToolEntries` (per-row `valuation`, `valuationBasis`, pricing rows) | new PA6-06 test: installed soil probe returns numeric `expectedBenefitCents`/`payback` with explicit basis; unsubscribed pricing rows return null | `get_value_of_information` now performs published-cost/fidelity-band arithmetic; items without a published settlement band return explicit nulls. |
+| PA6-07 | Low | Implemented and verified | `src/farmbench/engine/info-sensors.ts#sensorResidualCents` (sensorId lookup, `market_terminal`, kind fallback); `src/farmbench/engine/scoring.ts#sensorCapitalCents` (sensorId + purchase-cost cap) | new PA6-07 test: `market_terminal` = 12,000¢; `yield_monitor` = 42,000¢; `rain_gauge` = 18,000¢ | Legacy sensor records now carry non-zero market-terminal residual and use the matched catalog device cost when known. |
+| PA6-08 | Low | Implemented and verified | `src/farmbench/engine/soil-test.ts#publishPendingSoilTestZones`, `SoilTestRecord` pending fields; `src/farmbench/tools/registry/field-work.ts` `soil_test` handler; `src/farmbench/tools/registry/field-work.ts` work-order descriptions | new PA6-08 tests; updated `tests/unit/runner/precision-standard-zones.test.ts` to the pending-then-published contract | Pending precision-grid zones/prescriptions live on the soil-test record and publish on the Night path once `soilTestResultAvailable`; work-order descriptions match auto-bind/QUEUED behaviour. |
+
+### Verification commands and results
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` — 13 pass / 0 fail.
+- `timeout 180 bun test tests/unit/engine/imagery.test.ts tests/unit/biofixes-wildlife.test.ts` — 26 pass / 0 fail.
+- `timeout 180 bun test tests/unit/information-roi-fixes.test.ts` — 8 pass / 0 fail.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts` — 12 pass / 0 fail.
+- `timeout 180 bun test tests/vra-schema.test.ts` — 9 pass / 0 fail.
+- `timeout 180 bun test tests/unit/tools/enh-info-value.test.ts` — 3 pass / 0 fail.
+- `timeout 180 bun test tests/unit/engine/wildlife.test.ts` — 18 pass / 0 fail.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts -t "get_field_status does not round"` — 1 pass / 0 fail.
+- `timeout 180 bun test tests/unit/runner/observability-fidelity-contracts.test.ts -t "noisy read tools agree"` — 1 pass / 0 fail.
+- `timeout 180 bun test tests/unit/runner/precision-standard-zones.test.ts -t "precision soil test zones"` — 1 pass / 0 fail (the other case in that file hits a pre-existing `INVARIANT_VIOLATION` in synthetic zone-stand state).
+- `timeout 180 bun test tests/unit/runner/agent-i-observability.test.ts` — 6 pass / 0 fail.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` — 10 pass / 0 fail.
+- `timeout 180 bunx biome check <all touched source/test files>` — 0 errors, 26 pre-existing warnings.
+- `timeout 180 bunx lat check` — 286 pre-existing structural errors; none introduced by the `lat.md/crops.md` verification-gate sentence.

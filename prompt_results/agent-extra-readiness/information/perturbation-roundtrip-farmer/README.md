@@ -6,7 +6,37 @@ narrow: under renamed-tool/label perturbation, translated calls should mutate th
 same canonical state, with observable and correct settlement and independent
 verification.
 
-## Verdict
+## Current verdict (after implementation pass)
+
+**PASS on the canonical round trip, prompt-name coherence, translation
+evidence, production parity verification, deterministic CLI reachability and
+strictness. All originally flagged findings (H1, H2, H3, M1, L1, L2) are
+implemented and verified; the year-scale (`365`-day) comparison remains
+environment-limited, not a code defect.**
+
+- H1 is implemented: `memoizeVerifiers` no longer drops arguments, production
+  supplies `verifyProfileParity` from independently recomputed persisted
+  snapshots, and the publish gate fills `disclosure.profile` from those hashes
+  (`tests/unit/validity/profile-parity-verifier.test.ts`, probe 4 re-run).
+- H2 is implemented: `run --driver scripted_provider --seed 1 --perturbation
+  baseline|renamed` runs the deterministic provider-day round trip; the two
+  profiles produce the same canonical state and read hashes with 5 recorded
+  alias translations under `renamed`; `noop_loop` now rejects non-baseline
+  perturbation instead of recording provenance only.
+- H3 is implemented: the prompt exposes aliases in the available-tools list
+  (with an intact `(+N more in native schemas)` marker), core signatures,
+  template lines and prompt-side alert `enablingTool` values; no canonical
+  registry tool name leaks under `renamed`.
+- M1 is implemented: successful provider transcript entries retain
+  `toolCallTranslations`.
+- L1/L2 are implemented: un-suffixed canonical names are rejected under
+  `renamed`, and the `units` profile converts declared acre-named fields from
+  hectares back to canonical acres.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md) for exact files, commands and evidence.
+
+## Original audit verdict (superseded by the implementation pass)
 
 **Qualified pass on the core round trip; FAIL on evidence wiring, prompt-name
 coherence, and production parity verification.**

@@ -4,6 +4,10 @@ Audit of `prompts/testing_prompts/46-truncated-observation-farmer.md` against th
 
 ## Verdict
 
+**Post-implementation verdict: Ready — all six findings enforced and verified (2026-12-31).** See the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md) and the re-run evidence in [verification.md](verification.md).
+
+### Pre-fix audit verdict (preserved)
+
 **Partial — not ready.** Severity ranking and the 12,000-character budget work, and standard enabling tools survive the 200-name slice. Three gaps break the promised containment under a noisy farm:
 
 - The prompt-side 25-notice cap slices by lexicographic notice id (`slice(-25)`), not severity. A high-severity `MACHINE_BREAKDOWN` notice inserted early is dropped in favour of low-severity `FUEL_RESERVE_LOW` notices; `NoticeObservation` carries no severity field at all.

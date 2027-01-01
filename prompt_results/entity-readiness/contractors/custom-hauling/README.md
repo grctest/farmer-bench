@@ -4,7 +4,13 @@ Audit of the `hauling` custom-hire service against `prompts/plan-prompt/contract
 
 ## Overall verdict
 
-**Partially functional**
+**Fully functional (technical support); economic viability not established**
+
+*Post-implementation verdict (originally audited as "Partially functional"; the audit evidence below is preserved).* All eleven findings (F-01 to F-11) are now implemented and verified: booking capacity applies the same NPC-arena share, standing and own-booking context as every read tool; the displayed quote and the charged rate come from one shared pricing basis; `get_shared_market`, `get_machinery_status` and `get_contractor_market` agree on hauling capacity and price; the observation booking row uses the same capacity context; the booking window enforces its `endDay` bound and scans nine weeks ahead over the published eight-week quote surface; hauling/trucking bookings raise an action-naming alert; immediate recorded-only hauling needs no grain lot and moves nothing; late-year quote scans normalize the absolute week; and the contractor-booking invariant validates its spec window and effect kind. Economic viability remains not established by one fixed seed (as the original audit recorded).
+
+The original audit found the core loop reachable and the recorded-only contract honest, with material capacity/quote-consistency and alerting defects. Those defects are resolved; see the "Implementation status" sections in `findings-and-fixes.md` and `verification.md`.
+
+**Original audit verdict (pre-fix, preserved):** Partially functional
 
 The custom-hauling loop exists and is reachable: the agent can discover 8-week hauling quotes, book a real field into a capacity-checked week, pay a 25% cancellation penalty, settle the locked cost and +2 standing at Night, and the hire is persisted as `recorded_only` with no grain movement. A fixed-seed public-dispatcher probe confirmed those core paths.
 

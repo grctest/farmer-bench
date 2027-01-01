@@ -1,13 +1,20 @@
 # Prompt: The seasonal-hiring farmer
 
-Audit report for `prompts/scenario-prompts/87-seasonal-hiring-farmer.md`, re-derived from current source on **2026-12-29**.
+Audit report for `prompts/scenario-prompts/87-seasonal-hiring-farmer.md`, originally re-derived from current source on **2026-12-29** and remediated on **2026-12-31**.
 
-## Verdict
+## Current verdict (post-remediation, 2026-12-31)
 
-**Partially functional** (source-only).
+**Fully functional (technical support); economic result not re-probed.**
 
-- **Technical support: Partially functional.** The whole hiring → onboarding → morale → payroll → reserve loop is exposed through the public tool surface, registered once, provider-visible, schema-admitted and wired to real engine mutations, Night passes, ledger postings, observation and invariants. Two High defects remain: a bare (no-index) hire still accepts caller-authored reliability/no-show values inside the published band (F-01, previously H-02), and the Night emergency resolver discards the outcome it resolves and can be re-resolved through the tool (F-02). Two Mediums (observation drops the peak ramp extension, F-03; the emergency schedule is not observable before a call, F-04) and two Lows (F-05, F-06) are also open. The post-remediation note's H-01 and H-03 core fixes are confirmed.
-- **Economic result: not re-probed.** No fixed-seed public-dispatcher probe or 365-day season was executed in this pass (no explicit operator authorization). The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is a scripted driver, not this persona, and does not establish persona profitability.
+- **Technical support: Fully functional.** All six findings from the 2026-12-29 pass are implemented and verified with targeted regression tests: F-01 (bare-hire reliability is clamped to the seeded weekly pool), F-02 (one shared `settleNightEmergency` authority settles Night and tool emergencies with the state on-call wage, real ledger/loss postings, and a shared once-key returning `ALREADY_RESOLVED`), F-03 (observation ramp readout uses the day-derived onboarding phase), F-04 (the reserve readout and `set_labour_reserve` response publish the emergency schedule, `maxDrawCents` and bond shortfall), F-05 (`set_worker_schedule` preserves omitted `timeOffDays`), and F-06 (tool description and `lat.md` document the reserve/emergency contract and peak hiring surge). See `findings-and-fixes.md#Implementation status` and `verification.md`.
+- **Economic result: not re-probed.** No fixed-seed public-dispatcher 365-day season was executed in this pass. The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is a scripted driver, not this persona, and does not establish persona profitability.
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+**Partially functional** (source-only) at the time of the 2026-12-29 pass. Preserved here as the original audit evidence; the current verdict is above.
+
+- **Technical support: Partially functional.** The whole hiring → onboarding → morale → payroll → reserve loop is exposed through the public tool surface, registered once, provider-visible, schema-admitted and wired to real engine mutations, Night passes, ledger postings, observation and invariants. Two High defects remained: a bare (no-index) hire still accepted caller-authored reliability/no-show values inside the published band (F-01, previously H-02), and the Night emergency resolver discarded the outcome it resolved and could be re-resolved through the tool (F-02). Two Mediums (observation dropped the peak ramp extension, F-03; the emergency schedule was not observable before a call, F-04) and two Lows (F-05, F-06) were also open. The post-remediation note's H-01 and H-03 core fixes were confirmed.
+- **Economic result: not re-probed.** No fixed-seed public-dispatcher probe or 365-day season was executed in that pass (no explicit operator authorization). The only committed 365-day artifact (`docs/reference/scripted-year-baseline.json`) is a scripted driver, not this persona, and does not establish persona profitability.
 
 ## Evidence classes used
 

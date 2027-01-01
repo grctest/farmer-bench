@@ -1,28 +1,50 @@
 [
   {
     "name": "verify_field",
-    "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.",
+    "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Grades the work's own machine and operator at VERIFY_MIN_CONDITION 50 and DIG_MIN_SKILL 0.5; bin_probe reads persisted grain moisture against BIN_PROBE_MOISTURE_LIMIT_PCT 15. Findings carry priced downstream effects: stand_count reseeds, spray_card drift records, feed_audit 1,500c ration corrections, bin_probe 5% spoilage response, calibration_check 5,000c recalibration, and missing-record re-filing costs. dig_check, coverage_check and loss_check findings record a notice and rework hours. Standalone feed_audit and calibration_check need no prior order (calibration_check names a machineId). Caller moisture and ration counts are ignored; readings are state-derived.",
     "domain": "scheduler",
     "action": "verify",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "verify_fieldInput",
-      "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.",
+      "description": "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Grades the work's own machine and operator at VERIFY_MIN_CONDITION 50 and DIG_MIN_SKILL 0.5; bin_probe reads persisted grain moisture against BIN_PROBE_MOISTURE_LIMIT_PCT 15. Findings carry priced downstream effects: stand_count reseeds, spray_card drift records, feed_audit 1,500c ration corrections, bin_probe 5% spoilage response, calibration_check 5,000c recalibration, and missing-record re-filing costs. dig_check, coverage_check and loss_check findings record a notice and rework hours. Standalone feed_audit and calibration_check need no prior order (calibration_check names a machineId). Caller moisture and ration counts are ignored; readings are state-derived.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
         },
         "work_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "orderId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "checkKind": {
+          "type": "string",
+          "enum": [
+            "dig_check",
+            "coverage_check",
+            "loss_check",
+            "stand_count",
+            "spray_card",
+            "feed_audit",
+            "bin_probe",
+            "calibration_check"
+          ],
+          "maxLength": 65536
         },
         "check_kind": {
           "type": "string",
@@ -35,7 +57,8 @@
             "feed_audit",
             "bin_probe",
             "calibration_check"
-          ]
+          ],
+          "maxLength": 65536
         },
         "check": {
           "type": "string",
@@ -48,31 +71,290 @@
             "feed_audit",
             "bin_probe",
             "calibration_check"
-          ]
+          ],
+          "maxLength": 65536
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "operator": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "instructionText": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "verify_fieldOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
           "type": "string"
         },
-        "ration_components_fed": {
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_work_order_resume",
+    "description": "Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.",
+    "domain": "scheduler",
+    "action": "get_resume",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_work_order_resumeInput",
+      "description": "Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
           "type": "number"
         },
-        "ration_components_expected": {
+        "depth_mm": {
           "type": "number"
         },
-        "grain_moisture_pct": {
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "expired": {
+          "type": "boolean",
+          "readOnly": true
+        },
+        "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mm": {
+          "type": "number"
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pausedKind": {
+          "type": "string",
+          "enum": [
+            "weather",
+            "operator"
+          ],
+          "description": "Legacy pause kind; accepted with windowOpen when no order id is supplied.",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "windowOpen": {
+          "type": "boolean"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_work_order_resumeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "set_resume_conditions",
+    "description": "Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max, lightning_clear) to a paused work order, or action:clear to remove them.",
+    "domain": "scheduler",
+    "action": "set_resume_conditions",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "set_resume_conditionsInput",
+      "description": "Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max, lightning_clear) to a paused work order, or action:clear to remove them.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "clear"
+          ],
+          "description": "Pass clear to remove any attached resume gates.",
+          "maxLength": 65536
+        },
+        "conditions": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "min_soil_temp": {
+              "type": "number",
+              "minimum": -50,
+              "maximum": 50,
+              "description": "Hold until the observed soil temperature (C) reaches this floor."
+            },
+            "max_soil_moisture": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1000,
+              "description": "Hold while observed soil moisture (mm) exceeds this ceiling."
+            },
+            "wind_below": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Hold while observed wind (m/s) is at or above this."
+            },
+            "no_rain_next_ticks": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 365,
+              "description": "Hold while the next-7-day rain accumulation exceeds this."
+            },
+            "smoke_index_max": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Hold while the observed smoke index exceeds this."
+            },
+            "lightning_clear": {
+              "type": "boolean",
+              "description": "When true, hold while a lightning window is open."
+            }
+          }
         },
         "dry_run": {
           "type": "boolean",
@@ -127,276 +409,6 @@
       ]
     },
     "outputSchema": {
-      "title": "verify_fieldOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_work_order_resume",
-    "description": "Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.",
-    "domain": "scheduler",
-    "action": "get_resume",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_work_order_resumeInput",
-      "description": "Return whether a paused work order can resume. Pass workOrderId to evaluate the order against real state; legacy pausedKind/windowOpen input stays supported.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "depth_mm": {
-          "type": "number"
-        },
-        "expired": {
-          "not": {
-            "type": "null"
-          },
-          "readOnly": true
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "inputProductId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mm": {
-          "type": "number"
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "weight_kg": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_work_order_resumeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_resume_conditions",
-    "description": "Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks) to a paused work order, or action:clear to remove them.",
-    "domain": "scheduler",
-    "action": "set_resume_conditions",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_resume_conditionsInput",
-      "description": "Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks) to a paused work order, or action:clear to remove them.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "baseTempC": {
-          "type": "number"
-        },
-        "brooder_temp_c": {
-          "type": "number"
-        },
-        "clear_deficiencies": {
-          "type": "boolean"
-        },
-        "conditions": {
-          "type": "object",
-          "properties": {
-            "min_soil_temp": {
-              "type": "number"
-            },
-            "max_soil_moisture": {
-              "type": "number"
-            },
-            "wind_below": {
-              "type": "number"
-            },
-            "no_rain_next_ticks": {
-              "type": "number"
-            },
-            "minSoilTemp": {
-              "type": "number"
-            },
-            "maxSoilMoisture": {
-              "type": "number"
-            },
-            "windBelow": {
-              "type": "number"
-            },
-            "noRainNextTicks": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "dryingTempC": {
-          "type": "number"
-        },
-        "forecastMaxTempCAtFlowering": {
-          "type": "number"
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "maturityMoisturePct": {
-          "type": "number"
-        },
-        "maxRatio": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "max_pairs": {
-          "type": "number"
-        },
-        "moisturePct": {
-          "type": "number"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "soilNSupplyLbAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilTempC": {
-          "type": "number"
-        },
-        "tMaxC": {
-          "type": "number"
-        },
-        "tMinC": {
-          "type": "number"
-        },
-        "tankTempC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "tempC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "transportCondition": {
-          "type": "string"
-        },
-        "upperTempC": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windDirectionDeg": {
-          "type": "number"
-        },
-        "windMps": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windMs": {
-          "type": "number"
-        },
-        "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
       "title": "set_resume_conditionsOutput",
       "type": "object",
       "properties": {
@@ -434,25 +446,35 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operatorSkill": {
           "type": "number"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -497,11 +519,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -509,26 +543,48 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "standPlanId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",

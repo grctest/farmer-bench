@@ -40,3 +40,7 @@ Daily temperature and humidity drive `heatIntakeFactor`; a hot humid spell with 
 ## Required verification
 
 A fixed-seed probe with a forecast ≥32 °C should show (a) an unshorn sheep herd's intake multiplier < 1, (b) a shorn herd's multiplier closer to 1, and (c) after the SH-03 fix, a sheep heat-window alert naming `shear_wool`.
+
+## Post-remediation status (2026-12-30)
+
+SH-03 is implemented and verified in `tests/unit/entity-readiness/animals-sheep.test.ts`. `domainObservationAlerts`/`environmentalReadinessAlerts` now emit a sheep `herd:heat_window:<herdId>:<day>` alert at the tick's 28 °C intake onset; the unshorn branch names `shear_wool` in both message and `enablingTool`, and the shorn branch names `manage_livestock action:shelter`. Verdict for this stage: **Fully functional (technical support)**.

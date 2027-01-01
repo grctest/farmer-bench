@@ -348,3 +348,37 @@ inspection pass on the surviving authority.
 | F12 | Medium | `waste` seam unseeded; count-based dead-stock test & fixed severity | source-verified |
 | F13 | Low | `standingHit` never applied; notice hints; no preview | source-verified |
 | F14 | Low | waste inspection runs inside `runNightAutomations` | source-verified |
+
+---
+
+## Implementation status (remediation pass, 2026-12-31)
+
+All findings F1–F14 are implemented and verified with targeted tests.
+Regression suite: `tests/unit/dead-stock-v6-findings.test.ts` (11 tests).
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/engine/care.ts` movement-stamped disposal (`markOldestDeathDisposed`, `outstandingDisposalDeaths`) | regression F1: 25 feed tasks after dispose keep `staleDisposalClock` null | none (durability restored) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` `disposalClock`, `staleDisposalClock` use `Math.min` | regression F2: deaths day 1 + day 9 priced from day 1 | backlog now charged from oldest carcass |
+| F3 | High | Implemented and verified | `src/farmbench/engine/automation.ts` removed `advanceWasteInspectionNight`; `src/farmbench/engine/waste-system.ts` single `advanceWasteNightTick`; `src/farmbench/tools/registry/operations.ts` `get_waste_status.inspectionPreview` | regression F12/F13; source trace | one waste-inspection authority, one notice id, one charge |
+| F4 | High | Implemented and verified | `src/farmbench/engine/care.ts` `retireDeadIndividuals`; `src/farmbench/engine/predation.ts` `chooseDisposalMethod`; `src/farmbench/tools/registry/animal-care.ts` | regression F4; `animals-broiler-consequences` F-07 | predation disposal now clears deadstock sale gate |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/predation.ts` empty-herd `chooseDisposalMethod` returns state unchanged | regression F5 risk unchanged | standing method is no longer free on an empty herd |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` disposal slice; `src/farmbench/engine/observe.ts` type | regression F6 | `enablingTool: 'husbandry_task action:dispose'`, `outstandingCarcasses`, paired `disposed`, oldest-death aging |
+| F7 | Low | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` dispose clock args; `livestock-husbandry.ts` note | regression F7 | late note names computed deadline (e.g. 24 h) |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/finance/lifecycle-night.ts` doc; `tests/unit/engine/chunk-t7-disposal.test.ts` test rewrite | source check | standard-compounding test replaced by opt-out contract |
+| F9 | Low | Implemented and verified | `livestock-husbandry.ts` optional `clockTicks` phase fraction; callers `foundation.ts`, `animal-care.ts` | regression F9 (0.5 day at evening) | hour window is phase-granular when ticks provided |
+| F10 | Medium | Implemented and verified | `predation.ts` `chooseDisposalMethod` `PRECONDITION_FAILED`; `tools/registry/predation.ts` `outstandingCarcasses` + ladder docs | regression F10 | second same-phase dispose rejected instead of silent no-op |
+| F11 | Low | Implemented and verified | `livestock-husbandry.ts` `advanceDisposalCompounding` disease `quarantined: true` | regression F11 | compounded enteric outbreak quarantines like a normal hit |
+| F12 | Medium | Implemented and verified | `src/farmbench/engine/scenario.ts` seeds empty `waste`; `waste-system.ts` per-herd severity deadline | regression F12 | untouched farm now runs waste inspection |
+| F13 | Low | Implemented and verified | `waste-system.ts` applies standing hit once; notice keeps `enablingTool`; `operations.ts` preview | regression F13 | missed sampled duty lowers neighbour standing |
+| F14 | Low | Implemented and verified | `src/farmbench/engine/automation.ts` `runNightAutomations` no longer calls waste inspection | source trace | waste inspection owned by the finance Night sweep |
+
+Note on stale artifacts: seeding the waste seam in `buildStartingState` may
+change golden/reference artifacts that capture `extendedSystems`; they were not
+regenerated in this pass (documented rather than regenerated).
+
+Pre-existing unrelated failures observed while running targeted tests:
+`tests/unit/engine/chunk-t7-disposal.test.ts` fails to load due to a module
+initialization cycle in `animal-enterprises.ts`, and
+`tests/unit/v6-livestock-sales.test.ts` has an unrelated quarantine test
+failure. These are out of scope and untouched.

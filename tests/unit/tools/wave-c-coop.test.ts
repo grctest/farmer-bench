@@ -205,6 +205,18 @@ describe('Wave C: co-op capital calls and failures reach the Night path', () => 
     expect(equityBefore).toBeGreaterThan(0);
     const cashBefore = ledgerCash(session.run.state);
 
+    // The annual issuer only opens from the published issue day (day 30).
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          ...session.run.state.clock,
+          day: 30,
+          ticks: session.run.state.clock.yearIndex * 1460 + 29 * 4,
+        },
+      },
+    };
     const scheduled = await invokeTool(session, 'schedule_coop_capital_call', {
       callPct: 0.1,
     });
@@ -236,6 +248,7 @@ describe('Wave C: co-op capital calls and failures reach the Night path', () => 
       day: callDueDay,
       yearIndex: callDueYearIndex,
       phase: 'night' as const,
+      ticks: callDueYearIndex * 1460 + (callDueDay - 1) * 4 + 3,
     };
     const afterCall = settleDueCoopCapitalCalls(session.run.state, nightClock);
     expect(afterCall.extendedSystems?.coop?.capitalCallCents).toBe(callCents);

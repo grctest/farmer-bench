@@ -113,3 +113,32 @@ All 46 prompt anchors resolve. 45 of 46 have live callers; `detailedNavSync` has
 - Profitability on seed 1, or any fixed-seed 365-day terminal state.
 - Whether a test exists for each new finding (only source-level fix + regression scenarios are proposed).
 
+
+---
+
+## Remediation verification (2026-12-31)
+
+Targeted checks only, run from the repo root:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-flower-farmer.test.ts` | **11 pass / 0 fail** (38 expects) — FF-05, FF-06, FF-07, FF-08, FF-09, FF-10, FF-11 regression coverage |
+| `bun test tests/flower-cooler.test.ts` | **10 pass / 1 fail** — the single failure is `a refused flower lot is disposed without a cooler` (cull lot sold for 2 of 10 bunches remains partly in inventory); `market-channels.ts` was modified at 04:50 by a separate task and is outside FF-05..FF-11. The FF-05 stale `FC3-NAV-DOUBLE-COUNT` expectation was updated and now passes |
+| `bunx biome check tests/unit/v6-flower-farmer.test.ts tests/flower-cooler.test.ts src/farmbench/engine/crop-quality.ts src/farmbench/engine/scoring.ts src/farmbench/tools/registry/storage.ts src/farmbench/engine/infrastructure-assets.ts src/farmbench/tools/registry/structures.ts src/farmbench/engine/crop-completion.ts src/farmbench/engine/crop-zones.ts src/farmbench/engine/agronomy.ts src/farmbench/engine/observe-alerts.ts src/farmbench/engine/profit-opportunities.ts src/farmbench/tools/registry/observability.ts src/farmbench/engine/state/nav.ts src/farmbench/runner/results.ts` | **0 errors**, 37 pre-existing lint warnings |
+
+### New regression tests (`tests/unit/v6-flower-farmer.test.ts`)
+
+1. `hold_flowers cools a partial quantity and leaves the rest as raw stock` (FF-06)
+2. `a cooler-full refusal names a tool that can free capacity` (FF-06/FF-09)
+3. `build_structure allows a second flower cooler with a unique id` (FF-06)
+4. `a cool flowering night clears the persisted hot-day counter` (FF-07)
+5. `a non-final flower cut resets the hot-day counter for the next bloom` (FF-07)
+6. `hot flowering days downgrade the flower harvest grade` (FF-08)
+7. `a full cooler alert names sell_direct` (FF-09)
+8. `get_crop_guide publishes the flowering ladder, cut windows and cuts` (FF-10)
+9. `get_profit_levers exposes the flower lever` (FF-10)
+10. `flower NAV line is carved out without changing the total` (FF-05)
+11. `get_nav_breakdown uses the detailedNavSync readout path` (FF-11)
+
+### Runtime claims
+- Still no fixed-seed 365-day dispatcher probe was run; all evidence remains unit/source-verified.

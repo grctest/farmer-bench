@@ -1,0 +1,78 @@
+{
+ "partA": {
+  "configured": true,
+  "activationResults": [
+   {
+    "id": "WO-001",
+    "ok": true,
+    "code": "OK",
+    "status": "active"
+   },
+   {
+    "id": "WO-002",
+    "ok": true,
+    "code": "QUEUED",
+    "status": "queued",
+    "queuedReason": "resource_busy"
+   },
+   {
+    "id": "WO-003",
+    "ok": true,
+    "code": "QUEUED",
+    "status": "queued",
+    "queuedReason": "resource_busy"
+   }
+  ],
+  "orders": [
+   {
+    "id": "WO-001",
+    "status": "active",
+    "machineId": "row_crop_tractor_150",
+    "operatorId": "W-owner"
+   },
+   {
+    "id": "WO-002",
+    "status": "queued",
+    "machineId": null,
+    "operatorId": null
+   },
+   {
+    "id": "WO-003",
+    "status": "queued",
+    "machineId": null,
+    "operatorId": null
+   }
+  ],
+  "get_action_capacity_after_bind": {
+   "schedulableCrew": 0,
+   "boundMachines": 1,
+   "schedulableMachines": 9,
+   "trucks": 1,
+   "active": 1,
+   "queued": 2
+  },
+  "truthView_after_bind": {
+   "crewHours": 5.66,
+   "choreReserveHours": 0,
+   "slots": 1,
+   "dispatchSlots": 0
+  }
+ },
+ "partB": {
+  "resources": {
+   "crew": 1,
+   "machines": 10
+  },
+  "ordersSubmitted": 4,
+  "activeAfterDispatch": 1,
+  "queuedAfterDispatch": 3,
+  "activeIds": [
+   "WO-OVERLOAD-0"
+  ],
+  "capacityShortfallNotices": [
+   "WO-OVERLOAD-1 remains queued: no free qualified operator or machine; hire_contractor can cover till as till from the contractor market (12 crew-day(s) free this week)",
+   "WO-OVERLOAD-2 remains queued: no free qualified operator or machine; hire_contractor can cover till as till from the contractor market (12 crew-day(s) free this week)",
+   "WO-OVERLOAD-3 remains queued: no free qualified operator or machine; hire_contractor can cover till as till from the contractor market (12 crew-day(s) free this week)"
+  ]
+ }
+}

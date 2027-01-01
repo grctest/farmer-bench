@@ -1,0 +1,46 @@
+{
+  "replicates": {
+    "baseSeeds": [
+      "1",
+      "1",
+      "1",
+      "1",
+      "1"
+    ],
+    "effectiveSeeds": [
+      "1",
+      "1:replicate:2",
+      "1:replicate:3",
+      "1:replicate:4",
+      "1:replicate:5"
+    ],
+    "runNumbers": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "publicationError": null,
+    "runCount": 5,
+    "rankedSampleCount": 5,
+    "smallSample": false,
+    "v10ManifestCount": 5
+  },
+  "replacementCollapse": {
+    "publicationError": "Cannot publish a leaderboard with fewer than 5 ranked attempts per model",
+    "rankedSampleCount": 4,
+    "v10ManifestCount": 4
+  },
+  "v10FromManifest": {
+    "id": "V10",
+    "name": "Ranked sample sufficiency",
+    "pass": false,
+    "evidence": "rankedAttempts=4; minimum=5; smallRankedSample=true; recomputed=match"
+  },
+  "observationRankability": {
+    "outcome": "completed",
+    "rankable": true,
+    "minRankedAttempts": 5
+  }
+}

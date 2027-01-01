@@ -171,7 +171,7 @@ describe('RSC-02 catalog-derived build economics', () => {
       capacityUnit: 'cwt',
       costCents: 0,
     });
-    expect(result.code).toBe('NO_OPERATOR');
+    expect(result.code).toBe('OWNER_HOURS_EXCEEDED');
     expect(result.state).toBe(exhausted);
   });
 });

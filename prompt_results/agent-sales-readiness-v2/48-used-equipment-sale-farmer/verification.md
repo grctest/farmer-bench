@@ -49,3 +49,23 @@ Re-verified 2026-12-29 against the current `src/`, `lat.md/` tree with fixed-see
 - No full 365-day tick loop was run (run note caps probes at a small number of
   ticks; capped at 24 ticks). Recorded as `gap` in stage 8.
 
+
+## Re-verification after fixes (2026-12-31)
+
+Commands run against the fixed tree (targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/p0-machinery-integrity.test.ts` | 8 pass / 0 fail (was 6 pass / 2 fail) |
+| `bun test tests/unit/runner/tool-dispatcher-continued.test.ts -t "prices machine purchases and sales"` | 1 pass (fixture operator fixed to `W-owner`; forged price args rejected) |
+| `bun test tests/unit/engine/used-equipment-sale-v2.test.ts` | 3 pass / 0 fail (new regression tests: cross-asset book basis, undelivered/in-repair gates, pre-sale projection) |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts` | 16 pass / 2 fail (two pre-existing failures in grain-lot and parked-order slices, unrelated to machinery sale) |
+| `bun test tests/unit/engine/enh-repair-quote-authority.test.ts` | 4 pass / 1 fail (pre-existing auction authority-ceiling expectation mismatch, unrelated to this report's edits) |
+| `bun prompt_results/agent-sales-readiness-v2/48-used-equipment-sale-farmer/probes/probe-sell-machine.seed1.ts` | Probes now show: forged `priceCents` rejected by validation; opening sale `planter_8row` books 1,538,462 (loss 825,962); `bookValueAtNegativeEquipmentLedger` returns 900,000 (no poisoning); undelivered subsoiler returns `MACHINE_NOT_DELIVERED` |
+| scoped `tsc --noEmit` over touched files (temporary tsconfig, removed after) | exit 0 |
+| `bunx biome check <touched files>` | no errors in our edits (remaining fixable import-order warning in observe-views.ts pre-existed) |
+
+Note on caller price handling: the audit probe originally observed `OK` with
+`ignoredArgs: ["priceCents"]`; the current schema closes that key, so a forged
+price now returns `VALIDATION_ERROR` before the handler. Caller prices are still
+rejected and the engine quote remains authoritative.

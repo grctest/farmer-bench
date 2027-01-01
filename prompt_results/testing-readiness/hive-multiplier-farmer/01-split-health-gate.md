@@ -63,3 +63,10 @@ day 120, and set the colony `population = 20,000`, `syrupReserveKg = 10`.
 
 Gate is authoritative and state-derived; an unhealthy or withdrawn source
 cannot be split and no new colony id is minted. Expected refusal observed.
+## Implementation note (2026-12-31)
+
+The unreachable withdrawal half of the `LABEL_VIOLATION` guard in
+`manageBeesSplit` was removed: the branch now only covers `miteTreatment` and
+returns reason `cannot split a colony during mite treatment`. Withdrawal
+continues to be refused by `splitGate` as `SPLIT_NOT_READY`. Verified by
+`HB-14` in `tests/unit/entity-readiness/animals-honey-bees.test.ts`.

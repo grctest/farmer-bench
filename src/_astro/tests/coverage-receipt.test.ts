@@ -74,11 +74,9 @@ describe('coverage receipt', () => {
     const html = renderToStaticMarkup(
       createElement(CoverageReceipt, {
         context: {
-          workOrders: [
-            order({ coverageRuns: 40, coverageInvariants: 'pass' }),
-          ],
+          workOrders: [order({ coverageRuns: 40, coverageInvariants: 'pass' })],
           spatial: {
-            coverageCaps: { runCap: 512, cellCap: 100_000, maxCols: 316 },
+            coverageCaps: { runCap: 512, cellCap: 100_000 },
             fields: [],
           },
           notices: [
@@ -154,13 +152,13 @@ describe('coverage receipt', () => {
     expect(html).toContain('40% worked · exact');
   });
 
-  test('a cell-cap note renders a bordered unavailable placeholder', () => {
+  test('a cell-cap note renders a bordered degraded placeholder', () => {
     const html = renderToStaticMarkup(
       createElement(CoverageReceipt, {
         context: context([
           order({
             coverageNote: {
-              mapState: 'unavailable',
+              mapState: 'simplified',
               reason: 'cell-cap',
               capValue: 100_000,
             },
@@ -169,7 +167,7 @@ describe('coverage receipt', () => {
       }),
     );
     expect(html).toContain('cell cap · 100,000 cells');
-    expect(html).toContain('Map unavailable - over 100,000 cells');
+    expect(html).toContain('Map simplified - over 100,000 cells');
     expect(html).toContain('The detailed map can');
     expect(html).toContain('border-dashed');
     expect(html).toContain('40% worked · exact');

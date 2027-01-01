@@ -233,3 +233,46 @@ See F26-26; the same fix covers F26-04.
 - **F26-01 (High, "customJobFieldEffect replaces ordered operation with till") — FIXED.** `customJobFieldEffect` now derives `effectData = { kind: 'harvest_crop', cropId }` when `service === 'combine_harvest'` and only falls back to `applyFieldOperationCompletion` for `service === 'till'` (`custom-job-market.ts:263-319`). Remaining caveat: zone-only stands now hit F26-14.
 - **F26-02 (Low, "no hand-written schema or fallback entry") — RESOLVED/STALE.** Generated fallbacks exist for both tools and `accept_custom_job` has `schemaWithExtraArgs`; only cosmetic `quote_custom_job` schema drift remains (see Low).
 
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-31. Every finding below ended at a root-cause fix in the engine/handler/schema/wiring, with targeted unit regressions and a fixed-seed 365-day driver probe. No finding is left partial.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F26-18 | Critical | Implemented and verified | `src/farmbench/engine/ancillary-income.ts` (`OFF_FARM_WAGE_CENTS_PER_HOUR`, `OFF_FARM_MAX_HOURS_PER_CALL`); `src/farmbench/tools/registry/finance.ts` (`record_ancillary_income`) | `tests/unit/engine/custom-hire-operator-tools.test.ts` — wage authority + per-call ceiling; `p1-ancillary-income.test.ts` |
+| F26-13 | Critical | Implemented and verified | `src/farmbench/engine/custom-job-market.ts` (`NeighbourWorkSite`, `neighbourWorkSite`, `customJobFieldEffect`, `publishedCustomJobOffers`); `src/farmbench/engine/state/invariants.ts` (siteId accepted as work-order field) | `tests/unit/engine/custom-job-market-delivery.test.ts` — operator fields/inventory untouched, neighbour site order |
+| F26-06 | High | Implemented and verified | `src/farmbench/engine/custom-job-market.ts` (`selectOwnCustomJobMachine`, `CUSTOM_JOB_MACHINE_CAPABILITY`, `CUSTOM_JOB_MACHINE_HOURS_PER_UNIT`, own-machine fuel/wear ledger leg); `tools/registry/market-channels.ts` passes catalog equipment | custom-job-market-delivery — `basis: own_machine`, `machineId`, engine hours advanced |
+| F26-09 | High | Implemented and verified | `src/farmbench/engine/finance.ts` (`completedHarvestWorkEvidence`); `custom-job-market.ts` posted branch + `isCustomWorkSettled` | custom-job-market-delivery — tillage order refused, reused harvest order `ALREADY_SETTLED` |
+| F26-14 | High | Implemented and verified | neighbour-site target removes operator zone-stand parsing | custom-job-market-delivery — zone-only operator stand accepts without HARNESS_ERROR |
+| F26-24 | High | Implemented and verified | `CUSTOM_JOB_MARGIN_PCT`, `CUSTOM_JOB_UNITS_PER_CREW_DAY`, cost-plus rate, `LOSS_MAKING` guard, own-machine basis | custom-job-market-delivery; 365-day probe completed |
+| F26-26 | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers.ts` (`customHireYearDaily`, `custom_hire_year` branch) | 365-day probe: 2,246 calls, 52 accept_custom_job OK, 0 harness faults; custom-hire-operator-tools driver test |
+| F26-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`customJobs`), `observe.ts` type; `profit-opportunities.ts` lever tool -> `quote_custom_job` | custom-hire-operator-tools observation test |
+| F26-04 | Medium | Implemented and verified | same driver as F26-26 | 365-day probe |
+| F26-10 | Medium | Implemented and verified | `CUSTOM_JOB_POSTED_RATE_CENTS`/`CUSTOM_JOB_POSTED_UNITS`; `post_custom_offer` ignores caller terms and echoes `ignoredArgs` | custom-hire-operator-tools test |
+| F26-11 | Medium | Implemented and verified | `post_custom_offer` rejects any duplicate offer id; `publishedCustomJobOffers` dedupes by id | custom-hire-operator-tools test |
+| F26-15 | Medium | Implemented and verified | no `kind: 'custom_work'` scheduled row written; `assertScheduledItems` rejects the kind | custom-job-market-delivery `scheduled` assertion |
+| F26-16 | Medium | Implemented and verified | `NEIGHBOUR_SERVICES` rotation includes `custom_spraying`; site `lastService` + `spray` work order | custom-job-market-delivery spraying test |
+| F26-21 | Medium | Implemented and verified | `customJobStandingMultiplier`, `CUSTOM_JOB_MIN_STANDING` | custom-job-market-delivery standing test |
+| F26-25 | Medium | Implemented and verified | `record_ancillary_income` blocks wage-only past the dominance ceiling (`ANCILLARY_DOMINANCE`) | custom-hire-operator-tools; p1-ancillary-income; tier0-money-exploits |
+| F26-02 | Low | Implemented and verified | `quote_custom_job` hand-written closed `inputSchema` | custom-hire-operator-tools metadata test |
+| F26-05 | Low | Implemented and verified | `quote_custom_job` `phase: '*'`, `readOnly: true` | custom-hire-operator-tools metadata test |
+| F26-07 | Low | Verified fixed in tree | `buy_machine` already returns `LEAD_TIME_EXCEEDS_HORIZON` (`tools/registry/machinery.ts:1080-1093`) | source inspection |
+| F26-08 | Low | Implemented and verified (documented) | `lat.md/machinery-labor.md` documents the canonical `schedule_maintenance` vs `manage_shop open` split | lat check |
+| F26-12 | Low | Implemented and verified | posted `completed: true` requires completed machine-bound harvest evidence | custom-job-market-delivery posted-evidence test |
+| F26-19 | Low | Implemented and verified | `acceptCustomJob` consults `ancillaryDominanceGuard` and emits `ANCILLARY_DOMINANCE` | result `dominanceTripped` + notice path |
+| F26-20 | Low | Implemented and verified | `SettledCustomJob` persists `liabilityCents`/`netCents`; invariant reconciles | custom-job-market-delivery reconciliation test |
+| F26-22 | Low | Implemented and verified | `applyCustomWorkStandingHit` also updates the `neighbour:<id>` reputation record | custom-job-market-delivery late-job test |
+| F26-23 | Low | Implemented and verified | `CUSTOM_WORK_STANDING_HIT` notice; observation `customJobs.expired`/`enablingTool` | custom-job-market-delivery; observation test |
+| F26-01 | Resolved | Re-verified | harvest stays a harvest on the neighbour site | custom-job-market-delivery harvest test |
+
+### Intentional behaviour changes
+
+- Neighbour custom jobs operate on a persisted `NeighbourWorkSite`, never the operator's own field; the operator's fields, crop stands and inventory are untouched.
+- The offline wage is a published engine authority (`OFF_FARM_WAGE_CENTS_PER_HOUR`); a caller `wageCentsPerHour` is echoed as ignored.
+- `post_custom_offer` terms are engine-derived; caller rate/units are ignored and re-posting an id is refused.
+- `record_ancillary_income` returns `ANCILLARY_DOMINANCE` once the phase/season cap is exhausted for wage-only calls (previously `OK` with `recordedCents: 0`).
+- Published neighbour offers now rotate harvest/tillage/spraying with cost-plus rates and unit counts 1–2, and low-standing neighbours publish no work.
+- Accepting a job whose booked cost exceeds the capped contract value is refused with `LOSS_MAKING`.

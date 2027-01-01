@@ -14,10 +14,12 @@ Audit of `prompts/scenario-prompts/09-certified-organic-ecosystem-farmer.md`, re
 
 ## Overall verdict
 
-**Partially functional** (source-only audit; no runtime success is claimed).
+**Implemented and verified (2026-12-30 remediation).** All eleven findings COEF-01..COEF-11 are implemented at the root cause and covered by regression tests; see the [Implementation status](findings-and-fixes.md#implementation-status) section and [verification.md](verification.md#remediation-verification-2026-12-30). The certified-organic + ecosystem-services loop now has a deferred-side audit window, duplicate-safe records, multi-year ecosystem stacking coverage, non-latching verification retries, a full ecosystem program catalogue, onboarding profit levers, certification expiry/renewal, cleared healthy compliance rows, one certification-definition accessor across sale paths, and unknown-program validation on `apply_grant`.
 
-- **Technical support**: the certification, records, ecosystem-credit and program tool surfaces are registered once, provider-visible, state-backed and wired to live Night/scheduler callers. Several material defects remain: duplicate certification-record evidence is accepted, the certification audit latches on the first incomplete Night, `expiresAt` is never produced, ecosystem multi-year stacking checks only the start year, an invalid verification call permanently rejects a paid enrollment for the year, and the primary ecosystem read/levers omit the program catalogue and onboarding tools.
-- **Economic result**: an in-season pathway exists (organic_transitional at 9%, local CSA at 12% + food-hub 8%, one ecosystem program per field-year, and FSA ARC/PLC), but `organic` (3-year, 18%) is impossible inside 365 days by source arithmetic, and the 35% first-night audit can suspend a fresh transitional claim before records are filed. Net persona profit was not runtime-probed.
+Original audit verdict (2026-12-28, source-only, retained for history): **Partially functional** (source-only audit; no runtime success is claimed).
+
+- **Technical support (audit, now remediated)**: the certification, records, ecosystem-credit and program tool surfaces are registered once, provider-visible, state-backed and wired to live Night/scheduler callers. The audit's remaining defects (duplicate record evidence, first-Night audit latch, missing `expiresAt`, start-year-only ecosystem guards, latching malformed verification, missing program catalogue/onboarding levers) are fixed; COEF-04 and COEF-11 were already fixed in the current tree and are re-verified by regression tests.
+- **Economic result**: an in-season pathway exists (organic_transitional at 9%, local CSA at 12% + food-hub 8%, one ecosystem program per field-year, and FSA ARC/PLC), but `organic` (3-year, 18%) is impossible inside 365 days by source arithmetic. Net persona profit was not runtime-probed.
 
 ## Evidence classes used
 

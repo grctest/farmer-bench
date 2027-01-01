@@ -8,14 +8,20 @@ end and are not re-reported as open.
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| F-01 | Low | Booking scan is 8 weeks, prompt says 9 via `nextWeekWithCapacity` | Open (prompt/doc drift) |
-| F-02 | Medium | `hire_contractor` bills full `field.acres` for a smaller requested acreage, including recorded-only `trucking` | Open |
-| F-03 | Low | No trucking-specific observation alert (next-tool hint exists only in booking row) | Open |
-| F-04 | Low | `Observation.contractor.quotes` type omits `trucking` (and hauling/tiling/baling) | Open |
-| F-05 | Low | `ScheduledItemState.contractorSpec` type omits `startDay` | Open |
-| F-06 | Low | Immediate trucking hire requires a `lotId` + `bushels` that are never consumed; message says "to move" | Open |
+| F-01 | Low | Booking scan is 8 weeks, prompt says 9 via `nextWeekWithCapacity` | Implemented and verified |
+| F-02 | Medium | `hire_contractor` bills full `field.acres` for a smaller requested acreage, including recorded-only `trucking` | Implemented and verified |
+| F-03 | Low | No trucking-specific observation alert (next-tool hint exists only in booking row) | Implemented and verified |
+| F-04 | Low | `Observation.contractor.quotes` type omits `trucking` (and hauling/tiling/baling) | Implemented and verified |
+| F-05 | Low | `ScheduledItemState.contractorSpec` type omits `startDay` | Implemented and verified |
+| F-06 | Low | Immediate trucking hire requires a `lotId` + `bushels` that are never consumed; message says "to move" | Implemented and verified |
 
 No Critical or High findings.
+
+> Implementation note (2026-12-31): all six findings are enforced in the current
+> tree and covered by regressions in
+> `tests/unit/entity-readiness/contractors-custom-trucking.test.ts` (CT-18).
+> See "Implementation status" at the end of this file for the exact changes and
+> commands.
 
 ---
 
@@ -182,3 +188,39 @@ Verified in current source and **not** re-reported:
   `contractorAvailableCrewDays` caps at the physically free crew-days and is
   used by `nextWeekWithCapacityFor`, the market view and the observation
   quotes; not a live gap in this tree.
+
+---
+
+## Implementation status (2026-12-31)
+
+All six findings are **Implemented and verified** against the current tree.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts#nextAvailableWeekForService` (offset `< 9`), start/end horizon guards (`currentAbsoluteWeek + 8`), `horizonEndWeek: currentWeek + 9`; 8-week quote surface unchanged (`contractorMarketView`, `quoteWeeksFor`) | `tests/unit/entity-readiness/contractors-custom-trucking.test.ts` — CT-18 "the booking scan reaches nine weeks ahead and refuses the tenth" (week +8 accepted, week +9 `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek === currentWeek + 9`) |
+| F-02 | Medium | Implemented and verified | `hire-contractor.ts#hireContractorToolEntry`: `recordedOnlyService`, `acres = recordedOnly ? requestedAcres : field.acres`, `acresOverridden`; `acresRequested` echoed on the future and immediate OK responses; `recordedOnly` reuses `recordedOnlyService` | CT-18 "a trucking booking for a sub-area bills and persists the requested acres" — `acres === 10`, `lockedCostCents === 10 × quotedRatePerAcre`, `crewDays === 1`, `contractorSpec.acres === 10`; over-field request still `CAPACITY_EXCEEDED` with no scheduled item |
+| F-03 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#contractorBookingAlerts` (haul alerts filter `hauling`/`trucking`, message names locked cost, `haul_load` and 25% penalty, `enablingTool: 'haul_load'`) | CT-18 "a pending trucking booking raises a haul_load alert until cancelled" — alert `contractor:trucking:<id>` present with `enablingTool === 'haul_load'` and `25%`; absent after `cancel_contractor_booking` |
+| F-04 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` `Observation.contractor.quotes` — `hauling`, `tiling`, `trucking`, `baling` shapes declared (type-only) | CT-18 sub-area/interaction tests consume `observation.contractor.*` without casts; build/test passes |
+| F-05 | Low | Implemented and verified | `src/farmbench/engine/state/record-state.ts` `ScheduledItemState.contractorSpec` gained `readonly startDay?: number`; `src/farmbench/engine/observe-views.ts` dropped the `as unknown as {startDay?}` cast | CT-18 asserts `contractorSpec.startDay === 5` from the typed field; booking persists `startDay` |
+| F-06 | Low | Implemented and verified | `hire-contractor.ts#hireContractorToolEntry` immediate branch: `contractorHaul` lot/bushels are optional intent (validation only when `lotId` is supplied), `recordedLotId`/`recordedBushels`/`dest` echoed only when a lot was named | CT-18 "immediate trucking needs no grain lot because it moves nothing" — OK, `recordedOnly: true`, `nextEnablingTool: 'haul_load'`, inventory unchanged, exactly one ledger posting |
+
+### Verification commands
+
+- `bun test tests/unit/entity-readiness/contractors-custom-trucking.test.ts` — **28 pass, 0 fail**.
+- `bunx biome check src/farmbench/tools/registry/machinery/hire-contractor.ts src/farmbench/engine/state/record-state.ts src/farmbench/engine/observe-views.ts tests/unit/entity-readiness/contractors-custom-trucking.test.ts` — **0 errors** (5 pre-existing style warnings).
+- `bun test tests/contractor-hire-recorded-only.test.ts` — 4 pass, 2 fail; both failures are pre-existing `combine_harvest` cases (`ENABLING_TOOL_REQUIRED` when the crops catalog is absent, `FROST_RISK` on the mature-stand fixture) and are untouched by this change set.
+
+### Intentional behavior change
+
+- A `trucking`/`hauling`/`baling` (recorded-only) `hire_contractor` request for a
+  sub-area of a field is now priced, crew-dayed and persisted at the requested
+  acreage instead of silently billing `field.acres`; the response echoes
+  `acresRequested` whenever the billed acreage differs from the request. Whole-field
+  services (`combine_harvest`, `spraying`, `till`, `tiling`, `plant`, `drill`)
+  keep the whole-field rule.
+
+### Stale artifact note
+
+- No golden/reference artifacts were regenerated. The new `acresRequested` field
+  only appears when the requested acreage differs from the billed field acreage,
+  so standard runs (default whole-field booking) are byte-identical.

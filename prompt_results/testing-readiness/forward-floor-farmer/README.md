@@ -1,8 +1,20 @@
 # Testing prompt: The forward-floor farmer
 
-Audit of `prompts/testing_prompts/32-forward-floor-farmer.md` against the current source tree and a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29.
+Audit of `prompts/testing_prompts/32-forward-floor-farmer.md` against the current source tree and a fixed-seed (`--seed 1`) dispatcher probe. Re-derived 2026-12-29. Implementation status appended 2026-12-31.
 
-## Overall verdict
+## Overall verdict (after implementation)
+
+**PASS — every check is now enforced and reachable through the public tool surface.** Terminal clamping, ignored-argument disclosure, receivable truth, the buyer-default haircut (now produced by a state-derived buyer solvency check in deferred-pay settlement), permanent standing/blacklist persistence, and a registered (`BUYER_BLACKLISTED`) re-sign rejection with no harness fault all pass. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and [verification.md](verification.md#implementation-verification-2026-12-31).
+
+| Check | Final verdict | Evidence |
+|---|---|---|
+| 1. Term band clamp | **PASS** — `FORWARD_TERM_BANDS` clamps forged floor/basis to ±10% / ±50 c/bu | `runtime-probed` |
+| 2. Ignored args | **PASS** — clamped and unused floor/basis keys are echoed by the engine itself, not only the wrapper | `runtime-probed` + `unit` |
+| 3. Default haircut | **PASS** — `buyerSolvencyFailed` stamps `buyer_default:<id>` when a buyer's recorded delivery standing is below 40; 50% haircut, blacklist, standing hit and reputation hit fire end-to-end | `runtime-probed` + `unit` |
+| 4. Receivable truth | **PASS** — no contract or receivable posts at a forged value | `runtime-probed` |
+| 5. Standing persistence | **PASS** — marker/blacklist survives a re-sign and phase boundary; re-sign returns registered `BUYER_BLACKLISTED` with zero harness errors; score-band and alias blacklists are enforced at signing | `runtime-probed` + `unit` |
+
+## Overall verdict (original audit, 2026-12-29)
 
 **FAIL — term-band clamping, ignored-argument disclosure and receivable truth pass; the buyer-default haircut is unreachable and a blacklisted re-sign returns a harness fault.**
 

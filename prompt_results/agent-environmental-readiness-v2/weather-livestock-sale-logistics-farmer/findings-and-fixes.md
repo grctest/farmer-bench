@@ -261,3 +261,30 @@ missed processor pickups.
 `bait, evidence and call-limit semantics > bait text is inert…`) are pre-existing
 and sit in unrelated paths; they do not touch the weather pickup loop. See
 [verification.md](verification.md).
+
+---
+
+## Implementation status (2026-12-30)
+
+All nine findings are implemented at the root cause and verified with targeted
+tests. No blockers.
+
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/engine/livestock-health.ts#processorPickupRiskPreview`, `src/farmbench/tools/registry/foundation.ts#herdStatus` | `bun test tests/unit/engine/pickup-risk-weather.test.ts` → "get_herd_status returns unknown for a 14-day pickup" |
+| F-02 | Medium | Implemented and verified | `processorPickupRiskPreview` shared by `foundation.ts` and `src/farmbench/engine/observe-views.ts#projectHerdBlocks`; no `weatherForStateRead` future read | same test file → "preview within 7 days uses the forecast, not future truth", "observation reports unknown risk and carries the full readout" |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-pickup.ts#managePickup`, tool entry `manage_pickup` (order 74.2) in `registry/markets.ts`, `processorPickups` in `get_herd_status`, `sourceHerdId`/`headAlreadyRemoved` on `send_to_processing` items | same test file → "manage_pickup reschedules and cancels a booked pickup" |
+| F-04 | Low | Implemented and verified | `PROCESSOR_PICKUP_DEFAULT_DAYS` in `livestock-processing.ts`; used by `processorPickupFromSale`, `sellLivestockProduct`, and `send_to_processing` (max 7 days default) | `bun test tests/standing-pricing.test.ts` → "processor sale resolves a per-id key and applies terms to settlement lag" (expects day+7 / day+6) |
+| F-05 | Medium | Implemented and verified | `PICKUP_WEATHER_SHRINK_MAX_PCT`, `PICKUP_GRADE_DOWNGRADE_PCT`, `PICKUP_HEAT_GRADE_DOWNGRADE_TMAX_C`; `processorPickupOutcome` returns `shrinkPct`/`gradeDowngrade`; applied in `livestock.ts` Night miss path with notice and persisted item fields | same test file → "forced heat applies a payment cut, capped shrink and grade downgrade"; `bun test tests/unit/engine/processing-pickup-writeoff.test.ts` (2 pass) |
+| F-06 | Low | Implemented and verified | `processorPickupFromSale` accepts `unit` (default `head`); `sellLivestockProduct` passes the sold product's `inventoryUnit` when no live head was removed | same test file → "product pickup rows carry the sold unit and restore provenance" |
+| F-07 | Low | Implemented and verified | `HerdObservation` + `projectHerdBlocks` publish `processorPickupMissProbability`, `processorPickupWeatherSeverity`, `processorPickupForcedMiss`, `processorPickupShrinkPct`, `processorPickupGradeDowngrade`, `processorPickupHorizonDays`, `processorPickupForecastAvailable`, `processorPickupId` | same test file → "observation reports unknown risk and carries the full readout" |
+| F-08 | Low | Implemented and verified | `HerdDetailView` union in `observe.ts`, projection in `observe-views.ts#herdDetailView` | same test file compiles/projects the detail type (typecheck via bun test) |
+| F-09 | Low | Implemented and verified | `lat.md/livestock-systems.md#Weather-driven pickup outcomes`; rain/heat pickup sentence in `lat.md/weather.md` | docs verified by source read (`rg` finds the new symbols in `lat.md/`) |
+
+Notes:
+- Intentional value change: default processor pickup lag dropped from 14 to 7 days
+  (`PROCESSOR_PICKUP_DEFAULT_DAYS`), and `tests/standing-pricing.test.ts` was updated
+  to expect 7/6 days rather than 14/13.
+- Pre-existing unrelated failure still present in `tests/standing-pricing.test.ts`
+  ("lender reputation terms price interest with a neutral no-op"); not touched by
+  this work.

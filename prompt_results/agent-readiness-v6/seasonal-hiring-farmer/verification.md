@@ -126,3 +126,27 @@ All 46 anchors resolve; no symbol is missing. `runNightDomainPasses` and `rollWo
 - lat.md references unresolved: 0.
 - Runtime-probed claims: 0.
 - Overall verdict: **Partially functional** (source-only).
+
+## Post-remediation verification (2026-12-31)
+
+All six findings were implemented and verified with targeted checks. The 2026-12-29 sections above are preserved as the original audit evidence.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` | 9 pass, 0 fail (F-01 x2, F-02 x2, F-03 x1, F-04 x2, F-05 x2) |
+| `timeout 180 bun test tests/unit/tools/enh-hiring-ceiling.test.ts tests/unit/engine/labour-verification-apiary.test.ts` | after updating stale reserve/cooler tests: `enh-hiring-ceiling` 3 pass; `labour-verification-apiary` 25 pass, 2 pre-existing unrelated failures (`every one-off chore...` staged pay, honey grading) |
+| `timeout 180 bunx biome check src/farmbench/tools/registry/labor.ts src/farmbench/engine/labour-emergency.ts src/farmbench/engine/labor-system.ts src/farmbench/engine/observe-alerts.ts src/farmbench/tools/tool-codes.ts tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts tests/unit/engine/labour-verification-apiary.test.ts` | 0 errors (6 pre-existing noShadow/noUnusedImports warnings) |
+| `timeout 180 bunx lat check` | 300 pre-existing repo errors; none reference the touched sections/symbols or the new test section |
+
+### Files changed
+
+- `src/farmbench/tools/registry/labor.ts` — F-01 reliability ceiling clamp; F-02 delegation to shared settlement + `ALREADY_RESOLVED`; F-04 `set_labour_reserve` schedule response; F-06 `hire_worker` description.
+- `src/farmbench/engine/labour-emergency.ts` — new shared authority (`onCallWageCents`, `nightEmergencyNoticeId`, `nightEmergencyScheduleForState`, `settleNightEmergency`).
+- `src/farmbench/engine/labor-system.ts` — `resolvePersistedNightEmergencies` uses `settleNightEmergency`.
+- `src/farmbench/engine/observe-alerts.ts` — `labourReserveObservation` publishes the schedule, `maxDrawCents` and bond shortfall/coverage.
+- `src/farmbench/tools/tool-codes.ts` — registers `ALREADY_RESOLVED`.
+- `lat.md/machinery-labor.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tests/unit-tools.md` — reserve/emergency and hiring-surge documentation.
+- `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` — new regression file (9 tests).
+- `tests/unit/engine/labour-verification-apiary.test.ts` — stale reserve/cooler tests updated to the employed-hand and active-event contract; steady-hand helper stamps the seam after the hire ceiling.

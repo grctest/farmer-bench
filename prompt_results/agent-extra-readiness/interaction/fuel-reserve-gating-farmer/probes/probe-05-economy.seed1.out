@@ -39,7 +39,9 @@
       "requestedL": 1,
       "structureId": "fuel_tank",
       "structureCondition": 80,
-      "structureCapacityL": 2000
+      "structureCapacityL": 2000,
+      "cashBeforeCents": 9871750,
+      "cashAfterCents": 9871750
     }
   },
   "tankFillClamp": {

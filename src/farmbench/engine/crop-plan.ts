@@ -5,17 +5,15 @@ import { ToolInputError } from '../core/errors.ts';
 import type { SimClock } from './clock.ts';
 import { isFlowerCropId } from './flower-contract.ts';
 import type { LedgerPosting } from './ledger.ts';
+import { CHART_OF_ACCOUNTS } from './ledger.ts';
 import { NON_BUSHEL_LOT_CODE } from './market-sale-paths.ts';
 import type { FarmState } from './state/types.ts';
 import { taxElectionState } from './tax.ts';
 
-// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
-declare module './ledger.ts' {
-  interface LedgerPosting {
-    readonly fieldId?: string;
-  }
-}
+/** Sale unit a crop plan is denominated in: grain bushels or flower bunches. */
+export type CropPlanUnit = 'bu' | 'bunch';
 
+// @lat: [[crops#Crops and soil#Tillage strategy and field plans]]
 export function postingFieldId(
   posting: Pick<LedgerPosting, 'fieldId'>,
 ): string | undefined {
@@ -43,11 +41,17 @@ export interface CropPlan {
   readonly cropId: string;
   readonly yearIndex: number;
   readonly plannedAcres: number;
-  readonly targetYieldBuPerAcre: number;
+  /** Plan denominator: `bu` for grain and `bunch` for flower crops. */
+  readonly unit?: CropPlanUnit;
+  readonly targetYieldBuPerAcre?: number;
   readonly seedCostCentsPerAcre: number;
   readonly fertilizerCostCentsPerAcre: number;
   readonly chemicalCostCentsPerAcre: number;
-  readonly expectedPriceCentsPerBu: number;
+  readonly expectedPriceCentsPerBu?: number;
+  /** Bunch-denominated flower plan yield, set only for ornamental crops. */
+  readonly targetYieldBunchesPerAcre?: number;
+  /** Bunch-denominated flower plan price, set only for ornamental crops. */
+  readonly expectedPriceCentsPerBunch?: number;
   readonly tillageSystem?: string;
   readonly notes?: string;
   /** Monotonic revision within a field and year; absent on the first filing. */
@@ -59,8 +63,9 @@ export interface CropPlan {
 /** Caller-supplied crop plan fields with an optional re-baseline flag. */
 export type CropPlanInput = Omit<
   CropPlan,
-  'id' | 'yearIndex' | 'revision' | 'supersedes'
+  'id' | 'yearIndex' | 'revision' | 'supersedes' | 'unit'
 > & {
+  readonly unit?: string;
   readonly amend?: boolean;
 };
 
@@ -127,7 +132,9 @@ export interface CropPlanBudget {
   readonly totalCostCents: number;
   readonly expectedRevenueCents: number;
   readonly expectedMarginCents: number;
-  readonly breakEvenCentsPerBu: number;
+  readonly unit: CropPlanUnit;
+  readonly breakEvenCentsPerBu?: number;
+  readonly breakEvenCentsPerBunch?: number;
   readonly assumptionOnly: true;
   readonly basis: 'agent assumptions';
   readonly priceVsReferencePct?: number | null;
@@ -137,6 +144,8 @@ export interface CropPlanBudget {
 export interface CropPlanReference {
   readonly priceCentsPerBu?: number;
   readonly yieldBuPerAcre?: number;
+  readonly priceCentsPerBunch?: number;
+  readonly yieldBunchesPerAcre?: number;
 }
 
 function variancePct(
@@ -158,10 +167,19 @@ export function cropPlanBudget(
   plan: CropPlan,
   reference?: CropPlanReference,
 ): CropPlanBudget {
-  if (isFlowerCropId(plan.cropId)) {
-    throw new ToolInputError(
-      `${NON_BUSHEL_LOT_CODE}: ${plan.cropId} is a bunch crop and has no per-bushel enterprise budget`,
-    );
+  const unit: CropPlanUnit = isFlowerCropId(plan.cropId)
+    ? 'bunch'
+    : (plan.unit ?? 'bu');
+  const targetYield =
+    unit === 'bunch'
+      ? (plan.targetYieldBunchesPerAcre ?? 0)
+      : (plan.targetYieldBuPerAcre ?? 0);
+  const pricePerUnit =
+    unit === 'bunch'
+      ? (plan.expectedPriceCentsPerBunch ?? 0)
+      : (plan.expectedPriceCentsPerBu ?? 0);
+  if (unit === 'bunch' && targetYield < 0) {
+    throw new ToolInputError('VALIDATION_ERROR: negative bunch target yield');
   }
   const costCentsPerAcre = Math.max(
     0,
@@ -177,34 +195,34 @@ export function cropPlanBudget(
   );
   const expectedRevenueCents = Math.max(
     0,
-    Math.round(
-      plan.expectedPriceCentsPerBu *
-        plan.targetYieldBuPerAcre *
-        plan.plannedAcres,
-    ),
+    Math.round(pricePerUnit * targetYield * plan.plannedAcres),
   );
+  const breakEven =
+    targetYield > 0 ? Math.round(costCentsPerAcre / targetYield) : 0;
+  const referencePrice =
+    unit === 'bunch'
+      ? (reference?.priceCentsPerBunch ?? reference?.priceCentsPerBu)
+      : reference?.priceCentsPerBu;
+  const referenceYield =
+    unit === 'bunch'
+      ? (reference?.yieldBunchesPerAcre ?? reference?.yieldBuPerAcre)
+      : reference?.yieldBuPerAcre;
   return {
     costCentsPerAcre,
     totalCostCents,
     expectedRevenueCents,
     expectedMarginCents: expectedRevenueCents - totalCostCents,
-    breakEvenCentsPerBu:
-      plan.targetYieldBuPerAcre > 0
-        ? Math.round(costCentsPerAcre / plan.targetYieldBuPerAcre)
-        : 0,
+    unit,
+    ...(unit === 'bunch'
+      ? { breakEvenCentsPerBunch: breakEven }
+      : { breakEvenCentsPerBu: breakEven }),
     assumptionOnly: true,
     basis: 'agent assumptions',
     ...(reference === undefined
       ? {}
       : {
-          priceVsReferencePct: variancePct(
-            plan.expectedPriceCentsPerBu,
-            reference.priceCentsPerBu,
-          ),
-          yieldVsReferencePct: variancePct(
-            plan.targetYieldBuPerAcre,
-            reference.yieldBuPerAcre,
-          ),
+          priceVsReferencePct: variancePct(pricePerUnit, referencePrice),
+          yieldVsReferencePct: variancePct(targetYield, referenceYield),
         }),
   };
 }
@@ -252,35 +270,88 @@ export function cropPlanLedgerVariance(
 ): {
   readonly plannedCostCents: number;
   readonly realizedCostCents: number;
+  readonly realizedRevenueCents: number;
+  readonly untaggedCostsCents: number;
   readonly realizedLotValueCents: number;
   readonly costVarianceCents: number;
   readonly marginVarianceCents: number;
   readonly basis: 'ledger and inventory';
+  readonly scope: string;
 } {
   const budget = cropPlanBudget(plan);
   const postings = state.ledger.postings;
-  const realizedCostCents = postings
-    .filter((posting) => postingFieldId(posting) === plan.fieldId)
-    .reduce(
-      (sum, posting) =>
-        sum +
-        posting.entries
-          .filter((entry) => entry.direction === 'debit')
-          .reduce((total, entry) => total + entry.amountCents, 0),
-      0,
-    );
+  const accountType = new Map(
+    CHART_OF_ACCOUNTS.map((account) => [account.id, account.type]),
+  );
+  const expenseDebitSum = (posting: (typeof postings)[number]): number =>
+    posting.entries
+      .filter(
+        (entry) =>
+          entry.direction === 'debit' &&
+          accountType.get(entry.accountId) === 'expense',
+      )
+      .reduce((total, entry) => total + entry.amountCents, 0);
+  const incomeCreditSum = (posting: (typeof postings)[number]): number =>
+    posting.entries
+      .filter(
+        (entry) =>
+          entry.direction === 'credit' &&
+          accountType.get(entry.accountId) === 'income',
+      )
+      .reduce((total, entry) => total + entry.amountCents, 0);
+  const fieldPostings = postings.filter(
+    (posting) => postingFieldId(posting) === plan.fieldId,
+  );
+  const realizedCostCents = fieldPostings.reduce(
+    (sum, posting) => sum + expenseDebitSum(posting),
+    0,
+  );
+  const realizedRevenueCents = fieldPostings.reduce(
+    (sum, posting) => sum + incomeCreditSum(posting),
+    0,
+  );
+  // Field-scoped costs must be tagged at the writer so they can be attributed
+  // to a plan; anything still untagged is disclosed rather than silently
+  // dropped from the variance (F-LP-05).
+  const untaggedCostsCents = postings
+    .filter((posting) => postingFieldId(posting) === undefined)
+    .reduce((sum, posting) => sum + expenseDebitSum(posting), 0);
   const realizedLotValueCents = state.inventory
-    .filter((lot) => lot.productId === plan.cropId)
+    .filter(
+      (lot) =>
+        lot.productId === plan.cropId &&
+        lot.fieldId === plan.fieldId &&
+        (lot.harvestReport?.harvestYearIndex === undefined ||
+          lot.harvestReport.harvestYearIndex === plan.yearIndex),
+    )
     .reduce((sum, lot) => sum + lot.valueCents, 0);
   return {
     plannedCostCents: budget.totalCostCents,
     realizedCostCents,
+    realizedRevenueCents,
+    untaggedCostsCents,
     realizedLotValueCents,
     costVarianceCents: realizedCostCents - budget.totalCostCents,
     marginVarianceCents:
       realizedLotValueCents - realizedCostCents - budget.expectedMarginCents,
     basis: 'ledger and inventory',
+    scope:
+      'realizedCostCents sums field-tagged expense-account debits for this field; realizedRevenueCents sums field-tagged income-account credits; untaggedCostsCents is all untagged expense-account debits (not attributable to a field); realizedLotValueCents sums this field and crop-year harvest lots only',
   };
+}
+
+/** Next plan sequence at least one above every retained plan id. */
+function nextCropPlanSequence(plans: readonly CropPlan[]): number {
+  let highest = 0;
+  for (const plan of plans) {
+    const match = /^CROPPLAN-\d+-(\d+)$/.exec(plan.id);
+    if (match === null) continue;
+    const sequence = Number(match[1]);
+    if (Number.isSafeInteger(sequence) && sequence > highest) {
+      highest = sequence;
+    }
+  }
+  return highest + 1;
 }
 
 /** Validates and records one crop plan against a real field. */
@@ -301,19 +372,31 @@ export function recordCropPlan(
   if (plan.fieldId.length === 0 || plan.cropId.length === 0) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  // Enterprise budgets are per-bushel. Purpose: a flower plan is denominated
-  // in bunches and must be refused instead of silently pricing a bunch as a bu.
-  // Owner: crop-plan. Sync: uses the shared bushel-only rejection code.
-  if (isFlowerCropId(plan.cropId)) {
+  // Enterprise budgets follow the crop's sale unit: ornamental flowers price
+  // per bunch and grain crops per bushel. A caller may pass `unit` explicitly,
+  // but it must match the crop family rather than silently pricing one unit as
+  // the other. Owner: crop-plan. Sync: uses the shared bushel-only code.
+  const flower = isFlowerCropId(plan.cropId);
+  const planUnit: CropPlanUnit = flower ? 'bunch' : 'bu';
+  if (plan.unit !== undefined && plan.unit !== planUnit) {
+    return { ok: false, code: 'UNIT_MISMATCH' };
+  }
+  const grainYield = plan.targetYieldBuPerAcre ?? 0;
+  const grainPrice = plan.expectedPriceCentsPerBu ?? 0;
+  const bunchYield = plan.targetYieldBunchesPerAcre ?? 0;
+  const bunchPrice = plan.expectedPriceCentsPerBunch ?? 0;
+  if (flower && (grainYield !== 0 || grainPrice !== 0)) {
     return { ok: false, code: NON_BUSHEL_LOT_CODE };
+  }
+  if (!flower && (bunchYield !== 0 || bunchPrice !== 0)) {
+    return { ok: false, code: 'UNIT_MISMATCH' };
   }
   const numbers = [
     plan.plannedAcres,
-    plan.targetYieldBuPerAcre,
     plan.seedCostCentsPerAcre,
     plan.fertilizerCostCentsPerAcre,
     plan.chemicalCostCentsPerAcre,
-    plan.expectedPriceCentsPerBu,
+    ...(flower ? [bunchYield, bunchPrice] : [grainYield, grainPrice]),
   ];
   if (numbers.some((value) => !Number.isFinite(value) || value < 0)) {
     return { ok: false, code: 'VALIDATION_ERROR' };
@@ -335,12 +418,20 @@ export function recordCropPlan(
     fieldId: plan.fieldId,
     cropId: plan.cropId,
     plannedAcres: plan.plannedAcres,
-    targetYieldBuPerAcre: plan.targetYieldBuPerAcre,
+    unit: planUnit,
     seedCostCentsPerAcre: plan.seedCostCentsPerAcre,
     fertilizerCostCentsPerAcre: plan.fertilizerCostCentsPerAcre,
     chemicalCostCentsPerAcre: plan.chemicalCostCentsPerAcre,
-    expectedPriceCentsPerBu: plan.expectedPriceCentsPerBu,
-    id: `CROPPLAN-${clock.yearIndex}-${plans.length + 1}`,
+    ...(flower
+      ? {
+          targetYieldBunchesPerAcre: bunchYield,
+          expectedPriceCentsPerBunch: bunchPrice,
+        }
+      : {
+          targetYieldBuPerAcre: grainYield,
+          expectedPriceCentsPerBu: grainPrice,
+        }),
+    id: `CROPPLAN-${clock.yearIndex}-${nextCropPlanSequence(plans)}`,
     yearIndex: clock.yearIndex,
     tillageSystem: field.tillageSystem ?? 'conventional',
     ...(plan.notes === undefined ? {} : { notes: plan.notes.slice(0, 500) }),
@@ -364,13 +455,14 @@ export function recordCropPlan(
   };
 }
 
-/** Returns the most recent plan for a field, if one exists. */
+/** Returns the most recent plan for a field in the current crop year. */
 export function latestCropPlan(
   state: FarmState,
   fieldId: string,
 ): CropPlan | undefined {
   const plans = (state.extendedSystems?.cropPlans?.plans ?? []).filter(
-    (plan) => plan.fieldId === fieldId,
+    (plan) =>
+      plan.fieldId === fieldId && plan.yearIndex === state.clock.yearIndex,
   );
   return plans.reduce<CropPlan | undefined>(
     (latest, plan) =>

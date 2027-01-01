@@ -2,13 +2,58 @@
 
 Audit report for `prompts/scenario-prompts/82-fuel-logistics-farmer.md`.
 Re-derived from current source on 2026-12-29 (source-only pass; no dispatcher
-probe was run).
+probe was run). Remediated on 2026-12-31: all F-01..F-12 findings implemented
+and covered by targeted regression tests.
 
-## Verdict
+## Post-remediation verdict (2026-12-31)
+
+**Fully functional (technical support)** — every open finding F-01..F-12 in
+`findings-and-fixes.md` is implemented at the root cause and verified with
+targeted `bun test` regression coverage:
+- `refuel` (yard delivery and pump) now honours supply-shock rationing and
+  settles cash from the ledger balance;
+- `order_input` diesel deliveries arrive stamped `fuel_tank` + summer grade and
+  are drawable by `refuel`, and duplicate deliveries dedupe instead of throwing;
+- `get_action_capacity` publishes per-order `governingConstraints` (including
+  `fuel-buffer` with `enablingTool: 'refuel'`) and a `fuelBuffer` summary;
+- the machinery Night burn passes the working implement into `regimeFuelUplift`
+  and `refuel` stamps machine fuel quality;
+- `get_input_market` counts scheduled `fuel_delivery` in-transit rows,
+  `observation.v6.logistics.pendingInputs` uses `input_delivery`,
+  `get_machinery_status` publishes yard fuel, `fuelDeliveryCostCents` shares the
+  burn base, and invariants validate `fuel_delivery` items and the yard cap.
+
+**Economic viability** remains unproven by a fixed-seed 365-day dispatcher run;
+this pass verified technical support and accounting invariants, not persona
+profitability.
+
+## Findings at a glance (post-remediation)
+
+| Id | Severity | Pre-remediation status | Post-remediation status |
+|---|---|---|---|
+| F-01 | High | Open | Implemented and verified |
+| F-02 | High | Open | Implemented and verified |
+| F-03 | Medium | Open | Implemented and verified |
+| F-04 | Medium | Open | Implemented and verified |
+| F-05 | Medium | Open | Implemented and verified |
+| F-06 | Medium | Open | Implemented and verified |
+| F-07 | Low | Open | Implemented and verified |
+| F-08 | Low | Open | Implemented and verified |
+| F-09 | Low | Open | Implemented and verified |
+| F-10 | Low | Open | Implemented and verified |
+| F-11 | Low | Open | Implemented and verified |
+| F-12 | Low | Open | Implemented and verified |
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The sections below preserve the original source-only audit evidence.
+
+### Verdict
 
 **Partially functional** — the core fuel supply, yard/machine capacity, delivery
 and burn loop is wired end to end in current source, but the supply-shock
-rationing path and the hybrid `order_input` ↔ `refuel` diesel path do not close.
+rationing path and the hybrid `order_input` ↔ `refuel` diesel path did not close
+at audit time.
 
 - Technical support: **partial.** The `refuel` yard/machine path, next-morning
   `fuel_delivery`, `machineFuelBurnL`, reserve draw, dry-tank pause,

@@ -10,9 +10,16 @@ Audit date: 2026-12-29. Re-derived from the current tree and fixed-seed
 
 ## Overall verdict
 
-**Pass with defects — slot binding and queue-time seed neutrality are live, but
-the cancel-before-effect seam strands settled seed and the unconfigured-implement
-path mislabels the queue and points at a no-op recovery tool.**
+**Post-audit status (2026-12-31): Pass — all six findings (F1–F6) are implemented
+and verified. Every field order binds a real machinery/labor slot or queues with
+an accurate remedy, seed is settled exactly once at bind, and cancelling before
+any field effect restores the settled seed and reverses the ledger entry.**
+The audit-day verdict and evidence below are retained for provenance.
+
+Audit-day verdict (2026-12-29): **Pass with defects — slot binding and
+queue-time seed neutrality are live, but the cancel-before-effect seam strands
+settled seed and the unconfigured-implement path mislabels the queue and points
+at a no-op recovery tool.**
 
 - Slot binding is real: `capacityResourcesForState` is state-derived and is
   called by `get_action_capacity`, the observation capacity slice, the scheduler
@@ -26,6 +33,9 @@ path mislabels the queue and points at a no-op recovery tool.**
   and binds nothing (probe A).
 - **F3 (medium):** `plant_field` drops a caller-supplied `attachmentId` on the
   activation path, so explicit binding returns `NO_CAPABLE_EQUIPMENT` (probe D).
+
+All findings F1–F6 are now implemented and verified in the current tree; see
+[Implementation status](findings-and-fixes.md#implementation-status).
 
 ## Stage results
 

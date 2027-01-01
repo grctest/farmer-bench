@@ -49,6 +49,7 @@
   "nitrogen_credit_lb_ac": 38,
   "base_price": null,
   "soil_service_credit_cents_ac": 5000,
+  "seed_cost_cents_ac": 8835,
   "water_sensitivity_peak": null,
   "pollination_effect": null,
   "flags": [],

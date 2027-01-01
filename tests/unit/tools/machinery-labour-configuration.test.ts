@@ -1069,7 +1069,7 @@ describe('CDL, contractor spec and auction settlement ()', () => {
     );
     expect(machine).toBeDefined();
     if (machine === undefined) throw new Error('missing machine');
-    const grossCents = machineSaleQuoteCents(machine);
+    const grossCents = machineSaleQuoteCents(machine, session.run.state.clock);
     const sold = await invokeTool(session, 'sell_machine', { machineId });
     expect(sold.code).toBe('OK');
     const data = sold.data as {

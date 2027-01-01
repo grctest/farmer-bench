@@ -5,7 +5,14 @@ and performance scoring. Exercise worker-unavailable recovery through `assign_ta
 `delegate_work_order` and urgent hiring; verify hired-cover prerequisites and urgency
 premiums are observable and non-destructive.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** The Night failure path, withholding, notices, performance
+scoring and urgent-hire pricing all exist and are non-destructive; the worker-unavailability
+recovery hints now name the working `resume_work_order` path (LCF-05) and the review-backlog
+alert names `verify_task` (LCF-09).
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Partially functional at source level.** The Night failure path, withholding, notices,
 performance scoring and urgent-hire pricing all exist and are non-destructive. Worker

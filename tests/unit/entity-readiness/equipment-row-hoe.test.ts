@@ -433,7 +433,10 @@ describe('RH-008 / RH-013 binding requires a real tractor-mounted implement', ()
       attachmentId: 'row_hoe',
       operatorId: 'W-owner',
     });
-    expect(['MACHINE_BUSY', 'UNKNOWN_ORDER']).toContain(second.code);
+    // A busy attachment is recoverable capacity pressure: the order queues
+    // instead of being refused, consistent with the field-tool queue path.
+    expect(second.code).toBe('QUEUED');
+    expect(dataOf(second)['queuedReason']).toBe('resource_busy');
     const unowned = invoke(
       'activate_work_order',
       { ...state, workOrders: [first] },

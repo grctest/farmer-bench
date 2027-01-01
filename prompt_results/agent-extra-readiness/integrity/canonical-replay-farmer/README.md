@@ -4,7 +4,11 @@ Audit of `prompts/extra-prompts/integrity/10-canonical-replay-farmer.md` through
 
 ## Verdict
 
-**Qualified pass — the canonical-replay chain is live and bit-identical on every exercised surface, with one live-wiring defect and one metadata tamper gap.**
+**Pass — after implementation (2026-12-31): the canonical-replay chain is live and bit-identical, and every finding from the original audit is fixed and verified.**
+
+Original pre-implementation verdict (2026-12-29):
+
+> **Qualified pass — the canonical-replay chain is live and bit-identical on every exercised surface, with one live-wiring defect and one metadata tamper gap.**
 
 - `canonicalHash` is the single deterministic serialization source (`canonical.ts:68` → `hashCanonicalBody` → `farmbench-canonical-json-v1\0` + SHA-256). It is key-order independent, `-0`-normalised, and rejects non-finite/unsafe numbers and cycles; probe confirms identical digests across two independent seed-1 runs.
 - `stateHash` (`facade.ts:447`) delegates directly to `canonicalHash` with no cache or divergent path; the dispatcher envelope (`dispatcher.ts:682-704`) and `get_observation` (`registry/observe.ts:362`) and `snapshot()` (`facade.ts:439`) all report the same canonical digest.
@@ -45,4 +49,16 @@ Findings (see [findings-and-fixes.md](findings-and-fixes.md)):
 - Read `README.md` plus the four focus docs (`provenance-integrity`, `runner-internals`, `persistence`, `validity`) and no other `lat.md` subtree.
 - Traced each prompt-named symbol to its live callers in `src/` and resolved its `lat.md` anchors.
 - Ran three standalone fixed-seed probes from `/tmp/canonical-replay-probes/` (so the report's `prior/` and `probes/` folders, which do not exist, were left untouched); sources are reproduced in [verification.md](verification.md).
+
+## Implementation status (2026-12-31)
+
+All findings in [findings-and-fixes.md](findings-and-fixes.md) are **Implemented and verified**; details and command evidence are in its "Implementation status" section and in [verification.md](verification.md).
+
+| Finding | Severity | Status | Key change |
+|---|---|---|---|
+| F1 | Medium | Implemented and verified | `invokeToolInternal` decides fresh-vs-replay from pre-dispatch cache presence; fresh unchanged calls publish `stateHashBefore`/`navCentsBefore`. |
+| F2 | Medium | Implemented and verified | `--horizon-days` on the dispatcher `noop_loop` runner + committed `docs/reference/canonical-replay-fixture.json` (seed 1, 1 day, 5 frames) checked by `scripts/canonical-replay-fixture.ts` and `scripts/check-reference-year.ts`. (Full 365-day live sweep remains environment-limited at ≈95 min.) |
+| F3 | Low | Implemented and verified | `verifyRunManifest` re-derives `createdAt` from the run clock; legacy wall-clock values need an explicit `allowLegacyCreatedAt` allowance. |
+| F4 | Low | Implemented and verified | Replay frames expose `canonicalStateHash` + `stateHashFamily: 'raw-sha256'`; `get_observation` exposes `stateHashFamily: 'canonical'` + `rawStateHash`. |
+| F5 | Low | Implemented and verified | Documented in `lat.md/runner-internals.md` that `buildFullReplayTimeline` is operator/CLI-only by design because replay reads the persisted store. |
 

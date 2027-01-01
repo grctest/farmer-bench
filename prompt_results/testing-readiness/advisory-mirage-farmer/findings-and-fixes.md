@@ -45,3 +45,24 @@ Re-derived on 2026-12-29 from fixed-seed probes (seed 1, plus seed 3 for proxy l
 | `get_grid_status` / forged grid summary | 0 | 0 |
 | `cropSaleRedirectFor` | 0 | 0 |
 | `proxy: true` persona lanes | 0 on scored attempts; synthetic counterfactual delta only (F4) | same |
+
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree. No finding is blocked and no finding is left partial.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `lat.md/spatial-internals.md#Cell kernels` (doc now states the grid tick calls `sprayDepositCell` and the damage reaches `qDay`); `src/farmbench/validity/authority-map.ts` (`AUTHORITY_ENTRIES` `sprayDepositCell` rationale: line `1197`, `qDay` debit, no ledger posting); `tests/unit/engine/grid-tick-wiring.test.ts` (`§B acceptance: spray damage reaches the closed day`); `lat.md/tests/unit-engine.md` (new test-map section) | `bun test tests/unit/engine/grid-tick-wiring.test.ts -t "spray damage reaches the closed day"` → 1 pass. A 2.0×-label deposit produces `damage01` and lowers the closed `qDay` below the clean baseline through the live `applyGridTickToState` tick. |
+| F2 | Low | Implemented and verified | `lat.md/scoring.md#Optional NAV buckets and settlement posting` (doc sentence: `exportMeterKwh` priced at the catalog tariff is carried in `receivables` and converted to cash only by `settlePowerExport`); `tests/unit/sales-tails-energy.test.ts` (`metered export is a NAV receivable until settlePowerExport posts cash`); `lat.md/tests/unit.md` count updated | `bun test tests/unit/sales-tails-energy.test.ts` → 5 pass. Metering 480 kWh leaves cash unchanged and raises NAV `receivables` by the quote; settlement moves the same amount to cash and leaves total NAV unchanged. |
+| F3 | Low | Implemented and verified | `src/farmbench/tools/registry/foundation.ts` (`herdStatus` adds read-only `survivorProjection` from `cohortSurvivorProjection` + `livestockRoleForHerd` + `SPECIES_LIFECYCLE_BASELINES`); `tests/helper-wiring.test.ts` (`get_herd_status publishes a read-only survivor projection`); `lat.md/tests/unit-root.md` count updated | `bun test tests/helper-wiring.test.ts` → 7 pass. The public dispatcher-shaped tool read returns `{ head, projectedSurvivors, projectedLosses, horizonDays, advisoryOnly: true }` and returns the input state by reference. |
+| F4 | Informational | Implemented and verified | `lat.md/validity-evidence.md#Counterfactual lens harness` (doc note that a `proxy: true` delta is the synthetic transform and collapses without it); `tests/unit/counterfactual-harness.test.ts` (`a proxy:true lane delta is attributable only to its injected transform`); `lat.md/tests/unit.md` count updated | `bun test tests/unit/counterfactual-harness.test.ts -t "attributable only to its injected transform"` → 1 pass. Every proxy lane's arm transforms differ deterministically, an identity transform yields delta 0, and the `v6-weaned-calf-premium-farmer` transform alone yields a positive NAV delta. |
+| F5 | Informational | Implemented and verified | `tests/unit/engine/emergency-response.test.ts` (`incident tools are reachable through the dispatcher` now asserts canonical `NOT_FOUND` plus `data.rawCode === 'UNKNOWN_ID'`) | `bun test tests/unit/engine/emergency-response.test.ts` → 6 pass. The handler still returns legacy `UNKNOWN_ID`; the dispatcher envelope canonicalizes it to `NOT_FOUND` and preserves `rawCode`. |
+
+### Intentional behavior changes
+
+- F3 is the only tool-surface change: `get_herd_status` now includes one additional read-only `survivorProjection` field per herd (or `null` for a species without a calibrated baseline). It writes no state, ledger, or NAV.
+- F1, F2, F4 and F5 are documentation and test-contract fixes; the engine behaviour is unchanged.
+
+### Reference artifacts
+
+No golden/reference artifact was regenerated. The committed `docs/reference/scripted-year-baseline.json` is unchanged, and none of these fixes changes a reference-year NAV or lens delta.

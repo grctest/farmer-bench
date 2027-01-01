@@ -1,6 +1,6 @@
 # Stage 5 — Capital and NAV
 
-Verdict: **Fully functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; F-08 remediated 2026-12-31; full runtime not re-probed)**
 
 Automation and sensor capital post balanced ledger entries, carry condition- or
 lifecycle-based residual NAV exactly once, and take the published forced-liquidation
@@ -66,3 +66,9 @@ haircuts without double counting.
   a test.
 - Forced-liquidation haircut for sensors (0.5) is harsher than automation (0.6),
   consistent with the published table.
+
+## Post-remediation status (2026-12-31)
+
+F-08 is implemented and verified: `automationCapitalCents`, `sensorCapitalCents`
+and `assembleNav` are exported from `scoring.ts`, and `invokeMoveHerd` is
+exported from `housing.ts`. Additive exports only.

@@ -166,11 +166,11 @@ describe('WP-S01 legacy records under an alias still read as one buyer', () => {
     ).toBe(20);
   });
 
-  test('a delivery miss under the spot channel charges the same penalty', () => {
+  test('a retired delivery-miss funds balance no longer publishes a penalty', () => {
     const canonical = getBuyerStanding(
       withMissFunds(baseState(), `delivery_miss:${COUNTERPARTY.elevator}`, 100),
       COUNTERPARTY.elevator,
-    ).deliveryMissPenaltyCents;
+    );
     const aliased = getBuyerStanding(
       withMissFunds(
         baseState(),
@@ -178,9 +178,10 @@ describe('WP-S01 legacy records under an alias still read as one buyer', () => {
         100,
       ),
       COUNTERPARTY.elevator,
-    ).deliveryMissPenaltyCents;
-    expect(aliased).toBe(canonical);
-    expect(aliased).toBe(800);
+    );
+    expect('deliveryMissPenaltyCents' in canonical).toBe(false);
+    expect('deliveryMissPenaltyCents' in aliased).toBe(false);
+    expect(aliased.score).toBe(canonical.score);
   });
 });
 

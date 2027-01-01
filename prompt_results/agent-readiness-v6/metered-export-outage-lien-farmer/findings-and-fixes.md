@@ -81,3 +81,33 @@ Run parameters: seed `mex104-lien-2026`, ruleset `realism_v1`, default opening, 
 | Medium | 3 | MEX-03, MEX-05, MEX-07 |
 | Low | 3 | MEX-06, MEX-10, MEX-11 |
 
+
+## Implementation status (2026-12-31)
+
+All six open findings were implemented at the root cause and verified with targeted tests. Re-verified resolved items (MEX-01, MEX-02, M104-01, M104-03) remain resolved: `generatorUsable` keeps the populated-seam switch rule (`enh-power-continuity.test.ts` passes), the grid-down cash gate still holds (`settlePowerExport` → `GRID_DOWN`, `powerExportQuoteCents().creditCents === 0`), `reportGridOutage` normalises unknown causes to `unclassified`, and pledge/release notices still use `nextCreditSequence`.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| MEX-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/diversification.ts#powerExportLienBlock` (checks `lienSaleGuard(applications, 'power_export')` before the site loop); `tests/unit/final-finance-energy.test.ts` (stale `enablingTool: 'release_lien'` expectation corrected to the guard-derived `pay_off_lien`); `lat.md/enterprise-economics.md#Final energy settlement guards` wording corrected | `bun test tests/unit/metered-export-v6.test.ts` (2 pass); `bun test tests/unit/final-finance-energy.test.ts` (lien-release tests pass) | A `collateral_pledge:power_export` marker now blocks `sell_power_export` and `settle_power_export` with `SALE_REQUIRES_LIEN_RELEASE`, guard-derived `enablingTool` (`pay_off_lien` until a payoff is posted, then `release_lien`), and unchanged state. |
+| MEX-05 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts#creditPowerExportMeter` (meters kWh during an outage instead of dropping them; `powerExportQuoteCents` reports `gridDown` and zero credit; `settlePowerExport` stays `GRID_DOWN`); `src/farmbench/engine/diversified-enterprises.ts#settleEnergyContracts` (reports `gridDown` / `exportStrandedKwh`) | `bun test tests/unit/engine/solar-radiation-readiness.test.ts` (F-07 passes); `bun test tests/unit/metered-export-v6.test.ts` (MEX-05 pass, 1 test) | Export kWh accrued on a day-365 outage stay on the meter until the grid returns, then pay once at the engine tariff. Cash still cannot post while the grid is down. |
+| MEX-07 | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts#powerOutageGeneratorReadiness`, `#applyPlaybookAssetEffect`, `#respondToIncident` (refuse `NO_GENERATOR_SOURCE` / `GENERATOR_NEEDS_FUEL`; arm `autoTransfer` with a fuelled source); `src/farmbench/tools/registry/emergency-response.ts` (maps refusal codes to `enablingTool: buy_automation` / `refuel_generator`) | `bun test tests/unit/engine/emergency-response.test.ts` (6 pass); `bun test tests/unit/metered-export-v6.test.ts` (2 MEX-07 tests pass) | `respond_to_incident(action: start_generator)` is no longer a paid no-op: it refuses before charging without a source/fuel, and otherwise sets `autoTransfer: true` so backup power is available. |
+| MEX-06 | Low | Implemented and verified | `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` (`autoTransfer: otherAutomation.length > 0`) | `bun test tests/unit/metered-export-v6.test.ts` (MEX-06 passes); `bun test tests/unit/engine/enh-power-continuity.test.ts` (8 pass, preserves MEX-01/GAT-04) | Selling the only `generator_auto_transfer` clears `autoTransfer` even while an infrastructure generator (registered with `grantAutoTransfer: false`) remains, so the switch is one capability with one owner. |
+| MEX-10 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` (`inputSchema` added to `settle_energy_contracts`, `sell_power_export`, `settle_power_export`; closed objects with `additionalProperties: false`, ignored price keys kept only as documented no-op echoes) | `bun test tests/unit/metered-export-v6.test.ts` (2 MEX-10 tests pass: `toolSchemaStatus` hand-written + ignored-arg echo); `bun test tests/unit/tools/schema-rollout.test.ts` (2 pass) | The three tools are no longer `permissive` and remain callable under `FARMBENCH_STRICT_SCHEMAS=1`; caller price/qty still never changes cash. |
+| MEX-11 | Low | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable` (gates on a live grid with meter balance or an unsettled site; digesters removed) and `#visibleProfitOpportunities` (advertises `sell_power_export` only for a live metered balance) | `bun test tests/unit/metered-export-v6.test.ts` (2 MEX-11 tests pass); `bun test tests/unit/crossfixes-scoring-scheduler.test.ts` (4 pass) | A metered, grid-up balance advertises `sell_power_export`; after payout the lever disappears; a downed grid hides it; an unmetered converted site still routes to `settle_energy_contracts` discovery. |
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/metered-export-v6.test.ts` | PASS — 10/10 |
+| `bun test tests/unit/final-finance-energy.test.ts` | MEX-03 lien tests PASS (6/7 total; pre-existing unrelated `settle_biogas_revenue` `NOT_DUE` failure remains) |
+| `bun test tests/unit/engine/solar-radiation-readiness.test.ts` | PASS — 13/13 |
+| `bun test tests/unit/engine/emergency-response.test.ts` | PASS — 6/6 |
+| `bun test tests/unit/engine/enh-power-continuity.test.ts` | PASS — 8/8 |
+| `bun test tests/unit/crossfixes-scoring-scheduler.test.ts` | PASS — 4/4 |
+| `bun test tests/unit/tools/schema-rollout.test.ts` | PASS — 2/2 |
+| `bun test tests/unit/engine/enh-automation-rule-assets.test.ts` | PASS — 4/4 |
+| `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | PASS — 12/12 |
+| `bun test tests/unit/engine/solar-radiation-readiness.test.ts` + `enh-power-continuity.test.ts` | PASS |
+| `bunx biome check src/farmbench/tools/registry/diversification.ts src/farmbench/engine/automation-assets.ts src/farmbench/engine/profit-opportunities.ts tests/unit/metered-export-v6.test.ts` | PASS (0 errors; pre-existing `noShadow` warning in `automation-assets.ts`) |
+| `lat check` | No new errors from this change; repo has pre-existing broken `@lat` references (e.g. `lat.md/enterprise-economics.md:43` `MAX_IP_PREMIUM_CENTS_PER_BU`) |

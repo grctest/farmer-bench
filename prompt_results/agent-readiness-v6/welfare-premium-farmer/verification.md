@@ -83,3 +83,32 @@ authority) and `farmMeetsWelfareStandard` gates only certification.
 Read-only inspection (`cat`, `rg`, `sed`). No source, test, catalog, config or
 `lat.md/` file was modified. No `bun test`, full check chain, or live model
 provider was run.
+
+## Post-remediation verification (2026-12-31)
+
+The findings were re-checked against the current tree and remediated. All
+commands were run from `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-welfare-premium-farmer.test.ts` | **pass** — 17 pass, 0 fail, 126 expect() calls |
+| `timeout 180 bun test tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts` | **pass** — 15 pass, 0 fail, 171 expect() calls |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-routine-procedures.test.ts tests/unit/husbandry-pen-cleaning.test.ts` | **pass** — 15 pass, 0 fail, 83 expect() calls |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` | **pass** — 11 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-dairy-cull-replacement-farmer.test.ts` | **pass** — 15 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts` | **pass** — 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` | **pass** — 14 pass, 0 fail |
+| `timeout 180 bun test tests/unit/anti-mint.test.ts` | **pass** — 1 pass, 0 fail |
+| `timeout 180 bunx biome check --write <touched files>` | **pass** — no errors (8 pre-existing warnings) |
+| `timeout 120 lat check` | no new error on the two edited lat.md lines; repo-wide output carries 307 pre-existing errors |
+
+Notes:
+
+- `tests/unit/entity-readiness/animals-dairy-cow.test.ts` reports 41 pass /
+  1 fail on `F-10 dry-off leaves one dry-state lactation day`; that is outside
+  the WPF findings and unrelated to the touched code (no dry-off/lactation
+  change). `tests/unit/narrow-seams.test.ts` reports 3 unrelated failures
+  (input-schema rejection of caller `transportHours` on `send_to_processing`
+  and a storage/certification seam) that predate this remediation.
+- No fixed-seed 365-day dispatcher probe was run; the economic verdict remains
+  source-verified and regression-tested only.

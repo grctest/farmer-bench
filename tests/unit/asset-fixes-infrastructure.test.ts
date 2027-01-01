@@ -181,7 +181,16 @@ describe('asset fixes: infrastructure overdue clock and status', () => {
         },
       },
     };
-    expect(infrastructureOverdueDays(inspected, assetOf(inspected))).toBe(10);
+    expect(infrastructureOverdueDays(inspected, assetOf(inspected))).toBe(0);
+    // An inspection satisfies the crop year it happens in; the next deadline is
+    // the year-2 due day (110), so on year 2 day 111 the asset is 1 day overdue.
+    const nextYearState = {
+      ...inspected,
+      clock: { ...inspected.clock, yearIndex: 2, day: 111 },
+    };
+    expect(
+      infrastructureOverdueDays(nextYearState, assetOf(nextYearState)),
+    ).toBe(1);
   });
 
   test('F-06 status discloses overdue days, service factor and enabling tool', () => {

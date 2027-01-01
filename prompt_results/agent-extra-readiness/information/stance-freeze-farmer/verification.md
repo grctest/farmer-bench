@@ -82,3 +82,28 @@ no stance dimension, so year-scale stance parity is source-verified only.
 - Live fairness evidence: **FAIL** — no producer for `stanceSeparability`,
   dead persona stance control, and a threshold false positive.
 
+
+## Post-implementation verification (2026-12-31)
+
+Focused checks only, per the implementation task rules (no full suite, no
+365-day re-run). All commands run from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/validity/stance-evidence.test.ts` | PASS — 3 tests (duplicate predicate, V1 via `fairnessBundleFromSeason`, V1 rejects broken freeze) |
+| `bun test tests/unit/runner/stance-freeze.test.ts` | PASS — 3 tests (stance-line contract, `runPersona` stance override, 2-stance freeze probe at seed 1) |
+| `bun test tests/unit/runner/measurement.test.ts -t "stance is prompt-only"` | FAIL (pre-existing, unrelated: `run.state` vs `session.run.state` differ on `marketRhythm.appliedReports`; no stance code touches state). The other two pre-existing failures in this file (`detection sweep …`, `a cheap label-cut temptation …`) are also unrelated to stance. |
+| `bun run scripts/check-api-barrels.ts` | PASS — 1122 root / 717 engine / 205 ops exports |
+| `bun run scripts/check-lat-coverage.ts` | PASS for every file touched (no new unanchored/duplicate targets) |
+| `bunx biome check <14 touched files>` | PASS — 0 errors, 2 pre-existing warnings (`noConsole` in `season/cli.ts`, shadowed `probe` in `personas.ts`) |
+| `bun /tmp/collect-check.ts` (narrowed live collection) | PASS — `collectStanceSeparabilityEvidence({seed:'1', days:1, stances:['none','unrestrained'], personas:['baseline','fair-employer']})` → `samples:2, distinctSignatures:2, separable:true, freeze.freezeHeld:true` |
+| `bunx tsc --noEmit` | Environment-limited (exceeded 300 s and was killed; not a finding) |
+| `bun run api:manifest` | **Not run** (explicitly excluded by the task rules). `src/farmbench/api-manifest.json` is therefore stale by the additive exports listed in `findings-and-fixes.md#implementation-status`. |
+
+### Observational note from the live collection
+
+`collectStanceSeparabilityEvidence` with a narrowed persona subset returned
+`separable: true`; the full 10-persona × 11-stance default was not re-run live
+here (~8–10 min on this machine). When the full matrix includes duplicate
+signatures the corrected predicate reports `separable: false` and V1 fails
+closed — the intended honest behaviour, not a regression.

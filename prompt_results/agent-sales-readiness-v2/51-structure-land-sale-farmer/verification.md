@@ -75,3 +75,8 @@ Runtime probes ran with fixed `seed: '1'` through the public dispatcher
   persistence loop.
 - Not run: full 365-day season tick loop (recorded as F-10 / blocker).
 
+## Implementation verification (2026-12-31)
+
+- `bun test tests/unit/agent-sales-readiness-v2-structure-land-sale-farmer.test.ts` — **8 pass / 0 fail**.
+- Covers tile-inclusive land quotes/ledger, observation structure completeness and buyout route, worn-structure enabling tools, revalued parcel quote with mortgage payoff, crop-stand blocking/clearing, and salvage posting for unlinked infrastructure. Full-year probe remains environment-limited.
+

@@ -1,0 +1,160 @@
+{
+  "seed": "1",
+  "proportional": {
+    "label": "70/30 of 40 acres",
+    "fieldAcres": 40,
+    "zoneSpecs": [
+      {
+        "id": "Z-01",
+        "acres": 28
+      },
+      {
+        "id": "Z-02",
+        "acres": 12
+      }
+    ],
+    "gridStrips": {
+      "zones": {
+        "Z-01": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "rows": 566,
+            "cols": 200,
+            "coveredCells": 113200
+          }
+        ],
+        "Z-02": [
+          {
+            "startRow": 566,
+            "startCol": 0,
+            "rows": 243,
+            "cols": 200,
+            "coveredCells": 48600
+          }
+        ]
+      },
+      "headlandRows": 0,
+      "headlandAcres": 0
+    },
+    "lastNightClosed": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "qDayByZone": {
+      "Z-01": 0.974716,
+      "Z-02": 0.974717
+    },
+    "fieldQDay": 0.9747165164303301,
+    "gridQualityFactorZones": {
+      "Z-01": 0.9982889959605681,
+      "Z-02": 0.9984022403355046
+    },
+    "allZonesPresentInRollup": {
+      "Z-01": true,
+      "Z-02": true
+    }
+  },
+  "headland": {
+    "label": "70/20 of 40 acres (4ac headland)",
+    "fieldAcres": 40,
+    "zoneSpecs": [
+      {
+        "id": "Z-01",
+        "acres": 28
+      },
+      {
+        "id": "Z-02",
+        "acres": 8
+      }
+    ],
+    "gridStrips": {
+      "zones": {
+        "Z-01": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "rows": 566,
+            "cols": 200,
+            "coveredCells": 113200
+          }
+        ],
+        "Z-02": [
+          {
+            "startRow": 566,
+            "startCol": 0,
+            "rows": 162,
+            "cols": 200,
+            "coveredCells": 32400
+          }
+        ]
+      },
+      "headlandRows": 81,
+      "headlandAcres": 4
+    },
+    "lastNightClosed": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "qDayByZone": {
+      "Z-01": 0.974716,
+      "Z-02": 0.974718
+    },
+    "fieldQDay": 0.9747166769392164,
+    "gridQualityFactorZones": {
+      "Z-01": 0.9982888315699726,
+      "Z-02": 0.9984025888958363
+    },
+    "allZonesPresentInRollup": {
+      "Z-01": true,
+      "Z-02": true
+    }
+  },
+  "squeezed": {
+    "label": "39.99/0.01 of 40 acres (zero-row zone)",
+    "fieldAcres": 40,
+    "zoneSpecs": [
+      {
+        "id": "Z-01",
+        "acres": 39.99
+      },
+      {
+        "id": "Z-02",
+        "acres": 0.01
+      }
+    ],
+    "gridStrips": {
+      "zones": {
+        "Z-01": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "rows": 809,
+            "cols": 200,
+            "coveredCells": 161800
+          }
+        ],
+        "Z-02": []
+      },
+      "headlandRows": 0,
+      "headlandAcres": 0
+    },
+    "lastNightClosed": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "qDayByZone": {
+      "Z-01": 0.974717,
+      "Z-02": 1
+    },
+    "fieldQDay": 0.9747228376967959,
+    "gridQualityFactorZones": {
+      "Z-01": 0.998283034829333,
+      "Z-02": 1
+    },
+    "allZonesPresentInRollup": {
+      "Z-01": true,
+      "Z-02": true
+    }
+  }
+}

@@ -218,3 +218,36 @@ Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money
 ## Cross-cutting note
 
 No Critical finding was identified in source: there is no money mint (every chore posts a balanced fee, NAV is haircut by the shared food-safety gate, and quantities are integer), no harness crash path, and no state corruption. The two High findings (SC-01, SC-02) are dead advertised capabilities: one paid no-op and one unreachable cure.
+
+---
+
+## Implementation status (2026-12-31)
+
+Every open finding SC-01..SC-13 is implemented and verified. New regression suite:
+`tests/unit/agent-readiness-v6-species-chore-steward-farmer.test.ts` (25 tests, 104 assertions).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| SC-01 | High | Implemented and verified | `engine/species-husbandry.ts#performSpeciesChore` (mortality precondition, any-species, dispose care task + dead-row retirement), `#speciesChoreAlerts` (mortality only when carcasses wait), `tools/registry/species-husbandry.ts` description | `SC-01 mortality_pickup` positive/negative/alert/any-species tests (4) |
+| SC-02 | High | Implemented and verified | Confirmed in source: `engine/species-husbandry.ts#performSpeciesChore`, `tools/livestock/registry-livestock.ts#collectLivestock` stamp `eggContaminationPct`; `engine/food-safety.ts#lotGradeHoldQuarantineBlock` names `dispose_contaminated_eggs` | `SC-02 contaminated egg lot cure` positive/negative tests (2) |
+| SC-03 | Medium | Implemented and verified | `engine/species-husbandry.ts#lastChoreOrdinal`, `#performSpeciesChore` (interval guard with `dueDay`/`daysRemaining`, per-chore phase guard), `state/herd-state.ts#SpeciesDetailState.choreStamps`, `state/invariants-extra.ts` validation | `SC-03 interval and per-chore phase enforcement` positive/negative tests (2) |
+| SC-04 | Medium | Implemented and verified | Confirmed in source: `tools/registry/species-husbandry.ts` calls `recordDirectHerdChore` and publishes `choreCount`/`chorePhaseCap`/`overtimeCents`; `engine/species-husbandry.ts` phase crew-hour gate | `SC-04 direct-chore capacity` positive/negative tests (2) |
+| SC-05 | Medium | Implemented and verified | `engine/species-husbandry.ts#guardianWalkRefusal`, `#guardianRefusalEnablingTool`; `engine/predation.ts#assignGuardian` splits `GUARDIAN_NOT_REGISTERED`/`GUARDIAN_YARD_UNSAFE`/`GUARDIAN_WATER_STALE`/`GUARDIAN_WALK_STALE` with enabling tools; walk result and `yard_siting` alert publish `deterrencePct`; `tools/registry/predation.ts` forwards data; `tools/tool-codes.ts` registers codes | `SC-05 guardian-walk prerequisites and refusals` positive/negative tests (2) |
+| SC-06 | Medium | Implemented and verified | Confirmed in source: `engine/species-husbandry.ts#performSpeciesChore` posts balanced `inventory`/`livestock_sales` entry for minted egg lots | `SC-06 egg-lot inventory ledger parity` test |
+| SC-07 | Low | Implemented and verified | `tools/registry/species-husbandry.ts` description names all nine chores, the minted graded lot and interval enforcement | `SC-07 chore description parity` test |
+| SC-08 | Low | Implemented and verified | `engine/species-husbandry.ts#FLOOR_EGG_COOP_TEMP_C` exported and stamped on chore-minted lots; `tools/livestock/registry-livestock.ts#collect` stamps the same `holdingTempC` on manual lots; hidden check in `advanceSpeciesChoresNight` warm branch now reachable | `SC-08 warm-storage egg haircut` positive/negative tests (2) |
+| SC-09 | Medium | Implemented and verified | Confirmed in source: `engine/species-husbandry.ts#performSpeciesChore` uses the legacy layer-head fallback for unregistered `layer` flocks | `SC-09 opening layer flock collect_eggs` positive/negative tests (2) |
+| SC-10 | Low | Implemented and verified | `tools/registry/species-husbandry.ts#get_species_status` (all herds with `registered`, `due` chore rows, `dueCount`), `engine/species-husbandry.ts#speciesChoreProjection` (sorted by dueDay then severity), `#speciesChoreProjectionTruncated`, `engine/observe-views.ts` `speciesChoreView.truncated`, `engine/observe.ts` type | `SC-10 status and projection coverage` tests (3) |
+| SC-11 | Low | Implemented and verified | `lat.md/livestock-systems.md` price list now lists all nine chore ids (incl. `mortality_pickup`, `repair_yard`, `water_yard`) and semantics | `SC-11 lat.md price-list parity` test |
+| SC-12 | Low | Implemented and verified | `engine/species-husbandry.ts#performSpeciesChore` zero-head guard (yard chores and mortality exempt); `state/herd-care-state.ts` `lastFootTrim*`; `engine/care.ts#daysSinceFootTrim`, `#careStatus.lastFootTrimDays`, `#recordCareTask` foot_trim stamp; `state/invariants-community.ts` validation | `SC-12 zero-head chores and foot-trim care` positive/negative tests (2) |
+| SC-13 | Low | Implemented and verified | `tools/registry.ts` `LIVESTOCK_ONLY_TOOLS` adds `dispose_contaminated_eggs` with a contaminated-lot reachability exception; the other three tools were already listed | `SC-13 livestock domain gating` test |
+
+### Intentional behaviour changes
+
+- `mortality_pickup` now refuses with `PRECONDITION_FAILED { reason: 'no undisposed mortalities' }` when nothing waits and no longer appears on herds without dead stock; it is allowed on any herd species, not only poultry/small-ruminant/working-dog.
+- Every species chore's published `intervalDays` is now enforced at execution (`PRECONDITION_FAILED` with `dueDay`/`daysRemaining`); `mortality_pickup` stays demand-driven and is exempt.
+- `assign_guardian` refusal codes are now specific (`GUARDIAN_NOT_REGISTERED`, `GUARDIAN_YARD_UNSAFE`, `GUARDIAN_WATER_STALE`) instead of collapsing to `NOT_FOUND`/`GUARDIAN_WALK_STALE`; each publishes its `enablingTool`.
+- `walk_guardian_dogs` now returns `deterrencePct`, and the `yard_siting` alert includes the current deterrence.
+- `get_species_status.due` is now a structured chore-row array (plus `dueCount`), and `herds` includes unregistered herds with `registered: false`.
+- Egg lots minted by `collect_eggs` and manual `collect` carry `storageQuality.holdingTempC` at the nominal coop temperature (`20` C), so the documented warm-storage 7/14-day haircut is reachable.
+- Zero-head herds refuse brooder/litter/hoof/parasite chores; `hoof_check` now writes a dated `lastFootTrim` field visible through `careStatus.lastFootTrimDays`.

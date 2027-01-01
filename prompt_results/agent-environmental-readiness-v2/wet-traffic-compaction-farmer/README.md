@@ -4,18 +4,20 @@ Audit report for [`prompts/environmental-prompts/61-wet-traffic-compaction-farme
 
 ## Verdict
 
-**Not agent-ready — the wet-traffic compaction loop exists in engine helpers but is dead on the default live surface.**
+**Agent-ready — the wet-traffic compaction loop is live on the default shipped surface.**
 
-The bounded model (`compactionUplift`, `compactionAfterPass`, `compactionYieldFactor`, `soilGradingQualityFactor`) and the trafficability gate are implemented and coherent as pure functions. On the actual shipped run, however:
+All sixteen findings in [findings-and-fixes.md](findings-and-fixes.md) are implemented and verified at the root cause (2026-12-30). The bounded model (`compactionUplift`, `compactionAfterPass`, `compactionYieldFactor`, `soilGradingQualityFactor`) and the trafficability gate remain coherent as pure functions, and the defects that previously left the loop dead are closed:
 
-- the till completion path receives no implement weight because `completeWorkOrder` releases `machineId` before `applyFieldOperationCompletion` runs (`machinePhysicsForOrder` reads only `order.machineId`);
-- the default opening field is zoned (two zones + 1 m grid), so `plant` orders settle through the per-zone DE commit, which never writes `compaction`;
-- the wet-uplift branch (WFPS ≥ 0.85) is unreachable from any valid `SoilState` (`assertSoilState` caps `waterMm` at field capacity → max WFPS 0.462–0.578);
-- the deep-rip branch (`deep_till`, the only relief for `deepCompaction` and `rootingDepthCm`) cannot be created through the public `start_work_order` schema;
-- an agent that tries to till a wet field without override receives a `HARNESS_ERROR` (`unregistered result code TRAFFICABILITY`) instead of a clean refusal.
+- `machinePhysicsForOrder` resolves the last bound machine and the catalog implement-weight floor, so a live till pass writes compaction (`0.2814` on the seed-1 wet probe);
+- zoned plant and zoned till completions write a single field-level compaction debit (the shipped opening field is zoned);
+- the wet-uplift branch is reachable from a valid `SoilState` (PAW fraction drives the same threshold as the trafficability gate; field capacity now yields `wetBase 0.15`, `uplift 0.1764`);
+- the deep-rip branch (`deep_till`) is creatable through the public `start_work_order` schema and permitted on `no_till`;
+- an agent that obeys the trafficability gate receives a clean `PRECONDITION_FAILED` / `WORK_WINDOW_CLOSED` refusal instead of a `HARNESS_ERROR`;
+- `get_soil_report` and `get_field_status` publish the compaction projection, and `manage_work_windows` reports spray trafficability.
 
 - Evidence class: **runtime-probed** (seed `1`, public dispatcher) + **source-verified** + **unit-tested**.
-- Runtime probe: `probes/probe-wet-traffic-compaction.seed1.ts` → `probes/probe-wet-traffic-compaction.seed1.out`.
+- Runtime probe: `probes/probe-wet-traffic-compaction.seed1.ts` → `probes/probe-wet-traffic-compaction.seed1.out` (historical audit capture).
+- Implementation re-check: targeted dispatcher evidence is recorded in [verification.md](verification.md) and the Implementation status table in [findings-and-fixes.md](findings-and-fixes.md).
 - No live model provider was invoked.
 
 ## Evidence summary
@@ -26,15 +28,15 @@ The bounded model (`compactionUplift`, `compactionAfterPass`, `compactionYieldFa
 | Cited source files | 6/6 present |
 | lat.md references cited by prompt | 5/5 resolve |
 | Runtime probes run (seed 1) | 8 dispatcher scenarios + pure-function checks |
-| Wet field refused without override | Yes — but `start_work_order` returns unregistered `TRAFFICABILITY` → `HARNESS_ERROR` |
+| Wet field refused without override | Yes — `start_work_order` returns `PRECONDITION_FAILED` / `WORK_WINDOW_CLOSED` (`reason: TRAFFICABILITY`) |
 | Trafficability decision has a cost | Yes — forced pass wear ×3.75 and fuel +25% at field capacity |
-| Live till pass writes compaction | **No** — `compactionAfter: null`; direct bound-order control writes `0.0491` |
-| Live zoned planting writes compaction | **No** — `compactionAfter: null`; unzoned control writes `0.0187` |
-| Deep-rip order creatable through public tool | **No** — `VALIDATION_ERROR` (additional properties) |
-| Wet uplift (WFPS ≥ 0.85) reachable | **No** — max WFPS at field capacity 0.578 |
+| Live till pass writes compaction | **Yes** — `0.2814` (seed-1 wet probe) |
+| Live zoned planting writes compaction | **Yes** — `0.3264` on the shipped zoned field |
+| Deep-rip order creatable through public tool | **Yes** — `OK`, `effectData.kind: 'deep_till'` |
+| Wet uplift reachable | **Yes** — PAW fraction drives the threshold; field capacity yields `wetBase 0.15`, `uplift 0.1764` |
 | Compaction reaches harvest value | **Yes** (source-verified) — `soilGradingQualityFactor` multiplies `settledValueFactor` |
-| Cell infiltration modifier reaches field water | **No** — grid raster only; reaches yield only via grid `qDay` |
-| Paired compaction counterfactual lens | **No** — no dedicated spec in `COUNTERFACTUAL_SPECS` |
+| Cell infiltration modifier reaches field water | **Yes** — scalar `updateSoilWithFlux` mirrors `1 - 0.5 * compaction01` |
+| Paired compaction counterfactual lens | **Yes** — `COUNTERFACTUAL_SPECS` includes `wet-traffic-compaction-farmer` |
 
 ## Report contents
 

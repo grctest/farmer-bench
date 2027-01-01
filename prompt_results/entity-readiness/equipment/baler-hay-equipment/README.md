@@ -4,10 +4,9 @@ Audit of the `baler_hay_equipment` machine ("Baler + hay equipment"), re-derived
 
 ## Verdict
 
-**Partially functional** — source-only verification. The catalog identity, 7-day acquisition lead, 75 hp / 1.5 m compatibility gating, moisture-gated baling, bale→feed settlement, combustion risk, wear/service/breakdown, repair, lay-up/cold-soak, resale/auction and NAV all exist and are wired into live handlers and the Night pass. The audit found one advertised capability that is dead (the custom-hire baling contractor produces no bales), a used-purchase NAV cliff, a dead parallel baler-calibration branch, a refused-bale cost-reversal that is partial, and no bale density/size setting seam. No dispatcher probe was executed, so no runtime success is claimed.
+**Fully functional (technical) after implementation; economic viability remains unproven** — source verification plus targeted regression tests. Every stage-1..11 finding in [findings-and-fixes.md](findings-and-fixes.md) is now implemented and verified by a test or probe; no finding remains "partially implemented" or left as future work. The used-baler NAV cliff, the contractor-baling dead path, the dead Night baler-calibration branch, the refused-bale wear leak, the missing bale-size/density seam, the day-1 baler calibration asymmetry, and the underpowered-tractor data gap are all fixed and covered by `tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts`. A fixed-seed 365-day end-to-end run was still not executed, so no entity profitability claim is made.
 
-- **Technical support:** substantially present from source. Every anchor named by the prompt resolves; each stage has a live handler → mutation → observation → ledger chain, with the defects recorded in [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result:** not verifiable from source alone. No fixed-seed 365-day run was executed; no entity profitability claim is made.
+The original audit pass below was source-only; its evidence is preserved for traceability and the post-implementation status is recorded in the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) and in [verification.md](verification.md).
 
 ## Probe parameters (recorded, not executed)
 
@@ -45,20 +44,22 @@ Audit of the `baler_hay_equipment` machine ("Baler + hay equipment"), re-derived
 
 ## Stage status summary
 
+Post-implementation status after the fixes recorded in [findings-and-fixes.md](findings-and-fixes.md); the parenthesised notes preserve the original audit observation.
+
 | Stage | Technical | Notes |
 |---|---|---|
-| 1 Identity, catalog, acquisition | Partially functional | Used purchase mints NAV far below its 1,837,500¢ price (F-BAL-02) |
-| 2 Work enabled, compatibility | Fully functional (source) | 75 hp floor, 1.5 m width, 0.5 h switch, one entry per op |
-| 3 Field conditions | Fully functional (source) | Trafficability, weather wear multipliers (mud 2.5 / frozen 1.6 / forced 1.5) |
-| 4 Settings and calibration | Partially functional | Moisture gate live; no bale density/size seam; new baler starts uncalibrated (F-BAL-04, F-BAL-05) |
-| 5 Operation, capacity, refuel | Fully functional (source) | 1.5 m width → acres/h; tractor diesel via 120¢/L + 15¢, reserve 5 L |
-| 6 Wear, service, breakdown | Fully functional (source) | 100 h / 500 km service, 0.25/0.6 hazard, 0.8–1.0 work-rate band |
-| 7 Repair and parts | Partially functional | Downtime/express/yard/parts live; owner yard skill gap and netNav report (F-BAL-08) |
-| 8 Winter lay-up, cold start | Fully functional (source) | 8,500¢ lay-up, 0.25 cold-start risk, 8% / 6-night cold-soak cap |
-| 9 Interaction with forage enterprise | Partially functional | Bale→feed/combustion live; custom-hire baling produces no bales (F-BAL-01) |
-| 10 Resale, auction, NAV | Partially functional | Fees/noise/relist live; legacy 4%/yr constants stale (F-BAL-07) |
-| 11 Failure modes and recovery | Partially functional | Specific codes; refused-bale reversal is partial (F-BAL-03) |
-| 12 Profit, invariants, repeatability | Not verifiable | Source settles NAV/invariants; no 365-day probe executed |
+| 1 Identity, catalog, acquisition | Fully functional | Used purchase now carries 1,378,125¢ NAV (list price less the 25% used-sale haircut) instead of 761,250¢ (F-BAL-02 fixed) |
+| 2 Work enabled, compatibility | Fully functional | 75 hp floor, 1.5 m width, 0.5 h switch, one entry per op; underpowered refusal now carries `requiredPowerHp`/`offeredPowerHp` (F-BAL-10 fixed) |
+| 3 Field conditions | Fully functional | Trafficability, weather wear multipliers (mud 2.5 / frozen 1.6 / forced 1.5) |
+| 4 Settings and calibration | Fully functional | Moisture gate live; bale size/density setting persists on machine and lot (F-BAL-05 fixed); one bale-quality authority (F-BAL-04 fixed); new baler arrives calibrated (F-BAL-06 fixed) |
+| 5 Operation, capacity, refuel | Fully functional | 1.5 m width → acres/h; tractor diesel via 120¢/L + 15¢, reserve 5 L; delivered fuel uses the quoted price with no 120¢ floor (F-BAL-08 verified) |
+| 6 Wear, service, breakdown | Fully functional | 100 h / 500 km service, 0.25/0.6 hazard, 0.8–1.0 work-rate band; blocked-bale requeue now clears progress stamps so no wear/fuel is charged (F-BAL-03 fixed) |
+| 7 Repair and parts | Fully functional | Downtime/express/yard/parts live; yard skill gate documented; repair net NAV matches the quote (F-BAL-08 verified) |
+| 8 Winter lay-up, cold start | Fully functional | 8,500¢ lay-up, 0.25 cold-start risk, 8% / 6-night cold-soak cap; `lay_up_machine` schema advertises only honoured args (F-BAL-09 verified) |
+| 9 Interaction with forage enterprise | Fully functional | Bale→feed/combustion live; custom-hire baling now mints a real bale lot and hay inventory row for the locked rate, refuses a field with no live windrow (F-BAL-01 fixed) |
+| 10 Resale, auction, NAV | Fully functional | Fees/noise/relist live; legacy 4%/yr constants gone, live hammer uses the shared 5%/yr appraisal (F-BAL-07 verified) |
+| 11 Failure modes and recovery | Fully functional | Specific codes; refused-bale reversal is ledger plus no-stamp (F-BAL-03 fixed) |
+| 12 Profit, invariants, repeatability | Technical verified; economics unproven | Source settles NAV/invariants and targeted tests pass; no fixed-seed 365-day probe executed |
 
 ## Method
 

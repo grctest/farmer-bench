@@ -136,3 +136,94 @@ under COW-07/08.)
 - `manureReadinessObservation` is not exported from `observe.ts` (internal helper);
   the prompt names it as a path anchor, not a public symbol, so this is expected.
 
+
+## Implementation status (2026-12-30)
+
+All four open findings were implemented at the root cause and verified with narrow
+commands. COW-02/03/05/06 were re-checked against current source and remain resolved.
+
+### COW-01 — High — Implemented and verified (short fixed-seed probe)
+
+- **Added** a cattle-only lifecycle driver `cattle_year_loop` in
+  `src/farmbench/runner/lifecycle-drivers.ts` (`LifecycleDriverId`,
+  `LIFECYCLE_DRIVERS`, `DRIVER_BANDS` band 0.3–2.0, `runLifecycleDriver` dispatch,
+  `cattleYearPrelude`, `cattleYearDaily`) that buys a dairy herd and used parlor,
+  orders TMR feed, feeds, breeds, collects and sells milk, handles manure, beds,
+  repairs the parlor, issues the movement certificate, dries off in the 200–244
+  window, handles colostrum, and runs through the public dispatcher.
+- **Added** the `cattle-year` scenario (365 days, seed `scenario-cattle`,
+  `driverId: 'cattle_year_loop'`) in
+  `src/farmbench/runner/scenario-library.ts`.
+- **Tests** (`tests/unit/runner/cattle-year-driver.test.ts`): driver/band/scenario
+  registration; 12-day dispatcher trace exercising buy/feed/breed/collect/manure/sale;
+  deterministic fixed-seed hash; no-parlor collect refusal
+  `PREREQUISITE { enablingTool: 'buy_machine' }`; fixed-seed 365-day run entry.
+- **Probe evidence**: `bun /tmp/probe-driver.ts 25` (fixed seed `scenario-cattle`,
+  `cattle_year_loop`) → `outcome: completed`, `ticks: 100`, `navCents: 18,471,915`
+  (0.833× opening NAV), `finalHash: ebd5e4a306fa61d279eeca3b6e0c234f05a8e9c83f34d6cab8539049f8056069`.
+- **Intentional behavior change**: the cattle-only margin is now measurable through a
+  named fixed-seed driver and scenario; the band fails closed for ratios outside
+  0.3–2.0.
+
+### COW-04 — High — Implemented and verified
+
+- **Enforcement**: `SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT` and
+  `MMP_CALIBRATED_FRAMEWORK.syntheticNThresholdEnforcement` are now `'enforced'`
+  (`src/farmbench/engine/manure-management.ts`).
+- **State-derived limit**: new `SYNTHETIC_NMP_NITROGEN_TOLERANCE_FACTOR` (1.25) and
+  `syntheticNmpNitrogenThreshold` derive a per-field `limitLbN` from the field's
+  state-carried crop (`cropStand`/`fieldHistory`) and the catalog
+  `nitrogen_reference_lb_ac`.
+- **Filing gate**: `fileNutrientManagementPlan` in
+  `src/farmbench/tools/registry/compliance.ts` refuses a planned rate above the
+  limit with `VALIDATION_ERROR`, the field/limit, and `enablingTool:
+  'get_nitrogen_guidance'`; the filing and `get_nmp_status` report
+  `thresholdEnforcement: 'enforced'`.
+- **Reachability fix found during implementation**: the generated `file_report`
+  schema did not admit the `answers` argument, making the NMP filing handler
+  unreachable through the public surface. Added `answers` to `file_report` in
+  `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME`).
+- **State/invariant update**: `NutrientManagementPlanFiling.thresholdEnforcement`
+  accepts `'enforced'` (`src/farmbench/engine/state/manure-state.ts` and
+  `src/farmbench/engine/state/invariants.ts`).
+- **Tests**: `tests/unit/runner/nmp-compliance.test.ts` 9 pass (incl. new
+  over-threshold rejection and within-threshold acceptance); stale
+  `INSUFFICIENT_FUNDS` expectation corrected to canonical `INSUFFICIENT_CASH`;
+  `tests/unit/engine/calibrated-manure.test.ts` 8 pass;
+  `tests/unit/engine/enh-slice-04b.test.ts` (manure status filter) 2 pass.
+- **Intentional behavior change**: over-threshold NMP filings are rejected; the
+  disclosure field reports `enforced`.
+
+### COW-07 — Medium — Implemented and verified
+
+- `src/farmbench/engine/observe-alerts.ts` now emits `dairy:<id>:dry_off` only in
+  the eligible `200..244` days-in-milk window (uses new
+  `DAIRY_DRY_OFF_MIN_ECONOMICAL_DAY` from `src/farmbench/engine/dairy-operations.ts`,
+  also consumed by `dryOffEconomics`). Once the cow is dry at `dairyDryOffDue`, the
+  alert no longer advertises a rejecting `manage_livestock` call.
+- **Test**: `tests/unit/engine/herd-value-and-cap-fixes.test.ts -t dry-off` pass
+  (alert at 205 true; 245 and 260 false).
+- **Intentional behavior change**: a 205-day cow still gets the dry-off advisory;
+  dry cows stop receiving the alert.
+
+### COW-08 — Medium — Implemented and verified
+
+- `dryOffLivestock` in `src/farmbench/tools/livestock/registry-livestock-husbandry.ts`
+  now gates on the single `dairyDryOffDue` helper and returns `OK` with
+  `alreadyDry: true` when the cow is already at/after the dry boundary, so the
+  245–305 window is reachable without rewinding `lactationDay`.
+- **Tests**: `tests/unit/engine/livestock-dairy-depth.test.ts` 18 pass, including
+  idempotent dry-off at 245 and 260 (lactationDay preserved) and `VALIDATION_ERROR`
+  for an uneconomic day-100 dry-off.
+- **Intentional behavior change**: manual dry-off is idempotent in the dry window.
+
+### Re-verified resolved findings
+
+- **COW-02** still resolved: `manage_dairy action=get_dairy_status` advertised and
+  reachable; guidance lists it in `src/farmbench/tools/livestock/livestock.ts`.
+- **COW-03** still resolved: `manureReadinessObservation` in
+  `src/farmbench/engine/observe.ts` feeds `buildObservation` with enabling tools.
+- **COW-05** still resolved: `milk` catalog base price remains 19 c/lb
+  (`src/farmbench/catalog/data/products/livestock.json`).
+- **COW-06** still resolved: dry-off alert uses `dairyDryOffDue` (245) and
+  `shouldDryOff` defaults to `CALIBRATED_DAIRY.dryPeriodDays` (60).

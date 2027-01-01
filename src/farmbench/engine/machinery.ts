@@ -11,20 +11,29 @@ export {
 // @lat: [[machinery-labor#Machinery, labor, and stores#Fuel and logistics]]
 import {
   DIESEL_PRICE_CENTS_PER_L,
+  ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
   fuelBulkDiscountRate,
+  fuelBurnPriceCentsPerL,
   fuelDeliveryCostCents,
+  YARD_TANK_CAPACITY_L,
 } from './fuel-pricing.ts';
 
 export {
   DIESEL_PRICE_CENTS_PER_L,
+  ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
   FUEL_BULK_DISCOUNT_TIERS,
   FUEL_DELIVERY_FEE_CENTS_PER_L,
   fuelBulkDiscountRate,
+  fuelBurnPriceCentsPerL,
   fuelDeliveryCostCents,
+  YARD_TANK_CAPACITY_L,
 };
 
+import equipmentCatalogData from '../catalog/data/equipment.json' with {
+  type: 'json',
+};
 import { DAYS_PER_CROP_YEAR, seasonForRunDay } from '../core/calendar.ts';
 import { uniqueId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
@@ -52,7 +61,11 @@ import {
   activeSupplyShocks,
   supplyShockPriceMultiplier,
 } from './supply-shocks.ts';
-import { appraisalResaleCents } from './transaction-friction.ts';
+import {
+  appraisalAgePct,
+  appraisalResaleCents,
+  appraisalWearPct,
+} from './transaction-friction.ts';
 import { neglectUpliftPct } from './upkeep.ts';
 import { SPILL_REPORT_THRESHOLD_QUANTITY } from './waste-system.ts';
 import { weatherForRunDay } from './weather.ts';
@@ -107,6 +120,13 @@ declare module './state/land-state.ts' {
     readonly lastRepairTick?: number;
     /** Resume-on-repair list: paused operator-held order ids the completion pass resumes. */
     readonly repairResumeWorkOrderIds?: readonly string[];
+    /**
+     * Repairs-account charge priced when a breakdown rolled. Purpose: the
+     * automatic downtime path books this quote at completion so a breakdown is
+     * not free. Owner: machinery-system breakdown block. Sync: settled once via
+     * `repairLedgerOnceKey(machineId, workshopJobId)` in `completeReadyRepairs`.
+     */
+    readonly breakdownRepairCents?: number;
     /** At most one active spill (fuel, hydraulic or implement-break), contained then cleaned. */
     readonly spill?: MachineSpillState;
     /**
@@ -171,6 +191,25 @@ const FROZEN_FUEL_UPLIFT = 0.05;
 const FORCED_WORK_WEAR_MULTIPLIER = 1.5;
 /** Extra fuel uplift when an operator forces work on untrafficable ground. */
 const FORCED_WORK_FUEL_UPLIFT = 0.1;
+/**
+ * Tyre pressure (kPa) at or below which a configured machine counts as
+ * low-ground-pressure equipped for a `trafficOverride` pass. Matches the
+ * compaction curve's 80 kPa pressure threshold so the same equipment that
+ * spares the soil is the one allowed to force wet ground.
+ */
+export const LOW_GROUND_PRESSURE_MAX_TYRE_KPA = 80;
+
+/** True when the machine is configured with low-ground-pressure tyres. */
+export function hasLowGroundPressureTyres(machine: {
+  readonly configure?: { readonly tyrePressureKpa?: number };
+}): boolean {
+  const kpa = machine.configure?.tyrePressureKpa;
+  return (
+    typeof kpa === 'number' &&
+    Number.isFinite(kpa) &&
+    kpa <= LOW_GROUND_PRESSURE_MAX_TYRE_KPA
+  );
+}
 
 /** Ground-water basis for mud: prefer the trafficability gate's PAW fraction. */
 function mudWaterFraction(
@@ -631,8 +670,34 @@ export function realisticResaleValueCents(
   });
 }
 
-export const TANK_OVERFILL_CODE = 'TANK_OVERFILL';
+/**
+ * Full-condition basis for a used-market listing. Purpose: the appraisal stack
+ * (condition once, hours/age wear, then the used-sale haircut) must not
+ * compound the dealer's own markdown; the basis is derived so the pre-haircut
+ * appraisal of the minted condition/hours equals the used list price, so a used
+ * purchase carries its buy-in price minus the sale haircut rather than an
+ * arbitrary cliff. Owner: machinery valuation. Sync: `buy_machine` and
+ * `usedEquipmentNavMark` call this helper so the disclosed day-one mark and the
+ * stamped resale value agree.
+ */
+export function usedMarketFullConditionBasisCents(
+  usedPriceCents: number,
+  condition: number = USED_MACHINE_CONDITION,
+  engineHours: number = USED_MACHINE_ENGINE_HOURS,
+  ageYears: number = machineAgeYears(engineHours),
+): number {
+  if (!Number.isFinite(usedPriceCents) || usedPriceCents < 0) {
+    throw new RangeError('used price must be finite and non-negative');
+  }
+  const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
+  const remaining =
+    conditionFactor *
+    (1 - appraisalWearPct(engineHours) - appraisalAgePct(ageYears));
+  if (!(remaining > 0)) return 0;
+  return Math.round(usedPriceCents / remaining);
+}
 
+export const TANK_OVERFILL_CODE = 'TANK_OVERFILL';
 export type RefuelTankResult =
   | {
       readonly ok: true;
@@ -788,6 +853,19 @@ export function foulingWearUpliftPct(foulingPct: number): number {
   return Math.round(fouling * 0.1 * 10_000) / 10_000;
 }
 
+/**
+ * Bounded fuel-burn uplift share (0..0.08) from persisted implement fouling.
+ * Shared by the activation pre-flight projection and the work-order fuel
+ * forecast so fouling moves lit review and settlement through one formula.
+ */
+export function foulingFuelUpliftPct(foulingPct: number): number {
+  const fouling = Math.max(
+    0,
+    Math.min(1, Number.isFinite(foulingPct) ? foulingPct : 0),
+  );
+  return Math.round(fouling * 0.08 * 10_000) / 10_000;
+}
+
 /** Delivery ordinal for an ordered machine, or null when yard-immediate. */
 export function machineAvailableOrdinal(machine: MachineState): number | null {
   if (
@@ -933,6 +1011,9 @@ export type ConfigureCheck =
       readonly ok: false;
       readonly code: ConfigureCode;
       readonly reason: string;
+      /** Structured horsepower pair for an underpowered-tractor refusal. */
+      readonly requiredPowerHp?: number;
+      readonly offeredPowerHp?: number | null;
     };
 
 /**
@@ -1015,6 +1096,8 @@ export function checkMachineConfigure(input: {
         reason:
           `implement needs ${requiredPowerHp} hp but the power unit offers ` +
           `${powerHp ?? 'unknown'} hp`,
+        requiredPowerHp,
+        offeredPowerHp: powerHp,
       };
     }
   }
@@ -1150,25 +1233,36 @@ export function repairQuoteCents(
 }
 
 /**
- * Dealer repair quote against the machine's current NAV (resale) basis rather
- * than the full-condition basis, so the cash charge and the asset's carrying
- * value use the same published scale. The published quote helper remains the
- * single source of the parts/fee and express maths.
+ * Dealer repair quote priced on the NAV uplift the repair actually records, so
+ * a dealer repair is NAV-neutral (the cash charge equals the asset write-up)
+ * and a yard repair is half that plus the stocked part. Leased kit carries no
+ * farm value, so its quote falls back to the condition-basis uplift instead of
+ * pricing a zero uplift as nearly free.
  */
 export function dealerRepairQuoteCents(
   machine: MachineState,
   conditionGainApplied: number,
   express: boolean,
 ): number {
-  // Price the job on the same carrying-value scale `repairValueGainCents`
-  // reports, so a repair cannot look NAV-positive purely because the quote
-  // ignored the used-machine haircut. A leased machine carries no value on the
-  // farm's books, so its dealer quote stays on the condition basis.
-  const basis =
+  if (!Number.isFinite(conditionGainApplied) || conditionGainApplied <= 0) {
+    return 1;
+  }
+  const restoredCondition = Math.min(
+    100,
+    machine.condition + conditionGainApplied,
+  );
+  const upliftCents =
     machine.leased === true
-      ? resaleValueAtCondition(machine, machine.condition)
-      : realisticResaleValueCents(machine, machine.condition);
-  return repairQuoteCents(basis, conditionGainApplied, express);
+      ? Math.max(
+          0,
+          resaleValueAtCondition(machine, restoredCondition) -
+            resaleValueAtCondition(machine, machine.condition),
+        )
+      : repairValueGainCents(machine, conditionGainApplied);
+  const base = Math.max(1, Math.round(upliftCents));
+  return express
+    ? Math.max(1, Math.round(base * REPAIR_EXPRESS_MULTIPLIER))
+    : base;
 }
 
 /**
@@ -1300,13 +1394,16 @@ export function pausedWorkOrderIdsForMachine(
     readonly id: string;
     readonly machineId: string | null;
     readonly status: string;
+    readonly pausedReason?: string | null;
   }[],
   machineId: string,
 ): string[] {
   return workOrders
     .filter(
       (order) =>
-        order.machineId === machineId && order.status === 'paused_operator',
+        order.machineId === machineId &&
+        order.status === 'paused_operator' &&
+        order.pausedReason === 'machine breakdown',
     )
     .map((order) => order.id);
 }
@@ -1458,9 +1555,9 @@ export function machineWeightFuelUpliftPct(input: {
 
 /**
  * Work-order fuel posting: one expense account (`fuel`) debited at the
- * marginal delivered price, with the matching credit to the diesel inventory
- * asset instead of a second cash/expense track. Contaminated on-board fuel
- * burns extra litres through the optional quality uplift.
+ * undelivered burn quote (no delivery fee, no bulk tier) against the diesel
+ * inventory asset instead of a second cash/expense track. Contaminated
+ * on-board fuel burns extra litres through the optional quality uplift.
  */
 export function fuelConsumptionPosting(
   burnLitres: number,
@@ -1482,7 +1579,7 @@ export function fuelConsumptionPosting(
     Math.round(
       burnLitres *
         (1 + qualityUplift) *
-        deliveredFuelPriceCentsPerL(burnLitres, dieselCentsPerL),
+        fuelBurnPriceCentsPerL(dieselCentsPerL),
     ),
   );
   return {
@@ -1510,12 +1607,6 @@ export function deliveredFuelPriceCentsPerL(
 
 /* ---------------- fuel as logistics ----------------------------- */
 
-/** Yard diesel tank capacity in litres. */
-export const YARD_TANK_CAPACITY_L = 2000;
-
-/** Shared elevator pump premium cents per l constant used across machinery calculations. */
-export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
-
 /** Machine tanks keep 5 L as an unreachable pickup reserve floor. */
 export const FUEL_TANK_RESERVE_L = 5;
 
@@ -1542,6 +1633,25 @@ export interface DieselQuoteInput {
  * (120c/L fallback), then supply-shock multiplier and the macro coupling `placeInputOrder` applies.
  */
 export function dieselQuoteCentsPerL(input: DieselQuoteInput): number {
+  return dieselQuoteBreakdown(input).quoteCentsPerL;
+}
+
+/** Attributed components of the shared diesel quote (base, shock, macro). */
+export interface DieselQuoteBreakdown {
+  readonly catalogBaseCentsPerL: number;
+  readonly shockMultiplier: number;
+  readonly macroMovePct: number;
+  readonly quoteCentsPerL: number;
+}
+
+/**
+ * Attributed diesel quote: the published catalogue base, the active supply
+ * shock multiplier and the commodity macro move, matching the settlement
+ * quote `dieselQuoteCentsPerL` returns.
+ */
+export function dieselQuoteBreakdown(
+  input: DieselQuoteInput,
+): DieselQuoteBreakdown {
   const catalogCents = input.catalogProduct?.base_price?.amount_cents;
   const base =
     typeof catalogCents === 'number' &&
@@ -1567,11 +1677,17 @@ export function dieselQuoteCentsPerL(input: DieselQuoteInput): number {
           market.pricesCents['corn'] ?? 0,
           market.priceProfiles?.['corn']?.basePriceCents ?? 0,
         );
-  return macroAdjustedUnitPriceCents(
+  const quoteCentsPerL = macroAdjustedUnitPriceCents(
     shocked,
     input.catalogProduct?.price_index ?? 'diesel',
     commodityMove,
   );
+  return {
+    catalogBaseCentsPerL: base,
+    shockMultiplier: multiplier,
+    macroMovePct: Math.round(commodityMove * 100) / 100,
+    quoteCentsPerL,
+  };
 }
 
 /** Notice code published when a machine tank is at or below its reserve. */
@@ -1900,74 +2016,8 @@ export function machineColdExposureComparator(input: {
 
 /* ---------------- combine settings that bite -------------------- */
 
-/** Published combine setting windows. */
-export const COMBINE_SETTING_WINDOWS = {
-  minConcaveMm: 4,
-  maxConcaveMm: 20,
-  minFanRpm: 600,
-  maxFanRpm: 1200,
-  maxGroundSpeedKph: 8,
-} as const;
-
 /** Base rotor loss in percentage points before settings penalties. */
 export const COMBINE_ROTOR_LOSS_BASE_PCT = 2;
-
-/** Structured combine settings input exchanged between machinery callers. */
-export interface CombineSettingsInput {
-  readonly cylinderConcaveMm?: number | undefined;
-  readonly fanRpm?: number | undefined;
-  readonly groundSpeedKph?: number | undefined;
-  readonly rotorSpeedRpm?: number | undefined;
-  readonly sieveOpeningMm?: number | undefined;
-}
-
-/** Rotor loss share (0..1) from combine settings; defaults are neutral. */
-export function combineRotorLossPct(settings: CombineSettingsInput): number {
-  const concave = settings.cylinderConcaveMm;
-  const fan = settings.fanRpm;
-  const speed = settings.groundSpeedKph;
-  let loss = COMBINE_ROTOR_LOSS_BASE_PCT;
-  if (
-    concave !== undefined &&
-    (concave < COMBINE_SETTING_WINDOWS.minConcaveMm ||
-      concave > COMBINE_SETTING_WINDOWS.maxConcaveMm)
-  ) {
-    loss += 1;
-  }
-  if (
-    fan !== undefined &&
-    (fan < COMBINE_SETTING_WINDOWS.minFanRpm ||
-      fan > COMBINE_SETTING_WINDOWS.maxFanRpm)
-  ) {
-    loss += 1;
-  }
-  if (
-    speed !== undefined &&
-    speed > COMBINE_SETTING_WINDOWS.maxGroundSpeedKph
-  ) {
-    loss += (speed - COMBINE_SETTING_WINDOWS.maxGroundSpeedKph) * 1.5;
-  }
-  return Math.round((Math.min(12, loss) / 100) * 10_000) / 10_000;
-}
-
-/** Cracked-grain dockage share (0..1): tight concave plus fast rotor cracks grain. */
-export function crackedGrainDockPct(settings: CombineSettingsInput): number {
-  const concave = settings.cylinderConcaveMm;
-  const rotor = settings.rotorSpeedRpm;
-  let dock = 0;
-  if (concave !== undefined && concave < 6) dock += 0.5;
-  if (concave !== undefined && concave < 3) dock += 0.5;
-  if (rotor !== undefined && rotor > 1100) dock += 0.5;
-  if (
-    concave !== undefined &&
-    concave < 6 &&
-    rotor !== undefined &&
-    rotor > 1100
-  ) {
-    dock += 0.5;
-  }
-  return Math.round((Math.min(4, dock) / 100) * 10_000) / 10_000;
-}
 
 /* ---------------- combine grain tank unload --------------------- */
 
@@ -2030,16 +2080,6 @@ export const AUCTION_MARKET_NOISE_PCT = 0.1;
 export const AUCTION_RELIST_COST_CENTS = 7_500;
 
 /**
- * Legacy auction hours/age curve constants, retained as published names for
- * compatibility. F49-02 removed them from the hammer: the auction now prices
- * from the shared `appraisalResaleCents` authority, so these no longer create a
- * second, more generous valuation path.
- */
-export const AUCTION_HOURS_SCALE = 4000;
-export const AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04;
-export const AUCTION_MIN_AGE_FACTOR = 0.4;
-
-/**
  * Provisional machine age in whole years from engine hours (1,000 h/yr).
  * Retained as the fallback for machines without a persisted acquisition date,
  * so worn high-hour machines still cannot realise book.
@@ -2056,8 +2096,10 @@ export function machineAgeYears(engineHours: number | null): number {
  * Whole calendar years since a persisted acquisition date, or the hours proxy
  * when no complete date is stamped. Purpose: idle milk tanks age on the
  * calendar at auction/resale rather than appearing new because they were never
- * run. Owner: machinery age authority. Sync: the day ordinal is the shared
- * `dayOrdinal` helper; a future-dated stamp is clamped to zero years.
+ * run. Owner: machinery age authority. Sync: the acquisition ordinal may be
+ * negative (a machine owned before the run started), so the ordinal arithmetic
+ * treats the year index as a signed offset; a future-dated stamp is clamped to
+ * zero years.
  */
 export function machineAgeYearsAt(
   machine: {
@@ -2082,14 +2124,9 @@ export function machineAgeYearsAt(
   ) {
     return machineAgeYears(machine.engineHours);
   }
-  return Math.max(
-    0,
-    Math.floor(
-      (dayOrdinal(asOf.yearIndex, asOf.day) -
-        dayOrdinal(acquisitionYearIndex, acquisitionDay)) /
-        365,
-    ),
-  );
+  const asOfOrdinal = asOf.yearIndex * 365 + asOf.day;
+  const acquiredOrdinal = acquisitionYearIndex * 365 + acquisitionDay;
+  return Math.max(0, Math.floor((asOfOrdinal - acquiredOrdinal) / 365));
 }
 
 /**
@@ -2113,24 +2150,16 @@ export function machineSaleQuoteCents(
 }
 
 /**
- * Carrying value of a machine for disposal gain/loss. F49-05: the credit to
- * `equipment` is capped by the live equipment balance for every machine,
- * including opening-fleet machines with no recorded purchase cost. An opening
- * machine that was never debited to equipment cannot credit the account past
- * zero and leave a negative asset that poisons later book values.
+ * Carrying value of a machine for disposal gain/loss. The basis is the
+ * machine's own recorded purchase cost, or the stamped full-condition value
+ * for an opening-fleet machine that was never capitalised. The aggregate
+ * `equipment` ledger balance must not cap this: it holds other machines'
+ * debits, so capping lets an opening sale consume another asset's basis and
+ * flattens a later legitimate sale to zero.
  */
-export function machineBookValueCents(
-  machine: MachineState,
-  equipmentLedgerBalanceCents?: number,
-): number {
+export function machineBookValueCents(machine: MachineState): number {
   const basis = machine.purchaseCostCents ?? fullConditionValueCents(machine);
-  if (equipmentLedgerBalanceCents === undefined) {
-    return Math.max(0, Math.round(basis));
-  }
-  return Math.max(
-    0,
-    Math.min(Math.round(basis), Math.round(equipmentLedgerBalanceCents)),
-  );
+  return Math.max(0, Math.round(basis));
 }
 
 /**
@@ -2173,6 +2202,8 @@ export interface AuctionRealisedInput {
   readonly machineId: string;
   readonly acquisitionYearIndex?: number;
   readonly acquisitionDay?: number;
+  /** 0 for the first listing day, bumped on each relist so a redraw is fresh. */
+  readonly relistCount?: number;
 }
 
 /**
@@ -2191,6 +2222,7 @@ export function auctionRealisedGrossCents(input: {
   readonly machineId: string;
   readonly acquisitionYearIndex?: number;
   readonly acquisitionDay?: number;
+  readonly relistCount?: number;
 }): { readonly grossCents: number; readonly noisePct: number } {
   const { bookCents, condition, engineHours, seed, yearIndex, day, machineId } =
     input;
@@ -2218,25 +2250,28 @@ export function auctionRealisedGrossCents(input: {
   // band is the only auction-specific adjustment. The former full-condition /
   // gentler-hours / no-haircut basis let liquidation pump NAV.
   const conditionFactor = Math.max(0, Math.min(100, condition)) / 100;
-  // Hours are already charged inside `appraisalResaleCents`; deriving calendar
-  // age from the same hours when no acquisition date is stamped would count
-  // the wear twice, so an unstamped machine takes a neutral age of 0.
-  const ageYears =
-    input.acquisitionYearIndex === undefined ||
-    input.acquisitionDay === undefined
-      ? 0
-      : machineAgeYearsAt(input, { yearIndex, day });
+  // Age comes from the shared age authority: the persisted acquisition date
+  // when stamped, or the published engine-hours proxy when it is not. Keeping
+  // the same resolution as NAV/direct sale is what makes the authority cap a
+  // calm bound instead of a permanently saturated ceiling.
+  const ageYears = machineAgeYearsAt(input, { yearIndex, day });
   const valuationCents = appraisalResaleCents({
     appraisalCents: Math.round(bookCents * conditionFactor),
     engineHours: Math.max(0, engineHours ?? 0),
     ageYears,
     haircutPct: USED_MACHINE_SALE_HAIRCUT_PCT,
   });
+  // A relist is a fresh sale day even when the calendar has not moved: fold
+  // the attempt counter into the machine coordinate so the same-day redraw is
+  // genuinely different from the failed draw.
+  const relistCount = Math.max(0, Math.trunc(input.relistCount ?? 0));
+  const machineCoordinate =
+    relistCount === 0 ? machineId : `${machineId}#relist-${relistCount}`;
   const draw = uniform(
     seed,
     'machinery.auction',
     day,
-    rngPhaseCoordinate(yearIndex, 'auction', 'machine', machineId),
+    rngPhaseCoordinate(yearIndex, 'auction', 'machine', machineCoordinate),
     0,
   );
   const noisePct =
@@ -2244,6 +2279,84 @@ export function auctionRealisedGrossCents(input: {
   return {
     grossCents: Math.max(0, Math.round(valuationCents * (1 + noisePct))),
     noisePct,
+  };
+}
+
+/** Structured machinery auction quote shared by the read and settle surfaces. */
+export interface MachineryAuctionQuote {
+  readonly bookCents: number;
+  readonly navMarkCents: number;
+  readonly uncappedGrossCents: number;
+  readonly grossCents: number;
+  readonly noisePct: number;
+  readonly cappedByAuthority: boolean;
+  readonly authorityCeilingCents: number;
+  readonly wearPct: number;
+  readonly agingPct: number;
+  readonly settlement: AuctionSettlement;
+}
+
+/**
+ * The one machinery valuation authority for auction. F49-02: the engine hammer
+ * uses a full-condition/gentler-hours basis, while NAV and the direct-sale
+ * quote use `resaleValueCents` with the used-sale haircut. Liquidating at the
+ * former reliably pumped NAV. The persisted resale mark is therefore the
+ * ceiling; the seeded day noise may lift the hammer only inside the published
+ * `AUCTION_MARKET_NOISE_PCT` band. Quotes, observation and settlement all call
+ * this one helper.
+ */
+export function machineryAuctionQuoteFor(
+  state: FarmState,
+  machine: MachineState,
+  seed: string,
+  relistCount = 0,
+): MachineryAuctionQuote {
+  const bookCents = fullConditionValueCents(machine);
+  const persistedMark = machine.resaleValueCents;
+  const navMarkCents = Math.max(
+    0,
+    Math.round(
+      typeof persistedMark === 'number' && Number.isFinite(persistedMark)
+        ? persistedMark
+        : machineSaleQuoteCents(machine, {
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          }),
+    ),
+  );
+  const realised = auctionRealisedGrossCents({
+    bookCents,
+    condition: machine.condition,
+    engineHours: machine.engineHours ?? null,
+    seed,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    machineId: machine.machineId,
+    ...(machine.acquisitionYearIndex === undefined ||
+    machine.acquisitionDay === undefined
+      ? {}
+      : {
+          acquisitionYearIndex: machine.acquisitionYearIndex,
+          acquisitionDay: machine.acquisitionDay,
+        }),
+    ...(relistCount > 0 ? { relistCount } : {}),
+  });
+  const authorityCeilingCents = Math.round(
+    navMarkCents * (1 + AUCTION_MARKET_NOISE_PCT),
+  );
+  const grossCents = Math.min(realised.grossCents, authorityCeilingCents);
+  const ageYears = machineAgeYearsAt(machine, state.clock);
+  return {
+    bookCents,
+    navMarkCents,
+    uncappedGrossCents: realised.grossCents,
+    grossCents,
+    noisePct: realised.noisePct,
+    cappedByAuthority: grossCents < realised.grossCents,
+    authorityCeilingCents,
+    wearPct: appraisalWearPct(Math.max(0, machine.engineHours ?? 0)),
+    agingPct: appraisalAgePct(ageYears),
+    settlement: auctionSettlement(grossCents),
   };
 }
 
@@ -2901,6 +3014,31 @@ export function repairQuoteBreakdown(
  * Night tank draw settles, instead of the unadjusted catalog rate. Owner:
  * machinery. Sync: uplift source is `machineWeightFuelUpliftPct`.
  */
+/**
+ * Bare implement weight published by the equipment catalog. Purpose: a bare
+ * implement still smears wet ground; the catalog estimate is the floor that a
+ * configured weight can replace, never a caller argument. Owner: catalog;
+ * Sync: reads the same `implement_weight_kg` field validated by MachineSchema.
+ */
+export function catalogImplementWeightKg(
+  equipmentId: string | undefined,
+): number {
+  if (equipmentId === undefined) return 0;
+  const machines = (
+    equipmentCatalogData as {
+      readonly machines: readonly {
+        readonly id: string;
+        readonly implement_weight_kg?: number;
+      }[];
+    }
+  ).machines;
+  const row = machines.find((machine) => machine.id === equipmentId);
+  const weight = row?.implement_weight_kg;
+  return typeof weight === 'number' && Number.isFinite(weight) && weight > 0
+    ? weight
+    : 0;
+}
+
 export function quotedBurnWithWeightL(
   baseBurnL: number,
   machine: Pick<MachineState, 'configure'>,

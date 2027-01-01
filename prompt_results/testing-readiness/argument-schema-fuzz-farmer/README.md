@@ -5,9 +5,16 @@ Re-derived from current source and executed fixed-seed probes on **2026-12-28**.
 
 ## Verdict
 
-**Partially conformant — validation is crash-free and mostly predictable, but the
-provider-facing schema and dispatch validation do not agree on a material set of
-arguments.**
+**Conformant after implementation (verified 2026-12-30).** The provider-facing
+schema and dispatch validation now share one property authority (plus explicit
+alias and legacy-mirror expansion); all provider-visible schemas are closed and
+bounded; unknown actions and ids carry discovery hints. Every finding below is
+implemented and verified by regression tests and provider-free probes. The
+original 2026-12-28 audit evidence is retained for history.
+
+**Original audit verdict (2026-12-28): partially conformant — validation is
+crash-free and mostly predictable, but the provider-facing schema and dispatch
+validation do not agree on a material set of arguments.**
 
 Evidence classes:
 

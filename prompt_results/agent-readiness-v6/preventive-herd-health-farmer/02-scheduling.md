@@ -1,5 +1,8 @@
 # 02 — Scheduling
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** `schedule_health_programme` registers,
 is free, validates its inputs and persists a bounded per-herd schedule. The
 interval arithmetic and year-boundary handling are sound, but rescheduling

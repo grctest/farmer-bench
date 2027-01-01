@@ -160,3 +160,30 @@ Two live `createLivestockSystem` + `createFinanceSystem` runs (220 days, one 40-
 - 7 of 7 `lat.md` references resolve.
 - 2 high-severity (F1, F2), 6 medium (F3–F8), 3 low (F9–F11) findings recorded in [findings-and-fixes.md](findings-and-fixes.md).
 
+
+---
+
+## Implementation verification (2026-12-30)
+
+Targeted commands run after implementing the findings; no full-suite or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/weather-fly-lameness-fixes.test.ts` | **10 pass, 0 fail** (38 expect calls) — covers F1, F3, F4, F5, F7, F8, F10, F11, F2 recovery cap |
+| `bun test tests/unit/engine/chunk-t5-poultry.test.ts tests/unit/engine/w6-livestock-environment.test.ts tests/unit/engine/cold-wet-newborn-fixes.test.ts tests/unit/engine/livestock-mitigation.test.ts` | **46 pass, 0 fail** (175 expect calls) — shear relief/window, programme penalties, cold-wet, mitigation/condition drift |
+| `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` | **16 pass, 0 fail** (82 expect calls) — parasite/footbath/housing tool paths |
+| `bun test tests/unit/engine/enh-sheep-shear.test.ts` | **6 pass, 0 fail** (39 expect calls) — `shear_wool` and `husbandry_task shear` clip authority |
+| `bunx biome check` on touched `src/` files | No errors in changed files (pre-existing repo warnings only) |
+
+Pre-existing, unrelated failures observed while spot-checking `tests/unit/engine/livestock-husbandry-rewards.test.ts` (not caused by this change and not chased): cattle mineral fed to sheep returns `COPPER_TOXICITY` where the test expects `OK`; cold-brooder test reads 298 vs 298. These are outside the fly/lameness lens.
+
+### Behaviour confirmed by the targeted tests
+
+- F1: a footbath-only `parasiteProgramme` on a fly-season day still returns `healthPenalty >= 0.4`, `mortalityRate >= 0.001` and the fly-control notice.
+- F8: a fly-control-only programme returns `healthPenalty: 0` with no FEC or lice/mange notices.
+- F3: a wet+fly day keeps the footbath lameness notice inside the returned notices (cap 8).
+- F4: dirty bedding (`beddingConditionPct < 60`) raises `lamenessScoreForHerd`; a managed herd that is crowded and sick still takes the `0.25` lameness penalty.
+- F2: `updateLivestock` with an active `healthPenalty` recovers less health than with zero penalty.
+- F7: `husbandry_task shear` reports `heatRelief: true` on a fly-season day.
+- F11: `dip_footbath` rejects a non-ruminant with `WRONG_SPECIES`, stamps `footbathRotationId`, and returns `daysUntilRebath: 21`.
+- F5/F10: observation and `get_herd_status` publish `flyRiskBand`, `flyRiskEnablingTool`, `lamenessScore`, `lamenessEnablingTool`, `daysSinceFootbath`, `shearReliefActive`; `flyRiskBand` stays `managed` across a year boundary when the 90-day window is fresh; `pressure:fly`/`pressure:lameness` alerts are emitted.

@@ -10,7 +10,10 @@ import {
   advanceProcessingNight,
   buildProcessingLine,
   isProcessingLineId,
+  LB_PER_KG,
+  PROCESSING_LINES,
   processValueAddedBatch,
+  VALUE_ADDED_LABOUR_CENTS_PER_MINUTE,
 } from '../../../src/farmbench/engine/value-added-processing.ts';
 import {
   createSession,
@@ -52,6 +55,77 @@ describe('value-added processing', () => {
   test('line ids are a closed vocabulary', () => {
     expect(isProcessingLineId('cheese')).toBe(true);
     expect(isProcessingLineId('dragon')).toBe(false);
+  });
+
+  test('every published line clears variable cost and a raw-input floor', () => {
+    // Conservative raw-input targets per published input class (cents per
+    // input kg): catalog milk at 19 c/lb, a produce crop, a meat carcass and a
+    // flower bunch. No line may be structurally loss-making before the raw
+    // input even enters.
+    const rawInputFloorCentsPerKg: Readonly<Record<string, number>> = {
+      milk: 42,
+      produce: 60,
+      meat: 600,
+      flower: 150,
+    };
+    for (const [kind, profile] of Object.entries(PROCESSING_LINES)) {
+      const revenuePerInputKg =
+        profile.yieldRatio * profile.salePriceCentsPerKg;
+      const variableCostPerInputKg =
+        profile.labourMinutesPerKg * VALUE_ADDED_LABOUR_CENTS_PER_MINUTE +
+        profile.energyCentsPerKg;
+      const rawInput = rawInputFloorCentsPerKg[profile.inputProductId];
+      expect(rawInput, `${kind} raw input floor`).toBeDefined();
+      expect(
+        revenuePerInputKg,
+        `${kind} must clear variable cost`,
+      ).toBeGreaterThan(variableCostPerInputKg);
+      expect(
+        revenuePerInputKg - variableCostPerInputKg,
+        `${kind} must leave a margin over the raw-input floor`,
+      ).toBeGreaterThan(rawInput ?? 0);
+    }
+  });
+
+  test('milk, produce and meat lines recover raw cost and pay back inside 365 days', () => {
+    const rawPriceCentsPerKg: Readonly<Record<string, number>> = {
+      milk: 19 * LB_PER_KG,
+      produce: (1_200 * LB_PER_KG) / 100,
+      meat: 210 * LB_PER_KG,
+    };
+    const catalogPriceByProduct = new Map(
+      (catalog.markets.processed_goods ?? []).map((row) => [
+        row.product_id,
+        row.price_cents_per_kg,
+      ]),
+    );
+    for (const kind of [
+      'cheese',
+      'butter',
+      'canning',
+      'freezing',
+      'curing',
+    ] as const) {
+      const profile = PROCESSING_LINES[kind];
+      expect(catalogPriceByProduct.get(`processed_${kind}`)).toBe(
+        profile.salePriceCentsPerKg,
+      );
+      const rawCentsPerKg = rawPriceCentsPerKg[profile.inputProductId];
+      const variableCentsPerKg =
+        profile.labourMinutesPerKg * VALUE_ADDED_LABOUR_CENTS_PER_MINUTE +
+        profile.energyCentsPerKg;
+      const marginPerInputKg =
+        profile.yieldRatio * profile.salePriceCentsPerKg -
+        variableCentsPerKg -
+        rawCentsPerKg;
+      expect(marginPerInputKg, `${kind} contribution margin`).toBeGreaterThan(
+        0,
+      );
+      expect(
+        profile.capacityKgPerDay * marginPerInputKg * 365,
+        `${kind} 365-day payback`,
+      ).toBeGreaterThan(profile.capitalCents);
+    }
   });
 
   test('building a line posts capital and adds a NAV-bearing structure', () => {
@@ -172,15 +246,16 @@ describe('value-added processing', () => {
         lineId
       ],
     ).toBe(120);
-    // Re-running the same source lot is a duplicate; a fresh lot on the same
-    // day is the path that hits the published daily capacity.
+    // Remainder processing is documented: a repeat while the daily cap is
+    // full is CAPACITY_EXCEEDED, and the remaining source mass is processed on
+    // the next day instead of being treated as a duplicate batch.
     const duplicate = processValueAddedBatch(
       partial.state,
       lineId,
       'LOT-WRONG',
       state.clock,
     );
-    expect(duplicate).toMatchObject({ ok: false, code: 'DUPLICATE_BATCH' });
+    expect(duplicate).toMatchObject({ ok: false, code: 'CAPACITY_EXCEEDED' });
     const second = processValueAddedBatch(
       partial.state,
       lineId,
@@ -188,6 +263,22 @@ describe('value-added processing', () => {
       state.clock,
     );
     expect(second).toMatchObject({ ok: false, code: 'CAPACITY_EXCEEDED' });
+    const nextDay = {
+      ...partial.state,
+      clock: { ...partial.state.clock, day: partial.state.clock.day + 1 },
+    };
+    const remainder = processValueAddedBatch(
+      nextDay,
+      lineId,
+      'LOT-WRONG',
+      nextDay.clock,
+    );
+    expect(remainder.ok).toBe(true);
+    if (!remainder.ok) throw new TypeError('remainder processing failed');
+    expect(remainder.data.processedKg).toBe(120);
+    expect(
+      remainder.state.inventory.find((lot) => lot.id === 'LOT-WRONG')?.quantity,
+    ).toBe(260);
   });
 
   test('finished goods spoil once after their shelf life', () => {

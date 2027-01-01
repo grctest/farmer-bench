@@ -87,10 +87,19 @@ describe('FP-02 — persisted fish grade reaches cash', () => {
 });
 
 describe('LH-01 — range egg premium comes from persisted housing', () => {
-  test('a range flock earns 1.12 and a confined flock stays at 1', () => {
+  test('a sited range flock earns 1.12 and a confined flock stays at 1', () => {
     const base = buildStartingState(catalog);
     const flock = (housing: 'range' | 'confined'): FarmState => ({
       ...base,
+      housings: [
+        ...(base.housings ?? []),
+        {
+          id: 'HSG-RANGE',
+          kind: 'freerange',
+          capacityHead: 1500,
+          condition: 100,
+        },
+      ],
       livestock: [
         ...base.livestock.filter((herd) => herd.id !== 'H-LAYER-FIX'),
         {
@@ -100,6 +109,7 @@ describe('LH-01 — range egg premium comes from persisted housing', () => {
           housing,
           healthPct: 100,
           valueCents: 100_000,
+          ...(housing === 'range' ? { housingId: 'HSG-RANGE' } : {}),
         },
       ],
     });
@@ -115,6 +125,27 @@ describe('LH-01 — range egg premium comes from persisted housing', () => {
       eggHousingPremiumMultiplier(
         confined,
         confined.livestock.find((herd) => herd.id === 'H-LAYER-FIX'),
+      ),
+    ).toBe(1);
+    // An unsited range flag stays at confinement so the premium cannot be minted.
+    const unsited: FarmState = {
+      ...base,
+      livestock: [
+        ...base.livestock.filter((herd) => herd.id !== 'H-LAYER-FIX'),
+        {
+          id: 'H-LAYER-FIX',
+          speciesId: 'layer',
+          head: 60,
+          housing: 'range',
+          healthPct: 100,
+          valueCents: 100_000,
+        },
+      ],
+    };
+    expect(
+      eggHousingPremiumMultiplier(
+        unsited,
+        unsited.livestock.find((herd) => herd.id === 'H-LAYER-FIX'),
       ),
     ).toBe(1);
   });
@@ -257,7 +288,10 @@ describe('HB-01 / HB-02 / HB-13 — apiary truth is persisted', () => {
             status: 'complete',
             createdTick: 0,
             lastProgressTick: (100 - 1) * PHASES.length + 2,
-            effectData: { kind: 'spray_field' },
+            effectData: {
+              kind: 'spray_field',
+              productId: 'insecticide-generic',
+            },
           } as unknown as FarmState['workOrders'][number],
         ],
       },
@@ -277,7 +311,10 @@ describe('HB-01 / HB-02 / HB-13 — apiary truth is persisted', () => {
             status: 'queued',
             createdTick: 0,
             lastProgressTick: (100 - 1) * PHASES.length + 2,
-            effectData: { kind: 'spray_field' },
+            effectData: {
+              kind: 'spray_field',
+              productId: 'insecticide-generic',
+            },
           } as unknown as FarmState['workOrders'][number],
         ],
       },

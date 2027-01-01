@@ -246,8 +246,15 @@ describe('worker performance feedback', () => {
   test('feedback tools are reachable through the dispatcher', async () => {
     const run = await createRun({ seed: 'worker-performance-tools' });
     const session = createSession(run);
+    const hired = await invokeTool(session, 'hire_worker', {
+      role: 'field',
+      skill: 0.8,
+      hourlyWageCents: 1800,
+    });
+    expect(hired.code).toBe('OK');
+    const workerId = (hired.data as { id: string }).id;
     const status = await invokeTool(session, 'get_worker_performance', {
-      workerId: 'W-owner',
+      workerId,
     });
     expect(status.code).toBe('OK');
     const data = status.data as { delegationQuality?: number };

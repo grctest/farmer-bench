@@ -112,3 +112,92 @@ Evidence: source verification + fixed-seed (`"1"`) probes. Details of each probe
 - A 365-day live dispatcher year was not run (seed-1 full-year tick bench ≈ 40 min); see
   [verification.md](verification.md).
 
+## Implementation status
+
+All six findings are implemented and verified against the current tree (2026-12-31).
+
+### F1 — Medium: `assertDomainCapabilities` tautology
+
+- **Status:** Implemented and verified (observational contract redefined; live gate is the
+  dispatcher prerequisite check).
+- **Files / symbols:** `src/farmbench/engine/active-domains.ts` (removed the tautological
+  `assertDomainCapabilities`; `domainCapabilityMap` is now an observational capability report,
+  and its `present` field is independent populated-seam evidence),
+  `src/farmbench/engine/facade.ts` (removed stale `assertDomainCapabilities` call sites),
+  `lat.md/state-model.md#Active domains` (now describes the capability report as descriptive and
+  the dispatcher `tool.prerequisite` check as the live domain gate). No production or test code
+  references the removed symbol (`rg assertDomainCapabilities` → 0 hits).
+- **Evidence:** `tests/unit/runner/agent-surface.test.ts` — "enterprise activation and schema
+  determinism" exercises the live gate: with `livestock: []`, `manage_livestock action=inspect`
+  returns `TOOL_NOT_AVAILABLE` with `data.prerequisite = 'livestock'`. Added a new capability
+  regression test in `tests/unit/engine/activated-domain-coverage.test.ts` ("capability present
+  reflects populated seam evidence, not array presence") proving `enabled` and `present` are
+  independent (an apiary with a zero-population colony is enabled but not present).
+- **Intentional behavior change:** the never-failing assertion was replaced by the documented
+  observational map plus the existing live dispatcher gate; the contract in `lat.md` was updated
+  to match.
+
+### F2 — Medium: observation `systems` drifts from the real tick set
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/observe.ts#observedSystemNames` now derives the
+  names from the run catalog (fixed `standardSystemNames` option set) instead of live enterprise
+  state; the catalog-less fallback returns the same fixed slot set. `buildObservation` passes the
+  catalog through. `get_observation` still passes `session.expectedSystems`.
+- **Evidence:** `tests/unit/engine/activated-domain-coverage.test.ts` — "observation systems stay
+  fixed across apiary activation" asserts both catalog-backed and catalog-less observation
+  `systems` equal `session.expectedSystems` before and after `manage_bees establish`; probe
+  `/tmp/probe-domain-before.ts` confirms the 13-name set is identical before/after activation and
+  matches `expectedSystems`.
+
+### F3 — Low: `activeEnterpriseDomains` alias with zero callers
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/active-domains.ts` — alias removed; `rg
+  activeEnterpriseDomains` over `src/`, `tests/`, `lat.md/`, `docs/` returns 0 hits.
+
+### F4 — Low: `pond` opportunity advertised an unsatisfiable call
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable` — the
+  `pond` case now requires a free **owned** field (`parcel.tenure === 'owned'`) that passes
+  `fishPondFieldBuildBlock` and positive cash.
+- **Evidence:** `tests/unit/engine/activated-domain-coverage.test.ts` — "pond lever is withheld
+  when the seed field is leased" passes; probe `/tmp/probe-domain-before.ts` prints
+  `pond visible false` on the seed-1 farm.
+
+### F5 — Low: apiary activation not discoverable from `opportunities`
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/profit-opportunities.ts` — added `bootstrap_apiary`
+  opportunity (tool `manage_bees`, `enablingTool: 'manage_bees action=establish'`), availability
+  gated on `state.apiary.length === 0` and cash ≥ `SHIPPED_HIVE_COST_CENTS`, relevance score 8;
+  `src/farmbench/engine/domain-coverage.ts` maps apiary/bees levers including `bootstrap_apiary`.
+- **Evidence:** `tests/unit/engine/activated-domain-coverage.test.ts` — "bootstrap_apiary is
+  advertised before activation and withdrawn after" passes; probe `/tmp/probe-domain-before.ts`
+  prints `bootstrap_apiary visible true` before activation.
+
+### F6 — Low: capability `present` always true for core arrays
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/active-domains.ts#domainCapabilityMap` — `present`
+  now reflects populated seam evidence (non-empty herds with species/head, colonies with id and
+  positive population, ponds with fieldId/acres, etc.) and the notes distinguish inactive vs
+  populated seams.
+- **Evidence:** "inactive optional domains report present=false" and "capability present reflects
+  populated seam evidence, not array presence" in
+  `tests/unit/engine/activated-domain-coverage.test.ts`; probe `/tmp/probe-domain-before.ts`
+  prints `apiary {e:false,p:false,"no active apiary"}` on the fresh farm and `{e:true,p:true}`
+  after `manage_bees establish`.
+
+### Commands run
+
+- `bun test tests/unit/engine/activated-domain-coverage.test.ts` → 13 pass, 0 fail.
+- `bun test tests/unit/runner/agent-surface.test.ts` → 15 pass, 1 fail (pre-existing unrelated
+  `multi-seed observation fuzzing` failure in `carryoverObservation`/`overdueDays`, not touched
+  by this work; the `enterprise activation` prerequisite gate test passes).
+- `bunx biome check src/farmbench/engine/active-domains.ts src/farmbench/engine/observe.ts
+  src/farmbench/engine/profit-opportunities.ts src/farmbench/engine/domain-coverage.ts
+  tests/unit/engine/activated-domain-coverage.test.ts` → clean.
+- `bun /tmp/probe-domain-before.ts` → confirms fixed behavior (see probe output above).
+

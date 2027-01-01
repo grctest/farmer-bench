@@ -77,3 +77,47 @@ All 20 exist: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `crops.md`, `cr
 - No dispatcher call was made, so no claim of runtime success is made anywhere in this report.
 - `perennialStandValueCents` is the value path for `CropStand.valuation.kind === 'perennial'` (alfalfa), **not** for orchard blocks; blocks are valued through `state.structures[]` only.
 - Whale/symbol search was done with `rg`/`grep` over `src/` and `tests/`; no code or data was edited.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Exact commands run (all with the repo's bun toolchain; `/tmp` space was freed before the `lat check` run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/final-assets-perennial.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/perennial-blocks.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-14b.test.ts` | 12 pass, 0 fail |
+| `bun test tests/perennial-provisional.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/asset-fixes-perennial.test.ts tests/unit/tools/perennial-block-schemas.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/backlog-r9-agent1.test.ts tests/unit/backlog-r50-agent1.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/enh-perennial-block-sale.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-14.test.ts` | 7 pass, 1 pre-existing unrelated failure (`pasture rejection names the registered repair tool`) |
+| `bunx biome check src/farmbench/engine/perennial-blocks.ts src/farmbench/engine/agronomy.ts src/farmbench/engine/observe-alerts.ts src/farmbench/tools/registry/perennial-blocks.ts tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts tests/unit/final-assets-perennial.test.ts tests/unit/engine/enh-slice-14b.test.ts tests/perennial-provisional.test.ts` | 0 errors (pre-existing warnings only) |
+| `lat check` | no new errors for touched files; pre-existing repo-wide errors remain |
+
+Pre-existing unrelated failures observed (not caused by this remediation and not in the perennial scope):
+
+- `tests/unit/engine/enh-slice-14.test.ts` — `pasture rejection names the registered repair tool`.
+- `tests/unit/engine/enh-wave-a-basis-bearing.test.ts` — `P-08-3 uniform basis labels` reports advisory-label gaps on existing catalog fields.
+- `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` — module-initialization `ReferenceError` in `src/farmbench/engine/animal-enterprises.ts` (`WOOL_LB_PER_SHEEP_SHEARING`) on the current shared tree.
+- `lat check` — pre-existing broken links and section-paragraph length errors elsewhere in `lat.md/`.
+
+### Remediation evidence summary
+
+| Finding | Verified by |
+|---|---|
+| F-01 | v6 `F-01`: default 365-day apple `NOT_BEARING`; 4-year `runHorizonDays` harvests apple; strawberry harvests day 2 |
+| F-02 | v6 `F-02`: 40-acre strawberry `INSUFFICIENT_FUNDS` (cash unchanged); 10-acre strawberry establishes from cash; affordability fence present |
+| F-03 | v6 `F-03`: day-2 alert has no late text/low severity; day-170 reports 20 days late/medium |
+| F-04 | v6 `F-04`: dry night no-op/neutral factor; wet humid night raises disease, fires alert, lowers factor; harvest backfills skipped year |
+| F-05 | v6 `F-05`: profile and status `yearsToBearing` agree (apple 3, strawberry 0) |
+| F-06 | v6 `F-06`: unthinned bearing factor lower than thinned-at-target |
+| F-07 | v6 `F-07`: `OWNER_HOURS_EXCEEDED` names `advance_one_day` |
+| F-08 | v6 `F-08`: frost refusal payload has no `ignoredArgs` |
+| F-09 | v6 `F-09`: description/status naming matches implementation |
+| F-10 | v6 `F-10`: 2-year profile excluded from a 1-year horizon; 1-year profile included |
+| F-11 | v6 `F-11`: registry and `lat.md/crops.md` list 9 tools |
+| F-12 | v6 `F-12`: `get_nav_breakdown.totalCents === detailedNavSync(state, state).total` |

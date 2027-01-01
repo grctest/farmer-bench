@@ -9,17 +9,26 @@ structure, and any carry value must reach a realized cash settlement.
 - Evidence classes: `source-verified`, `runtime-dispatcher-probed`
 - Probes:
   [probes/probe-futures-curve.seed1.ts](probes/probe-futures-curve.seed1.ts),
-  [probes/probe-futures-curve-yearwrap.seed1.ts](probes/probe-futures-curve-yearwrap.seed1.ts)
+  [probes/probe-futures-curve-yearwrap.seed1.ts](probes/probe-futures-curve-yearwrap.seed1.ts),
+  [probes/probe-futures-curve-v2-short.seed1.ts](probes/probe-futures-curve-v2-short.seed1.ts)
   (captured output beside each probe)
 
 ## Verdict
 
-**Partially ready — the expiry-specific term structure is live, observable through
-the dedicated read tools, and settles to cash; but the curve is invisible from the
-default observation, its `crop`/`deliveryDays` arguments are blocked by the
-generated schema, and no expiry-aware fee band is wired to futures.**
+**Sales-ready (updated 2026-12-31) — all audit findings F-01 through F-06 are
+implemented and verified; F-07 remains the documented compatibility constant.**
+The expiry-specific term structure is live and now observable from the default
+observation; `get_futures_curve` accepts `crop`/`cropId` and arbitrary
+`deliveryDays` with expiry-year provenance; an expiry-aware `futuresExpiry` fee
+band reaches cash; `roll_futures` is strictly forward and flags its spread as
+unrealized; and caller price aliases are echoed as ignored.
 
-What works end to end through the public dispatcher surface (seed 1):
+The original audit evidence below is retained for provenance. Findings marked
+"broken or missing" in the historical bullets were resolved; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+for the per-finding implementation record, files, tests and probes.
+
+What worked end to end through the public dispatcher surface (seed 1):
 
 - `get_futures_curve` returns a real term structure: at day 1 spot is 460c/bu and
   the default curve is 461 (d30), 464 (d60), 470 (d90), 477 (d120), 458 (d180),
@@ -41,7 +50,8 @@ What works end to end through the public dispatcher surface (seed 1):
 - The 365-day seed-1 season balanced its ledger, moved 20 futures postings through
   cash and NAV, and settled an expiry end to end.
 
-What is broken or missing for an AI agent:
+What was broken or missing for an AI agent (historical audit; all resolved
+2026-12-31 — see the implementation status linked above):
 
 - **F-01 (medium)** — `get_futures_curve` rejects the documented `crop` alias and the
   `deliveryDays` argument at the schema layer; the agent can only read the six
@@ -63,6 +73,10 @@ What is broken or missing for an AI agent:
   as a documented compatibility constant.
 
 ## Stage results
+
+Original audit snapshot retained for provenance. After the 2026-12-31
+implementation, stages 01 (schema args + observation) and 05 (expiry-aware fee
+bands) are closed; see the implementation status section above.
 
 | Stage | Result | Evidence |
 |---|---|---|

@@ -22,14 +22,15 @@ import {
 } from './disaster-aid.ts';
 import {
   INCIDENT_PLAYBOOKS,
+  type IncidentResponseGrade,
   incidentContainmentRate,
+  incidentDeadline,
   incidentPostedLossCents,
   incidentResponseGrade,
-  type IncidentResponseGrade,
 } from './emergency-response.ts';
+import { activeHazardCount } from './events.ts';
 import type { FarmState } from './state/types.ts';
 import { COMPOUND_DISASTER_CAMPAIGNS } from './weather-compound-disasters.ts';
-import { activeHazardCount } from './events.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Fail-closed gates and recovery]]
 /** One recovery source and the cents it has actually posted. */
@@ -118,6 +119,7 @@ export interface DisasterResponseIncidentView {
   readonly status: string;
   readonly openedDay: number;
   readonly deadlineDay: number;
+  readonly deadlineYearIndex: number;
   readonly responseScore?: number;
   readonly actionsTaken: readonly string[];
   readonly remainingActions: readonly string[];
@@ -338,12 +340,22 @@ export function disasterRecoveryView(state: FarmState): DisasterRecoveryView {
       const profile = INCIDENT_PLAYBOOKS[incident.kind];
       const total = profile.actions.length;
       const taken = new Set(incident.actions.map((entry) => entry.action));
+      const deadlineDays = Math.max(
+        profile.deadlineDays,
+        incident.deadlineDays ?? 0,
+      );
+      const deadline = incidentDeadline(
+        incident.openedYearIndex,
+        incident.openedDay,
+        deadlineDays,
+      );
       return {
         id: incident.id,
         kind: incident.kind,
         status: incident.status,
         openedDay: incident.openedDay,
-        deadlineDay: incident.openedDay + profile.deadlineDays,
+        deadlineDay: deadline.deadlineDay,
+        deadlineYearIndex: deadline.deadlineYearIndex,
         ...(total > 0
           ? { responseScore: Math.round((taken.size / total) * 100) }
           : {}),

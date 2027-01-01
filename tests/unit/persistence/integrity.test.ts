@@ -13,9 +13,17 @@ import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { runVerifyRun } from '../../../src/farmbench/cli/commands/verify-run.ts';
+import {
+  canonicalHash,
+  canonicalStringify,
+  sha256HexUtf8,
+} from '../../../src/farmbench/core/canonical.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { DEFAULT_CAPACITY_RESOURCES } from '../../../src/farmbench/engine/scheduler/capacity.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   ArchiveLimitError,
@@ -23,6 +31,7 @@ import {
   verifyRunArchiveManifest,
   writeRunArchiveManifest,
 } from '../../../src/farmbench/persistence/archive.ts';
+import { latestSchemaVersion } from '../../../src/farmbench/persistence/migrations.ts';
 import { PersistedDataError } from '../../../src/farmbench/persistence/persisted-json.ts';
 import {
   acquireRunLock,
@@ -30,6 +39,10 @@ import {
 } from '../../../src/farmbench/persistence/run-directory.ts';
 import { writeRunManifest } from '../../../src/farmbench/persistence/run-manifest.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { openReplayCursor } from '../../../src/farmbench/runner/replay-cursor.ts';
 
 const catalog = await loadCatalogBundle();
@@ -95,6 +108,45 @@ describe('stored state hashes detect tampering', () => {
     }
   });
 
+  test('the persisted state_json is raw canonical JSON, not an envelope', () => {
+    const dir = tempDir('raw-contract');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      const state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-raw-contract',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      const raw = new Database(dbPath);
+      const row = raw
+        .prepare(
+          'SELECT state_json, state_hash FROM state_snapshot WHERE run_id = ?',
+        )
+        .get('run-raw-contract') as {
+        state_json: string;
+        state_hash: string;
+      };
+      raw.close();
+      expect(row.state_json).toBe(canonicalStringify(state));
+      expect(row.state_hash).toBe(sha256HexUtf8(row.state_json));
+      const parsed = JSON.parse(row.state_json) as Record<string, unknown>;
+      expect(parsed['version']).toBeUndefined();
+      expect(parsed['kind']).toBeUndefined();
+      expect(parsed['payload']).toBeUndefined();
+      expect(parsed['schemaVersion']).toBe(1);
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test('shape-valid state with broken invariants is rejected on read', () => {
     const dir = tempDir('invariants');
     const dbPath = join(dir, 'run.sqlite');
@@ -125,10 +177,17 @@ describe('stored state hashes detect tampering', () => {
         finance: { ...parsed.finance, cashCents: -1 },
         fields: [...parsed.fields, structuredClone(firstField)],
       };
+      const tamperedJson = JSON.stringify(tampered);
+      // Give the tampered row its own digest so the invariant check is what
+      // rejects it, not the stale-hash guard.
       const update = raw.prepare(
-        'UPDATE state_snapshot SET state_json = ?, state_hash = NULL WHERE run_id = ?',
+        'UPDATE state_snapshot SET state_json = ?, state_hash = ? WHERE run_id = ?',
       );
-      update.run(JSON.stringify(tampered), 'run-invariants');
+      update.run(
+        tamperedJson,
+        sha256HexUtf8(canonicalStringify(JSON.parse(tamperedJson))),
+        'run-invariants',
+      );
       update.finalize();
       raw.close();
       expect(() => store.readLatestSnapshot('run-invariants')).toThrow(
@@ -403,6 +462,14 @@ describe('atomic manifests and paged replay', () => {
       expect(page.frames[1]?.tick).toBe(2);
       const full = openReplayCursor(store, 'run-replay');
       expect(full.frames).toHaveLength(4);
+      const first = full.frames[0];
+      if (first === undefined) throw new Error('replay frame missing');
+      expect(first.stateHashFamily).toBe('raw-sha256');
+      expect(first.stateHash).toBe(
+        sha256HexUtf8(canonicalStringify(first.state)),
+      );
+      expect(first.canonicalStateHash).toBe(canonicalHash(first.state));
+      expect(first.canonicalStateHash).not.toBe(first.stateHash);
       store.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -411,6 +478,346 @@ describe('atomic manifests and paged replay', () => {
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
+// @lat: [[unit-persistence#Persistence unit tests#post-commit immutability]]
+describe('post-commit immutability', () => {
+  test('an in-place edit below the append watermark is rejected', () => {
+    const dir = tempDir('watermark-edit');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      let state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-watermark-edit',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      state = withPosting(state, 'committed-memo');
+      store.commitPhase(
+        'run-watermark-edit',
+        state.clock.day,
+        'morning',
+        0,
+        {},
+        state,
+      );
+      const editedIndex = state.ledger.postings.length - 1;
+      const editedPosting = state.ledger.postings[editedIndex];
+      if (editedPosting === undefined) throw new Error('missing posting');
+      const rewritten: FarmState = {
+        ...state,
+        ledger: {
+          ...state.ledger,
+          postings: state.ledger.postings.map((posting, index) =>
+            index === editedIndex
+              ? { ...posting, memo: 'REWRITTEN AFTER COMMIT' }
+              : posting,
+          ),
+        },
+      };
+      expect(() =>
+        store.commitPhase(
+          'run-watermark-edit',
+          state.clock.day,
+          'afternoon',
+          1,
+          {},
+          rewritten,
+        ),
+      ).toThrow(PersistedDataError);
+      try {
+        store.commitPhase(
+          'run-watermark-edit',
+          state.clock.day,
+          'afternoon',
+          1,
+          {},
+          rewritten,
+        );
+      } catch (error) {
+        expect((error as PersistedDataError).code).toBe('ROW_HASH_MISMATCH');
+      }
+      const row = store.db
+        .prepare(
+          'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+        )
+        .get('run-watermark-edit', editedPosting.id) as {
+        payload_json: string;
+      };
+      expect(JSON.parse(row.payload_json).memo).toBe('committed-memo');
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('an in-place event edit below the append watermark is rejected', () => {
+    const dir = tempDir('watermark-event-edit');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      const base = buildStartingState(catalog);
+      const event = {
+        id: 'EV-WATERMARK',
+        eventId: 'drought',
+        name: 'Drought',
+        day: 1,
+        yearIndex: 0,
+        phase: 'morning' as const,
+        startTick: 0,
+        expiresAtTick: 8,
+        severity: 'medium' as const,
+        affectedSystems: ['agronomy'],
+      };
+      const state: FarmState = { ...base, events: [event] };
+      store.createRun(
+        {
+          runId: 'run-watermark-event',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      const rewritten: FarmState = {
+        ...state,
+        events: [{ ...event, name: 'REWRITTEN EVENT' }],
+      };
+      expect(() =>
+        store.commitPhase(
+          'run-watermark-event',
+          base.clock.day,
+          'afternoon',
+          1,
+          {},
+          rewritten,
+        ),
+      ).toThrow(PersistedDataError);
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('a snapshot that disagrees with its normalized rows fails reconciliation', () => {
+    const dir = tempDir('snapshot-ledger-mismatch');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      let state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-mismatch',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      state = withPosting(state, 'original');
+      store.commitPhase(
+        'run-mismatch',
+        state.clock.day,
+        'morning',
+        0,
+        {},
+        state,
+      );
+      const postingId = state.ledger.postings[0]?.id;
+      const raw = new Database(dbPath);
+      const row = raw
+        .prepare(
+          'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+        )
+        .get('run-mismatch', postingId) as { payload_json: string };
+      const changed = {
+        ...(JSON.parse(row.payload_json) as Record<string, unknown>),
+        memo: 'CONSISTENTLY CHANGED',
+      };
+      const changedJson = canonicalStringify(changed);
+      raw
+        .prepare(
+          'UPDATE ledger SET payload_json = ?, row_hash = ? WHERE run_id = ? AND posting_id = ?',
+        )
+        .run(
+          changedJson,
+          sha256HexUtf8(changedJson),
+          'run-mismatch',
+          postingId,
+        );
+      raw.close();
+      // The row hash is valid; only the snapshot/ledger cross-check catches it.
+      expect(() => store.readSnapshotStates('run-mismatch')).toThrow(
+        PersistedDataError,
+      );
+      try {
+        store.readSnapshotStates('run-mismatch');
+      } catch (error) {
+        expect((error as PersistedDataError).code).toBe('ROW_HASH_MISMATCH');
+      }
+      expect(() => store.readLatestSnapshot('run-mismatch')).toThrow(
+        PersistedDataError,
+      );
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('verify-run recomputes ledger row hashes and reports the failure code', async () => {
+    const dir = tempDir('verify-run-tamper');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      const state = buildStartingState(catalog);
+      store.createRun(
+        {
+          runId: 'run-verify-tamper',
+          seed: 'seed',
+          catalogHash: catalog.hash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        state,
+      );
+      await writeRunManifest(dir, 'run-verify-tamper', state, catalog.hash);
+      await writeRunArchiveManifest(dir, 'run-verify-tamper');
+      store.close();
+      const raw = new Database(dbPath);
+      const row = raw
+        .prepare(
+          'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+        )
+        .get('run-verify-tamper', state.ledger.postings[0]?.id) as {
+        payload_json: string;
+      };
+      raw
+        .prepare(
+          'UPDATE ledger SET payload_json = ? WHERE run_id = ? AND posting_id = ?',
+        )
+        .run(
+          JSON.stringify({
+            ...(JSON.parse(row.payload_json) as Record<string, unknown>),
+            memo: 'SQL TAMPER',
+          }),
+          'run-verify-tamper',
+          state.ledger.postings[0]?.id,
+        );
+      raw.close();
+      const output: string[] = [];
+      const errors: string[] = [];
+      const exit = await runVerifyRun(
+        dir,
+        (text) => output.push(text),
+        (text) => errors.push(text),
+      );
+      expect(exit).toBe(1);
+      expect(errors.join('\n')).toContain('ROW_HASH_MISMATCH');
+      expect(output).toEqual([]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('get_commit_integrity exposes verified rows and detects tampering', async () => {
+    const dir = tempDir('commit-integrity-tool');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      const store = openRunStore(dbPath);
+      const run = await createRun({ seed: 'commit-integrity' });
+      const runId = 'run-commit-integrity';
+      store.createRun(
+        {
+          runId,
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        run.state,
+      );
+      const session = createSession(run, DEFAULT_CAPACITY_RESOURCES, {
+        runId,
+        store,
+      });
+      await invokeTool(session, 'end_phase', {});
+      const clean = await invokeTool(session, 'get_commit_integrity', {});
+      expect(clean.code).toBe('OK');
+      const cleanData = clean.data as {
+        verified: boolean;
+        schemaVersion: number;
+        latestSchemaVersion: number;
+        schemaCurrent: boolean;
+        postings: { items: { verified: boolean }[] };
+        snapshot: { stateHash: string };
+        stateIdentity: { rawSha256: string };
+      };
+      expect(cleanData.verified).toBe(true);
+      expect(cleanData.schemaVersion).toBe(latestSchemaVersion());
+      expect(cleanData.latestSchemaVersion).toBe(latestSchemaVersion());
+      expect(cleanData.schemaCurrent).toBe(true);
+      expect(cleanData.postings.items.length).toBeGreaterThan(0);
+      expect(
+        cleanData.postings.items.every((item) => item.verified === true),
+      ).toBe(true);
+      // The raw snapshot hash and the observation's raw state hash are the
+      // same hash family, so the agent can compare them directly.
+      const observation = await invokeTool(session, 'get_observation', {});
+      expect((observation.data as { rawStateHash: string }).rawStateHash).toBe(
+        cleanData.stateIdentity.rawSha256,
+      );
+      expect(cleanData.snapshot.stateHash).toBe(
+        cleanData.stateIdentity.rawSha256,
+      );
+
+      const postingId = session.run.state.ledger.postings[0]?.id;
+      const raw = new Database(dbPath);
+      const row = raw
+        .prepare(
+          'SELECT payload_json FROM ledger WHERE run_id = ? AND posting_id = ?',
+        )
+        .get(runId, postingId) as { payload_json: string };
+      raw
+        .prepare(
+          'UPDATE ledger SET payload_json = ? WHERE run_id = ? AND posting_id = ?',
+        )
+        .run(
+          JSON.stringify({
+            ...(JSON.parse(row.payload_json) as Record<string, unknown>),
+            memo: 'SQL TAMPER',
+          }),
+          runId,
+          postingId,
+        );
+      raw.close();
+      const tampered = await invokeTool(session, 'get_commit_integrity', {});
+      expect(tampered.code).toBe('OK');
+      const tamperedData = tampered.data as {
+        verified: boolean;
+        rowsVerified: boolean;
+        postings: { items: { verified: boolean; errorCode?: string }[] };
+      };
+      expect(tamperedData.verified).toBe(false);
+      expect(tamperedData.rowsVerified).toBe(false);
+      expect(
+        tamperedData.postings.items.some(
+          (item) =>
+            item.verified === false && item.errorCode === 'ROW_HASH_MISMATCH',
+        ),
+      ).toBe(true);
+      store.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 expectTypeOf(ArchiveLimitError).not.toBeAny();
 expectTypeOf(PersistedDataError).not.toBeAny();
 expectTypeOf(acquireRunLock).not.toBeAny();

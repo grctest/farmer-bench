@@ -236,3 +236,24 @@ and unavailable → the F-02 recovery tool; otherwise `settle_power_export`.
 All fixes above are code proposals; none was applied (the audit is
 read-only for `src/`, tests, catalogs, config and `lat.md/`). Every regression
 scenario is proposed unit-test work, not an executed run.
+
+## Implementation status
+
+Implementation completed on 2026-12-30. The new regression suite is
+`tests/unit/engine/generator-auto-transfer-readiness.test.ts` (7 tests, all
+passing). Run targeted tests with `bun test
+tests/unit/engine/generator-auto-transfer-readiness.test.ts`.
+
+| Finding | Status | Files and symbols changed | Regression evidence | Intentional behavior change |
+|---|---|---|---|---|
+| F-01 (Medium) | Implemented and verified | `src/farmbench/engine/automation.ts#executeAutomationAsset`; `src/farmbench/engine/power-system.ts#advancePowerNight` remains the single wear authority | `F-01: a bound security rule wears the switch once per carried outage night`; `F-01: the switch still wears once without a rule and does not wear with the grid up` | A bound `security` rule still reports `applied: true` on a carried outage, but no longer applies the generic asset wear on top of the power seam's switch wear. |
+| F-02 (Medium) | Implemented and verified | `src/farmbench/engine/power-system.ts#PowerUnavailableReason`, `#powerUnavailableReason`, `#powerRecoveryToolForState`; `src/farmbench/engine/automation.ts#runNightAutomations` | `F-02: POWER_UNAVAILABLE names the actual blocker and recovery tool` (worn switch, empty fuel, missing generator, load shortfall, and grid-up no-notice cases) | `POWER_UNAVAILABLE` messages now include the concrete blocker reason and name `service_automation`, `refuel_generator`, `buy_automation`, or `get_power_status` as appropriate. |
+| F-03 (Low) | Implemented and verified | `src/farmbench/engine/power-system.ts#GENERATOR_LOW_RESERVE_FRACTION`, `#generatorReserveCapacityL`, `#generatorReserveAlertNights`, `#lowGeneratorReserveAlert`; `src/farmbench/tools/registry/operations.ts#get_power_status` | `F-03: the low-reserve alert scales to the installed reserve and is exposed in status` | The reserve threshold is now 10% of installed capacity in outage nights (20 nights / 20 L for a 200 L, 20 kW unit), with a two-night minimum, and the alert fires at or below that threshold. `get_power_status` exposes `reserveCapacityL`, `lowReserveNights`, and `lowReserveThresholdL`. |
+| F-04 (Low) | Implemented and verified | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` | `F-04: farm-wide generator ignores caller linkedId while scoped assets keep it` | Farm-wide kinds normalize and do not persist caller `linkedId`; scoped assets such as `auto_feeder` retain their enterprise link. |
+| F-05 (Low) | Implemented and verified | Current source already had the full-basis `equipment` credit and `equipment_disposal_loss` posting in `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`; no source change required in this pass | `F-05: resale retires the full equipment basis and books the disposal loss` (50%, 100%, and 0% condition cases) | No new behavior change; the existing disposal-loss accounting is now explicitly regression-covered for the generator asset. |
+| F-06 (Low) | Implemented and verified | `src/farmbench/tools/registry/operations.ts#get_power_status` (uses the completed F-02 blocker helper) | `F-06: get_power_status derives its top-level enabling tool from the live blocker` | Top-level `enablingTool` now resolves to `service_automation`, `refuel_generator`, or `buy_automation` when power is unavailable, and falls back to `settle_power_export` only when power is available. |
+
+Documentation updated: `lat.md/scheduler.md` now records that the
+`generator_auto_transfer` switch is worn once per carried outage night by the
+power seam, and `lat.md/tests/unit.md` indexes the new regression suite.
+

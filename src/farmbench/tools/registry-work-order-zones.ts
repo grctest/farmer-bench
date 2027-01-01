@@ -6,6 +6,7 @@
  * unknown ids report UNKNOWN_ZONE.
  */
 import { compareCodeUnits } from '../core/canonical.ts';
+import { applyCropWorkOrderCompletion } from '../engine/crop-completion.ts';
 import { machineDelivered, machineGrounded } from '../engine/machinery.ts';
 import {
   type FieldGeometry,
@@ -21,9 +22,11 @@ import {
 import {
   boundMachineIds,
   boundOperatorIds,
+  defaultCoverageCellM,
   queueWorkOrder,
   type WorkOrderState,
 } from '../engine/scheduler/work-orders.ts';
+import type { FieldPolygon } from '../engine/spatial/coverage.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   asRecord,
@@ -242,6 +245,7 @@ export function planForZoneRequest(
   request: ResolvedZoneRequest,
   implement: OperationPhysics,
   input: Record<string, unknown>,
+  fieldCellM?: 1 | 5 | 10,
 ): ZonePlanResult {
   const basePlan = planOperation(fieldGeometry, implement);
   const plan =
@@ -260,9 +264,65 @@ export function planForZoneRequest(
           };
         })();
   const cellMRaw = input['cellM'] ?? input['cell_m'];
+  const explicit = validateCellM(cellMRaw, 'planForZoneRequest');
+  // An explicit resolution is honored verbatim (above the cell cap it falls
+  // back to permille bands with the `cell-cap` note). Only an omitted value is
+  // defaulted to the field's grid-resolution truth, coarsening as far as needed.
   const cellM: 1 | 5 | 10 =
-    cellMRaw === 1 || cellMRaw === 5 || cellMRaw === 10 ? cellMRaw : 10;
+    explicit ?? defaultCoverageCellM(request.acres, fieldCellM ?? 1);
   return { plan, cellM };
+}
+
+/** Returns the published cellM when valid (or undefined when omitted). */
+function validateCellM(raw: unknown, caller: string): 1 | 5 | 10 | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  if (raw === 1 || raw === 5 || raw === 10) return raw;
+  throw new RangeError(
+    `${caller}: cellM must be 1, 5 or 10 (received ${String(raw)})`,
+  );
+}
+
+/** Validation error for a caller-supplied coverage resolution, if any. */
+export function cellMValidationError(
+  input: Record<string, unknown>,
+): string | undefined {
+  const raw = input['cellM'] ?? input['cell_m'];
+  if (raw === undefined || raw === null) return undefined;
+  if (raw === 1 || raw === 5 || raw === 10) return undefined;
+  return 'cellM must be 1, 5 or 10';
+}
+
+/** Parses and validates an optional coverage polygon from create input. */
+export function coveragePolygonFromInput(input: Record<string, unknown>): {
+  readonly polygon?: FieldPolygon;
+  readonly error?: string;
+} {
+  const raw = input['coveragePolygon'] ?? input['coverage_polygon'];
+  if (raw === undefined || raw === null) return {};
+  if (!Array.isArray(raw) || raw.length < 3) {
+    return {
+      error: 'coveragePolygon must be an array of at least 3 {xM, yM} points',
+    };
+  }
+  const points: { xM: number; yM: number }[] = [];
+  for (const entry of raw) {
+    if (entry === null || typeof entry !== 'object') {
+      return { error: 'each coveragePolygon point must be {xM, yM}' };
+    }
+    const record = entry as Record<string, unknown>;
+    const x = record['xM'] ?? record['x_m'] ?? record['x'];
+    const y = record['yM'] ?? record['y_m'] ?? record['y'];
+    if (
+      typeof x !== 'number' ||
+      !Number.isFinite(x) ||
+      typeof y !== 'number' ||
+      !Number.isFinite(y)
+    ) {
+      return { error: 'each coveragePolygon point must be {xM, yM}' };
+    }
+    points.push({ xM: x, yM: y });
+  }
+  return { polygon: { points } };
 }
 
 /**
@@ -279,6 +339,7 @@ export function bindRunnableCropWorkOrder(
   const resources = capacityResourcesForState(
     state,
     context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
+    context?.catalog?.equipment,
   );
   const catalog = context?.catalog?.equipment
     ? { equipment: context.catalog.equipment }
@@ -409,6 +470,206 @@ export function bindRunnableCropWorkOrder(
     }
   }
 
+  // A booked contractor plant/drill window is a real execution seam: the
+  // contractor brings the planter and operator, so an order bound to a live
+  // booking completes without any owned machine (F-01).
+  if (
+    order.operation === 'plant' &&
+    order.effectData?.kind === 'plant_crop' &&
+    typeof order.effectData.bookingId === 'string' &&
+    order.effectData.bookingId.length > 0 &&
+    context?.catalog !== undefined
+  ) {
+    const bookingId = order.effectData.bookingId;
+    const booking = state.scheduled.find(
+      (item) =>
+        item.id === bookingId &&
+        item.kind === 'contractor_booking' &&
+        (item.productId === 'plant' || item.productId === 'drill') &&
+        item.supplierId === order.fieldId,
+    );
+    if (booking !== undefined) {
+      const bookingYear = booking.dueYearIndex ?? state.clock.yearIndex;
+      const from = bookingYear * 365 + booking.dueDay;
+      const to =
+        bookingYear * 365 +
+        Math.min(365, booking.contractorSpec?.endDay ?? booking.dueDay + 7);
+      const now = state.clock.yearIndex * 365 + state.clock.day;
+      if (now >= from && now <= to) {
+        const completionFields = {
+          status: 'complete' as const,
+          progressPct: 100,
+          startedTick: state.clock.ticks,
+          lastProgressTick: state.clock.ticks,
+          ...(order.coverage === undefined
+            ? {}
+            : {
+                coverage: { ...order.coverage, doneAcres: order.acres },
+              }),
+          ...(order.zoneProgress === undefined
+            ? {}
+            : {
+                zoneProgress: Object.fromEntries(
+                  Object.keys(order.zoneProgress).map((zoneId) => [
+                    zoneId,
+                    100,
+                  ]),
+                ),
+              }),
+        };
+        const completedOrder: WorkOrderState = {
+          ...order,
+          ...completionFields,
+          machineId: 'CONTRACTOR',
+          operatorId: 'CONTRACTOR',
+        };
+        try {
+          const applied = applyCropWorkOrderCompletion(
+            state,
+            completedOrder,
+            context.catalog.crops,
+            state.clock,
+            context.catalog.grainHandling,
+            typeof context.seed === 'string' ? context.seed : undefined,
+          );
+          const persistedOrders = applied.workOrders.map((candidate) =>
+            candidate.id === order.id
+              ? {
+                  ...candidate,
+                  ...completionFields,
+                  machineId: 'CONTRACTOR',
+                  operatorId: 'CONTRACTOR',
+                }
+              : candidate,
+          );
+          return view(
+            {
+              state: { ...applied, workOrders: persistedOrders },
+              code: 'OK',
+              data: { contractorBookingId: bookingId, status: 'complete' },
+            },
+            'plant_field',
+          );
+        } catch {
+          return view(
+            {
+              state,
+              code: 'NO_CAPABLE_EQUIPMENT',
+              data: {
+                id: order.id,
+                operation: 'plant',
+                bookingId,
+                reason:
+                  'contractor planting could not be applied to this field',
+              },
+            },
+            'plant_field',
+          );
+        }
+      }
+    }
+  }
+
+  // A booked contractor spraying window is a real execution seam: the
+  // contractor brings the spray crew, so an order bound to a live spraying
+  // booking completes without any owned sprayer or certified operator (F0).
+  if (
+    order.operation === 'spray' &&
+    order.effectData?.kind === 'spray_field' &&
+    typeof order.effectData.bookingId === 'string' &&
+    order.effectData.bookingId.length > 0 &&
+    context?.catalog !== undefined
+  ) {
+    const bookingId = order.effectData.bookingId;
+    const booking = state.scheduled.find(
+      (item) =>
+        item.id === bookingId &&
+        item.kind === 'contractor_booking' &&
+        item.productId === 'spraying' &&
+        item.supplierId === order.fieldId,
+    );
+    if (booking !== undefined) {
+      const bookingYear = booking.dueYearIndex ?? state.clock.yearIndex;
+      const from = bookingYear * 365 + booking.dueDay;
+      const to =
+        bookingYear * 365 +
+        Math.min(365, booking.contractorSpec?.endDay ?? booking.dueDay + 7);
+      const now = state.clock.yearIndex * 365 + state.clock.day;
+      if (now >= from && now <= to) {
+        const completionFields = {
+          status: 'complete' as const,
+          progressPct: 100,
+          startedTick: state.clock.ticks,
+          lastProgressTick: state.clock.ticks,
+          ...(order.coverage === undefined
+            ? {}
+            : {
+                coverage: { ...order.coverage, doneAcres: order.acres },
+              }),
+          ...(order.zoneProgress === undefined
+            ? {}
+            : {
+                zoneProgress: Object.fromEntries(
+                  Object.keys(order.zoneProgress).map((zoneId) => [
+                    zoneId,
+                    100,
+                  ]),
+                ),
+              }),
+        };
+        const completedOrder: WorkOrderState = {
+          ...order,
+          ...completionFields,
+          machineId: 'CONTRACTOR',
+          operatorId: 'CONTRACTOR',
+        };
+        try {
+          const applied = applyCropWorkOrderCompletion(
+            state,
+            completedOrder,
+            context.catalog.crops,
+            state.clock,
+            context.catalog.grainHandling,
+            typeof context.seed === 'string' ? context.seed : undefined,
+          );
+          const persistedOrders = applied.workOrders.map((candidate) =>
+            candidate.id === order.id
+              ? {
+                  ...candidate,
+                  ...completionFields,
+                  machineId: 'CONTRACTOR',
+                  operatorId: 'CONTRACTOR',
+                }
+              : candidate,
+          );
+          return view(
+            {
+              state: { ...applied, workOrders: persistedOrders },
+              code: 'OK',
+              data: { contractorBookingId: bookingId, status: 'complete' },
+            },
+            'spray_field',
+          );
+        } catch {
+          return view(
+            {
+              state,
+              code: 'NO_CAPABLE_EQUIPMENT',
+              data: {
+                id: order.id,
+                operation: 'spray',
+                bookingId,
+                reason:
+                  'contractor spraying could not be applied to this field',
+              },
+            },
+            'spray_field',
+          );
+        }
+      }
+    }
+  }
+
   if (order.operation === 'plant' && context?.catalog !== undefined) {
     const rows = context.catalog.equipment.machines;
     const planterCandidates = freeMachines
@@ -433,6 +694,21 @@ export function bindRunnableCropWorkOrder(
           candidate.entry.mount === 'tractor' &&
           candidate.entry.capabilities.includes('plant'),
       );
+    if (planterCandidates.length === 0) {
+      return view(
+        {
+          state,
+          code: 'NO_CAPABLE_EQUIPMENT',
+          data: {
+            id: order.id,
+            operation: 'plant',
+            reason: 'no plant-capable attachment is available',
+            enablingTool: 'configure_machine',
+          },
+        },
+        'configure_machine',
+      );
+    }
     for (const { owned, entry } of planterCandidates) {
       if (owned === undefined || entry === undefined) continue;
       const requiredHp = entry.required_power_hp;
@@ -472,6 +748,22 @@ export function bindRunnableCropWorkOrder(
         }
       }
     }
+    // A planter exists but no pairing is free right now: queue instead of
+    // falling through to a bare-tractor activation with no implement.
+    const queued = queueWorkOrder(order, 'phase_capacity');
+    const workOrders = [...state.workOrders];
+    const index = workOrders.findIndex(
+      (candidate) => candidate.id === order.id,
+    );
+    if (index >= 0) workOrders[index] = queued;
+    return view(
+      {
+        state: { ...state, workOrders },
+        code: 'QUEUED',
+        data: { ...queued, queuedReason: 'phase_capacity' },
+      },
+      'activate_work_order',
+    );
   }
 
   if (order.operation === 'fertilize' && context?.catalog !== undefined) {
@@ -497,6 +789,35 @@ export function bindRunnableCropWorkOrder(
           candidate.entry !== undefined &&
           candidate.entry.capabilities.includes('fertilize'),
       );
+    if (spreaderCandidates.length === 0) {
+      // No durable spreader is owned: queue the order but tell the agent how
+      // to make it runnable instead of leaving a bare-tractor dead end.
+      const queued = queueWorkOrder(order, 'phase_capacity');
+      const workOrders = [...state.workOrders];
+      const index = workOrders.findIndex(
+        (candidate) => candidate.id === order.id,
+      );
+      if (index >= 0) workOrders[index] = queued;
+      return view(
+        {
+          state: { ...state, workOrders },
+          code: 'QUEUED',
+          data: {
+            ...queued,
+            queuedReason: 'phase_capacity',
+            noCapableEquipment: true,
+            enablingTool: 'buy_machine',
+            enablingArgs: {
+              equipmentId: 'lime_capable_spreader',
+              capability: 'fertilize',
+            },
+            reason:
+              'no fertilize-capable spreader is owned; buy a spreader then activate the order',
+          },
+        },
+        'buy_machine',
+      );
+    }
     for (const { owned, entry } of spreaderCandidates) {
       if (owned === undefined || entry === undefined) continue;
       const requiredHp = entry.required_power_hp;
@@ -602,6 +923,17 @@ export function bindRunnableCropWorkOrder(
           );
           if (activated.code === 'OK' || activated.code === 'QUEUED') {
             return view(activated);
+          }
+          if (
+            activated.code === 'UNCLEANED_CHANGEOVER' ||
+            activated.code === 'SPRAYER_REQUIRED'
+          ) {
+            return view(
+              activated,
+              activated.code === 'UNCLEANED_CHANGEOVER'
+                ? 'manage_sprayer clean'
+                : 'configure_machine',
+            );
           }
         }
       }

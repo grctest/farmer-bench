@@ -1,5 +1,7 @@
 # Stage 3 — Replacement sourcing
 
+> **Post-remediation status (2026-12-31):** DC-09 is implemented and verified — the dairy premium and sales handler resolve the same receiving live herd via `purchaseTargetHerd`. The audit below is retained as the pre-remediation snapshot.
+
 Trace `buy_livestock` and reared replacements through honest age/weight/
 performance baselines, housing/species caps, cash, genetics records and
 productive head.

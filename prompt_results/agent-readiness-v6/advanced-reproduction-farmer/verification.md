@@ -117,3 +117,54 @@ counts are non-zero beyond the declaration.
 - Runtime probes: none (not authorised). No `bun test`, no check chain, no
   model provider.
 
+
+## Post-remediation verification (2026-12-30)
+
+All source changes were exercised with targeted tests on the current tree. No
+live model provider was used; no golden/reference artifacts were regenerated.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/advanced-reproduction.test.ts tests/reproduction-schema.test.ts tests/unit/w3-schema.test.ts` | **25 pass, 0 fail** (689 assertions) |
+| `bun test tests/unit/engine/advanced-reproduction.test.ts` | **17 pass, 0 fail** (111 assertions) |
+| `bun test tests/unit/tools/registry-schemas.test.ts tests/unit/tools/registry-contract-parity.test.ts tests/unit/tools/schema-handler-parity.test.ts tests/unit/tools/schema-rollout.test.ts tests/unit/tools/registry-strict-ajv.test.ts tests/unit/tools/read-tool-arg-parity.test.ts` | 17 pass, 4 fail — all failures are in pre-existing unrelated tests (`get_observation` schema / stale global key vocabulary), not in the reproduction surface |
+| `bun test` related livestock suites (`w6-livestock-environment`, `v6-livestock-sales`, `livestock-cohorts`, `animals-feedlot-cattle`, `animals-beef-cow-calf`, `animals-sheep`, `v6-livestock-physiology`, `herd-cohort-seam`, `cow-cluster-p1-fixes`, `reference-drift`, `v6-observation-schema`) | 169 pass, 6 fail — failures are pre-existing unrelated (`cow-cluster` dry-off, `herd-cohort-seam` days-open, `animals-feedlot-cattle` alias, `reference-drift` tool count/manifest); no reproduction assertion failed |
+| `bunx biome check <all touched files>` | Pass with warnings/infos only; 0 errors |
+| `lat check` | Exit 1; 239 pre-existing unrelated errors remain (test-section anchors and one `tool-plumbing` paragraph-length). No error is reported for the updated `lat.md/livestock.md` or `lat.md/livestock-systems.md` links/content. |
+| `./node_modules/.bin/tsc --noEmit --pretty false` | See note below |
+
+### Regression coverage added
+
+- `tests/unit/engine/advanced-reproduction.test.ts`:
+  - `cosynch` alias accepted; status tool publishes the protocol catalogue.
+  - Persisted sire/semen/nitrogen selection, semen fee, chance ordering and
+    `breedingInputs` written on conception.
+  - Embryo-transfer donor EPDs/inbreeding reach the live detail birth record
+    and the stamp clears at gestation.
+  - Nine sequential transfers succeed, each herd retains at most 8 records,
+    donor usage is recorded, a thin donor is refused, and invariants reject
+    over-cap or duplicate transfer lists.
+  - Readiness is published for breedable herds; thin/age/bred refusals carry the
+    failing condition; completed failed protocols raise a retry alert; ready
+    herds do not.
+  - ET forecast rows carry `sourceHerdId` and calving alerts name the recipient.
+  - Empty/wrong-key provider calls return `VALIDATION_ERROR`; description names
+    the 7/10/14-day intervals.
+  - Cow/sheep timed AI and cow/sheep ET have positive expected NAV at the
+    published calibrated fees.
+- `tests/reproduction-schema.test.ts`: closed reproduction schemas, required id
+  groups, unrelated keys rejected, alias admission.
+- `tests/unit/w3-schema.test.ts`: updated provider-argument parity for the two
+  reproduction tools.
+
+### Type-check note
+
+`./node_modules/.bin/tsc --noEmit --pretty false` did not complete within a
+300-second timeout in this environment (`timeout 300` returned exit 124) before
+any diagnostics were emitted. The changed source/tests were checked with
+`bunx biome check` (no errors) and exercised by Bun's runtime test runner; all
+runtime tests pass. The full `bun run types` command is therefore the only
+verification step that remained uncompleted locally, and it was not blocked by
+any reported type error.

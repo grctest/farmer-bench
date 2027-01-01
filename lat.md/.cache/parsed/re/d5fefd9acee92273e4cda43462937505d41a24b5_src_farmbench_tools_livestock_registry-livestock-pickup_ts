@@ -1,0 +1,2 @@
+v6:28a3c867ec386874522fed4ab0007ae9b6966ec1
+{"path":"src/farmbench/tools/livestock/registry-livestock-pickup.ts","symbols":[{"name":"MAX_PICKUP_LOOKAHEAD_DAYS","kind":"const","startLine":22,"endLine":22,"signature":"const MAX_PICKUP_LOOKAHEAD_DAYS = 730;"},{"name":"managePickup","kind":"function","startLine":25,"endLine":358,"signature":"function managePickup("}],"timings":{"readMs":3.3118560000002617,"hashMs":0.14882999999827007,"cacheReadMs":3.4166419999965,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.9427620000060415}}

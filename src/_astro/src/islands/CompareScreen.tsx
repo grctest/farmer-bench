@@ -74,9 +74,9 @@ function CompareScreenInner() {
         <h1 className="text-2xl font-semibold tracking-tight">Compare</h1>
         <p className="text-sm text-muted-foreground">
           Two completed runs aligned by simulation day. No combined rank is
-          computed and live cell-diff is not available. Equal NAV does not
-          prove an equivalent farm: the two runs can differ in ruleset, seed,
-          budget or decisions.
+          computed and live cell-diff is not available. Equal NAV does not prove
+          an equivalent farm: the two runs can differ in ruleset, seed, budget
+          or decisions.
         </p>
       </div>
 
@@ -308,10 +308,11 @@ export function SideCard({
         <Row label="Provider" value={header.provider} />
         <Row label="Model" value={header.modelKey} />
         <Row label="Ruleset" value={header.rulesetId ?? 'not reported'} />
-        <Row label="Seed" value={header.seed ?? 'not reported'} />
         <Row
           label="Days"
-          value={header.days === undefined ? 'not reported' : String(header.days)}
+          value={
+            header.days === undefined ? 'not reported' : String(header.days)
+          }
         />
         <Row
           label="Catalog pin"

@@ -6,24 +6,31 @@ Re-derived from current `src/` and `lat.md/` on 2026-12-28.
 
 ## Verdict
 
-**Partially functional** — source-verified only; no fixed-seed dispatcher probe
-was executed.
+**Fully functional.** Re-verified 2026-12-31: all nine audit findings
+(URN-01..URN-09) are implemented or confirmed enforced in current source and
+covered by targeted regression tests plus a Night payroll probe. The original
+audit-time verdict and evidence below are kept for traceability.
 
 - **Technical support:** the consultation surface is complete and coherent for
   the `union_rep` (single registry entry + closed direct-booking schema, 5,000¢
   fee, 1-day published lag, 0.80 accuracy / 0.06 bias, deterministic reply,
-  balanced ledger debit, cancellation refund/forfeiture, state invariants, and a
-  live payroll gate). Defects: the ready-reply `enablingTool` maps a labour
-  reply to crop tools (URN-01), the published arrival day is one day earlier
-  than the day the reply first becomes usable (URN-04), second-opinion
-  clearance does not release the payroll gate (URN-03), and booking errors
-  lose the engine's reason payload (URN-05).
-- **Economic result:** negative expected value. The engagement has no upside —
-  it cannot raise or lower a wage or working-condition term and unlocks nothing;
-  a fresh high-confidence reply is the neutral case the farmer already had, and
-  an adverse draw (common for short briefs) converts into a payroll block that
-  can compound late-payment fines. A rational agent only books it if a
-  strategy mandates a labour consult.
+  balanced ledger debit, cancellation refund/forfeiture, state invariants, a
+  live payroll gate and a fresh-review payroll grace). Defects fixed:
+  the ready-reply `enablingTool` names `pay_payroll` (URN-01), the published
+  arrival day is the usable day (URN-04), second-opinion clearance releases the
+  payroll gate (URN-03), booking errors forward the engine's reason payload
+  (URN-05), same-tick sealed-year bookings return a domain rejection (URN-06),
+  legacy freshness agrees across alerts and the gate (URN-07), docs match the
+  payroll gate + grace (URN-08), and `consult_union_rep` is front-loaded in the
+  text tool list (URN-09).
+- **Economic result:** a fresh confident review now has a real positive
+  outcome — `UNION_PAYROLL_GRACE_DAYS` (2 days) of payroll-deadline grace
+  through `unionRepPayrollGraceDays`, consumed by the Night payroll aging pass
+  — while a stale or verification-advising reply still blocks `pay_payroll`
+  (URN-02). See `findings-and-fixes.md#Implementation status`.
+
+**Audit-time verdict (2026-12-28, superseded):** Partially functional —
+source-verified only; no fixed-seed dispatcher probe was executed.
 
 ## Fixed context
 
@@ -61,6 +68,11 @@ was executed.
 | [13](13-invariants-guards-durability.md) | Invariants, guards, 365-day durability | Partially functional |
 | — | [findings-and-fixes.md](findings-and-fixes.md) | 9 findings (1 High, 3 Medium, 5 Low) |
 | — | [verification.md](verification.md) | Symbol/anchor verification and method |
+
+> Stage verdicts above are the original audit-time results. Post-implementation
+> status (2026-12-31): every flagged stage is addressed and verified; see
+> [findings-and-fixes.md](findings-and-fixes.md) "Implementation status" and
+> [verification.md](verification.md) "Post-implementation verification".
 
 ## Prior items re-checked (not re-reported as open)
 

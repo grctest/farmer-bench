@@ -281,6 +281,7 @@ export type CalibratedPlantingCropId =
   | 'corn_early'
   | 'soybean'
   | 'spring_grain'
+  | 'canola'
   | 'sorghum'
   | 'winter_wheat'
   | 'potato'
@@ -293,11 +294,13 @@ export interface PlantingPenaltyTier {
   readonly lossPerDay: number;
 }
 
-/** Calibrated optimum window, soil-temperature gate and late tiers for a crop. */
+/** Calibrated optimum window, soil-temperature gate and penalty tiers for a crop. */
 export interface CalibratedPlantingWindow {
   readonly optimalStartDay: number;
   readonly optimalEndDay: number;
   readonly minSoilTempC: number;
+  /** Optional early-planting loss per day before `optimalStartDay`. */
+  readonly earlyLossPerDay?: number;
   readonly lateTiers: readonly PlantingPenaltyTier[];
 }
 
@@ -310,24 +313,33 @@ export interface CalibratedPlantingWindow {
 export const CALIBRATED_PLANTING_WINDOWS: Readonly<
   Record<CalibratedPlantingCropId, CalibratedPlantingWindow>
 > = {
+  // Catalog window Apr 15-Jun 5 (DOY 105-156) with the published optimum
+  // Apr 25-May 20 (DOY 115-140) from corn.json. Early planting loses
+  // 0.4%/day before the optimum (cold seedbed/replant risk) and late planting
+  // follows the RMA final-planting day 151, matching PLANTING_SLOPES.corn.
   corn: {
-    optimalStartDay: 110,
-    optimalEndDay: 125,
+    optimalStartDay: 115,
+    optimalEndDay: 140,
     minSoilTempC: 10,
+    earlyLossPerDay: 0.004,
     lateTiers: [
-      { startDay: 131, endDay: 140, lossPerDay: 0.005 },
-      { startDay: 141, endDay: null, lossPerDay: 0.015 },
+      { startDay: 141, endDay: 150, lossPerDay: 0.005 },
+      { startDay: 151, endDay: null, lossPerDay: 0.015 },
     ],
   },
-  // Catalog window Apr 15-May 5 (DOY 105-125) from corn_early.json; the 10 C
-  // gate matches PLANTING_SLOPES and late slopes reuse the corn magnitudes.
+  // Catalog window Apr 10-May 25 (DOY 100-145) and optimum Apr 15-May 5
+  // (DOY 105-125) from corn_early.json. The 10 C gate matches
+  // PLANTING_SLOPES and the late tiers are steeper than corn's
+  // 0.005/0.015 pair: the early hybrid's own legacy slope
+  // (PLANTING_SLOPES.corn_early.lossPerDayLate = 0.012) is 33% steeper than
+  // corn's 0.009, so settlement carries the same ordering.
   corn_early: {
     optimalStartDay: 105,
     optimalEndDay: 125,
     minSoilTempC: 10,
     lateTiers: [
-      { startDay: 126, endDay: 140, lossPerDay: 0.005 },
-      { startDay: 141, endDay: null, lossPerDay: 0.015 },
+      { startDay: 126, endDay: 140, lossPerDay: 0.007 },
+      { startDay: 141, endDay: null, lossPerDay: 0.02 },
     ],
   },
   soybean: {
@@ -350,6 +362,14 @@ export const CALIBRATED_PLANTING_WINDOWS: Readonly<
     optimalEndDay: 171,
     minSoilTempC: 12,
     lateTiers: [{ startDay: 172, endDay: null, lossPerDay: 0.006 }],
+  },
+  // Catalog optimum Apr 1-15 (DOY 91-105) from canola.json; the 5 C gate and
+  // 0.006/day late slope match PLANTING_SLOPES.canola.
+  canola: {
+    optimalStartDay: 91,
+    optimalEndDay: 105,
+    minSoilTempC: 5,
+    lateTiers: [{ startDay: 106, endDay: null, lossPerDay: 0.006 }],
   },
   winter_wheat: {
     optimalStartDay: 244,
@@ -392,6 +412,7 @@ export function calibratedPlantingCropForCrop(
   if (cropId === 'corn_early') return 'corn_early';
   if (cropId === 'soybean') return 'soybean';
   if (cropId === 'oats' || cropId === 'barley') return 'spring_grain';
+  if (cropId === 'canola') return 'canola';
   if (cropId === 'sorghum') return 'sorghum';
   if (cropId === 'winter_wheat') return 'winter_wheat';
   if (cropId === 'potato') return 'potato';
@@ -410,6 +431,12 @@ export function calibratedPlantingYieldFactor(
   }
   assertDayOfYear(plantingDay, 'planting day');
   let penalty = 0;
+  if (
+    plantingDay < window.optimalStartDay &&
+    window.earlyLossPerDay !== undefined
+  ) {
+    penalty += (window.optimalStartDay - plantingDay) * window.earlyLossPerDay;
+  }
   for (const tier of window.lateTiers) {
     if (plantingDay < tier.startDay) continue;
     const lastDay =
@@ -417,6 +444,25 @@ export function calibratedPlantingYieldFactor(
     penalty += (lastDay - tier.startDay + 1) * tier.lossPerDay;
   }
   return Math.max(0, Math.round((1 - penalty) * 1e6) / 1e6);
+}
+
+/**
+ * One planting-date yield authority for both field shapes. Calibrated crops use
+ * the canonical window/tier table; crops without a calibrated window fall back
+ * to the legacy per-day slope. Purpose: a whole-field stand and a zone stand
+ * planted the same Jan day settle identically. Owner: timing curves.
+ */
+export function plantingDateFitnessFactor(
+  cropId: string,
+  plantingDay: number,
+): number {
+  const calibrated = calibratedPlantingCropForCrop(cropId);
+  if (calibrated !== null) {
+    return calibratedPlantingYieldFactor(calibrated, plantingDay);
+  }
+  const timing = timingSlopeForCrop(cropId);
+  if (timing === null) return 1;
+  return plantingDateYieldFactor(timing.crop, plantingDay);
 }
 
 /** Soil-temperature gate from the canonical phenology table (Plan 29 §A.1). */
@@ -488,6 +534,17 @@ export const REPLANT_TRIGGERS = {
     targetPlantsPerAcre: 32_000,
     deadlineDay: 145,
   },
+  // The early hybrid carries the same 33,500 seeds/ac and 0.955 final-stand
+  // fraction as corn, so it shares the planted population and the 18,000/ac
+  // thin-stand floor. The day-145 deadline is the May 25 end of its catalog
+  // planting window, leaving the last ten days before the day-155 RMA
+  // final-planting deadline for a crust-killed stand to be rebound and
+  // replanted.
+  corn_early: {
+    thresholdPlantsPerAcre: 18_000,
+    targetPlantsPerAcre: 32_000,
+    deadlineDay: 145,
+  },
   soybean: {
     thresholdPlantsPerAcre: 65_000,
     targetPlantsPerAcre: 135_000,
@@ -539,6 +596,14 @@ export const REPLANT_TRIGGERS = {
     thresholdPlantsPerAcre: 23_000,
     targetPlantsPerAcre: 35_750,
     deadlineDay: 125,
+  },
+  // 17.5 lb/ac x 200,000 seeds/lb = 3,500,000 planted seeds/ac; the catalog's
+  // 0.5 typical final-stand fraction sets 1,750,000 emerged plants/ac, and
+  // ~60% of that triggers replant before the late-September deadline.
+  alfalfa: {
+    thresholdPlantsPerAcre: 1_050_000,
+    targetPlantsPerAcre: 1_750_000,
+    deadlineDay: 263,
   },
 } as const;
 
@@ -996,6 +1061,14 @@ const NON_RMA_FINAL_PLANTING_DAYS: Readonly<Record<string, number>> = {
   // Catalog cover_mix window ends Oct 5 (day 278). Non-RMA: advisory only;
   // no prevented-planting coverage exists for a null-price ecological crop.
   cover_mix: 278,
+  // Cut flowers catalog planting window ends May 20 (day 140). Non-RMA
+  // ornamental bunches carry no bushel insurance, so this is the published
+  // deadline that voids the priced slope fallback after it.
+  cut_flowers: 140,
+  // Ornamental sunflowers catalog planting window ends June 15 (day 166).
+  // Same non-RMA tier: no bushel insurance exists for the crop, so this is
+  // the published deadline past which planting voids the priced slope.
+  sunflower_flowers: 166,
 };
 
 /**
@@ -1031,9 +1104,8 @@ export function isPastFinalPlanting(
 
 /**
  * final-planting decision per crop. Crops with a published final
- * date: post-deadline planting without an override voids coverage (priced
- * 0.7× fitness penalty, uninsured). Crops without a date keep the priced
- * slope fallback only. An explicit override restores coverage.
+ * date: post-deadline planting voids coverage (priced 0.7× fitness penalty,
+ * uninsured). Crops without a date keep the priced slope fallback only.
  */
 export type FinalPlantingCoverage =
   | 'covered'
@@ -1044,9 +1116,7 @@ export type FinalPlantingCoverage =
 export function finalPlantingCoverage(
   cropId: string,
   plantingDay: number,
-  override?: boolean,
 ): FinalPlantingCoverage {
-  if (override === true) return 'covered';
   if (finalPlantingDayForCrop(cropId) === null) return 'no_deadline_priced';
   return isPastFinalPlanting(cropId, plantingDay)
     ? 'void_uninsured'
@@ -1084,6 +1154,9 @@ export const CONTRACT_DISCOUNTED_CROPS: ReadonlySet<string> = new Set([
   // Food-grade dry beans need a signed buyer/co-op contract for the contracted
   // band; an unsigned lot takes the published 0.8x spot/feed fallback.
   'dry_bean',
+  // Canola oil is sold on the identity-preserved oil programme; an unsigned
+  // lot takes the same 0.8x spot fallback instead of the contract band.
+  'canola',
   'alfalfa',
 ]);
 

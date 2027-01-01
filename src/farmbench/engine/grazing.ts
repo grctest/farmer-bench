@@ -4,15 +4,21 @@
  * provisional estimates; retunes go through `calibration.json` and provenance.
  */
 
-import { eggPremiumMultiplierFor } from './housing.ts';
+import { eggPremiumMultiplierFor, HOUSING_GUIDE_MATRIX } from './housing.ts';
 import {
-  CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   dailyBeddingKg,
-  FOX_RAID_TAKE_SHARE,
   PASTURE_FORAGE_CEILING_KG_HA,
-  RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
-import { DAILY_FEED_KG_PER_HEAD } from './livestock-constants.ts';
+import {
+  DAILY_FEED_KG_PER_HEAD,
+  DAILY_MANURE_KG_PER_HEAD,
+  MANURE_CAPTURE_SHARE,
+  MONOGASTRIC_COLD_UPLIFT,
+  RUMINANT_COLD_UPLIFT,
+} from './livestock-constants.ts';
+
+export { MONOGASTRIC_COLD_UPLIFT, RUMINANT_COLD_UPLIFT };
+
 import { layerFeedIndex, silageNeedAdjustment } from './livestock-ration.ts';
 import { waterFreezeFraction } from './livestock-reserves.ts';
 import {
@@ -60,8 +66,7 @@ export type GrazingErrorCode =
 /* ---------------- Provisional bands (estimate; M13-10 review) ---------------- */
 
 /** Crop-year days (day 1 = Mar 1): pasture grows Mar–Oct, stalls Nov–Feb. */
-export const PASTURE_GROWTH_START_DAY = 1;
-/** Shared pasture growth end day constant used across grazing calculations. */
+export const PASTURE_GROWTH_START_DAY = 1; /** Shared pasture growth end day constant used across grazing calculations. */
 export const PASTURE_GROWTH_END_DAY = 245;
 // @lat: [[livestock-systems#Livestock systems#Housing and grazing]]
 // @lat: [[crops#Crops and soil#Intercropping and polyculture]]
@@ -160,14 +165,6 @@ export function clearParasiteLoad(load: number, efficacy: number): number {
   if (load <= PARASITE_LOAD_FLOOR) return load;
   return Math.max(PARASITE_LOAD_FLOOR, load * (1 - efficacy));
 }
-/** Cold uplift on ruminant ration below 0 C (plan 05: +8–15%; midpoint). */
-export const RUMINANT_COLD_UPLIFT = 0.12;
-/** Cold uplift on poultry/pig ration below 0 C (plan 05: +15–25%; midpoint). */
-export const MONOGASTRIC_COLD_UPLIFT = 0.2;
-/** Free-range layers eat more than confined (foraging + thermoregulation). */
-export const RANGE_FEED_UPLIFT = 0.1;
-/** Free-range egg price premium over the base dozen anchor (grade story). */
-export const RANGE_EGG_PREMIUM_PCT = eggPremiumMultiplierFor('freerange') - 1;
 /** Indoor ventilation cost, cents per head per day. */
 export const INDOOR_VENTILATION_CENTS_PER_HEAD_DAY = 1;
 /** Base vet cost, cents per head per day (range gets the health bonus off). */
@@ -182,20 +179,10 @@ export function droughtForageFactor(drought: boolean | undefined): number {
   return drought === true ? DROUGHT_FORAGE_FACTOR : 1;
 }
 /** Daily manure output by species (mirrors `animals.json`; kg/head/day). */
-export const DAILY_MANURE_KG_PER_HEAD: Readonly<Record<string, number>> = {
-  layer: 0.025,
-  broiler: 0.03,
-  beef_cow_calf: 25,
-  feedlot: 20,
-  sheep: 1,
-  swine: 1.5,
-  dairy_cow: 25,
-};
-/** Share of daily manure captured to storage (rest drops on pasture/range). */
-export const MANURE_CAPTURE_SHARE = {
-  confined: 0.95,
-  range: 0.3,
-} as const;
+export {
+  DAILY_MANURE_KG_PER_HEAD,
+  MANURE_CAPTURE_SHARE,
+} from './livestock-constants.ts';
 
 /* ---------------- Growth / graze / rest ---------------- */
 
@@ -425,6 +412,15 @@ export const restPaddock = restPaddockGrowth;
  * rest day, forage regrows in season toward a ceiling that recovers after required
  * rest, and empty paddocks shed parasite load. Works on the record without importing it.
  */
+/** Wind speed (m/s) at which a Night storm knocks a paddock fence down. */
+export const PADDOCK_FENCE_BREAK_WIND_MS = 12;
+
+/**
+ * One Night of paddock rest, growth and parasite decay. A severe-wind night
+ * (`windMs >= PADDOCK_FENCE_BREAK_WIND_MS`) breaks any standing fence so
+ * `graze_paddock`/`rotate_pasture` then refuse with FENCE_DOWN until a paid
+ * `fence_check repair` restores it.
+ */
 export function advancePaddocksNight<
   T extends {
     readonly id: string;
@@ -433,6 +429,7 @@ export function advancePaddocksNight<
     readonly forageCeilingKgHa?: number;
     readonly forageCeilingMaxKgHa?: number;
     readonly parasiteLoad?: number;
+    readonly fenceOk?: boolean;
   },
 >(
   paddocks: readonly T[],
@@ -443,11 +440,19 @@ export function advancePaddocksNight<
     readonly drought?: boolean;
     /** Paddocks a herd currently stands in; their rest clock stays at zero. */
     readonly occupiedPaddockIds?: ReadonlySet<string>;
+    /** Night wind speed; severe nights break fences. */
+    readonly windMs?: number;
   },
 ): T[] {
+  const fenceBroken =
+    input.windMs !== undefined &&
+    Number.isFinite(input.windMs) &&
+    input.windMs >= PADDOCK_FENCE_BREAK_WIND_MS;
   return paddocks.map((paddock) => {
+    const fencePatch: { readonly fenceOk?: boolean } =
+      fenceBroken && paddock.fenceOk !== false ? { fenceOk: false } : {};
     if (input.occupiedPaddockIds?.has(paddock.id) === true) {
-      return { ...paddock, restDays: 0 } as T;
+      return { ...paddock, restDays: 0, ...fencePatch } as T;
     }
     const ceilingMax = Math.max(
       PASTURE_FORAGE_CEILING_KG_HA,
@@ -490,6 +495,7 @@ export function advancePaddocksNight<
         : { parasiteLoad: decayParasiteLoad(paddock.parasiteLoad, 1) }),
       forageCeilingKgHa: Math.round(recoveredCeiling * 1000) / 1000,
       forageCeilingMaxKgHa: ceilingMax,
+      ...fencePatch,
     } as T;
   });
 }
@@ -796,6 +802,23 @@ export function penManureKgPerDay(input: {
     throw new TypeError(`species ${input.speciesId} has no manure rate`);
   }
   return input.head * perHead * MANURE_CAPTURE_SHARE[input.housing];
+}
+
+/** Published storage window (days) a pen manure pool may hold before overflow. */
+export const PEN_MANURE_STORAGE_DAYS = 180;
+
+/**
+ * Herd-pool manure capacity (kg) for one pen at its current head. Bounds the
+ * unbounded `HerdState.manureKg` accrual so a neglected pen raises the published
+ * MANURE_OVERFLOW event instead of growing without limit.
+ */
+export function penManureStorageCapacityKg(input: {
+  readonly speciesId: string;
+  readonly head: number;
+  readonly housing: HousingKind;
+}): number {
+  if (!Number.isSafeInteger(input.head) || input.head <= 0) return 0;
+  return penManureKgPerDay(input) * PEN_MANURE_STORAGE_DAYS;
 }
 
 /** Structured pen spread plan exchanged between grazing callers. */
@@ -1137,25 +1160,37 @@ export function runHousingPairFixture(input: {
         !leg.predatorProofed &&
         head > 0
       ) {
-        // Same take as the livestock tick (`FOX_RAID` notice math).
-        const taken = Math.max(1, Math.ceil(head * FOX_RAID_TAKE_SHARE));
+        // Same take as the livestock tick (`FOX_RAID` notice math), from the
+        // published free-range matrix row.
+        const taken = Math.max(
+          1,
+          Math.ceil(
+            head * HOUSING_GUIDE_MATRIX.freerange.predationTakeSharePerNight,
+          ),
+        );
         head -= taken;
         mortalityHead += taken;
       }
       if (outbreakNight && leg.housing === 'confined' && head > 0) {
         // Same rate as the confined outbreak leg of the livestock tick.
-        const lost = head * CONFINED_OUTBREAK_MORTALITY_PER_DAY;
+        const lost =
+          head * HOUSING_GUIDE_MATRIX.confinement.diseaseMortalityPerDay;
         const taken = Math.min(head, lost);
         head -= taken;
         mortalityHead += taken;
       }
       const ration =
-        feedRate * (leg.housing === 'range' ? 1 + RANGE_FEED_UPLIFT : 1);
+        feedRate *
+        (leg.housing === 'range'
+          ? HOUSING_GUIDE_MATRIX.freerange.feedMultiplier
+          : 1);
       feedKg += head * ration;
       eggs += head * layRate;
       const vetRate =
         BASE_VET_CENTS_PER_HEAD_DAY *
-        (leg.housing === 'range' ? 1 - RANGE_HEALTH_BONUS : 1);
+        (leg.housing === 'range'
+          ? 1 - HOUSING_GUIDE_MATRIX.freerange.nightHealthBonus
+          : 1);
       vetCents += head * vetRate;
       if (leg.housing === 'confined') {
         ventilationCents += head * INDOOR_VENTILATION_CENTS_PER_HEAD_DAY;
@@ -1196,7 +1231,7 @@ export function runHousingPairFixture(input: {
       head: 60,
       predatorProofed: false,
     },
-    Math.round(eggBase * (1 + RANGE_EGG_PREMIUM_PCT)),
+    Math.round(eggBase * eggPremiumMultiplierFor('freerange')),
     'free-range grade A (premium)',
   );
   const confined = runLeg(

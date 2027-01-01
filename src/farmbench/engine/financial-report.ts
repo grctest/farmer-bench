@@ -229,6 +229,12 @@ function isIncludedAccount(
   if (category === 'income' || category === 'expense') {
     return account.type === category;
   }
+  // Fuel spend is booked to two expense accounts (`fuel` for tankless burn
+  // and leaks, `fuel_expense` for yard/pump refuel, drying and power). A
+  // caller asking for either sees the combined spend instead of half the bill.
+  if (category === 'fuel' || category === 'fuel_expense') {
+    return account.id === 'fuel' || account.id === 'fuel_expense';
+  }
   return account.id === category;
 }
 

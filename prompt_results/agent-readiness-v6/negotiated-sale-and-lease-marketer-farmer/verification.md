@@ -104,3 +104,81 @@ domain validation schema according to the registry rules.
 - No `bun test`, full check chain, or live model provider was run.
 - Committed artifacts were not used as proof of current behavior.
 
+
+---
+
+# Remediation verification (2026-12-31)
+
+Re-verified against the current `src/farmbench/` source. All commands were run
+with a 180s timeout in `/workspace/farmer-bench`.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-negotiated-sale-and-lease-marketer-farmer.test.ts` | 16 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/negotiation-options-marketing.test.ts` | 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-landlord.test.ts` | 28 pass, 2 fail (pre-existing LAND-06, see below) |
+| `timeout 180 bun test tests/standing-pricing.test.ts` | 5 pass, 1 fail (pre-existing lender-interest, see below) |
+| `timeout 180 bun test tests/unit/agent-sales-readiness-v2-negotiated-sale.test.ts` | 6 pass, 0 fail |
+| `timeout 180 bun test tests/lease-settlement.test.ts` | 7 pass, 0 fail |
+| `timeout 180 bunx biome check` on the seven touched files | 0 errors (10 pre-existing warnings in untouched code) |
+| `timeout 180 bunx biome format --write` on `negotiation.ts` and `leases.ts` | formatted |
+
+## Changed files and symbols
+
+| File | Symbol / change |
+|---|---|
+| `src/farmbench/tools/registry/advanced-systems.ts` | `catalogSubjectMarkCents` (lease mark is per acre); `openNegotiationTool` (named landlord resolution, `UNKNOWN_LANDLORD` rejection); `settle_negotiated_sale` (`lotSettlementGuard`, removed narrow lien pre-check) |
+| `src/farmbench/tools/registry/leases.ts` | `settle_negotiated_lease` (expiry guard, per-acre clamp, actual annual total in response, shared landlord resolver); new `resolveLeaseNegotiationLandlordId` |
+| `src/farmbench/engine/negotiation.ts` | `seededReservationPriceCents` (inverse relationship factor for reservation spread); `negotiationRelationshipFactor` doc comment |
+| `src/farmbench/engine/observe-alerts.ts` | `namedDeadlines` (accepted, unsettled sessions publish a settlement deadline with the settlement tool) |
+| `tests/unit/agent-readiness-v6-negotiated-sale-and-lease-marketer-farmer.test.ts` | new 16-test regression suite covering NEG-01..NEG-09 |
+| `tests/unit/engine/negotiation-options-marketing.test.ts` | updated stale relationship-direction assertion to the corrected contract plus output-direction counter-assertion |
+| `tests/unit/entity-readiness/workers-landlord.test.ts` | updated stale LAND-10 accepted-session expectation to the corrected contract |
+
+## Regression coverage map
+
+| Finding | Test name (new suite unless noted) |
+|---|---|
+| NEG-01 | `NEG-01 lease negotiation opening is reachable > open_negotiation quotes a catalog parcel at the per-acre rent band` |
+| NEG-02 | `NEG-02 accepted lease session expiry > settling after the window closes is refused without binding a lease` |
+| NEG-03 | `NEG-03 negotiated lease rent unit > a multi-acre lease binds exactly the agreed per-acre rate times acres` |
+| NEG-04 | `NEG-04 negotiated sale uses the shared lot settlement guard` (quarantined, pledged, clean) |
+| NEG-05 | `NEG-05 reservation threshold follows standing in the farmer favour` (three tests) |
+| NEG-06 | `NEG-06 late-bound lease collects a missed installment > a lease bound on day 2 posts day 1 and day 215 once each` |
+| NEG-07 | `NEG-07 lease standing resolves the named landlord` (three tests) |
+| NEG-08 | `NEG-08 accepted sessions appear on the named deadline wall` (two tests) |
+| NEG-09 | `NEG-09 duplicate caller session ids are rejected > a fresh caller id is accepted and a duplicate is refused` |
+
+## Pre-existing unrelated failures
+
+- `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-06
+  (`positive: landlord reputation wins over buyer standing` and `negative:
+  caller relationshipScore is echoed and ignored`): `adjustReputation(state,
+  'landlord')` writes the abstract key, but `getCounterpartyReputation`
+  remaps `'landlord'` reads to `landlordReputationKey(state)`
+  (`landlord-hansen`, from the starting lease). Code identical to `HEAD`;
+  outside this report's finding scope.
+- `tests/standing-pricing.test.ts` `lender reputation terms price interest
+  with a neutral no-op`: accrued debt differs from the test's manual accrual.
+  Outside this report's finding scope.
+
+## Limits
+
+- No full suite, whole-repo type check, build, benchmark, or golden
+  regeneration was run (per the remediation guardrails).
+- No live model-provider or fixed-seed 365-day dispatcher run was executed, so
+  terminal profitability is still not claimed; the fixes are validated by
+  targeted source-level tests.
+- `lat.md/` needed no edit: no lat.md claim was contradicted by the implemented
+  behavior.
+
+## Reference-artifact staleness
+
+The `settle_negotiated_lease` description string in
+`src/farmbench/tools/registry/leases.ts` now reads "per-acre rent" instead of
+"rent". The generated reference file `docs/reference/tools/leases-2.json` still
+carries the previous description text and was intentionally not regenerated
+(per the remediation guardrails); refresh it with the normal docs generation
+step when convenient.

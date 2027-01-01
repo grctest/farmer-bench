@@ -1,6 +1,7 @@
 /** V6-R11 markets/storage/inputs/co-op/custom-hire remediation regressions. */
 import { describe, expect, test } from 'bun:test';
 import { getBuyerStanding } from '../../src/farmbench/engine/buyer-standing.ts';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { CONTRACTOR_BOOKING_KIND } from '../../src/farmbench/engine/coop-system.ts';
 import { buyMachine } from '../../src/farmbench/engine/equipment-acquisition.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
@@ -30,10 +31,16 @@ async function invoke(
   return { result, state: session.run.state };
 }
 
+function eveningClock(state: FarmState) {
+  return clockAtTick(
+    (state.clock.yearIndex * 365 + state.clock.day - 1) * 4 + 2,
+  );
+}
+
 function blacklistStanding(state: FarmState): FarmState {
   return {
     ...state,
-    clock: { ...state.clock, phase: 'evening' },
+    clock: eveningClock(state),
     reputation: {
       counterparties: {
         ...(state.reputation?.counterparties ?? {}),
@@ -117,7 +124,7 @@ describe('ENV-013 profile-aware spot dockage and reported grade agree', () => {
       { crop: 'corn', lotId: 'L-DON-WARM', quantity: 100 },
       (source) => ({
         ...source,
-        clock: { ...source.clock, phase: 'evening' },
+        clock: eveningClock(source),
         inventory: [
           ...source.inventory,
           {
@@ -127,9 +134,11 @@ describe('ENV-013 profile-aware spot dockage and reported grade agree', () => {
             unit: 'bu',
             valueCents: 10_000,
             grade: 'US No. 1',
+            storageStructureId: 'elevator',
             moisturePct: 20,
             grainTemperatureC: 20,
             wetHoldingHours: 60,
+            wetHoldingLimitHours: 48,
           },
         ],
       }),
@@ -144,7 +153,7 @@ describe('ENV-013 profile-aware spot dockage and reported grade agree', () => {
   test('a cool dry lot keeps its grade and a caller price mark stays ignored', async () => {
     const patch = (source: FarmState): FarmState => ({
       ...source,
-      clock: { ...source.clock, phase: 'evening' },
+      clock: eveningClock(source),
       inventory: [
         ...source.inventory,
         {
@@ -154,6 +163,7 @@ describe('ENV-013 profile-aware spot dockage and reported grade agree', () => {
           unit: 'bu',
           valueCents: 10_000,
           grade: 'US No. 1',
+          storageStructureId: 'elevator',
           moisturePct: 13,
           grainTemperatureC: 10,
         },
@@ -286,6 +296,8 @@ describe('contractor and processing settlement', () => {
           dueDay: source.clock.day,
           amountCents: 5_000,
           productId: 'till',
+          quantity: 1,
+          supplierId: source.fields[0]?.id ?? 'F-001',
         },
       ],
     }));
@@ -305,6 +317,8 @@ describe('contractor and processing settlement', () => {
           dueYearIndex: source.clock.yearIndex,
           amountCents: 5_000,
           productId: 'till',
+          quantity: 1,
+          supplierId: source.fields[0]?.id ?? 'F-001',
         },
       ],
     }));
@@ -327,10 +341,11 @@ describe('custom jobs and specialty contracts', () => {
               kind: 'farm',
               standing: 50,
               complaints: 0,
+              acres: 100,
               distanceKm: 1,
               bearing: 'north',
-              sensitiveCrop: null,
-              waterBody: null,
+              sensitiveCrop: false,
+              waterBody: false,
               lastInteractionYearIndex: 0,
               lastInteractionDay: 1,
             },

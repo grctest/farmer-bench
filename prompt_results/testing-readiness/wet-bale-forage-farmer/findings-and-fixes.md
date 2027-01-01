@@ -32,3 +32,38 @@ Method: `source-verified` + `runtime-probed` (seed `1`) + `test-run` (Bun 1.5.0)
 - Prior report contents were replaced; this run re-derives findings from the current tree
   and adds runtime probes.
 
+
+## Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `tests/unit/engine/wave-e-agent-readiness.test.ts` (`base`, `forageOrder`, `nightClockForDay`, S7 fixture); `tests/unit/entity-readiness/crops-alfalfa.test.ts` (ALF-02 `damp` inventory row); `tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts` (BALER-002 recorded-only positive, BALER-011 synthetic forecast + `forageForecastDays` day scan, BALER-012 staged ready windrow, BALER-016/017/018 source anchor, BALER-019 `L-FORAGE-FULL` row) | `bun test` on the four suites: forage 15 pass, wave-e 6 pass, crops-alfalfa 34 pass, baler 25 pass |
+| F-02 | Medium | **Implemented and verified** | `src/farmbench/engine/forage.ts#advanceForageNight` (`FORAGE_DAMP_QUALITY_CADENCE_DAYS`, safe-band excess penalty) | `a damp field bale spoils faster and loses provenance quality` (forage.test.ts); seed-`1` probe: 20% quality 92 → 84 over 30 nights |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/engine/forage-constants.ts#forageMoistureSpoilageMultiplier`, `#forageSafeMoistureMaxPct`; `src/farmbench/engine/forage.ts#advanceForageNight`; `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` | `the stored-lot moisture multiplier scales above the safe band` and `a damp field bale spoils faster...` (forage.test.ts); probe multiplier 1 / 1.25 / 1.6 / 1.6 at 16 / 20 / 22 / 24% |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/engine/forage-constants.ts#FORAGE_STORAGE` (`barn.costCentsPerKg: 1`); `manage_forage status` already publishes `monthlyLossPct` + `costCentsPerKg` per storage | `barn storage carries a per-kg cost the field stack avoids` (forage.test.ts); seed-`1` probe: barn bale charges 18,987c, field stack 0c |
+| F-05 | Low | **Implemented and verified** | `src/farmbench/engine/state/invariants-extra.ts#assertForageState` (`Number.isSafeInteger`, quantity == row.quantity); `src/farmbench/engine/forage.ts#syncForageProvenance`; `src/farmbench/engine/livestock.ts` (reconcile after a tick) | `a provenance lot must match its backing inventory row` (forage.test.ts); `every-tick-validation.test.ts` 11 pass; `invariants-wave10-livestock.test.ts` 10 pass |
+| F-06 | Low | **Implemented and verified** | `src/farmbench/engine/forage.ts#baleForage` now exported | `baleForage is a published seam that mints the lot directly` (forage.test.ts) |
+
+### Intentional behavioural changes
+
+- **Barn storage now carries a per-kilogram charge** (`FORAGE_STORAGE.barn.costCentsPerKg`
+  moved 0 → 1) so the prompt's "avoided barn cost" is a real number to trade against the
+  field-stack spoilage. Baling 18,987 kg into a barn costs 18,987c; a field stack costs 0c
+  but spoils 8× faster, so the field stack still never beats the barn.
+- **A bale accepted above the safe moisture band now spoils faster** (1.25× the published
+  monthly band; 1.6× at/above the 22% severe gate) and loses provenance quality on a
+  deterministic weekly cadence, instead of sitting at a flat rate until an unreachable
+  severe gate.
+- `assertForageState` now requires an integer quantity and equality with the backing
+  inventory row; any path that drains a hay/silage row must keep the provenance lot in
+  step (`syncForageProvenance`).
+
+### Golden / reference comparability
+
+`FORAGE_STORAGE.barn.costCentsPerKg = 1` and the moisture multiplier change the cents path
+of any run that bales hay, so stored golden/reference cash and inventory artifacts that
+include a bale will differ from the previous tree. They were not regenerated here
+(`bun run golden:update` / `bun run reference:year` are out of scope); the change is
+deliberate and engine-derived.

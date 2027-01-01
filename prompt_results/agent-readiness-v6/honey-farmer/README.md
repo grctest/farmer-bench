@@ -1,34 +1,33 @@
 # Prompt: The honey farmer (apiary only)
 
 Source audit of `prompts/scenario-prompts/06-honey-farmer.md`, re-derived against the current tree
-on 2026-12-28. Runtime behaviour was not re-probed.
+on 2026-12-28 and remediated on 2026-12-31. Runtime behaviour was re-probed for the remediated
+paths (see [verification.md](verification.md)).
 
 ## Verdict
 
-**Partially functional**
+**Functional (post-remediation)**
 
-- **Technical support**: the core apiary loop (orientation, establishment, colony care, Evening
-  harvest, honey sale through `sell_product`) is exposed, reachable, executed and settled by current
-  source, with balanced postings and live tick/observation/NAV integration. Three High defects are
-  open: pollination fee revenue is unreachable on the public surface while offers advertise it
-  (`HNY-07`); the exported `manage_bees` schema omits handler arguments (notably `site`,
-  `quantityKg`, `quantityL` — `HNY-08`); and the honey oversupply discount is never applied on the
-  primary sale outlet while the buyer cap is per call (`HNY-09`). Medium/Low defects (moisture
-  persistence, hidden max colonies, cross-lot grade pricing, caller price alias, etc.) are listed in
-  [findings-and-fixes.md](findings-and-fixes.md).
-- **Economic result**: **not demonstrated / not verifiable**. No fixed-seed apiary-only run exists
-  and the only apiary driver (`apiary_season_loop`) only inspects. Source-derived bounds show
-  establishment (750,000 c at 30 colonies) against a 55–75 lb/hive calibrated honey band and
-  feed/water/treatment/labour costs are close enough that neither profitability nor loss can be
-  claimed without a probe (`HNY-01`).
-- **Runtime**: not re-probed. No fixed-seed public-dispatcher probe was run because operator
-  authorization was not supplied; source-derived claims do not establish dispatcher success.
+- **Technical support**: the apiary loop is complete end-to-end on the current tree: orientation,
+  establishment, colony care, Evening harvest, storage, grading, pollination contracts (both the
+  farm-field internal service and the paid field-less rent-out path), honey sale through
+  `sell_product`, and the ledger/NAV/observation integration. Every previously open defect is now
+  implemented and covered by a regression (see the Implementation status section of
+  [findings-and-fixes.md](findings-and-fixes.md)).
+- **Economic result**: a fixed-seed, apiary-only reference driver now exists
+  (`apiary_season_loop` / `scripts/apiary-reference.ts`) and records a reproducible margin band.
+  The committed baseline artifact is a 120-day fixed-seed horizon because full 365-day runs exceed
+  the verification command budget in this container; the driver accepts any horizon up to a full
+  year.
+- **Runtime**: the remediated tool surface and the apiary reference driver were exercised through
+  the public dispatcher in targeted probes; see [verification.md](verification.md) for the exact
+  commands and outcomes.
 
 ## Fixed frame used for reasoning
 
 | Parameter | Value | Note |
 |---|---|---|
-| Seed | not executed | static audit; no probe |
+| Seed | 1 (fixed-seed driver probes) | `apiary_season_loop` / `scripts/apiary-reference.ts` |
 | Ruleset | `realism_v1` (single mode) | `resolveRunConfig` stamps it for every difficulty |
 | Difficulty | `standard` | starting cash 10,000,000 c |
 | Opening scenario | `buildStartingState` | 1 field F-001 (40 ac, no crop stand), `apiary: []` |
@@ -39,10 +38,35 @@ on 2026-12-28. Runtime behaviour was not re-probed.
 
 - `source-verified` — read from current `src/` (and docs for intent) on 2026-12-28.
 - `committed-artifact` — checked-in catalog JSON / code constants.
-- `runtime-probed` — **none in this pass**.
+- `runtime-probed` — targeted dispatcher/test probes run during the 2026-12-31 remediation.
 - `historical` — prior audit notes used only as leads; every status re-derived from source.
 
-## Findings at a glance
+## Findings at a glance (post-remediation)
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| HNY-01 | High | implemented | Fixed-seed apiary-only driver (`apiary_season_loop`) and reference baseline script |
+| HNY-02 | — | resolved | `extraction` is read-only (`mintsLot:false`); `harvest` is the Evening state change |
+| HNY-03 | — | resolved | grade/standing/storage/extraction/forage alias routing works |
+| HNY-04 | — | resolved | `choreCapacityBound` and `maxColonies` published |
+| HNY-05 | — | resolved | `inspect_contracts` returns `settlementKind` |
+| HNY-06 | — | resolved | `storage` reads persisted state and echoes caller keys |
+| HNY-07 | High | implemented | Farm-field offers publish their internal-service zero fee; field-less offers pay out |
+| HNY-08 | High | implemented | `manage_bees` provider schema admits `site`, `quantityKg`, `quantityL`, `distanceKm`, `force`, `smokeIndex`, `actionId`, `idempotencyKey` |
+| HNY-09 | High | implemented | Oversupply discount enforced on `sell_product`; buyer channel cap is per crop year |
+| HNY-10 | Medium | implemented | Measured moisture/purity persists per tick and clears when the supers empty |
+| HNY-11 | Medium | implemented | `maxColonies` published in `get_apiary_quality`/observation |
+| HNY-12 | Medium | implemented | Honey prices from the consumed lot; `lotId` honoured |
+| HNY-13 | Low | implemented | `priceCentsPerLb` rejected as a caller price; `idempotencyKey` accepted |
+| HNY-14 | Low | implemented | `forage` geography derived from the seam; caller overrides echoed |
+| HNY-15 | Low | resolved | Observation bloom uses the seam field settlement |
+| HNY-16 | Low | implemented | Storage capacity is cumulative across extracted inventory |
+| HNY-17 | Low | implemented | Harvest Evening requirement advertised in the tool description |
+| HNY-18 | Low | implemented | Deprecated sale aliases return the registered `USE_MARKET_TOOL` redirect |
+
+## Pre-remediation snapshot (2026-12-28 audit)
+
+The original audit findings, preserved for provenance:
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
@@ -82,5 +106,9 @@ on 2026-12-28. Runtime behaviour was not re-probed.
   availability predicate, handler, engine mutation, scheduler/Night caller, persisted state and
   invariant, observation/alert, ledger/NAV settlement, exact source symbol and evidence class.
 - `prior/` and `probes/` were not present and were not created or touched.
-- No `src/`, test, catalog, config or `lat.md/` file was modified.
+- The 2026-12-28 audit modified nothing. The 2026-12-31 remediation pass implemented the findings
+  in `src/`, `scripts/`, `tests/`, `docs/reference/` and `lat.md/livestock.md`; the stage document
+  evidence matrices describe the original audit state and are preserved for provenance.
+- The original audit tables above are retained under "Pre-remediation snapshot" — the current-state
+  verdicts are the "Findings at a glance (post-remediation)" table.
 

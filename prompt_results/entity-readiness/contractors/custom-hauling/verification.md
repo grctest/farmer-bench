@@ -113,3 +113,46 @@ Probe result summary:
 - The probe used scenario state mutations only to place the clock (day 218/day 5 Night) and inject a grain lot for the immediate-haul probe; tool calls themselves went through the public dispatcher.
 - The prompt's historical note about an immediate haul moving grain while labelled recorded-only (HL-01) was **not reproduced** in the current source: immediate hauling hire leaves inventory and elevator tickets unchanged (source-verified + runtime-probed).
 
+
+---
+
+## Implementation verification (post-fix)
+
+Re-verified after implementing F-01..F-11. Original audit verification above is preserved.
+
+### New probe
+
+- Script: `probes/probe-hauling-postfix.ts`
+- Output: `probes/probe-hauling-postfix-output.json`
+- Seed: `contractors-custom-hauling-probe-2026-12-28`
+- Result highlights:
+  - `discovery.agree = true` (market and shared market agree on hauling week 0 `remainingCapacityPct=45.45`, `quotedRateCents=700`, `contractorSource='npc_arena'`).
+  - `horizon.ninthWeek.code = 'OK'` (`weekIndex: 8`).
+  - `horizon.endDayOverhang.code = 'CONTRACTOR_UNAVAILABLE'` (`reason: 'booking window end exceeds the nine-week booking horizon'`).
+  - `bookingAndImmediate.alertId = 'contractor:hauling:<id>'`, `alertEnablingTool = 'haul_load'`, message names `schedule_delivery`/`haul_load` and the 25% cancellation penalty.
+  - `bookingAndImmediate.immediateCode = 'OK'` with `recordedOnly = true`.
+  - `yearRollover.agree = true` (week 52 of year 0 equals explicit year 1 week 0).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-hauling.test.ts` | 29 pass, 0 fail |
+| `bun test tests/contractor-quote.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | 80 pass, 0 fail |
+| `bun test tests/unit/engine/contractor-notice-text.test.ts tests/unit/engine/enh-crew-pools.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-custom-trucking.test.ts tests/unit/engine/contractor-forfeiture.test.ts` | 27 pass, 0 fail |
+| `bunx tsc --noEmit` (scoped config over the touched files) | exit 0 |
+| `bunx biome check <touched files>` | 0 errors, 8 pre-existing warnings |
+| `lat check` | no new diagnostics for the changed `lat.md/tests/unit-root.md` entry (repo has 281 pre-existing diagnostics) |
+| `bun run prompt_results/entity-readiness/contractors/custom-hauling/probes/probe-hauling-postfix.ts` | exit 0; assertions above |
+
+### Known unrelated environment/test notes
+
+- Re-running the original audit probe (`probes/probe-hauling.ts`) now returns `HARNESS_ERROR` for the `nightSettlement` case: it jumps `state.clock` directly from day 1 morning to day 5 night without daily ticks, and an unrelated persisted livestock invariant (`[livestock] herd H-001 head must equal the living individual rows`) rejects the un-ticked state. Night settlement remains verified by `contractors-custom-hauling.test.ts` (CH-01/CH-03/CH-04/CH-07) through the real settlement path.
+- `tests/contractor-hire-recorded-only.test.ts` has two pre-existing failures unrelated to hauling (the harvest gate returns `FROST_RISK` for the starter state, and the no-crops-catalog harvest branch returns `ENABLING_TOOL_REQUIRED`); that file was not modified by this work.
+
+### Additional stale-contract test repaired
+
+`tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` GT-006 encoded the old
+"contractor hauling moves a booked grain lot" contract (`ENABLING_TOOL_REQUIRED`/`grain_hauled`/minted `-ELEV` lot). It now asserts the recorded-only contract: an immediate hauling hire without a lot books recorded capacity and moves nothing, and a supplied lot stays untouched with no elevator ticket. `bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts` -> 17 pass, 1 pre-existing failure (GT-001 fuel distance, unrelated).

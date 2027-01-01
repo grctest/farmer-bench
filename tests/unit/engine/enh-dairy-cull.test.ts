@@ -144,7 +144,7 @@ describe('dairy replacement valuation', () => {
 });
 
 describe('dairy replacement purchase', () => {
-  test('a new herd cannot be bought lactating at the heifer price', () => {
+  test('a first dairy herd can be bought lactating at a priced lactation premium', () => {
     const state = stateWithoutDairy();
     const claimed = buyLivestock(
       state,
@@ -165,15 +165,14 @@ describe('dairy replacement purchase', () => {
     expect(open.code).toBe('OK');
     const claimedData = claimed.data as BuyData;
     const openData = open.data as BuyData;
-    expect(claimedData.lactationDay).toBe(0);
-    expect(claimedData.ignoredArgs).toEqual(
-      expect.arrayContaining(['lactating', 'lactationDay']),
-    );
-    expect(claimedData.totalCostCents).toBe(openData.totalCostCents);
+    expect(claimedData.lactationDay).toBe(120);
+    expect(claimedData.ignoredArgs).toBeUndefined();
+    expect(claimedData.lactationPremiumCents).toBeGreaterThan(0);
+    expect(claimedData.totalCostCents).toBeGreaterThan(openData.totalCostCents);
     expect(
       claimed.state.livestock.find((herd) => herd.id === claimedData.herdId)
         ?.lactationDay ?? 0,
-    ).toBe(0);
+    ).toBe(120);
   });
 
   test('head added to a lactating herd is priced from persisted state', () => {

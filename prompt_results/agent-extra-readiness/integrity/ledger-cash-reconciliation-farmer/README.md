@@ -21,6 +21,15 @@ through the public tool surface. Every tested posting left
   reconciliation/receivables surface in the default observation) — see
   [findings-and-fixes.md](findings-and-fixes.md).
 
+**Post-implementation status (2026-12-31):** all four actionable findings
+(F-01–F-04) are now implemented and verified. The default observation and
+`get_finance` publish `ledgerCashCents`, `cashReconciled`, `receivablesCents`
+and `accountsPayableCents`; the per-tick summary tier re-checks the ledger
+journal projection; and `request_credit` reports the post-down-payment cash
+balance. F-05 is an out-of-lens profitability note, not a defect. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+and the updated [verification.md](verification.md).
+
 ## Evidence summary
 
 | Check | Result |

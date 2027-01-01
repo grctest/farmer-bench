@@ -3,14 +3,19 @@
 import type { HerdWorkKind } from '../../engine/herd-work.ts';
 import {
   HERD_WORK_KINDS,
+  herdFecRecord,
   herdWorkAlerts,
   herdWorkFor,
+  herdWorkGuidance,
+  restockVaccine,
   runDrenchDecision,
   runHoofTrimSession,
   runWeighSession,
   scheduleHerdWorkDay,
+  VACCINE_RESTOCK_COST_CENTS,
   vaccineEfficacy,
 } from '../../engine/herd-work.ts';
+import { powerAvailable } from '../../engine/power-system.ts';
 import { stockOperatorQualified } from '../../engine/routine-husbandry.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -33,46 +38,7 @@ function derivedFec(
     (entry) => entry.id === sessionId,
   );
   if (session === undefined) return null;
-  const herd = state.livestock.find((entry) => entry.id === session.herdId);
-  if (herd === undefined) return null;
-  const now = state.clock.yearIndex * 365 + state.clock.day;
-  const daysFrom = (yearIndex: number, day: number) =>
-    Math.max(0, now - (yearIndex * 365 + day));
-  const parasite = herd.parasiteProgramme;
-  if (
-    parasite !== undefined &&
-    parasite.fecEpg !== undefined &&
-    parasite.lastFecYearIndex !== undefined &&
-    parasite.lastFecDay !== undefined
-  ) {
-    return {
-      fecEpg: parasite.fecEpg,
-      daysSinceFec: daysFrom(parasite.lastFecYearIndex, parasite.lastFecDay),
-    };
-  }
-  const diagnostic = (herd.healthProgramme?.tasks ?? [])
-    .filter(
-      (task) =>
-        task.kind === 'fec' &&
-        task.status === 'complete' &&
-        task.result !== undefined &&
-        task.lastDoneYearIndex !== undefined &&
-        task.lastDoneDay !== undefined,
-    )
-    .sort(
-      (left, right) =>
-        (right.lastDoneYearIndex ?? 0) * 365 +
-        (right.lastDoneDay ?? 0) -
-        ((left.lastDoneYearIndex ?? 0) * 365 + (left.lastDoneDay ?? 0)),
-    )[0];
-  if (diagnostic === undefined) return null;
-  return {
-    fecEpg: Math.round((diagnostic.result ?? 0) * 1500),
-    daysSinceFec: daysFrom(
-      diagnostic.lastDoneYearIndex ?? 0,
-      diagnostic.lastDoneDay ?? 0,
-    ),
-  };
+  return herdFecRecord(state, session.herdId);
 }
 
 /** Herd-work actions that mutate state and therefore need a stock operator. */
@@ -82,6 +48,7 @@ const MUTATING_HERD_WORK_ACTIONS: ReadonlySet<string> = new Set([
   'trim',
   'hoof_trim',
   'drench',
+  'restock_vaccine',
 ]);
 
 /** Single entry point for the opt-in herd-work domain. */
@@ -94,7 +61,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_herd_work',
       phase: 'M/A/E',
       description:
-        'Mustered herd work: schedule a trim/weigh/drench session (returns its proposed work order and activation path), complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates), or read sessions, resistance and vaccine efficacy.',
+        'Mustered herd work: schedule a trim/weigh/drench session (returns its proposed work order and activation path), complete a trim, weigh or drench decision (drench reports withdrawal ticks and residue-tested products it gates; completion reports the posted session cost and overtime), restock vaccine after a cold-chain excursion once the fridge is powered and in range, or read sessions, resistance and vaccine efficacy.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -107,6 +74,7 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
               'trim',
               'hoof_trim',
               'drench',
+              'restock_vaccine',
               'status',
             ],
           },
@@ -263,8 +231,29 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
                   data: { sessionId, ...ignored },
                 };
           }
+          case 'restock_vaccine': {
+            const result = restockVaccine(state, state.clock);
+            if (!result.ok) {
+              return {
+                state: result.state,
+                code: result.code,
+                data: {
+                  enablingTool: powerAvailable(state)
+                    ? 'manage_herd_work'
+                    : 'repair_infrastructure_asset',
+                  ...operatorEcho,
+                },
+              };
+            }
+            return {
+              state: result.state,
+              code: 'OK' as const,
+              data: { ...result.data, ...operatorEcho },
+            };
+          }
           case 'status': {
             const work = herdWorkFor(state);
+            const guidance = herdWorkGuidance(state);
             // Name the next session so a status read is actionable without
             // parsing the whole session list.
             const pending = work.sessions
@@ -291,11 +280,22 @@ export const herdWorkToolEntries: readonly OrderedToolDefinition[] = [
                         scheduledDay: pending.scheduledDay,
                         enablingTool: 'manage_herd_work',
                       },
+                enablingTool: guidance.enablingTool,
+                nextAction: guidance.nextAction,
+                ...(guidance.fecEnablingTool === undefined
+                  ? {}
+                  : { fecEnablingTool: guidance.fecEnablingTool }),
+                ...(guidance.vaccineRecovery === undefined
+                  ? {}
+                  : { vaccineRecovery: guidance.vaccineRecovery }),
                 drenchResistance: work.drenchResistance,
                 lastDrenchProduct: work.lastDrenchProduct ?? {},
                 fridgeTempC: work.fridgeTempC,
                 fridgeExcursions: work.fridgeExcursions,
+                fridgeMaterialized:
+                  state.extendedSystems?.herdWork !== undefined,
                 vaccineEfficacy: vaccineEfficacy(state),
+                vaccineRestockCostCents: VACCINE_RESTOCK_COST_CENTS,
                 alerts: herdWorkAlerts(state).map((alert) => alert.id),
               },
             };

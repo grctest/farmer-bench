@@ -238,6 +238,10 @@ export const WATER_STRESS_KY = {
   // `flowering` stage key matches the flower catalog water peak and stand stage.
   cut_flowers: { overall: 1.0, flowering: 1.3 },
   sunflower_flowers: { overall: 1.0, flowering: 1.25 },
+  // Cover mix has no catalog `water_sensitivity_peak`, so without an entry
+  // the ET-deficit overlay was neutral (ky 0) for a drought-stressed
+  // establishment. Provisional estimate band pending calibration.
+  cover_mix: { overall: 0.9 },
 } as const;
 
 export type WaterStressCropId = keyof typeof WATER_STRESS_KY;
@@ -257,6 +261,7 @@ export function waterStressCropIdFor(
   if (cropId === 'sorghum') return 'sorghum';
   if (cropId === 'dry_bean') return 'dry_bean';
   if (cropId === 'pumpkin') return 'pumpkin';
+  if (cropId === 'cover_mix') return 'cover_mix';
   if (cropId === 'cut_flowers' || cropId === 'sunflower_flowers') return cropId;
   if (
     cropId === 'winter_wheat' ||

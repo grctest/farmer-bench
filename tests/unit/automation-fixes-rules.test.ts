@@ -255,16 +255,38 @@ describe('automation fixes: rule authority and enterprise scope', () => {
     expect(tool.code).toBe('PRECONDITION_FAILED');
     expect(tool.data?.['reason']).toBe('ALREADY_INSTALLED');
     expect(tool.data?.['enablingTool']).toBe('get_automation_status');
-    // A cash refusal names the operating line, not a generic hint.
+    // A cash refusal names the operating line, not a generic hint. Drain cash
+    // through the ledger so the state stays invariant-consistent.
+    const drainedLedger = postLedgerEntry(
+      first.state.ledger,
+      first.state.clock,
+      'test drain cash',
+      [
+        {
+          accountId: 'owner_equity',
+          direction: 'debit',
+          amountCents: first.state.finance.cashCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: first.state.finance.cashCents,
+        },
+      ],
+    );
     const broke = await createRunState({
       ...first.state,
-      finance: { ...first.state.finance, cashCents: 0 },
+      ledger: drainedLedger,
+      finance: {
+        ...first.state.finance,
+        cashCents: accountBalanceCents(drainedLedger, 'cash'),
+      },
     });
     const brokeSession = createSession(broke);
     const noCash = await toolCall(brokeSession, 'buy_automation', {
       assetKind: 'auto_scraper',
     });
-    expect(noCash.code).toBe('INSUFFICIENT_FUNDS');
+    expect(noCash.code).toBe('INSUFFICIENT_CASH');
     expect(noCash.data?.['enablingTool']).toBe('borrow_operating_line');
     expect(session.run.state.finance.cashCents).toBe(
       first.state.finance.cashCents,
@@ -309,13 +331,26 @@ describe('automation fixes: billing and published seams', () => {
 
   test('F1 published labour hours drive one Night upkeep charge', () => {
     const base = fundedState({ clock: { day: 10 } });
-    const staged = withAsset(base, 'auto_feeder');
-    const labour = automationLabourHoursForState(staged);
+    const herdId = base.livestock[0]?.id;
+    const staged = withAsset(base, 'auto_feeder', {
+      linkedId: herdId,
+    });
+    const boundRule: AutomationRuleState = {
+      id: 'RULE-FEED',
+      kind: 'auto_feeder',
+      ...(herdId === undefined ? {} : { herdId }),
+      assetId: 'AUTO-TEST',
+      enabled: true,
+      createdYearIndex: base.clock.yearIndex,
+      createdDay: base.clock.day,
+    };
+    const bound = { ...staged, automation: { rules: [boundRule] } };
+    const labour = automationLabourHoursForState(bound);
     expect(labour.hoursSavedPerDay).toBe(
       AUTOMATION_ASSET_PROFILES.auto_feeder.hoursSavedPerDay,
     );
     expect(labour.netHoursSavedPerDay).toBe(1);
-    const night = runNightAutomations(staged, {
+    const night = runNightAutomations(bound, {
       ...base.clock,
       phase: 'night',
     });

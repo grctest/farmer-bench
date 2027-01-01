@@ -4,7 +4,35 @@ Audit of `prompts/sales-prompts/25-identity-preserved-settlement-farmer.md` agai
 current tree, re-derived 2026-12-29 with source verification and fixed-seed (`--seed 1`)
 dispatcher probes.
 
-## Verdict
+## Current verdict (post-implementation, 2026-12-30)
+
+**All twelve findings are implemented and verified. A conforming identity-preserved lot
+now reaches every gate from real planted state, earns the capped premium only against a
+signed document-complete contract, and publishes its gate/sample/contract status through
+`get_observation` before settlement.**
+
+- The harvested seed chain resolves (plant order / seed-lot snapshot / zone stand), so
+  `ip_corn` reaches `allMet: true` and settles with the 50c/bu premium.
+- The premium path requires a signed contract (a gate-waived lot with no contract returns
+  `SPECIALTY_PROGRAMME_REQUIRED` with 0 cash); delivery windows and documents are always
+  enforced.
+- `get_observation` publishes per-lot identity gates, sample/cleanout evidence and every
+  signed contract's documents, premium and delivery window; `specialty_sale` and
+  `sell_specialty_ip` levers surface.
+- Paid planter/combine `clean_implement` counts as cleanout evidence; cleanout hours are
+  derived from the machines actually used.
+- Failed gates reject the premium and keep the lot; an explicit `diversion: 'feed'` now
+  pays the published 40c/bu failed-lot discount for any programme.
+- The IP premium cap is enforced inside the engine helper and `premium_alfalfa` is
+  reconciled to 500c; contract days, premiums, shortfall and counterparty standing are
+  live; caller `contractKind`/`contaminated` flags and `cleanoutEvidence` string folding
+  are fixed.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-re-verified-2026-12-30)
+for per-finding evidence and [verification.md](verification.md) for the commands run. The
+original audit findings are preserved below.
+
+## Original audit verdict (2026-12-29)
 
 **Broken in the headline path — the IP premium is real cash but unreachable for the
 identity-preserved programmes, and the settlement pays it without a signed contract.**
@@ -63,6 +91,19 @@ identity-preserved programmes, and the settlement pays it without a signed contr
 | Failed-lot discount applied | canola feed diversion only |
 | Observation shows identity/gates | **No** |
 | 365-day seed-1 season | planted + harvest queued; harvest order stalled on the natural work window, no specialty settlement reached — see [08-settlement-and-evidence.md](08-settlement-and-evidence.md) |
+
+## Post-implementation evidence summary (2026-12-30)
+
+| Check | Result |
+|---|---|
+| Conforming ip_corn lot reachable | **Yes** — planted seed-corn → harvest → gates `allMet: true`, settle `OK` |
+| IP premium paid (ip_corn) | **Yes** — `ipPremiumCentsPerBu: 50`, `ipSettlementCents` includes the 50c/bu premium |
+| Premium without signed contract | **No** — `SPECIALTY_PROGRAMME_REQUIRED`, `cashDelta: 0` |
+| Cap `MAX_IP_PREMIUM_CENTS_PER_BU` | Enforced inside `identityPreservedSettlementCents`; `premium_alfalfa` = 500c |
+| Failed-lot discount applied | `diversion: 'feed'` works for any programme (40c/bu discount); default fail-closed |
+| Observation shows identity/gates/contracts | **Yes** — `credentials.identityPreserved` gates+sample and `credentials.specialtyContracts` |
+| Paid implement cleanout counted | **Yes** — `planter_8row` + `combine_class7` cleanout → 4/4 h, `cleanoutEvidence: 'met'` |
+| Regression suite | `tests/unit/engine/ip-identity-preserved-settlement.test.ts` 10/10 pass |
 
 ## Report contents
 

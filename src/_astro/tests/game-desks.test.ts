@@ -1138,7 +1138,10 @@ describe('settlement destination board', () => {
     const text = window.document.body.textContent ?? '';
     expect(text).toContain('11,300 of 15,000 bu committed');
     expect(text).toContain('3,700 bu free');
-    expect(text).toContain('SLOT-0-010');
+    expect(text).toContain('Slot 0 010');
+    expect(
+      window.document.querySelector('[title="SLOT-0-010"]'),
+    ).not.toBeNull();
     expect(text).toContain('Local elevator spot');
     expect(text).toContain('Open');
     expect(text).toContain('Queue 2 days');

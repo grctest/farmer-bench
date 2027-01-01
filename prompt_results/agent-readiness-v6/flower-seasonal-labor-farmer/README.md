@@ -1,7 +1,7 @@
 # Prompt: The flower seasonal-labor farmer (peak cutting crew and delivery commitments)
 
 Static audit report for `prompts/scenario-prompts/98-flower-seasonal-labor-farmer.md`.
-Re-derived from current source on 2026-12-29.
+First derived from source on 2026-12-29; remediated and re-verified on 2026-12-31.
 
 ## Audit record
 
@@ -12,28 +12,30 @@ Re-derived from current source on 2026-12-29.
 | Opening scenario | `standard` — 40-acre `F-001` split into two 20-acre realism zones, starting cash `10,000,000`c (`src/farmbench/engine/scenario.ts:80,704`) |
 | Active domains at opening | `farm`, `machinery`, `storage` (no `livestock`/`apiary`; `src/farmbench/engine/active-domains.ts`) |
 | Horizon | 365 days × 4 phases (M/A/E/N) = 1,460 ticks |
-| Evidence classes | **source-verified** for every material claim; no runtime probe was run |
+| Evidence classes | **source-verified** for every material claim; focused runtime tests added for every remediated finding |
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
 
-**Partially functional** (source-only; runtime behaviour **not re-probed**).
+**Fully functional** at the source and focused-test level.
 
-- **Technical support: partial.** Hiring, ramp, payroll, PPE, fatigue, safety, scheduling and
-  settlement handlers exist and are wired. Critically, the flower-cut settlement path
-  (`postFlowerCutLabour`) refuses every realistic field-scale cut because the whole field's
-  cut hours are compared against one worker's daily 1.5× shift cap (SL-01). The hired cutting
-  crew never gates or changes a cut: the cut gate is satisfied only by a paid custom
-  contractor crew (`manage_harvest`), and the `flower_cutter` specialty cannot bind a harvest
-  (SL-02, SL-03). Skilled/trained/ramped cutters change neither cut quality, speed nor cost
-  (SL-07).
-- **Economic result: not verifiable** from source alone. No fixed-seed 365-day probe was run.
-  Source-derived arithmetic shows the core cut cannot settle at the opening field scale, so
-  persona profitability cannot be established.
+- **Technical support: implemented and verified.** Every open finding SL-01..SL-17 is
+  remediated in source and covered by a focused regression test. A 20-acre flower cut on the
+  opening field scale now settles with a qualified cutting crew (per-hand share, crew and
+  specialty gate, ramp/skill value, per-bunch cost); the hired crew gates the hand harvest;
+  florist delivery commitments can be booked in bunches and are consumed by a same-day sale;
+  and the dead helpers now have live callers.
+- **Economic result: not re-probed** with a fixed-seed 365-day run, which remains outside
+  this focused verification pass. The core cut loop now settles at the opening field scale
+  instead of being refused `OPERATOR_EXHAUSTED`, so the previously impossible path is
+  reachable; persona profitability is not claimed from tests alone.
+- Remediation details: see "Implementation status" at the end of
+  [findings-and-fixes.md](findings-and-fixes.md) and the refreshed
+  [verification.md](verification.md).
 
 ## Report contents
 
-- [verification.md](verification.md) — anchor, caller and evidence-class verification
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regressions
+- [verification.md](verification.md) — anchor, caller, evidence-class verification, remediation runs
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes, regressions and implementation status
 - [01-orientation.md](01-orientation.md) — discovery before the bloom peak
 - [02-peak-hiring.md](02-peak-hiring.md) — hire market, peak pricing, ramp
 - [03-scheduling-cuts.md](03-scheduling-cuts.md) — schedule, standing duty, work-order binding
@@ -43,9 +45,34 @@ Re-derived from current source on 2026-12-29.
 - [07-per-cut-cost-delivery.md](07-per-cut-cost-delivery.md) — per-cut cost and florist delivery
 - [08-profit-repeatability.md](08-profit-repeatability.md) — cash/NAV reconciliation and repeatability
 
-## Summary of current findings
+## Current finding status (post-remediation)
 
 | Id | Severity | Status | One-line |
+|---|---|---|---|
+| SL-01 | Critical | Implemented and verified | Field cut hours divided across the published crew; a 20-acre cut settles instead of refusing `OPERATOR_EXHAUSTED` |
+| SL-02 | High | Implemented and verified | Hired qualified cutters gate the hand harvest; the custom contractor route remains |
+| SL-03 | High | Implemented and verified | `flower_cutter` specialty binds flower harvests; `flower_cut` duty is rosterable |
+| SL-05 | High | Implemented and verified | Same-day sales consume florist bookings; direct delivery slots bookable; `flower_cut` duty exists |
+| SL-07 | High | Implemented and verified | Skill/performance/fatigue/ramp change flower cut value and hours |
+| SL-08 | Medium | Implemented and verified | Flower NAV bucket present (FF-05) |
+| SL-09 | Medium | Implemented and verified | Postings persist bunches and `costPerBunchCents`; budget exposes it |
+| SL-10 | Medium | Implemented and verified | Partial holding and multiple coolers allowed (FF-06) |
+| SL-11 | Medium | Implemented and verified | `flower_cut` peak phase covers the June–September cut windows; `seasonalCrewDemand` has a production caller |
+| SL-12 | Medium | Implemented and verified | Queued short-crew harvest order raises an alert naming `manage_harvest` |
+| SL-13 | Medium | Implemented and verified | Ramp readout uses the onboarding phase (16 d peak / 14 d off-peak) |
+| SL-14 | Low | Implemented and verified | `safetyIncidentRate` delegates to `safetyHazardRate` |
+| SL-15 | Low | Implemented and verified | Flower cooler alerts and capacity gate name `sell_direct` (FF-09) |
+| SL-16 | Low | Implemented and verified | Delivery miss penalty is unit-aware and reports the unit |
+| SL-17 | Low | Implemented and verified | Tautological `payrollDepositCents` telemetry removed |
+
+Resolved items from the prompt are confirmed and **not** re-reported as open: SL-04
+(`applyFlowerHarvestCompletion` posts `Flower cut labour` sized by
+`handHarvestLabourRequirementForCrop`/`flowerCutHoursValueFactor`), SL-06 (`flower_cull`) and
+AUD-03 (`buyerStandingBlock`).
+
+## Pre-remediation findings snapshot (2026-12-29 audit — preserved evidence)
+
+| Id | Severity | Status at audit | One-line |
 |---|---|---|---|
 | SL-01 | Critical | Open | Whole-field flower cut hours are compared to one worker's 1.5× shift cap; any cut > ~1.5 acres is refused `OPERATOR_EXHAUSTED` |
 | SL-02 | High | Open | Hired cutting crew does not gate the cut; only a paid custom contractor crew satisfies `handHarvestCrewCovers` |
@@ -61,16 +88,14 @@ Re-derived from current source on 2026-12-29.
 | SL-14 | Low | Open | `safetyHazardRate` has no production caller |
 | SL-15 | Low | Open | Flower cooler alerts still point at `sell_product`, which cannot sell raw flower lots |
 | SL-16 | Low | Open | `DELIVERY_MISS_PENALTY_CENTS_PER_BU` is charged on bunch deliveries |
+| SL-17 | Low | Open | `payrollDepositCents` is a tautological readout, not a deposit share |
 
-Resolved items from the prompt are confirmed and **not** re-reported as open: SL-04
-(`applyFlowerHarvestCompletion` posts `Flower cut labour` sized by
-`handHarvestLabourRequirementForCrop`/`flowerCutHoursValueFactor`), SL-06 (`flower_cull`) and
-AUD-03 (`buyerStandingBlock`).
+## Method (2026-12-29 source audit, preserved)
 
-## Method
-
-- Read-only audit. No source, tests, catalogs, config or `lat.md/` file was modified.
+- Read-only audit. No source, tests, catalogs, config or `lat.md/` file was modified at audit time.
 - Evidence classes: `source-verified` for all claims; `committed-artifact` not used;
   `runtime-probed` not used; `historical` used only for cross-referencing prior IDs
   (SL-04/SL-05/SL-06/AUD-02/AUD-03).
-- No `bun test`, full check chain, or live model provider was run.
+- No `bun test`, full check chain, or live model provider was run during the original audit.
+- The 2026-12-31 remediation added focused tests and changed source; see
+  `findings-and-fixes.md` "Implementation status" for the exact commands and results.

@@ -76,3 +76,35 @@ fixed-seed `--seed 1` probe.
 - Rollback and replay were exercised through the store/replay API, because
   neither is reachable from the agent's public tool surface.
 
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Commands run against the fixed tree (targeted only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/persistence/snapshot-watermark.test.ts` | 5 pass / 0 fail (67 expect assertions across rollback pruning, nightly cursor, cursor tool, replay tool, write guard) |
+| `bun test tests/unit/persistence/integrity.test.ts -t "get_commit_integrity"` | 1 pass / 0 fail |
+| `bun test tests/unit/persistence/transcript-evidence.test.ts -t "checkpoint and truncate"` | 1 pass / 0 fail |
+| `bun test tests/unit/persistence/phase-journal-replay.test.ts` | 6 pass / 0 fail |
+| `bunx biome check <touched files>` | clean; only pre-existing warnings (4) |
+| `lat check` | 266 pre-existing repository errors; none name the files edited by this change |
+| `bun prompt_results/.../probes/probe-watermark.seed1.ts` (rerun to `/tmp`) | rollback orphan ledger rows = **0** (was 7); nightly cursor advanced `2 → 3 → 11` per commit (was sticky `2`); phase-mode watermark still equals state postings; replay duplicate ticks 0 / repeated diff adds 0 |
+| `bun run types` | terminated at 240 s timeout (environment-limited; not completed) |
+
+Notes:
+
+- `tests/unit/tools/registry-inventory.test.ts` ran but currently fails because
+  the workspace carries six unrelated tools added by other in-flight work
+  (`dispose_refused_lot`, `dispose_residue_failed_lot`, `get_bee_spray_status`,
+  `manage_pickup`, `set_yard_containment`, `spread_pen_manure`); our two new
+  tools are present in the expected list and the failure does not name them.
+- No golden/reference artifact regeneration was run. The tool manifest
+  (`docs/reference/tools/*.json`) is stale with respect to the two new tools and
+  should be regenerated with `bun run api:manifest` separately.
+- The 266 `lat check` errors are pre-existing repository-wide issues; the
+  edited sections (`persistence-formats.md`, `provenance-integrity.md`,
+  `persistence.md`, `tool-catalog.md`, `tools.md`, `runner-internals.md`) are not
+  among them.

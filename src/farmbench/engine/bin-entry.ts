@@ -16,6 +16,7 @@ import {
 import { usablePPEQuantity } from './labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
+import { storageQualityAtBinEntry } from './storage-logistics.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 
 // @lat: [[environmental-systems#Environmental systems#Worker safety]]
@@ -251,6 +252,27 @@ export function performBinEntry(
           : candidate,
       ),
     };
+  }
+  // Entering a binned lot is also the last chance to persist its storage
+  // record: any bin-entry surface that left the lot without a `storageQuality`
+  // record gets its aging clock stamped here. Unbinned (staged) lots are left
+  // alone so no outdoor pile silently starts the in-bin aging clock.
+  if (lot.storageStructureId !== undefined) {
+    const binQuality = storageQualityAtBinEntry(
+      lot,
+      lot.storageQuality?.handlingClass ?? 'grain',
+      clock,
+    );
+    if (binQuality !== undefined && binQuality !== lot.storageQuality) {
+      next = {
+        ...next,
+        inventory: next.inventory.map((candidate) =>
+          candidate.id === lotId
+            ? { ...candidate, storageQuality: binQuality }
+            : candidate,
+        ),
+      };
+    }
   }
   if (!gate.allowed) {
     // A refused entry is the safe outcome, not an exposure: file a denial

@@ -1,0 +1,74 @@
+{
+  "seed": "1",
+  "liveCaller": {
+    "stateGridQualityPresent": true,
+    "qDayByZone": {
+      "Z-01": 0.974716,
+      "Z-02": 0.974717
+    },
+    "fieldQDay": 0.9747165164303301,
+    "gridQualityFactorZones": {
+      "Z-01": 0.9982889959605681,
+      "Z-02": 0.9984022403355046
+    },
+    "stripsFromTool": {
+      "zones": {
+        "Z-01": [
+          {
+            "startRow": 0,
+            "startCol": 0,
+            "rows": 566,
+            "cols": 200,
+            "coveredCells": 113200
+          }
+        ],
+        "Z-02": [
+          {
+            "startRow": 566,
+            "startCol": 0,
+            "rows": 243,
+            "cols": 200,
+            "coveredCells": 48600
+          }
+        ]
+      },
+      "headlandRows": 0,
+      "headlandAcres": 0
+    }
+  },
+  "scoring": {
+    "navWithQuality": 22129219,
+    "navWithFlatQuality": 22129222,
+    "growingCropsWithQuality": 99,
+    "growingCropsFlat": 102,
+    "growingCropsMoves": true
+  },
+  "observation": {
+    "mentionsStrips": true,
+    "mentionsHeadland": true,
+    "mentionsGridRef": false
+  },
+  "committedYearArtifacts": {
+    "referenceYear": {
+      "kind": "reference-year-baseline",
+      "ruleset": "standard",
+      "days": 365,
+      "seeds": [
+        "1",
+        "2",
+        "3"
+      ],
+      "hasQDayField": false
+    },
+    "bench": {
+      "kind": "h-parallel-bench",
+      "seed": "1",
+      "ticks": 2,
+      "gridEnabled": null,
+      "cells": null,
+      "finalStateHash": null,
+      "hasQDayField": false
+    }
+  },
+  "limitation": "No live 365-day dispatcher year was run; see verification.md. Year-scale evidence is the committed seed-1 tick bench and unit tests, neither of which records qDayByZone."
+}

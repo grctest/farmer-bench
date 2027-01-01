@@ -13,50 +13,46 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "advisoryOnly": {
           "type": "boolean"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -65,12 +61,11 @@
           "type": "number"
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
@@ -79,75 +74,77 @@
           "type": "number"
         },
         "head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "head_count": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "offset": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
           "type": "number"
         },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "proteinLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "reportedDay": {
           "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "residueViolation": {
           "type": "boolean"
@@ -156,45 +153,48 @@
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "tankTempC": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "withdrawalCleared": {
+          "type": "boolean"
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
         },
         "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -240,107 +240,22 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inspect": {
-          "type": "boolean"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
+        "paddockId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "paddock_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "spotCheck": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "to_paddock_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
+        "repair": {
           "type": "boolean"
         },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "fix": {
+          "type": "boolean"
         },
         "dry_run": {
           "type": "boolean",
@@ -374,30 +289,30 @@
   },
   {
     "name": "rotate_pasture",
-    "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.",
+    "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and vacates the old paddock (nightly rest owns its decay).",
     "domain": "livestock",
     "action": "rotate",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "rotate_pastureInput",
-      "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and rests the vacated paddock.",
+      "description": "Rotate a herd onto a rested paddock (optional housing move). Gates destination fence, capacity, water and the 21-day rest (PASTURE_REST_REQUIRED); grazes down destination forage and vacates the old paddock (nightly rest owns its decay).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
         },
         "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_unit_capacity": {
           "type": "number"
@@ -412,18 +327,20 @@
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -432,14 +349,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -456,10 +369,12 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "destination": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -474,74 +389,86 @@
           "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "forageTarget": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "guardianHerdId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "guardian_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "heatedWater": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "horizonDays": {
           "type": "number"
         },
         "housing": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "housingId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "housing_kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "nightMove": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "paddock_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "pasture_acres": {
           "type": "number"
@@ -553,27 +480,34 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "reportedDay": {
           "type": "number"
         },
         "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "scheduledDay": {
           "type": "number"
@@ -585,13 +519,15 @@
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "to_paddock_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "transitionDays": {
           "type": "number"
@@ -600,7 +536,8 @@
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "waterCheckPassed": {
           "type": "boolean"
@@ -614,37 +551,44 @@
         "waterRights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "water_class": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "water_right": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "water_rights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "windowDays": {
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -689,174 +633,13 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "heatedWater": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "loss_day": {
-          "type": "number"
+        "paddockId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "paddock_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "spotCheck": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "tMinC": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "to_paddock_id": {
-          "type": "string"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "waterDistanceKm": {
-          "type": "number"
-        },
-        "waterHeated": {
-          "type": "boolean"
-        },
-        "waterRights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_right": {
-          "type": "string"
-        },
-        "water_rights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "windowDays": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -866,6 +649,143 @@
     },
     "outputSchema": {
       "title": "check_rotationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "establish_paddock",
+    "description": "Establish a paddock by transferring standing forage from the farm's assigned pasture fields (capped at 4,000 kg/ha); its value comes from the catalog forage mark and stand quality. Caller forageKgHa or price arguments are ignored. A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
+    "domain": "livestock",
+    "action": "establish_paddock",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "establish_paddockInput",
+      "description": "Establish a paddock by transferring standing forage from the farm's assigned pasture fields (capped at 4,000 kg/ha); its value comes from the catalog forage mark and stand quality. Caller forageKgHa or price arguments are ignored. A new paddock starts rested (21 days) so rotation can enter it; move a herd in with rotate_pasture.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "paddockId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "paddock_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "acres": {
+          "type": "number"
+        },
+        "residualCm": {
+          "type": "number"
+        },
+        "residual_cm": {
+          "type": "number"
+        },
+        "forageKgHa": {
+          "type": "number"
+        },
+        "forage_kg_ha": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "establish_paddockOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "remove_paddock",
+    "description": "Release an empty paddock so the 64-paddock cap has a recovery path; refuses PRECONDITION_FAILED while a herd is bound.",
+    "domain": "livestock",
+    "action": "remove_paddock",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "remove_paddockInput",
+      "description": "Release an empty paddock so the 64-paddock cap has a recovery path; refuses PRECONDITION_FAILED while a herd is bound.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "paddockId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "paddock_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "remove_paddockOutput",
       "type": "object",
       "properties": {
         "ok": {

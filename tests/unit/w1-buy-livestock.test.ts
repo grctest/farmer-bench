@@ -74,7 +74,7 @@ describe('w1 buy_livestock purchase defaults and starter reserves', () => {
     expect(born.bornDay).toBeLessThanOrEqual(365);
 
     const result = buy(starter(), {
-      species: 'beef_cow_calf',
+      species: 'dairy_cow',
       head: 6,
       adult: true,
       bred: true,
@@ -84,6 +84,13 @@ describe('w1 buy_livestock purchase defaults and starter reserves', () => {
       herdOf(result.state, herdIdOf(result)).daysSinceBirth,
     ).toBeUndefined();
     expect(() => assertStateInvariants(result.state)).not.toThrow();
+  });
+
+  test('a bought beef cow-calf herd is mature breeding stock', () => {
+    const result = buy(starter(), { species: 'beef_cow_calf', head: 6 });
+    const herd = herdOf(result.state, herdIdOf(result));
+    expect(herd.avgWeightKg ?? 0).toBeGreaterThanOrEqual(550);
+    expect(herd.daysSinceBirth ?? 0).toBeGreaterThanOrEqual(300);
   });
 });
 

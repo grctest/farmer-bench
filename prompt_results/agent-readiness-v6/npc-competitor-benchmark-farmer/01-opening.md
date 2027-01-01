@@ -56,3 +56,11 @@ competitors: `npc-hansen` (contractor 35%), `npc-orchard` (20%),
 - **NPC-01** (High): the opening contractor share is computed and published, but
   the immediate booking path does not consume it. See [03-contention.md](03-contention.md).
 - **NPC-03** (Medium): `standing` is seeded here and never advanced.
+
+---
+
+## Implementation status (2026-12-31)
+
+Stage 1 remains **fully functional**. NPC-01 and NPC-03 are closed in the
+current tree; opening values are unchanged and competitor `standing` now
+advances only after opening via the daily tick.

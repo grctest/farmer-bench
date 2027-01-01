@@ -189,6 +189,33 @@ describe('transcript evidence', () => {
       teardown(dir, store);
     }
   });
+  test('persists the bound-read digest that keeps a truncated result auditable', () => {
+    const { dir, store, state } = setup('transcript-bounded-result');
+    try {
+      store.commitPhase('run-1', 1, 'morning', 0, { n: 1 }, state, [
+        {
+          ...entry(0, 1, 'get_observation'),
+          resultDigest: 'a'.repeat(64),
+          resultBytes: 633_115,
+          resultLimit: 524_288,
+        },
+      ]);
+      const listed = store.listTranscriptEntries('run-1');
+      expect(listed[0]?.resultDigest).toBe('a'.repeat(64));
+      expect(listed[0]?.resultBytes).toBe(633_115);
+      expect(listed[0]?.resultLimit).toBe(524_288);
+      const reopened = openRunStore(join(dir, 'run.sqlite'));
+      try {
+        expect(reopened.listTranscriptEntries('run-1')[0]?.resultDigest).toBe(
+          'a'.repeat(64),
+        );
+      } finally {
+        reopened.close();
+      }
+    } finally {
+      teardown(dir, store);
+    }
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

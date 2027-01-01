@@ -1,7 +1,7 @@
 /** Defines agent tools that advance or reflect on the simulation clock. */
 import {
+  buildObservation,
   criticalWakeAlerts,
-  quietDayHint,
   shouldWakeEarlyForAlerts,
 } from '../../engine/observe.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
@@ -17,8 +17,8 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
       action: 'end_phase',
       phase: '*',
       description:
-        'End the current phase and advance the simulation clock; reflect=true requests a Reflection window. wake_in_days=1-30 requests a multi-day sleep (engine simulates skipped days); interrupt=critical|none controls early wake. Single-phase sleeps are unchanged; 2-round quiet-day floor preserved.',
-      invoke: (state, args) => {
+        'End the current phase and advance the simulation clock; reflect=true requests a Reflection window. wake_in_days=1-30 requests a multi-day sleep (engine simulates skipped days); interrupt=critical|none controls early wake. Omitting wake_in_days keeps the single-phase advance; day-phase round budgets stay 10/10/10/0.',
+      invoke: (state, args, context) => {
         const input =
           args !== null && typeof args === 'object'
             ? (args as Record<string, unknown>)
@@ -69,11 +69,9 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
         // the dispatcher still advances the clock. Single-phase sleeps
         // (wake_in_days omitted) never wake early.
         const wakeAlerts =
-          wakeInDays === undefined || wakeInDays <= 1
-            ? []
-            : criticalWakeAlerts(state);
+          wakeInDays === undefined ? [] : criticalWakeAlerts(state);
         const wouldWakeNow =
-          wakeInDays === undefined || wakeInDays <= 1
+          wakeInDays === undefined
             ? false
             : shouldWakeEarlyForAlerts(wakeAlerts, interrupt);
         return {
@@ -98,8 +96,17 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
                 }),
             ...(state.clock.phase === 'morning'
               ? (() => {
-                  const hint = quietDayHint(state);
-                  return hint === null ? {} : { quiet_day_hint: hint };
+                  const observation = buildObservation(state, {
+                    ...(context?.catalog === undefined
+                      ? {}
+                      : { catalog: context.catalog }),
+                    ...(context?.seed === undefined
+                      ? {}
+                      : { seed: context.seed }),
+                  });
+                  return observation.quietDayHint === undefined
+                    ? {}
+                    : { quiet_day_hint: observation.quietDayHint };
                 })()
               : {}),
           },
@@ -114,7 +121,8 @@ export const clockToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'clock',
       action: 'end_day',
       phase: '*',
-      description: 'Advance the simulation until the next morning.',
+      description:
+        'Close the open Reflection window and return to the next morning. Reflection-only: outside reflection the dispatcher rejects this call with NOT_IN_REFLECTION. Use advance_one_day for a full-day advance, or end_phase for the next phase.',
       invoke: (state) => ({
         state,
         code: 'OK',

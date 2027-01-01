@@ -228,20 +228,35 @@ describe('T7 overdue compounding: fine scales, standing cut, disease seeding', (
     expect(stale?.daysSinceDeath).toBe(7);
   });
 
-  test('standard Night close is a no-op (flat-15k path byte-identical)', () => {
+  test('compounding is default-on and only suppressed by the opt-out flag', () => {
+    // Absent the flag, compounding runs in every ruleset.
     const standard = staleState(8, 'standard');
     const clock = clockOn(
       standard.clock.yearIndex,
       standard.clock.day,
       'night',
     );
-    expect(advanceDisposalCompounding(standard, clock, 'chunk-t7-std')).toBe(
+    const compounded = advanceDisposalCompounding(
       standard,
+      clock,
+      'chunk-t7-std',
     );
-    const cash = standard.finance.cashCents;
-    const closed = financeNight(standard, 'chunk-t7-std', 8);
-    expect(closed.finance.cashCents).toBeLessThanOrEqual(cash);
-    // No compounding notice, no carcass disease, no standing move.
+    expect(
+      compounded.notices.some((notice) => notice.code === 'DISPOSAL_COMPOUND'),
+    ).toBe(true);
+
+    // Explicit opt-out suppresses the charge, complaint and outbreak.
+    const optedOut = {
+      ...standard,
+      extendedSystems: {
+        ...standard.extendedSystems,
+        enableDisposalCompounding: false,
+      },
+    };
+    expect(advanceDisposalCompounding(optedOut, clock, 'chunk-t7-std')).toBe(
+      optedOut,
+    );
+    const closed = financeNight(optedOut, 'chunk-t7-std', 8);
     expect(
       closed.notices.some((notice) => notice.code === 'DISPOSAL_COMPOUND'),
     ).toBe(false);

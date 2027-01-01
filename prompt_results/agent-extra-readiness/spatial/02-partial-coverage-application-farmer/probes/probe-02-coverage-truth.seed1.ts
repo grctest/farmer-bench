@@ -84,7 +84,7 @@ out.plant = (
   await call('plant_field', {
     fieldId: 'F-001',
     crop_id: 'corn',
-    seed_units: 1206000,
+    seed_units: 800000,
     machineId: 'row_crop_tractor_150',
     operator: 'W-owner',
   })
@@ -105,8 +105,6 @@ let fert = await call('fertilise_field', {
   productId: 'fertilizer-n',
   rate_lb_ac: 250,
   zoneId: 'Z-01',
-  machineId: 'row_crop_tractor_150',
-  operator: 'W-owner',
 });
 let retries = 0;
 while (fert.code === 'SMOKE_RESTRICTED' && retries < 6) {
@@ -117,14 +115,13 @@ while (fert.code === 'SMOKE_RESTRICTED' && retries < 6) {
     productId: 'fertilizer-n',
     rate_lb_ac: 250,
     zoneId: 'Z-01',
-    machineId: 'row_crop_tractor_150',
-    operator: 'W-owner',
   });
 }
 out.smokeRetries = retries;
 const woAfterBook = state().workOrders.find((w: any) => w.operation === 'fertilize');
 out.booked = {
   code: fert.code,
+  data: fert.code === 'OK' ? undefined : fert.data,
   workOrder: woAfterBook === undefined
     ? null
     : {
@@ -169,12 +166,32 @@ out.settled = {
 
 // What the agent sees about the completed order's coverage.
 const observed = await call('get_observation');
+const ordersRead = await call('get_work_orders');
 const obsJson = JSON.stringify(observed.data ?? {});
+const ordersJson = JSON.stringify(ordersRead.data ?? {});
+const orderRow = (Array.isArray(ordersRead.data)
+  ? (ordersRead.data as any[])
+  : []
+).find((row) => row.operation === 'fertilize');
 out.observation = {
   code: observed.code,
   hasDoneRuns: /doneRuns/.test(obsJson),
   hasCoverageNote: /coverageNote/.test(obsJson),
   hasWorkedFraction: /workedFraction/.test(obsJson),
+};
+out.workOrdersRead = {
+  code: ordersRead.code,
+  hasWorkedFraction: /workedFraction/.test(ordersJson),
+  hasCoverageRuns: /coverageRuns/.test(ordersJson),
+  row: orderRow === undefined
+    ? null
+    : {
+        id: orderRow.id,
+        workedFraction: orderRow.workedFraction,
+        coverageRuns: orderRow.coverageRuns,
+        coverageNote: orderRow.coverageNote,
+        coverageInvariants: orderRow.coverageInvariants,
+      },
 };
 
 console.log(JSON.stringify(out, null, 2));

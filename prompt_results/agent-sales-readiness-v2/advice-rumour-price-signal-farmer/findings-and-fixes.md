@@ -106,3 +106,99 @@ Evidence classes: `source-verified` and `runtime-probed` (fixed-seed dispatcher 
 - `RUMOUR_RELIABILITY` bands are applied on the live `get_observation` path; `seededBriefingRumours` is deterministic.
 - `infoAdviceToolEntries` and `infoValueToolEntries` are registered and reachable; `signalRef` is in the provider-facing `sell_spot` schema.
 - `sell_spot` rejects caller price marks (`CALLER_PRICING_IGNORED`), unknown signals (`UNKNOWN_ID`), wrong-crop signals (`ADVICE_SUBJECT_MISMATCH`) and stale signals (`STALE_ADVICE`), and the engine quote remains authoritative.
+
+---
+
+## Implementation status (2026-12-31)
+
+### F1 — Medium — Delivered price signal pruned from `get_observation`
+
+**Status:** Implemented and verified.
+
+- **Files/symbols:** `src/farmbench/engine/observe-views-slices.ts` —
+  `SALES_SLICE_FLOOR` now includes `marketing`, and `boundSalesSlices`
+  compacts the marketing slice to `{ planStatus, targets, adviceSignal,
+  forecasts: [], enablingTool }` when the sales JSON exceeds
+  `SALES_SLICE_CHAR_BUDGET` instead of deleting the whole slice.
+- **Regression test:** `tests/unit/agent-sales-readiness-v2-advice-rumour-farmer.test.ts`
+  — `delivered advice signal survives the sales slice budget`.
+- **Probe evidence:** `probes/probe-observation-surface.ts` now reports
+  `marketingPresent: true`, `salesKeys` contains `marketing`, and
+  `marketing.adviceSignal.signalRef = signal:advice:market_analyst:price:0:1:corn`
+  with `enablingTool: sell_spot`; `probes/probe-delivery-visibility.ts`
+  confirms the same from the public dispatcher after delivery.
+- **Intentional behavior change:** when the sales budget is exceeded, the
+  marketing slice is retained in compact form (advice signal + enabling tool)
+  and another prunable slice is pruned instead, so a delivered signal is never
+  hidden by an unrelated sales block.
+
+### F2 — Low — `coveredBySubscription` true for zero-cost sources
+
+**Status:** Implemented and verified (the current tree already routes the
+field through the paid-coverage authority).
+
+- **Files/symbols:** `src/farmbench/tools/registry/info-advice.ts` —
+  `coveredBySubscription: isSourceCoveredBySubscription(info.subscriptionRecords, current, source.id)`;
+  `src/farmbench/engine/info-subscriptions.ts` — `isSourceCoveredBySubscription`.
+- **Test evidence:** `bun test tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts`
+  — `free sources are not reported as subscription-covered` (free sources
+  report `false` at zero subscriptions and `farm_lender` reports `true` only
+  after `subscribe { subscriptionId: 'advisory_desk' }`).
+
+### F3 — Low — No delivery notice or alert when a pending signal becomes usable
+
+**Status:** Implemented and verified.
+
+- **Files/symbols:** `src/farmbench/engine/observe.ts` —
+  `InfoObservation.deliveredSignals` populated in `infoView` from
+  `deliveredSignals` filtered by `adviceSignalFresh`, each with `signalRef`,
+  `sourceId`, `topic`, `value`, `errorBand`, `expiresAt`, `capBps` and an
+  `enablingTool` (`sell_spot` for price/supply_shock, `sign_marketing_contract`
+  for basis, `price_hta` for hta, else `get_advice`);
+  `src/farmbench/engine/observe-alerts.ts` — fresh delivered signals raise a
+  `advice:signal_ready:<signalRef>` alert with `deadlineDay` and `enablingTool`.
+- **Regression test:** `tests/unit/agent-sales-readiness-v2-advice-rumour-farmer.test.ts`
+  — `a delivered fresh signal is discoverable in observation.info and alerts`.
+- **Probe evidence:** `probes/probe-delivery-visibility.seed1.out` shows
+  `info.deliveredSignals` with the delivered price signal, the
+  `advice:signal_ready:...` alert and `pendingAdvice: []` on day 3 morning.
+
+### F4 — Low — Fresh-run `get_observation.info.adviceSources` absent
+
+**Status:** Implemented and verified (the current tree already builds the info
+view from `state.extendedSystems?.infoNetwork ?? { rumours: 0 }`).
+
+- **Files/symbols:** `src/farmbench/engine/observe.ts` — `buildObservation`.
+- **Test evidence:** `tests/unit/agent-sales-readiness-v2-advice-rumour-farmer.test.ts`
+  — `a fresh run publishes the advice source table in observation.info`
+  (8 sources, empty `pendingAdvice`).
+- **Probe evidence:** `probes/probe-delivery-visibility.seed1.out` —
+  `FRESH: { infoPresent: true, adviceSourcesCount: 8, deliveredSignalsCount: 0 }`.
+
+### F5 — Info — `lat.md` describes a dead `rumourTruthRate` alias
+
+**Status:** Implemented and verified (the current tree has a live caller and
+the documentation matches).
+
+- **Files/symbols:** `src/farmbench/engine/info-network.ts` —
+  `rumourTruthRate` is called by `seededPriceRumourClaim` when drawing the
+  price-rumour truth outcome; `lat.md/information-programs.md` documents it as
+  returning the published truth frequency for a rumour tag.
+- **Evidence:** `rg -n "rumourTruthRate" src/ lat.md/` returns the declaration,
+  the live call site in `seededPriceRumourClaim`, the public exports and the
+  current `lat.md` sentence. No dead-alias defect remains.
+
+### F6 — Info — Full 365-day season loop not simulated (runtime cost)
+
+**Status:** **Blocked** — environment-limited evidence gap, not a code defect.
+
+- **Command run:** single `advance_one_day` through the public dispatcher on
+  seed 1: `{"advanceOneDayMs":17804}` (~17.8 s/day).
+- **Projection:** 365 days × 17.8 s ≈ 6.5 × 10^6 ms (~1.8 hours), exceeding
+  the interactive runtime budget; the committed full-year bench
+  (`realism/bench/bench.json`) records `totalMs: 2,407,857.72`.
+- **Verified instead:** the full advice loop (purchase day 1, delivery day 2
+  night / observable day 3, sale day 3, stale refusal day 9) is covered by
+  `probes/probe-signal-to-sale.ts` and the new
+  `probes/probe-delivery-visibility.ts`; no local workaround can make a
+  365-day tile tick substantially faster without changing the simulation.

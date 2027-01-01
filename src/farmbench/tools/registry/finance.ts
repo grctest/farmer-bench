@@ -5,11 +5,16 @@ import { absoluteRunDay } from '../../core/calendar.ts';
 import { errorMessage, FarmBenchError } from '../../core/errors.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
-  ancillaryDominanceGuard,
+  ancillaryDominanceVerdict,
   ancillaryIncomeCents,
   cappedAncillaryIncomeCents,
+  customWorkCostBasisCents,
+  customWorkCostCents,
   customWorkLateLiabilityCents,
+  customWorkMarginCents,
   customWorkStandingHit,
+  OFF_FARM_MAX_HOURS_PER_CALL,
+  OFF_FARM_WAGE_CENTS_PER_HOUR,
   offFarmWageCents,
   ownerHourConflict,
   phaseAncillaryCapCents,
@@ -22,16 +27,20 @@ import {
   FSA_ELECTION_WINDOWS,
   fsaElectionDeadlineFor,
 } from '../../engine/calibrated-finance.ts';
-import { certificationOrdinal } from '../../engine/certifications.ts';
-import { adjustNeighbourStanding } from '../../engine/community.ts';
+import {
+  adjustNeighbourStanding,
+  postCustomWorkStanding,
+} from '../../engine/community.ts';
 import {
   COMPLIANCE_FILED_PREFIX,
   complianceFiledDay,
   complianceFiledKey,
 } from '../../engine/compliance.ts';
+import { verifiedProjectionDocumentKeys } from '../../engine/consultation.ts';
 import {
   COOP_CALL_DEFERRAL_CAP,
   COOP_CALL_DEFERRALS_KEY_PREFIX,
+  COOP_CAPITAL_CALL_ISSUE_DAY,
   COOP_DEPARTURE_STANDING_PENALTY,
   COOP_EQUITY_HAIRCUT_PCT,
   COOP_NEIGHBOUR_ID,
@@ -43,6 +52,8 @@ import {
   membershipShareCents,
 } from '../../engine/coop.ts';
 import {
+  COOP_CALL_DEFAULT_PREFIX,
+  COOP_CALL_SCHEDULED_PREFIX,
   COOP_CAPITAL_CALL_KIND,
   COOP_FAILURE_PREFIX,
   coopCallDebtKey,
@@ -59,7 +70,9 @@ import {
   CREDIT_RATE_TENOR_ARG_KEYS,
   commercialDenialOnRecord,
   creditDecision,
+  creditDisbursementRateKey,
   creditLastApplicationDay,
+  creditPledgeView,
   creditProcessingLagDays,
   creditProductAvailable,
   creditRateBps,
@@ -79,20 +92,35 @@ import {
   lenderStandingTermFactor,
   openEmergencyMicroLoan,
   pledgedCollateralHeadroomCents,
+  supplierHoldOnRecord,
   withCovenantMarker,
   withoutCovenantMarker,
 } from '../../engine/credit.ts';
+import {
+  CUSTOM_JOB_HOURS_PER_UNIT,
+  CUSTOM_JOB_POSTED_RATE_CENTS,
+  CUSTOM_JOB_POSTED_UNITS,
+  customJobOwnerHours,
+  postedOfferClientKey,
+  postedOfferDeadlineKey,
+  publishedCustomJobOffers,
+  publishedDeadlineDay,
+} from '../../engine/custom-job-market.ts';
 import { farmAcreageForAid } from '../../engine/disaster-aid.ts';
-import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import { operatingLineRateBps } from '../../engine/finance/lending-night.ts';
+import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
+import { patronageDueCents } from '../../engine/finance/transfers-night.ts';
 import {
   applyCustomWorkStandingHit,
   borrowOperatingLine,
+  completedHarvestWorkEvidence,
   customOfferCountKey,
   customWorkCompletionKey,
+  type HarvestWorkEvidence,
   isCustomWorkSettled,
   MAX_CUSTOM_OFFERS_PER_YEAR,
   postCustomWorkLateLiability,
+  recordCustomWorkSale,
   repayOperatingLine,
   repayTermLoan,
   requestEmergencyMicro,
@@ -104,21 +132,29 @@ import { fsaPaymentCents, fsaPaymentReadout } from '../../engine/fsa.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
+  ledgerPeriodStatus,
   postLedgerEntry,
+  trialBalanceCents,
 } from '../../engine/ledger.ts';
 import {
   borrowingBaseCents,
   borrowingBaseFromState,
   COLLATERAL_PLEDGE_PREFIX,
   COVENANT_CHECK_DAY,
+  collateralPledgedAt,
+  collateralSecuredLoanId,
   covenantBreached,
+  covenantDefaultOnLine,
   covenantInputsFromState,
+  covenantRemedy,
   covenantResults,
   deriveCollateralFunds,
   hasLienPayoff,
   hasLienRelease,
   isCollateralPledged,
+  LENDER_PACKAGE_DOCUMENTS,
   type LenderReadoutExtras,
+  lenderCureByDay,
   lenderFiledDocuments,
   lenderLineLimitCents,
   lenderLineSpreadPts,
@@ -126,19 +162,26 @@ import {
   lenderReadoutExtras,
   lenderReviewWindowOpen,
   lenderStandingBand,
+  lienReleasedAt,
   OPERATING_LINE_DUE_DAY,
   openCovenantBreaches,
+  operatingLineDrawCeilingCents,
   operatingLineLimit,
   operatingLineRollover,
+  pendingPledgeFor,
   REFINANCE_FEE_PCT,
   REFINANCE_RATE_STEP_UP_BPS,
+  REVIEW_WINDOW_CLOSE_DAY,
+  REVIEW_WINDOW_OPEN_DAY,
+  rebindCollateralSecuredLoan,
   resolveCollateralValueCents,
+  underwritingInputsFromState,
 } from '../../engine/lender.ts';
+import { namedDeadlines } from '../../engine/observe-alerts.ts';
 import {
   acreageReportDayFor,
   acreageReportKey,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_PAYMENT_DAY,
   FSA_SPOT_CHECK_CODE,
   fsaCropKey,
   fsaProgramYearIndexFor,
@@ -149,15 +192,23 @@ import {
   getReputationScore,
   LENDER_REPUTATION_KEY,
 } from '../../engine/reputation.ts';
+import { ownerHoursForState } from '../../engine/scheduler/capacity.ts';
 import {
   bankruptcyReason,
   computeNav,
+  liquidationWindowOpen,
+  settleInsolvency,
   terminalSettlementPayout,
+  withNpcCapacityAdjustmentForState,
 } from '../../engine/scoring.ts';
+import { navSnapshot } from '../../engine/state/nav.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { describeLienLock } from '../../engine/transaction-friction.ts';
 import {
+  assetDebtHaircutPct,
   completeUpkeepItem,
   deferUpkeepItem,
+  dueWindowOpen,
   UPKEEP_CATEGORIES,
   type UpkeepCategory,
   type UpkeepItem,
@@ -185,50 +236,8 @@ const OWNER_ANCILLARY_HOURS_AVAILABLE = 12;
 /** Tool code for custom-work income with no completed machine work behind it. */
 export const NO_WORK_EVIDENCE = 'NO_WORK_EVIDENCE';
 
-/** Evidence that a hired-out machine actually performed harvest work. */
-export interface HarvestWorkEvidence {
-  readonly ok: boolean;
-  readonly orderId?: string;
-  readonly machineId?: string;
-  readonly hours: number;
-}
-
-// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
-/**
- * Finds a completed, machine-bound harvest work order as work evidence: a
- * posted custom-work offer alone cannot pay, and the harvester must have left
- * the yard. Reads work-order truth (persisted `lastMachineId`,
- * `lastProgressHours`), never caller hours.
- */
-export function completedHarvestWorkEvidence(
-  state: FarmState,
-  input: Record<string, unknown> = {},
-): HarvestWorkEvidence {
-  const requestedOrderId =
-    stringArgAny(input, 'workOrderId', 'work_order_id') || undefined;
-  const requestedMachineId =
-    stringArgAny(input, 'machineId', 'machine_id') || undefined;
-  for (const order of state.workOrders) {
-    if (order.operation !== 'harvest' || order.status !== 'complete') continue;
-    if (requestedOrderId !== undefined && order.id !== requestedOrderId) {
-      continue;
-    }
-    const machineId = order.machineId ?? order.lastMachineId ?? undefined;
-    if (machineId === undefined || machineId === null) continue;
-    if (requestedMachineId !== undefined && machineId !== requestedMachineId) {
-      continue;
-    }
-    const hours = Math.max(0, order.lastProgressHours ?? 0);
-    if (
-      order.progressPct >= 100 ||
-      hours > 0 ||
-      typeof order.lastProgressTick === 'number'
-    ) {
-      return { ok: true, orderId: order.id, machineId, hours };
-    }
-  }
-  return { ok: false, hours: 0 };
-}
+/** Re-exported so external readers keep the same evidence type. */
+export type { HarvestWorkEvidence };
 
 /**
  * Scope of the cash-flow projection: known payables and cash on hand only.
@@ -260,75 +269,38 @@ function upcomingNamedDeadlines(
   horizonDays: number,
 ): {
   readonly id: string;
+  readonly kind: string;
+  readonly dueYearIndex: number;
   readonly dueDay: number;
-  readonly enablingTool: string;
+  readonly daysUntil: number;
+  readonly enablingTool?: string;
+  readonly severity?: string;
 }[] {
-  const day = state.clock.day;
-  const deadlines: { id: string; dueDay: number; enablingTool: string }[] = [];
-  const add = (id: string, dueDay: number, enablingTool: string) => {
-    if (dueDay >= day && dueDay - day <= horizonDays) {
-      deadlines.push({ id, dueDay, enablingTool });
-    }
-  };
-  add('fsa_election', fsaElectionDeadlineFor(state.clock.day), 'apply_grant');
-  add(
-    'fsa_acreage_report',
-    FSA_ACREAGE_REPORT_DEADLINE_DAY,
-    'file_acreage_report',
-  );
-  add('fsa_payment', FSA_PAYMENT_DAY, 'close_program_documents');
-  // The operating-line deadlines apply whenever a line exists - a granted
-  // limit or outstanding operating debt - not only when term loans exist.
-  if (state.finance.operatingLineCents > 0 || state.finance.debtCents > 0) {
-    add('line_due', OPERATING_LINE_DUE_DAY, 'get_lender_status');
-    add('covenant_check', COVENANT_CHECK_DAY, 'get_lender_status');
-  }
-  if ((state.finance.termLoans ?? []).length > 0) {
-    for (const loan of state.finance.termLoans ?? []) {
-      if (loan.dueYearIndex !== state.clock.yearIndex) continue;
-      add(`loan_due:${loan.id}`, loan.dueDay, 'get_lender_status');
-    }
-  }
-  for (const position of state.options?.positions ?? []) {
-    if (position.status !== 'open') continue;
-    if (position.expiresYearIndex !== state.clock.yearIndex) continue;
-    add(`option_expiry:${position.id}`, position.expiresDay, 'settle_option');
-  }
-  for (const position of state.market?.positions ?? []) {
-    if (position.expiryYearIndex !== state.clock.yearIndex) continue;
-    add(`futures_expiry:${position.id}`, position.expiryDay, 'close_position');
-  }
-  for (const contract of state.market?.contracts ?? []) {
-    if (contract.deliveryYearIndex !== state.clock.yearIndex) continue;
-    if (contract.status === 'settled') continue;
-    add(
-      `contract_delivery:${contract.id}`,
-      contract.deliveryDay,
-      'get_contract_terms',
-    );
-  }
-  for (const notice of state.notices) {
-    if (notice.code !== 'CONTRACT_DEFAULT') continue;
-    add(
-      `contract_appeal:${notice.id}`,
-      Math.min(365, notice.day + 30),
-      'appeal_contract_default',
-    );
-  }
-  for (const application of state.extendedSystems?.certifications
-    ?.applications ?? []) {
-    if (application.certifiedAt === undefined) continue;
-    const expiry = certificationOrdinal(application.certifiedAt) + 365;
-    const dueDay = expiry - state.clock.yearIndex * 365;
-    if (dueDay >= 1 && dueDay <= 365) {
-      add(
-        `certification_expiry:${application.certificationId}`,
-        dueDay,
-        'get_certifications',
-      );
-    }
-  }
-  return deadlines;
+  // One authority for named deadlines: the observation wall and this read
+  // share `namedDeadlines`, filtered to the requested forward horizon.
+  return namedDeadlines(state, state.clock.yearIndex, state.clock.day)
+    .filter(
+      (deadline) =>
+        deadline.daysUntil >= 0 && deadline.daysUntil <= horizonDays,
+    )
+    .sort(
+      (left, right) =>
+        left.daysUntil - right.daysUntil ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )
+    .map((deadline) => ({
+      id: deadline.id,
+      kind: deadline.kind,
+      dueYearIndex: deadline.dueYearIndex,
+      dueDay: deadline.dueDay,
+      daysUntil: deadline.daysUntil,
+      ...(deadline.enablingTool === undefined
+        ? {}
+        : { enablingTool: deadline.enablingTool }),
+      ...(deadline.severity === undefined
+        ? {}
+        : { severity: deadline.severity }),
+    }));
 }
 
 const guardedFinanceCreditToolEntries: readonly OrderedToolDefinition[] =
@@ -399,6 +371,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const applications = state.programsState?.applications ?? [];
         const funds = state.programsState?.funds ?? {};
+        if (covenantDefaultOnLine(state)) {
+          return {
+            state,
+            code: 'COVENANT_DEFAULT',
+            data: {
+              code: 'COVENANT_DEFAULT',
+              reason: 'the operating line is in covenant default',
+              enablingTool: 'get_lender_status',
+            },
+          };
+        }
         const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
         const collateralHeadroomCents = pledgedCollateralHeadroomCents(
           deriveCollateralFunds(state),
@@ -446,7 +429,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         try {
           const borrowed = borrowOperatingLine(state, amount);
-          const consentKey = 'lender_consent:new_debt';
+          const consentKey = `lender_consent:new_debt:${state.clock.yearIndex}`;
           const consentRequested = input['consent'] === true;
           const publishedConditionsMet =
             lenderPackageStatus(
@@ -512,7 +495,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'repay',
       phase: 'M/A/E',
       description:
-        'Repay operating line principal. Pass amountCents (or the amount alias) as a positive whole-cents integer.',
+        'Repay operating-line debt: accrued interest is cleared first, then principal. Pass amountCents (or the amount alias) as a positive whole-cents integer.',
       // The generated fallback vocabulary does not advertise amountCents for
       // this tool, so a conforming provider call was rejected before it could
       // reach the handler. A hand-written closed schema publishes the exact key
@@ -545,8 +528,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         try {
           const debtBefore = state.finance.debtCents;
+          const accruedInterestBefore = Math.max(
+            0,
+            accountBalanceCents(state.ledger, 'accrued_interest'),
+          );
           const repaid = repayOperatingLine(state, amount);
           const paidCents = debtBefore - repaid.finance.debtCents;
+          const interestPortionCents = Math.min(
+            paidCents,
+            accruedInterestBefore,
+          );
+          const principalPortionCents = paidCents - interestPortionCents;
           // Repaying nothing is not success: report the refusal instead of an
           // OK receipt with paidCents 0 (no line debt or insufficient cash).
           if (paidCents <= 0) {
@@ -560,7 +552,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 paidCents: 0,
                 outstandingDebtCents: state.finance.debtCents,
                 message:
-                  'No operating-line principal was repaid (no debt due or insufficient cash).',
+                  'No operating-line debt was repaid (no debt due or insufficient cash).',
               },
             };
           }
@@ -572,6 +564,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               amount,
               requestedCents: amount,
               paidCents,
+              interestPortionCents,
+              principalPortionCents,
               outstandingDebtCents: repaid.finance.debtCents,
             },
           };
@@ -914,7 +908,13 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             programsState: {
-              applications: state.programsState?.applications ?? [],
+              // The replacement loan inherits every collateral binding the
+              // refinanced loan held, so the pledge stays releasable.
+              applications: rebindCollateralSecuredLoan(
+                state.programsState?.applications ?? [],
+                loan.id,
+                replacementId,
+              ),
               funds: { ...funds, refinance_seq: sequence },
             },
           },
@@ -962,14 +962,35 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const day = state.clock.day;
-          const deferred = deferUpkeepItem(existing, day);
+          if (!dueWindowOpen(existing, day)) {
+            return {
+              state,
+              code: 'DUE_WINDOW_CLOSED',
+              data: {
+                itemId,
+                day,
+                dueStartDay: existing.dueStartDay,
+                dueEndDay: existing.dueEndDay,
+              },
+            };
+          }
+          const deferred = deferUpkeepItem(
+            existing,
+            day,
+            state.clock.yearIndex,
+          );
           const items = (state.upkeep?.items ?? []).map((candidate) =>
             candidate.id === itemId ? deferred : candidate,
           );
           return {
             state: { ...state, upkeep: { items } },
             code: 'OK',
-            data: { itemId, status: deferred.status, deferredFromDay: day },
+            data: {
+              itemId,
+              status: deferred.status,
+              deferredFromDay: day,
+              deferredFromYearIndex: deferred.deferredFromYearIndex,
+            },
           };
         }
         const category = stringArg(input, 'category') as UpkeepCategory;
@@ -1037,7 +1058,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           dueEndDay,
           status: 'deferred',
           deferredFromDay: state.clock.day,
+          deferredFromYearIndex: state.clock.yearIndex,
         };
+        if (!dueWindowOpen(fresh, state.clock.day)) {
+          return {
+            state,
+            code: 'DUE_WINDOW_CLOSED',
+            data: {
+              itemId,
+              day: state.clock.day,
+              dueStartDay,
+              dueEndDay,
+            },
+          };
+        }
         const items = [...(state.upkeep?.items ?? []), fresh];
         return {
           state: { ...state, upkeep: { items } },
@@ -1046,6 +1080,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             itemId,
             status: fresh.status,
             deferredFromDay: fresh.deferredFromDay,
+            deferredFromYearIndex: fresh.deferredFromYearIndex,
           },
         };
       },
@@ -1077,6 +1112,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           false,
         ).reserveCents;
         const items = state.upkeep?.items ?? [];
+        const debtByCategory = upkeepDebtByCategory(items);
+        const debtPoints = Object.values(debtByCategory).reduce(
+          (total, points) => total + points,
+          0,
+        );
         return {
           state,
           code: 'OK',
@@ -1085,8 +1125,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ledgerSize: items.length,
             deferredCount: items.filter((item) => item.status === 'deferred')
               .length,
-            debtByCategory: upkeepDebtByCategory(items),
+            debtByCategory,
             debtLevels: upkeepDebtLevels(items),
+            debtPoints,
+            assetHaircutPct: assetDebtHaircutPct(debtPoints),
             // T8 comparator (information only): ledger drift vs a clean
             // (zero-debt) baseline through the consumed upkeep maths.
             debtVsClean: compareUpkeepLedgers(items, []),
@@ -1195,7 +1237,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_obligations',
       phase: '*',
       description:
-        'Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.',
+        'Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Prepaid input deliveries are returned separately as prepaidInTransit and excluded from payable totals; receivables and parked limit orders are excluded.',
       readOnly: true,
       inputSchema: {
         type: 'object',
@@ -1232,11 +1274,35 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const planningDeadlines = deadlineObservation(state);
         const coopExposure = coopDefaultExposure(state);
+        // F18-08: accounts payable (the decommission and late-work liability
+        // book) is a known obligation the payables wall must surface, not a
+        // balance invisible until an asset retires.
+        const accountsPayableCents = Math.max(
+          0,
+          accountBalanceCents(state.ledger, 'accounts_payable'),
+        );
         return {
           state,
           code: 'OK',
           data: {
             ...upcomingObligationItems(state, requested),
+            accountsPayableCents,
+            payables:
+              accountsPayableCents > 0
+                ? [
+                    {
+                      id: 'accounts-payable',
+                      kind: 'accounts_payable',
+                      label: 'Accounts payable balance',
+                      accountId: 'accounts_payable',
+                      amountCents: accountsPayableCents,
+                      dueYearIndex: state.clock.yearIndex,
+                      dueDay: state.clock.day,
+                      overdue: true,
+                      enablingTool: 'pay_accounts_payable',
+                    },
+                  ]
+                : [],
             deadlines: upcomingNamedDeadlines(state, requested),
             planningDeadlines,
             electionWindows: FSA_ELECTION_WINDOWS,
@@ -1254,6 +1320,109 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 26.55,
+    tool: {
+      name: 'pay_accounts_payable',
+      domain: 'finance',
+      action: 'pay_payable',
+      phase: '*',
+      description:
+        'Settle accrued accounts payable (including futures liquidation shortfalls) from available cash. Omit amountCents to pay the full outstanding balance; returns paidCents and remainingCents and keeps the ledger balanced.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          amountCents: { type: 'integer', minimum: 1 },
+          amount_cents: { type: 'integer', minimum: 1 },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const outstandingCents = Math.max(
+          0,
+          accountBalanceCents(state.ledger, 'accounts_payable'),
+        );
+        if (outstandingCents <= 0) {
+          return {
+            state,
+            code: 'OK',
+            data: {
+              paidCents: 0,
+              remainingCents: 0,
+              outstandingCents: 0,
+            },
+          };
+        }
+        const rawAmount = input['amountCents'] ?? input['amount_cents'];
+        const requested =
+          rawAmount === undefined
+            ? outstandingCents
+            : typeof rawAmount === 'number' &&
+                Number.isSafeInteger(rawAmount) &&
+                rawAmount > 0
+              ? rawAmount
+              : NaN;
+        if (!Number.isSafeInteger(requested)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'amountCents', outstandingCents },
+          };
+        }
+        const paidCents = Math.min(outstandingCents, requested);
+        if (state.finance.cashCents < paidCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              requiredCents: paidCents,
+              cashCents: state.finance.cashCents,
+              outstandingCents,
+              enablingTool: 'borrow_operating_line',
+            },
+          };
+        }
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          'Accounts payable settlement',
+          [
+            {
+              accountId: 'accounts_payable',
+              direction: 'debit',
+              amountCents: paidCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: paidCents,
+            },
+          ],
+        );
+        const remainingCents = Math.max(
+          0,
+          accountBalanceCents(ledger, 'accounts_payable'),
+        );
+        return {
+          state: {
+            ...state,
+            ledger,
+            finance: {
+              ...state.finance,
+              cashCents: accountBalanceCents(ledger, 'cash'),
+            },
+          },
+          code: 'OK',
+          data: {
+            paidCents,
+            remainingCents,
+            outstandingCents: remainingCents,
+          },
+        };
+      },
+    },
+  },
+  {
     order: 26.6,
     tool: {
       name: 'project_cash_flow',
@@ -1262,7 +1431,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is "payables_only" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.',
+        'Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. The co-op patronage distribution due at the day-365 Night settlement is included as scheduled income when the horizon reaches it; other receivables and scheduled income (sale proceeds, FSA/insurance payments, crop-share receipts, future harvest) are not modeled — see get_upcoming_obligations and get_financial_report for those. Basis is "payables_only" and the ledger leg is historical, not a forecast. `critical` is true only when cash plus undrawn operating-line headroom cannot cover the payables; `coveredByLineCredit` reports whether the line closes a cash-only shortfall. Use before committing to new spending when the observation warns of a payable wall.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -1297,11 +1466,26 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const obligations = upcomingObligationItems(state, requested);
+        // Patronage is scheduled income, not a receivable the caller can
+        // spend: include it only when membership is live, the day-365
+        // settlement falls inside the horizon, and this crop year has not
+        // already been patronized.
+        const daysToPatronageSettlement = 365 - state.clock.day;
+        const patronageReceiptCents =
+          coopMembershipActive(state) &&
+          state.extendedSystems?.coop?.lastPatronageYearIndex !==
+            state.clock.yearIndex &&
+          daysToPatronageSettlement >= 0 &&
+          daysToPatronageSettlement <= requested
+            ? patronageDueCents(state)
+            : 0;
         const projectedBalanceCents =
-          state.finance.cashCents - obligations.totalCents;
+          state.finance.cashCents -
+          obligations.totalCents +
+          patronageReceiptCents;
         const availableCreditCents = Math.max(
           0,
-          state.finance.operatingLineCents - state.finance.debtCents,
+          operatingLineDrawCeilingCents(state) - state.finance.debtCents,
         );
         const projectedBalanceWithCreditCents =
           projectedBalanceCents + availableCreditCents;
@@ -1312,13 +1496,38 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             basis: CASH_FLOW_PROJECTION_BASIS,
             receivablesModeled: false,
+            coverage: {
+              included: ['known_payables', 'coop_patronage'],
+              excluded: [
+                'receivables',
+                'scheduled_income_except_coop_patronage',
+                'future_harvest_sales',
+                'fsa_and_insurance_receipts',
+              ],
+              enablingTools: [
+                'get_upcoming_obligations',
+                'get_financial_report',
+              ],
+            },
+            scheduledIncomeCents: patronageReceiptCents,
+            scheduledIncome:
+              patronageReceiptCents > 0
+                ? {
+                    kind: 'coop_patronage',
+                    amountCents: patronageReceiptCents,
+                    settlementDay: 365,
+                    yearIndex: state.clock.yearIndex,
+                    label:
+                      'co-op patronage distribution due at the day-365 Night settlement',
+                  }
+                : null,
             obligations,
             cashOnHandCents: state.finance.cashCents,
             projectedBalanceCents,
             availableCreditCents,
             projectedBalanceWithCreditCents,
             shortfallCents: Math.max(0, -projectedBalanceCents),
-            critical: projectedBalanceCents < 0,
+            critical: projectedBalanceWithCreditCents < 0,
             coveredByLineCredit:
               projectedBalanceCents < 0 && projectedBalanceWithCreditCents >= 0,
             historicalLedgerCashFlow,
@@ -1336,17 +1545,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_credit',
       phase: '*',
       description:
-        'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only.',
+        'Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.',
       inputSchema: schemaWithExtraArgs('get_credit_status', 'finance', {
         amount: { type: 'number' },
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
+        const terminalReason = bankruptcyReason(state);
         const applications = state.programsState?.applications ?? [];
         const whatIf = input['whatIf'] === true;
         const recordedRating = creditRatingFromApplications(applications);
-        const authoritativeRating =
-          recordedRating === 'D' ? 'C' : recordedRating;
+        const authoritativeRating = recordedRating;
         const denialOnRecord = commercialDenialOnRecord(applications);
         const authoritativeProduct = denialOnRecord
           ? 'government_direct'
@@ -1368,17 +1577,39 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           applications.some((entry) =>
             entry.startsWith(`${COMPLIANCE_FILED_PREFIX}farm_plan:`),
           );
-        const pendingCents = state.scheduled
+        const pendingDisbursements = state.scheduled
           .filter((item) => item.kind === CREDIT_DISBURSEMENT_KIND)
-          .reduce((total, item) => total + (item.amountCents ?? 0), 0);
+          .map((item) => {
+            const rate =
+              state.programsState?.funds?.[creditDisbursementRateKey(item.id)];
+            const collateralId = pendingPledgeFor(applications, item.id);
+            return {
+              scheduledId: item.id,
+              product: item.productId ?? null,
+              amountCents: item.amountCents ?? 0,
+              dueDay: item.dueDay,
+              dueYearIndex: item.dueYearIndex ?? state.clock.yearIndex,
+              rateBps: typeof rate === 'number' ? rate : null,
+              collateralId,
+            };
+          });
+        const pendingCents = pendingDisbursements.reduce(
+          (total, item) => total + item.amountCents,
+          0,
+        );
         const ignoredArgs: string[] = [];
-        let rating: 'A' | 'B' | 'C' =
-          recordedRating === 'D' ? 'C' : recordedRating;
+        // Keep a recorded D rating as D: request_credit refuses every
+        // D-rated application with NO_NEW_CREDIT before underwriting, so the
+        // status read must report the same decision instead of substituting a
+        // C-grade hypothetical (LCF-04). A caller what-if rating still gets a
+        // separate hypothetical branch below.
+        let rating: 'A' | 'B' | 'C' | 'D' = recordedRating;
         let product: string = authoritativeProduct;
-        let amountCents =
+        const recordedAmountCents =
           pendingCents > 0
             ? pendingCents
             : Math.max(0, Math.round(borrowingBaseFromState(state)));
+        let amountCents = recordedAmountCents;
         let projectionFiled = cashFlowProjectionFiled;
         let planFiled = farmPlanFiled;
         let downPaymentPct = 0;
@@ -1389,23 +1620,24 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         // request_credit would refuse it with NO_COMMERCIAL_DENIAL.
         let navCents = 0;
         try {
-          navCents = Math.max(0, computeNav(state).total);
+          navCents = Math.max(
+            0,
+            withNpcCapacityAdjustmentForState(computeNav(state), state).total,
+          );
         } catch {
           navCents = Math.max(0, state.finance.cashCents);
         }
-        const currentLiabilitiesCents = Math.max(1, state.finance.debtCents);
-        const debtToAsset =
-          navCents > 0 ? state.finance.debtCents / navCents : 1;
-        const workingCapitalRatio =
-          state.finance.cashCents / currentLiabilitiesCents;
-        const dscr = navCents > 0 ? state.finance.cashCents / navCents : 0;
-        const commercialDenialScreen = commercialDenialReason({
-          workingCapitalRatio,
-          debtToAsset,
-          dscr,
-        });
+        const commercialDenialScreen = commercialDenialReason(
+          underwritingInputsFromState(state, navCents),
+        );
         const callerRating = stringArg(input, 'rating');
         const callerProduct = stringArg(input, 'product');
+        const supplierId =
+          stringArg(input, 'supplierId') || stringArg(input, 'supplier_id');
+        const supplierHold = supplierHoldOnRecord(
+          applications,
+          supplierId.length > 0 ? supplierId : undefined,
+        );
         const callerAmount = numberArg(
           input,
           'amountCents',
@@ -1456,18 +1688,41 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           downPaymentPct,
           newStorage,
           promotionalRateOffered,
+          supplierHold,
         };
-        const availability = creditProductAvailable(
-          product as Parameters<typeof creditProductAvailable>[0],
-          rating,
-          prerequisites,
-        );
-        const decision = creditDecision(
-          rating,
-          amountCents,
-          product,
-          prerequisites,
-        );
+        const availability =
+          rating === 'D'
+            ? {
+                available: false,
+                reason: 'NO_NEW_CREDIT',
+                lagDays: isCreditProduct(product)
+                  ? creditProcessingLagDays(product, rating)
+                  : 0,
+              }
+            : creditProductAvailable(
+                product as Parameters<typeof creditProductAvailable>[0],
+                rating,
+                prerequisites,
+              );
+        const decision =
+          rating === 'D'
+            ? {
+                approved: false as const,
+                product,
+                amountCents,
+                lagDays: isCreditProduct(product)
+                  ? creditProcessingLagDays(product, rating)
+                  : 0,
+                reason: 'NO_NEW_CREDIT',
+              }
+            : creditDecision(rating, amountCents, product, prerequisites);
+        // A terminated run cannot open new credit: the dispatcher blocks
+        // request_credit with BANKRUPT, so the read must not underwrite a
+        // fresh approval either.
+        const effectiveDecision =
+          terminalReason !== null
+            ? { ...decision, approved: false, reason: 'TERMINAL_FROZEN' }
+            : decision;
         const processingLagDays = isCreditProduct(product)
           ? creditProcessingLagDays(product, rating)
           : null;
@@ -1483,39 +1738,79 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
-            ...decision,
+            ...effectiveDecision,
             whatIf,
+            insolvent: terminalReason !== null,
+            bankruptcyReason: terminalReason,
+            callsBlocked: terminalReason !== null,
             rating,
             product,
             amountCents,
             recordedRating,
+            basis: whatIf ? 'hypothetical' : 'recorded',
+            recorded: {
+              rating: recordedRating,
+              product: authoritativeProduct,
+              amountCents: recordedAmountCents,
+              rateBps:
+                authoritativeRating === 'D'
+                  ? null
+                  : creditRateBps(
+                      authoritativeProduct,
+                      authoritativeRating,
+                      DEFAULT_PRIME_PCT,
+                    ),
+              processingLagDays: isCreditProduct(authoritativeProduct)
+                ? creditProcessingLagDays(
+                    authoritativeProduct,
+                    authoritativeRating,
+                  )
+                : null,
+            },
             denialOnRecord,
+            pendingCents,
+            pendingDisbursements,
+            creditPledgeView: creditPledgeView(state),
             commercialDenialScreen,
             cashFlowProjectionFiled,
             farmPlanFiled,
             primePct: DEFAULT_PRIME_PCT,
-            rateBps: creditRateBps(
-              authoritativeProduct,
-              authoritativeRating,
-              DEFAULT_PRIME_PCT,
-            ),
+            rateBps:
+              authoritativeRating === 'D'
+                ? null
+                : creditRateBps(
+                    authoritativeProduct,
+                    authoritativeRating,
+                    DEFAULT_PRIME_PCT,
+                  ),
             authoritativeProduct,
             authoritativeRating,
+            periodStatus: ledgerPeriodStatus(
+              state.ledger,
+              state.clock.yearIndex,
+            ),
+            trialBalance: trialBalanceCents(state.ledger),
             ...(whatIf
               ? {
                   hypothetical: {
                     rating,
                     product,
                     amountCents,
-                    rateBps: isCreditProduct(product)
-                      ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
-                      : null,
+                    rateBps:
+                      rating === 'D'
+                        ? null
+                        : isCreditProduct(product)
+                          ? creditRateBps(product, rating, DEFAULT_PRIME_PCT)
+                          : null,
                     processingLagDays,
                   },
                 }
               : {}),
-            availabilityReason: availability.reason ?? null,
-            advisoryOnly: !decision.approved,
+            availabilityReason:
+              terminalReason !== null
+                ? 'TERMINAL_FROZEN'
+                : (availability.reason ?? null),
+            advisoryOnly: !effectiveDecision.approved,
             borrowingBaseCents: borrowingBaseFromState(state),
             operatingLineCents: state.finance.operatingLineCents,
             outstandingDebtCents: state.finance.debtCents,
@@ -1546,7 +1841,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ),
             lenderStandingFactor: lenderStandingTermFactor(state),
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
-            enablingTool: 'request_credit',
+            supplierHold,
+            ...(supplierHold ? { supplierId } : {}),
+            enablingTool: supplierHold
+              ? 'clear_supplier_hold'
+              : 'request_credit',
             nextApplicationDay: settlement?.day ?? null,
             nextApplicationYearIndex: settlement?.yearIndex ?? null,
             crossYearSettlement: settlement?.crossYear ?? false,
@@ -1575,7 +1874,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_lender',
       phase: '*',
       description:
-        'Return borrowing base and covenant status. Pass whatIf:true with lender overrides for a hypothetical readout; recorded values are returned separately under `recorded`.',
+        'Return borrowing base and covenant status. Pass whatIf:true with lender overrides for a hypothetical readout; recorded values are returned separately under `recorded`. The response is flat effective fields plus an always-present `recorded` block, `whatIf`, and a `hypothetical` block only when whatIf is true; get_credit_status publishes the same recorded/hypothetical wrapper shape.',
       // A generic read schema narrows generated keys to identity/paging words
       // and would drop `whatIf` and the override vocabulary even though the
       // handler supports them. Publish them explicitly instead.
@@ -1593,6 +1892,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const terminalReason = bankruptcyReason(state);
         const namedLender = namedLenderFromCatalog(context?.catalog?.lender);
         const whatIf = input['whatIf'] === true;
         const applications = state.programsState?.applications ?? [];
@@ -1608,7 +1908,10 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             );
         let navCents = 0;
         try {
-          navCents = Math.max(0, computeNav(state).total);
+          navCents = Math.max(
+            0,
+            withNpcCapacityAdjustmentForState(computeNav(state), state).total,
+          );
         } catch {
           navCents = state.finance.cashCents;
         }
@@ -1620,6 +1923,16 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           applications,
           state.clock.yearIndex,
         ).length;
+        const openBreachNames = openCovenantBreaches(
+          applications,
+          state.clock.yearIndex,
+        ).map((entry) => entry.split(':').slice(2).join(':'));
+        const cureByDay = lenderCureByDay(applications, state.clock.yearIndex);
+        const defaultImminent = cureByDay !== null && day >= cureByDay;
+        const waiverFeeCents =
+          openBreachNames.length === 0
+            ? 0
+            : covenantRemedy(openBreachNames.length).waiverFeeCents;
         const results = covenantResults(covenantInputs);
         const breached = results.some((result) => result.breached);
         const tierCapCents = state.finance.operatingLineCents;
@@ -1703,9 +2016,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           packageComplete: effectivePackage.complete,
           rating,
         });
+        const collateralIds = applications
+          .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+          .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length));
+        const pledgedHeadroomCents = pledgedCollateralHeadroomCents(
+          deriveCollateralFunds(state),
+          applications,
+        );
+        const effectiveBorrowingBaseCents =
+          effectiveBase + pledgedHeadroomCents;
         const lineLimit = operatingLineLimit(
           effectiveTierCap,
-          effectiveBase,
+          effectiveBorrowingBaseCents,
           effectivePackage,
           effectiveBand,
         );
@@ -1731,26 +2053,44 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
-        const collateralIds = applications
-          .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
-          .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length));
+        const effectiveDrawCeilingCents = whatIf
+          ? lineLimit.limitCents
+          : operatingLineDrawCeilingCents(state);
         const pledgedCollateral = collateralIds.map((collateralId) => ({
           collateralId,
           valueCents: resolveCollateralValueCents(state, collateralId),
           lienRelease: hasLienRelease(applications, collateralId),
           lienPayoff: hasLienPayoff(applications, collateralId),
           pledged: isCollateralPledged(applications, collateralId),
+          securedLoanId: collateralSecuredLoanId(applications, collateralId),
+          pledgedAt: collateralPledgedAt(applications, collateralId),
+          releasedAt: lienReleasedAt(applications, collateralId),
         }));
         return {
           state,
           code: 'OK',
           data: {
+            insolvent: terminalReason !== null,
+            bankruptcyReason: terminalReason,
+            callsBlocked: terminalReason !== null,
             borrowingBaseCents: effectiveBase,
+            pledgedCollateralHeadroomCents: pledgedHeadroomCents,
+            effectiveBorrowingBaseCents,
+            effectiveDrawCeilingCents,
             covenantBreached: effectiveBreached,
             covenants: results,
+            openBreachCovenants: openBreachNames,
+            cureByDay,
+            defaultImminent,
+            waiverFeeCents,
             covenantInputs,
             navCents,
             reviewWindowOpen: lenderReviewWindowOpen(effectiveDay),
+            requiredDocuments: [...LENDER_PACKAGE_DOCUMENTS],
+            reviewWindow: {
+              openDay: REVIEW_WINDOW_OPEN_DAY,
+              closeDay: REVIEW_WINDOW_CLOSE_DAY,
+            },
             package: effectivePackage,
             filedDocuments: effectiveFiled,
             lineLimit,
@@ -1790,6 +2130,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               covenantBreached: breached,
               package: lenderPackageStatus(filed),
               filedDocuments: filed,
+              // State-derived accountant projection artifacts the lender gate
+              // actually accepts, so the readout never asks the agent to guess
+              // which projection key is usable.
+              verifiedProjectionDocuments: [
+                ...verifiedProjectionDocumentKeys(state),
+              ],
               standingBand: lenderStandingBand({
                 openBreaches,
                 packageComplete: lenderPackageStatus(filed).complete,
@@ -1840,6 +2186,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             nextDue: upcomingObligationItems(state, 30).items[0] ?? null,
             pledgedCollateral,
             pledgedCollateralIds: collateralIds,
+            lienLock: describeLienLock(),
             payoffReadyIds: collateralIds.filter((collateralId) =>
               hasLienPayoff(applications, collateralId),
             ),
@@ -1865,27 +2212,47 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_insolvency_status',
       phase: '*',
       description:
-        'Read-only solvency view: bankruptcy reason plus forced-basis liquidation order, recovery, discharge and remaining debt. Advisory and neutral while solvent.',
+        'Read-only solvency view: bankruptcy reason plus forced-basis liquidation order, recovery, discharge, remaining debt and terminal payout. Reports the canonical NAV; advisory while solvent. Before settlement the payout is a projection; after settle_insolvency it is the posted settlement.',
       readOnly: true,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
       invoke: (state) => {
         const reason = bankruptcyReason(state);
+        const terminalDay = absoluteRunDay(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        const persisted = state.finance.insolvencySettlement;
         let settlement: ReturnType<typeof terminalSettlementPayout> | undefined;
         try {
           settlement = terminalSettlementPayout(
             state,
-            undefined,
-            absoluteRunDay(state.clock.yearIndex, state.clock.day),
+            terminalDay,
+            terminalDay,
           );
         } catch {
           settlement = undefined;
         }
-        const recovery = reason === null ? undefined : settlement?.insolvency;
+        const recovery =
+          persisted ?? (reason === null ? undefined : settlement?.insolvency);
+        const settled = persisted !== undefined;
         let navCents = 0;
         try {
-          navCents = computeNav(state).total;
+          navCents = navSnapshot(state).totalCents;
         } catch {
           navCents = state.finance.cashCents;
         }
+        const liquidationDay = persisted?.liquidationDay ?? terminalDay;
+        const windowOpen =
+          persisted !== undefined
+            ? liquidationWindowOpen(
+                persisted.liquidationDay,
+                persisted.terminalDay,
+              )
+            : (settlement?.liquidationWindowOpen ?? false);
         return {
           state,
           code: 'OK',
@@ -1897,13 +2264,60 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             recoveredCents: recovery?.recoveredCents ?? 0,
             dischargedCents: recovery?.dischargedCents ?? 0,
             remainingDebtCents: recovery?.remainingDebtCents ?? 0,
-            // A solvent farm gets no payout readout: the settlement figure is
-            // only meaningful once bankruptcy is the terminal basis.
-            payoutCents:
-              reason !== null && settlement?.settled
-                ? settlement.payoutCents
-                : 0,
-            advisoryOnly: true,
+            liquidationDay,
+            liquidationWindowOpen: windowOpen,
+            settled,
+            settlementReason: settled
+              ? 'SETTLED'
+              : (settlement?.reason ?? null),
+            projected: !settled,
+            projectedPayoutCents: settlement?.settled
+              ? settlement.payoutCents
+              : 0,
+            // Posted payout only: a projection is reported separately so a
+            // projection can never be mistaken for an executed settlement.
+            payoutCents: persisted?.payoutCents ?? 0,
+            advisoryOnly: reason === null,
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 36.6,
+    tool: {
+      name: 'settle_insolvency',
+      domain: 'finance',
+      action: 'settle_insolvency',
+      phase: '*',
+      description:
+        'Execute the once-only terminal insolvency settlement: posts the forced-liquidation payout and debt discharge to the ledger, clears the discharged liabilities, and stamps the settlement marker. Rejected while solvent and idempotent on a terminal state.',
+      readOnly: false,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
+      invoke: (state) => {
+        const outcome = settleInsolvency(state);
+        if (outcome.code === 'NOT_INSOLVENT' || outcome.settlement === null) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'NOT_INSOLVENT',
+              insolvent: false,
+              reason: bankruptcyReason(state),
+            },
+          };
+        }
+        return {
+          state: outcome.state,
+          code: 'OK',
+          data: {
+            settled: true,
+            alreadySettled: outcome.alreadySettled,
+            ...outcome.settlement,
           },
         };
       },
@@ -1918,6 +2332,25 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return a non-payable FSA estimate. Calculator mode (baseAcres/rate/enrolled) is arithmetic only; ARC/PLC mode (programId arc_plc + crop) reports state-backed eligibility, acreage evidence, and estimated payment. Settlement occurs during Night.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          programId: { type: 'string' },
+          program_id: { type: 'string' },
+          program: { type: 'string' },
+          crop: { type: 'string' },
+          cropId: { type: 'string' },
+          crop_id: { type: 'string' },
+          commodity: { type: 'string' },
+          spotCheck: { type: 'boolean' },
+          yearIndex: { type: 'integer', minimum: 0 },
+          year: { type: 'integer', minimum: 0 },
+          baseAcres: { type: 'number', minimum: 0 },
+          paymentRateCentsPerAcre: { type: 'number', minimum: 0 },
+          enrolled: { type: 'boolean' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const rawYear = input['yearIndex'] ?? input['year'];
@@ -1936,8 +2369,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 yearIndex: rawYear,
                 currentYearIndex: state.clock.yearIndex,
-                reason:
-                  'yearIndex must be the current or next crop year',
+                reason: 'yearIndex must be the current or next crop year',
               },
             };
           }
@@ -2062,7 +2494,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         );
         if (
           crop.length === 0 ||
-          !Number.isFinite(filedAcres) ||
+          !Number.isSafeInteger(filedAcres) ||
           filedAcres <= 0 ||
           !Number.isSafeInteger(yearIndex) ||
           yearIndex < 0
@@ -2291,6 +2723,19 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const prior = state.extendedSystems?.coop;
+        // A live membership cannot be bought twice: checked before any ledger
+        // posting so a duplicate join does no work at all.
+        if (coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'ALREADY_MEMBER',
+            data: {
+              shares: prior?.membershipShares ?? 0,
+              enablingTool: 'get_coop_equity',
+            },
+          };
+        }
         const costCents = membershipShareCents(shares);
         if (state.finance.cashCents < costCents) {
           return {
@@ -2318,19 +2763,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             { accountId: 'cash', direction: 'credit', amountCents: costCents },
           ],
         );
-        const prior = state.extendedSystems?.coop;
-        // A live membership cannot be bought twice: shares are added only
-        // after a departure or failure has cleared the record.
-        if (coopMembershipActive(state)) {
-          return {
-            state,
-            code: 'ALREADY_MEMBER',
-            data: {
-              shares: prior?.membershipShares ?? 0,
-              enablingTool: 'get_coop_equity',
-            },
-          };
-        }
         // A rejoin starts a new membership: departure and failure stamps go,
         // while patronage and call history stay on the record.
         const {
@@ -2399,6 +2831,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        if (!coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'COOP_MEMBERSHIP_INACTIVE',
+              reason: 'an active co-op membership is required to settle a call',
+              enablingTool: 'join_coop',
+            },
           };
         }
         const item = state.scheduled.find(
@@ -2582,6 +3025,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
+        if (!coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'COOP_MEMBERSHIP_INACTIVE',
+              reason:
+                'an active co-op membership is required to schedule a call',
+              enablingTool: 'join_coop',
+            },
+          };
+        }
+        if (state.clock.day < COOP_CAPITAL_CALL_ISSUE_DAY) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              code: 'COOP_CALL_ISSUE_DAY',
+              day: state.clock.day,
+              issueDay: COOP_CAPITAL_CALL_ISSUE_DAY,
+              reason: `the annual co-op capital call cannot be issued before day ${COOP_CAPITAL_CALL_ISSUE_DAY}`,
+              enablingTool: 'advance_one_day',
+            },
+          };
+        }
         const terms = coopCapitalCallTerms(state);
         const callCents = terms.amountCents;
         if (callCents <= 0) {
@@ -2593,6 +3061,29 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         const dueDay = terms.dueDay;
         const dueYearIndex = terms.dueYearIndex;
+        const id = `COOPCALL-ENGINE-${dueYearIndex}`;
+        const applications = state.programsState?.applications ?? [];
+        // A call that already defaulted in its year is closed: re-scheduling
+        // the same annual id would let a defaulted member silently re-open the
+        // obligation with no fresh consequence (L-03).
+        const defaulted = applications.some(
+          (entry) =>
+            entry.startsWith(COOP_CALL_DEFAULT_PREFIX) &&
+            entry.endsWith(`:${id}`),
+        );
+        if (defaulted) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'CALL_ALREADY_DEFAULTED',
+              callId: id,
+              dueYearIndex,
+              reason: 'this year\u2019s co-op capital call already defaulted',
+              enablingTool: 'pay_coop_call',
+            },
+          };
+        }
         const existing = state.scheduled.find(
           (item) =>
             item.kind === COOP_CAPITAL_CALL_KIND &&
@@ -2614,7 +3105,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         }
         // One authoritative call id per crop year: the same id the engine
         // producer uses, so the tool can never stack a second call for a year.
-        const id = `COOPCALL-ENGINE-${dueYearIndex}`;
+        // The year guard goes on the shared applications seam, so the day-30
+        // Night pass cannot re-issue the call after a tool-issued one is paid.
+        const scheduledKey = `${COOP_CALL_SCHEDULED_PREFIX}${dueYearIndex}`;
         return {
           state: {
             ...state,
@@ -2628,6 +3121,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
                 amountCents: callCents,
               },
             ],
+            programsState: {
+              applications: applications.includes(scheduledKey)
+                ? applications
+                : [...applications, scheduledKey],
+              funds: state.programsState?.funds ?? {},
+            },
           },
           code: 'OK',
           data: {
@@ -2682,6 +3181,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
+        if (!coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'COOP_MEMBERSHIP_INACTIVE',
+              reason:
+                'an active co-op membership is required to record a failure',
+              enablingTool: 'join_coop',
+            },
+          };
+        }
         const key = `${COOP_FAILURE_PREFIX}${state.clock.yearIndex}`;
         const applications = state.programsState?.applications ?? [];
         if (applications.includes(key)) {
@@ -2719,6 +3230,17 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: { reason: 'farm holds no co-op membership' },
           };
         }
+        if (!coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'ALREADY_DEPARTED',
+              reason: 'the co-op membership is already inactive',
+              enablingTool: 'get_coop_status',
+            },
+          };
+        }
         const departure = coopDeparture(coop.equityCents);
         let ledger = state.ledger;
         if (departure.forfeitedEquityCents > 0) {
@@ -2747,6 +3269,11 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             ...state.finance,
             cashCents: accountBalanceCents(ledger, 'cash'),
           },
+          // A departed member carries no open capital-call obligation into a
+          // future year; pending calls are cancelled with the membership.
+          scheduled: state.scheduled.filter(
+            (item) => item.kind !== COOP_CAPITAL_CALL_KIND,
+          ),
           extendedSystems: {
             ...state.extendedSystems,
             coop: {
@@ -2788,6 +3315,18 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { reason: 'farm holds no co-op membership' },
+          };
+        }
+        if (!coopMembershipActive(state)) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'COOP_MEMBERSHIP_INACTIVE',
+              reason:
+                'an active co-op membership is required to pay a defaulted call',
+              enablingTool: 'join_coop',
+            },
           };
         }
         const debtKey = coopCallDebtKey(state.clock.yearIndex);
@@ -2883,19 +3422,24 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
       action: 'post_custom_offer',
       phase: 'M/A/E',
       description:
-        'List a custom-work offer so record_ancillary_income settles only against published rate and units. Optionally grant the custom-work licence in the same call.',
+        'List a custom-work offer so record_ancillary_income settles only against published rate and units. The rate and unit count are engine authority values; caller-supplied rateCents/units are echoed as ignored. Optionally grant the custom-work licence in the same call.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const offerId = stringArg(input, 'offerId');
-        const rateCents = Math.round(numberArg(input, 'rateCents', 0));
-        const units = Math.round(numberArg(input, 'units', 0));
-        if (
-          offerId.length === 0 ||
-          !Number.isSafeInteger(rateCents) ||
-          rateCents <= 0 ||
-          !Number.isSafeInteger(units) ||
-          units <= 0
-        ) {
+        // Engine authority terms: a caller cannot author rate or units.
+        const callerRate = numberArg(input, 'rateCents', 0);
+        const callerUnits = numberArg(input, 'units', 0);
+        const rateCents = CUSTOM_JOB_POSTED_RATE_CENTS;
+        const units = CUSTOM_JOB_POSTED_UNITS;
+        const ignoredArgs = [
+          ...(input['rateCents'] !== undefined && callerRate !== rateCents
+            ? ['rateCents']
+            : []),
+          ...(input['units'] !== undefined && callerUnits !== units
+            ? ['units']
+            : []),
+        ];
+        if (offerId.length === 0) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -2919,10 +3463,66 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const key = `custom_offer:${offerId}:${rateCents}:${units}:${input['licenceRequired'] === true ? 1 : 0}`;
-        if (applications.includes(key)) {
-          return { state, code: 'ALREADY_SETTLED', data: { offerId } };
+        // One live term set per offer id: re-posting the same id under any
+        // terms is refused so quote_custom_job never lists duplicate ids.
+        const duplicateId = applications.some((entry) => {
+          const parts = entry.split(':');
+          return parts[0] === 'custom_offer' && parts[1] === offerId;
+        });
+        if (duplicateId || applications.includes(key)) {
+          return {
+            state,
+            code: 'ALREADY_SETTLED',
+            data: {
+              offerId,
+              reason: 'an offer with this id is already posted',
+            },
+          };
         }
-        const nextApplications = [...applications, key];
+        // Persist the offer's deadline so lateness never rolls forward with the
+        // clock: a job past its posted week is priced as late on its own.
+        const deadlineDay = publishedDeadlineDay(state.clock.day);
+        const deadlineYearIndex = state.clock.yearIndex;
+        // A posted offer may name a real neighbour client; a named client must
+        // exist, and the persisted id survives into settlement.
+        const clientInput =
+          typeof input['clientId'] === 'string' && input['clientId'].length > 0
+            ? input['clientId']
+            : typeof input['neighbourId'] === 'string' &&
+                input['neighbourId'].length > 0
+              ? input['neighbourId']
+              : null;
+        const canonicalClient =
+          clientInput === null
+            ? null
+            : clientInput.startsWith('neighbour:')
+              ? clientInput.slice('neighbour:'.length)
+              : clientInput;
+        if (
+          canonicalClient !== null &&
+          !(state.neighbours ?? []).some(
+            (neighbour) => neighbour.id === canonicalClient,
+          )
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_NEIGHBOUR',
+            data: {
+              offerId,
+              clientId: clientInput,
+              reason: 'a posted offer may only name a known neighbour',
+              enablingTool: 'post_custom_offer',
+            },
+          };
+        }
+        const nextApplications = [
+          ...applications,
+          key,
+          postedOfferDeadlineKey(offerId, deadlineYearIndex, deadlineDay),
+          ...(canonicalClient === null
+            ? []
+            : [postedOfferClientKey(offerId, canonicalClient)]),
+        ];
         if (
           input['licenceGranted'] === true &&
           !nextApplications.includes('custom_work_licence')
@@ -2938,7 +3538,15 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { offerId, rateCents, units, key },
+          data: {
+            offerId,
+            rateCents,
+            units,
+            key,
+            deadlineDay,
+            deadlineYearIndex,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+          },
         };
       },
     },
@@ -2956,14 +3564,27 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const applications = state.programsState?.applications ?? [];
         const offFarmHours = Math.max(0, numberArg(input, 'offFarmHours', 0));
-        const wageCentsPerHour = Math.max(
-          0,
-          numberArg(input, 'wageCentsPerHour', 0),
-        );
+        // The wage is an engine authority: a caller-supplied rate is echoed
+        // back as ignored and can never raise the paid rate.
+        const callerWage = Math.max(0, numberArg(input, 'wageCentsPerHour', 0));
+        const wageCentsPerHour = OFF_FARM_WAGE_CENTS_PER_HOUR;
+        const wageArgIgnored =
+          input['wageCentsPerHour'] !== undefined &&
+          callerWage !== wageCentsPerHour;
         const offerId =
           typeof input['offerId'] === 'string' ? input['offerId'] : null;
-        const wageOnly =
-          offerId === null && offFarmHours > 0 && wageCentsPerHour > 0;
+        const wageOnly = offerId === null && offFarmHours > 0;
+        if (offFarmHours > OFF_FARM_MAX_HOURS_PER_CALL) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              offFarmHours,
+              offFarmMaxHoursPerCall: OFF_FARM_MAX_HOURS_PER_CALL,
+              enablingTool: 'record_ancillary_income',
+            },
+          };
+        }
         // Custom-work offer-posting table: when offers are posted on the
         // seam, only a listed offerId settles; otherwise NO_OFFER. Wage-only
         // work needs no neighbour job and settles directly.
@@ -3010,6 +3631,8 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
               units: offerUnits,
               licenceRequired: parts[4] === '1',
             };
+            // First matching row wins: an id can never resolve two term sets.
+            break;
           }
           if (listedOffer === null) {
             return {
@@ -3044,9 +3667,12 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
-        const ignoredArgs = ['rateCents', 'units'].filter(
-          (key) => !wageOnly && input[key] !== undefined,
-        );
+        const ignoredArgs = [
+          ...(wageArgIgnored ? ['wageCentsPerHour'] : []),
+          ...['rateCents', 'units'].filter(
+            (key) => !wageOnly && input[key] !== undefined,
+          ),
+        ];
         if (!wageOnly && listedOffer === null) {
           return {
             state,
@@ -3066,6 +3692,30 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               reason: 'no ancillary income offers are currently modeled',
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
+        // Custom-work costs are engine authority: caller-supplied cost legs are
+        // refused outright rather than trusted, so margin cannot be inflated by
+        // declaring zero fuel, labour, wear or travel at settlement.
+        const callerCostArgs = [
+          'fuelCents',
+          'laborCents',
+          'wearCents',
+          'travelCents',
+        ].filter(
+          (key) => input[key] !== undefined && numberArg(input, key, 0) !== 0,
+        );
+        if (!wageOnly && callerCostArgs.length > 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              code: 'CALLER_COSTS_NOT_ALLOWED',
+              reason:
+                'custom-work costs are engine-derived; caller cost arguments are not accepted',
+              ignoredArgs: callerCostArgs,
+              enablingTool: 'record_ancillary_income',
             },
           };
         }
@@ -3089,26 +3739,108 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         // Validate the request before consulting settlement history: an
         // invalid call must report its own error, never ALREADY_SETTLED.
         const ownerHoursAvailable = OWNER_ANCILLARY_HOURS_AVAILABLE;
-        const ownerHours = numberArg(input, 'ownerHours', units + offFarmHours);
+        // Owner hours are an engine authority derived from the job's service
+        // and off-farm hours. A caller-supplied `ownerHours` can raise the
+        // charge but never understate it, so a 20-unit job cannot pass the
+        // 12-hour conflict check by claiming one hour.
+        const derivedOwnerHours = wageOnly
+          ? offFarmHours
+          : customJobOwnerHours(
+              {
+                units,
+                hoursPerUnit: CUSTOM_JOB_HOURS_PER_UNIT['custom_work'] ?? 1,
+              },
+              offFarmHours,
+            );
+        const callerOwnerHours = Math.max(0, numberArg(input, 'ownerHours', 0));
+        const ownerHours = Math.max(derivedOwnerHours, callerOwnerHours);
+        if (ownerHourConflict(ownerHours, ownerHoursAvailable)) {
+          return {
+            state,
+            code: 'CAPACITY_EXCEEDED',
+            data: {
+              ownerHours,
+              ownerHoursAvailable,
+              reason: 'owner_hours',
+            },
+          };
+        }
+        // F18-05: ancillary work is owner work. Share the single sustainable
+        // owner-day budget with agritourism and every other owner task, and
+        // charge the hours to `wellbeing.workedHoursToday` on success, instead
+        // of granting each call its own private 12-hour allowance.
+        const ownerReadout = ownerHoursForState(state);
         if (
-          (input['ownerHours'] !== undefined || offFarmHours > 0) &&
-          ownerHourConflict(ownerHours, ownerHoursAvailable)
+          ownerHourConflict(
+            ownerReadout.ownerHoursUsed + ownerHours,
+            ownerReadout.ownerHoursBudget,
+          )
         ) {
           return {
             state,
             code: 'CAPACITY_EXCEEDED',
-            data: { ownerHours, ownerHoursAvailable },
+            data: {
+              ownerHours,
+              ownerHoursUsed: ownerReadout.ownerHoursUsed,
+              ownerHoursBudget: ownerReadout.ownerHoursBudget,
+              remainingOwnerHours: Math.max(
+                0,
+                ownerReadout.ownerHoursBudget - ownerReadout.ownerHoursUsed,
+              ),
+              projectedOwnerHours: ownerReadout.ownerHoursUsed + ownerHours,
+            },
           };
         }
-        const daysLate = Math.max(
+        const withOwnerHours = (next: FarmState): FarmState => {
+          const wellbeing = next.extendedSystems?.wellbeing;
+          if (wellbeing === undefined) return next;
+          return {
+            ...next,
+            extendedSystems: {
+              ...next.extendedSystems,
+              wellbeing: {
+                ...wellbeing,
+                workedHoursToday: Math.min(
+                  24,
+                  (wellbeing.workedHoursToday ?? 0) + ownerHours,
+                ),
+              },
+            },
+          };
+        };
+        const callerDaysLate = Math.max(
           0,
           Math.round(numberArg(input, 'daysLate', 0)),
         );
+        // Lateness is read from the offer's persisted deadline and the run
+        // clock: a caller hint may add lateness but can never erase it.
+        const publishedOffer =
+          !wageOnly && offerId !== null
+            ? publishedCustomJobOffers(state).find(
+                (offer) => offer.offerId === offerId,
+              )
+            : undefined;
+        const derivedDaysLate =
+          publishedOffer === undefined
+            ? 0
+            : Math.max(
+                0,
+                state.clock.yearIndex * 365 +
+                  state.clock.day -
+                  (publishedOffer.deadlineYearIndex * 365 +
+                    publishedOffer.deadlineDay),
+              );
+        const daysLate = Math.max(derivedDaysLate, callerDaysLate);
         const completed = input['completed'] !== false;
         const clientIdRaw =
           typeof input['clientId'] === 'string' && input['clientId'].length > 0
             ? input['clientId']
-            : null;
+            : publishedOffer !== undefined &&
+                publishedOffer.source === 'posted_offer' &&
+                publishedOffer.clientId !==
+                  `neighbour:${publishedOffer.offerId}`
+              ? publishedOffer.clientId
+              : null;
         const clientId = clientIdRaw ?? 'custom_work_client';
         if (daysLate > 0 || !completed) {
           const canonical = clientId.startsWith('neighbour:')
@@ -3129,9 +3861,9 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         // Completion evidence is the persisted work order plus machine, never
-        // the settlement clock or the caller-supplied offer id. The marker
-        // records the day it settled, so a replay on a later day is refused
-        // while same-day repeats stay bounded by the phase and season caps.
+        // the settlement clock or the caller-supplied offer id. One completed
+        // harvest order settles exactly once: every replay is refused with
+        // ALREADY_SETTLED regardless of day, phase or call arguments.
         const customEvidenceId =
           !wageOnly &&
           workEvidence.orderId !== undefined &&
@@ -3142,30 +3874,31 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           customEvidenceId !== undefined
             ? customWorkCompletionKey(customEvidenceId)
             : undefined;
-        const settled =
+        const withCompletionMarker = (next: FarmState): FarmState =>
+          customCompletionKey === undefined
+            ? next
+            : {
+                ...next,
+                programsState: {
+                  applications: next.programsState?.applications ?? [],
+                  funds: {
+                    ...(next.programsState?.funds ?? {}),
+                    [customCompletionKey]: 1,
+                  },
+                },
+              };
+        if (
           customEvidenceId !== undefined &&
-          isCustomWorkSettled(state, customEvidenceId);
-        const settlementMarker =
-          absoluteRunDay(state.clock.yearIndex, state.clock.day) + 1;
-        const priorCompletionMarker =
-          settled && customCompletionKey !== undefined
-            ? (state.programsState?.funds?.[customCompletionKey] ?? 0)
-            : 0;
-        const lateSettlement = daysLate > 0 || !completed;
-        const lateSettlementKey =
-          lateSettlement && customEvidenceId !== undefined
-            ? `custom_work_late:${customEvidenceId}`
-            : undefined;
-        if (settled && priorCompletionMarker !== settlementMarker) {
+          isCustomWorkSettled(state, customEvidenceId)
+        ) {
           return {
             state,
             code: 'ALREADY_SETTLED',
             data: { completionKey: customCompletionKey },
           };
         }
-        const postingOnceKey =
-          lateSettlementKey ??
-          (priorCompletionMarker === 0 ? customCompletionKey : undefined);
+        const lateSettlement = daysLate > 0 || !completed;
+        const postingOnceKey = customCompletionKey;
         if (
           postingOnceKey !== undefined &&
           hasLedgerOnceKey(state.ledger, postingOnceKey)
@@ -3189,11 +3922,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const prior = state.extendedSystems?.ancillary;
         const sameSeason = prior?.capYearIndex === state.clock.yearIndex;
         const seasonIncomeCents = sameSeason ? (prior?.incomeCents ?? 0) : 0;
-        const dominanceTripped = ancillaryDominanceGuard(
-          grossCents,
-          phase,
-          seasonIncomeCents,
-        );
         const samePhase =
           sameSeason &&
           prior?.capPhase === phase &&
@@ -3205,8 +3933,83 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
         const remainingCap = Math.max(0, capCents - alreadyRecorded);
         const remainingSeasonCap =
           seasonAncillaryRemainingCents(seasonIncomeCents);
-        const dominanceBlocked =
-          dominanceTripped && (remainingCap === 0 || remainingSeasonCap === 0);
+        const dominanceVerdict = ancillaryDominanceVerdict(
+          grossCents,
+          phase,
+          alreadyRecorded,
+          seasonIncomeCents,
+        );
+        const dominanceTripped = dominanceVerdict.tripped;
+        const dominanceBlocked = dominanceVerdict.blocked;
+        const dominanceReason = dominanceVerdict.reason;
+        const dominanceNotice = (
+          next: FarmState,
+          capReached = false,
+        ): FarmState => {
+          if (!dominanceTripped && !dominanceBlocked && !capReached) {
+            return next;
+          }
+          if (alreadyRecorded !== 0 && !dominanceBlocked && !capReached) {
+            return next;
+          }
+          if (
+            next.notices.some(
+              (notice) =>
+                notice.code === ANCILLARY_DOMINANCE_NOTICE_CODE &&
+                notice.day === state.clock.day &&
+                notice.yearIndex === state.clock.yearIndex,
+            )
+          ) {
+            return next;
+          }
+          return {
+            ...next,
+            notices: [
+              ...next.notices,
+              {
+                id: uniqueNoticeId(
+                  `NOTICE-ANCILLARY-DOMINANCE-${state.clock.yearIndex}-${state.clock.day}`,
+                  next.notices,
+                ),
+                day: state.clock.day,
+                yearIndex: state.clock.yearIndex,
+                phase: state.clock.phase,
+                code: ANCILLARY_DOMINANCE_NOTICE_CODE,
+                message:
+                  'high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season',
+              },
+            ],
+          };
+        };
+        // A clean wage or custom-work settlement that has exhausted the phase
+        // or season cap is stopped outright by the dominance gate, rather than
+        // only announcing the ceiling it just hit.
+        if (dominanceBlocked && (wageOnly || !lateSettlement)) {
+          return {
+            state: dominanceNotice(state),
+            code: 'ANCILLARY_DOMINANCE',
+            data: {
+              ...(offerId === null ? {} : { offerId }),
+              grossCents,
+              recordedCents: 0,
+              settlement: 'blocked_by_cap',
+              dominanceTripped: true,
+              dominanceBlocked: true,
+              dominanceReason,
+              phaseCapCents: capCents,
+              remainingPhaseCapCents: 0,
+              phaseCapBeforeCents: remainingCap,
+              seasonIncomeCents,
+              seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
+              remainingSeasonCapCents: remainingSeasonCap,
+              reason: wageOnly
+                ? 'ancillary wage income exhausted the dominance ceiling; this phase or season is closed to further wage-only income'
+                : 'custom-work income exhausted the dominance ceiling; this phase or season is closed to further settlement',
+              enablingTool: 'end_phase',
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
+        }
         const capped = cappedAncillaryIncomeCents(grossCents, phase);
         const recordedCents = Math.min(
           capped.incomeCents,
@@ -3214,23 +4017,33 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           remainingSeasonCap,
         );
         const seasonAfter = seasonIncomeCents + recordedCents;
-        const fuelCents = Math.max(
-          0,
-          Math.round(numberArg(input, 'fuelCents', 0)),
-        );
-        const laborCents = Math.max(
-          0,
-          Math.round(numberArg(input, 'laborCents', 0)),
-        );
-        const wearCents = Math.max(
-          0,
-          Math.round(numberArg(input, 'wearCents', 0)),
-        );
-        const travelCents = Math.max(
-          0,
-          Math.round(numberArg(input, 'travelCents', 0)),
-        );
-        const costCents = fuelCents + laborCents + wearCents + travelCents;
+        // Custom-work costs are engine-derived from the published per-unit
+        // basis so margin is a real net figure, never a caller-declared one.
+        const costBasis = wageOnly
+          ? {
+              fuelCents: Math.max(
+                0,
+                Math.round(numberArg(input, 'fuelCents', 0)),
+              ),
+              laborCents: Math.max(
+                0,
+                Math.round(numberArg(input, 'laborCents', 0)),
+              ),
+              wearCents: Math.max(
+                0,
+                Math.round(numberArg(input, 'wearCents', 0)),
+              ),
+              travelCents: Math.max(
+                0,
+                Math.round(numberArg(input, 'travelCents', 0)),
+              ),
+            }
+          : customWorkCostBasisCents(units);
+        const fuelCents = costBasis.fuelCents;
+        const laborCents = costBasis.laborCents;
+        const wearCents = costBasis.wearCents;
+        const travelCents = costBasis.travelCents;
+        const costCents = customWorkCostCents(costBasis);
         // The late claim is state-priced from the published offer terms, never
         // truncated by this call's income cap: a capped or loss-making job still
         // owes the full liability, settled cash-first with the remainder on
@@ -3241,8 +4054,20 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           daysLate,
         });
         // Margin against the revenue actually recorded: the income cap can
-        // truncate it, so a rate x units recomputation would overstate it.
+        // truncate it, so a rate x units recomputation would overstate it. The
+        // published margin helper prices the uncapped job for comparison.
         const marginCents = recordedCents - costCents;
+        const uncappedMarginCents =
+          wageOnly || rateCents <= 0
+            ? null
+            : customWorkMarginCents({
+                rateCents,
+                units,
+                fuelCents,
+                laborCents,
+                wearCents,
+                travelCents,
+              });
         const netCents = marginCents;
         const standingHit =
           daysLate > 0 || !completed
@@ -3250,28 +4075,66 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             : 0;
         // Standing settles through the canonical custom-work writer and is
         // applied even when the income cap leaves nothing to post.
-        const withStanding = (next: FarmState): FarmState =>
-          standingHit === 0
-            ? next
-            : applyCustomWorkStandingHit(
-                next,
+        const withStanding = (next: FarmState): FarmState => {
+          if (standingHit > 0) {
+            return applyCustomWorkStandingHit(
+              next,
+              state.clock,
+              clientId,
+              standingHit,
+              completed ? 'custom work late' : 'custom work failed',
+            );
+          }
+          // A clean on-time job credits the contractor sale and the named
+          // neighbour exactly as the accept_custom_job lane does, once per
+          // completion evidence because the settlement itself is once-only.
+          if (!completed || daysLate > 0 || recordedCents <= 0) return next;
+          let credited =
+            customEvidenceId !== undefined
+              ? recordCustomWorkSale(next, recordedCents, customEvidenceId)
+              : recordCustomWorkSale(next, recordedCents);
+          if (clientIdRaw !== null) {
+            const neighbourId = clientIdRaw.startsWith('neighbour:')
+              ? clientIdRaw.slice('neighbour:'.length)
+              : clientIdRaw;
+            if (
+              (state.neighbours ?? []).some(
+                (neighbour) => neighbour.id === neighbourId,
+              )
+            ) {
+              credited = postCustomWorkStanding(
+                credited,
+                clientIdRaw,
+                neighbourId,
+                1,
+                'custom work completed on time',
                 state.clock,
-                clientId,
-                standingHit,
-                completed ? 'custom work late' : 'custom work failed',
               );
+            }
+          }
+          return credited;
+        };
         if (recordedCents === 0 && costCents === 0 && liabilityCents === 0) {
           return {
-            state: withStanding(state),
+            state: withOwnerHours(
+              dominanceNotice(
+                withCompletionMarker(withStanding(state)),
+                alreadyRecorded >= capCents ||
+                  seasonIncomeCents >= SEASON_ANCILLARY_CAP_CENTS,
+              ),
+            ),
             code: 'OK',
             data: {
               grossCents,
               recordedCents: 0,
+              settlement: dominanceBlocked ? 'blocked_by_cap' : 'settled',
               costCents: 0,
+              marginCents: 0,
               netCents: 0,
               cappedCents: grossCents,
               dominanceTripped,
               dominanceBlocked,
+              dominanceReason,
               phaseCapCents: capCents,
               remainingPhaseCapCents: remainingCap,
               seasonIncomeCents: seasonAfter,
@@ -3351,30 +4214,42 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           // No revenue or cost entry to post: settle the full late claim (and
           // standing) alone, under the same once key a replay would consult.
           return {
-            state: postCustomWorkLateLiability(
-              withStanding(state),
-              state.clock,
-              liabilityCents,
-              completed
-                ? 'Custom work late liability'
-                : 'Custom work failure liability',
-              postingOnceKey,
+            state: withOwnerHours(
+              dominanceNotice(
+                withCompletionMarker(
+                  postCustomWorkLateLiability(
+                    withStanding(state),
+                    state.clock,
+                    liabilityCents,
+                    completed
+                      ? 'Custom work late liability'
+                      : 'Custom work failure liability',
+                    postingOnceKey,
+                  ),
+                ),
+                alreadyRecorded >= capCents ||
+                  seasonIncomeCents >= SEASON_ANCILLARY_CAP_CENTS,
+              ),
             ),
             code: 'OK',
             data: {
               grossCents,
               recordedCents: 0,
+              settlement: dominanceBlocked ? 'blocked_by_cap' : 'settled',
               costCents: 0,
+              marginCents: 0,
               netCents: 0,
               cappedCents: grossCents,
               dominanceTripped,
               dominanceBlocked,
+              dominanceReason,
               phaseCapCents: capCents,
               remainingPhaseCapCents: remainingCap,
               seasonIncomeCents: seasonAfter,
               seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
               remainingSeasonCapCents:
                 seasonAncillaryRemainingCents(seasonAfter),
+              daysLate,
               liabilityCents,
               ...(standingHit > 0 ? { standingHit, clientId } : {}),
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
@@ -3395,33 +4270,6 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             cashCents: accountBalanceCents(ledger, 'cash'),
           },
           ledger,
-          notices:
-            dominanceTripped && !dominanceBlocked && alreadyRecorded === 0
-              ? [
-                  ...state.notices,
-                  {
-                    id: uniqueNoticeId(
-                      `NOTICE-ANCILLARY-DOMINANCE-${state.clock.yearIndex}-${state.clock.day}`,
-                      state.notices,
-                    ),
-                    day: state.clock.day,
-                    yearIndex: state.clock.yearIndex,
-                    phase: state.clock.phase,
-                    code: ANCILLARY_DOMINANCE_NOTICE_CODE,
-                    message:
-                      'high-severity: ancillary income reached a dominance ceiling; further capped work earns nothing this phase or season',
-                  },
-                ]
-              : state.notices,
-          programsState: {
-            applications: state.programsState?.applications ?? [],
-            funds: {
-              ...(state.programsState?.funds ?? {}),
-              ...(customCompletionKey !== undefined
-                ? { [customCompletionKey]: settlementMarker }
-                : {}),
-            },
-          },
           extendedSystems: {
             ...state.extendedSystems,
             ancillary: {
@@ -3434,6 +4282,7 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
           },
         };
         working = withStanding(working);
+        working = withCompletionMarker(working);
         // Settle the liability on its own canonical posting: cash first, then
         // accounts payable, never silently dropped at the income cap.
         working = postCustomWorkLateLiability(
@@ -3445,21 +4294,40 @@ export const financeToolEntries: readonly OrderedToolDefinition[] = [
             : 'Custom work failure liability',
         );
         return {
-          state: working,
+          state: withOwnerHours(
+            dominanceNotice(
+              working,
+              alreadyRecorded + recordedCents >= capCents ||
+                seasonAfter >= SEASON_ANCILLARY_CAP_CENTS,
+            ),
+          ),
           code: 'OK',
           data: {
             grossCents,
             recordedCents,
+            settlement:
+              recordedCents > 0
+                ? grossCents > recordedCents
+                  ? 'capped'
+                  : 'settled'
+                : dominanceBlocked
+                  ? 'blocked_by_cap'
+                  : 'settled',
             costCents,
+            marginCents,
+            ...(uncappedMarginCents === null ? {} : { uncappedMarginCents }),
             netCents,
             cappedCents: grossCents - recordedCents,
             dominanceTripped,
             dominanceBlocked,
+            dominanceReason,
             phaseCapCents: capCents,
-            remainingPhaseCapCents: remainingCap,
+            remainingPhaseCapCents: Math.max(0, remainingCap - recordedCents),
+            phaseCapBeforeCents: remainingCap,
             seasonIncomeCents: seasonAfter,
             seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
             remainingSeasonCapCents: seasonAncillaryRemainingCents(seasonAfter),
+            daysLate,
             liabilityCents,
             ...(standingHit > 0 ? { standingHit, clientId } : {}),
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),

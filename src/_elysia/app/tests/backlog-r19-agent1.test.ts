@@ -98,12 +98,12 @@ describe('round-19 grain drying projection', () => {
     expect(lot.moisturePct).toBe(22);
     expect(lot.safeMinPct).toBe(13);
     expect(lot.safeMaxPct).toBe(15);
-    expect(lot.targetMoisturePct).toBe(13);
+    expect(lot.targetMoisturePct).toBe(15);
     expect(lot.moisturePointsToSafePct).toBe(7);
     expect(lot.rateCentsPerBu).toBe(6);
-    expect(lot.costCents).toBe(12_000);
+    expect(lot.costCents).toBe(84_000);
     expect(lot.hours).toBe(4);
-    expect(lot.fuelGallons).toBe(360);
+    expect(lot.fuelGallons).toBe(280);
     expect(lot.fuelGallonsPerPoint).toBeCloseTo(0.02, 5);
     expect(lot.maxBushelsPerPass).toBe(5000);
     expect(lot.maxHoursPerPass).toBe(10);

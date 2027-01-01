@@ -131,3 +131,59 @@ dated **committed-artifact** evidence only.
 - Findings: 11 ranked (2 High, 3 Medium, 6 Low; see `findings-and-fixes.md`)
 - Resolved prior items re-confirmed: L-63-1, TD-03, TD-01/D-02, D-08, M-63-1
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Exact commands run from `/workspace/farmer-bench` (all with `timeout 180`):
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/tile-drainage-v6-remediation.test.ts` | **pass** — 11 pass, 0 fail (TD-01, TD-02, TD-03, TD-04, TD-06, TD-07, TD-08, TD-09, TD-10, TD-11) |
+| `timeout 180 bun test tests/unit/engine/storm-tile-blowout-readiness.test.ts` | **pass** — 7 pass, 0 fail (TD-05 repair order, storm risk parity) |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | **pass** — 36 pass, 0 fail (after updating the stale TDI-F01 assertion to the single-pricing-authority contract) |
+| `timeout 180 bun test tests/unit/v6-compaction-trafficability-farmer.test.ts` | **pass** — 15 pass, 0 fail (CT-02 `start_work_order trafficOverride` now reaches the gate; CT-04a design pricing) |
+| `timeout 180 bun test tests/unit/engine/tile-drainage-v6-remediation.test.ts tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` | **pass** — 47 pass, 0 fail |
+| `timeout 180 bunx biome check <17 touched files>` | **0 errors**, 49 pre-existing style warnings (noShadow/noNonNullAssertion); files auto-formatted with `bunx biome check --write` on the four files that had formatter/import-order errors |
+| `timeout 180 bun test tests/unit/engine/controlled-drainage-remediation.test.ts` | **1 pre-existing unrelated failure** — “shipped-seed storm wetness reaches the waterlogging band and retention costs yield” expects `free === 1` while the current onset/full constants (0.85/1.0) and 0.10 WFPS relief make it 0.06; not caused by this remediation and not in scope |
+
+### New regression file
+
+`tests/unit/engine/tile-drainage-v6-remediation.test.ts` — 11 tests covering every
+implemented finding from `findings-and-fixes.md` (positive and negative paths as
+described in that file).
+
+### Files changed in this remediation
+
+- `src/farmbench/engine/tile-drainage.ts` (`repairTileBlowout` clears `trafficabilityGain`)
+- `src/farmbench/engine/crop-interventions.ts` (`applyTileRepairCompletion` debits `repairs`)
+- `src/farmbench/engine/agronomy-field-weather.ts` (`pondDepthMmForField` passes the current day)
+- `src/farmbench/engine/observe-alerts.ts` (blowout alert reports the computed effective throttle)
+- `src/farmbench/engine/work-windows.ts` (`trafficEnablingTool`, `trafficabilityEnablingTool`, `WorkWindowOptions`)
+- `src/farmbench/engine/work-window-block.ts` (field-aware traffic enabling tool)
+- `src/farmbench/engine/contractor-capacity.ts` (`BASE_RATE_CENTS.tiling = 95_000`)
+- `src/farmbench/tools/registry/infrastructure.ts` (repair ledger account; seasonal blowout risk; year-aware default id)
+- `src/farmbench/tools/registry/observability.ts` (`get_drainage_risk.seasonalBlowoutProbability`)
+- `src/farmbench/tools/registry-work-orders.ts`, `registry-work-order-planting.ts`, `registry-work-order-activation.ts` (field-aware traffic enabling tool)
+- `src/farmbench/tools/registry/scheduler.ts` (`start_work_order` schema admits `trafficOverride`)
+- `src/farmbench/tools/registry/field-work.ts` (`harvest_field` schema admits `trafficOverride`)
+- `src/farmbench/tools/input-schema-fallbacks.ts` (audited `trafficOverride` for the five traffic-gated tools)
+- `src/farmbench/tools/input-schema-fallbacks.json` (removed ignored `repairCostCents` from `repair_tile`)
+- `tests/unit/engine/tile-drainage-v6-remediation.test.ts` (new)
+- `tests/unit/entity-readiness/contractors-tile-drainage-installer.test.ts` (stale TDI-F01 assertion updated)
+
+### lat.md
+
+No `lat.md` claim became false: `lat.md/weather.md`’s claim that a blowout queues a
+`repair_tile` work order built with `planOperation`/`createWorkOrder` matches the current
+source. `lat check` was not required.
+
+### Stale reference artifacts (not regenerated)
+
+The generated tool API reference under `docs/reference/tools/` (e.g.
+`operations-4.json`, `observe-2.json`, `scheduler-2.json`, `field-work-8.json`)
+still carries the pre-remediation `get_drainage_status` / `get_drainage_risk`
+descriptions and the `start_work_order` / `harvest_field` schemas. Per the
+remediation brief these golden/reference artifacts were documented as stale
+rather than regenerated.

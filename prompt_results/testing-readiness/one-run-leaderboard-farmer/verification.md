@@ -55,3 +55,25 @@ Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree. Static 
 - Runtime probes executed: 6 (A–F)
 - Files modified in `src/`, `tests/`, catalogs, config or `lat.md/`: none
 
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Commands run after implementing findings F1–F6:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` | 3 pass, 1 fail — remaining failure is the pre-existing V5 reference-artifact parity issue (out of scope) |
+| `bun test tests/unit/validity/release-verifiers.test.ts` | 11 pass |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "requireAllGates"` | 1 pass |
+| `bun test tests/unit/runner/results.test.ts` | 13 pass |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "season report leaderboard equals the CLI leaderboard"` | 1 pass |
+| `bun test tests/unit/season/orchestration-report.test.ts` | 5 pass |
+| `bunx biome check <12 touched files>` | 0 errors, 1 pre-existing warning (`rerunFailed` optional chain in publish-gate.ts) |
+| `lat check` | 265 pre-existing repo-wide errors; edited `lat.md/validity.md` sections add no new errors |
+
+Source files modified: `src/farmbench/validity/gates.ts`, `src/farmbench/validity/evidence.ts`, `src/farmbench/validity/production-verifiers.ts`, `src/farmbench/validity/publish-gate.ts`, `src/farmbench/cli/commands/leaderboard.ts`, `src/farmbench/cli.ts`, `src/farmbench/runner/results.ts`, `lat.md/validity.md`.
+Test files modified: `tests/unit/validity/mandatory-gates-fail-closed.test.ts`, `tests/unit/validity/release-verifiers.test.ts`, `tests/unit/validity/validity-gates.test.ts`, `tests/unit/runner/results.test.ts`, `tests/unit/zz-todo-v3-contracts.test.ts`.
+
+The earlier "Summary" section above is the original audit record (2026-12-29); it is preserved for history.

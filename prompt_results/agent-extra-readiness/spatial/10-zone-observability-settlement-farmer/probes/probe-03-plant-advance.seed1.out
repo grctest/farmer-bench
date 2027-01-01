@@ -32,7 +32,7 @@
         "cropId": "corn",
         "stage": "emergence",
         "standStatus": "active",
-        "gdd": 6.625,
+        "gdd": 6.258039215686275,
         "gddTarget": 1425,
         "yieldPotentialPerAcre": 48.23
       },
@@ -41,7 +41,7 @@
         "cropId": "corn",
         "stage": "emergence",
         "standStatus": "active",
-        "gdd": 3.3125,
+        "gdd": 3.1290196078431376,
         "gddTarget": 1425,
         "yieldPotentialPerAcre": 37.133
       }
@@ -55,12 +55,12 @@
       "leftReflection": false,
       "roundsLeft": 10,
       "gddByZone": {
-        "Z-01": 13.25,
-        "Z-02": 9.9375
+        "Z-01": 12.51607843137255,
+        "Z-02": 9.387058823529413
       },
       "deltaByZone": {
-        "Z-01": 6.625,
-        "Z-02": 6.625
+        "Z-01": 6.258039215686275,
+        "Z-02": 6.258039215686276
       }
     },
     {
@@ -70,12 +70,12 @@
       "leftReflection": true,
       "roundsLeft": 10,
       "gddByZone": {
-        "Z-01": 16.25,
-        "Z-02": 12.9375
+        "Z-01": 15.330620915032682,
+        "Z-02": 12.201601307189545
       },
       "deltaByZone": {
-        "Z-01": 3,
-        "Z-02": 3
+        "Z-01": 2.814542483660132,
+        "Z-02": 2.814542483660132
       }
     },
     {
@@ -85,12 +85,12 @@
       "leftReflection": false,
       "roundsLeft": 10,
       "gddByZone": {
-        "Z-01": 19.25,
-        "Z-02": 15.9375
+        "Z-01": 18.145163398692812,
+        "Z-02": 15.016143790849675
       },
       "deltaByZone": {
-        "Z-01": 3,
-        "Z-02": 3
+        "Z-01": 2.81454248366013,
+        "Z-02": 2.81454248366013
       }
     },
     {
@@ -100,12 +100,12 @@
       "leftReflection": false,
       "roundsLeft": 10,
       "gddByZone": {
-        "Z-01": 25.25,
-        "Z-02": 21.9375
+        "Z-01": 23.774248366013072,
+        "Z-02": 20.645228758169935
       },
       "deltaByZone": {
-        "Z-01": 6,
-        "Z-02": 6
+        "Z-01": 5.62908496732026,
+        "Z-02": 5.62908496732026
       }
     }
   ],
@@ -113,19 +113,19 @@
     "before": [
       {
         "zoneId": "Z-01",
-        "gdd": 25.25,
+        "gdd": 23.774248366013072,
         "stage": "emergence"
       },
       {
         "zoneId": "Z-02",
-        "gdd": 21.9375,
+        "gdd": 20.645228758169935,
         "stage": "emergence"
       }
     ],
     "after": [
       {
         "zoneId": "Z-01",
-        "gdd": 27.5,
+        "gdd": 26.024248366013072,
         "stage": "emergence"
       },
       {

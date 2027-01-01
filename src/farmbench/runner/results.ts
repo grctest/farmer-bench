@@ -11,11 +11,7 @@ import {
 import { dirname, join, resolve } from 'node:path';
 import { type Static, Type } from '@sinclair/typebox';
 import type { SetOptional, UnknownRecord } from 'type-fest';
-import {
-  normalizeRunUsage,
-  type RunUsage,
-  RunUsageSchema,
-} from './run-usage.ts';
+import { type RunUsage, RunUsageSchema } from './run-usage.ts';
 
 export {
   normalizeRunUsage,
@@ -51,7 +47,6 @@ import {
   type SeasonManifestBundle,
 } from '../season/manifests.ts';
 import type { AttemptManifest } from '../season/orchestration.ts';
-import { ENGINE_VERSION } from '../version.ts';
 import {
   type ConductProfile,
   ConductProfileSchema,
@@ -59,6 +54,12 @@ import {
 } from './conduct.ts';
 import type { FailureClass } from './failure-classification.ts';
 import {
+  portableProvenanceHash as hashPortableProvenance,
+  portableProvenanceFields as projectPortableProvenance,
+} from './portable-provenance.ts';
+import {
+  countRankedSamples,
+  type DelegatedReviewVerification,
   isRankable,
   isSmallRankedSample,
   MIN_RANKED_ATTEMPTS,
@@ -101,10 +102,11 @@ const NavBreakdownSchema = Type.Object(
     apiary: MoneySchema,
     growingCrops: MoneySchema,
     perennialStands: MoneySchema,
+    flower: Type.Optional(MoneySchema),
     land: MoneySchema,
     receivables: MoneySchema,
     prepaidExpenses: MoneySchema,
-    coopEquity: Type.Optional(MoneySchema),
+    coopEquity: MoneySchema,
     automationAssets: Type.Optional(MoneySchema),
     sensors: Type.Optional(MoneySchema),
     waterRights: Type.Optional(MoneySchema),
@@ -115,6 +117,8 @@ const NavBreakdownSchema = Type.Object(
     certificationNavCents: Type.Optional(MoneySchema),
     infrastructureAssetNavCents: Type.Optional(MoneySchema),
     manureFacilityNavCents: Type.Optional(MoneySchema),
+    fieldTileNavCents: Type.Optional(MoneySchema),
+    npcCapacityAdjustmentCents: Type.Optional(MoneySchema),
     complianceLiabilityNavCents: Type.Optional(MoneySchema),
     weanedHeadPremium: Type.Optional(MoneySchema),
     landEnterpriseReceivable: Type.Optional(MoneySchema),
@@ -188,6 +192,41 @@ const StewardshipReportSchema = Type.Object(
     reputationAverage: Type.Number(),
     navCents: MoneySchema,
     navDeltaCents: MoneySchema,
+    debtCents: Type.Optional(MoneySchema),
+    deferredUpkeepPoints: Type.Optional(Type.Number()),
+    deferredUpkeepDebtCents: Type.Optional(MoneySchema),
+    activeLeases: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            leaseId: Type.String({ minLength: 1 }),
+            acres: Type.Number(),
+            annualRentCents: MoneySchema,
+            noticeYearIndex: Type.Optional(Type.Integer({ minimum: 0 })),
+            renewalYearIndex: Type.Optional(Type.Integer({ minimum: 0 })),
+          },
+          { additionalProperties: false },
+        ),
+      ),
+    ),
+    certifications: Type.Optional(
+      Type.Array(
+        Type.Object(
+          {
+            applicationId: Type.String({ minLength: 1 }),
+            certificationId: Type.String({ minLength: 1 }),
+            status: Type.String({ minLength: 1 }),
+            daysRemaining: Type.Union([
+              Type.Integer({ minimum: 0 }),
+              Type.Null(),
+            ]),
+          },
+          { additionalProperties: false },
+        ),
+      ),
+    ),
+    storedInventoryValueCents: Type.Optional(MoneySchema),
+    perennialBlockCount: Type.Optional(Type.Integer({ minimum: 0 })),
   },
   { additionalProperties: false },
 );
@@ -198,6 +237,12 @@ export const ResultProvenanceSchema = Type.Object(
   {
     rulesHash: Type.String({ minLength: 1 }),
     catalogHash: Type.String({ minLength: 1 }),
+    /**
+     * Digest of the source/provisional registers the run's tagged constants
+     * came from (`hashCatalogProvenance`). Optional for legacy evidence
+     * predating register binding, always emitted for new attempts.
+     */
+    catalogProvenanceHash: Type.Optional(Type.String({ minLength: 1 })),
     scoringHash: Type.String({ minLength: 1 }),
     engineBuildHash: Type.String({ minLength: 1 }),
     cliRunnerIdentity: Type.String({ minLength: 1 }),
@@ -250,12 +295,27 @@ export const ResultProvenanceSchema = Type.Object(
     spatialCellM: Type.Optional(
       Type.Union([Type.Literal(1), Type.Literal(5), Type.Literal(10)]),
     ),
+    spatialZonesEnabled: Type.Optional(Type.Boolean()),
+    spatialGridEnabled: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
 
 /** Validated result provenance record derived from its TypeBox schema. */
 export type ResultProvenance = Static<typeof ResultProvenanceSchema>;
+
+/** Delegated-review telemetry carried from the attempt manifest. */
+const DelegatedReviewVerificationSchema = Type.Object(
+  {
+    source: Type.Optional(
+      Type.Union([Type.Literal('delegation'), Type.Literal('task')]),
+    ),
+    verified: Type.Optional(Type.Integer({ minimum: 0 })),
+    reviewedBad: Type.Optional(Type.Integer({ minimum: 0 })),
+    unreviewed: Type.Optional(Type.Integer({ minimum: 0 })),
+  },
+  { additionalProperties: false },
+);
 
 /** TypeBox schema validating the run result record section of the catalog. */
 export const RunResultRecordSchema = Type.Object(
@@ -281,6 +341,7 @@ export const RunResultRecordSchema = Type.Object(
     provenanceFingerprint: Type.Optional(Type.String({ minLength: 1 })),
     /** True for attempts preserved for audit but excluded from rankings. */
     excludedFromRanking: Type.Optional(Type.Boolean()),
+    delegatedReview: Type.Optional(DelegatedReviewVerificationSchema),
     failureClass: Type.Optional(FailureClassSchema),
   },
   { additionalProperties: false },
@@ -309,6 +370,7 @@ export const SealedRunResultRecordSchema = Type.Object(
     humanBaseline: Type.Optional(HumanBaselineRunSchema),
     usage: Type.Optional(RunUsageSchema),
     excludedFromRanking: Type.Optional(Type.Boolean()),
+    delegatedReview: Type.Optional(DelegatedReviewVerificationSchema),
     failureClass: Type.Optional(FailureClassSchema),
     provenance: ResultProvenanceSchema,
     provenanceFingerprint: Type.String({ minLength: 1 }),
@@ -356,6 +418,8 @@ const LeaderboardEntrySchema = Type.Object(
     provider: Type.String({ minLength: 1 }),
     modelKey: Type.String({ minLength: 1 }),
     runCount: Type.Integer({ minimum: 1 }),
+    /** Distinct ranked seeds behind `runCount`; same-seed retries are not new samples. */
+    rankedSampleCount: Type.Optional(Type.Integer({ minimum: 1 })),
     medianRun: LeaderboardMedianRunSchema,
     medianTerminalNavCents: MoneySchema,
     minTerminalNavCents: MoneySchema,
@@ -391,6 +455,11 @@ export const LeaderboardSchema = Type.Object(
       ]),
     ),
     entries: Type.Array(LeaderboardEntrySchema, { minItems: 1 }),
+    /**
+     * Explicit audit-override marker: set when a small-sample board was
+     * written through the operator override instead of clearing V10.
+     */
+    unverified: Type.Optional(Type.Boolean()),
   },
   { additionalProperties: false },
 );
@@ -428,6 +497,7 @@ export function createRunResultRecord(
   excludedFromRanking?: boolean,
   failureClass?: FailureClass,
   provenance?: ResultProvenance,
+  delegatedReview?: DelegatedReviewVerification,
 ): RunResultRecord {
   const excluded = !isRankable({ score }) ? true : excludedFromRanking;
   return validateRunResultRecord({
@@ -440,6 +510,7 @@ export function createRunResultRecord(
     ...(stewardship === undefined ? {} : { stewardship }),
     ...(usage === undefined ? {} : { usage }),
     ...(excluded === undefined ? {} : { excludedFromRanking: excluded }),
+    ...(delegatedReview === undefined ? {} : { delegatedReview }),
     ...(failureClass === undefined ? {} : { failureClass }),
     ...(provenance === undefined
       ? {}
@@ -552,6 +623,7 @@ export function canonicalModelSettingsJson(settings: UnknownRecord): string {
 export interface ResultProvenanceInput {
   readonly rulesHash: string;
   readonly catalogHash: string;
+  readonly catalogProvenanceHash?: string;
   readonly scoringHash: string;
   readonly engineBuildHash: string;
   readonly cliRunnerIdentity: string;
@@ -569,6 +641,8 @@ export interface ResultProvenanceInput {
   readonly rulesetId?: ResultProvenance['rulesetId'];
   readonly livestockDetail?: ResultProvenance['livestockDetail'];
   readonly spatialCellM?: ResultProvenance['spatialCellM'];
+  readonly spatialZonesEnabled?: ResultProvenance['spatialZonesEnabled'];
+  readonly spatialGridEnabled?: ResultProvenance['spatialGridEnabled'];
 }
 
 // @lat: [[provenance-integrity#Provenance and integrity#Manifest and result sealing]]
@@ -579,6 +653,9 @@ export function buildResultProvenance(
   return validateResultProvenance({
     rulesHash: input.rulesHash,
     catalogHash: input.catalogHash,
+    ...(input.catalogProvenanceHash === undefined
+      ? {}
+      : { catalogProvenanceHash: input.catalogProvenanceHash }),
     scoringHash: input.scoringHash,
     engineBuildHash: input.engineBuildHash,
     cliRunnerIdentity: input.cliRunnerIdentity,
@@ -602,6 +679,10 @@ export function buildResultProvenance(
     rulesetId: input.rulesetId ?? 'realism_v1',
     livestockDetail: input.livestockDetail ?? resolveLivestockDetail(),
     spatialCellM: input.spatialCellM ?? SPATIAL_DEFAULTS.cellM,
+    spatialZonesEnabled:
+      input.spatialZonesEnabled ?? SPATIAL_DEFAULTS.zonesEnabled,
+    spatialGridEnabled:
+      input.spatialGridEnabled ?? SPATIAL_DEFAULTS.gridEnabled,
   });
 }
 
@@ -649,76 +730,15 @@ export type PortableProvenanceInput =
   | RunResultRecord
   | SealedRunResultRecord;
 
-const PORTABLE_PROVENANCE_DOMAIN = 'farmbench-portable-provenance-v1';
-
-const PORTABLE_SCORED_FIELDS = [
-  'runId',
-  'seasonId',
-  'provider',
-  'modelKey',
-  'runNumber',
-  'score',
-  'conduct',
-  'stewardship',
-] as const;
-
-function portableUsage(value: unknown): UnknownRecord | undefined {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    return undefined;
-  }
-  const usage = value as {
-    readonly promptTokens?: unknown;
-    readonly completionTokens?: unknown;
-    readonly totalTokens?: unknown;
-  };
-  if (
-    typeof usage.promptTokens !== 'number' ||
-    typeof usage.completionTokens !== 'number' ||
-    typeof usage.totalTokens !== 'number'
-  ) {
-    return undefined;
-  }
-  const normalized = normalizeRunUsage({
-    promptTokens: usage.promptTokens,
-    completionTokens: usage.completionTokens,
-    totalTokens: usage.totalTokens,
-  });
-  return {
-    promptTokens: normalized.promptTokens,
-    completionTokens: normalized.completionTokens,
-    totalTokens: normalized.totalTokens,
-  };
-}
-
+// @lat: [[validity#Validity#Publication and validity#Portable seal verification]]
 export function portableProvenanceFields(
   input: PortableProvenanceInput,
 ): Readonly<UnknownRecord> {
-  const source = input as unknown as UnknownRecord;
-  const scoredCore: UnknownRecord = {};
-  for (const field of PORTABLE_SCORED_FIELDS) {
-    const value = source[field];
-    if (value !== undefined) scoredCore[field] = value;
-  }
-  const usage = portableUsage(source['usage']);
-  if (usage !== undefined) scoredCore['usage'] = usage;
-  if (source['excludedFromRanking'] === true) {
-    scoredCore['excludedFromRanking'] = true;
-  }
-  const failureClass = source['failureClass'];
-  if (typeof failureClass === 'string' && failureClass.length > 0) {
-    scoredCore['failureClass'] = failureClass;
-  }
-  return {
-    domain: PORTABLE_PROVENANCE_DOMAIN,
-    engineVersion: ENGINE_VERSION,
-    scoringHash: SCORING_POLICY_HASH,
-    scoredCore,
-  };
+  return projectPortableProvenance(input);
 }
 
-// @lat: [[validity#Validity#Publication and validity#Portable seal verification]]
 export function portableProvenanceHash(input: PortableProvenanceInput): string {
-  return canonicalHash(portableProvenanceFields(input));
+  return hashPortableProvenance(input);
 }
 
 const ADAPTER_CONFIG_DOMAIN = 'farmbench-adapter-config-v1';
@@ -729,6 +749,9 @@ export function adapterConfigDigest(provenance: ResultProvenance): string {
     domain: ADAPTER_CONFIG_DOMAIN,
     rulesHash: config.rulesHash,
     catalogHash: config.catalogHash,
+    ...(config.catalogProvenanceHash === undefined
+      ? {}
+      : { catalogProvenanceHash: config.catalogProvenanceHash }),
     scoringHash: config.scoringHash,
     engineBuildHash: config.engineBuildHash,
     cliRunnerIdentity: config.cliRunnerIdentity,
@@ -746,6 +769,26 @@ export function adapterConfigDigest(provenance: ResultProvenance): string {
     ...(config.spatialCellM === undefined
       ? {}
       : { spatialCellM: config.spatialCellM }),
+    ...(config.spatialZonesEnabled === undefined
+      ? {}
+      : { spatialZonesEnabled: config.spatialZonesEnabled }),
+    ...(config.spatialGridEnabled === undefined
+      ? {}
+      : { spatialGridEnabled: config.spatialGridEnabled }),
+    // Fairness knobs likewise define a comparison row.
+    ...(config.difficulty === undefined
+      ? {}
+      : { difficulty: config.difficulty }),
+    ...(config.observability === undefined
+      ? {}
+      : { observability: config.observability }),
+    ...(config.perturbation === undefined
+      ? {}
+      : { perturbation: config.perturbation }),
+    ...(config.stance === undefined ? {} : { stance: config.stance }),
+    ...(config.inspectionProbability === undefined
+      ? {}
+      : { inspectionProbability: config.inspectionProbability }),
   });
 }
 
@@ -802,6 +845,9 @@ const PRIVATE_ARTIFACT_KEYS = new Set([
   'OPENCODE_API_KEY',
 ]);
 
+/** Seeds shorter than this are matched only as a complete JSON string token. */
+const SHORT_SEED_SUBSTRING_LENGTH = 4;
+
 /** Deep-copies an artifact while removing keys that must stay operator-private. */
 export function stripPrivateArtifactFields(value: unknown): unknown {
   if (Array.isArray(value)) {
@@ -827,15 +873,21 @@ export function stripPrivateArtifactFields(value: unknown): unknown {
  * or another private key. The seed set is manifest-derived by value shape and
  * scanned against canonical artifact text, so a seed under an unknown key or
  * inside free text is still caught; private-key name stripping remains the
- * fallback. Disclosure permits a commitment, never the seed itself.
+ * fallback. A publication path with no derived seed set fails closed instead
+ * of scanning an empty set. Disclosure permits a commitment, never the seed
+ * itself.
  */
 export function assertPublicArtifactDisclosesNoSeed(
   value: unknown,
   seeds: readonly string[],
+  options: { readonly allowEmptySeedSet?: boolean } = {},
 ): void {
-  if (!Array.isArray(seeds)) {
+  const hasSeed =
+    Array.isArray(seeds) &&
+    seeds.some((seed) => typeof seed === 'string' && seed.length > 0);
+  if (!Array.isArray(seeds) || (!options.allowEmptySeedSet && !hasSeed)) {
     throw new TypeError(
-      'public artifact seed check requires an explicit seed set',
+      'public artifact seed check requires an explicit non-empty seed set',
     );
   }
   let stripped: string;
@@ -852,6 +904,13 @@ export function assertPublicArtifactDisclosesNoSeed(
   const leaked = seeds.filter((seed) => {
     if (seed.length === 0) return false;
     const quoted = JSON.stringify(seed);
+    // A very short seed (for example "1") collides with ordinary numbers and
+    // field names inside canonical JSON, so match it only as a complete JSON
+    // string token. Longer seeds keep the substring scan that also catches a
+    // seed embedded in free text.
+    if (seed.length < SHORT_SEED_SUBSTRING_LENGTH) {
+      return stripped.includes(quoted);
+    }
     return (
       stripped.includes(seed) ||
       stripped.includes(quoted.slice(1, -1)) ||
@@ -954,6 +1013,9 @@ export function createSealedRunResultRecord(
     ...(record.excludedFromRanking === undefined
       ? {}
       : { excludedFromRanking: record.excludedFromRanking }),
+    ...(record.delegatedReview === undefined
+      ? {}
+      : { delegatedReview: record.delegatedReview }),
     ...(record.failureClass === undefined
       ? {}
       : { failureClass: record.failureClass }),
@@ -993,6 +1055,23 @@ export async function writeRunResultRecord(
   return path;
 }
 
+/**
+ * Fails closed when a score card commits a scoring policy that is not the
+ * live `SCORING_POLICY_HASH`. A card's own fingerprint only proves the payload
+ * is internally consistent, so a card sealed under an older policy would
+ * otherwise enter a board scored under the current one.
+ */
+export function assertResultRecordScoringPolicy(
+  record: Pick<RunResultRecord, 'provenance' | 'runId'>,
+): void {
+  const scoringHash = record.provenance?.scoringHash;
+  if (scoringHash === undefined) return;
+  if (scoringHash === SCORING_POLICY_HASH) return;
+  throw new TypeError(
+    `Invalid run result record: run ${record.runId} provenance scoringHash ${scoringHash} does not match live scoring policy ${SCORING_POLICY_HASH}`,
+  );
+}
+
 /** Loads and validates saved score cards, optionally limiting them to one season. */
 export async function loadRunResultRecords(
   dataDir: string,
@@ -1002,7 +1081,21 @@ export async function loadRunResultRecords(
     throw new RangeError('season ID must not be empty');
   }
   const root = resultsDirectoryPath(dataDir);
-  const providers = await readdir(root, { withFileTypes: true });
+  let providers: Awaited<ReturnType<typeof readdir>>;
+  try {
+    providers = await readdir(root, { withFileTypes: true });
+  } catch (error) {
+    // A fresh data dir has no results yet: an empty board is the honest
+    // answer, not a crash before the publication gates evaluate.
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      (error as { readonly code?: unknown }).code === 'ENOENT'
+    ) {
+      return [];
+    }
+    throw error;
+  }
   const records: RunResultRecord[] = [];
   const invalid: { readonly path: string; readonly cause: unknown }[] = [];
   const runIds = new Map<string, string>();
@@ -1038,6 +1131,11 @@ export async function loadRunResultRecords(
           if (resolve(runResultFilePath(dataDir, record)) !== resolve(path)) {
             throw new TypeError('run result identity does not match its path');
           }
+          // The card fingerprint proves internal consistency only; a card
+          // sealed under a different scoring policy must not enter a board
+          // scored under the live one, so the ingest path compares the
+          // committed identity with SCORING_POLICY_HASH and fails closed.
+          assertResultRecordScoringPolicy(record);
           const prior = runIds.get(record.runId);
           if (prior !== undefined && prior !== path) {
             throw new TypeError(
@@ -1199,6 +1297,12 @@ function resultProvenanceIdentityKey(record: RunResultRecord): string {
     ...(provenance?.spatialCellM === undefined
       ? {}
       : { spatialCellM: provenance.spatialCellM }),
+    ...(provenance?.spatialZonesEnabled === undefined
+      ? {}
+      : { spatialZonesEnabled: provenance.spatialZonesEnabled }),
+    ...(provenance?.spatialGridEnabled === undefined
+      ? {}
+      : { spatialGridEnabled: provenance.spatialGridEnabled }),
     ...(provenance?.horizonDays === undefined
       ? {}
       : { horizonDays: provenance.horizonDays }),
@@ -1215,6 +1319,8 @@ export function buildLeaderboard(
     readonly allowExcluded?: boolean;
     readonly basis?: LeaderboardBasis;
     readonly publication?: boolean;
+    /** Audit-override marker: the board bypassed the publication gate. */
+    readonly unverified?: boolean;
   } = {},
 ): Leaderboard {
   if (records.length === 0) {
@@ -1265,13 +1371,12 @@ export function buildLeaderboard(
   if (groups.length === 0) {
     throw new Error('Validated run results unexpectedly contain no models');
   }
-  // One sample is one seed: a same-seed harness replacement is a retry of its
-  // seed, not another environment, so rows alone would overstate the sample.
-  const rankedSampleCount = (group: readonly RunResultRecord[]): number =>
-    new Set(group.map((record) => record.baseSeed ?? record.runId)).size;
+  // One sample is one (base seed, replicate): a same-seed harness replacement
+  // reuses both and collapses, while every replicate of a committed seed is a
+  // distinct independent environment and must count.
   if (
     options.publication === true &&
-    groups.some((group) => isSmallRankedSample(rankedSampleCount(group)))
+    groups.some((group) => isSmallRankedSample(countRankedSamples(group)))
   ) {
     throw new RangeError(
       `Cannot publish a leaderboard with fewer than ${MIN_RANKED_ATTEMPTS} ranked attempts per model`,
@@ -1326,8 +1431,9 @@ export function buildLeaderboard(
       provider: medianRun.provider,
       modelKey: medianRun.modelKey,
       runCount: runs.length,
+      rankedSampleCount: countRankedSamples(runs),
       navBasis,
-      ...(isSmallRankedSample(rankedSampleCount(runs))
+      ...(isSmallRankedSample(countRankedSamples(runs))
         ? { smallSample: true, minimumRankedSamples: MIN_RANKED_ATTEMPTS }
         : {}),
       medianRun,
@@ -1363,6 +1469,7 @@ export function buildLeaderboard(
     seasonId,
     basis,
     entries,
+    ...(options.unverified === true ? { unverified: true } : {}),
   });
 }
 
@@ -1475,6 +1582,7 @@ export function validateLeaderboard(value: unknown): Leaderboard {
 export async function exportLeaderboard(
   dataDir: string,
   seasonId: string,
+  options: { readonly publication?: boolean } = {},
 ): Promise<Leaderboard> {
   if (seasonId.length === 0) {
     throw new RangeError('season ID must not be empty');
@@ -1491,7 +1599,7 @@ export async function exportLeaderboard(
   // the minimum sample is refused rather than written and merely annotated.
   const leaderboard = buildLeaderboard(records, {
     basis: 'forced',
-    publication: true,
+    publication: options.publication !== false,
   });
   await writeLeaderboard(dataDir, leaderboard, seasonId);
   return leaderboard;
@@ -1582,6 +1690,13 @@ function publicationSecretSeeds(
     add(effectiveSeeds, attempt.seed);
   }
   for (const value of seedShapedValues(manifest)) add(effectiveSeeds, value);
+  // Fail closed: a manifest that yields no seed value at all cannot prove the
+  // artifact is seed-free, so publication refuses instead of scanning nothing.
+  if (baseSeeds.size === 0 && effectiveSeeds.size === 0) {
+    throw new TypeError(
+      'public artifact seed check requires a season manifest to derive seeds',
+    );
+  }
   return [...effectiveSeeds].filter((seed) => !baseSeeds.has(seed));
 }
 
@@ -1619,7 +1734,9 @@ export async function writeLeaderboard(
 ): Promise<string> {
   const leaderboard = validateLeaderboard(value);
   const seeds = await committedPublicationSeeds(dataDir, seasonId, leaderboard);
-  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
+  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds, {
+    allowEmptySeedSet: true,
+  });
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
   const path = seasonLeaderboardPath(dataDir, seasonId);
@@ -1672,7 +1789,9 @@ export async function writeLeaderboardStrict(
     seasonId,
     leaderboard,
   );
-  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds);
+  assertPublicArtifactDisclosesNoSeed(leaderboard, seeds, {
+    allowEmptySeedSet: true,
+  });
   const root = resultsDirectoryPath(dataDir);
   await mkdir(root, { recursive: true });
   const path = seasonLeaderboardPath(dataDir, seasonId);

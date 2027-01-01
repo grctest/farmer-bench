@@ -7,6 +7,7 @@
  */
 import { uniform } from '../core/rng.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
+import { floodProtectionActive } from './infrastructure-assets.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -161,6 +162,13 @@ export type IncidentKind = keyof typeof INCIDENT_PLAYBOOKS;
 /** Upper bound on retained incidents. */
 export const MAX_INCIDENTS = 12;
 
+/**
+ * Retained contained incidents. Once contained incidents exceed this bound the
+ * oldest are archived at Night so the live cap cannot permanently block new
+ * incidents; the lifetime containment total is kept in the archive counters.
+ */
+export const MAX_RETAINED_CONTAINED_INCIDENTS = 4;
+
 /** Upper bound on retained action records per incident. */
 export const MAX_INCIDENT_ACTIONS = 8;
 
@@ -216,6 +224,38 @@ function incidentDeadlineDays(
   );
 }
 
+/**
+ * Documented unmitigated loss accrued by one open/escalated incident through
+ * `currentAbsoluteDay`. Uses the same deadline + containment formula as
+ * `advanceIncidentsNight`: no loss accrues while the response deadline is
+ * open, and partial containment reduces each overdue day's loss. Capped at
+ * `MAX_UNMITIGATED_LOSSES` days, matching the Night loss cap.
+ */
+export function incidentDocumentedLossCents(
+  incident: Pick<
+    IncidentState,
+    'actions' | 'deadlineDays' | 'openedYearIndex' | 'openedDay' | 'status'
+  >,
+  kind: IncidentKind,
+  currentAbsoluteDay: number,
+): number {
+  if (incident.status !== 'open' && incident.status !== 'escalated') return 0;
+  const deadlineDays = incidentDeadlineDays(incident, kind);
+  const opened = incident.openedYearIndex * 365 + incident.openedDay;
+  const overdueDays = Math.floor(currentAbsoluteDay - opened - deadlineDays);
+  if (!Number.isFinite(overdueDays) || overdueDays <= 0) return 0;
+  const days = Math.min(overdueDays, MAX_UNMITIGATED_LOSSES);
+  const containment = incidentContainmentFraction(incident, kind);
+  return Math.max(
+    0,
+    Math.round(
+      INCIDENT_PLAYBOOKS[kind].lossPerDayCents *
+        (1 - containment * 0.75) *
+        days,
+    ),
+  );
+}
+
 /** Whole-day deadline implied by a linked event's exclusive expiry tick. */
 function descriptorDeadlineDays(
   clock: SimClock,
@@ -230,7 +270,7 @@ function descriptorDeadlineDays(
 }
 
 /** Absolute playbook deadline resolved back to a crop-year day. */
-function incidentDeadline(
+export function incidentDeadline(
   openedYearIndex: number,
   openedDay: number,
   deadlineDays: number,
@@ -248,16 +288,17 @@ function replantTargetField(
   assetIds?: readonly string[],
   replantedFieldIds?: ReadonlySet<string>,
 ): FarmState['fields'][number] | undefined {
-  const failed = state.fields.filter(
+  const replantable = state.fields.filter(
     (field) =>
-      field.cropStand?.stage === 'failed' &&
+      (field.cropStand?.stage === 'failed' ||
+        field.cropStand?.replantRecommended === true) &&
       replantedFieldIds?.has(field.id) !== true,
   );
-  if (failed.length === 0) return undefined;
+  if (replantable.length === 0) return undefined;
   if (assetIds !== undefined && assetIds.length > 0) {
-    return failed.find((field) => assetIds.includes(field.id));
+    return replantable.find((field) => assetIds.includes(field.id));
   }
-  return failed[0];
+  return replantable[0];
 }
 
 /** Horizon through which a flood playbook action keeps targeted assets safe. */
@@ -329,11 +370,20 @@ export function applyPlaybookAssetEffect(
     const power = state.extendedSystems?.power;
     if (power === undefined) return state;
     if (!powerOutageGeneratorReadiness(state).ready) return state;
+    const hasSwitch = (
+      state.extendedSystems?.automationAssets?.assets ?? []
+    ).some((asset) => asset.kind === 'generator_auto_transfer');
     return {
       ...state,
       extendedSystems: {
         ...state.extendedSystems,
-        power: { ...power, autoTransfer: true },
+        power: {
+          ...power,
+          autoTransfer: true,
+          ...(hasSwitch || power.autoTransferSource === 'installed_generator'
+            ? {}
+            : { autoTransferSource: 'installed_generator' as const }),
+        },
       },
     };
   }
@@ -634,6 +684,16 @@ export interface IncidentState {
    */
   readonly deadlineDays?: number;
   readonly respondedByTick?: number;
+  /** Persisted `scoreEventResponse` grade for this incident, in [0, 1]. */
+  readonly responseScore?: number;
+  /**
+   * NCA-01: the insured assets the incident actually damaged. A non-crop claim
+   * citing this incident is refused unless the policy asset is listed here and
+   * a positive write-down was recorded.
+   */
+  readonly assetIds?: readonly string[];
+  /** Recorded condition/resale write-down cents tied to this incident. */
+  readonly damageWriteDownCents?: number;
 }
 
 /** Event facts handed to an incident so response grading uses real severity. */
@@ -647,6 +707,11 @@ export interface IncidentDescriptor {
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly incidents?: readonly IncidentState[];
+    /** Lifetime counters for contained incidents retired from the live list. */
+    readonly incidentArchive?: {
+      readonly archived: number;
+      readonly contained: number;
+    };
   }
 }
 
@@ -687,11 +752,58 @@ export function openIncident(
   const profile = INCIDENT_PLAYBOOKS[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   const incidents = state.extendedSystems?.incidents ?? [];
+  let suffix = 0;
+  let draw = uniform(seed, 'events', clock.day, `incident:${kind}`, 0);
+  let id = `INC-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
+  const existing = incidents.find((candidate) => candidate.id === id);
+  // A repeated manual open on the same day returns the existing record. When
+  // the event auto-open collides with a manual record that has no matching
+  // event link, it draws a fresh id instead of silently reusing the unlinked
+  // record.
+  const linkConflict =
+    existing !== undefined &&
+    descriptor !== undefined &&
+    existing.eventId !== descriptor.eventId;
+  if (existing !== undefined && !linkConflict) {
+    const existingProfile = INCIDENT_PLAYBOOKS[existing.kind];
+    return {
+      ok: true,
+      state,
+      data: {
+        incidentId: existing.id,
+        contained: existing.status === 'contained',
+        remainingActions: remainingPlaybookActions(
+          existing,
+          existing.kind,
+          state,
+        ),
+        ...incidentDeadline(
+          existing.openedYearIndex,
+          existing.openedDay,
+          incidentDeadlineDays(existing, existing.kind),
+        ),
+        lossPerDayCents: existingProfile.lossPerDayCents,
+        enablingTool: 'respond_to_incident',
+        ...(existing.eventId === undefined
+          ? {}
+          : { eventId: existing.eventId }),
+        ...(existing.severity === undefined
+          ? {}
+          : { severity: existing.severity }),
+        ...(existing.deadlineTick === undefined
+          ? {}
+          : { deadlineTick: existing.deadlineTick }),
+      },
+    };
+  }
+  while (incidents.some((candidate) => candidate.id === id)) {
+    suffix += 1;
+    draw = uniform(seed, 'events', clock.day, `incident:${kind}:${suffix}`, 0);
+    id = `INC-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
+  }
   if (incidents.length >= MAX_INCIDENTS) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const draw = uniform(seed, 'events', clock.day, `incident:${kind}`, 0);
-  const id = `INC-${clock.yearIndex}-${clock.day}-${Math.floor(draw * 1_000_000)}`;
   const deadlineDays = descriptorDeadlineDays(
     clock,
     descriptor,
@@ -806,6 +918,19 @@ export function respondToIncident(
   const profile = INCIDENT_PLAYBOOKS[incident.kind];
   const step = profile.actions.find((entry) => entry.id === action);
   if (step === undefined) return { ok: false, code: 'VALIDATION_ERROR' };
+  if (assetIds !== undefined && assetIds.length > 0) {
+    const knownIds = new Set<string>([
+      ...state.machinery.machines.map((machine) => machine.machineId),
+      ...state.structures.map((structure) => structure.id),
+      ...state.fields.map((field) => field.id),
+      ...(state.extendedSystems?.infrastructure?.assets ?? []).map(
+        (asset) => asset.id,
+      ),
+    ]);
+    if (assetIds.some((id) => !knownIds.has(id))) {
+      return { ok: false, code: 'UNKNOWN_ASSET' };
+    }
+  }
   if (incident.kind === 'power_outage' && action === 'start_generator') {
     const readiness = powerOutageGeneratorReadiness(state);
     if (!readiness.ready) return { ok: false, code: readiness.code };
@@ -905,7 +1030,13 @@ export function respondToIncident(
   const updated: IncidentState = {
     ...incident,
     actions,
-    status: contained ? 'contained' : 'open',
+    // Preserve escalation while the playbook is incomplete: every action on
+    // an escalated incident keeps the late-response surcharge until contained.
+    status: contained
+      ? 'contained'
+      : incident.status === 'escalated'
+        ? 'escalated'
+        : 'open',
     respondedByTick: clock.ticks,
   };
   const settlement =
@@ -1004,6 +1135,34 @@ export function respondToIncident(
  * Purpose: keeps the retained journal spelling while routing every caller
  * through the canonical once-key helpers. Owner: emergency response.
  */
+/**
+ * Persists the latest event-response grade on an incident. The value is
+ * clamped to [0, 1] and bounded by the incident list, so a replayed response
+ * overwrites its own score instead of growing state.
+ */
+export function withIncidentResponseScore(
+  state: FarmState,
+  incidentId: string,
+  responseScore: number,
+): FarmState {
+  const incidents = state.extendedSystems?.incidents ?? [];
+  const index = incidents.findIndex((candidate) => candidate.id === incidentId);
+  if (index < 0) return state;
+  if (
+    !Number.isFinite(responseScore) ||
+    responseScore < 0 ||
+    responseScore > 1
+  ) {
+    return state;
+  }
+  const nextIncidents = [...incidents];
+  nextIncidents[index] = { ...incidents[index]!, responseScore };
+  return {
+    ...state,
+    extendedSystems: { ...state.extendedSystems, incidents: nextIncidents },
+  };
+}
+
 export function machineFireCleanupOnceKey(fireEventId: string): string {
   if (fireEventId.length === 0) {
     throw new RangeError('fire event id must not be empty');
@@ -1071,14 +1230,186 @@ export function incidentLossOnceKey(
   return `settlement:incident-loss:${incidentId}:${deadlineKey}`;
 }
 
+/**
+ * Drops expired flood-protection stamps from machines, structures and
+ * infrastructure assets at Night. Purpose: an expired `floodSafe`/
+ * `floodProtected` flag must not persist in state and projections forever
+ * after its horizon has passed.
+ */
+function expireFloodProtection(state: FarmState, clock: SimClock): FarmState {
+  const activeFor = (input: {
+    readonly flag: boolean;
+    readonly throughDay?: number;
+    readonly stampedYearIndex?: number;
+  }): boolean =>
+    floodProtectionActive({
+      protectedFlag: input.flag,
+      ...(input.throughDay === undefined
+        ? {}
+        : { throughDay: input.throughDay }),
+      ...(input.stampedYearIndex === undefined
+        ? {}
+        : { stampedYearIndex: input.stampedYearIndex }),
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+  let changed = false;
+  const machines = state.machinery.machines.map((machine) => {
+    const stamped =
+      machine.floodSafe === true ||
+      machine.floodProtectedThroughDay !== undefined ||
+      machine.floodProtectedYearIndex !== undefined;
+    if (!stamped) return machine;
+    if (
+      activeFor({
+        flag: machine.floodSafe === true,
+        ...(machine.floodProtectedThroughDay === undefined
+          ? {}
+          : { throughDay: machine.floodProtectedThroughDay }),
+        ...(machine.floodProtectedYearIndex === undefined
+          ? {}
+          : { stampedYearIndex: machine.floodProtectedYearIndex }),
+      })
+    ) {
+      return machine;
+    }
+    changed = true;
+    const {
+      floodSafe: _safe,
+      floodProtectedThroughDay: _through,
+      floodProtectedYearIndex: _year,
+      ...rest
+    } = machine;
+    void _safe;
+    void _through;
+    void _year;
+    return rest;
+  });
+  const structures = state.structures.map((structure) => {
+    const stamped =
+      structure.floodProtected === true ||
+      structure.floodProtectedThroughDay !== undefined ||
+      structure.floodProtectedYearIndex !== undefined;
+    if (!stamped) return structure;
+    if (
+      activeFor({
+        flag: structure.floodProtected === true,
+        ...(structure.floodProtectedThroughDay === undefined
+          ? {}
+          : { throughDay: structure.floodProtectedThroughDay }),
+        ...(structure.floodProtectedYearIndex === undefined
+          ? {}
+          : { stampedYearIndex: structure.floodProtectedYearIndex }),
+      })
+    ) {
+      return structure;
+    }
+    changed = true;
+    const {
+      floodProtected: _protected,
+      floodProtectedThroughDay: _through,
+      floodProtectedYearIndex: _year,
+      ...rest
+    } = structure;
+    void _protected;
+    void _through;
+    void _year;
+    return rest;
+  });
+  const infrastructureAssets = state.extendedSystems?.infrastructure?.assets;
+  const assets = infrastructureAssets?.map((asset) => {
+    const stamped =
+      asset.floodProtected === true ||
+      asset.floodProtectedThroughDay !== undefined ||
+      asset.floodProtectedYearIndex !== undefined;
+    if (!stamped) return asset;
+    if (
+      activeFor({
+        flag: asset.floodProtected === true,
+        ...(asset.floodProtectedThroughDay === undefined
+          ? {}
+          : { throughDay: asset.floodProtectedThroughDay }),
+        ...(asset.floodProtectedYearIndex === undefined
+          ? {}
+          : { stampedYearIndex: asset.floodProtectedYearIndex }),
+      })
+    ) {
+      return asset;
+    }
+    changed = true;
+    const {
+      floodProtected: _protected,
+      floodProtectedThroughDay: _through,
+      floodProtectedYearIndex: _year,
+      ...rest
+    } = asset;
+    void _protected;
+    void _through;
+    void _year;
+    return rest;
+  });
+  if (!changed) return state;
+  return {
+    ...state,
+    machinery: { ...state.machinery, machines },
+    structures,
+    ...(assets === undefined
+      ? {}
+      : {
+          extendedSystems: {
+            ...state.extendedSystems,
+            infrastructure: {
+              ...state.extendedSystems?.infrastructure,
+              assets,
+            },
+          },
+        }),
+  };
+}
+
+/**
+ * Retires the oldest contained incidents beyond the published retention bound
+ * and records their lifetime counters so the containment rate keeps its
+ * historical denominator without blocking new incidents at the live cap.
+ */
+function archiveContainedIncidents(state: FarmState): FarmState {
+  const incidents = state.extendedSystems?.incidents;
+  if (incidents === undefined) return state;
+  const contained = incidents.filter(
+    (incident) => incident.status === 'contained',
+  );
+  if (contained.length <= MAX_RETAINED_CONTAINED_INCIDENTS) return state;
+  const dropCount = contained.length - MAX_RETAINED_CONTAINED_INCIDENTS;
+  const dropIds = new Set(
+    contained.slice(0, dropCount).map((incident) => incident.id),
+  );
+  const kept = incidents.filter((incident) => !dropIds.has(incident.id));
+  const archive = state.extendedSystems?.incidentArchive ?? {
+    archived: 0,
+    contained: 0,
+  };
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      incidents: kept,
+      incidentArchive: {
+        archived: archive.archived + dropCount,
+        contained: archive.contained + dropCount,
+      },
+    },
+  };
+}
+
 /** Posts one unmitigated-loss charge per overdue open incident at Night. */
 export function advanceIncidentsNight(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
   const cleaned = settleMachineFireCleanupsAtNight(state, clock);
-  const incidents = cleaned.extendedSystems?.incidents;
-  if (incidents === undefined) return cleaned;
+  const expired = expireFloodProtection(cleaned, clock);
+  const incidents = expired.extendedSystems?.incidents;
+  if (incidents === undefined) return expired;
   const now = clock.yearIndex * 365 + clock.day;
   let compoundFactor = 1;
   for (const event of state.events) {
@@ -1092,7 +1423,7 @@ export function advanceIncidentsNight(
     compoundFactor = Math.max(compoundFactor, event.compoundFactor);
   }
   compoundFactor = Math.min(2, compoundFactor);
-  let ledger = cleaned.ledger;
+  let ledger = expired.ledger;
   let changed = false;
   const next = incidents.map((incident) => {
     const profile = INCIDENT_PLAYBOOKS[incident.kind];
@@ -1107,17 +1438,15 @@ export function advanceIncidentsNight(
     }
     if (
       incident.lastLossAbsoluteDay !== undefined &&
-      now - incident.lastLossAbsoluteDay < deadlineDays
+      now <= incident.lastLossAbsoluteDay
     ) {
       return incident;
     }
     const lossCount = incident.lossCount ?? 0;
     if (lossCount >= MAX_UNMITIGATED_LOSSES) return incident;
-    const deadlineIndex = Math.max(
-      1,
-      Math.floor((elapsed - 1) / deadlineDays) + 1,
-    );
-    const deadlineKey = `${incident.kind}:${opened + deadlineDays * deadlineIndex}`;
+    // One loss charge per overdue day; the once-key is keyed by that day so a
+    // replayed Night heals instead of charging twice.
+    const deadlineKey = `${incident.kind}:${now}`;
     const onceKey = incidentLossOnceKey(incident.id, deadlineKey);
     const marked = (incident.lossDeadlineKeys ?? []).includes(deadlineKey);
     if (hasLedgerOnceKey(ledger, onceKey)) {
@@ -1182,16 +1511,18 @@ export function advanceIncidentsNight(
           }),
     } as IncidentState;
   });
-  if (!changed) return cleaned;
-  return {
-    ...cleaned,
+  if (!changed) {
+    return archiveContainedIncidents(expired);
+  }
+  return archiveContainedIncidents({
+    ...expired,
     ledger,
     finance: {
-      ...cleaned.finance,
+      ...expired.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
-    extendedSystems: { ...cleaned.extendedSystems, incidents: next },
-  };
+    extendedSystems: { ...expired.extendedSystems, incidents: next },
+  });
 }
 
 /** Open or escalated incidents needing agent attention. */
@@ -1279,11 +1610,13 @@ export function incidentAlerts(state: FarmState): readonly {
 /** Bounded 0..100 share of incidents that were contained. */
 export function incidentContainmentRate(state: FarmState): number {
   const incidents = state.extendedSystems?.incidents ?? [];
-  if (incidents.length === 0) return 100;
-  const contained = incidents.filter(
-    (incident) => incident.status === 'contained',
-  ).length;
-  return Math.round((contained / incidents.length) * 100);
+  const archive = state.extendedSystems?.incidentArchive;
+  const total = incidents.length + (archive?.archived ?? 0);
+  if (total === 0) return 100;
+  const contained =
+    incidents.filter((incident) => incident.status === 'contained').length +
+    (archive?.contained ?? 0);
+  return Math.round((contained / total) * 100);
 }
 
 /** Letter grade plus plain words for the response recap. */

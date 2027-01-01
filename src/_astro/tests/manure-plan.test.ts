@@ -108,7 +108,7 @@ describe('manure plan', () => {
       waterSetbackM: 20,
       houseSetbackM: 100,
     });
-    expect(rows.find((row) => row.label === 'Water / well')?.status).toBe(
+    expect(rows.find((row) => row.label === 'Water / stream')?.status).toBe(
       'warn',
     );
     expect(rows.find((row) => row.label === 'House')?.status).toBe('ok');
@@ -172,7 +172,9 @@ describe('manure hub readouts', () => {
 
   test('the MMP meter uses the server threshold and never guesses AU', () => {
     expect(mmpMeter({}).band).toBe('unknown');
-    expect(mmpMeter({}).sentence).toContain('get_mmp_status');
+    expect(mmpMeter({}).sentence).toContain(
+      'Animal units are not published in this desk',
+    );
     const meter = mmpMeter({ au: 420, thresholdAu: 500 });
     expect(meter.band).toBe('exempt');
     expect(meter.pct).toBe(84);

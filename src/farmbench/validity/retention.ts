@@ -1,6 +1,14 @@
 /** Immutable evidence retention and discovery helpers (M13-06). */
 import { canonicalHash } from '../core/canonical.ts';
 
+/** Published retention policy exposed to orientation tools and reports. */
+export const RETENTION_POLICY = {
+  replacementOnlyForHarnessError: true,
+  requiresSameSeed: true,
+  requiresOriginalEvidenceRetained: true,
+  overwritesHistoricalEvidence: false,
+} as const;
+
 /** Structured retained evidence record exchanged between retention callers. */
 export interface RetainedEvidenceRecord {
   readonly runId: string;

@@ -580,3 +580,82 @@ describe('CT-17 — axle compliance stays on the real delivery path', () => {
     expect(booked().code).toBe('OK');
   });
 });
+
+describe('CT-18 — nine-week horizon, sub-area billing, alerts and recorded-only booking', () => {
+  test('the booking scan reaches nine weeks ahead and refuses the tenth', () => {
+    const base = starter();
+    const currentWeek = Math.floor((base.clock.day - 1) / 7);
+    const edgeStartDay = (currentWeek + 8) * 7 + 1;
+    const accepted = hire(base, {
+      acres: 1,
+      startDay: edgeStartDay,
+      bookOnly: true,
+    });
+    expect(accepted.code).toBe('OK');
+    const beyond = hire(base, {
+      acres: 1,
+      startDay: edgeStartDay + 7,
+      bookOnly: true,
+    });
+    expect(beyond.code).toBe('CONTRACTOR_UNAVAILABLE');
+    expect(dataOf(beyond).horizonEndWeek).toBe(currentWeek + 9);
+  });
+
+  test('a trucking booking for a sub-area bills and persists the requested acres', () => {
+    const base = starter();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const result = hire(base, { acres: 10, startDay: 5, bookOnly: true });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data.acres).toBe(10);
+    expect(data.lockedCostCents).toBe(10 * (data.quotedRatePerAcre as number));
+    expect(data['crewDays']).toBe(1);
+    const item = bookingOf(result.state);
+    expect(item.acres).toBe(10);
+    expect(item.contractorSpec?.acres).toBe(10);
+    expect(item.contractorSpec?.startDay).toBe(5);
+    expect(item.contractorSpec?.startDay).not.toBe(field.acres);
+    // An over-field request is still refused without creating a booking.
+    const over = hire(base, {
+      acres: field.acres + 1,
+      startDay: 5,
+      bookOnly: true,
+    });
+    expect(over.code).toBe('CAPACITY_EXCEEDED');
+    expect(over.state.scheduled).toHaveLength(base.scheduled.length);
+  });
+
+  test('a pending trucking booking raises a haul_load alert until cancelled', () => {
+    const result = booked();
+    const id = bookingOf(result.state).id;
+    const alerts = buildObservation(result.state).alerts.filter(
+      (alert) => alert.id === `contractor:trucking:${id}`,
+    );
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]?.enablingTool).toBe('haul_load');
+    expect(alerts[0]?.message).toContain('25%');
+    const cancelled = invoke('cancel_contractor_booking', result.state, {
+      bookingId: id,
+    });
+    expect(cancelled.code).toBe('OK');
+    expect(
+      buildObservation(cancelled.state).alerts.some(
+        (alert) => alert.id === `contractor:trucking:${id}`,
+      ),
+    ).toBe(false);
+  });
+
+  test('immediate trucking needs no grain lot because it moves nothing', () => {
+    const base = starter();
+    const result = hire(base, { acres: 10 });
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data.recordedOnly).toBe(true);
+    expect(data.nextEnablingTool).toBe('haul_load');
+    expect(result.state.inventory).toEqual(base.inventory);
+    expect(result.state.ledger.postings.length).toBe(
+      base.ledger.postings.length + 1,
+    );
+  });
+});

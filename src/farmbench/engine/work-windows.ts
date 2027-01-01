@@ -69,6 +69,35 @@ export interface WorkWindowOptions {
   readonly sprayTrafficable?: boolean;
   readonly activeEvents?: readonly EventState[];
   readonly completedTick?: number;
+  /**
+   * Enabling tool a trafficability refusal should name. Gates that know the
+   * field pass the field-aware tool (e.g. `repair_tile`, `manage_water_ops` or
+   * `end_day`); an untiled field keeps the default `install_tile`.
+   */
+  readonly trafficEnablingTool?: string;
+}
+
+/**
+ * Field-aware follow-up tool for a trafficability refusal: an untiled field
+ * needs `install_tile`, a blown-out tile needs `repair_tile`, a blocked outlet
+ * needs `manage_water_ops`, and a merely wet tiled field just needs to wait.
+ */
+export function trafficabilityEnablingTool(
+  field:
+    | {
+        readonly drainage?: {
+          readonly tileInstalled?: boolean;
+          readonly tileBlowout?: boolean;
+          readonly outletBlocked?: boolean;
+        };
+      }
+    | undefined,
+): string {
+  const drainage = field?.drainage;
+  if (drainage?.tileInstalled !== true) return 'install_tile';
+  if (drainage.tileBlowout === true) return 'repair_tile';
+  if (drainage.outletBlocked === true) return 'manage_water_ops';
+  return 'end_day';
 }
 
 function isEventList(
@@ -175,6 +204,68 @@ export function workWindowForDay(
     lightningWindow: lightning,
     restartDelayHours: lightning ? 2 : 0,
   };
+}
+
+/**
+ * Per-future-day work-window verdicts from the same seeded work-window draw
+ * the Night pass uses. Purpose: lets an agent time a spray booking instead of
+ * burning attempts on closed days. Owner: work-windows; Sync: reads
+ * `workWindowForDay` and `assessWorkWindow`.
+ */
+export function forecastWorkWindowDays(
+  state: FarmState,
+  seed: string,
+  days: number,
+): readonly {
+  readonly dayOffset: number;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly smokeIndex: number;
+  readonly lightningWindow: boolean;
+  readonly spray: WindowAssessment;
+  readonly harvest: WindowAssessment;
+  readonly outdoor: WindowAssessment;
+}[] {
+  const safeDays = Math.max(0, Math.min(14, Math.floor(days)));
+  const anyTrafficable = state.fields.some((field) => field.trafficable);
+  const rows: {
+    dayOffset: number;
+    yearIndex: number;
+    day: number;
+    smokeIndex: number;
+    lightningWindow: boolean;
+    spray: WindowAssessment;
+    harvest: WindowAssessment;
+    outdoor: WindowAssessment;
+  }[] = [];
+  for (let offset = 1; offset <= safeDays; offset += 1) {
+    const absolute =
+      state.clock.yearIndex * DAYS_PER_CROP_YEAR + state.clock.day + offset;
+    const yearIndex = Math.floor((absolute - 1) / DAYS_PER_CROP_YEAR);
+    const day = ((absolute - 1) % DAYS_PER_CROP_YEAR) + 1;
+    const today = workWindowForDay(seed, yearIndex, day);
+    const assess = assessWorkWindow(
+      {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          workWindow: { today },
+        },
+      },
+      anyTrafficable,
+    );
+    rows.push({
+      dayOffset: offset,
+      yearIndex,
+      day,
+      smokeIndex: today.smokeIndex,
+      lightningWindow: today.lightningWindow,
+      spray: assess.spray,
+      harvest: assess.harvest,
+      outdoor: assess.outdoor,
+    });
+  }
+  return rows;
 }
 
 /**
@@ -287,7 +378,7 @@ export function assessWorkWindow(
       ? 'manage_work_windows'
       : floodActive
         ? 'respond_to_incident'
-        : 'install_tile';
+        : (resolvedOptions.trafficEnablingTool ?? 'install_tile');
   const sprayCode = lightning
     ? 'LIGHTNING_WINDOW'
     : !sprayTrafficable

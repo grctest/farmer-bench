@@ -7,11 +7,15 @@
 import { careStatus } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
-import { MILK_SCC_THRESHOLDS } from './dairy-operations.ts';
+import {
+  BEDDING_STALE_AFTER_DAYS,
+  MILK_SCC_THRESHOLDS,
+  tankDumpShare,
+} from './dairy-operations.ts';
 import { HOUSING_GUIDE_MATRIX, housingFacilityDefaults } from './housing.ts';
 import {
   WELFARE_MINIMUM_STANDARD as CANONICAL_WELFARE_MINIMUM_STANDARD,
-  HERD_HOUSING_CAPS,
+  herdHousingCapacityHead,
 } from './livestock-constants.ts';
 import { husbandryProcedureScore } from './routine-husbandry.ts';
 import type { HusbandryProcedureRecord } from './state/herd-state.ts';
@@ -21,10 +25,31 @@ import type { FarmState, HerdState } from './state/types.ts';
 export const WELFARE_MINIMUM_STANDARD = CANONICAL_WELFARE_MINIMUM_STANDARD;
 
 /** Score at which a welfare premium starts to accrue. */
-export const WELFARE_PREMIUM_FLOOR = 65;
+export const WELFARE_PREMIUM_FLOOR = 60;
 
 /** Maximum welfare premium over the base commodity price. */
-export const WELFARE_MAX_PREMIUM = 0.08;
+export const WELFARE_MAX_PREMIUM = 0.12;
+
+/** Published ceiling on a live-sale or auction journey declared by a caller. */
+export const LIVE_SALE_TRANSPORT_HOURS_MAX = 12;
+
+/** Published short-haul journey used when a caller declares no journey length. */
+export const LIVE_SALE_TRANSPORT_HOURS_DEFAULT = 4;
+
+/** Clamps a caller-declared live-sale journey to the published ceiling. */
+export function clampLiveSaleTransportHours(requested: number): {
+  readonly hours: number;
+  readonly clamped: boolean;
+} {
+  const safe = Number.isFinite(requested)
+    ? Math.max(0, requested)
+    : LIVE_SALE_TRANSPORT_HOURS_DEFAULT;
+  const hours = Math.min(safe, LIVE_SALE_TRANSPORT_HOURS_MAX);
+  return { hours, clamped: hours < safe };
+}
+
+/** Multiplier floor a zero-score herd settles at below the standard. */
+export const WELFARE_BELOW_STANDARD_FLOOR = 0.85;
 
 /** Named welfare band variant used across livestock welfare. */
 export type WelfareBand =
@@ -46,6 +71,8 @@ export interface WelfareReport {
   readonly housingScore: number;
   readonly healthScore: number;
   readonly beddingScore: number;
+  /** Body-condition component, 0..100 (1 -> 0, 3 -> 50, 5 -> 100). */
+  readonly bodyConditionScore: number;
   readonly sccScore: number;
   readonly careScore: number;
   /** Clean/complication history of performed routine procedures. */
@@ -70,13 +97,22 @@ export function welfareBand(score: number): WelfareBand {
   return 'cruel';
 }
 
-/** Price multiplier a buyer applies from the welfare score. */
+/**
+ * Price multiplier a buyer applies from the welfare score. Above the standard
+ * the premium climbs from `1` at the `WELFARE_PREMIUM_FLOOR` floor to
+ * `1 + WELFARE_MAX_PREMIUM` at 100; below the 50 minimum standard the discount
+ * steepens from `0.85` at 0 to `0.968` at 49 (`0.85 + score/50*0.12`), so
+ * crossing the standard is economically visible in a sale quote.
+ */
 export function welfarePremiumMultiplier(score: number): number {
   const bounded = clamp(score);
   if (bounded < WELFARE_MINIMUM_STANDARD) {
     return (
-      Math.round((0.9 + (bounded / WELFARE_MINIMUM_STANDARD) * 0.1) * 1000) /
-      1000
+      Math.round(
+        (WELFARE_BELOW_STANDARD_FLOOR +
+          (bounded / WELFARE_MINIMUM_STANDARD) * 0.12) *
+          1000,
+      ) / 1000
     );
   }
   const premiumShare = Math.min(
@@ -95,7 +131,7 @@ export function herdWelfare(
   herd: HerdState,
   clock: SimClock = state.clock,
 ): WelfareReport {
-  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const cap = herdHousingCapacityHead(herd, state.housings);
   const density = herd.head / Math.max(1, cap);
   const issues: string[] = [];
 
@@ -144,27 +180,71 @@ export function herdWelfare(
   const healthScore = welfareHealthScore(herd.healthPct);
   if ((herd.healthPct ?? 100) < 60) issues.push('low health');
 
+  // Body condition reaches welfare as a neutral-at-3 adjustment, so herds with
+  // no persisted condition score or a score-3 herd keep exactly the legacy
+  // total while a thin or overfat herd moves the band.
+  const condition = herd.conditionScore;
+  const hasCondition =
+    typeof condition === 'number' && Number.isFinite(condition);
+  const clampedCondition = hasCondition
+    ? Math.min(5, Math.max(1, condition))
+    : 3;
+  const bodyConditionScore = hasCondition
+    ? Math.round(((clampedCondition - 1) / 4) * 100)
+    : 50;
+  const conditionAdjustment = hasCondition
+    ? Math.round((bodyConditionScore - 50) / 10)
+    : 0;
+  if (hasCondition && clampedCondition < 2.5)
+    issues.push('poor body condition');
+  if (hasCondition && clampedCondition > 4.5) issues.push('overconditioned');
+
   const isLitter = herd.speciesId === 'layer' || herd.speciesId === 'broiler';
-  const beddingDays = careStatus(herd, clock).lastBeddingDays;
+  const isDairy = herd.speciesId === 'dairy_cow';
+  const care = careStatus(herd, clock);
+  const beddingDays = care.lastBeddingDays;
   let beddingScore = 10;
-  if (isLitter && beddingDays !== null && beddingDays > 7) {
-    beddingScore = 3;
+  if (
+    care.hasLedger &&
+    beddingDays !== null &&
+    beddingDays > BEDDING_STALE_AFTER_DAYS
+  ) {
+    // Stale bedding contributes nothing for every housed species: with space
+    // 25 + housing 12 + SCC 10 a neglected, well-spaced confined flock then
+    // floors at 47, below the 50 minimum standard, so the penalty band is
+    // reachable through care neglect. A herd with no care ledger is not
+    // retroactively punished.
+    beddingScore = 0;
     issues.push('stale bedding');
   } else if (isLitter && beddingDays === null) {
     beddingScore = 6;
   }
 
   let sccScore = 10;
-  if (herd.speciesId === 'dairy_cow') {
+  let coldChainPenalty = 0;
+  if (isDairy) {
     const scc = herd.scc ?? 100;
     if (scc <= MILK_SCC_THRESHOLDS.elevated) sccScore = 10;
-    else if (scc <= MILK_SCC_THRESHOLDS.limit) sccScore = 6;
+    else if (scc < MILK_SCC_THRESHOLDS.limit) sccScore = 6;
     else sccScore = 1;
-    if (scc > MILK_SCC_THRESHOLDS.limit) issues.push('high SCC');
+    if (scc >= MILK_SCC_THRESHOLDS.limit) issues.push('high SCC');
     if ((herd.mastitis ?? 0) > 0) issues.push('mastitis');
+    // A warm bulk tank is a real welfare/cold-chain failure: bounded to the
+    // same 0..10 component scale and zero for a cold (or absent) tank.
+    const tankTempC = herd.tankTempC;
+    if (
+      typeof tankTempC === 'number' &&
+      Number.isFinite(tankTempC) &&
+      tankTempC > 0
+    ) {
+      const dumpShare = tankDumpShare(tankTempC);
+      if (dumpShare > 0) {
+        coldChainPenalty = Math.round(dumpShare * 10);
+        issues.push('warm bulk tank');
+      }
+    }
   }
 
-  const care = careStatus(herd, clock);
   let careScore = 10;
   if (care.hasLedger) {
     careScore = Math.max(0, 10 - Math.round(care.healthPenaltyPerDay * 4));
@@ -202,7 +282,9 @@ export function herdWelfare(
     beddingScore +
     sccScore +
     careScore +
-    procedurePoints;
+    procedurePoints +
+    conditionAdjustment -
+    coldChainPenalty;
   const score = Math.round(clamp(rawScore));
 
   return {
@@ -216,6 +298,7 @@ export function herdWelfare(
     housingScore,
     healthScore,
     beddingScore,
+    bodyConditionScore,
     sccScore,
     careScore,
     procedureScore,

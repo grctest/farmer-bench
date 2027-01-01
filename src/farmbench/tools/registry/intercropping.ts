@@ -1,13 +1,12 @@
 /** Tools for companion crops and cover-crop grazing. */
 import {
-  coverTerminationReady,
   grazeCoverCrop,
   INTERCROP_MIN_TERMINATION_AGE_DAYS,
-  INTERCROP_PROFILES,
   intercropAlerts,
-  intercropFactor,
+  intercropSummaryFor,
   isIntercropId,
   plantIntercrop,
+  RUMINANT_SPECIES,
   terminateIntercrop,
 } from '../../engine/intercropping.ts';
 import {
@@ -29,14 +28,20 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const companionId = stringArgAny(input, 'companionId', 'companion_id');
         if (!isIntercropId(companionId)) {
           return { state, code: 'UNKNOWN_PRODUCT', data: { companionId } };
         }
-        const result = plantIntercrop(state, fieldId, companionId, state.clock);
+        const result = plantIntercrop(
+          state,
+          fieldId,
+          companionId,
+          state.clock,
+          context?.catalog?.products,
+        );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
           : { state, code: result.code, data: { fieldId, companionId } };
@@ -50,7 +55,8 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'field_work',
       action: 'graze_cover_crop',
       phase: 'M/A/E',
-      available: (state) => state.livestock.length > 0,
+      available: (state) =>
+        state.livestock.some((herd) => RUMINANT_SPECIES.has(herd.speciesId)),
       prerequisite: 'livestock',
       description:
         'Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.',
@@ -94,23 +100,16 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
         'Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.',
       invoke: (state, args) => {
         const fieldId = stringArgAny(asRecord(args), 'fieldId', 'field_id');
-        const companionField = state.fields.find(
-          (field) =>
-            field.id === fieldId &&
-            field.intercrop !== undefined &&
-            field.intercrop.terminatedYearIndex === undefined,
+        const field = state.fields.find(
+          (candidate) => candidate.id === fieldId,
         );
-        const boundTerminate =
-          companionField === undefined
-            ? state.workOrders.find(
-                (order) =>
-                  order.fieldId === fieldId &&
-                  order.operation === 'terminate_cover' &&
-                  order.machineId !== null &&
-                  (order.status === 'active' || order.status === 'reserved'),
-              )
-            : undefined;
-        if (companionField === undefined && boundTerminate === undefined) {
+        if (field === undefined) {
+          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+        }
+        const companionField =
+          field.intercrop !== undefined &&
+          field.intercrop.terminatedYearIndex === undefined;
+        if (!companionField) {
           return {
             state,
             code: 'ENABLING_TOOL_REQUIRED',
@@ -139,55 +138,37 @@ export const intercroppingToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          fields: state.fields
-            .filter((field) => field.intercrop !== undefined)
-            .map((field) => {
-              const intercrop = field.intercrop;
-              const age =
-                (state.clock.yearIndex - (intercrop?.plantedYearIndex ?? 0)) *
-                  365 +
-                state.clock.day -
-                (intercrop?.plantedDay ?? 1);
-              const lastGrazing = intercrop?.grazing.at(-1);
-              const restDays =
-                lastGrazing === undefined
-                  ? null
-                  : (state.clock.yearIndex - lastGrazing.yearIndex) * 365 +
-                    state.clock.day -
-                    lastGrazing.day;
-              const profile =
-                intercrop === undefined
-                  ? undefined
-                  : INTERCROP_PROFILES[
-                      intercrop.companionId as keyof typeof INTERCROP_PROFILES
-                    ];
-              return {
-                fieldId: field.id,
-                ...intercrop,
-                ageDays: intercrop === undefined ? 0 : age,
-                forageKgHa: field.forageKgHa ?? 0,
-                nitrogenCreditKgHa: profile?.nitrogenCreditKgHa ?? 0,
-                restDays,
-                parasiteLoad:
-                  (
-                    field as typeof field & {
-                      readonly coverGrazingPaddock?: {
-                        readonly parasiteLoad?: number;
-                      };
-                    }
-                  ).coverGrazingPaddock?.parasiteLoad ?? 0,
-                minimumTerminationAgeDays: INTERCROP_MIN_TERMINATION_AGE_DAYS,
-                terminationEligible: coverTerminationReady(field, state.clock),
-                qualityFactor: intercropFactor(field, state.clock),
-              };
-            }),
-          alerts: intercropAlerts(state).length,
-        },
-      }),
+      invoke: (state, _args, context) => {
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        return {
+          state,
+          code: 'OK',
+          data: {
+            fields: state.fields
+              .filter((field) => field.intercrop !== undefined)
+              .flatMap((field) => {
+                const summary = intercropSummaryFor(
+                  field,
+                  state,
+                  state.clock,
+                  seed,
+                );
+                if (summary === undefined) return [];
+                return [
+                  {
+                    fieldId: field.id,
+                    ...field.intercrop,
+                    ...summary,
+                    minimumTerminationAgeDays:
+                      INTERCROP_MIN_TERMINATION_AGE_DAYS,
+                  },
+                ];
+              }),
+            alerts: intercropAlerts(state),
+          },
+        };
+      },
     },
   },
 ];

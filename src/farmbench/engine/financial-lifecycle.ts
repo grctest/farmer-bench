@@ -1,5 +1,8 @@
 /** Advances automatic expiry and settlement for market and land lifecycles. */
-import type { EcosystemProgram } from '../catalog/schemas.ts';
+import type {
+  EcosystemProgram,
+  LandAuctionCatalog,
+} from '../catalog/schemas.ts';
 import type { SimClock } from './clock.ts';
 import {
   ecosystemCreditsSettled,
@@ -13,14 +16,18 @@ import {
   closeExpiredLandAuctions,
   expireRentRenegotiations,
 } from './lease-engine.ts';
-import { accountBalanceCents, hasLedgerOnceKey, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from './ledger.ts';
 import {
   createMarketState,
   FUTURES_MAINTENANCE_MARGIN_RATE,
   marketPrice,
 } from './markets.ts';
 import { expireNegotiationSessions } from './negotiation.ts';
-import { crpConservationConflict } from './programs.ts';import {
+import {
   optionExpired,
   optionInTheMoney,
   optionMaintenanceMarginPct,
@@ -28,6 +35,7 @@ import { crpConservationConflict } from './programs.ts';import {
   optionSettlementCashFlowCents,
   settleOptionPosition,
 } from './options.ts';
+import { crpConservationConflict } from './programs.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState } from './state/types.ts';
 import {
@@ -40,6 +48,8 @@ import {
 export interface FinancialLifecycleOptions {
   /** Ecosystem programmes used to settle verified credits at contract end. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog land auctions, used to close unbid-on lots and post the notice. */
+  readonly landAuctions?: LandAuctionCatalog;
 }
 
 /** Structured financial lifecycle result exchanged between financial lifecycle callers. */
@@ -243,7 +253,6 @@ export function advanceFinancialLifecycles(
     };
   }
 
-  const programs = options.ecosystemPrograms ?? [];
   const ecosystemRecords = next.ecosystemMarkets?.records ?? [];
   const nextEcosystemRecords = ecosystemRecords.map((record) => {
     if (!ecosystemRecordExpired(record, clock.yearIndex, clock.day)) {
@@ -254,55 +263,49 @@ export function advanceFinancialLifecycles(
         expiredEcosystemIds.push(record.id);
         return { ...record, status: 'expired' as const };
       }
-      const program = programs.find(
-        (candidate) => candidate.id === record.programId,
-      );
-      if (program !== undefined) {
-        const paymentCents = ecosystemSettlementCents(record, program);
-        const claimYear =
-          record.lastVerificationYearIndex ?? record.startedYearIndex;
-        const onceKey = ecosystemSettlementOnceKey(record);
-        const conflict =
-          crpConservationConflict(next, record.fieldId ?? '', claimYear) !==
-          undefined;
-        if (
-          paymentCents > 0 &&
-          !conflict &&
-          !hasLedgerOnceKey(ledger, onceKey)
-        ) {
-          ledger = postLedgerEntry(
-            ledger,
-            clock,
-            `Auto-settle ecosystem credits ${record.id}`,
-            [
-              {
-                accountId: 'cash',
-                direction: 'debit',
-                amountCents: paymentCents,
-              },
-              {
-                accountId: 'other_income',
-                direction: 'credit',
-                amountCents: paymentCents,
-              },
-            ],
-            onceKey,
-          );
-          cashChanged = true;
-          settledEcosystemIds.push(record.id);
-          pushNotice(
-            notices,
-            noticeIds,
-            ecosystemSettlementNoticeId(record),
-            clock,
-            'ECOSYSTEM_CREDITS_SETTLED',
-            `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
-          );
-          return {
-            ...ecosystemSettlementMarker(record, clock),
-            status: 'expired' as const,
-          };
-        }
+      // Both Night passes and the explicit tool price from the
+      // verification-time quote fixed on the record; a missing catalog option
+      // must never expire a verified record without paying it.
+      const paymentCents = ecosystemSettlementCents(record);
+      const claimYear =
+        record.lastVerificationYearIndex ?? record.startedYearIndex;
+      const onceKey = ecosystemSettlementOnceKey(record);
+      const conflict =
+        crpConservationConflict(next, record.fieldId ?? '', claimYear) !==
+        undefined;
+      if (paymentCents > 0 && !conflict && !hasLedgerOnceKey(ledger, onceKey)) {
+        ledger = postLedgerEntry(
+          ledger,
+          clock,
+          `Auto-settle ecosystem credits ${record.id}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: paymentCents,
+            },
+            {
+              accountId: 'other_income',
+              direction: 'credit',
+              amountCents: paymentCents,
+            },
+          ],
+          onceKey,
+        );
+        cashChanged = true;
+        settledEcosystemIds.push(record.id);
+        pushNotice(
+          notices,
+          noticeIds,
+          ecosystemSettlementNoticeId(record),
+          clock,
+          'ECOSYSTEM_CREDITS_SETTLED',
+          `Ecosystem credits ${record.id} settled automatically for ${paymentCents} cents`,
+        );
+        return {
+          ...ecosystemSettlementMarker(record, clock),
+          status: 'expired' as const,
+        };
       }
     }
     if (
@@ -349,6 +352,27 @@ export function advanceFinancialLifecycles(
         `Land auction ${lot.id} closed without a winning bid`,
       );
     }
+  }
+  // A catalog lot the agent never bid on has no persisted record, so it never
+  // entered closeExpiredLandAuctions. Close it from the catalog side and post
+  // the same notice instead of silently leaving it "open" forever.
+  const heldAuctionParcels = new Set(
+    next.land.parcels.map((parcel) => parcel.parcelId),
+  );
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  for (const auction of options.landAuctions?.auctions ?? []) {
+    if (lots.some((lot) => lot.id === auction.id)) continue;
+    if (heldAuctionParcels.has(auction.parcel_id)) continue;
+    if (nowOrdinal <= auction.closes_day) continue;
+    closedAuctionIds.push(auction.id);
+    pushNotice(
+      notices,
+      noticeIds,
+      `NOTICE-AUCTION-CLOSED-${auction.id}`,
+      clock,
+      'LAND_AUCTION_CLOSED',
+      `Land auction ${auction.id} closed without a winning bid`,
+    );
   }
   const renegotiations = next.landAuctions?.renegotiations ?? [];
   const expiredRenegotiations = expireRentRenegotiations(

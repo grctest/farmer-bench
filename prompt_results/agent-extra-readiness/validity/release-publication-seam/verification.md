@@ -61,3 +61,22 @@ All raw probes and outputs are under [probes/](probes/).
   end-to-end fixed-seed path is blocked before settlement; two adjacent paths
   bypass the gate.
 
+## Implementation verification (2027-01-01)
+
+Commands run for the implemented fixes and their results:
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/.../probes/probe-nav-schema.seed1.ts` | pass — seed-1 score validates; `fieldTileNavCents`/`npcCapacityAdjustmentCents` present |
+| `bun test tests/unit/season/orchestration-report.test.ts` | 7 pass / 0 fail (was 4 schema failures) |
+| `bun test tests/unit/season/release-publication-seam.test.ts` | 5 pass / 0 fail (F2, F6, F7, F8, F10 regressions) |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "season report leaderboard equals"` | 1 pass / 0 fail |
+| `bun prompt_results/.../probes/probe-dominance-production.seed1.ts` | pass — 5-seed sweep recomputes `seeds=5`, V7 `recomputed=match` |
+| `bun run calibration:report -- --evidence-only --evidence-out /tmp/rps-probe/cal8.json` | exit 0, artifact written |
+| `bun prompt_results/.../probes/probe-orientation.seed1.ts` | pass — exposes `dominanceSeedMinimum`, preconditions, `publicationCommand`, `evidenceCommand` |
+| `bunx biome check <touched files>` | no errors on touched files (pre-existing warnings only) |
+
+Environment-limited (not failures): the full 365-day seed-1 season and
+`bun run validity:gates --collect` were not re-run; a scoped `tsc --noEmit`
+also exceeded 150 s and was terminated.
+

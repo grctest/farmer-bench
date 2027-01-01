@@ -7,7 +7,6 @@ import {
   assetsForRuleKind,
 } from '../../../src/farmbench/engine/automation-assets.ts';
 import { applyAutomationEffect } from '../../../src/farmbench/engine/automation-effects.ts';
-import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { phaseWindow } from '../../../src/farmbench/engine/clock.ts';
 import { grainMoistureBandsForCrop } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
@@ -15,6 +14,7 @@ import {
   dryerBatchFuelGallons,
   planDryerBatch,
 } from '../../../src/farmbench/engine/drying.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { AutomationRuleState } from '../../../src/farmbench/engine/state/advanced-systems-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -280,10 +280,13 @@ describe('slice 27b: automation Night bookkeeping', () => {
       `${SEED}-empty`,
     );
     expect(empty.executions).toHaveLength(0);
-    expect(empty.state.extendedSystems?.lastAutomationNight).toBeUndefined();
+    expect(empty.state.extendedSystems?.lastAutomationNight).toMatchObject({
+      day: 10,
+      executions: [],
+    });
   });
 
-  test('GAT-12: a power failure emits one POWER_UNAVAILABLE notice with the refuel hint', () => {
+  test('GAT-12: a power failure emits one POWER_UNAVAILABLE notice naming the recovery tool', () => {
     const base = opening();
     const clock = nightClock(base);
     const state: FarmState = {
@@ -328,7 +331,8 @@ describe('slice 27b: automation Night bookkeeping', () => {
       (notice) => notice.code === 'POWER_UNAVAILABLE',
     );
     expect(notices).toHaveLength(1);
-    expect(notices[0]?.enablingTool).toBe('refuel_generator');
+    // No generator is installed, so the only recovery path is to buy one.
+    expect(notices[0]?.enablingTool).toBe('buy_automation');
   });
 
   test('GAT-08: a worn asset advisory names service_automation, not buy_automation', () => {

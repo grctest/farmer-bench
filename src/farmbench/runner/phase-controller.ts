@@ -34,7 +34,7 @@ export type SleepWakeReason =
 
 /** Parses a multi-day sleep request, mirroring the end_phase tool validation.
  *
- * Returns null for single-phase advances (wake_in_days absent or <= 1) and for
+ * Returns null for single-phase advances (wake_in_days absent) and for
  * out-of-range values the tool already rejects; the dispatcher re-derives
  * rather than trusting the tool envelope so both paths share one parser.
  */
@@ -45,7 +45,7 @@ export function parseSleepRequest(args: unknown): SleepRequest | null {
   if (
     typeof rawWake !== 'number' ||
     !Number.isSafeInteger(rawWake) ||
-    rawWake <= 1 ||
+    rawWake < 1 ||
     rawWake > 30
   ) {
     return null;

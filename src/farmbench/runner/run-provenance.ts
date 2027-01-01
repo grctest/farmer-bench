@@ -5,7 +5,10 @@
  */
 
 import type { UnknownRecord } from 'type-fest';
-import { defineHashExemptMetadata } from '../core/canonical.ts';
+import {
+  defineHashExemptMetadata,
+  RUN_PROVENANCE_METADATA_KEY,
+} from '../core/canonical.ts';
 import type {
   DifficultyTier,
   FarmState,
@@ -75,8 +78,8 @@ export function runProvenanceFromConfig(
   };
 }
 
-/** Non-enumerable seam: descriptive labels stay out of canonical farm state. */
-const STATE_PROVENANCE_KEY = '__farmbenchRunProvenance';
+/** Serialized seam: labels persist across JSON reloads but stay out of hashes. */
+const STATE_PROVENANCE_KEY = RUN_PROVENANCE_METADATA_KEY;
 
 /** Narrows an unknown value to a complete run-provenance record. */
 function isRunProvenance(value: unknown): value is RunProvenance {
@@ -152,9 +155,11 @@ export function applyRunProvenanceToState(
       ...provenance.profileIds,
     ]),
   };
-  // Declared hash-exempt so canonical hashing skips it deliberately rather
-  // than by accident (an undeclared non-enumerable property now throws).
-  defineHashExemptMetadata(state, STATE_PROVENANCE_KEY, merged);
+  // Declared hash-exempt and serialized so the labels travel with a persisted
+  // state without entering its canonical identity.
+  defineHashExemptMetadata(state, STATE_PROVENANCE_KEY, merged, {
+    persist: true,
+  });
   return state;
 }
 

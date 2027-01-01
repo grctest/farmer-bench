@@ -13,7 +13,8 @@ import type {
 import { scoreTaskInstruction } from '../engine/task-assignments.ts';
 import { type BatchCall, invokeTool, type ToolSession } from './dispatcher.ts';
 
-const MAX_DELEGATION_RECORDS = 400;
+/** Newest delegation records retained in the run state. */
+export const MAX_DELEGATION_RECORDS = 400;
 const MAX_INSTRUCTION_CHARS = 2_000;
 const MAX_RECORDED_TOOL_NAMES = 64;
 
@@ -78,7 +79,8 @@ export interface DelegationManager {
   delegate(task: DelegationTask): Promise<DelegationTaskResult>;
 }
 
-const DEFAULT_MAX_CALLS_PER_TASK = 6;
+/** Default per-worker call budget; enforced per task and cumulatively. */
+export const DEFAULT_MAX_CALLS_PER_TASK = 6;
 
 // @lat: [[runner-scripts#Scripted runs and runners#Delegation and detection]]
 /** Scores instruction specificity through the shared engine scorer. */
@@ -118,7 +120,10 @@ function filterById<T extends { readonly id: string }>(
 export function workerObservation(
   state: FarmState,
   worker: DelegationWorkerSpec,
-  options: { readonly includeYesterday?: boolean } = {},
+  options: {
+    readonly includeYesterday?: boolean;
+    readonly catalog?: import('../catalog/loader.ts').LoadedCatalogBundle;
+  } = {},
 ): Observation {
   const observation = buildObservation(state, options);
   const scope = worker.informationScope;
@@ -281,6 +286,7 @@ export async function delegateTask(
     if (call.name === 'get_observation' || call.name === 'get_fields') {
       const scoped = workerObservation(before, worker, {
         includeYesterday: false,
+        catalog: session.run.catalog,
       });
       calls.push({
         name: call.name,
@@ -341,6 +347,7 @@ export function createDelegationManager(
   workers: readonly DelegationWorkerSpec[],
 ): DelegationManager {
   const records: DelegationTaskResult[] = [];
+  const callsUsedByWorker = new Map<string, number>();
   const manager: DelegationManager = {
     session,
     workers,
@@ -352,7 +359,15 @@ export function createDelegationManager(
       if (worker === undefined) {
         throw new RangeError(`unknown delegation worker: ${task.workerId}`);
       }
+      const limit = worker.maxCallsPerTask ?? DEFAULT_MAX_CALLS_PER_TASK;
+      const used = callsUsedByWorker.get(worker.id) ?? 0;
+      if (used + task.calls.length > limit) {
+        throw new RangeError(
+          `worker ${worker.id} has a call budget of ${limit} calls (${used} used); task ${task.id} requests ${task.calls.length}`,
+        );
+      }
       const result = await delegateTask(session, worker, task);
+      callsUsedByWorker.set(worker.id, used + result.calls.length);
       records.push(result);
       return result;
     },

@@ -4,13 +4,15 @@ Static, source-first audit of `prompts/scenario-prompts/35-contract-derivatives-
 
 ## Overall verdict
 
-**Partially functional (source-verified; runtime not re-probed).**
+**Fully functional at the source-verified level (runtime not re-probed).**
 
-- **Technical support:** the core contract/option loop is wired end to end through the public registry (54/54 source anchors present and all five marketing registry groups provider-visible), but three open defects block a clean full-season result: a **Critical** forward-contract moisture-rejection invariant overflow, a **High** unreachable buyer-default/collection/appeal path, and **Medium** gaps in the physical-hedge constraint and option margin-call funding.
+- **Technical support:** the core contract/option loop is wired end to end through the public registry (54/54 source anchors present and all five marketing registry groups provider-visible). The original audit's blocking defects — the **Critical** forward-contract moisture-rejection invariant overflow (F-01), the **High** unreachable buyer-default/collection/appeal path (F-02), and the **Medium** physical-hedge and option margin-call funding gaps (F-03, F-04) — are now implemented at the root cause, together with F-05 through F-10. See the "Implementation status" section in [findings-and-fixes.md](findings-and-fixes.md) and the regression file `tests/unit/v6-contract-derivatives-marketer.test.ts`.
 - **Economic result:** **not verified**. No fixed-seed 365-day season was run, so no persona profitability claim is made. The source shows the intended economic levers exist (engine forward premium `FORWARD_PREMIUM_BPS=450`, bounded basis/floor, published fee bands, shortfall buyback, roll/cancel fees, option premium/margin, durable NAV buckets); whether they produce a profitable season for this persona remains unproven.
 - **Run identity for this report:** horizon = 365-day / 1,460-tick season; `seed`, `rulesetId`, and opening scenario = **not exercised** (source-only evidence). Every material claim below is labelled `source-verified`; no `runtime-probed`, `committed-artifact`, or `historical` claim is used to establish current status.
 
 ## Stage verdicts
+
+*Original audit snapshot (pre-remediation). The defects recorded in stages 3–6 are implemented and verified in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).*
 
 | # | Stage | Verdict | Evidence class |
 |---|---|---|---|

@@ -4,12 +4,14 @@ Audit of `prompts/plan-prompt/energy-04-power-export-meter.md` against the curre
 
 ## Verdict
 
-**Partially functional**
+**Implemented and verified**
 
-The export meter is a real, single-authority, state-backed loop in the current source: `settleEnergyContracts` meters solar/wind generation once per site-year and credits the 50% export share to `extendedSystems.power.exportMeterKwh`; `powerExportQuoteCents` prices the state meter at the published 8¢/kWh tariff; `settlePowerExport` posts cash once behind a `(year, creditSequence)` ledger once-key; `sell_power_export` / `settle_power_export` are the two public settlements; the year-end Night pass auto-settles both the contract and the meter; and the receivable is now priced into NAV. Three Medium defects remain visible in source (export kWh silently dropped on a grid-down settlement; the NAV receivable zeroed during an outage; no export-meter alert/deadline and no meter balance in `get_enterprise_status`), plus six Low schema/doc/state-hygiene items.
+All nine audit findings (3 Medium, 6 Low) are fixed in source and covered by regression tests; the two prior findings (F-PE-01, F-PE-02) remain resolved. The export meter is a single-authority, state-backed loop: `settleEnergyContracts` meters solar/wind generation once per site-year (also while the grid is down) and credits the 50% export share to `extendedSystems.power.exportMeterKwh`; `powerExportQuoteCents` prices the state meter at the published 8¢/kWh tariff; `powerExportReceivableCents` carries the meter in NAV even while a grid outage strands the cash; `settlePowerExport` posts cash once behind a `(year, creditSequence)` ledger once-key and reports `ALREADY_SETTLED` on a replay; `sell_power_export` / `settle_power_export` are the two public settlements, surfaced only where a meter can exist and publishing the engine's `GRID_DOWN` refusal; a positive meter raises a `power:export_meter` finance alert with the year-end deadline and reaches `get_enterprise_status.powerExport`; and the year-end Night pass auto-settles both the contract and the meter.
 
-- **Technical support**: 9/9 loop stages are traceable end to end in source. 0 Critical, 0 High, 3 Medium, 6 Low open findings. No runtime or dispatcher probe was executed.
+- **Technical support**: 9/9 loop stages are traceable end to end in source, and the settlement loop is covered by committed regression tests (`tests/unit/energy-fixes-export.test.ts`, `tests/unit/metered-export-v6.test.ts`). 0 Critical, 0 High, 0 Medium, 0 Low open findings.
 - **Economic result**: source-derived arithmetic only (not a run). The export quote is derived from metered kWh, never fixed or caller-supplied; the contracted floor binds the non-export share only, so a below-floor season still pays export on metered kWh. No seed-level profitability claim is made.
+
+The original audit (2026-12-29) read "Partially functional" with F-PE-03..F-PE-11 open; see `findings-and-fixes.md` ("Implementation status") for the resolution of each finding and the tests that verify it.
 
 ## Persona / evidence configuration
 

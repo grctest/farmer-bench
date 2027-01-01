@@ -5,6 +5,7 @@ import {
   isSecurityControlId,
   raiseSecurityAlarm,
   runSecurityPatrol,
+  SECURITY_CONTROL_IDS,
   securityStatusView,
 } from '../../engine/farm-security.ts';
 import {
@@ -25,6 +26,17 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Buy a lighting, alarm, lock or GPS tracker control at a farm site. Bounded in number and priced against expected theft loss.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['siteId', 'controlId'],
+        properties: {
+          siteId: { type: 'string', minLength: 1 },
+          site_id: { type: 'string', minLength: 1 },
+          controlId: { type: 'string', enum: [...SECURITY_CONTROL_IDS] },
+          control_id: { type: 'string', enum: [...SECURITY_CONTROL_IDS] },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const siteId = stringArgAny(input, 'siteId', 'site_id');
@@ -69,6 +81,15 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Pay for one site patrol. A fresh patrol lowers realized theft loss for seven days.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['siteId'],
+        properties: {
+          siteId: { type: 'string', minLength: 1 },
+          site_id: { type: 'string', minLength: 1 },
+        },
+      },
       invoke: (state, args) => {
         const siteId = stringArgAny(asRecord(args), 'siteId', 'site_id');
         const result = runSecurityPatrol(state, siteId, state.clock);
@@ -87,6 +108,15 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Raise one bounded alarm event at a site. Uninvestigated alarms appear as high-severity alerts.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['siteId'],
+        properties: {
+          siteId: { type: 'string', minLength: 1 },
+          site_id: { type: 'string', minLength: 1 },
+        },
+      },
       invoke: (state, args, context) => {
         const siteId = stringArgAny(asRecord(args), 'siteId', 'site_id');
         const seed =
@@ -107,6 +137,15 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Investigate one open alarm at a real labour cost and clear its alert.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['alarmId'],
+        properties: {
+          alarmId: { type: 'string', minLength: 1 },
+          alarm_id: { type: 'string', minLength: 1 },
+        },
+      },
       invoke: (state, args) => {
         const alarmId = stringArgAny(asRecord(args), 'alarmId', 'alarm_id');
         const result = investigateSecurityAlarm(state, alarmId, state.clock);
@@ -125,7 +164,15 @@ export const farmSecurityToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report installed controls, alarms, patrol recency and the current theft deterrence factor. Read-only.',
+        'Report installed controls, alarms, patrol recency, deterrence and payback economics, optionally narrowed to one site by siteId. Read-only.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          siteId: { type: 'string' },
+          site_id: { type: 'string' },
+        },
+      },
       invoke: (state, args) => ({
         state,
         code: 'OK',

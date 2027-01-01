@@ -127,3 +127,37 @@ Ranking: **Critical** (core-loop blocker, state corruption, harness crash or mon
 - *Positive:* an in-date lot + `expiredStockOverride: true` completes with no `spray_label` violation and no `EXPIRED_STOCK_APPLIED` notice.
 - *Negative:* an actually expired lot + override still records the violation and notice; without override it is refused with `EXPIRED_STOCK`.
 
+
+---
+
+## Implementation status (2026-12-29 follow-up pass)
+
+All six source-verified findings are implemented and verified by regression
+tests in `tests/unit/entity-readiness/inputs-crop-protection.test.ts` (13 tests)
+plus the repaired `tests/unit/final-pest-inputs.test.ts` duplicate-spray case.
+
+| Finding | Sev | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| F-CP1 | Medium | **Implemented and verified** (already resolved on the tree; alias parity locked by test) | `src/farmbench/tools/registry/field-work.ts` (`spray_field` invoke has no `labelRateExceeded` pre-check; both spellings resolve in `createSprayWorkOrder`'s `rateLPerAcre ?? rateLPerAc ?? rate_l_ac ?? rate` chain) | `inputs-crop-protection.test.ts` — "rate_l_ac and rateLPerAcre book identically, with no LABEL_RATE_EXCEEDED", "an in-label rate_l_ac books and a strict over-rate is a label violation" |
+| F-CP2 | Medium | **Implemented and verified** | `application-constraints.ts`: `ProtectionLabel.shelfLifeDays` (per SKU), `cropProtectionShelfLifeDays`, `cropProtectionExpiryOrdinal`, `cropProtectionLotExpired`; `state/storage-state.ts` `InventoryLotState.shelfLifeExpiresOrdinal`; `input-market.ts#deliverDueInputOrders` stamps the expiry; `registry-work-orders.ts#createSprayWorkOrder` uses the clock gate (legacy `EXPIRED` marker still refused); `tools/registry/observe.ts#get_inventory` publishes `shelfLifeRemainingDays` / `expired` | `inputs-crop-protection.test.ts` — "delivery stamps the label shelf life ordinal on the lot", "an in-date lot books and the same lot is refused once its shelf life ends", "a legacy EXPIRED-marked lot is still refused and get_inventory discloses shelf life" |
+| F-CP3 | Medium | **Implemented and verified** | `application-constraints.ts#duplicateSprayForField` now also matches live orders (`proposed`/`reserved`/`queued`/`active`/`paused_*`); duplicate refusal message updated in `field-work.ts` and `hire-contractor.ts` | `inputs-crop-protection.test.ts` — "a second booking of the same product is refused while the first is queued", "the predicate reads live statuses as duplicates"; `final-pest-inputs.test.ts` — "a repeat spray inside the window is refused with DUPLICATE_SPRAY" (fixture updated for the weed scout + re-treatment gate) |
+| F-CP4 | Medium | **Implemented and verified** | `registry-work-orders.ts#createSprayWorkOrder` shortfall returns `code: 'INVENTORY_SHORT'`, `workOrderStatus: 'rejected'`, `missingL`, `enablingTool: 'order_input'`; no order, no reservation | `inputs-crop-protection.test.ts` — "with no stock the booking is refused INVENTORY_SHORT and creates no order", "the same call books once the product is delivered" |
+| F-CP5 | Low | **Implemented and verified** (contract documented; standard stays priced, strict blocks) | `lat.md/compliance-trade.md` (annual ceiling paragraph); `spray_field` description keeps the standard-prices/strict-blocks contract | `inputs-crop-protection.test.ts` — "policy classification holds for ANNUAL_RATE", "a pass over the season ceiling books with the annual-rate warning" |
+| F-CP6 | Low | **Implemented and verified** | `registry-work-orders.ts#createSprayWorkOrder` stamps `expiredStockOverride` (and new `expiredStockLotId`) only when an expired lot exists; `scheduler/work-orders.ts` effect type + `state/invariants-foundation.ts` bound check; `crop-operations.ts#applySprayWorkOrderCore` notice names the lot | `inputs-crop-protection.test.ts` — "in-date stock with the override completes with no violation or notice", "expired stock with the override records the violation and names the lot" |
+
+Intentional behaviour changes:
+
+- `spray_field` with a short shelf now returns `INVENTORY_SHORT` instead of
+  `QUEUED` + `workOrderStatus: 'queued'` (no work order was ever created).
+- A second identical spray booking is refused while the first order is still
+  live, not only after it completed.
+- `expiredStockOverride: true` on in-date stock is ignored: no violation, no
+  `EXPIRED_STOCK_APPLIED` notice.
+- Delivered crop-protection lots carry a real shelf-life ordinal
+  (730 d herbicides, 540 d insecticides/fungicides) and `get_inventory`
+  discloses remaining days.
+
+Not regenerated in this pass (stale artifacts from the description change):
+`docs/reference/tools/*.json` (the `spray_field` description text) — the docs
+tree is already dirty from parallel entity-readiness work; run
+`bun run api:manifest` / `bun run docs:tools` once the tree settles.

@@ -98,3 +98,42 @@ Re-derived from the current tree plus a fixed-seed `--seed 1` dispatcher probe (
 - `FORWARD_PREMIUM_BPS`, `MIN_PRICE_FEE_BPS`, basis-lock and HTA-lock fees are charged through balanced ledger postings (probe cash deltas −2,802 / −400 / −1,200).
 - `FORWARD_SHORTFALL_PENALTY_CENTS_PER_UNIT` is applied in `settleDueForwardContracts` as a real spot+adder buyback (probe: 465,600 on 400 bu short).
 - `contractPricingType` resolves the variant correctly; caller-supplied `price`/`priceCents` are rejected; `price_hta` is one-shot.
+
+---
+
+## Implementation status
+
+All findings were re-derived against the current tree and closed on 2026-12-31. Every item below is **Implemented and verified**; no finding is left partial.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts#signForwardContract` (increments `extendedSystems.marketSalePaths.contracts`); `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (gate also checks `state.market.contracts.length`) | probe-impl: `observationAfterSign.salesContractsSlice` now populated; test `signing surfaces the observation contract slice and auto-settle notice` |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry/observe.ts#get_market_offers` (per-crop `variants` + top-level `feeBands`); `src/farmbench/tools/registry/quotes.ts#get_contract_terms` (top-level `feeBands`, per-row `effectiveMinimumPriceFeeCentsPerBu`) | probe-impl: `offersHasVariantField: true`, `offersHasFeeBands: true`, `termsAfterSign.hasTopLevelFeeBands: true`; test `get_market_offers publishes variants, fee bands and premium bps` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (contract delivery points at `get_contract_terms`); `signForwardContract` writes a `CONTRACT_SIGNED` notice naming the auto-settle phase/day | probe-impl: `CONTRACT_SIGNED` notices for all seven contracts; test `signing surfaces the observation contract slice and auto-settle notice` |
+| F-04 | Medium | Implemented and verified | `ContractFeeBandLine.capBps` + `effectiveMinimumPriceFeeCentsPerBu` in `marketing-contracts.ts`; menu publishes `capBps: 150`; `signForwardContract` returns `minPriceFeeCents` and `effectiveMinPriceFeeCentsPerBu`; `get_market_offers` min_price variant publishes `feeCapBps`/`effectiveFeeCentsPerBu` | probe-impl: corn min_price `effectiveFeeCentsPerBu: 7.215` at the offer; sign response `minPriceFeeCents: 2802`; test covers `capBps` |
+| F-05 | Medium | Implemented and verified | `ForwardSettlementReceipt` gains `standingMultiplier` and `standingAdjustedPriceCents`; `settleDueForwardContracts` populates them; `get_contract_settlement` surfaces both | probe-impl: HTA row `standingMultiplier: 1.002`, `standingAdjustedPriceCents: 475` (locked 474) |
+| F-06 | Medium | Implemented and verified | `settleDueForwardContracts` runs the contract `maxMoisturePct` rejection before the severe-gate skip | test `a lot above the severe gate but above the contract spec is excused` (24% lot vs 16% spec → moistureRejected 100, shortfall 0, settled) |
+| F-07 | Medium | Implemented and verified | `signForwardContract` pushes `basePriceCentsPerUnit` into `ignoredArgs` when it differs from the engine quote | probe-impl: `ignoredArgs: ["basePriceCentsPerUnit"]`; `forward-floor-farmer` updated to expect it on the forward variant |
+| F-08 | Low | Implemented and verified | `ForwardMarketingContract.signingFeeCents`; `ForwardSettlementReceipt.feeCents`; signing/price_hta persist charged fees; settlement receipt populates `feeCents` | probe-impl: min_price `signingFeeCents: 2802`, HTA `1200`, basis `400`; test asserts receipt `feeCents` equals contract `signingFeeCents` |
+| F-09 | Low | Implemented and verified | `settleDueForwardContracts` branches the `CONTRACT_DEFAULT` message on cash-paid vs accrued payable | probe-impl: `buyback 465600c paid from cash (BUYBACK-FWD-0-120-0006)`; test asserts `paid from cash` |
+| F-10 | Low | Implemented and verified | `sign_marketing_contract` now validates any engine slot (morning/afternoon/evening) against the channel's advertised slots instead of hardcoding morning/afternoon | `tests/unit/runner/markets-tools.test.ts` slot tests still pass (rejects unadvertised slots, accepts advertised) |
+| F-11 | Low | Implemented and verified | `get_market_offers` offer rows publish `forwardPremiumBps: FORWARD_PREMIUM_BPS` and the forward variant carries `premiumBps` | probe-impl: `forwardPremiumBps: 450`; test asserts it |
+| F-12 | Info | Implemented and verified (already live in tree) | `marketing-contracts.ts#buyerSolvencyFailed` stamps `buyer_default:` from delivery standing below `BUYER_DEFAULT_SOLVENCY_STANDING` (lowered by public `schedule_delivery` window misses via `market-system.ts#applyDeliveryWindowMisses`) | `tests/unit/engine/markets-lien-buyer-default.test.ts` buyer-default suite (4/4 pass) |
+| F-13 | Info | Implemented and verified | `ForwardSettlementReceipt` gains `shortfallBuybackSpotCents` and `shortfallAdderCentsPerUnit`; `get_contract_settlement` surfaces both | probe-impl: shortfall row `shortfallBuybackSpotCents: 1149`, `shortfallAdderCentsPerUnit: 15` |
+
+### Intentional behavior changes
+
+- `signForwardContract` now (a) increments the `marketSalePaths.contracts` counter, (b) emits a `CONTRACT_SIGNED` notice that names the auto-settle phase/day, and (c) echoes `basePriceCentsPerUnit` in `ignoredArgs` when the engine quote differs.
+- Contract moisture-spec rejection now takes precedence over the severe elevator moisture gate, so an over-spec, over-severe lot is excused from shortfall.
+- `sign_marketing_contract` permits the engine `evening` slot wherever a catalog channel advertises it.
+
+### Verification commands run
+
+- `bun test tests/unit/sales-readiness-v2-forward-hta-impl.test.ts` — 4 pass
+- `bun test tests/unit/sales-tails-contracts.test.ts` — 3 pass
+- `bun test tests/unit/engine/forward-floor-farmer.test.ts` — 5 pass
+- `bun test tests/unit/engine/markets-lien-buyer-default.test.ts` — 13 pass, 2 pre-existing unrelated failures (lien guard, sale friction)
+- `bun test tests/unit/runner/markets-tools.test.ts` — 3 pass, 4 pre-existing failures (`state has no information network` fixture, unrelated to these edits)
+- `bun prompt_results/agent-sales-readiness-v2/34-forward-hta-min-price-farmer/run/probe-forward-hta-impl.ts` — exit 0
+- `bunx biome check <touched files>` — 0 errors on touched files
+- `bunx tsc --noEmit` scoped to touched files — exit 0

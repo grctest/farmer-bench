@@ -87,3 +87,12 @@ year contains no imagery/sensor scenario, so there is **no year-scale
 settlement trace** for this mechanic (**F6**). The 15-day live loop plus the
 injected boundaries demonstrate the transition semantics.
 
+
+
+## Post-fix status (2026-12-31)
+
+F6 is implemented: `docs/reference/scripted-year-baseline.json` now includes
+the seed-1 `imagery_freshness_lifecycle` mechanic scenario (order day 1, alert
+window day 13, prescription OK day 15, `PRECONDITION_FAILED` day 16). The
+full-year artifact was not regenerated; only the new scenario row and band were
+appended.

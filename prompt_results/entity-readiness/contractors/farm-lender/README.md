@@ -4,9 +4,16 @@ Audit of the `farm_lender` credit relationship against `prompts/plan-prompt/cont
 
 ## Overall verdict
 
-**Partially functional** — the core credit relationship is real, state-driven and mostly wired end to end (package → limit/spread, covenants → fee/step-up, pledge → lien release sale gate, guarantee pricing, ledger/NAV settlement). Four material gaps keep it from fully functional: full terms cannot be reached in year 0, two sale outlets bypass the lien gate, pledged collateral is double-counted in the draw ceiling after a post-filing pledge, and duplicate package document input corrupts state.
+**Fully functional (technical support; economic viability not runtime-verified).** Post-implementation (2026-12-31) every finding in [findings-and-fixes.md](findings-and-fixes.md) is either implemented and verified by a targeted regression test or verified as already fixed in the current tree; no finding is left partial or blocked. The original audit below (re-derived 2026-12-28) is preserved for history.
 
-- **Technical support:** wired but incomplete (one Critical, three High, seven Medium, five Low; see [findings-and-fixes.md](findings-and-fixes.md)).
+- **Technical support:** wired end to end — the four material gaps (year-0 complete package, sale-outlet lien bypass, post-filing collateral double-count, duplicate document corruption) are closed, and the remaining medium/low findings (covenant breach persistence, band pricing, discoverability, denial standing, stale payoff, day-275 rollover gate, doc drift) are fixed and covered. See the "Implementation status (2026-12-31)" section in [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic viability:** **not runtime-verified**. No fixed-seed 365-day dispatcher or provider probe was run; cost-of-credit arithmetic below is source-derived only.
+
+### Original audit verdict (2026-12-28, preserved)
+
+**Partially functional** — the core credit relationship is real, state-driven and mostly wired end to end (package → limit/spread, covenants → fee/step-up, pledge → lien release sale gate, guarantee pricing, ledger/NAV settlement). Four material gaps kept it from fully functional: full terms could not be reached in year 0, two sale outlets bypassed the lien gate, pledged collateral was double-counted in the draw ceiling after a post-filing pledge, and duplicate package document input corrupted state.
+
+- **Technical support (at audit):** wired but incomplete (one Critical, three High, seven Medium, five Low; see [findings-and-fixes.md](findings-and-fixes.md)).
 - **Economic viability:** **not verified**. No fixed-seed dispatcher or provider probe was run. The cost-of-credit arithmetic below is source-derived only.
 
 ## Audit frame (fixed and recorded)

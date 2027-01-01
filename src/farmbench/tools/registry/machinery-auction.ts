@@ -7,15 +7,13 @@ import {
 } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
-  AUCTION_MARKET_NOISE_PCT,
   AUCTION_RELIST_COST_CENTS,
   auctionMeetsReserve,
-  auctionRealisedGrossCents,
-  auctionSettlement,
-  fullConditionValueCents,
   herdsReferencingMachine,
+  type MachineryAuctionQuote,
   machineBookValueCents,
-  machineSaleQuoteCents,
+  machineDelivered,
+  machineryAuctionQuoteFor,
 } from '../../engine/machinery.ts';
 import { equipmentDealerQuote } from '../../engine/quote.ts';
 import { boundMachineIds } from '../../engine/scheduler/work-orders.ts';
@@ -24,77 +22,62 @@ import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
-  stringArg,
   stringArgAny,
 } from '../registry-types.ts';
 
+export { type MachineryAuctionQuote, machineryAuctionQuoteFor };
+
 // @lat: [[tool-catalog#Tool catalog#Machinery and labor#Machinery, repair, and auctions]]
 // @lat: [[machinery-labor#Machinery, labor, and stores#Acquisition and auctions]]
-/** Structured machinery auction quote shared by the read and settle surfaces. */
-export interface MachineryAuctionQuote {
-  readonly bookCents: number;
-  readonly navMarkCents: number;
-  readonly uncappedGrossCents: number;
-  readonly grossCents: number;
-  readonly noisePct: number;
-  readonly cappedByAuthority: boolean;
-  readonly settlement: ReturnType<typeof auctionSettlement>;
-}
+
+/** Caller-supplied price keys the dealer quote echoes back as ignored. */
+const AUCTION_IGNORED_PRICE_PROPERTIES = {
+  priceCents: { type: 'number' },
+  price_cents: { type: 'number' },
+  price: { type: 'number' },
+  rateBps: { type: 'number' },
+  rate_bps: { type: 'number' },
+  rate: { type: 'number' },
+  newPriceCents: { type: 'number' },
+  usedPriceCents: { type: 'number' },
+  relistFeeCents: { type: 'number' },
+  repairQuoteCents: { type: 'number' },
+} as const;
+
+/** Closed listing schema shared by the auction tools. */
+const AUCTION_LISTING_ID_PROPERTIES = {
+  listingId: { type: 'string' },
+  listing_id: { type: 'string' },
+  id: { type: 'string' },
+} as const;
+
+/** Closed reserve schema shared by list and relist. */
+const AUCTION_RESERVE_PROPERTIES = {
+  reservePriceCents: { type: 'number' },
+  reserve_price_cents: { type: 'number' },
+} as const;
 
 /**
- * The one machinery valuation authority for auction. F49-02: the engine hammer
- * uses a full-condition/gentler-hours basis, while NAV and the direct-sale
- * quote use `resaleValueCents` with the used-sale haircut. Liquidating at the
- * former reliably pumped NAV. The persisted resale mark is therefore the
- * ceiling; the seeded day noise may lift the hammer only inside the published
- * `AUCTION_MARKET_NOISE_PCT` band. Quotes and settlement call this one helper.
+ * Refusal when an ordered machine is not on the farm yet. Purpose: an
+ * undelivered order belongs to the signed purchase until delivery, not to the
+ * auction ring; mirror the direct-sale gate so listing/settling/relisting all
+ * refuse with the same code and the enabling cancel route.
  */
-export function machineryAuctionQuoteFor(
-  state: FarmState,
+function undeliveredMachineRefusal(
   machine: FarmState['machinery']['machines'][number],
-  seed: string,
-): MachineryAuctionQuote {
-  const bookCents = fullConditionValueCents(machine);
-  const persistedMark = machine.resaleValueCents;
-  const navMarkCents = Math.max(
-    0,
-    Math.round(
-      typeof persistedMark === 'number' && Number.isFinite(persistedMark)
-        ? persistedMark
-        : machineSaleQuoteCents(machine, {
-            yearIndex: state.clock.yearIndex,
-            day: state.clock.day,
-          }),
-    ),
-  );
-  const realised = auctionRealisedGrossCents({
-    bookCents,
-    condition: machine.condition,
-    engineHours: machine.engineHours ?? null,
-    seed,
-    yearIndex: state.clock.yearIndex,
-    day: state.clock.day,
-    machineId: machine.machineId,
-    ...(machine.acquisitionYearIndex === undefined ||
-    machine.acquisitionDay === undefined
-      ? {}
-      : {
-          acquisitionYearIndex: machine.acquisitionYearIndex,
-          acquisitionDay: machine.acquisitionDay,
-        }),
-  });
-  const authorityCeilingCents = Math.round(
-    navMarkCents * (1 + AUCTION_MARKET_NOISE_PCT),
-  );
-  const grossCents = Math.min(realised.grossCents, authorityCeilingCents);
+  listingId?: string,
+): { code: 'MACHINE_NOT_DELIVERED'; data: Record<string, unknown> } {
   return {
-    bookCents,
-    navMarkCents,
-    uncappedGrossCents: realised.grossCents,
-    grossCents,
-    noisePct: realised.noisePct,
-    cappedByAuthority: grossCents < realised.grossCents,
-    settlement: auctionSettlement(grossCents),
+    code: 'MACHINE_NOT_DELIVERED',
+    data: {
+      ...(listingId === undefined ? {} : { listingId }),
+      machineId: machine.machineId,
+      availableDay: machine.availableDay ?? null,
+      availableYearIndex: machine.availableYearIndex ?? null,
+      reason:
+        'machine has not been delivered yet; cancel the order instead of auctioning it',
+      enablingTool: 'cancel_machine_order',
+    },
   };
 }
 
@@ -109,13 +92,23 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'List a machine at auction with an optional reserve in cents. The hammer price is book × condition × hours × age × market-day noise (machinery.auction stream); the reserve is compared against that gross hammer, not the net after the 3% commission and transport. A reserve above the hammer fails as not_sold and posts the flat 7,500¢ failed-sale fee once; relisting does not charge it again.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          machineId: { type: 'string' },
+          machine_id: { type: 'string' },
+          ...AUCTION_RESERVE_PROPERTIES,
+          ...AUCTION_IGNORED_PRICE_PROPERTIES,
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
           ...input,
           seed: context?.seed ?? 'farmbench',
         });
-        const machineId = stringArg(input, 'machineId');
+        const machineId = stringArgAny(input, 'machineId', 'machine_id');
         const machine = state.machinery.machines.find(
           (item) => item.machineId === machineId,
         );
@@ -128,6 +121,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             code: 'LEASED_MACHINE',
             data: { machineId, reason: 'leased kit cannot be auctioned' },
           };
+        }
+        if (
+          !machineDelivered(machine, state.clock.yearIndex, state.clock.day)
+        ) {
+          return { state, ...undeliveredMachineRefusal(machine) };
         }
         if (boundMachineIds(state.workOrders).includes(machineId)) {
           return {
@@ -255,6 +253,14 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Settle an open machinery auction listing: draws the hammer price, pays commission and transport on a sale, or records not_sold when the gross hammer fails the reserve. No guaranteed book value; a failed reserve posts the flat 7,500¢ failed-sale fee once at settlement.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...AUCTION_LISTING_ID_PROPERTIES,
+          ...AUCTION_IGNORED_PRICE_PROPERTIES,
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
@@ -297,6 +303,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             code: 'UNKNOWN_MACHINE',
             data: { machineId: listing.machineId },
           };
+        }
+        if (
+          !machineDelivered(machine, state.clock.yearIndex, state.clock.day)
+        ) {
+          return { state, ...undeliveredMachineRefusal(machine, listingId) };
         }
         if (boundMachineIds(state.workOrders).includes(listing.machineId)) {
           return {
@@ -349,7 +360,12 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         // F49-02: one valuation authority for quote and settlement. The
         // persisted resale (NAV) mark caps the engine hammer; only the
         // published market-noise band can lift it above NAV.
-        const quote = machineryAuctionQuoteFor(state, machine, seed);
+        const quote = machineryAuctionQuoteFor(
+          state,
+          machine,
+          seed,
+          listing.relistCount ?? 0,
+        );
         const { bookCents, grossCents, navMarkCents } = quote;
         const reserveMet = auctionMeetsReserve(
           grossCents,
@@ -398,6 +414,10 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               : state;
           const relistCostCents =
             (listing.relistCostCents ?? 0) + failedSaleFeeCents;
+          const unsoldNoticeId = `NOTICE-MACHINE-AUCTION-UNSOLD-${listingId}`;
+          const unsoldNoticeAlreadyPresent = charged.notices.some(
+            (notice) => notice.id === unsoldNoticeId,
+          );
           const listings = [...(charged.machineAuctions ?? [])];
           listings[index] = {
             ...listing,
@@ -409,18 +429,20 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             state: {
               ...charged,
               machineAuctions: listings,
-              notices: [
-                ...charged.notices,
-                {
-                  id: `NOTICE-MACHINE-AUCTION-UNSOLD-${listingId}`,
-                  day: state.clock.day,
-                  yearIndex: state.clock.yearIndex,
-                  phase: state.clock.phase,
-                  code: 'MACHINE_AUCTION_UNSOLD',
-                  message: `Auction ${listingId} passed its reserve; relist to try another sale day`,
-                  enablingTool: 'relist_machine_auction',
-                },
-              ],
+              notices: unsoldNoticeAlreadyPresent
+                ? charged.notices
+                : [
+                    ...charged.notices,
+                    {
+                      id: unsoldNoticeId,
+                      day: state.clock.day,
+                      yearIndex: state.clock.yearIndex,
+                      phase: state.clock.phase,
+                      code: 'MACHINE_AUCTION_UNSOLD',
+                      message: `Auction ${listingId} passed its reserve; relist to try another sale day`,
+                      enablingTool: 'relist_machine_auction',
+                    },
+                  ],
             },
             code: 'OK',
             data: {
@@ -431,6 +453,9 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               navMarkCents,
               uncappedGrossCents: quote.uncappedGrossCents,
               cappedByAuthority: quote.cappedByAuthority,
+              authorityCeilingCents: quote.authorityCeilingCents,
+              wearPct: quote.wearPct,
+              agingPct: quote.agingPct,
               grossCents,
               noisePct: quote.noisePct,
               reservePriceCents: listing.reservePriceCents ?? null,
@@ -450,10 +475,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
         // the capped, single-authority gross.
         const settlement = quote.settlement;
         const proceeds = settlement.netCents;
-        const bookValue = machineBookValueCents(
-          machine,
-          accountBalanceCents(state.ledger, 'equipment'),
-        );
+        const bookValue = machineBookValueCents(machine);
         const gainCents = Math.max(0, proceeds - bookValue);
         const lossCents = Math.max(0, bookValue - proceeds);
         const entries = [
@@ -499,7 +521,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             ? applyEffects(state, [
                 {
                   type: 'post',
-                  memo: `Auction sale ${machine.equipmentId ?? machine.machineId}`,
+                  memo: `Equipment sale ${machine.machineId}`,
                   entries,
                 },
               ])
@@ -540,6 +562,9 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             navMarkCents,
             uncappedGrossCents: quote.uncappedGrossCents,
             cappedByAuthority: quote.cappedByAuthority,
+            authorityCeilingCents: quote.authorityCeilingCents,
+            wearPct: quote.wearPct,
+            agingPct: quote.agingPct,
             grossCents: settlement.grossCents,
             noisePct: quote.noisePct,
             reserveMet,
@@ -564,7 +589,16 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
       action: 'relist_auction',
       phase: 'M/A/E',
       description:
-        'Relist a not_sold machinery auction for another sale day. The flat failed-sale fee was already posted by settle_machine_auction when the reserve failed, so relisting never charges it again; an optional new reserve replaces the failed one.',
+        'Relist a not_sold machinery auction for another sale day. The flat failed-sale fee was already posted by settle_machine_auction when the reserve failed, so relisting never charges it again; an optional new reserve replaces the failed one. Each relist bumps the listing attempt counter so the next hammer draw is a fresh seed even on the same calendar day.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...AUCTION_LISTING_ID_PROPERTIES,
+          ...AUCTION_RESERVE_PROPERTIES,
+          ...AUCTION_IGNORED_PRICE_PROPERTIES,
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
@@ -613,6 +647,11 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
               enablingTool: 'terminate_lease',
             },
           };
+        }
+        if (
+          !machineDelivered(machine, state.clock.yearIndex, state.clock.day)
+        ) {
+          return { state, ...undeliveredMachineRefusal(machine, listingId) };
         }
         if (boundMachineIds(state.workOrders).includes(listing.machineId)) {
           return {
@@ -678,12 +717,14 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
           reservePriceCents = reserveRaw;
         }
         const relistCostCents = listing.relistCostCents ?? 0;
+        const relistCount = (listing.relistCount ?? 0) + 1;
         const listings = [...(state.machineAuctions ?? [])];
         listings[index] = {
           ...listing,
           status: 'relisted',
           ...(reservePriceCents !== undefined ? { reservePriceCents } : {}),
           relistCostCents,
+          relistCount,
         };
         return {
           state: { ...state, machineAuctions: listings },
@@ -693,6 +734,7 @@ export const auctionToolEntries: readonly OrderedToolDefinition[] = [
             status: 'relisted',
             relistFeeCents: 0,
             relistCostCents,
+            relistCount,
             reservePriceCents: reservePriceCents ?? null,
             dealerMarketContext: { ...dealerQuote, relatedMachineId: null },
             ignoredArgs: dealerQuote.ignoredArgs,

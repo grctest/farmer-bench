@@ -122,3 +122,72 @@ Key observed values:
 - **Committed seed-1 reference artifact has no spatial evidence.** It contains
   `finalStateHash` and timing only, so it cannot demonstrate isolation over a
   full year; this is recorded as F-07.
+
+## Post-implementation verification (2026-01-01)
+
+Re-checked against the current tree after implementing F-01 (reset scoping),
+F-03, F-06, F-07 and F-08 (F-02/F-04/F-05 were already fixed in the tree and
+re-verified).
+
+### Commands and results
+
+```text
+$ bun test tests/unit/cross-session-cache-isolation.test.ts
+8 pass, 0 fail, 44 expect() calls (29.39s)
+  - get_grid_status reports the queried session own world tick stats
+  - session telemetry lists only its own rollup cache scope
+  - get_grid_status publishes world orientation and full cache telemetry before first tick  (new)
+  - get_grid_status exposes full cache stats and field/stale rollups after a tick          (new)
+  - rolling back a session clears stale rollup generations
+  - notifyZoneCommits with a target cache does not bump other live caches
+```
+
+```text
+$ bun test tests/unit/engine/zone-commit-grid-delta.test.ts
+6 pass, 0 fail, 23 expect() calls (8.01s)
+  - a scoped zone delta never drains into another session world
+  - an unscoped pending delta is ignored by a world-scoped tick
+  - resetGridTickStore(world) keeps other worlds pending zone deltas   (new)
+```
+
+```text
+$ bun scripts/bench/grid-isolation-probe.ts --seed 1 --phases 1
+kind: grid-isolation-probe
+worldScopeA: world-2, worldScopeB: world-3
+distinctWorlds: true, distinctCaches: true
+checksumA: 4fd6d981, checksumB: 4fd6d981
+checksumAAfterMutation: 382a8ac3
+checksumBAfterAOnlyMutation: 4fd6d981
+aChanged: true, bUnchanged: true
+cacheA: {version:1, entries:12, hits:2, misses:12, bumps:1,
+         lastBumpReason:"tick:morning:1", staleEntries:0}
+cacheB: {version:1, entries:12, hits:2, misses:12, bumps:1,
+         lastBumpReason:"tick:morning:1", staleEntries:0}
+openingLiveGridA[0].liveGrid: {allocated:false, seed:"1", worldScope:"world-2",
+  cache:{scope:"world-2", version:0, entries:0, hits:0, misses:0, bumps:0,
+         lastBumpReason:null, staleEntries:0}, ...}
+```
+
+```text
+$ bun scripts/bench/tick-bench.ts --ticks 1
+synthetic realism_v1 ... p95=0.845ms ... (script runs with new grid telemetry imports)
+```
+
+```text
+$ bunx biome check <all touched files>
+Formatted 1 file (grid-isolation-probe.ts); check passes.
+```
+
+```text
+$ bun run lat check
+308 pre-existing repo-wide errors; 0 mention spatial-realism (our edit introduced none).
+```
+
+### Artifacts intentionally not regenerated
+
+- `realism/bench/bench.json` — full-year regeneration is out of scope and would
+  require a ~40-minute year run. The script now writes `gridLiveChecksum` and
+  `rollupCache` fields on the next `--year` run; existing keys (`finalStateHash`,
+  timings) are unchanged so comparability is preserved.
+- `tests/unit/parallel-rollup-cache.test.ts` (pre-existing 7/7 audit run) was
+  not re-run in this pass; its scope is covered by the two targeted suites above.

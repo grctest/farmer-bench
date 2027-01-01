@@ -77,3 +77,36 @@ their partial logs are not used as evidence.
 | `lat.md/tool-catalog.md#Info, compliance, and systems` | yes |
 | `lat.md/precision-agronomy.md#Strip trials` | yes |
 | `lat.md/information-programs.md#Sensors and subscriptions` | yes |
+
+---
+
+## Implementation verification (2026-12-30)
+
+Commands were run from `/workspace/farmer-bench` with fixed seed `1` and
+narrow scope (no full suite, no golden/reference regeneration).
+
+| Command | Result | What it proved |
+|---|---|---|
+| `bunx biome check --write <touched files>` | pass (format/import fixes applied; remaining warnings only) | lint/format of all edited source and test files |
+| `bun test tests/unit/information-roi-fixes.test.ts` | **8 pass / 0 fail** | zoned stand paid scouting + gate, free walk pressure-only, 1-year strip-trial low-confidence decision and `recommendedVarietyForCrop`, orientation info slice/sensor enabling tool/levers/trial+forecast pricing, `get_trial_results` fieldId filter, `run_strip_trial` on `corn_early`, alias removal, `manage_work_windows days` forecast |
+| `bun test tests/unit/final-bio-weeds.test.ts tests/unit/final-pest-economy.test.ts` | **14 pass / 0 fail** | spray-gate behaviour preserved after requiring a paid threshold decision |
+| `bun test tests/unit/tools/enh-info-value.test.ts tests/unit/engine/work-windows.test.ts` | 15 pass / 1 fail (unrelated pre-existing `SMOKE_RESTRICTED` vs `PRECONDITION_FAILED`) | info-value still passes; work-window forecast helper compiled and the rest of the file passed |
+| `bun test tests/unit/tools/information-economy.test.ts` | 14 pass / 1 fail (pre-existing season-brittle `p90 >= 0` at day 15) | marketing-plan test uses the canonical tool after alias removal; all information-economy journeys pass |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 4 pass / 2 fail (6 unrelated parallel-audit tool additions; unrelated `sell_structure` invariant error) | the three removed aliases are absent from the canonical surface |
+| `bun run prompt_results/.../probes/probe-10-zoned-field-bypass.seed1.ts` | exit 0 | after H1: `scout_field_visit` persists a `treatment`; `scout_field` returns `OK`; spray gate distinguishes a pressure-only walk |
+| `bun run prompt_results/.../probes/probe-01-orientation-exposures.seed1.ts` | exit 0 | `observationInfoSlicePresent: true`; sensor row `enablingTool: "buy_sensor"`; four info opportunities; `pricingTrialFirst` populated; `postGetTrialResults` returns `OK` |
+| `bun run prompt_results/.../probes/probe-05-strip-trial-decision.seed1.ts` | exit 0 | one-year trial at day 300 now returns `decisionVarietyId: "corn_full_110rm"` (all three durations) |
+| `bun run prompt_results/.../probes/probe-06-catalog-and-duplicates.seed1.ts` | exit 0 | `duplicateNames: []` |
+| `bun run types` | timed out after 240 s (environment-limited; a scoped `tsc --noEmit` on the touched files also exceeded 180 s because of the transitive import graph) | no type-check failure was observed before the timeout; runtime behaviour was verified by the targeted tests above |
+
+Reference artifacts that are now stale and were deliberately not regenerated:
+`docs/reference/tools/observe-15.json` still lists the removed alias tools
+(`list_sensors`, `get_strip_trials`, `set_marketing_plan`), and
+`scripts/checklist-audit.ts` still mentions `set_marketing_plan`. That does not
+affect the runtime tool surface.
+
+### Follow-up: PWS-10 regression (2026-12-30)
+
+- `bun test tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` — **30 pass / 0 fail** after raising `paid_weather_service` relevance to 33 when an info-network seam exists.
+- `bun test tests/unit/information-roi-fixes.test.ts` — **8 pass / 0 fail** after the relevance change.
+- `bunx biome check --write src/farmbench/engine/profit-opportunities.ts` — pass.

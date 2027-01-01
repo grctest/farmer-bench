@@ -1,6 +1,7 @@
 /** Chunk-24 Night wiring: product ledgers, standing, MMP/tax depth, pledges, ARC, audits. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   auditComplianceFilings,
   CONSTRUCTION_REVIEW_PENALTY_CENTS,
@@ -18,7 +19,6 @@ import {
   creditRateBps,
   supplierHoldOnRecord,
 } from '../../../src/farmbench/engine/credit.ts';
-import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { fileLabourFiling } from '../../../src/farmbench/engine/labour-compliance.ts';
@@ -204,6 +204,9 @@ describe('government product ledgers', () => {
     // evidence markers the filing would record when the records exist.
     const evidenced: FarmState = {
       ...packaged.state,
+      // A leveraged farm fails the commercial screen, which is the prerequisite
+      // for the FSA direct fallback.
+      finance: { ...packaged.state.finance, debtCents: 10_000_000 },
       programsState: {
         applications: [
           ...(packaged.state.programsState?.applications ?? []),
@@ -256,17 +259,20 @@ describe('government product ledgers', () => {
       lineLimit: { limitCents: number };
     };
     expect(data.inReviewWindow).toBe(true);
-    // The opening farm holds no insurance policy, lease copies, crop plan or
-    // prior-year return, so caller labels alone cannot complete the package.
+    // The opening farm holds no insurance policy, lease copies or crop plan,
+    // so caller labels alone cannot complete the package. LCF-01: a year-zero
+    // run accepts the opening-year no-prior-return rule instead of demanding a
+    // tax return that cannot exist.
     expect(data.packageComplete).toBe(false);
+    expect(data.missingEvidence.map((entry) => entry.document).sort()).toEqual([
+      'crop_plan',
+      'insurance_proof',
+    ]);
     expect(
-      data.missingEvidence.map((entry) => entry.document).sort(),
-    ).toEqual(['crop_plan', 'insurance_proof', 'prior_year_tax_return']);
-    expect(
-      data.missingEvidence.find(
+      data.missingEvidence.some(
         (entry) => entry.document === 'prior_year_tax_return',
-      )?.enablingTool,
-    ).toBe('advance_one_day');
+      ),
+    ).toBe(false);
     // The empty opening borrowing base is floored at the tier cap, so a
     // review-window filing cannot persist a zero ceiling.
     expect(data.lineLimit.limitCents).toBeGreaterThanOrEqual(100_000);
@@ -472,10 +478,24 @@ describe('government product ledgers', () => {
 describe('pledge writer and lien guard', () => {
   test('pledge blocks the guard until a lien release', async () => {
     const run = await createRun({ seed: 'pledge-guard' });
-    const collateralId = run.state.inventory[0]?.id ?? 'L-001';
+    const grainLot = {
+      id: 'L-GUARD-CORN',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 46_000,
+      grade: 'US No. 1',
+      moisturePct: 14,
+      storageStructureId: 'elevator',
+    };
+    const state: FarmState = {
+      ...run.state,
+      inventory: [...run.state.inventory, grainLot],
+    };
+    const collateralId = grainLot.id;
     expect(lienSaleGuard([], collateralId).allowed).toBe(true);
     // Stored grain is pledgeable only with a live warehouse receipt.
-    const receipt = invokeFinance(run.state, 'record_warehouse_receipt', {
+    const receipt = invokeFinance(state, 'record_warehouse_receipt', {
       lotId: collateralId,
     });
     expect(receipt.code).toBe('OK');
@@ -524,14 +544,26 @@ describe('pledge writer and lien guard', () => {
 
   test('a payoff releases only the collateral bound to its loan', async () => {
     const run = await createRun({ seed: 'pledge-loan-binding' });
-    const candidateLots = run.state.inventory.filter(
-      (lot) => lot.valueCents > 0,
-    );
-    const boundLot = candidateLots[0];
-    const otherLot = candidateLots[1];
-    if (boundLot === undefined || otherLot === undefined) {
-      throw new Error('missing two valuable lots');
-    }
+    const boundLot = {
+      id: 'L-BOUND-CORN',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 46_000,
+      grade: 'US No. 1',
+      moisturePct: 14,
+      storageStructureId: 'elevator',
+    };
+    const otherLot = {
+      id: 'L-OTHER-CORN',
+      productId: 'corn',
+      quantity: 100,
+      unit: 'bu',
+      valueCents: 46_000,
+      grade: 'US No. 1',
+      moisturePct: 14,
+      storageStructureId: 'elevator',
+    };
     const loanId = 'credit-secured-test-loan';
     const ledger = postLedgerEntry(
       run.state.ledger,
@@ -544,6 +576,7 @@ describe('pledge writer and lien guard', () => {
     );
     const base: FarmState = {
       ...run.state,
+      inventory: [...run.state.inventory, boundLot, otherLot],
       ledger,
       finance: {
         ...run.state.finance,
@@ -707,7 +740,21 @@ describe('standing band, guarantees, returned payments and holds', () => {
   test('returned payment posts the fee, downgrades, holds and blocks supplier credit', async () => {
     const run = await createRun({ seed: 'returned-payment' });
     const finesBefore = accountBalanceCents(run.state.ledger, 'fines');
-    const recorded = invokeFinance(run.state, 'record_returned_payment', {
+    // LCF-05: a returned payment now requires a state-backed failed payment.
+    const failedPayment: FarmState = {
+      ...run.state,
+      finance: {
+        ...run.state.finance,
+        mandatoryPaymentFailure: {
+          kind: 'lease_rent',
+          yearIndex: run.state.clock.yearIndex,
+          day: run.state.clock.day,
+          amountCents: 100_000,
+          shortfallCents: 100_000,
+        },
+      },
+    };
+    const recorded = invokeFinance(failedPayment, 'record_returned_payment', {
       supplierId: 'SUP-1',
     });
     expect(recorded.code).toBe('OK');
@@ -825,7 +872,8 @@ describe('tax depth', () => {
     expect(validation.ok).toBe(false);
     expect(validation.violations).toContain('BASIS_NOT_RECORDED');
     expect(validation.ignoredArgs).toContain('assetCostCents');
-    expect(validation.ignoredArgs).toContain('expensingLimitCents');
+    // A valid expensing limit within the Section 179 cap is honoured.
+    expect(validation.ignoredArgs).not.toContain('expensingLimitCents');
     expect(
       (data['depreciationSchedule'] as number[]).reduce((a, b) => a + b, 0),
     ).toBe(0);

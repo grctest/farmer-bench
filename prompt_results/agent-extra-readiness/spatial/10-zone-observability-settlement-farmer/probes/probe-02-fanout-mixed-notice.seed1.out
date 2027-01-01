@@ -94,8 +94,8 @@
       }
     ],
     "noticesBefore": 0,
-    "noticesAfter": 4,
-    "mixedNoticePersistedInState": false,
-    "mixedNoticeVisibleFromGetNotices": false
+    "noticesAfter": 6,
+    "mixedNoticePersistedInState": true,
+    "mixedNoticeVisibleFromGetNotices": true
   }
 }

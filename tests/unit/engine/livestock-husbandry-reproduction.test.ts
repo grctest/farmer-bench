@@ -398,14 +398,14 @@ describe('parasite and chronic-care programmes', () => {
     };
     const rotated = manageLivestock(
       targeted,
-      { action: 'drench', herdId: herd.id, product: 'wormer-b' },
+      { action: 'drench', herdId: herd.id, product: 'wormer' },
       { catalog },
     );
     expect(rotated.code).toBe('OK');
     expect((rotated.data as { efficacy: number }).efficacy).toBe(0.95);
     const repeated = manageLivestock(
       rotated.state,
-      { action: 'drench', herdId: herd.id, product: 'wormer-b' },
+      { action: 'drench', herdId: herd.id, product: 'wormer' },
       { catalog },
     );
     expect(repeated.code).toBe('RESISTANCE_RISK');
@@ -572,9 +572,7 @@ describe('treatment precision', () => {
       { catalog },
     );
     expect(over.code).toBe('OVERDOSE_RISK');
-    expect((over.data as { withdrawalTicks: number }).withdrawalTicks).toBe(
-      144,
-    );
+    expect((over.data as { withdrawalTicks: number }).withdrawalTicks).toBe(21);
   });
 });
 

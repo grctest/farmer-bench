@@ -5,7 +5,43 @@ tree on 2026-12-28.
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional for the audited scope — all 18 findings are implemented and
+verified by targeted regressions.**
+
+- **Technical support: complete for the audited scope.** The end-to-end loop
+  (`build_fish_pond` → `stock_fish_pond` → `advanceAquacultureNight` →
+  `create_fish_harvest_work_order` / `activate_work_order` →
+  `harvest_fish_pond` → `sell_fish`, plus `manage_fish_pond`
+  care/aerate/treat/repair/digest) is wired, persisted, invariant-checked,
+  observable and priced in NAV. The scheduler keeps fish-harvest orders active
+  (F-01), siting preview and build share the ownership and 30 m water-setback
+  gates plus a persisted runoff-contamination model (F-02, F-03), residue is
+  observable and digestible once per pond-year (F-04), a stocked pond cannot be
+  sold as a structure (F-05), blocked fish lots are skipped and disposable
+  (F-06), a named disease episode replaces the heuristic-only alert (F-07),
+  pond status publishes per-pond economics and payback (F-08), pond care
+  reserves capacity and writes a care ledger (F-09), the `manage_fish_pond`
+  schema is closed (F-10), delivered water/shortage are published (F-11), the
+  grade-C doc is corrected (F-12), season symbols are re-exported (F-13),
+  mature-pond maintenance feed and all write-only seams are wired (F-14), an
+  acute oxygen collapse reaches the mass-mortality branch (F-15), pond ids use
+  a monotonic sequence (F-16), `CARE_TASK_SPECS.pond` is the single authority
+  (F-17), and season-bound tools are availability-gated with required args
+  (F-18).
+- **Economic viability: marginal and capital-heavy (design constants
+  unchanged).** Source arithmetic still shows a positive per-acre operating
+  margin only with regular care and a 35-acre minimum pond parcel; the shared
+  constants (400,000¢/acre, 500¢/lb) were deliberately not recalibrated.
+  `get_fish_pond_status` now publishes the per-pond capital, variable cost,
+  expected survival and payback so the economics are visible to an agent.
+- **Runtime probe: not performed.** No fixed-seed dispatcher probe was
+  authorised; every finding is `source-verified` and now covered by targeted
+  unit/tool regressions (see `findings-and-fixes.md#implementation-status` and
+  `verification.md`).
+
+### Original audit verdict (2026-12-28, retained as evidence)
+
+**Partially functional (pre-remediation tree).**
 
 - **Technical support: partial.** The complete intended loop exists at source and is
   wired through the public dispatcher (`build_fish_pond` → `stock_fish_pond` →
@@ -86,6 +122,35 @@ tree on 2026-12-28.
 | F-16 | Low | 20-pond cap is unreachable with the six-parcel catalog; pond ids can be reused after sale |
 | F-17 | Low | `CARE_TASK_SPECS.pond` is defined but unreferenced by the pond care path |
 | F-18 | Low | Fish mutation tools are not season-gated in availability; empty calls dispatch to UNKNOWN_ID |
+
+## Implementation status (post-remediation, 2026-12-30)
+
+All 18 findings are implemented and covered by targeted regressions in
+`tests/unit/entity-readiness/animals-fish-pond.test.ts`:
+
+| Id | Status |
+|---|---|
+| F-01 | Implemented and verified (scheduler keeps fish-harvest orders active; harvest succeeds after a scheduler pass) |
+| F-02 | Implemented and verified (ownership gate in `fishPondFieldBuildBlock`) |
+| F-03 | Implemented and verified (30 m water setback gate + runoff `contaminationPct` model) |
+| F-04 | Implemented and verified (`residueLb` readout + once-per-year `digest` action) |
+| F-05 | Implemented and verified (`structureInUse` refuses a stocked pond) |
+| F-06 | Implemented and verified (blocked lots skipped; `dispose_unsound_fish_lot`) |
+| F-07 | Implemented and verified (named disease episode with treatment window) |
+| F-08 | Implemented and verified (`pondEconomics` in `get_fish_pond_status`) |
+| F-09 | Implemented and verified (pond care ledger + daily capacity reservation) |
+| F-10 | Implemented and verified (closed `manage_fish_pond` schema incl. `points`) |
+| F-11 | Implemented and verified (`waterDeliveredLToday` / `waterShortagePct` published) |
+| F-12 | Implemented and verified (`lat.md/livestock-systems.md` grade-C wording fixed) |
+| F-13 | Implemented and verified (season symbols re-exported from `animal-enterprises.ts`) |
+| F-14 | Implemented and verified (post-maturity maintenance feed; `worstNightDeaths`/`sourcePondId` read) |
+| F-15 | Implemented and verified (acute oxygen collapse reaches mass-mortality branch) |
+| F-16 | Implemented and verified (monotonic pond-id sequence) |
+| F-17 | Implemented and verified (`CARE_TASK_SPECS.pond` is the care authority) |
+| F-18 | Implemented and verified (season availability predicates + required args) |
+
+See `findings-and-fixes.md#implementation-status` for files, symbols and
+evidence, and `verification.md` for the exact commands run.
 
 ## Report contents
 

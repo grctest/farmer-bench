@@ -42,3 +42,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** Field-level intake now debits every eligible pasture field proportionally (F1), and a herd with a persisted paddock draws only that paddock instead of the field pool (F9). Paddock Night rest still owns decay under `advancePaddocksNight` and `rotate_pasture` no longer grants instant rest (F12). Verified by the F1/F9/F12 regression tests.
+

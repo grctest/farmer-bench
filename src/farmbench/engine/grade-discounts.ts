@@ -34,6 +34,12 @@ export const GRADE_DISCOUNTS: Readonly<Record<string, number>> = {
   preserved: 0,
   frozen: 0,
   cured: 0,
+  // Finished flower-line profile grades stamped when the raw bunch carried no
+  // florist label. They are already priced by the engine register quote, so
+  // they stay at par instead of taking the 5% unknown-grade default.
+  bouquet: 0,
+  wreath: 0,
+  dried: 0,
   // Published housing grade label: a verified free-range egg pays the
   // housing premium, not a generic unknown-grade haircut.
   'free-range A': 0,

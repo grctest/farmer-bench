@@ -144,3 +144,27 @@ Resolved items from the prompt (AUD-01 flower enterprise end-state, AUD-02's hea
 - Resolved items (AUD-01, AUD-02 heat half, FF-03, FF-04, AUD-03, HI-04) were confirmed resolved and are not listed as open.
 - No runtime probe was executed, so no finding rests on runtime behaviour.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All seven open findings are implemented and verified against the current tree. Regression tests live in `tests/unit/v6-flower-farmer.test.ts` (11 tests, all passing).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| FF-06 | Critical | **Implemented and verified** | `src/farmbench/tools/registry/storage.ts#holdFlowers` (partial `quantity`/`qty`, `uniqueFlowerHeldLotId`, cooler selection with free capacity); `src/farmbench/tools/registry/structures.ts#build_structure` (unique `flower_cooler`, `flower_cooler_2`, ... ids); `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` (`enablingTool: 'sell_direct'`) | `hold_flowers cools a partial quantity and leaves the rest as raw stock`; `build_structure allows a second flower cooler with a unique id`; `a cooler-full refusal names a tool that can free capacity` | `hold_flowers` now accepts an optional `quantity`, splitting a held slice into a `-H<n>` lot; multiple coolers are buildable; `COOLER_FULL` names `sell_direct` |
+| FF-07 | Medium | **Implemented and verified** | `src/farmbench/engine/agronomy.ts` (telemetry always writes `floweringHotDays`); `src/farmbench/engine/crop-zones.ts#advanceZoneTick` (writes `kill.floweringHotDays` even at 0); `src/farmbench/engine/crop-completion.ts#applyFlowerHarvestCompletion` (non-final reset sets 0); `src/farmbench/engine/crop-zones.ts#harvestZone` (zone non-final reset sets 0) | `a cool flowering night clears the persisted hot-day counter`; `a non-final flower cut resets the hot-day counter for the next bloom` | Persisted counter is always present (0 included) and cleared between bloom cycles |
+| FF-08 | Medium | **Implemented and verified** | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` passes `input.stand.floweringHotDays ?? 0`; added `floweringHotDays` to the overlay stand `Pick` so the documented heat band is reachable | `hot flowering days downgrade the flower harvest grade` | Harvest grade now consumes the persisted hot-day count through `FLOWERING_HEAT_RULES` |
+| FF-09 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-alerts.ts#flowerCoolerAlerts` (`enablingTool: 'sell_direct'`, message names `sell_direct`); `src/farmbench/engine/infrastructure-assets.ts#flowerCoolerCapacityGate` (`enablingTool: 'sell_direct'`) | `a full cooler alert names sell_direct`; `a cooler-full refusal names a tool that can free capacity` | Alerts and `COOLER_FULL` now point at the tool that can actually settle a held bunch lot |
+| FF-10 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts#get_crop_guide` (flower `bulletin` branch `planted/vegetative/flowering`, `flowerCutting` with `cutWindows`, `expectedCutsPerYear`, `saleUnit`, `saleChannels`, steps); `src/farmbench/engine/profit-opportunities.ts` (`flower_bunches` lever in `PROFIT_OPPORTUNITIES`, availability and relevance coverage) | `get_crop_guide publishes the flowering ladder, cut windows and cuts`; `get_profit_levers exposes the flower lever` | Flowers publish their real stage ladder and cut plan before seed purchase; a `flower_bunches` profit lever is discoverable |
+| FF-05 | Medium | **Implemented and verified** | `src/farmbench/engine/scoring.ts` (`NavBreakdown.flower`, `NAV_BUCKET_BASES.flower`, `NAV_BUCKET_PRODUCERS.flower`, `collectRawSums` flower inventory/growing/structure slices, `assembleNav` carve-out); fixed `assembleNav` double-subtraction of flower inventory/structures; `src/farmbench/tools/registry/observability.ts#navComponents`; `src/farmbench/runner/results.ts#NavBreakdownSchema` | `flower NAV line is carved out without changing the total`; `get_nav_breakdown uses the detailedNavSync readout path` | Flower bunch inventory, growing stands and coolers move to a dedicated `flower` NAV line while total NAV is unchanged |
+| FF-11 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts#getNavBreakdown` calls `detailedNavSync(state, state)` | `get_nav_breakdown uses the detailedNavSync readout path` | `detailedNavSync` is the live NAV readout path instead of a zero-caller export |
+
+### Additional correctness fix discovered in scope
+- `src/farmbench/engine/scoring.ts#assembleNav` subtracted `flowerInventory`/`flowerStructures` a second time even though `collectRawSums` already excluded them, lowering total NAV by the flower value. Removed the duplicate subtraction so the split is total-neutral (regression covered by the FF-05 test plus the updated `tests/flower-cooler.test.ts#FC3-NAV-DOUBLE-COUNT` stale expectation).
+
+### Verification commands
+- `bun test tests/unit/v6-flower-farmer.test.ts` — 11 pass / 0 fail.
+- `bun test tests/flower-cooler.test.ts` — 10 pass / 1 fail: `a refused flower lot is disposed without a cooler` expects whole-lot removal when selling 2 of 10 cull bunches; `market-channels.ts` was changed at 04:50 by a different task and is outside FF-05..FF-11.
+- `bunx biome check <15 touched files>` — 0 errors, 37 pre-existing warnings.

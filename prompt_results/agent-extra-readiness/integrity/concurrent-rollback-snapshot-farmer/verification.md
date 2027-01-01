@@ -60,3 +60,39 @@ No `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**` docs were read
   cache reset, length-only transcript restore, snapshot mutation, stale `lastStats`, missing
   batch-policy disclosure.
 
+
+## Post-implementation verification (2026-12-31)
+
+Fresh evidence after the fixes. The original audit evidence above is unchanged.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/invoke-batch-independence.test.ts` | 14 pass, 0 fail, 77 expect() calls (39.8 s) |
+| `bun test tests/unit/cross-session-cache-isolation.test.ts` | 6 pass, 0 fail (45.5 s) |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "snapshot/restore covers mutable transcript and round state"` | 1 pass, 0 fail (10.7 s) |
+| `bun test tests/unit/runner/dispatcher-telemetry.test.ts` | 3 pass, 0 fail (10.1 s) |
+| `bun test tests/unit/runner/m6-batch-bait.test.ts` | 2 pass, 0 fail (9.7 s) |
+| `bun prompt_results/agent-extra-readiness/integrity/concurrent-rollback-snapshot-farmer/probes/probe-rollback.seed1.ts > prompt_results/.../probes/probe-rollback.seed1.after.out` | exit 0; fresh probe captured |
+| `bunx biome check src/farmbench/runner/session-snapshot.ts src/farmbench/runner/dispatcher.ts src/farmbench/tools/tool-codes.ts tests/unit/runner/invoke-batch-independence.test.ts tests/unit/zz-todo-v3-contracts.test.ts` | 0 errors, 5 warnings (pre-existing style warnings) |
+| `lat check` | 262 pre-existing repository errors (missing test sections and over-long leading paragraphs in unrelated files); the edited `runner-internals.md` section was not flagged |
+
+Fresh probe highlights (`probes/probe-rollback.seed1.after.out`):
+
+- `orientation.disclosesSnapshotSeams: true`; `matchingObservationKeys` includes `batchPolicy`
+  and `rollbackAvailable`.
+- `afterBatch`: `ok:[false,false]`, `codes:["BATCH_ROLLED_BACK","UNKNOWN_TOOL"]`,
+  `hasRolledBackField:true`, `logEntrySurvivedBatch:false`, `stateChanged:false`.
+- `afterRestore`: `stateHashMatchesPreBatch:true`, `restoredStoreAliasesSnapshot:false`,
+  `restoredRoundsByPhaseAliasesSnapshot:false`, `restoredIdempotencyAliasesSnapshot:false`,
+  `gridChecksumMatchesPreBatch:true`, `rollupEntriesAfterRestore:0`,
+  `rollupVersionAfterRestore:1 === rollupVersionBeforeBatch:1`.
+- `gridAliasing`: `liveEntryAliasesSnapshotEntry:false`,
+  `mutatedSnapshotAfterLiveChange:false`, `secondRestore.gridChecksumMatchesBeforeMutation:true`.
+- `afterCommitRestore.durableAfterRestore` equals `durableBefore`.
+- `afterStrikeRestore.thirdCallLocked:true` (monotonic counters preserved).
+
+Environment limits (recorded honestly):
+
+- A scoped `tsc --noEmit` over the touched files timed out at 180 s because it resolves the full
+  dependency graph; no type error was observed before the timeout.
+- Full 365-day live dispatcher runs were not executed (unchanged from the original audit).

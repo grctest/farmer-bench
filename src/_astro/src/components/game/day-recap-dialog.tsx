@@ -188,9 +188,9 @@ function NightCloseSection({ context }: { context: TurnContext }) {
         </p>
       ) : (
         <p className="text-xs text-muted-foreground">
-          {night.notices.length === 0
+          {(night.notices ?? []).length === 0
             ? 'Quiet night: no warnings waited for you.'
-            : `${night.notices.length} warning${night.notices.length === 1 ? '' : 's'} waited for you overnight.`}
+            : `${(night.notices ?? []).length} warning${(night.notices ?? []).length === 1 ? '' : 's'} waited for you overnight.`}
         </p>
       )}
       {blocked.length === 0 ? null : (

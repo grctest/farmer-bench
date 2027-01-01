@@ -80,3 +80,29 @@ Key observed outputs (seed `1`):
 - Runtime checks executed: 11
 - Findings: 1 high (F1), 1 medium (F2), 2 low (F3, F4)
 
+
+## Implementation verification (post-fix)
+
+Commands run against the fixed tree, narrowest-first:
+
+| Command | Result |
+|---|---|
+| `bun test tests/withdrawal-subset-farmer-fixes.test.ts` | 6 pass, 0 fail (F1, F2, F4, F5 regression tests) |
+| `bun test tests/unit/engine/enh-slice-26.test.ts` | 16 pass, 0 fail (updated deterministic withdrawal gate contract) |
+| `bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | 23 pass, 0 fail |
+| `bun test tests/unit/engine/livestock-depth-e.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/engine/v3-finance-wiring.test.ts` | 15 pass, 0 fail |
+| `bun /tmp/probe-f3.ts` | `code: OK`, clear flags echoed in `ignoredArgs` (no `VALIDATION_ERROR`) |
+| `bunx biome check <touched files>` | 0 errors in touched files (touched files formatted) |
+| `bunx tsc --noEmit` | exit 0, no type errors |
+
+Observed unrelated failures in the shared tree (not caused by this fix set and
+not touched by it):
+- `tests/sale-lineage.test.ts` fails at module load with
+  `Cannot access 'communityToolEntries' before initialization` (uncommitted
+  registry.ts changes from another workstream).
+- `tests/unit/fail-closed-evidence.test.ts`, `tests/unit/v6-markets-storage.test.ts`,
+  `tests/unit/engine/livestock-dairy-depth.test.ts` and
+  `tests/unit/engine/markets-certification-contracts.test.ts` have pre-existing
+  failures outside the withdrawal-subset scope (`INVARIANT_VIOLATION` on
+  unrelated tools, `transportCondition` echo, over-rate spray label wiring).

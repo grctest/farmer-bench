@@ -19,12 +19,33 @@ export interface FinanceState {
   };
   taxAuditedYear?: number;
   negativeCashDays?: number;
+  /**
+   * Consecutive nights with cash below zero (any overdraft), the clock the
+   * overdraft distress fee reads. `negativeCashDays` counts the deeper
+   * -200,000c threshold used by the `persistent_negative_cash` bankruptcy gate.
+   */
+  overdraftDays?: number;
   insolventDays?: number;
   defaultedLoanId?: string;
   mandatoryPaymentFailure?: MandatoryPaymentFailureState;
   propertyTaxAccrualYearIndex?: number;
   propertyTaxAccruedCents?: number;
   propertyTaxInstallmentsPaid?: number;
+  /** Persisted once-only terminal insolvency settlement marker. */
+  insolvencySettlement?: InsolvencySettlementRecord;
+}
+
+/** Persisted outcome of the one terminal insolvency settlement. */
+export interface InsolvencySettlementRecord {
+  readonly reason: string;
+  readonly terminalDay: number;
+  readonly liquidationDay: number;
+  readonly payoutCents: number;
+  readonly recoveredCents: number;
+  readonly dischargedCents: number;
+  readonly remainingDebtCents: number;
+  readonly liquidationOrder: readonly string[];
+  readonly onceKey: string;
 }
 
 /** Structured term loan state exchanged between types callers. */
@@ -59,5 +80,7 @@ export interface ObligationState {
   id: string;
   kind: ObligationKind;
   dueDay: number;
+  /** Crop year the due day belongs to; absent means the current crop year. */
+  dueYearIndex?: number;
   amountCents: number;
 }

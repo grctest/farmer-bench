@@ -2,7 +2,11 @@
 
 Audit of the single `digester` (biogas) facility: 2,000,000¢ capital, 1,000,000¢/yr flat revenue, 100-head minimum, `digestate` byproduct. Prompt: `prompts/plan-prompt/energy-03-biogas-digester.md`.
 
-## Verdict
+## Implementation status (2026-01-01)
+
+**Fully functional.** All seven findings (F-BG-01 … F-BG-07) are implemented and verified by targeted tests under `tests/unit/biogas-entity-readiness-fixes.test.ts` and `tests/unit/biogas-sales-readiness.test.ts`. `digesterNavDeltaCents()` reconciles with `computeNav`; `applyDigestate` now runs the shared manure winter/setback compliance gates (halving efficacy and recording violations, with only a state-issued variance as exemption); the digester status and observation surface `apply_digestate` as the next enabling tool with a digestate-available alert and report `build_digester` once the 100-head gate is met; the settlement due day is enforced (`NOT_DUE`) at `ENERGY_SETTLEMENT_DAYS`; `apply_digestate` requires `field_id` at the boundary and `settle_biogas_revenue` echoes ignored caller amounts; and retiring a digester writes off any stranded digestate lot. No finding remains open or blocked. See `findings-and-fixes.md` (Implementation status) and `verification.md` for the commands and results.
+
+## Original audit verdict (2026-12-29)
 
 **Partially functional** — source-verified only; the end-to-end loop exists and is reachable, but three source-visible defects remain in the advertised economics, the manure compliance gates and the "next enabling tool" observation. No runtime probe was executed, so runtime success is not claimed.
 

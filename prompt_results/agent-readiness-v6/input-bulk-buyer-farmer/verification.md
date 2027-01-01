@@ -133,3 +133,37 @@ Re-derived from current source on 2026-12-29 against `src/farmbench` and `lat.md
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
 - No source, test, catalog, configuration, or `lat.md/` file modified.
+
+## 10. Post-implementation verification (2026-12-31)
+
+All commands used `timeout 180`. This is a targeted regression pass; no full suite, full type check, benchmark, golden regeneration or 365-day run was executed.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts` | **pass** — 14 tests, 0 failures (IB-F01–IB-F12 plus shock ETA delay) |
+| `bun test tests/unit/engine/input-macro-stockout.test.ts tests/unit/w1-input-market.test.ts` | **pass** — 19 tests, 0 failures |
+| `bun test tests/unit/w1-inputs-validation.test.ts tests/unit/v6-observation-schema.test.ts` | 17 pass, 1 unrelated pre-existing failure (`v6-observation-schema.test.ts:128`, `manage_livestock` opportunity enabling-tool expectation) |
+| `bun test tests/fuel-pricing.test.ts` | **pass** — 8 tests, 0 failures |
+| `bun test tests/unit/w3-fuel.test.ts tests/unit/engine/p1-fuel-refuel.test.ts` | **pass** — 14 tests, 0 failures |
+| `bun test tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` | **pass** — 9 tests, 0 failures (neutral fill expectation updated to the corrected full fill) |
+| `bun test tests/unit/runner/finance-obligations-tools.test.ts` | 4 pass, 1 unrelated pre-existing failure (`cashFlow.critical` fixture expectation) |
+| `bunx biome check` (directly modified engine/tool/test files) | **pass with 4 pre-existing warnings** in `markets.ts`; no errors. A broader touched-file sweep still reports pre-existing lint errors in unrelated lines of `observe-views.ts` / `machinery-logistics.ts` |
+| `lat check` | Exits 1 on unrelated pre-existing broken links/spec refs across the repository; filtered output showed no errors for the changed `lat.md/marketing-channels.md`, `lat.md/machinery-labor.md`, or `lat.md/finance.md` targets after updating the moved `YARD_TANK_CAPACITY_L` link |
+
+### New regression test coverage
+
+`tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts` covers:
+
+- diesel `order_input` → delivery → yard refuel (IB-F01)
+- below-base delivered quote and invalid quote rejection (IB-F02)
+- diesel yard cap refusal and delivery-fee settlement (IB-F03)
+- energy beta/readout honesty (IB-F04)
+- prepaid in-transit visibility without payable double-count (IB-F05)
+- observation pending-input count and enabling tool (IB-F06)
+- neutral full fill, availability factor, and quantity preview (IB-F07)
+- inventory plus inbound yard-cap invariant (IB-F08)
+- pump-without-machine refusal (IB-F09)
+- `supplierOrderFill` on the live order path (IB-F10)
+- diesel delivery/pump/net quote fields (IB-F11)
+- persisted category-stock depletion and morning recharge (IB-F12)
+- transport/bridge shock ETA delay reaching input and fuel schedules (stage 5 gap)

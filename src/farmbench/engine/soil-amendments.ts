@@ -21,44 +21,60 @@ declare module './state/field-state.ts' {
     readonly untilYearIndex?: number;
     /** Extra charge for stacking the same amendment while one is active. */
     readonly overApplicationPenaltyCents?: number;
+    /**
+     * Total application cost recognised on the ledger when the record was
+     * created (inventory value consumed plus any cash top-up and penalty).
+     * Persisted so the 730-day commitment can be reconciled against the
+     * scored year rather than re-derived from a profile constant.
+     */
+    readonly costCents?: number;
+    /**
+     * Per-application N-credit override (kg/ha). Zero for an on-farm compost
+     * windrow whose nitrogen mass was applied directly, so the catalog's flat
+     * per-acre credit is not banked a second time.
+     */
+    readonly nitrogenCreditKgHa?: number;
   }
 }
 
-/** Published amendment profiles with provisional efficacy bands. */
+/**
+ * Published amendment profiles with provisional efficacy bands.
+ *
+ * `waterQualityUplift` is a crop-quality factor: it multiplies the daily crop
+ * `waterQuality` term in `createAgronomySystem` and never touches persisted
+ * soil water, field capacity or leaching. Prices are not duplicated here; the
+ * single authority is the catalog (`amendmentPriceCentsPerAcre`).
+ */
 export const AMENDMENT_PROFILES = {
   compost: {
     id: 'compost',
     name: 'Finished compost',
-    costCentsPerAcre: 4200,
     uptakeFactor: 1.04,
-    waterHoldingUplift: 0.08,
+    waterQualityUplift: 0.08,
     nitrogenCreditKgHa: 18,
     persistenceDays: 365,
   },
   biochar: {
     id: 'biochar',
     name: 'Biochar',
-    costCentsPerAcre: 9800,
     uptakeFactor: 1.07,
-    waterHoldingUplift: 0.12,
+    waterQualityUplift: 0.12,
     nitrogenCreditKgHa: 0,
     persistenceDays: 730,
   },
   mycorrhizal_inoculant: {
     id: 'mycorrhizal_inoculant',
     name: 'Mycorrhizal inoculant',
-    costCentsPerAcre: 2600,
     uptakeFactor: 1.12,
-    waterHoldingUplift: 0,
+    waterQualityUplift: 0,
     nitrogenCreditKgHa: 0,
     persistenceDays: 120,
   },
   seed_treatment: {
     id: 'seed_treatment',
     name: 'Seed-applied biological treatment',
-    costCentsPerAcre: 1500,
     uptakeFactor: 1.05,
-    waterHoldingUplift: 0,
+    waterQualityUplift: 0,
     nitrogenCreditKgHa: 0,
     persistenceDays: 60,
   },
@@ -88,7 +104,13 @@ export interface AmendmentPriceCatalog {
   }[];
 }
 
-function catalogAmendmentPriceCentsPerAcre(
+/**
+ * Per-acre price for one amendment from the run catalog (falling back to the
+ * shipped `soil_amendment.json`). Purpose: the catalog row is the single price
+ * authority for charging and for the observation profile, so a changed run
+ * bundle cannot leave the quote and the charge out of step.
+ */
+export function amendmentPriceCentsPerAcre(
   amendmentId: AmendmentId,
   catalog?: AmendmentPriceCatalog,
 ): number | undefined {
@@ -110,6 +132,85 @@ export function amendmentApplicationInWindow(field: FieldState): boolean {
   return stage === undefined || !AMENDMENT_OUT_OF_WINDOW_STAGES.includes(stage);
 }
 
+/** Agent-facing application-window view for one field. */
+export function amendmentWindowView(field: FieldState): {
+  readonly stage: string | null;
+  readonly outOfWindowStages: readonly string[];
+  readonly currentlyOpen: boolean;
+} {
+  return {
+    stage: field.cropStand?.stage ?? null,
+    outOfWindowStages: [...AMENDMENT_OUT_OF_WINDOW_STAGES],
+    currentlyOpen: amendmentApplicationInWindow(field),
+  };
+}
+
+/** Acres of one amendment held in inventory lots, ready to apply. */
+export function amendmentInventoryAcres(
+  state: FarmState,
+  amendmentId: AmendmentId,
+): number {
+  let acres = 0;
+  for (const lot of state.inventory) {
+    if (
+      lot.productId === amendmentId &&
+      lot.unit === 'acre' &&
+      lot.quantity > 0
+    ) {
+      acres += lot.quantity;
+    }
+  }
+  return acres;
+}
+
+/**
+ * Next tool a field's amendment application needs: `order_input` when no
+ * amendment lot covers the field, otherwise `apply_soil_amendment`.
+ */
+export function amendmentEnablingTool(
+  state: FarmState,
+  field: FieldState,
+): 'order_input' | 'apply_soil_amendment' {
+  const covered = (Object.keys(AMENDMENT_PROFILES) as AmendmentId[]).some(
+    (id) => amendmentInventoryAcres(state, id) >= field.acres - 1e-7,
+  );
+  return covered ? 'apply_soil_amendment' : 'order_input';
+}
+
+/** Days in the standard scored season horizon (see README). */
+export const AMENDMENT_SCORED_HORIZON_DAYS = 365;
+
+/**
+ * Cost recognition for one application record. Purpose: a 730-day biochar
+ * charge is expensed in full inside a 365-day scored year, so the record
+ * publishes how much of the persisted cost falls inside the horizon and how
+ * much is a second-year carry-over. Owner: soil amendments; Sync: reads the
+ * persisted `costCents` and authored `durationDays`.
+ */
+export function amendmentCostRecognition(record: AmendmentRecord):
+  | {
+      readonly costCents: number;
+      readonly persistenceDays: number;
+      readonly dailyCents: number;
+      readonly withinScoredHorizonCents: number;
+      readonly beyondScoredHorizonCents: number;
+      readonly withinHorizon: boolean;
+    }
+  | undefined {
+  if (record.costCents === undefined) return undefined;
+  const days = Math.max(1, amendmentDurationDays(record));
+  const withinDays = Math.min(days, AMENDMENT_SCORED_HORIZON_DAYS);
+  const within = Math.round((record.costCents * withinDays) / days);
+  return {
+    costCents: record.costCents,
+    persistenceDays: days,
+    dailyCents: Math.round((record.costCents / days) * 100) / 100,
+    withinScoredHorizonCents: within,
+    beyondScoredHorizonCents: record.costCents - within,
+    withinHorizon: days <= AMENDMENT_SCORED_HORIZON_DAYS,
+  };
+}
+
 function consumeAmendmentInventory(
   state: FarmState,
   amendmentId: AmendmentId,
@@ -118,6 +219,7 @@ function consumeAmendmentInventory(
 ): {
   readonly inventory: FarmState['inventory'];
   readonly valueCents: number;
+  readonly consumedUnits: number;
 } | null {
   let remaining = requiredUnits;
   let valueCents = 0;
@@ -151,7 +253,14 @@ function consumeAmendmentInventory(
       });
     }
   }
-  return matched && remaining <= 1e-7 ? { inventory, valueCents } : null;
+  if (!matched) return null;
+  // A partial lot is consumed in full for the acres it covers; the caller
+  // tops up the remainder from cash instead of stranding the lot.
+  return {
+    inventory,
+    valueCents,
+    consumedUnits: Math.max(0, requiredUnits - remaining),
+  };
 }
 
 /** Result of an amendment purchase. */
@@ -163,6 +272,13 @@ export type AmendmentResult =
         readonly fieldId: string;
         readonly costCents: number;
         readonly overApplicationPenaltyCents?: number;
+        /** Acre-units covered from pre-paid inventory instead of cash. */
+        readonly inventoryUnitsUsed: number;
+        /** Acre-units charged to cash after consuming inventory. */
+        readonly cashUnitsCharged: number;
+        /** True when the same application already exists on this clock stamp. */
+        readonly idempotent?: boolean;
+        readonly existingRecordId?: string;
       };
     }
   | { readonly ok: false; readonly code: string };
@@ -211,6 +327,30 @@ export function isActiveAmendment(
 /** Legacy name retained for internal callers. */
 const isActive = isActiveAmendment;
 
+/**
+ * Drops expired amendment records from every field so the lifetime record cap
+ * reflects current history rather than stale records. Purpose: a regenerative
+ * field that reapplies amendments across seasons must not lock out on expired
+ * entries. Owner: soil amendments; Sync: keeps future/active records and the
+ * invariant cap is still the hard bound.
+ */
+export function pruneExpiredAmendments(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const now = clock.yearIndex * 365 + clock.day;
+  let changed = false;
+  const fields = state.fields.map((field) => {
+    const records = field.amendments;
+    if (records === undefined || records.length === 0) return field;
+    const kept = records.filter((record) => amendmentEndOrdinal(record) >= now);
+    if (kept.length === records.length) return field;
+    changed = true;
+    return { ...field, amendments: kept };
+  });
+  return changed ? { ...state, fields } : state;
+}
+
 /** Penalty per acre for stacking the same amendment past its overlap cap. */
 export const AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900;
 
@@ -234,16 +374,25 @@ export function applySoilAmendment(
      * catalog price applies.
      */
     readonly costCentsOverride?: number;
+    /**
+     * Slow-release N-credit override (kg/ha). An on-farm windrow that applied
+     * its nutrients directly passes 0 so the flat catalog credit is not
+     * double-counted.
+     */
+    readonly nitrogenCreditKgHa?: number;
   } = {},
 ): AmendmentResult {
-  const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
-  const field = state.fields[index];
+  const pruned = pruneExpiredAmendments(state, clock);
+  const index = pruned.fields.findIndex(
+    (candidate) => candidate.id === fieldId,
+  );
+  const field = pruned.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
   if (!amendmentApplicationInWindow(field)) {
     return { ok: false, code: 'OUT_OF_WINDOW' };
   }
   const profile = AMENDMENT_PROFILES[amendmentId];
-  const catalogPriceCentsPerAcre = catalogAmendmentPriceCentsPerAcre(
+  const catalogPriceCentsPerAcre = amendmentPriceCentsPerAcre(
     amendmentId,
     options.catalog,
   );
@@ -257,15 +406,25 @@ export function applySoilAmendment(
   // Idempotency: a repeat of the same application on the same clock stamp is a
   // no-op acknowledgement, not a second charge or a second record. The record
   // cap stays authoritative first, so a full history still refuses new writes.
-  if (
-    records.some(
-      (record) =>
-        record.amendmentId === amendmentId &&
-        record.appliedYearIndex === clock.yearIndex &&
-        record.appliedDay === clock.day,
-    )
-  ) {
-    return { ok: true, state, data: { fieldId, costCents: 0 } };
+  const existingRecord = records.find(
+    (record) =>
+      record.amendmentId === amendmentId &&
+      record.appliedYearIndex === clock.yearIndex &&
+      record.appliedDay === clock.day,
+  );
+  if (existingRecord !== undefined) {
+    return {
+      ok: true,
+      state,
+      data: {
+        fieldId,
+        costCents: 0,
+        inventoryUnitsUsed: 0,
+        cashUnitsCharged: 0,
+        idempotent: true,
+        existingRecordId: existingRecord.id,
+      },
+    };
   }
   const activeSameId = records.filter(
     (record) =>
@@ -280,13 +439,6 @@ export function applySoilAmendment(
           ),
         )
       : 0;
-  const cashCostCents =
-    Math.max(
-      1,
-      Math.round(
-        options.costCentsOverride ?? field.acres * catalogPriceCentsPerAcre,
-      ),
-    ) + overApplicationPenaltyCents;
   const consumedLot = consumeAmendmentInventory(
     state,
     amendmentId,
@@ -294,18 +446,30 @@ export function applySoilAmendment(
     options.inventoryLotId,
   );
   const consumed =
-    consumedLot !== null &&
-    (consumedLot.valueCents > 0 || options.requireInventory === true)
+    consumedLot !== null && consumedLot.consumedUnits > 1e-7
       ? consumedLot
       : null;
-  if (options.requireInventory === true && consumed === null) {
+  const remainingAcres =
+    consumed === null
+      ? field.acres
+      : Math.max(0, field.acres - consumed.consumedUnits);
+  if (options.requireInventory === true && remainingAcres > 1e-7) {
     return { ok: false, code: 'MISSING_INVENTORY' };
   }
+  // Partial inventory covers the acres it holds; any shortfall is charged from
+  // cash at the catalog price instead of re-charging the whole field while
+  // stranding the pre-paid lot on the books.
+  const cashBaseCents =
+    remainingAcres <= 1e-7
+      ? 0
+      : options.costCentsOverride === undefined
+        ? Math.max(1, Math.round(remainingAcres * catalogPriceCentsPerAcre))
+        : Math.max(1, Math.round(options.costCentsOverride));
   const costCents =
-    (consumed === null ? cashCostCents : consumed.valueCents) +
+    (consumed === null ? 0 : consumed.valueCents) +
+    cashBaseCents +
     overApplicationPenaltyCents;
-  const cashRequiredCents =
-    consumed === null ? cashCostCents : overApplicationPenaltyCents;
+  const cashRequiredCents = cashBaseCents + overApplicationPenaltyCents;
   if (state.finance.cashCents < cashRequiredCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -324,6 +488,10 @@ export function applySoilAmendment(
     untilDay,
     durationDays: profile.persistenceDays,
     untilYearIndex,
+    costCents,
+    ...(options.nitrogenCreditKgHa === undefined
+      ? {}
+      : { nitrogenCreditKgHa: options.nitrogenCreditKgHa }),
     ...(overApplicationPenaltyCents > 0 ? { overApplicationPenaltyCents } : {}),
   };
   const ledger = postLedgerEntry(
@@ -341,7 +509,7 @@ export function applySoilAmendment(
             {
               accountId: 'cash',
               direction: 'credit' as const,
-              amountCents: costCents,
+              amountCents: cashRequiredCents,
             },
           ]
         : [
@@ -350,35 +518,41 @@ export function applySoilAmendment(
               direction: 'credit' as const,
               amountCents: consumed.valueCents,
             },
-            ...(overApplicationPenaltyCents > 0
+            ...(cashRequiredCents > 0
               ? [
                   {
                     accountId: 'cash',
                     direction: 'credit' as const,
-                    amountCents: overApplicationPenaltyCents,
+                    amountCents: cashRequiredCents,
                   },
                 ]
               : []),
           ]),
     ],
+    undefined,
+    field.id,
   );
-  const fields = [...state.fields];
+  const fields = [...pruned.fields];
   fields[index] = { ...field, amendments: [...records, record] };
   return {
     ok: true,
     state: {
-      ...state,
+      ...pruned,
       fields,
       ledger,
-      inventory: consumed === null ? state.inventory : consumed.inventory,
+      inventory: consumed === null ? pruned.inventory : consumed.inventory,
       finance: {
-        ...state.finance,
+        ...pruned.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
     },
     data: {
       fieldId,
       costCents,
+      inventoryUnitsUsed:
+        consumed === null ? 0 : Math.round(consumed.consumedUnits * 1e6) / 1e6,
+      cashUnitsCharged:
+        remainingAcres <= 1e-7 ? 0 : Math.round(remainingAcres * 1e6) / 1e6,
       ...(overApplicationPenaltyCents > 0
         ? { overApplicationPenaltyCents }
         : {}),
@@ -412,7 +586,18 @@ export function amendmentAlerts(state: FarmState): readonly {
   const now = state.clock.yearIndex * 365 + state.clock.day;
   for (const field of state.fields) {
     for (const record of field.amendments ?? []) {
-      if (!isActiveAmendment(record, state.clock)) continue;
+      if (!isActiveAmendment(record, state.clock)) {
+        if (amendmentEndOrdinal(record) < now) {
+          alerts.push({
+            id: `amendment:expired:${field.id}:${record.id}`,
+            kind: 'event',
+            message: `${field.id} ${record.amendmentId} expired and no longer contributes`,
+            severity: 'low',
+            enablingTool: 'get_amendment_status',
+          });
+        }
+        continue;
+      }
       const remaining = amendmentEndOrdinal(record) - now;
       if (
         record.overApplicationPenaltyCents !== undefined &&
@@ -423,7 +608,10 @@ export function amendmentAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `${field.id} over-applied ${record.amendmentId}; waste penalty charged`,
           severity: 'medium',
-          enablingTool: 'apply_soil_amendment',
+          // The refusal to repeat the stack comes from applying again; the
+          // read the agent needs is the current record status, not the action
+          // that caused the penalty.
+          enablingTool: 'get_amendment_status',
         });
       }
       if (remaining <= AMENDMENT_EXPIRY_ALERT_DAYS) {
@@ -453,11 +641,17 @@ export function recordPrepaidAmendment(
   amendmentId: AmendmentId,
   clock: SimClock,
 ): FarmState {
-  const fieldIndex = state.fields.findIndex((item) => item.id === fieldId);
-  const field = state.fields[fieldIndex];
+  // Drop expired entries first so the lifetime cap counts live history only;
+  // a field capped by season-old records must still accept a paid application.
+  const pruned = pruneExpiredAmendments(state, clock);
+  const fieldIndex = pruned.fields.findIndex((item) => item.id === fieldId);
+  const field = pruned.fields[fieldIndex];
   const profile = AMENDMENT_PROFILES[amendmentId];
   if (field === undefined || profile === undefined) return state;
   const records = field.amendments ?? [];
+  // The prepaid path shares the 6-record cap with the paid path: a planting
+  // must never append a seventh record and blow the state invariant.
+  if (records.length >= MAX_AMENDMENTS_PER_FIELD) return pruned;
   if (
     records.some(
       (record) =>
@@ -466,7 +660,7 @@ export function recordPrepaidAmendment(
         record.appliedDay === clock.day,
     )
   ) {
-    return state;
+    return pruned;
   }
   const untilDay = Math.min(730, clock.day + profile.persistenceDays);
   const endOrdinal =
@@ -480,9 +674,9 @@ export function recordPrepaidAmendment(
     durationDays: profile.persistenceDays,
     untilYearIndex: Math.floor((endOrdinal - 1) / 365),
   };
-  const fields = [...state.fields];
+  const fields = [...pruned.fields];
   fields[fieldIndex] = { ...field, amendments: [...records, record] };
-  return { ...state, fields };
+  return { ...pruned, fields };
 }
 
 /** Crop-uptake multiplier from active amendments (1 when none). */
@@ -501,7 +695,12 @@ export function amendmentUptakeFactor(
   );
 }
 
-/** Water-holding multiplier from active amendments (1 when none). */
+/**
+ * Crop water-quality multiplier from active amendments (1 when none).
+ * Purpose: multiplies the daily `waterQuality` term in `createAgronomySystem`.
+ * It is a crop-quality factor and never changes persisted soil water; see the
+ * `amendmentProfile` observation rows for the matching `waterEffect` scope.
+ */
 export function amendmentWaterFactor(
   field: FieldState,
   clock: SimClock,
@@ -510,7 +709,7 @@ export function amendmentWaterFactor(
   for (const record of field.amendments ?? []) {
     if (!isActive(record, clock)) continue;
     const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
-    if (profile !== undefined) uplift += profile.waterHoldingUplift;
+    if (profile !== undefined) uplift += profile.waterQualityUplift;
   }
   return Math.round((1 + Math.min(0.3, uplift)) * 1000) / 1000;
 }
@@ -524,7 +723,9 @@ export function amendmentNitrogenCredit(
   for (const record of field.amendments ?? []) {
     if (!isActive(record, clock)) continue;
     const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
-    if (profile !== undefined) credit += profile.nitrogenCreditKgHa;
+    if (profile !== undefined) {
+      credit += record.nitrogenCreditKgHa ?? profile.nitrogenCreditKgHa;
+    }
   }
   return credit;
 }

@@ -38,3 +38,7 @@ Reconcile establishment/care/harvest/sale/exit costs and both NAV bases through 
 - Economic viability: **negative for apple/grape/peach/cherry in one season (impossible by design); strawberry positive on source arithmetic but blocked by opening liquidity unless the fleet is liquidated**
 - Overall verdict: **Partially functional** (source-verified, runtime not re-probed)
 - Open issues: F-01, F-02, F-05, F-09, F-12.
+
+## Post-remediation status (2026-12-31)
+
+F-01, F-02, F-05, F-09 and F-12 are implemented and verified. The persona is reachable within the 365-day run via a partial-area strawberry block (10 acres = 5,520,000c establishment, harvest on day 2 and sale at recorded book value); the long-payback orchard boundary is preserved by design, disclosed before commitment, and reachable through a multi-year `runConfig.runHorizonDays`. Overall verdict: **Fully functional**.

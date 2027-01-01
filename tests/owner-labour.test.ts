@@ -115,7 +115,7 @@ describe('EB-054 night fatigue recovery', () => {
       ),
     );
     expect(overtime.labour?.workers[0]?.fatigue).toBe(
-      60 + 20 - NIGHT_FATIGUE_RECOVERY_POINTS,
+      60 + 20 - NIGHT_FATIGUE_RECOVERY_POINTS * 0.5,
     );
   });
 });
@@ -163,16 +163,35 @@ describe('EB-070 flower cut PPE', () => {
       acres: 1,
       workerId: 'W-H',
     };
-    const unguarded = postFlowerCutLabour(hire(base()), input);
+    const crewed = hire(base());
+    const lead = crewed.labour?.workers[0];
+    if (lead === undefined) throw new Error('missing hired hand');
+    const workers = [
+      lead,
+      ...Array.from({ length: 3 }, (_, index) => ({
+        ...lead,
+        id: `W-H-${index + 2}`,
+      })),
+    ];
+    const workerSeams = workers.map((worker) => ({
+      workerId: worker.id,
+      specialty: 'flower_cutter',
+      specialtySkill: worker.skill,
+    }));
+    const crewState: FarmState = {
+      ...crewed,
+      labour: { workers, wagesPayableCents: 0 },
+      workerSeams: workerSeams as never,
+    };
+    const unguarded = postFlowerCutLabour(crewState, input);
     expect(unguarded.posting).toBeUndefined();
     expect(unguarded.reason).toContain('cut_gloves');
 
-    const state = hire(base());
     const guarded = postFlowerCutLabour(
       {
-        ...state,
+        ...crewState,
         extendedSystems: {
-          ...state.extendedSystems,
+          ...crewState.extendedSystems,
           labourCompliance: {
             filings: [],
             ppe: [{ ppeId: 'cut_gloves', quantity: 1 }],
@@ -182,7 +201,7 @@ describe('EB-070 flower cut PPE', () => {
       input,
     );
     expect(guarded.reason).toBeUndefined();
-    expect(guarded.posting?.hours).toBe(12);
+    expect(guarded.posting?.hours).toBe(3);
     expect(guarded.posting?.payCents).toBeGreaterThan(0);
   });
 });

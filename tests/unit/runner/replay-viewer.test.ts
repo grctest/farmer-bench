@@ -99,6 +99,8 @@ describe('replay viewer', () => {
       day: state.clock.day,
       phase: state.clock.phase,
       stateHash: 'frame',
+      canonicalStateHash: 'canonical-frame',
+      stateHashFamily: 'raw-sha256',
       state,
     });
     const order = createWorkOrder({

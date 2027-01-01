@@ -1,6 +1,7 @@
 /** Shared info-economy helpers for split registry modules, kept cycle-free. */
 
 import type { InfoEconomyExtension } from '../../engine/info-state.ts';
+import { ownerDailyHourCeiling } from '../../engine/labor.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 
@@ -12,7 +13,7 @@ export type NetworkState = NonNullable<
   InfoEconomyExtension;
 
 /** Shared cap used by split registry modules (`info-events.ts`, `info-value.ts`). */
-export const MAX_OWNER_WORK_HOURS_PER_DAY = 16;
+export const MAX_OWNER_WORK_HOURS_PER_DAY = ownerDailyHourCeiling();
 
 /** Reads the info-network section from farm state. */
 export function readInfo(state: FarmState): NetworkState {

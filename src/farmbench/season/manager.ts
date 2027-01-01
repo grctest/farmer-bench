@@ -390,6 +390,7 @@ export function sealSeasonArchives(
 export function assertSeasonCloseable(
   attempts: readonly SeasonModelAttempt[],
   readArchiveContent?: (archivePath: string) => string,
+  archiveExists?: (archivePath: string) => boolean,
 ): SeasonClosureSummary {
   const summary: {
     completed: number;
@@ -399,7 +400,14 @@ export function assertSeasonCloseable(
   } = { completed: 0, failed: 0, replaced: 0, archived: 0 };
   const byRunId = new Map(attempts.map((attempt) => [attempt.runId, attempt]));
   for (const attempt of attempts) {
-    if (attempt.archivePath !== undefined) summary.archived += 1;
+    if (attempt.archivePath !== undefined) {
+      if (archiveExists !== undefined && !archiveExists(attempt.archivePath)) {
+        throw new Error(
+          `Season attempt ${attempt.runId} cannot close: archive ${attempt.archivePath} does not exist.`,
+        );
+      }
+      summary.archived += 1;
+    }
     if (attempt.status === 'completed') {
       if (attempt.archivePath === undefined) {
         throw new Error(

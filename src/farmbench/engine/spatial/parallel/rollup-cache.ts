@@ -11,6 +11,7 @@ import {
   type LayerName,
   type ZoneStrip,
   zoneMean,
+  zoneMeanOf,
 } from '../layers.ts';
 
 /** Structured rollup cache entry exchanged between rollup cache callers. */
@@ -114,7 +115,7 @@ export function rollupCacheStats(cache: RollupCache): {
   readonly staleEntries: number;
 } {
   return {
-    version: cache.version,
+    version: rollupCacheVersion(cache),
     entries: cache.entries.size,
     hits: cache.hits,
     misses: cache.misses,
@@ -147,7 +148,7 @@ function zoneKeyFor(
   cache: RollupCache,
   field: FieldGrid,
   zoneId: string,
-  layer: LayerName,
+  layer: LayerName | 'qDay',
   version: number,
   strips: ReadonlyArray<ZoneStrip>,
 ): string {
@@ -168,8 +169,15 @@ function zoneKeyFor(
 /**
  * Cached zone mean. On version match the stored value is returned without
  * rescanning the raster; on miss the mean is recomputed via `zoneMean`
- * and stored. Scouting / soil-test / observation readers must call this
- * (never `zoneMean` directly) once the grid tick is wired.
+ * and stored. Observability readers (`get_grid_status` zone moisture,
+ * nutrient and damage means, and `cachedZoneQDayMean` for the settled
+ * quality readout) must call this instead of `zoneMean` directly so a
+ * version bump invalidates every cached mean at once.
+ *
+ * The engine's own field-quality and NAV path (`qDayRollup` →
+ * `state.gridQuality` → `zoneCropValues`) reads the raster directly and never
+ * consults the cache, so a stale memo can never mask a quality change in NAV;
+ * the memo only serves readouts at the current dirty-version.
  */
 export function cachedZoneMean(
   cache: RollupCache,
@@ -186,6 +194,37 @@ export function cachedZoneMean(
   }
   cache.misses += 1;
   const value = zoneMean(field, layer, strips);
+  cache.entries.set(key, { value, version: cache.version });
+  return value;
+}
+
+/**
+ * Cached per-zone mean of the closed day-quality raster (`field.qDay`) at the
+ * current dirty-version. `qDay` is a per-cell close raster rather than a named
+ * layer, so `cachedZoneMean` cannot serve it; this sibling shares the same
+ * scope/geometry/version-scoped key space and the same invalidate-on-bump
+ * contract. A dirty Night close clears entries, so this recomputes from the
+ * freshly closed cells instead of returning a pre-close mean.
+ */
+export function cachedZoneQDayMean(
+  cache: RollupCache,
+  field: FieldGrid,
+  zoneId: string,
+  strips: ReadonlyArray<ZoneStrip>,
+): number {
+  const key = zoneKeyFor(cache, field, zoneId, 'qDay', cache.version, strips);
+  const hit = cache.entries.get(key);
+  if (hit !== undefined && hit.version === cache.version) {
+    cache.hits += 1;
+    return hit.value;
+  }
+  cache.misses += 1;
+  const value = zoneMeanOf(
+    field.qDay,
+    field.grid.rows,
+    field.grid.cols,
+    strips,
+  );
   cache.entries.set(key, { value, version: cache.version });
   return value;
 }
@@ -253,13 +292,21 @@ export const globalRollupCache: RollupCache = createRollupCache();
 
 /**
  * Scheduler hookup (cache-hookup only): call after zone commits land in
- * `runScheduler`'s advance loop. The scheduler holds no session reference, so
- * this invalidates the global cache and every live world-scoped cache; memo
- * invalidation advances versions only, never engine math.
+ * `runScheduler`'s advance loop. When the ticking world's cache is supplied
+ * only that cache is invalidated, so a commit in one session cannot force
+ * another session to recompute; the broadcast path remains for unscoped direct
+ * engine calls. Memo invalidation advances versions only, never engine math.
  */
-export function notifyZoneCommits(committedZoneCount: number): void {
+export function notifyZoneCommits(
+  committedZoneCount: number,
+  target?: RollupCache,
+): void {
   if (committedZoneCount <= 0) return;
   const reason = `zone-commits:${committedZoneCount}`;
+  if (target !== undefined) {
+    markRollupDirty(target, reason);
+    return;
+  }
   for (const cache of liveRollupCaches()) markRollupDirty(cache, reason);
 }
 

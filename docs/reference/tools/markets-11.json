@@ -1,235 +1,5 @@
 [
   {
-    "name": "buy_futures",
-    "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation.",
-    "domain": "markets",
-    "action": "buy_futures",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "buy_futuresInput",
-      "description": "Open a futures hedge (default long; side=short locks today’s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "delivery_slot": {
-          "type": "string"
-        },
-        "enforceDelivery": {
-          "type": "boolean"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "openBreaches": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "qty": {
-          "type": "number"
-        },
-        "quantity_bu": {
-          "type": "number",
-          "minimum": 0
-        },
-        "side": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "buy_futuresOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "dispose_residue_failed_lot",
-    "description": "Destroy one inventory lot whose persisted residue screen failed, writing its book value off to losses and removing it from inventory. A passed or untested lot, or a pledged lot, is refused.",
-    "domain": "markets",
-    "action": "dispose_residue_failed_lot",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "dispose_residue_failed_lotInput",
-      "description": "Destroy one inventory lot whose persisted residue screen failed, writing its book value off to losses and removing it from inventory. A passed or untested lot, or a pledged lot, is refused.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "lot_id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "required": []
-    },
-    "outputSchema": {
-      "title": "dispose_residue_failed_lotOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
     "name": "close_position",
     "description": "Close a futures position at the current quote, settling P&L and releasing margin.",
     "domain": "markets",
@@ -243,98 +13,142 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "entryPriceCents": {
+          "type": "number"
+        },
+        "entry_price_cents": {
+          "type": "number"
+        },
+        "exitPriceCents": {
+          "type": "number"
+        },
+        "exit_price_cents": {
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "position": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "positionId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "price": {
+          "type": "number"
+        },
+        "price_cents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "price_cents_per_bu": {
+          "type": "number"
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -368,19 +182,20 @@
   },
   {
     "name": "deposit_futures_margin",
-    "description": "Deposit cash margin into an open futures position to cure a maintenance margin call before the forced-liquidation deadline.",
+    "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.",
     "domain": "markets",
     "action": "deposit_futures_margin",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "deposit_futures_marginInput",
-      "description": "Deposit cash margin into an open futures position to cure a maintenance margin call before the forced-liquidation deadline.",
+      "description": "Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "amount": {
           "type": "number"
@@ -392,20 +207,20 @@
           "type": "number"
         },
         "openBreaches": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "position": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "positionId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -439,36 +254,38 @@
   },
   {
     "name": "send_to_processing",
-    "description": "Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity.",
+    "description": "Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 7 days out, inside the 7-day forecast window). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity. Reschedule or cancel a booked pickup with manage_pickup.",
     "domain": "markets",
     "action": "process",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "send_to_processingInput",
-      "description": "Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity.",
+      "description": "Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 7 days out, inside the 7-day forecast window). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity. Reschedule or cancel a booked pickup with manage_pickup.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "age_days": {
           "type": "number"
         },
         "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "animalIds": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_unit_capacity": {
           "type": "number"
@@ -486,37 +303,39 @@
           "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cullClass": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cullRate": {
           "type": "number"
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dayLengthHours": {
           "type": "number"
@@ -525,14 +344,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -549,15 +364,15 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
         "delivery_slot": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -566,9 +381,7 @@
           "type": "number"
         },
         "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "durationDays": {
           "type": "number"
@@ -580,7 +393,8 @@
           "type": "boolean"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "forecastMaxTempCAtFlowering": {
           "type": "number"
@@ -589,21 +403,22 @@
           "type": "number"
         },
         "guardianHerdId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "guardian_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "head_count": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "hiveCount": {
           "type": "number"
@@ -612,49 +427,51 @@
           "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "index": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "inhibitorUsed": {
           "type": "boolean"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "pickupYearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "pickup_day": {
           "type": "number"
@@ -666,24 +483,26 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "receivablesCents": {
           "type": "number"
@@ -692,9 +511,7 @@
           "type": "number"
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "schedulePickup": {
           "type": "boolean"
@@ -703,23 +520,22 @@
           "type": "number"
         },
         "shares": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "slot": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "smokeIndex": {
           "type": "number"
         },
         "species": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "speciesId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "standstill_days": {
           "type": "number"
@@ -727,8 +543,12 @@
         "startDay": {
           "type": "number"
         },
+        "storageBookedLb": {
+          "type": "number"
+        },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
@@ -740,13 +560,16 @@
           "type": "number"
         },
         "transport": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "transportCondition": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "weight": {
           "type": "number"
@@ -758,15 +581,15 @@
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year": {
           "type": "number"
@@ -775,7 +598,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -809,54 +633,249 @@
   },
   {
     "name": "get_input_market",
-    "description": "Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout.",
+    "description": "Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout. Pass quantity to preview the fill and discount tier for a planned order.",
     "domain": "markets",
     "action": "get_input_market",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_input_marketInput",
-      "description": "Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout.",
+      "description": "Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout. Pass quantity to preview the fill and discount tier for a planned order.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "action": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "discountRate": {
           "type": "number"
         },
-        "eventId": {
-          "type": "string"
+        "discount_rate": {
+          "type": "number"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
         },
         "from_day": {
           "type": "number"
         },
-        "inputProductId": {
-          "type": "string"
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
+          "type": "number"
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number",
+          "minimum": 0
+        },
+        "quantityKg": {
+          "type": "number"
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "reputation": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "requested": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stock": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "threshold": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
         },
         "to_day": {
+          "type": "number"
+        },
+        "unitPriceCents": {
+          "type": "number"
+        },
+        "unit_price_cents": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "qty": {
+          "type": "number",
+          "minimum": 0
         },
         "dry_run": {
           "type": "boolean",
@@ -866,76 +885,6 @@
     },
     "outputSchema": {
       "title": "get_input_marketOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_processor_queue",
-    "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
-    "domain": "markets",
-    "action": "get_processor_queue",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_processor_queueInput",
-      "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_processor_queueOutput",
       "type": "object",
       "properties": {
         "ok": {

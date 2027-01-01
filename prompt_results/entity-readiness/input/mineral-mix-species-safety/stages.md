@@ -38,3 +38,11 @@ Cross-stage view of the seven readiness gates for the `mineral-mix` / `sheep-min
 ## Bottom line
 
 All four "core consequence" gates (exposed, reachable, effective, observable) are source-complete. The **repeatable** gate is not met at source level because the `minerals` action can re-apply the same-day dose (MIN-01). The **durable/NAV** gate is partially met because the value drop lacks the ledger write-off (MIN-02). Overall verdict: **Not verifiable** until an authorised fixed-seed probe.
+
+## Status after implementation (2027-01-01)
+
+All five findings were implemented and verified (see `findings-and-fixes.md`,
+"Implementation status"). The **repeatable** gate (MIN-01), the **durable/NAV**
+write-off (MIN-02), the catalog-owned composition (MIN-03), the feed expense
+(MIN-04) and the withdrawal enabling tool (MIN-05) are now enforced and pinned
+by `tests/unit/entity-readiness/input-mineral-mix-species-safety.test.ts`.

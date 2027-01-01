@@ -99,3 +99,64 @@ for p in prompt_results/agent-extra-readiness/observability/stale-observation-fa
 done
 ```
 
+---
+
+## Post-fix verification (2026-12-31)
+
+Fixes applied: `src/farmbench/engine/imagery.ts`,
+`src/farmbench/tools/registry/imagery.ts`,
+`src/farmbench/runner/scripted.ts`, `lat.md/crops.md`,
+`tests/unit/engine/imagery.test.ts`, and
+`docs/reference/scripted-year-baseline.json`. New probe:
+`probes/probe-08-post-fix.seed1.ts` / `.out`.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/imagery.test.ts` | **pass** — 17 tests, 96 expect() calls (includes new F2/F3/F4/F5 regressions) |
+| `bun test tests/unit/validity/reference-prose.test.ts` | **pass** — 8 tests, 70 expect() calls (artifact mechanics/bands reconcile) |
+| `bunx biome check src/farmbench/engine/imagery.ts src/farmbench/tools/registry/imagery.ts src/farmbench/runner/scripted.ts tests/unit/engine/imagery.test.ts` | **pass** — 4 files checked |
+| `lat check` | ran; new `weatherSensorMultiplier` link is clean; report exits 1 on pre-existing unrelated broken links (see log summary below) |
+| `bun prompt_results/.../probes/probe-08-post-fix.seed1.ts` | **pass** — F1/F2/F3/F4/F5/F6 payloads as expected |
+| `bun prompt_results/.../probes/probe-01..05,07-*.seed1.ts` (post-fix outputs redirected to `*.post-fix.out`) | **pass** — freshness transition, legacies and sensor confidence verified |
+| `bun prompt_results/.../probes/probe-06-live-day-loop.seed1.ts` | **pass** — live loop reproduces day 13 `low` / day 15 fresh / day 16 `medium` stale |
+| `bun run types` | **environment-limited** — `tsc --noEmit` did not finish within ~5 minutes and was killed; not recorded as a failure |
+
+### Key post-fix observations
+
+- **F1**: `probe-03-stale-alert-timing.seed1.post-fix.out` day 16 returns
+  `PRECONDITION_FAILED` with `orderId`, `reason` and
+  `enablingTool: 'order_imagery'`.
+- **F2**: `probe-05-sensor-noise.seed1.post-fix.out` and probe-08 show the
+  first/second/third orders carry distinct ids and distinct values.
+- **F3**: probe-08 removes `zones` and `managementZones` (the shape used by
+  land-auction fields) and receives `NO_MANAGEMENT_ZONES` with
+  `enablingTool: 'soil_test'`, `args.samplingMode: 'precision_grid'`.
+- **F4**: `probe-02-date-arithmetic.seed1.post-fix.out` reports
+  `legacyWrappedNoYearField_expiry: {yearIndex: 1, day: 10}` and
+  `legacyWrapped_freshAtDay361: true`.
+- **F5**: probe-08 order path returns public `INSUFFICIENT_CASH` with
+  `enablingTool: 'borrow_operating_line'`, `requiredCents: 90000` and
+  `cashCents: 0`; the unit test also covers the prescription path.
+- **F6**: `docs/reference/scripted-year-baseline.json` now contains the
+  `imagery_freshness_lifecycle` scenario and its band. Probe-08 reads it back,
+  including the tool-code sequence `OK → OK → OK → OK → OK → OK →
+  PRECONDITION_FAILED`.
+
+### Pre-existing `lat check` errors
+
+The new documentation link resolves. The command still exits non-zero because
+the tree contains hundreds of pre-existing broken links and stale `@lat`
+annotations outside this report (for example `crops.md:53` and `crops.md:61`).
+No new error references the edited `crops.md` sentence.
+
+### Artifact comparability
+
+The committed reference artifact was not regenerated: only the new
+`imagery_freshness_lifecycle` scenario row/band was appended. Existing
+attempts, sales-mechanic scenarios and lens counterfactuals were untouched and
+remain comparable; a full `reference:year` run was not performed in this
+environment.
+
+

@@ -6,6 +6,10 @@ Lens: **an evidence bundle is complete only when every section is present and re
 
 ## Verdict
 
+**Implemented and enforced (2027-01-01 re-verification; original audit 2026-12-30 below).** Every finding in `findings-and-fixes.md` was fixed at the root cause and verified by a focused test or probe; see the "Implementation status" section appended to `findings-and-fixes.md` and the "Post-implementation verification" section appended to `verification.md`. `--collect` now accepts `v11`/`v12`/`v13`/`nightly`/`disclosure` through a shared strict-key normalizer, fails fast with named absent sections before the expensive sweeps, the V13 engine exploit probes hold 4/4, V4 requires all six golden-coverage facts, `missingEvidenceSections` names absent conditional gates, `--profile default` has a real mandatory-subset meaning (release CLI stays `strict`), and `get_validity_status` exposes the mandatory vs conditional gate split.
+
+### Original audit verdict (2026-12-30, kept intact)
+
 **Not ready — the assembly helpers fail closed, but the release path cannot produce a publishable bundle and one supplied section is unverified.**
 
 - `buildValidityEvidence` really does omit absent sections (`runtime-probed`), and the publication CLI refuses an incomplete bundle with exit 1.

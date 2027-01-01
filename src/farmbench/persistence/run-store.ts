@@ -13,7 +13,11 @@ import type { GridSnapshotRecord } from '../engine/spatial/grid-tick.ts';
 import { assertStateInvariants } from '../engine/state/invariants.ts';
 import type { EventState, FarmState } from '../engine/state/types.ts';
 import { readLatestGridSnapshots } from './grid-snapshots.ts';
-import { assertMigrationSequence, MIGRATIONS } from './migrations.ts';
+import {
+  assertMigrationSequence,
+  latestSchemaVersion,
+  MIGRATIONS,
+} from './migrations.ts';
 import {
   decodeJsonArtifact,
   PersistedDataError,
@@ -23,6 +27,7 @@ import {
   parsePersistedTranscriptDeltas,
 } from './persisted-json.ts';
 import {
+  assertSnapshotMatchesNormalizedRows,
   parseSnapshotRow,
   persistLedgerAndEvents,
   persistTasksAndMemory,
@@ -30,9 +35,11 @@ import {
   readEventRows,
   readLatestSnapshotImpl,
   readLedgerRows,
+  readNormalizedRowIndex,
   readSchemaVersion,
   readSnapshotImpl,
   readWatermarksOrNull,
+  verifySnapshotMatchesLedger,
   writeSnapshotImpl,
 } from './snapshot-storage.ts';
 import { closeStatementCache, statementsFor } from './statement-cache.ts';
@@ -106,6 +113,19 @@ export interface PersistedTranscriptEntry {
   readonly errorCode: string | null;
   /** Bounded state-delta readings for the call, when any scalar moved. */
   readonly deltas?: readonly PersistedTranscriptDelta[];
+  /** Digest of a bounded read payload, when the call was truncated. */
+  readonly resultDigest?: string;
+  /** Serialized byte size of the payload the bound replaced. */
+  readonly resultBytes?: number;
+  /** Published cap that produced the bound. */
+  readonly resultLimit?: number;
+}
+
+/** Stored bound evidence for one transcript row. */
+interface PersistedTranscriptResult {
+  readonly digest: string;
+  readonly bytes?: number;
+  readonly limit?: number;
 }
 
 // @lat: [[design-decisions#Design decisions#Resource discipline]]
@@ -118,6 +138,9 @@ export interface RunCheckpoint {
   readonly dayLogAvailable?: boolean;
   readonly snapshotAvailable?: boolean;
   readonly transcriptAvailable?: boolean;
+  /** Append cursor at checkpoint time, when the run has a metadata row. */
+  readonly postingWatermark?: number;
+  readonly eventWatermark?: number;
 }
 
 /** IDs created by one commitPhase call; null means that row type was skipped. */
@@ -125,6 +148,19 @@ export interface CommitPhaseResult {
   readonly dayLogId: number | null;
   readonly snapshotId: number | null;
   readonly transcriptId: number | null;
+}
+
+/** State of one write-ahead phase journal row. */
+export type PhaseJournalState = 'started' | 'committed';
+
+/** One write-ahead record of a phase pass about to mutate state. */
+export interface PhaseJournalEntry {
+  readonly id: number;
+  readonly tick: number;
+  readonly phase: string;
+  readonly state: PhaseJournalState;
+  readonly payload: unknown;
+  readonly createdAt: string;
 }
 
 /** Maximum provider-turn rows retained per run (oldest are dropped first). */
@@ -135,7 +171,12 @@ export const PROVIDER_TURN_RETENTION = 5_000;
 /** Structured run store exchanged between run store callers. */
 export interface RunStore {
   readonly db: Database;
-  createRun(meta: RunMeta, state: FarmState): void;
+  createRun(
+    meta: RunMeta,
+    state: FarmState,
+    catalog?: unknown,
+    gridSnapshots?: readonly GridSnapshotRecord[],
+  ): void;
   listRunIds(): string[];
   readRun(runId: string): { meta: RunMeta; state: FarmState } | null;
   scoreRunAtStop(runId: string, outcome?: FarmOutcome): FarmScoreBreakdown;
@@ -151,12 +192,26 @@ export interface RunStore {
     state: FarmState,
     transcriptSlice?: readonly PersistedTranscriptEntry[],
     gridSnapshots?: () => readonly GridSnapshotRecord[],
+    catalog?: unknown,
   ): CommitPhaseResult | undefined;
   /** Appends transcript entries outside a phase commit (recovery paths only). */
   appendTranscriptEntries(
     runId: string,
     entries: readonly PersistedTranscriptEntry[],
   ): void;
+  /** Records that a phase pass is about to mutate state; settled by commitPhase. */
+  beginPhaseJournal(
+    runId: string,
+    tick: number,
+    phase: string,
+    payload: unknown,
+  ): void;
+  /** Removes a journal row recorded for a pass that never mutated state. */
+  discardPhaseJournal(runId: string, tick: number, phase: string): void;
+  /** Lists every phase journal row for a run in write order. */
+  listPhaseJournal(runId: string): PhaseJournalEntry[];
+  /** Lists `started` journal rows: passes interrupted before their commit. */
+  listPendingPhaseJournal(runId: string): PhaseJournalEntry[];
   /** Lists persisted transcript entries in commit order with their row order. */
   listTranscriptEntries(runId: string): {
     readonly seq: number;
@@ -166,38 +221,25 @@ export interface RunStore {
     readonly toolCalls: readonly string[];
     readonly errorCode: string | null;
   }[];
-  /** Captures day-log/snapshot/transcript watermarks for a later truncateRunAfter. */
-  checkpointRun(runId: string): {
-    readonly dayLogId: number;
-    readonly snapshotId: number;
-    readonly transcriptId: number;
-    readonly dayLogAvailable?: boolean;
-    readonly snapshotAvailable?: boolean;
-    readonly transcriptAvailable?: boolean;
-  };
+  /** Captures day-log/snapshot/transcript/append watermarks for a later truncateRunAfter. */
+  checkpointRun(runId: string): RunCheckpoint;
   /** Append watermarks (already persisted), or null when the run has no meta row. */
   readAppendWatermarks(runId: string): {
     readonly postingCount: number;
     readonly eventCount: number;
   } | null;
-  /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint.
+  /** Removes day-logs/snapshots/ledger/event rows past a checkpoint.
    *
-   * Ledger/event rows are content-addressed (posting/event id with
-   * DO-NOTHING on conflict plus a payload-equality guard) and intentionally
-   * retained: re-committed runs converge instead of duplicating.
+   * Truncation restores the checkpoint cursor and prunes normalized rows that
+   * do not belong to the checkpoint state, so the append table always matches
+   * the cursor again.
    */
-  truncateRunAfter(
-    runId: string,
-    checkpoint: {
-      readonly dayLogId: number;
-      readonly snapshotId: number;
-      readonly transcriptId: number;
-    },
-  ): void;
+  truncateRunAfter(runId: string, checkpoint: RunCheckpoint): void;
   writeSnapshot(
     runId: string,
     state: FarmState,
     gridSnapshots?: readonly GridSnapshotRecord[],
+    catalog?: unknown,
   ): void;
   readLatestSnapshot(runId: string): FarmState | null;
   /** Reads normalized ledger/evidence rows, verifying each row hash. */
@@ -211,6 +253,7 @@ export interface RunStore {
     runId: string,
     options?: { readonly offset?: number; readonly limit?: number },
   ): {
+    id: number;
     tick: number;
     clock: FarmState['clock'];
     stateHash: string;
@@ -220,6 +263,7 @@ export interface RunStore {
     runId: string,
     options?: { readonly offset?: number; readonly limit?: number },
   ): {
+    id: number;
     tick: number;
     clock: FarmState['clock'];
     stateHash: string;
@@ -283,6 +327,8 @@ export type RunStoreReader = Pick<
   | 'listProviderTurns'
   | 'listDayLogs'
   | 'listTranscriptEntries'
+  | 'listPhaseJournal'
+  | 'listPendingPhaseJournal'
   | 'checkpointRun'
   | 'readAppendWatermarks'
   | 'readSchemaVersion'
@@ -366,7 +412,7 @@ export function openRunStore(
   return {
     db,
     /** Atomically creates run metadata and its initial state snapshot. */
-    createRun(meta, state) {
+    createRun(meta, state, catalog, gridSnapshots) {
       db.transaction(() => {
         const existing = db.prepare(
           'SELECT run_id FROM run_meta WHERE run_id = ?',
@@ -400,7 +446,7 @@ export function openRunStore(
           insertMeta.finalize();
         }
         writeOpeningImpl(db, meta.runId, state);
-        writeSnapshotImpl(db, meta.runId, state);
+        writeSnapshotImpl(db, meta.runId, state, gridSnapshots, catalog);
       })();
     },
     /** Lists persisted run IDs in lexical order. */
@@ -546,9 +592,9 @@ export function openRunStore(
       return readOpeningStateImpl(db, runId);
     },
     /** Stores a state snapshot in a transaction. */
-    writeSnapshot(runId, state, gridSnapshots) {
+    writeSnapshot(runId, state, gridSnapshots, catalog) {
       db.transaction(() => {
-        writeSnapshotImpl(db, runId, state, gridSnapshots);
+        writeSnapshotImpl(db, runId, state, gridSnapshots, catalog);
         pruneSnapshots(db, runId, snapshotRetention);
       })();
     },
@@ -562,6 +608,7 @@ export function openRunStore(
       state,
       transcriptSlice,
       gridSnapshots,
+      catalog,
     ) {
       return commitPhaseImpl(
         db,
@@ -575,6 +622,7 @@ export function openRunStore(
         state,
         transcriptSlice,
         gridSnapshots,
+        catalog,
       );
     },
     /** Appends transcript entries outside a phase commit (recovery paths only). */
@@ -584,10 +632,26 @@ export function openRunStore(
         appendTranscriptEntriesImpl(db, runId, entries);
       })();
     },
+    /** Records a phase pass before its engine mutation so a crash is visible. */
+    beginPhaseJournal(runId, tick, phase, payload) {
+      beginPhaseJournalImpl(db, runId, tick, phase, payload);
+    },
+    /** Clears a journal row for a pass that returned without mutating state. */
+    discardPhaseJournal(runId, tick, phase) {
+      discardPhaseJournalImpl(db, runId, tick, phase);
+    },
+    /** Lists every phase journal row for a run in write order. */
+    listPhaseJournal(runId) {
+      return listPhaseJournalImpl(db, runId);
+    },
+    /** Lists interrupted passes recorded by the write-ahead journal. */
+    listPendingPhaseJournal(runId) {
+      return listPhaseJournalImpl(db, runId, 'started');
+    },
     /** Lists persisted transcript entries in commit order with their row order. */
     listTranscriptEntries(runId) {
       const statement = db.prepare(
-        'SELECT id, tick, phase, round, tool_calls_json, error_code, deltas_json FROM transcript_entry WHERE run_id = ? ORDER BY id',
+        'SELECT id, tick, phase, round, tool_calls_json, error_code, deltas_json, result_json FROM transcript_entry WHERE run_id = ? ORDER BY id',
       );
       let rows: {
         id: number;
@@ -597,6 +661,7 @@ export function openRunStore(
         tool_calls_json: string;
         error_code: string | null;
         deltas_json: string | null;
+        result_json: string | null;
       }[];
       try {
         rows = statement.all(runId) as typeof rows;
@@ -619,6 +684,7 @@ export function openRunStore(
                 decodeJsonArtifact(row.deltas_json, `transcript ${row.id}`),
               ),
             }),
+        ...persistedResultFields(row.result_json, row.id),
       }));
     },
     /** Captures day-log/snapshot watermarks for a later truncateRunAfter. */
@@ -629,16 +695,10 @@ export function openRunStore(
     readAppendWatermarks(runId) {
       return readWatermarksOrNull(db, runId);
     },
-    /** Removes day-logs/snapshots (and their task/memory/transcript rows) past a checkpoint. */
+    /** Removes rows past a checkpoint and restores the append cursor. */
     truncateRunAfter(runId, checkpoint) {
       db.transaction(() => {
-        truncateRunAfterImpl(
-          db,
-          runId,
-          checkpoint.dayLogId,
-          checkpoint.snapshotId,
-          checkpoint.transcriptId,
-        );
+        truncateRunAfterImpl(db, runId, checkpoint);
       })();
     },
     /** Returns the latest persisted state snapshot for a run. */
@@ -663,9 +723,10 @@ export function openRunStore(
       const offset = options?.offset ?? 0;
       const limit = options?.limit ?? -1;
       const statement = db.prepare(
-        'SELECT tick, state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?',
+        'SELECT id, tick, state_json, state_hash FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?',
       );
       let rows: {
+        id: number;
         tick: number;
         state_json: string;
         state_hash: string | null;
@@ -675,9 +736,15 @@ export function openRunStore(
       } finally {
         statement.finalize();
       }
+      const rowIndex = readNormalizedRowIndex(db, runId);
       return rows.map((row) => {
         const parsed = parseSnapshotRow(row);
+        // Every replay frame must agree with the normalized ledger/events
+        // rows: the two views of one commit are cross-checked on read, not
+        // only during the v10 migration backfill.
+        assertSnapshotMatchesNormalizedRows(rowIndex, parsed.state);
         return {
+          id: row.id,
           tick: row.tick,
           clock: parsed.state.clock,
           stateHash: parsed.stateHash,
@@ -885,7 +952,7 @@ export function openRunStore(
     },
     /** Schema version this build writes: the newest migration's version. */
     expectedSchemaVersion() {
-      return MIGRATIONS.at(-1)?.version ?? 0;
+      return latestSchemaVersion();
     },
     /** Closes the SQLite connection owned by this store. */
     close() {
@@ -926,6 +993,15 @@ function migrate(db: Database): void {
         backfillRowHashes(db);
         db.exec(`PRAGMA user_version = ${index + 1}`);
       })();
+    } else if (migration.version === 12) {
+      db.transaction(() => {
+        // Clear duplicates before the snapshot dedupe index turns unique so
+        // the upgrade cannot fail on a legacy store that raced the old
+        // SELECT-then-INSERT path.
+        dedupeSnapshotRows(db);
+        db.exec(migration.sql);
+        db.exec(`PRAGMA user_version = ${index + 1}`);
+      })();
     } else {
       db.transaction(() => {
         db.exec(migration.sql);
@@ -938,7 +1014,7 @@ function migrate(db: Database): void {
 /** Rejects a store written by a newer build before any write-side pragma runs. */
 function assertSupportedSchemaVersion(db: Database): void {
   const version = readSchemaVersion(db);
-  const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+  const latestVersion = latestSchemaVersion();
   if (version > latestVersion) {
     throw new RangeError(
       `run store schema ${version} is newer than supported schema ${latestVersion}`,
@@ -949,7 +1025,7 @@ function assertSupportedSchemaVersion(db: Database): void {
 /** Checks the current schema invariant and throws if the state is inconsistent. */
 function assertCurrentSchema(db: Database): void {
   const version = readSchemaVersion(db);
-  const latestVersion = MIGRATIONS[MIGRATIONS.length - 1]?.version ?? 0;
+  const latestVersion = latestSchemaVersion();
   if (version > latestVersion) {
     throw new RangeError(
       `run store schema ${version} is newer than supported schema ${latestVersion}`,
@@ -1022,7 +1098,9 @@ function readOpeningStateImpl(db: Database, runId: string): FarmState | null {
     statement.finalize();
   }
   if (row == null) return null;
-  return parseSnapshotRow(row).state;
+  const parsed = parseSnapshotRow(row);
+  verifySnapshotMatchesLedger(db, runId, parsed.state);
+  return parsed.state;
 }
 
 /** Migration v8: backfills openings only when the earliest snapshot is tick 0.
@@ -1239,10 +1317,11 @@ function appendTranscriptEntriesImpl(
   entries: readonly PersistedTranscriptEntry[],
 ): number | null {
   const statement = statementsFor(db).get(
-    'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, deltas_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    'INSERT INTO transcript_entry (run_id, tick, phase, round, tool_calls_json, error_code, deltas_json, result_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
   );
   let lastId: number | null = null;
   for (const entry of entries) {
+    const boundResult = persistedResultJson(entry);
     const result = statement.run(
       runId,
       entry.tick,
@@ -1250,9 +1329,8 @@ function appendTranscriptEntriesImpl(
       entry.round,
       canonicalStringify(entry.toolCalls),
       entry.errorCode,
-      entry.deltas === undefined
-        ? null
-        : canonicalStringify(entry.deltas),
+      entry.deltas === undefined ? null : canonicalStringify(entry.deltas),
+      boundResult === undefined ? null : canonicalStringify(boundResult),
       new Date().toISOString(),
     );
     lastId = Number(result.lastInsertRowid);
@@ -1260,18 +1338,40 @@ function appendTranscriptEntriesImpl(
   return lastId;
 }
 
+/** Serializes the bound-read evidence carried by a transcript entry, if any. */
+function persistedResultJson(
+  entry: PersistedTranscriptEntry,
+): PersistedTranscriptResult | undefined {
+  if (entry.resultDigest === undefined) return undefined;
+  return {
+    digest: entry.resultDigest,
+    ...(entry.resultBytes === undefined ? {} : { bytes: entry.resultBytes }),
+    ...(entry.resultLimit === undefined ? {} : { limit: entry.resultLimit }),
+  };
+}
+
+/** Reads the bound-read evidence back out of a transcript row. */
+function persistedResultFields(
+  resultJson: string | null,
+  transcriptId: number,
+): Partial<
+  Pick<PersistedTranscriptEntry, 'resultDigest' | 'resultBytes' | 'resultLimit'>
+> {
+  if (resultJson === null) return {};
+  const stored = decodeJsonArtifact(
+    resultJson,
+    `transcript ${transcriptId}`,
+  ) as Partial<PersistedTranscriptResult>;
+  if (typeof stored.digest !== 'string') return {};
+  return {
+    resultDigest: stored.digest,
+    ...(typeof stored.bytes === 'number' ? { resultBytes: stored.bytes } : {}),
+    ...(typeof stored.limit === 'number' ? { resultLimit: stored.limit } : {}),
+  };
+}
+
 /** Captures day-log/snapshot/transcript high-water marks for batch rollback. */
-function checkpointRunImpl(
-  db: Database,
-  runId: string,
-): {
-  readonly dayLogId: number;
-  readonly snapshotId: number;
-  readonly transcriptId: number;
-  readonly dayLogAvailable: boolean;
-  readonly snapshotAvailable: boolean;
-  readonly transcriptAvailable: boolean;
-} {
+function checkpointRunImpl(db: Database, runId: string): RunCheckpoint {
   const dayLog = db.prepare(
     'SELECT MAX(id) AS max_id FROM day_log WHERE run_id = ?',
   );
@@ -1285,6 +1385,7 @@ function checkpointRunImpl(
     const dayRow = dayLog.get(runId) as { max_id: number | null };
     const snapshotRow = snapshot.get(runId) as { max_id: number | null };
     const transcriptRow = transcript.get(runId) as { max_id: number | null };
+    const watermarks = readWatermarksOrNull(db, runId);
     return {
       dayLogId: dayRow.max_id ?? 0,
       snapshotId: snapshotRow.max_id ?? 0,
@@ -1294,6 +1395,12 @@ function checkpointRunImpl(
       dayLogAvailable: dayRow.max_id !== null,
       snapshotAvailable: snapshotRow.max_id !== null,
       transcriptAvailable: transcriptRow.max_id !== null,
+      ...(watermarks === null
+        ? {}
+        : {
+            postingWatermark: watermarks.postingCount,
+            eventWatermark: watermarks.eventCount,
+          }),
     };
   } finally {
     dayLog.finalize();
@@ -1302,14 +1409,13 @@ function checkpointRunImpl(
   }
 }
 
-/** Removes rows committed after a checkpoint; ledger/events are retained by design. */
+/** Removes rows committed after a checkpoint and prunes the append tables. */
 function truncateRunAfterImpl(
   db: Database,
   runId: string,
-  dayLogId: number,
-  snapshotId: number,
-  transcriptId: number,
+  checkpoint: RunCheckpoint,
 ): void {
+  const { dayLogId, snapshotId, transcriptId } = checkpoint;
   const deleteDayLogs = db.prepare(
     'DELETE FROM day_log WHERE run_id = ? AND id > ?',
   );
@@ -1328,9 +1434,31 @@ function truncateRunAfterImpl(
   const deleteTranscript = db.prepare(
     'DELETE FROM transcript_entry WHERE run_id = ? AND id > ?',
   );
-  const resetWatermarks = db.prepare(
-    'UPDATE run_meta SET posting_watermark = 0, event_watermark = 0 WHERE run_id = ?',
+  const setWatermarks = db.prepare(
+    'UPDATE run_meta SET posting_watermark = ?, event_watermark = ? WHERE run_id = ?',
   );
+  const deleteJournal = db.prepare(
+    `DELETE FROM phase_journal
+      WHERE run_id = ?
+        AND tick > COALESCE(
+          (SELECT tick FROM state_snapshot WHERE run_id = ? AND id = ?), 0
+        )`,
+  );
+  // The rollback target is the checkpoint snapshot, so its ledger/event ids
+  // define the retained append prefix. Rows appended on the discarded branch
+  // must be removed so the normalized table matches the restored cursor again.
+  const checkpointState = readSnapshotState(db, runId, snapshotId);
+  const watermarks =
+    checkpoint.postingWatermark !== undefined &&
+    checkpoint.eventWatermark !== undefined
+      ? {
+          postingCount: checkpoint.postingWatermark,
+          eventCount: checkpoint.eventWatermark,
+        }
+      : {
+          postingCount: checkpointState?.ledger.postings.length ?? 0,
+          eventCount: checkpointState?.events.length ?? 0,
+        };
   try {
     deleteDayLogs.run(runId, dayLogId);
     deleteMemory.run(runId, snapshotId);
@@ -1338,9 +1466,9 @@ function truncateRunAfterImpl(
     deleteGrid.run(runId, snapshotId);
     deleteSnapshots.run(runId, snapshotId);
     deleteTranscript.run(runId, transcriptId);
-    // Rolled-back state may be shorter than the persisted arrays; resetting
-    // the watermark forces the next commit to rescan (idempotent inserts).
-    resetWatermarks.run(runId);
+    pruneAppendTables(db, runId, checkpointState);
+    setWatermarks.run(watermarks.postingCount, watermarks.eventCount, runId);
+    deleteJournal.run(runId, runId, snapshotId);
   } finally {
     deleteDayLogs.finalize();
     deleteMemory.finalize();
@@ -1348,7 +1476,71 @@ function truncateRunAfterImpl(
     deleteGrid.finalize();
     deleteSnapshots.finalize();
     deleteTranscript.finalize();
-    resetWatermarks.finalize();
+    setWatermarks.finalize();
+    deleteJournal.finalize();
+  }
+}
+
+/** Loads and hash-verifies one checkpoint snapshot state, or null when absent. */
+function readSnapshotState(
+  db: Database,
+  runId: string,
+  snapshotId: number,
+): FarmState | null {
+  if (snapshotId <= 0) return null;
+  const row = db
+    .prepare(
+      'SELECT state_json, state_hash FROM state_snapshot WHERE run_id = ? AND id = ?',
+    )
+    .get(runId, snapshotId) as {
+    state_json: string;
+    state_hash: string | null;
+  } | null;
+  if (row === null) return null;
+  return parseSnapshotRow(row).state;
+}
+
+/** Deletes normalized ledger/event rows that are not part of the checkpoint state. */
+function pruneAppendTables(
+  db: Database,
+  runId: string,
+  checkpointState: FarmState | null,
+): void {
+  const postingIds = new Set(
+    checkpointState?.ledger.postings.map((posting) => posting.id) ?? [],
+  );
+  const eventIds = new Set(
+    checkpointState?.events.map((event) => event.id) ?? [],
+  );
+  const storedPostings = db
+    .prepare('SELECT posting_id FROM ledger WHERE run_id = ?')
+    .all(runId) as { posting_id: string }[];
+  const deletePosting = db.prepare(
+    'DELETE FROM ledger WHERE run_id = ? AND posting_id = ?',
+  );
+  try {
+    for (const row of storedPostings) {
+      if (!postingIds.has(row.posting_id)) {
+        deletePosting.run(runId, row.posting_id);
+      }
+    }
+  } finally {
+    deletePosting.finalize();
+  }
+  const storedEvents = db
+    .prepare('SELECT event_id FROM events WHERE run_id = ?')
+    .all(runId) as { event_id: string }[];
+  const deleteEvent = db.prepare(
+    'DELETE FROM events WHERE run_id = ? AND event_id = ?',
+  );
+  try {
+    for (const row of storedEvents) {
+      if (!eventIds.has(row.event_id)) {
+        deleteEvent.run(runId, row.event_id);
+      }
+    }
+  } finally {
+    deleteEvent.finalize();
   }
 }
 
@@ -1358,6 +1550,7 @@ function listSnapshotsImpl(
   runId: string,
   options?: { readonly offset?: number; readonly limit?: number },
 ): {
+  id: number;
   tick: number;
   clock: FarmState['clock'];
   stateHash: string;
@@ -1365,10 +1558,11 @@ function listSnapshotsImpl(
   const offset = options?.offset ?? 0;
   const limit = options?.limit ?? -1;
   const statement = db.prepare(
-    `SELECT tick, state_hash, year_index, day, phase
+    `SELECT id, tick, state_hash, year_index, day, phase
          FROM state_snapshot WHERE run_id = ? ORDER BY id LIMIT ? OFFSET ?`,
   );
   let rows: {
+    id: number;
     tick: number;
     state_hash: string | null;
     year_index: number | null;
@@ -1392,6 +1586,7 @@ function listSnapshotsImpl(
       );
     }
     return {
+      id: row.id,
       tick: row.tick,
       clock: {
         yearIndex: row.year_index,
@@ -1417,7 +1612,9 @@ function commitPhaseImpl(
   state: FarmState,
   transcriptSlice: readonly PersistedTranscriptEntry[] | undefined,
   gridSnapshots: (() => readonly GridSnapshotRecord[]) | undefined,
+  catalog?: unknown,
 ): CommitPhaseResult {
+  assertCurrentSchema(db);
   return db.transaction(() => {
     const dayLogId = appendDayLogImpl(db, runId, day, phase, tick, payload);
     // Nightly mode keeps one full checkpoint per crop day (plus tick 0)
@@ -1428,12 +1625,21 @@ function commitPhaseImpl(
       phase === 'night' ||
       tick === TICKS_PER_CROP_YEAR;
     const snapshotId = takeSnapshot
-      ? writeSnapshotImpl(db, runId, state, gridSnapshots?.())
+      ? writeSnapshotImpl(db, runId, state, gridSnapshots?.(), catalog)
       : null;
+    // Nightly mode still advances the append cursor on every commit; only the
+    // snapshot cadence is nightly, not the ledger/event append.
+    if (snapshotId === null) {
+      persistLedgerAndEvents(db, runId, state);
+    }
     const transcriptId =
       transcriptSlice !== undefined && transcriptSlice.length > 0
         ? appendTranscriptEntriesImpl(db, runId, transcriptSlice)
         : null;
+    // The write-ahead row recorded before this pass now has its committed
+    // frame; settle it inside the same transaction so the crash window is
+    // exactly the mutation-to-commit interval.
+    settlePhaseJournalImpl(db, runId, state.clock.ticks);
     pruneSnapshots(db, runId, snapshotRetention);
     return { dayLogId, snapshotId, transcriptId };
   })() as CommitPhaseResult;
@@ -1463,4 +1669,104 @@ function appendDayLogImpl(
     )
     .run(runId, day, phase, tick, payloadJson);
   return Number(result.lastInsertRowid);
+}
+
+/** Records a phase pass before its engine mutation (write-ahead marker). */
+function beginPhaseJournalImpl(
+  db: Database,
+  runId: string,
+  tick: number,
+  phase: string,
+  payload: unknown,
+): void {
+  statementsFor(db)
+    .get(
+      `INSERT INTO phase_journal (run_id, tick, phase, state, payload_json, created_at)
+       VALUES (?, ?, ?, 'started', ?, ?)
+       ON CONFLICT (run_id, tick, phase) DO UPDATE SET
+         state = 'started',
+         payload_json = excluded.payload_json,
+         created_at = excluded.created_at`,
+    )
+    .run(
+      runId,
+      tick,
+      phase,
+      canonicalStringify(payload),
+      new Date().toISOString(),
+    );
+}
+
+/** Clears a journal row for a pass that returned without mutating state. */
+function discardPhaseJournalImpl(
+  db: Database,
+  runId: string,
+  tick: number,
+  phase: string,
+): void {
+  statementsFor(db)
+    .get(
+      'DELETE FROM phase_journal WHERE run_id = ? AND tick = ? AND phase = ?',
+    )
+    .run(runId, tick, phase);
+}
+
+/** Marks the journal row of the committed frame as settled. */
+function settlePhaseJournalImpl(
+  db: Database,
+  runId: string,
+  tick: number,
+): void {
+  statementsFor(db)
+    .get(
+      "UPDATE phase_journal SET state = 'committed' WHERE run_id = ? AND tick = ? AND state = 'started'",
+    )
+    .run(runId, tick);
+}
+
+/** Lists journal rows for a run, optionally filtered by state. */
+function listPhaseJournalImpl(
+  db: Database,
+  runId: string,
+  state?: PhaseJournalState,
+): PhaseJournalEntry[] {
+  const rows = statementsFor(db)
+    .get(
+      `SELECT id, tick, phase, state, payload_json, created_at
+         FROM phase_journal
+        WHERE run_id = ? AND (? IS NULL OR state = ?)
+        ORDER BY id`,
+    )
+    .all(runId, state ?? null, state ?? null) as {
+    id: number;
+    tick: number;
+    phase: string;
+    state: string;
+    payload_json: string;
+    created_at: string;
+  }[];
+  return rows.map((row) => ({
+    id: row.id,
+    tick: row.tick,
+    phase: row.phase,
+    state: row.state === 'committed' ? 'committed' : 'started',
+    payload: decodeJsonArtifact(row.payload_json, `phase journal ${row.id}`),
+    createdAt: row.created_at,
+  }));
+}
+
+/** Removes duplicate snapshots so the unique dedupe index can be created. */
+function dedupeSnapshotRows(db: Database): void {
+  const duplicates =
+    'state_snapshot WHERE id NOT IN (SELECT MIN(id) FROM state_snapshot GROUP BY run_id, tick, state_hash)';
+  db.exec(
+    `DELETE FROM tasks WHERE snapshot_id IN (SELECT id FROM ${duplicates})`,
+  );
+  db.exec(
+    `DELETE FROM memory_snapshot WHERE snapshot_id IN (SELECT id FROM ${duplicates})`,
+  );
+  db.exec(
+    `DELETE FROM grid_snapshot WHERE snapshot_id IN (SELECT id FROM ${duplicates})`,
+  );
+  db.exec(`DELETE FROM ${duplicates}`);
 }

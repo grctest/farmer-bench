@@ -1,5 +1,8 @@
 # 05 — Cold chain
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** The Night fridge pass is live on both
 the owner-only and hired-labour paths and genuinely warms an unpowered fridge
 toward 20 °C, ratcheting `vaccineEfficacy` down. But the counter never recovers

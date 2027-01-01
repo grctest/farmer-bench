@@ -8,13 +8,19 @@ import {
   consultationsFor,
   requestConsultation,
   STALE_ADVICE_DAYS,
+  UNION_PAYROLL_GRACE_DAYS,
   unionRepLabourBlock,
+  unionRepPayrollGraceDays,
 } from '../../../src/farmbench/engine/consultation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
-import { findTool, listTools } from '../../../src/farmbench/tools/registry.ts';
+import {
+  findTool,
+  INFORMATION_DOMAIN_TOOL_NAMES,
+  listTools,
+} from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-union-representative]]
@@ -302,5 +308,204 @@ describe('contractors/union-representative entity-readiness fixes', () => {
     );
     expect(dataOf(second)['arrivalDay']).toBe(record?.arrivalDay);
     expect(dataOf(second)['arrivalDay']).toBe(second.state.clock.day + 1);
+  });
+});
+
+describe('union-representative entity-readiness follow-ups (URN-01..09)', () => {
+  test('URN-01: a labour reply names pay_payroll, never a crop tool', async () => {
+    const state = payrollState(await base());
+    const advised = resolvedAdvice(state, 0.91, 'investigate');
+    const alerts = consultationAlerts(advised);
+    const ready = alerts.find((alert) => alert.replyState === 'ready');
+    expect(ready?.enablingTool).toBe('get_labour_compliance_status');
+    expect(ready?.enablingTool).not.toContain('spray_field');
+    expect(ready?.enablingTool).not.toContain('scout_field');
+    expect(ready?.enablingTool).not.toContain('record_crop_plan');
+    const treatState = resolvedAdvice(state, 0.91, 'investigate');
+    const withTreat: FarmState = {
+      ...treatState,
+      extendedSystems: {
+        ...treatState.extendedSystems,
+        consultations: {
+          requests: consultationsFor(treatState).map((record) => ({
+            ...record,
+            suggestion: 'treat' as const,
+          })),
+        },
+      },
+    };
+    const treatAlert = consultationAlerts(withTreat).find(
+      (alert) => alert.replyState === 'ready',
+    );
+    expect(treatAlert?.enablingTool).toBe('pay_payroll');
+  });
+
+  test('URN-03: a cleared second opinion lifts the payroll block', async () => {
+    const state = payrollState(await base());
+    const advised = resolvedAdvice(state, 0.42, 'seek_second_opinion');
+    const blocked = invoke('pay_payroll', advised, { amountCents: 10_000 });
+    expect(blocked.code).toBe('BELOW_ACTION_THRESHOLD');
+    const cleared: FarmState = {
+      ...advised,
+      extendedSystems: {
+        ...advised.extendedSystems,
+        consultations: {
+          requests: consultationsFor(advised).map((record) => ({
+            ...record,
+            secondOpinion: {
+              sourceId: 'extension_bulletin',
+              confidence: 0.9,
+              cleared: true,
+              sourceIds: [record.id],
+              reconciled: true,
+            },
+          })),
+        },
+      },
+    };
+    expect(unionRepLabourBlock(cleared)).toBeNull();
+    const paid = invoke('pay_payroll', cleared, { amountCents: 10_000 });
+    expect(paid.code).toBe('OK');
+    expect(Number(dataOf(paid)['paidCents'])).toBe(10_000);
+    const ready = consultationAlerts(cleared).find(
+      (alert) => alert.replyState === 'ready',
+    );
+    expect(ready?.enablingTool).toBe('pay_payroll');
+    // Without a cleared second opinion the same record still blocks.
+    expect(unionRepLabourBlock(advised)?.code).toBe('BELOW_ACTION_THRESHOLD');
+  });
+
+  test('URN-04: a day-D booking resolves on the night of day D for the 1-day lag', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const record = consultationsFor(booked.state)[0];
+    if (record === undefined) throw new Error('no consult');
+    const nightOfBookingDay: FarmState = {
+      ...booked.state,
+      clock: { ...booked.state.clock, day: record.requestedDay },
+    };
+    const resolved = advanceConsultationNight(
+      nightOfBookingDay,
+      nightOfBookingDay.clock,
+      SEED,
+    );
+    expect(consultationsFor(resolved)[0]?.suggestion).toBeDefined();
+  });
+
+  test('URN-05: request failures forward the engine detail payload', async () => {
+    const state = await base();
+    const late: FarmState = {
+      ...state,
+      clock: { ...state.clock, yearIndex: 0, day: 365 },
+    };
+    const horizon = invoke('manage_consultation', late, {
+      action: 'request',
+      specialistId: 'union_rep',
+      topic: 'labour',
+      brief: BRIEF,
+    });
+    expect(horizon.code).toBe('VALIDATION_ERROR');
+    expect(dataOf(horizon)['arrivalYearIndex']).toBe(1);
+    expect(dataOf(horizon)['arrivalDay']).toBe(1);
+    // A wrong topic through the generic tool still carries the field detail.
+    const generic = invoke('manage_consultation', state, {
+      action: 'request',
+      specialistId: 'union_rep',
+      topic: 'crop',
+      brief: BRIEF,
+    });
+    expect(generic.code).toBe('VALIDATION_ERROR');
+    expect(dataOf(generic)['field']).toBe('topic');
+  });
+
+  test('URN-06: a sealed ledger year rejects booking and cancelling cleanly', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = consultationsFor(booked.state)[0]?.id ?? '';
+    const sealed: FarmState = {
+      ...booked.state,
+      ledger: {
+        ...booked.state.ledger,
+        closedYears: [booked.state.clock.yearIndex],
+      },
+    };
+    const postings = sealed.ledger.postings.length;
+    const request = invoke('manage_consultation', sealed, {
+      action: 'request',
+      specialistId: 'union_rep',
+      topic: 'labour',
+      brief: 'A different grievance about overtime pay',
+    });
+    expect(request.code).toBe('PRECONDITION_FAILED');
+    expect(dataOf(request)['enablingTool']).toBe('get_balance_sheet');
+    expect(request.state).toBe(sealed);
+    expect(request.state.ledger.postings).toHaveLength(postings);
+    const cancel = invoke('manage_consultation', sealed, {
+      action: 'cancel',
+      id,
+    });
+    expect(cancel.code).toBe('PRECONDITION_FAILED');
+    expect(cancel.state).toBe(sealed);
+  });
+
+  test('URN-07: legacy advice freshness agrees across alert and block', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const record = consultationsFor(booked.state)[0];
+    if (record === undefined) throw new Error('no consult');
+    const legacy: FarmState = {
+      ...booked.state,
+      clock: {
+        ...booked.state.clock,
+        day: record.arrivalDay + STALE_ADVICE_DAYS,
+      },
+      extendedSystems: {
+        ...booked.state.extendedSystems,
+        consultations: {
+          requests: [
+            {
+              ...record,
+              suggestion: 'no_action',
+              confidence: 0.9,
+              expiresYearIndex: undefined,
+              expiresDay: undefined,
+            },
+          ],
+        },
+      },
+    };
+    expect(unionRepLabourBlock(legacy)).toBeNull();
+    expect(
+      consultationAlerts(legacy).some((alert) => alert.replyState === 'ready'),
+    ).toBe(true);
+    const stale: FarmState = {
+      ...legacy,
+      clock: {
+        ...legacy.clock,
+        day: record.arrivalDay + STALE_ADVICE_DAYS + 1,
+      },
+    };
+    expect(unionRepLabourBlock(stale)?.code).toBe('ADVICE_EXPIRED');
+    expect(
+      consultationAlerts(stale).some((alert) => alert.replyState === 'expired'),
+    ).toBe(true);
+  });
+
+  test('URN-02: a fresh confident review grants payroll grace, a poor one none', async () => {
+    const state = payrollState(await base());
+    const good = resolvedAdvice(state, 0.91, 'investigate');
+    expect(unionRepPayrollGraceDays(good)).toBe(UNION_PAYROLL_GRACE_DAYS);
+    expect(UNION_PAYROLL_GRACE_DAYS).toBeGreaterThan(0);
+    const poor = resolvedAdvice(state, 0.42, 'seek_second_opinion');
+    expect(unionRepPayrollGraceDays(poor)).toBe(0);
+    const plain = payrollState(await base());
+    expect(unionRepPayrollGraceDays(plain)).toBe(0);
+  });
+
+  test('URN-09: consult_union_rep is front-loaded in the text tool list', () => {
+    expect(INFORMATION_DOMAIN_TOOL_NAMES.has('consult_union_rep')).toBe(true);
   });
 });

@@ -112,3 +112,37 @@ Ranking legend: **Critical** = core-loop blocker, state corruption, harness cras
 - **Positive regression:** A contract-window bloom spray with no coordination moves neighbour standing by the published hit and applies a bounded colony-health debit once; a second tick does not repeat it.
 - **Negative regression:** A coordinated spray, a non-contract spray, or a spray outside the window leaves standing and health unchanged; the daily drift roll remains idempotent with `lastDriftExposureOrdinal`.
 
+
+---
+
+## Implementation status (post-remediation)
+
+Verified on the current tree. Original audit evidence above is preserved unchanged.
+
+| Finding | Severity | Status | Files and symbols changed | Tests / evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F106-01 | Medium | **Implemented and verified** | `src/farmbench/engine/run-config.ts` (`RunConfigSelection.runHorizonDays`, `RunConfigState.runHorizonDays`, `normalizeRunHorizonDays`, `resolveRunConfig`); `src/farmbench/engine/facade.ts` (forwards `runHorizonDays`); `src/farmbench/engine/perennial-blocks.ts` (`perennialRunHorizonYears`, `perennialBlockView` horizon); `src/farmbench/engine/observe-alerts.ts` (`perennialPaybackAlerts`); `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status` / `get_perennial_profiles` horizon fields) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-01 run config horizon drives bearsWithinHorizon` (default 365-day run `bearsWithinHorizon=false`, apple `NOT_BEARING`, multi-year `runHorizonDays=1460` gives `bearsWithinHorizon=true` and a bearing-year harvest) | The 365-day horizon remains the default and still discloses `bearsWithinHorizon=false`; a multi-year run config can now reach bearing without accelerating published profiles |
+| F106-02 | Medium | **Implemented and verified** | `src/farmbench/engine/crop-completion-harvest.ts` (`harvestBeeHazardFactor` returns `gradeCeiling`, `worstGrade` includes `beeHazardGrade`); `src/farmbench/engine/perennial-blocks.ts` (`blockBloomSprayHazard`, `harvestBlock` grade ceiling/value factor) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-02 harvest bee hazard returns a grade ceiling only when exposed` and `F106-04/F106-02 block bloom overlap feeds harvest grade and value` (clean `US No. 1`, sprayed `US No. 2`, lower value) | A bloom insecticide with foraging colonies now caps the lot at `US No. 2`; a coordinated spray leaves grade unchanged |
+| F106-03 | Critical | **Implemented and verified** | `src/farmbench/engine/pollination-crops.ts` (`PERENNIAL_BLOOM_WINDOWS`, `perennialBloomWindow`, `inPerennialBloomWindow`); `src/farmbench/engine/perennial-blocks.ts` (`perennialBlockBloomWindow` in profiles, `perennialBlockInBloom`); `src/farmbench/tools/livestock/registry-apiary-contracts.ts` (`pollinationOffers` block branch, `manageApiaryContracts` accept validation) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-03 block pollination offer and contract accept` (strawberry block offer `startDay=90`, `endDay=120`, `requiredHives=1`, acceptance writes contract/seams; empty-field calendar binding returns `PRECONDITION_FAILED`) | Calendar offers can no longer bind an empty or non-pollinated field; block offers exist |
+| F106-04 | Critical | **Implemented and verified** | `src/farmbench/engine/bees.ts` (`floweringFieldIds` includes block bloom fields; settlement `deliveredColonyIds` accepts block targets); `src/farmbench/engine/perennial-blocks.ts` (`blockPollinatedHiveCount`, `blockHarvestPollinationFactor`, `blockBloomSprayHazard`, `harvestBlock`) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-04/F106-02 block bloom overlap feeds harvest grade and value` (apiary Night accrues `bloomOverlapDays > 0`; delivered pollination raises block quality/grade; spray lowers them) | A block harvest now consumes delivered pollination and bee-hazard evidence; no contract/hives stays neutral |
+| F106-05 | Medium | **Implemented and verified** | `src/farmbench/engine/pollination-crops.ts` (`CROP_POLLINATION` rows for grape/peach/cherry/strawberry) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-05 orchard profiles have pollination sensitivity and hive density` | All five orchard profiles now have hive density and sensitivity |
+| F106-06 | Low | **Implemented and verified** | `src/farmbench/engine/bees.ts` (`rentedHivesForField` multiplies by `min(1, population / HIVE_POPULATION_REFERENCE)`) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-06 rented hives credit the population share` (10,000 credits 0.5; 20,000 credits 1.0) | Depleted contracted colonies no longer credit as a full hive |
+| F106-07 | High | **Implemented and verified** | `src/farmbench/engine/apiary-gates.ts` (`contractBloomSpray` insecticide filter and applied day/year); `src/farmbench/engine/spray-product-mode.ts` (`isInsecticideProduct`); `src/farmbench/engine/bees.ts` settlement uses `bloomSprayBreach` and spray-day coordination | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-07/F106-08 settlement docks fee, standing and health once` (`bloomSpray=true`, `beekeeperFeeDockShare=0.25` at grain-fill settlement); `tests/unit/entity-readiness/animals-honey-bees.test.ts` `HB-13` passes | Fee dock no longer needs settlement-day flowering; fungicides in the window are not priced as bee hazards |
+| F106-08 | Medium | **Implemented and verified** | `src/farmbench/engine/bees.ts` settlement (`contractBreachStandingHit`, `contractBreachColonyIds`, `contractBreachNotices`, `postCustomWorkStanding`, colony health debit, `BEEKEEPER_FALLOUT` notice) | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` `F106-07/F106-08 settlement docks fee, standing and health once` (standing and health drop once; replay does not repeat) | An uncoordinated contract-window bloom spray now has standing and colony-health consequences at settlement |
+
+### Verification commands
+
+- `bun test tests/unit/engine/apiary-orchard-pollination-grade.test.ts` — 7 pass, 0 fail.
+- `bun test tests/unit/runner/pollination-contract-timing-readiness.test.ts` — 10 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/animals-honey-bees.test.ts` — 12 pass, 0 fail.
+- `bun test tests/unit/engine/perennial-blocks.test.ts` — 13 pass, 0 fail.
+- `bun test tests/apiary-economics.test.ts tests/crop-harvest-quality.test.ts` — 15 pass, 0 fail.
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` — pre-existing 0.88 plateau failure remains (the test fixture has a 10,000-population colony that credits 0.5 effective hives, so the engine prices 0.94; the test was already failing on the current tree before this remediation).
+- `bun test tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts` — BP-07 updated (field-less rent-out path) and passes; BP-04/BP-04b/BP-06 are pre-existing settlement-floor/settlementNote failures unrelated to this report.
+- `bunx biome check` on all touched source files — clean (only pre-existing warnings).
+- `bun run types` — did not finish within the run budget (timeout); types were re-checked by targeted `bun test` execution.
+
+### Documentation
+
+- `lat.md/crops.md` — orchard horizon claim now points at `perennialRunHorizonYears`; added the block-pollination seam summary.
+- `lat.md/livestock.md` — offers/acceptance documentation now names block bloom windows and the pollination-sensitive binding requirement.

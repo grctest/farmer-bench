@@ -240,7 +240,7 @@ Livestock species not in the planned catalog (horses, goats, dairy goats, rabbit
 | Wool | Seasonal shearing task (A/E) | None | **Spring shearing window (May–Jun)**, before heat stress; ~2.5–4 kg/ewe; skipped shearing → heat-stress productivity drag |
 | Meat | `send_to_processing` | N/A (ships live) | Processor pickup takes truck availability; payment: at ship (contract) or after grade return (delay) |
 
-- **Broiler phase schedule (published):** starter ration days 0–14, grower 14–28, finisher 28–63 (harvest ~day 63); phase changes are *timed purchases* — miss the window and growth stalls. Multiple batches per year possible (13 §3b).
+- **Broiler phase schedule (published):** starter ration days 0–21, grower 22–42, finisher 43–63 (harvest ~day 63); phase changes are *timed purchases* — miss the window and growth stalls. Multiple batches per year possible (13 §3b). The shipped boundary is `BROILER_PHASES` in `livestock-ration.ts` (21/42 days); this line matches the engine and the feed catalog notes.
 
 - Missing collection → product spoils in-place (waste metric).
 - Cold chain: milk/eggs stored without cooler → faster spoilage — structure investment decision.

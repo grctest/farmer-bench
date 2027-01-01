@@ -180,3 +180,34 @@ All resolved in current source:
 - Findings: 1 Critical, 1 High, 4 Medium, 3 Low
 - Overall verdict: **Partially functional**
 
+
+---
+
+# Implementation verification (2026-12-31)
+
+Re-verified every finding against the current source tree before remediation,
+implemented the fixes, and ran targeted tests only (no full suite or directory
+sweep).
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` | PASS — 7 pass, 0 fail (VA-04 positive/negative, VA-05, VA-06, VA-07, VA-08, VA-09) |
+| `timeout 180 bun test tests/unit/engine/value-added-processing.test.ts tests/unit/engine/structure-line-lifecycle.test.ts` | PASS — 24 pass, 0 fail (VA-01, VA-02, existing processing and lifecycle coverage) |
+| `timeout 180 bun test tests/unit/agent-sales-readiness-v2-value-added.test.ts` | PASS — 6 pass, 0 fail (updated cheese register expectations) |
+| `timeout 180 bun test tests/observation-alerts.test.ts tests/unit/enabling-tool-integrity.test.ts` | PASS — 27 pass, 0 fail (pending-expiry alert tool updated to `sell_product`, matching current source) |
+| `timeout 180 bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 17 pass, 1 fail — the `record_isolation` test for VA-03 passes; the unrelated planted-seed-chain test fails (pre-existing, out of scope for this report) |
+| `timeout 180 bunx biome check <15 touched files>` | PASS — no errors; 19 pre-existing style warnings only |
+| `timeout 180 lat check` | 302 pre-existing errors across the repo (not introduced by this report; no `lat.md` changes in this pass) |
+
+## Notes
+
+- No fixed-seed 365-day dispatcher probe was executed; all verification is
+  targeted unit-level and source-verified.
+- `tests/unit/processing-fixes-gates.test.ts` has 2 pre-existing failures
+  (`UNIT_MISMATCH` on graded potato `sell_direct`) unrelated to the changed files
+  in this report.
+- `tests/unit/engine/enh-slice-12b.test.ts` has 1 pre-existing failure (dairy
+  tank temperature) unrelated to this report.
+- Golden/reference artifacts were not regenerated.

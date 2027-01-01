@@ -1003,61 +1003,101 @@
       "machine_id": "utility_tractor_75",
       "condition": 65,
       "engine_hours": 3200,
-      "resale_value_cents": 1800000
+      "resale_value_cents": 1800000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "row_crop_tractor_150",
       "condition": 55,
       "engine_hours": 5800,
-      "resale_value_cents": 3800000
+      "resale_value_cents": 3800000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "planter_8row",
       "condition": 65,
       "engine_hours": null,
-      "resale_value_cents": 1000000
+      "resale_value_cents": 1000000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "combine_class7",
       "condition": 60,
       "engine_hours": 4100,
-      "resale_value_cents": 5500000
+      "resale_value_cents": 5500000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "grain_header_20ft",
       "condition": 60,
       "engine_hours": null,
-      "resale_value_cents": 800000
+      "resale_value_cents": 800000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "corn_header_8row",
       "condition": 60,
       "engine_hours": null,
-      "resale_value_cents": 700000
+      "resale_value_cents": 700000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "grain_truck_25t",
       "condition": 60,
       "engine_hours": 6500,
-      "resale_value_cents": 2200000
+      "resale_value_cents": 2200000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "sprayer_pull_60ft",
       "condition": 60,
       "engine_hours": null,
-      "resale_value_cents": 800000
+      "resale_value_cents": 800000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "chisel_plow_12ft",
       "condition": 60,
       "engine_hours": null,
-      "resale_value_cents": 600000
+      "resale_value_cents": 600000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     },
     {
       "machine_id": "field_cultivator_15ft",
       "condition": 60,
       "engine_hours": null,
-      "resale_value_cents": 600000
+      "resale_value_cents": 600000,
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

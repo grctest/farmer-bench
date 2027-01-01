@@ -1,7 +1,7 @@
 /** Night-scoped finance context: clock, seed, knobs, and night-local scratch
  * carrying the payment-failure candidate and force-majeure flag. Exactly one
  * ctx exists per Night tick; it is never farm state. */
-import type { EcosystemProgram } from '../../catalog/schemas.ts';
+import type { AnimalCatalog, EcosystemProgram } from '../../catalog/schemas.ts';
 import type { SimClock } from '../clock.ts';
 import type { MandatoryPaymentFailureState } from '../state/types.ts';
 
@@ -16,8 +16,12 @@ export interface FinanceNightContext {
   readonly inspectionProbability: number;
   /** Optional ecosystem programmes used to settle credits at contract end. */
   readonly ecosystemPrograms?: readonly EcosystemProgram[];
+  /** Catalog land auctions, used to close unbid-on lots and post notices. */
+  readonly landAuctions?: import('../../catalog/schemas.ts').LandAuctionCatalog;
   /** Catalog certification definitions used by the nightly certification audit. */
   readonly certificationDefinitions?: readonly import('../certifications.ts').CertificationDefinition[];
+  /** Animal facility catalog used by the nightly MMP applicability check. */
+  readonly animalCatalog?: AnimalCatalog;
   /** First mandatory-payment shortfall seen this Night, if any. */
   paymentFailureCandidate?: MandatoryPaymentFailureState;
   /** Force-majeure waiver resolved for this Night, once known. */

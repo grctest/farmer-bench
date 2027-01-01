@@ -9,6 +9,7 @@ import {
   SOIL_TEST_SAMPLE_DEPTH_CM,
   type SoilTestRecord,
   settleSoilTestNitrateCredits,
+  soilTestNitrateCreditForDecision,
 } from '../../../src/farmbench/engine/soil-test.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
@@ -91,8 +92,19 @@ describe('nitrate credit settlement', () => {
     const field = fieldOf(settled);
     expect(field.soil.nitrateNitrogenKgHa).toBeCloseTo(before, 6);
     expect(field.soil.nitrateNitrogenKgHa).toBeLessThan(before * 2);
+    const expectedCredit = soilTestNitrateCreditForDecision(
+      record,
+      settled.clock,
+    );
     expect(
       field.soilTests?.[0]?.nitrateCreditSettlement?.creditedKgHa,
+    ).toBeCloseTo(expectedCredit?.creditedKgHa ?? 0, 6);
+    expect(field.soilTests?.[0]?.nitrateCreditSettlement?.appliedKgHa).toBe(0);
+    expect(
+      field.soilTests?.[0]?.nitrateCreditSettlement?.poolBeforeKgHa,
+    ).toBeCloseTo(before, 6);
+    expect(
+      field.soilTests?.[0]?.nitrateCreditSettlement?.poolAfterKgHa,
     ).toBeCloseTo(before, 6);
     expect(settleSoilTestNitrateCredits(settled)).toBe(settled);
   });

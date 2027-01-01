@@ -1,0 +1,39 @@
+seed 1
+
+== 1. normal-play cascade ==
+opening: morning
+end_phase#1 code=OK data.phase=afternoon data.day=1 skippedPhases=[] clock=afternoon@1
+end_phase#2 code=OK data.phase=evening data.day=1 skippedPhases=[] clock=evening@2
+end_phase#3 code=OK data.phase=morning data.day=2 skippedPhases=["night"] clock=morning@4
+
+== 2. forced night after evening ==
+forced clock: night 3
+observation rounds: {"used":0,"left":0,"max":0,"phase":"night","interactive":false}
+availableTools=467 non-read-only=278 non-callable=0
+non-callable sample: 
+
+== 3. read survival ==
+get_observation: code=OK stateChanged=false
+get_owner_status: code=OK stateChanged=false
+get_field_status: code=OK stateChanged=false
+get_financial_report: code=OK stateChanged=false
+get_market_prices: code=OK stateChanged=false
+get_crop_guide: code=OK stateChanged=false
+get_advice: code=PHASE_NOT_ALLOWED stateChanged=false
+get_sensors: code=OK stateChanged=false
+
+== 4. dry-run survival ==
+record_spill dry_run=true: code=OK dryRun=true stateChanged=false
+
+== 5. mutation block + hints ==
+record_spill: code=PHASE_NOT_ALLOWED stateChanged=false data={"tool":"record_spill","phase":"night","reason":"night is non-interactive; commit actions before end_phase","cashBeforeCents":10000000,"cashAfterCents":10000000
+buy_machine: code=PHASE_NOT_ALLOWED stateChanged=false data={"tool":"buy_machine","phase":"night","declaredPhase":"M/A/E","enablingTool":"end_phase","cashBeforeCents":10000000,"cashAfterCents":10000000}
+end_day: code=NOT_IN_REFLECTION stateChanged=false data={"tool":"end_day","reason":"NOT_IN_REFLECTION","enablingTool":"end_phase","skippedDay":{"cause":"end_day only closes the reflection window","phase":"morning","d
+
+== 6. aliases + batch ==
+get_rain_exposure: code=VALIDATION_ERROR
+pause_spray: code=PHASE_NOT_ALLOWED
+batch [get_observation, plant_field]: BATCH_ROLLED_BACK/rejected | PHASE_NOT_ALLOWED/rejected stateChanged= false
+
+== 7. end_phase escape ==
+end_phase: code=OK data.phase=morning clock=morning@4

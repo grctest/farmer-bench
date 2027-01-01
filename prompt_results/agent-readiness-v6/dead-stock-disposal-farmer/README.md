@@ -1,9 +1,33 @@
 # Prompt: The dead-stock and disposal farmer
 
 Audit of `prompts/scenario-prompts/69-dead-stock-disposal-farmer.md` at
-`agent-readiness-v6`, re-derived from current source on 2026-12-29.
+`agent-readiness-v6`.
 
-## Overall verdict
+## Current verdict (post-remediation, 2026-12-31)
+
+**Functional.** All 14 findings (F1–F14) are implemented and verified against
+current source. Disposal pairing is durable across care-ledger eviction, a
+carcass backlog is priced from the oldest outstanding death, the duplicate
+Night waste-inspection authority is removed in favour of one pass, both disposal
+paths retire dead individuals, the standing disposal method no longer grants a
+free risk reduction, and the waste inspection is seeded, previewable and applies
+its standing hit. See [findings-and-fixes.md](findings-and-fixes.md) for the
+per-finding implementation status and [verification.md](verification.md) for the
+exact commands and results.
+
+- **Technical support:** functional. Core disposal loop is registered, reachable,
+  live on the Night close, durable via movement stamps, and the public disposal
+  tools clear both the clock and the deadstock sale gate.
+- **Economic result:** source arithmetic is internally consistent (prompt < late
+  < neglected); a fixed-seed 365-day runtime probe was not executed in this
+  remediation pass.
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+Everything below in this section records the original source-only audit. It is
+preserved as evidence and is superseded by the post-remediation status above.
+
+### Overall verdict (pre-remediation)
 
 **Partially functional.**
 
@@ -53,7 +77,7 @@ anchor verification ledger.
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios
 - [verification.md](verification.md) — symbol anchors, evidence matrix, what was not probed
 
-## Gate summary (source-verified)
+## Gate summary — pre-remediation snapshot (source-verified, 2026-12-29)
 
 | Gate | Result | Why |
 |---|---|---|

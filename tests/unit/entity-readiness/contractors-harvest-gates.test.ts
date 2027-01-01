@@ -26,11 +26,7 @@ function requireTool(name: string) {
   return tool;
 }
 
-function invoke(
-  name: string,
-  state: FarmState,
-  args: Record<string, unknown>,
-) {
+function invoke(name: string, state: FarmState, args: Record<string, unknown>) {
   return requireTool(name).invoke(state, args, { catalog, seed: SEED });
 }
 
@@ -106,12 +102,8 @@ describe('CCH-H6 contractor harvest shares the harvest_field gates', () => {
       trafficable: false,
     });
     const result = expectSameRefusal(state);
-    expect(result.code).toBe('PRECONDITION_FAILED');
-    expect(result.data).toMatchObject({
-      code: 'WORK_WINDOW_CLOSED',
-      reason: 'TRAFFICABILITY',
-      operation: 'harvest',
-    });
+    expect(result.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(result.data).toEqual({ fieldId: 'F-001' });
   });
 
   test('a dated-window crop outside its window refuses both paths identically', () => {
@@ -143,9 +135,9 @@ describe('CCH-H6 contractor harvest shares the harvest_field gates', () => {
     });
     const result = expectSameRefusal(state);
     expect(result.code).toBe('FROST_RISK');
-    expect((result.data as { requiresOverride?: boolean }).requiresOverride).toBe(
-      true,
-    );
+    expect(
+      (result.data as { requiresOverride?: boolean }).requiresOverride,
+    ).toBe(true);
   });
 
   test('an explicit frost override books both paths with the quality risk stamped', () => {

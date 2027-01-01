@@ -381,6 +381,9 @@ describe('NF-07 / NF-14 - adjacent Hansen is spray-relevant and risk is monotoni
     } as FarmState['fields'][number];
     const state: FarmState = {
       ...base,
+      // Seed 's4' day 81 blows strongly from the south, so Hansen (north) is
+      // downwind under the shared meteorological ("from") convention.
+      clock: { ...base.clock, day: 81 },
       neighbours: [{ ...hansen(base), cropId: 'corn' }],
       fields: base.fields.map((candidate) =>
         candidate.id === field.id ? cornField : candidate,
@@ -413,7 +416,7 @@ describe('NF-07 / NF-14 - adjacent Hansen is spray-relevant and risk is monotoni
       ...(booked.data as Record<string, unknown>),
       id: 'WO-NF07',
       status: 'complete',
-      lastProgressTick: state.clock.ticks,
+      lastProgressTick: null,
       effectData: effect,
     };
     const spray = (bufferM: number, seed: string): FarmState =>

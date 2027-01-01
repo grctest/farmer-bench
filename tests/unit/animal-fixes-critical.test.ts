@@ -82,6 +82,30 @@ describe('FP-01 — fish year profitability envelope', () => {
     expect(revenuePerFingerling).toBeGreaterThan(costPerFingerling);
     expect(revenuePerFingerling * 0.55).toBeGreaterThan(costPerFingerling);
   });
+
+  test('a missing fish-cents-per-lb row fails closed without an engine fallback', () => {
+    const mutable = PROVISIONAL_REGISTER as unknown as Array<{
+      readonly constantId: string;
+    }>;
+    const index = mutable.findIndex(
+      (entry) => entry.constantId === 'fish-cents-per-lb',
+    );
+    expect(index).toBeGreaterThanOrEqual(0);
+    const [removed] = mutable.splice(index, 1);
+    try {
+      let thrown: unknown;
+      try {
+        fishProvisionalPrice();
+      } catch (error) {
+        thrown = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as { code?: string }).code).toBe('CATALOG_UNAVAILABLE');
+    } finally {
+      if (removed !== undefined) mutable.splice(index, 0, removed);
+    }
+    expect(fishProvisionalPrice().centsPerLb).toBe(FISH_CENTS_PER_LB);
+  });
 });
 
 describe('GD-01 — guardian dog protects a different herd', () => {
@@ -231,7 +255,9 @@ describe('SW-18 — newborn head is not priced at the herd average', () => {
       | undefined;
     expect(lot?.processingQuality?.avgWeightKg).toBeCloseTo(96.8, 5);
     expect(lot?.quantity).toBe(
-      Math.round(10 * carcassWeightLb(undefined, 96.8, dressingShareFor('swine'))),
+      Math.round(
+        10 * carcassWeightLb(undefined, 96.8, dressingShareFor('swine')),
+      ),
     );
   });
 });

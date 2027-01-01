@@ -63,5 +63,48 @@ Output: [probes/probe-futures-margin.seed1.out](probes/probe-futures-margin.seed
 
 - The probe clock for the 365-day season used the standard `endPhase` with `markets`, `finance`, `climate` and `events` systems to avoid the 1m raster kernel cost; no futures/market logic differs.
 - No live model provider was called.
-- No `src/`, test, catalog, config or `lat.md` files were modified.
+- No `src/`, test, catalog, config or `lat.md` files were modified. *(Audit-pass caveat; superseded by the implementation pass below.)*
+
+## Implementation verification (2026-12-31)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/sales-readiness-futures-margin.test.ts tests/unit/engine/enh-futures-settlement-integrity.test.ts` | PASS — 11 tests (9 new + 2 existing), 0 fail |
+| `bun test tests/unit/engine/sales-readiness-futures-curve.test.ts` | PASS — 8 tests, 0 fail (confirms F-03/F-04/F-06 already in tree) |
+| `bun test tests/unit/engine/enh-futures-mark.test.ts` | PASS — 3 tests, 0 fail |
+| `bun test tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` | PASS — 15 tests, 0 fail |
+| `bunx biome check <touched files>` | PASS — 0 errors; 12 pre-existing warnings (`noShadow` in untouched retry block) |
+| `bun prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer/probes/probe-futures-margin.impl.seed1.ts` | PASS — output captured in [probes/probe-futures-margin.impl.seed1.out](probes/probe-futures-margin.impl.seed1.out) |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | FAIL — exact-union assertion blocked by 13 other tool names added by parallel work (e.g. `cancel_specialty_contract`, `condition_seed_lot`, `spread_pen_manure`); our `pay_accounts_payable` matches the expected list |
+| `bun prompt_results/agent-sales-readiness-v2/futures-margin-liquidation-farmer/probes/probe-futures-margin.seed1.ts` | BLOCKED by unrelated `[advanced systems] supply-shock record SS-0-shock-seed-shortage is invalid` on the first scheduler tick (`SHOCK_CATEGORIES` lacks the catalog's `seed` category); the public-tool actions and Night passes are covered by the implementation probe instead |
+| `bun run types` | ENVIRONMENT-LIMITED — killed after ~3 minutes with no output; not required because touched files are covered by the focused tests and biome |
+
+### Implementation probe evidence
+
+```
+POSITIONS_BEFORE_OPEN {"positions":[],"enablingTool":"buy_futures"}
+FUTURES_CURVE_CROP {"code":"OK","quoteCount":6}
+FUTURES_CURVE_CROP_ID {"code":"OK","quoteCount":6}
+FUTURES_CURVE_DAYS {"code":"OK","quoteCount":2}
+BUY_FUTURES_DEFAULT_DELIVERY {"code":"OK","expiryDay":91,"clockDay":1,"ignoredArgs":["priceCentsPerBu","entryPriceCents"],"entryPriceCents":470}
+OBSERVATION_MARKET_POSITIONS {"code":"OK","futures":1}
+NIGHTLY_POSITION_MARKS {"rows":1,"positionId":"FUT-0-1-001"}
+STALE_DEADLINE_AFTER_RECOVERY {"calledDeadline":35,"recoveredDeadline":null,"rebreachedDeadline":43,"liquidations":0}
+YEAR_BOUNDARY_AND_FEE {"callDeadline":368,"callYear":0,"survivedDay1":1,"remainingAfterDay3":0,"liquidationFeeOnceKey":true}
+ACCOUNTS_PAYABLE_SETTLEMENT {"obligationCode":"OK","payableRow":{"id":"accounts-payable","kind":"accounts_payable","label":"Accounts payable balance","accountId":"accounts_payable","amountCents":5000,"dueYearIndex":0,"dueDay":1,"overdue":true,"enablingTool":"pay_accounts_payable"},"payCode":"OK","paidCents":5000,"remainingAfter":0,"balanced":true}
+PROBE_COMPLETE {"seed":"1"}
+```
+
+### Source files changed in the implementation pass
+
+- `src/farmbench/engine/market-system.ts` — `enforceFuturesMaintenance` (F-01 recovery clear, F-02 ordinal overdue, F-05 liquidation fee), `settleExpiredFutures` (F-05 expiry fee), `postOptionMarginCalls` (F-02 ordinal overdue)
+- `src/farmbench/engine/markets.ts` — `FuturesPosition` docstring 6% (F-11) and `marginFloorCents?` (position shape)
+- `src/farmbench/tools/registry/quotes.ts` — `getFuturesCurve` `days` fallback (F-04), `getFuturesPositions` enabling tools/marginCallRisk/nightly marks (F-07/F-08) and descriptions
+- `src/farmbench/tools/registry/markets.ts` — `buy_futures` 90-day default delivery day and descriptions (F-09)
+- `src/farmbench/tools/registry/finance.ts` — `get_upcoming_obligations` payables enabling tool, new `pay_accounts_payable` (F-10)
+- `src/farmbench/engine/finance/obligations-night.ts` — accounts-payable obligation item (F-10)
+- `src/farmbench/engine/observe-alerts.ts` — `namedDeadlines` futures margin-call row (01 orientation)
+- `src/_astro/src/game/action-fields.ts` — `buy_futures.deliveryDay` UI default description (F-09)
+- `tests/unit/engine/sales-readiness-futures-margin.test.ts` — new regression suite
+- `tests/unit/tools/registry-inventory.test.ts` — added `pay_accounts_payable` to the expected tool union
 

@@ -25,13 +25,16 @@ export function withSupplierSettlementStanding(
   const applications = state.programsState?.applications ?? [];
   const marker = inputSupplierSettlementKey(orderId);
   if (applications.includes(marker)) return { state, delta: 0 };
-  const delta = costCents >= 50_000 ? 2 : 1;
-  const written = recordInputSupplierStanding(
-    state,
-    delta,
-    `input order settled: ${orderId}`,
-    supplierId,
-  );
+  const delta = costCents < 100_000 ? 0 : costCents >= 1_000_000 ? 2 : 1;
+  const written =
+    delta === 0
+      ? state
+      : recordInputSupplierStanding(
+          state,
+          delta,
+          `input order settled: ${orderId}`,
+          supplierId,
+        );
   return {
     state: {
       ...written,

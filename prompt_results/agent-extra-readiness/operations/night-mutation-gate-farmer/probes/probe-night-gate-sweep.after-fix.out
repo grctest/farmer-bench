@@ -1,0 +1,11 @@
+provider-visible tools with night in declared phase: 228
+non-read-only (gate must reject): 39
+read-only (gate must admit): 189
+
+GATE LEAKS (non-read-only admitted): 0
+
+READ SURVIVAL GAPS (read-only rejected with PHASE_NOT_ALLOWED): 0
+
+READ-ONLY CALLS THAT MUTATED STATE: 0
+
+read-only result-code histogram: {"OK":165,"VALIDATION_ERROR":13,"NOT_FOUND":5,"UNKNOWN_FIELD":2,"UNKNOWN_SERVICE":1,"UNKNOWN_WORKER":1,"UNKNOWN_LOT":1,"UNKNOWN_HERD":1}

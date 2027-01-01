@@ -16,10 +16,35 @@ const catalog = await loadCatalogBundle();
 
 function base(): FarmState {
   const state = buildStartingState(catalog);
+  const withApiary: FarmState = {
+    ...state,
+    apiary: [
+      {
+        colony: {
+          id: 'A-1',
+          population: 20_000,
+          healthPct: 80,
+          honeyKg: 0,
+          miteLevel: 0.1,
+        },
+        valueCents: 25_000,
+      },
+    ],
+    inventory: [
+      ...state.inventory,
+      ...Array.from({ length: 25 }, (_, index) => ({
+        id: `L-CAP-${index}`,
+        productId: 'herbicide-broadleaf',
+        quantity: 1,
+        unit: 'L',
+        valueCents: 100,
+      })),
+    ],
+  } as FarmState;
   const registered = registerSprayer(
-    state,
+    withApiary,
     'sprayer_pull_60ft',
-    state.clock,
+    withApiary.clock,
   );
   if (!registered.ok) throw new TypeError('register failed');
   return registered.state;
@@ -52,6 +77,8 @@ describe('sprayer hygiene record caps', () => {
         1,
         180,
         state.clock,
+        undefined,
+        `L-CAP-${index}`,
       );
       expect(stored.ok).toBe(true);
       if (!stored.ok) return;

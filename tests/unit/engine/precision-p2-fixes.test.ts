@@ -78,12 +78,21 @@ describe('P2 precision agronomy wiring', () => {
     if (field === undefined) throw new TypeError('missing field');
     expect(variableIrrigationFactor(field)).toBe(0.9);
     const settlement = settleVariableIrrigation(field, 100);
+    // The pass applies its full depth to every zone; the VRI factor scales
+    // the effective mm that reaches the root zone (current authoritative
+    // contract after commit 2bd5e8f).
     expect(settlement.find((zone) => zone.zoneId === 'Z1')?.effectiveMm).toBe(
-      30,
+      50,
     );
     expect(settlement.find((zone) => zone.zoneId === 'Z2')?.effectiveMm).toBe(
-      60,
+      150,
     );
+    const totalAcres = settlement.reduce((sum, zone) => sum + zone.acres, 0);
+    const appliedAcres = settlement.reduce(
+      (sum, zone) => sum + zone.appliedMm * zone.acres,
+      0,
+    );
+    expect(appliedAcres).toBe(100 * totalAcres);
     const stored = withIrrigationSettlement(field, settlement);
     expect(stored.vriSettlement).toHaveLength(2);
   });

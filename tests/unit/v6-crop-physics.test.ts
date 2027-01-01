@@ -413,9 +413,11 @@ describe('E16 spray geometry authority and washoff', () => {
   });
 
   it('gates exposure on downwind geometry, not a label or dose', () => {
+    // Meteorological wind direction is the "from" bearing: wind from the west
+    // (270) blows east, so the +x target is downwind and the -x target upwind.
     const geometry = {
       windMs: 8,
-      windDirectionDeg: 90,
+      windDirectionDeg: 270,
       bufferM: 10,
       sourceM: { xM: 0, yM: 0 },
     };

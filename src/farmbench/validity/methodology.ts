@@ -1,16 +1,26 @@
 /** Encodes methodology formulas from the plans as executable checks. */
 
+import livestockProducts from '../catalog/data/products/livestock.json' with {
+  type: 'json',
+};
 import { canonicalHash } from '../core/canonical.ts';
 import {
   balanceSheetCents,
   createLedgerState,
   postLedgerEntry,
 } from '../engine/ledger.ts';
-import { milkResponseToFeedKg } from '../engine/livestock-breeding.ts';
+import {
+  cullValueCents,
+  DEFAULT_CULL_PRICE_CENTS_PER_KG,
+  milkResponseToFeedKg,
+} from '../engine/livestock-breeding.ts';
+import { SPECIES_GROWTH_CURVES } from '../engine/livestock-growth.ts';
 import {
   checkLivestockSaleAllowed,
   recordTreatment,
 } from '../engine/livestock-health.ts';
+import { carcassLotCents } from '../engine/livestock-processing.ts';
+import { WELFARE_MAX_PREMIUM } from '../engine/livestock-welfare.ts';
 import { gddForDay } from '../engine/phenology.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
 import {
@@ -102,6 +112,39 @@ function withdrawalDiscipline(): { pass: boolean; detail: string } {
   };
 }
 
+/** Finishing outlet: a finished graded carcass must not underpay the live cull. */
+function finishedCarcassOutlet(): { pass: boolean; detail: string } {
+  const liveWeightKg = SPECIES_GROWTH_CURVES['feedlot']?.marketWeightKg ?? 650;
+  const carcassPriceCentsPerLb =
+    livestockProducts.products.find(
+      (product) => product.id === 'graded-carcass',
+    )?.base_price.amount_cents ?? 0;
+  const cullPriceCentsPerKg = DEFAULT_CULL_PRICE_CENTS_PER_KG['feedlot'] ?? 0;
+  const carcassCents = carcassLotCents({
+    speciesId: 'feedlot',
+    headCount: 1,
+    avgWeightKg: liveWeightKg,
+    priceCentsPerLb: carcassPriceCentsPerLb,
+    grade: 'prime',
+  });
+  const liveGross = cullValueCents(liveWeightKg, cullPriceCentsPerKg, 3);
+  // Best case for the live outlet: minimum repeat-seller commission, standard
+  // transport shrink, and the top welfare premium. The carcass outlet reads the
+  // same published welfare curve, so it carries the same top welfare premium;
+  // this keeps the comparison strict on the same market conditions.
+  const liveNetBestCase = Math.round(
+    liveGross * 0.99 * 0.97 * (1 + WELFARE_MAX_PREMIUM),
+  );
+  const carcassBestCase =
+    carcassCents === null
+      ? null
+      : Math.round(carcassCents * (1 + WELFARE_MAX_PREMIUM));
+  return {
+    pass: carcassBestCase !== null && carcassBestCase >= liveNetBestCase,
+    detail: `finished carcass ${carcassBestCase ?? 0}c vs live ${liveNetBestCase}c`,
+  };
+}
+
 // @lat: [[design-decisions#Design decisions#Evidence over claims]]
 // @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Methodology, metamorphic, and exploit evidence]]
 /** Methodology formulas with plan references and executable checks. */
@@ -143,6 +186,13 @@ export const METHODOLOGY_CHECKS: readonly MethodologyCheck[] = [
     planRef: 'plans/05-livestock.md, plans/18-programming-todo-plan.md M9-07',
     statement: 'Withdrawal blocks sale until clear',
     check: withdrawalDiscipline,
+  },
+  {
+    id: 'finished-carcass-outlet',
+    planRef: 'plans/05-livestock.md',
+    statement:
+      'A finished graded carcass pays at least the live cull outlet at market weight',
+    check: finishedCarcassOutlet,
   },
 ];
 

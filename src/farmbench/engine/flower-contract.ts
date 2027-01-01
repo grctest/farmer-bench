@@ -39,6 +39,41 @@ export const FLOWER_GRADES = [
 export type FlowerGrade = (typeof FLOWER_GRADES)[number];
 
 /**
+ * True when a grade string belongs to the florist ladder.
+ */
+export function isFlowerGrade(grade: string | null | undefined): boolean {
+  return (
+    grade !== null &&
+    grade !== undefined &&
+    (FLOWER_GRADES as readonly string[]).includes(grade)
+  );
+}
+
+/** Resolves the sale grade for a persisted flower lot: every outlet must price
+ * from the persisted grade (stamped lot grade, else the flower-quality
+ * snapshot) — never a caller label or grain default — flooring to `cull`. */
+export function persistedFlowerSaleGrade(lot: {
+  readonly grade?: string | null;
+  readonly storageQuality?: {
+    readonly flowerQuality?: { readonly grade?: string | null } | null;
+  } | null;
+}): FlowerGrade {
+  const labels = [lot.grade, lot.storageQuality?.flowerQuality?.grade].filter(
+    (grade): grade is string =>
+      typeof grade === 'string' && isFlowerGrade(grade),
+  );
+  if (labels.length === 0) return 'cull';
+  // A lot may carry both a stamped label and a decayed snapshot: the worst
+  // grade is the honest sale grade, never the best label.
+  return labels.reduce((worst, label) =>
+    FLOWER_GRADES.indexOf(label as FlowerGrade) >
+    FLOWER_GRADES.indexOf(worst as FlowerGrade)
+      ? (label as FlowerGrade)
+      : (worst as FlowerGrade),
+  ) as FlowerGrade;
+}
+
+/**
  * Canonical stems per bunch by flower crop. Purpose: labor and grade rules need
  * a stable bunch composition. Owner: engine/flower-contract.ts. Sync: mirrored
  * by the handling catalog's `stems_per_unit` rows.
@@ -172,6 +207,44 @@ export function flowerHarvestReady(input: {
  * Owner: engine/flower-contract.ts. Sync: stored on crop stands and field-zone
  * stands; validated by state invariants.
  */
+/**
+ * Why a repeat-cut flower stand is not ready to cut. Purpose: a bare
+ * `CROP_NOT_MATURE` leaves the agent guessing whether the stand is at the wrong
+ * stage, outside a catalog window, or out of cuts; this names the specific
+ * refusal and the next window open day. Owner: engine/flower-contract.ts.
+ */
+export type FlowerCutRefusalReason =
+  | { readonly reason: 'STAGE' }
+  | { readonly reason: 'CUT_CYCLE_EXHAUSTED' }
+  | {
+      readonly reason: 'OUTSIDE_CUT_WINDOW';
+      readonly nextWindowDay?: number;
+    };
+
+export function flowerCutRefusalReason(input: {
+  readonly stage: string;
+  readonly cutsThisYear: number;
+  readonly expectedCutsPerYear: number;
+  readonly day: number;
+  readonly windows: readonly FlowerCutWindow[];
+}): FlowerCutRefusalReason | undefined {
+  if (input.stage !== 'flowering') return { reason: 'STAGE' };
+  if (input.cutsThisYear >= input.expectedCutsPerYear) {
+    return { reason: 'CUT_CYCLE_EXHAUSTED' };
+  }
+  if (flowerCutWindowAllows(input.day, input.windows)) return undefined;
+  const nextWindowDay = input.windows
+    .map((window) =>
+      runDayFromCalendarDate(window.start.month, window.start.day),
+    )
+    .filter((startDay) => startDay > input.day)
+    .sort((left, right) => left - right)[0];
+  return {
+    reason: 'OUTSIDE_CUT_WINDOW',
+    ...(nextWindowDay === undefined ? {} : { nextWindowDay }),
+  };
+}
+
 export interface FlowerCuttingState {
   readonly expectedCutsPerYear: number;
   readonly maturityStage: 'flowering';

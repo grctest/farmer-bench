@@ -1,0 +1,62 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "contractTerms": {
+      "contractedFloorShare": 0.4,
+      "gridExportShare": 0.5,
+      "settlementDueDay": 365,
+      "windReferenceMs": 6,
+      "decommissionShare": 0.1,
+      "resaleShare": 0.6,
+      "decommissionDischargeTrigger": "retire_enterprise",
+      "decommissionLiabilityCents": 0
+    },
+    "energySiteStatusBefore": []
+  },
+  "conversion": {
+    "code": "OK",
+    "dataCashCents": 474000000,
+    "stateCashCents": 474000000,
+    "ledgerCashCents": 474000000
+  },
+  "revenueCentsRejected": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "settle_energy_contracts",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ],
+      "cashBeforeCents": 474000000,
+      "cashAfterCents": 474000000
+    }
+  },
+  "reconciliation": {
+    "settlementCode": "OK",
+    "revenueCents": 2363648,
+    "exportKwh": 295456,
+    "exportTariffCentsPerKwh": 8,
+    "exportCreditCents": 2363648,
+    "totalEnergyRevenueCents": 4727296,
+    "exportSellCode": "OK",
+    "exportSellCashDelta": 2363648
+  },
+  "observationSiteAfter": [
+    {
+      "id": "ENERGY-0-1",
+      "fieldId": "F-001",
+      "technology": "solar",
+      "financing": "own",
+      "lastSettledYearIndex": 0,
+      "lastSettledSolarMjTotal": 5539.800000000006,
+      "lastSettledWindMultiplier": null,
+      "lastSettledKwhGenerated": 590912,
+      "decommissionLiabilityCents": 3600000
+    }
+  ],
+  "decommissionDischargeTrigger": "retire_enterprise",
+  "decommissionLiabilityCentsAfter": 3600000
+}

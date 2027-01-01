@@ -8,6 +8,24 @@ Audit of FarmBench for the narrow observability lens: **do profit opportunities 
 
 ## Overall verdict
 
+**IMPLEMENTED AND VERIFIED (2026-12-31) — all seven audit findings are fixed and pinned by tests.**
+
+Re-verified against the current `src/` tree: the bounded observation slice now reserves one slot per
+active enterprise domain (`activeDomainLeverIds`), the default prompt keeps a three-entry opportunity
+digest plus `get_profit_levers` (now in the information-domain tool list), the observation publishes
+`opportunityCount`/`opportunitiesDropped` with a truncation alert, availability mirrors the handler
+preflight and explains `reason`/`enablingTool`, the relevance scorer and `activeDomains` share one
+predicate set (`enterpriseSeams`), rotation is covered by dispatcher-level tests, and the scripted
+reference-year runner records a per-day `opportunityRotation` summary. The seed-1 energy pivot is
+reachable through the published zero-capital lease path. The only remaining limitation is a balance
+fact, not a wiring defect: the aquaculture pond needs 16,000,000 cents of capital for the 40-acre
+seed field, so seed 1 cannot demonstrate a pond build without asset sales.
+
+See the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) and the
+"Implementation verification" section of [verification.md](verification.md).
+
+**As audited on 2026-12-29 (original evidence, kept for the record):**
+
 **PARTIAL — opportunity rotation is live and real, but not guaranteed, not fully observable, and not evidenced at year scale.**
 
 - A newly active domain can add a lever (apiary → `manage_bees`; `record_ancillary_income` → `custom_work`; `buy_land` → `sell_structure`), and the observation slice does change after the action.

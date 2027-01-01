@@ -78,12 +78,14 @@ function booked(
 
 describe('second opinion reconciliation', () => {
   test('manage_consultation reconciles two resolved replies when secondId is supplied', () => {
-    const first = booked(base(), 'agronomist', 'crop', BRIEF);
+    // A conflicted specialist cannot corroborate its own hold, so the paired
+    // reconciliation uses a non-conflicted specialist (F111-05).
+    const first = booked(base(), 'union_rep', 'labour', BRIEF);
     const second = booked(
       first.state,
-      'agronomist',
-      'crop',
-      `${BRIEF} with a second look at the drainage`,
+      'union_rep',
+      'labour',
+      `${BRIEF} with a second look at the overtime schedule`,
     );
     const records = consultationsFor(second.state);
     const arrivalDay = records[0]?.arrivalDay ?? 4;
@@ -174,14 +176,15 @@ describe('rumour semantics', () => {
     expect(item.evidenceStrength).toBe(0.9);
     expect(item.reliability).toBe(RUMOUR_RELIABILITY.price);
     expect(item.calibratedReliability).toBe(RUMOUR_RELIABILITY.price);
-    expect(item.confidence).toBe(
-      Math.round(RUMOUR_RELIABILITY.price * 0.9 * 100) / 100,
-    );
+    expect(item.confidence).toBe(RUMOUR_RELIABILITY.price);
   });
 
-  test('the canonical rumour draw name clamps and the legacy alias remains', () => {
+  test('the canonical rumour draw name clamps and the truth rate names the tag band', () => {
     expect(clampRumourDraw(1.4)).toBe(1);
     expect(clampRumourDraw(-0.2)).toBe(0);
-    expect(rumourTruthRate).toBe(clampRumourDraw);
+    expect(rumourTruthRate('price')).toBe(RUMOUR_RELIABILITY.price);
+    expect(rumourTruthRate('weather_claim')).toBe(
+      RUMOUR_RELIABILITY.weather_claim,
+    );
   });
 });

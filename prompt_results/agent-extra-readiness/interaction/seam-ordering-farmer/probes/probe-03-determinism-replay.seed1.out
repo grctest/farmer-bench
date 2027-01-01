@@ -2,12 +2,12 @@
   "seed": "1",
   "cleanReplay": {
     "hashesA": [
-      "2fd19c9d9f6c79207433e4acd3e55d9ffc3c2ab34e649bc6db46aedd7524109f",
-      "aeadc386eb9256923f05992f3d28420efca032a6a68e90b2b6edf760c98102be"
+      "e2e22b8d94ae3acaa3f25edc641f4fdb9a358ba1e2ba611c77d4c5d3ef0abd0e",
+      "0fbd872e10e2f90764b318a91ff6b0c9167035e6d152a6350e00e0be8bc7509d"
     ],
     "hashesB": [
-      "2fd19c9d9f6c79207433e4acd3e55d9ffc3c2ab34e649bc6db46aedd7524109f",
-      "aeadc386eb9256923f05992f3d28420efca032a6a68e90b2b6edf760c98102be"
+      "e2e22b8d94ae3acaa3f25edc641f4fdb9a358ba1e2ba611c77d4c5d3ef0abd0e",
+      "0fbd872e10e2f90764b318a91ff6b0c9167035e6d152a6350e00e0be8bc7509d"
     ],
     "hashesMatch": true,
     "clocks": [
@@ -27,21 +27,21 @@
   },
   "seamLagReplay": {
     "schedulerSawA": [
-      true,
+      false,
       false
     ],
     "schedulerSawB": [
-      true,
+      false,
       false
     ],
     "schedulerSequenceMatches": true,
     "hashesA": [
-      "3a5e6cb81f65950fc059017687c58d5ea2c9fc013a7ad0675a1d1f0c66df4fe2",
-      "1e61da8971a60ac0864b931963a3ba8204d42a091b1005db4980d63ca176d79b"
+      "5fcd19396d6f78ab4a168db7ce1160096f8f66b9e3bb15fb1610681d1a697cdc",
+      "7e9292221bc745bb76b33ad449d4636e98681f7ebe5ed768280fc151e9b4059e"
     ],
     "hashesB": [
-      "3a5e6cb81f65950fc059017687c58d5ea2c9fc013a7ad0675a1d1f0c66df4fe2",
-      "1e61da8971a60ac0864b931963a3ba8204d42a091b1005db4980d63ca176d79b"
+      "5fcd19396d6f78ab4a168db7ce1160096f8f66b9e3bb15fb1610681d1a697cdc",
+      "7e9292221bc745bb76b33ad449d4636e98681f7ebe5ed768280fc151e9b4059e"
     ],
     "hashesMatch": true
   }

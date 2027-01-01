@@ -114,3 +114,56 @@ future authorized probe.
   **resolved** — exported in `engine/livestock/call-vet.ts`, wired to
   `manage_livestock action=call_vet`.
 - Prior `agent-readiness-v6/small-ruminant-sheep-lamb-farmer`: no findings.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+All findings F-01 … F-11 were implemented and exercised in the fixed tree.
+
+### Regression suite
+
+`bun test tests/unit/entity-readiness/animals-sheep-consequences.test.ts` — **16 pass, 0 fail** (54 `expect` calls).
+
+The suite covers each finding end-to-end:
+
+- F-01: wet day + stale footbath + over-cap density → `herdLamenessScoreForState >= 2`, cull class `lame_ewe`, carcass grade below A; fresh footbath → `prime`.
+- F-02: 400-day unshorn flock → `get_observation` and `get_herd_status` emit `shear_due` / `SHEAR_DUE` naming `shear_wool`, `wool.grade === 'C'`; shorn flock → no alert.
+- F-03: `manage_livestock action=minerals` with `mineral-mix` adds one `copperDoseStamps` key and one vet posting; same-day replay adds neither; `sheep-mineral` adds no stamp.
+- F-04: restock replacement inherits `copperDoseStamps`, `woolLastShearYearIndex`, `parasiteProgramme`, `care` and `tickMortalityDebt`; new id starts clean.
+- F-05 / F-11: `shear_wool` debits 2,000c, returns `lotId`/`grade`/`valueCents`/`costCents`; same-year replay returns `ALREADY_SHEARED` and posts nothing.
+- F-06: `advancePaddocksNight` with `windMs >= PADDOCK_FENCE_BREAK_WIND_MS` sets `fenceOk = false` and `paddockAccessGate` returns `FENCE_DOWN`; calm wind leaves it true.
+- F-08: `parasite_check` stamps `lastFec*` without clearing a stale footbath; `hoof_check` refreshes `lastFootbath*` and clears wet lameness.
+- F-09: a withdrawn source herd raises residue refusal on donation and neighbour trade; a clean lot still donates/trades.
+- F-10: a wet shear day lowers the settled fleece grade from A to B; a dry day keeps A.
+
+### Related suites re-run (no regressions)
+
+`bun test tests/unit/entity-readiness/animals-sheep.test.ts tests/unit/engine/enh-sheep-shear.test.ts tests/unit/engine/crop-animal-expansion.test.ts tests/unit/engine/chunk-t6-copper.test.ts tests/unit/tools/tier0-money-exploits.test.ts tests/unit/engine/enh-herd-detail-view.test.ts tests/unit/engine/enh-slice-26.test.ts tests/unit/engine/enh-withdrawal-chain.test.ts tests/unit/engine/species-husbandry.test.ts tests/unit/r59-agent3-wool-value.test.ts tests/care-welfare-evidence.test.ts` — **102 pass, 0 fail** after the stale wool-detail expectation repair; the subsequent targeted rerun of the 10 other files is **98 pass, 0 fail**.
+
+`tests/unit/engine/enh-herd-detail-view.test.ts` had a stale exact-equality assertion on `herd.wool` that omitted the clip-economics fields already published by the wool-value seam; it was updated to `toMatchObject` (test kept).
+
+### Lint / types
+
+- `bunx biome check <25 touched files>` — **no errors** (35 pre-existing warnings remain in untouched portions of the files).
+- `bun run types` — did not finish within the host's time budget (still
+  running after >6 minutes with no diagnostics emitted; terminated). Type
+  changes were reviewed manually and all touched modules load successfully
+  under Bun's test runner. Type-bearing changes: `woolGradeForHerd` options,
+  `sheepCarcassGradeForHerd` lameness option, and `AnimalEnterpriseResult`
+  lot/grade fields.
+- `bun run cycles` — also terminated by the host time budget with no cycle
+  diagnostic emitted; no new import cycle was introduced (verified by reading
+  the new import edges).
+- `lat check` — exit 1 with **244 pre-existing errors** across the repository; the edited `lat.md/livestock-systems.md` line resolves with no new error (the `WOOL_LB_PER_SHEEP_SHEARING` link validates). Pre-existing unrelated broken links remain.
+
+### Golden / reference comparability note
+
+No golden/reference artifacts were regenerated (per instructions). The
+behavioral changes that can move a seeded artifact are:
+- sheep cull/auction/processing grades when graded lameness ≥ 2 (F-01);
+- `shear_wool` cash/ledger and fiber grade on wet days (F-05, F-10);
+- direct mineral copper repeats on the same day (F-03);
+- severe-wind fence breaks on the Night grazing pass (F-06);
+- shared consumption-outlet residue risk when a source herd is under withdrawal (F-09).
+Any reference diff should be attributed to these intentional consequences.

@@ -1,5 +1,445 @@
 [
   {
+    "name": "store_root_crop",
+    "description": "Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). Optional temperatureC and relativeHumidityPct record the actual cellar conditions; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH band. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.",
+    "domain": "storage",
+    "action": "store_root_crop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "store_root_cropInput",
+      "description": "Place a potato or sugar-beet lot in a ventilated root-storage structure. Root lots carry curing/storability quality and decay only at Night; capacity is in stored weight units (cwt or short tons). Optional temperatureC and relativeHumidityPct record the actual cellar conditions; the Night pass accelerates rot outside the catalog 4-10 C / 90-95% RH band. Optional clampCondition admits only observed warm/wet/frozen states and clampHoldDays (whole days 10-30, defaulting to the catalog holding window) sets the planned hold; a requested protected condition or frostProtection:true is ignored because clamp protection is the paid manage_storage protect_clamp action; an out-of-band hold is refused with INVALID_CLAMP_HOLD_DAYS.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "airTemperatureC": {
+          "type": "number"
+        },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_unit_capacity": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "clampCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clampHoldDays": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "conditions": {
+          "type": "object",
+          "properties": {
+            "min_soil_temp": {
+              "type": "number"
+            },
+            "max_soil_moisture": {
+              "type": "number"
+            },
+            "wind_below": {
+              "type": "number"
+            },
+            "no_rain_next_ticks": {
+              "type": "number"
+            },
+            "minSoilTemp": {
+              "type": "number"
+            },
+            "maxSoilMoisture": {
+              "type": "number"
+            },
+            "windBelow": {
+              "type": "number"
+            },
+            "noRainNextTicks": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "extraStorageKg": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "floralPurityPct": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "frostPocketOffsetC": {
+          "type": "number"
+        },
+        "frostProtection": {
+          "type": "boolean"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "grainTemperatureC": {
+          "type": "number"
+        },
+        "ground_frozen": {
+          "type": "boolean"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "maturityMoisturePct": {
+          "type": "number"
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "moisturePct": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "relativeElevationM": {
+          "type": "number"
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "reversal_pct": {
+          "type": "number"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "shadePct": {
+          "type": "number"
+        },
+        "shrinkPct": {
+          "type": "number"
+        },
+        "smokeTaintPct": {
+          "type": "number"
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "structure_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "temperatureC": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "transportCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "unit": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "unitStructure": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "units": {
+          "type": "number"
+        },
+        "ventilation_on": {
+          "type": "boolean"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "store_root_cropOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "hold_produce",
     "description": "Record the actual temperature and relative humidity of a fresh-produce holding lot. The catalog cool window prices rot and chilling injury at Night; caller price or grade claims are ignored.",
     "domain": "storage",
@@ -13,16 +453,19 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "airTemperatureC": {
           "type": "number"
         },
         "claimId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "grainLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "grainTemperatureC": {
           "type": "number"
@@ -31,27 +474,27 @@
           "type": "number"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "boolean"
         },
         "price_basis": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "proteinLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "relativeElevationM": {
           "type": "number"
@@ -60,21 +503,22 @@
           "type": "number"
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sourceLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "targetHumidityPct": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "windowDays": {
           "type": "number"
@@ -123,50 +567,57 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "airTemperatureC": {
           "type": "number"
         },
+        "clampCondition": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
         },
+        "frostProtection": {
+          "type": "boolean"
+        },
         "grainLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "grainTemperatureC": {
           "type": "number"
         },
         "holdingTempC": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "humidityPct": {
           "type": "number"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "boolean"
         },
         "price_basis": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "proteinLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "relativeElevationM": {
           "type": "number"
@@ -175,26 +626,25 @@
           "type": "number"
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sourceLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "targetHumidityPct": {
           "type": "number"
         },
         "temperatureC": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "ventilation_on": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -204,6 +654,106 @@
     },
     "outputSchema": {
       "title": "configure_root_storeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "dispose_refused_lot",
+    "description": "Lawfully dispose of a refused or unsound inventory lot at the published zero-value disposal cost. The single paid path for rotted produce and other UNSOUND_LOT stock when no sale outlet will accept it.",
+    "domain": "storage",
+    "action": "dispose_refused_lot",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "dispose_refused_lotInput",
+      "description": "Lawfully dispose of a refused or unsound inventory lot at the published zero-value disposal cost. The single paid path for rotted produce and other UNSOUND_LOT stock when no sale outlet will accept it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ppeStock": {
+          "type": "number",
+          "minimum": 0
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "dispose_refused_lotOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -240,19 +790,26 @@
       "additionalProperties": false,
       "properties": {
         "bin_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
         },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -260,38 +817,48 @@
           "maximum": 25
         },
         "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "structure_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",

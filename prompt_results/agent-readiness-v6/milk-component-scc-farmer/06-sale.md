@@ -84,3 +84,17 @@ lot is not settleable through `sell_product` (MC-13).
   cannot settle (only `lb` lots are matched). The persona does not process dairy, so
   this path is a dead end unless documented.
 - No runtime probe was run.
+
+## Post-remediation (2026-12-31)
+
+- **MC-05 — fixed:** collect uses the same 750k `MILK_SCC_THRESHOLDS.limit` as
+  sale.
+- **MC-03 — fixed (in tree):** collect now gates on
+  `bulkTankObservation(all dairy herds)`, the same hottest-tank authority as sale.
+- **MC-04 — fixed:** occupancy invariant, overflow loss posting, and corrected
+  capacity semantics.
+- **MC-06 — fixed:** `neighbourSaleBlock` routes milk lots through
+  `milkOutletBlock`, so `donate` and neighbour trade refuse high-SCC and
+  full-dump-warm lots with `SCC_REJECTED`/`COOLER_FAILURE`.
+- **MC-13 — fixed:** `collect product=milk unit=kg` returns `VALIDATION_ERROR`
+  naming the catalogue `lb` unit.

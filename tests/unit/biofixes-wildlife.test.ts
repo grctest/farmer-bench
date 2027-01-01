@@ -231,7 +231,11 @@ describe('biofixes: wildlife model', () => {
       baseClock,
       { requireEconomicPayback: true },
     );
-    expect(noPayback).toEqual({ ok: false, code: 'BELOW_ECONOMIC_THRESHOLD' });
+    expect(noPayback).toMatchObject({
+      ok: false,
+      code: 'BELOW_ECONOMIC_THRESHOLD',
+      data: { enablingTool: 'scout_wildlife', observedPressure: 0 },
+    });
     expect(isDomainRejectionCode('BELOW_ECONOMIC_THRESHOLD')).toBe(true);
   });
 

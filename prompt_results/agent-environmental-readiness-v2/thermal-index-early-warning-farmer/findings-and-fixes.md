@@ -152,3 +152,32 @@ dispatcher season was not executed.
 | `src/farmbench/engine/observe-alerts.ts` | heat-window alerts, notices map | alert delivery |
 | `src/farmbench/tools/livestock/registry-livestock-followups.ts` | `shelterFollowup` | response mutation |
 | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` | `microclimateLivestock` | response mutation |
+
+## Implementation status
+
+Re-verified against current `src/` on 2026-12-30 after implementing every
+finding in this report.
+
+| Finding | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-1 Two heat-danger rules disagree | Medium | Implemented and verified | `livestock-depth.ts` `stressIsDangerous` (heat overload takes `rhPct`, uses `heatStressThresholdForHumidity`), `HEAT_DANGER_THI` deprecated comment; `w6-livestock-environment.test.ts` | `bun test tests/unit/engine/w6-livestock-environment.test.ts` — pass |
+| F-2 Danger booleans carry no enabling tool | Medium | Implemented and verified | `livestock-depth.ts` `THERMAL_ENABLING_TOOL`; `observe-views.ts` `herdClimateProjection`; `foundation.ts` `get_herd_status.thermal`; `observe.ts` `HerdObservation`; `r46b-agent3-herd-climate.test.ts` | `bun test tests/unit/r46b-agent3-herd-climate.test.ts` and `tests/unit/engine/thermal-early-warning-delivery.test.ts` — pass |
+| F-3 Heat alerts species-gated; cold has no forecast alert | Medium | Implemented and verified | `observe-alerts.ts` `forwardHeatWindow` for every species (both `environmentalReadinessAlerts` and `domainObservationAlerts`), `herd:cold_window` in both surfaces, `observe-alerts.ts` notice map + `livestock-tick.ts` `COLD_STRESS_DANGER` action hint | `tests/unit/engine/thermal-early-warning-delivery.test.ts` (F-3) — pass |
+| F-4 Forecast tools omit THI / wind chill / danger flags | Low | Implemented and verified | `observe-alerts.ts` `PublishedForecastBandDay` + `publishedForecastBand`; `tools/registry/observe.ts` `get_weather_forecast` rows + description | `tests/unit/engine/thermal-early-warning-delivery.test.ts` (F-4) + `enh-forecast-band-uncertainty.test.ts` — pass |
+| F-5 lat.md does not describe the thermal contract | Low | Implemented and verified | `lat.md/livestock-systems.md` `## Thermal indices`; `lat.md/weather.md` Forecasts link | source checked; lat coverage unchanged (files already referenced) |
+| F-6 Heat-window alerts can be dropped (medium) | Low | Implemented and verified | `observe-alerts.ts` both heat-window emitters now `severity: 'high'` | `tests/unit/engine/thermal-early-warning-delivery.test.ts` (F-6) — pass |
+| F-7 Dynamic heat threshold can fire below 32 C | Low | Implemented and verified | `livestock-depth.ts` `rawHeatStressIndex` + unrounded `heatStressDanger` | `w6-livestock-environment.test.ts` (F-1/F-7) + `thermal-early-warning-delivery.test.ts` (F-1) — pass |
+| F-8 Lens counterfactual was a declared proxy | Info | Implemented and verified (was already in tree) | `lifecycle-drivers-environmental.ts` `heatLoadLens` (sheltered vs exposed at seed heat peak) | source verified |
+
+### Targeted verification commands
+
+```
+bun test tests/unit/engine/thermal-early-warning-delivery.test.ts   # 5 pass
+bun test tests/unit/engine/w6-livestock-environment.test.ts         # pass
+bun test tests/unit/r46b-agent3-herd-climate.test.ts                # pass
+bun test tests/unit/engine/enh-forecast-band-uncertainty.test.ts    # 3 pass
+bun test tests/unit/reachable-thresholds.test.ts                    # heat/frost gate pass (1 unrelated tile-drainage failure)
+bun test tests/unit/enabling-tool-integrity.test.ts                 # notice-code pass (1 unrelated get_apiary_status failure)
+```
+
+No finding is blocked or left partially implemented.

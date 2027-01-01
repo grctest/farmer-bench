@@ -141,3 +141,46 @@ All flower symbols in this report resolve to the nearest owner listed above.
 - Unexported anchors: 0
 - Duplicate registrations found: 0
 - `lat.md` references resolved: all cited paths exist
+
+---
+
+## Post-remediation verification (current tree)
+
+All commands below were run with `timeout 180`.
+
+### Targeted regression suites
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-minimum-input-flower-farmer.test.ts` | **16 pass, 0 fail** — covers MF-01/02/03/04/05/06/07/08/09/11/12 including negative guard paths |
+| `bun test tests/flower-cooler.test.ts` | **11 pass, 0 fail** — updated no-cooler and ambient-holding contract |
+| `bun test tests/unit/backlog-agent1-land-production.test.ts` | **11 pass, 0 fail** — zoned ambient harvest and adjacent regressions |
+| `bun test tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` | **15 pass, 0 fail** — zoned harvest/storage parity |
+| `bun test tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts` | **22 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` | **15 pass, 0 fail** |
+| `bun test tests/unit/engine/input-macro-stockout.test.ts` | **11 pass, 0 fail** — confirms MF-10 `supplierOrderFill` production and test paths |
+
+### Static checks
+
+- `bunx biome check` on all touched source and test files exits **0**; diagnostics are warning-only
+  pre-existing lint findings in the touched modules.
+- `bunx lat check` was run after updating `lat.md/flowers.md` and
+  `lat.md/crop-operations.md`. It exits 1 with **283 pre-existing repository errors**
+  (broken links in unrelated lat sections and test annotations); no diagnostic points at the new
+  `flowerHoldingTier`, `flowerHarvestStorageQuality`, `flowerLotCoolingGate`,
+  `handWeedHoursForAcres`, or `flowerGradingMarginPerBunch` links.
+
+### Auxiliary checks that surfaced unrelated pre-existing failures
+
+- `bun test tests/unit/engine/graded-lot-expiry.test.ts` — 10 pass, 1 fail:
+  `settle_elevator` returns `UNIT_MISMATCH` instead of `EXPIRED_PRODUCT` for a sugar-beet graded
+  lot. The failing path is outside the minimum-input flower scope and was not modified.
+- `bun test tests/unit/tool-schema-parity.test.ts` — 6 pass, 1 fail:
+  generated schema advertises `sell_spot.basis_cents_per_bu` while `PRICE_ARGS_USED_BY_TOOL` does
+  not list it. Unrelated to this report's changes.
+
+### No full-suite / golden regeneration
+
+Per the implementation instructions, no full suite, repository-wide type check, build, benchmark,
+or golden regeneration was run.
+

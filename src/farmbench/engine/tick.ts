@@ -7,6 +7,8 @@
  */
 import type { SimClock } from './clock.ts';
 import { advancePhase } from './clock.ts';
+import { closePeriod } from './ledger.ts';
+import { pruneNoticeHistory } from './notice-retention.ts';
 import {
   assertStateInvariants,
   assertSummaryInvariants,
@@ -21,12 +23,21 @@ const FARMBENCH_VALIDATE_SUMMARY =
 // @lat: [[design-decisions#Design decisions#Comparability contracts]]
 // @lat: [[simulation#Simulation core#Tick ordering]]
 /**
- * Fixed execution order of the sixteen tick systems.
+ * Fixed execution order of the seventeen tick slots.
+ *
+ * `clock` is reserved: `runTick` advances it before any system runs. `scoring`
+ * and `observation` are reserved reporting passes with no tick-system factory.
+ * The remaining thirteen slots are the live tick systems and are the exact set
+ * `standardSystemNames`/`createStandardSystems` build on the production path.
+ *
+ * Producer-before-consumer contract: `fieldConditions` settles field weather,
+ * soil water and `trafficable` before `scheduler` reads them in the same tick.
  */
 export const CANONICAL_SYSTEM_ORDER = [
   'clock',
   'climate',
   'events',
+  'fieldConditions',
   'scheduler',
   'agronomy',
   'livestock',
@@ -70,6 +81,15 @@ export interface RunTickOptions {
    * Night-close validation cadence: the O(state) hub scan is the expensive
    * part. The cheap summary tier always runs, whatever this flag says. */
   readonly validate?: boolean;
+  /** Explicit opt-out of the exact-set guard for isolated unit-tick harnesses.
+   *
+   * A caller that supplies systems without an `expected` name list is running
+   * a partial physics subset by design (tests, micro-benchmarks). Without this
+   * flag a non-empty system set must supply `expected`, so a forgotten or
+   * trimmed set can never silently change run physics. */
+  readonly allowPartialSystems?: boolean;
+  /** Pinned grain-handling catalog for the post-tick invariant hub, when known. */
+  readonly grainHandling?: import('../catalog/grain-handling.ts').GrainHandlingCatalog;
 }
 
 // @lat: [[architecture#Architecture#Rulesets and comparability]]
@@ -89,18 +109,47 @@ export function runTick(
 ): FarmState {
   if (expected !== undefined) {
     assertSameSystemSet(systems, expected);
+  } else if (systems.length > 0 && options.allowPartialSystems !== true) {
+    throw new TypeError(
+      'tick systems must supply an expected system set; pass allowPartialSystems for a benchmark-only subset',
+    );
   }
   validateSystemOrder(systems);
+  const completedClock = state.clock;
   const systemContext: TickSystemContext = {
     ...context,
-    completedClock: state.clock,
+    completedClock,
   };
   let current: FarmState = {
     ...state,
     clock: advancePhase(state.clock),
   };
+  const validate = options.validate ?? true;
+  const validateContext =
+    options.grainHandling === undefined
+      ? undefined
+      : { grainHandling: options.grainHandling };
   for (const system of systems) {
     current = system.run(current, systemContext);
+  }
+  if (completedClock.phase === 'night') {
+    current = pruneNoticeHistory(current);
+  }
+  // A crop year closes once its final Night pass has committed. `completedClock`
+  // is the phase that just ran, so its year is the one rolling over; seal its
+  // income/expense into retained earnings and refuse later postings for it.
+  if (current.clock.yearIndex > completedClock.yearIndex) {
+    const closedYears = current.ledger.closedYears ?? [];
+    if (!closedYears.includes(completedClock.yearIndex)) {
+      current = {
+        ...current,
+        ledger: closePeriod(
+          current.ledger,
+          completedClock,
+          `Period close ${completedClock.yearIndex}`,
+        ),
+      };
+    }
   }
   // Always run the cheap summary tier: a day-phase mutation (cash/ledger
   // drift, unsafe counter) must be rejected on the tick that introduced it,
@@ -108,18 +157,19 @@ export function runTick(
   // Night-close/validateAlways cadence below because it is O(state).
   assertSummaryInvariants(current);
   if (FARMBENCH_VALIDATE_SUMMARY) {
-    // Check the persisted notices, not a synthetic key that is never in the
-    // list: each unique event key must re-emit its stable id with no twin.
+    // Check notices that declare an explicit event key; regex-stripping `-N`
+    // from every id would misread legitimate `uniqueNoticeId` collision
+    // suffixes as re-emission drift.
     const checkedKeys = new Set<string>();
     for (const notice of current.notices) {
-      const eventKey = notice.id.replace(/-\d+$/, '');
-      if (checkedKeys.has(eventKey)) continue;
+      const eventKey = notice.eventKey;
+      if (eventKey === undefined || checkedKeys.has(eventKey)) continue;
       checkedKeys.add(eventKey);
       assertNoticeStableIdReemission(eventKey, current.notices);
     }
   }
-  if (options.validate ?? true) {
-    assertStateInvariants(current);
+  if (validate) {
+    assertStateInvariants(current, validateContext);
   }
   return current;
 }

@@ -8,12 +8,31 @@
 import { match } from 'ts-pattern';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { EGG_CENTS_PER_DOZEN } from './automation-effects.ts';
-import { herdIsNeglected, penCleaningDueDays, recordCareTask } from './care.ts';
+import {
+  careTaskClaimedThisDay,
+  careTaskHoursForPhase,
+  footTrimHandledThisDay,
+  herdIsNeglected,
+  outstandingDisposalDeaths,
+  penCleaningDueDays,
+  recordCareTask,
+} from './care.ts';
 import type { SimClock } from './clock.ts';
 import { consumeHerdIncidentTick } from './grazing.ts';
-import { herdHousingSeams } from './housing.ts';
+import { directChoreHoursForPhase } from './herd-work.ts';
+import { eggPremiumHousingKindForHerd, herdHousingSeams } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { checkLivestockSaleAllowed } from './livestock-health.ts';
+import {
+  daysSinceShearFor,
+  recordFootbath,
+  SHEAR_RELIEF_DAYS,
+} from './livestock-husbandry.ts';
+import { removeHeadAndValue } from './livestock-value.ts';
+import {
+  applyMachineFireDamage,
+  MACHINE_FIRE_LOSS_BY_SEVERITY,
+} from './machinery.ts';
 import {
   BROODINESS_MAX_SUPPRESSION,
   broodinessSuppressionFor,
@@ -21,6 +40,10 @@ import {
   floorEggDegradationFor,
   layerProductionFactor,
 } from './poultry.ts';
+import {
+  capacityResourcesForState,
+  phaseCapacity,
+} from './scheduler/capacity.ts';
 import { FLOOR_EGG_BOUNDS } from './state/foundation-seams.ts';
 import type { SpeciesDetailState } from './state/herd-state.ts';
 import type {
@@ -92,8 +115,8 @@ export const EGG_WARM_HAIRCUT_DAYS = 7;
 export const EGG_WARM_SPOIL_DAYS = 14;
 /** Cold-stored egg age (days) that marks the lot stale (one notch down). */
 export const EGG_STALE_DAYS = 21;
-/** Nominal coop temperature used for floor-egg aging; no live thermometer is persisted. */
-const FLOOR_EGG_COOP_TEMP_C = 20;
+/** Nominal coop temperature used for floor-egg aging and egg holding; no live thermometer is persisted. */
+export const FLOOR_EGG_COOP_TEMP_C = 20;
 /** Water topped up by one paid yard-watering chore, in litres. */
 export const GUARDIAN_YARD_WATER_L = 40;
 /** Days a recorded yard watering keeps the siting water flag live. */
@@ -127,12 +150,7 @@ function eggChoreGrade(herd: HerdState, state: FarmState): string {
         ) / birds
       : 96;
   if (shellPct < 80) return 'B';
-  const facility =
-    herd.housingId === undefined
-      ? undefined
-      : state.housings?.find((housing) => housing.id === herd.housingId);
-  const kind =
-    facility?.kind ?? (herd.housing === 'range' ? 'freerange' : 'confinement');
+  const kind = eggPremiumHousingKindForHerd(state, herd);
   return herdHousingSeams(kind).housing === 'range' ? 'free-range A' : 'A';
 }
 
@@ -146,6 +164,10 @@ function lastChoreOrdinal(
   detail: SpeciesDetailState,
   choreId: string,
 ): number | undefined {
+  const stamp = detail.choreStamps?.[choreId];
+  if (stamp !== undefined) {
+    return choreOrdinal(stamp.yearIndex, stamp.day);
+  }
   if (choreId === 'check_brooder' && detail.lastBrooderCheckDay !== undefined) {
     return choreOrdinal(
       detail.lastBrooderCheckYearIndex ?? 0,
@@ -202,6 +224,7 @@ export const SPECIES_CHORES = {
     label: 'Check and adjust brooder temperature',
     species: 'poultry',
     costCents: 900,
+    hours: 0.5,
     intervalDays: 7,
     healthDelta: 1,
   },
@@ -209,6 +232,7 @@ export const SPECIES_CHORES = {
     label: 'Turn and top up poultry litter',
     species: 'poultry',
     costCents: 1_400,
+    hours: 1,
     intervalDays: 14,
     healthDelta: 2,
   },
@@ -216,6 +240,7 @@ export const SPECIES_CHORES = {
     label: 'Collect and book a graded, origin-stamped egg lot',
     species: 'poultry',
     costCents: 700,
+    hours: 0.5,
     intervalDays: 1,
     healthDelta: 0,
   },
@@ -223,6 +248,7 @@ export const SPECIES_CHORES = {
     label: 'Check and trim hooves',
     species: 'small_ruminant',
     costCents: 1_600,
+    hours: 1,
     intervalDays: 60,
     healthDelta: 2,
   },
@@ -230,6 +256,7 @@ export const SPECIES_CHORES = {
     label: 'Score parasites and treat if needed',
     species: 'small_ruminant',
     costCents: 1_800,
+    hours: 1,
     intervalDays: 45,
     healthDelta: 3,
   },
@@ -237,6 +264,7 @@ export const SPECIES_CHORES = {
     label: 'Exercise and check guardian dogs',
     species: 'working_dog',
     costCents: 800,
+    hours: 0.5,
     intervalDays: 7,
     healthDelta: 1,
   },
@@ -244,6 +272,7 @@ export const SPECIES_CHORES = {
     label: 'Repair and re-site the guardian yard (secured + sheltered)',
     species: 'working_dog',
     costCents: 12_000,
+    hours: 2,
     intervalDays: 30,
     healthDelta: 0,
   },
@@ -251,6 +280,7 @@ export const SPECIES_CHORES = {
     label: 'Water the guardian yard (tops reserve, refreshes siting water)',
     species: 'working_dog',
     costCents: 400,
+    hours: 0.25,
     intervalDays: 1,
     healthDelta: 0,
   },
@@ -258,6 +288,7 @@ export const SPECIES_CHORES = {
     label: 'Collect and dispose of mortalities',
     species: 'any',
     costCents: 1_200,
+    hours: 0.5,
     intervalDays: 7,
     healthDelta: 0,
   },
@@ -265,6 +296,20 @@ export const SPECIES_CHORES = {
 
 /** One species-chore id. */
 export type SpeciesChoreId = keyof typeof SPECIES_CHORES;
+
+/**
+ * Chores that already record a `care` task, which claims their crew hours
+ * through the shared care-task ledger rather than a second direct-chore row.
+ */
+export const SPECIES_CHORE_CARE_TASKS: Readonly<
+  Partial<Record<SpeciesChoreId, string>>
+> = {
+  manage_litter: 'bedding',
+  hoof_check: 'foot_trim',
+  parasite_check: 'deworm',
+  water_yard: 'water',
+  mortality_pickup: 'dispose',
+};
 
 /** True when a string names a published species chore. */
 export function isSpeciesChoreId(value: string): value is SpeciesChoreId {
@@ -276,7 +321,13 @@ export type SpeciesChoreResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly herdId: string; readonly costCents: number };
+      readonly data: {
+        readonly herdId: string;
+        readonly costCents: number;
+        readonly eggLotId?: string;
+        readonly floorEggContaminationPct?: number;
+        readonly deterrencePct?: number;
+      };
     }
   | {
       readonly ok: false;
@@ -310,42 +361,144 @@ export function performSpeciesChore(
   const herd = state.livestock[index];
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   const kind = detailKindFor(herd.speciesId);
-  if (kind === null) return { ok: false, code: 'WRONG_SPECIES' };
+  if (kind === null && choreId !== 'mortality_pickup') {
+    return { ok: false, code: 'WRONG_SPECIES' };
+  }
   if (choreId !== 'mortality_pickup' && kind !== profile.species) {
     return { ok: false, code: 'WRONG_SPECIES' };
   }
-  const detail = herd.speciesDetail ?? { kind };
+  const detail: SpeciesDetailState | undefined =
+    herd.speciesDetail ?? (kind === null ? undefined : { kind });
+  // Shared hoof-care guard: a same-day routine trim, species check, mustered
+  // trim or husbandry_task foot_trim already covered the duty.
+  if (choreId === 'hoof_check' && footTrimHandledThisDay(herd, clock)) {
+    return { ok: false, code: 'PRECONDITION_FAILED' };
+  }
+  // Zero-head herds cannot be walked, brooded, littered, hoof-checked or
+  // parasite-checked; only the yard chores and mortality pickup remain valid.
+  if (
+    herd.head <= 0 &&
+    choreId !== 'water_yard' &&
+    choreId !== 'repair_yard' &&
+    choreId !== 'walk_guardian_dogs' &&
+    choreId !== 'mortality_pickup'
+  ) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: { herdId, choreId, reason: 'no live animals in herd' },
+    };
+  }
   // One claim per chore per phase tick: a second call in the same tick must
   // not pay twice or stack the health benefit. Mirrors the collect_eggs guard.
+  const stamp = detail?.choreStamps?.[choreId];
   if (
-    detail.lastChoreId === choreId &&
-    detail.lastChoreYearIndex === clock.yearIndex &&
-    detail.lastChoreDay === clock.day &&
-    detail.lastChorePhase === clock.phase
+    (stamp !== undefined &&
+      stamp.yearIndex === clock.yearIndex &&
+      stamp.day === clock.day &&
+      stamp.phase === clock.phase) ||
+    (detail?.lastChoreId === choreId &&
+      detail.lastChoreYearIndex === clock.yearIndex &&
+      detail.lastChoreDay === clock.day &&
+      detail.lastChorePhase === clock.phase)
   ) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
   }
-  if (
-    choreId === 'mortality_pickup' &&
-    detail.lastChoreId === 'mortality_pickup' &&
-    detail.lastChoreYearIndex === clock.yearIndex &&
-    detail.lastChoreDay === clock.day
-  ) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+  if (choreId === 'mortality_pickup') {
+    const pendingDeaths = outstandingDisposalDeaths(herd);
+    const hasDeadIndividuals = (herd.individuals ?? []).some(
+      (animal) => animal.status === 'dead' || animal.healthStatus === 'dead',
+    );
+    if (pendingDeaths.length === 0 && !hasDeadIndividuals) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          herdId,
+          choreId,
+          reason: 'no undisposed mortalities',
+        },
+      };
+    }
+    if (
+      (detail !== undefined &&
+        detail.lastChoreId === 'mortality_pickup' &&
+        detail.lastChoreYearIndex === clock.yearIndex &&
+        detail.lastChoreDay === clock.day) ||
+      careTaskClaimedThisDay(herd, 'dispose', clock)
+    ) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          herdId,
+          choreId,
+          reason: 'mortality pickup already recorded today',
+        },
+      };
+    }
+  }
+  // Published run intervals are enforced at execution, not just advertised.
+  // A second call before `intervalDays` has elapsed is refused with the due
+  // day; mortality pickup is demand-driven and exempt.
+  if (choreId !== 'mortality_pickup' && detail !== undefined) {
+    const last = lastChoreOrdinal(detail, choreId);
+    const nowOrdinal = choreOrdinal(clock.yearIndex, clock.day);
+    if (last !== undefined && nowOrdinal - last < profile.intervalDays) {
+      return {
+        ok: false,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          herdId,
+          choreId,
+          reason: 'chore interval has not elapsed',
+          dueDay: last + profile.intervalDays,
+          daysRemaining: profile.intervalDays - (nowOrdinal - last),
+        },
+      };
+    }
   }
   if (state.finance.cashCents < profile.costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
+  // Species chores bind real crew capacity just like `husbandry_task`: the
+  // phase's crew hours must cover this chore on top of any care tasks or
+  // earlier direct chores already claimed in the same phase.
+  const phaseCrewHours = phaseCapacity(
+    clock,
+    capacityResourcesForState(state),
+  ).crewHours;
+  const claimedCrewHours =
+    careTaskHoursForPhase(state, clock) +
+    directChoreHoursForPhase(state, clock);
+  if (claimedCrewHours + profile.hours > phaseCrewHours) {
+    return {
+      ok: false,
+      code: 'PRECONDITION_FAILED',
+      data: {
+        herdId,
+        choreId,
+        reason: 'no qualified crew hours remain in this phase',
+        requiredHours: profile.hours,
+        availableHours: Math.max(0, phaseCrewHours - claimedCrewHours),
+        enablingTool: 'assign_task',
+      },
+    };
+  }
   const patch: {
     -readonly [K in keyof SpeciesDetailState]?: SpeciesDetailState[K];
-  } = { kind };
+  } = kind === null ? {} : { kind };
   let careState = state;
   let inventory = state.inventory;
   let eggLotId: string | undefined;
+  let eggLotValueCents = 0;
   let floorContaminationPct = 0;
   // Top-level fields the live discipline path reads; speciesDetail alone is
   // advisory and would leave the advertised penalty untouched.
   let tickPatch: Partial<HerdState> = {};
+  // Dead individual rows retired by the mortality pickup, mirroring the paid
+  // `husbandry_task action=dispose` outlet so the deadstock sale gate clears.
+  let individualsAfter: HerdState['individuals'];
   // Draw-through unit state: the chore consumes the same persisted bucket the
   // `collect` seam draws from, so accrued units cannot be minted twice.
   let unitsAfter = herd.productUnits ?? 0;
@@ -369,7 +522,7 @@ export function performSpeciesChore(
     .with('manage_litter', () => {
       patch.litterConditionPct = Math.min(
         100,
-        (detail.litterConditionPct ?? 60) + 20,
+        (detail?.litterConditionPct ?? 60) + 20,
       );
       patch.lastLitterYearIndex = clock.yearIndex;
       patch.lastLitterDay = clock.day;
@@ -377,12 +530,18 @@ export function performSpeciesChore(
     })
     .with('collect_eggs', (): SpeciesChoreResult | undefined => {
       if (
-        detail.lastEggCollectYearIndex === clock.yearIndex &&
-        detail.lastEggCollectDay === clock.day
+        detail?.lastEggCollectYearIndex === clock.yearIndex &&
+        detail?.lastEggCollectDay === clock.day
       ) {
         return { ok: false, code: 'PRECONDITION_FAILED' };
       }
-      const laying = layerProductionFactor(herd, clock);
+      // An unregistered layer flock accrues eggs through the legacy head-count
+      // fallback, so the chore must see that laying head instead of dead-ending
+      // on a missing registered batch.
+      const laying =
+        herd.speciesId === 'layer' && herd.poultryCycle === undefined
+          ? { layingHead: Math.max(0, Math.floor(herd.head)), multiplier: 1 }
+          : layerProductionFactor(herd, clock);
       if (herd.speciesId !== 'layer' || laying.layingHead <= 0) {
         return {
           ok: false,
@@ -433,6 +592,7 @@ export function performSpeciesChore(
       floorContaminationPct = floorEggPct(herd.floorEggContaminationPct ?? 0);
       tickPatch = { ...CLEARED_FLOOR_EGG_STATE };
       const drawUnits = dozens * EGG_UNITS_PER_DOZEN;
+      eggLotValueCents = dozens * EGG_CENTS_PER_DOZEN;
       unitsAfter = Math.max(0, available - drawUnits);
       byProductAfter =
         herd.productUnitsByProductId === undefined
@@ -441,11 +601,12 @@ export function performSpeciesChore(
               ...herd.productUnitsByProductId,
               eggs: Math.max(0, bucketBefore - drawUnits),
             };
-      patch.eggsCollectedDozens = (detail.eggsCollectedDozens ?? 0) + dozens;
+      patch.eggsCollectedDozens = (detail?.eggsCollectedDozens ?? 0) + dozens;
       patch.lastEggCollectYearIndex = clock.yearIndex;
       patch.lastEggCollectDay = clock.day;
       eggLotId = `EGG-CHORE-${herdId}-${clock.yearIndex}-${clock.day}`;
       if (!state.inventory.some((lot) => lot.id === eggLotId)) {
+        const contaminationShare = floorContaminationPct / 100;
         inventory = [
           ...state.inventory,
           {
@@ -453,13 +614,14 @@ export function performSpeciesChore(
             productId: 'eggs',
             quantity: drawUnits,
             unit: 'egg',
-            valueCents: dozens * EGG_CENTS_PER_DOZEN,
+            valueCents: eggLotValueCents,
             grade: settledGrade,
             ...(floorContaminationPct > 0
               ? {
                   grade: 'contaminated',
                   quarantined: true,
                   hazardAssay: 'contaminated' as const,
+                  eggContaminationPct: contaminationShare,
                 }
               : {}),
             origin: {
@@ -470,6 +632,10 @@ export function performSpeciesChore(
             storageQuality: {
               storedYearIndex: clock.yearIndex,
               storedDay: clock.day,
+              holdingTempC: FLOOR_EGG_COOP_TEMP_C,
+              ...(floorContaminationPct > 0
+                ? { eggContaminationPct: contaminationShare }
+                : {}),
             },
           },
         ];
@@ -479,11 +645,26 @@ export function performSpeciesChore(
     .with('hoof_check', () => {
       patch.lastHoofCheckYearIndex = clock.yearIndex;
       patch.lastHoofCheckDay = clock.day;
+      // The small-ruminant hoof chore is the same foot-care work the wet
+      // footbath clock reads: refresh the shared stamp so a fresh chore cycle
+      // clears the wet-weather lameness penalty instead of accrueing it.
+      tickPatch = {
+        parasiteProgramme: recordFootbath(herd, clock).parasiteProgramme,
+      };
       careState = recordCareTask(state, herdId, 'foot_trim', clock);
     })
     .with('parasite_check', () => {
       patch.lastParasiteCheckYearIndex = clock.yearIndex;
       patch.lastParasiteCheckDay = clock.day;
+      // A completed parasite check is a FEC-style programme observation:
+      // stamp the dated FEC so the "no FEC-driven drench plan" penalty clears.
+      tickPatch = {
+        parasiteProgramme: {
+          ...(herd.parasiteProgramme ?? {}),
+          lastFecYearIndex: clock.yearIndex,
+          lastFecDay: clock.day,
+        },
+      };
       careState = recordCareTask(state, herdId, 'deworm', clock);
     })
     .with('walk_guardian_dogs', (): SpeciesChoreResult | undefined => {
@@ -555,29 +736,65 @@ export function performSpeciesChore(
       };
       careState = recordCareTask(careState, herdId, 'water', clock);
     })
-    .with('mortality_pickup', () => undefined)
+    .with('mortality_pickup', () => {
+      // A paid mortality pickup is a real disposal: record the `dispose` care
+      // duty so the disposal clock stops compounding and the death movement is
+      // stamped cleared, then retire dead individual rows so the deadstock sale
+      // gate clears exactly as `husbandry_task action=dispose` does.
+      careState = recordCareTask(careState, herdId, 'dispose', clock);
+      if (herd.individuals !== undefined) {
+        const living = herd.individuals.filter(
+          (animal) =>
+            animal.status !== 'dead' && animal.healthStatus !== 'dead',
+        );
+        if (living.length !== herd.individuals.length) {
+          individualsAfter = living;
+        }
+      }
+    })
     .exhaustive();
   if (earlyResult !== undefined) return earlyResult;
   const careHerd = careState.livestock[index] ?? herd;
   const livestock = [...careState.livestock];
+  const existingStamps =
+    (careHerd.speciesDetail ?? detail)?.choreStamps ??
+    detail?.choreStamps ??
+    {};
   livestock[index] = {
     ...careHerd,
     ...tickPatch,
-    speciesDetail: {
-      ...detail,
-      ...patch,
-      lastChoreId: choreId,
-      lastChoreYearIndex: clock.yearIndex,
-      lastChoreDay: clock.day,
-      lastChorePhase: clock.phase,
-    },
+    ...(detail === undefined
+      ? {}
+      : {
+          speciesDetail: {
+            ...detail,
+            ...patch,
+            choreStamps: {
+              ...existingStamps,
+              [choreId]: {
+                yearIndex: clock.yearIndex,
+                day: clock.day,
+                phase: clock.phase,
+              },
+            },
+            lastChoreId: choreId,
+            lastChoreYearIndex: clock.yearIndex,
+            lastChoreDay: clock.day,
+            lastChorePhase: clock.phase,
+          },
+        }),
     productUnits: unitsAfter,
     ...(byProductAfter === undefined
       ? {}
       : { productUnitsByProductId: byProductAfter }),
+    ...(individualsAfter === undefined
+      ? {}
+      : { individuals: individualsAfter }),
+    // Species-chore profile delta replaces any care-task delta; hoof_check
+    // therefore grants its published +2 (not CARE_TASK_SPECS.foot_trim +1).
     healthPct: Math.min(100, (herd.healthPct ?? 100) + profile.healthDelta),
   };
-  const ledger = postLedgerEntry(
+  let ledger = postLedgerEntry(
     careState.ledger,
     clock,
     `Species chore: ${profile.label} on ${herdId}`,
@@ -594,6 +811,21 @@ export function performSpeciesChore(
       },
     ],
   );
+  if (eggLotValueCents > 0) {
+    ledger = postLedgerEntry(ledger, clock, `Egg collection: ${herdId}`, [
+      {
+        accountId: 'inventory',
+        direction: 'debit',
+        amountCents: eggLotValueCents,
+      },
+      {
+        accountId: 'livestock_sales',
+        direction: 'credit',
+        amountCents: eggLotValueCents,
+      },
+    ]);
+  }
+  const updatedHerd = livestock[index] ?? herd;
   return {
     ok: true,
     state: {
@@ -609,6 +841,9 @@ export function performSpeciesChore(
     data: {
       herdId,
       costCents: profile.costCents,
+      ...(choreId === 'walk_guardian_dogs'
+        ? { deterrencePct: guardianWalkReduction(updatedHerd, clock) }
+        : {}),
       ...(eggLotId === undefined
         ? {}
         : {
@@ -630,23 +865,29 @@ export function guardianWalkReduction(
   herd: HerdState,
   clock: { readonly yearIndex: number; readonly day: number },
 ): number {
-  const stamp = herd.predation;
+  // The predation seam stamp is preferred, but a walked dog whose herd was never
+  // opted into predation still persists its walk on the species detail; read that
+  // fallback so paying for a walk never leaves the deterrence invisible (GD-04).
+  const walkYear =
+    herd.predation?.guardianWalkYearIndex ??
+    herd.speciesDetail?.lastGuardianWalkYearIndex;
+  const walkDay =
+    herd.predation?.guardianWalkDay ?? herd.speciesDetail?.lastGuardianWalkDay;
   const day =
-    stamp?.guardianWalkYearIndex === undefined ||
-    stamp.guardianWalkDay === undefined
+    walkYear === undefined || walkDay === undefined
       ? undefined
-      : stamp.guardianWalkYearIndex * 365 + stamp.guardianWalkDay;
+      : walkYear * 365 + walkDay;
   if (day === undefined) return 0;
   const ageDays = Math.max(0, clock.yearIndex * 365 + clock.day - day);
   const freshness = Math.max(0, 1 - ageDays / GUARDIAN_WALK_FRESH_DAYS);
   // Live, fit stock only: a killed dog (head 0) or one below 40% health has no
   // protective presence regardless of how recent its last walk was.
-  const headFactor = Math.max(0, Math.min(1, herd.head));
+  const head = Math.max(0, herd.head);
   const healthFactor = Math.max(
     0,
     Math.min(1, ((herd.healthPct ?? 100) - GUARDIAN_MIN_HEALTH_PCT) / 30),
   );
-  if (headFactor === 0 || healthFactor === 0) return 0;
+  if (head === 0 || healthFactor === 0) return 0;
   // Persisted yard siting is authoritative for working animals: an unsecured, unshaded or waterless yard fails closed.
   // The water flag derives from live care (a purchase-time flag goes stale): deterrence needs a topped reserve plus a water-care stamp in the published window (or a paid yard-watering chore).
   // Legacy herds without siting keep their prior behavior.
@@ -666,7 +907,72 @@ export function guardianWalkReduction(
       (herd.waterReserveL ?? 0) > 0;
     if (!siting.water || !waterFresh) return 0;
   }
-  return Math.round(0.55 * freshness * headFactor * healthFactor * 1000) / 1000;
+  // Each live working dog carries the 0.55 per-head ceiling; a multi-dog team
+  // combines multiplicatively (1 - (1 - p)^head) so buying a second to fourth
+  // dog measurably raises deterrence instead of saturating at one head (GD-06).
+  const perHead = 0.55 * freshness * healthFactor;
+  const combined = 1 - (1 - perHead) ** head;
+  return Math.round(Math.min(1, combined) * 1000) / 1000;
+}
+
+/**
+ * Explains why a resident guardian dog currently contributes zero deterrence,
+ * so `assign_guardian` can return a specific, actionable refusal instead of a
+ * single misleading `GUARDIAN_WALK_STALE`. Returns null when deterrence is > 0.
+ */
+export type GuardianWalkRefusal =
+  | 'GUARDIAN_NOT_LIVE'
+  | 'GUARDIAN_UNHEALTHY'
+  | 'GUARDIAN_YARD_UNSAFE'
+  | 'GUARDIAN_WATER_STALE'
+  | 'GUARDIAN_WALK_STALE';
+
+export function guardianWalkRefusal(
+  herd: HerdState,
+  clock: { readonly yearIndex: number; readonly day: number },
+): GuardianWalkRefusal | null {
+  if (Math.max(0, herd.head) === 0) return 'GUARDIAN_NOT_LIVE';
+  if ((herd.healthPct ?? 100) <= GUARDIAN_MIN_HEALTH_PCT) {
+    return 'GUARDIAN_UNHEALTHY';
+  }
+  if (guardianWalkReduction(herd, clock) > 0) return null;
+  const walkYear =
+    herd.predation?.guardianWalkYearIndex ??
+    herd.speciesDetail?.lastGuardianWalkYearIndex;
+  const walkDay =
+    herd.predation?.guardianWalkDay ?? herd.speciesDetail?.lastGuardianWalkDay;
+  if (walkYear === undefined || walkDay === undefined) {
+    return 'GUARDIAN_WALK_STALE';
+  }
+  const siting = herd.yardSiting;
+  if (siting !== undefined) {
+    if (!siting.secured || !siting.sheltered) return 'GUARDIAN_YARD_UNSAFE';
+    const now = clock.yearIndex * 365 + clock.day;
+    const waterYear = herd.care?.lastWaterCheckYearIndex;
+    const waterDay = herd.care?.lastWaterCheckDay;
+    const waterAge =
+      waterYear === undefined || waterDay === undefined
+        ? undefined
+        : Math.max(0, now - (waterYear * 365 + waterDay));
+    const waterFresh =
+      waterAge !== undefined &&
+      waterAge <= GUARDIAN_WATER_FRESH_DAYS &&
+      (herd.waterReserveL ?? 0) > 0;
+    if (!siting.water || !waterFresh) return 'GUARDIAN_WATER_STALE';
+  }
+  return 'GUARDIAN_WALK_STALE';
+}
+
+/** Recovery tool for each guardian-walk refusal code. */
+export function guardianRefusalEnablingTool(code: string): string {
+  switch (code) {
+    case 'GUARDIAN_WATER_STALE':
+      return 'perform_species_chore choreId=water_yard';
+    case 'GUARDIAN_YARD_UNSAFE':
+      return 'perform_species_chore choreId=repair_yard';
+    default:
+      return 'perform_species_chore choreId=walk_guardian_dogs';
+  }
 }
 
 /**
@@ -690,6 +996,69 @@ export function withoutGuardianWalkStamp(
 }
 
 /** Chores whose interval has elapsed for any eligible herd. */
+/** One overdue-shear alert for a sheep herd, or null when current. */
+export function sheepShearDueAlert(
+  herd: HerdState,
+  clock: SimClock,
+): {
+  readonly id: string;
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: 'shear_wool';
+  readonly dueDay: number;
+  readonly herdId: string;
+} | null {
+  if (herd.speciesId !== 'sheep' || herd.head <= 0) return null;
+  if (herd.woolLastShearYearIndex === clock.yearIndex) return null;
+  const now = choreOrdinal(clock.yearIndex, clock.day);
+  const days = daysSinceShearFor(herd, now);
+  const severity: 'low' | 'medium' | 'high' =
+    days === null || days < SHEAR_RELIEF_DAYS
+      ? 'low'
+      : days < 365
+        ? 'medium'
+        : 'high';
+  const dueDay =
+    days === null ? now : now - Math.max(0, days - SHEAR_RELIEF_DAYS);
+  return {
+    id: `sheep:${herd.id}:shear_due`,
+    message:
+      days === null
+        ? `${herd.id} has no recorded shear; call shear_wool to take the annual clip`
+        : `${herd.id} overdue for shearing (${days}d since last clip; fleece grade steps down at ${SHEAR_RELIEF_DAYS}d/365d): call shear_wool`,
+    severity,
+    enablingTool: 'shear_wool',
+    dueDay,
+    herdId: herd.id,
+  };
+}
+
+/** Overdue-shear alerts for every sheep herd with an unclipped year. */
+export function sheepShearAlerts(state: FarmState): readonly {
+  readonly id: string;
+  readonly kind: 'event';
+  readonly message: string;
+  readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: 'shear_wool';
+  readonly dueDay: number;
+  readonly herdId: string;
+}[] {
+  const alerts: {
+    id: string;
+    kind: 'event';
+    message: string;
+    severity: 'low' | 'medium' | 'high';
+    enablingTool: 'shear_wool';
+    dueDay: number;
+    herdId: string;
+  }[] = [];
+  for (const herd of state.livestock) {
+    const alert = sheepShearDueAlert(herd, state.clock);
+    if (alert !== null) alerts.push({ ...alert, kind: 'event' });
+  }
+  return alerts;
+}
+
 export function speciesChoreAlerts(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';
@@ -699,6 +1068,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
   readonly dueDay?: number;
   readonly choreId?: string;
   readonly herdId?: string;
+  readonly deterrencePct?: number;
 }[] {
   const now = choreOrdinal(state.clock.yearIndex, state.clock.day);
   const alerts: {
@@ -710,6 +1080,7 @@ export function speciesChoreAlerts(state: FarmState): readonly {
     dueDay?: number;
     choreId?: string;
     herdId?: string;
+    deterrencePct?: number;
   }[] = [];
   for (const herd of state.livestock) {
     const penOverdue = penCleaningDueDays(herd, state.clock);
@@ -765,24 +1136,44 @@ export function speciesChoreAlerts(state: FarmState): readonly {
           enablingTool: needsYardWork
             ? 'perform_species_chore choreId=repair_yard'
             : 'manage_predation action=assign_guardian',
+          deterrencePct: guardianWalkReduction(herd, state.clock),
         });
       }
     }
     for (const [choreId, profile] of Object.entries(SPECIES_CHORES)) {
-      if (choreId !== 'mortality_pickup' && profile.species !== kind) continue;
+      if (choreId === 'mortality_pickup') {
+        // Mortality pickup is only due when a carcass is actually waiting.
+        if (outstandingDisposalDeaths(herd).length === 0) continue;
+      } else if (profile.species !== kind) {
+        continue;
+      }
       const last =
         detail === undefined ? undefined : lastChoreOrdinal(detail, choreId);
       const dueDay = last === undefined ? now : last + profile.intervalDays;
       if (now < dueDay) continue;
       const daysSince = last === undefined ? profile.intervalDays : now - last;
+      // An unregistered layer flock can now collect eggs through the legacy
+      // accrual, so only a broiler (no laying hens) needs the poultry program.
+      const needsPoultryCycle =
+        choreId === 'collect_eggs' &&
+        herd.poultryCycle === undefined &&
+        herd.speciesId === 'broiler';
+      const enablingTool = needsPoultryCycle
+        ? 'manage_poultry action=register'
+        : unregistered
+          ? 'register_species_detail'
+          : `perform_species_chore choreId=${choreId}`;
+      const prerequisite = needsPoultryCycle
+        ? '; register the poultry cycle with manage_poultry action=register'
+        : unregistered
+          ? '; use register_species_detail'
+          : '';
       alerts.push({
         id: `species:${herd.id}:${choreId}`,
         kind: 'event',
-        message: `${profile.label} due on ${herd.id} (${daysSince}d, ${profile.costCents}c, +${profile.healthDelta} health)${unregistered ? '; use register_species_detail' : ''}`,
+        message: `${profile.label} due on ${herd.id} (${daysSince}d, ${profile.costCents}c, +${profile.healthDelta} health)${prerequisite}`,
         severity: unhealthy && profile.healthDelta > 0 ? 'medium' : 'low',
-        enablingTool: unregistered
-          ? 'register_species_detail'
-          : `perform_species_chore choreId=${choreId}`,
+        enablingTool,
         choreId,
         herdId: herd.id,
         dueDay,
@@ -791,9 +1182,11 @@ export function speciesChoreAlerts(state: FarmState): readonly {
         alerts.push({
           id: `species:${herd.id}:${choreId}:missed`,
           kind: 'event',
-          message: `${profile.label} (${choreId}) missed on ${herd.id}: ${daysSince}d since due day ${dueDay} (perform_species_chore choreId=${choreId})`,
+          message: `${profile.label} (${choreId}) missed on ${herd.id}: ${daysSince}d since due day ${dueDay} (${needsPoultryCycle ? 'manage_poultry action=register' : `perform_species_chore choreId=${choreId}`})`,
           severity: 'medium',
-          enablingTool: `perform_species_chore choreId=${choreId}`,
+          enablingTool: needsPoultryCycle
+            ? 'manage_poultry action=register'
+            : `perform_species_chore choreId=${choreId}`,
           choreId,
           herdId: herd.id,
           dueDay,
@@ -818,8 +1211,19 @@ export function speciesChoreProjection(state: FarmState): readonly {
   readonly enablingTool: string;
   readonly dueDay: number;
 }[] {
+  const severityRank: Readonly<Record<'low' | 'medium' | 'high', number>> = {
+    high: 0,
+    medium: 1,
+    low: 2,
+  };
   return speciesChoreAlerts(state)
     .filter((alert) => alert.choreId !== undefined)
+    .sort(
+      (left, right) =>
+        (left.dueDay ?? 0) - (right.dueDay ?? 0) ||
+        severityRank[left.severity] - severityRank[right.severity] ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )
     .slice(0, MAX_SPECIES_CHORE_PROJECTION)
     .map((alert) => ({
       id: alert.id,
@@ -831,6 +1235,14 @@ export function speciesChoreProjection(state: FarmState): readonly {
       enablingTool: alert.enablingTool ?? 'perform_species_chore',
       dueDay: alert.dueDay ?? state.clock.day,
     }));
+}
+
+/** True when the bounded projection dropped at least one due chore row. */
+export function speciesChoreProjectionTruncated(state: FarmState): boolean {
+  return (
+    speciesChoreAlerts(state).filter((alert) => alert.choreId !== undefined)
+      .length > MAX_SPECIES_CHORE_PROJECTION
+  );
 }
 
 /** Initializes species detail for a compatible herd so chores become reachable. */
@@ -880,6 +1292,11 @@ export function collectableFloorEggUnits(
 /** True when a collected egg lot must carry a contamination refusal stamp. */
 export function floorEggContaminated(herd: HerdState): boolean {
   return floorEggPct(herd.floorEggContaminationPct ?? 0) > 0;
+}
+
+/** Clamped floor-egg contamination share (0..1) for an egg-lot stamp. */
+export function floorEggContaminationShare(herd: HerdState): number {
+  return floorEggPct(herd.floorEggContaminationPct ?? 0) / 100;
 }
 
 /** Floor-egg accrual state written once a collected pool is drawn. */
@@ -1358,10 +1775,14 @@ export function seedHerdIncidentsFromEvents(
         trigger.severityPoints,
       );
       if (seeded === next) continue;
+      const damaged =
+        trigger.kind === 'fire' && herd.speciesId === 'dairy_cow'
+          ? applyDairyFireConsequences(seeded, herd.id, clock)
+          : seeded;
       next = {
-        ...seeded,
+        ...damaged,
         notices: [
-          ...seeded.notices,
+          ...damaged.notices,
           {
             id: noticeId,
             day: clock.day,
@@ -1379,6 +1800,56 @@ export function seedHerdIncidentsFromEvents(
     }
   }
   return next;
+}
+
+/**
+ * Bounded dairy consequences of a fire incident: a small head loss, damage to
+ * the bound tank/milking parlor, and a quarantine on the herd's milk lots that
+ * the paid `repair_fire` cleanup clears. One-time on seeding, never per Night.
+ */
+function applyDairyFireConsequences(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+): FarmState {
+  const herd = state.livestock.find((candidate) => candidate.id === herdId);
+  if (herd === undefined || (herd.head ?? 0) <= 0) return state;
+  const headLoss = Math.min(
+    Math.max(0, herd.head - 1),
+    Math.max(1, Math.ceil(herd.head * 0.05)),
+  );
+  const livestock = state.livestock.map((candidate) =>
+    candidate.id === herdId
+      ? removeHeadAndValue(candidate, headLoss).herd
+      : candidate,
+  );
+  const inventory = state.inventory.map((lot) => {
+    if (
+      lot.productId !== 'milk' ||
+      lot.quantity <= 0 ||
+      lot.origin?.herdId !== herdId
+    ) {
+      return lot;
+    }
+    return { ...lot, quarantined: true, fireQuarantinedBy: herdId };
+  });
+  const lossPct = MACHINE_FIRE_LOSS_BY_SEVERITY.medium;
+  const machines = state.machinery.machines.map((machine) => {
+    if (
+      (herd.tankMachineId !== undefined &&
+        machine.machineId === herd.tankMachineId) ||
+      machine.equipmentId === 'milking_parlor'
+    ) {
+      return applyMachineFireDamage(machine, lossPct, clock.ticks);
+    }
+    return machine;
+  });
+  return {
+    ...state,
+    livestock,
+    inventory,
+    machinery: { ...state.machinery, machines },
+  };
 }
 
 /**
@@ -1420,6 +1891,28 @@ export function advanceHerdIncidentsNight(
       0,
       Math.round(((herd.feedReserveKg ?? 0) - tick.feedLossKg) * 100) / 100,
     );
+    // The consumed residual (25% decay per Night) is the live severity
+    // authority: persisting the original points re-applied the full hit every
+    // Night and never let the incident decay toward zero.
+    const residualSeverity =
+      incident.kind === 'fire'
+        ? tick.residualFireDamage
+        : tick.residualSpillContamination;
+    // Round to cents of a point; the 25% decay otherwise sticks at 0.02 under
+    // two-decimal rounding, so anything below the published floor clears.
+    const rounded = Math.round(residualSeverity * 100) / 100;
+    const severityPoints = Math.max(
+      0,
+      Math.min(
+        HERD_INCIDENT_MAX_SEVERITY,
+        residualSeverity < 0.05 ? 0 : rounded,
+      ),
+    );
+    if (severityPoints <= 0) {
+      const { incident: _cleared, ...rest } = herd;
+      void _cleared;
+      return { ...rest, healthPct, conditionScore, feedReserveKg };
+    }
     return {
       ...herd,
       healthPct,
@@ -1427,13 +1920,7 @@ export function advanceHerdIncidentsNight(
       feedReserveKg,
       incident: {
         ...incident,
-        severityPoints: Math.max(
-          0,
-          Math.min(
-            HERD_INCIDENT_MAX_SEVERITY,
-            Math.round(incident.severityPoints * 100) / 100,
-          ),
-        ),
+        severityPoints,
         history: tick.history,
       },
     };

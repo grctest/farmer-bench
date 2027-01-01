@@ -481,3 +481,27 @@ export function dutiesWithoutTools(
 export function chainTimeCostMinutes(chain: LifecycleChain): number {
   return chain.duties.reduce((total, duty) => total + duty.timeCostMinutes, 0);
 }
+
+/**
+ * Per-duty deadline ordered across the chain's season window. Purpose: the
+ * published deadline tells an agent which duty comes first (soil-test before
+ * plant, dry-store after harvest) instead of returning one season-end date
+ * for every duty. Owner: lifecycle-chains; Sync: ordinal position only.
+ */
+export function chainDutyDueDay(
+  chain: LifecycleChain,
+  duty: ChainDuty,
+): number {
+  const index = chain.duties.findIndex((candidate) => candidate.id === duty.id);
+  if (index < 0) return chain.seasonEndDay;
+  const span = chain.seasonEndDay - chain.seasonStartDay;
+  if (span <= 0) return chain.seasonEndDay;
+  const share = (index + 1) / chain.duties.length;
+  return Math.min(
+    chain.seasonEndDay,
+    Math.max(
+      chain.seasonStartDay,
+      Math.round(chain.seasonStartDay + span * share),
+    ),
+  );
+}

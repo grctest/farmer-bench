@@ -273,3 +273,39 @@ standing-neutral relationship, not a defect.
 - Zero-cost cash gate (verified, 08).
 - Subscription idempotency and cancellation without refund (verified, 05/08).
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings below are **Implemented and verified** (no Blocked items). Every
+fix is exercised by a targeted regression in
+`tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| PW-01 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (`createOperationWorkOrder` — `HEAT_RISK` for harvest/spray/plant at `ADVICE_HEAT_TRIGGER_C`, `COLD_RISK` for frost-tender harvest at `ADVICE_COLD_TRIGGER_C`); `src/farmbench/engine/market-advice.ts` (`ADVICE_HEAT_TRIGGER_C`, `ADVICE_COLD_TRIGGER_C`); `src/farmbench/tools/tool-codes.ts` (`HEAT_RISK`, `COLD_RISK`) | `contractors-paid-weather-service.test.ts` → `PW-01 heat and cold gate work` (2 tests, pass) |
+| PW-02 | High | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` (every weather source stages `weatherSignalRequests`; frozen free-source signal test added) | `PW-02 free weather sources stage decision signals` (pass); existing PWS-01 free-fidelity test (pass) |
+| PW-17 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts` (`deliverDueAdvice`, `advanceAdviceNight` calls it); `src/farmbench/tools/registry/info-advice.ts` (zero-lag delivery at request time) | `PW-17 zero-lag paid weather is decision-usable the same day` (pass); `market-advice-settlement.test.ts` updated and green |
+| PW-18 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` (owner-hours guard short-circuited when `source.ownerHours <= 0`; remaining use of `ADVICE_OWNER_HOURS_PER_DAY`) | `PW-18 a zero-owner-hour read ignores the owner-hours cap` (pass) |
+| PW-19 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` (`field_id`/`fieldId` resolution; `publishedWeatherTopicData` uses observation value + field pocket offset − error band + `frostBufferC`; `weatherAdviceGround` field-scoped crop) | `PW-19 published frostGate matches the harvest gate` (pass) |
+| PW-20 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts` (storm gate requires `observedAt` on the current crop-year day; scans fresh delivered signals) | `PW-20 storm signal gates only its observed day` (pass) |
+| PW-21 | Low | Implemented and verified | `src/farmbench/engine/market-advice.ts` (`MAX_ADVICE_DEDUPE_KEYS`); `src/farmbench/tools/registry/info-advice.ts` (day-scoped filter handles both key formats, extra retained-read dedupe); `src/farmbench/engine/state/invariants-extra.ts` (cap updated) | `PW-21 same-day dedupe survives more than 24 keys` (pass) |
+| PW-22 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` (`ignoredArgs` echo for supplied-but-unread keys; schema still accepts legacy keys) | `PW-22 ignored keys are echoed` (pass); `midfixes-contract-advice` and schema fuzz tests green |
+| PW-23 | Low | Implemented and verified | `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` (PWS-03 already targets `deliveredSignals` / `FROST_RISK` / `signalRef` / `enablingTool`) | PWS-03 tests pass against live gate |
+
+### Intentional behaviour changes
+
+- Lag-0 advice reads (paid weather, dealer equipment, and subscription-shortened
+  sources) are delivered in the same response (`deliverDueAdvice`), so their
+  `signalRef` resolves on the read day instead of only after the next Night
+  pass. A stale test in `contractors-extension-bulletin.test.ts` that asserted
+  the old "not usable on read day" contract was updated; the settlement test
+  was aligned to the same contract.
+- `get_advice` now echoes supplied but unread argument keys in `ignoredArgs`
+  rather than accepting them silently.
+- Heat/cold topic text in the tool description and the `advisoryOnly` echo on
+  the work-order `adviceSignal` now reflect that those reads gate work.
+- `lat.md/information-programs.md` and `lat.md/marketing-channels.md` gained
+  the new gate/delivery contract; `lat check` shows only pre-existing unrelated
+  diagnostics (no new warnings from these files).

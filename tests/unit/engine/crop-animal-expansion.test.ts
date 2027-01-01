@@ -883,10 +883,13 @@ describe('crop and animal expansion', () => {
     expect((status.data as { ponds?: unknown[] }).ponds).toEqual([]);
     expect(
       visibleProfitOpportunities(run.state).map((item) => item.tool),
-    ).toContain('build_fish_pond');
+    ).not.toContain('build_fish_pond');
 
     const base = buildStartingState(catalog);
     const rich = funded(ownedParcels(base), 50_000_000);
+    expect(visibleProfitOpportunities(rich).map((item) => item.tool)).toContain(
+      'build_fish_pond',
+    );
     expect(hasDomain(rich, 'aquaculture')).toBe(false);
     const built = buildFishPond(
       rich,

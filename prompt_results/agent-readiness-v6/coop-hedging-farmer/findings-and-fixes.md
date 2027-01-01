@@ -377,3 +377,34 @@ without a second consequence.
   the published `htaShortfallCancellationFeeCentsPerBu()` band; out-of-band
   values set `ignoredFeeOverride: true`, and the buyback is floored at the
   contract price.
+
+---
+
+## Implementation status (2026-12-30)
+
+All eight findings were re-cross-checked against the current source tree before
+implementation. Two findings (M-01, M-03) had already been resolved in current
+source by concurrent work; they are marked verified below with fresh regression
+tests rather than re-fixed.
+
+| ID | Severity | Status | Files and symbols changed | Evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| C-01 | Critical | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` (`relievedDue` idempotency + keep `status: 'relieved'`), `src/farmbench/engine/markets.ts#ForwardMarketingContract.reconciliationCents`; regressions in `tests/unit/v6-coop-hedging-farmer.test.ts` (C-01) and `tests/unit/sales-tails-contracts.test.ts` | `bun test tests/unit/v6-coop-hedging-farmer.test.ts` (8 pass); `bun test tests/unit/sales-tails-contracts.test.ts` (3 pass); `assertStateInvariants` passes after reconciliation and on replay | A relieved contract stays `relieved` with `reconciliationCents` set, instead of being rewritten to `settled` with zero delivered quantity |
+| H-01 | High | Implemented and verified | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (`roll_forward_contract: [['contractId', 'contract_id']]`), `src/farmbench/tools/input-schema-fallbacks.ts#CROSS_CUTTING_HANDLER_ARG_KEYS` (`contractId`, `contract_id`, `deliveryDay`, `delivery_day`, `feeCentsPerUnit`); regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (H-01) | Exported schema test + dispatcher `roll_forward_contract {contractId, deliveryDay}` returns `OK` and updates `deliveryDay` to 300; `{positionId}` returns `VALIDATION_ERROR` | The exported schema now requires `contractId` and offers `deliveryDay`; `positionId` is no longer a valid argument for forward roll |
+| M-01 | Medium | Implemented and verified (already fixed in current source) | No source change; cross-check confirmed `get_reputation` is absent from `REQUIRED_TOOL_ARGS` and the exported schema has no `allOf`; regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (M-01) | `get_reputation {}` returns `counterparties`/`community`; `get_reputation {counterpartyId:'elevator'}` returns the single record | None |
+| M-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/community.ts` (`deliver_to_coop`), `src/farmbench/tools/registry/finance.ts` (`coop_capital_call`, `schedule_coop_capital_call`, `record_coop_failure`, `leave_coop` cancels pending calls), `src/farmbench/engine/finance/transfers-night.ts#patronageNight`, `src/farmbench/tools/registry/observe.ts#get_coop_status`; regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (M-02) | Inactive membership returns `PRECONDITION_FAILED` / `COOP_MEMBERSHIP_INACTIVE`; `leave_coop` removes scheduled calls; `get_coop_status.member` is false; `patronageNight` posts no `COOP_PATRONAGE` for a departed member | Co-op tools and patronage now require `coopMembershipActive(state)`; leaving cancels outstanding calls; `get_coop_status` reports membership/departure/failure state |
+| M-03 | Medium | Implemented and verified (trigger present in current source) | No source change required for the reachability defect: `src/farmbench/engine/marketing-contracts.ts#BUYER_DEFAULT_SOLVENCY_STANDING`/`buyerSolvencyFailed`/`settleDueForwardContracts` stamps `buyer_default:<id>` on a low-standing buyer; regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (M-03) and existing `tests/unit/v6-contract-derivatives-marketer.test.ts` | Low-standing buyer default posts the 50% haircut, blacklists and accepts `appeal_contract_default`; performing buyer pays in full | Buyer default is reachable from engine state. Collection rows remain intentionally gated by the published `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` (permanent 50% loss, documented in `lat.md/marketing-channels.md`) |
+| L-01 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool` requires a positive accepted-offer quantity for output settlement; updated `tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` (CH-09) and regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (L-01) | Accepted offer without quantity returns `VALIDATION_ERROR` before any inventory change; accepted offer with quantity consumes only that quantity | An accepted output offer without a persisted quantity no longer falls back to the whole lot; caller `quantity` cannot fill the gap |
+| L-02 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool` rejects duplicate caller `sessionId` with `ALREADY_EXISTS`; `src/farmbench/tools/tool-codes.ts` registers `ALREADY_EXISTS`; regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (L-02) | Duplicate id returns `ALREADY_EXISTS` and keeps one session; multiple no-id opens get unique generated ids | Caller-supplied duplicate session ids are now rejected before any state mutation |
+| L-03 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts#schedule_coop_capital_call` requires `clock.day >= COOP_CAPITAL_CALL_ISSUE_DAY` and refuses a year whose `COOPCALL-ENGINE-<year>` already defaulted; updated `tests/unit/engine/coop-lease-night.test.ts`, `tests/unit/tools/wave-c-coop.test.ts`, `tests/unit/engine/enh-lending-desk.test.ts`, `tests/unit/entity-readiness/workers-cooperative-representative.test.ts`; regression in `tests/unit/v6-coop-hedging-farmer.test.ts` (L-03) | Pre-day-30 scheduling returns `VALIDATION_ERROR` (`COOP_CALL_ISSUE_DAY`); post-default returns `PRECONDITION_FAILED` (`CALL_ALREADY_DEFAULTED`) | Member-initiated scheduling is closed before the published issue day and cannot reopen a defaulted annual call |
+
+Notes:
+
+- Pre-existing, unrelated failures observed while running adjacent test files
+  (not introduced by these changes): `tests/unit/sales-tails-coop.test.ts`
+  (direct standing fixture), `tests/standing-pricing.test.ts` (lender interest
+  neutral no-op), and several assertions in
+  `tests/unit/entity-readiness/workers-cooperative-representative.test.ts`
+  unrelated to co-op membership gating (`OB-CR-05/06`, `OB-CR-07`). Concurrent
+  edits by other report implementations also touch `src/farmbench/engine/coop-system.ts`
+  and `src/farmbench/engine/state/invariants.ts`.

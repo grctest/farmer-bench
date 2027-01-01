@@ -47,3 +47,9 @@ billing.
 
 - F-41-1: the mechanical-resistance factor is not published before the next pass.
 - F-41-5: no mechanical implement in the opening fleet.
+
+---
+
+## Post-remediation note (2026-12-31)
+
+F-41-1 and F-41-5 are implemented (2026-12-31): the persisted stamp is published before the next pass and `start_work_order` documents the implement prerequisite.

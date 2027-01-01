@@ -4,10 +4,13 @@
 import { uniqueNoticeId } from '../../core/ids.ts';
 import { applyEffects } from '../effects.ts';
 import { applyUpkeepDeferredAccrual } from '../finance-upkeep.ts';
-import { insuranceSubsidyCents } from '../insurance-engine.ts';
 import {
+  applyPendingLeaseRenewals,
   expireRentRenegotiationsForState,
   payableLeaseInstallmentCents,
+  pendingLeaseSettlements,
+  scheduledCropShareLandlordCents,
+  splitLeaseRent,
 } from '../lease-engine.ts';
 import { CROP_SHARE_KIND } from '../lease-shared.ts';
 import {
@@ -15,12 +18,13 @@ import {
   hasLedgerOnceKey,
   postOnceKeyedLedgerEntry,
 } from '../ledger.ts';
+import { returnExpiredLeasedMachines } from '../machinery-lease.ts';
 import {
   decodeNonCropPolicy,
-  nonCropPremiumCents,
+  findNonCropInspection,
+  nonCropBilledPremiumCents,
   nonCropReEnrolledDay,
   policyActive,
-  renewalPremiumCents,
 } from '../non-crop-insurance.ts';
 import { applyPropertyTax } from '../property-tax.ts';
 import { adjustReputation, landlordReputationKey } from '../reputation.ts';
@@ -37,6 +41,7 @@ export interface UpcomingObligationItem {
   readonly dueDay: number;
   readonly amountCents: number;
   readonly overdue?: boolean;
+  readonly enablingTool?: string;
 }
 
 /** Read-only payable wall behind the agent's obligation view. */
@@ -44,12 +49,16 @@ export interface UpcomingObligationsReport {
   readonly items: readonly UpcomingObligationItem[];
   readonly totalCents: number;
   readonly overdueCents: number;
+  /** Prepaid inputs still in transit; informational and excluded from payables. */
+  readonly prepaidInTransit: readonly UpcomingObligationItem[];
+  readonly prepaidInTransitCents: number;
   readonly horizonDays: number;
   readonly asOfYearIndex: number;
   readonly asOfDay: number;
 }
 
-const PAYABLE_SCHEDULED_KINDS = new Set([
+/** Scheduled kinds that represent a known cash payable. */
+export const PAYABLE_SCHEDULED_KINDS = new Set([
   'contractor_booking',
   'lease_payment',
   'coop_capital_call',
@@ -79,6 +88,7 @@ export function upcomingObligationItems(
     dueDay: number,
     amountCents: number,
     overdue = false,
+    enablingTool?: string,
   ): void => {
     if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return;
     const ordinal = dueYearIndex * 365 + dueDay;
@@ -94,8 +104,28 @@ export function upcomingObligationItems(
       dueDay,
       amountCents,
       overdue: overdue || ordinal < start,
+      ...(enablingTool === undefined ? {} : { enablingTool }),
     });
   };
+  const accountsPayableCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'accounts_payable'),
+  );
+  if (accountsPayableCents > 0) {
+    // A futures liquidation shortfall (or any other unpaid charge) sits in the
+    // ledger as accounts payable; the wall must show it with the settlement tool
+    // so the liability is neither invisible nor permanent.
+    push(
+      'accounts-payable',
+      'accounts_payable',
+      'Accounts payable balance',
+      state.clock.yearIndex,
+      state.clock.day,
+      accountsPayableCents,
+      true,
+      'pay_accounts_payable',
+    );
+  }
   const wagesPayableCents = state.labour?.wagesPayableCents ?? 0;
   if (wagesPayableCents > 0) {
     if (
@@ -123,16 +153,32 @@ export function upcomingObligationItems(
       );
     }
   }
+  const shareQuotes = new Map<string, number | null>();
+  if (state.scheduled.some((item) => item.kind === CROP_SHARE_KIND)) {
+    for (const settlement of pendingLeaseSettlements(state)) {
+      shareQuotes.set(settlement.scheduledId, settlement.quotedLandlordCents);
+    }
+  }
   for (const item of state.scheduled) {
     if (!PAYABLE_SCHEDULED_KINDS.has(item.kind)) continue;
     const dueYearIndex = item.dueYearIndex ?? state.clock.yearIndex;
+    let amountCents = item.amountCents ?? 0;
+    if (item.kind === CROP_SHARE_KIND) {
+      const quoted = shareQuotes.get(item.id);
+      // A blocked quote still owes the landlord share the schedule recorded,
+      // so the wall and the NAV obligation stay in step.
+      amountCents =
+        typeof quoted === 'number'
+          ? quoted
+          : scheduledCropShareLandlordCents(item);
+    }
     push(
       item.id,
       item.kind,
       `Scheduled ${item.kind.replace(/_/g, ' ')}${item.productId === undefined ? '' : `: ${item.productId}`}`,
       dueYearIndex,
       item.dueDay,
-      item.amountCents ?? 0,
+      amountCents,
       dueYearIndex * 365 + item.dueDay < start,
     );
   }
@@ -153,9 +199,10 @@ export function upcomingObligationItems(
   }
   for (const obligation of state.obligations) {
     const dueYearIndex =
-      obligation.dueDay >= state.clock.day
+      obligation.dueYearIndex ??
+      (obligation.dueDay >= state.clock.day
         ? state.clock.yearIndex
-        : state.clock.yearIndex + 1;
+        : state.clock.yearIndex + 1);
     push(
       `obligation-${obligation.id}`,
       obligation.kind,
@@ -182,13 +229,17 @@ export function upcomingObligationItems(
   }
   for (const policy of state.insurance?.policies ?? []) {
     if (state.clock.day > policy.premiumDueDay) continue;
+    // `premiumCents` is already the producer-paid share stored at enrollment
+    // and billed by `insuranceBillingNight`; the wall must show the exact
+    // amount the Night debit will post, not re-apply the federal subsidy
+    // (F-RF-02 / F16-13).
     push(
       `crop-premium-${policy.policyId}`,
       'insurance_premium',
       `Crop-insurance premium ${policy.policyId}`,
       state.clock.yearIndex,
       policy.premiumDueDay,
-      insuranceSubsidyCents(policy.premiumCents, policy.subsidyPct),
+      policy.premiumCents,
       false,
     );
   }
@@ -198,9 +249,10 @@ export function upcomingObligationItems(
     if (state.clock.day > policy.renewalDay) continue;
     const claims =
       state.programsState?.funds?.[`noncrop_claims_${policy.policyId}`] ?? 0;
-    const basePremiumCents = nonCropPremiumCents(
-      policy.sumInsuredCents,
-      policy.rate,
+    const inspection = findNonCropInspection(
+      applications,
+      policy.policyId,
+      state.clock.yearIndex,
     );
     push(
       `noncrop-premium-${policy.policyId}`,
@@ -208,7 +260,7 @@ export function upcomingObligationItems(
       `Non-crop policy ${policy.policyId} renewal premium`,
       state.clock.yearIndex,
       policy.renewalDay,
-      renewalPremiumCents(basePremiumCents, claims),
+      nonCropBilledPremiumCents(policy, claims, inspection),
       !policyActive(
         policy.renewalDay,
         state.clock.day,
@@ -225,7 +277,20 @@ export function upcomingObligationItems(
       yearIndex <= state.clock.yearIndex + 1;
       yearIndex += 1
     ) {
+      if (
+        agreement.termStartYearIndex !== undefined &&
+        yearIndex < agreement.termStartYearIndex
+      ) {
+        continue;
+      }
       LEASE_RENT_DAYS.forEach((dueDay, index) => {
+        // A renewed lease bills the renewed rent from its new term onward;
+        // the expiring term keeps its signed installments until then.
+        const renewedInstallments =
+          yearIndex >= (agreement.renewalYearIndex ?? 0) &&
+          agreement.pendingRenewalAnnualRentCents !== undefined
+            ? splitLeaseRent(agreement.pendingRenewalAnnualRentCents)
+            : undefined;
         const pastUnpaid =
           yearIndex * 365 + dueDay < start &&
           !hasLedgerOnceKey(
@@ -245,7 +310,7 @@ export function upcomingObligationItems(
           `Lease rent ${agreement.leaseId} installment ${index + 1}`,
           yearIndex,
           dueDay,
-          agreement.installments[index] ?? 0,
+          renewedInstallments?.[index] ?? agreement.installments[index] ?? 0,
           pastUnpaid,
         );
       });
@@ -300,6 +365,36 @@ export function upcomingObligationItems(
     if (left.kind !== right.kind) return left.kind < right.kind ? -1 : 1;
     return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
   });
+  const prepaidInTransit = state.scheduled
+    .filter(
+      (item) =>
+        item.kind === 'input_delivery' &&
+        (item.amountCents ?? 0) > 0 &&
+        (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay <= end,
+    )
+    .map(
+      (item): UpcomingObligationItem => ({
+        id: item.id,
+        kind: 'prepaid_in_transit',
+        label: `Prepaid input delivery${item.productId === undefined ? '' : `: ${item.productId}`}`,
+        dueYearIndex: item.dueYearIndex ?? state.clock.yearIndex,
+        dueDay: item.dueDay,
+        amountCents: item.amountCents ?? 0,
+        overdue:
+          (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay <
+          start,
+      }),
+    )
+    .sort(
+      (left, right) =>
+        left.dueYearIndex * 365 +
+        left.dueDay -
+        (right.dueYearIndex * 365 + right.dueDay),
+    );
+  const prepaidInTransitCents = prepaidInTransit.reduce(
+    (sum, item) => sum + item.amountCents,
+    0,
+  );
   const totalCents = items.reduce((sum, item) => sum + item.amountCents, 0);
   const overdueCents = items
     .filter((item) => item.overdue === true)
@@ -308,6 +403,8 @@ export function upcomingObligationItems(
     items,
     totalCents,
     overdueCents,
+    prepaidInTransit,
+    prepaidInTransitCents,
     horizonDays: horizon,
     asOfYearIndex: state.clock.yearIndex,
     asOfDay: state.clock.day,
@@ -398,23 +495,59 @@ export function leaseRentNight(
   const clock = ctx.clock;
   // Renegotiation requests past their published deadline close before any
   // rent is touched, so a stale pending request cannot later be accepted.
-  let next = expireRentRenegotiationsForState(state, clock);
+  // A day-185 renewal carried into a new term takes effect before that term's
+  // day-1 installment is billed.
+  let next = applyPendingLeaseRenewals(
+    expireRentRenegotiationsForState(state, clock),
+    clock,
+  );
   const agreements = next.leases?.agreements ?? [];
   for (const agreement of agreements) {
     if (agreement.terminated) {
       continue;
     }
-    if (clock.day === 1 || clock.day === 215) {
-      const amount = payableLeaseInstallmentCents(agreement, clock.day);
+    // An auction lease starts in the following crop year and a refused
+    // renewal ends at the close of its current term.
+    if (
+      agreement.termStartYearIndex !== undefined &&
+      clock.yearIndex < agreement.termStartYearIndex
+    ) {
+      continue;
+    }
+    if (
+      agreement.renewalRefusedYearIndex !== undefined &&
+      clock.yearIndex > agreement.renewalRefusedYearIndex
+    ) {
+      continue;
+    }
+    const dueDays: number[] = [];
+    if (clock.day === 1 || clock.day === 215) dueDays.push(clock.day);
+    // A lease created after an installment day backfills the most recent
+    // missed installment so the first crop year is never rent-free.
+    if (
+      agreement.termStartYearIndex === clock.yearIndex &&
+      agreement.createdDay !== undefined &&
+      clock.day >= agreement.createdDay
+    ) {
+      const missed = LEASE_RENT_DAYS.filter(
+        (day) => day < (agreement.createdDay as number) && day < clock.day,
+      );
+      const latest = missed[missed.length - 1];
+      if (latest !== undefined && !dueDays.includes(latest)) {
+        dueDays.push(latest);
+      }
+    }
+    for (const dueDay of dueDays) {
+      const amount = payableLeaseInstallmentCents(agreement, dueDay);
       if (!Number.isSafeInteger(amount) || amount <= 0) {
         continue;
       }
       // One installment per lease and due day: the rent posting and the
       // uncovered-shortfall posting each stamp a stable once key, so a
       // replayed Night cannot post or dock standing twice.
-      const rentOnceKey = `settlement:lease-rent:${agreement.leaseId}:${clock.yearIndex}:${clock.day}`;
+      const rentOnceKey = `settlement:lease-rent:${agreement.leaseId}:${clock.yearIndex}:${dueDay}`;
       const uncoveredOnceKey = uncoveredObligationOnceKey(
-        `lease_rent:${agreement.leaseId}:${clock.day}`,
+        `lease_rent:${agreement.leaseId}:${dueDay}`,
         clock.yearIndex,
       );
       if (
@@ -429,14 +562,14 @@ export function leaseRentNight(
           ctx.paymentFailureCandidate = {
             kind: 'lease_rent',
             yearIndex: clock.yearIndex,
-            day: clock.day,
+            day: dueDay,
             amountCents: amount,
             shortfallCents,
           };
         }
         // A late installment docks the resolved landlord once per lease and
         // due day; the application key makes a repeated Night pass idempotent.
-        const applicationKey = `lease:${agreement.leaseId}:late:${clock.yearIndex}:${clock.day}`;
+        const applicationKey = `lease:${agreement.leaseId}:late:${clock.yearIndex}:${dueDay}`;
         const applications = next.programsState?.applications ?? [];
         if (!applications.includes(applicationKey)) {
           const standingKey = landlordReputationKey(next, agreement.leaseId);
@@ -490,7 +623,7 @@ export function leaseRentNight(
         next = postUncoveredObligation(
           next,
           clock,
-          `lease_rent:${agreement.leaseId}:${clock.day}`,
+          `lease_rent:${agreement.leaseId}:${dueDay}`,
           shortfallCents,
           'rent',
         );
@@ -552,33 +685,15 @@ export function machineryLeaseNight(
       ),
     };
   }
-  for (const machine of next.machinery.machines) {
-    if (machine.leased !== true) continue;
-    const expiryYear = machine.leaseExpiryYearIndex;
-    const expiryDay = machine.leaseExpiryDay;
-    if (expiryYear === undefined || expiryDay === undefined) continue;
-    const expired =
-      expiryYear < clock.yearIndex ||
-      (expiryYear === clock.yearIndex && expiryDay <= clock.day);
-    if (!expired) continue;
-    const machineId = machine.machineId;
+  const returned = returnExpiredLeasedMachines(next, clock);
+  if (returned.expiredMachineIds.length > 0) {
     next = {
-      ...next,
-      machinery: {
-        ...next.machinery,
-        machines: next.machinery.machines.filter(
-          (item) => item.machineId !== machineId,
-        ),
-      },
-      scheduled: next.scheduled.filter(
-        (item) =>
-          !(item.kind === 'lease_payment' && item.productId === machineId),
-      ),
+      ...returned.state,
       // Explicit lease-return effect: the asset leaves the fleet and the
       // operator is told why, instead of a silent disappearance at expiry.
       notices: [
         ...next.notices,
-        {
+        ...returned.expiredMachineIds.map((machineId) => ({
           id: uniqueNoticeId(
             `NOTICE-LEASE-RETURN-${machineId}-${clock.ticks}`,
             next.notices,
@@ -588,7 +703,7 @@ export function machineryLeaseNight(
           phase: clock.phase,
           code: 'LEASE_RETURN',
           message: `Lease term ended for ${machineId}; the machine was returned`,
-        },
+        })),
       ],
     };
   }

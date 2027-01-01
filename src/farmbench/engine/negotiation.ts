@@ -92,6 +92,8 @@ export interface NegotiationRoundInput {
   readonly terms?: Readonly<Record<string, string | number | boolean>>;
   readonly yearIndex: number;
   readonly day: number;
+  /** A fresh clear contract review gives a bounded legal-leverage concession. */
+  readonly legalReviewClear?: boolean;
 }
 
 /** Structured negotiation round result exchanged between negotiation callers. */
@@ -104,6 +106,8 @@ export interface NegotiationRoundResult {
 /** Session with the caller-independent price and run seed persisted at open. */
 export interface PersistedNegotiationSession extends NegotiationSessionState {
   readonly fairPriceCents?: number;
+  /** Resolved engine mark (grade-adjusted spot quote when a lot is subject). */
+  readonly markCents?: number;
   readonly runSeed?: string;
   /** Catalog-derived relationship factor resolved at open; never caller-set. */
   readonly relationshipFactor?: number;
@@ -184,6 +188,10 @@ export const RELATIONSHIP_FACTOR_MAX = 1.5;
  * Relationship factor derived from the catalog profile's published weight.
  * The `0..100` weight comes from the catalog profile; the result is clamped to
  * the published band above so spreads and concessions are catalog-reproducible.
+ * It decreases as standing rises, so the visible opening concession shrinks for
+ * a trusted counterparty. The hidden reservation spread uses the inverse
+ * factor (`RELATIONSHIP_FACTOR_MIN + RELATIONSHIP_FACTOR_MAX - factor`) so a
+ * higher score always favours the farmer on both sides of the deal.
  */
 export function negotiationRelationshipFactor(
   profile: NegotiationProfile,
@@ -221,8 +229,16 @@ export function seededReservationPriceCents(input: {
     input.profile,
     score,
   );
+  // The opening concession shrinks as standing rises (lower factor is a
+  // better visible quote). The hidden reservation spread must move the same
+  // way for the farmer, so it uses the inverse of that factor: a high-standing
+  // seller accepts a lower minimum and a high-standing buyer pays a higher
+  // maximum.
+  const reservationRelationshipFactor =
+    RELATIONSHIP_FACTOR_MIN + RELATIONSHIP_FACTOR_MAX - relationshipFactor;
   const spread =
-    (input.profile.reservation_spread_pct / 100) * relationshipFactor;
+    (input.profile.reservation_spread_pct / 100) *
+    reservationRelationshipFactor;
   const noise =
     (uniform(
       input.seed,
@@ -281,6 +297,8 @@ export function openingCounterQuoteCents(input: {
 const COUNTER_CONCESSION_JITTER_FRACTION = 0.5;
 const ACCEPTANCE_TOLERANCE_PCT = 0.02;
 const ACCEPTANCE_TOLERANCE_MIN_CENTS = 2;
+const LEGAL_REVIEW_ACCEPTANCE_BONUS_PCT = 0.01;
+const LEGAL_REVIEW_CONCESSION_BONUS_FRACTION = 0.05;
 
 function jitteredCounterConcession(
   input: {
@@ -337,11 +355,20 @@ export function counterQuoteForRound(input: {
   readonly relationshipScore?: number;
   readonly openedDay: number;
   readonly round: number;
+  readonly legalReviewClear?: boolean;
 }): number {
   const opening = openingCounterQuoteCents(input);
   const reservation = seededReservationPriceCents(input);
   if (input.round <= 1) return opening;
-  const progress = counterConcessionProgress(input, input.round);
+  const baseProgress = counterConcessionProgress(input, input.round);
+  const progress =
+    input.legalReviewClear === true
+      ? Math.min(
+          1,
+          baseProgress +
+            (1 - baseProgress) * LEGAL_REVIEW_CONCESSION_BONUS_FRACTION,
+        )
+      : baseProgress;
   return Math.round(opening + (reservation - opening) * progress);
 }
 
@@ -352,6 +379,7 @@ function negotiationAcceptancePriceCents(input: {
   readonly reservationPriceCents: number;
   readonly openedDay: number;
   readonly round: number;
+  readonly legalReviewClear?: boolean;
 }): number {
   const draw = uniform(
     input.seed,
@@ -360,9 +388,12 @@ function negotiationAcceptancePriceCents(input: {
     `${input.sessionId}:acceptance:${input.round}`,
     0,
   );
+  const tolerancePct =
+    ACCEPTANCE_TOLERANCE_PCT +
+    (input.legalReviewClear === true ? LEGAL_REVIEW_ACCEPTANCE_BONUS_PCT : 0);
   const tolerance =
     ACCEPTANCE_TOLERANCE_MIN_CENTS +
-    Math.floor(input.reservationPriceCents * ACCEPTANCE_TOLERANCE_PCT * draw);
+    Math.floor(input.reservationPriceCents * tolerancePct * draw);
   return negotiationDirection(input.subjectKind) === 'farmer_buys'
     ? Math.max(1, input.reservationPriceCents - tolerance)
     : input.reservationPriceCents + tolerance;
@@ -415,6 +446,7 @@ export function createNegotiationSession(
     subjectKind: input.subjectKind,
     ...(input.subjectId === undefined ? {} : { subjectId: input.subjectId }),
     fairPriceCents: input.fairPriceCents,
+    markCents: input.fairPriceCents,
     runSeed: input.seed,
     status: 'open',
     openedYearIndex: input.openedYearIndex,
@@ -523,6 +555,7 @@ export function submitNegotiationOffer(
     reservationPriceCents: reservation,
     openedDay: session.openedDay,
     round,
+    legalReviewClear: input.legalReviewClear === true,
   });
   const accepted =
     direction === 'farmer_buys'
@@ -557,6 +590,7 @@ export function submitNegotiationOffer(
     relationshipScore: session.relationshipScore ?? 50,
     openedDay: session.openedDay,
     round: round + 1,
+    legalReviewClear: input.legalReviewClear === true,
   });
   const counterOffer: NegotiationOfferState = {
     round,

@@ -133,3 +133,38 @@ remains the substantive gate.
 - Post-pivot state passes `assertStateInvariants` and `assertDomainCapabilities` across 4 days.
 - Relevant unit tests: 18 pass / 0 fail.
 
+
+---
+
+## Implementation status
+
+Re-checked against the current tree on 2026-12-31. The four reported defects that were still
+present in `src/` at start (`F2`, `F4`, `F5`; plus verifying `F1`/`F3`/`F6` which had already been
+addressed since the original probe) are now enforced in code and covered by regression tests.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — `bees` capability row | Medium | **Implemented and verified** (already present in tree; verified) | `src/farmbench/engine/active-domains.ts#domainCapabilityMap` (bees row at lines 86-94) | Probe: post-pivot `capabilities` includes `["bees",true,true]`; `tests/unit/engine/activated-domain-coverage.test.ts` (`contract covers farm and bees…`, `inactive optional domains report present=false`) pass |
+| F2 — no `land` activation domain | Low | **Implemented and verified** | `src/farmbench/engine/active-domains.ts#activeDomains` (adds `land` when a parcel's tenure is `owned`), `#domainCapabilityMap` (new `land` row, `activationTool: 'buy_land'`); `lat.md/state-model.md#Active domains`; `src/_elysia/app/tests/domain-coverage.test.ts` (`REAL_DOMAINS` includes `land`) | Probe: `buy_land {parcelId:'home_place_40'}` → `OK`, `domains` gains `land`, capability row `enabled:true, present:true`; new test `buy_land activates the land domain and its capability row` passes |
+| F3 — `activeEnterpriseDomains` no caller | Low | **Implemented and verified** (already removed from tree; verified) | `src/farmbench/engine/active-domains.ts` — alias no longer exists | `rg activeEnterpriseDomains src/` → no matches; `lat check` has no dangling references |
+| F4 — `record_farm_plan {}` accepts all-zero plan | Low | **Implemented and verified** | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` — `record_farm_plan` now requires `plannedRevenueCents`, `plannedExpenseCents`, `capitalIntentCents` | Probe: `record_farm_plan {}` → `VALIDATION_ERROR` (required-property issues), state unchanged; new test `a fieldless filing is rejected at the dispatcher boundary` passes |
+| F5 — `MAX_FARM_PLANS` lifetime cap never prunes | Low (multi-year) | **Implemented and verified** | `src/farmbench/engine/farm-plan.ts#recordFarmPlan` + new `pruneSupersededFarmPlans`; plan ids now use the per-year max suffix | Probe: 6 years × 2 filings (12 plans) then new year → `OK` (`FARMPLAN-6-1`), archive pruned to 7 roots, `assertStateInvariants` PASS; new test `superseded amendments are pruned at the archive cap so new years can file` passes |
+| F6 — `assertDomainCapabilities` tautological | Info | **Implemented and verified** (already removed from tree; verified) | `src/farmbench/engine/active-domains.ts` — no `assertDomainCapabilities`; `domainCapabilityMap` rows carry independent `present` evidence (e.g. `apiaryPopulated`, `ownedLandPopulated`) | `rg assertDomainCapabilities src/ tests/` → no matches; `capability present reflects populated seam evidence, not array presence` passes |
+
+### Intentional behavior changes
+
+- `activeDomains` now includes `land` once any parcel is owned (previously it never appeared).
+  Leased-only openings still exclude it, so the opening observation is unchanged.
+- `record_farm_plan` now requires all three money integers at the dispatcher boundary; an omitted
+  money key is rejected with `VALIDATION_ERROR` instead of silently defaulting to `0`.
+- `recordFarmPlan` lazily prunes superseded plans to one root per year when the archive is at
+  `MAX_FARM_PLANS`, and plan id suffixes are derived from the highest existing suffix for the
+  current year rather than the total plan count (collision-free after pruning).
+- The `enterpriseCapabilityReport` / HTTP domain-coverage desk now surfaces a `land` row
+  (inactive until a parcel is owned). `src/_elysia/app/tests/domain-coverage.test.ts` allows it.
+
+### Pre-existing, out-of-scope failures observed
+
+`bun test tests/unit/tools/reference-drift.test.ts` fails on unrelated committed-manifest drift
+(`toolCount` 536 vs 531) and a stale `set_automation` schema key; these are outside this report's
+scope and were not touched.

@@ -1,14 +1,16 @@
 import {
+  clockAtTick,
   MAX_REFLECTION_ROUNDS,
   PHASE_WINDOWS,
   type Phase,
 } from '../engine/clock.ts';
 import { endPhase, type FarmRun } from '../engine/facade.ts';
-import { clearScratchpad } from '../engine/memory.ts';
+import { clearScratchpad, type MemoryArchiveStamp } from '../engine/memory.ts';
 import {
   criticalWakeAlerts,
   shouldWakeEarlyForAlerts,
 } from '../engine/realism/zone-observation.ts';
+import { TERMINAL_WORK_ORDER_STATUSES } from '../engine/scheduler/work-orders.ts';
 import { isBankrupt } from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { ToolSession } from './dispatcher.ts';
@@ -29,14 +31,9 @@ export interface RoundBudgetDiagnostic {
   readonly roundLimit: number;
 }
 
-const TERMINAL_WORK_ORDER_STATUSES = new Set([
-  'complete',
-  'cancelled',
-  'failed',
-]);
-
 interface ScratchpadClearOptions {
   readonly retainChars?: number;
+  readonly stamp?: MemoryArchiveStamp;
 }
 
 function clearRunScratchpad(
@@ -45,10 +42,13 @@ function clearRunScratchpad(
 ): FarmRun {
   const memory = run.state.memory;
   if (memory === undefined || memory.scratchpad.length === 0) return run;
-  const cleared = clearScratchpad(memory, {
-    yearIndex: run.state.clock.yearIndex,
-    day: run.state.clock.day,
-  });
+  const cleared = clearScratchpad(
+    memory,
+    options.stamp ?? {
+      yearIndex: run.state.clock.yearIndex,
+      day: run.state.clock.day,
+    },
+  );
   const retainChars = options.retainChars ?? 0;
   return {
     ...run,
@@ -104,7 +104,12 @@ export function workOrderDiagnostics(state: FarmState) {
   };
 }
 
-/** Moves session phase forward and applies any effects due at the new point in time. */
+/**
+ * Moves session phase forward and applies any effects due at the new point in time.
+ * `triggerTool` names the advance driver: `end_phase` steps one phase, while
+ * `end_day` is the full-day cascade used by `advance_one_day` and the night
+ * close — not the reflection-only `end_day` tool.
+ */
 // @lat: [[runner-internals#Runner internals#Phase advancement module]]
 export function advanceSessionPhase(
   session: ToolSession,
@@ -113,7 +118,36 @@ export function advanceSessionPhase(
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): FarmRun {
   const completedClock = run.state.clock;
+  // Write-ahead marker: record the pass before the engine mutates state so a
+  // hard kill inside endPhase leaves an explicit interrupted row to replay.
+  const producedTick = completedClock.ticks + 1;
+  const producedPhase = clockAtTick(producedTick).phase;
+  const persisted = session.persistence;
+  if (persisted !== undefined) {
+    persisted.store.beginPhaseJournal(
+      persisted.runId,
+      producedTick,
+      producedPhase,
+      {
+        kind: 'phase_advance',
+        triggerTool,
+        completedTick: completedClock.ticks,
+        completedPhase: completedClock.phase,
+        day: completedClock.day,
+        yearIndex: completedClock.yearIndex,
+      },
+    );
+  }
   let advanced = endPhase(run, session.systems, session.expectedSystems);
+  if (advanced === run && persisted !== undefined) {
+    // No state was mutated (e.g. bankruptcy freezes the clock): retire the
+    // marker instead of leaving a misleading interrupted row.
+    persisted.store.discardPhaseJournal(
+      persisted.runId,
+      producedTick,
+      producedPhase,
+    );
+  }
   recordReflectionActivity(session, run.state, advanced.state);
   const dayChanged =
     advanced.state.clock.yearIndex !== completedClock.yearIndex ||
@@ -125,6 +159,10 @@ export function advanceSessionPhase(
       !session.reflectionEligible);
   if (dayChanged && closesWithoutReflection) {
     advanced = clearRunScratchpad(advanced, {
+      stamp: {
+        yearIndex: completedClock.yearIndex,
+        day: completedClock.day,
+      },
       ...(session.scratchpadRetainChars === undefined
         ? {}
         : { retainChars: session.scratchpadRetainChars }),
@@ -182,6 +220,14 @@ export function persistReflectionResolution(
   budgetDiagnostic?: RoundBudgetDiagnostic,
 ): void {
   session.run = clearRunScratchpad(session.run, {
+    ...(session.reflectionYearIndex === null || session.reflectionDay === null
+      ? {}
+      : {
+          stamp: {
+            yearIndex: session.reflectionYearIndex,
+            day: session.reflectionDay,
+          },
+        }),
     ...(session.scratchpadRetainChars === undefined
       ? {}
       : { retainChars: session.scratchpadRetainChars }),

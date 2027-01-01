@@ -107,9 +107,15 @@ describe('tier-0 season-crash fixes', () => {
     };
     let current: FarmState = withStructure;
     for (let tick = 0; tick < 4; tick += 1) {
-      current = runTick(current, [createAgronomySystem(10)], {
-        seed: `protected-${tick}`,
-      });
+      current = runTick(
+        current,
+        [createAgronomySystem(10)],
+        {
+          seed: `protected-${tick}`,
+        },
+        undefined,
+        { allowPartialSystems: true },
+      );
     }
     const field = current.fields.find((candidate) => candidate.id === FIELD);
     for (const record of field?.cropStand?.qualityHistory ?? []) {
@@ -125,9 +131,15 @@ describe('tier-0 season-crash fixes', () => {
     if (!applied.ok) throw new TypeError('compost failed');
     let current = applied.state;
     for (let tick = 0; tick < 6; tick += 1) {
-      current = runTick(current, [createAgronomySystem(10)], {
-        seed: `compost-${tick}`,
-      });
+      current = runTick(
+        current,
+        [createAgronomySystem(10)],
+        {
+          seed: `compost-${tick}`,
+        },
+        undefined,
+        { allowPartialSystems: true },
+      );
       expect(() => assertStateInvariants(current)).not.toThrow();
       const field = current.fields.find((candidate) => candidate.id === FIELD);
       if (field === undefined) throw new TypeError('no field');

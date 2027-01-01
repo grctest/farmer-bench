@@ -19,9 +19,9 @@ import {
 } from '../../src/farmbench/engine/drying.ts';
 import {
   canonicalGradeDiscountRate,
-  gradeDiscountTableCents,
+  gradeDiscountTableRate,
 } from '../../src/farmbench/engine/elevator.ts';
-import { RANGE_EGG_PREMIUM_PCT } from '../../src/farmbench/engine/grazing.ts';
+import { runHousingPairFixture } from '../../src/farmbench/engine/grazing.ts';
 import {
   eggPremiumMultiplierFor,
   getHousingGuide,
@@ -60,13 +60,13 @@ const catalog = await loadCatalogBundle();
 
 describe('canonical helper wiring', () => {
   test('grade discount helper is the one canonical table authority', () => {
-    expect(gradeDiscountTableCents('US No. 2')).toBe(
+    expect(gradeDiscountTableRate('US No. 2')).toBe(
       canonicalGradeDiscountRate('US No. 2'),
     );
-    expect(gradeDiscountTableCents('unknown_grade')).toBe(
+    expect(gradeDiscountTableRate('unknown_grade')).toBe(
       canonicalGradeDiscountRate('unknown_grade'),
     );
-    expect(gradeDiscountTableCents('grade_x', { grade_x: 0.3 })).toBe(0.3);
+    expect(gradeDiscountTableRate('grade_x', { grade_x: 0.3 })).toBe(0.3);
   });
 
   test('metered drying fuel flows through the single calibrated accessor', () => {
@@ -211,10 +211,19 @@ describe('canonical helper wiring', () => {
       (row) => row.kind === 'freerange',
     );
     expect(freerange).toBeDefined();
-    expect(RANGE_EGG_PREMIUM_PCT).toBeCloseTo(
-      eggPremiumMultiplierFor('freerange') - 1,
-      6,
+    expect(freerange?.eggPremiumMultiplier).toBe(
+      eggPremiumMultiplierFor('freerange'),
     );
+    const fixture = runHousingPairFixture({
+      days: 1,
+      raidNights: 0,
+      outbreakNights: 0,
+    });
+    const expectedRevenueCents = Math.round(
+      ((60 * 0.85) / 12) *
+        Math.round(320 * eggPremiumMultiplierFor('freerange')),
+    );
+    expect(fixture.range.eggRevenueCents).toBe(expectedRevenueCents);
   });
 
   test('fish sale settles at the canonical quote, never above it', () => {

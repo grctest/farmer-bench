@@ -97,3 +97,67 @@ Resolved: `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
   and `livestockRoleForHerd`).
 - No files in `src/`, `tests/`, `lat.md/`, catalogs or configuration were modified.
 - `prior/` and `probes/` (if later present) were not touched.
+
+## Post-fix verification (2026-12-30)
+
+All verification below was run against the current working tree after the
+implementation changes. Only targeted test files, the touched-file lint check,
+and a single-seed probe were run; no full-repo suite, type check, build or
+golden regeneration was run (per the limited-compute rule).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-guardian-dog.test.ts` | **28 pass, 0 fail** (81 assertions) — includes new GD-04, GD-05, GD-06, GD-07, GD-10 and GD-08/GD-11 regressions |
+| `bun test tests/care-welfare-evidence.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/engine/predation.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/w2-sale-gates.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/engine/species-husbandry.test.ts` | **7 pass, 0 fail** |
+| `bun test tests/unit/engine/seasonal-predation-readiness.test.ts` | **13 pass, 0 fail** |
+| `bun test tests/unit/engine/invariants-wave10-livestock.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/engine/thermal-early-warning-delivery.test.ts` | **5 pass, 0 fail** |
+| `bun test tests/unit/v6-domain-night.test.ts` | 14 pass, **2 fail** — unrelated pre-existing (`disposal records a care task…`, `a one-year-bearing profile…`) |
+| `bun test tests/unit/engine/livestock-husbandry-rewards.test.ts` | 15 pass, **2 fail** — unrelated pre-existing (copper toxicity, broiler brooder) |
+| `bunx biome check <11 touched files>` | 0 errors from these edits; 4 pre-existing warnings in `livestock-tick.ts` / `registry-livestock-sales.ts` (unrelated lines) |
+| `lat check md` | 28 repo-wide pre-existing broken links (e.g. `weather.md`, `tool-plumbing.md`); none from this change |
+| `bun prompt_results/entity-readiness/animals/guardian-dog/probes/guardian-dog-seam-probe.ts` | runtime probe output below |
+
+### Probe output (`probes/guardian-dog-seam-probe.ts`)
+
+Seed `animals-guardian-dog`, opening state (day 1), 8-head protected sheep herd
+registered for predation; guardian dog herd bought confined, walked, then
+assigned via `assignGuardian`:
+
+| Dog head | Predation risk before | Predation risk after | `assignedGuardianReduction` |
+|---|---|---|---|
+| 0 | 0.0004017674 | 0.0004017674 | 0 |
+| 1 | 0.0004017674 | 0.0001807953 | 0.55 |
+| 4 | 0.0004017674 | 0.0000164725 | 0.959 |
+
+The probe confirms the GD-06 fix (four dogs now deter more than one) and the
+seam purchase→walk→assign path with a protected-herd-only predation
+registration (GD-04).
+
+### Notes on changes needed to run the tests
+
+- `src/farmbench/engine/livestock-processing.ts` previously imported
+  `WELFARE_MINIMUM_STANDARD` through `livestock-welfare.ts`, creating an
+  import-cycle TDZ that crashed the guardian test module at load. It now imports
+  the constant directly from the dependency-free `livestock-constants.ts`.
+- No golden/reference artifacts were regenerated. Any schema/reference snapshots
+  affected by tool-description strings changed in this fix are intentionally
+  left for the repo's own regeneration step (`bun run api:manifest`), which was
+  out of scope for this narrow fix.
+
+### Additional import-cycle fix required for verification
+
+- `src/farmbench/engine/livestock-ration.ts` exposed `HEAT_BANDS` /
+  `HEAT_REFERENCE_HUMIDITY_PCT` that `livestock-depth.ts` read at module init,
+  while `livestock-ration.ts` transitively re-imported `livestock-depth.ts`. That
+  cycle threw `ReferenceError: Cannot access 'HEAT_BANDS' before initialization`
+  when the guardian test loaded its import graph. Both constants now live in the
+  dependency-free `src/farmbench/engine/livestock-constants.ts`, are re-exported
+  from `livestock-ration.ts` for API compatibility, and `livestock-depth.ts`
+  imports them from the constants module. `livestock-depth.ts` still has one
+  pre-existing `noShadow` lint warning on an untouched line.

@@ -1,0 +1,75 @@
+{
+  "commodityReference": {
+    "crop": "corn",
+    "priceCents": 460,
+    "basePriceCents": 460,
+    "movePct": 0,
+    "basePriceProvenance": {
+      "sourceId": "crop-base-price-corn",
+      "sourceLabel": "Catalog crop base price (provisional register)",
+      "confidence": "low",
+      "citation": "catalog/data/crops/corn.json#provenance.economics",
+      "provenanceRegistered": true
+    }
+  },
+  "quoteCommodityReference": {
+    "crop": "corn",
+    "priceCents": 460,
+    "basePriceCents": 460,
+    "movePct": 0,
+    "basePriceProvenance": {
+      "sourceId": "crop-base-price-corn",
+      "sourceLabel": "Catalog crop base price (provisional register)",
+      "confidence": "low",
+      "citation": "catalog/data/crops/corn.json#provenance.economics",
+      "provenanceRegistered": true
+    }
+  },
+  "quoteCommodityMovePct": 0,
+  "energyLeg": {
+    "allIndexedEnergyMovesZero": true,
+    "allIndexedEnergyBetasZero": true
+  },
+  "quantityPreview": {
+    "available": 10,
+    "discountCents": 22
+  },
+  "buyerTermsOnEmptyCounterparties": "get_market_standing",
+  "rejectedUnknownArg": {
+    "code": "VALIDATION_ERROR",
+    "unsupportedArgs": [
+      "commodityMovePct"
+    ],
+    "issuePaths": [
+      "/commodityMovePct"
+    ]
+  },
+  "registration": {
+    "provisionalRow": true,
+    "sourceRow": true,
+    "calibrationBand": true,
+    "manifestRequirementClosed": true,
+    "betas": {
+      "fertilizer": {
+        "commodity": 0.35,
+        "energy": 0
+      },
+      "chemical": {
+        "commodity": 0.2,
+        "energy": 0
+      },
+      "diesel": {
+        "commodity": 0.1,
+        "energy": 0
+      },
+      "feed": {
+        "commodity": 0.45,
+        "energy": 0
+      },
+      "seed": {
+        "commodity": 0.25,
+        "energy": 0
+      }
+    }
+  }
+}

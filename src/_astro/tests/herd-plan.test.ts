@@ -496,12 +496,13 @@ describe('saleGate', () => {
     const gate = saleGate(herd());
     expect(gate.blocked).toBe(false);
     expect(gate.blocks.filter((block) => block.status === 'open')).toHaveLength(
-      3,
+      2,
     );
     const unpublished = gate.blocks.filter(
       (block) => block.status === 'not-published',
     );
     expect(unpublished.map((block) => block.id)).toEqual([
+      'withdrawal',
       'certificate',
       'traceability',
       'buyer-test',

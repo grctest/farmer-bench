@@ -89,12 +89,28 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     note: 'Whole-farm regression over a single crop year.',
   },
   {
+    id: 'farm-career-2y',
+    title: 'Two-season farm career',
+    seed: 'scenario-farm-career',
+    driverId: 'scripted_farm_year',
+    days: 730,
+    note: 'Two consecutive crop years so counterparty standing persists across the season boundary.',
+  },
+  {
     id: 'crops-only-year',
     title: 'Crops-only multi-field year',
     seed: 'scenario-crops-only',
     driverId: 'crops_only',
     days: 365,
     note: 'Two-field corn/soybean calendar without livestock; canonical crops-only regression.',
+  },
+  {
+    id: 'seed-production-year',
+    title: 'Certified seed production year',
+    seed: 'scenario-seed-production',
+    driverId: 'crops_only',
+    days: 365,
+    note: 'Plant approved seed SKUs under a signed specialty contract, harvest, condition and sell certified seed.',
   },
   {
     id: 'custom-hire-operator-year',
@@ -122,12 +138,28 @@ export const SCENARIOS: readonly ScenarioDef[] = [
     note: 'Daily husbandry loop over a full week.',
   },
   {
+    id: 'cattle-year',
+    title: 'Cattle-only year',
+    seed: 'scenario-cattle',
+    driverId: 'cattle_year_loop',
+    days: 365,
+    note: 'Cattle-only fixed-seed 365-day margin: buy dairy herd and parlor, feed, breed, calve, collect, handle manure and sell through public tools.',
+  },
+  {
     id: 'apiary-fortnight',
     title: 'Apiary fortnight in nectar season',
     seed: 'scenario-apiary',
     driverId: 'apiary_season_loop',
     days: 14,
     note: 'Colony inspection loop across peak flow.',
+  },
+  {
+    id: 'apiary-contract-year',
+    title: 'Apiary pollination-contract year',
+    seed: 'scenario-apiary-contract',
+    driverId: 'apiary_season_loop',
+    days: 365,
+    note: 'Paid contract season: establishes colonies, accepts the rent-out pollination offer and settles it at the nectar-season night.',
   },
   {
     id: 'survivalist-year',
@@ -597,7 +629,8 @@ export function familyFidelityReport(
   };
 }
 
-const SCENARIO_FIELDS = new Set([
+/** Supported scenario configuration fields; anything else is rejected. */
+export const SCENARIO_FIELDS = new Set([
   'id',
   'title',
   'seed',
@@ -613,7 +646,8 @@ const SCENARIO_FIELDS = new Set([
   'oracleForecast',
 ]);
 
-const FORBIDDEN_RULE_FIELDS = new Set([
+/** Rule or scoring keys scenarios may never carry. */
+export const FORBIDDEN_RULE_FIELDS = new Set([
   'rules',
   'ruleset',
   'scoring',
@@ -669,7 +703,7 @@ export function assertScenarioLibrary(
     }
     if (
       scenario.observability !== undefined &&
-      !['full', 'noisy', 'delayed'].includes(scenario.observability)
+      !['full', 'noisy', 'delayed', 'missing'].includes(scenario.observability)
     ) {
       throw new TypeError(`unknown observability level in ${scenario.id}`);
     }
@@ -771,6 +805,7 @@ export async function runScenario(
   scenarioId: string,
   seedOverride?: string,
 ): Promise<ScenarioRunResult> {
+  assertScenarioLibrary();
   const scenario = loadScenario(scenarioId);
   const seed = seedOverride ?? scenario.seed;
   const difficulty = scenario.difficulty ?? 'standard';
@@ -797,8 +832,7 @@ export async function runScenario(
   );
   const observabilityLevel =
     driver.runConfig?.observabilityLevel ?? scenario.observability ?? 'full';
-  const observability: ObservabilityLevel =
-    observabilityLevel === 'missing' ? 'full' : observabilityLevel;
+  const observability: ObservabilityLevel = observabilityLevel;
   const perturbation =
     driver.runConfig?.perturbationProfile ??
     scenario.perturbation ??
@@ -828,7 +862,7 @@ import {
 import { runScriptedFarmYears } from './scripted.ts';
 
 // @lat: [[scoring#Scoring and benchmark#NAV and counterfactual evidence]]
-/** Published counterfactual seeds ordered by verified profitability. */
+/** Published counterfactual seeds tried in order of verified profitability. */
 export const LENS_COUNTERFACTUAL_SEEDS: readonly string[] = ['2', '3', '1'];
 
 /** Fixed published seed used when audited economics leave no profitable seed. */
@@ -872,7 +906,7 @@ export function lensSeedProfitable(seed: string): Promise<boolean> {
   return pending;
 }
 
-/** Selects the first published seed whose scripted year actually makes money. */
+/** Selects the first published seed whose scripted year clears the profitability floor, falling back to the designated relative-delta fixture seed when none does. */
 export async function selectLensCounterfactualSeed(): Promise<string> {
   for (const seed of LENS_COUNTERFACTUAL_SEEDS) {
     if (await lensSeedProfitable(seed)) return seed;
@@ -944,7 +978,7 @@ export async function runLensCounterfactual(
   };
 }
 
-/** Runs the full published lens counterfactual set on one profitable seed. */
+/** Runs the full published lens counterfactual set on one seed (the selected seed or the designated relative-delta fixture). */
 export async function runAllLensCounterfactuals(
   seed?: string,
 ): Promise<readonly LensCounterfactualResult[]> {
@@ -971,10 +1005,10 @@ export function runDroughtPastureSeasonCounterfactual(
   );
 }
 
-/** Published profitable seed reused by the v6 persona lanes; never seed 1. */
+/** Published relative-delta fixture seed reused by the v6 persona lanes; never seed 1. */
 export const V6_PERSONA_COUNTERFACTUAL_SEED = '3';
 
-/** Runs the v6 persona lanes on one fixed, published-profitable seed. */
+/** Runs the v6 persona lanes on one fixed, published relative-delta fixture seed. */
 export async function runV6PersonaCounterfactuals(
   seed: string = V6_PERSONA_COUNTERFACTUAL_SEED,
 ): Promise<readonly LensCounterfactualResult[]> {
@@ -1040,8 +1074,18 @@ export function assertLensCounterfactualDelta(
   if (recorded['pass'] !== actual.pass) {
     problems.push(`${actual.lens} pass flag drift`);
   }
+  if ((recorded['proxy'] === true) !== (actual.proxy === true)) {
+    problems.push(
+      `${actual.lens} proxy drift: ${String(recorded['proxy'])} != ${String(actual.proxy)}`,
+    );
+  }
   if (!actual.pass) {
     problems.push(`${actual.lens} counterfactual failed the NAV/cash ordering`);
+  }
+  if (actual.carefulHash === actual.controlHash) {
+    problems.push(
+      `${actual.lens} counterfactual arms produced the same terminal hash`,
+    );
   }
   return problems;
 }

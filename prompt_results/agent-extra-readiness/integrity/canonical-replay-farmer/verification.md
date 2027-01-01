@@ -108,3 +108,36 @@ frames.every(f => f.stateHash === sha256HexUtf8(canonicalStringify(f.state))); /
 - `lat.md` references unresolved: 0.
 - Runtime probes executed: 5; all passed except the two documented defects (`stateHashBefore` witness, `createdAt` seal).
 
+## Implementation verification (2026-12-31)
+
+Exact commands run after implementing the five findings, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/dispatcher.test.ts` | PASS — 29 pass, 0 fail (includes new pre-call witness test). |
+| `bun test tests/unit/persistence/run-manifest.test.ts` | PASS — 5 pass, 0 fail (includes new tampered-`createdAt` test). |
+| `bun test tests/unit/runner/manifest-reproducibility.test.ts` | PASS — 8 pass, 0 fail (replaced stale legacy test; new observation crosswalk test). |
+| `bun test tests/unit/persistence/integrity.test.ts` | 8 pass, 1 pre-existing unrelated fail (`shape-valid state with broken invariants is rejected on read` expects `INVALID_PERSISTED_DATA`, received `STATE_HASH_MISMATCH`; the replay-cursor frame crosswalk test passes). |
+| `bun test tests/unit/runner/replay-viewer.test.ts` | PASS — 5 pass, 0 fail (updated `ReplayFrame` helper). |
+| `bun test -t "honours a day horizon" tests/unit/runner/dispatcher-scripted.test.ts` | PASS — 1 pass, 0 fail. |
+| `bun scripts/canonical-replay-fixture.ts --write` | PASS — wrote `docs/reference/canonical-replay-fixture.json` (seed 1, 1 day, 5 frames). |
+| `bun scripts/canonical-replay-fixture.ts` | PASS — `Canonical replay fixture verified (seed 1, 1 day, 5 frames).` |
+| `bun src/farmbench/cli.ts run --driver noop_loop --seed 1 --horizon-days 1` | PASS — `steps: 4`, `finalHash: 6a1665f1ccb9841def121f774d84f6da099c218f2a308fd76adbfb802cc34a3d`, `navCents: 22141437`, matching the fixture. |
+| `bun src/farmbench/cli.ts run --driver scripted_farm_year --horizon-days 1` | Expected rejection — exit 2, `--horizon-days is only supported with --driver noop_loop.` |
+| `bunx biome check <all touched src/test/script files>` | PASS for our changes — 0 errors, 2 pre-existing `noShadow` warnings in `dispatcher.ts`. |
+| `bunx tsc --noEmit -p <scoped temp tsconfig for the changed files>` | Environment-limited — timed out at 240 s (exit 124) before reporting any diagnostics; the temp tsconfig was removed. |
+| `lat check` | 261 pre-existing repo-wide errors unchanged; 0 errors in any touched `lat.md` file (`runner-internals.md`, `cli-and-operations.md`, `scripts-and-tooling.md`). |
+| `bun test tests/unit/runner/envelope-cache.test.ts` (observed while locating a test) | 1 pre-existing unrelated fail (NAV mismatch from `canonicalNavBreakdown` NPC adjustment); no change kept in this file. |
+
+### New committed evidence
+
+- `docs/reference/canonical-replay-fixture.json` — seed `1`, horizon 1 day (4 ticks), 5 replay frames; `terminalStateHash` `6a1665f1…`, `manifestSha256` `46ac71b8…`; every frame exposes `stateHash` (raw-sha256) plus `canonicalStateHash`.
+- `scripts/canonical-replay-fixture.ts` — regenerates (`--write`) or verifies the fixture; `scripts/check-reference-year.ts` asserts it on every check run.
+- `lat.md/runner-internals.md` — `buildFullReplayTimeline` recorded as operator/CLI-only by design.
+- `lat.md/cli-and-operations.md` — documents `--horizon-days` (1..365, `noop_loop` only).
+- `lat.md/scripts-and-tooling.md` — documents the canonical-replay fixture check.
+
+### Remaining environment limitation
+
+A live 365-day dispatcher year remains impractical in this environment (≈15.7 s per simulated day → ≈95 min); no such sweep was run. The committed canonical-replay fixture now covers a seeded dispatcher horizon end-to-end (state hash, sealed manifest bytes and replay frames) in about 30 seconds.
+

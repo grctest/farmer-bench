@@ -129,3 +129,11 @@ Verifies P0 persistence invariants: retries deduplicate snapshot and timeline id
 Covers [[tests/unit/p0-canonical-persistence.test.ts]].
 
 [[src/farmbench/persistence/run-store.ts#RunStore]] commit retries reuse the same snapshot id via content-addressed inserts, so a retried tick cannot create duplicate snapshot/timeline rows and the final tick row remains the authoritative replay state. [[src/farmbench/persistence/snapshot-storage.ts#parseSnapshotRow]] recomputes per-row ledger digests, so editing a posting memo in SQLite is caught as `ROW_HASH_MISMATCH` at read. These are the v10 dedup/row-hash guarantees from [[persistence-formats#Migrations module]] applied to real retry and tamper flows. See [[persistence-formats#Snapshot storage module]].
+
+## post-commit immutability
+
+Verifies that committed ledger postings and events cannot be rewritten below the append watermark, that snapshot/ledger disagreement fails reconciliation, and that `verify-run` and `get_commit_integrity` surface the tamper evidence.
+
+Covers [[tests/unit/persistence/integrity.test.ts]] with the post-commit immutability cases.
+
+[[src/farmbench/persistence/snapshot-storage.ts#persistLedgerAndEvents]] re-verifies the committed prefix against the stored rows when an append is at or above the watermark, so an in-place edit throws `ROW_HASH_MISMATCH` for both ledger postings and events. [[src/farmbench/persistence/snapshot-storage.ts#assertSnapshotMatchesNormalizedRows]] catches a snapshot frame that disagrees with the normalized rows even when each row hash is valid, and [[src/farmbench/persistence/run-store.ts#RunStore]] calls it from `readSnapshotStates`, `readSnapshotImpl` and `readOpeningStateImpl`. [[src/farmbench/cli/commands/verify-run.ts#runVerifyRun]] recomputes ledger/event row hashes and snapshot states, and the read-only `get_commit_integrity` tool returns per-row `verified` summaries with the state-hash crosswalk. See [[persistence-formats#Snapshot storage module]] and [[tool-catalog#Tool catalog#Observation and memory]].

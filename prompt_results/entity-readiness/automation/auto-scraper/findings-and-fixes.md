@@ -234,3 +234,32 @@ both `AUTOMATION_SERVICE_DUE` and `AUTOMATION_ASSET_WORN_OUT`.
   entry for both codes.
 - Negative: a doc-parity check comparing `lat.md` notice mappings to the map
   fails if the two disagree.
+
+---
+
+## Implementation status
+
+Verified on 2026-12-30 after implementing the remaining defects and adding
+`auto_scraper`-specific regression tests. The original audit evidence above is
+kept intact.
+
+| Id | Severity | Status | Files and symbols | Test / probe evidence |
+|---|---|---|---|---|
+| AS-M1 | High | Implemented and verified | `src/farmbench/engine/automation-assets.ts#activeAutomationAssetsForState`, `#automationLabourHoursForState`; `src/farmbench/engine/automation.ts#chargeAutomationLabourNight`; `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState` | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-M1`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-M1`) — pass |
+| AS-M2 | High | Implemented and verified | `src/farmbench/engine/automation-assets.ts#AUTOMATION_CONDITION_WEAR_PER_NIGHT`, `#useAutomationAsset`; `src/farmbench/engine/automation-profiles.ts#automationRepairCostCents` | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-M2`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-M2`) — pass; 365 Nights wear one full repair cycle = one annualMaintenanceCents |
+| AS-M3 | Medium | Implemented and verified | `src/farmbench/tools/registry/operations.ts` `set_automation` handler (default rule-id conflict refusal returning `VALIDATION_ERROR` with `conflictingRuleId` and `enablingTool: set_automation`; explicit `ruleId` remains the distinct-rule path) | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-M3`) — conflict refused, existing dryer rule unchanged, explicit distinct rule binds both |
+| AS-L1 | Low | Implemented and verified | `src/farmbench/engine/automation-assets.ts#serviceAutomationAsset` (debits `repairs`); `#sellAutomationAsset` (retires full `equipment` basis and books `equipment_disposal_loss`) | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-L1`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-L1`) — pass |
+| AS-L2 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts` `get_automation_status` (`lastNight`, `advisoryRuleIds`, `boundAssetIds`, per-rule `boundAssetId`/`advisory`); `src/farmbench/engine/automation.ts` advisory notice enabling tool; `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (`AUTOMATION_RULE_ADVISORY: 'set_automation'`) | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-L2`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-L2`) — pass |
+| AS-L3 | Low | Implemented and verified | `src/farmbench/engine/power-system.ts#powerRecoveryToolForState`; `src/farmbench/engine/automation.ts` `POWER_UNAVAILABLE`; `src/farmbench/tools/registry/operations.ts` `get_power_status` (`recoveryTool`/conditional `enablingTool`) | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-L3`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-L3`) — pass; no generator → `buy_automation`, dry reserve → `refuel_generator` |
+| AS-L4 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertLeverageState` (unique ids and live-target `linkedId` resolution for head-based automation assets) | `tests/unit/engine/auto-scraper-readiness.test.ts` (`AS-L4`), `tests/unit/engine/auto-feeder-readiness.test.ts` (`AF-L5`) — pass |
+| AS-L5 | Low | Implemented and verified | `lat.md/providers.md` (`NOTICE_TOOL_BY_CODE` sentence now names `service_automation` for both `AUTOMATION_SERVICE_DUE` and `AUTOMATION_ASSET_WORN_OUT`, plus `AUTOMATION_RULE_ADVISORY → set_automation`) | Source check `observe-alerts.ts#NOTICE_TOOL_BY_CODE`; `bunx lat check` reported no `providers.md` error (the 260 repo-wide pre-existing latent link errors are unaffected) |
+
+### Intentional behavior changes
+
+- `set_automation` with no explicit `ruleId` now refuses to overwrite an
+  existing default-id rule whose kind/scope/asset binding differs. Callers must
+  pass an explicit distinct `ruleId`; an identical repeat of the same rule
+  remains idempotent.
+- `assertLeverageState` now rejects a head-based automation asset whose
+  `linkedId` does not resolve to a live herd (previously only `auto_feeder` was
+  checked).

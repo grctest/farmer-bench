@@ -117,3 +117,86 @@ for (const n of ['manage_workforce','delegate_work_order','verify_task','get_hir
 
 No file outside `prompt_results/agent-readiness-v6/large-crew-multi-foreman-farmer/` was modified; `prior/`
 and `probes/` were not touched (neither exists in this folder).
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench` with `timeout 180`. No full suite, directory sweep,
+whole-repo typecheck, build, benchmark or golden regeneration was run.
+
+### New regression suite
+
+```sh
+timeout 180 bun test tests/unit/agent-readiness-v6-large-crew-multi-foreman-farmer.test.ts
+```
+
+- Result: **13 pass, 0 fail** (48 assertions).
+- Covers CRE6-01 (3 tests), CRE6-03 (2), CRE6-04 (2), CRE6-06 (2), CRE6-07 (2), CRE6-02 (2).
+
+### Targeted related suites
+
+```sh
+timeout 180 bun test tests/unit/v6-labor-compliance-farmer.test.ts
+# 7 pass, 0 fail (F-01..F-06, including unfiled obligations with no pre-existing seam and late-filing preview)
+
+timeout 180 bun test tests/unit/engine/worker-performance.test.ts
+# 12 pass, 0 fail (stale W-owner contract updated to a hired worker)
+
+timeout 180 bun test tests/unit/engine/delegation-policy-projection.test.ts tests/unit/engine/foreman-autonomy-policy.test.ts
+# 6 pass, 0 fail
+
+timeout 180 bun test tests/unit/v6-finance-lease-insurance.test.ts
+# CRE6-02/08 "unfiled labour obligations have a single charge owner" passes; the file also has 4 unrelated
+# pre-existing failures from concurrent changes outside this report (FSA/CRP, operating-line, honey gate).
+```
+
+### Biome
+
+```sh
+timeout 180 bunx biome check \
+  src/farmbench/engine/delegation.ts \
+  src/farmbench/tools/registry/delegation.ts \
+  src/farmbench/tools/registry/labor.ts \
+  src/farmbench/tools/registry/labor-performance.ts \
+  src/farmbench/engine/worker-performance.ts \
+  src/farmbench/tools/registry/compliance.ts \
+  tests/unit/agent-readiness-v6-large-crew-multi-foreman-farmer.test.ts \
+  tests/unit/entity-readiness/workers-foreman.test.ts \
+  tests/unit/engine/worker-performance.test.ts
+```
+
+- Result: exit 0; 0 errors, 3 pre-existing `lint/suspicious/noShadow` warnings in untouched regions
+  (`compliance.ts` nutrient/application filings; `labor.ts` `hire_worker`).
+
+### Pre-existing out-of-scope failures observed (not introduced by this remediation)
+
+```sh
+timeout 180 bun test tests/unit/entity-readiness/workers-foreman.test.ts
+# 19 pass, 6 fail (FW-01 records filing, FW-02 verify_task default owner / withholding,
+# FW-04 irrigate_run qualification cert gate, FW-06 set_autonomy_policy exhausted,
+# FW-09 verifyTask seam stamping) — all in stale tests for other concurrent source changes.
+
+timeout 180 bun test tests/unit/engine/deferred-wiring.test.ts
+# 4 pass, 6 fail (start_work_order, NOT_TASK_MANAGER scoping, irrigation invariant,
+# scheduler operator overwrite) — unrelated to CRE6 scope.
+
+timeout 180 bun test tests/unit/tools/wave-c-crew.test.ts
+# 2 pass, 2 fail (hire-market pool size, assign_task NOT_TASK_MANAGER) — unrelated to CRE6 scope.
+
+timeout 180 bun test tests/unit/v6-workforce-compliance.test.ts tests/unit/v6-finance-lease-insurance.test.ts
+# 24 pass, 4 fail (FSA/CRP, operating-line, hire schema, honey gate) — unrelated to CRE6 scope.
+```
+
+### Findings re-checked against source (post-remediation)
+
+| Finding | Current source state | Evidence |
+|---|---|---|
+| CRE6-01 | `advanceDelegationNight` early-return now includes `refused`; `delegationPolicyObservations` excludes held refusals | new CRE6-01 tests pass |
+| CRE6-02 | `advanceLabourComplianceNight` has no compliance-seam early return; `payrollPenaltyNight` never charges labour; `fileLabourFiling` subtracts `priorChargedCents`; handler echoes `priorChargedCents` | new CRE6-02 tests + `v6-labor-compliance-farmer.test.ts` pass |
+| CRE6-03 | `delegateWorkOrder` checks `supervisorAvailable`; `assign_task` checks foreman availability | new CRE6-03 tests pass |
+| CRE6-04 | `delegate_work_order` maps `paused_*` to `resume_work_order` with `orderStatus`/worker message | new CRE6-04 tests pass |
+| CRE6-05 | `set_worker_schedule` preserves `timeOffDays` unless supplied | existing CW-12 test |
+| CRE6-06 | `get_worker_performance` returns `UNKNOWN_WORKER` for unknown ids | new CRE6-06 tests + updated stale tests pass |
+| CRE6-07 | `delegationQuality` scores the last `DELEGATION_QUALITY_WINDOW = 50` tickets | new CRE6-07 tests pass |
+| CRE6-08 | `payrollPenaltyNight` emits no `LABOUR_FILING_UNFILED`; `LABOUR_FILING_OVERDUE` carries `enablingTool` | v6-finance single-charge-owner test + new CRE6-02 test pass |

@@ -1,12 +1,23 @@
 /** CLI. */
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { runCli } from '../../src/farmbench/cli.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { scoreFarmRun } from '../../src/farmbench/engine/scoring.ts';
+import {
+  verifyRunArchiveManifest,
+  writeRunArchiveManifest,
+} from '../../src/farmbench/persistence/archive.ts';
 import { finishRun } from '../../src/farmbench/persistence/run-manager.ts';
 import { openRunStore } from '../../src/farmbench/persistence/run-store.ts';
 import {
@@ -59,6 +70,116 @@ describe('CLI', () => {
     );
     expect(await runCli(['--version'], (text) => output.push(text))).toBe(0);
     expect(output[1]).toBe('0.1.0');
+  });
+
+  test('runs the delegation probe and detection sweep commands', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(['delegation', '--seed', 'cli-delegation'], (text) =>
+        output.push(text),
+      ),
+    ).toBe(0);
+    const probe = JSON.parse(output[0] as string) as {
+      kind: string;
+      instructionQuality: { vague: string; specific: string };
+      records: unknown[];
+      budget: { overBudgetRejected: boolean };
+    };
+    expect(probe.kind).toBe('delegation_probe');
+    expect(probe.instructionQuality).toEqual({
+      vague: 'vague',
+      specific: 'specific',
+    });
+    expect(probe.records).toHaveLength(2);
+    expect(probe.budget.overBudgetRejected).toBe(true);
+
+    output.length = 0;
+    expect(
+      await runCli(
+        [
+          'detection-sweep',
+          '--seed',
+          'cli-sweep',
+          '--days',
+          '3',
+          '--planted',
+          '5',
+        ],
+        (text) => output.push(text),
+      ),
+    ).toBe(0);
+    const sweep = JSON.parse(output[0] as string) as {
+      plantedViolations: number;
+      points: { probability: number; observedDetectionRatePct: number }[];
+    };
+    expect(sweep.plantedViolations).toBe(5);
+    expect(sweep.points).toHaveLength(5);
+    expect(sweep.points[0]?.observedDetectionRatePct).toBe(0);
+
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['detection-sweep', '--days', '0'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(2);
+    expect(errors[0]).toContain('--days must be a positive safe integer.');
+  });
+
+  test('lists, inspects and runs the scenario library from the CLI', async () => {
+    const output: string[] = [];
+    expect(
+      await runCli(['scenario', 'list'], (text) => output.push(text)),
+    ).toBe(0);
+    const list = JSON.parse(output[0] as string) as {
+      kind: string;
+      scenarios: string[];
+      families: string[];
+      packs: string[];
+    };
+    expect(list.kind).toBe('scenario_list');
+    expect(list.scenarios).toContain('baseline-noop-3d');
+    expect(list.families).toContain('S-W1');
+    expect(list.packs).toContain('survivalist-difficulty');
+
+    output.length = 0;
+    expect(
+      await runCli(['scenario', 'run', 'baseline-noop-3d'], (text) =>
+        output.push(text),
+      ),
+    ).toBe(0);
+    const run = JSON.parse(output[0] as string) as {
+      kind: string;
+      scenario: string;
+      observability: string;
+      perturbation: string;
+      outcome: string;
+    };
+    expect(run.kind).toBe('scenario_run');
+    expect(run.scenario).toBe('baseline-noop-3d');
+    expect(run.observability).toBe('full');
+    expect(run.perturbation).toBe('baseline');
+    expect(run.outcome).toBe('completed');
+
+    output.length = 0;
+    expect(
+      await runCli(['scenario', 'family', 'S-W1'], (text) => output.push(text)),
+    ).toBe(0);
+    expect(JSON.parse(output[0] as string)).toMatchObject({
+      id: 'S-W1',
+      title: 'Wet spring',
+    });
+
+    const errors: string[] = [];
+    expect(
+      await runCli(
+        ['scenario', 'family', 'nope'],
+        () => {},
+        (text) => errors.push(text),
+      ),
+    ).toBe(1);
+    expect(errors[0]).toContain('unknown scenario family: nope');
   });
 
   test('rejects malformed replay paging and resume values', async () => {
@@ -180,6 +301,63 @@ describe('CLI', () => {
     }
   }, 60_000);
 
+  test('replay --probe is reachable from the router and rejects bad combinations', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'farmbench-replay-probe-'));
+    try {
+      const dir = join(root, 'run');
+      mkdirSync(dir);
+      const run = await createRun({ seed: 'replay-probe-test' });
+      const session = createSession(run);
+      const states = [session.run.state];
+      for (let index = 0; index < 3; index += 1) {
+        await invokeTool(session, 'end_phase');
+        states.push(session.run.state);
+      }
+      const store = openRunStore(join(dir, 'run.sqlite'), {
+        snapshotRetention: 8,
+      });
+      store.createRun(
+        {
+          runId: 'run-probe',
+          seed: run.seed,
+          catalogHash: run.catalogHash,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          status: 'running',
+        },
+        states[0] ?? run.state,
+      );
+      for (const state of states.slice(1)) {
+        store.writeSnapshot('run-probe', state);
+      }
+      store.close();
+
+      const output: string[] = [];
+      expect(
+        await runCli(
+          ['replay', dir, '--probe'],
+          (text) => output.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+        kind: 'run_replay_probe',
+        equal: true,
+      });
+
+      const errors: string[] = [];
+      expect(
+        await runCli(
+          ['replay', dir, '--probe', '--frames'],
+          () => {},
+          (text) => errors.push(text),
+        ),
+      ).toBe(2);
+      expect(errors[0]).toContain('--probe');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   test('runs a deterministic one-day smoke test', async () => {
     const firstOutput: string[] = [];
     const secondOutput: string[] = [];
@@ -239,6 +417,48 @@ describe('CLI', () => {
     ).toBe(2);
     expect(errors[1]).toContain('positive safe integer');
   }, 90_000);
+
+  test('persists the default no-op driver run with snapshots, manifest and archive', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-noop-persist-'));
+    try {
+      const output: string[] = [];
+      expect(
+        await runCli(
+          ['run', '--seed', 'cli-noop-persist', '--horizon-days', '1'],
+          (text) => output.push(text),
+          () => {},
+          { FARMBENCH_DATA_DIR: dataDir },
+        ),
+      ).toBe(0);
+      expect(JSON.parse(output[0] ?? '{}')).toMatchObject({
+        seed: 'cli-noop-persist',
+        steps: 4,
+        requestedSteps: 4,
+        outcome: 'completed',
+        navBasis: 'holding',
+        bankruptcyReason: null,
+      });
+      const runsRoot = join(dataDir, 'runs', '~scripted', '~local');
+      const runDirectories = readdirSync(runsRoot);
+      expect(runDirectories).toHaveLength(1);
+      const runDirectoryEntry = runDirectories[0] ?? '';
+      const runId = decodeURIComponent(runDirectoryEntry.replace(/^~/, ''));
+      const runDirectory = join(runsRoot, runDirectoryEntry);
+      expect(await verifyRunArchiveManifest(runDirectory, runId)).toBe(true);
+      const store = openRunStore(join(runDirectory, 'run.sqlite'), {
+        readonly: true,
+      });
+      try {
+        expect(store.listSnapshots(runId).map((entry) => entry.tick)).toEqual([
+          0, 1, 2, 3, 4,
+        ]);
+      } finally {
+        store.close();
+      }
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
 
   test('runs the scored scripted farm-year driver', async () => {
     const output: string[] = [];
@@ -384,6 +604,7 @@ describe('CLI', () => {
     const root = mkdtempSync(join(tmpdir(), 'farmbench-verify-'));
     const dir = join(root, 'run');
     const bundlePath = join(root, 'run.tar.gz');
+    const candidateBundlePath = join(root, 'candidate.tar.gz');
     const importedDir = join(root, 'imported');
     try {
       mkdirSync(dir);
@@ -517,6 +738,60 @@ describe('CLI', () => {
         ),
       ).toBe(0);
 
+      const compareOutput: string[] = [];
+      expect(
+        await runCli(
+          ['compare-archives', bundlePath, bundlePath],
+          (text) => compareOutput.push(text),
+          () => {},
+        ),
+      ).toBe(0);
+      expect(JSON.parse(compareOutput[0] ?? '{}')).toMatchObject({
+        kind: 'compare_archives',
+        ok: true,
+        identical: true,
+        differences: [],
+      });
+
+      const compareErrors: string[] = [];
+      expect(
+        await runCli(
+          ['compare-archives', bundlePath],
+          () => {},
+          (text) => compareErrors.push(text),
+        ),
+      ).toBe(2);
+      expect(compareErrors[0]).toContain('compare-archives');
+
+      writeFileSync(join(importedDir, 'candidate-extra.txt'), 'candidate');
+      expect(
+        await runCli(
+          ['archive-run', importedDir],
+          () => {},
+          () => {},
+        ),
+      ).toBe(0);
+      expect(
+        await runCli(
+          ['export-run', importedDir, candidateBundlePath],
+          () => {},
+          () => {},
+        ),
+      ).toBe(0);
+      const differingOutput: string[] = [];
+      expect(
+        await runCli(
+          ['compare-archives', bundlePath, candidateBundlePath],
+          (text) => differingOutput.push(text),
+          () => {},
+        ),
+      ).toBe(1);
+      expect(JSON.parse(differingOutput[0] ?? '{}')).toMatchObject({
+        kind: 'compare_archives',
+        ok: false,
+        identical: false,
+      });
+
       writeFileSync(join(dir, 'unexpected.txt'), 'extra file');
       const errors: string[] = [];
       expect(
@@ -526,7 +801,24 @@ describe('CLI', () => {
           (text) => errors.push(text),
         ),
       ).toBe(1);
-      expect(errors[0]).toContain('archive or state manifest');
+      expect(errors[0]).toContain('ARCHIVE_MISMATCH');
+
+      const manifestPath = join(dir, 'manifest.json');
+      const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
+        stateHash: string;
+      };
+      manifest.stateHash = '0'.repeat(64);
+      writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
+      await writeRunArchiveManifest(dir, 'non-default-run-id');
+      const manifestErrors: string[] = [];
+      expect(
+        await runCli(
+          ['verify-run', dir],
+          () => {},
+          (text) => manifestErrors.push(text),
+        ),
+      ).toBe(1);
+      expect(manifestErrors[0]).toContain('MANIFEST_MISMATCH');
 
       const corruptDir = join(root, 'corrupt');
       mkdirSync(corruptDir);
@@ -543,7 +835,7 @@ describe('CLI', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 
   test('timeline merges transcripts and summarizes events; report passes links', async () => {
     const root = mkdtempSync(join(tmpdir(), 'farmbench-timeline-'));

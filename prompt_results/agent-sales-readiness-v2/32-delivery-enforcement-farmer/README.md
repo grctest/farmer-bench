@@ -4,12 +4,27 @@ Audit for `prompts/sales-prompts/32-delivery-enforcement-farmer.md`. Re-derived 
 
 ## Verdict
 
+**Resolved — delivery enforcement is live in the default run.** The delivery-required gate is enforced
+from the engine authority on a plain `--seed 1` run: an undelivered spot sale is refused with
+`DELIVERY_REQUIRED` (naming `haul_load`), settles only after `schedule_delivery` + `haul_load` + a
+delivered lot, and posts real ledger cash and standing. The agent observation now exposes
+`sales.deliveryEnforcementEnabled`, `sales.deliveryEnablingTool` and per-lot `requiresDelivery`;
+`get_market_standing` reports the policy; the `sell_spot` contract mentions delivery enforcement; and
+caller prices including `priceCentsPerBu` are rejected (`CALLER_PRICING_IGNORED`). The delivery-miss
+notice points at `schedule_delivery`. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status)
+and [verification.md](verification.md).
+
+### Original audit verdict (2026-12-29, before the fixes)
+
 **Broken in the default run (high severity).** The delivery-required gate is live and real when the run-level seam is present — a spot sale is refused with `DELIVERY_REQUIRED` (naming `haul_load`), settles only after `schedule_delivery` + `haul_load` + a delivered lot, and posts real ledger cash and standing — but a plain `--seed 1` run **silently settles direct** because `sell_spot`'s local `hasDeliveryInfrastructure` predicate (`markets-tool-sell-spot.ts:81`) omits the `standard` config branch that `deliveryEnforcementEnabled` (`market-system.ts:289`) applies. The agent observation also never exposes the policy.
 
 - Technical support: 4/4 core anchors resolve; 3 live caller chains verified; `DELIVERY_REQUIRED`, `DELIVERY_DEFERRED`, `DELIVERY_SCHEDULED`, `settle_elevator`, miss-penalty standing all runtime-probed.
 - Economic result: enforcement posts real cash (+22,942c spot / +23,000c ticket), charges freight (−3,330c), and moves standing 70→64 on a miss — **not cosmetic**, but unreachable by default.
 
 ## Evidence summary
+
+Pre-fix audit evidence (2026-12-29); the post-fix re-run is recorded in
+[verification.md](verification.md).
 
 | Check | Result |
 |---|---|

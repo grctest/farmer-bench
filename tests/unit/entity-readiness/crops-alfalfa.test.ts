@@ -164,7 +164,7 @@ function harvestOrder(field: FarmState['fields'][number]): WorkOrderState {
   };
 }
 
-function matureAlfalfa(day = 152, _seed = 'alfalfa-dry') {
+function matureAlfalfa(day = 152, _seed = 'seed-1') {
   const fixture = requireCatalog();
   const base = buildStartingState(fixture);
   const scenario = withAlfalfa(base, {
@@ -228,7 +228,7 @@ describe('ALF-01 hay harvest moisture reaches settlement', () => {
       scenario.fixture.crops,
       scenario.clock,
       scenario.fixture.grainHandling,
-      'alfalfa-dry',
+      'seed-1',
     );
     const lot = harvested.inventory.find(
       (item) => item.id === 'L-WO-ALF-HARVEST',
@@ -295,7 +295,7 @@ describe('ALF-02 wet baling is a hard combustion rejection', () => {
         { readonly kind: 'forage_field' }
       >,
       clock,
-      'alfalfa-dry',
+      'seed-1',
     );
     const lot = forageFor(result)?.lots[0];
     expect(lot).toBeDefined();
@@ -332,6 +332,16 @@ describe('ALF-02 wet baling is a hard combustion rejection', () => {
     const base = buildStartingState(fixture);
     const damp: FarmState = {
       ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-FORAGE-WET',
+          productId: 'hay',
+          quantity: 5_000,
+          unit: 'kg',
+          valueCents: 50_000,
+        },
+      ],
       extendedSystems: {
         ...base.extendedSystems,
         forage: {
@@ -428,7 +438,7 @@ describe('ALF-03 the bale loop mints one graded hay row per cut', () => {
       order,
       effectData,
       clock,
-      'alfalfa-bale',
+      'seed-1',
     );
     const record = forageFor(result)?.lots[0];
     if (record === undefined) throw new Error('bale minted no forage lot');
@@ -828,7 +838,7 @@ describe('ALF-11 uncontracted alfalfa takes the feed-bid fallback', () => {
       scenario.fixture.crops,
       scenario.clock,
       scenario.fixture.grainHandling,
-      'alfalfa-dry',
+      'seed-1',
     );
     const lot = harvested.inventory.find(
       (item) => item.id === 'L-WO-ALF-HARVEST',
@@ -859,7 +869,7 @@ describe('ALF-12 alfalfa publishes forage stages, not a grain ladder', () => {
       scenario.fixture.crops,
       scenario.clock,
       scenario.fixture.grainHandling,
-      'alfalfa-dry',
+      'seed-1',
     );
     expect(harvested.fields[0]?.cropStand?.cutIndex).toBe(1);
   });

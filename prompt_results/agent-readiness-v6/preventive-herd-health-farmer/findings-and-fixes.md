@@ -329,3 +329,42 @@ diagnostics.
 - **Positive regression:** `scc` on a layer flock → refusal, no ledger posting.
 - **Negative regression:** `scc` on a dairy herd → charges and writes SCC.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+Every open finding in this report has been implemented at the root cause and
+verified with targeted tests. No finding is partially implemented or left as
+follow-up.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| PHH-1 | High | Implemented and verified | `tools/tool-codes.ts`: `TASK_NOT_DUE`, `CERT_REQUIRED`, `REPORTABLE_DISEASE_HOLD`, `DIAGNOSTIC_NOT_APPLICABLE`, `EMPTY_HERD` added to `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` | `agent-readiness-v6-preventive-herd-health-farmer.test.ts` ("TASK_NOT_DUE and CERT_REQUIRED are known…", repeat-diagnostic and uncertified-worker dispatcher tests assert `session.harnessErrors` is empty) |
+| PHH-2 | High | Implemented and verified | `engine/livestock-constants.ts#applicableHealthTaskKinds`, `engine/herd-health-programme.ts#healthProgrammeCoverageDetail/healthProgrammeCoverageForHerd`, `engine/livestock-disease.ts#programmeCoveragePct`; `get_herd_health_status` publishes `missingKinds` | tests: one completed task on a dairy herd → 20 and `healthCoverageRiskFactor` 0.9; all five complete → 100 and 0.5 |
+| PHH-3 | Medium | Implemented and verified | `tools/registry/herd-health.ts` uses per-herd `healthProgrammeCoverageDetail`; `healthProgrammeCoverage` returns 0 when nothing is scheduled | tests: unscheduled herd reports `coveragePct: 0` with `missingKinds: ['vaccinate','fec']`; two-herd farm reports H-001 50 / H-SECOND 0 |
+| PHH-4 | — | Re-verified resolved | `tools/registry/herd-health.ts` (`routineOperatorSkill`, `ignoredArgs`) | test: supplied `operatorSkill` echoed in `ignoredArgs` |
+| PHH-5 | Medium | Implemented and verified | `engine/herd-health-programme.ts#scheduleHealthProgramme` accepts/validates/stores `pathogen`; `runHealthDiagnostic` resolves and uses it; `state/herd-state.ts#HealthTaskRecord.pathogen`; `tools/input-schema-fallbacks.ts` admits `pathogen` | tests: `pathogen:'enteric'` stored and written to `herd.vaccinations`; `vaccinationCoverageFor(...,'enteric',...)` 0.25; unknown pathogen → `VALIDATION_ERROR`; non-vaccination echo in `ignoredArgs` |
+| PHH-6 | — | Re-verified resolved | `engine/herd-health-programme.ts#taskIsDue` | existing `herd-health-programme.test.ts` and PHH-6 test |
+| PHH-7 | Medium | Implemented and verified | `engine/herd-work.ts#restockVaccine` + `tools/registry/herd-work.ts` `action=restock_vaccine` (recovery path) | test `PHH-7`: `restock_vaccine` clears 3 excursions to 0; `herd-work-v6.test.ts` (17 pass) |
+| PHH-8 | Low | Implemented and verified | `engine/observe.ts`, `tools/registry/foundation.ts`, `tools/registry/herd-work.ts` publish `fridgeMaterialized`; `runHealthDiagnostic` no longer materialises a synthetic fridge seam | tests: `get_herd_status` fridge `materialized:false`; a first vaccination leaves `extendedSystems.herdWork` undefined |
+| PHH-9 | Medium | Implemented and verified | `engine/herd-health-programme.ts` persists `lamenessScore`/`pregnancyCheck`; `engine/livestock-husbandry.ts#lamenessScoreForHerd` reads the in-date score; `engine/livestock-cohorts.ts#cullClassForHerd` reads `pregnancyCheck` | tests: lameness score ≥ cull score → `lame_ewe`; pregnancy check stored and open result → `open_cow`; idempotent re-read |
+| PHH-10 | Low | Implemented and verified | `tools/input-schema-fallbacks.ts` admits/boolean-types `allowEarly`; handler passes it; engine echoes `allowEarly` | test: `validateToolArgs` ok, early run OK with echo, `allowEarly:false` still `TASK_NOT_DUE` |
+| PHH-11 | Low | Implemented and verified | `engine/livestock/call-vet.ts` calls `recordCareTask(...,'vet',...)` after the paid visit | test: `careStatus(herd).lastVetDays === 0` after `manage_livestock action=call_vet` |
+| PHH-12 | Medium | Implemented and verified | `engine/herd-health-programme.ts#scheduleHealthProgramme` preserves the due gate for an early complete-task reschedule and returns `outcome: 'scheduled' | 'rescheduled'` | tests: reschedule day 5 after day-1 completion → day-6 run `TASK_NOT_DUE`; reschedule after interval → OK |
+| PHH-13 | High | Implemented and verified | `engine/herd-health-programme.ts#HEALTH_TASKS` prices cut ~10× (250/180/90/120/80); `engine/livestock-constants.ts#PREVENTIVE_HEALTH_PREMIUM_PCT` (3%) + `preventiveProgrammePremiumMultiplier`; `tools/livestock/registry-livestock-sales.ts` applies the coverage-scaled premium to product settlement | calibration test: full-programme annual cost (~4,143c) < 3% premium benefit on opening layer flock (~8,760c); coverage scales the multiplier. Behaviour change: programme becomes positively priced. |
+| PHH-14 | Low | Implemented and verified | `engine/herd-health-programme.ts#MAX_HEALTH_TASKS_PER_HERD` = 5, `ageHealthProgrammeTasksNight` wired into `engine/labor-system.ts#runNightDomainPasses` | tests: 60-day-overdue task → `missed`; cap = 5 |
+| PHH-15 | Low | Re-verified resolved | `tools/registry/animal-care.ts` already passes `efficacy` to `vaccinateHerd` | test: cold-chain efficacy 0.5 stored on the vaccination record |
+| PHH-16 | Low | Implemented and verified | `engine/herd-health-programme.ts#runHealthDiagnostic` gates `head <= 0` (`EMPTY_HERD`), `scc` to `dairy_cow`, `preg_check` to breeding species (`DIAGNOSTIC_NOT_APPLICABLE`) before charging | tests: `scc` on layers refused with no ledger change; `preg_check` on layers refused; zero-head `EMPTY_HERD`; `scc` on dairy charges and writes SCC |
+
+### Intentional behaviour changes
+
+- Programme coverage now scores the species-applicable published task set, not
+  the scheduled subset. Stale tests that assumed one task buys 100% coverage
+  were corrected to the new contract.
+- `preg_check` and `scc` are refused on species where they are inert; the
+  earlier layer-flock programme paths in tests were moved to species-appropriate
+  tasks.
+- Vaccine programme costs were cut ~10× and a 3% full-coverage processor
+  premium was added so the strategy is economically viable rather than
+  dominated by doing nothing.

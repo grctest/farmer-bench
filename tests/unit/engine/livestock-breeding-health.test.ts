@@ -294,7 +294,7 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
     const targeted = drenchEfficacy({
       daysSinceFec: 10,
       fecEpg: 800,
-      product: 'wormer-b',
+      product: 'wormer',
       lastDrenchProduct: 'wormer-a',
     });
     expect(targeted.efficacy).toBe(0.95);
@@ -302,16 +302,16 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
     const repeated = drenchEfficacy({
       daysSinceFec: 10,
       fecEpg: 800,
-      product: 'wormer-b',
-      lastDrenchProduct: 'wormer-b',
+      product: 'wormer',
+      lastDrenchProduct: 'wormer',
     });
     expect(repeated.efficacy).toBe(0.45);
     expect(repeated.resistanceRisk).toBe(true);
     const refugia = drenchEfficacy({
       daysSinceFec: null,
       fecEpg: null,
-      product: 'wormer-b',
-      lastDrenchProduct: 'wormer-b',
+      product: 'wormer',
+      lastDrenchProduct: 'wormer',
       refugiaShare: 0.15,
     });
     expect(refugia.resistanceRisk).toBe(false);
@@ -338,7 +338,7 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
       }
     }
     // Test-driven: one FEC plus one targeted rotated drench per year.
-    const products = ['wormer-a', 'wormer-b', 'wormer-a'];
+    const products = ['wormer-a', 'wormer', 'wormer-a'];
     let targetedCost = 0;
     let targetedEfficacy = 1;
     let targetedResistance = false;
@@ -390,7 +390,7 @@ describe('parasite programmes: multi-year FEC-vs-calendar proof', () => {
     };
     const rotated = manageLivestock(
       targeted,
-      { action: 'drench', herdId: herd.id, product: 'wormer-b' },
+      { action: 'drench', herdId: herd.id, product: 'wormer' },
       { catalog },
     );
     expect(rotated.code).toBe('OK');

@@ -472,7 +472,7 @@ describe('livestock purchase trust boundary', () => {
     );
     expect(result.code).toBe('OK');
     expect(
-      result.state.livestock.find((herd) => herd.id === active.id)
+      result.state.livestock.find((herd) => herd.id === retired.id)
         ?.quarantineUntilDay,
     ).toBe(100);
   });

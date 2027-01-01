@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { COMMITTED_BASELINE_GATE_INPUT, sha256HexUtf8 } from '../src/benchmark.ts';
 import {
   BASELINE_GATE_LABEL,
   BASELINE_RERUN_COMMAND,
   BASELINE_SEED_DIGEST_SCHEME,
   buildBaselineEvidence,
 } from '../src/baseline-evidence.ts';
+import {
+  COMMITTED_BASELINE_GATE_INPUT,
+  sha256HexUtf8,
+} from '../src/benchmark.ts';
 import { buildValiditySummary } from '../src/validity-summary.ts';
 
 // @lat: [[unit-dashboard-server#Server dashboard tests#baseline-evidence]]
@@ -51,6 +54,8 @@ describe('baseline evidence', () => {
   test('seeds appear only as one-way sha256 digests', () => {
     const evidence = buildBaselineEvidence();
     expect(evidence.seedDigestScheme).toBe(BASELINE_SEED_DIGEST_SCHEME);
+    expect(evidence.digestCheck).toBe('verified');
+    expect(evidence.artifactDigest).toMatch(/^[0-9a-f]{64}$/);
     expect(serialized).not.toContain('"seed"');
     for (const seed of committedSeeds) {
       expect(serialized).not.toContain(`"${seed}"`);

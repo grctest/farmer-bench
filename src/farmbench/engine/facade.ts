@@ -1,12 +1,12 @@
 /** Exposes the run lifecycle: creation, restoration, ticking, and state snapshots. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
-import { loadCatalogBundle } from '../catalog/loader.ts';
+import { hashCatalogBundle, loadCatalogBundle } from '../catalog/loader.ts';
 import {
   CanonicalCacheMutationError,
   canonicalHash,
   isCacheVerificationEnabled,
 } from '../core/canonical.ts';
-import { assertDomainCapabilities } from './active-domains.ts';
+import { WOOL_CENTS_PER_LB } from './animal-enterprises.ts';
 import {
   createCompetitorArenaState,
   createCompetitorSystem,
@@ -20,17 +20,30 @@ import {
   type RunConfigSelection,
   resolveRunConfig,
   variableRegimeEnabledFor,
+  weightCatalogEventsForDifficulty,
 } from './run-config.ts';
-import { buildStartingState } from './scenario.ts';
-import { computeNav, forcedLiquidationNav, isBankrupt } from './scoring.ts';
+import { normaliseLegacyWorkOrderYears } from './scheduler/work-orders.ts';
+import { isBankrupt } from './scoring.ts';
 import { migrateLegacySoilState } from './soil.ts';
 import {
   assertNoCatalogReferences,
   detachCatalogReferences,
 } from './state/catalog-reference.ts';
 import { assertStateInvariants } from './state/invariants.ts';
-import type { NavBasis } from './state/nav.ts';
-import type { FarmState, RunConfigState } from './state/types.ts';
+import {
+  type NavBasis,
+  navSnapshot as navSnapshotForState,
+} from './state/nav.ts';
+import {
+  buildOpeningState,
+  CANONICAL_OPENING_ID,
+} from './state/opening-scenarios.ts';
+import type {
+  FarmState,
+  ReputationState,
+  RunConfigState,
+} from './state/types.ts';
+import { createSupplyShockRecord } from './supply-shocks.ts';
 import {
   catalogSystemOptions,
   createStandardSystems,
@@ -106,6 +119,12 @@ export interface CreateRunOptions extends RunConfigSelection {
   competitors?: boolean;
   /** Validate state invariants on every tick, not only Night close. */
   validateAlways?: boolean;
+  /**
+   * Persisted standing carried into this run's opening farm. Purpose: lets a
+   * second season start from the prior season's counterparty reputation instead
+   * of reseeding neutral; omitted runs stay byte-identical.
+   */
+  reputationSeed?: ReputationState;
 }
 
 /** Structured restore run options exchanged between facade callers. */
@@ -143,17 +162,50 @@ export interface RunSnapshot {
   readonly navBasis: NavBasis;
 }
 
+/**
+ * Re-derives the catalog content hash instead of trusting the `hash` field a
+ * caller attached to the bundle, so a forged pin cannot enter a run.
+ */
+function assertCatalogHashIntegrity(catalog: LoadedCatalogBundle): void {
+  const computed = hashCatalogBundle(catalog);
+  if (catalog.hash !== computed) {
+    throw new TypeError(
+      `catalog hash ${catalog.hash} does not match its contents (${computed})`,
+    );
+  }
+}
+
+/**
+ * One wool price authority: the clip book value reads `WOOL_CENTS_PER_LB`, the
+ * settled quote reads the run bundle's `wool` row. A bundle whose wool row
+ * drifts from the published constant would silently split the two, so the run
+ * refuses it at boot instead.
+ */
+function assertWoolPriceAuthority(catalog: LoadedCatalogBundle): void {
+  const wool = catalog.products.products.find(
+    (product) => product.id === 'wool',
+  );
+  if (wool === undefined) return;
+  if (wool.base_price.amount_cents !== WOOL_CENTS_PER_LB) {
+    throw new TypeError(
+      `catalog wool base ${wool.base_price.amount_cents} does not match WOOL_CENTS_PER_LB ${WOOL_CENTS_PER_LB}`,
+    );
+  }
+}
+
 // @lat: [[architecture#Architecture#Module layers]]
 // @lat: [[architecture#Architecture#Run lifecycle#Run creation and phase ticking]]
 // @lat: [[catalog#Catalogs and run configuration#Run configuration]]
 /** Creates a run from the canonical starting farm and the shipped catalogs. */
 export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
-  const catalog = options.catalog ?? (await loadCatalogBundle());
+  const baseCatalog = options.catalog ?? (await loadCatalogBundle());
+  assertCatalogHashIntegrity(baseCatalog);
+  assertWoolPriceAuthority(baseCatalog);
   // Resolve the run config first: the starting state must be built with the
   // resolved spatial parameters so realism spatial truth matches the config.
   // applyRunConfigToState only adjusts capital, land and provenance.
   const config = mergeRunConfig(
-    resolveRunConfig(catalog, {
+    resolveRunConfig(baseCatalog, {
       ...(options.spatial === undefined ? {} : { spatial: options.spatial }),
       ...(options.livestockDetail === undefined
         ? {}
@@ -176,6 +228,15 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.floodScenario === undefined
         ? {}
         : { floodScenario: options.floodScenario }),
+      ...(options.priceSpikeScenario === undefined
+        ? {}
+        : { priceSpikeScenario: options.priceSpikeScenario }),
+      ...(options.supplyShockScenario === undefined
+        ? {}
+        : { supplyShockScenario: options.supplyShockScenario }),
+      ...(options.heatSpikeEnabled === undefined
+        ? {}
+        : { heatSpikeEnabled: options.heatSpikeEnabled }),
       ...(options.sprayStandingPricingEnabled === true
         ? { sprayStandingPricingEnabled: true }
         : {}),
@@ -197,15 +258,32 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ...(options.enablePowerAvailabilityBucket === true
         ? { enablePowerAvailabilityBucket: true }
         : {}),
+      ...(options.openingScenarioId === undefined
+        ? {}
+        : { openingScenarioId: options.openingScenarioId }),
+      ...(options.runHorizonDays === undefined
+        ? {}
+        : { runHorizonDays: options.runHorizonDays }),
     }),
     options.runConfig,
   );
-  let state = buildStartingState(catalog, {
-    ...(config?.rulesetId === undefined ? {} : { rulesetId: config.rulesetId }),
-    ...(config?.spatial?.cellM === undefined
-      ? {}
-      : { cellM: config.spatial.cellM }),
-  });
+  // Bake the tier's shock weighting into the catalog so hard/stress event
+  // probabilities are real on the run path and the event system does not
+  // apply the multiplier a second time.
+  const catalog = weightCatalogEventsForDifficulty(
+    baseCatalog,
+    config?.difficulty ?? 'standard',
+  );
+  let state = buildOpeningState(
+    catalog,
+    config?.openingScenarioId ?? CANONICAL_OPENING_ID,
+    {
+      ...(options.reputationSeed === undefined
+        ? {}
+        : { reputationSeed: options.reputationSeed }),
+      ...(config?.spatial === undefined ? {} : { cellM: config.spatial.cellM }),
+    },
+  );
   state = applyRunConfigToState(state, config, catalog);
   // Year zero draws a real catalog-backed regime; seed it at run creation so
   // day-1 get_climate, the opening agronomy tick and every forecast agree
@@ -234,14 +312,11 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       ),
     };
   }
-  if (
-    config?.activeDisasterCampaign !== undefined &&
-    state.runConfig?.activeDisasterCampaign === undefined
-  ) {
+  if (options.disasterCampaign !== undefined) {
     const armed = armDisasterCampaign(
       state,
-      config.activeDisasterCampaign.campaignId,
-      config.activeDisasterCampaign.startDay,
+      options.disasterCampaign.campaignId,
+      options.disasterCampaign.startDay,
     );
     if (!armed.ok) {
       throw new RangeError(`cannot arm disaster campaign: ${armed.code}`);
@@ -260,13 +335,55 @@ export async function createRun(options: CreateRunOptions): Promise<FarmRun> {
       );
     }
   }
+  if (config?.activePriceSpikeScenario !== undefined) {
+    const priceSpikeDefinition = catalog.events.events.find(
+      (definition) => definition.id === 'price_spike',
+    );
+    if (priceSpikeDefinition !== undefined) {
+      state = armCatalogEvent(
+        state,
+        priceSpikeDefinition,
+        config.activePriceSpikeScenario.startDay,
+      );
+    }
+  }
+  if (config?.activeSupplyShockScenario !== undefined) {
+    const shockDefinition = catalog.supplyShocks?.shocks.find(
+      (definition) =>
+        definition.id === config.activeSupplyShockScenario?.shockId,
+    );
+    if (shockDefinition === undefined) {
+      throw new RangeError(
+        `cannot arm supply shock scenario: unknown shock ${config.activeSupplyShockScenario.shockId}`,
+      );
+    }
+    const affectedProductIds = catalog.products.products
+      .filter((product) =>
+        shockDefinition.affected_product_categories.includes(product.category),
+      )
+      .map((product) => product.id);
+    const record = createSupplyShockRecord({
+      id: `SS-SCENARIO-${shockDefinition.id}`,
+      definition: shockDefinition,
+      clock: { yearIndex: 0, day: 1 },
+      seed: options.seed,
+      ...(affectedProductIds.length === 0 ? {} : { affectedProductIds }),
+    });
+    state = {
+      ...state,
+      supplyShocks: {
+        records: [record],
+        lastUpdateYearIndex: 0,
+        lastUpdateDay: 1,
+      },
+    };
+  }
   state = publishWeatherSeed(state, options.seed);
   // Seed the work-window seam at run creation so day-1 morning reads see the
   // seed's actual smoke/lightning flags instead of a neutral open window.
   state = enableWorkWindows(state, options.seed);
-  assertStateInvariants(state);
+  assertStateInvariants(state, { grainHandling: catalog.grainHandling });
   assertNoCatalogReferences(state, catalog);
-  assertDomainCapabilities(state);
   return finalizeRun({
     seed: options.seed,
     catalogHash: catalog.hash,
@@ -307,7 +424,15 @@ function mergeRunConfig(
  * migrated after the clone.
  */
 export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
-  const catalog = options.catalog ?? (await loadCatalogBundle());
+  const baseCatalog = options.catalog ?? (await loadCatalogBundle());
+  assertCatalogHashIntegrity(baseCatalog);
+  assertWoolPriceAuthority(baseCatalog);
+  // A run created under a non-standard tier pinned a tier-weighted catalog;
+  // rebuild the same weighting before comparing the recorded catalog hash.
+  const catalog = weightCatalogEventsForDifficulty(
+    baseCatalog,
+    options.state.runConfig?.difficulty ?? 'standard',
+  );
   if (options.catalogHash !== catalog.hash) {
     throw new TypeError(
       'run snapshot catalog hash does not match loaded catalog',
@@ -317,16 +442,31 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
   // and hide an embedded-reference bug from the caller.
   assertNoCatalogReferences(options.state, catalog);
   const cloned = structuredClone(options.state);
-  const state: FarmState = {
+  const legacyOrders = normaliseLegacyWorkOrderYears(cloned.workOrders);
+  const migrated: FarmState = {
     ...cloned,
+    ...(legacyOrders === cloned.workOrders ? {} : { workOrders: legacyOrders }),
     fields: cloned.fields.map((field) => ({
       ...field,
       soil: migrateLegacySoilState(field.soil),
     })),
   };
-  assertStateInvariants(state);
+  // Legacy records predating the run-config block fall back to herd detail and
+  // the `'farmbench'` weather seed at read sites, so resuming one would tick
+  // different physics than a current realism_v1 run. Fill the single-mode
+  // defaults (weatherSeed from the restored run's seed) before ticking.
+  const state: FarmState =
+    migrated.runConfig === undefined
+      ? {
+          ...migrated,
+          runConfig: {
+            ...resolveRunConfig(catalog),
+            weatherSeed: options.seed,
+          },
+        }
+      : migrated;
+  assertStateInvariants(state, { grainHandling: catalog.grainHandling });
   assertNoCatalogReferences(state, catalog);
-  assertDomainCapabilities(state);
   return finalizeRun({
     seed: options.seed,
     catalogHash: catalog.hash,
@@ -341,7 +481,10 @@ export async function restoreRun(options: RestoreRunOptions): Promise<FarmRun> {
  * asserted, so a silently incomplete physics can never claim comparability.
  * Full invariant validation runs on Night-close ticks (or
  * FARMBENCH_VALIDATE=always); the cheap summary tier runs every tick
- * (`validate: false` is benchmark-only).
+ * (`validate: false` is benchmark-only). A bankrupt run is returned unchanged
+ * without ticking the clock: the freeze is a silent no-op by contract, so
+ * callers must check `isBankrupt`/`bankruptcyReason` rather than expecting an
+ * error or an advanced phase.
  */
 export function endPhase(
   run: FarmRun,
@@ -380,8 +523,9 @@ export function endPhase(
     options.validate ??
     (run.validateAlways === true || run.state.clock.phase === 'night');
   if (validate) {
-    assertStateInvariants(run.state);
-    assertDomainCapabilities(run.state);
+    assertStateInvariants(run.state, {
+      grainHandling: run.catalog.grainHandling,
+    });
   }
   if (isBankrupt(run.state)) {
     return run;
@@ -389,6 +533,7 @@ export function endPhase(
   const advanced = detachCatalogReferences(
     runTick(run.state, resolvedSystems, { seed: run.seed }, resolvedExpected, {
       validate,
+      grainHandling: run.catalog.grainHandling,
     }),
     run.catalog,
   );
@@ -429,9 +574,10 @@ export function applyFieldZones(
   const state = createFieldZones(run.state, fieldId, input);
   // Same boundary as endPhase: a zone commit is a public state writer, so the
   // hub and the catalog-reference ban both run before the run is returned.
-  assertStateInvariants(state);
+  assertStateInvariants(state, {
+    grainHandling: run.catalog.grainHandling,
+  });
   assertNoCatalogReferences(state, run.catalog);
-  assertDomainCapabilities(state);
   return { ...run, state };
 }
 
@@ -444,12 +590,9 @@ export function applyFieldZones(
  * disagree about which valuation they carry.
  */
 function computeNavSnapshot(state: FarmState): RunNavSnapshot {
-  const navBasis: NavBasis = isBankrupt(state) ? 'forced' : 'holding';
-  const navCents =
-    navBasis === 'holding'
-      ? computeNav(state).total
-      : forcedLiquidationNav(state);
-  return { navCents, navBasis };
+  const snapshot = navSnapshotForState(state);
+  const navBasis: NavBasis = snapshot.basis;
+  return { navCents: snapshot.totalCents, navBasis };
 }
 
 export function navSnapshot(run: FarmRun): RunNavSnapshot {

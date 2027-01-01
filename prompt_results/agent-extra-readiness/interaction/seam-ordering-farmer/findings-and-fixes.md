@@ -208,3 +208,35 @@ tick the scheduler runs before the next day's cache is written.
 conditions slot created for F1 so the scheduler always sees the current day's
 window inside the tick.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings are fixed in the current tree at the root cause; the reference-year
+artifact was **not** regenerated (per scope), so F5 is closed by a checker guard
+plus documentation of its comparability impact rather than by a new artifact.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Fixed | `src/farmbench/engine/tick.ts` (`CANONICAL_SYSTEM_ORDER` gained `fieldConditions` at index 3 before `scheduler`/`agronomy`); new `src/farmbench/engine/field-conditions.ts#createFieldConditionsSystem`; `src/farmbench/engine/agronomy.ts#createAgronomySystem` reuses the tick's cached settlement; `src/farmbench/engine/systems.ts#createStandardSystems` / `standardSystemNames` push the slot in canonical order | `tests/unit/engine/seam-ordering.test.ts` (scheduler reads the same-tick flag); `probes/probe-01`, `probe-02`, `probe-05` .out (all show producer-before-consumer) |
+| F2 | MEDIUM-HIGH | Fixed | `src/farmbench/engine/state/field-state.ts` (`trafficabilityWrittenTick`); `field-conditions.ts` / `agronomy.ts` write it; `src/farmbench/engine/observe.ts#buildObservation` copies it (fixed to read the source field, not the projected view); `tools/registry/observe.ts`, `tools/registry/observability.ts` surface it | `tests/unit/engine/seam-ordering.test.ts` (stamp equals writer tick); `probes/probe-02` .out (`trafficableSourceTick` follows the writer) |
+| F3 | MEDIUM | Fixed | `src/farmbench/engine/tile-drainage.ts#fieldWorkable` (shared live authority); `src/farmbench/engine/scheduler/index.ts#schedulerFieldWorkable`; `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` uses the same helper | `probes/probe-05` .out (stale-true field now pauses with 0 progress); `tests/unit/engine/seam-ordering.test.ts` |
+| F4 | MEDIUM | Fixed | `src/farmbench/engine/field-conditions.ts` settles soil temperature/moisture before `scheduler`; `agronomy` reuses the same settlement | `tests/unit/engine/seam-ordering.test.ts` (recorded soil temperature equals post-settle value) |
+| F5 | MEDIUM | Closed — documented, not regenerated | `scripts/check-reference-year.ts` asserts `artifact.ruleset === resolveRunConfig(catalog, {}).rulesetId`; comparability impact recorded below | `probes/probe-04` .out still reports `rulesetMatchesCurrent: false`, `hasOrderingTelemetry: false`; the checker guard now fails if the stale artifact is presented as current |
+| F6 | LOW | Fixed | `lat.md/simulation.md#Tick ordering` publishes the producer-before-consumer contract and the `fieldConditions` slot; `lat.md/design-decisions.md` updated to seventeen slots / thirteen physics systems | doc anchors resolve |
+| F7 | LOW | Fixed | `field-conditions.ts` writes `trafficable` + writer tick for every field class; `agronomy.ts` skipped-field branch refreshes trafficability from live soil when called without the cache | `tests/unit/engine/seam-ordering.test.ts` (energy-use field) |
+| F8 | LOW | Fixed | `tests/unit/engine/tick.test.ts` pinned order updated + `producerIndex < consumerIndex < agronomyIndex`; new `tests/unit/engine/seam-ordering.test.ts` (5 seam regressions) | both tests pass under `bun test` |
+| F9 | LOW | Fixed | `advanceWorkWindowNight` moved from `labor-system.ts` into `field-conditions.ts` (pre-scheduler slot) so the scheduler reads the current day's window in the same tick | `tests/unit/engine/seam-ordering.test.ts` (night tick refreshes the upcoming cache) |
+
+### F5 comparability impact
+
+- `docs/reference/scripted-year-baseline.json` records `ruleset: "standard"` and
+  predates the single `realism_v1` config; its seed-1 attempt harvests 0 crop
+  lots and carries no ordering telemetry. It therefore cannot witness the seam
+  either way.
+- The checker now asserts the ruleset match, so the stale artifact is reported
+  as drift rather than silently treated as current evidence.
+- Ordering evidence is carried by the deterministic seam regression tests and
+  the refreshed single-seed probe outputs; a year-scale regeneration would be a
+  separate, ~1.5–2 h run and is intentionally out of scope here.

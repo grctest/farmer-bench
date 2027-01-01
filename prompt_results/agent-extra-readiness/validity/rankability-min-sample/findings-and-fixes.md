@@ -268,3 +268,46 @@ Make `coopEquity` required in `NavBreakdownSchema` (matching the engine
 | F8 | P3 | V10 is self-referential for `--board`-only publication |
 | F9 | P3 | `coopEquity` optional in schema, required by reconciler |
 
+## Implementation status
+
+Verified on 2027-01-01 against the current tree. Every finding below is fixed at
+the root cause and covered by a focused check.
+
+| ID | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F1 | P0 | Implemented and verified | `src/farmbench/runner/results.ts` `NavBreakdownSchema` adds optional `fieldTileNavCents` and `npcCapacityAdjustmentCents` matching `NavBreakdown` in `engine/scoring.ts` | `bun test tests/unit/runner/results.test.ts` → `accepts a live scoreFarmRun breakdown with tile and capacity fields` passes; 23 pass / 0 fail with the rankability suite |
+| F2 | P1 | Implemented and verified | `src/farmbench/runner/results.ts#loadRunResultRecords` catches `ENOENT` from `readdir(root)` and returns `[]` so V3/V10 fail closed with a gate message | `bun test tests/unit/runner/results.test.ts` → `a fresh data dir with no results loads as an empty board` passes |
+| F3 | P1 | Implemented and verified | `runner/rankability.ts#rankedSampleKey` / `#countRankedSamples` key a sample by `seed` + `runNumber`; `season/manager.ts#effectiveSeedFor` gives each replicate a distinct seed and `season/attempt.ts` carries it; `buildLeaderboard` uses `countRankedSamples`; `resolveSeasonRunCount` guidance matches | `bun test tests/unit/runner/rankability-min-sample.test.ts` → `ranked sample identity` (replicates distinct, same-seed replacement collapsed) passes; `bun -e` check returned `2` samples for 3 rows (one replicate + one replacement) |
+| F4 | P1 | Implemented and verified | `season/cli.ts` computes `rankedAttemptCountFromManifest(result.manifests)` and passes `v10: supplied.v10 ?? { rankedAttemptCount }` into `validityReleaseReport`; `validity/ranked-attempts.ts#rankedAttemptCountFromManifest` recomputes from sealed manifests | `bun test tests/unit/validity/ranked-attempts.test.ts` → 3 pass / 0 fail (smallest per-model sample, absent manifest → 0, board must match sealed attempts) |
+| F5 | P2 | Implemented and verified | `runner/results.ts` record schema + `createRunResultRecord` carry optional `delegatedReview`; `season/attempt.ts#executeAttempt` populates it from `rankabilityVerificationTelemetry(delegationVerificationTelemetry(...))`; `runner/rankability.ts#shouldExcludeFromRanking` consumes it | Source-verified wiring; direct check `shouldExcludeFromRanking({outcome:'completed', delegatedReview:{source:'delegation', verified:0, reviewedBad:1, unreviewed:0}})` → `true`. Existing attempt-level `tests/verification-telemetry.test.ts` could not be executed because an unrelated pre-existing `registry.ts → registry/observe.ts → validity/baselines.ts → lifecycle-drivers.ts → dispatcher.ts → tool-validation.ts → registry.ts` module cycle throws `TOOL_REGISTRY` before initialization |
+| F6 | P2 | Implemented and verified | `engine/scoring.ts` owns the single `RANKABLE_OUTCOMES` `ReadonlySet` consulted by `isRankableOutcome`; `runner/rankability.ts` re-exports that object and `tools/registry/foundation.ts` publishes it | `bun test tests/unit/runner/rankability-min-sample.test.ts` → `the published outcome view is the live policy object` passes (`RANKABLE_OUTCOMES.has(x) === isRankableOutcome(x)`, contents `['bankrupt','completed']`) |
+| F7 | P2 | Implemented and verified | `tools/registry/foundation.ts` `get_season_manifest` returns `rankableOutcomes: [...RANKABLE_OUTCOMES]` and its description names the readout; `engine/observe.ts#buildObservation` publishes a static `rankability: { outcome, rankable, minRankedAttempts }` block | `bun test tests/unit/tools/season-manifest-tool.test.ts` → 2 pass / 0 fail; `bun -e` observation probe printed `{"outcome":"completed","rankable":true,"minRankedAttempts":5}` |
+| F8 | P3 | Implemented and verified | `validity/production-verifiers.ts` sets `verifyRankedAttemptCount` to the manifest-recomputed value or `null`; `validity/publish-gate.ts#verifierInputFromArgs` only supplies `rankedAttemptCount` from `--attempts`, so a `--board`-only publication fails closed as `recomputed=unavailable` | `bun test tests/unit/validity/release-verifiers.test.ts -t "V10"` → 3 pass / 0 fail, including `a board without --attempts cannot satisfy V10 on its own` and `V10 recomputes the ranked count per provider-model pair` |
+| F9 | P3 | Implemented and verified | `runner/results.ts` `NavBreakdownSchema` made `coopEquity` required (`MoneySchema`), matching the engine `NavBreakdown` and `navAssetTotalCents` reconciliation | `bun test tests/unit/runner/results.test.ts` → 23 pass / 0 fail including the live `scoreFarmRun` breakdown round-trip |
+
+### Verification commands
+
+```bash
+bun test tests/unit/runner/rankability-min-sample.test.ts tests/unit/runner/results.test.ts
+# 23 pass, 0 fail
+
+bun test tests/unit/tools/season-manifest-tool.test.ts
+# 2 pass, 0 fail
+
+bun test tests/unit/validity/ranked-attempts.test.ts
+# 3 pass, 0 fail
+
+bun test tests/unit/validity/release-verifiers.test.ts -t "V10"
+# 3 pass, 0 fail (11 filtered out)
+
+bunx biome check tests/unit/tools/season-manifest-tool.test.ts \
+  tests/unit/engine/nav-liquidation-sales.test.ts \
+  src/farmbench/runner/results.ts src/farmbench/runner/rankability.ts \
+  src/farmbench/engine/scoring.ts src/farmbench/engine/observe.ts \
+  src/farmbench/tools/registry/foundation.ts \
+  src/farmbench/validity/publish-gate.ts \
+  src/farmbench/validity/production-verifiers.ts \
+  src/farmbench/season/cli.ts src/farmbench/season/attempt.ts
+# 0 errors, 7 warnings (pre-existing optional-chain style warnings)
+```
+

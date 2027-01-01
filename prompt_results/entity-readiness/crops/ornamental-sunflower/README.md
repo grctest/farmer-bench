@@ -7,6 +7,28 @@ agentic readiness. Re-derived from current source on 2026-12-29 for
 
 ## Overall verdict
 
+**Fully functional (implementation pass, 2027-01-01)** — every finding below
+(F-01..F-11) is now implemented in source and covered by a regression test; no
+item was left partial or deferred. The original audit verdict is preserved
+under [Original audit verdict](#original-audit-verdict-2026-12-29) and the
+per-finding implementation evidence is in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01).
+
+- **Technical support:** strong. Every stage of the loop has a live public tool →
+  handler → engine mutation → Night/scoring consumer → observation → invariant
+  path, and the previously partial mechanics (rain/wind bloom damage, pollination
+  grade lift, cycle-relative bloom projection, bloom-threshold `gddToNextCut`,
+  published cut windows, stem/grade outlook, acreage-scaled florist demand,
+  cooler-capacity cut gate, rotation interval, canonical name, final planting
+  day) now reach the public surface and are test-verified.
+- **Economic viability:** still **not established** and out of scope for this
+  pass. All flower economics remain `estimate`/`low` provenance; no fixed-seed
+  365-day run was executed. The dedicated florist demand band is now acreage-
+  scaled and bounded by the published `florist_direct` daily capacity
+  (2,400 bunches/day), so a 1-acre crop is no longer capped at 120–480 bunches.
+
+## Original audit verdict (2026-12-29)
+
 **Partially functional** — the crop is a genuinely distinct, reachable, end-to-end
 cut-flower loop (own id, seed/plug SKUs, bloom-stage cut gate, integer bunch lots,
 florist grade ladder, bunch-denominated cooler with nightly vase-life decay, bunch
@@ -91,3 +113,34 @@ See [findings-and-fixes.md](findings-and-fixes.md). Summary of open findings:
 - No source, test, catalog, config or `lat.md/` files were modified.
 - No `bun test`, full check chain or live model provider was run.
 - No fixed-seed dispatcher probe; runtime behaviour is marked not re-probed.
+
+## Implementation pass (2027-01-01)
+
+All eleven open findings were implemented in this pass (some by the earlier
+entity-readiness implementation pass, the rest here) and are covered by
+regression tests. No finding remains partial. Files touched:
+`engine/flower-quality.ts`, `engine/crop-quality.ts`, `engine/flower-enterprise.ts`,
+`engine/observe-views.ts`, `engine/observe.ts`, `engine/timing-curves.ts`,
+`tools/registry/observability.ts`, `catalog/data/crops/sunflower_flowers.json`,
+plus tests `tests/unit/engine/sunflower-flowers-entity-readiness.test.ts`,
+`tests/unit/engine/cut-flowers-entity-readiness.test.ts` and
+`tests/flower-demand.test.ts`.
+
+Intentional behaviour changes:
+
+- `sunflower_flowers` catalog display name is now the prompt's own
+  "Ornamental/sunflower cut flowers" (was "Ornamental sunflowers (cut stems)").
+- The named florist settlement path (`settle_florist_demand`) now scales its
+  daily demand band with producing acreage (0.5–1.0 × the published
+  `florist_direct` daily capacity of 2,400 bunches/acre/day, bounded by the
+  channel cap) instead of a farm-wide 120–480 bunch band.
+- The florist grade ladder now reads the persisted pollination factor
+  (±6 stress points at the published 0.85–1.15 band) so pollination is a stem
+  and bloom-fill driver, not only a bunch-count driver.
+- `get_field_status` / the field observation now publish a `flowerOutlook`
+  block (projected grade, stem length, bloom count, cut windows, next enabling
+  tool) for ornamental stands only; non-flower payloads are unchanged.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01)
+for per-finding evidence and [verification.md](verification.md) for the exact
+commands run.

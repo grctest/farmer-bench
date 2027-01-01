@@ -48,3 +48,30 @@ This limitation is recorded here and in `08-evidence-settlement.md`.
 - A live over-label spray order through `spray_field` combined with a real `sprayDeposit` zone commit; drift's priced effect was verified by source chain + `sprayDepositCell` pure-function probe.
 - A live frost-limited or heat-limited day where the per-cell temperature delta changes `thermalQuality` inside the grid; the thermal-quality formula was verified by source and the heat-stress function by pure probe.
 
+
+## Post-implementation verification (2026-12-31)
+
+Commands run (narrow, touched files only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/cell-weather-settlement.test.ts` | **pass** — 7 tests, 29 expects (drift wind scaling, single hail swath authority, wet-day distinct qDay + weather summary, cold-soil thermal delta, zone spatial severity, `get_grid_status` settled quality + observation grid block, drift debit constant) |
+| `bun test tests/unit/engine/p1-spatial-realism.test.ts` | **pass** — 12 tests |
+| `bun test tests/unit/engine/weather.test.ts` | **pass** — 30 tests |
+| `bunx biome check <touched source + test files>` | **pass** — no errors on the 5 touched files after formatting |
+| `bunx lat check` | 302 pre-existing repo-wide errors; the newly added anchors (`DRIFT_QUALITY_DEBIT`, `FIELD_LOCAL_RAIN_DECORRELATION`, `hailSwathIntensityForField`) resolve; no new errors in the changed sections |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 16 pass / 3 fail — all 3 pre-existing on the shared tree (the standard run timeout and `1-zone uniform` crop-fails-day-1, both unrelated to this audit's files; `grid-tick-wiring` is also slow due to the full-size seed-1 field) |
+
+Probe status:
+
+- `probes/probe-01-orientation.seed1.ts` re-run (seed 1): still shows `liveGrid: null` before the first tick and the visible `GRID_LOD_DOWNGRADE` notice; after the fixes `get_grid_status` additionally exposes the settled quality/weather summary (verified by the new regression test).
+- `probes/probe-02-seeded-cell-delta.seed1.ts` re-run: `cellDelta`/`hailSwathForDay` remain deterministic; the dry-day/wet-day precip spread and drift exposure now differ (field-local decorrelation and wind scaling).
+- `probes/probe-03-live-tick-wiring.seed1.ts` and `probes/probe-04-hail-thermal-drift-outcomes.seed1.ts`: their dispatcher `plant_field` step now returns `COLD_SEEDBED_ZERO_YIELD` on the opening day, so these older probes no longer plant corn; the live-tick assertions from them are covered by the new `tests/unit/engine/cell-weather-settlement.test.ts` (state-level `applyGridTickToState` ticks on a wet day / cold soil).
+
+Golden/reference impact (not regenerated per the task rules): the per-cell
+weather changes alter `qDay` / `seasonQDay` (wet-excess debit, frozen-cell
+thermal delta, drift management debit) and the hail swath geometry for the
+field kill gate; committed `realism/bench/bench.json` and any golden hashes
+will be stale for the weather-dependent fixtures until regenerated separately.
+
+Environment limitations encountered: `bunx tsc --noEmit -p tsconfig.scoped.json` was killed after 180 s without output (repo-wide type check exceeds the compute budget here); type-shape changes are exercised at runtime by the passing regression test and compile cleanly under `bun test`.

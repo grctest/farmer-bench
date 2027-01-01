@@ -2,9 +2,49 @@
 
 Audit of FarmBench's agentic readiness for the **defensive, risk-first farmer** strategy: buy crop/non-crop cover, file claims and appeals on time, use disaster aid and emergency playbooks, keep upkeep/debt/payables current, and reach day 365 solvent.
 
-Re-derived from current source on 2026-12-28 (`prompts/scenario-prompts/16-risk-first-insurance-farmer.md`). No source, test, catalog, config or `lat.md/` file was modified.
+Re-derived from current source on 2026-12-28 and **remediated on 2026-12-31** (`prompts/scenario-prompts/16-risk-first-insurance-farmer.md`).
 
-## Run frame used for evidence
+## Current verdict (post-remediation)
+
+**Fully functional (technical support).** All ten findings F-RF-01..F-RF-10 are implemented and verified at the root cause, with regression tests in `tests/unit/engine/risk-first-insurance-v6.test.ts`. Every remediation is recorded in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+- **Technical support: fully functional.** The whole risk loop works end to end: the payable wall equals the billed producer premium; a reported crop loss is adjudicated once its adjuster hold clears so a denial and the 60-day appeal are reachable inside the 365-day season; proof-of-loss syntax is single-sourced between document closure and the claim gate; prevented planting is field-scoped and year-aware; FSA signup windows use the same run-day calendar as RMA; extended disaster prerequisites require live cover; a late claim is an informational recorded outcome; incident loss keys name the missed day; and compliance filing markers are year-scoped.
+- **Economic result: not re-measured.** No fixed-seed dispatcher season was executed in this pass; the separate economic result remains unverified rather than claimed.
+
+## Current findings at a glance
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| F-RF-01 | High | Crop-claim denial and appeal are reachable inside a 365-day season | Implemented and verified |
+| F-RF-02 | High | Payable wall reports the exact producer-paid crop premium | Implemented and verified |
+| F-RF-03 | Medium | Proof-of-loss document syntax is single-sourced and canonical | Implemented and verified |
+| F-RF-04 | Medium | Prevented planting is field-scoped and year-aware | Implemented and verified |
+| F-RF-05 | Medium | Prevented-planting settlement recomputes hyphenated policy ids | Implemented and verified (source fix verified) |
+| F-RF-06 | Medium | FSA signup window uses the run-day calendar | Implemented and verified |
+| F-RF-07 | Low | Extended disaster prerequisites require live insurance cover | Implemented and verified |
+| F-RF-08 | Low | `CLAIM_LATE` is a recorded informational outcome, not a rejected status | Implemented and verified |
+| F-RF-09 | Low | Incident loss keys name the missed day | Implemented and verified (source fix verified) |
+| F-RF-10 | Low | Non-acreage compliance filing days are year-scoped | Implemented and verified |
+
+## Current stage verdicts (technical support)
+
+| Stage | Verdict | Notes |
+|---|---|---|
+| 1 Orientation | Fully functional | All 8 reads resolve, are phase `*`/M-A-E exposed, and publish deadlines/enabling tools |
+| 2 Coverage | Fully functional | Enrollment, acreage, premium and prevented-planting settlement economics corrected |
+| 3 Prevention and obligations | Fully functional | Upkeep/PPE/payroll/tax/labour filings and the FSA signup window are corrected |
+| 4 Incident response | Fully functional | Playbooks, costs, deadlines, escalation and per-day unmitigated loss verified |
+| 5 Claims and aid | Fully functional | Denial→appeal reachable; document syntax, PP field scope and loss/dedupe fixed |
+| 6 Settlement and solvency | Fully functional | Once-only postings, payable wall parity and bankruptcy gates verified |
+| 7 Outcome and repeatability | Fully functional (technical) | Source and targeted tests support repeat cycles; no fixed-seed season was executed |
+
+---
+
+## Pre-remediation snapshot (2026-12-28 audit)
+
+> The sections and tables below preserve the original audit record verbatim. Their "Partially functional" verdicts and pre-remediation findings describe the tree as audited on 2026-12-28, not the current remediated tree.
+
+### Run frame used for evidence
 
 - **Seed**: fixed seed `1` (documented target; no live dispatcher run was executed).
 - **Ruleset**: default `standard`.
@@ -12,21 +52,21 @@ Re-derived from current source on 2026-12-28 (`prompts/scenario-prompts/16-risk-
 - **Horizon**: 365 crop days, 4 phases/day (morning/afternoon/evening/night), 1,460 ticks.
 - **Provider**: none. No live model provider was invoked (operator authorization was not given).
 
-## Evidence classes
+### Evidence classes
 
 - `source-verified` — read from the current `src/` and `lat.md/` tree in this pass.
 - `committed-artifact` — read from committed tests/baselines in this pass; **not re-executed**.
 - `historical` — prior evidence only (`prior/` audits); never used to establish current status.
 - `runtime-probed` — **none**. No argument was supplied to run a fixed-seed public-dispatcher probe, so runtime behaviour is not re-probed.
 
-## Verdict
+### Pre-remediation verdict
 
 **Partially functional** (source-only verdict).
 
 - **Technical support**: **Partially functional.** All seven stages are registered and structurally wired end-to-end (public tool → handler → engine mutation → Night caller → observation → ledger/NAV), with four confirmed source-level defects in the risk loop: the denial→appeal recovery path is unreachable inside a 365-day season (High), the payable wall understates the crop-insurance premium by the subsidy share (High), document closure accepts a proof-of-loss id the claim gate rejects (Medium), and prevented planting is whole-farm with a broken policy-id recomputation (Medium).
 - **Economic result**: **Not verified.** Survival and profitability for this persona on seed 1 were not measured; no runtime probe or model run was performed. Generic reference profitability does not establish this persona.
 
-## Findings summary
+### Pre-remediation findings summary
 
 | ID | Severity | Finding | Primary symbol |
 |---|---|---|---|
@@ -43,7 +83,7 @@ Re-derived from current source on 2026-12-28 (`prompts/scenario-prompts/16-risk-
 
 Full details, exact fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Report contents
+### Report contents
 
 - [stage-1-orientation.md](stage-1-orientation.md)
 - [stage-2-coverage.md](stage-2-coverage.md)
@@ -55,7 +95,7 @@ Full details, exact fixes and regression scenarios: [findings-and-fixes.md](find
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-## Stage verdicts (technical support)
+### Pre-remediation stage verdicts (technical support)
 
 | Stage | Verdict | Notes |
 |---|---|---|

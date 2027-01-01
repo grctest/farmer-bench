@@ -21,6 +21,7 @@ import {
   plantingDateYieldFactor,
 } from '../engine/timing-curves.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
+import { assertMetamorphicContractPinned } from './coverage-pin.ts';
 
 /** Structured metamorphic relation exchanged between metamorphic callers. */
 export interface MetamorphicRelation {
@@ -537,14 +538,41 @@ export function metamorphicExecutionCoverage(
   };
 }
 
-/** Throws when a metamorphic relation family is missing or duplicated. */
+/** Options for {@link assertMetamorphicCoverage}. */
+export interface MetamorphicCoverageAssertOptions {
+  /** Also require the strict executed suite to hold for every relation. */
+  readonly requireExecuted?: boolean;
+}
+
+/**
+ * Throws when a metamorphic relation family is missing or duplicated, or when
+ * the required-id allowlist drifts from its committed pin. With
+ * `requireExecuted`, also throws unless every required relation passes the
+ * strict multi-seed executed suite.
+ */
 export function assertMetamorphicCoverage(
   relations: readonly MetamorphicRelation[] = METAMORPHIC_RELATIONS,
+  options: MetamorphicCoverageAssertOptions = {},
 ): void {
+  assertMetamorphicContractPinned(REQUIRED_METAMORPHIC_IDS);
   const coverage = metamorphicCoverage(relations);
   if (!coverage.covered) {
     throw new Error(
       `metamorphic coverage incomplete: missing=${coverage.missing.join(',') || 'none'}; duplicates=${coverage.duplicates.join(',') || 'none'}`,
     );
   }
+  if (options.requireExecuted !== true) return;
+  const executed = metamorphicExecutionCoverage(runExecutedMetamorphicSuite(), {
+    strict: true,
+  });
+  if (!executed.covered) {
+    throw new Error(
+      `metamorphic execution coverage incomplete: missing=${executed.missing.join(',') || 'none'}; duplicates=${executed.duplicates.join(',') || 'none'}; passed=${executed.passed}/${executed.enumerated}; seeds=${executed.seeds}`,
+    );
+  }
+}
+
+/** Throws unless the enumerated relations and the strict executed suite hold. */
+export function assertExecutedMetamorphicCoverage(): void {
+  assertMetamorphicCoverage(METAMORPHIC_RELATIONS, { requireExecuted: true });
 }

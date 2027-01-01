@@ -68,3 +68,37 @@ No prompt-named helper lacks a live caller. Helpers used only inside the settlem
 - Anchors checked: 8; missing: 0; zero-caller: 0; unexported: 0
 - `lat.md` references unresolved: 0
 - Fixed-seed season probe: executed (exit 0)
+
+## Post-implementation verification (2026-12-31)
+
+Original audit evidence above is preserved. The original `run/probe-forward-hta.ts`
+no longer executes against the current tick signature (`endPhase` does not forward
+`allowPartialSystems`); a fresh copy with the same season/actions was added as
+`run/probe-forward-hta-impl.ts` (`runTick(..., { allowPartialSystems: true })`).
+
+Commands and results:
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-sales-readiness-v2/34-forward-hta-min-price-farmer/run/probe-forward-hta-impl.ts` | exit 0 |
+| `bun test tests/unit/sales-readiness-v2-forward-hta-impl.test.ts` | 4 pass / 0 fail |
+| `bun test tests/unit/sales-tails-contracts.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/engine/forward-floor-farmer.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/engine/markets-lien-buyer-default.test.ts` | 13 pass / 2 pre-existing failures (lien guard, sale friction; unrelated) |
+| `bun test tests/unit/runner/markets-tools.test.ts` | 3 pass / 4 pre-existing failures (`state has no information network` fixture; unrelated) |
+| `bunx biome check <touched files>` | 0 errors on touched files |
+| `bunx tsc --noEmit` with temp scoped tsconfig over touched files | exit 0 |
+
+Probe-impl observations confirming each fix:
+
+- `offersHasVariantField: true`, `offersHasFeeBands: true`, `forwardPremiumBps: 450`.
+- `termsAfterSign.hasTopLevelFeeBands: true`, `contractCount: 7`.
+- `observationAfterSign.salesContractsSlice` populated (F-01).
+- min_price signing `minPriceFeeCents: 2802`; "Min-price floor fee" ledger; `effectiveFeeCentsPerBu: 7.215` at the offer (F-04).
+- HTA settlement row `standingMultiplier: 1.002`, `standingAdjustedPriceCents: 475` (F-05).
+- moisture-spec rejection at 24% lot verified in unit test (F-06).
+- `ignoredArgs: ["basePriceCentsPerUnit"]` on signing (F-07).
+- `signingFeeCents`: min_price 2802, hta 1200, basis 400, deferred 4000; receipt `feeCents` matches (F-08).
+- `CONTRACT_DEFAULT` message: "buyback 465600c paid from cash (BUYBACK-FWD-0-120-0006)" (F-09).
+- shortfall row `shortfallBuybackSpotCents: 1149`, `shortfallAdderCentsPerUnit: 15` (F-13).
+- `CONTRACT_SIGNED` notices for all seven contracts with auto-settle day/slot (F-03).

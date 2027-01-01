@@ -75,3 +75,12 @@ caller, an installed sensor reaches the reading and its confidence (0.808 →
 0.904), and expiry is honoured inclusively. The same-phase identical draw
 (**F2**) and the undocumented sensor-kind split (**F5**) are low-severity.
 
+
+
+## Post-fix status (2026-12-31)
+
+F2 and F5 are fixed. Sequential same-phase orders now draw independent values
+(product + sequence in the RNG coordinate), and the imagery noise path is
+documented as farm-weather-station-only in `lat.md/crops.md` and the
+`order_imagery` tool description. Post-fix probe-05 confirms distinct values
+and unchanged 0.808 → 0.904 confidence under the weather station.

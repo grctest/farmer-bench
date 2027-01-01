@@ -33,6 +33,15 @@ export interface NeighbourState {
   readonly lastInteractionDay?: number;
 }
 
+/** One bounded per-event reputation record, newest-first. */
+export interface ReputationEvent {
+  readonly id: string;
+  readonly delta: number;
+  readonly reason: string;
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
 /** One counterparty's reputation record. Scores are bounded integers 0..100. */
 export interface CounterpartyReputationState {
   readonly score: number;
@@ -41,6 +50,24 @@ export interface CounterpartyReputationState {
   readonly lastUpdateYearIndex: number;
   readonly lastUpdateDay: number;
   readonly lastReason: string;
+  /**
+   * Reputation points withheld by recorded contract defaults that a granted
+   * appeal will restore exactly, so an appeal cannot lift a counterparty
+   * above its pre-default score.
+   */
+  readonly defaultPenaltyPoints?: number;
+  /**
+   * Cumulative settled sale revenue that drives milestone sale reputation, so
+   * splitting one lot into many partial tickets cannot farm the score.
+   */
+  readonly saleRevenueCents?: number;
+  /** Absolute day on which the daily sale-reputation cap was last applied. */
+  readonly lastSaleGainYearIndex?: number;
+  readonly lastSaleGainDay?: number;
+  /** Sale-reputation points already granted on that day (capped). */
+  readonly lastSaleGainPoints?: number;
+  /** Bounded newest-first per-event standing history. */
+  readonly events?: readonly ReputationEvent[];
 }
 
 /** Reputation graph keyed by a stable counterparty id. */

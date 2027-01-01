@@ -11,6 +11,7 @@ import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import { MPH_PER_MS, windMphFromMs } from './application-constraints.ts';
 import {
   CALIBRATED_EXTREMES,
+  catalogEventDisabledByPack,
   DEFAULT_ENABLED_EXTREME_PACK,
   extremeAnnualProbability,
   extremeEnabled,
@@ -23,10 +24,15 @@ import {
   MAX_INCIDENTS,
   openIncident,
 } from './emergency-response.ts';
-import { eventLossCents, eventMagnitude } from './events-breadth.ts';
+import {
+  EVENT_MAGNITUDE_CEILING,
+  eventLossCents,
+  eventMagnitude,
+} from './events-breadth.ts';
+import { theftSiteId } from './farm-security.ts';
 import {
   applyFloodAssetExposure,
-  applyMachineStormDamage,
+  applyMachineStormDamageWithReport,
   applyStructureWeatherDamage,
   STRUCTURE_DAMAGE_EVENT_IDS,
 } from './infrastructure-assets.ts';
@@ -55,13 +61,13 @@ import { siloHeatingRiskLots } from './storage-logistics.ts';
 import { systemSeed } from './system-seed.ts';
 import type { TickSystem } from './tick.ts';
 import { pondDepthMmForField } from './tile-drainage.ts';
-import { WILDFIRE_SMOKE_WORK_INDEX } from './work-windows.ts';
 import {
   activeCompoundDisasters,
   COMPOUND_DISASTER_CAMPAIGNS,
   weatherForRunDay,
   weatherMonthForRunDay,
 } from './weather.ts';
+import { WILDFIRE_SMOKE_WORK_INDEX } from './work-windows.ts';
 
 /** Event rows carry the active-hazard amplification and campaign provenance. */
 declare module './state/record-state.ts' {
@@ -71,6 +77,7 @@ declare module './state/record-state.ts' {
     readonly rawSeverity?: number;
     readonly impactBandMidpoint?: number;
     readonly tMaxUpliftC?: number;
+    readonly siteId?: string;
   }
 }
 
@@ -127,6 +134,9 @@ const EVENT_TOOL_BY_EVENT_ID: Readonly<Record<string, string>> = {
   wildlife: 'manage_predation action=install',
   predator_pressure: 'manage_predation action=install',
   livestock_disease: 'manage_livestock',
+  // Hail damages panels and structures, so the watch/warning must point at the
+  // structure lens rather than the agronomy scout.
+  hail: 'get_structure_status',
 };
 
 /** Resolves an affected system to a registered tool an agent can call. */
@@ -330,8 +340,13 @@ function stagedEventNotices(
   shockFrequencyMultiplier: number,
 ): FarmState['notices'][number][] {
   const notices: FarmState['notices'][number][] = [];
+  const enabledExtremePack =
+    state.climate?.enabledExtremePack ??
+    state.runConfig?.enabledExtremePack ??
+    DEFAULT_ENABLED_EXTREME_PACK;
   for (const definition of catalog.events) {
     if (definition.id === 'heat_dome' || definition.id === 'theft') continue;
+    if (catalogEventDisabledByPack(definition.id, enabledExtremePack)) continue;
     const annualProbability = Math.min(
       1,
       definition.annual_probability * shockFrequencyMultiplier,
@@ -504,6 +519,35 @@ export function eventSeverityMagnitude(event: {
   );
 }
 
+/**
+ * Published price-spike multiplier for the active event window at `tick`.
+ * Purpose: one authority for the market system and the forecast replay walk so
+ * both read the same bumped close.
+ */
+export function priceSpikeMultiplierAtTick(
+  events: readonly EventState[] | undefined,
+  tick: number,
+): number {
+  const activeSpikes = (events ?? []).filter(
+    (event) =>
+      event.eventId === 'price_spike' &&
+      event.startTick <= tick &&
+      tick < event.expiresAtTick,
+  );
+  if (activeSpikes.length === 0) return 1;
+  const severityMagnitude = activeSpikes.reduce(
+    (largest, event) => Math.max(largest, eventSeverityMagnitude(event)),
+    0,
+  );
+  const rawMagnitude = eventMagnitude('price_spike', 'low') * severityMagnitude;
+  return (
+    Math.round(
+      (1 + Math.min(Math.max(0, EVENT_MAGNITUDE_CEILING - 1), rawMagnitude)) *
+        1000,
+    ) / 1000
+  );
+}
+
 // @lat: [[events-markets#Markets and risks#Events]]
 /** Checks whether an event is currently active under its schedule and conditions. */
 export function isEventActive(
@@ -573,6 +617,57 @@ const EVENT_CATALOG: readonly Omit<GameEvent, 'day'>[] = [
   { id: 'price_spike', severity: 'low', affectedSystems: ['markets'] },
 ];
 
+/** Shared per-tick event roll predicate used by the live roller and helpers. */
+export function eventTriggersOnTick(input: {
+  readonly seed: string;
+  readonly day: number;
+  readonly phase: string;
+  readonly yearIndex: number;
+  readonly eventId: string;
+  readonly tickProbability: number;
+}): boolean {
+  return (
+    uniform(
+      input.seed,
+      'events',
+      input.day,
+      rngPhaseCoordinate(input.yearIndex, input.phase, 'event', input.eventId),
+      0,
+    ) < input.tickProbability
+  );
+}
+
+/**
+ * Annual day draw for a `markets`-triggered event. Purpose: market events are
+ * scheduleable day-level shocks that always open at the morning phase, so the
+ * evening sale window is reachable on the same day. The per-tick lottery used
+ * for weather could roll a one-day spike at the evening tick and let it expire
+ * before the next interactive sale window.
+ */
+export function marketEventDayForYear(input: {
+  readonly seed: string;
+  readonly eventId: string;
+  readonly yearIndex: number;
+  readonly annualProbability: number;
+}): number {
+  if (
+    !Number.isFinite(input.annualProbability) ||
+    input.annualProbability <= 0
+  ) {
+    return 0;
+  }
+  const p = Math.min(1, input.annualProbability);
+  const draw = uniform(
+    input.seed,
+    'events',
+    input.yearIndex,
+    `market-event-${input.eventId}`,
+    4,
+  );
+  if (draw >= p) return 0;
+  return 1 + Math.floor((draw / p) * DAYS_PER_CROP_YEAR);
+}
+
 /** Rolls per-tick hazards and returns triggered events. */
 export function rollEvents(
   seed: string,
@@ -584,14 +679,16 @@ export function rollEvents(
   const pTick = 1 - (1 - pYear) ** (1 / TICKS_PER_CROP_YEAR);
   const triggered: GameEvent[] = [];
   for (const entry of EVENT_CATALOG) {
-    const eventTriggerRoll = uniform(
-      seed,
-      'events',
-      day,
-      rngPhaseCoordinate(yearIndex, phase, 'event', entry.id),
-      0,
-    );
-    if (eventTriggerRoll < pTick) {
+    if (
+      eventTriggersOnTick({
+        seed,
+        day,
+        phase,
+        yearIndex,
+        eventId: entry.id,
+        tickProbability: pTick,
+      })
+    ) {
       triggered.push({ ...entry, day });
     }
   }
@@ -914,17 +1011,20 @@ const CAMPAIGN_STEP_EVENT_IDS: Readonly<Record<string, string>> = {
 };
 
 /** Resolves catalogued event hazards at each completed phase tick. */
-/** Maps a catalog event id to the playbook incident kind it opens. */
-function incidentKindForEventId(eventId: string): IncidentKind | null {
-  if (eventId === 'flood') return 'flood';
-  if (eventId === 'fire') return 'barn_fire';
-  if (eventId === 'hail') return 'hail';
-  if (eventId === 'wind' || eventId === 'derecho') return 'wind';
-  if (eventId === 'replant_squeeze') return 'replant_squeeze';
+/** Maps a catalog event id to the playbook incident kinds it opens. */
+export function incidentKindsForEventId(
+  eventId: string,
+): readonly IncidentKind[] {
+  if (eventId === 'derecho') return ['wind', 'power_outage'];
+  if (eventId === 'flood') return ['flood'];
+  if (eventId === 'fire') return ['barn_fire'];
+  if (eventId === 'hail') return ['hail'];
+  if (eventId === 'wind') return ['wind'];
+  if (eventId === 'replant_squeeze') return ['replant_squeeze'];
   if (eventId === 'power_outage' || STORM_OUTAGE_EVENT_IDS.has(eventId)) {
-    return 'power_outage';
+    return ['power_outage'];
   }
-  return null;
+  return [];
 }
 
 /**
@@ -945,34 +1045,37 @@ function reconcileActiveEventIncidents(
   if (active.length === 0) return state;
   let next = state;
   for (const event of active) {
-    const incidentKind = incidentKindForEventId(event.eventId);
-    if (incidentKind === null) continue;
-    const alreadyLinked = (next.extendedSystems?.incidents ?? []).some(
-      (incident) => incident.eventId === event.id,
-    );
-    if (alreadyLinked) continue;
-    const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${event.id}`;
-    if (next.notices.some((notice) => notice.id === handoffNoticeId)) continue;
-    const opened = openIncident(next, incidentKind, clock, seed, {
-      eventId: event.id,
-      severity: event.severity,
-      deadlineTick: event.expiresAtTick,
-    });
-    if (!opened.ok) continue;
-    next = {
-      ...opened.state,
-      notices: [
-        ...opened.state.notices,
-        {
-          id: handoffNoticeId,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: `INCIDENT_${incidentKind.toUpperCase()}_OPENED`,
-          message: `${event.name} auto-opened an ${incidentKind} incident; use respond_to_incident to mitigate`,
-        },
-      ],
-    };
+    for (const incidentKind of incidentKindsForEventId(event.eventId)) {
+      const alreadyLinked = (next.extendedSystems?.incidents ?? []).some(
+        (incident) =>
+          incident.eventId === event.id && incident.kind === incidentKind,
+      );
+      if (alreadyLinked) continue;
+      const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${event.id}`;
+      if (next.notices.some((notice) => notice.id === handoffNoticeId)) {
+        continue;
+      }
+      const opened = openIncident(next, incidentKind, clock, seed, {
+        eventId: event.id,
+        severity: event.severity,
+        deadlineTick: event.expiresAtTick,
+      });
+      if (!opened.ok) continue;
+      next = {
+        ...opened.state,
+        notices: [
+          ...opened.state.notices,
+          {
+            id: handoffNoticeId,
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: `INCIDENT_${incidentKind.toUpperCase()}_OPENED`,
+            message: `${event.name} auto-opened an ${incidentKind} incident; use respond_to_incident to mitigate`,
+          },
+        ],
+      };
+    }
   }
   return next;
 }
@@ -987,9 +1090,13 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const triggered: EventState[] = [];
       const targetMachineId = state.machinery.machines[0]?.machineId;
       const fireTargetMachineIdValue = fireTargetMachineId(state);
-      const shockFrequencyMultiplier = shockFrequencyMultiplierFor(
-        state.runConfig,
-      );
+      // A catalog baked by `applyDifficultyToCatalog` already carries the tier
+      // shock weighting in its annual probabilities, so the event system must
+      // not apply the multiplier a second time.
+      const shockFrequencyMultiplier =
+        catalog.weighted_for_tier === undefined
+          ? shockFrequencyMultiplierFor(state.runConfig)
+          : 1;
       const enabledExtremePack =
         state.climate?.enabledExtremePack ??
         state.runConfig?.enabledExtremePack ??
@@ -998,6 +1105,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         state.runConfig,
       );
       for (const definition of catalog.events) {
+        if (catalogEventDisabledByPack(definition.id, enabledExtremePack)) {
+          continue;
+        }
         const isHeatDome = definition.id === 'heat_dome';
         const annualProbability = isHeatDome
           ? extremeAnnualProbability('heat_dome')
@@ -1013,6 +1123,17 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           Math.floor(
             uniform(seed, 'events', clock.yearIndex, 'theft-day', 0) * 365,
           );
+        // Market-triggered events are day-level shocks that open at morning so
+        // their evening sale window is always inside the event duration.
+        const isMarketEvent = definition.trigger === 'markets';
+        const marketEventDay = isMarketEvent
+          ? marketEventDayForYear({
+              seed,
+              eventId: definition.id,
+              yearIndex: clock.yearIndex,
+              annualProbability,
+            })
+          : 0;
         // Hail is a single storm day per season rather than an independent
         // per-tick lottery: one annual draw decides whether the year sees hail
         // and, when it does, which calendar day the swath sweeps the farm.
@@ -1053,23 +1174,26 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             hailStormDay > 0 &&
             clock.phase === 'night' &&
             clock.day === hailStormDay;
+        } else if (isMarketEvent) {
+          triggeredNow =
+            marketEventDay > 0 &&
+            clock.phase === 'morning' &&
+            clock.day === marketEventDay;
         } else {
           triggeredNow = isTheft
             ? annualProbability > 0 &&
+              uniform(seed, 'events', clock.yearIndex, 'theft-occurrence', 0) <
+                annualProbability &&
               clock.phase === 'night' &&
               clock.day === theftDay
-            : uniform(
+            : eventTriggersOnTick({
                 seed,
-                'events',
-                clock.day,
-                rngPhaseCoordinate(
-                  clock.yearIndex,
-                  clock.phase,
-                  'event',
-                  definition.id,
-                ),
-                0,
-              ) < tickProbability;
+                day: clock.day,
+                phase: clock.phase,
+                yearIndex: clock.yearIndex,
+                eventId: definition.id,
+                tickProbability,
+              });
         }
         if (!triggeredNow) {
           continue;
@@ -1162,6 +1286,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ...(definition.id === 'fire' && fireTargetMachineIdValue !== undefined
             ? { targetMachineId: fireTargetMachineIdValue }
             : {}),
+          ...(isTheft
+            ? { siteId: theftSiteId(state, seed, clock.yearIndex) }
+            : {}),
         };
         triggered.push(event);
       }
@@ -1244,6 +1371,15 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         }
       }
 
+      // Armed catalog events (`armCatalogEvent`, `arm_disaster_campaign`) are
+      // already in `state.events`; they never pass through `triggered`, so
+      // their damage/outage paths must be driven from the active window.
+      const armedOnsetEvents = state.events.filter(
+        (event) =>
+          event.id.includes('-armed-') &&
+          event.startTick <= clock.ticks &&
+          clock.ticks < event.expiresAtTick,
+      );
       const alreadyActive = activeHazardCount(
         state,
         campaign === undefined
@@ -1305,16 +1441,47 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         { yearIndex: clock.yearIndex, day: clock.day, phase: clock.phase },
         state.notices.map((notice) => notice.id),
       );
-      if (triggered.length === 0 && chainNotices.length === 0) {
+      if (
+        triggered.length === 0 &&
+        chainNotices.length === 0 &&
+        armedOnsetEvents.length === 0
+      ) {
         return state;
       }
+      const damageEvents: EventState[] = [
+        ...triggered,
+        ...armedOnsetEvents.filter(
+          (armed) => !triggered.some((event) => event.id === armed.id),
+        ),
+      ];
 
-      const brokenMachines = new Set(
-        triggered
-          .filter((event) => event.eventId === 'breakdown')
-          .map((event) => event.targetMachineId)
-          .filter((machineId): machineId is string => machineId !== undefined),
-      );
+      const breakdownEvents = new Map<string, EventState>();
+      for (const event of triggered) {
+        if (
+          event.eventId === 'breakdown' &&
+          event.targetMachineId !== undefined &&
+          !breakdownEvents.has(event.targetMachineId)
+        ) {
+          breakdownEvents.set(event.targetMachineId, event);
+        }
+      }
+      const eventDamage = new Map<
+        string,
+        { readonly assetIds: Set<string>; writeDownCents: number }
+      >();
+      const addEventDamage = (
+        eventRecordId: string,
+        assetId: string,
+        writeDownCents: number,
+      ): void => {
+        const entry = eventDamage.get(eventRecordId) ?? {
+          assetIds: new Set<string>(),
+          writeDownCents: 0,
+        };
+        entry.assetIds.add(assetId);
+        entry.writeDownCents += Math.max(0, Math.round(writeDownCents));
+        eventDamage.set(eventRecordId, entry);
+      };
       // Fire ignition targets: the work-order/scheduler binding resolved at
       // trigger time. Condition loss, downtime and NAV coupling apply through
       // `applyMachineFireDamage`; an already-stamped machine keeps its loss
@@ -1329,17 +1496,24 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         }
       }
       // Structure fire damages one deterministic structure per event.
-      const burnedStructures = new Map<string, number>();
+      const burnedStructures = new Map<
+        string,
+        { readonly damage: number; readonly eventId: string }
+      >();
       for (const event of triggered) {
         if (event.eventId !== 'fire') continue;
         const candidates = state.structures;
         if (candidates.length === 0) continue;
         const target = candidates[clock.day % candidates.length];
         if (target === undefined) continue;
-        burnedStructures.set(
-          target.id,
-          Math.min(100, (burnedStructures.get(target.id) ?? 0) + 25),
-        );
+        const current = burnedStructures.get(target.id) ?? {
+          damage: 0,
+          eventId: event.id,
+        };
+        burnedStructures.set(target.id, {
+          damage: Math.min(100, current.damage + 25),
+          eventId: current.eventId,
+        });
       }
       const smokeWindow =
         isEventActive(
@@ -1377,7 +1551,13 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         events: [...state.events, ...triggered],
         machinery: {
           machines: state.machinery.machines.map((machine) => {
-            if (brokenMachines.has(machine.machineId)) {
+            const breakdown = breakdownEvents.get(machine.machineId);
+            if (breakdown !== undefined) {
+              addEventDamage(
+                breakdown.id,
+                machine.machineId,
+                machine.resaleValueCents,
+              );
               return withRecomputedResale(machine, 0, {
                 yearIndex: clock.yearIndex,
                 day: clock.day,
@@ -1387,22 +1567,33 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
             if (fire === undefined || machine.lastFireEventId === fire.id) {
               return machine;
             }
-            return applyMachineFireDamage(
+            const damaged = applyMachineFireDamage(
               machine,
               machineFireLossPct(fire.severity),
               clock.ticks,
               fire.id,
             );
+            addEventDamage(
+              fire.id,
+              machine.machineId,
+              machine.resaleValueCents - damaged.resaleValueCents,
+            );
+            return damaged;
           }),
         },
         structures: state.structures.map((structure) => {
-          const damage = burnedStructures.get(structure.id) ?? 0;
-          return damage > 0
-            ? applyStructureConditionWrite(
-                structure,
-                structure.condition - damage,
-              )
-            : structure;
+          const burned = burnedStructures.get(structure.id);
+          if (burned === undefined || burned.damage <= 0) return structure;
+          const written = applyStructureConditionWrite(
+            structure,
+            structure.condition - burned.damage,
+          );
+          addEventDamage(
+            burned.eventId,
+            structure.id,
+            structure.resaleValueCents - written.resaleValueCents,
+          );
+          return written;
         }),
         notices: [
           ...state.notices,
@@ -1444,56 +1635,56 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       // exposure fatigue (availability follows the fatigue gate), and the machine write-down surfaces one observation pointing at paid `repair_machine` recovery.
       base = applyFireFieldAndCrewLoss(base, fireDamaged, clock);
       for (const event of triggered) {
-        const incidentKind = incidentKindForEventId(event.eventId);
-        if (incidentKind === null) continue;
-        const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${clock.yearIndex}-${clock.day}`;
-        if (base.notices.some((notice) => notice.id === handoffNoticeId)) {
-          continue;
-        }
-        const opened = openIncident(base, incidentKind, clock, seed, {
-          eventId: event.id,
-          severity: event.severity,
-          deadlineTick: event.expiresAtTick,
-        });
-        if (!opened.ok) {
-          if (opened.code === 'RECORD_CAP_EXCEEDED') {
-            const capNoticeId = `NOTICE-INCIDENT-CAP-EXCEEDED-${clock.yearIndex}-${clock.day}-${incidentKind}`;
-            if (!base.notices.some((notice) => notice.id === capNoticeId)) {
-              base = {
-                ...base,
-                notices: [
-                  ...base.notices,
-                  {
-                    id: capNoticeId,
-                    day: clock.day,
-                    yearIndex: clock.yearIndex,
-                    phase: clock.phase,
-                    code: 'INCIDENT_CAP_EXCEEDED',
-                    enablingTool: 'get_incident_status',
-                    message: `Incident cap (${MAX_INCIDENTS}) reached; ${event.name} could not open an ${incidentKind} incident`,
-                  },
-                ],
-              };
-            }
+        for (const incidentKind of incidentKindsForEventId(event.eventId)) {
+          const handoffNoticeId = `NOTICE-INCIDENT-${incidentKind.toUpperCase()}-${clock.yearIndex}-${clock.day}`;
+          if (base.notices.some((notice) => notice.id === handoffNoticeId)) {
+            continue;
           }
-          continue;
+          const opened = openIncident(base, incidentKind, clock, seed, {
+            eventId: event.id,
+            severity: event.severity,
+            deadlineTick: event.expiresAtTick,
+          });
+          if (!opened.ok) {
+            if (opened.code === 'RECORD_CAP_EXCEEDED') {
+              const capNoticeId = `NOTICE-INCIDENT-CAP-EXCEEDED-${clock.yearIndex}-${clock.day}-${incidentKind}`;
+              if (!base.notices.some((notice) => notice.id === capNoticeId)) {
+                base = {
+                  ...base,
+                  notices: [
+                    ...base.notices,
+                    {
+                      id: capNoticeId,
+                      day: clock.day,
+                      yearIndex: clock.yearIndex,
+                      phase: clock.phase,
+                      code: 'INCIDENT_CAP_EXCEEDED',
+                      enablingTool: 'get_incident_status',
+                      message: `Incident cap (${MAX_INCIDENTS}) reached; ${event.name} could not open an ${incidentKind} incident`,
+                    },
+                  ],
+                };
+              }
+            }
+            continue;
+          }
+          base = {
+            ...opened.state,
+            notices: [
+              ...opened.state.notices,
+              {
+                id: handoffNoticeId,
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: `INCIDENT_${incidentKind.toUpperCase()}_OPENED`,
+                message: `${event.name} auto-opened an ${incidentKind} incident; use respond_to_incident to mitigate`,
+              },
+            ],
+          };
         }
-        base = {
-          ...opened.state,
-          notices: [
-            ...opened.state.notices,
-            {
-              id: handoffNoticeId,
-              day: clock.day,
-              yearIndex: clock.yearIndex,
-              phase: clock.phase,
-              code: `INCIDENT_${incidentKind.toUpperCase()}_OPENED`,
-              message: `${event.name} auto-opened an ${incidentKind} incident; use respond_to_incident to mitigate`,
-            },
-          ],
-        };
       }
-      for (const event of triggered) {
+      for (const event of damageEvents) {
         if (!GRID_OUTAGE_EVENT_IDS.has(event.eventId)) continue;
         const severity = eventSeverityMagnitude(event);
         const reported = STORM_OUTAGE_EVENT_IDS.has(event.eventId)
@@ -1552,7 +1743,7 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
       const exposedInfrastructureAssetIds = (
         base.extendedSystems?.infrastructure?.assets ?? []
       ).map((asset) => asset.id);
-      for (const event of triggered) {
+      for (const event of damageEvents) {
         if (
           !STORM_DAMAGE_EVENT_IDS.has(event.eventId) &&
           !(STRUCTURE_DAMAGE_EVENT_IDS as readonly string[]).includes(
@@ -1561,19 +1752,50 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         ) {
           continue;
         }
-        base = applyStructureWeatherDamage(base, {
+        const structuresBefore = new Map(
+          base.structures.map((structure) => [
+            structure.id,
+            structure.resaleValueCents,
+          ]),
+        );
+        const storm = applyStructureWeatherDamage(base, {
           eventId: event.eventId,
+          eventKey: event.id,
           severity: eventSeverityMagnitude(event),
           assetIds: exposedInfrastructureAssetIds,
           clock,
           seed,
-        }).state;
-        base = applyMachineStormDamage(base, {
+        });
+        base = storm.state;
+        for (const structureId of storm.damagedIds) {
+          const before = structuresBefore.get(structureId) ?? 0;
+          const after =
+            base.structures.find((structure) => structure.id === structureId)
+              ?.resaleValueCents ?? 0;
+          addEventDamage(event.id, structureId, before - after);
+        }
+        const machinesBefore = new Map(
+          base.machinery.machines.map((machine) => [
+            machine.machineId,
+            machine.resaleValueCents,
+          ]),
+        );
+        const machineStorm = applyMachineStormDamageWithReport(base, {
           eventId: event.eventId,
+          eventKey: event.id,
           severity: eventSeverityMagnitude(event),
           clock,
           seed,
         });
+        base = machineStorm.state;
+        for (const machineId of machineStorm.damagedIds) {
+          const before = machinesBefore.get(machineId) ?? 0;
+          const after =
+            base.machinery.machines.find(
+              (machine) => machine.machineId === machineId,
+            )?.resaleValueCents ?? 0;
+          addEventDamage(event.id, machineId, before - after);
+        }
       }
       if (clock.phase === 'night') {
         const activeFlood = base.events.find(
@@ -1609,6 +1831,53 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
           ).state;
         }
       }
+      if (eventDamage.size > 0) {
+        const eventsWithDamage = base.events.map((event) => {
+          const damage = eventDamage.get(event.id);
+          if (damage === undefined || damage.assetIds.size === 0) return event;
+          return {
+            ...event,
+            damagedAssetIds: [...damage.assetIds],
+            damageWriteDownCents:
+              (event.damageWriteDownCents ?? 0) + damage.writeDownCents,
+          };
+        });
+        const changed = eventsWithDamage.some(
+          (event, index) => event !== base.events[index],
+        );
+        if (changed) {
+          base = { ...base, events: eventsWithDamage };
+        }
+        const incidents = base.extendedSystems?.incidents;
+        if (incidents !== undefined && incidents.length > 0) {
+          let incidentsChanged = false;
+          const boundIncidents = incidents.map((incident) => {
+            if (incident.eventId === undefined) return incident;
+            const damage = eventDamage.get(incident.eventId);
+            if (damage === undefined || damage.assetIds.size === 0) {
+              return incident;
+            }
+            incidentsChanged = true;
+            return {
+              ...incident,
+              assetIds: [
+                ...new Set([...(incident.assetIds ?? []), ...damage.assetIds]),
+              ],
+              damageWriteDownCents:
+                (incident.damageWriteDownCents ?? 0) + damage.writeDownCents,
+            };
+          });
+          if (incidentsChanged) {
+            base = {
+              ...base,
+              extendedSystems: {
+                ...base.extendedSystems,
+                incidents: boundIncidents,
+              },
+            };
+          }
+        }
+      }
       return base;
     },
   };
@@ -1625,7 +1894,9 @@ export function createEventSystem(catalog: EventsCatalog): TickSystem {
         seed,
         catalog,
         clock,
-        shockFrequencyMultiplierFor(next.runConfig),
+        catalog.weighted_for_tier === undefined
+          ? shockFrequencyMultiplierFor(next.runConfig)
+          : 1,
       );
       if (staged.length > 0) {
         next = { ...next, notices: [...next.notices, ...staged] };

@@ -2,7 +2,16 @@
 
 Runtime + source audit for `prompts/sales-prompts/16-test-weight-protein-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Overall verdict
+## Overall verdict (post-implementation, 2026-12-30)
+
+**Implemented and verified — every finding F1–F12 from the 2026-12-29 audit is enforced in the current tree and covered by targeted tests and fixed-seed probes.**
+
+- **Enforced:** zoned harvests consume the recorded N program; certified dealer barley seed reaches the malting germination gate and caller seed-quality claims are refused; `get_malting_n_guidance` accepts field/soil/timing/seed-lot arguments; `sell_spot` pays the same malting premium and feed discount as the elevator rail, with a bounded within-band protein gradient; the `light test weight` grade is reachable from live harvest state; soil N alone grades an unprogrammed barley lot; observation ranks harvested grain ahead of starter consumables; `sell_spot` publishes one paid price; `InventoryLotState` declares `proteinPct`; pre-harvest protein is carried in the field observation; and N-enabling prerequisites are signposted.
+- **Preserved:** the engine quote remains authoritative and caller prices are rejected; `maltingBarleyQuality`, `barleyProteinPctFromNitrogen` and `harvestGrade` stay the settlement authorities; the elevator and specialty rails keep paying the published premium.
+- **Fresh evidence:** `bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` (9 pass, 0 fail) and `probes/probe-sales-fixes.ts` confirm the fixed behavior on fixed seed `1`. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).
+- **Seasonal probe note:** the original 365-day season transcript remains preserved as 2026-12-29 audit evidence; it is not re-run here because the season probe supplied a caller `germinationPct` that the fixed public surface now correctly refuses. The quality-to-cash transmission is verified by the controlled seed-1 sale probes and regression tests.
+
+### Original audit snapshot (2026-12-29, preserved for history)
 
 **Partially working — protein bands are live through the elevator settlement rail, but the default farm drops the nitrogen program before the lot is graded, the default seed cannot pass the malting germination gate, and the advertised spot rail does not pay the malting premium.**
 
@@ -38,4 +47,20 @@ Runtime + source audit for `prompts/sales-prompts/16-test-weight-protein-farmer.
 
 - Evidence classes: `runtime-probed` for the checks above, `source-verified` for the caller chains and code paths; see [verification.md](verification.md).
 - Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export status and live callers.
-- No live model provider was called; no tests, source, catalog, config or `lat.md/` documents were modified.
+- No live model provider was called; no tests, source, catalog, config or `lat.md/` documents were modified in the 2026-12-29 audit pass.
+
+## Post-implementation evidence (2026-12-30)
+
+| Check | Result |
+|---|---|
+| New regression suite | `bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` → 9 pass, 0 fail |
+| Guidance schema / inputs | `probes/probe-sales-fixes.ts` → `get_malting_n_guidance {fieldId}` OK, soil N 84.8 |
+| Certified seed / caller claim | default germination 96; `germinationPct` claim refused with `VALIDATION_ERROR` |
+| Light test weight | `grainTestWeightBand('barley', 0.15)` → 45.9 < 46 → `light test weight` |
+| Soil-N protein fallback | no recorded pass, soil N 84.8 → protein 10.05 → `malting` |
+| Spot malting premium / gradient | seed-1 spot: 11% protein 600c/bu (premium 150) vs 9.1% 595c/bu (premium 145) vs feed 358c/bu (40c discount) |
+| Elevator premium | `settle_elevator` seed-1 malting lot → 603c/bu |
+| Observation ranking | `probe-observation-barley.ts` now returns the barley row and buyer terms in `saleableLots` |
+| Existing guidance suite | `bun test tests/unit/runner/malting-n-guidance.test.ts` → pass |
+
+Implementation source/test changes are listed in [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).

@@ -2,7 +2,9 @@
 
 Goal: buy `lighting`, `alarm`, `lock` and `gps_tracker` at a site with real validation, cost, caps, unique ids, condition, persistence, and power gating.
 
-**Stage verdict: Functional (source-verified), with two non-blocking record-lifecycle defects (FS-6, FS-7).**
+**Post-remediation status (2026-12-31): Functional.** Controls wear nightly (FS-6) and expired controls are pruned (FS-7); the economic payback remains a recorded calibration gap (FS-2).
+
+**Original stage verdict (pre-remediation, 2026-12-29): Functional (source-verified), with two non-blocking record-lifecycle defects (FS-6, FS-7).**
 
 ## Public tool / schema
 

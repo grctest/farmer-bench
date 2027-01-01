@@ -40,3 +40,7 @@ Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-yea
 - Exposed / Reachable / Executed: both reads are live and reachable; corn MRTN band selection and embedded-credit rule work.
 - Effective: public tool cannot enter the fall-adjusted rate, cereal-rye immobilization, or alfalfa stand quality; the nitrate credit the read publishes diverges from the fertilizer builder; two published band constants are unwired.
 
+
+## Remediation note (2026-12-31)
+
+The defects recorded above are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md) (Implementation status) and [verification.md](verification.md) (Remediation verification). Current-state verdict: fully functional.

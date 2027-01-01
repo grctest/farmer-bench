@@ -42,3 +42,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour and profitability were not probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Technically functional; profitability remains runtime-unprobed.** The blocking paddock-creation path is fixed (F4), termination no longer leaves free grazed pasture (F5), rotation no longer gifts rest (F12), and the cap has a recovery path (F3). A fixed-seed 365-day dispatcher run is still required to characterize economic viability; the remediation verified the public loop through targeted regression tests rather than a full season run.
+

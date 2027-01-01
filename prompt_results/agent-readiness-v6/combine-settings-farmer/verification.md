@@ -61,3 +61,51 @@ Key anchors and what was verified beyond existence:
 - lat.md references unresolved: 0
 - Findings: 1 High, 2 Medium, 4 Low
 - Runtime probe: not executed
+
+---
+
+## Implementation verification (2026-12-30)
+
+Narrow, target-scoped verification only (per the report instructions: no full suite, no directory-wide sweeps, no whole-repo type check, no golden/reference regeneration).
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-combine-settings.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/machinery-09-gaps.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-combine-class9.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/engine/crop-protection-harvest-mistakes.test.ts` | 24 pass, 0 fail |
+| `bun test tests/unit/engine/crop-protection-harvest-settlement.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/stone-bruise-rock-ingestion.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/w2-harvest.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/equipment-corn-header-8row.test.ts tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts` | 44 pass, 7 fail (shared-file failures in F-01 resale / F-05 zoned crop resolution / F-08b cold exposure; unrelated to the changed symbols) |
+| `bun test tests/unit/runner/protection-harvest-dispatcher.test.ts` | 8 pass, 4 fail (spot-sale blocked, till VALIDATION_ERROR, sprayer out-of-bounds PRECONDITION_FAILED, malting spec; unrelated shared-file failures) |
+| `bun test tests/unit/v6-crop-physics.test.ts` | 20 pass, 2 fail (E16 spray geometry; unrelated) |
+| `bunx biome check <15 touched files>` | 0 errors in files touched by this change (existing warnings only) |
+| `lat check` | tree-wide pre-existing errors (256); no error on the new links added here; one pre-existing broken link in `lat.md/crop-operations.md:25` (not introduced by this change) |
+
+### Files touched by this change
+
+- `src/farmbench/engine/harvest.ts` — untuned baseline, safe window, tuned-vs-untuned loss.
+- `src/farmbench/engine/machinery.ts` — removed duplicate `combineRotorLossPct`/`crackedGrainDockPct`/`COMBINE_SETTING_WINDOWS`.
+- `src/farmbench/engine/machinery-system.ts` — removed duplicate Night `applyCombineLoss` writer.
+- `src/farmbench/engine/crop-completion-harvest.ts` — emits `COMBINE_UNCALIBRATED` at the single completion settlement.
+- `src/farmbench/tools/registry-work-orders.ts` — `groundSpeedKph` drives harvest capacity plan.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — `configure_machine` arg keys for the five combine settings + aliases (and rock-trap switch).
+- `src/farmbench/tools/registry-work-order-harvest.ts` — real header-id filter and non-header rejection (whole-field and zoned).
+- `src/farmbench/tools/registry/machinery.ts` — `get_machinery_status` publishes `rockTrap` and `combineSettingsWindow`.
+- `src/farmbench/tools/registry/machinery-configure.ts` — combine-settings description sentence (rock-trap parser/persister present in the working tree).
+- `src/farmbench/tools/registry/field-work.ts` — `harvest_field` description publishes safe window and speed trade-off.
+- `src/farmbench/tools/registry-work-order-activation.ts` — work-window gate at activation.
+- `lat.md/crop-operations.md`, `lat.md/machinery-labor.md` — corrected single-model claims.
+- Tests: `tests/unit/agent-readiness-v6-combine-settings.test.ts` (new), plus updated stale expectations in `tests/unit/engine/machinery-09-gaps.test.ts`, `tests/unit/entity-readiness/equipment-combine-class9.test.ts`, `tests/unit/entity-readiness/equipment-corn-header-8row.test.ts`, `tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts`.
+
+### Evidence classes after implementation
+
+| Class | Used |
+|---|---|
+| `source-verified` | implementation + verification assertions |
+| `runtime-probed` | targeted unit tests (`bun test`, listed above) |
+| `committed-artifact` | none |
+| `historical` | none |

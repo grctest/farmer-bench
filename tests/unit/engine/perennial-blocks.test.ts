@@ -31,6 +31,7 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
@@ -217,6 +218,41 @@ describe('orchard and perennial husbandry', () => {
       trainingSystem: 'open_center',
     });
     expect(bad.code).toBe('UNKNOWN_PRODUCT');
+  });
+
+  test('a block with an unknown crop profile reports the missing profile instead of in-horizon', async () => {
+    const run = await createRun({ seed: 'orchard-missing-profile' });
+    const field = run.state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const corrupt: FarmState = {
+      ...run.state,
+      fields: run.state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              perennialBlock: {
+                cropId: 'olive',
+                trainingSystem: 'open_center',
+                establishedYearIndex: run.state.clock.yearIndex,
+                establishedDay: 1,
+                yieldHistory: [],
+              },
+            }
+          : candidate,
+      ),
+    };
+    const tool = findTool('get_perennial_status');
+    if (tool === undefined) throw new TypeError('missing status tool');
+    const status = tool.invoke(corrupt, {}, { catalog, seed: 'profiles' });
+    const result = await status;
+    const blocks = (result.data as { blocks?: Array<Record<string, unknown>> })
+      .blocks;
+    expect(blocks).toHaveLength(1);
+    const block = blocks?.[0];
+    expect(block?.['profileKnown']).toBe(false);
+    expect(block?.['yearsToBearing']).toBeNull();
+    expect(block?.['paybackBeyondHorizon']).toBe(true);
+    expect(String(block?.['warning'])).toContain('Unknown perennial profile');
   });
 
   test('removal is NAV-neutral and care on a blockless field is precise', () => {

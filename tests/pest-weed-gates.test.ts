@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { pestPressureComponents } from '../src/farmbench/engine/agronomy.ts';
 import {
-  COMPLIANCE_CRITICAL_LABEL_REASONS,
+  LEGAL_MIRROR_LABEL_REASONS,
   parseWeedLadderCatalogRow,
   sprayLabelPolicy,
   WEED_LADDER_CATALOG_ROW,
@@ -160,7 +160,6 @@ describe('pest degree-day pressure', () => {
         : undefined,
     ).toBe('horizon');
   });
-
 });
 
 function baselineInsects(): number {
@@ -222,8 +221,9 @@ describe('weed ladder catalog authority', () => {
     const policy = data['sprayLabelPolicy'] as ReturnType<
       typeof sprayLabelPolicy
     >;
-    expect(policy.hardBlockedReasons).toContain('POLLINATOR');
-    expect(policy.priceOnlyReasons).not.toContain('MAX_RATE');
+    expect(policy.hardBlockedReasons).toContain('PHI');
+    expect(policy.priceOnlyReasons).toContain('POLLINATOR');
+    expect(policy.priceOnlyReasons).toContain('MAX_RATE');
   });
 });
 
@@ -239,13 +239,26 @@ describe('get_field_status label reasons', () => {
       typeof sprayLabelPolicy
     >;
     expect(published.mode).toBe('standard');
-    for (const reason of COMPLIANCE_CRITICAL_LABEL_REASONS) {
+    // The published policy mirrors the work-order gate: standard refuses only
+    // the legal-mirror cuts and prices every other cut (F-03).
+    expect([...published.hardBlockedReasons].sort()).toEqual(
+      [...LEGAL_MIRROR_LABEL_REASONS].sort(),
+    );
+    for (const reason of LEGAL_MIRROR_LABEL_REASONS) {
       expect(published.hardBlockedReasons).toContain(reason);
       expect(published.priceOnlyReasons).not.toContain(reason);
     }
     expect(published.priceOnlyReasons).toContain('WIND_SPEED');
+    expect(published.priceOnlyReasons).toContain('POLLINATOR');
+    expect(published.priceOnlyReasons).toContain('MAX_RATE');
+    expect(published.priceOnlyReasons).toContain('TEMPERATURE');
+    expect(published.priceOnlyReasons).toContain('STAGE_WINDOW');
     const strict = sprayLabelPolicy('strict');
     expect(strict.hardBlockedReasons).toContain('WIND_SPEED');
+    expect(strict.hardBlockedReasons).toContain('RAINFAST');
+    expect(strict.hardBlockedReasons).toContain('TEMPERATURE');
+    expect(strict.hardBlockedReasons).toContain('STAGE_WINDOW');
     expect(strict.priceOnlyReasons).not.toContain('RAINFAST');
+    expect(strict.priceOnlyReasons).toEqual([]);
   });
 });

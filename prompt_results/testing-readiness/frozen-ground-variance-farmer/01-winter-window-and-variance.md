@@ -38,3 +38,12 @@ Only a recorded variance from state may authorise a winter spread, not a caller 
 - Silent-success failures: 0
 - Outcome: gate enforced; variance has a bounded effect (see F1)
 
+
+## Post-fix status (2026-12-31)
+
+- F1 implemented: `applyManure` now gates the `field.soil.temperatureC <= 0` cut on
+  the state-resolved variance (`winterVarianceActive`), so scenario C returns
+  `efficacyFactor: 1.0` with no `manure_frozen` violation. An unauthorised frozen
+  spread still halves efficacy and records `manure_frozen`.
+- Re-verified by `probes/probe-frozen-ground-variance.postfix.seed1.ts` (scenario C)
+  and `tests/unit/manure-variance-runoff-dedupe.test.ts`.

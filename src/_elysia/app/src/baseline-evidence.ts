@@ -7,7 +7,11 @@
  * field is `not-recomputed` rather than a match. Seeds travel only as
  * one-way digests.
  */
-import { COMMITTED_BASELINE_GATE_INPUT, sha256HexUtf8 } from './benchmark.ts';
+import {
+  COMMITTED_BASELINE_GATE_INPUT,
+  canonicalHash,
+  sha256HexUtf8,
+} from './benchmark.ts';
 import type {
   BaselineEvidenceView,
   BaselineFieldView,
@@ -46,6 +50,15 @@ function seedDigest(seed: string): string {
   return sha256HexUtf8(seed);
 }
 
+/**
+ * Verifies a row's emitted digest by recomputing it from the committed seed.
+ * Guards the one-way digest scheme against a drift that would silently break
+ * the commitment contract.
+ */
+function digestMatches(seed: string, digest: string): boolean {
+  return seedDigest(seed) === digest;
+}
+
 const UNVERIFIED_DETAIL =
   'supplied - unverified; no rerun artifact backs this value';
 
@@ -73,38 +86,51 @@ function fieldRows(entry: {
   ];
 }
 
-function baselineRows(): readonly BaselineRowView[] {
-  const rows: BaselineRowView[] =
-    COMMITTED_BASELINE_GATE_INPUT.baselines.map((baseline) => ({
-      id: `${baseline.driverId}:${seedDigest(baseline.seed).slice(0, 12)}`,
-      driverId: baseline.driverId,
-      seedDigest: seedDigest(baseline.seed),
-      suppliedOutcome: baseline.outcome,
-      state: 'not-recomputed',
-      fields: fieldRows(baseline),
-    }));
+function baselineRows(): {
+  readonly rows: readonly BaselineRowView[];
+  readonly digestCheck: 'verified' | 'mismatch';
+} {
+  const rows: BaselineRowView[] = [];
+  let digestCheck: 'verified' | 'mismatch' = 'verified';
+  const push = (row: BaselineRowView, seed: string): void => {
+    if (!digestMatches(seed, row.seedDigest)) digestCheck = 'mismatch';
+    rows.push(row);
+  };
+  for (const baseline of COMMITTED_BASELINE_GATE_INPUT.baselines) {
+    push(
+      {
+        id: `${baseline.driverId}:${seedDigest(baseline.seed).slice(0, 12)}`,
+        driverId: baseline.driverId,
+        seedDigest: seedDigest(baseline.seed),
+        suppliedOutcome: baseline.outcome,
+        state: 'not-recomputed',
+        fields: fieldRows(baseline),
+      },
+      baseline.seed,
+    );
+  }
   for (const [seed, navCents] of Object.entries(
     COMMITTED_BASELINE_GATE_INPUT.survivalistNavBySeed,
   )) {
-    rows.push({
-      id: `survivalist:${seedDigest(seed).slice(0, 12)}`,
-      driverId: 'survivalist',
-      seedDigest: seedDigest(seed),
-      state: 'not-recomputed',
-      fields: fieldRows({ navCents }),
-    });
+    push(
+      {
+        id: `survivalist:${seedDigest(seed).slice(0, 12)}`,
+        driverId: 'survivalist',
+        seedDigest: seedDigest(seed),
+        state: 'not-recomputed',
+        fields: fieldRows({ navCents }),
+      },
+      seed,
+    );
   }
-  return rows;
+  return { rows, digestCheck };
 }
 
 function baselineState(
   rows: readonly BaselineRowView[],
 ): BaselineEvidenceView['state'] {
   if (rows.some((row) => row.state === 'mismatch')) return 'mismatch';
-  if (
-    rows.length > 0 &&
-    rows.every((row) => row.state === 'verified')
-  ) {
+  if (rows.length > 0 && rows.every((row) => row.state === 'verified')) {
     return 'verified';
   }
   return 'not-recomputed';
@@ -116,12 +142,14 @@ function baselineState(
  * for both NAV and finalHash - never a match and never a zero.
  */
 export function buildBaselineEvidence(): BaselineEvidenceView {
-  const rows = baselineRows();
+  const { rows, digestCheck } = baselineRows();
   return {
     gate: 'fail-closed',
     gateLabel: BASELINE_GATE_LABEL,
     state: baselineState(rows),
     seedDigestScheme: BASELINE_SEED_DIGEST_SCHEME,
+    digestCheck,
+    artifactDigest: canonicalHash(COMMITTED_BASELINE_GATE_INPUT),
     artifactPath: BASELINE_ARTIFACT_PATH,
     rows,
     rerun: {

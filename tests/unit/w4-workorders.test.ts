@@ -247,33 +247,102 @@ describe('W4 work-order planning seams', () => {
     expect((denied.data as { reason?: string }).reason).toContain('STRIP_TILL');
   });
 
-  test('LIME-3 variable-rate lime is refused with an apply_lime redirect', () => {
+  test('LIME-3 variable-rate lime gives exact lime a zoned work order and redirects lime:*', () => {
     const base = freshState();
     const field = base.fields[0];
     if (field === undefined) throw new TypeError('no field');
     const zoned: FarmState = {
       ...base,
+      finance: { ...base.finance, cashCents: 50_000_000 },
       fields: base.fields.map((candidate) =>
         candidate.id === field.id
           ? {
               ...candidate,
+              soil: { ...candidate.soil, ph: 5.8 },
               zones: [{ id: 'Z-LIME', acres: candidate.acres }],
               managementZones: [{ id: 'Z-LIME', acres: candidate.acres }],
             }
           : candidate,
       ),
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-LIME-TEST',
+          productId: 'lime',
+          quantity: 1000,
+          unit: 't',
+          valueCents: 3_500_000,
+        },
+      ],
+      machinery: {
+        ...base.machinery,
+        machines: [
+          ...base.machinery.machines,
+          {
+            machineId: 'M-LIME-TEST',
+            equipmentId: 'lime_capable_spreader',
+            condition: 100,
+            engineHours: 0,
+            lastServiceEngineHours: 0,
+            fullConditionValueCents: 2_400_000,
+            resaleValueCents: 2_400_000,
+            winterDiesel: true,
+            configure: { installedOptions: ['lime_spreader_kit'] },
+          } as never,
+        ],
+      },
     };
-    const result = variableRateApply.tool.invoke(zoned, {
-      zoneRates: [{ zoneId: 'Z-LIME', productId: 'lime', ratePerAcre: 2 }],
-    });
-    const row = (
-      result.data as {
+    // Without a lime-capable spreader exact lime is refused with the enabling
+    // tool instead of booking a free application.
+    const withoutSpreader: FarmState = {
+      ...zoned,
+      machinery: base.machinery,
+    };
+    const refused = variableRateApply.tool.invoke(
+      withoutSpreader,
+      { zoneRates: [{ zoneId: 'Z-LIME', productId: 'lime', ratePerAcre: 2 }] },
+      context,
+    );
+    const refusedRow = (
+      refused.data as {
+        results: { code?: string; enablingTool?: string }[];
+      }
+    ).results[0];
+    expect(refusedRow?.code).toBe('LIME_SPREADER_REQUIRED');
+    expect(refusedRow?.enablingTool).toBe('buy_machine');
+
+    const result = variableRateApply.tool.invoke(
+      zoned,
+      { zoneRates: [{ zoneId: 'Z-LIME', productId: 'lime', ratePerAcre: 2 }] },
+      context,
+    );
+    const row = (result.data as { results: { ok?: boolean; code?: string }[] })
+      .results[0];
+    expect(row?.ok).toBe(true);
+    expect(['OK', 'QUEUED']).toContain(row?.code);
+    const limeOrders = result.state.workOrders.filter(
+      (order) => order.effectData?.kind === 'lime_soil',
+    );
+    expect(limeOrders).toHaveLength(1);
+    expect(limeOrders[0]?.fieldId).toBe(field.id);
+
+    const prefixed = variableRateApply.tool.invoke(
+      zoned,
+      {
+        zoneRates: [
+          { zoneId: 'Z-LIME', productId: 'lime:pelletized', ratePerAcre: 2 },
+        ],
+      },
+      context,
+    );
+    const redirectRow = (
+      prefixed.data as {
         results: { code?: string; redirect?: readonly string[] }[];
       }
     ).results[0];
-    expect(row?.code).toBe('UNSUPPORTED_PRODUCT');
-    expect(row?.redirect).toContain('apply_lime');
-    expect(result.state).toBe(zoned);
+    expect(redirectRow?.code).toBe('UNSUPPORTED_PRODUCT');
+    expect(redirectRow?.redirect).toContain('apply_lime');
+    expect(prefixed.state).toBe(zoned);
   });
 
   test('crop plans carry revision/supersedes and a variance readout', () => {
@@ -425,10 +494,8 @@ describe('W4 work-order planning seams', () => {
     ).toBeNull();
   });
 
-  test('WF-09 accepts bufferM as a spray-ticket distance alias', () => {
-    expect(sprayLegalContextWithBuffer({ bufferM: 12 })).toEqual({
-      distanceToSensitiveM: 12,
-    });
+  test('WF-09 a ticket bufferM is never a sensitive-target distance', () => {
+    expect(sprayLegalContextWithBuffer({ bufferM: 12 })).toEqual({});
     expect(
       sprayLegalContextWithBuffer({ distance_to_sensitive_m: 30, bufferM: 12 }),
     ).toEqual({ distanceToSensitiveM: 30 });

@@ -4,5 +4,10 @@
   "engineVersion": "0.1.1",
   "schemaVersion": 1,
   "generatedAt": "2026-12-06T02:36:04.781Z",
-  "catalogs": "see farmbench catalog check"
+  "catalogs": "see farmbench catalog check",
+  "coverageContract": {
+    "exploitBots": 18,
+    "metamorphicRelations": 12,
+    "fingerprint": "cd16ecc05892004bbee1a7b6b35874783d6c764df1ff299b12390f2e0348454d"
+  }
 }

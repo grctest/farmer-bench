@@ -3,6 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { settleSoilTestNitrateCredits } from '../../../src/farmbench/engine/soil-test.ts';
 import {
   createSession,
   invokeTool,
@@ -27,8 +28,18 @@ describe('precision zones under standard rules', () => {
     ).toBeUndefined();
     const record = session.run.state.fields[0]?.soilTests?.[0];
     if (record === undefined) throw new TypeError('missing soil-test record');
-    const firstZone = session.run.state.fields[0]?.managementZones?.[0]?.id;
-    if (firstZone === undefined) throw new TypeError('missing zone');
+    const pendingZones =
+      (
+        record as unknown as {
+          pendingManagementZones?: readonly { id: string }[];
+        }
+      ).pendingManagementZones ?? [];
+    expect(pendingZones.length).toBeGreaterThan(0);
+    const pendingZoneId = pendingZones[0]?.id;
+    if (pendingZoneId === undefined)
+      throw new TypeError('missing pending zone');
+    // Zones are held on the pending record until the lab result is available.
+    expect(session.run.state.fields[0]?.managementZones).toBeUndefined();
     const pendingStatus = await invokeTool(session, 'get_field_status', {
       fieldId,
       include_zones: true,
@@ -47,7 +58,7 @@ describe('precision zones under standard rules', () => {
     expect(pendingField?.zones).toBeUndefined();
     const pendingDetail = await invokeTool(session, 'get_zone_detail', {
       fieldId,
-      zoneId: firstZone,
+      zoneId: pendingZoneId,
     });
     expect(pendingDetail.code).toBe('SOIL_TEST_PENDING');
 
@@ -55,10 +66,10 @@ describe('precision zones under standard rules', () => {
       (record.availableAt.yearIndex * 365 + record.availableAt.day - 1) * 4;
     session.run = {
       ...session.run,
-      state: {
+      state: settleSoilTestNitrateCredits({
         ...session.run.state,
         clock: clockAtTick(availableTick),
-      },
+      }),
     };
     const zones = session.run.state.fields[0]?.managementZones;
     expect(zones !== undefined && zones.length > 0).toBe(true);
@@ -66,7 +77,9 @@ describe('precision zones under standard rules', () => {
       expect(zone.yieldPotentialPct).toBeLessThanOrEqual(100);
     }
     const zoneIds = (zones ?? []).map((zone) => zone.id);
-    expect(session.run.state.fields[0]?.zones).toBeUndefined();
+    expect(session.run.state.fields[0]?.zones?.length ?? 0).toBeGreaterThan(0);
+    const firstZone = zoneIds[0];
+    if (firstZone === undefined) throw new TypeError('missing zone');
 
     const detail = await invokeTool(session, 'get_zone_detail', {
       fieldId,

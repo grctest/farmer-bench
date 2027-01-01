@@ -1,10 +1,14 @@
 /** Layer-hen readiness acceptance regressions grounded in findings-and-fixes.md. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { CALIBRATED_DISEASE_RESPONSE } from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import {
   beddingStalenessPenaltyPerDay,
   creditCareReserves,
 } from '../../../src/farmbench/engine/care.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { callVetLivestock } from '../../../src/farmbench/engine/livestock/call-vet.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { winterBeddingShortfall } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   heatIntakeFactor,
@@ -18,16 +22,26 @@ import {
   LIVESTOCK_SALE_GATE_CODES,
   livestockSaleGate,
 } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
-import { registerPoultryCycle } from '../../../src/farmbench/engine/poultry.ts';
+import {
+  diseasePenalties,
+  productUnitsPerHead,
+} from '../../../src/farmbench/engine/livestock-tick-helpers.ts';
+import { herdDecisionProjection } from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
+  layerProductionFactor,
+  registerPoultryCycle,
+} from '../../../src/farmbench/engine/poultry.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
   HerdState,
+  NoticeState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import {
   cullQuoteForHerd,
   manageLivestock,
 } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { callVetLivestock as husbandryVetCall } from '../../../src/farmbench/tools/livestock/registry-livestock-husbandry.ts';
 import {
   buyLivestock,
   eggShellQualityMultiplier,
@@ -57,6 +71,27 @@ function herdOf(state: FarmState): HerdState {
   const herd = state.livestock.find((candidate) => candidate.id === 'H-001');
   if (herd === undefined) throw new Error('missing H-001');
   return herd;
+}
+
+/** Binds a real free-range facility to H-001 so the range premium is sited. */
+function withRangeHousing(state: FarmState): FarmState {
+  return {
+    ...state,
+    housings: [
+      ...(state.housings ?? []),
+      {
+        id: 'HSG-RANGE',
+        kind: 'freerange',
+        capacityHead: 1500,
+        condition: 100,
+      },
+    ],
+    livestock: state.livestock.map((herd) =>
+      herd.id === 'H-001'
+        ? { ...herd, housingId: 'HSG-RANGE', housing: 'range' }
+        : herd,
+    ),
+  };
 }
 
 function manage(
@@ -102,7 +137,7 @@ describe('LH-01 range egg premium reaches the live sale', () => {
     const confined = sellEggs(
       collectEggs(withHerd(base(), { housing: 'confined' })),
     );
-    const range = sellEggs(collectEggs(withHerd(base(), { housing: 'range' })));
+    const range = sellEggs(collectEggs(withRangeHousing(base())));
     expect(confined.code).toBe('OK');
     expect(range.code).toBe('OK');
     const cagedRevenue = (confined.data as { revenueCents: number })
@@ -118,6 +153,16 @@ describe('LH-01 range egg premium reaches the live sale', () => {
     // ratio exceeds the pure 1.12 egg factor; the factor itself is exact.
     expect(rangeRevenue / cagedRevenue).toBeGreaterThan(1.12);
     expect(rangeRevenue / cagedRevenue).toBeLessThan(1.16);
+  });
+
+  test('an unsited range flag is priced as confinement', () => {
+    const unsited = sellEggs(
+      collectEggs(withHerd(base(), { housing: 'range' })),
+    );
+    expect(unsited.code).toBe('OK');
+    expect(
+      (unsited.data as { eggHousingPremium: number }).eggHousingPremium,
+    ).toBe(1);
   });
 
   test('caller price and egg premium arguments cannot forge revenue', () => {
@@ -353,7 +398,7 @@ describe('LH-09 egg lots persist a state-derived grade', () => {
     expect(registered.ok).toBe(true);
     if (!registered.ok) return;
     const range = collectEggs(
-      withHerd(registered.state, { housing: 'range', productUnits: 120 }),
+      withHerd(withRangeHousing(registered.state), { productUnits: 120 }),
     );
     const rangeLot = range.inventory.find((lot) => lot.productId === 'eggs');
     expect((rangeLot as { grade?: string } | undefined)?.grade).toBe(
@@ -547,5 +592,214 @@ describe('LH-16 registering a healthy flock keeps the egg multiplier at 1', () =
       ),
     };
     expect(eggShellQualityMultiplier(degraded)).toBeCloseTo(0.7, 5);
+  });
+});
+
+describe('L-F1 HPAI stops production and auto-depopulates', () => {
+  const hpai = {
+    pathogen: 'high_path_ai' as const,
+    severity: 1,
+    daysRemaining: 30,
+    quarantined: true,
+    controlZoneMiles: 6.2,
+  };
+
+  test('an infected layer accrues no product units', () => {
+    const state = withHerd(base(), { disease: hpai });
+    const herd = herdOf(state);
+    const units = productUnitsPerHead({
+      herd,
+      speciesId: 'layer',
+      tankDumpShareValue: 0,
+      lactationDay: 0,
+      scc: 0,
+      mastitis: 0,
+      missed: 0,
+      milkings: 0,
+      peakYieldKg: 0,
+      yieldMultiplier: 1,
+      wildlife: false,
+      dailyProductUnitsPerHead: 0.85,
+      layerCycle: null,
+      headAfterFox: herd.head,
+      clock: state.clock,
+    });
+    expect(units).toBe(0);
+  });
+
+  test('night tick depopulates the flock, pays indemnity once and records the zone', () => {
+    const clock = clockAtTick(3);
+    const input: FarmState = { ...withHerd(base(), { disease: hpai }), clock };
+    const system = createLivestockSystem(catalog.animals);
+    const next = system.run(input, {
+      completedClock: clock,
+      seed: 'layer-hpai-depop',
+    }) as FarmState;
+    expect(next.livestock.find((herd) => herd.id === 'H-001')).toBeUndefined();
+    expect(
+      next.notices.some((notice) => notice.code === 'DEPOPULATION_ORDER'),
+    ).toBe(true);
+    const indemnities = next.ledger.postings.filter((posting) =>
+      posting.memo.startsWith('Depopulation indemnity: H-001'),
+    );
+    expect(indemnities).toHaveLength(1);
+    expect(
+      next.extendedSystems?.diseaseControlZones?.some(
+        (zone) => zone.pathogen === 'high_path_ai',
+      ),
+    ).toBe(true);
+  });
+
+  test('acute HPAI mortality surge is explicit; non-HPAI keeps the generic penalty', () => {
+    const clock = clockAtTick(3);
+    const notices: NoticeState[] = [];
+    const hpaiResult = diseasePenalties({
+      activeDisease: hpai,
+      night: true,
+      diseaseOutbreak: false,
+      ranging: false,
+      herdId: 'H-001',
+      clock,
+      notices,
+    });
+    expect(hpaiResult.diseaseMortality).toBe(
+      CALIBRATED_DISEASE_RESPONSE.poultryHpai.acuteMortalityPerDay,
+    );
+    expect(
+      notices.some((notice) => notice.code === 'HPAI_MORTALITY_SURGE'),
+    ).toBe(true);
+    const respiratory = diseasePenalties({
+      activeDisease: {
+        pathogen: 'respiratory',
+        severity: 1,
+        daysRemaining: 10,
+        quarantined: true,
+      },
+      night: true,
+      diseaseOutbreak: false,
+      ranging: false,
+      herdId: 'H-001',
+      clock,
+      notices: [],
+    });
+    expect(respiratory.diseaseMortality).toBeLessThan(
+      CALIBRATED_DISEASE_RESPONSE.poultryHpai.acuteMortalityPerDay,
+    );
+  });
+});
+
+describe('L-F2 buying a layer seeds the lifecycle seam', () => {
+  test('the husbandry registry re-exports callVetLivestock for the call_vet action', () => {
+    expect(husbandryVetCall).toBe(callVetLivestock);
+  });
+
+  test('a bought layer carries a laying batch and restock adds to it', () => {
+    const empty: FarmState = { ...base(), livestock: [] };
+    const first = buyLivestock(
+      empty,
+      { species: 'layer', head: 60 },
+      { catalog },
+    );
+    expect(first.code).toBe('OK');
+    const bought = first.state.livestock.find(
+      (herd) => herd.speciesId === 'layer',
+    );
+    expect(bought?.poultryCycle).toBeDefined();
+    expect(bought?.poultryCycle?.batches[0]?.birdCount).toBe(60);
+    const second = buyLivestock(
+      first.state,
+      { species: 'layer', head: 30 },
+      { catalog },
+    );
+    expect(second.code).toBe('OK');
+    const restocked = second.state.livestock.find(
+      (herd) => herd.speciesId === 'layer',
+    );
+    expect(restocked?.head).toBe(90);
+    expect(restocked?.poultryCycle?.batches[0]?.birdCount).toBe(90);
+  });
+});
+
+describe('L-F3 layerFeedIndex reaches the nightly feed expense', () => {
+  test('winter tick charges more for layer feed than summer', () => {
+    const feedExpenseAt = (day: number): number => {
+      const clock = clockAtTick((day - 1) * 4 + 3);
+      const state: FarmState = {
+        ...base(),
+        clock,
+        livestock: base().livestock.map((herd) => ({
+          ...herd,
+          feedReserveKg: 200,
+          feedReserveValueCents: 7600,
+        })),
+      };
+      const system = createLivestockSystem(catalog.animals);
+      const next = system.run(state, {
+        completedClock: clock,
+        seed: 'layer-feed-index',
+      }) as FarmState;
+      return next.ledger.postings
+        .filter((posting) => posting.memo === 'Livestock feed: H-001')
+        .flatMap((posting) => posting.entries)
+        .filter(
+          (entry) => entry.accountId === 'feed' && entry.direction === 'debit',
+        )
+        .reduce((total, entry) => total + entry.amountCents, 0);
+    };
+    const winter = feedExpenseAt(15);
+    const summer = feedExpenseAt(197);
+    expect(winter).toBeGreaterThan(0);
+    expect(summer).toBeGreaterThan(0);
+    // Seasonal feed index: winter (1.06) vs summer (0.94) on top of the day's
+    // weather-driven ration; the ratio stays in the published seasonal band.
+    expect(winter / summer).toBeGreaterThan(1.09);
+    expect(winter / summer).toBeLessThan(1.18);
+  });
+
+  test('the feed action leaves reserve book value at the inventory cost', () => {
+    const atDay = (day: number): FarmState => ({
+      ...base(),
+      clock: { ...base().clock, day },
+      inventory: [
+        ...base().inventory,
+        {
+          id: 'RATION',
+          productId: 'layer-ration',
+          quantity: 1000,
+          unit: 'kg',
+          valueCents: 10000,
+        },
+      ],
+    });
+    const winter = manage(atDay(15), {
+      action: 'feed',
+      herdId: 'H-001',
+      inventoryLotId: 'RATION',
+      quantityKg: 100,
+    });
+    expect(winter.code).toBe('OK');
+    expect(herdOf(winter.state).feedReserveValueCents).toBe(1000);
+    expect(
+      (winter.data as { layerFeedIndex: number }).layerFeedIndex,
+    ).toBeCloseTo(1.06, 3);
+  });
+});
+
+describe('L-F8 observation dailyOutput follows the persisted poultry cycle', () => {
+  test('a registered layer row publishes the live lay-rate projection', () => {
+    const registered = registerPoultryCycle(base(), 'H-001');
+    if (!registered.ok) throw new Error(registered.code);
+    const state = withRangeHousing(registered.state);
+    const herd = herdOf(state);
+    const row = herdDecisionProjection(herd, state) as {
+      readonly dailyOutput: { readonly unitsPerDay: number };
+      readonly dailyOutputBasis: string;
+    };
+    const lay = layerProductionFactor(herd, state.clock);
+    expect(row.dailyOutputBasis).toBe('poultry-cycle');
+    expect(row.dailyOutput.unitsPerDay).toBeCloseTo(
+      herd.head * 0.85 * lay.multiplier,
+      2,
+    );
   });
 });

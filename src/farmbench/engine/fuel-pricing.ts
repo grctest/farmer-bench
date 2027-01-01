@@ -22,36 +22,155 @@ export const FUEL_BULK_DISCOUNT_TIERS = [
 export const DIESEL_PRICE_CENTS_PER_L = 120;
 /** Yard delivery fee cents per litre added to the diesel base. */
 export const FUEL_DELIVERY_FEE_CENTS_PER_L = 15;
+/** Yard diesel tank capacity in litres. */
+export const YARD_TANK_CAPACITY_L = 2000;
+/** Shared elevator pump premium cents per litre. */
+export const ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20;
+
+/** One catalogue-visible adjustment row on a product (`quote_adjustments`). */
+export interface FuelQuoteAdjustmentView {
+  readonly id: string;
+  readonly amount_cents: number;
+}
+
+/** One catalogue-visible supplier bulk tier (`bulk_discounts`). */
+export interface FuelSupplierBulkTierView {
+  readonly minimum_units: number;
+  readonly discount_basis_points: number;
+}
+
+/** Catalogue rows the delivery fee, pump premium and tier ladder read from. */
+export interface FuelPricingCatalogView {
+  readonly quote_adjustments?: readonly FuelQuoteAdjustmentView[] | undefined;
+  readonly bulk_discounts?: readonly FuelSupplierBulkTierView[] | undefined;
+}
+
+/** One yard-delivery bulk tier: litre threshold and discount rate 0..1. */
+export interface FuelBulkDiscountTier {
+  readonly minLitres: number;
+  readonly discountRate: number;
+}
+
+/**
+ * Delivery fee cents per litre from the diesel product's `quote_adjustments`
+ * (`yard-delivery-fee`), falling back to the published 15 c/L constant when the
+ * catalogue row is absent. Purpose: one authority for catalogue and code.
+ */
+export function fuelDeliveryFeeCentsPerL(
+  product?: FuelPricingCatalogView | null,
+): number {
+  const row = product?.quote_adjustments?.find(
+    (adjustment) => adjustment.id === 'yard-delivery-fee',
+  );
+  return row === undefined ? FUEL_DELIVERY_FEE_CENTS_PER_L : row.amount_cents;
+}
+
+/**
+ * Elevator pump premium cents per litre from `quote_adjustments`
+ * (`elevator-pump-surcharge`), falling back to the published 20 c/L constant.
+ */
+export function elevatorPumpPremiumCentsPerL(
+  product?: FuelPricingCatalogView | null,
+): number {
+  const row = product?.quote_adjustments?.find(
+    (adjustment) => adjustment.id === 'elevator-pump-surcharge',
+  );
+  return row === undefined
+    ? ELEVATOR_PUMP_PREMIUM_CENTS_PER_L
+    : row.amount_cents;
+}
+
+/**
+ * Yard bulk discount ladder from the fuel supplier policy's `bulk_discounts`,
+ * falling back to the published 500/1,000 L constants when the rows are absent.
+ */
+export function fuelBulkDiscountTiers(
+  supplier?: FuelPricingCatalogView | null,
+): readonly FuelBulkDiscountTier[] {
+  const rows = supplier?.bulk_discounts;
+  if (rows === undefined || rows.length === 0) return FUEL_BULK_DISCOUNT_TIERS;
+  return rows
+    .map((row) => ({
+      minLitres: row.minimum_units,
+      discountRate: row.discount_basis_points / 10_000,
+    }))
+    .sort((left, right) => right.minLitres - left.minLitres);
+}
+
+/**
+ * Per-litre price for diesel burned while operating, never a delivered
+ * purchase: the live quote only, with no delivery fee and no bulk tier.
+ */
+export function fuelBurnPriceCentsPerL(
+  dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
+): number {
+  if (!Number.isFinite(dieselCentsPerL) || dieselCentsPerL < 0) {
+    throw new RangeError('diesel price must be finite and non-negative');
+  }
+  return dieselCentsPerL;
+}
 
 /** Discount rate (0..1) for a yard diesel delivery of the given size. */
-export function fuelBulkDiscountRate(litres: number): number {
+export function fuelBulkDiscountRate(
+  litres: number,
+  tiers: readonly FuelBulkDiscountTier[] = FUEL_BULK_DISCOUNT_TIERS,
+): number {
   if (!Number.isFinite(litres) || litres < 0) {
     throw new RangeError('delivery litres must be finite and non-negative');
   }
-  for (const tier of FUEL_BULK_DISCOUNT_TIERS) {
+  for (const tier of tiers) {
     if (litres >= tier.minLitres) return tier.discountRate;
   }
   return 0;
 }
 
+/** Live fee/tier configuration resolved from catalog rows (or the fallbacks). */
+export interface FuelDeliveryPricingConfig {
+  readonly deliveryFeeCentsPerL: number;
+  readonly pumpPremiumCentsPerL: number;
+  readonly bulkTiers: readonly FuelBulkDiscountTier[];
+}
+
+/** Resolves the delivery fee, pump premium and tier ladder from catalog rows. */
+export function fuelDeliveryPricingConfig(
+  product?: FuelPricingCatalogView | null,
+  supplier?: FuelPricingCatalogView | null,
+): FuelDeliveryPricingConfig {
+  return {
+    deliveryFeeCentsPerL: fuelDeliveryFeeCentsPerL(product),
+    pumpPremiumCentsPerL: elevatorPumpPremiumCentsPerL(product),
+    bulkTiers: fuelBulkDiscountTiers(supplier),
+  };
+}
+
 /**
  * Delivered-diesel cost in cents for a yard order after the bulk tier. The
  * per-litre base is the shared macro/shock-aware quote when a caller has one;
- * the published fallback keeps standalone callers on the legacy basis.
+ * the published fallback keeps standalone callers on the legacy basis. No
+ * floor is applied so delivery and the burn quote always settle the same base.
  */
 export function fuelDeliveryCostCents(
   litres: number,
   dieselCentsPerL: number = DIESEL_PRICE_CENTS_PER_L,
+  options: {
+    readonly deliveryFeeCentsPerL?: number | undefined;
+    readonly bulkTiers?: readonly FuelBulkDiscountTier[] | undefined;
+  } = {},
 ): number {
-  if (!Number.isSafeInteger(litres) || litres < 0) {
-    throw new RangeError('delivery litres must be a non-negative safe integer');
+  if (!Number.isFinite(litres) || litres < 0) {
+    throw new RangeError('delivery litres must be finite and non-negative');
   }
   if (!Number.isFinite(dieselCentsPerL) || dieselCentsPerL < 0) {
     throw new RangeError('diesel price must be finite and non-negative');
   }
-  const baseCentsPerL = Math.max(DIESEL_PRICE_CENTS_PER_L, dieselCentsPerL);
-  const gross = litres * (baseCentsPerL + FUEL_DELIVERY_FEE_CENTS_PER_L);
-  return gross - Math.round(gross * fuelBulkDiscountRate(litres));
+  const fee = options.deliveryFeeCentsPerL ?? FUEL_DELIVERY_FEE_CENTS_PER_L;
+  if (!Number.isFinite(fee) || fee < 0) {
+    throw new RangeError('delivery fee must be finite and non-negative');
+  }
+  const gross = litres * (dieselCentsPerL + fee);
+  return Math.round(
+    gross - Math.round(gross * fuelBulkDiscountRate(litres, options.bulkTiers)),
+  );
 }
 
 /** Refusal code when a diesel lot's contamination/grade blocks an exit. */

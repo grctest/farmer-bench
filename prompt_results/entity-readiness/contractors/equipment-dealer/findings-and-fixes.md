@@ -263,3 +263,150 @@ allow buy-then-sell to recover the price.
 - No runtime fixed-seed dispatcher run was performed; all claims above are
   `source-verified` unless marked otherwise.
 
+## Implementation status
+
+Implemented on 2026-12-31 against the current tree. Every finding below is
+**Implemented and verified**; no finding is blocked.
+
+### EQD-01 — Medium — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/engine/quote.ts#equipmentDealerPurchaseQuote` (new charge
+  authority: catalog new/used price + `factoryOptionsAdjustments`, repair quote
+  from `dealerRepairQuoteCents`, financing from `dealerFinancingTerms`, ignores
+  caller price keys); `src/farmbench/engine/credit.ts#dealerFinancingTerms`
+  (moved from the registry so the engine quote can share it);
+  `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+  (`buy_machine` charges from the purchase quote; response `dealerQuote` is the
+  purchase quote and `dealerMarketContext` is the advice-driven context);
+  `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries`
+  (`repair_machine` returns the matching `dealerQuote`).
+- Test evidence:
+  `tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts`
+  "EQD-01 dealer purchase quote is the charge authority" positive and negative
+  tests (quote `equipmentId`, posted debit and repair quote parity).
+- Behavior change: `buy_machine.dealerQuote` now always names the machine
+  actually purchased and carries the exact charged total; the advice-driven
+  recommendation lives in `dealerMarketContext`.
+
+### EQD-02 — Medium — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/engine/equipment-advice.ts#dealerEquipmentRecommendation`,
+  `#equipmentAdvicePrecisionFromNoise`, `#dealerFarmNeedsFor`;
+  `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries`
+  (`get_advice` converts the noise multiplier to higher-is-better precision,
+  excludes owned machines and requires a useful capability);
+  `src/farmbench/engine/quote.ts#equipmentDealerQuote` (same precision and
+  farm-needs seam); `src/farmbench/engine/info-state.ts
+  #EquipmentAdviceRecommendation` (optional `matchedCapabilities`).
+- Test evidence:
+  `tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts`
+  "EQD-02 recommendation precision and farm needs" (subscription raises
+  confidence, chosen machine is unowned and capability-matched; incompatible
+  capability never chosen). Existing ED-02 test updated to `precision`.
+- Behavior change: confidence is `accuracy × precision × (1 - bias)`;
+  `newOrUsed` is drawn new with probability equal to the published seller
+  conflict `bias`; stock ranks by capability match then price.
+
+### EQD-03 — Low — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/tools/registry/machinery.ts#equipmentOrderKey` (drops the
+  issued machine id from the intent key so a natural same-day repeat recomputes
+  the marker key).
+- Test evidence:
+  `tests/unit/entity-readiness/contractors-equipment-dealer.test.ts` ED-08
+  "a repeated identical purchase intent is naturally idempotent across calls"
+  (two natural `buy_machine` calls, second returns `idempotentReplay: true`,
+  same machine id, unchanged cash); the fabricated-marker test was replaced.
+- Behavior change: the advertised idempotent replay branch is now reachable.
+
+### EQD-04 — Low — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/engine/quote.ts#equipmentDealerPurchaseQuote` uses
+  `dealerFinancingTerms` and reports `financing: null` plus
+  `financingRefusal: { code, productId, reason }` on a refusal; an explicit
+  rating is never coerced. `src/farmbench/tools/registry/machinery.ts` re-exports
+  the moved authority.
+- Test evidence:
+  `contractors-equipment-dealer-regressions.test.ts` EQD-04 (B-rated quote rate
+  and term match `creditRateBps`/`CREDIT_PRODUCT_TERM_DAYS`; D-rated quote has
+  null financing and `NO_NEW_CREDIT` in both purchase and market-context
+  quotes).
+- Behavior change: a D-rated farm preview now agrees with underwriting.
+
+### EQD-05 — Low — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed: `src/farmbench/engine/tax.ts#clearPurchaseBasis` (new);
+  `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+  (`cancel_machine_order`, `sell_machine`); `src/farmbench/tools/registry/machinery-auction.ts`
+  (`settle_machine_auction`).
+- Test evidence: EQD-05 regression tests (cancel removes `tax_basis:<id>` and
+  restores `recordedPurchaseBasisCents`; selling one machine leaves another's
+  basis intact).
+- Behavior change: cancelled/sold machines no longer leave a phantom basis
+  marker.
+
+### EQD-06 — Low — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/engine/observe.ts#buildObservation` (projects
+  `adviceReads[].recommendation`);
+  `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (active
+  `adviceReadId` returns the retained read including recommendation with no
+  charge; unknown id returns `UNKNOWN_ID`; tool description updated);
+  `src/farmbench/engine/state/invariants-sensing-marketing-water.ts
+  #assertInfoNetworkExtendedState` validates the recommendation shape.
+- Test evidence: EQD-06 regression tests (observation projection, free active
+  read-back with unchanged owner hours and ledger, unknown id refusal). Existing
+  stale-read test still passes.
+- Behavior change: agents can recover the recommendation after context trimming.
+
+### EQD-07 — Low — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed: `lat.md/machinery-labor.md` (documents the per-row
+  lead-time map T1 0/7/14/28, T2 7/21/28/35, T3 21/35/42 and the 28/28/14/0
+  fallback); `src/farmbench/engine/machinery.ts#equipmentLeadTimeDays` behavior
+  unchanged.
+- Test evidence: EQD-07 regression tests (every status row equals its catalog
+  `lead_time_days`; a 42-day item arrives on the exact ordinal; an unknown tier
+  falls back to 0). `bunx lat check` ran with no diagnostics referencing the
+  changed `lat.md/machinery-labor.md`.
+- Behavior change: documentation only; runtime lead times remain per catalog
+  row.
+
+### EQD-08 — Low (economic) — Implemented and verified
+
+- Status: **Implemented and verified**.
+- Files/symbols changed:
+  `src/farmbench/engine/quote.ts#usedEquipmentNavMark` (disclosed immediate NAV
+  mark on used purchase quotes);
+  `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`
+  (`get_machinery_status` publishes `usedNavMark` per used catalog row).
+- Test evidence: EQD-08 regression tests (the quote's `usedNavMark` equals the
+  `resaleValueCents` stamped by `buy_machine` and the status row; a
+  buy-then-immediate-sell cycle returns strictly less cash than paid).
+- Behavior change: disclosure only; anti-flip valuation is unchanged.
+
+### Verification commands
+
+- `bun test tests/dealer-quote.test.ts` — 5 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/contractors-equipment-dealer.test.ts`
+  — 23 pass / 0 fail.
+- `bun test tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts`
+  — 15 pass / 0 fail.
+- `bunx biome check <touched files>` — exit 0 (9 pre-existing warnings).
+- `bunx lat check` — ran; 285 pre-existing repo-wide diagnostics, none
+  referencing the changed files.
+- Scoped `tsc --noEmit` with a temporary 14-file tsconfig timed out at 120s
+  (environment-limited; not run as a whole-repo type check).
+

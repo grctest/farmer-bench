@@ -41,6 +41,10 @@ A fixed-seed 365-day sheep year closes end to end: acquisition, hay/mineral, wat
 ## Findings
 
 - No additional findings beyond SH-01/SH-03/SH-05/SH-06/SH-08.
+
+## Post-remediation status (2026-12-30)
+
+All support findings are implemented and verified by targeted tests; technical support is **Fully functional**. Economic viability remains **not established**: no fixed-seed 365-day sheep run was executed, so the repeatability/economic caveat above stays as written.
 - **Not verifiable at runtime** without a fixed-seed dispatcher probe.
 
 ## Required verification

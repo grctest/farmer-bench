@@ -39,12 +39,25 @@ describe('wave C regenerative wiring', () => {
     for (const id of ['clover', 'cereal_rye'] as const) {
       const planted = plantIntercrop(state, FIELD, id, state.clock);
       if (!planted.ok) throw new TypeError(`plant ${id} failed`);
-      const before = fieldOf(planted.state);
-      const matureClock = {
-        ...planted.state.clock,
-        day: planted.state.clock.day + 30,
+      // A companion starts as seed; grow it to its forage ceiling before the
+      // termination credit is scaled against standing biomass.
+      const grown: FarmState = {
+        ...planted.state,
+        fields: planted.state.fields.map((candidate) =>
+          candidate.id === FIELD
+            ? {
+                ...candidate,
+                forageKgHa: INTERCROP_PROFILES[id].forageKgHa,
+              }
+            : candidate,
+        ),
       };
-      const ended = terminateIntercrop(planted.state, FIELD, matureClock);
+      const before = fieldOf(grown);
+      const matureClock = {
+        ...grown.clock,
+        day: grown.clock.day + 30,
+      };
+      const ended = terminateIntercrop(grown, FIELD, matureClock);
       if (!ended.ok) throw new TypeError(`terminate ${id} failed`);
       const after = fieldOf(ended.state);
       const credit = INTERCROP_PROFILES[id].nitrogenCreditKgHa;
@@ -87,9 +100,15 @@ describe('wave C regenerative wiring', () => {
         make('F-003', undefined),
       ],
     };
-    const next = runTick(seeded, [createAgronomySystem()], {
-      seed: 'wave-c-tillage',
-    });
+    const next = runTick(
+      seeded,
+      [createAgronomySystem()],
+      {
+        seed: 'wave-c-tillage',
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const [noTill, conventional, legacy] = [
       next.fields.find((candidate) => candidate.id === 'F-001'),
       next.fields.find((candidate) => candidate.id === 'F-002'),

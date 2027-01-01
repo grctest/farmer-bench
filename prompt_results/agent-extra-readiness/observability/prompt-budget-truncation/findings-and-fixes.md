@@ -256,3 +256,40 @@ no_action_response`).
 `{"calls":[]}` (keeping the echo in a separate field) or document that
 `MockProvider` is only for adapter-level tests, not day-loop cross-checks.
 
+---
+
+## Implementation status (2026-12-31)
+
+All ten findings are **Implemented and verified** against the current tree.
+Verification commands and results are in [verification.md](verification.md);
+fresh post-fix probe output is in
+`probes/probe-11-postfix-verification.seed1.out`, and regression coverage is
+`tests/unit/providers/prompt-budget-truncation.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | **Implemented and verified** | `src/farmbench/providers/prompt.ts#estimateToolSchemaReservation` (bounded compact schema reservation, capped at 25% of window); `src/farmbench/providers/session.ts#runProviderDay` charges the reservation instead of raw schema JSON | `probe-06` rerun: `model-derived:32768` → `toolSchemaChars 32768`, `maxPromptChars 81920`, `promptChars 7894`; regression test `window evidence > a model-derived window reserves output and keeps a positive prompt budget` |
+| F2 | High | **Implemented and verified** | `src/farmbench/providers/prompt.ts#balancedDeadlineSlice` sorts upcoming deadlines ahead of overdue rows before the 8-row floor slice; `PromptWindow` now reports `droppedDeadlineIds`/`droppedDeadlineIdsTotal` for deadline rows dropped by the floor payload | `probe-05` rerun: day 260 approaching `tax:estimated:0:270` `inPrompt: true`; `probe-11`: same plus `droppedDeadlineIdsTotal: 11`; regression tests `upcoming deadlines outrank overdue rows in the truncated payload` and `the floor deadline slice records dropped deadline ids` |
+| F3 | Medium | **Implemented and verified** | `src/farmbench/providers/prompt.ts#trimPromptNotices` / `promptNoticeTier` select pond → actionable → passive with severity/recency tie-breaks instead of `slice(-25)`; `lat.md/providers.md#Agent observability`/`#Prompt module` wording corrected | Existing regression `truncated-observation-farmer.test.ts`: `the prompt notice cap keeps actionable notices ahead of passive ids` passes; no code ever calls `slice(-25)` on notices |
+| F4 | Medium | **Implemented and verified** | `src/farmbench/providers/prompt.ts#buildDayPrompt` pushes `floor` into `window.trimmedSections` and reports `window.charsCut` + `window.preTrimChars`; `PromptWindow` also discloses `contextSource`/`contextTokens`/`contextDegraded` (was transcript-only); `src/farmbench/providers/session.ts#promptWindowEvidence` + `TranscriptEntry`; `src/_elysia/app/src/protocol.ts#PromptBudgetTurnView`, `src/_elysia/app/src/prompt-budget.ts#turnView` | `probe-04`/`probe-11`: `trimmedSections` ends with `floor`, `charsCut: 107152`, `preTrimChars: 114588`; regression tests `the floor cut is named and reports characters cut` and `dashboard prompt-budget review ...` |
+| F5 | Medium | **Implemented and verified** | `src/farmbench/persistence/archive.ts#writeRunArchiveManifest` now calls `writeRunTranscriptFile`, emitting `transcript.json` from persisted `transcript_entry` rows in `TranscriptTimelineEntry[]` shape | Regression test `finalizing a run writes transcript.json from stored entries`; `bun test tests/unit/persistence/archive.test.ts` passes |
+| F6 | Medium | **Implemented and verified** | `src/farmbench/runner/dispatcher-transcript.ts#criticalPreviewText` keeps id-bearing compact records (ids, severity, daysUntil, enablingTool) rather than `"N item(s)"`; `boundedRawPreview`/`boundedPreviewProjection` replace the mid-JSON char slice with a valid bounded JSON projection | `probe-08` rerun: `hugeCriticalSlice` header now carries `alert-0`/deadline ids; `probe-11`: `alertIdInPreview/ deadlineIdInPreview true`; regression test `oversized critical preview keeps ids and survives undefined values` |
+| F7 | Low | **Implemented and verified** | `promptWindowEvidence`, `TranscriptEntry`, `PromptBudgetTurnView` and `prompt-budget.ts#turnView` now carry dropped totals, `unobservableCriticalAlerts`, `charsCut`, `preTrimChars` and `promptContentHash`; `session.ts` passes `promptContentHash: true` | Regression test `dashboard prompt-budget review` asserts totals, `charsCut`, and withheld alert id; `window evidence` test asserts `promptContentHash` persisted on the transcript turn |
+| F8 | Low | **Implemented and verified** | `src/farmbench/providers/session.ts#runProviderDay` always passes the computed `outputTokenReserve` to `buildDayPrompt` (default eighth window, floored 512, capped 4096 tokens) alongside the same reserve used by `conversationBudget` | Regression test `window evidence > ...` asserts `outputReserveChars > 0` and `maxPromptChars = budgetChars − toolSchemaChars − outputReserveChars`; `probe-10` rerun shows `maxPromptChars: 9952` on the 12k fallback |
+| F9 | Low | **Implemented and verified** | `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` wraps `canonicalHash(data)` and falls back to the JSON-serialized payload digest instead of throwing on `undefined` property values | Regression test with `undefinedField: undefined` passes (`digest` 64-hex); `probe-08` rerun `boundToolResultDataDefined: true` |
+| F10 | Low | **Implemented and verified** | `src/farmbench/providers/mock.ts#MockProvider.invoke` returns `JSON.stringify({ calls: [], note: "mock response to: …" })`, a parseable envelope that keeps the echo | `probe-10` rerun: `outcome: completed`, 4 turns; regression tests `MockProvider emits a parseable call envelope` and the model-derived day-loop test completes |
+
+### Intentional behavior changes
+
+- `window.trimmedSections` now includes the terminal `floor` step and the
+  window exposes `charsCut`/`preTrimChars`; `window.overflow` still means "the
+  prompt could not be brought inside the window", so `context_overflow` gating
+  is unchanged.
+- Default provider days now reserve completion space from the prompt window
+  even when the operator does not set `maxTokens`.
+- `MockProvider` responses are now valid call envelopes (`{"calls":[]}`)
+  instead of free text; the old echo is preserved in the `note` field.
+- Finalized run archives now include a `transcript.json` file derived from the
+  store transcript; `timeline` reads it as its preferred source and still
+  falls back to the store when the file is absent.
+

@@ -49,3 +49,7 @@ Wet 20% case, after 90 nights:
   conserved, invariants pass; the invariant does not yet assert provenance↔inventory
   equality (finding F-05).
 
+
+**Post-fix (2026-12-31):** *enforced* — `assertForageState` now requires an integer
+`quantityKg` and equality with the backing inventory row, and `syncForageProvenance`
+reconciles a provenance lot right after a ration draw.

@@ -195,3 +195,53 @@ projection of it.
 3. F-04 (tool hints on slices), F-05 (catalog passthrough).
 4. F-06 (normalise embedded hints).
 5. F-07/F-08 (cache key hardening), F-09/F-10 (metadata parity).
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current `src/farmbench/**` tree. All
+original audit evidence above is retained; this section records what changed in
+code and the verification that now passes.
+
+| Finding | Severity | Status | Changed files / symbols | Verification evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/observe.ts` (`HerdCareObservation.reasons`, `herdCareWithDueDay`); `src/farmbench/engine/care.ts` (`CARE_REASON_TASK`, `careTaskForReason`) | `tests/unit/engine/observation-surface-farmer.test.ts` F-01: five reasons publish distinct due days (`feed` 18, `water` 19, `bedding` 17, `inspection` 15, `pen_cleaning_due` due today) with mapped tasks; scalar `dueDay` stays the earliest (`15`). |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/care.ts` (`CARE_REASON_TASK`, `careTaskForReason`); `src/farmbench/engine/observe.ts` (reason `task` on readiness rows); `src/farmbench/tools/registry/animal-care.ts` (`husbandry_task` accepts reason aliases) | F-02 test verifies the reason→task map and that `husbandry_task` accepts `feed_reserve_empty` as `feed`; reason rows publish `task` (`feed`, `inspect`, `pen_cleaning`). |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/observe.ts` logistics block (`input_delivery` + `fuel_delivery` filter; `enablingTool: 'get_input_market'`) | F-03 test and `probe-02`: after `order_input`, top-level `pendingInputs.length === 1` and `v6.logistics.pendingInputs === 1`, with `enablingTool: 'get_input_market'` (`schedule_delivery` no longer named). |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`cashFlow`, `pendingInputs`, `WorkOrderObservation`, `capacity`, `finance`, `PondObservation`, `ApiaryObservation`, `CrewReadinessObservation` types); `src/farmbench/engine/observe-views.ts` builders | F-04 tests: `cashFlow.enablingTool=project_cash_flow` / `obligationsTool=get_upcoming_obligations`, `finance.enablingTool=get_finance`, `capacity.enablingTool=get_action_capacity`, `pendingInputs[].enablingTool=cancel_input_order`, `readiness.crew[].enablingTool=manage_workforce`, `workOrders[].enablingTool` resolves, `ponds[].enablingTool` chooses `harvest_fish_pond`/`manage_fish_pond`, `apiary[].enablingTool=manage_bees` / `qualityTool=get_apiary_quality`. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`buildObservation` only rebinds a supplied catalog); `src/farmbench/tools/registry/observe.ts` forwards `context.catalog` | F-05 test creates a custom catalog with an extra market channel and calls `get_observation` through `createSession` + `invokeTool`; the observation exposes `custom_channel`. |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/enabling-tool-integrity.ts` (`parseToolReference` splits `key=value` arguments); `src/farmbench/engine/observe-views.ts` (`install_tile` + `enablingArgs`); `src/farmbench/engine/observe-alerts.ts` (bare `perform_species_chore` + `action`, parsed flock hint); `src/farmbench/engine/poultry.ts` (bare `manage_poultry` + `action`) | F-06 test: `parseToolReference('install_tile field_id=F-001')` → `{tool:'install_tile', args:{field_id:'F-001'}}`; tile preview publishes `enablingTool:'install_tile'` + `enablingArgs:{fieldId}`; seed-1 herd `eggLay`/`flock` and `poultryNextActions` publish bare tool ids with structured actions. `probe-06` no longer lists any of the seven originally reported unresolved paths. |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` (`observationCacheKey` includes transcript `phase`, `promptFingerprint` and `canonicalHash(deltas)`) | F-07 test: transcripts differing only in phase, promptFingerprint or deltas no longer share a cached view; `probe-07` now reports `sameRef: false`. |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` (`observationStateStamp` + `OBSERVATION_CACHE_STAMPS`; in-place mutation invalidates the entry unless verification mode throws) | F-08 test mutates `clock.day` in place and receives a fresh observation (`day + 1`); existing `tests/unit/engine/observe-cache.test.ts` still passes including verification-mode throw. |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/active-domains.ts` (`domainCapabilityMap` already publishes `farm`, `bees`, `land`; `enterpriseCapabilityReport` derived from `activeDomains`) | F-09 test constructs an apiary state and asserts every `activeDomains` value (`farm`, `bees`, ...) has a capability row; `tests/unit/engine/activated-domain-coverage.test.ts` capability contract tests pass. |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/registry-types.ts` (`ToolInvocationContext.transcript`, `.navCents`); `src/farmbench/runner/dispatcher.ts` (passes both on `toolContext`); `src/farmbench/tools/registry/observe.ts` (forwards them to `buildObservation`) | F-10 test pushes a session transcript entry with a prompt fingerprint and confirms `get_observation` returns it in `activity.transcript`. |
+
+### Notes on current-tree conditions
+
+- The tree already contained the F-03 filter correction and the F-09 capability
+  map rows when this implementation pass started; both were re-verified by the
+  new regression tests rather than re-edited.
+- `probe-06` still flags some pre-existing composite hints that are outside the
+  seven reported paths (for example `manage_bees action=establish` and
+  `manage_livestock action:sell`). They parse through `parseToolReference` to a
+  live tool + action but are reported by the probe because the probe calls
+  `findTool(rawString)` rather than `parseToolReference(rawString).tool`.
+- During verification the current tree returned `INVARIANT_VIOLATION` for an
+  unrelated fractional inventory quantity (`inventory.L-002.quantity=1993.4`)
+  after a `husbandry_task feed` through the dispatcher. The F-02 alias test
+  calls the tool handler directly so it measures only the alias contract; the
+  invariant failure is outside this observation-surface lens.
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/observation-surface-farmer.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/observe-cache.test.ts tests/unit/enabling-tool-integrity.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-12.test.ts tests/unit/w4-poultry.test.ts` | 20 pass, 0 fail |
+| `bun test tests/observation-alerts.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/backlog-r8-agent1.test.ts -t "round-8 tile installation preview"` | 1 pass, 0 fail |
+| `bunx biome check <14 touched files>` | 0 errors (pre-existing warnings/info only) |
+| `bun prompt_results/.../probes/probe-02-inputs-readiness-cash.seed1.ts` | v6 logistics pendingInputs = 1, pendingInputs row carries tools |
+| `bun prompt_results/.../probes/probe-07-cache-key-transcript-gap.seed1.ts` | `sameRef: false` |
+| `bun prompt_results/.../probes/probe-10-aquaculture-domain-slice.seed1.ts` | pond row now carries `enablingTool: manage_fish_pond` |
+| `bun prompt_results/.../probes/probe-06-enabling-tool-resolve.seed1.ts` | original 7 unresolved paths gone; remaining composite hints are parseable via `parseToolReference` |

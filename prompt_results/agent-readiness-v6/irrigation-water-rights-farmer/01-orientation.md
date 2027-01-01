@@ -1,5 +1,9 @@
 # Stage 1 — Orientation
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** `get_water_status` (`*`), `get_field_status` (`*`), `get_weather_forecast` (`*`),
 `get_climate` (`*`), `get_upcoming_obligations` (`*`): can the agent see rights, wells, annual
 use, drought-adjusted flow, stage windows, frost outlook, energy costs, the payable wall and the

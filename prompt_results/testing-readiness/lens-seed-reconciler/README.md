@@ -11,6 +11,12 @@ Audit of `prompts/testing_prompts/51-lens-seed-reconciler.md` against the curren
 - `selectLensCounterfactualSeed()` does not grade only profitable seeds: none of seeds 2, 3, 1 clears the profitability floor, so it returns the fallback seed `3`, which the artifact itself marks `profitable: false`.
 - The V5 publication gate passes on artifact-derived evidence even with this drift because it rejects neither a `profitable: false` reference nor stale `lensCounterfactuals`; `evaluateValidityGates` has no lens-counterfactual check at all.
 
+## Post-implementation verdict (2026-12-31)
+
+The lens-harness and publication-gate defects are fixed and enforced: crop-yield lenses now price a positive delta, the seed-selection copy states the relative-delta-fixture contract, V5 and the reference-sample gate verify the lens ledger, and the drift checker covers `proxy` and equal arm hashes.
+
+**One item is Blocked:** the committed `docs/reference/scripted-year-baseline.json` was not regenerated (forbidden for this task). It still records 120 lenses and pre-fix hashes/NAV, while the live catalog has 122. `bun scripts/check-reference-year.ts` therefore remains red, and `referencePolicyEvidenceFromArtifact()` fails closed (`null`) so V5 cannot pass on the stale artifact. Regenerating with `bun run reference:year` is required in a normal environment; every other defect listed in `findings-and-fixes.md` is implemented and tested.
+
 ## Check results
 
 | Check | Result | Evidence |

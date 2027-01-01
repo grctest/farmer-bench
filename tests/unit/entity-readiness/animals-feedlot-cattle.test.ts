@@ -5,6 +5,7 @@ import {
   scheduleSyncProtocol,
   transferEmbryo,
 } from '../../../src/farmbench/engine/advanced-reproduction.ts';
+import { callVetLivestock } from '../../../src/farmbench/engine/livestock/call-vet.ts';
 import { CALIBRATED_START_WEIGHT_KG } from '../../../src/farmbench/engine/livestock.ts';
 import {
   advanceHerdGestation,
@@ -12,14 +13,19 @@ import {
 } from '../../../src/farmbench/engine/livestock-breeding.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
+  FEEDLOT_PLACEMENT_AGE_DAYS,
   FEEDLOT_PURCHASE_WEIGHT_KG,
-  WEAN_MIN_AGE_DAYS,
 } from '../../../src/farmbench/engine/livestock-growth.ts';
 import {
   COHORT_START_WEIGHT_KG,
   cohortStatus,
 } from '../../../src/farmbench/engine/livestock-health.ts';
-import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  ammoniaPpmForHerd,
+  herdDiscipline,
+  penConditionBand,
+  penConditionGainFactor,
+} from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   beefCarcassGrade,
   beefCarcassGradeForHerd,
@@ -27,25 +33,32 @@ import {
   processorWeightBounds,
 } from '../../../src/farmbench/engine/livestock-processing.ts';
 import {
+  cattlePhaseForHerd,
+  feedlotPhaseForDaysOnFeed,
   heatIntakeFactor,
   thermalBandsForDay,
 } from '../../../src/farmbench/engine/livestock-ration.ts';
 import { gradeMultiplier } from '../../../src/farmbench/engine/market-sale-paths.ts';
 import { domainObservationAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { forecastWeatherWithConfidence } from '../../../src/farmbench/engine/weather.ts';
 import { manageLivestockFollowups } from '../../../src/farmbench/tools/livestock/registry-livestock-followups.ts';
+import { callVetLivestock as reexportedCallVetLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-husbandry.ts';
 import {
   breedingSpeciesForHerd,
   buyLivestock,
   canonicalSpeciesId,
 } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { housingToolEntries } from '../../../src/farmbench/tools/registry/housing.ts';
-import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
+import {
+  findTool,
+  TOOL_REGISTRY,
+} from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-feedlot-cattle]]
 const catalog = await loadCatalogBundle();
@@ -188,7 +201,7 @@ describe('feedlot readiness — FL-03 purchase weight', () => {
     );
     expect(herd?.avgWeightKg).toBe(FEEDLOT_PURCHASE_WEIGHT_KG);
     expect(herd?.daysSinceBirth).toBeGreaterThanOrEqual(
-      WEAN_MIN_AGE_DAYS['feedlot'] ?? 0,
+      FEEDLOT_PLACEMENT_AGE_DAYS,
     );
   });
 
@@ -257,7 +270,7 @@ describe('feedlot readiness — FL-02 carcass grade', () => {
   });
 });
 
-describe('feedlot readiness — FL-04 nightly phase discipline', () => {
+describe('feedlot readiness — FL-03 nightly phase discipline', () => {
   const args = {
     seed: 'feedlot-phase',
     day: 40,
@@ -266,23 +279,51 @@ describe('feedlot readiness — FL-04 nightly phase discipline', () => {
     night: true,
     clockOrdinal: 40,
   };
-  const pen = (phase: 'starter' | 'grower') =>
+  const pen = (phase: 'starter' | 'grower' | 'finisher') =>
     feedlotHerd({
-      daysSinceBirth: 200,
+      daysSinceBirth: 250,
       feedLot: { components: ['cattle-grain', 'hay'], phase },
     });
 
-  test('positive: a 200-day pen fed starter loses gain versus a grower-labelled pen', () => {
+  test('positive: feedlot phase bands run from days on feed, not age from birth', () => {
+    // Placed at age 180: days on feed 0 -> starter, 70 -> grower, 140 -> finisher.
+    expect(cattlePhaseForHerd('feedlot', 180)).toBe('starter');
+    expect(cattlePhaseForHerd('feedlot', 250)).toBe('grower');
+    expect(cattlePhaseForHerd('feedlot', 320)).toBe('finisher');
+    expect(feedlotPhaseForDaysOnFeed(0)).toBe('starter');
+    expect(feedlotPhaseForDaysOnFeed(70)).toBe('grower');
+    expect(feedlotPhaseForDaysOnFeed(140)).toBe('finisher');
+    expect(cattlePhaseForHerd('feedlot', 360)).toBe('finisher');
+    expect(cattlePhaseForHerd('beef_cow_calf', 200)).toBe('grower');
+  });
+
+  test('positive: a starter declaration mid-finish loses gain versus the expected grower band', () => {
     const starterFed = herdDiscipline(pen('starter'), args);
     const growerFed = herdDiscipline(pen('grower'), args);
     expect(starterFed.gainMultiplier).toBeLessThan(growerFed.gainMultiplier);
+    expect(starterFed.gainMultiplier).toBeCloseTo(0.8, 3);
     expect(starterFed.notices.join(' ')).toContain('cattle phase missed');
   });
 
-  test('negative: the age-appropriate phase keeps full gain', () => {
+  test('negative: the phase-appropriate declaration keeps full gain', () => {
     const aligned = herdDiscipline(pen('grower'), args);
     expect(aligned.gainMultiplier).toBe(1);
     expect(aligned.notices.join(' ')).not.toContain('cattle phase missed');
+  });
+
+  test('negative: omitting the phase does not bypass the night check', () => {
+    const omitted = feedlotHerd({
+      daysSinceBirth: 250,
+      feedLot: { components: ['cattle-grain', 'hay'] },
+    });
+    const discipline = herdDiscipline(omitted, args);
+    expect(discipline.gainMultiplier).toBeLessThan(1);
+    expect(discipline.notices.join(' ')).toContain('cattle phase missed');
+    const firstBand = feedlotHerd({
+      daysSinceBirth: 200,
+      feedLot: { components: ['cattle-grain', 'hay'] },
+    });
+    expect(herdDiscipline(firstBand, args).gainMultiplier).toBe(1);
   });
 });
 
@@ -471,5 +512,268 @@ describe('feedlot readiness — FL-06 facility seam', () => {
       { catalog },
     );
     expect(unknown.code).toBe('UNKNOWN_ID');
+  });
+});
+
+function invokeToolByName(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+) {
+  const tool = findTool(name);
+  if (tool === undefined) throw new Error(`missing tool ${name}`);
+  return tool.invoke(state, args, {
+    catalog,
+    seed: 'feedlot-audit-2026',
+  });
+}
+
+describe('feedlot readiness — FL-02 carcass outlet parity', () => {
+  const finished = () =>
+    feedlotHerd({
+      id: 'H-FL-OUTLET',
+      head: 10,
+      valueCents: 1_200_000,
+      avgWeightKg: 650,
+      daysSinceBirth: 360,
+      healthPct: 95,
+      conditionScore: 4,
+      feedLot: { components: ['cattle-grain', 'hay'], phase: 'finisher' },
+    });
+
+  test('positive: both carcass outlets settle the same carcass-lb basis', () => {
+    const market = invokeToolByName(
+      'send_to_processing',
+      stateWith(finished()),
+      {
+        species: 'feedlot',
+        headCount: 2,
+      },
+    );
+    expect(market.code).toBe('OK');
+    const marketData = market.data as {
+      basePayoutCents: number;
+      carcassGrade: string;
+      payoutBasis: string;
+    };
+    const delivery = invokeToolByName(
+      'manage_livestock',
+      stateWith(finished()),
+      {
+        action: 'processor_delivery',
+        herdId: 'H-FL-OUTLET',
+        headCount: 2,
+      },
+    );
+    expect(delivery.code).toBe('OK');
+    const deliveryData = delivery.data as {
+      basePayoutCents: number;
+      carcassGrade: string;
+    };
+    expect(deliveryData.carcassGrade).toBe(marketData.carcassGrade);
+    expect(marketData.payoutBasis).toContain('62% dressing');
+    expect(
+      Math.abs(deliveryData.basePayoutCents - marketData.basePayoutCents),
+    ).toBeLessThanOrEqual(2);
+  });
+
+  test('negative: a 400 kg feedlot pen is refused NOT_READY on both outlets', () => {
+    const light = feedlotHerd({
+      id: 'H-FL-LIGHT',
+      head: 10,
+      avgWeightKg: 400,
+      daysSinceBirth: 300,
+      healthPct: 95,
+      conditionScore: 4,
+      feedLot: { components: ['cattle-grain', 'hay'], phase: 'grower' },
+    });
+    const base = stateWith(light);
+    const market = invokeToolByName('send_to_processing', base, {
+      species: 'feedlot',
+      headCount: 2,
+    });
+    expect(market.code).toBe('NOT_READY');
+    expect(market.state.finance.cashCents).toBe(base.finance.cashCents);
+    expect(market.state.livestock[0]?.head).toBe(10);
+    const delivery = invokeToolByName('manage_livestock', base, {
+      action: 'processor_delivery',
+      herdId: 'H-FL-LIGHT',
+      headCount: 2,
+    });
+    expect(delivery.code).toBe('NOT_READY');
+    expect(delivery.state.finance.cashCents).toBe(base.finance.cashCents);
+    expect(delivery.state.livestock[0]?.head).toBe(10);
+  });
+});
+
+describe('feedlot readiness — FL-04 pre-purchase facility disclosure', () => {
+  test('positive: the guide publishes both feedlot facilities with capacity and CFO class', () => {
+    const result = invokeToolByName('get_livestock_guide', starter(), {
+      species: 'feedlot',
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      facilities: readonly {
+        id: string;
+        designHeadCapacity: number;
+        isCfo: boolean;
+      }[];
+      forecast: { heatStressIndex: number };
+    };
+    const barn = data.facilities.find(
+      (facility) => facility.id === 'facility_beef_confinement_barn',
+    );
+    const lot = data.facilities.find(
+      (facility) => facility.id === 'facility_beef_open_lot',
+    );
+    expect(barn?.designHeadCapacity).toBe(600);
+    expect(barn?.isCfo).toBe(true);
+    expect(lot?.designHeadCapacity).toBe(1000);
+    expect(lot?.isCfo).toBe(false);
+    expect(Number.isFinite(data.forecast.heatStressIndex)).toBe(true);
+    const herdGuide = invokeToolByName('get_herd_guide', starter(), {});
+    expect(herdGuide.code).toBe('OK');
+    expect(
+      (
+        herdGuide.data as {
+          facilities: readonly { id: string; isCfo: boolean }[];
+        }
+      ).facilities.some(
+        (facility) =>
+          facility.id === 'facility_beef_confinement_barn' &&
+          facility.isCfo === true,
+      ),
+    ).toBe(true);
+    for (const facilityId of [
+      'facility_beef_confinement_barn',
+      'facility_beef_open_lot',
+    ]) {
+      const bought = invokeToolByName('buy_livestock', starter(), {
+        species: 'feedlot',
+        head: 10,
+        facilityId,
+      });
+      expect(bought.code).toBe('OK');
+      expect(
+        (
+          bought.state.livestock.find((herd) => herd.speciesId === 'feedlot') as
+            | { facilityId?: string }
+            | undefined
+        )?.facilityId,
+      ).toBe(facilityId);
+    }
+  });
+
+  test('negative: buy_livestock facilityId advertises cattle facilities, not swine-only', () => {
+    const buy = findTool('buy_livestock');
+    expect(buy).toBeDefined();
+    const schema = JSON.stringify(buy?.inputSchema ?? {});
+    expect(schema).toContain('facility_beef_confinement_barn');
+    expect(schema).not.toContain('Optional swine facility id');
+  });
+});
+
+describe('feedlot readiness — FL-05 pen condition without the predation seam', () => {
+  const loaded = feedlotHerd({ head: 40, manureKg: 40 * 19 * 30 });
+  const muckedOut = feedlotHerd({ head: 40, manureKg: 0 });
+
+  test('positive: a stale unregistered pen is muddy and pays the 0.85 gain factor', () => {
+    expect(loaded.predation).toBeUndefined();
+    expect(penConditionBand(loaded)).toBe('muddy');
+    expect(penConditionGainFactor(loaded)).toBe(0.85);
+    expect(ammoniaPpmForHerd(loaded)).toBeGreaterThan(0);
+  });
+
+  test('negative: a freshly cleaned pen is clean with full gain', () => {
+    expect(penConditionBand(muckedOut)).toBe('clean');
+    expect(penConditionGainFactor(muckedOut)).toBe(1);
+  });
+});
+
+describe('feedlot readiness — FL-06 manage_livestock description', () => {
+  test('positive: the description lists call_vet and processor_delivery', () => {
+    const tool = findTool('manage_livestock');
+    expect(tool?.description).toContain('call_vet');
+    expect(tool?.description).toContain('processor_delivery');
+    expect(tool?.description).toContain('issue_vet_script');
+  });
+
+  test('negative: an unknown action still returns VALIDATION_ERROR', () => {
+    const result = invokeToolByName(
+      'manage_livestock',
+      stateWith(feedlotHerd()),
+      {
+        action: 'not_a_real_action',
+      },
+    );
+    expect(result.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('feedlot readiness — FL-07 delivery acceptance default grade', () => {
+  test('positive: a feedlot delivery carries the derived beef grade', () => {
+    const result = invokeToolByName(
+      'manage_livestock',
+      stateWith(
+        feedlotHerd({
+          id: 'H-FL-GRADE',
+          avgWeightKg: 650,
+          daysSinceBirth: 360,
+          feedLot: { components: ['cattle-grain', 'hay'], phase: 'finisher' },
+        }),
+      ),
+      { action: 'processor_delivery', herdId: 'H-FL-GRADE', headCount: 1 },
+    );
+    expect(result.code).toBe('OK');
+    expect((result.data as { carcassGrade: string }).carcassGrade).toBe(
+      'prime',
+    );
+    expect((result.data as { carcassGrade: string }).carcassGrade).not.toBe(
+      'A',
+    );
+  });
+
+  test('negative: acceptance without a grade never emits a non-beef label', () => {
+    const acceptance = processorDeliveryAcceptance({
+      head: 60,
+      avgWeightKg: 650,
+      minWeightKg: 390,
+      maxWeightKg: 910,
+      welfareScore: 90,
+    });
+    expect(acceptance.grade).toBe('standard');
+    expect(acceptance.grade).not.toBe('A');
+  });
+});
+
+describe('feedlot readiness — FL-08 head and individual invariant', () => {
+  test('positive: head equals the living individual rows', () => {
+    const herd = feedlotHerd({
+      head: 2,
+      individuals: [
+        { id: 'A-1', herdId: 'H-FEEDLOT', status: 'active' },
+        { id: 'A-2', herdId: 'H-FEEDLOT', status: 'active' },
+      ],
+    });
+    expect(() => assertStateInvariants(stateWith(herd))).not.toThrow();
+  });
+
+  test('negative: head greater than the active rows fails with a TypeError', () => {
+    const herd = feedlotHerd({
+      head: 3,
+      individuals: [
+        { id: 'A-1', herdId: 'H-FEEDLOT', status: 'active' },
+        { id: 'A-2', herdId: 'H-FEEDLOT', status: 'dead' },
+      ],
+    });
+    expect(() => assertStateInvariants(stateWith(herd))).toThrow(
+      /head must equal the living individual rows/,
+    );
+  });
+});
+
+describe('feedlot readiness — FL-09 callVetLivestock anchor', () => {
+  test('positive: the registry re-exports the engine implementation', () => {
+    expect(reexportedCallVetLivestock).toBe(callVetLivestock);
   });
 });

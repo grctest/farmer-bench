@@ -2,33 +2,37 @@
 
 Audit of `prompts/extra-prompts/validity/02-fairness-knob-pinning-farmer.md`.
 Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-29.
+Implementation status appended on 2027-01-01.
 
 ## Verdict
 
-**Fail-closed at the section, broken at the pin.**
+**Implemented at the root cause — all eight findings (F1–F8) are fixed and regression-tested.**
 
-- A missing fairness evidence section does fail closed: `evaluateValidityGates` returns V1 `pass:false` with `required evidence was not supplied`, and `farmbench publish` refuses (exit 1, `allowed:false`).
-- But the fairness record itself is not verifiable end-to-end:
-  - V1 is **unsatisfiable on the production verifier path**. `evaluateFairness` requires every model's `seedSetHash` to equal both the season-seed commitment (`commitSeasonSeed`) and the manifest-recomputed seed-set hash (`canonicalHash({domain:'farmbench-fairness-seed-set-v1', ...})`). Those are different values, so V1 fails with `fairness=mismatch` even when every other V1 condition holds (`runtime-probed`, seed 1).
-  - Four of the pin hashes (`startStateHash`, `promptHash`, `toolsHash`, `settingsHash`) have **no producer and no recomputation** anywhere in `src/`. All four may be empty strings and V1 still passes (`runtime-probed`).
-  - The **catalog** changes what the model sees (prices, crop rows, calibration) but has no field in `FairnessModelEvidence`; changing a catalog price changes the seed-1 observation hash while V1 never compares catalogs (`runtime-probed`).
-- Two further reachable defects break knob pinning: `--observability missing` crashes `createRun` (`unknown observability level: missing`), and the agent-facing `get_validity_status` tool never names the observation-affecting knobs or their evidence pins.
+- Missing fairness evidence still fails closed: `evaluateValidityGates` returns V1 `pass:false` (`required evidence was not supplied`) and `farmbench publish` refuses.
+- V1 is now **satisfiable on the production verifier path**: the committed seed-set hash is recomputed in the fairness domain from the sealed attempt manifests, independent of the season-seed commitment (F1).
+- All seven pin hashes (`seedSetHash`, `startStateHash`, `promptHash`, `rulesHash`, `toolsHash`, `settingsHash`, `catalogHash`) are produced from manifests, required non-empty, and independently recomputed by V1 (F2, F3).
+- The **catalog** is pinned through `catalogHash` derived from `runConfigIdentity.catalogHash` (F3).
+- The season path assembles V1 from sealed manifests via `fairnessBundleFromSeason` and passes `attempts` to `createProductionVerifiers` (F4).
+- `--observability missing` is a valid catalog level (F5), the agent-facing tools publish the fairness knobs and run config (F6), a fresh data dir loads as an empty board (F7), and `assertFairnessSettings` is called by `evaluateFairness` and rejects empty pins (F8).
 
 ## Evidence summary
 
 | Check | Result | Class |
 |---|---|---|
-| V1 fairness record enumerates observing knobs | partial — 7 hashes + 5 knobs, no catalog | `source-verified` |
+| V1 fairness record enumerates observing knobs | yes — 7 hashes + catalogHash + 5 knobs | `source-verified` |
 | Missing V1 section fails closed | yes — `required evidence was not supplied` | `runtime-probed` |
 | Unset run knob fails closed | yes — `runKnobsPinned=false` | `runtime-probed` |
-| V1 passes with empty pin hashes | **yes** — fail-open on 4 pins | `runtime-probed` |
-| V1 passes with fabricated pin hashes | **yes** — not recomputed | `runtime-probed` |
-| V1 satisfiable with production verifiers | **no** — `fairness=mismatch` (seed 1) | `runtime-probed` |
-| Catalog pinned by V1 | **no** — observation changes, no V1 field | `runtime-probed` |
-| `--observability missing` reachable | **no** — RangeError from catalog | `runtime-probed` |
+| V1 passes with empty pin hashes | **no** — `pinHashesPresent=false` | `runtime-probed` |
+| V1 passes with fabricated pin hashes | **no** — `fairness=mismatch` | `runtime-probed` |
+| V1 satisfiable with production verifiers | **yes** — V1 `pass:true` (seed 1) | `runtime-probed` |
+| Catalog pinned by V1 | **yes** — `catalogHash` compared and recomputed | `runtime-probed` |
+| `--observability missing` reachable | **yes** — resolves and runs | `runtime-probed` |
 | Publication withheld on missing V1 | yes — `publish` exit 1, `allowed:false` | `runtime-probed` |
-| Agent orientation exposes fairness knobs | no — gate ids only | `runtime-probed` |
-| Fairness evidence assembled from a season | no — no collector builds V1 | `source-verified` |
+| Agent orientation exposes fairness knobs | **yes** — `get_validity_status.fairness.knobs`, `get_observation.runConfig` | `runtime-probed` |
+| Fairness evidence assembled from a season | **yes** — `fairnessBundleFromSeason` wired into the season CLI | `source-verified` |
+
+Implementation details and per-finding evidence are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Report contents
 
@@ -47,5 +51,5 @@ Re-derived from the current tree with fixed-seed (`--seed 1`) probes on 2026-12-
 
 - Evidence classes: `source-verified` (file/symbol pair with a live-caller chain) and `runtime-probed` (fixed-seed `--seed 1` probe output recorded under `probes/`).
 - Probes run against `createRun({seed:'1'})`, `createSession`, `invokeTool` (the public dispatcher surface), `evaluateValidityGates`/`validityReleaseReport`, and the `farmbench validity` / `farmbench publish` CLI. No model provider was invoked.
-- Probe sources and raw outputs are in `probes/`. No `src/`, test, catalog, config or `lat.md/` file was modified.
+- Probe sources and raw outputs are in `probes/`. Findings F1–F8 were subsequently implemented in `src/` with regression tests; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 

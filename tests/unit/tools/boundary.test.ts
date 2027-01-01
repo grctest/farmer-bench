@@ -151,9 +151,12 @@ describe('exception classification', () => {
   });
 
   test('legacy codes map onto the canonical taxonomy', () => {
-    expect(canonicalToolCode('UNKNOWN_TOOL')).toBe('NOT_FOUND');
-    expect(canonicalToolCode('UNKNOWN_LOT')).toBe('UNKNOWN_LOT');
     expect(canonicalToolCode('INSUFFICIENT_FUNDS')).toBe('INSUFFICIENT_CASH');
+    expect(canonicalToolCode('UNKNOWN_LOT')).toBe('UNKNOWN_LOT');
+    // Dispatcher boundary guards are current codes, not legacy aliases: they
+    // must survive the envelope unchanged so the guard name reaches the caller.
+    expect(canonicalToolCode('UNKNOWN_TOOL')).toBe('UNKNOWN_TOOL');
+    expect(canonicalToolCode('TOOL_NOT_AVAILABLE')).toBe('TOOL_NOT_AVAILABLE');
   });
 });
 

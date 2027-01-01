@@ -202,3 +202,42 @@ friction), **Low** (localized schema/doc/helper drift).
   `isBreedingReady` defaults to the minimum age, so this is lenient rather than
   blocking.
 
+
+## Implementation status
+
+Re-verified 2026-12-30 against current `src/farmbench` after remediation. Every
+originally open finding is now implemented and covered by an executable
+regression; there are no Blocked items. Evidence class: `runtime-probed`
+(targeted `bun test` runs) plus `source-verified` for the inspected seams.
+
+| Finding | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| AR-01 | Medium | Implemented and verified | `engine/advanced-reproduction.ts` (`SYNC_PROTOCOL_ALIASES`, `normalizeSyncProtocolId`, `isSyncProtocolId`, `syncProtocolCatalogue`, `syncProtocolCostCents`); `tools/registry/advanced-reproduction.ts` (`get_advanced_reproduction_status` catalogue/eligibleSpecies) | `cosynch alias is accepted and the status tool publishes the protocol catalogue`; unknown id still `UNKNOWN_PRODUCT` (`reproduction tools are reachable through the dispatcher`) |
+| AR-02 | Medium | Implemented and verified | `engine/advanced-reproduction.ts` (`scheduleSyncProtocol` insemination persistence + `SEMEN_FEES_CENTS`, `advanceReproductionNight` applies persisted insemination and writes `breedingInputs`); `engine/state/herd-state.ts` (`SyncProtocolRecord` optional insemination fields); `tools/registry/advanced-reproduction.ts` (input schema + handler read); `tools/registry-types.ts` (aliases); `lat.md/livestock.md` | `timed AI persists and applies sire, semen SKU and nitrogen selection`; premium > standard > bargain conception and 0% tank penalty asserted |
+| AR-03 | High | Implemented and verified | `engine/livestock-tick.ts` (`donorGenetics` capture, detail forwarding, herd-mode `writeHerdCalvingGenetics`, stamp deletion); `engine/livestock-detail-tick.ts` (`HerdDetailTickInput.donorGenetics`, `calveAnimals` `damEpds`, donor `damId`/EPDs/inbreeding override); `engine/livestock-breeding.ts` and `engine/advanced-reproduction.ts` (`embryoDonorGenetics` clearing) | `embryo-transfer donor genetics reach the live detail birth path` asserts `damId = donorHerdId`, donor EPDs and `inbreedingCoefficient`; also asserts the stamp clears at gestation |
+| AR-04 | Medium | Implemented and verified | `engine/advanced-reproduction.ts` (`transferEmbryo` donor readiness gate, donor-side record, per-herd `prunedTransfers`, monotonic transfer id); `engine/state/invariants-extra.ts` (transfer cap, id uniqueness, shape/insemination validation) | `embryo transfers prune capped history, record the donor and gate donor readiness` (9th transfer succeeds, donor list capped at 8, thin donor refused, invariant sweep rejects over-cap/duplicate ids) |
+| AR-05 | Medium | Implemented and verified | `engine/advanced-reproduction.ts` (`reproductionReadiness`, `notReadyResult`, `advancedReproductionAlerts` failed-conception recovery + AI date); `tools/registry/advanced-reproduction.ts` (status readiness for all breedable herds) | `status lists breedable herd readiness and failed protocols raise recoverable alerts`; `scheduling respects the same readiness floor` asserts side-specific refusal data |
+| AR-06 | Low | Implemented and verified | `engine/advanced-reproduction.ts` (parturition row `sourceHerdId`); `engine/livestock.ts` (purge matches `sourceHerdId`); `engine/observe-alerts.ts` (alert names recipient); `tools/registry/foundation.ts` and `engine/observe-views.ts` (`calvingDue` matches `sourceHerdId`) | `ET forecast rows carry the recipient herd id and calving alerts name it` |
+| AR-07 | Low | Implemented and verified | `tools/registry/advanced-reproduction.ts` (explicit narrow `inputSchema` per tool); `tools/registry.ts` (`REQUIRED_TOOL_ARGS` for both tools); `tools/input-schema-fallbacks.ts` (narrow `TOOL_ARG_KEYS_BY_NAME`); `tools/registry-types.ts` (alias normalization) | `tests/reproduction-schema.test.ts` (closed schemas, required ids, unrelated keys rejected); `reproduction schemas require identifiers and reject unrelated keys`; `tests/unit/w3-schema.test.ts` |
+| AR-08 | Low | Implemented and verified | `tools/registry/advanced-reproduction.ts` (description names 7/10/14-day resolution, not next Night) | `protocol description publishes 7/10/14-day resolution instead of next-Night` |
+| AR-09 | Medium | Implemented and verified | `engine/advanced-reproduction.ts` (`eweCostCents` species calibration, `EMBRYO_TRANSFER_COST_CENTS` 30000 + `EMBRYO_TRANSFER_COST_CENTS_BY_SPECIES` cow 30000/ewe 6000, `embryoTransferCostCents`); `lat.md/livestock-systems.md` | `published fees make one cow or ewe ET and sheep timed AI expectancy positive` (uses default cull head value and standard conception floor) |
+
+### Intentional behaviour changes
+
+- `schedule_sync_protocol` now charges the species-calibrated protocol fee plus
+  the semen tier fee (`SEMEN_FEES_CENTS`), defaulting to the `standard` tier when
+  `semenSku` is omitted; the returned `data.costCents` is the total.
+- Timed-AI conception now uses the persisted insemination selection and writes
+  `breedingInputs`; leaving the selection unset still yields the historical
+  `standard`/full-tank chance.
+- Embryo-transfer fees are now 30,000 c (cattle) and 6,000 c (sheep) instead of
+  the structurally loss-making 250,000 c; the successful calf is valued through
+  the existing head × cull-quote NAV path.
+- `transfer_embryo` records the same transfer on both the donor and recipient
+  histories and prunes each herd's list to the 8-record cap.
+- `get_advanced_reproduction_status` now returns every breedable herd (and any
+  herd with history) with a `readiness` block, plus a top-level `protocols`
+  catalogue and `eligibleSpecies`; the response also keeps `pending`.
+- Calving clears the `embryoDonorGenetics` stamp by deleting the property rather
+  than writing an explicit `undefined`, which also removes a latent canonical
+  serialization failure on natural and assisted calving.

@@ -103,3 +103,11 @@ same-kind openings collide on a deterministic id and fail the state invariant (F
 - **F113-05 (Medium, new):** deterministic id collides for same-day, same-kind openings.
 - **F113-07 (Low, new):** generated provider schema exposes `kind` untyped with no
   `required`/`enum`.
+
+---
+
+## Implementation status (2026-12-31)
+
+Audit verdict above is the pre-remediation snapshot. Every finding in this stage is
+now **Implemented and verified**; see [README.md](README.md) and
+[findings-and-fixes.md](findings-and-fixes.md) for current status and evidence.

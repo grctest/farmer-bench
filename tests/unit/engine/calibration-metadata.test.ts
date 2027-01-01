@@ -34,4 +34,30 @@ describe('calibration metadata changes the decision', () => {
     ).toBe(false);
     expect(report.publishable).toBe(true);
   });
+
+  test('a measured deviation outside its band tolerance blocks release', () => {
+    const inTolerance = buildCalibrationReport([
+      claim({
+        url: 'https://example.test/ref',
+        testId: 'band-test-1',
+        band: { min: 90, max: 110, tolerancePct: 10 },
+        measuredDeviationPct: 5,
+      }),
+    ]);
+    expect(
+      inTolerance.blockers.some((blocker) => blocker.reason === 'out-of-band'),
+    ).toBe(false);
+    const outOfBand = buildCalibrationReport([
+      claim({
+        url: 'https://example.test/ref',
+        testId: 'band-test-1',
+        band: { min: 90, max: 110, tolerancePct: 10 },
+        measuredDeviationPct: 25,
+      }),
+    ]);
+    expect(
+      outOfBand.blockers.some((blocker) => blocker.reason === 'out-of-band'),
+    ).toBe(true);
+    expect(outOfBand.status).toBe('blocked');
+  });
 });

@@ -149,14 +149,15 @@ describe('observation leakage', () => {
       'event:event-expired',
     );
     expect(observation.deadlines.map((deadline) => deadline.id)).toEqual([
+      'lease_rent:lease-rent-home_place_40-0-1',
       'scheduled:loan-due',
       'lease_rent:obligation-rent-due',
       'obligation:rent-due',
       'filing:insurance_sales_closing',
+      'insurance:rma:sales_closing',
       'lender:review:0',
       'filing:property_tax_installment_1',
       'labour_filing:minimum_wage_report:0',
-      'insurance:rma:dec10_cutoff',
     ]);
     expect(
       observation.activity.postings.map((posting) => posting.memo),

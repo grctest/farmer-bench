@@ -9,15 +9,19 @@ cracked grain, then `harvestGrade()`), and value at reference price minus dockag
 import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
   type: 'json',
 };
-import { janDayOfYearFromRunDay } from '../core/calendar.ts';
+import {
+  daylightHoursForRunDay,
+  janDayOfYearFromRunDay,
+} from '../core/calendar.ts';
 import { ToolInputError } from '../core/errors.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
 import {
-  dayLengthHours,
   nightChillHoursForSoilTemp,
+  SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS,
   WINTER_WHEAT_CRITICAL_DAY_HOURS,
   WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
 } from './chill-photoperiod.ts';
+import { resolveVarietyTraits } from './crop-completion.ts';
 import {
   evaluateCropKillGates,
   type FloweringHeatGroup,
@@ -26,10 +30,12 @@ import {
 import { PROVISIONAL_HARVEST_COST_RATE } from './crop-valuation.ts';
 import {
   type FieldHistoryRecord,
+  hasHistoryRecordForCropYear,
   rotationAcceptance,
   type ZoneHistoryContribution,
   zoneHistoryContributionsFromZones,
 } from './field-history.ts';
+import { rollupZoneScalars, type ZoneScalarRollup } from './field-zones.ts';
 import {
   createFlowerCuttingState,
   FLOWER_GRADES,
@@ -40,7 +46,11 @@ import {
   isFlowerCropId,
 } from './flower-contract.ts';
 import { type FlowerQualityState, isFlowerGrade } from './flower-quality.ts';
-import { GRADE_DISCOUNTS, worstGrade } from './grade-discounts.ts';
+import {
+  DEFAULT_GRADE_DISCOUNT,
+  GRADE_DISCOUNTS,
+  worstGrade,
+} from './grade-discounts.ts';
 import {
   harvestGrade,
   harvestToInventory,
@@ -54,7 +64,9 @@ import {
 } from './pests.ts';
 import {
   advanceCropStandTick,
+  COVER_MIX_FULL_BIOMASS_KG_HA,
   type CropStand,
+  coverMixBiomassKgHa,
   createCropStand,
   type DailyQualityInputs,
   effectiveGddForDay,
@@ -77,7 +89,7 @@ import {
   FLOWERING_HEAT_RULES,
   floweringHeatRecordedFactor,
   hasReplantTriggerForCrop,
-  plantingDateYieldFactor,
+  plantingDateFitnessFactor,
   populationYieldFactor,
   type REPLANT_TRIGGERS,
   replantEconomics,
@@ -87,6 +99,7 @@ import {
   timingSlopeForCrop,
 } from './timing-curves.ts';
 import type { VriZoneSettlement } from './variable-irrigation.ts';
+import { varietyStressSensitivities } from './varieties.ts';
 import {
   type DailyWeather,
   type FieldWeatherProfile,
@@ -95,7 +108,12 @@ import {
   forecastWeatherWithConfidence,
   NEUTRAL_RELATIVE_HUMIDITY_PCT,
 } from './weather.ts';
-import { biologicalYield, hailDamageFactor, yieldPotential } from './yield.ts';
+import {
+  biologicalYield,
+  continuousCornFactorForHistory,
+  hailDamageFactor,
+  yieldPotential,
+} from './yield.ts';
 
 /**
  * Per-zone planting/management params owned by per-zone cropping.
@@ -174,7 +192,7 @@ export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
   potato: 7,
   sugar_beet: 5,
   alfalfa: 5,
-  cover_mix: 5,
+  cover_mix: 0,
   cut_flowers: 5,
   sunflower_flowers: 6.7,
 };
@@ -183,7 +201,7 @@ export const ZONE_GDD_BASE_C: Readonly<Record<string, number>> = {
 export const LEGUME_N_CREDIT_LB_AC: Readonly<Record<string, number>> = {
   soybean: 40,
   alfalfa: 60,
-  cover_mix: 30,
+  cover_mix: 38,
   dry_bean: 15,
 };
 
@@ -302,6 +320,12 @@ export interface ZonePlantInput {
   readonly varietyYieldFactor?: number;
   readonly populationFactor?: number;
   /**
+   * True when the population factor is a cell-scaled transplant stand rather
+   * than a direct-seeded rate; transplant batches are bounded by nursery tray
+   * capacity, so their factor may legitimately sit below the seed floor.
+   */
+  readonly transplantScaled?: boolean;
+  /**
    * Catalog establishment share (typical_final_stand_fraction) applied to the
    * realised yield ceiling exactly as the whole-field planting path does.
    * Omitted means a full stand.
@@ -310,6 +334,12 @@ export interface ZonePlantInput {
   readonly targetPopulationPerAcre?: number;
   readonly planterDepthIn?: number;
   readonly downForcePsi?: number;
+  /**
+   * Establishment multiplier from the planter setup (seedbed/down-force factor
+   * × plate/meter/tender setup factor), computed by the zone commit so a zoned
+   * stand is priced with the same establishment terms as a whole-field stand.
+   */
+  readonly establishmentFactor?: number;
   readonly rowSpacingM?: number;
   readonly seedSkuId?: string;
   readonly seedLotId?: string;
@@ -319,6 +349,10 @@ export interface ZonePlantInput {
   readonly gddTarget?: number;
   readonly baseTempC?: number;
   readonly upperTempC?: number;
+  /** Catalog `gdd.vernalization_included` flag, mirrored from the whole-field path. */
+  readonly vernalizationIncluded?: boolean;
+  /** Catalog `gdd.photoperiod_response`, mirrored from the whole-field path. */
+  readonly photoperiodResponseClass?: 'long_day' | 'day_neutral';
   /** Catalog cutting plan for repeat-cut flowers; never caller-authored. */
   readonly cuttingPlan?: {
     readonly expected_cuts_per_year: number;
@@ -419,14 +453,18 @@ export function validateZonePlant(
     };
   }
   if (input.populationFactor !== undefined) {
+    const minimumPopulationFactor = input.transplantScaled === true ? 0 : 0.2;
     if (
       !Number.isFinite(input.populationFactor) ||
-      input.populationFactor < 0.2 ||
+      input.populationFactor < minimumPopulationFactor ||
       input.populationFactor > 1.5
     ) {
       return {
         error: 'VALIDATION_ERROR',
-        detail: 'populationFactor must be within 0.2..1.5',
+        detail:
+          input.transplantScaled === true
+            ? 'populationFactor must be within 0..1.5'
+            : 'populationFactor must be within 0.2..1.5',
       };
     }
   }
@@ -497,7 +535,7 @@ function zoneValuationFor(input: ZonePlantInput, expectedCutsPerYear = 1) {
       referencePriceCentsPerUnit * PROVISIONAL_HARVEST_COST_RATE,
     ),
     expectedCutsPerYear,
-    standLifeYears: input.standLifeYears ?? (kind === 'perennial' ? 4 : 1),
+    standLifeYears: input.standLifeYears ?? (kind === 'perennial' ? 6 : 1),
     establishmentCostCentsPerAcre: input.establishmentCostCentsPerAcre ?? 0,
   };
 }
@@ -516,13 +554,14 @@ export function plantZone(
   if (validated.error !== undefined) {
     throw new TypeError(`${validated.error}: ${validated.detail}`);
   }
-  const slope = timingSlopeForCrop(input.cropId);
   // Timing tables are Jan-based extension dates; zone inputs carry
-  // March-based run days, so convert before pricing.
-  const plantingFitness =
-    slope === null
-      ? 1
-      : plantingDateYieldFactor(slope.crop, janDayOfYearFromRunDay(input.day));
+  // March-based run days, so convert before pricing. The whole-field and zoned
+  // paths share the single planting-date authority so field shape cannot change
+  // the date fitness.
+  const plantingFitness = plantingDateFitnessFactor(
+    input.cropId,
+    janDayOfYearFromRunDay(input.day),
+  );
   const seedQuality = input.seedQuality ?? 1;
   const varietyYieldFactor = input.varietyYieldFactor ?? 1;
   const populationFactor = input.populationFactor ?? 1;
@@ -553,7 +592,16 @@ export function plantZone(
       populationFactor:
         populationFactor * populationResponse * finalStandFraction,
     }) * Math.max(0, Math.min(2, zoneFactor));
-  const varietyAdjustedPotential = potential * varietyYieldFactor;
+  const varietyAdjustedPotential =
+    potential * varietyYieldFactor * (input.establishmentFactor ?? 1);
+  // A zoned stand must resolve the same variety stress traits as the
+  // whole-field path: drought tolerance dulls water stress and disease
+  // resistance dulls pest stress on both field shapes.
+  const varietyTraits = resolveVarietyTraits(input.varietyId, input.cropId);
+  const zoneSensitivities = varietyStressSensitivities(
+    input.cropId,
+    varietyTraits,
+  );
   const gddTarget = input.gddTarget ?? ZONE_GDD_TARGETS[input.cropId] ?? 1200;
   const baseTempC = input.baseTempC ?? ZONE_GDD_BASE_C[input.cropId] ?? 10;
   // Purpose: a repeat-cut flower zone carries the same catalog cutting plan and
@@ -587,7 +635,14 @@ export function plantZone(
     gddTarget,
     plantingDay: input.day,
     plantingYear: input.yearIndex,
-    ...(input.cropId === 'winter_wheat' ? { vernalizationIncluded: true } : {}),
+    ...(input.vernalizationIncluded === true ||
+    (input.vernalizationIncluded === undefined &&
+      input.cropId === 'winter_wheat')
+      ? { vernalizationIncluded: true }
+      : {}),
+    ...(input.photoperiodResponseClass === undefined
+      ? {}
+      : { photoperiodResponseClass: input.photoperiodResponseClass }),
     populationFactor,
     ...(targetPlantsPerAcre === undefined ? {} : { targetPlantsPerAcre }),
     ...(input.planterDepthIn === undefined
@@ -599,12 +654,34 @@ export function plantZone(
     seedQuality,
     soilClassMultiplier,
     plantingFitness,
+    sensitivities: zoneSensitivities,
     yieldPotentialPerAcre:
       Math.round((varietyAdjustedPotential / cutsPerYear) * 1000) / 1000,
     yieldUnit: input.yieldUnit ?? 'bu',
     ...(flowerCutting === undefined ? {} : { flowerCutting }),
     valuation: zoneValuationFor(input, cutsPerYear),
   });
+  // The planted stand must carry the same planter settings the booking asked
+  // for; a mismatch would silently discard a caller's custom population/depth
+  // or down-force before the first agronomy tick.
+  if (
+    !zoneStandPlanterParity({
+      stand,
+      expected: {
+        ...(input.targetPopulationPerAcre === undefined
+          ? {}
+          : { targetPopulationPerAcre: input.targetPopulationPerAcre }),
+        ...(input.planterDepthIn === undefined
+          ? {}
+          : { planterDepthIn: input.planterDepthIn }),
+        ...(input.downForcePsi === undefined
+          ? {}
+          : { downForcePsi: input.downForcePsi }),
+      },
+    })
+  ) {
+    throw new TypeError(`PLANTER_PARITY_MISMATCH: zone ${input.zoneId}`);
+  }
   return zones.map((zone) =>
     zone.id !== input.zoneId
       ? zone
@@ -623,6 +700,9 @@ export function plantZone(
           ...(input.rowSpacingM === undefined
             ? {}
             : { rowSpacingM: input.rowSpacingM }),
+          ...(input.transplantScaled === true
+            ? { transplantScaled: true }
+            : {}),
           soilTempCAtPlant: input.soilTempC,
           standStatus: 'active' as const,
           ...(input.priorHistory === undefined
@@ -738,6 +818,8 @@ export function advanceZoneTick(
     readonly tMaxC: number;
     /** Fraction of the day's GDD to apply for one tick (default 1 = one day). */
     readonly gddScale?: number;
+    /** Realized solar radiation (MJ/m2/day) scaling thermal time for this tick. */
+    readonly solarMj?: number;
     readonly quality?: ZoneQualityPatch;
     /**
      * Soil temperature for this tick's chilling band (°C). When supplied
@@ -832,21 +914,44 @@ export function advanceZoneTick(
   const thermalGdd =
     gddForDay(stand.baseTempC, input.tMinC, input.tMaxC, stand.upperTempC) *
     (input.gddScale ?? 1);
-  // Mirrors agronomy's photoperiodResponseClassForStand: long-day stands are
-  // those that vernalize (catalog flag, with the winter-wheat id as fallback).
-  const longDay =
+  // Mirrors agronomy's photoperiodResponseClassForStand: catalog response class
+  // wins, with the vernalization flag and winter-wheat id as legacy fallbacks.
+  const responseClass =
+    stand.photoperiodResponseClass ??
+    ((stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat')
+      ? 'long_day'
+      : 'day_neutral');
+  const longDay = responseClass === 'long_day';
+  const vernalizing =
     stand.vernalizationIncluded ?? stand.cropId === 'winter_wheat';
-  const gdd = longDay
-    ? effectiveGddForDay(thermalGdd, undefined, {
-        dayLengthHours: dayLengthHours(input.day, AMES_ANCHOR.latitudeDeg),
-        criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
-        sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
-      }) *
-      vernalizationProgress(
-        stand.vernalizationHours ?? 0,
-        VERNALIZATION_REQUIRED_CHILLING_HOURS,
-      )
-    : thermalGdd;
+  const solar =
+    input.solarMj === undefined
+      ? undefined
+      : {
+          solarMj: input.solarMj,
+          baselineSolarMj: AMES_ANCHOR.solarMjPerM2PerDay,
+          sensitivity: SOLAR_GDD_SENSITIVITY_BY_RESPONSE_CLASS[responseClass],
+        };
+  const gdd =
+    effectiveGddForDay(
+      thermalGdd,
+      undefined,
+      longDay
+        ? {
+            dayLengthHours: daylightHoursForRunDay(input.day),
+            criticalDayLengthHours: WINTER_WHEAT_CRITICAL_DAY_HOURS,
+            sensitivity: WINTER_WHEAT_PHOTOPERIOD_SENSITIVITY,
+            allowCeiling: true,
+          }
+        : undefined,
+      solar,
+    ) *
+    (vernalizing
+      ? vernalizationProgress(
+          stand.vernalizationHours ?? 0,
+          VERNALIZATION_REQUIRED_CHILLING_HOURS,
+        )
+      : 1);
   const chillHoursDelta =
     input.vernalizationHoursDelta ??
     (input.soilTempC === undefined ||
@@ -1121,18 +1226,49 @@ export function canReplantZone(
 }
 
 /**
+ * Biomass-scaled cover-mix nitrogen credit (lb/ac) for one zone stand.
+ * Sync: mirrors the whole-field `applyCoverTermination` scaling so a zoned and
+ * a whole-field stand of the same biomass bank the same nitrogen.
+ */
+export function coverMixZoneNitrogenCreditLbAc(stand: CropStand): number {
+  if (stand.stage === 'failed' || !(COVER_MIX_FULL_BIOMASS_KG_HA > 0)) {
+    return 0;
+  }
+  const catalogCredit = coverMixCatalog.nitrogen_credit_lb_ac ?? 0;
+  const fraction = Math.max(
+    0,
+    Math.min(1, coverMixBiomassKgHa(stand) / COVER_MIX_FULL_BIOMASS_KG_HA),
+  );
+  return Math.round(catalogCredit * fraction);
+}
+
+/**
  * Terminates a cover stand on one zone: clears the stand, credits
  * soil nitrogen, and marks the zone terminated. Neighbor zones are untouched.
+ * The history row records the biomass-scaled nitrogen credit in its own slot
+ * and keys the year to the termination crop year, not the planting year.
  */
 export function terminateZoneCover(
   zones: readonly ZoneWithCrop[],
   zoneId: string,
-  nitrogenCreditLbAc = coverMixCatalog.nitrogen_credit_lb_ac ?? 30,
+  optionsOrNitrogenCredit:
+    | {
+        readonly yearIndex?: number;
+        readonly nitrogenCreditLbAc?: number;
+      }
+    | number = {},
 ): ZoneWithCrop[] {
+  const options =
+    typeof optionsOrNitrogenCredit === 'number'
+      ? { nitrogenCreditLbAc: optionsOrNitrogenCredit }
+      : optionsOrNitrogenCredit;
   return zones.map((zone) => {
     if (zone.id !== zoneId || zone.cropStand === undefined) return zone;
+    const stand = zone.cropStand;
     const { cropStand: _removed, ...rest } = zone;
     void _removed;
+    const nitrogenCreditLbAc =
+      options.nitrogenCreditLbAc ?? coverMixZoneNitrogenCreditLbAc(stand);
     return {
       ...rest,
       standStatus: 'terminated' as const,
@@ -1140,8 +1276,8 @@ export function terminateZoneCover(
         ...(zone.priorCropHistory ?? []),
         {
           cropId: 'cover_mix',
-          yearIndex: zone.plantingYear ?? 0,
-          yieldPerAcre: nitrogenCreditLbAc,
+          yearIndex: options.yearIndex ?? zone.plantingYear ?? 0,
+          nitrogenCreditLbAc,
         },
       ].slice(-4),
     };
@@ -1232,6 +1368,8 @@ export interface ZoneHarvestInput {
   readonly day: number;
   readonly yearIndex: number;
   readonly referencePriceCentsPerUnit: number;
+  /** Field rotation history for the continuous-corn harvest ceiling. */
+  readonly fieldHistory?: readonly FieldHistoryRecord[];
   readonly flowerQuality?: FlowerQualityState;
   readonly flowerGrade?: string | null;
   readonly moisturePct?: number | null;
@@ -1245,6 +1383,14 @@ export interface ZoneHarvestInput {
   readonly fieldLossPct?: number;
   /** Stone-bruise dockage share (fraction) applied to the harvested quantity. */
   readonly stoneDockage?: number;
+  /** Grid season quality residual for this zone; scales stand quality/yield. */
+  readonly gridQualityFactor?: number;
+  /** Persisted field stone load, stamped on the zoned lot's harvest report. */
+  readonly stoneLoad?: number;
+  /** Handled/stone bruise sample (percent) stamped on the zoned lot. */
+  readonly bruisePct?: number;
+  /** Rock-ingestion downtime days stamped on the zoned lot's harvest report. */
+  readonly rockIngestionDowntimeDays?: number;
   /** Crop-aware harvest-grade ceiling (percent moisture); defaults to the zone constant. */
   readonly gradeCeilingPct?: number;
   /** Crop-aware minimum test weight for the grade ladder; defaults to 54. */
@@ -1255,8 +1401,12 @@ export interface ZoneHarvestInput {
   readonly gradeCeiling?: string | null;
   /** Multiplier from harvest quality, disease, sprout and contract settlement. */
   readonly valueFactor?: number;
+  /** State-derived multiplier persisted on the lot for settlement (root crops). */
+  readonly settledValueFactor?: number;
   /** Cracked-grain dockage charged against the per-unit value, cents. */
   readonly dockageCentsPerUnit?: number;
+  /** Persisted holding tier stamped on an ornamental lot at harvest. */
+  readonly holdingMode?: 'cooler' | 'no_cooler';
   /** Immutable storage-quality snapshot stamped on the lot. */
   readonly storageQuality?: InventoryStorageQualityState;
   /** Wet-harvest sprout damage persisted on the lot. */
@@ -1277,6 +1427,10 @@ export interface ZoneHarvestInput {
   readonly shatterFactor?: number;
   /** Acknowledged wrong-header pass: shells and cracks like the field path. */
   readonly headerMismatch?: boolean;
+  /** Legume N credit banked at this harvest, kg/ha (settlement authority). */
+  readonly nitrogenCreditKgHa?: number;
+  /** Crop whose fixed N produced the banked legume credit. */
+  readonly nitrogenCreditSource?: string;
 }
 
 /** A per-zone commodity lot with grade/moisture/dock provenance. */
@@ -1353,12 +1507,20 @@ export function zoneHarvestYieldPerAcre(
     readonly daysDelayed?: number;
     readonly combineLossPct?: number;
     readonly fieldLossPct?: number;
+    /** Crop history for the continuous-corn ceiling; absent keeps it at 1. */
+    readonly fieldHistory?: readonly FieldHistoryRecord[];
+    /** Explicit crop id override when the stand is not the rotation subject. */
+    readonly cropId?: string;
   } = {},
 ): {
   readonly biologicalYieldPerAcre: number;
   readonly harvestedYieldPerAcre: number;
 } {
-  const efficiency = input.harvestEfficiency ?? 0.97;
+  // Ornamental flower lots are hand-cut bunches, not combine-harvested grain:
+  // the whole-field flower path applies no machine efficiency, so the zoned
+  // path must not haircut a bunch count by the 0.97 combine factor either.
+  const efficiency =
+    input.harvestEfficiency ?? (isFlowerCropId(stand.cropId) ? 1 : 0.97);
   const spoilage = isFlowerCropId(stand.cropId)
     ? 0
     : (input.delaySpoilageBuPerDay ?? 0.5) *
@@ -1371,16 +1533,46 @@ export function zoneHarvestYieldPerAcre(
   const keepFactor =
     (1 - Math.max(0, Math.min(100, input.combineLossPct ?? 0)) / 100) *
     (1 - Math.max(0, Math.min(100, input.fieldLossPct ?? 0)) / 100);
+  const continuousCornFactor = continuousCornFactorForHistory(
+    input.fieldHistory,
+    input.cropId ?? stand.cropId,
+  );
   const harvestedYieldPerAcre = Math.max(
     0,
     Math.round(
-      (biologicalYieldPerAcre * efficiency * keepFactor - spoilage) * 1000,
+      (biologicalYieldPerAcre * efficiency * keepFactor * continuousCornFactor -
+        spoilage) *
+        1000,
     ) / 1000,
   );
   return { biologicalYieldPerAcre, harvestedYieldPerAcre };
 }
 
 // @lat: [[flowers#Ornamental flower enterprise#Repeat-cut lifecycle]]
+/** Drops a zone's persisted cut-skip explanation once a cut actually settles. */
+export function withoutZoneFlowerCutSkip<T extends ZoneWithCrop>(zone: T): T {
+  if (zone.flowerCutSkip === undefined) return zone;
+  const { flowerCutSkip: _skip, ...rest } = zone;
+  void _skip;
+  return rest as T;
+}
+
+/** Persists an explained single-zone cut skip on one zone. */
+export function withZoneFlowerCutSkip(
+  zones: readonly ZoneWithCrop[],
+  zoneId: string,
+  skip: {
+    readonly yearIndex: number;
+    readonly cut: number;
+    readonly code: string;
+    readonly detail?: string;
+  },
+): readonly ZoneWithCrop[] {
+  return zones.map((zone) =>
+    zone.id === zoneId ? { ...zone, flowerCutSkip: skip } : zone,
+  );
+}
+
 /**
  * Harvests one zone into its own lot. Gates: stand must exist and be mature
  * (`ZONE_NOT_MATURE`), PHI must have cleared (`ZONE_PHI_BLOCKED`), failed
@@ -1399,14 +1591,17 @@ export function harvestZone(
   if (zone === undefined) {
     throw new TypeError(`ZONE_NOT_FOUND: zone ${input.zoneId} not found`);
   }
-  const stand = zone.cropStand;
-  if (stand?.cropId === 'cover_mix' || input.referencePriceCentsPerUnit <= 0) {
+  const rawStand = zone.cropStand;
+  if (
+    rawStand?.cropId === 'cover_mix' ||
+    input.referencePriceCentsPerUnit <= 0
+  ) {
     throw new ToolInputError(
       `UNSELLABLE_CROP: zone ${input.zoneId} has no saleable grain crop`,
     );
   }
   if (
-    stand === undefined ||
+    rawStand === undefined ||
     zone.standStatus === 'fallow' ||
     zone.standStatus === 'terminated'
   ) {
@@ -1414,21 +1609,40 @@ export function harvestZone(
       `ZONE_NOT_MATURE: zone ${input.zoneId} has no standing crop`,
     );
   }
-  if (stand.stage === 'failed' || zone.standStatus === 'failed') {
+  if (rawStand.stage === 'failed' || zone.standStatus === 'failed') {
     throw new TypeError(
       `ZONE_FAILED: zone ${input.zoneId} stand failed; terminate or replant first`,
     );
   }
   if (!isZoneHarvestReady(zone, input.day, input.yearIndex)) {
     throw new TypeError(
-      `ZONE_NOT_MATURE: zone ${input.zoneId} stage ${stand.stage} gdd ${Math.round(stand.gddAccrued)}/${stand.gddTarget}`,
+      `ZONE_NOT_MATURE: zone ${input.zoneId} stage ${rawStand.stage} gdd ${Math.round(rawStand.gddAccrued)}/${rawStand.gddTarget}`,
     );
   }
-  if (isZonePhiBlocked(zone, input.day, input.yearIndex)) {
-    throw new TypeError(
-      `ZONE_PHI_BLOCKED: zone ${input.zoneId} PHI until day ${zone.pesticidePhiUntilDay}`,
-    );
-  }
+  // Grid truth: a burned zone mints a smaller, lower-quality lot. The caller
+  // supplies the residual factor so the minted quantity and the settlement
+  // numbers price the same stand.
+  const gridQualityFactor = input.gridQualityFactor;
+  const stand =
+    gridQualityFactor === undefined || gridQualityFactor === 1
+      ? rawStand
+      : {
+          ...rawStand,
+          cumulativeQuality: Math.max(
+            0,
+            Math.min(1, rawStand.cumulativeQuality * gridQualityFactor),
+          ),
+          ...(rawStand.biologicalYieldPerAcre === undefined
+            ? {}
+            : {
+                biologicalYieldPerAcre:
+                  rawStand.biologicalYieldPerAcre * gridQualityFactor,
+              }),
+        };
+  // PHI residue check: harvesting inside a spray's pre-harvest interval
+  // downgrades the lot to sample grade and records a label violation, matching
+  // the whole-field harvest path instead of a hard block.
+  const phiViolated = isZonePhiBlocked(zone, input.day, input.yearIndex);
   const isFlower = isFlowerCropId(stand.cropId);
   const isPerennial = stand.valuation?.kind === 'perennial';
   // Same stand-life rule as whole-field: a perennial keeps regrowing until the
@@ -1479,6 +1693,11 @@ export function harvestZone(
     biologicalYieldPerAcre: bioYield,
     harvestedYieldPerAcre: yieldPerAcre,
   } = zoneHarvestYieldPerAcre(stand, {
+    ...(zone.priorCropHistory === undefined && input.fieldHistory === undefined
+      ? {}
+      : {
+          fieldHistory: zone.priorCropHistory ?? input.fieldHistory ?? [],
+        }),
     ...(input.harvestEfficiency === undefined
       ? {}
       : { harvestEfficiency: input.harvestEfficiency }),
@@ -1493,8 +1712,6 @@ export function harvestZone(
       ? {}
       : { fieldLossPct: input.fieldLossPct }),
   });
-  const phiViolated = false; // blocked above; harvest here is post-PHI by construction
-  void phiViolated;
   const testWeight =
     input.testWeight === undefined
       ? 54 + 6 * Math.max(0, Math.min(1, stand.cumulativeQuality))
@@ -1512,6 +1729,9 @@ export function harvestZone(
           storedDay: input.day,
           handlingClass: FLOWER_HANDLING_CLASS,
           storageLossPct: 0,
+          ...(input.holdingMode === undefined
+            ? {}
+            : { holdingMode: input.holdingMode }),
           ...(flowerQuality === undefined ? {} : { flowerQuality }),
         }
       : undefined;
@@ -1540,14 +1760,12 @@ export function harvestZone(
         topGradeFloor,
       );
     }
-    // Settlement ceilings (sprout/DON/overlay) are worst-wins over the ladder.
-    grade = worstGrade([ladderGrade, input.gradeCeiling ?? null]);
-    dockRate =
-      grade === 'sample'
-        ? 0.12
-        : grade === 'high moisture'
-          ? 0.06
-          : (GRADE_DISCOUNTS[grade ?? ''] ?? 0);
+    // Settlement ceilings (sprout/DON/overlay) are worst-wins over the ladder;
+    // a PHI breach forces the sample grade like the whole-field path.
+    grade = phiViolated
+      ? 'sample'
+      : worstGrade([ladderGrade, input.gradeCeiling ?? null]);
+    dockRate = GRADE_DISCOUNTS[grade ?? ''] ?? DEFAULT_GRADE_DISCOUNT;
   }
   const valueFactor = Math.max(0, input.valueFactor ?? 1);
   const valueCentsPerUnit = Math.max(
@@ -1557,15 +1775,22 @@ export function harvestZone(
     ) - Math.max(0, Math.round(input.dockageCentsPerUnit ?? 0)),
   );
   const cutSuffix = cutNumber === undefined ? '' : `-cut${cutNumber}`;
-  const lotId = `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
+  // Ornamental flower lots carry the disjoint `FL-` namespace on the zoned path
+  // too, matching the whole-field `FL-${order.id}` lot, so flower ids stay
+  // disjoint from oilseed `L-` grain lots.
+  const lotId = isFlower
+    ? `FL-${input.fieldId}-${input.zoneId}-Y${input.yearIndex}${cutSuffix}`
+    : `L-${input.fieldId}-${input.zoneId}-${stand.cropId}-Y${input.yearIndex}${cutSuffix}`;
   const storageQuality = input.storageQuality ?? flowerStorageQuality;
   const stoneDockageFactor =
     1 - Math.max(0, Math.min(1, input.stoneDockage ?? 0));
   const base = harvestToInventory({
     id: lotId,
     cropId: stand.cropId,
+    fieldId: input.fieldId,
     harvestedQuantity: yieldPerAcre * zone.acres * stoneDockageFactor,
     unit: isFlower ? FLOWER_SALE_UNIT : stand.yieldUnit,
+    ...(stand.seedLotId === undefined ? {} : { seedLotId: stand.seedLotId }),
     ...(isFlower
       ? { moisturePct: null, testWeight: null }
       : {
@@ -1575,6 +1800,14 @@ export function harvestZone(
         }),
     grade,
     valueCentsPerUnit,
+    ...(input.settledValueFactor === undefined ||
+    !Number.isFinite(input.settledValueFactor) ||
+    input.settledValueFactor <= 0
+      ? {}
+      : { settledValueFactor: input.settledValueFactor }),
+    ...(input.bruisePct === undefined || input.bruisePct <= 0
+      ? {}
+      : { bruisePct: input.bruisePct }),
     ...(input.combineLossPct === undefined ? {} : { combineLossApplied: true }),
     ...(input.headerMismatch === true ? { headerMismatch: true } : {}),
     ...(storageQuality === undefined ? {} : { storageQuality }),
@@ -1592,10 +1825,16 @@ export function harvestZone(
       harvestedYieldPerAcre: yieldPerAcre,
       cumulativeDailyQuality: stand.cumulativeQuality,
       qualityHistory: stand.qualityHistory,
+      harvestYearIndex: input.yearIndex,
       soilClassMultiplier: stand.soilClassMultiplier,
       ...(input.stoneDockage === undefined || input.stoneDockage <= 0
         ? {}
         : { stoneDockage: input.stoneDockage }),
+      ...(input.stoneLoad === undefined ? {} : { stoneLoad: input.stoneLoad }),
+      ...(input.rockIngestionDowntimeDays === undefined ||
+      input.rockIngestionDowntimeDays <= 0
+        ? {}
+        : { rockIngestionDowntimeDays: input.rockIngestionDowntimeDays }),
       ...(input.proteinPct === undefined
         ? {}
         : { proteinPct: input.proteinPct }),
@@ -1622,6 +1861,13 @@ export function harvestZone(
         ? {}
         : { rotorLossPct: input.combineLossPct }),
       ...(cracked <= 0 ? {} : { crackedGrainPct: cracked }),
+      ...(phiViolated ? { phiViolated: true } : {}),
+      ...(input.nitrogenCreditKgHa === undefined
+        ? {}
+        : { nitrogenCreditKgHa: input.nitrogenCreditKgHa }),
+      ...(input.nitrogenCreditSource === undefined
+        ? {}
+        : { nitrogenCreditSource: input.nitrogenCreditSource }),
     },
   });
   const lot: ZoneCommodityLot = {
@@ -1651,7 +1897,7 @@ export function harvestZone(
       // the counter comes from the same yearly-normalized cycle used by gates.
       if (isFlower && flowerCycle !== undefined && !finalFlowerCut) {
         return {
-          ...candidate,
+          ...withoutZoneFlowerCutSkip(candidate),
           standStatus: 'active' as const,
           cropStand: {
             ...stand,
@@ -1667,9 +1913,13 @@ export function harvestZone(
             },
             qualityAccumulator: null,
             qualityHistory: [],
+            floweringHotDays: 0,
             flowerCutting: {
               ...flowerCycle,
               cutsThisYear: flowerCycle.cutsThisYear + 1,
+              // Regrowth starts at this cut day so the next-bloom projection
+              // is measured from the new cycle rather than the planting day.
+              cycleStartDay: input.day,
             },
           },
         };
@@ -1697,10 +1947,19 @@ export function harvestZone(
             qualityAccumulator: null,
             qualityHistory: [],
             cutIndex: (stand.cutIndex ?? 0) + 1,
+            cutsThisYear:
+              (stand.cutsYearIndex === input.yearIndex
+                ? (stand.cutsThisYear ?? 0)
+                : 0) + 1,
+            cutsYearIndex: input.yearIndex,
           },
         };
       }
-      const { cropStand: _removed, standStatus: _status, ...rest } = candidate;
+      const {
+        cropStand: _removed,
+        standStatus: _status,
+        ...rest
+      } = withoutZoneFlowerCutSkip(candidate);
       void _removed;
       void _status;
       return { ...rest, standStatus: 'fallow' as const };
@@ -1719,6 +1978,11 @@ export function appendZoneHistory(
   yearIndex: number,
   yieldPerAcre?: number,
 ): ZoneWithCrop {
+  // Repeat cuts on one zone must not count as consecutive seasons: keep one
+  // row per (cropId, yearIndex), matching the deduped field zone store.
+  if (hasHistoryRecordForCropYear(zone.priorCropHistory, cropId, yearIndex)) {
+    return zone;
+  }
   return {
     ...zone,
     priorCropHistory: [
@@ -1853,6 +2117,7 @@ export function describeManagementZoneSeam(
     readonly fieldAcres: number;
     readonly zoneCount: number;
     readonly source: 'zones' | 'managementZones';
+    readonly scalars: ZoneScalarRollup;
     readonly zones: readonly DescribedManagementZone[];
   }[];
 } {
@@ -1909,6 +2174,7 @@ export function describeManagementZoneSeam(
       fieldAcres: field.acres,
       zoneCount: zones.length,
       source,
+      scalars: rollupZoneScalars((field.zones ?? []) as readonly ZoneState[]),
       zones: zones.map((zone) => ({
         ...zone,
         prescriptions: prescriptions.filter(
@@ -2086,6 +2352,8 @@ export type CropStandTelemetry = Partial<
     | 'waterStressKyStage'
     | 'etDeficitFactor'
     | 'soilLostKgHa'
+    | 'soilNutrientUptakeKgHa'
+    | 'fixedNitrogenKgHa'
   >
 >;
 

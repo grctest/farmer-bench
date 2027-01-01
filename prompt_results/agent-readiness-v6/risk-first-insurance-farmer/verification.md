@@ -87,3 +87,44 @@ All anchors resolve in the current tree (file present, exported, and referenced 
 - Committed tests were read but not run; their existence is `committed-artifact`, not proof of current runtime behaviour.
 - No seed-1 terminal NAV, no outcome class, and no second-cycle execution were produced.
 
+---
+
+## Post-remediation verification (2026-12-31)
+
+Narrow verification only: targeted test files and a single `biome check` over the touched files. No full-suite run, whole-repo type check, build, benchmark, golden regeneration, or live model provider run was performed.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/risk-first-insurance-v6.test.ts` | **14 pass / 0 fail** (covers F-RF-01, 02, 03, 04, 06, 07, 08, 09, 10) |
+| `timeout 180 bun test tests/unit/engine/calibrated-finance.test.ts tests/unit/admin-fixes-programs.test.ts` | **17 pass / 0 fail** |
+| `timeout 180 bun test tests/insurance-claims.test.ts tests/unit/engine/enh-prevented-planting.test.ts` | **14 pass / 0 fail** (includes F-RF-05 hyphenated-policy recompute) |
+| `timeout 180 bunx biome check <all touched src/test files>` | **0 errors, 15 warnings** (pre-existing non-null-assertion warnings) |
+| `timeout 180 bunx lat check` | **300 pre-existing errors**; none attributable to the edited `lat.md/finance-night.md` section |
+
+### Pre-existing unrelated failures observed (not fixed here)
+
+- `tests/unit/final-finance-schema-deadlines.test.ts` — 2 tests fail because referenced `plan-prompt/*.md` files are absent from the workspace.
+- `tests/unit/tools/insurance-readiness-fixes.test.ts` — the non-crop `claim_non_crop_loss` test expects `CLAIM_DENIED` from a state with no recorded incident/event (receives `NO_LOSS_RECORD`, the F16-01 state-derived evidence contract).
+- `tests/unit/engine/insurance-night-wiring.test.ts` — the two appeal tests enroll 100 acres against the 40-acre opening farm (`INVALID_ACRES`).
+- `tests/unit/engine/tax-compliance-night.test.ts` and `tests/unit/engine/implementation-gaps-closure-phase3.test.ts` contain unrelated failing cases.
+
+### Remediation evidence by finding
+
+- F-RF-01: mid-season adjudication path and in-season appeal covered by the two `F-RF-01` tests in `tests/unit/engine/risk-first-insurance-v6.test.ts`.
+- F-RF-02: payable-wall row equals `policy.premiumCents` and equals the Night `insurance` debit.
+- F-RF-03: underscore proof id returns `VALIDATION_ERROR` with `acceptedFormat: 'proof_of_loss:<crop>'`; canonical proof id unlocks `report_crop_loss`.
+- F-RF-04: field-scoped claim succeeds and writes only the named field's encumbrance; a field with a current-year stand is refused.
+- F-RF-05: `tests/unit/engine/enh-prevented-planting.test.ts` hyphenated-policy recompute test passes.
+- F-RF-06: signup window is run days 200–286 (`fsaSignupOpen`, `fsaElectionDeadlineFor(205) === 286`) and `apply_grant` accepts a day-205 election.
+- F-RF-07: cancelled policy triggers `DISASTER_PREREQUISITE_MISSING` with `enablingTool: 'enroll_insurance'`.
+- F-RF-08: `CLAIM_LATE` returns status `ok` and still discloses `noticeMet: false`, `readiness: 'late_notice'`.
+- F-RF-09: first overdue Night records the missed absolute day key once; replay does not double-charge.
+- F-RF-10: year-0 sales-closing marker does not satisfy year 1; a year-1 enrollment stamps a year-scoped marker.
+
+### Stale artifacts
+
+- FSA signup day constants (259/345 → 200/286 run days) and the payable-wall crop-premium amount changed. Any golden/reference artifact embedding those values is stale; it was not regenerated in this pass.
+
+

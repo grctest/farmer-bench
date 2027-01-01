@@ -1,6 +1,9 @@
 # 02 — Booking (`manage_herd_work action=schedule`)
 
-**Stage status: Functional.** Booking is registered, reachable, validated and
+**Post-remediation status (2026-12-31): Fully functional.** HWD-06 and HWD-11
+are implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Functional.** Booking is registered, reachable, validated and
 mutates state: it prices the muster, validates the herd, day and the 24-session
 cap, mints a unique session id, and creates a **proposed `herd_work` work order**
 with a documented `activate_work_order` path (old HW-01 resolved). The cost is

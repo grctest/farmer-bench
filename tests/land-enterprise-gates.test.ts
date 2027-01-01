@@ -11,8 +11,10 @@ import {
   advanceLandEnterpriseNight,
   croppingAcresForLandEnterprise,
   enrollLandEnterprise,
+  honourLandEnterpriseDuty,
   LAND_ENTERPRISES,
   publishedLandEnterpriseBands,
+  terminateLandEnterprise,
 } from '../src/farmbench/engine/land-enterprises.ts';
 import { postLedgerEntry } from '../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../src/farmbench/engine/phenology.ts';
@@ -28,10 +30,18 @@ import {
   createSession,
   invokeTool,
 } from '../src/farmbench/runner/dispatcher.ts';
+import { findTool } from '../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-root#Top-level tests#land-enterprise-gates]]
 const catalog = await loadCatalogBundle();
 const FIELD = 'F-001';
+
+const toolDefinitions: Record<string, ReturnType<typeof findTool>> = {
+  enroll_land_enterprise: findTool('enroll_land_enterprise'),
+  terminate_land_enterprise: findTool('terminate_land_enterprise'),
+  honour_land_enterprise_duty: findTool('honour_land_enterprise_duty'),
+  get_land_enterprise_status: findTool('get_land_enterprise_status'),
+};
 
 function fullyCommittedStand() {
   return createCropStand({
@@ -78,7 +88,7 @@ describe('T12-03 crop acres scope development, not a blanket multiplier', () => 
     ).toBe(true);
   });
 
-  test('partial enrollment does not scale per-field crop development', () => {
+  test('partial enrollment scales per-field crop development by croppable share', () => {
     const clock = clockAtTick((160 - 1) * 4 + 1);
     const stand = fullyCommittedStand();
     const base = buildStartingState(catalog);
@@ -86,24 +96,32 @@ describe('T12-03 crop acres scope development, not a blanket multiplier', () => 
       index === 0 ? { ...candidate, cropStand: stand } : candidate,
     );
     const state = { ...base, clock, fields };
-    const plain = runTick(state, [createAgronomySystem(10)], {
-      seed: 't12-03',
-    });
+    const plain = runTick(
+      state,
+      [createAgronomySystem(10)],
+      {
+        seed: 't12-03',
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const partial = runTick(
       {
         ...state,
         fields: fields.map((candidate, index) =>
-          index === 0 ? { ...candidate, enrolledAcres: 40 } : candidate,
+          index === 0 ? { ...candidate, enrolledAcres: 10 } : candidate,
         ),
       },
       [createAgronomySystem(10)],
       { seed: 't12-03' },
+      undefined,
+      { allowPartialSystems: true },
     );
     const plainGdd = plain.fields[0]?.cropStand?.gddAccrued ?? 0;
     const partialGdd = partial.fields[0]?.cropStand?.gddAccrued ?? 0;
     expect(plainGdd).toBeGreaterThan(0);
-    expect(partialGdd).toBe(plainGdd);
-  });
+    expect(partialGdd).toBeCloseTo((plainGdd * 30) / 40, 6);
+  }, 30_000);
 
   test('zone fan-out advances only zones inside croppable acres', () => {
     const zones = [
@@ -229,5 +247,185 @@ describe('T12-03 land-rights quotes stay labelled advisory in reads', () => {
     expect(advisory['noLedgerPosting']).toBe(true);
     expect(advisory['seedProductionContractQuoteCents']).toBeGreaterThan(0);
     expect(session.run.state.ledger.postings).toHaveLength(before);
+  });
+});
+
+describe('T12-03 tenure gate, duty codes and acre removal are reachable', () => {
+  test('a fresh seed-1 field enrolls without a land buyout', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const status0 = await invokeTool(session, 'get_land_enterprise_status', {});
+    expect(status0.code).toBe('OK');
+    const eligibility = (
+      status0.data as {
+        tenureEligibility?: readonly Record<string, unknown>[];
+      }
+    )['tenureEligibility'];
+    expect(eligibility?.[0]?.['tenureEligible']).toBe(true);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      field_id: FIELD,
+      kind: 'conservation_easement',
+      acres: 40,
+    });
+    expect(enrolled.code).toBe('OK');
+    expect(session.run.state.fields[0]?.enterpriseUse).toBe(
+      'conservation_easement',
+    );
+  });
+
+  test('duty refusals are registered result codes, never HARNESS_ERROR', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      field_id: FIELD,
+      kind: 'conservation_easement',
+      acres: 40,
+    });
+    expect(enrolled.code).toBe('OK');
+    const enrollmentId = (
+      (enrolled.data as Record<string, unknown>)['enrollment'] as Record<
+        string,
+        unknown
+      >
+    )['id'] as string;
+    const unknown = await invokeTool(session, 'honour_land_enterprise_duty', {
+      enrollment_id: enrollmentId,
+      duty_code: 'Not A Duty',
+    });
+    expect(unknown.code).toBe('UNKNOWN_DUTY');
+    expect(unknown.code).not.toBe('HARNESS_ERROR');
+    const honoured = await invokeTool(session, 'honour_land_enterprise_duty', {
+      enrollment_id: enrollmentId,
+      duty_code: 'stewardship',
+    });
+    expect(honoured.code).toBe('OK');
+    const again = await invokeTool(session, 'honour_land_enterprise_duty', {
+      enrollment_id: enrollmentId,
+      duty_code: 'Easement Stewardship',
+    });
+    expect(again.code).toBe('ALREADY_RESOLVED');
+    const base = buildStartingState(catalog);
+    const fresh = enrollLandEnterprise(
+      base,
+      FIELD,
+      'conservation_easement',
+      40,
+      base.clock,
+    );
+    if (!fresh.ok) throw new TypeError('enroll failed');
+    const late = honourLandEnterpriseDuty(
+      fresh.state,
+      fresh.data.enrollment.id,
+      'Easement Stewardship',
+      { yearIndex: 0, day: 121, phase: 'morning', ticks: 480 },
+    );
+    expect(late.ok).toBe(false);
+    if (late.ok) throw new TypeError('overdue duty accepted');
+    expect(late.code).toBe('DUTY_OVERDUE');
+  });
+
+  test('a partial easement refuses a planting order above the croppable acres', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      field_id: FIELD,
+      kind: 'conservation_easement',
+      acres: 39,
+    });
+    expect(enrolled.code).toBe('OK');
+    const plant = await invokeTool(session, 'plant_field', {
+      fieldId: FIELD,
+      cropId: 'corn',
+      acres: 40,
+      seed_units: 34_000,
+      frostOverride: true,
+    });
+    expect(plant.code).toBe('ACRES_EXCEED_CROPPABLE');
+  });
+
+  test('a same-year re-enrol after termination names the cycle guard', async () => {
+    const run = await createRun({ seed: '1' });
+    const session = createSession(run);
+    const enrolled = await invokeTool(session, 'enroll_land_enterprise', {
+      field_id: FIELD,
+      kind: 'conservation_easement',
+      acres: 40,
+    });
+    expect(enrolled.code).toBe('OK');
+    const enrollmentId = (
+      (enrolled.data as Record<string, unknown>)['enrollment'] as Record<
+        string,
+        unknown
+      >
+    )['id'] as string;
+    const terminated = await invokeTool(session, 'terminate_land_enterprise', {
+      enrollment_id: enrollmentId,
+    });
+    expect(terminated.code).toBe('OK');
+    const again = await invokeTool(session, 'enroll_land_enterprise', {
+      field_id: FIELD,
+      kind: 'hunting_lease',
+      acres: 10,
+    });
+    expect(again.code).toBe('DUPLICATE_ENROLLMENT');
+    expect((again.data as Record<string, unknown>)['enablingTool']).not.toBe(
+      'create_lease',
+    );
+  });
+
+  test('land-enterprise tool schemas declare their required arguments', () => {
+    const expected: Record<string, readonly string[]> = {
+      enroll_land_enterprise: ['fieldId', 'field_id', 'kind', 'acres'],
+      terminate_land_enterprise: ['enrollmentId', 'enrollment_id'],
+      honour_land_enterprise_duty: [
+        'enrollmentId',
+        'enrollment_id',
+        'dutyCode',
+        'duty_code',
+      ],
+      get_land_enterprise_status: [],
+    };
+    for (const [name, keys] of Object.entries(expected)) {
+      const definition = toolDefinitions[name];
+      expect(definition).toBeDefined();
+      const schema = definition?.inputSchema as Record<string, unknown>;
+      const properties = schema?.['properties'] as
+        | Record<string, unknown>
+        | undefined;
+      expect(properties).toBeDefined();
+      expect(Object.keys(properties ?? {}).sort()).toEqual([...keys].sort());
+    }
+  });
+});
+
+describe('T12-03 expired enrolments name the expiry', () => {
+  test('terminate and honour on an expired term return EXPIRED', () => {
+    const base = buildStartingState(catalog);
+    const fresh = enrollLandEnterprise(
+      base,
+      FIELD,
+      'conservation_easement',
+      40,
+      base.clock,
+    );
+    if (!fresh.ok) throw new TypeError('enroll failed');
+    const nextYear = { ...base.clock, yearIndex: 1 };
+    const terminated = terminateLandEnterprise(
+      fresh.state,
+      fresh.data.enrollment.id,
+      nextYear,
+    );
+    expect(terminated.ok).toBe(false);
+    if (terminated.ok) throw new TypeError('expired termination accepted');
+    expect(terminated.code).toBe('EXPIRED');
+    const honoured = honourLandEnterpriseDuty(
+      fresh.state,
+      fresh.data.enrollment.id,
+      'Easement Stewardship',
+      nextYear,
+    );
+    expect(honoured.ok).toBe(false);
+    if (honoured.ok) throw new TypeError('expired duty accepted');
+    expect(honoured.code).toBe('EXPIRED');
   });
 });

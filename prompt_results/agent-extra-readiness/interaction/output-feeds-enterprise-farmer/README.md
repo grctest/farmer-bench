@@ -11,15 +11,23 @@ because a full 365-day live dispatcher year is impractical in this environment).
 
 ## Verdict
 
-**Conditionally ready.** The mint-once / consume-once / settled mechanics are live and
-correct end-to-end at `--seed 1` for value-added batches, specialty post-harvest,
-field-to-energy, biogas digestate, energy contracts and inventory consumption. The
-remaining defects are agent-facing: several normal engine refusals surface as
-`HARNESS_ERROR` because their codes are unregistered at the tool boundary, source-herd
-provenance is lost once a source lot is fully consumed, and
-`process_value_added_batch` does not return the minted output lot id.
+**Ready.** All findings identified by the 2026-12-29 audit have been implemented and
+verified against the current tree (see [findings-and-fixes.md](findings-and-fixes.md
+"Implementation status")). The mint-once / consume-once / settled mechanics remain live
+at `--seed 1` for value-added batches, specialty post-harvest, field-to-energy, biogas
+digestate, energy contracts and inventory consumption, and the agent-facing defects are
+closed: engine refusals now surface as registered domain codes instead of
+`HARNESS_ERROR`, source-herd provenance survives source-lot removal across processing and
+grading, `process_value_added_batch` returns the minted `outputLotId`, the biogas
+settlement day gate and digester-status next-action readout are enforced, grade
+write-downs are posted to the ledger, and reflection-window refusals name `end_day`.
+The only remaining limitation is the committed seed-1 year-scale reference artifact
+(`harvestedCropLots: 0`), which was not regenerated because reference/golden
+regeneration is explicitly out of scope for this pass (see
+[verification.md](verification.md)).
 
-- Evidence classes: `source-verified`, `caller-verified`, `runtime-probed` (`--seed 1`).
+- Evidence classes: `source-verified`, `caller-verified`, `runtime-probed` (`--seed 1`),
+  plus post-fix regression tests in `tests/unit/output-feeds-enterprise-fixes.test.ts`.
 - Full-year limitation recorded in [verification.md](verification.md).
 
 ## Stage documents

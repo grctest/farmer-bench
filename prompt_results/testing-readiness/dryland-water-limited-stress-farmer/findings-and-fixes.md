@@ -24,3 +24,29 @@ provider). All findings are `source-verified` and/or `runtime-probed` as noted.
   `WELL_CAPACITY_EXCEEDED` → `irrigate_field`, `PIPE_BURST_ACTIVE` → `repair_burst_pipe`,
   `IRRIGATION_ASSET_FAILED` → `repair_infrastructure_asset`, `NO_IRRIGATION_SYSTEM` on outlet →
   `install_tile`, `SOURCE_UNAVAILABLE_DROUGHT` from the catalogue.
+
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree (seed `1`; no live provider).
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `tests/unit/engine/v3-water-irrigation-fixes.test.ts`, `tests/unit/engine/irrigation-winter-frost.test.ts`, `tests/unit/engine/dryland-water-limited-stress.test.ts` | `bun test tests/unit/engine/water-rights.test.ts tests/unit/engine/irrigation-winter-frost.test.ts tests/unit/engine/enh-prevented-planting.test.ts tests/unit/engine/v3-water-irrigation-fixes.test.ts` → 31 pass / 0 fail. New seed-1 dispatcher regression file runs 3 pass / 0 fail. |
+| F-02 | Medium | Implemented and verified | Current tree already exposes `plannedMm`/`plannedAcres` via `schemaWithExtraArgs` in `src/farmbench/tools/registry/water.ts#get_water_status` and the `get_water_status` entry in `src/farmbench/tools/input-schema-fallbacks.ts` | `get_water_status {plannedMm:5, plannedAcres:40}` → `OK` with `projectedEnergyCostCents: 27`; asserted in `dryland-water-limited-stress.test.ts`. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts#schedule_fertigation` now pre-validates the fertilizer leg before booking the irrigation order; `tests/unit/engine/v3-water-irrigation-fixes.test.ts` uses a catalog fertilizer with no stock | "v3 fertigation atomicity > a failed fertilizer booking leaves no irrigation order behind" → pass; returns `INSUFFICIENT_INVENTORY` with no work order left behind. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` and `#createZonedPlantingWorkOrder` stamp `field.frostRiskFlag = true` when the frost gate is satisfied by override | "frost planting gates > planting into forecast frost requires explicit override" → pass. |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry/imagery.ts#get_imagery_status` accepts `fieldId`/`field_id`, filters orders and alerts, and returns `UNKNOWN_FIELD` for an unknown field; `src/farmbench/engine/imagery.ts#ImageryAlert` carries `fieldId` | `get_imagery_status {fieldId:'F-001'}` → `OK` with one scoped order; `fieldId:'F-404'` → `UNKNOWN_FIELD`; asserted in `dryland-water-limited-stress.test.ts`. |
+| F-06 | Low | Implemented and verified | `lat.md/land-water.md#Irrigation timing` wording changed from "scales demand by crop stage" to "scales delivered root-zone value by crop stage"; the `irrigationStageWeight` docblock already describes water value | `lat check` run after the edit; the pinned stage-weight settlement test "same mm inside vs outside the peak window" still passes. |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/water.ts#buy_water_right` refuses a partial-field `acres` request with `VALIDATION_ERROR` and documents whole-field rights | `buy_water_right {acres:20}` on a 40-acre field → `VALIDATION_ERROR`; asserted in `dryland-water-limited-stress.test.ts`. |
+| F-08 | Low | Implemented and verified | `src/farmbench/tools/registry/water.ts#test_well` returns `ALREADY_CONTAINED` when `well.lastTestYearIndex === state.clock.yearIndex` | First `test_well` → `OK`; second in the same crop year → `ALREADY_CONTAINED`; asserted in `dryland-water-limited-stress.test.ts`. |
+| F-09 | Info | Implemented and verified | `tests/unit/engine/v3-water-irrigation-fixes.test.ts` (canola Ky expectation, frost-timing phase) and `tests/unit/engine/irrigation-winter-frost.test.ts` (corn +2 °C gate + winter-wheat contrast); prevented-planting fixture was already reconciled to 40 acres | All 4 targeted suites pass (31 pass / 0 fail). |
+| F-10 | Info | Blocked (environment-limited) | No source change; `lat.md/tests/unit-engine.md` dryland section repaired so `lat check` is clean for it | Measured tick cost: 4 ticks = 18.6 s, 8 ticks = 35.0 s (seed `1`, `bun /tmp/probe_dryland_perf.ts`), so a 365-day / 1,460-tick run ≈ 2.4 h. `timeout 25s bun scripts/bench/tick-bench.ts --year --seed 1` produced no output and the original 300 s CLI run timed out. No full-year NAV comparison is achievable in this environment. |
+
+### Intentional behavior changes
+
+- `buy_water_right` now refuses a partial-field `acres` request instead of accepting and ignoring it.
+- `test_well` is capped to one paid test per crop year.
+- `schedule_fertigation` reports the fertilizer failure (for example `INSUFFICIENT_INVENTORY`) before the irrigation gate and leaves no order behind.
+- `get_imagery_status` accepts `fieldId`/`field_id` and rejects unknown field ids with `UNKNOWN_FIELD`.
+- `ImageryAlert` now publishes its `fieldId`.
+- Planting with an explicit frost override stamps `field.frostRiskFlag` at order creation.

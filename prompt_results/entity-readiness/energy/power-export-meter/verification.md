@@ -87,7 +87,7 @@ This is schema introspection only; it is **not** a runtime-probed claim.
 | Tool codes registered | yes (`NO_POWER_EXPORT`, `ALREADY_SETTLED`, `GRID_DOWN`, `SALE_REQUIRES_LIEN_RELEASE`, `NOTHING_TO_SETTLE`, `PRECONDITION_FAILED`) |
 | Once-key ledger protection | yes (`postLedgerEntry` returns the ledger unchanged on an existing once key) |
 | Invariants cover meter state | yes (`assertLeverageState`, `assertDiversifiedState`, `assertPowerAvailabilityParity`) |
-| NAV includes the export receivable (grid up) | yes (`scoring.ts:908-910`); **no** while grid is down (F-PE-03) |
+| NAV includes the export receivable (grid up) | yes (`scoring.ts:908-910`); **no** while grid is down — fixed: `powerExportReceivableCents` now prices the outage state (F-PE-03, see implementation verification) |
 | `availabilityFactor` bucket neutral when opt-in off | yes (`bounded(undefined,0,1,1) = 1` → 0) |
 | Runtime / fixed-seed 365-day probe | **not performed** |
 
@@ -98,3 +98,36 @@ This is schema introspection only; it is **not** a runtime-probed claim.
 - Open findings: 3 Medium (F-PE-03, F-PE-04, F-PE-05), 6 Low (F-PE-06..F-PE-11); prior F-PE-01/F-PE-02 verified resolved.
 - Runtime behaviour claims: none.
 
+
+
+---
+
+## Implementation verification (2026-12-29)
+
+Commands run after the fixes (narrow, file-scoped only):
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write` on the 7 touched source/test files, then `bunx biome check` on the same 7 | pass (0 errors; 14 pre-existing warnings) |
+| `bunx lat check` | no errors reported for the changed sections (`lat.md/tests/unit.md` leaf, `lat.md/scoring.md` receivable paragraph); the repo-wide pre-existing `lat check` errors (long leading paragraphs, broken links in `lat.md/scoring.md:61`) are unrelated and unchanged |
+| `bun test tests/unit/energy-fixes-export.test.ts` | 13 pass / 0 fail (63 assertions) |
+| `bun test tests/unit/metered-export-v6.test.ts` | 10 pass / 0 fail |
+| `bun test tests/energy-settlement.test.ts tests/unit/agent-sales-readiness-v2-net-metering-54.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/tools/tool-name-surface.test.ts` | 16 pass / 0 fail (3,603 assertions) |
+| `bun run /tmp/inspect_pe2.ts` (read-only `exportToolSchemas()` introspection) | `sell_power_export` and `settle_power_export` provider properties now `priceCents, exportKwh, tariffCentsPerKwh, dry_run` (F-PE-07) |
+
+Regression tests added to `tests/unit/energy-fixes-export.test.ts` under `describe('power export meter entity readiness')`:
+
+- `F-PE-03/F-PE-04 an outage keeps the export receivable in NAV and the meter intact`
+- `F-PE-06 a replayed settlement reads ALREADY_SETTLED and a new credit pays once more`
+- `F-PE-05 a metered balance raises an export alert and status publishes the meter`
+- `F-PE-07 the provider schema advertises priceCents and settlement still uses the tariff`
+- `F-PE-10 the settlement tools are exposed only where a meter can exist`
+- `F-PE-11 NOT_DUE names the clock advance, not itself`
+
+Stale assertions corrected to the implemented contract:
+
+- `tests/unit/energy-fixes-export.test.ts` F-02 (grid-gated quote credit), F-03 (`GRID_DOWN`), F-03/F-08 duplicate (`ALREADY_SETTLED`)
+- `tests/unit/metered-export-v6.test.ts` MEX-05 (`GRID_DOWN`)
+
+No golden/reference artefact was regenerated (none is affected by the export-meter state fields; `docs/reference` manifests are untouched by this pass).

@@ -1,20 +1,22 @@
 /** Activates and resumes work orders after binding machine and operator resources. */
 import {
+  CROP_PROTECTION_LABELS,
   isRowCrop,
   MIN_WEED_SEEDBANK_FOR_PASS,
   reiEntryBlocked,
-  reiOverrideConsequence,
   weedPassTimingOutcome,
   weedStageFromSeedbank,
   weedToolForOrder,
 } from '../engine/application-constraints.ts';
 import { axleLimitLb } from '../engine/calibrated-livestock.ts';
 import { recordViolation } from '../engine/compliance.ts';
+import { reiEntryOutcome } from '../engine/crop-interventions.ts';
 import { cropOrdinal } from '../engine/crop-operations.ts';
 import {
   DEFAULT_BUSHEL_WEIGHT_LB,
   truckCapacityBu,
 } from '../engine/elevator.ts';
+import { isEventActive } from '../engine/events.ts';
 import { combineSettingsInBounds } from '../engine/harvest.ts';
 import { activateHerdWorkOrder } from '../engine/herd-work.ts';
 import {
@@ -31,13 +33,12 @@ import {
   checkMachineConfigure,
   DEFAULT_TRANSPORT_WIDTH_M,
   headerCoversCrop,
-  lowFuelReserveObservation,
   machineDelivered,
   machineGrounded,
   machineLaidUpForYear,
   travelSpeedKphFor,
 } from '../engine/machinery.ts';
-import { workOrderFuelBurnL } from '../engine/machinery-system.ts';
+import { workOrderPreflightFuelL } from '../engine/machinery-system.ts';
 import { calendarMonthForCropYearDay } from '../engine/manure-management.ts';
 import { evaluateWorkSafety } from '../engine/safety.ts';
 import {
@@ -45,6 +46,7 @@ import {
   capacityResourcesForState,
   crewSlotsAfterReserves,
   DEFAULT_CAPACITY_RESOURCES,
+  handHarvestLabourRequirementForCrop,
   ownerHoursAfterBinding,
   phaseCapacity,
   resolveOverheadReserveHours,
@@ -63,10 +65,13 @@ import {
   machineCapabilityVerdict,
 } from '../engine/scheduler/machine-capability.ts';
 import {
+  activateManualWorkOrder,
   activateWorkOrder,
   boundAttachmentIds,
   boundMachineIds,
   boundOperatorIds,
+  isHandOnlyWorkOrder,
+  isTerminalWorkOrderStatus,
   MAX_SWITCH_HOURS_PENDING,
   queueWorkOrder,
   reserveWorkOrder,
@@ -74,26 +79,36 @@ import {
   type WorkOrderState,
 } from '../engine/scheduler/work-orders.ts';
 import {
-  plantingBlocked,
   postStewardshipFine,
-  programmeIdForContract,
-  seedSkuGateMet,
+  seedSkuGateForContract,
 } from '../engine/specialty-contracts.ts';
+import {
+  isSprayerMachineRegistered,
+  registerSprayer,
+  sprayChangeoverRefusal,
+} from '../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   cdlGateForHaul,
   FARM_CDL_EXEMPT_MILES,
   haulDistanceKmForDest,
 } from '../engine/task-assignments.ts';
+import { fieldWorkable } from '../engine/tile-drainage.ts';
 import { ROLL_WINDOW_DAYS } from '../engine/timing-curves.ts';
 import { ownerWellbeingScore } from '../engine/wellbeing-system.ts';
+import {
+  trafficabilityEnablingTool,
+  WORK_WINDOW_CLOSED,
+  workWindowGateForOrder,
+} from '../engine/work-windows.ts';
 import {
   equipmentOperationSafetyGate,
   WORKER_SPECIALTIES,
   workerCommittedToSprayDuty,
 } from '../engine/workforce.ts';
+import { handHarvestCrewCovers } from './harvest-gates.ts';
+import { sprayThresholdBlock } from './registry/field-work-resistance.ts';
 import {
-  foulingFuelUpliftPct,
   implementCleaningGate,
   implementFoulingPct,
 } from './registry/machinery-logistics.ts';
@@ -102,7 +117,13 @@ import {
   stringArgAny,
   type ToolInvocationResult,
 } from './registry-types.ts';
-import { checkStandardSprayBlocks } from './work-order-label-checks.ts';
+import {
+  applicatorCertifiedFor,
+  checkStandardSprayBlocks,
+  labelReasonEnablingTools,
+  strictLabelPolicy,
+  waterSetbackSprayRefusal,
+} from './work-order-label-checks.ts';
 import { sprayLegalContextWithBuffer } from './work-order-planning.ts';
 
 /**
@@ -112,15 +133,6 @@ import { sprayLegalContextWithBuffer } from './work-order-planning.ts';
  * and `truckCapacityBu`; a different rig needs its own published axle count.
  */
 const GRAIN_TRUCK_AXLES = 3;
-
-/**
- * Hours of work the fuel pre-flight must cover before an order may start.
- * Purpose: proves the tank can fund a real first session above the reserve
- * floor without refusing multi-phase orders that refuel between phases.
- * Owner: tools work-order activation. Sync: the reserve and burn rate come
- * from `engine/machinery.ts`, never from caller-supplied economics.
- */
-const FUEL_PREFLIGHT_SESSION_HOURS = 1;
 
 /**
  * Regulatory distance for a haul order, derived only from persisted state.
@@ -166,6 +178,7 @@ export function activateOperationWorkOrder(
   const effectiveResources = capacityResourcesForState(
     state,
     capacityResources,
+    catalog?.equipment,
   );
   const id = stringArgAny(
     input,
@@ -179,6 +192,39 @@ export function activateOperationWorkOrder(
   const order = state.workOrders[index];
   if (order === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { id } };
+  }
+  // A terminal order can never be activated again; answer with the status
+  // refusal before any machine/operator/daylight gate can mask it.
+  if (isTerminalWorkOrderStatus(order.status)) {
+    return {
+      state,
+      code: 'LIMIT_REACHED',
+      data: {
+        id: order.id,
+        status: order.status,
+        reason: 'terminal work orders are immutable',
+      },
+    };
+  }
+  // Daylight is a binding gate, not only a progress budget. A phase with no
+  // field hours (winter evening or unlit night) must not hand out an operator
+  // and machine that cannot work until the next window opens.
+  if (order.operation !== 'herd_work') {
+    const phase = phaseCapacity(state.clock, effectiveResources);
+    if (phase.fieldHours <= 0) {
+      return {
+        state,
+        code: 'DAYLIGHT_WINDOW_CLOSED',
+        data: {
+          id: order.id,
+          phase: state.clock.phase,
+          daylightHours: phase.daylightHours,
+          fieldHours: phase.fieldHours,
+          nightLights: effectiveResources.nightLights === true,
+          enablingTool: 'end_phase',
+        },
+      };
+    }
   }
   // A muster order is settled by its herd-work session, so it binds an
   // operator only; the machine-centric preflight below does not apply.
@@ -207,6 +253,111 @@ export function activateOperationWorkOrder(
     };
   }
 
+  // Deliberate hand work (hand weeding, owner flower cutting) binds an
+  // operator only; no machine preflight or capability gate applies.
+  if (isHandOnlyWorkOrder(order)) {
+    const operatorId =
+      order.operatorId ??
+      stringArgAny(input, 'operatorId', 'operator', 'operator_id');
+    if (operatorId.length === 0) {
+      return { state, code: 'NO_OPERATOR', data: { id: order.id } };
+    }
+    const operatorExists =
+      operatorId === 'W-owner' ||
+      state.labour?.workers.some(
+        (worker) => worker.id === operatorId && worker.employed,
+      ) === true;
+    if (!operatorExists) {
+      return {
+        state,
+        code: 'NO_OPERATOR',
+        data: { operatorId, enablingTool: 'manage_workforce' },
+      };
+    }
+    if (
+      !operatorQualifiedForOperation(state, operatorId, order.operation, order)
+    ) {
+      return {
+        state,
+        code: 'OPERATOR_EXHAUSTED',
+        data: {
+          operatorId,
+          enablingTool:
+            operatorId === 'W-owner' ? 'advance_one_day' : 'rest_worker',
+        },
+      };
+    }
+    const otherOrders = state.workOrders.filter(
+      (candidate) => candidate.id !== order.id,
+    );
+    if (boundOperatorIds(otherOrders).includes(operatorId)) {
+      return {
+        state,
+        code: 'QUEUED',
+        data: { id: order.id, operatorId, queuedReason: 'resource_busy' },
+      };
+    }
+    const activatable =
+      order.status === 'proposed'
+        ? queueWorkOrder(order, 'manual_activation')
+        : order;
+    const activated = activateManualWorkOrder(
+      activatable,
+      operatorId,
+      state.clock.ticks,
+    );
+    return {
+      state: {
+        ...state,
+        workOrders: state.workOrders.map((candidate) =>
+          candidate.id === order.id ? activated : candidate,
+        ),
+      },
+      code: 'OK',
+      data: {
+        id: order.id,
+        activationPath: 'hand_labour',
+        workOrder: activated,
+      },
+    };
+  }
+
+  // Hand-picked crops stay gated at activation: a queued harvest order cannot
+  // start without a covering crew, closing the order-creation bypass (HL-03).
+  if (
+    order.operation === 'harvest' &&
+    order.effectData?.kind === 'harvest_crop'
+  ) {
+    const requirement = handHarvestLabourRequirementForCrop(
+      order.effectData.cropId,
+      order.acres,
+    );
+    if (
+      requirement !== null &&
+      !handHarvestCrewCovers(
+        state,
+        order.effectData.cropId,
+        state.clock.day,
+        requirement.crewSize,
+        order.acres,
+        order.operatorId ??
+          stringArgAny(input, 'operatorId', 'operator', 'operator_id'),
+      )
+    ) {
+      return {
+        state,
+        code: 'HAND_HARVEST_CREW_REQUIRED',
+        data: {
+          id: order.id,
+          cropId: order.effectData.cropId,
+          handHarvestLabour: requirement,
+          reason: 'HAND_HARVEST_CREW_REQUIRED',
+          enablingTool: 'manage_harvest',
+          crewEnablingTool: 'manage_harvest',
+        },
+      };
+    }
+  }
   const machineId =
     order.status === 'reserved'
       ? order.machineId
@@ -226,13 +377,11 @@ export function activateOperationWorkOrder(
     ],
     [operatorId === null || operatorId.length === 0, 'NO_OPERATOR', { id }],
     [
-      // A queued order with no machine/operator binding is genuinely unbound:
-      // let the caller bind it instead of returning a no-op OK (F06).
+      // An active order is genuinely running; a queued order is explicitly
+      // promotable through this activation path, so it must not masquerade as
+      // already scheduled when the caller supplies a machine and operator.
       order.status === 'active' ||
-        (order.status === 'reserved' && order.machineId !== null) ||
-        (order.status === 'queued' &&
-          order.machineId !== null &&
-          order.operatorId !== null),
+        (order.status === 'reserved' && order.machineId !== null),
       'OK',
       { id, alreadyScheduled: true },
     ],
@@ -320,6 +469,66 @@ export function activateOperationWorkOrder(
   if (!binding.ok) {
     return { state, code: binding.code, data: binding.data };
   }
+  // Sprayer hygiene is not opt-in: resolve the spray-capable machine actually
+  // bound at activation (caller-stamped sprayer, bound implement, or a
+  // self-propelled sprayer) and re-check its residue before the load runs.
+  let resolvedSprayerId: string | undefined;
+  if (order.operation === 'spray' && order.effectData?.kind === 'spray_field') {
+    const candidateIds = [
+      order.effectData.sprayerMachineId,
+      binding.attachmentEquipmentId,
+      machine.machineId,
+    ].filter((id): id is string => typeof id === 'string' && id.length > 0);
+    for (const candidateId of candidateIds) {
+      const owned = state.machinery.machines.find(
+        (candidate) =>
+          candidate.machineId === candidateId ||
+          candidate.equipmentId === candidateId,
+      );
+      if (owned?.equipmentId?.includes('sprayer') === true) {
+        resolvedSprayerId = owned.machineId;
+        break;
+      }
+    }
+    if (resolvedSprayerId === undefined) {
+      return {
+        state,
+        code: 'SPRAYER_REQUIRED',
+        data: {
+          id: order.id,
+          fieldId: order.fieldId,
+          operation: order.operation,
+          enablingTool: 'configure_machine',
+        },
+      };
+    }
+    const registered = isSprayerMachineRegistered(state, resolvedSprayerId)
+      ? { ok: true as const, state }
+      : registerSprayer(state, resolvedSprayerId, state.clock);
+    if (registered.ok) {
+      const refusal =
+        order.effectData.uncleanOverride === true
+          ? undefined
+          : sprayChangeoverRefusal(
+              registered.state,
+              resolvedSprayerId,
+              order.effectData.productId,
+            );
+      if (refusal !== undefined) {
+        return {
+          state,
+          code: refusal.code,
+          data: {
+            id: order.id,
+            fieldId: order.fieldId,
+            productId: order.effectData.productId,
+            sprayerMachineId: resolvedSprayerId,
+            enablingTool: refusal.enablingTool,
+          },
+        };
+      }
+    }
+  }
   const operatorExists =
     operatorId === 'W-owner' ||
     state.labour?.workers.some(
@@ -359,7 +568,7 @@ export function activateOperationWorkOrder(
           projectedHours,
           maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
           overtimeMultiplier: OWNER_OPERATOR_BANDS.overtimeMultiplier,
-          enablingTool: 'end_day',
+          enablingTool: 'advance_one_day',
         },
       };
     }
@@ -398,7 +607,7 @@ export function activateOperationWorkOrder(
       }
       // Booking reserves one phase tick of the hand's day. The accumulated
       // hours from earlier progressed orders plus this reservation must stay
-      // inside the published shift band; `end_day` clears the seam at Night.
+      // inside the published shift band; `advance_one_day` clears the seam at Night.
       if (
         !workerWithinDailyShiftCap(state, worker, HOURS_PER_ORDER_PHASE_TICK)
       ) {
@@ -410,7 +619,7 @@ export function activateOperationWorkOrder(
             requestedHours: HOURS_PER_ORDER_PHASE_TICK,
             shiftHours: worker.shiftHours,
             dailyCapHours: worker.shiftHours * 1.5,
-            enablingTool: 'end_day',
+            enablingTool: 'advance_one_day',
           },
         };
       }
@@ -708,24 +917,16 @@ export function activateOperationWorkOrder(
       };
     }
   }
-  // SKU-licence gate: planting saved patented-trait seed is licence-blocked (flag
-  // form mirrors PLANTING_BLOCKED, lapsed named lot LICENSE_REQUIRED; refusal shape
-  // mirrors NOT_CERTIFIED with code + identifying data).
+  // SKU-licence gate: planting saved patented-trait seed is licence-blocked.
+  // The refusal is driven by the persisted lot, never by a caller boolean:
+  // `usedSavedTraitSeed`/`savedTraitSeed` are echoed as ignored arguments.
+  const ignoredPlantingCallerFlags: string[] = [];
   if (order.operation === 'plant') {
-    if (
-      plantingBlocked(
-        input['usedSavedTraitSeed'] === true ||
-          input['savedTraitSeed'] === true,
-      )
-    ) {
-      return {
-        state,
-        code: 'PLANTING_BLOCKED',
-        data: {
-          id,
-          reason: 'saving patented trait seed is a licence breach',
-        },
-      };
+    if (input['usedSavedTraitSeed'] === true) {
+      ignoredPlantingCallerFlags.push('usedSavedTraitSeed');
+    }
+    if (input['savedTraitSeed'] === true) {
+      ignoredPlantingCallerFlags.push('savedTraitSeed');
     }
     const plantEffect =
       order.effectData?.kind === 'plant_crop' ? order.effectData : undefined;
@@ -735,33 +936,52 @@ export function activateOperationWorkOrder(
         (candidate) => candidate.id === seedLotId,
       );
       if (lot?.seedLot?.traitLicensed === false) {
-        const fined = postStewardshipFine(state, state.clock, true);
+        const fineOnceKey = `saved-trait-seed-fine:${
+          lot.seedLot?.lotKey ?? seedLotId
+        }`;
+        const fined = postStewardshipFine(
+          state,
+          state.clock,
+          true,
+          fineOnceKey,
+        );
         return {
           state: fined.state,
           code: 'LICENSE_REQUIRED',
           data: {
             id,
             seedLotId,
-            fineCents: fined.audit.fineCents,
+            fineCents: fined.alreadyPosted ? 0 : fined.audit.fineCents,
+            ...(fined.alreadyPosted ? { fineAlreadyPosted: true } : {}),
             reason: 'saving patented trait seed is a licence breach',
+            enablingTool: 'relicense_seed',
+            ...(ignoredPlantingCallerFlags.length > 0
+              ? { ignoredArgs: ignoredPlantingCallerFlags }
+              : {}),
           },
         };
       }
       const skuId = lot?.productId ?? lot?.seedLot?.lotKey;
-      if (
-        !seedSkuGateMet(
-          programmeIdForContract(state, plantEffect?.contractId),
-          skuId,
-        )
-      ) {
+      const skuGate = seedSkuGateForContract(
+        state,
+        plantEffect?.contractId,
+        skuId,
+      );
+      if (!skuGate.ok) {
         return {
           state,
-          code: 'UNKNOWN_PRODUCT',
+          code: skuGate.code,
           data: {
             id,
             seedLotId,
             seedSkuId: skuId ?? '',
-            reason: 'seed SKU is not approved for the signed programme',
+            ...(skuGate.programmeId === undefined
+              ? { enablingTool: 'sign_specialty_contract' }
+              : { programmeId: skuGate.programmeId }),
+            reason:
+              skuGate.code === 'UNKNOWN_CONTRACT'
+                ? 'contractId does not resolve to a signed specialty contract'
+                : 'seed SKU is not approved for the signed programme',
           },
         };
       }
@@ -773,14 +993,87 @@ export function activateOperationWorkOrder(
   const targetField = state.fields.find(
     (candidate) => candidate.id === order.fieldId,
   );
+  // Work-window parity with booking and scheduler dispatch: a queued spray or
+  // harvest order must not be activated on a smoke-restricted or lightning day.
+  // `trafficOverride` clears only the trafficability leg, never weather.
+  if (
+    targetField !== undefined &&
+    (order.operation === 'spray' || order.operation === 'harvest')
+  ) {
+    const trafficable =
+      fieldWorkable(
+        targetField,
+        state.clock.day,
+        isEventActive(state.events, 'flood', state.clock.ticks),
+      ) ||
+      order.trafficOverride === true ||
+      order.effectData?.trafficOverride === true;
+    const gate = workWindowGateForOrder(state, order.operation, trafficable, {
+      sprayTrafficable: trafficable,
+      activeEvents: state.events,
+      completedTick: state.clock.ticks,
+      trafficEnablingTool: trafficabilityEnablingTool(targetField),
+    });
+    if (gate.code !== 'OK') {
+      return {
+        state,
+        code: 'PRECONDITION_FAILED',
+        data: {
+          id: order.id,
+          fieldId: order.fieldId,
+          operation: order.operation,
+          code: WORK_WINDOW_CLOSED,
+          reason: gate.code,
+          day: gate.day,
+          restartDelayHours: gate.restartDelayHours,
+          enablingTool: gate.enablingTool,
+        },
+      };
+    }
+  }
+  let gatedState = state;
   if (
     order.operation === 'spray' &&
     targetField !== undefined &&
     order.effectData?.kind === 'spray_field'
   ) {
+    const setbackRefusal = waterSetbackSprayRefusal(state, targetField);
+    if (setbackRefusal !== null) {
+      return {
+        state,
+        ...setbackRefusal,
+        data: { id: order.id, ...setbackRefusal.data },
+      };
+    }
+    // IPM-01: the economic threshold decision is re-checked at activation so a
+    // queued spray cannot run after a fresh scout says hold, after a pass, or
+    // after the re-treatment interval unless a new read followed it.
+    const thresholdBlocked = sprayThresholdBlock(
+      state,
+      order.fieldId,
+      order.effectData.productId,
+      order.zones?.map((zone) => zone.id),
+    );
+    if (thresholdBlocked !== null) {
+      return {
+        state,
+        code: thresholdBlocked.code,
+        data: { id: order.id, ...thresholdBlocked.data },
+      };
+    }
     const sprayInput = asRecord(args);
+    // Booking-time label policy is the authority: a strict booking cannot be
+    // relaxed by omitting the flag at activation, and a caller cannot flip a
+    // standard booking to strict at activation either.
+    const storedStrict = order.effectData.strict === true;
+    const storedPolicy = order.effectData.labelPolicy;
+    const legalInput = {
+      ...sprayInput,
+      ...(storedStrict ? { strict: true } : {}),
+      ...(storedPolicy === undefined ? {} : { labelPolicy: storedPolicy }),
+    };
     const legal = sprayLegalContextWithBuffer(
-      sprayInput,
+      legalInput,
       state,
       targetField,
       order.effectData.productId,
@@ -795,17 +1088,34 @@ export function activateOperationWorkOrder(
       legal,
     });
     if (standardBlocks.blocks.length > 0) {
+      const enablingTools = labelReasonEnablingTools(
+        standardBlocks.blocks.map((block) => block.reason),
+      );
       return {
         state,
         code: 'LABEL_VIOLATION',
         data: {
           id,
           blocks: standardBlocks.blocks.map((block) => ({ ...block })),
+          enablingTool: enablingTools[0] ?? 'get_field_status',
+          enablingTools,
         },
       };
     }
+    // Standard policy prices a restricted-use application by an uncertified
+    // operator (the owner has no applicator certificate record) at activation.
+    const sprayLabel = CROP_PROTECTION_LABELS[order.effectData.productId];
+    if (
+      sprayLabel?.restrictedUse === true &&
+      !strictLabelPolicy(state, legal) &&
+      !applicatorCertifiedFor(state, operatorId)
+    ) {
+      gatedState = recordViolation(state, {
+        kind: 'spray_rup',
+        fieldId: order.fieldId,
+      });
+    }
   }
-  let gatedState = state;
   let reiOverrideBy: string | undefined;
   if (
     targetField?.rei?.untilTick !== undefined &&
@@ -824,7 +1134,13 @@ export function activateOperationWorkOrder(
           order.reiAcknowledgedBy.length > 0)) &&
       overrideId !== undefined &&
       overrideId.length > 0;
-    if (!supervisorOverride) {
+    const outcome = reiEntryOutcome({
+      entered: true,
+      enteredDuringRei: true,
+      overrideMode: supervisorOverride ? 'supervisor_override' : 'blocked',
+      ...(overrideId === undefined ? {} : { acknowledgedBy: overrideId }),
+    });
+    if (outcome.blocked) {
       return {
         state,
         code: 'SAFETY_BLOCK',
@@ -836,7 +1152,18 @@ export function activateOperationWorkOrder(
       };
     }
     reiOverrideBy = overrideId;
-    const consequence = reiOverrideConsequence(overrideId ?? 'supervisor');
+    const consequence = outcome.consequence;
+    if (consequence === null) {
+      return {
+        state,
+        code: 'SAFETY_BLOCK',
+        data: {
+          id,
+          reason: 'rei_active: field is inside its re-entry interval',
+          untilTick: targetField.rei.untilTick,
+        },
+      };
+    }
     const flagged = recordViolation(gatedState, {
       kind: consequence.violationKind,
       fieldId: order.fieldId,
@@ -1081,33 +1408,22 @@ export function activateOperationWorkOrder(
   // above the 5 L floor before it is allowed to take the order at all; longer
   // orders still pause and refuel between phases as before.
   if (machine.fuelTankL !== undefined) {
-    const usableL = lowFuelReserveObservation(machine).usableL;
-    const fullOrderHours =
-      order.areaRateAcH > 0 ? order.acres / order.areaRateAcH : 1;
-    const sessionHours = Math.max(
-      0,
-      Math.min(fullOrderHours, FUEL_PREFLIGHT_SESSION_HOURS),
-    );
-    const projectedBurnL = workOrderFuelBurnL({
+    const preflight = workOrderPreflightFuelL({
       state,
+      order,
+      machine,
       machineId,
-      operation: order.operation,
-      hours: sessionHours,
-      clock: state.clock,
-      fieldId: order.fieldId,
-      trafficOverride: order.trafficOverride === true,
-      effectData: order.effectData,
+      foulingPct,
     });
-    const fouledBurnL = projectedBurnL * (1 + foulingFuelUpliftPct(foulingPct));
-    if (fouledBurnL > usableL + 1e-9) {
+    if (preflight.requiredL > preflight.usableL + 1e-9) {
       return {
         state,
         code: 'FUEL_RESERVE_INSUFFICIENT',
         data: {
           id,
           machineId,
-          requiredL: fouledBurnL,
-          usableL,
+          requiredL: preflight.requiredL,
+          usableL: preflight.usableL,
           enablingTool: 'refuel',
         },
       };
@@ -1122,7 +1438,10 @@ export function activateOperationWorkOrder(
   const employedCount = (gatedState.labour?.workers ?? []).filter(
     (w) => w.employed,
   ).length;
-  const effectiveCrew = Math.max(effectiveResources.crew, 1 + employedCount);
+  const effectiveCrew = Math.max(
+    effectiveResources.crew ?? 1,
+    1 + employedCount,
+  );
   const reserveHours = resolveOverheadReserveHours(
     gatedState,
     effectiveResources,
@@ -1133,8 +1452,9 @@ export function activateOperationWorkOrder(
     effectiveCrew,
     reserveHours,
   ).slots;
+  let resourceBusy: Record<string, unknown> | null = null;
   if (boundMachineIds(otherOrders).includes(machineId)) {
-    return { state: gatedState, code: 'MACHINE_BUSY', data: { machineId } };
+    resourceBusy = { machineId, reason: 'resource_busy' };
   }
   const busyAttachment = boundAttachmentIds(otherOrders).find(
     (id) =>
@@ -1146,36 +1466,42 @@ export function activateOperationWorkOrder(
     const busyOrder = otherOrders.find(
       (candidate) => candidate.configuredAttachmentId === busyAttachment,
     );
-    return {
-      state: gatedState,
-      code: 'MACHINE_BUSY',
-      data: { attachmentId: busyAttachment, workOrderId: busyOrder?.id },
+    resourceBusy = {
+      attachmentId: busyAttachment,
+      workOrderId: busyOrder?.id,
+      reason: 'resource_busy',
     };
   }
   if (boundOperatorIds(otherOrders).includes(operatorId)) {
-    return { state: gatedState, code: 'OPERATOR_BUSY', data: { operatorId } };
+    resourceBusy = { operatorId, reason: 'resource_busy' };
   }
   // A zero productive-hours budget must not turn "no operator is bound" into a
   // saturated crew: `0 >= 0` would queue every order even when machine and operator
   // are free. Only a positive budget saturates; the reserve gate is hour math.
-  if (
+  const capacitySaturated =
     boundMachineIds(otherOrders).length >= effectiveResources.machines ||
     (schedulableCrew > 0 &&
-      boundOperatorIds(otherOrders).length >= schedulableCrew)
-  ) {
-    const queued = queueWorkOrder(order, 'phase_capacity');
+      boundOperatorIds(otherOrders).length >= schedulableCrew);
+  if (resourceBusy !== null || capacitySaturated) {
+    const queuedReason =
+      resourceBusy !== null ? 'resource_busy' : 'phase_capacity';
+    const queued = queueWorkOrder(order, queuedReason);
     const workOrders = [...gatedState.workOrders];
     workOrders[index] = queued;
     // Capacity pressure is recoverable, not a rejection: name the phase
-    // boundary that frees the bound slot so a queued plant/harvest order can
-    // be re-dispatched instead of stalling until its pause TTL cancels it.
+    // boundary that frees the bound slot so a queued order can be
+    // re-dispatched instead of stalling until its pause TTL cancels it. A
+    // requested machine/operator that is already bound queues the order just
+    // like the field tools, so one farm can build a real arbitration queue.
     return {
       state: { ...gatedState, workOrders },
-      code: 'OK',
+      code: 'QUEUED',
       data: {
         ...queued,
-        queuedReason: 'phase_capacity',
-        enablingTool: 'end_phase',
+        ...(resourceBusy ?? {}),
+        queuedReason,
+        enablingTool:
+          resourceBusy === null ? 'end_phase' : 'get_action_capacity',
       },
     };
   }
@@ -1191,6 +1517,19 @@ export function activateOperationWorkOrder(
             gatedState.clock.ticks,
             { capabilityVerdict },
           );
+    if (
+      resolvedSprayerId !== undefined &&
+      active.effectData?.kind === 'spray_field' &&
+      active.effectData.sprayerMachineId !== resolvedSprayerId
+    ) {
+      active = {
+        ...active,
+        effectData: {
+          ...active.effectData,
+          sprayerMachineId: resolvedSprayerId,
+        },
+      };
+    }
     // Persist the REI supervisor acknowledgement on the worker/day record.
     if (reiOverrideBy !== undefined) {
       active = { ...active, reiAcknowledgedBy: reiOverrideBy };
@@ -1276,7 +1615,12 @@ export function activateOperationWorkOrder(
     return {
       state: { ...gatedState, machinery: { machines }, workOrders },
       code: 'OK',
-      data: active,
+      data: {
+        ...active,
+        ...(ignoredPlantingCallerFlags.length > 0
+          ? { ignoredArgs: ignoredPlantingCallerFlags }
+          : {}),
+      },
     };
   } catch (error) {
     return {
@@ -1599,7 +1943,16 @@ function resolveMachineBinding(
     return {
       ok: false,
       code: check.code,
-      data: { id: order.id, reason: check.reason },
+      data: {
+        id: order.id,
+        reason: check.reason,
+        ...(check.requiredPowerHp === undefined
+          ? {}
+          : {
+              requiredPowerHp: check.requiredPowerHp,
+              offeredPowerHp: check.offeredPowerHp ?? null,
+            }),
+      },
     };
   }
   return {

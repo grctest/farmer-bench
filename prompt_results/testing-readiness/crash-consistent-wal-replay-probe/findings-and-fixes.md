@@ -127,3 +127,103 @@ morning/afternoon commits that produce ticks 1 and 2; 2 for the Night commit
 that produces tick 3). Deliberate, but the timeline can look off-by-one to an
 operator; `lat.md/cli-and-operations.md#Replay and reporting` should state the
 convention explicitly.
+
+---
+
+## Implementation status (2026-12-30)
+
+Every finding from the original audit is now implemented and verified. The
+original probe evidence above is preserved verbatim; the fixes below are
+verified by the new regression suite
+`tests/unit/persistence/phase-journal-replay.test.ts` and the migration/CLI
+suites.
+
+### F1 — High — Write-ahead phase journal — **Implemented and verified**
+
+- `src/farmbench/persistence/migrations.ts` — migration **v12** creates
+  `phase_journal (id, run_id, tick, phase, state CHECK IN ('started','committed'),
+  payload_json, created_at)` with index `idx_phase_journal_run (run_id, tick)`
+  and unique `idx_phase_journal_dedupe (run_id, tick, phase)`.
+- `src/farmbench/persistence/run-store.ts` — new `RunStore` surface
+  `beginPhaseJournal`, `discardPhaseJournal`, `listPhaseJournal`,
+  `listPendingPhaseJournal` (and `PhaseJournalEntry`/`PhaseJournalState`
+  types). `commitPhaseImpl` calls `settlePhaseJournalImpl` inside the same
+  transaction, flipping the matching `started` row to `committed`.
+- `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` — records the
+  marker **before** `endPhase` mutates state; if `endPhase` is a no-op (e.g.
+  bankrupt clock freeze) the marker is discarded instead of left dangling.
+- Evidence: `phase-journal > records a pass before mutation and settles it on
+  commit` (night tick 3 row `committed`, `listPendingPhaseJournal` empty) and
+  `leaves a started row for an interrupted pass and reports it on resume`.
+
+### F2 — Medium — `replay --resume` without `--until-day` — **Implemented and verified**
+
+- `src/farmbench/cli/commands/replay.ts#runReplayResume` — when `untilDay` is
+  undefined, the verification target is the newest committed snapshot and the
+  replay starts from the frame **before** it. A run with a single snapshot
+  exits `2` with `replay --resume has no committed snapshot before the
+  verification target to replay from` instead of self-comparing.
+- The same guard applies to `--until-day` when the target is the first frame
+  (`resumeIndex < 0` → exit 2).
+- Evidence: `replay --resume without --until-day > replays the last committed
+  frame instead of comparing it with itself` (`resumeTick 1`, `verifiedTick 2`,
+  `replayPerformed true`, `equal true`); `rejects a run with a single snapshot
+  rather than self-comparing` (exit 2). Existing `cli.test.ts` replay test
+  still passes.
+
+### F3 — Medium — No persisted marker for an interrupted pass — **Implemented and verified**
+
+- Same `phase_journal` table as F1. `listPendingPhaseJournal` returns the
+  `started` rows; `runReplayResume` surfaces them as `pendingPhaseJournal` in
+  its JSON envelope so recovery output distinguishes an interrupted pass from a
+  clean phase boundary.
+- Evidence: the pending-resume test in
+  `tests/unit/persistence/phase-journal-replay.test.ts` asserts the envelope
+  contains `{tick: 2, phase: 'evening', state: 'started'}` while the resumed
+  replay still reports `equal: true`.
+
+### F4 — Low — Snapshot dedupe raced on a non-unique index — **Implemented and verified**
+
+- `src/farmbench/persistence/migrations.ts` — v12 dedupes any legacy duplicate
+  snapshot rows (and their dependent tasks/memory/grid rows) via
+  `dedupeSnapshotRows` in `run-store.ts`, drops the non-unique index, and
+  creates `UNIQUE INDEX idx_state_snapshot_dedup ON state_snapshot (run_id,
+  tick, state_hash)`.
+- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` — now
+  `INSERT ... ON CONFLICT (run_id, tick, state_hash) DO NOTHING` plus read-back,
+  instead of SELECT-then-INSERT.
+- Evidence: `snapshot dedupe uniqueness > writeSnapshot is idempotent and the
+  dedupe index rejects duplicates`; `migration-verification.test.ts` (15 tests)
+  migrates every legacy version to v12.
+
+### F5 — Low — `truncateRunAfter` zeroed the append watermarks — **Implemented and verified**
+
+- `src/farmbench/persistence/run-store.ts#truncateRunAfterImpl` — reads the
+  checkpoint snapshot's serialized state and sets `posting_watermark` /
+  `event_watermark` to its `ledger.postings.length` / `events.length` (via
+  `readSnapshotWatermarks`) instead of resetting to 0; also deletes
+  `phase_journal` rows past the checkpoint tick.
+- Evidence: `truncateRunAfter watermarks > restores the checkpoint snapshot
+  ledger/event lengths`.
+
+### Info — `day_log.tick` convention — **Implemented and verified**
+
+- Documented in `lat.md/cli-and-operations.md#Replay and reporting` that
+  `day_log.tick` records the completed clock tick of the producing pass, and in
+  `lat.md/persistence.md#Run store` that the journal row is written before
+  `endPhase`. `lat check` reports no errors for the touched documents (the 254
+  reported errors are pre-existing findings in unrelated files from parallel
+  work in the shared tree).
+
+### Files changed
+
+- `src/farmbench/persistence/migrations.ts`
+- `src/farmbench/persistence/run-store.ts`
+- `src/farmbench/persistence/snapshot-storage.ts`
+- `src/farmbench/runner/phase-advance.ts`
+- `src/farmbench/runner/dispatcher.ts` (`SessionPersistence` exposes the journal methods)
+- `src/farmbench/cli/commands/replay.ts`
+- `lat.md/persistence.md`, `lat.md/persistence-formats.md`, `lat.md/cli-and-operations.md`
+- `tests/unit/persistence/phase-journal-replay.test.ts` (new)
+- `tests/unit/persistence/run-store.test.ts` (schema version expectations 11 → 12)
+- `tests/unit/runner/dispatcher.test.ts`, `tests/unit/runner/memory-scratchpad.test.ts` (mock store gains journal methods)

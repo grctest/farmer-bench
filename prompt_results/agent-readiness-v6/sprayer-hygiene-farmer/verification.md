@@ -110,3 +110,49 @@ All 55 cited anchors resolve: file present, symbol present, exported, and refere
 - Dead other exports found: 5 (`sprayResidueRefusal`, `sprayChangeoverRefusal`, `recordBoomSpill`, `containBoomSpill`, `boomSpillContained`)
 - Runtime probes: 0 (not authorised, not run)
 - Model providers: none
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All findings `SH-01..SH-13` were cross-checked and remediated in source. The original 2026-12-29 static evidence above is preserved.
+
+### Regression test file
+
+`tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts` — 15 tests covering SH-01..SH-13.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts` | 15 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/sprayer-hygiene.test.ts` | 12 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/sprayer-storage-shelf-life.test.ts tests/unit/engine/sprayer-hygiene-caps.test.ts` | 4 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/beekeeper-coordination-readiness.test.ts` | 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/pollinator-notice-window.test.ts` | 1 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/spray-treadmill-regression.test.ts` | 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/sprayer-registration-kind.test.ts tests/unit/engine/sprayer-unit-resolution.test.ts` | 6 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/v3-w3b-owned-fixes.test.ts -t "sprayer hygiene"` | 2 pass, 0 fail |
+| `timeout 180 bunx biome check <touched files>` | 0 errors (62 pre-existing warnings) |
+| `timeout 180 lat check` | 301 pre-existing repo errors; no new broken link from the updated `lat.md/compliance-trade.md` text |
+
+### Notes
+
+- `tests/unit/engine/v3-w3b-owned-fixes.test.ts` contains unrelated pre-existing planting/weather failures when run whole; only the sprayer-hygiene describe block was exercised for this work.
+- `tests/unit/w2-spray.test.ts` contains unrelated pre-existing weed-ladder/drift-geometry failures; the drift-authority case ("booking and advisory drift tolerances agree") passes.
+- No 365-day fixed-seed dispatcher run was executed; economic result remains not verifiable.
+
+### New / changed source symbols
+
+- `src/farmbench/engine/sprayer-hygiene.ts` — `noticeApiaryActive`, `lotSprayResidueRefusal`, `MAX_SHELF_LIFE_DAYS`; lot-linked `inventoryPesticide`/`storageEfficacyFactor`; `ALREADY_REGISTERED`; per-machine `contaminationFactor`; boom-spill alert enabling tool.
+- `src/farmbench/tools/registry/sprayer-hygiene.ts` — `contain_spill` action; status notice/storage/spill detail; inventory `lotId`.
+- `src/farmbench/tools/registry-work-order-activation.ts` — sprayer resolution, auto-register, changeover re-check, `SPRAYER_REQUIRED`.
+- `src/farmbench/tools/registry-work-order-zones.ts` — spray binding propagates changeover/sprayer refusals.
+- `src/farmbench/tools/registry-work-orders.ts` — `sprayChangeoverRefusal` gate; rejected booking rollback.
+- `src/farmbench/engine/food-safety.ts` — `RESIDUE_REFUSAL` in `LotConsumptionBlockCode` and lot gate state option.
+- `src/farmbench/engine/crop-operations.ts` — FEFO lot consumption, applying machine id, boom-spill producer.
+- `src/farmbench/engine/agronomy-spray-efficacy.ts` — applying machine id passed to efficacy.
+- `src/farmbench/engine/state/invariants-extra.ts` — notice/boom/per-machine bounds.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — `manage_sprayer` `verb`/`lotId`; `legal` boolean.
+- `src/farmbench/tools/tool-codes.ts` — `ALREADY_REGISTERED`, `UNKNOWN_APIARY`, `RESIDUE_REFUSAL`, `SPRAYER_REQUIRED`.
+- Outlet call sites — `markets-tool-sell-spot.ts`, `markets.ts`, `market-channels.ts`, `community.ts`, `lender.ts`, `insurance.ts`, `dairy-operations.ts`, `water-rights.ts`, `registry-livestock-sales.ts` forward `state` to the shared lot gate.

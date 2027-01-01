@@ -4,7 +4,38 @@ Audit of `prompts/sales-prompts/31-haul-booking-queue-farmer.md` against the
 current tree on 2026-12-29. Lens: five-thousand-bushel daily slots, freight and
 queue wait, with missed windows hitting standing.
 
-## Verdict
+## Post-implementation verdict (2026-12-31)
+
+**Implemented and verified — every finding F-01 through F-15 is fixed and
+covered by a regression test or probe.**
+
+The 5,000 bu/day booked-haul loop is now reachable and reconcilable:
+
+- a 5,000 bu haul is split into the required truck loads automatically (or via
+  `truckLoads`), charging `loads × distance × 185c/km` and passing per-load GVW,
+  axle and payload checks;
+- NPC elevator occupancy is a day-varying calendar projection with a weekly
+  quiet day, so the full 5,000 bu band is bookable and `nextAvailableDay` is
+  reported honestly;
+- the shared-elevator NPC queue is scoped to shared elevator destinations and no
+  longer inflates co-op or settlement queues, so a delivered receipt settles
+  without `DELIVERY_DEFERRED`;
+- the crop/quantity elevator matrix defaults to dry grain (the catalog drying
+  gate) and accepts `moisturePct`; lot-form queries rank the caller's bushels;
+- elevator delivery standing is resolved through `standingKeyForBuyer`, so an
+  elevator miss lowers `spot_elevator` basis;
+- `schedule_delivery` validates the destination against delivery-capable
+  channels; direct channels are excluded from the elevator matrix;
+- `get_elevator_slots` accepts `day`/`dayIndex`; miss notices point at
+  `schedule_delivery`; `TRAFFICABILITY` and `TRUCK_ALREADY_BOUND` are registered
+  result codes.
+
+Full per-finding evidence is in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) and the
+commands run are in [verification.md](verification.md). The original audit
+evidence below is preserved.
+
+## Original audit verdict (2026-12-29)
 
 **Partially works — the haul-booking-queue mechanic is live and settles real
 cash, but a 5,000 bu/day booked haul loop is not reliably reachable or

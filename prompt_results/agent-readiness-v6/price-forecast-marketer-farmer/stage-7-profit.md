@@ -62,3 +62,7 @@ Goal: reconcile information spend, forecast/plan records, actual sale price, fre
 | Accurate vs inaccurate vs no-info control exists | **no** (PFM-08) | source-verified |
 | 365-day fixed-seed result | not run | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-02 and PFM-08 are implemented and verified: forecast accuracy earns a bounded `sell_spot` adjustment (`forecastSkillBps`, max 100 bps, inside the 300 bps advice cap) and the fixed-seed accurate-vs-inaccurate persona lane produces a positive NAV delta (50 cents on seed `3`). A full 365-day live provider run was still not executed.
+

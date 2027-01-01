@@ -90,3 +90,40 @@ Documentation drift found: `lat.md/compliance-trade.md` says six check kinds; cu
 - `prior/` and `probes/` are absent in this folder and were not touched.
 - All findings are reproducible from the cited scripts by static inspection; runtime confirmation of dispatcher success/failure was not claimed.
 
+
+---
+
+# Implementation verification (2026-12-31)
+
+Re-verification after the implementation pass. All commands were run from the repo root.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-field-verification-inspector.test.ts` | **39 pass, 0 fail** (114 assertions) |
+| `bun test tests/scheduler-capacity.test.ts` | **6 pass, 0 fail** (23 assertions; updated to the non-consuming verification contract) |
+| `bun test tests/unit/engine/chain-audit-reachability.test.ts` | **11 pass, 0 fail** (33 assertions) |
+| `bun test tests/unit/w4-records.test.ts` | **8 pass, 0 fail** (45 assertions) |
+| `bunx biome check` on the touched files (`verification.ts`, `chain-audit.ts`, `work-orders.ts`, `registry/scheduler.ts`, `registry/records.ts`, the regression test and `scheduler-capacity.test.ts`) | clean — 5 pre-existing shadowing warnings |
+| `lat check` | ran; reports 287 pre-existing repo-wide errors from other uncommitted work; no error references the edited `compliance-trade.md` section |
+| Scoped `tsc --noEmit` over the touched files | **environment-limited** — the compiler exited after ~20 minutes with `FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory` (4 GB old-space limit); no type diagnostics were produced. `bun test` compiled and executed all touched modules successfully |
+
+## Regression coverage added (`tests/unit/entity-readiness/contractors-field-verification-inspector.test.ts`)
+
+- FVI-01: clean-audit credit posts once and NAV moves; chain duties reachable from operations-log evidence.
+- FVI-02: stand_count replant order carries positive seed units and passes `assertStateInvariants`.
+- FVI-03: completed order with released bindings grades `lastMachineId`/`lastOperatorId`.
+- FVI-04: two plant orders with only the newer logged; the older still reports `missing_record:plant`.
+- FVI-05: overdue calibration detected with `calibration_overdue` + `CALIBRATION_FIX`; in-interval passes; missing machine `UNKNOWN_ID`.
+- FVI-06: missing record then bound log and PASS recheck clears `openIssue`/`yearMissingRecords`.
+- FVI-07: two same-crop lots, wet on the inspected field and dry elsewhere; probe reads the inspected lot.
+- FVI-08: day-2 failing `feed_audit` loses no second ledger entry.
+- FVI-09: a fully occupied farm still completes a clean field check without capacity binding.
+- FVI-10: `get_verification_status` publishes the three thresholds and a readiness verdict.
+- FVI-11: invalid ecosystem evidence leaves the record retryable (enrolled, no year latch).
+- FVI-12: status `unmetPrerequisites` derived from the same booleans as `auditReady`.
+- FVI-13: documentation lists all eight check kinds.
+- FVI-14: exported `anyOf` branches require only declared properties; ignored caller readings removed.
+- FVI-15: `feed_audit`/`calibration_check` run without a prior work order.
+- FVI-16: description advertises only real downstream effects.

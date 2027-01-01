@@ -3,6 +3,21 @@
 Audit of FarmBench for the single crop **`alfalfa`** ("Alfalfa (perennial forage)") under
 `prompts/plan-prompt/crops-14-alfalfa.md`. Re-derived from the current tree on **2026-12-29**.
 
+## Current verdict after implementation (2026-12-31)
+
+**Fully functional (technical).** All 15 findings from the audit pass are now implemented and
+verified by targeted tests (`tests/unit/entity-readiness/crops-alfalfa-impl.test.ts`, plus the
+existing `crops-alfalfa.test.ts`): the four-cut calendar is enforced and reachable, zoned harvest
+grades rain on hay, wet baling >=22% is refused on the graded path and at every sale outlet, the
+hay moisture grade band and establishment date/soil-temp gates are live on both whole-field and
+zoned paths, alfalfa has a replant trigger and a reachable 0.65 stand-age floor, the graded and
+forage yield/price loops share the catalog basis, forage stages and dormancy are persisted, the
++2% legume credit is not self-applied, the previously zero-caller helpers have live callers, and
+stony ground is priced. Economic profitability remains un-probed (no fixed-seed dispatcher run was
+authorised), so the economic verdict is still not measured.
+
+The original pre-implementation audit verdict and evidence are preserved below.
+
 ## Overall verdict
 
 **Partially functional** — the perennial stand, moisture/curing model, quality grading,
@@ -81,3 +96,10 @@ Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-an
 | Opening scenario | `buildStartingState` plus `buildOpeningStripZonesForField` two-strip zones |
 | Horizon | 365 days per season, 4 cuts per catalog year; seasons 1–3 reasoned for stand age |
 | Evidence classes | `source-verified`, `committed-artifact` only |
+
+## Implementation detail
+
+See the "Implementation status" section at the end of
+[findings-and-fixes.md](findings-and-fixes.md) for per-finding files, symbols, tests and
+intentional behavior changes. The verification commands and results are in
+[verification.md](verification.md).

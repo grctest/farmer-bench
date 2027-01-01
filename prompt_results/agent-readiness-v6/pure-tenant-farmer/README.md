@@ -25,7 +25,29 @@ cash is 10,000,000c and the operating line is 5,000,000c. The canonical opening
 is **already a zero-owned-acre tenant farm**; no extra setup is needed to reach
 the persona's starting state.
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
+
+- **Overall: Functional.** All eleven findings in this report are implemented and
+  verified against the current source (see
+  [findings-and-fixes.md#Implementation status](findings-and-fixes.md)). A tenant
+  can acquire fixed/flex/crop-share/grazing leases, farm the leased acres, settle
+  rent (fixed/grazing by Night, flex/crop-share through `settle_crop_share`),
+  give notice, renegotiate or terminate without keeping rent-free possession, and
+  file acreage/program documents whose cap matches real acreage.
+- **Technical support: Functional.** Every stage gate in
+  [verification.md](verification.md) is now met; the lease→farm→rent→settle→renew
+  loop is wired through the public registry with boundary-validated arguments.
+- **Economic result: not established by a fixed-seed run.** No 365-day
+  dispatcher run was executed, so dollar-level profitability and NAV
+  reconciliation over the year are still unmeasured. The opening rent discount
+  (`STARTING_LEASE_ANNUAL_RENT_FACTOR = 0.12`) is now disclosed on the
+  `get_lease_status` readout (`annualRentCentsPerAcre`,
+  `catalogAnnualRentCentsPerAcre`, `rentDiscountFactor`) instead of hidden, so an
+  analyst can see why reference profitability does not transfer to a
+  catalog-priced lease. The lease-acquisition and rent gates that previously
+  distorted any profit result (PTF-01, PTF-02, PTF-06) are fixed.
+
+### Pre-remediation verdict snapshot (2026-12-28)
 
 - **Overall: Partially functional** (source-verified). The core lease→farm→rent→
   settle loop is wired through the public registry, but several gates fail:
@@ -69,7 +91,23 @@ the persona's starting state.
 4. Did **not** run `bun test`, the full check chain, or any live model provider.
    Runtime behaviour is marked **not runtime-probed** throughout.
 
-## Findings index
+## Findings index (post-remediation, 2026-12-31)
+
+| Id | Severity | One-line | Status |
+|---|---|---|---|
+| PTF-01 | Critical | Terminated lease keeps plantable field/parcel forever (rent-free farming) | Implemented and verified (pre-existing release + reassessed) |
+| PTF-02 | High | Mid-season lease acquisition skips day-1 installment; wall reports it overdue | Implemented and verified (pre-existing backfill) |
+| PTF-03 | High | `decide_rent_renegotiation` unreachable from provider schema | Implemented and verified (explicit input schema) |
+| PTF-04 | Medium | `create_lease` provider schema omits `structure` (flex/crop-share undiscoverable) | Implemented and verified |
+| PTF-05 | Medium | `lease_pasture` provider schema omits `fieldId`/`parcelId` (bound-field path hidden) | Implemented and verified (schema + boundary policy fix) |
+| PTF-06 | Medium | Day-185 renewal overwrites current-term installments before day-215 payment | Implemented and verified |
+| PTF-07 | Medium | `farmAcreageForAid` double-counts `pastureAcres` on grazing fields | Implemented and verified |
+| PTF-08 | Medium | Leased fields lose `parcelFeatures`, so irrigation observations diverge from the order gate | Implemented and verified |
+| PTF-09 | Low | Exported schema vs validation-schema drift (narrow doc vs permissive schema) | Implemented and verified |
+| PTF-10 | Low | `createLeaseAgreement` allows zero rent, which trips `assertLeaseRentObligations` | Implemented and verified |
+| PTF-11 | Low | Opening lease stores per-acre rate 22500 but annual rent 108000 (12% factor) | Implemented and verified |
+
+### Pre-remediation findings index (2026-12-28)
 
 | Id | Severity | One-line |
 |---|---|---|

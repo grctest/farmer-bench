@@ -7,21 +7,33 @@ Re-derived 2026-12-28 against the current `src/`, `lat.md/` and tests.
 
 ## Verdict
 
-**Partially working — the signal surface is real but advisory-only; it never
-couples into settlement.** Both advertised signals exist, are exposed through
-the dispatcher and return genuine seeded state. The downstream sale settles
-real cash and buyer standing. However:
+**Working — all audit findings implemented and verified (2026-12-31).** Both
+advertised signals are exposed through the dispatcher and through
+`get_observation`, the bid is persisted with a bounded `signalRef` that
+`sell_spot` accepts as decision evidence, and settlement still runs at the
+engine quote. The downstream sale settles real cash and buyer standing.
 
-- the cash bid is not persisted and has no `signalRef` that `sell_spot` accepts;
-- the bid is a symmetric ±2% noisy price and can exceed the settleable spot
-  quote (observed `+8 c/bu` at seed 1, day 1);
-- the weight recommendation is priced off a cull quote while the primary
-  enabling tool is `send_to_processing`;
-- `get_observation` does not surface either signal, so orientation relies on
-  knowing to call `manage_markets`.
+Original audit gaps, now closed:
 
-Per the audit rule, an advisory-only helper is a finding, not a passing result.
-No approved runtime model provider was invoked.
+- the cash bid is persisted (`MarketRhythmState.cashBids`) and its `signalRef`
+  resolves through `adviceSaleDecision`; the bid payload declares
+  `settlementBasis: 'spotQuote'` and `signalPersisted: true`;
+- the bid is clamped to the settleable quote (never above spot) and is
+  phase-stable within a crop-day;
+- the weight recommendation publishes separate processor and cull quotes so
+  `send_to_processing` is no longer priced off the cull quote;
+- `get_observation` surfaces each saleable lot's cash bid, each cattle/hog
+  herd's weight advice, and `marketRhythmStatus`;
+- species-only weight advice is marked `grounded: false` and names no outlet;
+- `place_limit_order` defaults to a 7-day resting horizon and warns on a
+  same-day expiry;
+- `manage_markets` has an explicit closed provider schema with all four
+  actions;
+- `manage_markets action=calendar` reports `enabledBy` (the session stamps the
+  seam at creation unless disabled).
+
+No approved runtime model provider was invoked. Remaining verification notes
+and the exact commands are in [verification.md](verification.md).
 
 ## Evidence classes used
 

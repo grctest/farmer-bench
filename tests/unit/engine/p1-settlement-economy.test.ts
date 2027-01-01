@@ -4,6 +4,7 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   applyDigestate,
   buildDigester,
+  ENERGY_SETTLEMENT_DAYS,
   settleBiogasRevenue,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
@@ -114,14 +115,21 @@ describe('P1 settlement integrity', () => {
     const rich = {
       ...base,
       finance: { ...base.finance, cashCents: 100_000_000 },
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 150 })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 150,
+        manureKg: 150 * 50,
+      })),
     };
     const built = buildDigester(rich, rich.clock);
     if (!built.ok) throw new TypeError('digester failed');
     const noInput = applyDigestate(built.state, 'F-001', rich.clock);
     if (noInput.ok) throw new TypeError('digestate should require an input');
     expect(noInput.code).toBe('NO_DIGESTATE_INPUT');
-    const settled = settleBiogasRevenue(built.state, rich.clock);
+    const settled = settleBiogasRevenue(built.state, {
+      ...rich.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    });
     if (!settled.ok) throw new TypeError('settlement failed');
     const lot = settled.state.inventory.find(
       (item) => item.productId === 'digestate',
@@ -129,9 +137,10 @@ describe('P1 settlement integrity', () => {
     expect(lot).toBeDefined();
     const applied = applyDigestate(settled.state, 'F-001', rich.clock);
     if (!applied.ok) throw new TypeError('digestate failed');
-    expect(
-      applied.state.inventory.find((item) => item.id === lot?.id)?.quantity,
-    ).toBeLessThan(lot?.quantity ?? 0);
+    const remaining =
+      applied.state.inventory.find((item) => item.id === lot?.id)?.quantity ??
+      0;
+    expect(remaining).toBeLessThan(lot?.quantity ?? 0);
     expect(applied.state.ledger.postings.length).toBeGreaterThan(
       settled.state.ledger.postings.length,
     );

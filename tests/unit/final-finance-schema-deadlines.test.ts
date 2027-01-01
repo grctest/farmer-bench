@@ -161,15 +161,17 @@ describe('final finance: named deadlines and signup window', () => {
       readonly enablingTool: string;
     }[];
     const byId = new Map(deadlines.map((entry) => [entry.id, entry]));
-    expect(byId.get('covenant_check')?.enablingTool).toBe('get_lender_status');
-    expect(byId.get('line_due')?.enablingTool).toBe('get_lender_status');
-    expect(byId.get('loan_due:TL-TEST')?.enablingTool).toBe(
+    expect(byId.get('lender:covenant:0')?.enablingTool).toBe(
       'get_lender_status',
     );
-    expect(byId.get('option_expiry:OPT-TEST')?.enablingTool).toBe(
+    expect(byId.get('lender:line:0')?.enablingTool).toBe('get_lender_status');
+    expect(byId.get('term_loan:due:TL-TEST')?.enablingTool).toBe(
+      'repay_term_loan',
+    );
+    expect(byId.get('option:expiry:OPT-TEST')?.enablingTool).toBe(
       'settle_option',
     );
-    expect(byId.get('futures_expiry:FUT-TEST')?.enablingTool).toBe(
+    expect(byId.get('futures:expiry:FUT-TEST')?.enablingTool).toBe(
       'close_position',
     );
     for (const entry of deadlines) {
@@ -185,7 +187,7 @@ describe('final finance: named deadlines and signup window', () => {
     );
     expect(rejection.code).toBe('DEADLINE_PASSED');
     expect(dataOf(rejection)['signupWindowOpen']).toBe(false);
-    expect(dataOf(rejection)['signupStartDay']).toBe(259);
+    expect(dataOf(rejection)['signupStartDay']).toBe(200);
     expect(
       fsaPaymentReadout(at(1), { crop: 'corn' }).signupWindowUnenforced,
     ).toBe(false);

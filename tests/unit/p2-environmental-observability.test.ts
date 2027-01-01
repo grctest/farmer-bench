@@ -318,15 +318,21 @@ describe('E03 named derived observation fields', () => {
         pastureAcres: 10,
         forageKgHa: 1_500,
       })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        speciesId: 'beef_cow_calf',
+        head: 2,
+        housing: 'range' as const,
+      })),
     } as Partial<FarmState>);
     const readout = projectEnvironmentalDerived(pasture, weather);
     expect(readout.pastureAcres).toBe(10);
-    expect(readout.acresPerAum).toBe(1);
+    expect(readout.acresPerAum).toBe(1.2355);
     expect(readout.grazingReserve?.pastureAcres).toBe(10);
     const row = readout.stocking.find((entry) => entry.herdId === 'H-001');
-    expect(row?.animalUnits).toBe(0.3);
-    expect(row?.densityAuHa).toBeCloseTo(0.3 / (10 * 0.404686), 3);
-    expect(row?.sustainableAuHa).toBe(4);
+    expect(row?.animalUnits).toBe(2);
+    expect(row?.densityAuHa).toBeCloseTo(2 / (10 * 0.404686), 3);
+    expect(row?.sustainableAuHa).toBe(2);
     expect(row?.overstocked).toBe(false);
     expect(row?.conditionPenalty).toBe(0);
 

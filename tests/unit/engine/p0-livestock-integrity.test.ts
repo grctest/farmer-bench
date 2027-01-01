@@ -280,6 +280,8 @@ describe('P0 livestock integrity', () => {
   test('unmapped catalogue livestock products are rejected, not silently settled', () => {
     expect(speciesForLivestockProduct('milk')).toBe('dairy_cow');
     expect(speciesForLivestockProduct('hatchery-chick')).toBeNull();
+    expect(speciesForLivestockProduct('weaned_piglet')).toBeNull();
+    expect(speciesForLivestockProduct('weaned_lamb')).toBeNull();
     expect(isMappedLivestockProduct('manure')).toBe(false);
     expect(isMappedLivestockProduct('honey_extracted')).toBe(true);
     const state: FarmState = {
@@ -300,7 +302,7 @@ describe('P0 livestock integrity', () => {
       { product: 'hatchery-chick', qty: 1 },
       context,
     );
-    expect(attempt.code).toBe('INVALID_SALE');
+    expect(attempt.code).toBe('NOT_FOR_SALE');
     expect(attempt.state.finance.cashCents).toBe(state.finance.cashCents);
   });
 
@@ -329,7 +331,7 @@ describe('P0 livestock integrity', () => {
       ignoredArgs?: string[];
       appliedBidSpreadFraction: number;
     };
-    expect(flatData.appliedBidSpreadFraction).toBe(0.136);
+    expect(flatData.appliedBidSpreadFraction).toBe(0.12);
     expect(flatData.ignoredArgs ?? []).toContain('bidSpreadFraction');
     expect(flatData.netCents).toBe(baseData.netCents);
   });

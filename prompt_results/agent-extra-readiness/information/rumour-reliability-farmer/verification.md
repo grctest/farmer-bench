@@ -146,3 +146,72 @@ baseline value 378.97 → multiplier `0.99` → 455 cents; with-flag value 401.5
 - `src/`, `tests/`, catalogs, config and `lat.md/` were not modified.
 - No `prior/` or `probes/` directory existed in the report folder; none was
   created.
+
+## Implementation verification (2026-12-30)
+
+All commands were run from the repo root `/workspace/farmer-bench`. Targeted
+only: no full-suite run, no golden/reference regeneration, no `api:manifest`
+rebuild.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/tools/rumour-trust-signal.test.ts` | **12 pass / 0 fail** (new regression suite for F1–F9) |
+| `bun test tests/unit/engine/enh-slice-23b.test.ts` | **5 pass / 0 fail** (updated `rumourTruthRate` + `confidence`) |
+| `bun test tests/unit/tools/town-board-readout.test.ts` | **7 pass / 0 fail** |
+| `bun test tests/unit/tools/info-observation-honesty.test.ts` | **5 pass / 0 fail** |
+| `bun test tests/unit/engine/waste-rumour-ancillary.test.ts` | **11 pass / 0 fail** |
+| `bun test tests/unit/engine/contractor-transaction-wellbeing-network.test.ts` | **19 pass / 0 fail** |
+| `bun test tests/unit/final-workers-advice.test.ts` | **6 pass / 0 fail** (sell_spot signal path unchanged) |
+| `bun test tests/unit/tools/advisor-standing-weighting.test.ts` | **5 pass / 0 fail** |
+| `bun test tests/unit/tools/information-economy.test.ts` | 14 pass / 1 fail — `sensor-tightened tMinC keeps a signed p10 below zero` expects `tMinC.p90 >= 0`, got `-2.7`. Unrelated pre-existing weather-forecast failure in untouched code; not caused by this work. |
+
+### Static checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check` on the 12 touched files | **0 errors** (7 pre-existing warnings: `noShadow`, one unsafe optional-chain suggestion in the existing `sell_spot` malting branch) |
+| `bunx tsc -p tsconfig.tmp-rumour.json --noEmit` (scoped to the touched files; `include` limited to `info-network.ts`, `info-state.ts`, `info-common.ts`, `info-events.ts`) | Finished in ~31 s. **0 diagnostics in any touched file**; the transitive dependency graph currently reports 97 pre-existing errors in unrelated modules (`agronomy.ts`, `animal-enterprises.ts`, `water-operations.ts`, `weather.ts`, `workforce.ts`, `invariants-extra.ts` legacy sections, etc.). A wider scoped config (12 files) exceeded the 300 s timeout — environment-limited. |
+| `lat check` | Exit 1 with **259 pre-existing errors** across the repo (missing unit-test sections, long section-leading paragraphs). **No `information-programs` errors**; the single `tool-plumbing` hit is the pre-existing "Land and manure" paragraph at line 73. The five new `info-network.ts` anchors and all new sentences validate. |
+
+### Fixed-seed probes (seed `"1"`, dispatcher path)
+
+Scripts lived in `/tmp` (not committed). Re-run against the fixed code:
+
+- `bun /tmp/probe-rumour.ts` — day 1 morning:
+  - `get_observation`: 7 rumours; first row `confidence 0.45 === reliability
+    0.45`, `id: "rumour:0:1:price"`; `info` slice present with
+    `eventOffers.length === 5` (F4, F6).
+  - `get_info_network`: `rumours` is an array of 7 (not `0`), `eventOffers 5`,
+    `knowledgeFlagFidelityFloor 0.15`, `attendance 0` (F3, F9).
+  - `attend_event grain_rescue_training` → `attendanceRecord {eventId,
+    flagId, yearIndex: 0, day: 1, phase: "morning"}`; `get_info_network`
+    echoes `attendance.length === 1` (F7).
+- `bun /tmp/probe-flags.ts` — knowledge-flag scoping (F5):
+  - `extension_bulletin` / `yield`: `observationFidelity` 0.76 → 0.57 with
+    `grain_rescue_training`.
+  - `paid_weather_service` / `weather`: 0.81 → 0.81 (unaffected).
+  - `market_analyst` / `price`: 0.5 → 0.5 (unaffected).
+- `bun /tmp/probe-sell.ts` — day 8 evening, corn inventory, closes 450→500 (F1,
+  F8):
+  - rumour `rumour:0:8:price` claim `corn up`; `seededBriefingRumours` with
+    tradeable `['corn']` always chose `corn`.
+  - `sell_spot` plain: price 451, revenue 4508.
+  - `sell_spot` with `rumourRef`: price 453 (`rumourPriceMultiplier` 1.0045),
+    revenue 4528.
+  - forged `rumourRef` → `UNKNOWN_ID`; wrong-crop rumour →
+    `RUMOUR_SUBJECT_MISMATCH`.
+
+### Intentional behaviour changes
+
+- `sell_spot` now accepts an optional `rumourRef` (validated against the seeded
+  briefing rumours for the run/day) that applies a bounded price factor. When
+  omitted, all existing sale behaviour is unchanged.
+- `rumourTruthRate` signature changed from `(number) => number` to
+  `(RumourTag) => number` (truth frequency for a tag).
+- `RumourItem.confidence` now equals the published reliability band.
+- Knowledge-flag advice fidelity is scoped to the mapped advice source kinds.
+- `informationNetworkSnapshot.rumours` is now an array of seeded briefing
+  rumours instead of the never-written `0` counter.
+- `attend_event` persists `infoNetwork.attendance` records and echoes them.

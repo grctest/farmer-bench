@@ -6,12 +6,13 @@ Tree audited: commit `412ab859d` (2026-12-28) on 2026-12-29.
 
 ## Verdict
 
-**Conditional pass — the legal-transition / terminal-immutability core is live and correct through the public dispatcher for seed 1; 10 findings remain (3 medium, 7 low).**
+**Pass — the work-order lifecycle is live and correct at the engine and public dispatcher boundary, and all 10 findings (3 medium, 7 low) are fixed in the current tree.**
 
 - `runtime-probed` (seed 1, short horizon, dispatcher): a `till` order ran `proposed → active → paused_operator → active → complete`; every attempted off-list transition on a terminal order was refused with a domain code (`LIMIT_REACHED` / `VALIDATION_ERROR`), `harness: false`, state hash unchanged, `session.harnessErrors === 0`.
-- `source-verified`: the status table `ALLOWED` in `src/farmbench/engine/scheduler/work-orders.ts:578` is the single guard behind every lifecycle helper; `WORK_ORDER_STATUSES` is complete for every runtime caller and enforced by `assertWorkOrders` (`src/farmbench/engine/state/invariants.ts:1012`).
-- Findings that keep this from a clean pass: one direct `proposed → complete` write outside `completeWorkOrder` (`registry-work-orders.ts`), one direct `active → complete` write that skips binding release (`animal-enterprises.ts`), lifecycle guards that throw `TypeError` → `HARNESS_ERROR` if ever reached from a tool, and a vocabulary that accepts non-executable operations in `start_work_order`.
-- Year-scale: the live 365-day dispatcher year was **not** run (≈10 s/simulated day here). Year-scale evidence is the committed 365-day seed-1 reference artifact `docs/reference/scripted-year-baseline.json` (seed 1: `outcome: completed`, terminal NAV 12,064,668¢, `finalHash 362bcd64…`), whose driver invokes `activate_work_order` through the dispatcher. See [verification.md](verification.md).
+- `source-verified`: the status table `ALLOWED` in `src/farmbench/engine/scheduler/work-orders.ts` is the single guard behind every lifecycle helper; `WORK_ORDER_STATUSES` is complete for every runtime caller and enforced by `assertWorkOrders` (`src/farmbench/engine/state/invariants.ts`).
+- Closed findings: winterise no-machine completion and fish harvest now route through `completeWorkOrder`/`assertTransition`; lifecycle guards return `FarmBenchError` domain codes rather than `TypeError` → `HARNESS_ERROR`; `start_work_order` rejects non-executable operations; terminal orders are immutable through advisory tools and activation gates refuse terminal status before machine gates; one shared terminal-status set and transition table drives observation; orphan helpers were removed and docs corrected; observations publish `allowedTransitions` and a bounded `recentlyCompletedWorkOrders` slice.
+- Verification: regression tests `tests/unit/engine/work-order-lifecycle-farmer.test.ts` (10 pass), existing lifecycle tests (10 pass), and refreshed seed-1 probes in [probes/](probes/). Exact commands and results are in [verification.md](verification.md).
+- Year-scale: the live 365-day dispatcher year was **not** run here (≈10 s/simulated day). Year-scale evidence is the committed 365-day seed-1 reference artifact `docs/reference/scripted-year-baseline.json` (seed 1: `outcome: completed`, terminal NAV 12,064,668¢, `finalHash 362bcd64…`), whose driver invokes `activate_work_order` through the dispatcher. The reference runner now emits bounded lifecycle counters when regenerated; the committed artifact is unchanged and remains schema-compatible. See [verification.md](verification.md).
 
 ## Report contents
 

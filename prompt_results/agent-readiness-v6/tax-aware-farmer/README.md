@@ -6,6 +6,27 @@ Prompt: `prompts/scenario-prompts/51-tax-aware-farmer.md`.
 
 ## Overall verdict
 
+**Fully functional (technical support implemented and verified); economic viability not
+re-probed.**
+
+- **Technical support — implemented and verified.** All eleven findings
+  (TAX-AF-01..TAX-AF-11) were fixed at the root cause and covered by targeted regression
+  tests. Section 179 is now scoped to the acquisition crop year; the provider schema
+  exposes the `get_tax_forms`/`get_tax_status`/`set_tax_election` what-if and election
+  inputs; per-asset expense-versus-depreciate and elected cost/limit controls persist;
+  machine and structure disposals reach the capital-gain path; accountant consultations
+  no longer forge filing markers; the underpayment penalty is scheduled from quarterly
+  due dates and the claimed deduction is stored separately for the audit; tax notices
+  carry enabling tools; `get_balance_sheet` echoes ignored args; the qualified-farmer
+  test uses a real total-income denominator; structure builds record basis; and the
+  prepaid-input deduction is tied to actual crop-year `prepaid_expenses` spend.
+  See `findings-and-fixes.md` "Implementation status".
+- **Economic result — not re-probed.** Targeted, fixed-seed regression tests exercise
+  each corrected mechanism, but no 365-day fixed-seed public-dispatcher profitability
+  probe was run, so no persona profitability claim is made.
+
+### Pre-remediation audit verdict (2026-12-29 snapshot — superseded)
+
 **Partially functional.**
 
 - **Technical support — partial.** Orientation readouts, prepayments, a guarded
@@ -40,10 +61,11 @@ Prompt: `prompts/scenario-prompts/51-tax-aware-farmer.md`.
   registry introspection run today via `bun run` against the compiled registry; no
   simulation tick was executed).
 - **committed-artifact** — dated artifact already in the repo (none relied on as proof).
-- **runtime-probed** — none in this pass.
+- **runtime-probed** — targeted unit/regression tests executed on 2026-12-31 (see
+  `verification.md` §6).
 - **historical** — prior report text / prompt remediation notes.
 
-## Findings at a glance
+## Findings at a glance (pre-remediation snapshot)
 
 | ID | Severity | One-line | Stage |
 |---|---|---|---|
@@ -58,6 +80,22 @@ Prompt: `prompts/scenario-prompts/51-tax-aware-farmer.md`.
 | TAX-AF-09 | Low | `isQualifiedFarmer(income, income)` is degenerate (always true when income > 0) | 2 |
 | TAX-AF-10 | Low | Non-§179 `tax_basis:` for structures is dead code (`Structure purchase ` memo never emitted) | 3 |
 | TAX-AF-11 | Medium | "Prepaid-input cap" is 50 % of income and never reads actual `prepaid_expenses` | 1, 3 |
+
+## Post-remediation finding status
+
+| ID | Status | Regression evidence |
+|---|---|---|
+| TAX-AF-01 | Implemented and verified | `tax-aware-farmer-v6.test.ts` year-scope test |
+| TAX-AF-02 | Implemented and verified | `tax-aware-farmer-v6.test.ts` schema-parity + rate what-if tests |
+| TAX-AF-03 | Implemented and verified | `tax-aware-farmer-v6.test.ts` per-asset method tests |
+| TAX-AF-04 | Implemented and verified | `tax-aware-farmer-v6.test.ts` machine disposal tests |
+| TAX-AF-05 | Implemented and verified | `tax-aware-farmer-v6.test.ts` + `contractors-accountant.test.ts` ACC-01/ACC-02 |
+| TAX-AF-06 | Implemented and verified | `tax-aware-farmer-v6.test.ts` quarterly scheduling + marker tests |
+| TAX-AF-07 | Implemented and verified | `tax-aware-farmer-v6.test.ts` notice enabling-tool test |
+| TAX-AF-08 | Implemented and verified | `tax-aware-farmer-v6.test.ts` close/get_balance_sheet test |
+| TAX-AF-09 | Implemented and verified | `tax-aware-farmer-v6.test.ts` qualified-farmer test |
+| TAX-AF-10 | Implemented and verified | `tax-aware-farmer-v6.test.ts` structure-basis test |
+| TAX-AF-11 | Implemented and verified | `tax-aware-farmer-v6.test.ts` prepaid-spend tests |
 
 Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 

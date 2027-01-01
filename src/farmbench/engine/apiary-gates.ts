@@ -3,6 +3,7 @@
 import { PHASES_PER_DAY } from '../core/calendar.ts';
 import type { ApiaryState } from './bees.ts';
 import { clockAtTick } from './clock.ts';
+import { isInsecticideProduct } from './spray-product-mode.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[livestock#Livestock and apiary#Apiary#Shared apiary gates]]
@@ -95,6 +96,7 @@ export function splitGate(
   ticks: number,
   rules?: {
     readonly requeening_recovery_days?: number;
+    readonly nectar_season_start_day?: number;
   },
 ): SplitGateResult {
   const blockers: string[] = [];
@@ -118,7 +120,7 @@ export function splitGate(
   }
   if (entry.lastSplitTick !== undefined && entry.lastSplitTick > ticks) {
     blockers.push(
-      `colony is inside split recovery until day ${clockAtTick(entry.lastSplitTick).day}`,
+      `split recovery completes on day ${clockAtTick(entry.lastSplitTick).day}`,
     );
   }
   const { day } = clockAtTick(ticks);
@@ -126,6 +128,12 @@ export function splitGate(
   if (day > 365 - recoveryDays) {
     blockers.push(
       `too late in the season: ${recoveryDays} recovery days needed`,
+    );
+  }
+  const nectarSeasonStartDay = rules?.nectar_season_start_day;
+  if (nectarSeasonStartDay !== undefined && day < nectarSeasonStartDay) {
+    blockers.push(
+      `too early in the season: wait for the nectar season (day ${nectarSeasonStartDay})`,
     );
   }
   return { ready: blockers.length === 0, blockers };
@@ -142,12 +150,16 @@ export function splitRecoveryUntilTick(
 export interface ContractSprayEvidence {
   readonly bloomSpray: boolean;
   readonly sprayOrderId?: string;
+  /** Day the insecticide was actually completed, for spray-day coordination. */
+  readonly appliedYearIndex?: number;
+  readonly appliedDay?: number;
 }
 
 /**
  * Derives contract spray evidence from persisted work orders rather than a
- * caller label. Purpose: an undelivered pesticide pass is not a bloom breach.
- * Owner: apiary engine; sync with the scheduler's spray order status fields.
+ * caller label. Purpose: an undelivered pesticide pass is not a bloom breach,
+ * and a fungicide inside the window is not a bee hazard. Owner: apiary engine;
+ * sync with the scheduler's spray order status fields.
  */
 export function contractBloomSpray(
   state: FarmState,
@@ -166,6 +178,9 @@ export function contractBloomSpray(
     ) {
       return false;
     }
+    if (!isInsecticideProduct(candidate.effectData.productId)) {
+      return false;
+    }
     if (candidate.status !== 'active' && candidate.status !== 'complete') {
       return false;
     }
@@ -177,7 +192,12 @@ export function contractBloomSpray(
       applied.day <= contract.endDay
     );
   });
-  return order === undefined
-    ? { bloomSpray: false }
-    : { bloomSpray: true, sprayOrderId: order.id };
+  if (order === undefined) return { bloomSpray: false };
+  const applied = clockAtTick(order.lastProgressTick ?? order.createdTick);
+  return {
+    bloomSpray: true,
+    sprayOrderId: order.id,
+    appliedYearIndex: applied.yearIndex,
+    appliedDay: applied.day,
+  };
 }

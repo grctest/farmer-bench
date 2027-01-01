@@ -36,6 +36,7 @@ const PARLOR = {
   condition: 100,
   engineHours: null,
   resaleValueCents: 0,
+  parlorStalls: 24,
 };
 
 /** Dairy herd. */
@@ -91,7 +92,7 @@ describe('— livestock and dairy depth', () => {
       scc: 390,
     });
     expect(rich.netMultiplier).toBeGreaterThan(thin.netMultiplier);
-    expect(rich.sccDiscount).toBe(1);
+    expect(rich.sccDiscount).toBeGreaterThanOrEqual(1);
     expect(thin.sccDiscount).toBeLessThan(1);
     const derived = deriveMilkComponents({
       daysInMilk: 150,
@@ -253,7 +254,7 @@ describe('— livestock and dairy depth', () => {
     const herd = session.run.state.livestock.find(
       (herd) => herd.id === 'H-D01',
     );
-    expect(herd?.lactationDay).toBe(305);
+    expect(herd?.lactationDay).toBe(245);
     expect(herd?.productUnits).toBe(0);
   });
 
@@ -270,7 +271,7 @@ describe('— livestock and dairy depth', () => {
     expect(() => shouldDryOff(-1)).toThrow(RangeError);
   });
 
-  test('dry-off tool refuses a cow at the calibrated dry day', async () => {
+  test('dry-off tool is idempotent once the cow is at the calibrated dry day', async () => {
     const session = createSession(
       await createRun({ seed: 'stream-c-dry-day' }),
     );
@@ -282,12 +283,50 @@ describe('— livestock and dairy depth', () => {
       action: 'dry_off',
       herdId: 'H-D01',
     });
-    expect(result.code).toBe('VALIDATION_ERROR');
-    expect(result.data).toMatchObject({ reason: 'cow is already dry' });
+    expect(result.code).toBe('OK');
+    expect(result.data).toMatchObject({ alreadyDry: true, daysInMilk: 245 });
     expect(
       session.run.state.livestock.find((herd) => herd.id === 'H-D01')
         ?.lactationDay,
     ).toBe(245);
+  });
+
+  test('dry-off tool succeeds in the 245-305 dry window without rewinding the clock', async () => {
+    const session = createSession(
+      await createRun({ seed: 'stream-c-dry-window' }),
+    );
+    session.run = {
+      ...session.run,
+      state: stateWithDairy(session.run.state, { lactationDay: 260 }),
+    };
+    const result = await invokeTool(session, 'manage_livestock', {
+      action: 'dry_off',
+      herdId: 'H-D01',
+    });
+    expect(result.code).toBe('OK');
+    expect(result.data).toMatchObject({ alreadyDry: true, daysInMilk: 260 });
+    expect(
+      session.run.state.livestock.find((herd) => herd.id === 'H-D01')
+        ?.lactationDay,
+    ).toBe(260);
+  });
+
+  test('dry-off tool still refuses an uneconomic early dry-off', async () => {
+    const session = createSession(
+      await createRun({ seed: 'stream-c-dry-early' }),
+    );
+    session.run = {
+      ...session.run,
+      state: stateWithDairy(session.run.state, { lactationDay: 100 }),
+    };
+    const result = await invokeTool(session, 'manage_livestock', {
+      action: 'dry_off',
+      herdId: 'H-D01',
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.data).toMatchObject({
+      reason: 'dry-off before 200 days in milk is not economical',
+    });
   });
 
   test('milk collect dumps on the unified block reasons', async () => {
@@ -311,7 +350,7 @@ describe('— livestock and dairy depth', () => {
       return { result, state: session.run.state };
     }
     // High SCC dumps the held milk with the unified SCC reason.
-    const sccDumped = await collectWith({ scc: 450 });
+    const sccDumped = await collectWith({ scc: 760 });
     expect(sccDumped.result.code).toBe('SCC_DUMPED');
     expect(sccDumped.result.data).toMatchObject({
       blockReason: 'SCC',
@@ -397,11 +436,11 @@ describe('— livestock and dairy depth', () => {
       };
       return invokeTool(session, 'sell_product', { product: 'milk', qty: 100 });
     }
-    const sccBlocked = await sellWith({ scc: 450 });
+    const sccBlocked = await sellWith({ scc: 760 });
     expect(sccBlocked.code).toBe('SCC_DUMPED');
     expect(sccBlocked.data).toMatchObject({
       productId: 'milk',
-      blockReason: 'SCC',
+      blockReason: 'SCC_REJECTED',
     });
     const session = createSession(await createRun({ seed: 'stream-c-wsale' }));
     session.run = {

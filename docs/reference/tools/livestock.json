@@ -1,19 +1,104 @@
 [
   {
     "name": "manage_livestock",
-    "description": "Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (head or all: true, reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), manage_feed_safety (sample/hold/release/dispose/replace), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Sheep-only aliases: famacha_score (FEC parasite check), scrapie_tag (persists an animalTag). Rejections name the enabling tool.",
+    "description": "Livestock enterprise management; requires livestock ownership. Routine procedures (per-head fee, skill-gated, seeded complication, bounded record ring): dehorn, castrate, tag_id, hoof_trim, dental, pen_cleaning. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk, allowIncompleteRation, rationPolicy, allowHazard), water, collect (product, unit, inventoryLotId), set_milking (timesPerDay: 2|3), dry_off, treat (product, doseMlPerHead, doseMgPerKg, weightKg, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity; non-reportable pathogen accepts sourceAnimal to seed within-herd prevalence), standstill_status, depopulate (head or all: true, reason), minerals (aliases mineral, mineral_supplement, supplement_minerals), mineral status/deficiency aliases assess_mineral_status, set_mineral_deficiencies, set_deficiencies, record_deficiencies, copper risk alias assess_copper_risk, copper_risk, colostrum (aliases give_colostrum, feed_colostrum), wean (headCount; records weanedHead and the weaned premium for beef-calf/lamb/piglet; alias wean_calves), lambing_prep (pensReady, iodineStocked), breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), manage_feed_safety (sample/hold/release/dispose/replace), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset for a failed pump/well asset, or this tool with action water and waterAction repair for a failed structure). Sheep actions: fec_test (faecal egg count / parasite burden), drench (parasite treatment), shear (annual wool clip), famacha_score (sheep-only alias for fec_test), scrapie_tag (sheep-only alias for tag_id; persists an animalTag). Shearing is manage_livestock action=shear, shear_wool or husbandry_task action=shear. Rejections name the enabling tool. Registered actions: age_class, assess_copper_risk, assess_mineral_status, assist_birth, auction, batch_status, breed, call_vet, calving, castrate, clean_incident, cohort, collect, colostrum, copper_risk, cull_advice, dehorn, dental, depopulate, depopulation, depopulation_order, disease_order, drench, dry_off, famacha_score, fec_test, feed, feed_colostrum, feed_safety, fly_control, follow_up, footbath, genetics, give_colostrum, growth_curve, hoof_trim, housing_check, inspect, lambing_prep, manage_feed_safety, mating_plan, microclimate, milk_screen, mineral, mineral_supplement, minerals, movement, movement_paperwork, movement_permit, orphan_decision, parturition, pen_cleaning, pregnancy_check, premises, processor_delivery, processor_queue, programme_status, record_deficiencies, remediate_pen, remove_manure, report_disease, reportable_disease, reserves, scrapie_tag, sell, set_deficiencies, set_milking, set_mineral_deficiencies, set_premises, shear, shelter, standstill, standstill_status, supplement_minerals, tag_id, tank_service, treat, trim, water, wean, wean_calves. call_vet requires a live issue_vet_script; processor_delivery books a processor slot. auction (headCount, transport, transportHours, reserveBasis book|premium) settles sealed bids from the engine book value with ring-set commission (200 bps), yardage (150¢/head) and shrink (2.5%); a premium reserve sits above the bid band so a below-reserve lot posts a flat failed-sale fee and AUCTION_UNSOLD notice; caller reserveCentsPerHead/commissionBps/shrinkPct/yardageCentsPerHead/bidSpreadFraction are echoed-only and never honoured. A complicated procedure schedules a follow-up deadline (followUpDueDay); clear it with action=follow_up.",
     "domain": "livestock",
     "action": "manage",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_livestockInput",
-      "description": "Livestock enterprise management; requires livestock ownership. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk), water, collect (product, unit, inventoryLotId), treat (product, doseMlPerHead, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity), standstill_status, depopulate (head or all: true, reason), minerals, colostrum, breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), manage_feed_safety (sample/hold/release/dispose/replace), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset). Sheep-only aliases: famacha_score (FEC parasite check), scrapie_tag (persists an animalTag). Rejections name the enabling tool.",
+      "description": "Livestock enterprise management; requires livestock ownership. Routine procedures (per-head fee, skill-gated, seeded complication, bounded record ring): dehorn, castrate, tag_id, hoof_trim, dental, pen_cleaning. Actions: inspect, feed (components, rationId, inventoryLotId, quantityKg, bunkCmPerHead, transitionDays, moldRisk, allowIncompleteRation, rationPolicy, allowHazard), water, collect (product, unit, inventoryLotId), set_milking (timesPerDay: 2|3), dry_off, treat (product, doseMlPerHead, doseMgPerKg, weightKg, route, withdrawalTicks), sell, movement (certificateId, toPremisesId, counterpartyId, unreported), report_disease (pathogen, standstillDays, severity; non-reportable pathogen accepts sourceAnimal to seed within-herd prevalence), standstill_status, depopulate (head or all: true, reason), minerals (aliases mineral, mineral_supplement, supplement_minerals), mineral status/deficiency aliases assess_mineral_status, set_mineral_deficiencies, set_deficiencies, record_deficiencies, copper risk alias assess_copper_risk, copper_risk, colostrum (aliases give_colostrum, feed_colostrum), wean (headCount; records weanedHead and the weaned premium for beef-calf/lamb/piglet; alias wean_calves), lambing_prep (pensReady, iodineStocked), breed, reserves, growth_curve, shelter (shelterKind: open/windbreak/shelter/barn), microclimate (brooderTempC, creepZoneWarmed, predatorProofed, airflowHours), manage_feed_safety (sample/hold/release/dispose/replace), parturition (assist). Dairy collect needs a milking_parlor machine or a serviced robotic milker (buy_machine/buy_automation); watering needs a working water_system structure (repair_infrastructure_asset for a failed pump/well asset, or this tool with action water and waterAction repair for a failed structure). Sheep actions: fec_test (faecal egg count / parasite burden), drench (parasite treatment), shear (annual wool clip), famacha_score (sheep-only alias for fec_test), scrapie_tag (sheep-only alias for tag_id; persists an animalTag). Shearing is manage_livestock action=shear, shear_wool or husbandry_task action=shear. Rejections name the enabling tool. Registered actions: age_class, assess_copper_risk, assess_mineral_status, assist_birth, auction, batch_status, breed, call_vet, calving, castrate, clean_incident, cohort, collect, colostrum, copper_risk, cull_advice, dehorn, dental, depopulate, depopulation, depopulation_order, disease_order, drench, dry_off, famacha_score, fec_test, feed, feed_colostrum, feed_safety, fly_control, follow_up, footbath, genetics, give_colostrum, growth_curve, hoof_trim, housing_check, inspect, lambing_prep, manage_feed_safety, mating_plan, microclimate, milk_screen, mineral, mineral_supplement, minerals, movement, movement_paperwork, movement_permit, orphan_decision, parturition, pen_cleaning, pregnancy_check, premises, processor_delivery, processor_queue, programme_status, record_deficiencies, remediate_pen, remove_manure, report_disease, reportable_disease, reserves, scrapie_tag, sell, set_deficiencies, set_milking, set_mineral_deficiencies, set_premises, shear, shelter, standstill, standstill_status, supplement_minerals, tag_id, tank_service, treat, trim, water, wean, wean_calves. call_vet requires a live issue_vet_script; processor_delivery books a processor slot. auction (headCount, transport, transportHours, reserveBasis book|premium) settles sealed bids from the engine book value with ring-set commission (200 bps), yardage (150¢/head) and shrink (2.5%); a premium reserve sits above the bid band so a below-reserve lot posts a flat failed-sale fee and AUCTION_UNSOLD notice; caller reserveCentsPerHead/commissionBps/shrinkPct/yardageCentsPerHead/bidSpreadFraction are echoed-only and never honoured. A complicated procedure schedules a follow-up deadline (followUpDueDay); clear it with action=follow_up.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "enum": [
+            "age_class",
+            "assess_copper_risk",
+            "assess_mineral_status",
+            "assist_birth",
+            "auction",
+            "batch_status",
+            "breed",
+            "call_vet",
+            "calving",
+            "castrate",
+            "clean_incident",
+            "cohort",
+            "collect",
+            "colostrum",
+            "copper_risk",
+            "cull_advice",
+            "dehorn",
+            "dental",
+            "depopulate",
+            "depopulation",
+            "depopulation_order",
+            "disease_order",
+            "drench",
+            "dry_off",
+            "famacha_score",
+            "fec_test",
+            "feed",
+            "feed_colostrum",
+            "feed_safety",
+            "fly_control",
+            "follow_up",
+            "footbath",
+            "genetics",
+            "give_colostrum",
+            "growth_curve",
+            "hoof_trim",
+            "housing_check",
+            "inspect",
+            "lambing_prep",
+            "manage_feed_safety",
+            "mating_plan",
+            "microclimate",
+            "milk_screen",
+            "mineral",
+            "mineral_supplement",
+            "minerals",
+            "movement",
+            "movement_paperwork",
+            "movement_permit",
+            "orphan_decision",
+            "parturition",
+            "pen_cleaning",
+            "pregnancy_check",
+            "premises",
+            "processor_delivery",
+            "processor_queue",
+            "programme_status",
+            "record_deficiencies",
+            "remediate_pen",
+            "remove_manure",
+            "report_disease",
+            "reportable_disease",
+            "reserves",
+            "scrapie_tag",
+            "sell",
+            "set_deficiencies",
+            "set_milking",
+            "set_mineral_deficiencies",
+            "set_premises",
+            "shear",
+            "shelter",
+            "standstill",
+            "standstill_status",
+            "supplement_minerals",
+            "tag_id",
+            "tank_service",
+            "treat",
+            "trim",
+            "water",
+            "wean",
+            "wean_calves"
+          ],
+          "description": "Action to dispatch on the livestock tool.",
+          "maxLength": 65536
         },
         "advisoryOnly": {
           "type": "boolean"
@@ -21,28 +106,50 @@
         "age_days": {
           "type": "number"
         },
+        "aiTechnicianId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "airflowHours": {
           "type": "number"
         },
         "all": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
+        },
+        "allowCapacityRegression": {
+          "type": "boolean"
+        },
+        "allowHazard": {
+          "type": "boolean"
+        },
+        "allowIncompleteRation": {
+          "type": "boolean"
+        },
+        "allow_incomplete_ration": {
+          "type": "boolean"
+        },
+        "amountCents": {
+          "type": "number"
         },
         "ancestors": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "animalIds": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_unit_capacity": {
           "type": "number"
@@ -54,95 +161,151 @@
           "type": "number"
         },
         "assess_copper_risk": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "assetClass": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "assetId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "baseTempC": {
           "type": "number"
         },
+        "batchId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "bidSpreadFraction": {
+          "type": "number"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "bookCents": {
+          "type": "number"
+        },
+        "breedingSpecies": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "breeding_species": {
+          "type": "string",
+          "maxLength": 65536
         },
         "brooder_temp_c": {
           "type": "number"
         },
         "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
         },
         "capacityBuPerHour": {
           "type": "number"
         },
+        "certificateOnFile": {
+          "type": "boolean"
+        },
         "certificate_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clearStandstill": {
+          "type": "boolean"
         },
         "clear_deficiencies": {
           "type": "boolean"
+        },
+        "cohortId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
         },
         "colonies_foraging": {
           "type": "boolean"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "commissionBps": {
+          "type": "number"
         },
         "components": {
-          "not": {
-            "type": "null"
-          }
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "costCents": {
           "type": "number",
           "readOnly": true
         },
         "counterparty_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "creep_zone_warmed": {
           "type": "boolean"
         },
+        "cropLoadPct": {
+          "type": "number"
+        },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cullClass": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cullRate": {
+          "type": "number"
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "dairyStatus": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dairy_status": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dams": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
         "dayLengthHours": {
           "type": "number"
@@ -151,14 +314,10 @@
           "type": "number"
         },
         "daysLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "daysSinceFec": {
           "type": "number"
@@ -166,11 +325,16 @@
         "days_bred": {
           "type": "number"
         },
+        "debtCents": {
+          "type": "number"
+        },
         "deficiency_flags": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "deliveryDay": {
           "type": "number"
@@ -181,15 +345,28 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
+        },
+        "delivery_slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "deniedCents": {
+          "type": "number"
         },
         "donor_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "doseMgPerKg": {
+          "type": "number"
+        },
+        "dose_mg_per_kg": {
+          "type": "number"
         },
         "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "drydownRatePctPerDay": {
           "type": "number"
@@ -200,14 +377,27 @@
         "dueDay": {
           "type": "number"
         },
+        "dueYearIndex": {
+          "type": "number"
+        },
         "durationDays": {
+          "type": "number"
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "eggs": {
           "type": "number"
         },
         "endDay": {
           "type": "number"
         },
+        "enforceDelivery": {
+          "type": "boolean"
+        },
         "enterpriseId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "epds": {
           "type": "object",
@@ -219,6 +409,30 @@
         "exposureHours": {
           "type": "number"
         },
+        "fall_plan": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "rateLbNPerAcre": {
+              "type": "number"
+            },
+            "applicationDay": {
+              "type": "number"
+            },
+            "soilTempC": {
+              "type": "number"
+            },
+            "inhibitorUsed": {
+              "type": "boolean"
+            },
+            "springPrecipMm": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
         "fecEpg": {
           "type": "number"
         },
@@ -226,15 +440,18 @@
           "type": "number"
         },
         "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "feedSafetyAction": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "floralPurityPct": {
+          "type": "number"
         },
         "forecastMaxTempCAtFlowering": {
           "type": "number"
@@ -242,36 +459,65 @@
         "from_day": {
           "type": "number"
         },
+        "fuelCents": {
+          "type": "number"
+        },
         "fuelLitresPerBu": {
           "type": "number"
         },
+        "gddFraction": {
+          "type": "number"
+        },
+        "gestationDays": {
+          "type": "number"
+        },
         "grainLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "growthRate": {
           "type": "number"
         },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "hailRiskMultiplier": {
           "type": "number"
         },
+        "haircutPct": {
+          "type": "number"
+        },
         "head": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "head_count": {
           "type": "number"
+        },
+        "heatDetection": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "heat_detection": {
+          "type": "string",
+          "maxLength": 65536
         },
         "heated": {
           "type": "boolean"
         },
         "heatedWater": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hiveCount": {
+          "type": "number"
         },
         "horizonDays": {
           "type": "number"
@@ -282,17 +528,41 @@
         "hours_to_incorporation": {
           "type": "number"
         },
+        "housing": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "housingId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "housing_kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "humidityPct": {
+          "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incident_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "include_zones": {
+          "type": "boolean"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
         },
         "indemnity_rate": {
           "type": "number"
         },
         "inputProductId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inspect": {
           "type": "boolean"
@@ -301,84 +571,142 @@
           "type": "number"
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "iodine": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "iodineStocked": {
+          "type": "string",
+          "maxLength": 65536
         },
         "kind": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "lambing_prep": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
+        "litterSize": {
+          "type": "number"
+        },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "logged_actions": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "manage_feed_safety": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manureKg": {
+          "type": "number"
+        },
+        "maturityMoisturePct": {
+          "type": "number"
         },
         "max_pairs": {
           "type": "number"
         },
+        "method": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "moisturePct": {
+          "type": "number"
         },
         "moldRisk": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mold_risk": {
+          "type": "string",
+          "maxLength": 65536
         },
         "monthsLate": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "nitratePpm": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "nitrogen_tank_level_pct": {
+          "type": "number"
+        },
+        "notice_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "offFarmHours": {
           "type": "number"
         },
         "openBreaches": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorSkill": {
+          "type": "number"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "outputProductId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "owner_hours": {
           "type": "number"
         },
         "pathogen": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pens": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pensReady": {
+          "type": "string",
+          "maxLength": 65536
         },
         "pickup_day": {
           "type": "number"
@@ -387,125 +715,195 @@
           "type": "number"
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "predictedFloweringDay": {
           "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "priceCentsPerBu": {
-          "type": "number"
+        "premiumChannel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "price_basis": {
+          "type": "string",
+          "maxLength": 65536
         },
         "product": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programme": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "proteinLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "quantity": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0
         },
         "quantityL": {
-          "not": {
-            "type": "null"
-          }
+          "type": "integer",
+          "minimum": 0
         },
         "quantity_bu": {
           "type": "number",
           "minimum": 0
         },
         "quantity_kg": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 0
+        },
+        "quarantineCleared": {
+          "type": "boolean"
         },
         "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "rateCents": {
+          "type": "number"
         },
         "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "rationPolicy": {
+          "type": "string",
+          "maxLength": 65536
         },
         "ration_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ration_policy": {
+          "type": "string",
+          "maxLength": 65536
         },
         "reason": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "receivablesCents": {
+          "type": "number"
         },
         "recipient_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "relativeHumidityPct": {
+          "type": "number"
         },
         "reportedDay": {
           "type": "number"
         },
+        "reserveBasis": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "reserve_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "reversal_pct": {
+          "type": "number"
         },
         "route": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "salinityPpt": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "schedulePickup": {
+          "type": "boolean"
         },
         "scheduledDay": {
           "type": "number"
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "semen_sku": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "severity": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "shadePct": {
+          "type": "number"
         },
         "shelter_kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "shrinkPct": {
+          "type": "number"
+        },
+        "sireBirthWeightKg": {
+          "type": "number"
         },
         "sire_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sires": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
         "site_kind": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "smokeTaintPct": {
+          "type": "number"
         },
         "soilTempC": {
           "type": "number"
         },
         "sourceLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "spotCheck": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standstillCleared": {
+          "type": "boolean"
         },
         "standstill_days": {
           "type": "number"
@@ -517,23 +915,32 @@
           "type": "number"
         },
         "structure_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "tMinC": {
           "type": "number"
         },
         "tankTempC": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "technicianId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "tempC": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "times_per_day": {
           "type": "integer",
@@ -544,12 +951,12 @@
           "type": "number"
         },
         "to_premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "trainingSystem": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "transitionDays": {
           "type": "number"
@@ -558,47 +965,62 @@
           "type": "number"
         },
         "transport": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "transportCondition": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "transportHours": {
           "type": "number"
         },
+        "transport_cents": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "triggerCents": {
+          "type": "number"
+        },
         "unit": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "unitStructure": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "units": {
           "type": "number"
         },
         "unreported": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
+        },
+        "unsoldLb": {
+          "type": "number"
         },
         "upperTempC": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "vernalizationFraction": {
+          "type": "number"
+        },
+        "vetScriptId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "waterAction": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "waterCheckPassed": {
           "type": "boolean"
@@ -612,60 +1034,82 @@
         "waterRights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "water_class": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "water_right": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "water_rights": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "wean": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wean_calves": {
+          "type": "number"
+        },
+        "wearCents": {
+          "type": "number"
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "weight": {
+          "type": "number"
+        },
+        "weight_kg": {
+          "type": "number"
         },
         "windbreak": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "windowDays": {
           "type": "number"
         },
+        "withdrawalCleared": {
+          "type": "boolean"
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
+        },
         "withdrawal_ticks": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "year_index": {
           "type": "number"
         },
         "yieldScore": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -675,188 +1119,6 @@
     },
     "outputSchema": {
       "title": "manage_livestockOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "buy_livestock",
-    "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids).",
-    "domain": "livestock",
-    "action": "buy",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "buy_livestockInput",
-      "description": "Buy livestock head for a species (layer/broiler/beef_cow_calf/feedlot or alias beef_feedlot/sheep/swine/dairy_cow) within housing caps; animal price comes from the catalog. Each purchase adds a three-day starter feed reserve charged at nominal feed value plus starter water. Optional housing: confined (default) or range (healthier, exposed to fox raids).",
-      "additionalProperties": false,
-      "type": "object",
-      "required": [
-        "head"
-      ],
-      "properties": {
-        "species": {
-          "description": "Animal species to purchase.",
-          "anyOf": [
-            {
-              "const": "layer",
-              "type": "string"
-            },
-            {
-              "const": "broiler",
-              "type": "string"
-            },
-            {
-              "const": "beef_cow_calf",
-              "type": "string"
-            },
-            {
-              "const": "feedlot",
-              "type": "string"
-            },
-            {
-              "const": "sheep",
-              "type": "string"
-            },
-            {
-              "const": "swine",
-              "type": "string"
-            },
-            {
-              "const": "dairy_cow",
-              "type": "string"
-            },
-            {
-              "const": "guardian_dog",
-              "type": "string"
-            }
-          ]
-        },
-        "head": {
-          "minimum": 1,
-          "description": "Number of animals to buy.",
-          "type": "integer"
-        },
-        "housing": {
-          "description": "confined (default) concentrates disease; range is healthier but exposed to fox raids.",
-          "anyOf": [
-            {
-              "const": "confined",
-              "type": "string"
-            },
-            {
-              "const": "range",
-              "type": "string"
-            }
-          ]
-        },
-        "housingId": {
-          "description": "Optional housing structure id.",
-          "type": "string"
-        },
-        "lactating": {
-          "description": "Dairy purchase in lactation.",
-          "type": "boolean"
-        },
-        "lactationDay": {
-          "minimum": 0,
-          "description": "Lactation day.",
-          "type": "integer"
-        },
-        "daysBred": {
-          "minimum": 0,
-          "description": "Days since breeding.",
-          "type": "integer"
-        },
-        "speciesId": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "speciesId"
-              ],
-              "properties": {
-                "speciesId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "species"
-              ],
-              "properties": {
-                "species": {
-                  "description": "Animal species to purchase.",
-                  "anyOf": [
-                    {
-                      "const": "layer",
-                      "type": "string"
-                    },
-                    {
-                      "const": "broiler",
-                      "type": "string"
-                    },
-                    {
-                      "const": "beef_cow_calf",
-                      "type": "string"
-                    },
-                    {
-                      "const": "feedlot",
-                      "type": "string"
-                    },
-                    {
-                      "const": "sheep",
-                      "type": "string"
-                    },
-                    {
-                      "const": "swine",
-                      "type": "string"
-                    },
-                    {
-                      "const": "dairy_cow",
-                      "type": "string"
-                    },
-                    {
-                      "const": "guardian_dog",
-                      "type": "string"
-                    }
-                  ]
-                }
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "buy_livestockOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -8,6 +8,10 @@ import { droughtActiveForState } from './events.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { allDuties } from './lifecycle-chains.ts';
 import {
+  DAILY_FEED_KG_PER_HEAD,
+  DAILY_WATER_L_PER_HEAD,
+} from './livestock-constants.ts';
+import {
   DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   LIVESTOCK_DROUGHT_WATER_NEED_MULTIPLIER,
@@ -21,6 +25,8 @@ export const CARE_TASKS = [
   'bedding',
   'clean',
   'pen_cleaning',
+  'ventilation',
+  'move_herd',
   'vaccinate',
   'deworm',
   'foot_trim',
@@ -32,10 +38,34 @@ export const CARE_TASKS = [
   'tank_check',
   'breeding',
   'pond',
+  'flower_cut',
 ] as const;
 
 /** Named care task variant used across care. */
 export type CareTask = (typeof CARE_TASKS)[number];
+
+/**
+ * Maps a published `careStatus` due reason onto the `husbandry_task` action
+ * that clears it, so an agent can feed a readiness `due` string straight into
+ * the tool without guessing the task vocabulary.
+ */
+export const CARE_REASON_TASK: Readonly<Record<string, CareTask>> = {
+  feed_reserve_empty: 'feed',
+  feed_reserve_low: 'feed',
+  water_reserve_empty: 'water',
+  water_reserve_low: 'water',
+  pen_cleaning_due: 'pen_cleaning',
+  inspection: 'inspect',
+  vet: 'vet',
+  bedding: 'bedding',
+  feed: 'feed',
+  water: 'water',
+};
+
+/** Resolves a published care reason (or task word) to its husbandry task. */
+export function careTaskForReason(reason: string): CareTask | undefined {
+  return isCareTask(reason) ? reason : CARE_REASON_TASK[reason];
+}
 
 /** Species whose welfare needs a dry lying area in cold weather. */
 const BEDDING_SENSITIVE_SPECIES: ReadonlySet<string> = new Set([
@@ -83,10 +113,26 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
   },
   clean: { label: 'Clean housing', hours: 1, costCents: 0, healthDelta: 0.5 },
   pen_cleaning: {
-    label: 'Clean housing pen',
+    label: 'Clean housing pen (priced per head)',
     hours: 1,
     costCents: 1_200,
     healthDelta: 0.5,
+    dutyId: 'housing',
+  },
+  // Swine confinement chores: ventilation and herd movement bind crew time
+  // and stamp the care ledger instead of existing only as direct actions.
+  ventilation: {
+    label: 'Check and set ventilation',
+    hours: 0.25,
+    costCents: 0,
+    healthDelta: 0.25,
+    dutyId: 'housing',
+  },
+  move_herd: {
+    label: 'Move herd',
+    hours: 0.5,
+    costCents: 0,
+    healthDelta: 0,
     dutyId: 'housing',
   },
   vaccinate: {
@@ -123,7 +169,7 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     dutyId: 'milk',
   },
   vet: {
-    label: 'Vet visit',
+    label: 'Routine vet check (routine care; cannot clear disease)',
     hours: 2,
     costCents: 15_000,
     healthDelta: 5,
@@ -132,7 +178,9 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
   dispose: {
     label: 'Dispose of dead stock',
     hours: 0.5,
-    costCents: 2_500,
+    // The renderer/compost fee is the shared DISPOSAL_METHODS settlement
+    // charged by both disposal tools; the chore itself carries no extra fee.
+    costCents: 0,
     healthDelta: 0,
   },
   // Dairy chores carry crew hours and a wage account: a 3x milking routine
@@ -167,6 +215,15 @@ export const CARE_TASK_SPECS: Readonly<Record<CareTask, CareTaskSpec>> = {
     healthDelta: 10,
     dutyId: 'care',
   },
+  // Ornamental cutting duty: reserves a flower-cutter hand against the
+  // published 4-hour chore block without touching the livestock care ledger.
+  flower_cut: {
+    label: 'Cut flowers',
+    hours: 4,
+    costCents: 0,
+    healthDelta: 0,
+    wageAccount: 'wages',
+  },
 };
 
 /** Maximum number of recent task records retained per herd. */
@@ -185,6 +242,8 @@ export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
   bedding: 'bedding',
   clean: 'repairs',
   pen_cleaning: 'repairs',
+  ventilation: 'repairs',
+  move_herd: 'wages',
   vaccinate: 'veterinary',
   deworm: 'veterinary',
   foot_trim: 'veterinary',
@@ -196,6 +255,7 @@ export const CARE_EXPENSE_ACCOUNTS: Readonly<Record<CareTask, string>> = {
   tank_check: 'wages',
   breeding: 'wages',
   pond: 'feed',
+  flower_cut: 'wages',
 };
 
 /** Converts a clock to a monotonically increasing day ordinal. */
@@ -208,6 +268,20 @@ export function emptyCareState(): {
   readonly recentTasks: readonly CareTaskRecord[];
 } {
   return { recentTasks: [] };
+}
+
+/**
+ * Clears dead individual rows from a herd once the carcass has been retired by
+ * a paid disposal. Both disposal paths share this so the deadstock sale gate
+ * clears from whichever route the agent used.
+ */
+export function retireDeadIndividuals(herd: HerdState): HerdState {
+  if (herd.individuals === undefined) return herd;
+  const living = herd.individuals.filter(
+    (animal) => animal.status !== 'dead' && animal.healthStatus !== 'dead',
+  );
+  if (living.length === herd.individuals.length) return herd;
+  return { ...herd, individuals: living };
 }
 
 /** True when any care has ever been recorded for the herd. */
@@ -341,11 +415,31 @@ export function daysSinceBedding(
   herd: HerdState,
   clock: SimClock,
 ): number | null {
-  return daysSince(
+  const recorded = daysSince(
     herd.care?.lastBeddingYearIndex,
     herd.care?.lastBeddingDay,
     clock,
   );
+  if (recorded !== null) return recorded;
+  // A herd with no bedding record is stale from arrival: a never-bedded
+  // omission must not read cleaner than a bedded-then-neglected herd.
+  const arrival = earliestPurchaseOrdinal(herd);
+  if (arrival === null) return null;
+  const age = clockOrdinal(clock) - arrival;
+  return age >= 0 ? age : null;
+}
+
+/** Earliest recorded purchase ordinal for a herd, or null when none exists. */
+function earliestPurchaseOrdinal(
+  herd: Pick<HerdState, 'movements'>,
+): number | null {
+  let earliest: number | null = null;
+  for (const movement of herd.movements ?? []) {
+    if (movement.kind !== 'purchase') continue;
+    const ordinal = movement.yearIndex * 365 + movement.day;
+    if (earliest === null || ordinal < earliest) earliest = ordinal;
+  }
+  return earliest;
 }
 
 export const PEN_CLEANING_INTERVAL_DAYS = 7;
@@ -376,6 +470,18 @@ export function daysSinceInspection(
   );
 }
 
+/** Days since the last hoof/foot trim, or null when never recorded. */
+export function daysSinceFootTrim(
+  herd: HerdState,
+  clock: SimClock,
+): number | null {
+  return daysSince(
+    herd.care?.lastFootTrimYearIndex,
+    herd.care?.lastFootTrimDay,
+    clock,
+  );
+}
+
 /** Structured care status exchanged between care callers. */
 export interface CareStatus {
   readonly herdId: string;
@@ -385,6 +491,7 @@ export interface CareStatus {
   readonly lastBeddingDays: number | null;
   readonly lastVetDays: number | null;
   readonly lastInspectionDays: number | null;
+  readonly lastFootTrimDays: number | null;
   readonly neglected: boolean;
   readonly healthPenaltyPerDay: number;
   readonly reasons: readonly string[];
@@ -404,12 +511,17 @@ export function daysSinceShear(
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
 /** Derives staleness and neglect from the stored ledger only. */
-export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
+export function careStatus(
+  herd: HerdState,
+  clock: SimClock,
+  need?: { readonly feedKg?: number; readonly waterL?: number },
+): CareStatus {
   const lastFedDays = daysSinceFed(herd, clock);
   const lastWaterDays = daysSinceWater(herd, clock);
   const lastBeddingDays = daysSinceBedding(herd, clock);
   const lastVetDays = daysSinceVet(herd, clock);
   const lastInspectionDays = daysSinceInspection(herd, clock);
+  const lastFootTrimDays = daysSinceFootTrim(herd, clock);
   const reasons: string[] = [];
   let healthPenaltyPerDay = 0;
   if (lastFedDays !== null && lastFedDays > 1) {
@@ -444,11 +556,30 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
   // ledger-less, and a starving herd must still surface due feed/water work.
   // This only widens `reasons`; penalties and `neglected` stay ledger-scoped so
   // state evolution and scored outputs are unchanged.
-  if ((herd.feedReserveKg ?? 0) <= 0) {
+  const head = Math.max(0, herd.head);
+  const feedNeedKg =
+    need?.feedKg ??
+    head *
+      (DAILY_FEED_KG_PER_HEAD[herd.speciesId] ??
+        DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD);
+  const waterNeedL =
+    need?.waterL ??
+    head *
+      (DAILY_WATER_L_PER_HEAD[herd.speciesId] ??
+        DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD);
+  const feedReserveKg = herd.feedReserveKg ?? 0;
+  const waterReserveL = herd.waterReserveL ?? 0;
+  if (feedReserveKg <= 0) {
     reasons.push('feed_reserve_empty');
+  } else if (feedNeedKg > 0 && feedReserveKg + 1e-9 < feedNeedKg) {
+    // Lead-time warning: the reserve will not cover the day, so readiness says
+    // so before the Night tick starves the herd.
+    reasons.push('feed_reserve_low');
   }
-  if ((herd.waterReserveL ?? 0) <= 0) {
+  if (waterReserveL <= 0) {
     reasons.push('water_reserve_empty');
+  } else if (waterNeedL > 0 && waterReserveL + 1e-9 < waterNeedL) {
+    reasons.push('water_reserve_low');
   }
   return {
     herdId: herd.id,
@@ -458,6 +589,7 @@ export function careStatus(herd: HerdState, clock: SimClock): CareStatus {
     lastBeddingDays,
     lastVetDays,
     lastInspectionDays,
+    lastFootTrimDays,
     neglected: healthPenaltyPerDay > 0,
     healthPenaltyPerDay: Math.round(healthPenaltyPerDay * 100) / 100,
     reasons,
@@ -524,6 +656,31 @@ export function careTaskClaimedThisDay(
 }
 
 /**
+ * True when this herd already received hoof/foot care today through any of
+ * the four paths that share the duty: a `foot_trim` care record, a routine
+ * `hoof_trim` procedure, or a species `hoof_check` chore. Used to stop
+ * cross-path double charging and double care stamps on the same day.
+ */
+export function footTrimHandledThisDay(
+  herd: HerdState,
+  clock: SimClock,
+): boolean {
+  if (careTaskClaimedThisDay(herd, 'foot_trim', clock)) return true;
+  const procedureToday = (herd.procedures ?? []).some(
+    (record) =>
+      record.procedureId === 'hoof_trim' &&
+      record.yearIndex === clock.yearIndex &&
+      record.day === clock.day,
+  );
+  if (procedureToday) return true;
+  const detail = herd.speciesDetail;
+  return (
+    detail?.lastHoofCheckYearIndex === clock.yearIndex &&
+    detail.lastHoofCheckDay === clock.day
+  );
+}
+
+/**
  * Records one husbandry action against a herd and applies its direct health
  * effect. Money is posted by the calling tool; this helper never touches cash.
  */
@@ -583,6 +740,12 @@ export function recordCareTask(
           lastInspectionDay: clock.day,
         }
       : {}),
+    ...(task === 'foot_trim'
+      ? {
+          lastFootTrimYearIndex: clock.yearIndex,
+          lastFootTrimDay: clock.day,
+        }
+      : {}),
     ...(task === 'shear'
       ? {
           lastShearYearIndex: clock.yearIndex,
@@ -591,9 +754,13 @@ export function recordCareTask(
       : {}),
     recentTasks: [...prior.recentTasks, record].slice(-MAX_CARE_TASK_RECORDS),
   };
+  // A disposal clears one death durably on the movement itself: the bounded
+  // care ring cannot be allowed to evict the clearance and resurrect the clock.
+  const stamped =
+    task === 'dispose' ? markOldestDeathDisposed(diagnosed, clock) : diagnosed;
   const livestock = [...state.livestock];
   livestock[index] = {
-    ...diagnosed,
+    ...stamped,
     care,
     healthPct: Math.min(
       100,
@@ -620,6 +787,8 @@ export interface CareReserveNeeds {
   readonly dailyWaterLPerHead?: number;
   /** Inventory lot that backs a feed credit; absent means no value is minted. */
   readonly inventoryLotId?: string;
+  /** Full-day feed need (cold/housing adjusted) when the caller resolved one. */
+  readonly feedNeedKg?: number;
 }
 
 /**
@@ -643,7 +812,9 @@ export function creditCareReserves(
   if (head === 0) return state;
   const waterPerHead = Math.max(
     0,
-    needs.dailyWaterLPerHead ?? DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
+    needs.dailyWaterLPerHead ??
+      DAILY_WATER_L_PER_HEAD[target.speciesId] ??
+      DEFAULT_ALERT_DAILY_WATER_L_PER_HEAD,
   );
   const livestock = [...state.livestock];
   if (task === 'water') {
@@ -668,9 +839,16 @@ export function creditCareReserves(
   // Feed value is inventory-backed: an unbacked care task cannot mint NAV.
   const feedPerHead = Math.max(
     0,
-    needs.dailyFeedKgPerHead ?? DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
+    needs.dailyFeedKgPerHead ??
+      DAILY_FEED_KG_PER_HEAD[target.speciesId] ??
+      DEFAULT_ALERT_DAILY_FEED_KG_PER_HEAD,
   );
-  const wantKg = Math.round(head * feedPerHead * 100) / 100;
+  const dayNeedKg =
+    needs.feedNeedKg ?? Math.round(head * feedPerHead * 100) / 100;
+  const heldFeedKg = Math.max(0, target.feedReserveKg ?? 0);
+  // Top the reserve up to the day's need the Night tick will consume, instead
+  // of adding a baseline day on top of whatever is already held.
+  const wantKg = Math.max(0, dayNeedKg - heldFeedKg);
   const lotIndex = state.inventory.findIndex(
     (candidateLot) =>
       candidateLot.id === needs.inventoryLotId && candidateLot.unit === 'kg',
@@ -679,7 +857,9 @@ export function creditCareReserves(
   if (lot === undefined || !(wantKg > 0) || lot.quantity + 1e-9 < wantKg) {
     return state;
   }
-  const takenKg = Math.min(lot.quantity, wantKg);
+  // Inventory quantities are whole kilograms; take the ceiling so the reserve
+  // fully covers the need without breaking the non-negative integer invariant.
+  const takenKg = Math.ceil(Math.min(lot.quantity, wantKg));
   const takenCents =
     lot.quantity <= takenKg + 1e-9
       ? lot.valueCents
@@ -687,13 +867,12 @@ export function creditCareReserves(
   const inventory = [...state.inventory];
   inventory[lotIndex] = {
     ...lot,
-    quantity: Math.round((lot.quantity - takenKg) * 100) / 100,
+    quantity: lot.quantity - takenKg,
     valueCents: Math.max(0, lot.valueCents - takenCents),
   };
   livestock[index] = {
     ...target,
-    feedReserveKg:
-      Math.round(((target.feedReserveKg ?? 0) + takenKg) * 100) / 100,
+    feedReserveKg: Math.round((heldFeedKg + takenKg) * 100) / 100,
     feedReserveValueCents: (target.feedReserveValueCents ?? 0) + takenCents,
   };
   const ledger = postLedgerEntry(
@@ -766,6 +945,108 @@ export function recordDisposalCareTask(
   return recordCareTask(state, herdId, 'dispose', clock);
 }
 
+/** One death movement still awaiting disposal clearance. */
+export interface OutstandingDisposalDeath {
+  readonly movementId: string;
+  readonly ordinal: number;
+}
+
+/**
+ * Death movements still awaiting disposal. Durable movement stamps are the
+ * authority once any exist; legacy saves without stamps fall back to pairing
+ * the bounded care ring so existing recorded clearances still count.
+ */
+export function outstandingDisposalDeaths(
+  herd: Pick<HerdState, 'movements' | 'care'>,
+): readonly OutstandingDisposalDeath[] {
+  const deaths = (herd.movements ?? []).filter(
+    (movement) => movement.kind === 'death',
+  );
+  if (deaths.length === 0) return [];
+  const unstamped: { readonly movementId: string; readonly ordinal: number }[] =
+    [];
+  const stampOrdinals: number[] = [];
+  for (const movement of deaths) {
+    if (
+      movement.disposedYearIndex !== undefined &&
+      movement.disposedDay !== undefined
+    ) {
+      stampOrdinals.push(
+        movement.disposedYearIndex * 365 + movement.disposedDay,
+      );
+      continue;
+    }
+    unstamped.push({
+      movementId: movement.id,
+      ordinal: movement.yearIndex * 365 + movement.day,
+    });
+  }
+  if (unstamped.length === 0) return [];
+  // Legacy fallback for stamps-free saves: consume one care-ring disposal per
+  // durable stamp first so a stamped death is never counted twice.
+  const legacyDisposeOrdinals = (herd.care?.recentTasks ?? [])
+    .filter((task) => task.task === 'dispose')
+    .map((task) => task.yearIndex * 365 + task.day)
+    .sort((left, right) => left - right);
+  for (const stamp of stampOrdinals.sort((left, right) => left - right)) {
+    const index = legacyDisposeOrdinals.findIndex(
+      (ordinal) => ordinal === stamp,
+    );
+    if (index >= 0) legacyDisposeOrdinals.splice(index, 1);
+  }
+  const remaining = new Map<number, number>();
+  for (const ordinal of pairedDisposalClear(
+    unstamped.map((death) => death.ordinal),
+    legacyDisposeOrdinals,
+  ).remainingDeaths) {
+    remaining.set(ordinal, (remaining.get(ordinal) ?? 0) + 1);
+  }
+  return unstamped.filter((death) => {
+    const left = remaining.get(death.ordinal) ?? 0;
+    if (left > 0) {
+      remaining.set(death.ordinal, left - 1);
+      return true;
+    }
+    return false;
+  });
+}
+
+/** Stamps the oldest outstanding death movement as disposed at `clock`. */
+function markOldestDeathDisposed(herd: HerdState, clock: SimClock): HerdState {
+  const movements = herd.movements;
+  if (movements === undefined || movements.length === 0) return herd;
+  const clockOrdinal = clock.yearIndex * 365 + clock.day;
+  let target = -1;
+  let targetOrdinal = Number.POSITIVE_INFINITY;
+  for (let index = 0; index < movements.length; index += 1) {
+    const movement = movements[index];
+    if (
+      movement === undefined ||
+      movement.kind !== 'death' ||
+      movement.disposedYearIndex !== undefined
+    ) {
+      continue;
+    }
+    const ordinal = movement.yearIndex * 365 + movement.day;
+    if (ordinal > clockOrdinal || ordinal >= targetOrdinal) continue;
+    target = index;
+    targetOrdinal = ordinal;
+  }
+  if (target < 0) return herd;
+  return {
+    ...herd,
+    movements: movements.map((movement, index) =>
+      index === target
+        ? {
+            ...movement,
+            disposedYearIndex: clock.yearIndex,
+            disposedDay: clock.day,
+          }
+        : movement,
+    ),
+  };
+}
+
 /** Aliases for callers that use the longer duty names. */
 export const logCareTask = recordCareTask;
 /** Shared record husbandry task constant used across care calculations. */
@@ -797,6 +1078,36 @@ export interface DamDystociaRisk {
   readonly severity: 'routine' | 'watch' | 'severe';
   readonly score: number;
   readonly reasons: readonly string[];
+}
+
+/**
+ * Crew hours already claimed by recorded care tasks in the clock's current
+ * phase. Shared by `husbandry_task` and every other direct chore path so no
+ * two callers can each spend the same phase budget.
+ */
+export function careTaskHoursForPhase(
+  state: FarmState,
+  clock: SimClock,
+): number {
+  return state.livestock.reduce(
+    (total, candidate) =>
+      total +
+      (candidate.care?.recentTasks ?? [])
+        .filter(
+          (record) =>
+            record.yearIndex === clock.yearIndex &&
+            record.day === clock.day &&
+            record.phase === clock.phase,
+        )
+        .reduce(
+          (sum, record) =>
+            sum +
+            (CARE_TASK_SPECS[record.task as keyof typeof CARE_TASK_SPECS]
+              ?.hours ?? 0),
+          0,
+        ),
+    0,
+  );
 }
 
 /**

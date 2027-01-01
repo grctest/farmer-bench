@@ -1,5 +1,7 @@
 /** Agent tool for the opt-in poultry lifecycle domain. */
 import {
+  layerAgeFactor,
+  layerBatchAgeDays,
   layerLayMultiplier,
   layerProductionFactor,
   placeChicks,
@@ -31,7 +33,7 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_poultry',
       phase: 'M/A/E',
       description:
-        'Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.',
+        'Poultry lifecycle: register the domain, set incubator eggs (returns the hatch day and the day the chicks start laying after the 126-day rearing window), place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing with a yield dock until registered.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -208,6 +210,12 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                           expectedPlacementDays:
                             result.data.expectedPlacementDays,
                         }),
+                    ...(result.data.notStartedLayingUntilDays === undefined
+                      ? {}
+                      : {
+                          notStartedLayingUntilDays:
+                            result.data.notStartedLayingUntilDays,
+                        }),
                   },
                 }
               : {
@@ -306,6 +314,8 @@ export const poultryToolEntries: readonly OrderedToolDefinition[] = [
                           photoperiodHours: batch.photoperiodHours ?? null,
                           shellQualityPct: batch.shellQualityPct ?? null,
                           moltDay: batch.moltDay ?? null,
+                          ageDays: layerBatchAgeDays(batch, state.clock),
+                          ageFactor: layerAgeFactor(batch, state.clock),
                           layMultiplier:
                             batch.phase === 'laying' &&
                             batch.moltDay !== undefined

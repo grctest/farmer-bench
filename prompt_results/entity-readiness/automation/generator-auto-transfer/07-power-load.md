@@ -67,3 +67,8 @@ recovery-message defect F-02 and Low reserve-alert calibration F-03 are open.**
 - **F-03 (Low):** `GENERATOR_LOW_RESERVE_NIGHTS = 2` with a 1 L burn and a
   200 L install/cap means the low-reserve alert requires fuel < 2 L, i.e. ~199
   carried outage nights, which a seeded 365-day run will not produce.
+
+**Post-implementation (2026-12-30):** F-02 and F-03 are implemented and
+verified; recovery tools are blocker-derived and the reserve threshold scales
+to the installed capacity. See
+`findings-and-fixes.md#Implementation status`.

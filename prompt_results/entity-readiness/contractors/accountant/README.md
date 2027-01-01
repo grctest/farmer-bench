@@ -6,24 +6,31 @@ source on 2026-12-28.
 
 ## Verdict
 
-**Partially functional** — source-verified only; no fixed-seed dispatcher probe
-was run (runtime behaviour is **not** re-probed).
+**Fully functional** — all eleven findings from the 2026-12-28 source audit
+are implemented and verified by targeted regression tests on 2026-12-31
+(see findings-and-fixes.md "Implementation status" and verification.md
+"Implementation re-verification").
 
 - Technical support: the specialist identity, 20,000¢ fee, 5-day lag, Night
   reply resolution, single `professional_fees` debit and verified-projection
-  lender gate are live in current source. Two source-verified defects invert
-  the intended tax effect: the reply writes raw `tax_filed:` /
-  `tax_election:` application markers that impersonate the real tax
-  authorities, block `file_tax_return` / `set_tax_election`, and leave the
-  year-end tax unassessed (ACC-01, ACC-02). The lender gate does not enforce
-  the published 90-day advice freshness (ACC-03), and the ready-reply
-  observation points finance advice at crop tools (ACC-04).
-- Economic result: not runtime-probed. Source-derived: the 20,000¢ fee buys a
-  projected document that is one of six required package documents; an
-  incomplete package draws at 80% of the limit with +1 pt spread
-  (`INCOMPLETE_PACKAGE_LIMIT_PCT`, `INCOMPLETE_PACKAGE_SPREAD_PTS`). Whether
-  the fee pays for itself in a fixed-seed 365-day season is not established by
-  this source-only pass.
+  lender gate are live in current source. The audit defects are fixed: the
+  accountant writes only non-authoritative previews (`accountant_tax_preview:`,
+  `accountant_election_recommendation:`) on the consultation record rather
+  than raw `tax_filed:` / `tax_election:` markers (ACC-01/02), the lender gate
+  enforces the 90-day freshness (ACC-03), finance advice names the
+  consultation/lender path (ACC-04), projection content is persisted and
+  readable (ACC-05), a cleared second opinion / low-quality re-ask recovers
+  the advisor path (ACC-06), prepayments are state-derived (ACC-07), the
+  projection admission helpers agree (ACC-08), insufficient funds names the
+  enabling tool (ACC-09), tax deliverables are invariant-checked (ACC-10), and
+  closed-ledger booking is a domain rejection (ACC-11).
+- Economic result: the source-derived break-even analysis in section 12 is
+  retained below. No fixed-seed 365-day profitability dispatcher probe was
+  run; the technical surface is regression-tested, not a live-model run.
+
+Original audit snapshot (2026-12-28, before the fixes): source-verified only;
+no fixed-seed dispatcher probe was run. That snapshot flagged ACC-01..ACC-11,
+all now closed as above.
 
 ## Audit setup (recorded for any source-derived arithmetic)
 

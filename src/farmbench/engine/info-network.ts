@@ -153,9 +153,6 @@ export function clampRumourDraw(seedRumour: number): number {
   return Math.max(0, Math.min(1, seedRumour));
 }
 
-/** @deprecated Use {@link clampRumourDraw}; the name implied a measured rate. */
-export const rumourTruthRate: typeof clampRumourDraw = clampRumourDraw;
-
 /** Rumour tags that appear in the Morning briefing. */
 export type RumourTag =
   | 'price'
@@ -186,11 +183,29 @@ export function rumourReliability(tag: RumourTag): number {
   return band;
 }
 
+/**
+ * Truth frequency the seeded rumour generator uses for a tag: the published
+ * reliability band. A price claim matches the recorded closes with this
+ * probability. Owner: engine/info-network.ts.
+ */
+export function rumourTruthRate(tag: RumourTag): number {
+  return rumourReliability(tag);
+}
+
 /** A rumour as delivered in a briefing: an observation, never a state change. */
 export interface RumourItem {
+  /**
+   * Stable reference (`rumour:<year>:<day>:<tag>`) carried on seeded briefing
+   * rows; the reference a caller passes to consume the rumour.
+   */
+  readonly id?: string;
   readonly tag: RumourTag;
   readonly sourceTag: string;
-  /** Confidence the agent is told to place on the item. */
+  /**
+   * Confidence the agent is told to place on the item: the published tag band,
+   * identical to `reliability`/`calibratedReliability`. It is never the seeded
+   * draw, so a moderately reliable tag cannot read as zero.
+   */
   readonly confidence: number;
   /** Published reliability band for this rumour tag; the calibrated figure. */
   readonly reliability: number;
@@ -225,9 +240,10 @@ export interface RumourPriceClaim {
 /**
  * Builds a rumour briefing item.
  *
- * Confidence is the published reliability band scaled by the seeded draw, and
- * staleness is measured against the claim day so an agent can discount an old
- * report instead of acting on it.
+ * `confidence`, `reliability` and `calibratedReliability` are all the published
+ * tag band: the trust field an agent weighs. `evidenceStrength` is the seeded
+ * draw kept only as a reproducibility key, and staleness is measured against
+ * the claim day so an agent can discount an old report instead of acting on it.
  */
 export function rumourItem(
   tag: RumourTag,
@@ -247,7 +263,7 @@ export function rumourItem(
   return {
     tag,
     sourceTag,
-    confidence: Math.round(reliability * draw * 100) / 100,
+    confidence: reliability,
     reliability,
     calibratedReliability: reliability,
     evidenceStrength: draw,
@@ -264,6 +280,7 @@ function seededPriceRumourClaim(
   observedDay: number,
   claimDay: number,
   market: MarketState,
+  tradeableSubjectIds?: readonly string[],
 ): RumourPriceClaim | undefined {
   const closes = (market.closeHistory ?? [])
     .filter((close) => close.yearIndex === yearIndex && close.day <= claimDay)
@@ -272,7 +289,7 @@ function seededPriceRumourClaim(
   const to = closes[closes.length - 1];
   const from = closes[closes.length - 2];
   if (to === undefined || from === undefined) return undefined;
-  const subjects = Object.keys(to.pricesCents)
+  const allSubjects = Object.keys(to.pricesCents)
     .filter((subjectId) => {
       const before = from.pricesCents[subjectId];
       const after = to.pricesCents[subjectId];
@@ -286,7 +303,20 @@ function seededPriceRumourClaim(
       );
     })
     .sort(compareCodeUnits);
-  if (subjects.length === 0) return undefined;
+  if (allSubjects.length === 0) return undefined;
+  // Prefer the farm's own tradeable products so the claim is actionable; fall
+  // back to every recorded subject when the farm holds none of them.
+  const tradeable =
+    tradeableSubjectIds === undefined
+      ? undefined
+      : new Set(tradeableSubjectIds.map((id) => id.toLowerCase()));
+  const actionable =
+    tradeable === undefined
+      ? []
+      : allSubjects.filter((subjectId) =>
+          tradeable.has(subjectId.toLowerCase()),
+        );
+  const subjects = actionable.length > 0 ? actionable : allSubjects;
   const subjectIndex = Math.floor(
     uniform(
       seed,
@@ -306,7 +336,7 @@ function seededPriceRumourClaim(
   const directions = ['up', 'down', 'unchanged'] as const;
   const isAccurate =
     uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:price:truth`, 0) <
-    rumourReliability('price');
+    rumourTruthRate('price');
   const alternatives = directions.filter(
     (direction) => direction !== actualDirection,
   );
@@ -345,6 +375,7 @@ export const BRIEFING_RUMOUR_TAGS: readonly RumourTag[] = [
  * Builds one seeded rumour briefing item per tag. Draws ride the `advice`
  * RNG stream (no new stream), keyed by crop year, day and tag, and scale the
  * published reliability band — rumours are observations, never state changes.
+ * Price claims are restricted to the farm's tradeable products when known.
  */
 export function seededBriefingRumours(
   seed: string,
@@ -352,6 +383,7 @@ export function seededBriefingRumours(
   observedDay: number,
   claimDay?: number,
   market?: MarketState,
+  tradeableSubjectIds?: readonly string[],
 ): RumourItem[] {
   return BRIEFING_RUMOUR_TAGS.map((tag) => {
     const reportedDay =
@@ -370,12 +402,15 @@ export function seededBriefingRumours(
               ) * 4,
             )),
       );
-    const item = rumourItem(
-      tag,
-      uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:${tag}`, 0),
-      observedDay,
-      reportedDay,
-    );
+    const item = {
+      ...rumourItem(
+        tag,
+        uniform(seed, 'advice', observedDay, `rumour:${yearIndex}:${tag}`, 0),
+        observedDay,
+        reportedDay,
+      ),
+      id: `rumour:${yearIndex}:${observedDay}:${tag}`,
+    };
     if (tag !== 'price' || market === undefined) return item;
     const claim = seededPriceRumourClaim(
       seed,
@@ -383,6 +418,7 @@ export function seededBriefingRumours(
       observedDay,
       reportedDay,
       market,
+      tradeableSubjectIds,
     );
     return claim === undefined
       ? item
@@ -425,15 +461,46 @@ export interface AdviceObservation {
 }
 
 /**
+ * Seeded directional sign for one advice read: `+1` with probability equal to
+ * the source's published accuracy, `-1` otherwise.
+ *
+ * Purpose: `accuracy` is published as the probability the source's read is
+ * directionally right, so the reported sign must match the truth at that rate
+ * rather than always matching a bias-pulled value. Owner: engine/info-network.
+ * Sync: the caller draws it once per source/day/topic and carries it on the
+ * pending request so the delivered signal reproduces the provisional read.
+ */
+export function adviceDirectionSign(
+  seed: string,
+  coordinate: string,
+  accuracy: number,
+): number {
+  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 1) {
+    throw new RangeError('advice accuracy must be between 0 and 1');
+  }
+  if (coordinate.length === 0) {
+    throw new RangeError('advice direction coordinate must not be empty');
+  }
+  return uniform(seed, 'advice', 0, `${coordinate}:direction`, 0) < accuracy
+    ? 1
+    : -1;
+}
+
+/**
  * Produces one advice read: value pulled toward source bias and perturbed by
  * noise, with a rounded error scale from published parameters only. A bounded
  * fidelity multiplier narrows the scale, never widens it.
+ *
+ * `direction` is the seeded sign from `adviceDirectionSign`: `-1` flips the
+ * reported read so the sign agrees with the truth only at the published
+ * accuracy rate. It defaults to `+1` so a raw parameter call stays additive.
  */
 export function adviceObservation(
   sourceId: string,
   truth: number,
   noise: number,
   fidelityMultiplier = 1,
+  direction = 1,
 ): AdviceObservation {
   const source = adviceSource(sourceId);
   if (!Number.isFinite(truth)) {
@@ -442,10 +509,14 @@ export function adviceObservation(
   if (!Number.isFinite(noise)) {
     throw new RangeError('advice noise must be finite');
   }
+  if (direction !== 1 && direction !== -1) {
+    throw new RangeError('advice direction must be 1 or -1');
+  }
   const spread = 1 - source.accuracy;
   const noiseScale = truth === 0 ? 1 : truth;
   const value =
-    truth * (1 + source.bias) + noise * spread * Math.abs(noiseScale);
+    direction *
+    (truth * (1 + source.bias) + noise * spread * Math.abs(noiseScale));
   const rounded = Math.round(value * 100) / 100;
   // A deliberately coarse scale from published parameters only. It is rounded
   // to 0.25-unit buckets, never the realized |rounded - truth|.
@@ -482,7 +553,6 @@ const ADVICE_TOPIC_CLASS: Readonly<Record<string, AdviceTopicClass>> = {
   price: 'market',
   basis: 'market',
   hta: 'market',
-  options: 'market',
   supply_shock: 'market',
   buyer_reputation: 'market',
   equipment: 'equipment',
@@ -520,7 +590,12 @@ export function adviceQuestionFit(
   sourceId: string,
   topic: string,
 ): AdviceQuestionFit {
-  const source = adviceSource(sourceId);
+  const source = PUBLISHED_ADVICE_SOURCES.find(
+    (entry) => entry.id === sourceId,
+  );
+  // A retained legacy/save read can name an uncatalogued source; observation
+  // must report that as unknown rather than abort the whole read.
+  if (source === undefined) return 'unknown';
   const topicClass = ADVICE_TOPIC_CLASS[topic];
   if (topicClass === undefined) return 'unknown';
   return ADVICE_KIND_FIT[source.kind][topicClass] ?? 'off-topic';
@@ -563,7 +638,7 @@ export interface AttendedEvent {
   readonly feeCents: number;
   /** Knowledge flag granted, if any. */
   readonly flagId: string | null;
-  /** Recorded in the KB so the agent can recall attendance. */
+  /** Persisted in `infoNetwork.attendance` with crop-year day and phase. */
   readonly recorded: true;
 }
 
@@ -701,9 +776,36 @@ export function knowledgeFlagReduction(flagId: string): number {
 }
 
 /**
+ * Advice source kinds whose published error band a knowledge flag tightens.
+ * A flag listed here only reaches the matching sources; a flag absent from the
+ * table falls back to every source kind. Owner: engine/info-network.ts.
+ */
+export const KNOWLEDGE_FLAG_SOURCE_KINDS: Readonly<
+  Record<string, readonly AdviceSourceKind[]>
+> = {
+  resistance_management_workshop: ['agronomist', 'extension'],
+  grain_rescue_training: ['agronomist', 'extension'],
+  pesticide_licence: ['agronomist', 'extension'],
+  cdl_renewal: ['dealer'],
+  financial_management_course: ['lender', 'analyst'],
+};
+
+/** Filters held flags to those that tighten one advice source kind. */
+export function knowledgeFlagsForSourceKind(
+  heldFlags: readonly string[],
+  kind: AdviceSourceKind,
+): string[] {
+  return heldFlags.filter((flagId) => {
+    const kinds = KNOWLEDGE_FLAG_SOURCE_KINDS[flagId];
+    return kinds === undefined || kinds.includes(kind);
+  });
+}
+
+/**
  * Applies knowledge-flag reductions to a live numeric term: the advice
  * fidelity rate that `get_advice` folds into `adviceObservation`'s published
- * error band. No field risk rate or settlement price reads it. Owner:
+ * error band. Only flags mapped to the requesting source kind are passed in;
+ * no field risk rate or settlement price reads it. Owner:
  * engine/info-network.ts. Sync: each flag's factor is the same `1 - reduction`
  * published as `KnowledgeFlagReadout.appliedFidelityMultiplier`.
  */
@@ -734,6 +836,11 @@ export interface KnowledgeFlagReadout {
    */
   readonly appliesTo: 'advice-fidelity';
   /**
+   * Advice source kinds whose read this flag tightens; `all` when the flag is
+   * not scoped to a specific source kind.
+   */
+  readonly appliesToSourceKinds: readonly AdviceSourceKind[] | 'all';
+  /**
    * The factor `adjustedRiskRate` applies for this flag (`1 - reduction`),
    * rounded to three decimals. This is the applied value, not a new promise.
    */
@@ -749,6 +856,7 @@ export interface KnowledgeFlagReadout {
 export function knowledgeFlagReadout(flagId: string): KnowledgeFlagReadout {
   const offer = FARM_EVENT_OFFERS.find((entry) => entry.flagId === flagId);
   const reduction = KNOWLEDGE_FLAG_REDUCTION[flagId];
+  const sourceKinds = KNOWLEDGE_FLAG_SOURCE_KINDS[flagId];
   return {
     flagId,
     sourceEventId: offer?.eventId ?? null,
@@ -757,6 +865,7 @@ export function knowledgeFlagReadout(flagId: string): KnowledgeFlagReadout {
       reduction === undefined ? 1 : Math.round((1 - reduction) * 1000) / 1000,
     appliedTerm: 'advice-error-band',
     appliesTo: 'advice-fidelity',
+    appliesToSourceKinds: sourceKinds === undefined ? 'all' : [...sourceKinds],
     expiresAt: null,
     enablingTool: 'attend_event',
   };
@@ -839,6 +948,7 @@ export function townBoardRumours(
   yearIndex: number,
   observedDay: number,
   market?: MarketState,
+  tradeableSubjectIds?: readonly string[],
 ): TownBoardRumour[] {
   return seededBriefingRumours(
     seed,
@@ -846,6 +956,7 @@ export function townBoardRumours(
     observedDay,
     undefined,
     market,
+    tradeableSubjectIds,
   ).map((item) => ({
     id: `rumour:${yearIndex}:${observedDay}:${item.tag}`,
     tag: item.tag,
@@ -861,4 +972,92 @@ export function townBoardRumours(
     ...(item.claim === undefined ? {} : { claim: item.claim }),
     stateChange: false,
   }));
+}
+
+/** Published cap on how far a price rumour may move a spot quote, in basis points. */
+export const RUMOUR_SALE_PRICE_CAP_BPS = 100;
+
+/**
+ * Market subjects the farm can actually trade: planted crop ids and inventory
+ * products. Structurally typed so engine and tool layers can share it without
+ * importing the aggregate state type.
+ */
+export function farmTradeableSubjectIds(state: {
+  readonly fields: readonly {
+    readonly cropStand?: { readonly cropId: string };
+  }[];
+  readonly inventory: readonly { readonly productId: string }[];
+}): string[] {
+  const ids = new Set<string>();
+  for (const field of state.fields) {
+    const cropId = field.cropStand?.cropId;
+    if (cropId !== undefined && cropId.length > 0) ids.add(cropId);
+  }
+  for (const lot of state.inventory) {
+    if (lot.productId.length > 0) ids.add(lot.productId);
+  }
+  return [...ids].sort();
+}
+
+/**
+ * Resolves a published briefing rumour id (`rumour:<year>:<day>:<tag>`)
+ * against the rumours generated for the current year/day/market. Returns null
+ * for an id that was not generated, so a caller cannot invent a rumour to move
+ * settlement. Owner: engine/info-network.ts.
+ */
+export function resolveBriefingRumour(
+  seed: string,
+  yearIndex: number,
+  observedDay: number,
+  rumourId: string,
+  market?: MarketState,
+  tradeableSubjectIds?: readonly string[],
+): RumourItem | null {
+  const items = seededBriefingRumours(
+    seed,
+    yearIndex,
+    observedDay,
+    undefined,
+    market,
+    tradeableSubjectIds,
+  );
+  for (const item of items) {
+    if (`rumour:${yearIndex}:${observedDay}:${item.tag}` === rumourId) {
+      return item;
+    }
+  }
+  return null;
+}
+
+/**
+ * Engine-owned, bounded price factor for a fresh price-rumour-led spot sale.
+ * The claimed direction moves the quote at most `RUMOUR_SALE_PRICE_CAP_BPS`,
+ * weighted by the rumour tag's published reliability band. Unknown, stale, or
+ * non-price rumours never move the engine quote.
+ */
+export function rumourSalePriceMultiplier(
+  rumour: RumourItem,
+  enginePriceCentsPerUnit: number,
+): number {
+  if (
+    rumour.tag !== 'price' ||
+    rumour.claim === undefined ||
+    !Number.isFinite(enginePriceCentsPerUnit) ||
+    enginePriceCentsPerUnit <= 0
+  ) {
+    return 1;
+  }
+  const sign =
+    rumour.claim.direction === 'up'
+      ? 1
+      : rumour.claim.direction === 'down'
+        ? -1
+        : 0;
+  if (sign === 0) return 1;
+  const band = Math.max(
+    0,
+    Math.min(1, Number.isFinite(rumour.reliability) ? rumour.reliability : 0),
+  );
+  const bounded = sign * band * (RUMOUR_SALE_PRICE_CAP_BPS / 10_000);
+  return Math.round((1 + bounded) * 10_000) / 10_000;
 }

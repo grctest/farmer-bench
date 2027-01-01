@@ -11,10 +11,20 @@ live-caller resolution and fixed-seed `--seed 1` / `--seed 2` dispatcher probes.
 
 ## Verdict
 
-**Partial — the pound sale to the oil manufacturer is real and settles, and the
-unit-leakage guard holds, but the capacity readout is stale, buyer standing
-always docks, the observation hides the channel terms, and the 365-day season
-loop was not run (time-capped).**
+**Implemented — the pound sale to the oil manufacturer settles honestly, the
+unit-leakage guard holds, buyer standing credits an on-time sale, the channel
+capacity readout is day-scoped and accurate, the observation exposes the
+oil-buyer terms and points the lot at `sell_direct`, `get_market_prices`
+publishes the quote unit, caller `unit` aliases are echoed as ignored, and
+`oil_crush` carries a grain/oilseed accepted-grade allowlist. The only residual
+gap is the full 365-day tick loop, which the audit's operational compute cap
+prohibits; bounded season/day-rollover and settlement coverage is in
+`tests/unit/engine/sunflower-oil-buyer.test.ts`.**
+
+Original audit snapshot (2026-12-30) below is kept intact; see the
+**Implementation status** section of
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md) for the fixes and re-verification (2026-12-31).
 
 - **Works.**
   - Harvest converts biological yield to a **pound-denominated** lot:
@@ -45,7 +55,8 @@ loop was not run (time-capped).**
     `sunflower_flowers` in `bunch`; `get_market_channels` exposes `oil_crush`
     with `saleUnit: lb`, capacity and `enablingTool: sell_direct` and does not
     list the florist channel for `sunflower`.
-- **Broken / missing.**
+- **Broken / missing (original audit snapshot — all fixed except the
+  compute-capped 365-day loop; see Implementation status).**
   1. **HIGH — the `get_market_channels` capacity readout is stale after a sale.**
      `sell_direct` writes the day-scoped counter
      `oil_crush:sunflower:lb:0:1`; `get_market_channels` reads the *un-suffixed*
@@ -79,7 +90,7 @@ loop was not run (time-capped).**
 | Catalog wiring | source-verified + runtime | `oil_crush` in `lb`, florist channels in `bunch` only |
 | Harvest path | runtime-probed (seed 1/2) | lot `lb`, 70,279 lb, 30 lb/bu, `oilseed` |
 | Fixed-seed dispatcher probe | runtime-probed (seed 1, 2) | cash +50,800 c; grade 26/25/23; 3 leakage rejections |
-| 365-day season | not run | blocked — recorded as gap |
+| 365-day season | not run | blocked — compute cap; bounded rollover + settlement coverage added (see Implementation status) |
 
 ## Report contents
 
@@ -103,10 +114,15 @@ bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farme
 bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 2
 ```
 
-Outputs: `probes/probe-oilseed-sunflower.seed1.output.jsonl`,
-`probes/probe-oilseed-sunflower.seed2.output.jsonl`.
+Outputs: original audit snapshot `probes/probe-oilseed-sunflower.seed1.output.jsonl`,
+`probes/probe-oilseed-sunflower.seed2.output.jsonl`; post-implementation
+re-run `probes/probe-oilseed-sunflower.seed1.after.output.jsonl`,
+`probes/probe-oilseed-sunflower.seed2.after.output.jsonl`.
 The probe opens a real run, mints a sunflower harvest via
 `applyCropWorkOrderCompletion`, injects pound oilseed and bunch lots, then
 drives `get_market_channels`, `sell_direct`, `get_market_standing` and
 `get_observation` through the dispatcher (plus direct tool invocations to prove
 rejections leave state unchanged by identity).
+
+Regression suite for this report: `tests/unit/engine/sunflower-oil-buyer.test.ts`
+(11 tests; run with `bun test tests/unit/engine/sunflower-oil-buyer.test.ts`).

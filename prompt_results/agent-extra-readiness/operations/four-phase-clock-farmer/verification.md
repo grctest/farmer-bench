@@ -70,3 +70,38 @@ The environment is slow for live dispatcher simulation: a single `end_phase` on 
 
 No files under `src/`, `tests/`, catalogs, config, or `lat.md/` were modified. Only this report folder and its `probes/` were written.
 
+
+## Post-implementation verification (2026-12-31)
+
+Commands run against the fixed tree (scoped checks only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/extra-four-phase-clock-farmer.test.ts` | 4 pass, 0 fail (20 assertions; 52.4s, includes the ~19s sleep/advance cases) |
+| `bun test tests/unit/extra-four-phase-clock-farmer.test.ts -t 'end_day outside reflection'` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/clock.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/tick-completeness.test.ts` | 6 pass, 2 pre-existing failures (summary invariant rejects duplicate parcel ids) |
+| `bun test tests/manure-compliance.test.ts tests/unit/workerfixes-community.test.ts` | manure 5/5 pass; workerfixes-community 3 pre-existing failures (`NO_AUTHORITY` / `INVALID_COUNTERPARTY`, unrelated) |
+| `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts tests/unit/engine/enh-parlor-sessions.test.ts` | 48 pass, 1 pre-existing failure (out-of-service parlor negative returns `OK`) |
+| `bun run scripts/check-enabling-tools.ts` | `Reflection-only hints outside reflection: 0`; 100 pre-existing new refusals and 4 pre-existing invalid hints remain against the stale baseline |
+| `bun prompt_results/agent-extra-readiness/operations/four-phase-clock-farmer/probes/probe-clock-core.seed1.ts` | exit 0; output saved as `probes/probe-clock-core.seed1.after-fix.out`; `endDayCode: "NOT_IN_REFLECTION"`, `endDayData.enablingTool: "advance_one_day"`, corrected `endDayToolDescription` |
+
+Additional verification evidence:
+
+- `tests/unit/extra-four-phase-clock-farmer.test.ts` asserts the `horizon` observation block (`ticksPerCropYear: 1460`, `ticksRemainingInYear` decrementing from 1460 to 1459, `horizonEndAbsoluteDay: 365`, `horizonTicksRemaining` 1460 → 1459).
+- `tests/unit/engine/tick-completeness.test.ts` asserts `CANONICAL_SYSTEM_ORDER` reserves exactly `clock`, `scoring`, `observation` and that standard names are the 14 live slots in canonical order.
+
+Files modified in this pass:
+
+- `src/farmbench/tools/registry/clock.ts` — `end_day` description.
+- `src/farmbench/tools/registry/observe.ts` — pass `horizonEndAbsoluteDay` into observation.
+- `src/farmbench/engine/observe.ts` — `ObservationHorizon`, `Observation.horizon`.
+- `src/farmbench/engine/clock.ts` — `PHASE_WINDOWS` metadata comment.
+- `src/farmbench/engine/tick.ts` — `CANONICAL_SYSTEM_ORDER` reserved-slot comment.
+- `src/farmbench/runner/dispatcher.ts` — `NOT_IN_REFLECTION` top-level `enablingTool`; remove wrong `end_day` hint from horizon `LIMIT_REACHED`.
+- non-reflection `end_day` hints replaced with `advance_one_day` in engine and tool handlers (see findings-and-fixes implementation status).
+- `scripts/check-enabling-tools.ts` — reflection-only hint gate.
+- `lat.md/simulation.md` — phase clock hour metadata and observation horizon documentation.
+- tests: `tests/unit/extra-four-phase-clock-farmer.test.ts` (new), `tests/unit/engine/tick-completeness.test.ts`, and the stale `end_day` expectations listed in findings-and-fixes.md.
+
+`lat.md/simulation.md` changed, so `lat check` was run: it reports 293 pre-existing errors across the repository (unrelated test-link/leading-paragraph issues), none referencing `simulation.md` or `ObservationHorizon`. `bunx biome check` on the touched files passes apart from a pre-existing format error in `src/farmbench/tools/registry/markets-specialty.ts:2189` (untouched code).

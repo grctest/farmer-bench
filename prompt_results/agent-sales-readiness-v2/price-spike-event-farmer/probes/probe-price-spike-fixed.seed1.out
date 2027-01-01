@@ -1,0 +1,74 @@
+{
+  "activeTick": 9,
+  "activeMarket": {
+    "spikeMultiplier": 1.32,
+    "baseCorn": 456,
+    "corn": 602,
+    "eventAdjusted": true,
+    "closeAgeDays": 1
+  },
+  "activeSpotQuote": {
+    "priceCentsPerUnit": 590,
+    "marketPriceCentsPerUnit": 602,
+    "bookCapped": false,
+    "eventAdjusted": true,
+    "source": "lot-value"
+  },
+  "observationMarketEvents": [
+    {
+      "id": "EV-0-armed-price_spike-3",
+      "eventId": "price_spike",
+      "name": "Price spike",
+      "severity": "low",
+      "active": true,
+      "startTick": 8,
+      "startYearIndex": 0,
+      "startDay": 3,
+      "expiresAtTick": 16,
+      "endYearIndex": 0,
+      "endDay": 5,
+      "daysRemaining": 2,
+      "enablingTools": [
+        "get_spot_quote",
+        "sell_spot"
+      ]
+    }
+  ],
+  "eventAlert": {
+    "id": "event:EV-0-armed-price_spike-3",
+    "kind": "event",
+    "message": "Price spike",
+    "severity": "low",
+    "expiresAtTick": 16,
+    "enablingTool": "get_spot_quote"
+  },
+  "eventsDefaultShape": [
+    "events",
+    "count"
+  ],
+  "eventsSummaryCode": "OK",
+  "eventsSummaryCount": 1,
+  "expiredTick": 17,
+  "expiredMarket": {
+    "spikeMultiplier": 1,
+    "baseCorn": 467,
+    "corn": 467,
+    "eventAdjusted": false
+  },
+  "expiredSpotQuote": {
+    "priceCentsPerUnit": 451,
+    "marketPriceCentsPerUnit": 467,
+    "bookCapped": true,
+    "eventAdjusted": false
+  },
+  "eventAwareBookCap": {
+    "priceCentsPerUnit": 605,
+    "settledValueCentsPerUnit": 460,
+    "gradeAdjustedMarketPriceCents": 605,
+    "grade": "US No. 1",
+    "source": "lot-value",
+    "bookCapped": false,
+    "eventAdjusted": true,
+    "totalPayableCents": 605000
+  }
+}

@@ -90,9 +90,27 @@ describe('carbon and ecosystem markets', () => {
     // The registry fee was already paid in cash at enrollment, so NAV carries
     // the credit value itself, not a second fee deduction (EC-05).
     expect(ecosystemNavCents(verified, carbon)).toBe(283_500);
+    // Unsettled credits are still a receivable: there is nothing to claw back
+    // until the payment is actually settled.
     expect(
       ecosystemPermanenceClawback({
         record: verified,
+        program: carbon,
+        yearsHeld: 2,
+      }),
+    ).toEqual({
+      clawbackCents: 0,
+      status: 'cancelled',
+      reason: 'permanence_breach',
+    });
+    const settled = {
+      ...verified,
+      settledYearIndex: 1,
+      settledDay: 300,
+    };
+    expect(
+      ecosystemPermanenceClawback({
+        record: settled,
         program: carbon,
         yearsHeld: 2,
       }),
@@ -103,7 +121,7 @@ describe('carbon and ecosystem markets', () => {
     });
     expect(
       ecosystemPermanenceClawback({
-        record: verified,
+        record: settled,
         program: carbon,
         yearsHeld: 12,
         reversalPct: 20,
@@ -182,7 +200,22 @@ describe('supply-chain and infrastructure shocks', () => {
         substitutes: ['manure'],
         substituteRecoveryPct: 25,
       }),
-    ).toMatchObject({ availableQuantity: 85, substituteUsed: true });
+    ).toEqual({
+      availableQuantity: 70,
+      shortfallQuantity: 30,
+      substituteUsed: true,
+    });
+    expect(
+      rationedSupplyQuantity({
+        desiredQuantity: 100,
+        rationingPct: 100,
+        substitutes: ['manure'],
+      }),
+    ).toEqual({
+      availableQuantity: 100,
+      shortfallQuantity: 0,
+      substituteUsed: false,
+    });
     const expired = expireSupplyShocks([record], { yearIndex: 1, day: 1 });
     expect(expired[0]?.status).toBe('expired');
     expect(activeSupplyShocks(expired, { yearIndex: 1, day: 1 })).toHaveLength(
@@ -551,6 +584,7 @@ describe('ecosystem claim integrity', () => {
       }),
       status: 'verified' as const,
       creditsIssued: 14,
+      settlementQuoteCents: ecosystemCreditPaymentCents(program, 14),
       lastVerificationYearIndex: 0,
       lastVerificationDay: 100,
     };

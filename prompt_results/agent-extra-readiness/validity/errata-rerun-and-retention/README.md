@@ -3,7 +3,19 @@
 Prompt: `prompts/extra-prompts/validity/16-errata-rerun-and-retention-farmer.md`
 Audited: 2026-12-30 against the current `src/` and `lat.md/` tree.
 
-## Verdict
+## Current verdict (2027-01-01 implementation pass)
+
+**IMPLEMENTED.** Every finding F1–F6 is fixed and verified: the live score
+breakdown validates, rule-change rerun is enforced by `farmbench publish`, the
+release wrapper, `farmbench season` and `writeSeasonReport`, the publish/season
+rerun flags are documented, a registered `requiresRerun` erratum blocks
+publication and the season report, `get_validity_status` publishes the
+errata/rerun and retention policies, and the stale unused-export baseline entry
+is removed. See "Implementation status" in
+[findings-and-fixes.md](findings-and-fixes.md). The original audit findings are
+retained below as historical evidence.
+
+## Verdict (original audit)
 
 **BLOCKED.** The errata rerun and replacement-only retention primitives work
 and have live callers, but the end-to-end public path does not complete:

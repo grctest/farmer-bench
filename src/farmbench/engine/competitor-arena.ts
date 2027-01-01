@@ -11,6 +11,7 @@ import type {
 } from '../catalog/schemas.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import type { SimClock } from './clock.ts';
+import { marketCrop } from './markets.ts';
 import type {
   CompetitorArenaState,
   FarmState,
@@ -21,6 +22,103 @@ import type { TickSystem } from './tick.ts';
 
 const ELEVATOR_SLOT_DAYS = 7;
 const ELEVATOR_DAILY_CAPACITY_UNITS = 5_000;
+
+/** Daily grain supply per NPC acre (bu/ac/day) used by the shared market model. */
+export const NPC_SUPPLY_BU_PER_ACRE_DAY = 0.12;
+/** Bounded local-basis discount per NPC acre, in basis points. */
+export const NPC_MARKET_PRESSURE_BPS_PER_ACRE = 0.25;
+/** Ceiling on the NPC-contributed local-basis discount (5%). */
+export const NPC_MARKET_PRESSURE_MAX_BPS = 500;
+
+/**
+ * Receiving keys served by the one shared NPC elevator arena. Purpose: one
+ * authority so the daily slot mirror and the booking gates filter the same
+ * destination band. Owner: competitor arena.
+ */
+export const SHARED_ELEVATOR_RECEIVING_KEYS: ReadonlySet<string> = new Set([
+  'elevator',
+  'spot_elevator',
+]);
+
+/** True when a canonical receiving key belongs to the shared elevator band. */
+export function isSharedElevatorReceivingKey(key: string): boolean {
+  return SHARED_ELEVATOR_RECEIVING_KEYS.has(key);
+}
+
+/**
+ * Deterministic daily NPC supply per market crop (bu/day) derived from the
+ * roster's acreage and crop mix. Purpose: the shared market pressure is a
+ * public roster fact, never private farm state. Owner: competitor arena.
+ */
+export function npcMarketSupplyBuByCrop(
+  competitors: readonly {
+    readonly acres?: number;
+    readonly cropIds?: readonly string[];
+  }[],
+): Record<string, number> {
+  const totals = new Map<string, number>();
+  for (const competitor of competitors) {
+    const crops = [
+      ...new Set((competitor.cropIds ?? []).map((crop) => marketCrop(crop))),
+    ];
+    if (crops.length === 0) continue;
+    const supply =
+      Math.max(0, competitor.acres ?? 0) * NPC_SUPPLY_BU_PER_ACRE_DAY;
+    const share = supply / crops.length;
+    for (const crop of crops) {
+      totals.set(crop, (totals.get(crop) ?? 0) + share);
+    }
+  }
+  const out: Record<string, number> = {};
+  for (const crop of [...totals.keys()].sort()) {
+    out[crop] = Math.round((totals.get(crop) ?? 0) * 100) / 100;
+  }
+  return out;
+}
+
+/** Signed local-basis pressure for a daily NPC supply volume, in bps. */
+export function npcMarketPressureBpsForSupply(supplyBu: number): number {
+  if (!(supplyBu > 0)) return 0;
+  const acres = supplyBu / NPC_SUPPLY_BU_PER_ACRE_DAY;
+  return -Math.min(
+    NPC_MARKET_PRESSURE_MAX_BPS,
+    Math.round(acres * NPC_MARKET_PRESSURE_BPS_PER_ACRE),
+  );
+}
+
+/**
+ * Per-crop signed local-basis pressure for the arena roster, in bps. Reads the
+ * persisted supply projection when present and derives it from the roster
+ * otherwise, so legacy/synthetic states still get the same public term.
+ */
+export function npcMarketPressureBpsByCrop(
+  arena: CompetitorArenaState | undefined,
+): Record<string, number> {
+  if (arena === undefined) return {};
+  const supply =
+    arena.npcSupplyBuByCrop ?? npcMarketSupplyBuByCrop(arena.competitors ?? []);
+  const out: Record<string, number> = {};
+  for (const [crop, bu] of Object.entries(supply)) {
+    const bps = npcMarketPressureBpsForSupply(bu);
+    if (bps !== 0) out[crop] = bps;
+  }
+  return out;
+}
+
+/** Aggregate signed local-basis pressure for the arena roster, in bps. */
+export function npcMarketPressureBps(
+  arena: CompetitorArenaState | undefined,
+): number {
+  if (arena === undefined) return 0;
+  if (arena.marketPressureBps !== undefined) return arena.marketPressureBps;
+  const supply =
+    arena.npcSupplyBuByCrop ?? npcMarketSupplyBuByCrop(arena.competitors ?? []);
+  const totalSupply = Object.values(supply).reduce(
+    (total, volume) => total + volume,
+    0,
+  );
+  return npcMarketPressureBpsForSupply(totalSupply);
+}
 
 /** Published NAV return (bps) at full contractor capacity of one elevator day. */
 export const NPC_CUSTOM_WORK_NAV_BPS_AT_FULL_CAPACITY = 20;
@@ -79,7 +177,13 @@ export function competitorBookedUnits(
  * shared-market report all quote this same number.
  */
 export function npcContractorSharePct(
-  arena: CompetitorArenaState | undefined,
+  arena:
+    | {
+        readonly competitors?: readonly {
+          readonly contractorCapacityPct?: number;
+        }[];
+      }
+    | undefined,
   farmBasePct: number,
 ): number {
   const npcTotal = (arena?.competitors ?? []).reduce(
@@ -130,9 +234,7 @@ export const NPC_MARKET_DEVIATION_FULL_SCALE = 0.08;
  * a missing market or baseline returns exactly zero, so a closed arena still
  * moves by the published base return.
  */
-export function competitorMarketReturnBps(
-  market: FarmState['market'],
-): number {
+export function competitorMarketReturnBps(market: FarmState['market']): number {
   if (market === undefined) return 0;
   const base = market.basePricesCents ?? market.pricesCents;
   let deviation = 0;
@@ -159,6 +261,15 @@ export function competitorJitter(key: string): number {
   return (Number.parseInt(digest.slice(0, 12), 16) / 2 ** 48) * 2 - 1;
 }
 
+/** Nominal opening debt as a fraction of NAV, by published behaviour. */
+export const COMPETITOR_OPENING_DEBT_PCT: Readonly<
+  Record<CompetitorDefinition['behaviour'], number>
+> = {
+  conservative: 0.15,
+  balanced: 0.25,
+  aggressive: 0.4,
+};
+
 /** Shared opening economics for one competitor definition and seed. Written once so the runner arena and engine tick stay identical. */
 export function competitorOpeningEconomics(
   definition: CompetitorDefinition,
@@ -168,6 +279,7 @@ export function competitorOpeningEconomics(
   readonly navCents: number;
   readonly standing: number;
   readonly cashCents: number;
+  readonly debtCents: number;
 } {
   const noise = competitorJitter(`${seed}:${definition.id}`);
   const navCents = Math.max(
@@ -180,6 +292,9 @@ export function competitorOpeningEconomics(
     standing: Math.round(50 + noise * 5),
     cashCents: Math.round(
       navCents * (definition.behaviour === 'aggressive' ? 0.12 : 0.22),
+    ),
+    debtCents: Math.round(
+      navCents * COMPETITOR_OPENING_DEBT_PCT[definition.behaviour],
     ),
   };
 }
@@ -201,6 +316,7 @@ function competitorState(
     standing: opening.standing,
     navCents,
     cashCents: opening.cashCents,
+    debtCents: opening.debtCents,
     lastActionYearIndex: 0,
     lastActionDay: 1,
   };
@@ -233,6 +349,77 @@ export function competitorElevatorQueueUnits(
   );
 }
 
+/** One shared-elevator maintenance day per week when NPCs do not deliver. */
+const ELEVATOR_NPC_QUIET_DAY_MODULO = 7;
+const ELEVATOR_NPC_QUIET_DAY_OFFSET = 6;
+
+/**
+ * Lowest share of its published contractor capacity a rival delivers on a
+ * given day. Purpose: rival activity varies within a bounded band around the
+ * catalog share, so a populated or quiet receiving day is visible in the
+ * elevator queue instead of a fixed constant. Owner: competitor arena.
+ */
+export const NPC_DAILY_OCCUPANCY_MIN_FACTOR = 0.35;
+
+/**
+ * One rival's daily delivered share (%) derived from its seeded action for
+ * that absolute day. Purpose: the shared elevator occupancy moves with the
+ * calendar while staying bounded by the catalog contractor share. Owner:
+ * competitor arena. Sync: `elevatorSlots#bookedUnits` and
+ * `competitorQueueBuForAbsoluteDay` both read this through the day projection.
+ */
+export function competitorDailyOccupancyPct(
+  competitor: {
+    readonly id?: string;
+    readonly contractorCapacityPct?: number;
+  },
+  absoluteDay: number,
+): number {
+  const base = Math.max(
+    0,
+    Math.min(100, competitor.contractorCapacityPct ?? 0),
+  );
+  if (base === 0) return 0;
+  const jitter = competitorJitter(
+    `${competitor.id ?? 'npc'}:${Math.trunc(absoluteDay)}`,
+  );
+  const factor =
+    NPC_DAILY_OCCUPANCY_MIN_FACTOR +
+    (1 - NPC_DAILY_OCCUPANCY_MIN_FACTOR) * ((jitter + 1) / 2);
+  return Math.round(base * factor * 100) / 100;
+}
+
+/**
+ * Pooled NPC occupancy for one absolute day, from a competitor roster.
+ * Purpose: the shared elevator keeps one weekly cleanout day and each rival
+ * delivers a bounded daily share, so the queue is a real calendar projection
+ * rather than the same number every day and the farm's full 5,000 bu slot is
+ * reachable on some days. Owner: competitor arena. Sync: `elevatorSlots` and
+ * `competitorQueueBuForAbsoluteDay` both call this.
+ */
+export function competitorElevatorQueueUnitsForDay(
+  competitors: readonly {
+    readonly id?: string;
+    readonly contractorCapacityPct?: number;
+  }[],
+  absoluteDay: number,
+): number {
+  if (
+    Math.abs(Math.trunc(absoluteDay)) % ELEVATOR_NPC_QUIET_DAY_MODULO ===
+    ELEVATOR_NPC_QUIET_DAY_OFFSET
+  ) {
+    return 0;
+  }
+  return competitorElevatorQueueUnits(
+    competitors.map((competitor) => ({
+      contractorCapacityPct: competitorDailyOccupancyPct(
+        competitor,
+        absoluteDay,
+      ),
+    })),
+  );
+}
+
 /**
  * NPC elevator occupancy for one absolute day. Purpose: a pure calendar
  * projection of the competitor roster, so a booking for a day outside the
@@ -243,8 +430,45 @@ export function competitorQueueBuForAbsoluteDay(
   arena: CompetitorArenaState | undefined,
   absoluteDay: number,
 ): number {
-  void absoluteDay;
-  return competitorElevatorQueueUnits(arena?.competitors ?? []);
+  return competitorElevatorQueueUnitsForDay(
+    arena?.competitors ?? [],
+    absoluteDay,
+  );
+}
+
+/**
+ * Deterministic largest-remainder allocation of a capped integer pool across
+ * owner weights. Purpose: per-owner bookings must reconcile to the pooled slot
+ * total instead of publishing uncapped declared shares. Owner: competitor arena.
+ */
+export function allocateBookedUnits(
+  weights: readonly number[],
+  totalUnits: number,
+): number[] {
+  const total = Math.max(0, Math.round(totalUnits));
+  const boundedWeights = weights.map((weight) => Math.max(0, weight));
+  const weightSum = boundedWeights.reduce((sum, weight) => sum + weight, 0);
+  if (total === 0 || weightSum <= 0) {
+    return boundedWeights.map(() => 0);
+  }
+  const exact = boundedWeights.map((weight) => (total * weight) / weightSum);
+  const allocated = exact.map((value) => Math.floor(value));
+  let remaining = total - allocated.reduce((sum, value) => sum + value, 0);
+  const remainderOrder = exact
+    .map((value, index) => ({
+      index,
+      remainder: value - Math.floor(value),
+    }))
+    .sort(
+      (left, right) =>
+        right.remainder - left.remainder || left.index - right.index,
+    );
+  for (const entry of remainderOrder) {
+    if (remaining <= 0) break;
+    allocated[entry.index] = (allocated[entry.index] ?? 0) + 1;
+    remaining -= 1;
+  }
+  return allocated;
 }
 
 /**
@@ -262,18 +486,11 @@ function elevatorSlots(
   farmBookedBySlot?: ReadonlyMap<string, number>,
 ): SharedElevatorSlotState[] {
   const competitors = catalog.competitors;
-  const ownerBookedUnits = competitors.map((definition) => ({
-    ownerId: definition.id,
-    bookedUnits: competitorBookedUnits(definition),
+  const ownerIds = competitors.map((definition) => definition.id);
+  const competitorPctRows = competitors.map((definition) => ({
+    id: definition.id,
+    contractorCapacityPct: definition.contractor_capacity_pct,
   }));
-  // Reserve the farm's equal participant share: pooled NPC demand must never
-  // fill a slot the farm also needs, or the primary delivery channel is
-  // unusable every day. Per-owner figures stay published in the summary.
-  const bookedUnits = competitorElevatorQueueUnits(
-    competitors.map((definition) => ({
-      contractorCapacityPct: definition.contractor_capacity_pct,
-    })),
-  );
   const absoluteDays = Array.from(
     { length: ELEVATOR_SLOT_DAYS },
     (_unused, index) => startDay + index,
@@ -283,9 +500,29 @@ function elevatorSlots(
     const slotYear = yearIndex + Math.floor((absolute - 1) / 365);
     const id = `SLOT-${slotYear}-${String(day).padStart(3, '0')}`;
     const capacityUnits = ELEVATOR_DAILY_CAPACITY_UNITS;
+    const absoluteSlotDay = slotYear * 365 + (day - 1);
+    const bookedUnits = competitorElevatorQueueUnitsForDay(
+      competitorPctRows,
+      absoluteSlotDay,
+    );
+    // Allocate the capped pooled booking across owners by each rival's daily
+    // occupancy weight, so `sum(owners.bookedUnits) === bookedUnits`.
+    const ownerWeights = competitors.map((definition) =>
+      competitorDailyOccupancyPct(
+        {
+          id: definition.id,
+          contractorCapacityPct: definition.contractor_capacity_pct,
+        },
+        absoluteSlotDay,
+      ),
+    );
+    const allocated = allocateBookedUnits(ownerWeights, bookedUnits);
+    const owners = ownerIds.map((ownerId, ownerIndex) => ({
+      ownerId,
+      bookedUnits: allocated[ownerIndex] ?? 0,
+    }));
     const prior = previous.find((slot) => slot.id === id);
-    const owner =
-      ownerBookedUnits[index % Math.max(1, ownerBookedUnits.length)];
+    const owner = owners[index % Math.max(1, owners.length)];
     // The farm mirror is recomputed from `state.scheduled` when available, so a
     // consumed or cancelled delivery cannot keep occupying the slot.
     const mirroredFarmUnits =
@@ -303,7 +540,7 @@ function elevatorSlots(
         Math.min(capacityUnits - bookedUnits, mirroredFarmUnits),
       ),
       ...(owner === undefined ? {} : { ownerId: owner.ownerId }),
-      owners: ownerBookedUnits,
+      owners,
     };
   });
 }
@@ -316,12 +553,20 @@ export function createCompetitorArenaState(
   if (seed.length === 0) {
     throw new RangeError('competitor arena seed must be non-empty');
   }
+  const competitors = catalog.competitors.map((definition) =>
+    competitorState(definition, seed),
+  );
+  const npcSupplyBuByCrop = npcMarketSupplyBuByCrop(competitors);
+  const totalSupply = Object.values(npcSupplyBuByCrop).reduce(
+    (total, volume) => total + volume,
+    0,
+  );
   return {
     sharedMarketId: catalog.shared_market_id,
-    competitors: catalog.competitors.map((definition) =>
-      competitorState(definition, seed),
-    ),
+    competitors,
     elevatorSlots: elevatorSlots(catalog, 0, 1),
+    npcSupplyBuByCrop,
+    marketPressureBps: npcMarketPressureBpsForSupply(totalSupply),
     lastUpdateYearIndex: 0,
     lastUpdateDay: 1,
   };
@@ -366,32 +611,75 @@ export function competitorArenaSummary(
   readonly npcContractorCapacityPct: number;
   readonly contractorSource: 'npc_arena' | 'seeded_regional_market';
   readonly elevatorCapacityUnits: number;
+  /** Rolling-window total across every published slot (legacy name). */
   readonly elevatorBookedUnits: number;
+  /** Rolling-window total across every published slot. */
+  readonly elevatorBookedUnitsWindow: number;
+  /** Pooled NPC booking for the first (current) slot, the per-day figure owner rows sum to. */
+  readonly elevatorBookedUnitsPerDay: number;
   readonly bookedUnitsByOwner: readonly {
     readonly ownerId: string;
     readonly bookedUnits: number;
+    /** Share of the capped pooled slot booking (equals `slotSharePct`). */
     readonly sharePct: number;
+    /** Share of the capped pooled slot booking. */
+    readonly slotSharePct: number;
+    /** Share of the owners' uncapped declared contractor capacity. */
+    readonly declaredSharePct: number;
   }[];
 } {
   const competitors = arena?.competitors ?? [];
   const slots = arena?.elevatorSlots ?? [];
-  const ownerBookedUnits = competitors.map((competitor) => ({
-    ownerId: competitor.id,
-    bookedUnits: bookedUnitsForContractorPct(
-      competitor.contractorCapacityPct ?? 0,
-    ),
-  }));
-  const declaredUnits = ownerBookedUnits.reduce(
+  // Per-owner bookings derive from the allocated slot projection when present,
+  // so the summary reconciles with the capped pooled `bookedUnits`. Legacy
+  // states without owner rows fall back to the declared weights.
+  const firstSlotOwners = slots[0]?.owners;
+  const ownerBookedUnits =
+    firstSlotOwners !== undefined && firstSlotOwners.length > 0
+      ? firstSlotOwners.map((owner) => ({
+          ownerId: owner.ownerId,
+          bookedUnits: owner.bookedUnits,
+        }))
+      : competitors.map((competitor) => ({
+          ownerId: competitor.id,
+          bookedUnits: bookedUnitsForContractorPct(
+            competitor.contractorCapacityPct ?? 0,
+          ),
+        }));
+  const slotUnits = ownerBookedUnits.reduce(
     (total, owner) => total + owner.bookedUnits,
     0,
   );
-  const bookedUnitsByOwner = ownerBookedUnits.map((owner) => ({
-    ...owner,
-    sharePct:
+  const declaredByOwner = new Map(
+    competitors.map((competitor) => [
+      competitor.id,
+      bookedUnitsForContractorPct(competitor.contractorCapacityPct ?? 0),
+    ]),
+  );
+  const declaredUnits = competitorArenaDeclaredUnits(competitors);
+  const bookedUnitsByOwner = ownerBookedUnits.map((owner) => {
+    const slotSharePct =
+      slotUnits === 0
+        ? 0
+        : Math.round((owner.bookedUnits / slotUnits) * 10_000) / 100;
+    const declaredSharePct =
       declaredUnits === 0
         ? 0
-        : Math.round((owner.bookedUnits / declaredUnits) * 10_000) / 100,
-  }));
+        : Math.round(
+            ((declaredByOwner.get(owner.ownerId) ?? 0) / declaredUnits) *
+              10_000,
+          ) / 100;
+    return {
+      ...owner,
+      sharePct: slotSharePct,
+      slotSharePct,
+      declaredSharePct,
+    };
+  });
+  const elevatorBookedUnitsWindow = slots.reduce(
+    (total, slot) => total + slot.bookedUnits,
+    0,
+  );
   return {
     sharedMarketId: arena?.sharedMarketId ?? null,
     competitorCount: competitors.length,
@@ -413,12 +701,57 @@ export function competitorArenaSummary(
       (total, slot) => total + slot.capacityUnits,
       0,
     ),
-    elevatorBookedUnits: slots.reduce(
-      (total, slot) => total + slot.bookedUnits,
-      0,
-    ),
+    elevatorBookedUnits: elevatorBookedUnitsWindow,
+    elevatorBookedUnitsWindow,
+    elevatorBookedUnitsPerDay: slots[0]?.bookedUnits ?? 0,
     bookedUnitsByOwner,
   };
+}
+
+/** Sum of the owners' uncapped declared elevator units, the legacy share denominator. */
+function competitorArenaDeclaredUnits(
+  competitors: readonly { readonly contractorCapacityPct?: number }[],
+): number {
+  return competitors.reduce(
+    (total, competitor) =>
+      total +
+      bookedUnitsForContractorPct(competitor.contractorCapacityPct ?? 0),
+    0,
+  );
+}
+
+/** Return magnitude (bps) that moves one point of competitor standing. */
+export const NPC_STANDING_RETURN_BPS_PER_POINT = 20;
+/** Cap on one day's competitor standing move on the 0..100 scale. */
+export const NPC_STANDING_DAILY_DELTA_CAP = 2;
+
+/**
+ * Signed standing change for one day's competitor return. Purpose: standing is
+ * a live race signal driven by the same engine return the NAV compounds on, not
+ * a static opening attribute; bounded so one day cannot swing it. Owner:
+ * competitor arena.
+ */
+export function competitorStandingDelta(returnBps: number): number {
+  if (!Number.isFinite(returnBps)) return 0;
+  const move = Math.round(returnBps / NPC_STANDING_RETURN_BPS_PER_POINT);
+  return Math.max(
+    -NPC_STANDING_DAILY_DELTA_CAP,
+    Math.min(NPC_STANDING_DAILY_DELTA_CAP, move),
+  );
+}
+
+/** Advances one competitor's bounded 0..100 standing from its day's return. */
+export function advanceCompetitorStanding(
+  standing: number,
+  returnBps: number,
+): number {
+  const bounded = Number.isFinite(standing)
+    ? Math.max(0, Math.min(100, Math.round(standing)))
+    : 50;
+  return Math.max(
+    0,
+    Math.min(100, bounded + competitorStandingDelta(returnBps)),
+  );
 }
 
 /**
@@ -435,6 +768,7 @@ export function advanceCompetitorDayEconomics(input: {
   readonly crew: number;
   readonly machineCount: number;
   readonly cropCount: number;
+  readonly standing: number;
   readonly jitterKey: string;
   /** Market-correlated return in bps; the runner preview without a market passes 0. */
   readonly marketReturnBps?: number;
@@ -442,6 +776,7 @@ export function advanceCompetitorDayEconomics(input: {
   readonly navCents: number;
   readonly cashCents: number;
   readonly returnBps: number;
+  readonly standing: number;
 } {
   const customWorkBps = Math.round(
     (input.bookedCapacityUnits / ELEVATOR_DAILY_CAPACITY_UNITS) *
@@ -461,6 +796,7 @@ export function advanceCompetitorDayEconomics(input: {
   );
   return {
     returnBps,
+    standing: advanceCompetitorStanding(input.standing, returnBps),
     navCents: Math.max(
       0,
       Math.round(input.navCents * (1 + returnBps / 10_000)),
@@ -489,18 +825,29 @@ function advanceCompetitorArenaOneDay(
   ) {
     return state;
   }
+  const absoluteDay = clock.yearIndex * 365 + (clock.day - 1);
   const competitors = (arena.competitors ?? []).map((competitor) => {
     const definition = definitions.get(competitor.id);
+    const dailyCapacityPct =
+      definition === undefined
+        ? (competitor.contractorCapacityPct ?? 0)
+        : competitorDailyOccupancyPct(
+            {
+              id: competitor.id,
+              contractorCapacityPct: definition.contractor_capacity_pct,
+            },
+            absoluteDay,
+          );
     const advanced = advanceCompetitorDayEconomics({
       navCents: competitor.navCents ?? 0,
       cashCents: competitor.cashCents ?? 0,
       behaviour: definition?.behaviour ?? 'balanced',
-      bookedCapacityUnits:
-        definition === undefined ? 0 : competitorBookedUnits(definition),
+      bookedCapacityUnits: competitorBookedUnitsForPct(dailyCapacityPct),
       crew: definition?.labour_crew ?? competitor.labourCrew ?? 0,
-      machineCount:
-        definition?.machine_count ?? competitor.machineCount ?? 0,
-      cropCount: definition?.crop_ids?.length ?? competitor.cropIds?.length ?? 0,
+      machineCount: definition?.machine_count ?? competitor.machineCount ?? 0,
+      cropCount:
+        definition?.crop_ids?.length ?? competitor.cropIds?.length ?? 0,
+      standing: competitor.standing ?? 50,
       jitterKey: `${arena.sharedMarketId ?? 'arena'}:${competitor.id}:${clock.yearIndex}:${clock.day}`,
       marketReturnBps: competitorMarketReturnBps(state.market),
     });
@@ -508,6 +855,7 @@ function advanceCompetitorArenaOneDay(
       ...competitor,
       navCents: advanced.navCents,
       cashCents: advanced.cashCents,
+      standing: advanced.standing,
       lastActionYearIndex: clock.yearIndex,
       lastActionDay: clock.day,
     };
@@ -515,6 +863,11 @@ function advanceCompetitorArenaOneDay(
   const farmBookedBySlot = new Map<string, number>();
   for (const item of state.scheduled) {
     if (item.kind !== 'delivery') continue;
+    // Only bushel deliveries to the shared elevator receiving band mirror onto
+    // the shared slot: processor/co-op/florist bookings and flower bunches
+    // have their own queues and must never appear as elevator occupancy.
+    if (item.unit !== 'bu') continue;
+    if (!isSharedElevatorReceivingKey(item.productId)) continue;
     const slotYear = item.dueYearIndex ?? state.clock.yearIndex;
     const slotId = `SLOT-${slotYear}-${String(item.dueDay).padStart(3, '0')}`;
     farmBookedBySlot.set(
@@ -522,6 +875,11 @@ function advanceCompetitorArenaOneDay(
       (farmBookedBySlot.get(slotId) ?? 0) + (item.quantity ?? 0),
     );
   }
+  const npcSupplyBuByCrop = npcMarketSupplyBuByCrop(competitors);
+  const totalNpcSupply = Object.values(npcSupplyBuByCrop).reduce(
+    (total, volume) => total + volume,
+    0,
+  );
   return {
     ...state,
     competitors: {
@@ -534,6 +892,8 @@ function advanceCompetitorArenaOneDay(
         arena.elevatorSlots,
         farmBookedBySlot,
       ),
+      npcSupplyBuByCrop,
+      marketPressureBps: npcMarketPressureBpsForSupply(totalNpcSupply),
       lastUpdateYearIndex: clock.yearIndex,
       lastUpdateDay: clock.day,
     },

@@ -101,15 +101,17 @@ describe('specialty programme catalogue docs', () => {
     stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      contractId: 'SPEC-TEST-IP',
       lotId: 'LOT-SPEC',
       quantity: 100,
       priceCentsPerUnit: 500,
     });
     expect(settled.code).toBe('OK');
-    // Caller prices are reported as ignored; the market mark settles.
-    expect((settled.data as Record<string, unknown>)['ignoredArgs']).toEqual([
-      'priceCentsPerUnit',
-    ]);
+    // Caller prices and duplicate labels are reported as ignored; the bound
+    // contract's programme terms are echoed.
+    expect((settled.data as Record<string, unknown>)['ignoredArgs']).toEqual(
+      expect.arrayContaining(['priceCentsPerUnit']),
+    );
     const terms = (settled.data as Record<string, unknown>)[
       'programmeTerms'
     ] as Record<string, unknown>;
@@ -137,6 +139,7 @@ function stageLot(
               ...candidate,
               specialtyIdentity: {
                 ...(candidate.specialtyIdentity ?? {}),
+                programmeId: 'ip_corn',
                 isolationDistanceM: 100,
               },
             }
@@ -154,11 +157,16 @@ function stageLot(
             purity: 0.99,
             traitLicensed: true,
           },
-          specialtyIdentity: { approvedSkuId: 'seed-corn' },
+          specialtyIdentity: {
+            approvedSkuId: 'seed-corn',
+            refugeAcres: 25,
+            refugeTotalAcres: 100,
+          },
         },
         {
           id: 'LOT-SPEC',
           productId: 'corn',
+          fieldId: field.id,
           quantity,
           unit: 'bu',
           valueCents: quantity * 500,
@@ -198,6 +206,29 @@ function stageLot(
       ],
       extendedSystems: {
         ...base.extendedSystems,
+        signedSpecialtyContracts: {
+          contracts: [
+            {
+              id: 'SPEC-TEST-IP',
+              programmeId: 'ip_corn',
+              status: 'signed' as const,
+              signedYearIndex: base.clock.yearIndex,
+              signedDay: base.clock.day,
+              deliverySlot: null,
+              priceBasis: null,
+              deliveryDay: 1,
+              deliveryYearIndex: base.clock.yearIndex,
+              documents: [
+                'approved_seed_sku',
+                'isolation_record',
+                'cleanout_log',
+                'off_type_sample',
+                'refuge_record',
+              ],
+              settledLotIds: [],
+            },
+          ],
+        },
         sprayerHygiene: {
           machines: [
             {
@@ -234,6 +265,7 @@ describe('processor slot reservation and consumption', () => {
     stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      contractId: 'SPEC-TEST-IP',
       lotId: 'LOT-SPEC',
       quantity: 10,
       priceCentsPerUnit: 500,
@@ -259,6 +291,7 @@ describe('processor slot reservation and consumption', () => {
     stageLot(session, 1_000);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       contractKind: 'ip_corn',
+      contractId: 'SPEC-TEST-IP',
       lotId: 'LOT-SPEC',
       quantity: 10,
       priceCentsPerUnit: 500,

@@ -4,11 +4,11 @@ Audit report for `prompts/environmental-prompts/71-transplant-chill-establishmen
 
 ## Verdict
 
-**Broken — the chill factor is previewed and written at hand-off, but the planting settlement cannot accept a transplant order in either the default zoned mode or the standard whole-field path.**
+**Implemented and verified — the chill factor is previewed from the live climate/field microclimate, banked at hand-off (including queued orders), and accepted by both the default zoned settlement and the standard whole-field settlement.**
 
-- Technical support: every prompt-cited source symbol resolves and the weather/health factor is real. The path from `useTransplantBatch` into `applyZoneDECommit` and `applyPlantCompletion` is broken at the settlement boundary: the zoned path throws `populationFactor must be within 0.2..1.5` and the whole-field path throws `planting work order WO-001 has inconsistent seed data`.
-- Runtime support: `runtime-probed` on seed 1 through the public dispatcher (`probes/`). Orientation exposes readiness, night temperature and the planting window; a configured planter consumes the batch and stamps the order factors; the first settlement tick throws.
-- Economic result: not reachable end-to-end. A same-day warm-night counterfactual over the intended settlement formula shows a 10.88% yield-potential loss from a cold hand-off night, but no harvest/cash loss can be realized until the settlement blockers are fixed.
+- Technical support: every prompt-cited source symbol resolves and the weather/health factor is real. The settlement blockers reported on 2026-12-29 are fixed: zoned `validateZonePlant` accepts cell-scaled transplant factors and whole-field `applyPlantCompletion` derives the expected population from the batch snapshot.
+- Runtime evidence (implementation re-verification, 2026-12-30): targeted tests complete zoned and whole-field transplant orders with a chill-scaled stand; a queued hand-off consumes the batch, stamps the chill factor and promotes on explicit activation; the orientation card resolves persisted climate and field microclimate and publishes batch target/coverage.
+- Economic result: the intended settlement formula is reachable end-to-end; the fixed-seed 1 cold-night counterfactual still shows a real yield-potential loss (basis-point bonus preserved), and the nursery card now exposes the per-crop plant target so batch sizing is observable.
 
 ## Evidence classes
 
@@ -47,6 +47,8 @@ Audit report for `prompts/environmental-prompts/71-transplant-chill-establishmen
 | 3 Hand-off | yes | yes | yes | **partial** — active order consumes one batch; queued order never consumes it | active path only | yes |
 | 4 Stage consequence | yes | yes | yes | **blocked** — settlement throws in both zoned and whole-field paths | **no** | stand never created |
 | 5 Profit | yes | yes | yes (counterfactual arithmetic) | **blocked end-to-end**; intended formula shows 10.88% yield loss | **no** | projected only |
+
+> Audit note: the stage table above records the pre-fix 2026-12-29 audit. The implementation status table in [findings-and-fixes.md](findings-and-fixes.md) records the resolved settlement, hand-off and weather-resolution paths verified on 2026-12-30.
 
 ## Top findings
 

@@ -61,3 +61,19 @@ Two limits apply to this evidence:
 2. The seed-1 artifact reports negative profit and zero harvested crop lots, so it also cannot corroborate a profitable 365-day farm.
 
 The 365-day capacity-rebind guarantee therefore remains **not verified at year scale** in this pass; the pass/fail conclusions above rest on the live per-tick source trace and the same-window seed-1 probes.
+
+## Post-implementation verification (2026-12-31)
+
+The original audit commands and outputs above are preserved. After implementing the fixes in [findings-and-fixes.md](findings-and-fixes.md), the following targeted checks were run:
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/interaction/capacity-rebind-farmer/probes/probe-04-surface-gaps.seed1.ts` | `hasBindingConstraint: true`; `activate_work_order` with snake-case `attachment_id` returns `OK`; proposed order still requires `activate_work_order` (now named in the response as `enablingTool`) |
+| `bun prompt_results/agent-extra-readiness/interaction/capacity-rebind-farmer/probes/probe-01-capacity-orientation.seed1.ts` | After buying yard-only `skid_loader_bucket`, action `machines` = 11 and observation `machineSlots` = 11 (drift fixed) |
+| `bun test tests/unit/agent-extra-capacity-rebind-farmer.test.ts` | 5 pass, 0 fail: observation/action catalog parity; `bindingConstraint`, `powerUnitSlots`, `qualifiedCrewByOperation`, `layUpWindow`; hire readiness gates; `start_work_order` enablingTool + snake-case attachment; reduced-horizon capacity expansion with 1 vs 2 progressed orders and cash settlement |
+| `bun test tests/scheduler-capacity.test.ts` | 6 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/scheduler/capacity.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/observe.ts src/farmbench/tools/registry/scheduler.ts src/farmbench/tools/registry/labor.ts tests/unit/agent-extra-capacity-rebind-farmer.test.ts` | 0 errors; 7 pre-existing warnings |
+| `lat check` | No new errors from edited `lat.md/scheduler.md` capacity sections (repo-wide output has 273 pre-existing errors from unrelated test/lat entries) |
+| Inline seed-1 `bun -e` check on day transitions | `layUpWindow.freezing: false` day 1 with `daysUntilFreeze: 275`, `freezeWindowStartDay: 276`, `laidUpMachines: 0`; machines remain 10 through day 2 on seed 1 |
+
+The reduced-horizon capacity-expansion regression test is the deterministic evidence added for F-09. The 365-day golden/reference artifacts were intentionally not regenerated; the full-year artifact remains the original unchanged reference.

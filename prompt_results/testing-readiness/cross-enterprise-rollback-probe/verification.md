@@ -84,3 +84,48 @@ Running `bun test tests/unit/runner/invoke-batch-independence.test.ts` executed 
 - lat.md references unresolved: 0
 - Runtime probes: 9 cases, all executed at seed 1
 - Source modifications: none
+
+## Post-implementation verification (2026-12-30)
+
+Re-verified against the fixed tree. Original audit-time verification above is retained unchanged.
+
+### Commands and results
+
+1. `bun prompt_results/testing-readiness/cross-enterprise-rollback-probe/probes/probe-cross-enterprise-rollback.seed1.ts`
+   - Exit 0, stderr empty.
+   - New evidence written to `probes/probe-cross-enterprise-rollback.seed1.after.out` (pre-fix `probes/probe-cross-enterprise-rollback.seed1.out` untouched).
+   - Outcome: case A `results` codes `BATCH_ROLLED_BACK` → `UNKNOWN_FIELD`, `changed: {}`; case B `changed: {}`; case C `changedFirst: {}`, retry `dedupe: "fresh"`, replay `dedupe: "cached"`; case G `navDeltaCents: 0`, `stateHashChanged: false`; cases E and I `restoredExactly: true`; case D `stateHashUnchanged: true`; cases F and H manual restore unchanged and correct.
+
+2. `bun test tests/unit/runner/invoke-batch-independence.test.ts`
+   - Result: **8 pass, 0 fail**, 57 expect() calls.
+   - Tests: `a rejected call rolls back the batch successes`, `a mixed batch leaves the grid world usable`, `a successful batch keeps its transcript entries`, `a minted input order is undone when the dependent call rejects`, `a rolled-back loan draw leaves cash and debt untouched`, `a rolled-back machinery sale restores NAV and the state hash`, `a fresh-key retry after a rolled-back batch executes exactly once`, `an isolated failed certification exam commits its fee and cooldown`.
+
+3. `bunx biome check src/farmbench/runner/dispatcher.ts src/farmbench/runner/session-snapshot.ts src/farmbench/tools/tool-codes.ts tests/unit/runner/invoke-batch-independence.test.ts`
+   - Result: **0 errors**, 2 pre-existing warnings (`envelope` shadowing), no fixes applied.
+
+4. `lat check` and `lat check sections -- lat.md/tests`
+   - `lat check` still reports 255 pre-existing repository errors from concurrent unrelated work; none are in the files changed for this report after the fix below.
+   - Initial run flagged `lat.md/tests/unit-runner.md:185` leading paragraph over 250 characters; shortened, and `lat check sections -- lat.md/tests` now reports `All sections have valid leading paragraphs` (0 occurrences of `unit-runner.md:185`).
+   - `lat check md -- lat.md` shows no broken link in `lat.md/tools.md`, `lat.md/runner-internals.md` or `lat.md/tests/unit-runner.md`.
+
+### Source symbols now wired
+
+- `src/farmbench/runner/dispatcher.ts#invokeBatch` — snapshot + `restoreSessionMutable` on first rejection or thrown call, `batchRollbackEnvelopes`, `BatchRollbackDiagnostic`, `session.lastBatchRollback`; isolated certification-exam batch exemption preserves the committed fee/cooldown.
+- `src/farmbench/runner/dispatcher.ts#sessionOperatorTelemetry` — exposes `lastBatchRollback`.
+- `src/farmbench/runner/dispatcher.ts#invokeToolDispatch` — passes the caller `callId` to `invokeToolCore` (raw-call-id fix).
+- `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` — captures/restores `callIdFingerprints`.
+- `src/farmbench/tools/tool-codes.ts#BOUNDARY_RESULT_CODES` — registers `BATCH_ROLLED_BACK`.
+- `tests/unit/runner/invoke-batch-independence.test.ts` — transactional contract + regression coverage.
+- `lat.md/tools.md`, `lat.md/runner-internals.md`, `lat.md/tests/unit-runner.md` — documentation aligned.
+
+### Summary
+
+- Runtime probe re-run: all 9 cases, fixed rollback observed.
+- Targeted test file: 8 pass, 0 fail.
+- Biome: 0 errors on touched files.
+- lat.md touched sections: valid.
+- Golden/reference artifacts: unaffected (rolled-back state is byte-identical to pre-batch state).
+
+### Unrelated adjacent failures observed
+
+An extra run of `bun test tests/unit/runner/m6-hardening.test.ts` (an adjacent batch/remaining-Runner suite not touched by this report) reported 4 unrelated failures: three reflection-gating assertions (`session.reflectionPhase` stayed false) and one `start_work_order` `till` precondition (`PRECONDITION_FAILED`). None involve `invokeBatch` rollback or the files changed for this report and they were not modified. `bun test tests/unit/runner/m6-batch-bait.test.ts` passed.

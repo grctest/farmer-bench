@@ -15,6 +15,7 @@ import {
   coolerForHerdWithTank,
   dumpedMilkLossCents,
   MILK_SCC_THRESHOLDS,
+  milkUnitsToLitres,
   TANK_TEMP_FULL_DUMP_C,
   TANK_TEMP_TARGET_C,
   tankDumpNotice,
@@ -170,6 +171,7 @@ function withParlor(state: FarmState): FarmState {
           fullConditionValueCents: 100_000,
           availableYearIndex: 0,
           availableDay: 1,
+          parlorStalls: 24,
         },
       ],
     },
@@ -295,9 +297,9 @@ describe('BT-02 2,000 L capacity is enforced on the bound herd', () => {
     );
     expect(bound.code).toBe('OK');
     const after = livestockTick(bound.state);
-    expect(herdOf(after).productUnits ?? 0).toBeLessThanOrEqual(
-      BULK_TANK_CAPACITY_L,
-    );
+    expect(
+      milkUnitsToLitres(herdOf(after).productUnits ?? 0),
+    ).toBeLessThanOrEqual(BULK_TANK_CAPACITY_L);
   });
 
   test('an unbound legacy herd keeps the uncapped accumulator', () => {
@@ -645,11 +647,16 @@ describe('BT-11 a milk tank ages on the calendar, not its hours', () => {
     );
     expect(purchased?.acquisitionYearIndex).toBe(base.clock.yearIndex);
     expect(purchased?.acquisitionDay).toBe(base.clock.day);
-    expect(
-      bought.state.machinery.machines.find(
-        (machine) => machine.equipmentId === 'utility_tractor_75',
-      )?.acquisitionYearIndex,
-    ).toBeUndefined();
+    const tractorBefore = base.machinery.machines.find(
+      (machine) => machine.equipmentId === 'utility_tractor_75',
+    );
+    const tractorAfter = bought.state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'utility_tractor_75',
+    );
+    expect(tractorAfter?.acquisitionYearIndex).toBe(
+      tractorBefore?.acquisitionYearIndex,
+    );
+    expect(tractorAfter?.acquisitionDay).toBe(tractorBefore?.acquisitionDay);
 
     const leased = invoke('lease_machine', cash, {
       equipmentId: 'bulk_tank',
@@ -756,7 +763,7 @@ describe('BT-10 cold-chain readouts and settlement fixes', () => {
     );
   });
 
-  test('collect settles a graded warm-tank partial dump with a ledger loss', () => {
+  test('collect keeps a graded warm-tank partial load for sale-time settlement', () => {
     const state = {
       ...withParlor(readyFarm()),
       livestock: withParlor(readyFarm()).livestock.map((herd) =>
@@ -773,9 +780,11 @@ describe('BT-10 cold-chain readouts and settlement fixes', () => {
     });
     expect(collected.code).toBe('OK');
     const data = dataOf(collected);
-    expect(data['quantity']).toBe(Math.round(1000 * (1 - tankDumpShare(6))));
+    // A 4-9 C partial dump settles once at sale; collecting must not shrink
+    // the lot or post a second ledger loss.
+    expect(data['quantity']).toBe(1000);
     expect(data['tankDumpShare']).toBe(tankDumpShare(6));
-    expect(debitsOf(collected.state, 'losses')).toBeGreaterThan(beforeLoss);
+    expect(debitsOf(collected.state, 'losses')).toBe(beforeLoss);
     expect(herdOf(collected.state).productUnits).toBe(0);
   });
 

@@ -67,6 +67,10 @@ describe('provider-day observability and perturbation', () => {
     expect(baselineResult.outcome).toBe('completed');
     expect(renamedResult.outcome).toBe('completed');
     expect(renamedResult.transcript[0]?.toolCalls).toEqual(['get_observation']);
+    expect(renamedResult.transcript[0]?.toolCallTranslations).toEqual([
+      { requested: 'get_observation_v2', canonical: 'get_observation' },
+    ]);
+    expect(baselineResult.transcript[0]?.toolCallTranslations).toBeUndefined();
     expect(snapshot(renamed.run).stateHash).toBe(
       snapshot(baseline.run).stateHash,
     );
@@ -84,6 +88,10 @@ describe('provider-day observability and perturbation', () => {
     expect(window.perturbation).toBe('renamed');
     expect(prompt).toContain('"observability":{"level":"noisy"');
     expect(prompt).toContain('_v2');
+    expect(prompt).toMatch(/\(\+\d+ more in native schemas\)/);
+    expect(prompt).not.toContain('more in native schemas)_v2');
+    expect(prompt).not.toMatch(/\bget_observation\b(?!_v2)/);
+    expect(prompt).not.toMatch(/\bplant_field\b(?!_v2)/);
     expect(prompt).not.toContain(seed);
     expect(prompt).not.toMatch(/sk-or-[A-Za-z0-9]+/);
   });

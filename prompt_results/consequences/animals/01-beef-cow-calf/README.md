@@ -28,6 +28,10 @@ The audited enterprise is catalog id `beef_cow_calf` (6–40 head), with pasture
 | `runtime-probed` | None. Runtime behavior was not re-probed. |
 | `historical` | Prior `prompt_results/` text only, reconciled in `findings-and-fixes.md` |
 
+## Post-implementation verdict (2026-12-30)
+
+**Overall: Fully functional (source + regression tests).** All nine findings in `findings-and-fixes.md` (F-01 through F-09) are implemented and verified by the beef cow-calf regression suite (`tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts`, 19 tests, 0 failures). The original audit evidence below is preserved verbatim; see the "Implementation status" section in `findings-and-fixes.md` and the "Implementation verification" section in `verification.md` for the exact files, symbols, commands and results.
+
 ## Verdict
 
 **Overall: Partially functional.**

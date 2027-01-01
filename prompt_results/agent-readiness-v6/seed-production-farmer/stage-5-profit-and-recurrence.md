@@ -49,3 +49,7 @@ Seed-lot revenue should settle through the specialty path rather than a grain de
 | Observable / recoverable | Fail (advisory seed-production quote with no path; SP-11) |
 | Settled / durable | Fail (no seed revenue; seed inventory stranded) |
 | Repeatable / economical | Fail (no repeatable seed enterprise; SP-12) |
+
+## Post-remediation status (2026-12-31)
+
+See `findings-and-fixes.md#implementation-status` and `verification.md#post-remediation-verification-2026-12-31`. The original stage verdict above is preserved as the pre-remediation audit record; the current implementation is functional and regression-tested.

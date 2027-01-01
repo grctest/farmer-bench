@@ -193,16 +193,23 @@ describe('water operations', () => {
     }
   });
 
-  test('pivot service raises uniformity at a price', async () => {
+  test('pivot service raises uniformity to the maintained band at a price', async () => {
     const state = await base();
     const fieldId = state.fields[0]?.id ?? '';
-    expect(servicePivot(state, fieldId, state.clock).ok).toBe(true);
-    const served = servicePivot(state, fieldId, state.clock);
+    const clogged = {
+      ...state,
+      fields: state.fields.map((field) =>
+        field.id === fieldId ? { ...field, pivotUniformityPct: 60 } : field,
+      ),
+    };
+    const served = servicePivot(clogged, fieldId, clogged.clock);
     if (!served.ok) throw new TypeError('service failed');
-    expect(served.state.fields[0]?.pivotUniformityPct).toBeGreaterThan(70);
+    expect(served.state.fields[0]?.pivotUniformityPct).toBe(68);
     expect(served.state.finance.cashCents).toBeLessThan(
-      state.finance.cashCents,
+      clogged.finance.cashCents,
     );
+    // A dryland field with no irrigation system cannot be serviced into one.
+    expect(servicePivot(state, fieldId, state.clock).ok).toBe(false);
   });
 
   test('drainage outlet requires a tiled field', async () => {

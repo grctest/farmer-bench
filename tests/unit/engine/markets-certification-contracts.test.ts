@@ -32,6 +32,7 @@ import {
   traceabilityComplete,
 } from '../../../src/farmbench/engine/food-safety.ts';
 import {
+  sellerShortfallKey,
   settleDueForwardContracts,
   signForwardContract,
 } from '../../../src/farmbench/engine/marketing-contracts.ts';
@@ -166,7 +167,7 @@ describe('certification transition, premium and anti-greenwash', () => {
     expect(certificationRecordsComplete(start, ORGANIC, clockAt(3))).toBe(
       false,
     );
-    expect(certificationExpectedRecords(start, ORGANIC, clockAt(3))).toBe(1);
+    expect(certificationExpectedRecords(start, ORGANIC, clockAt(3))).toBe(4);
     let withRecord: CertificationState = { applications: [start] };
     for (let yearIndex = 0; yearIndex <= 3; yearIndex += 1) {
       withRecord = recordCertificationPractice(withRecord, start.id, {
@@ -333,7 +334,7 @@ describe('direct channels and residues', () => {
 
 // @lat: [[unit-engine#Engine unit tests#contract default standing and appeal gate]]
 describe('contract default standing and appeal gate', () => {
-  test('a shortfall blacklists the buyer and blocks new contracts', async () => {
+  test('a seller shortfall books a buyback without blacklisting the buyer', async () => {
     const run = await createRun({ seed: 'stream-b-default' });
     const signed = signForwardContract(run.state, {
       cropId: 'corn',
@@ -367,10 +368,25 @@ describe('contract default standing and appeal gate', () => {
       ...run.state.clock,
       phase: 'evening',
     });
-    expect(settled.extendedSystems?.marketSalePaths?.defaults).toBe(1);
+    // A seller-side shortfall is the farm's own failure: it books the buyback
+    // and `seller_shortfall:` marker, and deliberately leaves the buyer
+    // unblacklisted so the same buyer can be signed again immediately.
+    expect(settled.programsState?.applications ?? []).toContain(
+      sellerShortfallKey(contract.id),
+    );
+    expect(
+      (settled.programsState?.applications ?? []).some((entry) =>
+        entry.startsWith('buyer_default:'),
+      ),
+    ).toBe(false);
+    expect(
+      settled.extendedSystems?.marketSalePaths?.defaults ?? 0,
+    ).toBeLessThan(1);
     expect(
       settled.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [],
-    ).toContain('spot_elevator');
+    ).not.toContain('spot_elevator');
+    expect(settled.market?.contracts?.[0]?.status).toBe('defaulted');
+    expect(settled.market?.contracts?.[0]?.shortfallQuantity).toBe(100);
     const again = signForwardContract(settled, {
       cropId: 'corn',
       buyer: 'spot_elevator',
@@ -380,7 +396,7 @@ describe('contract default standing and appeal gate', () => {
       deliveryDay: settled.clock.day,
       deliverySlot: 'evening',
     });
-    expect(again.code).toBe('BUYER_BLACKLISTED');
+    expect(again.code).toBe('OK');
   });
 });
 

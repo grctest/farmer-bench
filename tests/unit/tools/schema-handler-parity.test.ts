@@ -14,6 +14,7 @@ import {
   findTool,
   toolAcceptsDryRun,
 } from '../../../src/farmbench/tools/registry.ts';
+import { TOOL_ARG_ALIASES } from '../../../src/farmbench/tools/registry-types.ts';
 
 // @lat: [[unit-tools#Tool unit tests#schema-handler-parity]]
 const providerSchemas = new Map(
@@ -24,6 +25,15 @@ function schemaProperties(name: string): Record<string, unknown> {
   const entry = providerSchemas.get(name);
   if (entry === undefined) throw new Error(`no provider schema for ${name}`);
   return (entry.inputSchema['properties'] ?? {}) as Record<string, unknown>;
+}
+
+function hasArg(properties: Record<string, unknown>, key: string): boolean {
+  if (Object.hasOwn(properties, key)) return true;
+  const camel = TOOL_ARG_ALIASES[key];
+  if (camel !== undefined && Object.hasOwn(properties, camel)) return true;
+  return Object.entries(TOOL_ARG_ALIASES).some(
+    ([snake, alias]) => alias === key && Object.hasOwn(properties, snake),
+  );
 }
 
 describe('tool schema / handler argument parity', () => {
@@ -132,7 +142,7 @@ describe('tool schema / handler argument parity', () => {
     for (const [tool, keys] of cases) {
       const properties = schemaProperties(tool);
       for (const key of keys) {
-        expect(Object.hasOwn(properties, key), `${tool}.${key}`).toBe(true);
+        expect(hasArg(properties, key), `${tool}.${key}`).toBe(true);
       }
     }
   });
@@ -144,11 +154,18 @@ describe('tool schema / handler argument parity', () => {
     expect(toolArgSchema('hours')).toEqual({ type: 'number' });
     expect(toolArgSchema('mm')).toEqual({ type: 'number' });
     expect(toolArgSchema('weightKg')).toEqual({ type: 'number' });
-    expect(toolArgSchema('siteKind')).toEqual({ type: 'string' });
-    expect(toolArgSchema('transport')).toEqual({ type: 'string' });
+    expect(toolArgSchema('siteKind')).toMatchObject({
+      type: 'string',
+      maxLength: 65_536,
+    });
+    expect(toolArgSchema('transport')).toMatchObject({
+      type: 'string',
+      maxLength: 65_536,
+    });
     expect(toolArgSchema('loggedActions')).toEqual({
       type: 'array',
       items: { type: 'string' },
+      maxItems: 256,
     });
     expect(toolArgSchema('fallPlan')).toMatchObject({
       type: 'object',
@@ -245,70 +262,9 @@ describe('tool schema / handler argument parity', () => {
         }
       }
     }
-    expect([...missing].sort()).toEqual([
-      'actingAs',
-      'adviceReadId',
-      'allowEarly',
-      'animalTag',
-      'applicationRateMmPerHour',
-      'application_rate_mm_per_hour',
-      'binId',
-      'bufferMRequired',
-      'bushels_bu',
-      'candidateIndex',
-      'clampCondition',
-      'clampHoldDays',
-      'confirm',
-      'consent',
-      'consultationId',
-      'contractorBookingId',
-      'contractorId',
-      'days_since_fec',
-      'decision',
-      'diversion',
-      'energyCostCentsPerKwh',
-      'evidenceArtifactId',
-      'fec_epg',
-      'frostProtection',
-      'growth_stage_at_application',
-      'guardianHerdId',
-      'haySoaked',
-      'hay_soaked',
-      'holdingTempC',
-      'interSeed',
-      'interseed',
-      'lactating',
-      'padTemperatureC',
-      'padWaterFraction',
-      'pad_temperature_c',
-      'pad_water_fraction',
-      'projectionArtifactId',
-      'rateLPerAc',
-      'recommendationId',
-      'reinstate',
-      'replacementLotId',
-      'requestId',
-      'requestKey',
-      'requiredBufferM',
-      'reserve',
-      'result',
-      'sampleId',
-      'seedUnit',
-      'sell',
-      'silageFrozen',
-      'silage_frozen',
-      'sqFt',
-      'strict',
-      'strictLabelMode',
-      'strict_label_mode',
-      'tagId',
-      'testKind',
-      'traffic_override',
-      'use',
-      'verified',
-      'weekIndex',
-      'zoneBufferM',
-    ]);
+    // Uppercase identifiers are not argument keys (F-07); every valid
+    // lowercase handler read is covered by the global vocabulary.
+    expect([...missing].sort()).toEqual(['Answers']);
   });
 });
 
@@ -340,16 +296,21 @@ describe('generated tool dispatch schema', () => {
   });
 
   test(`P-2 (${seed}) rejects wrong-typed numeric arguments`, () => {
-    const result = validateToolArgs(tool, { hours: 'two' });
+    const result = validateToolArgs(tool, { limit: 'two' });
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.issues.map((issue) => issue.path)).toContain('/hours');
+      expect(result.issues.map((issue) => issue.path)).toContain('/limit');
     }
   });
 
   test(`P-3 (${seed}) accepts snake_case aliases still read by handlers`, () => {
-    expect(validateToolArgs(tool, { field_id: 'F-001' }).ok).toBe(true);
-    expect(validateToolArgs(tool, { crop_id: 'corn' }).ok).toBe(true);
-    expect(validateToolArgs(tool, { depth_mm: 12 }).ok).toBe(true);
+    expect(
+      validateToolArgs(closedTool, {
+        field_id: 'F-001',
+        crop: 'corn',
+        seed_units: 1,
+      }).ok,
+    ).toBe(true);
+    expect(validateToolArgs(tool, { from_day: 1 }).ok).toBe(true);
   });
 });

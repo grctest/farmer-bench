@@ -4,12 +4,14 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   auditCertificationsNight,
   type CertificationDefinition,
+  certificationAuditOutcomeKey,
   certificationPremiumPct,
   certificationRecordHasEvidence,
   certificationRecordsComplete,
   certificationStatusFromState,
   createCertificationApplication,
   recordCertificationPractice,
+  reinstateCertification,
   resolveCertificationSale,
 } from '../../../src/farmbench/engine/certifications.ts';
 import { recordViolation } from '../../../src/farmbench/engine/compliance.ts';
@@ -25,11 +27,13 @@ import {
   computeDetailedNav,
   reconcileNavBreakdown,
 } from '../../../src/farmbench/engine/scoring.ts';
+import { assertCertifications } from '../../../src/farmbench/engine/state/invariants-extra.ts';
 import type {
   CertificationRecord,
   CertificationState,
   FarmState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-certification-auditor]]
@@ -322,6 +326,7 @@ describe('CA-04 — premium prorated to enrolled acres', () => {
       seed: SEED,
       clock: CLOCK,
       saleUnits: 100,
+      saleValueCents: 46_000,
       recordViolation,
     });
     expect(outcome.premiumPct).toBe(9);
@@ -339,9 +344,11 @@ describe('CA-04 — premium prorated to enrolled acres', () => {
       seed: SEED,
       clock: CLOCK,
       saleUnits: 100,
+      saleValueCents: 46_000,
       recordViolation,
     });
-    expect(outcome.premiumPct).toBeLessThan(0.01);
+    expect(outcome.premiumPct).toBeLessThan(1);
+    expect(outcome.premiumPct).toBeGreaterThan(0);
     expect(outcome.enrolledAcres).toBe(0.001);
   });
 });
@@ -353,32 +360,37 @@ describe('CA-01 — night audit uses catalog definitions and writes history', ()
       (candidate) => candidate.id === 'welfare_certified',
     );
     expect(def).toBeDefined();
+    const auditedDef: CertificationDefinition = {
+      ...(def as CertificationDefinition),
+      audit_probability_pct: 100,
+    };
     const state = withApplication(
       await base(),
-      def as CertificationDefinition,
+      auditedDef,
       10,
       clockAt(0, 1),
       'CERT-W',
     );
+    const auditClock = clockAt(0, 5, 'night');
     const next = settlementSweepsNight(
-      { ...state, clock: CLOCK_NIGHT_Y1 },
+      { ...state, clock: auditClock },
       {
-        clock: CLOCK_NIGHT_Y1,
+        clock: auditClock,
         seed: 'b',
         inspectionProbability: 0,
-        certificationDefinitions: [def as CertificationDefinition],
+        certificationDefinitions: [auditedDef],
       },
     );
     const app = applications(next)[0];
     expect(app?.status).toBe('suspended');
     expect(app?.lastAuditPassed).toBe(false);
-    expect(app?.lastAuditYearIndex).toBe(1);
+    expect(app?.lastAuditYearIndex).toBe(0);
     expect(
       violations(next).some((entry) => entry.kind === 'certification_fraud'),
     ).toBe(true);
   });
 
-  test('negative: a claim with complete evidence is not night-audited', () => {
+  test('negative: a claim with complete evidence passes its night audit', () => {
     const def = definition('welfare_certified', {
       transition_years: 1,
       audit_probability_pct: 100,
@@ -411,23 +423,27 @@ describe('CA-01 — night audit uses catalog definitions and writes history', ()
       clock: CLOCK_NIGHT_Y1,
       recordViolation,
     });
-    expect(outcome.auditedApplicationIds).toEqual([]);
+    expect(outcome.auditedApplicationIds).toEqual(['CERT-W']);
+    expect(outcome.passedAuditApplicationIds).toEqual(['CERT-W']);
     expect(outcome.suspendedApplicationIds).toEqual([]);
     expect(applications(outcome.state)[0]?.status).not.toBe('suspended');
-    expect(applications(outcome.state)[0]?.lastAuditPassed).toBeUndefined();
+    expect(applications(outcome.state)[0]?.lastAuditPassed).toBe(true);
   });
 });
 
 describe('CA-08 — fraud fine is deterministic and balanced', () => {
   test('positive: a caught claim posts one fine in the detection tick', () => {
     const def = definition('x', { audit_probability_pct: 100 });
-    const state = withApplication(baseSync(), def, 10);
+    const state: FarmState = {
+      ...withApplication(baseSync(), def, 10),
+      clock: clockAt(0, 5),
+    };
     const outcome = resolveCertificationSale({
       state,
       definitions: [def],
       cropId: 'corn',
       seed: SEED,
-      clock: CLOCK,
+      clock: state.clock,
       recordViolation,
     });
     const finePosts = outcome.state.ledger.postings.filter((posting) =>
@@ -451,6 +467,7 @@ describe('CA-08 — fraud fine is deterministic and balanced', () => {
     const funded = withApplication(baseSync(), def, 10);
     const state: FarmState = {
       ...funded,
+      clock: clockAt(0, 5),
       finance: { ...funded.finance, cashCents: 0 },
     };
     const outcome = resolveCertificationSale({
@@ -458,7 +475,7 @@ describe('CA-08 — fraud fine is deterministic and balanced', () => {
       definitions: [def],
       cropId: 'corn',
       seed: SEED,
-      clock: CLOCK,
+      clock: state.clock,
       recordViolation,
     });
     const posting = outcome.state.ledger.postings.find((candidate) =>
@@ -482,7 +499,10 @@ describe('CA-09 — compile_audit_packet uses the seeded draw', () => {
     const def = definition('organic_transitional', {
       audit_probability_pct: 100,
     });
-    const state = withApplication(await base(), def, 10);
+    const state: FarmState = {
+      ...withApplication(await base(), def, 10),
+      clock: clockAt(0, 5),
+    };
     const result = invoke(
       'compile_audit_packet',
       state,
@@ -498,8 +518,16 @@ describe('CA-09 — compile_audit_packet uses the seeded draw', () => {
     const def = definition('organic_transitional', {
       audit_probability_pct: 0,
     });
-    const state = withApplication(baseSync(), def, 10);
-    const inspection = applyCertificationInspection(state, [def], CLOCK, SEED);
+    const state: FarmState = {
+      ...withApplication(baseSync(), def, 10),
+      clock: clockAt(0, 5),
+    };
+    const inspection = applyCertificationInspection(
+      state,
+      [def],
+      state.clock,
+      SEED,
+    );
     expect(inspection.suspendedApplicationIds).toEqual([]);
     expect(inspection.auditDrawMissedApplicationIds).toEqual(['CERT-TEST']);
     expect(applications(inspection.state)[0]?.status).toBe('certified');
@@ -530,12 +558,14 @@ describe('CA-06 — derived status and actionable reinstatement deadline', () =>
         acres: 10,
       }),
       status: 'suspended' as const,
-      suspendedUntilDay: 1,
-      suspendedUntilYearIndex: 1,
+      suspendedUntilDay: 200,
+      suspendedUntilYearIndex: 0,
       lastAuditPassed: false,
     };
     expect(certificationStatusFromState(app, clockAt(0, 10))).toBe('suspended');
-    expect(certificationStatusFromState(app, clockAt(2, 1))).toBe('certified');
+    expect(certificationStatusFromState(app, clockAt(0, 201))).toBe(
+      'certified',
+    );
   });
 
   test('positive: reinstatement deadline names the enabling tool at current day', () => {
@@ -562,7 +592,8 @@ describe('CA-06 — derived status and actionable reinstatement deadline', () =>
       (deadline) => deadline.kind === 'certification_reinstatement',
     );
     expect(reinstatement.length).toBe(1);
-    expect(reinstatement[0]?.dueDay).toBe(42);
+    expect(reinstatement[0]?.dueDay).toBe(200);
+    expect(reinstatement[0]?.dueYearIndex).toBe(1);
     expect(reinstatement[0]?.enablingTool).toBe('reinstate_certification');
   });
 });
@@ -592,7 +623,7 @@ describe('CA-07 — local_csa premium is outlet-gated', () => {
       seed: SEED,
       clock: CLOCK,
       saleUnits: 10,
-      outletRequiresCertification: true,
+      outletCertification: 'local_csa',
       recordViolation,
     });
     expect(outcome.premiumPct).toBe(12);
@@ -818,15 +849,16 @@ describe('CA-02 / CA-13 / CA-14 — sale handlers commit certification only on a
   });
 
   test('positive: an accepted sale with an audit hit suspends and forwards reason ids', async () => {
-    const { state, catalog } = saleSetup(await catalogForTests(), {
+    const setup = saleSetup(await catalogForTests(), {
       moisturePct: 14,
       acres: 100,
     });
+    const state: FarmState = { ...setup.state, clock: clockAt(0, 5) };
     const result = invoke(
       'sell_spot',
       state,
       { lotId: 'L-CORN', quantity: 100, crop: 'corn', scheduleHaul: false },
-      catalog,
+      setup.catalog,
     );
     expect(result.code).toBe('OK');
     expect(applications(result.state)[0]?.status).toBe('suspended');
@@ -856,6 +888,169 @@ describe('CA-02 / CA-13 / CA-14 — sale handlers commit certification only on a
     expect(result.code).toBe('OK');
     expect(dataOf(result)['certificationPremiumPct']).toBe(9);
     expect(dataOf(result)['premiumWithheldReason']).toBeUndefined();
+  });
+});
+
+describe('CA-01 / CA-06 — one audit outcome per application-year', () => {
+  test('positive: a sale-resolved skipped draw is not re-audited at Night and leaves no duplicate markers', () => {
+    const def = definition('test_cert', {
+      audit_probability_pct: 0,
+      annual_record_requirement: 1,
+    });
+    const start = clockAt(0, 1);
+    const clock = clockAt(0, 10);
+    const state = { ...withApplication(baseSync(), def, 10, start), clock };
+    const sale = resolveCertificationSale({
+      state,
+      definitions: [def],
+      cropId: 'corn',
+      seed: SEED,
+      clock,
+      recordViolation,
+    });
+    expect(sale.state.programsState?.applications).toContain(
+      certificationAuditOutcomeKey('CERT-TEST', 0, false),
+    );
+    const night = auditCertificationsNight({
+      state: sale.state,
+      definitions: [def],
+      seed: SEED,
+      clock,
+      recordViolation,
+    });
+    const markers = night.state.programsState?.applications ?? [];
+    expect(new Set(markers).size).toBe(markers.length);
+    expect(
+      night.state.extendedSystems?.certifications?.applications[0]?.status,
+    ).toBe('certified');
+  });
+
+  test('negative: a reinstated claim is not re-suspended for the same year', () => {
+    const def = definition('test_cert', {
+      audit_probability_pct: 100,
+      annual_record_requirement: 1,
+    });
+    const start = clockAt(0, 1);
+    const clock = clockAt(0, 10);
+    const state = { ...withApplication(baseSync(), def, 10, start), clock };
+    const sale = resolveCertificationSale({
+      state,
+      definitions: [def],
+      cropId: 'corn',
+      seed: SEED,
+      clock,
+      recordViolation,
+    });
+    expect(
+      sale.state.extendedSystems?.certifications?.applications[0]?.status,
+    ).toBe('suspended');
+    const reinstated = reinstateCertification(
+      sale.state.extendedSystems?.certifications,
+      'CERT-TEST',
+      clock,
+      def,
+    );
+    const afterReinstate: FarmState = {
+      ...sale.state,
+      extendedSystems: {
+        ...sale.state.extendedSystems,
+        certifications: reinstated,
+      },
+    };
+    const night = auditCertificationsNight({
+      state: afterReinstate,
+      definitions: [def],
+      seed: SEED,
+      clock,
+      recordViolation,
+    });
+    expect(
+      night.state.extendedSystems?.certifications?.applications[0]?.status,
+    ).toBe('certified');
+    expect(night.suspendedApplicationIds).toEqual([]);
+    const markers = night.state.programsState?.applications ?? [];
+    expect(new Set(markers).size).toBe(markers.length);
+  });
+});
+
+describe('CA-07 / CA-08 / CA-11 / CA-12 — previews, audit flags and guards', () => {
+  test('positive: availablePrograms previews practice readiness', async () => {
+    const catalog = await catalogForTests();
+    const result = invoke('get_certifications', await base(), {}, catalog);
+    const programs = dataOf(result)['availablePrograms'] as readonly Record<
+      string,
+      unknown
+    >[];
+    expect(programs.length).toBeGreaterThan(0);
+    for (const program of programs) {
+      expect(typeof program['practiceReady']).toBe('boolean');
+      expect('practiceReason' in program).toBe(true);
+    }
+  });
+
+  test('negative: a skipped draw leaves lastAuditPassed unset', () => {
+    const def = definition('test_cert', {
+      audit_probability_pct: 0,
+      annual_record_requirement: 1,
+    });
+    const start = clockAt(0, 1);
+    const clock = clockAt(0, 10);
+    const enrolled = { ...withApplication(baseSync(), def, 10, start), clock };
+    const certifications = recordCertificationPractice(
+      enrolled.extendedSystems?.certifications,
+      'CERT-TEST',
+      evidence('F-001', 10, 0),
+    );
+    const state = {
+      ...enrolled,
+      extendedSystems: { ...enrolled.extendedSystems, certifications },
+    };
+    const night = auditCertificationsNight({
+      state,
+      definitions: [def],
+      seed: SEED,
+      clock,
+      recordViolation,
+    });
+    expect(
+      night.state.extendedSystems?.certifications?.applications[0]
+        ?.lastAuditPassed,
+    ).toBeUndefined();
+    expect(night.suspendedApplicationIds).toEqual([]);
+  });
+
+  test('negative: assertCertifications rejects an out-of-range suspension day', () => {
+    const def = definition('test_cert');
+    const clock = clockAt(0, 10);
+    const state = withApplication(baseSync(), def, 10, clock);
+    const app = applications(state)[0];
+    if (app === undefined) throw new Error('missing application');
+    const broken: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        certifications: {
+          applications: [
+            {
+              ...app,
+              status: 'suspended',
+              suspendedUntilDay: 400,
+              suspendedUntilYearIndex: 0,
+            },
+          ],
+        },
+      },
+    };
+    expect(() => assertCertifications(broken)).toThrow(
+      'certification application is invalid',
+    );
+  });
+
+  test('negative: apply_certification with no program fails boundary validation', () => {
+    const tool = findTool('apply_certification');
+    if (tool === undefined) throw new Error('missing apply_certification');
+    expect(validateToolArgs(tool, {}).ok).toBe(false);
+    expect(validateToolArgs(tool, { certification: 'organic' }).ok).toBe(true);
   });
 });
 

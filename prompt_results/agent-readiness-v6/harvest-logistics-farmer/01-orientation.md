@@ -85,3 +85,9 @@ from the opening state in M/A/E.
 
 **Fully functional as an orientation surface**, with two low-friction gaps
 (hand-harvest requirement not in `get_field_status`; status alert rows id-only).
+
+---
+
+## Implementation update (2026-12-31)
+
+The two low-friction gaps named in this stage are closed: `manage_harvest action=status` now returns full alert objects (message/severity/enablingTool) instead of bare ids (HL-10), and the hand-labour QUEUED refusal now names `manage_harvest` as its enabling tool. `get_field_status` still does not publish hand-harvest crew coverage (out of scope for HL-01..HL-10, retained as an orientation note). The verdict above is the pre-remediation audit record; current status is in [README.md](README.md).

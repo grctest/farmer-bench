@@ -9,9 +9,11 @@ import { bernoulli, rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
-  pairedDisposalClear,
+  careTaskClaimedThisTick,
+  outstandingDisposalDeaths,
   recordCareTask,
   recordDisposalCareTask,
+  retireDeadIndividuals,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
@@ -26,7 +28,10 @@ import {
   removeHeadAndValue,
 } from './livestock-value.ts';
 import {
+  GUARDIAN_MIN_HEALTH_PCT,
+  guardianRefusalEnablingTool,
   guardianWalkReduction,
+  guardianWalkRefusal,
   withoutGuardianWalkStamp,
 } from './species-husbandry.ts';
 import type {
@@ -217,7 +222,12 @@ export type PredationResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly state: FarmState;
+      readonly code: string;
+      readonly data?: Record<string, unknown>;
+    };
 
 /** Returns a herd's predation seam, or undefined. */
 export function predationFor(herd: HerdState): HerdPredationState | undefined {
@@ -230,14 +240,7 @@ export function predationFor(herd: HerdState): HerdPredationState | undefined {
  * deaths; the count feeds both raid attractance and disease introduction.
  */
 export function uncollectedCarcassCount(herd: HerdState): number {
-  const deathOrdinals = (herd.movements ?? [])
-    .filter((movement) => movement.kind === 'death')
-    .map((movement) => movement.yearIndex * 365 + movement.day);
-  const disposeOrdinals = (herd.care?.recentTasks ?? [])
-    .filter((task) => task.task === 'dispose')
-    .map((task) => task.yearIndex * 365 + task.day);
-  return pairedDisposalClear(deathOrdinals, disposeOrdinals).remainingDeaths
-    .length;
+  return outstandingDisposalDeaths(herd).length;
 }
 
 /** Replaces one herd's predation seam. */
@@ -354,9 +357,18 @@ export function assignGuardian(
     return { ok: false, state, code: 'UNKNOWN_HERD' };
   }
   if (herd.predation === undefined) {
-    return { ok: false, state, code: 'NOT_FOUND' };
+    return {
+      ok: false,
+      state,
+      code: 'GUARDIAN_NOT_REGISTERED',
+      data: { enablingTool: 'manage_predation action=register' },
+    };
   }
-  if (dog.speciesId !== 'guardian_dog' && dog.speciesId !== 'dog') {
+  if (
+    dog.speciesId !== 'guardian_dog' &&
+    dog.speciesId !== 'dog' &&
+    dog.workingAnimal !== true
+  ) {
     return { ok: false, state, code: 'NOT_A_GUARDIAN_DOG' };
   }
   if (herdId === guardianHerdId) {
@@ -365,11 +377,20 @@ export function assignGuardian(
   if (dog.head <= 0) {
     return { ok: false, state, code: 'GUARDIAN_NOT_LIVE' };
   }
-  if ((dog.healthPct ?? 100) < 70) {
+  // Assignment uses the same health floor as the deterrence curve: a dog that
+  // still contributes partial efficacy can be re-assigned, so a 55%-health dog
+  // is not refused with GUARDIAN_UNHEALTHY while already deterring (GD-10).
+  if ((dog.healthPct ?? 100) <= GUARDIAN_MIN_HEALTH_PCT) {
     return { ok: false, state, code: 'GUARDIAN_UNHEALTHY' };
   }
   if (guardianWalkReduction(dog, clock) <= 0) {
-    return { ok: false, state, code: 'GUARDIAN_WALK_STALE' };
+    const code = guardianWalkRefusal(dog, clock) ?? 'GUARDIAN_WALK_STALE';
+    return {
+      ok: false,
+      state,
+      code,
+      data: { enablingTool: guardianRefusalEnablingTool(code) },
+    };
   }
   const current = herd.predation.guardianHerdIds ?? [];
   if (current.includes(guardianHerdId)) {
@@ -830,17 +851,18 @@ export function chooseDisposalMethod(
   if (!['render', 'compost', 'bury'].includes(method)) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
-  // The fee is per disposed carcass: choosing a standing method with nothing
-  // pending is free and must not charge or clear a care task.
+  // The fee is per disposed carcass: choosing a method with nothing pending is
+  // free and must not charge, claim a care task, or grant a permanent risk
+  // multiplier for free.
   if (uncollectedCarcassCount(herd) <= 0) {
     return {
       ok: true,
-      state: withPredation(state, herdId, {
-        ...current,
-        disposalMethod: method,
-      }),
+      state,
       data: { id: method, costCents: 0 },
     };
+  }
+  if (careTaskClaimedThisTick(herd, 'dispose', state.clock)) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
   }
   const profile = DISPOSAL_METHODS[method];
   if (state.finance.cashCents < profile.costCents) {
@@ -856,9 +878,17 @@ export function chooseDisposalMethod(
   // Recording the duty stops the disposal-compounding clock: paying the fee
   // alone leaves every death stale and keeps the nightly charge accruing.
   const recorded = recordDisposalCareTask(paid, herdId, state.clock);
+  // The paid pickup also retires the dead individual rows so the deadstock
+  // sale gate clears on this path, exactly as it does on husbandry_task.
+  const retired = {
+    ...recorded,
+    livestock: recorded.livestock.map((candidate) =>
+      candidate.id === herdId ? retireDeadIndividuals(candidate) : candidate,
+    ),
+  };
   return {
     ok: true,
-    state: withPredation(recorded, herdId, {
+    state: withPredation(retired, herdId, {
       ...current,
       disposalMethod: method,
     }),
@@ -923,21 +953,13 @@ export function deadStockDisposalGate(
 } {
   const rawSeverity = deadStockConditionSeverity({
     healthPct: herd.healthPct,
+    diseaseSeverity: herd.disease?.severity,
   });
   const severity = Number.isFinite(rawSeverity) ? rawSeverity : 0.5;
   const deadlineHours = deadStockDeadlineHours(severity);
   const nowOrdinal = clock.yearIndex * 365 + clock.day;
-  const deaths = (herd.movements ?? []).filter(
-    (movement) => movement.kind === 'death',
-  );
-  const { remainingDeaths } = pairedDisposalClear(
-    deaths.map(
-      (movement) =>
-        (movement.yearIndex ?? clock.yearIndex) * 365 + movement.day,
-    ),
-    (herd.care?.recentTasks ?? [])
-      .filter((task) => task.task === 'dispose')
-      .map((task) => task.yearIndex * 365 + task.day),
+  const remainingDeaths = outstandingDisposalDeaths(herd).map(
+    (death) => death.ordinal,
   );
   if (remainingDeaths.length === 0) {
     return { overdueHead: 0, deadlineHours, oldestAgeHours: 0, overdue: false };
@@ -1118,7 +1140,6 @@ export function advancePredationNight(
   // per day. The waste-system inspection prices the disposal duty; this gate
   // only surfaces the deadline breach with its enabling tool.
   for (const herd of next.livestock) {
-    if (herd.predation === undefined) continue;
     const gate = deadStockDisposalGate(herd, next.clock);
     if (!gate.overdue) continue;
     const stamp = deadStockOverdueNoticeId(
@@ -1148,8 +1169,8 @@ export function advancePredationNight(
           yearIndex: next.clock.yearIndex,
           phase: next.clock.phase,
           code: 'DEAD_STOCK_OVERDUE',
-          message: `${stamp}: ${gate.overdueHead} undisposed carcass(es) on ${herd.id} exceed the ${gate.deadlineHours}h dead-stock disposal deadline (oldest ${gate.oldestAgeHours}h); call manage_predation action=dispose`,
-          enablingTool: 'manage_predation',
+          message: `${stamp}: ${gate.overdueHead} undisposed carcass(es) on ${herd.id} exceed the ${gate.deadlineHours}h dead-stock disposal deadline (oldest ${gate.oldestAgeHours}h); call husbandry_task task=dispose`,
+          enablingTool: 'husbandry_task',
         },
       ],
     };
@@ -1159,14 +1180,19 @@ export function advancePredationNight(
 
 /** Additional disease-introduction multiplier from poor hygiene and carcasses. */
 export function predationIntroductionMultiplier(herd: HerdState): number {
+  const uncollected = uncollectedCarcassCount(herd);
   const current = herd.predation;
-  if (current === undefined) return 1;
+  // Carcasses are a herd-level disposal problem, so their introduction
+  // pressure applies even when the herd never opted into the predation seam;
+  // the hygiene and disposal-method terms stay seam-gated.
+  if (current === undefined) {
+    return Math.round((1 + uncollected * 0.05) * 1000) / 1000;
+  }
   const bedding = current.beddingConditionPct ?? 90;
   const pests = current.pestCount ?? 0;
   const method = current.disposalMethod;
   const carcass =
     method === undefined ? 1 : DISPOSAL_METHODS[method].diseaseFactor;
-  const uncollected = uncollectedCarcassCount(herd);
   // Baseline barn (bedding 90, pests 4) stays at 1.0; a clean barn (bedding
   // 95, zero pests) drops to ~0.85x while an untended barn (bedding 40, pests
   // 8) rises to ~1.45x before disposal choice.
@@ -1265,6 +1291,26 @@ export function predationAlerts(
             : 'manage_predation action=risk',
       });
     }
+    // Dead stock on the ground is a herd-level problem: an unregistered herd
+    // still gets the carcass countdown so the disposal duty is discoverable
+    // before `manage_predation action=register`.
+    const uncollected = uncollectedCarcassCount(herd);
+    if (uncollected > 0) {
+      const gate = deadStockDisposalGate(herd, state.clock);
+      const remaining = Math.max(
+        0,
+        Math.round((gate.deadlineHours - gate.oldestAgeHours) * 10) / 10,
+      );
+      alerts.push({
+        id: `predation:dead-stock:${herd.id}`,
+        kind: 'event',
+        message: `${uncollected} undisposed carcass(es) on ${herd.id}; ${remaining}h remaining of ${gate.deadlineHours}h dead-stock deadline`,
+        severity: gate.overdue ? 'high' : 'medium',
+        requires: 'husbandry_task action:dispose',
+        deadlineHoursRemaining: remaining,
+        enablingTool: 'husbandry_task',
+      });
+    }
     if (current === undefined) continue;
     if (
       current.beddingConditionPct !== undefined &&
@@ -1298,23 +1344,6 @@ export function predationAlerts(
           requires: 'manage_predation action=hygiene',
         });
       }
-    }
-    const uncollected = uncollectedCarcassCount(herd);
-    if (uncollected > 0) {
-      const gate = deadStockDisposalGate(herd, state.clock);
-      const remaining = Math.max(
-        0,
-        Math.round((gate.deadlineHours - gate.oldestAgeHours) * 10) / 10,
-      );
-      alerts.push({
-        id: `predation:dead-stock:${herd.id}`,
-        kind: 'event',
-        message: `${uncollected} undisposed carcass(es) on ${herd.id}; ${remaining}h remaining of ${gate.deadlineHours}h dead-stock deadline`,
-        severity: gate.overdue ? 'high' : 'medium',
-        requires: 'manage_predation action=dispose',
-        deadlineHoursRemaining: remaining,
-        enablingTool: 'manage_predation',
-      });
     }
     const recentEvents = current.events.filter((event) => {
       const age = nowOrdinal - (event.yearIndex * 365 + event.day);

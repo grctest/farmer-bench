@@ -552,7 +552,7 @@ describe('apiary tools', () => {
       },
       { catalog },
     );
-    expect(notQueenless.code).toBe('VALIDATION_ERROR');
+    expect(notQueenless.code).toBe('COLONY_NOT_QUEENLESS');
 
     const requeened = manageBees(
       state,
@@ -595,6 +595,7 @@ describe('apiary tools', () => {
     );
     const state = {
       ...established.state,
+      clock: { ...established.state.clock, day: 120, ticks: 119 * 4 },
       inventory: [
         {
           id: 'split-lot',
@@ -628,7 +629,7 @@ describe('apiary tools', () => {
       },
       { catalog },
     );
-    expect(tooWeak.code).toBe('VALIDATION_ERROR');
+    expect(tooWeak.code).toBe('SPLIT_NOT_READY');
     expect(tooWeak.state.inventory[0]?.quantity).toBe(1);
 
     const split = manageBees(
@@ -649,6 +650,7 @@ describe('apiary tools', () => {
       daughterHoneyKg: 4,
       splitCostCents: 6_000,
       daughterQueenStatus: 'queenless',
+      requiresQueen: true,
     });
     expect(split.state.apiary).toMatchObject([
       {

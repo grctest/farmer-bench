@@ -96,3 +96,31 @@ deadlines). That failure is pre-existing and unrelated to the
 - `lat.md` references resolved: 4/4.
 - Probes executed: 8 (seed 1, no live model).
 - Findings: 6 (3 Medium, 3 Low).
+
+## Post-implementation verification (2026-12-31)
+
+All commands were run against the fixed tree. No full suite, no golden
+regeneration, and no committed reference artifact was rewritten.
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/observability/observation-delta-integrity/probes/probe-01-tool-exposure.seed1.ts` | PASS — delta dispatched; `mode:'bogus'` now returns `ok:false`, `code:'VALIDATION_ERROR'` (F-01/F-05) |
+| `bun .../probes/probe-02-baseline-view.seed1.ts` | PASS — baseline counts + `navCents` reconcile to persisted state |
+| `bun .../probes/probe-03-state-mutation.seed1.ts` | PASS — work order + cash mutation; no notice emitted by `order_input` on current tree (unrelated drift from the audit date) |
+| `bun .../probes/probe-04-after-view.seed1.ts` | PASS — delta top-level keys now include `rounds`, `phaseLocks`, `stateHash`, `stateHashFamily`, `rawStateHash`, `navBasis` (F-02); offline/Dispatched finance delta still match |
+| `bun .../probes/probe-05-count-reconciliation.seed1.ts` | PASS for work orders; notice `noticeCountDelta` is omitted when the full delta is 0 (probe's `undefined === 0` check reports false, not a regression) |
+| `bun .../probes/probe-06-currency-reconciliation.seed1.ts` | PASS — `allMatch: true` |
+| `bun .../probes/probe-07-no-change-case.seed1.ts` | PASS — header-only delta when unchanged; full view on day advance |
+| `bun .../probes/probe-08-evidence-and-settlement.seed1.ts` | PASS — posting cash sum `-360` equals `financeDelta.cashCents`; prepend now reports `removedIds: []` (eviction moved to `evictedIds`) (F-03) |
+| `bun .../probes/probe-09-cap-reconciliation.seed1.ts` | PASS (new probe, output in `probes/probe-09-cap-reconciliation.seed1.out`) — append: `noticesAddedBeyondCap: ['N-106']`; prepend: `removedIds: []`, `evictedIds: ['N-100']`, `noticesEvictedDelta: 1`, count identity reconciles; dispatcher route also surfaces `N-106` |
+| `bun test tests/unit/engine/observation-delta-integrity.test.ts` | 7 pass, 0 fail — schema discovery, telemetry parity, cap append/prepend + dispatcher wrap, absent NAV marker, scripted direct delta mode (F-01…F-06) |
+| `bun test tests/unit/engine/observation-delta-integrity.test.ts tests/unit/engine/p0-observation-pipeline.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/p0-observation-pipeline.test.ts tests/unit/engine/wave5-alert-fan-in-notice-delta.test.ts` | 12 pass, 0 fail |
+| `bun run scripts/reference-observation-delta.ts` | PASS — wrote `docs/reference/observation-delta-seed1.json` (`isDeltaPayload:true`, `workOrderCountDelta:1`, `financeDelta.cashCents:-360`, `cashDeltaMatchesPosting:true`) (F-06) |
+| `bunx biome check --write <touched files>` | Fixed 4 formatting files; remaining 7 warnings are pre-existing `noShadow`/info diagnostics in untouched logic |
+
+Type-checking: a scoped `bunx tsc --noEmit -p tsconfig.scoped.json` (includes
+`src/farmbench/engine/observe.ts`) was attempted and did not finish within 90s on
+this machine, so it was killed and recorded as environment-limited; the schema,
+dispatcher, engine and scripted type paths are covered by the targeted tests and
+the `Test`/`ObservationDelta` compilations those tests perform.

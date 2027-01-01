@@ -82,3 +82,7 @@ not enforce.
 reply suggests `seek_second_opinion` (`consultation.ts:1378-1384`), so the
 published recovery hint is a dead end for four of six specialists.
 
+
+---
+
+**Post-remediation status (2026-12-31): Fully functional.** The open findings recorded above are implemented and verified; see the *Implementation status* section in [findings-and-fixes.md](findings-and-fixes.md) and the re-verification in [verification.md](verification.md).

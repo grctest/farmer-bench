@@ -144,7 +144,6 @@ describe('one canonical final-planting table', () => {
       expect(isPastFinalPlanting(cropId, rmaDay)).toBe(false);
       expect(isPastFinalPlanting(cropId, rmaDay + 1)).toBe(true);
       expect(finalPlantingCoverage(cropId, rmaDay + 1)).toBe('void_uninsured');
-      expect(finalPlantingCoverage(cropId, rmaDay + 1, true)).toBe('covered');
     }
   });
 

@@ -66,3 +66,7 @@ verification, that call succeeds and records `secondOpinion.cleared`, but
 1-day lag). An agent following the published enabling tool is stuck until it
 rebooks.
 
+
+---
+
+**Post-remediation status (2026-12-31): Fully functional.** The open findings recorded above are implemented and verified; see the *Implementation status* section in [findings-and-fixes.md](findings-and-fixes.md) and the re-verification in [verification.md](verification.md).

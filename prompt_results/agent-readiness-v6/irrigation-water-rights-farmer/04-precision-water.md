@@ -1,5 +1,9 @@
 # Stage 4 — Precision water
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** `set_variable_irrigation` (`M/A/E`) for bounded per-zone multipliers and
 `schedule_fertigation` (`M/A/E`) for paired irrigation/fertilizer orders.
 

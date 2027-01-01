@@ -157,3 +157,45 @@ A too-short withdrawal is refused:
 - Runtime probes executed: 6 (all seed 1); failures: 0.
 - lat.md references unresolved: 0.
 
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Re-verified after implementing findings F1–F4. Original audit transcript above
+is kept intact.
+
+### Code changes
+
+- `src/farmbench/engine/observe-views.ts`: added `MAX_OBSERVED_ALERTS = 100`;
+  `buildObservationTail` now `mergeAlertsById` then sorts `allAlerts`.
+- `src/farmbench/engine/observe.ts`: `buildObservation` sorts merged alerts by
+  `alertPriority` then id before slicing to `MAX_OBSERVED_ALERTS`; added
+  `alertCount` and optional `alertsDropped` to `Observation`.
+- `src/farmbench/engine/bees.ts`: dead apiary colony (`apiary:dead:<id>`) now
+  `critical`; `ApiaryAlert.severity` includes `critical`.
+- `lat.md/tools.md#Observations`: documents the alert bound and counts.
+- `tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts`: 4 regressions.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` | pass (4/4) |
+| `bun test tests/unit/engine/wave4-observation-fixes.test.ts tests/unit/engine/wave5-alert-fan-in-notice-delta.test.ts` | pass (12/12) |
+| `bun test tests/unit/engine/enh-w43-observation-visibility.test.ts tests/unit/engine/p0-observation-pipeline.test.ts` | 13 pass, 1 pre-existing fail (`opportunity relevance rotation`; alert-unrelated) |
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts tests/unit/backlog-r5-observe-views.test.ts` | 21 pass, 2 pre-existing fails (`phenology` crop GDD target; alert-unrelated) |
+| `bun test tests/unit/agent-readiness-v2-crossfile.test.ts` | 13 pass, 2 pre-existing fails (`WATER_FROZEN`; alert-unrelated) |
+| `bunx tsc --noEmit` | pass |
+| `bunx biome check --diagnostic-level=error src/farmbench/engine/observe.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/bees.ts tests/unit/engine/cross-domain-alert-farmer-fixes.test.ts` | pass |
+| seed-1 `createRun`/`createSession`/`invokeTool('get_observation')` probe | `code OK`, `alertCount: 24`, `alerts.length: 24`, unique ids, top alert `high:nutrition:feed-share:H-001` |
+| `bun run lat check` | exit 1 with 279 pre-existing repo-wide errors; no error referencing the changed `lat.md/tools.md` section |
+
+### Regression coverage added
+
+- F1: starving herd emits `nutrition:feed-share:H-001` (high,
+  `manage_livestock`) in the published observation.
+- F2: 131+ alerts are capped at `MAX_OBSERVED_ALERTS`, `alertCount` and
+  `alertsDropped` reconcile, and the critical row stays first.
+- F3: `buildObservationTail(...).allAlerts` is de-duplicated and sorted.
+- F4: a dead apiary colony raises a `critical` alert ahead of `high` warnings.

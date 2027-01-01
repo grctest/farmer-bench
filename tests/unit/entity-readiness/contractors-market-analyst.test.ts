@@ -1,23 +1,29 @@
 /** Acceptance regressions for the market-analyst entity-readiness fixes (MA-01..MA-09). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { FORWARD_TERM_BANDS } from '../../../src/farmbench/engine/calibrated-finance.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createFinanceSystem } from '../../../src/farmbench/engine/finance-system.ts';
 import { adviceObservation } from '../../../src/farmbench/engine/info-network.ts';
 import {
   activeSubscriptions,
   createActiveSubscription,
+  SUBSCRIPTION_CATALOG,
 } from '../../../src/farmbench/engine/info-subscriptions.ts';
 import {
   advanceAdviceNight,
+  adviceBasisLockDecision,
   adviceOwnerHoursToday,
   adviceRequestKey,
   adviceSaleDecision,
   adviceSaleMemo,
+  adviceSalePriceMultiplier,
   adviceSignalFresh,
   adviceSignalView,
   adviceTopicTruth,
   chargeAdviceHours,
   isAdviceTopic,
+  isPriceDecisionAdviceTopic,
   MAX_PENDING_ADVICE,
   resetAdviceVisitsForYear,
 } from '../../../src/farmbench/engine/market-advice.ts';
@@ -26,6 +32,8 @@ import { reputationReport } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
@@ -238,7 +246,7 @@ describe('contractors/market-analyst entity-readiness fixes', () => {
   test('MA-03 negative: a different topic or day legitimately charges again', async () => {
     const state = rich(await base());
     const first = buy(state);
-    const otherTopic = buy(first.state, 'yield');
+    const otherTopic = buy(first.state, 'basis');
     expect(otherTopic.code).toBe('OK');
     expect(postingsOf(otherTopic.state)).toBe(postingsOf(first.state) + 1);
     const nextDay = buy(first.state, 'price', 2);
@@ -260,7 +268,7 @@ describe('contractors/market-analyst entity-readiness fixes', () => {
     expect(grounded.truth).not.toBe(state.finance.cashCents / 100);
     const reputation = buy(state, 'buyer_reputation');
     expect(reputation.code).toBe('OK');
-    expect(dataOf(reputation)['standingBand']).toBeDefined();
+    expect(dataOf(reputation)['counterpartyStanding']).toBeDefined();
   });
 
   test('MA-04 negative: unsupported topics are rejected before any charge', async () => {
@@ -445,5 +453,189 @@ describe('contractors/market-analyst entity-readiness fixes', () => {
     const first = buy(rich(await base()));
     const second = buy(first.state, 'yield');
     expect(infoOf(second.state)?.adviceVisits).toBe(2);
+  });
+});
+
+describe('contractors/market-analyst remediation regressions (F1..F8)', () => {
+  test('F1 positive: decisionUsableAt is the first day the signal is readable after the Night close', async () => {
+    const started = rich(await base());
+    const bought = buy(started, 'price');
+    expect(bought.code).toBe('OK');
+    const usable = dataOf(bought)['decisionUsableAt'] as {
+      yearIndex: number;
+      day: number;
+    };
+    expect(usable).toEqual({ yearIndex: 0, day: 2 });
+    const nightState: FarmState = {
+      ...bought.state,
+      clock: clockAtTick(3),
+    };
+    const after = runTick(
+      nightState,
+      [createFinanceSystem()],
+      { seed: SEED },
+      ['finance'],
+      { allowPartialSystems: true },
+    );
+    expect(after.clock.day).toBe(2);
+    expect(after.clock.phase).toBe('morning');
+    const read = invoke('get_advice', after, {
+      signalRef: String(dataOf(bought)['signalRef']),
+    });
+    expect(read.code).toBe('OK');
+  });
+
+  test('F2 positive: a basis signal settles at the clamped reported value, not accuracy-shrunk', async () => {
+    const started = rich(await base());
+    const bought = buy(started, 'basis');
+    expect(bought.code).toBe('OK');
+    const ref = String(dataOf(bought)['signalRef']);
+    const delivered = night(bought.state, 2);
+    const resolution = adviceSaleDecision(delivered, ref, {
+      yearIndex: 0,
+      day: 2,
+    });
+    expect(resolution.ok).toBe(true);
+    if (!resolution.ok) return;
+    const decision = adviceBasisLockDecision(delivered, ref, {
+      yearIndex: 0,
+      day: 2,
+    });
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    const expected = Math.round(
+      Math.max(
+        -FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+        Math.min(
+          FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+          resolution.signal.observation.value,
+        ),
+      ),
+    );
+    expect(decision.appliedValue).toBe(expected);
+    const accuracyShrunk = Math.round(
+      Math.max(
+        -FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+        Math.min(
+          FORWARD_TERM_BANDS.basisMaxAbsCentsPerBu,
+          resolution.signal.observation.value,
+        ),
+      ) * 0.6,
+    );
+    expect(decision.appliedValue).not.toBe(accuracyShrunk);
+  });
+
+  test('F3 positive: the 25th pending request is refused instead of evicting a paid request', async () => {
+    const started = rich(await base());
+    let current = started;
+    for (let day = 1; day <= MAX_PENDING_ADVICE; day += 1) {
+      const result = buy(current, 'price', day);
+      expect(result.code).toBe('OK');
+      current = result.state;
+    }
+    expect(infoOf(current)?.pendingAdviceRequests?.length).toBe(
+      MAX_PENDING_ADVICE,
+    );
+    // Dedupe keys are day-scoped, so a full season of reads never leaves a
+    // permanent block on the next day.
+    expect(infoOf(current)?.adviceRequestKeys?.length).toBe(1);
+    const beforePostings = postingsOf(current);
+    const evicted = buy(current, 'price', MAX_PENDING_ADVICE + 1);
+    expect(evicted.code).toBe('CAPACITY_EXCEEDED');
+    expect(infoOf(evicted.state)?.pendingAdviceRequests?.length).toBe(
+      MAX_PENDING_ADVICE,
+    );
+    expect(postingsOf(evicted.state)).toBe(beforePostings);
+  });
+
+  test('F4 positive: supply_shock is a price-decision topic and buyer_reputation/yield are free advisory reads', async () => {
+    expect(isPriceDecisionAdviceTopic('supply_shock')).toBe(true);
+    expect(isPriceDecisionAdviceTopic('price')).toBe(true);
+    const state = rich(await base());
+    const supplyShock = buy(state, 'supply_shock');
+    expect(supplyShock.code).toBe('OK');
+    expect(dataOf(supplyShock)['advisoryOnly']).toBe(false);
+    const rep = buy(state, 'buyer_reputation');
+    expect(rep.code).toBe('OK');
+    expect(dataOf(rep)['costCents']).toBe(0);
+    expect(dataOf(rep)['advisoryOnly']).toBe(true);
+    expect(dataOf(rep)['publishedCostCents']).toBe(50_000);
+    const yld = buy(state, 'yield');
+    expect(yld.code).toBe('OK');
+    expect(dataOf(yld)['costCents']).toBe(0);
+    expect(dataOf(yld)['advisoryOnly']).toBe(true);
+  });
+
+  test('F4 positive: a delivered supply_shock signal moves a sell_spot quote', async () => {
+    const started = rich(await base());
+    const bought = buy(started, 'supply_shock');
+    expect(bought.code).toBe('OK');
+    const ref = String(dataOf(bought)['signalRef']);
+    const delivered = night(bought.state, 2);
+    const resolution = adviceSaleDecision(delivered, ref, {
+      yearIndex: 0,
+      day: 2,
+    });
+    expect(resolution.ok).toBe(true);
+    if (!resolution.ok) return;
+    const shockSignal = {
+      ...resolution.signal,
+      observation: {
+        ...resolution.signal.observation,
+        value: 600,
+        errorBand: 50,
+      },
+    };
+    // The sell_spot consumer applies the same bounded price multiplier to a
+    // supply_shock signal as to a price signal.
+    expect(adviceSalePriceMultiplier(shockSignal, 500)).toBeGreaterThan(1);
+    expect(isPriceDecisionAdviceTopic(shockSignal.topic)).toBe(true);
+  });
+
+  test('F5 positive: options is not an advertised advice topic and is rejected before charge', async () => {
+    const state = rich(await base());
+    const bought = buy(state, 'options');
+    expect(bought.code).toBe('INVALID_TOPIC');
+    expect(dataOf(bought)['supported']).not.toContain('options');
+    expect(postingsOf(bought.state)).toBe(postingsOf(state));
+  });
+
+  test('F6 positive: the market_news subscription costs more than one analyst read', async () => {
+    const offer = SUBSCRIPTION_CATALOG.find(
+      (entry) => entry.id === 'market_news',
+    );
+    expect(offer).toBeDefined();
+    expect(offer?.costCents).toBeGreaterThan(50_000);
+  });
+
+  test('F7 positive: a fresh adviceReadId reads back free and an unknown id returns UNKNOWN_ID', async () => {
+    const started = rich(await base());
+    const bought = buy(started, 'price');
+    expect(bought.code).toBe('OK');
+    const readId = String(dataOf(bought)['adviceReadId']);
+    const beforePostings = postingsOf(bought.state);
+    const fresh = invoke('get_advice', bought.state, { adviceReadId: readId });
+    expect(fresh.code).toBe('OK');
+    expect(dataOf(fresh)['retainedRead']).toBe(true);
+    expect(dataOf(fresh)['costCents']).toBe(0);
+    expect(postingsOf(fresh.state)).toBe(beforePostings);
+    const missing = invoke('get_advice', bought.state, {
+      adviceReadId: 'advice:missing',
+    });
+    expect(missing.code).toBe('UNKNOWN_ID');
+  });
+
+  test('F8 positive: get_advice rejects a non-string source with VALIDATION_ERROR', async () => {
+    const tool = findTool('get_advice');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const invalid = validateToolArgs(tool, { source: 123 });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.issues.some((issue) => issue.path === '/source')).toBe(true);
+    const valid = validateToolArgs(tool, {
+      source: 'market_analyst',
+      topic: 'price',
+    });
+    expect(valid.ok).toBe(true);
   });
 });

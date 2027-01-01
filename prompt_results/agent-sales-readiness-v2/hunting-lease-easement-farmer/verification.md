@@ -57,3 +57,49 @@ Key probe observations:
 A 30-day `end_phase {wake_in_days: 30}` sleep took 245,595 ms in this environment
 (`{"elapsedMs":245595,"code":"OK","day":31,"year":0,"phase":"morning"}`). The full 365-day
 fixed-seed season was therefore not run; recorded as finding **F8**.
+
+## Re-verification after implementation (2026-12-31)
+
+Commands run (narrow, per-file):
+
+| Command | Result |
+|---|---|
+| `bun test tests/land-enterprise-gates.test.ts` | 13 pass / 0 fail (64 expect calls) |
+| `bun test tests/unit/engine/land-enterprises.test.ts` | 13 pass / 0 fail (53 expect calls) |
+| `bun test tests/unit/engine/v6-conservation-lease-fixes.test.ts tests/unit/engine/enh-slice-15.test.ts` | 27 pass / 1 fail — the failure is `enh-slice-15` "an underscore proof id is not treated as a crop proof by closure" (proof-of-loss, unrelated to land enterprises, pre-existing) |
+| `bun run probes/probe-hunting-lease-easement.fixed.seed1.ts 1` | 8 JSONL records, all as expected (below) |
+| `bun run probes/probe-hunting-lease-partial.ts 1` | `ACRES_EXCEED_CROPPABLE {croppingAcres: 1}` |
+| `bun run probes/probe-hunting-lease-breach.ts 1` | duty breach notice + 20,000c clawback + expiry frees the field |
+| `bun run probes/probe-hunting-lease-sleep.seed1.ts 1 1` | `elapsedMs: 13362`, `clock: day 2 morning` |
+| `bun run lat check` | 300 pre-existing repo-wide errors, none in `lat.md/land-water.md` (checked with `lat check md` and `lat check code-refs`, no land-water hits) |
+
+Fresh seed-1 dispatcher evidence (`probes/probe-hunting-lease-easement.fixed.seed1.output.jsonl`):
+
+```
+orientation: bands carry dutyId + paymentDueDayAdvisory; tenureEligibility [{F-001, tenureEligible: true}]
+enrol easement on the starting lease   -> OK, 260000c, enterpriseUse conservation_easement
+duty: unknown code                      -> UNKNOWN_DUTY (registered)
+duty: stable dutyId alias "stewardship"-> OK
+duty: second honour                     -> ALREADY_RESOLVED
+masks plant on committed field          -> PRECONDITION_FAILED (enablingTool terminate_land_enterprise)
+termination: early exit                 -> OK, -259288c, enterpriseUse cleared
+same-year re-enrol after termination    -> DUPLICATE_ENROLLMENT (enablingTool get_land_enterprise_status)
+```
+
+The earlier probe files and their `.output.jsonl` records are left untouched as historical
+evidence of the pre-fix state; the `*.fixed.seed1.*` files are the post-fix probe run.
+
+### Changed files
+
+- `src/farmbench/engine/land-enterprises.ts` — `dutyId` on the profiles/bands/duties,
+  `honourLandEnterpriseDuty` alias match, `EXPIRED` on an expired term, `tenureEligibility`
+  on `landEnterpriseStatusView`.
+- `src/farmbench/engine/agronomy.ts` — per-field `cropGdd` scaled by `croppingFractionForField`.
+- `src/farmbench/engine/state/invariants-advanced-systems.ts` — `'seed'` added to
+  `SHOCK_CATEGORIES` (adjacent pre-existing blocker).
+- `src/farmbench/tools/tool-codes.ts` — `UNKNOWN_DUTY`, `DUTY_OVERDUE` registered.
+- `src/farmbench/tools/registry/land-enterprises.ts` — hand-written input schemas with
+  `required` for all four tools.
+- `tests/land-enterprise-gates.test.ts` — updated the partial-enrolment test to assert
+  croppable-share scaling, added 6 regression tests.
+- `lat.md/land-water.md` — documents the scaling, `dutyId` alias and `tenureEligibility`.

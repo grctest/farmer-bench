@@ -75,7 +75,7 @@ describe('dealer quote authority', () => {
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.65,
-      fidelity: 1,
+      precision: 1,
       machines,
       seed: 'fixed-seed',
     });
@@ -83,7 +83,7 @@ describe('dealer quote authority', () => {
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.65,
-      fidelity: 1,
+      precision: 1,
       machines,
       seed: 'fixed-seed',
     });
@@ -92,17 +92,17 @@ describe('dealer quote authority', () => {
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.2,
-      fidelity: 0.2,
+      precision: 0.2,
       machines,
     });
     const high = dealerEquipmentRecommendation({
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.9,
-      fidelity: 0.9,
+      precision: 0.9,
       machines,
     });
-    expect(low?.newOrUsed).not.toBe(high?.newOrUsed);
+    expect(low?.confidence).toBeLessThan(high?.confidence ?? 0);
   });
 });
 
@@ -110,11 +110,11 @@ describe('dealer quote wiring in dealer tools', () => {
   test('buy_machine echoes forged prices and keeps the catalog price', () => {
     const state = baseState();
     const row = catalog.equipment.machines.find(
-      (item) => item.id === 'planter_8row',
+      (item) => item.id === 'stone_picker',
     );
-    if (row === undefined) throw new Error('missing catalog planter');
+    if (row === undefined) throw new Error('missing catalog stone picker');
     const result = invoke('buy_machine', state, {
-      equipmentId: 'planter_8row',
+      equipmentId: 'stone_picker',
       used: true,
       priceCents: 1,
       newPriceCents: 1,

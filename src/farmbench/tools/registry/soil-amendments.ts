@@ -1,8 +1,11 @@
 /** Tools for paid organic and biological soil amendments. */
 import {
+  amendmentCostRecognition,
+  amendmentEnablingTool,
   amendmentNitrogenCredit,
   amendmentUptakeFactor,
   amendmentWaterFactor,
+  amendmentWindowView,
   applySoilAmendment,
   isAmendmentId,
 } from '../../engine/soil-amendments.ts';
@@ -13,31 +16,6 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
-/** Canonical names of supplied declared args the amendment handlers do not read. */
-function ignoredAmendmentArgs(
-  input: Record<string, unknown>,
-  groups: readonly (readonly string[])[],
-): readonly string[] {
-  return groups
-    .filter((group) => group.some((key) => input[key] !== undefined))
-    .map((group) => group[0] as string);
-}
-
-const AMENDMENT_UNMODELLED_ARG_GROUPS: readonly (readonly string[])[] = [
-  ['soilMoistureMm', 'soil_moisture_mm'],
-  ['soilNSupplyLbAc', 'soil_n_supply_lb_ac'],
-  ['soilTempC', 'soil_temp_c'],
-  ['weatherRecord', 'weather_record'],
-];
-
-const AMENDMENT_STATUS_UNMODELLED_ARG_GROUPS: readonly (readonly string[])[] = [
-  ['fromDay', 'from_day'],
-  ['toDay', 'to_day'],
-  ['limit'],
-  ['yearIndex', 'year_index'],
-  ['zoneId', 'zone_id'],
-];
-
 /** Tool entries for the optional soil-amendment surface. */
 export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -49,14 +27,32 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Buy and apply one organic or biological soil amendment. Charges the fertilizer account, stores a bounded dated record and exposes its slow-release and uptake effect.',
-      invoke: (state, args) => {
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          amendmentId: { type: 'string' },
+          amendment_id: { type: 'string' },
+          inventoryLotId: { type: 'string' },
+          inventory_lot_id: { type: 'string' },
+          requireInventory: { type: 'boolean' },
+          require_inventory: { type: 'boolean' },
+        },
+      },
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const amendmentId = stringArgAny(input, 'amendmentId', 'amendment_id');
-        const ignoredArgs = ignoredAmendmentArgs(
+        const inventoryLotId = stringArgAny(
           input,
-          AMENDMENT_UNMODELLED_ARG_GROUPS,
+          'inventoryLotId',
+          'inventory_lot_id',
         );
+        const requireInventory =
+          input['requireInventory'] === true ||
+          input['require_inventory'] === true;
         if (!isAmendmentId(amendmentId)) {
           return { state, code: 'UNKNOWN_PRODUCT', data: { fieldId } };
         }
@@ -65,17 +61,32 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
           fieldId,
           amendmentId,
           state.clock,
+          {
+            ...(context?.catalog === undefined
+              ? {}
+              : { catalog: context.catalog.products }),
+            ...(inventoryLotId.length === 0 ? {} : { inventoryLotId }),
+            ...(requireInventory ? { requireInventory: true } : {}),
+          },
         );
         return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
+          ? { state: result.state, code: 'OK', data: result.data }
+          : {
+              state,
+              code: result.code,
               data: {
-                ...result.data,
-                ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+                fieldId,
+                amendmentId,
+                // Every refusal names the read or order that resolves it so a
+                // rejected application is recoverable without guessing.
+                enablingTool:
+                  result.code === 'MISSING_INVENTORY'
+                    ? 'order_input'
+                    : result.code === 'UNKNOWN_FIELD'
+                      ? 'get_fields'
+                      : 'get_amendment_status',
               },
-            }
-          : { state, code: result.code, data: { fieldId, amendmentId } };
+            };
       },
     },
   },
@@ -88,28 +99,46 @@ export const soilAmendmentToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report active soil amendments and their bounded uptake, water-holding and nitrogen-credit effects for a field. Read-only.',
+        'Report active soil amendments, their bounded uptake, crop water-quality and nitrogen-credit effects, the application window and the next enabling tool for a field. Read-only.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const ignoredArgs = ignoredAmendmentArgs(
-          input,
-          AMENDMENT_STATUS_UNMODELLED_ARG_GROUPS,
-        );
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         return {
           state,
           code: 'OK',
           data: {
             fieldId,
-            records: field.amendments ?? [],
+            records: (field.amendments ?? []).map((record) => ({
+              ...record,
+              ...(record.costCents === undefined
+                ? {}
+                : { costRecognition: amendmentCostRecognition(record) }),
+            })),
             uptakeFactor: amendmentUptakeFactor(field, state.clock),
             waterFactor: amendmentWaterFactor(field, state.clock),
             nitrogenCreditKgHa: amendmentNitrogenCredit(field, state.clock),
-            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+            window: amendmentWindowView(field),
+            enablingTool: amendmentEnablingTool(state, field),
           },
         };
       },

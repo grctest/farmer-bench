@@ -1,5 +1,7 @@
 # Stage 2 — Skill gating
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: are operator skill, stockperson specialty, livestock-safety
 certification and under-skilled rejection recovery state-derived and reachable?
 

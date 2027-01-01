@@ -28,3 +28,12 @@
 - **Exact symbols:** `AUTOMATION_RULE_KINDS`, `assetForRule`, `assetsForRuleKind`, `boundAssetIdsForRules`, `set_automation`.
 - **Evidence class:** source-verified.
 
+## Post-remediation note (2026-12-30)
+
+EC-F2 is implemented: the `AUTOMATION_RULE_ADVISORY` notice now carries a
+branch-appropriate structured `enablingTool` (`buy_automation`,
+`service_automation` or `set_automation`) and the code is in
+`NOTICE_TOOL_BY_CODE`. Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts`
+("EC-F2 structured advisory enabling tool", 3 tests).
+

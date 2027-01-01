@@ -48,6 +48,7 @@ import {
   elevatorQueueThroughput,
   elevatorScaleShrink,
   elevatorSettlementCents,
+  legacyElevatorSettlementCents,
   queueIdleCostCents,
 } from '../../../src/farmbench/engine/elevator.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -147,7 +148,10 @@ import {
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 /** Adds a completed machine-bound harvest order for ancillary-work evidence. */
-function withHarvestEvidence(state: FarmState): FarmState {
+function withHarvestEvidence(
+  state: FarmState,
+  orderId = 'WO-ANC-EVIDENCE',
+): FarmState {
   const field = state.fields[0];
   if (field === undefined) throw new Error('missing field for work evidence');
   const machineId = state.machinery.machines[0]?.machineId ?? 'combine_class7';
@@ -156,7 +160,7 @@ function withHarvestEvidence(state: FarmState): FarmState {
     workOrders: [
       ...state.workOrders,
       {
-        id: 'WO-ANC-EVIDENCE',
+        id: orderId,
         operation: 'harvest',
         fieldId: field.id,
         acres: field.acres,
@@ -374,7 +378,7 @@ describe('markets, contracts, storage and queues', () => {
       shrinkPct: 2.4,
     });
     expect(elevatorDryingFeeCents(4, 20, 15, 6)).toBe(120);
-    expect(elevatorSettlementCents(100, 500, 1_000, 500)).toBe(48_500);
+    expect(legacyElevatorSettlementCents(100, 500, 1_000, 500)).toBe(48_500);
     expect(
       elevatorGradeDiscountCents('grade_2', { grade_1: 0, grade_2: 125 }),
     ).toBe(125);
@@ -714,6 +718,18 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
       evidenced,
     );
     expect(posted.code).toBe('OK');
+    // Custom-work costs are engine-derived; caller cost legs are refused.
+    const rejectedCosts = tool(
+      'record_ancillary_income',
+      posted.state,
+      {
+        offerId: 'EXT-ANC-1',
+        fuelCents: 500,
+        laborCents: 800,
+      },
+      run,
+    );
+    expect(rejectedCosts.code).toBe('VALIDATION_ERROR');
     const result = tool(
       'record_ancillary_income',
       posted.state,
@@ -721,10 +737,6 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
         offerId: 'EXT-ANC-1',
         rateCents: 50,
         units: 100,
-        fuelCents: 500,
-        laborCents: 800,
-        wearCents: 200,
-        travelCents: 200,
       },
       run,
     );
@@ -733,7 +745,13 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
       run.state.finance.cashCents,
     );
     assertLedgerBalanced(result.state.ledger);
-    expect(result.state.extendedSystems?.ancillary?.incomeCents).toBe(5_000);
+    const expectedRevenue = 3375;
+    expect(result.state.extendedSystems?.ancillary?.incomeCents).toBe(
+      expectedRevenue,
+    );
+    expect(
+      (result.data as Record<string, unknown>)['marginCents'] as number,
+    ).toBeGreaterThan(0);
     const postedCap = tool(
       'post_custom_offer',
       result.state,
@@ -743,15 +761,12 @@ describe('finance, tax, programmes and bankruptcy triggers', () => {
     expect(postedCap.code).toBe('OK');
     const cappedOffer = tool(
       'record_ancillary_income',
-      postedCap.state,
+      withHarvestEvidence(postedCap.state, 'WO-ANC-EVIDENCE-2'),
       {
         offerId: 'EXT-ANC-2',
+        workOrderId: 'WO-ANC-EVIDENCE-2',
         rateCents: 200,
         units: 100,
-        fuelCents: 500,
-        laborCents: 800,
-        wearCents: 200,
-        travelCents: 200,
       },
       run,
     );

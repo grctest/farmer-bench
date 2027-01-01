@@ -1,5 +1,7 @@
 # Stage 1 — Orientation
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: are procedure history, species eligibility, due follow-ups, operator
 qualifications, and next actions discoverable from `get_herd_status`,
 `get_welfare_report` and `get_observation`?

@@ -180,10 +180,11 @@ describe('SH-01 state-derived label gates', () => {
       legal,
     }).blocks;
     expect(blocks.map((block) => block.reason)).toContain('REI');
-    expect(blocks.map((block) => block.reason)).toContain('PLANT_BACK');
+    // Plant-back is a planting restriction, never a re-spray gate.
+    expect(blocks.map((block) => block.reason)).not.toContain('PLANT_BACK');
   });
 
-  test('an unstamped field books and an unmet caller override still blocks', () => {
+  test('an unstamped field books and a plant-back stamp does not gate a re-spray', () => {
     const state = base();
     const field = state.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -226,7 +227,8 @@ describe('SH-01 state-derived label gates', () => {
       operatorId: 'W-owner',
       legal: { plantBackElapsedDays: 2 },
     });
-    expect(overridden.blocks.map((block) => block.reason)).toContain(
+    // Plant-back does not gate a re-spray regardless of the supplied stamp.
+    expect(overridden.blocks.map((block) => block.reason)).not.toContain(
       'PLANT_BACK',
     );
   });
@@ -703,7 +705,11 @@ describe('SH-12 a spray chore requires the specialty and both certs', () => {
 
 describe('SH-14 delegation checks qualification before binding', () => {
   test('an unqualified hand is refused with an enabling tool', () => {
-    const state = queuedSprayOrder(hire(base(), 'W-DELEGATE'));
+    const hired = hire(base(), 'W-DELEGATE');
+    const state = queuedSprayOrder({
+      ...hired,
+      workerSeams: [{ workerId: 'W-DELEGATE', spendLimitCents: 10_000_000 }],
+    });
     const orderId = state.workOrders.at(-1)?.id ?? '';
     const result = invoke('delegate_work_order', state, {
       workOrderId: orderId,
@@ -715,7 +721,11 @@ describe('SH-14 delegation checks qualification before binding', () => {
   });
 
   test('the engine refuses without the qualification callback', () => {
-    const state = queuedSprayOrder(hire(base(), 'W-DELEGATE'));
+    const hired = hire(base(), 'W-DELEGATE');
+    const state = queuedSprayOrder({
+      ...hired,
+      workerSeams: [{ workerId: 'W-DELEGATE', spendLimitCents: 10_000_000 }],
+    });
     const orderId = state.workOrders.at(-1)?.id ?? '';
     const result = delegateWorkOrder(
       state,
@@ -729,9 +739,17 @@ describe('SH-14 delegation checks qualification before binding', () => {
   });
 
   test('a qualified spray hand is delegated successfully', () => {
-    const state = queuedSprayOrder(
+    const qualifiedState = queuedSprayOrder(
       qualified(hire(base(), 'W-DELEGATE'), 'W-DELEGATE'),
     );
+    const state = {
+      ...qualifiedState,
+      workerSeams: (qualifiedState.workerSeams ?? []).map((seam) =>
+        seam.workerId === 'W-DELEGATE'
+          ? { ...seam, spendLimitCents: 10_000_000 }
+          : seam,
+      ),
+    };
     const orderId = state.workOrders.at(-1)?.id ?? '';
     const result = invoke('delegate_work_order', state, {
       workOrderId: orderId,

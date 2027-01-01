@@ -133,3 +133,44 @@ the easement's acre removal actually bind (F3) so the trade is visible.
 - Year-end expiry sweep freeing `enterpriseUse` / `enrolledAcres`.
 - `landEnterpriseNavBucket` is a memo line excluded from NAV total (no double count).
 - Forged per-acre rates rejected at the boundary (`VALIDATION_ERROR`).
+
+## Implementation status (2026-12-31)
+
+Re-checked against the current tree. Several findings were already addressed by the
+in-tree `CF-*` / `T12-03` work before this pass; the rest were implemented and verified
+here. Evidence: `tests/land-enterprise-gates.test.ts` (13 pass) plus the fresh seed-1
+probes `probes/probe-hunting-lease-easement.fixed.seed1.ts`,
+`probes/probe-hunting-lease-partial.ts`, `probes/probe-hunting-lease-breach.ts` and
+`probes/probe-hunting-lease-sleep.seed1.ts`.
+
+| ID | Severity | Status | Files and symbols | Evidence |
+|---|---|---|---|---|
+| F1 | critical | Implemented and verified | `engine/land-enterprises.ts#hasActiveLandTenure` already matches a live agreement by `lease.leaseId === field.parcelId`; `engine/land-enterprises.ts#landEnterpriseStatusView` now also publishes per-field `tenureEligibility` (+ `enablingTool`) so the gate is discoverable before enrolling; `registry/land-enterprises.ts#enablingToolForEnrollFailure` maps the remaining tenure refusal to `create_lease` | seed-1 `enroll_land_enterprise {F-001, conservation_easement, 40}` -> `OK`, `260000c`, no `buy_land`; `tests/land-enterprise-gates.test.ts` "a fresh seed-1 field enrolls without a land buyout" |
+| F2 | high | Implemented and verified | `tools/tool-codes.ts` `TOOL_RESULT_CODE_LITERALS` now registers `UNKNOWN_DUTY` and `DUTY_OVERDUE` (`ALREADY_RESOLVED` was already registered) | dispatcher probe: wrong code -> `UNKNOWN_DUTY`; double honour -> `ALREADY_RESOLVED`; late honour -> `DUTY_OVERDUE`; test "duty refusals are registered result codes, never HARNESS_ERROR" |
+| F3 | high | Implemented and verified | `engine/agronomy.ts#createAgronomySystem` scales `cropGdd` by `croppingFractionForField(field)` so partial easement acres stop developing; planting/harvest acre gates (`rejectOversizedCroppingOrder` on both standard and zoned paths) were already wired; `tests/land-enterprise-gates.test.ts` test updated to assert the croppable-share scaling | `probes/probe-hunting-lease-partial.ts` seed 1: `plant_field {acres: 40}` on a 39/40 easement -> `ACRES_EXCEED_CROPPABLE {croppingAcres: 1}`; test "partial enrollment scales per-field crop development by croppable share" |
+| F4 | medium | Implemented and verified (in-tree) | `engine/land-enterprises.ts#publishedLandEnterpriseBands` publishes `paymentDueDayAdvisory: true` + `paymentAuthority: 'enrollment'`; each enrollment row carries `paymentDueDayAdvisory` | `probes/probe-hunting-lease-easement.fixed.seed1.ts` orientation record shows both flags; test "published bands carry a payment due day and the booking authority" |
+| F5 | medium | Implemented and verified | `engine/land-enterprises.ts#enrollLandEnterprise` returns `DUPLICATE_ENROLLMENT` for the same-year cycle guard; `registry/land-enterprises.ts#enablingToolForEnrollFailure` maps it to `get_land_enterprise_status`, never `create_lease` | probe: re-enrol after terminate -> `DUPLICATE_ENROLLMENT {enablingTool: get_land_enterprise_status}`; test "a same-year re-enrol after termination names the cycle guard" |
+| F6 | low | Implemented and verified | `engine/land-enterprises.ts#LAND_ENTERPRISES` carries `dutyId` (`stewardship` / `safety`), `publishedLandEnterpriseBands` and `LandEnterpriseDuty` publish it, and `honourLandEnterpriseDuty` accepts the stable id alongside the display label | probe: `duty_code: "stewardship"` -> `OK`; duty payload carries `dutyId`; test "duty refusals..." honours via the alias |
+| F7 | low | Implemented and verified | `registry/land-enterprises.ts#landEnterpriseToolEntries`: explicit hand-written `inputSchema` with `required` (allOf/anyOf, strict-ajv compatible) for all four tools | test "land-enterprise tool schemas declare their required arguments" |
+| F8 | medium | Blocked (environment) — measured | No code change. Measured cost: `probes/probe-hunting-lease-sleep.seed1.ts 1 1` -> `end_phase {wake_in_days: 1}` = 13,362 ms (13.4 s per simulated day). A 365-day season is ~80 minutes; the 30-day figure in the original audit (245,595 ms, 8.2 s/day) is the same order. Long-horizon dispatcher probing remains out of budget on this container | command + output in `probes/probe-hunting-lease-sleep.seed1.output.jsonl` |
+| F9 | low | Implemented through F3 (design resolved) | No band change. With F3 the easement acre removal binds: planting the committed acres is refused and partially committed fields lose development in proportion to the croppable share, so the `6,500c/ac` band is now a real land-use trade, not a free subsidy | `probes/probe-hunting-lease-partial.fixed.seed1.output.jsonl`; F3 tests |
+
+Adjacent pre-existing defect fixed because it made the loop unverifiable: `SHOCK_CATEGORIES` in
+`src/farmbench/engine/state/invariants-advanced-systems.ts` omitted `'seed'`, so the seed-1
+`SS-0-shock-seed-shortage` catalog shock made the *next* tool call after a round-budget phase
+advance fail with `INVARIANT_VIOLATION` ("[advanced systems] supply-shock record
+SS-0-shock-seed-shortage is invalid"). `'seed'` was added to the set.
+
+Two smaller stage-4 observations were also closed: `terminateLandEnterprise` and
+`honourLandEnterpriseDuty` on an already-expired term now return the registered `EXPIRED`
+code instead of `PRECONDITION_FAILED`. The effective duty due day for a late enrollment was
+already published on the enrollment row (`duties[].dueDay`) and the band's `dutyDueDay` is the
+baseline term; the missed-duty clawback remains the published 20% share (a design choice, not
+a defect).
+
+Stale reference artifact: `docs/reference/tools/operations-6.json` still carries the
+auto-generated (no-`required`, ~45 fallback key) schemas for the four land-enterprise tools.
+It is a `bun run api:manifest` generated artifact and was deliberately not regenerated here;
+re-running the manifest generator will pick the hand-written schemas up. Until then that
+file's land-enterprise entries are stale relative to `src/`, which affects only the docs
+reference surface, not runtime behaviour.

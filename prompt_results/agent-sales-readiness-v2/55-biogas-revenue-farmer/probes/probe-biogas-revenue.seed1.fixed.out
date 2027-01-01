@@ -1,0 +1,291 @@
+{
+  "seed": "1",
+  "orientation": {
+    "code": "OK",
+    "herdHead": 60,
+    "obsPower": {
+      "available": true,
+      "gridUp": true,
+      "seamPresent": false,
+      "outageDaysRemaining": 0,
+      "maxOutageDays": 30,
+      "availabilityFactor": 1,
+      "outageDaysUsedYear": 0,
+      "outageDaysTotalYear": 0,
+      "outageDaysUnservedYear": 0,
+      "maxOutageDaysPerYear": 60,
+      "reportAgainExtends": false,
+      "generatorFuelL": 0,
+      "generatorKw": 0,
+      "autoTransfer": false,
+      "installedAutomationLoadKw": 0,
+      "generatorReserveHours": 0,
+      "pausedAutomation": [],
+      "pausedAutomationAssetIds": [],
+      "criticalLoads": [],
+      "exportMeterKwh": 0,
+      "exportTariffCentsPerKwh": 8,
+      "exportCreditCents": 0,
+      "exportGridDown": false
+    },
+    "obsDigesterStatus": {
+      "installed": false,
+      "digesterId": null,
+      "herdHead": 60,
+      "requiredHead": 100,
+      "headShortfall": 40,
+      "gateMet": false,
+      "annualRevenueCents": 1500000,
+      "settledThisYear": false,
+      "lastSettledYearIndex": null,
+      "settlementDueDay": 365,
+      "feedstockRequiredKg": 3000,
+      "herdManureKg": 0,
+      "feedstockReady": false,
+      "digestateKgPerHeadPerSeason": 25,
+      "digestateRateKgPerAcre": 500,
+      "enablingTool": "buy_livestock"
+    }
+  },
+  "profitLeversAt60Head": {
+    "id": "digester",
+    "label": "Build a digester and sell biogas",
+    "tool": "build_digester",
+    "requires": "a qualifying herd",
+    "enablingTool": "buy_livestock",
+    "available": false,
+    "personaCritical": false,
+    "headShortfall": 40,
+    "requiredHead": 100
+  },
+  "herdGate": {
+    "code": "SCALE_NOT_MET",
+    "data": {
+      "requiredHead": 100,
+      "currentHead": 60,
+      "navDeltaCents": -1000000,
+      "annualRevenueCents": 1500000,
+      "enablingTool": "buy_livestock",
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    }
+  },
+  "powerGate": {
+    "buildCode": "PRECONDITION_FAILED",
+    "buildData": {
+      "reason": "power_unavailable",
+      "enablingTool": "buy_automation",
+      "secondaryEnablingTool": "refuel_generator",
+      "cashBeforeCents": 8741000,
+      "cashAfterCents": 8741000
+    },
+    "available": false
+  },
+  "build": {
+    "herdHead": 110,
+    "code": "OK",
+    "data": {
+      "digesterId": "DIGESTER-0-1",
+      "capitalCents": 2000000,
+      "annualRevenueCents": 1500000,
+      "navDeltaCents": -1000000,
+      "decommissionLiabilityCents": 200000,
+      "decommissionLiabilityTotalCents": 200000
+    },
+    "cashDelta": -2000000,
+    "structureResaleValueCents": 1200000,
+    "navBeforeCents": 22158100,
+    "navAfterCents": 21158100,
+    "navDeltaCents": -1000000,
+    "navDeltaMatchesAdvertised": true
+  },
+  "rebuild": {
+    "code": "ALREADY_BUILT"
+  },
+  "orientationAfterBuild": {
+    "digesterStatus": {
+      "installed": true,
+      "digesterId": "DIGESTER-0-1",
+      "herdHead": 110,
+      "requiredHead": 100,
+      "headShortfall": 0,
+      "gateMet": true,
+      "annualRevenueCents": 1500000,
+      "settledThisYear": false,
+      "lastSettledYearIndex": null,
+      "settlementDueDay": 365,
+      "feedstockRequiredKg": 5500,
+      "herdManureKg": 0,
+      "feedstockReady": false,
+      "digestateKgPerHeadPerSeason": 25,
+      "digestateRateKgPerAcre": 500,
+      "enablingTool": "settle_biogas_revenue"
+    },
+    "salesEnergyExport": null
+  },
+  "digesterStatusAfterBuild": {
+    "installed": true,
+    "digesterId": "DIGESTER-0-1",
+    "herdHead": 110,
+    "requiredHead": 100,
+    "headShortfall": 0,
+    "gateMet": true,
+    "flatRevenue": true,
+    "annualRevenueCents": 1500000,
+    "feedstockKgPerHeadPerSeason": 50,
+    "requiredFeedstockKg": 5500,
+    "herdManureKg": 0,
+    "digestateKgPerHeadPerSeason": 25,
+    "digestateRateKgPerAcre": 500,
+    "decommissionLiabilityCents": 200000,
+    "condition": 100,
+    "settlementDueDay": 365,
+    "lastSettledYearIndex": null,
+    "settledThisYear": false,
+    "digestateLots": [],
+    "enablingTool": "settle_biogas_revenue"
+  },
+  "settleBeforeDueDay": {
+    "code": "NOT_DUE",
+    "data": {
+      "settlementDueDay": 365,
+      "currentDay": 1,
+      "enablingTool": "settle_biogas_revenue",
+      "cashBeforeCents": 6741000,
+      "cashAfterCents": 6741000
+    }
+  },
+  "settle": {
+    "head": 110,
+    "code": "OK",
+    "grossRevenueCents": 1500000,
+    "annualRevenueCents": 1500000,
+    "netCashCents": 1491750,
+    "cashDelta": 1491750,
+    "otherIncomeDelta": 1505500,
+    "feedstockRequiredKg": 5500,
+    "feedstockKg": 5500,
+    "herdManureKgBefore": 11000,
+    "herdManureKgAfter": 5500,
+    "digestateKg": 2750,
+    "digestateValueCents": 5500,
+    "digestateCostCents": 2750
+  },
+  "settleReplay": {
+    "code": "ALREADY_SETTLED"
+  },
+  "resaleShare": {
+    "structureResaleValueCents": 1200000,
+    "sellStructure": {
+      "code": "PRECONDITION_FAILED",
+      "data": {
+        "structureId": "DIGESTER-0-1",
+        "reason": "structure backs a digester",
+        "enablingTool": "retire_enterprise",
+        "cashBeforeCents": 6741000,
+        "cashAfterCents": 6741000
+      }
+    },
+    "retire": {
+      "code": "OK",
+      "data": {
+        "target": "digester",
+        "retired": 1,
+        "realizedProceedsCents": 1200000,
+        "releasedDecommissionLiabilityCents": 200000,
+        "decommissionCashPaidCents": 200000,
+        "unpaidDecommissionCents": 0,
+        "strandedDigestateKg": 0,
+        "strandedDigestateCents": 0
+      }
+    },
+    "retireCashDelta": 1000000
+  },
+  "digestate": {
+    "noLot": {
+      "code": "INVENTORY_SHORT",
+      "data": {
+        "enablingTool": "settle_biogas_revenue",
+        "engineCode": "NO_DIGESTATE_INPUT",
+        "cashBeforeCents": 6741000,
+        "cashAfterCents": 6741000
+      }
+    },
+    "code": "OK",
+    "data": {
+      "fieldId": "F-001",
+      "digestateLotId": "DIGESTATE-DIGESTER-0-1-0",
+      "digestateKg": 2750,
+      "appliedRateKgPerAcre": 69,
+      "consumedValueCents": 5500,
+      "nitrogenKgHa": 13,
+      "residueKgHaAdded": 42,
+      "lastDigestateDay": 365,
+      "lastDigestateYearIndex": 0
+    },
+    "nitrogenKgHaDelta": 13,
+    "residueKgHaAfter": 42,
+    "sameDayReplay": {
+      "code": "ALREADY_APPLIED",
+      "data": {
+        "fieldId": "F-001",
+        "lastDigestateDay": 365,
+        "lastDigestateYearIndex": 0,
+        "enablingTool": "get_fields",
+        "cashBeforeCents": 8232750,
+        "cashAfterCents": 8232750
+      }
+    }
+  },
+  "callerPrice": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "tool": "settle_biogas_revenue",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        },
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ],
+      "ignoredArgs": [
+        "priceCents"
+      ],
+      "cashBeforeCents": 6741000,
+      "cashAfterCents": 6741000
+    },
+    "cashDelta": 0
+  },
+  "validSettleAfterRejectedPrice": {
+    "code": "OK",
+    "data": {
+      "flatRevenue": true,
+      "annualRevenueCents": 1500000,
+      "grossRevenueCents": 1500000,
+      "netCashCents": 1491750,
+      "feedstockHead": 110,
+      "feedstockRequiredKg": 5500,
+      "feedstockKg": 5500,
+      "herdManureKgBefore": 11000,
+      "herdManureKgAfter": 5500,
+      "digestateKg": 2750,
+      "digestateValueCents": 5500,
+      "digestateCostCents": 2750,
+      "digestateProductionCostCents": 5500,
+      "revenueCents": 1500000,
+      "flatCashCents": 1500000,
+      "digestateCoproductCents": 5500,
+      "coproductInventoryCents": 5500
+    },
+    "cashDelta": 1491750
+  },
+  "tickProbe": {
+    "ticks": 8,
+    "ms": 15202,
+    "digesterStillInstalled": true,
+    "lastSettledYearIndex": null
+  }
+}

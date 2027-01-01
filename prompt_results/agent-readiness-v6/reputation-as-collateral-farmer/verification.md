@@ -97,3 +97,31 @@ Occurrence counts from `rg -o <symbol> src/farmbench --glob '!*.json' | wc -l`.
 - Runtime probes: 0 (not authorized); runtime behaviour is **not re-probed**.
 - Still-open re-audit items: REP-01 (narrowed to agronomist + contractor fees), REP-02 (band blacklist recovery), plus new REP-03…REP-07.
 
+
+---
+
+# Implementation verification (2026-12-31)
+
+Re-ran against the current shared checkout after implementing REP-01 … REP-07.
+
+## Commands run
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-reputation-as-collateral-farmer.test.ts` → **21 pass, 0 fail** (REP-01 … REP-07 regressions).
+- `timeout 180 bun test tests/unit/engine/buyer-standing-authority.test.ts` → **10 pass, 0 fail**.
+- `timeout 180 bun test tests/unit/contractmarket-fixes-buyer-standing.test.ts` → **5 pass, 0 fail**.
+- `timeout 180 bun test tests/contractor-quote.test.ts` → **18 pass, 0 fail**.
+- `timeout 180 bun test tests/unit/engine/enh-slice-17.test.ts` → **14 pass, 3 fail**; the two regulator-standing contract tests pass, the three failures are in the unrelated donation standing cap (concurrently modified `community.ts` in this shared checkout).
+- `timeout 180 bunx biome check --write <touched files>` then `timeout 180 bunx biome check tests/unit/agent-readiness-v6-reputation-as-collateral-farmer.test.ts` → clean for the new test; remaining formatter diagnostics in `observe-views.ts` / `markets.ts` originate from files concurrently edited in the shared checkout.
+- `timeout 180 bun run lat-coverage` → repo-wide pre-existing failures (983 source files, 33 unanchored, 16 unreferenced, 12 duplicate, 472 test files unanchored). The new test file carries `@lat: [[unit#Unit test suite#agent-readiness-v6-reputation-as-collateral-farmer]]`; no new lat.md anchor is broken.
+
+## Verification summary
+
+- REP-01: agronomist fee 15,000→14,250 at standing 100; contractor `feeMultiplier(50)=1`, `feeMultiplier(100)=0.95`; published and charged rates agree.
+- REP-02: band-blacklist buyer blocks with `enablingTool: 'rebuild_buyer_trust'`; `get_market_standing` exposes `band: 'blacklisted'`, `blacklistCause: 'band'`, `nextEnablingTool`; a paid rebuild restores blended score to 20 and clears the block; band alert emitted.
+- REP-03: 18 × 50,000c partial sales and one 900,000c sale both move the buyer +2; zero/sub-milestone revenue moves nothing.
+- REP-04: clean audited compliance year awards regulator +1; violation year does not; `nextEnablingTool` is `get_notices` (open violation) or `get_nmp_status` (clean).
+- REP-05: standing events have unique ids, dedupe on replay, cap at 50 newest-first and survive the reload invariant.
+- REP-06: `reputationSeed` carries prior standing and a recorded default into a fresh opening; `farm-career-2y` publishes a 730-day scenario.
+- REP-07: `spotQuoteForLot` uses blended `getBuyerStanding(...).priceMultiplier`; delivery standing is folded identically to the settlement path.
+
+No report-folder probes or full-suite runs were executed.

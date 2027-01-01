@@ -34,6 +34,10 @@ A ewe becomes a `lame_ewe` cull at BCS ≤ 2, health < 75 or disease; a healthy 
 
 - **SH-08 (Low):** `cullClassForHerd` sheep branch hard-codes `2190` instead of `SPECIES_GROWTH_CURVES.sheep.lifespanDays`. It matches today; drag-free after fix.
 
+## Post-remediation status (2026-12-30)
+
+SH-08 is implemented and verified in `tests/unit/entity-readiness/animals-sheep.test.ts`: the sheep cull branch reads `SPECIES_GROWTH_CURVES['sheep']?.lifespanDays ?? 2190`, and mutating the curve moves the `lame_ewe` threshold. Verdict for this stage: **Fully functional (technical support)**.
+
 ## Required verification
 
 A fixed-seed probe should confirm a low-BCS ewe reports `lame_ewe`, a healthy lamb below 19 kg is refused as not weanable/underweight, and a withdrawn ewe cannot be sold through `manage_livestock sell`, `cull_livestock`, or `send_to_processing`.

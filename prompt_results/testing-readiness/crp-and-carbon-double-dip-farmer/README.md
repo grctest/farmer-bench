@@ -4,6 +4,19 @@ Audit of `prompts/testing_prompts/27-crp-and-carbon-double-dip-farmer.md` agains
 
 ## Verdict
 
+**Implemented and verified — all findings (F1–F7) are closed; no CRP/carbon double-dip path remains open.**
+
+- F1 (High): the CRP October sweep now withholds the rental (fines 25,000 c, unenrolls, posts `CRP_BREACH`) when a current-year `crp_planting` violation was recorded on the parcel, and a failed cash-crop stand no longer escapes the check. Probe seed 1 confirms rental withheld and parcel unenrolled; `tests/unit/engine/crp-carbon-double-dip.test.ts` covers both paths.
+- F2 (High): `file_log_entry` now upgrades a machine-filled work-order entry instead of returning `ALREADY_FILED`, and corroborated completed work orders count as filed evidence. Regression test + existing dispatcher test pass.
+- F3 (Medium): `enroll_crp` now rejects a parcel already under an ecosystem claim with `PROGRAM_CONFLICT` (`crpEcosystemConflict`), symmetric with the ecosystem-after-CRP guard.
+- F4 (Medium): observation publishes `permanenceYears` and `earlyExitClawbackMultiplier` on the program catalogue and record terms, and both enrollment tool descriptions disclose the 2× clawback.
+- F5 (Medium): `ecosystemPermanenceClawback` and `ecosystemPendingClawbackCents` charge only a settled payment (0 when unsettled, 2× once settled).
+- F6 (Low) and F7 (Informational): both were already resolved in the tree (malformed evidence no longer latches the field-year; the season tool and term are published) and are pinned by existing tests.
+
+Anything originally flagged that is still open: none. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).
+
+## Original audit verdict (2026-12-29, kept for history)
+
 **Partially verified — integrity gates fire on the engine path, but one paid CRP double-dip is reachable and the ecosystem evidence path is broken (fails closed).**
 
 - The engine-level guards behave as intended when exercised directly: `crpRentalNight` withholds a CRP rental on a live cash crop, `verifyEcosystemCreditsFromState` fails closed without filed evidence, `ecosystemPermanenceClawback` claws back 2× on early exit, `ecosystemNavCents` drops to 0 for rejected/settled/cancelled records.

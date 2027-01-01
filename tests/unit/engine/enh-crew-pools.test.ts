@@ -9,7 +9,12 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   BASE_POOL_CREW_DAYS,
+  CONTRACTOR_CANCELLATION_PCT,
   CONTRACTOR_SERVICE_IDS,
+  contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
+  contractorContext,
+  contractorPriceRateCents,
   contractorWeekQuote,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import { settleDueContractorBookings } from '../../../src/farmbench/engine/coop-system.ts';
@@ -127,11 +132,28 @@ describe('crew pool configuration', () => {
         6,
         state.clock.yearIndex,
       );
+      const context = contractorContext(
+        state,
+        row.service,
+        6,
+        state.clock.yearIndex,
+      );
       expect(row.label.length).toBeGreaterThan(0);
       expect(row.poolCrewDays).toBe(quote.poolCrewDays);
-      expect(row.bookedCrewDays).toBe(quote.bookedCrewDays);
-      expect(row.remainingCapacityPct).toBe(quote.remainingCapacityPct);
+      expect(row.bookedCrewDays).toBe(
+        quote.bookedCrewDays + (context.bookedCrewDays ?? 0),
+      );
+      expect(row.remainingCapacityPct).toBe(
+        contractorAdjustedRemainingPct(quote, context),
+      );
+      expect(row.availableCrewDays).toBe(
+        contractorAvailableCrewDays(quote, context),
+      );
+      expect(row.quotedRateCents).toBe(
+        contractorPriceRateCents(quote, context),
+      );
     }
+    expect(status.cancellationPct).toBe(CONTRACTOR_CANCELLATION_PCT);
     // The engine keeps one base pool entry per service; the seeded draw keys
     // on the service id, so the two quotes can never share a pool figure.
     expect(BASE_POOL_CREW_DAYS.plant).not.toBe(BASE_POOL_CREW_DAYS.drill);
@@ -332,8 +354,8 @@ describe('haul crew hire', () => {
       { catalog, seed: SEED },
     );
     expect(current.code).toBe('OK');
-    // Day 5 rolls to next year: its raw day range overlaps this year's
-    // booking, but the absolute-day check must accept it.
+    // Day 5 rolls to next year: a window that stays inside the nine-week
+    // booking horizon is accepted and stamped with the next year index.
     const nextYear = hire.invoke(
       current.state,
       {
@@ -341,11 +363,17 @@ describe('haul crew hire', () => {
         fieldId,
         bookOnly: true,
         startDay: 5,
-        endDay: 355,
+        endDay: 10,
       },
       { catalog, seed: SEED },
     );
     expect(nextYear.code).toBe('OK');
+    const nextYearItem = nextYear.state.scheduled.find(
+      (item) =>
+        item.kind === 'contractor_booking' &&
+        item.contractorSpec?.startDay === 5,
+    );
+    expect(nextYearItem?.dueYearIndex).toBe(1);
   });
 
   test('a next-year booking beyond the eight-week horizon is refused', () => {

@@ -137,3 +137,60 @@ exercised live over four simulated days.
 - Fixed-seed probe scripts: 3, all exited 0.
 - Unit tests: 18 pass / 0 fail.
 
+
+## Implementation verification (2026-12-31)
+
+Re-ran the narrow checks for the files touched by the fixes. The earlier audit evidence above is
+kept intact; this section records the post-fix verification.
+
+### Code changes verified
+
+| File | Change |
+|---|---|
+| `src/farmbench/engine/active-domains.ts` | `activeDomains` adds `land` when a parcel is `owned`; `domainCapabilityMap` has a `land` row (`activationTool: 'buy_land'`, independent `ownedLandPopulated` evidence) |
+| `src/farmbench/tools/registry.ts` | `REQUIRED_TOOL_ARGS.record_farm_plan` requires all three money integers |
+| `src/farmbench/engine/farm-plan.ts` | `pruneSupersededFarmPlans` at the cap; collision-free per-year plan id suffix |
+| `lat.md/state-model.md` | Active domains documents land activation on an owned parcel |
+| `src/_elysia/app/tests/domain-coverage.test.ts` | `REAL_DOMAINS` includes `land` |
+| `tests/unit/engine/farm-plan.test.ts` | New regression tests for fieldless rejection and cap pruning |
+| `tests/unit/engine/activated-domain-coverage.test.ts` | New regression test for `buy_land` → `land` domain/capability |
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/farm-plan.test.ts` | **8 pass / 0 fail** (includes `a fieldless filing is rejected at the dispatcher boundary`, `superseded amendments are pruned at the archive cap so new years can file`) |
+| `bun test tests/unit/engine/activated-domain-coverage.test.ts` | **14 pass / 0 fail** (includes `buy_land activates the land domain and its capability row`) |
+| `bun test src/_elysia/app/tests/domain-coverage.test.ts` | **1 pass / 0 fail** |
+| `bun test tests/unit/tools/schema-rollout.test.ts` | **2 pass / 0 fail** |
+| `bunx biome check <touched files>` | exit 0 (2 pre-existing-style warnings) |
+| `lat check` | no errors in `lat.md/state-model.md`; 278 pre-existing errors elsewhere in `lat.md`/tests |
+
+### Fixed-seed probes (`seed: "1"`)
+
+- `/tmp/probe-pivot.seed1.ts` — before fix: `record_farm_plan {}` → `OK` all-zero plan;
+  `domains` after bee+land pivot did not include `land`. After fix:
+  - `record_farm_plan {}` → `VALIDATION_ERROR` (`must have required property 'plannedRevenueCents'`, etc.);
+  - `manage_bees {action:'establish'}` → `OK`;
+  - `buy_land {parcelId:'home_place_40'}` → `OK`;
+  - post-pivot `domains = ["farm","livestock","apiary","bees","machinery","storage","land"]`;
+  - post-pivot capability rows include `["land",true,true]` and `["bees",true,true]`.
+- `/tmp/probe-f5-invariant.seed1.ts` — 6 years × 2 filings (12 plans) then a new year:
+  - before fix: `RECORD_CAP_EXCEEDED`;
+  - after fix: `OK` (`FARMPLAN-6-1`), archive pruned to 7 year-root plans,
+    `assertStateInvariants` PASS; a follow-up amendment yields revision 1 with supersedes link and
+    `assertStateInvariants` PASS.
+
+### Pre-existing unrelated test failure
+
+`bun test tests/unit/tools/reference-drift.test.ts` fails on committed-manifest drift
+(`toolCount` 536 vs 531) and a missing `set_automation.ruleType` schema key. These are unrelated to
+this report and were not modified.
+
+### Environment note (concurrent workspace edit)
+
+At 10:36 UTC a parallel workspace edit left `src/farmbench/tools/registry/info-economy.ts` with a
+duplicated `import {` (syntax error), which temporarily prevented any module that imports the tool
+registry from loading (including the full multi-day pivot probe). All test/probe results recorded
+above were captured before that concurrent edit landed and after the implementation changes in this
+report; the broken file is unrelated to this report's findings and was not modified here.

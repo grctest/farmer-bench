@@ -64,3 +64,10 @@ and respect the §179 cap and phase-out.
 it cannot select expense-vs-depreciate or an asset cost, it only changes the MACRS
 life on above-cap basis, its what-if readout args are hidden from the provider schema,
 and the §179 basis is never consumed across years.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-01 (year-scoped §179 basis), TAX-AF-02 (provider schema), TAX-AF-03 (per-asset
+`assetId`/`method` expense-versus-depreciate and honoured cost/limit election),
+TAX-AF-09 (non-degenerate qualified-farmer test) and TAX-AF-11 (prepaid cap from actual
+spend) are implemented and verified. Stage verdict now: **Fully functional (technical)**.

@@ -3,6 +3,8 @@
  * deterministic, reversible, and never changing the tool registry, farm state
  * or canonical call semantics (perturbed calls translate back before dispatch).
  */
+
+import { findTool } from '../tools/registry.ts';
 import type { BatchCall } from './dispatcher.ts';
 
 /** Named perturbation profile id variant used across perturbation. */
@@ -115,6 +117,17 @@ export function perturbedToolName(
     : `${name}${profile.toolSuffix}`;
 }
 
+/**
+ * Single visible-name projection shared by the prompt, core argument list,
+ * template lines and prompt-side alert projection.
+ */
+export function visibleToolName(
+  name: string,
+  id: PerturbationProfileId | undefined,
+): string {
+  return perturbedToolName(name, id);
+}
+
 /** Restores the canonical tool name from a perturbed alias. */
 export function canonicalToolName(
   name: string,
@@ -180,7 +193,7 @@ function translateMetricAreas(
 export function translatePerturbedCall(
   call: BatchCall,
   id: PerturbationProfileId | undefined,
-  unitsHint = false,
+  unitsHint: boolean = perturbationProfile(id).areaUnit === 'hectares',
 ): BatchCall {
   const profile = perturbationProfile(id);
   let args = call.args;
@@ -193,8 +206,20 @@ export function translatePerturbedCall(
       args = reverseKeys(args as Record<string, unknown>);
     }
   }
+  const suffix = profile.toolSuffix;
+  const canonical = canonicalToolName(call.name, id);
+  // Under a suffix profile an agent-supplied canonical registry name is an
+  // alias violation; turn it into an unknown name so the dispatcher returns
+  // UNKNOWN_TOOL instead of silently accepting the un-renamed spelling.
+  // Unknown names stay untouched so their own UNKNOWN_TOOL verdict fires.
+  const name =
+    suffix !== undefined &&
+    canonical === call.name &&
+    findTool(call.name) !== undefined
+      ? `${call.name}${suffix}${suffix}`
+      : canonical;
   return {
-    name: canonicalToolName(call.name, id),
+    name,
     args: args ?? {},
     ...(call.callId === undefined ? {} : { callId: call.callId }),
   };
@@ -230,8 +255,19 @@ export function applyPromptPerturbation(
   if (profile.toolSuffix !== undefined) {
     perturbed = perturbed.replace(
       /^Available tools: (.*)\.$/m,
-      (_match, list: string) =>
-        `Available tools: ${perturbedToolList(list.split(', '), id).join(', ')}.`,
+      (_match, list: string) => {
+        // The trailing `(+N more in native schemas)` marker is metadata, not
+        // a tool name; split it off before applying the alias list.
+        const marker = list.match(
+          /^(.+?)(\s*\(\+\d+ more in native schemas\))$/,
+        );
+        const names = marker?.[1] ?? list;
+        const tail = marker?.[2] ?? '';
+        return `Available tools: ${perturbedToolList(
+          names.split(', '),
+          id,
+        ).join(', ')}${tail}.`;
+      },
     );
   }
   const lines: string[] = [];
@@ -247,7 +283,7 @@ export function applyPromptPerturbation(
   }
   if (profile.areaUnit === 'hectares') {
     lines.push(
-      'Interface variant: areas are displayed in hectares; submit areas in acres (convert hectares to acres) using the existing acres argument name; money stays in cents.',
+      'Interface variant: areas are displayed and accepted in hectares using the existing acre-named arguments (values are converted back to canonical acres); money stays in cents.',
     );
   }
   if (profile.rewordPrompt && rewordMap !== undefined) {

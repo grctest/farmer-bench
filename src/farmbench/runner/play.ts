@@ -26,6 +26,7 @@ import {
 import {
   applyObservability,
   type ObservabilityLevel,
+  observabilityKnobsFor,
 } from './observability.ts';
 import {
   type PerturbationProfileId,
@@ -173,13 +174,21 @@ export function playBriefing(
   options: PlayOptions = play.options,
 ): string {
   const { state } = play.session.run;
-  const observationSource = buildObservation(state);
+  const observationSource = buildObservation(state, {
+    catalog: play.session.run.catalog,
+    seed: play.session.run.seed,
+  });
+  const briefingKnobs =
+    options.observability === undefined
+      ? undefined
+      : observabilityKnobsFor(state.runConfig, options.observability);
   const observation: Observation =
     options.observability === undefined
       ? observationSource
       : applyObservability(observationSource, {
           level: options.observability,
           seed: play.session.run.seed,
+          ...(briefingKnobs === undefined ? {} : { knobs: briefingKnobs }),
         });
   const lines = [
     `Day ${observation.day}, ${observation.phase} — cash ${observation.finance.cashCents}c, debt ${observation.finance.debtCents}c.`,

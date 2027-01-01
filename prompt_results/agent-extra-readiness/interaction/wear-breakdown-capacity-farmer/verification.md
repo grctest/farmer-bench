@@ -79,3 +79,45 @@ Probe determinism notes:
 
 Coverage: 9 findings; all have a file/symbol live-caller chain and/or a
 `--seed 1` probe.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Re-run from the repository root against the implemented fixes. Original audit
+evidence above is preserved; this section records fresh commands and results.
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer/probes/probe-03-layup.seed1.ts` | PASS — day-1 Night now `laidUpCount: 0`, `capacity.machines: 10`, `frozenByTemperature: false`; no calendar-only lay-up. |
+| `bun prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer/probes/probe-02-wear-breakdown.seed1.ts` | PASS — breakdown emits `MACHINE_BREAKDOWN`, persists `repairResumeWorkOrderIds: ["WO-001"]`; completion charges `155455`c to repairs, emits `REPAIR_COMPLETED`, order returns to `active` on the same pass. |
+| `bun prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer/probes/probe-04-repair-delay.seed1.ts` | PASS — `chargedQuoteCents: 155455` equals `repairQuote.totalCents` and the ledger debit; slot withheld for 2 days and returned; `auditFullConditionQuoteCents` now the only full-condition audit label (probe reader updated). |
+| `bun test tests/unit/engine/wear-breakdown-capacity-readiness.test.ts` | PASS — 5 tests, 26 expects: breakdown charge/notice/resume + replay idempotency; capacity per-cause counts + laid-up asset watch; repair quote label; winter lay-up rollover; four distinct machinery lenses. |
+| `bun test tests/unit/engine/p0-machinery-integrity.test.ts tests/unit/runner/cold-start-lens.test.ts` | PASS — 10 tests (updated audit-quote field name; existing spring/winter lay-up and cold-soak lens). |
+| `bun test tests/unit/engine/enh-slice-13b.test.ts tests/unit/engine/flood-machinery-emergency.test.ts` | PASS — 26 tests. |
+| `bunx biome check --diagnostic-level=error <all touched files>` | PASS — no errors in the touched files. |
+| `lat check` | Executed after the `lat.md/machinery-labor.md` update; exit code 0 with 279 pre-existing repository-wide errors (unrelated missing sections/long paragraphs). No new diagnostics were introduced by the changed line. |
+
+### Stale reference artifacts (not regenerated here)
+
+The four machinery counterfactual lens transforms changed from a single static
+SOUND/WORN patch (and an identity lay-up transform) to distinct real seams
+(F3). Therefore the committed lens entries in
+`docs/reference/scripted-year-baseline.json` for
+`cold-start-machinery-farmer`, `equipment-winter-lay-up-farmer`,
+`flood-machinery-emergency-farmer` and `50-machine-age-condition-farmer`
+(`carefulHash`, `controlHash`, `deltaCents`) are stale. Per the task guardrails
+no golden/reference regeneration was run (`bun run golden:update` /
+`bun run reference:year` are prohibited here). Comparability impact: the
+reference baseline still validates the old collapsed counterfactual; a
+`reference:year` regeneration is required before comparing year-scale lens
+numbers against the fixed engine.
+
+### Unrelated pre-existing failure observed during a broader pair run
+
+`bun test tests/unit/engine/machinery-09-gaps.test.ts tests/unit/engine/machinery-configuration-uptime.test.ts`
+resulted in 40 pass / 1 fail: the "run-dry idles diesel work until delivery" test
+expects `refuel` to return `OK` but receives `FUEL_DELIVERY_SCHEDULED`. That
+refuel scheduling path is outside this report's touched files and was not
+modified here (likely concurrent work in the shared tree); it is recorded for
+honesty and not counted as part of this lens.

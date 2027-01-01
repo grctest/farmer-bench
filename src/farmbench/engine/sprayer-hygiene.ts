@@ -9,23 +9,12 @@ import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import { machineDelivered } from './machinery.ts';
+import { PRODUCT_MODE, productMode } from './spray-product-mode.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Hygiene seam and records]]
 // @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover]]
-/** Published mode-of-action classes for the four catalog crop-protection products. */
-export const PRODUCT_MODE = {
-  'herbicide-broadleaf': 'broadleaf',
-  'herbicide-grass': 'grass',
-  'insecticide-generic': 'insecticide',
-  'fungicide-generic': 'fungicide',
-  'fungicide-blight': 'fungicide',
-} as const;
-
-/** Mode of action of one product id, when published. */
-export function productMode(productId: string): string | undefined {
-  return PRODUCT_MODE[productId as keyof typeof PRODUCT_MODE];
-}
+export { PRODUCT_MODE, productMode };
 
 /** Upper bounds on retained hygiene records. */
 export const MAX_SPRAYER_MACHINES = 12;
@@ -99,9 +88,10 @@ export interface BoomSpillRecord {
   readonly containedDay?: number | undefined;
 }
 
-/** One bounded stored pesticide lot. */
+/** One bounded stored pesticide lot, linked to the inventory lot it describes. */
 export interface PesticideStorageRecord {
   readonly productId: string;
+  readonly lotId: string;
   readonly quantityL: number;
   readonly expiryYearIndex: number;
   readonly expiryDay: number;
@@ -148,6 +138,24 @@ export type HygieneResult =
 /** Returns the retained hygiene state, or undefined when absent. */
 export function hygieneFor(state: FarmState): SprayerHygieneState | undefined {
   return state.extendedSystems?.sprayerHygiene;
+}
+
+/**
+ * True when an apiary id resolves to a live colony on the farm. A notice for a
+ * typo/departed apiary must never count as spray coverage, so every notice read
+ * goes through this one identity check.
+ */
+export function noticeApiaryActive(
+  state: FarmState,
+  apiaryId: string,
+): boolean {
+  if (typeof apiaryId !== 'string' || apiaryId.length === 0) return false;
+  return state.apiary.some(
+    (entry) =>
+      entry.colony.id === apiaryId &&
+      entry.colony.population > 0 &&
+      entry.colony.healthPct > 0,
+  );
 }
 
 /** True when a machine id has been registered into the hygiene domain. */
@@ -254,7 +262,7 @@ export function registerSprayer(
   const current = hygieneFor(state);
   const machines = current?.machines ?? [];
   if (machines.some((machine) => machine.machineId === machineId)) {
-    return { ok: false, code: 'ALREADY_CONTAINED' };
+    return { ok: false, code: 'ALREADY_REGISTERED' };
   }
   if (machines.length >= MAX_SPRAYER_MACHINES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
@@ -410,9 +418,7 @@ export function contaminationFactor(
   const value =
     machineId === undefined
       ? (hygiene.contaminationByField[fieldId] ?? 0)
-      : (hygiene.contaminationByMachine?.[machineId]?.[fieldId] ??
-        hygiene.contaminationByField[fieldId] ??
-        0);
+      : (hygiene.contaminationByMachine?.[machineId]?.[fieldId] ?? 0);
   return Math.max(0, Math.min(CONTAMINATION_EFFICACY_CAP, value));
 }
 
@@ -494,6 +500,19 @@ export function sprayResidueRefusal(
     residueShare,
     ignoredArgs,
   };
+}
+
+/**
+ * Lot-level outlet projection of `sprayResidueRefusal`: a lot harvested from a
+ * field with a severe residue debit refuses every consumption outlet with the
+ * same code and cleanout tool.
+ */
+export function lotSprayResidueRefusal(
+  state: FarmState,
+  lot: { readonly fieldId?: string | undefined },
+): SprayResidueRefusal | undefined {
+  if (lot.fieldId === undefined || lot.fieldId.length === 0) return undefined;
+  return sprayResidueRefusal(state, { fieldId: lot.fieldId });
 }
 
 /** Deterministic boom-spill record id: one id per machine, field and day. */
@@ -710,11 +729,49 @@ export function cleanSprayer(
     CLEANOUT_COST_CENTS,
     `Sprayer cleanout: ${machineId}`,
   );
+  const withHours = debitCleanoutHours(paid);
   return {
     ok: true,
-    state: paid,
-    data: { id: machineId, costCents: CLEANOUT_COST_CENTS },
+    state: withHours,
+    data: {
+      id: machineId,
+      costCents: CLEANOUT_COST_CENTS,
+      labourHours: CLEANOUT_LABOUR_HOURS,
+      waterLitres: CLEANOUT_WATER_LITRES,
+    },
   };
+}
+
+/** Charges the cleanout's owner labour hours and water draw to the farm. */
+function debitCleanoutHours(state: FarmState): FarmState {
+  const wellbeing = state.extendedSystems?.wellbeing;
+  const hours =
+    wellbeing === undefined
+      ? undefined
+      : Math.min(24, (wellbeing.workedHoursToday ?? 0) + CLEANOUT_LABOUR_HOURS);
+  let next =
+    wellbeing === undefined || hours === undefined
+      ? state
+      : {
+          ...state,
+          extendedSystems: {
+            ...state.extendedSystems,
+            wellbeing: { ...wellbeing, workedHoursToday: hours },
+          },
+        };
+  const rights = next.water?.rights;
+  if (rights === undefined || rights.length === 0) return next;
+  let remainingMl = CLEANOUT_WATER_LITRES / 1_000_000;
+  const debitedRights = rights.map((right) => {
+    if (remainingMl <= 1e-12) return right;
+    const room = Math.max(0, right.annualLimitMl - right.usedMl);
+    const take = Math.min(room, remainingMl);
+    if (take <= 0) return right;
+    remainingMl -= take;
+    return { ...right, usedMl: right.usedMl + take };
+  });
+  next = { ...next, water: { ...next.water, rights: debitedRights } };
+  return next;
 }
 
 /**
@@ -858,11 +915,8 @@ export function notifyPollinators(
   if (state.fields.every((field) => field.id !== fieldId)) {
     return { ok: false, code: 'UNKNOWN_FIELD' };
   }
-  if (
-    apiaryId.length > 0 &&
-    state.apiary.every((entry) => entry.colony.id !== apiaryId)
-  ) {
-    return { ok: false, code: 'UNKNOWN_ID' };
+  if (!noticeApiaryActive(state, apiaryId)) {
+    return { ok: false, code: 'UNKNOWN_APIARY' };
   }
   // FIFO with expiry: a notice past its published validity is useless, and the
   // oldest live notice is dropped so a new bloom spray stays coordinable.
@@ -927,7 +981,11 @@ export function bindPollinatorNoticeToOrder(
   let boundId: string | undefined;
   const notices = current.notices.map((notice) => {
     if (boundId !== undefined) return notice;
-    if (notice.fieldId !== fieldId || notice.sprayOrderId !== undefined) {
+    if (
+      notice.fieldId !== fieldId ||
+      notice.sprayOrderId !== undefined ||
+      !noticeApiaryActive(state, notice.apiaryId)
+    ) {
       return notice;
     }
     const noticeOrdinal = notice.yearIndex * 365 + notice.day;
@@ -944,62 +1002,78 @@ export function bindPollinatorNoticeToOrder(
   return withHygiene(state, { ...current, notices });
 }
 
-/** Records a stored pesticide lot with a priced shelf life. */
+/** Upper bound on a stored pesticide's declared shelf life (days). */
+export const MAX_SHELF_LIFE_DAYS = 730;
+
+/**
+ * Records storage metadata for a pesticide lot the farm already owns. The
+ * inventory lot is the purchase truth: quantity is derived from it (never
+ * conjured), the product must match, and a lot can be stored once. Shelf life
+ * is an absolute-day span so a late-year lot keeps its full window.
+ */
 export function inventoryPesticide(
   state: FarmState,
   productId: string,
   quantityL: number,
   shelfLifeDays: number,
   clock: SimClock,
-  unitCostCentsPerL?: number,
+  _unitCostCentsPerL?: number,
+  lotId?: string,
 ): HygieneResult {
   const current = hygieneFor(state);
   if (current === undefined) return { ok: false, code: 'NOT_FOUND' };
+  if (productMode(productId) === undefined) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (lotId === undefined || lotId.length === 0) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  const lot = state.inventory.find((candidate) => candidate.id === lotId);
+  if (lot === undefined) return { ok: false, code: 'UNKNOWN_LOT' };
+  if (lot.productId !== productId || lot.unit !== 'L' || lot.quantity <= 0) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
+  if (current.storage.some((record) => record.lotId === lotId)) {
+    return { ok: false, code: 'ALREADY_CONTAINED' };
+  }
+  // A caller may name a share of the lot; it can never exceed the lot's real
+  // quantity, and an omitted quantity derives the full lot from inventory.
+  const requested =
+    Number.isFinite(quantityL) && quantityL > 0 ? quantityL : lot.quantity;
   if (
-    productMode(productId) === undefined ||
-    !Number.isFinite(quantityL) ||
-    quantityL <= 0
+    !Number.isFinite(requested) ||
+    requested <= 0 ||
+    requested > lot.quantity + 1e-9
   ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  // FIFO: the priced storage history stays in the ledger; dropping the oldest
-  // record keeps new stock storable instead of exhausting the cap for good.
-  const price =
-    unitCostCentsPerL === undefined
-      ? PESTICIDE_STORAGE_CENTS_PER_L
-      : unitCostCentsPerL;
-  if (!Number.isFinite(price) || price < 0) {
+  const quantity = Math.floor(requested * 1000) / 1000;
+  if (!Number.isFinite(shelfLifeDays) || shelfLifeDays < 1) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  const costCents = Math.round(quantityL * price);
-  if (state.finance.cashCents < costCents) {
-    return { ok: false, code: 'INSUFFICIENT_FUNDS' };
-  }
-  // Shelf life is an absolute-day span: clamping the day at 365 silently
-  // truncated a lot stored late in the year (300 + 180 read as 65 days).
-  const shelfDays = Math.max(1, Math.floor(shelfLifeDays));
+  const shelfDays = Math.min(
+    MAX_SHELF_LIFE_DAYS,
+    Math.max(1, Math.floor(shelfLifeDays)),
+  );
   const expiryOrdinal = clock.yearIndex * 365 + clock.day + shelfDays;
   const record: PesticideStorageRecord = {
     productId,
-    quantityL,
+    lotId,
+    quantityL: quantity,
     expiryYearIndex: Math.floor((expiryOrdinal - 1) / 365),
     expiryDay: ((expiryOrdinal - 1) % 365) + 1,
     storedYearIndex: clock.yearIndex,
     storedDay: clock.day,
   };
-  const paid = pay(
-    withHygiene(state, {
+  // FIFO: the oldest storage record is dropped at the cap instead of bricking
+  // new stock; the inventory lot itself remains the durable purchase history.
+  return {
+    ok: true,
+    state: withHygiene(state, {
       ...current,
       storage: [...current.storage, record].slice(-MAX_STORAGE_RECORDS),
     }),
-    clock,
-    costCents,
-    `Pesticide storage: ${productId}`,
-  );
-  return {
-    ok: true,
-    state: paid,
-    data: { id: productId, costCents },
+    data: { id: lotId, costCents: 0 },
   };
 }
 
@@ -1013,6 +1087,7 @@ export function pollinatorNoticeDaysRemaining(
   let remaining: number | null = null;
   for (const notice of hygieneFor(state)?.notices ?? []) {
     if (notice.fieldId !== fieldId) continue;
+    if (!noticeApiaryActive(state, notice.apiaryId)) continue;
     const age = now - (notice.yearIndex * 365 + notice.day);
     if (age < 0 || age > POLLINATOR_NOTICE_VALID_DAYS) continue;
     const days = POLLINATOR_NOTICE_VALID_DAYS - age;
@@ -1029,7 +1104,8 @@ export function pollinatorNoticeCoveredOrdinals(
 ): boolean {
   if (ordinals.length === 0) return false;
   const notices = (hygieneFor(state)?.notices ?? []).filter(
-    (notice) => notice.fieldId === fieldId,
+    (notice) =>
+      notice.fieldId === fieldId && noticeApiaryActive(state, notice.apiaryId),
   );
   return ordinals.every((ordinal) =>
     notices.some((notice) => {
@@ -1054,6 +1130,9 @@ export function pollinatorNoticeActive(
     hygieneFor(state)?.notices.some(
       (notice) =>
         notice.fieldId === fieldId &&
+        // A notice only covers the field while its apiary still exists and is
+        // live; a typo or departed colony never grants bloom-spray coverage.
+        noticeApiaryActive(state, notice.apiaryId) &&
         // Absolute-day window: a notice posted late in the year stays valid
         // into the next one until its published validity expires.
         now >= notice.yearIndex * 365 + notice.day &&
@@ -1095,20 +1174,24 @@ export function storageEfficacyFactor(
   // the agent to rotate stock or accept reduced efficacy; it does not refuse
   // the spray.
   const records = (hygieneFor(state)?.storage ?? []).filter(
-    (item) => item.productId === productId && item.quantityL > 0,
+    (item) => item.productId === productId,
   );
   if (records.length === 0) return 1;
   const now = clock.yearIndex * 365 + clock.day;
   let weighted = 0;
   let total = 0;
   for (const record of records) {
+    // Only stock still on hand contributes: a consumed lot must not keep
+    // penalising freshly purchased product of the same chemical.
+    const lot = state.inventory.find((item) => item.id === record.lotId);
+    if (lot === undefined || lot.quantity <= 0) continue;
     const expiry = record.expiryYearIndex * 365 + record.expiryDay;
     const factor =
       now <= expiry
         ? 1
         : Math.max(0.5, 1 - (now - expiry) / STORAGE_EFFICACY_HALF_LIFE_DAYS);
-    weighted += factor * record.quantityL;
-    total += record.quantityL;
+    weighted += factor * lot.quantity;
+    total += lot.quantity;
   }
   return total > 0 ? Math.round((weighted / total) * 1000) / 1000 : 1;
 }
@@ -1148,9 +1231,7 @@ export function sprayerHygieneAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Uncontained boom spill on ${spill.fieldId} (${spill.machineId})`,
         severity: 'high',
-        // Containment has no tool action yet (F-03-08); status is the
-        // registered read that explains the spill record meanwhile.
-        enablingTool: 'manage_sprayer status',
+        enablingTool: 'manage_sprayer contain_spill',
       });
     }
   }

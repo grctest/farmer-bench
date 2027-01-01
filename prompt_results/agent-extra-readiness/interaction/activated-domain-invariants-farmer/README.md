@@ -4,7 +4,28 @@ Audit report for `prompts/extra-prompts/interaction/10-activated-domain-invarian
 Re-derived from the current tree on 2026-12-29 with source tracing, fixed-seed (`--seed 1`)
 dispatcher probes, and the committed seed-1 reference artifacts.
 
-## Verdict
+## Implementation verdict (2026-12-31)
+
+**Fully enforced** — every defect identified by the audit is implemented and
+verified. All eight real optional domains (`farm`, `livestock`, `apiary`,
+`bees`, `machinery`, `storage`, `manure`, `aquaculture`) are activated,
+validated by the 87-check invariant hub (with pond failures attributed to an
+`aquaculture` verdict), given a surfaced profit lever in the bounded
+observation slice (`crop`, `poultry`, `bees`, `machinery_service`,
+`sell_structure`, `manure`, `pond_care`), and Night-ticked. The observation now
+publishes a per-domain coverage readout (`domains`, `capabilities` including
+`farm` and `bees` with `activationTool` hints, `domainCoverage` rows with
+validator/lever/Night status and the latest `lastAutomationNight` stamp), so an
+invisible domain is detectable from the agent status view. The silent no-rules
+Night pass is stamped, and the dead `activeEnterpriseDomains` alias is removed.
+
+The original audit findings F1–F8 are all closed; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+for the per-finding implementation record and verification evidence. Fresh
+fixed-seed probe output is in `probes/*.seed1.after.out`; the original evidence
+below is retained read-only.
+
+## Verdict (original audit, 2026-12-29)
 
 **Conditionally verified** — the domain-conditional loop works end-to-end through the public
 tool surface: all eight real optional domains (`farm`, `livestock`, `apiary`, `bees`,

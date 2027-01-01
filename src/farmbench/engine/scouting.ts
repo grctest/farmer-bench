@@ -313,7 +313,7 @@ export function fieldScoutingHistory(
 export function nextFieldScoutingId(
   state: FarmState,
   fieldId: string,
-  source: 'walk' | 'visit',
+  source: 'walk' | 'visit' | 'worker',
 ): string {
   const prefix = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
   const ids: string[] = [];
@@ -337,7 +337,8 @@ export function nextFieldScoutingId(
       highest = Math.max(highest, sequence);
     }
   }
-  return `${prefix}-${highest + 1}-${source === 'walk' ? 'W' : 'V'}`;
+  const suffix = source === 'walk' ? 'W' : source === 'visit' ? 'V' : 'K';
+  return `${prefix}-${highest + 1}-${suffix}`;
 }
 
 /** Summarizes the latest visit for a field/focus pair. */

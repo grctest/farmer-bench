@@ -257,3 +257,83 @@ Resolved per prompt notes and re-confirmed in source: treated-seed double charge
 is absent from the current code (only one ledger posting), catalog price is the
 charging authority, schemas are closed, rejections are non-destructive, and
 invariant coverage exists.
+
+---
+
+## Implementation status (2026-12-29, post-remediation)
+
+All findings below were re-verified against the current tree before editing: BIO-1,
+BIO-3, BIO-9, BIO-12, BIO-14 and BIO-17 were already resolved by earlier
+remediation in the shared tree and are recorded here as verified, not re-fixed.
+The remaining open items (BIO-2, BIO-4, BIO-10, BIO-13, BIO-15, BIO-16) were
+implemented in this pass.
+
+| ID | Severity | Status | Files / symbols changed |
+|---|---|---|---|
+| BIO-1 | High | Implemented and verified (pre-existing) | `src/farmbench/tools/tool-codes.ts` — `OUT_OF_WINDOW` and `MISSING_INVENTORY` are registered in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` |
+| BIO-10 | High | Implemented and verified | `src/farmbench/engine/input-market.ts` (`SeedLotOrderOptions.seedTreatment`, `SeedTreatmentCharge`, `mintOrderedSeedLot`, `placeInputOrder`), `src/farmbench/tools/registry/inputs.ts` (`order_input`, `seedUnitsPerAcreForCrop`), `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.order_input`, boolean arg table) |
+| BIO-2 | Medium | Implemented and verified | `src/farmbench/engine/soil-amendments.ts#recordPrepaidAmendment` (prune + cap guard) |
+| BIO-3 | Medium | Implemented and verified (pre-existing) | `src/farmbench/engine/soil-amendments.ts#pruneExpiredAmendments` called from `applySoilAmendment` and now from `recordPrepaidAmendment` |
+| BIO-4 | Medium | Implemented and verified (documented + bounded) | `lat.md/crops.md` § "Soil amendments and biologicals" cost/benefit note; regression test pins the uplift bound and the cost |
+| BIO-12 | Medium | Implemented and verified (pre-existing) | `src/farmbench/engine/soil-amendments.ts#consumeAmendmentInventory` + `applySoilAmendment` cash top-up |
+| BIO-13 | Medium | Implemented and verified | `src/farmbench/engine/soil-amendments.ts#amendmentWindowView` now publishes `stage`; surfaced in `get_amendment_status` and `amendmentProfile` |
+| BIO-9 | Low | Implemented and verified (pre-existing) | `src/farmbench/tools/registry/soil-amendments.ts` hand-written closed schemas; `inventoryLotId`/`requireInventory` wired to `applySoilAmendment` |
+| BIO-14 | Low | Implemented and verified (pre-existing) | `src/farmbench/tools/registry/soil-amendments.ts` passes `context.catalog.products`; `soil-amendments.ts#amendmentPriceCentsPerAcre` accepts the run catalog |
+| BIO-15 | Low | Implemented and verified | `src/farmbench/engine/soil-amendments.ts#amendmentAlerts` — over-application alert now names `get_amendment_status` |
+| BIO-16 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` entries for `apply_soil_amendment` and `get_amendment_status` |
+| BIO-17 | Low | Implemented and verified (pre-existing) | `src/farmbench/engine/state/invariants-extra.ts` validates `appliedYearIndex`, `durationDays`, `untilYearIndex` |
+
+### Evidence per finding
+
+- **BIO-1** — `tests/unit/engine/soil-amendments.test.ts` › "B-1 an out-of-window
+  application is a rejected domain code, not a harness error": `code
+  'OUT_OF_WINDOW'`, `status 'rejected'`, zero `session.harnessErrors`. Probe
+  re-run shown in [verification.md](verification.md).
+- **BIO-10** — `tests/unit/engine/soil-amendments.test.ts` › "BIO-10 order_input
+  prices a treated seed lot once at purchase" (40-acre corn order: `costCents`
+  includes `seedTreatmentCents = 40 × 1500 = 60,000`; the scheduled lot carries
+  `seedLot.seedTreatment === true`) and "BIO-10 an untreated seed order carries no
+  seed-treatment charge" (negative arm). Planting-side consumption is pinned by
+  `tests/unit/final-pest-inputs.test.ts` › "final inputs: seed treatment rides
+  the seed lot into planting".
+- **BIO-2** — `tests/unit/engine/soil-amendments.test.ts` › "BIO-2 the prepaid
+  planting path shares the six-record cap" (6 active records → no seventh;
+  5 → sixth added, `assertStateInvariants` passes) and "BIO-2 the prepaid path
+  frees expired slots before the cap check".
+- **BIO-3** — "B-5 expired records are pruned so the lifetime cap unlocks the
+  field".
+- **BIO-4** — "BIO-4 the biological uplift reaches a bounded share of harvest
+  yield" pins `1.12^0.13 − 1 = 1.48%` and the zero-gain case when physical
+  quality is already 1; the cost/benefit paragraph in `lat.md/crops.md` publishes
+  the bound against the 2,600¢/acre catalog price. No number was recalibrated:
+  the 2,600¢/1,500¢ catalog prices and the 1.12/1.05 uptake factors are the
+  entity's published identity (see `prompts/plan-prompt/input-06-biologicals.md`).
+  **Intentional behaviour change:** none; the finding becomes a published,
+  documented calibration statement (biologicals are stress-mitigation inputs).
+- **BIO-12** — "B-2 partial inventory tops up cash instead of re-charging the
+  whole field", "B-2 an exact inventory lot removes the cash charge entirely",
+  "B-2 requireInventory refuses a short lot with MISSING_INVENTORY".
+- **BIO-13** — "BIO-13 the window view publishes the current stand stage" and
+  "BIO-13 get_amendment_status reports the stage on a flowering stand".
+- **BIO-9** — exported schema probe (see verification.md): `apply_soil_amendment`
+  advertises only `fieldId`/`field_id`/`amendmentId`/`amendment_id`/
+  `inventoryLotId`/`inventory_lot_id`/`requireInventory`/`require_inventory`/
+  `dry_run`; "B-7 inventoryLotId selects the named lot through the tool".
+- **BIO-14** — "B-6 the catalog row prices the charge and the observation
+  profile".
+- **BIO-15** — "BIO-15 the over-application alert points at the status read, not
+  the apply" (also asserts the expiring alert keeps `apply_soil_amendment` and
+  the severity is unchanged).
+- **BIO-16** — "BIO-16 a missing amendmentId is a validation error, not a domain
+  code"; probe: missing `fieldId` on `get_amendment_status` → `VALIDATION_ERROR`.
+- **BIO-17** — "B-10 invariants reject bad duration and mismatched
+  untilYearIndex".
+
+### Environment blocker (recorded, not a finding)
+
+A full fixed-seed `crops-only-year` dispatcher probe could not be run: importing
+`src/farmbench/runner/scenario-library.ts` currently throws
+`ReferenceError: Cannot access 'FROST_CROP_HARDINESS_C' before initialization`
+at `src/farmbench/engine/water-rights.ts:1387` (latent module cycle in the shared
+tree, reproduced twice on 2026-12-29). Every claim above is therefore verified by
+narrow unit-level and dispatcher-level tests instead of a season sweep.

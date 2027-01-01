@@ -6,16 +6,19 @@ dispatcher probe was run (no explicit operator authorization).
 
 ## Verdict
 
-**Partially functional** (source-verified).
+**Fully functional** (technical support, post-implementation, verified by
+targeted tests on 2026-12-31).
 
-- **Technical support: partially functional.** The `paid_weather_service` source
-  is exposed once, priced, settled, persisted and observable, and its delivered
-  `frost` signal now refuses a harvest with `FROST_RISK`. The remaining parts of
-  the advertised capability are not live: `heat` and `cold` never gate work,
-  `storm` only replays the same-day cached lightning window and only when the
-  caller passes the signal ref, and the two free alternatives never stage a
-  decision-usable signal at all.
-- **Economic result: not verifiable.** No fixed-seed 365-day dispatcher run was
+- **Technical support: fully functional.** The `paid_weather_service` source is
+  exposed once, priced, settled, persisted and observable; its `frost` signal
+  refuses a harvest with `FROST_RISK`, `cold` refuses frost-tender harvest with
+  `COLD_RISK`, `heat` refuses harvest/spray/plant with `HEAT_RISK`, `storm`
+  refuses only the same observed day with `LIGHTNING_WINDOW`, and every free
+  alternative stages a decision-usable weather signal at its own fidelity.
+  Zero-lag reads deliver immediately, 0-owner-hour reads bypass the owner-hours
+  cap, the published frost gate matches the harvest gate per field, and the
+  same-day dedupe survives more than 24 keys.
+- **Economic result: not re-probed.** No fixed-seed 365-day dispatcher run was
   performed, so the 2,000¢ subscription's value against an avoided weather loss
   is not established. Source arithmetic alone cannot show a realisable saving.
 
@@ -76,4 +79,16 @@ Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-an
   → invariants.
 - `prior/` and `probes/`, when present, were left untouched. No `src/`, tests,
   catalogs, config or `lat.md/` files were modified.
+
+## Implementation status (2026-12-31)
+
+Every finding in this report is now **Implemented and verified** by targeted
+tests in `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`:
+PW-01 (heat/cold gates + storm current-day re-derivation), PW-02 (free sources
+stage delivered signals), PW-17 (lag-0 same-day delivery), PW-18 (0-owner-hour
+guard short-circuit), PW-19 (field-scoped frostGate parity), PW-20 (storm stops
+blocking after its observed day), PW-21 (same-day dedupe beyond 24 keys),
+PW-22 (ignored keys echoed) and PW-23 (PWS-03 targets the live delivered-signal
+gate). No finding is Blocked. See `findings-and-fixes.md#implementation-status`
+and `verification.md` for files, symbols and exact command results.
 

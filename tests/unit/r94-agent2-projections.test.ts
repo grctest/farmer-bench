@@ -1,9 +1,9 @@
 /** Round-94 agent-2 sweep: expected noise narrowing for subscription plans. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { createActiveSubscription } from '../../src/farmbench/engine/info-subscriptions.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
-import { createActiveSubscription } from '../../src/farmbench/engine/info-subscriptions.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -43,17 +43,14 @@ describe('subscription expected noise narrowing', () => {
     const plans = plansOf(infoState([]));
     expect(plans?.length).toBeGreaterThan(0);
     for (const plan of plans ?? []) {
-      expect(plan.expectedNoiseMultiplier).toBeCloseTo(
-        plan.noiseMultiplier,
-        3,
-      );
+      expect(plan.expectedNoiseMultiplier).toBeCloseTo(plan.noiseMultiplier, 3);
       expect(plan.expectedNoiseReductionPct).toBe(
         Math.round((1 - plan.noiseMultiplier) * 100),
       );
     }
   });
 
-  test('compounds the expected narrowing with an active subscription', () => {
+  test('an active subscription does not compound onto an unrelated plan', () => {
     const active = createActiveSubscription({
       subscriptionId: 'market_news',
       startedAt: { yearIndex: 0, day: 1 },
@@ -61,12 +58,26 @@ describe('subscription expected noise narrowing', () => {
     const plans = plansOf(infoState([active]));
     const other = plans?.find((plan) => plan.id !== 'market_news');
     expect(other).toBeDefined();
-    const current = 0.65;
-    const expected = Math.round(current * (other?.noiseMultiplier ?? 0) * 1000) / 1000;
-    expect(other?.expectedNoiseMultiplier).toBe(expected);
-    expect(other?.expectedNoiseReductionPct).toBe(
-      Math.round((1 - expected / current) * 100),
+    // Coverage is per source: another feed's covered sources are still
+    // untouched, so the plan's own multiplier is its marginal effect.
+    expect(other?.expectedNoiseMultiplier).toBeCloseTo(
+      other?.noiseMultiplier ?? 0,
+      3,
     );
+    expect(other?.expectedNoiseReductionPct).toBe(
+      Math.round((1 - (other?.noiseMultiplier ?? 0)) * 100),
+    );
+  });
+
+  test('a plan projects the multiplier on the sources it covers, not combined noise', () => {
+    const active = createActiveSubscription({
+      subscriptionId: 'weather_premium',
+      startedAt: { yearIndex: 0, day: 1 },
+    });
+    const plans = plansOf(infoState([active]));
+    const market = plans?.find((plan) => plan.id === 'market_news');
+    expect(market?.expectedNoiseMultiplier).toBe(0.65);
+    expect(market?.expectedNoiseReductionPct).toBe(35);
   });
 });
 
@@ -121,10 +132,7 @@ describe('pending soil test projection', () => {
       {
         ...base,
         clock: { ...base.clock, day: 10 },
-        fields: [
-          { ...field, soilTests: [] },
-          ...base.fields.slice(1),
-        ],
+        fields: [{ ...field, soilTests: [] }, ...base.fields.slice(1)],
       } as never,
       {},
     );

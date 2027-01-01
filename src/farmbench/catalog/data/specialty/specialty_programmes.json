@@ -1,0 +1,393 @@
+{
+  "schema_version": 1,
+  "domain": "specialty_programmes",
+  "programmes": [
+    {
+      "programmeId": "ip_corn",
+      "name": "Identity-preserved non-GMO corn",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-corn"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 50,
+      "deliveryDay": 240,
+      "premiumText": "Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.",
+      "obligations": [
+        "Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.",
+        "Hold the published isolation distance from trait fields.",
+        "Log planter, combine, truck and bin cleanout hours before the IP harvest.",
+        "Deliver a lot sample inside the off-type tolerance at delivery."
+      ],
+      "traps": [
+        "A failed gate loses the premium and is rejected; an explicit feed diversion settles at commodity price less the published failed-lot discount.",
+        "Trait herbicides are unavailable on IP acres (04 \u00a72); weed control is harder."
+      ]
+    },
+    {
+      "programmeId": "ip_soybean",
+      "name": "Identity-preserved non-GMO soybean",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-soybean"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 50,
+      "deliveryDay": 240,
+      "premiumText": "Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.",
+      "obligations": [
+        "Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.",
+        "Hold the published isolation distance from trait fields.",
+        "Log planter, combine, truck and bin cleanout hours before the IP harvest.",
+        "Deliver a lot sample inside the off-type tolerance at delivery."
+      ],
+      "traps": [
+        "A failed gate loses the premium and is rejected; an explicit feed diversion settles at commodity price less the published failed-lot discount."
+      ]
+    },
+    {
+      "programmeId": "malting_barley",
+      "name": "Malting barley contract",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "malting_spec"
+      ],
+      "approvedSkuIds": [
+        "seed-barley"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 150,
+      "deliveryDay": 240,
+      "premiumText": "Contract price on in-spec grain; failed spec falls back to feed price less discount.",
+      "obligations": [
+        "Meet the protein band (9\u201312.5%), moisture at or under 13.5%, and germination at or above 95%.",
+        "File protein, moisture and germination spec with the claim; a claim without spec is rejected, never paid as malting."
+      ],
+      "traps": [
+        "Residue (chemical) limits, sprout damage and high Fusarium/DON risk reject the lot to feed.",
+        "Missing spec rejects the claim outright (MALTING_SPEC_REQUIRED)."
+      ]
+    },
+    {
+      "programmeId": "high_oleic_soybean",
+      "name": "High-oleic / food-grade soybean programme",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-soybean"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 75,
+      "deliveryDay": 240,
+      "premiumText": "Premium per bushel, sometimes with a fixed delivery window; segregated storage required.",
+      "obligations": [
+        "Plant the programme seed SKU on segregated acres.",
+        "Store segregated from commodity beans; quality test at delivery."
+      ],
+      "traps": [
+        "Commingled storage forfeits the premium to the commodity price."
+      ]
+    },
+    {
+      "programmeId": "food_grade_oats",
+      "name": "Food-grade oats contract",
+      "documents": [
+        "approved_seed_sku",
+        "moisture_record",
+        "test_weight_record",
+        "cleanout_log"
+      ],
+      "approvedSkuIds": [
+        "seed-oats"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 75,
+      "deliveryDay": 240,
+      "premiumText": "Contract premium on in-spec food-grade oats; an uncontracted or off-spec lot falls back to the feed/spot band.",
+      "obligations": [
+        "Plant the approved seed-oats SKU and keep the lot segregated from feed grain.",
+        "Deliver at 12\u201313% moisture and at or above the 32 lb/bu test-weight band.",
+        "Log planter, combine and bin cleanout before the food-grade harvest."
+      ],
+      "traps": [
+        "A lot above the 16% severe-moisture gate or below the TW band is rejected to feed.",
+        "Without an open food-grade contract the harvest settles at the 0.8x fallback factor."
+      ]
+    },
+    {
+      "programmeId": "food_grade_dry_bean",
+      "name": "Food-grade dry bean contract",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "moisture_record",
+        "grade_certificate",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-dry_bean"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 90,
+      "deliveryDay": 240,
+      "premiumText": "Per-bushel premium over the local dry-bean bid on a segregated, in-spec food-grade lot with filed identity, moisture and grade evidence; an off-spec or uncontracted lot settles at the 0.8x fallback factor.",
+      "obligations": [
+        "Plant the approved seed-dry_bean SKU on segregated acres and hold the published isolation distance.",
+        "Log planter, combine and bin cleanout before the food-grade harvest and file the lot moisture record.",
+        "File a grade certificate showing US No. 1 or better before delivery."
+      ],
+      "traps": [
+        "A commingled, off-type, high-moisture or ungraded lot loses the premium and is rejected unless diverted to feed at the failed-lot price.",
+        "An unsigned contract never pays the premium even if the lot carries a caller programme label."
+      ],
+      "allowedCropIds": [
+        "dry_bean"
+      ]
+    },
+    {
+      "programmeId": "ip_sorghum",
+      "name": "Identity-preserved / co-op sorghum programme",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "moisture_record",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-sorghum"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 40,
+      "deliveryDay": 240,
+      "premiumText": "Co-op premium per bushel over the local sorghum bid on a segregated in-spec lot sampled inside the off-type tolerance and dried into the safe band.",
+      "obligations": [
+        "Plant the approved sorghum seed SKU on segregated acres and hold the published isolation distance.",
+        "Log planter, combine and bin cleanout before the IP harvest.",
+        "Deliver at or below 13.5% moisture with an off-type sample inside the 2% tolerance."
+      ],
+      "traps": [
+        "A lot above the 18% severe-moisture gate is rejected and must be dried before it can settle.",
+        "A commingled or off-type lot falls back to the commodity bid without the premium."
+      ]
+    },
+    {
+      "programmeId": "sunflower_oil",
+      "name": "Identity-preserved high-oil sunflower programme",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "oil_spec",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-sunflower"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 120,
+      "deliveryDay": 240,
+      "premiumText": "Provisional per-bushel premium over the local oilseed bid for an isolated, cleaned, in-spec high-oil lot; settled on the catalog 30 lb/bu basis for pounds-denominated lots.",
+      "obligations": [
+        "Plant the approved seed-sunflower SKU on segregated acres and hold the published isolation distance from confectionery sunflower.",
+        "Log planter, combine and bin cleanout before the IP harvest.",
+        "Deliver a sample inside the off-type tolerance with the oil/FFA lab spec attached; oil below 40% or FFA above 2% forfeits the premium."
+      ],
+      "traps": [
+        "A commingled or off-type lot falls back to the commodity bid without the premium.",
+        "An unsigned programme leaves the harvest at the published 0.8x contract fallback."
+      ]
+    },
+    {
+      "programmeId": "ethanol_processor",
+      "name": "Ethanol-plant and processor delivery programme",
+      "documents": [
+        "delivery_slot",
+        "moisture_record",
+        "test_weight_record"
+      ],
+      "approvedSkuIds": [],
+      "premiumCentsPerBu": 25,
+      "deliveryDay": 240,
+      "premiumText": "Basis premium for delivery inside the contracted period or slot.",
+      "obligations": [
+        "Deliver inside the fixed window; observe gate hours and queue.",
+        "Meet moisture and test-weight limits at receiving."
+      ],
+      "traps": [
+        "Missed windows lose the basis and cost counterparty standing."
+      ]
+    },
+    {
+      "programmeId": "fresh_pumpkin",
+      "name": "Fresh-market pumpkin cool-holding programme",
+      "documents": [
+        "cool_holding_log",
+        "hand_harvest_labour_record",
+        "grade_certificate"
+      ],
+      "approvedSkuIds": [],
+      "allowedCropIds": [
+        "pumpkin"
+      ],
+      "unit": "lb",
+      "premiumCentsPerBu": 1,
+      "deliveryDay": 240,
+      "premiumText": "Per-pound premium over the local fresh-market bid on a hand-harvested lot with a filed cool-holding log, hand-harvest labour record and grade certificate.",
+      "obligations": [
+        "Hand-harvest and record crew hours; no combine-only harvest claim.",
+        "Hold the lot inside the catalog 10\u201313 C / 70\u201375% RH window and log the actual conditions.",
+        "File a grade certificate showing the lot was graded before delivery."
+      ],
+      "traps": [
+        "A chilled, rotted or immature lot loses the premium to the fresh-market spot price.",
+        "Corn/barley programme documents do not satisfy this programme; missing pumpkin documents are rejected with MISSING_DOCUMENT."
+      ]
+    },
+    {
+      "programmeId": "canola_oil",
+      "name": "Specialty oil canola programme",
+      "documents": [
+        "approved_seed_sku",
+        "isolation_record",
+        "cleanout_log",
+        "off_type_sample",
+        "oil_quality_spec",
+        "refuge_record"
+      ],
+      "approvedSkuIds": [
+        "seed-canola"
+      ],
+      "requiresStewardshipAudit": true,
+      "premiumCentsPerBu": 120,
+      "deliveryDay": 240,
+      "premiumText": "Per-bushel premium over the local oilseed bid on an identity-preserved canola lot with filed oil-quality evidence, cleanout hours and an off-type sample inside tolerance; failed identity pays the failed-lot price.",
+      "obligations": [
+        "Plant the approved seed-canola SKU on segregated acres and hold the published isolation distance from other canola and oilseed fields.",
+        "File oil/free-fatty-acid results inside the buyer band with the lot sample.",
+        "Log planter, combine, truck and bin cleanout before the specialty oil harvest.",
+        "Deliver an off-type sample inside the 2% tolerance with the oil-quality spec."
+      ],
+      "traps": [
+        "Off-type, commingled or unclean lots lose the premium and settle at the commodity quote or failed-lot price through the feed-diversion outlet.",
+        "A forged caller programme label cannot substitute for persisted identity evidence."
+      ]
+    },
+    {
+      "programmeId": "ware_potato",
+      "name": "Ware-potato cure and grade programme",
+      "documents": [
+        "cleanout_log",
+        "off_type_sample",
+        "cure_holding_log",
+        "grade_certificate"
+      ],
+      "approvedSkuIds": [],
+      "unit": "cwt",
+      "premiumCentsPerBu": 25,
+      "deliveryDay": 240,
+      "premiumText": "Per-hundredweight premium over the graded potato quote on a conforming US No. 1 lot with logged planter/bunker cleanout, an off-type sample inside tolerance, a filed cure/holding log and a grade certificate.",
+      "obligations": [
+        "Log cleanout of the potato planter and lifter before harvest and file the off-type sample inside tolerance.",
+        "Hold the lot inside the catalog 4-10 C / 90-95% RH root-storage band and record the cure/holding conditions.",
+        "File a grade certificate showing the lot was graded US No. 1 before delivery; US No. 2/sample forfeits the premium."
+      ],
+      "traps": [
+        "A cleanout/off-type identity failure rejects the specialty outlet and pays only the graded spot or 0.8x fallback price.",
+        "Missing programme documents are refused with MISSING_DOCUMENT; corn/canola programme paperwork does not satisfy this programme.",
+        "An unsigned contract never pays the premium, even if the lot carries a caller programme label."
+      ]
+    },
+    {
+      "programmeId": "premium_alfalfa",
+      "name": "Identity-preserved alfalfa hay programme",
+      "documents": [
+        "cleanout_log",
+        "off_type_sample",
+        "moisture_certificate",
+        "grade_certificate"
+      ],
+      "approvedSkuIds": [],
+      "premiumCentsPerBu": 500,
+      "deliveryDay": 152,
+      "premiumText": "Per-tonne premium over the graded hay quote on a conforming US No. 1 alfalfa lot with logged mower/baler cleanout, an off-type sample inside tolerance, a filed moisture certificate and a grade certificate.",
+      "obligations": [
+        "Log mower, rake and baler cleanout before the cutting window and file the off-type sample inside tolerance.",
+        "File a moisture certificate inside the catalog 14-16% ideal band with the lot sample.",
+        "File a grade certificate showing US No. 1 before delivery; US No. 2/sample forfeits the premium."
+      ],
+      "traps": [
+        "High-moisture, commingled or unclean lots lose the premium and settle at the graded spot or 0.8x feed-bid fallback.",
+        "An unsigned contract never pays the premium, even if the lot carries a caller programme label."
+      ]
+    },
+    {
+      "programmeId": "florist_recurring",
+      "name": "Recurring florist bunch contract",
+      "documents": [
+        "grade_certificate",
+        "variety_record",
+        "delivery_slot",
+        "cool_holding_log",
+        "cleanout_log"
+      ],
+      "approvedSkuIds": [],
+      "premiumCentsPerBu": 18,
+      "deliveryDay": 160,
+      "premiumText": "Per-bunch premium over the graded florist quote on a hand-graded, named-variety bunch delivered into a booked morning or afternoon slot; cull and off-grade bunches are refused and short deliveries pay a per-bunch shortfall charge.",
+      "obligations": [
+        "Deliver graded florist_a/florist_b/florist_c bunches with a filed grade certificate and a persisted variety record.",
+        "Book a morning or afternoon receiving slot and hold the bunches inside the catalog flower cooler window before delivery.",
+        "Renew the standing order each cadence; a missed slot forfeits the premium and books the shortfall."
+      ],
+      "traps": [
+        "A cull bunch, a caller-supplied grade/variety label, or a missing grade certificate forfeits the premium and fails the identity gates.",
+        "An unsigned contract never pays the florist premium; shortfalls reduce payable cash at settlement."
+      ],
+      "unit": "bunch",
+      "deliverySlots": [
+        "morning",
+        "afternoon"
+      ],
+      "recurring": true,
+      "shortfallPenaltyCentsPerUnit": 15,
+      "allowedCropIds": [
+        "cut_flowers",
+        "sunflower_flowers"
+      ],
+      "approvedVarietyIds": [
+        "cut_flowers_mixed_early",
+        "cut_flowers_mixed_full",
+        "sunflower_flowers_ornamental_early",
+        "sunflower_flowers_ornamental_tall"
+      ]
+    }
+  ],
+  "provenance": {
+    "source": "estimate",
+    "confidence": "low"
+  }
+}

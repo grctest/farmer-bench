@@ -55,18 +55,37 @@ export function taxAuditNight(
             entry.startsWith(TAX_FILED_PREFIX) &&
             entry.split(':')[1] === String(clock.yearIndex),
         );
+      const filedParts = filedMarker?.split(':') ?? [];
+      // The filing marker stores the supported deduction at index 3 and, on
+      // newer returns, the caller's claimed deduction at index 5. Fall back to
+      // the supported figure for legacy markers.
       const claimedDeductionsCents =
-        filedMarker === undefined ? 0 : Number(filedMarker.split(':')[3]);
+        filedMarker === undefined ? 0 : Number(filedParts[5] ?? filedParts[3]);
       const election = taxElectionState(next);
       const supportedCeilingCents =
         election.prepaidInputCapCents +
         election.depreciationCents +
         election.expensingDeductionCents;
-      const unsupportedDeductionsCents =
+      const claimedUnsupportedCents =
         Number.isFinite(claimedDeductionsCents) &&
         claimedDeductionsCents > supportedCeilingCents
           ? claimedDeductionsCents - supportedCeilingCents
           : 0;
+      const alreadyAssessedUnsupportedCents = (
+        next.programsState?.applications ?? []
+      ).reduce((total, entry) => {
+        if (!entry.startsWith('tax_unsupported_deduction:')) return total;
+        const parts = entry.split(':');
+        if (parts[1] !== String(clock.yearIndex)) return total;
+        const amount = Number(parts[3]);
+        return Number.isSafeInteger(amount) && amount > 0
+          ? total + amount
+          : total;
+      }, 0);
+      const unsupportedDeductionsCents = Math.max(
+        0,
+        claimedUnsupportedCents - alreadyAssessedUnsupportedCents,
+      );
       const underreported =
         measuredCents >= 500_000 && filed.incomeCents < measuredCents * 0.7;
       if (underreported || unsupportedDeductionsCents > 0) {

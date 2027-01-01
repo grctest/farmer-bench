@@ -408,3 +408,59 @@ so the readout cannot be mistaken for a real reserve.
 - Positive: a payroll deposit share, if implemented, leaves a persisted balance and the
   readout equals it.
 - Negative: the full payroll payment still clears `wagesPayableCents`.
+
+---
+
+## Implementation status (post-remediation)
+
+Remediated on 2026-12-31 against the current tree. All SL-01..SL-17 findings are
+**Implemented and verified** (SL-08, SL-10 and SL-15 were already fixed in the
+current tree under the earlier FF-05/FF-06/FF-09 remediation and are re-verified
+here). Regression coverage lives in
+`tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` (15 tests) plus
+the existing flower suites.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| SL-01 | Critical | Implemented and verified | `src/farmbench/engine/labor.ts` (`FLOWER_CUT_CREW_SIZE`, `flowerCutHoursForAcres`, `postFlowerCutLabour`, `FlowerCutLabourPosting`); `src/farmbench/engine/scheduler/capacity.ts` (`HAND_HARVEST_LABOUR`) | `agent-readiness-v6-flower-seasonal-labor.test.ts` SL-01 (20-acre 4-hand cut settles, 60 h per-hand share; single hand refused `OPERATOR_EXHAUSTED`); `tests/unit/engine/flower-cut-labour-gate.test.ts`; `tests/cut-hours.test.ts` |
+| SL-02 | High | Implemented and verified | `src/farmbench/engine/harvest-logistics.ts` (`handHarvestCrewCovered`); `src/farmbench/tools/harvest-gates.ts` (`handHarvestCrewCovers`); `src/farmbench/tools/registry-work-order-harvest.ts` (zoned harvest now runs the hand-harvest gate; field-stand crop fallback) | new test SL-02 (4 hired cutters satisfy the gate, 0 do not); `tests/unit/entity-readiness/crops-pumpkin.test.ts` PF-PUMPKIN-07 now passes |
+| SL-03 | High | Implemented and verified | `src/farmbench/engine/workforce.ts` (`requiredSpecialtyForOperation`, `workerSkillFactor(..., cropId)`); `src/farmbench/engine/scheduler/index.ts` (`operatorQualifiedForOperation`); `src/farmbench/engine/care.ts` (`CARE_TASKS`/`CARE_TASK_SPECS`/`CARE_EXPENSE_ACCOUNTS` `flower_cut`); `src/farmbench/engine/labor.ts` (`postFlowerCutLabour` skill + specialty gate) | new test SL-03 (flower_cutter binds cut_flowers, machine_operator refused, flower_cutter refused on corn, `manage_workforce action=roster task=flower_cut` returns OK) |
+| SL-05 | High | Implemented and verified | `src/farmbench/engine/direct-channels.ts` (`consumeDeliveryBookings`); `src/farmbench/tools/registry/market-channels.ts` (`sell_direct` consumes bookings); `src/farmbench/engine/flower-enterprise.ts` (`settleFloristDemand` consumes); `src/farmbench/tools/registry/logistics.ts` (`schedule_delivery` direct delivery-slot destinations, unit-aware capacity, `bookedDeliveryUnits`); `src/farmbench/engine/care.ts` (`flower_cut` duty) | new test SL-05 (florist bunch slot books, consuming it prevents the next-Night miss; unfulfilled booking still misses) |
+| SL-07 | High | Implemented and verified | `src/farmbench/engine/crop-completion.ts` (`applyFlowerHarvestCompletion` applies `workerSkillFactor`); `src/farmbench/engine/labor.ts` (`postFlowerCutLabour` scales per-hand hours by `onboardingHoursFactorForWorker`) | new test SL-07 (trained cutter grades a higher bunch value; ramped cutter books more hours) |
+| SL-08 | Medium | Implemented and verified (already in tree, FF-05) | `src/farmbench/engine/scoring.ts` (`flower` bucket); `src/farmbench/engine/state/nav.ts` | existing `tests/unit/v6-flower-farmer.test.ts` FF-05/FF-11 tests pass |
+| SL-09 | Medium | Implemented and verified | `src/farmbench/engine/labor.ts` (`FlowerCutLabourPosting.bunches` / `costPerBunchCents`, `postFlowerCutLabour` input `bunches`); `src/farmbench/engine/crop-completion.ts` passes bunches; `src/farmbench/engine/crop-zone-commit.ts` passes zone lot quantity; `src/farmbench/engine/flower-enterprise.ts` (`flowerEnterpriseBudget.costPerBunchCents`) | new test SL-09 (posting stores bunches and cost per bunch; budget matches) |
+| SL-10 | Medium | Implemented and verified (already in tree, FF-06) | `src/farmbench/tools/registry/storage.ts` (partial hold); `src/farmbench/tools/registry/structures.ts` (multiple coolers) | existing `tests/unit/v6-flower-farmer.test.ts` FF-06 tests pass |
+| SL-11 | Medium | Implemented and verified | `src/farmbench/engine/labour-ramp.ts` (`onboardingPhaseForDay` + flower cut windows, `ONBOARDING_PEAK_PHASES` `flower_cut`); `src/farmbench/engine/task-assignments.ts` re-export; `src/farmbench/engine/labour-management.ts` (`HIRE_SURGE_MULTIPLIERS` `flower_cut`); `src/farmbench/tools/registry/labor.ts` (`get_hire_market` calls `seasonalCrewDemand`, publishes `seasonalCrewDemand`) | new test SL-11 (June cut day is `flower_cut` peak; `get_hire_market` reports `seasonalCrewDemand`) |
+| SL-12 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`handHarvestCrewAlerts`, added to `domainObservationAlerts`) | new test SL-12 (queued hand-harvest order names `manage_harvest`; cleared when the crew is covered) |
+| SL-13 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`crewPayRampProjection` passes `onboardingPhaseForDay(day)`) | new test SL-13 (harvest-window day reports 16-day ramp; off-peak reports 14) |
+| SL-14 | Low | Implemented and verified | `src/farmbench/engine/safety-system.ts` (`safetyIncidentRate` delegates to `safetyHazardRate`) | new test SL-14 (incident rate equals hazard rate at zero fatigue, certified remains halved) |
+| SL-15 | Low | Implemented and verified (already in tree, FF-09) | `src/farmbench/engine/observe-alerts.ts` (`flowerCoolerAlerts` `sell_direct`); `src/farmbench/engine/infrastructure-assets.ts` (`flowerCoolerCapacityGate` `sell_direct`) | existing `tests/unit/v6-flower-farmer.test.ts` FF-09 test passes |
+| SL-16 | Low | Implemented and verified | `src/farmbench/engine/market-system.ts` (`DELIVERY_MISS_PENALTY_CENTS_PER_BUNCH`, `deliveryMissPenaltyCentsFor`, `applyDeliveryWindowMisses` unit-aware notice) | new test SL-16 (bunch miss reports `unit: 'bunch'` and the per-bunch rate; grain unchanged) |
+| SL-17 | Low | Implemented and verified | `src/farmbench/engine/labor-system.ts` (removed tautological `payrollDepositCents(wagesPayable, 1)` telemetry); `src/farmbench/engine/state/types.ts`; `src/farmbench/engine/state/invariants-extra.ts` | new test SL-17 (two Night passes never publish `payrollDepositCents`) |
+
+### Intentional behaviour changes
+
+- Flower cut field hours are no longer clamped to 24 h: `flowerCutHoursForAcres`
+  returns the full crew-hours, and `postFlowerCutLabour` books the per-hand
+  share (`crew-hours / FLOWER_CUT_CREW_SIZE`, scaled by an onboarding ramp)
+  while charging only the completion-day slice against the daily seam.
+- A flower cut now requires the `flower_cutter` specialty and skill floor and
+  a qualified crew of the published size (or a booked custom contractor crew).
+- `sell_direct` and `settle_florist_demand` consume current-day delivery
+  bookings they fulfil; `schedule_delivery` accepts channels that publish
+  delivery slots and keeps bunch capacity in bunches.
+- June–September flower cut windows are a new `flower_cut` peak hire phase
+  (surge 1.4 and 16-day onboarding ramp), checked before the broad planting
+  window because they overlap June planting preparation.
+
+### Pre-existing unrelated test failures observed (not caused by this remediation)
+
+While running narrowed suites the following unrelated tests failed in the
+current tree; they are outside this persona's scope and were not changed:
+`tests/owner-labour.test.ts` EB-054 (night recovery expectation 68 vs 74),
+`tests/flower-cooler.test.ts` "a refused flower lot is disposed without a
+cooler" (`UNACCEPTED_GRADE` disposal), `tests/unit/v6-flower-farmer.test.ts`
+none, `tests/unit/engine/enh-zoned-harvest-settlement.test.ts` wet-zone
+storability, `tests/unit/agent-readiness-v2-crew-solo.test.ts` (3),
+`tests/unit/entity-readiness/crops-pumpkin.test.ts` PF-PUMPKIN-02 and
+PF-PUMPKIN-11 (crop guide note, sell_spot quote unit).

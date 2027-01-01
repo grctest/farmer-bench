@@ -56,3 +56,26 @@ Re-derived on 2026-12-30 against the current `src/` and `lat.md/` tree, with see
 - Runtime probes executed: 6 plus CLI publication attempts and one completed 365-day scripted year.
 - No `src/`, test, catalog, config or `lat.md/` files were modified.
 - Blockers: none for report completion; the full 365-day dispatcher run costs ~52 minutes, so it was executed once rather than per probe.
+
+## Post-implementation verification (2027-01-01)
+
+Re-run against the fixed tree after implementing F1–F6. Commands and recorded results:
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/validity/catalog-provenance-register/probes/probe-01-orientation.seed1.ts` | reproduce fixed state: `observationWithGapOptIn.code = "OK"`, `hasProvenanceGapReport = true`; `validityStatusExposesHashes = true`; `validityStatusExposesConstantList = true` |
+| `bun prompt_results/.../probes/probe-02-bundle-and-registers.seed1.ts` | exit 0; bundle hash `6e686015e74b…`; all fail-closed register assertions still throw as audited |
+| `bun prompt_results/.../probes/probe-03-hash-binding.seed1.ts` | exit 0; `registerValueEdit.buildStillAccepted = { threw: true, error: "constant inventory EXCHANGE_FEE_BPS register value 999 does not match the live engine constant 1" }` |
+| `bun prompt_results/.../probes/probe-04-untagged-injection.seed1.ts` | exit 0; untagged inventory injection still blocked at build and publication gate |
+| `bun prompt_results/.../probes/probe-06-season-evidence.seed1.ts` | exit 0; 4 phases in 14,096 ms (≈3,524 ms/phase); provenance hash/counts stable across ticks |
+| `bun src/farmbench/cli.ts publish prompt_results/.../probes/evidence-stale-provenance.json` | exit 1; `catalogProvenanceProblems: ["catalog provenance hash does not match the live register"]` |
+| `bun test tests/unit/catalog/source-register.test.ts` | 13 pass, 1 pre-existing failure (`keeps source confidence and retrieval gaps explicit`: `withUrl` is 0 after a concurrent shared-tree edit to `source-register.ts`) |
+| `bun test tests/unit/validity/catalog-provenance.test.ts` | 9 pass, including the new publish-gate attempt-hash rejection test and `standing === 'gate'` |
+| `bun test tests/unit/runner/results.test.ts` | 17 pass |
+| `bunx biome check <touched files>` | no errors; 1 pre-existing warning (`rerunFailed` optional chain in `publish-gate.ts`) |
+| scoped `tsc --noEmit` over the touched files (`/tmp/tsconfig.catprov.json`) | exit 0, no diagnostics |
+| `lat check` / `lat check md` | pre-existing tree-wide errors only (e.g. missing `STRICT_RELEASE_GATE_IDS`/`ValidityGateId` symbols); no broken link from any file edited here |
+
+Bounded manual probe of the new attempt hash check (`evaluatePublicationGate` with a live `catalogProvenance` projection and an `--attempts` manifest whose `runConfigIdentity.catalogHash` is stale) returned `catalogProvenanceProblems: ["attempt r1 catalog hash does not match the live bundle"]`.
+
+The audit-time probe outputs under `probes/` were left untouched; the post-implementation results above are recorded here instead.

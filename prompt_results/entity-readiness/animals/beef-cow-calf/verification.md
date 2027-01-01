@@ -107,3 +107,41 @@ All present.
   export (F-06).
 - No source, test, catalog, config or `lat.md/` files were modified during this
   audit. `prior/` and `probes/` were not touched (absent).
+
+## Implementation verification (2026-12-30)
+
+Commands run from the repo root after implementing the findings:
+
+- `bun test tests/unit/entity-readiness/animals-beef-cow-calf.test.ts` — **30
+  pass, 0 fail** (includes new suites BC-14..BC-17 covering F-01..F-04, F-06..F-10).
+- `bun test tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts`
+  — **19 pass, 0 fail** (prior consequence regressions remain green, including
+  the bought-beef maturity/sale-gate check after the purchase age was recorded).
+- `bunx biome check` on all touched TypeScript files — **0 errors** (10
+  pre-existing warnings in untouched lines).
+- `bunx biome check src/farmbench/catalog/data/animals/animals.json` — clean.
+- `lat check` — 235 pre-existing repo-wide errors; a grep of the output for the
+  changed `lat.md/tool-catalog.md` links (`quotesToolEntries`,
+  `cullQuoteForHerd`, `calfPreSaleQuote`) returned no match, so the added
+  documentation introduces no new `lat` errors.
+- Targeted adjacent suites inspected: `tests/unit/engine/herd-cohort-seam.test.ts`,
+  `tests/unit/engine/livestock-breeding-health.test.ts`,
+  `tests/unit/engine/livestock-husbandry-reproduction.test.ts`,
+  `tests/unit/engine/livestock-cohorts.test.ts`,
+  `tests/unit/entity-readiness/animals-swine.test.ts`,
+  `tests/unit/entity-readiness/animals-feedlot-cattle.test.ts`,
+  `tests/unit/entity-readiness/animals-broiler.test.ts` — beef-relevant cases
+  pass; failures observed in this shared worktree are in unrelated
+  concurrent/unrelated areas (e.g. tool inventory list, prompt-file paths,
+  dairy dry-off threshold) and are not caused by the beef changes.
+- `bun run scripts/check-import-cycles.ts` — exit 0, no cycle output (the new
+  `quotes.ts` -> `registry-livestock.ts` import adds no cycle).
+- `bun run types` — attempted; `tsc --noEmit` did not complete inside the
+  harness timeout (no error output was produced). A file-scoped tsc invocation
+  also exceeded its timeout. The type changes are small and covered by the
+  executing bun test suite; the full types gate could not be confirmed here.
+
+Golden/reference artifacts were not regenerated. No fixed-seed 365-day
+dispatcher probe was executed, so the economic result and C-F2 remain
+unverified at runtime, as recorded above.
+

@@ -74,3 +74,29 @@ Cited source files (13): `application-constraints.ts`, `community.ts`, `crop-int
 - `tests/unit/engine/pests.test.ts` and `tests/pest-weed-gates.test.ts` pass.
 
 This means the repeated-use source paths are not green on the current tree; see finding F-08.
+
+## Implementation pass verification (2026-12-31)
+
+Commands actually run after the fixes (narrow scope, no full suite):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/spray-treadmill-regression.test.ts` | **9 pass, 0 fail** (35 expect calls) |
+| `bun test tests/unit/engine/sprayer-hygiene.test.ts` | **12 pass, 0 fail** |
+| `bun test tests/strict-policy-gates.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/engine/pests.test.ts tests/pest-weed-gates.test.ts` | **24 pass, 0 fail** |
+| `bun test tests/unit/w2-spray.test.ts tests/unit/engine/work-orders-zones.test.ts` | 29 pass, 2 fail (pre-existing out-of-scope w2 weed/drift tests; not in this report's findings) |
+| `bunx biome check <15 touched source/test files>` | exit 0 — 30 warnings (pre-existing non-null assertions in tests), no errors |
+| `bun run lat check` | exit 1 — 273 pre-existing repo-wide errors from other work; none reference the edited `lat.md/community-welfare.md` section or `ownerInjuryRiskFor` |
+| `bun /tmp/probe-f04.ts` | queued spray with `implementId` (no `configure_machine`) → scheduler tick activates then completes; `field.rei` set |
+
+The four files named in the baseline red result above are now green:
+`sprayer-hygiene.test.ts` 12/12, `strict-policy-gates.test.ts` 8/8,
+`pests.test.ts` + `pest-weed-gates.test.ts` 24/24 (F-08).
+
+`spray-treadmill-regression.test.ts` pins each finding end-to-end:
+zoned/unzoned stamp parity and 40 L consumption (F-01/F-02), no spurious
+`spray_plant_back` (F-03), queued-order promotion (F-04), `implementId` without
+`configure_machine` (F-05), shared drift tolerance (F-06), cleanout water/hour
+debit (F-07), owner injury hazard (F-09), and `ticketPolicy` schema acceptance
+(F-10).

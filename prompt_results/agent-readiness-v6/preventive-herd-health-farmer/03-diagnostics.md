@@ -1,5 +1,8 @@
 # 03 — Diagnostics
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** `run_herd_diagnostic` is registered,
 reachable and executes a real, seeded, paid, skill-gated diagnostic. It charges
 the veterinary account, persists the result and can drive FEC-drench and

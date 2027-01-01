@@ -1,0 +1,129 @@
+{
+  "seed": "1",
+  "admission": {
+    "toolCount": 539,
+    "domainAdmittedCount": 370,
+    "schemaAdvertisedCount": 370,
+    "mismatches": []
+  },
+  "successfulPreview": {
+    "stateHashBefore": "206abf1f35dff66b64d262322f6f0421c07f1054c9edc0054a431244d92211e7",
+    "stateHashAfterDry": "206abf1f35dff66b64d262322f6f0421c07f1054c9edc0054a431244d92211e7",
+    "liveStateUnchanged": true,
+    "dryResult": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "hire_worker",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ],
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      }
+    },
+    "realStateChanged": false,
+    "realResult": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "data": {
+        "tool": "hire_worker",
+        "issues": [
+          {
+            "path": "",
+            "message": "must NOT have additional properties"
+          }
+        ],
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      }
+    }
+  },
+  "refusals": {
+    "getObservation": {
+      "ok": false,
+      "code": "VALIDATION_ERROR",
+      "issues": [
+        {
+          "path": "/dry_run",
+          "message": "dry_run is not supported for this tool"
+        }
+      ]
+    },
+    "deliverToCoop": {
+      "ok": false,
+      "code": "UNKNOWN_LOT"
+    },
+    "deliverToCoopRegistryAcceptsDryRun": true
+  },
+  "handlerCompetingDryRun": {
+    "layUpMachine": {
+      "dry": {
+        "ok": true,
+        "code": "OK",
+        "data": {
+          "dryRun": true,
+          "tool": "lay_up_machine",
+          "code": "OK",
+          "data": {
+            "machineId": "utility_tractor_75",
+            "structureId": "machine_shed",
+            "costCents": 8500,
+            "layUpDay": 1,
+            "freezing": false,
+            "freezingBasis": "temperature",
+            "daysUntilFreeze": 275,
+            "freezeWindowStartDay": 276
+          },
+          "stateChanged": true,
+          "previewDigest": "4ae519d21295985a1cc2474036081c9d69580529a4aa0a15a9ca573e59ed4d1e",
+          "previewChanges": [
+            "finance",
+            "ledger",
+            "machinery",
+            "notices"
+          ]
+        }
+      },
+      "liveStateUnchanged": true,
+      "real": {
+        "ok": true,
+        "code": "OK",
+        "cashBefore": 10000000,
+        "cashAfter": 9991500
+      },
+      "realStateChanged": true
+    },
+    "advanceOneDay": {
+      "dry": {
+        "ok": false,
+        "code": "VALIDATION_ERROR",
+        "data": {
+          "tool": "advance_one_day",
+          "issues": [
+            {
+              "path": "/dry_run",
+              "message": "dry_run is not supported for this tool"
+            }
+          ],
+          "cashBeforeCents": 10000000,
+          "cashAfterCents": 10000000
+        }
+      },
+      "real": {
+        "ok": true,
+        "code": "OK",
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      }
+    }
+  },
+  "restUntilFitPresent": false
+}

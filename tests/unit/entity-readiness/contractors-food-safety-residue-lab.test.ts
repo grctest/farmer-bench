@@ -2,11 +2,18 @@
 import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { donationOutletDecision } from '../../../src/farmbench/engine/community.ts';
+import { inspectionLotteryNight } from '../../../src/farmbench/engine/finance/compliance-night.ts';
 import {
   apiarySaleBlocked,
+  lotConsumptionBlock,
   RESIDUE_TEST_FEE_CENTS,
   type ResidueTestResult,
 } from '../../../src/farmbench/engine/food-safety.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { livestockResidueTest } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
@@ -23,6 +30,10 @@ import type {
 import { honeyTradeBlocked } from '../../../src/farmbench/tools/livestock/registry-apiary-harvest.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
+import {
+  isDomainRejectionCode,
+  isKnownToolCode,
+} from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-food-safety-residue-lab]]
 const SEED = 'contractors-food-safety-residue-lab';
@@ -180,7 +191,7 @@ describe('FSL-01 residue-lab service', () => {
     expect(() => assertStateInvariants(sold.state)).not.toThrow();
   });
 
-  test('negative: active withdrawal rejects the screen without a fee', async () => {
+  test('positive: an active withdrawal is screened at residue risk and can fail a traceable lot', async () => {
     const state = withHerd(
       withLots(await base(), [milkLot('M-02', 10, undefined, 'H-DAIRY')]),
       dairyHerd(100),
@@ -189,12 +200,18 @@ describe('FSL-01 residue-lab service', () => {
       lotId: 'M-02',
       testKind: 'antibiotic-screen',
     });
-    expect(run.code).toBe('WITHDRAWAL_ACTIVE');
-    expect(dataOf(run)['feePosted']).toBe(false);
-    expect(run.state.ledger.postings.length).toBe(state.ledger.postings.length);
+    expect(run.code).toBe('OK');
+    expect(dataOf(run)['withdrawalActive']).toBe(true);
+    expect(dataOf(run)['feePosted']).toBe(true);
+    const result = dataOf(run)['result'] as ResidueTestResult;
+    expect(result.passed).toBe(false);
+    expect(result.reason).toBe('RESIDUE');
+    expect(result.riskPct).toBe(65);
+    expect(result.fineCents).toBe(30_000);
+    expect(() => assertStateInvariants(run.state)).not.toThrow();
   });
 
-  test('negative: active withdrawal names the cause, enabling tool and days remaining', async () => {
+  test('positive: an active withdrawal screen records the failing result and fine', async () => {
     const state = withHerd(
       withLots(await base(), [milkLot('M-05', 10, undefined, 'H-DAIRY')]),
       dairyHerd(100),
@@ -203,17 +220,16 @@ describe('FSL-01 residue-lab service', () => {
       lotId: 'M-05',
       testKind: 'antibiotic-screen',
     });
-    expect(run.code).toBe('WITHDRAWAL_ACTIVE');
-    expect(dataOf(run)['herdId']).toBe('H-DAIRY');
-    expect(dataOf(run)['enablingTool']).toBe('manage_livestock action:inspect');
-    expect(dataOf(run)['daysRemaining']).toBe(25);
-    expect(dataOf(run)['withdrawalTicksRemaining']).toBe(100);
-    expect(dataOf(run)['treatmentProduct']).toBe('antibiotic');
-    expect(
-      (dataOf(run)['withdrawalCause'] as Record<string, unknown>)['product'],
-    ).toBe('antibiotic');
-    expect(run.state.inventory).toEqual(state.inventory);
-    expect(run.state.ledger.postings.length).toBe(state.ledger.postings.length);
+    expect(run.code).toBe('OK');
+    expect(dataOf(run)['withdrawalActive']).toBe(true);
+    expect(dataOf(run)['fineCents']).toBe(30_000);
+    const persisted = (
+      run.state.inventory.find((lot) => lot.id === 'M-05') as {
+        residueTestResult?: ResidueTestResult;
+      }
+    ).residueTestResult;
+    expect(persisted?.passed).toBe(false);
+    expect(persisted?.reason).toBe('RESIDUE');
   });
 
   test('positive: a lapsed withdrawal lets the lab charge and record a result', async () => {
@@ -321,15 +337,16 @@ describe('FSL-01 residue-lab service', () => {
     const run = invoke('run_residue_test', state, {
       lotId: 'M-09',
       testKind: 'antibiotic-screen',
+      retest: true,
     });
     expect(run.code).toBe('OK');
     expect(dataOf(run)['alreadyTested']).toBe(false);
     expect(dataOf(run)['reTest']).toBe(true);
     expect(dataOf(run)['feePosted']).toBe(true);
     expect((dataOf(run)['result'] as ResidueTestResult).passed).toBe(true);
-    const lot = run.state.inventory.find((candidate) => candidate.id === 'M-09') as
-      | (InventoryLotState & { residueTestRetests?: number })
-      | undefined;
+    const lot = run.state.inventory.find(
+      (candidate) => candidate.id === 'M-09',
+    ) as (InventoryLotState & { residueTestRetests?: number }) | undefined;
     expect(lot?.residueTestRetests).toBe(1);
     expect(lot?.residueTestResult?.passed).toBe(true);
 
@@ -350,9 +367,11 @@ describe('FSL-01 residue-lab service', () => {
     expect(
       invoke('cancel_residue_test', state, { lotId: 'MISSING' }).code,
     ).toBe('UNKNOWN_LOT');
-    expect(invoke('cancel_residue_test', state, { lotId: 'M-04' }).code).toBe(
-      'UNKNOWN_LOT',
-    );
+    const nothingQueued = invoke('cancel_residue_test', state, {
+      lotId: 'M-04',
+    });
+    expect(nothingQueued.code).toBe('OK');
+    expect(dataOf(nothingQueued)['pendingScreen']).toBe(false);
     const run = invoke('run_residue_test', state, {
       lotId: 'M-04',
       testKind: 'antibiotic-screen',
@@ -479,18 +498,38 @@ describe('FSL-03 once-only residue fine', () => {
     expect(dataOf(next)['finePosted']).toBe(true);
   });
 
-  test('negative: insufficient cash posts no fine and leaves no marker', async () => {
+  test('negative: insufficient cash accrues the fine to accounts payable once', async () => {
     const state = withLots(await base(), [milkLot('M-23', 10, result(false))]);
+    const cash = accountBalanceCents(state.ledger, 'cash');
+    const drained = postLedgerEntry(state.ledger, state.clock, 'test drain', [
+      { accountId: 'labor', direction: 'debit', amountCents: cash },
+      { accountId: 'cash', direction: 'credit', amountCents: cash },
+    ]);
     const poor: FarmState = {
       ...state,
+      ledger: drained,
       finance: { ...state.finance, cashCents: 0 },
     };
     const sold = invoke('sell_product', poor, { product: 'milk', quantity: 1 });
     expect(sold.code).toBe('RESIDUE_REJECTED');
-    expect(dataOf(sold)['finePosted']).toBe(false);
+    expect(dataOf(sold)['finePosted']).toBe(true);
+    expect(dataOf(sold)['fineDeferredCents']).toBe(30_000);
     expect(
       sold.state.extendedSystems?.marketSalePaths?.residueFinePosted,
-    ).toBeUndefined();
+    ).toBeDefined();
+    expect(accountBalanceCents(sold.state.ledger, 'accounts_payable')).toBe(
+      30_000,
+    );
+    const second = invoke('sell_product', sold.state, {
+      product: 'milk',
+      quantity: 1,
+    });
+    expect(second.code).toBe('RESIDUE_REJECTED');
+    expect(dataOf(second)['finePosted']).toBe(false);
+    expect(accountBalanceCents(second.state.ledger, 'accounts_payable')).toBe(
+      30_000,
+    );
+    expect(() => assertStateInvariants(sold.state)).not.toThrow();
   });
 });
 
@@ -604,6 +643,7 @@ describe('FSL-06 apiary residue block and clearance', () => {
           quantity: 1,
           unit: 'lb',
           valueCents: 100,
+          origin: { apiaryId: 'C-03', day: 1, yearIndex: 0 },
           residueTestResult: result(true),
         },
       ],
@@ -615,6 +655,36 @@ describe('FSL-06 apiary residue block and clearance', () => {
     expect(cleared.code).toBe('OK');
     expect(honeyTradeBlocked(cleared.state, 'honey_extracted')).toBeNull();
     expect(() => assertStateInvariants(cleared.state)).not.toThrow();
+  });
+
+  test('negative: an unrelated clean lot pass cannot clear another colony', async () => {
+    const state: FarmState = {
+      ...(await base()),
+      apiary: [colony('C-03', true)],
+    };
+    const foreignLot: FarmState = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'H-OTHER',
+          productId: 'honey_extracted',
+          quantity: 1,
+          unit: 'lb',
+          valueCents: 100,
+          origin: { apiaryId: 'C-99', day: 1, yearIndex: 0 },
+          residueTestResult: result(true),
+        },
+      ],
+    };
+    const attempted = invoke('clear_honey_residue', foreignLot, {
+      colonyId: 'C-03',
+      verified: true,
+    });
+    expect(attempted.code).toBe('VALIDATION_ERROR');
+    expect(
+      honeyTradeBlocked(attempted.state, 'honey_extracted'),
+    ).not.toBeNull();
   });
 });
 
@@ -697,5 +767,199 @@ describe('FSL-10 residue NAV bucket', () => {
     expect(
       environmentalQualityBreakdown(await base()).residueComplianceCents,
     ).toBe(0);
+  });
+});
+
+describe('FSL-11 report-completion regressions', () => {
+  test('LAB-C1: RESIDUE_HOLD_ACTIVE is a registered domain rejection code', async () => {
+    expect(isKnownToolCode('RESIDUE_HOLD_ACTIVE')).toBe(true);
+    expect(isDomainRejectionCode('RESIDUE_HOLD_ACTIVE')).toBe(true);
+    const state = withLots(await base(), [milkLot('M-70', 10, result(false))]);
+    const failedLot = state.inventory.find(
+      (candidate) => candidate.id === 'M-70',
+    );
+    expect(failedLot).toBeDefined();
+    const block = lotConsumptionBlock(failedLot!, state.clock);
+    expect(block?.code).toBe('RESIDUE_HOLD_ACTIVE');
+  });
+
+  test('LAB-C2: harvested honey carries apiary lineage and sells end to end', async () => {
+    const established = invoke('manage_bees', await base(), {
+      action: 'establish',
+    });
+    expect(established.code).toBe('OK');
+    const evening: FarmState = {
+      ...established.state,
+      clock: { ...established.state.clock, phase: 'evening' },
+      apiary: established.state.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, honeyKg: 5 },
+      })),
+    };
+    const harvested = invoke('manage_bees', evening, { action: 'harvest' });
+    expect(harvested.code).toBe('OK');
+    const lot = harvested.state.inventory.find(
+      (candidate) => candidate.productId === 'honey_extracted',
+    );
+    expect(lot).toBeDefined();
+    const sold = invoke('sell_product', harvested.state, {
+      product: 'honey_extracted',
+      quantity: 1,
+    });
+    expect(sold.code).toBe('OK');
+  });
+
+  test('LAB-H3: a tainted colony harvest is refused and a bare empty hive cannot clear', async () => {
+    const tainted: FarmState = {
+      ...(await base()),
+      clock: { ...(await base()).clock, phase: 'evening' },
+      apiary: [colony('C-10', true, 5)],
+    };
+    const harvest = invoke('manage_bees', tainted, { action: 'harvest' });
+    expect(harvest.code).toBe('HONEY_RESIDUE_VIOLATION');
+    expect(dataOf(harvest)['enablingTool']).toBe('clear_honey_residue');
+
+    const bareEmpty: FarmState = {
+      ...(await base()),
+      apiary: [colony('C-11', true, 0)],
+    };
+    const refused = invoke('clear_honey_residue', bareEmpty, {
+      colonyId: 'C-11',
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('LAB-H3: disposing a failed honey lot records colony disposal and clears', async () => {
+    const failed = result(false);
+    const state: FarmState = {
+      ...(await base()),
+      apiary: [colony('C-12', true, 0)],
+      inventory: [
+        ...(await base()).inventory,
+        {
+          id: 'H-12',
+          productId: 'honey_extracted',
+          quantity: 2,
+          unit: 'lb',
+          valueCents: 1_000,
+          origin: { apiaryId: 'C-12', day: 1, yearIndex: 0 },
+          residueTestResult: failed,
+        },
+      ],
+    };
+    const disposed = invoke('dispose_residue_failed_lot', state, {
+      lotId: 'H-12',
+    });
+    expect(disposed.code).toBe('OK');
+    const cleared = invoke('clear_honey_residue', disposed.state, {
+      colonyId: 'C-12',
+    });
+    expect(cleared.code).toBe('OK');
+  });
+
+  test('LAB-M1: testKind screens only its own hazard', async () => {
+    const state = withHerd(
+      withLots(await base(), [milkLot('M-80', 10, undefined, 'H-DAIRY')]),
+      dairyHerd(100),
+    );
+    const residue = invoke('run_residue_test', state, {
+      lotId: 'M-80',
+      testKind: 'antibiotic-screen',
+    });
+    const residueResult = dataOf(residue)['result'] as ResidueTestResult;
+    expect(['RESIDUE', 'OK']).toContain(residueResult.reason);
+    expect(residueResult.riskPct).toBe(65);
+    const foreign = invoke('run_residue_test', state, {
+      lotId: 'M-80',
+      testKind: 'foreign-matter',
+    });
+    const foreignResult = dataOf(foreign)['result'] as ResidueTestResult;
+    expect(foreignResult.reason).toBe('OK');
+    expect(foreignResult.passed).toBe(true);
+    expect(foreignResult.riskPct).toBe(0);
+  });
+
+  test('LAB-M2: a replayed failed screen returns the persisted result without a fee', async () => {
+    const failed = result(false);
+    const state = withLots(await base(), [milkLot('M-81', 10, failed)]);
+    const replay = invoke('run_residue_test', state, {
+      lotId: 'M-81',
+      testKind: 'antibiotic-screen',
+    });
+    expect(replay.code).toBe('OK');
+    expect(dataOf(replay)['alreadyTested']).toBe(true);
+    expect(dataOf(replay)['feePosted']).toBe(false);
+    expect(dataOf(replay)['reTest']).toBeUndefined();
+    expect(replay.state).toBe(state);
+  });
+
+  test('LAB-M3: the lab fee is published by both read tools', async () => {
+    const state = withLots(await base(), [milkLot('M-82', 10)]);
+    const foodSafety = invoke('get_food_safety_status', state, {});
+    expect(dataOf(foodSafety)['residueTestFeeCents']).toBe(
+      RESIDUE_TEST_FEE_CENTS,
+    );
+    const residueStatus = invoke('get_residue_status', state, {
+      productId: 'milk',
+    });
+    expect(dataOf(residueStatus)['residueTestFeeCents']).toBe(
+      RESIDUE_TEST_FEE_CENTS,
+    );
+  });
+
+  test('LAB-M4: clear_honey_residue emits a registered enabling tool', async () => {
+    const state: FarmState = {
+      ...(await base()),
+      apiary: [colony('C-13', true, 0)],
+      inventory: [
+        ...(await base()).inventory,
+        {
+          id: 'H-13',
+          productId: 'honey_extracted',
+          quantity: 1,
+          unit: 'lb',
+          valueCents: 100,
+          origin: { apiaryId: 'C-13', day: 1, yearIndex: 0 },
+          residueTestResult: result(true),
+        },
+      ],
+    };
+    const cleared = invoke('clear_honey_residue', state, { colonyId: 'C-13' });
+    expect(cleared.code).toBe('OK');
+    const enabling = dataOf(cleared)['enablingTool'];
+    expect(typeof enabling).toBe('string');
+    expect(findTool(enabling as string)).toBeDefined();
+  });
+
+  test('LAB-M6: donation refuses withdrawal-active milk', async () => {
+    const state = withHerd(
+      withLots(await base(), [milkLot('M-83', 10, undefined, 'H-DAIRY')]),
+      dairyHerd(100),
+    );
+    const lot = state.inventory.find((candidate) => candidate.id === 'M-83');
+    expect(lot).toBeDefined();
+    const decision = donationOutletDecision(state, lot!);
+    expect(decision.allowed).toBe(false);
+  });
+
+  test('LAB-M7: a paid residue failure is inspected once and the lottery skips it', async () => {
+    const state = withLots(await base(), [milkLot('M-84', 10, result(false))]);
+    const sold = invoke('sell_product', state, {
+      product: 'milk',
+      quantity: 1,
+    });
+    expect(sold.code).toBe('RESIDUE_REJECTED');
+    const violations = sold.state.extendedSystems?.compliance?.violations ?? [];
+    const residueViolation = violations.find(
+      (entry) => entry.kind === 'residue_test',
+    );
+    expect(residueViolation?.inspected).toBe(true);
+    const postingsBefore = sold.state.ledger.postings.length;
+    const night = inspectionLotteryNight(sold.state, {
+      clock: sold.state.clock,
+      seed: SEED,
+      inspectionProbability: 1,
+    });
+    expect(night.ledger.postings.length).toBe(postingsBefore);
   });
 });

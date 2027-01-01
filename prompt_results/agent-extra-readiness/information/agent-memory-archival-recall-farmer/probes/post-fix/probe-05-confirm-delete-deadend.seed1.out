@@ -1,0 +1,88 @@
+{
+  "seed": "1",
+  "bulkDelete": {
+    "code": "CONFIRM_REQUIRED",
+    "data": {
+      "deletions": [
+        {
+          "section": "notes",
+          "entryId": "n1"
+        },
+        {
+          "section": "notes",
+          "entryId": "n2"
+        },
+        {
+          "section": "notes",
+          "entryId": "n3"
+        },
+        {
+          "section": "notes",
+          "entryId": "n4"
+        }
+      ],
+      "referencedDeletions": []
+    }
+  },
+  "confirmedDelete": {
+    "code": "OK",
+    "data": {
+      "sections": {},
+      "entries": {
+        "notes": {}
+      },
+      "scratchpad": "",
+      "archive": [
+        {
+          "section": "notes",
+          "entryId": "n1",
+          "value": {
+            "text": "one"
+          },
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "deleted"
+        },
+        {
+          "section": "notes",
+          "entryId": "n2",
+          "value": {
+            "text": "two"
+          },
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "deleted"
+        },
+        {
+          "section": "notes",
+          "entryId": "n3",
+          "value": {
+            "text": "three"
+          },
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "deleted"
+        },
+        {
+          "section": "notes",
+          "entryId": "n4",
+          "value": {
+            "text": "four"
+          },
+          "archivedAt": {
+            "yearIndex": 0,
+            "day": 1
+          },
+          "reason": "deleted"
+        }
+      ]
+    }
+  },
+  "remainingEntryIds": []
+}

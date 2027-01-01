@@ -205,7 +205,7 @@ describe('seed-lot identity at order time', () => {
     expect(lot.productId).toBe('seed-corn');
     expect(lot.seedLot?.lotKey).toBe(lot.id);
     expect(lot.seedLot?.certified).toBe(true);
-    expect(lot.seedLot?.germinationPct).toBe(92);
+    expect(lot.seedLot?.germinationPct).toBe(96);
     expect(lot.seedLot?.vigor).toBe(0.92);
     expect(lot.seedLot?.purity).toBe(0.99);
     expect(lot.seedLot?.storageCondition).toBe('climate_controlled');
@@ -555,12 +555,11 @@ describe('down-force emergence through the seedbed factor', () => {
 
 // @lat: [[unit-engine#Engine unit tests#final-planting and contract decisions]]
 describe('final-planting and contract decisions', () => {
-  test('post-deadline corn without override voids coverage; override restores it', async () => {
+  test('post-deadline corn voids coverage and a caller override cannot restore it', async () => {
     const finalDay = FINAL_PLANTING_DAYS['corn'];
     if (finalDay === undefined) throw new Error('no final date for corn');
     const lateJanDay = finalDay + 10;
     expect(finalPlantingCoverage('corn', lateJanDay)).toBe('void_uninsured');
-    expect(finalPlantingCoverage('corn', lateJanDay, true)).toBe('covered');
     expect(finalPlantingCoverage('corn', finalDay)).toBe('covered');
     expect(finalPlantingCoverage('corn', 121)).toBe('covered');
     expect(finalPlantingCoverage('mystery_crop', 200)).toBe(
@@ -583,7 +582,7 @@ describe('final-planting and contract decisions', () => {
       catalogBundle.crops,
       lateClock,
     );
-    const covered = applyCropWorkOrderCompletion(
+    const overridden = applyCropWorkOrderCompletion(
       { ...run.state, clock: lateClock },
       plantOrder(base, 'corn', 33500 * acres, 'seeds/ac', {
         finalPlantingOverride: true,
@@ -593,9 +592,9 @@ describe('final-planting and contract decisions', () => {
     );
     const lateYield = late.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
     const coveredYield =
-      covered.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
+      overridden.fields[0]?.cropStand?.yieldPotentialPerAcre ?? 0;
     expect(lateYield).toBeGreaterThan(0);
-    expect(coveredYield).toBeGreaterThan(lateYield);
+    expect(coveredYield).toBe(lateYield);
   });
 
   test('contract-gated crops keep the priced spot fallback; contracts restore full value', async () => {

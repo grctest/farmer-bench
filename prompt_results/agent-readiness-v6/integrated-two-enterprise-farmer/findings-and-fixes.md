@@ -92,3 +92,48 @@ Consequences for the agent: a herd on a complete TMR or pasture (or a herd that 
 
 - **Positive:** a near-bloom colony with a seam on `F-001` contributes its `placementFactor` to `F-001`'s `effectiveHives`, and not to a second field `F-002` with no seam.
 - **Negative:** a colony with no seam still contributes at the yard factor as before; no caller-supplied factor can change the scoped count.
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings in scope are **Implemented and verified**; none is blocked.
+
+### F19-01 — **Implemented and verified (resolved, re-verified)**
+
+- **Severity:** historical (already resolved before this pass; re-checked).
+- **Files and symbols:** `src/farmbench/engine/crop-completion-harvest.ts#harvestPollinationValueFactor` (uses `effectiveHivesForField` + `rentedHivesForField`, capped at 1 for `potato`/`sugar_beet`), `src/farmbench/engine/crop-zone-commit.ts` (zoned harvest calls the same helper), `src/farmbench/engine/agronomy-field-weather.ts#canonicalPollinationFactor`.
+- **Test evidence:** `tests/unit/agent-readiness-v6-integrated-two-enterprise-farmer.test.ts` — "F19-01 harvest pollination settlement reads the shared hive factor" (hives raise the harvest factor above the bare baseline; potato stays exactly 1). The existing `tests/unit/engine/zoned-harvest-parity.test.ts` pollination baseline test also passes.
+- **Intentional behavior change:** none.
+
+### F19-02 — **Implemented and verified**
+
+- **Severity:** Medium.
+- **Files and symbols:**
+  - `src/farmbench/engine/livestock-nutrition.ts#storedForageRationKgPerHead` (new; reads `herd.feedLot.components`, `evaluateRation`, `paddockId`, `feedReserveKg`, species winter table) plus `StoredForageRationHerd`/`StoredForageRationDemand`.
+  - `src/farmbench/engine/forage.ts#winterStoredForageDemand`, `#forageCoverDays`, `#forageInventoryCoverDays`, `#forageBudgetClosure`, `#forageAlerts`; `ForageBudgetClosure.rationBasis` added and included in `basis` and the `forage:cover` alert message.
+  - `lat.md/crops.md` updated to describe the ration-state demand.
+- **Test evidence:** `tests/unit/agent-readiness-v6-integrated-two-enterprise-farmer.test.ts` — five F19-02 cases (incomplete stored-forage ration raises `forage:cover`; a ration missing stored forage reports the winter need; pasture/complete-TMR herds produce `emergencyFeedKg: 0` and no alert; a fed complete stored-forage ration keeps the hay claim; a caller budget target alone cannot fabricate demand). Existing `tests/unit/engine/forage.test.ts` and `tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` pass.
+- **Probe evidence:** `probes/probe-19-v6-remediation.seed1.log` — `F19_02_STATE` (emergency 404 kg, alert message names ration basis) and `F19_02_PASTURE` (emergency 0, no alert).
+- **Intentional behavior change:** stored-forage demand is now a herd-state claim: grazing pasture, a complete TMR (`tmr-ration`), a dry herd or a complete non-forage ration yields zero demand, an incomplete ration that omits forage reports the species winter requirement, and a persisted `feedReserveKg` offsets the uncovered demand. `forageCoverDays`/`forageInventoryCoverDays` share this ration-state demand.
+
+### F19-03 — **Implemented and verified**
+
+- **Severity:** High.
+- **Files and symbols:**
+  - `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` — plant pairing branch binds an owned `mount: "tractor"` `plant` implement (`planter_8row`) to a free power unit meeting `required_power_hp` and a qualified operator, then activates; otherwise queues.
+  - `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder` — `queued` is no longer in the `alreadyScheduled` guard (only `active`/`reserved` report it), so a queued order supplies machine + attachment + operator to bind.
+  - `src/farmbench/engine/market-system.ts` — the per-phase day-keyed notices (`NOTICE-INPUT-MARKET`, `NOTICE-STORAGE`, `NOTICE-ELEVATOR-GRADING`, `NOTICE-DRYING-BIN`, `NOTICE-TX-FRICTION`, `NOTICE-AUTO-RESUME`, `NOTICE-WET-HOLDING`, `NOTICE-ELEVATOR`, `NOTICE-DRYING`, `NOTICE-CONTRACTOR`, `NOTICE-FORCE-MAJEURE`, `NOTICE-WET-LIMIT`, `NOTICE-SILO-HEATING`) now allocate through `uniqueNoticeId`, fixing a duplicate-notice state-invariant crash on `advance_one_day` after `order_input` that blocked the primary plant path.
+- **Test evidence:** `tests/unit/agent-readiness-v6-integrated-two-enterprise-farmer.test.ts` — "plant_field auto-binds the owned tractor and planter" (active order, `row_crop_tractor_150`, `planter_8row`, `W-owner`) and "activate_work_order lifts a queued plant order instead of no-op" (queued order + explicit machine/attachment/operator becomes active).
+- **Probe evidence:** `probes/probe-19-v6-remediation.seed1.log` — `F19_03_PLANT` returns `OK` with `status: "active"`, `machineId: "row_crop_tractor_150"`, `configuredAttachmentId: "planter_8row"`, `operatorId: "W-owner"`.
+- **Intentional behavior change:** the no-argument plant path now reaches an active order instead of queueing; a queued order is promotable through `activate_work_order`; day-keyed market notices get unique ids per phase.
+
+### F19-04 — **Implemented and verified**
+
+- **Severity:** Low.
+- **Files and symbols:**
+  - `src/farmbench/engine/bees.ts#effectiveHives` (optional `fieldId` + seam list) and new `#effectiveHivesForField(state, fieldId, excludedColonyIds)`.
+  - Callers updated to pass the field: `engine/agronomy.ts` (field + zone flowering), `engine/crop-completion-harvest.ts` (`harvestPollinationValueFactor`, `harvestBeeHazardFactor`), `engine/bees.ts` contract settlement, `tools/registry/observability.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`, `tools/work-order-label-checks.ts`, `tools/livestock/registry-apiary-contracts.ts`.
+- **Test evidence:** `tests/unit/agent-readiness-v6-integrated-two-enterprise-farmer.test.ts` — three F19-04 cases (seam on F-001 credits F-001 but not F-002; no-seam colony keeps the farm-wide credit; a no-field call keeps the original total).
+- **Probe evidence:** `probes/probe-19-v6-remediation.seed1.log` — `F19_04` reports `{"f001":0.655,"f002":0}`.
+- **Intentional behavior change:** a colony seamed to a specific field contributes only to that field; a no-seam colony keeps the legacy farm-wide fallback.

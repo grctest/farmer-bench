@@ -5,6 +5,7 @@
  * stock reduces the hazard rate for dangerous work. All state is additive and
  * optional, so runs that never file or buy PPE remain byte-identical.
  */
+import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { compliancePenaltyCents } from './compliance-system.ts';
@@ -250,18 +251,25 @@ export function ppeStatus(state: FarmState): {
   };
 }
 
-/** Total annual liability for a filing, disclosed at filing time. */
+/**
+ * Total annual liability for a filing, disclosed at filing time.
+ * Sync: the ledger settles `max(full late penalty, follow-up)` capped by the
+ * requirement cap — the Night pass only tops up the uncovered remainder — so
+ * this preview equals the eventual total charge for that filing year.
+ */
 export function labourFilingAnnualLiabilityCents(
   requirement: LabourFilingRequirement,
   lateDays: number,
+  priorChargedCents = 0,
 ): number {
-  const initial = compliancePenaltyCents(
+  const fullPenalty = compliancePenaltyCents(
     lateDays,
     requirement.dailyPenaltyCents,
     requirement.penaltyCapCents,
   );
+  const assessed = Math.max(priorChargedCents, fullPenalty);
   const followUp = lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
-  return Math.min(requirement.penaltyCapCents, initial + followUp);
+  return Math.min(requirement.penaltyCapCents, Math.max(assessed, followUp));
 }
 
 /** Files one employment record, pricing lateness at filing time. */
@@ -273,6 +281,7 @@ export function fileLabourFiling(
   | {
       readonly ok: true;
       readonly state: FarmState;
+      readonly recordId: string;
       readonly penaltyCents: number;
       readonly priorChargedCents: number;
       readonly followUpCents: number;
@@ -299,7 +308,11 @@ export function fileLabourFiling(
   ) {
     return { ok: false, code: 'ALREADY_FILED' };
   }
-  const lateDays = Math.max(0, clock.day - requirement.dueDay);
+  const lateDays = Math.max(
+    0,
+    absoluteRunDay(clock.yearIndex, clock.day) -
+      absoluteRunDay(clock.yearIndex, requirement.dueDay),
+  );
   const priorChargedCents =
     compliance?.obligations?.find(
       (obligation) =>
@@ -314,9 +327,10 @@ export function fileLabourFiling(
   const penaltyCents = Math.max(0, fullPenaltyCents - priorChargedCents);
   const followUpCents =
     lateDays > 0 ? labourFollowUpPenaltyCents(requirement) : 0;
-  const annualLiabilityCents = Math.min(
-    requirement.penaltyCapCents,
-    priorChargedCents + penaltyCents + followUpCents,
+  const annualLiabilityCents = labourFilingAnnualLiabilityCents(
+    requirement,
+    lateDays,
+    priorChargedCents,
   );
   const ledger =
     penaltyCents === 0
@@ -349,6 +363,7 @@ export function fileLabourFiling(
   };
   return {
     ok: true,
+    recordId: record.id,
     penaltyCents,
     priorChargedCents,
     followUpCents,
@@ -372,94 +387,136 @@ export function fileLabourFiling(
   };
 }
 
-/** Charges bounded follow-ups and never-filed obligations, once per year. */
+/**
+ * Charges bounded follow-ups and never-filed obligations, once per year.
+ * Purpose: an unfiled obligation accrues to the published cap nightly, and a
+ * late record's follow-up is only the uncovered remainder of its own year, so
+ * never filing is never cheaper than filing late. Obligations are evaluated
+ * from the static requirement list, so the charge applies even before any tool
+ * has created the labour seam.
+ */
 export function advanceLabourComplianceNight(state: FarmState): FarmState {
   const compliance = state.extendedSystems?.labourCompliance;
-  if (compliance === undefined) return state;
   let ledger = state.ledger;
   const notices = [...state.notices];
+  let changed = false;
   const charge = (memo: string, amountCents: number): void => {
     ledger = postLedgerEntry(ledger, state.clock, memo, [
       { accountId: 'fines', direction: 'debit', amountCents },
       { accountId: 'cash', direction: 'credit', amountCents },
     ]);
+    changed = true;
   };
-  const filings = compliance.filings.map((record) => {
+  const filings = (compliance?.filings ?? []).map((record) => {
     const requirement = LABOUR_FILING_REQUIREMENTS.find(
       (entry) => entry.id === record.filingId,
     );
     if (
       requirement === undefined ||
+      record.yearIndex !== state.clock.yearIndex ||
       record.filedDay <= requirement.dueDay ||
       record.penalizedYears.includes(state.clock.yearIndex)
     ) {
       return record;
     }
     // The filing already priced the lateness. The follow-up is only the
-    // uncovered remainder, so the two charges can never exceed the cap.
+    // uncovered remainder of the same filing year, so the two charges can
+    // never exceed the cap.
+    const priorObligationCents =
+      (compliance?.obligations ?? []).find(
+        (obligation) =>
+          obligation.filingId === record.filingId &&
+          obligation.yearIndex === record.yearIndex,
+      )?.chargedCents ?? 0;
+    const assessedCents = record.penaltyCents + priorObligationCents;
     const penaltyCents = Math.max(
       0,
-      labourFollowUpPenaltyCents(requirement) - record.penaltyCents,
+      labourFollowUpPenaltyCents(requirement) - assessedCents,
     );
     if (penaltyCents > 0) {
       charge(`Overdue labour filing: ${record.filingId}`, penaltyCents);
     }
+    changed = true;
     return {
       ...record,
       penalizedYears: [...record.penalizedYears, state.clock.yearIndex],
     };
   });
-  const obligations = [...(compliance.obligations ?? [])];
+  const obligations = [...(compliance?.obligations ?? [])];
   const applications = [...(state.programsState?.applications ?? [])];
+  const currentAbsoluteDay = absoluteRunDay(
+    state.clock.yearIndex,
+    state.clock.day,
+  );
   for (const requirement of LABOUR_FILING_REQUIREMENTS) {
-    if (state.clock.day <= requirement.dueDay) continue;
-    const filed = filings.some(
-      (record) =>
-        record.filingId === requirement.id &&
-        record.yearIndex === state.clock.yearIndex,
-    );
-    if (filed) continue;
-    const marker = `labour_filing_unfiled:${state.clock.yearIndex}:${requirement.id}`;
-    if (applications.includes(marker)) continue;
-    if (
-      obligations.some(
+    const dueYears = new Set<number>([state.clock.yearIndex]);
+    for (const obligation of obligations) {
+      if (
+        obligation.filingId === requirement.id &&
+        obligation.yearIndex < state.clock.yearIndex
+      ) {
+        dueYears.add(obligation.yearIndex);
+      }
+    }
+    for (const dueYearIndex of [...dueYears].sort((a, b) => a - b)) {
+      const dueAbsoluteDay = absoluteRunDay(dueYearIndex, requirement.dueDay);
+      if (currentAbsoluteDay <= dueAbsoluteDay) continue;
+      const filed = filings.some(
         (record) =>
           record.filingId === requirement.id &&
-          record.yearIndex === state.clock.yearIndex,
-      )
-    ) {
-      continue;
+          record.yearIndex === dueYearIndex,
+      );
+      if (filed) continue;
+      const marker = `labour_filing_unfiled:${dueYearIndex}:${requirement.id}`;
+      const obligationIndex = obligations.findIndex(
+        (record) =>
+          record.filingId === requirement.id &&
+          record.yearIndex === dueYearIndex,
+      );
+      // A legacy marker without an obligation record was already assessed.
+      if (applications.includes(marker) && obligationIndex < 0) continue;
+      const alreadyCharged =
+        obligationIndex >= 0 ? obligations[obligationIndex].chargedCents : 0;
+      const chargedCents = compliancePenaltyCents(
+        currentAbsoluteDay - dueAbsoluteDay,
+        requirement.dailyPenaltyCents,
+        requirement.penaltyCapCents,
+      );
+      const deltaCents = Math.max(0, chargedCents - alreadyCharged);
+      if (deltaCents <= 0) continue;
+      charge(
+        `Overdue unfiled labour obligation: ${requirement.id}`,
+        deltaCents,
+      );
+      if (!applications.includes(marker)) applications.push(marker);
+      if (obligationIndex >= 0) {
+        obligations[obligationIndex] = {
+          ...obligations[obligationIndex],
+          chargedCents,
+        };
+      } else {
+        obligations.push({
+          filingId: requirement.id,
+          yearIndex: dueYearIndex,
+          dueDay: requirement.dueDay,
+          chargedCents,
+        });
+      }
+      notices.push({
+        id: uniqueNoticeId(
+          `NOTICE-LABOUR-OBLIGATION-${dueYearIndex}-${requirement.id}`,
+          notices,
+        ),
+        day: state.clock.day,
+        yearIndex: state.clock.yearIndex,
+        phase: state.clock.phase,
+        code: 'LABOUR_FILING_OVERDUE',
+        message: `${requirement.name} was never filed for crop year ${dueYearIndex}: ${chargedCents} cents assessed. File now to settle the remaining late penalty.`,
+        enablingTool: 'file_labour_compliance',
+      });
     }
-    const chargedCents = compliancePenaltyCents(
-      state.clock.day - requirement.dueDay,
-      requirement.dailyPenaltyCents,
-      requirement.penaltyCapCents,
-    );
-    if (chargedCents <= 0) continue;
-    charge(
-      `Overdue unfiled labour obligation: ${requirement.id}`,
-      chargedCents,
-    );
-    applications.push(marker);
-    obligations.push({
-      filingId: requirement.id,
-      yearIndex: state.clock.yearIndex,
-      dueDay: requirement.dueDay,
-      chargedCents,
-    });
-    notices.push({
-      id: uniqueNoticeId(
-        `NOTICE-LABOUR-OBLIGATION-${state.clock.yearIndex}-${requirement.id}`,
-        notices,
-      ),
-      day: state.clock.day,
-      yearIndex: state.clock.yearIndex,
-      phase: state.clock.phase,
-      code: 'LABOUR_FILING_OVERDUE',
-      message: `${requirement.name} was never filed: ${chargedCents} cents assessed once for the year. File now to settle the remaining late penalty.`,
-      enablingTool: 'file_labour_compliance',
-    });
   }
+  if (!changed) return state;
   return {
     ...state,
     ledger,
@@ -478,7 +535,11 @@ export function advanceLabourComplianceNight(state: FarmState): FarmState {
     },
     extendedSystems: {
       ...state.extendedSystems,
-      labourCompliance: { ...compliance, filings, obligations },
+      labourCompliance: {
+        filings,
+        ppe: compliance?.ppe ?? [],
+        obligations,
+      },
     },
   };
 }

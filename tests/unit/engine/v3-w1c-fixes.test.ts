@@ -230,7 +230,7 @@ describe('v3 W1c regressions', () => {
     };
     const dried = dryGrainLot(lot, 13, 8);
     expect(Number.isSafeInteger(dried.lot.quantity)).toBe(true);
-    expect(dried.lot.grade).toBe('US No. 2');
+    expect(dried.lot.grade).toBe('US No. 1');
     const state = withLot(base(), dried.lot);
     expect(() => assertStateInvariants(state)).not.toThrow();
   });

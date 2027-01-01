@@ -93,3 +93,44 @@ Severity-ranked. Every finding cites a file/symbol live-caller chain or a fixed-
   because no caller exists; its unit test (`calibrated-finance.test.ts:63-64`) is the only
   evidence it behaves.
 
+
+## Implementation status (2026-12-31)
+
+Per-finding status after implementing the fixes on the current tree. "Implemented and
+verified" means the relevant targeted test/probe ran green on 2026-12-31. Where the live
+implementation differs from the diagnostic suggestion above, the difference is called out.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/marketing-contracts.ts#signForwardContract` charges the fee once from state at signing (quantity × lag months × band); `src/farmbench/engine/calibrated-finance.ts#deferredPayStorageFeeCents` and new `deferredPayStorageFeeCentsPerBuPerMonth`; `signingFeeCents` persisted and echoed on `forwardSettlementReceipt.feeCents` | `tests/unit/v6-contract-derivatives-marketer.test.ts` F-07 (signing fee + Jan-1 rule, cash delta); `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` (fee 5,000c on 1,000 bu/30 days, receipt carries it, caller `storageFeeCents` rejected) |
+| F-02 | Medium | Implemented and verified | `marketing-contracts.ts#contractFeeBandMenu` now emits `deferred_pay_storage` with `centsPerBuPerMonth`; `ContractFeeBandLine.centsPerBuPerMonth`; observation threading in `observe-views.ts`, `observe.ts`, `src/_elysia/app/src/protocol.ts`, `session/observation.ts`; `sign_marketing_contract` description now documents the deferred term/fee/Jan-1/default rules | `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` asserts `get_contract_terms.feeBands` includes `deferred_pay_storage` (5c/bu/month); `tests/unit/sales-readiness-v2-forward-hta-impl.test.ts`, `tests/unit/sales-tails-contracts.test.ts` green |
+| F-03 | Medium | Implemented and verified (pre-existing wiring, verified not undone) | `marketing-contracts.ts#buyerSolvencyFailed`, `BUYER_DEFAULT_SOLVENCY_STANDING`, `settleDueForwardContracts` default trigger, `buyerDefaultKey`, `appealEvidenceSatisfied`, `clearBuyerDefaultMarkers`; buyer-standing delivery-miss collapse | `tests/unit/v6-contract-derivatives-marketer.test.ts` F-02; `tests/unit/engine/forward-floor-farmer.test.ts` deferred-pay collapsed standing defaults; `tests/unit/engine/markets-lien-buyer-default.test.ts` buyer-side default + appeal (3 pass) |
+| F-04 | Medium | Implemented and verified (pre-existing wiring, verified not undone) | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.roll_forward_contract` accepts `contractId`/`contract_id`; `advanced-systems.ts` roll handler advances deferred payment terms | `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` rolls a deferred contract by `contractId`; `tests/unit/agent-sales-readiness-v2-roll-cancel-fm.test.ts` (7 pass) |
+| F-05 | Low | Implemented and verified | `marketing-contracts.ts#MAX_DEFERRED_PAYMENT_DAYS` (180) and validation in `signForwardContract`; roll-over documented in `sign_marketing_contract` description and `lat.md/marketing-channels.md` | `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` rejects a 364-day deferral with `VALIDATION_ERROR`; existing deferred-pay sign tests remain green |
+| F-06 | Low | Implemented and verified (policy documented) | `lat.md/scoring.md` states deferred-pay receivables remain at par in the live holding mark (`NAV_BUCKET_BASES.receivables = 'par'`) and the terminal path prices contingency at `DEFERRED_SALE_SETTLEMENT_RISK_PCT` via `deferredSaleClawbackCents` | `lat check md -- lat.md` (no new link errors for scoring.md/marketing-channels.md) |
+| F-07 | Low | Implemented and verified (pre-existing collection wiring, verified not undone) | `marketing-contracts.ts#settleDueCollections` settles scheduled `collection` rows once; `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` publishes a permanent write-off | `tests/unit/engine/markets-slot-depth.test.ts` (default books no collection; delayed collection lands only when scheduled); `tests/unit/engine/contract-default-appeal-regression.test.ts` (scheduled collection settles without contracts bucket) |
+| F-08 | Low | Implemented and verified | New `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` | 4 dispatcher/engine tests: fee+band+rejected caller fee, delivery/receipt/collection, deferral bound, contractId roll (all pass) |
+
+### Notes on the shipped design
+
+- F-01 ships the storage fee as a **signing cash cost** (debit `storage`, credit `cash`)
+  rather than netting it from the delivery receivable. The lens is still met: it is derived
+  once from persisted state, cannot be supplied or waived by the caller, is persisted on the
+  contract (`signingFeeCents`/`deferredStorageFeeCents`) and appears on the settlement
+  receipt (`receipt.feeCents`). The gross receivable then collects at par or takes the
+  buyer-default haircut.
+- F-06 keeps receivables at par in live NAV (matching existing scoring policy and export
+  receivables) and documents it; terminal settlement already applies the
+  `DEFERRED_SALE_SETTLEMENT_RISK_PCT` clawback.
+
+### Pre-existing failures observed (out of scope)
+
+These targeted files were run only because they touch contracts; their failures pre-date
+this report's changes and are unrelated to the deferred-pay work:
+- `tests/unit/sales-readiness-buyer-reputation.test.ts` F1/F2 (spot premium) and F6
+  (buyerStanding count).
+- `tests/unit/engine/markets-finance.test.ts` elevator-fee/shrink, night storage/heating
+  and delivery-miss realized-loss tests (expected/actual object-shape drift).
+- `tests/unit/engine/markets-lien-buyer-default.test.ts` malting-settlement tests.
+- `tests/unit/engine/p0-contracts-integrity.test.ts` seller-shortfall payable message.
+- `tests/unit/runner/markets-tools.test.ts` HTA signal tests (missing info network).

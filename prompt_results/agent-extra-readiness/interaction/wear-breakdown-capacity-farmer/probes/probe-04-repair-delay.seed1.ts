@@ -100,7 +100,9 @@ out.repair = {
   quote: (repair.data as Record<string, unknown>).repairQuote ?? null,
   costCents: (repair.data as Record<string, unknown>).costCents ?? null,
   chargedQuoteCents: (repair.data as Record<string, unknown>).chargedQuoteCents ?? null,
-  publishedQuoteCents: (repair.data as Record<string, unknown>).publishedQuoteCents ?? null,
+  auditFullConditionQuoteCents:
+    (repair.data as Record<string, unknown>).auditFullConditionQuoteCents ??
+    null,
   downtimeDays: (repair.data as Record<string, unknown>).downtimeDays ?? null,
   express: (repair.data as Record<string, unknown>).express ?? null,
   vendor: (repair.data as Record<string, unknown>).vendor ?? null,

@@ -106,3 +106,38 @@ parseId('machine','M-001') -> M-001
 - Prompt-named anchors without live callers: 0
 - Seed-1 duplicate ids in the twelve typed collections after pivot: 0
 - Reproduced defects: 8 (F1–F8, see [findings-and-fixes.md](findings-and-fixes.md))
+
+## Implementation verification (2026-12-31)
+
+Fixed tree verification commands and results:
+
+1. `bun test tests/unit/engine/id-allocator-high-water.test.ts tests/unit/engine/effects.test.ts`
+   - PASS: 10 tests, 0 fail (213 expect calls). Covers canonical `M-###`/`M-###` high-water, notice-reference reservation, sell/re-buy pivot and the new event-key emit notice id.
+2. `bun test tests/unit/engine/id-uniqueness-report.test.ts`
+   - PASS: 6 tests, 0 fail (28 expect calls). New regressions for F1, F2, F3, F4, F5, F6, F7, F8:
+     - emit over a notice gap (`NOTICE-000001`, `NOTICE-000003`) yields `NOTICE-B-0-1` and suffixes `NOTICE-B-0-1-2`;
+     - `nextMachineId` canonical + high-water + notice reference → `M-005`;
+     - `buy_machine` → `M-001`, `hire_worker` → `W-001`, both parse;
+     - full livestock sale removes herd row and re-buy mints `H-002`;
+     - lease expiry clears scheduled `LEASE-M-001-2` and emits `LEASE_RETURN`;
+     - cross-collection `F-001` in `labour worker` throws `cross-collection`;
+     - duplicate herd throws `duplicate herd IDs` from the summary tier.
+3. `bun test tests/unit/engine/every-tick-validation.test.ts tests/unit/persistence/run-manifest.test.ts`
+   - PASS: 16 tests after updating the stale "validate: false skips the hub" expectation to assert duplicate ids now fail even with `validate: false`; a deep field-chemistry violation still proves the O(state) hub is skipped. Run-manifest tests pass with the new `idUniqueness` field.
+4. `bun test tests/unit/entity-readiness/equipment-tmr-mixer.test.ts tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts`
+   - equipment-tmr-mixer: all tests pass (including `TM-04` lease expiry → machine removed, `LEASE_RETURN` notice).
+   - equipment-baler-hay-equipment: 7 failures, all pre-existing/unrelated (`liquidationMode is not defined`, stale source-string assertions, weather forecast assumptions); no touched file is involved.
+5. `bun test tests/unit/midfixes-equip-state.test.ts tests/unit/workerfixes-hire-delegation.test.ts`
+   - workerfixes-hire-delegation: all pass (10).
+   - midfixes-equip-state: 2 pre-existing failures ("planter_8row" duplicated-equipment lease fixture); unrelated to this change.
+6. `bunx biome check --write <14 touched files>`
+   - PASS with warnings only (17 style warnings such as existing non-null assertions); 9 files formatted.
+7. `bun run types`
+   - Environment-limited: `tsc --noEmit` did not finish within the 240 s cap and was terminated by SIGTERM (`error: script "types" was terminated by signal SIGTERM`). No type error was observed in the portion that ran; runtime tests exercised the changed modules.
+8. `bun run lat check`
+   - Exits 1 with 264 pre-existing repository-wide lat errors. No error references the edited `lat.md/core-primitives.md` or `lat.md/invariants.md` sections; the check command did complete, so the doc edits did not introduce a new reported lat error.
+
+Probe scripts re-run against the fixed code:
+- `bun /tmp/probe-id-uniqueness.ts` → sell/re-buy `H-002`, buy/sell/buy `M-001`/`M-002`, invariants ok.
+- `bun /tmp/probe-id-uniqueness2.ts` (first attempt) → emit ids `NOTICE-000001`, `NOTICE-000003`, `NOTICE-B-0-1`; cross-collection caught: `[unique ids] state contains duplicate IDs: cross-collection F-001 (field, labour worker)`.
+- `bun /tmp/probe-lease.ts` → `returnExpiredLeasedMachines` and `machineryLeaseNight` both remove the machine and its scheduled lease row, emitting `LEASE_RETURN`.

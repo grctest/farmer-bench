@@ -670,6 +670,13 @@ export interface ZoneSprayInput {
   readonly cropId?: string;
   /** Worked fraction of the pass; caps the rate at full-rate equivalent. */
   readonly workedFraction?: number;
+  /**
+   * Distance from the field to the nearest sensitive receptor (m) and the
+   * label/wind setback (m). When the receptor sits inside the setback,
+   * `bufferMaskBlocked` blocks the deposit on that zone entirely.
+   */
+  readonly distanceToSensitiveM?: number;
+  readonly bufferM?: number;
 }
 
 /** Zone-scoped spray: full deposit on covered zones, untouched zones clean. */
@@ -681,7 +688,10 @@ export function applySprayToZones(
   readonly log: readonly ZoneApplicationLogEntry[];
 } {
   const label = CROP_PROTECTION_LABELS[input.productId];
-  const targets = new Set(input.targetZoneIds);
+  const distance = input.distanceToSensitiveM;
+  const bufferBlocked =
+    input.bufferM !== undefined && bufferMaskBlocked(distance, input.bufferM);
+  const targets = new Set(bufferBlocked ? [] : input.targetZoneIds);
   const effectiveRate = coverageCappedRate(
     input.rateLPerAcre,
     input.workedFraction,
@@ -898,6 +908,15 @@ export function applyManureToZones(
 } {
   const targets = new Set(input.targetZoneIds);
   const effectiveKg = coverageCappedRate(input.manureKg, input.workedFraction);
+  if (!(effectiveKg > 0)) {
+    return {
+      zones,
+      log: [],
+      setbackBreach: false,
+      winterBan: false,
+      efficacyFactor: 1,
+    };
+  }
   const calc = calculateManureNutrients({
     speciesId: input.speciesId,
     manureKg: effectiveKg,
@@ -1032,6 +1051,22 @@ export function applyLimeToZones(
 /* ---------------- Health per cell/zone ---------------------------------- */
 
 /**
+ * Default crop sensitivity weights (sum to 1) used by the q_day close.
+ * Single authority shared by `qDayForCell` and the kernel `closeDayCell`, so
+ * the two cannot drift apart when a caller omits explicit sensitivities.
+ */
+export const DEFAULT_SENSITIVITIES: Readonly<
+  Record<keyof CellQualityAccumulators, number>
+> = {
+  water: 0.25,
+  nutrient: 0.2,
+  thermal: 0.2,
+  pest: 0.15,
+  physical: 0.1,
+  management: 0.1,
+};
+
+/**
  * q_day for one cell: Π Qc^sc. Closed at Night only by the caller;
  * tick samples are diagnostics, never separate multipliers.
  */
@@ -1047,7 +1082,9 @@ export function qDayForCell(
     'physical',
     'management',
   ];
-  const weights = keys.map((key) => sensitivities?.[key] ?? 1 / keys.length);
+  const weights = keys.map(
+    (key) => sensitivities?.[key] ?? DEFAULT_SENSITIVITIES[key],
+  );
   const total = weights.reduce((sum, weight) => sum + weight, 0);
   if (Math.abs(total - 1) > 1e-6) {
     throw new RangeError('sensitivities must sum to 1');

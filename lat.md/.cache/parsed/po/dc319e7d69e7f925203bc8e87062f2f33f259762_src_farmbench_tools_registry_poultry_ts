@@ -1,2 +1,2 @@
-v6:833062666b45eee06e1bf884f798790b90bf0d09
-{"path":"src/farmbench/tools/registry/poultry.ts","symbols":[{"name":"poultryToolEntries","kind":"const","startLine":25,"endLine":328,"signature":"const poultryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.3634820000006584,"hashMs":0.04200000000128057,"cacheReadMs":2.215763000000152,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.813546999997925}}
+v6:3092ce2128f5d9c9756c0f7516ad89b0e7f432bf
+{"path":"src/farmbench/tools/registry/poultry.ts","symbols":[{"name":"poultryToolEntries","kind":"const","startLine":27,"endLine":338,"signature":"const poultryToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":1.719692999999097,"hashMs":0.05128899999908754,"cacheReadMs":2.5549799999971583,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.9717219999984081}}

@@ -35,7 +35,7 @@ describe('agronomy system', () => {
   test('updates soil and accrues GDD over a tick', () => {
     const state = buildStartingState(catalog);
     const agronomy = createAgronomySystem(10);
-    const next = runTick(state, [agronomy], { seed: 'seed-1' });
+    const next = runTick(state, [agronomy], { seed: 'seed-1' }, undefined, { allowPartialSystems: true });
     const field = next.fields[0];
     expect(field).toBeDefined();
     expect(field?.gddAccrued).toBeGreaterThanOrEqual(0);
@@ -65,7 +65,7 @@ describe('agronomy system', () => {
       [createAgronomySystem(10)],
       { seed: 'zone-spray-decay' },
       undefined,
-      { validate: false },
+      { allowPartialSystems: true, validate: false },
     );
     const zone = next.fields.find((candidate) => candidate.id === field.id)
       ?.zones?.[0] as { sprayDamage?: number } | undefined;
@@ -79,7 +79,7 @@ describe('agronomy system', () => {
     let current = state;
     const trafficableDays: boolean[] = [];
     for (let tickIndex = 0; tickIndex < 10; tickIndex += 1) {
-      current = runTick(current, [agronomy], { seed: 'seed-1' });
+      current = runTick(current, [agronomy], { seed: 'seed-1' }, undefined, { allowPartialSystems: true });
       trafficableDays.push(current.fields[0]?.trafficable ?? false);
     }
     expect(trafficableDays.length).toBe(10);
@@ -103,7 +103,7 @@ describe('agronomy system', () => {
       ],
     };
 
-    const next = runTick(dryState, [agronomy], { seed: 'dry-field' });
+    const next = runTick(dryState, [agronomy], { seed: 'dry-field' }, undefined, { allowPartialSystems: true });
     expect(next.fields[0]?.trafficable).toBe(true);
   });
 
@@ -127,7 +127,7 @@ describe('agronomy system', () => {
 
     const next = runTick(saturatedState, [agronomy], {
       seed: 'saturated-field',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(next.fields[0]?.trafficable).toBe(false);
   });
 
@@ -141,7 +141,7 @@ describe('agronomy system', () => {
     const expectedGdd = Math.max(0, (weather.tMinC + weather.tMaxC) / 2 - 10);
     let current = state;
     for (let tick = 0; tick < 4; tick += 1) {
-      current = runTick(current, [agronomy], { seed });
+      current = runTick(current, [agronomy], { seed }, undefined, { allowPartialSystems: true });
     }
     expect(current.clock.day).toBe(2);
     expect(current.fields[0]?.gddAccrued).toBe(expectedGdd);
@@ -220,7 +220,7 @@ describe('agronomy system', () => {
       },
       [createAgronomySystem(10)],
       { seed: hotSeed },
-    );
+    undefined, { allowPartialSystems: true });
     const liveWeather = fieldWeather(
       weatherForRunDay({
         seed: hotSeed,
@@ -300,10 +300,10 @@ describe('agronomy system', () => {
     const agronomy = createAgronomySystem(10);
     const low = runTick({ ...state, fields: [lowNutrients] }, [agronomy], {
       seed: 'nutrient-stress',
-    }).fields[0]?.cropStand;
+    }, undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
     const high = runTick({ ...state, fields: [highNutrients] }, [agronomy], {
       seed: 'nutrient-stress',
-    }).fields[0]?.cropStand;
+    }, undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
 
     expect(low?.qualityAccumulator?.nutrientQualitySum).toBeLessThan(
       high?.qualityAccumulator?.nutrientQualitySum ?? 0,
@@ -378,7 +378,7 @@ describe('agronomy system', () => {
     const runDay = (initial: typeof state) => {
       let current = initial;
       for (let tick = 0; tick < 4; tick += 1) {
-        current = runTick(current, [agronomy], { seed });
+        current = runTick(current, [agronomy], { seed }, undefined, { allowPartialSystems: true });
       }
       return current.fields[0]?.cropStand;
     };
@@ -409,7 +409,7 @@ describe('agronomy system', () => {
       { ...state, fields: [firstField, secondField] },
       [createAgronomySystem(10)],
       { seed },
-    );
+    undefined, { allowPartialSystems: true });
 
     expect(next.fields[0]?.gddAccrued).toBe(
       Math.max(0, (localFirst.tMinC + localFirst.tMaxC) / 2 - 10) / 4,
@@ -471,7 +471,7 @@ describe('agronomy system', () => {
       },
       [createAgronomySystem(10)],
       { seed },
-    );
+    undefined, { allowPartialSystems: true });
     expect(next.fields[0]?.cropStand?.stage).toBe('failed');
     expect(next.fields[0]?.cropStand?.deathCause).toBe('heat');
   });

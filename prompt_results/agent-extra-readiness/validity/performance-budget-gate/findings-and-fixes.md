@@ -3,10 +3,12 @@
 Re-derived on 2026-12-30 from the current tree for
 `prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md`.
 
-**Headline:** the budget suite and committed-baseline comparison are live in
-`validity:gates --collect` (and therefore in the release wrapper), but they are
-not publication gates, the provisional tick budget makes collection red, and
-the release workflow throws before reaching them at the calibration step.
+**Headline:** the original audit found that the budget suite and
+committed-baseline comparison were live in `validity:gates --collect` but not
+publication gates, that the provisional tick budget made collection red, and
+that the release workflow threw at the calibration step. All nine findings are
+now resolved in the current tree; see the Implementation status section below
+for the per-finding files, symbols and evidence.
 
 | Id | Severity | Finding | Evidence | Fix |
 |---|---|---|---|---|
@@ -49,3 +51,22 @@ the release workflow throws before reaching them at the calibration step.
 - `tests/unit/validity/performance.test.ts` — assert every budget label has a
   baseline mapping or documented exclusion (F-06).
 
+
+## Implementation status
+
+Refreshed on 2027-01-01 against the current tree. Every finding below is
+resolved in source with a live caller and no weakening of any guard; F-03 also
+gained a direct publication-gate regression test
+(`tests/unit/validity/performance-publication.test.ts`).
+
+| Id | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Resolved (provisional budgets are advisory) | `src/farmbench/validity/performance.ts#summarizeBudgetChecks` (`:142–156`), `#runPerformanceSuite` (`:214`); `scripts/validity-gates.ts` (`:445`, `:744`) | `summarizeBudgetChecks` splits enforced and provisional checks: `pass` is `enforced.every(pass)` and exceeded provisional budgets are carried in `advisoryFailures`. The collection evidence records `suiteAdvisoryFailures`, so the 50 ms tick guardrail stays visible without failing `publishable`. Non-provisional misses still fail. Test: `tests/unit/validity/performance.test.ts` "a provisional budget miss is advisory and a measured miss fails". |
+| F-02 | High | Resolved (`--evidence-only` release command) | `scripts/calibration-report.ts` (`:637`, `:646–647`, `:714`); `scripts/release.ts:146` (`RELEASE_COMMANDS` calibration step) | `release.ts` now passes `--evidence-only --evidence-out dist/calibration-evidence.json`; the flag writes the V8 artifact and still emits a blocked verdict without throwing. `--report-only` keeps its documented refusal to write evidence. Tests: `tests/unit/scripts/calibration-report.test.ts` "the release workflow calibration command emits evidence and gates", "evidence-only requires --evidence-out and still emits a blocked verdict". |
+| F-03 | High | Resolved (performance is a publication gate) | `src/farmbench/validity/gates.ts#performanceEvidenceValid` (`:367`), `#evaluatePerformanceEvidence` (`:850–886`), `#validityReleaseReport` (`:889–916`); `src/farmbench/validity/publish-gate.ts` (`:242–258`, `:310–312`) | `ValidityEvidence.performance` is validated (malformed rows fail closed), evaluated into `report.performance`, and folded into `publishable` (`suitePass && profilePass && failures.length === 0`); the strict profile requires the section. `evaluatePublicationGate` adds `!performanceFailed` to `allowed` and echoes a valid `performance` block. Tests: `tests/unit/validity/performance.test.ts` "a failing performance section blocks the release report", "a passing performance section with inconsistent failures fails closed"; new `tests/unit/validity/performance-publication.test.ts` covers the `evaluatePublicationGate` path directly. |
+| F-04 | Medium | Resolved (release names the breach) | `scripts/release.ts` (`:72–78`, `:333–359`, `:427–458`) | `readCollectionPerformance` reads `performance`/`performanceParity` from the collection JSON; a breach sets `blockedBy: 'performance'` and carries `performance: { pass, failures }` in the release result. Test: `tests/unit/scripts/security-release.test.ts` "release workflow names a performance breach instead of validity-gates". |
+| F-05 | Medium | Resolved (agent-facing block) | `src/farmbench/tools/registry/observe.ts` (`:1154–1198`) | `get_validity_status.data.performance` publishes `budgets` (with `provisional`/`enforced`), `baseline` (`expectedP95Ms`, `limitMs`, tolerance), `labelAlignment`, and `policy`. Test: `tests/unit/tools/registry-inventory.test.ts` "get_validity_status publishes performance budgets and baseline policy". |
+| F-06 | Medium | Resolved (explicit label alignment) | `src/farmbench/validity/performance-policy.ts#PERFORMANCE_LABEL_ALIGNMENT` (`:77`), `#performanceLabelAlignmentProblems` (`:132`); re-exported in `observe.ts:1183` | Every runtime budget label and every committed baseline label has exactly one alignment row (or an explicit documented `null` side), and `performanceLabelAlignmentProblems` rejects unaligned/duplicate/unknown rows. Test: `tests/unit/validity/performance.test.ts` "every budget and baseline label has an explicit alignment row". |
+| F-07 | Low | Resolved (docs match code) | `lat.md/validity.md` (`:25`, `:43`) | The prose now states budgets compare against `PERFORMANCE_BUDGETS`, the p95 baseline is `PERFORMANCE_BASELINE`, provisional budgets are advisory, non-provisional budget and p95 parity failures fold into `publishable` and the publication gate, and `get_validity_status` publishes both label families. |
+| F-08 | Low | Resolved (all blockers accumulated) | `src/farmbench/validity/calibration.ts#calibrationAcceptanceGate` (`:1446–1487`) | Evidence blockers, unreviewed documented deviations and open registry blockers are accumulated before the verdict; no early return hides later blockers. Test: `tests/unit/validity/calibration.test.ts` (`:79–89`) asserts the combined blocker list. |
+| F-09 | Info | Resolved (ownership documented) | `lat.md/validity.md:43` | The docs state that `scripts/bench/check-budgets.ts` compares the realism bench p95 against `realism/baseline/*` in the local `bun run check` pipeline only, and that the committed `PERFORMANCE_BASELINE` p95 gate is the authoritative release gate. |

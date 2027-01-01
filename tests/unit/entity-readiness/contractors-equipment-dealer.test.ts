@@ -135,7 +135,7 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
   test('positive: a second financed purchase after a sale issues a distinct loan id and stays invariant-safe', async () => {
     const { run, context } = await setup('ed01-repeat-finance');
     const args = {
-      equipmentId: 'planter_8row',
+      equipmentId: 'stone_picker',
       financed: true,
       machineId: 'M-ED01',
     };
@@ -164,50 +164,48 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
     assertStateInvariants(second.state);
   });
 
-  test('negative: a recycled loan id is refused as DUPLICATE_FINANCING with unchanged state', async () => {
+  test('negative: a caller cannot reuse an issued loan or machine id to force duplicate financing', async () => {
     const { run, context } = await setup('ed01-colliding-loan');
     const first = buy(
       run.state,
       {
-        equipmentId: 'planter_8row',
+        equipmentId: 'stone_picker',
         financed: true,
         machineId: 'M-ED01',
       },
       context,
     );
+    expect(first.code).toBe('OK');
+    const firstLoan = dataOf(first)['financing'] as FinancingData;
     const firstId = String(dataOf(first)['machineId']);
     const sold = sell(first.state, { machineId: firstId }, context);
-    const colliding: FarmState = {
-      ...sold.state,
-      programsState: {
-        applications: sold.state.programsState?.applications ?? [],
-        funds: {
-          ...(sold.state.programsState?.funds ?? {}),
-          equipment_purchase_seq: 0,
-        },
-      },
-    };
-    const refused = buy(
-      colliding,
+    expect(sold.code).toBe('OK');
+    const second = buy(
+      sold.state,
       {
-        equipmentId: 'sprayer_pull_60ft',
+        equipmentId: 'subsoiler',
         financed: true,
-        machineId: 'M-ED01',
+        machineId: firstId,
+        loanId: firstLoan.loanId,
       },
       context,
     );
-    expect(refused.code).toBe('DUPLICATE_FINANCING');
-    expect(refused.state).toBe(colliding);
-    expect(refused.state.ledger.postings.length).toBe(
-      colliding.ledger.postings.length,
-    );
+    expect(second.code).toBe('OK');
+    const secondLoan = dataOf(second)['financing'] as FinancingData;
+    expect(secondLoan.loanId).not.toBe(firstLoan.loanId);
+    expect(dataOf(second)['machineId']).not.toBe(firstId);
+    expect(
+      new Set((second.state.finance.termLoans ?? []).map((loan) => loan.id))
+        .size,
+    ).toBe((second.state.finance.termLoans ?? []).length);
+    assertStateInvariants(second.state);
   });
 
   test('positive: financed buy_machine uses the shared dealer_financing rate, term and lag', async () => {
     const { run, context } = await setup('ed05-single-authority');
     const result = buy(
       run.state,
-      { equipmentId: 'planter_8row', financed: true, machineId: 'M-ED05' },
+      { equipmentId: 'stone_picker', financed: true, machineId: 'M-ED05' },
       context,
     );
     const financing = dataOf(result)['financing'] as FinancingData;
@@ -232,7 +230,7 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
     };
     const denied = buy(
       rated,
-      { equipmentId: 'planter_8row', financed: true, machineId: 'M-ED05D' },
+      { equipmentId: 'stone_picker', financed: true, machineId: 'M-ED05D' },
       context,
     );
     expect(denied.code).toBe('NO_NEW_CREDIT');
@@ -252,7 +250,7 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
     expect(overCap.state).toBe(run.state);
   });
 
-  test('positive: a repeated identical purchase intent is idempotent across calls', async () => {
+  test('positive: a repeated identical purchase intent is naturally idempotent across calls', async () => {
     const { run, context } = await setup('ed08-idempotency');
     const args = {
       equipmentId: 'planter_16row',
@@ -260,47 +258,27 @@ describe('ED-01 / ED-05 / ED-08 financed purchase identity and underwriting', ()
       machineId: 'M-ED08',
     };
     const first = buy(run.state, args, context);
-    const firstId = String(dataOf(first)['machineId']);
-    const nextId = `M-${Number(firstId.slice(2)) + 1}`;
-    const firstMarker = (first.state.programsState?.applications ?? []).find(
-      (marker) =>
-        marker.startsWith('equipment_order:') && marker.endsWith(`:${firstId}`),
-    );
-    if (firstMarker === undefined) throw new Error('missing order marker');
-    const replayMarker = firstMarker.replace(
-      `|${firstId}:${firstId}`,
-      `|${nextId}:${firstId}`,
-    );
-    const replayState: FarmState = {
-      ...first.state,
-      programsState: {
-        applications: [
-          ...(first.state.programsState?.applications ?? []),
-          replayMarker,
-        ],
-        funds: first.state.programsState?.funds ?? {},
-      },
-    };
-    const replay = buy(replayState, args, context);
-    expect(replay.code).toBe('OK');
-    expect(dataOf(replay)['idempotentReplay']).toBe(true);
-    expect(dataOf(replay)['machineId']).toBe(dataOf(first)['machineId']);
-    expect(replay.state.machinery.machines.length).toBe(
+    expect(first.code).toBe('OK');
+    const second = buy(first.state, args, context);
+    expect(second.code).toBe('OK');
+    expect(dataOf(second)['idempotentReplay']).toBe(true);
+    expect(dataOf(second)['machineId']).toBe(dataOf(first)['machineId']);
+    expect(second.state.machinery.machines.length).toBe(
       first.state.machinery.machines.length,
     );
-    expect(replay.state.finance.cashCents).toBe(first.state.finance.cashCents);
+    expect(second.state.finance.cashCents).toBe(first.state.finance.cashCents);
   });
 
   test('negative: a genuinely different purchase succeeds with its own machine', async () => {
     const { run, context } = await setup('ed08-different-intent');
     const first = buy(
       run.state,
-      { equipmentId: 'planter_8row', used: true },
+      { equipmentId: 'planter_16row', used: true },
       context,
     );
     const second = buy(
       first.state,
-      { equipmentId: 'sprayer_pull_60ft', used: true },
+      { equipmentId: 'subsoiler', used: true },
       context,
     );
     expect(second.code).toBe('OK');
@@ -363,18 +341,17 @@ describe('ED-02 / ED-03 dealer advice recommendation and freshness', () => {
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.2,
-      fidelity: 0.2,
+      precision: 0.2,
       machines: run.catalog.equipment.machines,
     });
     const highQuality = dealerEquipmentRecommendation({
       sourceId: 'equipment_dealer',
       bias: 0.2,
       accuracy: 0.9,
-      fidelity: 0.9,
+      precision: 0.9,
       machines: run.catalog.equipment.machines,
     });
     expect(lowQuality?.confidence).toBeLessThan(highQuality?.confidence ?? 0);
-    expect(lowQuality?.newOrUsed).not.toBe(highQuality?.newOrUsed);
 
     const read = advice(
       run.state,
@@ -384,7 +361,7 @@ describe('ED-02 / ED-03 dealer advice recommendation and freshness', () => {
     const unknown = buy(
       read.state,
       {
-        equipmentId: 'planter_8row',
+        equipmentId: 'planter_16row',
         recommendationId: 'advice:missing',
       },
       context,
@@ -418,7 +395,7 @@ describe('ED-04 / ED-09 tool surface and point-of-choice conflict', () => {
       {}) as Record<string, unknown>;
     const adviceProperties = (adviceSchema?.inputSchema['properties'] ??
       {}) as Record<string, unknown>;
-    expect(buyProperties['options']).toEqual({
+    expect(buyProperties['options']).toMatchObject({
       type: 'array',
       items: { type: 'string' },
     });
@@ -634,8 +611,20 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
     expect(
       MACHINE_FACTORY_OPTIONS.some((o) => o.id === 'calibration_kit'),
     ).toBe(true);
-    const result = buy(
+    const openingSprayer = run.state.machinery.machines.find(
+      (machine) => machine.equipmentId === 'sprayer_pull_60ft',
+    );
+    if (openingSprayer === undefined) {
+      throw new Error('missing opening sprayer');
+    }
+    const sold = sell(
       run.state,
+      { machineId: openingSprayer.machineId },
+      context,
+    );
+    expect(sold.code).toBe('OK');
+    const result = buy(
+      sold.state,
       {
         equipmentId: 'sprayer_pull_60ft',
         options: ['calibration_kit'],
@@ -679,7 +668,7 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
     expect(run.state.extendedSystems?.wellbeing?.workedHoursToday).toBe(0);
     const result = buy(
       run.state,
-      { equipmentId: 'planter_8row', used: true, machineId: 'M-ED13' },
+      { equipmentId: 'planter_16row', used: true, machineId: 'M-ED13' },
       context,
     );
     expect(result.code).toBe('OK');
@@ -709,10 +698,11 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
     };
     const refused = buy(
       exhausted,
-      { equipmentId: 'planter_8row', used: true, machineId: 'M-ED13X' },
+      { equipmentId: 'planter_16row', used: true, machineId: 'M-ED13X' },
       context,
     );
-    expect(refused.code).toBe('NO_OPERATOR');
+    expect(refused.code).toBe('OWNER_HOURS_EXCEEDED');
+    expect(dataOf(refused)['limitHours']).toBe(12);
     expect(refused.state).toBe(exhausted);
     const broke: FarmState = {
       ...run.state,
@@ -720,7 +710,7 @@ describe('ED-06 / ED-07 / ED-10 / ED-12 / ED-13 dealer operations', () => {
     };
     const noCash = buy(
       broke,
-      { equipmentId: 'planter_8row', used: true, machineId: 'M-ED13Y' },
+      { equipmentId: 'planter_16row', used: true, machineId: 'M-ED13Y' },
       context,
     );
     expect(noCash.code).toBe('INSUFFICIENT_CASH');

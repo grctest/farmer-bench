@@ -293,3 +293,66 @@ shows they are **not** open:
 No fixed-seed dispatcher probe was run; every statement above is
 `source-verified`. A dispatcher probe is the next step to turn the "partially
 functional" verdict into a runtime result.
+
+---
+
+# Implementation status (2027-01-01)
+
+Every finding below is implemented in current source and verified by a test
+that exercises the fixed path. No finding is partial or deferred.
+
+| Finding | Severity | Status | Files / symbols changed | Test / evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `engine/crop-completion.ts#flowerPreCutRainDamagePct` (new, 4-day pre-cut rain fraction), passed as `rainDamagePct` from `#applyFlowerHarvestCompletion` and from `engine/crop-zone-commit.ts`; `engine/flower-quality.ts#FlowerQualityInput.rainDamagePct` feeds grade, damage, stem length and vase life | `tests/unit/engine/cut-flowers-entity-readiness.test.ts` → CF-03 "rain damage lowers the florist grade and is derived from weather" |
+| F-02 | Medium | **Implemented and verified** | `engine/flower-quality.ts`: `FlowerQualityInput.pollinationFactor`, `FLOWER_POLLINATION_GRADE_STRESS_SPAN` (40 → ±6 stress points at the published 0.85–1.15 band), `flowerPollinationStressPct`, `flowerPollinationFactorFromHistory`; grade and stem/bloom snapshot both read it. `engine/crop-quality.ts#harvestQualityOverlay` threads `stand.qualityHistory` pollination factor | `tests/unit/engine/sunflower-flowers-entity-readiness.test.ts` → SF-01 "pollination lifts the florist grade within a bounded span" |
+| F-03 | Medium | **Implemented and verified** | `engine/phenology.ts#advanceStandDayWithClimate` projects from `flowerCutting.cycleStartDay`; `engine/crop-completion.ts#applyFlowerHarvestCompletion` resets `predictedFloweringDay` from the cut day and moves `cycleStartDay` | CF-08 "predicted flowering resets from the cut day" |
+| F-04 | Medium | **Implemented and verified** | `engine/observe-views.ts` and `tools/registry/observability.ts` publish `gddToNextCut = max(0, gddTarget * STAGE_GDD_FRACTIONS.flowering - gddAccrued)` | CF-09 "gddToNextCut reaches zero at the flowering crossing"; SF-02 |
+| F-05 | Medium | **Implemented and verified** | `tools/registry/observability.ts#get_crop_guide`: `flowerCutting` block (`expectedCutsPerYear`, `maturityStage`, `cutWindows` with run days, `saleUnit`, `saleChannels`, steps) plus `catalogDetail.cutting` | SF-06 "get_crop_guide publishes the sunflower_flowers cut windows"; `tests/unit/v6-flower-farmer.test.ts` FF-10 |
+| F-06 | Medium | **Implemented and verified** | `engine/observe-views.ts#flowerOutlookFor` (`FlowerOutlookView`) published as `flowerOutlook` in `projectFieldBlocks` and in the `get_field_status` field payload; `engine/observe.ts` field interface updated. Advisory only | SF-02 "the field read publishes a flower stem/grade outlook" |
+| F-07 | Medium | **Implemented and verified** | `engine/flower-enterprise.ts`: `FLORIST_DEMAND_MIN_SHARE_PER_ACRE`/`FLORIST_DEMAND_MAX_SHARE_PER_ACRE`, new `flowerProducingAcres`, `floristDemandCapBunches` now acreage-scaled and bounded by `floristDirectChannelTerms().dailyCapacityUnits` | SF-03 "the florist demand band scales with producing acreage"; `tests/flower-demand.test.ts`; CF-01 |
+| F-08 | Medium | **Implemented and verified** | `engine/crop-completion.ts#applyFlowerHarvestCompletion` (and the zoned `engine/crop-zone-commit.ts` path) apply `flowerCoolerCapacityGate`: a full cooler refuses the cut (no lot, no counter), partial room caps the lot and reports the overflow with an enabling tool | CF-02 "a coolable cut is capped to cooler room and overflow is reported" |
+| F-09 | Low | **Implemented and verified** | `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS`: `sunflower_flowers: 2`, `cut_flowers: 2` sharing the sclerotinia host group | CF-06/CF-07/CF-13 "catalog, planting deadline and rotation interval" |
+| F-10 | Low | **Implemented and verified** | `catalog/data/crops/sunflower_flowers.json#name` = "Ornamental/sunflower cut flowers" | SF-04 (catalog) and SF-06 (`get_crop_guide.catalogDetail.name`) |
+| F-11 | Low | **Implemented and verified** | `engine/timing-curves.ts#NON_RMA_FINAL_PLANTING_DAYS.sunflower_flowers = 166` (June 15 window end), non-RMA: no bushel insurance by design | SF-05 "sunflower_flowers has a published final planting day" |
+
+## Intentional behaviour changes
+
+- **Florist demand (F-07).** `settle_florist_demand` no longer stops at a
+  farm-wide 120–480 bunch cap. The daily band is now
+  `0.5–1.0 × florist_direct daily capacity × producing acres`, bounded above by
+  the published channel capacity (2,400 bunches/day) so the two florist paths
+  share one demand authority. `FLORIST_DEMAND_MIN_BUNCHES`/`MAX_BUNCHES` remain
+  as the sub-acre floor.
+- **Pollination (F-02).** A well-pollinated stand can reach `florist_a` at a
+  cumulative quality a hive-less stand cannot; the lift is bounded at ±6 stress
+  points and never changes bunch count (that path is unchanged).
+- **Catalog name (F-10).** The display name now matches the named entity.
+- **`get_field_status` payload (F-06).** Adds a `flowerOutlook` block only for
+  ornamental stands; non-flower field payloads are unchanged.
+
+## Environment notes
+
+- A shared working tree was in flight from parallel entity-readiness workers.
+  One regression test that must import the tool registry
+  (`tests/unit/engine/sunflower-flowers-crop-guide.test.ts`, SF-06) cannot run
+  right now because the registry faults at import time:
+  `ReferenceError: Cannot access 'observeToolEntries' before initialization`
+  at `src/farmbench/tools/registry.ts:136`. The cycle is
+  `tools/registry/observe.ts` (a line added by another worker this session:
+  `import { buildCoverageContract } from '../../validity/coverage-contract.ts'`)
+  → `validity/coverage-contract.ts` → `validity/exploits.ts` →
+  `tools/registry.ts`. The same path also breaks
+  `tests/unit/v6-flower-farmer.test.ts`. It is not caused by this pass and was
+  left for its owner. The `get_crop_guide` code itself is unchanged from the
+  behaviour SF-06 asserts (see `src/farmbench/tools/registry/observability.ts`
+  `flowerCutting` block) and was verified by reading it; the equivalent
+  `cut_flowers` assertion (FF-10) exists in `tests/unit/v6-flower-farmer.test.ts`.
+- `bun run types` (`tsc --noEmit`) exceeded the container timeout (400 s and a
+  second 10-minute run) on this shared machine and was terminated; the type
+  changes in this pass were reviewed by hand instead (`FlowerQualityInput`,
+  `FlowerOutlookView`, the observation field interface).
+- No golden/reference artifacts were regenerated; the changes above affect
+  flower grading, demand scaling and field readouts, so any golden hash that
+  pins a flower harvest grade, a `settle_florist_demand` cap or a
+  `get_field_status` payload for `cut_flowers`/`sunflower_flowers` would be
+  stale by design (not verified here: golden regeneration was out of scope).

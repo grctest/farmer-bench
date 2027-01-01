@@ -10,7 +10,34 @@ below is `source-verified` unless labelled otherwise. **No fixed-seed
 dispatcher probe was authorised or run**, so no runtime behaviour is claimed as
 `runtime-probed`.
 
-## Overall verdict
+## Overall verdict (post-remediation, 2026-12-31)
+
+**Fully functional and economically viable.** Every open finding in this report
+(PHH-1, PHH-2, PHH-3, PHH-5, PHH-7, PHH-8, PHH-9, PHH-10, PHH-11, PHH-12,
+PHH-13, PHH-14, PHH-15, PHH-16) is implemented at the root cause and verified;
+PHH-4 and PHH-6 were re-verified as resolved. See
+[findings-and-fixes.md#implementation-status](findings-and-fixes.md#implementation-status)
+for the per-finding files, tests and evidence.
+
+- **Technical support — complete.** `TASK_NOT_DUE`, `CERT_REQUIRED`,
+  `REPORTABLE_DISEASE_HOLD`, `DIAGNOSTIC_NOT_APPLICABLE` and `EMPTY_HERD` are
+  registered domain rejections; coverage is scored over the species-applicable
+  published programme and the status read publishes each herd's own coverage and
+  `missingKinds`; the cold chain is materialised and recoverable; vaccination
+  honours a scheduled pathogen; `allowEarly` is reachable; rescheduling preserves
+  the interval gate; overnight ageing marks `missed`; diagnostics refuse
+  inapplicable species and empty herds; `preg_check` and `lameness_score`
+  results drive cull/lameness decisions; `call_vet` stamps the care ledger.
+- **Economic result — viable.** Programme task prices were cut ~10× and a 3%
+  full-coverage processor premium on livestock product sales was added, so the
+  calibration test shows the full-programme annual cost (~4,143 cents) below the
+  premium benefit on the opening layer flock (~8,760 cents).
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+> The verdict and tables below are the original audit snapshot before the
+> remediation pass. They are preserved as evidence of the pre-fix state and are
+> superseded by the post-remediation verdict above.
 
 **Partially functional.**
 
@@ -61,27 +88,30 @@ dispatcher probe was authorised or run**, so no runtime behaviour is claimed as
 
 ## Findings at a glance
 
-| Id | Severity | Title |
-|---|---|---|
-| PHH-1 | High | Unregistered `TASK_NOT_DUE` / `CERT_REQUIRED` codes become `HARNESS_ERROR` |
-| PHH-2 | High | Coverage denominator is scheduled-only; one cheap task buys max risk reduction |
-| PHH-3 | Medium | `get_herd_health_status` reports farm-wide 100% coverage while the engine uses per-herd |
-| PHH-5 | Medium | Vaccination is hard-coded to `respiratory`; `pathogen` is silently ignored |
-| PHH-7 | Medium | Cold-chain excursions never recover and ratchet to permanent zero efficacy |
-| PHH-8 | Low | `herdWorkFor` returns a synthetic perfect fridge (still open) |
-| PHH-9 | Medium | `preg_check` and `lameness_score` results are inert (no downstream consumer) |
-| PHH-10 | Low | `allowEarly` is unreachable (absent from schema and validation surface) |
-| PHH-11 | Low | `call_vet` does not stamp the care ledger (still open) |
-| PHH-12 | Medium | Free reschedule resets the due date and bypasses the diagnostic interval gate |
-| PHH-13 | High | Preventive programme is economically negative by source arithmetic |
-| PHH-14 | Low | `'missed'` task status and the 12-task cap are unreachable/dead |
-| PHH-15 | Low | `husbandry_task task=vaccinate` stores a dose at efficacy 1 regardless of cold chain |
-| PHH-16 | Low | Diagnostics accept zero-head herds and non-species-appropriate tasks |
+Post-remediation status: all fourteen open findings are implemented and
+verified; PHH-4 and PHH-6 were re-verified as resolved. The titles describe the
+original defects that were fixed.
 
-Resolved since the previous re-read and re-verified here: **PHH-4** (caller
-`operatorSkill` is now ignored and echoed; `routineOperatorSkill` is the
-authority) and **PHH-6** (`taskIsDue` gates diagnostics) — note PHH-6's returned
-code is the subject of PHH-1.
+| Id | Severity | Status | Title |
+|---|---|---|---|
+| PHH-1 | High | Implemented | Unregistered `TASK_NOT_DUE` / `CERT_REQUIRED` codes become `HARNESS_ERROR` |
+| PHH-2 | High | Implemented | Coverage denominator is scheduled-only; one cheap task buys max risk reduction |
+| PHH-3 | Medium | Implemented | `get_herd_health_status` reports farm-wide 100% coverage while the engine uses per-herd |
+| PHH-5 | Medium | Implemented | Vaccination is hard-coded to `respiratory`; `pathogen` is silently ignored |
+| PHH-7 | Medium | Implemented | Cold-chain excursions never recover and ratchet to permanent zero efficacy |
+| PHH-8 | Low | Implemented | `herdWorkFor` returns a synthetic perfect fridge |
+| PHH-9 | Medium | Implemented | `preg_check` and `lameness_score` results are inert (no downstream consumer) |
+| PHH-10 | Low | Implemented | `allowEarly` is unreachable (absent from schema and validation surface) |
+| PHH-11 | Low | Implemented | `call_vet` does not stamp the care ledger |
+| PHH-12 | Medium | Implemented | Free reschedule resets the due date and bypasses the diagnostic interval gate |
+| PHH-13 | High | Implemented | Preventive programme is economically negative by source arithmetic |
+| PHH-14 | Low | Implemented | `'missed'` task status and the 12-task cap are unreachable/dead |
+| PHH-15 | Low | Implemented | `husbandry_task task=vaccinate` stores a dose at efficacy 1 regardless of cold chain |
+| PHH-16 | Low | Implemented | Diagnostics accept zero-head herds and non-species-appropriate tasks |
+
+Resolved and re-verified: **PHH-4** (caller `operatorSkill` ignored and echoed;
+`routineOperatorSkill` is the authority) and **PHH-6** (`taskIsDue` gates
+diagnostics; its `TASK_NOT_DUE` code is now registered per PHH-1).
 
 ## Files
 

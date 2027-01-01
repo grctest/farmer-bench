@@ -142,3 +142,49 @@ changed by this audit (tests are read-only for the audit).
 - 3 unregistered handler result codes found on vet guard paths (VETR-01/02).
 - 8 findings total (2 High, 3 Medium, 3 Low).
 - Runtime probes: none. No claim of runtime success or economic performance.
+
+---
+
+## Implementation verification (2026-12-31)
+
+Runtime checks executed against the fixed tree (targeted only, no full suite):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-veterinarian.test.ts` | **pass** — 20 pass, 0 fail, 95 expect() calls |
+| `bun test tests/unit/engine/consultation.test.ts tests/unit/engine/consultation-budget-scope.test.ts` | **pass** — 19 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-preventive-herd-health-farmer.test.ts` | **pass** — 29 pass, 0 fail |
+| `bun test tests/unit/engine/advanced-reproduction.test.ts` | **pass** — 17 pass, 0 fail |
+| `bun test tests/unit/engine/consultation-paid-readiness.test.ts` | **pass** — 6 pass, 0 fail |
+| `bun test tests/unit/engine/people-animals-labour-livestock.test.ts` | **15 pass, 3 unrelated pre-existing failures** (`donate and file_complaint` → `NO_AUTHORITY`, `train_worker` → `CATALOG_REQUIRED`, Night-pass morale). The vet husbandry-task test in this file passes; the 3 failures are outside the veterinarian scope. |
+| `bunx biome check --write <6 touched files>` | **pass** — 2 files formatted, 0 errors (9 pre-existing warnings in untouched regions) |
+| `lat check` | **no new errors from edited files** — pre-existing repo-wide 301 errors (broken links/paragraph lengths elsewhere); none reference the edited `livestock-systems.md` Routine procedures paragraph or the test file. |
+
+### Findings verified
+
+- **VETR-01 / VETR-02:** `REPORTABLE_DISEASE_HOLD`, `CERT_REQUIRED` and
+  `TASK_NOT_DUE` are present in both `TOOL_RESULT_CODES` and
+  `DOMAIN_REJECTION_CODES`; dispatcher no longer emits `HARNESS_ERROR` for
+  them (source check at `runner/dispatcher.ts` + the preventive-health test
+  suite).
+- **VETR-03:** `consultEnablingTool` maps every health suggestion; covered by
+  the new `VETR-03` regression test and the consultation suites.
+- **VETR-04:** `get_herd_status` includes `disease`; healthy herds omit it;
+  active-disease alert names the scripted vet path.
+- **VETR-05:** `husbandry_task action=vet` is documented as routine care and
+  leaves persisted disease/quarantine intact.
+- **VETR-06:** `isSyncProtocolId('cosynch') === true`; status publishes the
+  alias.
+- **VETR-07:** `manage_consultation status` publishes base `costCents=25000`
+  and effective `feeCents=23750` at vet standing 100.
+- **VETR-08:** `manage_livestock` actions include `call_vet`,
+  `pregnancy_check`, `assist_birth`; `lat.md` documents the script fee and
+  7-day validity.
+
+### Environment notes
+
+- `lat check` exits non-zero on pre-existing repository-wide issues unrelated
+  to this report (301 errors); the edited section introduced none.
+- The full `bun run check` chain was not run (prohibited long-running sweep).
+- Golden/reference artifacts were not regenerated; no behavior change here
+  alters their expected values.

@@ -5,7 +5,23 @@ Audit of `prompts/sales-prompts/05-supply-shock-pricing-farmer.md` against the c
 fuel/fertilizer supply shocks are seeded, observable, correctly re-quoted and
 settled through the public tool surface over a full 365-day season.
 
-## Verdict
+## Verdict (post-implementation, 2027-01-01)
+
+**Pass.** All seven audited findings (F1–F7) are implemented and verified in the
+current `src/` and `lat.md/` tree. Fertilizer rationing now enforces the 75%
+cap with shortfall-based substitute recovery (`8,750` of `10,000` lb with
+manure); hard/stress difficulty scales supply-shock frequency via
+`shockFrequencyMultiplierFor`; seed 1 can exercise an input shock deterministically
+through the new `supplyShockScenario` run-config option (and the prompt now names
+`--seed 10` / `--seed 13`); `get_observation` publishes active supply-shock
+detail inline; the sales slice reports `saleableLotsTotal` / dropped rows and
+ranks marketable lots first; fertilizer suppliers carry `price_shock_events`;
+and shock-expiry ticks no longer invoke a no-op revalidation path. The original
+audit evidence below is preserved; see
+[findings-and-fixes.md#implementation-status](findings-and-fixes.md#implementation-status)
+for per-finding changes and test/probe evidence.
+
+## Original audit verdict (2026-12-28)
 
 **Conditional pass — the input-shock loop is live and settles real cash, but one
 documented input-side mechanic is broken.** Fuel rationing and both price
@@ -67,4 +83,5 @@ no supply shock in years 0–2.
 | `probes/probe-supply-shock-season.seed10.ts` | 10 | Clean season: day-2 100 L order fills 54 @ 180, day-30 expiry reset, day-90 snapshot, then `BANKRUPT` day 156 (`insolvent`) |
 | `probes/probe-supply-shock-idle-burn.seed10.ts` | 10 | Engine-level idle burn: cash `-2,500`, debt `1,185,485`, NAV `714,280` at day 150 |
 | `probes/probe-supply-shock-scripted-year.seed10.ts` | 10 | Scripted farm-year driver on seed 10: `completedYears: 0`, day 171, NAV `-1,602,536`, expired fuel shock |
+| `probes/probe-supply-shock-fixes.ts` | 1/20/44 | Post-implementation recheck: F1 `8750/1250/true`; F2 stress rolls / standard does not; F3 scenario diesel `180`/`1.5×`/`60%`; F4 inline `activeSupplyShocks`; F6 `coop_standard` `priceShockApplied: true` |
 

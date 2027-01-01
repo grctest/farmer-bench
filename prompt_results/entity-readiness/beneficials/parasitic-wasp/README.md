@@ -7,9 +7,25 @@ Static audit of `prompts/plan-prompt/beneficial-03-parasitic-wasp.md` for the
 
 ## Verdict
 
-**Partially functional** — the source-verified loop is wired end to end, but
-three Medium gaps remain (alert steering, stage-blind eligibility, economic
-non-viability) and no fixed-seed dispatcher probe was run.
+**Fully functional after remediation (2026-12-31)** — every finding PW-01..PW-10
+is implemented and regression-verified; a fixed-seed dispatcher probe was run
+(see [verification.md](verification.md) and the Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md)).
+
+- Technical support: **supported and enforced**. Every named seam resolves:
+  profile → exposed tool → handler → ledger/inventory → per-field release record
+  → `fieldPestSuppression` → `fieldPestQuality` → nightly `cropQuality` →
+  harvest yield → scouting/observation → invariants. Stage-blind eligibility,
+  alert steering, duplicate-active charging, window clamping and refusal
+  payloads are all fixed.
+- Economic result: **explicitly disclosed as non-viable on yield alone**. The
+  2,600 ¢/ac band remains the published identity band; instead of a hidden
+  loss, `beneficialEconomicsAdvisory` now publishes the source-derived
+  break-even pressure (> 1, i.e. unreachable at the corn yield ceiling) on the
+  release result, field eligibility and active-release view (PW-03).
+
+The original audit snapshot below (recorded 2026-12-28, pre-remediation) is
+preserved as evidence.
 
 - Technical support: **supported in source with gaps**. Every named seam
   resolves: profile → exposed tool → handler → ledger/inventory → per-field

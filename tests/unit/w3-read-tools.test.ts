@@ -90,8 +90,16 @@ describe('w3 read tools', () => {
     expect(payload['basis']).toBe('field soil pH (no completed soil test)');
     const zones = payload['zones'] as { tonsPerAcre: number }[];
     expect(zones[0]?.tonsPerAcre).toBeGreaterThan(0);
-    expect(payload['enablingTool']).toBe('apply_lime');
+    expect(payload['precisionAdvised']).toBe(false);
+    expect(payload['enablingTool']).toBe('soil_test');
+    expect(payload['applyEnablingTool']).toBe('apply_lime');
     expect(invoke('recommend_lime', { targetPh: Number.NaN }).code).toBe(
+      'VALIDATION_ERROR',
+    );
+    expect(invoke('recommend_lime', { targetPh: 14 }).code).toBe(
+      'VALIDATION_ERROR',
+    );
+    expect(invoke('recommend_lime', { targetPh: 6.8, bufferPh: -1 }).code).toBe(
       'VALIDATION_ERROR',
     );
   });

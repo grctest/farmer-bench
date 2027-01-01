@@ -166,3 +166,73 @@ The fixed-seed **365-day** year could not be completed in this environment:
 direct 1,460-phase `endPhase` loop timed out at 150s. All runtime evidence above
 is from fixed-seed day-1 dispatcher probes plus source-verified caller chains.
 
+## Implementation status (2026-12-31)
+
+All findings F1–F7 are **implemented and verified**. Nothing is left as a
+follow-up. The day-1 probe blocker above is unchanged and does not gate any
+finding: each fix is exercised by a focused regression test.
+
+### F1 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:**
+  - `src/farmbench/engine/liquidation-haircuts.ts` (new): `FORCED_LIQUIDATION_HAIRCUTS`, `NavHaircutBucket`, `ForcedLiquidationRealization`, `forcedLiquidationRealization`.
+  - `src/farmbench/engine/scoring.ts`: re-exports the shared haircut table.
+  - `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`: accepts `liquidation` / `liquidationBucket` and caps the payable at `min(quote, round(book × haircut))`, returning `forcedLiquidation`.
+  - `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sell_spot`, `market-channels.ts#sell_direct`, `markets.ts#sell_product`: accept `liquidation: true` and echo the `forcedLiquidation` breakdown.
+  - `src/farmbench/tools/input-schema-fallbacks.ts`: `liquidation` is a declared boolean on those sale tools.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` — a 100 bu corn lot booked at 50,000c sold through `sell_spot` with `liquidation: true` realizes exactly 42,500c (0.85× book), while the same lot without liquidation realizes 45,080c; the shared helper test asserts `min(45,885, 42,500) = 42,500` and `haircutCents = 3,385`.
+- **Intentional behavior change:** `liquidation: true` is a opt-in sale mode on `sell_spot`, `sell_direct` and `sell_product`; ordinary sales keep the engine quote. Note `settle_elevator` and non-inventory asset sales (`sell_machine`, `sell_structure`, `sell_land`) still price from their own quotes — those buckets are separate from the inventory-lot path implemented here.
+
+### F2 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/state/nav.ts#navSnapshot` (new canonical `{basis, holding, forced, holdingCents, forcedCents, totalCents, haircutGapCents}`); called from `tools/registry/observability.ts#get_nav_breakdown`, `tools/registry/finance.ts#get_insolvency_status`, `engine/observe.ts#buildObservation` and `engine/facade.ts#computeNavSnapshot`.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts `get_nav_breakdown.holding.totalCents === get_insolvency_status.navCents === buildObservation().finance.navCents === navSnapshot(state).totalCents` on seed 1 (22,143,014c). The spread of 40,734c recorded in the audit is gone.
+- **Intentional behavior change:** public read surfaces now use the same-state (`openingState = state`) fold as `scoreFarmRun`, so the holding total includes the 40,800c same-state herd delta and applies the pooled-occupancy adjustment exactly once.
+
+### F3 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/season/attempt.ts#applyTerminalSettlement` (new, posts the balanced `cash`/`capital_gains` ledger entry and credits cash, idempotent per terminal tick via `onceKey`); wired in `executeAttemptInner` right after `terminalSettlementPosting` on the forced basis.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts a forced posting raises `finance.cashCents` by `payoutCents`, adds exactly one balanced ledger posting (`assertLedgerBalanced`), and re-applying the same posting is a no-op. `tests/unit/engine/terminal-settlement-wiring.test.ts` still passes.
+- **Intentional behavior change:** `executeAttemptInner` now mutates the terminal state (`session.run`) with the applied payout before sealing the manifest; the manifest's `terminalSettlement` audit object is preserved.
+
+### F4 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/observe.ts` (`Observation.nav`, `Observation.rankability`, `buildObservation`) sourced from `navSnapshot`.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts the observation publishes `nav: {basis, holdingCents, forcedCents, haircutGapCents}` and `rankability: {outcome: 'completed', rankable: true}`, matching the canonical snapshot.
+
+### F5 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/finance.ts#get_insolvency_status` now reports `navSnapshot(state).totalCents`, computes `payoutCents` from `terminalSettlementPayout`, and sets `advisoryOnly = (reason === null)`.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts `payoutCents === terminalSettlementPayout(...).payoutCents`, `advisoryOnly: true` while solvent, and `advisoryOnly: false` with the forced NAV when a defaulted loan marks the state bankrupt.
+
+### F6 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/liquidation-haircuts.ts` (`ecosystemCredits: 1`, `ecosystemCreditsNavCents: 1`); `lat.md/design-decisions.md` updated from 0.5 to par.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts a verified 100,000c credit has equal holding and forced NAV (equalling the 100,000c settlement quote).
+
+### F7 — LOW — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** canonical policy moved to `src/farmbench/engine/scoring.ts#RANKABLE_OUTCOME_LIST` / `#isRankableOutcome` (so `buildObservation` and the ranking predicate share one authority); `src/farmbench/runner/rankability.ts` re-exports it and keeps `RANKABLE_OUTCOMES` as the documented copy-safe compatibility view; `lat.md/scoring.md` updated.
+- **Test/evidence:** `tests/unit/engine/nav-liquidation-sales.test.ts` asserts the compatibility view equals the engine predicate; `tests/unit/runner/rankability-min-sample.test.ts` (mutating the view cannot change the policy) still passes.
+
+### Golden / reference comparability
+
+Per the implementation instructions, golden and reference artifacts were **not**
+regenerated. Two intentional NAV changes can move frozen forced-basis values:
+
+- verified ecosystem credits now carry 1.0 instead of 0.5 in the forced basis;
+- read surfaces apply the same-state `openingState` fold (40,800c herd delta on
+  seed 1) once and the occupancy adjustment once.
+
+Completed-run manifests (`navBasis: 'holding'`) remain comparable unless the
+state holds open verified ecosystem credits or score snapshots embed the
+forced basis (`terminalBases.forced`). Re-run `bun run golden:update` and
+`bun run reference:year` when the release process allows it.
+

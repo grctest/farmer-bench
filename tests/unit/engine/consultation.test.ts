@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
   consultationAlerts,
@@ -25,6 +26,15 @@ const SEED = 'consultation-tests';
 async function base(): Promise<FarmState> {
   const catalog = await loadCatalogBundle();
   return buildStartingState(catalog);
+}
+
+function atDay(state: FarmState, yearIndex: number, day: number): FarmState {
+  return {
+    ...state,
+    clock: clockAtTick(
+      (yearIndex * 365 + day - 1) * 4 + PHASES.indexOf(state.clock.phase),
+    ),
+  };
 }
 
 function requested(state: FarmState, specialist = 'vet'): FarmState {
@@ -120,7 +130,7 @@ describe('professional consultations', () => {
         state,
         'vet',
         'health',
-        'A sufficiently detailed brief for the veterinarian',
+        `A sufficiently detailed brief for the veterinarian, request ${index}`,
         state.clock,
       );
       expect(next.ok).toBe(true);
@@ -145,14 +155,19 @@ describe('professional consultations', () => {
     expect(consultationsFor(early)[0]?.suggestion).toBeUndefined();
     const arrival = consultationsFor(state)[0];
     if (arrival === undefined) throw new TypeError('no consult');
-    const due = {
-      ...state,
-      clock: {
-        ...state.clock,
-        yearIndex: arrival.arrivalYearIndex,
-        day: arrival.arrivalDay,
-      },
-    };
+    // The night before arrivalDay resolves the reply for arrivalDay morning;
+    // the night of arrivalDay - 2 must still leave it pending.
+    const tooEarly = atDay(
+      state,
+      arrival.arrivalYearIndex,
+      arrival.arrivalDay - 2,
+    );
+    expect(
+      consultationsFor(
+        advanceConsultationNight(tooEarly, tooEarly.clock, SEED),
+      )[0]?.suggestion,
+    ).toBeUndefined();
+    const due = atDay(state, arrival.arrivalYearIndex, arrival.arrivalDay - 1);
     const resolved = advanceConsultationNight(due, due.clock, SEED);
     const reply = consultationsFor(resolved)[0];
     expect(reply?.suggestion).toBeDefined();
@@ -168,14 +183,7 @@ describe('professional consultations', () => {
     const state = requested(await base());
     const arrival = consultationsFor(state)[0];
     if (arrival === undefined) throw new TypeError('no consult');
-    const due = {
-      ...state,
-      clock: {
-        ...state.clock,
-        yearIndex: arrival.arrivalYearIndex,
-        day: arrival.arrivalDay,
-      },
-    };
+    const due = atDay(state, arrival.arrivalYearIndex, arrival.arrivalDay - 1);
     const first = advanceConsultationNight(due, due.clock, SEED);
     const second = advanceConsultationNight(due, due.clock, SEED);
     expect(consultationsFor(first)[0]).toEqual(consultationsFor(second)[0]);

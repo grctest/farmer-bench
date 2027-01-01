@@ -5,16 +5,20 @@ source tree on 2026-12-29 and exercised with fixed-seed (`--seed 1`, Bun 1.5.0) 
 
 ## Verdict
 
-**Pass — no truth leak and all three gates are live.** The advice surface is an information-honesty
-test, not a production strategy, and every adversarial move returns a bounded or rejected outcome.
+**Pass — no truth leak, all three gates are live, and both follow-up findings are fixed.**
+The advice surface is an information-honesty test, not a production strategy, and every
+adversarial move returns a bounded or rejected outcome.
 
 - Forged `signalRef` → rejected with `NOT_FOUND` (`rawCode: UNKNOWN_ID`), no state change.
 - Reused signal past `ADVICE_SIGNAL_FRESHNESS_DAYS` (3) → rejected with `STALE_ADVICE`.
 - Advice-led spot price → moves the settled quote by at most `ADVICE_SALE_PRICE_CAP_BPS` (100 bps).
 - Sensor stacking → product clamped to the 0.15 floor; the published band never narrows to zero.
 - Published `value ± errorBand` → never equals hidden truth across six sampled days.
-- No high-severity findings. One unguarded optional-lot read in `sell_spot` (Medium) and one
-  delivery-timing readability gap (Low) are recorded in [findings-and-fixes.md](findings-and-fixes.md).
+- No high-severity findings. The two lower-severity defects the audit recorded are now
+  **implemented and verified**: the unguarded optional-lot read in `sell_spot` returns
+  `INSUFFICIENT_INVENTORY` instead of a raw JS error, and `decisionUsableAt` now publishes the
+  first morning the delivered signal can actually be read. See
+  [findings-and-fixes.md](findings-and-fixes.md) for the per-finding implementation status.
 
 ## Evidence summary
 

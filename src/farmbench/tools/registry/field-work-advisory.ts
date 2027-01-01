@@ -10,7 +10,11 @@ import {
   pestTreatmentDecision,
   profileForCropState,
 } from '../../engine/pests.ts';
-import { type SoilState, soilTestPpmToKgHa } from '../../engine/soil.ts';
+import {
+  preDrainPlantAvailableWaterFraction,
+  type SoilState,
+  soilTestPpmToKgHa,
+} from '../../engine/soil.ts';
 import type { createSoilTestRecord } from '../../engine/soil-test.ts';
 import {
   persistVariableRateToField,
@@ -138,6 +142,8 @@ export function pestEpidemiologyAdvice(input: {
       }[];
     };
   };
+  /** A same-guild pass completed inside the re-treatment interval. */
+  readonly recentControlActive?: boolean;
 }) {
   const crop = input.catalog?.crops.crops.find(
     (candidate) => candidate.id === input.cropId,
@@ -187,6 +193,9 @@ export function pestEpidemiologyAdvice(input: {
     pressure,
     cropValueCentsPerAcre,
     stageSusceptible,
+    ...(input.recentControlActive === undefined
+      ? {}
+      : { recentControlActive: input.recentControlActive }),
   });
   const horizonDays = Math.max(1, Math.min(7, input.forecastHorizonDays ?? 1));
   let forecast:
@@ -328,6 +337,62 @@ export function soilTestSamplingConditions(
       samplingProfile,
     ).precipMm;
   }
+  const currentWeather = fieldWeather(
+    weatherForRunDay({
+      seed,
+      climate: state.climate,
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+    }),
+    seed,
+    fieldId,
+    state.clock.day,
+    samplingProfile,
+  );
+  const stateAvailableWaterFraction = preDrainPlantAvailableWaterFraction(
+    soil,
+    currentWeather.precipMm,
+    0,
+  );
+  const scoutingHistory =
+    state.extendedSystems?.infoNetwork?.scoutingHistory ?? [];
+  const latestMoistureScout = scoutingHistory
+    .filter((entry) => entry.fieldId === fieldId)
+    .flatMap((entry) => entry.records)
+    .filter((record) => record.focus === 'moisture')
+    .sort(
+      (left, right) =>
+        left.observedAt.yearIndex * 365 +
+        left.observedAt.day -
+        (right.observedAt.yearIndex * 365 + right.observedAt.day),
+    )
+    .at(-1);
+  const scoutAgeDays =
+    latestMoistureScout === undefined
+      ? undefined
+      : currentAbsoluteDay -
+        (latestMoistureScout.observedAt.yearIndex * 365 +
+          latestMoistureScout.observedAt.day -
+          1);
+  const freshScout =
+    latestMoistureScout !== undefined &&
+    scoutAgeDays !== undefined &&
+    scoutAgeDays >= 0 &&
+    scoutAgeDays <= 3
+      ? latestMoistureScout
+      : undefined;
+  const scoutedPrecip = freshScout?.observation.values['precipitationMm7d'];
+  const scoutedAvailableWater =
+    freshScout?.observation.values['soilWaterIndex'];
+  const precipitationFromScout =
+    typeof scoutedPrecip === 'number' && Number.isFinite(scoutedPrecip)
+      ? Math.max(0, scoutedPrecip)
+      : undefined;
+  const availableWaterFromScout =
+    typeof scoutedAvailableWater === 'number' &&
+    Number.isFinite(scoutedAvailableWater)
+      ? Math.max(0, Math.min(1, scoutedAvailableWater))
+      : undefined;
   const daysSinceFertilizerApplication = state.workOrders
     .filter(
       (order) =>
@@ -367,7 +432,13 @@ export function soilTestSamplingConditions(
     daysSinceManureApplication: daysSinceManureApplication ?? null,
     waterContentFraction: soil.waterMm / 1_000,
     saturationFraction: soil.saturation,
-    precipitationPastSevenDaysMm,
-    precipitationHistoryDays: currentAbsoluteDay - firstHistoryDay,
+    availableWaterFraction:
+      availableWaterFromScout ?? stateAvailableWaterFraction,
+    precipitationPastSevenDaysMm:
+      precipitationFromScout ?? precipitationPastSevenDaysMm,
+    precipitationHistoryDays:
+      precipitationFromScout === undefined
+        ? currentAbsoluteDay - firstHistoryDay
+        : 7,
   };
 }

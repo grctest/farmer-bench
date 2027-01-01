@@ -2,26 +2,32 @@
 
 Independent audit of the `auto_feeder` automation asset for the prompt
 `prompts/plan-prompt/automation-01-auto-feeder.md`. Re-derived from the
-current tree on 2026-12-28. No runtime probe was run; all runtime claims are
-source-derived.
+current tree on 2026-12-28. The original audit was source-only; post-remediation
+fixed-seed engine regression tests were run on 2026-12-30 (see
+[verification.md](verification.md)).
 
 ## Overall verdict
 
-**Partially functional.**
+**Implemented and verified (post-remediation, 2026-12-30).**
 
-- **Technical support: implemented end to end in source.** Purchase and scale
-  gate, rule bind, Night execution, the 2 kg/head feed draw, condition wear,
-  service, power gating, observation, NAV and resale all resolve to live
-  callers. Two High economic defects remain (AF-M1, AF-M2) and five Low
-  findings (AF-L1..AF-L5). No Critical blocker or money mint was found in the
-  `auto_feeder` path.
-- **Economic result: not viable in a single 365-day season at the 40-head
-  minimum under current pricing.** The published 180,000¢/yr service figure
-  understates the engine's actual wear cycle (one condition point per working
-  Night; a full-condition repair costs one annual fee, so a continuously
-  working feeder is repaired ~3.65 times a year), and the 0.5 h/day cash
-  labour upkeep plus the still-required hands exceed the value of the 1.5 h/day
-  capacity saving (see [12-profit-repeatability.md](12-profit-repeatability.md)).
+All seven audit findings (AF-M1, AF-M2, AF-L1..AF-L5) are now implemented in
+source and covered by targeted regression tests; see the Implementation status
+section in [findings-and-fixes.md](findings-and-fixes.md#implementation-status)
+and the post-remediation commands in [verification.md](verification.md). The
+original audit evidence below is retained for history.
+
+- **Technical support: implemented end to end and verified.** Purchase and
+  scale gate, rule bind, Night execution, the 2 kg/head feed draw, condition
+  wear and service, power gating, observation, NAV and resale all resolve to
+  live callers. The audit's two High defects (AF-M1 labour credit, AF-M2
+  wear-cycle re-billing) and five Low findings (AF-L1..AF-L5) are enforced.
+- **Economic result: still not viable in a single 365-day season at the
+  40-head minimum under current pricing.** With AF-M2 fixed a continuously
+  working feeder costs 180,000¢ annual maintenance + ~180,000¢ wear repairs +
+  328,500¢ still-required hands = ~688,500¢/yr, against ~657,000¢ of
+  model-priced labour saving at 1,800¢/h, and the 2,500,000¢ capital is not
+  recovered in 365 days. This is a modeled pricing outcome, not an engine
+  defect (see [12-profit-repeatability.md](12-profit-repeatability.md)).
 
 ## Evidence classes
 
@@ -29,7 +35,7 @@ source-derived.
 |---|---|---|
 | `source-verified` | Read from current `src/`/`lat.md/`; caller and mutation traced | Yes — all stage claims |
 | `committed-artifact` | Dated artifact from a prior run | No |
-| `runtime-probed` | Fixed-seed dispatcher run | No — not run |
+| `runtime-probed` | Fixed-seed dispatcher run | Post-remediation only — see [verification.md](verification.md) |
 | `historical` | Prior report | Only to record that stale findings were re-checked |
 
 The runtime path was **not re-probed**. No fixed-seed dispatcher probe was
@@ -54,6 +60,11 @@ derivation.
 | 12 | Profit, invariants, repeatability | Source-verified arithmetic; economic non-viability; state survives year boundary |
 
 ## Findings
+
+All findings listed below were originally reported as open and are now
+implemented and verified; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the
+per-finding status, changed symbols, and regression evidence.
 
 - **AF-M1 (High)** — unbound or worn-out assets still receive the net
   `hoursSavedPerDay` capacity credit while the Night loop charges the

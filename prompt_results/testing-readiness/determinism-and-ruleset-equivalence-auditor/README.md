@@ -4,10 +4,10 @@ Audit of `prompts/testing_prompts/12-determinism-and-ruleset-equivalence-auditor
 
 ## Overall verdict
 
-**CONDITIONAL PASS** — every determinism and ruleset-equivalence contract holds under direct runtime probes, but the publication-evidence lane is **blocked by a stale committed golden canary (V4)** and a stale reference baseline, which this audit deliberately did not regenerate.
+**PASS on the determinism and ruleset-equivalence contracts; publication evidence BLOCKED (environment-limited).** Every contract-hygiene finding from the original audit (F3–F7) is implemented and verified by targeted tests/probes (see [findings-and-fixes.md](findings-and-fixes.md#Implementation status)). The publication-evidence lane remains blocked by a stale committed golden canary (V4, F1) and a stale reference baseline (F2); regenerating those fixtures is explicitly out of scope for this task, and the shared tree's catalog/engine changed again after the audit.
 
-- Determinism invariants (streams, canonical hashing, call-pattern invariance, ruleset contract, system order, season seeds): **PASS**.
-- Publication evidence (golden canary, reference baseline): **FAIL / BLOCKED** — current `catalogHash` is `052868c4…` while `tests/golden/canary-hashes.ts` pins `b4a67a86…`.
+- Determinism invariants (streams, canonical hashing, call-pattern invariance, ruleset contract, system order, season seeds): **PASS** — F3–F7 closed.
+- Publication evidence (golden canary, reference baseline): **BLOCKED (environment-limited)** — current `catalogHash` does not match `tests/golden/canary-hashes.ts`, and `bun run golden:update` / `reference:year` must not be run here.
 
 ## Invariant results
 
@@ -16,10 +16,10 @@ Audit of `prompts/testing_prompts/12-determinism-and-ruleset-equivalence-auditor
 | 1 | Stream isolation (`rng.ts#RNG_STREAMS`, seed/stream/day/phase/index addressing) | `runtime-probed` + `source-verified` | PASS |
 | 2 | Canonical hashing across processes and locales | `runtime-probed` + `source-verified` | PASS |
 | 3 | Call-pattern invariance (`callId` and batch grouping) | `runtime-probed` | PASS |
-| 4 | Ruleset contract (`realism_v1` sole ruleset, legacy `rulesetId` omission) | `runtime-probed` + `source-verified` | PASS (with caveats) |
-| 5 | System order (`CANONICAL_SYSTEM_ORDER`, `runTick` rejects divergence) | `runtime-probed` + `source-verified` | PASS when `expected` supplied |
+| 4 | Ruleset contract (`realism_v1` sole ruleset, legacy `rulesetId` omission) | `runtime-probed` + `source-verified` + `test-verified` | PASS (F3/F6/F7 fixed) |
+| 5 | System order (`CANONICAL_SYSTEM_ORDER`, `runTick` rejects divergence) | `runtime-probed` + `source-verified` + `test-verified` | PASS (F4 fixed) |
 | 6 | Season seeds (`assertCommonSeasonSeedSet`, deterministic replicates) | `runtime-probed` + `test-verified` | PASS |
-| 7 | Metamorphic and nightly evidence / published gates | `runtime-probed` + `test-verified` | PASS for harnesses; FAIL for stale golden canary |
+| 7 | Metamorphic and nightly evidence / published gates | `runtime-probed` + `test-verified` | PASS for harnesses; BLOCKED for stale golden canary (F1/F2) |
 
 ## Evidence classes
 

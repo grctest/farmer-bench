@@ -3,19 +3,21 @@
 import { cropCalendarWindow } from '../../catalog/crops.ts';
 import type { CropCatalog } from '../../catalog/schemas.ts';
 import { janDayOfYearFromRunDay } from '../../core/calendar.ts';
-import { nextMachineId } from '../../core/ids.ts';
+import { idSequence, nextMachineId, uniqueNoticeId } from '../../core/ids.ts';
 import {
   CALIBRATION_INTERVAL_DAYS,
   calibrationOverdue,
 } from '../../engine/calibration.ts';
 import {
   CONTRACTOR_CANCELLATION_PCT,
+  CONTRACTOR_QUOTE_WEEKS,
+  CONTRACTOR_SERVICE_IDS,
   CONTRACTOR_SERVICE_LABELS,
   type ContractorService,
   cancellationPenaltyFromCostCents,
   contractorAdjustedRemainingPct,
   contractorAvailableCrewDays,
-  contractorQuotedRateCents,
+  contractorPriceRateCents,
   contractorWeekQuote,
   regionalContractorIndex,
 } from '../../engine/contractor-capacity.ts';
@@ -32,6 +34,7 @@ import {
   creditRateBps,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
+  dealerFinancingTerms,
   withCovenantCapex,
 } from '../../engine/credit.ts';
 import { applyEffects } from '../../engine/effects.ts';
@@ -43,18 +46,20 @@ import {
   sellMachine,
 } from '../../engine/equipment-acquisition.ts';
 import { issueTermLoan } from '../../engine/finance.ts';
+import { COMBINE_SETTING_SAFE_WINDOW } from '../../engine/harvest.ts';
 import { adviceSource } from '../../engine/info-network.ts';
 import {
   type EquipmentAdviceRecommendation,
   infoNotExpired,
 } from '../../engine/info-state.ts';
-import { accountBalanceCents } from '../../engine/ledger.ts';
+import { ownerDailyHourCeiling } from '../../engine/labor.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   auctionSettlement,
   coldStartFailureRisk,
   dayOrdinal,
   defaultFuelCapacityL,
+  dieselQuoteCentsPerL,
   equipmentLeadTimeDays,
   FUEL_TANK_RESERVE_L,
   factoryOptionCapabilityMismatch,
@@ -81,8 +86,21 @@ import {
   sprayerWaterFreezeRisk,
   USED_MACHINE_CONDITION,
   USED_MACHINE_ENGINE_HOURS,
+  usedMarketFullConditionBasisCents,
+  YARD_TANK_CAPACITY_L,
 } from '../../engine/machinery.ts';
-import { equipmentDealerQuote } from '../../engine/quote.ts';
+import { machineryConditionRepairProjection } from '../../engine/machinery-system.ts';
+import {
+  plantingWindowAllowsWeek,
+  plantingWindowGateForCrop,
+  projectedSoilTemperatureCForDay,
+  weekStartJanDay,
+} from '../../engine/planting-soil-forecast.ts';
+import {
+  equipmentDealerPurchaseQuote,
+  equipmentDealerQuote,
+  usedEquipmentNavMark,
+} from '../../engine/quote.ts';
 import { getCounterpartyReputation } from '../../engine/reputation.ts';
 import {
   boundMachineIds,
@@ -90,6 +108,7 @@ import {
 } from '../../engine/scheduler/work-orders.ts';
 import { hygieneFor } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { clearPurchaseBasis } from '../../engine/tax.ts';
 import { finalPlantingDayForCrop } from '../../engine/timing-curves.ts';
 import {
   asRecord,
@@ -100,6 +119,7 @@ import {
 import {
   auctionToolEntries,
   closeMachineAuctionListings,
+  machineryAuctionQuoteFor,
 } from './machinery-auction.ts';
 import { configureMachineToolEntry } from './machinery-configure.ts';
 
@@ -224,7 +244,7 @@ function liftingWindowRefusal(
       availableDay: ((availableOrdinal - 1) % 365) + 1,
       availableYearIndex: Math.floor((availableOrdinal - 1) / 365),
       window: { startDay: window.startDay, endDay: window.endDay },
-      enablingTool: 'end_day',
+      enablingTool: 'advance_one_day',
     },
   };
 }
@@ -235,6 +255,23 @@ function nextEquipmentPurchaseSequence(state: FarmState): number {
   return typeof prior === 'number' && Number.isSafeInteger(prior) && prior >= 0
     ? prior + 1
     : 1;
+}
+
+/** Persists the issued machine-id high-water so a returned machine is never reused. */
+function withMachineIdHighWater(
+  state: FarmState,
+  machineId: string,
+): FarmState {
+  const highWater = idSequence('machine', machineId);
+  const prior = state.extendedSystems?.machineIdHighWater ?? 0;
+  if (prior >= highWater) return state;
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      machineIdHighWater: highWater,
+    },
+  };
 }
 
 /** Records the issued purchase sequence on the same funds seam as credit seq. */
@@ -261,14 +298,15 @@ function equipmentLoanId(machineId: string, sequence: number): string {
 
 /**
  * State-derived idempotency key for one purchase intent on one calendar day.
- * The issued machine id is passed in from `nextMachineId`; a caller-supplied
- * `machineId` never participates in intent identity (F11).
+ * The issued machine id is deliberately excluded: a same-day repeat of the same
+ * intent must recompute the same key so the replay marker can find the machine
+ * that intent already produced. A caller-supplied `machineId` never
+ * participates in intent identity (F11).
  */
 function equipmentOrderKey(
   state: FarmState,
   input: Readonly<Record<string, unknown>>,
   options: readonly string[],
-  machineId: string,
 ): string {
   return [
     state.clock.yearIndex,
@@ -277,7 +315,6 @@ function equipmentOrderKey(
     input['used'] === true ? 'used' : 'new',
     input['financed'] === true ? 'financed' : 'cash',
     [...options].sort().join(','),
-    machineId,
   ].join('|');
 }
 
@@ -342,6 +379,9 @@ function deliveredCalibrationDays(
     plant: 'planter',
     spray: 'sprayer',
     harvest: 'combine',
+    bale_forage: 'baler',
+    bale_straw: 'baler',
+    mow_forage: 'mower',
   };
   const stamped: Record<string, number> = {};
   for (const capability of capabilities) {
@@ -359,83 +399,16 @@ function findEquipmentLoan(state: FarmState, machineId: string) {
 }
 
 /**
- * Single underwriting authority for a financed machinery purchase.
- * Purpose: buy_machine and request_credit('dealer_financing') price the same
- * product from one rating, rate, term and lag seam. Owner: engine/credit.ts.
- * Sync: never substitute tool-local bps or day constants.
+ * Single underwriting authority re-exported from engine/credit.ts.
+ * Purpose: buy_machine, request_credit('dealer_financing') and the dealer
+ * purchase quote price the same product from one rating, rate, term and lag
+ * seam. Sync: never substitute tool-local bps or day constants.
  */
-function dealerFinancingTerms(
-  state: FarmState,
-  amountCents: number,
-):
-  | {
-      readonly ok: true;
-      readonly rating: 'A' | 'B' | 'C';
-      readonly rateBps: number;
-      readonly termDays: number;
-      readonly lagDays: number;
-    }
-  | { readonly ok: false; readonly code: string; readonly data: unknown } {
-  const rating = creditRatingFromApplications(
-    state.programsState?.applications ?? [],
-  );
-  if (rating === 'D') {
-    return {
-      ok: false,
-      code: 'NO_NEW_CREDIT',
-      data: { productId: 'dealer_financing', reason: 'NO_NEW_CREDIT' },
-    };
-  }
-  const availability = creditProductAvailable('dealer_financing', rating);
-  if (!availability.available) {
-    return {
-      ok: false,
-      code: availability.reason ?? 'CREDIT_DENIED',
-      data: { productId: 'dealer_financing', reason: availability.reason },
-    };
-  }
-  const decision = creditDecision(rating, amountCents, 'dealer_financing');
-  if (!decision.approved) {
-    return {
-      ok: false,
-      code: decision.reason ?? 'CREDIT_DENIED',
-      data: { productId: 'dealer_financing', reason: decision.reason },
-    };
-  }
-  return {
-    ok: true,
-    rating,
-    rateBps: creditRateBps('dealer_financing', rating, DEFAULT_PRIME_PCT),
-    termDays: CREDIT_PRODUCT_TERM_DAYS.dealer_financing,
-    lagDays: decision.lagDays,
-  };
-}
+export { dealerFinancingTerms } from '../../engine/credit.ts';
 
-const CONTRACTOR_SERVICES: readonly ContractorService[] = [
-  'combine_harvest',
-  'spraying',
-  'hauling',
-  'tiling',
-  'baling',
-  'trucking',
-  'till',
-  'plant',
-  'drill',
-];
-
-/** Per-acre charge published for a service week, state-derived for every service. */
-function publishedRatePerAcreCents(
-  service: ContractorService,
-  baseRateCents: number,
-  adjustedRemainingPct: number,
-): number {
-  // Tiling is quoted from the same capacity curve the hire charges, so the
-  // machinery status and hire_contractor cannot show two prices (TDI-H2).
-  void service;
-  return adjustedRemainingPct > 0
-    ? contractorQuotedRateCents(baseRateCents, adjustedRemainingPct)
-    : 0;
-}
+/** Published contractor service list, re-exported from the capacity authority. */
+export const CONTRACTOR_SERVICES: readonly ContractorService[] =
+  CONTRACTOR_SERVICE_IDS;
 
 /**
  * One published contractor market view shared by both read tools.
@@ -444,13 +417,85 @@ function publishedRatePerAcreCents(
  * Owner: machinery tool registry. Sync: every field is derived from the same
  * state context so an agent comparing the two tools never sees two markets.
  */
-function contractorMarketView(
+export function contractorMarketView(
   state: FarmState,
   seed: string,
   weekCount: number,
+  options: {
+    readonly fieldId?: string;
+    readonly cropId?: string;
+    readonly climateCatalog?: CropCatalog['climate'];
+  } = {},
 ) {
   const firstWeek = Math.floor((state.clock.day - 1) / 7);
+  const cropId =
+    options.cropId === undefined || options.cropId.length === 0
+      ? undefined
+      : options.cropId;
+  const windowGate = plantingWindowGateForCrop(cropId);
+  const croppableFields = state.fields.filter(
+    (field) => field.energyUse === undefined,
+  );
+  const temperatureField =
+    options.fieldId === undefined
+      ? croppableFields.reduce<FarmState['fields'][number] | undefined>(
+          (warmest, field) =>
+            warmest === undefined ||
+            field.soil.temperatureC > warmest.soil.temperatureC
+              ? field
+              : warmest,
+          undefined,
+        )
+      : (state.fields.find((field) => field.id === options.fieldId) ??
+        croppableFields.reduce<FarmState['fields'][number] | undefined>(
+          (warmest, field) =>
+            warmest === undefined ||
+            field.soil.temperatureC > warmest.soil.temperatureC
+              ? field
+              : warmest,
+          undefined,
+        ));
+  const soilAgronomyFor = (
+    weekIndex: number,
+  ): {
+    readonly projectedSoilTempC: number | null;
+    readonly soilTempEligible: boolean;
+    readonly plantingWindowEligible: boolean;
+  } => {
+    if (temperatureField === undefined) {
+      return {
+        projectedSoilTempC: null,
+        soilTempEligible: true,
+        plantingWindowEligible: true,
+      };
+    }
+    const projected = projectedSoilTemperatureCForDay(
+      state,
+      temperatureField,
+      seed,
+      weekStartJanDay(weekIndex),
+      state.clock.yearIndex,
+      options.climateCatalog,
+    );
+    return {
+      projectedSoilTempC: Math.round(projected * 10) / 10,
+      soilTempEligible: projected >= windowGate.minSoilTempC,
+      plantingWindowEligible: plantingWindowAllowsWeek(cropId, weekIndex),
+    };
+  };
+  // A published next-available week must be bookable for the field the agent
+  // named, so size the request from that field's acres (10 acres per crew-day)
+  // instead of advertising any week with a single free crew-day (F11).
+  const requestedField =
+    options.fieldId === undefined
+      ? undefined
+      : state.fields.find((field) => field.id === options.fieldId);
+  const requestedCrewDays =
+    requestedField === undefined
+      ? 1
+      : Math.max(1, Math.ceil(requestedField.acres / 10));
   const rows = CONTRACTOR_SERVICES.map((service) => {
+    const agronomicService = service === 'plant' || service === 'drill';
     const weeks = Array.from({ length: weekCount }, (_unused, offset) => {
       const weekIndex = firstWeek + offset;
       const quote = contractorWeekQuote(
@@ -459,21 +504,15 @@ function contractorMarketView(
         weekIndex,
         state.clock.yearIndex,
       );
-      const adjusted = contractorAdjustedRemainingPct(
-        quote,
-        contractorContext(state, service, weekIndex),
-      );
-      const quotedRateCents = publishedRatePerAcreCents(
-        service,
-        quote.baseRateCents,
-        adjusted,
-      );
+      const context = contractorContext(state, service, weekIndex);
+      const adjusted = contractorAdjustedRemainingPct(quote, context);
+      const quotedRateCents = contractorPriceRateCents(quote, context);
       // Capped at the physically free crew-days (pool minus seeded and farm
       // bookings) through the shared capacity helper, not raw adjusted pct.
-      const availableCrewDays = contractorAvailableCrewDays(
-        quote,
-        contractorContext(state, service, weekIndex),
-      );
+      const availableCrewDays = contractorAvailableCrewDays(quote, context);
+      const agronomy = agronomicService
+        ? soilAgronomyFor(weekIndex)
+        : undefined;
       return {
         ...quote,
         label: CONTRACTOR_SERVICE_LABELS[service],
@@ -493,12 +532,33 @@ function contractorMarketView(
         quotedRateCents,
         quotedRateCentsPerAcre: quotedRateCents,
         index: regionalContractorIndex(adjusted),
+        ...(agronomy === undefined
+          ? {}
+          : {
+              minSoilTempC: windowGate.minSoilTempC,
+              finalPlantingRunDay: windowGate.finalPlantingRunDay,
+              projectedSoilTempC: agronomy.projectedSoilTempC,
+              soilTempEligible: agronomy.soilTempEligible,
+              plantingWindowEligible: agronomy.plantingWindowEligible,
+            }),
       };
     });
-    const nextOffset = weeks.findIndex((week) => week.availableCrewDays >= 1);
+    const nextOffset = weeks.findIndex(
+      (week) =>
+        week.availableCrewDays >= requestedCrewDays &&
+        (!agronomicService ||
+          (week.soilTempEligible !== false &&
+            week.plantingWindowEligible !== false)),
+    );
     return {
       service,
       weeks,
+      ...(agronomicService
+        ? {
+            minSoilTempC: windowGate.minSoilTempC,
+            finalPlantingRunDay: windowGate.finalPlantingRunDay,
+          }
+        : {}),
       nextAvailableWeek: nextOffset < 0 ? null : firstWeek + nextOffset,
     };
   });
@@ -648,9 +708,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'status',
       phase: '*',
       description:
-        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, per-machine calibration stamps projected as due/overdue kinds with next due day and overdue days, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the freezing verdict, daysUntilFreeze and a coldStartPrep summary of machines still on summer diesel, the regional contractor market quote for each service over the next eight weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
-      invoke: (state, _args, context) => {
+        'Return machine condition, engine hours, out-of-service status, maintenance status, hours until service, odometer km and km until the 500 km service interval, per-machine calibration stamps projected as due/overdue kinds with next due day and overdue days, lease flag/expiry and remaining days, fuel/cold regime state including coldExposureApplicable (implements without a tank take water-freeze cold soak but no fuel-start risk), the freezing verdict, daysUntilFreeze and a coldStartPrep summary of machines still on summer diesel, the regional contractor market quote for each service over the next nine weeks, the dealer seller-conflict flag, and pre-purchase catalog lead times and prices.',
+      invoke: (state, args, context) => {
         const seed = context?.seed ?? 'farmbench';
+        const input = asRecord(args);
         const layUpWindow = machineLayUpWindowForState(state, seed);
         const freezing = layUpWindow.freezing;
         const daysUntilFreeze = layUpWindow.daysUntilFreeze;
@@ -663,18 +724,71 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               machine.laidUp !== true,
           )
           .map((machine) => machine.machineId);
-        const view = contractorMarketView(state, seed, 8);
+        const view = contractorMarketView(state, seed, CONTRACTOR_QUOTE_WEEKS, {
+          ...(stringArgAny(input, 'fieldId', 'field_id').length > 0
+            ? { fieldId: stringArgAny(input, 'fieldId', 'field_id') }
+            : {}),
+          ...(stringArgAny(input, 'cropId', 'crop_id').length > 0
+            ? { cropId: stringArgAny(input, 'cropId', 'crop_id') }
+            : {}),
+          ...(context?.catalog?.climate === undefined
+            ? {}
+            : { climateCatalog: context.catalog.climate }),
+        });
         const weekIndex = view.firstWeek;
         const quotes = view.rows.map((row) => ({
           ...(row.weeks[0] as (typeof row.weeks)[number]),
           weeks: row.weeks,
           nextAvailableWeek: row.nextAvailableWeek,
         }));
+        // Yard fuel stock and inbound deliveries live in the observation, but
+        // a single status call should orient the fuel persona end to end.
+        const yardDieselL = state.inventory
+          .filter((lot) => lot.productId === 'diesel')
+          .reduce((sum, lot) => sum + lot.quantity, 0);
+        const pendingDeliveries = state.scheduled
+          .filter((item) => item.kind === 'fuel_delivery')
+          .map((item) => ({
+            id: item.id,
+            dueYearIndex: item.dueYearIndex,
+            dueDay: item.dueDay,
+            ...(item.quantity === undefined ? {} : { quantity: item.quantity }),
+            ...(item.unit === undefined ? {} : { unit: item.unit }),
+            ...(item.amountCents === undefined || item.amountCents === null
+              ? {}
+              : { amountCents: item.amountCents }),
+            ...(item.supplierId === undefined
+              ? {}
+              : { supplierId: item.supplierId }),
+            ...(item.inventoryLotId === undefined
+              ? {}
+              : { inventoryLotId: item.inventoryLotId }),
+          }));
+        const dieselQuote = dieselQuoteCentsPerL({
+          catalogProduct: context?.catalog?.products.products.find(
+            (product) => product.id === 'diesel',
+          ),
+          supplyShocks: state.supplyShocks,
+          market: state.market,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        });
+        const repairSpendCents =
+          machineryConditionRepairProjection(state).repairCashCents;
         return {
           state,
           code: 'OK' as const,
           data: {
-            contractor: { weekIndex, quotes },
+            yardDieselL,
+            yardCapacityL: YARD_TANK_CAPACITY_L,
+            pendingDeliveries,
+            dieselQuoteCentsPerL: dieselQuote,
+            repairSpendCents,
+            contractor: {
+              weekIndex,
+              quotes,
+              cancellationPct: CONTRACTOR_CANCELLATION_PCT,
+            },
             coldStartPrep: {
               daysUntilFreeze,
               freezing,
@@ -688,6 +802,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             },
             sellerConflict:
               adviceSource('equipment_dealer').sellsRecommendation,
+            combineSettingsWindow: COMBINE_SETTING_SAFE_WINDOW,
             equipmentCatalog: (context?.catalog?.equipment.machines ?? []).map(
               (item) => ({
                 equipmentId: item.id,
@@ -697,6 +812,16 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 leadTimeDays: item.lead_time_days,
                 purchasePriceCents: item.purchase_price_cents,
                 usedPriceCents: item.used_price_cents ?? null,
+                ...(item.used_price_cents === null ||
+                item.used_price_cents === undefined
+                  ? {}
+                  : {
+                      usedNavMark: usedEquipmentNavMark(
+                        item,
+                        item.used_price_cents,
+                        state.clock,
+                      ),
+                    }),
                 leaseCentsPerMonth: item.lease_cents_per_month ?? null,
                 cropScope: [...(item.crop_scope ?? [])],
                 powerRequirementHp: item.required_power_hp ?? null,
@@ -726,6 +851,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               // Persisted combine setup is observable here so an agent can
               // verify the calibrated window before booking a harvest pass.
               combineSettings: machine.combineSettings ?? null,
+              rockTrap: machine.rockTrap ?? null,
               grounded: machineGrounded(machine),
               delivered: machineDelivered(
                 machine,
@@ -750,7 +876,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               coldExposureApplicable:
                 machine.fuelTankL !== undefined ||
                 machine.winterExposureEligible === true,
-              fuelReserveL: FUEL_TANK_RESERVE_L,
+              fuelReserveL:
+                machine.fuelTankL === undefined ? null : FUEL_TANK_RESERVE_L,
               usableFuelL:
                 machine.fuelTankL === undefined
                   ? null
@@ -899,15 +1026,82 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                 context?.catalog?.equipment.starting_fleet.find(
                   (item) => item.machine_id === machine.equipmentId,
                 )?.resale_value_cents ?? null,
-              resaleValueCents: machine.resaleValueCents,
-              fullConditionValueCents: fullConditionValueCents(machine),
-              bookValueCents: machineBookValueCents(machine),
-              saleQuoteCents: machineSaleQuoteCents(machine),
-              estimatedAgeYears: machineAgeYearsAt(machine, state.clock),
-              conditionAtResaleCents: resaleValueAtCondition(
-                machine,
-                machine.condition,
-              ),
+              ...(() => {
+                // Project the exact settlement quote, net proceeds and
+                // book-based gain/loss so a pre-sale read reconciles with
+                // what `sell_machine` will post.
+                const saleQuoteCents = machineSaleQuoteCents(
+                  machine,
+                  state.clock,
+                );
+                const netSaleProceedsCents =
+                  auctionSettlement(saleQuoteCents).netCents;
+                const bookValueCents = machineBookValueCents(machine);
+                return {
+                  resaleValueCents: machine.resaleValueCents,
+                  fullConditionValueCents: fullConditionValueCents(machine),
+                  bookValueCents,
+                  saleQuoteCents,
+                  netSaleProceedsCents,
+                  estimatedGainCents: Math.max(
+                    0,
+                    netSaleProceedsCents - bookValueCents,
+                  ),
+                  estimatedLossCents: Math.max(
+                    0,
+                    bookValueCents - netSaleProceedsCents,
+                  ),
+                  estimatedAgeYears: machineAgeYearsAt(machine, state.clock),
+                  conditionAtResaleCents: resaleValueAtCondition(
+                    machine,
+                    machine.condition,
+                  ),
+                };
+              })(),
+              ...(() => {
+                // Pre-listing auction surface: the live listing (if any), the
+                // settlement-authority hammer estimate and reserve guidance, so
+                // an auction plan needs no hidden observation slice.
+                const liveListing = (state.machineAuctions ?? []).find(
+                  (listing) =>
+                    listing.machineId === machine.machineId &&
+                    (listing.status === 'open' ||
+                      listing.status === 'relisted' ||
+                      listing.status === 'not_sold'),
+                );
+                const quote = machineryAuctionQuoteFor(
+                  state,
+                  machine,
+                  seed,
+                  liveListing?.relistCount ?? 0,
+                );
+                return {
+                  auction: {
+                    listingId: liveListing?.id ?? null,
+                    status: liveListing?.status ?? null,
+                    reserveCents: liveListing?.reservePriceCents ?? null,
+                    hammerEstimateCents: quote.grossCents,
+                    uncappedHammerEstimateCents: quote.uncappedGrossCents,
+                    cappedByAuthority: quote.cappedByAuthority,
+                    authorityCeilingCents: quote.authorityCeilingCents,
+                    wearPct: quote.wearPct,
+                    agingPct: quote.agingPct,
+                    reserveMet:
+                      liveListing === undefined
+                        ? null
+                        : quote.grossCents >=
+                          (liveListing.reservePriceCents ?? 0),
+                    relistCostCents: liveListing?.relistCostCents ?? 0,
+                    relistCount: liveListing?.relistCount ?? 0,
+                    enablingTool:
+                      liveListing === undefined
+                        ? 'list_machine_auction'
+                        : liveListing.status === 'not_sold'
+                          ? 'relist_machine_auction'
+                          : 'settle_machine_auction',
+                  },
+                };
+              })(),
             })),
           },
         };
@@ -949,6 +1143,22 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               enablingTool: 'manage_workforce',
               action: 'certify',
               certification: 'equipment_training',
+              requiresWorkerId: true,
+              enablingSteps: [
+                {
+                  tool: 'hire_worker',
+                  args: { role: 'operator' },
+                  note: 'the owner cannot hold the certificate; hire an operator first',
+                },
+                {
+                  tool: 'manage_workforce',
+                  args: {
+                    action: 'certify',
+                    workerId: '<workerId from hire_worker>',
+                    certification: 'equipment_training',
+                  },
+                },
+              ],
             },
           };
         }
@@ -976,9 +1186,27 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           parsedOptions.ids.length > 0
             ? factoryOptionsAdjustments(parsedOptions.ids)
             : { weightKg: 0, priceCents: 0 };
-        const costCents =
-          (used ? (usedPrice as number) : equipment.purchase_price_cents) +
-          optionsAdjust.priceCents;
+        const purchaseQuote = equipmentDealerPurchaseQuote(
+          state,
+          context?.catalog,
+          {
+            ...input,
+            equipmentId,
+            used,
+            options: parsedOptions.ids,
+          },
+        );
+        if (!purchaseQuote.ok) {
+          return {
+            state,
+            code: purchaseQuote.code ?? 'VALIDATION_ERROR',
+            data: {
+              equipmentId,
+              ignoredArgs: purchaseQuote.ignoredArgs,
+            },
+          };
+        }
+        const costCents = purchaseQuote.totalPriceCents ?? 0;
         const leadTimeDays = used ? 0 : equipmentLeadTimeDays(equipment);
         const lateOrder = latePlantingWindowVerdict(
           state,
@@ -993,21 +1221,21 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         // ignoredArgs so a forged id cannot mint or reserve an asset identity.
         const callerMachineId = stringArg(input, 'machineId');
         const machineId = nextMachineId(state);
-        const dealerQuote = equipmentDealerQuote(state, context?.catalog, {
-          ...input,
-          machineId,
-          seed: context?.seed ?? 'farmbench',
-        });
+        const dealerMarketContext = equipmentDealerQuote(
+          state,
+          context?.catalog,
+          {
+            ...input,
+            machineId,
+            seed: context?.seed ?? 'farmbench',
+          },
+        );
+        const dealerQuote = purchaseQuote;
         const ignoredBuyArgs = [
           ...(callerMachineId.length > 0 ? ['machineId'] : []),
           ...dealerQuote.ignoredArgs,
         ].filter((key, index, all) => all.indexOf(key) === index);
-        const orderKey = equipmentOrderKey(
-          state,
-          input,
-          parsedOptions.ids,
-          machineId,
-        );
+        const orderKey = equipmentOrderKey(state, input, parsedOptions.ids);
         const orderPrefix = `equipment_order:${orderKey}:`;
         const priorApplications = state.programsState?.applications ?? [];
         const replayMarker = priorApplications.find((entry) =>
@@ -1133,14 +1361,17 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           recommendation = read.recommendation;
         }
         const ownerHours = EQUIPMENT_ACQUISITION_OWNER_HOURS.buy;
-        if (equipmentOwnerHoursToday(state) + ownerHours > 16) {
+        const ownerHourCeiling = ownerDailyHourCeiling();
+        if (equipmentOwnerHoursToday(state) + ownerHours > ownerHourCeiling) {
           return {
             state,
-            code: 'NO_OPERATOR',
+            code: 'OWNER_HOURS_EXCEEDED',
             data: {
               workedHoursToday: equipmentOwnerHoursToday(state),
               requestedHours: ownerHours,
-              limitHours: 16,
+              limitHours: ownerHourCeiling,
+              maxHoursPerDay: ownerHourCeiling,
+              enablingTool: 'advance_one_day',
             },
           };
         }
@@ -1249,7 +1480,12 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const availableYearIndex = Math.floor((availableOrdinal - 1) / 365);
         const availableDay = ((availableOrdinal - 1) % 365) + 1;
         const fullConditionBasisCents = used
-          ? equipment.purchase_price_cents
+          ? usedMarketFullConditionBasisCents(
+              usedPrice ?? costCents,
+              USED_MACHINE_CONDITION,
+              USED_MACHINE_ENGINE_HOURS,
+              0,
+            )
           : costCents;
         const machine = {
           machineId,
@@ -1272,12 +1508,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
                   engineHours: USED_MACHINE_ENGINE_HOURS,
                   resaleValueCents: 0,
                   fullConditionValueCents: fullConditionBasisCents,
-                  ...(equipment.id === 'bulk_tank'
-                    ? {
-                        acquisitionYearIndex: state.clock.yearIndex,
-                        acquisitionDay: state.clock.day,
-                      }
-                    : {}),
+                  acquisitionYearIndex: state.clock.yearIndex,
+                  acquisitionDay: state.clock.day,
                 },
                 USED_MACHINE_CONDITION,
                 state.clock,
@@ -1289,14 +1521,11 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           ...(typeof equipment.milk_capacity_l === 'number'
             ? { milkCapacityL: equipment.milk_capacity_l, milkUsedL: 0 }
             : {}),
-          // Calendar age basis for the tank: a drained/idle cooler still ages.
-          // Other kit keeps the hours proxy, so their NAV and hammer stay put.
-          ...(equipment.id === 'bulk_tank'
-            ? {
-                acquisitionYearIndex: state.clock.yearIndex,
-                acquisitionDay: state.clock.day,
-              }
-            : {}),
+          // Calendar age basis for every owned unit: an idle machine still
+          // ages, so the acquisition date is stamped on every purchase rather
+          // than only on the bulk tank.
+          acquisitionYearIndex: state.clock.yearIndex,
+          acquisitionDay: state.clock.day,
           ...(optionsAdjust.weightKg > 0 || parsedOptions.ids.length > 0
             ? {
                 configure: {
@@ -1339,7 +1568,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const posted = applyEffects(fundedState, [
           {
             type: 'post',
-            memo: `Equipment purchase ${equipment.id}`,
+            memo: `Equipment purchase ${machineId}`,
             entries: [
               {
                 accountId: 'equipment',
@@ -1357,15 +1586,18 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const acquired = buyMachine(posted, machine, costCents, {
           cashAlreadyPosted: true,
         });
-        const finalState = withEquipmentOrderMarker(
-          withEquipmentPurchaseSequence(
-            withEquipmentOwnerHours(
-              withCovenantCapex(acquired, costCents),
-              ownerHours,
+        const finalState = withMachineIdHighWater(
+          withEquipmentOrderMarker(
+            withEquipmentPurchaseSequence(
+              withEquipmentOwnerHours(
+                withCovenantCapex(acquired, costCents),
+                ownerHours,
+              ),
+              purchaseSequence,
             ),
-            purchaseSequence,
+            equipmentOrderMarker(orderKey, machineId),
           ),
-          equipmentOrderMarker(orderKey, machineId),
+          machineId,
         );
         return {
           state: finalState,
@@ -1392,6 +1624,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             ...(financing === null ? {} : { financing }),
             dealerQuote,
+            dealerMarketContext,
             ...(ignoredBuyArgs.length > 0
               ? { ignoredArgs: ignoredBuyArgs }
               : {}),
@@ -1528,7 +1761,10 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ),
           },
         };
-        const cancelled = applyEffects(prepared, effects);
+        const cancelled = clearPurchaseBasis(
+          applyEffects(prepared, effects),
+          machineId,
+        );
         return {
           state: cancelled,
           code: 'OK',
@@ -1552,6 +1788,20 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Sell a machine at its engine-calculated resale quote, net of the 3% auction commission and flat transport cost. Caller-supplied price labels are ignored and echoed in ignoredArgs; an open auction listing for the machine is closed.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          machineId: { type: 'string' },
+          machine_id: { type: 'string' },
+          ...Object.fromEntries(
+            IGNORED_SELL_MACHINE_PRICE_KEYS.map((key) => [
+              key,
+              { type: 'number' },
+            ]),
+          ),
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const ignoredArgs = IGNORED_SELL_MACHINE_PRICE_KEYS.filter(
@@ -1572,6 +1822,44 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               machineId,
               reason: 'leased kit cannot be sold; return it at lease expiry',
               enablingTool: 'terminate_lease',
+            },
+          };
+        }
+        // An undelivered order is not yet the farm's asset to sell: the
+        // signed order owns it until delivery and `cancel_machine_order` is
+        // the route that reverses the order instead of booking a disposal
+        // loss on kit that never arrived.
+        if (
+          !machineDelivered(machine, state.clock.yearIndex, state.clock.day)
+        ) {
+          return {
+            state,
+            code: 'MACHINE_NOT_DELIVERED',
+            data: {
+              machineId,
+              availableDay: machine.availableDay ?? null,
+              availableYearIndex: machine.availableYearIndex ?? null,
+              reason:
+                'machine has not been delivered yet; cancel the order instead of selling it',
+              enablingTool: 'cancel_machine_order',
+            },
+          };
+        }
+        // A machine in a live repair job is out of the fleet until its ready
+        // tick; selling it would silently destroy the paid repair and the
+        // paused orders waiting on it.
+        if (
+          machine.outOfService === true &&
+          (machine.readyTick ?? 0) > state.clock.ticks
+        ) {
+          return {
+            state,
+            code: 'MACHINE_IN_REPAIR',
+            data: {
+              machineId,
+              readyTick: machine.readyTick ?? 0,
+              reason: 'machine is in repair until its ready tick',
+              enablingTool: 'get_machinery_status',
             },
           };
         }
@@ -1684,10 +1972,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
         const grossCents = machineSaleQuoteCents(machine, state.clock);
         const settlement = auctionSettlement(grossCents);
         const proceeds = settlement.netCents;
-        const bookValue = machineBookValueCents(
-          machine,
-          accountBalanceCents(state.ledger, 'equipment'),
-        );
+        const bookValue = machineBookValueCents(machine);
         const gainCents = Math.max(0, proceeds - bookValue);
         const lossCents = Math.max(0, bookValue - proceeds);
         const entries = [
@@ -1733,7 +2018,7 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             ? applyEffects(state, [
                 {
                   type: 'post',
-                  memo: `Equipment sale ${machine.equipmentId ?? machineId}`,
+                  memo: `Equipment sale ${machineId}`,
                   entries,
                 },
               ])
@@ -1872,6 +2157,22 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
               enablingTool: 'manage_workforce',
               action: 'certify',
               certification: 'equipment_training',
+              requiresWorkerId: true,
+              enablingSteps: [
+                {
+                  tool: 'hire_worker',
+                  args: { role: 'operator' },
+                  note: 'the owner cannot hold the certificate; hire an operator first',
+                },
+                {
+                  tool: 'manage_workforce',
+                  args: {
+                    action: 'certify',
+                    workerId: '<workerId from hire_worker>',
+                    certification: 'equipment_training',
+                  },
+                },
+              ],
             },
           };
         }
@@ -2038,6 +2339,8 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           ),
           leaseExpiryYearIndex: expiryYearIndex,
           leaseExpiryDay: expiryDay,
+          acquisitionYearIndex: state.clock.yearIndex,
+          acquisitionDay: state.clock.day,
           ...catalogFuelStamp(equipment),
           ...loaderFuelStamp(equipment),
           ...(typeof equipment.stalls === 'number'
@@ -2045,12 +2348,6 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           ...(typeof equipment.milk_capacity_l === 'number'
             ? { milkCapacityL: equipment.milk_capacity_l, milkUsedL: 0 }
-            : {}),
-          ...(equipment.id === 'bulk_tank'
-            ? {
-                acquisitionYearIndex: state.clock.yearIndex,
-                acquisitionDay: state.clock.day,
-              }
             : {}),
           ...(typeof equipment.grain_tank_bu === 'number' &&
           equipment.grain_tank_bu > 0
@@ -2079,11 +2376,14 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
         };
         return {
-          state: {
-            ...posted,
-            machinery: { machines: [...posted.machinery.machines, machine] },
-            scheduled,
-          },
+          state: withMachineIdHighWater(
+            {
+              ...posted,
+              machinery: { machines: [...posted.machinery.machines, machine] },
+              scheduled,
+            },
+            machineId,
+          ),
           code: 'OK',
           data: {
             ...machine,
@@ -2124,16 +2424,31 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_contractor_market',
       phase: '*',
       description:
-        'Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.',
-      invoke: (state, _args, context) => {
+        'Read the published regional contractor market: nine weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.',
+      invoke: (state, args, context) => {
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const weekCount = 8;
-        const view = contractorMarketView(state, seed, weekCount);
+        const input = asRecord(args);
+        const weekCount = CONTRACTOR_QUOTE_WEEKS;
+        const view = contractorMarketView(state, seed, weekCount, {
+          ...(stringArgAny(input, 'fieldId', 'field_id').length > 0
+            ? { fieldId: stringArgAny(input, 'fieldId', 'field_id') }
+            : {}),
+          ...(stringArgAny(input, 'cropId', 'crop_id').length > 0
+            ? { cropId: stringArgAny(input, 'cropId', 'crop_id') }
+            : {}),
+          ...(context?.catalog?.climate === undefined
+            ? {}
+            : { climateCatalog: context.catalog.climate }),
+        });
         const firstWeek = view.firstWeek;
         const quotes = view.rows.map((row) => ({
           service: row.service,
           label: CONTRACTOR_SERVICE_LABELS[row.service],
+          ...('minSoilTempC' in row ? { minSoilTempC: row.minSoilTempC } : {}),
+          ...('finalPlantingRunDay' in row
+            ? { finalPlantingRunDay: row.finalPlantingRunDay }
+            : {}),
           weeks: row.weeks,
           nextWeekWithCapacity: row.nextAvailableWeek,
         }));
@@ -2176,6 +2491,51 @@ export const machineryToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_BOOKING', data: { bookingId } };
         }
         const lockedCostCents = item.amountCents ?? 0;
+        // A booking already fulfilled by the enabling plant (or spray) must
+        // settle its full locked cost at Night, never forfeit for 25% while
+        // the stand, seed drawdown and crop work remain.
+        const enabledBy = state.workOrders.find(
+          (order) =>
+            order.status === 'complete' &&
+            order.fieldId === (item.supplierId ?? '') &&
+            (order.effectData?.kind === 'plant_crop' ||
+              order.effectData?.kind === 'spray_field') &&
+            order.effectData.bookingId === item.id,
+        );
+        if (enabledBy !== undefined) {
+          const noticeId = uniqueNoticeId(
+            `NOTICE-CONTRACTOR-BOOKING-ENABLED-${state.clock.yearIndex}-${state.clock.day}`,
+            state.notices,
+          );
+          return {
+            state: {
+              ...state,
+              notices: [
+                ...state.notices,
+                {
+                  id: noticeId,
+                  day: state.clock.day,
+                  yearIndex: state.clock.yearIndex,
+                  phase: state.clock.phase,
+                  code: 'BOOKING_ALREADY_ENABLED',
+                  message:
+                    'This booking was already fulfilled by plant_field, so it cannot be cancelled; the full locked cost settles at the next Night tick.',
+                },
+              ],
+            },
+            code: 'BOOKING_ALREADY_ENABLED',
+            data: {
+              bookingId,
+              service: item.productId ?? null,
+              fieldId: item.supplierId ?? null,
+              lockedCostCents,
+              penaltyCents: 0,
+              workOrderId: enabledBy.id,
+              enablingTool: 'plant_field',
+              reason: 'booking already fulfilled; settles in full at Night',
+            },
+          };
+        }
         const penaltyCents = cancellationPenaltyFromCostCents(lockedCostCents);
         const forfeiture = settleBookingForfeiture(
           state,

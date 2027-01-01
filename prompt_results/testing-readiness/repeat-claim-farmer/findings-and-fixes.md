@@ -46,3 +46,23 @@ The handlers call `stringArgAny(input, 'eventId', 'event')`, but the dispatcher 
 
 - Expected rejections are successful outcomes here: `ALREADY_FILED` on the two repeat filings, `CLAIM_DENIED` on the late non-crop notice, `INSURANCE_CLAIM_LATE`/`late_notice` on the late crop report, and `APPEAL_DENIED` (`no_denial`, `late`, `already_appealed`) on invalid appeals.
 - No tests, catalogs, configs, `lat.md/` docs or `src/` files were modified by this audit.
+
+## Implementation status (2026-12-31)
+
+All three findings re-checked against the current tree and resolved. The original audit observations above are kept intact.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| 1 | Medium | Implemented and verified | `src/farmbench/engine/insurance-engine.ts` — added `preventedPlantingDedupeKeyParts(dedupeKey)`; `settleDuePreventedPlanting` now resolves policy/event from the persisted scheduled item (`item.policyId` / `item.eventId`), then the `pp_claim:` marker, then the event-anchored key parts instead of `dedupeKey.split('-')[0]`. `src/farmbench/engine/state/record-state.ts` — `ScheduledItemState` gains optional `policyId` / `eventId`. `src/farmbench/tools/registry/insurance.ts` — filing stamps `policyId` / `eventId` on the scheduled item. | `tests/unit/engine/enh-prevented-planting.test.ts` — `recomputes a tampered scheduled indemnity for hyphenated policy ids`: a crafted `amountCents: 1` item for `POL-1` and `POL1` now both recompute to the same settlement payout (> 1c), instead of `POL-1` paying 1c. Passed. |
+| 2 | Low–Medium | Implemented and verified | `src/farmbench/engine/observe.ts` — added `InsuranceObservation` / `CropPolicyClaimObservation` / `PreventedPlantingClaimObservation` types, `insuranceObservation(state)` helper (policy claim fields + `preventedPlantingClaims` derived from `pp_claim:` markers with `pp_acres:` acres and `pp_paid:` paid state), exposed as `observation.insurance`. `src/farmbench/tools/registry/observe.ts` — `get_insurance_status` now adds `preventedPlantingClaims` and per-policy `claimDocumentsComplete`. | `tests/unit/engine/enh-prevented-planting.test.ts` — `observation exposes the filed prevented-planting claim`: after an accepted claim, `buildObservation(claimed.state).insurance.preventedPlantingClaims` and `get_insurance_status` both expose `{ policyId: 'POL-1', eventId: 'flood', yearIndex 0, claimedAcres: 20, paid: false }` without a rejected re-file. Passed. |
+| 3 | Low | Implemented and verified (live schema already exposes `event`) | No source change needed: `claim_prevented_planting` and `claim_non_crop_loss` schemas are generated from `handlerArgSurfaceFor`, which records the handler's `stringArgAny(input, 'eventId', 'event')` read, so both `event` and `eventId` are accepted at the validation boundary (`validateToolArgs` returns `ok: true` for `{ event: 'flood' }`). | `tests/unit/engine/enh-prevented-planting.test.ts` — `accepts the event alias at the tool boundary`: `validateToolArgs` on both tools with `event` passes. Passed. |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/enh-prevented-planting.test.ts` — 10 pass, 0 fail.
+- `bunx biome check src/farmbench/engine/insurance-engine.ts src/farmbench/engine/observe.ts src/farmbench/engine/state/record-state.ts src/farmbench/tools/registry/insurance.ts src/farmbench/tools/registry/observe.ts tests/unit/engine/enh-prevented-planting.test.ts` — clean (one pre-existing `noShadow` warning in the test file, no errors).
+
+### Affected reference artifacts (not regenerated per task guardrails)
+
+- Any observation golden / reference snapshot that embeds the full `buildObservation` payload may gain an optional `insurance` object when a crop policy or `pp_claim:` marker exists. Per task instructions, golden/reference artifacts were not regenerated; recompute or review them where required.
+- The scheduled-item shape change (`policyId` / `eventId`) is additive and optional, so legacy scheduled rows and reference fixtures remain valid.

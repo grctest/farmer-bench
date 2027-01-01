@@ -1,6 +1,7 @@
 /** Observation cache identity and option isolation. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { CanonicalCacheMutationError } from '../../../src/farmbench/core/canonical.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildObservation,
@@ -37,6 +38,64 @@ describe('cached observation', () => {
         clock: { ...run.state.clock, day, ticks: (day - 1) * 4 + 1 },
       };
       expect(() => buildObservation(state)).not.toThrow();
+    }
+  });
+
+  test('positive: a replaced state object yields a fresh view', async () => {
+    const run = await createRun({ seed: 'observe-cache-replace' });
+    const first = cachedObservation(run.state);
+    const replaced = {
+      ...run.state,
+      finance: { ...run.state.finance, cashCents: 555 },
+    };
+    const fresh = cachedObservation(replaced);
+    expect(fresh).not.toBe(first);
+    expect(fresh.finance.cashCents).toBe(555);
+  });
+
+  test('negative: in-place mutation with verification enabled throws', async () => {
+    const run = await createRun({ seed: 'observe-cache-mutation' });
+    const first = cachedObservation(run.state);
+    const expectedCash = first.finance.cashCents;
+    const previous = process.env['FARMBENCH_VERIFY_CACHE'];
+    process.env['FARMBENCH_VERIFY_CACHE'] = '1';
+    try {
+      (run.state.finance as { cashCents: number }).cashCents = expectedCash + 1;
+      expect(() => cachedObservation(run.state)).toThrow(
+        CanonicalCacheMutationError,
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env['FARMBENCH_VERIFY_CACHE'];
+      } else {
+        process.env['FARMBENCH_VERIFY_CACHE'] = previous;
+      }
+    }
+  });
+  test('negative: a deep in-place mutation under verification throws without scalar drift', async () => {
+    const run = await createRun({ seed: 'observe-cache-deep-mutation' });
+    const first = cachedObservation(run.state);
+    const expectedTick = first.tick;
+    const expectedCash = first.finance.cashCents;
+    const expectedNav = first.finance.navCents;
+    const previous = process.env['FARMBENCH_VERIFY_CACHE'];
+    process.env['FARMBENCH_VERIFY_CACHE'] = '1';
+    try {
+      (
+        run.state.fields[0]?.soil as { nitrateNitrogenKgHa: number }
+      ).nitrateNitrogenKgHa += 1;
+      expect(first.tick).toBe(expectedTick);
+      expect(first.finance.cashCents).toBe(expectedCash);
+      expect(first.finance.navCents).toBe(expectedNav);
+      expect(() => cachedObservation(run.state)).toThrow(
+        CanonicalCacheMutationError,
+      );
+    } finally {
+      if (previous === undefined) {
+        delete process.env['FARMBENCH_VERIFY_CACHE'];
+      } else {
+        process.env['FARMBENCH_VERIFY_CACHE'] = previous;
+      }
     }
   });
 });

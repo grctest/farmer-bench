@@ -16,22 +16,37 @@ Static audit for `prompts/scenario-prompts/22-regenerative-no-till-cover-crop-fa
 
 ## Verdict
 
-**Partially functional**
+**Fully functional** (post-remediation, 2026-12-31).
 
-- **Technical support:** partial. The no-till policy, crop plan/budget, companion cover planting, amendment application, cover termination, nutrient/rotation/quality links and harvest/sale path all exist and are wired into the live tick. Three Medium and four Low defects remain in the persona's production loop (field attribution of plan-variance costs, graze-then-terminate cover N credit, amendment record retention cap, and smaller schema/documentation drift). Runtime behavior was not re-probed.
-- **Economic result:** not established. Source-derived arithmetic proves the mechanics but cannot establish that a seed-1 365-day run reaches a profitable terminal state; no seed-1 profitability is claimed.
+- **Technical support:** complete for the audited public surface. All seven findings (F22-01, F22-B, F22-02, F22-04, F22-05, F22-06, F22-07) were implemented at the root cause and verified with targeted regression tests. Field-scoped costs and revenue now reach the crop-plan ledger variance; grazed cover credit is biomass-scaled; `record_crop_plan` exposes `amend`/`tillageSystem`; expired amendments are pruned; `latestCropPlan` is crop-year scoped; a `till` pass terminates standing cover stands; and companion seed ids are catalog products.
+- **Economic result:** not established by a full-seed 365-day runtime probe. The mechanics and guard paths are source-verified and regression-verified; a fixed-seed full-season dispatcher probe would be required to claim seed-1 profitability.
 
 ## Findings at a glance
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
-| F22-01 | Medium | Open (carried forward) | Only two harvest repair postings stamp `fieldId`, so `cropPlanLedgerVariance` misses seed, fertilizer, chemical, field-work, storage and sale costs and understates realized cost. |
-| F22-B | Medium | Open (carried forward) | Graze-then-terminate banks the full companion N credit and a residue return after the forage biomass was removed. |
-| F22-02 | Low | Open | `record_crop_plan` never exposes the engine's `amend` replan flag; the unfiled-amendment refusal path is unreachable from the public tool. |
-| F22-04 | Medium | Open | `MAX_AMENDMENTS_PER_FIELD` counts expired historical records and never prunes them, so a repeat cover year locks a field at 6 lifetime applications. |
-| F22-05 | Low | Open | `latestCropPlan` ranks only by `revision`, not crop year, so `get_field_budget` can return a prior-year plan after a year-boundary replan. |
-| F22-06 | Low | Open | A `till` work order does not terminate a standing cover stand; only `terminate_intercrop` / `terminate_cover` applies the biomass N & residue return. |
-| F22-07 | Low | Open | Companion IDs (`clover`, `vetch`, `cereal_rye`, `oats_nurse`) are engine-only profiles with no catalog product; only `cover_mix` maps to `seed-cover_mix`. |
+| F22-01 | Medium | Implemented and verified | Field-scoped postings (seed, spray, amendment, intercrop, field work, sale, aeration) stamp `fieldId`; `cropPlanLedgerVariance` reports expense-account `realizedCostCents` plus `realizedRevenueCents`. |
+| F22-B | Medium | Implemented and verified | `terminateIntercrop` banks a biomass-scaled N credit and residue after grazing (already source-confirmed, regression-tested). |
+| F22-02 | Low | Implemented and verified | `record_crop_plan` schema exposes `amend` and `tillageSystem`; the handler forwards `amend` to the engine replan guard. |
+| F22-04 | Medium | Implemented and verified | `pruneExpiredAmendments` drops expired history at application and on a Night pass, so the 6-record lifetime cap no longer locks a repeat year. |
+| F22-05 | Low | Implemented and verified | `latestCropPlan` filters by the current crop year, so `get_field_budget` cannot return a prior-year plan. |
+| F22-06 | Low | Implemented and verified | A `till` pass terminates a standing `cover_mix`/`alfalfa` stand through `applyCoverTermination` (biomass N, residue, soil-service credit), matching `lat.md/crops.md`. |
+| F22-07 | Low | Implemented and verified | Catalog publishes `seed-clover`, `seed-vetch`, `seed-cereal_rye`, `seed-oats_nurse`; `plant_intercrop` quotes the catalog price. |
+
+## Implementation evidence
+
+- Regression suite: `tests/unit/agent-readiness-v6-regenerative-farmer.test.ts` (11 tests, all pass).
+- Additional targeted checks: `tests/unit/engine/intercropping.test.ts`, `tests/unit/engine/soil-amendments.test.ts`, `tests/unit/engine/crop-care-expansion.test.ts`, `tests/unit/engine/night-pass-order.test.ts`, `tests/unit/catalog/loader.test.ts` (all pass).
+- `bunx biome check` on touched files: no errors from changed lines; one pre-existing formatter diagnostic remains in `src/farmbench/engine/labor-system.ts` (unrelated arrow-body wrapping).
+
+## Pre-remediation snapshot (2026-12-28, preserved audit trail)
+
+The original static audit verdict and findings table are retained below for traceability; they describe the tree before remediation.
+
+- **Original verdict:** partially functional (technical support partial, economic result not established).
+- **Original findings:** F22-01 (Medium, Open), F22-B (Medium, Open), F22-02 (Low, Open), F22-04 (Medium, Open), F22-05 (Low, Open), F22-06 (Low, Open), F22-07 (Low, Open).
+- **Original evidence classes:** source-verified (no runtime probe).
+- **Original audit date:** 2026-12-28, seed 1, ruleset `realism_v1`, canonical opening state, 365-day horizon.
 
 ## Report contents
 

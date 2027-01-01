@@ -5,20 +5,28 @@
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
 import { loadedWageCentsPerHour } from './calibrated-livestock.ts';
-import { recordCareTask } from './care.ts';
-import type { SimClock } from './clock.ts';
+import {
+  careTaskHoursForPhase,
+  footTrimHandledThisDay,
+  recordCareTask,
+} from './care.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import { RESIDUE_TESTED_PRODUCTS } from './food-safety.ts';
+import { clearParasiteLoad } from './grazing.ts';
 import {
   accountBalanceCents,
-  postLedgerEntry,
+  payOrAccrue,
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 import { DEFAULT_CULL_WEIGHT_KG } from './livestock-breeding.ts';
+import { FEC_VALID_DAYS } from './livestock-constants.ts';
 import { nextBcsHistory } from './livestock-depth.ts';
+import { resolvedHerdWeightKg } from './livestock-growth.ts';
 import { recordTreatment } from './livestock-health.ts';
 import {
   assessTreatmentPrecision,
   drenchEfficacy,
+  parasiteLoadForHerd,
   TREATMENT_PRODUCT_RULES,
 } from './livestock-husbandry.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
@@ -38,7 +46,8 @@ import {
   createWorkOrder,
   queueWorkOrder,
 } from './scheduler/work-orders.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
+import { vaccineEfficacy } from './vaccine-efficacy.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Herd-work days]]
 export { vaccineEfficacy } from './vaccine-efficacy.ts';
@@ -60,6 +69,11 @@ export const VACCINE_FRIDGE_EXCURSION_C = 9;
 // @lat: [[scheduler#Work scheduling#Work orders]]
 export const HERD_CHORE_PHASE_CAP = 8;
 export const HERD_CHORE_OVERTIME_HOURS = HERD_WORK_KINDS.weigh.hours;
+/** Crew hours a direct routine livestock chore claims from the shared phase pool. */
+export const DIRECT_LIVESTOCK_CHORE_HOURS = 0.5;
+
+/** Published cost to replace vaccine stock and clear cold-chain excursions. */
+export const VACCINE_RESTOCK_COST_CENTS = 2_000;
 
 export function herdChoreOvertimeCostCents(): number {
   return loadedWageCentsPerHour() * HERD_CHORE_OVERTIME_HOURS;
@@ -68,6 +82,8 @@ export function herdChoreOvertimeCostCents(): number {
 export interface HerdChorePhaseUsage {
   readonly phaseKey: string;
   readonly count: number;
+  /** Crew hours claimed by direct chores this phase (chores without a care task). */
+  readonly hours?: number;
 }
 
 /** One booked herd-work session. */
@@ -131,6 +147,62 @@ export function herdWorkFor(state: FarmState): HerdWorkState {
   );
 }
 
+/** Persisted faecal-egg count and its age for one herd. */
+export interface HerdFecRecord {
+  readonly fecEpg: number;
+  readonly daysSinceFec: number;
+}
+
+/**
+ * Derives a herd's persisted FEC from its parasite programme, or the most
+ * recent completed FEC health task. Pure read: caller labels are never read.
+ */
+export function herdFecRecord(
+  state: FarmState,
+  herdId: string,
+): HerdFecRecord | null {
+  const herd = state.livestock.find((entry) => entry.id === herdId);
+  if (herd === undefined) return null;
+  const now = state.clock.yearIndex * 365 + state.clock.day;
+  const daysFrom = (yearIndex: number, day: number) =>
+    Math.max(0, now - (yearIndex * 365 + day));
+  const parasite = herd.parasiteProgramme;
+  if (
+    parasite !== undefined &&
+    parasite.fecEpg !== undefined &&
+    parasite.lastFecYearIndex !== undefined &&
+    parasite.lastFecDay !== undefined
+  ) {
+    return {
+      fecEpg: parasite.fecEpg,
+      daysSinceFec: daysFrom(parasite.lastFecYearIndex, parasite.lastFecDay),
+    };
+  }
+  const diagnostic = (herd.healthProgramme?.tasks ?? [])
+    .filter(
+      (task) =>
+        task.kind === 'fec' &&
+        task.status === 'complete' &&
+        task.result !== undefined &&
+        task.lastDoneYearIndex !== undefined &&
+        task.lastDoneDay !== undefined,
+    )
+    .sort(
+      (left, right) =>
+        (right.lastDoneYearIndex ?? 0) * 365 +
+        (right.lastDoneDay ?? 0) -
+        ((left.lastDoneYearIndex ?? 0) * 365 + (left.lastDoneDay ?? 0)),
+    )[0];
+  if (diagnostic === undefined) return null;
+  return {
+    fecEpg: Math.round((diagnostic.result ?? 0) * 1500),
+    daysSinceFec: daysFrom(
+      diagnostic.lastDoneYearIndex ?? 0,
+      diagnostic.lastDoneDay ?? 0,
+    ),
+  };
+}
+
 function withWork(state: FarmState, value: HerdWorkState): FarmState {
   return {
     ...state,
@@ -143,6 +215,7 @@ export function recordDirectHerdChore(
   state: FarmState,
   herdId: string,
   clock: SimClock = state.clock,
+  hours = 0,
 ): {
   readonly state: FarmState;
   readonly count: number;
@@ -153,14 +226,31 @@ export function recordDirectHerdChore(
   const current = herdWorkFor(state);
   const previous = current.directChores?.[herdId];
   const count = (previous?.phaseKey === phaseKey ? previous.count : 0) + 1;
+  const priorHours =
+    previous?.phaseKey === phaseKey ? (previous.hours ?? 0) : 0;
+  const totalHours = Math.round((priorHours + Math.max(0, hours)) * 100) / 100;
   const work = withWork(state, {
     ...current,
     directChores: {
       ...(current.directChores ?? {}),
-      [herdId]: { phaseKey, count },
+      [herdId]: { phaseKey, count, hours: totalHours },
     },
   });
-  if (count <= HERD_CHORE_PHASE_CAP) {
+  // The shared phase pool, not only the per-herd counter, bounds direct
+  // chores: once the crew hours are spent, the chore is priced as overtime
+  // instead of silently booking a phantom hand.
+  const resources = capacityResourcesForState(
+    state,
+    DEFAULT_CAPACITY_RESOURCES,
+  );
+  const available = availableCrewHours(
+    phaseCapacity(clock, resources),
+    resolveOverheadReserveHours(state, resources),
+  );
+  const crewHoursBound =
+    hours > 0 && phaseCrewHoursUsedForState(work, clock) > available + 1e-9;
+  const capacityBound = count > HERD_CHORE_PHASE_CAP || crewHoursBound;
+  if (!capacityBound) {
     return {
       state: work,
       count,
@@ -214,10 +304,79 @@ export function recordDirectHerdChore(
 }
 
 /**
+ * Crew hours claimed by direct species chores in the clock's current phase,
+ * summed across herds. Direct chores record only hours not already represented
+ * by a care task, so the shared phase budget stays consistent.
+ */
+export function directChoreHoursForPhase(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): number {
+  const phaseKey = `${clock.yearIndex}-${clock.day}-${clock.phase}`;
+  const usage = herdWorkFor(state).directChores ?? {};
+  const total = Object.values(usage)
+    .filter((row) => row.phaseKey === phaseKey)
+    .reduce((sum, row) => sum + (row.hours ?? 0), 0);
+  return Math.round(total * 100) / 100;
+}
+
+/**
+ * Crew hours already spent in the clock's phase by every shared-pool work
+ * source: progressed work orders, completed herd musters, direct dairy chores,
+ * recorded care tasks and apiary chores. Purpose: the three enterprises must
+ * compete for one phase budget instead of each keeping a private budget.
+ * Owner: herd-work (shared crew pool); Sync: `herdWorkPhaseHours`,
+ * `runScheduler` and `get_action_capacity` consume this one derivation.
+ */
+export function phaseCrewHoursUsedForState(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): number {
+  const phaseKey = `${clock.yearIndex}-${clock.day}-${clock.phase}`;
+  const workOrderHours = state.workOrders.reduce((sum, order) => {
+    if (order.lastProgressTick === null) return sum;
+    let progressClock: SimClock;
+    try {
+      progressClock = clockAtTick(order.lastProgressTick);
+    } catch {
+      return sum;
+    }
+    if (
+      progressClock.yearIndex !== clock.yearIndex ||
+      progressClock.day !== clock.day ||
+      progressClock.phase !== clock.phase
+    ) {
+      return sum;
+    }
+    return sum + (order.lastProgressHours ?? 0);
+  }, 0);
+  const musterHours = herdWorkFor(state)
+    .sessions.filter(
+      (session) => session.complete && session.completedPhaseKey === phaseKey,
+    )
+    .reduce((hours, session) => hours + HERD_WORK_KINDS[session.kind].hours, 0);
+  const apiaryHours = state.apiary.reduce(
+    (sum, entry) =>
+      sum +
+      (entry.chorePhaseKey === phaseKey
+        ? Math.max(0, entry.choreHours ?? 0)
+        : 0),
+    0,
+  );
+  const total =
+    workOrderHours +
+    musterHours +
+    directChoreHoursForPhase(state, clock) +
+    careTaskHoursForPhase(state, clock) +
+    apiaryHours;
+  return Math.round(total * 1000) / 1000;
+}
+
+/**
  * Crew hours available to mustered work in the supplied phase. The scheduler
  * module is not a local owner, so this wraps its published capacity pipeline
  * (phase window, live crew, owner capacity and the daily overhead reserve),
- * less mustered work already completed during that phase.
+ * less every hour already consumed from the shared phase pool.
  */
 export function herdWorkPhaseHours(
   state: FarmState,
@@ -228,19 +387,11 @@ export function herdWorkPhaseHours(
     DEFAULT_CAPACITY_RESOURCES,
   );
   const capacity = phaseCapacity(clock, resources);
-  const phaseKey = `${clock.yearIndex}-${clock.day}-${clock.phase}`;
-  const usedHours = herdWorkFor(state)
-    .sessions.filter(
-      (session) => session.complete && session.completedPhaseKey === phaseKey,
-    )
-    .reduce((hours, session) => hours + HERD_WORK_KINDS[session.kind].hours, 0);
-  return Math.max(
-    0,
-    availableCrewHours(
-      capacity,
-      resolveOverheadReserveHours(state, resources),
-    ) - usedHours,
+  const available = availableCrewHours(
+    capacity,
+    resolveOverheadReserveHours(state, resources),
   );
+  return Math.max(0, available - phaseCrewHoursUsedForState(state, clock));
 }
 
 /** Shared timing and budget gate for every mustered completion path. */
@@ -407,23 +558,16 @@ function postHerdWorkSessionCost(
   if (state.ledger.postings.some((posting) => posting.onceKey === onceKey)) {
     return state;
   }
-  const ledger = postLedgerEntry(
+  // A booking made while flush can settle after the cash is spent. Charge the
+  // locked session cost from cash where available and carry any shortfall to
+  // accounts payable instead of driving cash negative.
+  const ledger = payOrAccrue(
     state.ledger,
     clock,
     `Herd work: ${session.kind} on ${session.herdId}`,
-    [
-      {
-        accountId: 'labor',
-        direction: 'debit',
-        amountCents: session.costCents,
-      },
-      {
-        accountId: 'cash',
-        direction: 'credit',
-        amountCents: session.costCents,
-      },
-    ],
-    onceKey,
+    'labor',
+    session.costCents,
+    { onceKey },
   );
   return {
     ...state,
@@ -563,13 +707,25 @@ export function runWeighSession(
     0,
   );
   const avgWeightKg = Math.round(
-    (weighed?.avgWeightKg ??
+    (resolvedHerdWeightKg(weighed) ??
       DEFAULT_CULL_WEIGHT_KG[weighed?.speciesId ?? ''] ??
       80) *
       (0.97 + noise * 0.06),
   );
   // A muster is the natural moment to seed or refresh the condition trend;
-  // unweighed/empty herds keep their absent history untouched.
+  // unweighed/empty herds keep their absent history untouched. A busy muster
+  // day appends at most one muster observation per herd per day so daytime
+  // weigh calls cannot inflate the nightly buffer.
+  const priorWeighToday = current.sessions.some(
+    (entry) =>
+      entry.id !== session.id &&
+      entry.complete &&
+      entry.kind === 'weigh' &&
+      entry.herdId === session.herdId &&
+      entry.completedPhaseKey?.startsWith(
+        `${state.clock.yearIndex}-${state.clock.day}-`,
+      ) === true,
+  );
   const bcsHistory =
     weighed === undefined || weighed.head <= 0
       ? undefined
@@ -579,7 +735,7 @@ export function runWeighSession(
             weighed.conditionScore ??
             conditionScoreFromHealth(weighed.healthPct ?? 100),
           head: weighed.head,
-          night: true,
+          night: state.clock.phase === 'night' || !priorWeighToday,
         });
   const sessions = [...current.sessions];
   sessions[index] = {
@@ -613,7 +769,9 @@ export function runWeighSession(
     },
     data: {
       id: sessionId,
-      costCents: chore.overtimeCents,
+      sessionCostCents: session.costCents,
+      overtimeCents: chore.overtimeCents,
+      costCents: session.costCents + chore.overtimeCents,
       avgWeightKg,
       hours: HERD_WORK_KINDS.weigh.hours,
       directChoresThisPhase: chore.count,
@@ -638,6 +796,9 @@ export function runHoofTrimSession(
   if (gate !== undefined) return { ok: false, state, code: gate };
   const herd = state.livestock.find((item) => item.id === session.herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
+  if (footTrimHandledThisDay(herd, state.clock)) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
   const sessions = [...current.sessions];
   sessions[index] = {
     ...session,
@@ -657,7 +818,9 @@ export function runHoofTrimSession(
     state: settleHerdWorkOrder(chore.state, session),
     data: {
       id: sessionId,
-      costCents: chore.overtimeCents,
+      sessionCostCents: session.costCents,
+      overtimeCents: chore.overtimeCents,
+      costCents: session.costCents + chore.overtimeCents,
       hours: HERD_WORK_KINDS.hoof_trim.hours,
       directChoresThisPhase: chore.count,
       choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
@@ -666,6 +829,183 @@ export function runHoofTrimSession(
 }
 
 /** FEC-directed drench with a compounding resistance accumulator. */
+/** Shared inputs for one drench application, keyed by the caller's seed. */
+export interface DrenchProtocolInput {
+  readonly state: FarmState;
+  readonly herd: HerdState;
+  readonly product: string;
+  readonly fecEpg: number | null;
+  readonly daysSinceFec: number | null;
+  readonly refugiaShare?: number;
+  readonly clock: SimClock;
+  readonly seed: string;
+  readonly seedKey: string;
+  readonly treatmentSuffix: string;
+}
+
+/** Shared outcome of one validated drench application. */
+export type DrenchProtocolResult =
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly data: {
+        readonly product: string;
+        readonly rotated: boolean;
+        readonly efficacy: number;
+        readonly resistanceRisk: boolean;
+        readonly resistance: number;
+        readonly note: string;
+        readonly withdrawalTicks: number;
+        readonly healthGain: number;
+        readonly burdenCleared: boolean;
+        readonly complianceCode: string;
+        readonly paddockId: string | null;
+        readonly paddockLoadBefore: number;
+        readonly paddockLoadAfter: number | null;
+      };
+    }
+  | { readonly ok: false; readonly state: FarmState; readonly code: string };
+
+/**
+ * Single drench authority shared by the direct `manage_livestock drench` tool
+ * and the mustered `manage_herd_work drench` session: product rule lookup,
+ * species match, treatment precision (vet script for restricted products),
+ * drench efficacy, the per-herd resistance accumulator, published withdrawal,
+ * health gain, and a targeted clean-out of the faecal-egg burden and paddock
+ * load. Callers own their own cost/session/care bookkeeping.
+ */
+export function applyDrenchProtocol(
+  input: DrenchProtocolInput,
+): DrenchProtocolResult {
+  const { state, herd, product } = input;
+  if (product.length === 0) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const rule = TREATMENT_PRODUCT_RULES.find(
+    (candidate) => candidate.productId === product,
+  );
+  if (rule === undefined) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (!rule.species.includes(herd.speciesId)) {
+    return { ok: false, state, code: 'PRODUCT_SPECIES_MISMATCH' };
+  }
+  const precision = assessTreatmentPrecision({
+    speciesId: herd.speciesId,
+    product,
+    state,
+    herdId: herd.id,
+  });
+  if (!precision.allowed) {
+    return { ok: false, state, code: precision.code };
+  }
+  const current = herdWorkFor(state);
+  const resistance = current.drenchResistance[herd.id] ?? 0;
+  const lastProduct = current.lastDrenchProduct?.[herd.id] ?? null;
+  const rotated = lastProduct === null || lastProduct !== product;
+  const outcome = drenchEfficacy({
+    daysSinceFec: input.daysSinceFec,
+    fecEpg: input.fecEpg,
+    product,
+    lastDrenchProduct: lastProduct,
+    ...(input.refugiaShare === undefined
+      ? {}
+      : { refugiaShare: input.refugiaShare }),
+  });
+  const roll = uniform(
+    input.seed,
+    'health.treatment',
+    input.clock.day,
+    input.seedKey,
+    0,
+  );
+  const selectionPressure = outcome.resistanceRisk
+    ? 0.05
+    : outcome.efficacy >= 0.9
+      ? -0.02
+      : 0.01;
+  const nextResistance = Math.max(
+    0,
+    Math.min(1, resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0)),
+  );
+  const withdrawalTicks = rule.defaultWithdrawalTicks;
+  const treatment = recordTreatment(
+    herd.id,
+    product,
+    input.clock.ticks,
+    withdrawalTicks,
+    undefined,
+    input.treatmentSuffix,
+  );
+  const targeted = outcome.efficacy >= 0.9;
+  const healthGain = Math.round(outcome.efficacy * 2);
+  const paddockLoad = parasiteLoadForHerd(state, herd);
+  const clearedPaddockId = targeted ? paddockLoad.paddockId : null;
+  const paddockLoadAfter =
+    clearedPaddockId === null
+      ? null
+      : Math.round(
+          clearParasiteLoad(paddockLoad.load, outcome.efficacy) * 1000,
+        ) / 1000;
+  const paddocks =
+    clearedPaddockId === null || paddockLoadAfter === null
+      ? state.paddocks
+      : state.paddocks?.map((paddock) =>
+          paddock.id === clearedPaddockId
+            ? { ...paddock, parasiteLoad: paddockLoadAfter }
+            : paddock,
+        );
+  const nextHerd: HerdState = {
+    ...herd,
+    treatments: [...(herd.treatments ?? []), treatment],
+    healthPct: Math.min(100, (herd.healthPct ?? 100) + healthGain),
+    parasiteProgramme: {
+      ...(herd.parasiteProgramme ?? {}),
+      drenchPlanId: product.slice(0, 64),
+      ...(targeted ? { fecEpg: 0 } : {}),
+    },
+  };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      ...(paddocks === undefined ? {} : { paddocks }),
+      extendedSystems: {
+        ...state.extendedSystems,
+        herdWork: {
+          ...current,
+          drenchResistance: {
+            ...current.drenchResistance,
+            [herd.id]: nextResistance,
+          },
+          lastDrenchProduct: {
+            ...(current.lastDrenchProduct ?? {}),
+            [herd.id]: product,
+          },
+        },
+      },
+      livestock: state.livestock.map((item) =>
+        item.id === herd.id ? nextHerd : item,
+      ),
+    },
+    data: {
+      product,
+      rotated,
+      efficacy: outcome.efficacy,
+      resistanceRisk: outcome.resistanceRisk,
+      resistance: nextResistance,
+      note: outcome.note,
+      withdrawalTicks,
+      healthGain,
+      burdenCleared: targeted,
+      complianceCode: precision.code,
+      paddockId: clearedPaddockId,
+      paddockLoadBefore: paddockLoad.load,
+      paddockLoadAfter,
+    },
+  };
+}
+
 export function runDrenchDecision(
   state: FarmState,
   sessionId: string,
@@ -686,87 +1026,32 @@ export function runDrenchDecision(
   if (gate !== undefined) return { ok: false, state, code: gate };
   const herd = state.livestock.find((item) => item.id === session.herdId);
   if (herd === undefined) return { ok: false, state, code: 'UNKNOWN_HERD' };
-  if (product.length === 0)
-    return { ok: false, state, code: 'VALIDATION_ERROR' };
-  const rule = TREATMENT_PRODUCT_RULES.find(
-    (candidate) => candidate.productId === product,
-  );
-  if (rule === undefined) {
-    return { ok: false, state, code: 'VALIDATION_ERROR' };
-  }
-  if (rule !== undefined && !rule.species.includes(herd.speciesId)) {
-    return { ok: false, state, code: 'PRODUCT_SPECIES_MISMATCH' };
-  }
-  // Same precision authority as the husbandry treatment tool: a restricted
-  // product needs a live vet script for this herd, and dose bands are graded.
-  const precision = assessTreatmentPrecision({
-    speciesId: herd.speciesId,
-    product,
+  const applied = applyDrenchProtocol({
     state,
-    herdId: herd.id,
-  });
-  if (!precision.allowed) {
-    return { ok: false, state, code: precision.code };
-  }
-  const resistance = current.drenchResistance[session.herdId] ?? 0;
-  const lastProduct = current.lastDrenchProduct?.[session.herdId] ?? null;
-  const rotated = lastProduct === null || lastProduct !== product;
-  const outcome = drenchEfficacy({
-    daysSinceFec,
-    fecEpg,
+    herd,
     product,
-    lastDrenchProduct: lastProduct,
+    fecEpg,
+    daysSinceFec,
     refugiaShare: 0.1,
-  });
-  const roll = uniform(
+    clock,
     seed,
-    'health.treatment',
-    clock.day,
-    `drench:${sessionId}`,
-    0,
-  );
-  const selectionPressure = outcome.resistanceRisk
-    ? 0.05
-    : outcome.efficacy >= 0.9
-      ? -0.02
-      : 0.01;
-  const nextResistance = Math.max(
-    0,
-    Math.min(1, resistance + selectionPressure + (roll < 0.1 ? 0.02 : 0)),
-  );
-  const sessions = [...current.sessions];
-  sessions[index] = {
+    seedKey: `drench:${sessionId}`,
+    treatmentSuffix: sessionId,
+  });
+  if (!applied.ok) return { ok: false, state, code: applied.code };
+  const sessions = [...herdWorkFor(applied.state).sessions];
+  const indexAfter = sessions.findIndex((item) => item.id === sessionId);
+  sessions[indexAfter] = {
     ...session,
     complete: true,
     completedPhaseKey: `${clock.yearIndex}-${clock.day}-${clock.phase}`,
   };
-  const withdrawalTicks = rule?.defaultWithdrawalTicks ?? 56;
-  const treatment = recordTreatment(
-    herd.id,
-    product,
-    clock.ticks,
-    withdrawalTicks,
-    undefined,
-    sessionId,
-  );
-  // The advertised clean-out is a real production effect: a targeted drench
-  // lifts health and clears the faecal-egg burden, while a blind repeat only
-  // accrues resistance (the efficacy note says which happened).
-  const targeted = outcome.efficacy >= 0.9;
-  const healthGain = Math.round(outcome.efficacy * 2);
-  const cared = recordCareTask(state, herd.id, 'deworm', clock);
+  const cared = recordCareTask(applied.state, herd.id, 'deworm', clock);
+  const work = herdWorkFor(cared);
   const chore = recordDirectHerdChore(
     withWork(postHerdWorkSessionCost(cared, session, state.clock), {
-      ...current,
+      ...work,
       sessions,
-      drenchResistance: {
-        ...current.drenchResistance,
-        [session.herdId]: nextResistance,
-      },
-      lastDrenchProduct: {
-        ...(current.lastDrenchProduct ?? {}),
-        [session.herdId]: product,
-      },
     }),
     session.herdId,
     clock,
@@ -774,40 +1059,23 @@ export function runDrenchDecision(
   const settled = settleHerdWorkOrder(chore.state, session);
   return {
     ok: true,
-    state: {
-      ...settled,
-      livestock: settled.livestock.map((item) =>
-        item.id === herd.id
-          ? {
-              ...item,
-              treatments: [...(item.treatments ?? []), treatment],
-              healthPct: Math.min(100, (item.healthPct ?? 100) + healthGain),
-              ...(targeted
-                ? {
-                    parasiteProgramme: {
-                      ...(item.parasiteProgramme ?? {}),
-                      fecEpg: 0,
-                    },
-                  }
-                : {}),
-            }
-          : item,
-      ),
-    },
+    state: settled,
     data: {
       id: sessionId,
-      costCents: chore.overtimeCents,
+      sessionCostCents: session.costCents,
+      overtimeCents: chore.overtimeCents,
+      costCents: session.costCents + chore.overtimeCents,
       hours: HERD_WORK_KINDS.drench.hours,
       product,
-      rotated,
-      efficacy: outcome.efficacy,
-      resistanceRisk: outcome.resistanceRisk,
-      resistance: nextResistance,
-      note: outcome.note,
-      withdrawalTicks,
-      healthGain,
-      burdenCleared: targeted,
-      complianceCode: precision.code,
+      rotated: applied.data.rotated,
+      efficacy: applied.data.efficacy,
+      resistanceRisk: applied.data.resistanceRisk,
+      resistance: applied.data.resistance,
+      note: applied.data.note,
+      withdrawalTicks: applied.data.withdrawalTicks,
+      healthGain: applied.data.healthGain,
+      burdenCleared: applied.data.burdenCleared,
+      complianceCode: applied.data.complianceCode,
       residueTestedProducts: [...RESIDUE_TESTED_PRODUCTS].sort(),
       directChoresThisPhase: chore.count,
       choreCapacityBound: chore.count > HERD_CHORE_PHASE_CAP,
@@ -858,6 +1126,62 @@ export function advanceHerdWorkNight(
   return result.ok ? result.state : state;
 }
 
+/**
+ * Replaces vaccine stock after a cold-chain breach. Purpose: the cold chain
+ * must be recoverable, not a one-way counter. Owner: herd-work. Sync: only a
+ * powered, in-range fridge can restock; the published fee is charged once.
+ */
+export function restockVaccine(
+  state: FarmState,
+  clock: SimClock = state.clock,
+): HerdWorkResult {
+  const current = herdWorkFor(state);
+  if (current.fridgeExcursions <= 0) {
+    return { ok: false, state, code: 'ALREADY_PROTECTED' };
+  }
+  if (!powerAvailable(state)) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
+  if (current.fridgeTempC >= VACCINE_FRIDGE_EXCURSION_C) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
+  const onceKey = `vaccine-restock:${clock.yearIndex}:${clock.day}:${clock.phase}`;
+  const ledger = payOrAccrue(
+    state.ledger,
+    clock,
+    'Vaccine cold-chain restock',
+    'veterinary',
+    VACCINE_RESTOCK_COST_CENTS,
+    { onceKey },
+  );
+  const next = withWork(
+    {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    {
+      ...current,
+      fridgeTempC: VACCINE_FRIDGE_TARGET_C,
+      fridgeExcursions: 0,
+    },
+  );
+  return {
+    ok: true,
+    state: next,
+    data: {
+      id: 'vaccine-restock',
+      costCents: VACCINE_RESTOCK_COST_CENTS,
+      previousExcursions: current.fridgeExcursions,
+      fridgeExcursions: 0,
+      vaccineEfficacy: vaccineEfficacy(next),
+    },
+  };
+}
+
 /** Alerts for due sessions and fridge excursions. */
 export function herdWorkAlerts(state: FarmState): readonly {
   readonly id: string;
@@ -904,6 +1228,96 @@ export function herdWorkAlerts(state: FarmState): readonly {
       enablingTool: 'manage_herd_work',
       deadlineDay: state.clock.day,
     });
+  } else if (current.fridgeExcursions > 0) {
+    alerts.push({
+      id: 'herdwork:vaccine-restock',
+      kind: 'event',
+      message: `Vaccine efficacy ${Math.round(vaccineEfficacy(state) * 100)}% after ${String(current.fridgeExcursions)} fridge excursions; restock vaccine while the fridge is powered and in range`,
+      severity: 'medium',
+      enablingTool: 'manage_herd_work',
+      deadlineDay: state.clock.day,
+    });
+  }
+  // A stale persisted FEC makes a drench blind (efficacy 0.45-0.6) rather than
+  // FEC-directed; flag it before the muster so re-testing is the next action.
+  const drenchedHerds = new Set<string>([
+    ...current.sessions
+      .filter((session) => !session.complete && session.kind === 'drench')
+      .map((session) => session.herdId),
+    ...Object.keys(current.lastDrenchProduct ?? {}),
+  ]);
+  for (const herdId of drenchedHerds) {
+    const fec = herdFecRecord(state, herdId);
+    if (fec === null || fec.daysSinceFec <= FEC_VALID_DAYS) continue;
+    alerts.push({
+      id: `herdwork:fec-stale:${herdId}`,
+      kind: 'event',
+      message: `${herdId} FEC is ${String(fec.daysSinceFec)} days old (valid ${String(FEC_VALID_DAYS)}); re-test before drenching`,
+      severity: 'low',
+      enablingTool: 'run_herd_diagnostic',
+      deadlineDay: state.clock.day,
+    });
   }
   return alerts;
+}
+
+/** Agent-facing next-step guidance for the herd-work seam. */
+export interface HerdWorkGuidance {
+  readonly enablingTool: 'manage_herd_work';
+  readonly nextAction: 'schedule' | 'weigh' | 'trim' | 'drench';
+  readonly fecEnablingTool?: 'run_herd_diagnostic';
+  readonly vaccineRecovery?: {
+    readonly action: 'restock_vaccine';
+    readonly costCents: number;
+    readonly eligible: boolean;
+    readonly enablingTool: string;
+  };
+}
+
+/**
+ * Names the next herd-work action so a status read is actionable even when no
+ * session is booked, and redirects blind drenches to the FEC diagnostic.
+ */
+export function herdWorkGuidance(state: FarmState): HerdWorkGuidance {
+  const current = herdWorkFor(state);
+  const pending = current.sessions
+    .filter((session) => !session.complete)
+    .sort(
+      (left, right) =>
+        left.scheduledYearIndex * 365 +
+        left.scheduledDay -
+        (right.scheduledYearIndex * 365 + right.scheduledDay),
+    );
+  const next = pending[0];
+  const nextAction =
+    next === undefined
+      ? 'schedule'
+      : next.kind === 'hoof_trim'
+        ? 'trim'
+        : next.kind;
+  const drenchSessions = pending.filter((session) => session.kind === 'drench');
+  const fecNeedsAction = drenchSessions.some((session) => {
+    const fec = herdFecRecord(state, session.herdId);
+    return fec === null || fec.daysSinceFec > FEC_VALID_DAYS;
+  });
+  const efficacy = vaccineEfficacy(state);
+  const eligible =
+    powerAvailable(state) && current.fridgeTempC < VACCINE_FRIDGE_EXCURSION_C;
+  return {
+    enablingTool: 'manage_herd_work',
+    nextAction,
+    ...(fecNeedsAction ? { fecEnablingTool: 'run_herd_diagnostic' } : {}),
+    ...(current.fridgeExcursions > 0 || efficacy < 1
+      ? {
+          vaccineRecovery: {
+            action: 'restock_vaccine' as const,
+            costCents: VACCINE_RESTOCK_COST_CENTS,
+            eligible,
+            enablingTool: eligible
+              ? 'manage_herd_work'
+              : 'repair_infrastructure_asset',
+          },
+        }
+      : {}),
+  };
 }

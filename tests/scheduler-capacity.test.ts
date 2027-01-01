@@ -165,8 +165,8 @@ describe('scheduler capacity consumes ramp and instruction clarity', () => {
   });
 });
 
-describe('verify_field binds through capacity-aware activation', () => {
-  test('a qualified free machine and operator produce a real bound verify order', () => {
+describe('verify_field is a non-consuming inspection service', () => {
+  test('a check completes its verify order without consuming machine capacity', () => {
     const state = baseState();
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing opening machine');
@@ -185,19 +185,16 @@ describe('verify_field binds through capacity-aware activation', () => {
       (order) => order.operation === 'verify_field',
     );
     expect(recorded).toBeDefined();
-    expect(recorded?.lastMachineId).toBe(machine.machineId);
-    expect(
-      result.state.workOrders.some(
-        (order) => order.machineId === 'STANDALONE-AUDIT',
-      ),
-    ).toBe(false);
+    expect(recorded?.status).toBe('complete');
+    // The farm's working machine stays free: verification binds no capacity.
+    expect(recorded?.machineId).toBeNull();
     expect(result.state.workOrders).toHaveLength(2);
     expect(
       result.state.workOrders.filter((order) => order.id === recorded?.id),
     ).toHaveLength(1);
   });
 
-  test('a machine already bound to another order refuses instead of auditing', () => {
+  test('a machine already bound to another order does not block the audit', () => {
     const state = baseState();
     const machine = state.machinery.machines[0];
     if (machine === undefined) throw new Error('missing opening machine');
@@ -218,13 +215,14 @@ describe('verify_field binds through capacity-aware activation', () => {
         operatorId: 'W-owner',
       },
     );
-    expect(result.code).toBe('MACHINE_BUSY');
-    expect(result.state.workOrders).toHaveLength(2);
+    expect(result.code).toBe('OK');
+    expect(result.state.workOrders).toHaveLength(3);
     expect(
       result.state.workOrders.some(
-        (order) => order.operation === 'verify_field',
+        (order) =>
+          order.operation === 'verify_field' && order.status === 'complete',
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('a vague instruction persists an audit that lowers the same-day crew factor', () => {

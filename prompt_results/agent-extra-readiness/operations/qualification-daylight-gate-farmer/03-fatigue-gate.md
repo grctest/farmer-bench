@@ -35,3 +35,7 @@ Observed in `probes/probe-limits.seed1.out`:
 
 **Fatigue cutoff works; the daily shift cap is bypassed by auto-dispatch.** The 90-point fatigue gate and its active re-check are live and correct. The 1.5x daily cap is not enforced for a freshly queued order in daytime or for the owner outside night.
 
+
+---
+
+**Implementation status (post-fix):** the gaps recorded in this stage are fixed and verified; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md#implementation-verification-post-fix).

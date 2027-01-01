@@ -66,29 +66,27 @@ describe('livestock tool depth (/02/03/05, )', () => {
     const run = await createRun({ seed: 'genetics-flow' });
     const herd = run.state.livestock[0];
     if (herd === undefined) throw new Error('starter herd missing');
+    const breedingHerd = { ...herd, speciesId: 'dairy_cow' };
     const session = createSession({
       ...run,
       state: {
         ...run.state,
+        livestock: [breedingHerd],
         genetics: {
           records: [
             {
               id: 'S1',
-              herdId: herd.id,
-              speciesId: herd.speciesId,
+              herdId: breedingHerd.id,
+              speciesId: breedingHerd.speciesId,
               role: 'sire',
-              bornYearIndex: -1,
-              bornDay: 1,
               epds: { weaning_weight: 30, calving_ease: 3 },
               status: 'active',
             },
             {
               id: 'D1',
-              herdId: herd.id,
-              speciesId: herd.speciesId,
+              herdId: breedingHerd.id,
+              speciesId: breedingHerd.speciesId,
               role: 'dam',
-              bornYearIndex: -1,
-              bornDay: 1,
               epds: { weaning_weight: 20, calving_ease: 2 },
               status: 'active',
             },
@@ -98,7 +96,7 @@ describe('livestock tool depth (/02/03/05, )', () => {
     });
     const result = await invokeTool(session, 'manage_livestock', {
       action: 'genetics',
-      herdId: herd.id,
+      herdId: breedingHerd.id,
     });
     expect(result.code).toBe('OK');
     const recs = (result.data as { recommendations: { accepted: boolean }[] })
@@ -186,29 +184,27 @@ describe('get_genetics tool ()', () => {
     const run = await createRun({ seed: 'genetics-tool' });
     const herd = run.state.livestock[0];
     if (herd === undefined) throw new Error('starter herd missing');
+    const breedingHerd = { ...herd, speciesId: 'dairy_cow' };
     const session = createSession({
       ...run,
       state: {
         ...run.state,
+        livestock: [breedingHerd],
         genetics: {
           records: [
             {
               id: 'S1',
-              herdId: herd.id,
-              speciesId: herd.speciesId,
+              herdId: breedingHerd.id,
+              speciesId: breedingHerd.speciesId,
               role: 'sire',
-              bornYearIndex: -1,
-              bornDay: 1,
               epds: { weaning_weight: 30, calving_ease: 3 },
               status: 'active',
             },
             {
               id: 'D1',
-              herdId: herd.id,
-              speciesId: herd.speciesId,
+              herdId: breedingHerd.id,
+              speciesId: breedingHerd.speciesId,
               role: 'dam',
-              bornYearIndex: -1,
-              bornDay: 1,
               epds: { weaning_weight: 20, calving_ease: 2 },
               status: 'active',
             },
@@ -217,14 +213,14 @@ describe('get_genetics tool ()', () => {
       },
     });
     const result = await invokeTool(session, 'get_genetics', {
-      herdId: herd.id,
+      herdId: breedingHerd.id,
     });
     expect(result.code).toBe('OK');
     const data = result.data as {
       herdId: string;
       recommendations: { accepted: boolean }[];
     };
-    expect(data.herdId).toBe(herd.id);
+    expect(data.herdId).toBe(breedingHerd.id);
     expect(data.recommendations.length).toBe(1);
   });
 });

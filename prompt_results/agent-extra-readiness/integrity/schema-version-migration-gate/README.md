@@ -3,6 +3,30 @@
 Audit report for `prompts/extra-prompts/integrity/11-schema-version-migration-gate-farmer.md`.
 Re-derived from current source and fixed-seed runtime probes on 2026-12-29.
 
+## Post-implementation verdict (2026-12-31)
+
+**Pass** — every schema-version-gate finding in
+[findings-and-fixes.md](findings-and-fixes.md) is implemented and verified:
+
+- The agent-facing read-only `get_commit_integrity` tool now reports
+  `schemaVersion`, `latestSchemaVersion` and `schemaCurrent` (F-03).
+- Snapshot row reads/writes and `commitPhaseImpl` re-check the schema version
+  per call instead of relying only on the open-time gate (F-04).
+- `latestSchemaVersion()` is the single supported-ceiling helper used by the
+  store assertions, `expectedSchemaVersion()` and the agent tool (F-06).
+- Both persistence docs already describe the v1..v12 ceiling, including v11
+  decision-trace deltas and v12 `phase_journal` (F-01 verified).
+- The shipped v1/v2/v4 migration test fixture now carries its ledger/event rows
+  and v4 transcript table, and is green (F-02).
+- Open-time gates remain effective: future schema versions are rejected before
+  any pragma mutates the file and forward-only migrations run to v12 before any
+  snapshot read or commit.
+
+Two pre-existing `run-store.test.ts` failures unrelated to schema gating remain
+(F-05: opening-retention NAV mismatch and process-kill stdout assertion); they
+are outside this prompt's scope and unmodified. The original audit verdict and
+evidence below are preserved.
+
 ## Verdict
 
 **Pass with findings** — unsupported schema versions are rejected and forward-only

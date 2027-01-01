@@ -16,6 +16,38 @@ dispatcher probes run 2026-12-29), `gap`.
 | F-06 | Low | Pre-sale net proceeds are not shown: `get_machinery_status.saleQuoteCents` is gross, while the 3% commission (`AUCTION_COMMISSION_RATE`) and 15,000c transport (`AUCTION_TRANSPORT_CENTS`) appear only after the sale (and in prose). | `src/farmbench/tools/registry/machinery.ts:856-865` / `observe-views.ts:2798`: publish `netSaleProceedsCents = auctionSettlement(saleQuoteCents).netCents`. |
 | F-07 | Low | Test suite is red on this path: `p0-machinery-integrity` "opening machine disposal has a nonzero book basis and an equipment credit" fails (book 0 vs expected 2,769,231); `p0-machinery-integrity` "a failed reserve posts the flat fee once..." fails with `VALIDATION_ERROR` on the second settle; `tool-dispatcher-continued` machine sale test fails because its fixture binds operator `W-001`, absent on seed `machine-price-exploit`. | Fix F-01/F-02 first; for the auction relist, locate the second-settle guard in `src/farmbench/tools/registry/machinery-auction.ts` (`settle_machine_auction`) and allow an idempotent replay (`ALREADY_SETTLED` code) instead of `VALIDATION_ERROR`; in `tests/unit/runner/tool-dispatcher-continued.test.ts:540` use a valid operator (`W-owner`) or hire a worker before reserving the order. |
 
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified. Evidence below was re-run against the
+current tree.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#machineBookValueCents` (opening machine uses `fullConditionValueCents`, no ledger cap); `src/farmbench/tools/registry/machinery.ts#sell_machine`; `src/farmbench/tools/registry/machinery-auction.ts#settle_machine_auction` | `bun test tests/unit/engine/p0-machinery-integrity.test.ts` → 8 pass / 0 fail (opening machine book 2,769,231, equipment credited). Probe `probe-sell-machine.seed1.ts`: `planter_8row` book 1,538,462, loss 825,962. |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#machineBookValueCents` now resolves the machine's own basis (`purchaseCostCents ?? fullConditionValueCents`); aggregate equipment balance no longer passed by `sell_machine` / `settle_machine_auction` | `bun test tests/unit/engine/used-equipment-sale-v2.test.ts` → "selling an opening machine cannot consume another machine book basis" passes (bought subsoiler still books 472,500 after an opening sale). |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` assetSales slice; `src/farmbench/tools/registry/machinery.ts#get_machinery_status` (projects net proceeds and expected gain/loss from same quote/book) | `tests/unit/engine/used-equipment-sale-v2.test.ts` → "pre-sale observation and status project the settled quote, net and book basis" passes; sale response matches the pre-sale projection exactly. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery.ts#sell_machine` adds `MACHINE_NOT_DELIVERED` (`enablingTool: cancel_machine_order`) and `MACHINE_IN_REPAIR` (`enablingTool: get_machinery_status`); `MACHINE_IN_REPAIR` added to `src/farmbench/tools/tool-codes.ts` | `tests/unit/engine/used-equipment-sale-v2.test.ts` → "sell_machine refuses undelivered orders and machines in repair" passes. Probe now returns `MACHINE_NOT_DELIVERED` for the undelivered subsoiler. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (condition, netProceedsCents, gain/loss, `machinesDropped` + `enablingTool: get_machinery_status`), `src/farmbench/engine/observe.ts` assetSales type | `tests/unit/engine/used-equipment-sale-v2.test.ts` asserts `machinesDropped` and `enablingTool`; `p0-observation-exposure.test.ts` sales-slice tests unchanged/pass. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` publishes `netSaleProceedsCents` (and `estimatedGainCents`/`estimatedLossCents`) | Covered by the pre-sale projection test above. |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery-auction.ts` dedupes the unsold notice id on a re-failed reserve; `tests/unit/runner/tool-dispatcher-continued.test.ts` fixture uses operator `W-owner`, asserts forged prices are rejected, and includes `ignoredArgs: []` in the exact sale response | `p0-machinery-integrity` "a failed reserve posts the flat fee once…" passes; `bun test tests/unit/runner/tool-dispatcher-continued.test.ts -t "prices machine purchases and sales"` → 1 pass. |
+
+Additional defect found and fixed in the same sale/repair scope: `repair_machine`
+(`src/farmbench/tools/registry/machinery-repair.ts`) invoked with no `context`,
+so every call threw `HARNESS_ERROR: context is not defined`. The invoke signature
+now receives `context`; the `p0-machinery-integrity` repair test passes.
+
+### Intended behavior changes
+
+- Caller-supplied price arguments on `sell_machine`/`buy_machine` are now refused
+  by schema validation (`VALIDATION_ERROR`) rather than silently ignored; the
+  engine quote remains the only price. The `ignoredArgs` echo still covers any
+  key that reaches a handler.
+- Selling an opening-fleet machine now credits `equipment` at its full-condition
+  basis (the account can go negative), matching the unit invariants and making
+  downstream sales use their own basis.
+- Selling an undelivered order now requires `cancel_machine_order`; selling a
+  machine with an open repair now requires waiting for `readyTick`.
+
 ## Live-caller chains for each finding
 
 - F-01/F-02: `invokeTool('sell_machine')` → `machineryToolEntries` handler

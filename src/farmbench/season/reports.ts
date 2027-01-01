@@ -22,6 +22,7 @@ import {
   type RunNavAudit,
   type RunResultRecord,
 } from '../runner/results.ts';
+import type { RuleChangeRerunDecision } from '../validity/errata.ts';
 import { collectArchiveEvidence } from '../validity/evidence.ts';
 import {
   collectDominanceEvidence,
@@ -68,6 +69,15 @@ export interface SeasonErrataAnnotation {
   readonly relatedRunId?: string;
 }
 
+/** Public, seed-free summary of a rule-change rerun decision. */
+export interface SeasonRuleChangeRerunSummary {
+  readonly required: boolean;
+  readonly errataRequiresRerun: boolean;
+  readonly freshCount: number;
+  readonly staleCount: number;
+  readonly pass: boolean;
+}
+
 /** Structured season report exchanged between reports callers. */
 export interface SeasonReport {
   readonly schemaVersion: 1;
@@ -90,6 +100,8 @@ export interface SeasonReport {
   readonly validity?: ValidityReleaseReport;
   /** Errata/rerun status per attempt row, when supplied by the caller. */
   readonly errata?: readonly SeasonErrataAnnotation[];
+  /** Rule-change rerun decision when rerun evidence was supplied. */
+  readonly ruleChangeRerun?: SeasonRuleChangeRerunSummary;
   readonly leastLoss?: {
     readonly ranking: readonly LeastLossRow[];
     readonly summary: LeastLossSummary;
@@ -108,7 +120,11 @@ export interface SeasonReportOptions {
   readonly validity?: ValidityReleaseReport;
   /** Enforce the ranked-sample minimum on the primary board. */
   readonly publication?: boolean;
+  /** Audit-override marker: the ranked board bypassed the publication gate. */
+  readonly unverified?: boolean;
   readonly errata?: readonly SeasonErrataAnnotation[];
+  /** Rule-change rerun decision recorded beside the errata annotations. */
+  readonly ruleChangeRerun?: RuleChangeRerunDecision;
 }
 
 /**
@@ -228,6 +244,8 @@ export function manifestsToResultRecords(
       normalizeRunUsage(manifest.usage),
       manifest.excludedFromRanking,
       manifest.failureClass ?? undefined,
+      undefined,
+      manifest.delegatedReview,
     ),
   );
 }
@@ -248,6 +266,8 @@ export function buildSeasonLeaderboard(
     readonly basis?: LeaderboardBasis;
     /** Enforce the ranked-sample minimum before publishing the board. */
     readonly publication?: boolean;
+    /** Audit-override marker: the board bypassed the publication gate. */
+    readonly unverified?: boolean;
   } = {},
 ): Leaderboard {
   const ranked =
@@ -266,6 +286,7 @@ export function buildSeasonLeaderboard(
     allowExcluded: options.includeExcluded === true,
     basis: options.basis ?? 'forced',
     ...(options.publication === true ? { publication: true } : {}),
+    ...(options.unverified === true ? { unverified: true } : {}),
   });
 }
 
@@ -349,10 +370,10 @@ export function buildSeasonReport(
   const totalTokens = sum((manifest) => manifest.usage.totalTokens);
   const leastLossRows = leastLossRanking(manifests);
   const rankedLeaderboard = manifests.some((manifest) => isRankable(manifest))
-    ? buildSeasonLeaderboard(
-        manifests,
-        options.publication === true ? { publication: true } : {},
-      )
+    ? buildSeasonLeaderboard(manifests, {
+        ...(options.publication === true ? { publication: true } : {}),
+        ...(options.unverified === true ? { unverified: true } : {}),
+      })
     : null;
   const allAttemptsLeaderboard = buildSeasonLeaderboard(manifests, {
     includeExcluded: true,
@@ -386,6 +407,9 @@ export function buildSeasonReport(
     },
     ...(options.validity === undefined ? {} : { validity: options.validity }),
     ...(options.errata === undefined ? {} : { errata: options.errata }),
+    ...(options.ruleChangeRerun === undefined
+      ? {}
+      : { ruleChangeRerun: summarizeRuleChangeRerun(options.ruleChangeRerun) }),
     totals: {
       runCount: manifests.length,
       excludedFromRanking: manifests.filter(
@@ -413,6 +437,19 @@ export function buildSeasonReport(
       providerRetries: sum((manifest) => manifest.providerRetries ?? 0),
       requestCount: sum((manifest) => manifest.requestCount ?? 0),
     },
+  };
+}
+
+/** Redacts a rerun decision to counts so no seed-bearing manifest is published. */
+function summarizeRuleChangeRerun(
+  decision: RuleChangeRerunDecision,
+): SeasonRuleChangeRerunSummary {
+  return {
+    required: decision.required,
+    errataRequiresRerun: decision.errataRequiresRerun,
+    freshCount: decision.fresh.length,
+    staleCount: decision.stale.length,
+    pass: decision.pass,
   };
 }
 
@@ -598,6 +635,14 @@ export interface SeasonReportWriteOptions {
   readonly attempts: readonly SeasonModelAttempt[];
   /** Effective run seeds checked against the public report. */
   readonly seeds?: readonly string[];
+  /** Rule-change rerun decision; a required-but-failing rerun blocks the write. */
+  readonly ruleChangeRerun?: RuleChangeRerunDecision;
+  /**
+   * Explicit audit write: record a non-publishable gate verdict in the report
+   * instead of refusing the write. The report is then an audit artifact and
+   * the caller must not publish a leaderboard from it.
+   */
+  readonly allowUnpublishable?: boolean;
 }
 
 /**
@@ -616,6 +661,12 @@ function reportPublicationSeeds(
   for (const attempt of options.attempts ?? []) {
     add(baseSeeds, attempt.baseSeed);
     add(effectiveSeeds, attempt.seed);
+  }
+  // Fail closed: no declared seed values means nothing can be scanned.
+  if (baseSeeds.size === 0 && effectiveSeeds.size === 0) {
+    throw new TypeError(
+      'public artifact seed check requires season attempts or explicit seeds to derive seeds',
+    );
   }
   return [...effectiveSeeds].filter((seed) => !baseSeeds.has(seed));
 }
@@ -639,12 +690,34 @@ export async function writeSeasonReport(
     );
   }
   assertReplacementEvidence(options.attempts);
-  // A failing stored validity is never masked by a passing release override.
-  if (report.validity !== undefined) {
-    assertPublishableValidity(report.validity);
+  const rerunDecision = options.ruleChangeRerun ?? report.ruleChangeRerun;
+  if (
+    rerunDecision !== undefined &&
+    rerunDecision.required &&
+    !rerunDecision.pass
+  ) {
+    const stale =
+      'staleCount' in rerunDecision
+        ? rerunDecision.staleCount
+        : rerunDecision.stale.length;
+    const suffix =
+      stale > 0
+        ? `${stale} stale attempt(s)`
+        : 'no fresh rerun manifests were supplied';
+    throw new Error(
+      `Cannot write a season report whose rule-change rerun is not satisfied: ${suffix}`,
+    );
   }
-  if (release !== undefined) {
-    assertPublishableValidity(release);
+  // A failing stored validity is never masked by a passing release override.
+  // An explicit audit write records the gate verdict without publishing, so it
+  // is the one path allowed to persist a non-publishable validity.
+  if (options.allowUnpublishable !== true) {
+    if (report.validity !== undefined) {
+      assertPublishableValidity(report.validity);
+    }
+    if (release !== undefined) {
+      assertPublishableValidity(release);
+    }
   }
   if (report.validity !== undefined && release !== undefined) {
     const storedIds = report.validity.results
@@ -674,6 +747,7 @@ export async function writeSeasonReport(
   assertPublicArtifactDisclosesNoSeed(
     artifact,
     reportPublicationSeeds(options),
+    { allowEmptySeedSet: true },
   );
   await writeFileAtomic(path, JSON.stringify(artifact, null, 2));
   return path;
@@ -689,12 +763,20 @@ function assertReplacementEvidence(
 ): void {
   // A harness failure with no same-seed replacement is exactly what the
   // close-time guard refuses; the report writer must not publish it either.
+  // An attempt that another row declares as its `replacementOfRunId` counts as
+  // replaced even before `assertReplacementChain` stamps `replacedByRunId`.
+  const replacementTargets = new Set(
+    attempts
+      .map((attempt) => attempt.replacementOfRunId)
+      .filter((runId): runId is string => runId !== undefined),
+  );
   const unreplaced = attempts.filter(
     (attempt) =>
       attempt.status === 'failed' &&
       attempt.failureClass === 'harness_error' &&
       attempt.replacementOfRunId === undefined &&
-      attempt.replacedByRunId === undefined,
+      attempt.replacedByRunId === undefined &&
+      !replacementTargets.has(attempt.runId),
   );
   if (unreplaced.length > 0) {
     throw new Error(

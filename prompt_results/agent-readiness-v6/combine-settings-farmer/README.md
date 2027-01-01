@@ -4,10 +4,12 @@ Audit report for `prompts/scenario-prompts/32-combine-settings-farmer.md`, re-de
 
 ## Verdict
 
-**Partially functional**
+**Fully functional (technical support, source-verified)**
 
-- **Technical support: Partially functional** — the combine-settings transport loop is live end-to-end (exported schema → effect data → completion settlement → lot value → sale), and the Night double count is blocked by a persisted stamp. Three loop-closing mechanics are broken or missing: the rock-trap capability has no writer or tool, queued orders do not re-validate the smoke/lightning work window, and `configure_machine`'s exported schema omits the combine settings its handler accepts.
-- **Economic result: Not verifiable (source-only)** — no fixed-seed 365-day dispatcher probe was executed. Source arithmetic shows the persona's edge is avoidance-only: no in-bounds setting beats the unconfigured default, and `groundSpeedKph` has no work-rate cost.
+- **Technical support: Fully functional** — every finding in the original audit (C32-F1, C32-F2, C32-F3, C32-F4, C32-F5, C32-R1, C32-R2) has been implemented and verified in this tree. The combine-settings loop now has a real tuning trade-off (tuned in-window setups beat the untuned default; faster ground speed shortens the order but raises rotor loss), the rock trap has a public writer and observation, queued orders re-validate the smoke/lightning window at activation, `configure_machine`'s exported schema admits its combine settings, header mismatch validation is no longer tautological, and combine loss has a single completion-time authority.
+- **Economic result: Not verifiable (source-only)** — no fixed-seed 365-day dispatcher probe was executed. Source arithmetic now shows a positive tuned-vs-untuned payoff and a speed/time trade-off.
+
+See `findings-and-fixes.md` → "Implementation status (2026-12-30)" for per-finding files, tests and evidence. The original audit evidence below is preserved unchanged.
 
 ## Evidence discipline
 

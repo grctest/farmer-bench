@@ -10,6 +10,10 @@ import {
   type SoilTexture,
   soilTestPpmToKgHa,
 } from './soil.ts';
+import type {
+  ManagementPrescriptionState,
+  ManagementZoneState,
+} from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[precision-agronomy#Precision agronomy#Soil testing]]
@@ -27,6 +31,8 @@ export const SOIL_TEST_GRID_CORES_PER_COMPOSITE = 7;
 export const SOIL_TEST_MAX_ACRES_PER_GRID_COMPOSITE = 2.5;
 /** Shared soil test nitrate half life days constant used across soil test calculations. */
 export const SOIL_TEST_NITRATE_HALF_LIFE_DAYS = 30;
+/** Age in days after which a soil-test record is flagged stale for decisions. */
+export const SOIL_TEST_STALE_AFTER_DAYS = 365 * 4;
 /** Shared soil test condition uncertainty multiplier constant used across soil test calculations. */
 export const SOIL_TEST_CONDITION_UNCERTAINTY_MULTIPLIER = 2;
 /** Shared soil test idw rows constant used across soil test calculations. */
@@ -75,6 +81,12 @@ export interface SoilTestSamplingConditions {
   readonly saturationFraction?: number;
   /** Preferred, unit-consistent water-filled pore space from soil.waterMm. */
   readonly waterFilledPoreSpace?: number;
+  /**
+   * Pre-drain plant-available water fraction at sampling (0 at wilting point,
+   * 1 at field capacity and above). State-derived sampling supplies this so
+   * the waterlogging gate is reachable on the shipped loams.
+   */
+  readonly availableWaterFraction?: number;
   readonly precipitationPastSevenDaysMm?: number;
   readonly precipitationHistoryDays?: number;
 }
@@ -170,10 +182,19 @@ export interface SoilTestRecord {
   readonly samplingConditions?: SoilTestSamplingConditions;
   readonly nitrateCreditSettlement?: {
     readonly creditedKgHa: number;
+    readonly appliedKgHa?: number;
+    readonly poolBeforeKgHa?: number;
+    readonly poolAfterKgHa?: number;
     readonly settledAt: SoilTestDate;
   };
   /** Zone scope requested when the test was ordered; absent means field-wide. */
   readonly zoneId?: string;
+  /** Precision-grid zones computed at submission, published when results are available. */
+  readonly pendingManagementZones?: readonly ManagementZoneState[];
+  /** Precision-grid prescriptions computed at submission, published with the zones. */
+  readonly pendingPrescriptions?: readonly ManagementPrescriptionState[];
+  /** Stamp written once the pending zone plan is published to the field. */
+  readonly zonesPublishedAt?: SoilTestDate;
 }
 
 /** Structured soil class coarse estimate exchanged between soil test callers. */
@@ -288,7 +309,9 @@ export function assessSoilTestSamplingConditions(
   const waterFilledPoreSpace =
     conditions.waterFilledPoreSpace ?? poreSpaceFromFractions;
   const waterlogged =
-    waterFilledPoreSpace !== undefined && waterFilledPoreSpace > 0.9;
+    conditions.availableWaterFraction !== undefined
+      ? conditions.availableWaterFraction > 0.9
+      : waterFilledPoreSpace !== undefined && waterFilledPoreSpace > 0.9;
   if (waterlogged) {
     warnings.push({
       code: 'data_reliability_warning',
@@ -296,7 +319,7 @@ export function assessSoilTestSamplingConditions(
       severity: 'severe',
       invalidatedAnalytes: ['nitrateNitrogenPpm'],
       message:
-        'Soil water content exceeds 90% of saturation; the nitrate profile is invalid.',
+        'Soil water content exceeds 90% of the profile plant-available water capacity; the nitrate profile is invalid.',
     });
   }
 
@@ -553,9 +576,68 @@ export function soilTestNitrateCredit(
   };
 }
 
-export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
+/**
+ * Decision-facing nitrate credit. The same recorded test always decays on the
+ * 30-day half-life, whether or not a crop stand is present, so the MRTN band,
+ * fertilizer work order, soil report and night settlement all consume one
+ * value instead of disagreeing about bare-ground staleness.
+ */
+export function soilTestNitrateCreditForDecision(
+  record: SoilTestRecord,
+  clock: SimClock,
+): SoilTestNitrateCredit | null {
+  return soilTestNitrateCredit(record, clock, true);
+}
+
+/** Reports whether a soil-test record is older than its decision validity window. */
+export function soilTestStaleness(
+  record: SoilTestRecord,
+  clock: SimClock,
+): { readonly stale: boolean; readonly staleAfterDays: number } {
+  return {
+    stale: soilTestAgeDays(record, clock) > SOIL_TEST_STALE_AFTER_DAYS,
+    staleAfterDays: SOIL_TEST_STALE_AFTER_DAYS,
+  };
+}
+
+export function publishPendingSoilTestZones(state: FarmState): FarmState {
   let changed = false;
   const fields = state.fields.map((field) => {
+    const tests = field.soilTests ?? [];
+    if (tests.length === 0) return field;
+    let managementZones = field.managementZones;
+    let prescriptions = field.prescriptions;
+    let fieldChanged = false;
+    const soilTests = tests.map((test) => {
+      if (
+        test.zonesPublishedAt !== undefined ||
+        test.pendingManagementZones === undefined ||
+        !soilTestResultAvailable(test, state.clock)
+      ) {
+        return test;
+      }
+      managementZones = test.pendingManagementZones;
+      prescriptions = test.pendingPrescriptions ?? [];
+      fieldChanged = true;
+      return {
+        ...test,
+        zonesPublishedAt: {
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        },
+      };
+    });
+    if (!fieldChanged) return field;
+    changed = true;
+    return { ...field, managementZones, prescriptions, soilTests };
+  });
+  return changed ? { ...state, fields } : state;
+}
+
+export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
+  const withZones = publishPendingSoilTestZones(state);
+  let changed = false;
+  const fields = withZones.fields.map((field) => {
     const tests = field.soilTests ?? [];
     if (tests.length === 0) return field;
     let soil = field.soil;
@@ -571,16 +653,10 @@ export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
       ) {
         return test;
       }
-      const credit = soilTestNitrateCredit(
-        test,
-        state.clock,
-        field.cropStand !== undefined,
-      );
+      const credit = soilTestNitrateCreditForDecision(test, state.clock);
       if (credit === null || credit.creditedKgHa <= 0) return test;
-      const nitrateGapKgHa = Math.max(
-        0,
-        credit.measuredKgHa - soil.nitrateNitrogenKgHa,
-      );
+      const poolBeforeKgHa = soil.nitrateNitrogenKgHa;
+      const nitrateGapKgHa = Math.max(0, credit.measuredKgHa - poolBeforeKgHa);
       const appliedKgHa = Math.min(credit.creditedKgHa, nitrateGapKgHa);
       if (appliedKgHa > 0) {
         soil = applyNutrientFlux(soil, {
@@ -589,11 +665,15 @@ export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
           losses: {},
         });
       }
+      const poolAfterKgHa = soil.nitrateNitrogenKgHa;
       credited = true;
       return {
         ...test,
         nitrateCreditSettlement: {
           creditedKgHa: credit.creditedKgHa,
+          appliedKgHa,
+          poolBeforeKgHa,
+          poolAfterKgHa,
           settledAt,
         },
       };
@@ -602,7 +682,7 @@ export function settleSoilTestNitrateCredits(state: FarmState): FarmState {
     changed = true;
     return { ...field, soil, soilTests };
   });
-  return changed ? { ...state, fields } : state;
+  return changed ? { ...withZones, fields } : withZones;
 }
 
 /** Structured soil test idw surface point exchanged between soil test callers. */
@@ -691,6 +771,15 @@ export function assertSoilTestRecord(
     settlement !== undefined &&
     (!Number.isFinite(settlement.creditedKgHa) ||
       settlement.creditedKgHa < 0 ||
+      (settlement.appliedKgHa !== undefined &&
+        (!Number.isFinite(settlement.appliedKgHa) ||
+          settlement.appliedKgHa < 0)) ||
+      (settlement.poolBeforeKgHa !== undefined &&
+        (!Number.isFinite(settlement.poolBeforeKgHa) ||
+          settlement.poolBeforeKgHa < 0)) ||
+      (settlement.poolAfterKgHa !== undefined &&
+        (!Number.isFinite(settlement.poolAfterKgHa) ||
+          settlement.poolAfterKgHa < 0)) ||
       toAbsoluteRunDay(settlement.settledAt) <
         toAbsoluteRunDay(record.availableAt))
   ) {
@@ -1019,6 +1108,16 @@ function validateSamplingConditions(
   ) {
     throw new RangeError(
       'soil-test water-filled pore space must be between 0 and 1',
+    );
+  }
+  if (
+    conditions.availableWaterFraction !== undefined &&
+    (!Number.isFinite(conditions.availableWaterFraction) ||
+      conditions.availableWaterFraction < 0 ||
+      conditions.availableWaterFraction > 1)
+  ) {
+    throw new RangeError(
+      'soil-test available water fraction must be between 0 and 1',
     );
   }
   if (

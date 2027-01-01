@@ -121,19 +121,23 @@ describe('missed-notice rollover terms', () => {
     const renewed = renewLeasesOnNoticeDay(state, state.clock);
     const agreement = renewed.leases?.agreements[0];
     expect(agreement?.terminated).toBe(false);
-    expect(agreement?.annualRentCents).toBe(42_000);
-    expect(agreement?.installments).toEqual([21_000, 21_000]);
+    // The renewal term starts next crop year: the expiring term keeps its
+    // signed rent/installments and the renewed rent is carried forward.
+    expect(agreement?.annualRentCents).toBe(40_000);
+    expect(agreement?.installments).toEqual([20_000, 20_000]);
+    expect(agreement?.pendingRenewalAnnualRentCents).toBe(42_000);
     const notice = renewed.notices.find(
       (entry) => entry.code === 'LEASE_RENEWAL',
     );
     expect(notice?.message).toContain('request_rent_renegotiation');
   });
 
-  test('a timely notice terminates at base terms without the uplift', () => {
+  test('a timely notice refuses renewal at base terms without the uplift', () => {
     const state = renewalState(['lease_notice:LEASE-ROLL:100:0']);
     const renewed = renewLeasesOnNoticeDay(state, state.clock);
     const agreement = renewed.leases?.agreements[0];
-    expect(agreement?.terminated).toBe(true);
+    expect(agreement?.terminated).toBe(false);
+    expect(agreement?.renewalRefusedYearIndex).toBe(0);
     expect(agreement?.annualRentCents).toBe(40_000);
   });
 });
@@ -397,7 +401,20 @@ describe('land-auction neighbour disclosure', () => {
 
 describe('rent-lot reserve fallback', () => {
   test('a rent lot with no purchase price gates on the published rent', async () => {
-    const session = await sessionAtDay('slice16b-rent-reserve', 255);
+    // home_place_40 is held by the starting lease, so it is only listed once
+    // the farm no longer owns it; that is the state this fallback governs.
+    const base = await sessionAtDay('slice16b-rent-reserve', 255);
+    const session = createSession({
+      ...base.run,
+      state: {
+        ...base.run.state,
+        land: {
+          parcels: base.run.state.land.parcels.filter(
+            (parcel) => parcel.parcelId !== 'home_place_40',
+          ),
+        },
+      },
+    });
     const lot = (await listedLots(session)).find(
       (candidate) => candidate.id === 'auction_home_place_rent',
     );

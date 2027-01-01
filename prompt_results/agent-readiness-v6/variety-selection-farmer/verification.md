@@ -108,3 +108,45 @@ Run with `bun -e` against the live `TOOL_REGISTRY`; they exercise schema constru
 - Provider-schema boundary defects: 2 High (F-VS-01, F-VS-02) established by boundary read.
 - Open: 3 High total (F-VS-01, F-VS-02, F-VS-03), 3 Medium (VS-01, F-VS-04, F-VS-05), 5 Low.
 - Runtime dispatcher/scheduler/economic behaviour: **not re-probed**.
+
+## Remediation verification (2026-12-31)
+
+All commands were run narrowly with a 180-second timeout. No full suite, directory sweep, whole-repo
+type check, build, benchmark, or golden regeneration was run.
+
+### Regression and targeted test runs
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-variety-selection-farmer.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/crop-zones.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/input-macro-stockout.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/specialty-input-depth.test.ts` | 10 pass, 0 fail |
+| `bun test tests/strict-policy-gates.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` | 27 pass, 0 fail (SSR-02 updated to planted-refuge backing; SSR-14 updated to the SSH-01 rationing contract: substitute recovery recovers a share of the shortfall, so the order is `PARTIAL_FILL` and still names the substitute) |
+
+### Boundary reads after remediation
+
+| Call | Result |
+|---|---|
+| `validateToolArgs(get_variety_ranking, {crop_id:'corn', remainingGdd:900, frostRisk:0.2})` | `ok:true` (F-VS-01 fixed) |
+| `validateToolArgs(get_variety_ranking, {crop_id:'corn', fieldStress:{compaction:0.3}})` | `ok:true` (VS-01) |
+| `validateToolArgs(get_variety_ranking, {crop_id:'corn', destination:'ip_corn'})` | `ok:true` (VS-01) |
+| `validateToolArgs(get_variety_ranking, {crop_id:'corn', bogus:1})` | `ok:false` (`additional properties`) |
+| `validateToolArgs(get_soil_report, {field_id:'F1'})` | `ok:true` (F-VS-02) |
+
+### Formatting and documentation checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check <13 touched files>` | 0 errors, warnings only (pre-existing shadowing warnings) |
+| `lat check` | 302 pre-existing repo-wide errors; the two touched sections (`lat.md/tools.md`, `lat.md/enterprise-economics.md`) introduce no new errors |
+
+### Evidence-class ledger (remediation)
+
+| Class | Used for |
+|---|---|
+| `source-verified` | every source change and symbol trace in `findings-and-fixes.md#implementation-status` |
+| `runtime-probed` | boundary-read table above and the targeted bun test runs |
+| `committed-artifact` | not used as proof in this pass |
+| `historical` | the pre-remediation findings table retained in `findings-and-fixes.md` |

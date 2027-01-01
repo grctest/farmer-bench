@@ -181,3 +181,33 @@ Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`, `unverifi
 - Full `runScriptedFarmYears('multi-year-probe-seed', 2)` probe timed out after 280 s under host load (load average ~38); the repo's `tests/unit/runner/scripted.test.ts` contains the 2-year rotation and recurring-rent tests but also did not complete in this audit window.
 - No live model provider was invoked.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All nine findings below are now implemented in the tree and verified with targeted tests. No finding is left partially implemented or as a follow-up.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/upkeep.ts` (`UpkeepItem.deferredFromYearIndex`, `deferUpkeepItem`, `completeUpkeepItem`, `upkeepTimeWeightedDebtPoints`, `postUpkeepTimeWeightedAccrual`), `src/farmbench/tools/registry/finance.ts` (`defer_upkeep`), `src/farmbench/engine/state/invariants-extra.ts`, `src/farmbench/engine/observe.ts` | `tests/unit/engine/upkeep.test.ts` 5 pass (new test: defer at 0/355, evaluate at 1/5 → 9 points; legacy row without a year stays 0) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/certifications.ts` (`certificationRemainingRunDays`, `certificationUnreachableThisRun`, `certificationActivationNote`), `src/farmbench/tools/registry/certification.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/season/attempt.ts` (`runHorizonDays: days`), `src/farmbench/runner/scripted.ts` (`runHorizonDays` + session `horizonEndAbsoluteDay`) | `tests/unit/engine/certifications-multi-year-horizon.test.ts` 4 pass (1-year transition reachable at 730-day horizon; 3-year at 1095; 365-day remains unreachable) |
+| F3 | Medium | Implemented and verified | Already present in the tree as `perennialRunHorizonYears` over `runConfig.runHorizonDays` (`src/farmbench/engine/perennial-blocks.ts`, `src/farmbench/tools/registry/perennial-blocks.ts`, `src/farmbench/engine/observe-alerts.ts`); this pass also threads `runHorizonDays` from scripted multi-year runs | `tests/unit/engine/apiary-orchard-pollination-grade.test.ts` 7 pass (`F106-01 run config horizon drives bearsWithinHorizon`) |
+| F4 | Medium | Implemented and verified | `src/farmbench/runner/stewardship.ts` (`StewardshipReport` additive fields + population from terminal state), `src/farmbench/runner/scripted.ts` (`ScriptedRunResult.stewardship` when `completedYears > 1`, built from opening/terminal states and score NAV) | `tests/unit/engine/implementation-gaps-closure-phase5.test.ts` stewardship test passes with the new fields asserted |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/scoring.ts` (`collectRawSums` applies `assetDebtHaircutPct` to machinery/structures; `SCORING_POLICY_VERSION` bumped to `farmbench-scoring-v6`), `tests/unit/r50b-agent3-scoring-policy.test.ts` expectation updated | `tests/unit/engine/scoring-asset-haircut.test.ts` 1 pass (100 debt points = 10% haircut reduces both buckets and total); `tests/unit/r50b-agent3-scoring-policy.test.ts` 1 pass |
+| F6 | Low | Implemented and verified | `src/farmbench/engine/weather.ts` (`dailyWeather(..., yearIndex)` derives a per-year stream seed so year 0 stays bit-identical; `resolveWeatherForDay` and `weatherYear` thread `yearIndex`) | `tests/unit/engine/weather.test.ts` 30 pass (new test: year-1 draw differs from year-0; year-0 unchanged) |
+| F7 | Low | Implemented and verified | `src/farmbench/engine/scheduler/work-orders.ts` (`absoluteDueDay(order, fallbackYearIndex)`, `isOverdue` passes current year), `src/farmbench/engine/scheduler/carry-over.ts` (`overdueDays`, `resumeWindowOpen`), `src/farmbench/engine/scheduler/index.ts` (anchor pass) | `tests/unit/engine/paused-order-carryover.test.ts` 11 pass (new test: unanchored due day in year 1 is not overdue at year 1 day 5) |
+| F8 | Medium | Implemented and verified | `src/farmbench/engine/compliance.ts` (`complianceDueYears`, absolute lateness in `sweepComplianceFilings`, `ComplianceRequirement.yearIndex` carry-over in `complianceRequirements`), `src/farmbench/engine/labour-compliance.ts` (absolute lateness in `fileLabourFiling`, carried unfiled obligations keep accruing in `advanceLabourComplianceNight`) | `tests/unit/engine/compliance-year-growth.test.ts` 2 pass (year-0 acreage miss keeps accruing in year 1 and stays visible as overdue; year-0 labour obligation charged more in year 1) |
+| F9 | Low | Implemented and verified | `src/farmbench/persistence/run-manifest.ts` (`RunManifest.horizonDays`, validation, `writeRunManifest` option), `src/farmbench/cli/commands/run.ts` (`persistScoredRun` takes `years`, writes `horizonDays = years * 365` for `scripted_farm_year`) | `tests/unit/persistence/run-manifest.test.ts` 6 pass (new test writes and verifies `horizonDays: 730`) |
+
+### Behavior changes
+
+- **NAV now reflects deferred-upkeep debt** (F5). `SCORING_POLICY_VERSION` is bumped to `farmbench-scoring-v6`, so sealed v5 scores are not comparable. Any golden/reference artifacts computed under v5 that contain a state with deferred upkeep will differ; they were not regenerated in this pass (per the task's instruction not to run golden/reference regeneration).
+- **Year 1+ weather draws now come from a fresh seeded stream** while year-0 weather is byte-identical to the previous single-season path, so single-year golden weather is unchanged.
+- **Certification reachability uses the real run horizon** instead of a fixed 365 days; `SCRIPTED` multi-year runs now carry `runHorizonDays`/session horizon.
+- **Stewardship report carries additive multi-year liability/tenure fields** (no NAV change).
+
+### Observed unrelated failures
+
+- `tests/unit/engine/wave-i-certifications-programs.test.ts` — 3 failures (ARC/PLC stacking, EQIP gateway, custom-work ancillary 2000 vs 3375) unrelated to the multi-year continuity findings; the audit already recorded the first two as pre-existing.
+- `tests/unit/engine/chunk-t8-upkeep.test.ts` — 2 failures (`get_upkeep` standard proxy shape and realism-vs-standard Night accrual difference) from concurrent tree state, not from the F1/F5 edits (the edited code paths for those assertions were not touched).

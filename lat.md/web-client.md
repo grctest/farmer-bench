@@ -61,7 +61,7 @@ Presentation utilities for money, dates, hashes, syntax highlighting, sound and 
 
 Typed query-parameter vocabulary for runs, seasons, play sessions, jobs and comparisons.
 
-[[src/_astro/src/lib/route-query.ts#RUN_TABS]] defines the run and season tab sets, the query interfaces and the parse/serialize pairs that validate ids and drop unknown tabs.
+[[src/_astro/src/lib/route-query.ts#RUN_TABS]] defines the run tab set, the query interfaces and the parse/serialize pairs that validate ids and drop unknown tabs.
 
 #### Tool schema, form and harness helpers
 
@@ -975,7 +975,7 @@ Defined in [[src/_astro/src/components/game/lease-renewal-wizard.tsx#LeaseRenewa
 
 ### Lens library
 
-Read-only reconciliation panel for the committed lens artifact: seed selector, per-lens pass/proxy verdicts, shared-evidence findings and hash lines. Fetches from the server; nothing is reconstructed.
+Read-only reconciliation panel for the committed lens artifact: seed selector, per-lens pass/proxy verdicts, shared-evidence findings and hash lines. Fetches from the server; nothing is reconstructed. Its seeds are public committed fixture seeds from the artifact and are labelled as such, never per-run effective seeds.
 
 Defined in [[src/_astro/src/components/game/lens-library.tsx#signedMoney]].
 

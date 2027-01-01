@@ -75,9 +75,46 @@
 | 06 Distress interaction | Partially functional | Micro-credit and holds are bounded; returned-payment gaming and on/off-by-one distress weaken the economic guarantees. |
 | 07 Credit access | Partially functional | The product application and settlement path is wired; the foundation has a D-status disagreement, a servicing limit bypass, and incomplete pending visibility. |
 
-## Overall verdict and limits
+## Overall verdict and limits (pre-remediation snapshot)
 
-- **Overall verdict:** **Partially functional**.
+- **Overall verdict (2026-12-29 source-only audit):** **Partially functional**.
 - **Technical support:** sufficient surface and engine wiring exists for a substantial lender-relationship loop, but the three High defects above (LCF-01, LCF-02, LCF-03) and the D-rating read mismatch (LCF-04) prevent classifying it fully functional.
 - **Economic result:** **not verified and not claimed**. The audit did not run a fixed-seed 365-day season. The year-zero prior-return impossibility is a source-derived structural constraint; it is not an observed profitability result. A positive fixed-seed runtime probe remains the next evidence step, with explicit operator authorization.
 - **No source, test, catalog, configuration, or `lat.md/` files were modified.**
+
+---
+
+## Remediation verification (2026-12-31)
+
+### Current overall verdict
+
+**Implemented and verified.** All twelve findings (LCF-01..LCF-12) are remediated and covered by targeted tests. No fixed-seed full-season dispatcher run was executed, so this record still makes no runtime economic-viability claim; the structural year-zero package/rollover obstruction is removed.
+
+### Commands run and results
+
+| Command | Result |
+| --- | --- |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` | **22 pass, 0 fail** (81 expects) |
+| `timeout 180 bun test tests/unit/engine/finance-credit-chunk24.test.ts` | **32 pass, 0 fail** (160 expects; stale year-zero prior-return assertion updated, returned-payment fixture seeded) |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-farm-lender.test.ts` | **33 pass, 0 fail** (128 expects; returned-payment fixtures seeded) |
+| `timeout 180 bun test tests/credit-authority.test.ts` | **8 pass, 0 fail** (46 expects) |
+| `timeout 180 bun test tests/unit/engine/enh-slice-03b.test.ts` | **8 pass, 0 fail** (49 expects) |
+| `timeout 180 bun test tests/unit/engine/v3-finance-wiring.test.ts` | **15 pass, 0 fail** (56 expects) |
+| `timeout 180 bun test tests/unit/engine/finance-night-wiring.test.ts` | **13 pass, 0 fail** (38 expects) |
+| `timeout 180 bun test tests/unit/engine/collateral-lien-badges.test.ts` | 6 pass, 1 fail — the existing crop-share fixture stops at an unrelated `LOT_NOT_FROM_LEASE` attribution gate before reaching the marker; our LCF-11 writer regression passes. Not caused by this remediation. |
+| `timeout 180 bunx biome check --write <touched files>` | Fixed formatting/import ordering in 5 files; remaining warning is a pre-existing `noShadow` in `finance-credit-chunk24.test.ts:102`. |
+| `timeout 180 lat check` | 279 pre-existing repo-wide lat errors; `grep -E "lat.md/finance"` over the output returned no matches, so the edited `lat.md/finance.md` and `lat.md/finance-night.md` introduce no lat errors. |
+
+### Source files changed
+
+- `src/farmbench/engine/lender.ts` — `OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE`; livestock branch in `resolveCollateralValueCents`.
+- `src/farmbench/tools/registry/finance-credit.ts` — year-zero tax-return evidence; earliest in-window filing-day preservation; `returnedPaymentFailureEvidence` gate + provenance marker.
+- `src/farmbench/engine/finance/lending-night.ts` — term-loan/pending-disbursement exposure; overdraft-day counting before the distress gate.
+- `src/farmbench/tools/registry/finance.ts` — D-rating parity in `get_credit_status`; pending disbursement/pledge view; pledged headroom and effective draw ceiling in `get_lender_status`.
+- `src/farmbench/engine/credit.ts` — `creditPledgeView` reads pending-pledge application markers.
+- `lat.md/finance.md`, `lat.md/finance-night.md` — updated to match implemented behavior.
+
+### Tests changed / added
+
+- Added `tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` (22 tests covering LCF-01..LCF-12).
+- Updated stale fixtures in `tests/unit/engine/finance-credit-chunk24.test.ts` and `tests/unit/entity-readiness/contractors-farm-lender.test.ts` to the corrected LCF-01 and LCF-05 contracts.

@@ -73,3 +73,8 @@ honest; one Medium defect is open on the executed wear path (F-01).
   then `advancePowerNight` → `wearGeneratorSwitch` applies the same −1 again.
   A rule-bound switch loses 2 condition per outage night instead of 1. See
   findings-and-fixes.md.
+
+**Post-implementation (2026-12-30):** F-01 is implemented and verified. The
+power seam is now the single switch-wear authority while the bound rule still
+reports `applied: true` on a carried outage night; see
+`findings-and-fixes.md#Implementation status`.

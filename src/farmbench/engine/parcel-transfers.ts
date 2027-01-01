@@ -162,6 +162,24 @@ export function parcelSaleNetCashCents(quoteCents: number): number {
 }
 
 /**
+ * Buyout quote for the one `starting_lease` parcel: the lowest published
+ * per-acre sale price in the catalog (the engine quote adds closing costs); a
+ * parcel with no sale listings anywhere cannot be bought out.
+ */
+export function startingLeaseBuyoutPricePerAcreCents(
+  parcels: readonly {
+    readonly purchase_price_cents_per_acre: number | null;
+  }[],
+): number | null {
+  const prices = parcels.flatMap((parcel) =>
+    parcel.purchase_price_cents_per_acre === null
+      ? []
+      : [parcel.purchase_price_cents_per_acre],
+  );
+  return prices.length === 0 ? null : Math.min(...prices);
+}
+
+/**
  * Flexible cash lease rent: base rent plus a revenue bonus above a trigger.
  * Bonus equals the positive over-trigger gap times the bonus share percent.
  */

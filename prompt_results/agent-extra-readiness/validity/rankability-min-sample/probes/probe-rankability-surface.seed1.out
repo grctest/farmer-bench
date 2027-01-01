@@ -1,14 +1,14 @@
 {
   "orientation": {
     "observationCode": "OK",
-    "observationMentionsRankability": false,
-    "observationHasCompactNav": false,
+    "observationMentionsRankability": true,
+    "observationHasCompactNav": true,
     "rankingToolsOnSurface": [
       "enroll_ecosystem_market_season",
       "get_variety_ranking",
       "get_season_manifest"
     ],
-    "getSeasonManifestTool": "Return the persisted season attempt manifest bundle for a season id (default cli-season), or NOT_FOUND when none has been committed.",
+    "getSeasonManifestTool": "Return the persisted season attempt manifest bundle for a season id (default cli-season), or NOT_FOUND when none has been committed. Includes rankability counts (rankable/excluded), the rankable outcome allowlist, and the ranked-sample minimum.",
     "minRankedAttemptsExported": 5
   },
   "outcomeClassification": {
@@ -81,7 +81,7 @@
       "contextOverflow": false,
       "agentFailure": false
     },
-    "configurationKey": "{\"catalogHash\":\"c\",\"difficulty\":null,\"engineBuildHash\":\"e\",\"horizonDays\":null,\"inspectionProbability\":null,\"livestockDetail\":null,\"observability\":null,\"perturbation\":null,\"rulesHash\":\"r\",\"rulesetId\":null,\"scoringHash\":\"s\",\"seasonCommitment\":\"k\",\"spatialCellM\":null,\"stance\":null}",
+    "configurationKey": "{\"catalogHash\":\"c\",\"difficulty\":null,\"engineBuildHash\":\"e\",\"horizonDays\":null,\"inspectionProbability\":null,\"livestockDetail\":null,\"observability\":null,\"perturbation\":null,\"rulesHash\":\"r\",\"rulesetId\":null,\"scoringHash\":\"s\",\"seasonCommitment\":\"k\",\"spatialCellM\":null,\"spatialGridEnabled\":null,\"spatialZonesEnabled\":null,\"stance\":null}",
     "isRankableBoardMatch": true,
     "isRankableBoardMismatch": false,
     "isRankableBoardMissingConfiguration": false
@@ -96,21 +96,29 @@
           "kind": "event",
           "message": "H-001 has no poultry lifecycle: register to unlock incubation and layer programs",
           "severity": "low",
-          "enablingTool": "manage_poultry action=register"
+          "enablingTool": "manage_poultry",
+          "action": "register"
         }
-      ]
+      ],
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
     },
     "presentCode": "OK",
     "rankability": {
       "rankable": 2,
       "excluded": 2,
-      "minRankedAttempts": 5
+      "minRankedAttempts": 5,
+      "rankableOutcomes": [
+        "completed",
+        "bankrupt"
+      ]
     },
     "manifestKeys": [
       "schemaVersion",
       "seasonId",
       "generatedAt",
-      "attempts"
+      "attempts",
+      "sealStatus"
     ]
   }
 }

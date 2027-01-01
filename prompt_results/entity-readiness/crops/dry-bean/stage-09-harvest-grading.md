@@ -45,3 +45,11 @@ nutrient export, and rollback on rejection.
 
 **Partially functional** (source-verified). Core harvest and grading are wired; split/FM
 grading has no producer. No runtime probe.
+
+## Post-implementation addendum (2027-01-01)
+
+F-02 and F-03 are fixed. The `BIN_FULL` gate now derives the dry-bean pound→bushel weight
+from the catalog (60 lb/bu) in `crop-completion-harvest.ts#harvestBinCapacityBlock`, and
+harvest now stamps `splitsPct` / `foreignMaterialPct` derived from the combine settings,
+header mismatch and rock ingestion. Verdict: **Fully functional**. Evidence: `DB-15` and
+`DB-16` in `tests/unit/entity-readiness/crops-dry-bean.test.ts`.

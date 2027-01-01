@@ -107,3 +107,49 @@ All of `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `
 - It does not execute any handler through `invokeTool`.
 - It does not validate the committed `tests/` or goldens (not run).
 
+---
+
+## Remediation verification (2026-12-31)
+
+All findings were re-checked against current source and exercised with targeted tests.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts tests/lease-settlement.test.ts` | **22 pass, 0 fail** |
+| `bunx biome check <14 touched files>` | **0 errors** (13 style warnings: pre-existing non-null/shadow/optional-chain warnings) |
+| `bun test tests/unit/v6-finance-lease-insurance.test.ts` | lease-guard tests pass; two pre-existing unrelated failures in this file (program stacking fixture and operating-line invariant) remain outside lease scope |
+| `bun test tests/unit/engine/enh-slice-16.test.ts tests/unit/engine/enh-slice-16b.test.ts` | lease/renewal tests pass, including updated notice-refusal contract; two pre-existing auction-band failures remain outside lease remediation |
+| `bun run /tmp/probe.ts` (schema boundary probe) | `decide_rent_renegotiation`/`settle_crop_share`/`create_lease` all validate `ok: true` with the corrected argument surfaces |
+
+### What the regression suite covers
+
+`tests/unit/engine/flex-crop-share-remediation.test.ts` has 15 tests, one per finding:
+
+- FC-1 decide renegotiation through `invokeTool` reprices and emits `RENT_RENEGOTIATION_ACCEPTED`.
+- FC-2 `settle_crop_share` accepts `quantity` and `bushels` aliases.
+- FC-5 exported `create_lease` schema includes `structure`; invalid enum returns `VALIDATION_ERROR`.
+- FC-6 foreign lot rejected with `LOT_NOT_FROM_LEASE`.
+- FC-7 starting lease renews at +5% in the day-185 sweep.
+- FC-8 auction rent prepays next-year day-1; day-215 bills once.
+- FC-9 second flex schedule rejected.
+- FL-1 late-day lease backfills the missed day-215 installment and reports `missed`.
+- FC-3 day-185 notice keeps day-215 rent payable and sets `renewalRefusedYearIndex`.
+- FC-4 termination blocks `plant_field` with `create_lease` and allows re-leasing.
+- FL-2 second same-year renegotiation is rejected with `ALREADY_RENEGOTIATED_THIS_YEAR`.
+- FL-3 pruned request history still yields a unique id.
+- FL-4 notice writes only the year-stamped key.
+- FL-5 payable wall shows the landlord share rather than gross revenue.
+- FL-6 `lease_pasture` echoes superseded `acres` and returns the bound pasture acres.
+
+### Stale fixtures intentionally aligned with the corrected contract
+
+- `tests/lease-settlement.test.ts`: crop-share lot now carries `fieldId` provenance.
+- `tests/unit/v6-finance-lease-insurance.test.ts`: crop-share lot provenance and year-stamped notice key.
+- `tests/unit/engine/enh-slice-16.test.ts` and `tests/unit/engine/enh-slice-16b.test.ts`: timely notice asserts `renewalRefusedYearIndex` (not `terminated`).
+
+### Reference/golden artifacts
+
+- The exported schemas for `create_lease`, `decide_rent_renegotiation`, and `settle_crop_share` changed. Committed `docs/reference/tools/*` schema snapshots and any golden state hashes that depend on the pre-remediation lease shapes were **not regenerated** here; regenerate with the repository's release tooling in a separate maintenance change. No golden regeneration was run in this task.
+

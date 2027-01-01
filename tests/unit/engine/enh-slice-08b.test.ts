@@ -116,6 +116,8 @@ function withStructure(
 function withIncident(
   state: FarmState,
   openedDay: number,
+  assetId: string,
+  damageWriteDownCents: number,
   id = 'INC-S08B-1',
 ): FarmState {
   return {
@@ -131,6 +133,8 @@ function withIncident(
           status: 'open',
           actions: [],
           lossPosted: false,
+          assetIds: [assetId],
+          damageWriteDownCents,
         },
       ],
     },
@@ -190,7 +194,7 @@ describe('insurance slice 2: APH from harvest history', () => {
     expect(data.ignoredArgs).toContain('aph');
   });
 
-  test('short history keeps the catalog APH', async () => {
+  test('short history averages documented years with the catalog backfill', async () => {
     const run = await createRun({ seed: 'slice08b-aph-short' });
     const state: FarmState = {
       ...onYear(run.state, 4),
@@ -203,12 +207,31 @@ describe('insurance slice 2: APH from harvest history', () => {
     const enrolled = invokeInsurance(state, 'enroll_insurance', {
       policyId: 'POL-S08B-APH-SHORT',
       coverageLevel: 0.8,
-      insuredAcres: 100,
+      insuredAcres: 40,
     });
     expect(enrolled.code).toBe('OK');
     const data = enrolled.data as { aph: number; aphHistoryYears?: number };
-    expect(data.aph).toBe(RMA_CROP_PROFILES.corn.aphBuPerAcre);
-    expect(data.aphHistoryYears).toBeUndefined();
+    expect(data.aph).toBe(
+      (100 + 120 + 140 + RMA_CROP_PROFILES.corn.aphBuPerAcre) / 4,
+    );
+    expect(data.aphHistoryYears).toBe(3);
+  });
+
+  test('a single documented year is backfilled to the minimum window', async () => {
+    const run = await createRun({ seed: 'slice08b-aph-short-1' });
+    const state: FarmState = {
+      ...onYear(run.state, 4),
+      harvestLog: [harvestYear(3, 5_000)],
+    };
+    const enrolled = invokeInsurance(state, 'enroll_insurance', {
+      policyId: 'POL-S08B-APH-SHORT-1',
+      coverageLevel: 0.8,
+      insuredAcres: 40,
+    });
+    expect(enrolled.code).toBe('OK');
+    const data = enrolled.data as { aph: number; aphHistoryYears?: number };
+    expect(data.aph).toBe((50 + 3 * RMA_CROP_PROFILES.corn.aphBuPerAcre) / 4);
+    expect(data.aphHistoryYears).toBe(1);
   });
 });
 
@@ -290,7 +313,12 @@ describe('insurance slice 2: coinsurance at claim settlement', () => {
   test('an under-insured structure recovers the coinsured share', async () => {
     const run = await createRun({ seed: 'slice08b-coinsurance' });
     const state = onDay(
-      withIncident(withStructure(run.state, 'B-S08B', 1_000_000), 1),
+      withIncident(
+        withStructure(run.state, 'B-S08B', 1_000_000),
+        2,
+        'B-S08B',
+        45_000,
+      ),
       2,
     );
     const enrolled = invokeInsurance(state, 'enroll_non_crop_policy', {
@@ -301,7 +329,8 @@ describe('insurance slice 2: coinsurance at claim settlement', () => {
       carriedCents: 500_000,
     });
     expect(enrolled.code).toBe('OK');
-    const claim = invokeInsurance(enrolled.state, 'claim_non_crop_loss', {
+    const claimState = onDay(enrolled.state, 4);
+    const claim = invokeInsurance(claimState, 'claim_non_crop_loss', {
       policyId: 'B-S08B',
       incidentId: 'INC-S08B-1',
     });
@@ -309,7 +338,7 @@ describe('insurance slice 2: coinsurance at claim settlement', () => {
     const data = claim.data as { lossCents: number; payoutCents: number };
     expect(data.lossCents).toBe(45_000);
     expect(data.payoutCents).toBe(28_125);
-    const quote = invokeInsurance(enrolled.state, 'get_non_crop_insurance', {
+    const quote = invokeInsurance(claimState, 'get_non_crop_insurance', {
       policyId: 'B-S08B',
       incidentId: 'INC-S08B-1',
     });
@@ -324,7 +353,12 @@ describe('insurance slice 2: coinsurance at claim settlement', () => {
   test('a fully carried structure still recovers the full incident loss', async () => {
     const run = await createRun({ seed: 'slice08b-coinsurance-full' });
     const state = onDay(
-      withIncident(withStructure(run.state, 'B-S08B-FULL', 1_000_000), 1),
+      withIncident(
+        withStructure(run.state, 'B-S08B-FULL', 1_000_000),
+        2,
+        'B-S08B-FULL',
+        45_000,
+      ),
       2,
     );
     const enrolled = invokeInsurance(state, 'enroll_non_crop_policy', {
@@ -335,10 +369,14 @@ describe('insurance slice 2: coinsurance at claim settlement', () => {
       carriedCents: 1_000_000,
     });
     expect(enrolled.code).toBe('OK');
-    const claim = invokeInsurance(enrolled.state, 'claim_non_crop_loss', {
-      policyId: 'B-S08B-FULL',
-      incidentId: 'INC-S08B-1',
-    });
+    const claim = invokeInsurance(
+      onDay(enrolled.state, 4),
+      'claim_non_crop_loss',
+      {
+        policyId: 'B-S08B-FULL',
+        incidentId: 'INC-S08B-1',
+      },
+    );
     expect(claim.code).toBe('OK');
     expect((claim.data as { payoutCents: number }).payoutCents).toBe(45_000);
   });

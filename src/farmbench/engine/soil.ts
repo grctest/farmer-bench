@@ -21,6 +21,15 @@ export interface SoilState {
   readonly potassiumKgHa: number;
   readonly ph: number;
   readonly nitrogenProcessLedger?: NitrogenProcessLedger;
+  /** Last settled quarter-day N flux, used by readouts instead of re-deriving. */
+  readonly lastProcessFlux?: {
+    readonly mineralizationKgHa: number;
+    readonly denitrificationKgHa: number;
+    readonly leachingKgHa: number;
+    readonly drainageMm: number;
+    readonly preDrainWaterFilledPoreSpace: number;
+    readonly hours?: number;
+  };
 }
 
 /** Shared soil textures constant used across soil calculations. */
@@ -46,6 +55,11 @@ export interface SoilUpdate {
   readonly drainageRateMmPerHour?: number;
   /** Event duration in hours; enables texture-limited infiltration. */
   readonly hours?: number;
+  /**
+   * Multiplier on infiltration capacity (0..1). Compaction lowers it the same
+   * way `waterCellTick` does on the grid: `1 - 0.5 * compaction01`.
+   */
+  readonly infiltrationFactor?: number;
   /** Transient surface ponding carried into pre-drain pore filling (mm). */
   readonly pondedWaterMm?: number;
   /** Subsurface tile capacity applied today (mm), from dailyTileDrainageMm. */
@@ -507,8 +521,8 @@ export function downforceWetnessForField(field: {
   return downforceWetnessFactor(field.soil);
 }
 
-/** Reachable anaerobic band: field-capacity wetness to a soaked profile. */
-export const DENITRIFICATION_ONSET_WFPS = 0.5;
+/** Reachable anaerobic band: a slightly wet profile to a soaked profile. */
+export const DENITRIFICATION_ONSET_WFPS = 0.46;
 export const DENITRIFICATION_FULL_WFPS = 0.75;
 
 /**
@@ -569,7 +583,9 @@ export function nitrateLeachingKgHa(input: {
     0,
     input.nitrateNitrogenKgHa - (input.denitrificationKgHa ?? 0),
   );
-  return leachable * Math.min(0.15, input.drainageMm / basis);
+  // Saturating drainage response: event-scale drainage keeps removing a
+  // larger share of the leachable pool instead of hitting a flat 15% cap.
+  return leachable * (1 - Math.exp(-input.drainageMm / basis));
 }
 
 // @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
@@ -585,13 +601,19 @@ export function updateSoilWithFlux(
   }
   const pondedWaterMm = Math.max(0, update.pondedWaterMm ?? 0);
   const hoursScale = hours === undefined ? 1 : Math.min(1, hours / 24);
+  const infiltrationFactor = Math.max(
+    0,
+    Math.min(1, update.infiltrationFactor ?? 1),
+  );
   const infiltrationCapacityMmForEvent =
     hours === undefined
       ? undefined
-      : infiltrationCapacityMm(soil.texture, soil.organicMatterPct) * hours;
+      : infiltrationCapacityMm(soil.texture, soil.organicMatterPct) *
+        hours *
+        infiltrationFactor;
   const infiltrated = Math.min(
     update.precipMm,
-    infiltrationCapacityMmForEvent ?? 50,
+    (infiltrationCapacityMmForEvent ?? 50) * infiltrationFactor,
   );
   const runoff = update.precipMm - infiltrated;
   const retention = Math.max(
@@ -720,7 +742,16 @@ export function updateSoilWithFlux(
       soil.nitrogenProcessLedger,
       nitrogenProcessFlux,
       tickKey,
+      soil.nitrogenKgHa + soil.activeOrganicNitrogenKgHa,
     ),
+    lastProcessFlux: {
+      mineralizationKgHa,
+      denitrificationKgHa,
+      leachingKgHa,
+      drainageMm: drainage,
+      preDrainWaterFilledPoreSpace: preDrainWfps,
+      ...(hours === undefined ? {} : { hours }),
+    },
   };
   assertNutrientMassBalance(soil, updatedSoil, nutrientFlux);
   return {
@@ -734,6 +765,24 @@ export function updateSoilWithFlux(
 /** Advances soil water and temperature by one day. */
 export function updateSoil(soil: SoilState, update: SoilUpdate): SoilState {
   return updateSoilWithFlux(soil, update).soil;
+}
+
+/**
+ * Projects soil temperature forward over daily mean air temperatures using the
+ * same 0.3 relaxation factor `updateSoilWithFlux` applies each day, so a
+ * seasonal capacity scan can prefer a week whose soil will actually have
+ * warmed past the crop's cold gate instead of a cold week with free crew-days.
+ */
+export function projectSoilTemperatureC(
+  currentC: number,
+  dailyMeanAirTempsC: readonly number[],
+): number {
+  let projected = currentC;
+  for (const meanC of dailyMeanAirTempsC) {
+    if (!Number.isFinite(meanC)) continue;
+    projected = projected + (meanC - projected) * 0.3;
+  }
+  return projected;
 }
 
 /** Returns a 0..1 water stress index (0 = no stress). */
@@ -758,11 +807,14 @@ export function applyNutrients(
   soil: SoilState,
   application: NutrientApplication,
 ): SoilState {
-  return applyNutrientFlux(soil, {
+  const flux: NutrientFlux = {
     applied: application,
     cropUptake: {},
     losses: {},
-  });
+  };
+  const updated = applyNutrientFlux(soil, flux);
+  assertNutrientMassBalance(soil, updated, flux);
+  return updated;
 }
 
 /**
@@ -800,10 +852,13 @@ export function withOrganicMatter(
 }
 
 /**
- * pH agricultural lime moves soil toward. Above it lime is wasted: the
- * correction shift is zero and the pH only rises from other causes.
+ * pH agricultural lime moves soil toward. Defined with the shared lime
+ * response curve in `soil-variable-rate.ts` so the recommendation, advisory
+ * projection and engine response cannot drift; re-exported here.
  */
-export const LIME_NEUTRAL_PH = 6.8;
+import { LIME_NEUTRAL_PH, limePhResponse } from './soil-variable-rate.ts';
+
+export { LIME_NEUTRAL_PH, limePhResponse };
 
 // @lat: [[crops#Crops and soil#Soil amendments and biologicals]]
 /**
@@ -817,10 +872,9 @@ export function applyLime(soil: SoilState, tonsPerAcre: number): SoilState {
   // Full incorporation credit: at a sufficient rate the pH correction reaches
   // the neutral target (shift 1). A surface pass books only 30% of the rate,
   // which resolves to a 30% correction through this same curve.
-  const shift = Math.min(1, tonsPerAcre / 2);
   return {
     ...soil,
-    ph: Math.min(8.5, soil.ph + (LIME_NEUTRAL_PH - soil.ph) * shift),
+    ph: limePhResponse(soil.ph, tonsPerAcre),
   };
 }
 
@@ -1171,15 +1225,20 @@ export interface NitrogenProcessLedger {
   readonly leachedKgHa: number;
   readonly events: number;
   readonly tickKey?: string;
+  /** Total N in the profile when the ledger opened (for residual checks). */
+  readonly openingNitrogenKgHa?: number;
 }
 
 /** Empty ledger for a field at the start of a season. */
-export function emptyNitrogenProcessLedger(): NitrogenProcessLedger {
+export function emptyNitrogenProcessLedger(
+  openingNitrogenKgHa?: number,
+): NitrogenProcessLedger {
   return {
     mineralizedKgHa: 0,
     denitrifiedKgHa: 0,
     leachedKgHa: 0,
     events: 0,
+    ...(openingNitrogenKgHa === undefined ? {} : { openingNitrogenKgHa }),
   };
 }
 
@@ -1200,13 +1259,18 @@ export function postNitrogenProcessFlux(
   ledger: NitrogenProcessLedger | undefined,
   flux: SoilUpdateResult['nitrogenProcessFlux'],
   tickKey: string,
+  openingNitrogenKgHa?: number,
 ): NitrogenProcessLedger {
   if (ledger?.tickKey === tickKey) return ledger;
+  const base =
+    ledger ??
+    emptyNitrogenProcessLedger(
+      openingNitrogenKgHa === undefined
+        ? undefined
+        : Math.round(openingNitrogenKgHa * 1000) / 1000,
+    );
   return {
-    ...accumulateNitrogenProcessFlux(
-      ledger ?? emptyNitrogenProcessLedger(),
-      flux,
-    ),
+    ...accumulateNitrogenProcessFlux(base, flux),
     tickKey,
   };
 }
@@ -1345,6 +1409,17 @@ export function erosionLossKgHaPerYear(input: {
   return Math.round(2_000 * slopeFactor * rainFactor * protection * 10) / 10;
 }
 
+/** Event-step growth per day for an escaped (planted, un-weeded) stand. */
+export const WEED_SEEDBANK_ESCAPE_GROWTH_PER_DAY = 0.06;
+/** Event-step growth per day for bare or recently weeded ground. */
+export const WEED_SEEDBANK_BASELINE_GROWTH_PER_DAY = 0.01;
+/** Seedbank removed by one completed control pass. */
+export const WEED_SEEDBANK_CONTROL_PER_PASS = 0.18;
+/** Cover-crop suppression per day. */
+export const WEED_SEEDBANK_COVER_SUPPRESSION_PER_DAY = 0.05;
+/** Crop-year length a projection season stands for. */
+export const WEED_SEEDBANK_SEASON_DAYS = 365;
+
 /** Advances weed seedbank pressure 0..1 from escapes and control. */
 export function advanceWeedSeedbank(input: {
   readonly current: number;
@@ -1359,10 +1434,48 @@ export function advanceWeedSeedbank(input: {
     throw new RangeError('seedbank days must be finite and non-negative');
   }
   const current = Math.max(0, Math.min(1, input.current));
-  const growth = (input.escaped ? 0.06 : 0.01) * days;
-  const control = input.controlled ? 0.18 : 0;
-  const cover = input.coverCrop ? 0.05 * days : 0;
+  const growth =
+    (input.escaped
+      ? WEED_SEEDBANK_ESCAPE_GROWTH_PER_DAY
+      : WEED_SEEDBANK_BASELINE_GROWTH_PER_DAY) * days;
+  const control = input.controlled ? WEED_SEEDBANK_CONTROL_PER_PASS : 0;
+  const cover = input.coverCrop
+    ? WEED_SEEDBANK_COVER_SUPPRESSION_PER_DAY * days
+    : 0;
   return Math.max(0, Math.min(1, current + growth - control - cover));
+}
+
+/**
+ * Published basis for one advisory seedbank projection. Purpose: the
+ * projection replays a small number of event-steps per season (one live day
+ * each), never the full 365-day tick run, so the assumed escape and control
+ * counts must travel with the forecast. Owner: engine/soil.
+ * Sync: `projectWeedSeedbank` reads the same event-step constants.
+ */
+export function weedSeedbankProjectionBasis(input: {
+  readonly seasons: number;
+  readonly escapesPerSeason?: number;
+  readonly controlsPerSeason?: number;
+  readonly coverCrop?: boolean;
+}) {
+  const escapesPerSeason = input.escapesPerSeason ?? 1;
+  const controlsPerSeason = input.controlsPerSeason ?? 1;
+  return {
+    label:
+      controlsPerSeason === 0
+        ? 'uncontrolled growth forecast: assumes no weed-control pass and one escape day per season; ignores the other 364 baseline days'
+        : `growth forecast: assumes ${escapesPerSeason} escape day(s) and ${controlsPerSeason} control pass(es) per season; ignores the other ${Math.max(0, WEED_SEEDBANK_SEASON_DAYS - escapesPerSeason - controlsPerSeason)} baseline days`,
+    seasons: input.seasons,
+    escapesPerSeason,
+    controlsPerSeason,
+    coverCrop: input.coverCrop ?? false,
+    seasonDays: WEED_SEEDBANK_SEASON_DAYS,
+    modelledDaysPerSeason: escapesPerSeason + controlsPerSeason,
+    escapeGrowthPerDay: WEED_SEEDBANK_ESCAPE_GROWTH_PER_DAY,
+    baselineGrowthPerDay: WEED_SEEDBANK_BASELINE_GROWTH_PER_DAY,
+    controlPerPass: WEED_SEEDBANK_CONTROL_PER_PASS,
+    settlementInput: false as const,
+  };
 }
 
 /**

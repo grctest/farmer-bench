@@ -14,7 +14,11 @@ import type {
 } from '../../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit-engine#Engine unit tests#enh-slice-26]]
-const { buildSettlementTicket, elevatorSettlementCents } = elevator;
+const {
+  buildSettlementTicket,
+  elevatorSettlementCents,
+  legacyElevatorSettlementCents,
+} = elevator;
 
 const TICK = 400;
 const SEEDS = Array.from({ length: 25 }, (_, index) => `slice-26-${index}`);
@@ -140,26 +144,24 @@ describe('L-37-D: lot gate can price a resolved withdrawal', () => {
     }
   });
 
-  test('a resolved withdrawal raises residue risk at the lot gate', () => {
-    const blocked = SEEDS.some(
-      (seed) =>
+  test('a resolved withdrawal blocks the lot gate deterministically', () => {
+    for (const seed of SEEDS) {
+      expect(
         lotConsumptionBlock(lot(), clockAt(), {
           seed,
           withdrawalActive: true,
-        })?.code === 'RESIDUE_HOLD_ACTIVE',
-    );
-    expect(blocked).toBe(true);
+        })?.code,
+      ).toBe('WITHDRAWAL_BLOCKED');
+    }
   });
 
   test('the shared outlet gate forwards the withdrawal option', () => {
-    const blocked = SEEDS.some(
-      (seed) =>
-        sharedOutletLotBlock(lot(), clockAt(), 'donation', {
-          seed,
-          withdrawalActive: true,
-        })?.code === 'RESIDUE_HOLD_ACTIVE',
-    );
-    expect(blocked).toBe(true);
+    expect(
+      sharedOutletLotBlock(lot(), clockAt(), 'donation', {
+        seed: SEEDS[0],
+        withdrawalActive: true,
+      })?.code,
+    ).toBe('WITHDRAWAL_BLOCKED');
     expect(
       sharedOutletLotBlock(lot(), clockAt(), 'donation', {
         seed: 'slice-26-clean',
@@ -222,6 +224,6 @@ describe('E30-2: published calculator delegates to the canonical ticket', () => 
   });
 
   test('numeric legacy overload keeps its historical formula', () => {
-    expect(elevatorSettlementCents(100, 500, 980, 300)).toBe(48_720);
+    expect(legacyElevatorSettlementCents(100, 500, 980, 300)).toBe(48_720);
   });
 });

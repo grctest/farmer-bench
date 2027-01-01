@@ -3,6 +3,10 @@
  * rollover. Credit is a relationship with duties, not only a rate table.
  */
 
+import grainHandlingCatalog from '../catalog/data/grain-handling.json' with {
+  type: 'json',
+};
+import type { LenderUnderwritingInputs } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
 import {
   COVENANT_BREACH_PREFIX,
@@ -14,13 +18,19 @@ import {
   covenantMarkerKey,
   hasCovenantMarker,
   LENDER_CURE_BY_PREFIX,
+  withCovenantMarker,
   withoutCovenantMarker,
 } from './covenant-markers.ts';
 import {
   applyCreditRatingEvent,
   COLLATERAL_ADVANCE_PCT,
+  CREDIT_DISBURSEMENT_KIND,
   collateralValueKey,
+  creditAbsoluteDay,
+  creditRateSpreadPct,
   creditRatingFromApplications,
+  DEFAULT_PRIME_PCT,
+  pledgedCollateralHeadroomCents,
   recordLoanDefaultConsequences,
 } from './credit.ts';
 import {
@@ -35,7 +45,8 @@ import {
 } from './fuel-pricing.ts';
 import { cropPolicyActiveFor } from './insurance-engine.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { FarmState, TermLoanState } from './state/types.ts';
+import { lotSprayResidueRefusal } from './sprayer-hygiene.ts';
+import type { FarmState, NoticeState, TermLoanState } from './state/types.ts';
 
 /** Refinance fee as a fraction of the rolled balance. */
 export const REFINANCE_FEE_PCT = 0.01;
@@ -81,6 +92,16 @@ export const LENDER_PACKAGE_DOCUMENTS = [
 
 /** One document the lender can ask for. */
 export type LenderPackageDocument = (typeof LENDER_PACKAGE_DOCUMENTS)[number];
+
+/**
+ * Evidence id standing in for a prior-year tax return in year zero. A return
+ * cannot exist before the first crop year, so the lender accepts this
+ * state-backed opening-year rule instead of leaving the package permanently
+ * incomplete; year one and later still require the previous year's
+ * `tax_filed:` marker.
+ */
+export const OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE =
+  'opening_year:no_prior_return';
 
 /** Covenants checked at the review dates and at Day 306. */
 export const LENDER_COVENANTS = [
@@ -176,6 +197,46 @@ export function hasWarehouseReceipt(
   return applications.includes(warehouseReceiptKey(lotId));
 }
 
+/** Handling classes a warehouse receipt can cover: stored grain and oilseed. */
+const WAREHOUSE_RECEIPT_HANDLING_CLASSES: ReadonlySet<string> = new Set([
+  'grain',
+  'oilseed',
+]);
+
+/** Crop catalog handling class lookup from the published grain-handling rows. */
+const GRAIN_HANDLING_CLASS_BY_CROP: ReadonlyMap<string, string> = new Map(
+  (
+    grainHandlingCatalog as {
+      readonly profiles: readonly {
+        readonly crop_id: string;
+        readonly handling_class: string;
+      }[];
+    }
+  ).profiles.map((profile) => [profile.crop_id, profile.handling_class]),
+);
+
+/**
+ * True when a lot is stored grain or oilseed whose warehouse receipt is
+ * collateral-eligible. Purpose: one predicate gates both the receipt writer and
+ * the borrowing base so a non-grain or zero-quantity lot cannot enter
+ * `grainWithReceiptsCents`. Owner: lender domain. Sync: reads the catalog
+ * grain-handling `handling_class` unless the lot carries its own stamped class.
+ */
+export function isStoredGrainLot(
+  lot: Pick<FarmState['inventory'][number], 'productId' | 'storageQuality'>,
+): boolean {
+  const declared = lot.storageQuality?.handlingClass;
+  if (typeof declared === 'string' && declared.length > 0) {
+    return WAREHOUSE_RECEIPT_HANDLING_CLASSES.has(declared);
+  }
+  const cropId = lot.productId === 'corn_early' ? 'corn' : lot.productId;
+  const handlingClass = GRAIN_HANDLING_CLASS_BY_CROP.get(cropId);
+  return (
+    handlingClass !== undefined &&
+    WAREHOUSE_RECEIPT_HANDLING_CLASSES.has(handlingClass)
+  );
+}
+
 // @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /** Records a warehouse receipt for a real stored lot; idempotent once filed. */
 export function recordWarehouseReceipt(
@@ -191,6 +252,17 @@ export function recordWarehouseReceipt(
   }
   const applications = state.programsState?.applications ?? [];
   if (hasWarehouseReceipt(applications, lotId)) return state;
+  if (!(lot.quantity > 0)) {
+    throw new RangeError(`lot ${lotId} has no stored grain to receipt`);
+  }
+  if (!isStoredGrainLot(lot)) {
+    throw new RangeError(`lot ${lotId} is not stored grain or oilseed`);
+  }
+  if ((lot.storageStructureId ?? '').trim().length === 0) {
+    throw new RangeError(
+      `lot ${lotId} must sit in a storage structure before a warehouse receipt`,
+    );
+  }
   return {
     ...state,
     programsState: {
@@ -226,7 +298,8 @@ export function collateralOutletLotDecision(
   }
   const ignoredArgs = ignoredLotOutletArgs(overrides);
   const disposal = refusedLotDisposal(
-    lotGradeHoldQuarantineBlock(lot, state.clock),
+    lotSprayResidueRefusal(state, lot) ??
+      lotGradeHoldQuarantineBlock(lot, state.clock),
     ignoredArgs,
   );
   return {
@@ -266,7 +339,10 @@ export function eligibleCollateralFromState(
   const receiptedGrainCents = state.inventory
     .filter(
       (lot) =>
-        !pledged.has(lot.id) && hasWarehouseReceipt(applications, lot.id),
+        !pledged.has(lot.id) &&
+        lot.quantity > 0 &&
+        isStoredGrainLot(lot) &&
+        hasWarehouseReceipt(applications, lot.id),
     )
     .reduce(
       (total, lot) =>
@@ -278,7 +354,9 @@ export function eligibleCollateralFromState(
     accountBalanceCents(state.ledger, 'prepaid_expenses'),
   );
   const ownedLandEquityCents = (state.land?.parcels ?? [])
-    .filter((parcel) => parcel.tenure === 'owned')
+    .filter(
+      (parcel) => parcel.tenure === 'owned' && !pledged.has(parcel.parcelId),
+    )
     .reduce((total, parcel) => {
       const value = parcel.marketValueCents ?? 0;
       const mortgage = parcel.mortgageBalanceCents ?? 0;
@@ -397,8 +475,8 @@ export const LENDER_BAND_TERMS: Readonly<
   >
 > = {
   STRONG: { limitPct: 1, spreadPts: 0 },
-  STABLE: { limitPct: 1, spreadPts: 0 },
-  WATCH: { limitPct: 1, spreadPts: 0 },
+  STABLE: { limitPct: 0.97, spreadPts: 0 },
+  WATCH: { limitPct: 0.9, spreadPts: 0 },
   RESTRICTED: { limitPct: 0.8, spreadPts: 1 },
 };
 
@@ -463,6 +541,34 @@ export function lenderLineLimitCents(
     : null;
 }
 
+/**
+ * Highest debt balance the operating line may reach: the lesser of the tier
+ * cap and the persisted lender package ceiling, plus pledged-collateral
+ * headroom. One authority for borrow, Night auto-draw, term-loan servicing and
+ * the cash-flow projection so they cannot disagree about available credit.
+ */
+export function operatingLineDrawCeilingCents(state: FarmState): number {
+  const funds = state.programsState?.funds ?? {};
+  const applications = state.programsState?.applications ?? [];
+  const limitCents = lenderLineLimitCents(funds, state.clock.yearIndex);
+  const headroomCents = pledgedCollateralHeadroomCents(
+    deriveCollateralFunds(state),
+    applications,
+  );
+  const persistedCeilingCents =
+    limitCents === null ? Number.POSITIVE_INFINITY : limitCents + headroomCents;
+  const tierCeilingCents = state.finance.operatingLineCents + headroomCents;
+  return Math.min(persistedCeilingCents, tierCeilingCents);
+}
+
+/** True when the current crop year carries an uncured covenant default. */
+export function covenantDefaultOnLine(state: FarmState): boolean {
+  const applications = state.programsState?.applications ?? [];
+  return applications.includes(
+    `${COVENANT_DEFAULT_PREFIX}${state.clock.yearIndex}`,
+  );
+}
+
 /** Reads a persisted spread in points; absent or malformed values mean zero. */
 export function lenderLineSpreadPts(
   funds: Readonly<Record<string, number>>,
@@ -501,22 +607,28 @@ export interface CovenantInputs {
 export interface CovenantResult {
   readonly covenant: LenderCovenant;
   readonly breached: boolean;
-  readonly observed: number;
+  /**
+   * Observed value; null when the ratio has no denominator, so the payload
+   * stays finite and JSON/audit safe. `breached` remains the authority.
+   */
+  readonly observed: number | null;
   readonly threshold: number;
+  /** True when the observed ratio is unbounded rather than missing. */
+  readonly unbounded?: boolean;
 }
 
 /** Evaluates every published covenant and reports the breaches. */
 export function covenantResults(
   inputs: CovenantInputs,
 ): readonly CovenantResult[] {
-  const currentRatio =
-    inputs.currentLiabilitiesCents <= 0
-      ? Number.POSITIVE_INFINITY
-      : inputs.currentAssetsCents / inputs.currentLiabilitiesCents;
-  const debtToNav =
-    inputs.navCents <= 0
-      ? Number.POSITIVE_INFINITY
-      : inputs.debtCents / inputs.navCents;
+  const currentRatioUnbounded = inputs.currentLiabilitiesCents <= 0;
+  const currentRatio = currentRatioUnbounded
+    ? null
+    : inputs.currentAssetsCents / inputs.currentLiabilitiesCents;
+  const debtToNavUnbounded = inputs.navCents <= 0;
+  const debtToNav = debtToNavUnbounded
+    ? null
+    : inputs.debtCents / inputs.navCents;
   const results: CovenantResult[] = [
     {
       covenant: 'min_working_capital',
@@ -527,15 +639,22 @@ export function covenantResults(
     },
     {
       covenant: 'max_debt_to_nav',
-      breached: debtToNav > COVENANT_THRESHOLDS.maxDebtToNav,
+      // No NAV cannot service debt: the comparison is breached, not missing.
+      breached:
+        debtToNavUnbounded ||
+        (debtToNav as number) > COVENANT_THRESHOLDS.maxDebtToNav,
       observed: debtToNav,
       threshold: COVENANT_THRESHOLDS.maxDebtToNav,
+      ...(debtToNavUnbounded ? { unbounded: true } : {}),
     },
     {
       covenant: 'min_current_ratio',
-      breached: currentRatio < COVENANT_THRESHOLDS.minCurrentRatio,
+      breached: currentRatioUnbounded
+        ? false
+        : (currentRatio as number) < COVENANT_THRESHOLDS.minCurrentRatio,
       observed: currentRatio,
       threshold: COVENANT_THRESHOLDS.minCurrentRatio,
+      ...(currentRatioUnbounded ? { unbounded: true } : {}),
     },
     {
       covenant: 'capex_cap',
@@ -619,6 +738,14 @@ export const LIEN_RELEASE_PREFIX = 'lien_release:';
 /** Prefix marking a posted payoff artifact that authorises a lien release. */
 export const LIEN_PAYOFF_PREFIX = 'lender_payoff:';
 
+/** Prefix marking a partial operating-line payment toward one lien payoff. */
+export const COLLATERAL_PAYOFF_PAID_PREFIX = 'collateral_payoff_paid:';
+
+/** Funds key accumulating the principal already paid toward one collateral's lien exposure. */
+export function collateralPayoffPaidKey(collateralId: string): string {
+  return `${COLLATERAL_PAYOFF_PAID_PREFIX}${collateralId}`;
+}
+
 export {
   COVENANT_BREACH_PREFIX,
   COVENANT_DEFAULT_PREFIX,
@@ -676,18 +803,110 @@ export function isCollateralPledged(
   return applications.includes(`${COLLATERAL_PLEDGE_PREFIX}${collateralId}`);
 }
 
+/** Prefix marking the crop day a collateral pledge was recorded. */
+export const COLLATERAL_PLEDGED_AT_PREFIX = 'collateral_pledged_at:';
+
+/** Prefix marking the crop day a lien release was recorded. */
+export const LIEN_RELEASED_AT_PREFIX = 'lien_released_at:';
+
+/** Date a pledge marker was written, or null when it carries no date. */
+export interface CollateralMarkerDate {
+  readonly yearIndex: number;
+  readonly day: number;
+}
+
+/** Parses one dated marker for a collateral id; malformed dates read as absent. */
+function collateralMarkerDate(
+  applications: readonly string[],
+  prefix: string,
+  collateralId: string,
+): CollateralMarkerDate | null {
+  const head = `${prefix}${collateralId}:`;
+  const entry = applications.find((candidate) => candidate.startsWith(head));
+  if (entry === undefined) return null;
+  const [yearText, dayText] = entry.slice(head.length).split(':');
+  const yearIndex = Number(yearText);
+  const day = Number(dayText);
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) return null;
+  if (!Number.isSafeInteger(day) || day < 1) return null;
+  return { yearIndex, day };
+}
+
+/** Crop day a collateral pledge was recorded, when the marker carries one. */
+export function collateralPledgedAt(
+  applications: readonly string[],
+  collateralId: string,
+): CollateralMarkerDate | null {
+  return collateralMarkerDate(
+    applications,
+    COLLATERAL_PLEDGED_AT_PREFIX,
+    collateralId,
+  );
+}
+
+/** Crop day a lien release was recorded, when the marker carries one. */
+export function lienReleasedAt(
+  applications: readonly string[],
+  collateralId: string,
+): CollateralMarkerDate | null {
+  return collateralMarkerDate(
+    applications,
+    LIEN_RELEASED_AT_PREFIX,
+    collateralId,
+  );
+}
+
+/**
+ * Clears one collateral's stale consent, payoff and loan-binding markers.
+ * Purpose: a recorded lien release ends a pledge cycle, so the same asset can
+ * be pledged again instead of staying permanently released and un-releasable.
+ * Owner: lender domain. Sync: the returned list drops every per-collateral
+ * marker except the pledge itself.
+ */
+function clearCollateralLienCycle(
+  applications: readonly string[],
+  collateralId: string,
+): string[] {
+  const securedPrefix = `${COLLATERAL_SECURED_PREFIX}${collateralId}:`;
+  const pledgedAtPrefix = `${COLLATERAL_PLEDGED_AT_PREFIX}${collateralId}:`;
+  const releasedAtPrefix = `${LIEN_RELEASED_AT_PREFIX}${collateralId}:`;
+  return applications.filter(
+    (entry) =>
+      entry !== `${LIEN_RELEASE_PREFIX}${collateralId}` &&
+      entry !== `${LIEN_PAYOFF_PREFIX}${collateralId}` &&
+      !entry.startsWith(securedPrefix) &&
+      !entry.startsWith(pledgedAtPrefix) &&
+      !entry.startsWith(releasedAtPrefix),
+  );
+}
+
 /** Records a collateral pledge; idempotent when already pledged. */
 export function recordCollateralPledge(
   applications: readonly string[],
   collateralId: string,
   securedLoanId?: string,
+  at?: CollateralMarkerDate,
 ): string[] {
   if (collateralId.trim().length === 0) {
     throw new RangeError('collateral id must not be blank');
   }
-  const next = isCollateralPledged(applications, collateralId)
-    ? [...applications]
-    : [...applications, `${COLLATERAL_PLEDGE_PREFIX}${collateralId}`];
+  // A released lien ends the old pledge cycle: clear the stale consent, the
+  // payoff artifact and the old loan binding so the asset can be re-encumbered.
+  const released = hasLienRelease(applications, collateralId);
+  const base = released
+    ? clearCollateralLienCycle(applications, collateralId)
+    : [...applications];
+  // A released pledge re-encumbers the same marker; only a brand-new cycle
+  // writes a fresh date, and the marker is never duplicated.
+  const fresh = released || !isCollateralPledged(base, collateralId);
+  const next = isCollateralPledged(base, collateralId)
+    ? base
+    : [...base, `${COLLATERAL_PLEDGE_PREFIX}${collateralId}`];
+  if (fresh && at !== undefined) {
+    next.push(
+      `${COLLATERAL_PLEDGED_AT_PREFIX}${collateralId}:${at.yearIndex}:${at.day}`,
+    );
+  }
   if (
     securedLoanId === undefined ||
     securedLoanId.trim().length === 0 ||
@@ -699,6 +918,30 @@ export function recordCollateralPledge(
     ...next,
     `${COLLATERAL_SECURED_PREFIX}${collateralId}:${securedLoanId}`,
   ];
+}
+
+/**
+ * Rebinds every collateral binding that names one loan to its replacement.
+ * Purpose: a refinance replaces the loan record, so a stale binding would make
+ * the pledge permanently unreleasable. Owner: lender domain. Sync: the
+ * `collateral_secured:<collateralId>:<loanId>` marker format is preserved.
+ */
+export function rebindCollateralSecuredLoan(
+  applications: readonly string[],
+  oldLoanId: string,
+  newLoanId: string,
+): string[] {
+  if (oldLoanId.trim().length === 0 || newLoanId.trim().length === 0) {
+    throw new RangeError('old and new loan ids must not be blank');
+  }
+  return applications.map((entry) => {
+    if (!entry.startsWith(COLLATERAL_SECURED_PREFIX)) return entry;
+    const rest = entry.slice(COLLATERAL_SECURED_PREFIX.length);
+    const separator = rest.lastIndexOf(':');
+    if (separator < 0) return entry;
+    if (rest.slice(separator + 1) !== oldLoanId) return entry;
+    return `${COLLATERAL_SECURED_PREFIX}${rest.slice(0, separator)}:${newLoanId}`;
+  });
 }
 
 /** Loan id a pledge is bound to, or null for a legacy unsecured pledge. */
@@ -770,12 +1013,37 @@ export function recordLienPayoff(
   return [...applications, lienPayoffKey(collateralId)];
 }
 
-/** Resolves a collateral value only against a real machine, structure or lot. */
+/**
+ * Resolves a collateral value against a real machine, structure, lot, tagged
+ * livestock herd or an owned land parcel. Owned land is pledgeable so the
+ * `sell_land` lien guard is reachable; a leased parcel cannot be pledged and
+ * resolves to null. A herd is pledgeable only when it carries an
+ * identification tag, matching the borrowing-base eligibility rule.
+ */
 export function resolveCollateralValueCents(
   state: FarmState,
   collateralId: string,
 ): number | null {
   if (collateralId.trim().length === 0) return null;
+  const parcel = (state.land?.parcels ?? []).find(
+    (candidate) => candidate.parcelId === collateralId,
+  );
+  if (parcel !== undefined) {
+    if (parcel.tenure !== 'owned') return null;
+    const equity = Math.max(
+      0,
+      (parcel.marketValueCents ?? 0) - (parcel.mortgageBalanceCents ?? 0),
+    );
+    return equity > 0 ? Math.round(equity) : null;
+  }
+  const herd = (state.livestock ?? []).find(
+    (candidate) => candidate.id === collateralId,
+  );
+  if (herd !== undefined) {
+    if ((herd.animalTag ?? '').trim().length === 0) return null;
+    const value = Math.max(0, Math.round(herd.valueCents ?? 0));
+    return value > 0 ? value : null;
+  }
   const machine = (state.machinery?.machines ?? []).find(
     (candidate) =>
       candidate.machineId === collateralId ||
@@ -794,6 +1062,9 @@ export function resolveCollateralValueCents(
       derived > 0
       ? Math.round(derived)
       : null;
+  }
+  if (!(lot.quantity > 0) || !isStoredGrainLot(lot)) {
+    return null;
   }
   if (!hasWarehouseReceipt(state.programsState?.applications ?? [], lot.id)) {
     return null;
@@ -862,6 +1133,8 @@ export function deriveCollateralFunds(
 export function recordLienRelease(
   applications: readonly string[],
   collateralId: string,
+  yearIndex: number,
+  day?: number,
 ): string[] {
   if (collateralId.trim().length === 0) {
     throw new RangeError('collateral id must not be blank');
@@ -872,15 +1145,27 @@ export function recordLienRelease(
   if (!hasLienPayoff(applications, collateralId)) {
     throw new RangeError(`payoff artifact required for ${collateralId}`);
   }
+  // Releasing one lien clears only this crop year's collateral-sale marker;
+  // a breach recorded for a prior year stays on the record.
+  const currentYearMarker = covenantMarkerKey(
+    COVENANT_COLLATERAL_SALE_MARKER,
+    yearIndex,
+  );
   const cleared = applications.filter(
     (entry) =>
-      entry !== COVENANT_COLLATERAL_SALE_MARKER &&
-      !entry.startsWith(`${COVENANT_COLLATERAL_SALE_MARKER}:`),
+      entry !== COVENANT_COLLATERAL_SALE_MARKER && entry !== currentYearMarker,
   );
-  if (hasLienRelease(applications, collateralId)) {
-    return cleared;
-  }
-  return [...cleared, `${LIEN_RELEASE_PREFIX}${collateralId}`];
+  const released = hasLienRelease(applications, collateralId)
+    ? cleared
+    : [...cleared, `${LIEN_RELEASE_PREFIX}${collateralId}`];
+  if (day === undefined) return released;
+  // The release date is replaced rather than duplicated, so a re-pledge cycle
+  // always reports its latest consent date.
+  const releasedAtPrefix = `${LIEN_RELEASED_AT_PREFIX}${collateralId}:`;
+  return [
+    ...released.filter((entry) => !entry.startsWith(releasedAtPrefix)),
+    `${releasedAtPrefix}${yearIndex}:${day}`,
+  ];
 }
 
 /** Reports whether the lender has released its lien on a collateral id. */
@@ -889,6 +1174,23 @@ export function hasLienRelease(
   collateralId: string,
 ): boolean {
   return applications.includes(`${LIEN_RELEASE_PREFIX}${collateralId}`);
+}
+
+/** Published cure-by day for one crop year, or null when none is recorded. */
+export function lenderCureByDay(
+  applications: readonly string[],
+  yearIndex: number,
+): number | null {
+  const prefix = `${LENDER_CURE_BY_PREFIX}${yearIndex}:`;
+  let latest: number | null = null;
+  for (const entry of applications) {
+    if (!entry.startsWith(prefix)) continue;
+    const marked = Number(entry.slice(prefix.length));
+    if (Number.isSafeInteger(marked)) {
+      latest = latest === null ? marked : Math.max(latest, marked);
+    }
+  }
+  return latest;
 }
 
 /** Open covenant-breach markers for a crop year. */
@@ -1097,7 +1399,8 @@ function ledgerCapexThisYearCents(state: FarmState): number {
   const yearStartTick = state.clock.yearIndex * 365 * 4;
   const yearEndTick = yearStartTick + 365 * 4;
   return state.ledger.postings.reduce((total, posting) => {
-    if (posting.tick < yearStartTick || posting.tick >= yearEndTick) return total;
+    if (posting.tick < yearStartTick || posting.tick >= yearEndTick)
+      return total;
     return (
       total +
       posting.entries.reduce(
@@ -1168,6 +1471,164 @@ export function covenantInputsFromState(
   };
 }
 
+/** Published DSCR when the farm carries no scheduled debt service. */
+export const DSCR_NO_DEBT_SERVICE = 100;
+
+/**
+ * Underwriting inputs the commercial lender screen prices. Debt is the whole
+ * balance sheet — operating line, every term-loan balance and accrued
+ * interest — and DSCR is cash over scheduled annual debt service (maturing
+ * principal plus one year's interest), not cash over NAV.
+ */
+export function underwritingInputsFromState(
+  state: FarmState,
+  navCents: number,
+): LenderUnderwritingInputs {
+  const applications = state.programsState?.applications ?? [];
+  const termLoans = state.finance.termLoans ?? [];
+  const termLoanDebtCents = termLoans.reduce(
+    (total, loan) => total + Math.max(0, loan.balanceCents),
+    0,
+  );
+  const accruedInterestCents = Math.max(
+    0,
+    accountBalanceCents(state.ledger, 'accrued_interest'),
+  );
+  const totalDebtCents =
+    Math.max(0, state.finance.debtCents) +
+    termLoanDebtCents +
+    accruedInterestCents;
+  const currentAssetsCents =
+    state.finance.cashCents +
+    accountBalanceCents(state.ledger, 'receivables') +
+    accountBalanceCents(state.ledger, 'inventory') +
+    accountBalanceCents(state.ledger, 'prepaid_expenses') +
+    accountBalanceCents(state.ledger, 'prepaid_taxes');
+  const currentLiabilitiesCents =
+    totalDebtCents +
+    accountBalanceCents(state.ledger, 'accounts_payable') +
+    accountBalanceCents(state.ledger, 'taxes_payable');
+  const workingCapitalRatio =
+    currentAssetsCents / Math.max(1, currentLiabilitiesCents);
+  const debtToAsset = navCents > 0 ? totalDebtCents / navCents : 1;
+  const rating = creditRatingFromApplications(applications);
+  const lineRateBps = Math.round(
+    (DEFAULT_PRIME_PCT + creditRateSpreadPct(rating === 'D' ? 'C' : rating)) *
+      100,
+  );
+  const nowAbsolute = creditAbsoluteDay(state.clock.yearIndex, state.clock.day);
+  let scheduledDebtServiceCents =
+    Math.max(0, state.finance.debtCents) +
+    Math.round((Math.max(0, state.finance.debtCents) * lineRateBps) / 10_000) +
+    accruedInterestCents;
+  for (const loan of termLoans) {
+    const balanceCents = Math.max(0, loan.balanceCents);
+    scheduledDebtServiceCents += Math.round(
+      (balanceCents * loan.annualInterestBps) / 10_000,
+    );
+    const dueAbsolute = creditAbsoluteDay(loan.dueYearIndex, loan.dueDay);
+    if (dueAbsolute - nowAbsolute <= 365) {
+      scheduledDebtServiceCents += balanceCents;
+    }
+  }
+  const dscr =
+    scheduledDebtServiceCents > 0
+      ? Math.max(0, state.finance.cashCents) / scheduledDebtServiceCents
+      : DSCR_NO_DEBT_SERVICE;
+  return { workingCapitalRatio, debtToAsset, dscr };
+}
+
+// @lat: [[finance-night#Night finance internals#Lending and covenants]]
+/**
+ * True when a pledged collateral id still exists on the farm as a lot, herd,
+ * machine, structure or owned parcel.
+ */
+export function collateralStillOnFarm(
+  state: FarmState,
+  collateralId: string,
+): boolean {
+  return (
+    state.inventory.some((lot) => lot.id === collateralId) ||
+    (state.machinery?.machines ?? []).some(
+      (machine) =>
+        machine.machineId === collateralId ||
+        machine.equipmentId === collateralId,
+    ) ||
+    (state.structures ?? []).some(
+      (structure) => structure.id === collateralId,
+    ) ||
+    (state.land?.parcels ?? []).some(
+      (parcel) => parcel.parcelId === collateralId,
+    ) ||
+    (state.livestock ?? []).some((herd) => herd.id === collateralId)
+  );
+}
+
+/**
+ * Backstop author for the `no_collateral_sale_without_consent` covenant: a
+ * pledged asset that left the farm without a recorded lien release was sold
+ * or destroyed without lender consent. Purpose: the covenant can only breach
+ * when a live state writer records the marker. Owner: lender domain. Sync: the
+ * marker is cleared by `recordLienRelease` and by a clean covenant year.
+ */
+export function flagCollateralSalesWithoutConsent(state: FarmState): FarmState {
+  const applications = state.programsState?.applications ?? [];
+  if (
+    hasCovenantMarker(
+      applications,
+      COVENANT_COLLATERAL_SALE_MARKER,
+      state.clock.yearIndex,
+    )
+  ) {
+    return state;
+  }
+  const soldWithoutConsent = applications
+    .filter((entry) => entry.startsWith(COLLATERAL_PLEDGE_PREFIX))
+    .map((entry) => entry.slice(COLLATERAL_PLEDGE_PREFIX.length))
+    .some(
+      (collateralId) =>
+        !hasLienRelease(applications, collateralId) &&
+        !collateralStillOnFarm(state, collateralId),
+    );
+  if (!soldWithoutConsent) return state;
+  return withCovenantMarker(state, COVENANT_COLLATERAL_SALE_MARKER);
+}
+
+/** One breach notice per crop year listing the newly recorded covenants. */
+function breachNoticeFor(
+  clock: SimClock,
+  covenants: readonly string[],
+): NoticeState[] {
+  if (covenants.length === 0) return [];
+  const names = covenants.join(', ');
+  return [
+    {
+      id: `NOTICE-COVENANT-BREACH-${clock.yearIndex}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'COVENANT_BREACH',
+      message: `Covenant breach recorded: ${names}`,
+      enablingTool: 'get_lender_status',
+    },
+  ];
+}
+
+/** Appends the breach notice for breach markers that were not already recorded. */
+function recordCovenantBreachNotice(
+  state: FarmState,
+  clock: SimClock,
+  priorApplications: readonly string[],
+  breachMarkers: readonly string[],
+): FarmState {
+  const fresh = breachMarkers
+    .filter((entry) => !priorApplications.includes(entry))
+    .map((entry) => entry.split(':').slice(2).join(':'));
+  const notices = breachNoticeFor(clock, fresh);
+  if (notices.length === 0) return state;
+  return { ...state, notices: [...state.notices, ...notices] };
+}
+
 // @lat: [[finance-night#Night finance internals#Lending and covenants]]
 /**
  * Covenant Night check from COVENANT_CHECK_DAY onward: prices breaches and posts
@@ -1179,6 +1640,10 @@ export function checkLenderCovenants(
   clock: SimClock,
   navCents: number,
 ): FarmState {
+  // A pledged asset that vanished without a recorded release is a collateral
+  // sale made without consent; flag it before pricing this check.
+  const flagged = flagCollateralSalesWithoutConsent(state);
+  if (flagged !== state) return checkLenderCovenants(flagged, clock, navCents);
   if (clock.day < COVENANT_CHECK_DAY) {
     // The day-275 rollover reads this year's breach markers, so evaluate and
     // record them at rollover time even though pricing waits for day 306.
@@ -1195,7 +1660,8 @@ export function checkLenderCovenants(
     if (breaches.length === 0 && kept.length === applications.length) {
       return state;
     }
-    return withApplications(state, [...kept, ...breaches]);
+    const recorded = withApplications(state, [...kept, ...breaches]);
+    return recordCovenantBreachNotice(recorded, clock, applications, breaches);
   }
   const applications = state.programsState?.applications ?? [];
   const results = covenantResults(covenantInputsFromState(state, navCents));
@@ -1259,18 +1725,11 @@ export function checkLenderCovenants(
     kept.length === applications.length ? state : withApplications(state, kept);
   if (chargeBreaches.length > 0) {
     const remedy = covenantRemedy(chargeBreaches.length);
-    const inputMarkers: Partial<Record<LenderCovenant, string>> = {
-      no_new_debt: COVENANT_NEW_DEBT_MARKER,
-      no_collateral_sale_without_consent: COVENANT_COLLATERAL_SALE_MARKER,
-    };
-    const waivedMarkers = new Set(
-      chargeBreaches.flatMap((result) => {
-        const marker = inputMarkers[result.covenant];
-        return marker === undefined
-          ? []
-          : [covenantMarkerKey(marker, clock.yearIndex)];
-      }),
-    );
+    // The breach input condition (e.g. the no-new-debt marker) is NOT cleared
+    // on waiver: a written waiver only prices the breach once. Deleting the
+    // input marker would make the next Night report zero breaches and reset
+    // the step-up, excusing the violation before the cure window can default.
+    // A genuinely cured year still clears it in the zero-breach branch below.
     const ledger = postLedgerEntry(
       next.ledger,
       clock,
@@ -1297,9 +1756,7 @@ export function checkLenderCovenants(
       },
       programsState: {
         applications: [
-          ...(next.programsState?.applications ?? []).filter(
-            (entry) => !waivedMarkers.has(entry),
-          ),
+          ...(next.programsState?.applications ?? []),
           ...(hasYearWaiver ? [] : [yearWaiverKey]),
           ...chargeBreaches.map(
             (result) =>
@@ -1325,6 +1782,10 @@ export function checkLenderCovenants(
           code: 'COVENANT_WAIVER',
           message: `Covenant breach waived for a ${remedy.waiverFeeCents}c fee; cure by day ${remedy.cureByDay}`,
         },
+        ...breachNoticeFor(
+          clock,
+          unpriced.map((result) => result.covenant),
+        ),
       ],
     };
     return next;
@@ -1337,15 +1798,28 @@ export function checkLenderCovenants(
       const marked = Number(entry.slice(curePrefix.length));
       return Number.isSafeInteger(marked) ? Math.max(latest, marked) : latest;
     }, COVENANT_CHECK_DAY + CURE_WINDOW_DAYS);
-  if (
-    clock.day > cureByDay &&
-    !(next.programsState?.applications ?? []).includes(defaultKey)
-  ) {
+  if (clock.day > cureByDay) {
+    // An uncured covenant default freezes the line at current debt so the farm
+    // repays from sales; the year-scoped default marker is what the draw gate
+    // reads, so borrowing cannot continue past the default.
+    const frozen: FarmState = {
+      ...next,
+      finance: {
+        ...next.finance,
+        operatingLineCents: Math.min(
+          next.finance.operatingLineCents,
+          next.finance.debtCents,
+        ),
+      },
+    };
+    if ((next.programsState?.applications ?? []).includes(defaultKey)) {
+      return frozen;
+    }
     // A covenant default is not a term-loan default: recording a loan id here
     // would quarantine an unrelated loan from interest and servicing forever.
     const remembered = recordLoanDefaultConsequences(
-      next,
-      next.finance.debtCents,
+      frozen,
+      frozen.finance.debtCents,
     );
     return {
       ...withApplications(remembered, [
@@ -1384,6 +1858,18 @@ export function rolloverOperatingLine(
 ): FarmState {
   if (clock.day !== OPERATING_LINE_DUE_DAY) return state;
   const applications = state.programsState?.applications ?? [];
+  // A farm that never engaged the lender (no debt, no pending disbursement,
+  // no filed package) is not subject to the rollover: freezing its opening
+  // line to zero would silently deny credit it never applied for.
+  const hasLenderExposure =
+    state.finance.debtCents > 0 ||
+    (state.finance.termLoans ?? []).some((loan) => loan.balanceCents > 0) ||
+    state.scheduled.some(
+      (item) =>
+        item.kind === CREDIT_DISBURSEMENT_KIND && (item.amountCents ?? 0) > 0,
+    ) ||
+    applications.some((entry) => entry.startsWith(LENDER_FILED_DOC_PREFIX));
+  if (!hasLenderExposure) return state;
   const filed = lenderFiledDocuments(applications, clock.yearIndex);
   // A package only supports the rollover when it was actually filed inside an
   // open review window; documents filed cold on day 100 do not count (LEND-08).

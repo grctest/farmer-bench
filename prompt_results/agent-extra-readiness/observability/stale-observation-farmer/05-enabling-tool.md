@@ -60,3 +60,12 @@ envelope does not: the registry wrapper drops the engine's `enablingTool` and
 `reason` payloads. Fix is one line in
 `src/farmbench/tools/registry/imagery.ts:68` (spread `result.data`).
 
+
+
+## Post-fix status (2026-12-31)
+
+F1 was already fixed in the current tree (the tool wrapper spreads the engine
+payload); F5 is now fixed too. `apply_imagery_prescription` and `order_imagery`
+return `enablingTool` plus `reason`/`requiredCents`/`cashCents`, and
+`order_imagery` preserves engine data. Probe-08 and `tests/unit/engine/imagery.test.ts`
+verify both.

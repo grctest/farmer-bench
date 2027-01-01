@@ -39,16 +39,17 @@ import {
   supplierHoldOnRecord,
   UNVERIFIED_DENIAL_CLAIM_PREFIX,
 } from '../../engine/credit.ts';
+import { upcomingObligationItems } from '../../engine/finance/obligations-night.ts';
 import {
   repayTermLoan,
   syncDebt,
   termLoanRepaidKey,
 } from '../../engine/finance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import type { FarmState } from '../../engine/state/types.ts';
-import { TAX_FILED_PREFIX } from '../../engine/tax.ts';
 import {
   borrowingBaseFromState,
+  collateralOutletLotDecision,
+  collateralPayoffPaidKey,
   collateralSecuredLoanId,
   deriveCollateralFunds,
   guaranteePricingCents,
@@ -57,17 +58,21 @@ import {
   hasSupplierReinstatement,
   hasWarehouseReceipt,
   isCollateralPledged,
+  isStoredGrainLot,
   LENDER_FILED_DOC_PREFIX,
   LENDER_PACKAGE_DOCUMENTS,
   lenderFiledDocuments,
+  lenderLineLimitCents,
   lenderLineLimitFundKey,
   lenderLineSpreadFundKey,
   lenderPackageStatus,
   lenderReviewWindowOpen,
   lenderStandingBand,
+  OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE,
   openCovenantBreaches,
   operatingLineLimit,
   RETURNED_PAYMENT_FEE_CENTS,
+  rebindCollateralSecuredLoan,
   recordCollateralPledge,
   recordLienPayoff,
   recordLienRelease,
@@ -77,9 +82,19 @@ import {
   resolveCollateralValueCents,
   SUPPLIER_REINSTATEMENT_FEE_CENTS,
   SUPPLIER_REINSTATEMENT_PREFIX,
+  underwritingInputsFromState,
   warehouseReceiptKey,
 } from '../../engine/lender.ts';
-import { computeNav } from '../../engine/scoring.ts';
+import {
+  adjustReputation,
+  LENDER_REPUTATION_KEY,
+} from '../../engine/reputation.ts';
+import {
+  computeNav,
+  withNpcCapacityAdjustmentForState,
+} from '../../engine/scoring.ts';
+import type { FarmState } from '../../engine/state/types.ts';
+import { TAX_FILED_PREFIX } from '../../engine/tax.ts';
 import {
   asRecord,
   numberArg,
@@ -154,8 +169,9 @@ function deniedForRating(
   };
 }
 
-/** Next tool that can unblock a denied credit request, by underwriting reason. */
-function creditDenialEnablingTool(reason: string | undefined): string {
+/** Next tool that can unblock a denied credit request, by underwriting reason. */ function creditDenialEnablingTool(
+  reason: string | undefined,
+): string {
   switch (reason) {
     case 'SUPPLIER_HOLD':
       return 'clear_supplier_hold';
@@ -167,8 +183,36 @@ function creditDenialEnablingTool(reason: string | undefined): string {
     case 'NEW_STORAGE_REQUIRED':
       return 'build_structure';
     default:
-      return 'get_credit_status';
+      return reason?.startsWith('COMMERCIAL_DENIAL:')
+        ? 'file_lender_package'
+        : 'get_credit_status';
   }
+}
+
+/**
+ * State-backed evidence that a payment actually failed. A self-reported
+ * returned payment with no failed obligation is not evidence: without this
+ * gate an agent could manufacture a rating downgrade and then a commercial
+ * denial that unlocks government-direct credit (LCF-05).
+ */
+function returnedPaymentFailureEvidence(state: FarmState): string | null {
+  const failure = state.finance.mandatoryPaymentFailure;
+  if (failure !== undefined) {
+    return `mandatory_payment_failure:${failure.kind}:${failure.yearIndex}:${failure.day}`;
+  }
+  if (state.finance.defaultedLoanId !== undefined) {
+    return `defaulted_loan:${state.finance.defaultedLoanId}`;
+  }
+  const overdue = upcomingObligationItems(state, 365).items.find(
+    (item) => item.overdue,
+  );
+  if (overdue !== undefined) {
+    return `overdue_payment:${overdue.id}`;
+  }
+  if (state.finance.cashCents < 0) {
+    return `negative_cash:${state.clock.yearIndex}:${state.clock.day}`;
+  }
+  return null;
 }
 
 // @lat: [[tool-catalog#Tool catalog#Money and risk#Finance and credit]]
@@ -191,7 +235,9 @@ function lenderDocumentEvidence(
     case 'balance_sheet':
       return { evidenceId: `ledger:${state.ledger.postings.length}` };
     case 'prior_year_tax_return':
-      if (yearIndex < 1) return { enablingTool: 'advance_one_day' };
+      if (yearIndex < 1) {
+        return { evidenceId: OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE };
+      }
       return applications.some((entry) =>
         entry.startsWith(`${TAX_FILED_PREFIX}${yearIndex - 1}:`),
       )
@@ -231,6 +277,29 @@ function lenderDocumentEvidence(
       return { enablingTool: 'get_lender_status' };
   }
 }
+
+// @lat: [[tool-catalog#Tool catalog#Money and risk#Finance and credit]]
+// @lat: [[finance#Finance and capital#Final finance parity pass]]
+/**
+ * Provider schema for `file_lender_package` document lists. Only the published
+ * six package document names or a verified cash-flow projection artifact id
+ * are admitted, and duplicates are refused at the boundary so a repeated name
+ * cannot reach the handler and corrupt the application markers.
+ */
+const lenderDocumentListSchema = {
+  type: 'array',
+  uniqueItems: true,
+  maxItems: LENDER_PACKAGE_DOCUMENTS.length + 1,
+  items: {
+    anyOf: [
+      { type: 'string', enum: [...LENDER_PACKAGE_DOCUMENTS] },
+      {
+        type: 'string',
+        pattern: `^${LENDER_FILED_DOC_PREFIX}cash_flow_projection:`,
+      },
+    ],
+  },
+};
 
 export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -376,23 +445,13 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           applications,
           supplierId.length > 0 ? supplierId : undefined,
         );
-        const navCents = Math.max(0, computeNav(state).total);
-        const currentLiabilitiesCents = Math.max(1, state.finance.debtCents);
-        const debtToAsset =
-          navCents > 0 ? state.finance.debtCents / navCents : 1;
-        const workingCapitalRatio =
-          state.finance.cashCents / currentLiabilitiesCents;
-        const dscr = navCents > 0 ? state.finance.cashCents / navCents : 0;
-        const screen = commercialDenialReason({
-          workingCapitalRatio,
-          debtToAsset,
-          dscr,
-        });
-        const fallbackProduct = fsaFallbackProduct({
-          workingCapitalRatio,
-          debtToAsset,
-          dscr,
-        });
+        const navCents = Math.max(
+          0,
+          withNpcCapacityAdjustmentForState(computeNav(state), state).total,
+        );
+        const underwriting = underwritingInputsFromState(state, navCents);
+        const screen = commercialDenialReason(underwriting);
+        const fallbackProduct = fsaFallbackProduct(underwriting);
         const prerequisites = {
           commercialDenialOnRecord: denialOnRecord,
           commercialDenialScreen: screen,
@@ -440,16 +499,29 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               `${COMMERCIAL_DENIAL_PREFIX}${product}`,
             ];
           }
-          const deniedState =
-            nextApplications.length === applications.length
-              ? state
-              : {
-                  ...state,
-                  programsState: {
-                    applications: nextApplications,
-                    funds: state.programsState?.funds ?? {},
-                  },
-                };
+          const denialRecorded = nextApplications.length > applications.length;
+          const deniedBase = denialRecorded
+            ? {
+                ...state,
+                programsState: {
+                  applications: nextApplications,
+                  funds: state.programsState?.funds ?? {},
+                },
+              }
+            : state;
+          // An adverse authoritative credit decision (one that goes on record
+          // as a commercial denial) moves the lender standing down so the next
+          // pricing readout reflects it. The caller-claimed advisory path
+          // `record_credit_denial` stays provenance-only and never moves score.
+          const deniedState = denialRecorded
+            ? adjustReputation(
+                deniedBase,
+                LENDER_REPUTATION_KEY,
+                -2,
+                'credit denial',
+                state.clock,
+              )
+            : deniedBase;
           return {
             state: deniedState,
             code: 'CREDIT_DENIED',
@@ -634,6 +706,22 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const scheduledId = scheduledIdBase;
         const collateralId =
           stringArg(input, 'collateralId') || stringArg(input, 'collateral_id');
+        if (
+          collateralId.length > 0 &&
+          resolveCollateralValueCents(state, collateralId) === null
+        ) {
+          return {
+            state,
+            code: 'UNKNOWN_COLLATERAL',
+            data: {
+              code: 'UNKNOWN_COLLATERAL',
+              collateralId,
+              reason:
+                'collateralId does not resolve to a pledgeable asset; use pledge_collateral or record_warehouse_receipt first',
+              enablingTools: ['pledge_collateral', 'record_warehouse_receipt'],
+            },
+          };
+        }
         let nextApplications = [
           ...applications,
           requestYearKey,
@@ -692,6 +780,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             scheduledId,
             product,
             amountCents: approvedAmountCents,
+            cashCents: accountBalanceCents(feeLedger, 'cash'),
             rateBps,
             primePct,
             ...(guarantee === undefined
@@ -752,6 +841,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         'File the annual lender-review document package. Year-stamped markers, including a verified accountant artifact id for cash_flow_projection (lender_doc:cash_flow_projection:<consultId>) instead of a bare name, are recorded and used to recompute the operating line limit and spread from borrowing base, package completeness and standing band; a complete package in the review window improves those terms. Covenant checking is a separate nightly check at the covenant review day and is not enabled by filing.',
       inputSchema: schemaWithExtraArgs('file_lender_package', 'finance', {
         projectionArtifactId: { type: 'string' },
+        documents: lenderDocumentListSchema,
+        doc: lenderDocumentListSchema,
+        documentIds: lenderDocumentListSchema,
       }),
       invoke: (state, args) => {
         const input = asRecord(args);
@@ -760,9 +852,9 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const requestedRaw =
           input['documents'] ?? input['doc'] ?? input['documentIds'];
         const requested = Array.isArray(requestedRaw) ? requestedRaw : [];
-        const strings = requested.filter(
-          (entry): entry is string => typeof entry === 'string',
-        );
+        const strings = requested
+          .filter((entry): entry is string => typeof entry === 'string')
+          .filter((entry, index, all) => all.indexOf(entry) === index);
         const projectionPrefix = `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:`;
         const artifactIds = [
           ...strings.filter((entry) => entry.startsWith(projectionPrefix)),
@@ -854,14 +946,32 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             (doc) => `${LENDER_FILED_DOC_PREFIX}${yearIndex}:${doc}`,
           ),
           ...verifiedKeys,
-        ];
+        ].filter((key, index, all) => all.indexOf(key) === index);
         const nextApplications = [
           ...applications,
           ...keys.filter((key) => !applications.includes(key)),
         ];
         const filed = lenderFiledDocuments(nextApplications, yearIndex);
         const packageStatus = lenderPackageStatus(filed);
-        const inReviewWindow = lenderReviewWindowOpen(state.clock.day);
+        // Preserve the earliest in-window filing day: a later re-file outside
+        // the window must not overwrite a timely package or degrade its terms
+        // back to the incomplete-package haircut (LCF-06).
+        const priorFiledDayRaw =
+          state.programsState?.funds?.[`lender_filed_day:${yearIndex}`];
+        const priorFiledDay =
+          typeof priorFiledDayRaw === 'number' &&
+          Number.isSafeInteger(priorFiledDayRaw)
+            ? priorFiledDayRaw
+            : undefined;
+        const priorInWindow =
+          priorFiledDay !== undefined && lenderReviewWindowOpen(priorFiledDay);
+        const currentInWindow = lenderReviewWindowOpen(state.clock.day);
+        const persistedFiledDay = priorInWindow
+          ? priorFiledDay
+          : currentInWindow
+            ? state.clock.day
+            : (priorFiledDay ?? state.clock.day);
+        const inReviewWindow = priorInWindow || currentInWindow;
         const band = lenderStandingBand({
           openBreaches: openCovenantBreaches(applications, yearIndex).length,
           packageComplete: packageStatus.complete,
@@ -884,7 +994,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 ...(state.programsState?.funds ?? {}),
                 [lenderLineLimitFundKey(yearIndex)]: lineLimit.limitCents,
                 [lenderLineSpreadFundKey(yearIndex)]: lineLimit.spreadPts,
-                [`lender_filed_day:${yearIndex}`]: state.clock.day,
+                [`lender_filed_day:${yearIndex}`]: persistedFiledDay,
               },
             },
           },
@@ -897,7 +1007,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             verifiedProjection: verifiedKeys.length > 0,
             filedCount: nextApplications.length - applications.length,
             yearIndex,
-            filedDay: state.clock.day,
+            filedDay: persistedFiledDay,
             inReviewWindow,
             packageComplete: packageStatus.complete,
             missingEvidence,
@@ -991,27 +1101,59 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ? ['loanId']
             : []),
         ];
-        const isStoredLot = state.inventory.some(
+        const storedLot = state.inventory.find(
           (lot) => lot.id === collateralId,
         );
-        if (
-          isStoredLot &&
-          !hasWarehouseReceipt(
-            state.programsState?.applications ?? [],
-            collateralId,
-          )
-        ) {
-          return {
-            state,
-            code: 'INELIGIBLE_COLLATERAL',
-            data: {
+        if (storedLot !== undefined) {
+          if (!isStoredGrainLot(storedLot)) {
+            return {
+              state,
               code: 'INELIGIBLE_COLLATERAL',
+              data: {
+                code: 'INELIGIBLE_COLLATERAL',
+                collateralId,
+                reason:
+                  'only stored grain and oilseed lots are collateral-eligible',
+                enablingTool: 'get_inventory',
+                ignoredArgs,
+              },
+            };
+          }
+          if (
+            !hasWarehouseReceipt(
+              state.programsState?.applications ?? [],
               collateralId,
-              reason: 'stored grain requires a live warehouse receipt',
-              enablingTool: 'record_warehouse_receipt',
-              ignoredArgs,
-            },
-          };
+            )
+          ) {
+            return {
+              state,
+              code: 'INELIGIBLE_COLLATERAL',
+              data: {
+                code: 'INELIGIBLE_COLLATERAL',
+                collateralId,
+                reason: 'stored grain requires a live warehouse receipt',
+                enablingTool: 'record_warehouse_receipt',
+                ignoredArgs,
+              },
+            };
+          }
+          // A refusal at the collateral outlet names its own disposal code and
+          // recovery tool instead of blaming a missing asset.
+          const outlet = collateralOutletLotDecision(storedLot, state);
+          if (!outlet.allowed) {
+            return {
+              state,
+              code: 'INELIGIBLE_COLLATERAL',
+              data: {
+                code: 'INELIGIBLE_COLLATERAL',
+                collateralId,
+                reason: 'the lot is refused at the collateral outlet',
+                disposalCode: outlet.disposal?.code ?? 'LOT_REFUSED',
+                enablingTool: outlet.disposal?.enablingTool ?? 'get_inventory',
+                ignoredArgs,
+              },
+            };
+          }
         }
         const collateralValueCents = resolveCollateralValueCents(
           state,
@@ -1030,13 +1172,43 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const applications = state.programsState?.applications ?? [];
-        const alreadyPledged = isCollateralPledged(applications, collateralId);
+        // A released lien ends the previous pledge cycle, so the asset is not
+        // "already pledged" and can be re-encumbered for a fresh headroom.
+        const alreadyPledged =
+          isCollateralPledged(applications, collateralId) &&
+          !hasLienRelease(applications, collateralId);
         const sequence = nextCreditSequence(state.programsState?.funds);
         const funds: Record<string, number> = {
           ...deriveCollateralFunds(state),
           [collateralValueKey(collateralId)]: collateralValueCents,
           credit_request_seq: sequence,
         };
+        const nextApplications = recordCollateralPledge(
+          applications,
+          collateralId,
+          securedLoanId,
+          state.clock,
+        );
+        // Collateral that was already in the persisted borrowing base (a
+        // receipted unpledged lot) moves to pledged headroom here. Reduce the
+        // persisted limit by the same advance so the draw ceiling counts it
+        // exactly once instead of ~160%.
+        const baseBeforePledge = borrowingBaseFromState(state);
+        const baseAfterPledge = borrowingBaseFromState({
+          ...state,
+          programsState: { applications: nextApplications, funds },
+        });
+        const movedFromBase = Math.max(0, baseBeforePledge - baseAfterPledge);
+        const persistedLimit = lenderLineLimitCents(
+          funds,
+          state.clock.yearIndex,
+        );
+        if (persistedLimit !== null && movedFromBase > 0) {
+          funds[lenderLineLimitFundKey(state.clock.yearIndex)] = Math.max(
+            0,
+            persistedLimit - movedFromBase,
+          );
+        }
         const borrowingHeadroomCents = Math.min(
           pledgedCollateralHeadroomCents(funds),
           pledgedCollateralValueCents(funds),
@@ -1045,11 +1217,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           state: {
             ...state,
             programsState: {
-              applications: recordCollateralPledge(
-                applications,
-                collateralId,
-                securedLoanId,
-              ),
+              applications: nextApplications,
               funds,
             },
             notices: [
@@ -1063,7 +1231,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 yearIndex: state.clock.yearIndex,
                 phase: state.clock.phase,
                 code: 'COLLATERAL_PLEDGED',
-                message: `Collateral pledged: ${collateralId}${loanId.length > 0 ? ` against ${loanId}` : ''}`,
+                message: `Collateral pledged: ${collateralId}${securedLoanId.length > 0 ? ` against ${securedLoanId}` : ''}`,
               },
             ],
           },
@@ -1076,7 +1244,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             collateralValueSource: 'asset',
             borrowingHeadroomCents,
             ignoredArgs,
-            ...(loanId.length > 0 ? { loanId } : {}),
+            appliedLoanId: securedLoanId.length > 0 ? securedLoanId : null,
           },
         };
       },
@@ -1153,7 +1321,12 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         }
         let nextApplications: string[];
         try {
-          nextApplications = recordLienRelease(applications, collateralId);
+          nextApplications = recordLienRelease(
+            applications,
+            collateralId,
+            state.clock.yearIndex,
+            state.clock.day,
+          );
         } catch (error) {
           return {
             state,
@@ -1174,15 +1347,32 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             funds: state.programsState?.funds ?? {},
           },
         };
+        const releaseFunds: Record<string, number> = {
+          ...deriveCollateralFunds(releasedState),
+          credit_request_seq: sequence,
+        };
+        delete releaseFunds[collateralPayoffPaidKey(collateralId)];
+        // Mirror the pledge-side adjustment: collateral moving out of the
+        // pledged pool back into the borrowing base restores the persisted
+        // limit by the same advance so the draw ceiling stays single-counted.
+        const returnedToBase = Math.max(
+          0,
+          borrowingBaseFromState(releasedState) - borrowingBaseFromState(state),
+        );
+        const persistedLimit = lenderLineLimitCents(
+          releaseFunds,
+          state.clock.yearIndex,
+        );
+        if (persistedLimit !== null && returnedToBase > 0) {
+          releaseFunds[lenderLineLimitFundKey(state.clock.yearIndex)] =
+            persistedLimit + returnedToBase;
+        }
         return {
           state: {
             ...state,
             programsState: {
               applications: nextApplications,
-              funds: {
-                ...deriveCollateralFunds(releasedState),
-                credit_request_seq: sequence,
-              },
+              funds: releaseFunds,
             },
             notices: [
               ...state.notices,
@@ -1200,7 +1390,11 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             ],
           },
           code: 'OK',
-          data: { collateralId, released: true },
+          data: {
+            collateralId,
+            released: true,
+            remainingDebtCents: state.finance.debtCents,
+          },
         };
       },
     },
@@ -1213,7 +1407,15 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
       action: 'pay_off_lien',
       phase: 'M/A/E',
       description:
-        'Pay the outstanding operating-line debt in full to obtain the posted payoff artifact that authorises release_lien for pledged collateral.',
+        'Pay the outstanding operating-line debt in full to obtain the posted payoff artifact that authorises release_lien for pledged collateral. Pass amountCents up to the collateral advance exposure to pay down only that lien excerpt instead of the whole line.',
+      inputSchema: schemaWithExtraArgs('pay_off_lien', 'finance', {
+        amountCents: {
+          type: 'integer',
+          minimum: 1,
+          description:
+            'Optional partial operating-line principal for this collateral, bounded by the collateral advance exposure.',
+        },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const collateralId =
@@ -1249,6 +1451,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const requestedAmount = numberArg(
+          input,
+          'amountCents',
+          numberArg(input, 'amount_cents', -1),
+        );
+        const partialRequested =
+          input['amountCents'] !== undefined ||
+          input['amount_cents'] !== undefined;
         // Pay only the operating principal actually posted to the ledger.
         // Accrued interest and term loans stay outstanding so NAV and the
         // ledger cannot diverge when a lien is paid off.
@@ -1259,12 +1469,30 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const securedLoan =
           securedLoanId === null
             ? undefined
-            : (state.finance.termLoans ?? []).find(
+            : ((state.finance.termLoans ?? []).find(
                 (loan) => loan.id === securedLoanId,
-              );
+              ) ??
+              // A refinance replaces the bound loan id, so a stale binding still
+              // names the debt that now secures this pledge.
+              (state.finance.termLoans ?? []).find((loan) =>
+                loan.id.startsWith(`${securedLoanId}-refi-`),
+              ));
         if (securedLoan !== undefined && securedLoan.balanceCents > 0) {
           // A bound pledge is released only by discharging its own loan, not by
           // paying the operating line: one payoff must not unlock every pledge.
+          if (partialRequested) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                collateralId,
+                loanId: securedLoan.id,
+                reason:
+                  'a pledge bound to a term loan is released only by repaying that loan; amountCents applies to operating-line pledges only',
+                enablingTool: 'repay_term_loan',
+              },
+            };
+          }
           if (state.finance.cashCents < securedLoan.balanceCents) {
             return {
               state,
@@ -1284,7 +1512,15 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           try {
             const repaid = repayTermLoan(state, securedLoan.id);
             const nextApplications = recordLienPayoff(
-              repaid.state.programsState?.applications ?? applications,
+              // A stale binding resolved through a refinance chain is rebound
+              // to the loan that was actually discharged.
+              securedLoanId === null
+                ? (repaid.state.programsState?.applications ?? applications)
+                : rebindCollateralSecuredLoan(
+                    repaid.state.programsState?.applications ?? applications,
+                    securedLoanId,
+                    securedLoan.id,
+                  ),
               collateralId,
             );
             return {
@@ -1334,18 +1570,85 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const payoffCents = accountBalanceCents(state.ledger, 'operating_loan');
+        const operatingBalanceCents = accountBalanceCents(
+          state.ledger,
+          'operating_loan',
+        );
+        const collateralValueCents =
+          resolveCollateralValueCents(state, collateralId) ?? 0;
+        const releaseExposureCents = Math.round(
+          (collateralValueCents * COLLATERAL_ADVANCE_PCT) / 100,
+        );
+        let payoffCents = operatingBalanceCents;
+        let paidToDateCents = 0;
+        let releaseReady = true;
+        if (partialRequested) {
+          if (!Number.isSafeInteger(requestedAmount) || requestedAmount <= 0) {
+            return {
+              state,
+              code: 'INVALID_AMOUNT',
+              data: {
+                code: 'INVALID_AMOUNT',
+                collateralId,
+                amountCents: requestedAmount,
+                reason: 'amountCents must be a positive integer',
+              },
+            };
+          }
+          if (releaseExposureCents <= 0) {
+            return {
+              state,
+              code: 'INVALID_AMOUNT',
+              data: {
+                code: 'INVALID_AMOUNT',
+                collateralId,
+                reason: 'the collateral carries no lien exposure to release',
+              },
+            };
+          }
+          if (requestedAmount > releaseExposureCents) {
+            return {
+              state,
+              code: 'INVALID_AMOUNT',
+              data: {
+                code: 'INVALID_AMOUNT',
+                collateralId,
+                amountCents: requestedAmount,
+                maxReleaseCents: releaseExposureCents,
+                reason:
+                  'a partial lien payoff may not exceed the collateral advance exposure',
+                enablingTool: 'pay_off_lien',
+              },
+            };
+          }
+          const priorPaid =
+            state.programsState?.funds?.[
+              collateralPayoffPaidKey(collateralId)
+            ] ?? 0;
+          payoffCents = Math.min(requestedAmount, operatingBalanceCents);
+          paidToDateCents = Math.max(0, priorPaid) + payoffCents;
+          releaseReady = paidToDateCents >= releaseExposureCents;
+        }
         const remainingDebtCents = Math.max(
           0,
           state.finance.debtCents - payoffCents,
         );
+        const payoffApplications = releaseReady
+          ? recordLienPayoff(applications, collateralId)
+          : [...applications];
+        const payoffFunds: Record<string, number> = {
+          ...(state.programsState?.funds ?? {}),
+          ...(partialRequested
+            ? { [collateralPayoffPaidKey(collateralId)]: paidToDateCents }
+            : {}),
+        };
         if (!(payoffCents > 0)) {
           return {
             state: {
               ...state,
               programsState: {
-                applications: recordLienPayoff(applications, collateralId),
-                funds: state.programsState?.funds ?? {},
+                applications: payoffApplications,
+                funds: payoffFunds,
               },
             },
             code: 'OK',
@@ -1353,7 +1656,14 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               collateralId,
               payoffCents: 0,
               alreadyPaid: true,
-              enablingTool: 'release_lien',
+              ...(releaseReady
+                ? { enablingTool: 'release_lien' }
+                : {
+                    payoffReady: false,
+                    requiredCents: releaseExposureCents,
+                    paidCents: paidToDateCents,
+                    enablingTool: 'pay_off_lien',
+                  }),
               remainingDebtCents,
             },
           };
@@ -1406,8 +1716,8 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
             programsState: {
-              applications: recordLienPayoff(applications, collateralId),
-              funds: state.programsState?.funds ?? {},
+              applications: payoffApplications,
+              funds: payoffFunds,
             },
           },
           code: 'OK',
@@ -1415,7 +1725,17 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             collateralId,
             payoffCents,
             remainingDebtCents,
-            enablingTool: 'release_lien',
+            ...(partialRequested
+              ? {
+                  partial: true,
+                  requiredCents: releaseExposureCents,
+                  paidCents: paidToDateCents,
+                  payoffReady: releaseReady,
+                }
+              : {}),
+            ...(releaseReady
+              ? { enablingTool: 'release_lien' }
+              : { enablingTool: 'pay_off_lien' }),
           },
         };
       },
@@ -1452,6 +1772,19 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const failureEvidence = returnedPaymentFailureEvidence(state);
+        if (failureEvidence === null) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              code: 'NO_RETURNED_PAYMENT_DUE',
+              reason:
+                'a returned payment requires an overdue payable, loan default, or failed payment on record',
+              enablingTool: 'get_upcoming_obligations',
+            },
+          };
+        }
         const feeCents = RETURNED_PAYMENT_FEE_CENTS;
         const ledger = postLedgerEntry(
           state.ledger,
@@ -1478,6 +1811,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
           ),
           `${CREDIT_RATING_PREFIX}${nextRating}`,
           returnedMarker,
+          `returned_payment_verified:${failureEvidence}`,
           ...(applications.includes(holdKey) ? [] : [holdKey]),
         ];
         return {
@@ -1513,6 +1847,8 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
             priorRating,
             rating: nextRating,
             supplierHold: holdKey,
+            verified: true,
+            evidenceId: failureEvidence,
           },
         };
       },
@@ -1558,7 +1894,7 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
                 entry === SUPPLIER_HOLD_PREFIX ||
                 entry.startsWith(`${SUPPLIER_HOLD_PREFIX}:`)
               )
-            : entry !== holdKey,
+            : entry !== holdKey && entry !== SUPPLIER_HOLD_PREFIX,
         );
         const cleared = applications.length - withoutHolds.length;
         if (cleared === 0) {
@@ -1692,6 +2028,45 @@ export const financeCreditToolEntries: readonly OrderedToolDefinition[] = [
         const lot = state.inventory.find((candidate) => candidate.id === lotId);
         if (lot === undefined) {
           return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        }
+        if (!(lot.quantity > 0)) {
+          return {
+            state,
+            code: 'INELIGIBLE_COLLATERAL',
+            data: {
+              code: 'INELIGIBLE_COLLATERAL',
+              lotId,
+              reason: 'the lot has no stored grain quantity to receipt',
+              enablingTool: 'get_inventory',
+            },
+          };
+        }
+        if (!isStoredGrainLot(lot)) {
+          return {
+            state,
+            code: 'INELIGIBLE_COLLATERAL',
+            data: {
+              code: 'INELIGIBLE_COLLATERAL',
+              lotId,
+              productId: lot.productId,
+              reason:
+                'warehouse receipts cover stored grain and oilseed lots only',
+              enablingTool: 'get_inventory',
+            },
+          };
+        }
+        if ((lot.storageStructureId ?? '').trim().length === 0) {
+          return {
+            state,
+            code: 'INELIGIBLE_COLLATERAL',
+            data: {
+              code: 'INELIGIBLE_COLLATERAL',
+              lotId,
+              reason:
+                'stored grain must sit in a storage structure before a receipt is filed',
+              enablingTool: 'store_grain',
+            },
+          };
         }
         let next = state;
         try {

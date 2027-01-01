@@ -26,3 +26,47 @@ Re-derived and runtime-probed on 2026-12-29 for `prompts/testing_prompts/56-cata
 - `F-01` is an unrelated current-tree publication blocker found while exercising the `buildLeaderboard` path; it is recorded here because it blocks constructing real scored result cards from `scoreFarmRun`.
 - No regression fixture, golden file, guard, catalog, or `lat.md` document was changed during this audit.
 
+## Implementation status
+
+All findings were implemented against the current tree and verified with targeted tests on 2026-12-30. No guards, thresholds, schemas or invariants were weakened.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/runner/results.ts#NavBreakdownSchema` now declares optional `fieldTileNavCents` and `npcCapacityAdjustmentCents` | `tests/unit/runner/results.test.ts` — "accepts a live scoreFarmRun breakdown with tile and capacity fields" (1 pass) | Live `scoreFarmRun` breakdowns now build schema-valid result records (previously rejected with `/score/opening must NOT have additional properties`). |
+| F-02 | Medium | Implemented and verified | `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` compares the manifest labels against `runProvenanceFromState(state)` unconditionally; the `!stateHasSeam` escape and `hasRunProvenanceSeam` import are gone | `tests/unit/persistence/run-manifest.test.ts` — "rejects a tampered observability label without a provenance seam" (1 pass); manifest suite 4 pass | Tampered manifest labels now fail verification even when the state carries no non-enumerable provenance seam. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/facade.ts#assertCatalogHashIntegrity` (called by `createRun` and `restoreRun`) recomputes `hashCatalogBundle(catalog)` and throws `TypeError` on a forged `hash` | `tests/unit/runner/catalog-pin-resume.test.ts` — "rejects a caller-supplied catalog with a forged hash" (1 pass); suite 4 pass | Caller-supplied bundles whose declared hash does not match their contents are refused before entering a run; previously the forged pin was accepted. |
+| F-04 | Low | Implemented and verified | `src/farmbench/validity/bundles.ts#AdapterDrift` / `detectAdapterDrift` add `rulesetChanged`, `detailChanged`, `cellChanged`, `difficultyChanged`, `observabilityChanged`, `perturbationChanged`, `stanceChanged`, `inspectionProbabilityChanged`; `src/farmbench/runner/results.ts#adapterConfigDigest` includes the same five fairness knobs | `tests/unit/validity/scoring-validity.test.ts` — "archive comparison, adapter drift, retention and errata corrections are auditable" (1 pass, suite 13 pass) | Adapter drift and the adapter config digest now refuse mixed fidelity/fairness configurations, matching `buildLeaderboard`. |
+| F-05 | Low | Implemented and verified | `src/farmbench/persistence/run-manifest.ts#RunManifest` / `isRunManifest` / `writeRunManifest` / `verifyRunManifest` now carry and verify optional `spatialCellM`, `livestockDetail`, `stance`, `inspectionProbability`; `lat.md/persistence.md` updated | `tests/unit/persistence/run-manifest.test.ts` — "records and verifies run-config fidelity and stance fields" (1 pass) | Manifests bind cell size, livestock detail, stance and inspection probability directly; tampering `spatialCellM` now fails verification. |
+| F-06 | Low | Implemented and verified | `src/farmbench/cli/commands/compare-archives.ts#runCompareArchivesCommand` wires `compareRunArchives` into the CLI (registered in `src/farmbench/cli.ts`); `lat.md/cli-and-operations.md` updated | `tests/unit/cli.test.ts` — "archives and verifies a scored run using its stored run ID" (1 pass; `compare-archives` returns `compare_archives` with `identical: true` and rejects missing args) | `compareRunArchives` is no longer dead code; operators can diff two verified bundles via `farmbench compare-archives`. |
+| F-07 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts#assertCatalogHashMatches` throws `TypeError('run is missing its catalog hash pin')` when the pin is absent | `tests/unit/runner/catalog-pin-resume.test.ts` — "a run without a catalog hash pin fails closed on resume" (1 pass) | An unpinned legacy/malformed run can no longer open against an arbitrary loaded catalog. |
+
+### Verification
+
+- Targeted tests: `tests/unit/runner/catalog-pin-resume.test.ts` (4 pass), `tests/unit/persistence/run-manifest.test.ts` (4 pass), `tests/unit/runner/results.test.ts -t "live scoreFarmRun"` (1 pass), `tests/unit/validity/scoring-validity.test.ts` (13 pass), `tests/unit/cli.test.ts -t "archives and verifies"` (1 pass).
+- `bunx biome check` on all touched source/test files: 0 errors, 2 pre-existing shadowing warnings.
+- `bun run lat check`: no errors in any file touched by this work (the repo-wide run reports pre-existing errors in unrelated lat sections/tests).
+- No golden/reference artifacts were regenerated; the NavBreakdownSchema fix is additive optional fields and does not change existing scoring output or hashes.
+
+
+## Implementation status
+
+Verified against the current tree on 2026-12-30. All seven findings are implemented and covered by passing regression tests.
+
+| Id | Severity | Status | Files / symbols changed | Test evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/runner/results.ts#NavBreakdownSchema` adds optional `fieldTileNavCents` and `npcCapacityAdjustmentCents` | `tests/unit/runner/results.test.ts` — "accepts a live scoreFarmRun breakdown with tile and capacity fields" (pass, 1.78s) |
+| F-02 | Medium | Implemented and verified | `src/farmbench/persistence/run-manifest.ts#verifyRunManifest` compares `observabilityLevel` unconditionally against `runProvenanceFromState(state)`; `stateHasSeam` escape removed | `tests/unit/persistence/run-manifest.test.ts` — "rejects a tampered observability label without a provenance seam" (pass) |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/facade.ts#assertCatalogHashIntegrity` recomputes `hashCatalogBundle(catalog)` in both `createRun` and `restoreRun`, throwing `TypeError` on forged hash | `tests/unit/runner/catalog-pin-resume.test.ts` — "rejects a caller-supplied catalog with a forged hash" (pass) |
+| F-04 | Low | Implemented and verified | `src/farmbench/validity/bundles.ts#detectAdapterDrift` adds `difficultyChanged`, `observabilityChanged`, `perturbationChanged`, `stanceChanged`, `inspectionProbabilityChanged` and includes them in `requiresNewEntry`; `src/farmbench/runner/results.ts#adapterConfigDigest` includes the same five fields | `tests/unit/validity/scoring-validity.test.ts` — "archive comparison, adapter drift, retention and errata corrections are auditable" (pass) |
+| F-05 | Low | Implemented and verified | `src/farmbench/persistence/run-manifest.ts#RunManifest` adds optional `spatialCellM`, `livestockDetail`, `stance`, `inspectionProbability`; `writeRunManifest` emits them and `verifyRunManifest` validates them | `tests/unit/persistence/run-manifest.test.ts` — "records and verifies run-config fidelity and stance fields" (pass) |
+| F-06 | Low | Implemented and verified | `src/farmbench/validity/bundles.ts#compareRunArchives` wired into `src/farmbench/cli/commands/compare-archives.ts#runCompareArchivesCommand` and exposed as `farmbench compare-archives` in `src/farmbench/cli.ts` | `tests/unit/cli.test.ts` — "archives and verifies a scored run using its stored run ID" (pass) |
+| F-07 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts#assertCatalogHashMatches` throws `TypeError('run is missing its catalog hash pin')` when `recorded === undefined` | `tests/unit/runner/catalog-pin-resume.test.ts` — "a run without a catalog hash pin fails closed on resume" (pass) |
+
+### Intentional behavior changes
+
+- F-02: A manifest whose fidelity label disagrees with the state's provenance now fails verification even when `runProvenanceFromState` falls back to `state.runConfig` (no in-memory provenance seam). Callers that relied on the previous permissive label comparison will now see `false`.
+- F-03: `createRun` and `restoreRun` now reject a supplied catalog whose declared `hash` does not equal `hashCatalogBundle(catalog)`.
+- F-05: Run manifests now persist fidelity and stance fields. Legacy manifests without those keys still verify, so backward compatibility is preserved.
+- F-06: `compareRunArchives` is now reachable from the CLI; the `compare-archives` command was added to the public CLI surface.
+- F-07: A stored run with no `catalogHash` pin now fails closed on session resume instead of opening against any loaded catalog.
+

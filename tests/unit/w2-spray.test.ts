@@ -139,13 +139,17 @@ async function streak(
   alternate: boolean,
 ): Promise<WorkOrderState[]> {
   const state = await base();
-  return Array.from({ length: count }, (_, index) =>
-    completedSpray(
+  // Completed passes are pinned to an older tick so the current-day
+  // re-treatment interval does not mask the resistance gate under test.
+  const earlierOrdinalTick = 36;
+  return Array.from({ length: count }, (_, index) => ({
+    ...completedSpray(
       state,
       alternate && index % 2 === 1 ? 'herbicide-grass' : 'herbicide-broadleaf',
       index,
     ),
-  );
+    lastProgressTick: earlierOrdinalTick,
+  }));
 }
 
 describe('w2 per-mode resistance gate', () => {

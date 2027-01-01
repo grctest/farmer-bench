@@ -1,19 +1,33 @@
 /** Reports V1-V9 release evidence and exits nonzero when publication is blocked. */
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { canonicalHash } from '../src/farmbench/core/canonical.ts';
+import { exportToolSchemas } from '../src/farmbench/tools/registry.ts';
 import {
+  COMMITTED_BASELINE_DAYS,
   COMMITTED_BASELINE_GATE_INPUT,
   evaluateRecomputedBaselineReleaseGate,
   parseBaselineGateInput,
 } from '../src/farmbench/validity/baselines.ts';
-import type { CapabilityEnforcementReport } from '../src/farmbench/validity/capabilities.ts';
+import {
+  type CapabilityEnforcementReport,
+  capabilityEnforcementReport,
+  configuredSecretValues,
+  declaredToolAllowlist,
+} from '../src/farmbench/validity/capabilities.ts';
 import { buildCoverageContract } from '../src/farmbench/validity/coverage-contract.ts';
+import { buildSeedDisclosure } from '../src/farmbench/validity/disclosure.ts';
 import { collectEngineExploitEvidence } from '../src/farmbench/validity/engine-exploits.ts';
 import {
   collectArchiveEvidence,
-  collectAutomatedValidityEvidence,
+  collectAutomatedValidityEvidenceWithStance,
+  collectVerifiedNightlyEvidenceFromArtifact,
   missingEvidenceSections,
+  normalizeEvidenceInput,
   parseCalibrationEvidence,
+  type ValidityEvidenceInput,
+  validityEvidenceComplete,
 } from '../src/farmbench/validity/evidence.ts';
 import {
   assertExploitBotCoverage,
@@ -27,17 +41,19 @@ import {
   validityReleaseReport,
 } from '../src/farmbench/validity/gates.ts';
 import {
-  assertMetamorphicCoverage,
+  assertExecutedMetamorphicCoverage,
   runMetamorphicSuite,
 } from '../src/farmbench/validity/metamorphic.ts';
 import {
   buildNightlyArtifact,
+  compareNightlyBaseline,
   NIGHTLY_DRIVER_SAMPLES,
   NIGHTLY_EXAMPLE_COUNT,
   runNightlyHarness,
 } from '../src/farmbench/validity/nightly-harness.ts';
 import {
   checkRulesetParity,
+  checkStandardFlagNeutrality,
   PERFORMANCE_BASELINE,
   performanceBaselineRows,
   performanceProfileGate,
@@ -48,19 +64,30 @@ import {
   createProductionVerifiers,
   type ProductionVerifierInput,
   productionVerifiersSatisfied,
+  rankedAttemptCountFromManifest,
 } from '../src/farmbench/validity/production-verifiers.ts';
+import {
+  fairnessAttemptsFromManifest,
+  rankedAttemptCountFromBoardFile,
+} from '../src/farmbench/validity/publish-gate.ts';
+import { referenceYearStatus } from '../src/farmbench/validity/reference-artifact.ts';
+import { ENGINE_VERSION } from '../src/farmbench/version.ts';
 
 const USAGE = `Usage: bun run validity:gates -- <evidence.json> [--pretty]
         bun run validity:gates -- --self-check [--baseline committed]
           [--secret <value>]... [--public-payload <json>]... [--pretty]
          bun run validity:gates -- --nightly [--master-seed <seed>]
-           [--examples <n>] [--driver-samples <n>] [--require-minimums]
-           [--check <artifact.json>] [--out <artifact.json>] [--pretty]
+           [--examples <n>] [--driver-samples <n>] [--days <n>]
+           [--include-year-drivers] [--smoke]
+           [--check <baseline-or-artifact.json>] [--out <artifact.json>]
+           [--pretty]
          bun run validity:gates -- --profile [--out <profile.json>] [--pretty]
          bun run validity:gates -- --collect [--base <evidence.json>]
           [--archive <runDir>]... [--calibration-evidence <v8.json>]
           [--baseline <baselines.json>|committed]
+          [--nightly-artifact <artifact.json>]
           [--season-seed <seed>] [--archive-dir <runId>=<runDir>]...
+          [--board <board.json>] [--attempts <season-manifest.json>]
           [--secret <value>]... [--public-payload <json>]...
           [--out <evidence.json>] [--pretty]
 
@@ -72,15 +99,20 @@ publication is blocked or the evidence file is invalid.
 bots, capability enforcement, performance budgets and ruleset parity) without
 model calls and also reports the automatically collected gate evidence.
 --secret supplies real credential values and --public-payload supplies
-published artifacts (inline JSON or raw text) for the V9 disclosure scan.
+published artifacts (inline JSON or raw text) for the V9 disclosure scan. When
+--secret is omitted the configured credential environment values are scanned,
+and the collected evidence record itself is always a scanned public payload; a
+record with zero scanned secrets or payloads fails V9 closed.
 
 --nightly runs the M9-06 nightly gate (${NIGHTLY_EXAMPLE_COUNT} randomized
 invariant examples plus driver determinism/band samples by default) and reports
-the hashed blocking artifact. --examples and --driver-samples lower the counts
-for a regression probe; --require-minimums makes below-minimum counts block in
-addition to real invariant/driver failures. --out writes the full artifact to
-a file. --check compares reportHash and the promoted seedSetHash to a prior
-artifact; exit 1 when the report is blocked or either field differs.
+the hashed blocking artifact. The gate is fail-closed by default: below-minimum
+counts block unless --smoke opts out for an advisory probe. --examples,
+--driver-samples and --days lower or widen the sample shape, and
+--include-year-drivers adds the year-granularity drivers to the horizon.
+--out writes the full artifact to a file. --check compares reportHash and the
+promoted seedSetHash to a committed baseline pin or a prior artifact; exit 1
+when the report is blocked or either field differs.
 
 --profile emits a canonical-hashed benchmark-shaped profile. --out writes it
 to a file; a missing committed label, a parity mismatch, or a p95 above the
@@ -88,8 +120,18 @@ committed baseline tolerance fails closed.
 
 --collect builds M13-09 evidence from deterministic exploit/dominance/security
 checks plus verified run archives and calibration evidence. Externally-derived
-sections can be supplied with --base and still fail closed when absent. --secret
-and --public-payload feed the same measured V9 scan as --self-check.
+sections can be supplied with --base and still fail closed when absent. --base
+accepts either flat input keys (committedSeedSetHash, models, outcomes, archives,
+golden, referencePolicy, calibration, security, stanceSeparability,
+rankedAttemptCount, nightly, disclosure, authority, portableSeals, runtimeReprobe,
+operatorEvidenceIntegrity, catalogProvenance, architecture, baseline,
+committedRulesHash, committedScoringHash) or nested sections v1-v13 plus
+nightly/disclosure; any other key is rejected. --secret
+and --public-payload feed the same measured V9 scan as --self-check. When
+--season-seed (or FARMBENCH_SEASON_SEED) and two --archive transcripts are
+supplied, --collect builds the V12 disclosure section from the operator seed
+and the archive prompt transcripts; the published section carries the
+commitment and artifacts, never the seed.
 --baseline wires the M9-12 baseline release gate: the supplied
 operator-baseline file is evaluated and reported alongside the V1-V9 report,
 and a failing baseline gate also exits nonzero.`;
@@ -178,11 +220,12 @@ async function runNightly(
   args: readonly string[],
   pretty: boolean,
 ): Promise<number> {
-  assertMetamorphicCoverage();
-  assertExploitBotCoverage();
+  assertExecutedMetamorphicCoverage();
+  await assertExploitBotCoverage({ requireExecuted: true });
   const masterSeed = argumentValue(args, '--master-seed') ?? 'nightly';
   let examples: number;
   let driverSamples: number;
+  let days: number;
   try {
     examples = countOption(args, '--examples', NIGHTLY_EXAMPLE_COUNT);
     driverSamples = countOption(
@@ -190,18 +233,27 @@ async function runNightly(
       '--driver-samples',
       NIGHTLY_DRIVER_SAMPLES,
     );
+    days = countOption(args, '--days', 1);
+    if (days < 1) {
+      throw new RangeError('--days must be a positive integer');
+    }
   } catch (error) {
     console.error(
       `Invalid nightly options: ${error instanceof Error ? error.message : String(error)}`,
     );
     return 1;
   }
-  const requireMinimums = args.includes('--require-minimums');
+  // The gate is fail-closed by default: a below-minimum run looks like a gate
+  // run, so only an explicit `--smoke` may downgrade it to an advisory probe.
+  const smoke = args.includes('--smoke');
+  const requireMinimums = !smoke;
+  const includeYearDrivers = args.includes('--include-year-drivers');
   const report = await runNightlyHarness({
     masterSeed,
     examples,
     driverSamples,
-    days: 1,
+    days,
+    includeYearDrivers,
     requireMinimums,
   });
   const artifact = buildNightlyArtifact(masterSeed, report);
@@ -209,8 +261,12 @@ async function runNightly(
     masterSeed,
     examples,
     driverSampleCount: driverSamples,
+    days,
+    includeYearDrivers,
     requireMinimums,
+    belowMinimums: report.belowMinimums,
     seedSetHash: report.seedSetHash,
+    driversSelected: report.driversSelected,
     driversSampled: report.driversSampled,
     horizonsSampled: report.horizonsSampled,
     yearDriversIncluded: report.yearDriversIncluded,
@@ -218,35 +274,16 @@ async function runNightly(
   const checkPath = argumentValue(args, '--check');
   let artifactCheck:
     | {
-        readonly expectedReportHash: string;
+        readonly expectedReportHash: string | null;
         readonly expectedSeedSetHash: string | null;
         readonly matched: boolean;
+        readonly failures: readonly string[];
       }
     | undefined;
   if (checkPath !== undefined) {
     try {
-      const expected = JSON.parse(await Bun.file(checkPath).text()) as {
-        readonly reportHash?: unknown;
-        readonly seedSetHash?: unknown;
-        readonly report?: { readonly seedSetHash?: unknown };
-      };
-      if (typeof expected.reportHash !== 'string') {
-        throw new TypeError('nightly artifact must contain reportHash');
-      }
-      const nestedSeedSetHash = expected.report?.seedSetHash;
-      const expectedSeedSetHash =
-        typeof expected.seedSetHash === 'string'
-          ? expected.seedSetHash
-          : typeof nestedSeedSetHash === 'string'
-            ? nestedSeedSetHash
-            : null;
-      artifactCheck = {
-        expectedReportHash: expected.reportHash,
-        expectedSeedSetHash,
-        matched:
-          expected.reportHash === artifact.reportHash &&
-          expectedSeedSetHash === report.seedSetHash,
-      };
+      const expected: unknown = JSON.parse(await Bun.file(checkPath).text());
+      artifactCheck = compareNightlyBaseline(artifact, expected);
     } catch (error) {
       console.error(
         `Unable to read nightly artifact: ${error instanceof Error ? error.message : String(error)}`,
@@ -260,8 +297,12 @@ async function runNightly(
     blocked: report.blocked,
     reportHash: artifact.reportHash,
     ...(artifactCheck === undefined ? {} : { artifactCheck }),
-    exampleFailures: report.exampleFailures.slice(0, 20),
+    // Emitted in full: a truncated failure list lets a reviewer read the
+    // summary and miss the failures that blocked the gate.
+    exampleFailureCount: report.exampleFailures.length,
+    exampleFailures: report.exampleFailures,
     metamorphicFailures: report.metamorphicFailures,
+    endToEndFailures: report.endToEndFailures,
     exploitViolations: report.exploitSamples.flatMap(
       (sample) => sample.violations,
     ),
@@ -297,16 +338,38 @@ async function runProfile(
   const missingLabels = expectedLabels.filter(
     (label) => !presentLabels.includes(label),
   );
-  const parity = profile.samples.find(
-    (sample) => sample.parity !== undefined,
-  )?.parity;
+  const gridSample = profile.samples.find(
+    (sample) => sample.label === 'grid_night_close',
+  );
+  const parity = gridSample?.parity;
+  // The required per-shard array is authoritative; the aggregate `parity`
+  // record (shardCount 0 sentinel) is a summary and cannot stand in for it.
+  const parityEntries = gridSample?.parities ?? [];
   const parityView = {
+    shardCount: parity?.shardCount ?? 0,
     syncValue: parity?.syncValue ?? 0,
     shardedValue: parity?.shardedValue ?? 0,
     delta: parity === undefined ? 0 : parity.shardedValue - parity.syncValue,
-    bitIdentical: parity?.bitIdentical ?? false,
+    bitIdentical:
+      parityEntries.length > 0
+        ? parityEntries.every((entry) => entry.bitIdentical)
+        : parity?.bitIdentical === true,
+    checksumIdentical:
+      parityEntries.length > 0
+        ? parityEntries.every((entry) => entry.checksumIdentical)
+        : parity?.checksumIdentical === true,
     workerCounts: parity?.workerCounts ?? { sync: 0, sharded: 0 },
-    pass: parity?.pass === true,
+    pass:
+      parityEntries.length > 0 && parityEntries.every((entry) => entry.pass),
+    parities: parityEntries.map((entry) => ({
+      shardCount: entry.shardCount,
+      syncValue: entry.syncValue,
+      shardedValue: entry.shardedValue,
+      delta: entry.shardedValue - entry.syncValue,
+      bitIdentical: entry.bitIdentical,
+      checksumIdentical: entry.checksumIdentical,
+      pass: entry.pass,
+    })),
   };
   const labelCoverage = {
     expected: expectedLabels,
@@ -327,7 +390,19 @@ async function runProfile(
     baselineComparison,
     parity: parityView,
     labelCoverage,
-    pass: labelCoverage.pass && parityView.pass && comparison.pass,
+    rulesetParity: profile.rulesetParity ?? null,
+    identity: {
+      seed: profile.seed ?? null,
+      catalogHash: profile.catalogHash ?? null,
+      rulesetId: profile.rulesetId ?? null,
+      spatial: profile.spatial ?? null,
+      realismDomainsActive: profile.realismDomainsActive === true,
+    },
+    pass:
+      labelCoverage.pass &&
+      parityView.pass &&
+      comparison.pass &&
+      profile.rulesetParity?.pass === true,
   };
   const artifact = { ...payload, hash: canonicalHash(payload) };
   const outPath = argumentValue(args, '--out');
@@ -359,6 +434,9 @@ async function runSelfCheck(
     readonly failures: readonly string[];
   };
   readonly rulesetParity: Awaited<ReturnType<typeof checkRulesetParity>>;
+  readonly standardFlagNeutrality: Awaited<
+    ReturnType<typeof checkStandardFlagNeutrality>
+  >;
   readonly evidence: Awaited<
     ReturnType<typeof collectAutomatedValidityEvidence>
   >;
@@ -372,8 +450,8 @@ async function runSelfCheck(
   >;
   readonly pass: boolean;
 }> {
-  assertMetamorphicCoverage();
-  assertExploitBotCoverage();
+  assertExecutedMetamorphicCoverage();
+  await assertExploitBotCoverage({ requireExecuted: true });
   const metamorphic = runMetamorphicSuite();
   const exploits = runExploitBotSuite();
   const frontierExploits = runAdvancedSystemsExploitChecks();
@@ -387,25 +465,43 @@ async function runSelfCheck(
     failures: selfCheckProfileGate.failures,
   };
   const rulesetParity = await checkRulesetParity();
-  const evidence = collectAutomatedValidityEvidence({
-    ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
-    ...(scanInput.publicPayloads.length === 0
-      ? {}
-      : { publicPayloads: scanInput.publicPayloads }),
-  });
-  const security = evidence.v9;
-  const capabilities: CapabilityEnforcementReport = {
-    declaredToolsOnly: security?.declaredToolsOnly ?? false,
-    forbiddenCapabilities: security?.forbiddenCapabilities ?? [],
-    exposedSecrets: security?.exposedSecrets ?? [],
-    pass:
-      security?.declaredToolsOnly === true &&
-      security.forbiddenCapabilities.length === 0 &&
-      security.exposedSecrets.length === 0,
+  const standardFlagNeutrality = await checkStandardFlagNeutrality();
+  const evidence = {
+    ...(await collectAutomatedValidityEvidenceWithStance({
+      ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
+      ...(scanInput.publicPayloads.length === 0
+        ? {}
+        : { publicPayloads: scanInput.publicPayloads }),
+    })),
+    performance: {
+      suitePass: performance.pass,
+      suiteFailures: performance.failures,
+      suiteAdvisoryFailures: performance.advisoryFailures,
+      profilePass: performanceParity.pass,
+      profileFailures: performanceParity.failures,
+    },
   };
+  // Recompute the V9 record from fresh measurements instead of projecting the
+  // collected evidence, so a collector bug cannot hide a clean capability
+  // verdict: the boundary comes from the committed allowlist and the secret
+  // scan covers the collected evidence record as a public payload.
+  const capabilities = capabilityEnforcementReport({
+    declaredTools: declaredToolAllowlist(),
+    exposedTools: exportToolSchemas().map((schema) => schema.name),
+    secrets: scanInput.secrets,
+    publicPayloads: [evidence, ...scanInput.publicPayloads],
+  });
+  const baselineGate = options.baseline
+    ? await evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)
+    : undefined;
   const production = await createProductionVerifiers({
-    ...productionInputFromArgs([]),
+    ...productionInputFromArgs(options.args ?? []),
+    publicPayloads: [evidence, ...scanInput.publicPayloads],
+    ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
     collectHarnessEvidence: true,
+    // Fold the recomputed operator-baseline verdict into V11's baseline
+    // dimension instead of trusting the nightly harness's own verdict.
+    ...(baselineGate === undefined ? {} : { baselinePass: baselineGate.pass }),
   });
   const release = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
@@ -417,10 +513,8 @@ async function runSelfCheck(
     capabilities.pass &&
     performance.pass &&
     performanceParity.pass &&
-    rulesetParity.pass;
-  const baselineGate = options.baseline
-    ? await evaluateRecomputedBaselineReleaseGate(COMMITTED_BASELINE_GATE_INPUT)
-    : undefined;
+    rulesetParity.pass &&
+    standardFlagNeutrality.pass;
   return {
     kind: 'validity_self_check',
     metamorphic,
@@ -432,6 +526,7 @@ async function runSelfCheck(
     performanceProfile,
     performanceParity,
     rulesetParity,
+    standardFlagNeutrality,
     evidence,
     release,
     harnessPass,
@@ -446,82 +541,11 @@ async function runSelfCheck(
   };
 }
 
-type EvidenceInput = Parameters<typeof collectAutomatedValidityEvidence>[0];
-
-function normalizeEvidenceBase(base: Record<string, unknown>): {
-  readonly input: EvidenceInput;
-  readonly extra: ValidityEvidence;
-} {
-  const nested = base['evidence'];
-  const source =
-    nested !== null && typeof nested === 'object' && !Array.isArray(nested)
-      ? (nested as Record<string, unknown>)
-      : base;
-  const sectionKeys = Object.keys(source).filter((key) => /^v\d+$/.test(key));
-  const inputKeys = new Set([
-    'committedSeedSetHash',
-    'models',
-    'outcomes',
-    'archives',
-    'golden',
-    'referencePolicy',
-    'exploits',
-    'dominance',
-    'calibration',
-    'security',
-    'collectDeterministicChecks',
-    'secrets',
-    'publicPayloads',
-  ]);
-  const sectionIds = new Set([
-    'v1',
-    'v2',
-    'v3',
-    'v4',
-    'v5',
-    'v6',
-    'v7',
-    'v8',
-    'v9',
-    'v10',
-  ]);
-  const unknown = Object.keys(source).filter(
-    (key) => !inputKeys.has(key) && !sectionIds.has(key),
-  );
-  if (unknown.length > 0) {
-    throw new TypeError(
-      `unsupported key in --base evidence: ${unknown.join(', ')}`,
-    );
-  }
-  if (sectionKeys.length === 0) {
-    return { input: source as EvidenceInput, extra: {} };
-  }
-  const sections = source as ValidityEvidence;
-  const v1 = sections.v1;
-  return {
-    input: {
-      ...(Object.fromEntries(
-        Object.entries(source).filter(([key]) => inputKeys.has(key)),
-      ) as EvidenceInput),
-      ...(v1 === undefined
-        ? {}
-        : {
-            committedSeedSetHash: v1.committedSeedSetHash,
-            models: v1.models,
-          }),
-      ...(sections.v2 === undefined ? {} : { outcomes: sections.v2.outcomes }),
-      ...(sections.v3 === undefined ? {} : { archives: sections.v3.archives }),
-      ...(sections.v4 === undefined ? {} : { golden: sections.v4 }),
-      ...(sections.v5 === undefined ? {} : { referencePolicy: sections.v5 }),
-      ...(sections.v6 === undefined ? {} : { exploits: sections.v6 }),
-      ...(sections.v7 === undefined ? {} : { dominance: sections.v7 }),
-      ...(sections.v8 === undefined
-        ? {}
-        : { calibration: sections.v8.metrics }),
-      ...(sections.v9 === undefined ? {} : { security: sections.v9 }),
-    },
-    extra: sections.v10 === undefined ? {} : { v10: sections.v10 },
-  };
+/** Normalizes `--base` with the same strict-key schema the publish path uses. */
+function normalizeEvidenceBase(
+  base: Record<string, unknown>,
+): ValidityEvidenceInput {
+  return normalizeEvidenceInput(base, { strictKeys: true });
 }
 
 /** Builds production verifier inputs from operator-supplied CLI/env values. */
@@ -541,10 +565,32 @@ function productionInputFromArgs(
   }
   const seed = seasonSeed ?? process.env['FARMBENCH_SEASON_SEED'];
   const seasonSalt = salt ?? process.env['FARMBENCH_SEASON_SEED_SALT'];
+  const extra = argumentValue(args, '--dominance-seeds');
+  const dominanceSeeds =
+    extra === undefined ? undefined : countOption(args, '--dominance-seeds', 4);
+  if (dominanceSeeds !== undefined && dominanceSeeds < 4) {
+    throw new RangeError('--dominance-seeds must be at least 4');
+  }
+  const attemptsPath = argumentValue(args, '--attempts');
+  const rankedAttemptCount =
+    attemptsPath === undefined
+      ? undefined
+      : rankedAttemptCountFromManifest(
+          JSON.parse(readFileSync(attemptsPath, 'utf8')),
+        );
   return {
     ...(seed === undefined || seed.length === 0 ? {} : { seasonSeed: seed }),
     ...(seasonSalt === undefined ? {} : { seasonSeedSalt: seasonSalt }),
     archiveDirectories,
+    ...(attemptsPath === undefined
+      ? {}
+      : {
+          attempts: fairnessAttemptsFromManifest(
+            JSON.parse(readFileSync(attemptsPath, 'utf8')),
+          ),
+        }),
+    ...(rankedAttemptCount === undefined ? {} : { rankedAttemptCount }),
+    ...(dominanceSeeds === undefined ? {} : { dominanceSeeds }),
   };
 }
 
@@ -584,12 +630,18 @@ function countOption(
   return value;
 }
 
-/** Secret scan inputs supplied by the operator on the CLI. */
+/** Secret scan inputs supplied by the operator on the CLI.
+ *
+ * Without an explicit `--secret`, the configured credential VALUES from the
+ * operator environment are scanned; V9 fails closed when neither is present,
+ * so an unconfigured scan can never be published as `pass: true`.
+ */
 function secretScanInputFromArgs(args: readonly string[]): {
   readonly secrets: readonly string[];
   readonly publicPayloads: readonly unknown[];
 } {
-  const secrets = argumentValues(args, '--secret');
+  const provided = argumentValues(args, '--secret');
+  const secrets = provided.length === 0 ? configuredSecretValues() : provided;
   const publicPayloads = argumentValues(args, '--public-payload').map((raw) => {
     try {
       return JSON.parse(raw) as unknown;
@@ -600,17 +652,77 @@ function secretScanInputFromArgs(args: readonly string[]): {
   return { secrets, publicPayloads };
 }
 
+/** Operator-supplied seed and adapter transcripts that can build V12 evidence. */
+function disclosureInputsFromArgs(args: readonly string[]): {
+  readonly seed: string;
+  readonly salt?: string;
+  readonly archiveDirectories: readonly string[];
+} | null {
+  const seed =
+    argumentValue(args, '--season-seed') ??
+    process.env['FARMBENCH_SEASON_SEED'];
+  if (seed === undefined || seed.length === 0) return null;
+  const archiveDirectories = argumentValues(args, '--archive');
+  if (archiveDirectories.length < 2) return null;
+  const salt =
+    argumentValue(args, '--season-seed-salt') ??
+    process.env['FARMBENCH_SEASON_SEED_SALT'];
+  return {
+    seed,
+    ...(salt === undefined || salt.length === 0 ? {} : { salt }),
+    archiveDirectories,
+  };
+}
+
+/**
+ * Builds the V12 disclosure section from the operator-held seed and the two
+ * adapter transcripts, so seed disclosure is produced by a release step
+ * instead of being an unreachable evidence key. The published section carries
+ * only the commitment and the public artifacts, never the raw seed.
+ */
+async function disclosureEvidenceFromArgs(
+  args: readonly string[],
+  publicArtifacts: readonly unknown[],
+): Promise<ValidityEvidence['disclosure'] | undefined> {
+  const inputs = disclosureInputsFromArgs(args);
+  if (inputs === null) return undefined;
+  const [firstDirectory, secondDirectory] = inputs.archiveDirectories;
+  if (firstDirectory === undefined || secondDirectory === undefined) {
+    return undefined;
+  }
+  try {
+    const readTranscript = async (
+      directory: string,
+    ): Promise<readonly unknown[] | null> => {
+      const parsed: unknown = JSON.parse(
+        await Bun.file(join(directory, 'transcript.json')).text(),
+      );
+      return Array.isArray(parsed) ? parsed : null;
+    };
+    const first = await readTranscript(firstDirectory);
+    const second = await readTranscript(secondDirectory);
+    if (first === null || second === null) return undefined;
+    return {
+      commitment: buildSeedDisclosure(inputs.seed, inputs.salt ?? '')
+        .commitment,
+      ...(inputs.salt === undefined ? {} : { salt: inputs.salt }),
+      publicArtifacts,
+      first: first as never,
+      second: second as never,
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** Run collection. */
 async function runCollection(
   args: readonly string[],
   pretty: boolean,
 ): Promise<number> {
-  assertMetamorphicCoverage();
-  assertExploitBotCoverage();
-  let base: {
-    readonly input: EvidenceInput;
-    readonly extra: ValidityEvidence;
-  } = { input: {}, extra: {} };
+  assertExecutedMetamorphicCoverage();
+  await assertExploitBotCoverage({ requireExecuted: true });
+  let base: ValidityEvidenceInput = {};
   const basePath = argumentValue(args, '--base');
   if (basePath !== undefined) {
     try {
@@ -645,6 +757,57 @@ async function runCollection(
       : await collectArchiveEvidence(
           archiveDirectories.map((directory) => ({ directory })),
         );
+  // V10's submitted count can come from the board, but the independent
+  // recompute comes only from the sealed attempts manifest: a board without a
+  // manifest still fails V10 closed.
+  const boardPath = argumentValue(args, '--board');
+  let boardRankedCount: number | undefined;
+  if (boardPath !== undefined) {
+    try {
+      boardRankedCount = rankedAttemptCountFromBoardFile(
+        boardPath,
+        argumentValue(args, '--attempts'),
+      );
+    } catch (error) {
+      console.error(
+        `Unable to read board attempts: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
+  // Fail closed before the expensive baseline, harness, nightly and performance
+  // sweeps: a bundle that cannot satisfy the strict gate set should not pay
+  // ~18 minutes to discover that. V11 is synthesized by the nightly verifier
+  // and V13 is collected by the automated collector, so only the
+  // externally-derived sections count here.
+  const requiredSections: readonly (readonly [string, boolean])[] = [
+    [
+      'V1',
+      base.committedSeedSetHash !== undefined && base.models !== undefined,
+    ],
+    ['V2', base.outcomes !== undefined],
+    ['V3', archives !== undefined || base.archives !== undefined],
+    ['V4', base.golden !== undefined],
+    ['V5', base.referencePolicy !== undefined],
+    ['V8', calibration !== undefined || base.calibration !== undefined],
+    [
+      'V10',
+      base.rankedAttemptCount !== undefined || boardRankedCount !== undefined,
+    ],
+    [
+      'V12',
+      base.disclosure !== undefined || disclosureInputsFromArgs(args) !== null,
+    ],
+  ];
+  const absentSections = requiredSections
+    .filter(([, present]) => !present)
+    .map(([id]) => id);
+  if (absentSections.length > 0) {
+    console.error(
+      `Validity evidence cannot reach the strict profile; absent sections: ${absentSections.join(', ')}`,
+    );
+    return 1;
+  }
   const baselinePath = argumentValue(args, '--baseline');
   let baselineGate:
     | Awaited<ReturnType<typeof evaluateRecomputedBaselineReleaseGate>>
@@ -675,18 +838,47 @@ async function runCollection(
   const exploits = staticExploits;
   const scanInput = secretScanInputFromArgs(args);
   const coverageContract = buildCoverageContract();
-  const evidence = {
-    ...collectAutomatedValidityEvidence({
-      ...base.input,
+  const collectedEvidence = {
+    ...(await collectAutomatedValidityEvidenceWithStance({
+      ...base,
       ...(archives === undefined ? {} : { archives }),
       ...(calibration === undefined ? {} : { calibration }),
+      ...(base.rankedAttemptCount !== undefined ||
+      boardRankedCount === undefined
+        ? {}
+        : { rankedAttemptCount: boardRankedCount }),
       ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
       ...(scanInput.publicPayloads.length === 0
         ? {}
         : { publicPayloads: scanInput.publicPayloads }),
       exploits,
-    }),
-    ...base.extra,
+    })),
+    // Persist the strict recompute verdict with the evidence so a later
+    // publication step cannot lose it: without `--baseline` the gate reads
+    // this section and fails closed if it is absent or stale.
+    ...(baselineGate === undefined
+      ? {}
+      : {
+          baseline: {
+            pass: baselineGate.pass,
+            engineVersion:
+              baselineGate.provenance?.engineVersion ?? ENGINE_VERSION,
+            days: baselineGate.provenance?.days ?? COMMITTED_BASELINE_DAYS,
+            baselineIds: baselineGate.baselineIds,
+            failures: baselineGate.failures,
+            ...(baselineGate.provenance === undefined
+              ? {}
+              : {
+                  rows: baselineGate.provenance.rows.map((row) => ({
+                    driverId: row.driverId,
+                    seedDigest: row.seedDigest,
+                    navMatches: row.navMatches,
+                    hashMatches: row.hashMatches,
+                    outcomeMatches: row.outcomeMatches,
+                  })),
+                }),
+          },
+        }),
   };
   const performanceProfile = await runPerformanceProfile();
   const collectionProfileGate = performanceProfileGate(performanceProfile, {
@@ -696,20 +888,105 @@ async function runCollection(
     pass: collectionProfileGate.pass,
     failures: collectionProfileGate.failures,
   };
+  // Ruleset parity is folded into the release decision: the profile carries
+  // the seed-1 verdict and the collection must fail closed without it.
+  const rulesetParity = performanceProfile.rulesetParity;
   const performance = await runPerformanceSuite();
+  // Persist the performance verdict inside the evidence so the publication gate
+  // cannot approve a run the collection step would reject.
+  let evidence: ValidityEvidence = {
+    ...collectedEvidence,
+    performance: {
+      suitePass: performance.pass,
+      suiteFailures: performance.failures,
+      suiteAdvisoryFailures: performance.advisoryFailures,
+      profilePass: performanceParity.pass,
+      profileFailures: performanceParity.failures,
+    },
+  };
+  // V12 must be produced by a release step, not only by hand-authored base
+  // evidence: when the operator supplies the season seed and two adapter
+  // archives, the disclosure section is built here from their transcripts and
+  // a snapshot of the evidence record (which must not contain the seed).
+  if (evidence.disclosure === undefined) {
+    const produced = await disclosureEvidenceFromArgs(args, [
+      structuredClone(evidence),
+      ...scanInput.publicPayloads,
+    ]);
+    if (produced !== undefined) {
+      evidence = { ...evidence, disclosure: produced };
+    }
+  }
+  // The release path writes the nightly artifact once and both steps consume
+  // it: the collection either verifies a persisted artifact (re-deriving its
+  // report hash) or pays for its own sweep. It never runs the sweep twice.
+  const nightlyArtifactPath = argumentValue(args, '--nightly-artifact');
+  let nightlyArtifact:
+    | Awaited<ReturnType<typeof collectVerifiedNightlyEvidenceFromArtifact>>
+    | undefined;
+  if (nightlyArtifactPath !== undefined) {
+    try {
+      nightlyArtifact =
+        await collectVerifiedNightlyEvidenceFromArtifact(nightlyArtifactPath);
+    } catch (error) {
+      console.error(
+        `Unable to verify nightly artifact: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return 1;
+    }
+  }
   const production = await createProductionVerifiers({
     ...productionInputFromArgs(args),
+    // The published evidence record is itself a public payload: the V9 secret
+    // scan must cover it alongside any operator-supplied artifacts.
+    publicPayloads: [evidence, ...scanInput.publicPayloads],
+    ...(scanInput.secrets.length === 0 ? {} : { secrets: scanInput.secrets }),
+    // V7's recompute must use the same sweep size the submitted evidence
+    // claims; a stricter sweep than four is verified instead of mismatching.
+    ...(evidence.v7?.seeds === undefined
+      ? {}
+      : { dominanceSeeds: evidence.v7.seeds }),
     // Collect executed coverage and the nightly sweep on the release path so
     // V13 is verified against a fresh measurement instead of a null verifier.
     collectHarnessEvidence: true,
+    // V11's baseline dimension is the recomputed operator-baseline gate, not
+    // the nightly harness's own verdict.
+    ...(baselineGate === undefined ? {} : { baselinePass: baselineGate.pass }),
+    ...(nightlyArtifact === undefined
+      ? {}
+      : { harness: { nightly: async () => nightlyArtifact } }),
   });
+  const referenceStatus = referenceYearStatus();
+  // Cite the reference-year artifact and the V5 recompute verdict beside the
+  // gate report: the full driver drift check stays the `reference-check`
+  // release step, but the collection can no longer be silent about it.
+  const referenceCheck = {
+    artifact: 'docs/reference/scripted-year-baseline.json',
+    present: referenceStatus.present,
+    sealed: referenceStatus.sealed && referenceStatus.sealedValid,
+    years: referenceStatus.years,
+    attempts: referenceStatus.attempts,
+    profitable: referenceStatus.profitable,
+    harvestedCropLots: referenceStatus.harvestedCropLots,
+    attemptsHash: referenceStatus.attemptsHash,
+    v5EvidenceAvailable: production.results.referencePolicy !== null,
+    driftCheckCommand: referenceStatus.driftCheck,
+    note: referenceStatus.note,
+  };
   const report = validityReleaseReport(evidence, production.verifiers);
   const verifiersSatisfied = productionVerifiersSatisfied(evidence, production);
+  // Shared completeness policy: the publication gate and the collection
+  // verdict must not drift. Performance stays an explicit separate condition.
+  const evidenceComplete = validityEvidenceComplete(
+    evidence,
+    production.verifiers,
+  );
   const publishable =
-    report.publishable &&
+    evidenceComplete &&
     verifiersSatisfied &&
     performanceParity.pass &&
-    performance.pass;
+    performance.pass &&
+    rulesetParity?.pass === true;
   const output = {
     kind: 'validity_evidence_collection',
     evidence,
@@ -717,11 +994,14 @@ async function runCollection(
     coverageContract,
     performanceProfile,
     performanceParity,
+    rulesetParity: rulesetParity ?? null,
     performance,
     engineExploits,
     report,
     verifierResults: production.results,
+    referenceCheck,
     verifiersSatisfied,
+    evidenceComplete,
     publishable,
     missing: missingEvidenceSections(evidence, production.verifiers),
     ...(baselineGate === undefined ? {} : { baselineGate }),

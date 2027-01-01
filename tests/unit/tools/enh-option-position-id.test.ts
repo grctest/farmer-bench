@@ -23,7 +23,7 @@ function optionArgs(
   return {
     contractId: 'opt-corn-call-dec',
     side: 'long',
-    quantity: 1_000,
+    quantity: 5_000,
     strikeCentsPerUnit: 500,
     expiresDay: 320,
     ...overrides,

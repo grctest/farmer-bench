@@ -37,3 +37,5 @@ Publishes `power`, `available`, `generatorKw`, `generatorFuelL`, `autoTransfer`,
 | Last execution missing from status | `operations.ts#get_automation_status` | source-verified (finding F-V1) |
 
 **Stage verdict:** Partially functional (source-verified) — one Low disclosure gap (F-V1). Runtime not re-probed.
+
+**Post-implementation update (2026-12-31):** F-V1 is fixed. `get_automation_status` now publishes `lastNight` and per-asset `lastRun`; covered by `tests/unit/entity-readiness/automation-ventilation-controller.test.ts`. Stage verdict is now fully functional for this scope.

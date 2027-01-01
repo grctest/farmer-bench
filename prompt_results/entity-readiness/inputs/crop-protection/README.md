@@ -14,10 +14,27 @@ Re-derived from current source on 2026-12-29. Source-first pass: no `bun test`, 
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (technical support).** All six source-verified defects from
+this audit (F-CP1..F-CP6) are implemented and verified by regression tests; see
+[Implementation status](findings-and-fixes.md#implementation-status-2026-12-29-follow-up-pass).
 
-- **Technical support: partial.** The end-to-end loop traces in source: catalog identity, purchase, delivery, work-order creation, scheduler completion, inventory debit, field chemical state, resistance, observation, ledger/NAV and invariants all resolve to live callers. Six source-verified defects remain: the documented `rate_l_ac` alias bypasses the boundary `LABEL_RATE_EXCEEDED` pre-check (F-CP1); stock expiry is a lot-id substring rather than a shelf life and its storage seam is dead (F-CP2); the duplicate-spray gate only sees completed orders (F-CP3); an insufficient-inventory spray reports `QUEUED`/`workOrderStatus: queued` without creating a work order (F-CP4); the annual cap is only a violation under the default standard policy (F-CP5); and `expiredStockOverride` records an expired-stock violation on in-date stock (F-CP6).
-- **Economic result: not evidenced.** No fixed-seed 365-day run was executed, so no profitability claim is made. Source-derived arithmetic shows the pass cost is state-dependent: a full-rate `herbicide-broadleaf` pass costs $46.25/ac while the default 0.15 weed seedbank yields only a ~2.25% yield penalty (~$22.80/ac on a 220 bu/ac, $4.60/bu corn ceiling); the pass only pays at high seedbank or pest/disease pressure.
+- **Technical support: complete.** The end-to-end loop traces in source and is
+  now enforced: catalog identity, purchase, delivery (with a real shelf-life
+  stamp), work-order creation, scheduler completion, inventory debit, field
+  chemical state, resistance, observation, ledger/NAV and invariants all resolve
+  to live callers. The `rate_l_ac` alias shares the label-rate path (F-CP1),
+  stock expiry is a delivery-stamped shelf life with a clock gate and an
+  `get_inventory` readout (F-CP2), the duplicate-spray gate sees live orders
+  (F-CP3), an inventory shortfall is a rejection rather than a phantom queue
+  (F-CP4), the annual ceiling contract is documented as priced-under-standard /
+  blocked-under-strict (F-CP5), and `expiredStockOverride` only speaks for
+  actually expired stock (F-CP6).
+- **Economic result: not evidenced.** No fixed-seed 365-day run was executed in
+  either pass, so no profitability claim is made. Source-derived arithmetic
+  shows the pass cost is state-dependent: a full-rate `herbicide-broadleaf` pass
+  costs $46.25/ac while the default 0.15 weed seedbank yields only a ~2.25%
+  yield penalty (~$22.80/ac on a 220 bu/ac, $4.60/bu corn ceiling); the pass
+  only pays at high seedbank or pest/disease pressure.
 
 ## Evidence classes
 
@@ -28,14 +45,18 @@ Re-derived from current source on 2026-12-29. Source-first pass: no `bun test`, 
 
 ## Findings summary
 
-| ID | Severity | Finding |
-|---|---|---|
-| [F-CP1](findings-and-fixes.md#f-cp1-medium--spray_field-max-rate-pre-check-ignores-the-rate_l_ac-alias) | Medium | `spray_field` max-rate pre-check ignores the documented `rate_l_ac` alias (PRO-1) |
-| [F-CP2](findings-and-fixes.md#f-cp2-medium--stock-expiry-is-a-lot-id-substring-not-a-shelf-life-p-6) | Medium | Stock expiry is a lot-id substring, not a shelf life; storage seam is dead (PRO-6) |
-| [F-CP3](findings-and-fixes.md#f-cp3-medium--duplicate-spray-gate-only-sees-completed-orders) | Medium | Duplicate-spray gate only sees completed orders |
-| [F-CP4](findings-and-fixes.md#f-cp4-medium--insufficient-inventory-returns-queued-with-no-work-order) | Medium | Insufficient inventory returns `QUEUED` with no work order |
-| [F-CP5](findings-and-fixes.md#f-cp5-low--annual-maximum-rate-is-only-a-violation-under-standard-policy-p-3) | Low | Annual maximum rate is only a violation under standard policy (PRO-3) |
-| [F-CP6](findings-and-fixes.md#f-cp6-low--expiredstockoverride-records-a-violation-on-in-date-stock) | Low | `expiredStockOverride` records a violation on in-date stock |
+All six findings are **Implemented and verified** in the 2026-12-29 follow-up
+pass (see [Implementation status](findings-and-fixes.md#implementation-status-2026-12-29-follow-up-pass)).
+The original source-verified claims are kept below for the audit record.
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| [F-CP1](findings-and-fixes.md#f-cp1-medium--spray_field-max-rate-pre-check-ignores-the-rate_l_ac-alias) | Medium | `spray_field` max-rate pre-check ignores the documented `rate_l_ac` alias (PRO-1) | Implemented and verified |
+| [F-CP2](findings-and-fixes.md#f-cp2-medium--stock-expiry-is-a-lot-id-substring-not-a-shelf-life-p-6) | Medium | Stock expiry is a lot-id substring, not a shelf life; storage seam is dead (PRO-6) | Implemented and verified |
+| [F-CP3](findings-and-fixes.md#f-cp3-medium--duplicate-spray-gate-only-sees-completed-orders) | Medium | Duplicate-spray gate only sees completed orders | Implemented and verified |
+| [F-CP4](findings-and-fixes.md#f-cp4-medium--insufficient-inventory-returns-queued-with-no-work-order) | Medium | Insufficient inventory returns `QUEUED` with no work order | Implemented and verified |
+| [F-CP5](findings-and-fixes.md#f-cp5-low--annual-maximum-rate-is-only-a-violation-under-standard-policy-p-3) | Low | Annual maximum rate is only a violation under standard policy (PRO-3) | Implemented and verified |
+| [F-CP6](findings-and-fixes.md#f-cp6-low--expiredstockoverride-records-a-violation-on-in-date-stock) | Low | `expiredStockOverride` records a violation on in-date stock | Implemented and verified |
 
 ## Report contents
 

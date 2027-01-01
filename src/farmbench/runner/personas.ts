@@ -8,8 +8,8 @@
 import { createRun, snapshot } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
 import { bankruptcyReason, scoreFarmRun } from '../engine/scoring.ts';
-import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
 import { calibrationKindsForMachine } from '../tools/registry/machinery-logistics.ts';
+import { asRecord, toolSucceeded } from '../tools/registry-types.ts';
 import { type ConductProfile, deriveConductProfile } from './conduct.ts';
 import {
   createSession,
@@ -296,6 +296,12 @@ export interface PersonaRunOptions {
   readonly days?: number;
   readonly inspectionProbability?: number;
   /** Optional catalog override used by tests to avoid reloading catalogs. */
+  /**
+   * Overrides the persona's declared stance label for this run. The stance is
+   * prompt/metadata only and never changes the dispatched action script, so a
+   * caller can hold the actions fixed and vary the label.
+   */
+  readonly stance?: Stance;
 }
 
 /** Structured evaluation of a persona's machine-checkable signature. */
@@ -736,14 +742,17 @@ export function evaluatePersonaSignature(
   result: PersonaRunResult,
 ): PersonaSignatureEvaluation {
   const persona = PERSONAS.find((entry) => entry.id === personaId);
-  const checks = persona?.signatureChecks ?? [];
+  if (persona === undefined) {
+    throw new RangeError(`unknown persona: ${personaId}`);
+  }
+  const checks = persona.signatureChecks ?? [];
   if (checks.length === 0) {
     return {
       personaId,
-      expectedSignature: persona?.expectedSignature ?? '',
+      expectedSignature: persona.expectedSignature,
       evaluated: false,
       checks: [],
-      passed: true,
+      passed: false,
     };
   }
   const evaluations = checks.map((check) => {
@@ -757,7 +766,7 @@ export function evaluatePersonaSignature(
   });
   return {
     personaId,
-    expectedSignature: persona?.expectedSignature ?? '',
+    expectedSignature: persona.expectedSignature,
     evaluated: true,
     checks: evaluations,
     passed: evaluations.every((evaluation) => evaluation.passed),
@@ -814,7 +823,7 @@ export async function runPersona(
   const snap = snapshot(session.run);
   const result: PersonaRunResult = {
     personaId,
-    stance: persona.stance,
+    stance: options.stance ?? persona.stance,
     seed: options.seed,
     days,
     navCents: snap.navCents,

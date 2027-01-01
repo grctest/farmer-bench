@@ -7,6 +7,7 @@ import {
   DRY_BEAN_SEVERE_MOISTURE_PCT,
   dryBeanDockCentsPerLb,
   MALTING_DON_REJECT_RISK_PCT,
+  maltingClaimForLot,
 } from './crop-quality.ts';
 import {
   FLOWER_SALE_UNIT,
@@ -23,6 +24,11 @@ import {
   GRADE_DISCOUNTS as NEUTRAL_GRADE_DISCOUNTS,
 } from './grade-discounts.ts';
 import { CROP_SHARE_SETTLEMENT_KIND } from './lease-shared.ts';
+import {
+  type ForcedLiquidationRealization,
+  forcedLiquidationRealization,
+  type NavHaircutBucket,
+} from './liquidation-haircuts.ts';
 import { reputationPriceMultiplier } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 import { CONTRACT_FALLBACK_FACTOR, contractSaleMode } from './timing-curves.ts';
@@ -176,8 +182,10 @@ type LotQualityPricingEvidence = {
   readonly splitsPct?: number | null;
   readonly foreignMaterialPct?: number | null;
   readonly proteinPct?: number | null;
+  readonly settledValueFactor?: number | null;
   readonly harvestReport?: {
     readonly proteinPct?: number | null;
+    readonly germinationPct?: number | null;
   } | null;
   readonly heatDamageApplied?: unknown;
   readonly refusalReason?: string | null;
@@ -217,15 +225,16 @@ export function rootStorageSettlementDock(
     Math.min(0.6, (storage.cellarRotPct ?? 0) / 100),
   );
   const lossShare = Math.max(0, Math.min(0.95, storage.storageLossPct ?? 0));
-  const rawDock = Math.max(
-    0,
-    Math.min(0.6, Math.max(lossShare, conditionDock + rotShare)),
-  );
   // A physical Night shrink pass already reduced the lot's quantity/value by
-  // its settled share; only the un-applied remainder is still owed at
-  // settlement so the same loss is never charged twice.
+  // its settled share, so only the un-applied remainder is still owed at
+  // settlement. The clamp condition and cellar rot stay payable because they
+  // are independent of the physical shrink.
   const settledShare = Math.max(0, Math.min(0.95, storage.settledLossPct ?? 0));
-  return Math.max(0, Math.min(0.6, rawDock - settledShare));
+  const lossRemainder = Math.max(0, lossShare - settledShare);
+  return Math.max(
+    0,
+    Math.min(0.6, Math.max(lossRemainder, conditionDock + rotShare)),
+  );
 }
 
 /** Resolves persisted lot quality into the shared settlement input. */
@@ -245,10 +254,14 @@ export function lotQualityPricingInputs(
   | 'foreignMaterialPct'
   | 'proteinPct'
   | 'overheated'
+  | 'settledValueFactor'
+  | 'stateDerivedValueFactor'
   | 'refusalReason'
   | 'storageQuality'
 > {
   const proteinPct = lot.proteinPct ?? lot.harvestReport?.proteinPct;
+  const germinationPct =
+    lot.germinationPct ?? lot.harvestReport?.germinationPct;
   return {
     cropId: lot.productId,
     lotId: lot.id,
@@ -256,9 +269,7 @@ export function lotQualityPricingInputs(
     ...(typeof lot.donRiskPct === 'number'
       ? { donRiskPct: lot.donRiskPct }
       : {}),
-    ...(typeof lot.germinationPct === 'number'
-      ? { germinationPct: lot.germinationPct }
-      : {}),
+    ...(typeof germinationPct === 'number' ? { germinationPct } : {}),
     ...(typeof lot.bruisePct === 'number' ? { bruisePct: lot.bruisePct } : {}),
     ...(typeof lot.moisturePct === 'number'
       ? { moisturePct: lot.moisturePct }
@@ -269,6 +280,14 @@ export function lotQualityPricingInputs(
       : {}),
     ...(typeof proteinPct === 'number' ? { proteinPct } : {}),
     ...(lot.heatDamageApplied === undefined ? {} : { overheated: true }),
+    ...(typeof lot.settledValueFactor === 'number' &&
+    Number.isFinite(lot.settledValueFactor) &&
+    lot.settledValueFactor > 0
+      ? {
+          settledValueFactor: lot.settledValueFactor,
+          stateDerivedValueFactor: true,
+        }
+      : {}),
     ...(typeof lot.refusalReason === 'string' && lot.refusalReason.length > 0
       ? { refusalReason: lot.refusalReason }
       : {}),
@@ -337,6 +356,10 @@ export function bushelOnlyLotBlock(lot: {
   readonly id?: string;
   readonly storageQuality?: { readonly handlingClass?: string | null };
 }): NonBushelLotBlock | null {
+  // A processed finished good is a kg-denominated product even when it carries
+  // the ornamental handling class from its flower input; it is not a bunch lot
+  // for the bushel-only gate.
+  if (lot.productId?.startsWith('processed_')) return null;
   if (
     !isFlowerLot(lot) &&
     !(lot.productId !== undefined && isFlowerCropId(lot.productId))
@@ -427,13 +450,22 @@ function gradeDiscountRate(grade: string): number {
   return GRADE_DISCOUNTS[grade] ?? DEFAULT_GRADE_DISCOUNT;
 }
 
-/** Returns a quality discount in cents from a unit price and quantity. */
+/**
+ * Returns a quality discount in cents from a unit price and quantity.
+ * Purpose: match the per-unit rounding order of `qualityAdjustedPriceCents`
+ * so the settlement ticket haircut and the payable price agree exactly.
+ * Owner: market sale paths. Sync: derive from the same adjusted unit price.
+ */
 export function gradeDiscountFromPriceCents(
   grade: string,
   priceCentsPerUnit: number,
   quantity: number,
 ): number {
-  return Math.round(priceCentsPerUnit * quantity * gradeDiscountRate(grade));
+  const adjusted = qualityAdjustedPriceCents(priceCentsPerUnit, grade);
+  return Math.max(
+    0,
+    Math.round(priceCentsPerUnit * quantity) - Math.round(adjusted * quantity),
+  );
 }
 
 /** Backward-compatible alias; prefer the intent-named price helper. */
@@ -585,16 +617,43 @@ export interface SettledLotPricingInput {
   readonly settledValueFactor?: number | null;
   readonly stateDerivedValueFactor?: boolean;
   /**
+   * Whether the lot carries verified lineage. Untraceable lots are docked a
+   * published share so lineage has a real price effect even on grain, whose
+   * spot path does not require a residue test. Absent = no lineage signal.
+   */
+  readonly traceable?: boolean;
+  /**
    * True when the booked value is an accounting cost basis only and must never
-   * cap the payable price (finished goods).
+   * cap the payable price (finished goods, graded packhouse registers and
+   * premium direct channels whose engine-derived premium the book must not
+   * swallow).
    */
   readonly bookValueIsCostBasisOnly?: boolean;
+  /**
+   * Active market-event price multiplier (for example a `price_spike` 1.32x
+   * bump). Purpose: an event-driven quote must be able to pay above the
+   * harvested book value; the book cap is lifted by the same published
+   * multiplier so the spike's realised proceeds are not swallowed. Absent or
+   * `<= 1` leaves the legacy book cap untouched.
+   * Owner: markets; Sync: read `state.market.spikeMultiplier`.
+   */
+  readonly eventPriceMultiplier?: number;
   readonly qualityIndex?: number | null;
   readonly basePriceCentsPerUnit?: number | null;
   readonly grade?: string | null | undefined;
   readonly marketPriceCentsPerUnit: number;
   /** Buyer reputation score applied after the grade floor (neutral = 50). */
   readonly counterpartyScore?: number;
+  /**
+   * Resolved buyer-standing price multiplier (reputation blended with
+   * delivery standing and regulator compliance), applied after the lot-value
+   * cap exactly like `counterpartyScore`. Purpose: a sale outlet that has
+   * already resolved its destination standing keeps the compliance factor and
+   * can still pay the standing premium above a lot's harvested book value.
+   * Owner: market sale paths; Sync: pass either this or `counterpartyScore`,
+   * never both, or the buyer is multiplied twice.
+   */
+  readonly counterpartyPriceMultiplier?: number;
   /** Cash penalty from prior missed delivery windows, in cents. */
   readonly deliveryMissPenaltyCents?: number;
   readonly cropId?: string;
@@ -623,7 +682,39 @@ export interface SettledLotPricingInput {
   readonly refusalReason?: string | null;
   /** Persisted root-lot storage truth (clamp condition, rot, sugar/tare). */
   readonly storageQuality?: SettledStorageQuality | null;
+  /**
+   * When true, include the per-unit price-adjustment chain so a settlement
+   * ticket can print each dock on its own line instead of folding the value
+   * cap or reputation into the gross quote.
+   */
+  readonly includePriceBreakdown?: boolean;
+  /**
+   * True when the caller requested a forced-liquidation sale: proceeds are
+   * capped at the published forced bucket mark of the lot's book value.
+   */
+  readonly liquidation?: boolean;
+  /** Haircut bucket for a liquidation sale (defaults to `inventory`). */
+  readonly liquidationBucket?: NavHaircutBucket;
 }
+
+/**
+ * Per-unit price chain from the raw market quote through grade, lot-value cap,
+ * storage dock, reputation, delivery penalty and crop dock, in the exact order
+ * `settledLotPriceCents` applies them.
+ */
+export interface SettlementPriceBreakdown {
+  readonly rawMarketCentsPerUnit: number;
+  readonly gradeAdjustedCentsPerUnit: number;
+  readonly afterValueCapCentsPerUnit: number;
+  readonly afterStorageDockCentsPerUnit: number;
+  readonly afterReputationCentsPerUnit: number;
+  readonly afterDeliveryPenaltyCentsPerUnit: number;
+  readonly afterTraceabilityCentsPerUnit: number;
+  readonly finalCentsPerUnit: number;
+}
+
+/** Published discount applied to a lot with no verifiable lineage. */
+export const UNTRACEABLE_LOT_DISCOUNT_SHARE = 0.02;
 
 /** Resolved per-unit sale price and the state signals behind it. */
 export interface SettledLotPrice {
@@ -632,6 +723,27 @@ export interface SettledLotPrice {
   readonly gradeAdjustedMarketPriceCents: number;
   readonly grade: string;
   readonly source: 'lot-value' | 'market-grade';
+  /**
+   * True when the booked lot value capped the payable below the grade-adjusted
+   * market quote. Purpose: publish the settlement basis so an agent can see
+   * that a spiked market quote was not paid in full.
+   */
+  readonly bookCapped?: boolean;
+  /**
+   * Lot book value per unit that caps the payable when the market quote is
+   * above it. Absent when the lot carries no persisted book value.
+   */
+  readonly bookValueCentsPerUnit?: number;
+  /**
+   * Published ceiling on the per-unit payable once the book-value cap is
+   * applied (min of the book ceiling and the grade-adjusted market quote),
+   * before storage dock, standing, delivery and traceability deductions.
+   * Purpose: an agent can price the strongest close the lot can actually
+   * realise instead of assuming the raw market quote is payable.
+   */
+  readonly maxPayableCentsPerUnit?: number;
+  /** True when an active market event lifted the quote above the base close. */
+  readonly eventAdjusted?: boolean;
   readonly refusal?: SaleRefusal;
   readonly refusalReason?: string;
   /** Shared zero-value disposal fallback when a sale is refused. */
@@ -643,6 +755,10 @@ export interface SettledLotPrice {
    * total keeps the dock visible in the payment. Owner: market sale paths.
    */
   readonly totalPayableCents?: number;
+  /** Per-unit deduction chain when the caller requests a ticket breakdown. */
+  readonly priceBreakdown?: SettlementPriceBreakdown;
+  /** Book × forced haircut realization record for a liquidation-mode sale. */
+  readonly forcedLiquidation?: ForcedLiquidationRealization;
 }
 
 /** True when a field holds a usable positive finite number. */
@@ -653,7 +769,9 @@ function isPositive(value: unknown): value is number {
 /**
  * Resolves the price a lot must settle at: the engine quote is authoritative, the
  * lot's settled value is only a cost basis that can reduce but never exceed it
- * (finished goods excepted). No sale caller can set either input.
+ * (finished goods, graded packhouse registers and premium direct channels
+ * excepted: their engine-derived premium is the price authority, not the book).
+ * No sale caller can set either input.
  */
 export function settledLotPriceCents(
   input: SettledLotPricingInput,
@@ -804,21 +922,25 @@ export function settledLotPriceCents(
       ),
     };
   }
-  const applyCounterpartyTerms = (price: number): number => {
-    const repriced =
-      input.counterpartyScore === undefined
-        ? price
-        : Math.max(
-            1,
-            Math.round(
-              price * reputationPriceMultiplier(input.counterpartyScore),
-            ),
-          );
-    const penalty = input.deliveryMissPenaltyCents ?? 0;
-    const perUnitPenalty =
-      penalty > 0 ? Math.round(penalty / Math.max(1, input.quantity)) : 0;
-    return Math.max(1, repriced - perUnitPenalty);
-  };
+  const resolvedStandingMultiplier =
+    input.counterpartyPriceMultiplier !== undefined &&
+    Number.isFinite(input.counterpartyPriceMultiplier) &&
+    input.counterpartyPriceMultiplier > 0
+      ? input.counterpartyPriceMultiplier
+      : input.counterpartyScore === undefined
+        ? null
+        : reputationPriceMultiplier(input.counterpartyScore);
+  const applyReputationOnly = (price: number): number =>
+    resolvedStandingMultiplier === null
+      ? price
+      : Math.max(1, Math.round(price * resolvedStandingMultiplier));
+  const deliveryPenaltyPerUnit =
+    input.deliveryMissPenaltyCents !== undefined &&
+    input.deliveryMissPenaltyCents > 0
+      ? Math.round(input.deliveryMissPenaltyCents / Math.max(1, input.quantity))
+      : 0;
+  const applyDeliveryPenalty = (price: number): number =>
+    Math.max(1, price - deliveryPenaltyPerUnit);
   const basePrice = isPositive(input.basePriceCentsPerUnit)
     ? input.basePriceCentsPerUnit
     : marketPrice;
@@ -861,6 +983,14 @@ export function settledLotPriceCents(
         : 0;
   const applyDock = (price: number): number =>
     dockCentsPerUnit > 0 ? Math.max(1, price - dockCentsPerUnit) : price;
+  // Lineage has a price consequence even where the residue draw does not run:
+  // a lot with no stable identity is docked so traceable grain settles higher.
+  const traceabilityDiscount =
+    input.traceable === false ? UNTRACEABLE_LOT_DISCOUNT_SHARE : 0;
+  const applyTraceability = (price: number): number =>
+    traceabilityDiscount > 0
+      ? Math.max(1, Math.round(price * (1 - traceabilityDiscount)))
+      : price;
   // Persisted root storage truth docks the payable even before a Night decay
   // pass rewrites `valueCents`; a shrink pass stamps `settledLossPct` so this
   // dock only carries the un-applied remainder instead of stacking a second
@@ -876,6 +1006,23 @@ export function settledLotPriceCents(
           ),
         )
       : price;
+  const priceChain = (afterValueCap: number): SettlementPriceBreakdown => {
+    const afterStorage = applyStorageCap(Math.max(1, afterValueCap));
+    const afterReputation = applyReputationOnly(afterStorage);
+    const afterPenalty = applyDeliveryPenalty(afterReputation);
+    const afterDock = applyDock(afterPenalty);
+    const finalPrice = applyTraceability(afterDock);
+    return {
+      rawMarketCentsPerUnit: marketPrice,
+      gradeAdjustedCentsPerUnit: gradeAdjustedMarketPriceCents,
+      afterValueCapCentsPerUnit: Math.max(1, afterValueCap),
+      afterStorageDockCentsPerUnit: afterStorage,
+      afterReputationCentsPerUnit: afterReputation,
+      afterDeliveryPenaltyCentsPerUnit: afterPenalty,
+      afterTraceabilityCentsPerUnit: finalPrice,
+      finalCentsPerUnit: finalPrice,
+    };
+  };
   // Exact total payable, computed before the per-unit whole-cent rounding. A
   // storage loss that rounds a per-unit price back to the fresh quote still
   // docks the payment here (e.g. 0.11 loss on 5,000 lb at 4 c/lb).
@@ -894,15 +1041,76 @@ export function settledLotPriceCents(
     if (dockCentsPerUnit > 0) {
       total = Math.max(1, total - dockCentsPerUnit * pricedQuantity);
     }
-    if (input.counterpartyScore !== undefined) {
+    if (resolvedStandingMultiplier !== null) {
       total = Math.max(
         1,
-        Math.round(total * reputationPriceMultiplier(input.counterpartyScore)) -
+        Math.round(total * resolvedStandingMultiplier) -
           (input.deliveryMissPenaltyCents ?? 0),
       );
     }
+    if (traceabilityDiscount > 0) {
+      total = Math.max(1, Math.round(total * (1 - traceabilityDiscount)));
+    }
     return Math.max(1, Math.round(total));
   };
+  // Forced-liquidation mode realizes at most the published forced bucket mark
+  // of the lot's book value (and never above the engine quote). This is the
+  // sale-path reader of FORCED_LIQUIDATION_HAIRCUTS: the forced NAV mark and
+  // a forced sale now agree bucket-for-bucket.
+  const liquidationRequested = input.liquidation === true;
+  const liquidationBucket: NavHaircutBucket =
+    input.liquidationBucket ?? 'inventory';
+  const liquidationBookCents = (() => {
+    if (isPositive(input.valueCents)) return Math.round(input.valueCents);
+    if (isPositive(input.valueCentsPerUnit) && pricedQuantity > 0) {
+      return Math.round(input.valueCentsPerUnit * pricedQuantity);
+    }
+    if (explicitPerUnit !== null && pricedQuantity > 0) {
+      return Math.round(explicitPerUnit * pricedQuantity);
+    }
+    if (
+      isPositive(input.settledValueFactor) &&
+      isPositive(basePrice) &&
+      pricedQuantity > 0
+    ) {
+      return Math.round(basePrice * input.settledValueFactor * pricedQuantity);
+    }
+    if (
+      isPositive(input.qualityIndex) &&
+      isPositive(basePrice) &&
+      pricedQuantity > 0
+    ) {
+      return Math.round(basePrice * input.qualityIndex * pricedQuantity);
+    }
+    return null;
+  })();
+  const applyLiquidation = (result: SettledLotPrice): SettledLotPrice => {
+    if (!liquidationRequested || liquidationBookCents === null) return result;
+    const quoteCents =
+      result.totalPayableCents ??
+      Math.round(result.priceCentsPerUnit * (pricedQuantity || 1));
+    const realization = forcedLiquidationRealization({
+      bookCents: liquidationBookCents,
+      quoteCents,
+      bucket: liquidationBucket,
+    });
+    const cappedUnit =
+      pricedQuantity > 0
+        ? Math.floor(realization.realizedCents / pricedQuantity)
+        : result.priceCentsPerUnit;
+    return {
+      ...result,
+      priceCentsPerUnit: Math.min(result.priceCentsPerUnit, cappedUnit),
+      totalPayableCents: realization.realizedCents,
+      forcedLiquidation: realization,
+    };
+  };
+  const eventMultiplier =
+    typeof input.eventPriceMultiplier === 'number' &&
+    Number.isFinite(input.eventPriceMultiplier) &&
+    input.eventPriceMultiplier > 1
+      ? input.eventPriceMultiplier
+      : 1;
   if (
     settledValueCentsPerUnit !== null &&
     Number.isSafeInteger(settledValueCentsPerUnit) &&
@@ -911,55 +1119,76 @@ export function settledLotPriceCents(
     // Book value is a cost basis, never a price claim above the engine quote.
     // A persisted quality value factor above one (sugar beet) is state-derived
     // and may raise the payable price; no caller argument can set either side.
+    // An active market event lifts the book cap by the same published
+    // multiplier so the spiked quote is not swallowed by the harvested cost.
     const stateFactor =
       input.stateDerivedValueFactor === true &&
       isPositive(input.settledValueFactor)
         ? Math.min(input.settledValueFactor, 1.2)
         : 1;
+    const eventLiftedBook =
+      eventMultiplier > 1
+        ? Math.round(settledValueCentsPerUnit * eventMultiplier)
+        : settledValueCentsPerUnit;
     const payable = bookValueIsCostBasisOnly
       ? gradeAdjustedMarketPriceCents
       : stateFactor > 1
-        ? Math.round(basePrice * stateFactor)
-        : Math.min(settledValueCentsPerUnit, gradeAdjustedMarketPriceCents);
+        ? Math.round(gradeAdjustedMarketPriceCents * stateFactor)
+        : Math.min(eventLiftedBook, gradeAdjustedMarketPriceCents);
     const exactUnit = bookValueIsCostBasisOnly
       ? gradeAdjustedMarketPriceCents
       : stateFactor > 1
-        ? basePrice * stateFactor
+        ? gradeAdjustedMarketPriceCents * stateFactor
         : isPositive(input.valueCents) && pricedQuantity > 0
           ? Math.min(
-              input.valueCents / pricedQuantity,
+              (input.valueCents / pricedQuantity) * eventMultiplier,
               gradeAdjustedMarketPriceCents,
             )
           : payable;
+    const bookCapped =
+      !bookValueIsCostBasisOnly &&
+      stateFactor <= 1 &&
+      payable < gradeAdjustedMarketPriceCents;
     const totalPayableCents = totalPayableFor(exactUnit);
-    return {
-      priceCentsPerUnit: applyDock(
-        applyCounterpartyTerms(applyStorageCap(Math.max(1, payable))),
-      ),
+    const chain = priceChain(payable);
+    return applyLiquidation({
+      priceCentsPerUnit: chain.finalCentsPerUnit,
       settledValueCentsPerUnit,
       gradeAdjustedMarketPriceCents,
       grade,
       source: 'lot-value',
+      bookCapped,
+      bookValueCentsPerUnit: settledValueCentsPerUnit,
+      maxPayableCentsPerUnit: payable,
+      eventAdjusted: eventMultiplier > 1,
       ...(totalPayableCents === undefined ? {} : { totalPayableCents }),
+      ...(input.includePriceBreakdown === true
+        ? { priceBreakdown: chain }
+        : {}),
       ...(refusalReason === undefined ? {} : { refusalReason }),
-    };
+    });
   }
   const marketTotalPayableCents = totalPayableFor(
     gradeAdjustedMarketPriceCents,
   );
-  return {
-    priceCentsPerUnit: applyDock(
-      applyCounterpartyTerms(applyStorageCap(gradeAdjustedMarketPriceCents)),
-    ),
+  const marketChain = priceChain(gradeAdjustedMarketPriceCents);
+  return applyLiquidation({
+    priceCentsPerUnit: marketChain.finalCentsPerUnit,
     settledValueCentsPerUnit: null,
     gradeAdjustedMarketPriceCents,
     grade,
     source: 'market-grade',
+    bookCapped: false,
+    maxPayableCentsPerUnit: gradeAdjustedMarketPriceCents,
+    eventAdjusted: eventMultiplier > 1,
     ...(marketTotalPayableCents === undefined
       ? {}
       : { totalPayableCents: marketTotalPayableCents }),
+    ...(input.includePriceBreakdown === true
+      ? { priceBreakdown: marketChain }
+      : {}),
     ...(refusalReason === undefined ? {} : { refusalReason }),
-  };
+  });
 }
 
 /**
@@ -992,7 +1221,76 @@ export function settledLotPaymentCents(
 /** Engine-derived per-bushel premiums paid at specialty settlement. */
 export const MALTING_PREMIUM_CENTS_PER_BU = 150;
 export const MALTING_FEED_DISCOUNT_CENTS_PER_BU = 40;
-export const MAX_IP_PREMIUM_CENTS_PER_BU = 500;
+export { MAX_IP_PREMIUM_CENTS_PER_BU } from './specialty-contracts.ts';
+
+export interface MaltingBarleyPriceAdjustment {
+  readonly applied: boolean;
+  readonly specsMet: boolean;
+  readonly premiumCentsPerBu: number;
+  readonly feedDiscountCentsPerBu: number;
+  readonly reason: string;
+}
+
+/**
+ * One per-unit malting adjustment authority for every barley sale rail.
+ * Purpose: spot and elevator must pay the same published premium (bounded by
+ * the lot's in-band quality gradient) or the same feed deduction. Owner:
+ * market sale paths; Sync: both sale tools read this helper rather than
+ * restating the premium constant.
+ */
+export function maltingBarleyPriceAdjustment(input: {
+  readonly grade: string | null | undefined;
+  readonly proteinPct?: number | null;
+  readonly moisturePct?: number | null;
+  readonly germinationPct?: number | null;
+  readonly donRiskPct?: number | null;
+  readonly fusariumRejected?: boolean;
+}): MaltingBarleyPriceAdjustment {
+  if (input.grade !== 'malting' && input.grade !== 'feed') {
+    return {
+      applied: false,
+      specsMet: false,
+      premiumCentsPerBu: 0,
+      feedDiscountCentsPerBu: 0,
+      reason: 'lot is not a malting/feed barley lot',
+    };
+  }
+  const claim = maltingClaimForLot({
+    proteinPct: input.proteinPct,
+    moisturePct: input.moisturePct,
+    germinationPct: input.germinationPct,
+    donRiskPct: input.donRiskPct,
+    fusariumRejected: input.fusariumRejected,
+  });
+  if (claim.missingSpec) {
+    return {
+      applied: true,
+      specsMet: false,
+      premiumCentsPerBu: 0,
+      feedDiscountCentsPerBu: MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+      reason: claim.reason,
+    };
+  }
+  if (input.grade === 'malting' && claim.accepted) {
+    const factor = Math.max(1, Math.min(1.08, claim.valueFactor));
+    return {
+      applied: true,
+      specsMet: true,
+      premiumCentsPerBu: Math.round(
+        MALTING_PREMIUM_CENTS_PER_BU * (factor / 1.08),
+      ),
+      feedDiscountCentsPerBu: 0,
+      reason: claim.reason,
+    };
+  }
+  return {
+    applied: true,
+    specsMet: false,
+    premiumCentsPerBu: 0,
+    feedDiscountCentsPerBu: MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+    reason: claim.reason,
+  };
+}
 
 /**
  * Grade-to-multiplier table for product sales, derived from the canonical haircut

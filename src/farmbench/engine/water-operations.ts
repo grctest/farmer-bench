@@ -25,11 +25,14 @@ import {
   clearBurstFromField,
   cropDayOrdinal,
   FROST_PROTECTION_COST_CENTS,
+  FROST_PROTECTION_FORECAST_BUFFER_C,
   FROST_TENDER_CROPS,
   frostGuardActiveOn,
+  frostHardinessForCrop,
   frostProtectionOutcome,
   hasIrrigationSystem,
   LITRES_PER_ACRE_MM,
+  PIVOT_MAINTAINED_UNIFORMITY_PCT,
 } from './water-rights.ts';
 import {
   dailyWeather,
@@ -777,9 +780,7 @@ export function checkStockWater(
  * where `pivotUniformityFactor` delivers the full pass, never a fabricated
  * below-threshold baseline.
  */
-const PIVOT_MAINTAINED_UNIFORMITY_PCT = 95;
-
-/** Pivot service improves uniformity through the existing field factor. */
+/** Pivot service improves uniformity up to the maintained band, never beyond it. */
 export function servicePivot(
   state: FarmState,
   fieldId: string,
@@ -813,15 +814,17 @@ export function servicePivot(
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const current = field.pivotUniformityPct;
-  if (current !== undefined && current >= 100) {
+  if (current !== undefined && current >= PIVOT_MAINTAINED_UNIFORMITY_PCT) {
     return { ok: false, state, code: 'ALREADY_CONTAINED' };
   }
-  // An unmetered pivot is serviced up to the maintained band instead of being
-  // seeded from an invented 70% baseline that a single service leaves clogged.
+  // A pivot service restores the maintained band (85%): a clogged pivot gains
+  // PIVOT_SERVICE_GAIN points toward that band, and an unmetered pivot is
+  // serviced straight to it. Tuning above the band requires an installed
+  // irrigation_controller, which is the controller's distinct benefit.
   const serviced =
     current === undefined
       ? PIVOT_MAINTAINED_UNIFORMITY_PCT
-      : Math.min(100, current + PIVOT_SERVICE_GAIN);
+      : Math.min(PIVOT_MAINTAINED_UNIFORMITY_PCT, current + PIVOT_SERVICE_GAIN);
   const paid = pay(
     state,
     clock,
@@ -1017,7 +1020,11 @@ export function applyReplantFieldCompletion(
   clock: SimClock,
 ): FarmState {
   const field = state.fields.find((item) => item.id === fieldId);
-  if (field?.cropStand?.stage !== 'failed') return state;
+  const replantable =
+    field?.cropStand !== undefined &&
+    (field.cropStand.stage === 'failed' ||
+      field.cropStand.replantRecommended === true);
+  if (!replantable) return state;
   return applyPlaybookAssetEffect(
     state,
     'replant_squeeze',
@@ -1033,7 +1040,11 @@ export function replantFieldWorkOrderAlias(
   clock: SimClock,
 ): WaterOpsResult {
   const field = state.fields.find((item) => item.id === fieldId);
-  if (field?.cropStand?.stage !== 'failed') {
+  const replantable =
+    field?.cropStand !== undefined &&
+    (field.cropStand.stage === 'failed' ||
+      field.cropStand.replantRecommended === true);
+  if (!replantable) {
     return { ok: false, state, code: 'NO_FAILED_STAND', data: { fieldId } };
   }
   const next = applyReplantFieldCompletion(state, fieldId, clock);
@@ -1322,6 +1333,7 @@ export function waterOpsAlerts(state: FarmState): readonly {
   readonly deadlineDay?: number;
 }[] {
   const ops = waterOpsFor(state);
+  const seed = state.runConfig?.weatherSeed ?? 'farmbench';
   const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
   const alerts: {
     id: string;
@@ -1344,9 +1356,47 @@ export function waterOpsAlerts(state: FarmState): readonly {
       enablingTool: 'manage_water_ops action:frost',
       deadlineDay: arm.targetDay,
     }));
+  // Pre-freeze forecast alert: point the agent at the paid frost arm before
+  // the freeze arrives instead of only after an arm is already due.
+  const armedTonight = new Set(
+    ops.frostArms
+      .filter(
+        (arm) =>
+          !arm.resolved &&
+          arm.targetYearIndex === state.clock.yearIndex &&
+          arm.targetDay === state.clock.day,
+      )
+      .map((arm) => arm.fieldId),
+  );
+  for (const field of state.fields) {
+    const cropId = field.cropStand?.cropId ?? field.perennialBlock?.cropId;
+    if (cropId === undefined || !FROST_TENDER_CROPS.includes(cropId)) continue;
+    if (armedTonight.has(field.id)) continue;
+    const forecast = weatherForField({
+      seed,
+      ...(state.climate === undefined ? {} : { climate: state.climate }),
+      yearIndex: state.clock.yearIndex,
+      day: state.clock.day,
+      fieldId: field.id,
+      profile: fieldWeatherProfileForField(field),
+    });
+    const thresholdC = frostHardinessForCrop(cropId);
+    const forecastAlertC = thresholdC + FROST_PROTECTION_FORECAST_BUFFER_C;
+    if (forecast.tMinC <= forecastAlertC) {
+      alerts.push({
+        id: `waterops:forecast:frost:${field.id}`,
+        kind: 'event',
+        message:
+          `Frost forecast on ${field.id}: ${forecast.tMinC.toFixed(1)}°C ` +
+          `(hardiness ${thresholdC}°C); arm frost protection before tonight`,
+        severity: forecast.tMinC <= thresholdC ? 'high' : 'medium',
+        enablingTool: 'manage_water_ops action:frost',
+        deadlineDay: state.clock.day,
+      });
+    }
+  }
   // Live freeze status first: a herd with a standing reserve and a real
   // freeze fraction is warned the same day, even without a manual trough check.
-  const seed = state.runConfig?.weatherSeed ?? 'farmbench';
   const liveAlertHerdIds = new Set<string>();
   for (const herd of state.livestock ?? []) {
     const status = waterSystemStatus(state, herd, seed, state.clock.day);
@@ -1378,6 +1428,18 @@ export function waterOpsAlerts(state: FarmState): readonly {
       message: `Stock water freezing on ${check.herdId}`,
       severity: 'medium',
       enablingTool: 'manage_water_ops action:heater',
+    });
+  }
+  // A blocked tile outlet throttles drainage and late-reopens the field; point
+  // the agent straight at the unblock action.
+  for (const field of state.fields) {
+    if (field.drainage?.outletBlocked !== true) continue;
+    alerts.push({
+      id: `waterops:outlet_blocked:${field.id}`,
+      kind: 'event',
+      message: `${field.id} has a blocked tile outlet: drainage is throttled; call manage_water_ops action:unblock`,
+      severity: 'medium',
+      enablingTool: 'manage_water_ops action:unblock',
     });
   }
   return alerts;

@@ -18,10 +18,50 @@ quantity or price.
 
 ## Overall verdict
 
-**Partial pass (source-verified; runtime not re-probed).**
+**Pass — all SSH-01..SSH-08 findings implemented and regression-tested** (source-verified;
+a fixed-seed dispatcher runtime probe was not executed).
 
-The full loop exists and is wired through provider-visible tools, but two required
-properties fail and two readout/scope gaps remain:
+The five-stage loop now holds at the source and in targeted regression tests:
+
+- **Standing** — derived from persisted settlement history, now value-scaled so a 1-cent
+  order earns no standing (`SSH-02`), and per-supplier activity writes only its own key
+  (`SSH-07`).
+- **Shock** — `rationedSupplyQuantity` applies the published shortfall share, so
+  substitute-bearing shocks still ration (`SSH-01`), SKU-scoped records respect
+  `affectedProductIds` (`SSH-05`), and the annual roll follows the difficulty multiplier
+  (`SSH-06`).
+- **Hold** — the supplier hold blocks supplier credit and now also blocks ordinary
+  procurement with `clear_supplier_hold` as the enabling tool (`SSH-04`),
+  `get_credit_status` discloses the hold (`SSH-03`), and a bare global hold can be cleared
+  by `supplierId` (`SSH-08`).
+- **Substitution** — substitute recovery is now a bounded fraction of the real shortfall,
+  so it cannot erase rationing or mint extra inventory (`SSH-01`).
+- **Expiry** — unchanged: past shocks stop affecting quotes on the expiry day and standing
+  persists across the year boundary.
+
+The tables below are preserved as the pre-remediation audit snapshot; see
+[findings-and-fixes.md#implementation-status](findings-and-fixes.md#implementation-status)
+for the per-finding fix record and evidence.
+
+## Current findings status (post-remediation)
+
+| ID | Severity | Status | Fix summary |
+|---|---|---|---|
+| SSH-01 | High | Implemented and verified | Substitute recovery is a share of the shortfall |
+| SSH-02 | Medium | Implemented and verified | Standing delta scales with settled order value |
+| SSH-03 | Medium | Implemented and verified | `get_credit_status` exposes `supplierHold` / enabling tool |
+| SSH-04 | Medium | Implemented and verified | `order_input` returns `SUPPLIER_HOLD` until cleared |
+| SSH-05 | Low | Implemented and verified | Rationing/substitutes respect `affectedProductIds` |
+| SSH-06 | Low | Implemented and verified | Annual shock roll uses `shockFrequencyMultiplierFor` |
+| SSH-07 | Low | Implemented and verified | Per-supplier standing writes only its own key |
+| SSH-08 | Low | Implemented and verified | `supplierId` clear removes a bare global hold |
+
+## Pre-remediation audit snapshot (2026-12-28, historical)
+
+**Audit verdict at the time (superseded):** partial pass (source-verified; runtime not
+re-probed).
+
+This section preserves the original audit findings as historical evidence:
 
 - **Standing** — derived from persisted settlement history and consequential, but the flat
   per-order delta is farmable with 1-cent seed orders (SSH-02).
@@ -35,7 +75,7 @@ properties fail and two readout/scope gaps remain:
 - **Expiry** — past shocks stop affecting quotes on the expiry day
   (`activeSupplyShocks`), and standing persists across the year boundary.
 
-## Findings overview
+## Findings overview (pre-remediation snapshot)
 
 | ID | Severity | Stage | Summary |
 |---|---|---|---|
@@ -48,7 +88,7 @@ properties fail and two readout/scope gaps remain:
 | SSH-07 | Low | Standing | Per-supplier delta is mirrored into shared `input_supplier` key |
 | SSH-08 | Low | Hold | Bare global hold blocks a supplier but cannot be cleared by supplierId |
 
-## Stage verdicts
+## Stage verdicts (pre-remediation snapshot)
 
 | Stage | Document | Verdict |
 |---|---|---|

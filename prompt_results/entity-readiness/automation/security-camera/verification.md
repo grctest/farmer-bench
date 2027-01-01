@@ -83,3 +83,26 @@ All three have live, provider-visible callers.
 - Runtime probe: not run (no operator authorization).
 - Findings recorded: 2 Medium, 7 Low, 0 Critical, 0 High.
 
+
+## Post-implementation verification (2026-12-31)
+
+All checks below were run against the fixed tree; only targeted files were
+executed (no full suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts tests/unit/engine/generator-auto-transfer-readiness.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/engine/generator-auto-transfer-readiness.test.ts tests/unit/engine/auto-feeder-readiness.test.ts` | 18 pass / 0 fail |
+| `bun test tests/unit/automation-fixes-effects.test.ts` | 4 pass / 0 fail |
+| `bun test tests/unit/automation-fixes-rules.test.ts tests/unit/engine/costed-automation.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/engine/effect-completeness.test.ts tests/unit/automation-fixes-effects.test.ts` | 14 pass / 5 fail (5 failures pre-existing and unrelated: auto_feeder purchase without `linkedId`, grain-dryer `AUTOMATION_NO_DRYER`; the security-camera theft test passes) |
+| `bun test tests/unit/engine/enh-automation-rule-assets.test.ts tests/unit/engine/enh-slice-25b.test.ts` | 11 pass / 1 fail (pre-existing `report_grid_outage extend` failure, unrelated) |
+| `bunx biome check src/farmbench/engine/automation-assets.ts src/farmbench/engine/automation.ts src/farmbench/tools/registry/operations.ts src/farmbench/tools/registry/farm-security.ts tests/unit/entity-readiness/automation-security-camera.test.ts tests/unit/engine/effect-completeness.test.ts` | No new errors; 2 pre-existing `noShadow` warnings |
+| `lat check` | 262 pre-existing repo errors; none introduced by this change |
+| scoped `tsc --noEmit -p tsconfig.sc-check.json` | Killed at 150 s (environment-limited) |
+
+Regression coverage for each finding is in
+`tests/unit/entity-readiness/automation-security-camera.test.ts`
+(SC-M1..SC-M9, positive and negative arms). Runtime dispatcher probes were
+not run (consistent with the original audit's no-probe evidence class).

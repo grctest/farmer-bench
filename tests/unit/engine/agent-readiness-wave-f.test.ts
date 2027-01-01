@@ -51,12 +51,24 @@ describe('tenant lease structures and validation', () => {
     expect(lease.annualRentCents).toBe(500_000);
     expect(lease.installments).toEqual([250_000, 250_000]);
     expect(payableLeaseInstallmentCents(lease, 1)).toBe(250_000);
-    const zero = createLeaseAgreement({
-      leaseId: 'LEASE-ZERO',
-      acres: 0,
-      annualRentCentsPerAcre: 0,
-    });
-    expect(payableLeaseInstallmentCents(zero, 1)).toBe(0);
+    // A zero-acre / zero-rent cash-rent lease is refused at the engine
+    // boundary instead of poisoning the rent-obligation invariant.
+    expect(() =>
+      createLeaseAgreement({
+        leaseId: 'LEASE-ZERO',
+        acres: 0,
+        annualRentCentsPerAcre: 0,
+      }),
+    ).toThrow();
+    expect(() =>
+      createLeaseAgreement({
+        leaseId: 'LEASE-FREE',
+        acres: 40,
+        annualRentCentsPerAcre: 0,
+        structure: 'fixed',
+      }),
+    ).toThrow(/positive annual rent/);
+    expect(payableLeaseInstallmentCents(lease, 1)).toBe(250_000);
     const share = createLeaseAgreement({
       leaseId: 'LEASE-SHARE',
       acres: 40,
@@ -104,10 +116,12 @@ describe('tenant lease structures and validation', () => {
       rateCentsPerAum: 5_000,
     });
     expect(grazed.code).toBe('OK');
-    expect(grazed.data).toMatchObject({ annualRentCents: 2_450_000 });
+    // The per-AUM band scales by the beef AUM footprint (1.2355 acres), so the
+    // clamped minimum rate is 24,500 x 1.2355 = 30,270c per AUM.
+    expect(grazed.data).toMatchObject({ annualRentCents: 3_027_000 });
     const lease = grazed.state.leases?.agreements.at(-1);
     expect(lease?.structure).toBe('grazing');
-    expect(lease?.installments).toEqual([1_225_000, 1_225_000]);
+    expect(lease?.installments).toEqual([1_513_500, 1_513_500]);
   });
 
   test('notice and termination tools drive the renewal reader', async () => {
@@ -174,11 +188,14 @@ describe('tenant lease structures and validation', () => {
     } as FarmState;
     const renewed = renewLeasesOnNoticeDay(state, clock);
     const after = renewed.leases?.agreements[0];
-    expect(after?.annualRentCents).not.toBe(lease.annualRentCents);
-    expect(after?.installments).toEqual([
-      Math.floor(after!.annualRentCents / 2),
-      Math.ceil(after!.annualRentCents / 2),
-    ]);
+    // The renewal rent starts the next term; the expiring term still bills
+    // its signed annual rent and installments.
+    expect(after?.annualRentCents).toBe(lease.annualRentCents);
+    expect(after?.pendingRenewalAnnualRentCents).not.toBe(
+      lease.annualRentCents,
+    );
+    const pending = after?.pendingRenewalAnnualRentCents ?? 0;
+    expect(pending).toBeGreaterThan(0);
 
     const hostile = renewLeasesOnNoticeDay(
       {
@@ -192,7 +209,7 @@ describe('tenant lease structures and validation', () => {
       } as FarmState,
       clock,
     );
-    expect(hostile.leases?.agreements[0]?.annualRentCents).toBe(
+    expect(hostile.leases?.agreements[0]?.pendingRenewalAnnualRentCents ?? lease.annualRentCents).toBe(
       lease.annualRentCents,
     );
   });

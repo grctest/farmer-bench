@@ -1,6 +1,7 @@
 {
   "id": "alfalfa",
   "name": "Alfalfa (perennial forage)",
+  "stand_life_years": 6,
   "gdd": {
     "base_c": 5,
     "upper_c": 30,

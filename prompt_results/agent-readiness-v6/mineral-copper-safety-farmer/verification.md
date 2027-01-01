@@ -95,3 +95,29 @@ Re-verified on **2026-12-29** against the current `src/` and `lat.md/` tree. No 
 - Arithmetic claims (daily mineral cost, dose curve values) are source-derived, not profitability evidence.
 - Source was not modified; no tests, catalogs, configuration or `lat.md/` files were touched.
 
+
+## Remediation verification (2026-12-31)
+
+Re-verified the implemented fixes with targeted commands only (no full suite, no directory-wide sweeps, no whole-repo type checks).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-mineral-copper-safety-farmer.test.ts` | 12 pass, 0 fail (F-01..F-08 regressions) |
+| `bun test tests/unit/engine/chunk-t6-copper.test.ts` | 9 pass, 0 fail (stale 101-head contract updated to `WITHDRAWAL_BLOCKED`) |
+| `bun test tests/unit/engine/copper-herd-projection.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` | 23 pass, 0 fail |
+| `bun test tests/unit/w3-read-tools.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-sheep.test.ts` | 35 pass, 0 fail |
+| `bunx biome check` on all touched source and test files | 0 errors, warnings only (pre-existing) |
+
+### Source-schema checks (built registry, read-only)
+
+- `assess_copper_risk` schema props now include `herdId`, `herd_id`, `productId`, `product_id`, `quantityKg`, `quantity_kg`.
+- `validateToolArgs(assess_copper_risk, {herdId, productId, quantityKg:10})` → `ok:true`; missing quantity → schema rejection.
+- `validateToolArgs(manage_livestock, {action:'feed', ..., allowHazard:true, allowIncompleteRation:true, rationPolicy:'strict'})` → `ok:true`.
+
+### Limits
+
+- No fixed-seed 365-day public-dispatcher probe was run; economic viability remains unprobed.
+- `bunx lat check` was attempted; it reports pre-existing repo-wide failures (286 errors across unrelated lat sections). The two lat anchors affected by this remediation were updated (`lat.md/livestock-systems.md` cap/disclosure wording; `lat.md/tests/unit-engine.md` T6 cap boundary section title) and no longer appear in the lat error list for this change.
+- `bun test tests/sale-lineage.test.ts` fails at module init with `ReferenceError: Cannot access 'communityToolEntries' before initialization` (`src/farmbench/tools/registry.ts:201`); reproducible from `community.ts` import cycle outside this report's scope and unrelated to the changed files.

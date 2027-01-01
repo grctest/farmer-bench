@@ -284,6 +284,40 @@ export function crpConservationConflict(
   return undefined;
 }
 
+/**
+ * Symmetric CRP guard: finds an active ecosystem-credit record claiming any
+ * field on the parcel for the target crop year, so CRP cannot be stacked on
+ * top of an existing ecosystem enrollment.
+ */
+export function crpEcosystemConflict(
+  state: FarmState,
+  parcelId: string,
+  yearIndex: number,
+): { readonly recordId: string; readonly fieldId: string } | undefined {
+  const fieldIds = new Set(
+    state.fields
+      .filter((field) => field.parcelId === parcelId)
+      .map((field) => field.id),
+  );
+  const record = (state.ecosystemMarkets?.records ?? []).find((candidate) => {
+    if (
+      candidate.status !== 'pending' &&
+      candidate.status !== 'enrolled' &&
+      candidate.status !== 'verified'
+    ) {
+      return false;
+    }
+    if (candidate.fieldId === undefined || !fieldIds.has(candidate.fieldId)) {
+      return false;
+    }
+    const endYear = candidate.endsYearIndex ?? candidate.startedYearIndex;
+    return yearIndex >= candidate.startedYearIndex && yearIndex <= endYear;
+  });
+  return record === undefined || record.fieldId === undefined
+    ? undefined
+    : { recordId: record.id, fieldId: record.fieldId };
+}
+
 export function programSignupOpen(day: number): boolean {
   return fsaSignupOpen(day);
 }
@@ -360,10 +394,7 @@ export function fsaEligibility(input: FsaEligibilityInput): {
     'adjusted gross income',
   );
   const reasons: FsaIneligibilityReason[] = [];
-  if (
-    input.enrolledDay === null ||
-    !fsaElectionWindowOpen(input.enrolledDay)
-  ) {
+  if (input.enrolledDay === null || !fsaElectionWindowOpen(input.enrolledDay)) {
     reasons.push('MISSED_ENROLMENT');
   }
   if (
@@ -1153,10 +1184,18 @@ export function filedAcreageFor(
 export const AGRITOURISM_LIABILITY_CENTS_PER_HEAD = 25_000;
 
 /**
+ * Daily headcount an agritourism day may host without a non-crop liability
+ * policy. A day's cumulative heads are compared against this allowance (F18-02),
+ * so split same-day events cannot dodge the cover requirement.
+ */
+export const AGRITOURISM_NO_COVER_HEADS_PER_DAY = 20;
+
+/**
  * Agritourism insurance gate: large events need an active non-crop liability
  * policy, not a crop policy, whose sum insured covers the published per-head
- * exposure for the party. Provide this to hostAgritourism's INSURANCE_REQUIRED
- * check so a nominal policy cannot unlock a large event.
+ * exposure for the party. Provide this the day's cumulative headcount to
+ * hostAgritourism's INSURANCE_REQUIRED check so a nominal policy cannot unlock
+ * a large event and split events cannot bypass the cover threshold.
  */
 export function nonCropCoverageForAgritourism(
   state: FarmState,
@@ -1165,7 +1204,7 @@ export function nonCropCoverageForAgritourism(
   if (!Number.isFinite(heads) || heads < 0) {
     throw new RangeError('agritourism heads must be finite and non-negative');
   }
-  if (heads <= 20) return true;
+  if (heads <= AGRITOURISM_NO_COVER_HEADS_PER_DAY) return true;
   const requiredCents = Math.round(
     heads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
   );
@@ -1442,7 +1481,10 @@ function arcPriceWithinTolerance(
   if (!Number.isSafeInteger(priceCentsPerBu) || priceCentsPerBu <= 0) {
     return false;
   }
-  if (!Number.isFinite(referencePriceCentsPerBu) || referencePriceCentsPerBu <= 0) {
+  if (
+    !Number.isFinite(referencePriceCentsPerBu) ||
+    referencePriceCentsPerBu <= 0
+  ) {
     return true;
   }
   return (
@@ -1461,7 +1503,21 @@ export function validateArcBenchmarkAgainstState(
   ).map((entry) => entry.yieldBuPerAcre),
 ): ArcBenchmarkValidation {
   const referenceYieldBuPerAcre = arcReferenceYieldFor(state, crop);
+  const benchmarkCents =
+    state.programsState?.funds?.[arcBenchmarkFundKey(crop)] ?? 0;
   if (yields.length === 0) {
+    if (benchmarkCents > 0 && referenceYieldBuPerAcre > 0) {
+      const impliedPrice = Math.round(benchmarkCents / referenceYieldBuPerAcre);
+      const referencePrice = arcReferencePriceFor(crop);
+      if (!arcPriceWithinTolerance(impliedPrice, referencePrice)) {
+        return {
+          status: 'invalid',
+          reason: `ARC benchmark price ${impliedPrice} is outside ${ARC_BENCHMARK_PRICE_TOLERANCE_PCT}% of reference ${referencePrice}`,
+          historyYears: 0,
+          referenceYieldBuPerAcre,
+        };
+      }
+    }
     return {
       status: 'not_recorded',
       reason: 'no base-history yields recorded for this crop',
@@ -1478,8 +1534,6 @@ export function validateArcBenchmarkAgainstState(
       referenceYieldBuPerAcre,
     };
   }
-  const benchmarkCents =
-    state.programsState?.funds?.[arcBenchmarkFundKey(crop)] ?? 0;
   if (benchmarkCents > 0 && yields.every((value) => value > 0)) {
     const impliedPrice = Math.round(
       benchmarkCents / olympicAverageYield(yields),
@@ -1531,6 +1585,11 @@ export function recordArcBenchmark(input: {
   if (input.yieldsBuPerAcre.length === 0) {
     throw new RangeError('ARC base history needs at least one yield');
   }
+  if (input.yieldsBuPerAcre.length < ARC_OLYMPIC_MIN_YEARS) {
+    throw new RangeError(
+      `ARC benchmark rejected: Olympic averaging needs ${ARC_OLYMPIC_MIN_YEARS} yield years (got ${input.yieldsBuPerAcre.length})`,
+    );
+  }
   if (input.yieldsBuPerAcre.length > ARC_MAX_HISTORY_YEARS) {
     throw new RangeError(
       `ARC base history may carry at most ${ARC_MAX_HISTORY_YEARS} yield years`,
@@ -1549,7 +1608,9 @@ export function recordArcBenchmark(input: {
     throw new RangeError('ARC price must be positive whole cents');
   }
   const referencePriceCentsPerBu = arcReferencePriceFor(input.crop);
-  if (!arcPriceWithinTolerance(input.priceCentsPerBu, referencePriceCentsPerBu)) {
+  if (
+    !arcPriceWithinTolerance(input.priceCentsPerBu, referencePriceCentsPerBu)
+  ) {
     throw new RangeError(
       `ARC price ${input.priceCentsPerBu} is outside ${ARC_BENCHMARK_PRICE_TOLERANCE_PCT}% of reference ${referencePriceCentsPerBu}`,
     );
@@ -1747,7 +1808,7 @@ export function postFsaArcPlc(state: FarmState, clock: SimClock): FarmState {
         (entry) => entry.yieldBuPerAcre,
       );
       const validation = validateArcBenchmarkAgainstState(next, crop, history);
-      if (history.length > 0 && validation.status === 'invalid') {
+      if (validation.status === 'invalid') {
         next = {
           ...next,
           notices: [

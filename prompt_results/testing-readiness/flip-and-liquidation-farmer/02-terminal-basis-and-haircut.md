@@ -85,3 +85,10 @@ absolute holding base outcome-dependent by 7,723c (22,750,042c completed vs
 - Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: **held** — haircut applied once and liquidation cannot beat holding
   (one low parity drift recorded)
+
+## Post-fix status
+
+The parity drift recorded above is fixed in `scoreFarmRun` (per-basis occupancy
+adjustment); see [04-basis-parity.md](04-basis-parity.md) and
+[findings-and-fixes.md](findings-and-fixes.md). The haircut-once and
+terminal-liquidation-cannot-beat-holding conclusions are unchanged.

@@ -69,7 +69,7 @@ describe('CL-01/CL-04/CL-06/CL-07 land enterprises', () => {
     const clawbackCents = preview.clawbackPreviews[0]?.clawbackCents;
     if (clawbackCents === undefined) throw new Error('missing preview');
     expect(clawbackCents).toBe(
-      Math.round(enrolled.data.enrollment.annualPaymentCents * 0.2),
+      Math.round(enrolled.data.enrollment.annualPaymentCents * (1 - 1 / 365)),
     );
     expect(
       landEnterpriseClawbackPreviewCents(enrolled.state, enrollmentId),

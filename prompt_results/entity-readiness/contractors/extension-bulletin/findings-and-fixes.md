@@ -283,3 +283,52 @@ from published parameters only, with a `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15`
 floor and no realized noise. Covered by committed artifacts
 `tests/unit/midfixes-contract-advice.test.ts` and
 `tests/unit/tools/info-observation-honesty.test.ts`. Not re-opened.
+
+---
+
+# Implementation status (2026-12-31)
+
+All twelve open findings are implemented and verified by the new
+`tests/unit/entity-readiness/contractors-extension-bulletin.test.ts`
+(21 tests, all passing). Two pre-existing tests were updated where they
+encoded the old, wrong contract (the flat 100 bps cap and the day-after-Night
+delivery date).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| EB-04 | High | Implemented and verified | `src/farmbench/engine/market-advice.ts`: new `ADVICE_OWNER_HOURS_PER_DAY = 16`, new `resetAdviceOwnerHoursToday()`, `advanceAdviceNight` calls it on every Night rollover; `src/farmbench/tools/registry/info-advice.ts` guard uses the shared constant | `EB-04 owner-hour budget resets with the day` (positive + negative) |
+| EB-05 | High | Implemented and verified | `src/farmbench/engine/info-network.ts`: new `adviceDirectionSign()`, `adviceObservation(..., direction = 1)` flips the reported value when the seeded sign is `-1`; `src/farmbench/engine/market-advice.ts`: `PendingAdviceRequest.direction` carried to delivery; `src/farmbench/tools/registry/info-advice.ts` draws and passes it | `EB-05 published accuracy bounds realized direction` (10k-draw hit rate 0.78 ± 0.02, 0.9 ± 0.02, low-accuracy negative) |
+| EB-06 | Medium | Implemented and verified | `src/farmbench/engine/finance-system.ts`: `advanceAdviceNight(next, state.clock)` (post-advance clock); `src/farmbench/tools/registry/info-advice.ts`: `decisionUsableAt = staged.dueAt` | `EB-06 the lag is delivered on its due day` (real `createFinanceSystem` Night close); `tests/unit/final-workers-advice.test.ts` updated |
+| EB-07 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts`: `isStagedAdviceTopic` accepts `equipment`; `advanceAdviceNight` partitions delivered requests by source array instead of topic class; `src/farmbench/tools/registry/info-advice.ts`: weather pending staged for every source, equipment pending staged and persisted | `EB-07 the published lag applies to weather and equipment reads` (positive weather, negative equipment) |
+| EB-01 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts`: new `ADVICE_SALE_PRICE_CAP_MAX_BPS = 300`, new `adviceSalePriceCapBps(sourceId)`, `signalPriceCapBps()` clamps a stored `capBps` to the source cap, `adviceBoundedMultiplier` ceiling raised to the max, delivered `capBps` per source; `src/farmbench/tools/registry/markets-tool-sell-spot.ts`: clamps to the max and echoes `capBps`, `signalValue`, `signalErrorBand`; `src/farmbench/tools/registry-work-orders.ts`: weather clamp uses the max; `src/farmbench/tools/registry/info-advice.ts`: per-source `capBps` and `priceCapBps` in the source table | `EB-01 the price cap scales with the source edge` (positive cap 168 bps for the bulletin, negative forged cap clamp); `tests/market-advice-settlement.test.ts` updated |
+| EB-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts`: `ownerHoursToday`, `ownerHoursRemainingToday` on every read and on `NO_OPERATOR`; `src/farmbench/engine/observe.ts`: `info.adviceOwnerHoursToday`, `info.adviceOwnerHoursRemainingToday` | `EB-02 owner-hour accounting is published` |
+| EB-03 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts`: new `adviceRealizedOutcome(state, read, current)`; `src/farmbench/engine/observe.ts`: per-read `realizedOutcome` plus `info.adviceOutcomeCounts` | `EB-03 realized outcomes are reconciliable from state` (positive close, negative no close) |
+| EB-08 | Low | Implemented and verified | No source change needed in the current tree: `src/farmbench/engine/observe.ts` already defaults `infoNetwork` and emits the `info` slice unconditionally with `adviceSources` | `EB-08 the opening observation publishes advice profiles` (with and without an infoNetwork seam) |
+| EB-09 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts`: an undelivered `signalRef` looks up pending requests and returns `dueAt`, `requestedAt`, `sourceId`, `topic`, `pending`, `enablingTool`; a truly unknown ref stays bare | `EB-07` pending-signal assertions (positive dueAt/enablingTool, negative unknown ref) |
+| EB-10 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts`: `source`, `sourceId`, `source_id`, `topic`, `crop_id` typed as `{ type: 'string' }` | `EB-10 the advice source and topic schema keys are typed` (schema + dispatcher `VALIDATION_ERROR`) |
+| EB-11 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts`: noise coordinate is `year:source:topic:subject` (no phase) | `EB-11 noise is day-keyed, not phase-keyed` (same-day equality, different-day change) |
+| EB-12 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts`: `NO_OPERATOR` publishes `enablingTool: 'advance_one_day'` and `ownerHoursRemainingToday`; the daily reset from EB-04 makes it recoverable | `EB-04` negative test asserts `enablingTool` and `ownerHoursRemainingToday` |
+
+## Intentional behavior changes
+
+- `adviceOwnerHoursToday` now clears on the Night rollover, so a season is no
+  longer self-blocking at 16 cumulative hours. The guard still compares the
+  larger of the owner's worked hours and the advice hours, both same-day.
+- A read's reported value can now be negative for a low-accuracy source; the
+  sign agrees with the truth at the published accuracy rate.
+- `decisionUsableAt` is the due day itself (the Night close that rolls into
+  that day delivers the signal), not the day after.
+- Weather and equipment reads stage delayed signals like market reads.
+- The per-source price cap is `adviceSalePriceCapBps(sourceId)`: 100 bps floor,
+  300 bps ceiling; the extension bulletin gets 168 bps. A stored `capBps` can
+  only narrow it, never widen it.
+
+## Comparability / golden impact
+
+The noise coordinate, the directional sign, the one-day-earlier delivery and
+the per-source price cap all change advice values for runs that actually buy
+advice. Any golden/reference artifact captured from a run that called
+`get_advice` for advice-affected sources is therefore stale and should be
+regenerated out of band (not regenerated in this pass). A no-op run never
+buys advice, so `tests/golden/noop-run.test.ts` and `tests/golden/canary-hashes.ts`
+are not expected to drift.

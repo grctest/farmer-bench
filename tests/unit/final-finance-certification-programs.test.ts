@@ -66,13 +66,49 @@ function certifiedState(): FarmState {
   } as FarmState;
 }
 
+/** Binds a programme identity and signed contract so specialty settle is reachable. */
+function withEthanolProgramme(state: FarmState): FarmState {
+  return {
+    ...state,
+    inventory: state.inventory.map((lot) =>
+      lot.id === 'LOT-CERT' || lot.id === 'LOT-PLAIN'
+        ? { ...lot, specialtyIdentity: { programmeId: 'ethanol_processor' } }
+        : lot,
+    ),
+    extendedSystems: {
+      ...state.extendedSystems,
+      signedSpecialtyContracts: {
+        contracts: [
+          {
+            id: 'SPEC-ETH-TEST',
+            programmeId: 'ethanol_processor',
+            status: 'signed' as const,
+            signedYearIndex: state.clock.yearIndex,
+            signedDay: state.clock.day,
+            deliverySlot: null,
+            priceBasis: null,
+            deliveryDay: 1,
+            deliveryYearIndex: state.clock.yearIndex,
+            documents: [
+              'delivery_slot',
+              'moisture_record',
+              'test_weight_record',
+            ],
+            settledLotIds: [],
+          },
+        ],
+      },
+    },
+  } as FarmState;
+}
+
 // @lat: [[tests/unit#Final certification and program settlement]]
 describe('final certifications: premium reaches specialty settlement', () => {
   test('a covered certified lot earns the published premium at settlement', () => {
-    const state = certifiedState();
+    const state = withEthanolProgramme(certifiedState());
     const result = findTool('settle_specialty_contract')!.invoke(
       state,
-      { lotId: 'LOT-CERT', quantity: 100 },
+      { lotId: 'LOT-CERT', contractId: 'SPEC-ETH-TEST', quantity: 100 },
       { catalog, seed },
     );
     expect(result.code).toBe('OK');
@@ -86,7 +122,7 @@ describe('final certifications: premium reaches specialty settlement', () => {
 
   test('an uncertified lot settles at the base price with no premium', () => {
     const base = buildStartingState(catalog);
-    const state: FarmState = {
+    const state: FarmState = withEthanolProgramme({
       ...base,
       inventory: [
         {
@@ -98,10 +134,10 @@ describe('final certifications: premium reaches specialty settlement', () => {
           grade: 'US No. 1',
         },
       ],
-    };
+    });
     const result = findTool('settle_specialty_contract')!.invoke(
       state,
-      { lotId: 'LOT-PLAIN', quantity: 100 },
+      { lotId: 'LOT-PLAIN', contractId: 'SPEC-ETH-TEST', quantity: 100 },
       { catalog, seed },
     );
     expect(result.code).toBe('OK');

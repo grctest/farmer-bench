@@ -73,6 +73,8 @@ export interface ComplianceViolation {
     | 'manure_window'
     | 'manure_frozen'
     | 'manure_runoff'
+    | 'manure_overflow'
+    | 'yard_runoff'
     | 'irrigation_allocation'
     | 'crp_planting'
     | 'certification_fraud'
@@ -86,4 +88,5 @@ export interface ComplianceViolation {
   readonly day: number;
   readonly inspected: boolean;
   readonly fineCents?: number;
+  readonly reason?: string;
 }

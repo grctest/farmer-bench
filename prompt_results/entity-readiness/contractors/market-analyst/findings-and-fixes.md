@@ -269,3 +269,39 @@ alternatives through `withRequiredArgs` only if a topic must be named.
 - Negative: a valid string call is unaffected and returns the same
   `adviceSources`/`costCents` payload as today.
 
+
+---
+
+## Implementation status (post-remediation, 2026-12-31)
+
+Every finding below is **Implemented and verified** with a targeted unit test
+run against the current tree. No finding is blocked. The original audit
+evidence above is preserved unchanged; this section records the remediation.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | No source change required — current `finance-system.ts` passes the post-advance clock to `advanceAdviceNight`, so `decisionUsableAt === dueAt` is the first readable day. Regression added in `tests/unit/entity-readiness/contractors-market-analyst.test.ts` (`F1 positive`). | Test runs `runTick` finance Night for day 1 and reads the signal on day 2; `decisionUsableAt = {0,2}` and `get_advice({signalRef})` returns `OK`. |
+| F2 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts#adviceContractDecision` — removed the `* accuracy` shrink on the basis branch; settles the clamped published value. `tests/market-advice-settlement.test.ts` expectation updated from 30 to 50 to match the new contract. | `F2 positive` regression + `market-advice-settlement.test.ts` basis bridge test. |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` — added a pre-ledger `CAPACITY_EXCEEDED` gate on pending/weather-pending caps (no eviction or charge); dedupe keys made day-scoped so same-day duplicates still block without a permanent season-long cap. | `F3 positive` regression: 24 pending requests accepted, 25th returns `CAPACITY_EXCEEDED`, no ledger posting, pending still 24; dedupe key list stays day-scoped (length 1). |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts` — added `ADVISORY_ONLY_ADVICE_TOPICS` (`yield`, `buyer_reputation`) and `isPriceDecisionAdviceTopic` (`price`, `supply_shock`); `sell_spot` in `markets-tool-sell-spot.ts` now treats `supply_shock` as a price-decision consumer inside the same capBps band; advisory-only topics charge no cash (owner time still accrues) and are documented informational-only (`buyer_reputation` → use `get_market_standing`). | `F4 positive` regressions: supply_shock `advisoryOnly:false` and multiplier > 1; buyer_reputation/yield `costCents:0`, `advisoryOnly:true`. |
+| F5 | High | Implemented and verified | Removed `options` from `ADVICE_TOPICS` and `ADVICE_TOPIC_CLASS`, `cropScopedTopic`, and the tool description; `get_advice` now returns `INVALID_TOPIC` with the supported list. Removed the synthetic option sum branch from `adviceTopicTruth`. | `F5 positive` regression: `get_advice({topic:'options'})` → `INVALID_TOPIC`, `supported` omits `options`, no posting. |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` — raised `market_news` from 24,000 ¢ to 60,000 ¢ (above the 50,000 ¢ per-read fee, keeping the published 18,000–60,000 range). | `F6 positive` regression asserts `market_news.costCents > 50_000`; subscription waiver test still passes. |
+| F7 | Low | Implemented and verified | No source change required — current `info-advice.ts` already separates expired (`STALE_ADVICE`) / missing (`UNKNOWN_ID`) / fresh (`OK`, `retainedRead:true`) paths. Regression added. | `F7 positive` regression: fresh read id returns `OK`/`retainedRead` with no charge; missing id returns `UNKNOWN_ID`. |
+| F8 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` inputSchema — every declared property now carries `type: 'string'` or `type: 'number'`. | `F8 positive` regression: `validateToolArgs(get_advice, {source: 123})` rejects with `/source` issue; valid string call accepted. |
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/contractors-market-analyst.test.ts` — **27 pass / 0 fail**
+- `bun test tests/market-advice-settlement.test.ts` — **9 pass / 0 fail**
+- `bun test tests/unit/entity-readiness/contractors-extension-bulletin.test.ts` — **21 pass / 0 fail**
+- `bun test tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` — **5 pass / 0 fail**
+- `bun test tests/unit/tools/information-economy.test.ts` — subscription/advice tests pass; 2 pre-existing unrelated failures (`sensor-tightened tMinC...`, `strip trials...`), not touched by this work.
+- `bunx biome check <touched files>` — no errors (9 pre-existing warnings only).
+
+### Behavior changes (intentional)
+
+- `supply_shock` signals now move `sell_spot` quotes through the published capBps band; `advisoryOnly` is `false` for `supply_shock`.
+- `yield` and `buyer_reputation` reads are informational and charge owner time only (no cash fee); period/charge fields reflect `costCents: 0`, `publishedCostCents: 50_000`, `subscriptionWaiver: false`.
+- `options` is no longer a supported advice topic and is rejected with `INVALID_TOPIC`.
+- The `market_news` subscription costs 60,000 ¢ (was 24,000 ¢).
+- Basis signal settlement no longer applies a second `accuracy` shrink.

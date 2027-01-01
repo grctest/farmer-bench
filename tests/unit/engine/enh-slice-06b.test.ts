@@ -8,6 +8,7 @@ import {
   quarterlyCropGdd,
 } from '../../../src/farmbench/engine/agronomy.ts';
 import { applyFieldOperationCompletion } from '../../../src/farmbench/engine/crop-operations.ts';
+import { WARM_NIGHT_CHILL_SHARE } from '../../../src/farmbench/engine/chill-photoperiod.ts';
 import { rotationWeedPressure } from '../../../src/farmbench/engine/crop-quality.ts';
 import { cropWeatherStress } from '../../../src/farmbench/engine/crop-zones.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
@@ -97,7 +98,9 @@ describe('chill hours count whole years', () => {
 
   test('same-year wrap and the warm-soil rate are unchanged', () => {
     expect(chillingHoursSincePlanting(300, 60, 5)).toBe(125 * 24);
-    expect(chillingHoursSincePlanting(100, 120, 12)).toBe(20 * 24 * 0.15);
+    expect(chillingHoursSincePlanting(100, 120, 12)).toBe(
+      20 * 24 * WARM_NIGHT_CHILL_SHARE,
+    );
   });
 
   test('a current year before the planting year is refused', () => {

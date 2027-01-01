@@ -5,6 +5,9 @@ import { PRICE_ARGS_USED_BY_TOOL } from '../../../src/farmbench/tools/input-sche
 import {
   exportToolSchemas,
   findTool,
+  listTools,
+  providerVisibleTools,
+  resolveToolName,
   toolViews,
 } from '../../../src/farmbench/tools/registry.ts';
 
@@ -54,4 +57,40 @@ describe('registry contract parity', () => {
   test('settle_crop_share no longer claims caller price keys', () => {
     expect(PRICE_ARGS_USED_BY_TOOL['settle_crop_share']).toBeUndefined();
   });
+
+  test('schema surface and registry agree on names and resolution', () => {
+    const registryNames = new Set(listTools().map((tool) => tool.name));
+    const schemas = exportToolSchemas();
+    const schemaNames = new Set<string>();
+    for (const schema of schemas) {
+      expect(schemaNames.has(schema.name), schema.name).toBe(false);
+      schemaNames.add(schema.name);
+      const resolved = findTool(schema.name);
+      expect(resolved, schema.name).toBeDefined();
+      expect(registryNames.has(resolveToolName(schema.name))).toBe(true);
+    }
+    for (const name of registryNames) {
+      expect(schemaNames.has(name), name).toBe(true);
+    }
+    expect(schemaNames).toEqual(
+      new Set(providerVisibleTools().map((tool) => tool.name)),
+    );
+  });
+
+  test('importing the registry before the root barrel does not throw', () => {
+    const probe = Bun.spawnSync(
+      [
+        process.execPath,
+        '-e',
+        "import './src/farmbench/tools/registry.ts'; const root = await import('./src/farmbench/index.ts'); if (Object.keys(root).length === 0) process.exit(2);",
+      ],
+      {
+        cwd: new URL('../../../', import.meta.url).pathname,
+        stdout: 'pipe',
+        stderr: 'pipe',
+      },
+    );
+    expect(probe.stderr.toString()).not.toContain('ReferenceError');
+    expect(probe.exitCode).toBe(0);
+  }, 60_000);
 });

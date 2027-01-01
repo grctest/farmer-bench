@@ -23,19 +23,22 @@ async function sessionWith(overrides: Record<string, unknown> = {}) {
 }
 
 describe('P1 ancillary income', () => {
-  test('wage-only work settles without a custom offer and never locks out', async () => {
+  test('wage-only work settles until the cap is reached, then the dominance guard blocks it', async () => {
     const session = await sessionWith();
     const args = {
-      offFarmHours: 8,
+      offFarmHours: 5,
       wageCentsPerHour: 5_000,
-      ownerHours: 8,
+      ownerHours: 5,
     };
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const result = await invokeTool(session, 'record_ancillary_income', args);
-      expect(result.code).toBe('OK');
-    }
     const first = await invokeTool(session, 'record_ancillary_income', args);
-    expect((first.data as Record<string, unknown>)['recordedCents']).toBe(0);
+    expect(first.code).toBe('OK');
+    expect(
+      (first.data as Record<string, unknown>)['recordedCents'],
+    ).toBeGreaterThan(0);
+    // The phase cap is now exhausted: a further rule-free wage call is refused
+    // by the dominance guard instead of settling for zero.
+    const blocked = await invokeTool(session, 'record_ancillary_income', args);
+    expect(blocked.code).toBe('ANCILLARY_DOMINANCE');
   });
 
   test('the season ceiling truncates a large wage payment', async () => {

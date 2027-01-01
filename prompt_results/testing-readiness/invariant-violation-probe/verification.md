@@ -117,3 +117,42 @@ These were not modified or "fixed" because the prompt forbids touching
 - Runtime rejections observed: 60+
 - Silent acceptances reproduced: 3 (F1, F2, F3) plus 2 minor gaps (F4, F5)
 
+
+---
+
+# Post-implementation verification (2026-12-31)
+
+All commands below were run from `/workspace/farmer-bench` with the locally
+installed `bun 1.5.0`. Only targeted files were run; no full-suite sweep, no
+golden/reference regeneration.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/org-hierarchy-raw-seam.test.ts` | 4 pass, 0 fail (incl. new implicit-owner span case) |
+| `bun test tests/unit/engine/invariants-wave10-livestock.test.ts` | 10 pass, 0 fail (incl. new unbound species-cap cases) |
+| `bun test tests/unit/engine/invariant-hardening.test.ts` | 7 pass, 0 fail (new file: domain tags, summary tier, duplicate ledger rows, dispatcher domain gate) |
+| `bun test tests/unit/engine/work-orders-zones.test.ts` | 23 pass, 0 fail (incl. new `cellM`/`maskDetail` case) |
+| `bun test tests/unit/engine/every-tick-validation.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/runner/invoke-batch-independence.test.ts` | 8 pass, 0 fail (batch rollback confirmed) |
+| `bun test tests/unit/engine/advanced-reproduction.test.ts` | 17 pass, 0 fail (fixture updated to bind housing) |
+| `bun test tests/unit/engine/facade.test.ts tests/unit/engine/housing.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts tests/unit/agent-readiness-v6-breeding-genetics.test.ts` | 32 pass, 0 fail |
+| `bunx biome check <12 touched files>` | 0 errors, 3 pre-existing warnings in `ledger.ts` |
+| `bun run lat check` | 261 pre-existing repository errors; none reference `lat.md/state-model.md` or `active-domains` (edit introduces no new lat errors) |
+
+Observed pre-existing, out-of-scope failures (not caused by this work):
+
+- `bun test tests/unit/persistence/integrity.test.ts` — 1 fail: the
+  `shape-valid state with broken invariants` test sets `state_hash = NULL` and
+  expects `INVALID_PERSISTED_DATA`, but `parseSnapshotRow` rejects a null hash
+  first with `STATE_HASH_MISMATCH`.
+- `bun test tests/unit/runner/livestock-flows-e.test.ts` — 6 fails from a stale
+  tool schema call (`must NOT have additional properties`), unrelated to the
+  invariant changes.
+- `tests/unit/engine/v3-w3b-owned-fixes.test.ts`, `intercropping.test.ts`,
+  `v3-crossfile-notes.test.ts` — pre-existing failures also unrelated to these
+  invariant edits.
+
+No golden or reference artifacts were regenerated. The F2 cap check only
+rejects over-cap **unbound** herds, so no standard-run opening or reference
+state changes validity.

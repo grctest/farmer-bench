@@ -81,3 +81,40 @@ Static re-verification on **2026-12-29** against the current `src/` and `lat.md/
 - `lat.md` references unresolved: 0
 - Runtime probes executed: 0
 - Files mutated under `src/`, `tests/`, catalogs, config or `lat.md/`: 0
+
+---
+
+## Post-implementation verification (2027-01-01)
+
+Commands run against the fixed tree (narrowest relevant checks only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/input-mineral-mix-species-safety.test.ts` | **9 pass, 0 fail** (new regression suite for MIN-01 … MIN-05) |
+| `bun test tests/ration-copper-safety.test.ts tests/unit/engine/chunk-t6-copper.test.ts` | **16 pass, 0 fail** |
+| `bun test tests/unit/engine/copper-herd-projection.test.ts tests/unit/entity-readiness/animals-sheep.test.ts` | **38 pass, 0 fail** |
+| `bun test tests/unit/catalog/products.test.ts` | **2 pass, 1 fail** — pre-existing failure caused by other workers' uncommitted `seed.json` product additions (68 expected vs 83 present), unrelated to this report |
+| `bun test tests/unit/catalog/source-register.test.ts` | **13 pass, 1 fail** — pre-existing failure (`summary.withUrl` is 0), unrelated to this report |
+| `bunx biome check <9 touched files>` | 0 errors, 7 pre-existing warnings (`noShadow`) |
+| `bunx tsc --noEmit` | **pass (exit 0, no diagnostics)** |
+
+Verified behaviour by finding:
+
+- **MIN-01** — second same-day `manage_livestock action=minerals` on a
+  `mineral-mix` lot returns `OK` with `copperAlreadyDosed: true`, leaves head,
+  health and cash unchanged and keeps exactly one `copperDoseStamps` entry;
+  doses on consecutive days produce two stamps.
+- **MIN-02** — the poison path posts a `Copper mortality write-off` posting
+  whose `losses` debit equals the herd value removed; the clean path posts none.
+- **MIN-03** — `feed.json` carries `copper_mg_per_kg` (160 / 0) and
+  `species_scope`; overriding `mineral-mix` copper to 0 makes
+  `assessCopperPoisoning` clean and `assessCopperRisk` band `none`.
+- **MIN-04** — a 4 kg draw on a 100 kg / 24,000 c lot posts a 960 c `feed`
+  debit and 960 c `inventory` credit with no cash movement; an over-quantity
+  call (`VALIDATION_ERROR`) posts nothing.
+- **MIN-05** — `WITHDRAWAL_ACTIVE`, `WITHDRAWAL_BLOCKED` and
+  `COHORT_MIXED_WITHDRAWAL` resolve to `get_food_safety_status`;
+  `DEADSTOCK_NOT_SALEABLE` still resolves to `husbandry_task action:dispose`.
+
+No fixed-seed dispatcher probe was executed; the regression suite exercises the
+same public `manage_livestock` / engine seams directly.

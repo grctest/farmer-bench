@@ -15,9 +15,16 @@ const {
   sweepComplianceFilings,
 } = await import('../../src/farmbench/engine/compliance.ts');
 const { fsaPaymentReadout } = await import('../../src/farmbench/engine/fsa.ts');
-const { recordArcBenchmark, validateArcBenchmarkAgainstState } = await import(
-  '../../src/farmbench/engine/programs.ts'
+const {
+  acreageReportKey,
+  programDocsClosedKey,
+  recordArcBenchmark,
+  validateArcBenchmarkAgainstState,
+} = await import('../../src/farmbench/engine/programs.ts');
+const { loadCatalogBundle } = await import(
+  '../../src/farmbench/catalog/loader.ts'
 );
+const catalog = await loadCatalogBundle();
 const { leasesToolEntries } = await import(
   '../../src/farmbench/tools/registry/leases.ts'
 );
@@ -36,7 +43,7 @@ describe('wave 2 compliance fixes', () => {
       recordArcBenchmark({
         crop: 'corn',
         yieldsBuPerAcre: [150, 170, 9000],
-        priceCentsPerBu: 700,
+        priceCentsPerBu: 442,
         latestYearIndex: 2,
         referenceYieldBuPerAcre: 180,
       }),
@@ -45,7 +52,7 @@ describe('wave 2 compliance fixes', () => {
       recordArcBenchmark({
         crop: 'corn',
         yieldsBuPerAcre: [170, 190],
-        priceCentsPerBu: 700,
+        priceCentsPerBu: 442,
         latestYearIndex: 1,
         referenceYieldBuPerAcre: 180,
       }),
@@ -54,7 +61,7 @@ describe('wave 2 compliance fixes', () => {
     const good = recordArcBenchmark({
       crop: 'corn',
       yieldsBuPerAcre: [170, 180, 190],
-      priceCentsPerBu: 700,
+      priceCentsPerBu: 442,
       latestYearIndex: 2,
       referenceYieldBuPerAcre: 180,
     });
@@ -64,8 +71,17 @@ describe('wave 2 compliance fixes', () => {
     const run = await createRun({ seed: 'w2-arc-benchmark' });
     const state: FarmState = {
       ...run.state,
+      market: {
+        ...run.state.market,
+        pricesCents: { ...run.state.market.pricesCents, corn: 300 },
+      },
       programsState: {
-        applications: ['arc_plc:ARC:corn', ...good.applicationKeys],
+        applications: [
+          'arc_plc:ARC:corn',
+          ...good.applicationKeys,
+          acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 20 }),
+          programDocsClosedKey('arc_plc', 0),
+        ],
         funds: good.fundEntries,
       },
     };
@@ -106,36 +122,48 @@ describe('wave 2 compliance fixes', () => {
       (candidate) => candidate.tool.name === 'enroll_crp',
     );
     if (entry === undefined) throw new Error('enroll_crp tool not registered');
-    const parcels = [
-      {
-        parcelId: 'P-W2',
-        acres: 40,
-        soilClass: 'B',
-        tenure: 'owned' as const,
-        annualRentCents: null,
-      },
-      {
-        parcelId: 'P-W3',
-        acres: 20,
-        soilClass: 'B',
-        tenure: 'owned' as const,
-        annualRentCents: null,
-      },
-    ];
     const state: FarmState = {
       ...run.state,
-      land: { ...run.state.land, parcels },
-      programsState: { applications: [], funds: {} },
+      land: {
+        ...run.state.land,
+        parcels: [
+          ...run.state.land.parcels,
+          {
+            parcelId: 'crp_ready_strip_35',
+            acres: 35,
+            soilClass: 'C',
+            tenure: 'owned' as const,
+            annualRentCents: null,
+          },
+        ],
+      },
+      programsState: {
+        applications: [
+          acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+        ],
+        funds: {},
+      },
     };
-    const accepted = entry.tool.invoke(state, { parcelId: 'P-W2' });
+    const accepted = entry.tool.invoke(
+      state,
+      { parcelId: 'crp_ready_strip_35' },
+      { catalog },
+    );
     expect(accepted.code).toBe('OK');
 
     const conflicted = entry.tool.invoke(
       {
         ...state,
-        programsState: { applications: ['eqip'], funds: {} },
+        programsState: {
+          applications: [
+            'eqip',
+            acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+          ],
+          funds: {},
+        },
       },
-      { parcelId: 'P-W2' },
+      { parcelId: 'crp_ready_strip_35' },
+      { catalog },
     );
     expect(conflicted.code).toBe('PROGRAM_CONFLICT');
     expect((conflicted.data as { conflictsWith: string }).conflictsWith).toBe(
@@ -145,9 +173,16 @@ describe('wave 2 compliance fixes', () => {
     const secondParcel = entry.tool.invoke(
       {
         ...state,
-        programsState: { applications: ['crp:P-W2'], funds: {} },
+        programsState: {
+          applications: [
+            'crp:P-W2',
+            acreageReportKey({ yearIndex: 0, crop: 'corn', filedAcres: 40 }),
+          ],
+          funds: {},
+        },
       },
-      { parcelId: 'P-W3' },
+      { parcelId: 'crp_ready_strip_35' },
+      { catalog },
     );
     expect(secondParcel.code).toBe('PROGRAM_CONFLICT');
     expect((secondParcel.data as { conflictsWith: string }).conflictsWith).toBe(
@@ -163,9 +198,14 @@ describe('wave 2 compliance fixes', () => {
       programsState: { applications: [], funds: {} },
     };
     const first = sweepComplianceFilings(state, state.clock, false);
-    expect(first.programsState?.applications).toContain(
-      complianceMissingKey('acreage_report', 0),
-    );
+    const missingAcreageKey = complianceMissingKey('acreage_report', 0);
+    expect(
+      first.programsState?.applications.some(
+        (entry) =>
+          entry.startsWith(`${missingAcreageKey}:`) &&
+          Number(entry.slice(missingAcreageKey.length + 1)) > 0,
+      ),
+    ).toBe(true);
     expect(first.finance.cashCents).toBeLessThan(state.finance.cashCents);
     expect(
       first.notices.some(

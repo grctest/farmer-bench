@@ -275,3 +275,41 @@ cover lagging sources (e.g., `advisory_desk` → `farm_lender`).
   `adviceSalePriceMultiplier` (with the live `sell_spot` caller chain named)
   because the seed-1 starting farm has no harvested corn lot on day 1.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+Every finding below ends in **Implemented and verified**. The original audit
+evidence above is preserved; this section records the fixes made after the
+audit and the fresh evidence gathered against the current tree at seed `1`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#pendingAdviceRequestInvalid` (now `isStagedAdviceTopic`), `src/farmbench/engine/market-advice.ts#isWeatherAdviceTopic` / `#isStagedAdviceTopic`, `src/farmbench/tools/registry/info-advice.ts` weather topic path | `tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` ("weather advice is accepted, satisfies invariants and weather_premium tightens it"); `probes/probe-subscription-variants.seed1.after.out` → `adviceCode: "OK"`, `adviceCostCents 2000 → 0`, `adviceObservationFidelity 0.81 → 0.486` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#buildObservation` (default `infoNetwork`, `catalogues.subscriptions` + `catalogues.subscriptionsEnablingTool`) | `tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` ("a fresh observation exposes the subscription catalogue and subscribe tool"); `probes/probe-subscription-metadata.seed1.after.out` → `infoPresent: true`, `hasSubscriptionCatalogue: true` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/info-subscriptions.ts#isSourceCoveredBySubscription`, `src/farmbench/tools/registry/info-advice.ts` sources list `coveredBySubscription` | test "free sources are not reported as subscription-covered"; `probes/probe-subscription-metadata.seed1.after.out` → all four free sources `coveredBySubscription: false`, then `true` for `farm_lender` after `advisory_desk` |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/info-state.ts#AdviceRead` (`chargedCostCents`, `deliveredLagDays`), `src/farmbench/tools/registry/info-advice.ts` read creation, `src/farmbench/engine/observe.ts` retained-read projection, `src/farmbench/engine/state/invariants-sensing-marketing-water.ts` validation | test "a retained read keeps its charged cost and lag after a later subscription"; `probes/probe-subscription-metadata.seed1.after.out` → after `market_news` purchase the read still reports `chargedCostCents: 50000`, `deliveredLagDays: 1` |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` (`advisory_desk.lagReductionDays: 1`, description names the lender lag shortening instead of claiming a vacuous waiver) | test "the advisory desk shortens the lender lag it covers" (lag `2 → 1`); `probes/probe-subscription-variants.seed1.after.out` → `deskWithSubscription.lender.lagDays: 1` with `publishedLagDays: 2` |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/info-subscriptions.ts#subscriptionCatalogue`, `src/farmbench/tools/registry/info-economy.ts#catalogue` and `get_subscriptions` | test "a fresh observation exposes the subscription catalogue and subscribe tool"; `probes/probe-subscription-metadata.seed1.after.out` → both `hasEnablingToolOnCatalogue: true` |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/info-subscriptions.ts#SUBSCRIPTION_CATALOG` (`advisory_desk.lagReductionDays: 1`), `lat.md/information-programs.md#Sensors and subscriptions` | test + variants probe above; `weather_premium` covers a zero-lag source so it buys fidelity/fee relief rather than timeliness, now documented as offer-scoped |
+
+### Intentional behavior changes
+
+- `advisory_desk` now reduces the covered `farm_lender` advice lag by one day
+  (`lagReductionDays: 1`) instead of advertising a vacuous `0c` fee waiver; the
+  catalog description reflects this.
+- `get_info_network`, `get_subscriptions` and the observation `catalogues` now
+  publish `subscriptions` entries carrying `enablingTool: 'subscribe'`.
+- `AdviceRead` now persists the actual `chargedCostCents` and `deliveredLagDays`
+  at read time; legacy records without those fields still fall back to the
+  current subscription terms.
+
+### Golden / reference artifact impact
+
+- `docs/reference/tools/*.json` and any tool-schema/observation reference
+  artifacts will drift because the observation `catalogues` gained the
+  `subscriptions` rows and `advisory_desk` now reports `lagReductionDays: 1`.
+  These were not regenerated (per the task's no-regeneration rule); reference
+  comparability for the subscription catalogues should be refreshed when the
+  golden/reference artifacts are next regenerated.

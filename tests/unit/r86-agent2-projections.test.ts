@@ -1,9 +1,9 @@
 /** Round-86 agent-2 sweep: prevented-planting factor in the insurance desk. */
 import { describe, expect, test } from 'bun:test';
-import { createRun, createSession } from '../../src/farmbench/index.ts';
-import { buildSalesObservationSlices } from '../../src/farmbench/engine/observe-views.ts';
-import { buildTurnContext } from '../../src/_elysia/app/src/sessions/observation.ts';
 import type { SessionView } from '../../src/_elysia/app/src/protocol.ts';
+import { buildTurnContext } from '../../src/_elysia/app/src/sessions/observation.ts';
+import { buildSalesObservationSlices } from '../../src/farmbench/engine/observe-views.ts';
+import { createRun, createSession } from '../../src/farmbench/index.ts';
 
 function sessionView(runRef: string): SessionView {
   return {
@@ -101,7 +101,10 @@ describe('apiary honey capacity projection', () => {
   }
 
   test('publishes extraction, storage and buyer-channel capacity', async () => {
-    const slices = buildSalesObservationSlices((await honeyState(120)) as never, false);
+    const slices = buildSalesObservationSlices(
+      (await honeyState(120)) as never,
+      false,
+    );
     const capacity = slices?.credentials?.honeyCapacity as
       | {
           extractionCapacityKg?: number;
@@ -117,11 +120,16 @@ describe('apiary honey capacity projection', () => {
     expect(capacity?.harvestableKg).toBe(120);
     expect(capacity?.extractionBinding).toBe(false);
     expect(capacity?.storageBinding).toBe(false);
-    expect(capacity?.buyerChannelCapacityLb).toBe(500);
+    // A fresh apiary derives watch standing (score 54), so the channel cap is
+    // the watch band's 100 lb, not the neutral 500 lb default.
+    expect(capacity?.buyerChannelCapacityLb).toBe(100);
   });
 
   test('flags the binding gate when honey exceeds both ceilings', async () => {
-    const slices = buildSalesObservationSlices((await honeyState(600)) as never, false);
+    const slices = buildSalesObservationSlices(
+      (await honeyState(600)) as never,
+      false,
+    );
     const capacity = slices?.credentials?.honeyCapacity as
       | {
           harvestableKg?: number;

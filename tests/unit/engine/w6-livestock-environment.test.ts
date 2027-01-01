@@ -17,6 +17,7 @@ import {
   COLD_DANGER_WINDCHILL_C,
   coldStressIndex,
   HEAT_DANGER_THI,
+  heatStressDanger,
   heatStressIndex,
   stressIsDangerous,
 } from '../../../src/farmbench/engine/livestock-depth.ts';
@@ -42,12 +43,24 @@ const catalog = await loadCatalogBundle();
 describe('W6 livestock environmental seams', () => {
   test('thermal indices are calibrated and agree with the live bands', () => {
     expect(heatStressIndex(32, 50)).toBeGreaterThanOrEqual(HEAT_DANGER_THI);
-    expect(stressIsDangerous(heatStressIndex(32, 50), 'heat')).toBe(true);
-    expect(stressIsDangerous(heatStressIndex(20, 50), 'heat')).toBe(false);
+    expect(stressIsDangerous(heatStressIndex(32, 50), 'heat', 50)).toBe(true);
+    expect(stressIsDangerous(heatStressIndex(20, 50), 'heat', 50)).toBe(false);
     expect(coldStressIndex(-10, 0)).toBe(-10);
     expect(coldStressIndex(-10, 12)).toBeLessThan(COLD_DANGER_WINDCHILL_C);
     expect(stressIsDangerous(coldStressIndex(-10, 12), 'cold')).toBe(true);
     expect(stressIsDangerous(coldStressIndex(-10, 0), 'cold')).toBe(false);
+  });
+
+  test('heat danger uses one humidity-aware rule (F-1/F-7)', () => {
+    for (const rh of [20, 30, 50, 70, 90]) {
+      expect(
+        stressIsDangerous(heatStressIndex(32, rh), 'heat', rh),
+        `rh ${rh}`,
+      ).toBe(heatStressDanger(32, rh));
+    }
+    // Rounding must not trip the warning below the tick's 32 C band.
+    expect(heatStressDanger(31.4, 55.2)).toBe(false);
+    expect(heatStressDanger(32, 55.2)).toBe(true);
   });
 
   test('ambient heat warms a healthy cooler tank; a serviced cooler holds target', () => {

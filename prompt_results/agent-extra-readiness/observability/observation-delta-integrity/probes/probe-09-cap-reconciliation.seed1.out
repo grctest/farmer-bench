@@ -1,0 +1,35 @@
+{
+  "seed": "1",
+  "appendHiddenByCap": {
+    "noticeCountDelta": 1,
+    "noticesDroppedDelta": 1,
+    "added": [],
+    "removedIds": [],
+    "evictedIds": [],
+    "noticesEvictedDelta": null,
+    "noticesAddedBeyondCap": [
+      "N-106"
+    ],
+    "reconciles": true
+  },
+  "prependEvictsVisible": {
+    "noticeCountDelta": 1,
+    "noticesDroppedDelta": 1,
+    "added": [
+      "A-000"
+    ],
+    "removedIds": [],
+    "evictedIds": [
+      "N-100"
+    ],
+    "noticesEvictedDelta": 1,
+    "noticesAddedBeyondCap": [],
+    "reconciles": true
+  },
+  "dispatcherAppendHiddenByCap": {
+    "ok": true,
+    "noticesAddedBeyondCap": [
+      "N-106"
+    ]
+  }
+}

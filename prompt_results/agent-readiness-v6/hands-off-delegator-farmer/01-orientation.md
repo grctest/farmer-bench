@@ -6,7 +6,13 @@ status, review backlog, quality/reliability, spend authority and owner capacity.
 write-side delegation tools unlock only after a real hire, and that reads do not imply a
 hierarchy the state lacks.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** LCF-08 (set_autonomy_policy availability) and LCF-09
+(review-backlog alert enabling tool) are fixed and covered by regression tests; all six
+reads remain registered, exported and reachable.
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Partially functional / source-verified** (all six reads are registered, exported and
 reachable; content is state-derived, not a static hierarchy). Runtime behaviour was not

@@ -23,3 +23,11 @@ Verifies no-op crop-year replay: reproduces 24 sampled phase hashes across a ful
 Covers [[tests/golden/noop-run.test.ts]] with 1 test.
 
 [[src/farmbench/engine/facade.ts#createRun]], [[src/farmbench/engine/facade.ts#endPhase]] and [[src/farmbench/engine/facade.ts#snapshot]] are advanced 24 ticks and every `stateHash` is compared with the in-code canary in [[tests/golden/canary-hashes.ts]], which also pins the seed, catalog hash, initial state hash and final clock. The earlier 1,460-tick committed shards were removed because the realism grid makes a full-year replay impractically slow; long-horizon drift detection now rests on the nightly double-run, the property suites and the separate reference-year artifact rather than on this canary. See [[simulation#Absolute day and horizons]] and [[testing#Golden runs]].
+
+## spatial flag neutrality
+
+Verifies fixed-seed spatial flag neutrality: explicit default spatial selection and disabled grid/zone flags replay the implicit default across sampled phases.
+
+Covers [[tests/golden/spatial-flag-neutrality.test.ts]] with 1 test.
+
+Seed `1` is opened three ways through [[src/farmbench/engine/facade.ts#createRun]]: implicit defaults, an explicit override equal to [[src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS]], and an override attempting to disable `gridEnabled`/`zonesEnabled`. Every sampled `stateHash` from [[src/farmbench/engine/facade.ts#snapshot]] must match the implicit default, because [[src/farmbench/engine/run-config.ts#resolveSpatialConfig]] pins the single realism mode and stores only a supported `cellM`. The bounded sampled window is used because the realism grid makes a full 1,460-tick replay impractically slow; compare [[tests/unit/validity/ruleset-parity.test.ts]] for the accompanying validity gate.

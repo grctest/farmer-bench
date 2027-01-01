@@ -1,6 +1,7 @@
 /** Acceptance regressions for the custom-planting contractor entity-readiness fixes (CP-01..CP-12). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
 import {
   clockAtTick,
   PHASES,
@@ -14,19 +15,29 @@ import {
   bookContractor,
   CONTRACTOR_RATE_CEILING_MULTIPLE as CATALOG_RATE_CEILING,
   contractorAdjustedRemainingPct,
+  contractorContext,
+  contractorPriceRateCents,
   contractorWeekQuote,
+  nextWeekWithCapacityFor,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingWorkOrder,
   settleDueContractorBookings,
 } from '../../../src/farmbench/engine/coop-system.ts';
+import { applyZoneDECommit } from '../../../src/farmbench/engine/crop-zone-commit.ts';
+import { zoneStandPlanterParity } from '../../../src/farmbench/engine/crop-zones.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   domainObservationAlerts,
   noticeEnablingTool,
   scheduledDeadline,
 } from '../../../src/farmbench/engine/observe-alerts.ts';
+import {
+  plantingMinSoilTempC,
+  plantingWindowAllowsWeek,
+  plantingWindowGateForCrop,
+} from '../../../src/farmbench/engine/planting-soil-forecast.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
@@ -38,6 +49,7 @@ import type {
   FarmState,
   ScheduledItemState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import { finalPlantingDayForCrop } from '../../../src/farmbench/engine/timing-curves.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
@@ -302,10 +314,20 @@ describe('custom-planting contractor readiness', () => {
     const cancelled = invoke(
       'cancel_contractor_booking',
       { bookingId: item.id },
-      state,
+      { ...base, clock, scheduled: [item] },
     );
     expect(cancelled.code).toBe('OK');
-    expect(scoreOf(cancelled.state)).toBe(scoreOf(state) - 3);
+    expect(scoreOf(cancelled.state)).toBe(scoreOf(base) - 3);
+
+    // A booking already fulfilled by the enabling plant settles in full at
+    // Night; it cannot be cancelled for 25% after the stand exists.
+    const alreadyEnabled = invoke(
+      'cancel_contractor_booking',
+      { bookingId: item.id },
+      state,
+    );
+    expect(alreadyEnabled.code).toBe('BOOKING_ALREADY_ENABLED');
+    expect(scoreOf(alreadyEnabled.state)).toBe(scoreOf(state));
   });
 
   test('CP-05 a lapsed booking forfeits 25% and three standing exactly once', () => {
@@ -341,7 +363,7 @@ describe('custom-planting contractor readiness', () => {
     const args = {
       fieldId: field.id,
       crop: 'corn_early',
-      seedUnits: 10,
+      seedUnits: 300_000,
       contractorBookingId: item.id,
       frostOverride: true,
     };
@@ -361,9 +383,9 @@ describe('custom-planting contractor readiness', () => {
         {
           id: 'L-SEED-CORN-EARLY-TEST',
           productId: 'seed-corn_early',
-          quantity: 100_000,
+          quantity: 1_000_000,
           unit: 'seeds',
-          valueCents: 100_000,
+          valueCents: 1_000_000,
         },
       ],
     };
@@ -600,7 +622,7 @@ describe('custom-planting contractor readiness', () => {
     expect(String(dataOf(bare)['reason'])).toContain('service is required');
     expect(bare.state).toBe(base);
     expect(EXTERNAL_LABOR_GATED_TOOLS.has('cancel_contractor_booking')).toBe(
-      true,
+      false,
     );
     expect(EXTERNAL_LABOR_GATED_TOOLS.has('hire_contractor')).toBe(true);
     expect(tool('hire_contractor').description).toContain('plant_field');
@@ -608,5 +630,533 @@ describe('custom-planting contractor readiness', () => {
       'immediate use records the pass',
     );
     expect(getCounterpartyReputation(base, 'contractor').score).toBe(50);
+  });
+
+  test('CP-13 a planter-less farm fulfils its booked plant with the contractor crew', () => {
+    const base = starter();
+    const field = hireField(base);
+    const planterless: FarmState = {
+      ...base,
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.filter(
+          (machine) => !machine.machineId.includes('planter'),
+        ),
+      },
+    };
+    const startDay = base.clock.day + 40;
+    const hired = tool('hire_contractor').invoke(
+      planterless,
+      {
+        service: 'plant',
+        fieldId: field.id,
+        bookOnly: true,
+        startDay,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(hired.code).toBe('OK');
+    const booking = hired.state.scheduled.find(
+      (item) => item.kind === CONTRACTOR_BOOKING_KIND,
+    );
+    if (booking === undefined) throw new Error('booking was not created');
+    const seeded: FarmState = {
+      ...hired.state,
+      clock: clockOn(planterless, startDay),
+      inventory: [
+        ...planterless.inventory,
+        {
+          id: 'L-SEED-CORN-EARLY-F01',
+          productId: 'seed-corn_early',
+          quantity: 1_000_000,
+          unit: 'seeds',
+          valueCents: 1_000_000,
+        },
+      ],
+    };
+    // Without the booking the planter-less farm still cannot execute.
+    const unbooked = tool('plant_field').invoke(
+      seeded,
+      {
+        fieldId: field.id,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(unbooked.code).toBe('NO_CAPABLE_EQUIPMENT');
+    const planted = tool('plant_field').invoke(
+      seeded,
+      {
+        fieldId: field.id,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+        contractorBookingId: booking.id,
+        frostOverride: true,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(planted.code).toBe('OK');
+    const stand = planted.state.fields.find(
+      (candidate) => candidate.id === field.id,
+    )?.cropStand;
+    expect(stand?.cropId).toBe('corn_early');
+    const order = planted.state.workOrders.find(
+      (candidate) => candidate.effectData?.kind === 'plant_crop',
+    );
+    expect(order?.status).toBe('complete');
+    expect(order?.machineId).toBe('CONTRACTOR');
+    expect(order?.operatorId).toBe('CONTRACTOR');
+    expect(
+      order?.effectData?.kind === 'plant_crop'
+        ? order.effectData.bookingId
+        : undefined,
+    ).toBe(booking.id);
+    const nightClock = clockOn(planterless, startDay, 'night');
+    const settled = settleDueContractorBookings(
+      { ...planted.state, clock: nightClock },
+      nightClock,
+    );
+    expect(settled.finance.cashCents).toBe(
+      planted.state.finance.cashCents - (booking.amountCents ?? 0),
+    );
+    expect(settled.scheduled.some((entry) => entry.id === booking.id)).toBe(
+      false,
+    );
+    expect(scoreOf(settled)).toBe(scoreOf(planted.state) + 2);
+    assertStateInvariants(settled);
+  });
+
+  test('CP-14 zoned plant_field carries the camelCase bookingId into effectData', () => {
+    const base = starter();
+    const field = hireField(base);
+    expect(
+      (field as { readonly zones?: readonly unknown[] }).zones?.length,
+    ).toBeGreaterThan(0);
+    const startDay = base.clock.day + 40;
+    const hired = invoke('hire_contractor', {
+      service: 'plant',
+      fieldId: field.id,
+      bookOnly: true,
+      startDay,
+      cropId: 'corn_early',
+      seedUnits: 300_000,
+    });
+    expect(hired.code).toBe('OK');
+    const booking = hired.state.scheduled.find(
+      (item) => item.kind === CONTRACTOR_BOOKING_KIND,
+    );
+    if (booking === undefined) throw new Error('booking was not created');
+    const seeded: FarmState = {
+      ...hired.state,
+      clock: clockOn(hired.state, startDay),
+      inventory: [
+        ...hired.state.inventory,
+        {
+          id: 'L-SEED-CORN-EARLY-F02',
+          productId: 'seed-corn_early',
+          quantity: 1_000_000,
+          unit: 'seeds',
+          valueCents: 1_000_000,
+        },
+      ],
+    };
+    const planted = tool('plant_field').invoke(
+      seeded,
+      {
+        fieldId: field.id,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+        bookingId: booking.id,
+        frostOverride: true,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(planted.code).toBe('OK');
+    const order = planted.state.workOrders.find(
+      (candidate) =>
+        candidate.effectData?.kind === 'plant_crop' &&
+        candidate.effectData.bookingId === booking.id,
+    );
+    expect(order).toBeDefined();
+    expect(
+      order?.effectData?.kind === 'plant_crop'
+        ? order.effectData.bookingId
+        : undefined,
+    ).toBe(booking.id);
+    expect(
+      planted.state.fields.find((candidate) => candidate.id === field.id)
+        ?.cropStand?.cropId,
+    ).toBe('corn_early');
+  });
+
+  test('CP-15 booking strips spread multi-week crew-days and stay year-scoped', () => {
+    const base = starter();
+    const field = hireField(base);
+    const startDay = base.clock.day + 20;
+    const endDay = startDay + 13;
+    const startWeek = Math.floor((startDay - 1) / 7);
+    const endWeek = Math.floor((endDay - 1) / 7);
+    const multiWeek = plantBooking({
+      id: 'CONTRACTOR-plant-multi',
+      dueDay: startDay,
+      dueYearIndex: base.clock.yearIndex,
+      quantity: 6,
+      contractorSpec: {
+        service: 'plant',
+        fieldId: field.id,
+        weekIndex: startWeek,
+        crewDays: 6,
+        acres: field.acres,
+        startDay,
+        endDay,
+        ratePerAcreCents: 3_200,
+      },
+    });
+    const baseline = buildObservation(base, { seed: SEED }).contractor as {
+      readonly quotes: {
+        readonly plant: {
+          readonly weeks: readonly Record<string, unknown>[];
+        };
+      };
+    };
+    const withBooking = buildObservation(
+      {
+        ...base,
+        scheduled: [multiWeek],
+      },
+      { seed: SEED },
+    ).contractor as {
+      readonly quotes: {
+        readonly plant: {
+          readonly weeks: readonly Record<string, unknown>[];
+        };
+      };
+      readonly bookings: readonly Record<string, unknown>[];
+    };
+    const bookingRow = withBooking.bookings[0];
+    const perWeek = bookingRow?.['crewDaysByWeek'] as
+      | readonly { readonly weekIndex: number; readonly crewDays: number }[]
+      | undefined;
+    expect(perWeek?.length).toBe(endWeek - startWeek + 1);
+    let added = 0;
+    for (const week of withBooking.quotes.plant.weeks) {
+      const weekIndex = week['weekIndex'] as number;
+      const baselineWeek = baseline.quotes.plant.weeks.find(
+        (entry) => entry['weekIndex'] === weekIndex,
+      );
+      const diff =
+        (week['bookedCrewDays'] as number) -
+        (baselineWeek?.['bookedCrewDays'] as number);
+      const expected =
+        perWeek?.find((entry) => entry.weekIndex === weekIndex)?.crewDays ?? 0;
+      expect(diff).toBe(expected);
+      added += diff;
+    }
+    expect(added).toBe(6);
+
+    const nextYear = plantBooking({
+      id: 'CONTRACTOR-plant-next-year',
+      dueDay: startDay,
+      dueYearIndex: base.clock.yearIndex + 1,
+      quantity: 30,
+      contractorSpec: {
+        service: 'plant',
+        fieldId: field.id,
+        weekIndex: startWeek,
+        crewDays: 30,
+        acres: field.acres,
+        startDay,
+        endDay: startDay + 6,
+      },
+    });
+    const nextYearObs = buildObservation(
+      {
+        ...base,
+        scheduled: [nextYear],
+      },
+      { seed: SEED },
+    ).contractor as {
+      readonly quotes: {
+        readonly plant: { readonly weeks: readonly Record<string, unknown>[] };
+      };
+      readonly bookings: readonly Record<string, unknown>[];
+    };
+    for (const week of nextYearObs.quotes.plant.weeks) {
+      const baselineWeek = baseline.quotes.plant.weeks.find(
+        (entry) => entry['weekIndex'] === week['weekIndex'],
+      );
+      expect(week['bookedCrewDays']).toBe(baselineWeek?.['bookedCrewDays']);
+    }
+    const nextYearRow = nextYearObs.bookings[0];
+    const expectedRate = contractorPriceRateCents(
+      contractorWeekQuote(SEED, 'plant', startWeek, base.clock.yearIndex + 1),
+      contractorContext(
+        { ...base, scheduled: [nextYear] },
+        'plant',
+        startWeek,
+        base.clock.yearIndex + 1,
+      ),
+    );
+    expect(nextYearRow?.['quotedRatePerAcre']).toBe(expectedRate);
+  });
+
+  test('CP-16 observation publishes seed availability for a booked plant crop', () => {
+    const base = starter();
+    const field = hireField(base);
+    const booking = plantBooking({
+      id: 'CONTRACTOR-plant-seed',
+      contractorSpec: {
+        service: 'plant',
+        fieldId: field.id,
+        weekIndex: 0,
+        crewDays: 4,
+        acres: field.acres,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+        seedUnit: 'seeds',
+      },
+    });
+    const short = buildObservation({
+      ...base,
+      scheduled: [booking],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-SEED-SHORT',
+          productId: 'seed-corn_early',
+          quantity: 100_000,
+          unit: 'seeds',
+          valueCents: 100_000,
+        },
+      ],
+    }).contractor as {
+      readonly bookings: readonly Record<string, unknown>[];
+    };
+    const shortReadiness = short.bookings[0]?.['seedReadiness'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(shortReadiness?.['cropId']).toBe('corn_early');
+    expect(shortReadiness?.['requiredSeedUnits']).toBe(300_000);
+    expect(shortReadiness?.['seedAvailable']).toBe(false);
+    expect(shortReadiness?.['enablingTool']).toBe('order_input');
+
+    const enough = buildObservation({
+      ...base,
+      scheduled: [booking],
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-SEED-ENOUGH',
+          productId: 'seed-corn_early',
+          quantity: 1_000_000,
+          unit: 'seeds',
+          valueCents: 1_000_000,
+        },
+      ],
+    }).contractor as {
+      readonly bookings: readonly Record<string, unknown>[];
+    };
+    const enoughReadiness = enough.bookings[0]?.['seedReadiness'] as
+      | Record<string, unknown>
+      | undefined;
+    expect(enoughReadiness?.['seedAvailable']).toBe(true);
+    expect(enoughReadiness?.['enablingTool']).toBeNull();
+
+    const noCrop = buildObservation({
+      ...base,
+      scheduled: [plantBooking()],
+    }).contractor as { readonly bookings: readonly Record<string, unknown>[] };
+    expect(noCrop.bookings[0]?.['seedReadiness']).toBeUndefined();
+  });
+
+  test('CP-17 the capacity scan honours soil temperature and the final planting window', () => {
+    const quote = contractorWeekQuote(SEED, 'plant', 0, 0);
+    const quotes = [quote, quote, quote];
+    expect(
+      nextWeekWithCapacityFor(quotes, 0, 1, {}, undefined, (week) => week > 0),
+    ).toBe(1);
+
+    const finalDay = finalPlantingDayForCrop('corn');
+    expect(finalDay).not.toBeNull();
+    const finalDayValue = finalDay as number;
+    const lastWeek = Math.floor((finalDayValue - 1) / 7);
+    expect(plantingWindowAllowsWeek('corn', lastWeek)).toBe(true);
+    expect(plantingWindowAllowsWeek('corn', lastWeek + 1)).toBe(false);
+    expect(plantingWindowAllowsWeek(undefined, lastWeek + 100)).toBe(true);
+
+    const base = starter();
+    const field = hireField(base);
+    const market = dataOf(
+      tool('get_contractor_market').invoke(
+        base,
+        { fieldId: field.id, cropId: 'corn' },
+        { catalog, seed: SEED },
+      ),
+    );
+    const rows = market['quotes'] as readonly Record<string, unknown>[];
+    const plantRow = rows.find((row) => row['service'] === 'plant');
+    const gate = plantingWindowGateForCrop('corn');
+    expect(plantRow?.['minSoilTempC']).toBe(plantingMinSoilTempC('corn'));
+    expect(plantRow?.['finalPlantingRunDay']).toBe(
+      runDayFromJanDayOfYear(finalDayValue),
+    );
+    const weeks = plantRow?.['weeks'] as
+      | readonly Record<string, unknown>[]
+      | undefined;
+    const week0 = weeks?.[0];
+    expect(week0?.['minSoilTempC']).toBe(plantingMinSoilTempC('corn'));
+    expect(week0?.['finalPlantingRunDay']).toBe(gate.finalPlantingRunDay);
+    expect(week0?.['soilTempEligible']).toBeTypeOf('boolean');
+    expect(week0?.['plantingWindowEligible']).toBeTypeOf('boolean');
+
+    const lateSeason: FarmState = {
+      ...base,
+      clock: clockOn(base, 300, 'morning'),
+    };
+    const lateMarket = dataOf(
+      tool('get_contractor_market').invoke(
+        lateSeason,
+        { fieldId: field.id, cropId: 'corn' },
+        { catalog, seed: SEED },
+      ),
+    );
+    const lateRows = lateMarket['quotes'] as readonly Record<string, unknown>[];
+    const latePlant = lateRows.find((row) => row['service'] === 'plant');
+    expect(latePlant?.['nextWeekWithCapacity']).toBeNull();
+    const lateTillage = lateRows.find((row) => row['service'] === 'till');
+    expect(lateTillage?.['nextWeekWithCapacity']).not.toBeNull();
+  });
+
+  test('CP-18 the booking horizon is nine weeks and names the agronomic gate', () => {
+    const base = starter();
+    const field = hireField(base);
+    const currentWeek = Math.floor((base.clock.day - 1) / 7);
+    const tooFar = invoke('hire_contractor', {
+      service: 'plant',
+      fieldId: field.id,
+      bookOnly: true,
+      startDay: (currentWeek + 9) * 7 + 1,
+      cropId: 'corn',
+    });
+    expect(tooFar.code).toBe('CONTRACTOR_UNAVAILABLE');
+    expect(dataOf(tooFar)['horizonEndWeek']).toBe(currentWeek + 9);
+    expect(dataOf(tooFar)['minSoilTempC']).toBe(plantingMinSoilTempC('corn'));
+    const inside = invoke('hire_contractor', {
+      service: 'plant',
+      fieldId: field.id,
+      bookOnly: true,
+      startDay: (currentWeek + 8) * 7 + 1,
+      cropId: 'corn',
+    });
+    expect(String(dataOf(inside)['reason'] ?? '')).not.toContain('horizon');
+  });
+
+  test('CP-19 zoned planter parity accepts matching values and rejects drift', () => {
+    const stand = {
+      targetPlantsPerAcre: 33_500,
+      planterDepthIn: 1.75,
+      downForcePsi: 45,
+    };
+    expect(
+      zoneStandPlanterParity({
+        stand,
+        expected: {
+          targetPopulationPerAcre: 33_500,
+          planterDepthIn: 1.75,
+          downForcePsi: 45,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      zoneStandPlanterParity({
+        stand,
+        expected: { targetPopulationPerAcre: 30_000 },
+      }),
+    ).toBe(false);
+    expect(zoneStandPlanterParity({ stand, expected: {} })).toBe(true);
+
+    const base = starter();
+    const field = hireField(base);
+    const startDay = base.clock.day + 40;
+    const seeded: FarmState = {
+      ...base,
+      clock: clockOn(base, startDay),
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-SEED-CORN-EARLY-F07',
+          productId: 'seed-corn_early',
+          quantity: 1_000_000,
+          unit: 'seeds',
+          valueCents: 1_000_000,
+        },
+      ],
+    };
+    const planted = tool('plant_field').invoke(
+      seeded,
+      {
+        fieldId: field.id,
+        cropId: 'corn_early',
+        seedUnits: 300_000,
+        planterDepthIn: 1.75,
+        downForcePsi: 45,
+        targetPopulationPerAcre: 45_000,
+        frostOverride: true,
+      },
+      { catalog, seed: SEED },
+    );
+    expect(planted.code).toBe('OK');
+    const order = planted.state.workOrders.at(-1);
+    if (order === undefined) throw new Error('no zoned planting order');
+    const zoneIds = (
+      (planted.state.fields.find((candidate) => candidate.id === field.id)
+        ?.zones as readonly { readonly id: string }[] | undefined) ?? []
+    ).map((zone) => zone.id);
+    let committed = planted.state;
+    for (const zoneId of zoneIds) {
+      committed = applyZoneDECommit(
+        committed,
+        order,
+        zoneId,
+        seeded.clock,
+        catalog.crops,
+        SEED,
+      );
+    }
+    const zones = committed.fields.find(
+      (candidate) => candidate.id === field.id,
+    )?.zones as
+      | readonly {
+          readonly cropStand?: {
+            readonly targetPlantsPerAcre?: number;
+            readonly planterDepthIn?: number;
+            readonly downForcePsi?: number;
+          };
+        }[]
+      | undefined;
+    expect(zones?.some((zone) => zone.cropStand !== undefined)).toBe(true);
+    const plantedZone = zones?.find((zone) => zone.cropStand !== undefined);
+    expect(plantedZone?.cropStand?.targetPlantsPerAcre).toBe(45_000);
+    expect(plantedZone?.cropStand?.planterDepthIn).toBe(1.75);
+    expect(plantedZone?.cropStand?.downForcePsi).toBe(45);
+    expect(
+      zoneStandPlanterParity({
+        stand: plantedZone?.cropStand ?? {},
+        expected: {
+          targetPopulationPerAcre: 45_000,
+          planterDepthIn: 1.75,
+          downForcePsi: 45,
+        },
+      }),
+    ).toBe(true);
+    expect(
+      zoneStandPlanterParity({
+        stand: plantedZone?.cropStand ?? {},
+        expected: { targetPopulationPerAcre: 30_000 },
+      }),
+    ).toBe(false);
   });
 });

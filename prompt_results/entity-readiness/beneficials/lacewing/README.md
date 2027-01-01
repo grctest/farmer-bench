@@ -5,7 +5,32 @@ Audit of `prompts/plan-prompt/beneficial-02-lacewing.md` for the single
 `2,200¢/acre`, 35-day persistence, targets `soybean_aphid` and
 `corn_rootworm`). Re-derived from current source on 2026-12-28.
 
-## Verdict
+## Current verdict (post-implementation, 2026-12-31)
+
+**Fully functional for the originally flagged findings.** Every open finding
+LW-01 through LW-10 has been implemented in source and covered by focused
+regression tests. No fixed-seed 365-day dispatcher probe was authorised or run,
+so the runtime economic result is still source-derived rather than probed.
+
+- **Technical support: supported and regression-tested.** The end-to-end loop
+  from `TOOL_REGISTRY` through `releaseBeneficials` to `fieldPestQuality`
+  settlement, observation and invariants is live. Open defects from the
+  2026-12-28 audit are closed: lot value is written down with the zero-quantity
+  invariant (LW-01), depleted lots no longer block the cash path (LW-02), pest
+  alerts now advertise the compatible biological (LW-03), lot-backed releases
+  credit the consumed lot so the treatment is not double-charged (LW-04),
+  truncated windows and marginal suppression are returned (LW-05/LW-07),
+  refusal payloads name the reason and enabling tool (LW-08), the release
+  suppression readout follows pressured guilds (LW-09), history is retained
+  and invariants/eligibility check bounds and funding (LW-10), and the stale
+  `lat.md` settlement sentence is corrected (LW-06). `get_field_status` now
+  also publishes active beneficial releases.
+- **Economic result: source-derived.** The ceiling arithmetic from the audit
+  is unchanged; no fixed-seed dispatcher probe was authorised.
+- **Regression evidence:** `tests/unit/entity-readiness/beneficials-lacewing.test.ts`
+  plus the updated targeted suites listed in [verification.md](verification.md).
+
+## Original audit verdict (2026-12-28)
 
 **Partially functional** — the source-verified end-to-end loop exists, but
 three open barriers/defects remain and no fixed-seed dispatcher probe was

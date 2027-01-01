@@ -105,3 +105,42 @@ No dispatcher probe, `bun test`, full check chain or live model provider was run
 - Commands run: read-only `rg`, `cat`, `sed`, and one module-load schema inspection via
   `bun -e` that called no dispatcher, no engine tick and no test runner.
 - Files modified outside this report folder: none.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+All commands ran with `timeout 180`. No full suite, whole-repo type check, build,
+benchmark or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/incident-readiness-v6.test.ts` | PASS — 12 pass, 0 fail (covers F113-01..F113-09) |
+| `bun test tests/unit/engine/emergency-response.test.ts` | PASS — 6 pass, 0 fail (dispatch contract updated for closed schema) |
+| `bun test tests/unit/engine/flood-machinery-emergency.test.ts` | PASS — 14 pass, 0 fail (dispatcher test now seeds an active flood event) |
+| `bun test tests/unit/engine/incident-deadline.test.ts tests/unit/engine/compound-disaster-implementation.test.ts` | PASS — 13 pass, 0 fail |
+| `bun test tests/unit/engine/extreme-events-crisis-readiness.test.ts` | PASS — 8 pass, 0 fail (F-11 idempotence preserved) |
+| `bunx biome check <touched files>` | PASS — 0 errors, 5 pre-existing project warnings |
+| `bunx lat check` | Ran; reports 278 pre-existing repository-wide errors unrelated to this report; our touched `lat.md` links resolve (`MAX_RETAINED_CONTAINED_INCIDENTS`, `incidentDeadline`) |
+
+Touched implementation files:
+
+- `src/farmbench/engine/emergency-response.ts`
+- `src/farmbench/engine/events.ts`
+- `src/farmbench/engine/disaster-recovery-view.ts`
+- `src/farmbench/tools/registry/emergency-response.ts`
+- `src/farmbench/tools/tool-codes.ts`
+- `lat.md/runner-scripts.md`
+
+Touched tests:
+
+- `tests/unit/engine/incident-readiness-v6.test.ts` (new)
+- `tests/unit/engine/emergency-response.test.ts` (stale contract updated)
+- `tests/unit/engine/flood-machinery-emergency.test.ts` (active flood event seeded for dispatcher test)
+
+Notes:
+
+- `tests/unit/tools/reference-drift.test.ts` and `tests/unit/tools/registry-inventory.test.ts`
+  fail on unrelated pre-existing schema/registry drift (`set_automation`, `sell_structure`,
+  canonical tool union), not on incident surface changes.
+- No golden/reference artifacts were regenerated.

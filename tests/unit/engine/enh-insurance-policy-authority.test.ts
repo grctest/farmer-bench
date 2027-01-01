@@ -113,10 +113,14 @@ async function enrolled(seed: string): Promise<{
 }> {
   const run = await createRun({ seed });
   const policyId = `POL-${seed}`;
+  const farmAcres = run.state.fields.reduce(
+    (total, field) => total + Math.max(0, field.acres ?? 0),
+    0,
+  );
   const result = invokeInsurance(onDay(run.state, 1), 'enroll_insurance', {
     policyId,
     coverageLevel: 0.8,
-    insuredAcres: 100,
+    insuredAcres: farmAcres,
   });
   expect(result.code).toBe('OK');
   return { state: result.state, policyId };
@@ -204,7 +208,7 @@ describe('insurance policy-record date authority', () => {
   test('prevented-planting cutoff reads the policy Dec 10 date', async () => {
     const { state, policyId } = await enrolled('date-pp');
     const prepared = onDay(
-      withPolicy(withEvent(withAcreageReport(state), 100, 360), policyId, {
+      withPolicy(withEvent(withAcreageReport(state), 80, 360), policyId, {
         dec10CutoffDay: 340,
       }),
       342,

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { canonicalStringify } from '../../../src/farmbench/core/canonical.ts';
 import { advancePhase } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { postLedgerEntry } from '../../../src/farmbench/engine/ledger.ts';
@@ -16,6 +17,9 @@ import {
   computeNav,
   forcedLiquidationNav,
 } from '../../../src/farmbench/engine/scoring.ts';
+import { navSnapshot } from '../../../src/farmbench/engine/state/nav.ts';
+import { latestSchemaVersion } from '../../../src/farmbench/persistence/migrations.ts';
+import { PersistedDataError } from '../../../src/farmbench/persistence/persisted-json.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
 import {
   createSession,
@@ -89,7 +93,7 @@ describe('run store persistence', () => {
       expect(
         readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
           .user_version,
-      ).toBe(11);
+      ).toBe(latestSchemaVersion());
       expect(
         readOne<{ count: number }>(
           store.db,
@@ -183,6 +187,22 @@ describe('run store persistence', () => {
             );`
             : ''
         }
+        ${
+          version === 4
+            ? `CREATE TABLE transcript_entry (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              run_id TEXT NOT NULL,
+              tick INTEGER NOT NULL,
+              phase TEXT NOT NULL,
+              round INTEGER NOT NULL,
+              tool_calls_json TEXT NOT NULL,
+              error_code TEXT,
+              created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_transcript_entry_run_id
+              ON transcript_entry (run_id, id);`
+            : ''
+        }
         PRAGMA user_version = ${version};
       `);
       try {
@@ -244,6 +264,38 @@ describe('run store persistence', () => {
           } finally {
             memoryInsert.finalize();
           }
+          // A real store at or past v3 carries its normalized ledger/event
+          // rows; the v10 backfill cross-checks snapshot digests against them.
+          const postingInsert = legacy.prepare(
+            'INSERT INTO ledger (run_id, posting_id, tick, payload_json) VALUES (?, ?, ?, ?)',
+          );
+          try {
+            for (const posting of state.ledger.postings) {
+              postingInsert.run(
+                'historical-run',
+                posting.id,
+                posting.tick,
+                canonicalStringify(posting),
+              );
+            }
+          } finally {
+            postingInsert.finalize();
+          }
+          const eventInsert = legacy.prepare(
+            'INSERT INTO events (run_id, event_id, start_tick, payload_json) VALUES (?, ?, ?, ?)',
+          );
+          try {
+            for (const event of state.events) {
+              eventInsert.run(
+                'historical-run',
+                event.id,
+                event.startTick,
+                canonicalStringify(event),
+              );
+            }
+          } finally {
+            eventInsert.finalize();
+          }
         }
       } finally {
         legacy.close();
@@ -257,7 +309,7 @@ describe('run store persistence', () => {
         expect(
           readOne<{ user_version: number }>(store.db, 'PRAGMA user_version')
             .user_version,
-        ).toBe(11);
+        ).toBe(latestSchemaVersion());
         expect(
           readOne<{ count: number }>(
             store.db,
@@ -402,8 +454,10 @@ describe('run store persistence', () => {
       ).toBe(computeNav(opening).total);
 
       const score = store.scoreRunAtStop('run-retained');
-      expect(score.opening.total).toBe(computeNav(opening).total);
-      expect(score.terminal.total).toBe(computeNav(current).total);
+      expect(score.opening.total).toBe(navSnapshot(opening).holdingCents);
+      expect(score.terminal.total).toBe(
+        navSnapshot(current, opening).holdingCents,
+      );
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -442,6 +496,25 @@ describe('run store persistence', () => {
         gridSnapshots: loaded,
       });
       expect(restored.gridWorld.store.size).toBe(loaded.length);
+
+      const tamper = store.db.prepare(
+        'UPDATE grid_snapshot SET record_hash = ? WHERE run_id = ?',
+      );
+      try {
+        tamper.run('0'.repeat(64), 'grid-store-run');
+      } finally {
+        tamper.finalize();
+      }
+      let caught: unknown;
+      try {
+        store.readLatestGridSnapshots('grid-store-run');
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(PersistedDataError);
+      expect((caught as PersistedDataError).code).toBe(
+        'INVALID_PERSISTED_DATA',
+      );
     } finally {
       store.close();
       rmSync(dir, { recursive: true, force: true });
@@ -730,7 +803,7 @@ describe('run store persistence', () => {
         },
       });
       store.beginInferenceRequest('run-killed', 'request-killed', '2026-01-01T00:01:00.000Z');
-      process.stdout.write('committed\\n');
+      console.log('committed');
       setInterval(() => {}, 1000);
     `;
     const child = Bun.spawn([process.execPath, '-e', childScript], {
@@ -767,9 +840,13 @@ describe('run store persistence', () => {
       ).toHaveLength(1);
 
       const score = recovered.scoreRunAtStop('run-killed', 'interrupted');
-      expect(score.opening.total).toBe(computeNav(initial).total);
+      expect(score.opening.total).toBe(navSnapshot(initial).holdingCents);
       expect(score.terminal.total).toBe(
-        forcedLiquidationNav(checkpoint as NonNullable<typeof checkpoint>),
+        navSnapshot(
+          checkpoint as NonNullable<typeof checkpoint>,
+          initial,
+          'interrupted',
+        ).forcedCents,
       );
       expect(score.terminal.total).not.toBe(forcedLiquidationNav(initial));
       expect(recovered.readRunScore('run-killed')).toEqual(score);

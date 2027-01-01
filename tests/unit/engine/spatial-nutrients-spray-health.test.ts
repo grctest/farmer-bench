@@ -16,6 +16,7 @@ import {
   updateSoil,
   waterStress,
 } from '../../../src/farmbench/engine/soil.ts';
+import { sprayDepositCell } from '../../../src/farmbench/engine/spatial/kernels.ts';
 import {
   applyCropNutrientUptakeToCell,
   applyFertilizerToZones,
@@ -25,6 +26,7 @@ import {
   bufferMaskBlocked,
   burnFactorsForSoil,
   cellSoilAfterWeather,
+  coverageCappedRate,
   moaForProduct,
   N_BURN_FLOOR,
   N_BURN_RATIO_TRIGGER,
@@ -100,7 +102,7 @@ describe('threshold table (V1 locked, identical to legacy)', () => {
     expect(PK_BURN_MIN_SOIL_KGHA).toBe(1_500);
     expect(PK_BURN_FLOOR).toBe(0.7);
     expect(SPRAY_OVER_RATE_TRIGGER).toBe(1.5);
-    expect(SPRAY_DAMAGE_CAP).toBe(0.5);
+    expect(SPRAY_DAMAGE_CAP).toBe(0.7);
   });
 });
 
@@ -211,6 +213,29 @@ describe('partial fertilize no longer dilutes the clean half', () => {
       day: 100,
     });
   });
+
+  test('workedFraction caps direct callers; a completed zone applies full rate', () => {
+    // Direct engine caller: 2x over half coverage deposits the full-rate equivalent.
+    expect(coverageCappedRate(2, 0.5)).toBe(1);
+    expect(coverageCappedRate(2, 1)).toBe(2);
+    expect(coverageCappedRate(2)).toBe(2);
+    // Live zone commits fire from `newlyCompletedZones` at zoneProgress >= 100
+    // (locked in work-orders-zones tests), so the committed fraction is 1 and
+    // the zone receives the caller's full rate.
+    const zones = [zone('Z-01', 20), zone('Z-02', 20)];
+    const { log } = applyFertilizerToZones(zones, {
+      fieldId: 'F-001',
+      workOrderId: 'WO-003',
+      productId: 'fertilizer-n',
+      rateLbPerAcre: 150,
+      targetZoneIds: ['Z-01'],
+      workedFraction: 1,
+      yearIndex: 0,
+      day: 100,
+    });
+    expect(log[0]?.ratePerAcre).toBe(150);
+    expect(log[0]?.workedFraction).toBe(1);
+  });
 });
 
 // @lat: [[unit-engine#Engine unit tests#half-spray fixture: 2x label on one half]]
@@ -297,6 +322,38 @@ describe('half-spray fixture: 2x label on one half', () => {
         labelMaxRateLPerAcre: 2.5,
       }),
     ).toBeCloseTo(0.2, 12);
+  });
+
+  test('per-cell kernel and zone helper agree on the spray damage cap', () => {
+    for (const rateVsLabel of [1, 2, 2.5, 3, 5]) {
+      expect(
+        sprayDepositCell({
+          rateVsLabel,
+          nozzleCoverage: 1,
+          driftRetention: 1,
+        }).damage,
+      ).toBeCloseTo(
+        sprayDamageForDeposit({
+          depositLPerAcre: rateVsLabel,
+          labelMaxRateLPerAcre: 1,
+        }),
+        12,
+      );
+    }
+    expect(
+      sprayDepositCell({
+        rateVsLabel: 3,
+        nozzleCoverage: 1,
+        driftRetention: 1,
+      }).damage,
+    ).toBeCloseTo(0.6, 12);
+    expect(
+      sprayDepositCell({
+        rateVsLabel: 10,
+        nozzleCoverage: 1,
+        driftRetention: 1,
+      }).damage,
+    ).toBe(SPRAY_DAMAGE_CAP);
   });
 });
 

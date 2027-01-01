@@ -1,10 +1,12 @@
 import {
+  CatalogUnavailableError,
   ERROR_CODES,
   type ErrorCode,
   errorMessage,
   FarmBenchError,
   FarmBenchValidationError,
   HarnessError,
+  PeriodClosedError,
 } from '../core/errors.ts';
 
 /** Tool result-code inventory and boundary error taxonomy: every code a handler can
@@ -20,10 +22,12 @@ import {
 export const CANONICAL_TOOL_ERROR_CODES = [
   'AUTHORITY_EXCEEDED',
   'VALIDATION_ERROR',
+  'INVARIANT_VIOLATION',
   'NOT_FOUND',
   'PHASE_NOT_ALLOWED',
   'PRACTICE_BEFORE_APPROVAL',
   'PROGRAM_CONFLICT',
+  'CLAIM_LATE',
   'PRECONDITION_FAILED',
   'POND_CARE',
   'POND_NOT_STOCKED',
@@ -64,10 +68,9 @@ export const LEGACY_TOOL_CODE_ALIASES: Readonly<
   Record<string, CanonicalToolErrorCode>
 > = {
   UNKNOWN_ID: 'NOT_FOUND',
-  UNKNOWN_TOOL: 'NOT_FOUND',
   UNKNOWN_ACTION: 'VALIDATION_ERROR',
   INSUFFICIENT_FUNDS: 'INSUFFICIENT_CASH',
-  TOOL_NOT_AVAILABLE: 'PHASE_NOT_ALLOWED',
+  INSURANCE_CLAIM_LATE: 'CLAIM_LATE',
 };
 
 /** Codes the dispatcher itself can return before/without a handler. */
@@ -80,13 +83,16 @@ export const BOUNDARY_RESULT_CODES = [
   'PHASE_NOT_ALLOWED',
   'TOOL_NOT_AVAILABLE',
   'TRANSPLANT_REQUIRES_NURSERY',
+  'TRANSPLANT_WEATHER_KILLED',
   'VALIDATION_ERROR',
   'HARNESS_ERROR',
   'NOT_FOUND',
   'OK',
   'BATCH_TOO_LARGE',
+  'BATCH_ROLLED_BACK',
   'PHASE_ADVANCEMENT_NOT_FINAL',
   'EXTERNAL_LABOR_DISABLED',
+  'CATALOG_PIN_MISMATCH',
 ] as const satisfies readonly string[];
 
 /** Boundary-emitted result code variant. */
@@ -96,7 +102,6 @@ export type BoundaryResultCode = (typeof BOUNDARY_RESULT_CODES)[number];
 export const EXTERNAL_LABOR_GATED_TOOLS: ReadonlySet<string> = new Set([
   'hire_worker',
   'hire_contractor',
-  'cancel_contractor_booking',
   'assign_task',
   'delegate_work_order',
 ]);
@@ -109,13 +114,30 @@ export interface PhaseLockView {
   readonly expectedRecoveryTick: number;
 }
 
-/** Attaches bounded round and failure-lock telemetry to a get_observation payload. */
+/** Attaches bounded round, failure-lock and roll-up cache telemetry to a get_observation payload. */
 export function withObservationRounds(
   data: unknown,
   telemetry: {
     readonly roundsUsed: number;
     readonly roundsLeft: number;
     readonly phaseLocks?: readonly PhaseLockView[];
+    readonly batchPolicy?: 'transactional' | 'independent';
+    readonly rollbackAvailable?: boolean;
+    /**
+     * World-scoped roll-up cache evidence for this session: the observation
+     * publishes the dirty-version, bump count and hit/miss counters so the
+     * agent sees cache invalidation in its per-turn payload instead of only
+     * through `get_grid_status`.
+     */
+    readonly rollupCache?: {
+      readonly version: number;
+      readonly entries: number;
+      readonly hits: number;
+      readonly misses: number;
+      readonly bumps: number;
+      readonly lastBumpReason: string | null;
+      readonly staleEntries: number;
+    };
   },
   phase: string,
 ): unknown {
@@ -126,10 +148,20 @@ export function withObservationRounds(
       left: telemetry.roundsLeft,
       max: telemetry.roundsUsed + telemetry.roundsLeft,
       phase,
+      interactive: phase !== 'night',
     },
     ...(telemetry.phaseLocks === undefined
       ? {}
       : { phaseLocks: telemetry.phaseLocks }),
+    ...(telemetry.batchPolicy === undefined
+      ? {}
+      : { batchPolicy: telemetry.batchPolicy }),
+    ...(telemetry.rollbackAvailable === undefined
+      ? {}
+      : { rollbackAvailable: telemetry.rollbackAvailable }),
+    ...(telemetry.rollupCache === undefined
+      ? {}
+      : { rollupCache: telemetry.rollupCache }),
   };
 }
 
@@ -138,10 +170,14 @@ const TOOL_RESULT_CODE_LITERALS = [
   'AUTHORITY_EXCEEDED',
   'ACREAGE_REPORT_MISSING',
   'ACREAGE_SPOT_CHECK_FAILED',
+  'ACRES_EXCEED_CROPPABLE',
   'ADVICE_EXPIRED',
   'ALREADY_ACTIVE',
+  'ALREADY_EXISTS',
+  'ALREADY_RESOLVED',
   'ALREADY_ATTENDED',
   'ALREADY_CONTAINED',
+  'ALREADY_REGISTERED',
   'ALREADY_CONSUMED',
   'ALREADY_ENROLLED',
   'ALREADY_BUILT',
@@ -155,6 +191,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'ALREADY_LISTED',
   'ALREADY_SETTLED',
   'ALREADY_LAID_UP',
+  'ALREADY_ELECTED',
   'ALREADY_TESTED',
   'ANIMAL_NOT_FOUND',
   'APPEAL_DENIED',
@@ -190,14 +227,20 @@ const TOOL_RESULT_CODE_LITERALS = [
   'CONSERVATION_NONCOMPLIANCE',
   'CONSULT_STALE',
   'CONTRACT_REVIEW_REQUIRED',
+  'LEGAL_CONTRACT_REVIEW_BLOCKED',
+  'LEGAL_CONTRACT_REVIEW_DOWNGRADED',
   'CONTRACT_CANCELLED',
   'CONTRACTOR_UNAVAILABLE',
+  'CUSTOM_WORK_STANDING_HIT',
+  'LOSS_MAKING',
   'CREDIT_DENIED',
   'CROP_FAILED',
   'DISASTER_PREREQUISITE_MISSING',
   'DRENCH_RESISTANCE',
   'CROP_NOT_MATURE',
   'DELIVERY_WINDOW_NOT_OPEN',
+  'DELIVERY_WINDOW_CLOSED',
+  'CONTRACT_OVER_DELIVERY',
   'ZONED_HARVEST_USE_HARVEST_FIELD',
   'DEADLINE_PASSED',
   'DEADSTOCK_NOT_SALEABLE',
@@ -212,23 +255,31 @@ const TOOL_RESULT_CODE_LITERALS = [
   'NO_POWER_EXPORT',
   'DELIVERY_DEFERRED',
   'DELIVERY_REJECTED',
+  'DELIVERY_TRANSPORT_WELFARE_REJECTED',
   'DELIVERY_REQUIRED',
   'DELIVERY_SCHEDULED',
   'DEPOPULATION_ORDER',
   'DUE_SERVICE',
   'DUPLICATE_CONSULT',
   'DUPLICATE_CONTROL',
+  'DUPLICATE_ENROLLMENT',
   'DUPLICATE_FINANCING',
   'DUPLICATE_ID',
   'DUPLICATE_MACHINE',
+  'DUPLICATE_RECORD',
   'DUPLICATE_SENSOR',
   'DUPLICATE_SPRAY',
+  'DUPLICATE_TICKET',
+  'DUPLICATE_TRIAL',
   'DUPLICATE_WORKER',
+  'DUTY_OVERDUE',
   'ELEVATOR_REJECTED',
   'ENTRY_DENIED',
   'EVASION_SPREAD',
   'EXPIRED_PRODUCT',
   'EXPIRED_STOCK',
+  'FIELD_ALREADY_ENROLLED',
+  'FIELD_CROP_IN_PROGRESS',
   'FIELD_CROP_WORK_PENDING',
   'FIELD_HAS_CROP',
   'FIELD_NOT_TRAFFICABLE',
@@ -236,7 +287,10 @@ const TOOL_RESULT_CODE_LITERALS = [
   'FIELD_PRACTICE_INELIGIBLE',
   'FIELD_REQUIRED',
   'FORCE_MAJEURE_RELIEF',
+  'COLD_RISK',
+  'HEAT_RISK',
   'FROST_RISK',
+  'FUEL_DELIVERY_SCHEDULED',
   'FUEL_EMPTY',
   'FUEL_RESERVE_INSUFFICIENT',
   'FUEL_REQUIRED',
@@ -249,13 +303,20 @@ const TOOL_RESULT_CODE_LITERALS = [
   'GRAIN_TANK_FULL',
   'GUARDIAN_ALREADY_ASSIGNED',
   'GUARDIAN_NOT_LIVE',
+  'GUARDIAN_NOT_REGISTERED',
   'GUARDIAN_UNHEALTHY',
   'GUARDIAN_WALK_STALE',
+  'GUARDIAN_WATER_STALE',
+  'GUARDIAN_YARD_UNSAFE',
   'PAYLOAD_EXCEEDED',
   'HEADCOUNT_EXCEEDED',
   'HIVE_MOVE_STRESS',
   'HONEY_RESIDUE_VIOLATION',
   'HONEY_WITHDRAWAL_ACTIVE',
+  'COLONY_INACTIVE',
+  'COLONY_NOT_QUEENLESS',
+  'SPLIT_NOT_READY',
+  'TREATMENT_ACTIVE',
   'HOE_NON_ROW_CROP',
   'HOUSING_CAP_EXCEEDED',
   'IMMATURE_BATCH',
@@ -269,9 +330,11 @@ const TOOL_RESULT_CODE_LITERALS = [
   'INSURANCE_CLAIM_FILED',
   'INSURANCE_CLAIM_LATE',
   'INSUFFICIENT_CASH',
+  'INSUFFICIENT_FEEDSTOCK',
   'INSUFFICIENT_FORAGE',
   'INSUFFICIENT_FUNDS',
   'INSUFFICIENT_INVENTORY',
+  'NO_RAW_MEAT_ON_HAND',
   'INSUFFICIENT_SKILL',
   'INSURANCE_APPEAL_GRANTED',
   'INVALID_ROOT_STRUCTURE',
@@ -281,6 +344,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'ALREADY_HARVESTED',
   'NO_PERENNIAL_BLOCK',
   'INCOMPATIBLE_BENEFICIAL',
+  'STAGE_INELIGIBLE',
   'INVALID_ACRES',
   'INVALID_AMOUNT',
   'INVALID_APPLICATION',
@@ -292,11 +356,13 @@ const TOOL_RESULT_CODE_LITERALS = [
   'NO_SUCH_LOT',
   'NO_WILDLIFE_OBSERVATION',
   'COLD_SEEDBED_ZERO_YIELD',
+  'SOIL_TEMP_GATE',
   'NO_ENERGY_SITES',
   'NOT_IN_REFLECTION',
   'NO_CREW',
   'IDENTITY_GATES_FAILED',
   'NOT_DUE',
+  'NOT_YET_DUE',
   'CROP_UNLABELED',
   'CROP_SCOPE_MISMATCH',
   'STAGE_WINDOW',
@@ -305,6 +371,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'BELOW_ACTION_THRESHOLD',
   'RESISTANCE_LIMIT',
   'INVALID_FORECAST_WINDOW',
+  'INVALID_ASSET_CLASS',
   'INVALID_HEDGE',
   'INVALID_SALE',
   'SETTLEMENT_RECONCILIATION_FAILED',
@@ -325,8 +392,11 @@ const TOOL_RESULT_CODE_LITERALS = [
   'LOAN_LIMIT_EXCEEDED',
   'MACHINE_AT_FULL_CONDITION',
   'REPAIR_ALREADY_PENDING',
+  'JOB_ALREADY_OPEN',
+  'DUE_WINDOW_CLOSED',
   'MACHINE_BUSY',
   'MACHINE_IN_USE',
+  'MACHINE_IN_REPAIR',
   'MACHINE_LAID_UP',
   'MACHINE_NOT_DELIVERED',
   'MACHINE_OUT_OF_SERVICE',
@@ -344,6 +414,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'NON_GRAIN_STORAGE_PROFILE',
   'NO_ROOT_QUALITY',
   'NOTHING_TO_SETTLE',
+  'NO_BASIS',
   'NO_BLOWOUT',
   'NOT_AT_ELEVATOR',
   'NON_ROOT_CROP',
@@ -360,12 +431,18 @@ const TOOL_RESULT_CODE_LITERALS = [
   'NO_FUEL_TANK',
   'NO_HOLD',
   'NO_IRRIGATION_SYSTEM',
+  'NO_ACTIVE_HAZARD',
   'NO_OFFER',
   'NO_OPERATOR',
   'NO_RESIDUE',
   'OPERATOR_BUSY',
   'OPERATOR_EXHAUSTED',
   'OWNER_HOURS_EXCEEDED',
+  'SEED_DISPOSAL',
+  'SEED_IDENTITY_REQUIRED',
+  'SEED_NOT_CERTIFIED',
+  'SEED_PROGRAMME_REQUIRED',
+  'SEED_QUALITY_SHORTFALL',
   'SPECIALTY_REQUIRED',
   'WORKER_NOT_EMPLOYED',
   'WORKER_UNAVAILABLE',
@@ -398,6 +475,12 @@ const TOOL_RESULT_CODE_LITERALS = [
   'UNKNOWN_ORDER',
   'ANCILLARY_CAPPED',
   'SALE_REQUIRES_LIEN_RELEASE',
+  'LOT_QUARANTINED',
+  'FEED_SAFETY_HOLD',
+  'LOT_NOT_CONTAMINATED',
+  'LOT_NOT_REFUSED',
+  'CONTROL_ZONE_BLOCK',
+  'RESIDUE_HOLD_ACTIVE',
   'SCALE_NOT_MET',
   'SKILL_CAPPED',
   'SKILL_TOO_LOW',
@@ -409,6 +492,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'SPRAYER_SETUP_OUT_OF_BOUNDS',
   'TILLAGE_SYSTEM_CONFLICT',
   'TRAFFICABILITY',
+  'TRUCK_ALREADY_BOUND',
   'TRANSPLANT_NOT_READY',
   'STANDSTILL_ORDER',
   'STAND_PLAN_REQUIRED',
@@ -418,9 +502,11 @@ const TOOL_RESULT_CODE_LITERALS = [
   'ZONE_PHI_BLOCKED',
   'STOCK_OUT',
   'STRUCTURE_AT_FULL_CONDITION',
+  'SUPPLIER_HOLD',
   'SUPPLIER_HOLD_RELEASED',
   'TANK_CAPACITY',
   'TANK_FULL',
+  'TANK_OVERFILL',
   'TANK_MIX_INCOMPATIBLE',
   'TANK_MIX_TOO_LARGE',
   'TOP_DRESS_CUTOFF',
@@ -438,6 +524,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'UNKNOWN_CHANNEL',
   'UNKNOWN_CONTRACT',
   'UNKNOWN_CROP',
+  'UNKNOWN_DUTY',
   'UNKNOWN_FIELD',
   'UNKNOWN_HERD',
   'UNKNOWN_ID',
@@ -445,7 +532,10 @@ const TOOL_RESULT_CODE_LITERALS = [
   'UNKNOWN_LEASE',
   'UNKNOWN_LISTING',
   'UNKNOWN_LOAN',
+  'UNKNOWN_APIARY',
   'UNKNOWN_LOT',
+  'SPRAYER_REQUIRED',
+  'RESIDUE_REFUSAL',
   'UNKNOWN_MACHINE',
   'UNKNOWN_NEIGHBOUR',
   'UNKNOWN_NOTICE',
@@ -477,6 +567,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'UNSAFE_STORAGE',
   'UNSUPPORTED',
   'UNSUPPORTED_CROP',
+  'UNSUPPORTED_ELECTION',
   'USED_UNAVAILABLE',
   'VALIDATION_ERROR',
   'WAGE_OUT_OF_BAND',
@@ -501,6 +592,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'BUNK_OK',
   'BUYER_CHANNEL_CAP',
   'CAPACITY_REGRESSION',
+  'BUYER_BLACKLISTED',
   'BUYER_SUSPENDED',
   'COHORT_MIXED_WITHDRAWAL',
   'COOLER_FAILURE',
@@ -544,16 +636,23 @@ const TOOL_RESULT_CODE_LITERALS = [
   'SPAN_EXCEEDED',
   'PRODUCT_SPECIES_MISMATCH',
   'RECORD_CAP_EXCEEDED',
+  'FIELD_AREA_EXCEEDED',
+  'STRUCTURE_KIND_CONFLICT',
   'REFUSED',
   'REJECTED',
   'RESISTANCE_RISK',
   'ROUTE_MISMATCH',
   'SPECIES_CROSS_USE',
+  'TASK_NOT_DUE',
   'TASK_NOT_REINSTRUCTABLE',
   'TASK_NOT_REVIEWABLE',
   'TREATMENT_OK',
   'UNDERDOSE_RISK',
   'UNKNOWN_IMPLEMENT',
+  'CERT_REQUIRED',
+  'DIAGNOSTIC_NOT_APPLICABLE',
+  'EMPTY_HERD',
+  'REPORTABLE_DISEASE_HOLD',
   'VET_SCRIPT_REQUIRED',
   'WATER_EMPTY',
   'WATER_OK',
@@ -583,9 +682,12 @@ const TOOL_RESULT_CODE_LITERALS = [
   'PARLOR_BUSY',
   'PARLOR_OVER_CAPACITY',
   'USE_APIARY_TOOL',
+  'USE_MARKET_TOOL',
   'UNKNOWN_REQUEST',
   'ALREADY_DECIDED',
   'NOT_ACCEPTABLE',
+  'ALREADY_RENEGOTIATED_THIS_YEAR',
+  'LOT_NOT_FROM_LEASE',
   // Domain refusal codes: keep ordinary refusals on the wire as `rejected` rather than
   // HARNESS_ERROR. This block mirrors every `code:` literal emitted by tools/**.
   'ALREADY_APPLIED',
@@ -594,6 +696,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'ALREADY_INSTALLED',
   'ALREADY_WINTERISED',
   'ANTIBIOTIC_SCREEN_POSITIVE',
+  'BOOKING_ALREADY_ENABLED',
   'BOOKING_ALREADY_USED',
   'BOOKING_TERM_MISMATCH',
   'BOOKING_WINDOW_CLOSED',
@@ -659,6 +762,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'UNKNOWN_STRUCTURE_KIND',
   'UNACCEPTED_GRADE',
   'NON_ORNAMENTAL_LOT',
+  'NON_EGG_LOT',
   'WRONG_COUNTERPARTY',
   'ALREADY_PREAPPROVED',
   'ALREADY_REFINANCED',
@@ -717,6 +821,7 @@ const TOOL_RESULT_CODE_LITERALS = [
   'VERIFY_PASS',
   'VERIFY_RESEED',
   'WINDOW_OVERLAP',
+  'DAYLIGHT_WINDOW_CLOSED',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
   'WORKING_ANIMAL_NOT_SALEABLE',
@@ -733,16 +838,25 @@ const TOOL_RESULT_CODE_LITERALS = [
   'FIELD_NOT_OWNED',
   'FINGERLING_CAP_EXCEEDED',
   'NO_SURVIVORS',
+  'NO_TRIAL_RECOMMENDATION',
   'NON_BUSHEL_LOT',
+  'FLOWER_BUNCH_ONLY',
   'NOTHING_TO_REPAIR',
   'POND_CARE',
   'POND_LIMIT_REACHED',
   'QUALITY_REFUSED',
   'CROP_QUALITY_REFUSED',
+  // Post-harvest/value-added refusals: registered so the dispatcher treats
+  // them as domain rejections instead of harness faults.
+  'ALREADY_GRADED',
+  'INVALID_UNIT',
+  'NO_PROVENANCE',
   'NO_CONTRACT',
   'UNSELLABLE_CROP',
+  'LOT_BLOCKED',
   'SECOND_OPINION_REQUIRED',
   'UNSOUND_LOT',
+  'WATER_SETBACK_VIOLATION',
   'WORK_ORDER_NOT_ACTIVE',
   'WORK_ORDER_REQUIRED',
   // Outcome codes emitted by tools that carry no refusal semantics.
@@ -753,6 +867,12 @@ const TOOL_RESULT_CODE_LITERALS = [
   'MACHINE_AUCTION_SOLD',
   'MACHINE_AUCTION_UNSOLD',
   'WEATHER_WINDOW_CLOSED',
+  // Resume gate hold: an attached soil/wind/rain/smoke/lightning gate is not met.
+  'RESUME_CONDITIONS_UNMET',
+  // Soil-amendment refusals: out-of-window application and inventory-only
+  // applications with no matching lot are recoverable domain rejections.
+  'OUT_OF_WINDOW',
+  'MISSING_INVENTORY',
 ] as const satisfies readonly string[];
 
 export const TOOL_RESULT_CODES: readonly HandlerToolResultCode[] = [
@@ -771,8 +891,10 @@ export const DOMAIN_REJECTION_CODES = [
   'AUTHORITY_EXCEEDED',
   'UNACCEPTED_GRADE',
   'NON_ORNAMENTAL_LOT',
+  'NON_EGG_LOT',
   'ACREAGE_REPORT_MISSING',
   'ALREADY_LAID_UP',
+  'ALREADY_ELECTED',
   'ALREADY_TESTED',
   'APPEAL_DENIED',
   'AUCTION_BELOW_RESERVE',
@@ -780,11 +902,11 @@ export const DOMAIN_REJECTION_CODES = [
   'CERT_EXAM_FAILED',
   'CERT_RETRY_COOLDOWN',
   'CERTIFICATION_REQUIRED',
+  'NO_ACTIVE_HAZARD',
   'CALIBRATION_NOT_APPLICABLE',
   'CLINICAL_SICK',
   'COLD_START_REFUSED',
   'CLAIM_DENIED',
-  'CLAIM_LATE',
   'CONSERVATION_NONCOMPLIANCE',
   'BELOW_WILTING_POINT',
   'BELOW_STONE_CEILING',
@@ -792,8 +914,12 @@ export const DOMAIN_REJECTION_CODES = [
   'DUPLICATE_CONTROL',
   'DUPLICATE_SENSOR',
   'DUPLICATE_SPRAY',
+  'DUPLICATE_TRIAL',
   'INCOMPATIBLE_BENEFICIAL',
+  'INVALID_ASSET_CLASS',
+  'STAGE_INELIGIBLE',
   'INSUFFICIENT_INVENTORY',
+  'NO_RAW_MEAT_ON_HAND',
   'DEADLINE_PASSED',
   'DEADSTOCK_NOT_SALEABLE',
   'BID_BELOW_ENGINE_RESERVE',
@@ -812,9 +938,14 @@ export const DOMAIN_REJECTION_CODES = [
   'FUEL_REQUIRED',
   'GUARDIAN_ALREADY_ASSIGNED',
   'GUARDIAN_NOT_LIVE',
+  'GUARDIAN_NOT_REGISTERED',
   'GUARDIAN_UNHEALTHY',
   'GUARDIAN_WALK_STALE',
+  'GUARDIAN_WATER_STALE',
+  'GUARDIAN_YARD_UNSAFE',
   'NOT_A_GUARDIAN_DOG',
+  'NO_BASIS',
+  'UNSUPPORTED_ELECTION',
   'NO_BLOWOUT',
   'NO_FORAGE_STAND',
   'NO_MACHINE',
@@ -824,9 +955,14 @@ export const DOMAIN_REJECTION_CODES = [
   'NO_SUCH_LOT',
   'NO_WILDLIFE_OBSERVATION',
   'COLD_SEEDBED_ZERO_YIELD',
+  'SOIL_TEMP_GATE',
   'NO_ENERGY_SITES',
   'HONEY_RESIDUE_VIOLATION',
   'HONEY_WITHDRAWAL_ACTIVE',
+  'COLONY_INACTIVE',
+  'COLONY_NOT_QUEENLESS',
+  'SPLIT_NOT_READY',
+  'TREATMENT_ACTIVE',
   'PIPE_BURST_ACTIVE',
   'IDENTITY_GATES_FAILED',
   'CROP_UNLABELED',
@@ -856,11 +992,17 @@ export const DOMAIN_REJECTION_CODES = [
   'LIGHTNING_WINDOW',
   'REFUGE_SHORTFALL',
   'ROLL_WINDOW_CLOSED',
+  'SEED_DISPOSAL',
+  'SEED_IDENTITY_REQUIRED',
+  'SEED_NOT_CERTIFIED',
+  'SEED_PROGRAMME_REQUIRED',
+  'SEED_QUALITY_SHORTFALL',
   'SEED_INVENTORY_SHORTAGE',
   'SMOKE_RESTRICTED',
   'SOIL_SATURATED',
   'STALE_ADVICE',
   'TRAFFICABILITY',
+  'TRUCK_ALREADY_BOUND',
   'WRONG_FIELD',
   'OUTSIDE_FILING_WINDOW',
   'CERTIFICATE_REQUIRED',
@@ -872,11 +1014,13 @@ export const DOMAIN_REJECTION_CODES = [
   'PAYOFF_REQUIRED',
   'REINSTATEMENT_REQUIRED',
   'ALREADY_CLOSED',
+  'PERIOD_CLOSED',
   'NO_MARKET_QUOTE',
   'NOT_SELLABLE',
   'WEAN_NOT_READY',
   'INSUFFICIENT_HEAD',
   'FEED_HOLD',
+  'NOT_YET_DUE',
   // Cross-wave domain refusals: classification as domain (not harness) keeps
   // failed-but-well-formed calls retryable and telemetry clean.
   'ALREADY_APPLIED',
@@ -885,6 +1029,7 @@ export const DOMAIN_REJECTION_CODES = [
   'ALREADY_INSTALLED',
   'ALREADY_WINTERISED',
   'ANTIBIOTIC_SCREEN_POSITIVE',
+  'BOOKING_ALREADY_ENABLED',
   'BOOKING_ALREADY_USED',
   'BOOKING_TERM_MISMATCH',
   'BOOKING_WINDOW_CLOSED',
@@ -989,6 +1134,7 @@ export const DOMAIN_REJECTION_CODES = [
   'TENDER_CLEANOUT_REQUIRED',
   'UNIT_MISMATCH',
   'WINDOW_OVERLAP',
+  'DAYLIGHT_WINDOW_CLOSED',
   'WORK_WINDOW_CLOSED',
   'WORKING_DOG_LIMIT_EXCEEDED',
   'WORKING_ANIMAL_NOT_SALEABLE',
@@ -1008,18 +1154,46 @@ export const DOMAIN_REJECTION_CODES = [
   'FIELD_NOT_OWNED',
   'FINGERLING_CAP_EXCEEDED',
   'NO_SURVIVORS',
+  'NO_TRIAL_RECOMMENDATION',
   'NON_BUSHEL_LOT',
+  'FLOWER_BUNCH_ONLY',
   'NOTHING_TO_REPAIR',
   'POND_CARE',
   'POND_LIMIT_REACHED',
   'QUALITY_REFUSED',
   'CROP_QUALITY_REFUSED',
+  // Post-harvest/value-added refusals: registered so the dispatcher treats
+  // them as domain rejections instead of harness faults.
+  'ALREADY_GRADED',
+  'INVALID_UNIT',
+  'NO_PROVENANCE',
   'NO_CONTRACT',
   'UNSELLABLE_CROP',
+  'LOT_BLOCKED',
   'SECOND_OPINION_REQUIRED',
   'UNSOUND_LOT',
+  'LOT_QUARANTINED',
+  'FEED_SAFETY_HOLD',
+  'LOT_NOT_CONTAMINATED',
+  'LOT_NOT_REFUSED',
+  'CONTROL_ZONE_BLOCK',
+  'RESIDUE_HOLD_ACTIVE',
+  'WATER_SETBACK_VIOLATION',
   'WORK_ORDER_NOT_ACTIVE',
   'WORK_ORDER_REQUIRED',
+  'JOB_ALREADY_OPEN',
+  'DUE_WINDOW_CLOSED',
+  'TASK_NOT_DUE',
+  'CERT_REQUIRED',
+  'DIAGNOSTIC_NOT_APPLICABLE',
+  'EMPTY_HERD',
+  'REPORTABLE_DISEASE_HOLD',
+  // Soil amendments: the crop stage refuses the application and an
+  // inventory-only apply has no matching lot; both are recoverable.
+  'OUT_OF_WINDOW',
+  'MISSING_INVENTORY',
+  // Overfill refusal from the refuel handler: the tank cannot take the load.
+  'TANK_OVERFILL',
 ] as const satisfies readonly ToolResultCode[];
 
 /** Codes that always indicate a harness fault, never a domain rejection. */
@@ -1096,6 +1270,22 @@ export interface ClassifiedToolError {
   readonly code: ToolResultCode;
   readonly message: string;
   readonly harness: boolean;
+  /** Read tool the agent can call to inspect the state that refused the call. */
+  readonly enablingTool?: string;
+}
+
+/**
+ * True when an exception reports that a stored run's catalog pin does not
+ * match the loaded catalog (or is missing). Replay/resume and snapshot restore
+ * throw these as bare TypeErrors; the boundary maps them to a stable code.
+ */
+export function isCatalogPinMismatchError(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const message = errorMessage(error);
+  return (
+    message.includes('does not match loaded catalog') ||
+    message === 'run is missing its catalog hash pin'
+  );
 }
 
 // @lat: [[error-model#Error model#Validation boundaries]]
@@ -1106,6 +1296,17 @@ export interface ClassifiedToolError {
  */
 export function classifyToolError(error: unknown): ClassifiedToolError {
   const message = errorMessage(error);
+  if (error instanceof PeriodClosedError) {
+    return {
+      code: 'PERIOD_CLOSED',
+      message,
+      harness: false,
+      enablingTool: error.enablingTool,
+    };
+  }
+  if (error instanceof CatalogUnavailableError) {
+    return { code: 'CATALOG_UNAVAILABLE', message, harness: false };
+  }
   if (error instanceof HarnessError) {
     return { code: 'HARNESS_ERROR', message, harness: true };
   }
@@ -1114,6 +1315,9 @@ export function classifyToolError(error: unknown): ClassifiedToolError {
   }
   if (error instanceof FarmBenchError) {
     return { code: error.code, message, harness: false };
+  }
+  if (isCatalogPinMismatchError(error)) {
+    return { code: 'CATALOG_PIN_MISMATCH', message, harness: false };
   }
   // An unexpected TypeError/RangeError escaping a handler is a programming
   // fault, not agent input: boundary parsers throw ToolInputError explicitly.

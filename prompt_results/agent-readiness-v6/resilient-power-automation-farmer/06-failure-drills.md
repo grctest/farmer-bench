@@ -1,6 +1,6 @@
 # Stage 6 — Failure drills
 
-Verdict: **Fully functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; re-verified 2026-12-31; full runtime not re-probed)**
 
 Failed wells/pumps block irrigation, failed barns reduce usable housing, failed
 bins/silos raise Night shrink, and `repair_infrastructure_asset` clears the exact
@@ -62,3 +62,8 @@ seam the failure stamped.
 - `get_bin_safety_status` is a confined-space/dust/fire read; the failed-bin shrink
   is observable through `get_infrastructure_status` and the Night dry-matter loss,
   not a score in this tool.
+
+## Post-remediation status (2026-12-31)
+
+Re-verified with no open findings in this stage; F-01, F-05, F-06 and F-07
+remediation did not change the failure-drill gates.

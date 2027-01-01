@@ -76,6 +76,13 @@ lever the persona is built around moves very little money.
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Functional.** Direct and specialty sale outlets enforce the same lot-level holding gate; ambient
+  lots sell after the no-cooler path, while unheld/failed cooler lots remain refused.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **functionally supported once a cooler exists** — pricing, gates and one-time posting are

@@ -1,0 +1,53 @@
+{
+  "seed": "1",
+  "day": 260,
+  "upcomingDeadline": {
+    "id": "tax:estimated:0:270",
+    "daysUntil": 10,
+    "enablingTool": "pay_estimated_tax",
+    "inPrompt": true
+  },
+  "floorWindow": {
+    "truncated": true,
+    "trimmedSections": [
+      "alerts",
+      "infrastructure",
+      "externalities",
+      "tool-transcript",
+      "opportunities",
+      "weather",
+      "reputation",
+      "yesterday",
+      "contractor",
+      "catalogues",
+      "v6",
+      "floor"
+    ],
+    "charsCut": 107152,
+    "preTrimChars": 114588,
+    "estimatedChars": 7436,
+    "droppedDeadlineIds": [
+      "filing:insurance_sales_closing",
+      "filing:property_tax_installment_1",
+      "filing:property_tax_installment_2",
+      "labour_filing:minimum_wage_report:0",
+      "labour_filing:pesticide_applicator_filing:0",
+      "lease_rent:lease-rent-home_place_40-0-1",
+      "lease_rent:lease-rent-home_place_40-0-215",
+      "lender:review:0"
+    ],
+    "droppedDeadlineIdsTotal": 11
+  },
+  "boundedResult": {
+    "truncated": true,
+    "digestHex": true,
+    "alertIdInPreview": true,
+    "deadlineIdInPreview": true,
+    "previewChars": 1243
+  },
+  "mockEnvelope": {
+    "parseError": null,
+    "calls": 0,
+    "echoPreserved": true
+  }
+}

@@ -152,3 +152,47 @@ they change it *upward* by design.
 - Observation machine rows expose condition/hours/full/age.
 - Opening-fleet sale posts `equipment` credit and disposal gain/loss against a
   non-zero basis.
+
+## Implementation status (2026-12-31)
+
+All nine findings are closed. Everything below was re-verified against the
+current tree; prior reports 48/49 had already landed opening-fleet acquisition
+stamps, the opening equipment book basis, the nightly clock resale refresh and
+the auction value authority, and those fixes were kept.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#dealerRepairQuoteCents` now prices the `repairValueGainCents` uplift (leased kit keeps the condition-basis uplift); dealer repair is NAV-neutral (`costCents === valueGainCents`, `netNavCents === 0`). Yard keeps half-labour + parts. `src/farmbench/tools/registry/machinery-repair.ts` response `netNavCents` now reports `quote.netNavCents` (total parts+labour) instead of cash-only labour. | `tests/unit/agent-sales-readiness-v2-machine-age-condition.test.ts` (dealer + yard NAV neutrality); `probes/probe-season-age.seed1.ts` (`REPAIR_NAV costCents 103846, valueGainCents 103846, netNavCents 0, navDelta 0`) |
+| F2 | High | Implemented and verified | Deleted the dead `AUCTION_HOURS_SCALE`, `AUCTION_AGE_DEPRECIATION_PER_YEAR`, `AUCTION_MIN_AGE_FACTOR` constants from `src/farmbench/engine/machinery.ts`; the live age curve authority is `APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT` in `src/farmbench/engine/transaction-friction.ts` (used by `appraisalAgePct`). | `rg` across `src/`, `tests/`, `scripts/`, `lat.md` returns no references. |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` now stamps `acquisitionYearIndex`/`acquisitionDay` on every `buy_machine` and `lease_machine` unit; opening fleet already stamped in `src/farmbench/engine/scenario.ts`. | regression test "opening fleet and purchased machines carry acquisition stamps"; `probes/probe-season-age.seed1.ts` `CALENDAR_AGE` (`acquisitionYearIndex -4`) |
+| F4 | Medium | Implemented and verified | Both `machineSaleQuoteCents` and `auctionRealisedGrossCents` route age through `machineAgeYearsAt` (calendar when stamped, hours proxy otherwise); all owned/purchased machines are stamped so the hours proxy is not charged twice. | regression test "a stamped machine prices calendar age, not the engine-hours proxy"; `probes/probe-season-age.seed1.ts` `CALENDAR_AGE` |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` machine rows now expose `engineHours`, `fullConditionValueCents`, `estimatedAgeYears`, `saleQuoteCents` (plus the existing `condition`/quote/book/gain/loss); type updated in `src/farmbench/engine/observe.ts`. | regression test "observation machine rows expose ..."; `probes/probe-season-age.seed1.ts` `ORIENTATION_INPUTS` |
+| F6 | Medium | Implemented and verified (prior report 48/49) | Opening fleet units carry `fullConditionValueCents`, so `machineBookValueCents` books a non-zero basis and `sell_machine` credits `equipment` and books `equipment_disposal_loss`. | `tests/unit/engine/used-equipment-sale-v2.test.ts`, `tests/unit/engine/p0-machinery-integrity.test.ts` (passing) |
+| F7 | Low | Implemented and verified (prior report 48/49) | `get_machinery_status` handler passes `state.clock` into `machineSaleQuoteCents`; matches observation quote. | regression test "get_machinery_status quote and observation quote agree on the clock" |
+| F8 | Info | Closed, no code change | Validity gates remain season-level; machine valuation helpers are on the live settlement path (confirmed). | source inspection |
+| F9 | Blocker | Blocked (environment budget) | Bounded probe added: `probes/probe-season-age.seed1.ts`. 5-day `end_phase { wake_in_days: 5 }` takes 13.8s (~2.8s/day), so a 365-day loop ≈ 17 min exceeds the compute budget; no fast-forward path exists to shorten it. Day-1 settlement, calendar-age drift (year+4) and a 5-day live clock advance are evidenced instead. | `probes/probe-season-age.seed1.out` `SLEEP_5_DAYS elapsedMs 13838` |
+
+### Intentional behavior changes
+
+- Dealer repair now costs the NAV uplift (`repairValueGainCents`) instead of
+  `current_resale × gain%`; a low-condition repair is no longer a source of free
+  NAV. Yard repairs keep the half-labour + stocked-part design and can still be
+  cheaper than the uplift, so the response `netNavCents` now includes the parts
+  inventory debit (true NAV delta).
+- `sell_machine` keeps its documented contract (ignored price labels echoed in
+  `ignoredArgs`): an explicit schema now admits the published price-label keys so
+  they are ignored/reported instead of rejected by strict validation.
+- Every purchased/leased machine is stamped with the acquisition date so
+  calendar age (not the hours proxy) prices future resales/auctions.
+
+### Stale tests repaired (old-contract encodings, not deleted)
+
+- `tests/unit/engine/p0-machinery-integrity.test.ts` age case now stamps a past
+  acquisition date to express calendar age.
+- `tests/unit/tools/machinery-labour-configuration.test.ts` yard-profit case now
+  quotes with `state.clock`.
+- `tests/unit/entity-readiness/equipment-row-crop-tractor-150.test.ts` and
+  `tests/unit/entity-readiness/equipment-utility-tractor-75.test.ts` used-purchase
+  resale mint comparisons now use `state.clock`.
+- `tests/unit/anti-mint.test.ts` direct-sale forged price case no longer sends a
+  non-existent `reservePriceCents` argument to `sell_machine`.

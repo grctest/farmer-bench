@@ -1,5 +1,7 @@
 # Findings and fixes
 
+Implementation status (appended 2027-01-01) is at the end of this file.
+
 Re-derived on 2026-12-29 for `prompts/extra-prompts/validity/05-calibration-registry-gate-farmer.md`.
 
 **Headline:** both release verdicts exist and each fails closed, but agreement is advisory and the
@@ -31,3 +33,26 @@ any publication gate can see.
 - `tests/unit/validity/` — V8 must fail when the v8 artifact carries `registryGate.status: 'blocked'`/`agreement: 'registry-blocked'` (F-02).
 - `tests/unit/scripts/calibration-report.test.ts` — every claim with a `testId` maps to exactly one band; no duplicate-testId last-wins (F-03).
 - `tests/unit/engine/calibration-metadata.test.ts` — a claim with an out-of-band `band`/`measuredDeviationPct` blocks (F-04).
+
+## Implementation status (2027-01-01)
+
+The tree moved after the 2026-12-29 audit (the catalog now carries 98 bands and 243 estimate-source claims), so a few numeric probes below differ from the original audit. All findings are implemented and verified; none is Blocked.
+
+| Id | Severity | Status | Files & symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `scripts/release.ts` (`RELEASE_COMMANDS.calibration-report` no longer passes `--report-only`) | `tests/unit/scripts/calibration-report.test.ts` "the release workflow calibration command emits evidence and gates": asserts the real command has `--evidence-out`, no `--report-only`, exits 1 on the blocked catalog and still writes the artifact; probe `bun -e runCalibrationReport(['--evidence-out', …])` → exit 1, artifact has `v8.registryGate.ok: false`, `agreement: 'both-blocked'`. |
+| F-02 | High | **Implemented and verified** | `src/farmbench/validity/gates.ts` (`CalibrationRegistryGateEvidence`, `CalibrationGateAgreement`, `ValidityEvidence.v8`, `evaluateCalibration` fails on missing/blocked registry gate or non-`both-pass` agreement); `src/farmbench/validity/evidence.ts` (`CalibrationEvidenceMetrics`, `withCalibrationBlockers`, `parseCalibrationEvidence` parses/validates `registryGate`/`agreement`, `collectAutomatedValidityEvidence` forwards them); `scripts/calibration-report.ts` (`CombinedCalibrationRelease.registryOk`, artifact carries `registryGate: { ok, status }` + `agreement`); `scripts/validity-gates.ts` (`normalizeEvidenceBase` preserves v8 gate fields) | `tests/unit/validity/validity-gates.test.ts` "V8 fails when the registry gate blocks or the gates disagree" (all-in-band + registry ok → pass; all-in-band + blocked → fail; missing → fail); `tests/unit/scripts/calibration-report.test.ts` "writes V8-consumable evidence…" asserts parsed artifact drives V8 failure; live probe: `evaluateValidityGates({v8:{metrics: 98 in-band rows, registryGate:{ok:false,status:'blocked'}, agreement:'registry-blocked'}})` → `pass: false` (`calibration registry gate is blocked; calibration gates disagree: registry-blocked`). |
+| F-03 | Medium | **Implemented and verified** | `scripts/calibration-report.ts` (`buildCalibrationRelease`: `bandForClaim` indexes bands by `sourceId` first, unambiguous `testId` second; dead `sourceId === claim.id` fallback removed) | `tests/unit/scripts/calibration-report.test.ts` "claims join to their own band instead of a shared testId"; live probe: `waterlogging-wfps-threshold` now flags `waterlogging-onset`, `flowering-heat-threshold-c` flags `flowering-heat-onset`, no `flowering-heat-onset` mis-attribution. |
+| F-04 | Medium | **Implemented and verified** | `scripts/calibration-report.ts` (`buildCalibrationRelease` enriches claims with the published band bounds/tolerance and the acceptance `deviationPct`; `collectCalibrationClaims` already parsed provenance overrides) | `tests/unit/engine/calibration-metadata.test.ts` "a measured deviation outside its band tolerance blocks release"; live probe: source-register claims carry `band`/`measuredDeviationPct`, report now contains 3 `out-of-band` blockers. |
+| F-05 | Medium (agentic) | **Implemented and verified** | `lat.md/validity.md` (`#Calibration and performance` now states these are release-time author paths with no farmer-agent tool or observation block; a fixed-seed season emits no calibration claims) | `lat check` passes; doc read confirms explicit statement. Accepted fix option from the finding (documentation rather than new tool surface). |
+| F-06 | Low | **Implemented and verified** (documented intentional fail-closed) | `lat.md/validity.md` (`#Calibration and performance` states the registry verdict is intentionally red — 243 estimate-source and 17 missing-source hard blockers on the current catalog — and that it now gates V8) | Live probe: `buildCalibrationReport` reasons `{ estimate-source: 243, low-confidence: 419, missing-source: 17, out-of-band: 3 }`; `calibrationReleaseGate` `ok:false`, `status:'blocked'`; `--accept-provisional` still exit 1. Guards were not weakened. |
+| F-07 | Low | **Implemented and verified** | `lat.md/engine-support.md#Rules and calibration` now cites `CalibrationClaim` (not `CalibrationBand`), `buildCalibrationReport`, `calibrationReleaseGate`, `scripts/calibration-report.ts#buildCalibrationRelease` and the V8 artifact/agreement; `lat.md/scripts-and-tooling.md` documents the `--report-only`/`--evidence-out` exclusivity and the gate fields | `lat check`. |
+| F-08 | Low | **Implemented and verified** | `src/farmbench/validity/calibration.ts#calibrationAcceptanceGate` accumulates missing-observation/incompatible-unit, unreviewed-documented and registry blockers before returning; only the `ok` verdict short-circuits | `tests/unit/validity/calibration.test.ts` "passes current engine values or documents each deviation" now asserts all 8 blockers (2 missing + 6 unreviewed deviations); `tests/unit/scripts/calibration-report.test.ts` asserts the same on the release report; `calibrationAcceptanceGate` reason now names each category. |
+
+Intentional behavior changes:
+
+- The release workflow's calibration step now fails the workflow when the registry gate is blocked (previously `--report-only` forced exit 0, or the step threw on the flag combination).
+- V8 now fails when the V8 evidence lacks a registry gate verdict or the gates disagree; legacy band-only fixtures must supply `registryGate`/`agreement` to pass.
+- `calibrationAcceptanceGate.blockers` now lists every blocking band/deviation in one pass rather than returning only the missing-observation blockers.
+
+Environment-limited checks: `bun run types` and a scoped `tsc --noEmit` both exceeded a 150–180 s timeout on this machine and were killed with no diagnostics; the touched tests ran under Bun (which type-strips). This is recorded in `verification.md`.

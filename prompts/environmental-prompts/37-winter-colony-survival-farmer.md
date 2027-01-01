@@ -50,8 +50,9 @@ Create a new folder named `prompt_results/agent-environmental-readiness-v2/winte
 
 Symbols below were verified in current `src/`; changed files follow the remediation inventory.
 
-- New or renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`.
-- Relevant changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/bees.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe-alerts.ts`.
-- Resolved since the matching audit: the profitable overwintering lens, nightly removal loop, starvation debits, requeening and varroa carryover are resolved.
-- Remaining high-priority caveat: [Medium] the calibrated survivor curve is still advisory, the live winter ration uses the catalog 15 kg target rather than the calibrated 60 lb reserve, and the next queen checkpoint (days 30/120/240) is not exposed in orientation.
+- New or renamed symbols: `src/farmbench/engine/calibrated-livestock.ts#normalizeCalibratedSpeciesId`, `src/farmbench/engine/bees.ts#DROUGHT_DEARTH_SEVERITY`, `src/farmbench/engine/bees.ts#APIARY_QUEEN_CHECKPOINT_DAYS`, `src/farmbench/engine/bees.ts#nextQueenCheckpoint`.
+- Relevant changed files: `src/farmbench/engine/calibrated-livestock.ts`, `src/farmbench/engine/bees.ts`, `src/farmbench/engine/bees-winter-storage.ts`, `src/farmbench/engine/apiary-quality.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/tools/registry/foundation.ts`, `src/farmbench/tools/livestock/registry-apiary-harvest.ts`, `src/farmbench/tools/livestock/registry-apiary-contracts.ts`, `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts`, `src/farmbench/tools/livestock/bees.ts`.
+- Resolved since the matching audit: the profitable overwintering lens, nightly removal loop, starvation debits, requeening, varroa carryover, honey traceability on harvest and sale, residual-honey treatment clearance, field-less paid pollination rent-out, and the next queen checkpoint readout are resolved.
+- Horizon: winter loss settles on day 365 Night. The spring recovery payoff (honey flow and pollination settlement on surviving colonies) is observed in the following season, so run the lens over `--years 2` (or more) when scoring spring build; a single 365-day year scores only the terminal hive value and avoided write-off.
+- Remaining high-priority caveat: none blocking the overwintering survival lens.
 - Matching audit re-read: `prompt_results/agent-environmental-readiness-v2/winter-colony-survival-farmer/findings-and-fixes.md`.

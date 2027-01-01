@@ -3,6 +3,7 @@ import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import type { SimClock } from '../src/farmbench/engine/clock.ts';
 import {
   COOP_CALL_DEFERRAL_CAP,
+  COOP_CALL_DEFAULT_EQUITY_PCT,
   COOP_CALL_DEFERRALS_KEY_PREFIX,
   coopCallDeferrals,
 } from '../src/farmbench/engine/coop.ts';
@@ -73,24 +74,27 @@ describe('co-op capital-call deferral cap', () => {
         state,
         nightClock(30 + 14 + (attempt - 1) * 7),
       );
-      expect(
-        state.notices.filter(
-          (notice) => notice.code === 'COOP_CAPITAL_CALL_DEFERRED',
-        ),
-      ).toHaveLength(attempt);
       expect(coopCallDeferrals(state, itemId ?? '')).toBe(attempt);
     }
-    expect(state.extendedSystems?.coop?.equityCents).toBe(equityBefore);
-    expect(state.finance.cashCents).toBe(0);
+    // Attempts 1..CAP-1 publish the ordinary deferral notice; the deferral
+    // that reaches the cap publishes the cap warning instead, so the member is
+    // told the next unpaid due date defaults the call.
+    expect(
+      state.notices.filter(
+        (notice) => notice.code === 'COOP_CAPITAL_CALL_DEFERRED',
+      ),
+    ).toHaveLength(COOP_CALL_DEFERRAL_CAP - 1);
     expect(
       state.notices.filter((notice) => notice.code === 'DEFERRAL_CAP_REACHED'),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
+    expect(state.extendedSystems?.coop?.equityCents).toBe(equityBefore);
+    expect(state.finance.cashCents).toBe(0);
     expect(
       state.notices.filter((notice) => notice.code === 'COOP_CALL_DEFAULT'),
     ).toHaveLength(0);
   });
 
-  test('fourth attempt emits DEFERRAL_CAP_REACHED without defaulting', () => {
+  test('an unpaid call past the cap defaults once and leaves a recoverable debt', () => {
     let state = issuedCall(memberState());
     const equityBefore = state.extendedSystems?.coop?.equityCents ?? 0;
     const itemId = state.scheduled.find(
@@ -102,41 +106,35 @@ describe('co-op capital-call deferral cap', () => {
         nightClock(30 + 14 + (attempt - 1) * 7),
       );
     }
-    const capNotice = state.notices.filter(
-      (notice) => notice.code === 'DEFERRAL_CAP_REACHED',
+    const defaults = state.notices.filter(
+      (notice) => notice.code === 'COOP_CALL_DEFAULT',
     );
-    expect(capNotice).toHaveLength(1);
-    expect(capNotice[0]?.message).toContain('enablingTool coop_capital_call');
-    expect(capNotice[0]?.message).toContain('after 3 deferral(s)');
-    expect(
-      state.notices.filter((notice) => notice.code === 'COOP_CALL_DEFAULT'),
-    ).toHaveLength(0);
-    expect(state.programsState?.funds?.[coopCallDebtKey(0)] ?? 0).toBe(0);
-    expect(state.extendedSystems?.coop?.equityCents).toBe(equityBefore);
+    expect(defaults).toHaveLength(1);
+    expect(defaults[0]?.message).toContain('enablingTool pay_coop_call');
+    expect(state.extendedSystems?.coop?.equityCents).toBe(
+      equityBefore - Math.round(equityBefore * COOP_CALL_DEFAULT_EQUITY_PCT),
+    );
+    expect(state.programsState?.funds?.[coopCallDebtKey(0)] ?? 0).toBeGreaterThan(
+      0,
+    );
     expect(
       state.scheduled.some(
         (candidate) =>
           candidate.kind === COOP_CAPITAL_CALL_KIND && candidate.id === itemId,
       ),
-    ).toBe(true);
-    expect(coopCallDeferrals(state, itemId ?? '')).toBe(
-      COOP_CALL_DEFERRAL_CAP + 1,
-    );
+    ).toBe(false);
     const replay = settleDueCoopCapitalCalls(
       state,
       nightClock(30 + 14 + COOP_CALL_DEFERRAL_CAP * 7),
     );
     expect(
-      replay.notices.filter((notice) => notice.code === 'DEFERRAL_CAP_REACHED'),
-    ).toHaveLength(1);
-    expect(
       replay.notices.filter((notice) => notice.code === 'COOP_CALL_DEFAULT'),
-    ).toHaveLength(0);
+    ).toHaveLength(1);
   });
 
-  test('a capped unpaid call still settles through the agent tool', () => {
+  test('a capped unpaid call can still be settled through the agent tool', () => {
     let state = issuedCall(memberState());
-    for (let attempt = 1; attempt <= COOP_CALL_DEFERRAL_CAP + 1; attempt += 1) {
+    for (let attempt = 1; attempt <= COOP_CALL_DEFERRAL_CAP; attempt += 1) {
       state = settleDueCoopCapitalCalls(
         state,
         nightClock(30 + 14 + (attempt - 1) * 7),

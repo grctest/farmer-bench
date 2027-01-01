@@ -96,3 +96,33 @@ Additional inspected symbols/files:
 - Verdict: pass with defects (F1 seed-strand on cancel; F2 queue/activation
   wiring; F3 dropped attachment; F4 seed fill; F5 dead helpers; F6 readout).
 
+
+## Post-audit verification (2026-12-31)
+
+Commands executed against the fixed tree, with results:
+
+```sh
+bun test tests/unit/extra-capacity-binding-farmer.test.ts
+# 7 pass, 0 fail — F1 cancel reversal (3), F2 (2), F4 partial fill (1), F5/F6 (1)
+
+bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts \
+  -t "capacity shortfall|non-contractor"
+# 2 pass, 0 fail — contractor fallback and capability-reminder notices
+
+bun test tests/unit/engine/capacity.test.ts
+# 5 pass, 0 fail
+
+bun prompt_results/agent-extra-readiness/operations/capacity-binding-farmer/probes/probe-binding-seed.seed1.ts
+# exit 0 — scenario A binds OK (auto-pairs planter); scenario B cancel restores
+# seed 400 -> 4000 with `seedReversedOnCancel: true`; scenario C promotion settles
+# once; scenario D explicit attachmentId binds OK / active
+
+bun run lat check   # existing repo-wide baseline reports 286 errors; the
+                    # scheduler.md edits introduce no new errors
+bun run types       # environment-limited: timed out (SIGTERM) at 180 s; scoped
+                    # tsc also timed out, so type-checking was not completable here
+```
+
+Golden/reference artifacts were not regenerated. The noop golden run does not
+plant seed, so the new optional `inputMarketSeedConsumption.settlements` field is
+not populated and its hashes are unaffected.

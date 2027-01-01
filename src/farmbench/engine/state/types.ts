@@ -94,6 +94,7 @@ export type {
   FoodBankIntakeState,
   NeighbourKind,
   NeighbourState,
+  ReputationEvent,
   ReputationState,
 } from './community-state.ts';
 export {
@@ -145,6 +146,7 @@ export type {
   AdvancedReproductionState,
   EmbryoTransferRecord,
   HealthTaskRecord,
+  HerdAuctionOutcome,
   HerdPredationState,
   HerdState,
   PoultryBatchState,
@@ -284,8 +286,6 @@ export interface ExtendedSystemsState {
     readonly satisfaction?: number;
     /** Retention offer sized from the accrued wage bill. Provisional. */
     readonly retentionOfferCents?: number;
-    /** Payroll deposit share of the accrued wage bill. Provisional. */
-    readonly payrollDepositCents?: number;
     /** Workers who quit, and injuries recorded, on the last update day. */
     readonly quits?: number;
     readonly injuries?: number;
@@ -315,17 +315,44 @@ export interface ExtendedSystemsState {
     readonly directSales?: Readonly<Record<string, number>>;
     readonly directSalesDay?: number;
     readonly directSalesYearIndex?: number;
+    /** Honey pounds cleared through buyer channels this crop year, keyed yearIndex. */
+    readonly honeyClearedLb?: Readonly<Record<string, number>>;
+    /** Co-op settlement ticket ids already settled, so a replay is refused. */
+    readonly coopTickets?: readonly string[];
   };
   readonly certifications?: CertificationState;
   readonly storageLogistics?: { readonly bins: number };
   readonly inputMarket?: {
     readonly stock: number;
     readonly reputation: number;
+    /** Per-category supplier stock after orders deplete the listed shelf. */
+    readonly stockByCategory?: Readonly<Record<string, number>>;
+    /** Monotonic attempt counter so a strike/day key never poisons retries. */
+    readonly orderSequence?: number;
   };
   readonly elevatorGrading?: { readonly tickets: number };
   readonly transactionFriction?: { readonly enabled: boolean };
   readonly autoResume?: { readonly enabled: boolean };
   readonly dryingBin?: { readonly bins: number };
+  /**
+   * Variety-ranking decision persisted when a planting is created, keyed by
+   * `${yearIndex}:${fieldId}` so one season's field choice is visible on the
+   * next read instead of living only in the agent's head.
+   */
+  readonly varietyRankingDecisions?: Readonly<
+    Record<string, VarietyRankingDecisionState>
+  >;
+}
+
+/** Persisted variety decision for one field-year planting. */
+export interface VarietyRankingDecisionState {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly fieldId: string;
+  readonly cropId: string;
+  readonly varietyId: string | null;
+  readonly expectedYieldFactor: number | null;
+  readonly source: 'planting';
 }
 
 /** Re-exported advanced-systems state; the declarations live in advanced-systems-state.ts. */
@@ -403,6 +430,12 @@ export interface FarmCore {
   readonly workOrders: readonly WorkOrderState[];
   /** Last allocated work-order ID sequence, retained when a rejected proposal is removed. */
   readonly workOrderIdSequence?: number;
+  /** Last allocated beneficial-release ID sequence, retained after record pruning. */
+  readonly beneficialReleaseSequence?: number;
+  /** Last allocated wildlife-control ID sequence, retained after control pruning. */
+  readonly wildlifeControlSequence?: number;
+  /** Last allocated wildlife-observation ID sequence, retained after observation pruning. */
+  readonly wildlifeObservationSequence?: number;
 }
 
 /** Optional extended farm-management systems.
@@ -466,6 +499,8 @@ export interface HarvestSummaryRecord {
   readonly completions: number;
   /** Cumulative crusting emergence-loss share (0..1), when the stand crusted. */
   readonly crustingLossShare?: number;
+  /** Settled combine-starvation loss share (percent) from the cart assignment. */
+  readonly starvationLossPct?: number;
   /** Harvest-exported nutrients (kg/ha) for the year-over-year balance (F14). */
   readonly nutrientExportKgHa?: {
     readonly nitrogenKgHa: number;
@@ -511,6 +546,13 @@ export interface ExtendedFarmSystems {
     readonly zeroTicks: number;
     readonly windowTicks: number;
     readonly filed: boolean;
+    /** Filing day/time window the relief applies to (optional on legacy saves). */
+    readonly filedYearIndex?: number;
+    readonly filedDay?: number;
+    readonly expiresYearIndex?: number;
+    readonly expiresDay?: number;
+    /** Target contract when the filing was scoped to one contract. */
+    readonly contractId?: string;
   };
   readonly wetHolding?: {
     readonly quantity: number;
@@ -595,6 +637,8 @@ export interface ExtendedFarmSystems {
    * Standard opens leave it absent; standard hashes are unchanged.
    */
   readonly upkeep?: UpkeepLedgerState;
+  /** Yard containment, ditch proximity and last rain/contamination event. */
+  readonly yard?: import('../tile-drainage.ts').YardRunoffState;
 }
 
 /** Persisted on-farm grain dryer fixed asset; `fuelLitresPerBu` is per bushel per moisture point. */

@@ -9,7 +9,7 @@ import {
 } from '../../engine/financial-report.ts';
 import {
   accountBalanceCents,
-  closePeriod,
+  ledgerPeriodStatus,
   postLedgerEntry,
   trialBalanceCents,
 } from '../../engine/ledger.ts';
@@ -110,12 +110,16 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
       action: 'set_tax_election',
       phase: 'M/A/E',
       description:
-        'Record one bounded tax depreciation election per crop year. The asset class is validated against the calibrated MACRS table and caller cost or expensing assertions against recorded purchase basis; unsupported values are rejected.',
+        'Record a bounded tax depreciation election per crop year. Choose an asset class (validated against the calibrated MACRS table), an optional per-asset expense-versus-depreciate method (assetId + method expense|depreciate + elected assetCostCents), and an optional expensingLimitCents bounded by the Section 179 cap; values above recorded basis or the cap are rejected.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const assetClass = stringArg(input, 'assetClass');
+        const assetId = stringArg(input, 'assetId');
+        const method = stringArg(input, 'method');
         const result = applyTaxElection(state, state.clock, {
           ...(assetClass.length > 0 ? { assetClass } : {}),
+          ...(assetId.length > 0 ? { assetId } : {}),
+          ...(method.length > 0 ? { method } : {}),
           ...(input['expensingLimitCents'] === undefined
             ? {}
             : {
@@ -198,20 +202,33 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           applyPendingLandSaleGains(state, state.clock),
           state.clock,
         );
-        const expensingLimitCents = numberArg(input, 'expensingLimitCents', 0);
-        const assetCostCents = numberArg(input, 'assetCostCents', 0);
+        const expensingLimitProvided =
+          input['expensingLimitCents'] !== undefined;
+        const assetCostProvided = input['assetCostCents'] !== undefined;
+        const claimedDeductionsProvided =
+          input['deductionsCents'] !== undefined ||
+          input['deductions'] !== undefined;
         const claimedDeductionsCents = numberArg(
           input,
           'deductionsCents',
           numberArg(input, 'deductions', 0),
         );
         const validation = validateTaxElection(taxState, {
-          expensingLimitCents,
-          assetCostCents,
-          ...(input['deductionsCents'] === undefined &&
-          input['deductions'] === undefined
-            ? {}
-            : { deductionsCents: claimedDeductionsCents }),
+          ...(expensingLimitProvided
+            ? {
+                expensingLimitCents: numberArg(
+                  input,
+                  'expensingLimitCents',
+                  -1,
+                ),
+              }
+            : {}),
+          ...(assetCostProvided
+            ? { assetCostCents: numberArg(input, 'assetCostCents', -1) }
+            : {}),
+          ...(claimedDeductionsProvided
+            ? { deductionsCents: claimedDeductionsCents }
+            : {}),
         });
         const ignoredPenaltyArgs = ['dailyPenaltyCents', 'capCents'].filter(
           (key) => input[key] !== undefined,
@@ -227,6 +244,13 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
               0,
               Math.round(claimedDeductionsCents - supportedCeilingCents),
             ),
+          ),
+        );
+        const unsupportedDeductionBaseCents = Math.max(
+          validation.unsupportedDeductionsCents,
+          Math.max(
+            0,
+            Math.round(claimedDeductionsCents - supportedCeilingCents),
           ),
         );
         const position = stateDerivedTaxPosition(taxState);
@@ -321,6 +345,9 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
           );
         }
         const prepaidApplied = prepaid - refund;
+        const claimedDeductionsMarkerCents = claimedDeductionsProvided
+          ? claimedDeductionsCents
+          : deductions;
         return {
           state: {
             ...taxState,
@@ -338,7 +365,7 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
             programsState: {
               applications: [
                 ...(taxState.programsState?.applications ?? []),
-                `${TAX_FILED_PREFIX}${yearIndex}:${income}:${deductions}:${prepaidApplied}`,
+                `${TAX_FILED_PREFIX}${yearIndex}:${income}:${deductions}:${prepaidApplied}:${claimedDeductionsMarkerCents}`,
                 ...(capitalGainsCents > 0
                   ? [
                       `${CAPITAL_GAINS_TAXED_PREFIX}${yearIndex}:${capitalGainsCents}`,
@@ -346,7 +373,7 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
                   : []),
                 ...(unsupportedPenaltyCents > 0
                   ? [
-                      `tax_unsupported_deduction:${yearIndex}:${unsupportedPenaltyCents}`,
+                      `tax_unsupported_deduction:${yearIndex}:${unsupportedPenaltyCents}:${unsupportedDeductionBaseCents}`,
                     ]
                   : []),
               ],
@@ -384,54 +411,31 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
       action: 'close_period',
       phase: 'M/A/E',
       description:
-        'Close the current crop-year ledger once via the canonical closePeriod helper; closes income/expense into retained earnings and publishes a trial balance.',
+        'Report the crop-year close status. The ledger closes automatically at year rollover after the final Night pass; a mid-year close is refused because it would reject the remaining tick postings for that year.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const yearIndex = state.clock.yearIndex;
-        const marker = `period_closed:${yearIndex}`;
-        const applications = state.programsState?.applications ?? [];
-        const watermarkSealed =
-          state.ledger.closed === true &&
-          (state.ledger.closedAtTick === undefined ||
-            state.clock.ticks <= state.ledger.closedAtTick);
-        if (applications.includes(marker) || watermarkSealed) {
+        const status = ledgerPeriodStatus(state.ledger, yearIndex);
+        if (status.closed) {
           return {
             state,
             code: 'ALREADY_CLOSED',
-            data: { yearIndex, ignoredArgs: Object.keys(input) },
+            data: { ...status, ignoredArgs: Object.keys(input) },
           };
         }
-        const ledger = closePeriod(
-          state.ledger,
-          state.clock,
-          `Period close ${yearIndex}`,
-        );
+        // Sealing a crop year mid-year would reject the tick postings still
+        // owed for the rest of that year and wedge the run, so the manual
+        // entry refuses instead of mutating. The automatic rollover close in
+        // runTick performs the close once the Night pass has committed.
         return {
-          state: {
-            ...state,
-            ledger,
-            programsState: {
-              applications: [...applications, marker],
-              funds: state.programsState?.funds ?? {},
-            },
-            notices: [
-              ...state.notices,
-              {
-                id: `NOTICE-PERIOD-CLOSED-${yearIndex}`,
-                day: state.clock.day,
-                yearIndex,
-                phase: state.clock.phase,
-                code: 'PERIOD_CLOSED',
-                message: `Ledger period ${yearIndex} closed; income and expense moved to retained earnings`,
-              },
-            ],
-          },
-          code: 'OK',
+          state,
+          code: 'PRECONDITION_FAILED',
           data: {
-            yearIndex,
-            closedAtTick: ledger.closedAtTick ?? null,
-            trialBalance: trialBalanceCents(ledger),
-            balanceSheet: buildBalanceSheetReport(ledger),
+            ...status,
+            reason:
+              'period close runs automatically at year rollover after the final Night pass',
+            enablingTool: 'get_balance_sheet',
+            ignoredArgs: Object.keys(input),
           },
         };
       },
@@ -446,30 +450,26 @@ export const financeTaxToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return the canonical balance-sheet reconciliation, per-account trial balance, and persisted period-close status from the ledger.',
-      invoke: (state) => {
-        const closedPeriods = (state.programsState?.applications ?? [])
-          .filter((entry) => entry.startsWith('period_closed:'))
-          .map((entry) => Number(entry.slice('period_closed:'.length)))
-          .filter((yearIndex) => Number.isSafeInteger(yearIndex))
-          .sort((left, right) => left - right);
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const status = ledgerPeriodStatus(state.ledger, state.clock.yearIndex);
+        const ignoredArgs = Object.keys(input);
         return {
           state,
           code: 'OK',
           data: {
             ...buildBalanceSheetReport(state.ledger),
             trialBalance: trialBalanceCents(state.ledger),
-            periodStatus: {
-              yearIndex: state.clock.yearIndex,
-              // The close is a per-year record plus a tick watermark: postings
-              // after the closed tick belong to the next period.
-              closed: closedPeriods.includes(state.clock.yearIndex),
-              closedAtTick: state.ledger.closedAtTick ?? null,
-              postable:
-                state.ledger.closed !== true ||
-                state.ledger.closedAtTick === undefined ||
-                state.clock.ticks > state.ledger.closedAtTick,
-              closedPeriods,
-            },
+            periodStatus: status,
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+            recentPostings: state.ledger.postings.slice(-25).map((posting) => ({
+              id: posting.id,
+              day: posting.day,
+              phase: posting.phase,
+              tick: posting.tick,
+              memo: posting.memo,
+              entries: posting.entries,
+            })),
           },
         };
       },

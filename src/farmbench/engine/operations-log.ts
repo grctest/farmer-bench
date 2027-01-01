@@ -190,6 +190,27 @@ export function loggedWorkOrderIdsFor(
     .filter((id): id is string => id !== undefined);
 }
 
+/**
+ * Work-order ids whose retained entry is an agent filing bound to an action.
+ * Purpose: a machine-filed placeholder is bookkeeping only; the operator's own
+ * `file_log_entry` is the evidence an inspection samples, so verification
+ * requires the agent-authored row (upgradeable through the same tool).
+ */
+export function agentLoggedWorkOrderIdsFor(
+  state: FarmState,
+  action?: string,
+): readonly string[] {
+  return (state.extendedSystems?.operationsLog ?? [])
+    .filter(
+      (entry) =>
+        entry.workOrderId !== undefined &&
+        entry.filedByAgent === true &&
+        (action === undefined || entry.action === action),
+    )
+    .map((entry) => entry.workOrderId)
+    .filter((id): id is string => id !== undefined);
+}
+
 /** Result of a filed log entry. */
 export type FileLogResult =
   | {
@@ -330,8 +351,14 @@ function allDueRecords(state: FarmState): readonly DueRecord[] {
 }
 
 /** Completed field work that has not been entered in the logbook. */
-export function recordsDue(state: FarmState): readonly DueRecord[] {
-  return allDueRecords(state).slice(0, MAX_DUE_RECORD_ALERTS);
+export function recordsDue(
+  state: FarmState,
+  limit: number = MAX_DUE_RECORD_ALERTS,
+): readonly DueRecord[] {
+  const cap = Number.isFinite(limit)
+    ? Math.max(0, Math.min(MAX_OPERATIONS_LOG_ENTRIES, Math.floor(limit)))
+    : MAX_DUE_RECORD_ALERTS;
+  return allDueRecords(state).slice(0, cap);
 }
 
 /** Bounded 0..100 share of recordable work that has a matching log entry. */
@@ -360,11 +387,23 @@ export function operationsLogAlerts(state: FarmState): readonly {
   readonly kind: 'event';
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
+  readonly enablingTool: 'file_log_entry';
+  readonly data: {
+    readonly workOrderId: string;
+    readonly action: string;
+    readonly targetId?: string;
+  };
 }[] {
   return recordsDue(state).map((due) => ({
     id: `records:${due.workOrderId}`,
     kind: 'event' as const,
     message: `No log entry for completed ${due.action}${due.targetId === undefined ? '' : ` on ${due.targetId}`}`,
     severity: 'medium' as const,
+    enablingTool: 'file_log_entry' as const,
+    data: {
+      workOrderId: due.workOrderId,
+      action: due.action,
+      ...(due.targetId === undefined ? {} : { targetId: due.targetId }),
+    },
   }));
 }

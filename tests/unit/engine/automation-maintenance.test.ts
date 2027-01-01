@@ -1,9 +1,5 @@
 /** Automation maintenance: pro-rated repairs, the 100% guard and the annual charge. */
 import { describe, expect, test } from 'bun:test';
-// Imported before the registry graph on purpose: `tool-validation` owns the
-// registry-dependent initializer, so this order avoids the known circular
-// TOOL_REGISTRY TDZ in single-file runs.
-import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   type AutomationAssetState,
@@ -16,8 +12,12 @@ import {
 } from '../../../src/farmbench/engine/automation-profiles.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-engine#Engine unit tests#automation-maintenance]]
@@ -32,9 +32,11 @@ function baseState(): FarmState {
 }
 
 function withAsset(state: FarmState, conditionPct: number): FarmState {
+  const herdId = state.livestock[0]?.id;
   const asset: AutomationAssetState = {
     id: ASSET_ID,
     kind: 'auto_feeder',
+    ...(herdId === undefined ? {} : { linkedId: herdId }),
     installedYearIndex: state.clock.yearIndex,
     installedDay: state.clock.day,
     conditionPct,
@@ -69,6 +71,7 @@ describe('automation maintenance', () => {
     const state = withAsset(baseState(), 40);
     const cashBefore = accountBalanceCents(state.ledger, 'cash');
     const equipmentBefore = accountBalanceCents(state.ledger, 'equipment');
+    const repairsBefore = accountBalanceCents(state.ledger, 'repairs');
     const result = serviceAutomationAsset(state, ASSET_ID, state.clock);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new TypeError('service failed');
@@ -80,7 +83,10 @@ describe('automation maintenance', () => {
     expect(conditionOf(result.state)).toBe(100);
     expect(result.state.finance.cashCents).toBe(cashBefore - expected);
     expect(accountBalanceCents(result.state.ledger, 'equipment')).toBe(
-      equipmentBefore + expected,
+      equipmentBefore,
+    );
+    expect(accountBalanceCents(result.state.ledger, 'repairs')).toBe(
+      repairsBefore + expected,
     );
   });
 

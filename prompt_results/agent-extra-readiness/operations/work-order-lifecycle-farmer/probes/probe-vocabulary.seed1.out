@@ -28,6 +28,7 @@
     "haul",
     "transport_machine",
     "construct",
+    "repair_tile",
     "custom_hire",
     "winterise_irrigation",
     "verify_field",
@@ -41,22 +42,22 @@
   ],
   "engineGuardSeam": {
     "completeWorkOrder_below_100": {
-      "thrown": "TypeError",
+      "thrown": "FarmBenchError",
       "message": "cannot complete a work order below 100%",
-      "code": "HARNESS_ERROR",
-      "harness": true
+      "code": "VALIDATION_ERROR",
+      "harness": false
     },
     "resumeWorkOrder_on_complete": {
-      "thrown": "TypeError",
+      "thrown": "FarmBenchError",
       "message": "cannot resume a complete work order",
-      "code": "HARNESS_ERROR",
-      "harness": true
+      "code": "VALIDATION_ERROR",
+      "harness": false
     },
     "advanceWorkOrder_on_complete": {
-      "thrown": "TypeError",
+      "thrown": "FarmBenchError",
       "message": "cannot advance a complete work order",
-      "code": "HARNESS_ERROR",
-      "harness": true
+      "code": "VALIDATION_ERROR",
+      "harness": false
     },
     "authorize_on_complete": {
       "thrown": "FarmBenchError",
@@ -86,7 +87,9 @@
   "toolInvalidOperation": {
     "code": "VALIDATION_ERROR",
     "data": {
-      "operation": "plow"
+      "operation": "plow",
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
     }
   },
   "toolLegalPath": {
@@ -104,8 +107,8 @@
       "reserve": "accepted",
       "queue": "accepted",
       "activate": "LIMIT_REACHED",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "LIMIT_REACHED",
@@ -116,9 +119,9 @@
     "reserved": {
       "reserve": "LIMIT_REACHED",
       "queue": "accepted",
-      "activate": "HARNESS_ERROR",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "activate": "VALIDATION_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "LIMIT_REACHED",
@@ -129,9 +132,9 @@
     "queued": {
       "reserve": "accepted",
       "queue": "LIMIT_REACHED",
-      "activate": "HARNESS_ERROR",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "activate": "VALIDATION_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "LIMIT_REACHED",
@@ -143,7 +146,7 @@
       "reserve": "LIMIT_REACHED",
       "queue": "accepted",
       "activate": "LIMIT_REACHED",
-      "resume": "HARNESS_ERROR",
+      "resume": "VALIDATION_ERROR",
       "advance": "accepted",
       "complete": "accepted",
       "cancel": "accepted",
@@ -155,9 +158,9 @@
     "paused_weather": {
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
-      "activate": "HARNESS_ERROR",
+      "activate": "VALIDATION_ERROR",
       "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "accepted",
@@ -168,9 +171,9 @@
     "paused_operator": {
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
-      "activate": "HARNESS_ERROR",
+      "activate": "VALIDATION_ERROR",
       "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "accepted",
@@ -181,9 +184,9 @@
     "paused_zone_blocked": {
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
-      "activate": "HARNESS_ERROR",
+      "activate": "VALIDATION_ERROR",
       "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "accepted",
       "fail": "accepted",
@@ -195,8 +198,8 @@
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
       "activate": "LIMIT_REACHED",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "accepted",
       "cancel": "LIMIT_REACHED",
       "fail": "LIMIT_REACHED",
@@ -208,8 +211,8 @@
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
       "activate": "LIMIT_REACHED",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "LIMIT_REACHED",
       "fail": "LIMIT_REACHED",
@@ -221,8 +224,8 @@
       "reserve": "LIMIT_REACHED",
       "queue": "LIMIT_REACHED",
       "activate": "LIMIT_REACHED",
-      "resume": "HARNESS_ERROR",
-      "advance": "HARNESS_ERROR",
+      "resume": "VALIDATION_ERROR",
+      "advance": "VALIDATION_ERROR",
       "complete": "LIMIT_REACHED",
       "cancel": "LIMIT_REACHED",
       "fail": "LIMIT_REACHED",
@@ -233,25 +236,17 @@
   },
   "reservedOperations": {
     "store_grain": {
-      "startCode": "OK",
-      "status": "proposed",
-      "activateCode": "MACHINE_OUT_OF_SERVICE"
+      "startCode": "VALIDATION_ERROR"
     },
     "draw_grain": {
-      "startCode": "OK",
-      "status": "proposed",
-      "activateCode": "MACHINE_OUT_OF_SERVICE"
+      "startCode": "VALIDATION_ERROR"
     },
     "milking": {
-      "startCode": "OK",
-      "status": "proposed",
-      "activateCode": "MACHINE_OUT_OF_SERVICE"
+      "startCode": "VALIDATION_ERROR"
     },
     "herd_work": {
-      "startCode": "OK",
-      "status": "proposed",
-      "activateCode": "NOT_FOUND"
+      "startCode": "VALIDATION_ERROR"
     }
   },
-  "finalStateHash": "44cda6dac371491ab23e3724d9843d9f48285486895ec646d9344e9bb3e411af"
+  "finalStateHash": "0436970d5b9c764f891f88b9ccf9ef523175f756c6617f160d4dfb5012cdac15"
 }

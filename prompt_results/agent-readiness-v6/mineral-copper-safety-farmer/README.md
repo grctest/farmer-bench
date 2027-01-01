@@ -2,7 +2,37 @@
 
 Source audit for `prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`, re-derived from the current `src/` and `lat.md/` tree on **2026-12-29**.
 
-## Overall verdict
+## Current status (post-remediation, 2026-12-31)
+
+**Technical support: Fully functional.** Every open finding in [findings-and-fixes.md](findings-and-fixes.md) (F-01..F-08) is implemented and verified with targeted regression tests:
+
+- `assess_copper_risk` now declares an explicit `inputSchema` that admits `quantityKg`/`quantity_kg` (and marks `herdId`, `productId`, `quantityKg` required alternatives) (F-01).
+- Capped copper attribution (`> 100` head) persists a state-backed herd group withdrawal, reconciles head with the individual rows and returns `attributionCapped`/`attributionCapHead`/`attributionDisclosure` from `manage_livestock action=minerals`; an invariant rejects a capped flag without a group withdrawal (F-02).
+- Per-head copper withdrawal stamps are visible to every herd-level readout (`get_herd_status`, `get_food_safety_status`, observation withdrawal alerts) (F-03).
+- The Night copper dose debits the mineral reserve and posts the once-keyed veterinary ledger bill (F-04).
+- Same-tick copper treatments cannot collide on one treatment id; the treatment-id uniqueness invariant rejects duplicates (F-05).
+- The per-head withdrawal clock matches the 28-day group clock at the day boundary (F-06).
+- Mineral consumption posts the `feed`/`inventory` ledger expense in the handler (F-07).
+- `manage_livestock` advertises `allowHazard`, `allowIncompleteRation` and `rationPolicy` (F-08).
+
+**Economic result: not re-probed.** The fixed-seed 365-day season was not run in this remediation pass; source-derived arithmetic is unchanged from the audit.
+
+| Id | Severity | Status | Evidence |
+|---|---|---|---|
+| F-01 | High | Implemented and verified | `assessCopperRiskTool` explicit schema + required alternatives; `tests/unit/agent-readiness-v6-mineral-copper-safety-farmer.test.ts` |
+| F-02 | Medium | Implemented and verified | `applyCopperPoisoning` group withdrawal + reconciled head; response disclosure; invariant |
+| F-03 | Medium | Implemented and verified | `herdWithdrawalTicksRemaining` used by `get_food_safety_status` and `observe-alerts` |
+| F-04 | Medium | Implemented and verified | Night tick posts once-keyed `veterinary`/`cash` ledger ends after the dose |
+| F-05 | Medium | Implemented and verified | `uniqueSuffix` treatment ids + `assertHerdTreatments` uniqueness |
+| F-06 | Low | Implemented and verified | `animalWithdrawalUntilTick` `(day - 1) * 4` parity at ticks 111/112 |
+| F-07 | Low | Implemented and verified | `mineralsFollowup` posts `feed`/`inventory` for lot value |
+| F-08 | Low | Implemented and verified | `manage_livestock` schema admits the feed hazard opt-ins |
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The sections below preserve the original source audit verbatim. They describe the pre-remediation state and are kept as evidence.
+
+### Overall verdict
 
 **Partially functional**
 
@@ -41,7 +71,7 @@ Source audit for `prompts/scenario-prompts/75-mineral-copper-safety-farmer.md`, 
 - [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes and regression scenarios
 - [verification.md](verification.md) — evidence inventory, symbol/schema checks, limits
 
-## Findings summary
+### Findings summary (pre-remediation)
 
 | Id | Severity | Summary | Evidence |
 |---|---|---|---|

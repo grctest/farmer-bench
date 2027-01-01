@@ -94,7 +94,7 @@ describe('memory notebook desk', () => {
   test('lists archive entries with reason and stamp', () => {
     const text = render(baseMemory);
     expect(text).toContain('Archive browser');
-    expect(text).toContain('plan-1');
+    expect(text).toContain('Plan 1');
     expect(text).toContain('overwritten');
     expect(text).toContain('day 5');
     expect(text).toContain('cleared scratchpad snapshot');

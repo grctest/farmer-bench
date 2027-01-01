@@ -231,3 +231,36 @@ reported as open.
   is recorded-only and that `manage_forage` is the enabling tool for the hay.
 - **Negative regression:** non-recorded services keep their real enabling
   tools.
+
+---
+
+## Implementation status (2026-12-31)
+
+All nine findings (CB-AUD-01..09) are implemented at the root cause and
+verified with targeted regressions in
+`tests/unit/entity-readiness/contractors-custom-baling.test.ts` (30 pass, 0
+fail). No finding is blocked.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Behavior change |
+|---|---|---|---|---|---|
+| CB-AUD-01 | Medium | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#contractorPriceRemainingPct`, `#contractorPriceRateCents`, `#bookContractor`, `#contractorWeekAvailabilityForState`; `src/farmbench/tools/registry/machinery.ts#contractorMarketView`; `src/farmbench/tools/registry/foundation.ts#sharedMarketReport`; `src/farmbench/tools/registry/machinery/hire-contractor.ts#tilingRatePerAcre`; `src/farmbench/engine/observe-views.ts#quoteWeeksFor` | `CB-AUD-01 quote and charge share one pricing basis` (standing 0 vs 100 yields identical rate; market quote equals charged `ratePerAcre` and one cent below is refused) | Standing now changes capacity only; pricing uses the seeded plus own-booked drawdown with no reputation or arena overlay, so the published quote is the charged rate. |
+| CB-AUD-02 | Medium | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#bookContractor` (`npcBookedSharePct` threaded into `contextForWeek`); `hire-contractor.ts` passes `contractorContext` on immediate and booked hires | `CB-AUD-02 immediate hire obeys the NPC arena share` (100% NPC share refuses `CONTRACTOR_UNAVAILABLE` with no cash move; partial share lowers market and observation capacity equally) | Regularized the NPC-arena share into the immediate-booking capacity gate (was already partially wired in the current tree; regression test now locks it). |
+| CB-AUD-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#quoteWeeksFor` (uses `contractorContext` incl. own markers + NPC share and `contractorPriceRateCents`); all per-service quote strips rebuilt from it; `src/farmbench/engine/observe.ts` contractor quote type extended with baling/hauling/tiling/trucking/plant | `CB-AUD-03 observation quote strip matches the booking context` (after immediate baling hire the observation fall matches the market row and falls below the clean quote) | Observation quotes now read the same capacity context the booking gate and market tools use; multi-week and immediate-marker drawdowns are visible. |
+| CB-AUD-04 | Medium | Implemented and verified | `src/farmbench/engine/coop-system.ts#settleDueContractorBookings` writes per-week `hire_contractor_crew` consumption markers via `accumulateContractorCrewMarker` before removing the scheduled item | `CB-AUD-04 settlement keeps the crew-day drawdown` (settled booking keeps its week's drawdown; control state with same reputation has higher capacity; invariants pass) | An honoured booking no longer frees its crew-days at settlement. |
+| CB-AUD-05 | Medium | Implemented and verified | `src/farmbench/engine/forage.ts#forageWindrowProjectionForField`, `#balingCuringWindowForState`; `src/farmbench/tools/registry/machinery/hire-contractor.ts#balingCuringBlock`, `#balingCuringDisclosure`; `src/farmbench/engine/observe-views.ts` baling quote `curingWindow` | `CB-AUD-05 baling hire joins the swath curing window` (curing windrow refused `CURING_WINDOW_NOT_MET` with `enablingTool: manage_forage`; ready windrow publishes `daysToBaleWindow: 0` and mints no hay) | Baling hire now discloses the field's projected bale window and refuses a start date before the projected safe window; recorded-only hire path is unchanged. |
+| CB-AUD-06 | Low | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_SERVICE_FOR_OPERATION` (`bale_straw: 'baling'`); `lat.md/machinery-labor.md` updated | `CB-AUD-06 bale_straw shortfall names the contractor fallback` (mapping plus scheduler `CAPACITY_SHORTFALL` notice carries `enablingTool: hire_contractor` naming baling) | Queued `bale_straw` work-order capacity shortfall now points at `hire_contractor` (`baling`). |
+| CB-AUD-07 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` exports `CONTRACTOR_SERVICES` and `contractorMarketView`; `lat.md/machinery-labor.md#Contractor capacity` documents baling pool/peak/base/recorded-only/curing; `src/farmbench/engine/observe.ts` quote type includes baling | `CB-AUD-07 public discovery anchors` (import list contains baling, market view has the baling row, base rate 1400) | Discovery anchors and docs now match the live surface. |
+| CB-AUD-08 | Low | Implemented and verified | `src/farmbench/engine/contractor-capacity.ts#CONTRACTOR_CREW_MARKER_PREFIXES`, `#pruneContractorCrewMarkers`, `#accumulateContractorCrewMarker`; `hire-contractor.ts` and `coop-system.ts` write through it; `src/farmbench/engine/state/invariants-extra.ts` validates the marker format/integer | `CB-AUD-08 crew-day markers are bounded and validated` (year-3 hire prunes year-0 markers; valid marker passes invariants; negative marker throws) | Crew markers are pruned to the current year on write and the reserved `programsState.funds` prefix is validated by invariants. |
+| CB-AUD-09 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` baling quote `nextAction: 'manage_forage'` plus `recordedOnly`/`nextEnablingTool`; `src/farmbench/engine/observe.ts` type updated | `CB-AUD-09 baling quote next action matches the recorded-only contract` | Baling quote tells the agent the hire is recorded-only and the next enabling tool is `manage_forage`. |
+
+Notes:
+
+- Economic viability remains unprobed: no fixed-seed 365-day run was executed
+  (out of scope for this implementation pass per the compute budget). Technical
+  support for the baling loop is fully functional and regression-tested.
+- Pre-existing stale tests outside this report's `src` fixes
+  (`tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts`
+  BALER-002 positive and BALER-019, and
+  `tests/contractor-hire-recorded-only.test.ts` harvest catalog cases) were
+  already failing in the shared tree and are unrelated to the baling
+  documented-only path and the CB-AUD fixes.

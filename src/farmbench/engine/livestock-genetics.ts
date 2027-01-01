@@ -725,8 +725,7 @@ export function geneticsBookValueAdjustment(
   records: readonly GeneticsRecordState[],
   catalog: GeneticsCatalog | undefined,
   speciesId: string,
-): { readonly premiumPct: number; readonly discountPct: number } {
-  const reference = (catalog?.reference_animals ?? []).filter(
+): { readonly premiumPct: number; readonly discountPct: number } {  const reference = (catalog?.reference_animals ?? []).filter(
     (animal) => animal.species_id === speciesId,
   );
   const active = records.filter(
@@ -771,6 +770,33 @@ export function geneticsBookValueAdjustment(
         )
       : 0;
   return { premiumPct, discountPct };
+}
+
+/**
+ * Applies the published genetics premium/discount to a base live-head price so
+ * every outlet (live sale, cull, auction, processor) values the same animal on
+ * one genetic-merit basis.
+ */
+export function geneticsAdjustedHeadPriceCents(
+  baseCentsPerHead: number,
+  records: readonly GeneticsRecordState[],
+  catalog: GeneticsCatalog | undefined,
+  speciesId: string,
+): number {
+  if (!Number.isSafeInteger(baseCentsPerHead) || baseCentsPerHead <= 0) {
+    return baseCentsPerHead;
+  }
+  const adjustment = geneticsBookValueAdjustment(records, catalog, speciesId);
+  if (adjustment.premiumPct === 0 && adjustment.discountPct === 0) {
+    return baseCentsPerHead;
+  }
+  return Math.max(
+    1,
+    Math.round(
+      baseCentsPerHead *
+        (1 + adjustment.premiumPct / 100 - adjustment.discountPct / 100),
+    ),
+  );
 }
 
 /**
@@ -828,13 +854,18 @@ export function dairyMilkEpdReferenceLb(
 export function dairyPeakYieldKgForHerd(input: {
   readonly records: readonly GeneticsRecordState[];
   readonly basePeakYieldKg: number;
+  /** When present, averages only this herd's active dairy records. */
+  readonly herdId?: string;
   readonly catalog?: Pick<GeneticsCatalog, 'reference_animals'>;
 }): number {
   const base = Number.isFinite(input.basePeakYieldKg)
     ? Math.max(0, input.basePeakYieldKg)
     : 0;
   const active = input.records.filter(
-    (record) => record.status === 'active' && record.speciesId === 'dairy_cow',
+    (record) =>
+      record.status === 'active' &&
+      record.speciesId === 'dairy_cow' &&
+      (input.herdId === undefined || record.herdId === input.herdId),
   );
   if (active.length === 0 || base === 0) return base;
   const herdEpd =

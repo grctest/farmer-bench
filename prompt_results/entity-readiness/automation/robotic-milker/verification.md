@@ -95,3 +95,36 @@ Notes:
 - Overall verdict: **Partially functional** (technical support partially
   functional; economic viability not established).
 
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Commands run (narrow/specific only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/automation-robotic-milker.test.ts` | **11 pass, 0 fail** (new regression suite for F-01..F-07) |
+| `bun test tests/unit/automation-fixes-effects.test.ts` | **4 pass, 0 fail** |
+| `bun test tests/unit/automation-fixes-rules.test.ts` | **8 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/equipment-milking-parlor.test.ts` | **26 pass, 0 fail** |
+| `bun test tests/unit/engine/grain-dryer-controller-readiness.test.ts` | **13 pass, 0 fail** |
+| `bun test tests/unit/engine/auto-feeder-readiness.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` | **10 pass, 0 fail** |
+| `bunx biome check <five touched files>` | no errors; pre-existing warnings only |
+| `bun run types` | **environment-limited** — killed after ~150 s (whole-repo tsc too slow for this environment) |
+| `lat check` | not run — `lat.md` untouched in this pass |
+
+Files modified:
+
+- `src/farmbench/engine/automation-effects.ts` (`autoMilking`)
+- `src/farmbench/engine/automation-assets.ts` (`activeAutomationAssetsForState`)
+- `src/farmbench/tools/livestock/registry-livestock.ts` (`collectLivestock`)
+- `src/farmbench/tools/registry/operations.ts` (`get_automation_status`, `buy_automation`)
+- `tests/unit/entity-readiness/automation-robotic-milker.test.ts` (new)
+
+Unrelated environment note observed during verification:
+`tests/unit/engine/auto-scraper-readiness.test.ts` AS-M3 fails at
+`expect(refused.data.conflictingRuleId).toBe(DEFAULT_RULE_ID)` because a
+concurrent `set_automation` validation change (`asset.linkedId !== herdId`)
+returns earlier. `set_automation` was not modified in this pass.

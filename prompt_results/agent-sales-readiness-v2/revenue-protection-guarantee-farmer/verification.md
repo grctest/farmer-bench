@@ -108,3 +108,32 @@ The late-report control pays zero as intended. The failed-stand state had a time
 | Partial-field settlement | farm-wide yield (F-04) |
 
 
+
+## Post-implementation verification (2026-12-31)
+
+All commands were scoped to the files touched by the fixes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/sales-readiness-revenue-protection.test.ts` | **7 pass, 0 fail** — day-365 settlement through `runTick`/`createFinanceSystem` (shortfall 2,356,000c vs 0c), terminated failed stand pays 3,116,000c, partial-field settlement 2,356,000c, status `aphSource: rma_profile`, exact `ignoredArgs` set, coverageBasis notice/hold/final-planting terms and union ladder |
+| `bun test tests/unit/engine/enh-slice-08b.test.ts -t "short history"` | **1 pass, 0 fail** — 3-year history backfills to `(100+120+140+205)/4` with `aphHistoryYears: 3` |
+| `bun test tests/unit/engine/insurance-claims.test.ts` | **13 pass, 0 fail** |
+| `bun test tests/unit/engine/prevented-planting-authority.test.ts` | **8 pass, 0 fail** — includes short-APH backfill authority test |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster-impl.test.ts tests/unit/backlog-root-observation.test.ts` | **20 pass, 0 fail** — includes H-3 insured-unit indemnity and APH history observation |
+| `bunx biome check <11 touched files>` | **no errors** (formatting organized) |
+
+### Unrelated pre-existing failures observed
+
+The shared working tree currently has stale fixtures that request `insuredAcres: 100` against the current 40-acre seed field, so the full `enh-slice-08b.test.ts` run shows `INVALID_ACRES` failures outside the two APH tests updated here. Likewise `insurance-night-wiring.test.ts` has one `INVALID_ACRES` failure and `insurance-readiness-fixes.test.ts` one `CLAIM_LATE` failure; neither path was modified by this work. They are noted rather than masked.
+
+### Summary after fixes
+
+| Area | Result |
+|---|---|
+| Day-365 settlement year | fixed: measures completed crop year; 40 bu/ac pays shortfall, 200 bu/ac pays 0 |
+| Terminated failed stand | fixed: completed planting work order counts as planted ground |
+| Short-history APH | fixed: backfilled, persisted, status provenance from policy |
+| Partial-field settlement | fixed: harvest summaries/logs carry `fieldId` and settlement filters by `policy.fields` |
+| Caller premium/deadline terms | fixed: disclosed in `ignoredArgs`; `premiumCents` removed from used-price whitelist |
+| Orientation notice/final planting | fixed: published in `coverageBasis` |
+| Coverage ladder | fixed: sorted union across all crop profiles |

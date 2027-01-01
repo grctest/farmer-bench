@@ -35,7 +35,7 @@ describe('manure application tools', () => {
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
       field_id: 'F-001',
-      manure_kg: 907.18474,
+      manure_kg: 907,
       acres: 20,
       application_method: 'surface_broadcast',
     });
@@ -47,12 +47,12 @@ describe('manure application tools', () => {
         speciesId: 'layer',
         fieldId: 'F-001',
         manureProfileId: 'poultry_dry_litter',
-        manureKg: 907.18474,
+        manureKg: 907,
         acres: 20,
         applicationMethod: 'surface_broadcast',
         evidenceStatus: 'provisional',
       },
-      remainingManureKg: 1_000 - 907.18474,
+      remainingManureKg: 1_000 - 907,
       futureOrganicNitrogenRelease: 'not_modeled',
       laborMachineryAndSpreadingCost: 'not_modeled',
     });

@@ -105,7 +105,7 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     symbolPath: 'src/farmbench/engine/spatial/kernels.ts#sprayDepositCell',
     authority: 'advisory-with-caller',
     rationale:
-      'Called at grid-tick.ts:712 on the live grid path to deposit spray and accrue cell damage; it does not post settlement itself.',
+      'Called at grid-tick.ts:1197 on the live grid path to deposit spray and accrue cell damage; the damage feeds the closed-day qDay used by growing-crop NAV, but the kernel posts no ledger entry itself.',
     verification: 'grep',
   },
   {
@@ -115,14 +115,6 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-with-caller',
     rationale:
       'Advisory per-cell readout behind get_field_microclimate; it shares cellPrecipFactorFor and boundedProfileTempDeltaC with cellDelta and is not a settlement authority.',
-    verification: 'grep',
-  },
-  {
-    name: 'toCanonical',
-    symbolPath: 'src/farmbench/engine/state/canonical.ts#toCanonical',
-    authority: 'advisory-with-caller',
-    rationale:
-      'Called internally by encodeCanonical, hashCanonical, and toModelCanonical for canonical persistence and digests, not settlement posting.',
     verification: 'grep',
   },
   {
@@ -139,6 +131,72 @@ export const AUTHORITY_ENTRIES: readonly AuthorityEntry[] = Object.freeze([
     authority: 'advisory-no-caller',
     rationale:
       'Legacy advisory calculator with no production caller; live water stress uses WATER_STRESS_KY and etDeficitYieldFactor.',
+    verification: 'grep',
+  },
+  {
+    name: 'capabilityEnforcementReport',
+    symbolPath:
+      'src/farmbench/validity/capabilities.ts#capabilityEnforcementReport',
+    authority: 'settlement',
+    rationale:
+      'V9 evidence record consumed by evaluateSecurity; both the collector and the production verifier compute it from the committed tool allowlist and real secret values, so its verdict gates publication.',
+    verification: 'grep',
+  },
+  {
+    name: 'measureLiveToolBoundary',
+    symbolPath:
+      'src/farmbench/validity/capabilities.ts#measureLiveToolBoundary',
+    authority: 'settlement',
+    rationale:
+      'Compares the exported provider schemas against the committed tool allowlist; a non-empty symmetric difference fails V9 and the pre-release security audit.',
+    verification: 'grep',
+  },
+  {
+    name: 'measureToolBoundary',
+    symbolPath: 'src/farmbench/validity/capabilities.ts#measureToolBoundary',
+    authority: 'settlement',
+    rationale:
+      'Sorted undeclared/missing set difference behind V9 declaredToolsOnly; called by the report builder and the live boundary measurement.',
+    verification: 'grep',
+  },
+  {
+    name: 'secretExposureScan',
+    symbolPath: 'src/farmbench/validity/capabilities.ts#secretExposureScan',
+    authority: 'settlement',
+    rationale:
+      'Scans real credential values across public payloads (including the collected evidence record) and reports digest-only matches that fail V9.',
+    verification: 'grep',
+  },
+  {
+    name: 'assertSeedDisclosure',
+    symbolPath: 'src/farmbench/validity/disclosure.ts#assertSeedDisclosure',
+    authority: 'settlement',
+    rationale:
+      'Verifies the season-seed commitment and proves the seed is absent from every public artifact; called by the disclosure gate composition.',
+    verification: 'grep',
+  },
+  {
+    name: 'buildSeedDisclosure',
+    symbolPath: 'src/farmbench/validity/disclosure.ts#buildSeedDisclosure',
+    authority: 'advisory-with-caller',
+    rationale:
+      'Produces the published seed commitment and statement; called by the collection disclosure producer and the disclosure unit tests.',
+    verification: 'grep',
+  },
+  {
+    name: 'promptParityGate',
+    symbolPath: 'src/farmbench/validity/disclosure.ts#promptParityGate',
+    authority: 'settlement',
+    rationale:
+      'Compares two adapter transcripts for prompt-window parity; its verdict is part of V12 disclosure evidence.',
+    verification: 'grep',
+  },
+  {
+    name: 'recomputeSeedDisclosure',
+    symbolPath: 'src/farmbench/validity/disclosure.ts#recomputeSeedDisclosure',
+    authority: 'settlement',
+    rationale:
+      'Verifier-side seed disclosure recomputation from the operator-held seed and the published commitment; the production verifier consumes it for V12.',
     verification: 'grep',
   },
 ]);
@@ -164,7 +222,6 @@ const VERIFIED_LIVE_ENGINE_CALLS: ReadonlySet<string> = new Set([
   'projectWeedSeedbank',
   'sprayDepositCell',
   'summarizeEventBreadth',
-  'toCanonical',
   'zoneCropValues',
 ]);
 

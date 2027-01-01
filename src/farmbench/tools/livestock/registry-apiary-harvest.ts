@@ -4,7 +4,6 @@ import { harvestCapacityPreview } from '../../engine/apiary-harvest-capacity.ts'
 import {
   apiaryExtractionLabour,
   apiaryStorageQuality,
-  buyerStanding,
   DEFAULT_BUYER_CHANNEL_LB,
   HONEY_STORAGE_DEFAULTS,
   honeyGradeFromHiveState,
@@ -19,7 +18,10 @@ import {
 } from '../../engine/food-safety.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
-import { withHoneyOversupplyOnLot } from '../../engine/specialty-contracts.ts';
+import {
+  derivedApiaryBuyerStanding,
+  withHoneyOversupplyOnLot,
+} from '../../engine/specialty-contracts.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   asRecord,
@@ -157,6 +159,31 @@ export function harvestApiaryHoney(
   }
   const initialPreview = harvestCapacityPreview(state);
   const { rentedColonyIds, harvestableApiary } = initialPreview;
+  // Honey from a colony carrying an unresolved chemical-residue flag cannot
+  // be extracted: harvesting would move the tainted stock into a sellable
+  // lot and could empty the supers, letting the flag be cleared without any
+  // disposal record.
+  const residueBlockedColonies = harvestableApiary.filter(
+    (entry) =>
+      entry.colony.chemicalResidueViolation === true &&
+      entry.colony.honeyKg > 0,
+  );
+  if (residueBlockedColonies.length > 0) {
+    return {
+      state,
+      code: 'HONEY_RESIDUE_VIOLATION',
+      data: {
+        colonyIds: residueBlockedColonies.map((entry) => entry.colony.id),
+        reason:
+          'colony honey carries an unresolved chemical-residue violation; dispose of it or pass a colony-scoped re-sample before harvesting',
+        enablingTool: 'clear_honey_residue',
+        clearanceRoutes: [
+          'dispose_residue_failed_lot',
+          'residue_test (passing re-sample)',
+        ],
+      },
+    };
+  }
   const withdrawalViolations = harvestableApiary.filter(
     (entry) =>
       entry.colony.honeyKg > 0 &&
@@ -396,6 +423,7 @@ export function harvestApiaryHoney(
     },
     undefined,
   );
+  const derivedStanding = derivedApiaryBuyerStanding(state);
   const apiary = state.apiary.map((entry) => {
     const markedEntry = {
       ...entry,
@@ -411,20 +439,21 @@ export function harvestApiaryHoney(
       gradeMultiplier(stored.grade) < gradeMultiplier(grade.grade)
         ? stored.grade
         : grade.grade;
-    const prior = entry.buyerStanding;
-    const standing = buyerStanding({
-      deliveredContracts: prior?.deliveredContracts ?? 0,
-      missedContracts: prior?.missedContracts ?? 0,
-      residueViolations:
-        prior?.residueViolations ??
-        (entry.colony.chemicalResidueViolation === true ? 1 : 0),
-      yearsTrading: prior?.yearsTrading ?? 1,
-    });
+    const nextHoneyKg = Math.max(
+      0,
+      entry.colony.honeyKg * (1 - harvestFraction),
+    );
+    const {
+      honeyMoisturePct: _clearedMoisture,
+      honeyFloralPurityPct: _clearedPurity,
+      ...entryWithoutMeasures
+    } = markedEntry;
+    const baseEntry = nextHoneyKg <= 0 ? entryWithoutMeasures : markedEntry;
     return {
-      ...markedEntry,
+      ...baseEntry,
       colony: {
         ...entry.colony,
-        honeyKg: Math.max(0, entry.colony.honeyKg * (1 - harvestFraction)),
+        honeyKg: nextHoneyKg,
       },
       // Taint follows the extracted honey: the harvested lot carries the
       // colony's current taint and the remaining stock only keeps the share
@@ -434,22 +463,20 @@ export function harvestApiaryHoney(
         (entry.smokeTaintPct ?? 0) * (1 - harvestFraction),
       ),
       honeyGrade: entryGrade,
-      honeyMoisturePct: grade.moisturePct,
-      honeyFloralPurityPct: grade.floralPurityPct,
+      // Clearing the supers resets the measured honey quality so the next
+      // season's flow is re-measured instead of inheriting last year's grade.
+      ...(nextHoneyKg <= 0
+        ? {}
+        : {
+            honeyMoisturePct: grade.moisturePct,
+            honeyFloralPurityPct: grade.floralPurityPct,
+          }),
       storedGrade: stored.grade,
       storageLossPct: stored.lossPct,
-      buyerStanding: {
-        score: standing.score,
-        band: standing.band,
-        deliveredContracts: prior?.deliveredContracts ?? 0,
-        missedContracts: prior?.missedContracts ?? 0,
-        residueViolations:
-          prior?.residueViolations ??
-          (entry.colony.chemicalResidueViolation === true ? 1 : 0),
-        yearsTrading: prior?.yearsTrading ?? 1,
-        lastUpdateYearIndex: state.clock.yearIndex,
-        lastUpdateDay: state.clock.day,
-      },
+      // Persist the state-derived standing (settled contracts, residue
+      // history, forced-treatment penalty), never a stale copy of the prior
+      // counters, so a same-day sale and every readout agree.
+      buyerStanding: derivedStanding,
       chainAudit: [
         ...(entry.chainAudit ?? []),
         {
@@ -494,6 +521,13 @@ export function harvestApiaryHoney(
             unit: product.base_price.unit,
             valueCents,
             grade: lotGrade,
+            // A colony-scoped residue re-sample can only clear the colony the
+            // lot came from; stamp the source on the lot so the lab pass is
+            // not usable as a cross-colony laundering token.
+            colonyId:
+              harvestedEntries[0]?.colony.id ??
+              state.apiary[0]?.colony.id ??
+              'apiary',
             origin: {
               apiaryId:
                 harvestedEntries[0]?.colony.id ??

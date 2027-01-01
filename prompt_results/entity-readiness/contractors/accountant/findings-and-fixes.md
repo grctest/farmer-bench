@@ -341,3 +341,36 @@ classify the closed-ledger rejection as a domain error in the ledger seam.
 - Positive: booking in the same tick after `close_period` returns a
   non-harness rejection and leaves state unchanged.
 - Negative: booking in the next tick succeeds.
+
+---
+
+## Implementation status (2026-12-31)
+
+All eleven audit findings were implemented and verified against the current
+`src/` tree. The original source-only audit text above is retained unchanged;
+this section records what shipped and the evidence.
+
+| ID | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| ACC-01 | Critical | Implemented and verified | `src/farmbench/engine/consultation.ts#advanceConsultationNight` (non-authoritative `accountant_tax_preview:` record deliverable; tax deliverables no longer appended to `programsState.applications`) | `ACC-01` in `tests/unit/entity-readiness/contractors-accountant.test.ts`: no `tax_filed:`/`tax_election:` markers; day-300 `file_tax_return` returns `OK` and sets `finance.taxLastFiled`; accountant preview does not satisfy next-year `prior_year_tax_return` |
+| ACC-02 | High | Implemented and verified | `src/farmbench/engine/consultation.ts#advanceConsultationNight`, `#ACCOUNTANT_ELECTION_RECOMMENDATION_PREFIX` (requires `eligibleSpendCents > 0` and `validateTaxElection` ok; non-authoritative prefix) | `ACC-02`: zero-basis reply has no election deliverable; `set_tax_election` succeeds after basis is recorded; election recommendation never locks `set_tax_election` |
+| ACC-03 | High | Implemented and verified | `src/farmbench/engine/consultation.ts#verifiedProjectionDocumentKeys`, `#resolveProjectionArtifact` (both apply `consultationIsFresh`) | `ACC-03/ACC-08`: fresh day-50 projection accepted; day-100 projection rejected by both helpers and `file_lender_package` returns `MISSING_DOCUMENT` |
+| ACC-04 | High | Implemented and verified | `src/farmbench/engine/consultation.ts#consultEnablingTool` finance branch points to `manage_consultation` / `file_lender_package` only | `ACC-04`: pending → status; passing reply → `file_lender_package`; seek-second-opinion → `resolve_second_opinion`; low-quality non-verification suggestion → `manage_consultation action=request`; existing F2 still passes |
+| ACC-05 | Medium | Implemented and verified | `ConsultationDeliverable.projection` (`ConsultationProjection`), `src/farmbench/engine/consultation.ts#advanceConsultationNight`, `#consultationAlerts`; invariant check in `invariants-extra.ts#isValidProjection` | `ACC-05`: projection persisted with beginning/ending cash, net, shortfall; `manage_consultation action=status` returns the same numbers |
+| ACC-06 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#resolveSecondOpinion` (cleared opinion upgrades a low-quality accountant deliverable and appends its projection key), `#requestConsultation` duplicate-brief bypass after low-quality reply | `ACC-06`: cleared second opinion makes the low reply admissible; uncleared roll stays inadmissible; same brief can be re-requested after low quality |
+| ACC-07 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#advanceConsultationNight` uses `prepaidTaxCents(income, taxPrepaidCents(state))` | `ACC-07`: preview marker's applied prepayment equals the tax authority's calculation (50,000¢), not `min(income, deductions)` |
+| ACC-08 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#verifiedProjectionDocumentKeys` (now freshness/year aware and used by `finance.ts` lender readout); admission aligned with `resolveProjectionArtifact` | `ACC-03/ACC-08` and existing `consultation-paid-readiness` F6 |
+| ACC-09 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#requestConsultation` returns `requiredCents` and `enablingTool: 'borrow_operating_line'`; handler spreads data | `ACC-09`: cash-poor request returns `INSUFFICIENT_FUNDS` with `requiredCents: 20000` and `enablingTool: 'borrow_operating_line'` |
+| ACC-10 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#isValidTaxDeliverable`, `#isValidProjection`, `#assertConsultationState` | `ACC-10`: malformed taxDeliverables key and out-of-range quality throw `TypeError`; valid resolved reply still passes |
+| ACC-11 | Low | Implemented and verified | Already fixed in current source: `src/farmbench/engine/ledger.ts` throws `PeriodClosedError`; `src/farmbench/tools/tool-codes.ts#classifyToolError` maps it to domain `PERIOD_CLOSED` (`harness: false`) | `ACC-11`: closed-ledger booking throws `PeriodClosedError` classified as `PERIOD_CLOSED`, non-harness; `period-close-watermark.test.ts` also passes |
+
+Intentional behavior changes:
+
+- Accountant tax/election deliverables are now advisory record payloads
+  (`accountant_tax_preview:` / `accountant_election_recommendation:`) and do
+  not modify `programsState.applications`; agents must still apply them through
+  `file_tax_return` / `set_tax_election`.
+- A cleared second opinion now raises the accountant projection quality, and a
+  low-quality reply no longer blocks re-asking the same brief for 90 days.
+- `manage_consultation action=status` and consultation alerts now include the
+  persisted `deliverable.projection` block.

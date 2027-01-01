@@ -1,0 +1,24 @@
+{
+  "seed": "1",
+  "night": {
+    "listedByState": 186,
+    "listedBySession": 455,
+    "nativeSchemas": 455,
+    "scoutListed": false,
+    "networkListed": true,
+    "scoutNative": false,
+    "networkNative": true,
+    "promptLineHasScout": false,
+    "promptLineHasNetwork": true
+  },
+  "nightCalls": {
+    "getInfoNetwork": {
+      "ok": true,
+      "code": "OK"
+    },
+    "scoutFieldVisit": {
+      "ok": false,
+      "code": "PHASE_NOT_ALLOWED"
+    }
+  }
+}

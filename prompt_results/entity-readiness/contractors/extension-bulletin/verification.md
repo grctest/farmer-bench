@@ -106,3 +106,64 @@ in this pass is **source-verified** or **committed-artifact**.
 - Unexported anchors: 0
 - lat.md references unresolved: 0
 - Findings: 2 High, 5 Medium, 5 Low open; 2 resolved (EB-R1, EB-R2)
+
+---
+
+# Post-implementation verification (2026-12-31)
+
+All checks were run from `/workspace/farmer-bench` on the current tree, in
+narrow single-file form as required.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-extension-bulletin.test.ts` | PASS — 21 pass, 0 fail, 62 expect() calls |
+| `bun test tests/unit/midfixes-contract-advice.test.ts` | PASS — 4 pass, 0 fail |
+| `bun test tests/market-advice-settlement.test.ts` | PASS — 9 pass, 0 fail (cap expectation updated to `adviceSalePriceCapBps('paid_weather_service')`) |
+| `bun test tests/unit/final-workers-advice.test.ts` | PASS — 7 pass, 0 fail (delivery-day expectations updated for EB-06) |
+| `bun test tests/unit/tools/info-observation-honesty.test.ts tests/unit/engine/enh-advice-journal-outcomes.test.ts` | PASS — 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` | PASS — 30 pass, 0 fail |
+| `bun test tests/unit/advisor-question-fit.test.ts tests/unit/tools/advisor-standing-weighting.test.ts` | PASS — 7 pass, 0 fail |
+| `bun test tests/unit/engine/contractor-transaction-wellbeing-network.test.ts tests/unit/engine/enh-input-market-honesty.test.ts` | 30 pass, 2 fail — both failures are in untouched tools (`manage_sprayer`, amendment tools) and are unrelated to this report |
+| `bun test tests/unit/runner/markets-tools.test.ts tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` | 8 pass, 4 fail — `withDeliveredSignal` expects the opening state to carry `infoNetwork`, which `buildStartingState` never seeded; pre-existing and unrelated |
+| `bunx tsc --noEmit -p tsconfig.eb-check.json` (scoped includes: the 7 touched `src/` files + 3 touched tests; temporary config removed after) | PASS — exit 0, no diagnostics |
+| `bunx biome check <touched files>` | PASS — exit 0, warnings only |
+| `lat check` | 287 pre-existing repo-wide errors; `lat check \| grep -E "extension-bulletin\|information-programs.md\|marketing-channels.md"` returned **no** errors |
+
+## New regression coverage
+
+`tests/unit/entity-readiness/contractors-extension-bulletin.test.ts`
+
+| Finding | Test |
+|---|---|
+| EB-04 | `EB-04 owner-hour budget resets with the day` (positive + negative) |
+| EB-05 | `EB-05 published accuracy bounds realized direction` (0.78, 0.9, low-accuracy) |
+| EB-06 | `EB-06 the lag is delivered on its due day` (finance Night close positive + negative) |
+| EB-07 | `EB-07 the published lag applies to weather and equipment reads` |
+| EB-01 | `EB-01 the price cap scales with the source edge` (positive + forged-cap negative) |
+| EB-02 | `EB-02 owner-hour accounting is published` |
+| EB-03 | `EB-03 realized outcomes are reconciliable from state` |
+| EB-08 | `EB-08 the opening observation publishes advice profiles` |
+| EB-09 | pending `signalRef` assertions in the EB-07 test (dueAt/enablingTool positive, bare UNKNOWN_ID negative) |
+| EB-10 | `EB-10 the advice source and topic schema keys are typed` (schema + dispatcher VALIDATION_ERROR) |
+| EB-11 | `EB-11 noise is day-keyed, not phase-keyed` |
+| EB-12 | `EB-04` negative asserts `enablingTool: 'advance_one_day'` |
+
+## Documentation updated
+
+- `lat.md/information-programs.md` — records `adviceDirectionSign` as the
+  realized directional rate.
+- `lat.md/marketing-channels.md` — records the per-source price cap
+  (`adviceSalePriceCapBps`, 100 bps floor / 300 bps ceiling), weather and
+  equipment staging, due-day delivery and the daily owner-hour reset.
+- `lat.md/tests/unit-entity-readiness.md` — new `contractors-extension-bulletin`
+  section for the new test file.
+
+## Golden / reference impact
+
+Not regenerated (out of band, as required). Runs that purchase advice now see
+a different noise draw, a sign flip at the published error rate, delivery one
+day earlier and a per-source price cap, so any golden/reference artifact
+captured from such a run is stale. A no-op run never buys advice and is not
+expected to drift.

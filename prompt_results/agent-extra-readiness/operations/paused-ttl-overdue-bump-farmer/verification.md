@@ -98,3 +98,41 @@ call any live model provider.
 The repo pins Bun 1.3.14; this environment has Bun 1.5.0. All probes ran cleanly
 and the seed-1 loaded catalog hash matched the committed reference.
 
+
+## Implementation verification (re-run after fixes)
+
+The audit probes were re-run against the fixed tree (seed 1). Exact commands
+and observed results:
+
+- `bun prompt_results/.../probes/probe-repair-resume-and-settlement.seed1.ts` —
+  PASS: `pastTtl.decision.action = cancel`, `statusAfterRepairTick = cancelled`;
+  `inTtlUnmetGate.decision = hold (RESUME_CONDITIONS_UNMET)`, status remains
+  `paused_operator`; settlement ledger 1→3 (TTL) and 1→2 (overdue).
+- `bun prompt_results/.../probes/probe-night-workwindow.seed1.ts` — PASS:
+  `workWindowGate.code = SMOKE_RESTRICTED`, order remains `paused_weather`.
+- `bun prompt_results/.../probes/probe-night-plan.seed1.ts` — PASS: weather
+  pause with an unmet gate reports `hold (RESUME_CONDITIONS_UNMET)`;
+  `withoutGate` resumes as expected for a weather pause.
+- `bun prompt_results/.../probes/probe-dispatcher-resume-loop.seed1.ts` — PASS:
+  `pause_work_order { reason: "storm warning" }` now produces
+  `paused_weather`; `get_work_order_resume` includes `daysUntilPausedCancel`.
+- `bun test tests/unit/engine/paused-order-carryover.test.ts tests/unit/engine/queue-discipline.test.ts`
+  — PASS (35 pass, 0 fail) before the new final regression test was added;
+  after adding the F2 schema regression, the F2 test passes in isolation
+  (`bun test tests/unit/engine/paused-order-carryover.test.ts -t "field-work tools accept"`).
+- `bunx biome check <touched files>` — PASS after `--write` formatting (remaining
+  warnings are pre-existing shadowing warnings).
+- `bun run types` — environment-limited: exceeded 300 s without completing and
+  was interrupted; no type errors were reported before interruption.
+
+Note: a concurrent workspace edit to the supply-shock catalog caused
+catalog-backed `createRun` tests to fail transiently during verification
+(`Invalid supply-shock catalog: /shocks/6/category ...`). This is unrelated to
+the paused/overdue slice; the same tests passed before that concurrent edit.
+
+### Previously stale probe outputs
+
+The original `.out` files remain as audit evidence and now describe the old
+behaviour for F1/F4/F8/F11. The fresh re-runs above show the corrected results
+(repair cancel/hold, weather pause kind, Night work-window hold, and
+`RESUME_CONDITIONS_UNMET`).

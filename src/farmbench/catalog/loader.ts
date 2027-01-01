@@ -6,6 +6,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { difference } from 'remeda';
 import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
+import { registerFeedCompositionFromCatalog } from '../engine/livestock-ration.ts';
 import { loadAnimalCatalog } from './animals.ts';
 import { loadApiaryCatalog } from './apiary.ts';
 import { type CalendarCatalog, loadCalendarCatalog } from './calendar.ts';
@@ -16,8 +17,11 @@ import { loadCommunityCatalog } from './community.ts';
 import { loadCompetitorCatalog } from './competitors.ts';
 import {
   assertCatalogConstantBindings,
+  assertCatalogConstantBindingsMatchEngine,
   assertCatalogConstantBindingsResolve,
+  assertEngineSettlementConstantsRegistered,
 } from './constant-inventory.ts';
+import { cropBasePriceConstantId } from './crop-base-prices.ts';
 import { loadCropCatalog } from './crops.ts';
 import { loadDocumentsCatalog } from './documents.ts';
 import { loadEcosystemMarketCatalog } from './ecosystem-markets.ts';
@@ -46,6 +50,8 @@ import {
   assertProvisionalCoverage,
   assertProvisionalRegister,
   PROVISIONAL_REGISTER,
+  type ProvisionalEstimate,
+  provisionalNumericValue,
 } from './provisional.ts';
 import { assertSeedSkuCoverage, loadRealismCatalogs } from './realism.ts';
 import { loadRunModesCatalog } from './run-modes.ts';
@@ -91,6 +97,10 @@ import {
 import { loadSupplyShockCatalog } from './supply-shocks.ts';
 import { loadVarietyCatalog } from './varieties.ts';
 import { loadWaterCatalog } from './water.ts';
+import {
+  loadWeedLadderCatalog,
+  type WeedLadderCatalogRow,
+} from './weed-ladder.ts';
 
 // @lat: [[catalog-loaders#Catalog loaders#Community and competitors]]
 /** All versioned catalog data needed to construct a run. */
@@ -129,6 +139,8 @@ export interface CatalogBundle {
   readonly supplyShocks?: SupplyShockCatalog;
   /** Lifecycle-chain duty definitions used by chain audit and CI walking. */
   readonly chains?: ChainsCatalog;
+  /** Shipped weed-control tool ladder read by `scout_field` and bookings. */
+  readonly weedLadder?: WeedLadderCatalogRow;
 }
 
 // @lat: [[catalog#Catalogs and run configuration#Catalog bundle]]
@@ -271,6 +283,7 @@ export async function loadCatalogBundle(
     ecosystemMarkets,
     supplyShocks,
     chains,
+    weedLadder,
   ] = await Promise.all([
     loadCalendarCatalog(),
     loadCropCatalog(),
@@ -303,10 +316,14 @@ export async function loadCatalogBundle(
     loadEcosystemMarketCatalog(),
     loadSupplyShockCatalog(),
     loadChainsCatalog(),
+    loadWeedLadderCatalog(),
   ]);
   const lender = parseLenderCatalog(
     realism.find((entry) => entry.domain === 'lenders'),
   );
+  // Publish the feed copper composition carried by the product catalog so a
+  // catalog edit (copper_mg_per_kg / species_scope) drives the engine.
+  registerFeedCompositionFromCatalog(products.products);
   const bundle = buildCatalogBundle({
     calendar,
     crops,
@@ -340,6 +357,7 @@ export async function loadCatalogBundle(
     ecosystemMarkets,
     supplyShocks,
     chains,
+    weedLadder,
   });
   // Fresh loads bypass cache identity but must retain the same immutability
   // contract as cached loads; an unfrozen fresh bundle can be mutated and later
@@ -415,6 +433,39 @@ export function assertOperatorEvidenceRegistered(
   assertSourceProvenanceEvidence(records, { requireFor: operatorConstantIds });
 }
 
+/**
+ * Fails bundle assembly when a catalog crop base price has no provisional
+ * register row or when the registered value drifts from the catalog quote.
+ * Purpose: a quoted base price must trace to a register entry, not a bare
+ * catalog JSON path. Owner: catalog. Sync: `scenario.ts` publishes the same
+ * `crop-base-price-<crop>` id as `priceProvenance`.
+ */
+export function assertCropBasePricesRegistered(
+  crops: readonly {
+    readonly id: string;
+    readonly base_price: { readonly amount_cents: number } | null;
+  }[],
+  register: readonly ProvisionalEstimate[] = PROVISIONAL_REGISTER,
+): void {
+  const byId = new Map(register.map((row) => [row.constantId, row]));
+  for (const crop of crops) {
+    if (crop.base_price === null) continue;
+    const constantId = cropBasePriceConstantId(crop.id);
+    const row = byId.get(constantId);
+    if (row === undefined) {
+      throw new TypeError(
+        `crop base price ${crop.id} has no provisional register row (${constantId})`,
+      );
+    }
+    const numeric = provisionalNumericValue(row);
+    if (numeric === null || numeric.number !== crop.base_price.amount_cents) {
+      throw new TypeError(
+        `crop base price ${crop.id} (${crop.base_price.amount_cents}c) does not match provisional register value ${row.value}`,
+      );
+    }
+  }
+}
+
 /** Validates cross-catalog references and attaches a deterministic content hash. */
 export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
   assertSourceRegister(SOURCE_REGISTER);
@@ -423,7 +474,18 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
     ...SOURCE_REGISTER.map((record) => record.constantId),
     ...PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
   ]);
+  assertEngineSettlementConstantsRegistered(
+    fileURLToPath(new URL('../', import.meta.url)),
+    [
+      ...SOURCE_REGISTER.map((record) => record.constantId),
+      ...PROVISIONAL_REGISTER.map((estimate) => estimate.constantId),
+    ],
+  );
   assertCatalogConstantBindingsResolve(
+    fileURLToPath(new URL('../', import.meta.url)),
+  );
+  assertCatalogConstantBindingsMatchEngine(
+    PROVISIONAL_REGISTER,
     fileURLToPath(new URL('../', import.meta.url)),
   );
   assertSourceRegisterCitationsResolve(
@@ -444,6 +506,7 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
       (record) => record.constantId,
     ),
   );
+  assertCropBasePricesRegistered(bundle.crops.crops);
   const coverage = aggregateCoverage(
     SOURCE_REGISTER,
     REQUIRED_SOURCE_CONSTANT_IDS,
@@ -500,6 +563,9 @@ export function buildCatalogBundle(bundle: CatalogBundle): LoadedCatalogBundle {
       ? {}
       : { supplyShocks: bundle.supplyShocks }),
     ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
+    ...(bundle.weedLadder === undefined
+      ? {}
+      : { weedLadder: bundle.weedLadder }),
     provenance,
     catalogProvenanceHash: provenance,
     hash: hashCatalogBundle(bundle),
@@ -553,6 +619,9 @@ export function hashCatalogBundle(bundle: CatalogBundle): string {
       ? {}
       : { supplyShocks: bundle.supplyShocks }),
     ...(bundle.chains === undefined ? {} : { chains: bundle.chains }),
+    ...(bundle.weedLadder === undefined
+      ? {}
+      : { weedLadder: bundle.weedLadder }),
   });
 }
 
@@ -659,6 +728,11 @@ function assertEquipmentReferences(equipment: EquipmentCatalog): void {
     if (!machineIds.has(starting.machine_id)) {
       throw new TypeError(
         `equipment.starting_fleet[${index}].machine_id references unknown machine "${starting.machine_id}"`,
+      );
+    }
+    if (starting.provenance === undefined) {
+      throw new TypeError(
+        `equipment.starting_fleet[${index}] resale_value_cents (${starting.machine_id}) has no provenance tag`,
       );
     }
   }
@@ -846,7 +920,9 @@ function assertCompetitorReferences(
 ): void {
   if (competitors === undefined) return;
   const cropIds = new Set(crops.crops.map((crop) => crop.id));
-  const parcelIds = new Set(parcels.parcels.map((parcel) => parcel.id));
+  const parcelAcres = new Map(
+    parcels.parcels.map((parcel) => [parcel.id, parcel.acres]),
+  );
   for (const [index, competitor] of competitors.competitors.entries()) {
     for (const cropId of competitor.crop_ids) {
       if (!cropIds.has(cropId)) {
@@ -855,12 +931,22 @@ function assertCompetitorReferences(
         );
       }
     }
+    let ownedAcres = 0;
     for (const parcelId of competitor.starting_parcel_ids) {
-      if (!parcelIds.has(parcelId)) {
+      const acres = parcelAcres.get(parcelId);
+      if (acres === undefined) {
         throw new TypeError(
           `competitors.competitors[${index}].starting_parcel_ids references unknown parcel "${parcelId}"`,
         );
       }
+      ownedAcres += acres;
+    }
+    // Starting parcels are owned acres; an NPC cannot own more land than the
+    // operated acreage it declares.
+    if (ownedAcres > competitor.acres) {
+      throw new TypeError(
+        `competitors.competitors[${index}].starting_parcel_ids acreage ${ownedAcres} exceeds declared acres ${competitor.acres}`,
+      );
     }
   }
 }

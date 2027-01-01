@@ -1,12 +1,15 @@
 /** Cohesive per-herd tick steps split from livestock-tick.ts (CS-01). */
 import { uniqueNoticeId } from '../core/ids.ts';
 import { acresToHectares } from '../core/units.ts';
-import { dairyDryOffDue } from './calibrated-livestock.ts';
+import {
+  CALIBRATED_DISEASE_RESPONSE,
+  dairyDryOffDue,
+} from './calibrated-livestock.ts';
 import type { SimClock } from './clock.ts';
 import { dailyMilkKg, missedMilkingFactor } from './dairy-operations.ts';
-import { HOUSING_GUIDE_MATRIX } from './housing.ts';
+import { HOUSING_GUIDE_MATRIX, type HousingKind } from './housing.ts';
 import { CONFINED_OUTBREAK_MORTALITY_PER_DAY } from './housing-grazing.ts';
-import { bodyConditionScore } from './livestock-depth.ts';
+import { SPECIES_GROWTH_CURVES } from './livestock-growth.ts';
 import {
   COHORT_START_WEIGHT_KG,
   cohortDailyMortalityRate,
@@ -23,7 +26,10 @@ import {
   waterFreezeFraction,
 } from './livestock-reserves.ts';
 import { machineWorkRateFactor } from './machinery.ts';
-import { layerProductionFactor } from './poultry.ts';
+import {
+  layerProductionFactor,
+  UNREGISTERED_LAYER_YIELD_MULTIPLIER,
+} from './poultry.ts';
 import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 
 // @lat: [[livestock#Livestock and apiary#Herds]]
@@ -34,10 +40,15 @@ export function applyFoxRaid(input: {
   readonly foxRaid: boolean;
   readonly clock: SimClock;
   readonly notices: NoticeState[];
+  /** Resolved housing kind; its matrix row owns the nightly take share. */
+  readonly housingKind?: HousingKind;
 }): { readonly headAfterFox: number; readonly ranging: boolean } {
   const { herd, night, foxRaid, clock, notices } = input;
   let headAfterFox = herd.head;
   const foxProofed = herd.predatorProofed === true;
+  const housingKind =
+    input.housingKind ??
+    (herd.housing === 'range' ? 'freerange' : 'confinement');
   if (
     night &&
     foxRaid &&
@@ -48,7 +59,8 @@ export function applyFoxRaid(input: {
     const taken = Math.max(
       1,
       Math.ceil(
-        herd.head * HOUSING_GUIDE_MATRIX.freerange.predationTakeSharePerNight,
+        herd.head *
+          HOUSING_GUIDE_MATRIX[housingKind].predationTakeSharePerNight,
       ),
     );
     headAfterFox = Math.max(0, herd.head - taken);
@@ -90,6 +102,8 @@ export function diseasePenalties(input: {
   readonly herdId: string;
   readonly clock: SimClock;
   readonly notices: NoticeState[];
+  /** Resolved housing kind; its matrix row owns outbreak mortality. */
+  readonly housingKind?: HousingKind;
 }): {
   readonly diseaseHealthPenalty: number;
   readonly diseaseMortality: number;
@@ -111,7 +125,10 @@ export function diseasePenalties(input: {
   }
   if (night && diseaseOutbreak && !ranging) {
     diseaseHealthPenalty = 1;
-    diseaseMortality = CONFINED_OUTBREAK_MORTALITY_PER_DAY;
+    diseaseMortality =
+      input.housingKind === undefined
+        ? CONFINED_OUTBREAK_MORTALITY_PER_DAY
+        : HOUSING_GUIDE_MATRIX[input.housingKind].diseaseMortalityPerDay;
     notices.push({
       id: uniqueNoticeId(
         `NOTICE-DISEASE-${herdId}-${clock.yearIndex}-${clock.day}`,
@@ -122,6 +139,32 @@ export function diseasePenalties(input: {
       phase: clock.phase,
       code: 'DISEASE_OUTBREAK',
       message: `Respiratory disease hits confined ${herdId}`,
+    });
+  }
+  // Calibrated poultry HPAI is a catastrophic die-off: a severity-1 outbreak
+  // applies the published acute mortality share instead of the generic 14-day
+  // quarantine curve so the flock cannot quietly keep laying through it.
+  if (
+    night &&
+    activeDisease !== undefined &&
+    activeDisease.pathogen === 'high_path_ai' &&
+    activeDisease.severity >= 1
+  ) {
+    diseaseHealthPenalty = Math.max(diseaseHealthPenalty, 2);
+    diseaseMortality = Math.max(
+      diseaseMortality,
+      CALIBRATED_DISEASE_RESPONSE.poultryHpai.acuteMortalityPerDay,
+    );
+    notices.push({
+      id: uniqueNoticeId(
+        `NOTICE-HPAI-SURGE-${herdId}-${clock.yearIndex}-${clock.day}`,
+        notices,
+      ),
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'HPAI_MORTALITY_SURGE',
+      message: `${herdId} high-pathogenicity avian influenza: acute flock mortality surge`,
     });
   }
   return { diseaseHealthPenalty, diseaseMortality };
@@ -142,32 +185,81 @@ export function pastureIntake(input: {
   const { speciesId, headAfterFox, dailyFeedKgPerHead } = input;
   let pastureFeedKgPerHead = 0;
   if (['beef_cow_calf', 'feedlot', 'sheep', 'dairy_cow'].includes(speciesId)) {
-    let remainingKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
-    let takenTotalKg = 0;
-    fields = fields.map((field) => {
-      if (
-        remainingKg <= 1e-9 ||
-        (field.pastureAcres ?? 0) <= 0 ||
-        (field.forageKgHa ?? 0) <= 0
-      ) {
-        return field;
+    const remainingKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
+    if (remainingKg > 1e-9) {
+      // Debit every eligible field in proportion to its standing grazeable
+      // forage so a second pasture field never dilutes the stocking density
+      // without also carrying its share of the herd's intake.
+      const availableByField = fields.map((field) => {
+        if ((field.pastureAcres ?? 0) <= 0 || (field.forageKgHa ?? 0) <= 0) {
+          return 0;
+        }
+        const pastureAreaHa = acresToHectares(field.pastureAcres ?? 0);
+        return (field.forageKgHa ?? 0) * pastureAreaHa * 0.25;
+      });
+      const totalAvailableKg = availableByField.reduce(
+        (total, available) => total + available,
+        0,
+      );
+      if (totalAvailableKg > 1e-9) {
+        const takenTotalKg = Math.min(totalAvailableKg, remainingKg);
+        fields = fields.map((field, index) => {
+          const available = availableByField[index] ?? 0;
+          if (available <= 1e-9) return field;
+          const pastureAreaHa = acresToHectares(field.pastureAcres ?? 0);
+          const takenKg = takenTotalKg * (available / totalAvailableKg);
+          return {
+            ...field,
+            forageKgHa: Math.max(
+              0,
+              (field.forageKgHa ?? 0) - takenKg / pastureAreaHa,
+            ),
+          };
+        });
+        pastureFeedKgPerHead = takenTotalKg / Math.max(1, headAfterFox);
       }
-      const pastureAreaHa = acresToHectares(field.pastureAcres ?? 0);
-      const availableKg = (field.forageKgHa ?? 0) * pastureAreaHa * 0.25;
-      const takenKg = Math.min(availableKg, remainingKg);
-      remainingKg -= takenKg;
-      takenTotalKg += takenKg;
-      return {
-        ...field,
-        forageKgHa: Math.max(
-          0,
-          (field.forageKgHa ?? 0) - takenKg / pastureAreaHa,
-        ),
-      };
-    });
-    pastureFeedKgPerHead = takenTotalKg / Math.max(1, headAfterFox);
+    }
   }
   return { pastureFeedKgPerHead, fields };
+}
+
+/**
+ * Draws daily pasture forage from the herd's own persisted paddock. Same
+ * per-tick intake shape as `pastureIntake` (25% bite, 60% of need), but the
+ * assigned paddock is the only forage store the herd can actually reach.
+ */
+export function paddockPastureIntake<
+  P extends { readonly acres: number; readonly forageKgHa: number },
+>(input: {
+  readonly paddock: P;
+  readonly speciesId: string;
+  readonly headAfterFox: number;
+  readonly dailyFeedKgPerHead: number;
+}): {
+  readonly pastureFeedKgPerHead: number;
+  readonly paddock: P;
+} {
+  const { paddock, speciesId, headAfterFox, dailyFeedKgPerHead } = input;
+  if (!['beef_cow_calf', 'feedlot', 'sheep', 'dairy_cow'].includes(speciesId)) {
+    return { pastureFeedKgPerHead: 0, paddock };
+  }
+  const pastureAreaHa = acresToHectares(paddock.acres);
+  if (!(pastureAreaHa > 0) || !(paddock.forageKgHa > 0)) {
+    return { pastureFeedKgPerHead: 0, paddock };
+  }
+  const remainingKg = (headAfterFox * dailyFeedKgPerHead * 0.6) / 4;
+  if (remainingKg <= 1e-9) {
+    return { pastureFeedKgPerHead: 0, paddock };
+  }
+  const availableKg = paddock.forageKgHa * pastureAreaHa * 0.25;
+  const takenKg = Math.min(availableKg, remainingKg);
+  return {
+    pastureFeedKgPerHead: takenKg / Math.max(1, headAfterFox),
+    paddock: {
+      ...paddock,
+      forageKgHa: Math.max(0, paddock.forageKgHa - takenKg / pastureAreaHa),
+    },
+  };
 }
 
 // @lat: [[nutrient-herd-detail#Nutrient management and herd detail#Reserves and mortality]]
@@ -284,9 +376,6 @@ export function herdSufficiency(input: {
     herd,
     night,
     hazardHealthPenalty,
-    growthRatioBySpecies,
-    startWeightKg,
-    capWeightKg,
     winterTopUpKg,
     feedQuality,
     pastureFeedKgPerHead,
@@ -304,13 +393,10 @@ export function herdSufficiency(input: {
     0,
     (herd.healthPct ?? 100) - deficiency * 1.5 - hazardHealthPenalty,
   );
-  const baseCondition =
-    growthRatioBySpecies[herd.speciesId] === undefined
-      ? conditionScoreFromHealth(nextHealthPct)
-      : bodyConditionScore(
-          herd.avgWeightKg ?? startWeightKg[herd.speciesId] ?? 0,
-          capWeightKg[herd.speciesId] ?? 1,
-        );
+  // Body condition tracks health, not growth progress: a healthy young
+  // broiler or feedlot animal carries full condition while it is still
+  // growing, so weight-based progress never reads as emaciation.
+  const baseCondition = conditionScoreFromHealth(nextHealthPct);
   const targetOffset = -Math.min(
     2,
     ((100 - nextHealthPct) / 100) * 1.5 + hazardHealthPenalty,
@@ -380,10 +466,19 @@ export function herdSufficiency(input: {
   };
 }
 
+/** Daily mortality rate for a herd at its published lifespan. */
+export const SENILITY_DAILY_MORTALITY = 0.002;
+/** Additional nightly mortality per 30 days aged past the lifespan. */
+export const SENILITY_RAMP_PER_30_DAYS = 0.0005;
+/** Upper bound on the senility mortality share so it can never dominate. */
+export const SENILITY_MORTALITY_CAP = 0.02;
+
 /** Settles daily losses, the mortality debt and the combined loss rate. */
 export function settleMortality(input: {
   readonly speciesId: string;
   readonly avgWeightKg: number | undefined;
+  /** Recorded herd age in days; absence keeps the legacy age-free rate. */
+  readonly ageDays?: number | undefined;
   readonly night: boolean;
   readonly nextHealthPct: number;
   readonly headAfterFox: number;
@@ -403,6 +498,14 @@ export function settleMortality(input: {
   /** Bounded nightly mortality share from within-herd disease prevalence. */
   readonly withinHerdMortality?: number;
   readonly tickMortalityDebt: number | undefined;
+  /** Density ratio 0..2 fed to the daily-mortality crowding band. */
+  readonly overcrowding?: number;
+  /** Thermal load score (>0.5 prices the daily-mortality thermal band). */
+  readonly thermalStress?: number;
+  /** Active disease severity 0..1 fed to the daily-mortality disease band. */
+  readonly diseaseSeverity?: number;
+  /** Age class fed to the daily-mortality young/aged stock band. */
+  readonly ageClass?: 'young' | 'adult' | 'old';
 }): {
   readonly mortalityHeadLost: number;
   readonly mortalityDebt: number;
@@ -412,6 +515,7 @@ export function settleMortality(input: {
   const {
     speciesId,
     avgWeightKg,
+    ageDays,
     night,
     nextHealthPct,
     headAfterFox,
@@ -430,6 +534,10 @@ export function settleMortality(input: {
     dMortality,
     withinHerdMortality = 0,
     tickMortalityDebt,
+    overcrowding,
+    thermalStress,
+    diseaseSeverity,
+    ageClass,
   } = input;
   const cohortMortality = night
     ? cohortDailyMortalityRate(
@@ -437,6 +545,22 @@ export function settleMortality(input: {
         avgWeightKg ?? COHORT_START_WEIGHT_KG[speciesId] ?? 0,
       )
     : 0;
+  // Old-age senility mortality applies only when a recorded age reaches the
+  // species' published lifespan, so immature/mid-life herds keep their exact
+  // legacy rate and an un-aged herd is never silently aged out.
+  const lifespanDays = SPECIES_GROWTH_CURVES[speciesId]?.lifespanDays;
+  const senilityMortality =
+    night &&
+    ageDays !== undefined &&
+    lifespanDays !== undefined &&
+    ageDays >= lifespanDays
+      ? Math.min(
+          SENILITY_MORTALITY_CAP,
+          SENILITY_DAILY_MORTALITY +
+            Math.floor((ageDays - lifespanDays) / 30) *
+              SENILITY_RAMP_PER_30_DAYS,
+        )
+      : 0;
   const healthMortality = Math.min(
     0.015,
     Math.max(0, (100 - nextHealthPct) / 100) * 0.015,
@@ -448,6 +572,10 @@ export function settleMortality(input: {
         healthPct: nextHealthPct,
         feedSufficiency,
         waterSufficiency,
+        ...(overcrowding === undefined ? {} : { overcrowding }),
+        ...(thermalStress === undefined ? {} : { thermalStress }),
+        ...(diseaseSeverity === undefined ? {} : { diseaseSeverity }),
+        ...(ageClass === undefined ? {} : { ageClass }),
       })
     : null;
   const extraMortalityRate =
@@ -460,6 +588,7 @@ export function settleMortality(input: {
     (night ? (overstock * 0.005) / 365 : 0) +
     (night ? hazardMortality : 0) +
     (night ? Math.max(0, Math.min(0.001, withinHerdMortality)) : 0) +
+    senilityMortality +
     cohortMortality +
     healthMortality +
     dMortality;
@@ -530,6 +659,9 @@ export function productUnitsPerHead(input: {
   } = input;
   if (speciesId === 'dairy_cow' && tankDumpShareValue >= 1) return 0;
   if (speciesId === 'dairy_cow' && dairyDryOffDue(lactationDay)) return 0;
+  // A flock carrying high-pathogenicity avian influenza produces no saleable
+  // output until it is depopulated; an infected hen cannot keep laying.
+  if (herd.disease?.pathogen === 'high_path_ai') return 0;
   if (speciesId === 'dairy_cow') {
     return (
       (dailyMilkKg(
@@ -544,7 +676,6 @@ export function productUnitsPerHead(input: {
       ) *
         2.20462 *
         missedMilkingFactor(Math.min(3, missed)) *
-        (1 - tankDumpShareValue) *
         (herd.fedTMRUntilYear !== undefined &&
         (herd.fedTMRUntilYear > clock.yearIndex ||
           (herd.fedTMRUntilYear === clock.yearIndex &&
@@ -570,7 +701,16 @@ export function productUnitsPerHead(input: {
       4
     );
   }
+  // Unregistered layer flocks run the legacy head-count accrual with no
+  // lighting/shell/lifecycle tracking, so that baseline carries a published
+  // yield dock. Registering the poultry program is never the losing choice.
+  const unregisteredLayerFactor =
+    speciesId === 'layer' ? UNREGISTERED_LAYER_YIELD_MULTIPLIER : 1;
   return (
-    (dailyProductUnitsPerHead * yieldMultiplier * (wildlife ? 0.9 : 1)) / 4
+    (dailyProductUnitsPerHead *
+      yieldMultiplier *
+      (wildlife ? 0.9 : 1) *
+      unregisteredLayerFactor) /
+    4
   );
 }

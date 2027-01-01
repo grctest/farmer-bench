@@ -516,8 +516,9 @@ describe('PF-PUMPKIN-07 hand-pick labour is crop-bound and priced', () => {
     expect(result.code).toBe('QUEUED');
     const data = result.data as Record<string, unknown>;
     expect(data['reason']).toBe('HAND_HARVEST_CREW_REQUIRED');
-    expect(data['enablingTool']).toBe('activate_work_order');
+    expect(data['enablingTool']).toBe('manage_harvest');
     expect(data['crewEnablingTool']).toBe('manage_harvest');
+    expect(data['nextEnablingTool']).toBe('activate_work_order');
     const order = result.state.workOrders.at(-1);
     expect(order?.status).toBe('proposed');
   });

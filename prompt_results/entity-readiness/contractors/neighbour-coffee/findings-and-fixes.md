@@ -276,3 +276,53 @@ The `NO_OPERATOR` rejection carries `workedHoursToday/requestedHours/limitHours`
 but no `enablingTool` and no way to reset; folded into NC-04's fix (daily reset
 plus an `enablingTool: 'advance_one_day'` hint when the limit is the daily cap).
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings originally flagged above are implemented and verified against the
+current source with a runtime regression suite
+(`tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts`, 23 passing
+tests). The original 2026-12-28 source-verified audit remains above as history.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| NC-04 | High | Implemented and verified | `src/farmbench/engine/market-advice.ts#resetAdviceOwnerHoursToday`, `#advanceAdviceNight`; `src/farmbench/engine/finance-system.ts` Night composer | `NC-04 owner-hour budget resets with the day` positive + negative |
+| NC-07 | High | Implemented and verified | `src/farmbench/engine/info-network.ts#adviceDirectionSign`, `#adviceObservation`; `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` | `NC-07 published accuracy bounds realized direction` (10k draws at 0.55 and 0.9; biased-source negative) |
+| NC-08 | Medium | Implemented and verified | `src/farmbench/engine/finance-system.ts#createFinanceSystem` (`advanceAdviceNight(next, state.clock)`) | `NC-08 the lag-1 signal is live on day 2 morning` positive + negative |
+| NC-09 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (`weatherPending`, `equipmentPending` for every source); `src/farmbench/engine/market-advice.ts#isStagedAdviceTopic` | `NC-09 the lag applies to neighbour weather and equipment reads` positive + negative |
+| NC-01 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts#adviceSalePriceCapBps`, `#ADVICE_SALE_PRICE_CAP_MAX_BPS`, `#signalPriceCapBps`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (echoes `capBps`, `signalValue`, `signalErrorBand`) | `NC-01 the neighbour price cap is bounded and echoed` positive + negative |
+| NC-02 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts` result (`ownerHoursToday`, `ownerHoursRemainingToday`); `src/farmbench/engine/observe.ts#buildObservation` `info` slice | `NC-02 owner-hour accounting is published` positive + negative |
+| NC-03 | Medium | Implemented and verified | `src/farmbench/engine/market-advice.ts#adviceRealizedOutcome`; `src/farmbench/engine/observe.ts#buildObservation` (`realizedOutcome`, `adviceOutcomeCounts`) | `NC-03 realized outcomes are reconcilable from state` positive + negative |
+| NC-10 | Low | Implemented and verified | `src/farmbench/engine/observe.ts#buildObservation` (`infoView` built with empty `infoNetwork` default) | `NC-10 the opening observation publishes advice profiles` positive + negative |
+| NC-11 | Low | Implemented and verified | `src/farmbench/engine/market-advice.ts#pendingAdviceRequestFor`, `AdviceSignalResolution.pendingRequest`, `AdviceContractDecision.pendingRequest`; `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/tools/registry/markets.ts`, `src/farmbench/tools/registry-work-orders.ts` pending-ref rejections; `src/farmbench/tools/registry/info-advice.ts` (pre-existing pending lookup) | `NC-11 a pre-delivery signalRef discloses its pending dueAt` positive + negative |
+| NC-12 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` typed string schema keys | `NC-12 the advice source and topic schema keys are typed` positive + negative |
+| NC-13 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` day-keyed noise coordinate | `NC-13 noise is day-keyed, not phase-keyed` positive + negative |
+| NC-14 | Low | Implemented and verified | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (`ownerHoursRemainingToday`, `enablingTool: 'advance_one_day'` in `NO_OPERATOR`); daily reset from NC-04 | `NC-04` negative and `NC-02` negative |
+| NC-05 | — | Resolved (not re-opened) | verified still present: `adviceRequestKeys`, `advanceAdviceNight`, `deliveredSignals` | `midfixes-contract-advice.test.ts` (4 pass), `market-advice-settlement.test.ts` (9 pass) |
+| NC-06 | — | Resolved (not re-opened) | verified still present: zero-cost negative-cash skip and `MIN_ADVICE_ERROR_BAND_MULTIPLIER = 0.15` | `midfixes-contract-advice.test.ts`, `info-observation-honesty.test.ts` (existing) |
+
+### Intentional behavior changes
+
+- Pre-delivery `signalRef` rejections from `sell_spot`, `sign_marketing_contract`
+  (basis) and work-order gates now include `pending: true`, the staged
+  `sourceId`/`topic`/`requestedAt`/`dueAt`, and `enablingTool: 'get_advice'`
+  instead of a bare `UNKNOWN_ID`; an unknown reference is still a bare
+  `UNKNOWN_ID` without `dueAt`.
+- `sell_spot` on a fresh price signal now echoes `capBps`, `signalValue` and
+  `signalErrorBand` (pre-existing above) and the cap scales with source accuracy
+  via `adviceSalePriceCapBps` (minimum 100 bps, maximum 300 bps). For
+  `neighbour_coffee` (`accuracy 0.55`, edge 0.10) the cap remains the 100 bps floor.
+- `get_advice` direction is now seeded by the published accuracy, so a read is
+  directionally correct at the advertised rate instead of bias-dominated.
+
+### Commands run
+
+- `bun test tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts` — 23 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/contractors-extension-bulletin.test.ts` — 21 pass, 0 fail.
+- `bun test tests/market-advice-settlement.test.ts` — 9 pass, 0 fail.
+- `bun test tests/unit/midfixes-contract-advice.test.ts` — 4 pass, 0 fail.
+- `bunx biome check` on the five touched files — 0 errors (10 pre-existing warnings).
+
+No golden/reference artifacts were regenerated or changed.

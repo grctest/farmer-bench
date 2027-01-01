@@ -95,10 +95,10 @@ export function coverageMapState(row: CoverageReceiptRow): string {
   const note = row.coverageNote;
   return match(note)
     .with({ mapState: 'full' }, () => 'Map: full detail.')
-    .with(
-      { mapState: 'simplified' },
-      (value) =>
-        `Map simplified - over ${capLabel(value.capValue)} coverage runs. The percentage stays exact.`,
+    .with({ mapState: 'simplified' }, (value) =>
+      value.reason === 'cell-cap'
+        ? `Map simplified - over ${capLabel(value.capValue)} cells. The percentage stays exact.`
+        : `Map simplified - over ${capLabel(value.capValue)} coverage runs. The percentage stays exact.`,
     )
     .with({ mapState: 'unavailable' }, (value) =>
       match(value.reason)
@@ -165,7 +165,9 @@ function CoverageUnavailable({
 }: {
   note: CoverageReceiptRow['coverageNote'];
 }) {
-  if (note?.mapState !== 'unavailable') return null;
+  const degradedCellCap =
+    note?.mapState === 'simplified' && note.reason === 'cell-cap';
+  if (note?.mapState !== 'unavailable' && !degradedCellCap) return null;
   return (
     <div className="rounded border border-dashed border-muted-foreground/50 bg-muted/20 px-2 py-1 text-[10px] text-muted-foreground">
       <p className="font-medium text-foreground">
@@ -305,7 +307,7 @@ export function CoverageReceipt({ context }: { context: TurnContext }) {
         <p className="text-[11px] text-muted-foreground">
           {caps === undefined
             ? 'Coverage caps: not reported by this observation.'
-            : `Coverage caps: ${caps.runCap.toLocaleString('en-US')} runs · ${caps.cellCap.toLocaleString('en-US')} cells · ${caps.maxCols} columns. Cell size (resolution) is not a fallback cause - only the run or cell cap is.`}
+            : `Coverage caps: ${caps.runCap.toLocaleString('en-US')} runs · ${caps.cellCap.toLocaleString('en-US')} cells. Cell size (resolution) is not a fallback cause - only the run or cell cap is.`}
         </p>
         {fallbackNotices.length === 0 ? (
           <p className="text-[11px] text-muted-foreground">

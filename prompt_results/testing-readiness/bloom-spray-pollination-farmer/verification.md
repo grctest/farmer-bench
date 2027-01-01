@@ -67,3 +67,44 @@ fixed-seed (`1`) runtime probe.
 - lat.md references unresolved: 0
 - Runtime evidence class: `runtime-probed` (seed 1, engine/tool level), plus `source-verified`.
 
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Commands were run from `/workspace/farmer-bench` with the fixed-seed probe and
+targeted test files only (no full suite).
+
+### Runtime probe (`bun run /tmp/probe-report-bloom.ts`, seed `1`)
+
+| Probe | Observation |
+|---|---|
+| `contractBloomSpray` clean vs `WO-SPRAY-1` (day 72 in window 67–85) | `{bloomSpray:false}` vs `{bloomSpray:true, sprayOrderId:'WO-SPRAY-1', appliedDay:72}` |
+| Settlement `flowering` (100 colonies, clean → sprayed) | `725700c` → `544275c`, `feeFactor 0.75`, `beekeeperFeeDockShare 0.25`, `bloomSpray true` |
+| Settlement `grain_fill` (100 colonies, clean → sprayed) | `725700c` → `544275c`, same dock |
+| Zero-delivery contract (`bloomOverlapDays 0`, 1 colony) | `settlementKind:'booking'`, `settlementCents:1814` = `round(7257 × 0.25)` |
+| `pollinationFactor` pumpkin 100 ac | hives 0 → `0.85`; 1 → `0.853`; 100 → `1.15`; 200 → `1.15` |
+| `apiaryStorageQuality` dry vs humid (30 d) | `A`/1.0 vs `processing`/0.4 |
+| Humid night tick readouts | persisted `honeyGrade:'processing'`; projection `grade:'processing'`/`priceMultiplier 0.4`; `manage_bees grade` `grade:'processing'` |
+| Harvest → `sell_product` honey | harvest `OK`, lot carries `origin:{apiaryId:'B-001'}`; sale `OK` at 500 c/lb |
+| `settledLotPriceCents` honey grades | A 500, B 450, C 360, processing 200 c/lb |
+| Tampered `settlementCents` | invoke invariants throws `settled pollination contract ... has invalid settlement` |
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts -t "F-01"` | **pass** (1 pass, 8 expect) |
+| `bun test tests/unit/engine/honey-storage-environmental.test.ts tests/unit/runner/apiary-tools.test.ts` | **pass** (24 pass, 0 fail) |
+| `bun test tests/unit/runner/apiary-contract-tools.test.ts -t "manage_bees advertises"` | **pass** (1 pass, 3 expect) |
+| `bun test tests/unit/animal-fixes-high.test.ts` | **pass** (8 pass, 0 fail) |
+| `bunx biome check <7 touched files>` | **pass** (0 errors, 7 pre-existing warnings) |
+
+### Notes
+
+- `docs/reference/tools/apiary.json` is now stale for the `manage_bees`
+  description (F-04). It was intentionally not regenerated; `bun run docs:tools`
+  refreshes it.
+- Pre-existing failures observed in unrelated concurrently edited areas (weather
+  seed changes and the new `accept_contract` stand precondition) are outside
+  this report's scope and were not modified.

@@ -4,6 +4,8 @@
 
 **Stage status: Partially functional** — the follow-up itself is bounded and once-per-year in-year, but the *unfiled obligation* branch charges once and freezes far below the published cap (F-01, High), a late record can be re-charged in a later year (F-02), and a second authority in `payrollPenaltyNight` is dead in the default order (F-05).
 
+> **Post-remediation (2026-12-31): Fully functional.** Unfiled obligations accrue nightly to the published cap from the static requirement list even with no pre-existing seam (F-01), the follow-up is scoped to the record's own crop year (F-02), and the finance duplicate loop is removed so `advanceLabourComplianceNight` is the single charge owner (F-05). The original audit text is preserved above.
+
 ## Public surface (indirect)
 
 `advanceLabourComplianceNight` is not an agent tool. It is called from the Night labour pass.

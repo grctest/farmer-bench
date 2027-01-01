@@ -223,8 +223,14 @@ export function classifyProviderError(
   nowMs: number = Date.now(),
 ): ProviderError {
   if (error instanceof ProviderError) return error;
+  const objectMessage = (error as { message?: unknown } | null | undefined)
+    ?.message;
   const message = redactProviderText(
-    error instanceof Error ? error.message : String(error),
+    error instanceof Error
+      ? error.message
+      : typeof objectMessage === 'string'
+        ? objectMessage
+        : String(error),
   );
   const retryAfterMs = readRetryAfterMs(error, nowMs);
   const status = (error as { status?: unknown })?.status;

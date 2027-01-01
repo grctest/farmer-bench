@@ -150,12 +150,16 @@ describe('humidity-leaf-wetness disease loop', () => {
     };
     const agronomy = createAgronomySystem(10);
     for (let tick = 0; tick < 4; tick += 1) {
-      state = runTick(state, [agronomy], { seed: '1' });
+      state = runTick(state, [agronomy], { seed: '1' }, undefined, {
+        allowPartialSystems: true,
+      });
     }
     expect(state.fields[0]?.cropStand?.infectionPressure).toBeGreaterThan(0);
     expect(state.fields[0]?.cropStand?.leafWetnessHours).toBeGreaterThan(0);
     for (let tick = 0; tick < 4; tick += 1) {
-      state = runTick(state, [agronomy], { seed: '1' });
+      state = runTick(state, [agronomy], { seed: '1' }, undefined, {
+        allowPartialSystems: true,
+      });
     }
     expect(state.fields[0]?.cropStand?.infectionPressure).toBe(0);
     expect(state.fields[0]?.cropStand?.leafWetnessHours).toBe(0);

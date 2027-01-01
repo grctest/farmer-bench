@@ -96,3 +96,22 @@ reproducible from the cited symbols.
 - `committed-artifact` — in a committed file; treated as a lead, not proof.
 - `runtime-probed` — none in this pass.
 - `historical` — prior notes only; not relied on for current status.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run in `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` | **19 pass, 0 fail** — F-01..F-09 regressions (year-boundary status, pasture mow acres, token enums, budget alias, cut window, cover-day bases, laboratory account, harvest advisory/wet-bale boundary, sell_forage product/crop) |
+| `bun test tests/unit/engine/forage.test.ts tests/unit/engine/forage-weather-environmental.test.ts` | **23 pass, 0 fail** — existing forage/engine coverage unchanged |
+| `bun test tests/unit/tools/forage-sale.test.ts` | **1 pass, 0 fail** — existing sale path unchanged |
+| `bunx biome check src/farmbench/tools/registry-work-order-forage.ts src/farmbench/engine/forage.ts src/farmbench/engine/ledger.ts src/farmbench/tools/registry/markets.ts src/farmbench/runner/tool-validation.ts src/farmbench/runner/dispatcher.ts tests/unit/agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` | **0 errors** (only pre-existing warnings) |
+| `bunx lat check` | **266 pre-existing repository diagnostics**, none attributable to the edited `lat.md/crops.md` additions (`forageHarvestAdvisory`, `forageInventoryCoverDays` resolve to exported symbols) |
+
+Runtime seed-1 dispatch and economic profitability remain **not re-probed**
+(no operator authorization). The post-remediation changes affect only the
+source paths listed in `findings-and-fixes.md#implementation-status`; the
+original audit evidence above is preserved unchanged.

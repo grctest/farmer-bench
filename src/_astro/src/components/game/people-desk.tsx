@@ -1269,7 +1269,7 @@ function SideIncomeCard({
   onOpenAction: DeskProps['onOpenAction'];
 }) {
   const customHire = customHireDesk(context);
-  const offerCount = customHire?.offers.length ?? 0;
+  const offers = customHire?.offers ?? [];
   const openTool = (tool: string, prefill: Record<string, unknown> = {}) => {
     const action =
       actions.find((entry) => entry.toolName === tool) ??
@@ -1303,15 +1303,36 @@ function SideIncomeCard({
             dominance-guard reason are not.
           </p>
         )}
-        {offerCount === 0 ? (
+        {offers.length === 0 ? (
           <p className={MUTED}>
             No off-farm hours today. Your owner hours are all in the farm.
           </p>
         ) : (
-          <p className={MUTED}>
-            {offerCount} custom-work offer{offerCount === 1 ? '' : 's'} waiting
-            on the Market board. Record the job there so the offer is prefilled.
-          </p>
+          <ul className="space-y-1">
+            {offers.map((offer) => (
+              <li
+                key={offer.offerId}
+                className="flex flex-wrap items-baseline gap-2 rounded border border-border/50 p-1.5"
+              >
+                <span className="font-mono">{offer.offerId}</span>
+                {offer.licenceRequired ? (
+                  <Badge variant="secondary">licence required</Badge>
+                ) : null}
+                <span className="tabular-nums">{money(offer.rateCents)}</span>
+                <span className={MUTED}>{offer.units} units</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="ml-auto h-6"
+                  onClick={() =>
+                    openTool(offer.enablingTool, { offerId: offer.offerId })
+                  }
+                >
+                  Record the job
+                </Button>
+              </li>
+            ))}
+          </ul>
         )}
         <div className="flex flex-wrap gap-1.5">
           <Button

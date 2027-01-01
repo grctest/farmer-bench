@@ -87,3 +87,39 @@ All 33 prompt anchors were checked for file presence, symbol definition and expo
 - Anchors checked: 33; missing files: 0; missing definitions in the cited file: 0; exported from the cited file: 32/33 (the 1 exception is the `callVetLivestock` mis-citation — the symbol is exported from `engine/livestock/call-vet.ts`).
 - Runtime probe: not performed (operator authorization required); all claims are `source-verified`.
 - Scoring/NAV: `herdConditionCents` is the only realised-before-sale path found (F-01).
+
+## Implementation verification (2026-12-30)
+
+The original audit section above is preserved as the 2026-12-28 source-only pass. After implementing F-01–F-12, the following narrow checks were run against the modified tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts` | **35 pass, 0 fail** (132 assertions) |
+| `bun test tests/unit/entity-readiness/animals-broiler-meat-basis.test.ts` | **4 pass, 0 fail** (10 assertions) |
+| `bun run types` (full project `tsc --noEmit`) | **not completed** — the full-project `tsc` was killed by Node heap OOM on this loaded shared tree (exit 134) after two attempts; a scoped `tsc -p` over all touched source + test files was also attempted. No type error was reported (`bunx tsc --noEmit` passed at the mid-implementation checkpoint). The functional edits are covered by the executed `bun test` suite. |
+| `bunx biome check <all 14 touched src/test files>` | **0 errors** (pre-existing warnings only) |
+| `lat check` | run; new `@lat:` reference corrected to `livestock-systems#Thermal indices`; repository-wide pre-existing broken-link errors remain outside this report's scope |
+
+### Regression coverage added (BR-15 in `animals-broiler.test.ts`)
+
+- F-01 `a growing broiler batch carries book value in NAV before sale`
+- F-05 `a day-0 unweighed broiler quote uses the age curve, not the 2 kg default`
+- F-06 `not_ready meat is priced below prime and a sick mature flock is docked`
+- F-07 `an abrupt ration switch costs gain as well as health`
+- F-10 `species chores consume the direct phase allowance`
+- F-11 `a late live sale takes the 5% dock and an on-time sale does not` (covers `manage_livestock action=sell` and `cull_livestock`)
+- F-12 `the list-price broiler benchmark records the intended margin`
+- Existing BR-06 gained `broilers are heat-sensitive below the cattle 32 C onset`
+
+### Documentation changed
+
+- `plans/05-livestock.md` — broiler phase windows corrected to 0–21 / 22–42 / 43–63 (F-04).
+- `prompts/plan-prompt/animals-02-broiler.md` — stage 7 now names `advanceSpeciesChoresNight` (F-09).
+- `lat.md/scoring.md` — live-sale-only NAV rule (F-01).
+- `lat.md/livestock-systems.md` — species heat bands (F-03), single-housing brooder/pen note (F-08), species-chore direct allowance (F-10), `not_ready` cull class and all-outlet late dock (F-06/F-11).
+- `lat.md/livestock.md` — broiler batch list-price benchmark and documented negative provisional margin (F-12).
+
+### Behavioral notes
+
+- No golden/reference regeneration was run (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest` were deliberately not invoked).
+- Concurrent unrelated test failures observed elsewhere in the shared tree (e.g. `nav-authority`, layer `LH-05`, guardian-dog, feedlot `FL-01`, `w1b-livestock-tool-fixes`, a cold-brooder fixture) do not touch the broiler path modified by this implementation.

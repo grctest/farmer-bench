@@ -73,3 +73,27 @@ No documented helper in this slice is a published-only symbol with no live calle
 
 Farm profitability, succession, unrelated tech trees and home-life systems were not audited, per the prompt guardrails.
 
+
+## Implementation status
+
+Implemented and verified on 2026-12-31. Every finding below is closed; no item was left partial or deferred.
+
+| Finding | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 — Quiet-day hint ignores non-zone warnings | High | **Implemented and verified** | `src/farmbench/engine/realism/zone-observation.ts#quietDayHint` now accepts the observation alert list and returns `null` for any `critical`/`high` alert (zone warn/critical still blocks); `src/farmbench/engine/observe.ts#buildObservation` passes `rankedObservationAlerts`; `src/farmbench/tools/registry/clock.ts` and `src/farmbench/runner/dispatcher.ts` read the hint off the built observation | `tests/unit/runner/phase-wake-farmer-fixes.test.ts` → `quietDayHint rejects critical/high observation alerts but not medium`, `buildObservation publishes quietDayHint only on a quiet morning`; seed-1 probe: `buildObservation` quietDayHint `null` with 4 high alerts |
+| F2 — `quiet_day_hint` absent from `buildObservation` | Medium | **Implemented and verified** | `Observation.quietDayHint?: string` in `src/farmbench/engine/observe.ts`; populated in `buildObservation` from `quietDayHint(state, rankedObservationAlerts)`; `end_phase` morning result and the sleep outcome both source the same field | `buildObservation publishes quietDayHint only on a quiet morning`; seed-1 probe showed `quietDayHint` omitted on a noisy morning and present on a quiet state |
+| F3 — `sleep.quietDay` computed from pre-sleep state | Medium | **Implemented and verified** | `src/farmbench/runner/dispatcher.ts#invokeToolCore` sleep branch now builds the post-sleep observation from `outcome.run.state`, writes `sleep.quietDay` and the post-sleep `quiet_day_hint` from it (the tool's pre-sleep preview hint is removed) | `sleep.quietDay reports the post-sleep state and refreshes the morning hint` (obligation due day 6, day-1 quiet → 2-day sleep → day 3 `quietDay: false`, no `quiet_day_hint`); probe `/tmp/pw_probe_f3.ts` reproduced the same |
+| F4 — `wake_in_days: 1` advisory does not sleep | Medium | **Implemented and verified** | `src/farmbench/runner/phase-controller.ts#parseSleepRequest` accepts `[1, 30]` (absent key remains the single-phase advance); `src/farmbench/tools/registry/clock.ts` preview consults `criticalWakeAlerts` for a 1-day sleep too; `lat.md/simulation.md` and `lat.md/runner-internals.md` updated to `[1, 30]` | `wake_in_days: 1 simulates a full day instead of advancing one phase` (day 1 morning → day 2 morning, `simulatedDays: 1`); manual probe `wake1 code OK simulated 1 phase morning day 2` |
+| F5 — camelCase `wakeInDays` misses the horizon guard | Low | **Implemented and verified** | `src/farmbench/runner/dispatcher.ts` horizon rejection now uses `parseSleepRequest(args) === null` instead of checking only the snake_case key | `camelCase wakeInDays is clamped by the horizon guard, not rejected` (OK, `clampedToDays: 0`, not `LIMIT_REACHED`) |
+| F6 — Stale `end_phase` description references a 2-round floor | Low | **Implemented and verified** | `src/farmbench/tools/registry/clock.ts` description now says single-phase advance is unchanged and day-phase budgets stay 10/10/10/0; stale test assertions in `tests/unit/runner/agent-i-observability.test.ts` updated from 5/4/4/0 to 10/10/10/0 | `bun test tests/unit/runner/agent-i-observability.test.ts -t "quiet-day wake triggers"` passes; clock schema probe shows the new description |
+| F7 — Tool schema unconstrained `wake_in_days` / `interrupt` | Low | **Implemented and verified** | Re-checked on the current tree: the generated `end_phase` `inputSchema` already emits `wake_in_days: { type: 'integer', minimum: 1, maximum: 30 }` and `interrupt: { enum: ['critical', 'none'] }` (from `src/farmbench/tools/input-schema-fallbacks.ts`), so no schema edit was needed; the constraint is now pinned by a regression test | `end_phase schema constrains wake_in_days and interrupt` |
+
+### Intentional behavior changes
+
+- `wake_in_days: 1` now simulates one full day (previously the handler returned an advisory but the dispatcher only advanced one phase). Omitting `wake_in_days` is still the unchanged single-phase advance, and a 1-day sleep is wake-checked like any other sleep.
+- `quietDayHint` can now be `null` on a day with `high`/`critical` observation alerts even when the zone/pen alert set is empty; seed 1 day 1 is consequently no longer reported quiet (4 high alerts).
+- The `end_phase` morning `quiet_day_hint` is refreshed from the post-sleep state after a multi-day sleep instead of echoing the pre-sleep preview.
+
+### Golden / reference artifacts
+
+No golden or scripted-year reference artifacts were regenerated. The changed surfaces (`Observation.quietDayHint`, `end_phase` description, `sleep.quietDay`) do not change `stateHash`; the scripted drivers never call the sleep path. `docs/reference/scripted-year-baseline.json` remains comparable.

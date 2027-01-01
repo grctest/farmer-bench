@@ -30,3 +30,13 @@
 - **Exact symbols:** `automationLoadKw`, `automationLoadWithinBackup`, `automationBackupCoversLoad`, `installedAutomationLoadKw`, `generatorUsable`, `powerAvailable`, `advancePowerNight`, `reportGridOutage`, `installGenerator`.
 - **Evidence class:** source-verified.
 
+## Post-remediation note (2026-12-30)
+
+EC-F7 is implemented: the Night gate tests `powerAvailable` once (the duplicate
+`automationLoadWithinBackup` conjunct is removed) and
+`automationBackupCoversLoad` remains the distinct capacity read. The
+`POWER_UNAVAILABLE` recovery hint is seam-derived (`buy_automation` when no
+generator, `refuel_generator` when dry). Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts`
+("EC-F7 single power predicate and distinct backup capacity").
+

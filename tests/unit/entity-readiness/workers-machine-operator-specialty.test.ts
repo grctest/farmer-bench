@@ -1,9 +1,5 @@
 /** Machine-operator specialty entity-readiness regressions (MOS-01..MOS-13). */
 import { describe, expect, test } from 'bun:test';
-// Imported before the registry graph on purpose: `tool-validation` owns the
-// registry-dependent initializer, so this order avoids the known circular
-// TOOL_REGISTRY TDZ in single-file runs.
-import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ORG_OWNER_ID } from '../../../src/farmbench/engine/delegation.ts';
 import { combineSettingsInBounds } from '../../../src/farmbench/engine/harvest.ts';
@@ -28,6 +24,10 @@ import {
   setStandingDuty,
   workerSkillFactor,
 } from '../../../src/farmbench/engine/workforce.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { activateOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-order-activation.ts';
 
@@ -53,6 +53,7 @@ function worker(overrides: Partial<WorkerState> = {}): WorkerState {
     fatigue: 0,
     payAccruedCents: 0,
     employed: true,
+    certifications: ['equipment_training'],
     ...overrides,
   };
 }
@@ -69,6 +70,7 @@ function withOperator(skill = 0.7, specialty?: string, fatigue = 0): FarmState {
     workerSeams: [
       {
         workerId: 'W-1',
+        spendLimitCents: 10_000_000,
         ...(specialty === undefined ? {} : { specialty }),
       },
     ],
@@ -199,6 +201,32 @@ describe('MOS-01 machine-operator specialty at binding', () => {
     expect(activation.data).toMatchObject({
       specialty: 'machine_operator',
       minSkill: 0.6,
+    });
+  });
+
+  test('negative: the equipment-training cert is required for machine work (CD-02)', () => {
+    const base = withPpe(withOperator(0.7, 'machine_operator'));
+    const uncertified: FarmState = {
+      ...base,
+      labour: {
+        wagesPayableCents: 0,
+        workers: [worker({ skill: 0.7, certifications: [] })],
+      },
+    };
+    expect(operatorQualifiedForOperation(uncertified, 'W-1', 'till')).toBe(
+      false,
+    );
+    const order = proposedOrder(uncertified);
+    const activation = activateOperationWorkOrder(
+      { ...uncertified, workOrders: [order] },
+      tillBinding(uncertified, 'W-1', order.id),
+      RESOURCES,
+      activationCatalog,
+    );
+    expect(activation.code).toBe('REGULATORY_BLOCK');
+    expect(activation.data).toMatchObject({
+      required: 'equipment_training',
+      enablingTool: 'manage_workforce',
     });
   });
 });
@@ -352,7 +380,9 @@ describe('MOS-03 contractor harvest obeys header and setting gates', () => {
     const notice = result.state.notices.find(
       (candidate) => candidate.code === 'CAPACITY_SHORTFALL',
     );
-    expect(notice?.enablingTool).toBe('get_action_capacity');
+    // No weed-capable machine exists in the opening fleet, so the notice
+    // names the capability remedy rather than the contractor.
+    expect(notice?.enablingTool).toBe('configure_machine');
   });
 });
 

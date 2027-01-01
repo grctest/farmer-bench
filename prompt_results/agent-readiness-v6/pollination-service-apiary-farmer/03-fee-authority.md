@@ -83,3 +83,9 @@ as the farm's own internal pollination service. Every public acceptance therefor
   become a booking-fee-only stream once `PS-02` is fixed.
 - [PS-05 — Low](findings-and-fixes.md#ps-05--low--no-shipped-scenario-or-driver-exercises-the-paid-loop).
 
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All findings touching this stage are implemented and verified; see the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and the commands in [verification.md](verification.md#post-remediation-verification-2026-12-31).

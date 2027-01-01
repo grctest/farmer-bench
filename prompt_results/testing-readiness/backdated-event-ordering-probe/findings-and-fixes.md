@@ -67,3 +67,34 @@ Not caused by this audit; recorded for completeness:
 - Ledger prefixes, notices, event records and the pre-filing `stateHash` are unchanged after the late filing and the claim.
 - The shared per-event recovery cap blocks the matching crop indemnity (`settledCents 0` vs `684000` with no aid filing).
 - `assertStateInvariants` passes after the claim.
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree. Every finding from the audit is now fixed and covered by a deterministic test or probe; nothing is left partial.
+
+| Finding | Severity | Status | Files / symbols changed | Test or probe evidence |
+|---|---|---|---|---|
+| F1 | High | **Implemented and verified** | `src/farmbench/tools/registry/quotes.ts` (`getDisasterAidStatus`: explicit `inputSchema` with `kind: feed \| grazing`) | `tests/unit/tools/backdated-event-ordering.test.ts` — `get_disaster_aid_status` accepts `kind: 'feed'` and `kind: 'grazing'` through `invokeTool`, defaults to `feed`, rejects an unknown kind with `VALIDATION_ERROR`; standalone probe printed `status feed: OK grazing: OK` |
+| F2 | Medium | **Implemented and verified** | `src/farmbench/engine/disaster-aid.ts` (`disasterAidStatus`: checks `disasterEventActiveOnDay` against `filing.lossDay` rather than `state.clock.day`) | `tests/unit/tools/backdated-event-ordering.test.ts` — status at day 120 (event expired day 106) returns the `drought` row with `lossDay 103`, `daysToNoticeDeadline 13`, `claimed false`; standalone probe printed the same row |
+| F3 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/logistics.ts` (`file_disaster_aid_documents`: returns `ALREADY_FILED` with `requestedLossDay` / `persistedLossDay` when `recordAidFiling` leaves state unchanged; `OK` echoes persisted values); `src/farmbench/engine/disaster-aid.ts` (`disasterAidDedupeKey` moved to the engine and re-exported) | `tests/unit/tools/backdated-event-ordering.test.ts` — re-filing with loss day 105 after 103 returns `ALREADY_FILED` with `requestedLossDay 105`, `persistedLossDay 103`, and identical `stateHash`; probe confirmed `ALREADY_FILED` and unchanged hash |
+| F4 | Low/Medium | **Implemented and verified** | `src/farmbench/engine/disaster-aid.ts` (`recordAidFiling`: refuses any rewrite once the `disaster_aid:<eventId>:<yearIndex>` dedupe key is present in `programsState.applications`) | `tests/unit/tools/backdated-event-ordering.test.ts` — after a paid claim, re-filing loss day 101 returns `ALREADY_FILED`, persisted day stays 103, `stateHash` unchanged; probe confirmed the same |
+| F5 | Low | **Implemented and verified** | `src/farmbench/tools/registry/disaster-aid.ts` (`claim_disaster_aid`: explicit `INVALID_ACRES` when requested acres differ from the state-backed filing, instead of clamping and returning `INVALID_LOSS`) | `tests/unit/tools/backdated-event-ordering.test.ts` — claiming 5 acres against a 10-acre filing returns `INVALID_ACRES` with `filedAcres 10`, `requestedAcres 5`, state unchanged; probe confirmed the same payload |
+| F6 | Low | **Implemented and verified** | `src/farmbench/tools/registry/disaster-aid.ts` (`claim_disaster_aid`: farm-scoped description, explicit `inputSchema` without field keys, removed `fieldId` parsing and echoed payload field) | `tests/unit/tools/backdated-event-ordering.test.ts` — the claim schema exposes no `fieldId`, `field_id` or `field` property and the claim still pays without one |
+| F7 | Low (pre-existing) | **Implemented and verified** | `tests/unit/engine/insurance-claims.test.ts` (crop-loss dates moved before the run-day Dec 10 hard cutoff 285; the shared-recovery fixture now also carries an active policy alongside the settled one) | `bun test tests/unit/engine/insurance-claims.test.ts tests/disaster-aid-cap.test.ts` — 20 pass / 0 fail |
+
+### Intentional behavior changes
+
+- `get_disaster_aid_status` now discloses a filed event for the full 30-day notice window, including after the event's own window closes, matching the settlement rule in `evaluateDisasterAid`.
+- `get_disaster_aid_status` and `claim_disaster_aid` now declare explicit `inputSchema` objects; their generated fallback schemas are no longer used.
+- `claim_disaster_aid` no longer accepts or echoes `fieldId`: the dedupe and shared recovery keys are farm-scoped by design.
+- `claim_disaster_aid` rejects partial-acre claims with `INVALID_ACRES`; a claim must match the filed acres.
+- Re-filing after a claim is paid returns `ALREADY_FILED` and cannot rewrite the persisted loss day or filing day.
+
+### Documented artifact impact (not regenerated)
+
+Adding explicit schemas makes the committed reference manifests stale for two tools:
+
+- `docs/reference/tools/observe-9.json` — `get_disaster_aid_status` now admits only `kind`.
+- `docs/reference/tools/programs-5.json` — `claim_disaster_aid` now admits only its declared arguments (no field-scoped keys or the broad generated fallback vocabulary).
+
+Per the task instructions, golden/reference regeneration scripts were not run. Comparability impact: schema reference drift is expected until the reference manifest is regenerated from the live registry; no runtime behavior depends on those checked-in JSON files.

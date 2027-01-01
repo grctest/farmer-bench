@@ -286,3 +286,39 @@ has no sufficiency or class-ceiling headroom and is a pure cost. The
 lime-and-pH persona is **not economically demonstrated** for seed 1; that is a
 scenario-design observation, not a defect, and must not be reported as a
 profit result.
+
+---
+
+## Implementation status
+
+Implemented and verified against current source on 2026-12-31. No finding is
+blocked, partially implemented or left as follow-up. Regression suite:
+`tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` (14 tests).
+
+| ID | Severity | Status | Files and symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-LP-01 | Critical | **Implemented and verified** | `src/farmbench/engine/crop-zone-commit.ts#settleZonedLime` (new, called from `applyZoneDECommit` `lime_soil` arm); uses `withPostingFieldId` | New test `F-LP-01 ... whole-field order consumes per-zone tons, posts field-tagged ledger and stamps field.lime` and `a second order with no remaining stock is refused INSUFFICIENT_INVENTORY` | Zoned lime completion now consumes lime inventory per zone, posts a balanced `fertilizer`/`inventory` ledger entry once per (order, zone) with a `lime:<order>:<zone>` once-key and `fieldId`, and stamps `field.lime` on the final zone. Replays no longer re-consume or re-post. |
+| F-LP-02 | Medium | **Implemented and verified** | `src/farmbench/engine/soil-variable-rate.ts#limePhResponse` (new shared authority), `#limeRecommendationTonsPerAcre` (inverse of response), `#limeRecommendationsByZone` (`expectedPh`); `src/farmbench/engine/soil.ts#applyLime` now delegates to `limePhResponse` | New tests `F-LP-02 ...` (pH 5.5 → 6.8 reaches target and `phQualityFactor` 1.0; zero rate at/above target) | Recommended tonnage now inverts the engine response (`shift = min(1, t/2)` toward `LIME_NEUTRAL_PH`), so the recommended rate reaches at least `targetPh` (capped at the neutral ceiling) instead of stopping partway. Buffer factor still scales for buffer capacity. |
+| F-LP-03 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/w3-read-tools.ts#recommend_lime` (`precisionAdvised`, `enablingTool: soil_test` / `applyEnablingTool`, updated description); `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` (advisory warning when no completed test) | New tests `F-LP-03/F-LP-06 ... no completed test reports field basis, precisionAdvised false and soil_test`, `apply_lime warns when no completed soil test exists`; `tests/unit/w3-read-tools.test.ts` updated | Chose the documented advisory gate (option a): booking is not blocked (calibration path preserved) but `recommend_lime` discloses the field-scalar basis and points at `soil_test`, and `apply_lime` warns when no completed test exists. |
+| F-LP-04 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts` (`get_field_status`, `get_zone_detail`, `zoneSoilsRollup`): pH at 2 dp, zone `organicMatterPct`, zone `limeStatus` | New test `F-LP-04 orientation reads expose 2dp pH and zone pH` (5.96 stays 5.96 in field and zone soil; zone `organicMatterPct`/`limeStatus` present) | pH reads round to 2 dp instead of 1 dp so sub-6.0 values are not shown as 6.0; zoned commits already mirrored area-weighted field pH and that stays. |
+| F-LP-05 | Medium | **Implemented and verified** | `withPostingFieldId` tagged in `src/farmbench/engine/scheduler/index.ts#postWorkOrderCosts`, `src/farmbench/tools/registry/field-work.ts` (soil test), `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`/`#applyFertilizerWorkOrder`, `src/farmbench/engine/crop-zone-commit.ts` (lime/labour/stone/rock), `src/farmbench/engine/crop-completion.ts` (flower cut labour); `src/farmbench/engine/crop-plan.ts#cropPlanLedgerVariance` adds `untaggedCostsCents` and `scope` | New tests `F-LP-05 ... fuel/wear posting carries the order fieldId`, `plan ledger variance includes field-tagged postings and discloses untagged spend` | `get_field_budget` ledger variance now includes field-tagged soil-test, lime, fertilizer, fuel/wear and local labour postings and reports remaining untagged ledger debits explicitly. |
+| F-LP-06 | Low | **Implemented and verified** | `src/farmbench/engine/soil-variable-rate.ts#LIME_TARGET_PH_BAND` (4.5–8.5), `#LIME_BUFFER_PH_BAND` (0–8); `w3-read-tools.ts#recommend_lime` schema + handler validation | New tests `F-LP-06 ... unbounded targetPh and bufferPh are refused`; `tests/unit/w3-read-tools.test.ts` | `recommend_lime` now refuses `targetPh` outside 4.5–8.5 and `bufferPh` outside 0–8 with `VALIDATION_ERROR` and the accepted band. |
+| F-LP-07 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observe.ts#get_soil_report` (`stalenessRule`/`staleness_rule` schema + handler, passes `staleAfterDays: LIME_STALE_DAYS`); `lime` response includes `stalenessRule` | New test `F-LP-07 ... three_season request discloses PAYBACK_BEYOND_HORIZON inside 365 days` (and invalid rule → `VALIDATION_ERROR`) | The published three-season rule is now reachable from the public surface (`get_soil_report`), returning `paybackBeyondHorizon` + disclosure inside the 365-day horizon. Default window remains 274 days. |
+| F-LP-08 | Low | **Implemented and verified** | `tests/unit/w4-workorders.test.ts` (`LIME-3` rewritten) | `timeout 180 bun test tests/unit/w4-workorders.test.ts -t "LIME-3"` → 1 pass | Changed test expectation to the current contract: exact `lime` creates a zoned order (spreader-gated; refusal names `buy_machine` without a spreader), `lime:*` returns `UNSUPPORTED_PRODUCT` with the `apply_lime` redirect. |
+| F-LP-09 | Low | **Implemented and verified** | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (in-band/at-ceiling `tonsPerAcre: 0`, `recommendation`), `#limeStalenessAlerts` (new alert); `src/farmbench/engine/observe-views.ts` wires the alert; `src/farmbench/engine/observe.ts` `limeAdvice` type; `tests/unit/engine/lime-advice-observation.test.ts` updated | New tests `F-LP-09 ... stale lime raises an alert naming the enabling tools`, `in-band field advice has zero rate and no expected step` | In-band fields now report a zero recommended rate and `recommendation: 'none'`; stale lime raises an alert (`lime_stale:<fieldId>`) with `enablingTool: get_soil_report` and `nextTools: [get_soil_report, apply_lime]`. |
+| F-LP-10 | Low | **Implemented and verified** | `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` (`expectedPhDelta` scaled by `acres / field.acres`) | New test `F-LP-10 ... a one-zone order previews the zone share step` | A zone-scoped booking now previews the treated-share pH step instead of the whole-field step; whole-field orders are unchanged. |
+
+### Notes on verification scope
+
+- All new assertions live in
+  `tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts` (14 tests, 50 expects).
+- Adjacent suites re-run: `tests/unit/engine/lime-advice-observation.test.ts`,
+  `tests/unit/w3-read-tools.test.ts`, `tests/vra-schema.test.ts`,
+  `tests/unit/entity-readiness/equipment-lime-capable-spreader.test.ts`,
+  `tests/unit/engine/zone-commit-grid-delta.test.ts`,
+  `tests/unit/final-cross-observation.test.ts`.
+- Unrelated pre-existing failures observed in this workspace and left
+  untouched: 4 tests in `tests/unit/w4-workorders.test.ts` (plant quality
+  stamp, harvest activation, work-window gate, traffic override) and 1 in
+  `tests/harvest-context.test.ts` (weed-charge ledger balance).
+- `bunx biome check` on every touched file exits 0 (warnings only).

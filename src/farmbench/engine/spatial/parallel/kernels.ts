@@ -77,17 +77,17 @@ export function referenceNightClose(
   );
 }
 
-const F64_SCRATCH = new ArrayBuffer(8);
-const F64_VIEW = new DataView(F64_SCRATCH);
+const F32_SCRATCH = new ArrayBuffer(4);
+const F32_VIEW = new DataView(F32_SCRATCH);
 
-/** FNV-1a 32-bit hash over exact float64 bytes — deterministic value fingerprint. */
+/** FNV-1a 32-bit hash over exact float32 bytes — deterministic value fingerprint. */
 export function hashF32(values: Float32Array | readonly number[]): string {
   let fnvHash = 0x811c9dc5;
   for (let valueIndex = 0; valueIndex < values.length; valueIndex += 1) {
     const cellValue = values[valueIndex] ?? 0;
-    F64_VIEW.setFloat64(0, cellValue, true);
-    for (let byteIndex = 0; byteIndex < 8; byteIndex += 1) {
-      fnvHash ^= F64_VIEW.getUint8(byteIndex);
+    F32_VIEW.setFloat32(0, cellValue, true);
+    for (let byteIndex = 0; byteIndex < 4; byteIndex += 1) {
+      fnvHash ^= F32_VIEW.getUint8(byteIndex);
       fnvHash = Math.imul(fnvHash, 0x01000193) >>> 0;
     }
   }

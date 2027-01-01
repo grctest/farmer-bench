@@ -20,6 +20,7 @@ import {
   moistureNoiseMultiplier,
   sensorIrrigationAdvice,
 } from '../../../src/farmbench/engine/sensor-irrigation.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
@@ -500,17 +501,32 @@ describe('effect completeness', () => {
     );
     expect(bought.ok).toBe(true);
     if (!bought.ok) throw new TypeError('purchase failed');
-    const guarded = theftNight(
-      {
-        ...bought.state,
-        events: [...bought.state.events, event],
+    const cameraId = bought.assetId;
+    if (cameraId === undefined) throw new TypeError('missing camera id');
+    // An unbound camera is idle: it only deters while an enabled security rule
+    // binds it (SC-M1), so bind the camera before the Night theft pass.
+    const boundState: FarmState = {
+      ...bought.state,
+      automation: {
+        rules: [
+          {
+            id: 'RULE-SECURITY-1',
+            kind: 'security',
+            enabled: true,
+            assetId: cameraId,
+            createdYearIndex: clock.yearIndex,
+            createdDay: clock.day,
+          },
+        ],
       },
-      ctx,
-    );
+      events: [...bought.state.events, event],
+    };
+    const guarded = theftNight(boundState, ctx);
     const exposedLoss = withEvent.finance.cashCents - exposed.finance.cashCents;
     const guardedLoss =
       bought.state.finance.cashCents - guarded.finance.cashCents;
-    expect(exposedLoss).toBe(25_000);
+    // 80,000c published theft exposure × 0.5 magnitude band, no deterrence.
+    expect(exposedLoss).toBe(40_000);
     expect(guardedLoss).toBeLessThan(exposedLoss);
   });
 

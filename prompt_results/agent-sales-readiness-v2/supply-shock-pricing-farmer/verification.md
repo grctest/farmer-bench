@@ -90,3 +90,30 @@ All scripts and captured outputs live in `probes/`.
   settlement itself was verified on days 2–30 (cash, inventory, NAV, expiry).
 - Seed 13 runtime: fertilizer 1.8× quote, raise-only ration defect, diesel
   supplier price shock 120→150.
+
+## Post-implementation verification (2027-01-01)
+
+All commands below were run in `/workspace/farmer-bench` against the current
+tree after the implementation changes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` | **PASS** — 9 tests, 27 expect calls (F1–F7 regressions). |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts -t "shock duration"` | **PASS** — 1 test, 16 expect calls; shortfall substitute formula pinned (`60% / 25%` → `70`). |
+| `bun run prompt_results/agent-sales-readiness-v2/supply-shock-pricing-farmer/probes/probe-supply-shock-fixes.ts` | **PASS** — F1 `availableQuantity: 8750, shortfallQuantity: 1250, substituteUsed: true`; F2 stress starts / standard does not; F3 scenario diesel `unitPriceCents: 180, priceMultiplier: 1.5, rationingPct: 60`, active `shock-fuel-rationing`; F4 inline `activeSupplyShocks` with `salePriceEffect: "none"` / `enablingTool: "get_input_market"`; F6 `coop_standard` `priceShockApplied: true, unitPriceCents: 69`. |
+| `bun run prompt_results/agent-sales-readiness-v2/supply-shock-pricing-farmer/probes/probe-supply-shock-fertilizer.seed13.ts` | **PASS** — `fertilizer-n` quote `available: 875000, rationingPct: 75`; 10,000 lb order `PARTIAL_FILL` → `fulfilledQuantity: 8750, substituteUsed: true, costCents: 779625`, cash delta `-779625`. |
+| `bun run prompt_results/agent-sales-readiness-v2/supply-shock-pricing-farmer/probes/probe-supply-shock-roll.ts` | **PASS** — seed 1 year 0 rolls only `shock-seed-shortage` (no fuel/fertilizer in years 0–2); seed 10 year 0 fuel; seed 13 year 0 fertilizer. |
+| `bunx biome check src/farmbench/engine/observe.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/supply-shocks.ts src/farmbench/engine/run-config.ts src/farmbench/engine/facade.ts tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` | **PASS** — 0 errors, 7 pre-existing warnings (`noShadow` / unused imports in untouched regions). |
+| `lat check` | **FAIL (pre-existing repo state)** — 308 diagnostics; no diagnostics reference `lat.md/tools.md` or `lat.md/events-markets.md`, and all new `[[...]]` links resolve. |
+
+Concurrent-tree note: a wider run of
+`tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` showed two unrelated
+failures (`postWorkOrderCosts` expects `order.fieldId`, and ecosystem credit
+settlement cash) from other in-progress workspace edits; the supply-shock tests
+in that file (`rolls shocks once per year`, `advances shocks from the markets
+tick`, `revalidates pending purchases and delays bridge-exposed contracts`,
+`new input orders pay active shock prices and are rationed`) still pass.
+
+New probe output captured at
+`probes/probe-supply-shock-fixes.out`; earlier audit probe outputs were not
+rewritten.

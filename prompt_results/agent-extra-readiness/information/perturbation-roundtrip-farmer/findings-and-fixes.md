@@ -240,3 +240,28 @@ publish and document declared hectare fields).
 | M1 | Medium | Evidence | Success transcript omits `toolCallTranslations` |
 | L1 | Low | Profile strictness | Canonical names accepted under `renamed` |
 | L2 | Low | Units profile | Undeclared hectare argument keys |
+
+---
+
+## Implementation status
+
+Implemented and verified against the current tree (implementation pass).
+
+| ID | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| H1 | High | **Implemented and verified** | `src/farmbench/validity/gates.ts#memoizeVerifiers` (argument-taking hooks passed through); `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (adds `verifyProfileParity`, recomputes both persisted snapshot hashes via `recomputeProfileParityHashes` / `readPersistedStateHash`, exposes `ProductionVerifierResults.profileParity`, and adds a parity check in `productionVerifiersSatisfied`); `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` / `#verifierInputFromArgs` (populates `disclosure.profile` from recomputed hashes; adds `--profile-baseline-run` and `--profile-perturbed-run`); `src/farmbench/cli.ts` help | `probes/probe-04-profile-parity-gate.seed1.ts` re-run: supplied verifier now receives `["h-base","h-other"]` and the mismatch returns `pass:false`; `tests/unit/validity/profile-parity-verifier.test.ts` 4/4 pass (memoized args, missing verifier fails closed, archive id passed, production snapshot recomputation matches/mismatches) |
+| H2 | High | **Implemented and verified** | `src/farmbench/runner/scripted.ts#ScriptedRunOptions` (`perturbation`) and `#perturbedScriptedInvoker` (emits aliases, translates back); `src/farmbench/runner/perturbation-roundtrip.ts` (new deterministic provider-day driver); `src/farmbench/cli/commands/run.ts#runRunCommand` (`--driver scripted_provider`, forwards perturbation to scripted_farm_year, rejects non-baseline perturbation for `noop_loop`); `src/farmbench/cli.ts` help | CLI `run --driver scripted_provider --seed 1 --perturbation baseline` vs `renamed`: both completed, same `stateHash` `044a531923d858cd…`, same NAV `22,135,890`, same skill read hashes, renamed emitted 5 `_v2` calls with 5 recorded translations and no `_v2` in state; `run --seed 1 --perturbation renamed` (noop_loop) exits 2 with the provenance-only message; `tests/unit/runner/perturbation-roundtrip.test.ts` 3/3 pass |
+| H3 | High | **Implemented and verified** | `src/farmbench/runner/perturbation.ts#applyPromptPerturbation` (splits the `(+N more in native schemas)` marker before aliasing; added `visibleToolName`); `src/farmbench/providers/prompt.ts#applyVisibleToolAliases` and `#renderCoreToolSignatures` (whole-token alias projection over template, core signatures and prompt-side alerts; state/observation builders stay canonical) | `probes/probe-03-prompt-surface.seed1.ts` re-run: `corruptedMoreMarker:false`, `plant_field_renamed_in_core:true`, `plant_field_canonical_in_core:false`, marker present; prompt scan over all schema names found 0 canonical leaks; `tests/unit/runner/perturbation-roundtrip.test.ts` and `tests/unit/providers/provider-observability.test.ts` pass |
+| M1 | Medium | **Implemented and verified** | `src/farmbench/providers/session.ts#runProviderDay` successful transcript entry now spreads `toolCallTranslations` like the batch-error branch | `probes/probe-01-roundtrip-provider-day.seed1.ts` re-run: renamed transcript carries the 5 `{requested, canonical}` pairs; parity comparison remains all true; `tests/unit/providers/provider-observability.test.ts` 4/4 pass |
+| L1 | Low | **Implemented and verified** | `src/farmbench/runner/perturbation.ts#translatePerturbedCall` (un-suffixed known canonical names under `renamed` map to an unknown name so `UNKNOWN_TOOL` fires; unknown names are preserved) | `tests/unit/runner/agent-surface.test.ts` perturbation test passes (canonical rejection and unknown-name preservation) |
+| L2 | Low | **Implemented and verified** | `src/farmbench/runner/perturbation.ts#translatePerturbedCall` (passes the hectares hint so declared acre-named fields convert back to acres) and `#applyPromptPerturbation` units hint updated to match | `tests/unit/runner/agent-surface.test.ts` perturbation test passes (`fieldAcres: 10` hectares -> 24.711 acres) |
+
+### Intentional behavior changes
+
+- `--driver noop_loop` now rejects non-baseline `--perturbation` values with exit code 2 instead of silently recording provenance only. Use `--driver scripted_provider` (fast deterministic round trip) or `--driver scripted_farm_year` instead.
+- Under `renamed`, agent-supplied un-suffixed canonical registry tool names now fail as `UNKNOWN_TOOL` rather than silently succeeding. Unknown names are still preserved verbatim.
+- Under `units`, declared acre-named arguments are accepted in hectares and converted to canonical acres on translation; the prompt hint was updated to state this.
+
+### Unverified by design
+
+- Year-scale (`365`-day) parity was not re-run in this environment (same ~10–20 s/simulated-day limitation recorded in [verification.md](verification.md)). No golden/reference artifact was regenerated; none of the changes affect golden hash inputs because perturbation remains prompt/translation-boundary only.

@@ -243,3 +243,57 @@ Severity scale: **Critical** (core-loop blocker, state corruption, harness crash
 - **V-01 (prior High; "caller-filed action/actor/target log strings can satisfy verification record checks because manual log rows have no `workOrderId` binding")** — **closed in current source**. `fileOperationsLog` now requires a bound completed work order for recordable actions and validates action/field/operator; `evaluateVerificationCheck` uses bound work-order ids whenever `state` is supplied, and the only remaining claim path is gated on `state === undefined` (no live caller). Residual policy issue recorded as VRF-12 (machine-filed records satisfy the gate).
 - **V-03** — not re-reported as open; this audit does not find an open defect matching "command append logic correct but `executeCommand` has no live caller" beyond the audit-helper deadness noted in VRF-13 (`lifecycleDutyReadout` has no caller).
 - V-02 and V-04 are not present in the current `prompt_results/agent-readiness-v6/verification-ready-farmer/` tree and their prior text was not available to re-check; no status is claimed for them.
+
+---
+
+## Implementation status
+
+Implemented and verified on **2026-12-31** against the current `src/` tree. All
+16 findings are closed at the root cause; no finding is partial or deferred.
+Regression coverage lives in
+`tests/unit/agent-readiness-v6-verification-ready.test.ts` (VRF-03/04/05/07/09/10/11/13/14/15)
+plus the existing `tests/unit/engine/chain-audit-reachability.test.ts` (VRF-01/06/08),
+`tests/verification-telemetry.test.ts` (VRF-02/16), and the
+`tests/unit/engine/labour-verification-apiary.test.ts` verification suite.
+
+| Id | Severity | Status | Files and symbols changed | Tests / evidence |
+|---|---|---|---|---|
+| VRF-01 | Critical | Implemented and verified | `src/farmbench/engine/chain-audit.ts` — `dutyEvidenceFor`, `stateDerivedDutyEvidence`, `chainAuditTraceable`, `recordChainAudit`; `src/farmbench/engine/verification.ts` — `verificationFieldsFor`, `settleCleanAuditCredit` | `tests/unit/engine/chain-audit-reachability.test.ts` (11 pass) |
+| VRF-02 | High | Implemented and verified | `src/farmbench/season/attempt.ts` — `delegatedReview` on attempt manifest; `src/farmbench/season/orchestration.ts` — `AttemptManifest.delegatedReview`; `src/farmbench/runner/results.ts` — `RunResultRecord.delegatedReview`; `src/farmbench/runner/rankability.ts` — `shouldExcludeFromRanking`, `isRankable` | `tests/verification-telemetry.test.ts` — D-01 delegatedReview on a live attempt and rankability exclusion (8 pass) |
+| VRF-03 | High | Implemented and verified | `src/farmbench/engine/verification.ts` — `calibrationOverdueForMachine`, `evaluateVerificationCheck` (`calibration_check` branch); `src/farmbench/tools/registry/scheduler.ts` — `verify_field` `calibration_overdue` wiring and standalone schema (work-order id optional) | `agent-readiness-v6-verification-ready.test.ts` — overdue `calibration_check` returns `ISSUE_FOUND`/`CALIBRATION_FIX`, debits 5,000c; fresh machine passes |
+| VRF-04 | High | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` — `verify_field` passes `workOrderId: prior.id`; `src/farmbench/engine/verification.ts` — `evaluateVerificationCheck` / `verificationEvidenceForState` use the supplied order | `agent-readiness-v6-verification-ready.test.ts` — undocumented order emits `missing_record:plant`, documented order passes with a later order present |
+| VRF-05 | Medium | Implemented and verified | `src/farmbench/engine/verification.ts` — `verificationResourcesForOrder` reads `lastMachineId`/`lastOperatorId`; `src/farmbench/engine/scheduler/work-orders.ts` — `completeWorkOrder` retains the completing bindings | `agent-readiness-v6-verification-ready.test.ts` — worn prior machine reports `worn_machine:40` with a pristine inspector machine |
+| VRF-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts` — `record_chain_audit` returns persisted `status` plus `requestedStatus` and `record` | `tests/unit/engine/chain-audit-reachability.test.ts` — "record_chain_audit reports the stored status, not the caller claim" |
+| VRF-07 | Medium | Implemented and verified | `src/farmbench/engine/chain-audit.ts` — `chainAuditReport` latest-row lookup scoped to `state.clock.yearIndex`; `src/farmbench/tools/registry/w3-read-tools.ts` — latest-record year scoping | `agent-readiness-v6-verification-ready.test.ts` — a year-0 complete row reports `missing` in year 1 and `traceable` is false |
+| VRF-08 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts` — follow-ups use allowed evidence tools (`file_report`, `manage_livestock`); `src/farmbench/tools/registry/foundation.ts` — invalid `evidenceTool` returns `VALIDATION_ERROR` with `allowedEvidenceTools` | `chain-audit-reachability.test.ts` — `set_premises` writes the `records` duty; `manage_bees inspect` writes `inspect` |
+| VRF-09 | Medium | Implemented and verified | `src/farmbench/engine/verification.ts` — `verificationFieldsFor` computes `allPass`/`openIssue`/issues from current-year outcomes; `settleCleanAuditCredit` shared by `recordVerificationOutcome`, `record_chain_audit`, `file_log_entry`; `src/farmbench/engine/state/invariants-extra.ts` — `assertVerificationState` accepts a credit settled in a prior crop year | `agent-readiness-v6-verification-ready.test.ts` — stale prior-year settled credit does not throw, prior-year issue does not latch the gate |
+| VRF-10 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` — `chainAuditAlerts` wired into `buildObservationTail` alert fan-in; `src/farmbench/engine/lifecycle-chains.ts` — `chainDutyDueDay`; `src/farmbench/tools/registry/w3-read-tools.ts` — per-duty `dueDay`; `src/farmbench/tools/registry.ts` + `input-schema-fallbacks.ts` — `get_lifecycle_duties` advertises `chainId` | `agent-readiness-v6-verification-ready.test.ts` — observation emits `chain:audit_missing` with `get_chain_audit`; duty deadlines ordered; `w3-read-tools.test.ts` passes |
+| VRF-11 | Low | Implemented and verified | `src/farmbench/engine/verification.ts` — removed duplicate in-branch calibration reason pushes (stand_count, spray_card, bin_probe) | `agent-readiness-v6-verification-ready.test.ts` — overdue stand_count yields exactly one `planter_uncalibrated` |
+| VRF-12 | Low | Implemented and verified | `src/farmbench/engine/operations-log.ts` — `fileOperationsLog` upgrades a machine placeholder to an agent filing; duplicate agent filing still `ALREADY_FILED`; `agentLoggedWorkOrderIdsFor` feeds verification | Existing `tests/unit/w4-records.test.ts` / verification suites; `tests/verification-telemetry.test.ts` one-row-per-dispatch check |
+| VRF-13 | Medium | Implemented and verified | `src/farmbench/engine/chain-audit.ts` — `chargeDutyMinutes` charged once per completed duty-year to `wellbeing.workedHoursToday`; `src/farmbench/tools/registry/foundation.ts` — `record_chain_audit` fails closed with `VALIDATION_ERROR` (`owner hours exhausted`) over the owner cap | `agent-readiness-v6-verification-ready.test.ts` — 90-minute duty charges 1.5h once; repeat call charges nothing; exhausted owner is rejected |
+| VRF-14 | Low | Implemented and verified | `src/farmbench/tools/registry/scheduler.ts` — `verify_field` provider schema dropped caller reading properties (readings remain state-derived) | `agent-readiness-v6-verification-ready.test.ts` — exported schema exposes none of `grainMoisturePct`/`rationComponentsFed`/etc. |
+| VRF-15 | Low | Implemented and verified | `src/farmbench/tools/registry/labor-performance.ts` — `failedTasks` includes `reviewState === 'reviewed_bad'` regardless of status, matching `deriveConductProfile` | `agent-readiness-v6-verification-ready.test.ts` — a verified bad-reviewed task appears in `failedReviewTaskIds` |
+| VRF-16 | Low | Implemented and verified | `src/farmbench/engine/verification.ts` — `recordVerificationOutcome` supersedes a same-day delegation record; `src/farmbench/engine/delegation.ts` — delegation outcomes pass `source: 'delegation'` | `tests/verification-telemetry.test.ts` — LCF-07 same-day re-review supersedes prior verdict (8 pass) |
+
+### Intentional behavior changes
+
+- Chain-audit rows are now year-scoped: a prior-year `complete` row is `missing`
+  in the new year until re-evidenced.
+- `record_chain_audit` charges a newly-completed duty's published
+  `timeCostMinutes` to `wellbeing.workedHoursToday` and rejects the completion
+  with `VALIDATION_ERROR` when the owner-hour cap would be exceeded.
+- `get_observation` emits a `chain:audit_missing` alert (medium, or high while a
+  chain window is closing) on open applicable chains with missing rows.
+- `get_lifecycle_duties` now accepts `chainId`/`chain_id` on the public schema and
+  returns per-duty ordered deadlines instead of one season-end day.
+- `verify_field` no longer requires a work-order id in its schema, making the
+  standalone `calibration_check`/`feed_audit` paths reachable by providers.
+
+### Non-blocking note
+
+`tests/unit/tool-schema-parity.test.ts` and
+`tests/unit/v6-observation-schema.test.ts` report unrelated pre-existing
+failures (`sell_spot.basis_cents_per_bu`,
+`enroll_ecosystem_market_season.programId`,
+`manage_livestock action:sell` enabling tool); they are outside this report's
+scope and were not changed here.

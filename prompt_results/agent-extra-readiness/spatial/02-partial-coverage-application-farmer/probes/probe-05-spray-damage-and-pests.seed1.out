@@ -28,7 +28,7 @@
   ],
   "kernelCap": {
     "deposit": 5,
-    "damage": 0.5
+    "damage": 0.7
   },
   "zoneSpray": {
     "z1Damage": 0.2,

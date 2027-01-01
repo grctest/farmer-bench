@@ -101,3 +101,31 @@ Alias normalization verified with a static script: `quantity_bu → quantityBu`,
 1. **No runtime probe.** A fixed-seed public-dispatcher run (e.g. `farm-year-1y`, `rulesetId realism_v1`, 365 days) is needed to turn the technical verdict from source-verified to runtime-probed and to measure persona economics. This requires explicit operator authorisation.
 2. **EM-01 and EM-02 are High** and should be fixed before any economic measurement; EM-03/EM-04/EM-05/EM-06/EM-07 materially affect the loop.
 3. `prior/` and `probes/` (if present in this report folder) were not modified; only the top-level report files named in the prompt were overwritten.
+
+## Implementation verification (2026-12-31)
+
+All fixed findings were verified with focused commands only (no full suite, no repo-wide type check, no build, no golden regeneration).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/sales-tails-delivery.test.ts` | PASS — 8 pass / 0 fail (includes EM-01 ×2, EM-09) |
+| `bun test tests/unit/sales-tails-delivery.test.ts tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` | PASS — 24 pass / 0 fail (adds EM-02, EM-04, EM-06, EM-07, EM-10) |
+| `bun test tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts tests/unit/engine/buyer-standing-authority.test.ts` | PASS — 21 pass / 0 fail (adds EM-05; standing contract) |
+| `bun test tests/unit/contractmarket-fixes-buyer-standing.test.ts tests/unit/engine/enh-slice-26b.test.ts` | PASS — 17 pass / 0 fail (EM-11 updated contract) |
+| `bun test tests/unit/engine/v3-finance-wiring.test.ts` | PASS — 15 pass / 0 fail |
+| `bunx biome check <touched src files>` | 0 new errors; 1 pre-existing format error at `src/farmbench/engine/observe-views.ts:3196` (not in this change) and pre-existing warnings |
+| `bunx biome check <touched test files>` | PASS — 0 errors after `--write` on the touched test files |
+| `lat check` (after editing `lat.md/marketing-channels.md`) | 262 pre-existing repo-wide diagnostics; none reference `ScaleTicket` or `marketing-channels` |
+
+Touched files:
+
+- Source: `src/farmbench/tools/registry/markets-tool-sell-spot.ts`, `src/farmbench/tools/registry-types.ts`, `src/farmbench/tools/registry/logistics.ts`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/buyer-standing.ts`, `src/farmbench/engine/market-system.ts`, `src/farmbench/engine/elevator.ts`, `src/farmbench/tools/registry/market-channels.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/observe.ts`.
+- Docs: `lat.md/marketing-channels.md` (removed expired `ScaleTicket` anchor).
+- Tests: `tests/unit/sales-tails-delivery.test.ts`, `tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts`, `tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts`, `tests/unit/engine/buyer-standing-authority.test.ts`, `tests/unit/contractmarket-fixes-buyer-standing.test.ts`, `tests/unit/engine/enh-slice-26b.test.ts`.
+
+### Still not verified
+
+- **Persona economics (365-day, fixed seed):** still not run; no profitability claim. All technical fixes are unit-test-verified, not runtime-dispatcher-year-probed.
+- **Pre-existing failures seen but outside scope:** a circular import via `src/farmbench/runner/perturbation.ts` → `tools/registry.ts` breaks some tests that enter through `observe-views` (e.g. `tests/standing-pricing.test.ts`); and `observe-views.ts:3196` fails biome formatting. Both predate/are independent of the EM-01..EM-12 fixes.

@@ -1,7 +1,7 @@
 /** Round 45b: layer eggs-per-hen and housing egg premium projection. */
 import { describe, expect, test } from 'bun:test';
-import { createRun } from '../../src/farmbench/index.ts';
 import { herdDecisionProjection } from '../../src/farmbench/engine/observe-alerts.ts';
+import { createRun } from '../../src/farmbench/index.ts';
 
 // @lat: [[unit#Unit test suite#r45b-agent3-egg-projection]]
 const base = await createRun({ seed: 'r45b-egg-projection' });
@@ -12,6 +12,7 @@ const layerHerd = {
   head: 100,
   valueCents: 0,
   housing: 'range' as const,
+  housingId: 'HSG-RANGE',
   poultryCycle: {
     batches: [
       {
@@ -36,10 +37,18 @@ describe('layer egg projection', () => {
     const state = {
       ...base.state,
       clock: { ...base.state.clock, day: 200 },
+      housings: [
+        {
+          id: 'HSG-RANGE',
+          kind: 'freerange',
+          capacityHead: 1500,
+          condition: 100,
+        },
+      ],
       livestock: [layerHerd],
     } as unknown as typeof base.state;
     const decision = herdDecisionProjection(
-      layerHerd as unknown as typeof base.state.livestock[number],
+      layerHerd as unknown as (typeof base.state.livestock)[number],
       state,
     );
     const eggLay = decision.eggLay as

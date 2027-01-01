@@ -42,3 +42,9 @@ The accrual is real and bounded: `round(25 × 100 / 7) = 357c` posted once per N
 
 - Evidence class: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: **partial** — debt accrues and the haircut is computed, but it does not haircut asset value/NAV.
+
+## Post-fix status (2026-12-31)
+
+- F2 fixed: `assetDebtHaircutPct` is applied to the machinery and structures NAV buckets in `src/farmbench/engine/scoring.ts#collectRawSums`, and `get_upkeep` now returns `debtPoints` and `assetHaircutPct`.
+- Evidence: `probes/probe-parts-on-paper.fixed.seed1.out` (NAV 22,151,886c → 21,782,582c; machinery 5,130,000c → 5,001,750c; structures 9,659,882c → 9,418,385c) and `tests/unit/engine/scoring-asset-haircut.test.ts` (2 pass).
+- Final outcome: **pass** — debt accrues and the haircut reaches asset value/NAV.

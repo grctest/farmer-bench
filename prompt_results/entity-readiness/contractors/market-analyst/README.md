@@ -2,22 +2,27 @@
 
 Static audit for the `market_analyst` information provider (prompt:
 `prompts/plan-prompt/contractors-23-market-analyst.md`). Re-derived from the
-current tree on 2026-12-28. No `src/`, `tests/`, catalog, config or `lat.md/`
-file was modified.
+current tree on 2026-12-28. The original audit made no source changes;
+remediation applied afterward is recorded in the Implementation status section
+of [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Verdict
 
-- **Overall: Partially functional.**
+- **Overall: Fully functional** (all originally flagged findings F1–F8 are
+  implemented and verified by targeted unit tests on the current tree; the
+  fixed-seed 365-day dispatcher run was not re-executed in this pass).
   - **Technical support:** the analyst purchase, 1-day lag, Night delivery,
-    50,000 ¢ fee, 0.25 owner-hours, duplicate guard, no-conflict flag and the
-    price / basis / HTA decision bridges are present and internally consistent
-    in source. The `options`, `supply_shock` and `buyer_reputation` topics are
-    advisory-only (no settlement consumer), and one paid request can be
-    silently evicted at the 24-entry pending cap (see findings).
-  - **Economic result:** not re-probed. Source-derived arithmetic only (see
-    [12-profit-repeatability.md](12-profit-repeatability.md)). No fixed-seed
-    365-day dispatcher run was executed; the prompt forbade `bun test` and a
-    live model provider and did not grant probe authorization.
+    50,000 ¢ fee, 0.25 owner-hours, duplicate guard, capacity guard,
+    no-conflict flag, `decisionUsableAt` publication, retained-read lookup and
+    the price / basis / HTA / supply-shock decision bridges are present and
+    verified. Basis settlement no longer shrinks by accuracy; `options` is no
+    longer advertised; advisory-only topics (`yield`, `buyer_reputation`) are
+    documented informational reads that charge owner time only; the
+    `market_news` subscription now costs 60,000 ¢ (not cheaper than one read).
+  - **Economic result:** source-derived arithmetic only. The subscription no
+    longer dominates a single 50,000 ¢ read. A fixed-seed 365-day dispatcher
+    run was not executed in this pass, so no seed-result profitability claim is
+    made.
 
 ## Scope and seed
 

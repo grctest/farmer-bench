@@ -58,3 +58,7 @@ change the observed outcome?
 **Partially ready.** Hail and wind are genuine per-cell inputs on the raster path, but the live zone
 spray commit omits wind and no tool exposes the resulting per-cell weather effects.
 
+**Post-implementation (2026-12-31): fixed.** The live zone spray commit resolves local weather
+(`sprayDecisionWeather`), passes `windMs` and the wind-adjusted setback into `applySprayToZones`,
+and the `sprayDepositCell` doc now names the live grid-tick caller — probe 6 + tests.
+

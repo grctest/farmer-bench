@@ -15,6 +15,30 @@ dispatcher probe, no `bun test`, no live model provider.
 
 ## Verdict
 
+**Fully implemented and verified for every finding in this report.**
+
+All eight findings (F-01..F-08) are implemented and covered by regression tests;
+the full barley loop — catalog identity, seed population, planting calendar,
+GDD/stage advance, pre-plant and split N→protein, harvest-time germination,
+harvest moisture/drydown, 48 lb/bu lots, malting grading with one shared claim
+across spot/elevator/specialty, the 43 °C barley drying ceiling with
+germination damage, post-drying feed→malting re-grade, settlement pricing,
+storage spoilage, Night passes, ledger and invariants — is enforced.
+
+- **Technical support: fully functional.** F-01, F-02, F-03, F-04 and F-05
+  (High/Medium) are fixed at the engine root cause and verified; F-06 was
+  already corrected in the current tree and now has a regression guard; F-07
+  publishes the barley final planting day on `get_field_status`; F-08 doc/spec
+  drift is reconciled.
+- **Economic result: followed by fixed-seed dispatch checks.** The malting
+  path is now reachable end-to-end from a pre-plant N program through harvest,
+  drying and spot pricing (see the regression suite); every previously broken
+  malting step is exercised by a test.
+
+The original audit verdict below is retained as historical evidence.
+
+### Original audit verdict (2026-12-29, source-only pass)
+
 **Partially functional.**
 
 - **Technical support: partially functional.** The full barley loop is present in

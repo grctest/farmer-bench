@@ -110,7 +110,7 @@ describe('per-call commit catalog guard', () => {
         const result = await invokeTool(session, 'get_observation');
         expect(result.ok).toBe(false);
         if (result.ok) throw new Error('expected the catalog guard to reject');
-        expect(result.code).toBe('VALIDATION_ERROR');
+        expect(result.code).toBe('INVARIANT_VIOLATION');
         expect(
           String((result.data as Record<string, unknown>)['message']),
         ).toMatch(/farm state embeds/);

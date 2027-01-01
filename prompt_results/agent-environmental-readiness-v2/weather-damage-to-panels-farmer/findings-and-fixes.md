@@ -168,3 +168,38 @@ for the fixed-seed engine/dispatcher probes listed in [verification.md](verifica
 - Fix: surface `hailSwathIntensity` in the field observation while a hail event
   is active, and consider a hardening/hail-protection flag with a published cost.
 
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree. Targeted
+regression suite: `tests/unit/engine/weather-damage-to-panels-farmer.test.ts`
+(6 pass / 0 fail, 33 assertions).
+
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| H1 — Hail swath not applied to panels/structures | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (`hailLocalSeverity`, energy-site field resolution, `HAIL_BACKGROUND_INTENSITY_SHARE`, `hailDamageForField` risk multiplier); `HAIL_BACKGROUND_INTENSITY_SHARE` moved to `weather.ts` and re-exported from `crop-kill-gates.ts` | Regression test "hail swath reaches the field energy installation, not fieldless yard structures" |
+| H2 — `fire` double-damages structures | High | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#STRUCTURE_DAMAGE_EVENT_IDS` (fire removed; targeted 25% burn remains in `events.ts`) | Regression test "fire burns one target structure without the generic storm double hit" |
+| H3 — Armed/staged events never apply structural damage | High | Implemented and verified | `src/farmbench/engine/events.ts#createEventSystem` (`armedOnsetEvents`, `damageEvents`, storm/structure/outage loops) | Regression test "armed catalog events apply structural damage once on their active tick" |
+| H4 — `get_extreme_outlook` rejects args / throws on catalog ids | High | Implemented and verified | `src/farmbench/engine/calibrated-weather.ts` (`CATALOG_EVENT_TO_EXTREME_ID`, `EXTREME_ID_TO_CATALOG_EVENT`, `resolveCalibratedExtremeId`); `src/farmbench/tools/registry/events.ts#eventsToolEntries` (alias resolution + `UNKNOWN_ID`) | Regression test "get_extreme_outlook resolves catalog aliases and rejects unknown ids" |
+| M1 — `enabledExtremePack` gates only heat dome | Medium | Implemented and verified | `src/farmbench/engine/events.ts` (`catalogEventDisabledByPack` gate in `createEventSystem` and `stagedEventNotices`) | `catalogEventDisabledByPack` assertions in the outlook regression test |
+| M2 — Calibrated hail rate disagrees with catalog | Medium | Implemented and verified | `src/farmbench/tools/registry/events.ts#eventsToolEntries` (catalog `annual_probability` takes precedence; converged `annualProbability = 0.20` for hail) | Outlook regression test asserts `annualProbability` ≈ 0.2 |
+| M3 — `repair_structure` unreachable from starting farm | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery-repair.ts` (`repair_structure`: storm-damaged bypass of construct order, crew gate, same resale-proportional cost); `src/farmbench/tools/input-schema-fallbacks.ts` (audited `harden`/`hardenStorm`) | Regression test "storm-damaged structures are directly repairable and can be hardened" |
+| M4 — Hail warnings do not point at structures | Medium | Implemented and verified | `src/farmbench/catalog/data/events/events.json` (`hail.affected_systems` adds `structures`); `src/farmbench/engine/events.ts#EVENT_TOOL_BY_EVENT_ID` (`hail → get_structure_status`) | Catalog assertion in the outlook regression test |
+| M5 — No storm replay guard on structures | Medium | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` / `#applyMachineStormDamage` (`lastStormDamageEventId`, optional `eventKey`); state augmentation in the same file | Armed-event replay assertion and existing `asset-fixes-infrastructure` F-02 replay test still pass |
+| M6 — Storm damage global and unmitigated | Medium | Implemented and verified | H1 swath localization + H2 fire dedup + `STORM_PROTECTED_DAMAGE_FACTOR = 0.5` / `stormProtected` on `StructureState` | Hail-energy damage test plus `harden=true` repair test |
+| L1 — `get_field_status` hides energy conversion | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#getFieldStatus` (`energy: { technology, siteId, installedDay, condition, conditionFactor, enablingTool }`) | Regression test "structure filter and field energy block are observable" |
+| L2 — Observation lacks `capacityFactor` on structures | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` structure projection; `src/farmbench/engine/observe.ts` `infrastructure.structures` type | Regression test asserts `infrastructure.structures[0].capacityFactor` is numeric |
+| L3 — `get_structure_status` ignores filters | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts#get_structure_status` (explicit `inputSchema`; `structureId`/`structure_id` filter; unknown id → `UNKNOWN_ID`) | Regression test asserts filtered result and unknown-id refusal |
+| L4 — No per-field swath readout or hardening | Low | Implemented and verified | `src/farmbench/tools/registry/observability.ts#hailOutlookForField` (`hailActive`, `activeSwathIntensity01`); `machinery-repair.ts#repair_structure` (`harden` pricing + `stormProtected`) | `get_field_status`/`repair_structure` regression tests |
+
+### Intentional value changes
+
+- Storm/hail damage to field-less yard structures is now the published
+  `HAIL_BACKGROUND_INTENSITY_SHARE` (0) when the events system threads its seed;
+  the hail swath is the only hail authority. Direct engine calls with no seed
+  retain the legacy regional severity for deterministic unit tests.
+- `fire` no longer takes the generic 40% storm pass; only the targeted 25% burn
+  applies.
+- Structures repaired with `harden=true` pay an extra 5% of full-condition value
+  and take half future storm damage (`stormProtected`).
+
+

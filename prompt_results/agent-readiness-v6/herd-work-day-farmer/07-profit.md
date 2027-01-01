@@ -1,6 +1,10 @@
 # 07 — Profit
 
-**Stage status: Not viable as a standalone 365-day strategy on the opening
+**Post-remediation status (2026-12-31): Fully functional (technical); economics
+re-derived below.** HWD-02, HWD-03 and HWD-04 are implemented and verified; no
+365-day probe was run.
+
+**Pre-remediation snapshot (2026-12-29): Not viable as a standalone 365-day strategy on the opening
 scenario (source-derived).** Every muster posts a real cash cost; the returns are
 information (weigh), a +1-health care task (trim), a temporary health bump plus
 a withdrawal block (drench), and cold-chain protection (no direct revenue). The

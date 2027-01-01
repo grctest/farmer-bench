@@ -4,12 +4,17 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
+  briefQualityFor,
+  consultationAlerts,
   consultationIsFresh,
   consultationsFor,
+  consultEnablingTool,
+  contractReviewActive,
   contractReviewBlock,
   contractReviewFor,
   contractReviewVerdict,
   requestConsultation,
+  resolveSecondOpinion,
   SPECIALISTS,
   STALE_ADVICE_DAYS,
 } from '../../../src/farmbench/engine/consultation.ts';
@@ -17,6 +22,11 @@ import {
   addInfoDays,
   infoNotExpired,
 } from '../../../src/farmbench/engine/info-state.ts';
+import { signForwardContract } from '../../../src/farmbench/engine/marketing-contracts.ts';
+import {
+  createNegotiationSession,
+  submitNegotiationOffer,
+} from '../../../src/farmbench/engine/negotiation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -26,6 +36,7 @@ import {
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
+import { lotSettlementGuard } from '../../../src/farmbench/tools/settlement-guard.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-lawyer]]
 const SEED = 'contractors-lawyer';
@@ -79,7 +90,7 @@ function resolved(state: FarmState, seed: string): FarmState {
 
 function findResolved(
   state: FarmState,
-  verdict: 'blocked' | 'clear',
+  verdict: 'blocked' | 'clear' | 'downgraded',
 ): FarmState {
   for (let index = 0; index < 200; index += 1) {
     const candidate = resolved(state, `${SEED}:${index}`);
@@ -98,6 +109,19 @@ function sellDirect(state: FarmState): ToolInvocationResult {
     { channel: 'contract_channel', crop: 'corn' },
     undefined,
   );
+}
+
+function cornLot(id = 'L-LAWYER-CORN'): FarmState['inventory'][number] {
+  return {
+    id,
+    productId: 'corn',
+    quantity: 1_000,
+    unit: 'bu',
+    valueCents: 500_000,
+    grade: 'US No. 2',
+    moisturePct: 14,
+    storageStructureId: 'elevator',
+  } as FarmState['inventory'][number];
 }
 
 describe('lawyer consultancy fixes', () => {
@@ -163,8 +187,8 @@ describe('lawyer consultancy fixes', () => {
     const clear = findResolved(long.state, 'clear');
     expect(contractReviewFor(blocked)?.verdict).toBe('blocked');
     expect(contractReviewFor(clear)?.verdict).toBe('clear');
-    expect(sellDirect(blocked).code).toBe('CONTRACT_REVIEW_REQUIRED');
-    expect(sellDirect(clear).code).not.toBe('CONTRACT_REVIEW_REQUIRED');
+    expect(sellDirect(blocked).code).toBe('LEGAL_CONTRACT_REVIEW_BLOCKED');
+    expect(sellDirect(clear).code).not.toBe('LEGAL_CONTRACT_REVIEW_BLOCKED');
     expect(contractReviewBlock(clear)).toBeNull();
     expect(() => assertStateInvariants(blocked)).not.toThrow();
   });
@@ -249,7 +273,7 @@ describe('lawyer consultancy fixes', () => {
     };
     expect(consultationIsFresh(request, onExpiry.clock)).toBe(true);
     expect(contractReviewBlock(onExpiry)?.code).toBe(
-      'CONTRACT_REVIEW_REQUIRED',
+      'LEGAL_CONTRACT_REVIEW_BLOCKED',
     );
     const afterExpiry = addInfoDays(
       { yearIndex: request.expiresYearIndex, day: request.expiresDay },
@@ -259,12 +283,12 @@ describe('lawyer consultancy fixes', () => {
       ...blocked,
       clock: clockOn(blocked, afterExpiry.yearIndex, afterExpiry.day),
     };
-    const gate = contractReviewBlock(stale);
-    expect(gate?.code).toBe('CONSULT_STALE');
-    expect(gate?.enablingTool).toBe('manage_consultation');
-    expect(dataOf(sellDirect(stale))['enablingTool']).toBe(
-      'manage_consultation',
-    );
+    // A stale review is advisory-only: it warns through observation instead of
+    // hard-blocking a sale forever (LAW-08).
+    expect(contractReviewBlock(stale)).toBeNull();
+    expect(
+      dataOf(sellDirect(stale))['enablingTool'] !== 'manage_consultation',
+    ).toBe(true);
   });
 
   test('LAW-04 negative: absent and legacy seams stay neutral', async () => {
@@ -416,5 +440,310 @@ describe('lawyer consultancy fixes', () => {
     };
     expect(infoNotExpired(record, expiry)).toBe(true);
     expect(infoNotExpired(record, addInfoDays(expiry, 1))).toBe(false);
+  });
+});
+
+describe('lawyer entity-readiness remediation (LAW-06/08..16)', () => {
+  test('LAW-06 positive: sell_spot and the shared outlet guard enforce the review', async () => {
+    const catalog = await loadCatalogBundle();
+    const state = await base();
+    const short = book(state, SHORT_BRIEF);
+    if (short.code !== 'OK') throw new Error('booking failed');
+    const blocked = findResolved(short.state, 'blocked');
+    const lot = cornLot();
+    const blockedWithLot = {
+      ...blocked,
+      inventory: [...blocked.inventory, lot],
+    };
+    const sellSpot = findTool('sell_spot');
+    if (sellSpot === undefined) throw new Error('missing sell_spot');
+    const refused = sellSpot.invoke(
+      blockedWithLot,
+      { crop: 'corn', lotId: lot.id },
+      { catalog, seed: SEED },
+    );
+    expect(refused.code).toBe('LEGAL_CONTRACT_REVIEW_BLOCKED');
+    const guard = lotSettlementGuard({
+      state: blocked,
+      lots: [lot],
+      foodSafety: false,
+      graded: false,
+      byproduct: false,
+      pest: false,
+      lien: false,
+    });
+    expect(guard?.code).toBe('LEGAL_CONTRACT_REVIEW_BLOCKED');
+    const noReview = { ...state, inventory: [...state.inventory, lot] };
+    expect(
+      lotSettlementGuard({
+        state: noReview,
+        lots: [lot],
+        foodSafety: false,
+        graded: false,
+        byproduct: false,
+        pest: false,
+        lien: false,
+      }),
+    ).toBeNull();
+    const allowed = sellSpot.invoke(
+      noReview,
+      { crop: 'corn', lotId: lot.id },
+      { catalog, seed: SEED },
+    );
+    expect(allowed.code).not.toBe('LEGAL_CONTRACT_REVIEW_BLOCKED');
+  });
+
+  test('LAW-06 negative: cancel publishes refunded/forfeited fields', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const request = consultationsFor(booked.state)[0];
+    if (request === undefined) throw new Error('missing request');
+    const pending = invoke(booked.state, { action: 'cancel', id: request.id });
+    expect(pending.code).toBe('OK');
+    expect(dataOf(pending)['refunded']).toBe(true);
+    expect(dataOf(pending)['forfeitedCents']).toBe(0);
+    const afterArrival: FarmState = {
+      ...booked.state,
+      clock: clockOn(
+        booked.state,
+        request.arrivalYearIndex,
+        request.arrivalDay,
+      ),
+    };
+    const forfeited = invoke(afterArrival, {
+      action: 'cancel',
+      id: request.id,
+    });
+    expect(forfeited.code).toBe('OK');
+    expect(dataOf(forfeited)['refunded']).toBe(false);
+    expect(dataOf(forfeited)['forfeitedCents']).toBe(
+      SPECIALISTS.lawyer.costCents,
+    );
+  });
+
+  test('LAW-08 positive: a clear review improves contract terms by more than the fee', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const clear = findResolved(booked.state, 'clear');
+    expect(contractReviewActive(clear)).toBe(true);
+    const control = {
+      ...clear,
+      extendedSystems: { ...clear.extendedSystems, consultations: undefined },
+    } as unknown as FarmState;
+    expect(contractReviewActive(control)).toBe(false);
+    const input = {
+      cropId: 'corn',
+      buyer: 'elevator',
+      quantity: 5_000,
+      unit: 'bu',
+      basePriceCentsPerUnit: 500,
+      deliveryDay: 200,
+      type: 'min_price' as const,
+    };
+    const without = signForwardContract(control, input);
+    const withReview = signForwardContract(clear, input);
+    const withoutData = without.data as Record<string, unknown>;
+    const withData = withReview.data as Record<string, unknown>;
+    expect(without.code).toBe('OK');
+    expect(withReview.code).toBe('OK');
+    expect(withData['contractReviewApplied']).toBe(true);
+    expect(withoutData['contractReviewApplied']).toBe(false);
+    const benefit =
+      (Number(withData['priceCentsPerUnit']) -
+        Number(withoutData['priceCentsPerUnit'])) *
+        input.quantity +
+      (Number(withoutData['signingFeeCents']) -
+        Number(withData['signingFeeCents']));
+    expect(benefit).toBeGreaterThan(SPECIALISTS.lawyer.costCents);
+  });
+
+  test('LAW-09 positive: downgraded is a distinct strict-contract refusal', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const downgraded = findResolved(booked.state, 'downgraded');
+    expect(
+      contractReviewBlock(downgraded, { denyDowngraded: true })?.code,
+    ).toBe('LEGAL_CONTRACT_REVIEW_DOWNGRADED');
+    expect(contractReviewBlock(downgraded)).toBeNull();
+    expect(sellDirect(downgraded).code).toBe(
+      'LEGAL_CONTRACT_REVIEW_DOWNGRADED',
+    );
+  });
+
+  test('LAW-10 positive: a cleared second opinion resolves a blocked review', async () => {
+    const state = await base();
+    const short = book(state, SHORT_BRIEF);
+    if (short.code !== 'OK') throw new Error('booking failed');
+    const blocked = findResolved(short.state, 'blocked');
+    const id = consultationsFor(blocked)[0]?.id ?? '';
+    let cleared: FarmState | undefined;
+    for (let index = 0; index < 100 && cleared === undefined; index += 1) {
+      const result = resolveSecondOpinion(
+        blocked,
+        id,
+        blocked.clock,
+        `${SEED}:second:${index}`,
+      );
+      if (
+        result.ok &&
+        consultationsFor(result.state).find((item) => item.id === id)
+          ?.secondOpinion?.cleared === true
+      ) {
+        cleared = result.state;
+      }
+    }
+    if (cleared === undefined) throw new Error('no clearing second opinion');
+    const opinion = consultationsFor(cleared).find(
+      (item) => item.id === id,
+    )?.secondOpinion;
+    if (
+      opinion?.eligibleYearIndex === undefined ||
+      opinion.eligibleDay === undefined
+    ) {
+      throw new Error('missing second-opinion eligibility');
+    }
+    const atEligible: FarmState = {
+      ...cleared,
+      clock: clockOn(cleared, opinion.eligibleYearIndex, opinion.eligibleDay),
+    };
+    expect(contractReviewFor(atEligible)?.verdict).toBe('clear');
+    expect(contractReviewBlock(atEligible)).toBeNull();
+  });
+
+  test('LAW-11 positive: contract advice names contract tools, never crop tools', async () => {
+    const state = await base();
+    const short = book(state, SHORT_BRIEF);
+    if (short.code !== 'OK') throw new Error('booking failed');
+    const blocked = findResolved(short.state, 'blocked');
+    const blockedRecord = consultationsFor(blocked)[0];
+    if (blockedRecord === undefined) throw new Error('missing record');
+    expect(consultEnablingTool(blockedRecord, blocked.clock)).toBe(
+      'manage_consultation action=resolve_second_opinion',
+    );
+    const long = book(state, LONG_BRIEF);
+    if (long.code !== 'OK') throw new Error('booking failed');
+    const clear = findResolved(long.state, 'clear');
+    const clearRecord = consultationsFor(clear)[0];
+    if (clearRecord === undefined) throw new Error('missing record');
+    expect(consultEnablingTool(clearRecord, clear.clock)).not.toMatch(
+      /spray_field|scout_field|record_crop_plan/u,
+    );
+  });
+
+  test('LAW-12 positive: a clear review gives a bounded negotiation leverage', async () => {
+    const catalog = await loadCatalogBundle();
+    const profile = catalog.negotiation?.profiles?.[0];
+    if (profile === undefined) throw new Error('missing negotiation profile');
+    const session = createNegotiationSession({
+      seed: 'lawyer-negotiation',
+      sessionId: 'S-LAW',
+      profile,
+      counterpartyId: 'elevator',
+      subjectKind: 'output',
+      fairPriceCents: 1_000,
+      relationshipScore: 50,
+      openedYearIndex: 0,
+      openedDay: 1,
+    });
+    let changed = false;
+    for (let priceCents = 1; priceCents <= 2_000; priceCents += 1) {
+      const baseOffer = submitNegotiationOffer({
+        session,
+        profile,
+        fairPriceCents: 1_000,
+        priceCents,
+        yearIndex: 0,
+        day: 1,
+      });
+      const withLegal = submitNegotiationOffer({
+        session,
+        profile,
+        fairPriceCents: 1_000,
+        priceCents,
+        yearIndex: 0,
+        day: 1,
+        legalReviewClear: true,
+      });
+      if (
+        baseOffer.code !== withLegal.code ||
+        baseOffer.counterOfferCents !== withLegal.counterOfferCents
+      ) {
+        changed = true;
+        break;
+      }
+    }
+    expect(changed).toBe(true);
+  });
+
+  test('LAW-13 positive: lawyer refusal uses a legal-specific code', async () => {
+    const state = await base();
+    const short = book(state, SHORT_BRIEF);
+    if (short.code !== 'OK') throw new Error('booking failed');
+    const blocked = findResolved(short.state, 'blocked');
+    expect(contractReviewBlock(blocked)?.code).toBe(
+      'LEGAL_CONTRACT_REVIEW_BLOCKED',
+    );
+    expect(contractReviewBlock(blocked)?.code).not.toBe(
+      'CONTRACT_REVIEW_REQUIRED',
+    );
+  });
+
+  test('LAW-14 positive: observation warns about a blocked or expiring review', async () => {
+    const state = await base();
+    const short = book(state, SHORT_BRIEF);
+    if (short.code !== 'OK') throw new Error('booking failed');
+    const blocked = findResolved(short.state, 'blocked');
+    expect(
+      consultationAlerts(blocked).some((alert) =>
+        alert.id.endsWith(':contract-blocked'),
+      ),
+    ).toBe(true);
+    const request = consultationsFor(blocked)[0];
+    if (
+      request === undefined ||
+      request.expiresYearIndex === undefined ||
+      request.expiresDay === undefined
+    ) {
+      throw new Error('missing expiry');
+    }
+    const expiring: FarmState = {
+      ...blocked,
+      clock: clockOn(blocked, request.expiresYearIndex, request.expiresDay - 3),
+    };
+    expect(
+      consultationAlerts(expiring).some((alert) =>
+        alert.id.endsWith(':expiring'),
+      ),
+    ).toBe(true);
+  });
+
+  test('LAW-15 positive: no-conflict lawyer confidence is not bias-discounted', async () => {
+    const state = await base();
+    const booked = book(state, LONG_BRIEF);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    let highest = 0;
+    for (let index = 0; index < 80; index += 1) {
+      const resolvedState = resolved(booked.state, `${SEED}:bias:${index}`);
+      const confidence = consultationsFor(resolvedState)[0]?.confidence ?? 0;
+      if (confidence > highest) highest = confidence;
+    }
+    expect(highest).toBeGreaterThan(0.9);
+    expect(briefQualityFor('contract', LONG_BRIEF)).toBeGreaterThan(0.95);
+  });
+
+  test('LAW-16 positive: contract brief content beats raw length', () => {
+    const structured =
+      'Review this grain supply contract for lien exposure, payment terms and delivery obligations';
+    const filler = 'a'.repeat(structured.length);
+    expect(briefQualityFor('contract', structured)).toBeGreaterThan(
+      briefQualityFor('contract', filler),
+    );
+    expect(briefQualityFor('contract', filler)).toBeLessThan(0.75);
+    expect(briefQualityFor('contract', 'x'.repeat(4_000))).toBeLessThanOrEqual(
+      1,
+    );
   });
 });

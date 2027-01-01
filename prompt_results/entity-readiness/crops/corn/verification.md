@@ -138,3 +138,36 @@ All resolved: `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/land-water
 - Unexported anchors: 0
 - `lat.md` references unresolved: 0
 - Runtime probes: 0
+
+## Post-implementation verification (2027-01-01)
+
+Re-ran targeted checks after implementing F-01..F-07. The historical probe
+section above is preserved; the zero-caller-anchor status has changed.
+
+### Anchor re-check
+
+- `weatherYearFor` — no longer exported by `src/farmbench/engine/weather.ts`
+  (`rg -n weatherYearFor src/` exits 1; matches remain only in prompt text).
+- `greenSnapFactor` — now called from `src/farmbench/engine/agronomy.ts`
+  (whole-field `physicalQualityRaw` fold and zone `physicalQuality`).
+- `advanceStandDayWithClimate` — live caller in
+  `src/farmbench/engine/observe-views.ts` (`nextDayProjection`).
+- Zero-caller anchors in corn scope: **0**.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-corn-impl.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn-early.test.ts` | 16 pass, 2 fail (pre-existing, unrelated to this work: CE-04 `DEADLINE_PASSED`, CE-05 `corn_full_110rm` expectation) |
+| `bun test tests/unit/engine/calibrated-agronomy.test.ts` | 7 pass, 1 fail (pre-existing `spring_grain` min-soil-temp assertion, unrelated) |
+| `bun test tests/unit/catalog/crops.test.ts tests/unit/catalog/cross-references.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/crop-completion.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/zone-rollup-readiness.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-soybean.test.ts` | 14 pass, 0 fail |
+| `bunx biome check <15 touched files>` | 0 errors (warnings only) |
+
+No full-suite, type check, build, golden recomputation or reference-year run was
+executed (scope-limited compute, per instructions). No golden/reference artifacts
+changed by these edits.

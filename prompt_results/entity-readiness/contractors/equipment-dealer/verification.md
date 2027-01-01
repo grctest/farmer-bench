@@ -159,3 +159,31 @@ broken anchor.)
 - Runtime probes: 0 (not re-probed).
 - Findings: 2 Medium, 6 Low (one economic).
 
+## Implementation verification (2026-12-31)
+
+Targeted checks run after the EQD-01..EQD-08 fixes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/dealer-quote.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-equipment-dealer.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts` | 15 pass / 0 fail |
+| `bunx biome check <14 touched files>` | exit 0, 9 pre-existing warnings |
+| `bunx lat check` | ran to completion; 285 pre-existing repo-wide diagnostics, none referencing the changed files |
+| scoped `tsc --noEmit` (temporary 14-file tsconfig) | timed out at 120 s (environment-limited; not a whole-repo type check) |
+
+Regression file added:
+`tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts`
+covering EQD-01 (quote charge authority and repair quote), EQD-02 (precision
+and farm needs), EQD-04 (B/D financing quotes), EQD-05 (tax-basis clearing),
+EQD-06 (observation projection and free read-back), EQD-07 (per-row lead-time
+map and fallback) and EQD-08 (used NAV mark and anti-flip). EQD-03 is covered
+by the updated ED-08 natural replay test in
+`contractors-equipment-dealer.test.ts`.
+
+No `bun run golden:update`, reference regeneration or API-manifest
+regeneration was run. No golden artifact references the dealer quote or advice
+recommendation, so no golden comparability impact was identified (the
+noop-golden canary hashes were not recomputed).
+
+

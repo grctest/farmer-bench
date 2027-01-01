@@ -6,10 +6,10 @@ Method: source-first verification. Evidence class `source-verified` only — run
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| F-O1 | Medium | Controlled-retention age ramp never reaches the effective drainage coefficient | Open |
-| F-O2 | Low | Blocked outlet is invisible in `manage_water_ops status` and raises no water-ops alert | Open |
-| F-O3 | Low | `lat.md` claims trafficability gates GDD; agronomy does not implement it | Open |
-| F-O4 | Low | No fixed-seed controlled-vs-free yield/work-window/leaching comparison (F-D2) | Open |
+| F-O1 | Medium | Controlled-retention age ramp never reaches the effective drainage coefficient | Implemented and verified (see Implementation status) |
+| F-O2 | Low | Blocked outlet is invisible in `manage_water_ops status` and raises no water-ops alert | Implemented and verified (see Implementation status) |
+| F-O3 | Low | `lat.md` claims trafficability gates GDD; agronomy does not implement it | Implemented and verified — documentation already aligned |
+| F-O4 | Low | No fixed-seed controlled-vs-free yield/work-window/leaching comparison (F-D2) | Implemented and verified (see Implementation status) |
 
 ## F-O1 — Medium — Controlled-retention age ramp never reaches the effective drainage coefficient
 
@@ -72,3 +72,20 @@ Method: source-first verification. Evidence class `source-verified` only — run
 - **O-1 (NAV valuation of a management choice).** Switching a tile from `free` to `controlled` immediately lowers `fieldTileValueCents` by 35% (65% for a blocked outlet) because `scoring.ts:833` ratchets the asset to `effective/design`. Source-verified, consistent with the "condition- and effective-coefficient-priced" comment, but it taxes an otherwise conservation-minded setting. Recorded as an economic observation, not a bug.
 - **O-2 (Compounding holds).** A controlled outlet lowers drainage in two independent ways — the retention threshold in `tileDrainageForSoilWater` and the 0.65 coefficient cap — which is a design choice, not a defect. Worth documenting if F-O1 is fixed so the ramp and the cap are intentional.
 - **F-D1 re-check.** `registry/infrastructure.ts` now projects `outletControl`, `outletBlocked`, `outletSetDay` and `retentionPct` (lines 1107-1112), and `get_field_status` discloses mode/blocked (`observe-views.ts:5675-5680`). Resolved; not re-reported.
+
+## Implementation status (2026-01-01)
+
+All four findings are now implemented and verified with targeted engine regression tests. Work started from an already-partially-remediated tree (the current-day threading of F-O1 and the status blocked-row projection of F-O2 were already present); this pass closed the remaining gaps.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-O1 | Medium | Implemented and verified | `src/farmbench/engine/tile-drainage.ts#outletControlFactor` and `#effectiveDrainageCoefficientMmPerDay` now take an optional `wetness?: { waterMm; fieldCapacityMm }` and forward it to `controlledDrainageRetention`; `#tileReopensField` passes wetness; a blocked outlet (`outletBlocked === true`) no longer compounds the controlled-retention factor (`control` is 1 when blocked). | `tests/unit/engine/controlled-drainage-outlet-readiness.test.ts` → `F-O1 ...` (2 tests): age ramp `day 1 = design × 0.65`, `day 30 = design × 0.40`; wet release `waterMm 250 / fieldCapacity 200 → design`; free = design; blocked = `design × 0.25` with and without `controlled`; tile-less = 0. |
+| F-O2 | Low | Implemented and verified | `src/farmbench/engine/water-operations.ts#waterOpsAlerts` raises `waterops:outlet_blocked:<fieldId>` with `enablingTool: 'manage_water_ops action:unblock'`; `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` branches its `enablingTool` to `'manage_water_ops action:unblock'` when `drainage.outletBlocked === true`. (The status outlet projection already included blocked-only rows and `outletBlocked`.) | `F-O2 ...` (2 tests): `manage_water_ops action:status` returns an outlet row with `outletBlocked: true` and `alerts` contains `waterops:outlet_blocked:<fieldId>`; the water alert's `enablingTool` is `manage_water_ops action:unblock`; `get_drainage_status` names `manage_water_ops action:unblock`. |
+| F-O3 | Low | Implemented and verified (documentation aligned) | No source change. `lat.md/crops.md#Crop development` states "GDD accrues whenever the thermal gate is open (frost stops it); trafficability gates fieldwork and work windows rather than thermal accumulation", which matches `src/farmbench/engine/agronomy.ts` (`cropGdd` gates on `frost` only). The audit's quoted sentence is stale; F-07 of the mud-trafficability remediation already aligned the doc. | Source read: `lat.md/crops.md:57`, `agronomy.ts` `cropGdd` = `field.cropStand === undefined || frost ? 0 : quarterlyCropGdd(...)`. |
+| F-O4 | Low | Implemented and verified | New seed-pinned regression in `tests/unit/engine/controlled-drainage-outlet-readiness.test.ts` (`F-O4 ...`). | Uses `createRun({ seed: 'scenario-farm-year' })` and the seeded day-107 storm via `settleFieldWeatherAndSoil`: controlled drain (1.76 mm) < free drain (3.00 mm), controlled leaching < free leaching, controlled trafficability gain (`0.10`) ≤ free (`0.25`), controlled `trafficable: false` vs free `true`; the undrained control returns identical soil water for both modes. |
+
+### Intentional behaviour changes
+
+- **Blocked outlet no longer compounds a controlled outlet's retention.** `effectiveDrainageCoefficientMmPerDay` returns the blocked 0.25 (aging to 0.10) throttle alone when `outletBlocked === true`, rather than multiplying in controlled retention as well (F-O1 negative scenario: "a blocked outlet must remain design × 0.25 independent of retention").
+- **Wet-period release reaches the effective coefficient** when the caller supplies the soil water/field-capacity pair (F-O1); the existing drainable-share release in `tileDrainageForSoilWater` is unchanged.
+- **NOT re-verified here (pre-existing base failures, out of scope):** `tests/unit/engine/controlled-drainage-remediation.test.ts` has one failing test, "shipped-seed storm wetness reaches the waterlogging band and retention costs yield", at `expect(controlled).toBeLessThan(free)`. It fails on `HEAD` because `DRAINED_WATERLOGGING_RELIEF_WFPS = 0.1` and `WATERLOGGING_PRE_DRAIN_ONSET_FRACTION = 0.85` make both factors 1.0 at wetness 0.885; `drainedWaterloggingFactor` and those constants are unchanged in the working tree. Also unrelated: 2 pre-existing failures in `tests/unit/engine/v3-owner-wave-fixes.test.ts` (information-domain opportunities, herd diagnostics).

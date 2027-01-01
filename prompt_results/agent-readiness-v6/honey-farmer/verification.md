@@ -162,3 +162,58 @@ exports `product`/`product_id`, `quantity`/`qty`, `channel`, `schedulePickup`, `
 - Remaining blocker for a runtime verdict: operator authorization for a minimal fixed-seed
   dispatcher run.
 
+---
+
+## Remediation verification (2026-12-31)
+
+Every command below was run from `/workspace/farmer-bench` with a 180 s timeout unless noted.
+Nothing in the full-suite, whole-repo type check, build, benchmark or golden-regeneration set was
+run.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-honey-farmer.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/runner/apiary-contract-tools.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/runner/apiary-tools.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/apiary-hive-management.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/w3-apiary.test.ts` | 12 pass, 0 fail |
+| `bun test tests/apiary-economics.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/runner/pollination-contract-timing-readiness.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/apiary-bloom-calendar.test.ts` | 13 pass, 1 fail (pre-existing F1 purity expectation, see below) |
+| `bun test tests/unit/tools/schema-handler-parity.test.ts` | 8 pass, 1 fail (pre-existing unrelated vocabulary test) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail (pre-existing unrelated `sell_spot.basis_cents_per_bu`) |
+
+### Static formatting
+
+`bunx biome check` on the touched files reported only formatting findings introduced by this pass;
+`bunx biome format --write` was applied to those files and the check re-run cleanly (pre-existing
+warnings in untouched areas remain).
+
+### Fixed-seed apiary driver probes
+
+| Command | Result |
+|---|---|
+| `bun /tmp/driver-probe.ts` (30-day `apiary_season_loop`, seed `loop-accept`) | completed; `choresOk=210`, `choresRejected=0`, `ticks=120`, terminal NAV 17,043,976 c vs opening 22,178,500 c |
+| `bun scripts/apiary-reference.ts --seeds 1 --days 120` | wrote `docs/reference/apiary-baseline.json`: seed 1, outcome `completed`, ticks 480, choresOk 690, choresRejected 1, opening NAV 22,178,500 c, terminal NAV 16,011,680 c, ratio 0.722 (within the 0.5–2 interim band), artifactHash `30493f45b375fc13743f1325f8dc0990fc8502377b74d74ce0392609c65b009a` |
+| `bun scripts/apiary-reference.ts --seeds 1 --days 365` (with `timeout 180`) | killed at 180 s before writing — the day tick alone costs ~1.7 s/day here, so a 365-day run is a ~10-minute command |
+
+### Pre-existing failures observed (not caused by this remediation)
+
+- `tests/unit/engine/apiary-bloom-calendar.test.ts` F1 "the apiary tick persists bloom-derived
+  honey quality" expects floral purity 88 from bloom, but commit `cd853ab7b` replaced that with the
+  flat `HONEY_STORAGE_DEFAULTS.floralPurityPct` (92). The file `bees-winter-storage.ts` was not
+  modified by this pass and the test is stale against that earlier commit.
+- `tests/unit/tools/schema-handler-parity.test.ts` "handler argument reads are covered by the
+  global key vocabulary" fails on a list of keys added by other tools/commits (e.g. `recordKind`,
+  `truckLoads`, `sowCount`) that are absent from `ALL_TOOL_ARG_KEYS`.
+- `tests/unit/tool-schema-parity.test.ts` "no generated tool advertises a rejected caller price
+  alias" fails on `sell_spot.basis_cents_per_bu`, unrelated to this scope.
+
+### Schema introspection re-run
+
+`exportToolSchemas()` for `manage_bees` now resolves every previously missing handler key:
+`site`, `quantityKg` (via `quantity_kg`), `quantityL`, `distanceKm`, `force`, `smokeIndex`,
+`actionId`, `idempotencyKey`, `labourRateCentsPerHour`.
+

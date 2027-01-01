@@ -46,7 +46,7 @@ import {
 import type {
   AutonomyMode,
   BatchCall,
-  type ConsoleCallView,
+  ConsoleCallView,
   CreateSessionRequest,
   InboxEntityRefView,
   InboxEntryView,
@@ -1328,16 +1328,14 @@ export class HumanSession {
     const transcript = this.toolSession?.transcript ?? [];
     const results: ToolEnvelopeSummary[] = [];
     this.completeConsoleCalls(
-      transcript
-        .slice(pending.transcriptLength)
-        .flatMap((entry) =>
-          entry.toolCalls.map((name) => ({
-            ok: entry.errorCode === null,
-            code: entry.errorCode ?? '',
-            data: undefined,
-            name,
-          })),
-        ),
+      transcript.slice(pending.transcriptLength).flatMap((entry) =>
+        entry.toolCalls.map((name) => ({
+          ok: entry.errorCode === null,
+          code: entry.errorCode ?? '',
+          data: undefined,
+          name,
+        })),
+      ),
     );
     for (const entry of transcript.slice(pending.transcriptLength)) {
       for (const name of entry.toolCalls) {
@@ -1418,7 +1416,12 @@ export class HumanSession {
     const outcome = this.farmOutcome ?? 'agent_failure';
     let failureReason: unknown;
     try {
-      opened.store.writeSnapshot(this.identity.runId, toolSession.run.state);
+      opened.store.writeSnapshot(
+        this.identity.runId,
+        toolSession.run.state,
+        undefined,
+        toolSession.run.catalog,
+      );
       await this.writeHumanIndex();
       await writeFile(
         join(opened.directory, 'inbox.json'),
@@ -1627,6 +1630,7 @@ export class SessionManager {
           seed,
           catalogHash: run.catalogHash,
           state: run.state,
+          catalog: this.context.catalog,
           snapshotMode: 'phase',
           snapshotRetention: 2_920,
         },
@@ -1768,6 +1772,7 @@ export class SessionManager {
           seed: source.seed,
           catalogHash: source.catalogHash,
           state: source.state,
+          catalog: this.context.catalog,
           snapshotMode: 'phase',
           snapshotRetention: 2_920,
         },

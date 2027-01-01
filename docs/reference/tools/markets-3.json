@@ -13,80 +13,82 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliverySlot": {
+          "type": "string",
+          "maxLength": 65536
         },
         "delivery_day": {
           "type": "number"
         },
         "delivery_slot": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "document": {
-          "type": "string"
-        },
-        "documentId": {
-          "type": "string"
-        },
-        "documentIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "documents": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "filedDocuments": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
+        "priceBasis": {
+          "type": "string",
+          "maxLength": 65536
         },
         "price_basis": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "programme": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "programme_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Committed quantity in the programme unit."
+        },
+        "quantityKg": {
           "type": "number"
         },
         "quantityL": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "slot": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "verb": {
-          "type": "string"
+        "buyer": {
+          "type": "string",
+          "description": "Named counterparty (florist/buyer) the contract is with; standing is checked at settlement.",
+          "maxLength": 65536
         },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+        "buyerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "deliveryYearIndex": {
+          "type": "integer",
+          "minimum": 0
         },
         "dry_run": {
           "type": "boolean",
@@ -96,6 +98,57 @@
     },
     "outputSchema": {
       "title": "sign_specialty_contractOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "cancel_specialty_contract",
+    "description": "Cancel a signed specialty contract so it can no longer settle and its delivery deadline is withdrawn. Idempotent; no cash moves.",
+    "domain": "markets",
+    "action": "cancel_specialty_contract",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "cancel_specialty_contractInput",
+      "description": "Cancel a signed specialty contract so it can no longer settle and its delivery deadline is withdrawn. Idempotent; no cash moves.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "cancel_specialty_contractOutput",
       "type": "object",
       "properties": {
         "ok": {

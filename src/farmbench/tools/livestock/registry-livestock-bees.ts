@@ -16,6 +16,11 @@ import {
 } from '../../engine/bees.ts';
 import { droughtActiveForState } from '../../engine/events.ts';
 import {
+  type BeeChore,
+  recordBeeChoreHours,
+  selectBeeChoreWorker,
+} from '../../engine/labor-system.ts';
+import {
   accountBalanceCents,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
@@ -64,9 +69,10 @@ const DIRECT_CHARGE_CHORE_ACTIONS = new Set([
 ]);
 
 /**
- * Records a bounded per-phase counter for direct-charge bee chores so the
- * advertised capacity is represented in state even though these handlers do
- * not create a scheduler work order.
+ * Records the bounded per-phase counter and binds the chosen qualified worker
+ * (or owner) for a direct-charge bee chore. Capacity is enforced by consuming
+ * the worker's daily chore hours seam (or the owner's worked-hours seam); the
+ * phase cap remains a guard and overtime charge, not the capacity authority.
  */
 function withApiaryChoreCount(
   result: ToolInvocationResult,
@@ -74,15 +80,21 @@ function withApiaryChoreCount(
   input: Record<string, unknown>,
   colonyId: string,
 ): ToolInvocationResult {
+  const action = stringArg(input, 'action');
   if (
     result.code !== 'OK' ||
     result.state === state ||
-    !DIRECT_CHARGE_CHORE_ACTIONS.has(stringArg(input, 'action'))
+    !DIRECT_CHARGE_CHORE_ACTIONS.has(action)
   ) {
     return result;
   }
+  const binding = selectBeeChoreWorker(result.state, action as BeeChore);
+  if (binding === undefined) {
+    return result;
+  }
+  const boundState = recordBeeChoreHours(result.state, binding);
   const phaseKey = `${state.clock.yearIndex}-${state.clock.day}-${state.clock.phase}`;
-  const apiary = result.state.apiary.map((entry) =>
+  const apiary = boundState.apiary.map((entry) =>
     entry.colony.id === colonyId
       ? {
           ...entry,
@@ -90,15 +102,28 @@ function withApiaryChoreCount(
           choreCount:
             (entry.chorePhaseKey === phaseKey ? (entry.choreCount ?? 0) : 0) +
             1,
+          choreHours:
+            Math.round(
+              ((entry.chorePhaseKey === phaseKey
+                ? (entry.choreHours ?? 0)
+                : 0) +
+                binding.hours) *
+                1000,
+            ) / 1000,
         }
       : entry,
   );
   const latest = apiary.find((entry) => entry.colony.id === colonyId);
   const choreCount = latest?.choreCount ?? 0;
+  const bindingData = {
+    workerId: binding.workerId,
+    workerHours: binding.hours,
+    ownerChore: binding.owner,
+  };
   if (choreCount <= APIARY_CHORE_PHASE_CAP) {
     return {
       ...result,
-      state: { ...result.state, apiary },
+      state: { ...boundState, apiary },
       data: {
         ...(typeof result.data === 'object' && result.data !== null
           ? result.data
@@ -106,14 +131,15 @@ function withApiaryChoreCount(
         directCharge: true,
         choreCount,
         choreCapacityBound: choreCount > APIARY_CHORE_PHASE_CAP,
+        ...bindingData,
       },
     };
   }
   const onceKey = apiaryChoreOvertimeOnceKey(colonyId, phaseKey);
   const cost = apiaryChoreOvertimeCost();
   const posted = postOnceKeyedLedgerEntry(
-    result.state.ledger,
-    result.state.clock,
+    boundState.ledger,
+    boundState.clock,
     `Apiary chore overtime ${colonyId} ${phaseKey}`,
     [
       {
@@ -133,19 +159,19 @@ function withApiaryChoreCount(
     ? {
         ledger: posted.ledger,
         finance: {
-          ...result.state.finance,
+          ...boundState.finance,
           cashCents: accountBalanceCents(posted.ledger, 'cash'),
         },
         notices: [
-          ...result.state.notices,
+          ...boundState.notices,
           {
             id: uniqueNoticeId(
               `NOTICE-CHORE-CAP-${colonyId}-${phaseKey}`,
-              result.state.notices,
+              boundState.notices,
             ),
-            day: result.state.clock.day,
-            yearIndex: result.state.clock.yearIndex,
-            phase: result.state.clock.phase,
+            day: boundState.clock.day,
+            yearIndex: boundState.clock.yearIndex,
+            phase: boundState.clock.phase,
             code: CHORE_CAP_EXCEEDED_CODE,
             message: `${colonyId}: ${String(choreCount)} chores in phase ${phaseKey} exceed the ${String(APIARY_CHORE_PHASE_CAP)}-chore cap`,
           },
@@ -154,7 +180,7 @@ function withApiaryChoreCount(
     : {};
   return {
     ...result,
-    state: { ...result.state, ...settled, apiary },
+    state: { ...boundState, ...settled, apiary },
     data: {
       ...(typeof result.data === 'object' && result.data !== null
         ? result.data
@@ -162,6 +188,7 @@ function withApiaryChoreCount(
       directCharge: true,
       choreCount,
       choreCapacityBound: true,
+      ...bindingData,
       ...(posted.posted
         ? {
             domainCode: CHORE_CAP_EXCEEDED_CODE,
@@ -238,14 +265,32 @@ function manageBeesCore(
   const action = stringArg(input, 'action') || 'inspect';
   if (action === 'inspect') {
     const colonyId = stringArg(input, 'colonyId');
-    const apiary =
+    const filtered =
       colonyId === ''
         ? state.apiary
         : state.apiary.filter((entry) => entry.colony.id === colonyId);
+    // Record the inspection day on the colony so the apiary-season/inspect
+    // lifecycle duty has a persisted state fact to audit instead of a
+    // read-only no-op. A missing colony is still reported as UNKNOWN_ID.
+    const inspectedState =
+      filtered.length === 0
+        ? state
+        : {
+            ...state,
+            apiary: state.apiary.map((entry) =>
+              colonyId === '' || entry.colony.id === colonyId
+                ? {
+                    ...entry,
+                    lastInspectionYearIndex: state.clock.yearIndex,
+                    lastInspectionDay: state.clock.day,
+                  }
+                : entry,
+            ),
+          };
     return {
-      state,
-      code: colonyId !== '' && apiary.length === 0 ? 'UNKNOWN_ID' : 'OK',
-      data: apiary.map((entry) => ({
+      state: inspectedState,
+      code: colonyId !== '' && filtered.length === 0 ? 'UNKNOWN_ID' : 'OK',
+      data: filtered.map((entry) => ({
         ...entry,
         // Live observation projection (not advisory-only): bloom/water/dearth
         // and the settled honey grade for this colony on this state's seams.
@@ -336,11 +381,16 @@ function manageBeesCore(
   if (action === 'standing' || action === 'buyer_standing')
     return manageBeesStanding(state, input, context);
 
-  if (action === 'harvest') return harvestApiaryHoney(state, context, input);
+  if (action === 'harvest') {
+    const harvested = harvestApiaryHoney(state, context, input);
+    const colonyId =
+      stringArg(input, 'colonyId') || state.apiary[0]?.colony.id || '';
+    return withApiaryChoreCount(harvested, state, input, colonyId);
+  }
   if (action === 'sell_honey' || action === 'sell' || action === 'trade') {
     return {
       state,
-      code: 'VALIDATION_ERROR',
+      code: 'USE_MARKET_TOOL',
       data: {
         action,
         reason:
@@ -431,7 +481,14 @@ function manageBeesCore(
       ledger,
     },
     code: 'OK',
-    data: apiary,
+    data: {
+      ...apiary,
+      hivePurchaseCents: rules.hive_value_cents,
+      hiveValueCents: apiary.valueCents,
+      hiveValuationBasis: 'health-weighted',
+      hiveValuationFormula:
+        'hive_value_cents * (population / starting_population) * (healthPct / 100) * (1 - sitingHazardFactor) + syrupReserveValueCents',
+    },
   };
 }
 

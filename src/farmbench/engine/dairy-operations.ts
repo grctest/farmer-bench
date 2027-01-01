@@ -10,6 +10,9 @@ export {
 } from './calibrated-livestock.ts';
 
 import type { UnknownRecord } from 'type-fest';
+import livestockProducts from '../catalog/data/products/livestock.json' with {
+  type: 'json',
+};
 import { uniqueNoticeId } from '../core/ids.ts';
 import {
   butterfatPriceAdjustmentCentsPerCwt,
@@ -46,6 +49,16 @@ import type { FarmState, MachineState } from './state/types.ts';
 /** Conversion used to read calibrated lactation yields (lb/day) as kg/day. */
 const MILK_LB_PER_KG = 2.2046226218;
 
+/**
+ * Catalogue base price for raw milk, in integer cents per pound. Purpose: the
+ * nightly dump loss must be valued on the same catalogue basis collect and
+ * sale book, not the Class III band floor. Owner: engine/dairy-operations;
+ * Sync: mirror of catalog/data/products/livestock.json `milk.base_price`.
+ */
+export const MILK_CATALOG_BASE_CENTS_PER_LB =
+  livestockProducts.products.find((product) => product.id === 'milk')
+    ?.base_price.amount_cents ?? 19;
+
 export interface DairyCow {
   readonly id: string;
   readonly daysInMilk: number;
@@ -61,18 +74,6 @@ export interface MilkingResult {
   readonly somaticCellCount: number;
   readonly saleBlocked: boolean;
   readonly blockReason: 'OK' | 'WITHDRAWAL' | 'TEMPERATURE' | 'SCC';
-}
-
-// @lat: [[livestock#Livestock and apiary#Dairy and processing]]
-/** Standard 305-day lactation curve as a fraction of peak yield. */
-export function lactationCurveFraction(daysInMilk: number): number {
-  if (!Number.isFinite(daysInMilk) || daysInMilk < 0) {
-    throw new RangeError('days in milk must be finite and non-negative');
-  }
-  if (daysInMilk === 0) return 0;
-  if (daysInMilk > 305) return 0;
-  const rise = daysInMilk / 305;
-  return 1 - Math.exp(-5 * rise);
 }
 
 /** Daily yield in kg for twice-daily milking at full routine. */
@@ -222,6 +223,8 @@ export function servicedCoolerCapacityCPerTick(ambientC: number): number {
 export const COOLER_SERVICE_COST_CENTS = 4_500;
 /** Priced emergency cool-down (moves the tank toward target now). */
 export const COOL_TANK_COST_CENTS = 900;
+/** Priced antibiotic lab screen fee (once per herd phase). */
+export const MILK_SCREEN_FEE_CENTS = 1_200;
 
 /**
  * Lactation day seeded at dairy acquisition. An open replacement starts at
@@ -406,28 +409,24 @@ export function coolerForHerd(herd: {
 }
 
 /**
- * Head-weighted bulk-tank temperature across the herds drawing one lot. The
- * value is deliberately unclamped: a warm herd cannot be hidden by capping the
- * average at the safe threshold, which would make the TEMPERATURE sale block
- * unreachable.
+ * Unclamped maximum bulk-tank temperature across every herd sharing the
+ * commingled tank. A warm herd must never be diluted by a larger cool herd
+ * (an average would hide a 1-head 12 C herd behind 39 cool heads and make the
+ * TEMPERATURE sale block unreachable). The name is historical; the authority is
+ * now the hottest persisted tank.
  */
 export function headWeightedTankTempC(
   herds: readonly { readonly head?: number; readonly tankTempC?: number }[],
   fallbackC: number = TANK_TEMP_TARGET_C,
 ): number {
-  let weighted = 0;
-  let headTotal = 0;
+  let hottest: number | undefined;
   for (const herd of herds) {
-    const head = Math.max(1, Math.floor(herd.head ?? 0));
     const temp = Number.isFinite(herd.tankTempC)
       ? (herd.tankTempC as number)
       : fallbackC;
-    weighted += temp * head;
-    headTotal += head;
+    hottest = hottest === undefined ? temp : Math.max(hottest, temp);
   }
-  return headTotal > 0
-    ? Math.round((weighted / headTotal) * 10) / 10
-    : fallbackC;
+  return hottest === undefined ? fallbackC : hottest;
 }
 
 export function bulkTankObservation(
@@ -443,6 +442,40 @@ export function bulkTankObservation(
     coolingOk: tankCoolingOk(tankTempC),
     dumpShare: tankDumpShare(tankTempC),
   };
+}
+
+/**
+ * Copies a herd's live milk gate state onto its leftover milk lots. Purpose:
+ * the herd row is deleted when the last head is culled, so its hold, screen
+ * and tank readings must ride the lots that remain otherwise the sale gate
+ * falls back to safe defaults and lets a held load settle at par.
+ */
+export function carryMilkGateSnapshotToLots(
+  inventory: readonly InventoryLotState[],
+  herd: HerdState,
+): InventoryLotState[] {
+  const snapshot: {
+    milkHoldUntilTick?: number;
+    antibioticScreenPositive?: boolean;
+    tankTempC?: number;
+  } = {};
+  if (herd.milkHoldUntilTick !== undefined) {
+    snapshot.milkHoldUntilTick = herd.milkHoldUntilTick;
+  }
+  if (herd.antibioticScreenPositive !== undefined) {
+    snapshot.antibioticScreenPositive = herd.antibioticScreenPositive;
+  }
+  if (herd.tankTempC !== undefined) {
+    snapshot.tankTempC = herd.tankTempC;
+  }
+  if (Object.keys(snapshot).length === 0) return [...inventory];
+  return inventory.map((lot) =>
+    lot.productId === 'milk' &&
+    lot.quantity > 0 &&
+    lot.origin?.herdId === herd.id
+      ? { ...lot, ...snapshot }
+      : lot,
+  );
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Equipment cross-cutting behavior]]
@@ -753,7 +786,7 @@ export function milkAndBlock(
       blockReason: 'TEMPERATURE',
     };
   }
-  if (cow.somaticCellCount > sccLimit) {
+  if (cow.somaticCellCount >= sccLimit) {
     return {
       milkKg: 0,
       dumpedKg: milkKg,
@@ -811,6 +844,7 @@ export interface MilkOutletBlockInput {
   readonly scc: number;
   readonly tankTempC?: number;
   readonly antibioticScreenPositive?: boolean;
+  readonly withdrawalActive?: boolean;
   readonly lot?: InventoryLotState;
   readonly clock?: SimClock;
   readonly seed?: string;
@@ -872,6 +906,10 @@ export function milkOutletBlock(
   const lotBlock =
     input.lot !== undefined && input.clock !== undefined
       ? sharedOutletLotBlock(input.lot, input.clock, sharedOutlet, {
+          ...(input.state === undefined ? {} : { state: input.state }),
+          ...(input.withdrawalActive === undefined
+            ? {}
+            : { withdrawalActive: input.withdrawalActive }),
           ...(input.seed === undefined ? {} : { seed: input.seed }),
         })
       : null;
@@ -1078,10 +1116,10 @@ export const MILK_REFERENCE_PROTEIN_PCT = 3.0;
 
 // @lat: [[livestock-systems#Livestock systems#Welfare and husbandry]]
 export const MILK_SCC_THRESHOLDS = {
-  elevated: 200,
+  // One ladder with CALIBRATED_DAIRY: premium <=100k cells/mL (100 in live
+  // herd units thousands), penalty 350-500k and reject >=750k.
+  elevated: 100,
   mastitis: 250,
-  // One ladder with CALIBRATED_DAIRY: 750k cells/mL is the calibrated reject
-  // (thousands of cells is the live herd-unit convention).
   limit: 750,
 } as const;
 
@@ -1100,15 +1138,31 @@ export function milkSccDiscountFactor(scc: number): number {
   }).sccDiscount;
 }
 
-/** Derived fat/protein percentages from stage of lactation and udder health. */
+/** What drove the fat/protein split: stage+health only, or the persisted ration too. */
+export type MilkRationBasis = 'volume-only' | 'ration-adjusted';
+
+/**
+ * Published bands for the persisted-ration fat/protein signal. A complete
+ * ration (output multiplier 1.0) lifts butterfat by up to 0.3 points above the
+ * hardwired volume-only curve; an incomplete ration drags it down by the same
+ * band. Absent ration state leaves the legacy split untouched.
+ */
+export const MILK_RATION_FAT_BAND_PCT = 0.3;
+export const MILK_RATION_PROTEIN_BAND_PCT = 0.2;
+
+/** Derived fat/protein percentages from stage of lactation, udder health and ration. */
 export function deriveMilkComponents(input: {
   readonly daysInMilk: number;
   readonly scc: number;
   readonly mastitisCases?: number;
+  /** Persisted ration output multiplier (see `persistedRationOutputMultiplier`). */
+  readonly rationOutputMultiplier?: number;
+  /** True while the persisted 7-day TMR top-dress window is open. */
+  readonly tmrTopDressActive?: boolean;
 }): {
   readonly fatPct: number;
   readonly proteinPct: number;
-  readonly rationBasis: 'volume-only';
+  readonly rationBasis: MilkRationBasis;
 } {
   const daysInMilk = Number.isFinite(input.daysInMilk)
     ? Math.max(0, input.daysInMilk)
@@ -1119,20 +1173,39 @@ export function deriveMilkComponents(input: {
     : 0;
   const stage = Math.min(1, Math.max(0, (daysInMilk - 30) / 210));
   const sccDrag = Math.max(0, scc - MILK_SCC_THRESHOLDS.elevated) / 8000;
+  const rationSignal =
+    typeof input.rationOutputMultiplier === 'number' &&
+    Number.isFinite(input.rationOutputMultiplier)
+      ? clampRange(input.rationOutputMultiplier, 0.5, 1.1)
+      : undefined;
+  const rationDelta = rationSignal === undefined ? 0 : rationSignal - 1;
+  const topDressLift = input.tmrTopDressActive === true ? 0.02 : 0;
   const fatPct = clampRange(
-    3.2 + stage * 0.8 - mastitis * 0.15 - sccDrag,
+    3.2 +
+      stage * 0.8 -
+      mastitis * 0.15 -
+      sccDrag +
+      rationDelta * MILK_RATION_FAT_BAND_PCT +
+      topDressLift,
     2.5,
     5.5,
   );
   const proteinPct = clampRange(
-    2.9 + stage * 0.25 - mastitis * 0.08 - sccDrag / 2,
+    2.9 +
+      stage * 0.25 -
+      mastitis * 0.08 -
+      sccDrag / 2 +
+      rationDelta * MILK_RATION_PROTEIN_BAND_PCT +
+      topDressLift * 0.6,
     2.4,
     4.2,
   );
+  const rationAdjusted =
+    rationSignal !== undefined || input.tmrTopDressActive === true;
   return {
     fatPct: Math.round(fatPct * 100) / 100,
     proteinPct: Math.round(proteinPct * 100) / 100,
-    rationBasis: 'volume-only',
+    rationBasis: rationAdjusted ? 'ration-adjusted' : 'volume-only',
   };
 }
 
@@ -1294,7 +1367,7 @@ export function blendMilkSettlementMultiplier(
 
 /**
  * Foregone sale value of a dumped tank load, quoted from the persisted herd
- * components and the calibrated Class III base. Purpose: the nightly full
+ * components and the catalogue milk base (19 c/lb). Purpose: the nightly full
  * dump must post a real ledger loss instead of silently deleting inventory.
  * Owner: engine/dairy-operations; Sync: uses the same collect/settlement math
  * as `collect`, never a caller-supplied price.
@@ -1311,7 +1384,7 @@ export function dumpedMilkLossCents(input: {
     ? Math.max(0, input.productUnits)
     : 0;
   if (units <= 0) return 0;
-  const baseCentsPerUnit = CALIBRATED_DAIRY.classIiiBaseCentsPerCwt.min / 100;
+  const baseCentsPerUnit = MILK_CATALOG_BASE_CENTS_PER_LB;
   const pricing = milkComponentPricing({
     fatPct: input.fatPct ?? MILK_REFERENCE_FAT_PCT,
     proteinPct: input.proteinPct ?? MILK_REFERENCE_PROTEIN_PCT,
@@ -1430,6 +1503,9 @@ export function rebreedingStatus(input: {
   };
 }
 
+/** Earliest lactation day an early dry-off is economically eligible. */
+export const DAIRY_DRY_OFF_MIN_ECONOMICAL_DAY = 200;
+
 /** Feed and milk trade-off from drying a dairy cow off. */
 export function dryOffEconomics(input: {
   readonly daysInMilk: number;
@@ -1449,7 +1525,7 @@ export function dryOffEconomics(input: {
   const feedSavedKgPerDay =
     Math.max(0, input.feedKgPerHead) * dryFraction * head;
   return {
-    eligible: input.daysInMilk >= 200,
+    eligible: input.daysInMilk >= DAIRY_DRY_OFF_MIN_ECONOMICAL_DAY,
     milkForgoneKgPerDay: Math.max(0, input.milkKgPerDay) * head,
     feedSavedKgPerDay: Math.round(feedSavedKgPerDay * 100) / 100,
     feedSavedCentsPerDay: Math.round(feedSavedKgPerDay * feedValue),

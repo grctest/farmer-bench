@@ -100,3 +100,63 @@ Method: source verification only. Evidence class `source-verified`; no runtime p
 - **M-37-3** — re-verified: finished-good gates are consumed by all sale outlets (see [05-sale-gates.md](05-sale-gates.md)).
 - **L-37-4** — re-verified: `get_food_safety_status` does not preview a seeded outcome; the separate `get_residue_status` is read-only.
 
+
+## Implementation status (2026-12-31)
+
+All findings below were re-verified against the current source and resolved. Verification commands are listed in [verification.md](verification.md#post-remediation-verification-2026-12-31).
+
+### H-37-1 — High — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/value-added-processing.ts` (`finishedGoodSaleGate`, `processValueAddedBatch`, `sourceWithdrawalUntilTick`, `gradedLotSaleGate`), `src/farmbench/tools/livestock/registry-livestock.ts` (`collectLivestock`), `src/farmbench/tools/registry/w3-read-tools.ts` (`foodSafetyStatusTool`), `src/farmbench/tools/registry/quotes.ts` (`getResidueStatus`).
+- **What changed:** source-herd resolution now uses `lotSourceHerdIds` (origin + sourceHerdId + processed-from chain) instead of `sourceHerdId` only; `collectLivestock` stamps `sourceHerdId: herdId` alongside `origin`; `processValueAddedBatch` stamps the resolved `sourceHerdId` on the finished lot. `sourceWithdrawalUntilTick` no longer falls back to every herd when a lineage exists (species fallback only when the raw lot is untraceable), and `finishedGoodSaleGate` unions the output-lot and source-lot lineage.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — H-37-1 positive (post-processing treatment yields `WITHDRAWAL_ACTIVE` from `finishedGoodSaleGate` and `sell_product`) and negative (unrelated herd treatment does not block; untraceable finished good returns `TRACEABILITY_INCOMPLETE`).
+- **Intentional behavior change:** finished goods now inherit a resolvable source herd id at mint time and react to treatments started after processing.
+
+### F-02 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/food-safety.ts` (new `lotFoodSafetySaleBlock`), `src/farmbench/tools/registry/w3-read-tools.ts` (`foodSafetyStatusTool`).
+- **What changed:** each lot row now computes `saleBlock` from `lotWithdrawalProbe` + `traceabilityComplete` through `lotFoodSafetySaleBlock`, covering both raw residue-tested and `processed_*` products, and carries an `enablingTool` hint.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-02 positive (treated source herd → `WITHDRAWAL_ACTIVE`) and negative (clean lot next to an unrelated treated herd → `null`; untraceable lot → `TRACEABILITY_INCOMPLETE`).
+- **Intentional behavior change:** raw residue-tested lots no longer always report `saleBlock: null`; processed lots now report `WITHDRAWAL_ACTIVE` when the source herd is under withdrawal.
+
+### F-03 — Medium — Implemented and verified (already resolved in current source)
+
+- **Files/symbols verified:** `src/farmbench/engine/chain-audit.ts` (`dutyEvidenceFor`, `stateDerivedDutyEvidence`, `valueAddedProductionEvidence`), `src/farmbench/tools/registry/foundation.ts` (`invokeE2` `record_chain_audit` returns `storedRecord.status`).
+- **What is in place:** state-derived evidence resolvers cover all 31 published lifecycle duties, so `record_chain_audit({dutyId:'fertilize', status:'complete'})` persists `complete` when fertilize work exists and `missing` when it does not; the response echoes the persisted status, not the caller claim.
+- **Test evidence:** `tests/unit/engine/chain-audit-reachability.test.ts` — 11 tests pass, including "all 31 duties are missing without evidence", "record_chain_audit reports the stored status, not the caller claim", and clean-audit-credit reachability.
+- **Intentional behavior change:** none beyond the state-derived evidence already present in source.
+
+### F-04 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/livestock-husbandry.ts` (`assessTreatmentPrecision`).
+- **What changed:** an unlisted treatment product now enforces `max(48, calibratedWithdrawalTicksForRoute(route))` as a published minimum withdrawal, so `withdrawalTicks: 0` records a non-zero withdrawal rather than a zero one.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-04 positive (unlisted product with `withdrawalTicks: 0` records ≥48 ticks and blocks the subsequent egg sale) and negative (listed product below the label minimum returns `WITHDRAWAL_TOO_SHORT` with no mutation).
+- **Intentional behavior change:** unlisted products can no longer carry a caller-chosen zero withdrawal.
+
+### F-05 — Low — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/livestock-health.ts` (new `treatmentIdSuffix`), `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`treatLivestock`), `src/farmbench/tools/livestock/registry-livestock-parasites.ts` (drench handler).
+- **What changed:** both handlers derive a bounded suffix from the herd's existing treatment ids when the base `TRT-<group>-<tick>` id is taken, keeping ids, `treatmentPrecision` rows and `blockingTreatmentId` unambiguous.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-05 positive (two treatments in one tick keep distinct ids and two precision rows; invariants pass) and negative (`assertStateInvariants` rejects duplicate treatment ids).
+- **Intentional behavior change:** repeated treatments on the same herd/tick now get unique `TRT-...-<n>` ids.
+
+### F-06 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/quotes.ts` (`getResidueStatus`).
+- **What changed:** the preview now passes `withdrawalActiveForLot` using `lotWithdrawalProbe`, matching the sale path; the aggregate species-wide boolean is only a fallback for lineage-less lots.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-06 positive (clean lot risk 0 beside a treated lot risk 65; only the treated lot fails) and negative (single withdrawn lot fails with the published 30,000c fine).
+- **Intentional behavior change:** multi-herd residue previews now match per-lot settlement.
+
+### F-07 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`sellLivestockProduct`).
+- **What changed:** the milk withdrawal gate now checks `lineageHerds` (lineage-resolved herds) instead of every herd of the species.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-07 positive (clean-herd milk sells while a sibling dairy herd is treated) and negative (milk from the withdrawn herd is refused).
+- **Intentional behavior change:** an unrelated treated dairy herd no longer blocks a clean herd's milk lot.
+
+### F-08 — Low — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/w3-read-tools.ts` (`foodSafetyStatusTool`).
+- **What changed:** herd rows report `manage_livestock action=treat` / `get_herd_status`, lot rows report `get_food_safety_status`, a traceability remover, or `sell_product`, grain rows report `sell_product`, and the apiary block reports `clear_honey_residue` / `manage_bees`.
+- **Test evidence:** `tests/unit/engine/v6-food-safety-traceability.test.ts` — F-08 asserts every emitted hint passes `validateRegisteredToolReference`.
+- **Intentional behavior change:** status payload adds per-row `enablingTool` hints.

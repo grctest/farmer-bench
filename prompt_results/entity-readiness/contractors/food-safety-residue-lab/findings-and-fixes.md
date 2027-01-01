@@ -36,3 +36,47 @@ every finding. No runtime probe was run.
 
 - Every finding above is source-verified; no claim is made that a fixed-seed run passes.
 - No source, test, catalog, config or `lat.md/` file was modified by this audit.
+
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified against the current tree. Commands run:
+
+- `bun test tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts` — 41 pass / 0 fail.
+- `bun test tests/unit/runner/apiary-tools.test.ts` — 16 pass / 0 fail.
+- `bun test tests/unit/contractfixes-contractors.test.ts` — 7 pass / 0 fail.
+- `bun test tests/unit/engine/honey-storage-environmental.test.ts` — 8 pass / 0 fail.
+- `bunx biome check <11 touched files>` — 0 errors (13 pre-existing warnings).
+- `bunx tsc --noEmit` — exit 0.
+- `lat check` — no new errors from the documented sections; the repository still reports
+  its pre-existing unrelated lat errors.
+
+| Id | Severity | Status | Files / symbols changed | Test/probe evidence |
+|---|---|---|---|---|
+| LAB-C1 | Critical | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`RESIDUE_HOLD_ACTIVE` in `DOMAIN_REJECTION_CODES`; verified present) | `FSL-11 LAB-C1` asserts `isKnownToolCode`/`isDomainRejectionCode` and `lotConsumptionBlock` returns `RESIDUE_HOLD_ACTIVE`. |
+| LAB-C2 | Critical | Implemented and verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (honey lot `colonyId` + `origin.apiaryId`); `src/farmbench/engine/food-safety.ts` (`traceabilityComplete` accepts `origin.apiaryId`) | `FSL-11 LAB-C2` harvests honey and sells it `OK`; `FSL-06` apiary tests pass. |
+| LAB-H1 | High | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`runResidueTest` uses `lotWithdrawalProbe` + `matchingWithdrawalActive`; `residueLabGate` no longer blocks an active withdrawal screen) | `FSL-01` active-withdrawal screen returns `RESIDUE` and records the fine; lapsed withdrawal charges and records. |
+| LAB-H2 | High | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts`, `src/farmbench/tools/livestock/registry-livestock-sales.ts` (fine booked via `payOrAccrue`, marker set when liability recorded, `fineDeferredCents` exposed) | `FSL-03` cash-short sale records 30,000c accounts payable once and does not double post; lab path covered in `FSL-01`. |
+| LAB-H3 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (`HONEY_RESIDUE_VIOLATION` harvest refusal), `src/farmbench/engine/food-safety.ts` (`clearApiaryResidueViolation` requires a recorded disposal or colony-scoped pass), `src/farmbench/engine/bees.ts` (`residueDisposalTick`), `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` (forced-treatment disposal record), `src/farmbench/tools/registry/food-safety-residue-lab.ts` (disposal records colony) | `FSL-11 LAB-H3` harvest refusal + bare empty hive refusal + disposal-then-clear; `apiary-tools.test.ts` passes. |
+| LAB-M1 | Medium | Implemented and verified | `src/farmbench/engine/food-safety.ts` (`ResidueTestKind`, `residueTestOutcome.testKind`), `src/farmbench/tools/registry/food-safety-residue-lab.ts` (passes `testKind`) | `FSL-11 LAB-M1`: `antibiotic-screen` never returns `FOREIGN_MATTER` (risk 65), `foreign-matter` on a treated traceable lot is `OK` (risk 0). |
+| LAB-M2 | Medium | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`retest` schema field, explicit retest flag), `src/farmbench/tools/input-schema-fallbacks.ts` | `FSL-11 LAB-M2` replay returns persisted result with no fee; `FSL-01 H-01` explicit `retest:true` charges once. |
+| LAB-M3 | Medium | Implemented and verified | `src/farmbench/tools/registry/w3-read-tools.ts`, `src/farmbench/tools/registry/quotes.ts` (`residueTestFeeCents`) | `FSL-11 LAB-M3` both reads return `RESIDUE_TEST_FEE_CENTS`. |
+| LAB-M4 | Medium | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`enablingTool: 'sell_product'`) | `FSL-11 LAB-M4` returned hint resolves via `findTool`. |
+| LAB-M5 | Medium | Implemented and verified | `src/farmbench/tools/registry/quotes.ts` (`getResidueStatus` per-lot `withdrawalActiveForLot`) | `FSL-04` treated sheep does not taint the milk preview; treated dairy cow does. |
+| LAB-M6 | Medium | Implemented and verified | `src/farmbench/engine/community.ts`, `src/farmbench/engine/dairy-operations.ts` (`sharedOutletLotBlock` receives the per-lot withdrawal probe) | `FSL-11 LAB-M6` donation refuses withdrawal-active milk. |
+| LAB-M7 | Medium | Implemented and verified | `src/farmbench/engine/compliance.ts` (`recordPaidViolation`), `src/farmbench/tools/registry/food-safety-residue-lab.ts`, `src/farmbench/tools/livestock/registry-livestock-sales.ts` (marks residue violation inspected; buyer-standing drop deduped by `alreadyPosted`) | `FSL-11 LAB-M7` violation is `inspected:true` and `inspectionLotteryNight` posts no second fine. |
+| LAB-L1 | Low | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (`cancel_residue_test` returns `OK` / `pendingScreen:false` for an existing untested lot; `ALREADY_TESTED` for a recorded screen) | `FSL-01` cancel test updated and passing. |
+| LAB-L2 | Low | Implemented and verified | `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/invariants.md` (tools + `assertFoodSafetyState`) | `lat check` ran; our sections no longer trigger paragraph-length errors. |
+| LAB-L3 | Low | Implemented and verified | `src/farmbench/tools/registry/food-safety-residue-lab.ts` (fee via `postOnceKeyedLedgerEntry`; fine via `payOrAccrue` with once-key) | replay tests show zero extra ledger postings; once-key path exercised through the fine and fee postings. |
+
+### Intentional behaviour changes / artifact impact
+
+- A cash-short residue fine now posts to `accounts_payable` instead of being dropped; the
+  persisted state gains the payable and `residueFinePosted` marker.
+- A residue violation created by the lab/sale fine is stored with `inspected:true` (priced
+  on the spot) so the Night lottery does not fine the same event again.
+- Forced treatment records `residueDisposalTick` on the apiary entry, and a disposed
+  honey lot records the same field; `clearApiaryResidueViolation` no longer clears on bare
+  `honeyKg <= 0`.
+- Golden/reference state-hash artifacts that include a residue failure, a forced honey
+  treatment, or a cash-short fine may be stale after these correct state changes; they
+  were not regenerated here.

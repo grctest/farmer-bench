@@ -26,7 +26,18 @@ export function windMphFromMs(windMs: number): number {
   return windMs * MPH_PER_MS;
 }
 
-export const DRIFT_RISK_TOLERANCE = 0.35;
+/**
+ * Single tolerance authority for the continuous drift risk hold/proceed
+ * decision: get_drift_risk, the spray_field booking gate and observation all
+ * read this value through `sprayDriftDecision`.
+ */
+export const DRIFT_RISK_TOLERANCE = 0.25;
+
+/** Relative humidity above which droplet evaporation/humidity makes a spray cut. */
+export const SPRAY_HUMIDITY_LIMIT_PCT = 90;
+
+/** Canopy leaf-wetness hours above which a spray cut applies. */
+export const SPRAY_LEAF_WETNESS_LIMIT_HOURS = 4;
 
 export interface SprayDriftDecision {
   readonly proceed: boolean;
@@ -65,20 +76,38 @@ export function sprayDriftDecision(input: {
       };
 }
 
+/**
+ * Compass bearing the wind is blowing toward. Wind direction is meteorological
+ * ("from" bearing): 0 means wind from the north, blowing south.
+ */
+export function downwindBearingDeg(windDirectionDeg: number): number {
+  assertFinite(windDirectionDeg, 'wind direction');
+  return (((windDirectionDeg + 180) % 360) + 360) % 360;
+}
+
+/** Smallest angular offset (0..180) between the downwind bearing and a target. */
+export function bearingAlignmentDeg(
+  windDirectionDeg: number,
+  targetBearingDeg: number,
+): number {
+  assertFinite(targetBearingDeg, 'target bearing');
+  const downwind = downwindBearingDeg(windDirectionDeg);
+  return Math.abs(((targetBearingDeg - downwind + 540) % 360) - 180);
+}
+
 export function windTowardSensitiveFromBearing(input: {
   readonly windDirectionDeg: number;
   readonly targetBearingDeg: number;
   readonly maxOffsetDeg?: number;
 }): boolean {
-  assertFinite(input.windDirectionDeg, 'wind direction');
-  assertFinite(input.targetBearingDeg, 'target bearing');
   const offset = Math.max(
     0,
     Math.min(180, input.maxOffsetDeg === undefined ? 60 : input.maxOffsetDeg),
   );
-  const downwind = (input.windDirectionDeg + 180) % 360;
-  const delta = ((input.targetBearingDeg - downwind + 540) % 360) - 180;
-  return Math.abs(delta) <= offset;
+  return (
+    bearingAlignmentDeg(input.windDirectionDeg, input.targetBearingDeg) <=
+    offset
+  );
 }
 
 export function applicationConditionsFromGeometry(
@@ -110,6 +139,8 @@ export type LabelViolationReason =
   | 'INVERSION'
   | 'RAINFAST'
   | 'TEMPERATURE'
+  | 'HUMIDITY_HIGH'
+  | 'LEAF_WET'
   | 'PHI'
   | 'REI'
   | 'BUFFER'
@@ -129,6 +160,8 @@ export const ALL_LABEL_REASONS: readonly LabelViolationReason[] = [
   'INVERSION',
   'RAINFAST',
   'TEMPERATURE',
+  'HUMIDITY_HIGH',
+  'LEAF_WET',
   'PHI',
   'REI',
   'BUFFER',
@@ -165,13 +198,18 @@ export const COMPLIANCE_CRITICAL_LABEL_REASONS: ReadonlySet<LabelViolationReason
 export const STRICT_POLICY_LABEL_REASONS: ReadonlySet<LabelViolationReason> =
   new Set<LabelViolationReason>([
     'STAGE_CUTOFF',
+    'STAGE_WINDOW',
     'POLLINATOR',
     'MAX_RATE',
     'ANNUAL_RATE',
+    'RUP_UNCERTIFIED',
+    'TEMPERATURE',
     'WIND_SPEED',
     'DRIFT_OFF_TARGET',
     'RAINFAST',
     'INVERSION',
+    'HUMIDITY_HIGH',
+    'LEAF_WET',
   ]);
 
 /** Published classification of label cuts for agent-facing reads. */
@@ -182,13 +220,15 @@ export interface SprayLabelPolicy {
   readonly complianceCriticalReasons: readonly LabelViolationReason[];
 }
 
-/** Classifies every label reason as priced or hard-blocked under a policy. */
+/** Classifies every label reason as priced or hard-blocked under a policy.
+ * The published policy mirrors the work-order gate exactly: legal-mirror cuts
+ * refuse in every mode and strict adds the strict-policy set; every other cut
+ * is priced. */
 export function sprayLabelPolicy(
   mode: 'standard' | 'strict' = 'standard',
 ): SprayLabelPolicy {
   const hardBlocked = (reason: LabelViolationReason): boolean =>
     LEGAL_MIRROR_LABEL_REASONS.has(reason) ||
-    COMPLIANCE_CRITICAL_LABEL_REASONS.has(reason) ||
     (mode === 'strict' && STRICT_POLICY_LABEL_REASONS.has(reason));
   return {
     mode,
@@ -213,9 +253,13 @@ export interface ProductLabel {
   readonly reiHours: number;
   /** Setback from water bodies and sensitive areas, metres. */
   readonly bufferM: number;
-  /** Maximum single-application rate, lb per acre. */
+  /** Maximum single-application rate in litres per acre (catalog unit: L/ac). */
   readonly maxRateLbPerAcre: number;
-  /** Maximum cumulative rate over the season, lb per acre. */
+  /** Canonical L/ac spelling of the same numeric maximum rate. */
+  readonly maxRateLPerAcre?: number;
+  /** Published rate unit for this label (always L/ac for crop protection). */
+  readonly rateUnit?: 'L/ac';
+  /** Maximum cumulative rate over the season in litres per acre. */
   readonly annualMaxRateLbPerAcre?: number;
   /** Days the treated ground must wait before a follow-on crop, plant-back. */
   readonly plantBackDays?: number;
@@ -241,6 +285,10 @@ export interface ApplicationConditions {
   /** Hours of dry weather since the last rain. */
   readonly hoursSinceRain: number;
   readonly temperatureF: number;
+  /** Relative humidity at application, percent (weather authority). */
+  readonly relativeHumidityPct?: number;
+  /** Persisted canopy leaf-wetness hours for the target stand. */
+  readonly leafWetnessHours?: number;
   /** Application day, used for PHI and plant-back arithmetic. */
   readonly day: number;
   /** Requested harvest day, checked against PHI. */
@@ -258,9 +306,9 @@ export interface ApplicationConditions {
   readonly coloniesForaging?: boolean;
   /** Applicator holds the restricted-use certification. */
   readonly applicatorCertified?: boolean;
-  /** Requested rate, lb per acre. */
+  /** Requested rate, litres per acre (catalog crop-protection unit). */
   readonly rateLbPerAcre: number;
-  /** Rate already applied this season to the same ground, lb per acre. */
+  /** Rate already applied this season to the same ground, litres per acre. */
   readonly annualAppliedLbPerAcre?: number;
   /** Days since the previous crop was taken off, for plant-back. */
   readonly plantBackElapsedDays?: number;
@@ -435,7 +483,7 @@ export function plantBackMet(
   elapsedDays: number | undefined,
   plantBackDays: number | undefined,
 ): boolean {
-  if (plantBackDays === undefined) return true;
+  if (plantBackDays === undefined || plantBackDays <= 0) return true;
   if (elapsedDays === undefined) return false;
   assertFinite(elapsedDays, 'plant-back elapsed days');
   return elapsedDays >= plantBackDays;
@@ -571,6 +619,24 @@ export function checkApplicationLabel(
       `temperature ${conditions.temperatureF} F outside the labelled band`,
     );
   }
+  if (
+    conditions.relativeHumidityPct !== undefined &&
+    conditions.relativeHumidityPct > SPRAY_HUMIDITY_LIMIT_PCT
+  ) {
+    return refuse(
+      'HUMIDITY_HIGH',
+      `relative humidity ${conditions.relativeHumidityPct}% exceeds ${SPRAY_HUMIDITY_LIMIT_PCT}%`,
+    );
+  }
+  if (
+    conditions.leafWetnessHours !== undefined &&
+    conditions.leafWetnessHours > SPRAY_LEAF_WETNESS_LIMIT_HOURS
+  ) {
+    return refuse(
+      'LEAF_WET',
+      `leaf wetness ${conditions.leafWetnessHours} h exceeds ${SPRAY_LEAF_WETNESS_LIMIT_HOURS} h`,
+    );
+  }
   if (!rateWithinLabel(conditions.rateLbPerAcre, label.maxRateLbPerAcre)) {
     return refuse(
       'MAX_RATE',
@@ -681,15 +747,20 @@ function assertInteger(value: number, name: string): void {
 
 /**
  * Provisional per-product label summary for the catalog's crop-protection
- * SKUs (units match the catalog: L/ac). Rates, PHI windows, wind caps and
- * bee-hazard flags are provisional magnitudes pending label review; they drive
- * advisories, phytotoxicity, drift exposure and PHI dockage — never a block.
+ * SKUs (units match the catalog: L/ac). Rates, PHI windows, wind caps, REI and
+ * bee-hazard flags drive booking gates (`checkApplicationLabel` and the strict
+ * policy), priced violations and settlement. `crops` undefined means the
+ * product is general (legal on every crop) and `stageWindow` undefined means
+ * the stage cutoff (`stageCutoffStage`) is the only stage restriction; the
+ * `fungicide-blight` row pins both explicitly.
  */
 export interface ProtectionLabel {
   readonly maxRateLPerAcre: number;
   readonly phiDays: number;
   readonly maxWindMs: number;
   readonly bloomRestricted: boolean;
+  /** Re-entry interval in hours for people and livestock. */
+  readonly reiHours?: number;
   /** Dry hours required after application; provisional label values. */
   readonly rainfastHours?: number;
   /** Setback from water/sensitive areas, metres. */
@@ -705,8 +776,18 @@ export interface ProtectionLabel {
   readonly minTemperatureF?: number;
   readonly maxTemperatureF?: number;
   readonly restrictedUse?: boolean;
+  /** Labelled crops; omitted means a general product legal on every crop. */
   readonly crops?: readonly string[];
+  /** Labelled stage window; omitted means the stage cutoff is the only limit. */
   readonly stageWindow?: readonly [string, string];
+  /**
+   * Label shelf life in days from delivery. Purpose: formulated chemistry
+   * degrades in the shed, so a delivered lot carries a real expiry instead of
+   * a lot-id substring. Owner: application constraints; Sync: stamped onto the
+   * delivered inventory lot by `deliverDueInputOrders` and read back by the
+   * `spray_field` expiry gate and `get_inventory`.
+   */
+  readonly shelfLifeDays: number;
 }
 
 // @lat: [[compliance-trade#Compliance and trade integrity#Sprayer hygiene and changeover#Spray tools and settlement]]
@@ -718,11 +799,13 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 30,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      reiHours: 12,
       rainfastHours: 6,
       bufferM: 15,
       stageCutoffStage: 'flowering',
       plantBackDays: 14,
       annualMaxRateLPerAcre: 5.0,
+      shelfLifeDays: 730,
       inversionSensitive: true,
       minTemperatureF: 40,
       maxTemperatureF: 90,
@@ -732,11 +815,13 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 30,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      reiHours: 12,
       rainfastHours: 4,
       bufferM: 10,
       stageCutoffStage: 'vegetative',
       plantBackDays: 10,
       annualMaxRateLPerAcre: 3.0,
+      shelfLifeDays: 730,
       inversionSensitive: true,
       minTemperatureF: 40,
       maxTemperatureF: 90,
@@ -746,11 +831,13 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 21,
       maxWindMs: 4.5,
       bloomRestricted: true,
+      reiHours: 24,
       rainfastHours: 4,
       bufferM: 20,
       stageCutoffStage: 'grain_fill',
       plantBackDays: 7,
       annualMaxRateLPerAcre: 1.5,
+      shelfLifeDays: 540,
       inversionSensitive: true,
       minTemperatureF: 50,
       maxTemperatureF: 95,
@@ -761,11 +848,13 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 14,
       maxWindMs: 6.0,
       bloomRestricted: true,
+      reiHours: 12,
       rainfastHours: 2,
       bufferM: 10,
       stageCutoffStage: 'grain_fill',
       plantBackDays: 0,
       annualMaxRateLPerAcre: 2.0,
+      shelfLifeDays: 540,
       minTemperatureF: 40,
       maxTemperatureF: 90,
     },
@@ -774,12 +863,14 @@ export const CROP_PROTECTION_LABELS: Readonly<Record<string, ProtectionLabel>> =
       phiDays: 7,
       maxWindMs: 5.0,
       bloomRestricted: true,
+      reiHours: 12,
       rainfastHours: 4,
       bufferM: 20,
       stageCutoffStage: 'flowering',
       stageWindow: ['vegetative', 'flowering'],
       plantBackDays: 0,
       annualMaxRateLPerAcre: 3.6,
+      shelfLifeDays: 540,
       minTemperatureF: 45,
       maxTemperatureF: 90,
       crops: ['potato'],
@@ -836,9 +927,11 @@ export function protectionProductLabel(
     maxWindMph: label.maxWindMs * 2.2369362920544,
     rainfastHours: label.rainfastHours ?? 0,
     phiDays: label.phiDays,
-    reiHours: 12,
+    reiHours: label.reiHours ?? 12,
     bufferM: label.bufferM ?? 0,
     maxRateLbPerAcre: label.maxRateLPerAcre,
+    maxRateLPerAcre: label.maxRateLPerAcre,
+    rateUnit: 'L/ac',
     ...(label.annualMaxRateLPerAcre === undefined
       ? {}
       : { annualMaxRateLbPerAcre: label.annualMaxRateLPerAcre }),
@@ -1180,10 +1273,12 @@ export function labelRateExceeded(
 }
 
 /**
- * True when a completed pass already applied the same product to the field
- * inside the published duplicate window. Purpose: prevents silent double-dosing
- * from an accidental repeated booking. Owner: application constraints; Sync:
- * uses completion ticks so a queued order cannot shadow a fresh booking.
+ * True when a pass already took this product onto the field: a completed pass
+ * inside the published duplicate window, or a live (queued/assigned/in_progress)
+ * pass the caller has not run yet. Purpose: prevents silent double-dosing from
+ * an accidental repeated booking. Owner: application constraints; Sync: reads
+ * the live work-order statuses so a second identical booking is refused while
+ * the first order is still waiting for a machine or an operator.
  */
 export function duplicateSprayForField(
   workOrders: readonly {
@@ -1198,7 +1293,7 @@ export function duplicateSprayForField(
   windowDays: number = DUPLICATE_SPRAY_WINDOW_DAYS,
 ): boolean {
   return workOrders.some((order) => {
-    if (order.fieldId !== fieldId || order.status !== 'complete') return false;
+    if (order.fieldId !== fieldId) return false;
     const effect = order.effectData;
     if (
       effect === null ||
@@ -1210,6 +1305,20 @@ export function duplicateSprayForField(
     ) {
       return false;
     }
+    // A live order already carries this exact product for this field, so a
+    // second booking would double-apply the pass when both settle.
+    if (
+      order.status === 'proposed' ||
+      order.status === 'reserved' ||
+      order.status === 'queued' ||
+      order.status === 'active' ||
+      order.status === 'paused_weather' ||
+      order.status === 'paused_operator' ||
+      order.status === 'paused_zone_blocked'
+    ) {
+      return true;
+    }
+    if (order.status !== 'complete') return false;
     const tick = order.lastProgressTick;
     if (typeof tick !== 'number' || !Number.isSafeInteger(tick)) return false;
     const completed = clockAtTick(tick);
@@ -1394,6 +1503,57 @@ export function lotIdIsExpiredStock(lotId: string): boolean {
   return lotId.toUpperCase().includes(EXPIRED_LOT_MARKER);
 }
 
+/**
+ * Label shelf life of a crop-protection SKU in days from delivery. Purpose: the
+ * single shelf-life authority shared by delivery stamping, the booking expiry
+ * gate and the inventory readout. Owner: application constraints; Sync: reads
+ * `CROP_PROTECTION_LABELS`.
+ */
+export function cropProtectionShelfLifeDays(
+  productId: string,
+): number | undefined {
+  return CROP_PROTECTION_LABELS[productId]?.shelfLifeDays;
+}
+
+/**
+ * Absolute day ordinal (yearIndex * 365 + day) after which a crop-protection
+ * lot delivered on `deliveredOrdinal` is past its label shelf life. Owner:
+ * application constraints; Sync: written once at delivery.
+ */
+export function cropProtectionExpiryOrdinal(
+  productId: string,
+  deliveredOrdinal: number,
+): number | undefined {
+  const shelfLifeDays = cropProtectionShelfLifeDays(productId);
+  if (shelfLifeDays === undefined) return undefined;
+  if (!Number.isSafeInteger(deliveredOrdinal) || deliveredOrdinal < 1) {
+    throw new RangeError('delivery ordinal must be a positive integer');
+  }
+  return deliveredOrdinal + shelfLifeDays;
+}
+
+/**
+ * True when a crop-protection inventory lot is past its shelf life on
+ * `nowOrdinal`. Purpose: replaces the lot-id substring with a real clock
+ * comparison while keeping legacy `EXPIRED`-marked lots refused. Owner:
+ * application constraints; Sync: the spray booking gate and `get_inventory`.
+ */
+export function cropProtectionLotExpired(
+  lot: {
+    readonly id?: string;
+    readonly shelfLifeExpiresOrdinal?: number;
+  },
+  nowOrdinal: number,
+): boolean {
+  if (!Number.isFinite(nowOrdinal)) {
+    throw new RangeError('ordinal must be finite');
+  }
+  if (typeof lot.id === 'string' && lotIdIsExpiredStock(lot.id)) return true;
+  const expiry = lot.shelfLifeExpiresOrdinal;
+  if (typeof expiry !== 'number' || !Number.isFinite(expiry)) return false;
+  return nowOrdinal > expiry;
+}
+
 /** REI block check at dispatch: field closed to workers until this tick. */
 export function reiEntryBlocked(
   reiUntilTick: number | undefined,
@@ -1526,6 +1686,18 @@ export function applicationViolationReasons(
       conditions.temperatureF > label.maxTemperatureF)
   ) {
     reasons.push('TEMPERATURE');
+  }
+  if (
+    conditions.relativeHumidityPct !== undefined &&
+    conditions.relativeHumidityPct > SPRAY_HUMIDITY_LIMIT_PCT
+  ) {
+    reasons.push('HUMIDITY_HIGH');
+  }
+  if (
+    conditions.leafWetnessHours !== undefined &&
+    conditions.leafWetnessHours > SPRAY_LEAF_WETNESS_LIMIT_HOURS
+  ) {
+    reasons.push('LEAF_WET');
   }
   if (!rateWithinLabel(conditions.rateLbPerAcre, label.maxRateLbPerAcre)) {
     reasons.push('MAX_RATE');

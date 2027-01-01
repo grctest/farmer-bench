@@ -1,0 +1,225 @@
+{
+  "seed": "1",
+  "days": [
+    {
+      "day": 1,
+      "before": {
+        "day": 1,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 0,
+        "waterReserveL": 0,
+        "reasons": [
+          {
+            "reason": "bedding",
+            "task": "bedding"
+          },
+          {
+            "reason": "feed_reserve_empty",
+            "task": "feed"
+          },
+          {
+            "reason": "water_reserve_empty",
+            "task": "water"
+          }
+        ]
+      },
+      "performed": [
+        {
+          "reason": "bedding",
+          "task": "bedding",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "feed_reserve_empty",
+          "task": "feed",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "water_reserve_empty",
+          "task": "water",
+          "ok": true,
+          "code": "OK"
+        }
+      ],
+      "after": {
+        "day": 1,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 8,
+        "waterReserveL": 15,
+        "reasons": []
+      }
+    },
+    {
+      "day": 2,
+      "before": {
+        "day": 2,
+        "phase": "morning",
+        "healthPct": 98.96,
+        "feedReserveKg": 0.07999999999999918,
+        "waterReserveL": 1.6124999999999998,
+        "reasons": [
+          {
+            "reason": "feed_reserve_low",
+            "task": "feed"
+          },
+          {
+            "reason": "water_reserve_low",
+            "task": "water"
+          }
+        ]
+      },
+      "performed": [
+        {
+          "reason": "feed_reserve_low",
+          "task": "feed",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "water_reserve_low",
+          "task": "water",
+          "ok": true,
+          "code": "OK"
+        }
+      ],
+      "after": {
+        "day": 2,
+        "phase": "morning",
+        "healthPct": 99.96,
+        "feedReserveKg": 8.08,
+        "waterReserveL": 15,
+        "reasons": []
+      }
+    },
+    {
+      "day": 3,
+      "before": {
+        "day": 3,
+        "phase": "morning",
+        "healthPct": 99.43,
+        "feedReserveKg": 0.15999999999999925,
+        "waterReserveL": 0.9750000000000001,
+        "reasons": [
+          {
+            "reason": "feed_reserve_low",
+            "task": "feed"
+          },
+          {
+            "reason": "water_reserve_low",
+            "task": "water"
+          }
+        ]
+      },
+      "performed": [
+        {
+          "reason": "feed_reserve_low",
+          "task": "feed",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "water_reserve_low",
+          "task": "water",
+          "ok": true,
+          "code": "OK"
+        }
+      ],
+      "after": {
+        "day": 3,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 7.16,
+        "waterReserveL": 14.75,
+        "reasons": []
+      }
+    },
+    {
+      "day": 4,
+      "before": {
+        "day": 4,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 0.6699999999999995,
+        "waterReserveL": 0,
+        "reasons": [
+          {
+            "reason": "feed_reserve_low",
+            "task": "feed"
+          },
+          {
+            "reason": "water_reserve_empty",
+            "task": "water"
+          }
+        ]
+      },
+      "performed": [
+        {
+          "reason": "feed_reserve_low",
+          "task": "feed",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "water_reserve_empty",
+          "task": "water",
+          "ok": true,
+          "code": "OK"
+        }
+      ],
+      "after": {
+        "day": 4,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 8.67,
+        "waterReserveL": 14.75,
+        "reasons": []
+      }
+    },
+    {
+      "day": 5,
+      "before": {
+        "day": 5,
+        "phase": "morning",
+        "healthPct": 99.1,
+        "feedReserveKg": 0.8819999999999997,
+        "waterReserveL": 1.40125,
+        "reasons": [
+          {
+            "reason": "feed_reserve_low",
+            "task": "feed"
+          },
+          {
+            "reason": "water_reserve_low",
+            "task": "water"
+          }
+        ]
+      },
+      "performed": [
+        {
+          "reason": "feed_reserve_low",
+          "task": "feed",
+          "ok": true,
+          "code": "OK"
+        },
+        {
+          "reason": "water_reserve_low",
+          "task": "water",
+          "ok": true,
+          "code": "OK"
+        }
+      ],
+      "after": {
+        "day": 5,
+        "phase": "morning",
+        "healthPct": 100,
+        "feedReserveKg": 7.88,
+        "waterReserveL": 14.5,
+        "reasons": []
+      }
+    }
+  ]
+}

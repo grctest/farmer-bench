@@ -49,3 +49,29 @@ fixed-seed (`--seed 1`) dispatcher probes.
   `AUCTION_HOURS_SCALE`, `AUCTION_MIN_AGE_FACTOR`).
 - Runtime probes: 9 (seed 1) plus 1 aborted season sleep.
 - Season claim: **not evidenced** (blocker F9).
+
+## Post-fix verification (2026-12-31)
+
+All commands run from the repository root. Only targeted checks were run.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun prompt_results/agent-sales-readiness-v2/50-machine-age-condition-farmer/probes/probe-age-condition.seed1.ts` | PASS — `ORIENTATION` rows now include condition/engineHours/fullConditionValueCents/estimatedAgeYears/saleQuoteCents; `SELL_FORGED` `OK` + `ignoredArgs:['priceCents']` + gross 450,000; `DEALER_REPAIR` `costCents 181731 == valueGainCents 181731`, `netNavCents 0`, `navDelta 0`; `AGE_PROXY` opening stamp true |
+| 2 | `bun prompt_results/agent-sales-readiness-v2/50-machine-age-condition-farmer/probes/probe-season-age.seed1.ts` | PASS — `ORIENTATION_INPUTS` exposes the new row keys; `REPAIR_NAV` `netNavCents 0`, `navDelta 0`; `SLEEP_5_DAYS` OK (5 simulated days, 13,838 ms); `CALENDAR_AGE` year0 age 4 → year4 age 8, quote 825,000 → 0, auction aging 0.2 → 0.4 |
+| 3 | `bun test tests/unit/agent-sales-readiness-v2-machine-age-condition.test.ts` | PASS — 6/6 (dealer repair NAV-neutral; yard repair NAV ≤ 0; observation fields; acquisition stamps; calendar age vs hours proxy; status/observation clock parity) |
+| 4 | `bun test tests/unit/engine/used-equipment-sale-v2.test.ts tests/unit/engine/enh-repair-quote-authority.test.ts` | PASS — 8/8 |
+| 5 | `bun test tests/unit/machinery-auction-readiness.test.ts tests/unit/engine/p0-machinery-integrity.test.ts` | PASS — 14/14 |
+| 6 | `bun test tests/unit/anti-mint.test.ts` | PASS — 1/1 |
+| 7 | `bun test tests/unit/engine/enh-slice-13b.test.ts` | PASS — 12/12 |
+| 8 | `bunx biome check src/farmbench/engine/machinery.ts src/farmbench/engine/observe.ts src/farmbench/tools/registry/machinery.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/machinery-repair.ts tests/unit/agent-sales-readiness-v2-machine-age-condition.test.ts` | PASS — no errors (pre-existing warnings only) |
+| 9 | `bunx tsc --noEmit -p tsconfig.scoped.json` | PASS — no diagnostics (includes `observe.ts`) |
+
+Notes:
+
+- Full 365-day season remains Blocked: a 5-day `end_phase` advanced in 13.8 s
+  (~2.8 s/day), so 365 days is ≈17 min, beyond the compute budget; no
+  fast-forward path exists. Day-1 settlement, calendar-year age drift and a
+  bounded 5-day live advance are evidenced.
+- The new probe output is stored at
+  `probes/probe-season-age.seed1.out`; the original probe file/out were left
+  unmodified.

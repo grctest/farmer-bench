@@ -64,3 +64,13 @@ Goal: submit price forecasts, score them against realized closes, and check whet
 | Unique ID after cap | **no** (PFM-09) | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+- PFM-02: implemented via `forecastSkillBps` consumed by `sell_spot` inside the published advice cap; accurate forecasts raise `netRevenueCents` while inaccurate/no-forecast sales match the engine quote.
+- PFM-04: same-day targets now return `VALIDATION_ERROR`; the next-day target remains valid.
+- PFM-09: forecast IDs use the state-scoped monotonic sequence and remain unique after 400 retained rows.
+- PFM-10: the description now names the schema-admitted `subjectId`.
+- PFM-01 remains resolved (400-row retention equals the invariant bound).
+
+Regression coverage: `tests/unit/price-forecast-marketer-farmer-v6.test.ts`.
+

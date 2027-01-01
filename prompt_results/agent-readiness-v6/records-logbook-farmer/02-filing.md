@@ -84,3 +84,7 @@ agent-filed evidence?
 **Fully functional for the filing action itself** (exposed → reachable →
 executed → durable). The persona-economic value of calling it is null because
 the scheduler auto-files the same rows (see [03-gap-closure.md](03-gap-closure.md)).
+
+---
+
+**Post-remediation (2026-12-31):** `file_log_entry` now supplies the evidence verification actually consumes: the scheduler placeholder is bookkeeping only and a verification missing-record check requires the agent-filed bound row (F-38-7). The tool upgrades the placeholder in place.

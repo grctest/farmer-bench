@@ -702,6 +702,27 @@ export function buyerStandingPremiumPct(band: unknown): number {
 }
 
 /**
+ * Maximum honey quantity (lb) one buyer band clears in a single sale. Every
+ * surface (sale gate, observation, quality readout, docs) reads this one
+ * ladder so a published cap cannot disagree with the cap the sale enforces.
+ */
+export const BUYER_BAND_CHANNEL_LB: Readonly<
+  Record<BuyerStanding['band'], number>
+> = {
+  preferred: 2000,
+  reliable: 500,
+  watch: 100,
+  suspended: 0,
+};
+
+/** Channel capacity (lb) for a buyer band; unknown labels fall back to the default cap. */
+export function buyerChannelCapacityLb(band: unknown): number {
+  return typeof band === 'string' && band in BUYER_BAND_CHANNEL_LB
+    ? BUYER_BAND_CHANNEL_LB[band as BuyerStanding['band']]
+    : DEFAULT_BUYER_CHANNEL_LB;
+}
+
+/**
  * Canonical honey price multiplier for a buyer band. The 6% preferred band
  * yields the historical 1.06 fallback without a second hard-coded rate.
  */
@@ -740,6 +761,12 @@ export function buyerStanding(input: {
   const years = Math.max(0, input.yearsTrading ?? 1);
   const total = input.deliveredContracts + input.missedContracts;
   const fulfilment = total === 0 ? 0.8 : input.deliveredContracts / total;
+  // Tenure combines calendar years with delivered contracts: a first-year
+  // beekeeper who delivers a book of pollination contracts can reach the
+  // preferred band inside a 365-day season, while a fresh farm with no
+  // contracts still starts at watch.
+  const tenure =
+    Math.min(20, years * 4) + Math.min(16, input.deliveredContracts * 2);
   const score = Math.round(
     Math.max(
       0,
@@ -747,7 +774,7 @@ export function buyerStanding(input: {
         100,
         50 +
           (fulfilment - 0.8) * 100 +
-          Math.min(20, years * 4) -
+          tenure -
           input.residueViolations * 18 -
           (input.standingPenalty ?? 0),
       ),
@@ -1718,6 +1745,38 @@ export function apiaryObservationProjection(
     healthPct: entry.colony.healthPct,
     forageWeatherStress: entry.forageWeatherStress,
   });
+  // Storage sits alongside hive condition in the sale grade: a humid store
+  // downgrades the same honey settlement and harvest price, so the readout
+  // must fold the stored grade in rather than publishing the hive-only grade.
+  const storageHoney = apiaryStorageQuality({
+    moisturePct: entry.honeyMoisturePct ?? HONEY_STORAGE_DEFAULTS.moisturePct,
+    floralPurityPct:
+      entry.honeyFloralPurityPct ?? HONEY_STORAGE_DEFAULTS.floralPurityPct,
+    smokeTaintPct: entry.smokeTaintPct ?? 0,
+    tempC: entry.storageTempC ?? HONEY_STORAGE_DEFAULTS.tempC,
+    humidityPct: entry.storageHumidityPct ?? HONEY_STORAGE_DEFAULTS.humidityPct,
+    days: entry.storageDays ?? 0,
+  });
+  const gradeRank: Record<HoneyGrade, number> = {
+    A: 0,
+    B: 1,
+    C: 2,
+    processing: 3,
+  };
+  const storageWorse = gradeRank[storageHoney.grade] > gradeRank[honey.grade];
+  const effectiveGrade = storageWorse ? storageHoney.grade : honey.grade;
+  const effectiveHoneyGrade: HoneyQuality = storageWorse
+    ? {
+        ...honey,
+        grade: effectiveGrade,
+        priceMultiplier: Math.min(
+          honey.priceMultiplier,
+          storageHoney.priceMultiplier,
+        ),
+        crystallized: honey.crystallized || storageHoney.crystallized,
+        issues: [...new Set([...honey.issues, ...storageHoney.issues])],
+      }
+    : honey;
   return {
     colonyId: entry.colony.id,
     bloomActive,
@@ -1743,8 +1802,8 @@ export function apiaryObservationProjection(
       smoke: forageGates.smoke,
       drought: forageGates.drought,
     },
-    honeyGrade: honey,
-    grade: honey.grade,
+    honeyGrade: effectiveHoneyGrade,
+    grade: effectiveGrade,
     settledGrade: entry.honeyGrade ?? null,
   };
 }

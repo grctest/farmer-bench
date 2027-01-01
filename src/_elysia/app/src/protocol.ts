@@ -426,6 +426,10 @@ export interface BaselineEvidenceView {
   readonly gateLabel: string;
   readonly state: 'verified' | 'mismatch' | 'not-recomputed';
   readonly seedDigestScheme: string;
+  /** Recomputed seed-digest verdict; `verified` when every digest matches. */
+  readonly digestCheck: 'verified' | 'mismatch';
+  /** Canonical content digest of the committed baseline input. */
+  readonly artifactDigest: string;
   readonly artifactPath: string;
   readonly rows: readonly BaselineRowView[];
   readonly rerun: BaselineRerunView;
@@ -568,6 +572,11 @@ export interface LensEvidenceView {
   };
   /** The one seed every lens row used; `mixed` when they disagree. */
   readonly publishedSeed: string;
+  /**
+   * Fixture seeds are public committed identifiers in `docs/reference`, not
+   * run seeds, so they are shown raw and are never redacted like run seeds.
+   */
+  readonly seedPolicy: 'fixture-public';
   readonly seeds: readonly LensSeedView[];
   readonly entries: readonly LensCardView[];
   readonly pairs: readonly LensArtifactPairView[];
@@ -673,13 +682,32 @@ export interface PromptBudgetTurnView {
   readonly outputReserveChars?: number;
   /** True when the prompt was cut to the usable floor with a marker. */
   readonly truncated?: boolean;
+  /** Characters removed by the final floor cut, when one was applied. */
+  readonly charsCut?: number;
+  /** Prompt length before the final floor cut, when one was applied. */
+  readonly preTrimChars?: number;
+  /** Hash of the exact prompt text the turn sent. */
+  readonly promptContentHash?: string;
   /** Trim steps applied, in engine order. */
   readonly trimmedSections?: readonly string[];
   readonly alertsDropped?: number;
   readonly criticalAlertsDropped?: number;
   readonly droppedCriticalAlertIds?: readonly string[];
+  readonly droppedCriticalAlertIdsTotal?: number;
   readonly droppedDeadlineAlertIds?: readonly string[];
+  readonly droppedDeadlineAlertIdsTotal?: number;
+  readonly droppedDeadlineIds?: readonly string[];
+  readonly droppedDeadlineIdsTotal?: number;
   readonly droppedCriticalEnablingTools?: readonly string[];
+  readonly droppedCriticalEnablingToolsTotal?: number;
+  /** Critical alerts withheld by a reduced observability level. */
+  readonly unobservableCriticalAlerts?: readonly {
+    readonly id: string;
+    readonly severity?: string;
+    readonly enablingTool: string | null;
+    readonly deadlineDay: number | null;
+    readonly presentInPrompt: false;
+  }[];
   /** Old rounds folded or dropped from the conversation after trimming. */
   readonly collapsedRounds?: number;
 }
@@ -779,8 +807,6 @@ export interface CompareRunHeader {
   readonly truncated: boolean;
   readonly rulesetId?: string;
   readonly catalogHash?: string;
-  /** Run seed recorded in the manifest, when available. */
-  readonly seed?: string;
   /** Number of simulated days that contributed to this comparison. */
   readonly days?: number;
 }
@@ -1571,6 +1597,7 @@ export interface ContractTermsView {
   readonly feeBands: readonly {
     readonly kind: string;
     readonly centsPerBu: number;
+    readonly centsPerBuPerMonth?: number;
   }[];
   readonly settlementReceiptsCents: number;
   readonly defaultMarkers: readonly string[];
@@ -6732,7 +6759,6 @@ export interface SpatialView {
   readonly coverageCaps?: {
     readonly runCap: number;
     readonly cellCap: number;
-    readonly maxCols: number;
   };
   /** Per-cell nutrient burn thresholds, copied from the engine table. */
   readonly burnThresholds?: readonly SpatialBurnThresholdView[];

@@ -49,3 +49,7 @@
 | Emergency schedule visible before a call | fail (F-04) | source-verified |
 | All facts available without a hidden status tool | pass (except reserve schedule) | source-verified |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+F-04 is implemented and verified. `get_observation.v6.labourReserveView` and the `set_labour_reserve` response now publish `emergencySchedule` (`kind`, `hours`, `wageCentsPerHour`, `drawCents`, `uncoveredLoss`) plus `maxDrawCents`, `bondShortfallCents` and `bondCoversMaxDraw`, so the emergency schedule is visible before a call. The pre-remediation fail row above is historical; current check: pass.

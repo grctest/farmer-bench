@@ -284,9 +284,13 @@ describe('forage and predation tails', () => {
 
 describe('bee winter and smoke tails', () => {
   test('one ration basis is shared by engine and feed tool', async () => {
+    expect(catalog.apiary.colony.winter_feed_target_kg).toBeCloseTo(
+      calibratedWinterRationKg(),
+      1,
+    );
     expect(
       winterFeedRationKg(catalog.apiary.colony.winter_feed_target_kg),
-    ).toBe(calibratedWinterRationKg());
+    ).toBe(catalog.apiary.colony.winter_feed_target_kg);
     expect(winterFeedRationKg(undefined)).toBe(calibratedWinterRationKg());
     const state = beeState();
     const colony = state.apiary[0];

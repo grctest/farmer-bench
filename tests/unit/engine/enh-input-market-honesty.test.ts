@@ -101,14 +101,14 @@ function shockSeed(state: FarmState, supplierId: string): string {
       candidate,
       'markets',
       state.clock.day,
-      `supplier_strike:${state.clock.yearIndex}:${supplierId}`,
+      `supplier_strike:${state.clock.yearIndex}:${supplierId}:1`,
       0,
     );
     const shock = uniform(
       candidate,
       'markets',
       state.clock.day,
-      `supplier_price_shock:${state.clock.yearIndex}:${supplierId}`,
+      `supplier_price_shock:${state.clock.yearIndex}:${supplierId}:1`,
       0,
     );
     if (
@@ -422,7 +422,7 @@ describe('accepted arguments that change nothing are echoed', () => {
     ]);
   });
 
-  test('amendment tools echo unmodelled soil, weather and paging arguments', async () => {
+  test('amendment tools reject unmodelled soil, weather and paging arguments', async () => {
     const run = await createRun({ seed: 'input-honesty-amendment-args' });
     const session = createSession(run);
     const applied = await invokeTool(session, 'apply_soil_amendment', {
@@ -432,20 +432,19 @@ describe('accepted arguments that change nothing are echoed', () => {
       soilTempC: 20,
       weatherRecord: 'caller-record',
     });
-    expect(applied.code).toBe('OK');
-    expect(
-      (applied.data as { ignoredArgs?: readonly string[] }).ignoredArgs,
-    ).toEqual(['soilMoistureMm', 'soilTempC', 'weatherRecord']);
+    expect(applied.code).toBe('VALIDATION_ERROR');
     const status = await invokeTool(session, 'get_amendment_status', {
       fieldId: 'F-001',
       fromDay: 1,
       limit: 2,
       zoneId: 'z-1',
     });
-    expect(status.code).toBe('OK');
-    expect(
-      (status.data as { ignoredArgs?: readonly string[] }).ignoredArgs,
-    ).toEqual(['fromDay', 'limit', 'zoneId']);
+    expect(status.code).toBe('VALIDATION_ERROR');
+    // The closed schemas still admit the declared read keys.
+    const accepted = await invokeTool(session, 'get_amendment_status', {
+      fieldId: 'F-001',
+    });
+    expect(accepted.code).toBe('OK');
   });
 
   test('the input-market board echoes read filters it does not apply', async () => {

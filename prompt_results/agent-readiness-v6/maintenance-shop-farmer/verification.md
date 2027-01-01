@@ -132,3 +132,51 @@ caller" test passes. They are not public exports, which is not a defect.
 - No committed reference artifact was treated as current evidence.
 - `bun test`, the check chain and live model providers were not run.
 - The prompt's `standard` ruleset cannot be run because it does not exist.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Every finding in scope was re-checked against the current tree after the fixes, and
+covered by focused regression tests. No full-suite, directory-wide type check or
+benchmark was run.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` | **pass** — 17 tests, 17 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/shop.test.ts` | **pass** — 7 tests, 7 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts tests/unit/engine/shop.test.ts` | **pass** — 24 tests, 24 pass, 0 fail |
+| `timeout 180 bun test tests/authority-constants.test.ts` | **pass** — 8 tests, 8 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/enh-repair-quote-authority.test.ts` | **pass** — 5 tests, 5 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/machinery-configuration-uptime.test.ts` | 19 pass, 1 fail — the failing test is an unrelated `refuel` expectation (`FUEL_DELIVERY_SCHEDULED` vs `OK` at line 905); the yard-repair test in the same file passes |
+| `timeout 180 bunx biome check --write <touched files>` | **pass** — 0 errors (16 pre-existing warnings in `observe-views.ts`, 2 infos) |
+| `timeout 180 lat check` | exit 1 — 279 pre-existing errors across `lat.md/tests/**` and other sections; no error in `lat.md/machinery-labor.md` |
+
+### Regression coverage by finding
+
+- MSH-13 — schema property set + dispatcher rejection of `quantity:0` and missing `machineId`; valid order accepted with cost.
+- MSH-16 — shop job quote equals `dealerRepairQuoteCents` and ≤ 1.5× `repairValueGainCents`.
+- MSH-01 — concurrent in-transit reorder keeps zero on-hand and waits its own 5-day lead time.
+- MSH-37 — pivot-fire structure condition/resale match `applyStructureConditionWrite`; replay does not drop twice.
+- MSH-30 — infrastructure due/alerts name `inspect_infrastructure_asset`; machine due names `schedule_maintenance`.
+- MSH-31 — order/open results carry `costCents`, `readyDay`, `replacementCover`.
+- MSH-32 — completed shop job resumes its paused order when operator/field allow and leaves it paused when untrafficable.
+- MSH-36 — observation machine slice reports `engineHours`, `hoursUntilService: 4` at 96 h, `outOfService`, `maintenanceScheduled`, `shopJobs`.
+- MSH-38 — after consuming the opening `spare-parts` lot, a restocked shop part enables a second yard repair; empty stock still refuses `PARTS_UNAVAILABLE` without cash movement.
+- MSH-39 — `buildStartingState` rejects a non-`realism_v1` ruleset.
+- MSH-33 — fractional quantity refused with `VALIDATION_ERROR`.
+- MSH-34 — year-boundary infrastructure overdue uses `infrastructureOverdueDays`.
+- MSH-35 — cancel refunds once, returns the machine and rejects a repeat with `ALREADY_CONTAINED`; bay upgrades charge `SHOP_BAY_HOUR_UPGRADE_CENTS` per hour and are cash-gated.
+- MSH-14 — 13th job keeps `shop.jobs.length ≤ 12`.
+- MSH-40 — source-verified `runScheduledMaintenance` still preserves `readyTick` only when a repair is pending.
+
+### Anchor changes
+
+- `settlePivotFireExposure` and `PIVOT_FIRE_CONDITION_POINTS` are now exported from
+  `engine/machinery-system.ts` so the pivot-fire regression can invoke the writer directly.
+- `operatorCanResumeRepair` is now exported from `engine/machinery-system.ts` and reused by
+  `engine/shop.ts#completeRepairJob`.
+- `lat.md/machinery-labor.md` Shop section updated to describe the new quote basis,
+  cancel path, paid bay upgrades, yard shop-part gate and observation fields.

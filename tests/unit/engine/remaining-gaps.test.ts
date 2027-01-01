@@ -172,7 +172,7 @@ describe('remaining gap items', () => {
       structures,
     };
     const market = createMarketSystem(catalog.grainHandling);
-    const clean = runTick(seeded, [market], { seed: 'spoilage-clean' });
+    const clean = runTick(seeded, [market], { seed: 'spoilage-clean' }, undefined, { allowPartialSystems: true });
     const damaged = runTick(
       {
         ...seeded,
@@ -200,7 +200,7 @@ describe('remaining gap items', () => {
       },
       [market],
       { seed: 'spoilage-failed' },
-    );
+    undefined, { allowPartialSystems: true });
     expect(failedStorageSpoilageFactor(seeded)).toBe(1);
     expect(failedStorageSpoilageFactor(damaged)).toBeGreaterThan(1);
     expect(failedStorageSpoilageFactor(damaged, 'BIN-1')).toBeGreaterThan(1);

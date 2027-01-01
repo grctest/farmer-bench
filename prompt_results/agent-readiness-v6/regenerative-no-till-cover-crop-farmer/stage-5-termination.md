@@ -14,7 +14,7 @@
 
 ## Verdict for this stage
 
-**Partially functional (source-verified).** `terminate_intercrop` and the whole-field `terminate_crop` work order both settle biomass N and residue, and the no-till `till` refusal is explicit and non-destructive. Two gaps: after grazing, `terminate_intercrop` still banks the full catalog N credit (F22-B, carried forward), and a `till` order does not terminate a standing cover stand (F22-06).
+**Fully functional (post-remediation, 2026-12-31).** `terminate_intercrop` and the whole-field `terminate_crop` work order both settle biomass N and residue, and the no-till `till` refusal is explicit and non-destructive. F22-B (biomass-scaled graze-then-terminate) and F22-06 (a `till` pass terminates a standing cover stand) were implemented and regression-tested (see `findings-and-fixes.md`).
 
 ## End-to-end trace
 

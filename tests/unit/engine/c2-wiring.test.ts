@@ -133,7 +133,7 @@ describe('C2-01 storm tile blowouts and repair', () => {
         },
       ],
     };
-    const blown = runTick(state, [createAgronomySystem(10)], { seed });
+    const blown = runTick(state, [createAgronomySystem(10)], { seed }, undefined, { allowPartialSystems: true });
     expect(blown.fields[0]?.drainage?.tileBlowout).toBe(true);
     const repair = blown.workOrders.find(
       (order) => order.effectData?.kind === 'repair_tile',
@@ -466,7 +466,7 @@ describe('C2-06 climate regimes persist and roll into history', () => {
       {
         seed: run.seed,
       },
-    );
+    undefined, { allowPartialSystems: true });
     expect(next.climate?.regime).toBeDefined();
   });
 });

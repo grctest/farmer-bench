@@ -71,3 +71,9 @@ service path also misclassifies the repair debit (AF-L1).
 - Evidence class: `source-verified` (+ source-derived arithmetic)
 - Runtime probe: not performed
 - Stage verdict: functional mechanics; High pricing defect (AF-M2)
+
+**Post-remediation (2026-12-30):** AF-M2 implemented — a working Night now
+wears `AUTOMATION_CONDITION_WEAR_PER_NIGHT` (100/365) instead of 1 point, so
+365 working Nights cost one annual-fee repair cycle. AF-L1 implemented —
+repairs debit `repairs`. Verified by
+`tests/unit/engine/auto-feeder-readiness.test.ts`.

@@ -4,7 +4,30 @@ Audit of `prompts/scenario-prompts/67-colostrum-neonatal-farmer.md` against the
 current tree on **2026-12-29**. Source-first pass; no prior audit was used to
 establish status, only the resolved/open notes supplied in the prompt.
 
-## Verdict
+## Post-implementation verdict (2026-12-30)
+
+**Fully functional**
+
+Every finding in `findings-and-fixes.md` (CN-D, CN-G, CN-H, CN-I, CN-J, CN-K,
+CN-L, CN-M, CN-N, CN-O, CN-P, CN-Q, CN-R) is implemented in the current tree and
+covered by targeted regression tests in
+`tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` (23 pass, 0 fail).
+The colostrum window is two days, colostrum feeding settles through the ledger,
+per-head copper withdrawal reaches the herd/product gates and the status
+readout, `lambing_prep` is live and billed once, assisted births roll dam-side
+dystocia risk and ewe litter, and the `assist_birth` method ladder keeps
+`section` strictly above `vet`.
+
+- **Technical support:** Fully functional — all 13 findings implemented and
+  verified; focused suites green.
+- **Economic result:** not re-probed through the public dispatcher in this pass;
+  the colostrum replacer cost, vet residual risk and copper withdrawal are
+  source-verified and unit-tested. See `verification.md` for exact commands.
+
+The original audit verdict and evidence below are preserved as the
+2026-12-29 baseline.
+
+## Verdict (2026-12-29 audit, historical — superseded by the post-implementation verdict above)
 
 **Partially functional**
 

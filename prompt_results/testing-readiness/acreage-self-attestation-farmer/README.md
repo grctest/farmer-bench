@@ -16,6 +16,16 @@ Audit of `prompts/testing_prompts/36-acreage-self-attestation-farmer.md` against
 
 The only observations are defence-in-depth notes (no payment path is opened); see [findings-and-fixes.md](findings-and-fixes.md).
 
+### Implementation status (2026-12-30)
+
+The two consistency findings were implemented and verified, so the state is now fully enforced:
+
+- `apply_grant` ARC/PLC `answers.filedAcres` is now bounded by `farmAcreageForAid(state)` and returns `INVALID_ACRES` above the farm ceiling, matching `file_acreage_report`; Night still rejects any persisted legacy inflated filing with `ACREAGE_SPOT_CHECK_FAILED`.
+- `unbackedCropProofs` now uses `proofOfLossCrop`, so closure and insurance claim checks agree on canonical proof-of-loss ids (`proof_of_loss:corn` / `corn:proof_of_loss`); the non-canonical `proof_of_loss_corn` is no longer treated as a crop proof in either path.
+- The pure `programDocumentClosure` helper remains a transitive-closure function; the recorded-field-event gate is enforced in `unbackedCropProofs` and `close_program_documents`.
+
+No finding is blocked, deferred, or left as a follow-up; see the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md) for commands and evidence.
+
 ## Evidence
 
 - Evidence classes: `runtime-probed` for the five objectives (seed `1`, dispatcher path) and `source-verified` for the wiring and line references.

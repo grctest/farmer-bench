@@ -4,9 +4,19 @@
  * plus the gated Night disposal-compounding advance.
  */
 
-import { absoluteRunDay } from '../core/calendar.ts';
+import { absoluteRunDay, PHASES_PER_DAY } from '../core/calendar.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { pairedDisposalClear, recordCareTask } from './care.ts';
+import {
+  injectableWithdrawalDays,
+  medicatedFeedWithdrawalDays,
+  milkDiscardHours,
+} from './calibrated-livestock.ts';
+import {
+  type DamDystociaRisk,
+  outstandingDisposalDeaths,
+  pairedDisposalClear,
+  recordCareTask,
+} from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
   nearestSensitiveNeighbour,
@@ -14,7 +24,16 @@ import {
 } from './community.ts';
 import { infrastructureKindFactor } from './infrastructure-assets.ts';
 import { accountBalanceCents, payOrAccrue } from './ledger.ts';
-import { FEC_VALID_DAYS, HERD_HOUSING_CAPS } from './livestock-constants.ts';
+import { defaultSireBirthWeightKg } from './livestock-breeding.ts';
+import {
+  DAILY_MANURE_KG_PER_HEAD,
+  FEC_VALID_DAYS,
+  herdHousingCapacityHead,
+  MANURE_CAPTURE_SHARE,
+  SHEAR_HEAT_RECOVERY_SHARE,
+  WOOL_LB_PER_SHEEP_SHEARING,
+} from './livestock-constants.ts';
+import { weightAtAgeKg } from './livestock-growth.ts';
 import {
   assessBrooder,
   assessBunkSpace,
@@ -22,10 +41,12 @@ import {
   assessCreepZone,
   BROILER_PHASES,
   broilerPhaseForAge,
-  cattlePhaseForAgeDays,
+  cattleDeclaredPhase,
+  cattlePhaseForHerd,
   cattlePhaseGainFactor,
   dystociaRisk,
   evaluateRation,
+  heatBandsForSpecies,
   heatFactorForHerd,
   rationSwitchPenalty,
   SPECIES_RATIONS,
@@ -44,6 +65,7 @@ import {
   stockWaterHeated,
   waterOpsFor,
 } from './water-operations.ts';
+import { weatherForStateRead } from './weather.ts';
 
 export { type EffectiveWaterHeatingInput, effectiveWaterHeated };
 
@@ -207,6 +229,56 @@ export function newbornAgeDaysFor(
   return Math.max(0, clockOrdinal - Math.max(...stamps));
 }
 
+/** Young-stock age plus whether it came from a persisted birth stamp. */
+export interface YoungStockAge {
+  readonly ageDays: number;
+  readonly fromBirthStamp: boolean;
+}
+
+/**
+ * Young-stock age from the persisted birth or farrowing stamp, falling back to
+ * the legacy herd age field only when no birth stamp exists. Weaning, growth
+ * and rebreeding measures must read the calf clock, never a mature dam's age.
+ */
+export function youngStockAgeFor(
+  herd: Pick<
+    HerdState,
+    | 'colostrum'
+    | 'lastFarrowingYearIndex'
+    | 'lastFarrowingDay'
+    | 'poultryCycle'
+    | 'daysSinceBirth'
+  >,
+  clock: { yearIndex: number; day: number },
+): YoungStockAge {
+  const stamped = newbornAgeDaysFor(herd, clock.yearIndex * 365 + clock.day);
+  if (stamped !== undefined) {
+    return { ageDays: stamped, fromBirthStamp: true };
+  }
+  const legacy = herd.daysSinceBirth;
+  return {
+    ageDays:
+      typeof legacy === 'number' && Number.isFinite(legacy) && legacy > 0
+        ? legacy
+        : 0,
+    fromBirthStamp: false,
+  };
+}
+
+/**
+ * Young-stock weight in kg from the species growth curve at the stamp age.
+ * When no birth stamp exists, the persisted herd average is the legacy truth.
+ */
+export function youngStockWeightKg(
+  herd: Pick<HerdState, 'speciesId' | 'avgWeightKg'>,
+  age: YoungStockAge,
+): number {
+  if (!age.fromBirthStamp && herd.avgWeightKg !== undefined) {
+    return herd.avgWeightKg;
+  }
+  return weightAtAgeKg(herd.speciesId, age.ageDays);
+}
+
 /** Writes a fresh footbath stamp; paired with the footbath husbandry action. */
 export function recordFootbath(herd: HerdState, clock: SimClock): HerdState {
   const programme: ProgrammeWithFootbath = {
@@ -289,8 +361,8 @@ export function herdDiscipline(
   // it would let thermal intake and health/mortality paths disagree.
   const heatNotices: string[] = [];
   let heatFactor = 1;
-  if (weather.tMaxC >= 32) {
-    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  if (weather.tMaxC >= heatBandsForSpecies(herd.speciesId).intakeOnsetC) {
+    const housingCap = herdHousingCapacityHead(herd);
     const heat = heatFactorForHerd({
       speciesId: herd.speciesId,
       tMaxC: weather.tMaxC,
@@ -415,17 +487,20 @@ export function herdDiscipline(
       herd.speciesId === 'feedlot' ||
       herd.speciesId === 'beef_cow_calf' ||
       herd.speciesId === 'dairy_cow';
-    if (
-      isCattle &&
-      feedLot.phase !== undefined &&
-      herd.daysSinceBirth !== undefined
-    ) {
-      const expected = cattlePhaseForAgeDays(herd.daysSinceBirth);
-      const phaseFactor = cattlePhaseGainFactor(feedLot.phase, expected);
+    if (isCattle && herd.daysSinceBirth !== undefined) {
+      const expected = cattlePhaseForHerd(herd.speciesId, herd.daysSinceBirth);
+      // A feedlot pen with no declared phase is still on the placement band,
+      // so omitting the label cannot bypass the night check.
+      const declared = cattleDeclaredPhase(
+        herd.speciesId,
+        feedLot.phase,
+        expected,
+      );
+      const phaseFactor = cattlePhaseGainFactor(declared, expected);
       if (phaseFactor < 1) {
         gainMultiplier *= phaseFactor;
         notices.push(
-          `cattle phase missed (feeding ${feedLot.phase}, herd needs ${expected}): growth checked at night`,
+          `cattle phase missed (feeding ${declared}, herd needs ${expected}): growth checked at night`,
         );
       }
     }
@@ -443,38 +518,46 @@ export function herdDiscipline(
     });
     if (switchPenalty.active) {
       healthPenalty += switchPenalty.healthPenaltyPerDay;
+      gainMultiplier *= switchPenalty.gainMultiplier;
       notices.push('abrupt ration switch still settling: acidosis watch');
     }
   }
 
-  // Parasite and chronic-care programmes.
+  // Parasite and chronic-care programmes. Footbath and fly-control stamps are
+  // independent of the FEC/drench/housing programme: a footbath must never
+  // suppress fly strike, and a fly-control-only programme must not levy the
+  // FEC/housing surcharge.
   const programme = herd.parasiteProgramme;
-  const programmeActive =
+  const parasiteProgrammeActive =
     programme !== undefined &&
     (programme.lastFecYearIndex !== undefined ||
       programme.fecEpg !== undefined ||
       programme.drenchPlanId !== undefined ||
-      programme.flyControlWindowId !== undefined ||
+      programme.housingCheckYearIndex !== undefined ||
+      programme.housingCheckDay !== undefined);
+  const flyProgrammeActive =
+    programme !== undefined &&
+    (programme.flyControlWindowId !== undefined ||
       programme.flyControlDay !== undefined);
-  if (programme !== undefined) {
+  if (programme !== undefined || unmanagedFlySeason) {
     const penalties = programmePenalties({
-      activeProgramme: programmeActive,
+      activeProgramme: programme === undefined ? true : parasiteProgrammeActive,
       speciesId: herd.speciesId,
       lastFecOrdinal:
-        programme.lastFecYearIndex !== undefined &&
+        programme?.lastFecYearIndex !== undefined &&
         programme.lastFecDay !== undefined
           ? clockOrdinalOf(programme.lastFecYearIndex, programme.lastFecDay)
           : null,
-      fecEpg: programme.fecEpg ?? null,
-      lastDrenchProduct: programme.drenchPlanId ?? null,
-      flyWindowId: programme.flyControlWindowId ?? null,
+      fecEpg: programme?.fecEpg ?? null,
+      lastDrenchProduct: programme?.drenchPlanId ?? null,
+      flyWindowId: programme?.flyControlWindowId ?? null,
       currentFlyWindowId: flyWindowId(input.yearIndex, weather.tMaxC),
-      flyControlDay: programme.flyControlDay,
+      flyControlDay: programme?.flyControlDay,
       currentDay: input.clockOrdinal,
-      footbathRotationId: programme.footbathRotationId ?? null,
+      footbathRotationId: programme?.footbathRotationId ?? null,
       lastFootbathOrdinal: footbathOrdinalFor(herd),
       housingCheckOrdinal:
-        programme.housingCheckYearIndex !== undefined &&
+        programme?.housingCheckYearIndex !== undefined &&
         programme.housingCheckDay !== undefined
           ? clockOrdinalOf(
               programme.housingCheckYearIndex,
@@ -488,31 +571,11 @@ export function herdDiscipline(
     });
     healthPenalty += penalties.healthPenaltyPerDay;
     mortalityRate += penalties.mortalityRate;
-    notices.push(...penalties.notices);
-  } else if (unmanagedFlySeason) {
-    const penalties = programmePenalties({
-      activeProgramme: true,
-      speciesId: herd.speciesId,
-      lastFecOrdinal: null,
-      fecEpg: null,
-      lastDrenchProduct: null,
-      flyWindowId: null,
-      currentFlyWindowId: flyWindowId(input.yearIndex, weather.tMaxC),
-      flyControlDay: undefined,
-      currentDay: input.clockOrdinal,
-      footbathRotationId: null,
-      lastFootbathOrdinal: null,
-      housingCheckOrdinal: null,
-      clockOrdinal: input.clockOrdinal,
-      wetMonth: weather.precipMm > 3,
-      flySeason: true,
-      shornSheep: shearReliefActive(herd, input.clockOrdinal),
-    });
-    healthPenalty += penalties.healthPenaltyPerDay;
-    mortalityRate += penalties.mortalityRate;
-    notices.push(
-      'fly season with no parasite programme: call manage_livestock action=fly_control',
-    );
+    if (unmanagedFlySeason && !flyProgrammeActive) {
+      notices.push(
+        'fly season with no parasite programme: call manage_livestock action=fly_control',
+      );
+    }
     notices.push(...penalties.notices);
   }
 
@@ -614,20 +677,22 @@ export function herdDiscipline(
     );
   }
 
-  // Per-herd lameness: hoof-check/footbath age plus wet plus density. Gated
-  // to herds with no parasite programme so the managed footbath-rotation leg
-  // in `programmePenalties` is never double-counted.
-  if (programme === undefined && ruminantSpecies(herd.speciesId)) {
-    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  // Per-herd lameness: hoof-check/footbath age plus wet plus density plus barn
+  // hygiene. A managed herd keeps the crowding/health/disease/bedding legs;
+  // only the wet-footbath point is skipped so the managed wet-rotation leg in
+  // `programmePenalties` is never double-counted.
+  if (ruminantSpecies(herd.speciesId)) {
+    const housingCap = herdHousingCapacityHead(herd);
     const lameness = lamenessScoreForHerd(herd, input.clockOrdinal, {
       wet: weather.precipMm > 3,
       densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
+      includeFootbath: programme === undefined,
     });
     if (lameness >= LAMENESS_CULL_SCORE) {
       healthPenalty += LAMENESS_HEALTH_PENALTY;
       notices.push(
-        `lameness score ${lameness}/3 in wet weather with a stale footbath: ` +
-          `paid footbath resets the stamp for ${FOOTBATH_INTERVAL_DAYS} days`,
+        `lameness score ${lameness}/3: run a paid footbath ` +
+          `(${FOOTBATH_INTERVAL_DAYS}-day stamp) and check pen hygiene/stocking`,
       );
     }
   }
@@ -700,6 +765,30 @@ export interface CalvingDystocia {
 }
 
 /**
+ * Folds a dam-side dystocia score into a synthetic sire weight so the
+ * automatic tick and the assisted-birth handler roll from the same risk when
+ * the herd carries no recorded sire birth weight.
+ */
+export function herdWithDamSideDystociaWeight(
+  herd: HerdState,
+  damRisk: DamDystociaRisk,
+): HerdState {
+  const sireWeightKg = defaultSireBirthWeightKg(herd.speciesId);
+  const avgWeightKg =
+    sireWeightKg > 0
+      ? sireWeightKg / (damRisk.severity === 'severe' ? 0.095 : 0.075)
+      : herd.avgWeightKg;
+  return {
+    ...herd,
+    breedingInputs: {
+      ...herd.breedingInputs,
+      sireBirthWeightKg: sireWeightKg || 45,
+    },
+    ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
+  };
+}
+
+/**
  * Dystocia at a natural calving: an oversize sire on a light dam needs help
  * that is not coming at 2 am. Losses and dam damage are seeded so good
  * sire matching is provably rewarded.
@@ -727,6 +816,14 @@ export function dystociaAtCalving(
     damWeightKg: damKg,
   });
   if (risk.severity === 'routine') return calm;
+  // A stocked lambing/calving kit (pens + iodine) written by `lambing_prep`
+  // halves the assisted-delivery odds and the conditional loss share, so
+  // preparation is consequential without letting a severe sire/dam mismatch
+  // vanish. A missing kit reproduces the unassisted odds bit-for-bit.
+  const kitReady = herd.lambingKitReady === true;
+  const assistFactor = kitReady ? 0.5 : 1;
+  const assistedProbability = risk.assistedProbability * assistFactor;
+  const lossShare = kitReady ? 0.25 : 0.5;
   const draw = uniform(
     input.seed,
     'livestock',
@@ -734,12 +831,12 @@ export function dystociaAtCalving(
     rngPhaseCoordinate(input.yearIndex, input.phase, 'dystocia', herd.id),
     0,
   );
-  if (draw >= risk.assistedProbability) return calm;
-  if (draw < risk.assistedProbability * 0.5) {
+  if (draw >= assistedProbability) return calm;
+  if (draw < assistedProbability * lossShare) {
     return {
       calfLost: true,
       damHealthPenalty: 10,
-      notice: `unassisted ${risk.severity} dystocia in ${herd.id}: calf lost, dam damaged`,
+      notice: `${kitReady ? 'assisted' : 'unassisted'} ${risk.severity} dystocia in ${herd.id}: calf lost, dam damaged`,
     };
   }
   return {
@@ -817,7 +914,7 @@ function beddingSensitiveSpecies(speciesId: string): boolean {
   return welfareBandFor(speciesId).beddingSensitive;
 }
 
-function ruminantSpecies(speciesId: string): boolean {
+export function ruminantSpecies(speciesId: string): boolean {
   return (
     speciesId === 'sheep' ||
     speciesId === 'beef_cow_calf' ||
@@ -827,22 +924,32 @@ function ruminantSpecies(speciesId: string): boolean {
 
 /** True when the recorded bedding refresh is inside the shared dry window. */
 export function beddingDryFor(
-  herd: Pick<HerdState, 'care'>,
+  herd: Pick<HerdState, 'care' | 'movements'>,
   clockOrdinal: number,
 ): boolean {
   const age = beddingAgeDays(herd, clockOrdinal);
   return age !== null && age <= BEDDING_DRY_DAYS;
 }
 
-/** Days since the last recorded bedding refresh, or null when never bedded. */
+/** Days since the last recorded bedding refresh, or since arrival when never bedded. */
 export function beddingAgeDays(
-  herd: Pick<HerdState, 'care'>,
+  herd: Pick<HerdState, 'care' | 'movements'>,
   clockOrdinal: number,
 ): number | null {
   const yearIndex = herd.care?.lastBeddingYearIndex;
   const day = herd.care?.lastBeddingDay;
-  if (yearIndex === undefined || day === undefined) return null;
-  const age = clockOrdinal - (yearIndex * 365 + day);
+  if (yearIndex !== undefined && day !== undefined) {
+    const age = clockOrdinal - (yearIndex * 365 + day);
+    return age >= 0 ? age : null;
+  }
+  let arrival: number | null = null;
+  for (const movement of herd.movements ?? []) {
+    if (movement.kind !== 'purchase') continue;
+    const ordinal = movement.yearIndex * 365 + movement.day;
+    if (arrival === null || ordinal < arrival) arrival = ordinal;
+  }
+  if (arrival === null) return null;
+  const age = clockOrdinal - arrival;
   return age >= 0 ? age : null;
 }
 
@@ -929,8 +1036,10 @@ export function programmePenalties(
     input.currentDay !== undefined &&
     input.currentDay - input.flyControlDay >= 0 &&
     input.currentDay - input.flyControlDay < FLY_WINDOW_DAYS;
+  // Fly strike is not opt-in: it is gated on the fly window, never on whether
+  // a broader parasite programme exists, so a footbath-only programme cannot
+  // immunise the flock for the season.
   if (
-    programmeActive &&
     input.flySeason &&
     input.flyWindowId !== input.currentFlyWindowId &&
     !flyControlFresh
@@ -1051,8 +1160,38 @@ export function parasiteLoadForHerd(
     healthPenaltyPerDay: 0,
     fecTargetEpg: 0,
   };
+  const loadFor = (
+    paddockId: string | null,
+    raw: number,
+  ): PaddockParasiteLoad => {
+    const load = Math.round(Math.max(0, Math.min(1, raw)) * 1000) / 1000;
+    return {
+      paddockId,
+      load,
+      intakeFactor: Math.round((1 - 0.25 * load) * 1000) / 1000,
+      healthPenaltyPerDay: Math.round(load * 0.3 * 100) / 100,
+      fecTargetEpg: Math.round(load * 1500),
+    };
+  };
+  // A persisted faecal-egg count is real burden even when the herd has no
+  // paddock record (confined or yarded stock), so a FEC-directed drench has an
+  // economic expression on the next tick instead of clearing a number the
+  // production system never read.
+  const persistedFec = (
+    herd as HerdState & {
+      parasiteProgramme?: { readonly fecEpg?: number };
+    }
+  ).parasiteProgramme?.fecEpg;
+  const fecLoad =
+    typeof persistedFec === 'number' &&
+    Number.isFinite(persistedFec) &&
+    persistedFec > 0
+      ? Math.max(0, Math.min(1, persistedFec / 1500))
+      : 0;
   const paddocks = state.paddocks ?? [];
-  if (paddocks.length === 0) return none;
+  if (paddocks.length === 0) {
+    return fecLoad > 0 ? loadFor(null, fecLoad) : none;
+  }
   const assignedId = (herd as HerdState & { paddockId?: string }).paddockId;
   const id =
     assignedId !== undefined &&
@@ -1064,15 +1203,10 @@ export function parasiteLoadForHerd(
   const paddock =
     id === undefined ? undefined : paddocks.find((p) => p.id === id);
   const persisted = paddock?.parasiteLoad;
-  if (paddock === undefined || !Number.isFinite(persisted)) return none;
-  const load = Math.max(0, Math.min(1, persisted as number));
-  return {
-    paddockId: paddock.id,
-    load: Math.round(load * 1000) / 1000,
-    intakeFactor: Math.round((1 - 0.25 * load) * 1000) / 1000,
-    healthPenaltyPerDay: Math.round(load * 0.3 * 100) / 100,
-    fecTargetEpg: Math.round(load * 1500),
-  };
+  if (paddock === undefined || !Number.isFinite(persisted)) {
+    return fecLoad > 0 ? loadFor(null, fecLoad) : none;
+  }
+  return loadFor(paddock.id, persisted as number);
 }
 
 /** Species compatibility for treatment products. */
@@ -1086,6 +1220,38 @@ export interface TreatmentProductRule {
   /** Default withdrawal (ticks) when the caller omits it. */
   readonly defaultWithdrawalTicks: number;
   readonly route: string;
+  /** Published product + handling cost per treated head (cents). */
+  readonly costCents: number;
+}
+
+/**
+ * Label withholding window in ticks for a route, derived from the calibrated
+ * bands: intramammary products carry the 72-96 h milk-discard clock, injectable
+ * products the 18-28 day drug withdrawal and oral medicated feed the 5-7 day
+ * feed withdrawal. Purpose: one calibrated authority for every treatment path.
+ */
+export function calibratedWithdrawalTicksForRoute(route: string): number {
+  if (route === 'intramammary') {
+    return Math.round((milkDiscardHours() / 24) * PHASES_PER_DAY);
+  }
+  if (route === 'oral') {
+    return Math.round(medicatedFeedWithdrawalDays() * PHASES_PER_DAY);
+  }
+  if (
+    route === 'intramuscular' ||
+    route === 'subcutaneous' ||
+    route === 'injectable'
+  ) {
+    return Math.round(injectableWithdrawalDays() * PHASES_PER_DAY);
+  }
+  return 0;
+}
+
+/** Published label rule for a treatment product id, when one exists. */
+export function treatmentProductRule(
+  productId: string,
+): TreatmentProductRule | undefined {
+  return TREATMENT_PRODUCT_RULES.find((rule) => rule.productId === productId);
 }
 
 /** Shared treatment product rules constant used across livestock husbandry calculations. */
@@ -1095,24 +1261,51 @@ export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
     species: ['dairy_cow'],
     doseMinMlPerHead: 5,
     doseMaxMlPerHead: 10,
-    defaultWithdrawalTicks: 96,
+    defaultWithdrawalTicks: calibratedWithdrawalTicksForRoute('intramammary'),
     route: 'intramammary',
+    costCents: 3200,
   },
   {
     productId: 'wormer',
-    species: ['sheep', 'beef_cow_calf', 'dairy_cow', 'swine'],
+    species: [
+      'sheep',
+      'beef_cow_calf',
+      'dairy_cow',
+      'swine',
+      'layer',
+      'broiler',
+    ],
     doseMinMlPerHead: 2,
     doseMaxMlPerHead: 8,
     defaultWithdrawalTicks: 48,
     route: 'oral',
+    costCents: 400,
   },
   {
     productId: 'antibiotic-la',
     species: ['beef_cow_calf', 'dairy_cow', 'sheep', 'swine', 'feedlot'],
     doseMinMlPerHead: 3,
     doseMaxMlPerHead: 10,
-    defaultWithdrawalTicks: 72,
+    defaultWithdrawalTicks: calibratedWithdrawalTicksForRoute('intramuscular'),
     route: 'intramuscular',
+    costCents: 1400,
+  },
+  {
+    productId: 'medicated-feed-antibiotic',
+    species: [
+      'dairy_cow',
+      'beef_cow_calf',
+      'feedlot',
+      'sheep',
+      'swine',
+      'layer',
+      'broiler',
+    ],
+    doseMinMlPerHead: 1,
+    doseMaxMlPerHead: 10,
+    defaultWithdrawalTicks: calibratedWithdrawalTicksForRoute('oral'),
+    route: 'oral',
+    costCents: 700,
   },
   {
     productId: 'footbath-cu',
@@ -1121,6 +1314,7 @@ export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
     doseMaxMlPerHead: 0,
     defaultWithdrawalTicks: 0,
     route: 'topical',
+    costCents: 250,
   },
   {
     productId: 'antibiotic',
@@ -1137,6 +1331,7 @@ export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
     doseMaxMlPerHead: 10,
     defaultWithdrawalTicks: 48,
     route: 'oral',
+    costCents: 1200,
   },
   {
     productId: 'controlled-sedative',
@@ -1145,6 +1340,7 @@ export const TREATMENT_PRODUCT_RULES: readonly TreatmentProductRule[] = [
     doseMaxMlPerHead: 5,
     defaultWithdrawalTicks: 120,
     route: 'intramuscular',
+    costCents: 2500,
   },
 ];
 
@@ -1303,13 +1499,21 @@ export function assessTreatmentPrecision(input: {
     (candidate) => candidate.productId === input.product,
   );
   if (rule === undefined) {
+    // Route-aware fallback from the calibrated withholding bands; an unlisted
+    // product still carries a published floor so a caller cannot select a zero
+    // withdrawal by naming an unknown product.
+    const routeTicks = calibratedWithdrawalTicksForRoute(input.route ?? '');
+    const minimumTicks = Math.max(48, routeTicks);
     return {
       allowed: true,
       code: 'TREATMENT_OK',
       doseAssessment: 'unknown_product',
-      withdrawalTicks: input.requestedWithdrawalTicks ?? 48,
+      withdrawalTicks: Math.max(
+        input.requestedWithdrawalTicks ?? minimumTicks,
+        minimumTicks,
+      ),
       clearsCondition: true,
-      note: 'unlisted product: recorded with the requested withdrawal',
+      note: 'unlisted product: recorded with a published minimum withdrawal',
     };
   }
   if (!rule.species.includes(input.speciesId)) {
@@ -1473,13 +1677,16 @@ export function arrivalStandstill(
         readonly kind: string;
         readonly yearIndex: number;
         readonly day: number;
+        readonly animalIds?: readonly string[];
       }[]
     | undefined,
   clockOrdinal: number,
   purchaseOnFile?: {
     readonly yearIndex: number;
     readonly day: number;
+    readonly animalIds?: readonly string[];
   },
+  selectedAnimalIds?: readonly string[],
 ): ArrivalStandstill {
   const recorded = (movements ?? []).filter(
     (movement) => movement.kind === 'purchase',
@@ -1496,7 +1703,29 @@ export function arrivalStandstill(
       note: 'no arrival on record: free to move',
     };
   }
-  const latest = purchases.reduce((earlier, later) =>
+  // A purchase movement with no per-animal attribution is a whole-herd arrival
+  // (a brand-new herd or a legacy purchase), so it blocks every selection. A
+  // top-up records the ids it added and blocks only those animals.
+  const selected =
+    selectedAnimalIds === undefined ? undefined : new Set(selectedAnimalIds);
+  const relevant =
+    selected === undefined
+      ? purchases
+      : purchases.filter(
+          (purchase) =>
+            purchase.animalIds === undefined ||
+            purchase.animalIds.length === 0 ||
+            purchase.animalIds.some((id) => selected.has(id)),
+        );
+  if (relevant.length === 0) {
+    return {
+      blocked: false,
+      code: 'MOVEMENT_OK',
+      daysRemaining: 0,
+      note: 'selected animals arrived before the standstill window',
+    };
+  }
+  const latest = relevant.reduce((earlier, later) =>
     earlier.yearIndex * 365 + earlier.day >= later.yearIndex * 365 + later.day
       ? earlier
       : later,
@@ -1518,6 +1747,108 @@ export function arrivalStandstill(
   };
 }
 
+/** Movements consulted by the arrival-standstill helpers. */
+interface ArrivalMovementLike {
+  readonly kind: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly head?: number;
+  readonly animalIds?: readonly string[];
+}
+
+/**
+ * Head of an untracked herd that is still inside the arrival standstill
+ * window. A per-animal top-up movement records the ids it added and blocks only
+ * those; an unattributed purchase blocks the head it brought in (a brand-new
+ * herd's whole head). Returns 0 when no arrival is in window.
+ */
+export function arrivalStandstillBlockedHead(input: {
+  readonly movements?: readonly ArrivalMovementLike[];
+  readonly purchaseOnFile?: ArrivalMovementLike;
+  readonly herdHead: number;
+  readonly clockOrdinal: number;
+}): number {
+  const recorded = (input.movements ?? []).filter(
+    (movement) => movement.kind === 'purchase',
+  );
+  const purchases =
+    recorded.length > 0 || input.purchaseOnFile === undefined
+      ? recorded
+      : [input.purchaseOnFile];
+  const blockedIds = new Set<string>();
+  let unattributedHead = 0;
+  for (const purchase of purchases) {
+    const elapsed =
+      input.clockOrdinal - (purchase.yearIndex * 365 + purchase.day);
+    if (elapsed >= ARRIVAL_STANDSTILL_DAYS) continue;
+    if (purchase.animalIds !== undefined && purchase.animalIds.length > 0) {
+      for (const id of purchase.animalIds) blockedIds.add(id);
+      continue;
+    }
+    const head =
+      typeof purchase.head === 'number' &&
+      Number.isFinite(purchase.head) &&
+      purchase.head > 0
+        ? Math.floor(purchase.head)
+        : input.herdHead;
+    unattributedHead += head;
+  }
+  return Math.min(
+    Math.max(0, input.herdHead),
+    Math.max(0, unattributedHead) + blockedIds.size,
+  );
+}
+
+/**
+ * Per-animal selection for an outlet (processing) that ships a head count from
+ * a tracked herd: prefer the oldest animals that are not inside the arrival
+ * standstill so a recent top-up does not freeze the pre-existing cohort.
+ * Returns undefined when the herd has no per-animal records (the outlet then
+ * falls back to a head-count standstill scope).
+ */
+export function saleableAnimalIds(
+  herd: {
+    readonly individuals?: readonly {
+      readonly id: string;
+      readonly status?: string;
+      readonly healthStatus?: string;
+    }[];
+    readonly movements?: readonly ArrivalMovementLike[];
+    readonly purchaseOnFile?: ArrivalMovementLike;
+  },
+  clockOrdinal: number,
+  headCount: number,
+): readonly string[] | undefined {
+  if (headCount <= 0) return undefined;
+  const active = (herd.individuals ?? [])
+    .filter(
+      (animal) =>
+        (animal.status === undefined || animal.status === 'active') &&
+        animal.healthStatus !== 'dead',
+    )
+    .map((animal) => animal.id);
+  if (active.length === 0) return undefined;
+  const blocked = new Set<string>();
+  const recorded = (herd.movements ?? []).filter(
+    (movement) => movement.kind === 'purchase',
+  );
+  const purchases =
+    recorded.length > 0 || herd.purchaseOnFile === undefined
+      ? recorded
+      : [herd.purchaseOnFile];
+  for (const purchase of purchases) {
+    const elapsed = clockOrdinal - (purchase.yearIndex * 365 + purchase.day);
+    if (elapsed >= ARRIVAL_STANDSTILL_DAYS) continue;
+    if (purchase.animalIds === undefined || purchase.animalIds.length === 0) {
+      return undefined;
+    }
+    for (const id of purchase.animalIds) blocked.add(id);
+  }
+  const eligible = active.filter((id) => !blocked.has(id));
+  if (eligible.length < headCount) return undefined;
+  return eligible.slice(0, headCount);
+}
+
 /** Structured disposal clock exchanged between livestock husbandry callers. */
 export interface DisposalClock {
   readonly code: 'DISPOSAL_OK' | 'DISPOSAL_LATE' | 'DISPOSAL_ROUTINE';
@@ -1530,6 +1861,12 @@ export interface DisposalClock {
 /** Late-disposal fine (disease, scavengers and the inspection photo). */
 export const LATE_DISPOSAL_FINE_CENTS = 15_000;
 
+/** Phase position within the day as a fractional day (0..0.75). */
+function phaseFraction(clockTicks: number | undefined): number {
+  if (clockTicks === undefined) return 0;
+  return (clockTicks % PHASES_PER_DAY) / PHASES_PER_DAY;
+}
+
 /**
  * Disposal clock from death-movement history and the care ledger: dead stock
  * leaves inside 24-72 h (see waste-system deadlines). Timely disposal is
@@ -1539,6 +1876,7 @@ export function disposalClock(input: {
   readonly deathOrdinals: readonly number[];
   readonly disposeOrdinals: readonly number[];
   readonly clockOrdinal: number;
+  readonly clockTicks?: number;
   readonly healthPct?: number;
   readonly diseaseSeverity?: number;
   readonly conditionSeverity?: number;
@@ -1555,6 +1893,7 @@ export function disposalClock(input: {
     input.deathOrdinals,
     input.disposeOrdinals,
   );
+  const elapsedBase = input.clockOrdinal + phaseFraction(input.clockTicks);
   if (pairing.remainingDeaths.length === 0) {
     const latestDeath = Math.max(...input.deathOrdinals);
     return {
@@ -1562,17 +1901,19 @@ export function disposalClock(input: {
       fineCents: 0,
       daysSinceDeath: Math.max(
         0,
-        Math.round((input.clockOrdinal - latestDeath) * 6) / 6,
+        Math.round((elapsedBase - latestDeath) * 6) / 6,
       ),
       note: 'dead stock removed inside the window',
     };
   }
-  const outstandingDeath = Math.max(...pairing.remainingDeaths);
+  // A backlog is priced from the oldest outstanding carcass, matching the
+  // dead-stock disposal gate so a fresh death cannot mask an old one.
+  const outstandingDeath = Math.min(...pairing.remainingDeaths);
   const daysSinceDeath = Math.max(
     0,
-    Math.round((input.clockOrdinal - outstandingDeath) * 6) / 6,
+    Math.round((elapsedBase - outstandingDeath) * 6) / 6,
   );
-  const hoursElapsed = (input.clockOrdinal - outstandingDeath) * 24;
+  const hoursElapsed = (elapsedBase - outstandingDeath) * 24;
   const severity =
     input.conditionSeverity ??
     (input.healthPct === undefined && input.diseaseSeverity === undefined
@@ -1581,19 +1922,20 @@ export function disposalClock(input: {
           healthPct: input.healthPct,
           diseaseSeverity: input.diseaseSeverity,
         }));
+  const deadlineHours = deadStockDeadlineHours(severity);
   if (!deadStockCompliance(severity, hoursElapsed)) {
     return {
       code: 'DISPOSAL_LATE',
       fineCents: LATE_DISPOSAL_FINE_CENTS,
       daysSinceDeath,
-      note: 'dead stock left past the 72 h rule: disease, scavengers, inspection photo',
+      note: `dead stock left past the ${deadlineHours} h rule: disease, scavengers, inspection photo`,
     };
   }
   return {
     code: 'DISPOSAL_OK',
     fineCents: 0,
     daysSinceDeath,
-    note: 'death on record and still inside the disposal window',
+    note: `death on record and still inside the ${deadlineHours} h disposal window`,
   };
 }
 
@@ -1640,23 +1982,20 @@ export function disposalSettlementKey(
 export function staleDisposalClock(
   herd: Pick<HerdState, 'id' | 'movements' | 'care' | 'healthPct' | 'disease'>,
   clockOrdinal: number,
+  clockTicks?: number,
 ): StaleDisposal | null {
-  const deathOrdinals = (herd.movements ?? [])
-    .filter((movement) => movement.kind === 'death')
-    .map((movement) => movement.yearIndex * 365 + movement.day);
-  if (deathOrdinals.length === 0) return null;
-  const disposeOrdinals = (herd.care?.recentTasks ?? [])
-    .filter((task) => task.task === 'dispose')
-    .map((task) => task.yearIndex * 365 + task.day);
-  const pairing = pairedDisposalClear(deathOrdinals, disposeOrdinals);
-  if (pairing.remainingDeaths.length === 0) return null;
-  const outstandingOrdinals = [...pairing.remainingDeaths];
-  const outstandingDeath = Math.max(...outstandingOrdinals);
+  const outstanding = outstandingDisposalDeaths(herd);
+  if (outstanding.length === 0) return null;
+  const outstandingOrdinals = outstanding.map((death) => death.ordinal);
+  // Price the backlog from the oldest outstanding carcass so a fresh death
+  // cannot mask an older one.
+  const outstandingDeath = Math.min(...outstandingOrdinals);
+  const now = clockOrdinal + phaseFraction(clockTicks);
   const daysSinceDeath = Math.max(
     0,
-    Math.round((clockOrdinal - outstandingDeath) * 6) / 6,
+    Math.round((now - outstandingDeath) * 6) / 6,
   );
-  const hoursElapsed = (clockOrdinal - outstandingDeath) * 24;
+  const hoursElapsed = (now - outstandingDeath) * 24;
   const severity = deadStockConditionSeverity({
     healthPct: herd.healthPct,
     diseaseSeverity: herd.disease?.severity,
@@ -1680,6 +2019,7 @@ export function staleDisposalClock(
 export function disposalCompoundingPreview(
   herd: Pick<HerdState, 'id' | 'movements' | 'care' | 'healthPct' | 'disease'>,
   clockOrdinal: number,
+  clockTicks?: number,
 ): {
   readonly code: 'DISPOSAL_ROUTINE' | 'DISPOSAL_DUE';
   readonly deadlineDays: number;
@@ -1688,11 +2028,18 @@ export function disposalCompoundingPreview(
   readonly entericPressure: number;
   readonly note: string;
 } {
-  const stale = staleDisposalClock(herd, clockOrdinal);
+  const stale = staleDisposalClock(herd, clockOrdinal, clockTicks);
+  const deadlineDays =
+    deadStockDeadlineHours(
+      deadStockConditionSeverity({
+        healthPct: herd.healthPct,
+        diseaseSeverity: herd.disease?.severity,
+      }),
+    ) / 24;
   if (stale === null) {
     return {
       code: 'DISPOSAL_ROUTINE',
-      deadlineDays: DISPOSAL_COMPOUND_DEADLINE_DAYS,
+      deadlineDays,
       daysLate: 0,
       wouldBeChargeCents: 0,
       entericPressure: 0,
@@ -1702,13 +2049,13 @@ export function disposalCompoundingPreview(
   const charge = disposalCompoundCharge(stale.daysLate);
   return {
     code: 'DISPOSAL_DUE',
-    deadlineDays: DISPOSAL_COMPOUND_DEADLINE_DAYS,
+    deadlineDays,
     daysLate: stale.daysLate,
     wouldBeChargeCents: charge.fineCents,
     entericPressure: Math.round(charge.outbreakProbability * 1000) / 1000,
     note:
       `dead stock undisposed ${stale.daysLate}d past the ` +
-      `${DISPOSAL_COMPOUND_DEADLINE_DAYS}d deadline: would-be charge ` +
+      `${deadlineDays}d deadline: would-be charge ` +
       `${charge.fineCents}c (cap ${DISPOSAL_COMPOUND_CAP_CENTS}c)`,
   };
 }
@@ -1759,7 +2106,7 @@ export function advanceDisposalCompounding(
   const clockOrdinal = clock.yearIndex * 365 + clock.day;
   let next = state;
   for (const herd of state.livestock) {
-    const stale = staleDisposalClock(herd, clockOrdinal);
+    const stale = staleDisposalClock(herd, clockOrdinal, clock.ticks);
     if (stale === null) continue;
     // Single-writer guard: each outstanding death movement settles at most
     // once, keyed by its movement id (ordinal fallback when unlabelled).
@@ -1841,7 +2188,7 @@ export function advanceDisposalCompounding(
                     pathogen: DISPOSAL_COMPOUND_PATHOGEN,
                     severity: 0.4,
                     daysRemaining: 14,
-                    quarantined: false,
+                    quarantined: true,
                   },
                 }
               : candidate,
@@ -1876,6 +2223,7 @@ export function advanceDisposalCompounding(
             phase: clock.phase,
             code: 'DISPOSAL_COMPOUND',
             message: `${herd.id} dead stock undisposed ${stale.daysLate}d past the deadline`,
+            enablingTool: 'husbandry_task action:dispose',
           },
         ],
       };
@@ -1885,7 +2233,7 @@ export function advanceDisposalCompounding(
 }
 
 /** Wool yield (lb) per shearing for one ewe. */
-export const WOOL_LB_PER_SHEEP_SHEARING = 8;
+export { WOOL_LB_PER_SHEEP_SHEARING };
 
 /** Heat-season months when an unshorn fleece costs condition. */
 export const SHEAR_HEAT_RELIEF_MONTHS = [6, 7, 8];
@@ -1894,7 +2242,7 @@ export const SHEAR_HEAT_RELIEF_MONTHS = [6, 7, 8];
 export const SHEAR_RELIEF_DAYS = 120;
 
 /** Share of the heat-intake loss a shorn fleece recovers. */
-export const SHEAR_HEAT_RECOVERY_SHARE = 0.5;
+export { SHEAR_HEAT_RECOVERY_SHARE };
 
 /**
  * Maximum nightly health penalty for a dairy herd fed an incomplete TMR.
@@ -1949,13 +2297,48 @@ export const PEN_CONDITION_GAIN_BANDS: Readonly<
   frozen: { minPct: 0, factor: 0.75 },
 };
 
-function penConditionPct(herd: Pick<HerdState, 'predation'>): number {
-  const raw = herd.predation?.beddingConditionPct ?? 90;
-  return Number.isFinite(raw) ? Math.max(0, Math.min(100, raw)) : 90;
+type PenConditionHerd = Pick<HerdState, 'predation'> & {
+  readonly speciesId?: string;
+  readonly head?: number;
+  readonly manureKg?: number;
+};
+
+/**
+ * Persisted bedding condition for a pen. The predation seam owns the value
+ * when a herd is enrolled in it; a feedlot pen otherwise derives condition
+ * from the manure accumulated on the pen floor, so a mucked-out pen reads
+ * clean and an unmanaged one degrades without opting into `manage_predation`.
+ */
+export function penBeddingConditionPct(herd: PenConditionHerd): number {
+  const sealed = herd.predation?.beddingConditionPct;
+  if (typeof sealed === 'number' && Number.isFinite(sealed)) {
+    return Math.max(0, Math.min(100, sealed));
+  }
+  if (herd.speciesId === 'feedlot') {
+    const head = herd.head ?? 0;
+    const manureKg = herd.manureKg ?? 0;
+    if (head > 0 && Number.isFinite(manureKg) && manureKg > 0) {
+      const dailyKg =
+        head *
+        DAILY_MANURE_KG_PER_HEAD['feedlot'] *
+        MANURE_CAPTURE_SHARE.confined;
+      if (dailyKg > 0) {
+        const manureDays = manureKg / dailyKg;
+        // Mirrors the predation seam's 1.5-point nightly drift from the 90
+        // clean baseline, floored at the same 40 muddy floor.
+        return Math.max(40, Math.min(90, 90 - manureDays * 1.5));
+      }
+    }
+  }
+  return 90;
+}
+
+function penConditionPct(herd: PenConditionHerd): number {
+  return penBeddingConditionPct(herd);
 }
 
 export function penConditionBand(
-  herd: Pick<HerdState, 'predation'>,
+  herd: PenConditionHerd,
   tMinC?: number,
 ): PenConditionBand {
   const pct = penConditionPct(herd);
@@ -1968,7 +2351,7 @@ export function penConditionBand(
 }
 
 export function penConditionGainFactor(
-  herd: Pick<HerdState, 'predation'>,
+  herd: PenConditionHerd,
   tMinC?: number,
 ): number {
   const factor = PEN_CONDITION_GAIN_BANDS[penConditionBand(herd, tMinC)].factor;
@@ -2044,11 +2427,27 @@ export function ammoniaPpmForHerd(
   herd: Pick<
     HerdState,
     'speciesId' | 'head' | 'predation' | 'ventilationAirflowHours'
-  >,
+  > & {
+    readonly manureKg?: number;
+    readonly speciesDetail?: {
+      readonly kind?: string;
+      readonly litterConditionPct?: number;
+    };
+  },
 ): number {
-  const bedding = herd.predation?.beddingConditionPct ?? 90;
+  // Poultry litter is owned by the species-husbandry seam (`manage_litter`
+  // writes `speciesDetail.litterConditionPct`, decayed each Night). Read that
+  // seam first so a broiler/layer flock that never opts into `register_predation`
+  // still vents stale-litter ammonia instead of always reading zero.
+  const poultryLitter =
+    herd.speciesDetail?.kind === 'poultry' &&
+    typeof herd.speciesDetail.litterConditionPct === 'number' &&
+    Number.isFinite(herd.speciesDetail.litterConditionPct)
+      ? Math.max(0, Math.min(100, herd.speciesDetail.litterConditionPct))
+      : undefined;
+  const bedding = poultryLitter ?? penBeddingConditionPct(herd);
   const stale = Math.max(0, Math.min(1, (90 - bedding) / 90));
-  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const cap = herdHousingCapacityHead(herd);
   const density = cap > 0 ? Math.max(0, herd.head) / cap : 0;
   const crowding = Math.max(0, Math.min(1, density - 1));
   const airflow =
@@ -2137,6 +2536,37 @@ export interface WoolClipResult {
   readonly valueCents?: number;
 }
 
+/** Ineligibility reason for taking a sheep flock's annual clip, or null. */
+export type SheepShearGateCode =
+  | 'UNKNOWN_HERD'
+  | 'WRONG_SPECIES'
+  | 'EMPTY_HERD'
+  | 'ALREADY_SHEARED';
+
+/**
+ * Single annual-clip gate shared by `shear_wool` and `husbandry_task shear`:
+ * checks herd presence, sheep species, live head and the once-per-year gate
+ * (persisted year stamp or the `WOOL-<year>-<herd>` lot id).
+ */
+export function sheepShearGate(
+  state: FarmState,
+  herdId: string,
+  clock: SimClock,
+): SheepShearGateCode | null {
+  const herd = state.livestock.find((candidate) => candidate.id === herdId);
+  if (herd === undefined) return 'UNKNOWN_HERD';
+  if (herd.speciesId !== 'sheep') return 'WRONG_SPECIES';
+  if (herd.head <= 0) return 'EMPTY_HERD';
+  if (herd.woolLastShearYearIndex === clock.yearIndex) {
+    return 'ALREADY_SHEARED';
+  }
+  const lotId = `WOOL-${clock.yearIndex}-${herdId}`;
+  if (state.inventory.some((lot) => lot.id === lotId)) {
+    return 'ALREADY_SHEARED';
+  }
+  return null;
+}
+
 /**
  * Single authority for taking a sheep's annual wool clip: one `WOOL-<year>-<herd>`
  * lot per clip, guarded by `woolLastShearYearIndex` and the lot-id check so a
@@ -2148,6 +2578,10 @@ export function applyWoolClip(
   clock: SimClock,
   clip: WoolClipInput,
 ): WoolClipResult {
+  const gate = sheepShearGate(state, herdId, clock);
+  if (gate !== null) {
+    return { state, code: gate, woolLb: 0 };
+  }
   const index = state.livestock.findIndex(
     (candidate) => candidate.id === herdId,
   );
@@ -2155,19 +2589,7 @@ export function applyWoolClip(
   if (herd === undefined) {
     return { state, code: 'UNKNOWN_HERD', woolLb: 0 };
   }
-  if (herd.speciesId !== 'sheep') {
-    return { state, code: 'WRONG_SPECIES', woolLb: 0 };
-  }
-  if (herd.head <= 0) {
-    return { state, code: 'EMPTY_HERD', woolLb: 0 };
-  }
-  if (herd.woolLastShearYearIndex === clock.yearIndex) {
-    return { state, code: 'ALREADY_SHEARED', woolLb: 0 };
-  }
   const lotId = `WOOL-${clock.yearIndex}-${herdId}`;
-  if (state.inventory.some((lot) => lot.id === lotId)) {
-    return { state, code: 'ALREADY_SHEARED', woolLb: 0 };
-  }
   const { woolLb } = shearingYield(herd.head);
   if (woolLb <= 0) {
     return { state, code: 'EMPTY_HERD', woolLb: 0 };
@@ -2234,20 +2656,52 @@ export const LAMENESS_SCORE_CAP = 3;
 export const LAMENESS_CULL_SCORE = 2;
 /** Nightly health penalty while a herd carries cull-level lameness. */
 export const LAMENESS_HEALTH_PENALTY = 0.25;
+/** Days a recorded programme lameness score stays authoritative. */
+export const LAMENESS_SCORE_VALID_DAYS = 30;
+
+/** Resolves an in-date programme lameness score, or null when stale/absent. */
+function programmeLamenessScoreForHerd(
+  herd: HerdState,
+  clockOrdinal: number,
+): number | null {
+  if (
+    herd.lamenessScore === undefined ||
+    herd.lamenessScoreYearIndex === undefined ||
+    herd.lamenessScoreDay === undefined
+  ) {
+    return null;
+  }
+  const scoredOrdinal =
+    herd.lamenessScoreYearIndex * 365 + herd.lamenessScoreDay;
+  if (clockOrdinal - scoredOrdinal > LAMENESS_SCORE_VALID_DAYS) return null;
+  return Math.max(
+    0,
+    Math.min(LAMENESS_SCORE_CAP, Math.round(herd.lamenessScore)),
+  );
+}
 
 /**
- * Bounded per-herd lameness score from hoof-check/footbath age, wet weather
- * and stocking density. Ruminant-only (other species read 0 and keep legacy
- * dynamics); one point each for a stale footbath in the wet, crowding past
- * the housing cap, and poor health or active disease. Clamped to 0..3.
+ * Bounded per-herd lameness score from hoof-check/footbath age, wet weather,
+ * stocking density, barn bedding hygiene and health. Ruminant-only (other
+ * species read 0 and keep legacy dynamics); one point each for a stale
+ * footbath in the wet, crowding past the housing cap, poor bedding hygiene
+ * and poor health or active disease. Clamped to 0..3. `includeFootbath: false`
+ * drops the wet-footbath point for managed herds whose rotation penalty is
+ * already applied by `programmePenalties`.
  */
 export function lamenessScoreForHerd(
   herd: HerdState,
   clockOrdinal: number,
-  input: { readonly wet?: boolean; readonly densityRatio?: number } = {},
+  input: {
+    readonly wet?: boolean;
+    readonly densityRatio?: number;
+    readonly includeFootbath?: boolean;
+  } = {},
 ): number {
   if (!ruminantSpecies(herd.speciesId)) return 0;
-  const cap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  const diagnosed = programmeLamenessScoreForHerd(herd, clockOrdinal);
+  if (diagnosed !== null) return diagnosed;
+  const cap = herdHousingCapacityHead(herd);
   const density =
     input.densityRatio !== undefined && Number.isFinite(input.densityRatio)
       ? (input.densityRatio as number)
@@ -2259,10 +2713,112 @@ export function lamenessScoreForHerd(
     lastFootbath === null ||
     clockOrdinal - lastFootbath > FOOTBATH_INTERVAL_DAYS;
   let score = 0;
-  if (stale && input.wet === true) score += 1;
-  if (stale && density > 1) score += 1;
+  if (input.includeFootbath !== false && stale && input.wet === true) {
+    score += 1;
+  }
+  if (density > 1) score += 1;
   if ((herd.healthPct ?? 100) < 75 || herd.disease !== undefined) score += 1;
+  const bedding = herd.predation?.beddingConditionPct ?? 90;
+  if (bedding < 60) score += 1;
   return Math.max(0, Math.min(LAMENESS_SCORE_CAP, score));
+}
+
+/**
+ * State-derived graded lameness for one persisted herd: the same wet-weather,
+ * housing-density and hoof-care inputs the observation publishes. Sale,
+ * cull, auction and processing outlets read this so a cull-lame ewe classes
+ * and grades as `lame_ewe` instead of prime.
+ */
+export function herdLamenessScoreForState(
+  state: FarmState,
+  herd: HerdState,
+): number {
+  const weather = weatherForStateRead({
+    seed: state.runConfig?.weatherSeed ?? 'farmbench',
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    events: state.events,
+    tick: state.clock.ticks,
+  });
+  const capacityHead = herdHousingCapacityHead(herd, state.housings);
+  return lamenessScoreForHerd(
+    herd,
+    state.clock.yearIndex * 365 + state.clock.day,
+    {
+      wet: weather !== undefined && weather.precipMm > 3,
+      densityRatio:
+        capacityHead !== undefined && capacityHead > 0
+          ? herd.head / capacityHead
+          : 0,
+    },
+  );
+}
+
+/**
+ * Daily weather-driven husbandry pressure for a herd: the programme and
+ * lameness channels that the Night tick drains. Used by the observation to
+ * publish a counterfactual cost estimate without running the full tick.
+ */
+export function husbandryPressureFor(
+  herd: HerdState,
+  input: {
+    readonly yearIndex: number;
+    readonly clockOrdinal: number;
+    readonly tMaxC: number;
+    readonly precipMm: number;
+  },
+): { readonly healthPenaltyPerDay: number; readonly mortalityRate: number } {
+  const programme = herd.parasiteProgramme;
+  const parasiteProgrammeActive =
+    programme !== undefined &&
+    (programme.lastFecYearIndex !== undefined ||
+      programme.fecEpg !== undefined ||
+      programme.drenchPlanId !== undefined ||
+      programme.housingCheckYearIndex !== undefined ||
+      programme.housingCheckDay !== undefined);
+  const penalties = programmePenalties({
+    activeProgramme: programme === undefined ? true : parasiteProgrammeActive,
+    speciesId: herd.speciesId,
+    lastFecOrdinal:
+      programme?.lastFecYearIndex !== undefined &&
+      programme.lastFecDay !== undefined
+        ? clockOrdinalOf(programme.lastFecYearIndex, programme.lastFecDay)
+        : null,
+    fecEpg: programme?.fecEpg ?? null,
+    lastDrenchProduct: programme?.drenchPlanId ?? null,
+    flyWindowId: programme?.flyControlWindowId ?? null,
+    currentFlyWindowId: flyWindowId(input.yearIndex, input.tMaxC),
+    flyControlDay: programme?.flyControlDay,
+    currentDay: input.clockOrdinal,
+    footbathRotationId: programme?.footbathRotationId ?? null,
+    lastFootbathOrdinal: footbathOrdinalFor(herd),
+    housingCheckOrdinal:
+      programme?.housingCheckYearIndex !== undefined &&
+      programme.housingCheckDay !== undefined
+        ? clockOrdinalOf(
+            programme.housingCheckYearIndex,
+            programme.housingCheckDay,
+          )
+        : null,
+    clockOrdinal: input.clockOrdinal,
+    wetMonth: input.precipMm > 3,
+    flySeason: isFlySeason(input.tMaxC),
+    shornSheep: shearReliefActive(herd, input.clockOrdinal),
+  });
+  let healthPenaltyPerDay = penalties.healthPenaltyPerDay;
+  if (ruminantSpecies(herd.speciesId)) {
+    const housingCap = herdHousingCapacityHead(herd);
+    const lameness = lamenessScoreForHerd(herd, input.clockOrdinal, {
+      wet: input.precipMm > 3,
+      densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
+      includeFootbath: programme === undefined,
+    });
+    if (lameness >= LAMENESS_CULL_SCORE) {
+      healthPenaltyPerDay += LAMENESS_HEALTH_PENALTY;
+    }
+  }
+  return { healthPenaltyPerDay, mortalityRate: penalties.mortalityRate };
 }
 
 /** Published fee (cents) for one paid pen-remediation round. */

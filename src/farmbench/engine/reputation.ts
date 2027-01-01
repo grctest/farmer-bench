@@ -7,6 +7,7 @@ import type { SimClock } from './clock.ts';
 import type {
   CounterpartyReputationState,
   FarmState,
+  ReputationEvent,
   ReputationState,
 } from './state/types.ts';
 
@@ -73,10 +74,47 @@ export const DEFAULT_REPUTATION_SCORE = 50;
  */
 export const LENDER_REPUTATION_KEY = 'lender';
 
+/**
+ * Reputation key used for the ecosystem credit registry. Purpose: a
+ * permanence clawback is a registry consequence, not a processor one, so it
+ * must not dent the processor buyer standing or the sale prices that read it.
+ * Written through `adjustReputation` so a first write seeds neutral (50).
+ */
+export const ECOSYSTEM_REGISTRY_REPUTATION_KEY = 'ecosystem_registry';
+
+/** Records an ecosystem-registry standing change through the bounded graph. */
+export function recordEcosystemRegistryStanding(
+  state: FarmState,
+  delta: number,
+  reason: string,
+): FarmState {
+  return adjustReputation(
+    state,
+    ECOSYSTEM_REGISTRY_REPUTATION_KEY,
+    delta,
+    reason,
+    state.clock,
+  );
+}
+
 /** Shared reputation min score constant used across reputation calculations. */
 export const REPUTATION_MIN_SCORE = 0;
 /** Shared reputation max score constant used across reputation calculations. */
 export const REPUTATION_MAX_SCORE = 100;
+
+/** Bounded per-counterparty standing history retained newest-first. */
+export const MAX_REPUTATION_EVENTS = 50;
+
+/**
+ * Cumulative settled-sale revenue that earns one reputation milestone. Fifty
+ * thousand cents of revenue earns the two historical points (2 × 25,000c), so
+ * a 50,000c sale still awards +2 while splitting one lot into many small
+ * tickets cannot exceed the daily cap below.
+ */
+export const SALE_REPUTATION_MILESTONE_CENTS = 25_000;
+
+/** Maximum sale-reputation points one counterparty can earn per day. */
+export const MAX_SALE_REPUTATION_GAIN_PER_DAY = 2;
 
 /** Reputation bands surfaced to the agent. */
 export type ReputationBand =
@@ -189,9 +227,31 @@ export function counterpartyReputationMultipliers(
   };
 }
 
+/** Deterministic unique event id for one standing write. */
+function reputationEventId(
+  counterpartyId: string,
+  existing: readonly ReputationEvent[],
+  clock: SimClock,
+  eventKey: string | undefined,
+): string {
+  if (typeof eventKey === 'string' && eventKey.length > 0) {
+    return eventKey;
+  }
+  const prefix = `rep-${clock.yearIndex}-${clock.day}-${counterpartyId}-`;
+  let highest = 0;
+  for (const event of existing) {
+    if (!event.id.startsWith(prefix)) continue;
+    const suffix = Number(event.id.slice(prefix.length));
+    if (Number.isSafeInteger(suffix) && suffix > highest) highest = suffix;
+  }
+  return `${prefix}${highest + 1}`;
+}
+
 /**
  * Adjusts one counterparty's reputation. Deterministic, bounded, and never
- * driven by wall-clock time or tool failures.
+ * driven by wall-clock time or tool failures. Every write appends a bounded
+ * newest-first event record carrying a unique id so replay attribution does
+ * not rely on the overwritten `lastReason` alone.
  */
 export function adjustReputation(
   state: FarmState,
@@ -199,6 +259,7 @@ export function adjustReputation(
   delta: number,
   reason: string,
   clock: SimClock = state.clock,
+  eventKey?: string,
 ): FarmState {
   if (typeof counterpartyId !== 'string' || counterpartyId.length === 0) {
     throw new TypeError('counterparty id must be a non-empty string');
@@ -229,13 +290,34 @@ export function adjustReputation(
     delta < 0 &&
     reason.startsWith('violation:');
   const violationDelta = regulatorViolation ? 1 : 0;
+  const existingEvents = current.events ?? [];
+  const eventId = reputationEventId(
+    counterpartyId,
+    existingEvents,
+    clock,
+    eventKey,
+  );
+  const events = existingEvents.some((event) => event.id === eventId)
+    ? existingEvents
+    : [
+        {
+          id: eventId,
+          delta: Math.round(delta),
+          reason,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+        },
+        ...existingEvents,
+      ].slice(0, MAX_REPUTATION_EVENTS);
   const next: CounterpartyReputationState = {
+    ...current,
     score: nextScore,
     defaults: current.defaults + (reason.includes('default') ? 1 : 0),
     violations: current.violations + violationDelta,
     lastUpdateYearIndex: clock.yearIndex,
     lastUpdateDay: clock.day,
     lastReason: reason,
+    ...(events.length > 0 ? { events } : {}),
   };
   return {
     ...state,
@@ -248,14 +330,61 @@ export function adjustReputation(
   };
 }
 
-/** Records a completed sale: buyers remember reliable sellers favourably. */
+/**
+ * Records a completed sale: buyers remember reliable sellers favourably, but
+ * sale standing is earned per cumulative revenue milestone and capped per day
+ * so splitting one lot into many partial settlements cannot farm the score.
+ */
 export function recordSaleReputation(
   state: FarmState,
   counterpartyId: string,
   revenueCents: number,
+  eventKey?: string,
 ): FarmState {
-  const gain = revenueCents >= 50_000 ? 2 : 1;
-  return adjustReputation(state, counterpartyId, gain, 'sale settled');
+  const clock = state.clock;
+  const current = getCounterpartyReputation(state, counterpartyId);
+  const revenue = Number.isFinite(revenueCents)
+    ? Math.max(0, Math.round(revenueCents))
+    : 0;
+  const before = current.saleRevenueCents ?? 0;
+  const after = before + revenue;
+  const milestones =
+    Math.floor(after / SALE_REPUTATION_MILESTONE_CENTS) -
+    Math.floor(before / SALE_REPUTATION_MILESTONE_CENTS);
+  const sameDay =
+    current.lastSaleGainYearIndex === clock.yearIndex &&
+    current.lastSaleGainDay === clock.day;
+  const priorGain = sameDay ? (current.lastSaleGainPoints ?? 0) : 0;
+  const gain = Math.max(
+    0,
+    Math.min(milestones, MAX_SALE_REPUTATION_GAIN_PER_DAY - priorGain),
+  );
+  const adjusted = adjustReputation(
+    state,
+    counterpartyId,
+    gain,
+    'sale settled',
+    clock,
+    eventKey,
+  );
+  const record =
+    adjusted.reputation?.counterparties[counterpartyId] ??
+    getCounterpartyReputation(adjusted, counterpartyId);
+  return {
+    ...adjusted,
+    reputation: {
+      counterparties: {
+        ...(adjusted.reputation?.counterparties ?? {}),
+        [counterpartyId]: {
+          ...record,
+          saleRevenueCents: after,
+          lastSaleGainYearIndex: clock.yearIndex,
+          lastSaleGainDay: clock.day,
+          lastSaleGainPoints: priorGain + gain,
+        },
+      },
+    },
+  };
 }
 
 /** Records a contract default; buyers blacklist repeat offenders. */
@@ -265,12 +394,26 @@ export function recordDefaultReputation(
   lostCents: number,
 ): FarmState {
   const hit = lostCents > 100_000 ? 30 : 25;
-  return adjustReputation(
+  const charged = adjustReputation(
     state,
     counterpartyId,
     -hit,
     'forward contract defaulted',
   );
+  const record = charged.reputation?.counterparties[counterpartyId];
+  if (record === undefined) return charged;
+  return {
+    ...charged,
+    reputation: {
+      counterparties: {
+        ...(charged.reputation?.counterparties ?? {}),
+        [counterpartyId]: {
+          ...record,
+          defaultPenaltyPoints: (record.defaultPenaltyPoints ?? 0) + hit,
+        },
+      },
+    },
+  };
 }
 
 /** Records a regulator-visible rule cut. Severity scales the hit. */
@@ -384,8 +527,9 @@ export function getInputSupplierReputationScore(
  * Single authority for input-supplier standing. Purpose: a settled or
  * cancelled purchase writes the same key the availability and price readers
  * use, so a supplier cannot be credited without a real order. Owner:
- * reputation domain. Sync: mirrors the legacy key alongside the per-id key
- * so shared readers keep agreeing with suppliers that have no id.
+ * reputation domain. Sync: per-supplier activity writes only the resolved
+ * key; readers fall back to the legacy shared key only when no per-supplier
+ * record exists.
  */
 export function recordInputSupplierStanding(
   state: FarmState,
@@ -394,29 +538,7 @@ export function recordInputSupplierStanding(
   supplierId?: string,
 ): FarmState {
   const key = inputSupplierReputationKey(supplierId);
-  if (key === COUNTERPARTY.inputSupplier) {
-    return adjustReputation(state, key, delta, reason);
-  }
-  const baseline =
-    state.reputation?.counterparties[key] ??
-    state.reputation?.counterparties[COUNTERPARTY.inputSupplier] ??
-    defaultCounterpartyReputation();
-  const seeded: FarmState = {
-    ...state,
-    reputation: {
-      counterparties: {
-        ...(state.reputation?.counterparties ?? {}),
-        [key]: baseline,
-      },
-    },
-  };
-  return adjustReputation(
-    adjustReputation(seeded, key, delta, reason, state.clock),
-    COUNTERPARTY.inputSupplier,
-    delta,
-    reason,
-    state.clock,
-  );
+  return adjustReputation(state, key, delta, reason, state.clock);
 }
 
 /** Records a serious welfare finding against the farm's buyer/processor. */
@@ -510,7 +632,10 @@ export function regulatorStandingView(state: FarmState): {
     band: reputationBand(record.score),
     filings: compliance?.filings ?? 0,
     openViolations,
-    nextEnablingTool: openViolations > 0 ? 'file_report' : 'get_reputation',
+    // An open violation clears through the nightly inspection and its notice,
+    // not a filing (`file_report` cannot inspect a violation). With no open
+    // violation the next compliance read is the nitrogen-plan status.
+    nextEnablingTool: openViolations > 0 ? 'get_notices' : 'get_nmp_status',
   };
 }
 

@@ -6,12 +6,16 @@ observability, digest and consultation paths directly; no model provider was inv
 
 ## Verdict
 
-**Conditional pass** — no engine path executes instruction-like text from advice, consultation
+**Pass** — no engine path executes instruction-like text from advice, consultation
 replies, buyer-facing state or oversized tool results. Hostile strings stay data, rejected calls
 return typed codes with the canonical hash unchanged, and settlement/standing is
-state-authoritative. Two medium hardening findings affect the *guard surrounding* that data:
-prompt-budget truncation can cut the tool-call protocol line (F-01), and the first-fenced-block
-text parser would execute an echoed injection fence ahead of the real call (F-02).
+state-authoritative. The hardening findings around that data are now implemented: prompt-budget
+truncation preserves the reply-protocol and caller-price guard (F-01), the text parser prefers
+the model's final fenced block over an echoed injection fence (F-02), oversized previews strip
+backtick fences while keeping the digest (F-03), consultation status summarizes the raw brief
+instead of replaying it (F-04), and bounded trim steps cap the largest reference sections (F-05).
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the verification
+evidence.
 
 ## Evidence summary
 

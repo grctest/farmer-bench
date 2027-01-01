@@ -76,3 +76,11 @@ state-derived; prepayment application/refund and rollback survive. But the once-
 guard can be consumed by a consultation marker, the Night underpayment penalty is
 pre-empted for genuinely filed returns, and the unsupported-deduction audit branch is
 unreachable through the handler.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-05 (consultation previews stay off the statutory marker namespace),
+TAX-AF-06 (quarterly schedule-based underpayment penalty; claimed deduction persisted
+separately; audit avoids double assessment; unsupported marker stores the base amount)
+and TAX-AF-07 (tax notice enabling tools) are implemented and verified. Stage verdict
+now: **Fully functional (technical)**.

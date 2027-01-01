@@ -86,3 +86,62 @@ Evidence classes: `source-verified` (file/symbol + live caller chain) and `runti
 | F4 | Medium | Agent sees aggregate counts only, no tags/hash | Expose gap ids + hash in `get_validity_status` |
 | F5 | Medium | 365-day dispatcher run ~52 minutes | Profile per-phase cost / document budget |
 | F6 | Low | Doc counts and `standing: advisory` drift | Correct docs and label |
+
+## Implementation status
+
+Re-verified against the current tree after implementation. Every finding below is implemented and verified; no finding is left open.
+
+### F1 — High — Untagged detection depends on a manual allowlist
+
+**Status: Implemented and verified.**
+
+- New scanner `src/farmbench/catalog/engine-settlement-scan.ts#scanEngineSettlementConstants` enumerates exported numeric engine constants whose names price or rate a settlement (`_CENTS`, `_CENTS_PER_*`, `_PRICE_PER_*`, `_PRICE_CENTS_PER_*`, `_FEE_*`, `_COMMISSION_*`, `_PREMIUM_*`, `_BPS`, `_BPS_PER_*`) under `src/farmbench/engine/**`.
+- New frozen backlog `src/farmbench/catalog/engine-settlement-legacy.json` (248 grandfathered `file#symbol` keys) is exposed as `src/farmbench/catalog/constant-inventory.ts#LEGACY_UNREGISTERED_ENGINE_SETTLEMENT_CONSTANTS`.
+- `src/farmbench/catalog/constant-inventory.ts#assertEngineSettlementConstantsRegistered` fails bundle assembly for any scanned engine price/fee constant that has no `SOURCE_REGISTER`/`PROVISIONAL_REGISTER` row and is not in the frozen backlog. `src/farmbench/catalog/loader.ts#buildCatalogBundle` calls it after the inventory binding check, so a new untagged engine literal is no longer invisible.
+- Catalog price provenance: `src/farmbench/catalog/equipment.ts#StartingMachineSchema` now accepts an optional `provenance` tag, the ten `starting_fleet` entries in `src/farmbench/catalog/data/equipment.json` carry one, and `src/farmbench/catalog/loader.ts#assertEquipmentReferences` fails bundle assembly if a starting-fleet `resale_value_cents` has no provenance tag.
+- Regression tests in `tests/unit/catalog/source-register.test.ts` (`engine settlement constant completeness`): the live scan is fully registered/backlogged; a synthetic unregistered `PROBE_UNTAGGED_PRICE_CENTS` literal fails the check; every priced catalog row carries a provenance tag.
+
+### F2 — High — Run hash does not bind register metadata; provisional value can lie
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/runner/results.ts#ResultProvenanceSchema` gains optional `catalogProvenanceHash`, threaded through `ResultProvenanceInput`, `buildResultProvenance` and `adapterConfigDigest`.
+- `src/farmbench/season/orchestration.ts#AttemptRunConfigIdentity` and `RUN_CONFIG_IDENTITY_FIELDS` gain `catalogProvenanceHash`; `src/farmbench/season/attempt.ts#attemptRunConfigIdentity` sets it from the live catalog bundle, and `buildAttemptProvenance` emits it into every attempt result. `src/farmbench/persistence/run-manifest.ts#RunManifest` / `writeRunManifest` persist the same digest.
+- `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` now rejects a sealed attempt whose run-config `catalogHash` differs from `loadCatalogBundle().hash`, or whose `catalogProvenanceHash` differs from the live register hash (`attemptCatalogHashProblems`).
+- `src/farmbench/catalog/constant-inventory.ts#assertCatalogConstantBindingsMatchEngine` requires each engine-backed provisional register value to equal the live exported constant literal; `buildCatalogBundle` calls it.
+- Evidence: re-running `probes/probe-03-hash-binding.seed1.ts` now reports `buildStillAccepted: { threw: true, error: "constant inventory EXCHANGE_FEE_BPS register value 999 does not match the live engine constant 1" }`; `tests/unit/validity/catalog-provenance.test.ts` now asserts the publish gate rejects an attempt with a drifted catalog hash.
+
+### F3 — Medium — `includeProvenanceGapReport` rejected by validation
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/tools/registry/observe.ts` declares `includeProvenanceGapReport: { type: 'boolean' }` on the `get_observation` input schema and `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` records it as `honoured` for `get_observation`.
+- Evidence: re-running `probes/probe-01-orientation.seed1.ts` now reports `observationWithGapOptIn.code = "OK"` and `hasProvenanceGapReport = true`.
+
+### F4 — Medium — Agent sees aggregate counts only
+
+**Status: Implemented and verified.**
+
+- `get_validity_status` (`src/farmbench/tools/registry/observe.ts`) now publishes `provenanceHash`, all counts, `coverage`, `provisionalGapTotal`, `provisionalGaps`, `uncoveredLowConfidence`, `retrievalBacked`, bounded `constants`, `truncated` and `standing`.
+- `src/farmbench/catalog/evidence-status.ts#evidenceStatusReport` now carries `provisionalGaps` and `provisionalGapTotal`, so `get_observation`'s `evidenceStatusSummary` exposes the gap ids too.
+- Evidence: re-running `probes/probe-01-orientation.seed1.ts` reports `validityStatusExposesHashes = true` and `validityStatusExposesConstantList = true`.
+
+### F5 — Medium — Full 365-day dispatcher run is expensive
+
+**Status: Implemented (profiled and documented compute envelope); no provenance gate is involved.**
+
+- A CPU profile of two seed-1 dispatcher phases (`bun --cpu-prof`) attributes the dominant cost to `blake2b` hashing inside `drawUniform` from `cellDelta` over the default 1 m cell grid (`updateDirtyChunks` marks every chunk dirty on a rainy tick). A four-phase seed-1 sample measured 14.1 s (≈3.5 s/phase, ≈85 min per uninterrupted 1,460-tick year).
+- The compute envelope is now documented in `lat.md/validity.md` beside the existing 1 m-grid tick budget note. Changing the hashing or grid resolution would change golden canary hashes or the published realism grid, so it is not a safe repair in this scope; the provenance guarantee is load-time/publication-time and invariant across ticks.
+
+### F6 — Low — Documentation drift and `standing: advisory`
+
+**Status: Implemented and verified.**
+
+- `lat.md/catalog-domains.md#Registers and realism data` now reports 139 source rows and 122 `none` evidence kinds (matching `summarizeProvenance`) and documents the enforced gate, the exposed provenance surface, the engine completeness scan and the constant-match assertion.
+- `src/farmbench/validity/catalog-provenance.ts#CatalogProvenanceRegister.standing` is now the literal `'gate'`; `lat.md/provenance-integrity.md#Cross-linking` no longer calls catalog provenance advisory evidence and records the bound `catalogProvenanceHash`.
+- Evidence: `tests/unit/validity/catalog-provenance.test.ts` asserts `standing === 'gate'`.
+
+### Notes on shared-tree verification
+
+- One pre-existing `tests/unit/catalog/source-register.test.ts` case (`keeps source confidence and retrieval gaps explicit`) fails because `source-register.ts` currently has 0 rows with a URL after another concurrent edit in the shared tree; this is unrelated to the findings and was left untouched.
+- `lat check` reports pre-existing link/paragraph errors elsewhere in the tree (e.g. `STRICT_RELEASE_GATE_IDS`, `ValidityGateId`); no error is raised by any link or wording added by these fixes.

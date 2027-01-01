@@ -90,3 +90,7 @@ samples them?
 **Partially functional.** The readout exists and is durable, but two
 orientation surfaces are incomplete (F-38-2, F-38-3) and `limit` is misleading
 (F-38-6).
+
+---
+
+**Post-remediation (2026-12-31):** F-38-2, F-38-3 and F-38-6 are implemented and verified; record-gap alerts now name `file_log_entry` with the work order, `get_upcoming_obligations` publishes compliance filing deadlines, and `limit` controls the returned slices (schema 1..120). See `findings-and-fixes.md#Implementation status`.

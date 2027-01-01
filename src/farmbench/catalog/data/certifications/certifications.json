@@ -117,7 +117,7 @@
         "cover_mix",
         "canola"
       ],
-      "description": "Direct-market provenance with low transition cost; the premium pays only on channels that declare requires_certification. Audits are seeded, not booked.",
+      "description": "Direct-market provenance with low transition cost; the 12% premium pays only on channels that declare requires_certification, and applies to sale value up to 120000 cents ($1,200) per enrolled acre per crop year. Audits are seeded, not booked.",
       "provenance": { "source": "estimate", "confidence": "low" }
     },
     {
@@ -138,7 +138,7 @@
         "cover_mix",
         "soybean"
       ],
-      "description": "Forage and low-drift practice records; earns a small premium on eligible channels. No apiary-standing effect is simulated.",
+      "description": "Habitat and low-drift spray-practice gate; pays a flat 6% premium on eligible crop sales, not a habitat-area-scaled tier. No apiary-standing effect is simulated.",
       "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]

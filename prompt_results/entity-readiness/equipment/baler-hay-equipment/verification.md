@@ -128,3 +128,32 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Unexported (module-private by design): 6
 - lat.md references unresolved: 0
 - Runtime probes executed: 0
+
+## Post-implementation verification (2026-12-30)
+
+Commands run against the shared working tree after the fixes in `findings-and-fixes.md`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts` | **PASS** — 35 pass, 0 fail, 133 expect() calls (includes new F-BAL-01..10 regressions: BALER-002, BALER-020..027) |
+| `bun test tests/contractor-hire-recorded-only.test.ts` | Baling block **PASS** (2/2), haul/trucking **PASS** (3/3); 2 pre-existing unrelated harvest-contract tests fail (`ENABLING_TOOL_REQUIRED` for a no-catalog harvest and `OUTSIDE_HARVEST_WINDOW` on the starter clock) — not touched by this report |
+| `bun test tests/unit/entity-readiness/contractors-equipment-dealer-regressions.test.ts` | EQD-08 (used NAV mark disclosed and anti-flip holds) **PASS** (2/2); 2 pre-existing EQD-05 tax-basis failures remain (`recordedPurchaseBasisCents` / `tax_basis:` cleanup), unrelated to the baler findings |
+| `bunx tsc -p tsconfig.baler-tmp.json --noEmit` (scoped config listing the 17 touched src/test files) | **PASS** — exit 0, no diagnostics |
+| `bunx biome check <17 touched files>` | **PASS** — 0 errors, 18 pre-existing warnings |
+| `lat check` | Ran; my added links (`crops.md#Forage enterprise` → `baleSettingsQuantityFactor`, `MachineConfigureState`, `baleForage`) resolve. The repo-wide check reports 297 pre-existing errors in unrelated sections (e.g. `crops.md:53,61,173` stale links, long leading paragraphs); none point at the edited `crops.md` / `machinery-labor.md` sections |
+| `bun -e` schema/policy probe | `lay_up_machine` `inputSchema.properties` = `{machineId, machine_id, structureId, structure_id, dry_run}` (no `daysUntilFreeze`/`fuelLitres`); `ignoredArgPolicyViolations` has no `lay_up_machine`/`configure_machine`/`hire_contractor` entry (32 pre-existing violations across unrelated tools) |
+
+### Behavioral evidence per finding
+
+- **F-BAL-01** — `hire_contractor { service: 'baling', fieldId, acres }` on a ready windrow returns `OK`, `effect: 'baled'`, `baleLotId` equal to the minted `FORAGE-*` lot, a `hay` inventory row, the windrow marked `baled`, no owned machine touched, and one contractor charge + one storage charge posted. A second hire on the same field or a field with no windrow returns `PREREQUISITE` with no charge and no lot.
+- **F-BAL-02** — Buying the used baler (price 1,837,500¢) stamps resale 1,378,125¢ (= 0.75 × price, i.e. the used-sale haircut only) instead of 761,250¢, and `machineSaleQuoteCents` equals that resale. Anti-flip still holds (resale < paid).
+- **F-BAL-03** — `requeueBlockedWorkOrder` yields `status: 'queued'`, `lastProgressTick: null`, `lastProgressHours: 0`; the existing once-keyed ledger reversal remains covered by BALER-019.
+- **F-BAL-04** — `src/farmbench/engine/machinery-system.ts` no longer contains the dead `L-${order.id}` lookup; an uncalibrated baler docks the windrow quality exactly once (90 → 84.6 at settlement).
+- **F-BAL-05** — `configure_machine { baleSize: 'square', baleDensityKgPerM3: 250 }` persists to `configure.baleSettings`, stamps the lot's `baleSettings`, and raises `quantityKg` (bounded). Density 9999 is refused `VALIDATION_ERROR` leaving the machine unchanged.
+- **F-BAL-06** — A newly bought baler carries `calibrationDays.baler`; `calibrationOverdue('baler', stamp, day 0)` is false and true at +365 days.
+- **F-BAL-07/08/09** — Verified by the static/behavioral tests named above (legacy constants gone; `fuelDeliveryCostCents(500, 100) === 56,350`; `netNavCents === repairQuote.netNavCents`; `lay_up_machine` schema clean).
+- **F-BAL-10** — `checkMachineConfigure({ powerHp: 60, requiredPowerHp: 75, ... })` returns `requiredPowerHp: 75`, `offeredPowerHp: 60` with the reason naming both values.
+
+### Not run (by instruction)
+
+Full test suite, whole-repo `bun run types`, golden/reference regeneration (`golden:update`, `reference:year`, `api:manifest`), 365/730-day sweeps, builds, benchmarks, and any fixed-seed 365-day runtime probe. Golden/reference comparability impact is documented at the end of `findings-and-fixes.md`.

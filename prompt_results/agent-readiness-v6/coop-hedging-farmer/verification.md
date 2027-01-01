@@ -145,3 +145,41 @@ All 15 prompt-named `lat.md` documents resolve: `community-welfare.md`,
 - Placeholder/shadow entries for prompt tools: 0.
 - Runtime behaviour probed: none (no operator authorization).
 - Defects established by source reading: 1 Critical, 1 High, 3 Medium, 3 Low.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+All eight findings were re-derived from the current tree, fixed where still
+present, and verified with narrow targeted tests and Biome.
+
+### Findings and outcomes
+
+| Finding | Outcome | Regression / evidence |
+|---|---|---|
+| C-01 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` C-01: relieved contract keeps status `relieved`, posts the reconciliation once, and `assertStateInvariants` stays clean; `tests/unit/sales-tails-contracts.test.ts` updated to the corrected contract |
+| H-01 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` H-01: exported schema requires `contractId`, admits `deliveryDay`, dispatcher roll succeeds; `positionId`-only is `VALIDATION_ERROR` |
+| M-01 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` M-01: `get_reputation {}` returns the full graph; per-id read works |
+| M-02 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` M-02: departed membership cannot settle/schedule/deliver/patronize and `get_coop_status.member` is false |
+| M-03 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` M-03: low-standing buyer default triggers haircut, blacklist, and appeal; existing buyer-default test in `tests/unit/v6-contract-derivatives-marketer.test.ts` |
+| L-01 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` L-01 and CH-09 in `tests/unit/tools/wave-b-coop-hedging-fixes.test.ts`: quantity-less accepted offer is refused before inventory moves |
+| L-02 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` L-02: duplicate caller session id returns `ALREADY_EXISTS` |
+| L-03 | Implemented and verified | `tests/unit/v6-coop-hedging-farmer.test.ts` L-03: pre-day-30 rejected; post-default reschedule rejected; updated stale scheduling tests for the day-30 contract |
+
+### Commands run and results
+
+- `bun test tests/unit/v6-coop-hedging-farmer.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/sales-tails-contracts.test.ts` — 3 pass, 0 fail.
+- `bun test tests/unit/engine/coop-lease-night.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` — 9 pass, 0 fail.
+- `bun test tests/coop-call.test.ts tests/unit/engine/coop-call-default-debt.test.ts` — 9 pass, 0 fail.
+- `bun test tests/unit/tools/wave-c-coop.test.ts` — 3 pass, 0 fail.
+- `bun test tests/unit/engine/enh-lending-desk.test.ts` — 6 pass, 0 fail.
+- `bun test tests/unit/runner/observe-status-tools.test.ts tests/sale-lineage.test.ts` — 18 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts -t "OB-CR-04 negative"` — 1 pass, 0 fail.
+- `bunx biome check` on all touched source and test files — 0 errors (only
+  pre-existing warnings/info remain).
+
+No full-suite run, directory-wide sweep, whole-repo type check, build, benchmark
+or golden regeneration was executed. No `lat.md` claim was invalidated by these
+changes, so `lat.md` was not modified.

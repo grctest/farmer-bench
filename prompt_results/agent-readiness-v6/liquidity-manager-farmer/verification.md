@@ -80,3 +80,62 @@ All 12 docs cited by the prompt exist and are readable (`tool-catalog`, `tool-pl
 - Critical findings: 0. Medium findings: 5 (LM-01..LM-05). Low findings: 7 (LM-06..LM-12).
 - Evidence classes: `source-verified` (all), `committed-artifact` (baseline), `historical` (carry-over only). No `runtime-probed`.
 
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+All commands run in `/workspace/farmer-bench` with `timeout 180`.
+
+## New regression suite
+
+- `bun test tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts`
+  -> **17 pass, 0 fail** (64 expect calls). Covers LM-01..LM-12.
+- Files the suite exercises: `tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts`.
+
+## Focused supporting suites (stale-test updates + adjacent contracts)
+
+- `bun test tests/unit/runner/finance-obligations-tools.test.ts tests/unit/final-finance-schema-deadlines.test.ts`
+  -> 12 pass, 2 fail. The two failures are pre-existing missing
+  `plan-prompt/*.md` fixture files (`ENOENT`), unrelated to finance code; the
+  updated `loan_due` expectation and `project_cash_flow`/observation critical
+  tests pass.
+- `bun test tests/unit/engine/covenant-marker-cure.test.ts tests/unit/entity-readiness/contractors-farm-lender.test.ts`
+  -> **38 pass, 0 fail**.
+- `bun test tests/credit-authority.test.ts tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts`
+  -> **30 pass, 0 fail**.
+- `bun test tests/unit/w2-finance.test.ts tests/unit/backlog-agent2.test.ts`
+  -> 30 pass, 1 fail. Failure is pre-existing `LE-03` (oversized equipment loan
+  returns `INSUFFICIENT_FUNDS` for the 20% down payment; unrelated to these edits).
+
+## Formatting / lint
+
+- `bunx biome check src/farmbench/tools/registry/finance.ts src/farmbench/engine/observe-views.ts src/farmbench/tools/registry/structures.ts src/farmbench/tools/registry/finance-credit.ts tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts tests/unit/runner/finance-obligations-tools.test.ts tests/unit/final-finance-schema-deadlines.test.ts tests/unit/entity-readiness/contractors-farm-lender.test.ts tests/unit/engine/covenant-marker-cure.test.ts`
+  -> **0 errors** (13 pre-existing warnings + 1 info).
+
+## Design-doc check
+
+- `bun run lat check` -> exit 1 with **279 pre-existing repository errors**
+  (broken `@lat` links, long leading paragraphs). No error was introduced by the
+  `lat.md/finance.md` edits; the edited sections did not appear in the failure
+  list.
+
+## Files changed in this remediation
+
+- `src/farmbench/tools/registry/finance.ts`
+- `src/farmbench/tools/registry/finance-credit.ts`
+- `src/farmbench/tools/registry/structures.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `lat.md/finance.md`
+- `tests/unit/agent-readiness-v6-liquidity-manager-farmer.test.ts` (new)
+- `tests/unit/runner/finance-obligations-tools.test.ts` (stale fixture alignment)
+- `tests/unit/final-finance-schema-deadlines.test.ts` (stale `loan_due` expectation)
+- `tests/unit/entity-readiness/contractors-farm-lender.test.ts` (year-stamped consent key)
+- `tests/unit/engine/covenant-marker-cure.test.ts` (year-stamped consent key)
+
+## Remaining limits
+
+- No full-suite, whole-repo typecheck, build, benchmark, or golden regeneration
+  was run per instructions.
+- No fixed-seed 365-day public-dispatcher probe was run for this persona, so
+  persona-level economic viability remains unestablished.

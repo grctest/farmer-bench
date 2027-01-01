@@ -14,11 +14,13 @@ import {
 import {
   dailyMilkKg,
   deriveMilkComponents,
+  MILK_SCC_THRESHOLDS,
   mastitisSccUplift,
   milkAndBlock,
 } from './dairy-operations.ts';
 import { herdBreedingSpecies } from './livestock-breeding.ts';
 import {
+  EPD_WEIGHT_EFFECT_CAP_SHARE,
   type ExpectedProgenyDifferences,
   epdAdjustedBirthWeightKg,
   epdGrowthMultiplier,
@@ -29,17 +31,17 @@ import {
 import {
   ageClassForAge,
   dailyGainCeilingKg,
+  FEEDLOT_PLACEMENT_AGE_DAYS,
   REPRODUCTION_CURVES,
+  resolvedHerdWeightKg,
   SPECIES_GROWTH_CURVES,
   speciesStageReport,
-  WEAN_MIN_AGE_DAYS,
   weightAtAgeKg,
 } from './livestock-growth.ts';
 import {
   isWithdrawalComplete,
   withdrawalTicksRemaining,
 } from './livestock-health.ts';
-import { arrivalStandstill } from './livestock-husbandry.ts';
 import {
   normalizeNeedsToTotals,
   rollupCohortsHungerThirst,
@@ -59,8 +61,8 @@ export const FULL_INDIVIDUAL_TABLE_CAP = 2_500;
 export const SENTINEL_SAMPLE_CAP = 250;
 /** Max `animalIds[]` accepted by any single individual op. */
 export const ANIMAL_IDS_PER_OP_CAP = 100;
-/** Default observation page size for animals/movements. */
-export const ANIMAL_PAGE_LIMIT = 50;
+/** Default and maximum observation page size for animals/movements. */
+export const ANIMAL_PAGE_LIMIT = 25;
 /** Genetics ledger cap (bounded; dead records archived first). */
 export const GENETICS_LEDGER_CAP = 400;
 /** Withdrawal block error codes for individual ops. */
@@ -673,15 +675,27 @@ export function advanceAnimalsGrowth(
     readonly feedShare?: number;
     readonly speciesId?: string;
     readonly epds?: ExpectedProgenyDifferences;
+    /** Bounded growth multiplier when only the herd-level projection is known. */
+    readonly growthMultiplier?: number;
   } = {},
 ): readonly AnimalState[] {
   const feedShare = opts.feedShare ?? 1;
   const speciesId = opts.speciesId ?? 'layer';
   const curve = SPECIES_GROWTH_CURVES[speciesId];
+  const projectedMultiplier =
+    opts.growthMultiplier !== undefined &&
+    Number.isFinite(opts.growthMultiplier)
+      ? Math.max(
+          1 - EPD_WEIGHT_EFFECT_CAP_SHARE,
+          Math.min(1 + EPD_WEIGHT_EFFECT_CAP_SHARE, opts.growthMultiplier),
+        )
+      : undefined;
   const epdMultiplier =
-    curve === undefined || opts.epds === undefined
-      ? 1
-      : epdGrowthMultiplier(curve, opts.epds);
+    projectedMultiplier !== undefined
+      ? projectedMultiplier
+      : curve === undefined || opts.epds === undefined
+        ? 1
+        : epdGrowthMultiplier(curve, opts.epds);
   return animals.map((animal) => {
     if (
       (animal.status !== undefined && animal.status !== 'active') ||
@@ -747,14 +761,26 @@ export function precisionDoseMg(
   return Math.round(labelMg * (0.95 + draw * 0.1) * 100) / 100;
 }
 
+/** Absolute tick a per-animal withdrawal expires (tick authority; legacy day fallback). */
+export function animalWithdrawalUntilTick(animal: AnimalState): number {
+  if (
+    typeof animal.withdrawalUntilTick === 'number' &&
+    Number.isFinite(animal.withdrawalUntilTick)
+  ) {
+    return animal.withdrawalUntilTick;
+  }
+  const year = animal.withdrawalUntilYearIndex ?? 0;
+  const day = animal.withdrawalUntilDay ?? 0;
+  // Day stamps mark the morning the withdrawal ends; tick 0 is day 1 morning.
+  return year * 1_460 + Math.max(0, day - 1) * 4;
+}
+
 /** Per-animal withdrawal check (tick-domain). */
 export function checkAnimalSaleAllowed(
   animal: AnimalState,
   currentTick: number,
 ): { readonly allowed: boolean; readonly code: 'OK' | 'WITHDRAWAL_ACTIVE' } {
-  const untilTick =
-    (animal.withdrawalUntilYearIndex ?? 0) * 1_460 +
-    (animal.withdrawalUntilDay ?? 0) * 4;
+  const untilTick = animalWithdrawalUntilTick(animal);
   if (untilTick > 0 && currentTick < untilTick) {
     return { allowed: false, code: 'WITHDRAWAL_ACTIVE' };
   }
@@ -814,7 +840,9 @@ export function paginate<T>(
   /** True when the caller's cursor/limit were out of range and clamped. */
   readonly normalized: boolean;
 } {
-  const safeCursor = Number.isFinite(cursor) ? Math.max(0, Math.floor(cursor)) : 0;
+  const safeCursor = Number.isFinite(cursor)
+    ? Math.max(0, Math.floor(cursor))
+    : 0;
   const safeLimit = Number.isFinite(limit)
     ? Math.max(1, Math.min(500, Math.floor(limit)))
     : 1;
@@ -1123,7 +1151,7 @@ export function dairyPerCow(
     readonly missedSessions?: number;
     readonly tankTempC?: number;
     readonly currentTick?: number;
-    /** Native herd SCC scale (k cells/mL; discount tiers 200/400). */
+    /** Native herd SCC scale (k cells/mL; premium <=100k, penalty 350-500k, reject >=750k). */
     readonly sccLimit?: number;
   } = {},
 ): {
@@ -1135,7 +1163,7 @@ export function dairyPerCow(
   const missedSessions = opts.missedSessions ?? 0;
   const tankTempC = opts.tankTempC ?? 3;
   const currentTick = opts.currentTick ?? Number.MAX_SAFE_INTEGER;
-  const sccLimit = opts.sccLimit ?? 400;
+  const sccLimit = opts.sccLimit ?? MILK_SCC_THRESHOLDS.limit;
   const cows = animals
     .filter((animal) => animal.status === 'active')
     .map((cow) => {
@@ -1259,7 +1287,7 @@ function sireBirthEpdKgFromRecords(
 }
 
 /** Growth EPDs of a recorded sire, normalising published imperial traits. */
-function sireGrowthEpdsFromRecord(
+export function sireGrowthEpdsFromRecord(
   record: GeneticsRecordState,
 ): ExpectedProgenyDifferences {
   const epds = record.epds ?? {};
@@ -1391,8 +1419,8 @@ export function calveAnimals(
       );
       const id =
         litterPerDam === 1
-          ? `${opts.herdId}-NB${opts.day}-${damIndex + 1}`
-          : `${opts.herdId}-NB${opts.day}-${damIndex + 1}-${litterIndex + 1}`;
+          ? `${opts.herdId}-NB${opts.yearIndex}-${opts.day}-${damIndex + 1}`
+          : `${opts.herdId}-NB${opts.yearIndex}-${opts.day}-${damIndex + 1}-${litterIndex + 1}`;
       const epd = expressEpd(
         opts.seed,
         opts.yearIndex,
@@ -1499,6 +1527,7 @@ export function isDeadAnimal(animal: AnimalState): boolean {
 /** Named cull classes used by the state-derived cull quote. */
 export type StateCullClass =
   | 'aged_sow'
+  | 'aged_cow'
   | 'dairy_cow'
   | 'open_cow'
   | 'spent_hen'
@@ -1512,6 +1541,19 @@ export interface CullClassAssessment {
   readonly cullClass: StateCullClass;
   readonly monthsLate: number;
   readonly reason: string;
+}
+
+/**
+ * Live weight for pricing and gating: the persisted weighed average when one
+ * exists, otherwise the species age curve so an unweighed herd never falls back
+ * to the mature default cull weight while the tick grows it on the curve.
+ */
+export function effectiveHerdWeightKg(herd: {
+  readonly speciesId: string;
+  readonly avgWeightKg?: number;
+  readonly daysSinceBirth?: number;
+}): number | undefined {
+  return resolvedHerdWeightKg(herd);
 }
 
 // @lat: [[livestock#Livestock and apiary#Dairy and processing]]
@@ -1532,7 +1574,7 @@ export function cullClassForHerd(
   if (herd.speciesId === 'broiler') {
     const marketWeightKg =
       SPECIES_GROWTH_CURVES['broiler']?.marketWeightKg ?? 2.5;
-    const weight = herd.avgWeightKg ?? 0;
+    const weight = effectiveHerdWeightKg(herd) ?? 0;
     const share = marketWeightKg > 0 ? weight / marketWeightKg : 0;
     const sick = herd.disease !== undefined || health < 70;
     const ready = share >= 0.85 && !sick;
@@ -1568,8 +1610,8 @@ export function cullClassForHerd(
     const share = marketWeightKg > 0 ? weight / marketWeightKg : 0;
     const daysOnFeed = Math.max(
       0,
-      (herd.daysSinceBirth ?? WEAN_MIN_AGE_DAYS['feedlot'] ?? 0) -
-        (WEAN_MIN_AGE_DAYS['feedlot'] ?? 0),
+      (herd.daysSinceBirth ?? FEEDLOT_PLACEMENT_AGE_DAYS) -
+        FEEDLOT_PLACEMENT_AGE_DAYS,
     );
     const sick = herd.disease !== undefined || health < 60;
     const ready = share >= 0.7 && share <= 1.4 && !sick;
@@ -1599,7 +1641,9 @@ export function cullClassForHerd(
         (1 - replacementRate),
     );
     const age = herd.daysSinceBirth ?? 0;
-    const open = herd.breeding?.status === 'open';
+    const open =
+      herd.breeding?.status === 'open' ||
+      herd.pregnancyCheck?.pregnant === false;
     // Days open is the persisted authority: dam age survives calving, so an
     // open sow's raw age must never stand in for days since farrowing.
     const effectiveDaysOpen = herd.daysOpen ?? 0;
@@ -1650,7 +1694,9 @@ export function cullClassForHerd(
     const lactating =
       lactationDay > 0 && lactationDay <= CALIBRATED_DAIRY.lactationDays;
     const lowYield = lactating && dailyYieldKg < 15;
-    const openTooLong = herd.breeding?.status === 'open' && daysOpen > 120;
+    const openTooLong =
+      (herd.breeding?.status === 'open' && daysOpen > 120) ||
+      herd.pregnancyCheck?.pregnant === false;
     const agedOut = age >= lifespanDays;
     const cull =
       agedOut ||
@@ -1691,7 +1737,8 @@ export function cullClassForHerd(
   }
   if (herd.speciesId === 'sheep') {
     const age = herd.daysSinceBirth ?? herd.ageDays ?? 0;
-    const aged = age >= 2190;
+    const lifespanDays = SPECIES_GROWTH_CURVES['sheep']?.lifespanDays ?? 2190;
+    const aged = age >= lifespanDays;
     const scoredLameness =
       opts?.lamenessScore !== undefined &&
       Number.isFinite(opts.lamenessScore) &&
@@ -1710,31 +1757,48 @@ export function cullClassForHerd(
             Math.max(
               0,
               5 - Math.floor(condition),
-              Math.floor((age - 2190) / 30),
+              Math.floor((age - lifespanDays) / 30),
             ),
           )
         : 0,
       reason: lame
         ? aged
-          ? `aged ewe at ${age} d (2190 d lifespan) derived from persisted age`
+          ? `aged ewe at ${age} d (${lifespanDays} d lifespan) derived from persisted age`
           : scoredLameness
             ? `lame ewe derived from bounded lameness score ${opts?.lamenessScore}/3`
             : 'lame ewe derived from health, condition and disease state'
         : 'sound ewe on prime schedule',
     };
   }
-  const openTooLong = herd.breeding?.status === 'open' && daysOpen > 90;
+  const openTooLong =
+    (herd.breeding?.status === 'open' && daysOpen > 90) ||
+    herd.pregnancyCheck?.pregnant === false;
   const poorCondition = condition <= 2;
-  const cull = openTooLong || poorCondition;
+  const age = herd.daysSinceBirth ?? herd.ageDays;
+  const lifespanDays =
+    SPECIES_GROWTH_CURVES[herd.speciesId]?.lifespanDays ?? 2920;
+  const agedOut = age !== undefined && age >= lifespanDays;
+  const cull = agedOut || openTooLong || poorCondition;
   return {
-    cullClass: cull ? 'open_cow' : 'prime',
+    cullClass: agedOut ? 'aged_cow' : cull ? 'open_cow' : 'prime',
     monthsLate: cull
-      ? Math.min(12, Math.max(0, Math.floor((daysOpen - 90) / 30)))
+      ? Math.min(
+          12,
+          Math.max(
+            0,
+            agedOut && age !== undefined
+              ? Math.floor((age - lifespanDays) / 30)
+              : 0,
+            openTooLong ? Math.floor((daysOpen - 90) / 30) : 0,
+          ),
+        )
       : 0,
     reason: cull
-      ? openTooLong
-        ? 'open cow derived from breeding status and days open'
-        : 'cow cull derived from low condition score'
+      ? agedOut
+        ? `aged ${herd.speciesId} at ${age} d (${lifespanDays} d lifespan) derived from persisted age`
+        : openTooLong
+          ? 'open cow derived from breeding status and days open'
+          : 'cow cull derived from low condition score'
       : 'bred cow on prime schedule',
   };
 }
@@ -1743,6 +1807,7 @@ export function cullClassForHerd(
 export function saleGateForHerd(
   herd: HerdState,
   groupRecords: readonly {
+    readonly id?: string;
     readonly groupId: string;
     readonly startedTick: number;
     readonly withdrawalTicks: number;
@@ -1750,14 +1815,6 @@ export function saleGateForHerd(
   }[],
   currentTick: number,
   animalIds?: readonly string[],
-  gateContext?: {
-    readonly movements?: readonly {
-      readonly kind: string;
-      readonly yearIndex: number;
-      readonly day: number;
-    }[];
-    readonly clockOrdinal?: number;
-  },
 ): {
   readonly allowed: boolean;
   readonly code:
@@ -1830,24 +1887,6 @@ export function saleGateForHerd(
       blockingTreatmentId: null,
     };
   }
-  if (
-    gateContext?.movements !== undefined &&
-    gateContext.clockOrdinal !== undefined
-  ) {
-    const arrival = arrivalStandstill(
-      gateContext.movements,
-      gateContext.clockOrdinal,
-    );
-    if (arrival.blocked) {
-      return {
-        allowed: false,
-        code: 'STANDSTILL_BLOCK',
-        blockedIds: [],
-        withdrawalTicksRemaining: arrival.daysRemaining * 4,
-        blockingTreatmentId: null,
-      };
-    }
-  }
   let remaining = 0;
   let blocking: string | null = null;
   const activeIndividualIds = new Set(
@@ -1872,7 +1911,7 @@ export function saleGateForHerd(
     // complete courses are skipped via isWithdrawalComplete, and the
     // longest outstanding remainder blocks (same math, one definition).
     const course = {
-      id: `TRT-${r.groupId}-${r.startedTick}`,
+      id: r.id ?? `TRT-${r.groupId}-${r.startedTick}`,
       groupId: r.groupId,
       product: 'treatment',
       startedTick: r.startedTick,
@@ -1882,7 +1921,7 @@ export function saleGateForHerd(
     const left = withdrawalTicksRemaining(course, currentTick);
     if (left > remaining) {
       remaining = left;
-      blocking = `TRT-${r.groupId}-${r.startedTick}`;
+      blocking = course.id;
     }
   }
   const individuals = herd.individuals ?? [];
@@ -1906,12 +1945,7 @@ export function saleGateForHerd(
         0,
         ...individuals
           .filter((animal) => blockedSet.has(animal.id))
-          .map(
-            (animal) =>
-              (animal.withdrawalUntilYearIndex ?? 0) * 1_460 +
-              (animal.withdrawalUntilDay ?? 0) * 4 -
-              currentTick,
-          ),
+          .map((animal) => animalWithdrawalUntilTick(animal) - currentTick),
       );
       if (animalIds !== undefined) {
         return {

@@ -6,22 +6,35 @@ current tree on 2026-12-28. Evidence classes: `source-verified` and
 
 ## Verdict
 
-**Partially ready — not ready for a compound-disaster crisis run without fixes.**
+**Ready — all 13 findings are implemented and verified (2026-12-30
+implementation pass).**
+
+Every defect flagged by the 2026-12-28 audit is now fixed in the tree and
+covered by targeted regression tests. The original audit evidence below is
+preserved; see [findings-and-fixes.md](findings-and-fixes.md) for the
+per-finding implementation status and [verification.md](verification.md) for
+the post-fix commands and results.
 
 - The event lifecycle, magnitude ceiling, work-window gates, incident
   playbooks, aid/insurance gates and damage hooks all exist and behaved as
   documented in `runtime-probed` fixed-seed checks.
-- The documented compound-disaster **run-config** arming path is broken: any
-  `createRun({ disasterCampaign })` throws `CAMPAIGN_ALREADY_ARMED` and the
-  retainer is never charged (F-01, High).
-- Two documented contracts are not met in code: `scoreEventResponse` is
-  **advisory-only** and never reaches conduct or NAV (F-05, Medium), and
-  `eventLossCents` can exceed the quoted exposure (up to 2x) despite the doc
-  saying it never does (F-06, Medium).
-- The 45-day disaster-aid receivable lag is clipped at day 365 instead of
-  rolling into the next year (F-02, High).
+- `createRun({ disasterCampaign })` now arms the campaign once and debits the
+  250,000c retainer (F-01).
+- `scoreEventResponse` is persisted on the incident and published through the
+  conduct profile (`eventResponseScorePct`) (F-05).
+- `eventLossCents` is documented as bounded at 2× the quoted exposure with
+  `EVENT_LOSS_COMPOUND_CEILING` (F-06).
+- The 45-day disaster-aid receivable lag rolls into the next year instead of
+  clipping at day 365 (F-02).
+
+**Original audit verdict (2026-12-28, kept for history):** partially ready —
+not ready for a compound-disaster crisis run without fixes.
 
 ## Evidence summary
+
+The table below is the original 2026-12-28 audit snapshot (kept for history);
+the current post-fix status for each finding is in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30).
 
 | Check | Result | Evidence class |
 |---|---|---|

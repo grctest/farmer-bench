@@ -172,7 +172,7 @@ describe('cross-cutting automation observation alerts', () => {
       'service_automation',
     );
     expect(noticeEnablingTool('AUTOMATION_ASSET_WORN_OUT')).toBe(
-      'buy_automation',
+      'service_automation',
     );
   });
 

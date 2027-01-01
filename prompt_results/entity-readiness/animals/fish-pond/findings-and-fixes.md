@@ -444,3 +444,65 @@ saleable at 0.85 (see F-12 for the stale doc).
 
 Every finding above needs a positive and negative regression in the source test
 suite; no test was run in this pass.
+
+---
+
+## Implementation status (2026-12-30)
+
+All 18 findings were addressed at the root cause and verified. Files changed:
+`src/farmbench/engine/animal-enterprises.ts`,
+`src/farmbench/engine/observe.ts`,
+`src/farmbench/engine/observe-views.ts`,
+`src/farmbench/engine/state/invariants-extra.ts`,
+`src/farmbench/tools/registry.ts`,
+`src/farmbench/tools/registry/crop-animal-expansion.ts`,
+`src/farmbench/tools/registry/structures.ts`,
+`src/farmbench/tools/tool-codes.ts`,
+`lat.md/livestock-systems.md`,
+`tests/unit/entity-readiness/animals-fish-pond.test.ts`,
+`tests/unit/tools/registry-inventory.test.ts`.
+
+Evidence commands (all run against the fixed tree):
+`bun test tests/unit/entity-readiness/animals-fish-pond.test.ts` (34 pass),
+`bun test tests/unit/v6-aquaculture-implementation.test.ts tests/unit/engine/animal-enterprises-fish-grade.test.ts tests/unit/engine/crop-animal-expansion.test.ts`,
+`bunx biome check` on touched files, `lat check`. See `verification.md` for the
+exact commands and results.
+
+### Per-finding status
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified (already present on entry; re-verified) | `src/farmbench/engine/scheduler/index.ts#runScheduler` leaves fish harvest orders active; `animal-enterprises.ts#harvestFishPond` accepts the still-active order | `tests/unit/v6-aquaculture-implementation.test.ts` F14-07 (scheduler pass leaves order active and harvest succeeds); `animals-fish-pond.test.ts` harvest chain tests |
+| F-02 | Medium | Implemented and verified (already present on entry; re-verified) | `animal-enterprises.ts#fishPondFieldBuildBlock` tenure gate; `w3-read-tools.ts#aquacultureForField` reads the same gate | `animals-fish-pond.test.ts` EN-F02; `v6-aquaculture-implementation.test.ts` F14-10 (FIELD_NOT_OWNED / buy_land) |
+| F-03 | Medium | Implemented and verified | `animal-enterprises.ts#fishPondFieldBuildBlock` + `#buildFishPond` call `community.ts#waterSetbackGate` (`WATER_SETBACK_VIOLATION`); `advanceAquacultureNight` computes persisted `contaminationPct` from `soil.ts#runoffForField` and feeds it into pond health/mortality; `tools/tool-codes.ts` registers `WATER_SETBACK_VIOLATION` | `animals-fish-pond.test.ts` EN-F03 (setback refusal + safe build + runoff contamination) |
+| F-04 | Medium | Implemented and verified | `animal-enterprises.ts#fishPondStatus` + `observe.ts#PondObservation` + `observe-views.ts` publish `residueLb`, `residueDisposalCents`, `residueDigested`; new `animal-enterprises.ts#digestFishPondResidue` wired as `manage_fish_pond action=digest`; `FishPondState.residueDigestedYearIndex` once-per-year key | `animals-fish-pond.test.ts` EN-F04 (published, cleared, single posting, ALREADY_APPLIED, NO_RESIDUE) |
+| F-05 | Medium | Implemented and verified | `tools/registry/structures.ts#structureInUse` refuses a stocked pond (`PRECONDITION_FAILED`, enabling `harvest_fish_pond`); empty pond remains sellable | `animals-fish-pond.test.ts` EN-F05 |
+| F-06 | Medium | Implemented and verified | `animal-enterprises.ts#sellFish` skips blocked/dead lots and returns the first block only when nothing sellable remains; `fishLotConsumptionBlock` advertises `dispose_unsound_fish_lot`; new `#disposeUnsoundFishLot` + `dispose_unsound_fish_lot` registry tool (paid write-off, lot removal is the once key) | `animals-fish-pond.test.ts` EN-F06 (clean lot sells, blocked lot reports UNSOUND_LOT with disposal tool, write-off, clean lot refused) |
+| F-07 | Medium | Implemented and verified | `animal-enterprises.ts#FishPondState` gains `diseaseName`/`diseaseSeverityPct`/`diseaseDaysRemaining`/`diseaseTreatmentDaysRemaining`; `advanceAquacultureNight` establishes/escalates/clears a named episode (`POND_PATHOGENS`); `treatFishPond` opens the treatment course; status/observation publish it | `animals-fish-pond.test.ts` EN-F07 (untreated stays sick, treated clears after 3 nights) |
+| F-08 | Medium | Implemented and verified | `animal-enterprises.ts#fishPondEconomics` (capital, variable cost, expected survival/revenue, payback); `get_fish_pond_status` returns `pondEconomics` per pond | `animals-fish-pond.test.ts` EN-F08 |
+| F-09 | Medium | Implemented and verified | `animal-enterprises.ts#careForFishPond` reserves published hours against the day's pond care ledger (`workerAvailable` capacity + `OWNER_OPERATOR_BANDS.maxHoursPerDay`), records `FishPondState.careTasks` | `animals-fish-pond.test.ts` EN-F09 (care ledger written; daily capacity refusal) |
+| F-10 | Low | Implemented and verified | `crop-animal-expansion.ts` `manage_fish_pond` gets a closed hand-written `inputSchema` (`action`, `pondId`, `pond_id`, `ration`, `points`) and the `digest` action | `animals-fish-pond.test.ts` EN-F10 (schema has `points`, drops unrelated keys; repair points restores 3) |
+| F-11 | Low | Implemented and verified | `animal-enterprises.ts#fishPondStatus` + `observe.ts#PondObservation` + `observe-views.ts` publish `waterDeliveredLToday` / `waterShortagePct` | `animals-fish-pond.test.ts` EN-F11 |
+| F-12 | Low | Implemented and verified | `lat.md/livestock-systems.md` grade-C sentence corrected to saleable at 0.85 | `lat check`; `animals-fish-pond.test.ts` FP-02 (grade C sold at 0.85) |
+| F-13 | Low | Implemented and verified | `animal-enterprises.ts` re-exports `AQUACULTURE_SEASON_CHAIN`, `POND_SEASON_START_DAY`, `POND_SEASON_END_DAY` from `lifecycle-chains.ts` | `animals-fish-pond.test.ts` EN-F13 |
+| F-14 | Low | Implemented and verified | `advanceAquacultureNight` charges `POND_POST_MATURITY_FEED_CENTS_PER_FISH_PER_NIGHT` past 120 growth days through a `maintenance feed` ledger entry; `worstNightDeaths` published in status/observation; `sourcePondId` read by `get_fish_pond_status.harvestedLots` | `animals-fish-pond.test.ts` EN-F14 |
+| F-15 | Low | Implemented and verified | `POND_OXYGEN_COLLAPSE_PCT` + `POND_ACUTE_MORTALITY_RATE` in `advanceAquacultureNight`: a critically hypoxic, stressed pond takes an acute fish kill above `POND_MASS_MORTALITY_SHARE`, firing the mass-mortality notice and worst-night stamp | `animals-fish-pond.test.ts` EN-F15 (ordinary 0.005 nights never fire it) |
+| F-16 | Low | Implemented and verified | `AquacultureState.pondSequence` monotonic counter used by `buildFishPond` and preserved by every aquaculture writer | `animals-fish-pond.test.ts` EN-F16 |
+| F-17 | Low | Implemented and verified | `careForFishPond` reads `CARE_TASK_SPECS.pond` (`hours`, `costCents`, `healthDelta`) as the single authority | `animals-fish-pond.test.ts` EN-F17 |
+| F-18 | Low | Implemented and verified | `stock_fish_pond`/`harvest_fish_pond` gain `available(state)` season predicates; `registry.ts` `REQUIRED_TOOL_ARGS` covers `build_fish_pond` acres, work-order/stock/harvest pondId, stock fingerlings, sell quantity and manage pondId | `animals-fish-pond.test.ts` EN-F18 (off-season tools hidden, OUT_OF_SEASON, empty calls VALIDATION_ERROR) |
+
+### Intentional behaviour changes
+
+- Pond siting now refuses fields within `WATER_SETBACK_MIN_DISTANCE_M` (30 m)
+  of a water body with `WATER_SETBACK_VIOLATION`; fields on the opening home
+  place are 60 m away so existing builds are unaffected.
+- A pond held past maturity now pays a maintenance feed entry (1¢ per surviving
+  fish per Night) through `feed`/`cash`.
+- `sell_fish` now sells only the sellable share of its quantity instead of
+  refusing the whole sale on one blocked lot; requesting more than the sellable
+  share still returns `INSUFFICIENT_INVENTORY`.
+- `manage_fish_pond`'s provider schema is closed; unrelated legacy keys are no
+  longer advertised (they fail boundary validation).
+- A named disease episode is created when pressure crosses the alert threshold;
+  treatment takes a 3-night course to clear instead of a flat, instantaneous
+  cut, and untreated outbreaks escalate to chronic.

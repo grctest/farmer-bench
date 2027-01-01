@@ -117,3 +117,40 @@ Static verification of the `irrigation_controller` audit on 2026-12-28 against t
 
 - Runtime behavior, the exact fixed-seed field-moisture trajectory and actual season profitability were **not probed**. The economic conclusion is source arithmetic only.
 - The opening-scenario pivot prerequisite (IC-01) and the 12,000,000¢ pivot requirement (IC-10) are derived from the persisted opening state and catalog, not from a live dispatcher run.
+
+## Post-remediation verification (2026-12-31)
+
+Targeted checks run on the files this pass touched; all passed unless noted.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` | **10 pass / 0 fail** — covers IC-01, IC-02, IC-03, IC-05, IC-06, IC-07, IC-09, IC-10, IC-11, IC-12, IC-13, IC-14 |
+| `bun test tests/unit/automation-fixes-rules.test.ts tests/unit/automation-fixes-effects.test.ts` | **12 pass / 0 fail** — prior automation contracts (scale gate, duplicate purchase, annual maintenance, labour, power) still green |
+| `bun test tests/unit/engine/water-operations.test.ts tests/unit/engine/irrigation-winter-frost.test.ts` | **21 pass / 0 fail** — pivot service band cap, `pivotUniformityFactor` bonus, water ops |
+| `bunx biome check <touched source/test files>` | clean (formatting applied) |
+| `lat check` | repo-wide pre-existing errors remain (261, mostly missing test-section anchors and long paragraphs outside this report); the edited `land-water.md` / `machinery-labor.md` references resolve (see link check below) |
+
+### Behaviour changes introduced by the fixes
+
+- `scaleForAsset` for `irrigation_controller` now counts a field with the `irrigation_pivot` parcel feature or an installed `irrigation_pivot` machine, not only `pivotUniformityPct !== undefined`.
+- `buy_automation` on `SCALE_NOT_MET` for a pivot asset now returns `enablingTool: 'inspect_pivot'` with `needsPivot: true`.
+- `set_automation` requires `fieldId` for `irrigation_timer` and validates `asset.linkedId` against the rule's field; Night emits a `controller_unbound` row + advisory when a controller exists but is not bound.
+- `get_automation_status` now publishes `economics`, `powerBilling`, `waterDelivery`, and keeps `lastNight`.
+- `sellAutomationAsset` disposes a 0% asset at zero proceeds with no ledger movement.
+- `buy_automation` publishes `firstYearMaintenanceCents`.
+- `servicePivot` now caps at `PIVOT_MAINTAINED_UNIFORMITY_PCT = 85` and refuses above it; `pivotUniformityFactor` awards up to `PIVOT_TOP_UNIFORMITY_BONUS = 0.10` at 100% uniformity, giving the controller its distinct benefit.
+- Golden/reference artifacts that exercise a >85% pivot (`tests/golden/canary-hashes.ts`, `docs/reference/scripted-year-baseline.json`) are expected to be stale and were not regenerated.
+
+### Regression follow-up (2026-12-31)
+
+The first IC-03 `linkedId` validation refused a caller that omitted `fieldId`/`herdId` even when the asset already carried the matching binding, breaking `tests/unit/engine/auto-scraper-readiness.test.ts` AS-M3. `set_automation` now adopts the asset's `linkedId` as the rule binding when the caller omits the scope, while an explicit mismatched `fieldId`/`herdId` is still refused and the conflicting-rule check still returns `conflictingRuleId`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/auto-scraper-readiness.test.ts` | **7 pass / 0 fail** (AS-M3 green) |
+| `bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` | **10 pass / 0 fail** (IC-03 still green) |
+
+### Not run (by task budget)
+
+- Full 365/730-day fixed-seed profitability probe.
+- `bun run types` (whole-repo type check), full test suite, golden/reference regeneration.

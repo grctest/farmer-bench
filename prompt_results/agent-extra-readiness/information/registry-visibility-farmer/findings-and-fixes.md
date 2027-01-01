@@ -148,3 +148,62 @@ At minimum add `scout_field` and replace the alias `request_consultation` with `
 - `get_info_network` and `scout_field_visit` are in the 200-name `Available tools:` line in morning, afternoon and evening even though 520–522 tools are callable, because `INFORMATION_DOMAIN_TOOL_NAMES` is prioritised (`prompt.ts:335–380`). The truncation is explicitly marked `(+N more in native schemas)` and native schemas carry the exact callable set (`prompt.ts:1118`).
 - Reflection gating is exact: read-only `get_info_network` stays listed/callable, mutating `scout_field_visit` is hidden and rejected.
 
+
+---
+
+## Implementation status (2026-12-30)
+
+All five findings from the audit are implemented and verified against the current tree. Original audit evidence above is preserved; fresh probe outputs were written next to the originals (`*.fixed.out`) rather than overwriting them. Note that line numbers moved between the audit and implementation because the tree changed; the symbols are the same.
+
+### Finding 1 — Night-phase discovery advertises mutation info tools that reject
+
+- **Severity:** Medium
+- **Status:** Implemented and verified
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry.ts#availableToolsForState` now derives its candidate set from `providerVisibleTools()` and applies the dispatcher's non-interactive night gate: at `night` only read-only tools and `end_phase`/`end_day` remain. The session-side night filter in `src/farmbench/runner/dispatcher.ts#availableToolsForSession` (already present in the current tree) stays aligned. The Elisa host view `src/_elysia/app/src/sessions/observation.ts#domainCoverageView` calls `availableToolsForState(state, state.clock.phase)` directly and therefore now inherits the corrected night view.
+- **Evidence:**
+  - New output `probes/probe-night-gating.seed1.fixed.out`: `availableToolsForState(..., 'night')` lists 186 tools, `scoutListed: false`, `networkListed: true`; native schemas and the prompt line also omit `scout_field_visit`; `get_info_network` returns `ok: true`, `scout_field_visit` returns `PHASE_NOT_ALLOWED`.
+  - New regression test in `tests/unit/tools/tool-name-surface.test.ts`: "night discovery hides mutation tools and keeps read-only reads".
+- **Intentional behavior change:** `availableToolsForState(state, 'night')` now returns the callable night set (186) instead of all 224 night-declared registry tools. `availableTools(session)` continues to advertise dry-run-capable preview tools (455) because night previews remain callable with `dry_run: true`, matching the documented night contract in `lat.md/tools.md#Dispatcher sessions`.
+
+### Finding 2 — Placeholder helpers are off the live admission path
+
+- **Severity:** Low
+- **Status:** Implemented and verified
+- **Files/symbols changed:**
+  - Removed the dead `nonPlaceholderTools` function from `src/farmbench/tools/registry.ts`.
+  - Kept `PLACEHOLDER_TOOL_NAMES` as the derived introspection set and documented that `isAgentAdmitted` is the single admission authority.
+  - Updated `lat.md/tool-domains.md#Registry groups` to say `isAgentAdmitted` hides placeholder and non-agent-safe tools, and that `PLACEHOLDER_TOOL_NAMES` is an introspection set rather than an admission gate.
+- **Evidence:** `tests/unit/tools/tool-name-surface.test.ts`: "placeholder tools stay registered but never provider-visible" and the existing "placeholder and agentSafe are enforced by the admission authority".
+
+### Finding 3 — `providerVisibleTools` is not the discovery authority
+
+- **Severity:** Low
+- **Status:** Implemented and verified
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry.ts#availableToolsForState` now filters `providerVisibleTools()` by phase and state, replacing the duplicated `toolsForPhase` + manual `isAgentAdmitted` alias path. Provider schema export, discovery and dispatch now share one admission authority (`isAgentAdmitted`, surfaced through `providerVisibleTools`).
+  - Updated `lat.md/tool-domains.md#Registry groups` to describe the provider-visible base.
+- **Evidence:** `tests/unit/tools/tool-name-surface.test.ts`: "state discovery admits only provider-visible tools" (every phase's state list is a subset of `providerVisibleTools`) and "aliases follow their canonical tool phase and state gates" (still passing).
+
+### Finding 4 — Information-domain priority set mixes an alias and omits `scout_field`
+
+- **Severity:** Low
+- **Status:** Implemented and verified
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES`: removed the `request_consultation` alias and added the canonical `scout_field` tool. All priority names are now registered canonical names.
+- **Evidence:**
+  - New output `probes/probe-alias-and-phase.seed1.fixed.out`: `infoDomainUnregistered: []`, `infoDomainNames` includes both `scout_field` and `manage_consultation`, and `infoDomainNotProviderVisible: []`.
+  - `tests/unit/tools/tool-name-surface.test.ts`: "information-domain priority names are registered canonical tools".
+
+### Finding 5 — Prompt conflates `canonicalToolCode` with tool-name alias resolution
+
+- **Severity:** Info
+- **Status:** Implemented and verified (documentation/expectation pinned by test; no runtime defect)
+- **Files/symbols changed:**
+  - No runtime change required; the code already separates the two authorities (`resolveToolName`/`TOOL_NAME_ALIASES` for tool names, `canonicalToolCode` for result codes).
+  - Added a regression test in `tests/unit/tools/tool-name-surface.test.ts`: "canonicalToolCode normalizes result codes, not tool-name aliases".
+- **Evidence:** `canonicalToolCode('INSUFFICIENT_FUNDS') === 'INSUFFICIENT_CASH'`, `canonicalToolCode('get_field_weather') === 'get_field_weather'`, while `resolveToolName('get_field_weather') === 'get_field_microclimate'`.
+
+### Regression test summary
+
+- `tests/unit/tools/tool-name-surface.test.ts`: 16 pass, 0 fail (3,476 expect() calls), covering night gating, provider-visible authority, placeholder admission, information-domain priority names and the alias/result-code distinction.

@@ -7,6 +7,23 @@ Method: fixed-seed (`--seed 1`) dispatcher probes
 (`probes/probe-structure-land.seed1.ts`) plus source caller-chain tracing.
 Evidence class `runtime-probed` unless marked `source-verified`.
 
+## Implementation status (2026-12-31)
+
+All actionable findings are implemented and verified by `tests/unit/agent-sales-readiness-v2-structure-land-sale-farmer.test.ts` (8 tests, 8 pass / 0 fail). F-10 is environment-budget-limited.
+
+| Id | Status | Evidence |
+|---|---|---|
+| F-01 | Implemented and verified | test "installed tile is priced into the quote, cash and structures ledger" |
+| F-02 | Implemented and verified | tests "opening observation shows every structure and a buyout route" and "worn structures advertise both sell_structure and repair_structure" |
+| F-03 | Implemented and verified | opening observation shows every owned structure |
+| F-04 | Implemented and verified | opening observation includes the `buy_land` buyout route |
+| F-05 | Implemented and verified | test "observation quote matches the revalued sale estimate with mortgage payoff" |
+| F-06 | Implemented and verified | test "disposing a silo posts its NAV basis as salvage to cash" |
+| F-07 | Implemented and verified | opportunity text aligned with the handler predicate |
+| F-08 | Implemented and verified | worn structures advertise both `sell_structure` and `repair_structure` |
+| F-09 | Implemented and verified | test "a failed stand is cleared by the sale and reported in clearedStands" |
+| F-10 | Blocked (environment budget) | Full 365-day probe not run; bounded seed-1 probes and the regression suite cover the sale paths |
+
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | F-01 | High | **Field tile drainage NAV is destroyed by a land sale.** `fieldTileValueCents` (`src/farmbench/engine/scoring.ts`, line ~823) adds installed tile to the `structures` bucket inside `collectRawSums` (line ~847). `sell_land` (`src/farmbench/tools/registry/leases.ts`, line ~1207) prices the parcel from its book/market value only. Probe: `install_tile` on `F-001` (40 ac, 3,800,000c) → `structures` +3,800,000; `sell_land` → `structures` −3,800,000 and `netCashCents` unchanged (7,197,120). | In `sell_land`, add the field's tile value (`fieldTileValueCents` equivalent per field, or `drainage.tile.installCostCentsPerAcre × acres × condition × effective/design`) to the sale quote and to the cash/`structures` credit, so the sale realises the improvement. Alternatively, move field tile out of `structures` into a parcel-bound bucket that transfers with the parcel. Update `lat.md/land-water.md` to state how tile is priced on sale. |

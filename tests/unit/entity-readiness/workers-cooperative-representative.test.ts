@@ -14,7 +14,6 @@ import {
   COOP_NEIGHBOUR_ID,
   COOP_PATRONAGE_CENTS_PER_BU,
   COOP_REJOIN_COOLDOWN_DAYS,
-  coopCallDeferrals,
   coopDaysSinceDeparture,
   coopEquityValueCents,
   retainedMarginCents,
@@ -26,7 +25,6 @@ import {
   scheduleEngineCoopCapitalCall,
   scheduleEngineCoopFailure,
   settleDueCoopCapitalCalls,
-  settleOverdueCoopCalls,
   writeDownCoopFailure,
 } from '../../../src/farmbench/engine/coop-system.ts';
 import { patronageNight } from '../../../src/farmbench/engine/finance/transfers-night.ts';
@@ -41,10 +39,14 @@ import {
   COUNTERPARTY,
 } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { ORG_OWNER_ID } from '../../../src/farmbench/engine/delegation.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { TOOL_ARG_KEYS_BY_NAME } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
-import { haulDistanceKm } from '../../../src/farmbench/tools/registry/logistics.ts';
+import {
+  haulDistanceKm,
+  rankHaulDestinations,
+} from '../../../src/farmbench/tools/registry/logistics.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
@@ -109,7 +111,31 @@ function withLot(
 }
 
 function deliver(state: FarmState, bushels = 1000): ToolInvocationResult {
-  return invoke('deliver_to_coop', state, { lotId: LOT_ID, bushels });
+  return invoke('deliver_to_coop', withCoopBooking(state, bushels), {
+    lotId: LOT_ID,
+    bushels,
+  });
+}
+
+/** A co-op delivery settles against a same-day slot booked for the load. */
+function withCoopBooking(state: FarmState, bushels = 1000): FarmState {
+  return {
+    ...state,
+    scheduled: [
+      ...state.scheduled,
+      {
+        id: 'DELIVERY-COOP-TEST',
+        kind: 'delivery' as const,
+        dueDay: state.clock.day,
+        dueYearIndex: state.clock.yearIndex,
+        amountCents: null,
+        productId: 'elevator',
+        rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+        quantity: bushels,
+        unit: 'bu',
+      },
+    ],
+  };
 }
 
 function trustedState(state: FarmState): FarmState {
@@ -241,8 +267,13 @@ describe('cooperative representative: patronage and quality gates', () => {
   });
 
   test('OB-CR-02 negative: severe moisture is refused before any state moves', async () => {
-    const state = withLot(memberState(), { moisturePct: 25 });
-    const result = deliver(state);
+    const state = withCoopBooking(
+      withLot(memberState(), { moisturePct: 25 }),
+    );
+    const result = invoke('deliver_to_coop', state, {
+      lotId: LOT_ID,
+      bushels: 1000,
+    });
     expect(result.code).toBe('ELEVATOR_REJECTED');
     expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
       'manage_storage',
@@ -263,9 +294,13 @@ describe('cooperative representative: patronage and quality gates', () => {
       },
     };
     void validateToolArgs;
-    const result = deliver(pledged);
+    const booked = withCoopBooking(pledged);
+    const result = invoke('deliver_to_coop', booked, {
+      lotId: LOT_ID,
+      bushels: 1000,
+    });
     expect(result.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
-    expect(result.state).toBe(pledged);
+    expect(result.state).toBe(booked);
   });
 
   test('OB-CR-02 negative: a full co-op slot refuses before inventory moves', () => {
@@ -288,11 +323,13 @@ describe('cooperative representative: patronage and quality gates', () => {
         { ...booking, id: 'DELIVERY-COOP-FULL-2' },
       ] as typeof state.scheduled,
     };
-    const result = deliver(booked);
+    const result = invoke('deliver_to_coop', booked, {
+      lotId: LOT_ID,
+      bushels: 1000,
+    });
     expect(result.code).toBe('SLOT_FULL');
     expect(result.state).toBe(booked);
   });
-
   test('OB-CR-11: a capped call defaults only on its shifted due date', () => {
     const state = withLot(memberState());
     const callId = 'CALL-CH11';
@@ -322,24 +359,23 @@ describe('cooperative representative: patronage and quality gates', () => {
       },
     };
     const clock = withCall.clock;
-    const deferred = settleDueCoopCapitalCalls(withCall, clock);
-    expect(coopCallDeferrals(deferred, callId)).toBe(
-      COOP_CALL_DEFERRAL_CAP + 1,
-    );
-    const shifted = deferred.scheduled.find((item) => item.id === callId);
-    if (shifted === undefined) throw new Error('missing shifted call');
-    expect(shifted.dueDay).not.toBe(clock.day);
-    // Same Night: recording the fourth deferral is not a default.
-    const sameNight = settleOverdueCoopCalls(deferred, clock);
-    expect(sameNight.scheduled.some((item) => item.id === callId)).toBe(true);
-    // On the shifted due date the cap defaults it.
-    const shiftedClock = {
+    // Off the due date nothing happens: the cap is a count of chances, never
+    // an early default.
+    const early = settleDueCoopCapitalCalls(withCall, {
       ...clock,
-      day: shifted.dueDay ?? 1,
-      yearIndex: shifted.dueYearIndex ?? 0,
-    };
-    const later = settleOverdueCoopCalls(sameNight, shiftedClock);
-    expect(later.scheduled.some((item) => item.id === callId)).toBe(false);
+      day: clock.day + 1,
+    });
+    expect(early.scheduled.some((item) => item.id === callId)).toBe(true);
+    expect(early.notices.some((n) => n.code === 'COOP_CALL_DEFAULT')).toBe(
+      false,
+    );
+    // On the published due date the capped call defaults rather than shifting
+    // a fourth time, so the advertised consequence is finally reachable.
+    const defaulted = settleDueCoopCapitalCalls(withCall, clock);
+    expect(defaulted.scheduled.some((item) => item.id === callId)).toBe(false);
+    expect(defaulted.notices.some((n) => n.code === 'COOP_CALL_DEFAULT')).toBe(
+      true,
+    );
   });
 
   test('OB-CR-09: unpaid co-op checks are derived from open receivables', () => {
@@ -517,6 +553,10 @@ describe('cooperative representative: obligation, standing and premium', () => {
     expect(data.priceCentsPerBu).toBeGreaterThan(
       data.gradeAdjustedPriceCentsPerBu,
     );
+    // The reported premium is the uplift the settlement actually applied.
+    expect(data.premiumCents).toBe(
+      (data.priceCentsPerBu - data.gradeAdjustedPriceCentsPerBu) * 1000,
+    );
     expect(data.standingBand).toBe('trusted');
     expect(getBuyerStanding(before, COOP_DELIVERY_BUYER_ID).band).toBe(
       'trusted',
@@ -534,7 +574,7 @@ describe('cooperative representative: obligation, standing and premium', () => {
     });
     expect(result.code).toBe('BUYER_SUSPENDED');
     expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
-      'appeal_contract_default',
+      'rebuild_buyer_trust',
     );
     expect(result.state).toBe(state);
     expect(COUNTERPARTY.coopContract).toBe('coop_contract');
@@ -549,27 +589,35 @@ describe('cooperative representative: obligation, standing and premium', () => {
       (entry) => entry.id === COOP_DELIVERY_BUYER_ID,
     );
     expect(channel?.daily_capacity_units).toBeGreaterThan(0);
+    const capacity = channel?.daily_capacity_units ?? 4000;
+    const deliverDay = state.clock.day;
+    const deliverYear = state.clock.yearIndex;
+    const booking = {
+      kind: 'delivery' as const,
+      dueDay: deliverDay,
+      dueYearIndex: deliverYear,
+      amountCents: null,
+      productId: 'elevator',
+      rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+      unit: 'bu',
+    };
+    // The delivery's own same-day booking (10 bu) plus a competitor booking
+    // that fills the rest of the band: the extra 10 bu overflows it.
     const full: FarmState = {
       ...withLot(state),
       scheduled: [
         ...state.scheduled,
-        {
-          id: 'DELIVERY-FULL',
-          kind: 'delivery',
-          dueDay: state.clock.day,
-          dueYearIndex: state.clock.yearIndex,
-          amountCents: null,
-          productId: 'elevator',
-          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
-          quantity: channel?.daily_capacity_units ?? 4000,
-          unit: 'bu',
-        },
+        { ...booking, id: 'DELIVERY-OWN', quantity: 10 },
+        { ...booking, id: 'DELIVERY-FULL', quantity: capacity },
       ],
     };
-    const result = deliver(full, 10);
+    const result = invoke('deliver_to_coop', full, {
+      lotId: LOT_ID,
+      bushels: 10,
+    });
     expect(result.code).toBe('SLOT_FULL');
     expect((dataOf(result) as { capacityBu: number }).capacityBu).toBe(
-      channel?.daily_capacity_units ?? 4000,
+      capacity,
     );
   });
 });
@@ -610,7 +658,12 @@ describe('cooperative representative: calls, failure and recovery', () => {
   });
 
   test('OB-CR-04 negative: caller callPct and dueDay are ignored and reported', async () => {
-    const state = memberState();
+    const base = memberState();
+    // The annual issuer opens on the published issue day (day 30).
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 30 },
+    };
     const scheduled = invoke('schedule_coop_capital_call', state, {
       callPct: 1,
       dueDay: 7,
@@ -629,7 +682,9 @@ describe('cooperative representative: calls, failure and recovery', () => {
     expect(data.callCents).toBe(10_000);
     expect(data.dueDay).not.toBe(7);
     expect(data.dueYearIndex).not.toBe(3);
-    const immediate = invoke('coop_capital_call', state, { callPct: 1 });
+    const immediate = invoke('coop_capital_call', scheduled.state, {
+      callPct: 1,
+    });
     expect(
       (dataOf(immediate) as { ignoredArgs: string[] }).ignoredArgs,
     ).toContain('callPct');
@@ -808,5 +863,179 @@ describe('cooperative representative: observation, schema and cooldown', () => {
         posting.memo.includes('Co-op departure forfeiture'),
       ),
     ).toBe(true);
+  });
+});
+
+describe('cooperative representative: delivery gates and next actions', () => {
+  test('OB-CR-14: an unlisted crop is refused with the contract crop list', () => {
+    const state = memberState();
+    const barley: FarmState = {
+      ...state,
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-COOP-BARLEY',
+          productId: 'barley',
+          quantity: 100,
+          unit: 'bu' as const,
+          valueCents: 20_000,
+          grade: 'US No. 1',
+          moisturePct: 12,
+        },
+      ],
+    };
+    const booked = withCoopBooking(barley, 100);
+    const result = invoke('deliver_to_coop', booked, {
+      lotId: 'L-COOP-BARLEY',
+      bushels: 100,
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    const data = dataOf(result) as { cropIds: string[] };
+    expect(data.cropIds).toContain('corn');
+    expect(data.cropIds).not.toContain('barley');
+    expect(result.state).toBe(booked);
+  });
+
+  test('OB-CR-15: an out-of-slot delivery is refused with the published slot', () => {
+    const state = withCoopBooking(withLot(memberState()));
+    const afternoon: FarmState = {
+      ...state,
+      clock: { ...state.clock, phase: 'afternoon' },
+    };
+    const result = invoke('deliver_to_coop', afternoon, {
+      lotId: LOT_ID,
+      bushels: 1000,
+    });
+    expect(result.code).toBe('OUT_OF_HOURS');
+    expect((dataOf(result) as { deliverySlots: string[] }).deliverySlots).toEqual(
+      ['morning'],
+    );
+  });
+
+  test('OB-CR-16: a delivery with no same-day booking is refused and names schedule_delivery', () => {
+    const state = withLot(memberState());
+    const result = invoke('deliver_to_coop', state, {
+      lotId: LOT_ID,
+      bushels: 1000,
+    });
+    expect(result.code).toBe('SLOT_REQUIRED');
+    expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
+      'schedule_delivery',
+    );
+    expect(result.state).toBe(state);
+  });
+
+  test('OB-CR-17: a replayed settlement ticket is refused before any posting', () => {
+    const first = deliver(withLot(memberState()), 500);
+    expect(first.code).toBe('OK');
+    const ticketId = (dataOf(first) as { settlementTicketId: string })
+      .settlementTicketId;
+    expect(
+      first.state.extendedSystems?.marketSalePaths?.coopTickets,
+    ).toContain(ticketId);
+    const replay = invoke(
+      'deliver_to_coop',
+      withCoopBooking(first.state, 500),
+      { lotId: LOT_ID, bushels: 500, settlementTicketId: ticketId },
+    );
+    expect(replay.code).toBe('DUPLICATE_TICKET');
+    expect(
+      replay.state.extendedSystems?.coop?.deliveredBushels,
+    ).toBe(first.state.extendedSystems?.coop?.deliveredBushels);
+  });
+
+  test('OB-CR-18: an unauthorized acting-as operator cannot commit the farm', () => {
+    const state = withCoopBooking(withLot(memberState()));
+    const result = invoke('deliver_to_coop', state, {
+      lotId: LOT_ID,
+      bushels: 1000,
+      actingAs: 'hired-hand',
+    });
+    expect(result.code).toBe('NO_AUTHORITY');
+    expect((dataOf(result) as { enablingTool: string }).enablingTool).toBe(
+      'delegate_work_order',
+    );
+    expect(result.state).toBe(state);
+    const owner = invoke('deliver_to_coop', state, {
+      lotId: LOT_ID,
+      bushels: 1000,
+      actingAs: ORG_OWNER_ID,
+    });
+    expect(owner.code).toBe('OK');
+  });
+
+  test('OB-CR-19: observation and get_coop_status publish the outstanding call', () => {
+    const state = memberState(1);
+    const issued = scheduleEngineCoopCapitalCall(state, {
+      ...state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+      phase: 'night',
+    });
+    const call = issued.scheduled.find(
+      (item) => item.kind === 'coop_capital_call',
+    );
+    if (call === undefined) throw new Error('missing scheduled call');
+    const view = buildObservation(issued).coop;
+    if (view === undefined) throw new Error('missing coop observation');
+    expect(view.enablingTool).toBe('coop_capital_call');
+    expect(view.outstandingCall).toMatchObject({
+      callId: call.id,
+      amountCents: call.amountCents,
+      dueDay: call.dueDay,
+      dueYearIndex: call.dueYearIndex,
+      deferrals: 0,
+      deferralCap: COOP_CALL_DEFERRAL_CAP,
+    });
+    const status = dataOf(invoke('get_coop_status', issued, {}));
+    expect(status['outstandingCall']).toMatchObject({
+      callId: call.id,
+      deferrals: 0,
+      deferralCap: COOP_CALL_DEFERRAL_CAP,
+    });
+  });
+
+  test('OB-CR-20: a schedule_coop_capital_call year guard stops the engine re-issue', () => {
+    const base = memberState(1);
+    const onIssueDay: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: COOP_CAPITAL_CALL_ISSUE_DAY },
+    };
+    const scheduled = invoke('schedule_coop_capital_call', onIssueDay, {});
+    expect(scheduled.code).toBe('OK');
+    const paid = invoke('coop_capital_call', {
+      ...scheduled.state,
+      finance: { ...scheduled.state.finance, cashCents: 1_000_000 },
+    }, {});
+    expect(paid.code).toBe('OK');
+    expect(
+      paid.state.scheduled.some((item) => item.kind === 'coop_capital_call'),
+    ).toBe(false);
+    const reissued = scheduleEngineCoopCapitalCall(paid.state, {
+      ...paid.state.clock,
+      day: COOP_CAPITAL_CALL_ISSUE_DAY,
+      phase: 'night',
+    });
+    expect(
+      reissued.scheduled.some((item) => item.kind === 'coop_capital_call'),
+    ).toBe(false);
+  });
+
+  test('OB-CR-21: the haul matrix withdraws the co-op premium for an ineligible member', () => {
+    const ineligible = withLot(memberState());
+    const rows = rankHaulDestinations(ineligible, { catalog }, 'corn', 1000);
+    const coopRow = rows.find((row) => row.buyerId === COOP_DELIVERY_BUYER_ID);
+    expect(coopRow?.premiumCents).toBe(0);
+    expect(coopRow?.premiumGateReason).toContain('standing');
+    const eligible = withLot(trustedState(memberState()));
+    const eligibleRows = rankHaulDestinations(
+      eligible,
+      { catalog },
+      'corn',
+      1000,
+    );
+    const eligibleRow = eligibleRows.find(
+      (row) => row.buyerId === COOP_DELIVERY_BUYER_ID,
+    );
+    expect(eligibleRow?.premiumCents).toBeGreaterThan(0);
   });
 });

@@ -1,0 +1,1448 @@
+{
+  "seed": "1",
+  "budgetsAndLocks": {
+    "phaseWindows": {
+      "morning": {
+        "phase": "morning",
+        "startHour": 6,
+        "endHour": 12,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "afternoon": {
+        "phase": "afternoon",
+        "startHour": 12,
+        "endHour": 17,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "evening": {
+        "phase": "evening",
+        "startHour": 17,
+        "endHour": 21,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "night": {
+        "phase": "night",
+        "startHour": 21,
+        "endHour": 6,
+        "interactive": false,
+        "maxRounds": 0
+      }
+    },
+    "maxRoundsPerDay": 40,
+    "reflectionRounds": 10,
+    "interactive": {
+      "morning": true,
+      "afternoon": true,
+      "evening": true,
+      "night": false
+    },
+    "openingClock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    },
+    "openingStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+    "budgetFilling": [
+      {
+        "call": 1,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 0,
+          "left": 10,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 2,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 2,
+        "roundsLeft": 8,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 1,
+          "left": 9,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 3,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 3,
+        "roundsLeft": 7,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 2,
+          "left": 8,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 4,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 4,
+        "roundsLeft": 6,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 3,
+          "left": 7,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 5,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 5,
+        "roundsLeft": 5,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 4,
+          "left": 6,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 6,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 6,
+        "roundsLeft": 4,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 5,
+          "left": 5,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 7,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 7,
+        "roundsLeft": 3,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 6,
+          "left": 4,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 8,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 8,
+        "roundsLeft": 2,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 7,
+          "left": 3,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 9,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 9,
+        "roundsLeft": 1,
+        "phaseClosing": true,
+        "advisory": {
+          "code": "ROUND_BUDGET_LOW",
+          "roundsLeft": 1,
+          "message": "one round remains; call end_phase before the budget closes the phase"
+        },
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "phase": "morning",
+        "observationRounds": {
+          "used": 8,
+          "left": 2,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 10,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+        "roundsUsed": 10,
+        "roundsLeft": 0,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": {
+          "reason": "round_budget_exhausted",
+          "phase": "morning",
+          "nextPhase": "afternoon",
+          "queuedWorkOrderIds": [],
+          "unfinishedWorkOrderIds": []
+        },
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "phase": "afternoon",
+        "observationRounds": {
+          "used": 9,
+          "left": 1,
+          "max": 10,
+          "phase": "morning"
+        }
+      },
+      {
+        "call": 11,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "phase": "afternoon",
+        "observationRounds": {
+          "used": 0,
+          "left": 10,
+          "max": 10,
+          "phase": "afternoon"
+        }
+      }
+    ],
+    "telemetryAfterFill": {
+      "phase": "afternoon",
+      "roundsUsed": 1,
+      "roundsLeft": 9,
+      "toolCallCounts": {
+        "get_observation": 11
+      },
+      "errorCodeCounts": {},
+      "transcriptLength": 11,
+      "phaseLocks": [],
+      "queuedWorkOrderIds": [],
+      "unfinishedWorkOrderIds": []
+    },
+    "observationPayload": {
+      "rounds": {
+        "used": 1,
+        "left": 9,
+        "max": 10,
+        "phase": "afternoon"
+      },
+      "phaseLocks": []
+    },
+    "stateHashAfterFill": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+    "directCoreGuard": {
+      "nonExit": {
+        "ok": false,
+        "status": "rejected",
+        "code": "ROUND_BUDGET_EXHAUSTED",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 10,
+        "roundsLeft": 0,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null
+      },
+      "endPhase": {
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+        "roundsUsed": 0,
+        "roundsLeft": 10,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null
+      },
+      "afterEndPhaseClock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "afternoon",
+        "ticks": 1
+      }
+    },
+    "strikes": [
+      {
+        "callId": "strike-a",
+        "ok": false,
+        "status": "rejected",
+        "code": "NOT_FOUND",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "name": "ghost_tool",
+          "rawCode": "UNKNOWN_TOOL"
+        }
+      },
+      {
+        "callId": "strike-b",
+        "ok": false,
+        "status": "rejected",
+        "code": "NOT_FOUND",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 2,
+        "roundsLeft": 8,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "name": "ghost_tool",
+          "rawCode": "UNKNOWN_TOOL"
+        }
+      },
+      {
+        "callId": "strike-c",
+        "ok": false,
+        "status": "rejected",
+        "code": "LIMIT_REACHED",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 3,
+        "roundsLeft": 7,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "tool": "ghost_tool",
+          "reason": "third identical failing call locked for this phase",
+          "lockedUntilPhase": "next phase",
+          "clearingPhase": "afternoon",
+          "expectedRecoveryTick": 1
+        }
+      }
+    ],
+    "telemetryWithLock": {
+      "phase": "morning",
+      "roundsUsed": 3,
+      "roundsLeft": 7,
+      "toolCallCounts": {
+        "ghost_tool": 3
+      },
+      "errorCodeCounts": {
+        "NOT_FOUND": 2,
+        "LIMIT_REACHED": 1
+      },
+      "transcriptLength": 3,
+      "phaseLocks": [
+        {
+          "tool": "ghost_tool",
+          "failureCount": 3,
+          "clearingPhase": "afternoon",
+          "expectedRecoveryTick": 1
+        }
+      ],
+      "queuedWorkOrderIds": [],
+      "unfinishedWorkOrderIds": []
+    },
+    "lockedObservation": {
+      "rounds": {
+        "used": 3,
+        "left": 7,
+        "max": 10,
+        "phase": "morning"
+      },
+      "phaseLocks": [
+        {
+          "tool": "ghost_tool",
+          "failureCount": 3,
+          "clearingPhase": "afternoon",
+          "expectedRecoveryTick": 1
+        }
+      ]
+    },
+    "telemetryAfterPhaseAdvance": {
+      "phase": "afternoon",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "toolCallCounts": {
+        "ghost_tool": 3,
+        "get_observation": 1,
+        "end_phase": 1
+      },
+      "errorCodeCounts": {
+        "NOT_FOUND": 2,
+        "LIMIT_REACHED": 1
+      },
+      "transcriptLength": 5,
+      "phaseLocks": [],
+      "queuedWorkOrderIds": [],
+      "unfinishedWorkOrderIds": []
+    },
+    "clockAfterPhaseAdvance": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "afternoon",
+      "ticks": 1
+    },
+    "knownToolStrikes": [
+      {
+        "callId": "known-a",
+        "ok": false,
+        "status": "rejected",
+        "code": "VALIDATION_ERROR",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "tool": "plant_field",
+          "issues": [
+            {
+              "path": "",
+              "message": "must have required property 'seed_units'"
+            },
+            {
+              "path": "",
+              "message": "must have required property 'seedUnits'"
+            },
+            {
+              "path": "",
+              "message": "must match a schema in anyOf"
+            }
+          ]
+        }
+      },
+      {
+        "callId": "known-b",
+        "ok": false,
+        "status": "rejected",
+        "code": "VALIDATION_ERROR",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 2,
+        "roundsLeft": 8,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "tool": "plant_field",
+          "issues": [
+            {
+              "path": "",
+              "message": "must have required property 'seed_units'"
+            },
+            {
+              "path": "",
+              "message": "must have required property 'seedUnits'"
+            },
+            {
+              "path": "",
+              "message": "must match a schema in anyOf"
+            }
+          ]
+        }
+      },
+      {
+        "callId": "known-c",
+        "ok": false,
+        "status": "rejected",
+        "code": "LIMIT_REACHED",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 3,
+        "roundsLeft": 7,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "tool": "plant_field",
+          "reason": "third identical failing call locked for this phase",
+          "lockedUntilPhase": "next phase",
+          "clearingPhase": "afternoon",
+          "expectedRecoveryTick": 1
+        }
+      }
+    ]
+  },
+  "nightGates": {
+    "nightClock": {
+      "yearIndex": 0,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 4
+    },
+    "transitions": [
+      {
+        "index": 0,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+        "roundsUsed": 0,
+        "roundsLeft": 10,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        }
+      },
+      {
+        "index": 1,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "24151696e16b8989b70e8adad9b148c49a0b1733d3bb9b21aefa007fc155d305",
+        "roundsUsed": 0,
+        "roundsLeft": 10,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        }
+      },
+      {
+        "index": 2,
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "6a1665f1ccb9841def121f774d84f6da099c218f2a308fd76adbfb802cc34a3d",
+        "roundsUsed": 0,
+        "roundsLeft": 10,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "clock": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        }
+      }
+    ],
+    "plantField": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "stateHash": "6a1665f1ccb9841def121f774d84f6da099c218f2a308fd76adbfb802cc34a3d",
+      "roundsUsed": 1,
+      "roundsLeft": 9,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "data": {
+        "tool": "plant_field",
+        "phase": "reflection"
+      }
+    },
+    "updateMemory": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 2,
+      "roundsLeft": 8,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "data": {
+        "sections": {
+          "notes": "night write attempt"
+        },
+        "scratchpad": "",
+        "archive": []
+      }
+    },
+    "dryRunRecordSpill": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 3,
+      "roundsLeft": 7,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "data": {
+        "tool": "record_spill",
+        "phase": "reflection"
+      }
+    },
+    "dryRunPlantField": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 4,
+      "roundsLeft": 6,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "data": {
+        "tool": "plant_field",
+        "phase": "reflection"
+      }
+    },
+    "getObservation": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 4,
+      "roundsLeft": 6,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null
+    },
+    "endPhase": {
+      "ok": false,
+      "status": "rejected",
+      "code": "PHASE_NOT_ALLOWED",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 5,
+      "roundsLeft": 5,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      }
+    },
+    "endDay": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "42b78ddc3a577e559888a11e26d45e014e261616baa0a69614f248ab74a18d74",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "data": {
+        "phase": "morning",
+        "day": 2
+      }
+    },
+    "availableTools": {
+      "hasGetObservation": true,
+      "hasEndPhase": false,
+      "hasPlantField": false,
+      "hasUpdateMemory": true,
+      "count": 186
+    }
+  },
+  "idempotency": {
+    "maxCallIdChars": 256,
+    "replay": {
+      "first": {
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null
+      },
+      "replay": {
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null
+      },
+      "sameEnvelope": true,
+      "roundsAfterFirst": 1,
+      "roundsAfterReplay": 2,
+      "transcriptAfterFirst": 1,
+      "transcriptAfterReplay": 1
+    },
+    "conflict": {
+      "ok": false,
+      "status": "rejected",
+      "code": "VALIDATION_ERROR",
+      "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "roundsUsed": 1,
+      "roundsLeft": 9,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": "conflict",
+      "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "data": {
+        "reason": "CALL_ID_CONFLICT",
+        "message": "This call id was already used with different arguments; nothing ran.",
+        "originalFingerprint": "4b4ce0e3c3c3a262ffc4ba69e52684b250fff36cd9e12e0a7bf37baf48d64e4f",
+        "newFingerprint": "9b52248d86d1ab3d5c93a6bd8bcdf0ac458efec8868373bfd40791b609eb6384",
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      },
+      "roundsUsedAfter": 2
+    },
+    "oversizeCallId": {
+      "ok": false,
+      "status": "rejected",
+      "code": "VALIDATION_ERROR",
+      "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "roundsUsed": 2,
+      "roundsLeft": 8,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "data": {
+        "reason": "callId exceeds 256 characters",
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      }
+    },
+    "mutation": {
+      "beforeWorkOrders": 0,
+      "first": {
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": null,
+          "operatorId": null,
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "proposed",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": null,
+          "lastProgressTick": null,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "wearPreview": {
+            "freezing": false,
+            "baseWearFactor": 0.5,
+            "trafficOverride": false,
+            "note": null
+          }
+        }
+      },
+      "workOrdersAfterFirst": 1,
+      "duplicate": {
+        "ok": true,
+        "status": "ok",
+        "code": "OK",
+        "stateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "id": "WO-001",
+          "operation": "till",
+          "fieldId": "F-001",
+          "acres": 40,
+          "enterpriseId": "F-001",
+          "domain": "crop",
+          "machineId": null,
+          "operatorId": null,
+          "priority": 0,
+          "dueDay": null,
+          "createdTick": 0,
+          "status": "proposed",
+          "progressPct": 0,
+          "totalDistanceKm": 28.166,
+          "remainingDistanceKm": 28.166,
+          "areaRateAcH": 7.116634986335999,
+          "startedTick": null,
+          "lastProgressTick": null,
+          "lastProgressHours": 0,
+          "pausedReason": null,
+          "pausedDay": null,
+          "pausedYearIndex": null,
+          "wearPreview": {
+            "freezing": false,
+            "baseWearFactor": 0.5,
+            "trafficOverride": false,
+            "note": null
+          }
+        }
+      },
+      "workOrdersAfterDuplicate": 1,
+      "transcriptLength": 1
+    },
+    "batch": {
+      "results": [
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 1,
+          "roundsLeft": 9,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": null
+        },
+        {
+          "ok": true,
+          "status": "ok",
+          "code": "OK",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 1,
+          "roundsLeft": 9,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "cached",
+          "stateHashBefore": null
+        }
+      ],
+      "stateHashes": [
+        "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f"
+      ],
+      "transcriptLength": 1
+    }
+  },
+  "batches": {
+    "mixedBatch": {
+      "beforeHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "afterHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "stateChanged": false,
+      "beforeWorkOrders": 0,
+      "afterWorkOrders": 0,
+      "results": [
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "BATCH_ROLLED_BACK",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 1,
+          "roundsLeft": 9,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "data": {
+            "rolledBack": true,
+            "failedIndex": 1,
+            "preStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+            "postStateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+            "index": 0,
+            "name": "start_work_order",
+            "cashBeforeCents": 10000000,
+            "cashAfterCents": 10000000,
+            "reason": "a later call in this batch was rejected; every accepted call in the batch was rolled back"
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "NOT_FOUND",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 1,
+          "roundsLeft": 9,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "data": {
+            "name": "does_not_exist",
+            "rawCode": "UNKNOWN_TOOL",
+            "rolledBack": true,
+            "failedIndex": 1,
+            "preStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+            "postStateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+            "index": 1,
+            "cashBeforeCents": 10000000,
+            "cashAfterCents": 10000000
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "BATCH_ROLLED_BACK",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 1,
+          "roundsLeft": 9,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "data": {
+            "rolledBack": true,
+            "failedIndex": 1,
+            "preStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+            "postStateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+            "index": 2,
+            "name": "get_observation",
+            "cashBeforeCents": 10000000,
+            "cashAfterCents": 10000000,
+            "reason": "a later call in this batch was rejected; every accepted call in the batch was rolled back"
+          }
+        }
+      ],
+      "anyRolledBack": true
+    },
+    "misplacedEndPhase": [
+      {
+        "ok": false,
+        "status": "rejected",
+        "code": "PHASE_ADVANCEMENT_NOT_FINAL",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "index": 0,
+          "name": "end_phase",
+          "misplacedIndex": 0,
+          "misplacedName": "end_phase"
+        }
+      },
+      {
+        "ok": false,
+        "status": "rejected",
+        "code": "PHASE_ADVANCEMENT_NOT_FINAL",
+        "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+        "roundsUsed": 1,
+        "roundsLeft": 9,
+        "phaseClosing": false,
+        "advisory": null,
+        "phaseClosed": null,
+        "dedupe": null,
+        "stateHashBefore": null,
+        "data": {
+          "index": 1,
+          "name": "get_observation",
+          "misplacedIndex": 0,
+          "misplacedName": "end_phase"
+        }
+      }
+    ],
+    "badBatch": {
+      "roundBeforeBadBatch": 1,
+      "roundAfterBadBatch": 2,
+      "results": [
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "BATCH_ROLLED_BACK",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 2,
+          "roundsLeft": 8,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "data": {
+            "rolledBack": true,
+            "failedIndex": 1,
+            "preStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+            "postStateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+            "index": 0,
+            "name": "start_work_order",
+            "cashBeforeCents": 10000000,
+            "cashAfterCents": 10000000,
+            "reason": "a later call in this batch was rejected; every accepted call in the batch was rolled back"
+          }
+        },
+        {
+          "ok": false,
+          "status": "rejected",
+          "code": "NOT_FOUND",
+          "stateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "roundsUsed": 2,
+          "roundsLeft": 8,
+          "phaseClosing": false,
+          "advisory": null,
+          "phaseClosed": null,
+          "dedupe": "fresh",
+          "stateHashBefore": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+          "data": {
+            "name": "does_not_exist",
+            "rawCode": "UNKNOWN_TOOL",
+            "rolledBack": true,
+            "failedIndex": 1,
+            "preStateHash": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+            "postStateHash": "a60bd087594a66a70d42506c2391bf303fddb5e3a1896726af6cb78bdb7dc9c2",
+            "index": 1,
+            "cashBeforeCents": 10000000,
+            "cashAfterCents": 10000000
+          }
+        }
+      ],
+      "stateHashAfterBadBatch": "3cfe5b54e359aa75b667f456a609f2102c10c6d960ca2162ae8432ec82bdb74f",
+      "workOrdersAfterBadBatch": 0
+    },
+    "telemetry": {
+      "phase": "morning",
+      "roundsUsed": 2,
+      "roundsLeft": 8,
+      "toolCallCounts": {},
+      "errorCodeCounts": {},
+      "transcriptLength": 0,
+      "phaseLocks": [
+        {
+          "tool": "does_not_exist",
+          "failureCount": 2,
+          "clearingPhase": "afternoon",
+          "expectedRecoveryTick": 1
+        }
+      ],
+      "queuedWorkOrderIds": [],
+      "unfinishedWorkOrderIds": []
+    }
+  },
+  "sleep": {
+    "parseCases": [
+      {
+        "parsed": null
+      },
+      {
+        "args": {},
+        "parsed": null
+      },
+      {
+        "args": {
+          "wake_in_days": 0
+        },
+        "parsed": null
+      },
+      {
+        "args": {
+          "wake_in_days": 1
+        },
+        "parsed": null
+      },
+      {
+        "args": {
+          "wake_in_days": 2
+        },
+        "parsed": {
+          "wakeInDays": 2,
+          "interrupt": "critical"
+        }
+      },
+      {
+        "args": {
+          "wake_in_days": 30
+        },
+        "parsed": {
+          "wakeInDays": 30,
+          "interrupt": "critical"
+        }
+      },
+      {
+        "args": {
+          "wake_in_days": 31
+        },
+        "parsed": null
+      },
+      {
+        "args": {
+          "wake_in_days": 1.5
+        },
+        "parsed": null
+      },
+      {
+        "args": {
+          "wake_in_days": "3"
+        },
+        "parsed": null
+      },
+      {
+        "args": {
+          "wakeInDays": 7
+        },
+        "parsed": {
+          "wakeInDays": 7,
+          "interrupt": "critical"
+        }
+      },
+      {
+        "args": {
+          "wake_in_days": 3,
+          "interrupt": "none"
+        },
+        "parsed": {
+          "wakeInDays": 3,
+          "interrupt": "none"
+        }
+      },
+      {
+        "args": {
+          "wake_in_days": 3,
+          "interrupt": "critical"
+        },
+        "parsed": {
+          "wakeInDays": 3,
+          "interrupt": "critical"
+        }
+      },
+      {
+        "args": {
+          "wake_in_days": 3,
+          "interrupt": "bogus"
+        },
+        "parsed": {
+          "wakeInDays": 3,
+          "interrupt": "critical"
+        }
+      }
+    ],
+    "maxEndDayTransitions": 5,
+    "maxTranscriptEntries": 5000,
+    "maxArgsBytes": 65536,
+    "singlePhase": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "3c3755bc50be874b129c7ed3e5b567008ec088d95e7c0984d292f90ffbb1e0b8",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "snapshotsAtOpen": 1,
+      "snapshotsAfterSingle": 2,
+      "transcriptAfterSingle": 0
+    },
+    "sleep": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "a35c27ba58b6a8a7d0fc176a9c88b577612ab1117599359a314c03b41ea53b74",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "sleep": {
+        "days": 3,
+        "interrupt": "none",
+        "wouldWakeNow": false,
+        "wakeTriggers": [],
+        "requestedDays": 3,
+        "simulatedDays": 3,
+        "reflectionsSkipped": 3,
+        "wakeReason": {
+          "reason": "completed"
+        },
+        "quietDay": true
+      },
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "snapshotsAfterSleep": 13,
+      "transcriptAfterSleep": 1,
+      "snapshotDelta": 11
+    },
+    "horizonClamp": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "stateHash": "b4a94d5dca5f3a2f0e410b532c72bc87b44975de3803b0b6b4ace25c331c1da4",
+      "roundsUsed": 0,
+      "roundsLeft": 10,
+      "phaseClosing": false,
+      "advisory": null,
+      "phaseClosed": null,
+      "dedupe": null,
+      "stateHashBefore": null,
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "morning",
+        "ticks": 8
+      },
+      "sleep": {
+        "days": 7,
+        "interrupt": "none",
+        "wouldWakeNow": false,
+        "wakeTriggers": [],
+        "requestedDays": 7,
+        "simulatedDays": 2,
+        "reflectionsSkipped": 2,
+        "wakeReason": {
+          "reason": "completed"
+        },
+        "quietDay": true,
+        "clampedToDays": 2
+      }
+    }
+  },
+  "resultCodes": {
+    "derivation": {
+      "OK": "ok",
+      "QUEUED": "queued",
+      "PARTIAL_FILL": "partial",
+      "PHASE_NOT_ALLOWED": "rejected",
+      "VALIDATION_ERROR": "rejected",
+      "LIMIT_REACHED": "rejected",
+      "NOT_FOUND": "rejected",
+      "ROUND_BUDGET_EXHAUSTED": "rejected",
+      "BATCH_TOO_LARGE": "rejected",
+      "PHASE_ADVANCEMENT_NOT_FINAL": "rejected",
+      "BANKRUPT": "rejected",
+      "HARNESS_ERROR": "error",
+      "UNKNOWN_TOOL": "rejected",
+      "TOOL_NOT_AVAILABLE": "rejected"
+    },
+    "envelopes": {
+      "ok": {
+        "code": "OK",
+        "status": "ok"
+      },
+      "notFound": {
+        "code": "NOT_FOUND",
+        "status": "rejected"
+      },
+      "validation": {
+        "code": "VALIDATION_ERROR",
+        "status": "rejected"
+      },
+      "roundBudgetExhausted": {
+        "code": "ROUND_BUDGET_EXHAUSTED",
+        "status": "rejected"
+      }
+    }
+  }
+}

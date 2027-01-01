@@ -1,6 +1,6 @@
 # Stage 2 — Power
 
-Verdict: **Partially functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; remediated and unit-tested 2026-12-31; full 365-day runtime not re-probed)**
 
 The generator purchase, outage reporting, nightly burn, ledger posting and reserve
 alert are all live. Two gate gaps remain: a sold transfer switch leaves free
@@ -121,3 +121,16 @@ clamp the install so the total never exceeds the modelled tank.
 `schemaWithExtraArgs`, which merges `fallbackArgKeysFor` + `COMMON_TOOL_ARG_KEYS`;
 the exported provider schemas contain 200–300+ properties. See
 [findings-and-fixes.md](findings-and-fixes.md).
+
+## Post-remediation status (2026-12-31)
+
+F-01 and F-05 are implemented and verified:
+
+- `sellAutomationAsset` clears `autoTransfer` and the transfer source when no
+  `generator_auto_transfer` asset remains; `generatorUsable` requires a live
+  switch or an explicit `autoTransferSource: 'installed_generator'`; the state
+  invariant rejects a seamless `autoTransfer: true`.
+- `refuel_generator` derives its tank cap from `generatorReserveCapacityL`, so
+  switch plus infrastructure generator fills to 300 L.
+
+The original finding text above is preserved as the pre-remediation snapshot.

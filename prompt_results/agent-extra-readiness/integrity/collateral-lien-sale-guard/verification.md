@@ -74,3 +74,50 @@ Tests cover: pledged machine/land/grain refused, every sale path sharing the gat
 - A complete 365-day live dispatcher year was not run: the simulator costs roughly 10 s per simulated day in this environment. Year-scale claims use source verification and the committed seed-1 reference artifact (`docs/reference/scripted-year-baseline.json`, `days: 365`, seed 1 `outcome: completed`, `terminalNavCents: 12064668`, `finalHash 362bcd64…`); that artifact does not exercise pledge/covenant tools.
 - The covenant pricing stage was exercised with the engine helper `checkLenderCovenants` on dispatcher-produced state (day force-set to the published `COVENANT_CHECK_DAY`), because waiting 305 live days is impractical. No finance, ledger or application marker was patched by hand.
 - The probe uses the seed-1 starter inventory lot `L-001` (diesel) as the pledgeable asset; a harvested grain lot behaves identically through `lienSaleStatusForLot` per the passing `enh-lien-sale-gate` tests.
+
+---
+
+## Remediation verification (post-fix)
+
+Re-verified on the current tree after implementing the findings. No full-suite, type-check or
+golden regeneration was run (per remediation scope).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/collateral-lien-badges.test.ts` | 7 pass / 0 fail (new regression suite: inventory + storage lien badges, `lienLock`, crop-share covenant writer + memo, `trade_with_neighbour` guard, `settle_negotiated_sale` guard, rate step-up) |
+| `bun test tests/unit/engine/covenant-marker-cure.test.ts tests/unit/engine/storage-transaction-depth.test.ts` | covenant-marker 5 pass (incl. new prior-year marker test); storage-transaction-depth 11 pass / 2 fail — the 2 `settle_elevator` failures are pre-existing (inconsistent `eveningSession` clock invariant: "state clock tick/day/phase dimensions disagree"), unrelated to this change |
+| `bun test tests/unit/engine/p1-lien-covenants.test.ts tests/unit/engine/enh-lien-outlets.test.ts tests/unit/engine/enh-lien-sale-gate.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/engine/markets-lien-buyer-default.test.ts` | 15 pass / 0 fail |
+| `bun test tests/lease-settlement.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/v6-finance-lease-insurance.test.ts` | 8 pass / 2 fail — pre-existing (FSA/CRP, operating-line repayment), unrelated |
+| `bun test tests/unit/engine/v3-owned-fixes.test.ts` | 10 pass / 4 fail — pre-existing schema/lease creation failures, unrelated |
+| `bun prompt_results/.../probes/probe-collateral-lien.seed1.ts` | exit 0; same stages as the 2026-12-29 audit, with `rateBpsAfter` now 975 (was 875) |
+| `bun prompt_results/.../probes/probe-collateral-lien.seed1.v2.ts` | exit 0; `inventoryLienBadge.saleBlocked: true`, `lienLock.enforced: true`, `neighbourPledgedSale.code: SALE_REQUIRES_LIEN_RELEASE`, `cropSharePledgedSettlement.covenantMarkerWritten: true`, `stepUp 875 → 975`, `scopedLienRelease` both true |
+| `bunx biome check <16 touched files>` | 0 errors, 12 pre-existing warnings (`noShadow`, non-null assertion) |
+| `lat check` | 263 repo-wide pre-existing errors; no errors on the touched `lat.md/finance.md#Lender covenants and collateral` or `lat.md/engine-support.md` lines |
+
+### Files changed by the remediation
+
+- `src/farmbench/tools/registry/observe.ts` (`get_inventory` lien badge)
+- `src/farmbench/tools/registry/observability.ts` (`get_storage_status` lien badge)
+- `src/farmbench/engine/markets.ts` (`sellSpotLot` default-settlement lien memo)
+- `src/farmbench/engine/transaction-friction.ts` (`describeLienLock` status/rationale)
+- `src/farmbench/tools/registry/finance.ts` (`get_lender_status.lienLock`)
+- `src/farmbench/engine/lease-engine.ts` (`settleDueCropShare` covenant marker)
+- `src/farmbench/engine/lender.ts` (`recordLienRelease` year-scoped clear)
+- `src/farmbench/tools/registry/finance-credit.ts` (`release_lien` passes crop year)
+- `src/farmbench/engine/finance/lending-night.ts` (`operatingLineRateBps` step-up above the band)
+- `src/farmbench/engine/calibrated-finance.ts` (`crisisMaxRatePct`)
+- `src/farmbench/tools/registry/community.ts` (`trade_with_neighbour` lien guard)
+- `src/farmbench/tools/registry/advanced-systems.ts` (`settle_negotiated_sale` lien guard)
+- `lat.md/finance.md`, `lat.md/engine-support.md`
+- `tests/unit/engine/collateral-lien-badges.test.ts` (new), `tests/unit/engine/covenant-marker-cure.test.ts`, `tests/unit/engine/storage-transaction-depth.test.ts`, `tests/lease-settlement.test.ts`
+- `probes/probe-collateral-lien.seed1.v2.ts` + `.out`
+
+### Limitations after remediation
+
+- Golden/reference artifacts were not regenerated. A covenant breach after day 306 now charges a
+  higher rate, and pledged-lot sale memos / crop-share deliveries carry lien state, so
+  `docs/reference/scripted-year-baseline.json` (and any full-year reference recomputation) is
+  stale; recompute on a machine with the full reference budget.
+- No complete 365-day live dispatcher year was run (unchanged limitation).

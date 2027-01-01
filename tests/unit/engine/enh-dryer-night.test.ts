@@ -82,7 +82,7 @@ describe('Night dryer settlement matches the manual drying authority', () => {
     expect(nightLot?.grade).toBe(toolLot?.grade);
     expect(nightLot?.quantity).toBeLessThan(1_000);
     expect(nightLot?.valueCents).toBeLessThan(500_000);
-    expect(nightLot?.grade).toBe('US No. 2');
+    expect(nightLot?.grade).toBe('US No. 1');
     expect(nightLot?.wetHoldingHours).toBeUndefined();
     expect(nightLot?.wetHoldingLimitHours).toBeUndefined();
   });

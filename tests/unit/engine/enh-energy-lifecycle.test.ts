@@ -4,8 +4,8 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   buildDigester,
   convertFieldToEnergy,
-  DIGESTER_ANNUAL_REVENUE_CENTS,
   DIGESTER_CAPITAL_CENTS,
+  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
   DIVERSIFIED_DECOMMISSION_SHARE,
   DIVERSIFIED_RESALE_SHARE,
   digesterNavDeltaCents,
@@ -13,6 +13,7 @@ import {
   ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
   ENERGY_GRID_EXPORT_SHARE,
+  ENERGY_SETTLEMENT_DAYS,
   energySettlementOnceKey,
   settleBiogasRevenue,
   settleEnergyContracts,
@@ -20,6 +21,7 @@ import {
 import {
   accountBalanceCents,
   assertLedgerBalanced,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import {
   powerExportSettlementOnceKey,
@@ -45,8 +47,21 @@ function dataOf(result: { readonly data?: unknown }): Record<string, unknown> {
 /** Funded state with crop-free fields and ample cash. */
 function funded(): FarmState {
   const base = buildStartingState(catalog);
+  const ledger = postLedgerEntry(base.ledger, base.clock, 'test funding', [
+    { accountId: 'cash', direction: 'debit', amountCents: 100_000_000 },
+    {
+      accountId: 'owner_equity',
+      direction: 'credit',
+      amountCents: 100_000_000,
+    },
+  ]);
   return {
     ...base,
+    ledger,
+    finance: {
+      ...base.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
     runConfig: { ...base.runConfig, weatherSeed: 'energy-lifecycle-seed' },
   };
@@ -60,6 +75,7 @@ function convertedSolar(acres = 1): {
   readonly before: FarmState;
   readonly after: FarmState;
   readonly siteId: string;
+  readonly siteAcres: number;
 } {
   const before = funded();
   const result = convertFieldToEnergy(
@@ -72,7 +88,9 @@ function convertedSolar(acres = 1): {
   if (!result.ok) throw new TypeError('energy conversion failed');
   const siteId =
     result.state.extendedSystems?.diversified?.energySites[0]?.id ?? '';
-  return { before, after: result.state, siteId };
+  const siteAcres =
+    result.state.extendedSystems?.diversified?.energySites[0]?.acres ?? 0;
+  return { before, after: result.state, siteId, siteAcres };
 }
 
 function postingsWithOncePrefix(
@@ -204,10 +222,10 @@ describe('energy lifecycle: one settlement per site-year', () => {
   });
 
   test('the contracted floor prices the catalog contract, not caller generation', () => {
-    const { after } = convertedSolar();
+    const { after, siteAcres } = convertedSolar();
     const site = after.extendedSystems?.diversified?.energySites[0];
     expect(site?.annualRevenueCents).toBe(
-      ENERGY_ECONOMICS.solar.annualRevenueCentsPerAcre,
+      ENERGY_ECONOMICS.solar.annualRevenueCentsPerAcre * siteAcres,
     );
     const expectedFloor = Math.round(
       (site?.annualRevenueCents ?? 0) *
@@ -240,9 +258,9 @@ describe('energy lifecycle: one settlement per site-year', () => {
 
 describe('energy lifecycle: decommission book, NAV and discharge', () => {
   test('one booking, one NAV read and one discharge at retirement', () => {
-    const { before, after, siteId } = convertedSolar();
+    const { before, after, siteId, siteAcres } = convertedSolar();
     const liability = Math.round(
-      1 *
+      siteAcres *
         ENERGY_ECONOMICS.solar.capitalCentsPerAcre *
         DIVERSIFIED_DECOMMISSION_SHARE,
     );
@@ -256,10 +274,14 @@ describe('energy lifecycle: decommission book, NAV and discharge', () => {
     const navBefore = computeNav(before).total;
     const navAfterConversion = computeNav(after).total;
     const resale = Math.round(
-      ENERGY_ECONOMICS.solar.capitalCentsPerAcre * DIVERSIFIED_RESALE_SHARE,
+      ENERGY_ECONOMICS.solar.capitalCentsPerAcre *
+        DIVERSIFIED_RESALE_SHARE *
+        siteAcres,
     );
     expect(navAfterConversion - navBefore).toBe(
-      resale - ENERGY_ECONOMICS.solar.capitalCentsPerAcre - liability,
+      resale -
+        ENERGY_ECONOMICS.solar.capitalCentsPerAcre * siteAcres -
+        liability,
     );
 
     const replay = convertFieldToEnergy(
@@ -309,7 +331,11 @@ describe('energy lifecycle: decommission book, NAV and discharge', () => {
     const base = funded();
     const rich: FarmState = {
       ...base,
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 150 })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 150,
+        manureKg: 150 * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+      })),
     };
     const built = buildDigester(rich, rich.clock);
     expect(built.ok).toBe(true);
@@ -322,16 +348,21 @@ describe('energy lifecycle: decommission book, NAV and discharge', () => {
       postingsWithOncePrefix(built.state, 'decommission-book:'),
     ).toHaveLength(1);
     const expectedNavDelta =
-      DIGESTER_ANNUAL_REVENUE_CENTS +
       Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
       DIGESTER_CAPITAL_CENTS -
       liability;
     expect(digesterNavDeltaCents()).toBe(expectedNavDelta);
 
-    const settled = settleBiogasRevenue(built.state, built.state.clock);
+    const settled = settleBiogasRevenue(built.state, {
+      ...built.state.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    });
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
-    const replay = settleBiogasRevenue(settled.state, settled.state.clock);
+    const replay = settleBiogasRevenue(settled.state, {
+      ...built.state.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    });
     expect(replay.ok).toBe(false);
     if (replay.ok) return;
     expect(replay.code).toBe('ALREADY_SETTLED');

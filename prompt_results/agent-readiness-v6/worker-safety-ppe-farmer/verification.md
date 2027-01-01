@@ -79,3 +79,31 @@ Findings from the schema read:
 - Evidence classes used: `source-verified`; **no runtime-probed claims**.
 - Runtime outcome (fixed-seed 365-day season): **not verified**.
 
+## Remediation verification (2026-12-31)
+
+Commands run from `/workspace/farmer-bench` with `timeout 180`:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-worker-safety-ppe-farmer.test.ts` | **pass** — 4 pass, 0 fail (new regression tests for F-03 bin notices, F-04/F-07 inspection status and per-year booking, F-06 external-labor guard, F-08 description) |
+| `bun test tests/unit/engine/worker-heat-safety-readiness.test.ts tests/unit/engine/safety-waste-depth.test.ts` | 16 pass, 1 fail — pre-existing unrelated failure: "chore hours feed the Night injury roll" (untouched `engine/labor-system.ts` chore-hours path) |
+| `bun test tests/unit/v6-labor-compliance-farmer.test.ts tests/unit/grain-bin-dust-fire.test.ts` | 13 pass, 1 fail — F-01/F-02/F-03/F-04/F-05 coverage passes; pre-existing unrelated failure: grain-bin F-07 `nextDaySpoilagePct` expected 0 got 0.1 |
+| `bun test tests/unit/agent-readiness-v6-worker-safety-ppe-farmer.test.ts tests/unit/v6-workforce-compliance.test.ts` | 19 pass, 3 fail — pre-existing unrelated failures (CATALOG_REQUIRED hire, chain audit missing, honey INVALID_COUNTERPARTY); relevant safety/compliance cases pass |
+| `bunx biome check src/farmbench/engine/safety.ts src/farmbench/tools/registry/observe.ts src/farmbench/tools/registry/workforce.ts src/farmbench/runner/dispatcher.ts src/farmbench/tools/registry/labor.ts src/farmbench/tools/registry/operations.ts tests/unit/agent-readiness-v6-worker-safety-ppe-farmer.test.ts` | **pass** — 0 errors, 3 pre-existing `noShadow` warnings |
+
+Files changed in this remediation:
+
+- `src/farmbench/engine/safety.ts` — per-year `scheduleSafetyInspection`, new `safetyInspectionStatus`
+- `src/farmbench/tools/registry/observe.ts` — `get_safety_status` inspection disclosure and widened notice filter
+- `src/farmbench/tools/registry/workforce.ts` — `manage_workforce` hire external-labor guard
+- `src/farmbench/runner/dispatcher.ts` — action-aware external-labor gate for `manage_workforce action=hire`
+- `src/farmbench/tools/registry/labor.ts` — `schedule_safety_inspection` existing-item id and idempotency-before-cash ordering
+- `src/farmbench/tools/registry/operations.ts` — `bin_entry` description aligned with safe-denial behaviour
+- `tests/unit/agent-readiness-v6-worker-safety-ppe-farmer.test.ts` — new regression tests
+
+Re-verified findings already fixed before this remediation (no source change needed): F-01 (`gateAndPerformBinEntry` shared gate), F-02 (`get_worker_exposure` calibrated weather), F-05 (filing liability preview parity).
+
+### Stale generated reference artifacts (documented, not regenerated)
+
+Tool-description edits for `bin_entry`, `get_safety_status` and `schedule_safety_inspection` make the generated reference JSON stale until the next doc-generation run: `docs/reference/tools/operations-2.json`, `docs/reference/tools/observe-6.json`, `docs/reference/tools/labor-5.json`. These reference artifacts were not regenerated per the remediation guardrails.
+

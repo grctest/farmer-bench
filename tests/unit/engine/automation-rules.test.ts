@@ -116,13 +116,18 @@ describe('Night automation rules', () => {
     expect(result.state.workOrders.at(-1)?.operation).toBe('irrigate_run');
   });
 
-  test('no rules is a strict no-op', async () => {
+  test('no rules still stamps the Night pass with no executions', async () => {
     const run = await createRun({ seed: 'automation-empty' });
     const result = runNightAutomations(run.state, {
       ...run.state.clock,
       phase: 'night' as const,
     });
-    expect(result.state).toBe(run.state);
     expect(result.executions).toEqual([]);
+    expect(result.state.extendedSystems?.lastAutomationNight).toEqual({
+      yearIndex: run.state.clock.yearIndex,
+      day: run.state.clock.day,
+      executions: [],
+    });
+    expect(result.state.workOrders).toEqual(run.state.workOrders);
   });
 });

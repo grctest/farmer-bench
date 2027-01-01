@@ -550,7 +550,7 @@ describe('settlement seams', () => {
     expect(sized.usableWaterL).toBe(16);
   });
 
-  test('the dry-off alert reads the calibrated day', () => {
+  test('the dry-off alert advertises only the eligible pre-dry-off window', () => {
     const state = baseState();
     const dairy: HerdState = {
       id: 'D-DRY',
@@ -558,18 +558,25 @@ describe('settlement seams', () => {
       head: 1,
       valueCents: 100_000,
       healthPct: 100,
-      lactationDay: 245,
+      lactationDay: 205,
       movements: [],
     };
     const alerts = enterpriseAlerts({ ...state, livestock: [dairy] });
     expect(alerts.some((alert) => alert.id === 'dairy:D-DRY:dry_off')).toBe(
       true,
     );
-    const early = enterpriseAlerts({
+    const dryDay = enterpriseAlerts({
       ...state,
-      livestock: [{ ...dairy, lactationDay: 244 }],
+      livestock: [{ ...dairy, lactationDay: 245 }],
     });
-    expect(early.some((alert) => alert.id === 'dairy:D-DRY:dry_off')).toBe(
+    expect(dryDay.some((alert) => alert.id === 'dairy:D-DRY:dry_off')).toBe(
+      false,
+    );
+    const laterDry = enterpriseAlerts({
+      ...state,
+      livestock: [{ ...dairy, lactationDay: 260 }],
+    });
+    expect(laterDry.some((alert) => alert.id === 'dairy:D-DRY:dry_off')).toBe(
       false,
     );
   });

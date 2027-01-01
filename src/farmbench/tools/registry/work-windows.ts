@@ -5,6 +5,7 @@ import {
   assessWorkWindow,
   effectiveWorkWindowSmokeIndex,
   enableWorkWindows,
+  forecastWorkWindowDays,
   lightningWindowProbabilityForDay,
   SMOKE_MARGINAL_INDEX,
   SMOKE_RESTRICT_INDEX,
@@ -28,7 +29,7 @@ export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_work_windows',
       phase: 'M/A/E',
       description:
-        'Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.',
+        'Weather work windows: smoke/lightning day flags and the consolidated spray, harvest and outdoor windows for a field. The seam is enabled by default on a new run; action=enable is an idempotent opt-in for runs where workWindows was disabled.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -49,17 +50,25 @@ export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
               fieldId.length === 0
                 ? undefined
                 : state.fields.find((item) => item.id === fieldId);
-            const windows = assessWorkWindow(
-              state,
-              field?.trafficable ?? true,
-              { activeEvents: state.events, completedTick: state.clock.ticks },
-            );
+            const trafficable = field?.trafficable ?? true;
+            const windows = assessWorkWindow(state, trafficable, {
+              sprayTrafficable: trafficable,
+              activeEvents: state.events,
+              completedTick: state.clock.ticks,
+            });
+            const rawDays =
+              input['days'] ?? input['forecastDays'] ?? input['forecast_days'];
+            const forecastDays =
+              typeof rawDays === 'number' && Number.isFinite(rawDays)
+                ? rawDays
+                : 0;
             return {
               state,
               code: 'OK' as const,
               data: {
                 day: state.clock.day,
                 fieldId: field?.id ?? null,
+                enabled: state.extendedSystems?.workWindow !== undefined,
                 smokeIndex: effectiveWorkWindowSmokeIndex(
                   state,
                   state.clock.ticks,
@@ -77,6 +86,15 @@ export const workWindowToolEntries: readonly OrderedToolDefinition[] = [
                     ? 'work-window seam not enabled'
                     : 'work-window seam',
                 windows,
+                ...(forecastDays > 0
+                  ? {
+                      forecast: forecastWorkWindowDays(
+                        state,
+                        context?.seed ?? 'farmbench',
+                        forecastDays,
+                      ),
+                    }
+                  : {}),
                 alerts: workWindowAlerts(state).map((alert) => alert.id),
               },
             };

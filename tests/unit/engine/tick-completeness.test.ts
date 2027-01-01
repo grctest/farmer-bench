@@ -9,6 +9,7 @@ import {
 } from '../../../src/farmbench/engine/systems.ts';
 import {
   assertSameSystemSet,
+  CANONICAL_SYSTEM_ORDER,
   runTick,
   type TickSystem,
 } from '../../../src/farmbench/engine/tick.ts';
@@ -31,6 +32,7 @@ describe('tick completeness', () => {
   test('default names cover the always-on slots in canonical order', () => {
     expect(standardSystemNames()).toEqual([
       'climate',
+      'fieldConditions',
       'scheduler',
       'agronomy',
       'aquaculture',
@@ -39,6 +41,27 @@ describe('tick completeness', () => {
       'markets',
       'finance',
     ]);
+  });
+
+  test('CANONICAL_SYSTEM_ORDER reserves only clock, scoring and observation', () => {
+    const reserved = CANONICAL_SYSTEM_ORDER.filter(
+      (name) =>
+        name === 'clock' || name === 'scoring' || name === 'observation',
+    );
+    expect(reserved).toEqual(['clock', 'scoring', 'observation']);
+    const live = CANONICAL_SYSTEM_ORDER.filter(
+      (name) => !reserved.includes(name),
+    );
+    expect(live.length).toBe(14);
+    for (const name of standardSystemNames()) {
+      expect(live).toContain(name);
+    }
+    const canonicalIndexes = standardSystemNames().map((name) =>
+      CANONICAL_SYSTEM_ORDER.indexOf(name),
+    );
+    expect(canonicalIndexes).toEqual(
+      [...canonicalIndexes].sort((left, right) => left - right),
+    );
   });
 
   test('assertSameSystemSet rejects missing and extra systems', () => {
@@ -53,7 +76,7 @@ describe('tick completeness', () => {
     ).toThrow(/extra \[supplyShocks\]/);
   });
 
-  test('runTick enforces the expected set only when supplied', async () => {
+  test('runTick requires an expected set for a non-empty system set', async () => {
     const run = await createRun({ seed: 'tick-expected-set' });
     const systems = createStandardSystems();
     const expected = standardSystemNames();
@@ -62,7 +85,14 @@ describe('tick completeness', () => {
     expect(() => runTick(run.state, systems.slice(0, 3), {}, expected)).toThrow(
       /missing/,
     );
-    const partial = runTick(run.state, systems.slice(0, 3));
+    expect(() => runTick(run.state, systems)).toThrow(/expected system set/);
+    const partial = runTick(
+      run.state,
+      systems.slice(0, 3),
+      undefined,
+      undefined,
+      { allowPartialSystems: true },
+    );
     expect(partial.clock.ticks).toBe(run.state.clock.ticks + 1);
   });
 
@@ -86,7 +116,10 @@ describe('tick completeness', () => {
     // Duplicate parcel ids fail the uniqueness invariants.
     expect(() => runTick(duplicated)).toThrow(/duplicate/i);
     expect(
-      runTick(duplicated, [], {}, undefined, { validate: false }).clock.ticks,
+      runTick(duplicated, [], {}, undefined, {
+        allowPartialSystems: true,
+        validate: false,
+      }).clock.ticks,
     ).toBe(duplicated.clock.ticks + 1);
   });
 

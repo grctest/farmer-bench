@@ -15,6 +15,32 @@ Source review date: **2026-12-28**. No source, test, catalog, configuration or `
 
 ## Overall verdict
 
+**Implemented and verified (post-remediation 2026-12-31).**
+
+- **Technical support:** the advertised paid "rent your colonies out for bloom" path is now
+  reachable and complete. A field-less calendar offer (`POLL-<year>`) is accepted without a
+  `fieldId` as `direction: 'rent-out'`, posts the 25% booking deposit, settles its remaining fee at
+  `endDay` Night, and is once-keyed. A farm-field acceptance remains an internal crop-pollination
+  service and requires a pollination-sensitive stand/block (`PS-01`, `PS-02`).
+- **Reservation integrity:** a colony reserved by any accepted contract is excluded from offers
+  and acceptances across crop years, so a next-year contract cannot overwrite the single
+  `apiarySeams` binding (`PS-03`); repositioning a reserved colony to another field is refused
+  with `CONTRACT_REVIEW_REQUIRED` until cancellation (`PS-04`).
+- **Invariants:** `assertApiaryContracts` now enforces one accepted contract per crop year, field
+  existence and direction agreement with the field binding (`PS-06`).
+- **Deterministic coverage:** the `apiary_season_loop` driver now exercises offer → accept →
+  inspect → settle, and the `apiary-contract-year` scenario packages that paid 365-day path
+  (`PS-05`).
+- **Stage verdicts (post-remediation):** exposure **fully functional**; reservation **functional**;
+  fee authority **live for internal and paid rent-out**; yield contribution **functional**;
+  recurrence and invariants **functional**. All six findings are implemented and verified by
+  `tests/unit/agent-readiness-v6-pollination-apiary.test.ts`.
+- **Prior findings guard:** `F100-01` (revenue direction branch) and `F100-02` (`cancel_contract`
+  routing + refund/seam release) are resolved in current source. `PS-01` is fixed at its current
+  owner (acceptance requires a pollination-sensitive stand/block when a farm field is bound).
+
+### Pre-remediation snapshot (2026-12-28 audit, retained for evidence)
+
 **Partially functional — the narrow strategy's core revenue loop is blocked.**
 
 - **Technical support:** contract exposure, colony reservation, bloom-time pollination yield,
@@ -52,6 +78,8 @@ Source review date: **2026-12-28**. No source, test, catalog, configuration or `
 | PS-04 | Medium | `manage_bees` `reposition` can rebind a reserved colony's seam to another field mid-contract | source-verified |
 | PS-05 | Low | No shipped scenario or driver exercises offer → accept → settle; the apiary scenario only inspects | source-verified |
 | PS-06 | Low | `assertApiaryContracts` does not encode one-contract-per-year or require a bound `fieldId` | source-verified |
+
+**Post-remediation status (2026-12-31):** PS-01 Implemented and verified · PS-02 Implemented and verified · PS-03 Implemented and verified · PS-04 Implemented and verified · PS-05 Implemented and verified · PS-06 Implemented and verified. See the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
 
 ## Report contents
 

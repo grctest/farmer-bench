@@ -66,3 +66,52 @@ Replay: `replay.ts` → `readLatestGridSnapshots` → `restoreGridSnapshotsForRe
 - Runtime probes: 5 fixed-seed probes executed; 365-day live run not executed (see Limitations).
 - Year-scale artifact: `docs/reference/scripted-year-baseline.json` (seed 1 completed, -$230,459.70, 0 harvested lots, no grid telemetry).
 - Overall verdict: **Partially ready**.
+
+---
+
+# Re-verification after implementation (2027-01-01)
+
+Every command below was run against the fixed tree. Only the touched files were type-checked (a temporary scoped `tsconfig.field-delta-check.json`, removed afterwards); the full test suite was not run.
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/field-delta-codec.test.ts` (new regression file, 4 tests) | **pass** — 4 pass / 0 fail (6.2 s) |
+| `bun test tests/unit/persistence/run-store.test.ts -t "grid snapshots"` | **pass** — 1 pass / 12 filtered (13.7 s) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts -t "delta round-trips"` | **pass** — 1 pass (4.7 s) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts -t "mid-season persisted replay"` | **pass** — 1 pass (52.5 s) |
+| `bunx tsc --noEmit -p tsconfig.field-delta-check.json` (scoped: `io.ts`, `grid-tick.ts`, `grid-snapshots.ts`, `dispatcher.ts`, `registry/grid.ts`, `smoke.ts`, `run-manager.ts`, `scripted.ts`, `reference-year-common.ts`) | **pass** — no diagnostics |
+| `bunx biome check <9 touched src files>` and `--write` on the two new/edited test + script files | **pass** — 0 errors (pre-existing shadowing warnings only) |
+| `bun run lat check` | **309 errors, all pre-existing** (missing sections in `lat.md/tests/**`, over-long lead paragraphs, and 5 broken `spatial-nutrients-spray-health.ts` links in `spatial-internals.md`); **no new error** names any symbol added or edited here |
+| `bun run farmbench smoke --seed 1 --grid --snapshot --cellM 10` | **pass** — `lastNightClosedChunkIds: [0,1]`, `recordHash: 51773c22…`, `persistedGridCodec {snapshotId:5, records:1, replayChecksum:"ed424851", liveChecksum:"ed424851", replayMatchesLive:true}` |
+| `bun /tmp/probe15-check.ts` (managed run, seed 1, `cellM` default 1 m: tick 0 → 1 day) | **pass** — see probe table |
+| `bun /tmp/probe15-observe.ts` (tick 0 orientation: `get_observation` + `verify_grid_replay` + `get_grid_status`) | **pass** — see probe table |
+| `bun /tmp/probe15-tools.ts` (`verify_grid_replay` + `get_grid_delta` after one phase) | **pass** — see probe table |
+| `bun /tmp/probe15-year-dispatcher.ts` (365-day dispatcher year, persisted run store, `cellM: 10`) | **pass** — 365 days / 1460 ticks / 367 snapshots in 329.6 s; `replayChecksum == liveChecksum` |
+
+## Fresh probes (`runtime-probed`, seed 1)
+
+| Probe | Observed |
+|---|---|
+| orientation (tick 0, managed run) | `ORIENT0 {"snapshotId":1,"layers0":18,"recordHash":"93dff6e7…","snapshotChecksumV2":"c8ff9092","closed":0}`; `get_observation.gridSnapshot = {snapshotId:1, checksum, enablingTool:"get_grid_status", replayTool:"verify_grid_replay"}`; `verify_grid_replay → {verified:true, matches:true, persistedChecksum:"199d3bc4", liveChecksum:"199d3bc4"}` |
+| base pruning + snapshot size | `MANAGED_CREATE_MS 3047`; STEP0 record 27,777,107 B (was 36,408,701 B), STEP1 27,867,608 B, Night STEP2 18,022,152 B; `deltaStats` STEP0/1 `{layers:18, chunks:936, cells:2,912,400}`, STEP2 `{layers:18, chunks:0, cells:0}` |
+| nightly checkpoint | `STEP2 … "closed":52` — the Night record carries `lastNightClosedChunks` (52 chunks) beside the empty dirty set; `get_grid_status.lastNightClosedChunkIds` matches |
+| restore paths | `REPLAY {"replayChecksum":"82809653","liveChecksum":"82809653","liveMatch":true,"resumeChecksum":"82809653","resumeMatch":true}` (after 2 days: replay, live and resumed session all agree) |
+| live delta tools | `verify_grid_replay` → `liveDeltas:[{fieldId:"F-001",layer:"moistureMm",dirtyChunks:2,deltaChecksum:"f94250ed"}]`, `matches:true`; `get_grid_delta` → `gridChunks:[0,1], chunkLens:[1280,340]` at `cellM: 10` |
+| year scale | `YEARDISPATCHER {"phases":365,"clock":{"yearIndex":1,"day":1,"phase":"morning","ticks":1460},"snapshotId":367,"records":1,"replayChecksum":"ebca03b5","liveChecksum":"ebca03b5","replayMatchesLive":true}` |
+
+## Regressions covered by the new test file
+
+`tests/unit/engine/field-delta-codec.test.ts` (8 192-cell field, 2 chunks):
+
+1. *the stored base prunes dirty chunk cells and the delta restores them* — asserts the dirty chunk's cells are `0` in the stored base, the clean chunk is intact, and `restoreGridRecord` reproduces the live raster (F-02).
+2. *a tampered delta or stored base fails closed on restore* — a corrupted `payloadB64` and a bumped clean base cell both throw (F-01 + F-02).
+3. *session resume overlays the persisted deltas instead of restoring base-only* — `createSession(..., { gridSnapshots })` matches the replay world checksum (F-01).
+4. *the Night close keeps its written chunk list beside the empty dirty set* — the Night record's delta is empty, `gridSnapshotStatus.closedChunkIds` equals `lastNightClosedChunks`, and the replay checksum still matches the live world (F-03).
+
+## Remaining limits
+
+- The full `tests/unit/engine/grid-tick-wiring.test.ts` file was not re-run (139 s, and its 4 pre-existing failures are unrelated); the two delta assertions named in this report were re-run individually and pass.
+- `docs/reference/scripted-year-baseline.json` was not regenerated (a 365-day 1 m sweep costs ~80 min per seed). Its schema accepts the new optional `gridEvidence`/`gridCodec` fields.
+- The 365-day dispatcher probe ran at `cellM: 10` (2 chunks) to stay inside the time budget; the `cellM: 1` geometry path is covered by the shorter probes and the unit tests.

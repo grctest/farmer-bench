@@ -1,10 +1,56 @@
 /** Loads and displays scored runs for the requested season. */
 
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { MIN_RANKED_ATTEMPTS } from '../../runner/rankability.ts';
 import { exportLeaderboard, writeLeaderboard } from '../../runner/results.ts';
 import { readSeasonManifest } from '../../season/manifests.ts';
 import { buildSeasonLeaderboard } from '../../season/reports.ts';
 import { type FarmBenchEnvironment, loadSettings } from '../../settings.ts';
+
+/**
+ * Refuses an official leaderboard write when the season has no publishable
+ * validity report. The season CLI writes `validity.json` beside the manifest
+ * after evaluating V1-V13; publication must not bypass that decision.
+ */
+export async function assertPublishableSeasonValidity(
+  dataDir: string,
+  seasonId: string,
+): Promise<void> {
+  const path = join(
+    resolve(dataDir, 'seasons', `~${encodeURIComponent(seasonId)}`),
+    'validity.json',
+  );
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await readFile(path, 'utf8'));
+  } catch {
+    throw new RangeError(
+      `Cannot publish a leaderboard: no validity report at ${path}; run \`farmbench season\` (or publish with --allow-small-sample for an unverified audit board)`,
+    );
+  }
+  const validity = parsed as { publishable?: unknown; results?: unknown };
+  if (validity === null || typeof validity !== 'object') {
+    throw new TypeError(`Invalid validity report: ${path}`);
+  }
+  if (validity.publishable !== true) {
+    const failed = Array.isArray(validity.results)
+      ? validity.results
+          .filter(
+            (result) =>
+              result !== null &&
+              typeof result === 'object' &&
+              (result as { pass?: unknown }).pass !== true,
+          )
+          .map((result) => (result as { id?: unknown }).id)
+          .filter((id): id is string => typeof id === 'string')
+          .join(',')
+      : '';
+    throw new RangeError(
+      `Cannot publish a leaderboard: season validity is not publishable${failed.length === 0 ? '' : ` (failed gates: ${failed})`}`,
+    );
+  }
+}
 
 /** True when the season manifest simply does not exist yet. */
 function isMissingArtifact(error: unknown): boolean {
@@ -26,9 +72,13 @@ function warnSmallBoard(
     if (entry === null || typeof entry !== 'object') return [];
     const record = entry as {
       runCount?: unknown;
+      rankedSampleCount?: unknown;
       usage?: { runCount?: unknown };
     };
-    const count = record.runCount ?? record.usage?.runCount;
+    // Prefer the distinct-sample count: same-seed replacements are retries,
+    // so a board of five rows over one seed is still a one-run sample.
+    const count =
+      record.rankedSampleCount ?? record.runCount ?? record.usage?.runCount;
     return typeof count === 'number' && Number.isSafeInteger(count)
       ? [count]
       : [];
@@ -43,6 +93,16 @@ function warnSmallBoard(
   return false;
 }
 
+/** Optional flags for {@link runLeaderboard}. */
+export interface LeaderboardCommandOptions {
+  /**
+   * Audit override mirroring `season --allow-small-sample`: write the board
+   * with its small-sample disclosure instead of refusing it. Without this
+   * flag a board below the V10 floor is never written.
+   */
+  readonly allowSmallSample?: boolean;
+}
+
 // @lat: [[cli-commands#CLI commands#Leaderboard and reports]]
 /** Loads and displays scored runs for the requested season. */
 export async function runLeaderboard(
@@ -50,7 +110,9 @@ export async function runLeaderboard(
   environment: FarmBenchEnvironment,
   writeOutput: (text: string) => void,
   writeError: (text: string) => void,
+  options: LeaderboardCommandOptions = {},
 ): Promise<number> {
+  const allowSmallSample = options.allowSmallSample === true;
   try {
     const settings = loadSettings(environment);
     try {
@@ -62,16 +124,29 @@ export async function runLeaderboard(
         // explicit allowUnsealed opt-in.
         allowUnsealed: false,
       });
-      const leaderboard = buildSeasonLeaderboard(manifest.attempts);
-      warnSmallBoard(leaderboard, writeError);
+      // A one-run board must not be written with a rank. Publication is the
+      // default; only the explicit audit override writes a small sample.
+      const leaderboard = buildSeasonLeaderboard(
+        manifest.attempts,
+        allowSmallSample ? {} : { publication: true },
+      );
+      if (allowSmallSample) warnSmallBoard(leaderboard, writeError);
+      if (!allowSmallSample) {
+        await assertPublishableSeasonValidity(settings.dataDir, seasonId);
+      }
       await writeLeaderboard(settings.dataDir, leaderboard, seasonId);
       writeOutput(JSON.stringify(leaderboard, null, 2));
       return 0;
     } catch (error) {
       if (!isMissingArtifact(error)) throw error;
     }
-    const leaderboard = await exportLeaderboard(settings.dataDir, seasonId);
-    warnSmallBoard(leaderboard, writeError);
+    if (!allowSmallSample) {
+      await assertPublishableSeasonValidity(settings.dataDir, seasonId);
+    }
+    const leaderboard = await exportLeaderboard(settings.dataDir, seasonId, {
+      publication: !allowSmallSample,
+    });
+    if (allowSmallSample) warnSmallBoard(leaderboard, writeError);
     writeOutput(JSON.stringify(leaderboard, null, 2));
     return 0;
   } catch (error) {

@@ -126,7 +126,12 @@ describe('opt-in rotation policy', () => {
         },
       ],
     };
-    const args = { fieldId: field.id, cropId: 'corn', seedUnits };
+    const args = {
+      fieldId: field.id,
+      cropId: 'corn',
+      seedUnits,
+      frostOverride: true,
+    };
     const advisory = createPlantingWorkOrder(seeded, args, {
       catalog,
       seed: SEED,
@@ -214,8 +219,6 @@ describe('opt-in stop-rule re-evaluation', () => {
       ...template,
       machineId: 'SPRAYER-SELF',
       equipmentId: 'sprayer_self_propelled',
-      attachmentId: undefined,
-      configure: undefined,
     } as unknown as FarmState['machinery']['machines'][number];
     const withSprayer: FarmState = {
       ...state,
@@ -328,7 +331,7 @@ describe('opt-in wildlife damage gate', () => {
 });
 
 describe('opt-in refuge gate', () => {
-  test('advisory attestation unchanged; strict uses persisted acres', () => {
+  test('advisory attestation unchanged; strict evaluates the current attestation', () => {
     const advisory = seedOrderRefugeCheck({
       refugeAcres: 5,
       totalAcres: 100,
@@ -337,18 +340,32 @@ describe('opt-in refuge gate', () => {
     const state = buildStartingState(catalog);
     const withContract: FarmState = {
       ...state,
-      inventory: state.inventory.map((lot) =>
-        lot.productId === 'seed-corn'
+      fields: state.fields.map((field, index) =>
+        index === 0
           ? {
-              ...lot,
-              specialtyIdentity: {
-                ...(lot.specialtyIdentity ?? {}),
-                refugeAcres: 5,
-                totalAcres: 100,
-              },
+              ...field,
+              cropStand: {
+                ...(field.cropStand ?? {}),
+                cropId: 'soybean',
+                stage: 'planted',
+              } as never,
             }
-          : lot,
+          : field,
       ),
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-STRICT-SEED',
+          productId: 'seed-corn',
+          quantity: 10,
+          unit: 'seeds',
+          valueCents: 100,
+          specialtyIdentity: {
+            refugeAcres: 5,
+            refugeTotalAcres: 100,
+          },
+        },
+      ] as FarmState['inventory'],
       extendedSystems: {
         ...state.extendedSystems,
         signedSpecialtyContracts: {
@@ -377,12 +394,21 @@ describe('opt-in refuge gate', () => {
     });
     expect(strict).toMatchObject({
       checked: true,
-      compliant: false,
-      code: 'REFUGE_SHORTFALL',
+      compliant: true,
+      code: 'OK',
       enablingTool: 'order_input',
       requiredRefugePct: 0.2,
     });
-    expect(strict.ignoredArgs).toContain('refugeAcres');
+    const persistedFallback = seedOrderRefugeCheck({
+      policy: 'strict',
+      state: withContract,
+      productId: 'seed-corn',
+    });
+    expect(persistedFallback).toMatchObject({
+      checked: true,
+      compliant: false,
+      code: 'REFUGE_SHORTFALL',
+    });
   });
 });
 

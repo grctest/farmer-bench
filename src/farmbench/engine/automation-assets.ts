@@ -5,15 +5,18 @@
  * equipment that turns an intent into reliable execution. Eligibility is a
  * scale gate, so a small operation cannot buy automation it could not justify.
  */
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { nextSequenceAfter, uniqueNoticeId } from '../core/ids.ts';
 import {
   AUTOMATION_ASSET_KINDS,
   AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_CONDITION_WEAR_PER_NIGHT,
   AUTOMATION_POWER_KW,
   type AutomationAssetKind,
   automationRepairCostCents,
 } from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
+import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   applyPowerAvailabilityBucket,
@@ -29,6 +32,7 @@ import type { FarmState } from './state/types.ts';
 export {
   AUTOMATION_ASSET_KINDS,
   AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_CONDITION_WEAR_PER_NIGHT,
   AUTOMATION_POWER_KW,
   type AutomationAssetKind,
   type AutomationAssetProfile,
@@ -59,6 +63,16 @@ export interface AutomationAssetStateCollection {
 /** Published cap on standing automation rules; the state invariant bounds the same list. */
 export const MAX_AUTOMATION_RULES = 400;
 
+/**
+ * Published condition points one executed Night removes from an asset, read
+ * from the profile row so a profile edit moves wear without touching the Night
+ * loop. Owner: automation asset profiles; Sync: both `useAutomationAsset` and
+ * `wearGeneratorSwitch` call this.
+ */
+export function automationWearPerNight(kind: AutomationAssetKind): number {
+  return AUTOMATION_ASSET_PROFILES[kind]?.wearPerNight ?? 0;
+}
+
 /** Upper bound on installed automation assets. */
 export const MAX_AUTOMATION_ASSETS = 20;
 
@@ -74,6 +88,21 @@ export function isAutomationAssetKind(
   value: string,
 ): value is AutomationAssetKind {
   return Object.hasOwn(AUTOMATION_ASSET_PROFILES, value);
+}
+
+/**
+ * True when an asset kind is farm-wide: its Night effect reads no linked
+ * enterprise, so a distinct `linkedId` cannot scope a second unit and is
+ * ignored on purchase. Purpose: keep the purchase handler and the duplicate
+ * gate on one list instead of re-deriving it per caller. Owner: automation
+ * assets; Sync: `buyAutomationAsset` treats these kinds as `linkedIdIgnored`.
+ */
+export function isFarmWideAutomationAsset(kind: AutomationAssetKind): boolean {
+  return (
+    kind === 'grain_dryer_controller' ||
+    kind === 'security_camera' ||
+    kind === 'generator_auto_transfer'
+  );
 }
 
 /**
@@ -118,6 +147,28 @@ export function scaleFor(
  * controller. Owner: automation assets; Sync: the predicates mirror the effect
  * scopes in [[src/farmbench/engine/automation-effects.ts#applyAutomationEffect]].
  */
+/**
+ * True when a field carries a tracked, serviceable pivot for the irrigation
+ * controller: an explicit uniformity reading, a parcel that publishes the
+ * `irrigation_pivot` feature, or an owned pivot machine installed on the field.
+ * Purpose: an opening pivot parcel or an owned machine must not be hidden behind
+ * an unset `pivotUniformityPct`. Owner: automation assets; Sync: mirrors the
+ * `needsPivot` gate and the `irrigation_pivot` machine predicate in the Night
+ * loop (`irrigationPivotFor`).
+ */
+export function hasTrackedPivot(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): boolean {
+  if (field.pivotUniformityPct !== undefined) return true;
+  if (field.parcelFeatures?.includes('irrigation_pivot') === true) return true;
+  return (state.machinery?.machines ?? []).some(
+    (machine) =>
+      machine.equipmentId === 'irrigation_pivot' &&
+      machine.installedFieldId === field.id,
+  );
+}
+
 export function scaleForAsset(
   state: FarmState,
   kind: AutomationAssetKind,
@@ -135,7 +186,7 @@ export function scaleForAsset(
     ...(profile.needsPivot === true
       ? {
           field: (field: FarmState['fields'][number]) =>
-            field.pivotUniformityPct !== undefined,
+            hasTrackedPivot(state, field),
         }
       : {}),
     ...(linkedId === undefined ? {} : { onlyId: linkedId }),
@@ -144,7 +195,13 @@ export function scaleForAsset(
 
 /** Result of an automation purchase. */
 export type AutomationResult =
-  | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly costCents: number;
+      /** Minted asset id (`buyAutomationAsset` only), so a caller can bind a rule without re-reading status. */
+      readonly assetId?: string;
+    }
   | { readonly ok: false; readonly code: string };
 
 // @lat: [[scheduler#Work scheduling#Capital automation]]
@@ -164,10 +221,7 @@ export function buyAutomationAsset(
   // Kinds whose Night effect reads no linked enterprise are farm-wide, so a
   // distinct `linkedId` cannot scope a second unit: refuse same-kind duplicates
   // outright instead of letting a new id bypass the one-time purchase gate.
-  const linkedIdIgnored =
-    kind === 'grain_dryer_controller' ||
-    kind === 'security_camera' ||
-    kind === 'generator_auto_transfer';
+  const linkedIdIgnored = isFarmWideAutomationAsset(kind);
   if (!linkedIdIgnored && linkedId !== undefined && linkedId !== '') {
     const exists =
       profile.scaleBasis === 'head'
@@ -178,17 +232,18 @@ export function buyAutomationAsset(
   // A second unit of the same kind (or a second link to the same enterprise)
   // is refused before any cash or ledger posting; the generator install is
   // likewise a one-time event, not additive capacity from a duplicate switch.
+  const storedLinkedId = linkedIdIgnored ? undefined : linkedId;
   const duplicate = assets.some(
     (asset) =>
       asset.kind === kind &&
       (linkedIdIgnored ||
-      linkedId === undefined ||
+      storedLinkedId === undefined ||
       asset.linkedId === undefined
         ? true
-        : asset.linkedId === linkedId),
+        : asset.linkedId === storedLinkedId),
   );
   if (duplicate) return { ok: false, code: 'ALREADY_INSTALLED' };
-  if (scaleForAsset(state, kind, linkedId) < profile.minScale) {
+  if (scaleForAsset(state, kind, storedLinkedId) < profile.minScale) {
     return { ok: false, code: 'SCALE_NOT_MET' };
   }
   if (assets.length >= MAX_AUTOMATION_ASSETS) {
@@ -205,7 +260,9 @@ export function buyAutomationAsset(
   const asset: AutomationAssetState = {
     id: `AUTO-ASSET-${sequence}`,
     kind,
-    ...(linkedId === undefined ? {} : { linkedId }),
+    ...(storedLinkedId === undefined || storedLinkedId === ''
+      ? {}
+      : { linkedId: storedLinkedId }),
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
     conditionPct: 100,
@@ -249,6 +306,7 @@ export function buyAutomationAsset(
   return {
     ok: true,
     costCents: profile.capitalCents,
+    assetId: asset.id,
     state:
       kind === 'generator_auto_transfer'
         ? installGenerator(
@@ -261,9 +319,10 @@ export function buyAutomationAsset(
 }
 
 /**
- * Books one Night of use on an asset, wearing its condition by one point.
- * Servicing restores it; a worn-out asset stops being returned by
- * {@link assetForRule}, which is what makes upkeep a real obligation.
+ * Books one Night of use on an asset, wearing its condition by the published
+ * annual-equivalent wear per Night. Servicing restores it; a worn-out asset
+ * stops being returned by {@link assetForRule}, which is what makes upkeep a
+ * real obligation.
  */
 export function useAutomationAsset(
   state: FarmState,
@@ -277,7 +336,13 @@ export function useAutomationAsset(
   const asset = assets[index];
   if (asset === undefined || asset.conditionPct <= 0) return undefined;
   const worn = [...assets];
-  worn[index] = { ...asset, conditionPct: asset.conditionPct - 1 };
+  worn[index] = {
+    ...asset,
+    conditionPct: Math.max(
+      0,
+      asset.conditionPct - automationWearPerNight(asset.kind),
+    ),
+  };
   return {
     asset: worn[index] as AutomationAssetState,
     state: {
@@ -299,8 +364,11 @@ export function automationLoadKw(state: FarmState): number {
 }
 
 /**
- * True when backup generation can carry the current automation load, through the
- * power seam's single availability decision rather than raw capacity.
+ * True when power reaches the installed automation load, through the power
+ * seam's single availability decision. This is the same predicate as
+ * `powerAvailable` (grid up, or a usable generator covering the load), exposed
+ * under the automation-side name for observation; Night gates should test
+ * `powerAvailable` once rather than AND/OR both.
  */
 export function automationLoadWithinBackup(state: FarmState): boolean {
   return powerAvailable(state);
@@ -350,13 +418,55 @@ export function pausedAutomationAssetsForState(
 }
 
 // @lat: [[land-water#Land, leases, and water#Farm security]]
-/** Number of serviced security cameras that are installed and powered. */
+/**
+ * Security cameras that were actually monitored on the current Night tick.
+ * Purpose: a camera worn to 0% by the same Night's wear step still did its
+ * Night's work, so the finance theft pass (which runs after the scheduler)
+ * must still credit its deterrence for that Night. Owner: automation assets;
+ * Sync: `runNightAutomations` records `assetId` on each applied execution.
+ */
+function monitoredSecurityCameraIdsThisNight(
+  state: FarmState,
+): ReadonlySet<string> {
+  const night = state.extendedSystems?.lastAutomationNight;
+  if (
+    night === undefined ||
+    night.yearIndex !== state.clock.yearIndex ||
+    night.day !== state.clock.day
+  ) {
+    return new Set();
+  }
+  const ids = new Set<string>();
+  for (const execution of night.executions) {
+    if (execution.assetId === undefined) continue;
+    if (!execution.applied && execution.monitored !== true) continue;
+    const asset = (state.extendedSystems?.automationAssets?.assets ?? []).find(
+      (candidate) => candidate.id === execution.assetId,
+    );
+    if (asset?.kind === 'security_camera') ids.add(execution.assetId);
+  }
+  return ids;
+}
+
+/**
+ * Number of serviced, powered security cameras that are actually in service.
+ * Purpose: an unbound camera is idle and earns no deterrence share, and a
+ * camera worn out on the Night it monitored still counts for that Night.
+ * Owner: automation assets; Sync: mirrors `boundAssetIdsForRules` and the Night
+ * execution log; consumed by `theftDeterrenceBreakdown`.
+ */
 export function installedSecurityCameras(state: FarmState): number {
-  return (state.extendedSystems?.automationAssets?.assets ?? []).filter(
+  const cameras = (
+    state.extendedSystems?.automationAssets?.assets ?? []
+  ).filter((asset) => asset.kind === 'security_camera');
+  if (cameras.length === 0) return 0;
+  if (!powerAvailable(state)) return 0;
+  const bound = boundAssetIdsForRules(state);
+  const monitored = monitoredSecurityCameraIdsThisNight(state);
+  return cameras.filter(
     (asset) =>
-      asset.kind === 'security_camera' &&
-      asset.conditionPct > 0 &&
-      powerAvailable(state),
+      monitored.has(asset.id) ||
+      (asset.conditionPct > 0 && bound.has(asset.id)),
   ).length;
 }
 
@@ -431,16 +541,43 @@ export function boundAssetIdsForRules(state: FarmState): ReadonlySet<string> {
 
 // @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
 /**
- * Published labour effect of the installed automation fleet in hours/day: hours saved,
- * hours still required, and the net booked back at the direct-labour rate.
+ * Installed assets that can actually deliver tonight: condition above zero,
+ * bound to an enabled rule, and powered. Purpose: an unbound, disabled-rule,
+ * worn-out or unpowered asset must not earn its published labour credit while
+ * its still-required hands are also charged. Owner: automation assets; Sync:
+ * mirrors the Night loop, which runs only `boundAssetIdsForRules` assets with
+ * condition above zero and power available.
+ */
+export function activeAutomationAssetsForState(
+  state: FarmState,
+): readonly AutomationAssetState[] {
+  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  if (assets.length === 0) return [];
+  if (!powerAvailable(state)) return [];
+  const bound = boundAssetIdsForRules(state);
+  return assets.filter(
+    (asset) => asset.conditionPct > 0 && bound.has(asset.id),
+  );
+}
+
+// @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
+/**
+ * Published labour effect of the active automation fleet in hours/day: hours
+ * saved, hours still required, and the net booked back at the direct-labour
+ * rate. Only assets that are serviced and bound by an enabled rule count; an
+ * installed but idle asset contributes no net saving. Purpose: make the
+ * profile labour saving reflect earned capacity. Owner: automation assets;
+ * Sync: the scheduler budget and the Night labour charge both read this.
  */
 export function automationLabourHoursForState(state: FarmState): {
   readonly hoursSavedPerDay: number;
   readonly hoursStillRequiredPerDay: number;
   readonly netHoursSavedPerDay: number;
   readonly assetCount: number;
+  readonly installedAssetCount: number;
 } {
-  const assets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const allAssets = state.extendedSystems?.automationAssets?.assets ?? [];
+  const assets = activeAutomationAssetsForState(state);
   const hoursSavedPerDay = assets.reduce(
     (total, asset) =>
       total + (AUTOMATION_ASSET_PROFILES[asset.kind]?.hoursSavedPerDay ?? 0),
@@ -461,6 +598,94 @@ export function automationLabourHoursForState(state: FarmState): {
       Math.round((hoursSavedPerDay - hoursStillRequiredPerDay) * 100) / 100,
     ),
     assetCount: assets.length,
+    installedAssetCount: allAssets.length,
+  };
+}
+
+/**
+ * First-year maintenance charge for an asset installed on `installDay`: a
+ * day-1 asset pays the full annual fee, a mid-year asset is prorated by the
+ * days remaining. Purpose: `buy_automation` must disclose the exact first Night
+ * charge the Night loop will post. Owner: automation assets; Sync: the proration
+ * here is the single authority both the disclosure and the charge read.
+ */
+export function firstYearMaintenanceCents(
+  kind: AutomationAssetKind,
+  installDay: number,
+): number {
+  const annual = AUTOMATION_ASSET_PROFILES[kind]?.annualMaintenanceCents ?? 0;
+  const remainingDays =
+    installDay <= 1
+      ? DAYS_PER_CROP_YEAR
+      : Math.max(0, DAYS_PER_CROP_YEAR - installDay);
+  return Math.round((annual * remainingDays) / DAYS_PER_CROP_YEAR);
+}
+
+/**
+ * Annual cash upkeep versus capacity-only saving for the active automation
+ * fleet. Purpose: make the profile's economics explicit in status/observation
+ * instead of letting an agent assume saved hours are a cash credit. Owner:
+ * automation assets; Sync: maintenance comes from the profiles and the residual
+ * labour from the same rate the Night labour charge posts.
+ */
+export interface AutomationEconomics {
+  readonly annualMaintenanceCents: number;
+  readonly annualLabourUpkeepCents: number;
+  readonly annualCashUpkeepCents: number;
+  readonly annualCapacitySavedHours: number;
+  readonly cashCreditForSavedHoursCents: 0;
+  /** Condition points an active asset loses per executed Night. */
+  readonly conditionWearPerNight: number;
+  /** Executed Nights a full 100-point asset lasts before a full-condition repair. */
+  readonly nightsToFullWear: number;
+  /** Annualised wear-driven repair bill for the active fleet. */
+  readonly annualWearRepairCents: number;
+  /** Maintenance plus wear-driven repairs: real annual service cash. */
+  readonly annualServiceCostCents: number;
+  readonly note: string;
+}
+
+export function automationEconomicsForState(
+  state: FarmState,
+): AutomationEconomics {
+  const installed = state.extendedSystems?.automationAssets?.assets ?? [];
+  const annualMaintenanceCents = installed.reduce(
+    (total, asset) =>
+      total +
+      (AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0),
+    0,
+  );
+  const labour = automationLabourHoursForState(state);
+  const annualLabourUpkeepCents = Math.round(
+    labour.hoursStillRequiredPerDay *
+      DIRECT_LABOUR_CENTS_PER_HOUR *
+      DAYS_PER_CROP_YEAR,
+  );
+  // Only a bound, serviced, powered asset executes and therefore wears; a full
+  // year of nightly work burns one 100-point repair cycle priced at the
+  // asset's annual maintenance fee.
+  const active = activeAutomationAssetsForState(state);
+  const annualWearRepairCents = active.reduce(
+    (total, asset) =>
+      total +
+      Math.round(
+        ((AUTOMATION_CONDITION_WEAR_PER_NIGHT * DAYS_PER_CROP_YEAR) / 100) *
+          (AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0),
+      ),
+    0,
+  );
+  return {
+    annualMaintenanceCents,
+    annualLabourUpkeepCents,
+    annualCashUpkeepCents: annualMaintenanceCents + annualLabourUpkeepCents,
+    annualCapacitySavedHours:
+      Math.round(labour.hoursSavedPerDay * DAYS_PER_CROP_YEAR * 100) / 100,
+    cashCreditForSavedHoursCents: 0,
+    conditionWearPerNight: AUTOMATION_CONDITION_WEAR_PER_NIGHT,
+    nightsToFullWear: Math.round(100 / AUTOMATION_CONDITION_WEAR_PER_NIGHT),
+    annualWearRepairCents,
+    annualServiceCostCents: annualMaintenanceCents + annualWearRepairCents,
+    note: `Saved automation hours are a capacity effect only (they shrink the scheduler overhead reserve); they are not posted as a cash credit. Annual maintenance (${annualMaintenanceCents}c) plus wear-driven repairs (${annualWearRepairCents}c at ${AUTOMATION_CONDITION_WEAR_PER_NIGHT.toFixed(2)} condition/Night) and still-required labour are real cash upkeep.`,
   };
 }
 
@@ -490,9 +715,7 @@ export function chargeAutomationAnnualMaintenance(
     const annual =
       AUTOMATION_ASSET_PROFILES[asset.kind]?.annualMaintenanceCents ?? 0;
     if (asset.installedYearIndex !== clock.yearIndex) return annual;
-    const remainingDays =
-      asset.installedDay <= 1 ? 365 : Math.max(0, 365 - asset.installedDay);
-    return Math.round((annual * remainingDays) / 365);
+    return firstYearMaintenanceCents(asset.kind, asset.installedDay);
   };
   const totalCents = due.reduce(
     (total, asset) => total + assetChargeCents(asset),
@@ -570,7 +793,7 @@ export function serviceAutomationAsset(
           `Automation service: ${asset.kind}`,
           [
             {
-              accountId: 'equipment',
+              accountId: 'repairs',
               direction: 'debit',
               amountCents: costCents,
             },
@@ -611,20 +834,45 @@ export function sellAutomationAsset(
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
   const condition = Math.max(0, Math.min(100, asset.conditionPct));
   const proceedsCents = Math.round((profile.capitalCents * condition) / 100);
+  // A worn-out (0%) asset has no resale residual, so it cannot be liquidated:
+  // refusing keeps a stranded `equipment` basis out of the ledger.
   if (proceedsCents <= 0) return { ok: false, code: 'PRECONDITION_FAILED' };
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Automation sale: ${profile.label}`,
-    [
-      { accountId: 'cash', direction: 'debit', amountCents: proceedsCents },
-      {
-        accountId: 'equipment',
-        direction: 'credit',
-        amountCents: proceedsCents,
-      },
-    ],
-  );
+  // Resale retires the full capital basis: cash takes the condition-scaled
+  // proceeds and the un-depreciated remainder is booked as an equipment
+  // disposal loss, so a below-100% sale still clears `equipment`.
+  const ledger =
+    profile.capitalCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          clock,
+          `Automation sale: ${profile.label}`,
+          [
+            ...(proceedsCents > 0
+              ? [
+                  {
+                    accountId: 'cash',
+                    direction: 'debit' as const,
+                    amountCents: proceedsCents,
+                  },
+                ]
+              : []),
+            ...(profile.capitalCents - proceedsCents > 0
+              ? [
+                  {
+                    accountId: 'equipment_disposal_loss',
+                    direction: 'debit' as const,
+                    amountCents: profile.capitalCents - proceedsCents,
+                  },
+                ]
+              : []),
+            {
+              accountId: 'equipment',
+              direction: 'credit',
+              amountCents: profile.capitalCents,
+            },
+          ],
+        )
+      : state.ledger;
   const remaining = assets.filter((candidate) => candidate.id !== assetId);
   const { automationAssets: _soldAssets, ...withoutAssets } = {
     ...state.extendedSystems,
@@ -660,13 +908,17 @@ export function sellAutomationAsset(
             infrastructureGenerators.length * GENERATOR_REGISTRATION_KW;
           const infraFuel =
             infrastructureGenerators.length * GENERATOR_REGISTRATION_FUEL_L;
+          const { autoTransferSource: _priorTransferSource, ...priorPower } =
+            state.extendedSystems.power;
           return {
-            ...state.extendedSystems.power,
+            ...priorPower,
             generatorKw: transferKw + infraKw,
             generatorFuelL: transferFuel + infraFuel,
-            // Any remaining generator source keeps transfer capability; the
-            // switch is cleared only when no source is left at all.
-            autoTransfer: transferKw + infraKw > 0,
+            // MEX-06: the transfer switch is its own asset. Selling the only
+            // generator_auto_transfer must clear automatic transfer even when
+            // an infrastructure generator (registered grantAutoTransfer:false)
+            // remains; only a surviving transfer switch keeps the capability.
+            autoTransfer: otherAutomation.length > 0,
           };
         })()
       : undefined;
@@ -743,9 +995,11 @@ export function automationServiceObservation(
         enablingTool: 'service_automation',
         serviceDueDay:
           day +
-          Math.max(
-            0,
-            asset.conditionPct - AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+          Math.ceil(
+            Math.max(
+              0,
+              asset.conditionPct - AUTOMATION_SERVICE_DUE_CONDITION_PCT,
+            ) / automationWearPerNight(asset.kind),
           ),
       };
     },

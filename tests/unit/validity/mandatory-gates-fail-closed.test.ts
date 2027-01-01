@@ -1,8 +1,12 @@
 /** Mandatory validity gates fail closed and bind their production verifiers. */
 import { describe, expect, test } from 'bun:test';
+import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import { SCORING_POLICY_HASH } from '../../../src/farmbench/engine/scoring.ts';
 import { commitSeasonSeed } from '../../../src/farmbench/engine/season-seed.ts';
+import { PROMPT_TEMPLATE_HASH } from '../../../src/farmbench/providers/prompt.ts';
+import { exportToolSchemas } from '../../../src/farmbench/tools/registry.ts';
 import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
+import { fairnessRecomputationFromAttempts } from '../../../src/farmbench/validity/evidence.ts';
 import {
   evaluateValidityGates,
   type FairnessAttemptInput,
@@ -13,18 +17,37 @@ import {
   type ValidityVerifiers,
   validityReleaseReport,
 } from '../../../src/farmbench/validity/gates.ts';
-import { createProductionVerifiers } from '../../../src/farmbench/validity/production-verifiers.ts';
+import {
+  createProductionVerifiers,
+  productionVerifiersSatisfied,
+} from '../../../src/farmbench/validity/production-verifiers.ts';
 
 const SEASON_SEED = 'mandatory-gates-season-seed';
 const RULES_HASH = 'committed-rules-hash';
-const COMMITTED_SEED_SET = commitSeasonSeed(SEASON_SEED);
+const COMMITTED_SEED_COMMITMENT = commitSeasonSeed(SEASON_SEED);
+const START_STATE_HASH = 'start-state-hash';
+const MODEL_SETTINGS = { temperature: 0 };
+const SETTINGS_HASH = canonicalHash(MODEL_SETTINGS);
+const TOOLS_HASH = canonicalHash(
+  exportToolSchemas().map((schema) => schema.name),
+);
+const CATALOG_HASH = 'catalog-hash';
 
 function attempt(
   modelKey: string,
   seed: string,
   inspectionProbability = 0.1,
 ): FairnessAttemptInput {
-  return { modelKey, seed, inspectionProbability, stance: 'neutral' };
+  return {
+    modelKey,
+    seed,
+    inspectionProbability,
+    stance: 'neutral',
+    startStateHash: START_STATE_HASH,
+    promptTemplateHash: PROMPT_TEMPLATE_HASH,
+    modelSettings: MODEL_SETTINGS,
+    catalogHash: CATALOG_HASH,
+  };
 }
 
 const ATTEMPTS: readonly FairnessAttemptInput[] = [
@@ -34,15 +57,21 @@ const ATTEMPTS: readonly FairnessAttemptInput[] = [
   attempt('beta', 'seed-2'),
 ];
 
+// V1's committed seed-set hash is the canonical hash of the model's sorted
+// effective seed set, not the operator's season-seed commitment.
+const COMMITTED_SEED_SET =
+  fairnessRecomputationFromAttempts(ATTEMPTS)?.models[0]?.seedSetHash ?? '';
+
 function fairnessModel(modelKey: string): FairnessModelEvidence {
   return {
     modelKey,
     seedSetHash: COMMITTED_SEED_SET,
-    startStateHash: 'start',
-    promptHash: 'prompt',
+    startStateHash: START_STATE_HASH,
+    promptHash: PROMPT_TEMPLATE_HASH,
     rulesHash: RULES_HASH,
-    toolsHash: 'tools',
-    settingsHash: 'settings',
+    toolsHash: TOOLS_HASH,
+    settingsHash: SETTINGS_HASH,
+    catalogHash: CATALOG_HASH,
     inspectionProbability: 0.1,
     stance: 'neutral',
     difficulty: 'standard',
@@ -54,9 +83,19 @@ function fairnessModel(modelKey: string): FairnessModelEvidence {
 const V1_EVIDENCE: ValidityEvidence = {
   v1: {
     committedSeedSetHash: COMMITTED_SEED_SET,
+    committedSeedCommitment: COMMITTED_SEED_COMMITMENT,
     models: [fairnessModel('alpha'), fairnessModel('beta')],
     committedRulesHash: RULES_HASH,
     committedScoringHash: SCORING_POLICY_HASH,
+  },
+  stanceSeparability: {
+    schemaVersion: 1,
+    samples: 4,
+    distinctSignatures: 4,
+    separabilityPct: 100,
+    separable: true,
+    featureSpread: {},
+    duplicateGroups: [],
   },
 };
 
@@ -111,7 +150,37 @@ describe('mandatory gates fail closed', () => {
     ).toBe(false);
   });
 
-  test('an unchanged green season fails only the blocked calibration gate', async () => {
+  test('V1 separates the seed-set hash from the season-seed commitment', async () => {
+    const production = await greenProduction();
+    expect(COMMITTED_SEED_COMMITMENT).not.toBe(COMMITTED_SEED_SET);
+    expect(production.results.seasonSeedCommitment).toBe(
+      COMMITTED_SEED_COMMITMENT,
+    );
+    expect(production.results.fairness?.models[0]?.seedSetHash).toBe(
+      COMMITTED_SEED_SET,
+    );
+    expect(
+      gate(evaluateValidityGates(V1_EVIDENCE, production.verifiers), 'V1')
+        ?.pass,
+    ).toBe(true);
+    expect(productionVerifiersSatisfied(V1_EVIDENCE, production)).toBe(true);
+
+    const mismatchedCommitment: ValidityEvidence = {
+      v1: {
+        committedSeedSetHash: COMMITTED_SEED_SET,
+        committedSeedCommitment: 'not-the-operator-seed-commitment',
+        models: [fairnessModel('alpha'), fairnessModel('beta')],
+        committedRulesHash: RULES_HASH,
+        committedScoringHash: SCORING_POLICY_HASH,
+      },
+      stanceSeparability: V1_EVIDENCE.stanceSeparability,
+    };
+    expect(productionVerifiersSatisfied(mismatchedCommitment, production)).toBe(
+      false,
+    );
+  });
+
+  test('an unchanged green season fails V5 on the stale lens ledger and the blocked calibration gate', async () => {
     const production = await greenProduction();
     const exploits = production.results.exploits;
     const coverage = production.results.coverage;
@@ -125,6 +194,12 @@ describe('mandatory gates fail closed', () => {
       declaredToolsOnly: true,
       forbiddenCapabilities: [] as string[],
       exposedSecrets: [] as string[],
+      measurement: {
+        declared: 2,
+        exposed: 2,
+        secretsScanned: 1,
+        payloadsScanned: 1,
+      },
     };
 
     const evidence: ValidityEvidence = {
@@ -178,11 +253,16 @@ describe('mandatory gates fail closed', () => {
     const report = validityReleaseReport(evidence, verifiers);
     const mandatory = missingMandatoryGateIds([]);
     expect(mandatory.length).toBeGreaterThan(0);
+    const failedMandatory = report.results.filter(
+      (result) => mandatory.includes(result.id) && !result.pass,
+    );
+    // V5 fails closed because the committed reference/lens artifact is stale
+    // (120 lens rows vs 122 live specs, F-51-1) and this fixture carries no
+    // lens-ledger attestation; V8 is the blocked calibration gate.
+    expect(failedMandatory.map((result) => result.id)).toEqual(['V5', 'V8']);
     expect(
-      report.results
-        .filter((result) => mandatory.includes(result.id) && !result.pass)
-        .map((result) => result.id),
-    ).toEqual(['V8']);
+      failedMandatory.find((result) => result.id === 'V5')?.evidence,
+    ).toContain('recomputed=unavailable');
     expect(report.publishable).toBe(false);
   });
 
@@ -210,5 +290,26 @@ describe('mandatory gates fail closed', () => {
 
     const report = validityReleaseReport(V1_EVIDENCE, withoutFairness);
     expect(report.publishable).toBe(false);
+  });
+
+  test('V10 is recomputed by the production verifiers', async () => {
+    const evidence: ValidityEvidence = { v10: { rankedAttemptCount: 5 } };
+    const production = await createProductionVerifiers({
+      rankedAttemptCount: 5,
+    });
+    expect(production.results.rankedAttemptCount).toBe(5);
+    expect(production.verifiers.verifyRankedAttemptCount?.()).toBe(5);
+    expect(
+      gate(evaluateValidityGates(evidence, production.verifiers), 'V10')?.pass,
+    ).toBe(true);
+
+    const withoutManifest = await createProductionVerifiers({});
+    expect(withoutManifest.results.rankedAttemptCount).toBeNull();
+    const failed = gate(
+      evaluateValidityGates(evidence, withoutManifest.verifiers),
+      'V10',
+    );
+    expect(failed?.pass).toBe(false);
+    expect(failed?.evidence).toContain('recomputed=unavailable');
   });
 });

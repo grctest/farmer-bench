@@ -93,3 +93,35 @@ All required docs exist and were read: `livestock-systems.md`, `land-water.md`, 
 - Aquaculture tool registrations: 8/8 unique, visible, exported.
 - New findings this pass: F14-07 (High), F14-08 (High), F14-09 (High), F14-10 (Medium), F14-11 (Medium), F14-12 (Medium), F14-17 (Medium), F14-13/14/15/16/18 (Low); F14-04 confirmed open (Medium).
 - No source, test, catalog, configuration, `lat.md/` or report-directory `prior/`/`probes/` files were modified.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-aquaculture-implementation.test.ts tests/unit/entity-readiness/animals-fish-pond.test.ts` | **PASS** — 30 pass, 0 fail (139 expect calls) |
+| `bun test tests/unit/engine/crop-animal-expansion.test.ts` | **PASS** — 17 pass, 0 fail (101 expect calls) |
+| `bun test tests/unit/engine/animal-enterprises-fish-grade.test.ts tests/unit/engine/diversified-enterprises.test.ts tests/unit/w3-schema.test.ts tests/unit/tools/registry-inventory.test.ts tests/unit/w3-read-tools.test.ts` | **PASS (aquaculture-relevant tests)** / 3 unrelated failures: `diversified-enterprises` expects `INSUFFICIENT_CASH` but gets `INSUFFICIENT_FUNDS`; `registry-inventory` canonical tool union has 5 extra names; `sell_structure` settles with `VALIDATION_ERROR` — none touch pond code |
+| `bun test tests/unit/agent-readiness-v2-p2-crossfile.test.ts tests/unit/w3-read-tools.test.ts` | **PASS (aquaculture-relevant tests)** / 2 unrelated failures: IE-10 aquaculture tick-seams test timed out at 5s; a leased-parcel CRP eligibility test failed — neither exercises a changed path |
+| `bunx biome check --write <14 touched files>` | **PASS** — 0 errors; warnings only (pre-existing style nits in test files) |
+| `bun run types` | **BLOCKED by environment** — `tsc --noEmit` exceeded the Node heap limit (4 GB) and aborted with `FATAL ERROR: Reached heap limit Allocation failed` after ~18 minutes; no type diagnostic was produced before the OOM |
+
+### Behaviour now verified
+
+- `F14-04`: targeted lot sale consumes the requested fish lot and `NO_SUCH_LOT` refuses an unknown id.
+- `F14-07`: `runScheduler` leaves an active fish-harvest order untracked/active; `harvestFishPond` then succeeds and mints the lot.
+- `F14-08`: `get_fish_pond_status` returns per-pond and rollup `repairCentsPerPoint` = `ceil(fullConditionValue/100)` (160,000c/pt for 40 acres) and matching `repairCostCents`.
+- `F14-09`: 120-night managed grow-out loses ~2.88 condition points (well below the ~3M gross margin), while an unmanaged pond degrades visibly; repair remains NAV-neutral.
+- `F14-10`/`F14-16`: leased or parcel-less fields report `pondBuildable: false` / `FIELD_NOT_OWNED` with `enablingTool: 'buy_land'`; owned fields flip both signals true.
+- `F14-11`: unknown `manage_fish_pond` action returns `VALIDATION_ERROR`; aeration refusal returns `WORKER_UNAVAILABLE` + `enablingTool: 'hire_worker'`; `points: 5` validates and restores exactly 5 points.
+- `F14-12`: `get_enterprise_status` returns an `aquaculture` block with empty hint and stocked pond rows.
+- `F14-13`: `sell_product({product:'fish'})` returns `VALIDATION_ERROR` with `redirect: ['sell_fish']`.
+- `F14-14`: harvest reclassifies the stocking cost out of the `livestock` account; balance is zero after sale.
+- `F14-15`: `environmentalQualityBreakdown.structureConditionCents` includes the pond write-down exactly once.
+- `F14-17`: tool-side harvest charges fuel/wear (`<order.id> costs`) and refuses an exhausted bound operator with `OPERATOR_EXHAUSTED`.
+- `F14-18`: `build_fish_pond({})` fails boundary validation with `VALIDATION_ERROR`.
+
+No golden or reference artifacts were regenerated.

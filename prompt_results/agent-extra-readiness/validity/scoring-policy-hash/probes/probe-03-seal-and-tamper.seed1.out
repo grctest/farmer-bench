@@ -6,17 +6,14 @@
     "phase": "morning",
     "ticks": 0
   },
-  "rawScoreSealable": "threw: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties",
+  "rawScoreSealable": "accepted",
   "sealedScoreProjectedKeys": {
-    "openingDropped": [
-      "fieldTileNavCents",
-      "npcCapacityAdjustmentCents"
-    ]
+    "openingDropped": []
   },
   "policy": {
-    "version": "farmbench-scoring-v4",
-    "hash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
-    "v5SimulatedHash": "de6494279dd64730f3174935ef8e9d54e5950ee9ce55857ffac10f2183933986",
+    "version": "farmbench-scoring-v6",
+    "hash": "d673a526d8085badfa00c21be5dc649f4b2d393156c6a485e9c6b7798326e447",
+    "v5SimulatedHash": "9cdc64b2f523b34690f73b2b8504d00a698efc26eaa542d0a963792a91edae46",
     "versionChangesHash": true
   },
   "sealed": {
@@ -24,10 +21,10 @@
     "sealVersion": 2,
     "runId": "probe-seal-1",
     "hasProvenance": true,
-    "provenanceScoringHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
+    "provenanceScoringHash": "d673a526d8085badfa00c21be5dc649f4b2d393156c6a485e9c6b7798326e447",
     "scoringHashEqualsLivePolicy": true,
-    "provenanceFingerprint": "09672e70b1ce992785337e0ae54a088b1f39adea69ab7befb26997fd3defda01",
-    "provenanceOnlyFingerprint": "e73576a135bd35f6e378c59a201604ce7669c306a11e67cca07e183b01c6b675",
+    "provenanceFingerprint": "46166e46ad0639b0b9034b748d06a0d26cf449e31aee83d1e8a9b08e840ae13a",
+    "provenanceOnlyFingerprint": "e6f33a9f10d43bc1650c23e7b66ded1ae373a66984fc7d65373b92155073d930",
     "sealedFingerprintDiffersFromProvenanceOnly": true,
     "validVerify": "passed"
   },

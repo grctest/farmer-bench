@@ -1,5 +1,7 @@
 # 6. Sale and profit
 
+> **Remediation status (2026-12-31): fully functional.** The oversupply discount is enforced on `sell_product` and the buyer cap is a per-crop-year allowance (HNY-09); honey prices from the consumed lot and honours `lotId` (HNY-12); `priceCentsPerLb` is rejected and `idempotencyKey` accepted (HNY-13); a fixed-seed apiary-only driver and baseline artifact exist (HNY-01). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: partially functional** — `sell_product` is reachable on an apiary-only farm, honours
 withdrawal/hold gates, buyer standing, channel capacity, grade and one-time balanced settlement, and
 the honey lot persists through the year boundary. Three defects: the oversupply discount is never

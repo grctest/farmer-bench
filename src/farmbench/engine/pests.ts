@@ -1,5 +1,9 @@
 /** Models pest pressure, crop risk, and the effects of pest-control actions. */
 import { resistanceFactorAfterSpray } from './application-constraints.ts';
+import {
+  BENEFICIAL_PROFILES,
+  isActiveBeneficialRelease,
+} from './beneficials.ts';
 import type { FarmState, FieldState } from './state/types.ts';
 import { NEUTRAL_RELATIVE_HUMIDITY_PCT } from './weather.ts';
 export interface PestPressure {
@@ -274,6 +278,59 @@ export function pestScoutingAccumulatedPressure(
   );
 }
 
+/**
+ * Scouting pressure split by guild so a disease read never drives a weed or
+ * insect threshold (and vice versa). A record whose treatment names a profile
+ * is attributed to that profile's guild; otherwise its `focus` decides which
+ * guild(s) it covers. Purpose: alert and status economics decide from the
+ * guild's own pressure rather than the field-wide maximum.
+ */
+export function pestScoutingPressureComponents(
+  history: readonly {
+    readonly yearIndex: number;
+    readonly day: number;
+    readonly pressure: number;
+    readonly focus?: string;
+    readonly treatment?: { readonly profileId: string } | null;
+  }[],
+): {
+  readonly weeds: number;
+  readonly insects: number;
+  readonly disease: number;
+} {
+  const covers = (
+    entry: (typeof history)[number],
+    kind: 'weed' | 'insect' | 'disease',
+  ): boolean => {
+    const profileId = entry.treatment?.profileId;
+    if (profileId !== undefined) {
+      const profile = PEST_PROFILES[profileId];
+      if (profile !== undefined) return profile.kind === kind;
+    }
+    if (entry.focus === 'weed') return kind === 'weed';
+    if (entry.focus === 'pest') return kind === 'insect' || kind === 'disease';
+    if (
+      entry.focus === 'nutrient' ||
+      entry.focus === 'moisture' ||
+      entry.focus === 'stand'
+    ) {
+      return false;
+    }
+    return true;
+  };
+  return {
+    weeds: pestScoutingAccumulatedPressure(
+      history.filter((entry) => covers(entry, 'weed')),
+    ),
+    insects: pestScoutingAccumulatedPressure(
+      history.filter((entry) => covers(entry, 'insect')),
+    ),
+    disease: pestScoutingAccumulatedPressure(
+      history.filter((entry) => covers(entry, 'disease')),
+    ),
+  };
+}
+
 /** Converts pest pressure to a 0..1 quality factor. */
 export function pestQuality(pressure: PestPressure): number {
   const maxPressure = Math.max(
@@ -369,7 +426,7 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     id: 'two_spotted_spider_mite',
     name: 'Two-spotted spider mite',
     kind: 'insect',
-    cropIds: ['soybean'],
+    cropIds: ['soybean', 'cut_flowers', 'sunflower_flowers'],
     baseTempC: 10,
     upperTempC: 35,
     degreeDayThreshold: 300,
@@ -378,6 +435,22 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     treatmentEfficacy: 0.65,
     maxYieldLossPct: 0.3,
     susceptibleStages: ['vegetative', 'flowering', 'grain_fill'],
+  },
+  // Major protected-crop insect pest; the ornamental host list makes the
+  // under-cover beneficial-release path reachable for cut-flower crops.
+  western_flower_thrips: {
+    id: 'western_flower_thrips',
+    name: 'Western flower thrips',
+    kind: 'insect',
+    cropIds: ['cut_flowers', 'sunflower_flowers'],
+    baseTempC: 10,
+    upperTempC: 32,
+    degreeDayThreshold: 350,
+    actionThreshold: 0.16,
+    treatmentCostCentsPerAcre: 2100,
+    treatmentEfficacy: 0.7,
+    maxYieldLossPct: 0.22,
+    susceptibleStages: ['vegetative', 'flowering'],
   },
   gray_leaf_spot: {
     id: 'gray_leaf_spot',
@@ -413,7 +486,7 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     id: 'fusarium_head_blight',
     name: 'Fusarium head blight',
     kind: 'disease',
-    cropIds: ['winter_wheat', 'barley'],
+    cropIds: ['winter_wheat', 'barley', 'oats'],
     baseTempC: 5,
     upperTempC: 30,
     degreeDayThreshold: 400,
@@ -487,13 +560,14 @@ export const PEST_PROFILES: Readonly<Record<string, PestProfile>> = {
     maxYieldLossPct: 0.3,
     susceptibleStages: ['emergence', 'vegetative', 'flowering'],
   },
-  // Shared Sclerotinia host: dry beans and sunflower carry the same soilborne
-  // pathogen. Provisional loss/efficacy band pending cultivar calibration.
+  // Shared Sclerotinia host: dry beans, sunflower and canola carry the same
+  // soilborne pathogen. Provisional loss/efficacy band pending cultivar
+  // calibration.
   dry_bean_sclerotinia: {
     id: 'dry_bean_sclerotinia',
-    name: 'Sclerotinia (dry bean / sunflower)',
+    name: 'Sclerotinia (dry bean / sunflower / canola)',
     kind: 'disease',
-    cropIds: ['dry_bean', 'sunflower'],
+    cropIds: ['dry_bean', 'sunflower', 'canola'],
     baseTempC: 10,
     upperTempC: 28,
     degreeDayThreshold: 380,
@@ -661,9 +735,10 @@ export function pestProfileIdsForPressure(
 }
 
 /**
- * Crop ids the shared Sclerotinia profile covers (dry bean and sunflower).
- * Purpose: both host crops share one soilborne pathogen, so every readout and
- * settlement gate must ask this authority instead of hard-coding dry bean.
+ * Crop ids the shared Sclerotinia profile covers (dry bean, sunflower and
+ * canola). Purpose: the host crops share one soilborne pathogen, so every
+ * readout and settlement gate must ask this authority instead of hard-coding
+ * dry bean.
  */
 export function sclerotiniaHostCropIds(): readonly string[] {
   return PEST_PROFILES['dry_bean_sclerotinia']?.cropIds ?? [];
@@ -784,8 +859,17 @@ export function pestObservationAlerts(
           : chosen,
       undefined,
     );
-    const pressure = pestScoutingAccumulatedPressure(history);
-    if (latest === undefined || !(pressure > 0)) continue;
+    const components = pestScoutingPressureComponents(history);
+    if (latest === undefined) continue;
+    if (
+      !(
+        components.weeds > 0 ||
+        components.insects > 0 ||
+        components.disease > 0
+      )
+    ) {
+      continue;
+    }
     const stands: Array<{
       readonly zoneId?: string;
       readonly cropId: string;
@@ -813,14 +897,20 @@ export function pestObservationAlerts(
     for (const stand of stands) {
       const profile = profileForCropState(
         stand.cropId,
-        {
-          weeds: pressure,
-          insects: pressure,
-          disease: pressure,
-        },
+        components,
         stand.stage === undefined ? {} : { stage: stand.stage as never },
       );
       if (profile === undefined) continue;
+      const pressure =
+        profile.kind === 'weed'
+          ? components.weeds
+          : profile.kind === 'insect'
+            ? components.insects
+            : components.disease;
+      const stageSusceptible =
+        profile.susceptibleStages === undefined ||
+        stand.stage === undefined ||
+        profile.susceptibleStages.includes(stand.stage as never);
       const crop = catalog?.crops.crops.find(
         (candidate) => candidate.id === stand.cropId,
       );
@@ -832,6 +922,7 @@ export function pestObservationAlerts(
         profile,
         pressure,
         cropValueCentsPerAcre,
+        stageSusceptible,
       });
       if (!decision.treat) continue;
       alerts.push({
@@ -853,6 +944,41 @@ export function pestObservationAlerts(
             }
           : {}),
       });
+      const compatibleBeneficials = Object.values(BENEFICIAL_PROFILES)
+        .filter((beneficial) =>
+          (beneficial.targetPestIds as readonly string[]).includes(profile.id),
+        )
+        .map((beneficial) => beneficial.id);
+      const alreadyReleased = (field.beneficials ?? []).some((release) => {
+        if (!isActiveBeneficialRelease(release, state.clock)) return false;
+        const beneficial = Object.values(BENEFICIAL_PROFILES).find(
+          (candidate) => candidate.id === release.beneficialId,
+        );
+        return (
+          beneficial?.targetPestIds.includes(
+            profile.id as (typeof beneficial.targetPestIds)[number],
+          ) ?? false
+        );
+      });
+      if (compatibleBeneficials.length > 0 && !alreadyReleased) {
+        alerts.push({
+          id:
+            stand.zoneId === undefined
+              ? `pest:threshold:${field.id}:${profile.id}:beneficial`
+              : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}:beneficial`,
+          kind: 'event',
+          message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} can be suppressed biologically with ${compatibleBeneficials.join(', ')}; release_beneficials is an alternative to spraying`,
+          severity: pressure >= 0.55 ? 'high' : 'medium',
+          enablingTool: 'release_beneficials',
+          ...(usingFlatProxy
+            ? {
+                valueBasis: 'provisional_flat_proxy' as const,
+                basis: 'advisory-projection' as const,
+                settlementInput: false as const,
+              }
+            : {}),
+        });
+      }
     }
   }
   return alerts;
@@ -1126,6 +1252,7 @@ export function pestTreatmentDecision(input: {
   readonly pressure: number;
   readonly cropValueCentsPerAcre: number;
   readonly stageSusceptible?: boolean;
+  readonly recentControlActive?: boolean;
 }): PestTreatmentDecision {
   if (
     !Number.isFinite(input.cropValueCentsPerAcre) ||
@@ -1165,7 +1292,10 @@ export function pestTreatmentDecision(input: {
     preventableLossCentsPerAcre: Math.round(preventableLossCentsPerAcre),
     treatmentCostCentsPerAcre: cost,
     netBenefitCentsPerAcre: Math.round(preventableLossCentsPerAcre - cost),
-    treat: pressure >= economicThreshold && preventableLossCentsPerAcre > cost,
+    treat:
+      input.recentControlActive === true
+        ? false
+        : pressure >= economicThreshold && preventableLossCentsPerAcre > cost,
   };
 }
 
@@ -1353,9 +1483,12 @@ export function projectResistanceTrajectory(input: {
     throw new RangeError('uses per season must be a non-negative safe integer');
   }
   let current = input.initial ?? 0;
-  let streak = 0;
   const trajectory: number[] = [];
   for (let season = 0; season < input.seasons; season += 1) {
+    // Same-mode streak resets at each season boundary, matching the live
+    // `fieldMoaResistanceDetail` prior-year reset so the projection cannot
+    // outrun a real multi-season run.
+    let streak = 0;
     for (let use = 0; use < uses; use += 1) {
       streak += 1;
       current = resistanceFactorAfterSpray(current, {
@@ -1379,12 +1512,14 @@ export interface CropSprayWindowRule {
   readonly cropId:
     | 'dry_bean'
     | 'sunflower'
+    | 'canola'
     | 'barley'
     | 'potato'
     | 'corn'
     | 'corn_early'
     | 'soybean'
-    | 'winter_wheat';
+    | 'winter_wheat'
+    | 'oats';
   readonly profileId:
     | 'dry_bean_sclerotinia'
     | 'fusarium_head_blight'
@@ -1411,11 +1546,20 @@ export const CROP_SPRAY_WINDOWS: Readonly<
     actionPressure:
       PEST_PROFILES['dry_bean_sclerotinia']?.actionThreshold ?? 0.2,
   },
-  // Sunflower settles through the same Sclerotinia harvest branch
-  // (`sclerotiniaHarvestSettlement`), so its protectant window uses the same
+  // Sunflower and canola settle through the same Sclerotinia harvest branch
+  // (`sclerotiniaHarvestSettlement`), so their protectant windows use the same
   // dry_bean_sclerotinia band and timing offsets.
   sunflower: {
     cropId: 'sunflower',
+    profileId: 'dry_bean_sclerotinia',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 10,
+    actionPressure:
+      PEST_PROFILES['dry_bean_sclerotinia']?.actionThreshold ?? 0.2,
+  },
+  canola: {
+    cropId: 'canola',
     profileId: 'dry_bean_sclerotinia',
     enablingTool: 'spray_field',
     startsBeforeFloweringDays: 7,
@@ -1472,6 +1616,17 @@ export const CROP_SPRAY_WINDOWS: Readonly<
   },
   winter_wheat: {
     cropId: 'winter_wheat',
+    profileId: 'fusarium_head_blight',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 7,
+    actionPressure:
+      PEST_PROFILES['fusarium_head_blight']?.actionThreshold ?? 0.16,
+  },
+  // Oats is a small grain sharing the fusarium head-blight profile and window
+  // with wheat and barley, so flower-time protection is observable for it too.
+  oats: {
+    cropId: 'oats',
     profileId: 'fusarium_head_blight',
     enablingTool: 'spray_field',
     startsBeforeFloweringDays: 7,

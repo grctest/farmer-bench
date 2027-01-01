@@ -1,8 +1,22 @@
 /** Runs scripted agent actions through the same simulation lifecycle as provider runs. */
+import { PHASES_PER_DAY, TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
+import { defineHashExemptMetadata } from '../core/canonical.ts';
 import { createRun, snapshot } from '../engine/facade.ts';
-import { bankruptcyReason } from '../engine/scoring.ts';
-import type { PerturbationProfileId } from '../engine/state/types.ts';
-import { createSession, invokeTool } from './dispatcher.ts';
+import {
+  bankruptcyReason,
+  type FarmOutcome,
+  scoreFarmRun,
+} from '../engine/scoring.ts';
+import type { NavBasis } from '../engine/state/nav.ts';
+import type {
+  FarmState,
+  PerturbationProfileId,
+} from '../engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+  type SessionPersistence,
+} from './dispatcher.ts';
 import type { ObservabilityLevel } from './observability.ts';
 import {
   applyRunProvenanceToState,
@@ -18,16 +32,32 @@ export interface DispatcherScriptedOptions {
   readonly executionPath?: ScriptedExecutionPath;
   readonly spatial?: Partial<import('../engine/state/types.ts').SpatialConfig>;
   readonly livestockDetail?: import('../engine/state/types.ts').LivestockDetail;
+  /** Stop after this many simulated days instead of whole crop years. */
+  readonly horizonDays?: number;
+  /** Full invariant hub after every tick instead of the Night-close cadence. */
+  readonly validateAlways?: boolean;
+  /** Optional session persistence so per-phase snapshots land in a run store. */
+  readonly persistence?: SessionPersistence;
 }
 
 /** Structured dispatcher scripted result exchanged between dispatcher scripted callers. */
 export interface DispatcherScriptedResult {
   readonly seed: string;
   readonly steps: number;
+  /** Steps the driver was asked to run before any early bankruptcy stop. */
+  readonly requestedSteps: number;
   readonly finalHash: string;
   readonly navCents: number;
+  /** Valuation basis of `navCents`: forced liquidation when bankrupt. */
+  readonly navBasis: NavBasis;
+  /** Outcome derived from the same bankruptcy authority as scoring. */
+  readonly outcome: FarmOutcome;
+  /** First applicable bankruptcy reason at the terminal state, or null. */
+  readonly bankruptcyReason: string | null;
   readonly observabilityLevel?: ObservabilityLevel;
   readonly perturbationProfile?: PerturbationProfileId;
+  /** Non-enumerable terminal state for run persistence; excluded from JSON output. */
+  readonly finalState?: FarmState;
 }
 
 // @lat: [[runner-internals#Runner internals#Scripted dispatch, competitors, play, stance]]
@@ -42,7 +72,18 @@ export async function runDispatcherNoopYears(
       'dispatcher no-op years must be a positive safe integer',
     );
   }
-  const requestedSteps = years * 1460;
+  if (
+    options.horizonDays !== undefined &&
+    (!Number.isSafeInteger(options.horizonDays) || options.horizonDays < 1)
+  ) {
+    throw new RangeError(
+      'dispatcher no-op horizon days must be a positive safe integer',
+    );
+  }
+  const requestedSteps =
+    options.horizonDays === undefined
+      ? years * TICKS_PER_CROP_YEAR
+      : options.horizonDays * PHASES_PER_DAY;
   if (!Number.isSafeInteger(requestedSteps)) {
     throw new RangeError('dispatcher no-op year count is too large');
   }
@@ -52,6 +93,7 @@ export async function runDispatcherNoopYears(
     ...(options.livestockDetail === undefined
       ? {}
       : { livestockDetail: options.livestockDetail }),
+    ...(options.validateAlways === true ? { validateAlways: true } : {}),
   });
   const labels = {
     ...(options.observability === undefined
@@ -74,7 +116,7 @@ export async function runDispatcherNoopYears(
   const session = createSession(
     run,
     undefined,
-    undefined,
+    options.persistence,
     options.observability === undefined
       ? {}
       : { observability: options.observability },
@@ -96,11 +138,17 @@ export async function runDispatcherNoopYears(
       throw new Error(`dispatcher step failed: ${result.code}`);
     }
   }
-  return {
+  const snap = snapshot(session.run);
+  const score = scoreFarmRun(run.state, session.run.state);
+  const result: DispatcherScriptedResult = {
     seed,
     steps: session.run.state.clock.ticks - initialTicks,
-    finalHash: snapshot(session.run).stateHash,
-    navCents: snapshot(session.run).navCents,
+    requestedSteps,
+    finalHash: snap.stateHash,
+    navCents: snap.navCents,
+    navBasis: snap.navBasis,
+    outcome: score.outcome,
+    bankruptcyReason: bankruptcyReason(session.run.state),
     ...(provenance === undefined
       ? {}
       : {
@@ -108,6 +156,8 @@ export async function runDispatcherNoopYears(
           perturbationProfile: provenance.perturbationProfile,
         }),
   };
+  defineHashExemptMetadata(result, 'finalState', session.run.state);
+  return result;
 }
 
 /** Runs one no-op crop year through the public tool dispatcher. */

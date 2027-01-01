@@ -1,11 +1,15 @@
 /** Bounded sales and storage observation slices split from observe-views.ts. */
 
+import { isStorageSensitiveCrop } from '../catalog/crops.ts';
 import {
   BIN_ENTRY_SAFE_OXYGEN_PCT,
   resolveBinEntrySafety,
 } from './bin-entry.ts';
 import {
   ambientProduceHoldingConditions,
+  binOccupancyBu,
+  grainGradeAfterStorageDays,
+  isGrainWeightLot,
   produceHoldingAlerts,
   produceHoldingLoss,
   produceHoldingProfileForCrop,
@@ -100,12 +104,32 @@ declare module './observe.ts' {
       readonly moisturePointsToSafePct: number;
       readonly rateCentsPerBu: number;
       readonly costCents: number;
+      readonly dryerFeeCents: number;
+      readonly totalCostCents: number;
       readonly hours: number;
       readonly fuelGallons: number;
       readonly fuelGallonsPerPoint: number;
       readonly maxBushelsPerPass: number;
       readonly maxHoursPerPass: number;
       readonly capacityBuPerHour: number;
+      readonly safeMinScenario: {
+        readonly targetMoisturePct: number;
+        readonly outputQuantityBu: number;
+        readonly shrinkBushels: number;
+        readonly fuelGallons: number;
+        readonly fuelCostCents: number;
+        readonly dryerFeeCents: number;
+        readonly totalCostCents: number;
+      };
+      readonly safeMaxScenario: {
+        readonly targetMoisturePct: number;
+        readonly outputQuantityBu: number;
+        readonly shrinkBushels: number;
+        readonly fuelGallons: number;
+        readonly fuelCostCents: number;
+        readonly dryerFeeCents: number;
+        readonly totalCostCents: number;
+      };
       readonly enablingTool: string;
     }[];
   }
@@ -120,14 +144,16 @@ export const SALES_SLICE_LIMIT = 4;
 /**
  * Hard character budget for the whole sales projection. The prompt builder
  * cannot trim this new section, so the builder prunes it here to keep every
- * observation inside the shared context window.
+ * observation inside the shared context window. The budget fits a full
+ * graded-lot row, the buyer standing summary, the futures book and the
+ * near/deferred term-structure slice; the earlier limits could not.
  */
-export const SALES_SLICE_CHAR_BUDGET = 900;
+export const SALES_SLICE_CHAR_BUDGET = 12_000;
 
 /** Prune least persona-critical slices first when the budget is exceeded. */
 export const SALES_SLICE_PRUNE_ORDER: readonly (keyof SalesObservation)[] = [
-  'buyerTerms',
   'marketing',
+  'gradeDiscountLadder',
   'contracts',
   'elevator',
   'assetSales',
@@ -158,10 +184,39 @@ export type SalesSliceDraft = {
 /**
  * Slice keys that must survive the budget: the saleable state itself and the
  * agent's own resting orders, which are pending decisions rather than advice.
+ * Buyer terms stay in the floor so a graded sale can always see the standing
+ * that will price it instead of being pruned first.
  */
 export const SALES_SLICE_FLOOR: readonly (keyof SalesObservation)[] = [
   'saleableLots',
+  // The state-derived cull class and quote is the pre-sale discovery surface
+  // for `manage_livestock action:sell` / `cull_livestock`; it must survive the
+  // budget or an agent cannot see that a herd is cull-ready or what it pays.
+  'culls',
+  // Disposal deadlines are the other half of the deadstock lens: an agent must
+  // see the hanging carcass count and its deadline before `get_observation`
+  // pruning hides the duty.
+  'disposal',
+  'buyerTerms',
+  'buyerRanking',
+  // Buyer standing carries the scores, bands and multipliers that price the
+  // sale; contracts carries the persisted blacklist and default markers. Both
+  // are decision-critical before a sale and must survive the budget.
+  'buyerStanding',
+  'contracts',
+  'scheduledPickups',
+  // Processor slot capacity, standing and dressed-value quotes are the
+  // pre-sale decision surface for a carcass delivery.
+  'processing',
   'assetSales',
+  // Live machinery auction lots are the agent's own pending decisions: the
+  // listing, reserve, hammer estimate and relist guidance must not be pruned
+  // away by unrelated sales slices.
+  'machineAuctions',
+  // Land auctions are the same discovery surface: a compact copy in the floor
+  // keeps an upcoming/open lot visible even when the full auctions block is
+  // pruned by the budget.
+  'landAuctions',
   'parkedOrders',
   'customHire',
   // The elevator queue (wait days/hours, delivery slots) is a time-sensitive
@@ -170,6 +225,26 @@ export const SALES_SLICE_FLOOR: readonly (keyof SalesObservation)[] = [
   // Ecosystem enrolment status, quote and evidence count are a decision
   // surface the agent cannot discover from the pruned sales view otherwise.
   'ecosystem',
+  // Certification standing, transition stage and record completeness are the
+  // seller's own state and must stay visible before a sale.
+  'credentials',
+  // The negotiated-sale route is the discovery surface for a priced sale: a
+  // saleable lot must always name `open_negotiation` before any sale exists.
+  'negotiation',
+  // Resting-order discovery: the place/amend/cancel tools must be named before
+  // the agent has parked any order, and a pending order is a decision surface.
+  'limitOrders',
+  // The futures book and term structure are the pre-hedge orientation surface:
+  // an open position's expiry/margin state and the near/deferred quote must not
+  // be pruned behind an unrelated sales block.
+  'marketPositions',
+  'futuresCurve',
+  // A delivered advice signal is a pre-sale decision surface: the agent must
+  // see its signalRef and enabling tool in the observation rather than having
+  // the whole marketing slice pruned behind `get_advice {signalRef}` polling.
+  // When the wider block exceeds the budget it is compacted to the advice
+  // signal below, never dropped whole.
+  'marketing',
 ];
 
 /** Applies the bounded, deterministic sales-slice character budget. */
@@ -177,6 +252,37 @@ export function boundSalesSlices(
   slices: SalesSliceDraft,
 ): SalesObservation | undefined {
   const floor = new Set<string>(SALES_SLICE_FLOOR);
+  // The credentials slice carries the seller's own certification status. Its
+  // catalog-wide `availablePrograms` copy is re-published by
+  // get_certifications, so trade that copy for budget before (never) pruning
+  // the certificate standing itself.
+  if (
+    JSON.stringify(slices).length > SALES_SLICE_CHAR_BUDGET &&
+    slices.credentials !== undefined &&
+    slices.credentials.availablePrograms !== undefined
+  ) {
+    const { availablePrograms: _dropped, ...rest } = slices.credentials;
+    slices.credentials = rest;
+  }
+  // A delivered advice signal is decision-critical even when the wider
+  // marketing plan/forecast rows blow the budget: compact it to the signal
+  // row and its enabling tool instead of pruning the slice (it is now in the
+  // floor, so the prune loop skips it).
+  if (
+    JSON.stringify(slices).length > SALES_SLICE_CHAR_BUDGET &&
+    slices.marketing !== undefined &&
+    slices.marketing.forecasts.length > 0
+  ) {
+    slices.marketing = {
+      planStatus: slices.marketing.planStatus,
+      targets: slices.marketing.targets,
+      adviceSignal: slices.marketing.adviceSignal,
+      // Forecast intervals are the price-forecast seller's own decision row:
+      // keep the bounded newest rows instead of erasing them at sale time.
+      forecasts: slices.marketing.forecasts.slice(0, 2),
+      enablingTool: slices.marketing.enablingTool,
+    };
+  }
   for (const key of SALES_SLICE_PRUNE_ORDER) {
     if (JSON.stringify(slices).length <= SALES_SLICE_CHAR_BUDGET) break;
     if (floor.has(key) || !(key in slices)) continue;
@@ -202,7 +308,160 @@ export function boundSalesSlices(
       value.length > 1
     ) {
       value.pop();
+      if (key === 'saleableLots') {
+        slices.saleableLotsDropped = (slices.saleableLotsDropped ?? 0) + 1;
+        slices.inventoryLookupTool = 'get_inventory';
+      }
     }
+  }
+  // Object-shaped floor slices need their own row trim: a buyer-standing
+  // summary and the persisted blacklist are objects, not top-level arrays.
+  while (JSON.stringify(slices).length > SALES_SLICE_CHAR_BUDGET) {
+    const standing = slices.buyerStanding;
+    if (
+      standing !== undefined &&
+      Array.isArray(standing.counterparties) &&
+      standing.counterparties.length > 1
+    ) {
+      (standing.counterparties as unknown[]).pop();
+      continue;
+    }
+    if (
+      standing !== undefined &&
+      Array.isArray(standing.feeBands) &&
+      standing.feeBands.length > 0
+    ) {
+      slices.buyerStanding = { ...standing, feeBands: [] };
+      continue;
+    }
+    const elevator = slices.elevator as
+      | {
+          slots?: readonly Record<string, unknown>[];
+        }
+      | undefined;
+    if (elevator?.slots !== undefined && elevator.slots.length > 0) {
+      let changed = false;
+      const slots = elevator.slots.map((slot) => {
+        if (slot['owners'] === undefined) return slot;
+        changed = true;
+        const { owners: _dropped, ...rest } = slot;
+        return rest;
+      });
+      if (changed) {
+        slices.elevator = {
+          ...elevator,
+          slots,
+        } as typeof slices.elevator;
+        continue;
+      }
+    }
+    const directChannels = slices.directChannels as
+      | readonly Record<string, unknown>[]
+      | undefined;
+    if (Array.isArray(directChannels) && directChannels.length > 0) {
+      let changed = false;
+      const compacted = directChannels.map((row) => {
+        const keep = [
+          'channelId',
+          'effectivePremiumPct',
+          'buyerStanding',
+          'soldToday',
+          'dailyCapacityUnits',
+          'remainingCapacity',
+          'acceptedGrades',
+          'enablingTool',
+        ];
+        if (Object.keys(row).every((key) => keep.includes(key))) return row;
+        changed = true;
+        return {
+          channelId: row['channelId'],
+          effectivePremiumPct: row['effectivePremiumPct'],
+          buyerStanding: row['buyerStanding'],
+          soldToday: row['soldToday'],
+          dailyCapacityUnits: row['dailyCapacityUnits'],
+          remainingCapacity: row['remainingCapacity'],
+          acceptedGrades: row['acceptedGrades'] ?? [],
+          enablingTool: row['enablingTool'],
+        };
+      });
+      if (changed) {
+        slices.directChannels =
+          compacted as unknown as typeof slices.directChannels;
+        continue;
+      }
+    }
+    const customHire = slices.customHire as
+      | {
+          offers?: readonly Record<string, unknown>[];
+        }
+      | undefined;
+    if (customHire?.offers !== undefined && customHire.offers.length > 0) {
+      let changed = false;
+      const keep = [
+        'offerId',
+        'service',
+        'source',
+        'rateCents',
+        'units',
+        'deadlineDay',
+        'fieldId',
+        'licenceRequired',
+        'enablingTool',
+      ];
+      const offers = customHire.offers.slice(0, 1).map((offer) => {
+        if (Object.keys(offer).every((key) => keep.includes(key))) {
+          return offer;
+        }
+        changed = true;
+        return Object.fromEntries(
+          keep
+            .filter((key) => offer[key] !== undefined)
+            .map((key) => [key, offer[key]]),
+        );
+      });
+      if (offers.length < customHire.offers.length) changed = true;
+      if (changed) {
+        slices.customHire = {
+          ...customHire,
+          offers,
+        } as typeof slices.customHire;
+        continue;
+      }
+    }
+    const assetSales = slices.assetSales as
+      | {
+          structures?: readonly Record<string, unknown>[];
+        }
+      | undefined;
+    if (
+      assetSales?.structures !== undefined &&
+      assetSales.structures.length > 0
+    ) {
+      let changed = false;
+      const structures = assetSales.structures.map((row) => {
+        if (
+          row['fullResaleValueCents'] === undefined &&
+          row['statusTool'] === undefined
+        ) {
+          return row;
+        }
+        changed = true;
+        const {
+          fullResaleValueCents: _full,
+          statusTool: _status,
+          ...rest
+        } = row;
+        return rest;
+      });
+      if (changed) {
+        slices.assetSales = {
+          ...assetSales,
+          structures,
+        } as typeof slices.assetSales;
+        continue;
+      }
+    }
+    break;
   }
   return Object.keys(slices).length === 0
     ? undefined
@@ -236,9 +495,15 @@ export function grainStorageView(
       const assigned = lots.filter(
         (lot) =>
           lot.storageStructureId === structure.id &&
-          lot.unit === structure.capacityUnit,
+          (lot.unit === structure.capacityUnit ||
+            (structure.capacityUnit === 'bu' && isGrainWeightLot(lot))),
       );
-      const used = assigned.reduce((total, lot) => total + lot.quantity, 0);
+      // Bushel bins count oilseed pounds on the catalog test-weight basis so
+      // the desk readout agrees with the capacity gate `store_grain` enforces.
+      const used =
+        structure.capacityUnit === 'bu'
+          ? binOccupancyBu(assigned, structure.id)
+          : assigned.reduce((total, lot) => total + lot.quantity, 0);
       const rootStructure = isRootWeightUnit(structure.capacityUnit);
       const usedCwt = rootStructure
         ? assigned.reduce(
@@ -348,6 +613,29 @@ export function grainStorageView(
     const rootLot = quality !== undefined && isRootWeightUnit(lot.unit);
     const produceLot = quality?.handlingClass === 'produce';
     const flowerLot = isFlowerLot(lot);
+    const storedDays =
+      quality?.storedYearIndex === undefined || quality?.storedDay === undefined
+        ? undefined
+        : Math.max(
+            0,
+            (state.clock.yearIndex - quality.storedYearIndex) * 365 +
+              state.clock.day -
+              quality.storedDay,
+          );
+    const grainVariantSensitive =
+      storageSensitive?.(lot.productId) ??
+      isStorageSensitiveCrop(lot.productId);
+    const projectedGrade30d =
+      quality === undefined ||
+      storedDays === undefined ||
+      lot.grade === null ||
+      lot.grade === undefined
+        ? undefined
+        : grainGradeAfterStorageDays(
+            lot.grade,
+            storedDays + 30,
+            grainVariantSensitive,
+          );
     const holding = rootLot
       ? rootHoldingWindowStatus(lot, state.clock)
       : produceLot
@@ -434,11 +722,12 @@ export function grainStorageView(
                 ? undefined
                 : flowerLotCoolingGate(state, lot).ok;
             const holdingMode: 'cooler' | 'no_cooler' | undefined =
-              linkedCooler === undefined
+              quality?.holdingMode ??
+              (linkedCooler === undefined
                 ? undefined
                 : coolingHealthy
                   ? 'cooler'
-                  : 'no_cooler';
+                  : 'no_cooler');
             return {
               quality: flower,
               days: 1,
@@ -573,6 +862,17 @@ export function grainStorageView(
               : { ventilationOn: quality.ventilationOn }),
             enablingTool: 'hold_produce',
           }),
+      // Grain/oilseed storage aging readout: the settlement dock and the
+      // storage-day ladder the Night pass applies, so the agent can see the
+      // loss share and next grade step before it sells.
+      ...(quality === undefined || rootLot || produceLot || flowerLot
+        ? {}
+        : {
+            storageLossPct: quality.storageLossPct ?? 0,
+            ...(storedDays === undefined ? {} : { daysStored: storedDays }),
+            storageSensitive: grainVariantSensitive,
+            ...(projectedGrade30d === undefined ? {} : { projectedGrade30d }),
+          }),
       ...(holding === undefined
         ? {}
         : {
@@ -630,6 +930,26 @@ export function grainStorageView(
                   ? 'sell_spot'
                   : 'store_grain',
           }),
+      // Settlement-quoted dockage flags ride the storage row too, so a grain
+      // lot's cracked share, bin-mixing spread and inspection warning stay
+      // visible even when the sales slice is pruned.
+      ...(() => {
+        if (rootLot || produceLot || flowerLot) return {};
+        const dockage = elevatorDockagePreview(state, lot);
+        if (
+          dockage.crackedGrainPct === null &&
+          dockage.binMixingDockagePct === 0 &&
+          !dockage.inspectionRecommended
+        ) {
+          return {};
+        }
+        return {
+          crackedGrainPct: dockage.crackedGrainPct,
+          binMixingDockagePct: dockage.binMixingDockagePct,
+          dockagePct: dockage.dockagePct,
+          inspectionRecommended: dockage.inspectionRecommended,
+        };
+      })(),
       ...(quality?.storedYearIndex === undefined
         ? {}
         : { storedYearIndex: quality.storedYearIndex }),
@@ -710,10 +1030,36 @@ export function grainStorageView(
       const estimate = estimateDrying(
         lot.quantity,
         lot.moisturePct,
+        gate.safeMaxPct,
+        gate.rateCentsPerBu,
+        capacityBuPerHour,
+      );
+      const safeMinEstimate = estimateDrying(
+        lot.quantity,
+        lot.moisturePct,
         gate.safeMinPct,
         gate.rateCentsPerBu,
         capacityBuPerHour,
       );
+      const fuelCostCents = dryerFuelCostCents(estimate.fuelGallons);
+      const safeMinFuelCostCents = dryerFuelCostCents(
+        safeMinEstimate.fuelGallons,
+      );
+      const scenario = (
+        targetMoisturePct: number,
+        scenarioEstimate: typeof estimate,
+        scenarioFuelCostCents: number,
+      ) => ({
+        targetMoisturePct,
+        outputQuantityBu:
+          Math.round(scenarioEstimate.outputQuantityBu * 10) / 10,
+        shrinkBushels: Math.round(scenarioEstimate.shrinkBushels * 10) / 10,
+        fuelGallons: scenarioEstimate.fuelGallons,
+        fuelCostCents: scenarioFuelCostCents,
+        dryerFeeCents: scenarioEstimate.dryingCostCents,
+        totalCostCents:
+          scenarioEstimate.dryingCostCents + scenarioFuelCostCents,
+      });
       return [
         {
           lotId: lot.id,
@@ -725,22 +1071,30 @@ export function grainStorageView(
           fuelLitres: Math.round(
             estimate.fuelGallons * DRYER_LITRES_PER_GALLON,
           ),
-          fuelCostCents: dryerFuelCostCents(estimate.fuelGallons),
+          fuelCostCents,
           safeMinPct: gate.safeMinPct,
           safeMaxPct: gate.safeMaxPct,
-          targetMoisturePct: gate.safeMinPct,
+          targetMoisturePct: gate.safeMaxPct,
           moisturePointsToSafePct: Math.max(
             0,
             lot.moisturePct - gate.safeMaxPct,
           ),
           rateCentsPerBu: gate.rateCentsPerBu,
           costCents: estimate.dryingCostCents,
+          dryerFeeCents: estimate.dryingCostCents,
+          totalCostCents: estimate.dryingCostCents + fuelCostCents,
           hours: estimate.dryingHours,
           fuelGallons: estimate.fuelGallons,
           fuelGallonsPerPoint: gate.fuelGallonsPerBuPerPoint,
           maxBushelsPerPass: MAX_DRYER_BUSHELS_PER_CALL,
           maxHoursPerPass: MAX_DRYER_BUSHELS_PER_CALL / capacityBuPerHour,
           capacityBuPerHour,
+          safeMinScenario: scenario(
+            gate.safeMinPct,
+            safeMinEstimate,
+            safeMinFuelCostCents,
+          ),
+          safeMaxScenario: scenario(gate.safeMaxPct, estimate, fuelCostCents),
           enablingTool: 'manage_storage',
         },
       ];

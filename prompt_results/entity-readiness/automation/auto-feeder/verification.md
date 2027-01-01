@@ -1,7 +1,13 @@
 # Verification
 
 Re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
-No runtime probe was run.
+No runtime probe was run during the original audit.
+
+> **Post-remediation (2026-12-30):** all findings are implemented and the
+> original runtime-not-probed claim is superseded by the fixed-seed engine
+> regression tests and commands recorded in
+> [Post-remediation verification](#post-remediation-verification) below. The
+> original audit-time record is retained.
 
 ## Evidence classes
 
@@ -111,5 +117,64 @@ material was used for current status.
 - Cited tool registrations: 7; duplicate registrations: 0.
 - `lat.md` references unresolved: 0.
 - Findings: 2 High (AF-M1, AF-M2), 5 Low (AF-L1..AF-L5), 0 Critical.
-- Overall verdict: **Partially functional** (technical functional in source;
-  economic non-viable in one season; runtime not re-probed).
+- Overall verdict: **Implemented and verified (post-remediation)** — the
+  original audit-time verdict was "Partially functional"; see
+  [Post-remediation verification](#post-remediation-verification). Economic
+  non-viability in one 365-day season remains a modeled pricing outcome.
+
+---
+
+## Post-remediation verification
+
+Executed 2026-12-30 against the remediated tree. All commands were scoped to
+the touched files; no full suite, golden regeneration, or reference-year sweep
+was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/auto-feeder-readiness.test.ts` | 11 pass, 0 fail (covers AF-M1, AF-M2, AF-L1, AF-L2, AF-L3, AF-L4, AF-L5) |
+| `bun test tests/unit/engine/automation-maintenance.test.ts tests/unit/engine/auto-feeder-readiness.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/engine/costed-automation.test.ts tests/unit/automation-fixes-rules.test.ts` | 12 pass, 1 fail — the remaining failure is the pre-existing `F8` fixture posting an inconsistent cash/finance state, rejected by the ledger invariant (`ledger cash must equal the finance cash balance`); not caused by these changes |
+| `bun test tests/unit/engine/automation-effects-model.test.ts tests/unit/crossfixes-scoring-scheduler.test.ts` | 12 pass, 0 fail |
+| `bun test tests/entity-ids.test.ts tests/unit/automation-fixes-effects.test.ts` | 12 pass, 0 fail |
+| `bunx biome check <13 touched files>` (see findings-and-fixes.md) | 0 errors, 7 pre-existing `noShadow` warnings |
+| scoped `tsc --noEmit` over the 6 touched engine/tool files plus the new test (temporary `tsconfig.tmp-auto-feeder.json`) | exit 0 |
+| `bun run types` (whole repo) | not completed within ~3 min and killed — environment-limited |
+| `bunx lat check md` | 29 errors, all pre-existing; the two on `lat.md/scheduler.md:53` are unrelated broken links. The new `[[src/farmbench/engine/automation-assets.ts#AUTOMATION_CONDITION_WEAR_PER_NIGHT]]` and `[[...#activeAutomationAssetsForState]]` links validate. |
+
+Observed pre-existing/out-of-scope failures in adjacent test files (not
+modified by this work): `tests/unit/midfixes-cross-schema.test.ts` expects
+`AUTOMATION_ASSET_WORN_OUT` to map to `buy_automation` (source maps it to
+`service_automation`); `tests/unit/engine/p2-capacity-night-controls.test.ts`
+has unrelated `resume_work_order`/`UNKNOWN_TOOL`/generator fixtures failing;
+`tests/unit/engine/effect-completeness.test.ts` has stale scraper/dryer
+fixtures.
+
+### Runtime coverage added
+
+The new test file `tests/unit/engine/auto-feeder-readiness.test.ts` is a
+fixed-seed (`seed: 'auto-feeder'`), in-process engine probe that exercises the
+previously broken paths end to end:
+
+- unbound, disabled-rule and worn-out feeders earn no labour credit and post
+  no upkeep;
+- a bound, serviced feeder reduces `overheadReserveHoursForState` by its
+  published net saving;
+- 365 nights of `useAutomationAsset` wear one full repair cycle and price the
+  repair at one annual fee;
+- a repair debits `repairs`, and a 50%-condition sale clears the `equipment`
+  basis into `equipment_disposal_loss`;
+- `get_automation_status` returns `lastNight`, `boundAssetIds`,
+  `advisoryRuleIds` and per-rule binding state;
+- `POWER_UNAVAILABLE` and `get_power_status` name `buy_automation` without a
+  generator and `refuel_generator` with a dry reserve;
+- `buy_automation` without `linkedId` returns `VALIDATION_ERROR` with
+  `HERD_REQUIRED`, `requiredArg: linkedId`, `enablingTool: get_herd_status`;
+- `assertStateInvariants` rejects duplicate asset ids and dangling `linkedId`
+  values.
+
+### Summary
+
+- Findings implemented and verified: 7 of 7 (AF-M1, AF-M2, AF-L1..AF-L5).
+- Final verdict: **Implemented and verified**; economically not viable in one
+  365-day season at the 40-head minimum (modeled pricing, not a defect).

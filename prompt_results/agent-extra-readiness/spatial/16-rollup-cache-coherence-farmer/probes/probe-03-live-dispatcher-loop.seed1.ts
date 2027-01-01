@@ -168,20 +168,35 @@ const fieldStatusAfter: any = await invokeTool(session, 'get_field_status', {
 });
 const fieldStatusJson = JSON.stringify(fieldStatusAfter.data);
 
-// Does quality reach NAV? Vary the settled qDayByZone inside the same run.
+// Does quality reach NAV? Vary the settled qDayByZone inside the same run,
+// using the day-1 close. The stand's biological yield is pinned so the check
+// isolates the quality multiplier instead of depending on day-1 GDD accrual.
 const navVariants: Record<string, unknown> = {};
-const settled = stateAfter.gridQuality?.fields?.[fieldAfter.id];
+const settled = stateDay1.gridQuality?.fields?.[fieldDay1.id];
 if (settled !== undefined) {
+  const pinnedZones = (fieldDay1.zones ?? []).map((zone: any) => ({
+    ...zone,
+    cropStand:
+      zone.cropStand === undefined
+        ? undefined
+        : { ...zone.cropStand, biologicalYieldPerAcre: 10 },
+  }));
+  const pinnedDay1 = {
+    ...stateDay1,
+    fields: stateDay1.fields.map((candidate: any) =>
+      candidate.id === fieldDay1.id ? { ...candidate, zones: pinnedZones } : candidate,
+    ),
+  };
   for (const [label, q1, q2] of [
     ['flat', 1, 1],
     ['low', 0.2, 0.2],
   ] as const) {
     const variant = {
-      ...stateAfter,
+      ...pinnedDay1,
       gridQuality: {
         fields: {
-          ...stateAfter.gridQuality.fields,
-          [fieldAfter.id]: {
+          ...pinnedDay1.gridQuality.fields,
+          [fieldDay1.id]: {
             ...settled,
             qDay: (q1 * 36 + q2 * 4) / 40,
             qDayByZone: { 'Z-01': q1, 'Z-02': q2 },
@@ -189,13 +204,11 @@ if (settled !== undefined) {
         },
       },
     };
-    session.run.state = variant;
     navVariants[label] = {
       qDayByZone: { 'Z-01': q1, 'Z-02': q2 },
       growingCrops: computeNav(variant).growingCrops,
     };
   }
-  session.run.state = stateAfter;
 }
 
 console.log(

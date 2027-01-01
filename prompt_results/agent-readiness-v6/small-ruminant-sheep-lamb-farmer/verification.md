@@ -107,3 +107,31 @@ All 23 cited source files were confirmed present:
 - Findings: 1 High (F12-03), 2 Medium (F12-04, F12-05), 4 Low (F12-06, F12-07, F12-08, F12-09).
 - No runtime claim is made; the overall verdict is **Partially functional (source-only)** with **economic result: not verifiable** in this pass.
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run from the repo root with `timeout 180`. No full suite, whole-repo typecheck, build or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-small-ruminant-sheep-lamb-farmer.test.ts` | 14 pass, 0 fail (new regressions for F12-03..F12-09) |
+| `timeout 180 bun test tests/unit/w1-routine-skill.test.ts tests/unit/engine/animal-care-expansion.test.ts` | 8 pass, 0 fail (F12-06 corrected contract) |
+| `timeout 180 bun test tests/unit/engine/herd-work.test.ts tests/unit/engine/herd-work-v6.test.ts` | 23 pass, 0 fail (F12-03 shared drench authority) |
+| `timeout 180 bun test tests/unit/engine/species-husbandry.test.ts tests/unit/w4-poultry.test.ts` | 19 pass, 0 fail (F12-05 species hoof guard) |
+| `timeout 180 bun test tests/unit/entity-readiness/animals-sheep.test.ts tests/unit/entity-readiness/animals-sheep-consequences.test.ts` | 51 pass, 0 fail (sheep surface, wool authority) |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-routine-procedures.test.ts` | 14 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` | 16 pass, 0 fail (direct drench tests updated to published products) |
+| `timeout 180 bunx biome check <all 16 touched files>` | no errors (11 pre-existing warnings, 2 infos) |
+
+### Known unrelated pre-existing failures observed during narrow runs
+
+These were present in files outside this report's finding scope and were not modified:
+
+- `tests/unit/engine/livestock-breeding-health.test.ts`: 3 failures (`VET_SCRIPT_REQUIRED` vs `OK` expectation for legacy caller-only vet script; cull-value sale assertions).
+- `tests/unit/w4-care.test.ts`: `a drench product is checked against species treatment rules` expects `PRODUCT_SPECIES_MISMATCH` for the default layer herd, but `wormer` is licensed for layers.
+- `tests/unit/engine/agent-readiness-wave-g.test.ts` / `tests/unit/agent-readiness-v2-crossfile.test.ts`: stale codes (`WRONG_SPECIES` vs `SPECIES_NOT_ALLOWED`) and a `CAPACITY_EXCEEDED` session expectation.
+- `tests/unit/tools/tool-name-surface.test.ts`: `get_info_network` night discovery expectation.
+
+Runtime economic probe (fixed-seed 365-day playthrough) remains **not run**; economic result is still **not probed**.

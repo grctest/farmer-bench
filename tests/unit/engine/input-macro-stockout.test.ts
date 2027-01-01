@@ -44,7 +44,11 @@ function eveningSession(run: Awaited<ReturnType<typeof createRun>>) {
     ...run,
     state: trustedSupplier({
       ...run.state,
-      clock: { ...run.state.clock, phase: 'evening' },
+      clock: {
+        ...run.state.clock,
+        phase: 'evening',
+        ticks: run.state.clock.ticks + 2,
+      },
     }),
   });
 }
@@ -81,8 +85,37 @@ describe('macro-index coupling', () => {
     expect(commodityReferenceMovePct(500, 0)).toBe(0);
   });
 
+  test('commodity reference uses the catalog corn profile base', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state.market?.priceProfiles?.['corn']?.basePriceCents;
+    const session = createSession(run);
+    const quote = await invokeTool(session, 'get_input_market', {});
+    expect(quote.code).toBe('OK');
+    const data = quote.data as {
+      readonly commodityReference?: {
+        readonly crop: string;
+        readonly priceCents: number;
+        readonly basePriceCents: number;
+        readonly movePct: number;
+      };
+    };
+    expect(data.commodityReference?.crop).toBe('corn');
+    expect(data.commodityReference?.basePriceCents).toBe(base);
+    expect(data.commodityReference?.priceCents).toBe(
+      run.state.market?.pricesCents['corn'],
+    );
+    expect(data.commodityReference?.movePct).toBe(
+      Math.round(
+        commodityReferenceMovePct(
+          run.state.market?.pricesCents['corn'] ?? 0,
+          base ?? 0,
+        ) * 100,
+      ) / 100,
+    );
+  });
+
   test('indexed order prices rise with the market; unindexed do not', async () => {
-    const base = eveningSession(await createRun({ seed: 'input-macro' }));
+    const base = eveningSession(await createRun({ seed: '1' }));
     const rallied = createSession({
       ...base.run,
       state: {
@@ -110,7 +143,7 @@ describe('macro-index coupling', () => {
     expect(data['commodityMovePct']).toBe(Math.round(expectedMove * 100) / 100);
     expect(data['priceIndexId']).toBe('fertilizer');
     expect(data['betaCommodity']).toBe(0.35);
-    expect(data['betaEnergy']).toBe(0.25);
+    expect(data['betaEnergy']).toBe(0);
     expect(data['energyMovePct']).toBe(0);
     // The trusted supplier's published standing fee applies on top of the
     // macro-indexed quote; neutral standing leaves this multiplier at 1.

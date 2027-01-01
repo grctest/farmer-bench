@@ -54,11 +54,18 @@ function fieldIdAt(input: NightCloseInput, i: number): string {
   return input.fieldIds?.[i] ?? `field-${i}`;
 }
 
+/**
+ * Default shard count for an inline sharded close when the caller omits one.
+ * A single-shard close is tautologically identical to the reference, so the
+ * default exercises a genuine multi-shard merge.
+ */
+export const DEFAULT_NIGHT_CLOSE_SHARD_COUNT = 4;
+
 /** Inline sharded path with a caller-selected shard count and no threads. */
 export function nightCloseShardedInline(
   input: NightCloseInput,
 ): NightCloseResult {
-  const shardCount = input.shardCount ?? 1;
+  const shardCount = input.shardCount ?? DEFAULT_NIGHT_CLOSE_SHARD_COUNT;
   if (!Number.isSafeInteger(shardCount) || shardCount < 1) {
     throw new RangeError('shardCount must be a positive safe integer');
   }
@@ -158,18 +165,28 @@ export interface NightCloseParity {
   readonly syncChecksum: number;
   readonly shardedChecksum: number;
   readonly identical: boolean;
+  readonly bitIdentical: boolean;
   readonly workers: number;
 }
 
+/**
+ * Runs the single-threaded reference and the inline sharded close over the same
+ * input and compares their canonical 6dp checksums. Callers derive the release
+ * verdict from `identical`; the exact-bit `bitIdentical` flag is diagnostic
+ * because float addition is not associative across shard boundaries.
+ */
 export function verifyNightCloseParity(
   input: NightCloseInput,
 ): NightCloseParity {
-  const syncChecksum = checksumScalar(nightCloseSync(input).value);
-  const shardedChecksum = checksumScalar(nightCloseShardedInline(input).value);
+  const sync = nightCloseSync(input);
+  const sharded = nightCloseShardedInline(input);
+  const syncChecksum = checksumScalar(sync.value);
+  const shardedChecksum = checksumScalar(sharded.value);
   return {
     syncChecksum,
     shardedChecksum,
     identical: syncChecksum === shardedChecksum,
-    workers: input.shardCount ?? 1,
+    bitIdentical: Object.is(sync.value, sharded.value),
+    workers: input.shardCount ?? DEFAULT_NIGHT_CLOSE_SHARD_COUNT,
   };
 }

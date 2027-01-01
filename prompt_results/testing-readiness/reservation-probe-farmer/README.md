@@ -25,9 +25,16 @@ far outside the engine-mark band is rejected before any cash or ledger posting.
 - A 10× mark offer is countered/refused, and a crafted accepted 10× session is rejected at
   settlement; public counteroffers do not reconstruct the reservation exactly (observed error 51
   cents); reopening on a new day changes the reservation (`416` → `396`) and clears offers.
-- One low-severity finding: the out-of-band rejection uses the generic `VALIDATION_ERROR` code
+- One low-severity finding: the out-of-band rejection used the generic `VALIDATION_ERROR` code
   instead of the already-registered, specific `PRICE_OUT_OF_BAND` code; no exploit or state/score
-  effect. Recorded in [findings-and-fixes.md](findings-and-fixes.md).
+  effect. This is now implemented and verified — out-of-band settlement emits `PRICE_OUT_OF_BAND`
+  and dispatches as `rejected` with no cash/ledger/NAV change. Recorded in
+  [findings-and-fixes.md](findings-and-fixes.md).
+
+## Post-implementation verdict
+
+**Pass — fully enforced.** All five testing objectives hold at runtime, and the single
+low-severity rejection-code finding (F1) is implemented and verified; no items remain open.
 
 ## Evidence summary
 

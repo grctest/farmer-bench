@@ -85,3 +85,9 @@ Evidence: **source-verified**. Provenance as recorded in [README.md](README.md).
 reputation loop that alters future capacity; the `manage_harvest` flat-crew path
 is economically connected to nothing (no reputation, no capacity, no terms).
 Findings: **HL-07 (Medium)**, plus **HL-08** (policy gate) from stage 3.
+
+---
+
+## Implementation update (2026-12-31)
+
+The HL-07 readout/charge mismatch described above is closed: `contractorMarketView` and `bookContractor` publish and charge the same adjusted remaining-capacity quote, pinned by the HL-07 regression test. The stage verdict above is the pre-remediation record.

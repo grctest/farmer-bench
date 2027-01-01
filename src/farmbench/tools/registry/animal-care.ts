@@ -6,18 +6,31 @@ import {
   livestockProductLotAmounts,
   WOOL_CENTS_PER_LB,
   woolGradeForHerd,
+  woolMoistureTaintForState,
 } from '../../engine/animal-enterprises.ts';
-import { ANTIBIOTIC_WITHDRAWAL_DAYS } from '../../engine/calibrated-livestock.ts';
+import { buyerStandingBlock } from '../../engine/buyer-standing.ts';
+import {
+  ANTIBIOTIC_WITHDRAWAL_DAYS,
+  calibratedPeakYieldKg,
+  herdCullProductId,
+} from '../../engine/calibrated-livestock.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
+  CARE_TASKS,
   careDutyCoverage,
   careStatus,
   careTaskClaimedThisTick,
+  careTaskForReason,
+  careTaskHoursForPhase,
   creditCareReserves,
+  footTrimHandledThisDay,
   isCareTask,
+  outstandingDisposalDeaths,
   recordCareTask,
+  retireDeadIndividuals,
 } from '../../engine/care.ts';
+import { herdCareNeed } from '../../engine/care-need.ts';
 import { findNeighbour } from '../../engine/community.ts';
 import {
   BULK_TANK_CAPACITY_L,
@@ -25,11 +38,16 @@ import {
   bulkTankServiceable,
   COOL_TANK_COST_CENTS,
   COOLER_SERVICE_COST_CENTS,
+  carryMilkGateSnapshotToLots,
   consumeDairyIncidentTick,
   coolerForHerdWithTank,
+  dailyMilkKg,
   dairyIncidentCleanupCostCents,
+  deriveMilkComponents,
   type HerdCoolerState,
   MASTITIS_TREATMENT_BASELINE_SCC,
+  milkComponentPricing,
+  milkGrade,
   requiredCoolerCapacityCPerTick,
   servicedCoolerCapacityCPerTick,
   TANK_TEMP_TARGET_C,
@@ -47,10 +65,7 @@ import {
   type LedgerEntry,
   postLedgerEntry,
 } from '../../engine/ledger.ts';
-import {
-  DEFAULT_CULL_WEIGHT_KG,
-  defaultCullPriceCentsPerHead,
-} from '../../engine/livestock-breeding.ts';
+import { DEFAULT_CULL_WEIGHT_KG } from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
   cullClassForHerd,
@@ -58,15 +73,19 @@ import {
   nextGeneticsRecordSequence,
   parseAnimalScope,
 } from '../../engine/livestock-cohorts.ts';
+import {
+  CULL_CLASS_DISCOUNT,
+  cullQuoteForHerdState,
+  cullSettlementTicketId,
+} from '../../engine/livestock-cull-quote.ts';
 import { bcsTrend } from '../../engine/livestock-depth.ts';
 import { vaccinateHerd } from '../../engine/livestock-disease.ts';
 import {
-  ageFromWeightDays,
   feedConversionAtWeight,
+  resolvedHerdWeightKg,
   weanEligibility,
   weanedHeadPremiumCents,
   weanedSaleProductId,
-  weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
 import {
   checkLivestockSaleAllowed,
@@ -75,14 +94,21 @@ import {
 import {
   applyWoolClip,
   disposalClock,
+  FOOTBATH_INTERVAL_DAYS,
+  herdLamenessScoreForState,
   issueVetScriptForState,
   LATE_DISPOSAL_FINE_CENTS,
   recordFootbath,
-  SHEAR_HEAT_RELIEF_MONTHS,
+  ruminantSpecies,
+  shearReliefActive,
+  sheepShearGate,
   stockWaterOutage,
   stockWaterOutageRemedy,
+  treatmentProductRule,
   VET_VISIT_FEE_CENTS,
   vetScriptFor,
+  youngStockAgeFor,
+  youngStockWeightKg,
 } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import { mineralBalanceReport } from '../../engine/livestock-nutrition.ts';
@@ -92,13 +118,23 @@ import {
   calfCullGrade,
   dressingShareFor,
   meatChickenGrade,
+  observedBroilerFeedConversion,
   sheepCarcassGradeForHerd,
   swineCarcassGradeForHerd,
 } from '../../engine/livestock-processing.ts';
-import { isRationProduct } from '../../engine/livestock-ration.ts';
+import {
+  cullPriceCurve,
+  isRationProduct,
+  persistedRationOutputMultiplier,
+  tmrTopDressActive,
+} from '../../engine/livestock-ration.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
-import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import {
+  livestockSaleEnablingTool,
+  livestockSaleGate,
+  procedureAdjustedSaleCents,
+} from '../../engine/livestock-sale-gate.ts';
 import {
   livestockWriteOffEntries,
   processedLotProvenance,
@@ -107,14 +143,18 @@ import {
 import {
   farmWelfare,
   herdWelfare,
+  procedureSaleMultiplier,
   recordWelfareViolation,
   transportWelfare,
+  welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
 import { gradeMultiplier } from '../../engine/market-sale-paths.ts';
+import { DISPOSAL_METHODS } from '../../engine/predation.ts';
 import {
   adjustReputation,
   COUNTERPARTY,
   getReputationScore,
+  recordSaleReputation,
   reputationServiceFeeMultiplier,
 } from '../../engine/reputation.ts';
 import {
@@ -125,6 +165,7 @@ import {
   FIELD_WORK_MIN_SKILL,
   operatorQualifiedForOperation,
 } from '../../engine/scheduler/index.ts';
+import type { InventoryLotState } from '../../engine/state/storage-state.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
 import {
   appendInstructionAudit,
@@ -132,7 +173,7 @@ import {
   scoreWorkInstruction,
 } from '../../engine/task-assignments.ts';
 import { waterSystemStatus } from '../../engine/water-operations.ts';
-import { weatherForRunDay } from '../../engine/weather.ts';
+import { weatherForRunDay, weatherForStateRead } from '../../engine/weather.ts';
 import {
   GENERAL_CARE_MIN_SKILL,
   SKILL_REQUIRED_FOR_CARE_TASK,
@@ -149,11 +190,6 @@ import {
 
 const CARE_EXPENSE_ACCOUNT: Readonly<Record<string, string>> =
   CARE_EXPENSE_ACCOUNTS;
-
-/** Approximate calendar month (1-12) for a day-of-year. */
-function seasonalMonth(day: number): number {
-  return Math.min(12, Math.max(1, Math.floor((day - 1) / 30.4) + 1));
-}
 
 /**
  * Binds one chore to qualified crew and prices its hours: dairy chores must
@@ -172,7 +208,7 @@ function bindChoreCrew(
   readonly crew: number;
   readonly choreHours: number;
 } {
-  const crew = capacityResourcesForState(state).crew;
+  const crew = capacityResourcesForState(state).crew ?? 1;
   const choreHours = Math.max(0, hours);
   const hand = (state.labour?.workers ?? []).find(
     (worker) =>
@@ -261,7 +297,18 @@ function removeHead(
           position === index ? updatedHerd : candidate,
         );
   return {
-    state: { ...state, livestock },
+    state: {
+      ...state,
+      livestock,
+      ...(remaining <= 0
+        ? {
+            inventory: carryMilkGateSnapshotToLots(
+              state.inventory,
+              updatedHerd,
+            ),
+          }
+        : {}),
+    },
     herdValueCents: removal.valueRemovedCents,
     animalIds: removal.removedAnimalIds,
   };
@@ -273,6 +320,7 @@ function recordSale(
   amountCents: number,
   memo: string,
   livestockBookValueCents = 0,
+  onceKey?: string,
 ) {
   const proceedsCents = Math.max(0, Math.round(amountCents));
   const bookValueCents = Math.max(0, Math.round(livestockBookValueCents));
@@ -306,7 +354,13 @@ function recordSale(
     });
   }
   if (entries.length === 0) return state;
-  const ledger = postLedgerEntry(state.ledger, state.clock, memo, entries);
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    memo,
+    entries,
+    onceKey,
+  );
   return {
     ...state,
     ledger,
@@ -340,6 +394,7 @@ function recordHerdMovementInState(
     readonly head: number;
     readonly note: string;
     readonly animalIds?: readonly string[];
+    readonly settlementTicketId?: string;
   },
 ): FarmState {
   return {
@@ -356,6 +411,9 @@ function recordHerdMovementInState(
             ...(movement.animalIds === undefined
               ? {}
               : { animalIds: movement.animalIds }),
+            ...(movement.settlementTicketId === undefined
+              ? {}
+              : { settlementTicketId: movement.settlementTicketId }),
           })
         : candidate,
     ),
@@ -374,8 +432,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       available: (state) => state.livestock.length > 0,
       prerequisite: 'livestock',
-      description:
-        'Perform a recorded duty of care: feed, water, bedding, clean, vaccinate, deworm, foot_trim, shear, inspect, vet or dispose. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. Accepts optional instructionText scored into the instruction audit trail.',
+      description: `Perform a recorded duty of care: ${CARE_TASKS.join(', ')}. Dairy milking is produced by manage_livestock action:collect (parlor, milk lot and care), not by a record-only chore. Water care requires an operating water system and cannot top reserves beyond current-day need (1.5x during drought). Ventilation writes the herd airflow hours and move_herd can stamp a paddock. Records the ledger and credits feed/water reserves, applies its health effect and pays its published cost. The vet task is routine supportive care (+5 health); it does not diagnose, clear disease/quarantine or replace the scripted vet procedure (issue_vet_script then manage_livestock action=call_vet). Accepts optional instructionText scored into the instruction audit trail.`,
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
@@ -392,20 +449,55 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             code:
               scope.error.code === 'ANIMAL_NOT_FOUND'
                 ? 'ANIMAL_NOT_FOUND'
-                : 'VALIDATION_ERROR',
-            data: { herdId, ...scope.error.detail },
+                : scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                  ? 'DEADSTOCK_NOT_SALEABLE'
+                  : 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              ...scope.error.detail,
+              ...(scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                ? {
+                    enablingTool: livestockSaleEnablingTool(
+                      'DEADSTOCK_NOT_SALEABLE',
+                    ),
+                    domainCode: 'DEADSTOCK_NOT_SALEABLE',
+                  }
+                : {}),
+            },
           };
         }
-        const rawTask =
+        const rawTaskInput =
           stringArg(input, 'task') ||
           stringArg(input, 'action') ||
           stringArg(input, 'type') ||
           'inspect';
+        // Accept published care-due reasons (`feed_reserve_empty`,
+        // `pen_cleaning_due`, `inspection`, ...) as task aliases so a text-only
+        // agent can pass a readiness reason straight back into the tool.
+        const rawTask = isCareTask(rawTaskInput)
+          ? rawTaskInput
+          : (careTaskForReason(rawTaskInput) ?? rawTaskInput);
         if (!isCareTask(rawTask)) {
           return {
             state,
             code: 'VALIDATION_ERROR',
             data: { task: rawTask },
+          };
+        }
+        // Actual milking is the production path (parlor, milk lot, wage and
+        // care), not a record-only chore: refuse the split so the care ledger
+        // cannot show milked cows while no milk was collected.
+        if (rawTask === 'milking' && herd.speciesId === 'dairy_cow') {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              herdId,
+              task: rawTask,
+              reason:
+                'milking is produced by manage_livestock action:collect (parlor, milk lot and care); husbandry_task does not milk the herd',
+              enablingTool: 'manage_livestock action:collect',
+            },
           };
         }
         if (rawTask === 'water') {
@@ -447,7 +539,97 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             };
           }
         }
+        if (rawTask === 'ventilation') {
+          const airflowHours = numberArg(input, 'airflowHours', 12);
+          if (
+            !Number.isFinite(airflowHours) ||
+            airflowHours < 0 ||
+            airflowHours > 24
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { airflowHours, range: [0, 24] },
+            };
+          }
+        }
+        if (rawTask === 'move_herd') {
+          const requestedPaddockId = stringArg(input, 'paddockId');
+          if (
+            requestedPaddockId.length > 0 &&
+            !(state.paddocks ?? []).some(
+              (paddock) => paddock.id === requestedPaddockId,
+            )
+          ) {
+            return {
+              state,
+              code: 'UNKNOWN_ID',
+              data: { paddockId: requestedPaddockId },
+            };
+          }
+        }
         const spec = CARE_TASK_SPECS[rawTask];
+        // Disposal with nothing on the ground is a no-op: do not charge the
+        // renderer, consume crew hours or record a care task for an empty yard.
+        if (rawTask === 'dispose') {
+          const pendingDeaths = outstandingDisposalDeaths(herd).length;
+          const deadRows = (herd.individuals ?? []).filter(
+            (animal) =>
+              animal.status === 'dead' || animal.healthStatus === 'dead',
+          ).length;
+          if (pendingDeaths === 0 && deadRows === 0) {
+            return {
+              state,
+              code: 'OK',
+              data: {
+                herdId,
+                task: rawTask,
+                label: spec.label,
+                hours: 0,
+                costCents: 0,
+                healthDelta: 0,
+                disposal: {
+                  code: 'DISPOSAL_ROUTINE',
+                  fineCents: 0,
+                  daysSinceDeath: null,
+                  method: 'none',
+                  methodCents: 0,
+                  outstandingCarcasses: 0,
+                },
+                note: 'no carcasses pending',
+              },
+            };
+          }
+        }
+        // Cross-path hoof guard: any same-day trim via the routine procedure,
+        // species chore, mustered session or foot_trim care claims the duty.
+        if (
+          rawTask === 'foot_trim' &&
+          footTrimHandledThisDay(herd, state.clock)
+        ) {
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              herdId,
+              task: rawTask,
+              reason: 'hoof care already recorded today',
+              enablingTool: 'manage_livestock action:hoof_trim',
+            },
+          };
+        }
+        // Shearing is an annual clip: refuse before charging when the flock is
+        // already shorn this year (or the year's wool lot already exists).
+        if (rawTask === 'shear' && herd.speciesId === 'sheep') {
+          const shearGate = sheepShearGate(state, herdId, state.clock);
+          if (shearGate !== null) {
+            return {
+              state,
+              code: shearGate,
+              data: { herdId, task: rawTask },
+            };
+          }
+        }
         // A chore binds qualified crew capacity, not just cash. The operator
         // must resolve to an employed, rested hand (the owner path stays
         // allowed), and the phase's remaining crew hours must cover the task.
@@ -497,25 +679,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           capacityResourcesForState(state),
         ).crewHours;
-        const claimedCrewHours = state.livestock.reduce(
-          (total, candidate) =>
-            total +
-            (candidate.care?.recentTasks ?? [])
-              .filter(
-                (record) =>
-                  record.yearIndex === state.clock.yearIndex &&
-                  record.day === state.clock.day &&
-                  record.phase === state.clock.phase,
-              )
-              .reduce(
-                (sum, record) =>
-                  sum +
-                  (CARE_TASK_SPECS[record.task as keyof typeof CARE_TASK_SPECS]
-                    ?.hours ?? 0),
-                0,
-              ),
-          0,
-        );
+        const claimedCrewHours = careTaskHoursForPhase(state, state.clock);
         if (claimedCrewHours + spec.hours > phaseCrewHours) {
           return {
             state,
@@ -619,7 +783,51 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             ? {}
             : { dailyWaterLPerHead: animal.daily_water_l_per_head }),
           ...(feedLotId === '' ? {} : { inventoryLotId: feedLotId }),
+          feedNeedKg: (() => {
+            const tMinC = weatherForStateRead({
+              seed:
+                typeof context?.seed === 'string'
+                  ? context.seed
+                  : (state.configId ?? 'farmbench'),
+              climate: state.climate,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+              events: state.events,
+            })?.tMinC;
+            return herdCareNeed(
+              state,
+              herd,
+              tMinC === undefined ? {} : { tMinC },
+            ).feedKg;
+          })(),
         });
+        // Swine confinement chores mutate the persisted herd seam: a recorded
+        // ventilation check writes the audible airflow hours the heat-intake
+        // calculation consumes, and a herd-move record can stamp a paddock.
+        if (rawTask === 'ventilation') {
+          const airflowHours = numberArg(input, 'airflowHours', 12);
+          next = {
+            ...next,
+            livestock: next.livestock.map((candidate) =>
+              candidate.id === herdId
+                ? { ...candidate, ventilationAirflowHours: airflowHours }
+                : candidate,
+            ),
+          };
+        }
+        if (rawTask === 'move_herd') {
+          const requestedPaddockId = stringArg(input, 'paddockId');
+          if (requestedPaddockId.length > 0) {
+            next = {
+              ...next,
+              livestock: next.livestock.map((candidate) =>
+                candidate.id === herdId
+                  ? { ...candidate, paddockId: requestedPaddockId }
+                  : candidate,
+              ),
+            };
+          }
+        }
         let vaccinatedPathogen: string | undefined;
         let vaccineColdChain:
           | { readonly efficacy: number; readonly effective: boolean }
@@ -647,6 +855,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                       candidate,
                       vaccinatedPathogen ?? 'respiratory',
                       state.clock,
+                      efficacy,
                     )
                   : candidate,
               ),
@@ -659,11 +868,16 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         // habitat. The grade is read from the pre-shear herd.
         let woolLb = 0;
         if (rawTask === 'shear' && herd.speciesId === 'sheep') {
-          const woolGrade = woolGradeForHerd(herd, state.clock);
+          const woolGrade = woolGradeForHerd(herd, state.clock, {
+            moistureTaint: woolMoistureTaintForState(state, herd),
+          });
           const clip = applyWoolClip(next, herdId, state.clock, {
             grade: woolGrade,
             priceCentsPerLb: WOOL_CENTS_PER_LB * gradeMultiplier(woolGrade),
           });
+          if (clip.code !== 'OK') {
+            return { state, code: clip.code, data: { herdId, task: rawTask } };
+          }
           woolLb = clip.woolLb;
           next = clip.state;
         }
@@ -679,6 +893,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               readonly daysSinceDeath: number | null;
               readonly method: string;
               readonly methodCents: number;
+              readonly outstandingCarcasses: number;
             }
           | undefined;
         if (rawTask === 'dispose') {
@@ -688,36 +903,38 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             'render';
           const method =
             requestedMethod === 'renderer' ? 'render' : requestedMethod;
-          if (method !== 'render' && method !== 'compost') {
+          if (
+            method !== 'render' &&
+            method !== 'compost' &&
+            method !== 'bury'
+          ) {
             return {
               state,
               code: 'VALIDATION_ERROR',
-              data: { method, allowed: ['render', 'compost'] },
+              data: { method, allowed: ['render', 'compost', 'bury'] },
             };
           }
           const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
-          const deathOrdinals = (herd.movements ?? [])
-            .filter((movement) => movement.kind === 'death')
-            .map((movement) => movement.yearIndex * 365 + movement.day);
-          const recorded = next.livestock.find(
-            (candidate) => candidate.id === herdId,
+          // Durable movement stamps own clearance; the bounded care ring is not
+          // allowed to resurrect an already-disposed carcass.
+          const deathOrdinals = outstandingDisposalDeaths(herd).map(
+            (death) => death.ordinal,
           );
-          void recorded;
-          // Prior disposals only: the current task is the disposal itself.
-          const disposeOrdinals = (herd.care?.recentTasks ?? [])
-            .filter((task) => task.task === 'dispose')
-            .map((task) => task.yearIndex * 365 + task.day);
           const clocked = disposalClock({
             deathOrdinals,
-            disposeOrdinals,
+            disposeOrdinals: [],
             clockOrdinal,
+            clockTicks: state.clock.ticks,
+            healthPct: herd.healthPct,
+            diseaseSeverity: herd.disease?.severity,
           });
           disposal = {
             code: clocked.code,
             fineCents: clocked.fineCents,
             daysSinceDeath: clocked.daysSinceDeath,
-            method,
+            method: requestedMethod,
             methodCents: 0,
+            outstandingCarcasses: Math.max(0, deathOrdinals.length - 1),
           };
           // Compost needs a hot pile: a bedding task within the last 30
           // days proves carbon and turning; without it the pile goes
@@ -741,22 +958,17 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                 },
               };
             }
-            disposal = { ...disposal, methodCents: 1500 };
-            next = payCost(
-              next,
-              `Compost dead stock: ${herdId}`,
-              1500,
-              'losses',
-            );
-          } else {
-            disposal = { ...disposal, methodCents: 5000 };
-            next = payCost(
-              next,
-              `Renderer collection: ${herdId}`,
-              5000,
-              'losses',
-            );
           }
+          // One shared fee table: the same DISPOSAL_METHODS price the
+          // predation outlet charges per carcass.
+          const feeCents = DISPOSAL_METHODS[method].costCents;
+          disposal = { ...disposal, methodCents: feeCents };
+          next = payCost(
+            next,
+            `Dead-stock disposal: ${method}`,
+            feeCents,
+            'losses',
+          );
           if (clocked.code === 'DISPOSAL_LATE') {
             const fined = payCost(
               next,
@@ -782,15 +994,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           next = {
             ...next,
             livestock: next.livestock.map((candidate) =>
-              candidate.id === herdId && candidate.individuals !== undefined
-                ? {
-                    ...candidate,
-                    individuals: candidate.individuals.filter(
-                      (animal) =>
-                        animal.status !== 'dead' &&
-                        animal.healthStatus !== 'dead',
-                    ),
-                  }
+              candidate.id === herdId
+                ? retireDeadIndividuals(candidate)
                 : candidate,
             ),
           };
@@ -864,8 +1069,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               ? {}
               : {
                   woolLb,
-                  heatRelief: SHEAR_HEAT_RELIEF_MONTHS.includes(
-                    seasonalMonth(state.clock.day),
+                  heatRelief: shearReliefActive(
+                    next.livestock.find(
+                      (candidate) => candidate.id === herdId,
+                    ) ?? herd,
+                    state.clock.yearIndex * 365 + state.clock.day,
                   ),
                 }),
             ...(disposal === undefined ? {} : { disposal }),
@@ -1003,7 +1211,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       description:
         'Economic cull of a number of head at the published cull value; records the sale and removes the animals. Reports a state-derived cullClass advisory (and warns when culling a productive dairy cow) but never blocks a lawful cull. Distinct from welfare euthanasia and rehoming.',
-      invoke: (initialState, args) => {
+      invoke: (initialState, args, context) => {
         let state = initialState;
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
@@ -1028,6 +1236,19 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, headCount, available: herd.head },
           };
         }
+        // A blacklisted buyer is refused before any cull proceeds can settle.
+        const cullBuyerBlock = buyerStandingBlock(state, 'livestock_buyer');
+        if (cullBuyerBlock !== null) {
+          return {
+            state,
+            code: cullBuyerBlock.code,
+            data: {
+              herdId,
+              buyer: 'livestock_buyer',
+              enablingTool: cullBuyerBlock.enablingTool,
+            },
+          };
+        }
         const scope = parseAnimalScope(input, herd);
         if (scope.error !== undefined) {
           return {
@@ -1035,8 +1256,21 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             code:
               scope.error.code === 'ANIMAL_NOT_FOUND'
                 ? 'ANIMAL_NOT_FOUND'
-                : 'VALIDATION_ERROR',
-            data: { herdId, ...scope.error.detail },
+                : scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                  ? 'DEADSTOCK_NOT_SALEABLE'
+                  : 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              ...scope.error.detail,
+              ...(scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                ? {
+                    enablingTool: livestockSaleEnablingTool(
+                      'DEADSTOCK_NOT_SALEABLE',
+                    ),
+                    domainCode: 'DEADSTOCK_NOT_SALEABLE',
+                  }
+                : {}),
+            },
           };
         }
         if (
@@ -1056,18 +1290,49 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         const gateResult = liveHeadSaleGateBlock(state, herd, scope.animalIds);
         if (gateResult.block !== null) return gateResult.block;
         state = gateResult.state;
-        const ignoredTransportArgs = [
-          'transport',
-          'transportCondition',
+        // Both public cull outlets reach the transport-welfare machine: a poor
+        // journey docks the payout, records a violation and removes transport
+        // mortality as deadstock, exactly like `manage_livestock action:sell`.
+        const transportConditionValue =
+          stringArgAny(input, 'transport', 'transportCondition') || 'standard';
+        if (
+          transportConditionValue !== 'standard' &&
+          transportConditionValue !== 'careful' &&
+          transportConditionValue !== 'poor'
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              transportCondition: transportConditionValue,
+              allowed: ['careful', 'standard', 'poor'],
+            },
+          };
+        }
+        const transportHours = numberArg(
+          input,
           'transportHours',
-          'hours',
-        ].filter((key) => input[key] !== undefined);
+          numberArg(input, 'hours', 4),
+        );
+        if (!Number.isFinite(transportHours) || transportHours < 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { herdId, transportHours },
+          };
+        }
         const transport = transportWelfare({
-          condition: 'standard',
-          hours: 4,
+          condition: transportConditionValue,
+          hours: transportHours,
           head: headCount,
           welfareScore: herdWelfare(state, herd).score,
         });
+        const mortalityHead = Math.min(
+          transport.mortalityHead,
+          Math.max(0, herd.head - headCount),
+        );
+        const settlementTicketId = cullSettlementTicketId(state, herd);
         const removed = removeHead(state, herdId, headCount, scope.animalIds);
         // Culls settle at the engine cull value: caller price marks would let
         // the agent set its own cull revenue, so they are accepted for
@@ -1083,15 +1348,70 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             : []),
         ];
         const priceDefaulted = true;
-        const priceCentsPerHead = defaultCullPriceCentsPerHead({
-          speciesId: herd.speciesId,
-          ...(herd.avgWeightKg === undefined
+        const spentHenPriceCents = context?.catalog?.products.products.find(
+          (product) => product.id === 'spent-hens',
+        )?.base_price.amount_cents;
+        const quoted = cullQuoteForHerdState(state, herd, {
+          ...(scope.animalIds === undefined
             ? {}
-            : { avgWeightKg: herd.avgWeightKg }),
-          ...(herd.conditionScore === undefined
+            : { animalIds: scope.animalIds }),
+          ...(context?.catalog?.genetics === undefined
             ? {}
-            : { conditionScore: herd.conditionScore }),
+            : { geneticsCatalog: context.catalog.genetics }),
+          ...(typeof spentHenPriceCents === 'number' &&
+          Number.isSafeInteger(spentHenPriceCents) &&
+          spentHenPriceCents > 0
+            ? { spentHenPriceCents }
+            : {}),
         });
+        const callerCullClass = stringArg(input, 'cullClass');
+        const callerMonthsLate = numberArg(input, 'monthsLate', 0);
+        const rejectedCullArgs: string[] = [];
+        let cullClass = quoted.cullClass;
+        let monthsLate = quoted.monthsLate;
+        if (callerCullClass !== '') {
+          const callerDiscount = CULL_CLASS_DISCOUNT[callerCullClass];
+          const stateDiscount = CULL_CLASS_DISCOUNT[quoted.cullClass] ?? 1;
+          if (callerDiscount === undefined || callerDiscount >= stateDiscount) {
+            rejectedCullArgs.push('cullClass');
+          } else {
+            cullClass = callerCullClass;
+          }
+        }
+        if (
+          input['monthsLate'] !== undefined &&
+          callerMonthsLate < quoted.monthsLate
+        ) {
+          rejectedCullArgs.push('monthsLate');
+        } else if (callerMonthsLate > 0) {
+          monthsLate = Math.max(monthsLate, callerMonthsLate);
+        }
+        const curve = cullPriceCurve({
+          cullClass,
+          basePriceCentsPerHead: Math.max(0, quoted.listedPriceCentsPerHead),
+          monthsLate,
+        });
+        const catalogFloor =
+          cullClass === 'spent_hen'
+            ? typeof spentHenPriceCents === 'number' &&
+              Number.isSafeInteger(spentHenPriceCents) &&
+              spentHenPriceCents > 0
+              ? spentHenPriceCents
+              : 0
+            : 0;
+        const settledCullPrice =
+          curve.cullClass === 'prime'
+            ? quoted.listedPriceCentsPerHead
+            : Math.max(curve.priceCentsPerHead, catalogFloor);
+        const welfareMultiplier = welfarePremiumMultiplier(
+          herdWelfare(state, herd).score,
+        );
+        const priceCentsPerHead = Math.round(
+          procedureAdjustedSaleCents(
+            settledCullPrice,
+            procedureSaleMultiplier(herd.procedures, state.clock.day),
+          ) * welfareMultiplier,
+        );
         if (!Number.isSafeInteger(priceCentsPerHead) || priceCentsPerHead < 0) {
           return {
             state,
@@ -1099,20 +1419,53 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { priceCentsPerHead },
           };
         }
+        // Match the processing outlets: a batch held past its market window
+        // takes the same late-sale feed-waste dock on this outlet too.
+        const lateSaleDock = applyLateSaleDiscountCents(
+          priceCentsPerHead,
+          gateResult.lateSaleFeedWaste === true,
+        );
+        const settledPriceCentsPerHead = lateSaleDock.netCents;
         const payoutCents = Math.round(
-          priceCentsPerHead * headCount * transport.payoutMultiplier,
+          settledPriceCentsPerHead * headCount * transport.payoutMultiplier,
         );
         const movementState = recordHerdMovementInState(removed.state, herdId, {
           kind: 'sale',
           head: headCount,
           note: 'economic cull',
+          settlementTicketId,
           ...(removed.animalIds.length === 0
             ? {}
             : { animalIds: removed.animalIds.slice(0, 500) }),
         });
+        // Transport mortality is real head leaving the herd, not a reported
+        // number: remove it and stamp the same death movement the live-sale
+        // outlet writes.
+        let afterMortalityState = movementState;
+        if (mortalityHead > 0) {
+          const remainingHerd = movementState.livestock.find(
+            (candidate) => candidate.id === herdId,
+          );
+          if (remainingHerd !== undefined) {
+            const mortalityRemoval = removeHead(
+              movementState,
+              herdId,
+              mortalityHead,
+            );
+            afterMortalityState = recordHerdMovementInState(
+              mortalityRemoval.state,
+              herdId,
+              {
+                kind: 'death',
+                head: mortalityHead,
+                note: 'transport mortality during live-animal sale',
+              },
+            );
+          }
+        }
         const preSaleState = transport.violation
-          ? recordWelfareViolation(movementState, herdId)
-          : movementState;
+          ? recordWelfareViolation(afterMortalityState, herdId)
+          : afterMortalityState;
         let genetics = preSaleState.genetics;
         const cullPrefix = `${herdId}-C${preSaleState.clock.yearIndex}-${preSaleState.clock.day}-`;
         let cullSequence = nextGeneticsRecordSequence(genetics, cullPrefix);
@@ -1126,31 +1479,56 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           });
           cullSequence += 1;
         }
-        const sold = recordSale(
-          genetics === undefined ? preSaleState : { ...preSaleState, genetics },
+        const sold = recordSaleReputation(
+          recordSale(
+            genetics === undefined
+              ? preSaleState
+              : { ...preSaleState, genetics },
+            payoutCents,
+            `Cull ${herdId} x${headCount}`,
+            removed.herdValueCents,
+            settlementTicketId,
+          ),
+          'livestock_buyer',
           payoutCents,
-          `Cull ${herdId} x${headCount}`,
-          removed.herdValueCents,
         );
-        const cullAssessment = cullClassForHerd(herd);
+        const cullAssessment = cullClassForHerd(herd, {
+          lamenessScore: herdLamenessScoreForState(state, herd),
+        });
         return {
           state: sold,
           code: 'OK',
           data: {
             herdId,
             headCount,
-            priceCentsPerHead,
+            ...(gateResult.evasionFinePosted === true
+              ? {
+                  evasionFineCents: gateResult.evasionFineCents,
+                  evasionFinePosted: true,
+                }
+              : {}),
+            settlementTicketId,
+            priceCentsPerHead: settledPriceCentsPerHead,
+            ...(lateSaleDock.discountCents > 0
+              ? {
+                  lateSaleFeedWaste: true,
+                  lateSaleDiscountCents: lateSaleDock.discountCents,
+                }
+              : {}),
             ...(priceDefaulted ? { priceSource: 'cull-value-default' } : {}),
-            ignoredArgs: [...ignoredCullPriceArgs, ...ignoredTransportArgs],
+            ignoredArgs: ignoredCullPriceArgs,
+            ...(rejectedCullArgs.length === 0 ? {} : { rejectedCullArgs }),
             payoutCents,
             remainingHead: Math.max(0, herd.head - headCount),
             reason: stringArg(input, 'reason') || 'economic cull',
-            // Advisory only: the state-derived class is published so an agent
-            // sees it culled a productive cow, but a lawful cull still settles.
-            cullClass: cullAssessment.cullClass,
+            // One state-derived class prices every outlet; a caller may only
+            // self-report a MORE discounted class than the state quote.
+            cullClass: curve.cullClass,
             cullClassReason: cullAssessment.reason,
-            ...(cullAssessment.cullClass === 'prime' &&
-            herd.speciesId === 'dairy_cow'
+            cullClassMultiplier: curve.multiplier,
+            listedPriceCentsPerHead: quoted.listedPriceCentsPerHead,
+            welfareMultiplier,
+            ...(curve.cullClass === 'prime' && herd.speciesId === 'dairy_cow'
               ? {
                   cullWarning:
                     'culling a productive dairy cow: confirm the replacement pipeline',
@@ -1160,7 +1538,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             transportHours: transport.hours,
             transportScore: transport.transportScore,
             transportShrinkPct: transport.shrinkPct,
-            transportMortalityHead: transport.mortalityHead,
+            transportMortalityHead: mortalityHead,
+            netHeadRemoved: headCount + mortalityHead,
             welfareDelta: transport.welfareDelta,
             welfareViolation: transport.violation,
           },
@@ -1207,7 +1586,7 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         const requestedProduct = stringArg(input, 'product');
         // A herd holding weaned calves defaults to the weaned sale product,
         // not the cull product: the cull fallback would bypass the wean gate.
-        const weanedProductId = weanedSaleProductId(herd.speciesId);
+        const weanedProductId = weanedSaleProductId(herd.speciesId, herd);
         const hasWeanedHead =
           Number.isSafeInteger(herd.weanedHead) && (herd.weanedHead ?? 0) > 0;
         const productId =
@@ -1215,7 +1594,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             ? requestedProduct
             : hasWeanedHead && weanedProductId !== null
               ? weanedProductId
-              : (CULL_PRODUCT_BY_SPECIES[herd.speciesId] ?? '');
+              : (herdCullProductId(herd) ??
+                CULL_PRODUCT_BY_SPECIES[herd.speciesId] ??
+                '');
         const animal = context?.catalog?.animals.animals.find(
           (candidate) => candidate.id === herd.speciesId,
         );
@@ -1252,16 +1633,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             )
           : 0;
         if (isWeanedSaleProduct) {
-          const ageDays =
-            herd.daysSinceBirth ??
-            (herd.avgWeightKg === undefined
-              ? 0
-              : (ageFromWeightDays(herd.speciesId, herd.avgWeightKg) ?? 0));
-          const weightKg =
-            herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, ageDays);
+          const youngStock = youngStockAgeFor(herd, state.clock);
+          const weightKg = youngStockWeightKg(herd, youngStock);
           const weanGate = weanEligibility({
             speciesId: herd.speciesId,
-            ageDays,
+            ageDays: youngStock.ageDays,
             weightKg,
             head: headCount,
           });
@@ -1287,8 +1663,21 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             code:
               scope.error.code === 'ANIMAL_NOT_FOUND'
                 ? 'ANIMAL_NOT_FOUND'
-                : 'VALIDATION_ERROR',
-            data: { herdId, ...scope.error.detail },
+                : scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                  ? 'DEADSTOCK_NOT_SALEABLE'
+                  : 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              ...scope.error.detail,
+              ...(scope.error.code === 'DEADSTOCK_NOT_SALEABLE'
+                ? {
+                    enablingTool: livestockSaleEnablingTool(
+                      'DEADSTOCK_NOT_SALEABLE',
+                    ),
+                    domainCode: 'DEADSTOCK_NOT_SALEABLE',
+                  }
+                : {}),
+            },
           };
         }
         if (
@@ -1340,6 +1729,36 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         // A cleared gate can still have posted a standstill-evasion fine:
         // carry its returned state so the fine is not silently dropped.
         state = gate.state;
+        // When cohorts are persisted they are the per-head authority: the
+        // head-weighted mean keeps newborn cohorts at their own low weight
+        // instead of valuing them at the herd average (SW-18). The single
+        // cohort fast path returns the herd's own average unchanged.
+        const cohortMeanWeightKg =
+          herd.cohorts === undefined || herd.cohorts.length === 0
+            ? undefined
+            : herdMeans(herd, herd.cohorts).avgWeightKg;
+        // A graded feedlot carcass must rest on a weighed pen: without this
+        // gate an unweighed herd mints a lot from the 500 kg cull default and
+        // is priced off a fabricated weight. Checked before the readiness
+        // gate so a missing measurement is not misreported as not_ready.
+        const measuredWeightKg = cohortMeanWeightKg ?? herd.avgWeightKg;
+        if (
+          productId === 'graded-carcass' &&
+          herd.speciesId === 'feedlot' &&
+          !(measuredWeightKg !== undefined && measuredWeightKg > 0)
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              productId,
+              headCount,
+              reason: 'carcass weight is unknown for this herd',
+              enablingTool: 'manage_herd_work action=schedule kind=weigh',
+            },
+          };
+        }
         if (herd.speciesId === 'feedlot' && productId === 'graded-carcass') {
           const readiness = cullClassForHerd(herd);
           if (readiness.cullClass === 'not_ready') {
@@ -1367,17 +1786,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             : [];
         });
         const welfareScore = herdWelfare(state, herd).score;
-        // When cohorts are persisted they are the per-head authority: the
-        // head-weighted mean keeps newborn cohorts at their own low weight
-        // instead of valuing them at the herd average (SW-18). The single
-        // cohort fast path returns the herd's own average unchanged.
-        const cohortMeanWeightKg =
-          herd.cohorts === undefined || herd.cohorts.length === 0
-            ? undefined
-            : herdMeans(herd, herd.cohorts).avgWeightKg;
         const avgWeightKg =
           cohortMeanWeightKg ??
-          herd.avgWeightKg ??
+          resolvedHerdWeightKg(herd) ??
           DEFAULT_CULL_WEIGHT_KG[herd.speciesId] ??
           0;
         const cullGrade = calfCullGrade({
@@ -1400,10 +1811,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         // persisted pen weight, ration, health and disease (beef, shared
         // broiler meat grade, swine, sheep); others keep the generic A/B/C
         // cull ladder. Caller grade labels are never read.
-        const feedConversionRatio = feedConversionAtWeight(
-          herd.speciesId,
-          avgWeightKg,
-        );
+        const feedConversionRatio =
+          observedBroilerFeedConversion(herd) ??
+          feedConversionAtWeight(herd.speciesId, avgWeightKg);
         const grade =
           productId === 'graded-carcass'
             ? beefCarcassGradeForHerd(herd)
@@ -1417,9 +1827,11 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
                   feedConversionRatio,
                 })
               : productId === 'pork'
-                ? swineCarcassGradeForHerd(herd)
+                ? swineCarcassGradeForHerd(herd, { avgWeightKg })
                 : productId === 'lamb'
-                  ? sheepCarcassGradeForHerd(herd)
+                  ? sheepCarcassGradeForHerd(herd, {
+                      lamenessScore: herdLamenessScoreForState(state, herd),
+                    })
                   : cullGrade;
         // The minted lot is priced with the resolved, state-derived grade so
         // the carried book value matches the quality stamped on the lot below.
@@ -1461,7 +1873,10 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         // a batch held past its market window wasted feed, priced once here.
         const lateSaleFeedWaste = gate.lateSaleFeedWaste === true;
         const lateSaleSettlement = applyLateSaleDiscountCents(
-          amounts.valueCents,
+          procedureAdjustedSaleCents(
+            amounts.valueCents,
+            procedureSaleMultiplier(herd.procedures, state.clock.day),
+          ),
           lateSaleFeedWaste,
         );
         const settledValueCents = lateSaleSettlement.netCents;
@@ -1555,6 +1970,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             herdId,
             productId,
             headCount,
+            ...(gate.evasionFinePosted
+              ? {
+                  evasionFineCents: gate.evasionFineCents,
+                  evasionFinePosted: true,
+                }
+              : {}),
             lotId,
             quantity: amounts.quantity,
             unit: amounts.unit,
@@ -1706,6 +2127,20 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...euthScope.error.detail },
           };
         }
+        if (
+          euthScope.animalIds !== undefined &&
+          euthScope.animalIds.length !== headCount
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              headCount,
+              selectedAnimalCount: euthScope.animalIds.length,
+            },
+          };
+        }
         // The vet's persisted standing prices the signed procedure; no caller
         // argument can supply a score, band or multiplier.
         const feeMultiplier = reputationServiceFeeMultiplier(
@@ -1730,7 +2165,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           costCents,
           'veterinary',
         );
-        const removed = removeHead(paid, herdId, headCount);
+        const removed = removeHead(
+          paid,
+          herdId,
+          headCount,
+          euthScope.animalIds,
+        );
         const writtenOff = recordLivestockWriteOff(
           removed.state,
           removed.herdValueCents,
@@ -1788,7 +2228,8 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       prerequisite: 'livestock',
       description:
         'Rehome animals to a sanctuary or neighbour for a small fee. Improves community standing and leaves no carcass. This is the plant-only exit from the starter flock.',
-      invoke: (state, args) => {
+      invoke: (initialState, args) => {
+        let state = initialState;
         const input = asRecord(args);
         const herdId = stringArg(input, 'herdId');
         const herd = state.livestock.find(
@@ -1824,6 +2265,30 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             data: { herdId, ...rehomeScope.error.detail },
           };
         }
+        if (
+          rehomeScope.animalIds !== undefined &&
+          rehomeScope.animalIds.length !== headCount
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              herdId,
+              headCount,
+              selectedAnimalCount: rehomeScope.animalIds.length,
+            },
+          };
+        }
+        // Rehome is a live-head exit: it must consume the same withdrawal,
+        // quarantine and safety gate as sale, auction and cull so an ownership
+        // transfer cannot launder a held animal.
+        const gateResult = liveHeadSaleGateBlock(
+          state,
+          herd,
+          rehomeScope.animalIds,
+        );
+        if (gateResult.block !== null) return gateResult.block;
+        state = gateResult.state;
         const recipientId = stringArgAny(
           input,
           'neighbourId',
@@ -1858,7 +2323,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           feeCents,
           'professional_fees',
         );
-        const removed = removeHead(paid, herdId, headCount);
+        const removed = removeHead(
+          paid,
+          herdId,
+          headCount,
+          rehomeScope.animalIds,
+        );
         const writtenOff = recordLivestockWriteOff(
           removed.state,
           removed.herdValueCents,
@@ -1900,6 +2370,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           data: {
             herdId,
             headCount,
+            ...(gateResult.evasionFinePosted === true
+              ? {
+                  evasionFineCents: gateResult.evasionFineCents,
+                  evasionFinePosted: true,
+                }
+              : {}),
             feeCents,
             recipientId: recipient?.id ?? null,
             remainingHead: Math.max(0, herd.head - headCount),
@@ -1933,6 +2409,18 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         if (herd === undefined) {
           return { state, code: 'UNKNOWN_HERD', data: { herdId } };
         }
+        if (!ruminantSpecies(herd.speciesId)) {
+          return {
+            state,
+            code: 'WRONG_SPECIES',
+            data: { herdId, speciesId: herd.speciesId },
+          };
+        }
+        const chemical =
+          stringArgAny(input, 'chemical', 'product') || 'footbath-cu';
+        if (chemical.length === 0 || chemical.length > 64) {
+          return { state, code: 'VALIDATION_ERROR', data: { chemical } };
+        }
         const feeCents = 1_000;
         if (state.finance.cashCents < feeCents) {
           return {
@@ -1944,6 +2432,9 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        const rotated =
+          herd.parasiteProgramme?.footbathRotationId !== undefined &&
+          herd.parasiteProgramme.footbathRotationId !== chemical;
         const paid = payCost(
           state,
           `Footbath: ${herdId}`,
@@ -1953,14 +2444,29 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
         return {
           state: {
             ...paid,
-            livestock: paid.livestock.map((candidate) =>
-              candidate.id === herdId
-                ? recordFootbath(candidate, state.clock)
-                : candidate,
-            ),
+            livestock: paid.livestock.map((candidate) => {
+              if (candidate.id !== herdId) return candidate;
+              const stamped = recordFootbath(candidate, state.clock);
+              return {
+                ...stamped,
+                parasiteProgramme: {
+                  ...(stamped.parasiteProgramme ?? {}),
+                  footbathRotationId: chemical,
+                },
+              };
+            }),
           },
           code: 'OK',
-          data: { herdId, costCents: feeCents },
+          data: {
+            herdId,
+            chemical,
+            rotated,
+            costCents: feeCents,
+            lastFootbathYearIndex: state.clock.yearIndex,
+            lastFootbathDay: state.clock.day,
+            daysUntilRebath: FOOTBATH_INTERVAL_DAYS,
+            footbathIntervalDays: FOOTBATH_INTERVAL_DAYS,
+          },
         };
       },
     },
@@ -1971,6 +2477,15 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_dairy',
       domain: 'livestock',
       action: 'manage_dairy',
+      actions: [
+        'bind_tank',
+        'cool_tank',
+        'service_cooler',
+        'treat_mastitis',
+        'clean_spill',
+        'repair_fire',
+        'get_dairy_status',
+      ],
       phase: 'M/A/E',
       description:
         'Bulk-tank cold chain and paid CIP: action=bind_tank (bind a delivered, serviceable bulk_tank machine to this herd as its cooler and 2,000 L volume gate), action=cool_tank (paid emergency cool-down to 3 C), action=service_cooler (paid cooler sized to ambient heat), action=treat_mastitis (one paid antibiotic course per phase: clears active mastitis cases and raised SCC, posts a withdrawal that blocks milk sale), action=clean_spill / action=repair_fire (one paid CIP per phase consuming persisted dairy spill/fire cleanliness debt with bounded residual history), action=get_dairy_status (tank temperature, installed and required cooler capacity, graded dump share, bound machine). Ambient heat warms the tank every tick unless the cooler removes it.',
@@ -2210,9 +2725,12 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
               cashCents: accountBalanceCents(ledger, 'cash'),
             },
           };
-          const withdrawalTicks = Math.round(
-            (ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours / 24) * 4,
-          );
+          const withdrawalTicks =
+            treatmentProductRule('mastitis-antibiotic')
+              ?.defaultWithdrawalTicks ??
+            Math.round(
+              (ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours / 24) * 4,
+            );
           const treatment = recordTreatment(
             herdId,
             'mastitis-antibiotic',
@@ -2331,18 +2849,65 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state: {
               ...stamped,
-              livestock: stamped.livestock.map((candidate) =>
-                candidate.id === herdId
-                  ? {
-                      ...candidate,
-                      incident: {
-                        ...incident,
-                        severityPoints: cleaned.residualSeverity,
-                        history: cleaned.history,
-                      },
-                    }
-                  : candidate,
-              ),
+              ...(expectedKind === 'fire'
+                ? {
+                    inventory: stamped.inventory.map((lot) => {
+                      if (
+                        (lot as { readonly fireQuarantinedBy?: string })
+                          .fireQuarantinedBy !== herdId
+                      ) {
+                        return lot;
+                      }
+                      const { fireQuarantinedBy: _fire, ...rest } =
+                        lot as InventoryLotState & {
+                          readonly fireQuarantinedBy?: string;
+                        };
+                      void _fire;
+                      return { ...rest, quarantined: false };
+                    }),
+                  }
+                : {
+                    inventory: stamped.inventory.map((lot) => {
+                      const spill = (
+                        lot as {
+                          readonly productSpill?: {
+                            readonly sourceId?: string;
+                            readonly quarantinedBefore?: boolean;
+                          };
+                        }
+                      ).productSpill;
+                      if (spill === undefined) return lot;
+                      if (
+                        herd.productSpillSourceId !== undefined &&
+                        spill.sourceId !== herd.productSpillSourceId
+                      ) {
+                        return lot;
+                      }
+                      const { productSpill: _spill, ...rest } =
+                        lot as InventoryLotState & {
+                          readonly productSpill?: unknown;
+                        };
+                      void _spill;
+                      return {
+                        ...rest,
+                        quarantined: spill.quarantinedBefore === true,
+                      };
+                    }),
+                  }),
+              livestock: stamped.livestock.map((candidate) => {
+                if (candidate.id !== herdId) return candidate;
+                const { productSpillSourceId: _spillSource, ...candidateRest } =
+                  candidate;
+                void _spillSource;
+                return {
+                  ...candidateRest,
+                  incident: {
+                    ...incident,
+                    severityPoints: cleaned.residualSeverity,
+                    history: cleaned.history,
+                  },
+                };
+              }),
             },
             code: 'OK',
             data: {
@@ -2359,64 +2924,182 @@ const animalCareEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'OK',
-            data: {
-              herdId,
-              tankMachineId: herd.tankMachineId ?? null,
-              tankTempC,
-              cooler,
-              ambientC,
-              requiredCapacityCPerTick,
-              holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick,
-              dumpShare: milkTank.dumpShare,
-              ...(() => {
-                const hold = milkHoldStatus(herd, state.clock.ticks);
-                return {
-                  milkHoldActive: hold.active,
-                  milkHoldUntilTick: hold.untilTick,
-                  milkHoldRemainingTicks: hold.remainingTicks,
-                };
-              })(),
-              antibioticScreenPositive: herd.antibioticScreenPositive === true,
-              milkingsPerDay: herd.milkingsPerDay ?? 2,
-              missedMilkings: herd.missedMilkings ?? 0,
-              milkingsToday: herd.milkingsToday ?? 0,
-              milkingQueued: herd.milkingQueued === true,
-              lastMilkDay: herd.lastMilkDay ?? null,
-              scc: herd.scc ?? 100,
-              mastitis: herd.mastitis ?? 0,
-              withdrawalTicksRemaining: checkLivestockSaleAllowed(
-                herd.id,
-                herd.treatments ?? [],
-                state.clock.ticks,
-              ).withdrawalTicksRemaining,
-              parlorQualified: (state.labour?.workers ?? []).some(
-                (worker) =>
-                  worker.employed &&
-                  operatorQualifiedForOperation(state, worker.id, 'milking'),
-              ),
-              ...(() => {
-                const reference =
-                  checkLivestockSaleAllowed(
-                    herd.id,
-                    herd.treatments ?? [],
-                    state.clock.ticks,
-                  ).withdrawalTicksRemaining > 0
-                    ? 'manage_livestock action=treat'
-                    : herd.antibioticScreenPositive === true
-                      ? 'manage_livestock action=milk_screen'
-                      : 'manage_workforce action=specialty';
-                return validateRegisteredToolReference(reference).ok
-                  ? { enablingTool: reference }
-                  : {};
-              })(),
-            },
+            data: dairyStatusData(state, herd, context),
           };
         }
         return { state, code: 'VALIDATION_ERROR', data: { action } };
       },
     },
   },
+  {
+    order: 94.6,
+    tool: {
+      name: 'get_dairy_status',
+      domain: 'livestock',
+      action: 'get_dairy_status',
+      phase: '*',
+      prerequisite: 'livestock',
+      description:
+        'Read-only bulk-tank cold chain status for one dairy herd in any phase: tank temperature, installed vs required cooler capacity, graded dump share, milk hold, SCC/mastitis, withdrawal and parlor qualification.',
+      invoke: (state, args, context) => {
+        const input = asRecord(args);
+        const herdId = stringArgAny(input, 'herdId', 'herd_id');
+        const herd =
+          herdId.length > 0
+            ? state.livestock.find(
+                (candidate) =>
+                  candidate.id === herdId &&
+                  candidate.speciesId === 'dairy_cow',
+              )
+            : state.livestock.find(
+                (candidate) => candidate.speciesId === 'dairy_cow',
+              );
+        if (herd === undefined) {
+          return { state, code: 'UNKNOWN_HERD', data: { herdId } };
+        }
+        return {
+          state,
+          code: 'OK',
+          data: dairyStatusData(state, herd, context),
+        };
+      },
+    },
+  },
 ];
+
+/** Shared bulk-tank/hold/withdrawal readout for `get_dairy_status`. */
+function dairyStatusData(
+  state: FarmState,
+  herd: HerdState,
+  context?: { readonly seed?: string },
+): Record<string, unknown> {
+  const boundTank =
+    herd.tankMachineId === undefined
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === herd.tankMachineId,
+        );
+  const cooler = coolerForHerdWithTank({
+    herd: herd as HerdState & { cooler?: HerdCoolerState },
+    ...(boundTank === undefined ? {} : { tank: boundTank }),
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
+  // Single temperature authority: bulkTankObservation owns tankTempC and
+  // dumpShare (same source as the sale gate); never re-derive a mean here.
+  const milkTank = bulkTankObservation([herd]);
+  const tankTempC = milkTank.tankTempC;
+  const ambientC = weatherForRunDay({
+    seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+    climate: state.climate,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+    events: state.events,
+    tick: state.clock.ticks,
+  }).tMaxC;
+  const requiredCapacityCPerTick = requiredCoolerCapacityCPerTick(
+    ambientC,
+    tankTempC,
+  );
+  const hold = milkHoldStatus(herd, state.clock.ticks);
+  const withdrawal = checkLivestockSaleAllowed(
+    herd.id,
+    herd.treatments ?? [],
+    state.clock.ticks,
+  );
+  // The same component/SCC settlement multiplier and grade label the collect
+  // and sale paths apply, published ahead of milking so the agent can see what
+  // the next load is worth before collecting.
+  const herdScc = herd.scc ?? 100;
+  const predictedComponents = deriveMilkComponents({
+    daysInMilk: herd.lactationDay ?? 0,
+    scc: herdScc,
+    mastitisCases: herd.mastitis ?? 0,
+    ...(() => {
+      const multiplier = persistedRationOutputMultiplier(
+        herd.speciesId,
+        herd.feedLot,
+        herd.daysSinceBirth,
+      );
+      return multiplier === undefined
+        ? {}
+        : { rationOutputMultiplier: multiplier };
+    })(),
+    ...(tmrTopDressActive(herd, state.clock)
+      ? { tmrTopDressActive: true }
+      : {}),
+  });
+  const predictedPricing = milkComponentPricing({
+    ...predictedComponents,
+    scc: herdScc,
+    ...(herd.antibioticScreenPositive === undefined
+      ? {}
+      : { antibioticScreenPositive: herd.antibioticScreenPositive }),
+  });
+  const predictedGrade = predictedPricing.rejected
+    ? null
+    : milkGrade({
+        fatPct: predictedPricing.fatPct,
+        proteinPct: predictedPricing.proteinPct,
+        scc: herdScc,
+      }).grade;
+  const reference =
+    withdrawal.withdrawalTicksRemaining > 0
+      ? 'manage_livestock action=treat'
+      : herd.antibioticScreenPositive === true
+        ? 'manage_livestock action=milk_screen'
+        : 'manage_workforce action=specialty';
+  return {
+    herdId: herd.id,
+    milkKgPerDay:
+      Math.round(
+        dailyMilkKg(
+          {
+            id: herd.id,
+            daysInMilk: herd.lactationDay ?? 0,
+            peakYieldKg: calibratedPeakYieldKg(),
+            somaticCellCount: herd.scc ?? 100,
+            mastitisCases: herd.mastitis ?? 0,
+          },
+          herd.milkingsPerDay ?? 2,
+        ) * 1000,
+      ) / 1000,
+    tankMachineId: herd.tankMachineId ?? null,
+    tankTempC,
+    cooler,
+    ambientC,
+    requiredCapacityCPerTick,
+    holdsTarget: cooler.capacityCPerTick >= requiredCapacityCPerTick,
+    dumpShare: milkTank.dumpShare,
+    milkHoldActive: hold.active,
+    milkHoldUntilTick: hold.untilTick,
+    milkHoldRemainingTicks: hold.remainingTicks,
+    antibioticScreenPositive: herd.antibioticScreenPositive === true,
+    milkingsPerDay: herd.milkingsPerDay ?? 2,
+    missedMilkings: herd.missedMilkings ?? 0,
+    milkingsToday: herd.milkingsToday ?? 0,
+    milkingQueued: herd.milkingQueued === true,
+    lastMilkDay: herd.lastMilkDay ?? null,
+    scc: herd.scc ?? 100,
+    mastitis: herd.mastitis ?? 0,
+    milkFatPct: predictedPricing.fatPct,
+    milkProteinPct: predictedPricing.proteinPct,
+    componentMultiplier: predictedPricing.componentMultiplier,
+    sccDiscount: predictedPricing.sccDiscount,
+    netPriceMultiplier: predictedPricing.netMultiplier,
+    milkGrade: predictedGrade,
+    milkRejected: predictedPricing.rejected,
+    withdrawalTicksRemaining: withdrawal.withdrawalTicksRemaining,
+    parlorQualified: (state.labour?.workers ?? []).some(
+      (worker) =>
+        worker.employed &&
+        operatorQualifiedForOperation(state, worker.id, 'milking'),
+    ),
+    ...(validateRegisteredToolReference(reference).ok
+      ? { enablingTool: reference }
+      : {}),
+  };
+}
 
 /** Shared prerequisite note so native tool callers see animal care gates. */
 const PREREQUISITE_NOTE =

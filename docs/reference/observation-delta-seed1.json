@@ -1,0 +1,37 @@
+{
+  "kind": "observation-delta-reference",
+  "schemaVersion": 1,
+  "driver": "scripted_direct_tool",
+  "seed": "1",
+  "action": {
+    "tool": "order_input",
+    "args": {
+      "product": "seed-corn",
+      "quantity": 400
+    },
+    "code": "OK"
+  },
+  "baseline": {
+    "noticeCount": 0,
+    "workOrderCount": 0,
+    "cashCents": 10000000
+  },
+  "delta": {
+    "isDeltaPayload": true,
+    "fromTick": 0,
+    "toTick": 0,
+    "noticeCountDelta": 0,
+    "workOrderCountDelta": 1,
+    "financeDelta": {
+      "cashCents": -360
+    },
+    "postedCashCents": -360,
+    "noticesAdded": [],
+    "noticesAddedBeyondCap": [],
+    "noticesEvictedIds": []
+  },
+  "checks": {
+    "deltaPayload": true,
+    "cashDeltaMatchesPosting": true
+  }
+}

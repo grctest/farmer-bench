@@ -198,7 +198,7 @@ describe('NEW-01 parlor session release', () => {
     expect(result.data).toMatchObject({
       cowsInSession: STALLS,
       stalls: STALLS,
-      enablingTool: 'end_day',
+      enablingTool: 'advance_one_day',
     });
     expect(result.state).toBe(state);
   });

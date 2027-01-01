@@ -1,5 +1,6 @@
 /** Acceptance: auction reachability, parcel feature disclosure and eligibility gates. */
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { createSoil } from '../../src/farmbench/engine/soil.ts';
 import {
@@ -18,7 +19,7 @@ function firstFieldRow(data: unknown): Record<string, unknown> {
 
 // @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
 describe('land fixes: auctions and observation', () => {
-  test('every parcel has a reachable catalog auction lot with soil truth', async () => {
+  test('every unheld parcel has a reachable catalog auction lot with soil truth', async () => {
     const session = createSession(await createRun({ seed: 'land-fix-lots' }));
     const result = await invokeTool(session, 'get_land_auctions', {});
     expect(result.code).toBe('OK');
@@ -29,8 +30,9 @@ describe('land fixes: auctions and observation', () => {
         };
       }
     ).landAuctions.lots;
+    // The starting lease holds home_place_40, so it is not advertised as a lot.
+    expect(lots.some((lot) => lot.parcelId === 'home_place_40')).toBe(false);
     for (const parcelId of [
-      'home_place_40',
       'river_bottom_80',
       'hill_quarter_160',
       'irrigated_120',
@@ -53,7 +55,7 @@ describe('land fixes: auctions and observation', () => {
       ...run,
       state: {
         ...run.state,
-        clock: { ...run.state.clock, day: 125 },
+        clock: clockAtTick((125 - 1) * 4),
       },
     });
     const before = session.run.state;
@@ -78,11 +80,7 @@ describe('land fixes: auctions and observation', () => {
       ...run,
       state: {
         ...run.state,
-        clock: {
-          ...run.state.clock,
-          day: 255,
-          ticks: (255 - 1) * 4,
-        },
+        clock: clockAtTick((255 - 1) * 4),
       },
     });
     const fractional = await invokeTool(session, 'bid_on_land_auction', {
@@ -106,7 +104,7 @@ describe('land fixes: auctions and observation', () => {
     const run = await createRun({ seed: 'land-fix-rent-bid' });
     const session = createSession({
       ...run,
-      state: { ...run.state, clock: { ...run.state.clock, day: 255 } },
+      state: { ...run.state, clock: clockAtTick((255 - 1) * 4) },
     });
     const reserve = await invokeTool(session, 'bid_on_land_auction', {
       auctionId: 'auction_river_bottom_rent',

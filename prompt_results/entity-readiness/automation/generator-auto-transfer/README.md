@@ -7,23 +7,24 @@ configuration and `lat.md/` were not modified.
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical support).**
 
-- **Technical support (source-verified):** the purchase → `installGenerator`
-  (20 kW, 200 L) → power/load gate → Night rule path → condition/service →
-  observation/alert → NAV/settlement loop is present and wired end to end.
-  One Medium state-inconsistency defect is verified open: a bound `security`
-  rule makes a carried outage night wear the transfer switch twice (F-01).
-  Several Low helper/message drift findings are also open.
-- **Economic result (source-derived, not runtime-probed):** the asset has zero
-  direct revenue and its own `security` rule is honestly notice-only. Its
-  recurring 160,000¢/yr maintenance plus 0.1 h/day (180¢/day, 65,700¢/yr) paid
-  labour exceeds the expected avoided loss from outages in a 365-day run unless
-  the farm also operates powered assets with a large enough avoided cost. A
-  standing rule with no executed effect is not profitability.
-- **Runtime:** no fixed-seed dispatcher probe was run (not authorized in this
-  pass). No runtime-success claim is made; all positive claims below are
-  **source-verified** only.
+- **Technical support (source- and focused-test-verified):** the purchase →
+  `installGenerator` (20 kW, 200 L) → power/load gate → Night rule path →
+  condition/service → observation/alert → NAV/settlement loop is present and
+  wired end to end. All six audit findings are implemented and covered by the
+  focused regression suite: single switch wear on a carried outage night,
+  blocker-specific power recovery, reserve-scaled low-fuel alerting, sanitized
+  farm-wide asset links, full-basis resale accounting, and derived top-level
+  power-status recovery tooling.
+- **Economic result (source-derived):** the asset has zero direct revenue and
+  its own `security` rule is honestly notice-only. Its recurring 160,000¢/yr
+  maintenance plus 0.1 h/day (180¢/day, 65,700¢/yr) paid labour exceeds the
+  expected avoided loss from outages in a 365-day run unless the farm also
+  operates powered assets with a large enough avoided cost. This is an economic
+  result, not an unimplemented mechanic.
+- **Runtime:** focused unit and public-tool regression tests were run and pass.
+  A fixed-seed 365-day dispatcher run was not performed.
 
 ## Persona and fixed parameters
 
@@ -44,22 +45,23 @@ configuration and `lat.md/` were not modified.
 | `installGenerator(20, 200)` call at purchase | source-verified |
 | Night rule → asset binding → `applyAutomationEffect` | source-verified |
 | Notice-only effect with a live indirect power seam | source-verified |
-| 0.05 L/kW-night burn (1 L/night at 20 kW) and two-night alert | source-verified (alert reachability Low, F-03) |
-| Condition decay, service cost, threshold and stop-at-zero | source-verified; double-wear defect F-01 open |
+| 0.05 L/kW-night burn (1 L/night at 20 kW) and reserve-scaled alert | source-verified; F-03 implemented and verified |
+| Condition decay, service cost, threshold and stop-at-zero | source-verified; single-wear path F-01 implemented and verified |
 | NAV bucket, forced-liquidation haircut, cash/ledger | source-verified |
 | Observation/alert wiring and live callers | source-verified |
-| Runtime dispatcher success | **not probed** |
+| Focused public-tool and Night regression paths | focused tests pass (7/7) |
+| Full 365-day dispatcher run | **not probed** |
 
 ## Findings overview
 
-| Id | Severity | Summary |
-|---|---|---|
-| F-01 | Medium | Bound `security` rule causes double condition wear on a carried outage night |
-| F-02 | Medium | `POWER_UNAVAILABLE` always names `refuel_generator`, even when the blocker is a worn switch, no generator, or load > capacity |
-| F-03 | Low | Two-night reserve alert needs <2 L, i.e. ~199 outage nights from the 200 L install reserve |
-| F-04 | Low | `buyAutomationAsset` persists caller `linkedId` on farm-wide kinds including `generator_auto_transfer` |
-| F-05 | Low | `sellAutomationAsset` credits only proceeds, stranding book value in the `equipment` account |
-| F-06 | Low | `get_power_status` top-level `enablingTool` is unconditionally `settle_power_export` |
+| Id | Severity | Summary | Status |
+|---|---|---|---|
+| F-01 | Medium | Bound `security` rule causes double condition wear on a carried outage night | Implemented and verified |
+| F-02 | Medium | `POWER_UNAVAILABLE` always names `refuel_generator`, even when the blocker is a worn switch, no generator, or load > capacity | Implemented and verified |
+| F-03 | Low | Two-night reserve alert needs <2 L, i.e. ~199 outage nights from the 200 L install reserve | Implemented and verified |
+| F-04 | Low | `buyAutomationAsset` persists caller `linkedId` on farm-wide kinds including `generator_auto_transfer` | Implemented and verified |
+| F-05 | Low | `sellAutomationAsset` credits only proceeds, stranding book value in the `equipment` account | Implemented and verified |
+| F-06 | Low | `get_power_status` top-level `enablingTool` is unconditionally `settle_power_export` | Implemented and verified |
 
 Full detail, exact fixes and regression scenarios are in
 [findings-and-fixes.md](findings-and-fixes.md).

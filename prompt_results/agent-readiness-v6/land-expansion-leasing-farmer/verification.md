@@ -114,3 +114,58 @@ distinct found: 55
   behaviour marked **not re-probed**).
 - Profitability of the persona: no 365-day run executed.
 - `bun test` / full check chain: not run by instruction.
+
+---
+
+## Implementation verification (2026-12-31)
+
+Static/probe verification after implementing the six findings. Every command was
+run with `timeout 180`, on targeted files only (no full suite, no directory
+sweeps, no builds).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-land-expansion-leasing-farmer.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/notice-dodging-tenant-farmer.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/debt-spiral-underwriting.test.ts tests/unit/agent-readiness-crossfile.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/covenant-marker-cure.test.ts` | passes (covenant marker cure) |
+| `bunx biome check <12 touched files>` | 0 errors (warnings only) |
+
+### Existing targeted suites that show pre-existing, out-of-scope failures
+
+These failures predate this implementation pass and are outside LAND-01..06
+scope:
+
+- `tests/unit/engine/p1-lien-covenants.test.ts` — `settle_elevator` returns
+  `UNIT_MISMATCH` instead of `SALE_REQUIRES_LIEN_RELEASE`.
+- `tests/unit/engine/land-auctions-rent-renegotiation.test.ts` — catalog
+  calibration release-gate metadata failures.
+- `tests/unit/engine/agent-readiness-wave-f.test.ts` — insurance indemnity
+  coverage test.
+- `tests/unit/tools/registry-inventory.test.ts` — canonical list diff from other
+  added tools (not `negotiate_lease`, which was removed as a deliberate fix).
+- `tests/unit/entity-readiness/workers-landlord.test.ts` — two LAND-06
+  negotiation-standing tests fail on `open_negotiation` (unrelated to lease
+  renegotiation); LAND-08 passes.
+
+### New regression tests
+
+`tests/unit/agent-readiness-v6-land-expansion-leasing-farmer.test.ts`:
+
+- LAND-01: one canonical registration; `negotiate_lease` resolves via
+  `resolveToolName`; both names leave one pending request.
+- LAND-02: caller-proposed rent ignored (`ignoredArgs`), engine rent applied;
+  second request same year refused; fair rent anchored to `baseAnnualRentCents`.
+- LAND-03: `terminate_lease` retires field/parcel; invariants pass; orphaned
+  leased field rejected by `assertStateInvariants`.
+- LAND-04: collateral-sale marker flows to
+  `covenantInputsFromState.collateralSoldWithoutConsent` and
+  `covenantResults` breach.
+- LAND-05: owned parcel pledge blocks `sell_land` with
+  `SALE_REQUIRES_LIEN_RELEASE`; payoff + release unblocks; unpledged sale is
+  unaffected.
+- LAND-06: term-loan balance drives `debt_to_asset_above_0_70` and
+  `CREDIT_DENIED` for government-direct; unlevered farm passes.

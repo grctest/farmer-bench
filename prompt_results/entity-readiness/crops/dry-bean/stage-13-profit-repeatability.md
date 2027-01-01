@@ -38,3 +38,9 @@ NAV; check a second season on the rotation; check guard paths fail safely.
 **Not verifiable for economics** (no fixed-seed 365-day runtime probe). Source shows the
 storage-loss guard path does not fire for dry beans (F-01). Technical support is partial;
 profitability cannot be inferred from the catalog reference.
+
+## Post-implementation addendum (2027-01-01)
+
+F-01 is fixed: the storage-spoilage loop now charges dry-bean `lb` lots, so the guard path
+reaches NAV/ledger. Verdict: **Fully functional** for the technical path; the fixed-seed
+365-day economic probe was not executed.

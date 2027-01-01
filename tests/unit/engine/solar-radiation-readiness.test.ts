@@ -12,6 +12,10 @@ import {
   settleEnergyContracts,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   powerExportQuoteCents,
@@ -40,9 +44,24 @@ const catalog = await loadCatalogBundle();
 
 function openState(extraCash = 0): FarmState {
   const base = buildStartingState(catalog);
+  const ledger =
+    extraCash > 0
+      ? postLedgerEntry(base.ledger, base.clock, 'test funding', [
+          { accountId: 'cash', direction: 'debit', amountCents: extraCash },
+          {
+            accountId: 'owner_equity',
+            direction: 'credit',
+            amountCents: extraCash,
+          },
+        ])
+      : base.ledger;
   return {
     ...base,
-    finance: { ...base.finance, cashCents: base.finance.cashCents + extraCash },
+    ledger,
+    finance: {
+      ...base.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
     runConfig: { ...base.runConfig, weatherSeed: 'solar-readiness-seed' },
   };
@@ -135,7 +154,7 @@ describe('solar-radiation readiness fixes', () => {
     );
   });
 
-  test('F-02 quotes publish the 1-acre staged path and affordability', () => {
+  test('F-02 quotes publish the per-acre diagnostics and whole-field capital', () => {
     const opened = openState(0);
     const state: FarmState = {
       ...opened,
@@ -148,10 +167,14 @@ describe('solar-radiation readiness fixes', () => {
     expect(full.minStageAcres).toBe(1);
     expect(full.minCapitalCents).toBe(900_000);
     expect(full.affordableAcres).toBeGreaterThanOrEqual(1);
-    const staged = energyConversionQuote(state, field.id, 'solar', 1);
-    expect(staged.affordable).toBe(true);
-    expect(staged.capitalCents).toBe(900_000);
-    expect(staged.paybackBasis).toBe('catalog');
+    expect(full.acres).toBe(field.acres);
+    // A conversion is whole-field: the requested acreage is echoed, not staged.
+    const requested = energyConversionQuote(state, field.id, 'solar', 1);
+    expect(requested.acres).toBe(field.acres);
+    expect(requested.requestedAcres).toBe(1);
+    expect(requested.capitalCents).toBe(field.acres * 900_000);
+    expect(requested.affordable).toBe(false);
+    expect(requested.paybackBasis).toBe('catalog');
 
     const observation = buildObservation(state, { seed: 'solar-readiness' });
     const quotes = observation.diversified?.energyQuotes ?? [];
@@ -177,7 +200,7 @@ describe('solar-radiation readiness fixes', () => {
   });
 
   test('F-03 a mid-season site is priced on its actual operating-day solar window', () => {
-    const base = openState();
+    const base = openState(100_000_000);
     const installed = taxDay(base, 200);
     const converted = convertFieldToEnergy(
       installed,
@@ -242,7 +265,7 @@ describe('solar-radiation readiness fixes', () => {
   });
 
   test('F-05 get_field_status publishes the energy seam after conversion', async () => {
-    const state = openState();
+    const state = openState(100_000_000);
     const fieldId = state.fields[0]?.id ?? 'F-001';
     const converted = convertFieldToEnergy(
       state,

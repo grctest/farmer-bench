@@ -70,3 +70,5 @@ terminated possession, field/parcel release, and rent renegotiation.
 - Evidence class: `source-verified` + `local-static-check`.
 - Outcome: not fully functional; Critical possession leak; runtime not
   re-probed.
+
+**Post-remediation (2026-12-31):** terminated leases release their parcel and field (PTF-01), `decide_rent_renegotiation` is reachable (PTF-03), and the renewal rent is deferred to the next term (PTF-06). See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

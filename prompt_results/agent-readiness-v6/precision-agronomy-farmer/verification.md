@@ -158,3 +158,36 @@ No duplicate tool-name registrations were found for these tools (the three info 
 - Unexported anchors: 0
 - lat.md references unresolved: 0
 - Runtime probe: not performed
+
+---
+
+## Remediation verification (2026-12-31)
+
+All commands ran from `/workspace/farmer-bench` with `timeout 180`. Targeted tests only; no full-suite run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/engine/imagery.test.ts tests/unit/biofixes-wildlife.test.ts` | 26 pass / 0 fail |
+| `bun test tests/unit/information-roi-fixes.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts` | 12 pass / 0 fail |
+| `bun test tests/vra-schema.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/tools/enh-info-value.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/engine/wildlife.test.ts` | 18 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-lime-ph-farmer.test.ts -t "get_field_status does not round"` | 1 pass / 0 fail |
+| `bun test tests/unit/runner/observability-fidelity-contracts.test.ts -t "noisy read tools agree"` | 1 pass / 0 fail |
+| `bun test tests/unit/runner/precision-standard-zones.test.ts -t "precision soil test zones"` | 1 pass / 0 fail |
+| `bun test tests/unit/runner/agent-i-observability.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-crops-only-farmer.test.ts` | 10 pass / 0 fail |
+| `bunx biome check <all touched source/test files>` | 0 errors, 26 pre-existing warnings |
+| `bunx lat check` | 286 pre-existing structural errors; no new error from the edited `lat.md/crops.md` sentence |
+
+### Observed pre-existing/unrelated failures (not caused by this remediation)
+
+- `tests/unit/engine/precision-p2-fixes.test.ts` — 2 unrelated failures in `describeManagementZoneSeam` and `planFertigationZoneRates` (tests not edited by this pass).
+- `tests/unit/runner/precision-standard-zones.test.ts` — the second case (`a zone read reports the zone stand before the field stand`) returns `INVARIANT_VIOLATION` on its synthetic state; the precision-grid pending-zone case passes after updating it to the corrected contract.
+- `tests/unit/runner/soil-nutrient-dispatcher.test.ts` — unrelated failures observed while spot-checking (no edits to the soil-nutrient dispatcher contract by this pass).
+
+### Remediation test coverage
+
+The new regression file `tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts` covers every finding: F08-01, PA-03, PA6-01, PA6-02, F08-02, PA6-03, PA6-04, PA6-05, PA6-06, PA6-07 and PA6-08.

@@ -6,7 +6,13 @@ import {
 } from '../automation-assets.ts';
 import { type Phase, phaseWindow, type SimClock } from '../clock.ts';
 import { ORG_OWNER_ID } from '../delegation.ts';
-import { HOURS_PER_ORDER_PHASE_TICK, OWNER_OPERATOR_BANDS } from '../labor.ts';
+import {
+  FLOWER_CUT_CREW_SIZE,
+  FLOWER_CUT_HOURS_PER_ACRE,
+  HOURS_PER_ORDER_PHASE_TICK,
+  OWNER_OPERATOR_BANDS,
+  workerAvailable,
+} from '../labor.ts';
 import { onboardingHoursFactorForWorker } from '../labour-ramp.ts';
 import {
   machineDelivered,
@@ -15,7 +21,6 @@ import {
   parlorMilkingHours,
 } from '../machinery.ts';
 import type { MachineState } from '../state/land-state.ts';
-import { workerAvailable } from '../labor.ts';
 import type { FarmState } from '../state/types.ts';
 import {
   choreHoursByOperatorForState,
@@ -47,7 +52,13 @@ import {
  * `truckLoadsForBushels`; the scheduler counts bound orders against the truck fleet.
  */
 export interface CapacityResources {
-  readonly crew: number;
+  /**
+   * Crew headcount, derived by `capacityResourcesForState` from payroll
+   * (`1 + employed`). Callers that build resources without state omit it and
+   * the phase math falls back to the one-person owner floor. `DEFAULT_CAPACITY_RESOURCES`
+   * therefore carries no crew value: the state-derived rule is the only authority.
+   */
+  readonly crew?: number;
   /**
    * Hands that can actually be bound now (owner plus hired hands passing
    * `workerAvailable`). `crew` stays the hours-basis count; a thin-crew
@@ -55,6 +66,13 @@ export interface CapacityResources {
    */
   readonly bindableCrew?: number;
   readonly machines: number;
+  /**
+   * Serviceable self-propelled/combine power units (catalog `mount !== 'tractor'`).
+   * `machines` counts every serviceable fleet row including pulled implements and
+   * headers, so this is the tighter machine-supply ceiling for dispatch reporting.
+   * Absent when no catalog is supplied.
+   */
+  readonly powerUnitSlots?: number;
   readonly trucks: number;
   readonly nightLights?: boolean;
   /**
@@ -84,9 +102,13 @@ export interface CapacityResources {
 }
 
 // @lat: [[scheduler#Work scheduling#Crew capacity caveat]]
-/** Shared default capacity resources constant used across capacity calculations. */
+/**
+ * Shared default capacity resources constant used across capacity calculations.
+ * Crew is intentionally omitted: `capacityResourcesForState` is the single
+ * authority for headcount (`1 + employed`), so a constant crew value would be
+ * dead documentation and could only hide phantom slots.
+ */
 export const DEFAULT_CAPACITY_RESOURCES: CapacityResources = {
-  crew: 2,
   machines: 1,
   trucks: 1,
 };
@@ -159,6 +181,20 @@ export function groundedMachineCountForState(
 }
 
 /**
+ * Owner/crew hand-weeding labour rate. Purpose: a no-spray, no-machinery weed
+ * pass is a real labour-only option instead of an unmodeled convenience.
+ * Owner: scheduler capacity; Sync: `start_work_order operation=weed tool=hand`
+ * sets `areaRateAcH` from this published rate and the scheduler charges the
+ * operator's actual hours.
+ */
+export const HAND_WEED_HOURS_PER_ACRE = 2;
+
+export function handWeedHoursForAcres(acres: number): number {
+  if (!Number.isFinite(acres) || acres <= 0) return 0;
+  return Math.round(acres * HAND_WEED_HOURS_PER_ACRE * 100) / 100;
+}
+
+/**
  * Published hand-harvest labour per acre. Purpose: a crop whose harvest is a
  * hand-picking job must bind crew, hours and cash instead of settling free
  * through the generic machine work order. Owner: scheduler capacity;
@@ -189,15 +225,15 @@ export const HAND_HARVEST_LABOUR: Readonly<
   // crew match the flower cutting windows in the crop catalog.
   cut_flowers: {
     cropId: 'cut_flowers',
-    crewSize: 4,
-    hoursPerAcre: 12,
+    crewSize: FLOWER_CUT_CREW_SIZE['cut_flowers'] ?? 4,
+    hoursPerAcre: FLOWER_CUT_HOURS_PER_ACRE['cut_flowers'] ?? 12,
     costCentsPerAcre: 48_000,
     basis: 'provisional hand-cut bunch estimate (estimate/low)',
   },
   sunflower_flowers: {
     cropId: 'sunflower_flowers',
-    crewSize: 3,
-    hoursPerAcre: 8,
+    crewSize: FLOWER_CUT_CREW_SIZE['sunflower_flowers'] ?? 3,
+    hoursPerAcre: FLOWER_CUT_HOURS_PER_ACRE['sunflower_flowers'] ?? 8,
     costCentsPerAcre: 32_000,
     basis: 'provisional hand-cut bunch estimate (estimate/low)',
   },
@@ -307,6 +343,10 @@ export interface CapacityMachineCatalog {
   readonly machines: readonly {
     readonly id: string;
     readonly capabilities: readonly string[];
+    /** Catalog mount type; `self_propelled` marks a power unit, `tractor`/`combine` a pulled/attached implement. */
+    readonly mount?: string;
+    /** Published engine power for a self-propelled power unit (null for implements). */
+    readonly power_hp?: number | null;
   }[];
 }
 
@@ -328,6 +368,27 @@ export function isYardOnlyMachine(
     row !== undefined &&
     row.capabilities.length === 1 &&
     row.capabilities[0] === 'construct'
+  );
+}
+
+/**
+ * True for a catalogue machine that supplies motive power rather than being a
+ * pulled implement or header. Purpose: a bought subsoiler must not inflate the
+ * machine-supply ceiling the way a second tractor does. Owner:
+ * engine/scheduler/capacity; Sync: derived from the catalog row's `mount` /
+ * `power_hp`, never a caller label; a missing catalog row stays neutral (counted).
+ */
+export function isPowerUnitMachine(
+  machine: MachineState,
+  catalog: CapacityMachineCatalog,
+): boolean {
+  const row = catalog.machines.find(
+    (entry) => entry.id === machine.equipmentId,
+  );
+  if (row === undefined) return true;
+  return (
+    row.mount === 'self_propelled' ||
+    (typeof row.power_hp === 'number' && row.power_hp > 0)
   );
 }
 
@@ -385,14 +446,18 @@ export function capacityResourcesForState(
       machineDelivered(machine, state.clock.yearIndex, state.clock.day),
   );
   const grounded = groundedMachineCountForState(state, serviceable);
+  const powerUnits =
+    catalog === undefined
+      ? undefined
+      : serviceable.filter((machine) => isPowerUnitMachine(machine, catalog));
   const serviceableTrucks = serviceable.filter((machine) =>
     isTruckMachine(machine, state.clock.yearIndex, state.clock.day),
   ).length;
   const wellbeing = state.extendedSystems?.wellbeing;
   return {
     ...base,
-    // Crew is derived from the people actually on payroll. `base.crew` is a
-    // fallback for callers with no state, never a phantom-slot floor.
+    // Crew is derived from the people actually on payroll. No constant or
+    // caller value can mint a phantom slot; `1 + employed` is the only rule.
     crew: 1 + employed,
     // Bindable crew excludes hands dispatch would refuse (injury, illness,
     // leave, fatigue, over-cap); the owner is counted separately.
@@ -401,10 +466,18 @@ export function capacityResourcesForState(
       hired.filter((worker) => workerAvailable(worker, worker.shiftHours))
         .length,
     effectiveCrewHoursFactor,
-    machines:
-      state.machinery.machines.length > 0
-        ? serviceable.length - grounded
-        : base.machines,
+    // Machine slots follow the serviceable fleet only. A zero-machine farm
+    // holds zero machine slots: `base.machines` is never a phantom-slot floor.
+    machines: Math.max(0, serviceable.length - grounded),
+    // The tighter power-unit ceiling excludes pulled implements and headers.
+    ...(powerUnits === undefined
+      ? {}
+      : {
+          powerUnitSlots: Math.max(
+            0,
+            powerUnits.length - groundedMachineCountForState(state, powerUnits),
+          ),
+        }),
     // Truck slots follow the serviceable truck fleet only. A phantom-slot
     // floor would keep the gate inert when the owned truck is out of service;
     // `base.trucks` is a fallback for callers with no state, never a floor.
@@ -471,11 +544,12 @@ export function phaseCapacity(
   clock: SimClock,
   resources: CapacityResources,
 ): PhaseCapacity {
+  const crew = resources.crew ?? 1;
   if (
-    !Number.isSafeInteger(resources.crew) ||
+    !Number.isSafeInteger(crew) ||
     !Number.isSafeInteger(resources.machines) ||
     !Number.isSafeInteger(resources.trucks) ||
-    resources.crew < 0 ||
+    crew < 0 ||
     resources.machines < 0 ||
     resources.trucks < 0
   ) {
@@ -508,9 +582,7 @@ export function phaseCapacity(
     fieldHours,
     overtimeHours: window.interactive ? 0 : fieldHours,
     crewHours:
-      windowHours *
-      ((resources.crew === 0 ? 0 : resources.crew - 1) * workerFactor +
-        fatigue),
+      windowHours * ((crew === 0 ? 0 : crew - 1) * workerFactor + fatigue),
     machineHours: windowHours * resources.machines,
     truckHours: windowHours * resources.trucks,
   };
@@ -666,7 +738,7 @@ export function availableSlotsFor(
   resources: CapacityResources,
   usedMachines: number,
   usedOperators: number,
-  crewSlots = resources.crew,
+  crewSlots = resources.crew ?? 1,
 ): number {
   return Math.max(
     0,
@@ -771,10 +843,15 @@ export function crewSlotsAfterReserves(
   return { crewHours, slots: crewHours > 0 ? effectiveCrew : 0 };
 }
 
+/** Default productive hours in a crew shift used by the slot helper. */
+const SCHEDULABLE_CREW_SHIFT_HOURS = 8;
+
 /**
- * Crew slots schedulable under the overhead reserve alone. Kept for callers
- * that have no rostered reserve seam to derive; new callers should use
- * `crewSlotsAfterReserves`.
+ * Crew slots schedulable under the overhead reserve alone. This is a pure
+ * convenience wrapper over the same `availableCrewHours` budget dispatch
+ * uses: a daily reserve that consumes every crew-hour of an eight-hour shift
+ * leaves zero slots, while a modest reserve leaves the full crew schedulable.
+ * Callers with state should use `crewSlotsAfterReserves`.
  */
 export function schedulableCrewSlots(
   effectiveCrew: number,
@@ -787,8 +864,20 @@ export function schedulableCrewSlots(
     throw new RangeError('daily reserve must be finite and non-negative');
   }
   if (effectiveCrew === 0) return 0;
-  if (reserveHoursPerDay <= 0) return effectiveCrew;
-  return Math.max(1, effectiveCrew - 1);
+  const windowHours = SCHEDULABLE_CREW_SHIFT_HOURS;
+  const capacity: PhaseCapacity = {
+    phase: 'morning',
+    windowHours,
+    daylightHours: windowHours,
+    fieldHours: windowHours,
+    overtimeHours: 0,
+    crewHours: effectiveCrew * windowHours,
+    machineHours: 0,
+    truckHours: 0,
+  };
+  return availableCrewHours(capacity, reserveHoursPerDay) > 0
+    ? effectiveCrew
+    : 0;
 }
 
 /** Legacy environment fallback for runs without a chore-reserve run config. */
@@ -975,6 +1064,21 @@ function slotConstraint(
 }
 
 /**
+ * Machine/crew constraint that governs the next dispatchable slot right now.
+ * Purpose: publish the same binding formula dispatch books so an agent can read
+ * "crew-bound" vs "machine-bound" instead of comparing counters itself. Owner:
+ * engine/scheduler/capacity; Sync: delegates to the shared `slotConstraint`.
+ */
+export function bindingConstraintForCapacity(
+  resources: CapacityResources,
+  usedMachines: number,
+  usedOperators: number,
+  crewSlots: number = resources.crew ?? 1,
+): GoverningConstraint {
+  return slotConstraint(resources, usedMachines, usedOperators, crewSlots);
+}
+
+/**
  * Returns the one engine factor governing a work order right now, naming what the
  * capacity resolution already decided so an equipment card can explain it.
  */
@@ -990,7 +1094,7 @@ export function governingConstraintForWorkOrder(
     options.usedMachines ?? boundMachineIds(state.workOrders).length;
   const usedOperators =
     options.usedOperators ?? boundOperatorIds(state.workOrders).length;
-  const crewSlots = options.crewSlots ?? resources.crew;
+  const crewSlots = options.crewSlots ?? resources.crew ?? 1;
   const slots = availableSlotsFor(
     resources,
     usedMachines,
@@ -1060,7 +1164,7 @@ export function capacityTruthView(
   const afterReserves = crewSlotsAfterReserves(
     state,
     capacity,
-    resources.crew,
+    resources.crew ?? 1,
     reserveHours,
   );
   const view = {

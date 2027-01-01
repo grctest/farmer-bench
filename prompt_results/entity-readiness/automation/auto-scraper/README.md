@@ -7,21 +7,33 @@ source-derived.
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (technical support); economically not viable in a single
+365-day season at the 60-head minimum under current pricing.**
 
-- **Technical support: implemented end to end in source.** Purchase and scale
-  gate, rule bind, Night execution, the 0.6× housing-manure residue with a
-  matching storage credit, condition wear, service, power gating, observation,
-  NAV and resale all resolve to live callers. Two High economic/capacity defects
-  remaining High/Medium/Low findings (AS-M1..AS-M3, AS-L1..AS-L5). No Critical
-  blocker or direct money mint was found in the `auto_scraper` path.
+- **Technical support: implemented end to end and all findings remediated.**
+  Purchase and scale gate, rule bind, Night execution, the 0.6× housing-manure
+  residue with a matching storage credit, condition wear, service, power
+  gating, observation, NAV and resale all resolve to live callers. The original
+  findings (AS-M1..AS-M3, AS-L1..AS-L5) are now implemented and verified by
+  targeted regression tests; no High/Medium/Low finding remains open and no
+  Critical blocker or direct money mint was found in the `auto_scraper` path.
+  See `Implementation status` in
+  [findings-and-fixes.md](findings-and-fixes.md).
 - **Economic result: not viable in a single 365-day season at the 60-head
-  minimum under current pricing.** The published 240,000¢/yr service figure
-  understates the engine's actual wear cycle (one condition point per working
-  Night; a full-condition repair costs one annual fee, so a continuously
-  working scraper is repaired ~3.65 times a year), and the 0.25 h/day cash
-  labour upkeep plus the still-required hands exceed the value of the 1 h/day
-  capacity saving (see [12-profit-repeatability.md](12-profit-repeatability.md)).
+  minimum under current pricing.** The wear cycle is now normalized to one
+  annual maintenance basis per 365 working Nights (AS-M2), so the earlier
+  ~3.65× re-billing overstatement is gone; capital and upkeep still dominate
+  the 0.75 h/day net capacity credit (see
+  [12-profit-repeatability.md](12-profit-repeatability.md)). This is an
+  economics finding, not an implementation gap.
+
+> Post-implementation note (2026-12-30): the source tree already carried the
+> AS-M1, AS-M2, AS-L1, AS-L2, AS-L3 and partial AS-L4 remediations. This pass
+> fixed the remaining AS-M3 shared-default-rule overwrite and AS-L4 head-based
+> `linkedId` invariant coverage, corrected the AS-L5 `lat.md/providers.md`
+> mapping, added `tests/unit/engine/auto-scraper-readiness.test.ts`, and
+> re-verified all findings with targeted tests. The original 2026-12-28 audit
+> text below is preserved as the audit record.
 
 ## Evidence classes
 
@@ -55,6 +67,10 @@ proof that today's source still behaves identically.
 | 12 | Profit, invariants, repeatability | Source-verified arithmetic; economic non-viability; state survives year boundary |
 
 ## Findings
+
+> All eight findings below were implemented and verified on 2026-12-30. See
+> `Implementation status` in [findings-and-fixes.md](findings-and-fixes.md)
+> for the fix, evidence and behavior change per id.
 
 - **AS-M1 (High)** — unbound or worn-out assets still receive the net
   `hoursSavedPerDay` capacity credit while the Night loop charges the

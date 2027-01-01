@@ -1,5 +1,9 @@
 # Stage 2 — Rights
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** `buy_water_right` (`M/A/E`) with `fieldId`, catalog `sourceId`, `acres`, `years` and
 the capacity-regression acknowledgement; `test_well` (`M/A/E`) for condition/service.
 

@@ -1,5 +1,35 @@
 # Prompt 38 — The direct channel farmer
 
+## Post-implementation verdict (2026-12-31)
+
+**Implemented and verified — every originally flagged direct-channel finding
+(1–12) is now enforced and covered by regression tests and a fresh seed-1
+dispatcher probe.** Specifically:
+
+- A settled direct sale books its own same-day delivery and earns the on-time
+  +2 standing credit, so the next sale prices from the blended standing
+  (`511 → 513`); `nextStanding` now publishes the blended score the next sale
+  reads.
+- Crop-scoped `get_market_channels` reads the writer's day-scoped counter key
+  (`soldToday 100`, `remainingCapacity 500` after a 100-bu sale).
+- `CAPACITY_EXCEEDED` names `advance_one_day`; `CERTIFICATION_REQUIRED` names
+  `apply_certification`; `gateSatisfied` is false while the annual records are
+  incomplete and the channel row publishes `recordsComplete`, `expectedRecords`
+  and `premiumPayable`.
+- `buildObservation` now carries a `directChannels` slice and
+  `catalogues.channels` publishes premium, capacity and labour terms.
+- Livestock direct sales scale the premium by standing and only accept products
+  a channel explicitly lists (`product_ids`); `sell_direct` rejects contract
+  channels; caller `premiumPct` is accepted and echoed in `ignoredArgs`; and
+  `direct_local` publishes a premium/capacity/labour profile.
+
+The original audit verdict below is retained verbatim as the pre-fix baseline.
+The only remaining caveat is tooling, not behaviour: the catalog hash changed
+with the `markets.json` update, so `tests/golden/canary-hashes.ts` is stale until
+`bun run golden:update` is run.
+
+## Audit verdict (pre-fix baseline, 2026-12-29)
+
 Audit of `prompts/sales-prompts/38-direct-channel-farmer.md` against the current tree.
 Re-derived 2026-12-29 with source verification and fixed-seed (`--seed 1`) dispatcher probes.
 

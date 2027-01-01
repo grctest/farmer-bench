@@ -54,3 +54,5 @@ rent and NAV from the actual opening (not a hypothetical tenant setup).
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: orientation works from source; runtime not re-probed.
+
+**Post-remediation (2026-12-31):** `get_lease_status` now publishes the effective per-acre rent, the catalog rate and the rent discount factor (PTF-11), so this stage is fully observable. See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

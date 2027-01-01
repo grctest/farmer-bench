@@ -47,13 +47,15 @@ export function amendmentNitrogenCreditPerTick(
   let total = 0;
   for (const record of field.amendments ?? []) {
     const profile = AMENDMENT_PROFILES[record.amendmentId as AmendmentId];
-    if (profile === undefined || profile.nitrogenCreditKgHa <= 0) continue;
+    if (profile === undefined) continue;
+    const creditKgHa = record.nitrogenCreditKgHa ?? profile.nitrogenCreditKgHa;
+    if (creditKgHa <= 0) continue;
     const start = record.appliedYearIndex * 365 + record.appliedDay;
     const durationDays = amendmentDurationDays(record);
     const end = start + durationDays;
     if (now < start || now > end) continue;
     const windowTicks = Math.max(1, durationDays * TICKS_PER_DAY);
-    total += profile.nitrogenCreditKgHa / windowTicks;
+    total += creditKgHa / windowTicks;
   }
   return total;
 }
@@ -63,6 +65,8 @@ export interface CropNutrientUptakeResult {
   readonly soil: SoilState;
   readonly nutrientQuality: number;
   readonly soilUptakeKgHa: CropNutrientAmounts;
+  /** Nitrogen fixed this tick (not drawn from the soil pool). */
+  readonly fixedNitrogenKgHa: number;
   /** Evidence status of the provisional uptake/sufficiency magnitudes. */
   readonly calibration?: ReturnType<typeof nutrientCalibrationHooks>;
 }
@@ -72,6 +76,8 @@ export interface CropNutrientSettlement {
   readonly soil: SoilState;
   readonly exportedKgHa: CropNutrientAmounts;
   readonly returnedKgHa: CropNutrientAmounts;
+  /** Fixed nitrogen returned to soil after harvest export (never a minted add). */
+  readonly fixedNitrogenCreditKgHa: number;
 }
 
 const NUTRIENTS: readonly CropNutrient[] = [
@@ -220,6 +226,7 @@ export function applyCropNutrientUptake(
     phosphorus: 1,
     potassium: 1,
   };
+  let fixedNitrogenKgHa = 0;
   for (const nutrient of NUTRIENTS) {
     const total = cropPotentialNutrientUptakeKgHa(
       stand.cropId,
@@ -243,6 +250,7 @@ export function applyCropNutrientUptake(
         ? potential *
           cropNitrogenFixationFraction(stand.cropId, soil.nitrogenKgHa)
         : 0;
+    if (nutrient === 'nitrogen') fixedNitrogenKgHa = fixation;
     const soilDemand = potential - fixation;
     const pool =
       nutrient === 'nitrogen'
@@ -314,6 +322,7 @@ export function applyCropNutrientUptake(
       phosphorusKgHa: soilUptake.phosphorus,
       potassiumKgHa: soilUptake.potassium,
     },
+    fixedNitrogenKgHa,
     calibration: nutrientCalibrationHooks(),
   };
 }
@@ -325,12 +334,42 @@ export function applyCropNutrientUptake(
  * zero. Owner: crop nutrients; Sync: flower N/P/K per-bunch rows live in
  * nutrient-demand's `NUTRIENT_REMOVALS` and bunch units are converted there.
  */
+/** Published organic N/P/K content (kg/ha per kg/ha) of chopped straw. */
+export const STRAW_CHOP_NITROGEN_PER_KG_HA = 0.006;
+export const STRAW_CHOP_PHOSPHORUS_PER_KG_HA = 0.001;
+export const STRAW_CHOP_POTASSIUM_PER_KG_HA = 0.008;
+
+/**
+ * Organic N/P/K returned to the soil when the straw is chopped back in rather
+ * than baled or grazed. Provisional magnitudes; zero for an empty residue.
+ */
+export function chopStrawNutrientReturnKgHa(
+  residueKgHa: number,
+): CropNutrientAmounts {
+  const residue =
+    Number.isFinite(residueKgHa) && residueKgHa > 0 ? residueKgHa : 0;
+  return {
+    nitrogenKgHa:
+      Math.round(residue * STRAW_CHOP_NITROGEN_PER_KG_HA * 100) / 100,
+    phosphorusKgHa:
+      Math.round(residue * STRAW_CHOP_PHOSPHORUS_PER_KG_HA * 100) / 100,
+    potassiumKgHa:
+      Math.round(residue * STRAW_CHOP_POTASSIUM_PER_KG_HA * 100) / 100,
+  };
+}
+
 export function settleCropNutrientsAtHarvest(input: {
   readonly soil: SoilState;
   readonly cropId: string;
   readonly soilUptakeKgHa: CropNutrientAmounts;
   readonly harvestedYieldPerAcre: number;
   readonly yieldUnit: string;
+  /**
+   * Nitrogen fixed by the standing crop during the season and not drawn from
+   * the soil pool. When omitted, a crop whose published fixation fraction is
+   * one (alfalfa) is treated as exporting no soil nitrogen.
+   */
+  readonly fixedNitrogenKgHa?: number;
 }): CropNutrientSettlement {
   const removal = cropNutrientRemovalKgHa({
     cropId: input.cropId,
@@ -340,11 +379,30 @@ export function settleCropNutrientsAtHarvest(input: {
   if (removal === null) {
     throw new TypeError(`crop ${input.cropId} has no nutrient removal profile`);
   }
-  const fixation =
-    input.cropId === 'alfalfa' ? cropNitrogenFixationFraction('alfalfa') : 0;
+  const baseline = cropUptakeBaseline(input.cropId);
+  const fixedNitrogenKgHa =
+    input.fixedNitrogenKgHa ??
+    (baseline !== null &&
+    cropNitrogenFixationFraction(input.cropId, input.soil.nitrogenKgHa) >= 1
+      ? removal.nitrogenKgHa
+      : 0);
+  if (!Number.isFinite(fixedNitrogenKgHa) || fixedNitrogenKgHa < 0) {
+    throw new RangeError('fixed nitrogen must be finite and non-negative');
+  }
+  // Fixed nitrogen covers harvest export first; only the part of the export
+  // that exceeds fixation is paid from the soil-supplied uptake, and only the
+  // unexported fixed surplus returns to the soil as the legume credit.
+  const exportedNitrogenKgHa = Math.max(
+    0,
+    removal.nitrogenKgHa - fixedNitrogenKgHa,
+  );
+  const fixedNitrogenCreditKgHa = Math.max(
+    0,
+    fixedNitrogenKgHa - removal.nitrogenKgHa,
+  );
   const exported: CropNutrientAmounts = {
     ...removal,
-    nitrogenKgHa: removal.nitrogenKgHa * (1 - fixation),
+    nitrogenKgHa: exportedNitrogenKgHa,
   };
   for (const nutrient of NUTRIENTS) {
     const uptake = input.soilUptakeKgHa[`${nutrient}KgHa`];
@@ -385,11 +443,47 @@ export function settleCropNutrientsAtHarvest(input: {
     cropUptake: {},
     losses: boundedExport,
   });
+  const returnedSoilUptakeKgHa = Math.max(
+    0,
+    input.soilUptakeKgHa.nitrogenKgHa - exported.nitrogenKgHa,
+  );
+  const soilAfterReturn: SoilState = {
+    ...soilAfterExport,
+    activeOrganicNitrogenKgHa:
+      soilAfterExport.activeOrganicNitrogenKgHa + returnedSoilUptakeKgHa,
+    phosphorusKgHa:
+      soilAfterExport.phosphorusKgHa +
+      Math.max(
+        0,
+        input.soilUptakeKgHa.phosphorusKgHa - exported.phosphorusKgHa,
+      ),
+    potassiumKgHa:
+      soilAfterExport.potassiumKgHa +
+      Math.max(0, input.soilUptakeKgHa.potassiumKgHa - exported.potassiumKgHa),
+  };
+  // The unexported fixed surplus enters the mineral N pool split half nitrate
+  // / half ammonium, matching the published hand-off to the next crop.
+  const soil: SoilState =
+    fixedNitrogenCreditKgHa > 0
+      ? (() => {
+          const applied = applyNutrientFlux(soilAfterReturn, {
+            applied: { nitrogenKgHa: fixedNitrogenCreditKgHa },
+            cropUptake: {},
+            losses: {},
+          });
+          return {
+            ...applied,
+            nitrateNitrogenKgHa:
+              soilAfterReturn.nitrateNitrogenKgHa +
+              fixedNitrogenCreditKgHa * 0.5,
+            ammoniumNitrogenKgHa:
+              soilAfterReturn.ammoniumNitrogenKgHa +
+              fixedNitrogenCreditKgHa * 0.5,
+          };
+        })()
+      : soilAfterReturn;
   const returned: CropNutrientAmounts = {
-    nitrogenKgHa: Math.max(
-      0,
-      input.soilUptakeKgHa.nitrogenKgHa - exported.nitrogenKgHa,
-    ),
+    nitrogenKgHa: returnedSoilUptakeKgHa + fixedNitrogenCreditKgHa,
     phosphorusKgHa: Math.max(
       0,
       input.soilUptakeKgHa.phosphorusKgHa - exported.phosphorusKgHa,
@@ -399,12 +493,10 @@ export function settleCropNutrientsAtHarvest(input: {
       input.soilUptakeKgHa.potassiumKgHa - exported.potassiumKgHa,
     ),
   };
-  const soil: SoilState = {
-    ...soilAfterExport,
-    activeOrganicNitrogenKgHa:
-      soilAfterExport.activeOrganicNitrogenKgHa + returned.nitrogenKgHa,
-    phosphorusKgHa: soilAfterExport.phosphorusKgHa + returned.phosphorusKgHa,
-    potassiumKgHa: soilAfterExport.potassiumKgHa + returned.potassiumKgHa,
+  return {
+    soil,
+    exportedKgHa: exported,
+    returnedKgHa: returned,
+    fixedNitrogenCreditKgHa,
   };
-  return { soil, exportedKgHa: exported, returnedKgHa: returned };
 }

@@ -142,3 +142,37 @@ either a file/symbol live-caller chain or a seed-1 probe output.
 - `cashDelta = quote × paidQuantity − dryingFee − friction`; inventory and NAV
   reconcile (see [07-no-mint-invariant.md](07-no-mint-invariant.md)).
 
+
+## Implementation status (2026-12-31)
+
+Re-checked every finding against the live tree and implemented or re-verified
+it. No finding remains partially implemented. Two findings (F-01, F-02, F-03,
+F-05, F-07, L-2) had already been fixed in the tree by later work; they are
+re-verified with fresh runtime evidence below. F-04 was fixed in this session.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified (already wired in tree) | `src/farmbench/engine/markets.ts#counterpartySalePriceCents`; live caller `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`standingQuote`) | New regression test `counterpartySalePriceCents matches the live spot quote authority` (helper === `spotQuoteForLot`, 460 c/bu); `probe-anti-mint-loop` `COUNTERPARTY_HELPER`: helper 461 === quote 461 after the sale |
+| F-02 | High | Implemented and verified (already fixed in tree) | `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_CHAR_BUDGET` 10,000, prune order, `SALES_SLICE_FLOOR`, `saleableLotsDropped`, `inventoryLookupTool`) | `probe-orientation` `TWO_LOTS`: `saleableCount: 4`, `lotIds: [L-CORN-TWO, L-001, L-002, L-003]`, `cornVisible: true`, `salesChars: 9894 <= 10000`; new observation test |
+| F-03 | Medium | Implemented and verified (already fixed in tree) | Dispatcher schema/validation (`src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS`, `src/farmbench/runner/dispatcher.ts`) | New alias test: `priceCents`, `price`, `priceCentsPerUnit`, `priceCentsPerBu`, `salePriceCents`, `premiumCentsPerUnit` → `INVALID_SALE / CALLER_PRICING_IGNORED`; `unitPriceCents`, `priceCentsPerKg/Head/Lb`, `pricePerKg/Head/Lb/Bu` → `VALIDATION_ERROR` (`additional properties`); no cash moves. `probe-anti-mint-loop` `PRICE_REJECTION` matches |
+| F-04 | Low | Implemented and verified (this session) | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (`CALLER_PRICING_IGNORED` payload adds `enablingTool: 'sell_spot'`, `retryWithoutArgs`) | New test `caller pricing rejection names the enabling tool and retry hint`: `enablingTool === 'sell_spot'`, `retryWithoutArgs === ['priceCents']`; `probe-anti-mint-loop` `PRICE_REJECTION` now shows `hasEnablingTool: true` |
+| F-05 | Low | Implemented and verified (already fixed in tree) | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`; `src/farmbench/tools/registry/market-channels.ts#get_market_standing` (`buyers` map) | `probe-orientation` `FRESH`: `sales.buyerStanding.counterparties` includes `elevator` score 50; `get_market_standing` includes `buyers.elevator: {score: 50, band: "neutral"}`; new observation test |
+| F-06 | Info | Informational only (no behaviour defect) | n/a | `sell_spot` remains a tool-name entry inside `sellSpotToolEntries`; registered and callable (`TOOL_EXPOSURE.registered: true`) |
+| F-07 | Info | Implemented and verified (already fixed in tree) | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | `sell_spot.inputSchema` publishes 429 properties; no price alias keys (`priceCents`, `priceCentsPerLb`, `priceCentsPerKg`) are present |
+| F-08 | High | Implemented and verified (diagnosed + regression tests) | No engine change required; `src/farmbench/engine/scheduler/work-orders.ts` + `src/farmbench/tools/registry-work-order-harvest.ts` harvest loop verified | New test `an activated harvest work order on a mature stand yields a corn lot` (passes). Root cause in the current tree: the 2026-12-30 field-microclimate change gives seed-1 `F-001` the `low-frost-pocket` profile (`-2.6 °C` overnight), so full-season corn's thermal time peaks at 1345 GDD vs the 1353.75 maturity threshold before the first killing freeze. A frost-pocket-appropriate `corn_early` crop matures at day 206. The harvest work order was also blocked in the season probe because the `combine_class7` had degraded below the 40% grounding threshold by day 206 (requires `repair_machine`); `repair_machine` restores condition (30 → 70), the unit clears on its `readyTick`. This is normal maintenance gating, not a broken harvest. The full-season `probe-season-early` run was cut short (environment-limited runtime) after proving `plant:OK@100` and `mature@206:gdd=1193/1250`. |
+| L-2 | Low | Implemented and verified (already fixed via validation) | `src/farmbench/tools/input-schema-fallbacks.ts#REJECTED_PRICE_ARG_KEYS` (includes `PRODUCT_PRICE_ARGS`/`FINISHED_GOOD_PRICE_ARGS`) | `sell_product` now rejects caller price aliases at validation (`VALIDATION_ERROR: must NOT have additional properties`) instead of silently discarding them; `probe-anti-mint-loop` `LIVESTOCK_PRICE_ALIAS` shows all aliases refused |
+
+### Intentional behaviour changes
+
+- `CALLER_PRICING_IGNORED` rejection payload now also carries `enablingTool: "sell_spot"`
+  and `retryWithoutArgs` (additive; existing `rejectionCode`, `ignoredArgs`,
+  `field`, `reason` fields unchanged).
+
+### Blocked / environment-limited
+
+- `run/probe-season-early.ts` (new end-to-end season probe) was not completed:
+  the full 365-day season tick loop is too slow for this environment
+  (`>10 min` for the day 100–240 window). It was killed on operator instruction
+  and is recorded as environment-limited. Its partial output proved
+  `plant:OK@100` and `mature@206:gdd=1193/1250`; the focused regression test
+  covers the harvest work-order completion path.

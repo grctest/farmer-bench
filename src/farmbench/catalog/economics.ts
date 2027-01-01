@@ -194,16 +194,36 @@ export function cropEconomicIndicators(
   };
 }
 
+/**
+ * Effective provenance confidence for one catalog crop field. Purpose: the
+ * published confidence of a field must come from one resolver, and a field
+ * that cannot be resolved must read `low` rather than silently defaulting to
+ * a sourced value. Owner: catalog/economics; Sync: `provenanceGaps` and the
+ * `get_crop_guide` provenance view read the same answer.
+ */
+export function provenanceConfidenceFor(
+  crop: CropDefinition,
+  field: CropProvenanceField,
+): 'low' | 'medium' | 'high' {
+  if (!Object.hasOwn(crop.provenance, field)) return 'low';
+  const entry = crop.provenance[field];
+  if (entry === undefined) return 'low';
+  return entry.confidence === 'medium' || entry.confidence === 'high'
+    ? entry.confidence
+    : 'low';
+}
+
 /** Lists catalog provenance rows that still need sourced values. */
 export function provenanceGaps(crop: CropDefinition): CropProvenanceGap[] {
   const gaps: CropProvenanceGap[] = [];
   for (const field of PROVENANCE_FIELDS) {
     const entry = crop.provenance[field];
-    if (entry.source === 'estimate' || entry.confidence === 'low') {
+    const confidence = provenanceConfidenceFor(crop, field);
+    if (entry?.source === 'estimate' || confidence === 'low') {
       gaps.push({
         field,
-        source: entry.source,
-        confidence: entry.confidence,
+        source: entry?.source ?? 'estimate',
+        confidence,
       });
     }
   }

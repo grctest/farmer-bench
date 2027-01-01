@@ -152,11 +152,10 @@ describe('w4 refuge programmes fail closed', () => {
       refugeAcres: 10,
       refugeTotalAcres: 100,
     });
-    expect(attested.code).toBe('REFUGE_REQUIRED');
-    expect((attested.data as Record<string, unknown>)['ignoredArgs']).toEqual([
-      'refugeAcres',
-      'refugeTotalAcres',
-    ]);
+    expect(attested.code).toBe('REFUGE_SHORTFALL');
+    expect((attested.data as Record<string, unknown>)['refugeSource']).toBe(
+      'attested',
+    );
     const short = stateWithRefugeContract(['refuge_record'], {
       refugeAcres: 10,
       refugeTotalAcres: 100,
@@ -174,6 +173,43 @@ describe('w4 refuge programmes fail closed', () => {
     expect(refugeOrderGate(persisted, 'seed-corn').code).toBe('OK');
   });
 
+  test('a later short attestation is refused even after compliant refuge is persisted', () => {
+    const compliant = stateWithRefugeContract(['refuge_record'], {
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
+    });
+    const later = refugeOrderGate(compliant, 'seed-corn', {
+      refugeAcres: 5,
+      refugeTotalAcres: 100,
+    });
+    expect(later.code).toBe('REFUGE_SHORTFALL');
+    expect((later.data as Record<string, unknown>)['refugeSource']).toBe(
+      'attested',
+    );
+  });
+
+  test('refuge evidence from another programme cannot satisfy this one', () => {
+    const state = stateWithRefugeContract(['refuge_record']);
+    const otherProgramme: FarmState = {
+      ...state,
+      inventory: state.inventory.map((lot) =>
+        lot.id === 'L-W4-SEED'
+          ? {
+              ...lot,
+              specialtyIdentity: {
+                programmeId: 'high_oleic_soybean',
+                refugeAcres: 50,
+                refugeTotalAcres: 100,
+              },
+            }
+          : lot,
+      ),
+    };
+    expect(refugeOrderGate(otherProgramme, 'seed-corn').code).toBe(
+      'REFUGE_REQUIRED',
+    );
+  });
+
   test('input ordering and the market read publish the refuge requirement', () => {
     const state = stateWithRefugeContract(['refuge_record']);
     const ordered = invoke('order_input', state, {
@@ -188,6 +224,24 @@ describe('w4 refuge programmes fail closed', () => {
     const terms = data['refugeTerms'] as Record<string, unknown>;
     expect(terms['requiredRefugePct']).toBe(REQUIRED_REFUGE_PCT);
     expect(terms['enablingTool']).toBe('order_input');
+  });
+
+  test('order_input evaluates the current attestation end-to-end', () => {
+    const first = stateWithRefugeContract(['refuge_record']);
+    const accepted = invoke('order_input', first, {
+      product: 'seed-corn',
+      quantity: 10,
+      refugeAcres: 20,
+      refugeTotalAcres: 100,
+    });
+    expect(['OK', 'PARTIAL_FILL']).toContain(accepted.code);
+    const rejected = invoke('order_input', accepted.state, {
+      product: 'seed-corn',
+      quantity: 10,
+      refugeAcres: 5,
+      refugeTotalAcres: 100,
+    });
+    expect(rejected.code).toBe('REFUGE_SHORTFALL');
   });
 
   test('a neutral rationing cap is not a named shock', () => {
@@ -423,6 +477,8 @@ describe('w4 limit orders do not pretend to fill', () => {
     const session = createSession(run);
     const before = session.run.state.finance.cashCents;
     const result = await invokeTool(session, 'place_limit_order', {
+      productId: 'corn',
+      quantity: 100,
       priceCents: 500,
       expiresDay: 10,
     });

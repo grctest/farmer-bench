@@ -126,3 +126,43 @@ proposed positive/negative regression.
 - D-F1: the `state.dryer`-absent provisional fallback is unreachable on the
   Night path because `autoGrainDrying` early-returns with `AUTOMATION_NO_DRYER`;
   the remaining unit-named fallback is dead. No active defect.
+
+## Implementation status (2026-12-31)
+
+All seven findings are resolved. Every item is implemented and verified by a
+targeted test or probe run in this environment, except GDC-F7 which is resolved
+as an intentional design choice (the finding's own second option).
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| GDC-F1 | High | Implemented and verified | `src/farmbench/engine/automation-effects.ts#autoGrainDrying` (fuel now `dryerBatchFuelGallons(plan.acceptedBu, lot.moisturePct - targetPct, DRYER_FUEL_GALLONS_PER_BU_PER_POINT)`) | `tests/unit/engine/grain-dryer-controller-readiness.test.ts` GDC-F1 (3 tests); `/tmp/probe-gdc-f1.ts` before 140,434c / after 218,410c for a 7,000 bu 20 % lot with a 500 bu/h dryer (manual 450 gal = 218,410c) |
+| GDC-F2 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts#buy_automation` (`SCALE_NOT_MET` → `enablingTool: 'create_lease'`) | readiness test GDC-F2: 40-acre refusal names `create_lease`; 120-acre purchase returns `OK` |
+| GDC-F3 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (`AUTOMATION_NO_CASH` → `borrow_operating_line`); `automation-effects.ts#autoGrainDrying` cash note carries `enablingTool` | readiness test GDC-F3: map value + cash-poor Night note `enablingTool: 'borrow_operating_line'` |
+| GDC-F4 | Low | Implemented and verified | `src/farmbench/tools/registry-types.ts#TOOL_ARG_ALIASES` (`asset_id: 'assetId'`); `src/farmbench/tools/input-schema-fallbacks.ts#AUTOMATION_HANDLER_ARG_KEYS` (set/sell/service `asset_id`) | readiness test GDC-F4: provider schema exposes `asset_id`; `set_automation` binds via `asset_id` and `assetId`; unknown `asset_id` returns public `NOT_FOUND` (internal `UNKNOWN_ID`) |
+| GDC-F5 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (`AUTOMATION_DRYER_UNSERVICED`/`AUTOMATION_NO_DRYER_FUEL` → `manage_storage`); `automation-effects.ts#autoGrainDrying` fuel note carries `enablingTool`; new `src/farmbench/tools/registry/storage.ts#repairDryer` + `manage_storage action=repair_dryer` (wired to `infrastructure-assets.ts#serviceDryer`) | readiness test GDC-F5: map values, short-tank note `enablingTool: 'manage_storage'`, `repair_dryer` restores an out-of-service dryer for 15,000c and refuses with `NO_REPAIR_NEEDED` / `INSUFFICIENT_FUNDS` |
+| GDC-F6 | Low | Verified (already satisfied in tree) | No change required: `operations.ts#get_automation_status` already publishes `lastNight`; `automation.ts#runNightAutomations` already attaches `enablingTool` to `AUTOMATION_RULE_ADVISORY`; `NOTICE_TOOL_BY_CODE` already maps it to `set_automation` | readiness test GDC-F6 |
+| GDC-F7 | Low | Resolved as intentional design (documented) | None | Source: the engine prices no grid electricity consumption for any load (`POWER_BUY_CENTS_PER_KWH` is used only for standalone-solar export quotes); the controller's 8 kW is enforced as an availability/backup gate (`powerAvailable`/`automationLoadWithinBackup`) and outage generator fuel is metered (`advancePowerNight`). A 24/7 installed-kW charge would be a new, unrelated economic model. |
+
+### Additional correctness issue fixed in the same scope
+
+- **Persisted dryer repair seam was a dead end.** `infrastructure-assets.ts#serviceDryer`
+  had no live caller, and `dry_batch` answered `DRYER_BROKEN` with
+  `enablingTool: 'repair_infrastructure_asset'`, a tool that only repairs
+  `extendedSystems.infrastructure.assets` (never `state.dryer`). Added
+  `manage_storage action=repair_dryer` → `serviceDryer`, changed the manual
+  `DRYER_BROKEN` hint to `manage_storage`/`repair_dryer`, and updated the tool
+  description (`docs/reference/tools/storage.json`, `src/_astro/src/game/action-fields.ts`).
+  Verified by the readiness test and the updated DRYER-005 regression.
+
+### Intentional behavior changes and artifact impact
+
+- Night overflow fuel rises to match `dry_batch` (GDC-F1). Any committed golden
+  or reference artifact that exercises a Night-dried overflow lot would carry a
+  different fuel debit; no golden/reference artifact was regenerated (per
+  instruction). The 24-tick canary does not buy a controller, and the published
+  reference-year baseline is not re-derived here; the comparability impact is
+  limited to overflow Night drying fuel.
+- `set_automation` / `sell_automation` provider schemas now advertise the
+  canonical snake `asset_id` (alias expansion keeps `assetId` valid at the
+  validation boundary).
+- `manage_storage` gains a `repair_dryer` action (15,000c priced service).

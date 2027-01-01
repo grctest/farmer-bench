@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { SALES_SLICE_CHAR_BUDGET } from '../../../src/farmbench/engine/observe-views-slices.ts';
 import { visibleProfitOpportunities } from '../../../src/farmbench/engine/profit-opportunities.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
@@ -77,7 +78,7 @@ describe('per-persona sales observation slices', () => {
       phiViolated: true,
       wetHoldingHours: 30,
       wetHoldingLimitHours: 48,
-      enablingTool: 'sell_spot',
+      enablingTool: 'haul_load',
     });
     expect(row?.basePriceCentsPerUnit).toBe(500);
     expect(row?.gradeDiscountRate).toBeGreaterThan(0);
@@ -132,7 +133,10 @@ describe('per-persona sales observation slices', () => {
       id: 'FUT-1',
       markCents: expect.any(Number),
       marginAssetCents: expect.any(Number),
-      enablingTool: 'buy_futures',
+      expiryDay: 200,
+      expiryYearIndex: 0,
+      enablingTool: 'close_position',
+      rollEnablingTool: 'roll_futures',
     });
     expect(observation.sales?.marketPositions?.options[0]).toMatchObject({
       id: 'OPT-1',
@@ -171,9 +175,11 @@ describe('per-persona sales observation slices', () => {
     );
     expect(observation.sales?.parkedOrders?.[0]).toMatchObject({
       id: 'LO-1',
+      orderType: 'limit',
       limitCents: 450,
-      engineQuoteCents: 500,
+      engineQuoteCents: 490,
       crossing: true,
+      fillsAt: 'night_close',
       enablingTool: 'place_limit_order',
     });
   });
@@ -231,6 +237,7 @@ describe('per-persona sales observation slices', () => {
               status,
               listedYearIndex: 0,
               listedDay: 1,
+              relistCostCents: 7_500,
             },
           ],
         }),
@@ -342,8 +349,8 @@ describe('per-persona sales observation slices', () => {
     );
     expect(observation.sales?.culls?.[0]).toMatchObject({
       herdId: 'HERD-CULL',
-      cullClass: 'open_cow',
-      enablingTool: 'send_to_processing',
+      cullClass: 'dairy_cow',
+      enablingTool: 'manage_livestock action:sell',
     });
     expect(observation.sales?.culls?.[0]?.monthsLate).toBeGreaterThan(0);
     expect(
@@ -376,7 +383,7 @@ describe('per-persona sales observation slices', () => {
     expect(observation.sales?.disposal?.[0]).toMatchObject({
       herdId: 'HERD-DEAD',
       deadlineHours: expect.any(Number),
-      enablingTool: 'manage_livestock',
+      enablingTool: 'husbandry_task action:dispose',
     });
   });
 
@@ -412,9 +419,9 @@ describe('per-persona sales observation slices', () => {
           records: [
             {
               id: 'CHAIN-1',
-              chainId: 'grain',
-              dutyId: 'dry_before_storage',
-              status: 'missing',
+              chainId: 'crop-season',
+              dutyId: 'plant',
+              status: 'complete',
               yearIndex: 0,
               day: 1,
             },
@@ -428,8 +435,13 @@ describe('per-persona sales observation slices', () => {
     expect(observation.sales?.credentials?.identityPreserved[0]?.lotId).toBe(
       'LOT-IP',
     );
+    expect(observation.sales?.credentials?.chain?.complete).toBe(1);
+    expect(observation.sales?.credentials?.chain?.missing).toBeGreaterThan(0);
     expect(observation.sales?.credentials?.chain?.outstanding).toContain(
-      'dry_before_storage',
+      'soil-test',
+    );
+    expect(observation.sales?.credentials?.chain?.outstanding).not.toContain(
+      'plant',
     );
   });
 
@@ -520,7 +532,10 @@ describe('per-persona sales observation slices', () => {
         },
       }),
     );
-    expect(observation.sales?.customHire?.offers[0]).toMatchObject({
+    const posted = observation.sales?.customHire?.offers.find(
+      (offer) => offer.offerId === 'JOB-1',
+    );
+    expect(posted).toMatchObject({
       offerId: 'JOB-1',
       rateCents: 500,
       units: 8,
@@ -529,6 +544,9 @@ describe('per-persona sales observation slices', () => {
     });
     expect(observation.sales?.customHire?.buyerStanding).toEqual(
       expect.any(Number),
+    );
+    expect(observation.sales?.customHire?.ancillary.phaseCapCents).toEqual(
+      6000,
     );
   });
 });
@@ -638,10 +656,12 @@ describe('bounded and deterministic observation payload', () => {
     const first = buildObservation(state);
     const second = buildObservation(state);
     expect(first.sales).toEqual(second.sales);
-    expect(JSON.stringify(first.sales ?? {}).length).toBeLessThanOrEqual(900);
     expect(first.opportunities?.length).toBeLessThanOrEqual(8);
     expect(JSON.stringify(first.sales ?? {})).not.toContain('password');
     expect(JSON.stringify(first.sales ?? {})).not.toContain('secret');
+    expect(JSON.stringify(first.sales ?? {}).length).toBeLessThanOrEqual(
+      SALES_SLICE_CHAR_BUDGET,
+    );
   });
 
   test('every alert with a requires hint carries an enabling tool', () => {

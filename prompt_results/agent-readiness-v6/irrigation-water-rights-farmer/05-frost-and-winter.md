@@ -1,5 +1,9 @@
 # Stage 5 — Frost and winter
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** `manage_water_ops` (`M/A/E`, `frost`/`pivot`/`outlet`/`status`),
 `winterise_irrigation` (`M/A/E`), and `plant_field` (`*`) frost gates/overrides.
 

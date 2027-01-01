@@ -167,15 +167,29 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
                     fieldId: field.id,
                     profile: fieldWeatherProfileForField(field),
                   }).tMinC;
+            // The seeded run weather is the only frost authority: a caller
+            // cannot forge a -50C forecast to buy a guard on a warm night.
+            const ignoredArgs: string[] =
+              forecastMinC !== undefined &&
+              Math.abs(forecastMinC - seededForecastMinC) > 1e-9
+                ? ['forecastMinC']
+                : [];
             const eligibility = frostProtectionEligibility({
               ...(frostCropId === undefined ? {} : { cropId: frostCropId }),
-              forecastMinC: forecastMinC ?? seededForecastMinC,
+              forecastMinC: seededForecastMinC,
             });
             if (!eligibility.eligible) {
               return {
                 state,
                 code: eligibility.code,
-                data: { fieldId, thresholdC: eligibility.thresholdC ?? null },
+                data: {
+                  fieldId,
+                  thresholdC: eligibility.thresholdC ?? null,
+                  forecastMinC: seededForecastMinC,
+                  ...(ignoredArgs.length === 0
+                    ? {}
+                    : { ignoredArgs, callerForecastMinC: forecastMinC }),
+                },
               };
             }
             const result = armFrostProtection(
@@ -185,14 +199,19 @@ export const waterOpsToolEntries: readonly OrderedToolDefinition[] = [
               frostCropId,
               {
                 ...(targetDay === undefined ? {} : { targetDay }),
-                ...(forecastMinC === undefined ? {} : { forecastMinC }),
+                forecastMinC: seededForecastMinC,
               },
             );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { ...result.data },
+                  data: {
+                    ...result.data,
+                    ...(ignoredArgs.length === 0
+                      ? {}
+                      : { ignoredArgs, callerForecastMinC: forecastMinC }),
+                  },
                 }
               : {
                   state: result.state,

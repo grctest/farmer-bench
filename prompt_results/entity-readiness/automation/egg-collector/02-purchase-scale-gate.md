@@ -37,3 +37,11 @@
 
 - `tests/unit/automation-fixes-rules.test.ts` "F7 scale gate counts only the enterprise the asset serves" asserts 200 layer head buys `egg_collector` and a 100-head beef herd does not buy the milker; "F8 a duplicate purchase is refused before cash moves". Cited as committed-artifact, not re-run.
 
+## Post-remediation note (2026-12-30)
+
+EC-F4 is implemented: `buy_automation` success data now carries the minted
+`assetId` (`AUTO-ASSET-<n>`), so `set_automation assetId=<that id>` succeeds
+without re-reading `get_automation_status`. Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts`
+("EC-F4 buy_automation returns the minted assetId").
+

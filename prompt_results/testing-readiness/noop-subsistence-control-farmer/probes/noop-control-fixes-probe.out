@@ -1,0 +1,4 @@
+F-04 v6.upkeep {"itemCount":3,"dueCount":1,"deferredCount":1,"debtProxyCents":1000,"debtPoints":5}
+F-05 dispatcher metadata {"steps":4,"requestedSteps":4,"outcome":"completed","navBasis":"holding","bankruptcyReason":null}
+F-06 reflect and sleep {"reflectionEntered":true,"reflectCode":"OK","dayCloseCode":"OK","sleepCode":"OK","wakeDay":3,"wakePhase":"morning"}
+F-07 noop band {"band":{"driverId":"noop_loop","minTerminalNavRatio":0,"maxTerminalNavRatio":1,"basis":"provisional-interim"},"acceptsLoss":true,"rejectsProfit":true}

@@ -77,19 +77,19 @@ describe('a full elevator no longer blocks a different receiver', () => {
     expect(remainingReceivingBu(elevator.state, 'spot_elevator', catalog)).toBe(
       0,
     );
-    expect(remainingReceivingBu(elevator.state, 'processor', catalog)).toBe(
-      8_000,
+    expect(remainingReceivingBu(elevator.state, 'coop_contract', catalog)).toBe(
+      6_000,
     );
 
     const secondTruck = invoke(
       'schedule_delivery',
       elevator.state,
-      { dest: 'processor', bushels: 6_000 },
+      { dest: 'coop_contract', bushels: 6_000 },
       context,
     );
     expect(secondTruck.code).toBe('OK');
-    expect(remainingReceivingBu(secondTruck.state, 'processor', catalog)).toBe(
-      2_000,
+    expect(remainingReceivingBu(secondTruck.state, 'coop_contract', catalog)).toBe(
+      0,
     );
 
     const overElevator = invoke(
@@ -132,18 +132,18 @@ describe('a full elevator no longer blocks a different receiver', () => {
     const full = invoke(
       'schedule_delivery',
       state,
-      { dest: 'direct_csa', bushels: 2_000 },
+      { dest: 'coop_contract', bushels: 6_000 },
       context,
     );
     expect(full.code).toBe('OK');
     const over = invoke(
       'schedule_delivery',
       full.state,
-      { dest: 'direct_csa', bushels: 1 },
+      { dest: 'coop_contract', bushels: 1 },
       context,
     );
     expect(over.code).toBe('SLOT_FULL');
-    expect(dataOf(over)['capacityBu']).toBe(2_000);
+    expect(dataOf(over)['capacityBu']).toBe(6_000);
     expect(over.state.inventory).toBe(full.state.inventory);
   });
 });

@@ -1,15 +1,27 @@
 /** Agent tools for agritourism, field-to-energy conversion and biogas. */
 
+import {
+  agritourismPhaseCapCents,
+  SEASON_ANCILLARY_CAP_CENTS,
+  seasonAncillaryRemainingCents,
+} from '../../engine/ancillary-income.ts';
+import { fishPondStatus } from '../../engine/animal-enterprises.ts';
 import { diversifiedObservationBlock } from '../../engine/coop-system.ts';
 import {
   AGRITOURISM_OFFERINGS,
+  AGRITOURISM_STANDING_DELTA_SCOPE,
   applyDigestate,
   BIOGAS_REVENUE_IS_FLAT,
   buildDigester,
   convertFieldToEnergy,
+  DIGESTATE_KG_PER_HEAD_PER_SEASON,
   DIGESTATE_PRODUCT_ID,
+  DIGESTATE_RATE_KG_PER_ACRE,
   DIGESTER_ANNUAL_REVENUE_CENTS,
+  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
   DIGESTER_MIN_HEAD,
+  DIVERSIFIED_DECOMMISSION_SHARE,
+  DIVERSIFIED_RESALE_SHARE,
   diversifiedDecommissionLiabilityCents,
   ENERGY_CONTRACTED_FLOOR_SHARE,
   ENERGY_ECONOMICS,
@@ -32,6 +44,7 @@ import {
   isAgritourismOffering,
   isEnergyFinancing,
   isEnergyTechnology,
+  MAX_AGRITOURISM_HEADS_PER_DAY,
   retireDiversifiedEnterprise,
   settleBiogasRevenue,
   settleEnergyContracts,
@@ -39,17 +52,28 @@ import {
   windSeasonMeanMs,
 } from '../../engine/diversified-enterprises.ts';
 import {
+  disposeFlowerLot,
   flowerDemandHeadroom,
   flowerEnterpriseBudget,
   flowerEnterpriseObservation,
   settleFloristDemand,
 } from '../../engine/flower-enterprise.ts';
+import { ledgerCostByEnterprise } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
+import { buildCompostPile, herdManureKg } from '../../engine/manure-storage.ts';
 import {
+  creditStandalonePowerSurplus,
   powerExportQuoteCents,
   settlePowerExport,
   standalonePowerSurplusKwh,
 } from '../../engine/power-system.ts';
+import {
+  AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+  AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+} from '../../engine/programs.ts';
+import { ownerHoursForState } from '../../engine/scheduler/capacity.ts';
+import { cancelWorkOrder } from '../../engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../engine/state/types.ts';
 import { weatherForRunDay } from '../../engine/weather.ts';
 import {
   asRecord,
@@ -91,9 +115,16 @@ function powerExportLienBlock(
   state: Parameters<typeof powerExportQuoteCents>[0],
 ): Record<string, unknown> | null {
   const applications = state.programsState?.applications ?? [];
+  // MEX-03: a legacy/manual pledge on the export meter id must block both
+  // export tools before the per-site loop, matching the documented guarantee.
+  const meterCheck = lienSaleGuard(applications, 'power_export');
+  if (!meterCheck.allowed) {
+    return {
+      reason: meterCheck.reason ?? 'pledged collateral needs a lien release',
+      enablingTool: meterCheck.enablingTool ?? 'pay_off_lien',
+    };
+  }
   const sites = state.extendedSystems?.diversified?.energySites ?? [];
-  // Only real pledgeable ids: the export meter is not a recorded collateral,
-  // so guarding the bare 'power_export' id could never fire.
   const blocked = sites
     .map((site) => lienSaleGuard(applications, site.id))
     .find((check) => !check.allowed);
@@ -126,6 +157,21 @@ function energySettlementLienBlock(
     reason: blocked.check.reason ?? 'pledged collateral needs a lien release',
     enablingTool: blocked.check.enablingTool ?? 'pay_off_lien',
   };
+}
+
+/**
+ * F-PE-10: this farm can carry a metered export balance at all — it has a
+ * power seam or at least one energy site that settles into the meter. Used as
+ * the `available` gate of `sell_power_export` / `settle_power_export` so a farm
+ * with no energy infrastructure is not offered a settlement that can only
+ * refuse; the match is deliberately broad so a zeroed meter (already settled)
+ * still reaches the specific refusal code instead of a generic phase gate.
+ */
+function exportMeterSurfaceAvailable(state: FarmState): boolean {
+  return (
+    state.extendedSystems?.power !== undefined ||
+    (state.extendedSystems?.diversified?.energySites?.length ?? 0) > 0
+  );
 }
 
 /** One metered-export settlement handler shared by the canonical name and its alias. */
@@ -164,15 +210,119 @@ function settlePowerExportTool(
     };
   }
   const code =
-    result.code === 'GRID_DOWN'
-      ? 'PRECONDITION_FAILED'
-      : alias && result.code === 'NO_POWER_EXPORT'
-        ? 'NOTHING_TO_SETTLE'
-        : result.code;
+    alias && result.code === 'NO_POWER_EXPORT'
+      ? 'NOTHING_TO_SETTLE'
+      : result.code;
   return {
     state,
     code,
     data: { ...result.data, ...quoteData, ignoredArgs, ...marker },
+  };
+}
+
+/**
+ * Retires every livestock herd while settling the state bound to them: live
+ * `herd_work` orders are cancelled, open herd-work sessions are closed,
+ * automation rules keyed to a retired herd are removed, and active genetics
+ * records are marked `culled`. Purpose: livestock retirement must leave no
+ * orphaned work order, session, rule or breeding record behind (F15-02).
+ * Owner: diversification tool layer. Sync: mirrors the apiary branch, which
+ * settles apiary seams and contracts on retirement.
+ */
+function retireLivestockEnterprise(
+  state: FarmState,
+  retiredHerdIds: readonly string[],
+): {
+  readonly state: FarmState;
+  readonly cancelledWorkOrderIds: readonly string[];
+  readonly closedSessionIds: readonly string[];
+  readonly removedAutomationRuleIds: readonly string[];
+  readonly culledGeneticsRecordIds: readonly string[];
+} {
+  const retired = new Set(retiredHerdIds);
+  const cancelledWorkOrderIds: string[] = [];
+  const workOrders = state.workOrders.map((order) => {
+    const herdId =
+      order.effectData?.kind === 'herd_work'
+        ? order.effectData.herdId
+        : order.enterpriseId;
+    if (
+      herdId === undefined ||
+      !retired.has(herdId) ||
+      (order.operation !== 'herd_work' &&
+        order.effectData?.kind !== 'herd_work') ||
+      order.status === 'complete' ||
+      order.status === 'cancelled' ||
+      order.status === 'failed'
+    ) {
+      return order;
+    }
+    cancelledWorkOrderIds.push(order.id);
+    return cancelWorkOrder(order, 'livestock_retired');
+  });
+
+  const herdWork = state.extendedSystems?.herdWork;
+  const closedSessionIds: string[] = [];
+  const sessions = (herdWork?.sessions ?? []).map((session) => {
+    if (!retired.has(session.herdId) || session.complete) return session;
+    closedSessionIds.push(session.id);
+    return { ...session, complete: true };
+  });
+
+  const rules = state.automation?.rules ?? [];
+  const removedAutomationRuleIds: string[] = [];
+  const keptRules = rules.filter((rule) => {
+    if (rule.herdId === undefined || !retired.has(rule.herdId)) return true;
+    removedAutomationRuleIds.push(rule.id);
+    return false;
+  });
+
+  const geneticsRecords = state.genetics?.records;
+  const culledGeneticsRecordIds: string[] = [];
+  const nextGeneticsRecords = geneticsRecords?.map((record) => {
+    if (record.status !== 'active' || !retired.has(record.herdId)) {
+      return record;
+    }
+    culledGeneticsRecordIds.push(record.id);
+    return { ...record, status: 'culled' as const };
+  });
+
+  const changed =
+    cancelledWorkOrderIds.length > 0 ||
+    closedSessionIds.length > 0 ||
+    removedAutomationRuleIds.length > 0 ||
+    culledGeneticsRecordIds.length > 0;
+
+  return {
+    state: changed
+      ? {
+          ...state,
+          livestock: [],
+          workOrders,
+          extendedSystems:
+            herdWork === undefined || state.extendedSystems === undefined
+              ? state.extendedSystems
+              : {
+                  ...state.extendedSystems,
+                  herdWork: { ...herdWork, sessions },
+                },
+          ...(state.automation === undefined
+            ? {}
+            : { automation: { ...state.automation, rules: keptRules } }),
+          ...(state.genetics === undefined || nextGeneticsRecords === undefined
+            ? {}
+            : {
+                genetics: {
+                  ...state.genetics,
+                  records: nextGeneticsRecords,
+                },
+              }),
+        }
+      : { ...state, livestock: [] },
+    cancelledWorkOrderIds,
+    closedSessionIds,
+    removedAutomationRuleIds,
+    culledGeneticsRecordIds,
   };
 }
 
@@ -188,18 +338,46 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'offer_agritourism',
       phase: 'M/A/E',
       description:
-        'Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts revenue and labour, bounded by season and daily headcount.',
+        'Host a seasonal agritourism offering (u_pick, farm_tours, school_visits, harvest_dinner). Posts engine-priced revenue and separate labour, bounded by season, daily headcount, the shared owner-hour budget and an agritourism phase cap. More than 20 daily heads needs an active non-crop liability policy covering 25,000c per head; optional neighbourId chooses which neighbour receives the standing delta. Supports dry_run for a non-mutating preflight.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          offeringId: { type: 'string' },
+          offering_id: { type: 'string' },
+          heads: { type: 'number' },
+          neighbourId: { type: 'string' },
+          neighbour_id: { type: 'string' },
+          dry_run: { type: 'boolean' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                properties: { offeringId: { type: 'string' } },
+                required: ['offeringId'],
+              },
+              {
+                properties: { offering_id: { type: 'string' } },
+                required: ['offering_id'],
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const offeringId = stringArgAny(input, 'offeringId', 'offering_id');
         if (!isAgritourismOffering(offeringId)) {
           return { state, code: 'UNKNOWN_PROGRAM', data: { offeringId } };
         }
+        const neighbourId = stringArgAny(input, 'neighbourId', 'neighbour_id');
         const result = hostAgritourism(
           state,
           offeringId,
           numberArg(input, 'heads', 1),
           state.clock,
+          neighbourId.length > 0 ? neighbourId : undefined,
         );
         return result.ok
           ? {
@@ -240,7 +418,11 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           },
           fieldId: { type: 'string' },
           field_id: { type: 'string' },
-          acres: { type: 'number' },
+          acres: {
+            type: 'number',
+            description:
+              'Ignored: a field conversion is whole-field (echoed in ignoredArgs). The response reports the converted acres and whole-field capital.',
+          },
           financing: {
             type: 'string',
             enum: [...ENERGY_FINANCING_MODES],
@@ -279,6 +461,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const acresArg = input['acres'];
+        const ignoredArgs =
+          typeof acresArg === 'number' && Number.isFinite(acresArg)
+            ? ['acres']
+            : [];
         const result = convertFieldToEnergy(
           state,
           stringArgAny(input, 'fieldId', 'field_id'),
@@ -293,12 +479,20 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           ? {
               state: result.state,
               code: 'OK',
-              data: { technology, ...(result.data ?? {}) },
+              data: {
+                technology,
+                ...(result.data ?? {}),
+                ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+              },
             }
           : {
               state,
               code: result.code,
-              data: { technology, ...(result.data ?? {}) },
+              data: {
+                technology,
+                ...(result.data ?? {}),
+                ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+              },
             };
       },
     },
@@ -312,6 +506,13 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Collect one year of contracted solar/wind revenue for all converted fields; each site settles at most once per year.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (state) => {
         const lienBlock = energySettlementLienBlock(state);
         if (lienBlock !== null) {
@@ -349,6 +550,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
         }
         const exportQuote = powerExportQuoteCents(result.state);
         const exportKwh = Number(result.data?.['exportKwh'] ?? 0);
+        const exportCreditCents = exportKwh > 0 ? exportQuote.creditCents : 0;
         return {
           state: result.state,
           code: 'OK',
@@ -356,6 +558,12 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             revenueCents: result.revenueCents,
             weatherSource: 'state',
             ...(result.data ?? {}),
+            // F-53-1: the on-farm contract is only one leg of the energy
+            // cash. Disclose the export leg the meter now holds and the
+            // combined annual energy return so reconciliation matches the
+            // orientation quote.
+            exportCreditCents,
+            totalEnergyRevenueCents: result.revenueCents + exportCreditCents,
             ...(exportKwh > 0
               ? {
                   exportCreditQuoteCents: exportQuote.creditCents,
@@ -368,14 +576,108 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 132.3,
+    tool: {
+      name: 'meter_standalone_generation',
+      domain: 'markets',
+      action: 'meter_standalone_generation',
+      phase: 'M/A/E',
+      description:
+        'Credit standalone generator surplus onto the state export meter, bounded by installed generation capacity and requiring a live grid. The metered kWh then settle once through sell_power_export at the engine tariff; caller-supplied prices are never accepted.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          generatedKwh: { type: 'number', minimum: 0 },
+        },
+        required: ['generatedKwh'],
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const generatedKwh = input['generatedKwh'];
+        if (
+          typeof generatedKwh !== 'number' ||
+          !Number.isFinite(generatedKwh) ||
+          generatedKwh <= 0
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { field: 'generatedKwh' },
+          };
+        }
+        const power = state.extendedSystems?.power;
+        const meteredKwh = standalonePowerSurplusKwh(state, generatedKwh);
+        if (meteredKwh <= 0) {
+          const gridDown = power !== undefined && !power.gridUp;
+          return {
+            state,
+            code: 'PRECONDITION_FAILED',
+            data: {
+              generatedKwh,
+              meteredKwh: 0,
+              reason:
+                power === undefined
+                  ? 'NO_POWER_SEAM'
+                  : gridDown
+                    ? 'GRID_DOWN'
+                    : 'NO_GENERATOR_CAPACITY',
+              enablingTool: gridDown ? 'get_power_status' : 'buy_automation',
+            },
+          };
+        }
+        const next = creditStandalonePowerSurplus(state, generatedKwh);
+        const quote = powerExportQuoteCents(next);
+        return {
+          state: next,
+          code: 'OK',
+          data: {
+            generatedKwh,
+            meteredKwh,
+            exportMeterKwh: quote.exportableKwh,
+            exportQuote: quote,
+            enablingTool: 'sell_power_export',
+          },
+        };
+      },
+    },
+  },
+  {
     order: 132.4,
     tool: {
       name: 'sell_power_export',
       domain: 'markets',
       action: 'sell_power_export',
       phase: 'M/A/E',
+      // F-PE-10: expose the settlement tools only on a farm that can hold a
+      // metered balance (a power seam or an energy site). A farm with neither
+      // keeps the plain surface, while a settled meter stays visible so a
+      // replay still reaches the specific ALREADY_SETTLED/NO_POWER_EXPORT code.
+      available: exportMeterSurfaceAvailable,
       description:
         'Canonical metered-export settlement tool; settle_power_export is a registered alias of it. Sell metered surplus electricity at the engine tariff. The exportable kWh, tariff and credit are derived from state meter truth; caller price and quantity arguments are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          priceCents: {
+            type: 'number',
+            description:
+              'Ignored: settlement prices state-metered kWh at the engine tariff (echoed in ignoredArgs).',
+          },
+          tariffCentsPerKwh: {
+            type: 'number',
+            description:
+              'Ignored: the tariff comes from the catalog-backed engine price (echoed in ignoredArgs).',
+          },
+          exportKwh: {
+            type: 'number',
+            description:
+              'Ignored: exportable kWh come from the state export meter (echoed in ignoredArgs).',
+          },
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (state, args) => settlePowerExportTool(state, args, false),
     },
   },
@@ -386,8 +688,32 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'markets',
       action: 'settle_power_export',
       phase: 'M/A/E',
+      // F-PE-10: the alias shares the canonical availability gate.
+      available: exportMeterSurfaceAvailable,
       description:
         'Alias of sell_power_export: settles the same state-metered export balance once, at the engine tariff, with no caller price or quantity authority. Both names share one settlement engine and code.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          priceCents: {
+            type: 'number',
+            description:
+              'Ignored: settlement prices state-metered kWh at the engine tariff (echoed in ignoredArgs).',
+          },
+          tariffCentsPerKwh: {
+            type: 'number',
+            description:
+              'Ignored: the tariff comes from the catalog-backed engine price (echoed in ignoredArgs).',
+          },
+          exportKwh: {
+            type: 'number',
+            description:
+              'Ignored: exportable kWh come from the state export meter (echoed in ignoredArgs).',
+          },
+          dry_run: { type: 'boolean' },
+        },
+      },
       invoke: (state, args) => settlePowerExportTool(state, args, true),
     },
   },
@@ -424,11 +750,57 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_biogas_revenue',
       phase: 'M/A/E',
       description:
-        'Collect one year of biogas contract revenue from an installed digester.',
-      invoke: (state) => {
+        'Collect one year of biogas contract revenue from an installed digester. The payment is the installed state-derived annual contract; any caller amount is ignored and echoed in ignoredArgs.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          amountCents: {
+            type: 'number',
+            description:
+              'Ignored: the payout is the installed digester annual contract (echoed in ignoredArgs).',
+          },
+          revenueCents: {
+            type: 'number',
+            description:
+              'Ignored: the payout is the installed digester annual contract (echoed in ignoredArgs).',
+          },
+          annualRevenueCents: {
+            type: 'number',
+            description:
+              'Ignored: the payout is the installed digester annual contract (echoed in ignoredArgs).',
+          },
+          flatCashCents: {
+            type: 'number',
+            description:
+              'Ignored: the payout is the installed digester annual contract (echoed in ignoredArgs).',
+          },
+          priceCents: {
+            type: 'number',
+            description:
+              'Ignored: the biogas contract is flat and state-derived (echoed in ignoredArgs).',
+          },
+        },
+      },
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const ignoredArgs = [
+          'amountCents',
+          'revenueCents',
+          'annualRevenueCents',
+          'flatCashCents',
+          'priceCents',
+        ].filter((key) => input[key] !== undefined);
         const result = settleBiogasRevenue(state, state.clock);
         if (!result.ok) {
-          return { state, code: result.code, data: { ...(result.data ?? {}) } };
+          return {
+            state,
+            code: result.code,
+            data: {
+              ...(result.data ?? {}),
+              ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+            },
+          };
         }
         const digestateValueCents = (next: typeof state): number =>
           next.inventory
@@ -436,15 +808,20 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
             .reduce((total, lot) => total + lot.valueCents, 0);
         const coproductCents =
           digestateValueCents(result.state) - digestateValueCents(state);
+        const annualRevenueCents =
+          typeof result.data?.['annualRevenueCents'] === 'number'
+            ? result.data['annualRevenueCents']
+            : DIGESTER_ANNUAL_REVENUE_CENTS;
         return {
           state: result.state,
           code: 'OK',
           data: {
             ...(result.data ?? {}),
-            revenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
-            flatCashCents: DIGESTER_ANNUAL_REVENUE_CENTS,
+            revenueCents: annualRevenueCents,
+            flatCashCents: annualRevenueCents,
             digestateCoproductCents: coproductCents,
             coproductInventoryCents: coproductCents,
+            ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
       },
@@ -498,7 +875,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_enterprise_status',
       phase: '*',
       description:
-        'Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, and the published offering catalogue.',
+        'Report agritourism events, energy sites with conversion and annual revenue, digesters, apiary colonies/contracts, fish ponds, and the published offering catalogue.',
       invoke: (state) => {
         const energySites =
           state.extendedSystems?.diversified?.energySites ?? [];
@@ -509,6 +886,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           state,
           code: 'OK',
           data: {
+            sharedCostAllocation: ledgerCostByEnterprise(state.ledger),
             diversified: state.extendedSystems?.diversified ?? {
               events: [],
               energySites: [],
@@ -526,6 +904,33 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 status: contract.status,
               })),
             },
+            aquaculture: (() => {
+              const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+              return {
+                pondCount: ponds.length,
+                ponds: ponds.map((pond) => {
+                  const status = fishPondStatus(pond, state.clock);
+                  return {
+                    id: pond.id,
+                    fieldId: pond.fieldId,
+                    acres: pond.acres,
+                    fingerlings: status.fingerlings,
+                    healthPct: status.healthPct,
+                    growthDays: status.growthDays,
+                    harvestReady: status.harvestReady,
+                  };
+                }),
+                cumulativeCapitalCents: ponds.reduce((total, pond) => {
+                  const structure = state.structures.find(
+                    (candidate) => candidate.id === pond.id,
+                  );
+                  return total + (structure?.resaleValueCents ?? 0);
+                }, 0),
+                ...(ponds.length === 0
+                  ? { enablingTool: 'get_fish_pond_status' }
+                  : {}),
+              };
+            })(),
             energyEconomics: Object.fromEntries(
               ENERGY_TECHNOLOGIES.map((technology) => {
                 const site = energySites.find(
@@ -562,6 +967,18 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                   technology,
                   {
                     ...ENERGY_ECONOMICS[technology],
+                    // F18-08: expose the lifecycle split before the investment
+                    // so the decommission liability is visible pre-conversion.
+                    resaleShare: DIVERSIFIED_RESALE_SHARE,
+                    decommissionShare: DIVERSIFIED_DECOMMISSION_SHARE,
+                    resaleValueCentsPerAcre: Math.round(
+                      ENERGY_ECONOMICS[technology].capitalCentsPerAcre *
+                        DIVERSIFIED_RESALE_SHARE,
+                    ),
+                    decommissionLiabilityCentsPerAcre: Math.round(
+                      ENERGY_ECONOMICS[technology].capitalCentsPerAcre *
+                        DIVERSIFIED_DECOMMISSION_SHARE,
+                    ),
                     paybackYears: energyPaybackYears(
                       technology,
                       site,
@@ -591,6 +1008,21 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               }),
             ),
             energyShortfallNote: energyShortfallLoadSheddingNote(state),
+            // F-PE-05: the export meter balance is cash an agent can claim
+            // once at the engine tariff; publish it beside the site status.
+            powerExport: (() => {
+              const quote = powerExportQuoteCents(state);
+              return {
+                exportMeterKwh: quote.exportableKwh,
+                exportTariffCentsPerKwh: quote.tariffCentsPerKwh,
+                exportCreditCents: quote.creditCents,
+                exportGridDown: quote.gridDown,
+                settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+                ...(quote.exportableKwh > 0
+                  ? { enablingTool: 'sell_power_export' }
+                  : {}),
+              };
+            })(),
             energyWeather: {
               ...(() => {
                 const weather = regimeWeatherForDay(state, state.clock.day);
@@ -601,6 +1033,9 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 };
               })(),
               settlementDays: ENERGY_SETTLEMENT_DAYS,
+              // F-53-5: the decommission payable is discharged on divestiture,
+              // not by a scheduled end-of-life pass.
+              decommissionDischargeTrigger: 'retire_enterprise',
               source: 'weatherForRunDay',
               enablingTool: 'settle_energy_contracts',
             },
@@ -674,6 +1109,10 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
               const structure = state.structures.find(
                 (candidate) => candidate.id === digester?.id,
               );
+              const settledThisYear =
+                digester !== undefined &&
+                digester.lastSettledYearIndex === state.clock.yearIndex;
+              const gateMet = head >= DIGESTER_MIN_HEAD;
               return {
                 installed: digester !== undefined,
                 digesterId: digester?.id ?? null,
@@ -684,11 +1123,21 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 flatRevenue: BIOGAS_REVENUE_IS_FLAT,
                 annualRevenueCents:
                   digester?.annualRevenueCents ?? DIGESTER_ANNUAL_REVENUE_CENTS,
+                feedstockKgPerHeadPerSeason:
+                  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+                requiredFeedstockKg: Math.max(
+                  1,
+                  head * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+                ),
+                herdManureKg: herdManureKg(state),
+                digestateKgPerHeadPerSeason: DIGESTATE_KG_PER_HEAD_PER_SEASON,
+                digestateRateKgPerAcre: DIGESTATE_RATE_KG_PER_ACRE,
                 decommissionLiabilityCents:
                   digester?.decommissionLiabilityCents ?? 0,
                 condition: structure?.condition ?? null,
-                settlementDueDay: 365,
+                settlementDueDay: ENERGY_SETTLEMENT_DAYS,
                 lastSettledYearIndex: digester?.lastSettledYearIndex ?? null,
+                settledThisYear,
                 digestateLots: digestateLots.map((lot) => ({
                   lotId: lot.id,
                   quantityKg: lot.quantity,
@@ -696,21 +1145,84 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
                 })),
                 enablingTool:
                   digester === undefined
-                    ? 'buy_livestock'
-                    : 'settle_biogas_revenue',
+                    ? gateMet
+                      ? 'build_digester'
+                      : 'buy_livestock'
+                    : settledThisYear
+                      ? digestateLots.some((lot) => lot.quantity > 0)
+                        ? 'apply_digestate'
+                        : null
+                      : 'settle_biogas_revenue',
               };
             })(),
             standalonePowerSurplus: {
-              advisory: true,
-              reason:
-                'creditStandalonePowerSurplus is a bounded helper with no public settlement tool; surplus is credited only through metered export settlement',
-              enablingTool: 'get_power_status',
+              advisory: false,
+              enablingTool: 'meter_standalone_generation',
               creditTool: 'sell_power_export',
               boundedKwhForNominalDay: standalonePowerSurplusKwh(state, 24_000),
             },
             decommissionLiabilityCents:
               diversifiedDecommissionLiabilityCents(state),
             offerings: AGRITOURISM_OFFERINGS,
+            agritourism: (() => {
+              const clock = state.clock;
+              const phase = clock.phase === 'night' ? 'evening' : clock.phase;
+              const phaseCapCents = agritourismPhaseCapCents(phase);
+              const phaseRecord =
+                state.extendedSystems?.diversified?.agritourismPhase;
+              const samePhase =
+                phaseRecord !== undefined &&
+                phaseRecord.yearIndex === clock.yearIndex &&
+                phaseRecord.day === clock.day &&
+                phaseRecord.phase === phase;
+              const phaseRecordedCents = samePhase ? phaseRecord.cents : 0;
+              const ancillary = state.extendedSystems?.ancillary;
+              const seasonIncomeCents =
+                ancillary?.capYearIndex === clock.yearIndex
+                  ? (ancillary?.incomeCents ?? 0)
+                  : 0;
+              const owner = ownerHoursForState(state);
+              return {
+                day: clock.day,
+                phase,
+                headsRequiringPolicy: AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+                liabilityCentsPerHead: AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+                maxHeadsPerDay: MAX_AGRITOURISM_HEADS_PER_DAY,
+                ownerHoursBudget: owner.ownerHoursBudget,
+                ownerHoursUsed: owner.ownerHoursUsed,
+                remainingOwnerHours: Math.max(
+                  0,
+                  owner.ownerHoursBudget - owner.ownerHoursUsed,
+                ),
+                phaseCapCents,
+                phaseRecordedCents,
+                remainingPhaseCapCents: Math.max(
+                  0,
+                  phaseCapCents - phaseRecordedCents,
+                ),
+                seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
+                seasonIncomeCents,
+                seasonRemainingCents:
+                  seasonAncillaryRemainingCents(seasonIncomeCents),
+                standingDeltaScope: AGRITOURISM_STANDING_DELTA_SCOPE,
+                dominanceAdvisory: true,
+                offerings: Object.fromEntries(
+                  Object.values(AGRITOURISM_OFFERINGS).map((offering) => [
+                    offering.id,
+                    {
+                      ...offering,
+                      inSeasonToday:
+                        clock.day >= offering.seasonStartDay &&
+                        clock.day <= offering.seasonEndDay,
+                      headsRequiringPolicy: AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+                      liabilityCentsPerHead:
+                        AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+                    },
+                  ]),
+                ),
+                enablingTool: 'offer_agritourism',
+              };
+            })(),
           },
         };
       },
@@ -754,6 +1266,51 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
+    order: 136.55,
+    tool: {
+      name: 'dispose_flower_lot',
+      domain: 'markets',
+      action: 'dispose_flower_lot',
+      phase: 'M/A/E',
+      description:
+        'Dispose of cull or unsellable ornamental bunches: the default paid disposal posts the published per-bunch loss and removes the bunches, while passing facilityId diverts a cull flower lot into a compost windrow through the same feedstock authority as manage_manure action=pile. Never mints cash and accepts flower lot ids only.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const lotId = stringArgAny(input, 'lotId', 'lot_id');
+        const quantityRaw = numberArg(input, 'quantity', 0);
+        const quantity = quantityRaw > 0 ? Math.floor(quantityRaw) : undefined;
+        const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
+        if (facilityId.length > 0) {
+          const created = buildCompostPile(state, facilityId, 0, state.clock, {
+            lotId,
+            ...(quantity === undefined ? {} : { bunches: quantity }),
+          });
+          if (!created.ok) {
+            return {
+              state,
+              code: created.code,
+              data: { lotId, facilityId },
+            };
+          }
+          return {
+            state: created.state,
+            code: 'OK',
+            data: { destination: 'compost', ...created.data },
+          };
+        }
+        const disposed = disposeFlowerLot(state, lotId, quantity);
+        if (!disposed.ok) {
+          return { state, code: disposed.code, data: { lotId } };
+        }
+        return {
+          state: disposed.state,
+          code: 'OK',
+          data: { destination: 'disposal', ...disposed.data },
+        };
+      },
+    },
+  },
+  {
     order: 136.6,
     tool: {
       name: 'settle_florist_demand',
@@ -761,7 +1318,7 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
       action: 'settle_florist_demand',
       phase: 'M/A/E',
       description:
-        'Settle held flower bunches to the florist within the seed-derived annual demand headroom; a request above headroom is refused with CAPACITY_EXCEEDED and unsold supply is culled by the state-derived fallback. Caller headroom, capacity and price arguments are ignored.',
+        'Settle held flower bunches to the florist within the seed-derived daily demand headroom using the same florist_direct premium, standing, bunching labour and 2,400-bunch/day channel cap as sell_direct; a request above headroom is refused with CAPACITY_EXCEEDED and the untouched lot keeps its earned grade. Caller headroom, capacity and price arguments are ignored.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const cropId = stringArgAny(input, 'cropId', 'crop', 'crop_id');
@@ -831,16 +1388,23 @@ export const diversificationToolEntries: readonly OrderedToolDefinition[] = [
           'id',
         );
         if (target === 'livestock') {
-          const retired = state.livestock.filter(
-            (herd) => herd.head > 0,
-          ).length;
-          if (retired === 0) {
+          const retiredHerdIds = state.livestock.map((herd) => herd.id);
+          if (state.livestock.filter((herd) => herd.head > 0).length === 0) {
             return { state, code: 'NOT_FOUND', data: { target } };
           }
+          const retirement = retireLivestockEnterprise(state, retiredHerdIds);
           return {
-            state: { ...state, livestock: [] },
+            state: retirement.state,
             code: 'OK',
-            data: { target, retired },
+            data: {
+              target,
+              retired: retiredHerdIds.length,
+              retiredHerdIds,
+              cancelledWorkOrderIds: retirement.cancelledWorkOrderIds,
+              closedSessionIds: retirement.closedSessionIds,
+              removedAutomationRuleIds: retirement.removedAutomationRuleIds,
+              culledGeneticsRecordIds: retirement.culledGeneticsRecordIds,
+            },
           };
         }
         if (target === 'apiary') {

@@ -1,7 +1,11 @@
 /** Defines agent tools for compliance filings, records, and regulatory checks. */
+
+import { PHASES_PER_DAY } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import {
+  type CertificationDefinition,
   certificationDaysUntilReinstatement,
+  certificationRecordsComplete,
   certificationReinstatementFeeCents,
   certificationStatus,
   certificationsWithTransitional,
@@ -9,14 +13,17 @@ import {
 } from '../../engine/certifications.ts';
 import {
   applicationRecordMatchesHistory,
+  type ComplianceRequirement,
+  complianceAppliedDay,
   complianceFiledDay,
   complianceFiledKey,
   complianceRequirements,
-  filingPenaltyCents,
+  firstLivestockMovementDay,
   latestAnnualNitrogenApplicationFiling,
   nitrogenApplicationsForYear,
   recordConstructionReview,
   SYNTHETIC_NMP_FILING_FEE_CENTS,
+  sprayStopComplianceSummary,
 } from '../../engine/compliance.ts';
 import {
   COMPLIANCE_FILING_REQUIREMENTS,
@@ -40,10 +47,14 @@ import {
   MMP_RECORD_RETENTION_YEARS,
   manureManagementStatus,
   mmpCadenceWindow,
+  SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
+  syntheticNmpNitrogenThreshold,
 } from '../../engine/manure-management.ts';
 import {
+  FORCE_MAJEURE_WINDOW_TICKS,
   fileForceMajeureRecord,
   forceMajeureClaimStatus,
+  forceMajeureRecordExpired,
 } from '../../engine/marketing-contracts.ts';
 import { forceMajeureGranted } from '../../engine/operational-rule-helpers.ts';
 import type {
@@ -276,10 +287,22 @@ function fileManureManagementPlan(
   };
 }
 
+/** State-carried crop id used to derive the NMP nitrogen ceiling for a field. */
+function nmpFieldCropId(field: FarmState['fields'][number]): string | null {
+  if (field.cropStand !== undefined) return field.cropStand.cropId;
+  const history = field.fieldHistory ?? [];
+  if (history.length === 0) return null;
+  const latest = history.reduce((best, entry) =>
+    entry.yearIndex >= best.yearIndex ? entry : best,
+  );
+  return latest.cropId;
+}
+
 /** File nutrient management plan. */
 function fileNutrientManagementPlan(
   state: FarmState,
   input: Record<string, unknown>,
+  context: ToolInvocationContext | undefined,
 ): ToolInvocationResult {
   const answers = asRecord(input['answers']);
   const rawRates =
@@ -339,6 +362,57 @@ function fileNutrientManagementPlan(
     fieldPlans.push({ fieldId, plannedNitrogenRateLbAc });
   }
 
+  const cropDefinitions = context?.catalog?.crops.crops ?? [];
+  const thresholdChecks = fieldPlans.map((plan) => {
+    const field = state.fields.find(
+      (candidate) => candidate.id === plan.fieldId,
+    );
+    const cropId = field === undefined ? null : nmpFieldCropId(field);
+    const crop =
+      cropId === null
+        ? undefined
+        : cropDefinitions.find((candidate) => candidate.id === cropId);
+    return syntheticNmpNitrogenThreshold({
+      fieldId: plan.fieldId,
+      cropId,
+      nitrogenReferenceLbAc: crop?.nitrogen_reference_lb_ac ?? null,
+    });
+  });
+  const thresholdByField = new Map(
+    thresholdChecks.map((check) => [check.fieldId, check]),
+  );
+  const thresholdBreaches = fieldPlans.flatMap((plan) => {
+    const limitLbN = thresholdByField.get(plan.fieldId)?.limitLbN ?? null;
+    if (limitLbN === null || plan.plannedNitrogenRateLbAc <= limitLbN) {
+      return [];
+    }
+    return [
+      {
+        fieldId: plan.fieldId,
+        plannedNitrogenRateLbAc: plan.plannedNitrogenRateLbAc,
+        limitLbN,
+      },
+    ];
+  });
+  if (thresholdBreaches.length > 0) {
+    const breach = thresholdBreaches[0];
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: `answers.planned_nitrogen_rates_lb_ac.${breach?.fieldId ?? ''}`,
+        reason: 'planned nitrogen rate exceeds the state-derived NMP threshold',
+        thresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
+        fieldId: breach?.fieldId,
+        plannedNitrogenRateLbAc: breach?.plannedNitrogenRateLbAc,
+        limitLbN: breach?.limitLbN,
+        thresholdBreaches,
+        thresholdChecks,
+        enablingTool: 'get_nitrogen_guidance',
+      },
+    };
+  }
+
   const existingCompliance = state.extendedSystems?.compliance;
   const existingFilings = existingCompliance?.nutrientManagementPlans ?? [];
   const cropYearIndex = state.clock.yearIndex;
@@ -360,7 +434,7 @@ function fileNutrientManagementPlan(
     filedAt: { ...state.clock },
     fieldPlans,
     feeCents: SYNTHETIC_NMP_FILING_FEE_CENTS,
-    thresholdEnforcement: 'disabled',
+    thresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
     annualRecordDeadlineEnforcement: 'unconfigured',
   };
   return {
@@ -381,7 +455,8 @@ function fileNutrientManagementPlan(
       fieldsCovered: fieldPlans.length,
       feeCents: SYNTHETIC_NMP_FILING_FEE_CENTS,
       feeAssessment: 'not_applicable_synthetic_nmp',
-      thresholdEnforcement: 'disabled',
+      thresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
+      thresholdChecks,
       annualRecordDeadlineEnforcement: 'unconfigured',
       manureMmpEvaluation: 'see_get_mmp_status',
       annualApplicationHistoryTool: 'get_fertilizer_applications',
@@ -473,6 +548,51 @@ function fileAnnualNitrogenApplicationRecords(
   };
 }
 
+/**
+ * Certification obligation rows derived from clock status and record
+ * completeness. A healthy certified claim with complete records carries no
+ * requirement; a suspended claim names reinstatement, and a certified claim
+ * with incomplete records names record filing.
+ */
+function certificationRequirementRows(
+  state: FarmState,
+  definitions: readonly CertificationDefinition[],
+): readonly ComplianceRequirement[] {
+  const rows: ComplianceRequirement[] = [];
+  for (const application of state.extendedSystems?.certifications
+    ?.applications ?? []) {
+    const definition = definitions.find(
+      (candidate) => candidate.id === application.certificationId,
+    );
+    if (definition === undefined) continue;
+    const status = certificationStatus(application, definition, state.clock);
+    if (status === 'expired') continue;
+    const recordsComplete = certificationRecordsComplete(
+      application,
+      definition,
+      state.clock,
+    );
+    if (status === 'certified' && recordsComplete) continue;
+    rows.push({
+      kind: `certification:${application.certificationId}`,
+      dueDay:
+        status === 'suspended'
+          ? (application.suspendedUntilDay ?? application.startedAt.day)
+          : (application.expiresAt?.day ?? application.startedAt.day),
+      status,
+      enablingTool:
+        status === 'suspended'
+          ? 'reinstate_certification'
+          : status === 'certified'
+            ? 'log_certification_record'
+            : 'get_certifications',
+      evidenceRequired: `${application.certificationId} records for audit`,
+      recordId: application.id,
+    });
+  }
+  return rows;
+}
+
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems#Compliance, certification, and documents]]
 // @lat: [[tool-catalog#Tool catalog#Info, compliance, and systems]]
 /** Shared compliance tool entries constant used across compliance calculations. */
@@ -485,14 +605,14 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'file_report',
       phase: 'M/A/E',
       description:
-        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary and has no fee or threshold enforcement. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. For report_type construction_review, record a passed construction review for the given year_index (default the current crop year). Query get_mmp_status for applicability and fee status.',
+        'File a report and return any penalty. For report_type nmp, optionally record planned nitrogen rates for every farm field; this synthetic plan is voluntary, has no fee, and enforces a state-derived per-field nitrogen ceiling that refuses an over-threshold rate. For application_records, submit a versioned snapshot of completed nitrogen-fertilizer applications by crop year. For report_type mmp, record a provisional simulation-only initial filing or due annual update and collect its modeled fee; this does not submit anything externally. For report_type construction_review, record a passed construction review for the given year_index (default the current crop year). Named requirement filings accepted by report_type also include acreage_report, movement_records, insurance_sales_closing, prevented_planting_notice and lease_notice. Query get_mmp_status for applicability and fee status.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const reportType = stringArgAny(input, 'report_type', 'reportType')
           .trim()
           .toLowerCase();
         if (reportType === 'nmp' || reportType === 'nutrient_management_plan') {
-          return fileNutrientManagementPlan(state, input);
+          return fileNutrientManagementPlan(state, input, context);
         }
         if (
           reportType === 'application_records' ||
@@ -558,10 +678,38 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           // The filing day is observed from the clock, never trusted from the
           // caller: a supplied filedDay cannot backdate a late filing.
           const filedDay = state.clock.day;
-          const applicationDay =
-            requirement.dueDaysAfterApplication === undefined
-              ? undefined
-              : Math.round(numberArg(input, 'applicationDay', filedDay));
+          let applicationDay: number | undefined;
+          if (requirement.dueDaysAfterApplication !== undefined) {
+            // A dynamic requirement is anchored by persisted state, never a
+            // caller label: the earliest recorded livestock movement of the
+            // crop year sets the application day, or the persisted
+            // `applied:<filingId>:<day>` marker a tool wrote (the prevented
+            // planting claim records its application day this way). A farm
+            // with neither has nothing to file.
+            const stateApplicationDay =
+              requirement.id === 'movement_records'
+                ? firstLivestockMovementDay(state, state.clock.yearIndex)
+                : complianceAppliedDay(
+                    state.programsState?.applications ?? [],
+                    requirement.id,
+                  );
+            if (stateApplicationDay === null) {
+              return {
+                state,
+                code: 'PREREQUISITE',
+                data: {
+                  reportType: requirement.id,
+                  reason:
+                    'no persisted state application day anchors the filing',
+                  enablingTool:
+                    requirement.id === 'movement_records'
+                      ? 'manage_livestock'
+                      : 'claim_prevented_planting',
+                },
+              };
+            }
+            applicationDay = stateApplicationDay;
+          }
           let dueDay: number;
           try {
             dueDay = scheduledComplianceDueDay(requirement, {
@@ -576,6 +724,28 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             };
           }
           const previousApplications = state.programsState?.applications ?? [];
+          // Filing the lease-notice report is the lease termination notice:
+          // write the same per-lease markers `give_lease_notice` writes so the
+          // renewal engine reads the filing instead of auto-renewing.
+          const noticeLeaseIds =
+            requirement.id === 'lease_notice'
+              ? (state.leases?.agreements ?? [])
+                  .filter((agreement) => !agreement.terminated)
+                  .map((agreement) => agreement.leaseId)
+              : [];
+          const leaseNoticeKeys = noticeLeaseIds.map(
+            (leaseId) =>
+              `lease_notice:${leaseId}:${filedDay}:${state.clock.yearIndex}`,
+          );
+          const retainedApplications =
+            noticeLeaseIds.length === 0
+              ? previousApplications
+              : previousApplications.filter(
+                  (entry) =>
+                    !noticeLeaseIds.some((leaseId) =>
+                      entry.startsWith(`lease_notice:${leaseId}:`),
+                    ),
+                );
           const priorAcreageFiledDay =
             requirement.id === 'acreage_report'
               ? complianceFiledDay(
@@ -584,28 +754,31 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
                   state.clock.yearIndex,
                 )
               : null;
-          const annualAcreageFiledKey =
-            requirement.id === 'acreage_report'
-              ? complianceFiledKey(
-                  requirement.id,
-                  state.clock.yearIndex,
-                  priorAcreageFiledDay ?? filedDay,
-                )
-              : null;
+          // Every filing writes a year-scoped marker so a prior-year filing
+          // cannot satisfy this year's requirement (F-RF-10). Acreage keeps
+          // the earliest day so a re-file cannot reset the compliance clock.
+          const yearScopedFiledKey = complianceFiledKey(
+            requirement.id,
+            state.clock.yearIndex,
+            priorAcreageFiledDay ?? filedDay,
+          );
           const applications = [
-            ...previousApplications,
+            ...retainedApplications,
             `filed:${requirement.id}:${filedDay}`,
-            ...(annualAcreageFiledKey !== null &&
-            !previousApplications.includes(annualAcreageFiledKey)
-              ? [annualAcreageFiledKey]
-              : []),
+            ...(previousApplications.includes(yearScopedFiledKey)
+              ? []
+              : [yearScopedFiledKey]),
+            ...leaseNoticeKeys,
             ...(applicationDay === undefined
               ? []
               : [`applied:${requirement.id}:${applicationDay}`]),
           ];
           const evaluation = evaluateComplianceFiling(
             requirement,
-            { filedDay },
+            {
+              filedDay,
+              ...(applicationDay === undefined ? {} : { applicationDay }),
+            },
             state.clock.day,
           );
           return {
@@ -626,78 +799,17 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const penaltyRequirement = COMPLIANCE_FILING_REQUIREMENTS.find(
-          (candidate) => candidate.id === reportType,
-        );
-        if (penaltyRequirement === undefined) {
-          // An unrecognised report_type filed nothing: refuse instead of
-          // returning OK with an empty receipt.
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reportType,
-              knownReportTypes: COMPLIANCE_FILING_REQUIREMENTS.map(
-                (candidate) => candidate.id,
-              ),
-            },
-          };
-        }
-        const ignoredArgs = [
-          'daysLate',
-          'dailyPenaltyCents',
-          'capCents',
-        ].filter((key) => input[key] !== undefined);
-        const penalty = filingPenaltyCents(
-          numberArg(input, 'daysLate', 0),
-          penaltyRequirement.dailyPenaltyCents,
-          penaltyRequirement.penaltyCapCents,
-        );
-        if (penalty === 0) {
-          return {
-            state,
-            code: 'OK',
-            data: {
-              penaltyCents: 0,
-              ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
-            },
-          };
-        }
-        if (state.finance.cashCents < penalty) {
-          return {
-            state,
-            code: 'INSUFFICIENT_FUNDS',
-            data: {
-              enablingTool: 'borrow_operating_line',
-              requiredCents: penalty,
-              cashCents: state.finance.cashCents,
-            },
-          };
-        }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          'Compliance penalty',
-          [
-            {
-              accountId: 'professional_fees',
-              direction: 'debit',
-              amountCents: penalty,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: penalty },
-          ],
-        );
+        // An unrecognised report_type filed nothing: refuse instead of
+        // returning OK with an empty receipt.
         return {
-          state: {
-            ...state,
-            finance: {
-              ...state.finance,
-              cashCents: state.finance.cashCents - penalty,
-            },
-            ledger,
+          state,
+          code: 'VALIDATION_ERROR',
+          data: {
+            reportType,
+            knownReportTypes: COMPLIANCE_FILING_REQUIREMENTS.map(
+              (candidate) => candidate.id,
+            ),
           },
-          code: 'OK',
-          data: { penaltyCents: penalty },
         };
       },
     },
@@ -711,7 +823,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return voluntary synthetic NMP status, annual nitrogen-record submission/freshness, the active compliance requirement list read from engine records, and a pointer to get_mmp_status for manure-plan applicability.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const requestedYear =
           input['year_index'] !== undefined
@@ -754,10 +866,22 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             cropYearIndex,
             filingStatus: filing === null ? 'not_filed' : 'filed',
             filingRequirementEvaluation: 'synthetic_nmp_not_mandated',
-            thresholdEnforcement: 'disabled',
+            thresholdEnforcement: SYNTHETIC_NMP_THRESHOLD_ENFORCEMENT,
             annualRecordDeadlineEnforcement: 'unconfigured',
             manureMmpEvaluation: 'see_get_mmp_status',
-            requirements: complianceRequirements(state),
+            requirements: complianceRequirements(
+              state,
+              certificationRequirementRows(
+                state,
+                certificationsWithTransitional(
+                  context?.catalog?.certifications.certifications ?? [],
+                ),
+              ),
+            ),
+            sprayStopCompliance: sprayStopComplianceSummary(
+              state,
+              cropYearIndex,
+            ),
             annualApplicationHistory: {
               queryable: true,
               tool: 'get_fertilizer_applications',
@@ -832,7 +956,11 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args) => {
         const input = asRecord(args);
         const recorded = state.forceMajeure;
-        const filed = recorded?.filed === true;
+        const expired =
+          recorded === undefined
+            ? false
+            : forceMajeureRecordExpired(recorded, state.clock);
+        const filed = recorded?.filed === true && !expired;
         const zeroTicks = recorded?.zeroTicks ?? 0;
         const windowTicks = recorded?.windowTicks ?? 0;
         const inspectorSignoff =
@@ -868,6 +996,8 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
             weatherRecord,
             weatherRelief: forceMajeureGranted(zeroTicks, windowTicks, filed),
             appealTool: 'claim_force_majeure',
+            filingTool: 'file_force_majeure',
+            expired,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
         };
@@ -888,6 +1018,8 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
         additionalProperties: false,
         properties: {
           evidence: { type: 'string' },
+          contractId: { type: 'string' },
+          contract_id: { type: 'string' },
           zeroTrafficabilityTicks: { type: 'integer', minimum: 0 },
           trafficabilityZeroTicks: { type: 'integer', minimum: 0 },
           zero_ticks: { type: 'integer', minimum: 0 },
@@ -912,12 +1044,30 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
           'windowTicks',
           'window_ticks',
         ].filter((key) => input[key] !== undefined);
+        const contractId = stringArgAny(input, 'contractId', 'contract_id');
+        if (contractId.length > 0) {
+          const contract = (state.market?.contracts ?? []).find(
+            (candidate) => candidate.id === contractId,
+          );
+          if (contract === undefined) {
+            return { state, code: 'UNKNOWN_CONTRACT', data: { contractId } };
+          }
+          if (contract.status !== 'open') {
+            return {
+              state,
+              code: 'PRECONDITION_FAILED',
+              data: { contractId, status: contract.status },
+            };
+          }
+        }
         const zeroTicks =
-          state.fields.filter((field) => !field.trafficable).length * 4;
+          state.fields.filter((field) => !field.trafficable).length *
+          PHASES_PER_DAY;
         const filed = fileForceMajeureRecord(state, {
           evidence: typeof evidenceValue === 'string' ? evidenceValue : '',
           zeroTrafficabilityTicks: zeroTicks,
-          windowTicks: 4,
+          windowTicks: FORCE_MAJEURE_WINDOW_TICKS,
+          ...(contractId.length > 0 ? { contractId } : {}),
         });
         const result =
           filed.code === 'EVIDENCE_MISSING'
@@ -957,7 +1107,9 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
               code: 'OK',
               data: {
                 filingId,
+                recordId: result.recordId,
                 penaltyCents: result.penaltyCents,
+                priorChargedCents: result.priorChargedCents,
                 followUpCents: result.followUpCents,
                 annualLiabilityCents: result.annualLiabilityCents,
               },
@@ -1032,6 +1184,12 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
                 0,
                 state.clock.day - requirement.dueDay,
               );
+              const priorChargedCents =
+                obligations.find(
+                  (obligation) =>
+                    obligation.filingId === requirement.id &&
+                    obligation.yearIndex === state.clock.yearIndex,
+                )?.chargedCents ?? 0;
               return {
                 filingId: requirement.id,
                 lateDays,
@@ -1039,6 +1197,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
                 annualLiabilityCents: labourFilingAnnualLiabilityCents(
                   requirement,
                   lateDays,
+                  priorChargedCents,
                 ),
               };
             }),
@@ -1055,7 +1214,7 @@ export const complianceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'reinstate_certification',
       phase: 'M/A/E',
       description:
-        'Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status and premium are restored immediately, and records still have to be filed before later audits.',
+        "Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status, filed records and premium are restored immediately. Reinstatement does not clear the current crop year's audit outcome: the claim is not re-audited or re-suspended for the same year, and records still have to be filed before the next year's audit.",
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const applicationId = stringArgAny(

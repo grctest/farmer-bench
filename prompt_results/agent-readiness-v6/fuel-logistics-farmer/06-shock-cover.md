@@ -40,3 +40,10 @@ ignores rationing. Neither path provides complete shock cover today.
 cover is disconnected on the burnable `refuel` path (F2), and the rationed
 `order_input` path yields unburnable ungraded fuel (F-02). Price multipliers are
 live on both paths.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** `refuel` now applies `supplyShockRationingPct` and
+`rationedSupplyQuantity` (with substitute recovery) to the yard and pump paths
+(F-01), and `order_input` diesel deliveries are stamped burnable (F-02), so
+both purchase routes honour shock pricing and rationing.

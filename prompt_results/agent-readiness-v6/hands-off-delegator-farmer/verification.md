@@ -114,3 +114,31 @@ establish status.
 - No files outside `prompt_results/agent-readiness-v6/hands-off-delegator-farmer/` were
   modified.
 
+
+## 7. Remediation verification (2026-12-31)
+
+All six open findings were implemented and verified. Exact commands run (narrow, per the
+remediation brief; every command wrapped in `timeout 180`):
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `timeout 180 bun test tests/verification-telemetry.test.ts` | **8 pass, 0 fail** (41 expects): existing bridge tests + new LCF-07 supersession, LCF-07 non-delegation dedupe, D-01 manifest/leaderboard wiring, D-01 live `executeAttempt` manifest |
+| 2 | `timeout 180 bun test tests/unit/engine/enh-slice-11b.test.ts` | 11 pass, 1 pre-existing fail (`the never-filed notice describes a one-time annual assessment`: unrelated labour-compliance notice wording); new LCF-06 haul-threshold test passes |
+| 3 | `timeout 180 bun test tests/unit/entity-readiness/workers-foreman.test.ts -t "LCF-08"` | **1 pass, 0 fail** (focused LCF-08 availability test) |
+| 4 | `timeout 180 bun test tests/unit/entity-readiness/workers-equipment-operator.test.ts -t "exhausted pause alert"` | **1 pass, 0 fail** (LCF-05 alert enabling tool + `resume_work_order` recovery) |
+| 5 | `timeout 180 bun test tests/unit/season/orchestration-report.test.ts` | **5 pass, 0 fail** (manifest/leaderboard/content-hash regression) |
+| 6 | `timeout 180 bun test tests/unit/tools/delegation-supervision.test.ts` | 10 pass, 6 pre-existing fails (CDL skill gate and spray setup drift, unrelated to findings) |
+| 7 | `timeout 180 bunx biome check <all 14 touched src/test files>` | **pass** (0 errors; 4 pre-existing `noShadow` warnings) |
+
+Pre-existing failures observed but **not** introduced or modified by this remediation:
+
+- `tests/unit/entity-readiness/workers-foreman.test.ts` (full file): 21 failures from the
+  file's `invoke` helper omitting the catalog context (`hire_worker` returns
+  `CATALOG_REQUIRED`). The new LCF-08 test was written to avoid that broken helper and
+  passes in isolation.
+- `tests/unit/engine/enh-slice-11b.test.ts`: unrelated labour-compliance message assertion.
+- `tests/unit/tools/delegation-supervision.test.ts`: unrelated CDL/spray fixture drift.
+
+No full-suite, directory-wide type-check, build, benchmark or golden regeneration was run.
+No `lat.md` text required correction: the edited docs described intent, not the stale
+behaviours fixed here.

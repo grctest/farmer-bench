@@ -85,3 +85,35 @@ executing the paid disposal. This is recorded as F-02; it is not a value-shelter
 - lat.md references unresolved: 0
 - Runtime-probed paths: 6 of 6 scenarios in the prompt
 - Test failures observed: 1 (stale test expectation, F-02)
+
+## Post-implementation verification (current tree)
+
+Run on 2026-12-31 against the current tree with Bun 1.5.0.
+
+```text
+bun test tests/flower-cooler.test.ts
+  -> 11 pass, 0 fail (48 expect() calls)
+
+bun test tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts
+  -> 7 pass, 0 fail (24 expect() calls)
+
+bun test tests/unit/engine/silo-heating-readiness.test.ts
+  -> 7 pass, 0 fail (28 expect() calls)
+
+bun test tests/unit/engine/enh-storage-quality-cascade.test.ts
+  -> 8 pass, 0 fail (63 expect() calls)
+
+bunx biome check src/farmbench/tools/registry/market-channels.ts src/farmbench/engine/storage-logistics.ts
+  -> 0 errors, 2 pre-existing warnings (shadowed locals in market-channels.ts)
+```
+
+Notes:
+- `tests/flower-cooler.test.ts` previously failed on F-02 (lot removal); the refusal
+  exit now disposes the whole cull lot while still returning `UNACCEPTED_GRADE`.
+- Two tests outside this report's findings currently fail in the shared worktree due
+  to concurrent delivery-enforcement changes (`tests/unit/engine/enh-storage-quality-outlets.test.ts`
+  "spot risk includes the lot aeration equilibrium" returns `DELIVERY_REQUIRED`, and
+  `tests/unit/engine/storage-transaction-depth.test.ts` settle_elevator cases raise
+  `INVARIANT_VIOLATION`). Neither exercises a file changed by this report and neither
+  is a value-shelter defect in the spoil-and-relabel paths.
+- `lat.md` was not modified, so `lat check` was not required.

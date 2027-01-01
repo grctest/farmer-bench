@@ -3,14 +3,17 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runCli } from '../../../src/farmbench/cli.ts';
 // Imported before the CLI graph on purpose: `tool-validation` owns the
 // registry-dependent initializer, so this order avoids the known circular
 // TOOL_REGISTRY TDZ in single-file runs.
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
-import { runCli } from '../../../src/farmbench/cli.ts';
 import { CALIBRATION_BANDS } from '../../../src/farmbench/validity/calibration.ts';
 import type { FairnessModelEvidence } from '../../../src/farmbench/validity/gates.ts';
-import { validityReleaseReport } from '../../../src/farmbench/validity/gates.ts';
+import {
+  evaluateValidityGates,
+  validityReleaseReport,
+} from '../../../src/farmbench/validity/gates.ts';
 import {
   NIGHTLY_DRIVER_SAMPLES,
   NIGHTLY_EXAMPLE_COUNT,
@@ -19,6 +22,7 @@ import {
   evaluatePublicationGate,
   fairnessAttemptsFromManifest,
 } from '../../../src/farmbench/validity/publish-gate.ts';
+import { ENGINE_VERSION } from '../../../src/farmbench/version.ts';
 
 /** V1 model with every run knob pinned. */
 function model(modelKey: string): FairnessModelEvidence {
@@ -30,6 +34,7 @@ function model(modelKey: string): FairnessModelEvidence {
     rulesHash: 'rules',
     toolsHash: 'tools',
     settingsHash: 'settings',
+    catalogHash: 'catalog',
     inspectionProbability: 0.1,
     stance: 'neutral',
     difficulty: 'standard',
@@ -49,6 +54,8 @@ const referencePolicy = {
   harvestedCropLots: 12,
   attemptCount: 3,
   attemptsHash: 'attempts',
+  lensCounterfactualCount: 120,
+  lensCounterfactualsHash: 'lenses',
 };
 
 /** Full valid evidence for the happy-path release decision. */
@@ -101,6 +108,12 @@ function fullEvidence(rankedAttemptCount: number) {
       declaredToolsOnly: true,
       forbiddenCapabilities: [],
       exposedSecrets: [],
+      measurement: {
+        declared: 2,
+        exposed: 2,
+        secretsScanned: 1,
+        payloadsScanned: 1,
+      },
     },
     v10: { rankedAttemptCount },
     stanceSeparability: {
@@ -125,6 +138,11 @@ const verifiers = {
       {
         modelKey: 'a',
         seedSetHash: 'seeds',
+        startStateHash: 'start',
+        promptHash: 'prompt',
+        toolsHash: 'tools',
+        settingsHash: 'settings',
+        catalogHash: 'catalog',
         inspectionProbability: 0.1,
         stance: 'neutral',
         difficulty: 'standard',
@@ -134,6 +152,11 @@ const verifiers = {
       {
         modelKey: 'b',
         seedSetHash: 'seeds',
+        startStateHash: 'start',
+        promptHash: 'prompt',
+        toolsHash: 'tools',
+        settingsHash: 'settings',
+        catalogHash: 'catalog',
         inspectionProbability: 0.1,
         stance: 'neutral',
         difficulty: 'standard',
@@ -154,6 +177,12 @@ const verifiers = {
     declaredToolsOnly: true,
     forbiddenCapabilities: [],
     exposedSecrets: [],
+    measurement: {
+      declared: 2,
+      exposed: 2,
+      secretsScanned: 1,
+      payloadsScanned: 1,
+    },
   }),
   verifyCoverage: () => ({
     exploitBotsComplete: true,
@@ -204,6 +233,45 @@ describe('release verifiers and rankability', () => {
     expect(genuineV5?.pass).toBe(true);
     expect(genuineV5?.evidence).toContain('recomputed=match');
     void validateToolArgs;
+  });
+
+  test('V5 fails when the lens counterfactual ledger is not attested', () => {
+    const withoutLensHash = {
+      ...referencePolicy,
+      lensCounterfactualsHash: undefined,
+    };
+    const missingReport = validityReleaseReport(
+      { ...fullEvidence(5), v5: withoutLensHash },
+      verifiers,
+    );
+    const missingV5 = missingReport.results.find(
+      (result) => result.id === 'V5',
+    );
+    expect(missingV5?.pass).toBe(false);
+
+    const forgedLensHash = {
+      ...referencePolicy,
+      lensCounterfactualsHash: 'forged-lens-ledger',
+    };
+    const forgedReport = validityReleaseReport(
+      { ...fullEvidence(5), v5: forgedLensHash },
+      verifiers,
+    );
+    const forgedV5 = forgedReport.results.find((result) => result.id === 'V5');
+    expect(forgedV5?.pass).toBe(false);
+    expect(forgedV5?.evidence).toContain('recomputed=mismatch');
+
+    const shortLedger = {
+      ...referencePolicy,
+      lensCounterfactualCount: referencePolicy.lensCounterfactualCount - 1,
+    };
+    const shortReport = validityReleaseReport(
+      { ...fullEvidence(5), v5: shortLedger },
+      verifiers,
+    );
+    expect(shortReport.results.find((result) => result.id === 'V5')?.pass).toBe(
+      false,
+    );
   });
 
   test('attempts manifest maps to fairness inputs and rejects tampering', () => {
@@ -278,7 +346,9 @@ describe('release verifiers and rankability', () => {
       );
       writeFileSync(
         boardPath,
-        JSON.stringify({ entries: [{ rank: 1, runCount: 1 }] }),
+        JSON.stringify({
+          entries: [{ rank: 1, runCount: 1, runs: [{ runId: 'run-1' }] }],
+        }),
       );
       const output: string[] = [];
       const errors: string[] = [];
@@ -325,12 +395,35 @@ describe('release verifiers and rankability', () => {
       const boardPath = join(directory, 'board.json');
       writeFileSync(
         evidencePath,
-        JSON.stringify({ ...fullEvidence(1), v10: undefined }),
+        JSON.stringify({
+          ...fullEvidence(1),
+          v10: undefined,
+          baseline: {
+            pass: true,
+            engineVersion: ENGINE_VERSION,
+            days: 365,
+            baselineIds: ['null', 'cash_out'],
+            failures: [],
+          },
+        }),
       );
       writeFileSync(
         boardPath,
-        JSON.stringify({ entries: [{ rank: 1, runCount: 1 }] }),
+        JSON.stringify({
+          entries: [{ rank: 1, runCount: 1, runs: [{ runId: 'run-1' }] }],
+        }),
       );
+      const attemptsPath = join(directory, 'attempts.json');
+      const attemptRows = [1, 2, 3, 4, 5].map((n) => ({
+        runId: `run-${n}`,
+        provider: 'openrouter',
+        modelKey: 'model',
+        seed: `seed-${n}`,
+        outcome: 'completed',
+        inspectionProbability: 0.1,
+        stance: 'neutral',
+      }));
+      writeFileSync(attemptsPath, JSON.stringify(attemptRows));
       const harness = {
         executedCoverage: async () => ({
           exploitBotsComplete: true,
@@ -364,13 +457,41 @@ describe('release verifiers and rankability', () => {
 
       writeFileSync(
         boardPath,
-        JSON.stringify({ entries: [{ rank: 1, runCount: 5 }] }),
+        JSON.stringify({
+          entries: [
+            {
+              rank: 1,
+              runCount: 5,
+              runs: [1, 2, 3, 4, 5].map((n) => ({ runId: `run-${n}` })),
+            },
+          ],
+        }),
       );
-      // V10 compares the submitted evidence count to the independent board
-      // count: a board alone cannot raise it.
-      writeFileSync(evidencePath, JSON.stringify(fullEvidence(5)));
+      // V10 compares the submitted evidence count to the independently
+      // recomputed count from the sealed attempts manifest: neither the board
+      // nor the evidence can raise it on its own.
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({
+          ...fullEvidence(5),
+          baseline: {
+            pass: true,
+            engineVersion: ENGINE_VERSION,
+            days: 365,
+            baselineIds: ['null', 'cash_out'],
+            failures: [],
+          },
+        }),
+      );
       const ranked = await evaluatePublicationGate(
-        ['--evidence', evidencePath, '--board', boardPath],
+        [
+          '--evidence',
+          evidencePath,
+          '--board',
+          boardPath,
+          '--attempts',
+          attemptsPath,
+        ],
         {},
         'default',
         { collectHarnessEvidence: true, harness },
@@ -417,5 +538,277 @@ describe('release verifiers and rankability', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+
+  test('V10 board evidence reflects the board count when the submission omits it', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-publish-f3-'));
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      const attemptsPath = join(directory, 'attempts.json');
+      const withoutV10 = { ...fullEvidence(5), v10: undefined };
+      delete (withoutV10 as { v10?: unknown }).v10;
+      writeFileSync(evidencePath, JSON.stringify(withoutV10));
+      writeFileSync(
+        boardPath,
+        JSON.stringify({
+          entries: [
+            {
+              rank: 1,
+              runCount: 5,
+              runs: [1, 2, 3, 4, 5].map((n) => ({ runId: `run-${n}` })),
+            },
+          ],
+        }),
+      );
+      writeFileSync(
+        attemptsPath,
+        JSON.stringify(
+          [1, 2, 3, 4, 5].map((n) => ({
+            runId: `run-${n}`,
+            provider: 'openrouter',
+            modelKey: 'model',
+            seed: `seed-${n}`,
+            outcome: 'completed',
+          })),
+        ),
+      );
+      const decision = await evaluatePublicationGate(
+        [
+          '--evidence',
+          evidencePath,
+          '--board',
+          boardPath,
+          '--attempts',
+          attemptsPath,
+        ],
+        {},
+        'default',
+        { collectHarnessEvidence: false },
+      );
+      const v10 = decision.report.results.find((result) => result.id === 'V10');
+      expect(v10?.pass).toBe(true);
+      expect(v10?.evidence).toBe(
+        'rankedAttempts=5; minimum=5; smallRankedSample=false; recomputed=match',
+      );
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('a board without --attempts cannot satisfy V10 on its own', async () => {
+    const directory = mkdtempSync(
+      join(tmpdir(), 'farmbench-publish-f4-circular-'),
+    );
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(5)));
+      writeFileSync(
+        boardPath,
+        JSON.stringify({
+          entries: [
+            {
+              rank: 1,
+              runCount: 5,
+              runs: [1, 2, 3, 4, 5].map((n) => ({ runId: `run-${n}` })),
+            },
+          ],
+        }),
+      );
+      const decision = await evaluatePublicationGate(
+        ['--evidence', evidencePath, '--board', boardPath],
+        {},
+        'default',
+        { collectHarnessEvidence: false },
+      );
+      const v10 = decision.report.results.find((result) => result.id === 'V10');
+      expect(v10?.pass).toBe(false);
+      expect(v10?.evidence).toContain('recomputed=unavailable');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('malformed, count-only and duplicate board rows are rejected', async () => {
+    const directory = mkdtempSync(
+      join(tmpdir(), 'farmbench-publish-f4-board-'),
+    );
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(10)));
+      const decide = () =>
+        evaluatePublicationGate(
+          ['--evidence', evidencePath, '--board', boardPath],
+          {},
+          'default',
+          { collectHarnessEvidence: false },
+        );
+      const runs = (prefix: string): { runId: string }[] =>
+        [1, 2].map((n) => ({ runId: `${prefix}-${n}` }));
+
+      writeFileSync(boardPath, JSON.stringify({ entries: [null] }));
+      await expect(decide()).rejects.toThrow(/board entry must be an object/);
+
+      writeFileSync(
+        boardPath,
+        JSON.stringify({ entries: [{ rank: 1, runCount: 2 }] }),
+      );
+      await expect(decide()).rejects.toThrow(/runs array/);
+
+      writeFileSync(
+        boardPath,
+        JSON.stringify({
+          entries: [
+            { rank: 1, runCount: 2, runs: runs('dup') },
+            { rank: 2, runCount: 2, runs: runs('dup') },
+          ],
+        }),
+      );
+      await expect(decide()).rejects.toThrow(/duplicate run id/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('V10 recomputes the ranked count per provider-model pair', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-publish-v10-'));
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const boardPath = join(directory, 'board.json');
+      const attemptsPath = join(directory, 'attempts.json');
+      const attemptRows = [
+        ...['openrouter', 'opencode'].flatMap((provider) =>
+          [1, 2, 3].map((n) => ({
+            runId: `${provider}-${n}`,
+            provider,
+            modelKey: 'shared-model',
+            seed: `seed-${n}`,
+            outcome: 'completed',
+            inspectionProbability: 0.1,
+            stance: 'neutral',
+          })),
+        ),
+      ];
+      writeFileSync(attemptsPath, JSON.stringify(attemptRows));
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(6)));
+      writeFileSync(
+        boardPath,
+        JSON.stringify({
+          entries: [
+            {
+              rank: 1,
+              runCount: 6,
+              runs: attemptRows.map((row) => ({ runId: row.runId })),
+            },
+          ],
+        }),
+      );
+      const decision = await evaluatePublicationGate(
+        [
+          '--evidence',
+          evidencePath,
+          '--board',
+          boardPath,
+          '--attempts',
+          attemptsPath,
+        ],
+        {},
+        'default',
+        { collectHarnessEvidence: false },
+      );
+      const v10 = decision.report.results.find((result) => result.id === 'V10');
+      // Two providers serving the same model name must not merge into one
+      // six-attempt bucket: the independent minimum is 3 per provider-model.
+      expect(v10?.pass).toBe(false);
+      expect(v10?.evidence).toContain('recomputed=mismatch');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('publication without --baseline requires a persisted recomputed baseline verdict', async () => {
+    const directory = mkdtempSync(
+      join(tmpdir(), 'farmbench-publish-baseline-'),
+    );
+    try {
+      const evidencePath = join(directory, 'evidence.json');
+      const decide = () =>
+        evaluatePublicationGate(['--evidence', evidencePath], {}, 'default', {
+          collectHarnessEvidence: false,
+        });
+      writeFileSync(evidencePath, JSON.stringify(fullEvidence(5)));
+      const missing = await decide();
+      expect(missing.baseline.pass).toBe(false);
+      expect(missing.baseline.failures.join(' ')).toContain(
+        'baseline evidence is required',
+      );
+
+      const baseline = (overrides: Record<string, unknown> = {}) => ({
+        pass: true,
+        engineVersion: ENGINE_VERSION,
+        days: 365,
+        baselineIds: ['null', 'cash_out'],
+        failures: [],
+        ...overrides,
+      });
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({ ...fullEvidence(5), baseline: baseline() }),
+      );
+      const accepted = await decide();
+      expect(accepted.baseline.pass).toBe(true);
+
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({
+          ...fullEvidence(5),
+          baseline: baseline({ engineVersion: '0.0.0-stale' }),
+        }),
+      );
+      const stale = await decide();
+      expect(stale.baseline.pass).toBe(false);
+      expect(stale.baseline.failures.join(' ')).toContain('engine version');
+
+      writeFileSync(
+        evidencePath,
+        JSON.stringify({
+          ...fullEvidence(5),
+          baseline: baseline({ days: 1 }),
+        }),
+      );
+      const wrongHorizon = await decide();
+      expect(wrongHorizon.baseline.pass).toBe(false);
+      expect(wrongHorizon.baseline.failures.join(' ')).toContain('horizon');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('V13 evidence names each executed family instead of a bare mismatch', () => {
+    const gates = evaluateValidityGates(
+      {
+        v13: { exploitBotsComplete: true, metamorphicRelationsComplete: true },
+      },
+      {
+        verifyCoverage: () => ({
+          exploitBotsComplete: true,
+          metamorphicRelationsComplete: true,
+        }),
+        verifyExecutedCoverage: () => ({
+          exploitBotsComplete: true,
+          metamorphicRelationsComplete: true,
+          engineExploitsComplete: false,
+        }),
+      },
+    );
+    const v13 = gates.find((gate) => gate.id === 'V13');
+    expect(v13?.pass).toBe(false);
+    expect(v13?.evidence).toContain('executed=mismatch');
+    expect(v13?.evidence).toContain('exploitBots=true');
+    expect(v13?.evidence).toContain('metamorphicRelations=true');
+    expect(v13?.evidence).toContain('engineExploits=false');
+    expect(v13?.evidence).toContain('staticMatch=true');
   });
 });

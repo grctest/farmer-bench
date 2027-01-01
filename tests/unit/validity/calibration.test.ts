@@ -76,18 +76,28 @@ describe('calibration acceptance bands', () => {
       CALIBRATION_REVIEW_AS_OF,
     );
     expect(gate.ok).toBe(false);
+    // Every blocker is reported together: missing observations must not hide
+    // documented deviations that lack a scoped accept review.
     expect(gate.blockers).toEqual([
       'market-analyst-accuracy: missing observation',
       'market-analyst-bias: missing observation',
+      'forecast-central-80-coverage: unreviewed out-of-band deviation',
+      'soil-silt-loam-field-capacity: unreviewed out-of-band deviation',
+      'soil-silt-loam-wilting-point: unreviewed out-of-band deviation',
+      'waterlogging-onset: unreviewed out-of-band deviation',
+      'flowering-heat-onset: unreviewed out-of-band deviation',
+      'mam-wet-after-wet: unreviewed out-of-band deviation',
     ]);
     const deviations = results.filter(
       (result) => result.disposition === 'documented',
     );
     expect(deviations.map((result) => result.id).sort()).toEqual([
-      'corn-gdd-to-maturity',
-      'soil-denitrification-onset',
+      'flowering-heat-onset',
+      'forecast-central-80-coverage',
+      'mam-wet-after-wet',
       'soil-ph-optimum',
-      'soybean-gdd-to-maturity',
+      'soil-silt-loam-field-capacity',
+      'soil-silt-loam-wilting-point',
       'soybean-planting-loss-late',
       'waterlogging-onset',
     ]);
@@ -108,22 +118,31 @@ describe('calibration acceptance bands', () => {
       CALIBRATION_REVIEW_AS_OF,
     );
     expect(evidence.metrics).toHaveLength(CALIBRATION_BANDS.length);
-    expect(evidence.documented).toHaveLength(6);
+    expect(evidence.documented).toHaveLength(8);
     expect([...evidence.accepted].sort()).toEqual([
-      'corn-gdd-to-maturity',
-      'soil-denitrification-onset',
       'soil-ph-optimum',
-      'soybean-gdd-to-maturity',
       'soybean-planting-loss-late',
     ]);
-    expect(evidence.rejected).toEqual(['waterlogging-onset']);
+    expect([...evidence.rejected].sort()).toEqual([
+      'flowering-heat-onset',
+      'forecast-central-80-coverage',
+      'mam-wet-after-wet',
+      'soil-silt-loam-field-capacity',
+      'soil-silt-loam-wilting-point',
+      'waterlogging-onset',
+    ]);
     // Physics truth stays false for accepted deviations; the waiver is separate.
     const outOfBand = evidence.metrics.filter((metric) => !metric.withinBand);
-    expect(outOfBand).toHaveLength(8);
+    expect(outOfBand).toHaveLength(10);
     const unwaived = new Set([
       'waterlogging-onset',
       'market-analyst-accuracy',
       'market-analyst-bias',
+      'forecast-central-80-coverage',
+      'soil-silt-loam-field-capacity',
+      'soil-silt-loam-wilting-point',
+      'flowering-heat-onset',
+      'mam-wet-after-wet',
     ]);
     for (const metric of outOfBand) {
       if (unwaived.has(metric.id)) {

@@ -60,3 +60,27 @@ were run for the runtime claims.
 - Zero-caller anchors: 0 (RANKABLE_OUTCOMES is public-re-export only)
 - Runtime probes executed: 8 (seed 1, day 1)
 - 365-day end-to-end run: blocked by runtime budget (see [08-settlement-and-evidence.md](08-settlement-and-evidence.md))
+
+## Implementation re-verification (2026-12-31)
+
+Commands run after implementing F1–F7 (focused, per the compute budget):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/nav-liquidation-sales.test.ts tests/unit/scoring/nav-basis.test.ts` | **pass** — 13 pass, 0 fail |
+| `bun test tests/unit/engine/terminal-settlement-wiring.test.ts` | **pass** — 5 pass, 0 fail |
+| `bun test tests/unit/v6-observation-schema.test.ts` | **pass** — 15 pass, 0 fail |
+| `bun test tests/unit/engine/enh-nav-authority.test.ts tests/unit/runner/rankability-min-sample.test.ts` | 7 pass, 3 fail — all 3 failures pre-existing in the tree (stale occupancy-adjustment expectations / unrelated structure+pledge assertions), no failure introduced by this pass |
+| `bun test tests/unit/nav-authority.test.ts` | 4 pass, 2 fail — both pre-existing (unrelated optional-adjustment and storage-shrink expectations) |
+| `bunx biome check --write <15 touched files>` | 0 errors, 17 pre-existing warnings |
+| `lat check` | 265 pre-existing errors; no broken links remain for the edited `lat.md` sections (the `FORCED_LIQUIDATION_HAIRCUTS` links were moved to `liquidation-haircuts.ts`) |
+| `bun /tmp/probe-28.ts` (seed 1, day 1) | three public NAV totals agree at 22,143,014c; forced 17,398,468c; observation `nav`/`rankability` present; normal corn sale 45,080c vs `liquidation: true` 42,500c |
+| `bun /tmp/probe-28b.ts` (dispatcher, seed 1) | `sell_spot` with `liquidation: true` returns OK, revenue 42,500c, `forcedLiquidation.realizedCents = 42,500` |
+
+New regression file: `tests/unit/engine/nav-liquidation-sales.test.ts`
+(8 tests, all pass). It covers F1–F7 end-to-end.
+
+Golden/reference artifacts were not regenerated (`golden:update` /
+`reference:year` are out of scope by instruction); the affected comparability
+is documented in
+[findings-and-fixes.md](findings-and-fixes.md#golden--reference-comparability).

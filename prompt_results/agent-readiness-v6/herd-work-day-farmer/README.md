@@ -13,7 +13,52 @@ dispatcher probe was authorised or run**, so no runtime behaviour is claimed as
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (remediated 2026-12-31).** All eleven findings in scope
+(HWD-01, HWD-02, HWD-03, HWD-04, HWD-06, HWD-07, HWD-08, HWD-09, HWD-10,
+HWD-11, HWD-12) are implemented and verified against the current source and
+targeted tests. The technical support verdict is **fully functional**: the
+public `manage_herd_work` surface reaches real handlers, the early-completion
+guard is a registered domain rejection, completion reports the posted session
+cost, the cold chain is recoverable through a priced `restock_vaccine` action,
+the opening layer flock can be FEC-directed drenched with a real intake effect,
+and observation/status expose the next enabling action.
+
+- **Economic result — no longer source-derived as inert.** The opening layer
+  flock can now be drenched with a licensed anthelmintic and a persisted FEC
+  burden feeds the tick's intake factor; a targeted drench clears both the herd
+  FEC and the standing paddock load. Session costs remain real (1,500–3,000 c
+  plus overtime) and a standalone 365-day profitability claim was not
+  re-probed — see the historical arithmetic below for the cost/return structure
+  that still governs a run.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-post-remediation)
+for the per-finding implementation table and
+[verification.md](verification.md) for exact commands and results.
+
+| Id | Severity | Status |
+|---|---|---|
+| HWD-01 | High | Implemented and verified |
+| HWD-02 | Medium | Implemented and verified |
+| HWD-03 | Medium | Implemented and verified |
+| HWD-04 | Medium | Implemented and verified |
+| HWD-06 | Low | Implemented and verified |
+| HWD-07 | Low | Implemented and verified |
+| HWD-08 | Low | Implemented and verified |
+| HWD-09 | Low | Implemented and verified |
+| HWD-10 | Low | Implemented and verified |
+| HWD-11 | Low | Implemented and verified |
+| HWD-12 | Low | Implemented and verified |
+
+Resolved before this pass and re-verified: **HW-01**, **HW-02**, **HW-04**,
+**HW-05**, **HWD-05**.
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+> The following text is the original source-only audit snapshot. Its
+> "Partially functional" verdict and open-finding list are historical and were
+> superseded by the implementation status above.
+
+**Partially functional (historical pre-remediation).**
 
 - **Technical support — partially functional.** `manage_herd_work` registers
   once (order 116.1), is provider-visible, is phase-gated `M/A/E`, is hidden

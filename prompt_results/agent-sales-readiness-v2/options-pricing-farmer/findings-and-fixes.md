@@ -66,3 +66,39 @@ Method: source trace plus a fixed-seed (`seed: '1'`) dispatcher probe and two he
 
 - Positive: open long and short positions, assert quote == mark at entry (after F-02), assert nightly marks track the close, assert margin calls post and release, assert expiry auto-settles to a balanced ledger.
 - Negative: forged price args are rejected or echoed; short early settlement returns `PRECONDITION_FAILED`; a short put deep ITM receives a margin call after F-03; a `cropId` quote request returns a live quote after F-01.
+
+## Implementation status (2026-12-31)
+
+All five findings are resolved and verified against the current tree. Regression
+suite: `tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts`
+(10 tests, 53 assertions, all passing). Seed-1 dispatcher probe re-run in
+single-seed/no-clock-advance form (`/tmp/probe-final-options.ts`).
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry.ts` (`PER_TOOL_READ_ARG_EXTRA_KEYS['get_option_contracts']`); `src/farmbench/tools/registry/quotes.ts#getOptionContracts` | Test `get_option_contracts accepts crop, contract, strike and horizon arguments` and `pre-trade quote equals the premium open_option charges`; probe `F01_QUOTE` (`quotedPremiumCentsPerUnit: 63`, `expiresDay: 265`, `listedSeries`) and `F01_OPEN` (`premiumCentsPerUnit: 63`) | `get_option_contracts` now defaults the quote crop to each contract's own `underlying_crop_id`, filters rows by `cropId`/`crop`/`crop_id` and `contract_id`, honours `days`/`daysRemaining` as a capped what-if horizon, honours `strikeCentsPerUnit`, and returns resolved run-day `expiresYearIndex`/`expiresDay` plus `listedSeries`. Calendar expiry day-of-month moves to `expiryDay`. Unknown crop returns the public `NOT_FOUND` code; unknown contract returns `UNKNOWN_CONTRACT`. |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/options.ts#quoteOptionPremiumCents` (new `termDays` argument), `#optionPremiumCentsPerUnit`, `#openOptionPosition` (stores `entryTimeValueCentsPerUnit`), `#optionTimeValueCents`; `src/farmbench/engine/state/advanced-systems-state.ts` interface augmented from `options.ts` | Tests `entry mark equals the entry premium and decays to zero at expiry` and `quoteOptionPremiumCents uses the supplied listed term`; probe `F02_MARK 315000 premium 315000` | The quote uses the contract's listed term, and the position stores the per-unit entry time value (`premium − intrinsic`). The nightly mark decays that same base by `sqrt(remaining / listedTerm)`, so the entry mark equals the entry premium and time value reaches zero at expiry. Legacy positions without the stored field keep the previous catalog-premium fallback. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/options.ts#optionMaintenanceRequiredCents` (new), `#optionMarginCallCents`; `src/farmbench/engine/market-system.ts#optionMarkOf`; `src/farmbench/tools/registry/advanced-systems.ts#optionsTool` (`get_options`) | Test `short put maintenance rises as the put deepens in the money` and `get_options reports the same kind-aware maintenance requirement`; probe `F03_PUT_CALLS 14000,10800,4000,4000` for underlying 300/460/800/900 | Short-option maintenance requirement is `(strike + intrinsic) × quantity × maintenancePct / 100`, direction-correct for calls and puts. `optionMarginCallCents`, `optionMarkOf`'s `marginFloorCents` and `get_options`'s `maintenanceRequiredCents` all call the one helper. |
+| F-04 | Medium | Implemented and verified (already present in tree; regression test added) | `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_FLOOR` includes `marketPositions`, budget 12,000); `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` | Test `default observation carries open option market positions`; probe `F04_HAS_MARKET_POSITIONS true 1`; clock-advanced probe earlier showed `sales.marketPositions` with open short option, `marginFloorCents: 461000` and the `OPTION_MARGIN_CALL` notice with `enablingTool: get_options` | None. |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (exposed read args); `src/farmbench/tools/registry/quotes.ts#getOptionContracts` (honours `contract_id`/`days`/`daysRemaining`) | Tests `open_option rejects the unhonoured daysRemaining argument at the schema` and `get_option_contracts advertises its handler keys and honours days/contract_id`; probe `F05_OPEN_DAYS_REJECTED VALIDATION_ERROR ["daysRemaining"]`, `F05_CONTRACTS_DAYS OK 1 60` | `open_option` no longer accepts `daysRemaining` at all (closed schema `additionalProperties: false` reports it in `unsupportedArgs`). `get_option_contracts` now honours `contract_id` and `days`. |
+
+### Extra verification added
+
+- `tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts` includes
+  `expiry auto-settlement closes the short and releases margin balanced`, which
+  runs `advanceFinancialLifecycles` at expiry and asserts the short settles to
+  `exercised`, margin returns to 0, no margin call is emitted and the ledger
+  stays balanced.
+- `lat.md/enterprise-economics.md#Options and negotiation` now documents the
+  shared entry time value, the listed-term quote and the kind-aware maintenance
+  formula. `lat check` reports no new errors for these changes (the pre-existing
+  301-error baseline is unchanged; the only enterprise-economics error is the
+  pre-existing `MAX_IP_PREMIUM_CENTS_PER_BU` link on line 43).
+
+### Golden/reference artifact impact
+
+No option golden hash was regenerated. The repository's golden canaries do not
+trade options, so `tests/golden/*` is unaffected. Any downstream scripted-year
+reference that opens an option would change its option premium, mark and short
+margin fields because of the intentional F-01/F-02/F-03 behavior changes; those
+artifacts were intentionally left untouched per the task guardrails.

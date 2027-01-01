@@ -4,7 +4,15 @@ import { errorMessage, ToolInputError } from '../core/errors.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { STORY_COUNTY_LAND } from './calibrated-finance.ts';
 import type { SimClock } from './clock.ts';
+import {
+  COVENANT_COLLATERAL_SALE_MARKER,
+  withCovenantMarker,
+} from './covenant-markers.ts';
 import { applyEffects } from './effects.ts';
+import {
+  AU_PER_HEAD_BY_SPECIES,
+  sustainableAuPerHaForSpecies,
+} from './housing-grazing.ts';
 import {
   CROP_SHARE_SETTLEMENT_KIND,
   LEASE_NOTICE_DAY,
@@ -13,7 +21,13 @@ import {
   leaseNoticeRequiredDay,
   missedNoticeRecurrenceDay,
 } from './lease-shared.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from './ledger.ts';
+import { lienSaleStatusForLot } from './lender.ts';
 import {
   cropShareReservedQuantity,
   hasOpenBuyerContract,
@@ -77,21 +91,67 @@ export interface LeaseAgreement {
   readonly source?: 'catalog' | 'negotiated' | 'auction';
   /** Commodity-cycle index used to price an auction or renegotiation. */
   readonly commodityCycleIndex?: number;
+  /**
+   * Rent agreed when the lease was signed. Renegotiation prices the fair
+   * rent from this anchor, never from an already-renegotiated rent, so
+   * repeated requests cannot compound downward.
+   */
+  readonly baseAnnualRentCents?: number;
   readonly lastRenegotiatedYearIndex?: number;
   readonly lastRenegotiatedDay?: number;
   /** Rent basis of a grazing lease. */
   readonly basis?: 'per_acre' | 'per_aum';
   readonly animalUnitMonths?: number;
   readonly rateCentsPerAum?: number;
+  /** Species whose sustainable stocking drives the AUM→acre conversion. */
+  readonly aumSpeciesId?: string;
+  /** Grazing acres carried by one animal-unit-month on this lease. */
+  readonly acresPerAnimalUnitMonth?: number;
   /** Field materialised or bound to carry the leased grazing acres. */
   readonly pastureFieldId?: string;
   /** Crop year in which the next notice/renewal falls. */
   readonly noticeYearIndex?: number;
   readonly renewalYearIndex?: number;
+  /** Crop year in which this lease term starts (auctions start next year). */
+  readonly termStartYearIndex?: number;
+  /** Day within `termStartYearIndex` on which the tenant took possession. */
+  readonly createdDay?: number;
+  /** Year in which a timely notice refused renewal; the current term still runs. */
+  readonly renewalRefusedYearIndex?: number;
+  /**
+   * Rent agreed at the day-185 renewal, held until the renewed term starts.
+   * The expiring term keeps its signed installments so its day-215 payment
+   * still bills the agreed rent.
+   */
+  readonly pendingRenewalAnnualRentCents?: number;
 }
 
-/** Grazing acres carried by one animal-unit-month at sustainable stocking. */
-export const GRAZING_ACRES_PER_AUM = 1;
+/** Default species used when a per-AUM lease does not name one. */
+export const DEFAULT_AUM_SPECIES = 'beef_cow_calf';
+
+const ACRES_PER_HECTARE = 1 / 0.404686;
+
+/**
+ * Grazing acres carried by one animal-unit-month at sustainable stocking for
+ * the species: one animal unit over the species' sustainable AU/ha footprint.
+ */
+export function acresPerAnimalUnitMonth(
+  speciesId: string = DEFAULT_AUM_SPECIES,
+): number {
+  const sustainableAuHa = sustainableAuPerHaForSpecies(speciesId);
+  return (
+    Math.round((1 / sustainableAuHa) * ACRES_PER_HECTARE * 10_000) / 10_000
+  );
+}
+
+/** Species-aware validation for a per-AUM lease's grazing species. */
+export function isKnownAumSpecies(speciesId: string): boolean {
+  return Object.hasOwn(AU_PER_HEAD_BY_SPECIES, speciesId);
+}
+
+/** Grazing acres carried by one animal-unit-month (beef default). */
+export const GRAZING_ACRES_PER_AUM =
+  acresPerAnimalUnitMonth(DEFAULT_AUM_SPECIES);
 
 /** Published Story County cash-rent band that bounds negotiated lease rates. */
 export const LEASE_RENT_PER_ACRE_BAND_CENTS = {
@@ -131,6 +191,7 @@ export function clampGrazingRatePerAumCents(rateCentsPerAum: number): number {
 export function clampAnimalUnitMonths(
   animalUnitMonths: number,
   acres: number,
+  speciesId: string = DEFAULT_AUM_SPECIES,
 ): number {
   if (!Number.isFinite(animalUnitMonths) || animalUnitMonths <= 0) {
     throw new RangeError('animal-unit-months must be positive');
@@ -138,7 +199,8 @@ export function clampAnimalUnitMonths(
   if (!Number.isFinite(acres) || acres <= 0) {
     throw new RangeError('grazing acres must be positive');
   }
-  const capacity = Math.max(1, Math.floor(acres / GRAZING_ACRES_PER_AUM));
+  const acresPerAum = acresPerAnimalUnitMonth(speciesId);
+  const capacity = Math.max(1, Math.floor(acres / acresPerAum + 1e-9));
   return Math.min(capacity, Math.round(animalUnitMonths * 100) / 100);
 }
 
@@ -189,6 +251,7 @@ export function leaseIdentityConflict(
     readonly leaseId: string;
     readonly parcelId?: string;
     readonly pastureFieldId?: string;
+    readonly yearIndex?: number;
   },
 ): LeaseIdentityConflict | null {
   for (const agreement of agreements) {
@@ -197,8 +260,15 @@ export function leaseIdentityConflict(
     }
     if (agreement.terminated) continue;
     if (
+      identity.yearIndex !== undefined &&
+      agreement.renewalRefusedYearIndex !== undefined &&
+      identity.yearIndex > agreement.renewalRefusedYearIndex
+    ) {
+      continue;
+    }
+    if (
       identity.parcelId !== undefined &&
-      agreement.parcelId === identity.parcelId
+      (agreement.parcelId ?? agreement.leaseId) === identity.parcelId
     ) {
       return { code: 'PARCEL_ALREADY_LEASED', detail: identity.parcelId };
     }
@@ -231,6 +301,42 @@ export function nextLeaseSequenceId(
   return `${prefix}-${highest + 1}`;
 }
 
+/** True when a field's leased parcel has no active agreement (terminated lease). */
+export function fieldLeaseReleased(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): boolean {
+  const agreements = state.leases?.agreements ?? [];
+  const related = agreements.filter(
+    (agreement) =>
+      agreement.parcelId === field.parcelId ||
+      agreement.leaseId === field.parcelId,
+  );
+  if (related.length === 0) return false;
+  if (related.some((agreement) => !agreement.terminated)) return false;
+  const parcel = state.land.parcels.find(
+    (candidate) => candidate.parcelId === field.parcelId,
+  );
+  if (parcel !== undefined && parcel.tenure === 'owned') return false;
+  return true;
+}
+
+/** Existing non-expired renegotiation for one lease in one crop year. */
+export function existingRenegotiationForLeaseYear(
+  renegotiations:
+    | readonly import('./state/types.ts').RentRenegotiationState[]
+    | undefined,
+  leaseId: string,
+  yearIndex: number,
+): import('./state/types.ts').RentRenegotiationState | undefined {
+  return (renegotiations ?? []).find(
+    (request) =>
+      request.leaseId === leaseId &&
+      request.requestedYearIndex === yearIndex &&
+      request.status !== 'expired',
+  );
+}
+
 // @lat: [[land-water#Land, leases, and water#Leases]]
 /** Creates a land-lease record from the negotiated lease terms. */
 export function createLeaseAgreement(input: {
@@ -249,9 +355,15 @@ export function createLeaseAgreement(input: {
   basis?: LeaseAgreement['basis'];
   animalUnitMonths?: number;
   rateCentsPerAum?: number;
+  aumSpeciesId?: string;
+  acresPerAnimalUnitMonth?: number;
   pastureFieldId?: string;
   noticeYearIndex?: number;
   renewalYearIndex?: number;
+  termStartYearIndex?: number;
+  createdDay?: number;
+  renewalRefusedYearIndex?: number;
+  pendingRenewalAnnualRentCents?: number;
 }): LeaseAgreement {
   // F52R-4: validate at the engine boundary with a typed tool-input error so a
   // fractional or unbounded bid is a retryable VALIDATION_ERROR rather than a
@@ -277,11 +389,24 @@ export function createLeaseAgreement(input: {
   if (!Number.isSafeInteger(annualRentCents) || annualRentCents < 0) {
     throw new ToolInputError('annual rent must be non-negative whole cents');
   }
+  // Fixed and grazing leases post two positive cash installments; a zero-rent
+  // agreement would poison the next invariant sweep. Flex and crop-share
+  // settle from harvested revenue and may legitimately record no base rent.
+  const rentStructure = input.structure ?? 'fixed';
+  if (
+    (rentStructure === 'fixed' || rentStructure === 'grazing') &&
+    annualRentCents <= 0
+  ) {
+    throw new ToolInputError(
+      'cash-rent and grazing leases require a positive annual rent',
+    );
+  }
   const installments = splitLeaseRent(annualRentCents);
   return {
     leaseId: input.leaseId,
     acres: input.acres,
     annualRentCents,
+    baseAnnualRentCents: annualRentCents,
     installments,
     noticeDay: LEASE_NOTICE_DAY,
     renewalDay: LEASE_NOTICE_DAY,
@@ -304,6 +429,12 @@ export function createLeaseAgreement(input: {
     ...(input.rateCentsPerAum === undefined
       ? {}
       : { rateCentsPerAum: input.rateCentsPerAum }),
+    ...(input.aumSpeciesId === undefined
+      ? {}
+      : { aumSpeciesId: input.aumSpeciesId }),
+    ...(input.acresPerAnimalUnitMonth === undefined
+      ? {}
+      : { acresPerAnimalUnitMonth: input.acresPerAnimalUnitMonth }),
     ...(input.pastureFieldId === undefined
       ? {}
       : { pastureFieldId: input.pastureFieldId }),
@@ -313,6 +444,16 @@ export function createLeaseAgreement(input: {
     ...(input.renewalYearIndex === undefined
       ? {}
       : { renewalYearIndex: input.renewalYearIndex }),
+    ...(input.termStartYearIndex === undefined
+      ? {}
+      : { termStartYearIndex: input.termStartYearIndex }),
+    ...(input.createdDay === undefined ? {} : { createdDay: input.createdDay }),
+    ...(input.renewalRefusedYearIndex === undefined
+      ? {}
+      : { renewalRefusedYearIndex: input.renewalRefusedYearIndex }),
+    ...(input.pendingRenewalAnnualRentCents === undefined
+      ? {}
+      : { pendingRenewalAnnualRentCents: input.pendingRenewalAnnualRentCents }),
   };
 }
 
@@ -348,6 +489,8 @@ export function withLeaseAnnualRent(
   return {
     ...agreement,
     annualRentCents,
+    baseAnnualRentCents:
+      agreement.baseAnnualRentCents ?? agreement.annualRentCents,
     installments: splitLeaseRent(annualRentCents),
     ...(yearIndex === undefined
       ? {}
@@ -863,12 +1006,18 @@ export function neighbourAuctionBids(input: {
   readonly commodityCycleIndex: number;
   readonly neighbours: readonly NeighbourBidInput[];
   readonly neighbourBidIncrementPct?: number;
+  /** Optional ceiling for a bid (sale lots cap at the parcel's book value). */
+  readonly neighbourBidCapCents?: number;
 }): readonly NeighbourLeaseBid[] {
   if (
     !Number.isFinite(input.reserveCentsPerAcre) ||
     input.reserveCentsPerAcre <= 0
   ) {
     throw new RangeError('auction reserve must be positive');
+  }
+  const cap = input.neighbourBidCapCents;
+  if (cap !== undefined && (!Number.isFinite(cap) || cap <= 0)) {
+    throw new RangeError('neighbour bid cap must be positive');
   }
   const cycle = clampCommodityCycleIndex(input.commodityCycleIndex);
   const incrementPct = input.neighbourBidIncrementPct ?? 0;
@@ -887,19 +1036,21 @@ export function neighbourAuctionBids(input: {
       const distanceFactor = distance <= 5 ? 1.04 : distance <= 15 ? 1 : 0.97;
       const appetite = 0.9 + stableUnitInterval(neighbour.id) * 0.18;
       const cycleFactor = 0.95 + cycle * 0.1;
+      const priced = Math.max(
+        1,
+        Math.round(
+          input.reserveCentsPerAcre *
+            standingFactor *
+            distanceFactor *
+            appetite *
+            cycleFactor *
+            incrementFactor,
+        ),
+      );
       return {
         neighbourId: neighbour.id,
-        bidCentsPerAcre: Math.max(
-          1,
-          Math.round(
-            input.reserveCentsPerAcre *
-              standingFactor *
-              distanceFactor *
-              appetite *
-              cycleFactor *
-              incrementFactor,
-          ),
-        ),
+        bidCentsPerAcre:
+          cap === undefined ? priced : Math.min(priced, Math.round(cap)),
       };
     })
     .sort((left, right) =>
@@ -931,6 +1082,8 @@ export function settleLeaseAuction(input: {
   readonly agentBidCentsPerAcre: number;
   readonly neighbours: readonly NeighbourBidInput[];
   readonly neighbourBidIncrementPct?: number;
+  /** Optional ceiling for competing bids (sale lots cap at book value). */
+  readonly neighbourBidCapCents?: number;
 }): LeaseAuctionResult {
   // F52R-4: the clearing bid is persisted as whole cents. Reject a fractional
   // or unsafe bid here with a typed input error before neighbour bids are
@@ -958,6 +1111,9 @@ export function settleLeaseAuction(input: {
     ...(input.neighbourBidIncrementPct === undefined
       ? {}
       : { neighbourBidIncrementPct: input.neighbourBidIncrementPct }),
+    ...(input.neighbourBidCapCents === undefined
+      ? {}
+      : { neighbourBidCapCents: input.neighbourBidCapCents }),
   });
   const top = bids[0];
   const topNeighbourBidCentsPerAcre = top?.bidCentsPerAcre ?? null;
@@ -1151,6 +1307,7 @@ export function closeExpiredLandAuctions(
 export const CROP_SHARE_KIND = CROP_SHARE_SETTLEMENT_KIND;
 
 /** Settles due crop-share/flex lease settlements via the lease engine. */
+/** Releases the scheduled item and its per-settlement stored funds. */
 function releaseCropShareSchedule(
   state: FarmState,
   scheduledId: string,
@@ -1169,13 +1326,131 @@ function releaseCropShareSchedule(
   };
 }
 
+/** Landlord cents an unsettled scheduled item intends to pay, ignoring quotes. */
+export function scheduledCropShareLandlordCents(
+  item: FarmState['scheduled'][number] | undefined,
+): number {
+  const amount = item?.amountCents ?? 0;
+  if (!Number.isSafeInteger(amount) || amount <= 0) return 0;
+  if (item?.unit === 'flex') return amount;
+  return cropShareSettlement(amount, CROP_SHARE_FIFTY_FIFTY_PCT / 100, 0)
+    .landlordCents;
+}
+
+/**
+ * Landlord cents still owed by every unsettled crop-share/flex schedule.
+ * Uses the live quote when the Night pass would post, and the scheduled
+ * landlord share when the quote is blocked so a missing lot cannot erase the
+ * payable from NAV. Mirrors `outstandingObligationsCents` in scoring.ts.
+ */
+export function pendingCropShareLiabilityCents(state: FarmState): number {
+  if (!state.scheduled.some((item) => item.kind === CROP_SHARE_KIND)) {
+    return 0;
+  }
+  const quotes = new Map(
+    pendingLeaseSettlements(state).map(
+      (settlement) => [settlement.scheduledId, settlement] as const,
+    ),
+  );
+  return state.scheduled.reduce((total, item) => {
+    if (item.kind !== CROP_SHARE_KIND) return total;
+    const pending = quotes.get(item.id);
+    if (pending !== undefined && pending.quotedLandlordCents !== null) {
+      return total + pending.quotedLandlordCents;
+    }
+    return total + scheduledCropShareLandlordCents(item);
+  }, 0);
+}
+
+/**
+ * Books an unpaid landlord share as an accounts_payable liability so a blocked
+ * or short crop-share settlement cannot erase the obligation from NAV. Mirrors
+ * `postUncoveredObligation` in finance/obligations-night.ts (kept local to
+ * avoid an import cycle) with a per-scheduled-id once key.
+ */
+function postCropShareShortfallLiability(
+  state: FarmState,
+  scheduledId: string,
+  amountCents: number,
+  clock: SimClock,
+): FarmState {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return state;
+  const source = `crop_share:${scheduledId}`;
+  const marker = `uncovered_obligation:${source}:${clock.yearIndex}`;
+  const onceKey = `settlement:uncovered:${source}:${clock.yearIndex}`;
+  const applications = state.programsState?.applications ?? [];
+  if (
+    applications.includes(marker) ||
+    hasLedgerOnceKey(state.ledger, onceKey)
+  ) {
+    return state;
+  }
+  const posted = postOnceKeyedLedgerEntry(
+    state.ledger,
+    clock,
+    `Uncovered ${source}`,
+    [
+      { accountId: 'rent', direction: 'debit', amountCents },
+      { accountId: 'accounts_payable', direction: 'credit', amountCents },
+    ],
+    onceKey,
+  );
+  return {
+    ...state,
+    ledger: posted.ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(posted.ledger, 'cash'),
+    },
+    programsState: {
+      applications: [...applications, marker],
+      funds: state.programsState?.funds ?? {},
+    },
+  };
+}
+
+/** Docks landlord standing once per blocked/short crop-share settlement. */
+function dockCropShareStanding(
+  state: FarmState,
+  scheduledId: string,
+  leaseId: string | undefined,
+  clock: SimClock,
+): FarmState {
+  const marker = `lease:${leaseId ?? 'unknown'}:cropshare_late:${scheduledId}`;
+  const applications = state.programsState?.applications ?? [];
+  if (applications.includes(marker)) return state;
+  const adjusted = adjustReputation(
+    state,
+    landlordReputationKey(state, leaseId),
+    -4,
+    'crop share shortfall',
+    clock,
+  );
+  return {
+    ...adjusted,
+    programsState: {
+      ...(adjusted.programsState ?? { applications: [], funds: {} }),
+      applications: [...applications, marker],
+    },
+  };
+}
+
+interface CropSharePenalty {
+  /** Landlord cents the failed settlement still owes. */
+  readonly landlordCents?: number;
+  /** False when the block is not the tenant's default (e.g. already posted). */
+  readonly dockStanding?: boolean;
+}
+
 function closeCropShareSchedule(
   state: FarmState,
   scheduledId: string,
   clock: SimClock,
   code: string,
   message: string,
+  penalty?: CropSharePenalty,
 ): FarmState {
+  const item = state.scheduled.find((entry) => entry.id === scheduledId);
   const released = releaseCropShareSchedule(state, scheduledId);
   const notice = {
     id: uniqueNoticeId(`NOTICE-${code}-${scheduledId}`, released.notices),
@@ -1186,7 +1461,24 @@ function closeCropShareSchedule(
     message,
     enablingTool: 'settle_crop_share',
   };
-  return { ...released, notices: [...released.notices, notice] };
+  let next: FarmState = { ...released, notices: [...released.notices, notice] };
+  if (
+    code === 'CROP_SHARE_SETTLEMENT_BLOCKED' ||
+    code === 'CROP_SHARE_SHORTFALL'
+  ) {
+    const landlordCents =
+      penalty?.landlordCents ?? scheduledCropShareLandlordCents(item);
+    next = postCropShareShortfallLiability(
+      next,
+      scheduledId,
+      landlordCents,
+      clock,
+    );
+    if (penalty?.dockStanding !== false) {
+      next = dockCropShareStanding(next, scheduledId, item?.productId, clock);
+    }
+  }
+  return next;
 }
 
 export function settleDueCropShare(
@@ -1285,28 +1577,44 @@ export function settleDueCropShare(
         );
         continue;
       }
-      next = applyEffects(
-        next,
+      const flexOnceKey = `settlement:flex-lease:${leaseId}:${clock.yearIndex}`;
+      if (hasLedgerOnceKey(next.ledger, flexOnceKey)) {
+        next = closeCropShareSchedule(
+          next,
+          item.id,
+          clock,
+          'CROP_SHARE_SETTLEMENT_BLOCKED',
+          `Flex settlement ${item.id} duplicates an already-posted ${clock.yearIndex} settlement for lease ${leaseId}`,
+          { landlordCents: 0, dockStanding: false },
+        );
+        continue;
+      }
+      const posted = postOnceKeyedLedgerEntry(
+        next.ledger,
+        clock,
+        `Flex lease settlement ${leaseId}`,
         [
           {
-            type: 'post',
-            memo: `Flex lease settlement ${leaseId}`,
-            entries: [
-              {
-                accountId: 'rent',
-                direction: 'debit',
-                amountCents: landlordCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: landlordCents,
-              },
-            ],
+            accountId: 'rent',
+            direction: 'debit',
+            amountCents: landlordCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: landlordCents,
           },
         ],
-        clock,
+        flexOnceKey,
       );
+      next = {
+        ...next,
+        ledger: posted.ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(posted.ledger, 'cash'),
+        },
+      };
     } else {
       const lotId = item.inventoryLotId;
       const lot =
@@ -1392,6 +1700,14 @@ export function settleDueCropShare(
         continue;
       }
       next = sold.state;
+      // A crop-share delivery is an automatic settlement: when the delivered
+      // lot is pledged without a released lien, the grain still leaves under
+      // the lease obligation, the ledger memo records the pledge, and the
+      // no_collateral_sale_without_consent covenant is marked so the breach is
+      // priced at the next lender check instead of disappearing.
+      if (lienSaleStatusForLot(sold.state, lot.id).saleBlocked) {
+        next = withCovenantMarker(next, COVENANT_COLLATERAL_SALE_MARKER);
+      }
       const { landlordCents } = cropShareSettlement(
         sold.grossRevenueCents,
         sharePct,
@@ -1422,12 +1738,18 @@ export function settleDueCropShare(
         );
       }
       if (delivered < requested) {
+        const unpaidLandlordCents = cropShareSettlement(
+          (requested - delivered) * priced.priceCentsPerUnit,
+          sharePct,
+          0,
+        ).landlordCents;
         next = closeCropShareSchedule(
           next,
           item.id,
           clock,
           'CROP_SHARE_SHORTFALL',
           `Lease ${leaseId} settlement delivered ${delivered} of ${requested} reserved bushels after inventory loss`,
+          { landlordCents: unpaidLandlordCents },
         );
         continue;
       }
@@ -1623,7 +1945,7 @@ export function renewLeasesOnNoticeDay(
   let applications = [...(state.programsState?.applications ?? [])];
   let next = state;
   let updated = [...agreements];
-  let parcels = [...(next.land.parcels ?? [])];
+  const parcels = [...(next.land.parcels ?? [])];
   let changed = false;
   for (const agreement of agreements) {
     if (agreement.terminated) continue;
@@ -1649,12 +1971,6 @@ export function renewLeasesOnNoticeDay(
       staleNotice || noticeDay === null || !Number.isSafeInteger(noticeDay)
         ? null
         : noticeDay;
-    if (
-      agreement.parcelId === undefined &&
-      (timely === null || timely > LEASE_NOTICE_DAY)
-    ) {
-      continue;
-    }
     const standingKey = landlordReputationKey(next, agreement.leaseId);
     const landlordScore =
       next.reputation?.counterparties?.[standingKey]?.score ?? 50;
@@ -1679,35 +1995,32 @@ export function renewLeasesOnNoticeDay(
       (entry) => !entry.startsWith(`lease_notice:${agreement.leaseId}:`),
     );
     if (terms.renews) {
-      const renewed = withLeaseAnnualRent(
-        agreement,
-        renewalRentCents,
-        clock.yearIndex,
-        clock.day,
-      );
+      // The renewal term starts next crop year. The expiring term keeps its
+      // signed annual rent and installments so the day-215 installment still
+      // bills what was agreed; the renewed rent is carried into the new term
+      // by `applyPendingLeaseRenewals` on its first day.
+      const { renewalRefusedYearIndex: _previousRefusal, ...renewedBase } =
+        agreement;
       updated = updated.map((candidate) =>
         candidate.leaseId === agreement.leaseId
           ? {
-              ...renewed,
+              ...renewedBase,
+              pendingRenewalAnnualRentCents: renewalRentCents,
               noticeDay: noticeDeadline,
               renewalDay: missedNoticeRecurrenceDay(LEASE_TERM_END_DAY),
               noticeYearIndex: clock.yearIndex + 1,
               renewalYearIndex: clock.yearIndex + 1,
+              createdDay: LEASE_TERM_START_DAY,
             }
           : candidate,
       );
-      if (agreement.parcelId !== undefined) {
-        parcels = parcels.map((parcel) =>
-          parcel.parcelId === agreement.parcelId
-            ? { ...parcel, annualRentCents: renewed.annualRentCents }
-            : parcel,
-        );
-      }
       changed = true;
     } else if (timely !== null && timely <= agreement.noticeDay) {
+      // A timely notice refuses renewal of the current term but does not end
+      // possession: the day-215 installment for the current term is payable.
       updated = updated.map((candidate) =>
         candidate.leaseId === agreement.leaseId
-          ? { ...candidate, terminated: true }
+          ? { ...candidate, renewalRefusedYearIndex: clock.yearIndex }
           : candidate,
       );
       changed = true;
@@ -1744,6 +2057,56 @@ export function renewLeasesOnNoticeDay(
         },
       }
     : next;
+}
+
+/**
+ * Rolls a day-185 renewal into the new term's rent once the term begins.
+ * Purpose: the expiring term bills its signed installments through day 215, so
+ * the renewed rent only replaces `annualRentCents`/`installments` and the
+ * parcel rent when the next crop year opens. Owner: engine/lease-engine.ts.
+ * Sync: called at the start of `leaseRentNight`.
+ */
+export function applyPendingLeaseRenewals(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const agreements = state.leases?.agreements ?? [];
+  if (agreements.length === 0) return state;
+  let changed = false;
+  let parcels = state.land.parcels;
+  const updated = agreements.map((agreement) => {
+    const pending = agreement.pendingRenewalAnnualRentCents;
+    if (
+      agreement.terminated ||
+      pending === undefined ||
+      !Number.isSafeInteger(pending) ||
+      pending <= 0
+    ) {
+      return agreement;
+    }
+    if (clock.yearIndex < (agreement.renewalYearIndex ?? 0)) return agreement;
+    changed = true;
+    const renewed = withLeaseAnnualRent(
+      agreement,
+      pending,
+      clock.yearIndex,
+      clock.day,
+    );
+    const { pendingRenewalAnnualRentCents: _consumed, ...clean } = renewed;
+    parcels = parcels.map((parcel) =>
+      parcel.parcelId === (agreement.parcelId ?? agreement.leaseId)
+        ? { ...parcel, annualRentCents: pending }
+        : parcel,
+    );
+    return clean;
+  });
+  return changed
+    ? {
+        ...state,
+        leases: { agreements: updated },
+        land: { ...state.land, parcels },
+      }
+    : state;
 }
 
 /**
@@ -1913,7 +2276,8 @@ export type RentRenegotiationDecisionCode =
   | 'ALREADY_DECIDED'
   | 'EXPIRED'
   | 'LEASE_UNAVAILABLE'
-  | 'NOT_ACCEPTABLE';
+  | 'NOT_ACCEPTABLE'
+  | 'ALREADY_RENEGOTIATED_THIS_YEAR';
 
 /** Structured decision result exchanged between lease decision callers. */
 export interface RentRenegotiationDecisionResult {
@@ -1974,20 +2338,32 @@ export function decideRentRenegotiationForState(input: {
   if (agreement === undefined || agreement.terminated) {
     return { state, code: 'LEASE_UNAVAILABLE', request };
   }
+  // One renegotiated rent per lease and crop year: stacked accepts would
+  // re-price the same season without limit.
+  if (agreement.lastRenegotiatedYearIndex === state.clock.yearIndex) {
+    return {
+      state,
+      code: 'ALREADY_RENEGOTIATED_THIS_YEAR',
+      request,
+    };
+  }
   const standingKey = landlordReputationKey(state, request.leaseId);
   const landlordScore =
     state.reputation?.counterparties?.[standingKey]?.score ?? 50;
+  // Anchor the fair rent to the lease's original base rent so a chain of
+  // renegotiations cannot compound downward; the request's proposed rent is
+  // engine-priced and never a caller-chosen number.
   const offer = renegotiateLeaseRent({
-    currentAnnualRentCents: agreement.annualRentCents,
+    currentAnnualRentCents:
+      agreement.baseAnnualRentCents ?? agreement.annualRentCents,
     acres: agreement.acres,
     commodityCycleIndex: commodityCycleIndex(state.market),
     landlordScore,
-    requestedAnnualRentCents: request.proposedRentCents,
   });
   if (decision === 'accept' && !offer.accepted) {
     return { state, code: 'NOT_ACCEPTABLE', request, offer };
   }
-  const newRentCents = decision === 'accept' ? offer.newAnnualRentCents : 0;
+  const newRentCents = decision === 'accept' ? offer.fairAnnualRentCents : 0;
   const decidedStatus = decision === 'accept' ? 'accepted' : 'refused';
   const decided: import('./state/types.ts').RentRenegotiationState = {
     ...request,

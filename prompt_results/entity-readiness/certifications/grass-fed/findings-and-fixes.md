@@ -162,3 +162,69 @@ No Critical or High findings were established in this pass.
 ## Verification approach for fixes
 
 Proposed regressions belong in `tests/unit/engine/grass-fed-certification-livestock.test.ts` (or a sibling certification test) using fixed seed `grass-fed-audit-2026` and the canonical opening state, without a live model provider. No test was run during this audit; every fix above is source-verified only.
+
+---
+
+## Implementation status (2026-12-31)
+
+All 16 findings are implemented and covered by targeted regressions in
+`tests/unit/entity-readiness/certifications-grass-fed.test.ts` (29 tests, all
+passing). Commands run are recorded in [verification.md](verification.md).
+
+| Id | Severity | Status | Files / symbols | Regression evidence |
+|---|---|---|---|---|
+| CER-02 | Medium | Implemented and verified | `src/farmbench/engine/certifications.ts#resolveCertificationSale` — livestock-only certifications skip the 200 units/acre/year ledger; `prorationBasis` restored to `full published premium (not acreage-prorated)` | `certifications-grass-fed` CER-02: 500 lb and 100,000 lb milk both pay 10%; no `cert_premium_units:` key written. Existing `grass-fed-certification-livestock` test passes unchanged |
+| CER-12 | Medium | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`send_to_processing`, the live processor payout that resolves certification) now passes `saleUnits: headCount`; `process_livestock` mints the lot and the subsequent `sell_product` already passed `saleUnits` | `certifications-grass-fed` CER-12: lamb premium is 10% with and without `saleUnits`; `resolveCertificationSale` uses one rule |
+| CER-13 | Medium | Implemented and verified | `certifications.ts#reinstateCertification` preserves `records` and computes `lastAuditPassed` from `certificationRecordsComplete` | `certifications-grass-fed` CER-13: records survive reinstatement and `lastAuditPassed` is true when complete, false when records are missing |
+| CER-14 | Medium | Implemented and verified | `certifications.ts#certificationExpectedRecords` now returns `(required years) × annual` using the same year span as completeness (0 only when expired); applying/suspended claims still report owed records | `certifications-grass-fed` CER-14: expected 2 after year boundary and 0 for applying; stale assertion in `markets-certification-contracts.test.ts` corrected from 1 to 4 (year 0–3) |
+| CER-15 | Medium | Implemented and verified | `certifications.ts#CERTIFICATION_ANNUAL_RECORD_GRACE_DAYS = 30`, shared by `certificationRecordsComplete`, `certificationAuditWindowOpen`; `grassFedCertificationView.annualRecordDueDay` and `namedDeadlines` `certification_record_due` publish it | `certifications-grass-fed` CER-15: complete claim is not suspended day 1 of year 1; incomplete claim is not audited on day 1; past the due day a missing year-1 record is audited and suspended; card exposes the due day |
+| CER-16 | Medium | Implemented and verified | `certifications.ts#certificationPremiumPct` accepts `farmState` and skips `grass_fed` when `certificationPracticeReady` is false; `resolveCertificationSale` tracks `practiceIneligibleApplicationIds` and names it in `premiumWithheldReason` | `certifications-grass-fed` CER-16: confined herd with no pasture pays 0 and reason names grazing; a grazing herd still pays 10% |
+| CER-17 | Medium | Implemented and verified | `certifications.ts#createCertificationApplication` stamps `expiresAt = certifiedAt + CERTIFICATION_VALID_DAYS`, `certificationStatus` returns `expired`; `apply_certification` already treats expired apps as renewable; `namedDeadlines` publishes `certification_expiry` | `certifications-grass-fed` CER-17: expiry stamped, status expired at one year, expired claim re-enrolls, unexpired claim still returns `ALREADY_ENROLLED`, expiry deadline published |
+| CER-25 | Medium | Implemented and verified | `certifications.ts#certificationPracticeReady` grass_fed branch accepts `field.pastureAcres > 0`, `herd.paddockId`, and `state.paddocks.length > 0` | `certifications-grass-fed` CER-25: base state ineligible; pastureAcres or paddockId makes it eligible |
+| CER-18 | Low | Implemented and verified | `tools/registry/certification.ts` `get_certifications` returns `reinstate_certification` for suspended claims; `observe-views.ts#grassFedCertificationView`/`observe.ts#GrassFedCertificationObservation` publish optional `enablingTool` | `certifications-grass-fed` CER-18: suspended → `reinstate_certification` on both surfaces; incomplete → `log_certification_record`; complete → `get_certifications` |
+| CER-19 | Low | Implemented and verified | `observe-alerts.ts#namedDeadlines` emits `certification_reinstatement` only while the suspension is still in force and uses the persisted `suspendedUntilYearIndex`/`Day` | `certifications-grass-fed` CER-19: in-force suspension keeps the deadline, lapsed drops it; stale CA-06 due-day assertion corrected to the persisted date |
+| CER-20 | Low | Implemented and verified | `tools/registry/certification.ts` `get_certifications.lastAuditSkipped` also matches `certificationAuditOutcomeKey(id, year, false)` | `certifications-grass-fed` CER-20: sale-path skip marker yields `lastAuditSkipped: true` |
+| CER-21 | Low | Implemented and verified | Removed `saleUnits` from `certificationPremiumPct` options and the two internal call sites; `prompts/plan-prompt/certification-04-grass-fed.md` now names `buildSalesObservationSlices` instead of `salesView` | `certifications-grass-fed` CER-21: runtime `saleUnits` option cannot change the rate; type removes the dead option |
+| CER-23 | Low | Implemented and verified | `tools/registry/labor.ts#compile_audit_packet` already uses `certificationDefinitionsFor` (`certificationsWithTransitional`) | `certifications-grass-fed` CER-23: a catalog without `organic_transitional` still audits a transitional application |
+| CER-24 | Low | Implemented and verified | `certifications.ts#auditCertificationsNight` persists the base `yearlyMarkers` plus outcome markers; guard is live | `certifications-grass-fed` CER-24: second Night pass in the same year re-audits nothing; base marker persisted |
+| CER-26 | Low | Implemented and verified | `certifications.ts#recordCertificationPractice` / `certificationEvidenceDuplicate` reject duplicate dated evidence; handler returns `VALIDATION_ERROR`; `assertCertifications` rejects duplicate keys | `certifications-grass-fed` CER-26: re-filing the same evidence throws; distinct days still add records |
+| CER-27 | Medium | Implemented and verified | `tools/input-schema-fallbacks.ts` `PROCESSOR_PICKUP_HANDLER_ARG_KEYS.sell_product` admits `outlet` (runtime schema now exposes it) | `certifications-grass-fed` CER-27: `fallbackArgKeysFor('sell_product')` and the built tool schema include `outlet`; existing donation-outlet test passes |
+
+### Intentional behavior changes
+
+- Grass-fed (and welfare) livestock premiums are no longer prorated by a
+  200 units/acre/year ledger; the ledger remains for crop programs.
+- A certified application now carries `expiresAt = certifiedAt + 365`, so it
+  expires after one crop year and `apply_certification` can create a fresh
+  claim. `certificationExpectedRecords` matches the years the completeness rule
+  requires (and stays 0 for expired claims); applying/suspended claims still
+  report owed records.
+- A new crop year has a published 30-day grace window before the year's record
+  is due; a complete prior year is not suspended on day 1 and an incomplete
+  prior year is not audited during the grace window.
+- The grazing/forage practice gate is re-evaluated at sale time; releasing
+  pasture and confining all herds withholds the premium with a named reason.
+- `certificationPremiumPct` no longer accepts a dead `saleUnits` option.
+
+### Reference artifacts
+
+`src/farmbench/tools/input-schema-fallbacks.json` and
+`docs/reference/tools/sell_product*.json` were not regenerated (the audit
+instructions forbid `bun run api:manifest`). The runtime schema is assembled
+from the TypeScript handler key map, so the `outlet` argument works at
+dispatch; the committed JSON/docs snapshot is stale for that one key until the
+regular manifest regeneration is run.
+
+### Pre-existing failures observed (not caused by this work)
+
+- `tests/unit/engine/markets-certification-contracts.test.ts` — the unrelated
+  `label wiring > over-rate spray is allowed but recorded for inspection` test
+  fails on `spray_field` (24 s timeout path); certification tests in that file
+  pass.
+- `tests/unit/entity-readiness/contractors-certification-auditor.test.ts` —
+  `CA-04` tiny-acre threshold expects `< 0.01` but the published 200
+  units/acre constant yields `0.018`; kept unchanged as an unrelated numeric
+  assertion.
+- `tests/unit/engine/wave-i-certifications-programs.test.ts` — EQIP, custom
+  work and ARC/PLC tests fail; the certification/deadline tests pass.
+

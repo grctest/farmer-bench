@@ -6,18 +6,28 @@ Prompt: [prompts/extra-prompts/information/13-registry-visibility-farmer.md](../
 
 ## Verdict
 
-**Qualified pass — the registry-visibility loop works for the target information tools, with one medium night-phase inconsistency and three low-severity dead-code/documentation seams.**
+**Pass — the registry-visibility loop works for the target information tools, and every audit finding is implemented and verified (2026-12-30).**
 
-- `get_info_network` and `scout_field_visit` are declared once, provider-visible, exported as schemas, listed in the text prompt and native schemas, listed in every interactive phase, and return real `ok` envelopes that change state/decisions.
-- Reflection gating is correct: `get_info_network` remains listed and callable (read-only), `scout_field_visit` disappears from discovery and is rejected if guessed.
-- Tool-name aliases resolve through `resolveToolName`/`findTool`; `canonicalToolCode` is a result-code normalizer, not a tool-name resolver (prompt wording conflation).
-- **Defect:** `availableToolsForState` does not apply the dispatcher's non-interactive night gate, so a night-state session lists 223 tools including `scout_field_visit`, which then returns `PHASE_NOT_ALLOWED`. No provider round runs at night in the standard loop, so impact is limited to forced/resumed night sessions and host tool views.
-- **Dead seam:** `PLACEHOLDER_TOOL_NAMES` has no production caller and `nonPlaceholderTools` has no caller at all; `placeholder: true` entries do not exist, so the placeholder filter is vacuous today.
-- **Duplication:** `providerVisibleTools` is not the provider discovery authority (discovery re-filters via `isAgentAdmitted` in `availableToolsForState`); the shared predicate keeps them in sync today.
+- `get_info_network` and `scout_field_visit` are declared once, provider-visible, exported as schemas, listed in the text prompt and native schemas in every interactive phase, and return real `ok` envelopes that change state/decisions.
+- Reflection and night gating are correct: `get_info_network` remains listed and callable (read-only), while `scout_field_visit` disappears from discovery and is rejected if guessed.
+- Tool-name aliases resolve through `resolveToolName`/`findTool`; `canonicalToolCode` is a result-code normalizer, not a tool-name resolver, and the distinction is now pinned by a regression test.
+- The original medium night-phase discovery defect is closed: `availableToolsForState` now applies the same non-interactive night gate as the dispatcher, so night discovery no longer advertises mutation tools.
+- The placeholder seam is closed: `isAgentAdmitted` is the single admission authority, dead `nonPlaceholderTools` is removed, and `PLACEHOLDER_TOOL_NAMES` is documented as an introspection set.
+- Discovery now derives from `providerVisibleTools`, and the information-domain priority set names only registered canonical tools (`scout_field` added, `request_consultation` removed).
+
+Implementation details and verification are in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30).
+
+The original audit's findings, retained for history:
+
+- **Defect (closed):** `availableToolsForState` did not apply the dispatcher's non-interactive night gate, so a night-state session listed 223 tools including `scout_field_visit`, which then returned `PHASE_NOT_ALLOWED`. No provider round runs at night in the standard loop, so impact was limited to forced/resumed night sessions and host tool views.
+- **Dead seam (closed):** `PLACEHOLDER_TOOL_NAMES` had no production caller and `nonPlaceholderTools` had no caller at all; `placeholder: true` entries do not exist, so the placeholder filter was vacuous.
+- **Duplication (closed):** `providerVisibleTools` was not the provider discovery authority (discovery re-filtered via `isAgentAdmitted` in `availableToolsForState`); the shared predicate kept them in sync.
 
 Evidence classes: `runtime-probed` (fixed-seed 1), `source-verified`, `unit-test`, and `year-scale-artifact` (committed seed-1 artifacts; no live 365-day run — see [verification.md](verification.md)).
 
 ## Stage results
+
+Stage rows below record the original 2026-12-29 audit; the night-gate and discovery seams noted there are closed in the implementation status above.
 
 | Stage | Document | Result |
 |---|---|---|

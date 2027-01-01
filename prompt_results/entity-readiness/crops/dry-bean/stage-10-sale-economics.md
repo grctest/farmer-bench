@@ -43,3 +43,10 @@ caller cannot set price, and that grade/moisture really move cash.
 **Mostly functional** (source-verified): pricing authority and contract fallback are
 sound; the direct-channel unit/capacity readout is wrong for dry beans (F-04, Medium).
 No runtime probe.
+
+## Post-implementation addendum (2027-01-01)
+
+F-04 is fixed: `direct_csa` and `food_hub` declare `"dry_bean": "lb"` in
+`unit_by_crop`, and `channelSaleUnit` falls back to the catalog crop sale unit before
+`'bu'`. Verdict: **Fully functional**. Evidence: `DB-17` in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts`.

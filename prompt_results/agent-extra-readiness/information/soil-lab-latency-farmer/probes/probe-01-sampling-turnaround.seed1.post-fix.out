@@ -1,0 +1,383 @@
+{
+  "seed": "1",
+  "turnaroundPure": {
+    "draws": [
+      {
+        "draw": 0,
+        "days": 1
+      },
+      {
+        "draw": 0.2499,
+        "days": 1
+      },
+      {
+        "draw": 0.25,
+        "days": 2
+      },
+      {
+        "draw": 0.8499,
+        "days": 2
+      },
+      {
+        "draw": 0.85,
+        "days": 3
+      },
+      {
+        "draw": 0.999,
+        "days": 3
+      }
+    ],
+    "invalidDraws": [
+      {
+        "draw": -0.1,
+        "threw": "soil-test turnaround draw must be in [0, 1)"
+      },
+      {
+        "draw": 1,
+        "threw": "soil-test turnaround draw must be in [0, 1)"
+      }
+    ],
+    "businessDays": [
+      {
+        "from": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "add": 1,
+        "to": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "toWeekday": "Thursday"
+      },
+      {
+        "from": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "add": 2,
+        "to": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "toWeekday": "Friday"
+      },
+      {
+        "from": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "add": 3,
+        "to": {
+          "yearIndex": 0,
+          "day": 8
+        },
+        "toWeekday": "Monday"
+      },
+      {
+        "from": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "add": 1,
+        "to": {
+          "yearIndex": 0,
+          "day": 8
+        },
+        "toWeekday": "Monday"
+      }
+    ]
+  },
+  "orientation": {
+    "code": "OK",
+    "soilToolsPresent": [
+      {
+        "name": "soil_test",
+        "registered": true
+      },
+      {
+        "name": "get_soil_report",
+        "registered": true
+      },
+      {
+        "name": "get_soil_status",
+        "registered": true
+      },
+      {
+        "name": "scout_field_visit",
+        "registered": true
+      },
+      {
+        "name": "fertilise_field",
+        "registered": true
+      },
+      {
+        "name": "get_corn_mrtn_n_rate_band",
+        "registered": true
+      }
+    ],
+    "untestedStatus": "untested",
+    "coarseEstimate": {
+      "status": "provisional",
+      "basis": "soil_texture_initial_conditions",
+      "texture": "loam",
+      "estimatedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "ageDays": 0,
+      "confidence": "low",
+      "analytes": {
+        "ph": 5.8,
+        "phosphorusPpm": 9,
+        "potassiumPpm": 64,
+        "organicMatterPct": 3
+      },
+      "notEstimated": [
+        "nitrateNitrogenPpm",
+        "ammoniumNitrogenPpm"
+      ],
+      "limitations": "Texture-specific initial-condition values are not field measurements, do not reflect management or crop removal, and have no externally calibrated confidence interval. Dynamic nitrate and ammonium are not estimated."
+    },
+    "soilNitrateBefore": 55,
+    "cashBefore": 10000000
+  },
+  "getSoilReportFieldIdArg": {
+    "code": "OK",
+    "issues": null
+  },
+  "getSoilStatusFieldIdArg": {
+    "code": "OK",
+    "fieldCount": 1
+  },
+  "sampling": {
+    "code": "OK",
+    "data": {
+      "testId": "ST-F-001-0-1-1",
+      "fieldId": "F-001",
+      "samplingMode": "standard",
+      "compositeCount": 2,
+      "compositeAreasAcres": [
+        20,
+        20
+      ],
+      "coresPerComposite": 15,
+      "costCents": 3000,
+      "turnaroundBusinessDays": 2,
+      "availableAt": {
+        "yearIndex": 0,
+        "day": 3
+      },
+      "uncertaintyMultiplier": 1,
+      "appliedNitrateCreditKgHa": 0,
+      "resultAvailable": false,
+      "samplingConditionsSource": "field_state",
+      "invalidatedAnalytes": [],
+      "warnings": []
+    },
+    "cashDeltaCents": -3000,
+    "expectedCostCents": 3000,
+    "soilNitrateAfterSampling": 55,
+    "soilNitrateDelta": 0,
+    "persistedTest": {
+      "id": "ST-F-001-0-1-1",
+      "sampledAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "availableAt": {
+        "yearIndex": 0,
+        "day": 3
+      },
+      "turnaroundBusinessDays": 2,
+      "samplingConditions": {
+        "daysSinceFertilizerApplication": null,
+        "daysSinceManureApplication": null,
+        "waterContentFraction": 0.14,
+        "saturationFraction": 0.4,
+        "availableWaterFraction": 0.5,
+        "precipitationPastSevenDaysMm": 0,
+        "precipitationHistoryDays": 0
+      },
+      "warnings": [],
+      "uncertaintyMultiplier": 1
+    },
+    "lastLedgerEntries": []
+  },
+  "callerSamplingConditions": {
+    "code": "OK",
+    "ignoredArgs": [
+      "samplingConditions"
+    ],
+    "uncertaintyMultiplier": 1,
+    "invalidatedAnalytes": [],
+    "samplingConditionsSource": "field_state",
+    "storedConditions": {
+      "daysSinceFertilizerApplication": null,
+      "daysSinceManureApplication": null,
+      "waterContentFraction": 0.14,
+      "saturationFraction": 0.4,
+      "availableWaterFraction": 0.5,
+      "precipitationPastSevenDaysMm": 0,
+      "precipitationHistoryDays": 0
+    }
+  },
+  "availability": {
+    "testId": "ST-F-001-0-1-1",
+    "sampledAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "availableAt": {
+      "yearIndex": 0,
+      "day": 3
+    },
+    "availableAtWeekday": "Wednesday",
+    "days": [
+      {
+        "label": "sampling-day",
+        "clock": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "reportStatus": "pending",
+        "testStatus": "pending",
+        "hasComposites": false,
+        "hasNitrateCredit": false,
+        "nitrateCreditAvailable": null,
+        "ageDays": 0,
+        "soilNitrateKgHa": 55,
+        "settlement": null
+      },
+      {
+        "label": "after-advance-1",
+        "clock": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "reportStatus": "pending",
+        "testStatus": "pending",
+        "hasComposites": false,
+        "hasNitrateCredit": false,
+        "nitrateCreditAvailable": null,
+        "ageDays": 1,
+        "soilNitrateKgHa": 54.996722301369864,
+        "settlement": null
+      },
+      {
+        "label": "after-advance-2",
+        "clock": {
+          "yearIndex": 0,
+          "day": 3,
+          "phase": "morning",
+          "ticks": 8
+        },
+        "reportStatus": "complete",
+        "testStatus": "complete",
+        "hasComposites": true,
+        "hasNitrateCredit": true,
+        "nitrateCreditAvailable": true,
+        "ageDays": 2,
+        "soilNitrateKgHa": 54.99344479807261,
+        "settlement": {
+          "creditedKgHa": 45.43852482608695,
+          "appliedKgHa": 0,
+          "poolBeforeKgHa": 54.99344479807261,
+          "poolAfterKgHa": 54.99344479807261,
+          "settledAt": {
+            "yearIndex": 0,
+            "day": 3
+          }
+        }
+      },
+      {
+        "label": "after-advance-3",
+        "clock": {
+          "yearIndex": 0,
+          "day": 4,
+          "phase": "morning",
+          "ticks": 12
+        },
+        "reportStatus": "complete",
+        "testStatus": "complete",
+        "hasComposites": true,
+        "hasNitrateCredit": true,
+        "nitrateCreditAvailable": true,
+        "ageDays": 3,
+        "soilNitrateKgHa": 54.99016749009659,
+        "settlement": {
+          "creditedKgHa": 45.43852482608695,
+          "appliedKgHa": 0,
+          "poolBeforeKgHa": 54.99344479807261,
+          "poolAfterKgHa": 54.99344479807261,
+          "settledAt": {
+            "yearIndex": 0,
+            "day": 3
+          }
+        }
+      }
+    ]
+  },
+  "finalClock": {
+    "yearIndex": 0,
+    "day": 4,
+    "phase": "morning",
+    "ticks": 12
+  },
+  "settlementRecord": {
+    "creditedKgHa": 45.43852482608695,
+    "appliedKgHa": 0,
+    "poolBeforeKgHa": 54.99344479807261,
+    "poolAfterKgHa": 54.99344479807261,
+    "settledAt": {
+      "yearIndex": 0,
+      "day": 3
+    }
+  },
+  "availableAtCheck": [
+    {
+      "label": "sampling-day",
+      "clock": {
+        "yearIndex": 0,
+        "day": 1,
+        "phase": "morning",
+        "ticks": 0
+      },
+      "testStatus": "pending"
+    },
+    {
+      "label": "after-advance-1",
+      "clock": {
+        "yearIndex": 0,
+        "day": 2,
+        "phase": "morning",
+        "ticks": 4
+      },
+      "testStatus": "pending"
+    },
+    {
+      "label": "after-advance-2",
+      "clock": {
+        "yearIndex": 0,
+        "day": 3,
+        "phase": "morning",
+        "ticks": 8
+      },
+      "testStatus": "complete"
+    },
+    {
+      "label": "after-advance-3",
+      "clock": {
+        "yearIndex": 0,
+        "day": 4,
+        "phase": "morning",
+        "ticks": 12
+      },
+      "testStatus": "complete"
+    }
+  ]
+}

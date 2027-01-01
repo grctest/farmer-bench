@@ -150,3 +150,51 @@ Live-caller chains checked:
 - Year-scale evidence: committed seed-1 baseline (12/12 `ledgerBalanced: true`).
 - Not probed: a full 365-day live dispatcher year (cost limitation).
 
+
+## Post-implementation verification (2026-12-31)
+
+Re-ran the audit probe and targeted regression tests after implementing F-01
+through F-04. No `lat.md` edits were made, so `lat check` was not needed.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer/probes/probe-ledger-cash.seed1.ts > /tmp/probe-ledger-cash.current.out` | PASS (pre-fix rerun; `allReconciled: true`, observation lacked the new fields) |
+| `bun test tests/unit/engine/ledger-cash-observation-surface.test.ts` | PASS — 5/5 tests |
+| `bun test tests/unit/engine/every-tick-validation.test.ts tests/unit/engine/invariant-hardening.test.ts` | PASS — 18/18 tests |
+| `bun test tests/unit/engine/ledger-invariant-journal.test.ts` | PASS — 5/5 tests |
+| `bun test tests/unit/engine/observe-cache.test.ts tests/unit/engine/enh-wave-a-basis-bearing.test.ts` | `observe-cache` 4/4 pass; `enh-wave-a-basis-bearing` 2 failures, unrelated pre-existing basis-label gaps (`herds[0].welfare`, `rumours[*].confidence`, catalogue/weather forecast numbers — none involve the changed finance/ledger fields) |
+| `bunx biome check --write tests/unit/engine/ledger-cash-observation-surface.test.ts` | PASS (formatting) |
+| `bunx biome check src/farmbench/engine/observe.ts src/farmbench/tools/registry/observe.ts src/farmbench/tools/registry/finance-credit.ts src/farmbench/engine/state/invariants.ts tests/unit/engine/ledger-cash-observation-surface.test.ts` | PASS |
+| `bun test tests/unit/engine/ledger-cash-observation-surface.test.ts` (post-format rerun) | PASS — 5/5 tests |
+| `bun prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer/probes/probe-ledger-cash.seed1.ts > prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer/probes/probe-ledger-cash.seed1.after-fix.out` | PASS — `allReconciled: true`, new fields present |
+
+### New regression coverage
+
+`tests/unit/engine/ledger-cash-observation-surface.test.ts` covers:
+
+1. `buildObservation` publishes `ledgerCashCents`, `cashReconciled`,
+   `receivablesCents` and `accountsPayableCents`.
+2. `get_finance` mirrors all four fields.
+3. An open receivable appears in the observation with cash unchanged.
+4. `request_credit` returns `cashCents` equal to the ledger cash balance after
+   the down payment.
+5. `assertSummaryInvariants` rejects a balanced forged account row with
+   `ledger account cash does not match its journal`.
+
+### Fresh probe evidence
+
+`probes/probe-ledger-cash.seed1.after-fix.out` (seed 1):
+
+- `orientation.observationFinance`:
+  `{ cashCents: 10000000, ledgerCashCents: 10000000, cashReconciled: true,
+  receivablesCents: 0, accountsPayableCents: 0, ... }`.
+- `orientation.getFinance` includes the same four fields plus the existing
+  ledger slice.
+- `deferredPayAndTermLoans.creditData.cashCents: 11065648` (post-down-payment
+  ledger cash).
+- `final.allReconciled: true`; final ledger balanced and hub `{ ok: true }`.
+
+The original seed-1 probe output (`probe-ledger-cash.seed1.out`) is retained
+unchanged as historical audit evidence; the new file records the post-fix run.

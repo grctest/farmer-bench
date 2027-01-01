@@ -16,7 +16,11 @@ import {
   readSeasonManifest,
   writeSeasonManifest,
 } from '../../../src/farmbench/season/manifests.ts';
-import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
+import {
+  buildModelCostReports,
+  medianNavByModel,
+  orchestrateSeason,
+} from '../../../src/farmbench/season/orchestration.ts';
 import {
   buildSeasonLeaderboard,
   buildSeasonReport,
@@ -118,6 +122,58 @@ describe('season orchestration and reporting', () => {
     }
   }, 120_000);
 
+  test('writeSeasonReport refuses a required stale rule-change rerun', async () => {
+    const planned = attempts(['model-rerun']);
+    const result = await orchestrateSeason(planned, () => quietAdapter(), {
+      maxRoundsPerPhase: 1,
+    });
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-season-rerun-'));
+    try {
+      const report = buildSeasonReport(result.manifests, {
+        generatedAt: '2026-01-02T00:00:00.000Z',
+      });
+      const stale = {
+        required: true,
+        errataRequiresRerun: false,
+        fresh: [],
+        stale: [{ runId: 'old-run', seed: '1' }],
+        pass: false,
+      } as const;
+      await expect(
+        writeSeasonReport(join(dataDir, 'stale.json'), report, undefined, {
+          attempts: result.attempts,
+          ruleChangeRerun: stale,
+        }),
+      ).rejects.toThrow(/rule-change rerun/);
+      // A caller that builds the report with the failing decision but forgets
+      // the write option is still refused.
+      const recorded = buildSeasonReport(result.manifests, {
+        generatedAt: '2026-01-02T00:00:00.000Z',
+        ruleChangeRerun: stale,
+      });
+      await expect(
+        writeSeasonReport(join(dataDir, 'recorded.json'), recorded, undefined, {
+          attempts: result.attempts,
+        }),
+      ).rejects.toThrow(/rule-change rerun/);
+      const fresh = {
+        required: true,
+        errataRequiresRerun: false,
+        fresh: [{ runId: 'old-run', seed: '1' }],
+        stale: [],
+        pass: true,
+      } as const;
+      await expect(
+        writeSeasonReport(join(dataDir, 'fresh.json'), report, undefined, {
+          attempts: result.attempts,
+          ruleChangeRerun: fresh,
+        }),
+      ).resolves.toContain('fresh.json');
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
   test('executed manifests carry content hashes that seal the bundle', async () => {
     const planned = attempts(['model-seal']);
     const result = await orchestrateSeason(planned, () => quietAdapter(), {
@@ -206,6 +262,7 @@ describe('season orchestration and reporting', () => {
     if (baseManifest === undefined) throw new TypeError('missing manifest');
     const identity = {
       horizonDays: 365,
+      sessionSpanDays: 1,
       difficulty: 'standard',
       observability: 'full',
       perturbation: null,
@@ -261,6 +318,63 @@ describe('season orchestration and reporting', () => {
     expect(result.manifests[0]?.navCents).toBe(
       result.manifests[0]?.score.terminal.total,
     );
+  }, 120_000);
+
+  test('two providers serving the same model name never merge medians or costs', async () => {
+    const planned = attempts(['model-shared']);
+    const result = await orchestrateSeason(planned, () => quietAdapter(), {
+      maxRoundsPerPhase: 1,
+    });
+    const base = result.manifests[0];
+    if (base === undefined) throw new TypeError('missing manifest');
+    const withProvider = (
+      provider: string,
+      forcedNav: number,
+      suffix: string,
+    ) => ({
+      ...base,
+      runId: `${base.runId}-${suffix}`,
+      provider,
+      modelKey: 'shared-model',
+      score: {
+        ...base.score,
+        terminal: { ...base.score.terminal, total: forcedNav },
+        ...(base.score.terminalBases === undefined
+          ? {}
+          : {
+              terminalBases: {
+                ...base.score.terminalBases,
+                forced: {
+                  ...base.score.terminalBases.forced,
+                  total: forcedNav,
+                },
+              },
+            }),
+      },
+    });
+    const manifests = [
+      withProvider('openrouter', 1200, 'a'),
+      withProvider('opencode', 9250, 'b'),
+    ];
+    const medians = medianNavByModel(manifests);
+    expect(
+      medians[JSON.stringify(['openrouter', 'shared-model'])],
+    ).toMatchObject({ value: 1200, runCount: 1 });
+    expect(medians[JSON.stringify(['opencode', 'shared-model'])]).toMatchObject(
+      { value: 9250, runCount: 1 },
+    );
+    const costs = buildModelCostReports(manifests, 2);
+    expect(
+      costs.map((row) => `${row.provider}/${row.modelKey}`).sort(),
+    ).toEqual(['opencode/shared-model', 'openrouter/shared-model']);
+    expect(costs.every((row) => row.runCount === 1)).toBe(true);
+    expect(costs.every((row) => row.medianNavCents !== undefined)).toBe(true);
+    expect(
+      buildModelCostReports(manifests).every(
+        (row) => row.estimatedCostCents === null,
+      ),
+    ).toBe(true);
+    expect(() => buildModelCostReports(manifests, -1)).toThrow(RangeError);
   }, 120_000);
 });
 

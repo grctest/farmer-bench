@@ -1,0 +1,135 @@
+{
+  "seed": "1",
+  "steps": [
+    {
+      "id": "planting_intentions",
+      "day": 90,
+      "bps": 30
+    },
+    {
+      "id": "crop_progress",
+      "day": 190,
+      "bps": -34
+    },
+    {
+      "id": "supply_demand",
+      "day": 300,
+      "bps": 40
+    },
+    {
+      "id": "flower_holiday_demand",
+      "day": 126,
+      "bps": -96
+    },
+    {
+      "id": "livestock_on_feed",
+      "day": 210,
+      "bps": 83
+    }
+  ],
+  "harvestReachableReports": [
+    "supply_demand@300:corn",
+    "supply_demand@300:soybean"
+  ],
+  "calendar": {
+    "asOf": {
+      "yearIndex": 0,
+      "day": 91,
+      "phase": "evening"
+    },
+    "reports": [
+      {
+        "id": "planting_intentions",
+        "day": 90,
+        "crops": [
+          "corn",
+          "soybean"
+        ],
+        "bandBps": 90
+      },
+      {
+        "id": "crop_progress",
+        "day": 190,
+        "crops": [
+          "corn",
+          "soybean"
+        ],
+        "bandBps": 120
+      },
+      {
+        "id": "supply_demand",
+        "day": 300,
+        "crops": [
+          "corn",
+          "soybean",
+          "wheat"
+        ],
+        "bandBps": 180
+      },
+      {
+        "id": "flower_holiday_demand",
+        "day": 126,
+        "crops": [
+          "cut_flowers",
+          "sunflower_flowers"
+        ],
+        "bandBps": 140
+      },
+      {
+        "id": "livestock_on_feed",
+        "day": 210,
+        "crops": [
+          "cattle",
+          "hog"
+        ],
+        "bandBps": 140
+      }
+    ]
+  },
+  "reportPath": {
+    "appliedReports": [
+      "planting_intentions@0"
+    ],
+    "noticeIds": [
+      "NOTICE-MARKET-REPORT-planting_intentions-0"
+    ],
+    "preQuote": {
+      "lotId": "L-PROBE-FIXED",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 460,
+      "marketPriceCentsPerUnit": 460,
+      "marketQuoteCentsPerUnit": 460,
+      "effectivePriceCentsPerUnit": 460,
+      "gradeAdjustedMarketPriceCents": 460,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "bookCapped": false,
+      "eventAdjusted": false,
+      "enablingTool": "sell_spot"
+    },
+    "postQuote": {
+      "lotId": "L-PROBE-FIXED",
+      "crop": "corn",
+      "saleCropId": "corn",
+      "priceCentsPerUnit": 469,
+      "marketPriceCentsPerUnit": 469,
+      "marketQuoteCentsPerUnit": 469,
+      "effectivePriceCentsPerUnit": 469,
+      "gradeAdjustedMarketPriceCents": 469,
+      "grade": "US No. 1",
+      "buyerId": "elevator",
+      "source": "lot-value",
+      "bookCapped": false,
+      "eventAdjusted": false,
+      "enablingTool": "sell_spot"
+    },
+    "saleCode": "OK",
+    "sale": {
+      "marketQuoteCentsPerUnit": 469,
+      "effectivePriceCentsPerUnit": 469,
+      "grossRevenueCents": 46900
+    }
+  }
+}

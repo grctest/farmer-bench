@@ -94,3 +94,37 @@ Probe `probe-lifecycle.seed1.ts` on a `complete` order: `reorder_work_order` ret
 - `work-order-lifecycle-property.test.ts` exhaustively drives generated command streams and passes; `work-orders.test.ts` passes.
 - Probe `probe-settlement.seed1.ts` shows the order byte-identical across four further phase transitions, `progressPct: 100`, bindings released, and `WORK_ORDER_COMPLETE` emitted.
 
+## Implementation status
+
+All ten findings are closed in the current tree. Evidence below is the regression test
+`tests/unit/engine/work-order-lifecycle-farmer.test.ts` (10 pass) plus the refreshed
+single-seed probes in `probes/*.seed1.out`.
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Fixed | `work-orders.ts#completeRecordedWorkOrder`; `registry-work-orders.ts#createWinteriseIrrigationWorkOrder` | Winterise without a machine now walks `proposed → queued → active → complete` via the transition helpers; regression test `F-01`; `probe-lifecycle.seed1.out` shows terminal order with `lastOperatorId: null`. |
+| F-02 | Medium | Fixed | `work-orders.ts#completeWorkOrder`, `#resumeWorkOrder`, `#advanceWorkOrder`, `#activateWorkOrder` | Status preconditions and activation binding/capability gates throw `FarmBenchError(...)` domain codes. `probe-vocabulary.seed1.out` `engineGuardSeam` now reports `FarmBenchError` / `VALIDATION_ERROR` / `harness: false` instead of `TypeError` / `HARNESS_ERROR`; regression test `F-02`. |
+| F-03 | Medium | Fixed | `work-orders.ts#NON_EXECUTABLE_WORK_ORDER_OPERATIONS`; `registry-work-orders.ts#createOperationWorkOrder` | `store_grain`, `draw_grain`, `milking`, `herd_work` are refused with `VALIDATION_ERROR` and an `enablingTool`; `probe-vocabulary.seed1.out` `reservedOperations` starts each at `VALIDATION_ERROR`; regression test `F-03`. |
+| F-04 | Low | Fixed | `tools/registry/scheduler.ts` `reorder_work_order`, `set_resume_conditions` handlers | Both handlers refuse terminal orders with `LIMIT_REACHED` before any mutation. `probe-lifecycle.seed1.out` shows `reorder_work_order` state-unchanged (`priority: 0`) and `set_resume_conditions` `LIMIT_REACHED`; regression test `F-04`. |
+| F-05 | Low | Verified present in tree | `tools/registry/scheduler.ts` `pause_work_order` (`paused_kind: zone_blocked`); `scheduler/index.ts` zone harvest pause | The status has a live producer through the public tool and the zoned harvest gate; regression test `F-05` drives `pause_work_order` to `paused_zone_blocked`. No vocabulary removal was needed. |
+| F-06 | Low | Fixed | `work-orders.ts#TERMINAL_WORK_ORDER_STATUSES`, `#isTerminalWorkOrderStatus`, `#allowedWorkOrderTransitions`; `runner/phase-advance.ts`; `engine/observe-views.ts`; `engine/observe.ts` re-export | One shared terminal set and one `ALLOWED`-derived transition table; local duplicate sets removed; regression test `F-06`. |
+| F-07 | Low | Fixed | `work-orders.ts` (removed `customHireWindowCostCents`, its window constants and the orphan `customHireWindowAvailable` delegate; made `zoneStepPolygon` module-private); `shop.ts` (removed `bookCustomHireReplacement`, `customHireWindowQuoteView`, `CustomHireWindowQuoteView`; made `quoteCustomHireReplacement`, `quoteRepairReplacementCover`, `replacementPoolCrewDays` module-private); `lat.md/scheduler.md`, `lat.md/machinery-labor.md` updated | Orphan exports deleted; remaining custom-hire helpers are private to `shop.ts`. Regression test `F-07` asserts the symbols are absent from the module namespaces. |
+| F-08 | Low | Fixed | `animal-enterprises.ts#harvestFishPond`; `work-orders.ts#completeWorkOrder`; `operations-log.ts#recordCompletedWorkOrder` | Fish harvest now calls `completeWorkOrder` (releasing `machineId`/`operatorId`) and `recordCompletedWorkOrder`; regression test `F-08`; existing aquaculture tests pass. |
+| F-09 | Low | Fixed | `tools/registry-work-order-activation.ts#activateOperationWorkOrder` | Terminal status check runs immediately after order lookup, before daylight/machine/operator gates. `probe-lifecycle.seed1.out` terminal activation attempts return `LIMIT_REACHED` instead of `MACHINE_OUT_OF_SERVICE` / `IMPLEMENT_INCOMPATIBLE`; regression test `F-09`. |
+| F-10 | Low | Fixed | `work-orders.ts#allowedWorkOrderTransitions`; `observe.ts#WorkOrderObservation` (`allowedTransitions`), `Observation.recentlyCompletedWorkOrders`; `observe-views.ts` builder | Every live observation order publishes `allowedTransitions`, and a bounded (10) `recentlyCompletedWorkOrders` slice retains terminal id/status. `probe-lifecycle.seed1.out` `exposesAvailableOperations: true`, `recentlyCompletedVisibleInObservation: true`; `probe-settlement.seed1.out` `recentlyCompletedVisibleInObservation: true`; regression test `F-10`. |
+
+### Extra (§8) items
+
+- **Bounded lifecycle counters — implemented in source, artifact not regenerated.**
+  `runner/scripted.ts#WorkOrderLifecycleCounters` / `#workOrderLifecycleCounters` now record
+  terminal and live status buckets on every `ScriptedRunResult`; `scripts/reference-year-common.ts`
+  records `workOrderLifecycle` and `lifecycleToolRefusals` on each attempt and validates them as
+  optional schema fields. The committed `docs/reference/scripted-year-baseline.json` predates
+  these fields, so it remains valid and directly comparable; a future `reference:year` regeneration
+  will carry the counters. No year-length run was performed here.
+- **Stale golden (`tests/golden/noop-run.test.ts`) — documentation only, not regenerated.**
+  Running the golden test on the current tree fails on the first assertion at the catalog hash
+  (`expected f213f8c1…`, `received 6325ef8f…`); the earlier report recorded final-hash drift
+  (`expected b4a67a86…`, `received 052868c4…`). The drift is pre-existing and unrelated to the
+  work-order lifecycle; the golden was intentionally not regenerated.
+

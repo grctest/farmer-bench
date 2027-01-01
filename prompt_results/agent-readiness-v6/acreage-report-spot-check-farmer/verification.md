@@ -106,3 +106,40 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Findings recorded: 1 Critical, 3 High, 5 Medium, 8 Low (see [findings-and-fixes.md](findings-and-fixes.md)).
 - Overall verdict: **Partially functional** (technical support); economic viability not proven and structurally weak under the calibrated opening prices.
 
+---
+
+## Implementation verification (2026-12-30)
+
+Commands run against the fixed tree (focused on the touched files, per the implementation brief):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/v6-acreage-report-spot-check.test.ts` | **20 pass, 0 fail** (F-01..F-17 regression matrix) |
+| `bun test tests/unit/engine/fsa-arc-plc-night.test.ts tests/unit/engine/finance-credit-chunk24.test.ts tests/unit/midfixes-contract-capacity-programs.test.ts` | **44 pass, 0 fail** |
+| `bun test tests/unit/engine/enh-slice-15.test.ts tests/unit/engine/v3-finance-wiring.test.ts tests/unit/engine/fsa-arc-plc-night.test.ts tests/unit/engine/v6-acreage-report-spot-check.test.ts` | **58 pass, 1 fail**; the one failure is the unrelated pre-existing `ecosystem cancellation reporting` test |
+| `bun test tests/programs-authority.test.ts tests/unit/engine/enh-programs-crp-spotcheck.test.ts tests/unit/engine/v3-finance-wiring.test.ts` | all pass for every touched behavior (plus `tests/unit/admin-fixes-programs.test.ts`: 21 pass, 0 fail) |
+| `bunx biome check <11 touched source files>` | no errors; 3 pre-existing warnings (`noShadow`) |
+| `lat check` | no errors in the edited `lat.md` files (pre-existing errors elsewhere in the shared tree) |
+| `bun run types` | **could not complete**: the full `tsc --noEmit` timed out at 600s under shared-tree load (load avg ~25-37); a focused compile of the eleven changed files also timed out at 400s with no diagnostics emitted. No type error was observed before the timeout; the unchanged `bun test`/`bunx biome` checks both passed. |
+
+### Golden / reference artifacts
+
+No golden or reference artifact was regenerated. The noop-replay golden hashes cover persisted state; the new `Observation.programs` slice is derived on read and no FSA tool is invoked in a noop run, so the committed noop canary state hashes are unaffected. If any consumer snapshots the full observation object, the additional `programs` field is additive and optional.
+
+`bun test` was only run on the specific suites above (never the whole test suite). No golden/reference regeneration was run.
+
+### Pre-existing failures observed in unrelated suites
+
+- `tests/unit/engine/wave-i-certifications-programs.test.ts`: same-crop ARC/PLC replacement returns OK; EQIP practice gate; drying grade expectation.
+- `tests/unit/v6-finance-lease-insurance.test.ts`: CRP enrollment VALIDATION_ERROR; operating-line repayment invariant.
+- `tests/unit/w2-compliance.test.ts`: ARC readout without a closure marker; CRP enroll; compliance filing key.
+- `tests/unit/runner/programs-disaster-tools.test.ts`: clock tick/day invariant after the test mutates `day` only.
+- `tests/unit/engine/implementation-gaps-closure-phase2.test.ts`: several unrelated engine tests.
+
+These do not involve the symbols changed for this report.
+
+### Shared-tree note
+
+The workspace is shared and concurrently edited by other report implementations. `src/farmbench/engine/agronomy.ts` lacked a re-export of `CHILLING_SOIL_TEMP_C` needed by `tools/registry/observability.ts`; a one-line re-export was added to unblock the test runs. Do not attribute that change to this report's findings.
+
+

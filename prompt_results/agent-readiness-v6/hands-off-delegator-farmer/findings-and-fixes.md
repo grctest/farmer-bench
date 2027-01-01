@@ -197,3 +197,32 @@ Add all positive/negative scenarios to the existing delegation/verification test
 dispatcher probe only with explicit operator authorisation. This audit did not run tests or
 modify source.
 
+
+---
+
+# Implementation status
+
+Remediated and verified on 2026-12-31. All six open findings are **Implemented and verified** by targeted unit/regression tests. No finding was left partial or deferred.
+
+| Id | Severity | Status | Files / symbols changed | Verification evidence |
+|---|---|---|---|---|
+| D-01 | High | Implemented and verified | `src/farmbench/season/attempt.ts` (`executeAttemptInner`: computes `delegatedReview` from `delegationVerificationTelemetry` + `rankabilityVerificationTelemetry`, passes it to `shouldExcludeFromRanking` and emits it on the manifest core); `src/farmbench/season/orchestration.ts` (`AttemptManifest.delegatedReview`); `src/farmbench/runner/results.ts` (`DelegatedReviewVerificationSchema`, `RunResultRecordSchema`, `SealedRunResultRecordSchema`, `createRunResultRecord`, `createSealedRunResultRecord`); `src/farmbench/season/reports.ts` (`manifestsToResultRecords` pass-through) | `tests/verification-telemetry.test.ts`: "delegation telemetry excludes a completed attempt from ranking (D-01)" and "a live attempt manifest carries delegatedReview (D-01)" |
+| LCF-05 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`buildObservationTail`: `operator_exhausted` / `operator no longer qualified` alert message + `enablingTool: 'resume_work_order'`); `src/farmbench/engine/scheduler/index.ts` (`operator_no_show` pause notice now names `resume_work_order`); `src/farmbench/tools/registry/labor.ts` (`rest_worker` description + success `enablingTool` now `resume_work_order`) | `tests/unit/entity-readiness/workers-equipment-operator.test.ts`: "an exhausted pause alert offers a real reassignment tool" (alert names `resume_work_order`; `resume_work_order` with qualified replacement `W-2` activates the order) |
+| LCF-06 | Medium | Implemented and verified | `src/farmbench/engine/delegation.ts` (`managerReviewAuthorised` shared foreman gate; haul branch of `verifyTask` now enforces `autoVerify` **and** `performanceScore(operatorSeam) >= reviewThreshold`; ticket branch reuses the same helper while retaining `taskReviewScore`) | `tests/unit/engine/enh-slice-11b.test.ts`: "a foreman haul review obeys the configured reviewThreshold (LCF-06)" (0.95 blocks, 0.3 allows, owner unconditional) |
+| LCF-07 | Medium | Implemented and verified | `src/farmbench/engine/verification.ts` (`recordVerificationOutcome`: a `source === 'delegation'` record supersedes an existing same-key same-day record instead of returning state unchanged; non-delegation sources still dedupe) | `tests/verification-telemetry.test.ts`: "a same-day re-review supersedes the prior delegation verdict (LCF-07)" and "non-delegation calibration checks still dedupe on the same day" |
+| LCF-08 | Low | Implemented and verified | `src/farmbench/tools/registry/labor-performance.ts` (`set_autonomy_policy` gains `available: state.labour.workers.some(w => w.employed && w.role === 'foreman')`) | `tests/unit/entity-readiness/workers-foreman.test.ts`: "set_autonomy_policy is only advertised once a foreman is employed (LCF-08)"; existing direct-dispatch `FOREMAN_NOT_AUTHORISED` path unchanged |
+| LCF-09 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`buildObservationTail`: `crew:review_backlog` alert message and `enablingTool: 'verify_task'`) | `tests/unit/entity-readiness/workers-foreman.test.ts` (updated alert assertion) plus `tests/unit/tools/wave-c-crew.test.ts` review-backlog alert existence |
+
+## Intentional behaviour changes
+
+- **D-01**: a completed attempt whose delegated reviews include a `reviewed_bad` outcome (or more unreviewed than verified) is now `excludedFromRanking: true` and is rejected by ranked leaderboards; it remains in audit views (`includeExcluded`). `delegatedReview` is intentionally left out of the scored manifest content hash and portable seal (it is an exclusion input, not a score input), so existing seals remain valid.
+- **LCF-05**: the paused-operator observation and scheduler/rest notices now point exclusively at `resume_work_order` (with a qualified `operatorId`) instead of the rejected `delegate_work_order` path. `delegate_work_order` itself still returns `WORK_ORDER_NOT_QUEUED` for paused orders.
+- **LCF-06**: foreman haul reviews are now subject to the same configured `reviewThreshold` floor as critical ticket reviews; an owner review remains unconditional.
+- **LCF-07**: same-day delegation review supersession changes the stored verification history for that key from "first verdict wins" to "latest verdict wins"; non-delegation calibration checks remain once-keyed/deduplicated.
+- **LCF-08**: `set_autonomy_policy` is no longer advertised to models before a foreman exists; direct dispatches still receive the `FOREMAN_NOT_AUTHORISED` enabling hint.
+- **LCF-09**: the review-backlog alert now names the actionable `verify_task` tool instead of the read-only queue tool.
+
+## Regression coverage notes
+
+- Negative/positive scenarios from this report are covered in `tests/verification-telemetry.test.ts`, `tests/unit/engine/enh-slice-11b.test.ts`, `tests/unit/entity-readiness/workers-foreman.test.ts`, and `tests/unit/entity-readiness/workers-equipment-operator.test.ts`.
+- Pre-existing failures in `tests/unit/entity-readiness/workers-foreman.test.ts` (hire helper omits catalog context → `CATALOG_REQUIRED`) and `tests/unit/engine/enh-slice-11b.test.ts` (unrelated labour-compliance notice wording) are outside this finding scope and were not modified.

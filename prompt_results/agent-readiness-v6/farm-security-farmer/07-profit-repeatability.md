@@ -2,7 +2,9 @@
 
 Goal: decide whether the security tech tree can pay back over a 365-day season, and whether repeated patrol/alarm cycles are viable.
 
-**Stage verdict: Economically not viable (source-verified arithmetic). Repeatable mechanically.**
+**Post-remediation status (2026-12-31): Mechanically repeatable and live; economic payback remains a calibration gap.** All deterrence mechanics are wired and observable (including `paybackYears`), but at 80,000c published exposure and current control prices the payback is multi-year (lone lock ≈9.4 yrs, full four-control stack ≈25.0 yrs).
+
+**Original stage verdict (pre-remediation, 2026-12-29): Economically not viable (source-verified arithmetic). Repeatable mechanically.**
 
 ## Fixed context for the arithmetic
 

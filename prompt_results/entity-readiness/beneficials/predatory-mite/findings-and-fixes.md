@@ -117,3 +117,28 @@ relative to the `predatory_mite` end-to-end loop.
 - No source, test, catalog, config or `lat.md/` file was modified.
 - `prior/` and `probes/` do not exist for this entity and were left untouched.
 - No runtime probe was performed; every finding is source-verified.
+
+## Implementation status
+
+Implemented and verified on 2026-12-31 against current source.
+
+| ID | Severity | Status | Files / symbols | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| P-01 | High | Implemented and verified | `src/farmbench/engine/beneficials.ts#consumeBeneficialLot` (proportional `valueCents` write-down, zero at zero units); `src/farmbench/engine/state/invariants-extra.ts#assertHistoryAndGradedLots` (zero-quantity lot must carry zero value) | `tests/unit/entity-readiness/beneficials-predatory-mite.test.ts` — P-01 cases (2-unit lot 4,000¢ → 1 unit 2,000¢ → 0 units 0¢; stale 0/2,000 lot throws; refused release leaves both unchanged) | Consumed lots write down book value; scored inventory NAV no longer retains consumed lot value. |
+| P-02 | Low | Implemented and verified | `src/farmbench/catalog/source-register.ts` `beneficial-predatory-mite-release-band.applicableRange` now "two-spotted spider mite releases on soybean, central Iowa" | `beneficials-predatory-mite.test.ts` — P-02 cases (register names mite/soybean, not corn/gray leaf spot; every target resolves to a host crop pest; corn release still `INCOMPATIBLE_BENEFICIAL`) | Ownership metadata corrected; tool gate unchanged. |
+| P-03 | Low | Implemented and verified | `lat.md/precision-agronomy.md#Beneficial insects` names `cropRelevantBeneficialSuppression` → `fieldPestSuppression` → `fieldPestQuality` and labels `beneficialFieldFactor` advisory | `beneficials-predatory-mite.test.ts` — P-03 doc check | Documentation only. |
+| P-04 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` credits consumed lot book value (`cashChargeCents = max(0, costCents - consumed.bookValueCents)`) and posts an inventory credit | `beneficials-predatory-mite.test.ts` — P-04 case (40-acre band 80,000¢; 2,000¢ lot purchase + 78,000¢ cash = 80,000¢ total outlay; no-lot release still charges 80,000¢) | Total outlay equals the per-acre band once a pre-bought lot is credited; no double payment. |
+| P-05 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#BeneficialResult` / `releaseBeneficials` now return `untilDay`; `src/farmbench/tools/registry/field-work.ts#release_beneficials` returns `untilDay`, `effectiveDays`, `windowTruncated` | `beneficials-predatory-mite.test.ts` — P-05 cases (day 350 → `untilDay: 365`, `windowTruncated: true`, `effectiveDays: 16`; day 1 → `untilDay: 28`, false, 28) | Payload reports the actual clipped window. |
+| P-06 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials` computes `suppression` from `pestProfileIdsForPressure` pressured guilds through `cropRelevantBeneficialSuppression` | `beneficials-predatory-mite.test.ts` — P-06 cases (soybean release returns 0.75; empty active-guild set returns 1; unreleased sibling field returns 1) | Release result now publishes settlement suppression, not raw profile efficacy on unpressed guilds. |
+| P-07 | Medium | Implemented and verified | `src/farmbench/engine/pests.ts#pestObservationAlerts` emits a sibling biological alert with `enablingTool: 'release_beneficials'` for published beneficials targeting the alerting profile, and suppresses the alert when an active release already covers that target | `beneficials-predatory-mite.test.ts` — P-07 cases (pressured soybean advertises `release_beneficials`; active lady-beetle release removes the redundant alert; corn alerts name no `predatory_mite`) | Threshold alerts now offer the biological alternative; active coverage removes duplicate advice. |
+| P-08 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials` refusal payloads: `validBeneficialIds`, `targetPestIds` (incompatible), `reason`, `enablingTool` | `beneficials-predatory-mite.test.ts` — P-08 cases (unknown product lists valid ids + `get_observation`; `NO_ACTIVE_CROP` names reason + `plant_field`; OK data has no refusal fields) | Refusal payloads are actionable. |
+| P-09 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` appends to full `field.beneficials` history | `beneficials-predatory-mite.test.ts` — P-09 case (6 expired + 1 new = 7 retained; active view shows only the new one) | Expired release audit history is retained. |
+| P-10 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState` bounds `releasedDay` 1..365, `releasedYearIndex >= 0`, `untilDay` window, and validates `targetPestIds` | `beneficials-predatory-mite.test.ts` — P-10 case (day 0/366 and year -1 throw; day 1/year 0 pass; inclusive expiry at day 28) | Malformed release records fail tick invariants. |
+
+## Verification commands (2026-12-31)
+
+- `bun test tests/unit/entity-readiness/beneficials-predatory-mite.test.ts` — 19 pass, 0 fail.
+- `bun test tests/unit/biofixes-beneficials.test.ts tests/beneficial-release.test.ts` — 20 pass, 0 fail.
+- `bun test tests/unit/engine/beneficial-window.test.ts tests/unit/engine/beneficial-expiry-alert.test.ts` — 7 pass, 0 fail.
+- `bunx biome check` on touched files — no errors (only pre-existing style warnings).
+- Scoped `tsc --noEmit` on touched files — see verification.md.

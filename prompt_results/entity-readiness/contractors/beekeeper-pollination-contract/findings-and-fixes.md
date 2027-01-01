@@ -21,3 +21,39 @@ Method: static source verification only (`source-verified`); no runtime probe wa
 - The prompt's "current implementation notes" caveat (`No fee posts at acceptance, risk strings do not price the fee, and the offer generator lives in the tool layer rather than bees.ts`) is confirmed by this pass: F-01, F-03 and F-04 reproduce from current source.
 - No stale finding was marked resolved in this pass.
 - Every finding above is `source-verified`; regression scenarios are proposed, not executed.
+
+## Implementation status (2026-12-31)
+
+Re-checked every finding against the current tree and closed each one. The
+contract market was re-scoped to the farm-as-beekeeper model (documented in
+`lat.md/livestock.md`): a field-bound offer is an internal service (no cash
+leg), while a field-less offer accepted without a `fieldId` is the reachable
+paid `rent-out` path that posts a 25% booking deposit and settles the fee.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | Already landed before this pass: `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` (rent-out direction, booking deposit), `src/farmbench/engine/bees.ts#createApiarySystem` (income leg, `pollinationSettlementOnceKey`). | `tests/unit/runner/pollination-contract-timing-readiness.test.ts` — "F-03 a field-less offer accepted without a field is the paid rent-out path", "F-03 a field-less rent-out contract settles delivery cash into custom_work" (both pass). `BEE-C1` in the entity test asserts the internal path moves no cash. | Fee posts only on the paid `rent-out` path; an internal farm-field contract stays fee-free by design (BEE-C1). |
+| F-02 | High | **Implemented and verified (re-scoped)** | `lat.md/livestock.md` documents the farm-as-beekeeper market and that there is no neighbour-owned colony capacity; `src/farmbench/tools/livestock/registry-apiary-contracts.ts#pollinationOffers` is now the engine generator `src/farmbench/engine/apiary-contracts.ts#pollinationOffers`. | `tests/unit/runner/pollination-contract-timing-readiness.test.ts` F-03 tests; `tests/unit/runner/apiary-contract-tools.test.ts` counterparty tests (pass). | The neighbour is the named counterparty; the offer capacity is the farm's living unreserved colonies, and a field-less offer is the paid outlet. |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/engine/bees.ts#createApiarySystem`: `pollinationSettlementRiskFactor` is now the structured comparator (`offeredRiskFactor` vs delivered `settlementRiskFactor`), replacing the string-containment `riskMismatch`. Settlement floor now compares against `depositAppliedCents` only; `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` mirrors the floor. | Entity test "F-03 the offered risk label never prices the contract and only a real factor gap reports a mismatch" (pass); "BP-04 negative" (updated), "BP-04b", "BP-06 positive" (pass). | A delivered contract with no deposit is no longer floored at a fictitious 25% booking amount. |
+| F-04 | Low | **Implemented and verified** | New engine module `src/farmbench/engine/apiary-contracts.ts` owns `PollinationOffer`, `pollinationOffers` and `nextPollinationOffer`; `registry-apiary-contracts.ts` delegates via `offersForToolContext` and re-exports `PollinationOffer`/`nextPollinationOffer`. | Entity test "F-04 the engine owns pollination offer generation" (pass). | None. |
+| F-05 | Low | **Implemented and verified** | `src/farmbench/tools/registry.ts#CONDITIONAL_REQUIRED_TOOL_ARGS.manage_bees` (accept_contract: `offerId` + `hiveCount`; cancel_contract: `contractId`); `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME.manage_bees` adds the shared `verb` alias so the schema policy stays classified. | Entity test "F-05 manage_bees declares its contract action arguments" (pass); `validateToolArgs` rejects missing `offerId`/`hiveCount`/`contractId` and accepts `offers`. | None. |
+| F-06 | Low | **Implemented and verified (documented option)** | `lat.md/crops.md` now states that potato is a bloom-only nectar crop with no `CROP_POLLINATION` row (sensitivity and required hives per acre both zero). | Existing committed tests `tests/crop-harvest-quality.test.ts:129`, `tests/unit/engine/bees.test.ts:1008`, `tests/unit/entity-readiness/animals-honey-bees.test.ts:441` assert `pollinationSensitivity('potato') === 0` and `requiredHivesPerAcre('potato') === 0`. | None (documentation only). |
+| F-07 | Medium | **Implemented and verified** | `src/farmbench/engine/bees.ts#rentedHivesForField` already multiplies by `min(1, population / HIVE_POPULATION_REFERENCE)`. | Entity test "F-07 a near-empty rented colony credits proportionally on its field" (pass). | None. |
+| F-08 | Low | **Implemented and verified (within the once-key design)** | `src/farmbench/engine/apiary-contracts.ts` (refunded offers stay hidden), `apiary-booking-fee.ts#pollinationDepositOnceKey`. | Entity test "F-08 an internal contract can be cancelled and re-accepted in the same year" (pass). A rent-out deposit offer keeps its retained once-key and stays hidden after refund, so the same offer cannot post a second deposit in that year. | Item is resolved by design: internal cancellations are re-acceptable in-year; rent-out offers are once-keyed per year. |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/engine/profit-opportunities.ts`: the `pollination_contract` predicate now requires `state.apiary.length > 0`. | Entity test "F-09 the pollination opportunity requires farm colonies as well as a neighbour" (pass). | None. |
+
+### Test and check commands (this pass)
+
+- `bun test tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts` — 38 pass, 0 fail (after updates).
+- `bun test tests/unit/runner/pollination-contract-timing-readiness.test.ts` — 10 pass, 0 fail.
+- `bun test tests/unit/runner/apiary-contract-tools.test.ts` — 6 pass, 0 fail (two stale field-binding accepts repaired to current PRECONDITION_FAILED contract).
+- `bun test tests/unit/w1-honey-pollination.test.ts` — 2 pass, 0 fail.
+- `bunx biome check --write <9 touched files>` — import ordering fixed, no errors remain.
+- `bunx lat check` — 273 pre-existing repository errors; none on the edited `lat.md` lines (`apiary-contracts.ts#pollinationOffers`, `pollinationSettlementRiskFactor`, `CROP_POLLINATION`, `BLOOM_CROPS` all resolve).
+
+### Pre-existing failures observed outside this scope (not modified)
+
+- `tests/unit/engine/bees.test.ts`: 2 unrelated failures (dry_bean sensitivity factor, spray-drift roll).
+- `tests/unit/engine/apiary-bloom-calendar.test.ts`: 1 unrelated failure.
+- `tests/unit/runner/enh-ignored-args-policy.test.ts`: 13 other tools report unclassified args (`manage_bees` is clean).
+- `src/farmbench/engine/herd-work.ts:1150` transiently called a re-exported `vaccineEfficacy` as a local binding from another in-flight change; it breaks unrelated `buildObservation` tests only.

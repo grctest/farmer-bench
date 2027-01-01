@@ -97,3 +97,36 @@ All probes were run with `bun` against the current tree; the probe scripts live 
 - Probes used `createRun` from `src/farmbench/engine/facade.ts` and `createSession`/`invokeTool` from `src/farmbench/runner/dispatcher.ts`.
 - No `src/`, test, catalog, config or `lat.md/` changes were made.
 
+
+## Post-implementation verification (2026-12-30)
+
+The sections above are the original 2026-12-28 audit evidence. Re-ran the probes and added regression tests after the fixes:
+
+### Exact commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/sales-grade-haircut-readiness.test.ts tests/unit/engine/crop-zones.test.ts tests/unit/engine/p0-grain-quality-integrity.test.ts tests/unit/engine/finaleng-grade-discounts.test.ts` | **37 pass, 0 fail** |
+| `bun test tests/unit/observation-completeness-sales.test.ts tests/unit/contractmarket-fixes-settlement-ticket.test.ts tests/unit/backlog-root-r26.test.ts tests/unit/engine/enh-slice-22.test.ts tests/unit/engine/wave4-observation-fixes.test.ts tests/unit/engine/crop-protection-harvest-settlement.test.ts tests/unit/w3-storage.test.ts` | **74 pass, 0 fail** |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts` | **17 pass, 1 fail** — the failure is the pre-existing unrelated "cull candidacy exposes class, months late and read quote" fixture (species/reason drift from another engine change); the sales-slice budget test passes |
+| `bun /tmp/helpers-probe.ts` | 576 grade/price/quantity comparisons, **0 disagreements** between `gradeDiscountFromPriceCents` and the per-unit-rounded `qualityAdjustedPriceCents` |
+| `bun /tmp/grade-probe7.ts` | `get_elevator_matrix` and `settle_elevator` match for US No. 1 (469000/469000), US No. 2 (460000/460000), sample (399000/399000) and high moisture (384061/384061) |
+| `bun /tmp/grade-probe9.ts` | Value-cap 300,000 and 440,000 matrix = settle with separate `lot_value_cap` lines; 900,000 uncapped grade 460,000 |
+| `bun /tmp/obs-check.ts` | Injected four graded corn lots: budgeted observation returns all four, `saleableLotsDropped` 4, `inventoryLookupTool` `get_inventory`, `buyerTerms` present; sales slice 8,526 chars |
+| `bun /tmp/direct-probe2.ts` | `manage_storage dry_batch` on 17.5% corn to 14% → `US No. 1` |
+| `bun /tmp/advisory-probe.ts` | Wet `sell_spot` and `settle_elevator` return `postDryingGrade: US No. 1`, gain 55c/bu, saving 53,144c, `dryingFirstTool: manage_storage`, `dryingFirstAction: dry_batch` |
+| `bun /tmp/tick-timing.ts` | 4 engine ticks with `validate:false` took 21,644 ms (~5.4 s/tick); a 1,460-tick full year is ≈2.2 h → F-09 remains blocked |
+| `lat check` | 235 pre-existing errors in the shared tree; **no error references the new `sales grade haircut readiness` section or touched lat.md links** |
+| `bunx biome check <touched files>` | All edits introduced by this work are clean; remaining diagnostics are pre-existing in the shared tree (observe-views.ts:250/6300, logistics.ts noShadow and format at 1608, markets-tool-sell-spot.ts format at 753, drying.ts/storage.ts existing format/organizeImports) |
+| `bun run types` | Timed out at 300 s (`tsc --noEmit`); a targeted `tsc --ignoreConfig` run over only the new test file also timed out at 120 s; an earlier background `bun run types` eventually terminated with **JavaScript heap out of memory** after ~82 min (4 GB heap). No TypeScript diagnostics were emitted. Re-run with a larger heap on an idle machine. |
+
+### New regression test file
+
+`tests/unit/engine/sales-grade-haircut-readiness.test.ts` covers F-01, F-02, F-03, F-05, F-06 and F-07 end-to-end through the tool entries. `tests/unit/engine/crop-zones.test.ts` adds the F-04 canonical-haircut test.
+
+### Verification of the shared-workspace failures
+
+- `p0-grain-quality-integrity.test.ts` was fixed at the fixture level (it previously set `phase: 'evening'` without advancing the tick, which now violates `assertClock`). Its 14 tests pass.
+- `p0-observation-exposure.test.ts` has one unrelated pre-existing failure in cull candidacy; the sales-slice budget test was updated from the hard-coded 900 to `SALES_SLICE_CHAR_BUDGET` and passes.
+- Stale drying-grade expectations that encoded the old narrow rule were updated to US No. 1: `wave-i-certifications-programs.test.ts` (`drying regrades...` passes), `v3-w1c-fixes.test.ts`, `enh-dryer-night.test.ts`, `agent-readiness-wave-c.test.ts`.
+- `w4-storage-tools.test.ts` / `extended-systems-acceptance.test.ts` show unrelated pre-existing failures (mycotoxin risk 96 vs 100, contractor scarcity, insurance dates, buyer-terms override fixture, matrix capacity fixture); none are caused by these changes.

@@ -3,7 +3,17 @@
 Persona question: can the agent order the right part in the right quantity, see the
 price and ETA, and have the part actually arrive after its lead time?
 
-**Stage verdict: Not functional as advertised.** The catalog, cost, integer-ish
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** Repeat and concurrent orders keep delivered
+stock on hand and wait a fresh lead time for the new batch (MSH-01); `orderParts`
+rejects fractional quantities with `VALIDATION_ERROR` (MSH-33); and `manage_shop`
+advertises `partId`/`quantity` in its closed schema (MSH-13). Verified by targeted
+tests.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Not functional as advertised.** The catalog, cost, integer-ish
 quantity, cash check, record cap and year-boundary arithmetic are correct, but the
 lead-time stamp is written once and never advanced on a repeat/concurrent order
 (MSH-01), and the quantity argument is invisible in the provider schema (MSH-13).

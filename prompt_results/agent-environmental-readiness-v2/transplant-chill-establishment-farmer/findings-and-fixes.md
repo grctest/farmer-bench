@@ -87,3 +87,28 @@ No transplant crop can reach 0.2 on the opening field.
 1. **Positive:** fixed seed 1, configured planter, cold hand-off day 1, complete zoned and whole-field planting, assert a stand exists with `populationFactor < 1` and `yieldPotentialPerAcre` below the warm counterfactual.
 2. **Negative:** no planter attached, verify `plant_transplants` returns an actionable refusal (not an un-actionable queued state) and the batch is restored when the order is cancelled.
 3. **Negative:** verify `useTransplantBatch` remains single-use, the batch cannot be double-spent, and a cancelled bound order restores both the batch and the field markers.
+
+## Implementation status (2026-12-30)
+
+All findings were implemented at the root cause against the current tree.
+
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | Blocker | Implemented and verified | `src/farmbench/engine/crop-completion.ts` (`applyPlantCompletion`); `src/farmbench/engine/transplants.ts` (`transplantTargetPlantsPerAcre`) | `bun test tests/unit/transplant-chill-settlement.test.ts` — whole-field settle passes; `probes/probe-settlement-blocker.seed1.ts` completionError null |
+| F-02 | Blocker | Implemented and verified | `src/farmbench/engine/crop-zones.ts` (`ZonePlantInput.transplantScaled`, `validateZonePlant`, `plantZone`); `src/farmbench/engine/crop-zone-commit.ts` (`applyZoneDECommit`); `src/farmbench/engine/state/invariants-advanced-systems.ts`; `src/farmbench/engine/state/realism-contracts.ts` | targeted test zoned settle passes (`populationFactor 0.1`); settlement probe `tickError` null |
+| F-03 | High | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts` (`plant_transplants` consumes batch and stamps chill factors on queued orders); `src/farmbench/tools/registry-work-order-activation.ts` (`activateOperationWorkOrder` promotes explicit queued order); `src/farmbench/tools/registry-work-order-zones.ts` (`bindRunnableCropWorkOrder` queues/refuses without planter) | targeted test queued hand-off consumes batch, stores `transplantHealthFactor`, activates; activation returns active |
+| F-04 | Medium-High | Implemented and verified | `src/farmbench/engine/transplants.ts` (`TransplantWeatherContext`, `transplantWeatherContextForField`, `transplantNightMinC`, preview/forecast/use); `src/farmbench/engine/observe-views.ts`; `src/farmbench/tools/registry-work-order-planting.ts` (`plantingFrostAssessment` climate catalog) | targeted test preview matches `weatherForField` on persisted climate + field microclimate; persisted no-microclimate mismatch 0/365 in ad-hoc check |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/transplants.ts` (`useTransplantBatch` basis-point rounding) | targeted test cold hand-off bonus = `0.018` (not whole-percent `0.02`); `tests/harvest-context.test.ts -t "transplant health provenance"` passes |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/transplants.ts` (`MAX_TRANSPLANT_CELLS = 5_000_000`, per-crop `plantsPerAcre`); `src/farmbench/tools/registry/crop-animal-expansion.ts` (`raise_transplants` schema max); `src/farmbench/engine/observe-views.ts` publishes `costCents`, `targetPlantsPerAcre`, `coverageAcres` | `probe-orientation.seed1.ts` card shows `cells 20000`, `targetPlantsPerAcre 5000`, `coverageAcres 4`, `costCents 160000`; settlement probe succeeds at 20k cells |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts` (`plant_transplants` schema `anyOf` fieldId, `zoneId`/`zone_id`, `replant`; failed-stand auto-replant); `src/farmbench/engine/transplants.ts` (`useTransplantBatch` allows failed/replantRecommended stand) | schema/registry loads and targeted tests pass; `fieldId` accepted in both camel and snake forms |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`establishmentBasis`) | `probe-orientation.seed1.ts` reports "same estimate is banked at hand-off settlement" |
+| Stage 1 | — | Implemented and verified | `src/farmbench/engine/observe-views.ts` (always-published empty-state card; per-batch cost/target/coverage; climate-aware preview and forecast) | orientation probe: card present even with zero batches, target/coverage published |
+| Stage 2 | — | Implemented and verified | `src/farmbench/engine/transplants.ts` (`transplantWeatherFactor` delegates to `transplantEstablishmentPreview`) | `tests/unit/v6-domain-night.test.ts` transplant tests retain single-authority behavior |
+
+### Targeted commands and results
+
+- `bun test tests/unit/transplant-chill-settlement.test.ts` — **6 pass, 0 fail**
+- `bun test tests/harvest-context.test.ts -t "transplant health provenance"` — **1 pass, 0 fail**
+- `bun test tests/unit/entity-readiness/equipment-greenhouse.test.ts` — **25 pass, 0 fail**
+- `bun prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer/probes/probe-settlement-blocker.seed1.ts` — zoned and whole-field completion errors both `null`
+- `bun prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer/probes/probe-orientation.seed1.ts` — card present, updated basis, target/coverage published

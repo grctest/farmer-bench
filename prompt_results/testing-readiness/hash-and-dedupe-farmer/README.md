@@ -6,7 +6,17 @@ snapshot store, archive and manifest paths directly; no model provider was invok
 
 ## Verdict
 
-**Conditional pass** — every normal-path requirement holds at runtime, with two hardening
+**Post-implementation verdict (2026-12-31): Pass** — every normal-path requirement holds
+at runtime and all five audit findings (F-01–F-05) are implemented and verified. The
+snapshot dedupe index is now `UNIQUE` with conflict-safe writes, the observation cache
+re-validates on hit under `FARMBENCH_VERIFY_CACHE=1` and throws
+`CanonicalCacheMutationError` on in-place drift, and the hash-family/cache-anchor
+documentation and regression tests are in place. No finding is blocked. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md#implementation-verification-2026-12-31).
+
+Original audit verdict (2026-12-29, preserved as evidence): **Conditional pass** — every
+normal-path requirement holds at runtime, with two hardening
 findings that only matter when the immutability contract is broken by a non-session writer.
 
 - Recompute on mutation: `stateHash` recomputes from current bytes (`pass`).

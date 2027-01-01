@@ -6,23 +6,37 @@ Re-derived from current `src/` and `lat.md/` on 2026-12-28.
 
 ## Verdict
 
-**Verified with caveats (Medium)** — the thermal-index loop is live, reachable,
-and consequential end-to-end: THI and wind-chill are computed in the tick, the
-observation and `get_herd_status`; both danger bands are reachable at seed 1;
-and the warning-driven actions (`manage_livestock action:shelter|microclimate`,
+**Verified** — the thermal-index loop is live, reachable, and consequential
+end-to-end: THI and wind-chill are computed in the tick, the observation and
+`get_herd_status`; both danger bands are reachable at seed 1; and the
+warning-driven actions (`manage_livestock action:shelter|microclimate`,
 `manage_water_ops`) mutate herd state that the tick actually prices.
 
-Two Medium caveats remain:
+All findings from this audit are now implemented and verified against current
+`src/` (see the Implementation status table in
+[findings-and-fixes.md](findings-and-fixes.md)):
 
-1. Two heat-danger rules disagree. `heatStressDanger(tMaxC, rhPct)` (dynamic
-   threshold on the 32 °C band) is the live rule, while
-   `stressIsDangerous(thi, 'heat')` compares against the fixed
-   `HEAT_DANGER_THI = 80` and has **no runtime caller** (tests only). At seed 1
-   the two rules disagree on 45 of 365 days.
-2. Danger booleans (`heatDanger`, `coldDanger`) carry no `enablingTool` and no
-   alert of their own; heat forecast alerts are species-gated (layer, feedlot,
-   broiler) and the cold danger notice (`COLD_STRESS_DANGER`) is emitted at
-   Night, after that night's cold load has already been applied.
+1. Heat danger has one humidity-aware rule. `stressIsDangerous(thi, 'heat', rh)`
+   uses the same `heatStressThresholdForHumidity(rh)` threshold as
+   `heatStressDanger`; the legacy fixed `HEAT_DANGER_THI = 80` is documented as
+   reference-only. Both the tick warning and the forecast warning use the
+   unrounded index, so they cannot cross below the 32 °C band.
+2. Danger booleans now name their enabling tool (`thermalEnablingTool` /
+   `thermal.enablingTool` = `manage_livestock action:shelter`).
+3. Heat forecast alerts cover every species, a cold forecast window alert is
+   published on both alert surfaces, and the `COLD_STRESS_DANGER` notice names
+   `manage_livestock action:shelter`.
+4. Forecast rows (`get_weather_forecast` and `forecastOutlook`) publish `thi`,
+   `windChillC`, `heatDanger`, `coldDanger` and `thermalEnablingTool`; the
+   `get_weather_forecast` description documents them.
+5. `lat.md/livestock-systems.md` has a `Thermal indices` section linked from
+   `lat.md/weather.md`, covering formulas, thresholds and the alert contract.
+6. Heat-window alerts are `high` severity so `selectPromptAlerts` keeps them.
+
+The 365-day dispatcher NAV counterfactual remains unprobed (not a defect;
+`07-profit.md` explains the runtime cost and the seeded weather census is the
+substitute). The stored lens counterfactual (`thermal-index-early-warning-farmer`)
+is now a true sheltered-vs-exposed heat-load lens rather than a herd-health proxy.
 
 ## Evidence classes
 

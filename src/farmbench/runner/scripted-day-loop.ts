@@ -1,6 +1,7 @@
 // @lat: [[runner-scripts#Scripted runs and runners#Scripted farm driver]]
 /** Per-day scripted farm operations used by the scripted whole-farm runner. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import { representativeFieldStand } from '../engine/crop-zones.ts';
 import type { FarmRun } from '../engine/facade.ts';
 import { machineGrounded, machineServiceOverdue } from '../engine/machinery.ts';
 import { bankruptcyReason } from '../engine/scoring.ts';
@@ -17,6 +18,19 @@ const SCRIPTED_SEED_ORDER_ATTEMPTS = 3;
 
 /** Modest published-cap custom-work income that supports farm cash flow. */
 const SCRIPTED_OFF_FARM_INCOME_CENTS_PER_DAY = 8_500;
+
+/** Planting refusals treated as a skipped day rather than a script failure. */
+const TOLERATED_SCRIPTED_PLANT_REFUSALS: ReadonlySet<string> = new Set([
+  'COLD_SEEDBED_ZERO_YIELD',
+  'SMOKE_RESTRICTED',
+  'LIGHTNING_WINDOW',
+  'FROST_RISK',
+]);
+
+/** Returns whether a planting refusal should retry instead of aborting. */
+export function isToleratedScriptedPlantRefusal(code: string): boolean {
+  return TOLERATED_SCRIPTED_PLANT_REFUSALS.has(code);
+}
 
 export type ScriptedCrop = LoadedCatalogBundle['crops']['crops'][number];
 export type ScriptedMachine =
@@ -363,7 +377,7 @@ async function runScriptedDay(
   if (
     !harvestStarted &&
     !machineDown &&
-    currentField.cropStand?.stage === 'failed' &&
+    representativeFieldStand(currentField)?.stage === 'failed' &&
     day <= lastPlantDay &&
     !pendingTermination
   ) {
@@ -385,7 +399,7 @@ async function runScriptedDay(
         trafficOverride: true,
         replant: true,
       });
-      if (!replant.ok && replant.code !== 'COLD_SEEDBED_ZERO_YIELD') {
+      if (!replant.ok && !isToleratedScriptedPlantRefusal(replant.code)) {
         throw new Error(
           `scripted failed-stand replant failed: ${replant.code}`,
         );
@@ -403,7 +417,7 @@ async function runScriptedDay(
   if (
     !planted &&
     !machineDown &&
-    currentField.cropStand === undefined &&
+    representativeFieldStand(currentField) === undefined &&
     day >= firstPlantDay &&
     day <= lastPlantDay &&
     currentField.trafficable
@@ -432,14 +446,12 @@ async function runScriptedDay(
       });
       if (!result.ok) {
         const code = String(result.code);
-        // A closed weather window (smoke/lightning) is not a script failure:
-        // skip today and retry, matching the harvest path's tolerance.
-        if (
-          code !== 'COLD_SEEDBED_ZERO_YIELD' &&
-          code !== 'SMOKE_RESTRICTED' &&
-          code !== 'LIGHTNING_WINDOW'
-        ) {
-          throw new Error(`scripted planting failed: ${result.code}`);
+        // A closed weather window (smoke/lightning/frost) is not a script
+        // failure: skip today and retry, matching the harvest path's tolerance.
+        if (!isToleratedScriptedPlantRefusal(code)) {
+          throw new Error(
+            `scripted planting failed: ${result.code} ${JSON.stringify(result.data)}`,
+          );
         }
       } else {
         planted = true;
@@ -451,7 +463,7 @@ async function runScriptedDay(
     planted &&
     !machineDown &&
     !harvestStarted &&
-    currentField.cropStand?.stage === 'mature' &&
+    representativeFieldStand(currentField)?.stage === 'mature' &&
     currentField.trafficable
   ) {
     const result = await invoke('harvest_field', {

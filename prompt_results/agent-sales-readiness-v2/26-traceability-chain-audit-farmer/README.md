@@ -6,7 +6,32 @@ current tree, re-derived 2026-12-29 with source verification and fixed-seed
 
 ## Verdict
 
-**Partially live at lot level, broken at farm-audit level.** Lot lineage
+**Fully live (implemented 2026-12-30).** The lifecycle chain audit and lot
+lineage now work end-to-end through the public tool surface:
+
+- `chainAuditReport.traceable` is reachable through real play: every one of the
+  31 lifecycle duties is backed by persisted state, and an unsupported `complete`
+  claim is still downgraded to `missing`.
+- Real honey harvests write `origin.apiaryId`, so honey lots are traceable and
+  the honey neighbour/co-op/donation gate reads lot lineage rather than the
+  farm-level audit flag.
+- Lineage has a real price consequence on grain too: untraceable lots take a 2%
+  lineage dock in `settledLotPriceCents` (traced 460 c/bu vs untraced 451 c/bu
+  under seed 1).
+- `TRACEABILITY_INCOMPLETE` refusals name the real producing tool.
+- Observation now publishes the full `chainAuditReport` summary and all
+  saleable lots; `record_chain_audit` returns the stored status; the engine call
+  sites use valid evidence tools; `get_apiary_quality` publishes chain-audit
+  state and honey lot lineage.
+
+See the implementation status appended to
+[findings-and-fixes.md](findings-and-fixes.md) and the refreshed
+[verification.md](verification.md). The original audit evidence below is kept
+intact as the baseline.
+
+## Original audit verdict (2026-12-29)
+
+**Historical finding (2026-12-29, since fixed):** lot lineage
 (`traceabilityComplete`) really gates residue-tested sales and really prices
 untraceable foreign-matter risk, but the lifecycle **chain audit**
 (`chainAuditReport` / `recordChainAudit`) is effectively cosmetic: its

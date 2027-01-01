@@ -83,3 +83,11 @@ well.
   `dispatcher.ts:1658-1680`, `tool-codes.ts:64-85`.
 - `doc-verified`: `lat.md/state-model.md` (`Active domains`),
   `lat.md/error-model.md` (`Tool result codes`).
+
+## Post-implementation resolution
+
+The unsatisfiable `assertDomainCapabilities` guard was removed along with its
+facade call sites, and `lat.md/state-model.md` now documents the dispatcher
+`tool.prerequisite`/`hasDomain` gate as the live domain gate (canonical F3).
+Regression case: `tests/unit/engine/invariant-hardening.test.ts`
+(`domain prerequisite gate`).

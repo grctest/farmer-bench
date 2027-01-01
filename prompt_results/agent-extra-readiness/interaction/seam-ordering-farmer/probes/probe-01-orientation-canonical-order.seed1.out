@@ -5,8 +5,6 @@
     "phase": "morning",
     "trafficable": true,
     "trafficabilityReason": "trafficable",
-    "trafficableSourceTick": 0,
-    "trafficableAsOf": "0:1:morning",
     "waterFilledPoreSpace": 0.35
   },
   "getFieldsAtTick0": {
@@ -20,9 +18,9 @@
       "parcelFeatures",
       "trafficable",
       "gddAccrued",
+      "erosionLossKgHa",
       "stoneLoad",
-      "microclimate",
-      "zones"
+      "microclimate"
     ],
     "fieldId": "F-001",
     "trafficable": true
@@ -32,6 +30,7 @@
       "clock",
       "climate",
       "events",
+      "fieldConditions",
       "scheduler",
       "agronomy",
       "livestock",
@@ -46,12 +45,14 @@
       "scoring",
       "observation"
     ],
-    "schedulerIndex": 3,
-    "agronomyIndex": 4,
-    "producerBeforeConsumer": false,
+    "fieldConditionsIndex": 3,
+    "schedulerIndex": 4,
+    "agronomyIndex": 5,
+    "producerBeforeConsumer": true,
     "assembledOrder": [
       "climate",
       "events",
+      "fieldConditions",
       "scheduler",
       "agronomy",
       "livestock",
@@ -67,10 +68,10 @@
   },
   "producerFirstReorderAttempt": {
     "attemptedOrder": [
-      "agronomy",
-      "scheduler"
+      "scheduler",
+      "fieldConditions"
     ],
-    "runTickError": "tick systems must follow canonical order; scheduler is out of order"
+    "runTickError": "tick systems must follow canonical order; fieldConditions is out of order"
   },
   "afterOneDispatchedEndPhase": {
     "code": "OK",

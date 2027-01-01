@@ -146,3 +146,32 @@ effect. No bug was found in the C-owned path.
   implement resolves it (live probe completes both zones). Not a zone-commit
   defect, though `activate_work_order` returning `alreadyScheduled: true` on a
   queued order is the same wiring gap recorded in the capacity-binding report.
+
+## Implementation status (2026-12-31)
+
+All four findings are fixed and verified against the current tree.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — observation hid residue, P stratification and composed multiplier | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` (`FieldObservation.phosphorusStratification`, `FieldObservation.soilMemoryMultiplier`); `src/farmbench/engine/observe-views.ts` (`projectFieldBlocks` field projection); `src/farmbench/tools/registry/observability.ts` (`get_field_status` field row) | New tests in `tests/unit/engine/work-orders-zones.test.ts` ("zone commit observation readout"); probe `probes/probe-zone-commit-observe.seed1.ts` (residueKgHa `707.11`, phosphorusStratification `0.16733…`, soilMemoryMultiplier `0.9254`); re-run of `probe-zone-commit-live.seed1.ts` shows `residueKgHaPresent: true` and `phosphorusStratificationPresent: true` |
+| F2 — `committedZones` unpopulated in observation; commit call undocumented as scheduler-internal | Low | Implemented and verified | `src/farmbench/engine/realism/zone-observation.ts` (`ZoneWorkOrderSlice.committedZones`, `zoneWorkOrderSlice`); `lat.md/scheduler.md#Coverage encoding and zone commits` | Test `observation work orders expose committedZones after a zone commit`; probe `probe-zone-commit-observe.seed1.ts` shows `workOrder.committedZones: ["Z-01"]` |
+| F3 — `runScheduler` re-stamped the commit bit | Low | Implemented and verified | `src/farmbench/engine/scheduler/index.ts` (`runScheduler`: uses `result.order`, gates D/E commit and coverage count on `result.committed`; removed unused `commitZone` import) | Test `applyZoneCompletion returns the committed order without a second stamp`; scheduler integration test in `tests/unit/engine/work-orders-zones.test.ts` (2 `ZONE_COMPLETE`, no double apply) |
+| F4 — spatial-health heading overclaimed C-owned effect | Informational | Implemented and verified | `lat.md/engine-support.md#Zone commits and spatial health` | Clarifies C-owned commits mutate field scalars + memo cache only, D/E commits queue via `queueZoneCommitDelta`; `lat check` shows no new broken links from these edits |
+
+### Verification commands run
+
+- `bun test tests/unit/engine/work-orders-zones.test.ts` — 27 pass, 0 fail.
+- `bun test tests/unit/w3-read-tools.test.ts -t "get_field_status"` — 1 pass.
+- `bun test tests/unit/engine/enh-slice-19b.test.ts` — 9 pass, 1 fail: the pre-existing `mask fallback reasons > an unsupported cellM` test fails in `assertCoverageInvariants` (`work-orders.ts:1746`), unrelated to this report's findings and untouched by these edits. (Recorded, not muted.)
+- `bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-engine.seed1.ts` — composition/idempotency/partial-refusal/ph-lime/stone all unchanged and correct.
+- `bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-live.seed1.ts` — live two-zone commit succeeds; observation now exposes residue/P stratification (`residueKgHaPresent: true`, `phosphorusStratificationPresent: true`).
+- `bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-observe.seed1.ts` — field readout and work-order `committedZones` confirmed.
+- `bunx biome check` on all touched source/test files — no errors in the changed lines (only pre-existing repo warnings remain).
+- `lat check` — no new errors from the edited lat.md links (repo already reports 301 pre-existing errors elsewhere).
+
+### Intentional behavior changes
+
+- `get_observation` field projection now always emits `residueKgHa` (2 dp, default `0`), `phosphorusStratification` (default `0.2`) and a read-only `soilMemoryMultiplier` derived from `soilMemoryYieldFactor`.
+- `get_field_status` field rows now include the same two raw scalars.
+- Observation work-order rows now include `committedZones` once zoning has committed a zone.
+- `runScheduler` now uses `applyZoneCompletion`'s returned order and skips D/E commit/coverage counting on a defensive replay; no observable double-apply existed before, so behavior is unchanged for normal runs.

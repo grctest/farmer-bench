@@ -142,3 +142,34 @@ scenario; `frostHarvestGateForField` from the perennial-block harvest path.
   reproduce** in current source: commit `2bd5e8f` changed per-zone settlement to apply the full
   ordered depth to every zone. The surviving paid-vs-delivered mismatch is recorded as **IRR-02**
   (High), and the stale committed test as **IRR-03** (High).
+
+---
+
+## Implementation verification (2026-12-31)
+
+Environment: `/workspace/farmer-bench`, `bun 1.5.0`, all commands wrapped in `timeout 180`.
+
+Commands run and exact results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` | 15 pass / 0 fail (53 expect calls) |
+| `bun test tests/unit/engine/dryland-water-limited-stress.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/engine/irrigation-winter-frost.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/engine/v3-water-irrigation-fixes.test.ts` | 11 pass / 0 fail |
+| `bun test tests/unit/engine/water-operations.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/engine/precision-p2-fixes.test.ts` | 4 pass / 3 fail — VRI test passes; 3 pre-existing failures unrelated (management-zone source `zones`, fertigation zone rates, spray below-threshold code) |
+| `bun test tests/unit/engine/nutrients-manure-irrigation.test.ts` | pivot-uniformity tests pass; 6 pre-existing unrelated frost-gate failures |
+| `bun test tests/unit/final-assets-water.test.ts` | 7 pass / 3 fail — pre-existing (`PRECONDITION_FAILED` trafficability on opening day; missing `plan-prompt/*.md`) |
+| `bunx biome check <11 touched source/test files>` | exit 0; 0 errors, 13 pre-existing warnings |
+| `lat check` | exit 0; 278 pre-existing repo-wide errors, none for the edited `lat.md/land-water.md` stage-weight line |
+
+New regression coverage:
+
+- `tests/unit/agent-readiness-v6-irrigation-water-rights-farmer.test.ts` — IRR-01 through IRR-11.
+- Updated stale contract tests: `tests/unit/engine/precision-p2-fixes.test.ts` (IRR-03),
+  `tests/unit/engine/irrigation-winter-frost.test.ts` (IRR-02 stage weight),
+  `tests/unit/engine/dryland-water-limited-stress.test.ts` (IRR-05 `test_well`).
+
+Not run (per instructions): full test suite, directory-wide sweeps, whole-repo typechecks, builds,
+benchmarks, and golden regeneration. No golden/reference artifact was made stale by these changes.

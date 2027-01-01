@@ -24,6 +24,10 @@ declare module './state/types.ts' {
     readonly birdDamagePct?: number | null;
     /** Persisted germination energy for malting barley (percent 0..100). */
     readonly germinationPct?: number | null;
+    /** Bounded dry-bean split share stamped from combine settings (0..100). */
+    readonly splitsPct?: number | null;
+    /** Bounded dry-bean foreign-material share from header/rock/lodging (0..100). */
+    readonly foreignMaterialPct?: number | null;
     /**
      * Persisted grain-path cleanout verdict stamped at harvest: true when the
      * combine's cutterbar/auger/elevator/tank path was cleaned within the
@@ -62,6 +66,8 @@ export interface HarvestLotInput {
   readonly cropId: string;
   readonly harvestedQuantity: number;
   readonly unit: string;
+  /** Source field id carried as lot provenance for sale attribution. */
+  readonly fieldId?: string;
   readonly moisturePct?: number | null;
   /** Harvest-day air temperature stamped onto the lot for mycotoxin scoring. */
   readonly grainTemperatureC?: number;
@@ -89,6 +95,12 @@ export interface HarvestLotInput {
    * the plant work order, never a caller label.
    */
   readonly varietyId?: string | null;
+  /**
+   * Seed lot actually planted for this cut. Purpose: the harvested lot carries
+   * its seed identity so identity-preservation gates can resolve the approved
+   * SKU, purity and trait licence without re-walking the plant order.
+   */
+  readonly seedLotId?: string;
   /**
    * Specialty programme carried on the field at harvest. Purpose: the settle
    * path derives passedSpec solely from persisted gates plus this lot-carried
@@ -125,6 +137,10 @@ export interface HarvestLotInput {
   readonly birdDamagePct?: number | null;
   /** Persisted germination energy for malting barley at harvest. */
   readonly germinationPct?: number | null;
+  /** Dry-bean split share (percent 0..100) derived from combine settings. */
+  readonly splitsPct?: number | null;
+  /** Dry-bean foreign-material share (percent 0..100) from header/rock/lodging. */
+  readonly foreignMaterialPct?: number | null;
   readonly harvestReport?: CropHarvestReport;
   /**
    * Catalog grain-handling class of the crop being minted. Purpose: closes the
@@ -134,6 +150,12 @@ export interface HarvestLotInput {
   readonly handlingClass?: string;
   /** Catalog base price; null means the crop has no sale by design. */
   readonly basePriceCentsPerUnit?: number | null;
+  /**
+   * State-derived settlement value multiplier. Purpose: a root quality factor
+   * above 1 must be visible to settlement; never a caller label. Owner:
+   * harvest; Sync: the same factor used to compute `valueCentsPerUnit`.
+   */
+  readonly settledValueFactor?: number;
   /**
    * Immutable crop-quality snapshot stamped at harvest. Purpose: ornamental
    * bunches must carry their vase-life/grade truth through the single lot-mint
@@ -150,6 +172,11 @@ export interface CropHarvestReport {
   readonly harvestedYieldPerAcre: number;
   readonly cumulativeDailyQuality: number;
   readonly qualityHistory: readonly DailyQualityRecord[];
+  /**
+   * Crop year the harvest settled in. Purpose: a later plan-variance readout
+   * attributes a lot to the plan's field/year without guessing from the lot id.
+   */
+  readonly harvestYearIndex?: number;
   /** Combine loss wiring (06): rotor loss and cracked grain from settings. */
   readonly rotorLossPct?: number;
   readonly crackedGrainPct?: number;
@@ -244,6 +271,10 @@ export interface InventoryLot {
   readonly birdDamagePct?: number | null;
   /** Persisted germination energy for malting barley. */
   readonly germinationPct?: number | null;
+  /** Dry-bean split share (percent 0..100) stamped from combine settings. */
+  readonly splitsPct?: number | null;
+  /** Dry-bean foreign-material share (percent 0..100) from header/rock/lodging. */
+  readonly foreignMaterialPct?: number | null;
   /** Persisted grain-path cleanout verdict stamped at harvest. */
   readonly grainPathCleanoutMet?: boolean;
   /** Cleanout hours logged against the grain path for this lot. */
@@ -359,9 +390,45 @@ export interface CombineLossOutcome {
 }
 
 /**
+ * Published safe combine setup window. An in-window setup is "tuned": it
+ * recovers the untuned rotor-loss baseline and adds no cracked-grain dockage.
+ * Owner: harvest; Sync: the configure_machine / harvest_field outer envelope
+ * is wider than this band so an out-of-window setup is representable and priced.
+ */
+export const COMBINE_SETTING_SAFE_WINDOW = {
+  minCylinderConcaveMm: 3,
+  maxCylinderConcaveMm: 20,
+  minFanRpm: 600,
+  maxFanRpm: 1200,
+  minGroundSpeedKph: 2,
+  maxGroundSpeedKph: 7,
+  minRotorSpeedRpm: 600,
+  maxRotorSpeedRpm: 1100,
+  minSieveOpeningMm: 6,
+  maxSieveOpeningMm: 20,
+} as const;
+
+/**
+ * Rotor loss the factory-default (untuned) combine leaves before any
+ * out-of-window penalty. Each in-window core setting (concave, fan, ground
+ * speed) recovers an equal share, so tuning buys a real yield edge while a
+ * faster ground speed trades grain for fewer field hours.
+ */
+export const COMBINE_UNTUNED_ROTOR_LOSS_PCT = 1.5;
+
+/** Rotor-loss points recovered by each in-window core combine setting. */
+const COMBINE_TUNING_CREDIT_PCT = 0.5;
+
+function inSafeWindow(value: number, min: number, max: number): boolean {
+  return value >= min && value <= max;
+}
+
+/**
  * Converts combine settings into rotor loss and cracked-grain dockage.
- * Fast ground speed throws saleable yield out the back; a tight
- * cylinder/concave and hot fan crack grain and earn dockage at settlement.
+ * Fast ground speed throws saleable yield out the back while shortening the
+ * order (see the work-order capacity plan); a tight cylinder/concave and hot
+ * fan crack grain and earn dockage at settlement. An untuned combine carries
+ * COMBINE_UNTUNED_ROTOR_LOSS_PCT, which an in-window setup removes.
  * Moisture/test-weight grading stays the floor; this only adds loss on top.
  */
 export function combineLossFromSettings(
@@ -373,19 +440,37 @@ export function combineLossFromSettings(
   const speed = input.groundSpeedKph;
   const rotor = input.rotorSpeedRpm;
   const sieve = input.sieveOpeningMm;
-  let rotorLoss = 0;
+  let rotorLoss = COMBINE_UNTUNED_ROTOR_LOSS_PCT;
   let cracked = 0;
   if (cylinder !== undefined) {
     if (!Number.isFinite(cylinder))
       throw new RangeError('cylinder gap must be finite');
     if (cylinder < 3) cracked += (3 - cylinder) * 0.04;
     if (cylinder > 20) rotorLoss += (cylinder - 20) * 0.15;
+    if (
+      inSafeWindow(
+        cylinder,
+        COMBINE_SETTING_SAFE_WINDOW.minCylinderConcaveMm,
+        COMBINE_SETTING_SAFE_WINDOW.maxCylinderConcaveMm,
+      )
+    ) {
+      rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
+    }
   }
   if (fan !== undefined) {
     if (!Number.isFinite(fan)) throw new RangeError('fan speed must be finite');
     if (fan > 1200) cracked += ((fan - 1200) / 100) * 0.015;
     if (fan < 600) rotorLoss += ((600 - fan) / 100) * 0.3;
     if (fan > 1300) rotorLoss += ((fan - 1300) / 100) * 0.2;
+    if (
+      inSafeWindow(
+        fan,
+        COMBINE_SETTING_SAFE_WINDOW.minFanRpm,
+        COMBINE_SETTING_SAFE_WINDOW.maxFanRpm,
+      )
+    ) {
+      rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
+    }
   }
   if (speed !== undefined) {
     if (!Number.isFinite(speed))
@@ -393,6 +478,15 @@ export function combineLossFromSettings(
     // Above ~7 kph rotor loss climbs steeply; below 3 kph only time burns.
     if (speed > 7) rotorLoss += (speed - 7) * 0.9;
     if (speed > 10) rotorLoss += (speed - 10) * 1.2;
+    if (
+      inSafeWindow(
+        speed,
+        COMBINE_SETTING_SAFE_WINDOW.minGroundSpeedKph,
+        COMBINE_SETTING_SAFE_WINDOW.maxGroundSpeedKph,
+      )
+    ) {
+      rotorLoss -= COMBINE_TUNING_CREDIT_PCT;
+    }
   }
   if (rotor !== undefined) {
     if (!Number.isFinite(rotor))
@@ -559,6 +653,18 @@ export function rockIngestionOutcome(input: {
 }
 
 /**
+ * Resolves the machine a completed work order was worked by. Completion
+ * releases the live binding into `lastMachineId`, so settlement hooks that run
+ * after the transition must read the retained binding instead of `machineId`.
+ */
+export function boundMachineIdFor(order: {
+  readonly machineId?: string | null;
+  readonly lastMachineId?: string | null;
+}): string | null {
+  return order.machineId ?? order.lastMachineId ?? null;
+}
+
+/**
  * Holds a harvest machine out of service after an un-trapped rock ingestion, using
  * the same downtime seam as a shop repair so a down combine cannot be rebound; the
  * machinery Night pass clears it once the ready tick elapses.
@@ -670,6 +776,34 @@ export function sproutDamagePctForHarvest(input: {
   const rain = Math.max(0, input.rainMm ?? 0);
   const wetHours = delayed * 24 + Math.min(48, rain * 2);
   return Math.round(Math.min(100, excess * 2 + wetHours * 0.05) * 10) / 10;
+}
+
+/**
+ * Harvest-time germination energy for malting barley. Purpose: the planted
+ * seed lot proves establishment only; once the crop stands, a late or wet
+ * harvest loses germination energy even when the seed was sound, so the 95%
+ * malting gate must read harvest-time damage. Owner: harvest; Sync: bounded
+ * 0..100, the seed-lot reading stays the establishment input and this is the
+ * persisted harvest stamp (`lot.germinationPct` / `harvestReport.germinationPct`).
+ */
+export function harvestGerminationPctForBarley(input: {
+  readonly seedGerminationPct: number;
+  readonly daysDelayed?: number;
+  readonly rainMm?: number;
+  readonly sproutDamagePct?: number;
+}): number {
+  if (!Number.isFinite(input.seedGerminationPct)) {
+    throw new RangeError('seed germination must be finite');
+  }
+  const base = Math.max(0, Math.min(100, input.seedGerminationPct));
+  const delayed = Math.max(0, input.daysDelayed ?? 0);
+  const rain = Math.max(0, input.rainMm ?? 0);
+  const sprout = Math.max(0, input.sproutDamagePct ?? 0);
+  const damage = Math.min(
+    45,
+    delayed * 0.75 + Math.min(10, rain * 0.2) + sprout * 2,
+  );
+  return Math.round(Math.max(0, base - damage) * 10) / 10;
 }
 
 /**
@@ -909,6 +1043,8 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     input.germinationPct === undefined || input.germinationPct === null
       ? undefined
       : Math.round(Math.max(0, Math.min(100, input.germinationPct)) * 10) / 10;
+  const splitsPct = clampHarvestLossPct(input.splitsPct);
+  const foreignMaterialPct = clampHarvestLossPct(input.foreignMaterialPct);
   const varietyId =
     typeof input.varietyId === 'string' && input.varietyId.length > 0
       ? input.varietyId
@@ -941,10 +1077,16 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     productId: input.cropId,
     quantity,
     unit: input.unit,
+    ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
     moisturePct,
     testWeight,
     grade,
     valueCents,
+    ...(input.settledValueFactor === undefined ||
+    !Number.isFinite(input.settledValueFactor) ||
+    input.settledValueFactor <= 0
+      ? {}
+      : { settledValueFactor: input.settledValueFactor }),
     ...(input.grainTemperatureC === undefined
       ? {}
       : { grainTemperatureC: input.grainTemperatureC }),
@@ -965,6 +1107,7 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
       ? {}
       : { fusariumRejected: input.fusariumRejected }),
     ...(varietyId === undefined ? {} : { varietyId }),
+    ...(input.seedLotId === undefined ? {} : { seedLotId: input.seedLotId }),
     ...(effectiveProgrammeId === undefined
       ? {}
       : { programmeId: effectiveProgrammeId }),
@@ -979,6 +1122,8 @@ export function harvestToInventory(input: HarvestLotInput): InventoryLot {
     ...(bruisePct <= 0 ? {} : { bruisePct }),
     ...(birdDamagePct <= 0 ? {} : { birdDamagePct }),
     ...(germinationPct === undefined ? {} : { germinationPct }),
+    ...(splitsPct <= 0 ? {} : { splitsPct }),
+    ...(foreignMaterialPct <= 0 ? {} : { foreignMaterialPct }),
     ...(effectiveProgrammeId === undefined && varietyId === undefined
       ? {}
       : {
@@ -1038,6 +1183,9 @@ export function readGrainLotQuality(lot: {
   };
 }
 
+/** Default forecast horizon for a published field-drydown projection, in days. */
+export const FIELD_DRYDOWN_FORECAST_DAYS = 3;
+
 /**
  * Published wet-grain discount preview. The canonical cash path applies the
  * grade table, scale shrink and drying fee; this helper surfaces the documented
@@ -1050,6 +1198,7 @@ export function moistureSettlementPreview(
   moisturePct: number,
   standardMoisturePct = 15.5,
   drydownDays = 0,
+  drydownRatePctPerDay = 0.5,
 ): {
   readonly moistureDiscountCents: number;
   readonly projectedMoisturePct: number;
@@ -1060,6 +1209,10 @@ export function moistureSettlementPreview(
       moisturePct,
       standardMoisturePct,
     ),
-    projectedMoisturePct: drydownMoisture(moisturePct, drydownDays),
+    projectedMoisturePct: drydownMoisture(
+      moisturePct,
+      drydownDays,
+      drydownRatePctPerDay,
+    ),
   };
 }

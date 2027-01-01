@@ -1,9 +1,18 @@
 /** Runs recurring safety risk and incident processing in the simulation. */
-import { applyCertifiedDiscount, isSafetyCertified } from './safety.ts';
+import {
+  certifiedRateMultiplier,
+  isSafetyCertified,
+  safetyHazardRate,
+} from './safety.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[engine-support#Engine support utilities#Zone commits and spatial health]]
-/** Returns the incident rate used to model farm safety events. */
+/**
+ * Returns the incident rate used to model farm safety events.
+ * Purpose: night injury rolls read one hazard authority; the certified
+ * discount comes from `safetyHazardRate` so the published helper is the live
+ * base of every incident rate instead of a dead re-export.
+ */
 export function safetyIncidentRate(
   certified: boolean,
   baseRate: number,
@@ -11,7 +20,7 @@ export function safetyIncidentRate(
   ppeFactor = 1,
 ): number {
   return (
-    applyCertifiedDiscount(baseRate, certified) *
+    safetyHazardRate(certified, baseRate) *
     (1 + fatigue / 100) *
     Math.min(1, Math.max(0.2, ppeFactor))
   );
@@ -31,7 +40,7 @@ export function ergonomicInjuryRate(
   const extra = Math.max(0, hoursWorked - ERGONOMIC_HOURS_THRESHOLD);
   const mitigation =
     Math.min(1, Math.max(0.2, Number.isFinite(ppeFactor) ? ppeFactor : 1)) *
-    (certified ? 0.75 : 1);
+    certifiedRateMultiplier(certified);
   return Math.min(
     0.002,
     extra * 0.00008 * (1 + Math.max(0, fatigue) / 100) * mitigation,
@@ -45,6 +54,7 @@ export function workerStrainExposure(
   temperatureC: number,
   ppeFactor: number,
   relativeHumidityPct?: number,
+  hoursWorked?: number,
 ): {
   readonly workerId: string;
   readonly heatFactor: number;
@@ -53,13 +63,17 @@ export function workerStrainExposure(
   readonly temperatureC: number;
 } {
   const worker = state.labour?.workers.find((entry) => entry.id === workerId);
+  const hours =
+    hoursWorked !== undefined && Number.isFinite(hoursWorked)
+      ? Math.max(0, hoursWorked)
+      : (worker?.shiftHours ?? 8);
   return {
     workerId,
     temperatureC,
     heatFactor: heatInjuryFactor(temperatureC, relativeHumidityPct),
     ppeFactor,
     strainRate: ergonomicInjuryRate(
-      worker?.shiftHours ?? 8,
+      hours,
       worker?.fatigue ?? 0,
       ppeFactor,
       isSafetyCertified(worker?.certifications ?? []),

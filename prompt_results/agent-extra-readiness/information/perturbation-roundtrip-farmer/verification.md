@@ -81,3 +81,33 @@ The prior placeholder report files in this directory were overwritten with the
 complete report. No `prior/` directory existed here. New fixed-seed probe
 scripts and outputs were written under `probes/`; `src/`, `tests/`, catalogs,
 config and `lat.md/` were not modified.
+
+## Implementation verification (post-fix pass)
+
+All commands were run from the repository root unless noted. Only targeted
+checks were run.
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write <touched src/tests files>` then `bunx biome check <same files>` | 0 errors; 1 pre-existing warning in `publish-gate.ts` (optional-chain suggestion) |
+| `bun test tests/unit/validity/profile-parity-verifier.test.ts` | **PASS** — 4 tests, 12 assertions (memoized verifier receives hashes, missing verifier fails closed, archive verifier gets run id, production snapshot recomputation match/mismatch) |
+| `bun test tests/unit/runner/agent-surface.test.ts -t "prompt/interface perturbation"` | **PASS** — 1 test, 14 assertions (strict alias rejection, unknown-name preservation, units declared-field conversion) |
+| `bun test tests/unit/runner/perturbation-roundtrip.test.ts` | **PASS** — 3 tests, 12 assertions (marker intact, renamed prompt exposes only aliases, deterministic provider driver records 5 translations) |
+| `bun test tests/unit/providers/provider-observability.test.ts` | **PASS** — 4 tests, 24 assertions (success transcript now carries `toolCallTranslations`; renamed prompt has no canonical leaks and an intact marker) |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "V3: archive verifier"` | **PASS** — 1 test, 5 assertions |
+| `bun probe-04-profile-parity-gate.seed1.ts` (from `probes/`) | mismatchHashes now `pass:false`, `received:["h-base","h-other"]`; verifierMissing still fails closed |
+| `bun probe-03-prompt-surface.seed1.ts` (from `probes/`) | `corruptedMoreMarker:false`, `plant_field_renamed_in_core:true`, `plant_field_canonical_in_core:false` |
+| `bun probe-01-roundtrip-provider-day.seed1.ts` (from `probes/`) | baseline/renamed comparison all true; renamed transcript now shows 5 `toolCallTranslations`; read hashes equal |
+| `bun -e "…buildDayPrompt scan across exportToolSchemas()…"` | 0 canonical registry tool names leak in the renamed prompt |
+| `FARMBENCH_DATA_DIR=/tmp/fb-pert-test bun src/farmbench/cli.ts run --driver scripted_provider --seed 1 --perturbation baseline` and `… --perturbation renamed` | both exit 0; `stateHash` `044a531923d858cd0f9516ed956b0afe1b9a61ae41fb4d3cdcb40ba6ee821375` equal; NAV `22,135,890` equal; read hashes equal; renamed emitted 5 `_v2` calls with 5 translations; `aliasInState:false` |
+| `FARMBENCH_DATA_DIR=/tmp/fb-pert-test bun src/farmbench/cli.ts run --seed 1 --perturbation renamed` | exit 2 with `--perturbation is provenance-only for --driver noop_loop; use --driver scripted_provider or scripted_farm_year…` |
+| `bunx tsc --noEmit -p tsconfig.pert.tmp.json` (temporary scoped config listing only the touched source/tests files; config removed afterwards) | **PASS** (no diagnostics; ~131 s). The repo-wide `bun run types` did not finish within 180 s and was terminated, so the scoped check was used. |
+| `bun test tests/unit/providers/provider-contract.test.ts` | 14 pass / 1 fail: `"floors a tiny window…"` exceeded its 5 s per-test timeout (22.9 s under load); the failure is a timing timeout in an unchanged baseline test, not an assertion failure from these changes |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "independent commitment"` | pre-existing stale fixture fails (`models`/evidence lacks rules/scoring/fairness commitments required by V1); unrelated to this pass |
+
+Year-scale (`365`-day) parity was not re-run: the one-day deterministic CLI
+round trip above is the post-fix reachability evidence. No golden/reference
+artifact was regenerated.
+
+Fresh post-fix probe outputs are stored alongside the originals as
+`probes/*.seed1.postfix.out` (the original audit `.out` files are untouched).

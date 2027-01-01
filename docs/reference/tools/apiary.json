@@ -1,20 +1,21 @@
 [
   {
     "name": "clear_honey_residue",
-    "description": "Clear an unresolved honey chemical-residue violation by disposing of contaminated honey or passing a verified re-sample (verified:true). A clean colony or an active withdrawal cannot be cleared this way.",
+    "description": "Clear an unresolved honey chemical-residue violation. Clearance is state-derived: dispose of the colony honey (manage_bees action:harvest or dispose_residue_failed_lot), pass a dated residue_test chain-audit row, or pass a same-colony lot residue re-sample. A verified:true caller flag is only echoed, and an active withdrawal cannot be cleared this way.",
     "domain": "apiary",
     "action": "clear_honey_residue",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "clear_honey_residueInput",
-      "description": "Clear an unresolved honey chemical-residue violation by disposing of contaminated honey or passing a verified re-sample (verified:true). A clean colony or an active withdrawal cannot be cleared this way.",
+      "description": "Clear an unresolved honey chemical-residue violation. Clearance is state-derived: dispose of the colony honey (manage_bees action:harvest or dispose_residue_failed_lot), pass a dated residue_test chain-audit row, or pass a same-colony lot residue re-sample. A verified:true caller flag is only echoed, and an active withdrawal cannot be cleared this way.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "colonyId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "verified": {
           "type": "boolean"
@@ -65,47 +66,35 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "colony_id": {
-          "type": "string"
+        "siteKind": {
+          "type": "string",
+          "enum": [
+            "yard",
+            "near_bloom",
+            "spray_adjacent",
+            "stock_route",
+            "water_point"
+          ],
+          "maxLength": 65536
         },
-        "days": {
-          "type": "number"
+        "site_kind": {
+          "type": "string",
+          "enum": [
+            "yard",
+            "near_bloom",
+            "spray_adjacent",
+            "stock_route",
+            "water_point"
+          ],
+          "maxLength": 65536
         },
-        "fromDay": {
-          "type": "number"
+        "neighbourDistanceKm": {
+          "type": "number",
+          "minimum": 0
         },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "siteId": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+        "distanceKm": {
+          "type": "number",
+          "minimum": 0
         },
         "dry_run": {
           "type": "boolean",
@@ -115,380 +104,6 @@
     },
     "outputSchema": {
       "title": "assess_hive_sitingOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_bees",
-    "description": "Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product.",
-    "domain": "apiary",
-    "action": "manage",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_beesInput",
-      "description": "Manage the apiary. Actions: inspect, establish, place, reposition, split, feed, water, treat, requeen, harvest, extraction (quote), storage, clean_storage, grade, forage_report, standing, plan_move, stand_upkeep, dispose_colony, sell_hive, contracts (offers, accept_contract, cancel_contract, inspect_contracts). Honey sells through sell_product.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "blooming": {
-          "type": "boolean"
-        },
-        "cancelFeeCents": {
-          "type": "number"
-        },
-        "channelCapLb": {
-          "type": "number"
-        },
-        "colonies_foraging": {
-          "type": "boolean"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crystallized": {
-          "type": "boolean"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "distanceToBloomKm": {
-          "type": "number"
-        },
-        "extraExtractionKg": {
-          "type": "number"
-        },
-        "extraStorageKg": {
-          "type": "number"
-        },
-        "fall_plan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "floralPurityPct": {
-          "type": "number"
-        },
-        "forageTarget": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "heatedWater": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "hiveCount": {
-          "type": "number"
-        },
-        "humidityPct": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inputProductId": {
-          "type": "string"
-        },
-        "inspect": {
-          "type": "boolean"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "offerId": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "outputProductId": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "precipMm": {
-          "type": "number"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "residueViolation": {
-          "type": "boolean"
-        },
-        "shadePct": {
-          "type": "number"
-        },
-        "site_kind": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "stand_id": {
-          "type": "string"
-        },
-        "storageBookedLb": {
-          "type": "number"
-        },
-        "supers_on": {
-          "type": "boolean"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "tMaxC": {
-          "type": "number"
-        },
-        "tMinC": {
-          "type": "number"
-        },
-        "tempC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "unsoldLb": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "waterCheckPassed": {
-          "type": "boolean"
-        },
-        "waterDistanceKm": {
-          "type": "number"
-        },
-        "waterHeated": {
-          "type": "boolean"
-        },
-        "waterRights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_right": {
-          "type": "string"
-        },
-        "water_rights": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "weeksCarried": {
-          "type": "number"
-        },
-        "windMs": {
-          "type": "number"
-        },
-        "windbreak": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "manage_beesOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_apiary_quality",
-    "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
-    "domain": "apiary",
-    "action": "get_quality",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_apiary_qualityInput",
-      "description": "Return honey grade, extraction quality, buyer standing and chain-of-custody audit state.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "buyerId": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "site_kind": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_apiary_qualityOutput",
       "type": "object",
       "properties": {
         "ok": {

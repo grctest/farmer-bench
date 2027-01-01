@@ -1,0 +1,38 @@
+{
+  "seed": "1",
+  "pausedStatus": "paused_weather",
+  "carryoverHasResumeConditions": true,
+  "gateDecision": {
+    "workOrderId": "WO-001",
+    "allowed": false,
+    "action": "hold",
+    "decisionCode": "RESUME_CONDITIONS_UNMET",
+    "reason": "resume conditions are not met",
+    "machineId": "grain_truck_25t",
+    "fuelTankL": 300,
+    "usableL": 295,
+    "requiredL": 6.3,
+    "reserveL": 5,
+    "sunkCostCents": 0,
+    "autoCancelPausedDays": 21
+  },
+  "resumeWithUnmetGate": {
+    "code": "RESUME_CONDITIONS_UNMET",
+    "data": {
+      "workOrderId": "WO-001",
+      "action": "hold",
+      "reason": "resume conditions are not met",
+      "machineId": "grain_truck_25t",
+      "fuelTankL": 300,
+      "usableL": 295,
+      "requiredL": 6.3,
+      "reserveL": 5,
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    }
+  },
+  "resumeAfterClear": {
+    "code": "OK"
+  },
+  "finalStatus": "active"
+}

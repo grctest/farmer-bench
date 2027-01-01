@@ -1,5 +1,10 @@
 /** Validates crop-insurance policy and claim bookkeeping in farm state: corrupt claim years, negative money or paid claims without a covered notice must fail at the phase boundary, not after settlement. Mirrors the optional claim fields on InsurancePolicy; adding a claim field requires a matching rule here and a `// @lat:` backlink in the hub. */
 
+import {
+  decodeNonCropInspection,
+  decodeNonCropPolicy,
+  NON_CROP_POLICY_PREFIX,
+} from '../non-crop-insurance.ts';
 import type { FarmState } from './types.ts';
 
 // @lat: [[invariants#Invariants#Invariant hub]]
@@ -117,6 +122,66 @@ export function assertInsuranceState(state: FarmState): void {
           `insurance policy ${policy.policyId} was paid without a covered claim`,
         );
       }
+    }
+  }
+  assertNonCropPolicyState(state);
+}
+
+/**
+ * NCA-10: validates non-crop policy markers and claim funds markers. A
+ * malformed or impossible policy record must fail at the state boundary rather
+ * than mute the next premium, claim or lapse.
+ */
+export function assertNonCropPolicyState(state: FarmState): void {
+  const applications = state.programsState?.applications ?? [];
+  const policyIds = new Set<string>();
+  for (const application of applications) {
+    if (application.startsWith(NON_CROP_POLICY_PREFIX)) {
+      const record = decodeNonCropPolicy(application);
+      if (record === null) {
+        throw new TypeError(
+          `non-crop policy marker ${application} is malformed`,
+        );
+      }
+      if (policyIds.has(record.policyId)) {
+        throw new TypeError(
+          `non-crop policy ${record.policyId} is registered twice`,
+        );
+      }
+      policyIds.add(record.policyId);
+      if (
+        record.sumInsuredCents <= 0 ||
+        record.carriedCents < 0 ||
+        record.carriedCents > record.sumInsuredCents ||
+        record.deductibleCents < 0 ||
+        record.deductibleCents >= record.sumInsuredCents ||
+        record.rate < 0 ||
+        record.renewalDay < 1 ||
+        record.renewalDay > 365
+      ) {
+        throw new TypeError(
+          `non-crop policy ${record.policyId} has invalid fields`,
+        );
+      }
+      continue;
+    }
+    if (application.startsWith('noncrop_inspection:')) {
+      if (decodeNonCropInspection(application) === null) {
+        throw new TypeError(
+          `non-crop inspection marker ${application} is malformed`,
+        );
+      }
+    }
+  }
+  const funds = state.programsState?.funds ?? {};
+  for (const [key, value] of Object.entries(funds)) {
+    if (
+      (key.startsWith('noncrop_claims_') ||
+        key.startsWith('noncrop_claim_settled:') ||
+        key.startsWith('noncrop_annual_paid:')) &&
+      (!Number.isSafeInteger(value) || value < 0)
+    ) {
+      throw new TypeError(`non-crop funds marker ${key} is invalid`);
     }
   }
 }

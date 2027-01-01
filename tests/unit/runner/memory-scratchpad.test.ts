@@ -1,6 +1,7 @@
 /** Within-day memory scratchpad. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { MAX_REFLECTION_ROUNDS } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import type { RunStore } from '../../../src/farmbench/persistence/run-store.ts';
@@ -18,7 +19,11 @@ async function createMemorySession(
   const run = await createRun({ seed });
   const store: Pick<
     RunStore,
-    'commitPhase' | 'checkpointRun' | 'truncateRunAfter'
+    | 'commitPhase'
+    | 'checkpointRun'
+    | 'truncateRunAfter'
+    | 'beginPhaseJournal'
+    | 'discardPhaseJournal'
   > = {
     commitPhase(_runId, _day, _phase, _tick, _payload, state) {
       persistedStates.push(state);
@@ -28,6 +33,8 @@ async function createMemorySession(
       return { dayLogId: 0, snapshotId: 0, transcriptId: 0 };
     },
     truncateRunAfter() {},
+    beginPhaseJournal() {},
+    discardPhaseJournal() {},
   };
   const session = createSession(run, undefined, {
     runId: `scratchpad-${seed}`,
@@ -65,7 +72,7 @@ describe('within-day memory scratchpad', () => {
       scratchpad: '',
       archive: [
         {
-          archivedAt: { day: 2, yearIndex: 0 },
+          archivedAt: { day: 1, yearIndex: 0 },
           entryId: 'scratchpad',
           reason: 'deleted',
           section: 'notes',
@@ -104,7 +111,7 @@ describe('within-day memory scratchpad', () => {
       scratchpad: '',
       archive: [
         {
-          archivedAt: { day: 2, yearIndex: 0 },
+          archivedAt: { day: 1, yearIndex: 0 },
           entryId: 'scratchpad',
           reason: 'deleted',
           section: 'notes',
@@ -128,9 +135,14 @@ describe('within-day memory scratchpad', () => {
     await invokeTool(session, 'end_phase');
     await invokeTool(session, 'end_phase', { reflect: true });
     await invokeTool(session, 'get_memory');
-    await invokeTool(session, 'reflect');
-    await invokeTool(session, 'reflect');
-    const exhausted = await invokeTool(session, 'reflect');
+    let exhausted = await invokeTool(session, 'reflect');
+    for (
+      let round = 1;
+      round < MAX_REFLECTION_ROUNDS && exhausted.phaseClosed === undefined;
+      round += 1
+    ) {
+      exhausted = await invokeTool(session, 'reflect');
+    }
 
     expect(exhausted.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',
@@ -141,7 +153,7 @@ describe('within-day memory scratchpad', () => {
       scratchpad: '',
       archive: [
         {
-          archivedAt: { day: 2, yearIndex: 0 },
+          archivedAt: { day: 1, yearIndex: 0 },
           entryId: 'scratchpad',
           reason: 'deleted',
           section: 'notes',

@@ -81,3 +81,36 @@ Every finding cites a source file/symbol with its live-caller chain or a saved p
 - Caller-supplied prices are rejected with `INVALID_SALE` before settlement.
 - `sellLivestockProduct` removes the correct species cohort and ignores caller `head` for weaned product sales.
 - Cash lands in `finance.cashCents`, the ledger balances, and `recordSaleReputation('processor', …)` moves buyer standing.
+
+## Implementation status
+
+Re-verified on 2026-12-31 against the current tree. Findings F-01..F-08 are
+implemented and verified; F-09 remains blocked by the audit budget. No finding
+is left as follow-up work.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/observe-views.ts` — `buildSalesObservationSlices` (`saleablePriority` now ranks every catalogued livestock product at `-1`; animal product quote already read the catalog base + grade). | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-01: quote 150,000¢; livestock lot is row 0; quote === settled `priceCentsPerUnit`); `probes/probe-observation.ts` now shows `base: 150000, net: 150000, spot: 150000`. |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` — `sellLivestockProduct` already folds `worstGrade` over only `saleLots` (the consumed slice), not every lot of the product. Regression test added. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-02: A first sells 150,000¢, C second 108,000¢); `probes/probe-grade.ts` mixed A+C now `150000` then `108000`. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` — `HerdObservation` adds `weanedHead` / `weanedSaleProductId`; `src/farmbench/engine/observe-views.ts` — `projectHerdBlocks` publishes both; `src/farmbench/tools/registry/foundation.ts` — `herdStatus` publishes both. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-03: observation herd and `get_herd_status` both report `weanedHead: 6` and `weanedSaleProductId: 'beef-calf'`); `probes/probe-observation.ts` `get_herd_status has weanedHead: true`. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts` — new `young_stock_sale` lever in `PROFIT_OPPORTUNITIES`, availability/relevance switches and coverage sets; enabling chain `manage_livestock action=wean` → `process_livestock` → `sell_product`. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-04: lever visible and surfaced in observation opportunities). |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` — removed dead `weaned_lamb`/`weaned_piglet` cases; added `NON_SALEABLE_LIVESTOCK_PRODUCTS` and explicit `NOT_FOR_SALE` rejection for `hatchery-chick`, `semen-straw`, `manure`. Stale test expectation updated. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-05); `tests/unit/engine/p0-livestock-integrity.test.ts`; `probes/probe-catalog.ts` → `NOT_FOR_SALE` for hatchery-chick, `weaned_piglet`/`weaned_lamb` unmapped. |
+| F-06 | Low | Implemented and verified | `lat.md/enterprise-economics.md#Chains and sale paths` documents that `sell_product` posts `spotSaleFrictionCents` after `sellLivestockProduct` (response exposes `frictionCents` / `netRevenueCents`) and that the quoted catalog price is gross before friction. | `lat check`: the two new links (`sellLivestockProduct`, `weanedHeadPremiumCents`) resolve; the file carries only its pre-existing broken link (`MAX_IP_PREMIUM_CENTS_PER_BU`). |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/livestock-growth.ts` — `weanedSaleProductId(speciesId, herd?)` resolves the herd role via `livestockRoleForHerd`, so a sow herd returns `null`; callers in `registry-livestock-followups.ts`, `animal-care.ts`, `livestock-sale-gate.ts` pass the herd. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-07: sow herd `manage_livestock action=wean` → `WEAN_NOT_READY`). |
+| F-08 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` — `weanedPremiumRecoveryCents` from the consumed lots is added to `revenueCents`, so a weaned sale recovers the premium instead of booking it to `losses`. | `tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` (F-08: `revenueCents === bookValueCents === 930000`); `probes/probe-loop.ts` now reports beef `revenue 930000 / book 930000` and piglet `51400 / 51400`. |
+| F-09 | Blocker | Blocked | None (audit-budget limitation). | `probes/probe-season-capped.ts` 11-tick run is ~7 s; a 1,460-tick year exceeds budget and `bun run reference:year` is explicitly forbidden in this pass. The capped probe also now trips the shared state invariant `herd H-001 head must equal the living individual rows` due to unrelated shared-tree drift; no young-stock sale code is involved. |
+
+### Verification summary
+
+- Targeted test file: `bun test tests/unit/agent-sales-readiness-v2-calf-piglet-product-farmer.test.ts` — 7 pass / 0 fail.
+- Updated stale test file: `bun test tests/unit/engine/p0-livestock-integrity.test.ts` — 9 pass / 1 fail (pre-existing milk cold-chain failure unrelated to this lens).
+- Related suites: `tests/unit/entity-readiness/animals-beef-cow-calf.test.ts` 30 pass, `tests/unit/v6-livestock-physiology.test.ts` 17 pass, `tests/unit/agent-readiness-v6-conception-weaning.test.ts` 21 pass, `tests/unit/sales-readiness-certification-premium.test.ts` 8 pass, `tests/unit/engine/activated-domain-coverage.test.ts` 12 pass.
+- Probes: `probe-observation.ts`, `probe-grade.ts`, `probe-catalog.ts`, `probe-sale-call.ts`, `probe-loop.ts` executed post-fix (outputs above); `probe-season-capped.ts` errored on the unrelated invariant noted for F-09.
+- Lint: `bunx biome check` on the 11 touched TypeScript files — no errors (warnings only, pre-existing).
+- Docs: `lat check` reports 278 pre-existing repo errors; no new error from this change.
+
+### Intentional behavior changes
+
+- A weaned lot now pays its published `weanedHeadPremiumCents` on top of the graded catalog quote, so a weaned beef-calf sells at 155,000¢/head (grade A) instead of 150,000¢/head.
+- `sell_product` on `hatchery-chick`, `semen-straw` and `manure` now returns `NOT_FOR_SALE` instead of `INVALID_SALE` with a species-mapping message.
+- The observation sales slice now ranks every catalogued livestock product ahead of generic inventory.

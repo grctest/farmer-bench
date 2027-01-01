@@ -110,4 +110,36 @@ describe('prompt floor truncation', () => {
     expect(window.truncated).toBeUndefined();
     expect(prompt).not.toContain('PROMPT TRUNCATED');
   });
+
+  test('a floor cut keeps the reply protocol and caller-price guard', async () => {
+    const run = await createRun({ seed: 'p0-floor-protocol' });
+    const session = createSession(run);
+    for (const budget of [3_000, 4_000, 5_000]) {
+      const { prompt, window } = buildDayPrompt(session, 0, budget, undefined, {
+        minPromptChars: MIN_USABLE_PROMPT_CHARS,
+      });
+      expect(window.truncated).toBe(true);
+      expect(prompt).toContain('Reply with fenced JSON');
+      expect(prompt).toContain('priceCents is ignored');
+    }
+  });
+});
+
+describe('prompt trim steps for the largest reference sections', () => {
+  test('bounded contractor quotes, catalogues and v6 rows trim before the cut', async () => {
+    const run = await createRun({ seed: 'p0-trim-sections' });
+    const session = createSession(run);
+    const { prompt, window } = buildDayPrompt(session, 1, 5_000);
+    expect(window.trimmedSections).toContain('contractor');
+    expect(window.trimmedSections).toContain('catalogues');
+    expect(window.trimmedSections).toContain('v6');
+    const body = promptObservation(prompt) as unknown as {
+      contractor: { quotes: Record<string, { weeks: unknown[] }> };
+      catalogues: { sensors: unknown[] };
+    };
+    expect(
+      body.contractor.quotes['spraying']?.weeks.length,
+    ).toBeLessThanOrEqual(4);
+    expect(body.catalogues.sensors.length).toBeLessThanOrEqual(4);
+  });
 });

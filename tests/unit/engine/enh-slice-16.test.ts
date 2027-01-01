@@ -41,6 +41,7 @@ interface ListedLot {
   readonly isOpen?: boolean;
   readonly engineReserveCentsPerAcre?: number;
   readonly reserveCentsPerAcre?: number;
+  readonly reserveSource?: string;
 }
 
 async function listedLots(
@@ -58,7 +59,7 @@ describe('acquired-field stone endowment', () => {
     const openingStone = first.run.state.fields[0]?.stoneLoad;
     const won = await invokeTool(first, 'bid_on_land_auction', {
       auctionId: 'auction_hill_quarter_rent',
-      bidCents: 1_000_000,
+      bidCents: 27_000,
     });
     expect(won.code).toBe('OK');
     const acquired = first.run.state.fields.find(
@@ -73,7 +74,7 @@ describe('acquired-field stone endowment', () => {
     const second = await sessionAtDay('slice16-stone-a', 255);
     await invokeTool(second, 'bid_on_land_auction', {
       auctionId: 'auction_hill_quarter_rent',
-      bidCents: 1_000_000,
+      bidCents: 27_000,
     });
     const repeated = second.run.state.fields.find(
       (field) => field.parcelId === 'hill_quarter_160',
@@ -148,7 +149,9 @@ describe('land-auction honesty', () => {
       (lot) => lot.id === 'auction_crp_ready_sale',
     );
     expect(listed?.reserveCentsPerAcre).toBe(180_000);
-    expect(listed?.engineReserveCentsPerAcre).toBeGreaterThan(0);
+    // The sale gate is the catalog land value, not the rent cap-rate quote.
+    expect(listed?.reserveSource).toBe('catalog_land_value');
+    expect(listed?.engineReserveCentsPerAcre).toBeUndefined();
 
     const bid = await invokeTool(session, 'bid_on_land_auction', {
       auctionId: 'auction_crp_ready_sale',
@@ -156,18 +159,18 @@ describe('land-auction honesty', () => {
     });
     expect(bid.code).toBe('OK');
     const data = bid.data as {
-      engineQuoteCentsPerAcre: number;
+      engineQuoteCentsPerAcre?: number;
       reserveCentsPerAcre: number;
+      gateReserveSource: string;
     };
     expect(data.reserveCentsPerAcre).toBe(180_000);
-    expect(data.engineQuoteCentsPerAcre).toBe(
-      listed?.engineReserveCentsPerAcre ?? -1,
-    );
+    expect(data.gateReserveSource).toBe('catalog_reserve');
+    expect(data.engineQuoteCentsPerAcre).toBeUndefined();
   });
 
   test('a per-acre bid on a rent lot stays per-acre and reports its unit', async () => {
     const session = await sessionAtDay('slice16-rent-unit', 255);
-    const perAcre = 500_000;
+    const perAcre = 27_000;
     const result = await invokeTool(session, 'bid_on_land_auction', {
       auctionId: 'auction_hill_quarter_rent',
       bidCentsPerAcre: perAcre,
@@ -324,11 +327,12 @@ describe('renewal standing follows rent conduct', () => {
     ).toBe(false);
   });
 
-  test('a timely notice for the current term still terminates at renewal', () => {
+  test('a timely notice refuses renewal but keeps the current-term rent', () => {
     const state = baseState();
     const noticed = withMarkers(state, ['lease_notice:LEASE-RENEW:100:1']);
     const clock = clockAtTick(1460 + 184 * 4);
     const renewed = renewLeasesOnNoticeDay({ ...noticed, clock }, clock);
-    expect(renewed.leases?.agreements[0]?.terminated).toBe(true);
+    expect(renewed.leases?.agreements[0]?.terminated).toBe(false);
+    expect(renewed.leases?.agreements[0]?.renewalRefusedYearIndex).toBe(1);
   });
 });

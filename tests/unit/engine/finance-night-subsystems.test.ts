@@ -37,6 +37,34 @@ describe('finance night subsystems', () => {
     expect(untouched).toBe(run.state);
   });
 
+  test('structures wear keeps a 30-day cadence across the year boundary', async () => {
+    const run = await createRun({ seed: 'finance-wear-boundary' });
+    const withClock = (
+      yearIndex: number,
+      day: number,
+    ): FinanceNightContext => ({
+      clock: {
+        ...run.state.clock,
+        phase: 'night',
+        yearIndex,
+        day,
+      } as SimClock,
+      seed: 'finance-wear-boundary',
+      inspectionProbability: 0.1,
+    });
+    // Year 0 day 360 is the last pre-boundary wear night (ordinal 360).
+    expect(structuresWearNight(run.state, withClock(0, 360))).not.toBe(
+      run.state,
+    );
+    expect(structuresWearNight(run.state, withClock(1, 1))).toBe(run.state);
+    // The next wear is exactly 30 days later, at year 1 day 25 (ordinal 390),
+    // rather than stretching to year 1 day 30.
+    expect(structuresWearNight(run.state, withClock(1, 25))).not.toBe(
+      run.state,
+    );
+    expect(structuresWearNight(run.state, withClock(1, 30))).toBe(run.state);
+  });
+
   test('payroll and off-day settlement are strict no-ops without dues', async () => {
     const run = await createRun({ seed: 'finance-quiet' });
     expect(run.state.labour?.wagesPayableCents ?? 0).toBe(0);

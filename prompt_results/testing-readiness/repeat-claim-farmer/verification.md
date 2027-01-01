@@ -85,3 +85,19 @@ Fixed seed: `createRun({ seed: '1' })`, `createSession`, `invokeTool` from `src/
 - Rejection codes observed: `ALREADY_FILED`, `CLAIM_DENIED`, `INSURANCE_CLAIM_LATE`, `APPEAL_DENIED` (`already_appealed`, `no_denial`, `late`).
 - Source anchors: 12 checked, all present; no missing cited file or symbol.
 - Linear review: `git status` confirmed no `src/`, tests, catalogs, config or `lat.md/` changes were made by this audit.
+
+## Implementation verification (2026-12-31)
+
+Re-ran the narrowest checks after implementing the three findings.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/enh-prevented-planting.test.ts` | **pass** — 10 pass, 0 fail, 48 expect() calls. New cases: `recomputes a tampered scheduled indemnity for hyphenated policy ids`, `observation exposes the filed prevented-planting claim`, `accepts the event alias at the tool boundary`. |
+| `bunx biome check src/farmbench/engine/insurance-engine.ts src/farmbench/engine/observe.ts src/farmbench/engine/state/record-state.ts src/farmbench/tools/registry/insurance.ts src/farmbench/tools/registry/observe.ts tests/unit/engine/enh-prevented-planting.test.ts` | **pass** — no errors; one pre-existing `noShadow` warning in the test file. |
+
+Focused dispatcher-boundary probe:
+
+- `validateToolArgs('claim_prevented_planting', { policyId:'X', event:'flood', acres:1 })` → `{ ok: true, ignoredArgs: [], unsupportedArgs: [] }`.
+- `validateToolArgs('claim_non_crop_loss', { policyId:'X', event:'hail' })` → `{ ok: true, ignoredArgs: [], unsupportedArgs: [] }`.
+
+No full test suite, type sweep, build, or golden/reference regeneration was run (per task guardrails). Observation golden/reference snapshots that embed the full observation payload may become stale when an `insurance` slice is present; see `findings-and-fixes.md` § Implementation status.

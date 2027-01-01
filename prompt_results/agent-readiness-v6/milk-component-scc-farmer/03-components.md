@@ -68,3 +68,11 @@ the SCC stage).
   (`1750 c/cwt` → ~17.5 c/lb) rather than the catalog `19 c/lb` the lot would
   otherwise book (MC-12, Low).
 - No fixed-seed 365-day cash result — see [07-profit.md](07-profit.md).
+
+## Post-remediation (2026-12-31)
+
+- **MC-05 — fixed:** collect/sale/`dairyPerCow` share `MILK_SCC_THRESHOLDS.limit`
+  (750k), so the 400–750k penalized band is reachable and priced. Stale
+  `200k/400k` text in `get_herd_status` was corrected.
+- **MC-12 — fixed:** `dumpedMilkLossCents` now values a dump at the catalogue
+  `19 c/lb` base (`MILK_CATALOG_BASE_CENTS_PER_LB`), matching collect/sale basis.

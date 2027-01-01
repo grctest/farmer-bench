@@ -104,8 +104,11 @@ describe('biofixes: beneficial releases', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const field = result.state.fields.find((item) => item.id === 'F-001');
-    expect(field?.beneficials?.length).toBe(1);
-    expect(field?.beneficials?.[0]?.id).toMatch(/^BEN-/);
+    // Expired releases are retained in history, not compacted away; only the
+    // active cap ignores them.
+    expect(field?.beneficials?.length).toBe(7);
+    expect(field?.beneficials?.[0]?.id).toBe('B-OLD-0');
+    expect(field?.beneficials?.at(-1)?.id).toMatch(/^BEN-/);
     expect(result.state.finance.cashCents).toBeLessThan(
       state.finance.cashCents,
     );

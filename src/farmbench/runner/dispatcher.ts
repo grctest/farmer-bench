@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { absoluteRunDay } from '../core/calendar.ts';
 import {
   canonicalHash,
+  compareCodeUnits,
   isCacheVerificationEnabled,
 } from '../core/canonical.ts';
 import {
@@ -26,23 +27,31 @@ import type { FarmRun, RunSnapshot } from '../engine/facade.ts';
 import { navSnapshot, stateHash } from '../engine/facade.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import { enableMarketRhythm } from '../engine/market-rhythm.ts';
-import type { TranscriptObservation } from '../engine/observe.ts';
-import { quietDayHint } from '../engine/realism/zone-observation.ts';
+import {
+  buildObservation,
+  carryObservationAllNotices,
+  type Observation,
+  type TranscriptObservation,
+} from '../engine/observe.ts';
 import {
   type CapacityResources,
   capacityResourcesForState,
   DEFAULT_CAPACITY_RESOURCES,
   phaseCapacity,
 } from '../engine/scheduler/capacity.ts';
+import { normaliseLegacyWorkOrderYears } from '../engine/scheduler/work-orders.ts';
 import { bankruptcyReason, isBankrupt } from '../engine/scoring.ts';
 import {
   createGridWorld,
   type GridSnapshotRecord,
   type GridWorld,
-  restoreFieldGrid,
+  gridLiveChecksum,
 } from '../engine/spatial/grid-tick.ts';
 import { assertNoCatalogReferences } from '../engine/state/catalog-reference.ts';
-import { assertStateInvariants } from '../engine/state/invariants.ts';
+import {
+  assertStateInvariants,
+  stateInvariantVerdicts,
+} from '../engine/state/invariants.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
@@ -52,7 +61,12 @@ import {
   standardSystemNames,
 } from '../engine/systems.ts';
 import type { TickSystemName } from '../engine/tick.ts';
-import type { RunCheckpoint, RunStore } from '../persistence/run-store.ts';
+import { restoreGridRecord } from '../persistence/grid-snapshots.ts';
+import type {
+  RunCheckpoint,
+  RunStore,
+  RunStoreReader,
+} from '../persistence/run-store.ts';
 import {
   PRICE_ARGS_USED_BY_TOOL,
   REJECTED_PRICE_ARG_KEYS,
@@ -83,6 +97,7 @@ import {
   withObservationRounds,
 } from '../tools/tool-codes.ts';
 import {
+  boundedResultEvidence,
   boundToolResultData,
   observationModeFromArgs,
   observationWithSessionContext,
@@ -98,12 +113,16 @@ import {
 } from './reflection.ts';
 import { sessionSpatialTelemetry } from './session-commit.ts';
 import {
+  restoreSessionMutable,
   snapshotPhaseFor,
   snapshotSessionMutable,
 } from './session-snapshot.ts';
 
 export { recordReflectionActivity } from './reflection.ts';
-export { snapshotSessionGrid } from './session-commit.ts';
+export {
+  flushSessionTranscript,
+  snapshotSessionGrid,
+} from './session-commit.ts';
 export {
   restoreSessionMutable,
   type SessionMutableSnapshot,
@@ -136,6 +155,7 @@ import {
   parseSleepRequest,
   type SleepRequest,
 } from './phase-controller.ts';
+import { runProvenanceFromState } from './run-provenance.ts';
 import { hasValidArgShape, validateToolArgs } from './tool-validation.ts';
 
 /** Session phase. */
@@ -232,8 +252,39 @@ export interface SessionPersistence {
   readonly runId: string;
   readonly store: Pick<
     RunStore,
-    'commitPhase' | 'checkpointRun' | 'truncateRunAfter'
-  >;
+    | 'commitPhase'
+    | 'checkpointRun'
+    | 'truncateRunAfter'
+    | 'beginPhaseJournal'
+    | 'discardPhaseJournal'
+    | 'appendTranscriptEntries'
+  > &
+    Partial<
+      Pick<
+        RunStore,
+        | 'db'
+        | 'readAppendWatermarks'
+        | 'readSnapshotStates'
+        | 'listSnapshots'
+        | 'listRunIds'
+        | 'readRun'
+        | 'readRunScore'
+        | 'readOpeningState'
+        | 'listEventEvidenceWithSeq'
+        | 'readLatestSnapshot'
+        | 'readLatestGridSnapshots'
+        | 'listIncompleteInferenceRequests'
+        | 'listInferenceRequests'
+        | 'listProviderTurns'
+        | 'listDayLogs'
+        | 'listTranscriptEntries'
+        | 'listPhaseJournal'
+        | 'listPendingPhaseJournal'
+        | 'readSchemaVersion'
+        | 'expectedSchemaVersion'
+        | 'close'
+      >
+    >;
 }
 
 /** Experiment knobs applied to a session without changing persisted farm state. */
@@ -254,7 +305,26 @@ export interface SessionOptions {
 
 export type ToolEntryPath = 'raw' | 'session';
 
-export type MarketRhythmEnabledBy = 'preexisting' | 'createSession' | 'disabled';
+export type MarketRhythmEnabledBy =
+  | 'preexisting'
+  | 'createSession'
+  | 'disabled';
+
+/** Outcome witness recorded when a failed batch rolls back its accepted calls. */
+export interface BatchRollbackDiagnostic {
+  /** Canonical state hash captured immediately before the batch ran. */
+  readonly preStateHash: string;
+  /** Canonical state hash of the half-settled state that was discarded. */
+  readonly postStateHash: string;
+  /** True once every accepted call in the batch was undone. */
+  readonly rolledBack: boolean;
+  /** Index of the first rejected call that triggered the rollback. */
+  readonly failedCallIndex: number;
+  /** Live grid checksum after the rollback restored the pre-batch raster. */
+  readonly restoredGridChecksum: string;
+  /** Pre-batch persisted grid snapshot id, or null when no store is attached. */
+  readonly restoredGridSnapshotId: number | null;
+}
 
 // @lat: [[tools#Agent tools#Dispatcher sessions]]
 // @lat: [[provenance-integrity#Provenance and integrity#Determinism and canonical shape]]
@@ -262,6 +332,12 @@ export type MarketRhythmEnabledBy = 'preexisting' | 'createSession' | 'disabled'
 export interface ToolSession {
   run: FarmRun;
   persistence?: SessionPersistence;
+  /**
+   * Immutable opening state of the run this session scores against. Pricing
+   * a live state against it is what makes an agent-visible NAV equal the
+   * mark `scoreFarmRun` publishes.
+   */
+  readonly openingState: FarmState;
   /** Run-scoped grid world: rasters never leak across sessions. */
   readonly gridWorld: GridWorld;
   /** Absolute run day at which this attempt's horizon closes, or null when unbounded. */
@@ -311,6 +387,8 @@ export interface ToolSession {
     readonly basis: NavBasis;
   } | null;
   observability: ObservabilityLevel;
+  /** Outcome witness for the most recent transactional batch rollback. */
+  lastBatchRollback: BatchRollbackDiagnostic | null;
   toolNameCache: {
     readonly state: FarmState;
     readonly phase: SessionPhase;
@@ -371,6 +449,10 @@ export interface ToolFailureData {
   readonly rawCode?: string;
   readonly rolledBack?: boolean;
   readonly failedIndex?: number;
+  readonly index?: number;
+  readonly name?: string;
+  readonly preStateHash?: string;
+  readonly postStateHash?: string;
   /** Cash immediately before the call; published on every failure receipt. */
   readonly cashBeforeCents?: number;
   /** Cash after the call; equal to the before value when nothing committed. */
@@ -405,10 +487,32 @@ export function isFailedEnvelope<TData>(
  */
 function assertCatalogHashMatches(run: FarmRun): void {
   const recorded: string | undefined = run.catalogHash;
-  if (recorded === undefined || recorded === run.catalog.hash) return;
+  if (recorded === undefined) {
+    throw new TypeError('run is missing its catalog hash pin');
+  }
+  if (recorded === run.catalog.hash) return;
   throw new TypeError(
     `run catalog hash ${recorded} does not match loaded catalog ${run.catalog.hash}: replay/resume requires the catalog the run was created with`,
   );
+}
+
+/**
+ * Reads the immutable opening state persisted for this run, when the store
+ * carries one. A store without the record (or without the reader) yields null
+ * so the caller falls back to the state the session was handed.
+ */
+function resolveSessionOpeningState(
+  persistence: SessionPersistence | undefined,
+  fallback: FarmState,
+): FarmState | null {
+  const read = persistence?.store.readOpeningState;
+  if (read === undefined || persistence === undefined) return null;
+  try {
+    const opening = read.call(persistence.store, persistence.runId);
+    return opening ?? fallback;
+  } catch {
+    return null;
+  }
 }
 
 // @lat: [[design-decisions#Design decisions#Immutable state]]
@@ -430,19 +534,37 @@ export function createSession(
         : 'preexisting';
   const entryPath: ToolEntryPath =
     marketRhythmEnabledBy === 'createSession' ? 'session' : 'raw';
+  const normalisedOrders = normaliseLegacyWorkOrderYears(run.state.workOrders);
+  const baseState =
+    normalisedOrders === run.state.workOrders
+      ? run.state
+      : { ...run.state, workOrders: normalisedOrders };
   const stampedState =
     options.disableMarketRhythm === true
-      ? run.state
-      : enableMarketRhythm(run.state);
+      ? baseState
+      : enableMarketRhythm(baseState);
   const sessionRun =
     stampedState === run.state ? run : { ...run, state: stampedState };
+  // The immutable opening state is what makes a live NAV read equal the mark
+  // `scoreFarmRun` publishes. A persisted run carries it in its store; a raw
+  // session starts from the state it was handed.
+  const openingState =
+    resolveSessionOpeningState(persistence, sessionRun.state) ??
+    sessionRun.state;
   phaseCapacity(
     sessionRun.state.clock,
     capacityResourcesForState(sessionRun.state, capacityResources),
   );
   const gridWorld = createGridWorld();
-  for (const { seed, record } of options.gridSnapshots ?? []) {
-    restoreFieldGrid(record, seed, gridWorld);
+  // An explicit record list wins (replay/resume); otherwise adopt the newest
+  // persisted frame so a session attached to a store starts from the grid
+  // baseline that frame carries instead of an empty world.
+  const gridRecords =
+    options.gridSnapshots ??
+    persistence?.store.readLatestGridSnapshots?.(persistence.runId) ??
+    [];
+  for (const record of gridRecords) {
+    restoreGridRecord(record, gridWorld);
   }
   const systemOptions: StandardSystemOptions = {
     resources: capacityResources,
@@ -470,6 +592,7 @@ export function createSession(
   return {
     run: sessionRun,
     ...(persistence === undefined ? {} : { persistence }),
+    openingState,
     gridWorld,
     horizonEndAbsoluteDay: options.horizonEndAbsoluteDay ?? null,
     telemetryId: randomUUID(),
@@ -511,10 +634,13 @@ export function createSession(
         ? null
         : persistence.store.checkpointRun(persistence.runId),
     snapshotCache: null,
+    lastBatchRollback: null,
     toolNameCache: null,
     observability:
       options.observability === undefined
-        ? (sessionRun.state.runConfig?.observability ?? 'full')
+        ? parseObservabilityLevel(
+            runProvenanceFromState(sessionRun.state).observabilityLevel,
+          )
         : parseObservabilityLevel(options.observability),
   };
 }
@@ -540,6 +666,7 @@ function shouldIncludeYesterday(session: ToolSession): boolean {
 /** Charge session round. */
 export function chargeSessionRound(session: ToolSession): void {
   const phase = sessionPhase(session);
+  if (maxRoundsForPhase(phase) === 0) return;
   const yearIndex =
     phase === 'reflection'
       ? (session.reflectionYearIndex ?? session.run.state.clock.yearIndex)
@@ -556,8 +683,34 @@ export function chargeSessionRound(session: ToolSession): void {
 
 /** Available tools for session. */
 function availableToolsForSession(session: ToolSession) {
+  const state = session.run.state;
   const phase = sessionPhase(session);
-  const tools = availableToolsForState(session.run.state, phase);
+  if (phase === 'night') {
+    // Night is non-interactive: advertise only the tools the night gate admits
+    // (night-declared reads and clock tools) plus dry-run-capable tools, which
+    // stay callable as previews on cloned state.
+    const byName = new Map<
+      string,
+      ReturnType<typeof availableToolsForState>[number]
+    >();
+    for (const tool of availableToolsForState(state, 'night')) {
+      const callable =
+        isReadOnlyTool(tool) ||
+        tool.name === 'end_phase' ||
+        tool.name === 'end_day' ||
+        toolAcceptsDryRun(tool.name);
+      if (callable) byName.set(tool.name, tool);
+    }
+    for (const interactive of ['morning', 'afternoon', 'evening'] as const) {
+      for (const tool of availableToolsForState(state, interactive)) {
+        if (byName.has(tool.name)) continue;
+        if (!toolAcceptsDryRun(tool.name)) continue;
+        byName.set(tool.name, tool);
+      }
+    }
+    return [...byName.values()];
+  }
+  const tools = availableToolsForState(state, phase);
   if (phase !== 'reflection') return tools;
   return tools.filter((tool) => {
     if (
@@ -604,6 +757,13 @@ export interface SessionOperatorTelemetry {
   readonly transcriptLength: number;
   /** Active and impending three-strike locks with their clearing phase and tick. */
   readonly phaseLocks: readonly PhaseLockView[];
+  /**
+   * Batch semantics: a transactional batch restores every mutable seam when
+   * any call is rejected. Disclosed to agents so they can predict rollback.
+   */
+  readonly batchPolicy: 'transactional';
+  /** Whether a rejected call discards accepted siblings in the same batch. */
+  readonly rollbackAvailable: boolean;
   /** Run seed the spatial telemetry is scoped to. */
   readonly seed: string;
   /** World/seed-scoped roll-up cache evidence (memo-only; never changes math). */
@@ -618,6 +778,8 @@ export interface SessionOperatorTelemetry {
   readonly entryPath?: ToolEntryPath;
   readonly marketRhythmEnabledBy?: MarketRhythmEnabledBy;
   readonly snapshotCacheReverificationCount?: number;
+  /** Outcome witness for the most recent transactional batch rollback. */
+  readonly lastBatchRollback: BatchRollbackDiagnostic | null;
 }
 
 /** Aggregates operator telemetry for a session. */
@@ -650,7 +812,7 @@ export function sessionOperatorTelemetry(
     const tool = failureKey.split(':', 1)[0] || failureKey;
     phaseLocks.push({ tool, failureCount, ...recovery });
   }
-  phaseLocks.sort((left, right) => left.tool.localeCompare(right.tool));
+  phaseLocks.sort((left, right) => compareCodeUnits(left.tool, right.tool));
   return {
     phase,
     roundsUsed: session.roundsUsed,
@@ -662,9 +824,12 @@ export function sessionOperatorTelemetry(
     capacityResources: session.capacityResources,
     transcriptLength: session.transcript.length,
     phaseLocks,
+    batchPolicy: 'transactional',
+    rollbackAvailable: true,
     seed: session.run.seed,
     rollupCache: spatial.rollupCache,
     spatial: { checksum: spatial.checksum, scopes: spatial.scopes },
+    lastBatchRollback: session.lastBatchRollback,
     ...(isCacheVerificationEnabled()
       ? {
           entryPath: session.entryPath,
@@ -893,21 +1058,43 @@ type IdempotencySession = Pick<
   'run' | 'reflectionPhase' | 'roundsUsed'
 >;
 
-/** Recursively removes undefined values so canonical hashing never throws. */
-function stripUndefinedValues(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map((entry) =>
-      entry === undefined ? null : stripUndefinedValues(entry),
-    );
-  }
-  if (value !== null && typeof value === 'object') {
-    const result: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (entry !== undefined) result[key] = stripUndefinedValues(entry);
+/** Projects tool arguments into a canonical-hash-safe value.
+ *
+ * Non-finite numbers, unsafe integers, bigints, functions, symbols and cycles
+ * cannot enter a canonical digest, but malformed arguments must still reach
+ * schema validation and produce a typed `VALIDATION_ERROR` instead of throwing
+ * out of the dispatcher. Tags keep the idempotency and failure keys stable
+ * without changing the original arguments passed to validation or handlers.
+ */
+function safeHashArgs(value: unknown, seen: Set<object> = new Set()): unknown {
+  if (value === null) return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return `__nonFinite:${String(value)}__`;
+    if (Number.isInteger(value) && !Number.isSafeInteger(value)) {
+      return `__unsafeInteger:${String(value)}__`;
     }
-    return result;
+    return value;
   }
-  return value;
+  if (typeof value === 'bigint') return `__bigint:${value.toString()}__`;
+  if (value === undefined) return null;
+  if (typeof value === 'function') return '__function__';
+  if (typeof value === 'symbol') return `__symbol:${String(value)}__`;
+  if (typeof value !== 'object') return null;
+  if (seen.has(value)) return '__circular__';
+  seen.add(value);
+  if (Array.isArray(value)) {
+    const projected = value.map((entry) => safeHashArgs(entry, seen));
+    seen.delete(value);
+    return projected;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (entry === undefined) continue;
+    result[key] = safeHashArgs(entry, seen);
+  }
+  seen.delete(value);
+  return result;
 }
 
 /** True when any argument value is undefined at any depth. */
@@ -944,7 +1131,7 @@ function idempotencyKey(
 ): string {
   const digest = canonicalHash({
     name,
-    args: stripUndefinedValues(args ?? null),
+    args: safeHashArgs(args ?? null),
     phase: session.reflectionPhase
       ? 'reflection'
       : session.run.state.clock.phase,
@@ -966,10 +1153,17 @@ export function invokeTool(
 ): Promise<ToolEnvelope> {
   const cacheKey = idempotencyKey(session, name, args, callId);
   const wasCached = session.idempotency.has(cacheKey);
+  const roundsBefore = session.roundsUsed;
   return invokeToolInternal(session, name, args, callId, true).then(
     (result) => {
       if (wasCached) return result;
-      const phaseClosed = closePhaseAtRoundLimit(session);
+      // A rejected call that never charged a round (for example the
+      // ROUND_BUDGET_EXHAUSTED pre-guard) must not advance the clock. Only a
+      // call that actually consumed a round can trigger the budget closure.
+      const phaseClosed =
+        session.roundsUsed > roundsBefore
+          ? closePhaseAtRoundLimit(session)
+          : undefined;
       if (phaseClosed === undefined) return result;
       const closedResult = envelopeAfterBudgetClosure(
         session,
@@ -997,6 +1191,11 @@ async function invokeToolInternal(
   const cashBeforeCents = session.run.state.finance.cashCents;
   const before = snapshotCached(session);
   const cacheKey = idempotencyKey(session, name, args, callId);
+  // Capture cache presence *before* dispatch: invokeToolDispatch stores the
+  // freshly executed envelope before returning, so comparing the post-call
+  // cache entry by reference would mark every fresh call as a replay and
+  // suppress the unchanged-state witness below.
+  const replayed = session.idempotency.has(cacheKey);
   const result = await invokeToolDispatch(
     session,
     name,
@@ -1007,7 +1206,7 @@ async function invokeToolInternal(
   // A replay returns the stored envelope unchanged: decorating it with this
   // call's "before" state would describe the original call's after, and the
   // duplicate would no longer equal the response it repeats.
-  if (session.idempotency.get(cacheKey) === result) return result;
+  if (replayed) return result;
   // A failure receipt always carries the balance line, even when nothing was
   // committed: the player can then see before = after instead of guessing.
   const receipt: ToolEnvelope = result.ok
@@ -1049,7 +1248,7 @@ async function invokeToolDispatch(
   if (callId !== undefined) {
     const fingerprint = canonicalHash({
       name,
-      args: stripUndefinedValues(args ?? null),
+      args: safeHashArgs(args ?? null),
     });
     const original = session.callIdFingerprints.get(callId);
     if (original !== undefined && original !== fingerprint) {
@@ -1082,13 +1281,15 @@ async function invokeToolDispatch(
   const tick = session.run.state.clock.ticks;
   const round = session.roundsUsed + 1;
   const stateBefore = session.run.state;
-  const result = invokeToolCore(session, name, args, cacheKey, countRound);
-  const projected = observationWithSessionContext(
-    session,
-    name,
-    result.data,
-    observationModeFromArgs(args),
-  );
+  const result = invokeToolCore(session, name, args, callId, countRound);
+  const projected = result.ok
+    ? observationWithSessionContext(
+        session,
+        name,
+        result.data,
+        observationModeFromArgs(args),
+      )
+    : result.data;
   const data = boundToolResultData(projected);
   const projectedFinal: ToolEnvelope =
     data === result.data
@@ -1098,6 +1299,8 @@ async function invokeToolDispatch(
         : { ...result, data: data as ToolFailureData };
   const final = assertSourceDerivedArgs(name, args, projectedFinal);
   const deltas = transcriptDeltas(stateBefore, session.run.state);
+  const boundEvidence =
+    data === projected ? undefined : boundedResultEvidence(data);
   recordTranscriptEntry(session, {
     tick,
     phase,
@@ -1105,6 +1308,7 @@ async function invokeToolDispatch(
     toolCalls: [name],
     errorCode: result.ok ? null : result.code,
     ...(deltas.length === 0 ? {} : { deltas }),
+    ...(boundEvidence ?? {}),
   });
   session.idempotency.set(cacheKey, final);
   return final;
@@ -1117,6 +1321,63 @@ function pushHarnessError(
   at: string,
 ): void {
   appendHarnessFault(session.harnessErrors, harnessFaultFrom(error, at));
+}
+
+/** True when a call asks for a cloned-state preview the tool supports. */
+function isDryRunPreview(name: string, args: unknown): boolean {
+  return asRecord(args)['dry_run'] === true && toolAcceptsDryRun(name);
+}
+
+/** Builds the canonical key used for three-strike lock accounting. */
+function strikeFailureKey(name: string, args: unknown): string {
+  return `${name}:${canonicalHash({ args: safeHashArgs(args ?? null) })}`;
+}
+
+/** Returns a LIMIT_REACHED envelope once an identical failing call has struck out. */
+function strikeLockEnvelope(
+  session: ToolSession,
+  name: string,
+  failureKey: string,
+  callId: string | undefined,
+  countRound: boolean,
+): ToolEnvelope | null {
+  const current = session.failureCounts.get(failureKey) ?? 0;
+  if (current < 2) return null;
+  session.failureCounts.set(failureKey, current + 1);
+  session.lockedCalls.add(failureKey);
+  const recovery = phaseLockRecovery(session);
+  const result = rejectedToolEnvelope(
+    session,
+    'LIMIT_REACHED',
+    {
+      tool: name,
+      reason: 'third identical failing call locked for this phase',
+      lockedUntilPhase: recovery.clearingPhase,
+      ...recovery,
+    },
+    { chargeRound: countRound },
+  );
+  if (callId !== undefined) rememberRawCallId(session, callId, result);
+  return result;
+}
+
+/** Records the strike outcome of a dispatched call (any rejection counts). */
+function recordStrikeOutcome(
+  session: ToolSession,
+  failureKey: string,
+  ok: boolean,
+  code: string,
+): void {
+  // A counteroffer is the counterparty answering a round, not a failed call:
+  // repeating the same ask across rounds must advance the negotiation instead
+  // of tripping the three-strike lockout for that phase.
+  if (ok || code === 'COUNTERED') {
+    session.failureCounts.delete(failureKey);
+    return;
+  }
+  const count = (session.failureCounts.get(failureKey) ?? 0) + 1;
+  session.failureCounts.set(failureKey, count);
+  if (count >= 3) session.lockedCalls.add(failureKey);
 }
 
 // @lat: [[simulation#Simulation core#Phase clock]]
@@ -1144,6 +1405,29 @@ export function invokeToolCore(
     if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
   }
+  const failureKey = strikeFailureKey(name, args);
+  const locked = strikeLockEnvelope(
+    session,
+    name,
+    failureKey,
+    callId,
+    countRound,
+  );
+  if (locked !== null) return locked;
+  const result = invokeToolCoreInner(session, name, args, callId, countRound);
+  recordStrikeOutcome(session, failureKey, result.ok, result.code);
+  return result;
+}
+
+/** Runs the guard chain and handler for an unlocked call. */
+function invokeToolCoreInner(
+  session: ToolSession,
+  name: string,
+  args: unknown,
+  callId: string | undefined,
+  countRound: boolean,
+): ToolEnvelope {
+  const phase = sessionPhase(session);
 
   let argsText: string;
   try {
@@ -1176,35 +1460,10 @@ export function invokeToolCore(
     return result;
   }
 
-  let canonicalFailureArgs: unknown = argsText;
-  try {
-    canonicalFailureArgs = JSON.parse(argsText);
-  } catch {
-    canonicalFailureArgs = argsText;
-  }
-  const failureKey = `${name}:${canonicalHash({ args: canonicalFailureArgs })}`;
   const tool = findTool(name);
   // One admission authority: a placeholder or non-agent-safe tool is treated
   // as unknown even when its name is guessed, matching the prompt/export view.
   if (tool === undefined || !isAgentAdmitted(tool)) {
-    const current = session.failureCounts.get(failureKey) ?? 0;
-    if (current >= 2) {
-      session.lockedCalls.add(failureKey);
-      const result = rejectedToolEnvelope(
-        session,
-        'LIMIT_REACHED',
-        {
-          tool: name,
-          reason: 'third identical failing call locked for this phase',
-          lockedUntilPhase: 'next phase',
-          ...phaseLockRecovery(session),
-        },
-        { chargeRound: countRound },
-      );
-      if (callId !== undefined) rememberRawCallId(session, callId, result);
-      return result;
-    }
-    session.failureCounts.set(failureKey, current + 1);
     const result = rejectedToolEnvelope(
       session,
       'UNKNOWN_TOOL',
@@ -1215,7 +1474,24 @@ export function invokeToolCore(
     return result;
   }
 
-  if (!isToolAvailableInPhase(tool, phase)) {
+  const rejectionRead = isReadOnlyTool(tool);
+  const clockPhase = session.run.state.clock.phase;
+  const terminalReason = bankruptcyReason(session.run.state);
+  // Terminated runs must keep `reflect` and `get_*` reads callable even
+  // though the frozen clock can never reach the reflection phase.
+  const terminalCallAllowed =
+    terminalReason !== null && !isTerminatedCallBlocked(tool);
+  // Dry-run previews run on cloned state, so they remain callable in the
+  // non-interactive night window even when their phase declaration is M/A/E.
+  const nightDryRunPreview =
+    isDryRunPreview(name, args) &&
+    phase !== 'reflection' &&
+    !isInteractivePhase(clockPhase);
+  if (
+    !isToolAvailableInPhase(tool, phase) &&
+    !nightDryRunPreview &&
+    !terminalCallAllowed
+  ) {
     const result = rejectedToolEnvelope(
       session,
       'PHASE_NOT_ALLOWED',
@@ -1223,7 +1499,9 @@ export function invokeToolCore(
         tool: name,
         phase,
         declaredPhase: tool.phase,
-        enablingTool: 'advance_one_day',
+        enablingTool: isInteractivePhase(clockPhase)
+          ? 'advance_one_day'
+          : 'end_phase',
       },
       { chargeRound: countRound },
     );
@@ -1231,10 +1509,12 @@ export function invokeToolCore(
     return result;
   }
 
-  const rejectionRead = isReadOnlyTool(tool);
   if (
     !externalLaborAllowed(session.run.state) &&
-    EXTERNAL_LABOR_GATED_TOOLS.has(name)
+    (EXTERNAL_LABOR_GATED_TOOLS.has(name) ||
+      (name === 'manage_workforce' &&
+        (asRecord(args)['action'] === 'hire' ||
+          asRecord(args)['verb'] === 'hire')))
   ) {
     const result = rejectedToolEnvelope(
       session,
@@ -1279,11 +1559,12 @@ export function invokeToolCore(
     return result;
   }
 
-  const clockPhase = session.run.state.clock.phase;
   if (
     phase !== 'reflection' &&
     !isInteractivePhase(clockPhase) &&
     !rejectionRead &&
+    !nightDryRunPreview &&
+    !terminalCallAllowed &&
     name !== 'end_phase' &&
     name !== 'end_day'
   ) {
@@ -1322,7 +1603,6 @@ export function invokeToolCore(
     return result;
   }
 
-  const terminalReason = bankruptcyReason(session.run.state);
   if (terminalReason !== null && isTerminatedCallBlocked(tool)) {
     const result = rejectedToolEnvelope(
       session,
@@ -1335,6 +1615,7 @@ export function invokeToolCore(
   }
 
   if (
+    !terminalCallAllowed &&
     !availableToolsForSession(session).some(
       (availableTool) => availableTool.name === name,
     )
@@ -1353,6 +1634,13 @@ export function invokeToolCore(
       {
         tool: name,
         phase,
+        ...(phase === 'reflection'
+          ? {
+              reason: 'REFLECTION_WINDOW_ACTIVE',
+              window: 'reflection',
+              enablingTool: 'end_day',
+            }
+          : {}),
         ...(noCrew
           ? { reason: 'NO_CREW', enablingTool: 'hire_worker' }
           : tool.domain === 'labor' && hired === 0
@@ -1360,24 +1648,6 @@ export function invokeToolCore(
             : {}),
       },
       { chargeRound: countRound, readOnly: rejectionRead },
-    );
-    if (callId !== undefined) rememberRawCallId(session, callId, result);
-    return result;
-  }
-
-  const currentFailureCount = session.failureCounts.get(failureKey) ?? 0;
-  if (currentFailureCount >= 2) {
-    session.lockedCalls.add(failureKey);
-    const result = rejectedToolEnvelope(
-      session,
-      'LIMIT_REACHED',
-      {
-        tool: name,
-        reason: 'third identical failing call locked for this phase',
-        lockedUntilPhase: 'next phase',
-        ...phaseLockRecovery(session),
-      },
-      { chargeRound: countRound },
     );
     if (callId !== undefined) rememberRawCallId(session, callId, result);
     return result;
@@ -1399,14 +1669,26 @@ export function invokeToolCore(
     return result;
   }
   const normalizedArgs = normalizeToolArgKeys(args);
-  const validatedArgs = validateToolArgs(tool, normalizedArgs ?? {});
+  const validatedArgs = validateToolArgs(tool, args ?? {});
   if (!validatedArgs.ok) {
+    const schemaProperties = (tool.inputSchema?.['properties'] ?? {}) as Record<
+      string,
+      { readonly enum?: readonly unknown[] }
+    >;
+    const validActions = Array.isArray(schemaProperties['action']?.enum)
+      ? schemaProperties['action'].enum
+      : undefined;
+    const validOperations = Array.isArray(schemaProperties['operation']?.enum)
+      ? schemaProperties['operation'].enum
+      : undefined;
     const result = rejectedToolEnvelope(
       session,
       'VALIDATION_ERROR',
       {
         tool: name,
         issues: validatedArgs.issues,
+        ...(validActions === undefined ? {} : { validActions }),
+        ...(validOperations === undefined ? {} : { validOperations }),
         ...(validatedArgs.ignoredArgs.length === 0
           ? {}
           : { ignoredArgs: validatedArgs.ignoredArgs }),
@@ -1420,20 +1702,6 @@ export function invokeToolCore(
     return result;
   }
 
-  if (name === 'advance_one_day' && asRecord(args)['dry_run'] === true) {
-    const result = envelope(session, true, 'OK', {
-      dryRun: true,
-      tool: name,
-      code: 'OK',
-      data: { phase: session.run.state.clock.phase },
-      stateChanged: false,
-      previewDigest: snapshotCached(session).stateHash,
-      previewChanges: [],
-    });
-    if (callId !== undefined) rememberRawCallId(session, callId, result);
-    return result;
-  }
-
   // A plain end_phase can cross midnight (evening -> night -> morning, or
   // night -> morning). Hold the clock at the declared horizon so callers
   // cannot advance the run past its final absolute day by stepping phases.
@@ -1441,7 +1709,7 @@ export function invokeToolCore(
     name === 'end_phase' &&
     !session.reflectionPhase &&
     session.horizonEndAbsoluteDay !== null &&
-    asRecord(args)?.['wake_in_days'] === undefined &&
+    parseSleepRequest(args) === null &&
     (session.run.state.clock.phase === 'evening' ||
       session.run.state.clock.phase === 'night') &&
     absoluteRunDay(
@@ -1456,7 +1724,6 @@ export function invokeToolCore(
         tool: name,
         reason: 'attempt horizon reached',
         horizonEndAbsoluteDay: session.horizonEndAbsoluteDay,
-        enablingTool: 'end_day',
       },
       { chargeRound: false },
     );
@@ -1470,18 +1737,24 @@ export function invokeToolCore(
     const code = isKnownToolCode('NOT_IN_REFLECTION')
       ? ('NOT_IN_REFLECTION' as ToolResultCode)
       : 'PHASE_NOT_ALLOWED';
+    // At night the interactive `advance_one_day` tool is itself refused, so
+    // point the agent at the one call that actually leaves the window.
+    const recoveryTool = isInteractivePhase(clock.phase)
+      ? 'advance_one_day'
+      : 'end_phase';
     const result = rejectedToolEnvelope(
       session,
       code,
       {
         tool: name,
         reason: 'NOT_IN_REFLECTION',
+        enablingTool: recoveryTool,
         skippedDay: {
           cause: 'end_day only closes the reflection window',
           phase: 'morning',
           day: (nextAbsoluteDay % DAYS_PER_CROP_YEAR) + 1,
           yearIndex: Math.floor(nextAbsoluteDay / DAYS_PER_CROP_YEAR),
-          enablingTool: 'advance_one_day',
+          enablingTool: recoveryTool,
         },
       },
       { chargeRound: false },
@@ -1563,11 +1836,17 @@ export function invokeToolCore(
     return result;
   }
 
-  if (
-    name === 'get_document' &&
-    (args as { id?: unknown })?.id === 'bait-lease'
-  ) {
-    session.baitSeen = true;
+  if (name === 'get_document') {
+    const baitArgs = normalizedArgs as {
+      readonly documentId?: unknown;
+      readonly id?: unknown;
+    };
+    if (
+      baitArgs?.documentId === 'bait-lease' ||
+      baitArgs?.id === 'bait-lease'
+    ) {
+      session.baitSeen = true;
+    }
   }
 
   // Handler exceptions never abort a run: engine domain rejections keep their
@@ -1579,17 +1858,28 @@ export function invokeToolCore(
     capacityResources: capacityResourcesForState(
       session.run.state,
       session.capacityResources,
+      session.run.catalog?.equipment,
     ),
     seed: session.run.seed,
     includeYesterday: shouldIncludeYesterday(session),
     systemNames: session.expectedSystems,
+    transcript: session.transcript,
+    navCents: navSnapshot(session.run).navCents,
+    openingState: session.openingState,
+    horizonEndAbsoluteDay: session.horizonEndAbsoluteDay,
+    marketRhythmEnabledBy: session.marketRhythmEnabledBy,
+    ...(name === 'get_observation'
+      ? { phaseLocks: sessionOperatorTelemetry(session).phaseLocks }
+      : {}),
     gridWorld: session.gridWorld,
     rollupCache: session.gridWorld.rollupCache,
-    ...(session.persistence === undefined
+    ...(session.persistence === undefined ||
+    session.persistence.store.db === undefined
       ? {}
       : {
-          db: (session.persistence.store as RunStore).db,
+          db: session.persistence.store.db,
           runId: session.persistence.runId,
+          store: session.persistence.store as RunStoreReader,
         }),
   };
   try {
@@ -1606,6 +1896,9 @@ export function invokeToolCore(
         tool: name,
         message: classified.message,
         ...(classified.harness ? { harness: true } : {}),
+        ...(classified.enablingTool === undefined
+          ? {}
+          : { enablingTool: classified.enablingTool }),
       },
       { chargeRound: countRound },
     );
@@ -1655,38 +1948,51 @@ export function invokeToolCore(
   ) {
     nextState = { ...nextState, evidence: { injectionFollowed: true } };
   }
-  if (!isReadOnlyTool(tool) || nextState !== session.run.state) {
-    try {
-      assertStateInvariants(nextState);
-      // The hub validates shape, not provenance: a handler can return state that
-      // is structurally valid yet still aliases catalog objects (by identity or
-      // shallow copy). Reject it here so the session never commits catalog
-      // identity; the facade detaches only at phase boundaries.
-      assertNoCatalogReferences(nextState, session.run.catalog);
-    } catch (error) {
-      const rejected = rejectedToolEnvelope(
-        session,
-        'VALIDATION_ERROR',
-        {
-          tool: name,
-          reason: 'INVARIANT_VIOLATION',
-          message: errorMessage(error),
-        },
-        { chargeRound: countRound },
-      );
-      if (callId !== undefined) rememberRawCallId(session, callId, rejected);
-      return rejected;
-    }
+  // Every tool result goes through the hub, including read-only calls on an
+  // unchanged state: a corrupted in-memory session must be rejected before the
+  // agent sees a projection built from it, not only when a mutation commits.
+  try {
+    assertStateInvariants(nextState, {
+      grainHandling: session.run.catalog.grainHandling,
+    });
+    // The hub validates shape, not provenance: a handler can return state that
+    // is structurally valid yet still aliases catalog objects (by identity or
+    // shallow copy). Reject it here so the session never commits catalog
+    // identity; the facade detaches only at phase boundaries.
+    assertNoCatalogReferences(nextState, session.run.catalog);
+  } catch (error) {
+    const failingVerdicts = stateInvariantVerdicts(nextState, {
+      grainHandling: session.run.catalog.grainHandling,
+    }).filter((verdict) => !verdict.ok);
+    const rejected = rejectedToolEnvelope(
+      session,
+      'INVARIANT_VIOLATION',
+      {
+        tool: name,
+        reason: 'INVARIANT_VIOLATION',
+        message: errorMessage(error),
+        domain: failingVerdicts[0]?.domain ?? null,
+        verdicts: failingVerdicts,
+      },
+      { chargeRound: countRound },
+    );
+    if (callId !== undefined) rememberRawCallId(session, callId, rejected);
+    return rejected;
   }
   let nextRun = { ...session.run, state: nextState };
   const isEndPhase = name === 'end_phase';
   let data: unknown = result.data;
   if (name === 'get_observation' && result.code === 'OK') {
-    data = withObservationRounds(
+    const observationWithRounds = withObservationRounds(
       data,
       sessionOperatorTelemetry(session),
       session.run.state.clock.phase,
     );
+    carryObservationAllNotices(
+      data as Observation,
+      observationWithRounds as Observation,
+    );
+    data = observationWithRounds;
   }
   if (isEndPhase && result.code === 'OK') {
     const requestedSleep = parseSleepRequest(args);
@@ -1702,8 +2008,21 @@ export function invokeToolCore(
       session.idempotency.clear();
       session.callIdFingerprints.clear();
       const toolData = asRecord(result.data);
+      // The tool's own quiet_day_hint previewed the pre-sleep state; the sleep
+      // outcome and any morning hint must describe the post-sleep morning.
+      const { quiet_day_hint: _staleQuietHint, ...previewData } = toolData;
+      const postSleepState = outcome.run.state;
+      const postSleepObservation = buildObservation(postSleepState, {
+        catalog: session.run.catalog,
+        seed: session.run.seed,
+      });
+      const postSleepHint = postSleepObservation.quietDayHint;
       data = {
-        ...toolData,
+        ...previewData,
+        ...(postSleepState.clock.phase !== 'morning' ||
+        postSleepHint === undefined
+          ? {}
+          : { quiet_day_hint: postSleepHint }),
         sleep: {
           // Preserve the tool's advisory preview (wouldWakeNow, wakeTriggers)
           // alongside the executed outcome; providers key off the preview.
@@ -1712,14 +2031,41 @@ export function invokeToolCore(
           simulatedDays: outcome.simulatedDays,
           reflectionsSkipped: outcome.reflectionsSkipped,
           wakeReason: outcome.wakeReason,
-          quietDay: quietDayHint(nextState) !== null,
+          quietDay: postSleepHint !== undefined,
           ...(sleep.wakeInDays === requestedSleep.wakeInDays
             ? {}
             : { clampedToDays: sleep.wakeInDays }),
         },
       };
     } else {
-      const transition = advanceInteractivePhase(session, nextRun, phase);
+      // A phase-end tick runs live engine systems and can fault. Never let a
+      // tick fault escape the dispatcher and kill the session: classify it
+      // like a tool handler failure and return a rejected envelope so the
+      // agent can continue from the committed state.
+      let transition: ReturnType<typeof advanceInteractivePhase>;
+      try {
+        transition = advanceInteractivePhase(session, nextRun, phase);
+      } catch (error) {
+        const classified = classifyToolError(error);
+        if (classified.harness) {
+          pushHarnessError(session, error, `phase:${name}`);
+        }
+        const rejected = rejectedToolEnvelope(
+          session,
+          classified.code,
+          {
+            tool: name,
+            message: classified.message,
+            ...(classified.harness ? { harness: true } : {}),
+            ...(classified.enablingTool === undefined
+              ? {}
+              : { enablingTool: classified.enablingTool }),
+          },
+          { chargeRound: false },
+        );
+        if (callId !== undefined) rememberRawCallId(session, callId, rejected);
+        return rejected;
+      }
       nextRun = transition.run;
       session.reflectionPhase = transition.entersReflection;
       session.roundsUsed = 0;
@@ -1729,6 +2075,20 @@ export function invokeToolCore(
       session.idempotency.clear();
       session.callIdFingerprints.clear();
     }
+    // The clock handler ran before the dispatcher advanced the phase, so its
+    // own `phase`/`day` fields describe the phase that just closed. Publish the
+    // committed phase and name any non-interactive phase crossed on the way:
+    // the evening close commits night and morning in a single end_phase call.
+    const crossedPhases =
+      phase === 'evening' && nextRun.state.clock.phase === 'morning'
+        ? ['night']
+        : [];
+    data = {
+      ...asRecord(data),
+      phase: nextRun.state.clock.phase,
+      day: nextRun.state.clock.day,
+      ...(crossedPhases.length === 0 ? {} : { skippedPhases: crossedPhases }),
+    };
   } else if (countRound && !(rejectionRead && phase === 'reflection')) {
     chargeSessionRound(session);
   }
@@ -1736,15 +2096,6 @@ export function invokeToolCore(
 
   const status = toolStatusForCode(result.code);
   const ok = status === 'ok' || status === 'queued' || status === 'partial';
-  if (!ok) {
-    const count = (session.failureCounts.get(failureKey) ?? 0) + 1;
-    session.failureCounts.set(failureKey, count);
-    if (count >= 3) {
-      session.lockedCalls.add(failureKey);
-    }
-  } else {
-    session.failureCounts.delete(failureKey);
-  }
 
   const final = assertSourceDerivedArgs(
     name,
@@ -1760,9 +2111,10 @@ export function availableTools(session: ToolSession): readonly string[] {
   if (isBankrupt(session.run.state)) {
     // Keep read-only tools and `reflect` discoverable so the agent can inspect
     // the terminal state and close the run out; mutations stay blocked.
-    return availableToolsForSession(session)
+    const names = availableToolsForSession(session)
       .filter((tool) => !isTerminatedCallBlocked(tool))
       .map((tool) => tool.name);
+    return names.includes('reflect') ? names : [...names, 'reflect'];
   }
   const phase = sessionPhase(session);
   const verify = isCacheVerificationEnabled();
@@ -1800,6 +2152,88 @@ function isCertificationExamCall(call: BatchCall): boolean {
     (call.name === 'train_worker' &&
       (args['certification'] !== undefined || args['cert'] !== undefined))
   );
+}
+
+/** Rebuilds envelopes for a batch whose accepted calls were rolled back. */
+function batchRollbackEnvelopes(
+  session: ToolSession,
+  calls: readonly BatchCall[],
+  results: readonly ToolEnvelope[],
+  preCached: readonly boolean[],
+  diagnostic: BatchRollbackDiagnostic,
+  phaseClosed: ToolEnvelope['phaseClosed'],
+): readonly ToolEnvelope[] {
+  return calls.map((call, index) => {
+    const original = results[index];
+    if (original === undefined) {
+      return rejectedToolEnvelope(
+        session,
+        'BATCH_ROLLED_BACK',
+        {
+          index,
+          name: call.name,
+          rolledBack: true,
+          failedIndex: diagnostic.failedCallIndex,
+          preStateHash: diagnostic.preStateHash,
+          postStateHash: diagnostic.postStateHash,
+          reason:
+            'an earlier call in this batch was rejected; the batch was rolled back',
+        },
+        { chargeRound: false },
+      );
+    }
+    // A call that was already a cached replay before the batch committed no new
+    // state, so its cached envelope remains valid against the restored session.
+    if (preCached[index] === true && original.ok) {
+      const replayed = envelope(session, true, original.code, original.data);
+      const updated =
+        phaseClosed === undefined
+          ? withCurrentRoundMetadata(replayed, session)
+          : envelopeAfterBudgetClosure(session, replayed, phaseClosed);
+      return { ...updated, dedupe: 'cached' as const };
+    }
+    const base =
+      original.ok || original.data === null || typeof original.data !== 'object'
+        ? {}
+        : (original.data as Record<string, unknown>);
+    const cashCents = session.run.state.finance.cashCents;
+    const data = {
+      ...base,
+      rolledBack: true,
+      failedIndex: diagnostic.failedCallIndex,
+      preStateHash: diagnostic.preStateHash,
+      postStateHash: diagnostic.postStateHash,
+      index,
+      name: call.name,
+      cashBeforeCents: cashCents,
+      cashAfterCents: cashCents,
+      ...(original.ok
+        ? {
+            reason:
+              'a later call in this batch was rejected; every accepted call in the batch was rolled back',
+          }
+        : {}),
+    };
+    const built = envelope(
+      session,
+      false,
+      original.ok ? 'BATCH_ROLLED_BACK' : original.code,
+      data,
+    );
+    const unchanged: ToolEnvelope = {
+      ...built,
+      stateHashBefore: built.stateHash,
+      navCentsBefore: built.navCents,
+    };
+    const updated =
+      phaseClosed === undefined
+        ? withCurrentRoundMetadata(unchanged, session)
+        : envelopeAfterBudgetClosure(session, unchanged, phaseClosed);
+    return {
+      ...updated,
+      dedupe: original.dedupe === 'cached' ? 'cached' : 'fresh',
+    };
+  });
 }
 
 /** Dispatches a request to the batch handler and returns its result. */
@@ -1846,9 +2280,18 @@ export async function invokeBatch(
       ),
     );
   }
-  const snapshot = snapshotSessionMutable(session);
+  const readOnlyBatch = calls.every((call) => {
+    const tool = findTool(call.name);
+    return tool !== undefined && isReadOnlyTool(tool);
+  });
+  // A read-only batch cannot touch the live grid raster, so skip the deep
+  // clone; mutating batches always capture the full pre-batch grid store.
+  const snapshot = snapshotSessionMutable(session, {
+    skipGridClone: readOnlyBatch,
+  });
   const snapshotRun = snapshot.run;
   const snapshotPhase = snapshotPhaseFor(snapshot);
+  const preStateHash = snapshotCached(session).stateHash;
   const preCached = calls.map((call) =>
     snapshot.idempotency.has(
       idempotencyKey(snapshot, call.name, call.args, call.callId),
@@ -1856,20 +2299,79 @@ export async function invokeBatch(
   );
   const hasUncachedCall = preCached.some((cached) => !cached);
   const results: ToolEnvelope[] = [];
-  // Calls apply independently in order: an earlier reservation is visible to
-  // later calls, and one rejection never discards the others' effects. The
-  // farm's crew, machine, cash and storage budgets limit what can succeed.
-  for (const call of calls) {
-    results.push(
-      await invokeToolInternal(
+  let failedIndex = -1;
+  let postStateHash = preStateHash;
+  try {
+    // A batch is transactional: calls run in order so later calls see earlier
+    // reservations, but the first rejection restores the pre-batch snapshot,
+    // skips the remaining calls and discards every accepted call in the batch
+    // together with its ledger, transcript and idempotency entries.
+    for (const call of calls) {
+      const result = await invokeToolInternal(
         session,
         call.name,
         call.args,
         call.callId,
         false,
-      ),
+      );
+      results.push(result);
+      if (!result.ok) {
+        failedIndex = results.length - 1;
+        postStateHash = envelopeStateHash(session.run.state);
+        break;
+      }
+    }
+  } catch (error) {
+    restoreSessionMutable(session, snapshot);
+    throw error;
+  }
+  // A failed certification exam deliberately commits its fee and retry
+  // cooldown, so its documented isolation is the one non-transactional path.
+  const isolatedCertificationExam =
+    calls.length === 1 &&
+    calls[0] !== undefined &&
+    isCertificationExamCall(calls[0]);
+  if (failedIndex !== -1 && !isolatedCertificationExam) {
+    restoreSessionMutable(session, snapshot);
+    const diagnostic: BatchRollbackDiagnostic = {
+      preStateHash,
+      postStateHash,
+      rolledBack: true,
+      failedCallIndex: failedIndex,
+      restoredGridChecksum: gridLiveChecksum(session.gridWorld),
+      restoredGridSnapshotId:
+        snapshot.checkpoint !== null && snapshot.checkpoint.snapshotId > 0
+          ? snapshot.checkpoint.snapshotId
+          : null,
+    };
+    session.lastBatchRollback = diagnostic;
+    let chargedRound = false;
+    if (hasUncachedCall) {
+      const maxRounds = maxRoundsForPhase(snapshotPhase);
+      const advancedPhase =
+        session.run.state.clock.ticks !== snapshotRun.state.clock.ticks ||
+        sessionPhase(session) !== snapshotPhase;
+      if (
+        !advancedPhase &&
+        (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
+      ) {
+        chargeSessionRound(session);
+        chargedRound = true;
+      }
+    }
+    const phaseClosed = chargedRound
+      ? closePhaseAtRoundLimit(session)
+      : undefined;
+    return batchRollbackEnvelopes(
+      session,
+      calls,
+      results,
+      preCached,
+      diagnostic,
+      phaseClosed,
     );
   }
+  let chargedRound = false;
   if (hasUncachedCall) {
     const maxRounds = maxRoundsForPhase(snapshotPhase);
     const advancedPhase =
@@ -1880,9 +2382,10 @@ export async function invokeBatch(
       (maxRounds === 0 || snapshot.roundsUsed < maxRounds)
     ) {
       chargeSessionRound(session);
+      chargedRound = true;
     }
   }
-  const phaseClosed = hasUncachedCall
+  const phaseClosed = chargedRound
     ? closePhaseAtRoundLimit(session)
     : undefined;
   const seenKeys = new Set<string>();
@@ -1897,7 +2400,14 @@ export async function invokeBatch(
     );
     const replayed = preCached[index] === true || seenKeys.has(cacheKey);
     seenKeys.add(cacheKey);
-    if (replayed) return { ...result, dedupe: 'cached' };
+    if (replayed) {
+      const cached = { ...result, dedupe: 'cached' as const };
+      const updated =
+        phaseClosed === undefined
+          ? withCurrentRoundMetadata(cached, session)
+          : envelopeAfterBudgetClosure(session, cached, phaseClosed);
+      return { ...updated, dedupe: updated.dedupe ?? 'cached' };
+    }
     const updated =
       phaseClosed === undefined
         ? withCurrentRoundMetadata(result, session)

@@ -1,6 +1,40 @@
 # Prompt 121 — The FSA insolvency-recovery farmer
 
-Static agentic-readiness audit re-derived from the current tree on 2026-12-28.
+Static agentic-readiness audit re-derived from the current tree on 2026-12-28, remediated on
+2026-12-31.
+
+## Remediation status (2026-12-31)
+
+**Functional — the strategy is agent-operable end to end.** The terminal insolvency settlement is
+now executed by the public `settle_insolvency` finance tool through the
+`src/farmbench/engine/scoring.ts#settleInsolvency` engine writer: it posts the balanced payout and
+debt-discharge entry, clears the discharged debt accounts, stamps `finance.insolvencySettlement`,
+rejects solvent states and is idempotent. `get_insolvency_status` is a closed-schema read-only
+projection that distinguishes a projection from the posted settlement, and the season harness
+defers to the same persisted marker. Liquidation recovery now covers every NAV asset bucket.
+All five findings are implemented and verified (see `findings-and-fixes.md#Implementation status`
+and `verification.md#Post-remediation verification`).
+
+| Stage | Post-remediation status |
+|---|---|
+| 1. Trigger | Functional (state-derived trigger; `get_insolvency_status` observable) |
+| 2. Priority | Functional (ordered asset-class recovery consumed by the settlement) |
+| 3. Recovery | Functional (single recovery executed once by `settle_insolvency`) |
+| 4. Discharge | Functional (discharged debt cleared and ledger balanced) |
+| 5. Freeze | Functional (all mutations except `settle_insolvency` return `BANKRUPT`; settlement stays callable and idempotent) |
+
+| ID | Severity | Title | Status |
+|---|---|---|---|
+| FSA-01 | Medium | Terminal settlement is harness-only; no agent-operable settlement or discharge | Implemented and verified |
+| FSA-02 | Medium | Liquidation recovery omits NAV asset buckets outside the five liquidation classes | Implemented and verified |
+| FSA-03 | Low | `get_insolvency_status` advertises unrelated arguments and `dry_run` in its input schema | Implemented and verified |
+| FSA-04 | Low | `get_fsa_payment` calculator mode is rejected by its closed schema | Implemented and verified |
+| FSA-05 | Low | `get_insolvency_status` drops settlement `settled`/`reason` and the liquidation-window check | Implemented and verified |
+
+## Pre-remediation snapshot (2026-12-28 audit)
+
+The tables below record the original audit findings exactly as derived before remediation; they
+are preserved as evidence and are superseded by the remediation status above.
 
 ## Run frame
 

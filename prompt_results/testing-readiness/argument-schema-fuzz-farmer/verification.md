@@ -107,3 +107,24 @@ disagree on 497 keys across 136 tools, alias normalization rejects valid
 provider-advertised keys, three hand-written schemas accept unknown keys, and
 unknown action/id failures are sometimes opaque. See
 [findings-and-fixes.md](findings-and-fixes.md).
+
+## Post-implementation verification (2026-12-30)
+
+All commands were run from `/workspace/farmer-bench` against the current tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/argument-schema-fuzz-readiness.test.ts tests/unit/tool-schema-parity.test.ts tests/unit/w3-schema.test.ts tests/unit/tools/tool-arg-keys.test.ts tests/unit/tools/schema-handler-parity.test.ts tests/reproduction-schema.test.ts tests/vra-schema.test.ts` | PASS — 49 tests, 91,754 expect() calls |
+| `bun /tmp/parity-probe.ts` | PASS — provider-key `additionalProperties` failures 0; alias-pair failures 0; open schemas 0; all 9 bogus keys rejected on `create_lease` |
+| `bun /tmp/f-individual-probe.ts` | PASS — lot/quantity shorthands accepted; `manage_livestock`, `get_field_status`, `plant_field`, and `buy_livestock` failures carry discovery hints |
+| `bun /tmp/wrong-type-probe.ts` | PASS — 45,584 typed property probes, 0 failures |
+| `bun /tmp/limits-probe.ts` | PASS — 18,987 string properties and 1,603 array properties, 0 accepted oversized values |
+| `bunx biome check <touched files>` | Formatting fixed; remaining warnings are pre-existing style warnings |
+| `bun run types` / `timeout 240 bunx tsc --noEmit` | Did not complete: `bun run types` aborted with V8 heap OOM after ~17m43s; `timeout 240 bunx tsc --noEmit` exited 124; no type errors were emitted before termination |
+| `lat check` | 242 pre-existing repo-wide lat errors, none introduced by the edited paragraph text |
+
+### Final verdict
+
+**Conformant.** Every finding from the original 2026-12-28 audit is now
+implemented and covered by the regression suite in
+`tests/unit/argument-schema-fuzz-readiness.test.ts`.

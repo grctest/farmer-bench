@@ -55,3 +55,11 @@ year was run in this environment.
   with dirty ticks. This would produce real year-scale coherence evidence.
 - Make `farmbench smoke` (or a new `--spatial` flag) run one grid+zone day so
   the smoke command exercises the seam it is named as a probe for.
+
+## Implementation status (2027-01-01)
+
+**Fixed (probe surfaces).** `bun run farmbench smoke --spatial --seed 1` runs
+a zoned grid day and fails if `qDayCacheCoherent !== true`;
+`scripts/bench/parallel-bench.ts` reports `rollup cache coherence (warm v0 ->
+bump v1, reread coherent): true` (F8). A full 365-day live dispatcher year was
+not executed (documented limitation in `verification.md`).

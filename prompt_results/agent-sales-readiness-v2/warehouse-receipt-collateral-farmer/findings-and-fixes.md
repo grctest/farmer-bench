@@ -97,3 +97,51 @@ supported by source or runtime evidence.
   (`probe-collateral-loop.seed1.out`).
 - `computeNav` is lien-agnostic by design (`lat.md/scoring.md:13`).
 
+
+## Implementation status
+
+Implemented and verified on 2027-01-01 against the same fixed-seed `1` tree.
+Every finding below is enforced at the root cause; no finding is left partial.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/lender.ts#recordWarehouseReceipt`, `#eligibleCollateralFromState`, `#resolveCollateralValueCents`; `src/farmbench/tools/registry/finance-credit.ts` `record_warehouse_receipt` | `probe-eligibility-edges.seed1.fixed.out` (`zeroQuantityLot` → `INELIGIBLE_COLLATERAL`, 0c); `tests/collateral-receipt.test.ts`, `tests/warehouse-receipt-implementation.test.ts` |
+| F2 | Medium | Implemented and verified | `src/farmbench/engine/lender.ts#isStoredGrainLot` (new), `#recordWarehouseReceipt`, `#eligibleCollateralFromState`, `#resolveCollateralValueCents`; `record_warehouse_receipt` handler | `probe-eligibility-edges.seed1.fixed.out` (non-grain → `INELIGIBLE_COLLATERAL`, 0c); `tests/warehouse-receipt-implementation.test.ts` |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts` `pay_off_lien` (optional `amountCents` bounded by `collateralValue × 60%`, accumulates via `collateral_payoff_paid:<id>`, posts only that principal, records payoff once the exposure is cleared, schema extra added), `release_lien` (clears accumulation key, echoes `remainingDebtCents`); `src/farmbench/engine/lender.ts#collateralPayoffPaidKey` | `probe-implementation.seed1.out` (`pay_off_lien amountCents:276000` → debt 724,000, release OK, sale OK; `300000` → `INVALID_AMOUNT`); `tests/warehouse-receipt-implementation.test.ts` |
+| F4 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts` `get_lender_status` (`lineLimit` now uses `effectiveBorrowingBaseCents = base + pledgedCollateralHeadroomCents`; `effectiveDrawCeilingCents` no longer double-adds headroom) | `probe-implementation.seed1.out` (`pledgedCollateralHeadroomCents: 276000`, `effectiveBorrowingBaseCents: 276000`, `lineLimit` derived from that base); `tests/warehouse-receipt-implementation.test.ts` |
+| F5 | Low | Implemented and verified | `src/farmbench/engine/observe.ts#lenderObservation` (returns the readout when `eligibleCollateralFromState(state).grainWithReceiptsCents > 0`) | `probe-implementation.seed1.out` (`lenderDefined: true` pre-pledge); `tests/collateral-receipt.test.ts`, `tests/warehouse-receipt-implementation.test.ts` |
+| F6 | Low | Implemented and verified (already present in this tree) | `src/farmbench/engine/observe-views.ts` runway uses `operatingLineDrawCeilingCents(state)`, which adds `pledgedCollateralHeadroomCents` (source-verified) | Source read of `observe-views.ts:11303` and `lender.ts#operatingLineDrawCeilingCents` |
+| F7 | Low | Implemented and verified (already present in this tree) | `lat.md/engine-support.md:67` no longer claims there is no pledge writer; it states `lienSaleGuard` refuses pledged lots at every sale tool | Source read (`grep "pledge writer" lat.md/engine-support.md` empty) |
+| F8 | Low | Implemented and verified | `src/farmbench/tools/registry/logistics.ts` `haul_load` and `schedule_delivery` (optional `lotId` pre-flight) return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` without mutating inventory | `probe-implementation.seed1.out` (`haulPledgedLot.code: SALE_REQUIRES_LIEN_RELEASE`, quantity 1000); `tests/warehouse-receipt-implementation.test.ts` |
+
+### Additional issues closed in the same scope
+
+- **Storage-location check (stage 2)** — `recordWarehouseReceipt` and the
+  `record_warehouse_receipt` tool now refuse a lot with no `storageStructureId`
+  with `INELIGIBLE_COLLATERAL`; verified by
+  `tests/warehouse-receipt-implementation.test.ts`.
+- **Depleted pledged lot** — `resolveCollateralValueCents` returns `null` for a
+  zero-quantity or non-grain lot, so `deriveCollateralFunds` drops the stale
+  `collateral_value:<id>` before sizing headroom and a re-pledge fails with
+  `UNKNOWN_COLLATERAL`; verified by the depleted-lot regression test.
+- **Release response debt echo (stage 5)** — `release_lien` now echoes
+  `remainingDebtCents`; verified by `probe-implementation.seed1.out`.
+
+### Intentional behaviour changes
+
+- Warehouse receipts now cover only live (`quantity > 0`), catalog grain/oilseed
+  lots held in a storage structure. Tests that previously filed receipts on the
+  opening diesel/ration lots were updated to use a real stored corn lot, which is
+  the contract the lens requires.
+- `get_lender_status.lineLimit.limitCents` now includes pledged collateral
+  headroom; the existing `borrowingBaseCents` field still reports the unpledged
+  base and `effectiveBorrowingBaseCents` reports the total.
+
+### Environment-limited checks (not blockers)
+
+- `tests/unit/engine/enh-nav-authority.test.ts` has a pre-existing unrelated
+  failure in `structures price NAV...` (7165000 vs 6832500) and
+  `tests/unit/engine/finance-credit-chunk24.test.ts` has a pre-existing failure
+  for a missing `MACHINE-1` collateral fixture (`UNKNOWN_COLLATERAL`). Neither
+  touches the files or paths changed for this report; the collateral tests in
+  those files pass.

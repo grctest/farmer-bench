@@ -37,17 +37,33 @@ export function parseVarietyCatalog(value: unknown): VarietyCatalog {
   return catalog;
 }
 
-/** All catalog varieties for one crop, in stable file order. The early-corn SKUs stay discoverable under `corn_early` while full-season corn SKUs do not. */
+/**
+ * True when a catalog variety row belongs to the requested crop. Early-corn
+ * SKUs stay discoverable under `corn_early`, and the full-season
+ * `corn_full_110rm` is included so an early-corn strip trial has two varieties
+ * to compare. Shared by the catalog filter and the planting validator so both
+ * accept the same set of variety ids.
+ */
+export function varietyMatchesCrop(
+  variety: { readonly id: string; readonly crop_id: string },
+  cropId: string,
+): boolean {
+  return (
+    variety.crop_id === cropId ||
+    (cropId === 'corn_early' &&
+      variety.crop_id === 'corn' &&
+      (variety.id.startsWith('corn_early_') ||
+        variety.id === 'corn_full_110rm'))
+  );
+}
+
+/** All catalog varieties for one crop, in stable file order. */
 export function varietiesForCropFromCatalog(
   catalog: VarietyCatalog,
   cropId: string,
 ): readonly VarietyDefinition[] {
-  return catalog.varieties.filter(
-    (variety) =>
-      variety.crop_id === cropId ||
-      (cropId === 'corn_early' &&
-        variety.crop_id === 'corn' &&
-        variety.id.startsWith('corn_early_')),
+  return catalog.varieties.filter((variety) =>
+    varietyMatchesCrop(variety, cropId),
   );
 }
 
@@ -184,6 +200,23 @@ export function varietyTraitRatings(variety: VarietyDefinition): {
   };
 }
 
+/**
+ * Deterministic dealer demand index for one variety in one crop year. Hot SKUs
+ * (>= 0.95) sell out after the late-season cutoff, so the sell-out branch is
+ * reachable from order_input instead of being dead code. Keyed by year so the
+ * offer rotates across a multi-year run.
+ */
+export function varietyOrderDemandIndex(
+  varietyId: string,
+  yearIndex = 0,
+): number {
+  let hash = 0;
+  for (const char of `${varietyId}:${yearIndex}`) {
+    hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  }
+  return (hash % 1000) / 1000;
+}
+
 /** Seed ordering availability and early-order discount for one SKU. */
 export function varietyOrderAvailability(input: {
   readonly varietyId: string;
@@ -191,6 +224,8 @@ export function varietyOrderAvailability(input: {
   /** Dealer demand index 0..1; hot SKUs sell out. */
   readonly demandIndex?: number;
   readonly availableUnits?: number;
+  /** Crop year keyed into the deterministic demand rotation. */
+  readonly yearIndex?: number;
 }): {
   readonly available: boolean;
   readonly discountPct: number;
@@ -203,7 +238,20 @@ export function varietyOrderAvailability(input: {
   ) {
     throw new RangeError('order day must be an integer within 1-365');
   }
-  const demand = Math.max(0, Math.min(1, input.demandIndex ?? 0.5));
+  if (
+    input.yearIndex !== undefined &&
+    (!Number.isInteger(input.yearIndex) || input.yearIndex < 0)
+  ) {
+    throw new RangeError('year index must be a non-negative integer');
+  }
+  const demand = Math.max(
+    0,
+    Math.min(
+      1,
+      input.demandIndex ??
+        varietyOrderDemandIndex(input.varietyId, input.yearIndex ?? 0),
+    ),
+  );
   const early = input.orderDay <= 60;
   const discountPct = early ? Math.round((8 - demand * 4) * 10) / 10 : 0;
   const available =

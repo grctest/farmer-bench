@@ -53,3 +53,11 @@ support from economic viability.
 and NAV accounts for fuel inventory, prepaid expenses and machinery value;
 economic viability is unproven (no runtime probe) and the accounting risks above
 remain.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional (technical support); economic viability still unproven.**
+Cash now derives from the ledger balance on all refuel paths (F-03), the
+delivered-price floor is removed so purchase and burn share one base (F-10),
+`order_input` diesel is burnable (F-02), and the `pendingInputs` literal is
+fixed (F-08). No fixed-seed 365-day dispatcher probe was run.

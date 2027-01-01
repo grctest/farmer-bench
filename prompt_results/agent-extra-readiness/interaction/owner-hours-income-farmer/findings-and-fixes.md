@@ -52,3 +52,44 @@ No owner personal-life lifecycle was found: `wellbeing-system.ts` exposes operat
 - No source, test, catalog, config or `lat.md/` files were modified; `prior/` and `probes/` were left untouched.
 - Probes were run through the public dispatcher `createRun`/`createSession`/`invokeTool` with `seed: '1'`; no live model provider was invoked.
 
+
+## Implementation status (2026-12-31)
+
+All findings in this report are now implemented and verified in the current tree.
+
+### F1 — Custom-work owner-hour parity (medium) — Implemented and verified
+
+- **Root cause fixed:** `record_ancillary_income` (`src/farmbench/tools/registry/finance.ts`) previously took `ownerHours` straight from the caller argument (defaulting to raw `units + offFarmHours`), so a caller could understate a 20-unit job as `ownerHours: 1` and bypass the 12-hour check.
+- **Change:** the handler now derives owner hours as an engine authority:
+  - wage-only: `offFarmHours`;
+  - custom work: `customJobOwnerHours({ units, hoursPerUnit: CUSTOM_JOB_HOURS_PER_UNIT['custom_work'] ?? 1 }, offFarmHours)` from `src/farmbench/engine/custom-job-market.ts`.
+  - A caller-supplied `ownerHours` can only raise the charge (`Math.max(derivedOwnerHours, callerOwnerHours)`), never lower it.
+  - The `ownerHourConflict(ownerHours, OWNER_ANCILLARY_HOURS_AVAILABLE)` check remains unconditional.
+- **Symbols changed:** `src/farmbench/tools/registry/finance.ts#record_ancillary_income` (plus imports `CUSTOM_JOB_HOURS_PER_UNIT`, `customJobOwnerHours`), `src/farmbench/engine/custom-job-market.ts` reused unchanged.
+- **Positive regression:** `tests/unit/engine/ancillary-dominance-guard.test.ts` → "a caller ownerHours cannot understate the engine-derived custom-work hours" (20-unit offer with `ownerHours: 1` → `CAPACITY_EXCEEDED`, `ownerHours: 20`, cash unchanged).
+- **Positive regression (existing, re-verified):** "custom work without ownerHours still enforces the owner-hour ceiling" (20-unit offer, no `ownerHours` → `CAPACITY_EXCEEDED`).
+- **Negative regression:** "a four-unit posted offer with harvest evidence settles and charges derived hours" → `OK`, `recordedCents: 4000`, `workedHoursToday: 4`.
+- **Stale test import repaired:** `tests/unit/final-equip-potato.test.ts` imported `completedHarvestWorkEvidence` via `tools/registry/finance.ts`; now imports it from its canonical `engine/finance.ts` export (same test contract, no behavior weakened).
+
+### F2 — Shared owner-day budget (medium) — Implemented and verified
+
+- **Change (already present in tree as F18-05, re-verified and pinned):** `record_ancillary_income` projects `ownerHoursForState(state)` onto the shared day budget and charges settled hours to `wellbeing.workedHoursToday` via `withOwnerHours`.
+- **Symbols:** `src/farmbench/engine/scheduler/capacity.ts#ownerHoursForState`; `src/farmbench/tools/registry/finance.ts#record_ancillary_income`.
+- **Positive regression:** "the shared owner-day budget caps a request and charges the settled hours" — `workedHoursToday = 10` + 6 off-farm hours → `CAPACITY_EXCEEDED` (`ownerHoursUsed: 10`), cash unchanged.
+- **Negative regression:** same test — `workedHoursToday = 0` + 6 off-farm hours → `OK`, `workedHoursToday = 6`.
+
+### F4 — Same-day repeat settlement cap-bounded (observation) — Verified, no behavior change
+
+- The per-`(orderId, machineId)` completion marker intentionally records the settlement day: a later-day replay is refused `ALREADY_SETTLED`, while a same-day replay in another phase re-posts only within the shared phase/season caps.
+- **Regression pinned:** `tests/unit/engine/ancillary-dominance-guard.test.ts` → "same-day custom-work repeats stay cap-bounded across phases" (morning 6000, then afternoon 8000, ledger balanced); `tests/unit/tools/enh-finance-integrity.test.ts` → "a completed harvest order settles once, not once per day" (later-day replay → `ALREADY_SETTLED`).
+
+### Confirmed-working behaviour re-checked after the change
+
+- `get_owner_status` read-only payload through `ownerStatusPayload` unchanged.
+- Wage-only authority (`OFF_FARM_WAGE_CENTS_PER_HOUR`), cumulative phase/season caps and dominance blocking unchanged.
+- Completed-work evidence (`NO_WORK_EVIDENCE`) and licence/offer gates unchanged.
+
+### Notes
+
+- No golden/reference artifacts were regenerated; the touched behavior does not change their outputs (the wage authority change predates this task).
+- An unrelated pre-existing failure in `tests/unit/final-equip-potato.test.ts` ("partial potato fields can be booked") is outside this report's scope and was not modified.

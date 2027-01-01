@@ -40,3 +40,7 @@ An injury-prevention manager first needs to read the current safety posture with
 - **Effective / observable**: partial. Orientation covers certifications, PPE, heat and strain, but not active injuries or comp claims (F-03). Worker-level exposure in `get_worker_exposure` uses a different weather authority than settlement (F-02).
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot. F-02 and F-03 are implemented and verified: `get_worker_exposure` now reads the calibrated `weatherForStateRead`/`weatherForRunDay` authority, and `get_safety_status` publishes per-worker injury/illness, workers-comp cover, claim totals and the widened safety-notice filter (including `BIN_ENTRY_DENIED`/`BIN_DUST_FIRE_LOSS`).
+

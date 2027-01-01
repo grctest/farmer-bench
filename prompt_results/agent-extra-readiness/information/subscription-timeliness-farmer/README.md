@@ -7,7 +7,13 @@ Lens: paid information subscriptions should buy **real reading fidelity, timelin
 
 ## Verdict
 
-**Works with defects.**
+**Ready — all seven original findings are implemented and verified (2026-12-31).**
+
+The original audit verdict (2026-12-28) was "Works with defects." Every
+flagged defect below was subsequently fixed at the root cause and re-verified
+at seed `1`; see the "Implementation status" section at the end of
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding fix, file and
+test/probe evidence.
 
 The core mechanics are live and observable at fixed seed `1` through `createRun` + `createSession` + `invokeTool`:
 
@@ -17,7 +23,7 @@ The core mechanics are live and observable at fixed seed `1` through `createRun`
 - `advisedVisitCostCents` really settles: an uncovered `crop_consultant` visit debits `15,000c` through `professional_fees`/`cash` ledger entries; the covered visit charges `0c` with `subscriptionWaiver: true`.
 - The delivered price signal is consumed by `sell_spot` through `adviceSaleDecision → adviceSalePriceMultiplier` (seed 1: engine quote `462c/bu → 467c/bu`, a real `+1%` capped adjustment).
 
-The defects that bound the claim:
+The original audit defects (all now fixed and verified):
 
 1. **F-01 (High)** — `get_advice` weather topics are rejected by `assertAdviceState` (`INVARIANT_VIOLATION: weather advice request is invalid`), so `weather_premium`'s covered source (`paid_weather_service`) can never deliver an advice reading. The subscription's fidelity and timeliness are unreachable through `get_advice`.
 2. **F-02 (Medium)** — A fresh seed-1 `get_observation` has no `info` slice and no subscription catalogue (`catalogues` lists sensors only; `opportunities` has no `subscribe` row), so `buildObservation` does not surface available subscriptions until some info state write creates `extendedSystems.infoNetwork`.
@@ -26,6 +32,13 @@ The defects that bound the claim:
 5. **F-05 (Medium)** — `advisory_desk` (60,000c) covers only `farm_lender` and `equipment_dealer`, both already `0c` per visit and `lagReductionDays: 0`; its advertised fee waiver has no cash value and there is no timeliness change (only noise `0.55×`).
 6. **F-06 (Low)** — `get_info_network` and `get_subscriptions` catalogues omit `enablingTool: 'subscribe'`; only `get_value_of_information.pricing.subscriptions` and the `buildObservation` info slice carry it.
 7. **F-07 (Low)** — Lag reduction is real for only two of four offers (`market_news → market_analyst`, `agronomy_service → crop_consultant`); `weather_premium` and `advisory_desk` declare `lagReductionDays: 0`.
+
+After the fixes, `get_advice` weather topics return `OK` and pass the state
+invariants, fresh observations carry the `info` slice and the subscription
+catalogue with `enablingTool: 'subscribe'` on every surface, `coveredBySubscription`
+reflects real paid coverage, retained reads keep their original charge and lag,
+`advisory_desk` shortens the covered lender lag, and the documented lag
+reduction is offer-scoped (the weather source already lags 0 days).
 
 See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes. A full 365-day dispatcher probe was **not** run: the committed `realism/bench/bench.json` records `2,407,857 ms` for one 1,460-tick year in this environment. The evidence is a seed-1 multi-day dispatcher probe (days 1–5) plus the day-365 expiry-boundary probe.
 
@@ -53,6 +66,10 @@ See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes. 
 - `probes/probe-subscription-loop.seed1.ts` → `.out` — orientation, `subscribe`, fidelity, lag, delivery, cost settlement and the price-signal decision multiplier.
 - `probes/probe-subscription-variants.seed1.ts` → `.out` — `weather_premium` forecast bands and weather-advice failure, `advisory_desk` coverage, 5-day persistence and the day-365 expiry boundary.
 - `probes/probe-subscription-metadata.seed1.ts` → `.out` — fresh-observation orientation gap, `coveredBySubscription` mislabel and retroactive read accounting.
+
+Re-run after the fixes (same scripts, current tree):
+- `probes/*.seed1.after.out` — shows the fixed behavior: weather advice `OK`/waived/tightened, fresh observation with subscription catalogue and `enablingTool`, free sources no longer covered, retained read keeping its charged cost/lag, `advisory_desk` lender lag `2 → 1`.
+- `tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` — regression suite covering F-01 through F-07.
 
 All probes run with `bun <file>` from the repo root and no live model provider.
 

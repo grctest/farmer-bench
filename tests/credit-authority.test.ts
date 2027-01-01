@@ -151,15 +151,21 @@ describe('credit advisory fallback and lag disclosure', () => {
   });
 
   test('request_credit refuses a cross-year disbursement with the cutoff day', () => {
-    const state = stateWith(
+    const seeded = stateWith(
       [
         `${CREDIT_RATING_PREFIX}C`,
         COMMERCIAL_DENIAL_PREFIX,
-        `${LENDER_FILED_DOC_PREFIX}cash_flow_projection:artifact-1`,
-        `${LENDER_FILED_DOC_PREFIX}crop_plan`,
+        `${LENDER_FILED_DOC_PREFIX}0:cash_flow_projection:artifact-1`,
+        `${LENDER_FILED_DOC_PREFIX}0:crop_plan`,
       ],
       350,
     );
+    // A levered farm fails the commercial screen, which is what makes
+    // government_direct available after the denial is on record.
+    const state: FarmState = {
+      ...seeded,
+      finance: { ...seeded.finance, debtCents: 10_000_000 },
+    };
     const result = invoke('request_credit', state, {
       product: 'government_direct',
       amountCents: 1_000_000,

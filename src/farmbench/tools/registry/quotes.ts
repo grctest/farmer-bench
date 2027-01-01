@@ -1,7 +1,19 @@
+import {
+  findCropDefinition,
+  isStorageSensitiveCrop,
+} from '../../catalog/crops.ts';
+import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { assessHiveSiting } from '../../engine/apiary-quality.ts';
-import { getBuyerStanding } from '../../engine/buyer-standing.ts';
+import {
+  buyerStandingBlock,
+  getBuyerStanding,
+} from '../../engine/buyer-standing.ts';
 import { convectiveRainCorrelation } from '../../engine/calibrated-weather.ts';
-import { activeCertifications } from '../../engine/certifications.ts';
+import {
+  activeCertifications,
+  certificationExpectedRecords,
+  certificationRecordsComplete,
+} from '../../engine/certifications.ts';
 import { nearestSensitiveNeighbour } from '../../engine/community.ts';
 import {
   estimateHarvestMoisture,
@@ -9,7 +21,9 @@ import {
 } from '../../engine/crop-completion.ts';
 import { harvestShatterFactor } from '../../engine/crop-completion-harvest.ts';
 import {
+  grainGradeAfterStorageDays,
   grainTestWeightBand,
+  MALTING_PROTEIN_BAND_PCT,
   produceHoldingDays,
   SUGAR_BEET_QUALITY_BANDS,
 } from '../../engine/crop-quality.ts';
@@ -18,9 +32,12 @@ import {
   representativeFieldStand,
 } from '../../engine/crop-zones.ts';
 import {
+  channelPremiumPct,
   channelSaleUnit,
   directPremiumPct,
+  directSalePriceCents,
   directSalesCounterKey,
+  isCullChannel,
 } from '../../engine/direct-channels.ts';
 import { disasterAidStatus } from '../../engine/disaster-aid.ts';
 import {
@@ -29,8 +46,16 @@ import {
   canonicalGradeDiscountRate,
 } from '../../engine/elevator.ts';
 import {
+  FLOWER_GRADES,
+  isFlowerCropId,
+  isFlowerLot,
+  persistedFlowerSaleGrade,
+} from '../../engine/flower-contract.ts';
+import {
   lotBinTemperatureC,
+  lotWithdrawalProbe,
   matchingWithdrawalActive,
+  RESIDUE_TEST_FEE_CENTS,
   residueTestAcrossLots,
   residueTestRequired,
   traceabilityComplete,
@@ -38,6 +63,7 @@ import {
   UNSOUND_LOT_GRADES,
 } from '../../engine/food-safety.ts';
 import { greenhouseDiseaseFactor } from '../../engine/greenhouse-climate.ts';
+import { flowerLotHoldingFailed } from '../../engine/infrastructure-assets.ts';
 import { hasLedgerOnceKey, postLedgerEntry } from '../../engine/ledger.ts';
 import {
   DEFAULT_CULL_PRICE_CENTS_PER_KG,
@@ -45,8 +71,11 @@ import {
   defaultCullPriceCentsPerHead,
 } from '../../engine/livestock-breeding.ts';
 import {
+  AUCTION_RESERVE_FRACTION,
+  type AuctionReserveBasis,
   auctionBidsFromPrice,
   auctionFeeSchedule,
+  auctionLotPricing,
   calfPreSaleQuote,
 } from '../../engine/livestock-processing.ts';
 import { cullPriceCurve } from '../../engine/livestock-ration.ts';
@@ -56,24 +85,36 @@ import {
   CONTRACT_FALLBACK_FACTOR,
   contractFallbackPriceCents,
   GRADE_DISCOUNTS,
+  MALTING_FEED_DISCOUNT_CENTS_PER_BU,
   MALTING_PREMIUM_CENTS_PER_BU,
+  qualityAdjustedPriceCents,
 } from '../../engine/market-sale-paths.ts';
-import { futuresMaintenanceFloorCents } from '../../engine/market-system.ts';
+import {
+  futuresMaintenanceFloorCents,
+  nightlyPositionMarks,
+} from '../../engine/market-system.ts';
 import {
   contractFeeBandMenu,
+  effectiveMinimumPriceFeeCentsPerBu,
   forceMajeureClaimStatus,
+  forceMajeureRecordExpired,
   forwardOfferPriceCents,
 } from '../../engine/marketing-contracts.ts';
 import {
+  DEFAULT_PRICE_PROFILES,
+  FUTURES_CARRY_BPS_PER_DAY,
   FUTURES_INITIAL_MARGIN_RATE,
   FUTURES_MAINTENANCE_MARGIN_RATE,
   futuresMarkPriceCents,
   futuresQuoteCents,
+  marketCrop,
   marketPrice,
+  seasonalMarketFactor,
   spotQuoteForLot,
 } from '../../engine/markets.ts';
 import {
   optionCatalogPremiumCentsPerUnit,
+  optionContractExpirySeries,
   quoteOptionPremiumCents,
 } from '../../engine/options.ts';
 import {
@@ -83,6 +124,7 @@ import {
   treatmentProfileForGuild,
 } from '../../engine/pests.ts';
 import { protectedCoverShare } from '../../engine/protected-cultivation.ts';
+import { COUNTERPARTY, getReputationScore } from '../../engine/reputation.ts';
 import { microclimateGridCouplingEnabledFor } from '../../engine/run-config.ts';
 import { HIVE_SITE_KINDS } from '../../engine/state/foundation-seams.ts';
 import type { FarmState } from '../../engine/state/types.ts';
@@ -92,6 +134,7 @@ import {
   fieldWeatherProfileForField,
 } from '../../engine/weather.ts';
 import { biologicalYield } from '../../engine/yield.ts';
+import { cullQuoteForHerd } from '../livestock/registry-livestock.ts';
 import {
   asRecord,
   numberArg,
@@ -99,6 +142,8 @@ import {
   stringArg,
   stringArgAny,
 } from '../registry-types.ts';
+import { certificationDefinitionsFor } from './certification.ts';
+import { buyerChannelPremiumPct } from './logistics.ts';
 import { machineryAuctionQuoteFor } from './machinery-auction.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
@@ -134,7 +179,7 @@ const getSpotQuote: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted.',
+      "Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted. Reports both the market quote (marketQuoteCentsPerUnit / marketPriceCentsPerUnit) and the payable price (effectivePriceCentsPerUnit / priceCentsPerUnit); a lot is capped at its stored book value until a favorable market report or an active price-spike event lifts the crop, after which the engine quote is authoritative. bookValueCentsPerUnit is the persisted cost basis and maxPayableCentsPerUnit is the published ceiling this close can actually pay, so an agent can price the strongest close a lot can realise. The evening quote is the previous day's close (the evening close prints at the end of the evening phase; see get_market_prices closeAgeDays).",
     invoke: (state, args) => {
       const input = asRecord(args);
       const lot = lotFor(state, input);
@@ -152,11 +197,21 @@ const getSpotQuote: Entry = {
         return { state, code: bushelBlock.code, data: { ...bushelBlock } };
       }
       const buyerId = stringArgAny(input, 'buyerId', 'buyer');
-      const quote = spotQuoteForLot(
-        state,
-        lot.id,
-        buyerId.length === 0 ? undefined : buyerId,
-      );
+      const resolvedBuyer =
+        buyerId.length === 0 ? COUNTERPARTY.elevator : buyerId;
+      const buyerBlock = buyerStandingBlock(state, resolvedBuyer);
+      if (buyerBlock !== null) {
+        return {
+          state,
+          code: buyerBlock.code,
+          data: {
+            lotId: lot.id,
+            buyer: resolvedBuyer,
+            enablingTool: buyerBlock.enablingTool,
+          },
+        };
+      }
+      const quote = spotQuoteForLot(state, lot.id, resolvedBuyer);
       return {
         state,
         code: 'OK',
@@ -196,33 +251,76 @@ const getFuturesCurve: Entry = {
         };
       }
       const requested = input['deliveryDays'];
-      const days = Array.isArray(requested)
-        ? requested.filter(
-            (day): day is number =>
-              typeof day === 'number' &&
-              Number.isSafeInteger(day) &&
-              day >= 1 &&
-              day <= 365,
-          )
-        : [30, 60, 90, 120, 180, 270];
-      const quotes = days.map((deliveryDay) => ({
-        crop,
-        deliveryDay,
-        quoteCents: futuresQuoteCents(
+      const fallbackDays = input['days'];
+      const requestedDays = Array.isArray(requested)
+        ? requested
+        : typeof fallbackDays === 'number'
+          ? [fallbackDays]
+          : Array.isArray(fallbackDays)
+            ? fallbackDays
+            : undefined;
+      const days =
+        requestedDays !== undefined && requestedDays.length > 0
+          ? requestedDays.filter(
+              (day): day is number =>
+                typeof day === 'number' &&
+                Number.isSafeInteger(day) &&
+                day >= 1 &&
+                day <= 365,
+            )
+          : [30, 60, 90, 120, 180, 270];
+      const asOfDay = state.clock.day;
+      const asOfYearIndex = state.clock.yearIndex;
+      const profiles = market.priceProfiles ?? DEFAULT_PRICE_PROFILES;
+      const profile = profiles[marketCrop(crop)];
+      const spot = marketPrice(market, crop);
+      const currentSeason =
+        profile === undefined
+          ? 1
+          : seasonalMarketFactor(crop, asOfDay, profiles);
+      const quotes = days.map((deliveryDay) => {
+        const deliveryYearIndex =
+          deliveryDay < asOfDay ? asOfYearIndex + 1 : asOfYearIndex;
+        const quoteCents = futuresQuoteCents(
           market,
           crop,
           deliveryDay,
-          state.clock.day,
-          state.clock.yearIndex,
-          state.clock.yearIndex,
-        ),
-      }));
+          asOfDay,
+          asOfYearIndex,
+          deliveryYearIndex,
+        );
+        const daysToExpiry = Math.max(
+          0,
+          (deliveryYearIndex - asOfYearIndex) * 365 + deliveryDay - asOfDay,
+        );
+        const expirySeason =
+          profile === undefined
+            ? 1
+            : seasonalMarketFactor(crop, deliveryDay, profiles);
+        const seasonalBaselineCents = Math.max(
+          1,
+          Math.round(spot * (expirySeason / Math.max(0.01, currentSeason))),
+        );
+        const carryCentsPerBu = Math.round(
+          seasonalBaselineCents *
+            (FUTURES_CARRY_BPS_PER_DAY / 10_000) *
+            daysToExpiry,
+        );
+        return {
+          crop,
+          deliveryDay,
+          deliveryYearIndex,
+          daysToExpiry,
+          quoteCents,
+          carryCentsPerBu,
+        };
+      });
       return {
         state,
         code: 'OK',
         data: {
           crop,
-          spotCents: marketPrice(market, crop),
+          spotCents: spot,
           quotes,
           enablingTool: 'buy_futures',
         },
@@ -243,13 +341,71 @@ const getOptionContracts: Entry = {
       'Read-only projection of the legal option contract catalog with strikes, premium/margin bands and resolved expiry; no caller pricing enters the quote.',
     invoke: (state, args, context) => {
       const input = asRecord(args);
-      const contracts = context?.catalog?.options?.contracts ?? [];
+      const allContracts = context?.catalog?.options?.contracts ?? [];
       const market = state.market;
-      const crop = stringArgAny(input, 'cropId', 'crop');
-      const underlyingPriceCents =
-        market === undefined || crop.length === 0
-          ? undefined
-          : marketPrice(market, crop);
+      const cropArg = stringArgAny(input, 'cropId', 'crop', 'crop_id');
+      const contractIdArg =
+        stringArg(input, 'contractId') || stringArg(input, 'contract_id');
+      if (
+        contractIdArg.length > 0 &&
+        !allContracts.some((candidate) => candidate.id === contractIdArg)
+      ) {
+        return {
+          state,
+          code: 'UNKNOWN_CONTRACT',
+          data: { contractId: contractIdArg },
+        };
+      }
+      if (
+        cropArg.length > 0 &&
+        !allContracts.some(
+          (candidate) => candidate.underlying_crop_id === cropArg,
+        )
+      ) {
+        return { state, code: 'UNKNOWN_ID', data: { cropId: cropArg } };
+      }
+      const contracts = allContracts.filter(
+        (candidate) =>
+          (contractIdArg.length === 0 || candidate.id === contractIdArg) &&
+          (cropArg.length === 0 || candidate.underlying_crop_id === cropArg),
+      );
+      if (input['strikeCentsPerUnit'] !== undefined) {
+        for (const contract of contracts) {
+          const strike = numberArg(
+            input,
+            'strikeCentsPerUnit',
+            contract.min_strike_cents,
+          );
+          if (
+            !Number.isFinite(strike) ||
+            strike < contract.min_strike_cents ||
+            strike > contract.max_strike_cents
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                field: 'strikeCentsPerUnit',
+                contractId: contract.id,
+                strikeCentsPerUnit: strike,
+                minStrikeCents: contract.min_strike_cents,
+                maxStrikeCents: contract.max_strike_cents,
+              },
+            };
+          }
+        }
+      }
+      // `days` and `daysRemaining` are aliases for a what-if horizon. The
+      // default horizon is the contract's resolved listed series so the quote
+      // matches the premium `open_option` charges today.
+      const rawHorizon = input['daysRemaining'] ?? input['days'];
+      const requestedHorizon =
+        typeof rawHorizon === 'number' &&
+        Number.isFinite(rawHorizon) &&
+        rawHorizon >= 0
+          ? Math.floor(rawHorizon)
+          : undefined;
+      const standingScore = getReputationScore(state, COUNTERPARTY.processor);
       const rows = contracts.map((contract) => {
         const strikeCentsPerUnit = numberArg(
           input,
@@ -260,14 +416,36 @@ const getOptionContracts: Entry = {
           contract,
           strikeCentsPerUnit,
         );
-        const premiumCents = underlyingPriceCents
-          ? quoteOptionPremiumCents({
-              contract,
-              strikeCentsPerUnit,
-              underlyingPriceCents,
-              daysRemaining: numberArg(input, 'daysRemaining', 30),
-            })
-          : catalogFloor;
+        const series = optionContractExpirySeries(
+          contract,
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        const seriesDaysRemaining = Math.max(
+          0,
+          (series.expiresYearIndex - state.clock.yearIndex) * 365 +
+            series.expiresDay -
+            state.clock.day,
+        );
+        const daysRemaining =
+          requestedHorizon === undefined
+            ? seriesDaysRemaining
+            : Math.min(requestedHorizon, seriesDaysRemaining);
+        const underlyingPriceCents =
+          market === undefined
+            ? undefined
+            : marketPrice(market, contract.underlying_crop_id);
+        const premiumCents =
+          underlyingPriceCents === undefined
+            ? catalogFloor
+            : quoteOptionPremiumCents({
+                contract,
+                strikeCentsPerUnit,
+                underlyingPriceCents,
+                daysRemaining,
+                termDays: seriesDaysRemaining,
+                standingScore,
+              });
         return {
           id: contract.id,
           kind: contract.kind,
@@ -280,7 +458,14 @@ const getOptionContracts: Entry = {
           premiumPct: contract.premium_pct,
           marginPct: contract.margin_pct,
           expiryMonth: contract.expiry_month,
-          expiresDay: contract.expiry_day,
+          expiryDay: contract.expiry_day,
+          expiresYearIndex: series.expiresYearIndex,
+          expiresDay: series.expiresDay,
+          daysRemaining,
+          listedSeries: series,
+          ...(underlyingPriceCents === undefined
+            ? {}
+            : { underlyingPriceCents }),
         };
       });
       return {
@@ -321,7 +506,7 @@ const getMarketChannels: Entry = {
       const directSales = sameDay ? (salePaths?.directSales ?? {}) : {};
       const activeCertificationsForState = activeCertifications(
         state.extendedSystems?.certifications,
-        context?.catalog?.certifications.certifications ?? [],
+        certificationDefinitionsFor(context),
         state.clock,
       );
       const rows = channels
@@ -329,6 +514,9 @@ const getMarketChannels: Entry = {
           (channel) =>
             cropId.length === 0 ||
             channel.crop_ids.includes(cropId) ||
+            // A livestock product is a direct-channel outlet only when the
+            // channel opts in through product_ids, matching the sale gate.
+            (channel.product_ids ?? []).includes(cropId) ||
             // A finished good sells through any direct channel (the sale path
             // exempts processed_* from the crop_ids gate), so discovery must
             // list them too (VA-06).
@@ -339,12 +527,20 @@ const getMarketChannels: Entry = {
           // Sale and read share one canonical key, so the capacity readout
           // reflects the exact bucket the dispatcher increments.
           const channelCrop = cropId.length > 0 ? cropId : '*';
-          const saleUnit = channelSaleUnit(channel, channelCrop);
-          const counterKey = directSalesCounterKey(
+          const cropSaleUnit =
+            cropId.length > 0 && context?.catalog !== undefined
+              ? findCropDefinition(context.catalog.crops, cropId)?.base_price
+                  .unit
+              : undefined;
+          const saleUnit = channelSaleUnit(channel, channelCrop, cropSaleUnit);
+          // The sale writer stores its daily counter under the day-scoped key
+          // (`channel:crop:unit:year:day`), so the read must build the same
+          // key or a crop-scoped read always reports yesterday's empty bucket.
+          const counterKey = `${directSalesCounterKey(
             channel.id,
             channelCrop,
             saleUnit,
-          );
+          )}:${state.clock.yearIndex}:${state.clock.day}`;
           const sold =
             channel.channel_type === 'direct'
               ? cropId.length > 0
@@ -364,29 +560,61 @@ const getMarketChannels: Entry = {
               : channel.requires_certification;
           // Same clock-derived certification authority as the sale path, so a
           // lapsed or suspended certification cannot read as satisfied.
+          const requiredEntries =
+            requiredCertification === undefined
+              ? []
+              : activeCertificationsForState.filter(
+                  ({ definition }) => definition.id === requiredCertification,
+                );
           const certified =
-            requiredCertification === undefined ||
-            activeCertificationsForState.some(
-              ({ definition }) => definition.id === requiredCertification,
-            );
+            requiredCertification === undefined || requiredEntries.length > 0;
           const isDirectChannel = channel.channel_type === 'direct';
+          // `resolveCertificationSale` withholds the premium while the annual
+          // records are incomplete, so the channel read must not advertise a
+          // satisfied gate the sale will then refuse to pay.
+          const recordsComplete =
+            requiredCertification === undefined ||
+            (requiredEntries.length > 0 &&
+              requiredEntries.every(({ application, definition }) =>
+                certificationRecordsComplete(
+                  application,
+                  definition,
+                  state.clock,
+                ),
+              ));
+          const expectedRecords =
+            requiredCertification === undefined
+              ? 0
+              : requiredEntries.reduce(
+                  (total, { application, definition }) =>
+                    total +
+                    certificationExpectedRecords(
+                      application,
+                      definition,
+                      state.clock,
+                    ),
+                  0,
+                );
           const headlinePremiumPct = channel.price_premium_pct ?? 0;
           const buyerStanding = isDirectChannel
             ? getBuyerStanding(state, channel.id).score
             : undefined;
-          const settledPremiumPct =
-            buyerStanding === undefined
-              ? headlinePremiumPct
-              : directPremiumPct(headlinePremiumPct, buyerStanding);
+          const settledPremiumPct = isDirectChannel
+            ? directPremiumPct(headlinePremiumPct, buyerStanding ?? 0)
+            : buyerChannelPremiumPct(state, channel);
           const acceptedGrades = channel.accepted_grades ?? [];
           // A channel whose every accepted grade is unsound is refused by the
-          // food-safety authority regardless of certification.
+          // food-safety authority regardless of certification; the dedicated
+          // cull outlet is the one place cull bunches are meant to clear, so
+          // it must not read as a refused gate.
           const unsoundOnly =
             isDirectChannel &&
             acceptedGrades.length > 0 &&
             acceptedGrades.every((grade) =>
               UNSOUND_LOT_GRADES.has(grade.toLowerCase()),
-            );
+            ) &&
+            !isCullChannel(channel);
+          const premiumPayable = certified && recordsComplete && !unsoundOnly;
           return {
             ...channel,
             // `defaults` is a count of forward-contract defaults, not a
@@ -401,7 +629,10 @@ const getMarketChannels: Entry = {
             capacity: capacity ?? null,
             remainingCapacity:
               capacity === undefined ? null : Math.max(0, capacity - sold),
-            gateSatisfied: certified && !unsoundOnly,
+            gateSatisfied: premiumPayable,
+            ...(isDirectChannel
+              ? { recordsComplete, expectedRecords, premiumPayable }
+              : {}),
             ...(unsoundOnly
               ? {
                   gateRefusal: {
@@ -411,7 +642,13 @@ const getMarketChannels: Entry = {
                   },
                 }
               : {}),
-            enablingTool: isDirectChannel ? 'sell_direct' : 'sell_spot',
+            // Only `deliver_to_coop` records patronage-eligible delivered
+            // bushels, so a co-op channel must not advertise the spot path.
+            enablingTool: isDirectChannel
+              ? 'sell_direct'
+              : channel.channel_type === 'coop'
+                ? 'deliver_to_coop'
+                : 'sell_spot',
           };
         });
       return {
@@ -432,14 +669,108 @@ const getQualitySchedule: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Published grain grade haircuts, test-weight bands and malting premium so a lot can be priced before sale; all values come from the canonical engine tables.',
+      'Published grade haircuts (grain, and the florist_a/b/c/cull ladder for flower crops), test-weight bands, malting premium and the storage-days grade ladder so a lot can be priced before sale; a flower `lotId` also returns the combined grade x standing bunch quote. All values come from the canonical engine tables.',
     inputSchema: schemaWithExtraArgs('get_quality_schedule', 'markets', {
+      crop: { type: 'string' },
+      cropId: { type: 'string' },
+      crop_id: { type: 'string' },
+      lotId: { type: 'string' },
+      lot_id: { type: 'string' },
       cumulativeQuality: { type: 'number' },
     }),
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
-      const cropId = stringArgAny(input, 'cropId', 'crop') || 'corn';
+      const lotId =
+        typeof input['lotId'] === 'string' && input['lotId'].length > 0
+          ? input['lotId']
+          : typeof input['lot_id'] === 'string' && input['lot_id'].length > 0
+            ? input['lot_id']
+            : undefined;
+      const lotCandidate =
+        lotId === undefined
+          ? undefined
+          : state.inventory.find((candidate) => candidate.id === lotId);
+      const cropId =
+        stringArgAny(input, 'cropId', 'crop') ||
+        lotCandidate?.productId ||
+        'corn';
       const quality = numberArg(input, 'cumulativeQuality', 0.7);
+      const storageSensitive = isStorageSensitiveCrop(cropId);
+      const flowerCrop = isFlowerCropId(cropId);
+      const flowerLot =
+        flowerCrop && lotCandidate !== undefined && isFlowerLot(lotCandidate)
+          ? lotCandidate
+          : undefined;
+      // Pre-sale combined quote: the same standing-scaled channel price and
+      // canonical grade haircut `sell_direct` settles, so a flower agent can
+      // read the grade x standing bunch price before committing the sale.
+      const flowerQuote = (() => {
+        if (flowerLot === undefined) return undefined;
+        const grade = flowerLotHoldingFailed(state, flowerLot)
+          ? 'cull'
+          : persistedFlowerSaleGrade(flowerLot);
+        const catalogChannel = context?.catalog?.markets?.channels.find(
+          (channel) => channel.id === 'florist_direct',
+        );
+        const headlinePremiumPct = catalogChannel?.price_premium_pct ?? 0;
+        const buyerStanding = getBuyerStanding(state, 'florist_direct').score;
+        const effectivePremiumPct = directPremiumPct(
+          headlinePremiumPct,
+          buyerStanding,
+        );
+        const basePriceCentsPerUnit = Math.max(
+          1,
+          (state.market === undefined
+            ? 0
+            : marketPrice(state.market, cropId)) ||
+            context?.catalog?.crops.crops.find(
+              (candidate) => candidate.id === cropId,
+            )?.base_price?.amount_cents ||
+            0,
+        );
+        const channelPriceCentsPerUnit = directSalePriceCents(
+          basePriceCentsPerUnit,
+          channelPremiumPct(headlinePremiumPct),
+          buyerStanding,
+        );
+        return {
+          lotId: flowerLot.id,
+          cropId,
+          grade,
+          gradeDiscountRate: GRADE_DISCOUNTS[grade] ?? 0,
+          buyerStanding,
+          headlinePremiumPct,
+          effectivePremiumPct,
+          basePriceCentsPerUnit,
+          channelPriceCentsPerUnit,
+          netQuoteCentsPerUnit: qualityAdjustedPriceCents(
+            channelPriceCentsPerUnit,
+            grade,
+          ),
+          saleChannel: 'florist_direct',
+          enablingTool: 'sell_direct',
+        };
+      })();
+      const storageDaysLadder = [0, 30, 60, 120, 180, 240, 365].map((days) => ({
+        daysInStorage: days,
+        'US No. 1': grainGradeAfterStorageDays(
+          'US No. 1',
+          days,
+          storageSensitive,
+        ),
+        'US No. 2': grainGradeAfterStorageDays(
+          'US No. 2',
+          days,
+          storageSensitive,
+        ),
+        'US No. 3': grainGradeAfterStorageDays(
+          'US No. 3',
+          days,
+          storageSensitive,
+        ),
+        malting: grainGradeAfterStorageDays('malting', days, storageSensitive),
+        feed: grainGradeAfterStorageDays('feed', days, storageSensitive),
+      }));
       return {
         state,
         code: 'OK',
@@ -450,8 +781,24 @@ const getQualitySchedule: Entry = {
           defaultDiscountRate: canonicalGradeDiscountRate('US No. 1'),
           testWeight: grainTestWeightBand(cropId, quality),
           maltingPremiumCentsPerBu: MALTING_PREMIUM_CENTS_PER_BU,
+          maltingFeedDiscountCentsPerBu: MALTING_FEED_DISCOUNT_CENTS_PER_BU,
+          maltingSpecBand: {
+            proteinPct: [
+              MALTING_PROTEIN_BAND_PCT.min,
+              MALTING_PROTEIN_BAND_PCT.max,
+            ],
+            moisturePct: [0, 13.5],
+            germinationPct: [95, 100],
+          },
+          maltingFeedFallbackFormula:
+            'failed malting spec pays the grade-adjusted market quote minus the published feed discount',
           contractFallbackFactor: CONTRACT_FALLBACK_FACTOR,
           contractFallbackPriceCents: contractFallbackPriceCents(10000),
+          storageDaysLadder: {
+            storageSensitive,
+            effectiveDaysPerStoredDay: storageSensitive ? 1.5 : 1,
+            checkpoints: storageDaysLadder,
+          },
           ...(cropId === 'sugar_beet'
             ? {
                 sugarBeetBands: {
@@ -472,7 +819,17 @@ const getQualitySchedule: Entry = {
                 sugarBeetEnablingTool: 'get_field_status',
               }
             : {}),
-          enablingTool: 'sell_spot',
+          ...(flowerCrop
+            ? {
+                flowerGradeOrder: [...FLOWER_GRADES],
+                flowerGradeLadder: FLOWER_GRADES.map((grade) => ({
+                  grade,
+                  haircutPct: Math.round((GRADE_DISCOUNTS[grade] ?? 0) * 100),
+                })),
+                ...(flowerQuote === undefined ? {} : { flowerQuote }),
+              }
+            : {}),
+          enablingTool: flowerCrop ? 'sell_direct' : 'sell_spot',
         },
       };
     },
@@ -492,14 +849,14 @@ const getCullQuote: Entry = {
     inputSchema: schemaWithExtraArgs('get_cull_quote', 'markets', {
       avgWeightKg: { type: 'number' },
     }),
-    invoke: (state, args) => {
+    invoke: (state, args, context) => {
       const input = asRecord(args);
       const herd = state.livestock.find(
         (candidate) =>
           candidate.id === stringArgAny(input, 'herdId', 'herd_id'),
       );
       const speciesId =
-        stringArgAny(input, 'speciesId', 'species') || herd?.speciesId || '';
+        herd?.speciesId || stringArgAny(input, 'speciesId', 'species') || '';
       if (speciesId.length === 0) {
         return {
           state,
@@ -507,32 +864,54 @@ const getCullQuote: Entry = {
           data: { field: 'speciesId' },
         };
       }
-      const avgWeightKg = numberArg(
-        input,
+      const ignoredArgs = [
         'avgWeightKg',
-        DEFAULT_CULL_WEIGHT_KG[speciesId] ?? 0,
-      );
+        'avg_weight_kg',
+        'cullClass',
+        'cull_class',
+        'monthsLate',
+        'months_late',
+      ].filter((key) => input[key] !== undefined);
       const priceCentsPerKg = DEFAULT_CULL_PRICE_CENTS_PER_KG[speciesId] ?? 0;
+      if (herd !== undefined) {
+        const quote = cullQuoteForHerd(state, herd, context);
+        return {
+          state,
+          code: 'OK',
+          data: {
+            speciesId: herd.speciesId,
+            herdId: herd.id,
+            priceCentsPerKg,
+            ...quote,
+            ignoredArgs,
+            enablingTool: 'manage_livestock action:sell',
+          },
+        };
+      }
+      // Without a named herd there is no state to derive class or lateness
+      // from, so quote the species default schedule and echo any caller
+      // weight/class/timing as ignored.
+      const avgWeightKg = DEFAULT_CULL_WEIGHT_KG[speciesId] ?? 0;
       const basePriceCentsPerHead = defaultCullPriceCentsPerHead({
         speciesId,
         avgWeightKg,
         priceCentsPerKg,
       });
-      const cullClass = stringArgAny(input, 'cullClass');
       const curve = cullPriceCurve({
-        ...(cullClass.length === 0 ? {} : { cullClass }),
         basePriceCentsPerHead,
-        monthsLate: numberArg(input, 'monthsLate', 0),
+        monthsLate: 0,
       });
       return {
         state,
         code: 'OK',
         data: {
           speciesId,
-          herdId: herd?.id ?? null,
+          herdId: null,
+          avgWeightKg,
           priceCentsPerKg,
           ...curve,
-          enablingTool: 'cull_livestock',
+          ignoredArgs,
+          enablingTool: 'manage_livestock action:sell',
         },
       };
     },
@@ -593,14 +972,26 @@ const getAuctionQuote: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state. Pass machineId for a machine or speciesId and head for livestock.',
-    inputSchema: schemaWithExtraArgs('get_auction_quote', 'markets', {
-      machineId: { type: 'string' },
-      machine_id: { type: 'string' },
-      head: { type: 'number' },
-      speciesId: { type: 'string' },
-      species: { type: 'string' },
-    }),
+      'Deterministic pre-listing auction estimate: engine gross from state-derived book, condition and hours, net settlement fees and a bid ladder, without mutating state. Pass machineId for a machine or speciesId/head for livestock. For livestock the quote uses the same book value, welfare multiplier, seeded ladder and reserve basis as `manage_livestock action=auction`, and accepts herdId and reserveBasis (book|premium).',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        machineId: { type: 'string' },
+        machine_id: { type: 'string' },
+        head: { type: 'number' },
+        speciesId: { type: 'string' },
+        species: { type: 'string' },
+        herdId: { type: 'string' },
+        herd_id: { type: 'string' },
+        reserveBasis: {
+          type: 'string',
+          enum: ['book', 'premium'],
+          description:
+            'Published reserve basis used by the ring; book is 85% of book value, premium sits above the bid band.',
+        },
+      },
+    },
     invoke: (state, args, context) => {
       const input = asRecord(args);
       const machineId = stringArgAny(input, 'machineId', 'machine_id');
@@ -622,7 +1013,19 @@ const getAuctionQuote: Entry = {
         );
         // F49-02: the pre-listing estimate and the settlement use one shared
         // valuation authority; the persisted NAV resale mark caps the hammer.
-        const quote = machineryAuctionQuoteFor(state, machine, seed);
+        const liveListing = (state.machineAuctions ?? []).find(
+          (listing) =>
+            listing.machineId === machineId &&
+            (listing.status === 'open' ||
+              listing.status === 'relisted' ||
+              listing.status === 'not_sold'),
+        );
+        const quote = machineryAuctionQuoteFor(
+          state,
+          machine,
+          seed,
+          liveListing?.relistCount ?? 0,
+        );
         return {
           state,
           code: 'OK',
@@ -634,6 +1037,9 @@ const getAuctionQuote: Entry = {
             grossCents: quote.grossCents,
             uncappedGrossCents: quote.uncappedGrossCents,
             cappedByAuthority: quote.cappedByAuthority,
+            authorityCeilingCents: quote.authorityCeilingCents,
+            wearPct: quote.wearPct,
+            agingPct: quote.agingPct,
             noisePct: quote.noisePct,
             settlement: quote.settlement,
             valuationBasis: 'persisted_nav_resale_plus_bounded_noise',
@@ -643,24 +1049,110 @@ const getAuctionQuote: Entry = {
         };
       }
       const speciesId = stringArgAny(input, 'speciesId', 'species');
-      const referenceCents = defaultCullPriceCentsPerHead({
-        speciesId: speciesId.length === 0 ? 'dairy_cow' : speciesId,
-      });
-      const bids = auctionBidsFromPrice({
-        head: Math.max(1, Math.floor(head)),
-        priceCentsPerHead: referenceCents,
-        seedDraws: [0.25, 0.5, 0.75],
+      const herdIdArg = stringArgAny(input, 'herdId', 'herd_id');
+      const headCount = Math.max(1, Math.floor(head));
+      const selectedHerd =
+        herdIdArg.length > 0
+          ? state.livestock.find((candidate) => candidate.id === herdIdArg)
+          : speciesId.length > 0
+            ? state.livestock.find(
+                (candidate) => candidate.speciesId === speciesId,
+              )
+            : state.livestock[0];
+      const reserveBasisArg = stringArg(input, 'reserveBasis');
+      if (
+        reserveBasisArg !== '' &&
+        reserveBasisArg !== 'book' &&
+        reserveBasisArg !== 'premium'
+      ) {
+        return {
+          state,
+          code: 'VALIDATION_ERROR',
+          data: { reserveBasis: reserveBasisArg, allowed: ['book', 'premium'] },
+        };
+      }
+      const reserveBasis: AuctionReserveBasis =
+        reserveBasisArg === 'premium' ? 'premium' : 'book';
+      if (selectedHerd === undefined) {
+        const referenceCents = defaultCullPriceCentsPerHead({
+          speciesId: speciesId.length === 0 ? 'dairy_cow' : speciesId,
+        });
+        return {
+          state,
+          code: 'OK',
+          data: {
+            kind: 'livestock',
+            head: headCount,
+            referenceCentsPerHead: referenceCents,
+            bids: auctionBidsFromPrice({
+              head: headCount,
+              priceCentsPerHead: referenceCents,
+              seedDraws: [0.25, 0.5, 0.75],
+            }),
+            fees: auctionFeeSchedule({ head: headCount }),
+            reserveBasis,
+            reserveCentsPerHead: Math.round(
+              referenceCents *
+                (reserveBasis === 'premium' ? 1 : AUCTION_RESERVE_FRACTION),
+            ),
+            enablingTool: 'manage_livestock',
+            enablingArgs: { action: 'auction', headCount },
+            note: 'no owned herd matched; quote uses the published default cull price',
+          },
+        };
+      }
+      // Same seeded draws, book authority, welfare multiplier and spread as
+      // the live ring, so the pre-sale quote is the ladder that settles.
+      const draws = [0, 1, 2].map((index) =>
+        uniform(
+          seed,
+          'livestock',
+          state.clock.day,
+          rngPhaseCoordinate(
+            state.clock.yearIndex,
+            state.clock.phase,
+            'auction',
+            selectedHerd.id,
+          ),
+          index,
+        ),
+      );
+      const pricing = auctionLotPricing({
+        state,
+        herd: selectedHerd,
+        head: headCount,
+        seedDraws: draws,
+        reserveBasis,
+        ...(context?.catalog === undefined ? {} : { catalog: context.catalog }),
       });
       return {
         state,
         code: 'OK',
         data: {
           kind: 'livestock',
-          head: Math.max(1, Math.floor(head)),
-          referenceCentsPerHead: referenceCents,
-          bids,
-          fees: auctionFeeSchedule({ head: Math.max(1, Math.floor(head)) }),
-          enablingTool: 'cull_livestock',
+          herdId: selectedHerd.id,
+          speciesId: selectedHerd.speciesId,
+          head: headCount,
+          referenceCentsPerHead: pricing.welfareAdjustedBaseCentsPerHead,
+          baseCentsPerHead: pricing.baseCentsPerHead,
+          bids: pricing.bids,
+          appliedBidSpreadFraction: pricing.spreadFraction,
+          reserveCentsPerHead: pricing.reserveCentsPerHead,
+          reserveBasis: pricing.reserveBasis,
+          welfareMultiplier: pricing.welfareMultiplier,
+          ...(pricing.carcassGrade === null
+            ? {}
+            : {
+                carcassGrade: pricing.carcassGrade,
+                gradeMultiplier: pricing.gradeMultiplier,
+              }),
+          fees: auctionFeeSchedule({ head: headCount }),
+          enablingTool: 'manage_livestock',
+          enablingArgs: {
+            action: 'auction',
+            herdId: selectedHerd.id,
+            headCount,
+          },
         },
       };
     },
@@ -734,10 +1226,16 @@ const getFuturesPositions: Entry = {
     phase: '*',
     readOnly: true,
     description:
-      'Book of open futures positions with current engine marks, unrealized P&L, maintenance floor and expiry from live market state.',
+      'Book of open futures positions with current engine marks, unrealized P&L, maintenance floor and expiry from live market state. Unrealized P&L is marked to market in NAV nightly; cash settles only at close, expiry or forced liquidation.',
     invoke: (state) => {
       const market = state.market;
       const positions = market?.positions ?? [];
+      const nightly = new Map(
+        nightlyPositionMarks(state, state.clock).map((row) => [
+          row.positionId,
+          row,
+        ]),
+      );
       const rows = positions.map((position) => {
         const markCents = market
           ? futuresMarkPriceCents(
@@ -748,28 +1246,46 @@ const getFuturesPositions: Entry = {
             )
           : position.entryPriceCents;
         const notional = markCents * position.quantityBu;
+        const night = nightly.get(position.id);
         return {
           ...position,
           markCents,
           unrealizedPnlCents:
-            position.side === 'long'
+            night?.pnlCents ??
+            (position.side === 'long'
               ? (markCents - position.entryPriceCents) * position.quantityBu
-              : (position.entryPriceCents - markCents) * position.quantityBu,
+              : (position.entryPriceCents - markCents) * position.quantityBu),
           initialMarginAtMarkCents: Math.round(
             notional * FUTURES_INITIAL_MARGIN_RATE,
           ),
           marginBasis: 'mark',
-          maintenanceFloorCents: market
-            ? futuresMaintenanceFloorCents(state, position, markCents)
-            : Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE),
+          maintenanceFloorCents:
+            night?.marginFloorCents ??
+            (market
+              ? futuresMaintenanceFloorCents(state, position, markCents)
+              : Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE)),
+          marginCallRisk:
+            position.marginCents + (night?.pnlCents ?? 0) <
+            (night?.marginFloorCents ??
+              (market
+                ? futuresMaintenanceFloorCents(state, position, markCents)
+                : Math.round(notional * FUTURES_MAINTENANCE_MARGIN_RATE))),
         };
       });
+      const hasMarginCall = rows.some(
+        (row) => row.marginCallDeadlineDay !== undefined,
+      );
       return {
         state,
         code: 'OK',
         data: {
           positions: rows,
-          enablingTool: 'close_position',
+          enablingTool:
+            rows.length === 0
+              ? 'buy_futures'
+              : hasMarginCall
+                ? 'deposit_futures_margin'
+                : 'close_position',
         },
       };
     },
@@ -805,18 +1321,34 @@ const getContractTerms: Entry = {
           spotCents,
           offerCents: forwardOfferPriceCents(spotCents),
           feeBands: contractFeeBandMenu(),
+          effectiveMinimumPriceFeeCentsPerBu:
+            effectiveMinimumPriceFeeCentsPerBu(
+              contract.priceCentsPerUnit || spotCents,
+            ),
           enablingTool: 'roll_forward_contract',
+          enablingTools: [
+            'roll_forward_contract',
+            'cancel_forward_contract',
+            'claim_force_majeure',
+            'file_force_majeure',
+          ],
         };
       });
       const zeroTicks = state.forceMajeure?.zeroTicks ?? 0;
       const windowTicks = state.forceMajeure?.windowTicks ?? 0;
+      const inspectorSignoff =
+        (state.programsState?.applications ?? []).some((entry) =>
+          entry.startsWith('safety_inspection_done:'),
+        ) || state.notices.some((n) => n.code === 'SAFETY_INSPECTION_DONE');
+      const weatherRecord = windowTicks > 0 && zeroTicks >= windowTicks;
+      const expired =
+        state.forceMajeure === undefined
+          ? false
+          : forceMajeureRecordExpired(state.forceMajeure, state.clock);
       const claim = forceMajeureClaimStatus({
-        filed: state.forceMajeure?.filed === true,
-        inspectorSignoff:
-          (state.programsState?.applications ?? []).some((entry) =>
-            entry.startsWith('safety_inspection_done:'),
-          ) || state.notices.some((n) => n.code === 'SAFETY_INSPECTION_DONE'),
-        weatherRecord: windowTicks > 0 && zeroTicks >= windowTicks,
+        filed: state.forceMajeure?.filed === true && !expired,
+        inspectorSignoff,
+        weatherRecord,
       });
       void input;
       return {
@@ -824,8 +1356,22 @@ const getContractTerms: Entry = {
         code: 'OK',
         data: {
           contracts: rows,
-          claim,
+          feeBands: contractFeeBandMenu(),
+          claim: {
+            ...claim,
+            inspectorSignoff,
+            weatherRecord,
+            expired,
+            filingTool: 'file_force_majeure',
+            appealTool: 'claim_force_majeure',
+          },
           enablingTool: 'cancel_forward_contract',
+          enablingTools: [
+            'roll_forward_contract',
+            'cancel_forward_contract',
+            'claim_force_majeure',
+            'file_force_majeure',
+          ],
         },
       };
     },
@@ -854,11 +1400,19 @@ const getContractSettlement: Entry = {
         buyer: contract.buyer,
         pricingVariant: contract.pricingVariant ?? contract.type ?? 'forward',
         priceCentsPerUnit: contract.priceCentsPerUnit,
+        standingMultiplier: contract.receipt?.standingMultiplier ?? null,
+        standingAdjustedPriceCents:
+          contract.receipt?.standingAdjustedPriceCents ?? null,
+        signingFeeCents: contract.signingFeeCents ?? 0,
         deliveredQuantity: contract.deliveredQuantity,
         grossDeliveredQuantity: contract.grossDeliveredQuantity ?? null,
         scaleShrinkQuantity: contract.scaleShrinkQuantity ?? 0,
         dryingFeeCents: contract.dryingFeeCents ?? 0,
         shortfallQuantity: contract.shortfallQuantity,
+        shortfallBuybackSpotCents:
+          contract.receipt?.shortfallBuybackSpotCents ?? null,
+        shortfallAdderCentsPerUnit:
+          contract.receipt?.shortfallAdderCentsPerUnit ?? null,
         settlementCents: contract.settlementCents,
         receivableCents: contract.receivableCents ?? 0,
         status: contract.status,
@@ -895,23 +1449,28 @@ const getResidueStatus: Entry = {
       const lots = state.inventory.filter(
         (lot) => lot.productId === productId && lot.quantity > 0,
       );
-      const sourceHerdIds = lots.flatMap((lot) => {
-        const originHerdId = lot.origin?.herdId;
-        return [originHerdId, lot.sourceHerdId].filter(
-          (id): id is string => typeof id === 'string' && id.length > 0,
-        );
-      });
+      const aggregateWithdrawal = matchingWithdrawalActive(
+        state.livestock,
+        productId,
+        state.clock.ticks,
+      );
       const outcome = residueTestAcrossLots({
         seed: seedFor(context),
         productId,
         clock: state.clock,
-        withdrawalActive: matchingWithdrawalActive(
-          state.livestock,
-          productId,
-          state.clock.ticks,
-          sourceHerdIds,
-        ),
+        withdrawalActive: aggregateWithdrawal,
         lots,
+        withdrawalActiveForLot: (lot) => {
+          const probe = lotWithdrawalProbe(
+            state.livestock,
+            lot,
+            state.clock.ticks,
+            state.inventory,
+          );
+          return probe.lineageComplete
+            ? probe.withdrawalActive
+            : aggregateWithdrawal;
+        },
       });
       return {
         state,
@@ -919,6 +1478,7 @@ const getResidueStatus: Entry = {
         data: {
           productId,
           required: residueTestRequired(productId),
+          residueTestFeeCents: RESIDUE_TEST_FEE_CENTS,
           ...outcome,
           enablingTool: 'sell_product',
         },
@@ -1049,6 +1609,17 @@ const getDisasterAidStatus: Entry = {
     readOnly: true,
     description:
       'Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.',
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        kind: {
+          type: 'string',
+          enum: ['feed', 'grazing'],
+          description: 'Disaster-aid kind to inspect (defaults to feed).',
+        },
+      },
+    },
     invoke: (state, args) => {
       const input = asRecord(args);
       const kind = stringArgAny(input, 'kind') || 'feed';

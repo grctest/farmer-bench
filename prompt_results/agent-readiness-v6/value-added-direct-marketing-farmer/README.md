@@ -7,20 +7,56 @@ shelf life, and sells finished goods through direct/CSA/food-hub and specialty c
 Re-derived from current source on 2026-12-28. Target prompt:
 `prompts/scenario-prompts/10-value-added-direct-marketing-farmer.md`.
 
-## Fixed configuration for this audit
+## Implementation status (2026-12-31)
+
+**Overall verdict: Fully functional.**
+
+All nine findings (VA-01..VA-09) have been implemented and verified against current
+source with targeted tests (see [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md)). No fixed-seed 365-day dispatcher probe was
+executed; runtime behaviour is source-verified and unit-tested, not a full-season
+runtime probe.
+
+- **Technical support: Fully functional.** Post-harvest and processing line
+  decommission/rebuild, shelf-life/night expiry, finished-good sale gates, cold
+  holding, deadlines, specialty routing, limit orders, and post-harvest expiry
+  alerts are all reachable from the public tool surface and covered by
+  regression tests.
+- **Economic calibration: positive contribution and <365-day payback.** After
+  recalibrating `PROCESSING_LINES` and the `processed_goods` catalog row, every
+  milk, produce and meat line clears its catalog raw input plus labour/energy and
+  recovers its capital inside 365 days at full daily capacity (source-derived
+  arithmetic; cheese register price 11,000 c/kg, butter 13,500 c/kg). A
+  fixed-seed 365-day run remains a follow-up operator probe, not an open finding.
+
+### Fixed configuration (for any follow-up probe)
 
 | Setting | Value |
 |---|---|
-| Seed | `value-added-direct-audit` (chosen for any follow-up probe; not executed) |
+| Seed | `value-added-direct-audit` |
 | Ruleset | `standard` |
 | Opening scenario | `paired-standard` (standard opening farm) |
 | Horizon | 365 days / 1,460 ticks |
 | Evidence classes used | `source-verified`, `source-derived arithmetic`, `historical` |
 
-No fixed-seed dispatcher probe was run: runtime behaviour is recorded as **not re-probed**.
-Committed artifacts and earlier audit folders were used only as leads.
+| Finding | Severity | Status (2026-12-31) |
+|---|---|---|
+| VA-01 | Critical | Implemented and verified — persisted `lineHighWater`, structure-id floor, invariant, tests |
+| VA-02 | High | Implemented and verified — cheese 11,000 c/kg in constant + catalog; payback test |
+| VA-03 | Medium | Implemented and verified — `record_isolation` returns `UNKNOWN_FIELD` / `UNKNOWN_LOT` (verified in current source and tests) |
+| VA-04 | Medium | Implemented and verified — `manage_storage action=hold_finished_good` + status exposure |
+| VA-05 | Medium | Implemented and verified — stale deadline mirrors pruned; enabling tools mapped |
+| VA-06 | Medium | Implemented and verified — processed lots redirect to `sell_direct` / `sell_product` after sale-gate checks |
+| VA-07 | Low | Implemented and verified — expiry-day alerts/status name disposal; disposal precondition aligned |
+| VA-08 | Low | Implemented and verified — processed limit orders rejected with redirect |
+| VA-09 | Low | Implemented and verified — post-harvest alert uses `gradedLotExpired` and disposal hint |
 
-## Overall verdict
+## Pre-remediation snapshot (2026-12-28 audit)
+
+The tables and evidence below are the original 2026-12-28 audit snapshot, preserved
+for history. They do not describe current state; see Implementation status above.
+
+### Pre-remediation overall verdict (2026-12-28)
 
 **Partially functional.**
 
@@ -36,7 +72,7 @@ Committed artifacts and earlier audit folders were used only as leads.
   and `curing` show healthy contribution margins. A fixed-seed 365-day run was not executed, so
   no persona profitability claim is made.
 
-## Stage verdicts
+## Pre-remediation stage verdicts (2026-12-28)
 
 | Stage | Verdict | Headline |
 |---|---|---|
@@ -48,7 +84,7 @@ Committed artifacts and earlier audit folders were used only as leads.
 | 6 Marketing | Partially functional | `sell_direct`/`sell_product` enforce gates and ignore caller price; specialty settlement cannot price `processed_*` lots; `record_isolation` silently no-ops on unknown ids. |
 | 7 Profit | Partially functional | Ledger and NAV are coherent; butter is structurally loss-making and cheese is payback-infeasible in one year at register price. |
 
-## Findings (ranked)
+## Pre-remediation findings (2026-12-28)
 
 | ID | Severity | Finding |
 |---|---|---|

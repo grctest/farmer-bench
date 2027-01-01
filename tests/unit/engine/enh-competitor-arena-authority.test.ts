@@ -120,26 +120,59 @@ describe('competitor arena is engine-reported', () => {
     const definitions = new Map(
       arenaCatalog.competitors.map((definition) => [definition.id, definition]),
     );
+    const firstSlot = arena.elevatorSlots?.[0];
+    // Per-owner rows reconcile to the capped pooled slot total instead of
+    // re-publishing uncapped declared shares.
+    expect(
+      summary.bookedUnitsByOwner.reduce(
+        (total, owner) => total + owner.bookedUnits,
+        0,
+      ),
+    ).toBe(firstSlot?.bookedUnits);
     for (const owner of summary.bookedUnitsByOwner) {
       const definition = definitions.get(owner.ownerId);
       if (definition === undefined) throw new Error('unknown owner');
-      expect(owner.bookedUnits).toBe(competitorBookedUnits(definition));
+      expect(owner.bookedUnits).toBeLessThanOrEqual(
+        competitorBookedUnits(definition),
+      );
     }
+    const orchard = summary.bookedUnitsByOwner.find(
+      (owner) => owner.ownerId === 'npc-orchard',
+    );
+    expect(orchard?.bookedUnits ?? 0).toBeGreaterThan(0);
+    expect(orchard?.bookedUnits ?? 0).toBeLessThan(
+      competitorBookedUnits(
+        definitions.get(
+          'npc-orchard',
+        ) as (typeof arenaCatalog.competitors)[number],
+      ),
+    );
     const totalShare = summary.bookedUnitsByOwner.reduce(
       (total, owner) => total + owner.sharePct,
       0,
     );
     expect(Math.abs(totalShare - 100)).toBeLessThan(0.02);
     // A forged arena row moves the summary: the arena is the only input.
-    const forged = {
-      ...arena,
-      competitors: (arena.competitors ?? []).map((row, index) =>
-        index === 0 ? { ...row, contractorCapacityPct: 100 } : row,
-      ),
-    };
+    const forged = createCompetitorArenaState(
+      {
+        ...arenaCatalog,
+        competitors: arenaCatalog.competitors.map((definition, index) =>
+          index === 0
+            ? { ...definition, contractor_capacity_pct: 100 }
+            : definition,
+        ),
+      },
+      'arena-summary',
+    );
     expect(
       competitorArenaSummary(forged).bookedUnitsByOwner[0]?.bookedUnits,
-    ).toBe(5_000);
+    ).toBeGreaterThan(summary.bookedUnitsByOwner[0]?.bookedUnits ?? 0);
+    expect(
+      competitorArenaSummary(forged).bookedUnitsByOwner.reduce(
+        (total, owner) => total + owner.bookedUnits,
+        0,
+      ),
+    ).toBe(forged.elevatorSlots?.[0]?.bookedUnits);
     expect(competitorArenaSummary(undefined).contractorSource).toBe(
       'seeded_regional_market',
     );
@@ -379,8 +412,9 @@ describe('NO-17 NPC NAV has an economic downside path', () => {
       const navs = (state.competitors?.competitors ?? []).map(
         (row) => row.navCents ?? 0,
       );
-      downDays += navs.filter((nav, index) => nav < (previous[index] ?? nav))
-        .length;
+      downDays += navs.filter(
+        (nav, index) => nav < (previous[index] ?? nav),
+      ).length;
       previous = navs;
     }
     expect(downDays).toBeGreaterThan(0);

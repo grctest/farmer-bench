@@ -28,6 +28,7 @@ function blockState(cropId: 'strawberry' | 'apple'): FarmState {
   void _stand;
   return {
     ...base,
+    clock: { ...base.clock, day: 200 },
     fields: base.fields.map((candidate) =>
       candidate.id === FIELD
         ? {

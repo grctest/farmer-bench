@@ -1,7 +1,9 @@
+import { existsSync } from 'node:fs';
 import { groupBy, mapValues } from 'remeda';
 import { loadCatalogBundle } from '../catalog/loader.ts';
 import type { HarnessFault } from '../core/errors.ts';
 import type { FallbackWarning } from '../core/fallback-warnings.ts';
+import type { ConsultationEvidenceSummary } from '../engine/consultation.ts';
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState } from '../engine/state/types.ts';
@@ -12,11 +14,17 @@ import { redactProviderText } from '../providers/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import type { sessionOperatorTelemetry } from '../runner/dispatcher.ts';
 import { MAX_PARALLEL_RUNS_CAP } from '../runner/limits.ts';
-import { isRankable, isSmallRankedSample } from '../runner/rankability.ts';
+import {
+  countRankedSamples,
+  type DelegatedReviewVerification,
+  isRankable,
+  isSmallRankedSample,
+} from '../runner/rankability.ts';
 import { medianTerminalNavCents } from '../runner/results.ts';
 import { ProviderSemaphore } from '../runner/semaphore.ts';
 import type { Stance } from '../runner/stance.ts';
 import type { StewardshipReport } from '../runner/stewardship.ts';
+import type { RelativeNavEvidence } from '../validity/competitors.ts';
 import {
   AttemptHarnessFailure,
   attemptRunConfigIdentity,
@@ -25,16 +33,16 @@ import {
   recordHarnessFailure,
 } from './attempt.ts';
 import {
+  assertCommonSeasonSeedSet,
   assertSeasonCloseable,
   completeSeasonAttempt,
   failSeasonAttempt,
   replaceHarnessFailedAttempt,
   type SeasonFailureClass,
   type SeasonModelAttempt,
-  sealSeasonArchives,
   startSeasonAttempt,
 } from './manager.ts';
-import { writeSeasonManifest } from './manifests.ts';
+import { readSeasonManifest, writeSeasonManifest } from './manifests.ts';
 import { appendSeasonProgress, readResumableManifests } from './progress.ts';
 
 export { seasonFailureClass } from './attempt.ts';
@@ -46,22 +54,27 @@ export { seasonFailureClass } from './attempt.ts';
  */
 export interface AttemptRunConfigIdentity {
   readonly horizonDays: number;
+  readonly sessionSpanDays: number;
   readonly difficulty: string;
   readonly observability: string;
   readonly perturbation: string | null;
   readonly rulesHash: string;
   readonly catalogHash: string;
+  /** Source/provisional register digest the run's tagged constants came from. */
+  readonly catalogProvenanceHash?: string;
   readonly scoringHash: string;
 }
 
 /** Fields compared field-by-field when a season is resumed. */
 export const RUN_CONFIG_IDENTITY_FIELDS = [
   'horizonDays',
+  'sessionSpanDays',
   'difficulty',
   'observability',
   'perturbation',
   'rulesHash',
   'catalogHash',
+  'catalogProvenanceHash',
   'scoringHash',
 ] as const satisfies readonly (keyof AttemptRunConfigIdentity)[];
 
@@ -86,8 +99,12 @@ export interface AttemptManifest {
   readonly navBasis: NavBasis;
   /** Failed attempts are preserved for audit but excluded from rankings. */
   readonly excludedFromRanking: boolean;
+  /** Delegated-review telemetry that fed the rankability exclusion. */
+  readonly delegatedReview?: DelegatedReviewVerification;
   readonly openingNavCents: number;
   readonly stateHash: string;
+  /** Canonical hash of the opening state the model started from. */
+  readonly startStateHash?: string;
   readonly transcriptRounds: number;
   /** Simulated days actually crossed by the attempt. */
   readonly simulatedDays?: number;
@@ -134,6 +151,13 @@ export interface AttemptManifest {
   readonly archiveDigest?: string;
   /** Harness-crash evidence (present only for `harness_error` attempts). */
   readonly harnessError?: string;
+  /** Invariant-hub evidence: full checks observed during the attempt plus the
+   * terminal per-domain verdict summary. */
+  readonly invariant?: {
+    readonly checks: number;
+    readonly failures: number;
+    readonly finalVerdictsOk: boolean;
+  };
   /** Typed tool-handler harness faults observed during the attempt. */
   readonly harnessErrors?: readonly HarnessFault[];
   /** Non-fatal telemetry/observer warnings retained for diagnosis. */
@@ -142,10 +166,17 @@ export interface AttemptManifest {
   readonly warnings?: readonly FallbackWarning[];
   /** Operator telemetry (tool/error counts, queue depth) from the session. */
   readonly operatorTelemetry?: ReturnType<typeof sessionOperatorTelemetry>;
+  /** Paid-consultation evidence: fees, resolutions, scopes, cap and latency. */
+  readonly consultations?: ConsultationEvidenceSummary;
   /** Snapshot/replay granularity used by this attempt. */
   readonly snapshotPolicy?: 'phase' | 'nightly';
   /** Run-config identity; resume refuses a manifest without an exact match. */
   readonly runConfigIdentity?: AttemptRunConfigIdentity;
+  /**
+   * Relative-NAV context beside the farm score (neighbour board evidence, never
+   * an official leaderboard row). Present when the run carried an NPC arena.
+   */
+  readonly relativeNav?: RelativeNavEvidence;
 }
 
 // @lat: [[season-workflows#Season workflows#Cost and closure reporting]]
@@ -168,6 +199,8 @@ export interface OrchestrationOptions
   /** Committed season identity used in sealed provenance. */
   readonly seasonCommitment?: string;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
+  /** Full invariant hub after every tick instead of the Night-close cadence. */
+  readonly validateAlways?: boolean;
   /** Run provider preflight before the matrix (default true). */
   readonly preflight?: boolean;
   /** Bound for each provider discovery/preflight call (default 30s). */
@@ -195,9 +228,7 @@ export interface SeasonModelPreflight {
 export interface OrchestrationResult {
   readonly attempts: readonly SeasonModelAttempt[];
   readonly manifests: readonly AttemptManifest[];
-  readonly medianNavCentsByModel: Readonly<
-    Record<string, MedianNavByModel>
-  >;
+  readonly medianNavCentsByModel: Readonly<Record<string, MedianNavByModel>>;
   /** Persisted manifest path, or null when orchestration ran without a data dir. */
   readonly manifestPath: string | null;
   /** Effective concurrency after the hard cap, recorded in provenance. */
@@ -219,7 +250,12 @@ export async function orchestrateSeason(
   resolveAdapter: (modelKey: string) => ProviderAdapter,
   options: OrchestrationOptions,
 ): Promise<OrchestrationResult> {
-  const maxParallel = options.maxParallelRuns ?? readMaxParallelRuns(options);
+  if (options.resume === true && options.dataDir === undefined) {
+    throw new RangeError(
+      'season resume requires a data directory; pass dataDir when resume is true',
+    );
+  }
+  const maxParallel = options.maxParallelRuns ?? 1;
   if (!Number.isSafeInteger(maxParallel) || maxParallel < 1) {
     throw new RangeError('max parallel runs must be a positive safe integer');
   }
@@ -240,15 +276,32 @@ export async function orchestrateSeason(
   );
   const catalog = await loadCatalogBundle();
   const requestedIdentity = attemptRunConfigIdentity(catalog, options, days);
+  const requestedBaseSeeds = declaredBaseSeeds(ordered);
+  if (
+    options.resume === true &&
+    options.dataDir !== undefined &&
+    ordered[0] !== undefined &&
+    requestedBaseSeeds.length > 0
+  ) {
+    const previousBaseSeeds = await readPreviousBaseSeeds(
+      options.dataDir,
+      ordered[0].seasonId,
+    );
+    if (previousBaseSeeds !== undefined) {
+      // A committed seed set cannot be reseeded, rerolled or reordered; the
+      // ordered comparison makes a seed-list reorder a hard resume failure.
+      assertCommonSeasonSeedSet(previousBaseSeeds, requestedBaseSeeds);
+    }
+  }
   const resumed =
     options.resume === true &&
     options.dataDir !== undefined &&
     ordered[0] !== undefined
       ? await readResumableManifests(options.dataDir, ordered[0].seasonId)
       : new Map<string, AttemptManifest>();
-  // A resumed attempt keeps its recorded span and run config; mixing either
-  // in one season would compare different tasks under one median.
-  const requestedSpan = Math.max(1, Math.floor(options.sessionSpanDays ?? 1));
+  // A resumed attempt keeps its run config (horizon, knobs and session span);
+  // mixing any of them in one season would compare different tasks under one
+  // median.
   for (const manifest of resumed.values()) {
     const identity = manifest.runConfigIdentity;
     if (identity === undefined) {
@@ -262,15 +315,6 @@ export async function orchestrateSeason(
           `Cannot resume season with a changed ${field}: ${manifest.runId} ran with ${String(identity[field])}`,
         );
       }
-    }
-    // Harness-failure manifests carry no model settings and never rank, so
-    // only scored attempts constrain the resumed span.
-    if (manifest.modelSettings === undefined) continue;
-    const resumedSpan = manifest.modelSettings.sessionSpanDays ?? 1;
-    if (resumedSpan !== requestedSpan) {
-      throw new RangeError(
-        `Cannot resume season with session span ${requestedSpan}: ${manifest.runId} ran with ${resumedSpan}`,
-      );
     }
   }
   const working = ordered.filter((attempt) => !resumed.has(attempt.runId));
@@ -319,6 +363,10 @@ export async function orchestrateSeason(
   let live: readonly SeasonModelAttempt[] = [...attempts];
   const progressErrors: string[] = [];
   const progressTerminal = new Set<string>();
+  const isTerminalProgress = (
+    status: 'started' | 'completed' | 'failed' | 'interrupted',
+  ): boolean =>
+    status === 'completed' || status === 'failed' || status === 'interrupted';
   const recordProgress = async (event: {
     readonly attempt: SeasonModelAttempt;
     readonly status: 'started' | 'completed' | 'failed' | 'interrupted';
@@ -345,19 +393,21 @@ export async function orchestrateSeason(
         ...(event.message === undefined ? {} : { message: event.message }),
         ...(event.manifest === undefined ? {} : { manifest: event.manifest }),
       });
-      if (
-        event.status === 'completed' ||
-        event.status === 'failed' ||
-        event.status === 'interrupted'
-      ) {
-        progressTerminal.add(event.attempt.runId);
-      }
     } catch (error) {
+      // A terminal transition that cannot be durably journaled breaks crash
+      // recovery: a resume would re-run or lose the attempt. Fail closed.
+      if (isTerminalProgress(event.status)) {
+        throw new SeasonProgressWriteError(event.attempt.runId, error);
+      }
       progressErrors.push(
         `${event.attempt.runId}: ${
           error instanceof Error ? error.message : String(error)
         }`,
       );
+      return;
+    }
+    if (isTerminalProgress(event.status)) {
+      progressTerminal.add(event.attempt.runId);
     }
   };
   const outcomes: (
@@ -429,6 +479,9 @@ export async function orchestrateSeason(
         release();
       }
     } catch (error) {
+      // A journal write failure is not an attempt outcome: let it fail the
+      // season instead of being mislabelled as a harness error.
+      if (error instanceof SeasonProgressWriteError) throw error;
       // A harness exception is recorded once as evidence, never retried.
       const failure =
         error instanceof AttemptHarnessFailure ? error : undefined;
@@ -514,7 +567,7 @@ export async function orchestrateSeason(
     const archivePath =
       'archivePath' in outcome && outcome.archivePath !== undefined
         ? outcome.archivePath
-        : manifest.runId;
+        : (manifest.archivePath ?? manifest.runId);
     live = startSeasonAttempt(live, outcome.attempt.runId);
     const failureClass = manifest.failureClass;
     live =
@@ -566,14 +619,30 @@ export async function orchestrateSeason(
         : 0,
   );
   // The close-time retention contract (a harness error needs a started or
-  // finished same-seed replacement) is not optional. The archive-content
-  // reader only decides how archive bytes are sealed, not whether the season
-  // may close at all.
-  assertSeasonCloseable(live);
-  const archiveContentSeal =
-    options.archiveContentReader === undefined
-      ? undefined
-      : await closeSeasonArchiveContent(live, options.archiveContentReader);
+  // finished same-seed replacement) is not optional. Archive existence is
+  // verified at close; the content reader additionally binds archive bytes.
+  const archiveExists = options.dataDir === undefined ? undefined : existsSync;
+  let archiveContentSeal: string | undefined;
+  if (options.archiveContentReader === undefined) {
+    assertSeasonCloseable(live, undefined, archiveExists);
+  } else {
+    const contents = await readSeasonArchiveContents(
+      live,
+      options.archiveContentReader,
+    );
+    const readArchiveContent = (archivePath: string): string => {
+      const content = contents.get(archivePath);
+      if (content === undefined) {
+        throw new Error(`No archive content available for ${archivePath}`);
+      }
+      return content;
+    };
+    archiveContentSeal = assertSeasonCloseable(
+      live,
+      readArchiveContent,
+      archiveExists,
+    ).archiveSeal;
+  }
   const manifestPath =
     options.dataDir === undefined
       ? null
@@ -583,6 +652,7 @@ export async function orchestrateSeason(
           manifests,
           options.manifestGeneratedAt,
           archiveContentSeal,
+          requestedBaseSeeds,
         );
   return {
     attempts: live,
@@ -597,10 +667,10 @@ export async function orchestrateSeason(
   };
 }
 
-async function closeSeasonArchiveContent(
+async function readSeasonArchiveContents(
   attempts: readonly SeasonModelAttempt[],
   readContent: (path: string) => Promise<Uint8Array>,
-): Promise<string> {
+): Promise<Map<string, string>> {
   const contents = new Map<string, string>();
   for (const path of new Set(
     attempts
@@ -611,14 +681,7 @@ async function closeSeasonArchiveContent(
   )) {
     contents.set(path, new TextDecoder().decode(await readContent(path)));
   }
-  const readArchiveContent = (archivePath: string): string => {
-    const content = contents.get(archivePath);
-    if (content === undefined) {
-      throw new Error(`No archive content available for ${archivePath}`);
-    }
-    return content;
-  };
-  return sealSeasonArchives(attempts, readArchiveContent).archiveSeal;
+  return contents;
 }
 
 /**
@@ -641,9 +704,24 @@ async function preflightModels(
     let adapter: ProviderAdapter;
     try {
       adapter = resolveAdapter(modelKey);
-    } catch {
-      // Adapter construction failures are recorded per attempt as harness
-      // errors; they must not abort the rest of the matrix here.
+    } catch (error) {
+      // A model whose adapter cannot even be constructed has failed preflight:
+      // the matrix must abort before any attempt runs.
+      results[modelKey] = {
+        provider: 'unknown',
+        modelKey,
+        ok: false,
+        errors: [
+          redactProviderText(
+            error instanceof Error ? error.message : String(error),
+            secrets,
+          ),
+        ],
+        warnings: [],
+        contextTokens: null,
+        contextSource: 'unknown',
+        supportsTools: null,
+      };
       continue;
     }
     try {
@@ -698,11 +776,57 @@ function resolveSeasonId(
   return seasonId;
 }
 
-/** Reads the run-concurrency setting without crashing on bad input. */
-function readMaxParallelRuns(options: OrchestrationOptions): number {
-  // Environment resolution belongs to settings.ts; orchestration only sees
-  // explicit options so embedded runs cannot be silently reconfigured.
-  return options.maxParallelRuns ?? 1;
+/** Reconstructs the declared base-seed order from the planned attempts. */
+function declaredBaseSeeds(
+  attempts: readonly SeasonModelAttempt[],
+): readonly string[] {
+  const byIndex = new Map<number, string>();
+  for (const attempt of attempts) {
+    if (attempt.baseSeed !== undefined && attempt.seedIndex !== undefined) {
+      byIndex.set(attempt.seedIndex, attempt.baseSeed);
+    }
+  }
+  return [...byIndex.entries()]
+    .sort((left, right) => left[0] - right[0])
+    .map(([, seed]) => seed);
+}
+
+/**
+ * Loads the committed base-seed order from an existing season manifest.
+ * Returns undefined when no manifest exists yet (a fresh or crashed season).
+ */
+async function readPreviousBaseSeeds(
+  dataDir: string,
+  seasonId: string,
+): Promise<readonly string[] | undefined> {
+  try {
+    const bundle = await readSeasonManifest(dataDir, seasonId, {
+      verifyArchives: false,
+    });
+    return bundle.baseSeeds;
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error as { readonly code?: unknown }).code === 'ENOENT'
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/** Raised when a terminal progress record cannot be durably appended. */
+class SeasonProgressWriteError extends Error {
+  constructor(runId: string, cause: unknown) {
+    super(
+      `Failed to persist season progress for ${runId}: ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+      { cause },
+    );
+    this.name = 'SeasonProgressWriteError';
+  }
 }
 
 function modelGroupKey(manifest: AttemptManifest): string {
@@ -724,7 +848,7 @@ export interface MedianNavByModel {
   readonly smallSample: boolean;
 }
 
-function medianNavByModel(
+export function medianNavByModel(
   manifests: readonly AttemptManifest[],
 ): Record<string, MedianNavByModel> {
   const byModel = groupBy(
@@ -742,7 +866,7 @@ function medianNavByModel(
       ),
     ),
     runCount: group.length,
-    smallSample: isSmallRankedSample(group.length),
+    smallSample: isSmallRankedSample(countRankedSamples(group)),
   }));
 }
 

@@ -109,3 +109,65 @@ All anchors occur beyond their declaration; none are declaration-only.
 - Open findings confirmed at current owners: F111-01 (`resolveSecondOpinion`),
   F111-04 (`contractReviewBlock` call sites)
 
+
+---
+
+## Remediation verification (2026-12-31)
+
+Re-verified all open findings against the current source tree after
+implementing the fixes. All commands ran under `timeout 180`.
+
+### Source checks
+
+- `rg -n "consent: false" src/` → no matches (every settlement outlet opts in to
+  the contract-review consent authority).
+- `rg -n "lotSettlementGuard\(" src/` → all callers live in the sale/settlement
+  registries; spot, elevator and specialty-contract handlers all pass
+  `consent: true` (or use the fail-closed default).
+- `rg -n "resolveSecondOpinion|resolve_second_opinion" src/` → engine authority
+  in `src/farmbench/engine/consultation.ts`, handler in
+  `src/farmbench/tools/registry/consultation.ts`.
+- `SECOND_OPINION_TOPICS` now lists agronomist, nutritionist, accountant, lawyer
+  and union_rep; `vet` is refused with a paid-rebooking payload.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/consultation-conflict.test.ts` | 11 pass / 0 fail |
+| `timeout 180 bun test tests/unit/contractfixes-consultation.test.ts tests/unit/engine/consultation.test.ts` | 17 pass / 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-lawyer.test.ts tests/unit/entity-readiness/contractors-union-representative.test.ts` | 47 pass / 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-accountant.test.ts tests/unit/entity-readiness/contractors-nutritionist.test.ts` | 67 pass / 1 pre-existing failure (`ACC-11: booking into a closed ledger`; unrelated to this change) |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` | 29 pass / 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-veterinarian.test.ts tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` | 39 pass / 4 pre-existing failures in the vet file (`REPORTABLE_DISEASE_HOLD` on `call_vet`, long-brief booking, alert count; unrelated to this change) |
+| `timeout 180 bun test tests/unit/engine/enh-slice-23b.test.ts` | 5 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/consultation-budget-scope.test.ts` | 8 pass / 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-specialist-consultant-second-opinion-farmer.test.ts` | 6 pass / 0 fail |
+| `timeout 180 bunx biome check src/farmbench/engine/consultation.ts src/farmbench/tools/registry/consultation.ts tests/consultation-conflict.test.ts tests/unit/agent-readiness-v6-specialist-consultant-second-opinion-farmer.test.ts` | clean |
+| `timeout 180 bunx lat check` | 302 errors, all pre-existing; none in edited lines |
+
+### New tests added
+
+`tests/unit/agent-readiness-v6-specialist-consultant-second-opinion-farmer.test.ts`:
+
+- `F111-01 free extension-bulletin second opinion > the free read charges owner hours and cannot be re-rolled on a later day`
+- `F111-04 contract review gates every settlement outlet > sell_spot, settle_elevator and settle_specialty_contract refuse a blocked review`
+- `F111-04 contract review gates every settlement outlet > without a review the same outlets still settle`
+- `F111-04 contract review gates every settlement outlet > a cleared second opinion lifts the contract-review block`
+- `F111-09 vet second opinion names the real recovery > a health reply asks for a rebooking instead of a no-op resolution`
+- `F111-09 vet second opinion names the real recovery > a supported specialist still resolves`
+
+### Stale tests updated to the corrected contract
+
+- `tests/consultation-conflict.test.ts` — reconciliation tests now use a
+  non-conflicted specialist pair; added conflicted-corroborator, stale-reply and
+  self-corroboration negatives.
+- `tests/unit/engine/enh-slice-23b.test.ts` — tool-level reconciliation now uses
+  a non-conflicted pair.
+- `tests/unit/engine/consultation-budget-scope.test.ts` — the vet second-opinion
+  expectation now asserts the explicit rebooking refusal.
+
+### Open findings after remediation
+
+None. F111-01, F111-04, F111-05, F111-06, F111-07, F111-08, F111-09 and F111-10
+are implemented and verified.

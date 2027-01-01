@@ -252,3 +252,45 @@ orders. The prompt's "still open" note is stale.
 | F-38-6 | Low | `get_records_status.limit` does not control slices |
 | F-38-8 | Low | clean-audit credit settles only on a verification outcome |
 | F-38-9 | Info | prior M-38-1 is already closed in source |
+
+---
+
+# Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree. Every finding
+is closed; the regression suite is
+`tests/unit/agent-readiness-v6-records-logbook-farmer.test.ts` (13 passing
+cases), plus the refreshed `tests/unit/engine/operations-log.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-38-1 | High | **Implemented and verified** | `src/farmbench/engine/chain-audit.ts#chainApplicableToFarm`, `#chainAuditReport`; `src/farmbench/tools/registry/records.ts#get_verification_status` | `F-38-1` tests: crops-only farm reaches `auditReady === true`, `cleanAuditCreditCents === 5000` and posts exactly one 5,000c `cash`/`other_income` entry; a missing applicable duty leaves `auditReady === false`, credit 0, no posting. |
+| F-38-2 | Medium | **Implemented and verified** | `src/farmbench/engine/operations-log.ts#operationsLogAlerts` | `F-38-2` test: alert carries `enablingTool: 'file_log_entry'` and `data.workOrderId`/`action`/`targetId`; after filing the bound entry no alert remains. |
+| F-38-3 | Medium | **Implemented and verified** | Already wired via `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` → `namedDeadlines` (compliance loop) | `F-38-3` test: day 100 + `horizonDays: 60` returns `filing:acreage_report` due 137 with `enablingTool: 'file_report'`; after `file_report(acreage_report)` the row disappears. |
+| F-38-4 | Medium | **Implemented and verified** | `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`, `#valueAddedProductionEvidence` | `F-38-4` tests: plant order completed day 100 in the crop-season window (60..330) evidences `crop-season/plant`; day 10 does not; yearIndex-1 evidence does not complete a yearIndex-0 duty. |
+| F-38-5 | Low | **Implemented and verified** | `src/farmbench/tools/registry/compliance.ts` (`file_report` dynamic requirement branch) | `F-38-5` tests: persisted movement day 5 with clock day 10 and caller `applicationDay: 10` yields `dueDay: 5`, `evaluation.state === 'late'`; a farm with no persisted movement gets `PREREQUISITE`. |
+| F-38-6 | Low | **Implemented and verified** | `src/farmbench/engine/operations-log.ts#recordsDue` (optional limit); `src/farmbench/tools/registry/records.ts#get_records_status` (`inputSchema` limit 1..120; slices entries and due by limit) | `F-38-6` test: 30 due rows returned with `limit: 30`, 2 with `limit: 2`; negative/oversize limits rejected by schema (`VALIDATION_ERROR`). |
+| F-38-7 | Medium | **Implemented and verified** | `src/farmbench/engine/operations-log.ts#agentLoggedWorkOrderIdsFor`; `src/farmbench/engine/verification.ts#verificationEvidenceForState`; upgrade path already in `fileOperationsLog` | `F-38-7` test (option a): machine-filed row leaves `missing_record:plant`; after bound `file_log_entry` the row is upgraded to `filedByAgent: true` and the check passes. |
+| F-38-8 | Low | **Implemented and verified** | `src/farmbench/engine/verification.ts#settleCleanAuditCredit` (exported), `#recordVerificationOutcome`; callers `src/farmbench/tools/registry/records.ts#file_log_entry`, `src/farmbench/tools/registry/foundation.ts#record_chain_audit` | `F-38-1` settlement test asserts one 5,000c posting and `creditSettlementYearIndex`; existing `chain-audit-reachability` and `contractors-field-verification-inspector` FVI-01 tests confirm no double-posting. |
+| F-38-9 | Info | **Verified (regression added)** | `tests/unit/agent-readiness-v6-records-logbook-farmer.test.ts` | Bound entry requires `workOrderId + action`: entry bound to `WO-1` leaves `WO-2` due and coverage 50. (Current tree also allows an *unbound* action+target entry to satisfy a work order, an intentional w4 contract locked by `operations-log.test.ts#coverage counts every due record` — a bound entry never clears a second order.) |
+
+## Intentional behaviour changes
+
+- `chainAuditReport().traceable` now measures only chains the farm operates
+  (`chainApplicableToFarm`): apiary/dairy/value-added/livestock duties do not
+  block a farm with none of that enterprise. `summary.total` still reports the
+  full published registry (31 duties) for stable readouts.
+- `file_report` for a dynamic requirement (`movement_records`) ignores a caller
+  `applicationDay` and refuses with `PREREQUISITE` when no persisted movement
+  anchors the filing.
+- `get_records_status` now advertises `limit` up to 120 (its own schema) instead
+  of the generic read-tool cap of 25.
+- Verification's missing-record check now requires an agent-filed bound row; a
+  scheduler machine placeholder alone no longer clears it.
+
+## Test-fixture note
+
+`tests/unit/engine/operations-log.test.ts#completedSpray` now sets
+`dueDay: null` so the pre-existing observation test no longer trips the
+`absoluteDueDay` strict day check on an undefined due day (fixture fix only;
+no production behaviour changed).

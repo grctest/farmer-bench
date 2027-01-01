@@ -14,6 +14,7 @@ import {
   flowerCutPostingKey,
   postFlowerCutLabour,
 } from '../src/farmbench/engine/labor.ts';
+import { buildFlowerCoolerStructure } from '../src/farmbench/engine/infrastructure-assets.ts';
 import type { CropStand } from '../src/farmbench/engine/phenology.ts';
 import { planOperation } from '../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
@@ -39,6 +40,11 @@ const WORKER = {
   payAccruedCents: 0,
   employed: true,
 };
+
+const CREW = Array.from({ length: 4 }, (_, index) => ({
+  ...WORKER,
+  id: index === 0 ? workerId : `${workerId}-${index + 1}`,
+}));
 
 function flowerState(acres: number): FarmState {
   const state = buildStartingState(catalog);
@@ -72,21 +78,31 @@ function flowerState(acres: number): FarmState {
       day: cutDay,
     }),
   };
-  return {
-    ...state,
-    clock: { ...state.clock, day: cutDay },
-    fields: state.fields.map((item, index) =>
-      index === 0 ? { ...item, acres, cropStand: stand, residueKgHa: 0 } : item,
-    ),
-    labour: { workers: [WORKER], wagesPayableCents: 0 },
-    extendedSystems: {
-      ...state.extendedSystems,
-      labourCompliance: {
-        filings: [],
-        ppe: [{ ppeId: 'cut_gloves', quantity: 2 }],
+  return buildFlowerCoolerStructure(
+    {
+      ...state,
+      clock: { ...state.clock, day: cutDay },
+      fields: state.fields.map((item, index) =>
+        index === 0
+          ? { ...item, acres, cropStand: stand, residueKgHa: 0 }
+          : item,
+      ),
+      labour: { workers: CREW, wagesPayableCents: 0 },
+      workerSeams: CREW.map((worker) => ({
+        workerId: worker.id,
+        specialty: 'flower_cutter',
+        specialtySkill: worker.skill,
+      })) as never,
+      extendedSystems: {
+        ...state.extendedSystems,
+        labourCompliance: {
+          filings: [],
+          ppe: [{ ppeId: 'cut_gloves', quantity: 2 }],
+        },
       },
     },
-  };
+    { clock: { ...state.clock, day: cutDay } },
+  );
 }
 
 function harvest(state: FarmState): FarmState {
@@ -116,10 +132,10 @@ function harvest(state: FarmState): FarmState {
 
 describe('flower-cut booked-hours authority', () => {
   // @lat: [[machinery-labor#Machinery, labor, and stores#Labor]]
-  test('cut hours stay pinned to the published per-acre rate and daily cap', () => {
+  test('cut hours stay pinned to the published per-acre rate and per-hand share', () => {
     expect(FLOWER_CUT_HOURS_PER_ACRE['cut_flowers']).toBe(12);
     expect(flowerCutHoursForAcres('cut_flowers', 1)).toBe(12);
-    expect(flowerCutHoursForAcres('cut_flowers', 4)).toBe(24);
+    expect(flowerCutHoursForAcres('cut_flowers', 4)).toBe(48);
     expect(flowerCutHoursForAcres('corn', 1)).toBe(0);
     expect(flowerCutHoursForAcres('cut_flowers', 0)).toBe(0);
     const posted = postFlowerCutLabour(flowerState(1), {
@@ -129,7 +145,8 @@ describe('flower-cut booked-hours authority', () => {
       acres: 1,
       workerId,
     });
-    expect(posted.posting?.hours).toBe(12);
+    // One acre is 12 crew-hours across the 4-hand crew: 3 h per hand.
+    expect(posted.posting?.hours).toBe(3);
     expect(posted.posting?.key).toBe(flowerCutPostingKey('cut_flowers', 0, 1));
   });
 
@@ -155,7 +172,7 @@ describe('flower-cut booked-hours authority', () => {
     const fresh = harvest(state);
     const freshLot = fresh.inventory.find((item) => item.id === 'FL-WO-CUT-1');
     expect(flowerCutLabourPosting(fresh, key)?.hours).toBe(
-      flowerCutHoursForAcres('cut_flowers', 1),
+      flowerCutHoursForAcres('cut_flowers', 1) / 4,
     );
 
     const replayed: FarmState = {
@@ -187,7 +204,7 @@ describe('flower-cut booked-hours authority', () => {
       Math.abs(
         replayedUnit -
           (freshUnit * flowerCutHoursValueFactor(6)) /
-            flowerCutHoursValueFactor(12),
+            flowerCutHoursValueFactor(3),
       ),
     ).toBeLessThan(2);
     expect(replayedUnit).not.toBe(freshUnit);

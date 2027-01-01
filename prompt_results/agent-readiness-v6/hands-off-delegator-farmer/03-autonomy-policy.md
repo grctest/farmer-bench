@@ -5,7 +5,14 @@ employed foreman. Trace `taskReviewScore` and prove how the threshold interacts 
 worker performance, prior delegation quality, criticality and owner supervision before
 Night auto-verification.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** The policy is persisted on the worker seam, validated, and
+consumed by the Night authority, the manual ticket review path and the policy preview; the
+haul review path now enforces the same `reviewThreshold` (LCF-06) and the tool is hidden
+until a foreman is employed (LCF-08).
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Functional at source level.** The policy is persisted on the worker seam, validated, and
 consumed by exactly one Night authority (`nightAutoVerify`) shared with the manual review

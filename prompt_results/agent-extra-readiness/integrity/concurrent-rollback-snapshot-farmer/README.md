@@ -3,7 +3,26 @@
 Integrity audit for `prompts/extra-prompts/integrity/15-concurrent-rollback-snapshot-farmer.md`.
 Re-derived from current source and fixed-seed (`--seed 1`) runtime probes on 2026-12-29.
 
-## Verdict
+## Verdict after implementation (2026-12-31)
+
+**Satisfied — transactional batch rollback is wired and every mutable seam is restored.**
+
+- `invokeBatch` now snapshots every mutable seam, restores the pre-batch snapshot on the first
+  rejected call, and returns `BATCH_ROLLED_BACK` envelopes with `rolledBack`, `failedIndex`,
+  `preStateHash` and `postStateHash`. Accepted siblings no longer survive a sibling failure.
+- `restoreSessionMutable` re-clones grid entries and copies maps on restore (snapshots stay
+  immutable and repeat restores work), captures/restores transcript entries, call-id
+  fingerprints, harness faults, `gridWorld.lastStats` and roll-up cache version/stats, and
+  keeps failure counts and locked calls monotonic without mutating the snapshot.
+- `get_observation` discloses `batchPolicy: 'transactional'` and `rollbackAvailable: true`
+  through `withObservationRounds`.
+- `ProviderSemaphore`, `commitSessionPhase` and `assertStateInvariants` remain correct as
+  originally verified.
+
+Evidence: `probes/probe-rollback.seed1.after.out`, targeted unit tests, and the
+[Implementation status](findings-and-fixes.md#implementation-status-2026-12-31) section.
+
+## Original audit verdict (2026-12-29)
 
 **Not satisfied — the transactional batch rollback is not wired into the live dispatcher.**
 

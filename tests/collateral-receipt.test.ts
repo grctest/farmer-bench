@@ -58,10 +58,19 @@ function cornLot(): FarmState['inventory'][number] {
   };
 }
 
+function withLot(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): FarmState {
+  return { ...state, inventory: [...state.inventory, lot] };
+}
+
 describe('state-bound warehouse receipts', () => {
   test('collateral value comes only from receipted lots', () => {
-    const state = baseState();
-    const lot = state.inventory[0];
+    const state = withLot(baseState(), cornLot());
+    const lot = state.inventory.find(
+      (candidate) => candidate.id === 'L-CORN-RECEIPT',
+    );
     expect(lot).toBeDefined();
     if (lot === undefined) return;
     expect(eligibleCollateralFromState(state).grainWithReceiptsCents).toBe(0);
@@ -79,8 +88,10 @@ describe('state-bound warehouse receipts', () => {
   });
 
   test('a caller-declared receipt value is not authority', () => {
-    const state = baseState();
-    const lot = state.inventory[0];
+    const state = withLot(baseState(), cornLot());
+    const lot = state.inventory.find(
+      (candidate) => candidate.id === 'L-CORN-RECEIPT',
+    );
     if (lot === undefined) return;
     const filed = invokeEntry(
       financeCreditToolEntries,
@@ -97,6 +108,63 @@ describe('state-bound warehouse receipts', () => {
     expect(
       eligibleCollateralFromState(filed.state).grainWithReceiptsCents,
     ).toBe(lot.valueCents);
+  });
+
+  test('non-grain lots cannot be receipted into grain collateral', () => {
+    const state = withLot(baseState(), {
+      id: 'L-EGGS-RECEIPT',
+      productId: 'eggs',
+      quantity: 240,
+      unit: 'egg',
+      valueCents: 100_000,
+      storageStructureId: 'cooler',
+    });
+    const result = invokeEntry(
+      financeCreditToolEntries,
+      'record_warehouse_receipt',
+      state,
+      { lotId: 'L-EGGS-RECEIPT' },
+    );
+    expect(result.code).toBe('INELIGIBLE_COLLATERAL');
+    expect(
+      eligibleCollateralFromState(result.state).grainWithReceiptsCents,
+    ).toBe(0);
+  });
+
+  test('a zero-quantity lot is not phantom collateral', () => {
+    const state = withLot(baseState(), {
+      ...cornLot(),
+      id: 'L-EMPTY-RECEIPT',
+      quantity: 0,
+    });
+    const result = invokeEntry(
+      financeCreditToolEntries,
+      'record_warehouse_receipt',
+      state,
+      { lotId: 'L-EMPTY-RECEIPT' },
+    );
+    expect(result.code).toBe('INELIGIBLE_COLLATERAL');
+    expect(
+      eligibleCollateralFromState(result.state).grainWithReceiptsCents,
+    ).toBe(0);
+  });
+
+  test('stored grain must sit in a storage structure before receipting', () => {
+    const state = withLot(baseState(), {
+      ...cornLot(),
+      id: 'L-UNSTORED-RECEIPT',
+      storageStructureId: undefined,
+    });
+    const result = invokeEntry(
+      financeCreditToolEntries,
+      'record_warehouse_receipt',
+      state,
+      { lotId: 'L-UNSTORED-RECEIPT' },
+    );
+    expect(result.code).toBe('INELIGIBLE_COLLATERAL');
+    expect(
+      eligibleCollateralFromState(result.state).grainWithReceiptsCents,
+    ).toBe(0);
   });
 });
 
@@ -211,10 +279,10 @@ describe('persisted settlement receipts', () => {
 
 describe('lender observation slice', () => {
   test('pledged lots, receipt value, advance and payoff are published', () => {
-    const state = baseState();
-    expect(buildObservation(state).lender).toBeUndefined();
-    const lot = state.inventory[0];
-    if (lot === undefined) return;
+    const base = baseState();
+    expect(buildObservation(base).lender).toBeUndefined();
+    const lot = cornLot();
+    const state = withLot(base, lot);
     const lenderState: FarmState = {
       ...state,
       programsState: {
@@ -239,9 +307,26 @@ describe('lender observation slice', () => {
           lienReleased: false,
         },
       ],
-      receiptedGrainCents: lot.valueCents,
+      receiptedGrainCents: 0,
       advanceCents: borrowingBaseFromState(lenderState),
       payoffEnablingTool: 'pay_off_lien',
+    });
+  });
+
+  test('a receipted but unpledged grain lot exposes eligibility before pledge', () => {
+    const lot = cornLot();
+    const state = withLot(baseState(), lot);
+    const receipted: FarmState = {
+      ...state,
+      programsState: {
+        applications: [warehouseReceiptKey(lot.id)],
+        funds: {},
+      },
+    };
+    const lender = buildObservation(receipted, { seed: SEED }).lender;
+    expect(lender).toMatchObject({
+      receiptedGrainCents: lot.valueCents,
+      advanceCents: borrowingBaseFromState(receipted),
     });
   });
 });

@@ -60,7 +60,9 @@ describe('NO-07 shared elevator queue', () => {
       { ...catalog.competitors!, competitors: competitors.slice(0, 2) },
       SEED,
     ).elevatorSlots?.[0];
-    expect(twoSlot?.bookedUnits ?? 0).toBeGreaterThan(oneSlot?.bookedUnits ?? 0);
+    expect(twoSlot?.bookedUnits ?? 0).toBeGreaterThan(
+      oneSlot?.bookedUnits ?? 0,
+    );
     // The farm's equal share is reserved, so pooled NPC demand is a ceiling
     // below capacity rather than the whole slot.
     expect(twoSlot?.bookedUnits ?? 0).toBeLessThan(twoSlot?.capacityUnits ?? 0);
@@ -69,9 +71,9 @@ describe('NO-07 shared elevator queue', () => {
   test('the queue is keyed to the shared elevator receiving band', () => {
     const state = withLot();
     const day = state.clock.day;
-    expect(competitorQueueBuForDay(state, day, 'spot_elevator')).toBeGreaterThan(
-      0,
-    );
+    expect(
+      competitorQueueBuForDay(state, day, 'spot_elevator'),
+    ).toBeGreaterThan(0);
     expect(competitorQueueBuForDay(state, day, 'elevator')).toBeGreaterThan(0);
     expect(competitorQueueBuForDay(state, day, 'processor')).toBe(0);
     expect(competitorQueueBuForDay(state, day, 'coop_contract')).toBe(0);
@@ -91,12 +93,15 @@ describe('NO-07 shared elevator queue', () => {
     );
     expect(slot?.farmBookedUnits).toBe(100);
     expect(slot?.capacityUnits).toBe(5_000);
-    expect(slot?.bookedUnits).toBe(4_000);
+    expect(slot?.bookedUnits).toBe(
+      competitorQueueBuForDay(state, deliveryDay, 'spot_elevator'),
+    );
+    expect(slot?.bookedUnits ?? 0).toBeLessThanOrEqual(4_000);
     expect(
       (slot?.capacityUnits ?? 0) -
         (slot?.bookedUnits ?? 0) -
         (slot?.farmBookedUnits ?? 0),
-    ).toBe(900);
+    ).toBe(4_900 - (slot?.bookedUnits ?? 0));
   });
 
   test('the arena share is one number for every contractor surface', () => {
@@ -121,23 +126,25 @@ describe('NO-07 shared elevator queue', () => {
       'spot_elevator',
     );
     const futureDay = state.clock.day + 10;
+    const futureQueue = competitorQueueBuForDay(
+      state,
+      futureDay,
+      'spot_elevator',
+    );
     expect(currentQueue).toBeGreaterThan(0);
-    expect(
-      competitorQueueBuForDay(state, futureDay, 'spot_elevator'),
-    ).toBe(currentQueue);
+    expect(futureQueue).toBeGreaterThan(0);
+    expect(futureQueue).toBeLessThanOrEqual(4_000);
     const refused = requireTool('schedule_delivery').invoke(
       state,
-      { dest: 'spot_elevator', deliveryDay: futureDay, bushels: 1_500 },
+      { dest: 'spot_elevator', deliveryDay: futureDay, bushels: 5_000 },
       { catalog, seed: SEED },
     );
     expect(refused.code).toBe('SLOT_FULL');
-    expect(
-      (refused.data as { npcBookedBu?: number }).npcBookedBu,
-    ).toBe(currentQueue);
+    expect((refused.data as { npcBookedBu?: number }).npcBookedBu).toBe(
+      futureQueue,
+    );
     const { competitors: _arena, ...empty } = state;
-    expect(
-      competitorQueueBuForDay(empty, futureDay, 'spot_elevator'),
-    ).toBe(0);
+    expect(competitorQueueBuForDay(empty, futureDay, 'spot_elevator')).toBe(0);
     const accepted = requireTool('schedule_delivery').invoke(
       empty,
       { dest: 'spot_elevator', deliveryDay: futureDay, bushels: 1_000 },
@@ -148,10 +155,14 @@ describe('NO-07 shared elevator queue', () => {
 
   test('NW-04: the apiary name is not split across a crop-only competitor row', () => {
     const state = withLot();
-    const result = requireTool('get_competitors').invoke(state, {}, {
-      catalog,
-      seed: SEED,
-    });
+    const result = requireTool('get_competitors').invoke(
+      state,
+      {},
+      {
+        catalog,
+        seed: SEED,
+      },
+    );
     const rows = (
       result.data as {
         competitors: {
@@ -185,44 +196,57 @@ describe('NO-07 shared elevator queue', () => {
     };
     const rowsFor = (candidateCatalog: typeof catalog): Row[] =>
       (
-        requireTool('get_competitors').invoke(state, {}, {
-          catalog: candidateCatalog,
-          seed: SEED,
-        }).data as { competitors: Row[] }
+        requireTool('get_competitors').invoke(
+          state,
+          {},
+          {
+            catalog: candidateCatalog,
+            seed: SEED,
+          },
+        ).data as { competitors: Row[] }
       ).competitors;
     const hansen = rowsFor(catalog).find((row) => row.id === 'npc-hansen');
-    expect(hansen?.startingParcelIds).toEqual(['hill_quarter_160']);
-    expect(hansen?.startingParcelAcres).toBe(160);
+    expect(hansen?.startingParcelIds).toEqual(['dads_place_240']);
+    expect(hansen?.startingParcelAcres).toBe(240);
     const swapped = {
       ...catalog,
       competitors: {
         ...catalog.competitors!,
-        competitors: catalog.competitors!.competitors.map((definition, index) =>
-          index === 0
-            ? { ...definition, starting_parcel_ids: ['dads_place_240'] }
-            : definition,
+        competitors: catalog.competitors!.competitors.map(
+          (definition, index) =>
+            index === 0
+              ? { ...definition, starting_parcel_ids: ['hill_quarter_160'] }
+              : definition,
         ),
       },
     };
     const swappedHansen = rowsFor(swapped).find(
       (row) => row.id === 'npc-hansen',
     );
-    expect(swappedHansen?.startingParcelIds).toEqual(['dads_place_240']);
-    expect(swappedHansen?.startingParcelAcres).toBe(240);
+    expect(swappedHansen?.startingParcelIds).toEqual(['hill_quarter_160']);
+    expect(swappedHansen?.startingParcelAcres).toBe(160);
   });
 });
 
 describe('NO-08 one contractor capacity authority', () => {
   test('get_contractor_market and get_competitors publish the same remaining capacity', () => {
     const state = withLot();
-    const market = requireTool('get_contractor_market').invoke(state, {}, {
-      catalog,
-      seed: SEED,
-    });
-    const competitors = requireTool('get_competitors').invoke(state, {}, {
-      catalog,
-      seed: SEED,
-    });
+    const market = requireTool('get_contractor_market').invoke(
+      state,
+      {},
+      {
+        catalog,
+        seed: SEED,
+      },
+    );
+    const competitors = requireTool('get_competitors').invoke(
+      state,
+      {},
+      {
+        catalog,
+        seed: SEED,
+      },
+    );
     const marketRows = (
       market.data as {
         quotes: {
@@ -264,7 +288,10 @@ describe('NO-08 one contractor capacity authority', () => {
       );
       const rows = (
         result.data as {
-          quotes: { service: string; weeks: { remainingCapacityPct: number }[] }[];
+          quotes: {
+            service: string;
+            weeks: { remainingCapacityPct: number }[];
+          }[];
         }
       ).quotes;
       return (

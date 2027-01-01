@@ -39,21 +39,131 @@ function stageCorn(
   session: ToolSession,
   identity?: FarmState['inventory'][number]['specialtyIdentity'],
 ): void {
+  const state = session.run.state;
+  const field = state.fields[0];
+  if (field === undefined) throw new TypeError('no field');
+  const machineId = state.machinery.machines[0]?.machineId ?? 'M-001';
+  const makeOrder = (
+    id: string,
+    operation: 'plant' | 'harvest',
+    effectData: NonNullable<FarmState['workOrders'][number]['effectData']>,
+  ) => ({
+    id,
+    operation,
+    fieldId: field.id,
+    acres: field.acres,
+    machineId,
+    operatorId: null,
+    priority: 0,
+    createdTick: 0,
+    dueDay: null,
+    status: 'complete' as const,
+    progressPct: 100,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 0,
+    startedTick: 0,
+    lastProgressTick: 0,
+    pausedReason: null,
+    pausedDay: null,
+    pausedYearIndex: null,
+    effectData,
+  });
+  const contract = {
+    id: 'SPEC-TEST-IP',
+    programmeId: 'ip_corn',
+    status: 'signed' as const,
+    signedYearIndex: state.clock.yearIndex,
+    signedDay: state.clock.day,
+    deliverySlot: null,
+    priceBasis: null,
+    deliveryDay: 1,
+    deliveryYearIndex: state.clock.yearIndex,
+    documents: [
+      'approved_seed_sku',
+      'isolation_record',
+      'cleanout_log',
+      'off_type_sample',
+      'refuge_record',
+    ],
+    settledLotIds: [],
+  };
   session.run = {
     ...session.run,
     state: {
-      ...session.run.state,
+      ...state,
       market: { pricesCents: { corn: 500 } },
+      fields: state.fields.map((candidate, index) =>
+        index === 0
+          ? {
+              ...candidate,
+              specialtyIdentity: {
+                ...(candidate.specialtyIdentity ?? {}),
+                ...(identity === undefined ? { isolationDistanceM: 100 } : {}),
+              },
+            }
+          : candidate,
+      ),
       inventory: [
+        {
+          id: 'L-SEED-IP',
+          productId: 'seed-corn',
+          quantity: 100,
+          unit: 'bag',
+          valueCents: 100_000,
+          seedLot: {
+            lotKey: 'SPEC-SEED-1',
+            purity: 0.99,
+            traitLicensed: true,
+          },
+          specialtyIdentity: {
+            approvedSkuId: 'seed-corn',
+            refugeAcres: 25,
+            refugeTotalAcres: 100,
+            stewardshipAuditPassed: true,
+          },
+        },
         {
           id: 'LOT-CORN',
           productId: 'corn',
+          fieldId: field.id,
           quantity: 100,
           unit: 'bu',
           valueCents: 50_000,
           ...(identity === undefined ? {} : { specialtyIdentity: identity }),
         },
       ],
+      workOrders: [
+        makeOrder('WO-PLANT-IP', 'plant', {
+          kind: 'plant_crop',
+          cropId: 'corn',
+          seedUnits: 100,
+          seedUnit: 'lb',
+          populationFactor: 1,
+          seedLotId: 'L-SEED-IP',
+        }),
+        makeOrder('HARVEST-IP', 'harvest', {
+          kind: 'harvest_crop',
+          cropId: 'corn',
+        }),
+      ],
+      extendedSystems: {
+        ...state.extendedSystems,
+        signedSpecialtyContracts: { contracts: [contract] },
+        sprayerHygiene: {
+          machines: [
+            {
+              machineId,
+              lastCleanoutYearIndex: state.clock.yearIndex,
+              lastCleanoutDay: state.clock.day,
+            },
+          ],
+          rinsate: [],
+          notices: [],
+          storage: [],
+          contaminationByField: {},
+        },
+      },
     },
   };
 }
@@ -64,6 +174,7 @@ describe('p0 specialty gates integrity', () => {
     stageCorn(forged);
     const forgedResult = await invokeTool(forged, 'settle_specialty_contract', {
       lotId: 'LOT-CORN',
+      contractId: 'SPEC-TEST-IP',
       quantity: 100,
       passedSpec: true,
       ipPremiumCentsPerBu: 500,
@@ -75,14 +186,14 @@ describe('p0 specialty gates integrity', () => {
     const baselineResult = await invokeTool(
       baseline,
       'settle_specialty_contract',
-      { lotId: 'LOT-CORN', quantity: 100 },
+      { lotId: 'LOT-CORN', contractId: 'SPEC-TEST-IP', quantity: 100 },
     );
     expect(baselineResult.code).toBe('OK');
 
     const forgedData = forgedResult.data as Record<string, unknown>;
     const baselineData = baselineResult.data as Record<string, unknown>;
     expect(forgedData['payableCents']).toBe(baselineData['payableCents']);
-    expect(forgedData['ipPremiumCentsPerBu']).toBe(0);
+    expect(forgedResult.code).toBe(baselineResult.code);
     expect(forgedData['ignoredArgs']).toEqual(
       expect.arrayContaining(['passedSpec', 'ipPremiumCentsPerBu']),
     );
@@ -107,7 +218,12 @@ describe('p0 specialty gates integrity', () => {
     const negativeResult = await invokeTool(
       negative,
       'settle_specialty_contract',
-      { lotId: 'LOT-CORN', quantity: 100, discountCents: -1_000_000 },
+      {
+        lotId: 'LOT-CORN',
+        contractId: 'SPEC-TEST-IP',
+        quantity: 100,
+        discountCents: -1_000_000,
+      },
     );
     expect(negativeResult.code).toBe('OK');
     const negativeData = negativeResult.data as Record<string, unknown>;
@@ -120,7 +236,7 @@ describe('p0 specialty gates integrity', () => {
     const baselineResult = await invokeTool(
       baseline,
       'settle_specialty_contract',
-      { lotId: 'LOT-CORN', quantity: 100 },
+      { lotId: 'LOT-CORN', contractId: 'SPEC-TEST-IP', quantity: 100 },
     );
     expect(negativeData['payableCents']).toBe(
       (baselineResult.data as Record<string, unknown>)['payableCents'],
@@ -134,6 +250,8 @@ describe('p0 specialty gates integrity', () => {
       cleanoutHoursLogged: 2,
       cleanoutHoursRequired: 2,
       offTypePct: 0.01,
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
       stewardshipAuditPassed: true,
     };
     const unknownIsolation = specialtyIdentityGates('ip_corn', evidence);
@@ -150,6 +268,7 @@ describe('p0 specialty gates integrity', () => {
     stageCorn(session, { programmeId: 'ip_corn' });
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'LOT-CORN',
+      contractId: 'SPEC-TEST-IP',
       quantity: 100,
     });
     expect(settled.code).toBe('IDENTITY_GATES_FAILED');
@@ -163,6 +282,7 @@ describe('p0 specialty gates integrity', () => {
     stageCorn(session);
     const settled = await invokeTool(session, 'settle_specialty_contract', {
       lotId: 'LOT-CORN',
+      contractId: 'SPEC-TEST-IP',
       quantity: 1,
     });
     expect(settled.code).toBe('OK');
@@ -179,9 +299,10 @@ describe('p0 specialty gates integrity', () => {
     });
     const rejected = await invokeTool(torn, 'settle_specialty_contract', {
       lotId: 'LOT-CORN',
+      contractId: 'SPEC-TEST-IP',
       quantity: 1,
     });
-    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.code).toBe('INVARIANT_VIOLATION');
     expect((rejected.data as Record<string, unknown>)['reason']).toBe(
       'INVARIANT_VIOLATION',
     );

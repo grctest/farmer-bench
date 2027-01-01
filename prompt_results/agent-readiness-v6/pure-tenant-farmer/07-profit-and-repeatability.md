@@ -66,3 +66,5 @@ technical support from economic viability.
 - Evidence class: `source-verified`.
 - Technical support: partially functional.
 - Economic result: not established (no fixed-seed run).
+
+**Post-remediation (2026-12-31):** the termination exploit (PTF-01), mid-season rent gap (PTF-02) and renewal rent rewrite (PTF-06) are fixed; the opening rent discount is now disclosed on the lease readout (PTF-11). See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

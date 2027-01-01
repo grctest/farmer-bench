@@ -18,8 +18,10 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -39,13 +41,14 @@ function ledgerPath(dataDir: string): string {
   return join(dataDir, CONSUMED_TOKENS_FILE);
 }
 
+/** Directory holding the per-id claim files. */
+function claimsDir(ledger: string): string {
+  return join(dirname(ledger), `${CONSUMED_TOKENS_FILE}.claims`);
+}
+
 /** Per-id claim file: O_EXCL creation serialises writers across processes. */
 function claimPath(ledger: string, tokenId: string): string {
-  return join(
-    dirname(ledger),
-    `${CONSUMED_TOKENS_FILE}.claims`,
-    `${encodeURIComponent(tokenId)}.claim`,
-  );
+  return join(claimsDir(ledger), `${encodeURIComponent(tokenId)}.claim`);
 }
 
 function asEntries(value: unknown): Map<string, number> {
@@ -89,7 +92,9 @@ export class ConsumedTokenStore {
     if (this.failed) return true;
     this.prune();
     // A claim created by another process is visible before its ledger write.
-    return this.entries.has(tokenId) || existsSync(claimPath(this.path, tokenId));
+    return (
+      this.entries.has(tokenId) || existsSync(claimPath(this.path, tokenId))
+    );
   }
 
   /**
@@ -149,6 +154,43 @@ export class ConsumedTokenStore {
       removed = true;
     }
     if (removed) this.persist();
+    this.sweepClaims(now);
+  }
+
+  /**
+   * Removes per-id claim files once their token has expired. The claim file
+   * carries the same expiry as the ledger entry, so an orphaned claim (for
+   * example from a process that crashed before persisting the ledger) is also
+   * collected. Live claims are never touched, keeping the single-use guard
+   * intact; an unreadable claim is left in place and revisited on the next
+   * sweep.
+   */
+  private sweepClaims(now: number): void {
+    const dir = claimsDir(this.path);
+    let names: string[];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (!name.endsWith('.claim')) continue;
+      const file = join(dir, name);
+      try {
+        const raw = readFileSync(file, 'utf8');
+        const parsed: unknown = JSON.parse(raw);
+        const expiresAt =
+          typeof parsed === 'object' && parsed !== null
+            ? (parsed as Record<string, unknown>)['expiresAtSeconds']
+            : undefined;
+        if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) {
+          continue;
+        }
+        if (expiresAt <= now) unlinkSync(file);
+      } catch {
+        // Leave an unreadable or racing claim file for the next sweep.
+      }
+    }
   }
 
   /** Number of live consumed ids after pruning. */

@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { activeDomains } from '../../../src/farmbench/engine/active-domains.ts';
+import { PHASE_WINDOWS } from '../../../src/farmbench/engine/clock.ts';
 import { createRun, snapshot } from '../../../src/farmbench/engine/facade.ts';
 import {
   availableTools,
@@ -126,7 +127,7 @@ describe('dispatcher tool matrix', () => {
           readonly unfinishedWorkOrderIds: readonly string[];
         }
       | undefined;
-    for (let round = 0; round < 8; round += 1) {
+    for (let round = 0; round < PHASE_WINDOWS.morning.maxRounds; round += 1) {
       const result = await invokeTool(session, 'get_observation');
       if (result.phaseClosed !== undefined) {
         closed = result.phaseClosed;

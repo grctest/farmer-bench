@@ -40,3 +40,11 @@ NAV. `get_field_status` does not expose a stand's dollar value; zone rows expose
 
 - F-SP-04 (a zoned stand cannot carry the seedbed/downforce terms that would change its value)
 - F-SP-05 (zone rows do not publish population or emerged counts, so thin-stand value is not explainable)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-04: a zoned stand now carries the establishment factor
+(seedbed/down-force and plate/meter/tender setup), so its `yieldPotentialPerAcre` and NAV
+reflect the persona's tuning. F-SP-05: `get_field_status` publishes a zone-stand roll-up
+so thin-stand value is explainable. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

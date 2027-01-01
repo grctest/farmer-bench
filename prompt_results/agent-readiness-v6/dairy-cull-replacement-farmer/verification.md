@@ -174,3 +174,49 @@ finding IDs).
 - Overall verdict: **Partially functional** (technical support partial;
   economic result source-derived and unprobed)
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Implementation changes were re-verified against the current tree with targeted
+checks only (no full suite, whole-repo type check, build or golden
+regeneration).
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-dairy-cull-replacement-farmer.test.ts` | PASS — 15 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-breeding-genetics.test.ts` | PASS — 16 pass, 0 fail |
+| `bun test tests/unit/w2-sale-gates.test.ts` | PASS — 8 pass, 0 fail |
+| `bun test tests/unit/engine/animal-care-sale-posting.test.ts` | PASS — 3 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-dairy-cow.test.ts` | 41 pass, 1 unrelated pre-existing failure (`F-10 dry-off ... negative`, dry-off gate) |
+| `bun test tests/unit/tools/w1b-livestock-tool-fixes.test.ts` | 9 pass, 2 unrelated pre-existing failures (rationId schema surface / parlor capacity) |
+| `bunx biome check --write <touched files>` | PASS — formatting/import organization applied, no errors |
+| `bun run lat check` | ran; fails with 262 repository-wide pre-existing reference/policy errors; no errors in the edited lat sections |
+
+### Finding verification matrix
+
+| Finding | Status | Key regression assertion |
+|---|---|---|
+| DC-03 | implemented and verified | `cull_livestock.priceCentsPerHead` equals `cullQuoteForHerd × welfarePremiumMultiplier`; caller `cullClass: 'prime'` and caller price cannot raise it; prime cow keeps full listed value |
+| DC-04 | implemented and verified | `exportToolSchemas` `manage_livestock` description names `auction` and `processor_delivery` |
+| DC-05 | implemented and verified | `arrivalStandstill` exempts old ids and blocks the purchased id; whole-herd purchase still blocks; top-up movement records the new ids |
+| DC-06 | implemented and verified | `get_observation.sales.culls[].cullLivestockPayoutCentsPerHead` equals the subsequent `cull_livestock` `payoutCents` |
+| DC-07 | implemented and verified | `exportToolSchemas('cull_livestock')` declares `animalIds`/`cohortId`/`tag`; scoped cull removes exactly the named ids; unknown id changes no state |
+| DC-08 | implemented and verified | Scoped deadstock from `cull_livestock` and `manage_livestock action=sell` returns `enablingTool: 'husbandry_task action:dispose'` and leaves state unchanged |
+| DC-09 | implemented and verified | Stale zero-head first dairy row no longer zeroes the premium; the live row is the one topped up |
+| DC-10 | implemented and verified | `get_dairy_status.milkKgPerDay` > 0 at day 60 and 0 at day 0/305; `get_herd_status` publishes the same projection |
+| DC-11 | implemented and verified | `get_herd_status` and `get_genetics` descriptions mark replacement values advisory |
+
+### Golden/reference note
+
+`woodLactationYieldLbPerDay` now returns `0` at day 305 (the end of the 305-day
+lactation) rather than a final-day positive yield. Any golden/reference artifact
+that captures day-305 milk yield becomes stale and was not regenerated in this
+pass.
+
+### Final verdict
+
+**Implemented and verified** for all in-scope findings on 2026-12-31.

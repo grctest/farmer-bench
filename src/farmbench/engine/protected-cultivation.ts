@@ -9,7 +9,7 @@
 import { fishPondForField } from './animal-enterprises.ts';
 import type { SimClock } from './clock.ts';
 import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
 import type { FieldState } from './state/field-state.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -67,6 +67,8 @@ export interface ProtectedStructureState {
   readonly kind: ProtectedStructureKind;
   readonly installedYearIndex: number;
   readonly installedDay: number;
+  /** Covered footprint in acres; absent legacy rows fall back to the profile. */
+  readonly coveredAcres?: number;
 }
 
 /** Extended-systems augmentation (additive and optional). */
@@ -126,10 +128,30 @@ export function frostBufferC(field: FieldState): number {
 
 /** Covered acres of one installed structure, zero on open ground. */
 export function protectedCoverAcres(field: FieldState): number {
-  const kind = field.protectedStructure?.kind;
-  return kind === undefined
-    ? 0
-    : (PROTECTED_STRUCTURES[kind]?.coveredAcres ?? 0);
+  const cover = field.protectedStructure;
+  if (cover === undefined) return 0;
+  if (
+    typeof cover.coveredAcres === 'number' &&
+    Number.isFinite(cover.coveredAcres) &&
+    cover.coveredAcres > 0
+  ) {
+    return Math.min(Math.max(0, field.acres), cover.coveredAcres);
+  }
+  return PROTECTED_STRUCTURES[cover.kind]?.coveredAcres ?? 0;
+}
+
+/** Covered acres carried by a persisted structure row. */
+export function protectedStructureAcres(
+  structure: Pick<ProtectedStructureState, 'kind' | 'coveredAcres'>,
+): number {
+  if (
+    typeof structure.coveredAcres === 'number' &&
+    Number.isFinite(structure.coveredAcres) &&
+    structure.coveredAcres > 0
+  ) {
+    return structure.coveredAcres;
+  }
+  return PROTECTED_STRUCTURES[structure.kind]?.coveredAcres ?? 0;
 }
 
 /**
@@ -147,11 +169,28 @@ export function protectedCoverShare(field: FieldState): number {
 /** Price one structure by its covered footprint, not by the whole field. */
 export function protectedStructureCostCents(
   kind: ProtectedStructureKind,
+  coveredAcres?: number,
 ): number {
   const profile = PROTECTED_STRUCTURES[kind];
-  return Math.max(
-    1,
-    Math.round(profile.coveredAcres * profile.capitalCentsPerAcre),
+  const acres =
+    coveredAcres !== undefined &&
+    Number.isFinite(coveredAcres) &&
+    coveredAcres > 0
+      ? coveredAcres
+      : profile.coveredAcres;
+  return Math.max(1, Math.round(acres * profile.capitalCentsPerAcre));
+}
+
+/** Nightly flat energy for one structure, linear in its covered footprint. */
+export function protectedStructureNightlyEnergyCents(
+  structure: Pick<ProtectedStructureState, 'kind' | 'coveredAcres'>,
+): number {
+  const profile = PROTECTED_STRUCTURES[structure.kind];
+  if (profile === undefined) return 0;
+  const baseAcres = profile.coveredAcres > 0 ? profile.coveredAcres : 1;
+  return Math.round(
+    (profile.energyCentsPerNight * protectedStructureAcres(structure)) /
+      baseAcres,
   );
 }
 
@@ -177,9 +216,46 @@ export function protectedYieldFactor(field: FieldState): number {
   );
 }
 
-/** True when the field is already protected. */
-function hasProtectedStructure(field: FieldState): boolean {
-  return field.protectedStructure !== undefined;
+/** Recomputes one field's aggregate cover seam from its structure rows. */
+function aggregateFieldCover(
+  field: FieldState,
+  structures: readonly ProtectedStructureState[],
+  conditionByStructure: ReadonlyMap<string, number>,
+): FieldState['protectedStructure'] | undefined {
+  if (structures.length === 0) return undefined;
+  const dominant = [...structures].sort(
+    (left, right) =>
+      protectedStructureAcres(right) - protectedStructureAcres(left),
+  )[0];
+  if (dominant === undefined) return undefined;
+  const coveredAcres = Math.min(
+    Math.max(0, field.acres),
+    structures.reduce(
+      (total, structure) => total + protectedStructureAcres(structure),
+      0,
+    ),
+  );
+  const conditions = structures
+    .map((structure) => conditionByStructure.get(structure.id))
+    .filter((value): value is number => value !== undefined);
+  const installedYearIndex = Math.min(
+    ...structures.map((structure) => structure.installedYearIndex),
+  );
+  const installedDay = structures
+    .filter((structure) => structure.installedYearIndex === installedYearIndex)
+    .reduce(
+      (earliest, structure) => Math.min(earliest, structure.installedDay),
+      Number.MAX_SAFE_INTEGER,
+    );
+  return {
+    kind: dominant.kind,
+    installedYearIndex,
+    installedDay: Number.isFinite(installedDay) ? installedDay : 1,
+    ...(conditions.length === 0
+      ? {}
+      : { conditionPct: Math.min(...conditions) }),
+    coveredAcres: Math.round(coveredAcres * 10_000) / 10_000,
+  };
 }
 
 /** Extra crop-calendar days a protected structure keeps the season open. */
@@ -235,8 +311,28 @@ export function clearProtectedStructureSeams(
     (structure) => structure.id === structureId,
   );
   if (installed === undefined) return state;
+  const remainingStructures = (
+    state.extendedSystems?.protectedStructures ?? []
+  ).filter((structure) => structure.id !== structureId);
+  const conditionByStructure = new Map<string, number>();
+  for (const structure of remainingStructures) {
+    const asset = state.structures.find(
+      (candidate) => candidate.id === structure.id,
+    );
+    if (asset !== undefined) {
+      conditionByStructure.set(structure.id, asset.condition);
+    }
+  }
   const fields = state.fields.map((field) => {
     if (field.id !== installed.fieldId) return field;
+    const fieldStructures = remainingStructures.filter(
+      (structure) => structure.fieldId === field.id,
+    );
+    const aggregate = aggregateFieldCover(
+      field,
+      fieldStructures,
+      conditionByStructure,
+    );
     const {
       protectedStructure: _cover,
       greenhouseClimate: _climate,
@@ -244,16 +340,16 @@ export function clearProtectedStructureSeams(
     } = field;
     void _cover;
     void _climate;
-    return rest;
+    return aggregate === undefined
+      ? rest
+      : { ...rest, protectedStructure: aggregate };
   });
   return {
     ...state,
     fields,
     extendedSystems: {
       ...state.extendedSystems,
-      protectedStructures: (
-        state.extendedSystems?.protectedStructures ?? []
-      ).filter((structure) => structure.id !== structureId),
+      protectedStructures: remainingStructures,
     },
   };
 }
@@ -263,12 +359,18 @@ export type ProtectedResult =
   | { readonly ok: true; readonly state: FarmState; readonly costCents: number }
   | { readonly ok: false; readonly code: string };
 
-/** Builds a protected structure on a field. */
+/**
+ * Builds a protected structure on a field. `acres` (optional) selects the
+ * covered footprint; the legacy one-acre profile remains the default. Several
+ * non-overlapping blocks of the same kind may share a field until the field's
+ * acreage (or `MAX_PROTECTED_STRUCTURES`) is reached.
+ */
 export function buildProtectedStructure(
   state: FarmState,
   fieldId: string,
   kind: ProtectedStructureKind,
   clock: SimClock,
+  acres?: number,
 ): ProtectedResult {
   const profile = PROTECTED_STRUCTURES[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
@@ -281,17 +383,33 @@ export function buildProtectedStructure(
   if (field.energyUse !== undefined) {
     return { ok: false, code: 'FIELD_IS_ENERGY_SITE' };
   }
-  if (hasProtectedStructure(field)) {
-    return { ok: false, code: 'ALREADY_PROTECTED' };
+  const requestedAcres = acres ?? profile.coveredAcres;
+  if (!Number.isFinite(requestedAcres) || requestedAcres <= 0) {
+    return { ok: false, code: 'INVALID_QUANTITY' };
+  }
+  const installed = state.extendedSystems?.protectedStructures ?? [];
+  const fieldStructures = installed.filter(
+    (structure) => structure.fieldId === fieldId,
+  );
+  if (
+    fieldStructures.some((structure) => structure.kind !== kind) &&
+    fieldStructures.length > 0
+  ) {
+    return { ok: false, code: 'STRUCTURE_KIND_CONFLICT' };
+  }
+  const existingAcres = fieldStructures.reduce(
+    (total, structure) => total + protectedStructureAcres(structure),
+    0,
+  );
+  const fieldAcres = Math.max(0, field.acres);
+  if (existingAcres + requestedAcres > fieldAcres + 1e-9) {
+    return { ok: false, code: 'FIELD_AREA_EXCEEDED' };
   }
   // The published structure cap is a pre-build gate: refuse before cash moves.
-  if (
-    (state.extendedSystems?.protectedStructures ?? []).length >=
-    MAX_PROTECTED_STRUCTURES
-  ) {
+  if (installed.length >= MAX_PROTECTED_STRUCTURES) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const costCents = protectedStructureCostCents(kind);
+  const costCents = protectedStructureCostCents(kind, requestedAcres);
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -301,6 +419,7 @@ export function buildProtectedStructure(
     kind,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
+    coveredAcres: Math.round(requestedAcres * 10_000) / 10_000,
   };
   const ledger = postLedgerEntry(
     state.ledger,
@@ -316,9 +435,11 @@ export function buildProtectedStructure(
     ...field,
     protectedStructure: {
       kind,
-      installedYearIndex: clock.yearIndex,
-      installedDay: clock.day,
+      installedYearIndex:
+        field.protectedStructure?.installedYearIndex ?? clock.yearIndex,
+      installedDay: field.protectedStructure?.installedDay ?? clock.day,
       conditionPct: 100,
+      coveredAcres: Math.round(existingAcres + requestedAcres),
     },
   };
   return {
@@ -337,7 +458,7 @@ export function buildProtectedStructure(
         {
           id: structure.id,
           name: `${profile.label} on ${fieldId}`,
-          capacity: profile.coveredAcres,
+          capacity: requestedAcres,
           capacityUnit: 'acres',
           condition: 100,
           resaleValueCents: costCents,
@@ -345,10 +466,7 @@ export function buildProtectedStructure(
       ],
       extendedSystems: {
         ...state.extendedSystems,
-        protectedStructures: [
-          ...(state.extendedSystems?.protectedStructures ?? []),
-          structure,
-        ],
+        protectedStructures: [...installed, structure],
       },
     },
   };
@@ -364,29 +482,60 @@ export function buildProtectedStructure(
 export function syncProtectedStructureConditions(state: FarmState): FarmState {
   const structures = state.extendedSystems?.protectedStructures ?? [];
   if (structures.length === 0) return state;
-  const conditionByField = new Map<string, number>();
+  const conditionByStructure = new Map<string, number>();
   for (const structure of structures) {
     const asset = state.structures.find(
       (candidate) => candidate.id === structure.id,
     );
     if (asset !== undefined) {
-      conditionByField.set(structure.fieldId, asset.condition);
+      conditionByStructure.set(structure.id, asset.condition);
     }
   }
-  if (conditionByField.size === 0) return state;
+  const conditionByField = new Map<string, number>();
+  for (const structure of structures) {
+    const asset = state.structures.find(
+      (candidate) => candidate.id === structure.id,
+    );
+    if (asset === undefined) continue;
+    const prior = conditionByField.get(structure.fieldId);
+    conditionByField.set(
+      structure.fieldId,
+      prior === undefined ? asset.condition : Math.min(prior, asset.condition),
+    );
+  }
+  if (conditionByField.size === 0 && conditionByStructure.size === 0) {
+    return state;
+  }
   let changed = false;
   const fields = state.fields.map((field) => {
     const cover = field.protectedStructure;
+    if (cover === undefined) return field;
     const conditionPct = conditionByField.get(field.id);
+    const fieldStructures = structures.filter(
+      (structure) => structure.fieldId === field.id,
+    );
+    const aggregate = aggregateFieldCover(
+      field,
+      fieldStructures,
+      conditionByStructure,
+    );
+    const nextCondition = conditionPct ?? cover.conditionPct;
+    const nextCovered = aggregate?.coveredAcres ?? cover.coveredAcres;
     if (
-      cover === undefined ||
-      conditionPct === undefined ||
-      cover.conditionPct === conditionPct
+      nextCondition === cover.conditionPct &&
+      nextCovered === cover.coveredAcres
     ) {
       return field;
     }
     changed = true;
-    return { ...field, protectedStructure: { ...cover, conditionPct } };
+    return {
+      ...field,
+      protectedStructure: {
+        ...cover,
+        ...(nextCondition === undefined ? {} : { conditionPct: nextCondition }),
+        ...(nextCovered === undefined ? {} : { coveredAcres: nextCovered }),
+      },
+    };
   });
   return changed ? { ...state, fields } : state;
 }
@@ -411,19 +560,17 @@ export function advanceProtectedNight(state: FarmState): FarmState {
     if (field !== undefined && protectedStructureConditionFactor(field) <= 0) {
       return total;
     }
-    return (
-      total + (PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ?? 0)
-    );
+    return total + protectedStructureNightlyEnergyCents(structure);
   }, 0);
-  if (costCents === 0 || next.finance.cashCents < costCents) return next;
-  const ledger = postLedgerEntry(
+  if (costCents === 0) return next;
+  // A short-cash farm still carries the utility bill: `payOrAccrue` pays from
+  // cash and books any shortfall to accounts payable rather than skipping it.
+  const ledger = payOrAccrue(
     next.ledger,
     next.clock,
     'Protected-structure energy',
-    [
-      { accountId: 'utilities', direction: 'debit', amountCents: costCents },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
-    ],
+    'utilities',
+    costCents,
   );
   return {
     ...next,

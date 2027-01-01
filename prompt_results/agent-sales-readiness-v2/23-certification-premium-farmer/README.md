@@ -5,6 +5,41 @@ Re-derived 2026-12-29 with source verification and a fixed-seed (`--seed 1`) dis
 
 ## Verdict
 
+**Implemented — the certification-premium loop is now reachable, observable and enforced end-to-end.**
+Every HIGH/MEDIUM/LOW finding from the original audit is fixed and verified by regression tests and a
+fresh seed-1 dispatcher probe.
+
+- **Implemented since the audit.**
+  - **F1** — field work corroborates a dated record (`certificationEvidenceCorroborated` derives the
+    completion day from `lastProgressTick` when `dueDay` is null), so a crop-only farm can complete
+    records and earn the premium. Probe `CERT_FIELD_RECORD`: `log_certification_record` → `OK`.
+  - **F2** — `buildObservation` keeps `sales.credentials` (status, transition remaining, premium,
+    record completeness) inside the sales budget, and `catalogues.channels` now publishes
+    `requiresCertification` (`food_hub: "local_csa"`, spot channels `null`).
+  - **F3** — a compliant claim now passes its seeded audit and records `lastAuditPassed: true`;
+    `get_certifications` publishes `auditOutcome: "passed" | "skipped" | "failed" | null`.
+  - **F4** — `certificationExpectedRecords` reports the records an applying/suspended claim still
+    owes (e.g. 2 for a suspended `organic_transitional`).
+  - **F5** — all crop sale paths route through `certificationDefinitionsFor` /
+    `certificationsWithTransitional` (verified; regression test added).
+  - **F6** — a failed audit appends a `CERTIFICATION_SUSPENDED` notice and publishes a
+    `certification:<id>:suspended` observation alert naming `reinstate_certification`.
+  - **F7** — the stale proration-basis assertion is updated; `admin-fixes-certification` passes 9/9.
+- **Verified still working.**
+  - `apply_certification` posts the fee and appends the application; `sell_spot` pays the 9%
+    premium (effective 400c vs 363c in the post-fix probe), and a failed audit suspends the claim,
+    posts a 50,000c fine, removes the premium and closes the `local_csa` food-hub gate.
+  - Caller-supplied prices remain refused (now by the schema-typed `priceCentsPerUnit` check:
+    `VALIDATION_ERROR` with `ignoredArgs: ["priceCentsPerUnit"]`).
+- **Resolved without code change.**
+  - **F8 (INFO)** — certification still has no buyer/neighbour standing contract in the shipped
+    design docs; this is a documented design boundary, not a defect.
+- See the **Implementation status** section of
+  [findings-and-fixes.md](findings-and-fixes.md) and the fresh transcript in
+  [verification.md](verification.md).
+
+### Original audit verdict (pre-fix evidence, retained)
+
 **Partial — the premium→price→cash leg is real once records are complete, but the record gate is unreachable for a crop-only farm and `buildObservation` hides certification status and premium channels.**
 
 - **Works.**
@@ -39,6 +74,17 @@ Re-derived 2026-12-29 with source verification and a fixed-seed (`--seed 1`) dis
 | Missed audit draw still withholds premium | `runtime-probed` (seed 1) | pass (`premiumWithheldReason`) |
 | Failed audit visible in observation alerts | `runtime-probed` (seed 1) | **fail** (alert list empty) |
 | Clean audit "pass" reachable | `source-verified` | **fail** (audit skipped when records complete) |
+
+### Post-implementation evidence summary
+
+| Check | Evidence class | Result |
+|---|---|---|
+| Observation shows certification status / transition / premium channels | `runtime-probed` (seed 1) | **pass** (`credentialsPresent: true`; channels carry `requiresCertification`) |
+| Field record corroboration (`log_certification_record` + `fieldId`) | `runtime-probed` (seed 1) | **pass** (`CERT_FIELD_RECORD` → `OK`, `evidenceFiled: true`) |
+| Failed audit visible in observation alerts | `runtime-probed` (seed 1) | **pass** (`certification:CERT-0-90-1:suspended`, `reinstate_certification`) |
+| Clean audit "pass" recorded | `runtime-probed` (seed 1) | **pass** (`lastAuditPassed: true`, `auditOutcome: "passed"`) |
+| Suspended claim still declares owed records | `runtime-probed` (seed 1) | **pass** (`expectedRecords: 2`) |
+| Sale paths use `certificationsWithTransitional` | `source-verified` | **pass** (`certificationDefinitionsFor` in all four crop paths) |
 
 ## Report contents
 

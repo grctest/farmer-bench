@@ -1,6 +1,6 @@
 # Verification
 
-Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree.
+Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree; re-verified 2027-01-01 against the current tree (see "Re-verification 2027-01-01").
 
 ## Method and evidence classes
 
@@ -16,10 +16,10 @@ Design docs read first (only non-test docs): `README.md`, `lat.md/spatial-intern
 |---|---|---|---|---|---|
 | `src/farmbench/engine/spatial/kernels.ts#closeDayCell` | yes | yes | yes | 5 | `closeNightChunks` (`grid-tick.ts:1440`) → `applyGridTickToState` (`grid-tick.ts:1722`) → `createAgronomySystem` (`agronomy.ts:2467`) → `runTick`/`endPhase` |
 | `src/farmbench/engine/spatial/kernels.ts#DEFAULT_SENSITIVITIES` | yes | yes | yes | 5 | passed to `closeDayCell` by `closeNightChunks` (`grid-tick.ts:1443`), reported by `observation.ts:8137` |
-| `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell` | yes | yes | yes | **1 (declaration only)** | **no live caller** — tests only |
+| `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell` | yes | yes | yes | 2 (declaration + kernel import/call) | live caller `closeDayCell` → `closeNightChunks` → `applyGridTickToState` |
 | `src/farmbench/engine/spatial/grid-tick.ts#closeNightChunks` | yes | yes | no (module-private) | 2 | called once by `applyGridTickToState` at `grid-tick.ts:1722` |
 | `src/farmbench/engine/spatial/grid-tick.ts#applyGridTickToState` | yes | yes | yes | 4 | `agronomy.ts:2467` (tail of agronomy system) |
-| `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` | yes | yes | yes | 4 | `tools/registry/grid.ts:97` (no world argument — see F-02) |
+| `src/farmbench/engine/spatial/grid-tick.ts#lastGridTickStats` | yes | yes | yes | 4 | `tools/registry/grid.ts:288` with the session `world` |
 | `src/farmbench/engine/spatial/grid-tick.ts#gridQualityFactorFor` | yes | yes | yes | 7 | `crop-completion-harvest.ts:735`, `crop-completion.ts:1434`, `observe-views.ts:4306` |
 | `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` | yes | yes | yes | 4 | `applyGridTickToState` (`grid-tick.ts:1590`), `p1-spatial-realism.test.ts` |
 | `src/farmbench/engine/spatial/kernels.ts#accumulateQualityTick` | yes | yes | yes | 4 | `updateDirtyChunks` (`grid-tick.ts:1166`) |
@@ -47,11 +47,38 @@ Design docs read first (only non-test docs): `README.md`, `lat.md/spatial-intern
 | `lat.md/spatial-realism.md#Grid truth` | yes | grid truth in run-scoped world (matches code) |
 | `lat.md/simulation.md#Phase clock` | yes | four phases, night non-interactive (matches code) |
 
-Doc drift observed (recorded as F-07):
+Doc drift observed (recorded as F-07; **resolved 2027-01-01**):
 - `spatial-realism.md` says `gridTickEnabled` returns false for `standard`, but `buildStartingState` attaches `gridRef` + `zones` unconditionally (`scenario.ts:734`), so `gridTickEnabled` is true for the opening state (probe/test confirms).
 - `spatial-internals.md` describes `qDayForCell` alongside `qDayRollup` as if part of the live close; `qDayForCell` has no live caller.
 
-## Runtime probes (fixed-seed `--seed 1`)
+## Re-verification 2027-01-01
+
+Targeted test commands executed against the current tree (Bun 1.5.0):
+
+| Command | Result | Wall time |
+|---|---|---|
+| `bun test tests/unit/engine/grid-day-close-receipt.test.ts` | **5 pass / 0 fail** (66 expects) | 4.80 s |
+| `bun test tests/unit/engine/grid-harvest-settlement.test.ts` | **1 pass / 0 fail** (5 expects) | 2.68 s |
+| `bun test tests/unit/cross-session-cache-isolation.test.ts` | **6 pass / 0 fail** (20 expects) | 23.67 s |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | **20 pass / 0 fail** (8,254 expects) | 131.10 s |
+| `bun test tests/unit/engine/zone-rollup-readiness.test.ts` | **5 pass / 0 fail** (19 expects) | 4.87 s |
+| `bun test tests/unit/engine/grid-audit-fixes.test.ts tests/unit/engine/enh-slice-02b.test.ts` | 25 pass / 1 fail | 15.24 s |
+
+The single failure is `tests/unit/engine/enh-slice-02b.test.ts` "nutrient raster pools" — a pre-existing stale fixture (corn stand `plantingDay: 100` evaluated at day 2, so the crop is not active); the file is unchanged since 2026-12-19 and is not one of the report findings. Not modified.
+
+Key test names confirming each finding:
+
+- F-01: `zone-rollup-readiness` "the live close delegates to the published qDayForCell helper".
+- F-02: `cross-session-cache-isolation` "get_grid_status reports the queried session own world tick stats".
+- F-03: `grid-day-close-receipt` "get_grid_status and get_field_status publish the day-close receipt" + "zero-GDD day closes through the unweighted thermal fallback" + "day-close receipt carries per-zone channel means".
+- F-04: `grid-day-close-receipt` "tick stats carry the last Night-closed day per world".
+- F-05: `grid-tick-wiring` §B gate (opening state carries gridRef + zones), §B acceptance 1-zone fixture, slot-order GDD, spray-damage closed-day.
+- F-06: `grid-harvest-settlement` "a lowered zone q_day lowers the harvested lot value and NAV".
+- F-07/F-08: source-verified in `lat.md/spatial-realism.md`, `lat.md/spatial-internals.md`, `lat.md/validity.md:41`, and `src/farmbench/tools/registry/grid.ts:423, 796`.
+
+The original `/tmp/probes` scripts from 2026-12-29 are no longer present; the deterministic kernel/night-close probes they covered are now asserted by the passing unit tests above (zero-GDD fallback, bounded receipt, lastNightClosed, harvest settlement).
+
+## Runtime probes (fixed-seed `--seed 1`) — 2026-12-29 baseline
 
 ### P1 — Kernel semantics (deterministic, no simulator loop)
 
@@ -133,5 +160,5 @@ Observed: after tick 1 the fixture's stand is `failed`; all four phases show `qD
 
 - Source anchors checked: 11; missing: 0; zero-live-caller anchors: 1 (`qDayForCell`).
 - Runtime probes executed: P1, P2 (plus stressed variant), P3, P4, P5.
-- Test suite: 14/18 passing in `grid-tick-wiring.test.ts` (4 stale-fixture failures).
-- Verdict: **pass with gaps** — live kernel close is correct; observability, dead diagnostic helper, stale tests and missing year-scale evidence are the gaps.
+- Test suite (2027-01-01): `grid-tick-wiring.test.ts` 20/20 passing, plus the receipt/settlement/isolation/rollup suites above.
+- Verdict (2027-01-01): **pass — enforced** — live kernel close is correct and single-sourced, the receipt is published on the tool surface, the mandated suite is green, and the harvest-settlement test proves `q_day` reaches NAV. Historical 2026-12-29 verdict was "pass with gaps" (all eight gaps now fixed).

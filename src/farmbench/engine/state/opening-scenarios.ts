@@ -8,7 +8,8 @@
 import type { LoadedCatalogBundle } from '../../catalog/loader.ts';
 import { uniform } from '../../core/rng.ts';
 import { buildStartingState } from '../scenario.ts';
-import type { FarmState, MachineState } from './types.ts';
+import type { SpatialCellM } from './advanced-systems-state.ts';
+import type { FarmState, MachineState, ReputationState } from './types.ts';
 
 /** Structured opening scenario exchanged between opening scenarios callers. */
 export interface OpeningScenario {
@@ -71,9 +72,13 @@ export function loadOpeningScenario(id: string): OpeningScenario {
 export function buildOpeningState(
   catalog: LoadedCatalogBundle,
   id: string = CANONICAL_OPENING_ID,
+  options: {
+    readonly reputationSeed?: ReputationState;
+    readonly cellM?: SpatialCellM;
+  } = {},
 ): FarmState {
   const scenario = loadOpeningScenario(id);
-  const base = buildStartingState(catalog);
+  const base = buildStartingState(catalog, options);
   if (scenario.id === CANONICAL_OPENING_ID) {
     return base;
   }

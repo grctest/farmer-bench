@@ -97,3 +97,29 @@ Observed documentation drift: the `lat.md` set does not mention `local_csa` or `
 - Resolved and not re-reported: CER-01, CER-04, CER-05, CER-06.
 - Runtime probes run: none.
 - Zero-caller anchors: none of the named symbols are dead; all have live production callers.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Targeted checks only (no full suite, no golden/reference regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/local-csa-certification.test.ts` | **9 pass / 0 fail** (new regression suite: CER-02 value cap + sell_direct fields, CER-12 boolean gate, LC-02 acres/due-day/next-tool, LC-04 notice map) |
+| `bun test tests/unit/admin-fixes-certification.test.ts` | **9 pass / 0 fail** (updated `certificationOutletMatches(csa, true)` to false and the new proration-basis text) |
+| `bun test tests/unit/entity-readiness/contractors-certification-auditor.test.ts` | **28 pass / 0 fail** (CA-04 uses sale value; CA-07 uses the catalog id) |
+| `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts` | **29 pass / 0 fail** (CER-13 reinstatement keeps records; CER-14/15 grace window) |
+| `bun test tests/unit/sales-readiness-certification-premium.test.ts` | **8 pass / 0 fail** |
+| `bun test tests/unit/engine/labour-verification-apiary.test.ts` | audit-linkage block: **3 pass / 0 fail**; 8 unrelated harness failures elsewhere in this file pre-date this work (`verify_field`, tick-level reserve, chore binding) |
+| `bun test tests/unit/engine/enh-slice-25.test.ts` | 8 pass / 3 fail; the 3 failures (`harvest outlook drydown`, `N2 year index rolls`) are in unrelated drydown tests and pre-date this work |
+| `bunx tsc --noEmit -p tsconfig.local-csa-check.json` (scoped: touched files + tests) | **exit 0, no diagnostics** |
+| `bunx biome check <touched files>` | **0 errors** (19 pre-existing warnings / 1 info) |
+| `bun test tests/unit/entity-readiness/local-csa-certification.test.ts tests/unit/entity-readiness/contractors-certification-auditor.test.ts` | **37 pass / 0 fail** (final re-run after the outlet-field parity edits) |
+| `bunx lat check` | ran; the only diagnostic touching this report's files is a pre-existing broken link at `lat.md/compliance-trade.md:99` (`sprayer-hygiene.ts#PRODUCT_MODE`); no diagnostic references the new `local-csa-certification` section or the new certification symbols |
+
+### Notes
+
+- `tsconfig.local-csa-check.json` was a temporary scoped tsconfig created for the type check and removed afterwards.
+- `tests/unit/engine/labour-verification-apiary.test.ts` has 8 pre-existing failures before this work (`verify_field`, tick-level reserve, chore binding); the 3 certification tests in that file were repaired and pass.
+- No runtime fixed-seed 365-day dispatcher probe was executed; the evidence above is targeted unit/registry-level execution.

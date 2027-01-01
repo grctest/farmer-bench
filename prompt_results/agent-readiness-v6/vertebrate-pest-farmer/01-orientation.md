@@ -50,3 +50,7 @@ Can the agent see whether a field carries the vertebrate model, what the latest 
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: orientation works; two disclosures are weaker than the contract claims.
+
+## Implementation update (2026-12-31)
+
+M-62-1 and VP-62-2 are implemented and verified. `get_wildlife_status` reports the settled `fieldDamageFactor` and a per-species `damageBreakdown` / `damageShare` (via `wildlifeDamageBreakdown`) whenever the wildlife seam exists, so the loss is attributable without exposing the raw hidden draw; stale sightings still report null `observedPressure` and omit `recommendations` with a `scout_wildlife` hint. The field observation (`fieldDecisionProjection`) publishes the same `fieldFactor` / `damageShare` / `damageBreakdown`. Regression: `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts -t "M-62-1"` and `-t "VP-62-2"` pass.

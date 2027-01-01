@@ -128,3 +128,22 @@ horizon 365 days / 1,460 ticks.
 - Anchors without production callers: 1 (`buildOpeningState`, test-only → F15-06).
 - Prompt-named tools missing: 0.
 - Runtime-probed: 0 (static only).
+
+## Post-implementation verification (2026-12-30)
+
+Commands run after implementing F15-02, F15-04, F15-05 and F15-06:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-adaptive-strategy.test.ts` | pass — 6 pass, 0 fail, 41 expect() calls |
+| `bun test tests/unit/agent-readiness-wave-h.test.ts` | F15-05 resume test passes; 13 pass, 1 pre-existing failure in the file's IE-2 fixture (`state clock tick/day/phase dimensions disagree`, unrelated to F15) |
+| `bun test tests/unit/engine/p2-capacity-night-controls.test.ts` | F15-05 fixture updated; 16 pass, 4 pre-existing fixture failures (`FIELD_NOT_TRAFFICABLE` / `WEATHER_WINDOW_CLOSED` blocked by a state clock fixture invariant, and `UNKNOWN_TOOL` vs `NOT_FOUND`; none touch F15 code paths) |
+| `bun test tests/unit/engine/p1-enterprise-arbitration.test.ts -t "retiring an enterprise"` | pass — 1 pass, 0 fail (existing retire test still passes with the settled livestock retirement) |
+| `bunx biome check --write <touched files>` | pass with warnings only — 0 errors |
+| `bun run types` | started, but the full-repo `tsc --noEmit` did not finish in the sandbox before interruption; see note below |
+
+Notes:
+
+- `bun run types` (full-repo `tsc --noEmit`) and a reduced-file `tsc -p` run using the repo compiler options did not finish in this sandbox (both ran for several minutes with no output before interruption). Runtime/module checks (`bun test` and direct module imports) and `biome check` were used instead.
+- No golden/reference artifacts were regenerated.
+- The pre-existing failures above are unrelated to F15 and are not muted; they were visible before the F15 changes in shared-tree runs.

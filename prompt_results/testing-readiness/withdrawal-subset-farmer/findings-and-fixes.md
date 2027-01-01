@@ -174,3 +174,81 @@ collision.
 5. **Ignored flags** — engine clear flags never clear a standstill; declared
    `certificateId` echoes in `ignoredArgs`.
 
+## Implementation status
+
+All findings are now implemented and verified; nothing is left as a follow-up.
+
+### F1 — High — Implemented and verified
+
+- Files/symbols changed:
+  - `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` — added a
+    deterministic `WITHDRAWAL_BLOCKED` refusal (before the seeded residue draw)
+    when `withdrawalActive === true` for a residue-tested product; added
+    `WITHDRAWAL_BLOCKED` to `LotConsumptionBlockCode`.
+  - Confirmed the existing state-derived wiring: `lotWithdrawalActiveForState` /
+    `lotWithdrawalBlock` and `withdrawalActive` forwarding in
+    `src/farmbench/engine/community.ts` (`donationOutletDecision`,
+    `neighbourSaleBlock`), `src/farmbench/engine/water-rights.ts`
+    (`droughtOutletLotBlock`), `src/farmbench/engine/dairy-operations.ts`
+    (`milkOutletBlock`), `src/farmbench/tools/registry/community.ts` (`donate`),
+    `src/farmbench/tools/registry/insurance.ts` and
+    `src/farmbench/tools/livestock/registry-livestock-sales.ts`.
+- Tests/evidence:
+  - `tests/withdrawal-subset-farmer-fixes.test.ts` `F1` — deterministic
+    `WITHDRAWAL_BLOCKED` from `lotConsumptionBlock` and `LOT_REFUSED` from
+    `donationOutletDecision` on a 12-tick-active egg lot.
+  - `tests/unit/engine/enh-slice-26.test.ts` updated to the new deterministic
+    contract (was asserting probabilistic `RESIDUE_HOLD_ACTIVE`).
+  - `tests/unit/entity-readiness/workers-food-bank.test.ts` (23 pass) and
+    `tests/unit/engine/enh-slice-26.test.ts` (16 pass).
+- Intentional behaviour change: `withdrawalActive` now blocks deterministically
+  rather than only raising the residue-draw probability.
+
+### F2 — Medium — Implemented and verified
+
+- Files/symbols changed:
+  - `src/farmbench/engine/state/herd-care-state.ts#HerdMovementRecordState` and
+    `src/farmbench/engine/livestock-movements.ts#MovementInput` — optional `tick`
+    field; `appendHerdMovement` persists it.
+  - Sale handlers now stamp `tick: state.clock.ticks` on sale rows:
+    `src/farmbench/tools/livestock/registry-livestock.ts`,
+    `src/farmbench/tools/livestock/registry-livestock-depth.ts`,
+    `src/farmbench/tools/livestock/registry-livestock-sales.ts`.
+  - `src/farmbench/engine/state/invariants-livestock.ts#assertNoSaleDuringWithdrawal`
+    — rejects a `sale` movement inside a covering treatment withdrawal window
+    (tick-accurate when the row has a tick, day-overlap fallback otherwise);
+    called from `assertLivestock`.
+- Tests/evidence:
+  - `tests/withdrawal-subset-farmer-fixes.test.ts` `F2` — forged same-day sale
+    throws `occurred during treatment ... withdrawal`; a tick-60 sale after a
+    48-tick course passes.
+
+### F3 — Low — Implemented and verified
+
+- Files/symbols: already declared in
+  `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.manage_livestock`
+  and `AUDITED_TOOL_ARG_KEYS.manage_livestock` disposition `echoed`);
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup`
+  forwards them to `issueMovementCertificate`.
+- Probe evidence: `/tmp/probe-f3.ts` invoked
+  `manage_livestock action=movement` with `quarantineCleared`, `withdrawalCleared`,
+  `clearStandstill`, `certificateOnFile` → `code: OK`,
+  `ignoredArgs: ["certificateOnFile","clearStandstill","quarantineCleared","withdrawalCleared"]`.
+
+### F4 — Low — Implemented and verified
+
+- Files/symbols changed: `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd`
+  accepts optional `id` on `groupRecords` and reports `r.id` (fallback to the
+  synthesized id) as `blockingTreatmentId`.
+- Tests/evidence: `tests/withdrawal-subset-farmer-fixes.test.ts` `F4` — suffixed
+  mastitis id `TRT-H-WD-1-0-mastitis:0:1:morning` is preserved in the gate.
+
+### F5 — Informational — Implemented and verified
+
+- `treatmentIdSuffix` (`src/farmbench/engine/livestock-health.ts`) already
+  generates a collision-free suffix from persisted treatment ids and is used by
+  the `treat` and drench paths; mastitis/copper/routine paths pass their own
+  unique suffixes.
+- Test/evidence: `tests/withdrawal-subset-farmer-fixes.test.ts` `F5`.
+
+

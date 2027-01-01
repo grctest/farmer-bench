@@ -4,25 +4,29 @@ Fixed-seed runtime audit for `prompts/testing_prompts/52-product-boundary-probe.
 
 ## Verdict
 
-**PASS on the decision boundaries, with one medium engine-fallback finding and four low/informational observations (F2–F5).**
+**PASS — every decision boundary is enforced. All findings from the 2026-12-29 audit are implemented and verified (F1–F4), with F5 remaining an intentional economic gate (no code change).**
 
-No seam silently invented a convenient constant and no unavailable seam returned a silent success:
+The audit's one medium contract gap (the engine fish-price literal fallback) and three low gaps (undocumented calibration absence, missing-profile status readout, sticky-max refuge gate) are now fixed in the current tree:
 
-- Unknown perennial crops are refused with `UNKNOWN_PRODUCT`; caller-supplied bearing ages, establishment costs and yields are refused with `VALIDATION_ERROR`; an unknown stored profile reads back `yearsToBearing: null` rather than a number.
-- `sell_fish` settles at the catalog provisional price (500 c/lb, `source: 'catalog'`) and rejects caller price arguments with `VALIDATION_ERROR`. The engine literal fallback (`catalogFishCentsPerLb() ?? 500`, `src/farmbench/engine/animal-enterprises.ts:91`) still exists and is disclosed in the docs; it is reported as F1 because the prompt's check says no engine fallback for a catalog-governed price.
-- Refuge acres are gate/advisory only: no fabricated `refugeAcres` helper and no opportunity credit path exist. Orders without refuge or below 20% are refused (`REFUGE_REQUIRED`, `REFUGE_SHORTFALL`).
-- No fixed-cost/yield calibration seam exists; requesting it returns `NOT_FOUND` (`rawCode: UNKNOWN_TOOL`), a clean refusal rather than a fabricated number.
-- The design docs match the code, including the documented fallback and the published bearing ages.
+- Unknown perennial crops are refused with `UNKNOWN_PRODUCT`; caller-supplied bearing ages, establishment costs and yields are refused with `VALIDATION_ERROR`; an unknown stored profile reports `profileKnown: false`, `yearsToBearing: null` and `paybackBeyondHorizon: true` with an explicit warning.
+- `sell_fish` settles at the catalog provisional price (500 c/lb, `source: 'catalog'`) and rejects caller price arguments with `VALIDATION_ERROR`. The engine literal fallback is removed: `fishProvisionalPrice()` fails closed with `CATALOG_UNAVAILABLE` when the `fish-cents-per-lb` row is absent or invalid.
+- Refuge acres are gate/advisory only: no fabricated `refugeAcres` helper and no opportunity credit path exist. Orders without refuge or below 20% are refused (`REFUGE_REQUIRED`, `REFUGE_SHORTFALL`), the current order's attestation is evaluated directly, and persisted refuge evidence is scoped to the active programme.
+- No fixed-cost/yield calibration seam exists; requesting it returns `NOT_FOUND` (`rawCode: UNKNOWN_TOOL`), a clean refusal rather than a fabricated number, and `lat.md/crops.md` now documents that absence.
+- The design docs match the code, including the catalog-only fish price and the published bearing ages.
 
 ## Evidence summary
 
 | Prompt check | Result | Evidence class |
 |---|---|---|
-| 1. No invented bearing age | PASS — published profile ages; unknown crop `UNKNOWN_PRODUCT`; caller override `VALIDATION_ERROR`; unknown profile `yearsToBearing: null` | runtime-probed + source-verified |
-| 2. Catalog-authoritative fish price | PASS in normal run (`source: 'catalog'`); PARTIAL on the contract — engine literal `?? 500` fallback remains (F1) | runtime-probed + source-verified |
-| 3. Refuge acres stay advisory | PASS — gate only, no opportunity credit/helper; `REFUGE_REQUIRED` / `REFUGE_SHORTFALL`; sticky-max attestation noted (F4) | runtime-probed + source-verified |
+| 1. No invented bearing age | PASS — published profile ages; unknown crop `UNKNOWN_PRODUCT`; caller override `VALIDATION_ERROR`; unknown profile `yearsToBearing: null`, `profileKnown: false` | runtime-probed + source-verified |
+| 2. Catalog-authoritative fish price | PASS — catalog `source: 'catalog'`; engine literal fallback removed; missing row fails closed with `CATALOG_UNAVAILABLE` (F1 fixed) | runtime-probed + source-verified |
+| 3. Refuge acres stay advisory | PASS — gate only, no opportunity credit/helper; `REFUGE_REQUIRED` / `REFUGE_SHORTFALL`; current attestation evaluated, programme-scoped persistence (F4 fixed) | runtime-probed + source-verified |
 | 4. Clean rejection | PASS — specific codes for every unavailable seam; state identity and NAV unchanged on refusal | runtime-probed + source-verified |
-| 5. Docs match code | PASS — published mechanics match; no product decision described as a hidden implemented mechanic; absent fixed-cost calibration undocumented (F2) | source-verified |
+| 5. Docs match code | PASS — published mechanics match; fixed-cost/yield calibration documented as absent (F2 fixed) | source-verified |
+
+## Implementation note (2026-12-31)
+
+The original audit evidence below is preserved. The subsequent implementation fixed F1–F4 and left F5 as an intentional economic gate; see `findings-and-fixes.md` → "Implementation status" for files, symbols, tests and probe commands.
 
 ## Key runtime facts (seed 1)
 

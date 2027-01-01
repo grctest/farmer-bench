@@ -97,3 +97,46 @@ were left untouched.
 - Stages: 10 fully source-verified; stage 05 partially (High fuel defect); stage
   12 partially (profitability not demonstrated).
 - Runtime behavior not re-probed.
+
+## Implementation verification (2026-12-31)
+
+All commands were run in `/workspace/farmer-bench`. Only the narrowest relevant
+checks were run.
+
+### Exact commands and results
+
+| Command | Result |
+|---|---|
+| `bun /tmp/probe-gdc-f1.ts` (before fix) | 7,000 bu / 20 % corn, 500 bu/h dryer: Night fuel 140,434c vs manual 500 gal / 242,777c — confirmed double-scaling |
+| `bun /tmp/probe-gdc-f1.ts` (after fix) | Night fuel 218,410c for the accepted 4,500 bu at 5 points (450 gal) — matches manual authority |
+| `bun test tests/unit/engine/grain-dryer-controller-readiness.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/enh-dryer-night.test.ts tests/unit/engine/enh-slice-27b.test.ts` | 12 pass, 1 fail (pre-existing unrelated drainage test `F78 NEW-01`) |
+| `bun test tests/unit/entity-readiness/equipment-grain-dryer.test.ts` | 21 pass, 3 fail (pre-existing unrelated: DRYER-006 heat-damage cases, DRYER-011 source-string path after a crop-completion split) |
+| `bun test tests/unit/automation-fixes-rules.test.ts` | 7 pass, 1 fail (pre-existing unrelated F8: cash=0 state breaks ledger invariant) |
+| `bun test tests/unit/enabling-tool-integrity.test.ts` | 15 pass, 0 fail |
+| `bunx biome check <9 touched files>` | 0 errors, 4 pre-existing warnings |
+| `bunx tsc -p tsconfig.gdc-check.json` (scoped to touched files) | timed out at 240 s (whole-project type load) — environment-limited |
+| `bun test tests/unit/tools/reference-drift.test.ts` | fails at import on unrelated missing export `farmTradeableSubjectIds` in `info-common.ts` (pre-existing tree issue) |
+
+### Evidence per finding
+
+- **GDC-F1** — readiness test `GDC-F1 ...` (3 cases): overflow 7,000 bu lot
+  matches `dry_batch` accepted-bushel fuel; 1,000 bu no-overflow lot matches;
+  already-dry lot posts no fuel; probe before/after recorded above.
+- **GDC-F2** — readiness test `GDC-F2 ...`: 40-acre refusal names
+  `create_lease`; 120-acre purchase returns `OK`.
+- **GDC-F3** — readiness test `GDC-F3 ...`: `noticeEnablingTool('AUTOMATION_NO_CASH')`
+  returns `borrow_operating_line`; a cash-poor Night note carries it.
+- **GDC-F4** — readiness test `GDC-F4 ...`: provider schema exposes `asset_id`;
+  `set_automation` binds via both `asset_id` and `assetId`; unknown id returns
+  public `NOT_FOUND` (internal `UNKNOWN_ID`).
+- **GDC-F5** — readiness test `GDC-F5 ...`: both map entries return
+  `manage_storage`; `manage_storage action=repair_dryer` restores an
+  out-of-service dryer for 15,000c and refuses repeat/cash-short cases.
+- **GDC-F6** — readiness test `GDC-F6 ...`: `get_automation_status` publishes
+  `lastNight`; `AUTOMATION_RULE_ADVISORY` notice carries `buy_automation` and
+  the map resolves `set_automation` (already satisfied, no change).
+- **GDC-F7** — resolved as intentional design; source evidence recorded in
+  `findings-and-fixes.md`.
+
+`lat.md` was not modified, so `lat check` was not run.

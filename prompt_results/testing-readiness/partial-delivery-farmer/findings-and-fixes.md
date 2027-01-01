@@ -79,3 +79,27 @@ Re-derived 2026-12-29 for `prompts/testing_prompts/19-partial-delivery-farmer.md
 4. `spotQuoteForLot` equals the settled `sell_spot` price for a non-neutral regulator score (`getBuyerStanding().priceMultiplier` applied).
 5. Fractional `head`/`headCount` on every live-head and processing outlet returns `VALIDATION_ERROR` with no state change.
 6. `removeHeadAndValue` conserves `valueRemoved + remaining === starting` for odd `valueCents`/`head` combinations.
+
+## Implementation status
+
+Re-implemented and verified 2026-12-31 against the current `src/` tree. Every ranked finding is implemented and covered by a regression test.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — `sell_product` blacklisted processor | High | **Implemented and verified** | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (resolves processor/elevator buyer key and calls `buyerStandingBlock` before lot/inventory work); `src/farmbench/tools/registry/markets.ts#sell_product` (wrapper calls `buyerStandingBlock` before residue/book-value work) | `tests/unit/partial-delivery-blacklist.test.ts` → `sell_product refuses a listed or band-blacklisted processor`, `sell_product refuses a blacklisted elevator` |
+| F2 — live-head sale/cull/auction/processor | High | **Implemented and verified** | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`; `src/farmbench/tools/registry/animal-care.ts#cull_livestock`; `src/farmbench/tools/livestock/registry-livestock-depth.ts#manageLivestockDepth` (auction + processor_delivery); `src/farmbench/engine/buyer-standing.ts#getBuyerStanding` (blacklist matches pre-resolution key aliases, e.g. `processor:<id>`) | `manage_livestock action=sell refuses a blacklisted livestock buyer`, `live-head auction and processor delivery refuse a blacklisted buyer`, `blacklist refusal leaves the state unchanged and invariants clean` |
+| F3 — `get_spot_quote` quotes blacklisted buyer | Medium | **Implemented and verified** | `src/farmbench/tools/registry/quotes.ts#getSpotQuote` (resolves buyer and calls `buyerStandingBlock` before `spotQuoteForLot`) | `get_spot_quote refuses a blacklisted buyer instead of quoting` |
+| F4 — `spotQuoteForLot`/logistics bypass `getBuyerStanding` | Medium | **Implemented and verified** | `src/farmbench/engine/markets.ts#spotQuoteForLot` (uses `getBuyerStanding(...).priceMultiplier`, threads `counterpartyPriceMultiplier`, and passes `traceable: traceabilityComplete(lot)` for settlement parity); `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents` (`counterpartyPriceMultiplier` input); `src/farmbench/tools/registry/logistics.ts` (`counterpartyPriceMultiplier: standing.priceMultiplier`) | `spotQuoteForLot applies the single standing accessor multiplier`, `spotQuoteForLot and sell_spot agree at a low regulator score` |
+| F5 — refusal ordering | Low | **Implemented and verified** | `src/farmbench/tools/registry/markets-tool-sell-spot.ts` (destination buyer block now runs before `marketPrice`/`getBuyerStanding`); `src/farmbench/tools/registry/markets.ts#send_to_processing` (block before `getBuyerStanding`) | blacklist rejection payloads contain no quote; same tests above |
+| F6 — `cull_livestock` counterparty standing | Low | **Implemented and verified** | `src/farmbench/tools/registry/animal-care.ts#cull_livestock` (guards `buyerStandingBlock(state, 'livestock_buyer')` after head validation, before `removeHead`) | `cull_livestock refuses a blacklisted livestock buyer` |
+
+### Intentional behavior changes
+
+- `sell_product` without `channel: processor` settles against the `elevator` standing key (matching the counterparty it records); processor pickup settles against the processor key. A processor blacklist blocks only processor-channel sales; an elevator blacklist blocks default product sales.
+- `spotQuoteForLot` now applies the untraceable-lot discount that `sell_spot` applies, so quote and settlement agree for untraceable lots.
+- `getBuyerStanding` treats a `blacklistedBuyers` entry written under `processor:<id>` as covering that processor even before a composite reputation record exists.
+
+### Known unrelated failures observed while regression-testing
+
+- `tests/unit/v6-markets-storage.test.ts`: 6 failures, all `INVARIANT_VIOLATION` from the clock invariant (`state clock tick/day/phase dimensions disagree`) because those tests patch `clock.phase` without advancing ticks. Unrelated to this report's scope.
+- `tests/unit/sales-readiness-buyer-reputation.test.ts`: 1 failure (`F1/F2 trusted spot premium...`) because the top ranked destination for the test state is `coop_contract` (neutral standing), not the trusted `elevator`. Unrelated to this report's changes.

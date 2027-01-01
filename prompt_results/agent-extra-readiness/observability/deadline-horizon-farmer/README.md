@@ -9,10 +9,24 @@ lease notices and the RMA cutoff reach the agent early enough to act**.
   dispatcher probes (short live loop + clock-injected seed-1 state copies) + the
   committed seed-1 reference artifact.
 
-## Verdict
+## Verdict (post-fix, 2026-12-31)
+
+**Pass — every finding from the audit is implemented and verified.** The
+deadline horizons are live and observable, the named-deadline action and
+feedback loop clears after discharge, the Dec 10 cutoff obeys the 60-day
+horizon, and `get_upcoming_obligations.deadlines` and `Observation.deadlines`
+share one authority. Regression coverage lives in
+`tests/unit/engine/deadline-horizon-fixes.test.ts`; the seed-1 probes were
+re-run against the fixed tree (see [verification.md](verification.md) and the
+Implementation status section of [findings-and-fixes.md](findings-and-fixes.md)).
+No finding is blocked.
+
+## Original audit verdict (2026-12-29)
 
 **Conditional pass with defects — the horizons are live and visible, but the
 named-deadline action and feedback loop is not reliable.**
+
+(Kept verbatim as audit evidence; all listed defects below are now fixed.)
 
 What works:
 

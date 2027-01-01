@@ -2,13 +2,14 @@
 import { ORG_OWNER_ID } from '../../engine/delegation.ts';
 import {
   dueHealthTasks,
-  healthProgrammeCoverage,
+  healthProgrammeCoverageDetail,
   isHealthTaskKind,
   runHealthDiagnostic,
   scheduleHealthProgramme,
 } from '../../engine/herd-health-programme.ts';
 import { workerAvailable } from '../../engine/labor.ts';
 import { routineOperatorSkill } from '../../engine/routine-husbandry.ts';
+import { vaccineEfficacy } from '../../engine/vaccine-efficacy.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -36,11 +37,13 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
         if (!isHealthTaskKind(kind)) {
           return { state, code: 'UNKNOWN_TASK', data: { herdId, kind } };
         }
+        const pathogen = stringArgAny(input, 'pathogen');
         const result = scheduleHealthProgramme(
           state,
           herdId,
           kind,
           state.clock,
+          pathogen.length === 0 ? {} : { pathogen },
         );
         return result.ok
           ? { state: result.state, code: 'OK', data: result.data }
@@ -89,8 +92,12 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const skill = routineOperatorSkill(state, operatorId);
-        const ignoredArgs =
-          input['operatorSkill'] === undefined ? [] : ['operatorSkill'];
+        const pathogen = stringArgAny(input, 'pathogen');
+        const pathogenIgnored = pathogen.length > 0 && kind !== 'vaccinate';
+        const ignoredArgs = [
+          ...(input['operatorSkill'] === undefined ? [] : ['operatorSkill']),
+          ...(pathogenIgnored ? ['pathogen'] : []),
+        ];
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const result = runHealthDiagnostic(
@@ -102,6 +109,7 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
           seed,
           {
             allowEarly: input['allowEarly'] === true,
+            ...(pathogen.length === 0 || pathogenIgnored ? {} : { pathogen }),
             ...(namedWorker?.certifications === undefined
               ? {}
               : { certifications: namedWorker.certifications }),
@@ -125,6 +133,12 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
                 ...(result.nextDueDay === undefined
                   ? {}
                   : { nextDueDay: result.nextDueDay }),
+                ...(result.nextDueYearIndex === undefined
+                  ? {}
+                  : { nextDueYearIndex: result.nextDueYearIndex }),
+                ...(result.nextDueDate === undefined
+                  ? {}
+                  : { nextDueDate: result.nextDueDate }),
                 ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               },
             };
@@ -148,6 +162,12 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
         const requestedHerdId = stringArgAny(input, 'herdId', 'herd_id');
         const herdId = requestedHerdId || state.livestock[0]?.id || '';
         const herd = state.livestock.find((item) => item.id === herdId);
+        const tasks = herd?.healthProgramme?.tasks ?? [];
+        const vaccinateTask = tasks.find((task) => task.kind === 'vaccinate');
+        const coverage =
+          herd === undefined
+            ? { coveragePct: 0, completedKinds: [], missingKinds: [] }
+            : healthProgrammeCoverageDetail(herd, state.clock);
         return {
           state,
           code: 'OK',
@@ -161,9 +181,17 @@ export const herdHealthToolEntries: readonly OrderedToolDefinition[] = [
                   herdIds: state.livestock.map((item) => item.id),
                 }
               : {}),
-            tasks: herd?.healthProgramme?.tasks ?? [],
+            tasks,
             due: dueHealthTasks(state).filter((task) => task.herdId === herdId),
-            coveragePct: healthProgrammeCoverage(state),
+            coveragePct: coverage.coveragePct,
+            completedKinds: coverage.completedKinds,
+            missingKinds: coverage.missingKinds,
+            // The cold-chain signal that gates a vaccination stays visible even
+            // when the programme claims 100% coverage.
+            vaccineEfficacy: vaccineEfficacy(state),
+            ...(vaccinateTask?.result === undefined
+              ? {}
+              : { vaccineEffective: vaccinateTask.result === 1 }),
           },
         };
       },

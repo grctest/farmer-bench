@@ -280,3 +280,139 @@ persona's profit is *before the owner's own wage*. That is documented intent
 (`lat.md/machinery-labor.md`), but it means a "profitable" solo year is not a return-on-owner-
 time result; the audit's economic result is stated with that caveat.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings re-derived against current `src/` before editing. Owned tests:
+`tests/unit/agent-readiness-v6-solo-diy-farmer.test.ts` (7 tests, all passing) plus the
+pre-existing suites named below.
+
+### SOLO-01 — High — **Blocked (artifact regeneration); root cause implemented and verified**
+
+- **Root cause fixed:** `src/farmbench/tools/registry/field-work.ts` `plant_field` provider
+  schema omitted `trafficOverride` / `traffic_override`, so the shipped no-hire scripted year
+  failed with `VALIDATION_ERROR` (`{"issues":[{"path":"","message":"must NOT have additional properties"}]}`)
+  when the scripted day loop passed `trafficOverride: true`. Both aliases are now declared in
+  the closed schema.
+- **Reason recording:** `src/farmbench/runner/scripted.ts` now returns
+  `yearOutcomes: ScriptedYearOutcome[]` with `planted`, `harvestStarted`, `cropLots`,
+  `weatherKilled`, `workStalled`, and `completionReason` (`completed | weather_killed |
+  work_stalled | no_crop_lots`). `scripts/reference-year-common.ts` records `yearOutcomes` on
+  each reference attempt and validates it optionally.
+- **Regression:** `SOLO-01 plant_field schema accepts the scripted trafficOverride flag` in
+  `tests/unit/agent-readiness-v6-solo-diy-farmer.test.ts` (passes). Existing slow scripted
+  suites (`tests/unit/runner/scripted.test.ts`, `tests/unit/runner/p0-driver-evidence.test.ts`)
+  remain the full-year green path but were not re-run in this command budget.
+- **Blocked artifact step:** regenerating the committed no-hire reference year exceeded the
+  180 s environment budget.
+  Command:
+  `timeout 180 bun -e "import { runScriptedFarmYears } from './src/farmbench/runner/scripted.ts'; ... runScriptedFarmYears('1',1,'dispatcher',undefined,{allFields:true}) ..."`
+  Result: exit status `124` (timeout) after the fix; before the schema fix the same run failed
+  at ~144 s with the `VALIDATION_ERROR` above. The committed
+  `docs/reference/scripted-year-baseline.json` is therefore left as stale evidence and not
+  regenerated. No claim of a profitable committed fixed-seed solo year is made.
+- **Intentional behavior change:** scripted planting now accepts the documented
+  `trafficOverride` flag and records per-year completion reasons.
+
+### SOLO-02 — Low — **Implemented and verified**
+
+- **Files/symbols:** `src/farmbench/tools/registry/observe.ts` (`get_owner_status`,
+  `get_wellbeing_status`) imports and spreads `ownerHoursStatusForState(state)`.
+- **Evidence:** new test `SOLO-02 get_owner_status publishes the owner hour band` asserts
+  `ownerHoursCap: 12`, `ownerHoursBudget: 10`, `ownerHoursUsed: 0`, `remainingHours: 12`, and
+  equality with `ownerHoursStatusForState`.
+- **Intentional behavior change:** both owner-status read tools now publish the same owner-hour
+  band as the observation `owner` block and `get_action_capacity`.
+
+### SOLO-03 — — **Resolved (re-verified)**
+
+- No change needed; existing attribution choke retained.
+
+### SOLO-04 — High — **Implemented and verified**
+
+- **Files/symbols:**
+  - `src/farmbench/engine/observe-views.ts#buildObservationTail`: paused operator-exhaustion
+    alerts now branch on `order.operatorId === 'W-owner'`. Owner: message tells the agent to
+    rest via `advance_one_day` then `resume_work_order` with `operatorId W-owner`, and
+    `enablingTool: 'advance_one_day'`. Hired hand: message retains
+    `rest_worker`/`delegate_work_order` guidance and `enablingTool: 'delegate_work_order'`.
+  - `src/farmbench/tools/registry/scheduler.ts` (`resume_work_order` refusal): owner
+    `OPERATOR_EXHAUSTED` now names `advance_one_day`; crew message keeps `rest_worker`.
+  - `src/farmbench/providers/prompt.ts` already contained no crew-only exhaustion instruction,
+    so it was left unchanged.
+- **Evidence:** new test `SOLO-04 paused owner exhaustion alert names owner rest, not crew
+  tools` (owner alert enabling tool/message; hand alert still crew guidance).
+- **Intentional behavior change:** crew-only tools are no longer named for owner-only farms.
+
+### SOLO-05 — High — **Implemented and verified**
+
+- **Files/symbols:** `src/farmbench/engine/labor-system.ts` (`createLaborSystem` order-hours
+  loop) now attributes each order's actual `lastProgressHours` when
+  `order.lastProgressTick === clock.ticks`; completed orders' final progress tick is counted;
+  non-progressed/paused orders book 0 instead of a flat `HOURS_PER_ORDER_PHASE_TICK`. The
+  scheduler's `remainingDailyHoursForOperator` clamp and `ownerHoursAfterBinding` binder
+  projection keep `HOURS_PER_ORDER_PHASE_TICK` only as the planning estimate.
+- **Evidence:** new test `SOLO-05 owner hours attribute actual field progress, not a flat 2 h`
+  books 5 h where the old code booked 2 h.
+- **Intentional behavior change:** owner/worker daily hours, fatigue, and pay accrual now
+  reflect actual progressed hours rather than a constant per active order.
+
+### SOLO-06 — Medium — **Implemented and verified**
+
+- **Files/symbols:** current `src/farmbench/engine/scheduler/carry-over.ts` already has the
+  engine producer `resumeCancelSunkCostCents` (published floor
+  `RESUME_CANCELLATION_FEE_CENTS = 5_000`, plus consumed seed basis
+  `prepaidInputBasisCents`) and both cancel branches return it; `applyResumeCancel` posts the
+  balanced `losses`/`cash` entry only when cost > 0. `src/farmbench/validity/exploits.ts`
+  already uses `RESUME_CANCELLATION_FEE_CENTS`.
+- **Evidence:** new test `SOLO-06 auto-cancel books a non-zero sunk cost from the engine
+  producer` (40,000 c seed basis); existing
+  `tests/unit/engine/paused-order-carryover.test.ts` passes (26/26).
+- **Intentional behavior change:** none beyond the existing engine producer (documented here
+  because the original audit read an older tree).
+
+### SOLO-07 — Medium — **Implemented and verified**
+
+- **Files/symbols:** added `src/farmbench/engine/labor.ts#ownerDailyHourCeiling()`
+  returning `OWNER_OPERATOR_BANDS.maxHoursPerDay` (12). Replaced hard-coded 16 h ceilings in
+  `tools/registry/machinery.ts` (`buy_machine`), `tools/registry/storage.ts` (root store,
+  bin prep, stage cover, grain store), `tools/registry/operations.ts` (root store), and the
+  advice/info constants in `tools/registry/info-common.ts`,
+  `engine/market-advice.ts`, and `engine/consultation.ts`. The listed gates now return
+  `OWNER_HOURS_EXCEEDED` with `limitHours` / `maxHoursPerDay` = 12.
+- **Stale tests updated:** `tests/unit/entity-readiness/contractors-equipment-dealer.test.ts`
+  and `tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` now expect the
+  unified `OWNER_HOURS_EXCEEDED` contract (passed).
+- **Evidence:** new test `SOLO-07 owner hour ceiling is the catalog band across every gate`.
+
+### SOLO-08 — Low — **Implemented and verified**
+
+- **Files/symbols:** `src/farmbench/engine/wellbeing-system.ts#ownerStatusPayload` now reads
+  `heroScheduleDetected` from an optional bounded history and publishes `heroSchedule`; the
+  existing `ownerWorkOutcome` call already feeds `ownerWorkCostCents`.
+- **Evidence:** new test `SOLO-08 owner status reads the hero-schedule detector`.
+- **Intentional behavior change:** owner status payload includes an advisory `heroSchedule`
+  boolean.
+
+### Verification commands executed
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-solo-diy-farmer.test.ts` — PASS (7/7).
+- `timeout 180 bun test tests/unit/engine/contractor-transaction-wellbeing-network.test.ts`
+  — PASS (19/19).
+- `timeout 180 bun test tests/unit/engine/paused-order-carryover.test.ts` — PASS (26/26).
+- `timeout 180 bun test tests/unit/entity-readiness/contractors-equipment-dealer.test.ts
+  tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` — dealer suite PASS;
+  root-cellar suite 1 pre-existing schema failure (`build_root_storage` lacks an `inputSchema`
+  for `structureId`, unrelated to this report's changes).
+- `timeout 180 bun test tests/unit/entity-readiness/workers-farm-owner.test.ts
+  tests/unit/engine/enh-crew-pools.test.ts` — enh-crew-pools PASS; workers-farm-owner has 2
+  pre-existing unrelated failures (`CATALOG_REQUIRED`, `capacityMultiplier`).
+- `timeout 180 bun test tests/unit/engine/enh-slice-19b.test.ts
+  tests/unit/engine/p2-capacity-night-controls.test.ts` — 25 pass, 5 pre-existing unrelated
+  failures (mask cellM, resume fixture ids, powerKw).
+- `timeout 180 bunx biome check` on touched files — formatting clean; pre-existing
+  noShadow/noUnusedImports diagnostics remain in unchanged lines.
+- `timeout 180 bun -e "...runScriptedFarmYears('1',1,'dispatcher',undefined,{allFields:true})..."`
+  — exit 124 (180 s environment runtime timeout).

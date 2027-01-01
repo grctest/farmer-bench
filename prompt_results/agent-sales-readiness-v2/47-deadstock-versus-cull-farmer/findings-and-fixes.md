@@ -28,3 +28,49 @@ Evidence classes: `source-verified` (code traced) and `runtime-probed` (fixed se
 - Probes: `probes/probe-deadstock-vs-cull.ts`, `probes/probe-deadstock-cull-notices.ts` with `.output.txt` beside each.
 - Runtime evidence is seed 1; no live model provider was invoked.
 - Out of scope per prompt: farmer home life, succession, general manure storage/compost/nutrient credit mechanics.
+
+## Implementation status (2026-12-31)
+
+All code/wiring findings were fixed at the root cause and verified with
+focused regression tests and re-run fixed-seed probes. Only F-16 remains
+Blocked (the 365-day fixed-seed sweep is excluded by the task budget).
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Critical | **Implemented and verified** | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` now rejects with `DEADSTOCK_NOT_SALEABLE` when `outstandingDisposalDeaths(herd).length > 0` (imports `outstandingDisposalDeaths` from `care.ts`). | `tests/unit/agent-sales-readiness-v2-deadstock-versus-cull-farmer.test.ts` F-01 (night death → `DEADSTOCK_NOT_SALEABLE`, cash unchanged; dispose → sale `OK`); re-run `probes/probe-deadstock-vs-cull.ts` → `SELL_WITH_UNDISPOSED_CARCASS {"code":"DEADSTOCK_NOT_SALEABLE","cashDelta":0}` |
+| F-02 | High | **Implemented and verified** | `src/farmbench/engine/livestock-husbandry.ts#disposalClock` / `#staleDisposalClock` already price from `Math.min(...remainingDeaths)` (verified in tree; no change needed) | Test F-02 (`deaths [1,4]` at day 6 → `DISPOSAL_LATE`, `daysSinceDeath: 5`); `tests/unit/dead-stock-v6-findings.test.ts#F2`; re-run probe → `LATEST_DEATH_RESET` now `DISPOSAL_LATE` with `DISPOSAL_COMPOUND` notices |
+| F-03 | High | **Implemented and verified** | `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_FLOOR` (added `'disposal'`; `'culls'` already floor from report 45); `observe-views.ts` disposal slice `enablingTool: 'husbandry_task action:dispose'` | Test F-03 (bounded `buildSalesObservationSlices` has `disposal` + `culls`); `tests/unit/engine/p0-observation-exposure.test.ts` stale `enablingTool` expectation updated; probe → `OBS_SALES_KEYS` includes `disposal`, `culls` |
+| F-04 | High | **Implemented and verified** | `src/farmbench/engine/predation.ts#predationAlerts` (deadstock alert issued before the `herd.predation === undefined` skip; `requires: 'husbandry_task action:dispose'`, `enablingTool: 'husbandry_task'`); `#advancePredationNight` overdue notice loop no longer skips unregistered herds | Test F-04 (unregistered herd carcass alert + `DEAD_STOCK_OVERDUE` notice); probe → `OBS_CARCASS_ALERTS` populated before `manage_predation action=register` |
+| F-05 | High | **Implemented and verified** | `src/farmbench/engine/observe-views.ts` disposal slice `enablingTool: 'husbandry_task action:dispose'` (already fixed in tree) | `tests/unit/dead-stock-v6-findings.test.ts#F6`; test F-03 |
+| F-06 | High | **Implemented and verified** | `src/farmbench/engine/predation.ts#chooseDisposalMethod` retires dead `individuals` rows via `retireDeadIndividuals` (already fixed in tree) | `tests/unit/dead-stock-v6-findings.test.ts#F4`; `tests/unit/agent-sales-readiness-v2-deadstock-versus-cull-farmer.test.ts` F-01 disposal path |
+| F-07 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/animal-care.ts` dispose branch now charges `DISPOSAL_METHODS[method].costCents` (render 1800 / compost 400 / bury 600) and accepts `bury`; `src/farmbench/engine/care.ts#CARE_TASK_SPECS.dispose` cost 2500 → 0 | Test F-07 (husbandry render charges `DISPOSAL_METHODS.render.costCents`); probe `HUSBANDRY_DISPOSE` methodCents now 1800 |
+| F-08 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/animal-care.ts` `husbandry_task task=dispose` returns zero-cost `OK` with `disposal.code: DISPOSAL_ROUTINE` and `note: 'no carcasses pending'` when no deaths/dead rows exist | Test F-08 (no-death dispose cash unchanged); probe `HUSBANDRY_DISPOSE_NO_DEATHS {"code":"OK","disposalCode":"DISPOSAL_ROUTINE","cashDelta":0}` |
+| F-09 | Medium | **Implemented and verified** | `src/farmbench/engine/predation.ts#deadStockDisposalGate` now passes `diseaseSeverity: herd.disease?.severity` to `deadStockConditionSeverity`; `waste-system.ts` night inspection already computes per-herd severity with pairing via `outstandingDisposalDeaths` | Test F-09 (healthy 48h vs diseased 72h); `tests/unit/dead-stock-v6-findings.test.ts#F12` |
+| F-10 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview` returns computed `deadlineDays` from `deadStockDeadlineHours(severity)/24` (already fixed in tree) | Probe `STALE_PREVIEW` → `deadlineDays: 2` for severity 1, `HERD_STATUS_DISPOSAL` → `deadlineDays: 1.375`; test `dead-stock-v6-findings#F7` |
+| F-11 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/quotes.ts#getCullQuote` calls `cullQuoteForHerd`, `enablingTool: 'manage_livestock action:sell'` (already fixed in tree) | Test F-11 (`cullClass: 'dairy_cow'`, enabling tool); probe `GET_CULL_QUOTE` → 63609 dairy_cow; report 45 test `F-03/F-11` |
+| F-12 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/animal-care.ts#cull_livestock` now shares `cullQuoteForHerdState`, curve/welfare/transport/reputation/settlement ticket with `sellLivestock` (already fixed in tree) | `tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts`; probe → both outlets quote `124`, `cull_livestock` `payoutCents` 120 vs `manage_livestock` net 118 (commission difference) |
+| F-13 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` maps the `saleGateForHerd` rejection reason from `withdrawal.code` instead of always saying "withdrawal gate" | Test F-13 (scoped dead animal reason contains "dead stock", not "withdrawal gate") |
+| F-14 | Medium | **Implemented and verified** | `src/farmbench/engine/profit-opportunities.ts` `sell_cull` now `tool: 'manage_livestock'`, `enablingTool: 'manage_livestock action:sell'`, `requires: 'a cull-class herd'` (already fixed in tree) | `tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts` `sell_cull` opportunity test |
+| F-15 | Low | **Implemented and verified** | `cullSettlementTicketId` persisted on sale movement/ledger and returned by both live-head outlets (already fixed in tree) | Test F-06 asserts `settlementTicketId`; report 45 test `F-09/F-12` |
+| F-16 | High (gap) | **Blocked** | — | The task instruction forbids running 365/730-day sweeps on this shared compute; no full-year fixed-seed run was executed. Short-horizon seed-1 evidence (4–6 days) is recorded in this file and `verification.md`. |
+
+### Intentional behavior changes
+
+- `livestockSaleGate` now refuses any live-head sale while an undisposed death movement exists, even when the SEIR detail tick has already dropped the per-head dead row (`DEADSTOCK_NOT_SALEABLE`).
+- `husbandry_task task=dispose` now charges `DISPOSAL_METHODS` fees (render 1800c, compost 400c, bury 600c) instead of the previous 5000/1500 + 2500 care task, and returns a zero-cost `OK` when there is nothing to dispose.
+- Deadstock alerts and the `DEAD_STOCK_OVERDUE` notice now fire for herds that never opted into `manage_predation`; their enabling tool is `husbandry_task action:dispose`.
+- `disposal` and `culls` slices are pinned in `SALES_SLICE_FLOOR` so `get_observation` always shows them.
+- `deadStockDisposalGate` now uses `herd.disease.severity` for the deadline window.
+
+### Stale test updated
+
+- `tests/unit/engine/p0-observation-exposure.test.ts` expected the old wrong `enablingTool: 'manage_livestock'` for the disposal slice; updated to `'husbandry_task action:dispose'`.
+
+### Stale golden / reference note
+
+The `SALES_SLICE_FLOOR` additions and the new `disposal`/`culls` slices change bounded `get_observation` payload shape; any golden/reference artifact that pins `sales` keys may differ. Per task rules `bun run golden:update` / `reference:year` were not run.
+
+### Known pre-existing test failures unrelated to this report
+
+- `tests/unit/tool-schema-parity.test.ts` (`sell_spot.basis_cents_per_bu` price-arg parity) fails on the shared tree; unrelated to the deadstock lens.
+- `tests/unit/engine/livestock-breeding-health.test.ts` (3 cull-price/VET_SCRIPT cases) fails on the shared tree from prior report 45/treatment work; not touched by this report.

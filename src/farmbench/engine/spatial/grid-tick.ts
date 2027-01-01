@@ -2,8 +2,8 @@
  * Grid tick wiring: the rasters advance every phase (Night included), Night
  * then closes `q_day` and refreshes the archive checksum, and LOD downgrades
  * always emit a notice. Runs after the scheduler and before livestock; with
- * no grid ref the state returns by reference, so `standard` hashes are
- * unchanged.
+ * no grid ref the state returns by reference. There is no standard-ruleset
+ * branch: `realism_v1` is the only ruleset, and `gridTickEnabled` is the gate.
  */
 
 import { TICKS_PER_CROP_YEAR } from '../../core/calendar.ts';
@@ -55,6 +55,9 @@ import {
   frostStressFactor,
   hailDamageFactor,
   heatStressFactor,
+  WATERLOGGING_PRE_DRAIN_FULL_FRACTION,
+  WATERLOGGING_PRE_DRAIN_ONSET_FRACTION,
+  waterloggingStressFactor,
 } from '../yield.ts';
 import {
   cellsOfChunk,
@@ -66,7 +69,12 @@ import {
   gridGeometryFor,
   hashCells,
 } from './grid.ts';
-import { type GridSnapshot, restoreGrid, snapshotGrid } from './io.ts';
+import {
+  type GridSnapshot,
+  type RestoreGridOptions,
+  restoreGrid,
+  snapshotGrid,
+} from './io.ts';
 import {
   accumulateQualityTick,
   clampQuality,
@@ -90,12 +98,14 @@ import {
   seedSoils,
   type ZoneStrip,
 } from './layers.ts';
-import { checksumScalar } from './parallel/kernels.ts';
+import { checksumScalar, hashF32 } from './parallel/kernels.ts';
 import {
   DEFAULT_MAX_GRID_MB,
   decideLOD,
   enforceLOD,
   estimateGridMB,
+  type LodDecision,
+  lodBriefingWarning,
 } from './parallel/lod.ts';
 import { nightCloseShardedInline, nightCloseSync } from './parallel/pool.ts';
 import {
@@ -119,6 +129,7 @@ import {
   type CellDeltaOptions,
   cellDelta,
   cellWeatherInputs,
+  DRIFT_QUALITY_DEBIT,
   hailSwathForDay,
 } from './weather-field.ts';
 
@@ -153,6 +164,35 @@ export interface GridDayCloseChannel {
   readonly mean: number;
 }
 
+/** Bounded min/mean/max of one per-cell weather channel over a zone. */
+export interface GridZoneWeatherChannel {
+  readonly min: number;
+  readonly mean: number;
+  readonly max: number;
+}
+
+/**
+ * Bounded per-zone summary of the four `CellWeatherDelta` channels. Counts and
+ * three numbers per channel, never a per-cell array, so an agent can see the
+ * spatial weather without a raster dump.
+ */
+export interface GridZoneWeatherSummary {
+  readonly cells: number;
+  readonly tempDeltaC: GridZoneWeatherChannel;
+  readonly precipFactor: GridZoneWeatherChannel;
+  readonly hailSwath01: GridZoneWeatherChannel;
+  readonly driftExposure01: GridZoneWeatherChannel;
+}
+
+/** Mutable per-zone accumulator behind `GridZoneWeatherSummary`. */
+export interface GridZoneWeatherAccumulator {
+  cells: number;
+  tempDeltaC: { sum: number; min: number; max: number };
+  precipFactor: { sum: number; min: number; max: number };
+  hailSwath01: { sum: number; min: number; max: number };
+  driftExposure01: { sum: number; min: number; max: number };
+}
+
 /** One sampled closed cell: index, channel means, quality and fallback flag. */
 export interface GridDayCloseCell {
   readonly cellIndex: number;
@@ -169,6 +209,14 @@ export interface GridDayCloseCell {
 export interface GridDayCloseReceipt {
   readonly cellsClosed: number;
   readonly channels: readonly GridDayCloseChannel[];
+  /**
+   * Per-zone channel means over the cells that zone actually closed on the
+   * same Night (zones with no sampled cell are omitted). Bounded: zones x 6
+   * numbers, never per-cell arrays.
+   */
+  readonly channelsByZone?: Readonly<
+    Record<string, Readonly<Record<string, number>>>
+  >;
   readonly thermalFallbackCells: number;
   /** Total GDD weight the closed cells carried (0 means a zero-GDD day). */
   readonly gddWeight: number;
@@ -188,9 +236,17 @@ export interface GridFieldEntry {
   readonly cellM: 1 | 5 | 10;
   /** Effective memory ceiling the LOD guard applied when allocating. */
   readonly maxGridMB: number;
+  /** The LOD decision that produced this entry's geometry. */
+  readonly lodDecision?: LodDecision;
   readonly lodWarning: string | null;
   lodWarned: boolean;
   lastNightClosed: { readonly yearIndex: number; readonly day: number } | null;
+  /**
+   * Chunk ids the most recent Night close wrote. Night clears the dirty bitset
+   * as it closes each chunk, so the persisted Night snapshot has an empty
+   * dirty set; this list keeps the day's written chunks observable.
+   */
+  lastNightClosedChunks: readonly number[];
   /** Receipt from the last Night close; null until the first close. */
   lastDayClose: GridDayCloseReceipt | null;
   checksum: string;
@@ -208,6 +264,8 @@ export interface GridFieldEntry {
   waterEtMm: number;
   /** Applied precipitation summed since the last Night close (diagnostic). */
   waterPrecipMm: number;
+  /** Per-zone cell-weather accumulators since the last Night close. */
+  weatherByZone: Record<string, GridZoneWeatherAccumulator>;
 }
 
 /** Per-field tick statistics (tests + bench harness; never persisted). */
@@ -228,6 +286,13 @@ export interface GridFieldStats {
   readonly nutrientQByZone: Readonly<Record<string, number>>;
   readonly fieldQDay: number;
   readonly checksum: string;
+  /** Worst and best closed cell qDay per zone (spatial distribution). */
+  readonly qDayMinByZone?: Readonly<Record<string, number>>;
+  readonly qDayMaxByZone?: Readonly<Record<string, number>>;
+  /** Bounded per-zone cell-weather summary from the same close. */
+  readonly weatherByZone?: Readonly<Record<string, GridZoneWeatherSummary>>;
+  /** Last day the Night close settled `q_day` for this field (null: none yet). */
+  readonly lastNightClosed?: GridFieldEntry['lastNightClosed'];
 }
 
 /** One zone's burn summary at the Night close (counts only, never cells). */
@@ -263,6 +328,23 @@ export interface GridQualityField {
   readonly checksum: string;
   /** Burn summary from the same Night close that settled `qDay`. */
   readonly burn?: GridBurnReceipt;
+  /**
+   * Running season mean of every closed `qDay` for this field, one sample per
+   * Night close. A transient burn that has since recovered still counts at
+   * harvest instead of vanishing with the last Night's value.
+   */
+  readonly seasonQDay?: number;
+  /** Running season mean of each zone's closed `qDay`. */
+  readonly seasonQDayByZone?: Readonly<Record<string, number>>;
+  /** Number of Night closes folded into the season means. */
+  readonly seasonDays?: number;
+  /** Nutrient channel mean per zone from the last close. */
+  readonly nutrientQByZone?: Readonly<Record<string, number>>;
+  /** Worst and best closed cell `qDay` per zone (spatial distribution). */
+  readonly qDayMinByZone?: Readonly<Record<string, number>>;
+  readonly qDayMaxByZone?: Readonly<Record<string, number>>;
+  /** Bounded per-zone weather summary from the last close. */
+  readonly weatherByZone?: Readonly<Record<string, GridZoneWeatherSummary>>;
 }
 
 // @lat: [[state-model#State model#Core and extensions]]
@@ -289,6 +371,24 @@ declare module '../state/record-state.ts' {
  * `lastGridTickStats()` array alone never affects NAV. The seam is only
  * written by grid-enabled runs (never by `standard`).
  */
+/**
+ * Share of the within-zone spatial severity (worst cell vs zone mean) folded
+ * into the harvest factor. Without it a column-varying swath averages out of a
+ * full-width zone mean and settles at factor 1, so per-cell weather would
+ * never reach yield at all.
+ */
+export const GRID_SPATIAL_SEVERITY_WEIGHT = 0.5;
+
+/** Worst-cell / mean ratio for a zone (1 when the zone is uniform). */
+function zoneSpatialSeverity(
+  min: number | undefined,
+  zoneQ: number,
+  clamp: (value: number) => number,
+): number {
+  if (min === undefined || !(zoneQ > 0)) return 1;
+  return clamp(min / zoneQ);
+}
+
 export function gridQualityFactorFor(
   state: FarmState,
   fieldId: string,
@@ -309,8 +409,50 @@ export function gridQualityFactorFor(
   if (fieldQ <= 0) return 1;
   // Apply only the zone's residual relative to the field mean, so a
   // below-average zone takes its heterogeneity penalty while an
-  // above-average zone is not credited twice.
-  return clamp(zoneQ / fieldQ);
+  // above-average zone is not credited twice. The within-zone spatial
+  // severity keeps a band that crosses every zone from averaging to 1.
+  const severity = zoneSpatialSeverity(
+    fieldQuality.qDayMinByZone?.[zoneId],
+    zoneQ,
+    clamp,
+  );
+  return clamp(
+    (zoneQ / fieldQ) *
+      (GRID_SPATIAL_SEVERITY_WEIGHT +
+        (1 - GRID_SPATIAL_SEVERITY_WEIGHT) * severity),
+  );
+}
+
+/**
+ * Harvest settlement factor for one zone built from the season mean of the
+ * closed `qDay` values, not just the last Night. A burned zone stays penalised
+ * at harvest even after its soil recovers; the residual shape (zone / field)
+ * keeps the same no-double-count invariant as [[gridQualityFactorFor]].
+ */
+export function gridHarvestQualityFactorFor(
+  state: FarmState,
+  fieldId: string,
+  zoneId?: string,
+): number {
+  const fieldQuality = state.gridQuality?.fields[fieldId];
+  if (fieldQuality === undefined) return 1;
+  if (zoneId === undefined) return 1;
+  const clamp = (value: number): number =>
+    !Number.isFinite(value) ? 1 : Math.max(0, Math.min(1, value));
+  const fieldQ = clamp(fieldQuality.seasonQDay ?? fieldQuality.qDay);
+  if (fieldQ <= 0) return 1;
+  const zoneRows = fieldQuality.seasonQDayByZone ?? fieldQuality.qDayByZone;
+  const zoneQ = clamp(zoneRows[zoneId] ?? fieldQ);
+  const severity = zoneSpatialSeverity(
+    fieldQuality.qDayMinByZone?.[zoneId],
+    clamp(fieldQuality.qDayByZone[zoneId] ?? fieldQ),
+    clamp,
+  );
+  return clamp(
+    (zoneQ / fieldQ) *
+      (GRID_SPATIAL_SEVERITY_WEIGHT +
+        (1 - GRID_SPATIAL_SEVERITY_WEIGHT) * severity),
+  );
 }
 
 /**
@@ -320,29 +462,50 @@ export function gridQualityFactorFor(
  * prove that zone commits / tick writes landed in the right world.
  */
 export function gridLiveChecksum(world?: GridWorld): string {
+  return gridLiveChecksums(world).world;
+}
+
+/**
+ * Per-field live checksums plus the whole-world digest. One pass computes both
+ * so `get_grid_status` can attribute a change to a field without re-hashing:
+ * `fields` is keyed by field id, `world` folds the same `key:digest` pairs
+ * `gridLiveChecksum` hashes.
+ */
+export function gridLiveChecksums(world?: GridWorld): {
+  readonly world: string;
+  readonly fields: Readonly<Record<string, string>>;
+} {
   const store = resolveStore(world);
   const keys = [...store.keys()].sort();
   let hash = 0x811c9dc5;
+  const fields: Record<string, string> = {};
   for (const key of keys) {
     const entry = store.get(key);
     // Hash live bytes, not the nightly cached checksum: a dropped zone write
     // or a quality close must change this value immediately.
-    let live = '';
-    if (entry !== undefined) {
-      live = hashCells(entry.field.grid, [
-        ...LAYER_NAMES.map((name) => entry.field.layers[name]),
-        entry.field.tickWeight,
-        entry.field.tickWeightThermal,
-        ...QUALITY_CHANNELS.map((channel) => entry.field.runningDayQ[channel]),
-        entry.field.qDay,
-      ]);
-    }
+    const live = entry === undefined ? '' : fieldLiveChecksum(entry);
+    if (entry !== undefined) fields[entry.field.grid.fieldId] = live;
     for (const character of `${key}:${live}`) {
       hash ^= character.charCodeAt(0);
       hash = Math.imul(hash, 0x01000193) >>> 0;
     }
   }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+  return { world: (hash >>> 0).toString(16).padStart(8, '0'), fields };
+}
+
+/**
+ * Live digest of one field's rasters, weights and accumulators — exactly the
+ * bytes the whole-world checksum folds for that entry, so a per-field change
+ * is attributable when a run has several fields.
+ */
+function fieldLiveChecksum(entry: GridFieldEntry): string {
+  return hashCells(entry.field.grid, [
+    ...LAYER_NAMES.map((name) => entry.field.layers[name]),
+    entry.field.tickWeight,
+    entry.field.tickWeightThermal,
+    ...QUALITY_CHANNELS.map((channel) => entry.field.runningDayQ[channel]),
+    entry.field.qDay,
+  ]);
 }
 
 /** Last tick's per-field stats (diagnostics; reset with the store). */
@@ -399,11 +562,14 @@ function resolveStore(
  */
 export function resetGridTickStore(world?: GridWorld): void {
   resolveStore(world).clear();
-  pendingZoneCommitDeltas.clear();
-  pendingZoneCommitDeltasBySeed.clear();
-  if (world !== undefined) pendingZoneCommitDeltasByWorld.delete(world);
-  lastStats = [];
-  if (world !== undefined) world.lastStats = [];
+  if (world === undefined) {
+    pendingZoneCommitDeltas.clear();
+    pendingZoneCommitDeltasBySeed.clear();
+    lastStats = [];
+    return;
+  }
+  pendingZoneCommitDeltasByWorld.delete(world);
+  world.lastStats = [];
 }
 
 /**
@@ -421,6 +587,13 @@ export interface ZoneCommitDelta {
   readonly ph?: number;
   readonly organicMatterPct?: number;
   readonly sprayDeposit?: number;
+  /**
+   * Share of the zone the pass worked (0..1, from the work-order coverage
+   * mask). When present and below 1 the delta lands on that share of the
+   * zone's strip cells instead of the whole strip; omitted keeps the legacy
+   * whole-strip write.
+   */
+  readonly workedFraction?: number;
 }
 
 interface PendingZoneCommitDelta {
@@ -432,6 +605,7 @@ interface PendingZoneCommitDelta {
   ph: number;
   organicMatterPct: number;
   sprayDeposit: number;
+  workedFraction: number;
 }
 
 // Bounded by field x zone: repeated commits merge instead of growing, and a
@@ -474,6 +648,10 @@ export function queueZoneCommitDelta(
 ): void {
   const pending = pendingDeltaMap(scope);
   const key = `${delta.fieldId}::${delta.zoneId}`;
+  const incomingFraction =
+    delta.workedFraction === undefined
+      ? 1
+      : Math.max(0, Math.min(1, delta.workedFraction));
   const target = pending.get(key) ?? {
     fieldId: delta.fieldId,
     zoneId: delta.zoneId,
@@ -483,6 +661,7 @@ export function queueZoneCommitDelta(
     ph: 0,
     organicMatterPct: 0,
     sprayDeposit: 0,
+    workedFraction: incomingFraction,
   };
   target.nitrogenKgHa += delta.nitrogenKgHa ?? 0;
   target.phosphorusKgHa += delta.phosphorusKgHa ?? 0;
@@ -490,7 +669,26 @@ export function queueZoneCommitDelta(
   target.ph += delta.ph ?? 0;
   target.organicMatterPct += delta.organicMatterPct ?? 0;
   target.sprayDeposit += delta.sprayDeposit ?? 0;
+  target.workedFraction = Math.max(target.workedFraction, incomingFraction);
   pending.set(key, target);
+}
+
+/**
+ * Drops queued zone-commit deltas for one scope (world or seed), or every
+ * scope when omitted. Used by transactional batch rollback so a reversed
+ * zone commit cannot still be applied by the next grid tick.
+ */
+export function clearPendingZoneCommitDeltas(scope?: GridWorld | string): void {
+  if (scope === undefined) {
+    pendingZoneCommitDeltas.clear();
+    pendingZoneCommitDeltasBySeed.clear();
+    return;
+  }
+  if (typeof scope === 'string') {
+    pendingZoneCommitDeltasBySeed.delete(scope);
+    return;
+  }
+  pendingZoneCommitDeltasByWorld.delete(scope);
 }
 
 /** Removes and returns every queued delta for one field in one scope. */
@@ -499,7 +697,10 @@ function drainZoneCommitDeltas(
   world?: GridWorld,
   seed?: string,
 ): PendingZoneCommitDelta[] | undefined {
-  const maps = [pendingZoneCommitDeltas];
+  // A scoped reader must never drain rows queued by another session; the
+  // unscoped map is only the fallback for callers that supplied no scope.
+  const maps: Map<string, PendingZoneCommitDelta>[] =
+    world === undefined ? [pendingZoneCommitDeltas] : [];
   const worldMap =
     world === undefined ? undefined : pendingZoneCommitDeltasByWorld.get(world);
   if (worldMap !== undefined) maps.push(worldMap);
@@ -565,49 +766,65 @@ function applyZoneCommitDeltas(input: {
               rateLPerAcre: delta.sprayDeposit,
             }).driftLossFactor);
     for (const strip of strips[delta.zoneId] ?? []) {
-      for (let rowOffset = 0; rowOffset < strip.rows; rowOffset += 1) {
+      const stripRowLimit =
+        delta.workedFraction === undefined || delta.workedFraction >= 1
+          ? strip.rows
+          : Math.max(0, Math.ceil(strip.rows * delta.workedFraction));
+      // The zone commit already scaled its soil delta by the worked share, so
+      // the covered cells must carry that mass at `1 / share` to keep the
+      // zone mean equal to the committed zone pool (and the local burn rate
+      // at the full applied rate).
+      const stripShare = strip.rows > 0 ? stripRowLimit / strip.rows : 1;
+      const perCellScale =
+        stripShare > 0 && stripShare < 1 ? 1 / stripShare : 1;
+      const nitrogenDelta = delta.nitrogenKgHa * perCellScale;
+      const phosphorusDelta = delta.phosphorusKgHa * perCellScale;
+      const potassiumDelta = delta.potassiumKgHa * perCellScale;
+      const phDelta = delta.ph * perCellScale;
+      const organicMatterDelta = delta.organicMatterPct * perCellScale;
+      const sprayDelta = sprayDeposit * perCellScale;
+      for (let rowOffset = 0; rowOffset < stripRowLimit; rowOffset += 1) {
         const rowBase =
           (strip.startRow + rowOffset) * grid.cols + strip.startCol;
         for (let colOffset = 0; colOffset < strip.cols; colOffset += 1) {
           const cellIndex = rowBase + colOffset;
-          if (delta.nitrogenKgHa !== 0) {
+          if (nitrogenDelta !== 0) {
             layers.nitrogenKgHa[cellIndex] = Math.max(
               0,
-              (layers.nitrogenKgHa[cellIndex] ?? 0) + delta.nitrogenKgHa,
+              (layers.nitrogenKgHa[cellIndex] ?? 0) + nitrogenDelta,
             );
           }
-          if (delta.phosphorusKgHa !== 0) {
+          if (phosphorusDelta !== 0) {
             layers.phosphorusKgHa[cellIndex] = Math.max(
               0,
-              (layers.phosphorusKgHa[cellIndex] ?? 0) + delta.phosphorusKgHa,
+              (layers.phosphorusKgHa[cellIndex] ?? 0) + phosphorusDelta,
             );
           }
-          if (delta.potassiumKgHa !== 0) {
+          if (potassiumDelta !== 0) {
             layers.potassiumKgHa[cellIndex] = Math.max(
               0,
-              (layers.potassiumKgHa[cellIndex] ?? 0) + delta.potassiumKgHa,
+              (layers.potassiumKgHa[cellIndex] ?? 0) + potassiumDelta,
             );
           }
-          if (delta.ph !== 0) {
+          if (phDelta !== 0) {
             layers.ph[cellIndex] = Math.max(
               0,
-              Math.min(14, (layers.ph[cellIndex] ?? 0) + delta.ph),
+              Math.min(14, (layers.ph[cellIndex] ?? 0) + phDelta),
             );
           }
-          if (delta.organicMatterPct !== 0) {
+          if (organicMatterDelta !== 0) {
             layers.organicMatterPct[cellIndex] = Math.max(
               0,
               Math.min(
                 100,
-                (layers.organicMatterPct[cellIndex] ?? 0) +
-                  delta.organicMatterPct,
+                (layers.organicMatterPct[cellIndex] ?? 0) + organicMatterDelta,
               ),
             );
           }
-          if (delta.sprayDeposit !== 0) {
+          if (sprayDelta !== 0) {
             layers.sprayDeposit[cellIndex] = Math.max(
               0,
-              (layers.sprayDeposit[cellIndex] ?? 0) + sprayDeposit,
+              (layers.sprayDeposit[cellIndex] ?? 0) + sprayDelta,
             );
           }
           changed = true;
@@ -715,6 +932,113 @@ export function zoneStripsForField(
 }
 
 /**
+ * One empty per-zone weather accumulator (min starts at +inf so the first
+ * sample wins; finalize clamps an untouched accumulator to neutral).
+ */
+function emptyZoneWeatherAccumulator(): GridZoneWeatherAccumulator {
+  return {
+    cells: 0,
+    tempDeltaC: {
+      sum: 0,
+      min: Number.POSITIVE_INFINITY,
+      max: Number.NEGATIVE_INFINITY,
+    },
+    precipFactor: {
+      sum: 0,
+      min: Number.POSITIVE_INFINITY,
+      max: Number.NEGATIVE_INFINITY,
+    },
+    hailSwath01: {
+      sum: 0,
+      min: Number.POSITIVE_INFINITY,
+      max: Number.NEGATIVE_INFINITY,
+    },
+    driftExposure01: {
+      sum: 0,
+      min: Number.POSITIVE_INFINITY,
+      max: Number.NEGATIVE_INFINITY,
+    },
+  };
+}
+
+/** Accumulates one cell's weather delta into a zone's bounded summary. */
+function accumulateZoneWeather(
+  accumulator: GridZoneWeatherAccumulator,
+  delta: {
+    readonly tempDeltaC: number;
+    readonly precipFactor: number;
+    readonly hailSwath01: number;
+    readonly driftExposure01: number;
+  },
+): void {
+  const channels = [
+    ['tempDeltaC', delta.tempDeltaC],
+    ['precipFactor', delta.precipFactor],
+    ['hailSwath01', delta.hailSwath01],
+    ['driftExposure01', delta.driftExposure01],
+  ] as const;
+  accumulator.cells += 1;
+  for (const [channel, value] of channels) {
+    const bucket = accumulator[channel];
+    bucket.sum += value;
+    if (value < bucket.min) bucket.min = value;
+    if (value > bucket.max) bucket.max = value;
+  }
+}
+
+/** Converts a mutable accumulator into the published bounded summary. */
+function finalizeZoneWeather(
+  accumulator: GridZoneWeatherAccumulator,
+): GridZoneWeatherSummary {
+  const channel = (bucket: {
+    sum: number;
+    min: number;
+    max: number;
+  }): GridZoneWeatherChannel =>
+    accumulator.cells === 0
+      ? { min: 0, mean: 0, max: 0 }
+      : {
+          min: bucket.min,
+          mean: bucket.sum / accumulator.cells,
+          max: bucket.max,
+        };
+  return {
+    cells: accumulator.cells,
+    tempDeltaC: channel(accumulator.tempDeltaC),
+    precipFactor: channel(accumulator.precipFactor),
+    hailSwath01: channel(accumulator.hailSwath01),
+    driftExposure01: channel(accumulator.driftExposure01),
+  };
+}
+
+/**
+ * Per-row zone id for the full-width zone strips (headland rows are unzoned).
+ * Mirrors the strips `closeNightChunks` rolls up so the weather summary lands
+ * on the same zone the quality close does.
+ */
+function zoneRowIdsForField(
+  field: FieldGrid,
+  source: FarmState['fields'][number],
+): ReadonlyArray<string | undefined> {
+  const rows: Array<string | undefined> = new Array(field.grid.rows);
+  const zones = (source.zones ?? []) as readonly ZoneWithCrop[];
+  if (zones.length === 0 || !(source.acres > 0)) return rows;
+  const strips = zoneStripsForField(field, source.acres, zones);
+  for (const [zoneId, zoneStrips] of Object.entries(strips)) {
+    for (const strip of zoneStrips as readonly ZoneStrip[]) {
+      for (
+        let rowIndex = strip.startRow;
+        rowIndex < strip.startRow + strip.rows;
+        rowIndex += 1
+      ) {
+        if (rowIndex >= 0 && rowIndex < rows.length) rows[rowIndex] = zoneId;
+      }
+    }
+  }
+  return rows;
+}
+
+/**
  * Per-row zone soil for the pH/organic-matter mirror: each strip row resolves
  * to its zone's stored soil, falling back to the scalar field soil. Returns
  * null when the field carries no zone soils, keeping the legacy mirror exact.
@@ -812,9 +1136,11 @@ export function ensureFieldGrid(input: {
     dirty,
     cellM: decision.cellM,
     maxGridMB,
+    lodDecision: decision,
     lodWarning: decision.warning,
     lodWarned: false,
     lastNightClosed: null,
+    lastNightClosedChunks: [],
     lastDayClose: null,
     checksum,
     thermalUnweighted: new Float32Array(field.grid.cells),
@@ -823,6 +1149,7 @@ export function ensureFieldGrid(input: {
     zoneIndexCache: null,
     waterEtMm: 0,
     waterPrecipMm: 0,
+    weatherByZone: {},
   };
   store.set(key, entry);
   return entry;
@@ -905,6 +1232,15 @@ function activeCropForField(field: FarmState['fields'][number]): {
 /** A field is cropped when it carries a live field or zone-planted stand. */
 function isCroppedField(field: FarmState['fields'][number]): boolean {
   return activeCropForField(field) !== null;
+}
+
+/**
+ * Public read-only view of the Night-close gate: true when the field carries
+ * a live field or zone-planted stand, so a Night tick closes `qDay` instead
+ * of only resetting the running-day accumulators.
+ */
+export function gridFieldCropped(field: FarmState['fields'][number]): boolean {
+  return isCroppedField(field);
 }
 
 /**
@@ -996,6 +1332,7 @@ function updateDirtyChunks(input: {
       : 0;
   const soilTempC = field.soil.temperatureC;
   const zones = (field.zones ?? []) as readonly ZoneWithCrop[];
+  const zoneRowIds = zoneRowIdsForField(entry.field, field);
   const pestPressure = {
     weeds: Math.max(
       0,
@@ -1057,6 +1394,15 @@ function updateDirtyChunks(input: {
         input.dayTMaxC,
         delta,
       );
+      // Bounded per-zone weather summary (no per-cell weather raster).
+      const cellRow = Math.floor(cellIndex / entry.field.grid.cols);
+      const zoneId = zoneRowIds[cellRow];
+      if (zoneId !== undefined) {
+        const accumulator =
+          entry.weatherByZone[zoneId] ?? emptyZoneWeatherAccumulator();
+        entry.weatherByZone[zoneId] = accumulator;
+        accumulateZoneWeather(accumulator, delta);
+      }
       // Mirror the scalar field state into the rasters the kernels read, so
       // compaction actually penalizes infiltration and pH / organic matter
       // are not frozen at allocation.
@@ -1093,11 +1439,33 @@ function updateDirtyChunks(input: {
         etPotentialMm > 1e-9
           ? clampQuality(water.evapotranspirationMm / etPotentialMm)
           : 1;
-      const thermalQuality = Number.isFinite(soilTempC)
+      // Wet-excess debit: waterQuality is 1 whenever ET is not water-limited,
+      // so excess precipitation used to settle to the same q_day on every
+      // cell. Charge the pre-drain plant-available water fraction through the
+      // same waterlogging band the scalar path uses.
+      const pawSpan = entry.field.fieldCapacityMm - entry.field.wiltingPointMm;
+      const preDrainWetness =
+        pawSpan > 1e-9
+          ? clampQuality(
+              (moisture + cellInputs.precipMm - entry.field.wiltingPointMm) /
+                pawSpan,
+            )
+          : 0;
+      const waterloggingQuality = waterloggingStressFactor(
+        preDrainWetness,
+        WATERLOGGING_PRE_DRAIN_ONSET_FRACTION,
+        WATERLOGGING_PRE_DRAIN_FULL_FRACTION,
+      );
+      // The cell temperature delta feeds both ends of thermal quality; the
+      // frost side previously read only the field scalar soil temperature.
+      const cellFrostTempC = Number.isFinite(soilTempC)
+        ? soilTempC + delta.tempDeltaC
+        : Number.NaN;
+      const thermalQuality = Number.isFinite(cellFrostTempC)
         ? clampQuality(
             Math.min(
               heatStressFactor(cellInputs.tMaxC, input.upperTempC),
-              frostStressFactor(soilTempC, 0),
+              frostStressFactor(cellFrostTempC, 0),
             ),
           )
         : 1;
@@ -1216,14 +1584,22 @@ function updateDirtyChunks(input: {
                 : { stage: input.cropStage }),
             })
           : 1;
-      const physicalQuality = clampQuality(hailQualityFactor * (1 - damage01));
+      const physicalQuality = clampQuality(
+        hailQualityFactor * (1 - damage01) * waterloggingQuality,
+      );
+      // Drift exposure is a real management input at any label rate, not only
+      // once tissue damage crosses the over-rate trigger.
+      const cellManagementQuality = clampQuality(
+        fieldManagementQuality *
+          (1 - DRIFT_QUALITY_DEBIT * delta.driftExposure01),
+      );
       accumulateQualityTick(running, weight, {
         waterQuality,
         nutrientQuality,
         thermalQuality,
         pestQuality: fieldPestQuality,
         physicalQuality,
-        managementQuality: fieldManagementQuality,
+        managementQuality: cellManagementQuality,
         gddTick,
       });
       if (input.enableReservedKernels) {
@@ -1254,7 +1630,7 @@ function updateDirtyChunks(input: {
             thermal: thermalQuality,
             pest: fieldPestQuality,
             physical: physicalQuality,
-            management: fieldManagementQuality,
+            management: cellManagementQuality,
           },
         });
       }
@@ -1400,18 +1776,28 @@ function closeNightChunks(input: {
 }): {
   readonly qDayByZone: Readonly<Record<string, number>>;
   readonly nutrientQByZone: Readonly<Record<string, number>>;
+  readonly qDayMinByZone: Readonly<Record<string, number>>;
+  readonly qDayMaxByZone: Readonly<Record<string, number>>;
+  readonly weatherByZone: Readonly<Record<string, GridZoneWeatherSummary>>;
   readonly fieldQDay: number;
   readonly closed: number;
+  /** Chunk ids this close wrote (the dirty bitset is cleared chunk by chunk). */
+  readonly closedChunkIds: readonly number[];
   readonly dayClose: GridDayCloseReceipt | null;
   readonly burn: GridBurnReceipt | undefined;
 } {
   const { entry } = input;
   const dirtyChunks = entry.dirty.dirtyList();
   // Per-zone cell index lists (cached on the entry; zones are stable
-  // within a run, so the strip walk pays once — not every Night).
-  const zoneKey = input.zones
-    .map((zone) => `${zone.id}:${zone.acres}`)
-    .join('|');
+  // within a run, so the strip walk pays once — not every Night). The key
+  // includes the field-acreage and grid geometry so an in-place change to
+  // either recomputes cell indices instead of reusing stale ones.
+  const zoneKey = [
+    input.fieldAcres,
+    entry.field.grid.rows,
+    entry.field.grid.cols,
+    ...input.zones.map((zone) => `${zone.id}:${zone.acres}`),
+  ].join('|');
   let zoneCells =
     entry.zoneIndexCacheKey === zoneKey ? entry.zoneIndexCache : null;
   if (zoneCells === null) {
@@ -1471,6 +1857,12 @@ function closeNightChunks(input: {
   };
   const runningWeight = { plain: 0, thermal: 0, thermalCount: 0 };
   const channelSums: Record<string, number> = {};
+  const zoneOfCell = new Map<number, string>();
+  for (const [zoneId, cells] of Object.entries(zoneCells)) {
+    for (const cellIndex of cells) zoneOfCell.set(cellIndex, zoneId);
+  }
+  const zoneChannelSums: Record<string, Record<string, number>> = {};
+  const zoneChannelCounts: Record<string, number> = {};
   const sampledCells: GridDayCloseCell[] = [];
   let closedCells = 0;
   let thermalFallbackCells = 0;
@@ -1510,6 +1902,18 @@ function closeNightChunks(input: {
       if (thermalFallback) thermalFallbackCells += 1;
       gddWeight += runningWeight.thermal;
       closedCells += 1;
+      const zoneId = zoneOfCell.get(cellIndex);
+      if (zoneId !== undefined) {
+        let sums = zoneChannelSums[zoneId];
+        if (sums === undefined) {
+          sums = {};
+          zoneChannelSums[zoneId] = sums;
+        }
+        for (const channel of QUALITY_CHANNELS) {
+          sums[channel] = (sums[channel] ?? 0) + (cellMeans[channel] ?? 0);
+        }
+        zoneChannelCounts[zoneId] = (zoneChannelCounts[zoneId] ?? 0) + 1;
+      }
       if (sampledCells.length < GRID_DAY_CLOSE_SAMPLES) {
         sampledCells.push({
           cellIndex,
@@ -1533,18 +1937,38 @@ function closeNightChunks(input: {
   }
   const cellsByZone: Record<string, readonly number[]> = {};
   const zoneAcres: Record<string, number> = {};
+  const qDayMinByZone: Record<string, number> = {};
+  const qDayMaxByZone: Record<string, number> = {};
   for (const zone of input.zones) {
     const cells = zoneCells[zone.id] ?? [];
-    cellsByZone[zone.id] = cells.map(
-      (cellIndex) => entry.field.qDay[cellIndex] ?? 0,
-    );
+    const values = cells.map((cellIndex) => entry.field.qDay[cellIndex] ?? 0);
+    cellsByZone[zone.id] = values;
     zoneAcres[zone.id] = zone.acres;
+    qDayMinByZone[zone.id] = values.length === 0 ? 1 : Math.min(...values);
+    qDayMaxByZone[zone.id] = values.length === 0 ? 1 : Math.max(...values);
   }
   const rollup = qDayRollup({ cellsByZone, zoneAcres });
   const nutrientQByZone: Record<string, number> = {};
   for (const [zoneId, sum] of Object.entries(nutrientSums)) {
     const count = nutrientCounts[zoneId] ?? 0;
     nutrientQByZone[zoneId] = count === 0 ? 1 : sum / count;
+  }
+  const weatherByZone: Record<string, GridZoneWeatherSummary> = {};
+  for (const [zoneId, accumulator] of Object.entries(entry.weatherByZone)) {
+    weatherByZone[zoneId] = finalizeZoneWeather(accumulator);
+  }
+  entry.weatherByZone = {};
+  const channelsByZone: Record<string, Record<string, number>> = {};
+  for (const zone of input.zones) {
+    const count = zoneChannelCounts[zone.id] ?? 0;
+    if (count === 0) continue;
+    const sums = zoneChannelSums[zone.id] ?? {};
+    channelsByZone[zone.id] = Object.fromEntries(
+      QUALITY_CHANNELS.map((channel) => [
+        channel,
+        (sums[channel] ?? 0) / count,
+      ]),
+    );
   }
   const dayClose: GridDayCloseReceipt | null =
     closedCells === 0
@@ -1555,6 +1979,7 @@ function closeNightChunks(input: {
             id,
             mean: (channelSums[id] ?? 0) / closedCells,
           })),
+          channelsByZone,
           thermalFallbackCells,
           gddWeight,
           zeroGdd: gddWeight <= 1e-9,
@@ -1567,25 +1992,62 @@ function closeNightChunks(input: {
   return {
     qDayByZone: rollup.byZone,
     nutrientQByZone,
+    qDayMinByZone,
+    qDayMaxByZone,
+    weatherByZone,
     fieldQDay: rollup.field,
     closed: dirtyChunks.length,
+    closedChunkIds: dirtyChunks,
     dayClose,
     burn,
   };
 }
 
 // @lat: [[spatial-internals#Spatial internals#Shards and reference close]]
-export function shardParityNoticeForEntry(
+/** Reduction-parity summary for one field's interleaved layer raster. */
+export interface GridShardParitySummary {
+  readonly shardCount: number;
+  readonly syncValue: number;
+  readonly shardedValue: number;
+  readonly syncChecksum: number;
+  readonly shardedChecksum: number;
+  readonly bitIdentical: boolean;
+  readonly checksumIdentical: boolean;
+  readonly pass: boolean;
+  readonly syncDigest: string;
+  readonly shardedDigest: string;
+  readonly syncWorkers: number;
+  readonly shardedWorkers: number;
+  readonly syncFallback: boolean;
+  readonly shardedFallback: boolean;
+}
+
+/**
+ * Compares the single-threaded reference reduction against the inline sharded
+ * reduction over the field's live layers. The layers are interleaved into one
+ * raster of `cells * LAYER_NAMES.length` floats and passed with `layers` set to
+ * that stride, which is the shape `gridShardSum`/`referenceNightClose` expect.
+ */
+export function gridShardParityForEntry(
   entry: GridFieldEntry,
   fieldId: string,
-  clock: SimClock,
-): NoticeState {
-  const rasters = LAYER_NAMES.map((name) => entry.field.layers[name]);
+): GridShardParitySummary {
+  const layers = LAYER_NAMES.length;
+  const cells = entry.field.grid.cells;
+  const raster = new Float32Array(cells * layers);
+  for (let layerIndex = 0; layerIndex < layers; layerIndex += 1) {
+    const name = LAYER_NAMES[layerIndex];
+    if (name === undefined) continue;
+    const source = entry.field.layers[name];
+    for (let cellIndex = 0; cellIndex < cells; cellIndex += 1) {
+      raster[cellIndex * layers + layerIndex] = source[cellIndex] ?? 0;
+    }
+  }
   const parityInput = {
-    rasters,
-    layers: LAYER_NAMES.length,
+    rasters: [raster],
+    layers,
     herd: new Float64Array(0),
-    cellsPerField: entry.field.grid.cells,
+    cellsPerField: cells,
     fieldIds: [fieldId],
   };
   const sync = nightCloseSync(parityInput);
@@ -1593,29 +2055,69 @@ export function shardParityNoticeForEntry(
     ...parityInput,
     shardCount: GRID_SHARD_PARITY_SHARD_COUNT,
   });
+  const syncChecksum = checksumScalar(sync.value);
+  const shardedChecksum = checksumScalar(sharded.value);
+  const checksumIdentical = syncChecksum === shardedChecksum;
   // Partial sums merge with a different float association than the sequential
   // reference, so exact bits are informative only; the canonical 6dp checksum
   // is the comparison that decides parity.
-  const bitIdentical = sync.value === sharded.value;
-  const checksumIdentical =
-    checksumScalar(sync.value) === checksumScalar(sharded.value);
+  return {
+    shardCount: GRID_SHARD_PARITY_SHARD_COUNT,
+    syncValue: sync.value,
+    shardedValue: sharded.value,
+    syncChecksum,
+    shardedChecksum,
+    bitIdentical: Object.is(sync.value, sharded.value),
+    checksumIdentical,
+    pass: checksumIdentical,
+    syncDigest: hashF32([sync.value]),
+    shardedDigest: hashF32([sharded.value]),
+    syncWorkers: sync.workers,
+    shardedWorkers: sharded.workers,
+    syncFallback: sync.fallback,
+    shardedFallback: sharded.fallback,
+  };
+}
+
+// @lat: [[spatial-internals#Spatial internals#Shards and reference close]]
+/**
+ * Builds the shard-parity notice for a live field. With `failClosed` set
+ * (the live tick path), a checksum divergence throws instead of continuing
+ * silently: the sharded path must agree with the reference or the run stops.
+ */
+export function shardParityNoticeForEntry(
+  entry: GridFieldEntry,
+  fieldId: string,
+  clock: SimClock,
+  options: { readonly failClosed?: boolean } = {},
+): NoticeState {
+  const parity = gridShardParityForEntry(entry, fieldId);
+  if (options.failClosed === true && !parity.checksumIdentical) {
+    throw new Error(
+      `grid shard parity diverges for ${fieldId} at ${parity.shardCount} shards: sync ${parity.syncChecksum} vs sharded ${parity.shardedChecksum}`,
+    );
+  }
   return {
     id: `NOTICE-GRID-SHARD-PARITY-${fieldId}`,
     day: clock.day,
     yearIndex: clock.yearIndex,
     phase: clock.phase,
     code: GRID_SHARD_PARITY_NOTICE_CODE,
-    message: `grid shard parity ${checksumIdentical ? 'holds' : 'diverges'} at ${GRID_SHARD_PARITY_SHARD_COUNT} shards (sync ${sync.value}, sharded ${sharded.value})`,
+    message: `grid reduction parity ${parity.checksumIdentical ? 'holds' : 'diverges'} at ${parity.shardCount} shards (sync ${parity.syncValue}, sharded ${parity.shardedValue})`,
     metadata: {
-      bitIdentical,
-      checksumIdentical,
-      shardCount: GRID_SHARD_PARITY_SHARD_COUNT,
-      syncWorkers: sync.workers,
-      shardedWorkers: sharded.workers,
-      syncFallback: sync.fallback,
-      shardedFallback: sharded.fallback,
-      syncValue: sync.value,
-      shardedValue: sharded.value,
+      bitIdentical: parity.bitIdentical,
+      checksumIdentical: parity.checksumIdentical,
+      shardCount: parity.shardCount,
+      syncWorkers: parity.syncWorkers,
+      shardedWorkers: parity.shardedWorkers,
+      syncFallback: parity.syncFallback,
+      shardedFallback: parity.shardedFallback,
+      syncValue: parity.syncValue,
+      shardedValue: parity.shardedValue,
+      syncChecksum: parity.syncChecksum,
+      shardedChecksum: parity.shardedChecksum,
+      syncDigest: parity.syncDigest,
+      shardedDigest: parity.shardedDigest,
     },
   };
 }
@@ -1624,7 +2126,7 @@ export function shardParityNoticeForEntry(
 /**
  * Runs the grid step for one tick (the §B insertion: after scheduler,
  * before livestock). Returns the input state by reference when disabled
- * (`standard`, or no gridded field) so `standard` stays bit-identical.
+ * (no gridded field) so a field-less state stays bit-identical.
  * Every phase updates dirty chunks; Night then closes `q_day` for cropped
  * chunks. LOD downgrades append one `GRID_LOD_DOWNGRADE` notice each.
  */
@@ -1661,6 +2163,9 @@ export function applyGridTickToState(
     if (field.gridRef === undefined || field.zones === undefined) continue;
     const cellM = field.gridRef.cellM;
     if (cellM !== 1 && cellM !== 5 && cellM !== 10) continue;
+    // A field can carry its own LOD ceiling (configured through
+    // `configure_field_grid`); the run-wide default applies otherwise.
+    const fieldMaxGridMB = field.gridMaxMB ?? maxGridMB;
     const entry = ensureFieldGrid({
       seed,
       fieldId: field.id,
@@ -1668,14 +2173,19 @@ export function applyGridTickToState(
       lengthM: field.lengthM,
       requestedCellM: cellM,
       soils: allocSoilsForField(field),
-      maxGridMB,
+      maxGridMB: fieldMaxGridMB,
       strictLODEnforcementEnabled,
       ...(options.world === undefined ? {} : { world: options.world }),
     });
     if (entry.lodWarning !== null) {
       entry.lodWarned = true;
       const noticeId = `NOTICE-GRID-LOD-${field.id}`;
+      const briefingWarning =
+        entry.lodDecision === undefined
+          ? entry.lodWarning
+          : lodBriefingWarning(entry.lodDecision);
       if (
+        briefingWarning !== null &&
         !state.notices.some((notice) => notice.id === noticeId) &&
         !notices.some((notice) => notice.id === noticeId)
       ) {
@@ -1685,12 +2195,14 @@ export function applyGridTickToState(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: GRID_LOD_NOTICE_CODE,
-          message: entry.lodWarning,
+          message: briefingWarning,
         });
       }
     }
     if (shardParityCheckEnabled) {
-      const notice = shardParityNoticeForEntry(entry, field.id, clock);
+      const notice = shardParityNoticeForEntry(entry, field.id, clock, {
+        failClosed: true,
+      });
       if (
         !state.notices.some((candidate) => candidate.id === notice.id) &&
         !notices.some((candidate) => candidate.id === notice.id)
@@ -1803,8 +2315,39 @@ export function applyGridTickToState(
           yearIndex: clock.yearIndex,
           day: clock.day,
         };
+        entry.lastNightClosedChunks = closed.closedChunkIds;
         entry.lastDayClose = closed.dayClose;
         if (closed.closed > 0) refreshChecksum(entry);
+        const priorQuality = qualityFields[field.id];
+        const sameSeason =
+          priorQuality !== undefined &&
+          priorQuality.yearIndex === clock.yearIndex;
+        const priorDays = sameSeason ? (priorQuality.seasonDays ?? 0) : 0;
+        const seasonDays = priorDays + 1;
+        const seasonQDay =
+          priorDays === 0
+            ? closed.fieldQDay
+            : ((priorQuality?.seasonQDay ?? priorQuality?.qDay ?? 0) *
+                priorDays +
+                closed.fieldQDay) /
+              seasonDays;
+        const priorZoneSeason = sameSeason
+          ? (priorQuality?.seasonQDayByZone ?? priorQuality?.qDayByZone ?? {})
+          : {};
+        const seasonQDayByZone: Record<string, number> = {};
+        for (const zoneId of new Set([
+          ...Object.keys(priorZoneSeason),
+          ...Object.keys(closed.qDayByZone),
+        ])) {
+          const previous = priorZoneSeason[zoneId];
+          const current = closed.qDayByZone[zoneId];
+          seasonQDayByZone[zoneId] =
+            current === undefined
+              ? (previous ?? 1)
+              : previous === undefined || priorDays === 0
+                ? current
+                : (previous * priorDays + current) / seasonDays;
+        }
         qualityFields[field.id] = {
           qDay: closed.fieldQDay,
           qDayByZone: closed.qDayByZone,
@@ -1812,6 +2355,13 @@ export function applyGridTickToState(
           day: clock.day,
           checksum: entry.checksum,
           ...(closed.burn === undefined ? {} : { burn: closed.burn }),
+          seasonQDay,
+          seasonQDayByZone,
+          seasonDays,
+          nutrientQByZone: closed.nutrientQByZone,
+          qDayMinByZone: closed.qDayMinByZone,
+          qDayMaxByZone: closed.qDayMaxByZone,
+          weatherByZone: closed.weatherByZone,
         };
         stats.push({
           fieldId: field.id,
@@ -1828,6 +2378,10 @@ export function applyGridTickToState(
           nutrientQByZone: closed.nutrientQByZone,
           fieldQDay: closed.fieldQDay,
           checksum: entry.checksum,
+          qDayMinByZone: closed.qDayMinByZone,
+          qDayMaxByZone: closed.qDayMaxByZone,
+          weatherByZone: closed.weatherByZone,
+          lastNightClosed: entry.lastNightClosed,
         });
       } else {
         for (const channel of QUALITY_CHANNELS) {
@@ -1839,6 +2393,8 @@ export function applyGridTickToState(
         entry.thermalCount.fill(0);
         entry.waterEtMm = 0;
         entry.waterPrecipMm = 0;
+        entry.weatherByZone = {};
+        entry.lastNightClosedChunks = dirtyChunkIds;
         entry.dirty.clearAll();
         delete qualityFields[field.id];
         stats.push({
@@ -1856,6 +2412,7 @@ export function applyGridTickToState(
           nutrientQByZone: {},
           fieldQDay: 1,
           checksum: entry.checksum,
+          lastNightClosed: entry.lastNightClosed,
         });
       }
       for (const chunkId of touchedChunks) {
@@ -1927,6 +2484,7 @@ export function applyGridTickToState(
       nutrientQByZone: {},
       fieldQDay: 1,
       checksum: entry.checksum,
+      lastNightClosed: entry.lastNightClosed,
     });
   }
   // Memo invalidation follows real raster writes: a clean or Night tick
@@ -2032,6 +2590,8 @@ export interface GridTickSnapshot extends GridSnapshot {
     readonly yearIndex: number;
     readonly day: number;
   } | null;
+  /** Chunk ids the last Night close wrote (the Night snapshot's dirty set is empty). */
+  readonly lastNightClosedChunks?: readonly number[];
   /** Persistence wire format: per-layer dirty-chunk deltas beside the base. */
   readonly kind?: 'grid-chunk-delta-v1';
   readonly deltas?: readonly GridChunkDelta[];
@@ -2041,6 +2601,8 @@ export interface GridTickSnapshot extends GridSnapshot {
 export interface GridSnapshotRecord {
   readonly seed: string;
   readonly record: GridTickSnapshot;
+  /** Canonical SHA-256 of the stored record, present when read back from a store. */
+  readonly recordHash?: string;
 }
 
 // @lat: [[spatial-internals#Spatial internals#Grid IO]]
@@ -2058,20 +2620,58 @@ export function snapshotFieldGrid(
     thermalUnweighted: Array.from(entry.thermalUnweighted),
     thermalCount: Array.from(entry.thermalCount),
     lastNightClosed: entry.lastNightClosed,
+    lastNightClosedChunks: [...entry.lastNightClosedChunks],
   };
+}
+
+// @lat: [[spatial-internals#Spatial internals#Grid IO]]
+/**
+ * Allocates every grid-enabled field's raster into a fresh world and
+ * snapshots it, so the opening state frame carries a persisted grid baseline
+ * (checksum, layer inventory, dirty chunks) before the agent acts.
+ */
+export function openingGridSnapshots(
+  state: FarmState,
+  seed: string,
+): readonly GridSnapshotRecord[] {
+  if (!gridTickEnabled(state)) return [];
+  const world = createGridWorld();
+  const records: GridSnapshotRecord[] = [];
+  for (const field of state.fields) {
+    if (field.gridRef === undefined || field.zones === undefined) continue;
+    const cellM = field.gridRef.cellM;
+    if (cellM !== 1 && cellM !== 5 && cellM !== 10) continue;
+    ensureFieldGrid({
+      seed,
+      fieldId: field.id,
+      widthM: field.widthM,
+      lengthM: field.lengthM,
+      requestedCellM: cellM,
+      soils: allocSoilsForField(field),
+      maxGridMB: field.gridMaxMB ?? DEFAULT_MAX_GRID_MB,
+      strictLODEnforcementEnabled: strictLODEnforcementEnabledFor(
+        state.runConfig,
+      ),
+      world,
+    });
+    records.push({ seed, record: snapshotFieldGrid(seed, field.id, world) });
+  }
+  return records;
 }
 
 /**
  * Restores a snapshot record into the live store (checksum mismatch throws); dirty
  * bits ride along so no chunk is double-applied or skipped. Older records restore a
- * neutral thermal history.
+ * neutral thermal history. `options.verifyChecksum: false` defers the raster
+ * digests to a delta overlay (see `io.ts#restoreGrid`).
  */
 export function restoreFieldGrid(
   snapshot: GridSnapshot,
   seed: string,
   world?: GridWorld,
+  options: RestoreGridOptions = {},
 ): GridFieldEntry {
-  const { field, dirty } = restoreGrid(snapshot);
+  const { field, dirty } = restoreGrid(snapshot, options);
   const tickSnapshot = snapshot as Partial<GridTickSnapshot>;
   const thermalUnweighted =
     tickSnapshot.thermalUnweighted === undefined
@@ -2089,17 +2689,30 @@ export function restoreFieldGrid(
   }
   const store = resolveStore(world);
   const existing = store.get(storeKey(seed, snapshot.fieldId));
+  const existingWarning = existing?.lodWarning ?? null;
   const entry: GridFieldEntry = {
     seed,
     field,
     dirty,
     cellM: field.grid.cellM,
-    lodWarning: existing?.lodWarning ?? null,
+    maxGridMB: existing?.maxGridMB ?? DEFAULT_MAX_GRID_MB,
+    lodDecision: {
+      cellM: field.grid.cellM,
+      estCells: field.grid.cells,
+      estMB: gridMemoryMBForEstimate(field.grid.cells, field),
+      degraded: existingWarning !== null,
+      warning: existingWarning,
+    },
+    lodWarning: existingWarning,
     lodWarned: existing?.lodWarned ?? true,
     lastNightClosed:
       tickSnapshot.lastNightClosed !== undefined
         ? tickSnapshot.lastNightClosed
         : (existing?.lastNightClosed ?? null),
+    lastNightClosedChunks:
+      tickSnapshot.lastNightClosedChunks !== undefined
+        ? [...tickSnapshot.lastNightClosedChunks]
+        : (existing?.lastNightClosedChunks ?? []),
     lastDayClose: existing?.lastDayClose ?? null,
     checksum: snapshot.checksum,
     thermalUnweighted,
@@ -2108,6 +2721,7 @@ export function restoreFieldGrid(
     zoneIndexCache: null,
     waterEtMm: 0,
     waterPrecipMm: 0,
+    weatherByZone: {},
   };
   store.set(storeKey(seed, snapshot.fieldId), entry);
   return entry;
@@ -2123,6 +2737,8 @@ export interface GridChunkDelta {
   readonly layer: LayerName;
   readonly cells: number;
   readonly cellsPerChunk: number;
+  /** Raster cell size this delta was cut at (1/5/10 m). */
+  readonly cellM?: 1 | 5 | 10;
   /** Sorted dirty grid-chunk ids, aligned with `chunkLens`. */
   readonly gridChunks: readonly number[];
   /** Cell counts per dirty chunk (edge chunks are short), same order. */
@@ -2158,7 +2774,9 @@ function encodeChunkSlices(
     }
   }
   const delta =
-    total === 0 ? encodeDelta(packed, [], 1) : encodeDelta(packed, [0], total);
+    total === 0
+      ? encodeDelta(packed, [], 1, grid.cellM)
+      : encodeDelta(packed, [0], total, grid.cellM);
   return { chunkLens, delta };
 }
 
@@ -2182,6 +2800,7 @@ function encodeGridChunkDelta(input: {
     layer: input.layer,
     cells: input.cells,
     cellsPerChunk: delta.chunkCells,
+    cellM: input.grid.cellM,
     gridChunks: input.gridChunks,
     chunkLens,
     delta,
@@ -2257,6 +2876,14 @@ export function decodeFieldDelta(
   }
   if (record.cellsPerChunk !== record.delta.chunkCells) {
     throw new RangeError('delta chunk geometry disagrees with its payload');
+  }
+  if (
+    (record.cellM !== undefined && record.cellM !== grid.cellM) ||
+    (record.delta.cellM !== undefined && record.delta.cellM !== grid.cellM)
+  ) {
+    throw new RangeError(
+      `delta cellM ${record.cellM ?? record.delta.cellM} does not match grid cellM ${grid.cellM}`,
+    );
   }
   let previousChunk = -1;
   for (

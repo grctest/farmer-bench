@@ -1,7 +1,8 @@
 /** Verifies a saved run by checking its manifest and archived data for consistency. */
 import { assertStateInvariants } from '../../engine/state/invariants.ts';
-import { verifyRunArchiveManifest } from '../../persistence/archive.ts';
-import { verifyRunManifest } from '../../persistence/run-manifest.ts';
+import { verifyRunArchiveManifestDetailed } from '../../persistence/archive.ts';
+import { PersistedDataError } from '../../persistence/persisted-json.ts';
+import { verifyRunManifestDetailed } from '../../persistence/run-manifest.ts';
 import { SingleRunError, withSingleRun } from '../with-single-run.ts';
 
 // @lat: [[cli-and-operations#CLI and operations#Archive and verification commands]]
@@ -25,7 +26,9 @@ export async function runVerifyRun(
           return 1;
         }
         try {
-          assertStateInvariants(run.state);
+          assertStateInvariants(run.state, {
+            grainHandling: catalog.grainHandling,
+          });
         } catch (error) {
           writeError(
             `Run state invariants failed: ${
@@ -34,20 +37,43 @@ export async function runVerifyRun(
           );
           return 1;
         }
-        const manifestOk = await verifyRunManifest(
+        // The snapshot hash proves the frame, the row hash proves each row,
+        // and the snapshot/ledger cross-check proves the two views of one
+        // commit agree. Read all three so a tampered ledger or event row is
+        // caught even when no archive manifest covers the store file.
+        const ledger = store.readLedgerEvidence(runId);
+        const events = store.readEventEvidence(runId);
+        const snapshots = store.readSnapshotStates(runId);
+        const manifest = await verifyRunManifestDetailed(
           dir,
           runId,
           run.state,
           catalog.hash,
         );
-        const archiveOk = await verifyRunArchiveManifest(dir, runId);
-        if (!manifestOk || !archiveOk) {
-          writeError('Run archive or state manifest verification failed.');
+        const archive = await verifyRunArchiveManifestDetailed(dir, runId);
+        const failures = [
+          ...(manifest.ok ? [] : [manifest]),
+          ...(archive.ok ? [] : [archive]),
+        ];
+        if (failures.length > 0) {
+          writeError(
+            failures
+              .map(({ code, message }) => `${code}: ${message}`)
+              .join('\n'),
+          );
           return 1;
         }
         writeOutput(
           JSON.stringify(
-            { kind: 'verify_run', ok: true, runId, archiveVerified: true },
+            {
+              kind: 'verify_run',
+              ok: true,
+              runId,
+              archiveVerified: true,
+              ledgerRows: ledger.length,
+              eventRows: events.length,
+              snapshotFrames: snapshots.length,
+            },
             null,
             2,
           ),
@@ -58,6 +84,10 @@ export async function runVerifyRun(
   } catch (error) {
     if (error instanceof SingleRunError) {
       writeError(error.message);
+      return 1;
+    }
+    if (error instanceof PersistedDataError) {
+      writeError(`${error.code}: ${error.message}`);
       return 1;
     }
     writeError(

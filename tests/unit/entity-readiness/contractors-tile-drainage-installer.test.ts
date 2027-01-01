@@ -5,6 +5,8 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   BASE_POOL_CREW_DAYS,
   BASE_RATE_CENTS,
+  bookedCrewDaysForWeek,
+  CONTRACTOR_QUOTE_WEEKS,
   CONTRACTOR_SERVICE_IDS,
   contractorQuotedRateCents,
   nextWeekWithCapacity,
@@ -22,17 +24,22 @@ import {
   getReputationScore,
 } from '../../../src/farmbench/engine/reputation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import { slopePctForField } from '../../../src/farmbench/engine/soil.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   contractorTileWaterloggingRelief,
   DEFAULT_TILE_SYSTEM,
+  derivedDrainageGeometry,
   effectiveDrainageCoefficientMmPerDay,
+  fieldTileDrainageValueCents,
   tileDrainageForSoilWater,
   tileInstallationCostCents,
 } from '../../../src/farmbench/engine/tile-drainage.ts';
 import { PUBLISHED_CONTRACTOR_SERVICES } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
 import {
   CONTRACTOR_SERVICE_LABELS,
+  CONTRACTOR_SERVICES,
+  contractorMarketView,
   getContractorMarketToolEntry,
   hireContractorToolEntry,
 } from '../../../src/farmbench/tools/registry/machinery.ts';
@@ -356,9 +363,7 @@ describe('TDI-H3 / TDI-H4 / TDI-M4 - price ceiling and discovery', () => {
       acres: firstField(state).acres,
     });
     expect(hire.code).toBe('OK');
-    expect(dataOf(hire)['ratePerAcre']).toBe(
-      tiling['quotedRateCentsPerAcre'],
-    );
+    expect(dataOf(hire)['ratePerAcre']).toBe(tiling['quotedRateCentsPerAcre']);
     expect(
       contractorQuotedRateCents(BASE_RATE_CENTS.till, 0.0001),
     ).toBeLessThanOrEqual(BASE_RATE_CENTS.till * 2.5);
@@ -579,10 +584,7 @@ describe('TDI-H1 - a tiling booking with no installable effect never charges', (
     const due = dueBooking(frozen, 'tiling', 500_000);
     const cashBefore = due.finance.cashCents;
     const structuresBefore = accountBalanceCents(due.ledger, 'structures');
-    const expenseBefore = accountBalanceCents(
-      due.ledger,
-      'contractor_expense',
-    );
+    const expenseBefore = accountBalanceCents(due.ledger, 'contractor_expense');
     const standingBefore = getReputationScore(due, 'contractor');
     const next = settleDueContractorBookings(
       due,
@@ -622,8 +624,7 @@ describe('TDI-H1 - a tiling booking with no installable effect never charges', (
       SEED,
     );
     expect(
-      once.fields.find((item) => item.id === field.id)?.drainage
-        ?.tileInstalled,
+      once.fields.find((item) => item.id === field.id)?.drainage?.tileInstalled,
     ).toBe(true);
     expect(accountBalanceCents(once.ledger, 'structures')).toBe(
       structuresBefore + cost,
@@ -639,5 +640,381 @@ describe('TDI-H1 - a tiling booking with no installable effect never charges', (
       SEED,
     );
     expect(again).toBe(once);
+  });
+});
+
+describe('TDI-F01 - the capitalised tile asset reconciles to the cash paid', () => {
+  test('immediate hire float: NAV tile basis equals the structures debit', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+    });
+    expect(result.code).toBe('OK');
+    const next = result.state as FarmState;
+    const drainage = next.fields.find((f) => f.id === field.id)!.drainage!;
+    expect(fieldTileDrainageValueCents(drainage)).toBe(
+      dataOf(result)['costCents'],
+    );
+    expect(drainage.tile?.installCostCentsPerAcre).toBe(
+      dataOf(result)['ratePerAcre'],
+    );
+    // One pricing authority: the contractor tiling rate is the catalog tile
+    // rate scaled by market capacity/standing, so a contractor never undercuts
+    // the public `install_tile` catalog price for the same asset.
+    expect(BASE_RATE_CENTS.tiling).toBe(
+      DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+    );
+    expect(drainage.tile?.installCostCentsPerAcre).toBeGreaterThanOrEqual(
+      DEFAULT_TILE_SYSTEM.installCostCentsPerAcre,
+    );
+  });
+
+  test('booked hire settles at the locked paid rate, not the catalog default', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const ratePerAcre = 12_000;
+    const cost = ratePerAcre * field.acres;
+    const due: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'CONTRACTOR-tiling-F01',
+          kind: CONTRACTOR_BOOKING_KIND,
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          amountCents: cost,
+          productId: 'tiling',
+          supplierId: field.id,
+          quantity: 4,
+          unit: 'crew-days',
+          acres: field.acres,
+          ratePerAcreCents: ratePerAcre,
+          contractorSpec: {
+            service: 'tiling',
+            fieldId: field.id,
+            weekIndex: 0,
+            crewDays: 4,
+            acres: field.acres,
+            startDay: state.clock.day,
+            endDay: state.clock.day,
+            ratePerAcreCents: ratePerAcre,
+          },
+        },
+      ],
+    };
+    const next = settleDueContractorBookings(
+      due,
+      { ...due.clock, phase: 'night' },
+      SEED,
+    );
+    const drainage = next.fields.find((f) => f.id === field.id)!.drainage!;
+    expect(fieldTileDrainageValueCents(drainage)).toBe(cost);
+    expect(drainage.tile?.installCostCentsPerAcre).toBe(ratePerAcre);
+  });
+});
+
+describe('TDI-F04 - contractor install carries geometry and install year', () => {
+  test('install yields positive waterway/wet-spot fractions and stamps installYearIndex', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+    });
+    expect(result.code).toBe('OK');
+    const drainage = (result.state as FarmState).fields.find(
+      (f) => f.id === field.id,
+    )!.drainage!;
+    const derived = derivedDrainageGeometry({
+      slopePct: slopePctForField(field),
+      soilClass: field.soilClass,
+    });
+    expect(drainage.wetSpotFraction).toBe(derived.wetSpotFraction);
+    expect(drainage.waterwayFraction).toBe(derived.waterwayFraction);
+    expect(drainage.wetSpotFraction).toBeGreaterThan(0);
+    expect(drainage.waterwayFraction).toBeGreaterThan(0);
+    expect(drainage.installYearIndex).toBe(state.clock.yearIndex);
+  });
+});
+
+describe('TDI-F03 - settled bookings keep their crew-day drawdown', () => {
+  test('settlement writes the crew marker and a same-week quote sees the drawdown', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const week = Math.floor((state.clock.day - 1) / 7);
+    const due = dueBooking(state, 'tiling', 480_000);
+    const settled = settleDueContractorBookings(
+      due,
+      { ...due.clock, phase: 'night' },
+      SEED,
+    );
+    expect(bookedCrewDaysForWeek(settled, 'tiling', week)).toBe(4);
+    expect(
+      settled.programsState?.funds?.[
+        `hire_contractor_crew:${settled.clock.yearIndex}:${week}:tiling`
+      ],
+    ).toBe(4);
+  });
+
+  test('a cancelled booking still consumes no crew-days', () => {
+    const state = baseState();
+    const due = dueBooking(state, 'tiling', 480_000);
+    const booking = due.scheduled.at(-1)!;
+    const cancelled = invoke('cancel_contractor_booking', due, {
+      bookingId: booking.id,
+    });
+    const next = cancelled.state as FarmState;
+    const week = Math.floor((state.clock.day - 1) / 7);
+    expect(bookedCrewDaysForWeek(next, 'tiling', week)).toBe(0);
+  });
+});
+
+describe('TDI-F05 - shared market shares the booking gate drawdown', () => {
+  test('an immediate tiling hire reduces get_shared_market tiling capacity', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const before = dataOf(
+      invoke('get_shared_market', state, {
+        service: 'tiling',
+      }),
+    ) as {
+      contractorCapacity: readonly {
+        service: string;
+        bookedCrewDays: number;
+        availableCrewDays: number;
+      }[];
+    };
+    const beforeRow = before.contractorCapacity.find(
+      (row) => row.service === 'tiling',
+    )!;
+    const hired = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: 10,
+    });
+    expect(hired.code).toBe('OK');
+    const after = dataOf(
+      invoke('get_shared_market', hired.state as FarmState, {
+        service: 'tiling',
+      }),
+    ) as typeof before;
+    const afterRow = after.contractorCapacity.find(
+      (row) => row.service === 'tiling',
+    )!;
+    expect(afterRow.bookedCrewDays).toBe(beforeRow.bookedCrewDays + 4);
+    expect(afterRow.availableCrewDays).toBeLessThan(
+      beforeRow.availableCrewDays,
+    );
+  });
+});
+
+describe('TDI-F06 - a pending tiling booking raises an actionable alert', () => {
+  test('the alert names cancel_contractor_booking and the 25% penalty', () => {
+    const state = dueBooking(baseState(), 'tiling', 48_000);
+    const observation = buildObservation(state);
+    const alert = observation.alerts?.find((candidate) =>
+      String(candidate.id).includes('tiling'),
+    );
+    expect(alert).toBeDefined();
+    expect(alert!.message).toContain('cancel_contractor_booking');
+    expect(alert!.message).toContain('12000c');
+    expect(alert!.message).toContain('25%');
+  });
+
+  test('after settlement no tiling booking alert remains', () => {
+    const state = dueBooking(baseState(), 'tiling', 48_000);
+    const settled = settleDueContractorBookings(
+      state,
+      { ...state.clock, phase: 'night' },
+      SEED,
+    );
+    const observation = buildObservation(settled);
+    expect(
+      observation.alerts?.some((candidate) =>
+        String(candidate.id).includes('tiling'),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('TDI-F07 - a tiling booking enforces the offered rate', () => {
+  test('a below-quote offer is refused without mutating state', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+      startDay: 8,
+      rateCentsPerAcre: 1,
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.state).toBe(state);
+  });
+
+  test('an over-market offer is accepted at the quote and echoed as ignored', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+      startDay: 8,
+      rateCentsPerAcre: 99_999,
+    });
+    expect(result.code).toBe('OK');
+    expect(dataOf(result)['ratePerAcre']).not.toBe(99_999);
+    expect(
+      (dataOf(result)['ignoredArgs'] as { rateCentsPerAcre: number })
+        .rateCentsPerAcre,
+    ).toBe(99_999);
+  });
+});
+
+describe('TDI-F02 - the nine-week horizon is published', () => {
+  test('market, status and observation strips all publish nine weeks', () => {
+    const state = baseState();
+    const market = dataOf(invoke('get_contractor_market', state, {}));
+    expect(market['weekCount']).toBe(CONTRACTOR_QUOTE_WEEKS);
+    const statusQuotes = statusQuotesOf(
+      dataOf(invoke('get_machinery_status', state, {})),
+    );
+    for (const quote of statusQuotes) {
+      expect((quote as unknown as { weeks: unknown[] }).weeks.length).toBe(
+        CONTRACTOR_QUOTE_WEEKS,
+      );
+    }
+    const observation = buildObservation(state);
+    expect(observation.contractor.quotes?.tiling?.weeks.length).toBe(
+      CONTRACTOR_QUOTE_WEEKS,
+    );
+  });
+});
+
+describe('TDI-F10 - one canonical contractor service list', () => {
+  test('the tool registry list is the capacity authority and every service quotes', () => {
+    expect(CONTRACTOR_SERVICES).toBe(CONTRACTOR_SERVICE_IDS);
+    for (const service of PUBLISHED_CONTRACTOR_SERVICES) {
+      expect(CONTRACTOR_SERVICE_IDS).toContain(service);
+    }
+    const view = contractorMarketView(
+      baseState(),
+      SEED,
+      CONTRACTOR_QUOTE_WEEKS,
+    );
+    for (const service of CONTRACTOR_SERVICE_IDS) {
+      expect(view.rows.some((row) => row.service === service)).toBe(true);
+    }
+  });
+});
+
+describe('TDI-F11 - tiling records a tile-specific work-order effect', () => {
+  test('the hire order is custom_hire with a tile_install effect marker', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+    });
+    expect(result.code).toBe('OK');
+    const next = result.state as FarmState;
+    const order = next.workOrders
+      .filter((candidate) => candidate.fieldId === field.id)
+      .at(-1)!;
+    expect(order.operation).toBe('custom_hire');
+    expect(order.effectData?.kind).toBe('tile_install');
+  });
+
+  test('the till service does not record a tile_install effect', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const result = invoke('hire_contractor', state, {
+      service: 'till',
+      fieldId: field.id,
+      acres: field.acres,
+    });
+    expect(result.code).toBe('OK');
+    const next = result.state as FarmState;
+    const orders = next.workOrders.filter(
+      (candidate) => candidate.fieldId === field.id,
+    );
+    expect(
+      orders.some((order) => order.effectData?.kind === 'tile_install'),
+    ).toBe(false);
+    expect(
+      next.fields.find((candidate) => candidate.id === field.id)?.drainage
+        ?.tileInstalled ?? false,
+    ).toBe(false);
+  });
+});
+
+describe('TDI-F12 - tiling requires trafficable ground', () => {
+  test('a saturated field is refused with FIELD_NOT_TRAFFICABLE and no charge', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const saturated: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              soil: {
+                ...candidate.soil,
+                waterMm: candidate.soil.fieldCapacityMm,
+              },
+            }
+          : candidate,
+      ),
+    };
+    const result = invoke('hire_contractor', saturated, {
+      service: 'tiling',
+      fieldId: field.id,
+      acres: field.acres,
+    });
+    expect(result.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(result.state).toBe(saturated);
+    expect(
+      accountBalanceCents((result.state as FarmState).ledger, 'structures'),
+    ).toBe(accountBalanceCents(state.ledger, 'structures'));
+  });
+
+  test('a saturated booked tiling hire defers instead of charging', () => {
+    const state = baseState();
+    const field = firstField(state);
+    const saturated: FarmState = {
+      ...state,
+      fields: state.fields.map((candidate) =>
+        candidate.id === field.id
+          ? {
+              ...candidate,
+              soil: {
+                ...candidate.soil,
+                waterMm: candidate.soil.fieldCapacityMm,
+              },
+            }
+          : candidate,
+      ),
+    };
+    const due = dueBooking(saturated, 'tiling', 480_000);
+    const next = settleDueContractorBookings(
+      due,
+      { ...due.clock, phase: 'night' },
+      SEED,
+    );
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_DEFERRED',
+      ),
+    ).toBe(true);
+    expect(
+      next.fields.find((candidate) => candidate.id === field.id)?.drainage
+        ?.tileInstalled ?? false,
+    ).toBe(false);
   });
 });

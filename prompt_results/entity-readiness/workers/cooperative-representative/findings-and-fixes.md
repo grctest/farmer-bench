@@ -285,3 +285,61 @@ Ranking: **Critical / High / Medium / Low**. Each finding carries an exact file/
 | COOP-L1 | Low | 9 | Reported premium/label drift |
 | COOP-L2 | Low | 5 | No acting-as authority gate on co-op delivery |
 | COOP-L3 | Low | 6 | `join_coop` post-before-check ordering and doc drift |
+
+---
+
+## Implementation status (2026-01-01)
+
+All sixteen findings are now **Implemented and verified**. Verification was
+limited to the narrow commands named per finding; no full test suite, full type
+check, golden regeneration or fixed-seed 365-day sweep was run.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| COOP-C1 | Critical | Implemented and verified | `src/farmbench/engine/coop-system.ts`: `settleDueCoopCapitalCalls` now defaults (via `applyCoopCallDefault`) instead of shifting when `deferrals >= COOP_CALL_DEFERRAL_CAP`; `DEFERRAL_CAP_REACHED` is published on the deferral that reaches the cap; `settleOverdueCoopCalls` and `coopDefaultExposure.defaultEligibleCents` use `>=` | `tests/coop-call.test.ts` (cap deferrals + "an unpaid call past the cap defaults once and leaves a recoverable debt", 6 pass); `tests/unit/entity-readiness/workers-cooperative-representative.test.ts` OB-CR-04/08 & OB-CR-11 |
+| COOP-C2 | Critical | Implemented and verified | `src/farmbench/tools/registry/community.ts` `deliver_to_coop` gates on `coopMembershipActive`; `src/farmbench/engine/finance/transfers-night.ts` `patronageNight` gates the payer on the same predicate | `tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` F1 (pass), `tests/unit/v6-coop-hedging-farmer.test.ts` M-02 (pass) |
+| COOP-H1 | High | Implemented and verified | One buyer-standing authority (`getBuyerStanding(state, 'coop_contract')`) now drives the `deliver_to_coop` premium gate, `coopStatusView.premiumEligible`, `buildObservation().coop.standing/band` and `get_reputation('coop_contract')` (`src/farmbench/tools/registry/community.ts`, `src/farmbench/engine/coop-status.ts`). `applyDeliveryWindowMisses` already docks the same counterparty standing, so a missed booking reaches the premium gate | `tests/unit/entity-readiness/workers-cooperative-representative.test.ts` OB-CR-05/06 positive, OB-CR-03 negative, OB-CR-19; `tests/standing-pricing.test.ts` "co-op premium follows the published buyer-standing band" (pass) |
+| COOP-H2 | High | Implemented and verified | `leave_coop` filters `COOP_CAPITAL_CALL_KIND` from `scheduled`; `coop_capital_call`, `schedule_coop_capital_call`, `pay_coop_call` gate on `coopMembershipActive` (`src/farmbench/tools/registry/finance.ts`) | `tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` F1/F2, `tests/unit/v6-coop-hedging-farmer.test.ts` M-02 (pass) |
+| COOP-H3 | High | Implemented and verified | `src/farmbench/engine/observe.ts` observation co-op block: `dueCall ? 'coop_capital_call' : 'deliver_to_coop'` and the prerequisite names `coop_capital_call` with `defer:true` alternative | OB-CR-19 (`view.enablingTool === 'coop_capital_call'`) |
+| COOP-H4 | High | Implemented and verified | `src/farmbench/tools/registry/logistics.ts`: new `buyerChannelPremiumPct` + `premiumGateReason`; `deriveBuyerTerms`, `rankHaulDestinations` and `src/farmbench/tools/registry/quotes.ts` (`get_market_channels`) resolve the co-op premium through the membership + buyer-standing gate; `premiumGateReason` rides `ElevatorBuyerTerms`/`ElevatorBuyerOffer` (`src/farmbench/engine/elevator.ts`) | OB-CR-21 (ineligible row `premiumCents === 0` with a gate reason; eligible row > 0) |
+| COOP-H5 | High | Implemented and verified | `deliver_to_coop` requires the lot crop on the channel's `crop_ids` (or `*`), refusing with `VALIDATION_ERROR { code: 'CROP_NOT_CONTRACTED', cropIds }` before any mutation | OB-CR-14 (barley refused with the crop list; corn still delivers in OB-CR-01) |
+| COOP-H6 | High | Implemented and verified | `schedule_coop_capital_call` writes `${COOP_CALL_SCHEDULED_PREFIX}${dueYearIndex}` to `programsState.applications` so `scheduleEngineCoopCapitalCall` cannot re-issue a paid tool-issued call | OB-CR-20 (tool-schedule → pay → day-30 engine pass adds no call) |
+| COOP-M1 | Medium | Implemented and verified | `deliver_to_coop` now requires a same-day co-op booking covering the load (`SLOT_REQUIRED { enablingTool: 'schedule_delivery' }`) and adds `competitorQueueBuForDay(state, day, COOP_DELIVERY_BUYER_ID)` to the capacity sum | OB-CR-16 (no booking refused), OB-CR-07 (overflow `SLOT_FULL`), OB-CR-03 positive (booked delivery clears its booking) |
+| COOP-M2 | Medium | Implemented and verified | `settlementTicketId` is persisted on `extendedSystems.marketSalePaths.coopTickets` (`src/farmbench/engine/state/types.ts` new optional field) and a resubmitted ticket returns `DUPLICATE_TICKET` (new code registered in `src/farmbench/tools/tool-codes.ts`) | OB-CR-17 (ticket persisted; replay refused with no posting) |
+| COOP-M3 | Medium | Implemented and verified | One capacity authority: the `coop_contract` catalog channel's `daily_capacity_units` now equals the receiving band the delivery gate, booking path and haul queue already use (6000 bu/day) (`src/farmbench/catalog/data/markets/markets.json`) | OB-CR-07 asserts `capacityBu === channel.daily_capacity_units`; `tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts` "a 6,000 bu coop load books and hauls in one pass" (pass) |
+| COOP-M4 | Medium | Implemented and verified | New `coopOutstandingCallView` (`src/farmbench/engine/coop-status.ts`) publishes `callId, amountCents, dueDay, dueYearIndex, deferrals, deferralCap` on `buildObservation().coop.outstandingCall` and `get_coop_status.outstandingCall` (`src/farmbench/tools/registry/observe.ts`) | OB-CR-19 |
+| COOP-M5 | Medium | Implemented and verified | `deliver_to_coop` enforces `deliveryWithinHours(state.clock.phase, channel.delivery_slots)` → `OUT_OF_HOURS { deliverySlots }` | OB-CR-15 (afternoon refused, morning delivers in OB-CR-01) |
+| COOP-L1 | Low | Implemented and verified | `premiumCents` is `(quotedPrice - quote.priceCentsPerUnit) * bushels` (the applied uplift); `coopNeighbourBand` removed (no second standing number); `premiumBand` keeps the buyer-standing band | OB-CR-05/06 positive asserts `premiumCents === (priceCentsPerBu - gradeAdjustedPriceCentsPerBu) * bushels` |
+| COOP-L2 | Low | Implemented and verified | `deliver_to_coop` accepts `actingAs`/`operator`/`operatorId` and refuses any non-owner, non-supervisor with `NO_AUTHORITY { enablingTool: 'delegate_work_order' }`; schema + audited arg surface registered (`inputSchema` on the tool, `AUDITED_TOOL_ARG_KEYS.deliver_to_coop`) | OB-CR-18 (unknown operator refused, `ORG_OWNER_ID` delivers) |
+| COOP-L3 | Low | Implemented and verified | `join_coop` checks `ALREADY_MEMBER` before any ledger posting; `lat.md/community-welfare.md#Cooperatives` documents the booking requirement, crop/slot gates, ticket persistence and the single standing authority; `lat.md/finance.md` documents the cap-reached default | OB-CR-13 (`join_coop` idempotence), `bun run lat check` (no new diagnostics in the two edited files) |
+
+### Intentional behaviour changes (documented)
+
+- `deliver_to_coop` now requires a same-day co-op booking (`SLOT_REQUIRED`), a
+  contracted crop, an in-slot phase and an owner/supervisor `actingAs` when one
+  is supplied. Callers that relied on a booking-free delivery must call
+  `schedule_delivery` first.
+- The co-op trusted-member premium is now read from the single buyer-standing
+  authority (`getBuyerStanding(state, 'coop_contract') >= 65`) instead of the
+  separate `neighbour-coop` community score; `get_reputation('coop_contract')`
+  reports that same blended score.
+- An unpaid capital call now defaults on the due date after the third deferral
+  instead of shifting a fourth time.
+- Co-op receiving capacity is 6000 bu/day everywhere: the channel's published
+  `daily_capacity_units` now equals the receiving band the delivery gate and the
+  haul queue already used (previously 4000 vs 6000).
+- `deliver_to_coop` input schema is explicit (it previously accepted a wide
+  generated argument list), so unlisted seller-supplied price arguments are now
+  refused at the boundary instead of echoed as `ignoredArgs`.
+
+### Environment-limited checks
+
+- `bun run types` (`tsc --noEmit`) was started but not finished inside the
+  session time budget on this machine; scoped behavioural checks were used
+  instead. No type error was reported by the transpiled test runs.
+- Two pre-existing failures outside this report's scope were observed and left
+  alone: `tests/standing-pricing.test.ts` "lender reputation terms price
+  interest with a neutral no-op" (interest accrual drift) and
+  `tests/unit/entity-readiness/organic-transitional-implementation.test.ts`
+  OT-01 (the negotiated-sale outlet returns `FEED_SAFETY_HOLD`); both are
+  unrelated to the co-op findings.

@@ -5,7 +5,9 @@ Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29
 
 ## Verdict
 
-**Conditional pass — the core withdrawal and standstill gates hold, with two channel/defence gaps found.**
+**Pass — all audit findings are implemented and verified.** The core withdrawal and
+standstill gates hold, and the two channel/defence gaps plus the two low-severity
+defects identified by the audit are fixed in the current tree.
 
 A whole-herd withdrawal cannot be escaped by passing a subset of `animalIds`; the
 longest outstanding course wins; switching the buyer or the primary sale channel
@@ -13,19 +15,26 @@ longest outstanding course wins; switching the buyer or the primary sale channel
 `unreported` escape leaves an evasion marker, a 25,000 c fine and a 30-day
 standstill that still blocks the sale; and engine-level clear flags are inert.
 
-Two real gaps remain, plus two low-severity defects:
+Findings closed after the original audit:
 
-- **Alternate outlets accept withdrawal-active lots** (`donate`, neighbour trade,
-  and the other users of the shared consumption gate). `lotConsumptionBlock` only
-  treats withdrawal as a probabilistic residue-test input, and no production
-  caller ever supplies `withdrawalActive`, so a traceable egg lot was donated
-  while its source herd was 48 ticks into a withdrawal.
-- **`assertStateInvariants` does not assert "no sale during an active
-  withdrawal"** — a state with a forged `sale` movement during a 48-tick
-  withdrawal passes the invariant in the `--seed 1` probe.
-- Minor: `saleGateForHerd` synthesises its `blockingTreatmentId`, losing suffixed
-  treatment ids, and the tool schema rejects `quarantineCleared`-style keys with
-  `VALIDATION_ERROR` instead of echoing them in `ignoredArgs`.
+- **F1 (High) — fixed.** `lotConsumptionBlock` now returns a deterministic
+  `WITHDRAWAL_BLOCKED` for a `withdrawalActive` lot before the seeded residue draw,
+  and every shared outlet forwards the state-derived withdrawal flag. Food-bank
+  donation, neighbour trade, collateral, insurance, salvage, feed diversion and
+  custom slaughter no longer accept withdrawal-active lots.
+- **F2 (Medium) — fixed.** `assertStateInvariants` now rejects a persisted `sale`
+  movement that falls inside the herd's active treatment withdrawal window
+  (`assertNoSaleDuringWithdrawal`), using the persisted movement tick when present.
+- **F3 (Low) — fixed.** The five `IGNORED_MOVEMENT_CLEAR_FLAGS` keys are declared
+  on the `manage_livestock` surface and reach the handler, echoing in `ignoredArgs`
+  rather than failing schema validation.
+- **F4 (Low) — fixed.** `saleGateForHerd` preserves the persisted treatment id
+  (including suffixes) as `blockingTreatmentId`.
+- **F5 (Informational) — mitigated.** `treatmentIdSuffix` keeps same-tick treatment
+  ids unique on the main treatment paths.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the implementation status and
+evidence.
 
 Technical support: every prompt anchor resolves and the eleven runtime checks below
 were executed on seed `1` through `createRun` → `createSession` → `invokeTool`.

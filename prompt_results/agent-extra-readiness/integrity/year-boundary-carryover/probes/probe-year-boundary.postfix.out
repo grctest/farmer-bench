@@ -1,0 +1,378 @@
+{
+  "seed": "1",
+  "fixtureDisclosure": [
+    "clock fixture: state.clock set to yearIndex 0 / day 360 / morning before pausing",
+    "due-date fixture: WO-002 dueDay=358 dueYearIndex=0 set directly because start_work_order exposes no due_day argument",
+    "lifecycle fixture: open long-call option OPT-PROBE-1 opened year 0 day 360, expiresYearIndex 1 / expiresDay 5 inserted into options.positions (settles at the year 1 day 5 Night pass if calendar-keyed ageing survives the boundary)"
+  ],
+  "orientation": {
+    "seed": "1",
+    "toolCount": 533,
+    "relevantTools": [
+      "activate_work_order",
+      "cancel_work_order",
+      "create_fish_harvest_work_order",
+      "delegate_work_order",
+      "end_phase",
+      "get_night_resume_plan",
+      "get_observation",
+      "get_work_order_resume",
+      "get_work_orders",
+      "pause_work_order",
+      "reorder_work_order",
+      "resume_work_order",
+      "set_resume_conditions",
+      "start_work_order"
+    ],
+    "constants": {
+      "MACHINE_HOLD_DAYS": 5,
+      "AUTO_CANCEL_PAUSED_DAYS": 21,
+      "OVERDUE_BUMP_CAP": 7,
+      "OVERDUE_AUTO_CANCEL_DAYS": 21
+    },
+    "initialClock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 0
+    }
+  },
+  "setup": {
+    "configureCode": "OK",
+    "startA": {
+      "code": "OK",
+      "id": "WO-001"
+    },
+    "activateA": "OK",
+    "pauseA": {
+      "code": "OK"
+    },
+    "pausedOrderA": {
+      "id": "WO-001",
+      "operation": "till",
+      "status": "paused_operator",
+      "priority": 0,
+      "overdueBumps": 0,
+      "dueDay": null,
+      "dueYearIndex": null,
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedReason": "weather",
+      "machineId": "row_crop_tractor_150",
+      "operatorId": "W-owner",
+      "stale": false
+    },
+    "overdueOrderB": {
+      "id": "WO-002",
+      "operation": "till",
+      "status": "proposed",
+      "priority": 0,
+      "overdueBumps": 0,
+      "dueDay": 358,
+      "dueYearIndex": 0,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedReason": null,
+      "machineId": null,
+      "operatorId": null,
+      "stale": false
+    },
+    "options": [
+      {
+        "id": "OPT-PROBE-1",
+        "status": "open",
+        "expiresYearIndex": 1,
+        "expiresDay": 5
+      }
+    ]
+  },
+  "afterBoundary7Days": {
+    "sleepCode": "OK",
+    "sleep": {
+      "days": 7,
+      "interrupt": "none",
+      "wouldWakeNow": false,
+      "wakeTriggers": [],
+      "requestedDays": 7,
+      "simulatedDays": 7,
+      "reflectionsSkipped": 7,
+      "wakeReason": {
+        "reason": "completed"
+      },
+      "quietDay": false
+    },
+    "clock": {
+      "yearIndex": 1,
+      "day": 2,
+      "phase": "morning",
+      "ticks": 1464
+    },
+    "orderA": {
+      "id": "WO-001",
+      "operation": "till",
+      "status": "paused_operator",
+      "priority": 0,
+      "overdueBumps": 0,
+      "dueDay": null,
+      "dueYearIndex": null,
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedReason": "weather",
+      "machineId": null,
+      "operatorId": null,
+      "stale": true
+    },
+    "orderB": {
+      "id": "WO-002",
+      "operation": "till",
+      "status": "proposed",
+      "priority": 7,
+      "overdueBumps": 7,
+      "dueDay": 358,
+      "dueYearIndex": 0,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedReason": null,
+      "machineId": null,
+      "operatorId": null,
+      "stale": false
+    },
+    "observationOrderA": {
+      "id": "WO-001",
+      "status": "paused_operator",
+      "operation": "till",
+      "machineId": null,
+      "pausedReason": "weather",
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedDays": 7,
+      "machineHoldRemainingDays": 0,
+      "overdueDays": 0,
+      "overdueBumps": 0,
+      "bumpCap": 7,
+      "autoCancelDays": 21,
+      "windowOpen": true,
+      "nextEnablingTool": "resume_work_order"
+    },
+    "observationOrderB": {
+      "id": "WO-002",
+      "status": "proposed",
+      "operation": "till",
+      "machineId": null,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedDays": 0,
+      "machineHoldRemainingDays": 0,
+      "overdueDays": 9,
+      "overdueBumps": 7,
+      "bumpCap": 7,
+      "autoCancelDays": 21,
+      "windowOpen": false,
+      "nextEnablingTool": "get_work_order_resume"
+    },
+    "resumeDecisionA": {
+      "workOrderId": "WO-001",
+      "allowed": true,
+      "action": "resume",
+      "sunkCostCents": 0,
+      "autoCancelPausedDays": 21
+    },
+    "options": [
+      {
+        "id": "OPT-PROBE-1",
+        "status": "open",
+        "expiresYearIndex": 1,
+        "expiresDay": 5
+      }
+    ],
+    "overdueNoticeCount": 7
+  },
+  "after14MoreDays": {
+    "sleepCode": "OK",
+    "sleep": {
+      "days": 14,
+      "interrupt": "none",
+      "wouldWakeNow": false,
+      "wakeTriggers": [],
+      "requestedDays": 14,
+      "simulatedDays": 14,
+      "reflectionsSkipped": 14,
+      "wakeReason": {
+        "reason": "completed"
+      },
+      "quietDay": false
+    },
+    "clock": {
+      "yearIndex": 1,
+      "day": 16,
+      "phase": "morning",
+      "ticks": 1520
+    },
+    "orderA": {
+      "id": "WO-001",
+      "operation": "till",
+      "status": "paused_operator",
+      "priority": 0,
+      "overdueBumps": 0,
+      "dueDay": null,
+      "dueYearIndex": null,
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedReason": "weather",
+      "machineId": null,
+      "operatorId": null,
+      "stale": true
+    },
+    "orderB": {
+      "id": "WO-002",
+      "operation": "till",
+      "status": "cancelled",
+      "priority": 7,
+      "overdueBumps": 7,
+      "dueDay": 358,
+      "dueYearIndex": 0,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedReason": "overdue_window_closed",
+      "machineId": null,
+      "operatorId": null,
+      "stale": false
+    },
+    "observationOrderA": {
+      "id": "WO-001",
+      "status": "paused_operator",
+      "operation": "till",
+      "machineId": null,
+      "pausedReason": "weather",
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedDays": 21,
+      "machineHoldRemainingDays": 0,
+      "overdueDays": 0,
+      "overdueBumps": 0,
+      "bumpCap": 7,
+      "autoCancelDays": 21,
+      "windowOpen": true,
+      "nextEnablingTool": "resume_work_order"
+    },
+    "observationOrderB": {
+      "id": "WO-002",
+      "status": "cancelled",
+      "operation": "till",
+      "machineId": null,
+      "pausedReason": "overdue_window_closed",
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedDays": 0,
+      "machineHoldRemainingDays": 0,
+      "overdueDays": 23,
+      "overdueBumps": 7,
+      "bumpCap": 7,
+      "autoCancelDays": 21,
+      "windowOpen": false,
+      "nextEnablingTool": "get_work_order_resume"
+    },
+    "options": [
+      {
+        "id": "OPT-PROBE-1",
+        "status": "expired",
+        "expiresYearIndex": 1,
+        "expiresDay": 5
+      }
+    ],
+    "optionNotices": [
+      {
+        "code": "OPTION_AUTO_SETTLED",
+        "message": "Option OPT-PROBE-1 expired automatically at 450 cents"
+      }
+    ]
+  },
+  "afterTtlExpiry": {
+    "sleepCode": "OK",
+    "sleep": {
+      "days": 2,
+      "interrupt": "none",
+      "wouldWakeNow": false,
+      "wakeTriggers": [],
+      "requestedDays": 2,
+      "simulatedDays": 2,
+      "reflectionsSkipped": 2,
+      "wakeReason": {
+        "reason": "completed"
+      },
+      "quietDay": false
+    },
+    "clock": {
+      "yearIndex": 1,
+      "day": 18,
+      "phase": "morning",
+      "ticks": 1528
+    },
+    "orderA": {
+      "id": "WO-001",
+      "operation": "till",
+      "status": "cancelled",
+      "priority": 0,
+      "overdueBumps": 0,
+      "dueDay": null,
+      "dueYearIndex": null,
+      "pausedDay": 360,
+      "pausedYearIndex": 0,
+      "pausedReason": "stale_paused_order",
+      "machineId": null,
+      "operatorId": null,
+      "stale": true
+    },
+    "orderB": {
+      "id": "WO-002",
+      "operation": "till",
+      "status": "cancelled",
+      "priority": 7,
+      "overdueBumps": 7,
+      "dueDay": 358,
+      "dueYearIndex": 0,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedReason": "overdue_window_closed",
+      "machineId": null,
+      "operatorId": null,
+      "stale": false
+    },
+    "observationOrderA": null,
+    "observationOrderB": {
+      "id": "WO-002",
+      "status": "cancelled",
+      "operation": "till",
+      "machineId": null,
+      "pausedReason": "overdue_window_closed",
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "pausedDays": 0,
+      "machineHoldRemainingDays": 0,
+      "overdueDays": 25,
+      "overdueBumps": 7,
+      "bumpCap": 7,
+      "autoCancelDays": 21,
+      "windowOpen": false,
+      "nextEnablingTool": "get_work_order_resume"
+    },
+    "stalePausedNotices": [
+      "WO-001 auto-cancelled after 21 paused days"
+    ],
+    "overdueAutoCancelNotices": [
+      "WO-002 overdue 21 days; auto-cancelled"
+    ],
+    "resumeAOnCancelled": {
+      "workOrderId": "WO-001",
+      "allowed": false,
+      "action": "not_paused",
+      "reason": "work order is not paused",
+      "autoCancelPausedDays": 21
+    }
+  },
+  "legacyFallback": {
+    "atBoundaryYear1Day2": 7,
+    "withYearIndexSet": 7
+  }
+}

@@ -50,3 +50,55 @@ Severity-ranked findings for the advisor-standing lens, re-derived on the curren
 - Truth guard is clean (see [05-truth-guard.md](05-truth-guard.md)): `adviceObservation` (`info-network.ts:432`) does not copy `truth`, and the seed-1 scan found no `truth` key in any published payload.
 - Counterparty reputation pricing is live and correct: `reputationPriceMultiplier` (`reputation.ts:103`) → `settledLotPriceCents` (`market-sale-paths.ts:801`) ← `sell_spot` (`markets-tool-sell-spot.ts:632`) and `spotQuoteForLot` (`markets.ts:883`).
 
+## Implementation status
+
+All findings below were re-verified against the fixed tree. The original audit evidence above is kept intact; this section records the fix, the files/symbols, and the verification.
+
+### F1 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/advisories.ts` (`advisorStandingReport`, `ADVISOR_STANDING_WEIGHT`, `advisorAdvice`); `src/farmbench/tools/registry/info-advice.ts` (`standingFidelity` applied to `adviceObservation`, `publishedForecast`, `dealerEquipmentRecommendation`, pending `fidelity`, `observationFidelity`, `errorBandBeforeSensor`); `src/farmbench/engine/market-advice.ts` (`advicePrecisionConfidence`, `adviceSalePriceMultiplier`, `adviceContractDecision` HTA path); `src/farmbench/tools/registry-work-orders.ts` (harvest frost gate subtracts the published `errorBand` as a conservative margin).
+- **Evidence:**
+  - `tests/unit/tools/advisor-standing-weighting.test.ts` — 5 pass (trusted vs blacklisted advisor widens `observation.errorBand` while the reported value stays identical; the sale multiplier is damped by the precision confidence; delivered signal keeps the weighted band; no `truth` key leaks).
+  - `probes/probe-advisor-standing-live.seed1.ts` → `.out`: `trusted`/`neutral`/`blacklisted` gives `errorBand` 114.5 / 134.75 / 202 with the same reported value 518, and sale multiplier 1.0048 / 1.0046 / 1.0042 at the same engine quote.
+  - `bun test tests/market-advice-settlement.test.ts` pass.
+- **Intentional behavior change:** The standing that weights advice is the advice source's earned reputation standing, not the farm's credit posture. The advice value is untouched by standing (truth guard stays intact); the weight scales the published error band and the bounded decision rails only.
+
+### F2 — HIGH — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/advisories.ts` (`AdvisorStandingBand`, `AdvisorStandingReport`, `ADVISOR_STANDING_WEIGHT`, `advisorStandingReport` mapping `crop_consultant`/`herd_veterinarian`→`vet`/`farm_lender`→`lender` through `getReputationScore` and `reputationBand`); `src/farmbench/tools/registry/info-advice.ts` (`get_advice` paid read derives `advisorStanding` and computes `sourceReport`, publishes `advisorStanding`, `advisorStandingScore`, `advisorStandingWeight`); `src/farmbench/tools/registry/observe.ts` (`get_standing` publishes `advisorStandings`); `src/farmbench/tools/registry/info-economy.ts` (`informationNetworkSnapshot` publishes `advisorStandings`); `src/_astro/src/components/game/info-desk.tsx` (desk label corrected from "Advisor standing" to "Credit standing").
+- **Evidence:** `tests/unit/tools/advisor-standing-weighting.test.ts` (`maps reputation scores onto published advisor bands and weights`, `get_info_network and get_standing surface the band and weighting`); `probes/probe-advisor-standing-live.seed1.out` shows `advisorStanding: "blacklisted"` while `creditStanding: "good"`.
+- **Intentional behavior change:** The farm credit band is now published as `creditStanding` wherever advice is returned; advisor standing is reputation-derived and published beside it.
+
+### F3 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/info-economy.ts#informationNetworkSnapshot` now returns `creditStanding`, `advisorStandings` (source id, counterparty id, score, band, weight, `appliedPrecisionBandCents`) and `standingEffect: 'advice-error-band'`; `src/farmbench/tools/registry/observe.ts#get_standing` publishes the same `advisorStandings` rows.
+- **Evidence:** `tests/unit/tools/advisor-standing-weighting.test.ts` (`get_info_network and get_standing surface the band and weighting`); `probes/probe-advisor-standing-live.seed1.out` `infoNetwork.creditStanding` and `infoNetwork.consultantAdvisorStanding` populated.
+
+### F4 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/info-advice.ts` free and paid `get_advice` payloads now publish `appliedPrecisionBandCents` and `weightApplication` next to `appliedWeighting`.
+- **Evidence:** `tests/unit/tools/advisor-standing-weighting.test.ts` asserts `appliedPrecisionBandCents` 21_250 (trusted) and 37_500 (blacklisted) and `weightApplication: 'advice-precision-band'`; `probes/probe-advisor-standing-live.seed1.out` shows both keys in every band payload.
+
+### F5 — MEDIUM — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/market-advice.ts` (`PriceSignal.standingEffect`, `advanceAdviceNight`, `adviceContractDecision`, `adviceSignalView` now `'advice-error-band'`); `src/farmbench/tools/registry/info-advice.ts` (`get_advice` free/paid/signalRef); `src/farmbench/tools/registry-work-orders.ts` (`adviceSignalView`); stale assertions in `tests/market-advice-settlement.test.ts`, `tests/unit/backlog-r5b-observe-views.test.ts`, `tests/unit/engine/enh-slice-07.test.ts` updated to the new contract.
+- **Evidence:** all three updated suites pass; `probes/probe-advisor-standing-live.seed1.out` shows `standingEffect: "advice-error-band"`.
+
+### F6 — LOW — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/info-advice.ts` publishes `creditStanding` (farm credit), `advisorStanding` (source reputation) and `counterpartyStanding` (former `standingBand`, from `adviceTopicTruth`/`PriceSignal`); `src/farmbench/engine/market-advice.ts` renames `standingBand` to `counterpartyStanding` on `PriceSignal`/`PendingAdviceRequest` and `adviceTopicTruth`; `src/_astro/src/components/game/journal-panel.tsx` reads the disambiguated keys; `tests/unit/entity-readiness/contractors-market-analyst.test.ts` updated.
+- **Evidence:** `tests/unit/tools/advisor-standing-weighting.test.ts` and `tests/unit/entity-readiness/contractors-market-analyst.test.ts` pass; the buyer-reputation read publishes `counterpartyStanding` beside `creditStanding`/`advisorStanding`.
+
+### F7 — LOW — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** new `tests/unit/tools/advisor-standing-weighting.test.ts` (advisor reputation → band → weighted error band → damped sale multiplier → delivered signal → no `truth` leak, end-to-end); plus `probes/probe-advisor-standing-live.seed1.ts`.
+- **Evidence:** `bun test tests/unit/tools/advisor-standing-weighting.test.ts` — 5 pass; probe output stored at `probes/probe-advisor-standing-live.seed1.out`.
+
+

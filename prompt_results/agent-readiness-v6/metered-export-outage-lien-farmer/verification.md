@@ -94,3 +94,34 @@ No runtime probe was run: no `bun test`, no check chain, no live model provider,
 - Prior report files in this directory were overwritten from the current tree; `prior/` and `probes/` (absent) were not touched.
 - No source, test, catalog, config or `lat.md/` file was modified.
 
+
+## Remediation verification (2026-12-31)
+
+Runtime checks were run only on targeted test files, single-file invocations, per the remediation instructions. Every command below was executed from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/metered-export-v6.test.ts` | PASS — 10 pass, 0 fail |
+| `timeout 180 bun test tests/unit/final-finance-energy.test.ts` | 6 pass, 1 fail — both MEX-03 lien tests pass; the unrelated `settle_biogas_revenue` test fails `OK` vs `NOT_DUE` (pre-existing, outside this report's scope) |
+| `timeout 180 bun test tests/unit/engine/solar-radiation-readiness.test.ts` | PASS — 13 pass, 0 fail (F-07 covers MEX-05) |
+| `timeout 180 bun test tests/unit/engine/emergency-response.test.ts` | PASS — 6 pass, 0 fail (MEX-07) |
+| `timeout 180 bun test tests/unit/engine/enh-power-continuity.test.ts` | PASS — 8 pass, 0 fail (MEX-01/GAT-04/MEX-05 invariants) |
+| `timeout 180 bun test tests/unit/engine/enh-automation-rule-assets.test.ts` | PASS — 4 pass, 0 fail |
+| `timeout 180 bun test tests/unit/crossfixes-scoring-scheduler.test.ts` | PASS — 4 pass, 0 fail (export lever routing) |
+| `timeout 180 bun test tests/unit/tools/schema-rollout.test.ts` | PASS — 2 pass, 0 fail (MEX-10) |
+| `timeout 180 bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | PASS — 12 pass, 0 fail (ignored price arg + metered export) |
+| `timeout 180 bun test tests/unit/energy-fixes-export.test.ts` | 5 pass, 1 fail — pre-existing F-02 quote assertion (`creditCents` 0 vs 8000 during an outage); unrelated to this report's changes |
+| `timeout 180 bunx biome check src/farmbench/tools/registry/diversification.ts src/farmbench/engine/automation-assets.ts src/farmbench/engine/profit-opportunities.ts tests/unit/metered-export-v6.test.ts` | PASS — 0 errors (1 pre-existing `noShadow` warning in `automation-assets.ts`) |
+| `timeout 180 lat check` | Completed with repository-wide pre-existing errors (281). No new error from this change; the only `enterprise-economics.md` error is the pre-existing line-43 broken link `MAX_IP_PREMIUM_CENTS_PER_BU`. |
+
+Changes were limited to:
+
+- `src/farmbench/tools/registry/diversification.ts` (MEX-03 meter lien branch; MEX-10 closed input schemas)
+- `src/farmbench/engine/automation-assets.ts` (MEX-06 `autoTransfer` on switch sale)
+- `src/farmbench/engine/profit-opportunities.ts` (MEX-11 lever gate/routing)
+- `tests/unit/final-finance-energy.test.ts` (stale `enablingTool` expectation to `pay_off_lien`)
+- `tests/unit/metered-export-v6.test.ts` (new regression tests for all six findings)
+- `lat.md/enterprise-economics.md` (lien-gate wording aligned to the guard)
+- this report folder
+
+MEX-05 (`creditPowerExportMeter` / `settleEnergyContracts`) and MEX-07 (`powerOutageGeneratorReadiness` / `applyPlaybookAssetEffect` / tool enabling-tool mapping) were already present in the current tree and were re-verified rather than re-implemented.

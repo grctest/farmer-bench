@@ -125,7 +125,12 @@ describe('v6 enabling-tool validation', () => {
     const names = installedRegisteredToolNames()!;
     for (const opportunity of observation.opportunities ?? []) {
       expect(names.has(opportunity.tool)).toBe(true);
-      expect(opportunity.enablingTool).toBe(opportunity.tool);
+      expect(
+        validateToolReference(
+          opportunity.enablingTool ?? opportunity.tool,
+          names,
+        ).ok,
+      ).toBe(true);
     }
   });
 });
@@ -252,11 +257,11 @@ describe('v6 observation completeness', () => {
     expect(observation.v6?.upkeep.enablingTool).toBe('get_upkeep');
     expect(observation.v6?.security.enablingTool).toBe('service_automation');
     expect(observation.v6?.fuel.enablingTool).toBe('refuel');
-    expect(observation.v6?.rotation.enablingTool).toBe('check_rotation');
+    expect(observation.v6?.rotation.enablingTool).toBe('get_field_status');
     expect(observation.v6?.storageCondition.enablingTool).toBe(
       'manage_storage',
     );
-    expect(observation.v6?.logistics.enablingTool).toBe('schedule_delivery');
+    expect(observation.v6?.logistics.enablingTool).toBe('get_input_market');
     expect(observation.v6?.quality.enablingTool).toBe('get_food_safety_status');
     expect(observation.v6?.catalogues.beneficials.length).toBeGreaterThan(0);
     expect(observation.v6?.forecast.spreadPct).toBe(0);

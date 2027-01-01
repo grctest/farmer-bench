@@ -34,13 +34,22 @@ describe('midfixes-rest: beneficial releases carry provisional provenance', () =
 
   test('a released organism resolves its source row and stays observable', () => {
     const base = buildStartingState(catalog);
-    const clock = { ...base.clock, day: 100 };
-    const result = releaseBeneficials(
-      base,
-      base.fields[0]?.id ?? 'F-001',
-      'lady_beetle',
-      clock,
-    );
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const planted: FarmState = {
+      ...base,
+      fields: [
+        {
+          ...field,
+          cropStand: {
+            cropId: 'soybean',
+          } as FarmState['fields'][number]['cropStand'],
+        },
+        ...base.fields.slice(1),
+      ],
+    };
+    const clock = { ...planted.clock, day: 100 };
+    const result = releaseBeneficials(planted, field.id, 'lady_beetle', clock);
     if (!result.ok) throw new Error(`release failed: ${result.code}`);
     const view = activeBeneficialReleaseView(
       result.state.fields[0] as FarmState['fields'][number],

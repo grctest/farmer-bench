@@ -1,9 +1,14 @@
 /** Defines agent tools for ordering and managing farm input products. */
 
 import {
-  applyPremiumMultiplier,
+  type CropDefinition,
+  findCropDefinition,
+} from '../../catalog/crops.ts';
+import { seedPopulationForCrop } from '../../catalog/seed-populations.ts';
+import {
   seedProductIdForVariety,
   varietyOrderAvailability,
+  varietyOrderDemandIndex,
 } from '../../catalog/varieties.ts';
 import { uniqueNoticeId } from '../../core/ids.ts';
 import {
@@ -15,9 +20,18 @@ import {
   placeInputOrder,
   refugeOrderGate,
   relicenseSeedLot,
+  type SeedTreatmentCharge,
   supplierRequiresCashOnDelivery,
 } from '../../engine/input-market.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from '../../engine/ledger.ts';
+import {
+  feedSafetyAssay,
+  isLotQuarantined,
+} from '../../engine/livestock-depth.ts';
 import {
   applyMachineWear,
   COLD_WEAR_MULTIPLIER,
@@ -26,7 +40,7 @@ import {
   FUEL_RESERVE_LOW_ALERT_CODE,
   FUEL_TANK_RESERVE_L,
   fuelBurnAgainstReserve,
-  fuelConsumptionPosting,
+  fuelBurnPriceCentsPerL,
   isFreezingSeason,
   type MachineWeatherContext,
   machineDelivered,
@@ -36,6 +50,7 @@ import {
   machineServiceOverdue,
   terrainFuelUplift,
 } from '../../engine/machinery.ts';
+import { amendmentPriceCentsPerAcre } from '../../engine/soil-amendments.ts';
 import { stewardshipAudit } from '../../engine/specialty-contracts.ts';
 import type { SeedStorageCondition } from '../../engine/state/foundation-seams.ts';
 import type { SupplyShockRecordState } from '../../engine/state/types.ts';
@@ -53,16 +68,19 @@ import {
 } from '../registry-types.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
-function inputActionSchema(name: string): Record<string, unknown> {
+function inputActionSchema(
+  name: string,
+  extras: Readonly<Record<string, Record<string, unknown>>> = {},
+): Record<string, unknown> {
   return schemaWithExtraArgs(
     name,
     'inputs',
-    Object.fromEntries(
-      [...READ_ONLY_IGNORED_ARG_KEYS].map((key) => [
-        key,
-        { ...toolArgSchema(key), readOnly: true },
-      ]),
-    ),
+    Object.fromEntries([
+      ...[...READ_ONLY_IGNORED_ARG_KEYS].map(
+        (key) => [key, { ...toolArgSchema(key), readOnly: true }] as const,
+      ),
+      ...Object.entries(extras),
+    ]),
   );
 }
 
@@ -126,6 +144,31 @@ const TMR_MIX_KG_PER_HOUR = 2_000;
 /** Fallback tank size when a machine has no published on-board capacity. */
 const TMR_DEFAULT_TANK_CAPACITY_L = 100;
 
+/**
+ * Seed units that sow one acre at the crop's published seeding rate. Purpose:
+ * a seed-applied biological is priced per acre, so the order needs the acre-equivalent
+ * of the delivered seed units. Owner: the inputs tool domain; Sync: the crop
+ * catalog seeding rate is the single rate authority.
+ */
+function seedUnitsPerAcreForCrop(
+  crop: CropDefinition | undefined,
+  productUnit: string,
+): number | null {
+  if (crop === undefined) return null;
+  if (productUnit === 'acre') return 1;
+  let units = 0;
+  for (const rate of crop.planting.seed_rates) {
+    const [rateUnit] = rate.unit.split('/');
+    if (rateUnit === productUnit) units += rate.quantity;
+  }
+  if (units > 0) return units;
+  if (productUnit === 'seeds') {
+    const planted = seedPopulationForCrop(crop).plantedSeedsPerAcre;
+    if (planted !== null && planted > 0) return planted;
+  }
+  return null;
+}
+
 /** First non-empty string among the accepted aliases of one mix argument. */
 function tmrFirstLotId(
   input: Record<string, unknown>,
@@ -160,10 +203,27 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'order_input',
       phase: 'M/A/E',
       description:
-        'Order a catalog-priced input for next-morning delivery. The result reports dueDay/dueYearIndex and etaTick; inventory arrives on the morning delivery tick, so do not plant before that day.',
+        'Order a catalog-priced input for next-morning delivery. The result reports dueDay/dueYearIndex and etaTick; inventory arrives on the morning delivery tick, so do not plant before that day. Fill is scaled by supplier standing (inputAvailabilityFactor): a PARTIAL_FILL result reports requestedQuantity, fulfilledQuantity, fillPct and shortfallQuantity, so top up the shortfall with another order_input before planting.',
       inputSchema: inputActionSchema('order_input'),
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const varietyAvailabilityFor = (requestedVariety: string) => {
+          const seedStock =
+            state.extendedSystems?.inputMarket?.stockByCategory?.seed ??
+            state.extendedSystems?.inputMarket?.stock;
+          return varietyOrderAvailability({
+            varietyId: requestedVariety,
+            orderDay: state.clock.day,
+            yearIndex: state.clock.yearIndex,
+            demandIndex: varietyOrderDemandIndex(
+              requestedVariety,
+              state.clock.yearIndex,
+            ),
+            ...(typeof seedStock === 'number' && Number.isFinite(seedStock)
+              ? { availableUnits: seedStock }
+              : {}),
+          });
+        };
         const productId = stringArgAny(input, 'product', 'item');
         const quantity = numberArg(
           input,
@@ -191,6 +251,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           'variety_id',
         );
         let orderedProduct = product;
+        let varietyOrderPremiumPct: number | undefined;
         if (varietyId.length > 0) {
           if (product.category !== 'seed') {
             return {
@@ -229,10 +290,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const availability = varietyOrderAvailability({
-            varietyId,
-            orderDay: state.clock.day,
-          });
+          const availability = varietyAvailabilityFor(varietyId);
           if (!availability.available) {
             return {
               state,
@@ -245,20 +303,15 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               ? catalogVariety.seed_cost_premium_pct
               : ((engineVariety?.seedCostCentsPerAcre ?? 10_000) / 10_000 - 1) *
                 100;
+          // The variety premium is applied to the order value, not to the
+          // 1-cent-per-seed unit floor: a 6% premium on a 1-cent seed would
+          // round back to 1 cent and vanish. Pass the percentage through so
+          // placeInputOrder prices it on the gross.
+          varietyOrderPremiumPct = premiumPct - availability.discountPct;
           orderedProduct = {
             ...product,
             id: seedProductIdForVariety(product.id, varietyId),
             name: `${product.name} (${varietyId})`,
-            base_price: {
-              ...product.base_price,
-              amount_cents: Math.max(
-                1,
-                applyPremiumMultiplier(
-                  product.base_price.amount_cents,
-                  premiumPct - availability.discountPct,
-                ),
-              ),
-            },
           };
         }
         const deliveryDayValue =
@@ -282,6 +335,46 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           traitRaw === undefined
             ? undefined
             : traitRaw === true || traitRaw === 'true' || traitRaw === 1;
+        // Farm-saved seed integrity is state-derived: the caller cannot declare
+        // dealer-grade purity or a trait licence. relicense_seed is the sole
+        // writer that clears the stewardship audit.
+        if (savedSeed) {
+          const rejectedIntegrityArgs: string[] = [];
+          for (const key of [
+            'purity',
+            'germinationPct',
+            'germination_pct',
+            'vigor',
+          ]) {
+            if (input[key] !== undefined) rejectedIntegrityArgs.push(key);
+          }
+          if (
+            input['traitLicensed'] === true ||
+            input['trait_licensed'] === true ||
+            input['certified'] === true
+          ) {
+            rejectedIntegrityArgs.push(
+              input['traitLicensed'] !== undefined
+                ? 'traitLicensed'
+                : input['trait_licensed'] !== undefined
+                  ? 'trait_licensed'
+                  : 'certified',
+            );
+          }
+          if (rejectedIntegrityArgs.length > 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                field: rejectedIntegrityArgs[0],
+                reason:
+                  'farm-saved seed purity and trait licence are state-derived; dealer-grade purity or a trait licence cannot be attested at order time',
+                rejectedArgs: rejectedIntegrityArgs,
+              },
+            };
+          }
+        }
         const germinationRaw =
           input['germinationPct'] ?? input['germination_pct'];
         const storageRaw =
@@ -324,6 +417,8 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        let effectiveRefugeAcres = refugeAcres;
+        let effectiveRefugeTotal = refugeTotal;
         if (orderedProduct.category === 'seed') {
           const refugeGate = refugeOrderGate(state, orderedProduct.id, {
             ...(refugeAcres === undefined ? {} : { refugeAcres }),
@@ -338,6 +433,36 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 productId: orderedProduct.id,
                 ...(refugeGate.data as Record<string, unknown>),
+              },
+            };
+          }
+          // The gate answers from persisted refuge state; stamp those values
+          // on the ordered seed lot so a caller cannot upgrade its own record.
+          const gateData = refugeGate.data as Record<string, unknown>;
+          if (typeof gateData['refugeAcres'] === 'number') {
+            effectiveRefugeAcres = gateData['refugeAcres'];
+          }
+          if (typeof gateData['refugeTotalAcres'] === 'number') {
+            effectiveRefugeTotal = gateData['refugeTotalAcres'];
+          }
+        }
+        if (!savedSeed && orderedProduct.category === 'seed') {
+          const claimedQualityArgs = [
+            'germinationPct',
+            'germination_pct',
+            'vigor',
+            'purity',
+          ].filter((key) => input[key] !== undefined);
+          if (claimedQualityArgs.length > 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                field: claimedQualityArgs[0],
+                reason:
+                  'certified dealer seed quality is catalog-derived; callers cannot supply germinationPct, vigor or purity',
+                rejectedArgs: claimedQualityArgs,
               },
             };
           }
@@ -373,6 +498,55 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // Seed-applied biological: bought with the seed at the published acre
+        // price, carried on the seed lot, and recorded at planting with no
+        // second charge. The acres come from the catalog seeding rate.
+        const seedTreatmentRequested =
+          input['seedTreatment'] === true || input['seed_treatment'] === true;
+        let seedTreatmentCharge: SeedTreatmentCharge | undefined;
+        if (seedTreatmentRequested) {
+          if (product.category !== 'seed') {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                reason: 'seedTreatment applies only to seed products',
+              },
+            };
+          }
+          const treatmentAcresRate = seedUnitsPerAcreForCrop(
+            context?.catalog === undefined
+              ? undefined
+              : findCropDefinition(
+                  context.catalog.crops,
+                  product.id.replace(/^seed-/, ''),
+                ),
+            product.base_price.unit,
+          );
+          const treatmentCentsPerAcre = amendmentPriceCentsPerAcre(
+            'seed_treatment',
+            context?.catalog?.products,
+          );
+          if (
+            treatmentAcresRate === null ||
+            treatmentCentsPerAcre === undefined
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                productId,
+                reason:
+                  'seed treatment pricing needs the crop seeding rate and the seed_treatment catalog price',
+              },
+            };
+          }
+          seedTreatmentCharge = {
+            centsPerAcre: treatmentCentsPerAcre,
+            unitsPerAcre: treatmentAcresRate,
+          };
+        }
         // Cash-on-delivery gate: a supplier that requires COD below rating
         // C refuses credit to C/D-rated farms with a distinct code. The
         // rating rides the applications seam (default B).
@@ -406,13 +580,21 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               : typeof input['supplierStock'] === 'number'
                 ? { supplierStockUnits: Math.trunc(input['supplierStock']) }
                 : {}),
-            ...(refugeAcres === undefined ? {} : { refugeAcres }),
-            ...(refugeTotal === undefined
+            ...(effectiveRefugeAcres === undefined
               ? {}
-              : { refugeTotalAcres: refugeTotal }),
+              : { refugeAcres: effectiveRefugeAcres }),
+            ...(effectiveRefugeTotal === undefined
+              ? {}
+              : { refugeTotalAcres: effectiveRefugeTotal }),
             ...(typeof context?.seed === 'string'
               ? { seed: context.seed }
               : {}),
+            ...(varietyOrderPremiumPct === undefined
+              ? {}
+              : { orderValuePremiumPct: varietyOrderPremiumPct }),
+            ...(seedTreatmentCharge === undefined
+              ? {}
+              : { seedTreatment: true, seedTreatmentCharge }),
             ...(hasSeedLotArgs ? seedLotArgs : {}),
           },
         );
@@ -426,17 +608,14 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // ETA-revision notice: only a short fill (shock rationing or a stock
-        // cap) earns a revised ETA; the neutral 100% rationing cap does not.
+        // ETA-revision notice: only a shock rationing a scheduled delivery
+        // changes the ETA; a supplier-stock or standing shortfill does not.
         const orderData = asRecord(result.data);
         const rationingPct = orderData['rationingPct'];
         const requestedQuantity = orderData['requestedQuantity'];
         const fulfilledQuantity = orderData['fulfilledQuantity'];
-        const shortFill =
-          (typeof rationingPct === 'number' && rationingPct < 100) ||
-          (typeof requestedQuantity === 'number' &&
-            typeof fulfilledQuantity === 'number' &&
-            fulfilledQuantity < requestedQuantity);
+        const shockRationed =
+          typeof rationingPct === 'number' && rationingPct < 100;
         // PARTIAL_FILL tells the agent to top up; name the missing pounds and
         // the tool that reorders (F09).
         const partialFillFields =
@@ -448,12 +627,55 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
                   0,
                   requestedQuantity - fulfilledQuantity,
                 ),
+                fillPct:
+                  requestedQuantity <= 0
+                    ? 0
+                    : Math.max(
+                        0,
+                        Math.min(
+                          100,
+                          Math.round(
+                            (fulfilledQuantity * 10000) / requestedQuantity,
+                          ) / 100,
+                        ),
+                      ),
                 enablingTool: 'order_input',
+                recoveryHint:
+                  'Supplier standing scaled the fill; order_input the shortfallQuantity before planting.',
+              }
+            : {};
+        // A rationing shock prices substitutes from the catalog so the
+        // recovered quantity names a real SKU and unit price instead of an
+        // abstract 50% recovery.
+        const substituteNames = Array.isArray(orderData['substitutes'])
+          ? (orderData['substitutes'] as unknown[]).filter(
+              (entry): entry is string => typeof entry === 'string',
+            )
+          : [];
+        const firstSubstitute = substituteNames[0];
+        const substituteProduct =
+          firstSubstitute === undefined
+            ? undefined
+            : context?.catalog?.products.products.find(
+                (candidate) => candidate.id === firstSubstitute,
+              );
+        const substituteFields =
+          orderData['substituteUsed'] === true && firstSubstitute !== undefined
+            ? {
+                substituteSku: firstSubstitute,
+                substituteCatalogPriced: substituteProduct !== undefined,
+                ...(substituteProduct === undefined
+                  ? {}
+                  : {
+                      substituteUnitPriceCents:
+                        substituteProduct.base_price.amount_cents,
+                      substituteUnit: substituteProduct.base_price.unit,
+                    }),
               }
             : {};
         if (
           (result.code === 'OK' || result.code === 'PARTIAL_FILL') &&
-          shortFill
+          shockRationed
         ) {
           const shockName = activeRationingShock(
             state.supplyShocks?.records,
@@ -464,7 +686,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           const etaTick = orderData['etaTick'];
           return {
             ...result,
-            data: { ...orderData, ...partialFillFields },
+            data: { ...orderData, ...partialFillFields, ...substituteFields },
             state: {
               ...result.state,
               notices: [
@@ -486,7 +708,8 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (
           varietyId.length === 0 &&
-          Object.keys(partialFillFields).length === 0
+          Object.keys(partialFillFields).length === 0 &&
+          Object.keys(substituteFields).length === 0
         ) {
           return result;
         }
@@ -495,15 +718,13 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             ...orderData,
             ...partialFillFields,
+            ...substituteFields,
             ...(varietyId.length === 0
               ? {}
               : {
                   varietyId,
                   productId: orderedProduct.id,
-                  varietyAvailability: varietyOrderAvailability({
-                    varietyId,
-                    orderDay: state.clock.day,
-                  }),
+                  varietyAvailability: varietyAvailabilityFor(varietyId),
                 }),
           },
         };
@@ -543,7 +764,10 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Clear the licence breach on farm-saved trait seed so it can be planted. Charges the published stewardship fine; call this tool with the inventory seedLotId.',
-      inputSchema: inputActionSchema('relicense_seed'),
+      inputSchema: inputActionSchema('relicense_seed', {
+        seedLotId: { type: 'string' },
+        seed_lot_id: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const seedLotId = stringArgAny(input, 'seedLotId', 'seed_lot_id');
@@ -562,8 +786,34 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'UNKNOWN_ID', data: { seedLotId } };
         }
         const receiptKey = `seed_receipt:${seedLotId}`;
+        const seedKey = lot.seedLot?.lotKey ?? seedLotId;
+        const fineOnceKey = `saved-trait-seed-fine:${seedKey}`;
         const fineCents = stewardshipAudit(true).fineCents;
-        if (fineCents > state.finance.cashCents) {
+        const alreadyLicensed = lot.seedLot?.traitLicensed === true;
+        if (alreadyLicensed) {
+          const inventory = [...state.inventory];
+          inventory[index] = {
+            ...lot,
+            specialtyIdentity: {
+              ...(lot.specialtyIdentity ?? {}),
+              stewardshipAuditPassed: true,
+              licensingReceipt:
+                lot.specialtyIdentity?.licensingReceipt ?? receiptKey,
+            } as NonNullable<typeof lot.specialtyIdentity>,
+          };
+          return {
+            state: { ...state, inventory },
+            code: 'OK',
+            data: {
+              seedLotId,
+              traitLicensed: true,
+              fineCents: 0,
+              alreadyLicensed: true,
+            },
+          };
+        }
+        const fineAlreadyPosted = hasLedgerOnceKey(state.ledger, fineOnceKey);
+        if (!fineAlreadyPosted && fineCents > state.finance.cashCents) {
           return {
             state,
             code: 'INSUFFICIENT_FUNDS',
@@ -590,6 +840,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               amountCents: fineCents,
             },
           ],
+          fineOnceKey,
         );
         const inventory = [...state.inventory];
         inventory[index] = {
@@ -598,6 +849,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           specialtyIdentity: {
             ...(lot.specialtyIdentity ?? {}),
             licensingReceipt: receiptKey,
+            stewardshipAuditPassed: true,
           } as NonNullable<typeof lot.specialtyIdentity>,
         };
         return {
@@ -611,7 +863,12 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             },
           },
           code: 'OK',
-          data: { seedLotId, traitLicensed: true, fineCents },
+          data: {
+            seedLotId,
+            traitLicensed: true,
+            fineCents: fineAlreadyPosted ? 0 : fineCents,
+            ...(fineAlreadyPosted ? { fineAlreadyPosted: true } : {}),
+          },
         };
       },
     },
@@ -624,7 +881,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'mix_tmr',
       phase: 'M/A/E',
       description:
-        'Mix a complete TMR from hay, silage, cattle-grain and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. The handler posts state-derived fuel and wear, persists the composition/setting on the tmr-ration lot and stamps the 7-day dairy top-dress.',
+        'Mix a complete TMR from hay, silage, cattle-grain (or the protein alias) and mineral-mix lots with a delivered, serviceable tmr_mixer wagon. All four categories are required and the grain share must be 40-85% of the mix by weight. The handler posts state-derived fuel and wear and persists the composition/setting on the tmr-ration lot; the 7-day dairy top-dress is stamped only when that lot is actually fed (manage_livestock action=feed or the automatic feeder).',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -666,6 +923,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           hay_soaked: { type: 'boolean' },
         },
       },
+      available: (state) => state.livestock.length > 0,
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const products = context?.catalog?.products.products ?? [];
@@ -710,6 +968,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         let totalKg = 0;
         let grainKg = 0;
         let totalValueCents = 0;
+        let worstAssay: 'safe' | 'suspect' | 'contaminated' | undefined;
         const componentKg: Record<string, number> = {};
         for (const component of components) {
           const lot = state.inventory.find(
@@ -737,6 +996,35 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          if (isLotQuarantined(lot)) {
+            return {
+              state,
+              code: 'FEED_HOLD',
+              data: {
+                lotId: lot.id,
+                component: component.spec.label,
+                reason: 'TMR component lot is under feed-safety quarantine',
+                enablingTool: 'manage_livestock',
+                action: 'manage_feed_safety',
+              },
+            };
+          }
+          const assay = feedSafetyAssay(lot);
+          if (assay === 'contaminated') {
+            return {
+              state,
+              code: 'UNSOUND_LOT',
+              data: {
+                lotId: lot.id,
+                component: component.spec.label,
+                assay,
+                reason: 'contaminated feed cannot be blended into a TMR',
+                enablingTool: 'manage_livestock',
+                action: 'manage_feed_safety',
+              },
+            };
+          }
+          if (assay === 'suspect') worstAssay = 'suspect';
           component.productId = lot.productId;
           totalKg += component.quantityKg;
           componentKg[lot.productId] =
@@ -1026,22 +1314,50 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
         });
         const wearPoints =
           Math.round((selected.condition - worn.condition) * 10_000) / 10_000;
-        const fuelPosting = fuelConsumptionPosting(
-          fuelDraw.appliedBurnL,
-          centsPerL,
-        );
+        // A TMR mixer has no catalog tank (`fuel_capacity_l: null`), so its
+        // burn is a tankless cash purchase: debit `fuel`, credit `cash`. The
+        // old inventory credit moved no diesel lot and left the asset account
+        // out of step with the lot ledger.
+        const fuelCents =
+          fuelDraw.appliedBurnL > 0
+            ? Math.max(
+                1,
+                Math.round(
+                  fuelDraw.appliedBurnL * fuelBurnPriceCentsPerL(centsPerL),
+                ),
+              )
+            : 0;
         const wearCents = Math.max(0, Math.round(wearPoints * 100));
-        const entries = [...fuelPosting.entries];
-        if (wearCents > 0) {
-          entries.push(
-            {
-              accountId: 'repairs',
-              direction: 'debit',
-              amountCents: wearCents,
-            },
-            { accountId: 'cash', direction: 'credit', amountCents: wearCents },
-          );
-        }
+        const cashCreditCents = fuelCents + wearCents;
+        const entries = [
+          ...(fuelCents > 0
+            ? [
+                {
+                  accountId: 'fuel',
+                  direction: 'debit' as const,
+                  amountCents: fuelCents,
+                },
+              ]
+            : []),
+          ...(wearCents > 0
+            ? [
+                {
+                  accountId: 'repairs',
+                  direction: 'debit' as const,
+                  amountCents: wearCents,
+                },
+              ]
+            : []),
+          ...(cashCreditCents > 0
+            ? [
+                {
+                  accountId: 'cash',
+                  direction: 'credit' as const,
+                  amountCents: cashCreditCents,
+                },
+              ]
+            : []),
+        ];
         const ledger = postLedgerEntry(
           state.ledger,
           clock,
@@ -1123,6 +1439,7 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
           valueCents: totalValueCents,
           components: components.map((component) => component.productId),
           grainSharePct: Math.round(grainShare * 1_000) / 10,
+          ...(worstAssay === undefined ? {} : { hazardAssay: worstAssay }),
           tmrMix: {
             mixedByMachineId: selected.machineId,
             componentKg,
@@ -1144,37 +1461,14 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
           },
         };
-        const requestedHerdId = stringArgAny(input, 'herdId', 'herd_id');
-        const dairyHerds = state.livestock.filter(
-          (herd) => herd.speciesId === 'dairy_cow',
-        );
-        const targetHerd =
-          requestedHerdId.length > 0
-            ? state.livestock.find((herd) => herd.id === requestedHerdId)
-            : dairyHerds.length === 1
-              ? dairyHerds[0]
-              : undefined;
-        const untilDay = clock.day + 7;
-        const livestock =
-          targetHerd !== undefined && targetHerd.speciesId === 'dairy_cow'
-            ? state.livestock.map((herd) =>
-                herd.id === targetHerd.id
-                  ? {
-                      ...herd,
-                      fedTMRUntilDay:
-                        untilDay > 365 ? untilDay - 365 : untilDay,
-                      fedTMRUntilYear:
-                        untilDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
-                    }
-                  : herd,
-              )
-            : state.livestock;
+        // Mixing does not feed: the 7-day top-dress is stamped only when a
+        // `tmr-ration` lot is actually fed (`manage_livestock action=feed` or
+        // the automatic feeder), never at mix time.
         return {
           state: {
             ...state,
             inventory: [...inventory, rationLot],
             machinery: { ...state.machinery, machines },
-            livestock,
             notices,
             ledger,
             finance: {
@@ -1196,9 +1490,6 @@ export const inputsToolEntries: readonly OrderedToolDefinition[] = [
             calibrationDebitPct,
             calibrationNotice: mixerOverdue,
             condition: conditionData,
-            ...(targetHerd !== undefined
-              ? { herdId: targetHerd.id, fedTMRUntilDay: untilDay }
-              : {}),
           },
         };
       },

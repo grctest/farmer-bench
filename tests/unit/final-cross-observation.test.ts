@@ -244,7 +244,7 @@ describe('final-cross named deadlines', () => {
     });
     expect(byId.get('term_loan:due:TL-X')).toMatchObject({
       kind: 'term_loan_due',
-      enablingTool: 'get_upcoming_obligations',
+      enablingTool: 'repay_term_loan',
       amountCents: 500_000,
     });
     for (const deadline of deadlines.filter((item) =>

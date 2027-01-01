@@ -97,7 +97,10 @@ describe('VRA guidance input schema', () => {
     >;
     for (const alias of ALIASES) {
       expect(Object.keys(properties), alias).toContain(alias);
-      expect(properties[alias]).toEqual({ type: 'string' });
+      expect(properties[alias]).toMatchObject({
+        type: 'string',
+        maxLength: 65_536,
+      });
       expect(fallbackArgKeysFor(GUIDANCE_TOOL), alias).toContain(alias);
     }
     expect(entry.inputSchema['additionalProperties']).toBe(false);

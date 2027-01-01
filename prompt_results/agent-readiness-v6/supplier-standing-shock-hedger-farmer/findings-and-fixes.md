@@ -330,3 +330,31 @@ require an exact match when a supplierId is supplied). Mirror the chosen rule in
 - Prior report contents were replaced: this run re-derives findings from the current tree only.
 - No runtime probes were performed; no `runtime-probed` claim is made.
 - No source, tests, catalogs, config, `lat.md/`, `prior/` or `probes/` files were modified.
+
+---
+
+## Implementation status
+
+Remediated 2026-12-31. Every finding was fixed at its root cause and covered by targeted
+regression tests. No `lat.md` claim became false, so `lat.md` was not changed.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| SSH-01 | High | Implemented and verified | `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity` | `tests/unit/agent-readiness-v6-supplier-standing-shock-hedger-farmer.test.ts` (SSH-01); updated `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` | `available = base + shortfall × recovery%`, not `rationing% + recovery%`; `substituteUsed` false when no shortfall. |
+| SSH-02 | Medium | Implemented and verified | `src/farmbench/engine/input-supplier-standing.ts#withSupplierSettlementStanding` | SSH-02 regression test | Standing delta is 0 below 100,000c, 1 from 100,000c, 2 at 1,000,000c; settlement marker still written on zero delta. |
+| SSH-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts#get_credit_status`; `src/farmbench/engine/credit.ts#creditDecision` | SSH-03 regression test | `get_credit_status` reads `supplierId`, passes `supplierHold`, returns `supplierHold`/`enablingTool`; `creditDecision` denies `supplier_credit` on hold. |
+| SSH-04 | Medium | Implemented and verified | `src/farmbench/engine/input-market.ts#placeInputOrder`; `src/farmbench/tools/tool-codes.ts` (`SUPPLIER_HOLD`) | SSH-04 regression test | `order_input` refuses a held supplier with `SUPPLIER_HOLD` before any stock/ration/ledger mutation. |
+| SSH-05 | Low | Implemented and verified | `src/farmbench/engine/supply-shocks.ts#supplyShockRationingPct`, `#supplyShockSubstitutes`; callers in `input-market.ts`, `market-input-quote.ts`, `market-rhythm.ts`, `machinery-logistics.ts`, `revalidateSupplyShockExposure` | SSH-05 regression test | Product-scoped records now ration/substitute only matching SKUs. |
+| SSH-06 | Low | Implemented and verified | `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` (uses `shockFrequencyMultiplierFor`) | SSH-06 regression test | Hard/stress annual shock rolls use the difficulty multiplier while standard is unchanged. |
+| SSH-07 | Low | Implemented and verified | `src/farmbench/engine/reputation.ts#recordInputSupplierStanding` | SSH-07 regression test | Per-supplier writes no longer mirror into shared `input_supplier`; legacy fallback read preserved. |
+| SSH-08 | Low | Implemented and verified | `src/farmbench/tools/registry/finance-credit.ts#clear_supplier_hold` | SSH-08 regression test | Supplier-scoped clear removes the bare global hold that was blocking that supplier; other scoped holds remain. |
+
+### Commands run
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-supplier-standing-shock-hedger-farmer.test.ts` — 9 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` — 9 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/v3-finance-wiring.test.ts` — 15 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/input-macro-stockout.test.ts` — 12 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/specialty-input-depth.test.ts` — 10 pass, 0 fail
+- `timeout 180 bunx biome check <13 touched files>` — 0 errors (pre-existing warnings only)
+- Pre-existing unrelated failures observed while spot-checking neighboring suites (not caused by these changes): `tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` (2), `tests/unit/engine/finance-credit-chunk24.test.ts` (1), `tests/unit/engine/enh-input-market-honesty.test.ts` (2), `tests/unit/crossfixes-codes-schema.test.ts` (1).

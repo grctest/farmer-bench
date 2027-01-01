@@ -296,9 +296,9 @@ describe('supply-shock tick and revalidation', () => {
     expect(result.code).toBe('PARTIAL_FILL');
     expect(result.data).toMatchObject({
       requestedQuantity: 100,
-      // The 60% shock rationing is further cut by the neutral supplier's
-      // published 0.9 availability factor (60 * 0.9 = 54).
-      fulfilledQuantity: 54,
+      // Neutral supplier standing fills the full request; the 60% shock
+      // rationing then cuts the fill to 60.
+      fulfilledQuantity: 60,
       priceMultiplier: 1.5,
       rationingPct: 60,
       unitPriceCents: Math.round(diesel.base_price.amount_cents * 1.5),
@@ -375,7 +375,7 @@ describe('automatic lifecycle expiry and settlement', () => {
       {
         contractId: 'opt-corn-call-dec',
         side: 'long',
-        quantity: 1_000,
+        quantity: 5_000,
         strikeCentsPerUnit: 500,
         expiresDay: 20,
       },
@@ -388,7 +388,7 @@ describe('automatic lifecycle expiry and settlement', () => {
       {
         contractId: 'opt-corn-call-dec',
         side: 'short',
-        quantity: 1_000,
+        quantity: 5_000,
         strikeCentsPerUnit: 600,
         expiresDay: 20,
       },
@@ -413,7 +413,7 @@ describe('automatic lifecycle expiry and settlement', () => {
       ['exercised', 'expired'],
     );
     expect(accountBalanceCents(next.ledger, 'margin')).toBe(0);
-    expect(next.finance.cashCents).toBe(cashBefore + 60_000 + 90_000);
+    expect(next.finance.cashCents).toBe(cashBefore + 300_000 + 450_000);
     assertLedgerBalanced(next.ledger);
   });
 
@@ -422,11 +422,23 @@ describe('automatic lifecycle expiry and settlement', () => {
     const context = { catalog: run.catalog, seed: run.seed };
     const opened = tool(
       'open_option',
-      run.state,
+      {
+        ...run.state,
+        inventory: [
+          ...run.state.inventory,
+          {
+            id: 'L-HEDGE-CORN',
+            productId: 'corn',
+            quantity: 5_000,
+            unit: 'bu',
+            valueCents: 2_500_000,
+          },
+        ],
+      },
       {
         contractId: 'opt-corn-call-dec',
         side: 'short',
-        quantity: 1_000,
+        quantity: 5_000,
         strikeCentsPerUnit: 500,
         expiresDay: 20,
       },
@@ -448,7 +460,7 @@ describe('automatic lifecycle expiry and settlement', () => {
     const next = advanceFinancialLifecycles(state, state.clock).state;
     expect(next.options?.positions?.[0]?.status).toBe('exercised');
     expect(accountBalanceCents(next.ledger, 'margin')).toBe(0);
-    expect(next.finance.cashCents).toBe(cashBefore + 75_000 - 60_000);
+    expect(next.finance.cashCents).toBe(cashBefore + 375_000 - 300_000);
     assertLedgerBalanced(next.ledger);
   });
 

@@ -1,8 +1,13 @@
 {
   "seed": "1",
   "attemptRunId": "probe-attempt-seed-1",
-  "outcome": "threw: Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties",
+  "outcome": "succeeded",
   "manifestSummary": {
-    "cause": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
+    "runId": "probe-attempt-seed-1",
+    "failureClass": null,
+    "outcome": "completed",
+    "navCents": 22149548,
+    "contentHash": "0b40ee69d2351138f309ad74b3e723feafc06f9c0eaf2a2d676f286791629e71",
+    "archivePath": "/tmp/fb-scoring-policy-attempt-kjwPuz/runs/~mock/~mock-model/~probe-attempt-seed-1/archive.json"
   }
 }

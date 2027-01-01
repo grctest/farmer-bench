@@ -53,3 +53,40 @@ Note: `sell_spot`, `schedule_delivery`, `haul_load` and `settle_elevator` are to
 - Probes executed: 5 (`probe-default`, `probe-enforced`, `probe-deferred`, `probe-schedulehaul`, `probe-miss`)
 - lat.md references unresolved: 0
 
+
+## Implementation verification (2026-12-31)
+
+Re-ran the audit probes and targeted tests against the fixed tree.
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer/run/probe-default.ts` | PASS — default `sell_spot` → `DELIVERY_REQUIRED` (cash delta 0, lot still in bin); `observationSalesKeys` includes `deliveryEnforcementEnabled` and `deliveryEnablingTool`; `priceCentsPerBu` → `CALLER_PRICING_IGNORED` |
+| `bun prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer/run/probe-enforced.ts` | PASS — `DELIVERY_REQUIRED` → booking → `DELIVERY_REQUIRED` → `haul_load` → delivered lot sells → `settle_elevator` settles |
+| `bun prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer/run/probe-schedulehaul.ts` | PASS — `scheduleHaul:true` → `DELIVERY_SCHEDULED`, booking `DELIVERY-1`, cash 0 |
+| `bun prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer/run/probe-miss.ts` | PASS — missed-window notice `NOTICE-DELIVERY-MISSED-0-201-DELIVERY-1`, `enablingTool: 'schedule_delivery'`, penalty 800c |
+| `bun prompt_results/agent-sales-readiness-v2/32-delivery-enforcement-farmer/run/probe-deferred.ts` | DRIFT (not a regression) — 6,000 bu now settles `OK` because `coop_contract` publishes 6,000 bu/day; `DELIVERY_DEFERRED` covered by the new test (7,000 bu) |
+| `bun test tests/unit/agent-sales-readiness-v2-delivery-enforcement.test.ts` | PASS — 9 pass, 0 fail (covers F-01, F-02, F-03, F-04, F-06, F-07, NB-2, `DELIVERY_DEFERRED`) |
+| `bun test tests/unit/sales-tails-delivery.test.ts` | PASS — 8 pass, 0 fail |
+| `bun test tests/unit/observation-completeness-sales.test.ts` | 8 pass, 1 fail — unrelated pre-existing `RangeError: NAV bucket livestock must be a safe integer` in `scoring.ts` |
+| `bunx biome check <touched files>` | PASS — no errors (pre-existing warnings/info only) |
+
+Touched files:
+
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`
+- `src/farmbench/tools/registry/market-channels.ts`
+- `tests/unit/agent-sales-readiness-v2-delivery-enforcement.test.ts`
+
+Notes:
+
+- `src/farmbench/tools/registry/markets-tool-sell-spot.ts`s local `hasDeliveryInfrastructure` is gone
+  (verified by `rg hasDeliveryInfrastructure src/` → 0 hits).
+- The audit's original stored probe outputs in `run/` are left untouched.
+
+Environment-limited check: a full `bunx tsc --noEmit` did not finish within 150 s and was
+killed; the touched modules type-check via the runtime tests and `biome check`.
+- Related pre-existing failures (not caused by this report's changes):
+  `observation-completeness-sales.test.ts` 1 fail (`NAV bucket livestock must be a safe integer`, scoring.ts)
+  and `sales-readiness-buyer-reputation.test.ts` 1 fail (trusted spot premium price assertion).

@@ -4,6 +4,13 @@ Runtime + source audit for `prompts/sales-prompts/20-honey-grade-buyer-bands-far
 
 ## Overall verdict
 
+**Fixed end-to-end (2026-12-30) — the public honey loop harvests, grades, quotes, gates and settles cash, and pre-sale orientation shows the same band, cap and quote the sale enforces.**
+
+- **Implemented and verified this pass:** `harvestApiaryHoney` stamps an apiary lineage `origin` and sells through `sell_product`; harvest grades with the health penalty; harvest/forced-treatment writers persist the derived standing record (including `premiumPct`); the sale derives the authoritative band from settled contracts and residue history (only a persisted `suspended` downgrades), enforces the published band cap ladder (preferred 2000 lb, reliable 500 lb, watch 100 lb) and reports `buyerBand`, `channelCapacityLb`, `buyerStandingPremiumPct`, `honeyGrade` and `honeyGradeMultiplier`; the `preferred` band is reachable in a 365-day season via delivered contracts; `get_observation` quotes the honey lot at the catalog base and publishes the honey buyer terms, capacity and `manage_bees action=stand_upkeep` hint; `get_apiary_quality` and `manage_bees action=standing` return the same derived standing with `premiumPct` and `channelCapacityLb`; `lat.md` matches the implemented band ladder and lineage requirement.
+- **Remaining environment limitation:** a full 1,460-tick fixed-seed 365-day dispatcher season was still not completed (measured ~2.7 s per engine tick → ~65 min bare). This is an audit coverage limit, not a code defect; the one-day probes and the regression tests in `tests/unit/engine/honey-buyer-bands.test.ts` cover every fixed behaviour.
+
+### Original audit verdict (2026-12-29, retained for evidence)
+
 **Broken end-to-end — the grade/band sale engine works, but the public honey loop never reaches cash.**
 
 - **Works in the engine:** `honeyGrade`/`honeyGradeFromHiveState` form a grade that is stored on the harvested lot and reaches the payable price through `settledLotPriceCents` (probe prices: A 500c/lb, B 450c, C 360c, processing 200c); `buyerChannelGate` is a real gate on `sell_product` (cap and suspension refuse with no state change); standings move the paid premium (watch 0%, reliable +2%, preferred +6%); caller prices are rejected and caller grade/standing are ignored.

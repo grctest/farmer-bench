@@ -1,18 +1,21 @@
 /**
  * Hand-written provider schemas for registry tools whose handlers read keys
- * outside the shared generated vocabulary. Each schema includes every fallback
- * key plus the tool's declared extras; `dry_run` mirrors the dry-run allowlist.
+ * outside the shared generated vocabulary. Each schema contains only the keys
+ * the handler is recorded as reading plus the tool's declared extras, so the
+ * global fallback union never reaches the provider; `dry_run` mirrors the
+ * dry-run allowlist.
  */
 import {
   DRY_RUN_DOMAINS,
-  fallbackArgKeysFor,
+  handlerArgSurfaceFor,
   toolArgSchema,
 } from '../input-schema-fallbacks.ts';
 
 // @lat: [[finance#Finance and capital#Final finance parity pass]]
 /**
- * Builds a closed JSON Schema containing all generated keys for the tool plus
- * the named extras. Extra keys keep their declared fragment when supplied.
+ * Builds a closed JSON Schema containing the handler's recorded keys for the
+ * tool plus the named extras. Extra keys keep their declared fragment when
+ * supplied.
  */
 export function schemaWithExtraArgs(
   name: string,
@@ -20,7 +23,10 @@ export function schemaWithExtraArgs(
   extras: Readonly<Record<string, Record<string, unknown>>> = {},
 ): Record<string, unknown> {
   const keys = Array.from(
-    new Set([...fallbackArgKeysFor(name), ...Object.keys(extras)]),
+    new Set([
+      ...handlerArgSurfaceFor(name, { strict: true }),
+      ...Object.keys(extras),
+    ]),
   );
   return {
     type: 'object',

@@ -23,7 +23,51 @@ Evidence classes used:
 - **runtime-probed** — observed from an executed fixed-seed dispatcher run (none in this pass).
 - **historical** — prior audit note, not current proof.
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
+
+**Functional in source (source-verified); runtime still not re-probed.**
+
+- **Technical support:** the forage loop is implemented end-to-end in source and
+  all nine findings from the 2026-12-28 audit are resolved and covered by
+  targeted regression tests (see `findings-and-fixes.md#implementation-status`).
+  This covers the year-boundary `manage_forage action=status` read, the pasture
+  mow default, advertised action/operation tokens, the budget alias, an
+  unconditional `cutWindow`, labelled provenance/all-inventory cover days, a
+  dedicated lab-fee account, the harvest-window advisory and corrected wet-bale
+  documentation, and the `sell_forage` product/crop contract.
+- **Economic result:** **not verified**. No fixed-seed dispatcher probe or live
+  model run was authorized, so seed-1 profitability remains unclaimed; the
+  source-derived arithmetic from the original audit is preserved below.
+
+## Post-remediation stage index
+
+| Stage | Document | Stage verdict |
+|---|---|---|
+| 1. Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Functional in source; status read and cut-window defects fixed and tested |
+| 2. Establishment | [stage-2-establishment.md](stage-2-establishment.md) | Functional in source; runtime not re-probed |
+| 3. Cutting and curing | [stage-3-cutting-curing.md](stage-3-cutting-curing.md) | Functional in source; pasture default, advisory and wet-bale docs fixed and tested |
+| 4. Baling and storage | [stage-4-baling-storage.md](stage-4-baling-storage.md) | Functional in source; runtime not re-probed |
+| 5. Budget, labs, and use | [stage-5-budget-labs-use.md](stage-5-budget-labs-use.md) | Functional in source; budget, cover basis and lab account fixed and tested |
+| 6. Sale | [stage-6-sale.md](stage-6-sale.md) | Functional in source; product/crop contract fixed and tested |
+| 7. Profit and repeatability | [stage-7-profit.md](stage-7-profit.md) | Functional in source; repeat cycle available, runtime not re-probed |
+
+## Post-remediation findings summary
+
+| Id | Severity | Status | Finding |
+|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `manage_forage action=status` no longer throws at the year boundary (bounded forecast already in tree; regression added) |
+| F-02 | Medium | Implemented and verified | Partial-pasture mow uses the validated pasture acreage; failed completions emit a structured notice |
+| F-03 | Medium | Implemented and verified | Action/operation enums and valid-value replies are published |
+| F-04 | Low | Implemented and verified | Numeric `budget` is an alias for `targetHeadDays`; only `note` sets the note |
+| F-05 | Low | Implemented and verified | `cutWindow` is published unconditionally in status |
+| F-06 | Low | Implemented and verified | All-inventory cover readout plus basis labels; emergency-feed lot id collision fixed |
+| F-07 | Low | Implemented and verified | Forage lab fee posts to a dedicated `laboratory` account |
+| F-08 | Low | Implemented and verified | Non-blocking `harvestWindow` advisory added; wet-bale docs corrected |
+| F-09 | Medium | Implemented and verified | `sell_forage` names `product` and accepts `crop` hay/silage as a fallback |
+
+## Pre-remediation snapshot (2026-12-28 audit, preserved)
+
+### Verdict
 
 **Partially functional.**
 
@@ -42,7 +86,7 @@ Evidence classes used:
   but seed-1 profitability is not established without a dispatch probe and is
   not claimed here.
 
-## Stage index
+### Stage index (pre-remediation)
 
 | Stage | Document | Stage verdict |
 |---|---|---|
@@ -54,7 +98,7 @@ Evidence classes used:
 | 6. Sale | [stage-6-sale.md](stage-6-sale.md) | Functional in source; runtime not re-probed |
 | 7. Profit and repeatability | [stage-7-profit.md](stage-7-profit.md) | Partially functional (year-boundary crash; repeat cycle needs Y1) |
 
-## Findings summary
+### Findings summary (pre-remediation)
 
 | Id | Severity | Finding |
 |---|---|---|

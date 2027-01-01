@@ -2,7 +2,39 @@
 
 Audit of `prompts/plan-prompt/certification-06-pollinator-friendly.md`, re-derived from the current source tree on 2026-12-28.
 
-## Overall verdict
+## Implementation verdict (2026-12-31)
+
+**Fully functional (implemented and verified).** All nine findings (PF-01..PF-09)
+are implemented in current source and covered by targeted regression tests in
+`tests/unit/entity-readiness/certifications-pollinator.test.ts`:
+
+- **PF-01 (Critical, fixed):** `certificationEvidenceCorroborated` now dates field
+  evidence against a completed work order's actual completion tick when no due
+  date is set, so a tool-created crop work order corroborates a field record and
+  `recordsComplete` can turn true.
+- **PF-02 (High, fixed):** `reinstateCertification` preserves `records` (and
+  recomputes `lastAuditPassed` from completeness); `assertCertifications` now
+  rejects a `recordCount` that disagrees with the `records` array.
+- **PF-03 (Medium, fixed):** the self-attested `operationsLog` habitat branch is
+  removed; the practice gate now requires a verified `ecosystemMarkets` habitat
+  record or a low-drift spray ticket.
+- **PF-04/PF-05/PF-09 (Low, fixed):** observation `enablingTool` follows derived
+  status (`reinstate_certification` for suspended, `log_certification_record`
+  for certified-incomplete), the withheld-premium alert maps to
+  `log_certification_record`, and the reinstatement deadline uses
+  `suspendedUntilYearIndex`.
+- **PF-06/PF-07 (Low, fixed):** the catalog description states the
+  practice-gated flat 6% premium (no habitat-area tier), and
+  `apply_certification` advertises the exact catalog ids.
+- **PF-08 (Low, fixed):** both previously stale tests were updated and pass.
+
+No finding remains open, partially implemented, or deferred. Technical support
+is fully verified by targeted tests; the economic result (positive above the
+~666.7k c break-even sale value) is source arithmetic, not a live run.
+
+The audit evidence below is preserved as originally recorded on 2026-12-28.
+
+## Overall verdict (audit, 2026-12-28)
 
 **Partially functional.** The `pollinator_friendly` certification is catalogued, enrolable, sale-affecting, observable and audited. The intended field-record path (`log_certification_record` with field evidence) is not corroborable for any tool-created crop work order because tool-created work orders never carry `dueDay`/`dueYearIndex`. On a crops-only farm that blocks `certificationRecordsComplete`, so the 6% premium is never paid and the 15% annual audit can suspend the claim (PF-01).
 

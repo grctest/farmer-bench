@@ -1,6 +1,6 @@
 {
   "id": "sunflower_flowers",
-  "name": "Ornamental sunflowers (cut stems)",
+  "name": "Ornamental/sunflower cut flowers",
   "category": "flowers",
   "stand_life_years": 1,
   "cutting": {
@@ -15,7 +15,7 @@
   "gdd": {
     "base_c": 6.7,
     "upper_c": 38,
-    "to_maturity_c_days": 720,
+    "to_maturity_c_days": 360,
     "basis": "per_cut",
     "vernalization_included": false
   },
@@ -44,6 +44,16 @@
     "amount_cents": 900,
     "unit": "bunch",
     "basis": "spot_reference"
+  },
+  "market_profile": {
+    "pre_harvest_peak_day": 146,
+    "harvest_peak_day": 204,
+    "pre_harvest_premium": 0.1,
+    "pre_harvest_width_days": 18,
+    "harvest_discount": 0.1,
+    "harvest_width_days": 24,
+    "volatility": 0.012,
+    "unit": "bunch"
   },
   "soil_service_credit_cents_ac": null,
   "water_sensitivity_peak": "flowering",

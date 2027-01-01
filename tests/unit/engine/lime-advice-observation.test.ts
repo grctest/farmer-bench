@@ -67,11 +67,13 @@ describe('lime advice on the field observation', () => {
     expect(advice.settlementInput).toBe(false);
   });
 
-  test('a field inside the band is marked skip without hiding the raw curve', () => {
+  test('a field inside the band is marked skip with no recommended rate', () => {
     const state = withFirstFieldPh(buildStartingState(catalog), 6.5);
     const advice = firstObserved(state).limeAdvice;
     expect(advice?.status).toBe('in-band');
-    expect(advice?.tonsPerAcre).toBeGreaterThan(0);
+    expect(advice?.tonsPerAcre).toBe(0);
+    expect(advice?.recommendation).toBe('none');
+    expect(advice?.expectedPhDelta).toBe(0);
   });
 
   test('a field at the ceiling gets no rate and no expected step', () => {

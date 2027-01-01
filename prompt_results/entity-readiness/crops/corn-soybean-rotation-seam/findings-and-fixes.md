@@ -36,3 +36,193 @@ Severity scale: Critical / High / Medium / Low.
 - Runtime behavior (fixed-seed dispatcher run, 365-day terminal state, NAV
   scoring) was **not re-probed**; all economic statements are source-derived.
 
+
+# Implementation status (2027-01-01)
+
+All findings below were re-checked against the current tree and fixed. The
+original audit evidence above is preserved.
+
+## F-01 (High) — zoned continuous-corn yield ceiling
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/crop-zones.ts#harvestZone` — passes the zone's own
+    pre-harvest history (`zone.priorCropHistory ?? input.fieldHistory`) into
+    `zoneHarvestYieldPerAcre`.
+  - `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` — passes
+    `zone.priorCropHistory ?? field.fieldHistory` with `cropId` to
+    `zoneHarvestYieldPerAcre` (and the flower preview uses the same history).
+  - `src/farmbench/engine/observe-views.ts#harvestExplainView` — publishes a
+    `continuous-corn` limiter built from
+    `yield.ts#continuousCornFactorForHistory`.
+  - `src/farmbench/engine/crop-zones.ts#zoneHarvestYieldPerAcre` already
+    accepted `fieldHistory`/`cropId` and applies
+    `continuousCornFactorForHistory` (verified in current source).
+- **Tests / evidence:**
+  - `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+    ("F-01 zoned continuous-corn ceiling" and the two-cycle test) — zoned
+    yields settle at ×0.95 / ×0.90 / ×0.85 for 2/3/4 consecutive corn years and
+    reset after soybean; the end-to-end zoned harvest sees ×0.95 on year 1.
+  - `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+    "F-01/F-03/F-10 two corn→soybean cycles on the canonical opening" (zones
+    present) asserts the factor from the zone's persisted history each cycle.
+- **Intentional behavior change:** the zoned harvest yield now prices the
+  documented ladder that was previously applied only on legacy zone-less
+  fields. Whole-field `harvestedYield` behavior is unchanged.
+
+## F-02 (High) — strict rotation refusal reachable via `plant_field`
+
+- **Status:** Implemented and verified (schema and both planting paths).
+- **Files / symbols:**
+  - `src/farmbench/tools/registry/field-work.ts` — `plant_field` schema already
+    admits `rotationPolicy` / `rotation_policy` (`advisory|strict`) and the
+    `strictPolicy` / `strict_policy` / `strict` aliases.
+  - `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`
+    and `#createZonedPlantingWorkOrder` — both read
+    `strictPolicyFromInput(input, 'rotationPolicy')` and return
+    `ROTATION_REJECTED` with `waitUntilYearIndex` / `alternativeCropId` before
+    any mutation.
+- **Tests / evidence:**
+  - `tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts`
+    ("R-01 strict rotation gate is reachable from plant_field", 17 pass).
+  - `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+    ("F-05 zoned planting publishes rotation telemetry and F-02 refuses
+    strict") — a zoned `plant_field` with `rotationPolicy: 'strict'` on
+    continuous corn returns `ROTATION_REJECTED`.
+- **Intentional behavior change:** none beyond making the documented refusal
+  reachable on the default zoned path.
+
+## F-03 (Medium) — minted legume N credit replaced by tracked fixation
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` — returns
+    the tick's `fixedNitrogenKgHa` alongside `soilUptakeKgHa`.
+  - `src/farmbench/engine/phenology.ts#CropStand` — new optional cumulative
+    `fixedNitrogenKgHa` field.
+  - `src/farmbench/engine/crop-completion.ts#advanceFieldCrop` — accumulates
+    `fixedNitrogenKgHa` each tick.
+  - `src/farmbench/engine/agronomy.ts` — forwards whole-field and per-zone
+    fixed N (and accumulates per-zone soil uptake / fixed N into the zone
+    stand telemetry so zoned settlement has a real season balance).
+  - `src/farmbench/engine/crop-nutrients.ts#settleCropNutrientsAtHarvest` —
+    now the single N authority: fixed N covers export first, the unexported
+    fixed surplus is credited half nitrate / half ammonium, and
+    `fixedNitrogenCreditKgHa` is returned on the settlement.
+  - `src/farmbench/engine/crop-completion-harvest.ts` and
+    `src/farmbench/engine/crop-zone-commit.ts` — removed the flat 40 lb/ac
+    `legumeCreditKgHa` add; both read `fixedNitrogenCreditKgHa` from the
+    settlement.
+- **Tests / evidence:**
+  - `tests/unit/engine/crop-nutrients.test.ts` (9 pass).
+  - `tests/unit/entity-readiness/crops-soybean.test.ts` (14 pass; updated
+    SB-01 to the conservation contract: no tracked fixation → no credit;
+    `fixedNitrogenKgHa: 200` → credit `200 - removal`).
+  - `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+    cycle test — a zoned soybean harvest raises zone soil N by the fixed
+    surplus and stamps `nitrogenCreditKgHa` / `nitrogenCreditSource`.
+  - `tests/unit/entity-readiness/crops-alfalfa.test.ts` (34 pass; alfalfa
+    direct-call default preserves zero soil-N export).
+- **Intentional behavior change:** the credit is no longer a constant 40 lb/ac
+  and no longer suppressed by a consecutive-soybean predecessor check; it is
+  the tracked biological fixation minus export. A soybean stand that never
+  tracked fixation banks no credit. The soil pool now reconciles
+  (`soil uptake + fixed N = export + returned`).
+
+## F-04 (Medium) — zoned nutrient hand-off observability
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry/observability.ts#getNutrientStatus` —
+    accepts optional `zoneId` / `zone_id`, resolves
+    `field.zoneSoils[zoneId] ?? field.soil`, reads the zone's stand, returns
+    `UNKNOWN_ID` for an unknown zone, and declares a schema admitting the
+    zone keys.
+  - `src/farmbench/engine/crop-zones.ts#ZoneHarvestInput` / `harvestZone` and
+    `src/farmbench/engine/crop-zone-commit.ts` — the zoned harvest lot report
+    now includes `nitrogenCreditKgHa` / `nitrogenCreditSource`.
+  - `get_zone_detail` and `get_field_status` already expose per-zone soil
+    pools under the soil-test verification gate (verified in current source).
+- **Tests / evidence:**
+  - `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+    "F-04 zoned nutrient observability" — `get_nutrient_status {fieldId,
+    zoneId}` returns the zone pool (321 kg/ha), unknown zone → `UNKNOWN_ID`,
+    missing `zoneSoils` falls back to `field.soil`.
+  - The cycle test asserts the zoned soybean lot's `nitrogenCreditKgHa`.
+
+## F-05 (Medium) — zoned planting rotation telemetry
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder`
+    — calls `collectPlantingWarnings` and returns `rotationInterval`
+    (`cropId`, `intervalYears`, `yearsSince`, `inoculum`, `violated`) plus the
+    shared rotation/agronomy warnings on the zoned result.
+- **Tests / evidence:** the seam test asserts a zoned `plant_field` on
+  continuous corn returns `rotationInterval.violated = true` and a
+  `rotation_interval_short:corn:...` warning.
+
+## F-06 (Low) — orphan `withPlantingHistoryQuality`
+
+- **Status:** Implemented and verified (advisory route chosen; no production
+  wiring).
+- **Files / symbols changed:**
+  - `src/farmbench/engine/field-history.ts#withPlantingHistoryQuality` — explicit
+    ADVISORY doc comment: no production caller; the live establishment factor
+    is `plantingRotationQuality`, applied at plant-order time on both paths.
+  - `lat.md/land-water.md#Crop history and rotation` — documents that planting
+    does not write a history row (only the marked-crop carry-over writer does)
+    and that `withPlantingHistoryQuality` is advisory.
+- **Tests / evidence:** `tests/unit/w2-soil-timing.test.ts` (9 pass) and
+  `tests/helper-wiring.test.ts` helper-level assertions remain green; coverage
+  re-run.
+
+## F-07 (Low) — same-year double-crop history
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/field-history.ts#mergePriorCropHistoriesToField` —
+    the field store is now authoritative for a year it already carries, so a
+    stale zone cover row can no longer roll the merged field history back.
+    `applySpilloverProducer` → `writeZones` was the path that reverted a
+    zoned harvest's `fieldHistory` to the earlier cover row.
+  - `lat.md/land-water.md#Crop history and rotation` — documents the rule:
+    field history keeps one row per crop year (latest wins), the per-zone
+    series keeps both `(cropId, yearIndex)` rows, and the field merge resolves
+    the latest for its year.
+- **Tests / evidence:** the seam test "F-07 double-crop field history rule"
+  checks that after a cover + corn same-year zoned harvest the field history
+  has one corn row for that year while the zone series keeps both rows.
+
+## F-08 (Low) — crop rotation enabling tool
+
+- **Status:** Implemented and verified (verified in current source; fixed
+  before this pass).
+- **Evidence:** `src/farmbench/engine/observe.ts` publishes
+  `rotation.enablingTool = 'get_field_status'`;
+  `tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` R-07 and
+  `tests/unit/v6-observation-schema.test.ts` assert it is not `check_rotation`.
+
+## F-09 (Low) — `appendZoneHistory` repeat-cut dedupe
+
+- **Status:** Implemented and verified (verified in current source; fixed
+  before this pass).
+- **Evidence:** `src/farmbench/engine/crop-zones.ts#appendZoneHistory` dedupes
+  on `(cropId, yearIndex)` via `hasHistoryRecordForCropYear`;
+  `tests/unit/agent-readiness-v6-rotation-planner-farmer.test.ts` R-06 asserts
+  a second cut adds no rotation row.
+
+## F-10 (Low) — end-to-end corn→soybean integration test
+
+- **Status:** Implemented and verified.
+- **Files:** `tests/unit/entity-readiness/crops-corn-soybean-rotation-seam.test.ts`
+  — runs corn → corn → soybean → corn → soybean on the canonical opening (two
+  zones) through the zoned harvest commit, asserting history rows, the
+  continuous-corn factor, the legume credit, the zoned soil-N hand-off and
+  `assertHistoryAndGradedLots` at every step.
+- **Note on golden/reference artifacts:** the conservation-based legume credit
+  changes soil-N trajectories for runs that harvest soybean, so any
+  golden/reference snapshot that encodes post-soybean soil N or downstream
+  yields is now stale. Per the task constraints these were **not**
+  regenerated; document the comparability impact when regenerating
+  (`bun run golden:update` / `bun run reference:year`).

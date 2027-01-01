@@ -92,3 +92,40 @@ No cited anchor is missing, unexported, or zero-caller.
 - Findings recorded: 9 (1 High, 4 Medium, 4 Low)
 - Verdict: **Partial** — loop implemented and live at the named symbols; recovery and mitigation defects remain.
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+Every command was run with `timeout 180` from the repo root `/workspace/farmer-bench`.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts` | **pass** — 12 pass, 0 fail (NSC6-01..NSC6-09, including a neighbourId-only response) |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | **pass** — 23 pass, 0 fail (stale NSC6-05 standing expectation updated) |
+| `timeout 180 bun test tests/unit/engine/complaint-record-authority.test.ts` | **pass** — 11 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/wind-drift-readiness.test.ts` | **pass** — 7 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/nuisance-complaint-remediation.test.ts` | **pass** — 13 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` | 19 pass, 1 fail — pre-existing catalog-hash mismatch (`NF-03` `createRun` fails `assertCatalogHashIntegrity`; no catalog file was modified by this work) |
+
+### Lint / format
+
+| Command | Result |
+|---|---|
+| `timeout 180 bunx biome check tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts tests/unit/entity-readiness/workers-food-bank.test.ts src/farmbench/engine/community.ts src/farmbench/engine/crop-interventions.ts src/farmbench/engine/state/invariants-community.ts src/farmbench/tools/registry.ts src/farmbench/tools/registry/community.ts src/farmbench/tools/registry/field-work.ts src/farmbench/tools/work-order-label-checks.ts src/farmbench/tools/registry-work-orders.ts src/farmbench/tools/registry-work-order-activation.ts` | **pass** (exit 0; warnings/info only) |
+| `timeout 180 bunx biome check src/farmbench/tools/registry/machinery/hire-contractor.ts` | pre-existing formatting errors at lines 239 and 1156 (untouched by this work); the added `waterSetbackSprayRefusal` call is format-clean |
+
+### Evidence summary
+
+- NSC6-01: `tests/unit/agent-readiness-v6-neighbour-complaint-farmer.test.ts` — notice-id response restores `min(12, recorded debit)`, consumes the record, and a second response returns `UNKNOWN_NOTICE` with unchanged standing; `complaintChain` matches the persisted record.
+- NSC6-02: same test — day 2 (`wind-drift` seed) raw risk 0.316 / buffered risk 0.158; strict `spray_field` holds unbuffered with `DRIFT_RISK_EXCEEDED` and does not hold with `bufferM: 1_000_000`.
+- NSC6-03: same test — a `distanceToWaterM: 25` field returns `WATER_SETBACK_VIOLATION` (`set_field_setbacks`) and creates no work order; `get_drift_risk` reports `waterSetback.violation: true`.
+- NSC6-04: same test — `validateToolArgs` accepts `complaintId`-only and `neighbourId`-only, rejects empty; a neighbourId-only call answers that neighbour's open complaint; `communityAlerts` exposes raw `complaintId`, `noticeId` and `neighbourId`.
+- NSC6-05: same test — `productDonationStandingGain(1000) > productDonationStandingGain(1)`; a 1-unit gift earns 1; a second lot on the same neighbour-day earns 0.
+- NSC6-06: same test — graded lot inside a herd withdrawal returns `WITHDRAWAL_ACTIVE` with `enablingTool: get_food_safety_status` (registered tool).
+- NSC6-07: same test — standing 40 with 20 donated reports `pricedStanding: 20`; standing 80 with 15 reports 65.
+- NSC6-08: same test — 65 records, duplicate ids are rejected by `assertStateInvariants`; a well-formed record passes.
+- NSC6-09: same test — a full-lot donation removes the inventory row and a replay returns `INSUFFICIENT_INVENTORY`; the existing product/lot mismatch test in `workers-food-bank.test.ts` passes.
+- No golden/reference artifacts were regenerated; no whole-repo checks were run.

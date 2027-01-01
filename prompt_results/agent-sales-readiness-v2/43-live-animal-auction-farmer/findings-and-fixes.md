@@ -125,3 +125,142 @@ and from fixed-seed (`seed: '1'`) dispatcher probes on 2026-12-29.
 | Ledger is balanced | yes — cash 353 + losses 447 = livestock 800 | probe |
 | `AUCTION_BASE_COMMISSION_BPS` consumed | yes | source + probe |
 | `AUCTION_RESERVE_FRACTION` consumed | yes (but never missed) | source + probe |
+
+## Implementation status
+
+Status as of 2026-12-31, after implementing and running targeted probes/tests against the
+current tree. The original findings above are retained verbatim as audit evidence.
+
+### F-01 — High — Reserve failure is unreachable and records no loss
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/engine/livestock-processing.ts` — added and exported
+    `AUCTION_RESERVE_FRACTION`, `AUCTION_PREMIUM_RESERVE_FRACTION`,
+    `AUCTION_FAILED_SALE_FEE_CENTS`, `AuctionReserveBasis`, and the shared
+    `auctionLotPricing` authority.
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`manageLivestockDepth`
+    `action === 'auction'`) — accepts `reserveBasis: 'book' | 'premium'`; a below-reserve
+    lot now posts a once-keyed failed-sale fee (`losses` debit / `cash` credit), stamps
+    `herd.lastAuctionOutcome`, appends an `AUCTION_UNSOLD` notice with
+    `enablingTool: 'manage_livestock'`, and returns `code: 'OK'` with `sold: false`,
+    `reserveCentsPerHead`, `reserveBasis`, `failedSaleFeeCents` and `feeOnceKey`.
+  - `src/farmbench/engine/state/herd-state.ts` — added `HerdAuctionOutcome` and
+    `HerdState.lastAuctionOutcome`.
+- **Evidence**: `bun test tests/unit/sales-readiness-live-auction-farmer.test.ts` — test
+  `a premium reserve is unsold, posts one failed-sale fee and stamps the herd` passes;
+  probe `/tmp/probe-auction2.ts` showed `premium` reserve -> `sold:false`,
+  `reason:RESERVE_NOT_MET`, cash delta `-500`, herd head unchanged (`60`), one
+  `AUCTION_UNSOLD` notice, and a same-day retry charged `0`.
+- **Intentional behavior change**: caller `reserveCentsPerHead` remains engine-ignored and
+  echoed (revenue cannot be minted); reachability now comes from the published
+  `reserveBasis` choice. A reserve miss is a settled `OK` outcome rather than a
+  `rejected` `AUCTION_UNSOLD` envelope.
+
+### F-02 — High — The auction action is not exposed to the agent
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/tools/livestock/livestock.ts` — description documents `auction`
+    (headCount, transport, reserveBasis) and the ring-set fees/reserve.
+  - `src/farmbench/tools/registry.ts` (`fallbackInputSchema`) — `manage_livestock`
+    `action` now publishes the enum from `ALL_MANAGE_LIVESTOCK_ACTIONS` (includes
+    `auction`).
+  - `src/farmbench/engine/profit-opportunities.ts` — added the `auction` profit lever
+    (`auctionLotPricing`, availability, relevance 32) so it surfaces in
+    `get_profit_levers` and the bounded observation slice.
+  - `src/farmbench/tools/registry/market-rhythm.ts` — weight-class `outlets` now include
+    `manage_livestock action:auction`.
+  - `src/farmbench/tools/registry/foundation.ts` — `get_herd_status` publishes an
+    `auction` enabling-tool block with the reserve basis options and last outcome.
+- **Evidence**: test `provider schema and observation expose the auction action` passes;
+  probe output `SCHEMA action enum contains auction`, `OBS_AUCTION true`,
+  `HERD_STATUS_AUCTION true`, `LEVERS_AUCTION true`.
+
+### F-03 — High — `get_auction_quote` is a second price authority and misdirects the agent
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/tools/registry/quotes.ts` (`get_auction_quote`) — livestock branch now
+    selects the owned herd (or accepts `herdId`), builds the same seeded draws, calls
+    `auctionLotPricing`, returns `reserveCentsPerHead`, `reserveBasis`,
+    `appliedBidSpreadFraction`, `welfareMultiplier`, and sets
+    `enablingTool: 'manage_livestock'` with `enablingArgs: { action: 'auction', herdId,
+    headCount }`.
+  - `src/farmbench/engine/livestock-processing.ts` — new single
+    `auctionBookValueCentsPerHead` + `auctionLotPricing` authority.
+- **Evidence**: test `the auction quote reuses the live ladder and points at the auction
+  action` passes (quote bids match the live winning bid and reserve). Probe seed 1:
+  quote `referenceCentsPerHead: 506`, bids `[504, 535, 512]`; sale clears at `535` with
+  the same `430` reserve and `enablingTool: manage_livestock`.
+
+### F-04 — Medium — Provider schema advertises ignored reserve/price arguments
+
+- **Status**: Implemented and verified (schema honesty).
+- **Files/symbols changed**:
+  - `src/farmbench/tools/livestock/livestock.ts` — description marks
+    `reserveCentsPerHead/commissionBps/shrinkPct/yardageCentsPerHead/bidSpreadFraction`
+    as echoed-only and ring-owned.
+  - `src/farmbench/tools/input-schema-fallbacks.ts` — audited these keys with
+    disposition `echoed`; added `reserveBasis`/`reserve_basis` as `honoured` keys and
+    published them through `V6_MANAGE_LIVESTOCK_ACTION_KEYS`.
+- **Evidence**: same schema test passes; `reserveBasis` is accepted and honoured while
+  the five caller-price keys remain echoed as `ignoredArgs` (verified by
+  `w1b-livestock-tool-fixes` auction test and existing ignored-args tests).
+
+### F-05 — Medium — Reserve and shrink constants are private and split from the engine
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/engine/livestock-processing.ts` — `AUCTION_RESERVE_FRACTION`,
+    `AUCTION_PREMIUM_RESERVE_FRACTION`, `AUCTION_SHRINK_PCT`,
+    `AUCTION_FAILED_SALE_FEE_CENTS` now live in the engine and are exported alongside
+    `AUCTION_BASE_COMMISSION_BPS` and `AUCTION_YARDAGE_CENTS_PER_HEAD`.
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts` — local private copies
+    removed; imports the engine constants.
+  - `lat.md/tool-plumbing.md` — anchor updated to
+    `src/farmbench/engine/livestock-processing.ts#AUCTION_RESERVE_FRACTION` and documents
+    the premium basis and failed-sale fee.
+- **Evidence**: `lat check` reports no error for the edited `tool-plumbing.md` section
+  (the repository has 275 pre-existing lat errors from unrelated files).
+
+### F-06 — Medium — Auction never writes buyer standing
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/engine/livestock-processing.ts` (`auctionSpreadFractionForState`) —
+    reads `getBuyerStanding(state, 'livestock_buyer').score` (one printed standing
+    authority instead of the raw delivery-standing map).
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts` — settled auctions call
+    `recordBuyerSale(state, 'livestock_buyer', result.netCents)`.
+- **Evidence**: test `a settled auction writes buyer standing and a persisted sale notice`
+  passes (`livestock_buyer` reputation 50 -> 51, spread 0.12 -> 0.1208 on the next lot).
+- **Intentional behavior change**: the fresh-run spread is now `0.12` (neutral standing
+  50) rather than `0.136` (legacy hard-coded 70). The stale assertion in
+  `tests/unit/engine/p0-livestock-integrity.test.ts` was updated to `0.12`.
+
+### F-07 — Low — A full-herd sale drops its movement record and all notices
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  - `src/farmbench/tools/livestock/registry-livestock-depth.ts` — every auction outcome
+    appends a persisted `AUCTION_SOLD` or `AUCTION_UNSOLD` notice including herd, head,
+    buyer, bid, reserve and net; surviving herds receive `lastAuctionOutcome` plus the
+    `sale` movement. The full-herd sale now leaves a persisted `AUCTION_SOLD` notice and
+    balanced ledger posting naming the buyer; the per-herd `movements` ring still leaves
+    with the removed herd, matching the existing `sell` path.
+  - `src/farmbench/engine/state/herd-state.ts` — `lastAuctionOutcome` stamp.
+- **Evidence**: test `a settled auction writes buyer standing and a persisted sale notice`
+  (full `headCount` sale -> `livestock.length === 0`, notice `AUCTION_SOLD`); probe
+  `/tmp/probe-full.ts` confirms posting `Auction layer x60` and the notice.
+
+### F-08 — Low — 365-day year probe is too slow to run through the facade
+
+- **Status**: Blocked (environment-limited), with short-horizon verification added.
+- **Evidence**:
+  - Timing probe (`bun /tmp/probe-tick.ts`): 4 `endPhase` ticks took 13,862 ms =
+    ~3.5 s/phase; 1,460 phases is ~1.4 hours, over the per-run task budget.
+  - Verification that survives is covered by test `auction proceeds survive a phase tick
+    in cash and the ledger` (sale posting present after `endPhase`, cash >= before+net).
+  - No source change was made for the audit harness itself; the original finding noted no
+    source change was strictly required for the auction lens.

@@ -83,6 +83,10 @@ const observation = (await invokeTool(session, 'get_observation')).data as Recor
 const observedOrders = observation['workOrders'] as Record<string, unknown>[];
 report.orientationAfterCompletion = {
   terminalVisibleInObservation: observedOrders.some((order) => order['id'] === wo),
+  recentlyCompletedVisibleInObservation:
+    ((observation['recentlyCompletedWorkOrders'] as
+      | Record<string, unknown>[]
+      | undefined) ?? []).some((order) => order['id'] === wo),
   terminalVisibleInGetWorkOrders: afterTicks !== undefined,
   observationWorkOrderCount: observedOrders.length,
   stateWorkOrderCount: session.run.state.workOrders.length,

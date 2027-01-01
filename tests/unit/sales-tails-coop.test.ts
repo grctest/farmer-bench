@@ -1,9 +1,5 @@
 /** Seeded co-op delivery and direct-standing counterfactuals. */
 import { describe, expect, test } from 'bun:test';
-// Imported before the registry graph on purpose: `tool-validation` owns the
-// registry-dependent initializer, so this order avoids the known circular
-// TOOL_REGISTRY TDZ in single-file runs.
-import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import {
   COOP_DELIVERY_BUYER_ID,
@@ -13,11 +9,16 @@ import {
 } from '../../src/farmbench/engine/coop.ts';
 import {
   directDeliveryOutcome,
+  directSaleDeliveryOutcome,
   directStandingDelta,
 } from '../../src/farmbench/engine/direct-channels.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { computeNav } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { communityToolEntries } from '../../src/farmbench/tools/registry/community.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
@@ -62,11 +63,16 @@ function deliver(state: FarmState, args: unknown) {
 describe('sales tails: co-op and direct standing', () => {
   test('direct standing comes from real delivery outcomes', () => {
     const state = coopState();
-    const onTime = directDeliveryOutcome(state, 'direct_csa', 100);
+    // A settled direct sale books its own same-day delivery and earns the
+    // on-time credit; a raw outcome with no booking is not on time.
+    const onTime = directSaleDeliveryOutcome(state, 'direct_csa', 100);
     expect(onTime.deliveredOnTime).toBe(true);
     expect(directStandingDelta(onTime.fulfilled, onTime.deliveredOnTime)).toBe(
       2,
     );
+    expect(
+      directDeliveryOutcome(state, 'direct_csa', 100).deliveredOnTime,
+    ).toBe(false);
 
     // A stale legacy funds balance is not authority: no live path writes it.
     const staleFunds: FarmState = {
@@ -76,8 +82,9 @@ describe('sales tails: co-op and direct standing', () => {
         funds: { 'delivery_miss:direct_csa': 100 },
       },
     };
-    expect(directDeliveryOutcome(staleFunds, 'direct_csa', 100).deliveredOnTime)
-      .toBe(true);
+    expect(
+      directDeliveryOutcome(staleFunds, 'direct_csa', 100).deliveredOnTime,
+    ).toBe(false);
     void validateToolArgs;
 
     const pastDue: FarmState = {
@@ -110,16 +117,37 @@ describe('sales tails: co-op and direct standing', () => {
 
   test('co-op delivery credits patronage and raises delivery standing', () => {
     const state = coopState();
-    const result = deliver(state, { lotId: 'L-TAILS-COOP', bushels: 100 });
+    // A delivery settles against a same-day slot booked for the load.
+    const booked: FarmState = {
+      ...state,
+      scheduled: [
+        ...state.scheduled,
+        {
+          id: 'DEL-COOP-CREDIT',
+          dueDay: state.clock.day,
+          dueYearIndex: state.clock.yearIndex,
+          kind: 'delivery',
+          amountCents: null,
+          rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+        },
+      ],
+    };
+    const result = deliver(booked, { lotId: 'L-TAILS-COOP', bushels: 100 });
     expect(result.code).toBe('OK');
     const data = result.data as {
       standing: number;
       standingDelta: number;
       patronagePendingCents: { cashCents: number; equityCents: number };
       patronageSettlement: string;
+      revenueCents: number;
       coopEquity: { equityCents: number; valueCents: number };
     };
-    expect(data.standing).toBe(72);
+    // The reported standing is the one blended buyer-standing authority
+    // (reputation 50 and delivery standing 72), not a third co-op number.
+    expect(data.standing).toBe(61);
     expect(data.standingDelta).toBe(2);
     expect(
       data.patronagePendingCents.cashCents +
@@ -129,7 +157,7 @@ describe('sales tails: co-op and direct standing', () => {
     expect(data.patronageSettlement).toBe('year_end');
     expect(result.state.extendedSystems?.coop?.equityCents).toBe(100_000);
     expect(result.state.finance.cashCents).toBe(
-      state.finance.cashCents + 50_000,
+      state.finance.cashCents + data.revenueCents,
     );
     expect(data.coopEquity.valueCents).toBe(
       Math.round(data.coopEquity.equityCents * (1 - COOP_EQUITY_HAIRCUT_PCT)),

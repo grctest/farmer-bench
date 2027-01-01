@@ -8,8 +8,10 @@ import {
   settleDueForwardContracts,
   signForwardContract,
 } from '../../src/farmbench/engine/marketing-contracts.ts';
+import { relievedForwardTerms } from '../../src/farmbench/engine/marketing-plan.ts';
 import type { ForwardMarketingContract } from '../../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import { assertStateInvariants } from '../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit#Unit test suite#sales-tails-contracts]]
@@ -111,10 +113,9 @@ describe('sales tails: contract variants', () => {
         ...(base.state.market ?? {}),
         contracts: (base.state.market?.contracts ?? []).map(
           (contract) =>
-            ({
-              ...contract,
-              status: 'relieved',
-            }) as unknown as ForwardMarketingContract,
+            relievedForwardTerms(
+              contract,
+            ) as unknown as ForwardMarketingContract,
         ),
       },
     } as FarmState;
@@ -127,9 +128,14 @@ describe('sales tails: contract variants', () => {
         (notice) => notice.code === 'FORCE_MAJEURE_RECONCILIATION',
       ),
     ).toBe(true);
-    expect(after.market?.contracts?.[0]?.status).toBe('settled');
+    // Relief stays a closed excused status: coercing it to `settled` with a
+    // zero reconciled quantity failed the forward invariant on the next tick.
+    expect(after.market?.contracts?.[0]?.status).toBe('relieved');
+    expect(after.market?.contracts?.[0]?.reconciliationCents).toBe(expected);
+    expect(() => assertStateInvariants(after)).not.toThrow();
     const again = settleDueForwardContracts(after, base.clock);
     expect(again.finance.cashCents).toBe(after.finance.cashCents);
+    expect(() => assertStateInvariants(again)).not.toThrow();
     const noLot: typeof base.state = {
       ...base.state,
       inventory: base.state.inventory.filter(

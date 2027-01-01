@@ -124,3 +124,41 @@ Committed artifacts against which expectations were checked (not executed):
   claims, never as a success claim.
 - `prior/` and `probes/` were not present in this report folder and were not
   touched.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+All CB-AUD findings were implemented and checked against the live tree. The
+original source-only audit evidence above is retained unchanged.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-baling.test.ts` | 30 pass, 0 fail (30 tests: CB-01..08 plus CB-AUD-01..09 regressions) |
+| `bun test tests/contractor-quote.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-contractor-only-capacity.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-capacity-guard.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` | 40 pass, 0 fail |
+| `bun test tests/observation-alerts.test.ts` | 11 pass, 0 fail |
+| `bunx biome check <touched source/test files>` | exit 0; 11 pre-existing warnings (shadowing), no errors |
+| `lat check` | 274 pre-existing repo diagnostics; none introduced by the touched `machinery-labor#Contractor capacity` paragraph edits |
+
+### Observed failures outside the CB-AUD scope
+
+- `bun test tests/contractor-hire-recorded-only.test.ts`: the two
+  `combine_harvest` catalog cases fail with `ENABLING_TOOL_REQUIRED` /
+  `FROST_RISK`; the baling recorded-only case passes.
+- `bun test tests/unit/entity-readiness/equipment-baler-hay-equipment.test.ts`:
+  pre-existing `BALER-002` positive (stale expectation that a recorded-only
+  baling hire mints a lot) and `BALER-019` fail; unrelated to CB-AUD changes.
+
+### Affected golden/reference artifacts
+
+No golden/reference regeneration was run (per constraints). The pricing basis
+change (CB-AUD-01) can move contractor quote values where standing or an arena
+exists and the quote-bearing observation hash; reference artifacts that embed
+those fields may need a later operator regeneration.
+- `timeout 60 bun run types` did not finish within 60s and was terminated
+  (`SIGTERM`) — recorded as environment-limited, not a type failure.

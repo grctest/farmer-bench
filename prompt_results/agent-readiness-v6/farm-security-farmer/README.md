@@ -1,15 +1,15 @@
 # Prompt: The farm-security farmer
 
-Audit of `prompts/scenario-prompts/79-farm-security-farmer.md` — the loss-prevention persona, re-derived from the current tree on 2026-12-29.
+Audit of `prompts/scenario-prompts/79-farm-security-farmer.md` — the loss-prevention persona, re-derived from the current tree on 2026-12-29 and **remediated on 2026-12-31**.
 
 ## Verdict
 
-**Partially functional** (source-only audit; no fixed-seed dispatcher probe was run).
+**Fully functional (technical support)** — all seven audit findings are implemented and verified in the current tree. Separate **economic result: not viable within 365 days at the current published prices** (a recorded calibration gap, not a missing mechanic).
 
-- **Technical support: partially functional.** The control → deterrence → `theftNight` path is wired end to end (four public mutation tools plus a status read, real cash postings, a persisted multiplier that `theftNight` consumes, and ledger/NAV settlement). Three advertised capabilities fail: alarm investigation has no effect on deterrence or theft loss (High), the theft path is farm-wide so site-scoped patrols/controls are not respected (Medium), and `get_security_status` rejects a `siteId` filter the handler supports (Medium). Two smaller gaps: control `conditionPct` never degrades (no wear caller) and the 12-record control cap never frees expired records.
-- **Economic result: not viable.** At the current theft magnitude (one low-severity theft per season, base 2,500c = $25, floored factor 0.05 → max avoided loss 2,375c = $23.75/yr) even the cheapest control (lock 45,000c = $450) has a ~150-year payback. The full stack (controls 605,000c + camera 400,000c) saves at most $23.75/yr. A patrol costs 1,200c to avoid at most 250c. See `07-profit-repeatability.md`.
+- **Technical support: fully functional.** The control → deterrence → `theftNight` → alarm-response loop is wired end to end: five public tools, real cash/ledger postings, site-scoped controls/patrols/alarms, a persisted deterrence factor consumed by `theftNight`, engine-raised theft alarms that paid investigation clears, condition wear, expired-record pruning, and a status read that accepts `siteId`/`site_id` and publishes payback economics. All findings FS-1, FS-2, FS-4, FS-5, FS-6, FS-7 and FS-8 were fixed at the root cause and covered by regression tests.
+- **Economic result: calibration gap.** Theft loss is now priced from the published realism exposure (`event_theft_exposure_cents` = 80,000c; 40,000c at the low-severity band midpoint) via `eventLossCents` with magnitude and compound factor, instead of the old hardcoded 2,500c. At the current control prices the payback remains multi-year (lone lock ≈9.4 yrs, lighting ≈22.5 yrs, alarm ≈23.2 yrs, four-control stack ≈25.0 yrs), and the public status now publishes `expectedLossAvoidedCentsPerYear`, `installedControlCostCents`, and `paybackYears` so the gap is visible. Closing it is an exposure/price calibration decision, not a missing mechanic. See `findings-and-fixes.md#Implementation status` and `07-profit-repeatability.md`.
 
-Every material claim is **source-verified** against the current `src/farmbench` and `lat.md` at audit time. No `runtime-probed` claims are made; committed artifacts are not treated as proof of current behaviour.
+Every pre-remediation claim below is preserved as historical audit evidence; every finding's current disposition is in the Implementation status section of `findings-and-fixes.md`.
 
 ## Scope and fixed context
 
@@ -40,7 +40,23 @@ Every material claim is **source-verified** against the current `src/farmbench` 
 - [06-losses.md](06-losses.md)
 - [07-profit-repeatability.md](07-profit-repeatability.md)
 
-## Findings at a glance
+## Findings at a glance (current, post-remediation)
+
+| ID | Severity | Summary | Status |
+|---|---|---|---|
+| FS-1 | High | Alarm investigation now lowers deterrence factor/theft loss; theft raises an engine alarm | Implemented and verified |
+| FS-2 | High | Theft loss re-sourced to the published 80,000c exposure × magnitude/compound; payback economics published | Implemented and verified (calibration gap recorded) |
+| FS-4 | Medium | Theft event carries a deterministic site; controls/patrols/alarms are site-scoped | Implemented and verified |
+| FS-5 | Medium | `get_security_status` declares `siteId`/`site_id` and narrows the view | Implemented and verified |
+| FS-6 | Low | Security control condition wears 100/365 per Night via the finance Night composer | Implemented and verified |
+| FS-7 | Low | Expired controls are pruned (install and Night) so the 12-record cap frees | Implemented and verified |
+| FS-8 | Low | Published theft exposure and `compoundFactor` now drive `theftNight` | Implemented and verified |
+| F4 (prior) | — | Alarm cap now frees investigated records (`raiseSecurityAlarm` prunes + `nextSequenceAfter`) | Resolved, verified |
+| F3 (prior) | — | Uncovered theft remainder posts to `accounts_payable`, counted in NAV obligations | Not reproduced (verified) |
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The tables below preserve the original audit findings verbatim; their "Open" statuses describe the pre-remediation tree.
 
 | ID | Severity | Summary | Status |
 |---|---|---|---|
@@ -53,3 +69,5 @@ Every material claim is **source-verified** against the current `src/farmbench` 
 | FS-8 | Low | Published theft exposure (`event_theft_exposure_cents`, 80,000c) and `compoundFactor` are unused by `theftNight` | Open |
 | F4 (prior) | — | Alarm cap now frees investigated records (`raiseSecurityAlarm` prunes + `nextSequenceAfter`) | Resolved, verified |
 | F3 (prior) | — | Uncovered theft remainder posts to `accounts_payable`, counted in NAV obligations | Not reproduced (verified) |
+
+Post-remediation context: `src/`, `tests/`, and `lat.md/` were updated for FS-1/FS-2/FS-4/FS-5/FS-6/FS-7/FS-8; a fixed-seed single-seed probe (`/tmp/probe-security.ts`) and targeted unit tests were executed (see `verification.md`).

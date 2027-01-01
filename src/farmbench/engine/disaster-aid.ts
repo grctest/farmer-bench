@@ -102,6 +102,14 @@ type AidFilingState = FarmState & {
   };
 };
 
+/** Stable per-event key that prevents duplicate disaster claims in one year. */
+export function disasterAidDedupeKey(
+  eventId: string,
+  yearIndex: number,
+): string {
+  return `disaster_aid:${encodeURIComponent(eventId)}:${yearIndex}`;
+}
+
 /** Reads the state-backed filings for an event, defensively. */
 export function aidFilingFor(
   state: FarmState,
@@ -132,6 +140,15 @@ export function recordAidFiling(
   );
   let next: AidFiling = recorded;
   if (prior !== undefined) {
+    // A paid claim fixes the recorded loss and filing days; later re-filings
+    // can never rewrite evidence the settlement already priced.
+    if (
+      (state.programsState?.applications ?? []).includes(
+        disasterAidDedupeKey(recorded.eventId, recorded.yearIndex),
+      )
+    ) {
+      return state;
+    }
     const priorFiledDay =
       prior.filedDay ?? recorded.filedDay ?? state.clock.day;
     const earliestFiledDay = Math.min(
@@ -158,11 +175,11 @@ export function recordAidFiling(
 
 /** Maximum acres that exist on the farm, derived from field state. */
 export function farmAcreageForAid(state: FarmState): number {
+  // `pastureAcres` is a subset of a grazing field's area, not extra land: the
+  // aid cap is the larger of the two, never their sum.
   return state.fields.reduce(
     (total, field) =>
-      total +
-      Math.max(0, field.acres ?? 0) +
-      Math.max(0, field.pastureAcres ?? 0),
+      total + Math.max(0, field.acres ?? 0, field.pastureAcres ?? 0),
     0,
   );
 }
@@ -313,17 +330,19 @@ export function disasterAidStatus(
   const maxAcres = farmAcreageForAid(state);
   const applications = state.programsState?.applications ?? [];
   const events = state.events.flatMap((event) => {
-    if (
-      event.yearIndex !== yearIndex ||
-      !disasterEventActiveOnDay(state, event.eventId, state.clock.day)
-    ) {
+    if (event.yearIndex !== yearIndex) {
       return [];
     }
+    // The filed loss day, not the readout day, decides whether the event
+    // window covers the loss — the same anchor evaluateDisasterAid uses.
     const filing = aidFilingFor(state, event.eventId, yearIndex);
     if (
       filing === undefined ||
       requiredDocuments.some((document) => !filing.documents.includes(document))
     ) {
+      return [];
+    }
+    if (!disasterEventActiveOnDay(state, event.eventId, filing.lossDay)) {
       return [];
     }
     const encodedEvent = encodeURIComponent(event.eventId);
@@ -375,7 +394,8 @@ export interface DisasterAidInput {
   readonly maxAcres?: number;
   readonly fieldId?: string | undefined;
   readonly filedDocuments: readonly string[];
-  readonly requiredDocuments: readonly string[];
+  /** Ignored: the required set is derived from `kind`, never trusted from callers. */
+  readonly requiredDocuments?: readonly string[];
 }
 
 /** Eligibility result for a disaster-aid claim. */
@@ -448,7 +468,11 @@ export function evaluateDisasterAid(
     (documentId) =>
       !(DISASTER_AID_DOCUMENT_IDS as readonly string[]).includes(documentId),
   );
-  const missing = input.requiredDocuments.filter(
+  // The aid kind owns the required document set. A caller-supplied
+  // `requiredDocuments` list is a hint that must never shrink the gate, so a
+  // direct engine call cannot self-attest an incomplete filing into payment.
+  const requiredDocuments = aidRequiredDocuments(input.kind);
+  const missing = requiredDocuments.filter(
     (documentId) => !input.filedDocuments.includes(documentId),
   );
   if (unknown.length > 0 || missing.length > 0) {
@@ -566,7 +590,7 @@ export function evaluateDisasterAid(
     code: 'OK',
     paymentCents,
     poolRemainingCents: poolRemainingCents - paymentCents,
-    dueDay: Math.min(365, input.reportedDay + DISASTER_AID_LAG_DAYS),
+    dueDay: input.reportedDay + DISASTER_AID_LAG_DAYS,
     filedDay,
     recoveryKey,
     priorRecoveryCents: priorAidCents,

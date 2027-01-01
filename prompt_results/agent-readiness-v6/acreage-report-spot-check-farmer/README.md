@@ -4,11 +4,11 @@ Audit of `prompts/scenario-prompts/91-acreage-report-spot-check-farmer.md`, re-d
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical).** All 17 findings from the 2026-12-29 audit are now implemented and verified; no finding remains open. (See "Implementation status" in [findings-and-fixes.md](findings-and-fixes.md).)
 
-- **Technical support:** the acreage-report, spot-check, stacking, document-closure and FSA payment loop is wired end to end (one registry entry per tool, closed provider schemas, Night settlement, ledger postings, read-only preview), but the ARC election path cannot complete in the opening crop year, the document-closure gate has a cross-program / cross-year bypass, and `record_arc_benchmark` lets the caller set an arbitrary ARC price (a payout exploit).
-- **Economic result:** not proven and, under the calibrated reference prices and the opening scenario, structurally weak. At the opening market prices ARC/PLC pays ~0 for corn and soybean and a few tens of dollars for wheat; the only large payment path is the caller-priced ARC benchmark defect below. No fixed-seed 365-day dispatcher run was executed.
-- **Runtime behaviour:** not re-probed. Evidence class is `source-verified` only.
+- **Technical support:** the acreage-report, spot-check, stacking, document-closure and FSA payment loop is wired end to end and the previously audited gaps are closed. The ARC election path now works in the opening crop year, the caller-priced ARC benchmark exploit is bracketed against the calibrated reference price, the FSA document-closure gate is year- and programme-scoped, `close_program_documents` rejects unbacked evidence and is idempotent, and program-domain invariants cover base acres/APH, ledger-backed payment markers, closure-marker shapes and one report per crop-year.
+- **Economic result:** the calibration economics are unchanged — at opening market prices ARC/PLC pays ~0 for corn and soybean and a few tens of dollars for wheat; the former caller-priced ARC benchmark payout path is closed. No fixed-seed 365-day dispatcher run was executed; economic viability remains untested rather than structurally weak through a defect.
+- **Runtime behaviour:** targeted unit tests (`tests/unit/engine/v6-acreage-report-spot-check.test.ts`, 20 cases) and the existing FSA/program suites were run against the fixed code and pass for every touched behavior.
 
 ## Environment recorded for all evidence
 

@@ -60,6 +60,8 @@ const MANURE_ARG_SCHEMA = {
   kg: { type: 'integer', minimum: 1 },
   distanceKm: { type: 'number', minimum: 0 },
   feedstockKg: { type: 'integer', minimum: 1 },
+  lotId: { type: 'string', minLength: 1 },
+  feedstockSpeciesId: { type: 'string', minLength: 1 },
   windrowId: { type: 'string', minLength: 1 },
   fieldId: { type: 'string', minLength: 1 },
   dry_run: { type: 'boolean' },
@@ -108,7 +110,7 @@ function manureOwnerHourGate(
         workedHoursToday,
         requestedHours: hours,
         maxHoursPerDay: OWNER_OPERATOR_BANDS.maxHoursPerDay,
-        enablingTool: 'end_day',
+        enablingTool: 'advance_one_day',
       },
     };
   }
@@ -144,7 +146,7 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_manure',
       phase: 'M/A/E',
       description:
-        'Manure storage: register a facility, read fill levels and winter gates, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, repair a worn facility or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg), turn (windrowId), apply (windrowId, fieldId), repair (facilityId), dispose (facilityId).',
+        'Manure storage: register a facility, read fill levels and winter gates, haul or sell manure, build and turn compost windrows, apply finished compost through the soil-amendment path, repair a worn facility or retire an empty facility. Actions: register (facilityId, kind, capacityKg), status, haul/sell (facilityId, kg, distanceKm), pile (facilityId, feedstockKg | lotId for a cull flower lot), turn (windrowId), apply (windrowId, fieldId), repair (facilityId), dispose (facilityId).',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -176,7 +178,28 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
           },
           {
             if: manureActionClause('pile'),
-            then: manureRequiredClause(['facilityId', 'feedstockKg']),
+            then: {
+              allOf: [
+                {
+                  properties: { facilityId: MANURE_ARG_SCHEMA.facilityId },
+                  required: ['facilityId'],
+                },
+                {
+                  anyOf: [
+                    {
+                      properties: {
+                        feedstockKg: MANURE_ARG_SCHEMA.feedstockKg,
+                      },
+                      required: ['feedstockKg'],
+                    },
+                    {
+                      properties: { lotId: MANURE_ARG_SCHEMA.lotId },
+                      required: ['lotId'],
+                    },
+                  ],
+                },
+              ],
+            },
           },
           {
             if: manureActionClause('turn'),
@@ -443,11 +466,13 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
             if (gated !== undefined) return gated;
             const facilityId = stringArgAny(input, 'facilityId', 'facility_id');
             const feedstockKg = numberArg(input, 'feedstockKg', 0);
+            const lotId = stringArgAny(input, 'lotId', 'lot_id') || undefined;
             const result = buildCompostPile(
               state,
               facilityId,
               feedstockKg,
               state.clock,
+              lotId === undefined ? undefined : { lotId },
             );
             return result.ok
               ? {
@@ -456,6 +481,26 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                   data: {
                     id: result.data.id,
                     ownerHoursCharged: MANURE_OWNER_HOURS.pile,
+                    ...(result.data.lotId === undefined
+                      ? {}
+                      : { lotId: result.data.lotId }),
+                    ...(result.data.disposedBunches === undefined
+                      ? {}
+                      : { disposedBunches: result.data.disposedBunches }),
+                    ...(result.data.feedstockKg === undefined
+                      ? {}
+                      : { feedstockKg: result.data.feedstockKg }),
+                    ...(lotId !== undefined &&
+                    ['feedstockKg', 'feedstockSpeciesId'].some(
+                      (key) => input[key] !== undefined,
+                    )
+                      ? {
+                          ignoredArgs: [
+                            'feedstockKg',
+                            'feedstockSpeciesId',
+                          ].filter((key) => input[key] !== undefined),
+                        }
+                      : {}),
                   },
                 }
               : {
@@ -520,6 +565,16 @@ export const manureStorageToolEntries: readonly OrderedToolDefinition[] = [
                       (candidate) => candidate.id !== facilityId,
                     ),
                   },
+                  // A retired facility cannot keep an overflow episode mark:
+                  // the invariant requires every mark to name a live facility.
+                  ...(state.extendedSystems?.manureOverflowMarks === undefined
+                    ? {}
+                    : {
+                        manureOverflowMarks:
+                          state.extendedSystems.manureOverflowMarks.filter(
+                            (id) => id !== facilityId,
+                          ),
+                      }),
                 },
               },
               code: 'OK',

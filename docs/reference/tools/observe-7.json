@@ -1,834 +1,106 @@
 [
   {
-    "name": "get_sensors",
-    "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.",
+    "name": "get_advice",
+    "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors, subscriptions and the source advisor's earned reputation standing: an advisor with a weaker reputation publishes a wider error band (standingEffect=advice-error-band) and a more cautious bounded price adjustment. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation is an informational read only (advisory, reports an existing standing band as counterpartyStanding without mutating it) and use get_market_standing to act on it. Supported topics: price, yield, basis, hta, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; advisory-only topics (yield, buyer_reputation) charge owner time only and no cash fee. A supply_shock signal is a price-decision read consumed by sell_spot inside the same bounded capBps band as price. topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId; recommendation.confidence is accuracy × observation precision × (1 - bias) and newOrUsed draws new with probability equal to the published seller-conflict bias. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to read back an active retained read without a fresh charge (expired reads return STALE_ADVICE; unknown ids return UNKNOWN_ID). The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published per-source capBps band (at least ADVICE_SALE_PRICE_CAP_BPS), damped by the observation precision. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of advice-error-band; every weather read (paid or free) stages a decision-usable signal delivered at dueAt: `storm` and `frost` gate field work and harvest while the signal is current, `heat` refuses harvest/spray/plant at or above ADVICE_HEAT_TRIGGER_C, and `cold` refuses frost-tender harvest at or below ADVICE_COLD_TRIGGER_C; pass field_id to scope the published frostGate to that field's crop, pocket offset and protected buffer, and `heatRisk` is disclosed for context. Any supplied key the handler does not read is echoed in `ignoredArgs`. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price. Crop-scoped topics (price, basis, hta, supply_shock) accept crop_id (aliases cropId or crop); the default is corn.",
     "domain": "observe",
-    "action": "get_sensors",
+    "action": "get_advice",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_sensorsInput",
-      "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_sensorsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "subscribe",
-    "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.",
-    "domain": "observe",
-    "action": "subscribe",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "subscribeInput",
-      "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time.",
+      "title": "get_adviceInput",
+      "description": "Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors, subscriptions and the source advisor's earned reputation standing: an advisor with a weaker reputation publishes a wider error band (standingEffect=advice-error-band) and a more cautious bounded price adjustment. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation is an informational read only (advisory, reports an existing standing band as counterpartyStanding without mutating it) and use get_market_standing to act on it. Supported topics: price, yield, basis, hta, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; advisory-only topics (yield, buyer_reputation) charge owner time only and no cash fee. A supply_shock signal is a price-decision read consumed by sell_spot inside the same bounded capBps band as price. topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId; recommendation.confidence is accuracy × observation precision × (1 - bias) and newOrUsed draws new with probability equal to the published seller-conflict bias. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to read back an active retained read without a fresh charge (expired reads return STALE_ADVICE; unknown ids return UNKNOWN_ID). The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published per-source capBps band (at least ADVICE_SALE_PRICE_CAP_BPS), damped by the observation precision. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of advice-error-band; every weather read (paid or free) stages a decision-usable signal delivered at dueAt: `storm` and `frost` gate field work and harvest while the signal is current, `heat` refuses harvest/spray/plant at or above ADVICE_HEAT_TRIGGER_C, and `cold` refuses frost-tender harvest at or below ADVICE_COLD_TRIGGER_C; pass field_id to scope the published frostGate to that field's crop, pocket offset and protected buffer, and `heatRisk` is disclosed for context. Any supplied key the handler does not read is echoed in `ignoredArgs`. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price. Crop-scoped topics (price, basis, hta, supply_shock) accept crop_id (aliases cropId or crop); the default is corn.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "advisoryOnly": {
-          "type": "boolean"
+        "adviceReadId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "animal_id": {
-          "type": "string"
+        "read_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "cancelFeeCents": {
-          "type": "number"
+        "signalRef": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "colony_id": {
-          "type": "string"
+        "source": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "contract_id": {
-          "type": "string"
+        "sourceId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+        "source_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "topic": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "subscription": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "subscription_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "subscribeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_subscriptions",
-    "description": "List active information subscriptions, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers.",
-    "domain": "observe",
-    "action": "get_subscriptions",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_subscriptionsInput",
-      "description": "List active information subscriptions, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_subscriptionsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "scout_field_visit",
-    "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
-    "domain": "observe",
-    "action": "scout_visit",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "scout_field_visitInput",
-      "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "focus": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "maturityMoisturePct": {
-          "type": "number"
-        },
-        "moisturePct": {
-          "type": "number"
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "soilMoistureMm": {
-          "type": "number"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "stand_id": {
-          "type": "string"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "scout_field_visitOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_scouting_history",
-    "description": "Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields.",
-    "domain": "observe",
-    "action": "get_scouting_history",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_scouting_historyInput",
-      "description": "Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_scouting_historyOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "run_strip_trial",
-    "description": "Start an on-farm variety strip trial on a field with two varieties, 2-6 replicates and a 1-3 year duration. Costs cash and owner hours; results arrive after each crop year and are noisy but multi-year.",
-    "domain": "observe",
-    "action": "run_trial",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "run_strip_trialInput",
-      "description": "Start an on-farm variety strip trial on a field with two varieties, 2-6 replicates and a 1-3 year duration. Costs cash and owner hours; results arrive after each crop year and are noisy but multi-year.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "airflowHours": {
-          "type": "number"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "durationYears": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "from_day": {
-          "type": "number"
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "replicates": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reps": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "strip_acres": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transportHours": {
-          "type": "number"
-        },
-        "varietyA": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "varietyB": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "variety_id": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "year": {
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
           "type": "number"
         },
-        "year_index": {
+        "fromDay": {
           "type": "number"
         },
-        "years": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+        "toDay": {
+          "type": "number"
         }
       }
     },
     "outputSchema": {
-      "title": "run_strip_trialOutput",
+      "title": "get_adviceOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -852,20 +124,25 @@
     }
   },
   {
-    "name": "get_trial_results",
-    "description": "Return completed yearly results and the pooled variety difference for on-farm strip trials. Results appear after each crop year and carry an 80% confidence interval.",
+    "name": "get_standing",
+    "description": "Return counterparty standing: the farm credit band, the advisor standing band and weighting of every advice source, and the per-counterparty reputation records.",
     "domain": "observe",
-    "action": "get_trial_results",
+    "action": "get_standing",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_trial_resultsInput",
-      "description": "Return completed yearly results and the pooled variety difference for on-farm strip trials. Results appear after each crop year and carry an 80% confidence interval.",
+      "title": "get_standingInput",
+      "description": "Return counterparty standing: the farm credit band, the advisor standing band and weighting of every advice source, and the per-counterparty reputation records.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crop_id": {
-          "type": "string"
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
           "type": "integer",
@@ -874,8 +151,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -883,29 +168,705 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
-        },
-        "trialId": {
-          "type": "string"
-        },
-        "variety_id": {
-          "type": "string"
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "get_trial_resultsOutput",
+      "title": "get_standingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_safety_status",
+    "description": "Return required safety certifications, worker certification coverage, per-worker injury/illness and workers-comp state, the safety incident count, safety-inspection due/completed state and the most recent safety/regulatory notices.",
+    "domain": "observe",
+    "action": "get_safety",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_safety_statusInput",
+      "description": "Return required safety certifications, worker certification coverage, per-worker injury/illness and workers-comp state, the safety incident count, safety-inspection due/completed state and the most recent safety/regulatory notices.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incident_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "notice_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_safety_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_wellbeing_status",
+    "description": "Return operator workload status: fatigue, stress, sleep debt and recommended rest.",
+    "domain": "observe",
+    "action": "get_wellbeing",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_wellbeing_statusInput",
+      "description": "Return operator workload status: fatigue, stress, sleep debt and recommended rest.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_wellbeing_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_info_network",
+    "description": "Return information network status: seeded briefing rumours with reliability bands, held knowledge flags and their advice-fidelity effect (the fidelity floor is published), the event catalogue with flag reductions, farm credit standing, each advice source's reputation standing and weighting, sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
+    "domain": "observe",
+    "action": "get_info_network",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_info_networkInput",
+      "description": "Return information network status: seeded briefing rumours with reliability bands, held knowledge flags and their advice-fidelity effect (the fidelity floor is published), the event catalogue with flag reductions, farm credit standing, each advice source's reputation standing and weighting, sensors, subscriptions, scouting, trials, the marketing plan and forecast calibration state.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_info_networkOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_coop_status",
+    "description": "Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.",
+    "domain": "observe",
+    "action": "get_coop",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_coop_statusInput",
+      "description": "Return co-op equity, membership shares, patronage and capital-call status with the NAV haircut applied.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_coop_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "run_residue_test",
+    "description": "Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge; a failed lot may be re-screened once with retest:true.",
+    "domain": "observe",
+    "action": "run_residue_test",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "run_residue_testInput",
+      "description": "Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge; a failed lot may be re-screened once with retest:true.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "testKind": {
+          "type": "string",
+          "enum": [
+            "antibiotic-screen",
+            "foreign-matter"
+          ],
+          "maxLength": 65536
+        },
+        "sampleId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "retest": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "lotId",
+        "testKind"
+      ]
+    },
+    "outputSchema": {
+      "title": "run_residue_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "cancel_residue_test",
+    "description": "Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with no queued screen returns OK (nothing pending); a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.",
+    "domain": "observe",
+    "action": "cancel_residue_test",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "cancel_residue_testInput",
+      "description": "Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with no queued screen returns OK (nothing pending); a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "sampleId": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      },
+      "required": [
+        "lotId"
+      ]
+    },
+    "outputSchema": {
+      "title": "cancel_residue_testOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_soybean_nitrogen_guidance",
+    "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
+    "domain": "observe",
+    "action": "get_soybean_nitrogen_guidance",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_soybean_nitrogen_guidanceInput",
+      "description": "Return provisional Plan 04 guidance that soybeans normally need no N; exceptional needs and other nutrient recommendations are not modeled.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_soybean_nitrogen_guidanceOutput",
       "type": "object",
       "properties": {
         "ok": {

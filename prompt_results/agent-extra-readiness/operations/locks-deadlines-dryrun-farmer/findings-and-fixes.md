@@ -106,3 +106,30 @@ Probe: `buildObservation.hasPhaseLocks === false`; `getObservationOpening.hasPha
 - Dry-run isolation: live state hash is unchanged for every preview probed, and `invokeDryRun` returns the original state reference (`probes/probe-dry-run.seed1.out`, `probes/probe-settlement.seed1.out`).
 - Dry-run admission parity between schema advertisement and domain gate for all 526 tools (`mismatches: []`).
 - Seed-1 determinism of the lock/deadline/dry-run sequence (`probes/probe-settlement.seed1.out`).
+
+## Implementation status (2026-12-31)
+
+All nine findings are **Implemented and verified**. No finding is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/tools/dry-run.ts#invokeDryRun` strips `dry_run` before the handler; removed handler-owned preview branches in `src/farmbench/tools/registry/machinery-logistics.ts` (`lay_up_machine`, `unlay_machine`); `PREVIEW_ONLY` added to `INFORMATIONAL_TOOL_RESULT_CODES` in `src/farmbench/tools/registry-types.ts` | `tests/unit/runner/locks-deadlines-dryrun.test.ts` ("lay_up_machine dry run returns a faithful preview..."); `probes/probe-dry-run.seed1.after.out` shows `stateChanged:true`, `previewChanges:["finance","ledger","machinery","notices"]`, live hash unchanged |
+| F2 | Medium | Implemented and verified | `acceptsDryRun: false` on `advance_one_day` (`src/farmbench/tools/registry/labor.ts`); `dryRunEligible` honours explicit opt-out and drives `toolAcceptsDryRun`/wrapping/schema (`src/farmbench/tools/registry.ts`); removed synthetic dry-run branch from `src/farmbench/runner/dispatcher.ts#invokeToolCoreInner` | `locks-deadlines-dryrun.test.ts` ("advance_one_day refuses dry_run..."); `probe-dry-run.seed1.after.out` shows `VALIDATION_ERROR` at `/dry_run` while the real call still advances to day 2 |
+| F3 | Medium | Implemented and verified | `dryRunEligible` + `toolAcceptsDryRun` + schema injection + wrapping + `exportToolSchemas` now honour per-tool `acceptsDryRun` (`src/farmbench/tools/registry.ts`) | `locks-deadlines-dryrun.test.ts` ("deliver_to_coop honours its declared acceptsDryRun flag"); `probe-dry-run.seed1.after.out` shows `deliverToCoopRegistryAcceptsDryRun: true` and a preview (UNKNOWN_LOT) instead of a `/dry_run` validation error; `registry-contract-parity.test.ts` 3,283 assertions pass |
+| F4 | Low | Implemented and verified | `ObservationOptions.phaseLocks` and `Observation.phaseLocks` (`src/farmbench/engine/observe.ts`); cache key includes locks; `ToolInvocationContext.phaseLocks` (`src/farmbench/tools/registry-types.ts`); dispatcher threads `sessionOperatorTelemetry(session).phaseLocks` into `get_observation` context (`src/farmbench/runner/dispatcher.ts`), handler forwards to `buildObservation` (`src/farmbench/tools/registry/observe.ts`) | `locks-deadlines-dryrun.test.ts` ("buildObservation projects phaseLocks..."); `probe-observation.seed1.after.out` shows `get_observation` `phaseLocks` matching telemetry |
+| F5 | Low | Implemented and verified | `strikeLockEnvelope` sets `lockedUntilPhase: recovery.clearingPhase` (`src/farmbench/runner/dispatcher.ts`) | `probe-locks.seed1.after.out` shows `lockedUntilPhase:"afternoon"` / `clearingPhase:"afternoon"`; updated `tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` and `tests/unit/runner/m6-hardening.test.ts` |
+| F6 | Low | Implemented and verified | `DRY_RUN_DOMAINS` exported once from `src/farmbench/tools/input-schema-fallbacks.ts`; `src/farmbench/tools/registry.ts` imports and re-exports it | `locks-deadlines-dryrun.test.ts` ("one DRY_RUN_DOMAINS allowlist is shared..."); `grep` shows one definition |
+| F7 | Low | Implemented and verified (already resolved in tree) | Documentation only — `lat.md/tool-domains.md` and `lat.md/tool-catalog.md` no longer reference `rest_until_fit`; dry-run admission wording updated to describe per-tool flags and opt-out | `rg rest_until_fit lat.md` returns no hits; `probe-dry-run.seed1.after.out` `restUntilFitPresent:false` |
+| F8 | Low | Implemented and verified | Added `tests/unit/runner/locks-deadlines-dryrun.test.ts` (dedicated seed-1 operations scenario: deadline/lock observation, known-tool lock metadata + phase clear, faithful previews, dry-run refusals, tax preview, allowlist identity); added known-tool payload assertions | `bun test tests/unit/runner/locks-deadlines-dryrun.test.ts` 7 pass; `m6-hardening.test.ts` lock payload test passes |
+| F9 | Medium | Implemented and verified | Registered `NO_BASIS`, `INVALID_ASSET_CLASS`, `ALREADY_ELECTED`, `UNSUPPORTED_ELECTION` in `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` (`src/farmbench/tools/tool-codes.ts`) | `locks-deadlines-dryrun.test.ts` ("set_tax_election dry run returns a registered domain code..."); `bun test tests/unit/runner/dispatcher-tool-matrix.test.ts -t "dry_run previews leave farm state untouched"` passes (437 assertions) |
+
+### Intentional behaviour changes
+
+- `lockedUntilPhase` now carries the concrete clearing phase name (`afternoon`, etc.) rather than the literal `"next phase"`; `clearingPhase`/`expectedRecoveryTick` remain.
+- `advance_one_day` rejects `dry_run: true` with `VALIDATION_ERROR` at `/dry_run` (no faithful isolated clock cascade exists).
+- `lay_up_machine`/`unlay_machine` dry runs now return the wrapper `DryRunPreview` with real diffs; `PREVIEW_ONLY` becomes an informational (non-rejection) status for remaining calculator-style outcomes.
+- Read-only tools in dry-run-allowlisted domains now match their advertised schema (`dry_run` admitted and wrapped), preserving the registry contract-parity invariant.
+
+### Reference artifact comparability note (F8)
+
+`docs/reference/scripted-year-baseline.json` was not regenerated (the implementation task forbids golden/reference regeneration). It remains a legacy `ruleset: "standard"` artifact with no lock/deadline/dry-run counters, so it cannot by itself evidence this lens. Evidence now comes from the dedicated seed-1 operations scenario test plus the re-run probes (`probes/*.seed1.after.out`).

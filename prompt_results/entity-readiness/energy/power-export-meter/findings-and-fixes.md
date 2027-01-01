@@ -6,17 +6,17 @@ Re-derived from current source on **2026-12-29** for `prompts/plan-prompt/energy
 
 | ID | Severity | Title | Status |
 |---|---|---|---|
-| F-PE-03 | Medium | Export receivable is zeroed in NAV while the grid is down | open |
-| F-PE-04 | Medium | Grid-down site settlement silently discards the export share | open |
-| F-PE-05 | Medium | No export-meter alert/deadline; balance missing from `get_enterprise_status` | open |
+| F-PE-03 | Medium | Export receivable is zeroed in NAV while the grid is down | implemented and verified |
+| F-PE-04 | Medium | Grid-down site settlement silently discards the export share | implemented and verified |
+| F-PE-05 | Medium | No export-meter alert/deadline; balance missing from `get_enterprise_status` | implemented and verified |
 | F-PE-01 | — | (prior) `get_power_status` observation of the meter | **verified resolved** |
 | F-PE-02 | — | (prior) double-credit / GRID_DOWN / lien gates | **verified resolved** |
-| F-PE-06 | Low | Duplicate settlement reports `NO_POWER_EXPORT`, not `ALREADY_SETTLED` | open |
-| F-PE-07 | Low | `priceCents` absent from the exported provider schema | open |
-| F-PE-08 | Low | Public tool maps engine `GRID_DOWN` → `PRECONDITION_FAILED`; docs say `GRID_DOWN` | open |
-| F-PE-09 | Low | Meter credit / export settlement rebuilds `PowerState` and drops `lastOutage` | open |
-| F-PE-10 | Low | `sell_power_export` / `settle_power_export` exposed with no balance predicate | open |
-| F-PE-11 | Low | `NOT_DUE` names `settle_energy_contracts` as its own enabling tool | open |
+| F-PE-06 | Low | Duplicate settlement reports `NO_POWER_EXPORT`, not `ALREADY_SETTLED` | implemented and verified |
+| F-PE-07 | Low | `priceCents` absent from the exported provider schema | implemented and verified |
+| F-PE-08 | Low | Public tool maps engine `GRID_DOWN` → `PRECONDITION_FAILED`; docs say `GRID_DOWN` | implemented and verified |
+| F-PE-09 | Low | Meter credit / export settlement rebuilds `PowerState` and drops `lastOutage` | implemented and verified |
+| F-PE-10 | Low | `sell_power_export` / `settle_power_export` exposed with no balance predicate | implemented and verified |
+| F-PE-11 | Low | `NOT_DUE` names `settle_energy_contracts` as its own enabling tool | implemented and verified |
 
 No Critical or High findings. No source was modified during this audit.
 
@@ -132,3 +132,35 @@ No Critical or High findings. No source was modified during this audit.
 - Positive: a day-100 call returns `NOT_DUE` with `settlementDueDay: 365` and an enabling tool that is not itself.
 - Negative: a day-365 call settles as before.
 
+
+---
+
+## Implementation status (2026-12-29)
+
+All eleven findings are implemented and verified. No finding is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-PE-03 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` new `powerExportReceivableCents`; `src/farmbench/engine/scoring.ts` `computeNav` (`exportReceivableCents`) and `deferredSaleExposureCents`; `lat.md/scoring.md` receivable paragraph | `tests/unit/energy-fixes-export.test.ts` → "F-PE-03/F-PE-04 an outage keeps the export receivable in NAV and the meter intact" (8,000 c receivable while `gridUp:false`; `settlePowerExport` still `GRID_DOWN`) |
+| F-PE-04 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` `creditPowerExportMeter` (meters storage even while the grid is down); `settlePowerExport` keeps the `GRID_DOWN` refusal | `tests/unit/metered-export-v6.test.ts` MEX-05 "settling on day 365 during an outage keeps kWh for later payout"; "F-PE-03/F-PE-04 … meter intact" |
+| F-PE-05 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` `domainObservationAlerts` adds the `power:export_meter` alert (kind `finance`, severity medium, `deadlineDay` 365, `enablingTool: 'sell_power_export'`, data kWh/tariff/credit/gridDown); `src/farmbench/tools/registry/diversification.ts` `get_enterprise_status` adds the `powerExport` block (`exportMeterKwh`, `exportTariffCentsPerKwh`, `exportCreditCents`, `exportGridDown`, `settlementDueDay`, `enablingTool`) | `tests/unit/energy-fixes-export.test.ts` → "F-PE-05 a metered balance raises an export alert and status publishes the meter" (alert present with 1,000 kWh / deadline 365; absent with no meter; status publishes the four fields) |
+| F-PE-06 | Low | Implemented and verified | `src/farmbench/engine/power-system.ts` `settlePowerExport` now tests the `(year, creditSequence)` once key and `lastExportSequence` **before** the balance check | `tests/unit/energy-fixes-export.test.ts` → "F-PE-06 a replayed settlement reads ALREADY_SETTLED and a new credit pays once more" (one ledger once-key posting; a fresh credit settles again at 4,000 c) |
+| F-PE-07 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` `sell_power_export` / `settle_power_export` hand-written `inputSchema` advertise `priceCents`, `tariffCentsPerKwh`, `exportKwh` (schema now inherited by `exportToolSchemas()`) | `tests/unit/energy-fixes-export.test.ts` → "F-PE-07 the provider schema advertises priceCents and settlement still uses the tariff" (both schemas expose the three keys; a `priceCents: 99` call echoes `ignoredArgs: ['priceCents']` and still pays 8,000 c) |
+| F-PE-08 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` `settlePowerExportTool` no longer remaps `GRID_DOWN` to `PRECONDITION_FAILED` (the alias still maps `NO_POWER_EXPORT` → `NOTHING_TO_SETTLE`) | `tests/unit/energy-fixes-export.test.ts` "F-03 settlement with the grid down is refused…" (`tool.code === 'GRID_DOWN'`); `tests/unit/metered-export-v6.test.ts` MEX-05 |
+| F-PE-09 | Low | Implemented and verified | `src/farmbench/engine/power-system.ts` `creditPowerExportMeter` and `settlePowerExport` rebuild `PowerState` with `...power`, so `lastOutage` and the outage counters survive | `tests/unit/metered-export-v6.test.ts` (10 tests) and `tests/unit/energy-fixes-export.test.ts` (13 tests) pass with the spread rebuild |
+| F-PE-10 | Low | Implemented and verified | `src/farmbench/tools/registry/diversification.ts` new `exportMeterSurfaceAvailable`, wired as `available` on both `sell_power_export` and `settle_power_export` | `tests/unit/energy-fixes-export.test.ts` → "F-PE-10 the settlement tools are exposed only where a meter can exist" (hidden on the canonical opening; visible with a power seam); `tests/unit/tools/tool-name-surface.test.ts` still 16/16 |
+| F-PE-11 | Low | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts` `settleEnergyContracts` `NOT_DUE` now returns `enablingTool: 'end_phase'` | `tests/unit/energy-fixes-export.test.ts` → "F-PE-11 NOT_DUE names the clock advance, not itself" |
+| F-PE-01 / F-PE-02 | — | Re-verified resolved | — | `get_power_status.exportQuote`, the double-credit once key and the lien gates remain covered by `tests/unit/metered-export-v6.test.ts` (MEX-03, MEX-10, MEX-11) |
+
+### Intentional behaviour changes
+
+- **F-PE-06**: a second `sell_power_export` / `settle_power_export` after a successful settlement now reads `ALREADY_SETTLED` (was `NO_POWER_EXPORT` / `NOTHING_TO_SETTLE`). No cash moves in either case; the once key is still the real guard.
+- **F-PE-08**: the public tool now publishes the engine code `GRID_DOWN` instead of `PRECONDITION_FAILED` with `reason: 'grid_down'`. `lat.md/machinery-labor.md` already documented `GRID_DOWN`.
+- **F-PE-10**: on a farm with neither a power seam nor an energy site, the two settlement tools are no longer listed in `availableToolsForState`; a direct call there is rejected by the dispatcher availability gate (`PHASE_NOT_ALLOWED`) before the handler. Once a meter has existed (the seam persists after settlement) both the `NO_POWER_EXPORT` and `ALREADY_SETTLED` refusals remain reachable.
+- **F-PE-03**: the grid-gated `powerExportQuoteCents.creditCents` is unchanged (0 while `gridDown`); NAV and the deferred-sale exposure now read the state-only `powerExportReceivableCents`.
+
+### Stale tests corrected to the new contract
+
+- `tests/unit/energy-fixes-export.test.ts` F-02: asserted the grid-gated quote credit of 8,000 c during an outage; now asserts `quote.gridDown`/`quote.creditCents === 0` and `powerExportReceivableCents === 8,000`.
+- `tests/unit/energy-fixes-export.test.ts` F-03 and F-03/F-08: `PRECONDITION_FAILED` → `GRID_DOWN`, `NO_POWER_EXPORT`/`NOTHING_TO_SETTLE` on the duplicate → `ALREADY_SETTLED`.
+- `tests/unit/metered-export-v6.test.ts` MEX-05: `PRECONDITION_FAILED` → `GRID_DOWN`.

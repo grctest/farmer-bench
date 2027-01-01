@@ -11,9 +11,17 @@ import type {
 import {
   advanceCompetitorDayEconomics,
   competitorBookedUnitsForPct,
+  competitorDailyOccupancyPct,
   competitorOpeningEconomics,
   npcCapacityNavAdjustmentForArena,
+  npcContractorSharePct,
+  npcMarketPressureBps,
+  npcMarketPressureBpsByCrop,
 } from '../engine/competitor-arena.ts';
+import type {
+  CompetitorArenaState,
+  SharedElevatorSlotState,
+} from '../engine/state/types.ts';
 
 export {
   competitorJitter,
@@ -36,6 +44,7 @@ export interface CompetitorFarm {
   readonly standing: number;
   readonly navCents: number;
   readonly cashCents: number;
+  readonly debtCents?: number;
   readonly lastActionDay: number;
 }
 
@@ -45,6 +54,8 @@ export interface CompetitorArena {
   readonly seed: string;
   readonly day: number;
   readonly competitors: readonly CompetitorFarm[];
+  /** Shared elevator slot projection, so relative NAV prices the same arena occupancy. */
+  readonly elevatorSlots?: readonly SharedElevatorSlotState[];
   /** Caller inputs the engine economics does not read, reported not applied. */
   readonly ignoredArgs?: readonly string[];
 }
@@ -67,7 +78,52 @@ function competitorFarm(
     standing: opening.standing,
     navCents,
     cashCents: opening.cashCents,
+    debtCents: opening.debtCents,
     lastActionDay: 0,
+  };
+}
+
+/**
+ * Projects persisted arena state into the runner/validity competitor arena.
+ * Purpose: one conversion for read sockets and attempt manifests so a
+ * relative-NAV evidence block prices the same arena the run finished with.
+ * Owner: runner competitors.
+ */
+export function competitorArenaFromState(
+  state: CompetitorArenaState | undefined,
+  options: {
+    readonly seed: string;
+    readonly definitions?: readonly CompetitorDefinition[];
+  },
+): CompetitorArena {
+  const definitions = new Map(
+    (options.definitions ?? []).map((definition) => [
+      definition.id,
+      definition,
+    ]),
+  );
+  return {
+    sharedMarketId: state?.sharedMarketId ?? 'arena',
+    seed: options.seed,
+    day: state?.lastUpdateDay ?? 1,
+    ...(state?.elevatorSlots === undefined
+      ? {}
+      : { elevatorSlots: state.elevatorSlots }),
+    competitors: (state?.competitors ?? []).map((row) => ({
+      id: row.id,
+      name: row.name,
+      behaviour: definitions.get(row.id)?.behaviour ?? 'balanced',
+      acres: row.acres,
+      cropIds: [...(row.cropIds ?? [])],
+      labourCrew: row.labourCrew ?? 0,
+      machineCount: row.machineCount ?? 0,
+      contractorCapacityPct: row.contractorCapacityPct ?? 0,
+      standing: row.standing ?? 50,
+      navCents: row.navCents ?? 0,
+      cashCents: row.cashCents ?? 0,
+      ...(row.debtCents === undefined ? {} : { debtCents: row.debtCents }),
+      lastActionDay: row.lastActionDay ?? 0,
+    })),
   };
 }
 
@@ -116,23 +172,32 @@ export function advanceCompetitorArena(
     ...arena,
     day: options.day,
     competitors: arena.competitors.map((competitor) => {
+      // Preview has no year; year 0 with the same day is the engine key.
+      const absoluteDay = options.day - 1;
       const advanced = advanceCompetitorDayEconomics({
         navCents: competitor.navCents,
         cashCents: competitor.cashCents,
         behaviour: competitor.behaviour,
         bookedCapacityUnits: competitorBookedUnitsForPct(
-          competitor.contractorCapacityPct,
+          competitorDailyOccupancyPct(
+            {
+              id: competitor.id,
+              contractorCapacityPct: competitor.contractorCapacityPct,
+            },
+            absoluteDay,
+          ),
         ),
         crew: competitor.labourCrew,
         machineCount: competitor.machineCount,
         cropCount: competitor.cropIds.length,
-        // The preview has no year; year 0 with the same day is the engine key.
+        standing: competitor.standing,
         jitterKey: `${arena.sharedMarketId}:${competitor.id}:0:${options.day}`,
       });
       return {
         ...competitor,
         navCents: advanced.navCents,
         cashCents: advanced.cashCents,
+        standing: advanced.standing,
         lastActionDay: options.day,
       };
     }),
@@ -157,6 +222,10 @@ export interface SharedMarketClearing {
   readonly farmSharePct: number;
   readonly priceCents: number;
   readonly localBasisCents: number;
+  /** Aggregate NPC local-basis pressure applied to this projection, in bps. */
+  readonly npcMarketPressureBps: number;
+  /** Per-crop NPC local-basis pressure applied to this projection, in bps. */
+  readonly npcMarketPressureBpsByCrop: Readonly<Record<string, number>>;
   readonly elevatorCapacityBu: number;
   readonly elevatorQueueBu: number;
   readonly farmAllocationBu: number;
@@ -194,9 +263,16 @@ export function clearSharedMarket(
     totalSupplyBu === 0
       ? 0
       : Math.round((farmSupplyBu / totalSupplyBu) * 10_000) / 100;
-  // Local basis gives back at most 5% per 10,000 bu of combined supply.
+  // Local basis gives back at most 5% per 10,000 bu of combined supply, plus
+  // the bounded NPC arena pressure so the projection quotes the same realised
+  // basis the market pass applies.
+  const npcPressureBps = npcMarketPressureBps(arena);
+  const npcPressureByCrop = npcMarketPressureBpsByCrop(arena);
   const basisImpactPct = Math.min(5, (totalSupplyBu / 10_000) * 0.5);
-  const localBasisCents = -Math.round((basePriceCents * basisImpactPct) / 100);
+  const combinedImpactPct = Math.min(10, basisImpactPct - npcPressureBps / 100);
+  const localBasisCents = -Math.round(
+    (basePriceCents * combinedImpactPct) / 100,
+  );
   const priceCents = Math.max(0, basePriceCents + localBasisCents);
   const capacity = Math.max(0, Math.round(elevatorCapacityBu));
   const farmAllocationBu = Math.min(farmSupplyBu, capacity);
@@ -208,6 +284,8 @@ export function clearSharedMarket(
     farmSharePct,
     priceCents,
     localBasisCents,
+    npcMarketPressureBps: npcPressureBps,
+    npcMarketPressureBpsByCrop: npcPressureByCrop,
     elevatorCapacityBu: capacity,
     elevatorQueueBu: Math.max(0, totalSupplyBu - capacity),
     farmAllocationBu,
@@ -252,6 +330,9 @@ export function shareArenaCapacity(input: SharedCapacityInput): SharedCapacity {
   );
   const labourTotal = baseLabourCrew + npcLabourCrew;
   const contractorTotal = baseContractorCapacityPct + npcContractorCapacityPct;
+  // One split authority: the booking gates and every competitor read quote
+  // `npcContractorSharePct`, so the farm share is its exact complement.
+  const npcSharePct = npcContractorSharePct(arena, baseContractorCapacityPct);
   return {
     npcLabourCrew,
     npcContractorCapacityPct,
@@ -260,10 +341,7 @@ export function shareArenaCapacity(input: SharedCapacityInput): SharedCapacity {
         ? 0
         : Math.round((baseLabourCrew / labourTotal) * 10_000) / 100,
     farmContractorSharePct:
-      contractorTotal === 0
-        ? 0
-        : Math.round((baseContractorCapacityPct / contractorTotal) * 10_000) /
-          100,
+      contractorTotal === 0 ? 0 : Math.round((100 - npcSharePct) * 100) / 100,
   };
 }
 

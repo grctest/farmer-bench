@@ -128,3 +128,43 @@ every claim in this folder is **source-verified**.
 - Runtime probes performed: 0
 - Findings: 2 Medium (AGRO-01, AGRO-02), 5 Low (AGRO-03..AGRO-07)
 - Overall verdict: **Partially functional** (source-verified; not runtime-probed)
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Runtime probes were performed with targeted tests only; no full suite, build or
+live provider was run. The original source-verified evidence above is retained.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` | **29 pass / 0 fail** (138 expect calls) — includes new `AGRO-01`..`AGRO-06` positive/negative regressions and the fixed `AGRO-006` alias assertion |
+| `bun test tests/consultation-conflict.test.ts` | **8 pass / 0 fail** (36 expect calls) — conflict hold, cleared-second-opinion lag, ration gate, reconciliation |
+| `bun test tests/unit/entity-readiness/contractors-accountant.test.ts` | **25 pass / 0 fail** — second-opinion projection path unchanged |
+| `bun test tests/unit/engine/consultation-budget-scope.test.ts` | **8 pass / 0 fail** — budget, cancellation, second opinions |
+| `bun test tests/unit/engine/enh-slice-23b.test.ts` | **5 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-nutritionist.test.ts` | **27 pass / 8 fail** — failures are pre-existing unrelated nutritionist conflict-gate expectations; the changed `NUT-M3` test passes |
+| `bun test tests/unit/contractfixes-consultation.test.ts` | **5 pass / 1 fail** — the failing test is the pre-existing nutritionist conflict-gate case, not this report's agronomist path |
+| `bunx biome check src/farmbench/engine/consultation.ts src/farmbench/tools/registry/field-work-resistance.ts src/farmbench/tools/registry/consultation.ts tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts` | Pass (no errors) |
+| `bunx biome check src/farmbench/engine/state/invariants-extra.ts tests/consultation-conflict.test.ts tests/unit/entity-readiness/contractors-nutritionist.test.ts` | Pre-existing import-sort/formatting errors outside this task's hunks; none introduced by this change |
+| `bunx lat check` | 274 pre-existing repo-wide errors; zero errors reference the added `lat.md/information-programs.md` links (`cropConsultantStanding`, `secondOpinionClearedAt`, `consultEnablingTool`) |
+| `bun run types` | Terminated after 120s (environment-limited; full-project `tsc --noEmit` did not finish quickly) |
+
+### Verified behaviour deltas
+
+- A cleared second opinion now flips the advice alert and `consultEnablingTool`
+  to a callable next tool (`spray_field` for crop, or the stored
+  `recommendedSuggestion` mapping) after its eligible day; a redundant
+  `resolve_second_opinion` returns `PRECONDITION_FAILED`.
+- One free second opinion charges `extension_bulletin.ownerHours` (0.25) at the
+  16h advice seam, refuses `NO_OPERATOR` when exhausted, stamps a 3-day eligible
+  day, and yields the same confidence on later days with the same seed.
+- `manage_consultation action=status` publishes `cropConsultantStanding` as
+  `{ score, band }` only; the crop fee remains 15,000¢; booking moves the
+  `crop_consultant` advisor standing read by `advisorStandingReport`.
+- `fieldId` scopes the crop-consult spray hold; the rejection payload includes
+  `consultId`; unscoped consults still hold every field.
+- Duplicate-brief responses publish `existingId`, `windowDays` and
+  `retryDay`; identical re-asks succeed after the window.

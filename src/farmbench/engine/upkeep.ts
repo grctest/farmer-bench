@@ -3,6 +3,7 @@
  * scheduling, and deferral books debt that later lifts failure rates and
  * haircuts asset value.
  */
+import { absoluteRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { applyEffects } from './effects.ts';
@@ -142,6 +143,8 @@ export interface UpkeepItem {
   readonly dueEndDay: number;
   readonly status: UpkeepStatus;
   readonly deferredFromDay?: number;
+  /** Crop year the deferral started in; absent on legacy saves. */
+  readonly deferredFromYearIndex?: number;
 }
 
 /** Reports whether an item's due window covers the requested day. */
@@ -150,18 +153,37 @@ export function dueWindowOpen(item: UpkeepItem, day: number): boolean {
   return day >= item.dueStartDay && day <= item.dueEndDay;
 }
 
-/** Defers an item, recording the day the clock started running. */
-export function deferUpkeepItem(item: UpkeepItem, day: number): UpkeepItem {
+/** Defers an item, recording the clock day and year the debt started running. */
+export function deferUpkeepItem(
+  item: UpkeepItem,
+  day: number,
+  yearIndex = 0,
+): UpkeepItem {
   assertInteger(day, 'day');
+  assertInteger(yearIndex, 'year index');
   if (item.status === 'done') {
     throw new TypeError(`upkeep item ${item.id} is already complete`);
   }
-  return { ...item, status: 'deferred', deferredFromDay: day };
+  if (!dueWindowOpen(item, day)) {
+    throw new RangeError(
+      `upkeep item ${item.id} is outside its due window on day ${day}`,
+    );
+  }
+  return {
+    ...item,
+    status: 'deferred',
+    deferredFromDay: day,
+    deferredFromYearIndex: yearIndex,
+  };
 }
 
 /** Marks an item complete; the debt clock stops accruing for it. */
 export function completeUpkeepItem(item: UpkeepItem): UpkeepItem {
-  const { deferredFromDay: _ignored, ...rest } = item;
+  const {
+    deferredFromDay: _ignoredDay,
+    deferredFromYearIndex: _ignoredYear,
+    ...rest
+  } = item;
   return { ...rest, status: 'done' };
 }
 
@@ -297,10 +319,12 @@ export function deferralTradeoff(
 /**
  * Sums ledger items into per-category debt totals. Only deferred items carry
  * debt: an item that is done never accrues, and an item still inside its due
- * window has not started the clock.
+ * window has not started the clock. When `currentDay` is supplied, deferred
+ * items whose due window still covers that day are excluded from accrual.
  */
 export function upkeepDebtByCategory(
   items: readonly UpkeepItem[],
+  currentDay?: number,
 ): Record<UpkeepCategory, number> {
   const totals = Object.fromEntries(
     UPKEEP_CATEGORIES.map((category) => [category, 0]),
@@ -309,9 +333,9 @@ export function upkeepDebtByCategory(
     if (!(item.category in totals)) {
       throw new RangeError(`unknown upkeep category: ${item.category}`);
     }
-    if (item.status === 'deferred') {
-      totals[item.category] += item.debtPoints;
-    }
+    if (item.status !== 'deferred') continue;
+    if (currentDay !== undefined && dueWindowOpen(item, currentDay)) continue;
+    totals[item.category] += item.debtPoints;
   }
   return totals;
 }
@@ -354,16 +378,22 @@ export const UPKEEP_ACCRUAL_CENTS_PER_POINT_WEEK = 100;
 export function upkeepTimeWeightedDebtPoints(
   items: readonly UpkeepItem[],
   currentDay: number,
+  currentYearIndex = 0,
 ): number {
   assertInteger(currentDay, 'current day');
+  assertInteger(currentYearIndex, 'current year index');
+  const currentAbsoluteDay = absoluteRunDay(currentYearIndex, currentDay);
   let total = 0;
   for (const item of items) {
     if (item.status !== 'deferred') continue;
-    const fromDay = item.deferredFromDay ?? currentDay;
-    total += deferredDebtPoints(
-      item.debtPoints,
-      Math.max(0, currentDay - fromDay),
+    if (dueWindowOpen(item, currentDay)) continue;
+    if (item.deferredFromDay === undefined) continue;
+    const fromYearIndex = item.deferredFromYearIndex ?? currentYearIndex;
+    const elapsedDays = Math.max(
+      0,
+      currentAbsoluteDay - absoluteRunDay(fromYearIndex, item.deferredFromDay),
     );
+    total += deferredDebtPoints(item.debtPoints, elapsedDays);
   }
   return total;
 }
@@ -378,13 +408,17 @@ export function postUpkeepTimeWeightedAccrual(
 ): FarmState {
   const items = state.upkeep?.items ?? [];
   if (items.length === 0) return state;
-  const base = upkeepDebtByCategory(items);
+  const base = upkeepDebtByCategory(items, clock.day);
   const baseTotal = Object.values(base).reduce(
     (total, points) => total + points,
     0,
   );
   if (baseTotal <= 0) return state;
-  const weighted = upkeepTimeWeightedDebtPoints(items, clock.day);
+  const weighted = upkeepTimeWeightedDebtPoints(
+    items,
+    clock.day,
+    clock.yearIndex,
+  );
   const incremental = weighted - baseTotal;
   if (incremental <= 0) return state;
   const accrualCents = Math.round(

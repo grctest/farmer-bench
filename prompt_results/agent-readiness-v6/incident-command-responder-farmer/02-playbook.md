@@ -104,3 +104,11 @@ Supporting constants (`emergency-response.ts`):
 ## Findings in this stage
 
 - **F113-07 (Low):** the provider schema does not enumerate kind or action ids.
+
+---
+
+## Implementation status (2026-12-31)
+
+Audit verdict above is the pre-remediation snapshot. Every finding in this stage is
+now **Implemented and verified**; see [README.md](README.md) and
+[findings-and-fixes.md](findings-and-fixes.md) for current status and evidence.

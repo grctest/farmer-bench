@@ -159,3 +159,46 @@ Re-derived from the current tree on 2026-12-28. Evidence class is
 - Prior report contents were replaced: this run re-derives every finding from
   the current tree.
 - Runtime probes were not performed; `stage-12` records the missing evidence.
+
+## Implementation status
+
+Every finding below is now implemented and verified in the current tree
+(2026-12-30). Verification commands and results are recorded in
+[verification.md](verification.md); the regression suite lives in
+`tests/unit/entity-readiness/animals-feedlot-cattle.test.ts`.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| FL-01 | High | Implemented and verified | `src/farmbench/engine/calibrated-livestock.ts#SPECIES_ID_ALIASES` (`beef_feedlot: 'feedlot'`) | `FL-01 species alias` tests: alias resolution and `buyLivestock` OK; unknown alias unchanged |
+| FL-02 | High | Implemented and verified | `src/farmbench/engine/livestock-processing.ts#carcassLotCents` (new shared helper); `src/farmbench/tools/registry/markets.ts` (`send_to_processing` now calls `carcassLotCents`); `src/farmbench/tools/livestock/registry-livestock-depth.ts` (`processor_delivery` calls `carcassLotCents` for per-lb meat products, adds the `cullClassForHerd` NOT_READY gate for feedlot, publishes `basePayoutCents`) | `FL-02 carcass outlet parity` tests: same per-head carcass basis on both outlets (± rounding), 400 kg pen refused `NOT_READY` with no cash or head change |
+| FL-03 | High | Implemented and verified | `src/farmbench/engine/livestock-ration.ts#FEEDLOT_PLACEMENT_AGE_DAYS`, `FEEDLOT_PHASES`, `feedlotPhaseForDaysOnFeed`, `cattlePhaseForHerd`, `cattleDeclaredPhase`; `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`; `src/farmbench/tools/livestock/registry-livestock.ts` (`feedLivestock` persists the placement phase when omitted) | `FL-03 nightly phase discipline` tests: days-on-feed bands reach grower/finisher inside 180 days, starter mid-finish pays 0.8, omitting the phase does not bypass the night check |
+| FL-04 | Medium | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts` (`buy_livestock` `facilityId` description; `get_livestock_guide` publishes `facilities` with capacity and `isCfo`, the catalog THI forecast and feedlot prerequisites); `src/farmbench/tools/registry/housing.ts` (`get_herd_guide` also publishes the catalog `facilities`) | `FL-04 pre-purchase facility disclosure` tests: both feedlot facilities published with 600/1000 capacity and CFO flags; both facility ids accepted by `buy_livestock`; `get_herd_guide` publishes the facility catalog; description names cattle facilities |
+| FL-05 | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#penBeddingConditionPct` (manure-derived feedlot pen condition when no predation seam is registered), `penConditionGainFactor` | `FL-05 pen condition without the predation seam` tests: stale pen is `muddy` with factor 0.85; mucked-out pen is `clean` with 1.0 |
+| FL-06 | Low | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts` (`manage_livestock` description now derives the registered action list from `ALL_MANAGE_LIVESTOCK_ACTIONS` and documents the `issue_vet_script` prerequisite) | `FL-06 manage_livestock description` tests: description contains `call_vet`, `processor_delivery`, `issue_vet_script`; unknown action still `VALIDATION_ERROR` |
+| FL-07 | Low | Implemented and verified | `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` defaults `grade` to `'standard'` | `FL-07 delivery acceptance default grade` tests: feedlot delivery carries the derived `prime` grade; grade-less acceptance emits `standard`, not `A` |
+| FL-08 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock` asserts living (active/absent-status) individual rows equal `herd.head` (sentinel tables excluded) | `FL-08 head and individual invariant` tests: matching table passes; head greater than living rows throws `TypeError` |
+| FL-09 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` re-exports `callVetLivestock` from `engine/livestock/call-vet.ts`; `prompts/plan-prompt/animals-04-feedlot-cattle.md` anchor corrected | `FL-09 callVetLivestock anchor` test: re-export is the engine symbol |
+
+### Intentional behaviour changes
+
+- `manage_livestock action=processor_delivery` now refuses a feedlot pen that
+  `cullClassForHerd` marks `not_ready`, matching `send_to_processing`.
+- For per-pound meat products (feedlot `graded-carcass`, swine `pork`, broiler
+  `meat-chicken`), `processor_delivery` settles on the carcass-lb basis
+  (`MEAT_DRESSING_SHARE`) instead of live pounds × 0.74; feedlot payouts move
+  to the same basis as `send_to_processing` and `process_livestock`.
+- Feedlot feed phases are measured in days on feed (starter 0–60, grower
+  61–120, finisher 121+); omitting the phase defaults the pen to the placement
+  starter band instead of bypassing the nightly phase check.
+- `processorDeliveryAcceptance` defaults an omitted `carcassGrade` to
+  `'standard'` (a beef grade) instead of `'A'`.
+- `assertStateInvariants` now throws when `herd.head` disagrees with the
+  living rows of a non-sentinel `herd.individuals` table.
+
+### Artifacts not regenerated
+
+Golden/reference artifacts were not regenerated (per instructions). Any
+golden/year-reference hash covering feedlot phase gain or
+`processor_delivery` payout for feedlot/broiler herds may be stale because
+those payouts and phase multipliers intentionally changed; re-baseline them
+with the normal `golden:update`/`reference:year` workflow outside this audit.

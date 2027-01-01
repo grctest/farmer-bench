@@ -44,3 +44,12 @@ loop and crashes the tick.
 - F-SP-05 (zoned stand not projected → replant advice null)
 - F-SP-06 (High: zoned stands escape crusting emergence loss)
 - F-SP-07 (Critical: unguarded `NO_REPLANT_WINDOW` throw → harness crash)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-06: the zoned agronomy quality builder applies
+`cropWeatherStressForStand` per zone (physical quality × `crustEmergenceFactor`, plus
+emerged/crust telemetry) — verified with a crusting-texture test. F-SP-05: replant advice
+now reads zone stands. F-SP-07: replants past the remaining-GDD window are refused at
+ticket time and the scheduler no longer throws out of the tick. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

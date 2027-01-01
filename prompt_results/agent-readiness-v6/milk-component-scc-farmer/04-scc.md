@@ -67,3 +67,11 @@ only at ≥ 750k (MC-05, High). The tool descriptions still advertise a stale
 - `run_herd_diagnostic kind=scc` setting `mastitis: 0` on a clean test can clear a
   previously recorded case count; worth confirming intent (not separately ranked).
 - No runtime probe of the schedule→diagnostic→treatment→sale chain was run.
+
+## Post-remediation (2026-12-31)
+
+- **MC-05 — fixed:** collect now passes `MILK_SCC_THRESHOLDS.limit` (750) to
+  `milkAndBlock`; the 450k penalty band collects as `OK` and 750k dumps as
+  `SCC_DUMPED`. The stale `200k/400k` description text was updated.
+- **MC-11 — fixed:** an SCC diagnostic stamps
+  `componentTestYearIndex`/`componentTestDay` on the herd.

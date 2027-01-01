@@ -1,20 +1,20 @@
 {
   "preTick": {
-    "gridStatusLiveGridIsNull": true,
+    "gridStatusLiveGridIsNull": false,
     "navGrowingCrops": 0
   },
   "midRun": {
     "day": 2,
     "gridQualityDay1": {
-      "qDay": 0.9748328328132629,
+      "qDay": 0.9747165170244882,
       "qDayByZone": {
-        "Z-01": 0.974833,
-        "Z-02": 0.974833
+        "Z-01": 0.974717,
+        "Z-02": 0.974715
       }
     },
     "warmZoneMean": {
-      "first": 138.22602106565958,
-      "second": 138.22602106565958,
+      "first": 135.75231830649324,
+      "second": 135.75231830649324,
       "stats": {
         "version": 4,
         "entries": 1,
@@ -43,10 +43,10 @@
       "ticks": 8
     },
     "gridQuality": {
-      "qDay": 0.9697822728753088,
+      "qDay": 0.9693340770497958,
       "qDayByZone": {
-        "Z-01": 0.969782,
-        "Z-02": 0.969782
+        "Z-01": 0.969334,
+        "Z-02": 0.969334
       },
       "day": 2
     },
@@ -60,18 +60,18 @@
       "staleEntries": 1
     },
     "rereadZoneMean": {
-      "preTickCached": 138.22602106565958,
-      "postTickCached": 135.12604547972208,
-      "freshZoneMean": 135.12604547972208,
+      "preTickCached": 135.75231830649324,
+      "postTickCached": 132.65234272055574,
+      "freshZoneMean": 132.65234272055574,
       "coherent": true,
       "valueChanged": true
     },
     "inventory": {
       "zoneMoistureMm": {
-        "Z-01": 135.12604547972208,
-        "Z-02": 135.1704338761318
+        "Z-01": 132.65234272055574,
+        "Z-02": 132.6321215217496
       },
-      "fieldQDayCell0": 0.9730952978134155
+      "fieldQDayCell0": 0.9727907776832581
     }
   },
   "agentVisibility": {
@@ -79,19 +79,24 @@
       "cache": {
         "scope": "world-2",
         "version": 8,
-        "bumps": 8
+        "entries": 12,
+        "hits": 4,
+        "misses": 13,
+        "bumps": 8,
+        "lastBumpReason": "tick:night:2",
+        "staleEntries": 1
       },
       "zoneMoistureMm": {
-        "Z-01": 135.12604547972208,
-        "Z-02": 135.1704338761318
+        "Z-01": 132.65234272055574,
+        "Z-02": 132.6321215217496
       },
-      "lodFieldQDay": 0.9697822728753088,
+      "lodFieldQDay": 0.9693340770497958,
       "qDayByZone": {
-        "Z-01": 0.969782,
-        "Z-02": 0.969782
+        "Z-01": 0.969334,
+        "Z-02": 0.969334
       }
     },
-    "fieldStatusMentionsQDay": false
+    "fieldStatusMentionsQDay": true
   },
   "navSensitivity": {
     "flat": {
@@ -99,14 +104,14 @@
         "Z-01": 1,
         "Z-02": 1
       },
-      "growingCrops": 96
+      "growingCrops": 160000
     },
     "low": {
       "qDayByZone": {
         "Z-01": 0.2,
         "Z-02": 0.2
       },
-      "growingCrops": 20
+      "growingCrops": 32000
     }
   }
 }

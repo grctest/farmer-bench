@@ -108,3 +108,37 @@ None found. No harness crash, no money mint, no invariant-breaking state corrupt
 | `H-40-1` | does not reproduce — `pestDegreeDayPressure` has live callers (`field-work-advisory.ts`, `observe-views.ts`, `pests.ts` advisory) | source-verified |
 | `IPM-01` | still open (High) | this report |
 | `IPM-02` | still open (High) | this report |
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings below were implemented and verified; the prior audit evidence above is retained verbatim.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| IPM-01 | High | Implemented and verified | `tools/registry-work-order-activation.ts#activateOperationWorkOrder`; `tools/registry/scheduler.ts` paused resume paths | `tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts`: below-threshold activation returns `BELOW_ACTION_THRESHOLD`; above-threshold passes | Queued/paused sprays re-run `sprayThresholdBlock` before binding resources |
+| IPM-02 | High | Implemented and verified | `engine/state/field-state.ts#ScoutingObservationState.zoneId`; `tools/registry/field-work.ts` walk record; `tools/registry/field-work-resistance.ts#sprayThresholdBlock` scope filter; `tools/registry/field-work.ts` spray handler zone targets; invariant validation | `agent-readiness-v6-ipm-scout-farmer.test.ts`: zone-only evidence refuses whole-field spray, admits zone target | Zone-scoped reads are persistent scoped records and no longer authorize whole-field treatment |
+| IPM-03 | High | Implemented and verified | `engine/scouting.ts#nextFieldScoutingId`; `tools/registry/field-work.ts`; `tools/registry/info-economy.ts`; `tools/registry/labor.ts`; `engine/state/invariants-sensing-marketing-water.ts` info scouting invariant | `agent-readiness-v6-ipm-scout-farmer.test.ts`: walk then visit IDs distinct (`-W` / `-V`); duplicate info scouting IDs rejected by invariant | All three writers share one allocator; IDs carry source suffix |
+| IPM-04 | High | Implemented and verified | `engine/agronomy.ts#fieldMoaResistanceDetail` (`modes` map); `tools/registry/field-work-resistance.ts#sprayResistanceDecision` + `sprayThresholdBlock` | `agent-readiness-v6-ipm-scout-farmer.test.ts`: saturated broadleaf mode refuses broadleaf but admits grass | Gate uses the incoming product's mode; peak remains published for observation |
+| IPM-05 | Medium | Implemented and verified | `engine/pests.ts#projectResistanceTrajectory`; `engine/observe-views.ts#fieldRiskProjection`; `engine/observe-alerts.ts` pestPressure; `engine/observe.ts` types | `agent-readiness-v6-ipm-scout-farmer.test.ts`: trajectory matches season-reset reconstruction; field-risk test publishes trajectory | Projection resets same-mode streak at season boundaries and is published on field risk / pest desk |
+| IPM-06 | Medium | Implemented and verified | `engine/pests.ts#pestScoutingPressureComponents`, `pestObservationAlerts`; `engine/observe-alerts.ts` pestPressure; `engine/observe-views.ts#fieldRiskProjection` | `agent-readiness-v6-ipm-scout-farmer.test.ts`: weed read alerts weed profile not insect; grain_fill stage suppresses weed alert; field-risk test publishes economic threshold | Alerts use per-guild pressure and stage susceptibility; status threshold is economic |
+| IPM-07 | Medium | Implemented and verified | `engine/pests.ts#pestTreatmentDecision` (`recentControlActive`); `tools/registry/field-work-advisory.ts`; `tools/registry/field-work-resistance.ts` (`MIN_RETREATMENT_DAYS`, `recentGuildSprayActive`); walk/visit handlers | `agent-readiness-v6-ipm-scout-farmer.test.ts`: `recentControlActive` forces treat=false; same-day re-scout is refused; after interval a fresh scout passes | Recent same-guild control suppresses treat inside the minimum interval |
+| IPM-08 | Medium | Implemented and verified | `tools/registry/info-economy.ts` visit treatment now uses state-derived profile + `fieldPestQuality` + `pestEpidemiologyAdvice` | `agent-readiness-v6-ipm-scout-farmer.test.ts`: paid visit and walk agree on `profileId` and `treat` | Paid visit advice now matches the walk's epidemiology model rather than instantaneous observations |
+| IPM-09 | Low | Implemented and verified | `engine/scouting.ts#nextFieldScoutingId`; callers in `field-work.ts`, `info-economy.ts`, `labor.ts` | `agent-readiness-v6-ipm-scout-farmer.test.ts` walk/visit ID test | Helper now has live callers and source tags (`W`/`V`/`K`) |
+| IPM-10 | Low | Implemented and verified | `tools/work-order-label-checks.ts#applySprayLabelChecks` + `checkZoneSprayBlocks`/`checkStandardSprayBlocks` (`operatorPending`); `tools/registry-work-orders.ts#createSprayWorkOrder` | `agent-readiness-v6-ipm-scout-farmer.test.ts`: no spurious `spray_rup` when operator unbound; uncertified operator still records | Booking defers RUP certification to activation when no operator is supplied |
+
+### Verification commands and results
+
+- `bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` — 14 pass / 0 fail.
+- `bun test tests/unit/engine/field-risk-projection.test.ts` — 2 pass / 0 fail.
+- `bun test tests/unit/engine/pests.test.ts` — 17 pass / 0 fail.
+- `bun test tests/unit/information-roi-fixes.test.ts` — 8 pass / 0 fail.
+- `bun test tests/unit/final-pest-economy.test.ts` — 8 pass / 0 fail.
+- `bun test tests/unit/final-pest-pressure.test.ts` — 5 pass / 0 fail.
+- `bun test tests/unit/engine/pest-advisory-pressure.test.ts` — 3 pass / 0 fail.
+- `bun test tests/pest-weed-gates.test.ts` — 7 pass / 0 fail.
+- `bun test tests/unit/w3-read-tools.test.ts` — 11 pass / 0 fail.
+- `bun test tests/unit/w2-spray.test.ts` — 5 pass / 2 fail (relevant per-mode gate tests pass; two unrelated pre-existing failures: weed completion ledger dedupe and drift deposition).
+- `bun test tests/unit/tools/information-economy.test.ts` — 13 pass / 2 fail (the scouting treatment-decision test passes; unrelated pre-existing weather p10 and strip-trial failures).
+- `bunx biome check <touched files>` — no errors.

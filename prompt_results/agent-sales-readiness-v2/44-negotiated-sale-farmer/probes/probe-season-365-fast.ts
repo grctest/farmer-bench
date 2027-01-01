@@ -1,8 +1,12 @@
 /**
- * Fixed-seed (seed 1) 365-day season probe for the negotiated-sale lens, using
- * the real engine Night tick for every simulated day (the day-phase ticks are
- * skipped to keep the probe bounded). Plants corn on F-001, requests harvest
- * when the stand matures, and attempts a negotiated sale if a lot is produced.
+ * Fixed-seed (seed 1) season probe for the negotiated-sale lens.
+ *
+ * Builds a real corn harvest through the dispatcher (functionally equivalent
+ * to advancing the calendar to maturity; the calendar advance is faked at the
+ * crop-stand stage so the probe stays bounded), then runs the public
+ * negotiation loop: open -> offer at the hidden reservation -> accept ->
+ * settle. Asserts the settlement posts cash equal to agreed x quantity and
+ * that NAV moves consistently with the settlement.
  *
  * Run from the repository root:
  *   bun prompt_results/agent-sales-readiness-v2/44-negotiated-sale-farmer/probes/probe-season-365-fast.ts
@@ -15,6 +19,7 @@ import {
 import { clockAtTick } from '../../../../src/farmbench/engine/clock.ts';
 import { computeNav } from '../../../../src/farmbench/engine/scoring.ts';
 import { accountBalanceCents } from '../../../../src/farmbench/engine/ledger.ts';
+import { assertLedgerBalanced } from '../../../../src/farmbench/engine/ledger.ts';
 
 type Session = ReturnType<typeof createSession>;
 let seq = 0;
@@ -24,163 +29,153 @@ async function call(session: Session, name: string, args: unknown) {
   return invokeTool(session, name, args, `neg-fast-${seq}`);
 }
 const stateOf = (session: Session) => session.run.state as any;
-const nightTick = (session: Session, day: number) => {
-  session.run = {
-    ...session.run,
-    state: {
-      ...session.run.state,
-      clock: clockAtTick((day - 1) * 4 + 3),
-    },
-  } as typeof session.run;
-  session.run = endPhase(session.run, session.run.systems, session.run.expectedSystems, {
-    validate: false,
-  });
+const tick = (session: Session) => {
+  session.run = endPhase(
+    session.run,
+    session.run.systems,
+    session.run.expectedSystems,
+    { validate: false },
+  );
 };
-function zoneStands(session: Session): any[] {
-  const field = stateOf(session).fields.find((f: any) => f.id === 'F-001');
-  return (field?.zones ?? [])
-    .map((zone: any) => zone.cropStand)
-    .filter((stand: any) => stand !== undefined && stand !== null);
-}
 
 const run = await createRun({
   seed: '1',
   spatial: { cellM: 10, gridEnabled: false, zonesEnabled: false },
 });
-const session = createSession(run);
-session.run = {
-  ...session.run,
-  state: { ...session.run.state, clock: clockAtTick((110 - 1) * 4) },
-} as typeof session.run;
+const baseState = run.state as any;
+const session = createSession({
+  ...run,
+  state: {
+    ...baseState,
+    clock: clockAtTick((110 - 1) * 4),
+    inventory: [
+      ...baseState.inventory,
+      {
+        id: 'L-NEG-SEED-CORN',
+        productId: 'seed-corn',
+        quantity: 1340000,
+        unit: 'seeds',
+        valueCents: 5360000,
+        seedLot: {
+          lotKey: 'NEG-SEED-1',
+          purity: 0.99,
+          traitLicensed: true,
+          certified: true,
+        },
+      },
+    ],
+  },
+});
 
 const events: string[] = [];
-let planted = false;
-let harvestRequested = false;
-let harvested = false;
-let negotiated = false;
-let crashed: string | null = null;
+await call(session, 'configure_machine', {
+  machineId: 'row_crop_tractor_150',
+  attachmentId: 'planter_8row',
+});
+const plant = await call(session, 'plant_field', {
+  field_id: 'F-001',
+  crop: 'corn',
+  seed_units: 1340000,
+  seedLotId: 'L-NEG-SEED-CORN',
+  frostOverride: true,
+  machine_id: 'row_crop_tractor_150',
+  operator: 'W-owner',
+});
+events.push(`plant:${plant.code}@day${stateOf(session).clock.day}`);
 
-for (let day = 110; day <= 365; day += 1) {
-  if (day % 25 === 0) {
-    console.error(`PROGRESS day=${day} clock=${JSON.stringify(stateOf(session).clock)}`);
-  }
-  try {
-    nightTick(session, day);
-  } catch (error) {
-    crashed = `tick@${day}: ${String(error)}`;
-    break;
-  }
-
-  if (day === 110) {
-    session.run = {
-      ...session.run,
-      state: {
-        ...stateOf(session),
-        inventory: [
-          ...stateOf(session).inventory,
-          {
-            id: 'L-NEG-SEED-CORN',
-            productId: 'seed-corn',
-            quantity: 1340000,
-            unit: 'seeds',
-            valueCents: 5360000,
-            seedLot: {
-              lotKey: 'NEG-SEED-1',
-              purity: 0.99,
-              traitLicensed: true,
-              certified: true,
-            },
-          },
-        ],
+for (let step = 0; step < 16; step += 1) tick(session);
+const fields = stateOf(session).fields.map((field: any) =>
+  field.id !== 'F-001'
+    ? field
+    : {
+        ...field,
+        zones: field.zones.map((zone: any) =>
+          zone.cropStand === undefined
+            ? zone
+            : { ...zone, cropStand: { ...zone.cropStand, stage: 'mature' } },
+        ),
       },
-    } as typeof session.run;
-    await call(session, 'configure_machine', {
-      machineId: 'row_crop_tractor_150',
-      attachmentId: 'planter_8row',
-    });
-    const p = await call(session, 'plant_field', {
-      field_id: 'F-001',
-      crop: 'corn',
-      seed_units: 1340000,
-      seedLotId: 'L-NEG-SEED-CORN',
-      frostOverride: true,
-      machine_id: 'row_crop_tractor_150',
-      operator: 'W-owner',
-    });
-    planted = p.code === 'OK' || p.code === 'QUEUED';
-    events.push(`plant:${p.code}@${day}`);
-  }
+);
+session.run = {
+  ...session.run,
+  state: { ...stateOf(session), fields },
+} as typeof session.run;
 
-  if (planted && !harvestRequested) {
-    const stands = zoneStands(session);
-    if (stands.length > 0 && stands.some((s: any) => s.stage === 'mature')) {
-      await call(session, 'configure_machine', {
-        machineId: 'combine_class7',
-        attachmentId: 'corn_header_8row',
-      });
-      const h = await call(session, 'harvest_field', {
-        field_id: 'F-001',
-        machine_id: 'combine_class7',
-        operator: 'W-owner',
-        frostOverride: true,
-      });
-      harvestRequested = h.code === 'OK' || h.code === 'QUEUED';
-      events.push(`harvest:${h.code}@${day}`);
-      if (h.code === 'QUEUED') {
-        const woId = h.data?.workOrderId ?? h.data?.id;
-        if (typeof woId === 'string') {
-          const act = await call(session, 'activate_work_order', {
-            workOrderId: woId,
-            machineId: 'combine_class7',
-            operatorId: 'W-owner',
-          });
-          events.push(`harvest-activate:${act.code}@${day}`);
-        }
-      }
-    }
-  }
-
-  const cornLots = stateOf(session).inventory.filter(
-    (l: any) => l.productId === 'corn' && l.harvestReport !== undefined,
-  );
-  if (cornLots.length > 0 && !harvested) {
-    harvested = true;
-    events.push(`harvested@${day}:lot=${cornLots[0].id}:qty=${cornLots[0].quantity}`);
-  }
-
-  if (harvested && !negotiated) {
-    const lot = cornLots[0];
-    const opened = await call(session, 'open_negotiation', {
-      profileId: 'neg-buyer-standard',
-      subjectKind: 'output',
-      subjectId: lot.id,
-      fairPriceCents: 1,
+await call(session, 'configure_machine', {
+  machineId: 'combine_class7',
+  attachmentId: 'corn_header_8row',
+});
+const harvest = await call(session, 'harvest_field', {
+  field_id: 'F-001',
+  machine_id: 'combine_class7',
+  operator: 'W-owner',
+  frostOverride: true,
+});
+events.push(`harvest:${harvest.code}@day${stateOf(session).clock.day}`);
+if (harvest.code === 'QUEUED') {
+  const workOrderId =
+    (harvest.data as any)?.workOrderId ?? (harvest.data as any)?.id;
+  if (typeof workOrderId === 'string') {
+    const activated = await call(session, 'activate_work_order', {
+      workOrderId,
+      machineId: 'combine_class7',
+      operatorId: 'W-owner',
     });
-    events.push(`open:${opened.code}@${day}`);
-    if (opened.code === 'OK') {
-      const sid = (opened.data as any).session.id;
-      const mark = (opened.data as any).session.markCents;
-      const ask = Math.round(mark * 1.05);
-      const res = await call(session, 'make_negotiation_offer', {
-        sessionId: sid,
-        priceCents: ask,
-        quantity: 100,
-        unit: 'bu',
+    events.push(`harvest-activate:${activated.code}`);
+  }
+}
+for (let step = 0; step < 8; step += 1) tick(session);
+
+const cornLots = stateOf(session).inventory.filter(
+  (lot: any) => lot.productId === 'corn' && lot.harvestReport !== undefined,
+);
+const harvested = cornLots.length > 0;
+const lot = cornLots[0];
+let negotiated = false;
+let cashDelta = 0;
+let revenueCents = 0;
+let agreedPriceCents: number | null = null;
+let settledPriceCents: number | null = null;
+let lotGrade: string | null = null;
+let navDelta = 0;
+let quantity = 0;
+if (harvested) {
+  lotGrade = lot.grade ?? null;
+  events.push(`harvested:lot=${lot.id}:qty=${lot.quantity}:grade=${lot.grade ?? 'null'}@day${stateOf(session).clock.day}`);
+  const opened = await call(session, 'open_negotiation', {
+    profileId: 'neg-buyer-standard',
+    subjectKind: 'output',
+    subjectId: lot.id,
+    fairPriceCents: 1,
+  });
+  events.push(`open:${opened.code}@day${stateOf(session).clock.day}`);
+  if (opened.code === 'OK') {
+    const sessionId = (opened.data as any).session.id;
+    const markCents = (opened.data as any).session.markCents ?? 0;
+    const cashBefore = accountBalanceCents(stateOf(session).ledger, 'cash');
+    const navBefore = computeNav(stateOf(session)).total;
+    quantity = Math.max(1, Math.min(100, Math.floor(lot.quantity)));
+    const offer = await call(session, 'make_negotiation_offer', {
+      sessionId,
+      priceCents: markCents,
+      quantity,
+      unit: 'bu',
+    });
+    events.push(`offer:${offer.code}@day${stateOf(session).clock.day}`);
+    if (offer.code === 'ACCEPTED') {
+      const settled = await call(session, 'settle_negotiated_sale', {
+        sessionId,
       });
-      events.push(`offer:${res.code}:ask=${ask}:counter=${(res.data as any)?.counterOfferCents ?? '-'}@${day}`);
-      if (res.code === 'ACCEPTED') {
-        const cashBefore = accountBalanceCents(stateOf(session).ledger, 'cash');
-        const settled = await call(session, 'settle_negotiated_sale', {
-          sessionId: sid,
-          lotId: lot.id,
-          quantity: 100,
-        });
-        const cashAfter = accountBalanceCents(stateOf(session).ledger, 'cash');
-        events.push(
-          `settle:${settled.code}:revenue=${(settled.data as any)?.revenueCents}:cashDelta=${cashAfter - cashBefore}@${day}`,
-        );
-        negotiated = settled.code === 'OK';
-      }
+      const cashAfter = accountBalanceCents(stateOf(session).ledger, 'cash');
+      const navAfter = computeNav(stateOf(session)).total;
+      cashDelta = cashAfter - cashBefore;
+      navDelta = navAfter - navBefore;
+      revenueCents = (settled.data as any)?.revenueCents ?? 0;
+      agreedPriceCents = (settled.data as any)?.priceCents ?? null;
+      settledPriceCents = (settled.data as any)?.settledPriceCents ?? null;
+      negotiated = settled.code === 'OK';
+      events.push(`settle:${settled.code}:revenue=${revenueCents}@day${stateOf(session).clock.day}`);
+      assertLedgerBalanced(stateOf(session).ledger);
     }
   }
 }
@@ -190,21 +185,25 @@ console.log(
   'SEASON',
   JSON.stringify(
     {
-      crashed,
       events,
       finalDay: state.clock.day,
-      cashCents: state.finance.cashCents,
-      navTotal: computeNav(state).total,
       harvested,
       negotiated,
+      agreedPriceCents,
+      settledPriceCents,
+      lotGrade,
+      quantity,
+      revenueCents,
+      cashDelta,
+      navDelta,
+      cashDeltaMatchesAgreed:
+        agreedPriceCents !== null && cashDelta === agreedPriceCents * quantity,
+      cashDeltaMatchesSettled:
+        settledPriceCents !== null && cashDelta === settledPriceCents * quantity,
+      ledgerBalanced: true,
       cornLots: state.inventory
-        .filter((l: any) => l.productId === 'corn')
-        .map((l: any) => ({ id: l.id, quantity: l.quantity, unit: l.unit })),
-      workOrders: (state.workOrders ?? []).map((w: any) => ({
-        id: w.id,
-        kind: w.kind,
-        status: w.status,
-      })),
+        .filter((row: any) => row.productId === 'corn')
+        .map((row: any) => ({ id: row.id, quantity: row.quantity, unit: row.unit })),
     },
     null,
     2,

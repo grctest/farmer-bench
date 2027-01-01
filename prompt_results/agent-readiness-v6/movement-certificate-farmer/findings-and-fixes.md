@@ -279,3 +279,185 @@ material agent friction) · Low (localized schema/doc/helper drift).
   slices to 255 before prepending, so the 256-row invariant holds (deterministic
   check: 1 purchase + 300 transfers → 256 rows with the purchase preserved).
 
+
+---
+
+## Implementation status (2026-12-31)
+
+Regression suite: `tests/unit/agent-readiness-v6-movement-certificate-farmer.test.ts`
+(20 tests, all passing). Evidence command results are recorded in
+[verification.md](verification.md).
+
+### MC-1 — High: movement chain-audit write is a silent no-op — **Implemented and verified**
+
+- **Current-source verification**: `movementFollowup` in
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts` already calls
+  `recordChainAudit` with `evidenceTool: 'file_report'` (allowed by the
+  `livestock-herd/records` duty) after appending the transfer row, and
+  `chain-audit.ts#stateDerivedDutyEvidence` supports the persisted movement.
+- **Files/symbols**: `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup`;
+  `src/farmbench/engine/chain-audit.ts#recordChainAudit` (verified unchanged).
+- **Regression/evidence**: `MC-1 movement writes chain-audit evidence` (positive:
+  a legal movement makes `livestock-herd/records` `complete` in `get_chain_audit`;
+  negative: a stubbed `record_chain_audit` with no movement stays `missing`).
+- **Behavior change**: none beyond the current source contract (state-derived
+  evidence only; caller status alone cannot forge a complete row).
+
+### MC-2 — High: livestock/dairy/apiary chain duties can never complete — **Implemented and verified**
+
+- **Current-source verification**: `chain-audit.ts#stateDerivedDutyEvidence`
+  already derives evidence from persisted livestock, dairy and apiary state for
+  every non-crop duty, so `chainAuditReport.traceable` is reachable.
+- **Files/symbols**: `src/farmbench/engine/chain-audit.ts#dutyEvidenceFor`,
+  `#stateDerivedDutyEvidence` (verified unchanged).
+- **Regression/evidence**: `MC-2 non-crop chain duties are state-derived`
+  (`livestock-herd/records`, `livestock-herd/market`, `dairy-day/milk` complete
+  from persisted state); `tests/unit/engine/chain-audit-reachability.test.ts`
+  (11 pass, including all 31 duties and `auditReady`).
+- **Behavior change**: none beyond current source contract.
+
+### MC-3 — High: evasion fine lost on the product-sale outlet — **Implemented and verified**
+
+- **Current-source verification**: `livestockProductGateBlock` returns
+  `{ state: gate.state, block, evasionFineCents, evasionFinePosted }` and the
+  caller reassigns `state` after an allowed gate, so the gate-posted
+  unreported-movement fine persists on `sell_product`.
+- **Files/symbols**: `src/farmbench/tools/livestock/registry-livestock-sales.ts#livestockProductGateBlock`,
+  `#sellLivestockProduct` (verified unchanged).
+- **Regression/evidence**: `MC-3 product-sale outlet keeps the evasion fine`
+  (evading layer flock egg sale posts exactly one `Unreported movement fine`
+  posting, echoes `evasionFineCents: 25000`, and marks the movement id).
+- **Behavior change**: none beyond current source contract.
+
+### MC-4 — Medium: arrival standstill invisible to the dedicated standstill read — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/livestock-reportable.ts#standstillStatus`
+  now takes an optional clock ordinal and includes the state-derived six-day
+  arrival standstill plus `quarantineUntilDay` (with `arrivalStandstill` and
+  `quarantineUntilDay` detail fields). Callers updated:
+  `src/farmbench/tools/registry/foundation.ts#herdStatus` and
+  `get_livestock_movements` handler,
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts#standstillFollowup`,
+  and `src/farmbench/engine/livestock-movements.ts#movementReport`.
+- **Regression/evidence**: `MC-4 dedicated standstill reads include arrival and
+  quarantine` (day-2 purchase reports `active:true, daysRemaining:5,
+  movementBlocked:true` through `standstill_status`, `get_herd_status` and
+  `get_livestock_movements`; a no-purchase herd stays inactive).
+- **Intentional behavior change**: dedicated standstill reads now report the
+  arrival block and bought-in quarantine, not only a disease quarantine.
+
+### MC-5 — Medium: no verification action samples movement records — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/verification.ts#movementEvidenceAudit`
+  (new), `#verificationFieldsFor` (`movementEvidenceOk`,
+  `movementEvidenceReasons`); `src/farmbench/engine/compliance.ts#auditMovementRecords`
+  (new, called from `#auditComplianceFilings`) prices failed movement evidence
+  under the `movement_records` schedule; `src/farmbench/tools/registry/records.ts#get_verification_status`
+  publishes the unmet `movement_evidence` prerequisite.
+- **Regression/evidence**: `MC-5 movement evidence is sampled from persisted
+  records` (a movement + complete chain passes; a premises-only chain stub is
+  detected; a deleted movement row fails the annual movement audit and posts a
+  `movement_records` fine).
+- **Intentional behavior change**: the verification read now derives movement
+  evidence from `herd.movements`/`certificateForHerd` instead of trusting a
+  chain-audit status string, and the annual audit can price a false movement
+  record claim.
+
+### MC-6 — Medium: movement permit ignores bought-in quarantine and zone geography — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/livestock-movements.ts#issueMovementCertificate`
+  now refuses with `QUARANTINE_BLOCK` when `quarantineUntilDay > ordinal` and
+  applies `movementZoneRefusal` (same persisted radius/farm-zone predicates as
+  the sale gate) and returns a stable `MovementPermitResult.code`/`daysRemaining`;
+  `MovementPermitInput` gained optional `farmState`.
+  `src/farmbench/tools/livestock/registry-livestock-followups.ts#movementFollowup`
+  forwards `farmState` and surfaces the engine code/enabling tool.
+- **Regression/evidence**: `MC-6 movement permit honours quarantine and zone
+  geography` (bought-in quarantine returns `QUARANTINE_BLOCK` with 80 days; a
+  healthy herd sharing premises with an HPAI control-zone flock returns
+  `CONTROL_ZONE_BLOCK`; a cleared herd still receives a certificate).
+- **Intentional behavior change**: a quarantined or zone-blocked herd can no
+  longer be issued a movement permit while sale outlets refuse it.
+
+### MC-7 — Medium: `get_livestock_movements` schema rejects `herdId` — **Implemented and verified**
+
+- **Files/symbols**: provider schema already exposes `herd_id` and
+  `validateToolArgs` accepts `herdId`/`herd_id`; the handler now reads both
+  spellings directly with `stringArgAny(input, 'herdId', 'herd_id')` in
+  `src/farmbench/tools/registry/foundation.ts`.
+- **Regression/evidence**: `MC-7 get_livestock_movements accepts a herd filter`
+  (schema/validation accept both spellings, `herd_id` scopes to one herd, an
+  unknown id returns an empty list).
+- **Behavior change**: both spellings now work even on direct invocation.
+
+### MC-8 — Low: observation calls `arrivalStandstill` without `purchaseOnFile` — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/observe-alerts.ts` — both
+  `arrivalStandstill` call sites now pass `herd.purchaseOnFile`.
+- **Regression/evidence**: `MC-8 observation standstill calls pass purchaseOnFile`
+  (legacy purchase-on-file herd raises `biosecurity:standstill:H-001`; a herd
+  with no purchase stays clear).
+- **Intentional behavior change**: observation alerts now match the sale gate for
+  legacy purchase-only herds.
+
+### MC-9 — Low: stale `MOVEMENT_RECORD_CAP` reference in lat.md — **Implemented and verified**
+
+- **Files/symbols**: `lat.md/nutrient-herd-detail.md` removed both
+  `MOVEMENT_RECORD_CAP` references and documented newest-certificate pinning.
+- **Evidence**: `timeout 180 lat check` emits no diagnostic for
+  `lat.md/nutrient-herd-detail.md` (filtered run returned no matching lines);
+  repository-wide pre-existing lat errors remain elsewhere.
+- **Behavior change**: documentation only.
+
+### MC-10 — Low: `file_report` description does not advertise `movement_records` — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/tools/registry/compliance.ts` — `file_report`
+  description now lists the named requirement ids including `movement_records`;
+  the handler also defaults a movement filing's `applicationDay` from the
+  state-derived first movement day and passes `applicationDay` to
+  `evaluateComplianceFiling`.
+- **Regression/evidence**: `MC-10 file_report advertises movement_records`
+  (description contains the id; filing it returns the movement-based `dueDay`).
+- **Behavior change**: the advertised tool surface now matches the accepted
+  report types.
+
+### MC-11 — Low: movement aliases and observation latest-row certificate drift — **Implemented and verified**
+
+- **Files/symbols**: `MANAGE_LIVESTOCK_ACTIONS` already contains both aliases in
+  `src/farmbench/tools/livestock/registry-livestock.ts`;
+  `src/farmbench/engine/observe-views.ts` now resolves
+  `movementCertificate.certificateId`/`hasCertificate` from
+  `certificateForHerd` rather than the newest movement row.
+- **Regression/evidence**: `MC-11 movement aliases and observation certificate
+  drift` (aliases are advertised; after a legal sale the observation still
+  reports the on-file certificate; a herd with no movements has no certificate
+  block).
+- **Intentional behavior change**: `hasCertificate` now describes the herd-level
+  certificate rather than the newest row's label.
+
+### MC-12 — Medium: movement-record compliance obligation is dormant — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/compliance.ts#firstLivestockMovementDay`
+  (new); `#complianceRequirements` and `#sweepComplianceFilings` derive the
+  `movement_records` application day from persisted movement rows and pass it to
+  `scheduledComplianceDueDay`/`evaluateComplianceFiling`; `file_report` uses the
+  same state-derived day.
+- **Regression/evidence**: `MC-12 movement-records filing is enforced` (a farm
+  with a day-1 movement reports `filing:movement_records` overdue at day 40 and
+  `sweepComplianceFilings` posts the `Compliance penalty: movement_records`
+  posting; a farm with no movements has no requirement).
+- **Intentional behavior change**: the 7,500 c/day (cap 150,000 c) movement
+  filing obligation is now live for farms that actually log movements.
+
+### MC-13 — Medium: bounded history can roll off the only movement certificate — **Implemented and verified**
+
+- **Files/symbols**: `src/farmbench/engine/livestock-movements.ts#appendHerdMovement`
+  now pins both the earliest purchase row and the newest certificate-bearing row
+  through the 256-row window while preserving chronological order and the cap.
+- **Regression/evidence**: `MC-13 bounded history keeps the newest certificate`
+  (purchase + certificate + 300 sale rows keeps `HERD_MOVEMENT_CAP` rows, both
+  pinned rows, and `certificateForHerd` still resolves the certificate; a
+  purchase-only herd still requires a certificate).
+- **Intentional behavior change**: heavy non-certificate traffic can no longer
+  force a spurious `CERTIFICATE_REQUIRED` for a herd whose certificate is on
+  file.

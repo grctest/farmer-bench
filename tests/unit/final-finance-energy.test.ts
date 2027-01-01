@@ -2,6 +2,11 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { CALIBRATED_PROGRAMS } from '../../src/farmbench/engine/calibrated-finance.ts';
+import {
+  DIGESTER_ANNUAL_REVENUE_CENTS,
+  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+  ENERGY_SETTLEMENT_DAYS,
+} from '../../src/farmbench/engine/diversified-enterprises.ts';
 import { crpPaymentDay } from '../../src/farmbench/engine/finance/transfers-night.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
@@ -53,7 +58,7 @@ describe('final energy: export payout honours the lien release', () => {
       };
       const blocked = tool.invoke(pledged, {}, { catalog, seed });
       expect(blocked.code).toBe('SALE_REQUIRES_LIEN_RELEASE');
-      expect(dataOf(blocked)['enablingTool']).toBe('release_lien');
+      expect(dataOf(blocked)['enablingTool']).toBe('pay_off_lien');
       expect(blocked.state).toBe(pledged);
 
       const released: FarmState = {
@@ -98,7 +103,8 @@ describe('final energy: digester status and coproduct reporting', () => {
       string,
       unknown
     >;
-    expect(advisory['advisory']).toBe(true);
+    expect(advisory['advisory']).toBe(false);
+    expect(advisory['enablingTool']).toBe('meter_standalone_generation');
     expect(advisory['creditTool']).toBe('sell_power_export');
   });
 
@@ -106,7 +112,12 @@ describe('final energy: digester status and coproduct reporting', () => {
     const base = buildStartingState(catalog);
     const state: FarmState = {
       ...base,
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 100 })),
+      clock: { ...base.clock, day: ENERGY_SETTLEMENT_DAYS },
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 100,
+        manureKg: 100 * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+      })),
     };
     const built = findTool('build_digester')!.invoke(
       state,
@@ -121,11 +132,17 @@ describe('final energy: digester status and coproduct reporting', () => {
     );
     expect(settled.code).toBe('OK');
     const data = dataOf(settled);
-    expect(data['revenueCents']).toBe(1_000_000);
-    expect(data['flatCashCents']).toBe(1_000_000);
+    expect(data['revenueCents']).toBe(DIGESTER_ANNUAL_REVENUE_CENTS);
+    expect(data['flatCashCents']).toBe(DIGESTER_ANNUAL_REVENUE_CENTS);
+    expect(data['grossRevenueCents']).toBe(DIGESTER_ANNUAL_REVENUE_CENTS);
     expect(data['coproductInventoryCents']).toBeGreaterThan(0);
     expect(data['digestateCoproductCents']).toBe(
       data['coproductInventoryCents'],
+    );
+    expect(data['netCashCents']).toBe(
+      DIGESTER_ANNUAL_REVENUE_CENTS -
+        Number(data['digestateValueCents']) -
+        Number(data['digestateCostCents']),
     );
   });
 });

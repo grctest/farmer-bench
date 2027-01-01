@@ -40,6 +40,12 @@ export interface NoticeState {
   message: string;
   /** Next tool when the code alone would name the wrong action (per-service notices). */
   readonly enablingTool?: string;
+  /**
+   * Explicit event key for this notice, distinct from any collision suffix.
+   * Dedup diagnostics compare this field instead of stripping trailing digits
+   * from the id, which misreads legitimate `-2` collision suffixes.
+   */
+  readonly eventKey?: string;
   /** Neighbour a complaint notice was filed against; response must target this id. */
   neighbourId?: string;
 }
@@ -80,6 +86,31 @@ export interface ScheduledItemState {
   quantity?: number;
   unit?: string;
   inventoryLotId?: string;
+  /** Product lot identity for a cancelled processor pickup restore. */
+  readonly soldProductId?: string;
+  /**
+   * Insurance policy and event identity for a scheduled prevented-planting
+   * payment. Purpose: settlement recomputes the indemnity from the real policy
+   * even when the policy id contains hyphens, without splitting the dedupe key
+   * on the first hyphen. Owner: insurance tool registry. Sync: defaults to the
+   * persisted `pp_claim:` marker for legacy scheduled rows.
+   */
+  readonly policyId?: string;
+  readonly eventId?: string;
+  /**
+   * Fields encumbered by a scheduled prevented-planting payment. Purpose:
+   * prevented planting is field-scoped, so settlement re-checks the same
+   * fields the claim named instead of the whole farm (F-RF-04).
+   */
+  readonly fieldIds?: readonly string[];
+  /** Inventory unit for a cancelled processor pickup restore. */
+  readonly inventoryUnit?: string;
+  /** Inventory book value for a cancelled processor pickup restore. */
+  readonly inventoryBookValueCents?: number;
+  /** Weather shrink (%) applied to a missed pickup's quantity. */
+  readonly shrinkPct?: number;
+  /** True when a missed pickup carried a heat-stress grade downgrade. */
+  readonly gradeDowngrade?: boolean;
   supplierId?: string;
   /** Persisted contractor effect class; recorded-only bookings never move grain. */
   readonly effectKind?: 'recorded_only' | 'field_effect';
@@ -95,6 +126,7 @@ export interface ScheduledItemState {
     readonly weekIndex: number;
     readonly crewDays: number;
     readonly acres: number;
+    readonly startDay?: number;
     readonly endDay: number;
     readonly ratePerAcreCents: number;
     readonly boundaryId?: string;
@@ -103,6 +135,24 @@ export interface ScheduledItemState {
     readonly seedUnits?: number;
     readonly seedUnit?: string;
     readonly seedLotId?: string;
+    /**
+     * Combine header and bounded machine settings locked at booking time so
+     * the Night pass prices the same loss/dock physics as an immediate hire.
+     */
+    readonly headerId?: string;
+    readonly cylinderConcaveMm?: number;
+    readonly fanRpm?: number;
+    readonly groundSpeedKph?: number;
+    readonly rotorSpeedRpm?: number;
+    readonly sieveOpeningMm?: number;
+    /** Explicit harvest-gate acknowledgements carried from the booking call. */
+    readonly trafficOverride?: boolean;
+    readonly frostOverride?: boolean;
+    /** Validated shallow-tillage settings for a booked `till` pass. */
+    readonly depthCm?: number;
+    readonly passes?: number;
+    /** Forage storage the booked baling pass will place the bale lot in. */
+    readonly storageId?: string;
   };
   /**
    * True for a parturition row that is only a due-date forecast. Purpose: real
@@ -135,4 +185,12 @@ export interface EventState {
   readonly severity: 'low' | 'medium' | 'high';
   readonly affectedSystems: readonly string[];
   readonly targetMachineId?: string;
+  /**
+   * NCA-04: every machine/structure the event actually damaged in this tick.
+   * Purpose: a non-crop event claim must cite real asset damage, not only a
+   * machine-targeting event id.
+   */
+  readonly damagedAssetIds?: readonly string[];
+  /** Total recorded condition/resale write-down cents for the event. */
+  readonly damageWriteDownCents?: number;
 }

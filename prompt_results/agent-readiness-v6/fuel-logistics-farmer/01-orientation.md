@@ -60,3 +60,12 @@ Context: source-only pass, no seed bound. Defaults from source: opening
 reachable through the combined public surface, but the dedicated capacity
 constraint readout is disconnected and pending fuel visibility is split across
 three tools with one wrong kind literal.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** `get_action_capacity` publishes per-order
+`governingConstraints` (fuel-buffer names `enablingTool: 'refuel'`) and a
+`fuelBuffer` summary (F-04); `get_machinery_status` publishes `yardDieselL`,
+`yardCapacityL`, `pendingDeliveries` and `dieselQuoteCentsPerL` (F-11);
+`get_input_market` counts `fuel_delivery` in-transit rows (F-07); and
+`observation.v6.logistics.pendingInputs` filters `input_delivery` (F-08).

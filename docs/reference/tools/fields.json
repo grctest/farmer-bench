@@ -1,0 +1,69 @@
+[
+  {
+    "name": "configure_field_grid",
+    "description": "Sets the per-field LOD ceiling (maxGridMB) and/or requested raster cell size (cellM: 1, 5 or 10 m) for a field, attaching the standard zone layout when the field has none. Returns the resulting LOD decision preview: the finest cellM that fits the cap (1 -> 5 -> 10), the projected memory in MB and the non-null downgrade warning. The grid re-allocates on the next phase tick and a GRID_LOD_DOWNGRADE notice lands in the morning observation when coarsened. Wall cost: cellM 1 on the 40-acre F-001 is 161,800 cells and costs seconds per simulated day, so an agent budget can request cellM 5 or 10 (or a lower maxGridMB) to cut tick time at a disclosed fidelity downgrade.",
+    "domain": "fields",
+    "action": "configure_field_grid",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "configure_field_gridInput",
+      "description": "Sets the per-field LOD ceiling (maxGridMB) and/or requested raster cell size (cellM: 1, 5 or 10 m) for a field, attaching the standard zone layout when the field has none. Returns the resulting LOD decision preview: the finest cellM that fits the cap (1 -> 5 -> 10), the projected memory in MB and the non-null downgrade warning. The grid re-allocates on the next phase tick and a GRID_LOD_DOWNGRADE notice lands in the morning observation when coarsened. Wall cost: cellM 1 on the 40-acre F-001 is 161,800 cells and costs seconds per simulated day, so an agent budget can request cellM 5 or 10 (or a lower maxGridMB) to cut tick time at a disclosed fidelity downgrade.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cellM": {
+          "type": "integer",
+          "enum": [
+            1,
+            5,
+            10
+          ],
+          "description": "Requested raster cell size in metres (1, 5 or 10)."
+        },
+        "cell_m": {
+          "type": "number"
+        },
+        "fieldId": {
+          "type": "string",
+          "description": "Field id to configure.",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "description": "Snake-case alias of fieldId.",
+          "maxLength": 65536
+        },
+        "maxGridMB": {
+          "type": "number",
+          "minimum": 0.001,
+          "maximum": 4096,
+          "description": "Per-field memory ceiling in MB for the LOD guard (default 256)."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "configure_field_gridOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

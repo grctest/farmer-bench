@@ -3,6 +3,16 @@ import { describe, expect, test } from 'bun:test';
 import { uniqueNoticeId } from '../../../src/farmbench/core/ids.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
+  MAX_PERSISTED_NOTICES,
+  pruneNoticeHistory,
+} from '../../../src/farmbench/engine/notice-retention.ts';
+import {
+  assertNoticeStableIdReemission,
+  noticeDedupReport,
+} from '../../../src/farmbench/engine/state/invariants-notice-dedup.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
@@ -57,5 +67,53 @@ describe('unique notice ids', () => {
     expect(new Set(etaNotices.map((notice) => notice.id)).size).toBe(2);
     const advanced = await invokeTool(session, 'end_phase', {});
     expect(advanced.ok).toBe(true);
+  });
+
+  test('collision suffixes are distinct events, not re-emission twins', () => {
+    const notices = [{ id: 'NOTICE-X' }, { id: 'NOTICE-X-2' }];
+    expect(noticeDedupReport(notices).suffixedTwins).toEqual([]);
+    expect(() =>
+      assertNoticeStableIdReemission('NOTICE-X', notices),
+    ).not.toThrow();
+  });
+
+  test('an explicit event key that changed id is still caught', () => {
+    const notices = [
+      { id: 'NOTICE-X', eventKey: 'EVENT-X' },
+      { id: 'NOTICE-X-2', eventKey: 'EVENT-X' },
+    ];
+    expect(noticeDedupReport(notices).suffixedTwins).toHaveLength(1);
+    expect(() => assertNoticeStableIdReemission('EVENT-X', notices)).toThrow(
+      /changed its notice id/,
+    );
+  });
+
+  test('the Night tick bounds retained notice history', async () => {
+    const run = await createRun({ seed: 'notice-retention' });
+    const many = Array.from(
+      { length: MAX_PERSISTED_NOTICES + 25 },
+      (_, index) => ({
+        id: `N-RET-${String(index).padStart(4, '0')}`,
+        day: (index % 365) + 1,
+        yearIndex: 0,
+        phase: 'morning' as const,
+        code: 'ROUTINE_EVENT',
+        message: `retained notice ${index}`,
+      }),
+    );
+    const nightState = {
+      ...run.state,
+      clock: { ...run.state.clock, phase: 'night' as const },
+      notices: many,
+    } as FarmState;
+    expect(pruneNoticeHistory(nightState).notices).toHaveLength(
+      MAX_PERSISTED_NOTICES,
+    );
+    const next = runTick(nightState, [], undefined, undefined, {
+      allowPartialSystems: true,
+      validate: false,
+    });
+    expect(next.notices).toHaveLength(MAX_PERSISTED_NOTICES);
+    expect(next.notices[0]?.id).toBe(many[25]?.id);
   });
 });

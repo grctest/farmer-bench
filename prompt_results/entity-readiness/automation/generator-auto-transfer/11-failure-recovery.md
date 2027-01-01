@@ -52,3 +52,7 @@ and two Low drift findings remain.
   resolution.
 - **F-05 (Low):** resale credits equipment only at proceeds, stranding book
   value.
+
+**Post-implementation (2026-12-30):** F-02, F-04, and F-05 are implemented and
+verified; recovery tools are blocker-derived and resale retires book value.
+See `findings-and-fixes.md#Implementation status`.

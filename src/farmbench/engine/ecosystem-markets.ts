@@ -2,7 +2,7 @@
 import { ECOSYSTEM_PRACTICE_REQUIRED_ACTIONS } from '../catalog/ecosystem-markets.ts';
 import type { EcosystemProgram } from '../catalog/schemas.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
-import type { SimClock } from './clock.ts';
+import { clockAtTick, type SimClock } from './clock.ts';
 import { type ImageryOrder, imageryFresh } from './imagery.ts';
 import { infoDate } from './info-state.ts';
 import {
@@ -71,6 +71,9 @@ export function allocateEcosystemRecordId(state: FarmState): {
 /** Catalog contract years are multi-year; this option settles inside a season. */
 export const ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS = 1;
 
+/** Permanence breach claws back this multiple of the settled credit payment. */
+export const ECOSYSTEM_EARLY_EXIT_CLAWBACK_MULTIPLIER = 2;
+
 // @lat: [[marketing-channels#Marketing channels#Ecosystem markets]]
 /** Provisional annual credit yield per acre by programme kind. */
 export const ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR: Readonly<
@@ -108,6 +111,57 @@ export function ecosystemShortTermProgram(
     ...program,
     contract_years: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
   };
+}
+
+/**
+ * Published catalogue view of ecosystem programs for option pickers and
+ * enrollment discovery. Derived from the same catalog rows the enrollment and
+ * sales paths quote from, so a card never invents a rate, term or tool the
+ * enrollment does not honour.
+ */
+export function ecosystemProgramCatalogueRows(
+  programs: readonly EcosystemProgram[],
+): readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: string;
+  readonly practice: string;
+  readonly creditUnit: string;
+  readonly creditPriceCents: number;
+  readonly registryFeeCentsPerAcre: number;
+  readonly contractYears: number;
+  readonly creditRatePerAcreYear: number;
+  readonly eligibleCropIds: readonly string[];
+  readonly requiredActions: readonly string[];
+  readonly enrollmentPrerequisite: string;
+  readonly enablingTool: string;
+  readonly seasonContractYears: number;
+  readonly seasonEnablingTool: string;
+  readonly permanenceYears: number;
+  readonly earlyExitClawbackMultiplier: number;
+}[] {
+  return programs.map((program) => ({
+    id: program.id,
+    name: program.name,
+    kind: program.kind,
+    practice: program.practice,
+    creditUnit: program.credit_unit,
+    creditPriceCents: program.credit_price_cents,
+    registryFeeCentsPerAcre: program.registry_fee_cents_per_acre,
+    contractYears: program.contract_years,
+    creditRatePerAcreYear: ECOSYSTEM_CREDIT_RATE_PER_ACRE_YEAR[program.kind],
+    eligibleCropIds: [...program.eligible_crop_ids],
+    requiredActions: [...requiredActionsForPractice(program.practice)],
+    // Both enrollment tools require the completed practice and its filed
+    // operations-log entry for the current crop year before charging a fee.
+    enrollmentPrerequisite:
+      'complete the practice work order and file its operations-log entry, then enroll, then verify',
+    enablingTool: 'enroll_ecosystem_market',
+    seasonContractYears: ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS,
+    seasonEnablingTool: 'enroll_ecosystem_market_season',
+    permanenceYears: program.permanence_years,
+    earlyExitClawbackMultiplier: ECOSYSTEM_EARLY_EXIT_CLAWBACK_MULTIPLIER,
+  }));
 }
 
 /** Evidence a verifier must attach to a practice inspection. */
@@ -225,6 +279,7 @@ export function ecosystemEnrollmentRecord(
     contractYears,
     termYears: contractYears,
     ...(input.fieldId === undefined ? {} : { fieldId: input.fieldId }),
+    cropId: input.cropId,
     practice: input.practice,
     creditUnit: input.program.credit_unit,
     status: 'enrolled',
@@ -249,15 +304,45 @@ export function ecosystemEnrollmentTermYears(
 }
 
 /**
+ * Practices whose enrolled stand may legitimately be replaced by a
+ * cover/habitat crop without invalidating the field's eligible crop claim.
+ */
+const COVER_PRACTICES: ReadonlySet<string> = new Set([
+  'cover_crop',
+  'habitat_strip',
+]);
+
+/**
+ * True when the field's current crop stand contradicts the enrolled crop.
+ * A field with no stand (opening, post-harvest, terminated) never conflicts;
+ * cover and habitat programs may also run over a cover-mix stand.
+ */
+function cropStandConflicts(
+  field: FarmState['fields'][number],
+  practice: string,
+  cropId: string | undefined,
+): boolean {
+  if (cropId === undefined || cropId.length === 0) return false;
+  const stand = field.cropStand;
+  if (stand === undefined) return false;
+  if (stand.cropId === cropId) return false;
+  if (COVER_PRACTICES.has(practice) && stand.cropId === 'cover_mix') {
+    return false;
+  }
+  return true;
+}
+
+/**
  * True when one filed action on the inspected field is real practice evidence:
  * either the operator filed it directly, or it is corroborated by a completed
- * work order on the field. A typed log sentence with no bound order is a note,
- * not evidence of the practice, and never earns credits.
+ * work order on the field completed inside the claim year. A prior season's
+ * work order cannot substantiate this year's credits.
  */
 function practiceEvidenceAction(
   state: FarmState,
   fieldId: string,
   action: string,
+  yearIndex: number = state.clock.yearIndex,
 ): boolean {
   return (state.extendedSystems?.operationsLog ?? []).some((entry) => {
     if (
@@ -265,21 +350,24 @@ function practiceEvidenceAction(
       entry.targetId !== fieldId ||
       // Practice evidence is per-year: a prior season's filed work cannot
       // substantiate this year's credits from inside the retention window.
-      entry.yearIndex !== state.clock.yearIndex
+      entry.yearIndex !== yearIndex
     ) {
       return false;
     }
-    if (entry.filedByAgent) return true;
-    if (entry.workOrderId === undefined) return false;
+    if (entry.workOrderId === undefined) return entry.filedByAgent;
     const order = state.workOrders.find(
       (candidate) => candidate.id === entry.workOrderId,
     );
-    return (
-      order !== undefined &&
-      order.status === 'complete' &&
-      order.operation === action &&
-      order.fieldId === fieldId
-    );
+    if (
+      order === undefined ||
+      order.status !== 'complete' ||
+      order.operation !== action ||
+      order.fieldId !== fieldId
+    ) {
+      return false;
+    }
+    const completed = clockAtTick(order.lastProgressTick ?? order.createdTick);
+    return completed.yearIndex === yearIndex;
   });
 }
 
@@ -307,6 +395,8 @@ export function ecosystemEvidenceValid(
     (candidate) => candidate.id === evidence.fieldId,
   );
   if (field === undefined || record.acres > field.acres) return false;
+  // The enrolled crop must not contradict the field's current stand.
+  if (cropStandConflicts(field, record.practice, record.cropId)) return false;
   return evidence.loggedActions.every((action) =>
     practiceEvidenceAction(state, evidence.fieldId, action),
   );
@@ -328,14 +418,63 @@ export function requiredActionsForPractice(
   return [];
 }
 
+/**
+ * Current-year filed-evidence count and required actions for one record. Uses
+ * the same per-year `practiceEvidenceAction` gate as the verifier so an
+ * observation or read tool can never report more evidence than verification
+ * would accept.
+ */
+export function ecosystemEvidenceSummaryForState(
+  state: FarmState,
+  record: Pick<EcosystemMarketRecordState, 'fieldId' | 'practice'>,
+): {
+  readonly evidenceLogged: number;
+  readonly requiredActions: readonly string[];
+} {
+  const requiredActions = requiredActionsForPractice(record.practice);
+  const fieldId = record.fieldId ?? '';
+  if (fieldId.length === 0 || requiredActions.length === 0) {
+    return { evidenceLogged: 0, requiredActions };
+  }
+  const evidenceLogged = (state.extendedSystems?.operationsLog ?? []).filter(
+    (entry) =>
+      requiredActions.includes(entry.action) &&
+      entry.targetId === fieldId &&
+      practiceEvidenceAction(state, fieldId, entry.action),
+  ).length;
+  return { evidenceLogged, requiredActions };
+}
+
+/** Completed current-year work orders on the field that corroborate a required action. */
+function corroboratingWorkOrdersFor(
+  state: FarmState,
+  fieldId: string,
+  requiredActions: readonly string[],
+  yearIndex: number,
+): readonly FarmState['workOrders'][number][] {
+  return state.workOrders.filter((order) => {
+    if (
+      order.status !== 'complete' ||
+      order.fieldId !== fieldId ||
+      !requiredActions.includes(order.operation)
+    ) {
+      return false;
+    }
+    const completed = clockAtTick(order.lastProgressTick ?? order.createdTick);
+    return completed.yearIndex === yearIndex;
+  });
+}
+
 /** Field-and-practice check for an enrollment or verification claim. */
 export function ecosystemFieldPracticeEligible(
   state: FarmState,
   input: {
     readonly fieldId?: string;
+    readonly cropId?: string;
     readonly acres: number;
     readonly practice: string;
     readonly loggedActions?: readonly string[];
+    readonly yearIndex?: number;
   },
 ): { readonly ok: boolean; readonly reasons: readonly string[] } {
   const reasons: string[] = [];
@@ -349,8 +488,28 @@ export function ecosystemFieldPracticeEligible(
     reasons.push('unknown_field');
   } else if (input.acres > field.acres) {
     reasons.push('acres_exceed_field');
+  } else if (cropStandConflicts(field, input.practice, input.cropId)) {
+    reasons.push('crop_stand_mismatch');
   }
+  const yearIndex = input.yearIndex ?? state.clock.yearIndex;
   const requiredActions = requiredActionsForPractice(input.practice);
+  // A completed work order that corroborates the practice must itself cover the
+  // enrolled acreage: a one-acre token pass cannot certify a forty-acre claim.
+  const corroboratingOrders = corroboratingWorkOrdersFor(
+    state,
+    input.fieldId ?? '',
+    requiredActions,
+    yearIndex,
+  );
+  const coveredAcres = corroboratingOrders.reduce(
+    (sum, order) => sum + order.acres,
+    0,
+  );
+  if (corroboratingOrders.length > 0 && coveredAcres < input.acres) {
+    reasons.push(
+      `insufficient_practice_coverage:${coveredAcres}_of_${input.acres}`,
+    );
+  }
   // Practice evidence is either an operator-filed log entry or an auto-logged
   // entry corroborated by a completed work order; free-text notes are
   // deliberately excluded from this seam. Both gates read this same set.
@@ -359,7 +518,12 @@ export function ecosystemFieldPracticeEligible(
       (entry) =>
         requiredActions.includes(entry.action) &&
         entry.targetId === input.fieldId &&
-        practiceEvidenceAction(state, input.fieldId ?? '', entry.action),
+        practiceEvidenceAction(
+          state,
+          input.fieldId ?? '',
+          entry.action,
+          yearIndex,
+        ),
     )
     .map((entry) => ({
       action: entry.action,
@@ -385,17 +549,44 @@ function ecosystemRecordActive(record: EcosystemMarketRecordState): boolean {
   );
 }
 
+/**
+ * True when a recorded contract still covers the target crop year. Purpose:
+ * a 3-5 year catalog enrollment occupies every year through `endsYearIndex`,
+ * so a guard that only compared `startedYearIndex` would let a second program
+ * onto the same field in the following season.
+ */
+function ecosystemRecordCoversYear(
+  record: EcosystemMarketRecordState,
+  yearIndex: number,
+  day?: number,
+): boolean {
+  const endYear = record.endsYearIndex ?? record.startedYearIndex;
+  if (yearIndex < record.startedYearIndex || yearIndex > endYear) return false;
+  // A term that ends mid-year releases the field on its last day, so a record
+  // already expired at the claim day is not an active conflict.
+  if (
+    yearIndex === endYear &&
+    day !== undefined &&
+    record.endsDay !== undefined &&
+    day >= record.endsDay
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /** Finds the active ecosystem record already claiming a field-year. */
 export function ecosystemStackingConflict(
   records: readonly EcosystemMarketRecordState[] | undefined,
   fieldId: string,
   yearIndex: number,
+  day?: number,
 ): EcosystemMarketRecordState | undefined {
   return (records ?? []).find(
     (record) =>
       ecosystemRecordActive(record) &&
       record.fieldId === fieldId &&
-      record.startedYearIndex === yearIndex,
+      ecosystemRecordCoversYear(record, yearIndex, day),
   );
 }
 
@@ -405,13 +596,14 @@ export function ecosystemEnrollmentDuplicate(
   programId: string,
   fieldId: string,
   yearIndex: number,
+  day?: number,
 ): EcosystemMarketRecordState | undefined {
   return (records ?? []).find(
     (record) =>
       ecosystemRecordActive(record) &&
       record.programId === programId &&
       record.fieldId === fieldId &&
-      record.startedYearIndex === yearIndex,
+      ecosystemRecordCoversYear(record, yearIndex, day),
   );
 }
 
@@ -426,6 +618,7 @@ export function ecosystemEnrollmentGuards(
   programId: string,
   fieldId: string,
   yearIndex: number,
+  day?: number,
 ):
   | { readonly ok: true }
   | {
@@ -438,6 +631,7 @@ export function ecosystemEnrollmentGuards(
     programId,
     fieldId,
     yearIndex,
+    day,
   );
   if (duplicate !== undefined) {
     return {
@@ -446,7 +640,7 @@ export function ecosystemEnrollmentGuards(
       existingRecordId: duplicate.id,
     };
   }
-  const conflict = ecosystemStackingConflict(records, fieldId, yearIndex);
+  const conflict = ecosystemStackingConflict(records, fieldId, yearIndex, day);
   if (conflict !== undefined) {
     return {
       ok: false,
@@ -576,7 +770,13 @@ export function ecosystemSettlementOnceKey(
     : `ecosystem:${record.fieldId}:${yearIndex}`;
 }
 
-/** Verifies an enrolled record and issues credits, or rejects a failed practice. */
+/**
+ * Verifies an enrolled record and issues credits, or rejects a failed practice.
+ * @deprecated Public tools must call `verifyEcosystemCreditsFromState`, which
+ * resolves filed evidence against live state. When a state is supplied here the
+ * state-backed evidence gate is still enforced, so this legacy helper cannot be
+ * used as an evidence bypass.
+ */
 export function verifyEcosystemCredits(
   input: EcosystemVerificationInput,
 ): EcosystemMarketRecordState {
@@ -590,7 +790,8 @@ export function verifyEcosystemCredits(
   if (
     !input.practiceVerified ||
     (input.evidence !== undefined &&
-      !ecosystemEvidenceValid(input.evidence, input.record))
+      !ecosystemEvidenceValid(input.evidence, input.record, input.state)) ||
+    (input.state !== undefined && input.evidence === undefined)
   ) {
     return { ...input.record, status: 'rejected', creditsIssued: 0 };
   }
@@ -608,9 +809,9 @@ export function verifyEcosystemCredits(
     years,
     uncertainty,
   );
-  return {
+  const verified = {
     ...input.record,
-    status: 'verified',
+    status: 'verified' as const,
     creditsIssued,
     creditUnit: input.program.credit_unit,
     measurementUncertaintyPct: uncertainty,
@@ -621,6 +822,9 @@ export function verifyEcosystemCredits(
     lastVerificationYearIndex: input.yearIndex,
     lastVerificationDay: input.day,
   };
+  // A successful retry clears a prior retryable failure marker.
+  delete (verified as { rejectionReason?: string }).rejectionReason;
+  return verified;
 }
 
 /** Enrolls a record on the one-season contract option for in-season settlement. */
@@ -666,11 +870,7 @@ export function verifyEcosystemCreditsForYear(
   if (!ecosystemEvidenceValid(input.evidence, input.record)) {
     return {
       ...input.record,
-      status: 'rejected',
-      creditsIssued: 0,
       rejectionReason: 'invalid_evidence',
-      lastVerificationYearIndex: input.yearIndex,
-      lastVerificationDay: input.day,
     };
   }
   const records = input.records ?? input.state?.ecosystemMarkets?.records;
@@ -679,6 +879,7 @@ export function verifyEcosystemCreditsForYear(
       records.filter((candidate) => candidate.id !== input.record.id),
       claimFieldId,
       input.yearIndex,
+      input.day,
     );
     if (conflict !== undefined) {
       return {
@@ -697,13 +898,11 @@ export function verifyEcosystemCreditsForYear(
     (input.state === undefined ||
       ecosystemSoilTestEvidence(input.state, claimFieldId) === undefined)
   ) {
+    // A missing soil test can be cured inside the year: leave the record
+    // enrolled and unlatch the verification year so a later retry succeeds.
     return {
       ...input.record,
-      status: 'rejected',
-      creditsIssued: 0,
       rejectionReason: 'missing_soil_test',
-      lastVerificationYearIndex: input.yearIndex,
-      lastVerificationDay: input.day,
     };
   }
   const advisory =
@@ -773,6 +972,28 @@ export function verifyEcosystemCreditsFromState(
     };
   }
   if (!ecosystemEvidenceValid(evidence, record, state)) {
+    // A malformed or mismatched evidence call is a caller error, not proof the
+    // practice failed: do not persist a rejected status or latch the year, so
+    // a corrected retry can still verify the paid enrollment.
+    return {
+      record,
+      accepted: false,
+      reasons: ['invalid_evidence'],
+    };
+  }
+  const claim = ecosystemFieldPracticeEligible(state, {
+    ...(evidence === undefined ? {} : { fieldId: evidence.fieldId }),
+    ...(record.cropId === undefined ? {} : { cropId: record.cropId }),
+    acres: record.acres,
+    practice: record.practice,
+    yearIndex: state.clock.yearIndex,
+    loggedActions:
+      evidence?.loggedActions ??
+      verificationEvidenceForState(state, 'dig_check').loggedActions,
+  });
+  if (!claim.ok) {
+    // A substantive practice failure is the audited outcome: latch the year so
+    // the rejected enrollment stays rejected rather than being re-verifyable.
     return {
       record: {
         ...record,
@@ -781,21 +1002,6 @@ export function verifyEcosystemCreditsFromState(
         lastVerificationYearIndex: state.clock.yearIndex,
         lastVerificationDay: state.clock.day,
       },
-      accepted: false,
-      reasons: ['invalid_evidence'],
-    };
-  }
-  const claim = ecosystemFieldPracticeEligible(state, {
-    ...(evidence === undefined ? {} : { fieldId: evidence.fieldId }),
-    acres: record.acres,
-    practice: record.practice,
-    loggedActions:
-      evidence?.loggedActions ??
-      verificationEvidenceForState(state, 'dig_check').loggedActions,
-  });
-  if (!claim.ok) {
-    return {
-      record: { ...record, status: 'rejected', creditsIssued: 0 },
       accepted: false,
       reasons: claim.reasons,
     };
@@ -807,6 +1013,7 @@ export function verifyEcosystemCreditsFromState(
     ),
     claimFieldId,
     state.clock.yearIndex,
+    state.clock.day,
   );
   if (conflict !== undefined) {
     return {
@@ -848,8 +1055,11 @@ export function verifyEcosystemCreditsFromState(
     ...(evidence === undefined ? {} : { evidence }),
   });
   if (verified.rejectionReason !== undefined) {
+    const retryable = verified.rejectionReason === 'missing_soil_test';
     return {
-      record: { ...verified, status: 'rejected', creditsIssued: 0 },
+      record: retryable
+        ? verified
+        : { ...verified, status: 'rejected', creditsIssued: 0 },
       accepted: false,
       reasons: [verified.rejectionReason],
     };
@@ -1089,16 +1299,21 @@ export function ecosystemPermanenceClawback(input: {
   if (input.record.status !== 'verified') {
     return { clawbackCents: 0, status: 'verified', reason: 'none' };
   }
+  // Clawbacks recover money that was actually paid: an unsettled credit is
+  // still a receivable in NAV and must never be clawed back at 2x.
+  const settled = ecosystemCreditsSettled(input.record);
+  const paid = settled
+    ? ecosystemCreditPaymentCents(
+        input.program,
+        input.record.creditsIssued ?? 0,
+      )
+    : 0;
   if (
     input.record.permanenceYears !== undefined &&
     input.yearsHeld < input.record.permanenceYears
   ) {
-    const paid = ecosystemCreditPaymentCents(
-      input.program,
-      input.record.creditsIssued ?? 0,
-    );
     return {
-      clawbackCents: paid * 2,
+      clawbackCents: paid * ECOSYSTEM_EARLY_EXIT_CLAWBACK_MULTIPLIER,
       status: 'cancelled',
       reason: 'permanence_breach',
     };
@@ -1110,10 +1325,6 @@ export function ecosystemPermanenceClawback(input: {
   if (!Number.isFinite(reversal) || reversal > 100) {
     throw new RangeError('reversal percentage must be in [0, 100]');
   }
-  const paid = ecosystemCreditPaymentCents(
-    input.program,
-    input.record.creditsIssued ?? 0,
-  );
   return {
     clawbackCents: Math.round((paid * reversal) / 100),
     status: 'cancelled',

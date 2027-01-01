@@ -104,3 +104,34 @@ All 24 files cited by the prompt exist: `calibrated-livestock`, `forage`, `ledge
 - Every anchor was read directly from the current `src/` tree; `lat.md/` docs were used to locate owners and were re-checked against source where they disagreed (e.g. prompt says `allocateSequentialShares`; source uses proportional shares; `lat.md` cites `allocateProportionalShares`).
 - No `bun test`, check chain, provider call or public-dispatcher probe was executed.
 - Evidence classes: `source-verified` only. No `runtime-probed` claims.
+
+## Remediation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-ration-fcr-farmer.test.ts` | **14 pass, 0 fail** — RF-02, RF-03, RF-04, RF-05, RF-06, RF-07, RF-08, RF-09, RF-10, RF-11 regressions |
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` | **17 pass, 0 fail** — includes the updated cold-day reserves fixture |
+| `bun test tests/ration-copper-safety.test.ts` | **7 pass, 0 fail** — copper profile gating and feed-hazard catalog |
+| `bun test tests/unit/agent-readiness-v6-feed-hazard-auditor-farmer.test.ts` | **11 pass, 0 fail** — opt-in schema admission and hazard lot wiring |
+| `bun test tests/unit/tools/registry-wave13.test.ts` | **3 pass, 0 fail** — `get_winter_ration` schema/handler contract |
+| `bunx biome check --write <touched files>` | Clean (warnings only; no errors) |
+| `lat check` | No new errors from `lat.md/tool-domains.md`; the repo-wide run reports pre-existing errors (including a pre-existing broken link at `lat.md/tool-domains.md:7` and missing test-lat sections) |
+
+### Files changed in remediation
+
+- `src/farmbench/engine/livestock-ration.ts`
+- `src/farmbench/engine/livestock-nutrition.ts`
+- `src/farmbench/engine/livestock-tick.ts`
+- `src/farmbench/tools/livestock/registry-livestock-depth.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `src/farmbench/tools/livestock/livestock.ts`
+- `src/farmbench/tools/registry/inputs.ts`
+- `src/farmbench/tools/registry/field-work.ts`
+- `src/farmbench/tools/registry.ts`
+- `lat.md/tool-domains.md`
+- `tests/unit/agent-readiness-v6-ration-fcr-farmer.test.ts` (new)
+- `tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` (stale cold-day fixture updated)
+
+No fixed-seed 365-day run was executed, so economic viability remains `not re-probed` rather than a runtime claim.

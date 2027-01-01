@@ -240,7 +240,13 @@ describe('deferred wiring', () => {
     const seeded = {
       ...base,
       labour: { workers: [hired], wagesPayableCents: 0 },
-      workerSeams: [{ workerId: hired.id, specialty: 'machine_operator' }],
+      workerSeams: [
+        {
+          workerId: hired.id,
+          specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
+        },
+      ],
       workOrders: [queued],
     };
     const delegated = delegateWorkOrder(seeded, 'WO-DELEGATE-1', 'W-DELEGATED');
@@ -289,7 +295,13 @@ describe('deferred wiring', () => {
     const seeded = {
       ...base,
       labour: { workers: [hired], wagesPayableCents: 0 },
-      workerSeams: [{ workerId: hired.id, specialty: 'machine_operator' }],
+      workerSeams: [
+        {
+          workerId: hired.id,
+          specialty: 'machine_operator',
+          spendLimitCents: 10_000_000,
+        },
+      ],
       workOrders: [proposed],
     };
     const delegated = delegateWorkOrder(
@@ -370,6 +382,10 @@ describe('deferred wiring', () => {
         workers: [worker('W-REASSIGN-1'), worker('W-REASSIGN-2')],
         wagesPayableCents: 0,
       },
+      workerSeams: [
+        { workerId: 'W-REASSIGN-1', spendLimitCents: 10_000_000 },
+        { workerId: 'W-REASSIGN-2', spendLimitCents: 10_000_000 },
+      ],
       workOrders: [orderA, orderB],
     };
     const first = delegateWorkOrder(seeded, 'WO-REASSIGN-A', 'W-REASSIGN-1');
@@ -408,6 +424,7 @@ describe('deferred wiring', () => {
         ],
         wagesPayableCents: 0,
       },
+      workerSeams: [{ workerId: 'W-FORE', spendLimitCents: 10_000_000 }],
     };
     const field = foremansSeed.fields[0]?.id ?? 'F-001';
     const tillOrder = {
@@ -474,6 +491,10 @@ describe('deferred wiring', () => {
         ],
         wagesPayableCents: 0,
       },
+      workerSeams: [
+        { workerId: 'W-FORE', spendLimitCents: 10_000_000 },
+        { workerId: 'W-HAND', spendLimitCents: 10_000_000 },
+      ],
     };
     const routine = delegateWorkOrder(
       withHand,

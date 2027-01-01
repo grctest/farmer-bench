@@ -20,7 +20,13 @@ export interface PhaseWindow {
   readonly maxRounds: number;
 }
 
-/** Phase windows and provisional action budgets. */
+/**
+ * Phase windows and provisional action budgets.
+ *
+ * `startHour`/`endHour` are duration metadata for hour-based capacity math
+ * (shift hours, night length, market rhythm); a phase begins and ends at its
+ * tick boundary and `SimClock` carries no observable hour field.
+ */
 export const PHASE_WINDOWS: Readonly<Record<Phase, PhaseWindow>> = {
   morning: {
     phase: 'morning',

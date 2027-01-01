@@ -4,8 +4,10 @@ import { PHASES_PER_DAY } from '../src/farmbench/core/calendar.ts';
 import {
   buildDigester,
   convertFieldToEnergy,
+  DIGESTATE_KG_PER_HEAD_PER_SEASON,
   DIGESTER_ANNUAL_REVENUE_CENTS,
   DIGESTER_CAPITAL_CENTS,
+  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
   DIVERSIFIED_DECOMMISSION_SHARE,
   diversifiedDecommissionLiabilityCents,
   ENERGY_SETTLEMENT_DAYS,
@@ -26,7 +28,11 @@ function fundedState(head = 150): FarmState {
   return {
     ...base,
     finance: { ...base.finance, cashCents: 500_000_000 },
-    livestock: base.livestock.map((herd) => ({ ...herd, head })),
+    livestock: base.livestock.map((herd) => ({
+      ...herd,
+      head,
+      manureKg: head * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+    })),
     fields: base.fields.map(({ cropStand: _cropStand, ...field }) => field),
     runConfig: { ...base.runConfig, weatherSeed: 'energy-settlement-seed' },
   };
@@ -234,17 +240,22 @@ describe('energy settlement: wind multiplier readout and regime ordering', () =>
 describe('energy settlement: digestate cost basis', () => {
   test('settlement posts a matching production cost instead of free coproduct income', () => {
     const built = installedDigester();
-    const settled = settleBiogasRevenue(built, built.clock);
+    const due = {
+      ...built,
+      clock: { ...built.clock, day: ENERGY_SETTLEMENT_DAYS },
+    };
+    const settled = settleBiogasRevenue(due, due.clock);
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
     const head = built.livestock.reduce((total, herd) => total + herd.head, 0);
-    const valueCents = head * 10 * 2;
-    const costCents = head * 10 * 1;
+    const valueCents = head * DIGESTATE_KG_PER_HEAD_PER_SEASON * 2;
+    const costCents = head * DIGESTATE_KG_PER_HEAD_PER_SEASON * 1;
     expect(accountBalanceCents(settled.state.ledger, 'other_income')).toBe(
       DIGESTER_ANNUAL_REVENUE_CENTS + valueCents,
     );
-    expect(settled.revenueCents).toBe(
-      DIGESTER_ANNUAL_REVENUE_CENTS - costCents,
+    expect(settled.revenueCents).toBe(DIGESTER_ANNUAL_REVENUE_CENTS);
+    expect(settled.data?.['netCashCents']).toBe(
+      DIGESTER_ANNUAL_REVENUE_CENTS - valueCents - costCents,
     );
     expect(settled.data?.['digestateProductionCostCents']).toBe(valueCents);
     expect(
@@ -259,7 +270,7 @@ describe('energy settlement: digestate cost basis', () => {
           ),
       ),
     ).toBe(true);
-    const toolResult = findTool('settle_biogas_revenue')!.invoke(built, {});
+    const toolResult = findTool('settle_biogas_revenue')!.invoke(due, {});
     expect(toolResult.code).toBe('OK');
     expect((toolResult.data as Record<string, unknown>)['flatCashCents']).toBe(
       DIGESTER_ANNUAL_REVENUE_CENTS,

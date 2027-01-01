@@ -4,6 +4,37 @@ Audit of `prompts/plan-prompt/certification-05-local-csa.md`, re-derived from th
 
 ## Overall verdict
 
+**Fully functional (all audited findings implemented and verified by focused tests)**
+
+Status as of 2026-12-31: every finding from the 2026-12-28 audit is implemented and covered by
+targeted tests (see **Implementation status** in [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md)). The `local_csa` loop runs end to end from the catalog through
+enrolment, dated records, sale resolution, seeded audit, suspension/fine, reinstatement, observation
+and NAV settlement, and the previously open defects are closed:
+
+- reinstatement keeps the persisted dated `records` (**LC-01**).
+- the 12% premium cap is a unit-independent sale-value ledger (`CERTIFICATION_PREMIUM_ELIGIBLE_VALUE_CENTS_PER_ACRE`
+  cents/acre/year), published at `sell_direct`, `get_certifications`, observation and the catalog, so
+  sunflower is not silently prorated (**CER-02**).
+- observation/status publish enrolled `acres`, the annual-record due day and a status-correct
+  enabling tool (`reinstate_certification` / `apply_certification` / `log_certification_record`)
+  (**LC-02**), and the annual audit waits for the published record grace window (**LC-03**).
+- the outlet gate requires the catalog certification id, never a bare boolean (**CER-12**);
+  `assign_task(records_filing)` needs dated corroborated evidence (**LC-05**); the withheld-premium
+  notice maps to `log_certification_record` (**LC-04**); the docs/comments match the implemented
+  records gate and cap (**LC-06**).
+
+The 2026-12-28 source-only audit findings below are preserved verbatim as the historical record.
+
+### Separate results
+
+| Axis | Result | Basis |
+|---|---|---|
+| Technical support | **Full** — certification tools resolve and are reachable; the loop is live; every audit finding implemented and tested | source-verified + targeted tests |
+| Economic result | **Not probed** — no fixed-seed 365-day dispatcher run was executed. Source arithmetic now shows the 12% premium exceeds the fee for the covered crops, including lb-priced sunflower (unit-independent value cap) | source-verified arithmetic only |
+
+### Historical audit verdict (2026-12-28, preserved)
+
 **Partially functional** (source-verified)
 
 The `local_csa` loop is present and wired end to end from the catalog through enrolment, dated records, sale resolution, seeded audit, suspension/fine, observation and NAV settlement. It is not fully functional because:
@@ -12,13 +43,6 @@ The `local_csa` loop is present and wired end to end from the catalog through en
 - the 12% premium is bounded by a **unit-blind 200-units/acre/year ledger** whose proration is not published at the primary outlet (**CER-02**, High); on sunflower (lb unit, 2,200 lb/ac catalog ceiling) the effective premium is about 1.1%.
 - observation omits enrolled `acres` and an annual-record due date and returns a self-loop or wrong enabling tool for suspended claims (**LC-02**, Medium); the seeded annual audit can evaluate on the first incomplete Night/sale (**LC-03**, Medium).
 - the engine still accepts a bare boolean for the outlet gate (**CER-12**, Low), `assign_task(records_filing)` still increments `recordCount` with no dated evidence (**LC-05**, Low), and the `CERTIFICATION_PREMIUM_WITHHELD` notice maps to `apply_certification` (**LC-04**, Low).
-
-### Separate results
-
-| Axis | Result | Basis |
-|---|---|---|
-| Technical support | **Partial** — all certification tools resolve and are reachable; the loop is live; recovery and observation defects remain | source-verified |
-| Economic result | **Not probed** — no fixed-seed 365-day run was executed. Source arithmetic shows the 12% premium exceeds the fee for bushel crops; the 200-unit/acre cap materially defeats it for lb-priced sunflower | source-verified arithmetic only |
 
 ## Fixed scenario for any future probe (recorded, not executed)
 

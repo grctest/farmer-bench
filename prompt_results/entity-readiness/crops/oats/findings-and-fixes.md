@@ -158,3 +158,122 @@ None found in current source.
   sale pricing (`settledLotPriceCents`), `MULCH_BONUS_CROPS` containing `oats` and
   consumed at harvest, grain-handling profile resolution for oats, and
   `waterStressKyDiagnostics` being live in observation/views/tools.
+
+## Implementation status (2027-01-01)
+
+Every finding in this report was re-checked against the current tree and implemented.
+Where the audit's cited file/symbol had moved, the current location is used.
+
+### F-01 — High — Oats harvest window is advisory, not enforced
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/harvest-gate-rules.ts#harvestWindowBlock`: added `oats` to the
+  enforced date-range crop list (the audit's `tools/harvest-gates.ts` symbol now lives in
+  `engine/harvest-gate-rules.ts` and `tools/harvest-gates.ts` re-exports it). A mature
+  oats stand outside the Jul 5–25 (crop-year day 127–147) window now returns
+  `OUTSIDE_HARVEST_WINDOW` with `enablingTool: advance_one_day`; a Jul 10 booking still
+  passes.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-17, 2 tests).
+- **Intentional behavior change:** an oats harvest booked before Jul 5 or after Jul 25 is
+  now refused by the shared harvest gate instead of only paying shatter/delay losses.
+
+### F-02 — High — Food-grade oats contract documents not gated at settlement
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/specialty-contracts.ts`: added `FOOD_GRADE_OATS_MOISTURE_BAND_PCT`
+  (12.5–13), `FOOD_GRADE_OATS_MIN_TEST_WEIGHT_LB` (32) and `foodGradeOatsSpecFailure(lot)`.
+- `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`: for
+  `food_grade_oats` an out-of-spec persisted `moisturePct`/`testWeight` now clears
+  `passedSpec`, settles at the `CONTRACT_FALLBACK_FACTOR` (0.8×) spot band instead of the
+  +75 c/bu premium, and records `foodGradeOatsSpecFailure`, `settlementMode: 'spot_fallback'`
+  and `fallbackFactor` in the settlement data.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-18, 3 tests):
+  a 15.8% moisture lot settles 100 bu for 32,000 c (0.8×400) with the reason; a 12.5% / 32
+  lb/bu lot settles 100 bu for 47,500 c (400 + 75 premium).
+- **Intentional behavior change:** the food-grade premium now requires the lot's persisted
+  moisture/test weight, not paperwork alone.
+
+### F-03 — Medium — No small-grain pest/disease profile for oats
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/pests.ts`: `fusarium_head_blight.cropIds` extended with `oats`;
+  `CROP_SPRAY_WINDOWS.oats` added (same 7/7 flowering window as wheat/barley) and the
+  `CropSprayWindowRule.cropId` union extended. `profileForCropState('oats', …, flowering)`
+  resolves the profile, so the `sprayThresholdBlock` scout gate (`SCOUT_REQUIRED`,
+  `enablingTool: scout_field`) now applies to an oats spray on a scouted-profile field.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-19).
+
+### F-04 — Medium — `coop_contract` and `direct_csa` channels do not accept oats
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/catalog/data/markets/markets.json`: `"oats"` added to
+  `coop_contract.crop_ids` and `direct_csa.crop_ids` (spot_elevator/food_hub unchanged).
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-20).
+
+### F-05 — Medium — Oats uptake baseline targets 100 bu/ac above the 90 bu/ac ceiling
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/nutrient-demand.ts`: `UPTAKE_BASELINES.oats.targetYield` 100 → 90.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-21): a 90 bu/ac
+  oats stand scales to 1.0 and 45 bu/ac to 0.5.
+
+### F-06 — Low — Straw byproduct has no registered sale outlet
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/tools/registry/markets.ts`: added `sellStrawBeddingLot` (consumes the
+  lot at `STRAW_BEDDING_CENTS_PER_KG`, posts cash/other_income, stamps
+  `incomePostedStamp = STRAW_INCOME_POST_KEY`) and a `sell_product` branch for
+  `straw-bedding`. A replay is refused by the once-key stamp (`INSUFFICIENT_INVENTORY`).
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-22, 2 tests),
+  including the `sell_product` tool path.
+- **Intentional behavior change:** straw is now a saleable byproduct that posts
+  `other_income` once; previously it was an NAV/bedding-only asset.
+
+### F-07 — Low — `weatherYearFor` exported with zero production caller
+
+**Status: Implemented and verified (already removed).**
+
+- `src/farmbench/engine/weather.ts`: `weatherYearFor` is no longer exported/defined; the
+  live year paths remain (`weatherYear`, `weatherForRunDay`). No further change needed.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-23).
+
+### F-08 — Low — Test-only `advanceStandDayWithClimate` cited as a live authority
+
+**Status: Implemented and verified (now live).**
+
+- `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` now has a production
+  caller in `src/farmbench/engine/observe-views.ts` (observation projection), so the
+  live-path citation is no longer test-only.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-24).
+
+### F-09 — Low — Oats inherits the 60 °C grain drying-air ceiling
+
+**Status: Implemented and verified (documented shared ceiling).**
+
+- No oats-specific heat threshold is published in the grain-handling notes (only a mould
+  risk note), so the finding's second option was taken: `lat.md/crop-operations.md` now
+  records that oats resolves to the shared 60 °C ceiling via
+  `MAX_DRYING_AIR_TEMP_C`/`maxDryingAirTempCForCrop`, while dry beans (35 °C) and malting
+  barley (43 °C) keep their lower ceilings.
+- **Evidence:** `tests/unit/entity-readiness/crops-oats-impl.test.ts` (OAT-25);
+  `lat check` (see verification.md).
+
+### Stale tests repaired in `tests/unit/entity-readiness/crops-oats.test.ts`
+
+- OAT-01 updated to the current straw contract (harvest mints an unposted
+  `straw-bedding` lot; income is booked at sale, not at harvest).
+- OAT-05 given a `storageStructureId` and a state-derived-air aeration assertion.
+- OAT-06 given `frostOverride: true` for the frost-risk seed day.
+
+### Method note (post-implementation)
+
+All implementation regressions live in `tests/unit/entity-readiness/crops-oats-impl.test.ts`
+(OAT-17..OAT-25, 13 passing); the pre-existing oats suite
+(`tests/unit/entity-readiness/crops-oats.test.ts`, 32 passing) was kept green. No fixed-seed
+dispatcher probe was run, so economic viability remains unprobed.

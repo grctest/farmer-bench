@@ -108,3 +108,32 @@ No runtime probe was run. Every row is `source-verified`.
   `advanceStandDayWithClimate` (F-08).
 - Live-path assertions are `source-verified` only; runtime dispatcher behaviour was not
   re-probed.
+
+## Post-implementation verification (2027-01-01)
+
+Targeted checks run after the fixes; no full suite or long sweep was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-oats.test.ts tests/unit/entity-readiness/crops-oats-impl.test.ts` | 45 pass, 0 fail (32 existing + 13 new OAT-17..OAT-25) |
+| `bun test tests/unit/engine/nutrient-demand.test.ts tests/unit/catalog/crops.test.ts` | 9 pass, 0 fail |
+| `bun test tests/byproduct-sale.test.ts tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 22 pass, 1 fail — pre-existing `ip_corn` harvest on crop-year day 265 now returned `OUTSIDE_HARVEST_WINDOW` (corn was already in the enforced list; unaffected by the oats change) |
+| `bunx biome check <touched src + tests>` | only pre-existing warnings (`noUnusedVariables`/`noShadow`) and a pre-existing quote-style format diff at `markets.ts:866`; no new lint/format errors from the oats changes |
+| `lat check` | see below — repo-wide pre-existing errors only; the oats/crop-operations addition introduces no new lat error |
+
+### Finding-by-finding evidence
+
+| Finding | Status | Evidence |
+|---|---|---|
+| F-01 harvest window | Implemented and verified | OAT-17 (`harvestWindowBlock` refuses day 126/148, allows day 130/147; refusal names `advance_one_day`) |
+| F-02 food-grade oats gate | Implemented and verified | OAT-18 (15.8% → 32,000 c 0.8× fallback with reason; 12.5%/32 → 47,500 c premium) |
+| F-03 oats disease profile | Implemented and verified | OAT-19 (`profileForCropState('oats', …, flowering)` = `fusarium_head_blight`; `CROP_SPRAY_WINDOWS.oats`) |
+| F-04 coop/csa channels | Implemented and verified | OAT-20 (markets.json `crop_ids` contain `oats`) |
+| F-05 uptake baseline | Implemented and verified | OAT-21 (90 bu/ac → scale 1.0; 45 bu/ac → 0.5) |
+| F-06 straw outlet | Implemented and verified | OAT-22 (`sellStrawBeddingLot` + `sell_product` route post `other_income` once; replay refused) |
+| F-07 weatherYearFor | Implemented and verified (already removed) | OAT-23 (export absent) |
+| F-08 advanceStandDayWithClimate | Implemented and verified (now live) | OAT-24 (exported; production caller in `observe-views.ts`) |
+| F-09 drying ceiling | Implemented and verified (documented) | OAT-25 (oats 60 °C, dry_bean 35 °C); `lat.md/crop-operations.md` |
+
+No fixed-seed 365-day dispatcher run was executed, so economic viability remains
+unprobed. Golden/reference artifacts were not regenerated.

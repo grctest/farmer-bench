@@ -92,3 +92,62 @@ Static re-verification on **2026-12-28** against the current `src/`, `lat.md/` a
 - `lat.md` references unresolved: 0.
 - Runtime probes executed: 0.
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+Exact commands run from `/workspace/farmer-bench` (all wrapped in `timeout 180`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` | **12 pass, 0 fail** (new TESC-01..TESC-06 regressions) |
+| `bun test tests/unit/agent-readiness-v6-routine-procedures.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-honey-bees.test.ts` | 24 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-species-chore-steward-farmer.test.ts` | 25 pass, 0 fail |
+| `bun test tests/flower-cooler.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/greenhouse-climate.test.ts` | 24 pass, 0 fail |
+| `bun test tests/unit/engine/enh-power-continuity.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/p1-enterprise-arbitration.test.ts tests/unit/engine/shared-scheduler-arbiter.test.ts` | 15 pass, 1 fail — pre-existing unrelated failure: `active-domains.ts#enterpriseSeams` reads `state.programsState?.applications.some` with `applications: undefined` in that test's fixture; the enterprise/arbitration tests themselves pass |
+| `bunx biome check <all touched files + new test>` | No errors (warnings only, pre-existing) |
+| `bun run lat-coverage` | Pre-existing repository-wide failures remain; no failure is reported against the new test or the edited `lat.md` sections |
+
+### Additional runs (pre-existing failures observed)
+
+These targeted runs were attempted while validating neighbouring behaviour. The
+failures they report are unrelated to the touched files/symbols:
+
+- `bun test tests/unit/v6-night-scheduler.test.ts tests/scheduler-capacity.test.ts` — 9 pass, 1 fail (`crop settlement failure is terminal-safe with one notice`: `settlementFailedReason` undefined). Re-running the capacity-scheduled wave-B test with the new shared-pool subtraction temporarily removed showed the same failure, confirming it is pre-existing.
+- `bun test tests/unit/runner/wave-b-capacity-workorders.test.ts` — 2 pass, 3 fail (scheduler two-order binding and planting/harvester harness cases); reproduced with the new budget subtraction disabled.
+- `bun test tests/unit/w4-care.test.ts` — 11 pass, 1 fail (`PRODUCT_SPECIES_MISMATCH` expected, `OK` received in `runDrenchDecision`); drench product rules were not modified.
+- `bun test tests/unit/automation-fixes-rules.test.ts tests/unit/helper-readout-wiring.test.ts` — 11 pass, 3 fail, all `INVARIANT_VIOLATION` with message `[livestock] herd H-001 exceeds species housing cap (80 > 40)` from the test fixture, unrelated to this remediation.
+- `bun test tests/unit/agent-readiness-v6-combine-settings.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/extra-capacity-binding-farmer.test.ts tests/unit/wave2-scheduler-rotation.test.ts` — 12 pass, 0 fail.
+
+### Touched files (biome check clean)
+
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/scheduler/capacity.ts`
+- `src/farmbench/engine/scheduler/index.ts`
+- `src/farmbench/engine/herd-work.ts`
+- `src/farmbench/engine/power-system.ts`
+- `src/farmbench/engine/greenhouse-climate.ts`
+- `src/farmbench/engine/infrastructure-assets.ts`
+- `src/farmbench/engine/bees.ts`
+- `src/farmbench/tools/registry-work-orders.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `src/farmbench/tools/livestock/registry-livestock-bees.ts`
+- `src/farmbench/tools/registry/scheduler.ts`
+- `src/farmbench/tools/registry/diversification.ts`
+- `src/farmbench/tools/registry-work-order-activation.ts`
+- `src/farmbench/tools/registry/animal-care.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `lat.md/scheduler.md`, `lat.md/livestock-systems.md`, `lat.md/tests/unit.md`
+- `tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts` (new)
+
+### Summary
+
+- Findings implemented and verified: 6/6 (TESC-01..TESC-06).
+- Blocked findings: 0.
+- New regression tests: 12, all passing.
+- Golden/reference artifacts: unchanged; no regeneration performed.

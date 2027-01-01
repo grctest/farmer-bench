@@ -22,11 +22,11 @@ Re-derived from current source on 2026-12-29. No source, test, catalog, config o
 
 ## Overall verdict
 
-**Partially functional.**
+**Functional.** (Audit-time verdict: *Partially functional*; all findings below are now implemented and verified — see the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md).)
 
-The single-season core loop — warehouse receipt → pledge → borrowing-base headroom → operating-line draw → nightly accrual → payoff artifact → lien release → unblocked sale — is implemented, state-derived and guarded across the sale outlets. Three loop-quality gaps remain outside the happy path: a term-loan pledge becomes unreleasable after a refinance, a released pledge cannot be re-pledged, and the `no_collateral_sale_without_consent` covenant has no live writer.
+The single-season core loop — warehouse receipt → pledge → borrowing-base headroom → operating-line draw → nightly accrual → payoff artifact → lien release → unblocked sale — is implemented, state-derived and guarded across the sale outlets. The three loop-quality gaps the audit found outside the happy path are closed: a term-loan pledge survives a refinance (`rebindCollateralSecuredLoan`), a released pledge can be re-encumbered, and the `no_collateral_sale_without_consent` covenant has live writers (`lease-engine` crop-share delivery, structure sales, plus the `flagCollateralSalesWithoutConsent` backstop). The Low-severity defects (receipt scope, non-finite covenant ratios, ignored `loanId` echo, contaminated-egg disposal guard, outlet-specific ineligible code, dated pledge/release markers, `COVENANT_BREACH` notice) are implemented and covered by `tests/unit/engine/collateral-lien-readiness.test.ts`.
 
-- **Technical support:** implemented for the single-season happy path; blocked on the High refinance/release defect and two Medium repeatability/covenant defects. Per-stage status is in the stage documents.
+- **Technical support:** implemented for the single-season happy path and for refinance, re-pledge and covenant-cure repeatability. Per-stage status is in the stage documents.
 - **Economic result:** not runtime-probed. The instrument is a zero-fee financing gate, not a profit centre; source-derived cash flows net to the interest cost of credit enabled by 60% collateral headroom, so generic reference profitability is not evidence of this entity's economics.
 
 ## Findings summary
@@ -44,6 +44,8 @@ The single-season core loop — warehouse receipt → pledge → borrowing-base 
 | LIEN-13 | Low | Refused/contaminated lots return `UNKNOWN_COLLATERAL` instead of a specific ineligible code | 2, 8 |
 | LIEN-14 | Low | Pledge/release markers carry no date; status cannot show pledge age | 1, 2 |
 | LIEN-15 | Low | `COVENANT_BREACH` is mapped in alerts with no producing notice | 7 |
+
+**Post-implementation status:** LIEN-05 through LIEN-15 are all **Implemented and verified** — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md).
 
 Prior-audit caveats re-checked and **not re-reported as open**: LIEN-01 (canonical collateral schemas admit handler aliases) is resolved; LIEN-02 (caller-influenced top-level `rateBps` under `whatIf`) is resolved; LIEN-04 (alias tool fallback keys) is resolved; LIEN-03 is informational (sale-outlet enumeration).
 

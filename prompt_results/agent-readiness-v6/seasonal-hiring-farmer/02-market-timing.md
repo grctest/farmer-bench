@@ -60,3 +60,7 @@
 | Omitting reliability binds a seeded candidate | **fail (F-01)** | source-verified |
 | Certifications rejected at hire | pass | source-verified |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+F-01 is implemented and verified. A bare (no-index) `hire_worker` now clamps `reliabilityScore` to the weekly pool's `marketReliabilityCeiling` (and echoes any discarded declared value in `ignoredArgs`), and the `manage_workforce` `hire` action reuses the same handler. The pre-remediation fail row above is historical; current check: pass. Regression: `tests/unit/agent-readiness-v6-seasonal-hiring-farmer.test.ts` F-01.

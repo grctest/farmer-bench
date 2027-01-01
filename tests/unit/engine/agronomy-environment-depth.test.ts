@@ -676,7 +676,7 @@ describe('crop-specific flowering heat thresholds', () => {
         { ...state, clock: clockAtTick((day - 1) * 4 + 3), fields },
         [createAgronomySystem(10)],
         { seed },
-      ).fields[0]?.cropStand;
+      undefined, { allowPartialSystems: true }).fields[0]?.cropStand;
     };
     const canola = settle('canola');
     const corn = settle('corn');

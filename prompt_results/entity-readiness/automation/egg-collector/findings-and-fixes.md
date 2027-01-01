@@ -26,3 +26,65 @@ Re-derived from current source on 2026-12-28. Method: static source verification
 
 No High or Critical finding remains verified open. The one material issue is economic (EC-F1), not a broken mechanic. Runtime behaviour (fixed-seed dispatcher path) was not re-probed in this pass.
 
+## Implementation status
+
+Post-remediation on 2026-12-30. Every finding below is **Implemented and verified**; none is Blocked.
+
+| Id | Severity | Status | Files / symbols changed | Test/probe evidence |
+|---|---|---|---|---|
+| EC-F1 | Medium | Implemented and verified | `src/farmbench/engine/automation-assets.ts#AUTOMATION_CONDITION_WEAR_PER_NIGHT` (`100 / 365`), `#automationServiceObservation` (deadline uses the same rate), `#automationLabourHoursForState`; `src/farmbench/engine/automation.ts#chargeAutomationLabourNight`; `src/farmbench/engine/automation-profiles.ts#AutomationAssetProfile`; `src/farmbench/tools/registry/operations.ts#get_automation_status` (`labour`, `service`, `maintenance`) | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F1 published wear and annual upkeep" (2 tests) |
+| EC-F2 | Low | Implemented and verified | `src/farmbench/engine/automation.ts#runNightAutomations` (branch-aware advisory `enablingTool`: `buy_automation` / `service_automation` / `set_automation`); `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` (`AUTOMATION_RULE_ADVISORY: 'set_automation'`) | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F2 structured advisory enabling tool" (3 tests) |
+| EC-F3 | Low | Implemented and verified | `src/farmbench/engine/egg-pricing.ts#herdLayingShellQualityPct`, `#eggGradeForHerd` (herd-local shared authority); `src/farmbench/engine/automation-effects.ts#autoEggCollection` (stamps the shared grade; combined multi-herd lot takes the worst); `src/farmbench/tools/livestock/registry-livestock.ts#eggLotGrade` delegates to it | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F3 automated egg lot grade parity" (2 tests); `tests/unit/egg-sales-readiness-v2.test.ts` pass |
+| EC-F4 | Low | Implemented and verified | `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` (success returns the minted `assetId`); `src/farmbench/tools/registry/operations.ts` `buy_automation` success `data.assetId` | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F4 buy_automation returns the minted assetId" |
+| EC-F5 | Low | Implemented and verified | `lat.md/providers.md:100` maps `AUTOMATION_SERVICE_DUE`/`AUTOMATION_ASSET_WORN_OUT` to `service_automation` and `AUTOMATION_RULE_ADVISORY` to `set_automation`; stale `tests/unit/midfixes-cross-schema.test.ts` expectation updated to `service_automation`; `tests/unit/engine/enh-slice-27b.test.ts` power-recovery expectation updated to the seam-derived `buy_automation` | `tests/unit/engine/egg-collector-readiness.test.ts` (advisory mapping) and `tests/unit/midfixes-cross-schema.test.ts` pass |
+| EC-F6 | Low | Implemented and verified | `src/farmbench/engine/automation-assets.ts#activeAutomationAssetsForState`, `#automationLabourHoursForState` (Night labour charge/saving only for serviced, rule-bound assets); `src/farmbench/engine/automation-profiles.ts#AutomationAssetProfile.annualMaintenanceCents` docs; `src/farmbench/tools/registry/operations.ts#get_automation_status` `maintenance` block (`basis: 'installed_asset_annual'`) | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F6 idle upkeep is gated and documented" |
+| EC-F7 | Low | Implemented and verified | `src/farmbench/engine/automation.ts#runNightAutomations` (single `powerAvailable` gate at all four power checks; removed the duplicated `automationLoadWithinBackup` conjunct); `src/farmbench/engine/automation-assets.ts#automationLoadWithinBackup` doc clarified as the same predicate as `powerAvailable` while `automationBackupCoversLoad` stays the distinct capacity read | `tests/unit/engine/egg-collector-readiness.test.ts` — "EC-F7 single power predicate and distinct backup capacity" |
+
+### Intentional behavior changes
+
+- **EC-F1** — A working Night wears `AUTOMATION_CONDITION_WEAR_PER_NIGHT`
+  (`100 / 365`) condition points, so 365 working Nights cost one published
+  annual-fee repair (200,000¢) instead of ~730,000¢ at 1 pt/night. Annual cash
+  upkeep is ≈728,500¢ (200,000 maintenance + 200,000 wear + 328,500
+  still-required hands). Capital payback still exceeds one 365-day season.
+- **EC-F2** — `AUTOMATION_RULE_ADVISORY` now always carries a structured
+  `enablingTool` (`buy_automation` with no asset, `service_automation` when worn
+  out, `set_automation` when several assets share the rule kind); the notice map
+  maps the code to `set_automation`.
+- **EC-F3** — An automated `AUTO-EGG-*` lot now carries the same shell-quality
+  and housing grade manual `collect` stamps (`A`, `B` or `free-range A`) instead
+  of always `'A'`; a combined multi-herd lot takes the worst contributing grade.
+  `eggGradeForHerd` now reads the herd's own laying batches rather than the
+  farm-wide shell quality.
+- **EC-F4** — `buy_automation` success data includes the minted `assetId` so a
+  rule can be bound without first re-reading `get_automation_status`.
+- **EC-F5** — Documentation and two stale tests now agree with the live
+  `service_automation` mapping.
+- **EC-F6** — An installed-but-unbound or worn-out asset posts no Night labour
+  upkeep and earns no labour credit; annual maintenance still bills each
+  installed asset once per crop year and is now documented in the profile and
+  published in `get_automation_status.maintenance`.
+- **EC-F7** — The Night power gate tests `powerAvailable` once; no behavioral
+  change to the gate outcome.
+
+### Golden / reference artifacts
+
+No golden or reference-year artifacts were regenerated. Observations that
+snapshot `get_automation_status` (new `assetId`/`maintenance` fields), automated
+egg lot grades, or automation condition wear at fractional points are stale by
+these changes; score NAV is unaffected. Comparability impact is limited to
+automation-wearing fixtures and observation snapshots.
+
+### Remaining environment-limited checks
+
+- Whole-repo `bun run types` was not run (environment-limited per instruction);
+  a scoped `tsc --noEmit` over the 5 touched engine files finished in ~20 s and
+  showed only pre-existing repo errors (no error on any changed line). A scoped
+  check covering `operations.ts` + `registry-livestock.ts` pulled the full tool
+  graph and timed out (>150 s), so it was killed and is recorded as
+  environment-limited.
+- Two pre-existing failures in adjacent test files were observed and left
+  untouched: `tests/unit/automation-fixes-rules.test.ts` F8 (fixture
+  cash/finance inconsistency) and `tests/unit/engine/enh-slice-27b.test.ts`
+  F78 (drainage regime fixture).
+

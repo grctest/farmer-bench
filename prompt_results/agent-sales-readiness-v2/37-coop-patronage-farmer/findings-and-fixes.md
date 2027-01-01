@@ -143,10 +143,57 @@ payables-only contract stays explicit.
 
 | ID | Severity | Area | Status |
 |---|---|---|---|
-| F1 | P1 | Membership gating after failure/departure | Open |
-| F2 | P2 | `leave_coop` not idempotent | Open |
-| F3 | P2 | Co-op channel advertises `sell_spot` | Open |
-| F4 | P3 | `get_coop_status` omits patronage due | Open |
-| F5 | P3 | Pre-delivery premium not observable | Open |
-| F6 | P3 | Observation advice ignores inactive membership | Open |
-| F7 | P3 | Cash-flow projection omits patronage | Open (by design) |
+| F1 | P1 | Membership gating after failure/departure | Implemented and verified |
+| F2 | P2 | `leave_coop` not idempotent | Implemented and verified |
+| F3 | P2 | Co-op channel advertises `sell_spot` | Implemented and verified |
+| F4 | P3 | `get_coop_status` omits patronage due | Implemented and verified |
+| F5 | P3 | Pre-delivery premium not observable | Implemented and verified |
+| F6 | P3 | Observation advice ignores inactive membership | Implemented and verified |
+| F7 | P3 | Cash-flow projection omits patronage | Implemented and verified |
+
+## Implementation status (2026-12-31)
+
+All seven findings are implemented and verified on the current tree. The
+`deliver_to_coop`, `patronageNight`, `coop_capital_call`,
+`schedule_coop_capital_call` and `record_coop_failure` gates on
+`coopMembershipActive` were already present in the tree when this pass started;
+this pass completed the remaining gating, readouts, channel hint and projection.
+
+| ID | Status | Files / symbols changed | Evidence |
+|---|---|---|---|
+| F1 | Implemented and verified | `src/farmbench/tools/registry/finance.ts#leave_coop` and `#pay_coop_call` now gate on `coopMembershipActive`; the other mutating surfaces and `patronageNight` already gated | `tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` (F1 cases); `run/probe-coop-gating-fixed.output.txt`: `deliveryWhileFailed`, `scheduleWhileFailed`, `recordFailureWhileFailed`, `leaveWhileFailed` all `PRECONDITION_FAILED`, `failedYearPatronageNotices: []` |
+| F2 | Implemented and verified | `finance.ts#leave_coop` returns `PRECONDITION_FAILED` / `ALREADY_DEPARTED` before any ledger or standing mutation | test F2; probe `repeatLeave`: first `OK`, second `PRECONDITION_FAILED`/`ALREADY_DEPARTED`, standing 47 → 47 |
+| F3 | Implemented and verified | `src/farmbench/tools/registry/quotes.ts` (`get_market_channels` row builder) advertises `deliver_to_coop` for `channel_type === 'coop'` | test F3; probe `coopChannelEnablingTool: "deliver_to_coop"` (spot stays `sell_spot`, direct stays `sell_direct`) |
+| F4 | Implemented and verified | new `src/farmbench/engine/coop-status.ts#coopStatusView`; `src/farmbench/tools/registry/observe.ts#get_coop_status` and `src/farmbench/engine/observe.ts#buildObservation` both call it | test F4; probe `failedCoopStatus`/`memberStatus` carry `patronageDueCents`, `deliveredBushels`, `patronizedBushels`, `standing`, `band`, `cooldownDaysRemaining` |
+| F5 | Implemented and verified | `coop-status.ts` + observation coop block add `premiumThresholdBand`, `premiumThresholdStanding`, `premiumEligible`; the threshold constants moved to `src/farmbench/engine/community.ts#COOP_PREMIUM_NEIGHBOUR_BAND` / `#COOP_PREMIUM_MIN_NEIGHBOUR_STANDING` and are re-exported from `src/farmbench/tools/registry/community.ts` | test F5 (friendly vs neutral standing); probe `memberObservationCoop.premiumEligible` |
+| F6 | Implemented and verified | `src/farmbench/engine/observe.ts` coop block derives `enablingTool` from `coopMembershipActive(state)` (`join_coop`, or `get_coop_status` during the rejoin cooldown) | test F6; probe `observationCoop.enablingTool: "join_coop"` for the failed member |
+| F7 | Implemented and verified | `src/farmbench/tools/registry/finance.ts#project_cash_flow` adds `scheduledIncomeCents` / `scheduledIncome` for the day-365 patronage when the horizon reaches the settlement, keeping `receivablesModeled: false` | test F7 (day 360 horizon 30 vs horizon 2); probe `cashFlowPatronage.scheduledIncomeCents: 5000` |
+
+### Intentional behavior changes
+
+- `pay_coop_call` now requires an active membership (`PRECONDITION_FAILED` /
+  `COOP_MEMBERSHIP_INACTIVE`, `enablingTool: join_coop`); a defaulted call debt
+  is still recoverable after rejoining.
+- `leave_coop` is idempotent: a repeated call returns `PRECONDITION_FAILED` /
+  `ALREADY_DEPARTED` and does not re-dock neighbour standing.
+- `project_cash_flow` now adds the co-op patronage distribution to
+  `projectedBalanceCents` when the horizon reaches day 365. `basis` stays
+  `payables_only` and `receivablesModeled` stays false; the inflow is published
+  under `scheduledIncome` with its day-365 label.
+- `get_coop_status` now publishes the same derived fields as the observation
+  `coop` block, and both publish pre-delivery premium eligibility.
+- `lat.md/community-welfare.md` and `lat.md/finance.md` were updated for the
+  moved constant and the new scheduled-income read; `lat check` reports no
+  errors on these sections (the repo-wide run has 266 pre-existing errors on
+  unrelated test annotations and long leading paragraphs).
+
+### Environment / comparability note
+
+The original `run/probe-coop-gating.ts` and `run/probe-coop-season.ts` still
+abort inside a full multi-domain Night tick with an unrelated in-tree invariant
+(`[livestock] herd H-001 head must equal the living individual rows` raised from
+`payrollPenaltyNight`). The new `run/probe-coop-gating-fixed.ts` drives the same
+Public dispatcher surface and applies the failure write-down and patronage
+Night through their engine entry points directly, so the gating, status,
+channel and projection behavior is verified without that tick. No
+golden/reference artifacts were regenerated.

@@ -31,7 +31,6 @@ describe('animal routine husbandry', () => {
     const result = await invokeTool(session, 'manage_livestock', {
       action: 'hoof_trim',
       herdId,
-      skill: 1,
     });
     expect(result.code).toBe('OK');
     expect(session.run.state.finance.cashCents).toBeLessThan(cashBefore);
@@ -43,20 +42,23 @@ describe('animal routine husbandry', () => {
     expect(typeof herd?.procedures?.[0]?.complication).toBe('boolean');
   });
 
-  test('low-skill operators are refused and caller skill is ignored', async () => {
+  test('low-skill operators are refused and caller skill is rejected', async () => {
     const run = await createRun({ seed: 'routine-skill' });
     const session = createSession(run);
     const herdId = await cattleHerdId(session);
-    const refused = await invokeTool(session, 'manage_livestock', {
+    const forged = await invokeTool(session, 'manage_livestock', {
       action: 'dehorn',
       herdId,
       operatorId: 'W-LOW-SKILL',
       skill: 1,
     });
+    expect(forged.code).toBe('VALIDATION_ERROR');
+    const refused = await invokeTool(session, 'manage_livestock', {
+      action: 'dehorn',
+      herdId,
+      operatorId: 'W-LOW-SKILL',
+    });
     expect(refused.code).toBe('SKILL_TOO_LOW');
-    expect((refused.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
-      'skill',
-    );
     expect(MAX_PROCEDURES_PER_HERD).toBe(20);
     expect(ROUTINE_PROCEDURES.dehorn.minSkill).toBeGreaterThan(0);
   });
@@ -69,7 +71,6 @@ describe('animal routine husbandry', () => {
       const result = await invokeTool(session, 'manage_livestock', {
         action,
         herdId,
-        skill: 1,
       });
       expect(result.code).toBe('OK');
     }

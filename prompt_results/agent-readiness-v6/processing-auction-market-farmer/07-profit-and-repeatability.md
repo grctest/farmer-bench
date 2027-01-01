@@ -30,3 +30,11 @@ No claim is made that any seed is profitable: both the generic reference year an
 | Persona is profitable on any seed | **not verified** — no probe |
 | 365-day terminal state reached without harness fault | **not verified** — no probe |
 | Wrong-routing/missed-pickup cash deltas can be simulated | **not verified** — source arithmetic only |
+
+## Post-remediation (2026-12-31)
+
+The PA-01 capacity defect described above is fixed: future pickup-day slots are
+reserved per day, the same ledger is shared by every processor outlet, and
+`manage_pickup` reschedules/cancels move or release the booking. Technical
+support is verified by focused `bun test` regressions; the 365-day persona
+probe and profitability claim remain unverified (no dispatcher probe run).

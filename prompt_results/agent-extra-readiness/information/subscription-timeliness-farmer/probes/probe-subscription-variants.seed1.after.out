@@ -1,0 +1,624 @@
+{
+  "seed": "1",
+  "weatherWithoutSubscription": {
+    "withSubscription": false,
+    "forecastCode": "OK",
+    "weatherPremium": false,
+    "bandDetail": "coarse",
+    "enablingTool": "subscribe",
+    "firstForecastConfidence": {
+      "tMinC": {
+        "variable": "tMinC",
+        "p10": -2.3,
+        "p50": -0.1,
+        "p90": 2.1
+      },
+      "tMaxC": {
+        "variable": "tMaxC",
+        "p10": 10.9,
+        "p50": 13.1,
+        "p90": 15.3
+      },
+      "precipMm": {
+        "variable": "precipMm",
+        "p10": 0,
+        "p50": 2,
+        "p90": 8.4
+      },
+      "et0Mm": {
+        "variable": "et0Mm",
+        "p10": 3.1,
+        "p50": 3.5,
+        "p90": 3.9
+      },
+      "solarMj": {
+        "variable": "solarMj",
+        "p10": 13.2,
+        "p50": 14,
+        "p90": 14.8
+      },
+      "windMs": {
+        "variable": "windMs",
+        "p10": 3,
+        "p50": 3.2,
+        "p90": 3.4
+      },
+      "relativeHumidityPct": {
+        "variable": "relativeHumidityPct",
+        "p10": 52,
+        "p50": 65,
+        "p90": 78
+      }
+    },
+    "adviceCode": "OK",
+    "adviceError": null,
+    "adviceCostCents": 2000,
+    "publishedCostCents": 2000,
+    "subscriptionWaiver": false,
+    "adviceLagDays": 0,
+    "adviceDueAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "adviceObservationFidelity": 0.81,
+    "adviceObservation": {
+      "sourceId": "paid_weather_service",
+      "kind": "weather_service",
+      "value": 2.65,
+      "errorBand": 0.75,
+      "accuracy": 0.82,
+      "bias": 0.01,
+      "conflictOfInterest": false
+    },
+    "weatherTopicFallback": {
+      "code": "OK",
+      "data": {
+        "sourceId": "paid_weather_service",
+        "kind": "weather_service",
+        "topic": "weather",
+        "creditStanding": "good",
+        "advisorStanding": "neutral",
+        "advisorStandingScore": 50,
+        "advisorStandingWeight": 1,
+        "appliedWeighting": 1,
+        "appliedPrecisionBandCents": 25000,
+        "weightApplication": "advice-precision-band",
+        "costCents": 2000,
+        "publishedCostCents": 2000,
+        "subscriptionWaiver": false,
+        "ownerHours": 0,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "decisionUsable": false,
+        "advisoryOnly": true,
+        "standingEffect": "advice-error-band",
+        "capBps": 100,
+        "lagDays": 0,
+        "publishedLagDays": 0,
+        "decisionUsableAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "provisionalLabelDay": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "signalRef": "signal:advice:paid_weather_service:weather:0:1",
+        "signalExpiry": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "provisional": true,
+        "adviceReadId": "advice:c2c8e64f23a33eae1e3c9a731a181124843cbcf2856373975cdc92e2a8788f92:0-1:paid_weather_service:weather",
+        "expiresAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "alerts": [],
+        "freshnessDays": 3,
+        "accuracy": 0.82,
+        "bias": 0.01,
+        "conflictOfInterest": false,
+        "observationFidelity": 0.81,
+        "sensorMultiplier": 1,
+        "weatherSensorMultiplier": 1,
+        "coldIndex": 2.65,
+        "coldThresholdC": 0,
+        "forecast": {
+          "targetDay": 2,
+          "horizonDays": 1,
+          "point": {
+            "day": 2,
+            "tMinC": 2.65,
+            "tMaxC": 14.1,
+            "precipMm": 2,
+            "et0Mm": 4.3,
+            "solarMj": 16.1,
+            "windMs": 3.4,
+            "windDirectionDeg": 255,
+            "relativeHumidityPct": 64.1,
+            "isWetDay": false,
+            "previousDayWet": true,
+            "wetStreakDays": 0,
+            "dryStreakDays": 1,
+            "meteorologicalSeason": "MAM",
+            "pWetTomorrow": 0.169
+          },
+          "confidence": {
+            "tMinC": {
+              "variable": "tMinC",
+              "p10": 1.8,
+              "p50": 2.65,
+              "p90": 3.5
+            },
+            "tMaxC": {
+              "variable": "tMaxC",
+              "p10": 13.2,
+              "p50": 14.1,
+              "p90": 15
+            },
+            "precipMm": {
+              "variable": "precipMm",
+              "p10": 0,
+              "p50": 2,
+              "p90": 4.6
+            },
+            "et0Mm": {
+              "variable": "et0Mm",
+              "p10": 4.1,
+              "p50": 4.3,
+              "p90": 4.5
+            },
+            "solarMj": {
+              "variable": "solarMj",
+              "p10": 15.8,
+              "p50": 16.1,
+              "p90": 16.4
+            },
+            "windMs": {
+              "variable": "windMs",
+              "p10": 3.3,
+              "p50": 3.4,
+              "p90": 3.5
+            },
+            "relativeHumidityPct": {
+              "variable": "relativeHumidityPct",
+              "p10": 58.8,
+              "p50": 64.1,
+              "p90": 69.4
+            },
+            "windDirectionDeg": {
+              "variable": "windDirectionDeg",
+              "p10": 239.7,
+              "p50": 255,
+              "p90": 270.3
+            }
+          }
+        },
+        "observation": {
+          "sourceId": "paid_weather_service",
+          "kind": "weather_service",
+          "value": 2.65,
+          "errorBand": 0.75,
+          "accuracy": 0.82,
+          "bias": 0.01,
+          "conflictOfInterest": false
+        }
+      }
+    },
+    "cashAfterVisit": 9998000
+  },
+  "weatherWithSubscription": {
+    "withSubscription": true,
+    "forecastCode": "OK",
+    "weatherPremium": true,
+    "bandDetail": null,
+    "enablingTool": null,
+    "firstForecastConfidence": {
+      "tMinC": {
+        "variable": "tMinC",
+        "p10": -1.2,
+        "p50": -0.1,
+        "p90": 1
+      },
+      "tMaxC": {
+        "variable": "tMaxC",
+        "p10": 12,
+        "p50": 13.1,
+        "p90": 14.2
+      },
+      "precipMm": {
+        "variable": "precipMm",
+        "p10": 0,
+        "p50": 2,
+        "p90": 6.4
+      },
+      "et0Mm": {
+        "variable": "et0Mm",
+        "p10": 3.3,
+        "p50": 3.5,
+        "p90": 3.7
+      },
+      "solarMj": {
+        "variable": "solarMj",
+        "p10": 13.6,
+        "p50": 14,
+        "p90": 14.4
+      },
+      "windMs": {
+        "variable": "windMs",
+        "p10": 3.1,
+        "p50": 3.2,
+        "p90": 3.3
+      },
+      "relativeHumidityPct": {
+        "variable": "relativeHumidityPct",
+        "p10": 58.5,
+        "p50": 65,
+        "p90": 71.5
+      }
+    },
+    "adviceCode": "OK",
+    "adviceError": null,
+    "adviceCostCents": 0,
+    "publishedCostCents": 2000,
+    "subscriptionWaiver": true,
+    "adviceLagDays": 0,
+    "adviceDueAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "adviceObservationFidelity": 0.486,
+    "adviceObservation": {
+      "sourceId": "paid_weather_service",
+      "kind": "weather_service",
+      "value": 2.72,
+      "errorBand": 0.5,
+      "accuracy": 0.82,
+      "bias": 0.01,
+      "conflictOfInterest": false
+    },
+    "weatherTopicFallback": {
+      "code": "OK",
+      "data": {
+        "sourceId": "paid_weather_service",
+        "kind": "weather_service",
+        "topic": "weather",
+        "creditStanding": "good",
+        "advisorStanding": "neutral",
+        "advisorStandingScore": 50,
+        "advisorStandingWeight": 1,
+        "appliedWeighting": 1,
+        "appliedPrecisionBandCents": 25000,
+        "weightApplication": "advice-precision-band",
+        "costCents": 0,
+        "publishedCostCents": 2000,
+        "subscriptionWaiver": true,
+        "ownerHours": 0,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "decisionUsable": false,
+        "advisoryOnly": true,
+        "standingEffect": "advice-error-band",
+        "capBps": 100,
+        "lagDays": 0,
+        "publishedLagDays": 0,
+        "decisionUsableAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "provisionalLabelDay": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "signalRef": "signal:advice:paid_weather_service:weather:0:1",
+        "signalExpiry": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "provisional": true,
+        "adviceReadId": "advice:c2c8e64f23a33eae1e3c9a731a181124843cbcf2856373975cdc92e2a8788f92:0-1:paid_weather_service:weather",
+        "expiresAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "alerts": [],
+        "freshnessDays": 3,
+        "accuracy": 0.82,
+        "bias": 0.01,
+        "conflictOfInterest": false,
+        "observationFidelity": 0.486,
+        "sensorMultiplier": 1,
+        "weatherSensorMultiplier": 1,
+        "coldIndex": 2.72,
+        "coldThresholdC": 0,
+        "forecast": {
+          "targetDay": 2,
+          "horizonDays": 1,
+          "point": {
+            "day": 2,
+            "tMinC": 2.72,
+            "tMaxC": 14.1,
+            "precipMm": 2,
+            "et0Mm": 4.3,
+            "solarMj": 16.1,
+            "windMs": 3.4,
+            "windDirectionDeg": 255,
+            "relativeHumidityPct": 64.1,
+            "isWetDay": false,
+            "previousDayWet": true,
+            "wetStreakDays": 0,
+            "dryStreakDays": 1,
+            "meteorologicalSeason": "MAM",
+            "pWetTomorrow": 0.169
+          },
+          "confidence": {
+            "tMinC": {
+              "variable": "tMinC",
+              "p10": 2.2,
+              "p50": 2.72,
+              "p90": 3.3
+            },
+            "tMaxC": {
+              "variable": "tMaxC",
+              "p10": 13.6,
+              "p50": 14.1,
+              "p90": 14.6
+            },
+            "precipMm": {
+              "variable": "precipMm",
+              "p10": 0.4,
+              "p50": 2,
+              "p90": 3.6
+            },
+            "et0Mm": {
+              "variable": "et0Mm",
+              "p10": 4.2,
+              "p50": 4.3,
+              "p90": 4.4
+            },
+            "solarMj": {
+              "variable": "solarMj",
+              "p10": 15.9,
+              "p50": 16.1,
+              "p90": 16.3
+            },
+            "windMs": {
+              "variable": "windMs",
+              "p10": 3.4,
+              "p50": 3.4,
+              "p90": 3.4
+            },
+            "relativeHumidityPct": {
+              "variable": "relativeHumidityPct",
+              "p10": 60.9,
+              "p50": 64.1,
+              "p90": 67.3
+            },
+            "windDirectionDeg": {
+              "variable": "windDirectionDeg",
+              "p10": 239.7,
+              "p50": 255,
+              "p90": 270.3
+            }
+          }
+        },
+        "observation": {
+          "sourceId": "paid_weather_service",
+          "kind": "weather_service",
+          "value": 2.72,
+          "errorBand": 0.5,
+          "accuracy": 0.82,
+          "bias": 0.01,
+          "conflictOfInterest": false
+        }
+      }
+    },
+    "cashAfterVisit": 9982000
+  },
+  "deskWithoutSubscription": {
+    "withSubscription": false,
+    "lender": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": 2,
+      "publishedLagDays": 2,
+      "observationFidelity": 0.57
+    },
+    "dealer": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": null,
+      "publishedLagDays": null,
+      "observationFidelity": 0.405
+    }
+  },
+  "deskWithSubscription": {
+    "withSubscription": true,
+    "lender": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": 1,
+      "publishedLagDays": 2,
+      "observationFidelity": 0.314
+    },
+    "dealer": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 0,
+      "lagDays": null,
+      "publishedLagDays": null,
+      "observationFidelity": 0.223
+    }
+  },
+  "multiDay": {
+    "subscribeCode": "OK",
+    "expiresAt": {
+      "yearIndex": 0,
+      "day": 365
+    },
+    "days": [
+      {
+        "day": 1,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 476.92,
+          "errorBand": 116.25,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 1
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9919702
+      },
+      {
+        "day": 2,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 2
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 506.48,
+          "errorBand": 123.5,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 2
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9917938
+      },
+      {
+        "day": 3,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 3
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 558.76,
+          "errorBand": 136.25,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 3
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9916183
+      },
+      {
+        "day": 4,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 4
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 478.15,
+          "errorBand": 116.75,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 4
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9914440
+      },
+      {
+        "day": 5,
+        "clockAfter": {
+          "yearIndex": 0,
+          "day": 6
+        },
+        "askCode": "OK",
+        "dueAt": {
+          "yearIndex": 0,
+          "day": 5
+        },
+        "lagDays": 0,
+        "costCents": 0,
+        "observationFidelity": 0.325,
+        "signalDeliveredAfterNight": {
+          "value": 526.57,
+          "errorBand": 128.5,
+          "observedAt": {
+            "yearIndex": 0,
+            "day": 5
+          }
+        },
+        "observationSubscriptionIds": [
+          "market_news"
+        ],
+        "observationNoiseMultiplier": 0.65,
+        "cashCents": 9912709
+      }
+    ]
+  },
+  "expiryBoundary": {
+    "activeOnDay365": 1,
+    "noiseMultiplierOnDay365": 0.65,
+    "activeOnNextYearDay1": 0,
+    "noiseMultiplierOnNextYearDay1": 1
+  }
+}

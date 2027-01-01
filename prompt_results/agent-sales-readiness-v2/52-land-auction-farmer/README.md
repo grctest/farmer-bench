@@ -8,6 +8,23 @@ dispatcher probes.
 
 ## Verdict
 
+**Post-fix: all 14 findings are implemented and verified.** The defects below
+were fixed in the current tree and re-checked with the new fixed-seed probe
+`probes/probe-fixes.seed1.ts` and `tests/unit/land-auction-fixes.test.ts`.
+Land auctions now surface in `get_observation` (compact `sales.landAuctions`
+row, `bid_on_land_auction` opportunity and catalog `auction_close` deadlines),
+rent reserves follow the soil/commodity-cycle quote without a band clamp, sale
+lots gate honestly on the catalog land value, already-held parcels are never
+listed, below-reserve bids report the right authority, unbid catalog lots close
+with a notice and do not re-arm in later years, sale neighbour bids are capped
+at book value, fractional bids are rejected, and a rent win records the
+landlord's standing and accrues the unpaid installment. See the "Implementation
+status" table in `findings-and-fixes.md` and the post-fix section in
+`verification.md`. The original audit verdict and evidence are kept below
+intact.
+
+### Original audit verdict (pre-fix)
+
 **Works with high-severity defects.** The core auction loop is real and live
 through the public dispatcher: `get_land_auctions` and `bid_on_land_auction`
 are both registered in `landAuctionsToolEntries`, the reserve gate rejects

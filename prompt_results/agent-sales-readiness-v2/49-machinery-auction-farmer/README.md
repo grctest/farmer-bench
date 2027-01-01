@@ -4,6 +4,41 @@ Audit of `prompts/sales-prompts/49-machinery-auction-farmer.md` — hammer from 
 condition, hours, age and seeded noise; reserve failure and relist cost — re-derived
 from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
 
+## Verdict after implementation (2026-12-31)
+
+**All findings enforced and verified.** Every defect flagged in the original
+audit is implemented at the root cause and covered by fixed-seed probe and
+regression tests:
+
+- `get_observation` now surfaces live machine auction listings in a floor slice
+  (`sales.machineAuctions`), with reserve, hammer estimate, capped-by-authority
+  flag and enabling tool — even when the budgeted `sales.auctions` block is
+  pruned.
+- The observation hammer estimate and settlement share one authority
+  (`machineryAuctionQuoteFor`), so displayed and settled gross agree and quote
+  responses expose `wearPct`, `agingPct` and `authorityCeilingCents`.
+- Opening-fleet disposals post an `equipment` credit / disposal loss against the
+  machine's own basis; the whole proceeds are no longer booked as gain.
+- Undelivered machines are refused with `MACHINE_NOT_DELIVERED` on list, settle
+  and relist until their `availableDay`.
+- Opening-fleet machines carry acquisition stamps (a prior-year offset of the
+  hours proxy), and the hammer uses the same `machineAgeYearsAt` authority as
+  resale/NAV, so calendar age is live.
+- A relist bumps `relistCount` in the listing and folds it into the
+  `machinery.auction` RNG coordinate, so a same-day relist is a fresh hammer
+  draw.
+- The four auction tools publish narrow closed input schemas; caller price
+  labels are accepted and echoed in `ignoredArgs`, never priced.
+- `sales.machineAuctions.relistCostCents` tracks the listing state instead of a
+  constant; `get_machinery_status` carries a live `auction` block.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the
+per-finding status, files/symbols, and test/probe evidence, and
+[verification.md](verification.md) for the exact commands and results. No open
+blockers remain.
+
+The original audit below is retained unchanged as the pre-fix evidence.
+
 ## Verdict
 
 **Works with high-severity defects.** The auction value flow is real and reachable:

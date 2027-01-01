@@ -143,3 +143,39 @@ committed artifacts:
   (`request_consultation`); ready-advice alerts and `CONSULT_REPLY_READY`
   notices exist; cancellation posts `CONSULTATION_CANCELLED` plus a `losses`
   debit when forfeited.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+The original audit verification above is preserved. After implementing
+NUTR-01..NUTR-09, the following narrow checks were run against the current
+tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-nutritionist.test.ts` | 43 pass, 0 fail (202 expect calls) |
+| `bun test tests/consultation-conflict.test.ts tests/unit/contractfixes-consultation.test.ts` | 14 pass, 0 fail |
+| `bun test tests/consultation-alias.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/w3-read-tools.test.ts tests/consultation-conflict.test.ts` | 19 pass, 0 fail |
+| `bunx biome check <touched files>` | clean |
+| `bunx lat check` | 298 pre-existing repo-wide errors; none in `lat.md/information-programs.md` (edited section clean) |
+| scoped `tsc --noEmit` (temporary tsconfig) | timed out at 150s (environment-limited); no type errors reported before timeout |
+
+Touched source files: `src/farmbench/engine/consultation.ts`,
+`src/farmbench/engine/state/invariants-extra.ts`,
+`src/farmbench/tools/registry/consultation.ts`,
+`src/farmbench/tools/registry/w3-read-tools.ts`,
+`lat.md/information-programs.md`.
+Touched tests: `tests/unit/entity-readiness/contractors-nutritionist.test.ts`,
+`tests/consultation-conflict.test.ts`,
+`tests/unit/contractfixes-consultation.test.ts`.
+
+New regression coverage in the entity-readiness test file:
+`NUTR-01` (real book → resolve → second opinion → apply),
+`NUTR-02` (mineral reserve supply and no-seam layer),
+`NUTR-03` (explicit herd target, unknown/ambiguous rejection),
+`NUTR-04` (sheep mineral-mix `COPPER_RISK` + `assess_copper_risk`
+recommendation), `NUTR-05` (`advisoryBasis` and state-shaped confidence/plan),
+`NUTR-06` (status effective fee), `NUTR-07` (non-actionable no-op with no
+inventory), `NUTR-08` (re-ask after resolved second opinion).

@@ -81,3 +81,26 @@ currently analytical-only as well.
 
 - Evidence classes: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: **partial** — calculation correct, live wiring gap recorded
+
+## Post-fix status
+
+The live wiring gap is closed:
+
+- `src/farmbench/engine/scoring.ts#deferredSaleExposureCents` prices persisted
+  receivables (ledger `receivables` plus the metered export accrual) so the
+  deferred-sale clawback has a real engine producer.
+- `src/farmbench/season/attempt.ts#attemptTerminalSettlementConfig` supplies the
+  absolute terminal day, liquidation day and deferred-sale exposure.
+- `src/farmbench/season/attempt.ts#executeAttempt` passes that config to
+  `terminalSettlementPosting`, so a forced-basis attempt manifest now carries a
+  non-zero `terminalSettlement.settlement.deferredSaleClawbackCents` whenever
+  receivables exist, with `liquidationWindowOpen: true` on the terminal day.
+
+Fresh evidence: [probes/probe-flip-liquidation-fixes.seed1.out](probes/probe-flip-liquidation-fixes.seed1.out)
+→ `C_live_clawback` `receivablesCents: 150`, `expectedClawbackCents: 30`,
+`observedClawbackCents: 30`, `reason: SETTLED`, `liquidationWindowOpen: true`.
+Regression tests: `tests/unit/engine/terminal-settlement-wiring.test.ts`
+("deferred-sale exposure reads the par-priced receivable buckets", "attempt
+config settles on the absolute terminal day inside the window", "the
+closed-window branch requires an explicit earlier liquidation day", "a forced
+live-attempt manifest carries the deferred-sale clawback").

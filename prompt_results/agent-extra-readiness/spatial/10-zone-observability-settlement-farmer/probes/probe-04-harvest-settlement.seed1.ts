@@ -98,9 +98,12 @@ const matureFields = afterPlant.fields.map((candidate) => ({
         },
   ),
 }));
+// The clock jump below skips the shock expiry tick, so drop the live shock
+// ledger instead of carrying an active record past its expiry day.
+const { supplyShocks: _expiredShocks, ...afterPlantWithoutShocks } = afterPlant;
 staged = {
-  ...afterPlant,
-  clock: { yearIndex: 0, day: 270, phase: 'morning', ticks: 269 * 4 },
+  ...afterPlantWithoutShocks,
+  clock: { yearIndex: 0, day: 250, phase: 'morning', ticks: 249 * 4 },
   fields: matureFields,
 };
 const harvestSession = createSession(

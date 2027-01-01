@@ -17,23 +17,37 @@ Re-derived from current source on 2026-12-28. Prior report text in this folder w
 
 ## Verdict
 
-**Partially ready (source-verified, not runtime-probed).** The core loop is live and consequential at the elevator and in credit-default memory: standing multipliers are derived from persisted state, a completed elevator settlement lifts the buyer score, the score prices the next sale, a suspended buyer is structurally refused with a coded enabling tool, and a default persists through the tick and snapshot reload. Three Medium defects keep the strategy from being cleanly playable as designed:
+**Ready (implemented and verified).** All seven open findings (REP-01 … REP-07) are implemented at the root cause and verified by the targeted regression suite `tests/unit/agent-readiness-v6-reputation-as-collateral-farmer.test.ts` (21 pass). The core loop is live and consequential at the elevator and in credit-default memory: standing multipliers are derived from persisted state, a completed elevator settlement lifts the buyer score, the score prices the next sale, a suspended buyer is structurally refused with a coded enabling tool, and a default persists through the tick and snapshot reload. The remediated gaps:
 
-1. **REP-01 (Medium, still open, narrowed)** — only vet and nutritionist consultations discount their cash fee (`requestConsultation`); **agronomist** consultation status publishes `price`/`terms` multipliers that never reach cash, and **contractor** standing changes queue allocation, not the quoted fee. (The nutritionist half of the earlier REP-01 is fixed in current source.)
-2. **REP-02 (Medium, still open)** — a buyer blacklisted by score band (`score < 15`) has **no remediation path** and is invisible to `get_market_standing`; `buyerStandingBlock` returns `get_market_standing` (a read) as the enabling tool, while `appeal_contract_default` accepts only buyers on the persisted blacklist.
-3. **REP-03 (Medium, new)** — flat `+1/+2` per sale means standing can be farmed by splitting one lot into many partial `settle_elevator` tickets (free of per-ticket friction) to reach the `trusted` band in one harvest.
+1. **REP-01 (Medium, fixed)** — agronomist/crop-consultant consultation fees and the contractor per-acre rate now apply the standing service-fee multiplier; neutral 50 is exactly 1.0, status readouts and charged fees derive from the same helper.
+2. **REP-02 (Medium, fixed)** — a score-band-blacklisted buyer is visible in `get_market_standing` (band, cause, `nextEnablingTool`), emits a `contract:band_blacklist:<buyer>` alert, and is recoverable through the new `rebuild_buyer_trust` tool (fee + bounded score restore) while list-cause buyers keep `appeal_contract_default`.
+3. **REP-03 (Medium, fixed)** — sale standing is earned per cumulative revenue milestone and capped per day, so splitting one lot into many partial `settle_elevator` tickets no longer farms standing.
 
-Lower-severity findings: one-way regulator standing with a misleading `file_report` hint (REP-04), lossy aggregate-only standing history (REP-05), no second-season persisted-standing start (REP-06), and raw-vs-blended standing drift between `spotQuoteForLot`/limit-order fills and other outlets (REP-07).
+Lower-severity findings are also implemented: regulator standing has a bounded clean-year positive writer and a correct `nextEnablingTool` (REP-04), standing writes append a bounded per-event history with unique ids (REP-05), a second season can start from persisted standing via `reputationSeed` and the published `farm-career-2y` scenario (REP-06), and `spotQuoteForLot` prices blended buyer standing (REP-07 — verified live in current source).
 
-## Stage verdicts
+## Stage verdicts (current)
 
 | Stage | File | Verdict |
 |---|---|---|
-| Score authority | [01-score-authority.md](01-score-authority.md) | **Fully functional** — score reads persisted state only; no caller can supply a score; one authoritative mutation path |
-| Elevator terms | [02-elevator-terms.md](02-elevator-terms.md) | **Functional for price; terms display-only** — `priceMultiplier` reaches `settledLotPriceCents`, `termsMultiplier` is echoed but unused at the elevator |
-| Service fees | [03-service-fees.md](03-service-fees.md) | **Partial** — vet and nutritionist fees fall; agronomist and contractor fees do not (REP-01) |
-| Buyer block | [04-buyer-block.md](04-buyer-block.md) | **Functional block; partial recovery** — list-cause appeal works, band-cause has no recovery path (REP-02) |
-| Default memory | [05-default-memory.md](05-default-memory.md) | **Durable within a run; buyer-default cascade unreachable** — credit defaults are live and sticky; the `buyer_default:` marker has no writer |
+| Score authority | [01-score-authority.md](01-score-authority.md) | **Fully functional** — score reads persisted state only; no caller can supply a score; one authoritative mutation path with a bounded per-event history |
+| Elevator terms | [02-elevator-terms.md](02-elevator-terms.md) | **Functional** — `priceMultiplier` reaches `settledLotPriceCents`; `spotQuoteForLot` uses the same blended standing as `sell_spot`/`settle_elevator`; `termsMultiplier` remains display-only at the elevator |
+| Service fees | [03-service-fees.md](03-service-fees.md) | **Functional** — vet, agronomist/crop consultant, nutritionist and contractor fees all fall with standing (REP-01 fixed) |
+| Buyer block | [04-buyer-block.md](04-buyer-block.md) | **Functional block + recovery** — list-cause appeals and band-cause `rebuild_buyer_trust` are both live and alert-visible (REP-02 fixed) |
+| Default memory | [05-default-memory.md](05-default-memory.md) | **Durable within a run and across seasons** — defaults persist; `reputationSeed` and `farm-career-2y` carry standing into season two (REP-06 fixed) |
+
+### Pre-remediation audit snapshot (2026-12-28, source-verified only)
+
+Preserved from the original audit pass before remediation:
+
+> **Partially ready (source-verified, not runtime-probed).** Three Medium defects kept the strategy from being cleanly playable: REP-01 agronomist/contractor fees, REP-02 band blacklist remediation, REP-03 split-sale farming. Lower findings: REP-04 one-way regulator standing, REP-05 aggregate-only history, REP-06 no second-season carryover, REP-07 raw-vs-blended standing drift.
+
+| Stage | Pre-remediation verdict |
+|---|---|
+| Score authority | Fully functional for score authority; aggregate-only history (REP-05), sale farming (REP-03), no carryover (REP-06) |
+| Elevator terms | Functional for price; terms display-only; raw-vs-blended drift (REP-07) |
+| Service fees | Partial — vet and nutritionist fees fall; agronomist and contractor fees do not (REP-01) |
+| Buyer block | Functional block; partial recovery — list-cause appeal works, band-cause has no recovery path (REP-02) |
+| Default memory | Durable within a run; buyer-default cascade unreachable |
 
 ## Evidence classes
 

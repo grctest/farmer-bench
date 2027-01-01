@@ -61,6 +61,10 @@ export interface SyncProtocolRecord {
   readonly aiDay: number;
   readonly completed: boolean;
   readonly succeeded: boolean;
+  /** Persisted insemination choice so Night conception resolves with it. */
+  readonly semenSku?: string;
+  readonly sireId?: string;
+  readonly nitrogenTankLevelPct?: number;
 }
 
 /** One embryo transfer between a donor and recipient herd. */
@@ -79,9 +83,18 @@ export interface AdvancedReproductionState {
   readonly transfers: readonly EmbryoTransferRecord[];
 }
 
+/** Persisted stamp for one species chore (year/day/phase). */
+export interface SpeciesChoreStamp {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase?: string;
+}
+
 /** Optional species-specific husbandry record on a herd. */
 export interface SpeciesDetailState {
   readonly kind: 'poultry' | 'small_ruminant' | 'working_dog';
+  /** Per-chore stamps so interval and phase guards cannot be bypassed by interleaving. */
+  readonly choreStamps?: Readonly<Record<string, SpeciesChoreStamp>>;
   readonly litterConditionPct?: number;
   readonly brooderTempC?: number;
   readonly eggsCollectedDozens?: number;
@@ -114,6 +127,16 @@ export interface HealthTaskRecord {
   readonly lastDoneYearIndex?: number;
   readonly lastDoneDay?: number;
   readonly result?: number;
+  /** Optional vaccination target pathogen stored on a vaccine task. */
+  readonly pathogen?: string;
+}
+
+/** Result of the most recent programme pregnancy check. */
+export interface HerdPregnancyCheck {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly result: number;
+  readonly pregnant: boolean;
 }
 
 /** One bounded routine-procedure record on a herd. */
@@ -125,9 +148,31 @@ export interface HusbandryProcedureRecord {
   readonly complication: boolean;
 }
 
+/** Persisted outcome of the most recent live-auction attempt for a herd. */
+export interface HerdAuctionOutcome {
+  readonly sold: boolean;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: 'morning' | 'afternoon' | 'evening' | 'night' | 'reflection';
+  readonly head: number;
+  readonly winningBidCentsPerHead: number;
+  readonly reserveCentsPerHead: number;
+  readonly reserveBasis: 'book' | 'premium';
+  readonly netCents: number;
+  readonly failedSaleFeeCents: number;
+  readonly buyerId: string | null;
+}
+
 export interface HerdState {
   id: string;
   speciesId: string;
+  /**
+   * Last live-auction outcome persisted on the herd. Purpose: lets a seller
+   * read the reserve, winning bid and failed-sale fee from state instead of
+   * only from the tool envelope. Owner: `manage_livestock action=auction`.
+   * Sync: written by the auction handler on both sold and unsold outcomes.
+   */
+  readonly lastAuctionOutcome?: HerdAuctionOutcome;
   /** Bounded history of routine husbandry procedures. */
   readonly procedures?: readonly HusbandryProcedureRecord[];
   /** Last year a wool clip was taken, for once-per-year shearing. */
@@ -150,6 +195,12 @@ export interface HerdState {
     readonly daysBred: number;
     readonly species: BreedingSpecies;
   };
+  /** Persisted lameness score (0 sound .. 3 severe) from the last programme check. */
+  readonly lamenessScore?: number;
+  readonly lamenessScoreYearIndex?: number;
+  readonly lamenessScoreDay?: number;
+  /** Persisted pregnancy-check outcome from the preventive-health programme. */
+  readonly pregnancyCheck?: HerdPregnancyCheck;
   /** Carry-over fraction of a fractional litter size between herd calvings. */
   litterAccumulator?: number;
   /** Persisted daily mechanical airflow hours from the microclimate seam. */
@@ -211,6 +262,15 @@ export interface HerdState {
   milkHoldUntilTick?: number;
   /** Average live weight (kg/head) tracked for growth-species herds. Provisional. */
   avgWeightKg?: number;
+  /**
+   * Persisted feed consumed (kg) by the current broiler batch. Paired with
+   * `batchGainKg` so the processing grade prices an observed feed-conversion
+   * ratio instead of the curve-only estimate, which could never cross the
+   * grade bands. Reset when a fresh batch is placed on an emptied herd.
+   */
+  batchFeedKg?: number;
+  /** Persisted liveweight gain (kg) by the current broiler batch. */
+  batchGainKg?: number;
   /** TMR top-dress window: milk bonus applies while clock is at or before this day. Provisional. */
   fedTMRUntilDay?: number;
   fedTMRUntilYear?: number;

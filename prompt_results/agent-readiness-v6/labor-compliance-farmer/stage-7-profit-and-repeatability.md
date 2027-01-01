@@ -4,6 +4,8 @@
 
 **Stage status: Partially functional.** The cost path reaches cash/NAV and the technology is repeatable in source, but the penalty accrual defect (F-01) makes the "paperwork-clean" edge economically trivial/asymmetric, and no fixed-seed 365-day persona run was executed.
 
+> **Post-remediation (2026-12-31): Technically fully functional.** The F-01 accrual defect is fixed (unfiled obligations now accrue to the same published cap as a late filing), and the follow-up/filing preview mismatches (F-02, F-04) are fixed. Economic viability was not re-probed with a 365-day persona run. The original audit text is preserved above.
+
 ## Cost / NAV reach (source-verified)
 
 | Event | Ledger | NAV effect | Symbol |

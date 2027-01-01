@@ -101,3 +101,33 @@ All anchors resolve; no missing files, no unexported symbols, no zero-caller anc
 - lat.md documents read: 13 + README/CHANGELOG; unresolved references: 0.
 - Findings: 0 Critical, 2 High (LAW-06 residual, LAW-08), 4 Medium (LAW-09…LAW-12), 4 Low (LAW-13…LAW-16).
 - Overall verdict: **Partially functional**; economic verdict: **not viable**; runtime status: **not probed**.
+
+## Post-remediation verification (2026-12-31)
+
+The remediation was verified with scoped tests and direct probes only; no full-suite run, golden regeneration or live provider was used.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-lawyer.test.ts` | **Pass** — 26 tests, 0 fail |
+| `bun test tests/unit/engine/consultation.test.ts` | **Pass** — 11 tests, 0 fail |
+| `bun test tests/consultation-conflict.test.ts` | **Pass** — 8 tests, 0 fail |
+| `bun test tests/consultation-alias.test.ts` | **Pass** — 5 tests, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` | **Pass** — 7 tests, 0 fail (apiary `CONTRACT_REVIEW_REQUIRED` preserved) |
+| `bun test tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts` | **Pass** — 11 tests, 0 fail |
+| `bun test tests/unit/contractfixes-consultation.test.ts` | **1 fail / 5 pass** — pre-existing unrelated nutritionist conflict-gate expectation (`SECOND_OPINION_REQUIRED` vs `OK`), not caused by this change set |
+| `bunx biome check --write <14 touched files>` | **Pass** — formatted 5 files; 23 warnings (pre-existing style), 0 errors after formatting |
+| `bun run types` | **Not completed** — killed after ~90s as environment-limited (instruction forbids long-running checks) |
+| `lat check` | **Completed** — repo already contains 294 unrelated error diagnostics; the new information-programs links resolve to existing symbols |
+
+### Behaviour probes run
+
+- `sell_spot` on a blocked lawyer review returned `LEGAL_CONTRACT_REVIEW_BLOCKED` (previously bypassed).
+- A 5,000 bu `min_price` contract under a fresh clear review paid 486c/bu instead of 481c/bu and 18,225c signing fee instead of 36,075c: **42,850c** combined benefit vs the **30,000c** lawyer fee.
+- Negotiation offer at 1,138c with a clear review returned `ACCEPTED` where the control returned `COUNTERED` with a 1,032c counter.
+- `resolve_second_opinion` on a blocked review, once cleared at its eligible day, made `contractReviewFor(...).verdict === 'clear'` and `contractReviewBlock(...) === null`.
+
+### Findings status
+
+All ten open findings (LAW-06 residual, LAW-08..LAW-16) are **Implemented and verified**; see `findings-and-fixes.md` “Implementation status” for file/symbol and test mapping. The only intentional non-goal is legal override of a lender lien, which remains a payoff-gated collateral authority; negotiation support and second-opinion dispute recovery are wired to the review.

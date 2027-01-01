@@ -85,3 +85,45 @@ Method: fixed-seed (`seed: '1'`) dispatcher probes (`run/probe-*.out.json`) plus
 3. F2 (competitor occupancy) — makes rival pressure real or documents it as static.
 4. F4/F5 — reject caller pricing keys clearly and add a real basis source.
 5. F6–F10 — dead helper, capacity cap, observation visibility, schema, default-run bypass.
+
+## Implementation status (2026-12-31)
+
+All findings below were re-checked against the current working tree and either implemented with fresh tests/probes or already resolved in tree. Fresh evidence: `run/probe-regression-fixed.ts` (output `run/probe-regression-fixed.out.json`) and `tests/unit/agent-sales-readiness-v2-buyer-ranking.test.ts`.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | HIGH | **Implemented and verified** | `src/farmbench/tools/registry/logistics.ts` — `get_elevator_matrix` and `settle_elevator` now pass `bookValueIsCostBasisOnly: true` to `settledLotPriceCents` whenever a ranked buyer quote applies | `agent-sales-readiness-v2-buyer-ranking.test.ts` (low-book lot settles at quote; full loop); `probe-regression-fixed`: book 100,000c → paid 236,500c (500 × 473c) |
+| F2 | HIGH | **Implemented and verified** | `src/farmbench/engine/competitor-arena.ts` — new `competitorDailyOccupancyPct`; `competitorElevatorQueueUnitsForDay` uses a bounded seeded daily share per rival; `advanceCompetitorArenaOneDay` prices NAV from the same daily booked units; `elevatorSlots` passes rival ids. `src/farmbench/runner/competitors.ts` preview matches | regression test `daily NPC occupancy varies and keeps the weekly quiet day`, `advancing the calendar day changes shared receiving capacity`; `probe-regression-fixed.competitorOccupancyByDay` (days 196–209 vary, quiet days 0) |
+| F3 | HIGH | **Implemented and verified** | `src/farmbench/tools/registry/logistics.ts#rankHaulDestinations` now builds each buyer's `queuedBu` from `unifiedReceivingQueue` (same helper as `haul_load`/`settle_elevator`), replacing the distance-discounted `occupancyShare` | regression test `matrix queue wait equals haul queue wait for an oversubscribed receiver` |
+| F4 | MEDIUM | **Implemented and verified** | `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS` adds `basisCentsPerBu`, `premiumCentsPerBu`, `price_cents_per_bu`, `basis_cents_per_bu`, `premium_cents_per_bu` | regression test `sell_spot rejects bushel-named basis and premium marks`; `run/probe-basis.ts` now returns `CALLER_PRICING_IGNORED` for every case |
+| F5 | MEDIUM | **Implemented and verified** | `src/farmbench/catalog/schemas.ts#MarketChannelSchema` adds optional `basis_cents_per_bu`; `src/farmbench/catalog/data/markets/markets.json` sets coop 4, direct_csa 10, food_hub 6; `deriveBuyerTerms` folds catalog basis + standing | regression test `catalog basis is folded into engine buyer terms`; matrix rows show `basisCentsPerBu: 4` |
+| F6 | MEDIUM | **Implemented and verified (documentation)** | `lat.md/marketing-channels.md` already describes `selectElevatorBuyer` as an advisory convenience wrapper with no registered tool caller; no code change needed | anchor scan: only public barrels/tests reference it |
+| F7 | MEDIUM | **Implemented and verified** | `src/farmbench/tools/registry/logistics.ts#premiumChannelEligible` aggregates the day-scoped `directSales` counters by `channelId:` prefix; `get_elevator_matrix` adds `excludedDestinations` with a per-buyer reason + `enablingTool` | regression test `day-scoped direct sales exhaust the direct channel capacity`; probe `excludedDestinations` lists direct buyers as `sell_spot` rails |
+| F8 | LOW | **Implemented and verified** | `src/farmbench/engine/observe.ts` adds `SalesObservation.buyerRanking`; `observe-views.ts#buildSalesObservationSlices` builds the top-buyer preview; `observe-views-slices.ts` keeps it in the budget floor | regression test `sales.buyerRanking names the top buyer and points at the matrix tool` |
+| F9 | LOW | **Implemented and verified** | `src/farmbench/tools/registry/logistics.ts#getElevatorMatrix` schema accepts the pricing keys and returns `INVALID_SALE` / `CALLER_PRICING_IGNORED` | regression test `matrix rejects basis/premium marks`; `probe-basis` |
+| F10 | INFO | **Already resolved** | `market-system.ts#deliveryEnforcementEnabled` returns true for the `standard` config, so `sell_spot` is ranking-driven | verified via `bun -e` check: `configId standard enforced true` |
+| F11 | INFO | **Implemented and verified** | `src/farmbench/runner/scripted.ts` adds the `elevator_buyer_ranking` sales-mechanic scenario and registers it in `SALES_MECHANIC_SCENARIOS` | regression test + `p0-driver-evidence.test.ts -t elevator_buyer_ranking`: OK/OK, target cash 236,500c > book 100,000c |
+
+### Intentional behavior changes
+
+- Elevator/matrix settlement now treats the ranked buyer quote as the payable price; the lot's harvest book value is a cost basis and no longer caps an above-book premium.
+- Competitor elevator occupancy is now a per-day seeded projection (bounded by each rival's catalog contractor share, with the weekly quiet day kept); NAV and the queue see the same daily units.
+- `get_elevator_matrix` response gains `excludedDestinations` and rejects caller pricing keys with `CALLER_PRICING_IGNORED` instead of a schema error.
+- Default observation gains `sales.buyerRanking` (a pre-freight quote; `get_elevator_matrix` remains the net-revenue authority).
+- `markets.json` gains a `basis_cents_per_bu` field, so the catalog hash changes.
+
+### Stale golden/reference artifacts (not regenerated)
+
+- `NOOP_GOLDEN_CATALOG_HASH` / `tests/golden/noop-run.test.ts` — catalog content changed (new `basis_cents_per_bu` field in `markets.json`).
+- Reference-year scenario set now has 13 entries (`elevator_buyer_ranking` added); `scripts/reference-year.ts` / `check-reference-year.ts` artifacts would need regeneration to match.
+
+### Verification commands
+
+- `bun test tests/unit/sales-tails-ranking.test.ts tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts` — 15 pass
+- `bun test tests/unit/agent-sales-readiness-v2-buyer-ranking.test.ts` — 11 pass
+- `bun test tests/unit/agent-sales-readiness-v2-haul-booking-queue.test.ts tests/unit/engine/enh-competitor-arena-authority.test.ts` — 31 pass
+- `bun test tests/unit/runner/p0-driver-evidence.test.ts -t elevator_buyer_ranking` — 2 pass (the full file has 7 unrelated pre-existing failures in other scenarios)
+- `bun prompt_results/.../run/probe-regression-fixed.ts` — settle 236,500c
+- `bun prompt_results/.../run/probe-basis.ts` — all pricing aliases rejected with `CALLER_PRICING_IGNORED`
+- `bunx biome check <touched files>` — no errors (8 pre-existing warnings)
+- `bun run types` — killed after ~3 minutes (environment-limited; not completed)

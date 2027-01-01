@@ -152,6 +152,7 @@ describe('overdraft-to-distress gate', () => {
       finance: {
         ...negative.finance,
         negativeCashDays: 3,
+        overdraftDays: 3,
       },
     };
     const finesBefore = accountBalanceCents(overdrawn.ledger, 'fines');

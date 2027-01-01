@@ -44,9 +44,15 @@ describe('power seam view', () => {
     expect(power?.generatorFuelL).toBe(80);
   });
 
-  test('reports no seam when the farm has no power state', () => {
+  test('publishes the export tariff and zero meter before a power seam exists', () => {
     const power = buildObservation(buildStartingState(catalog)).infrastructure
       ?.power;
-    expect(power ?? null).toBeNull();
+    expect(power).toBeDefined();
+    expect(power?.gridUp).toBe(true);
+    expect(power?.seamPresent).toBe(false);
+    expect(power?.exportMeterKwh).toBe(0);
+    expect(power?.exportTariffCentsPerKwh).toBe(8);
+    expect(power?.exportCreditCents).toBe(0);
+    expect(power?.exportGridDown).toBe(false);
   });
 });

@@ -10,17 +10,18 @@ import {
   calibratedFeedConversionRatio,
   calibratedPeakYieldKg,
   dairyDryOffDue,
+  livestockRoleForHerd,
 } from './calibrated-livestock.ts';
 import {
   beddingStalenessPenaltyPerDay,
   careStatus,
-  type DamDystociaRisk,
   damSideDystociaRisk,
   daysSinceBedding,
 } from './care.ts';
 import type { SimClock } from './clock.ts';
 import {
   BULK_TANK_CAPACITY_L,
+  bulkTankOccupancyLitres,
   coolerForHerdWithTank,
   dairyTankTick,
   deriveMilkComponents,
@@ -35,6 +36,7 @@ import {
 } from './dairy-operations.ts';
 import {
   isPastureGrowingSeason,
+  MANURE_CAPTURE_SHARE,
   MONOGASTRIC_COLD_UPLIFT,
   PADDOCK_REST_DAYS_REQUIRED,
   PARASITE_LOAD_FLOOR,
@@ -42,12 +44,12 @@ import {
   RUMINANT_COLD_UPLIFT,
   winterRationForHousing,
 } from './grazing.ts';
+import { HOUSING_GUIDE_MATRIX, housingKindForHerd } from './housing.ts';
 import {
-  auPerHeadForSpecies,
   grazeablePastureAcres,
   overstockingConditionPenalty,
   overstockingMortalityUplift,
-  RANGE_HEALTH_BONUS,
+  pastureGrazingGroups,
   stockingDensityAuHa,
   sustainableAuPerHaForSpecies,
 } from './housing-grazing.ts';
@@ -56,16 +58,16 @@ import type { LivestockGroup, LivestockUpdate } from './livestock.ts';
 import {
   advanceHerdGestation,
   BREEDING_WINDOWS,
-  defaultSireBirthWeightKg,
   feedConversionGainKg,
   herdBreedingSpecies,
 } from './livestock-breeding.ts';
 import {
   type LivestockDetail,
   sireEpdHerdProjection,
+  writeHerdCalvingGenetics,
 } from './livestock-cohorts.ts';
 import {
-  HERD_HOUSING_CAPS,
+  herdHousingCapacityHead,
   MANURE_HANDLING_CENTS_PER_HEAD_DAY,
 } from './livestock-constants.ts';
 import {
@@ -81,16 +83,16 @@ import {
 } from './livestock-detail-tick.ts';
 import {
   advanceHerdDisease,
+  feedlotSharedFacilityMultiplier,
   herdSharesWaterWith,
   neighbourIntroductionMultiplier,
 } from './livestock-disease.ts';
 import { dairyPeakYieldKgForHerd } from './livestock-genetics.ts';
-import { weightAtAgeKg } from './livestock-growth.ts';
+import { ageClassForAge, weightAtAgeKg } from './livestock-growth.ts';
 import {
   clinicalRecoveryComplete,
   cohortGrowthPotentialKg,
   deriveClinicalSick,
-  feedHazardHealthFactor,
   isWithdrawalComplete,
   treatmentFailedFromState,
 } from './livestock-health.ts';
@@ -99,6 +101,7 @@ import {
   CREEP_WARMTH_CENTS_PER_DAY,
   dystociaAtCalving,
   herdDiscipline,
+  herdWithDamSideDystociaWeight,
   NEWBORN_COHORT_WINDOW_DAYS,
   newbornAgeDaysFor,
   parasiteLoadForHerd,
@@ -122,11 +125,17 @@ import {
   topUpWinterReserve,
 } from './livestock-nutrition.ts';
 import {
+  effectiveShelterKind,
+  FEED_HAZARD_QUALITY_FACTOR,
+  heatBandsForSpecies,
   heatFactorForHerd,
+  layerFeedIndex,
   mitigateThermalLoad,
+  persistedRationOutputMultiplier,
   shelterThermalRelief,
   thermalBandsForDay,
   thermalLoadMultiplier,
+  tmrTopDressActive,
 } from './livestock-ration.ts';
 import {
   dailyWaterNeedLPerHead,
@@ -137,6 +146,7 @@ import {
   applyFoxRaid,
   diseasePenalties,
   herdSufficiency,
+  paddockPastureIntake,
   pastureIntake,
   productUnitsPerHead,
   settleMortality,
@@ -148,6 +158,7 @@ import { predationIntroductionMultiplier } from './predation.ts';
 import { withoutGuardianWalkStamp } from './species-husbandry.ts';
 import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 import type { TickSystemContext } from './tick.ts';
+import { vaccineEfficacy } from './vaccine-efficacy.ts';
 import { stockWaterHeated, waterSystemStatus } from './water-operations.ts';
 import type { DailyWeather } from './weather.ts';
 
@@ -189,6 +200,26 @@ function withinHerdMortalityFor(
   );
 }
 
+/**
+ * Species id used for growth-curve/FCR lookups. Swine stage roles (nursery,
+ * sow) resolve to their own calibrated baseline instead of collapsing onto
+ * the finisher `swine` entry; every other species keeps its species id.
+ */
+export function herdGrowthSpeciesId(herd: HerdState): string {
+  const role = livestockRoleForHerd({
+    speciesId: herd.speciesId,
+    ...(herd.sowHead === undefined ? {} : { sowHead: herd.sowHead }),
+    ...(herd.avgWeightKg === undefined
+      ? {}
+      : { avgWeightKg: herd.avgWeightKg }),
+    ...(herd.daysSinceBirth === undefined
+      ? {}
+      : { daysSinceBirth: herd.daysSinceBirth }),
+  });
+  if (role === 'swine_nursery' || role === 'swine_sow') return role;
+  return herd.speciesId;
+}
+
 // @lat: [[design-decisions#Design decisions#Cycle-free module graph]]
 /** Mutable context shared while advancing one herd through a tick. */
 export interface LivestockHerdTickContext {
@@ -217,6 +248,7 @@ export interface LivestockHerdTickContext {
   readonly capWeightKg: Readonly<Record<string, number>>;
   readonly pastureFeedKgByHerd: Map<string, number>;
   fields: FarmState['fields'];
+  paddocks: FarmState['paddocks'];
   inventory: FarmState['inventory'];
   notices: NoticeState[];
   ledger: FarmState['ledger'];
@@ -247,7 +279,8 @@ export function thermalReserveForHerd(
   readonly retainedWaterQuality: Partial<Pick<HerdState, 'waterQuality'>>;
   readonly retainedMinerals: Partial<Pick<HerdState, 'minerals'>>;
 } {
-  const bands = thermalBandsForDay(() => runWx);
+  const shelterKind = effectiveShelterKind(herd);
+  const bands = thermalBandsForDay(() => runWx, herd.speciesId);
   const tMaxC = bands.tMaxC;
   const tMinC = bands.tMinC;
   let thermalMortality = bands.thermalMortality;
@@ -258,7 +291,7 @@ export function thermalReserveForHerd(
   const windChillC = coldStressIndex(tMinC, runWx.windMs ?? 0);
   const coldDanger = stressIsDangerous(windChillC, 'cold');
   if (coldDanger && windChillC < tMinC) {
-    const windCut = shelterThermalRelief(herd.shelterKind).coldFactor;
+    const windCut = shelterThermalRelief(shelterKind).coldFactor;
     const addedPenalty =
       Math.round((tMinC - windChillC) * 0.05 * windCut * 100) / 100;
     thermalHealthPenalty += addedPenalty;
@@ -268,13 +301,14 @@ export function thermalReserveForHerd(
     thermalMortality,
     thermalHealthPenalty,
     tMaxC,
-    shelterKind: herd.shelterKind,
+    shelterKind,
+    speciesId: herd.speciesId,
   });
   thermalMortality = relief.thermalMortality;
   thermalHealthPenalty = relief.thermalHealthPenalty;
   let thermalFactor = 1;
-  if (tMaxC >= 32) {
-    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+  if (tMaxC >= heatBandsForSpecies(herd.speciesId).intakeOnsetC) {
+    const housingCap = herdHousingCapacityHead(herd);
     const heat = heatFactorForHerd({
       speciesId: herd.speciesId,
       tMaxC: runWx.tMaxC,
@@ -284,9 +318,7 @@ export function thermalReserveForHerd(
         : {}),
       densityRatio: housingCap > 0 ? herd.head / housingCap : 0,
       waterAvailable: (herd.waterReserveL ?? 0) > 0,
-      ...(herd.shelterKind === undefined
-        ? {}
-        : { shelterKind: herd.shelterKind }),
+      ...(shelterKind === undefined ? {} : { shelterKind }),
       shorn:
         herd.speciesId === 'sheep' &&
         shearReliefActive(
@@ -330,7 +362,7 @@ export function thermalReserveForHerd(
       yearIndex: completedClock.yearIndex,
       phase: completedClock.phase,
       code: 'COLD_STRESS_DANGER',
-      message: `${herd.id} wind chill ${windChillC} C (air ${tMinC} C): shelter or windbreak cuts the night's cold load`,
+      message: `${herd.id} wind chill ${windChillC} C (air ${tMinC} C): shelter or windbreak cuts the night's cold load — set manage_livestock action:shelter`,
     });
   }
   // Persist the computed frozen share even for a herd that has no water-quality
@@ -350,6 +382,10 @@ export function thermalReserveForHerd(
       minerals: herd.minerals,
       head: headAfterFox,
       night,
+      ...(herd.conditionScore === undefined
+        ? {}
+        : { conditionScore: herd.conditionScore }),
+      ...(herd.healthPct === undefined ? {} : { healthPct: herd.healthPct }),
     });
     if (night && outcome.clearedFlag !== null) {
       notices.push({
@@ -519,6 +555,8 @@ function finalizeHerdTick(input: {
   readonly tankTempC: number;
   /** Litres of bulk-tank capacity bound to this herd, absent when untanked. */
   readonly tankCapacityL?: number | undefined;
+  /** Bulk-tank litres already occupied by other herds and unsold milk lots. */
+  readonly tankOccupancyElsewhereL?: number | undefined;
 
   readonly nextDaysSinceBirth: number | undefined;
   /** Days since the persisted calving stamp, when the herd carries one. */
@@ -535,6 +573,8 @@ function finalizeHerdTick(input: {
   readonly avgWeightKg: number | undefined;
   readonly thermallyStressed: LivestockGroup;
   readonly ledger: FarmState['ledger'];
+  readonly feedConsumedKg: number;
+  readonly gainKg: number;
 } {
   const {
     herd,
@@ -555,6 +595,7 @@ function finalizeHerdTick(input: {
     coolerFailure,
     tankTempC,
     tankCapacityL,
+    tankOccupancyElsewhereL,
     nextDaysSinceBirth,
     daysSinceCalving,
     notices,
@@ -577,7 +618,13 @@ function finalizeHerdTick(input: {
   const feedConsumedKg =
     reserveFeedConsumedKg * feedQuality + pastureFeedKgPerHead * feedHeadCount;
   const ratio = growthRatio;
-  const cap = CAP_WEIGHT_KG[herd.speciesId];
+  const growthSpeciesId = herdGrowthSpeciesId(herd);
+  // A sow's longer life cycle caps at her 220 kg mature weight; a nursery pig
+  // still grows toward the finisher market weight so it can cross the 25 kg
+  // role boundary instead of stalling at the nursery exit weight.
+  const growthCapSpecies =
+    growthSpeciesId === 'swine_sow' ? 'swine_sow' : herd.speciesId;
+  const cap = CAP_WEIGHT_KG[growthCapSpecies] ?? CAP_WEIGHT_KG[herd.speciesId];
   // An unweighed herd starts from its age-structured curve weight rather than
   // a flat batch constant, so young stock is not valued at mature weight.
   const startingWeightKg =
@@ -589,12 +636,15 @@ function finalizeHerdTick(input: {
     ratio === undefined || feedHeadCount <= 0
       ? 0
       : feedConversionGainKg(feedConsumedKg / feedHeadCount, ratio);
+  // `cohortGrowthPotentialKg` publishes a daily ceiling, while the night
+  // feed gain is per tick (four ticks per day). Scale the ceiling to the tick
+  // so a full ration cannot exceed the advertised daily gain.
   const gainKg =
     ratio === undefined
       ? 0
       : Math.min(
           feedGainKg,
-          cohortGrowthPotentialKg(herd.speciesId, startingWeightKg),
+          cohortGrowthPotentialKg(growthCapSpecies, startingWeightKg) / 4,
         ) * discipline.gainMultiplier;
   const avgWeightKg =
     ratio === undefined
@@ -616,17 +666,24 @@ function finalizeHerdTick(input: {
   const carePenalty =
     Math.round((beddingCarePenalty + otherCarePenalty) * 100) / 100;
   const heldUnits = updated.productUnits ?? 0;
+  // Tank capacity is litres; held units are pounds. Only the space left after
+  // other herds and unsold lots bounds this herd, and excess milk must post a
+  // real loss rather than disappearing silently.
+  const tankAvailableL =
+    tankCapacityL === undefined
+      ? undefined
+      : Math.max(0, tankCapacityL - (tankOccupancyElsewhereL ?? 0));
+  const tankMaxUnits =
+    tankAvailableL === undefined
+      ? undefined
+      : Math.round(milkLitresToUnits(tankAvailableL) * 100) / 100;
+  const clampedUnits =
+    tankMaxUnits === undefined ? heldUnits : Math.min(heldUnits, tankMaxUnits);
+  const tankOverflowUnits =
+    tankDumpShareValue >= 1 ? 0 : Math.max(0, heldUnits - clampedUnits);
   const thermallyStressed = {
     ...updated,
-    ...(tankCapacityL === undefined
-      ? {}
-      : {
-          // Tank capacity is litres; held units are pounds.
-          productUnits: Math.min(
-            heldUnits,
-            Math.round(milkLitresToUnits(tankCapacityL) * 100) / 100,
-          ),
-        }),
+    ...(tankMaxUnits === undefined ? {} : { productUnits: clampedUnits }),
     healthPct: adjustedHealthPct(updated.healthPct, {
       speciesId: herd.speciesId,
       // The thermal band is a daily figure; spread it across the four daily
@@ -693,6 +750,34 @@ function finalizeHerdTick(input: {
       );
     }
   }
+  if (tankOverflowUnits > 0 && herd.speciesId === 'dairy_cow') {
+    const lossCents = dumpedMilkLossCents({
+      productUnits: tankOverflowUnits,
+      ...(herd.milkFatPct === undefined ? {} : { fatPct: herd.milkFatPct }),
+      ...(herd.milkProteinPct === undefined
+        ? {}
+        : { proteinPct: herd.milkProteinPct }),
+      ...(herd.scc === undefined ? {} : { scc: herd.scc }),
+      ...(herd.antibioticScreenPositive === undefined
+        ? {}
+        : { antibioticScreenPositive: herd.antibioticScreenPositive }),
+    });
+    if (lossCents > 0) {
+      ledger = postLedgerEntry(
+        ledger,
+        context.completedClock,
+        `Bulk tank capacity overflow loss: ${herd.id}`,
+        [
+          { accountId: 'losses', direction: 'debit', amountCents: lossCents },
+          {
+            accountId: 'livestock_sales',
+            direction: 'credit',
+            amountCents: lossCents,
+          },
+        ],
+      );
+    }
+  }
   const breedingTag = herdBreedingSpecies(herd.speciesId);
   if (night && breedingTag !== null && herd.breeding?.status !== 'bred') {
     const window = BREEDING_WINDOWS[breedingTag];
@@ -722,6 +807,21 @@ function finalizeHerdTick(input: {
     winterTopUpCents -
     (updated.feedReserveValueCents ?? 0);
   if (feedConsumedCents > 0) {
+    // Realize the seasonal layer ration index on the nightly feed expense.
+    // The reserve carries book value; a layer's consumed ration is marked to
+    // the crop-day index so winter feed costs more and summer costs less even
+    // when the flock is running off a previously stocked reserve.
+    const day = context.completedClock.day;
+    const seasonalIndex =
+      herd.speciesId === 'layer' &&
+      Number.isSafeInteger(day) &&
+      day >= 1 &&
+      day <= 365
+        ? layerFeedIndex(day)
+        : 1;
+    const seasonalFeedConsumedCents = Math.round(
+      feedConsumedCents * seasonalIndex,
+    );
     ledger = postLedgerEntry(
       ledger,
       context.completedClock,
@@ -730,35 +830,22 @@ function finalizeHerdTick(input: {
         {
           accountId: 'feed',
           direction: 'debit',
-          amountCents: feedConsumedCents,
+          amountCents: seasonalFeedConsumedCents,
         },
         {
           accountId: 'inventory',
           direction: 'credit',
-          amountCents: feedConsumedCents,
+          amountCents: seasonalFeedConsumedCents,
         },
       ],
     );
   }
-  return { avgWeightKg, thermallyStressed, ledger };
-}
-
-function herdWithDamSideWeight(
-  herd: HerdState,
-  damRisk: DamDystociaRisk,
-): HerdState {
-  const sireWeightKg = defaultSireBirthWeightKg(herd.speciesId);
-  const avgWeightKg =
-    sireWeightKg > 0
-      ? sireWeightKg / (damRisk.severity === 'severe' ? 0.095 : 0.075)
-      : herd.avgWeightKg;
   return {
-    ...herd,
-    breedingInputs: {
-      ...herd.breedingInputs,
-      sireBirthWeightKg: sireWeightKg || 45,
-    },
-    ...(avgWeightKg === undefined ? {} : { avgWeightKg }),
+    avgWeightKg,
+    thermallyStressed,
+    ledger,
+    feedConsumedKg,
+    gainKg,
   };
 }
 
@@ -813,15 +900,22 @@ export function advanceHerdForTick(
     const headSeirPrevalencePct = hasDetailSeam
       ? penSeirPrevalencePct(herd.individuals)
       : 0;
-    // Ranging fox raids take FOX_RAID_TAKE_SHARE/Night (provisional); confined safe, proofing holds.
+    // Ranging fox raids take the matrix row's predation share/Night (provisional);
+    // confined safe, proofing holds.
+    const housingKind = housingKindForHerd(state, herd);
+    const housingRow = HOUSING_GUIDE_MATRIX[housingKind];
     const { headAfterFox: raidHead, ranging } = applyFoxRaid({
       herd,
       night,
       foxRaid,
       clock: context.completedClock,
       notices,
+      housingKind,
     });
     let headAfterFox = raidHead;
+    // Capture the embryo-transfer donor stamp before gestation clears it so
+    // the live Night birth can record donor EPDs and inbreeding.
+    const donorGenetics = herd.embryoDonorGenetics;
     const gestation = advanceHerdGestation(herd, context.completedClock.phase, {
       seed,
       yearIndex: context.completedClock.yearIndex,
@@ -829,6 +923,17 @@ export function advanceHerdForTick(
       tMaxC: runWx.tMaxC,
       rhPct: runWx.relativeHumidityPct,
     });
+    const { embryoDonorGenetics: gestationDonorGenetics, ...gestationPatch } =
+      gestation;
+    const clearsDonorStamp =
+      'embryoDonorGenetics' in gestation &&
+      gestationDonorGenetics === undefined;
+    const herdForTick = clearsDonorStamp
+      ? (() => {
+          const { embryoDonorGenetics: _discarded, ...rest } = herd;
+          return rest;
+        })()
+      : herd;
     const calved = gestation.head !== undefined;
     // Persisted calving clock: the colostrum/farrowing stamp is the birth date
     // the herd actually carries, so the dam's `daysSinceBirth` can stay her own
@@ -994,9 +1099,10 @@ export function advanceHerdForTick(
         Math.round(discipline.mortalityRate * thermalLoadFactor * 100000) /
         100000,
     };
-    const dHealth = night
-      ? discipline.healthPenalty + parasite.healthPenaltyPerDay
-      : 0;
+    // Husbandry discipline is a daily figure: spread it across the four ticks
+    // so the day-tick recovery cannot outrun the Night penalty.
+    const dHealth =
+      (discipline.healthPenalty + parasite.healthPenaltyPerDay) / 4;
     // @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
     if (night && realizedLossCents > 0) {
       const heatDominant =
@@ -1089,7 +1195,7 @@ export function advanceHerdForTick(
     const dystocia = calved
       ? dystociaAtCalving(
           damRisk !== null && damRisk.score > 0
-            ? herdWithDamSideWeight(herd, damRisk)
+            ? herdWithDamSideDystociaWeight(herd, damRisk)
             : herd,
           {
             seed,
@@ -1149,9 +1255,17 @@ export function advanceHerdForTick(
           missed = Math.min(3, Math.max(0, milkings - sessionsDone));
         }
         const lactating = !dairyDryOffDue(lactationDay);
-        const missedRisk = lactating
-          ? mastitisRiskFromMissedMilking(missed, scc, herd.healthPct ?? 100)
-          : { addedCases: 0, sccUplift: 0 };
+        // A treated cow is milked and discarded during its withdrawal window,
+        // so the missed-milking mastitis risk must not re-seed a case while the
+        // course is running (or treatment becomes an inescapable loop).
+        const withdrawalActive = (herd.treatments ?? []).some(
+          (record) =>
+            !isWithdrawalComplete(record, context.completedClock.ticks),
+        );
+        const missedRisk =
+          lactating && !withdrawalActive
+            ? mastitisRiskFromMissedMilking(missed, scc, herd.healthPct ?? 100)
+            : { addedCases: 0, sccUplift: 0 };
         mastitis += missedRisk.addedCases;
         scc += missedRisk.sccUplift;
         const beddingPressureMultiplier = mastitisRiskFromBedding(
@@ -1206,7 +1320,7 @@ export function advanceHerdForTick(
     // Density pressure: above 85% of the housing cap, crowding costs
     // condition and lives (provisional; mirrors housing-grazing shapes).
     // Range flocks gain a small health bonus but face foxes (above).
-    const housingCap = HERD_HOUSING_CAPS[herd.speciesId] ?? 100;
+    const housingCap = herdHousingCapacityHead(herd, state.housings);
     const densityRatio = headAfterFox / Math.max(1, housingCap);
     const overstock =
       densityRatio > 0.85 ? Math.min(2, ((densityRatio - 0.85) / 0.15) * 2) : 0;
@@ -1225,6 +1339,10 @@ export function advanceHerdForTick(
             phase: context.completedClock.phase,
             densityRatio,
             ranging,
+            // Live cold-chain efficacy: a later fridge excursion re-degrades
+            // existing vaccination records instead of freezing potency at dose
+            // time. Programme coverage keeps the per-herd task fallback.
+            vaccineEfficacy: vaccineEfficacy(state),
             // State-derived only: two live herds on one paddock share the
             // trough, so the contact factor now has a live authority.
             sharedWater: herdSharesWaterWith(herd, state.livestock),
@@ -1244,9 +1362,13 @@ export function advanceHerdForTick(
                     yearIndex: context.completedClock.yearIndex,
                     phase: context.completedClock.phase,
                   },
+                ) *
+                feedlotSharedFacilityMultiplier(
+                  { ...herd, head: headAfterFox },
+                  state.livestock,
                 ),
             ),
-            poultryHpaiDrawEnabled: true,
+            poultryHpaiDrawEnabled: state.runConfig?.rulesetId === 'realism_v1',
           },
         )
       : { herd, newInfection: null };
@@ -1318,6 +1440,7 @@ export function advanceHerdForTick(
       herdId: herd.id,
       clock: context.completedClock,
       notices,
+      housingKind,
     });
     let mastitisMortality = 0;
     if (night && herd.speciesId === 'dairy_cow' && mastitis >= 4) {
@@ -1381,32 +1504,61 @@ export function advanceHerdForTick(
         : 0;
     const rangeBonus =
       night && ranging && (herd.healthPct ?? 100) < 100
-        ? RANGE_HEALTH_BONUS
+        ? housingRow.nightHealthBonus
         : 0;
     // Density uses the same grazeable set the intake pass can actually eat:
     // assigned acres with standing forage. When every assigned acre is eaten
     // bare, fall back to the assigned total so the herd is still read as
     // overstocked rather than escaping the penalty by exhausting the grass.
-    const pastureAcres = grazeablePastureAcres(fields);
-    const { pastureFeedKgPerHead, fields: grazedFields } = pastureIntake({
-      fields,
-      speciesId: herd.speciesId,
-      headAfterFox,
-      dailyFeedKgPerHead: animal.daily_feed_kg_per_head,
-    });
-    fields = grazedFields;
+    // A herd with a persisted paddock grazes only that paddock.
+    const assignedPaddock =
+      herd.paddockId === undefined
+        ? undefined
+        : tick.paddocks?.find((paddock) => paddock.id === herd.paddockId);
+    let pastureFeedKgPerHead: number;
+    if (herd.paddockId === undefined) {
+      const intake = pastureIntake({
+        fields,
+        speciesId: herd.speciesId,
+        headAfterFox,
+        dailyFeedKgPerHead: animal.daily_feed_kg_per_head,
+      });
+      pastureFeedKgPerHead = intake.pastureFeedKgPerHead;
+      fields = intake.fields;
+    } else {
+      if (assignedPaddock === undefined) {
+        pastureFeedKgPerHead = 0;
+      } else {
+        const intake = paddockPastureIntake({
+          paddock: assignedPaddock,
+          speciesId: herd.speciesId,
+          headAfterFox,
+          dailyFeedKgPerHead: animal.daily_feed_kg_per_head,
+        });
+        pastureFeedKgPerHead = intake.pastureFeedKgPerHead;
+        tick.paddocks = (tick.paddocks ?? []).map((paddock) =>
+          paddock.id === assignedPaddock.id ? intake.paddock : paddock,
+        );
+      }
+    }
     tick.pastureFeedKgByHerd.set(herd.id, pastureFeedKgPerHead);
-    // Per-head animal units by species (poultry refined from the legacy
-    // per-100-bird flock unit to a per-bird share; ruminants unchanged).
+    // Aggregate animal units for every herd sharing this pasture/paddock so
+    // splitting a herd across entries cannot dilute the overstocking penalty.
+    // Confined non-grazing herds are excluded by `pastureGrazingGroups`.
+    const grazingGroup = pastureGrazingGroups({
+      herds: tick.state.livestock,
+      paddocks: tick.paddocks ?? tick.state.paddocks,
+      pastureAcres: grazeablePastureAcres(tick.state.fields),
+    }).byHerdId.get(herd.id);
     const grazingDensity =
-      pastureAcres > 0
+      grazingGroup !== undefined && grazingGroup.acres > 0
         ? stockingDensityAuHa(
             {
-              head: headAfterFox,
-              animalUnitPerHead: auPerHeadForSpecies(herd.speciesId),
-              dailyForageKgPerAu: animal.daily_feed_kg_per_head,
+              head: grazingGroup.animalUnits,
+              animalUnitPerHead: 1,
+              dailyForageKgPerAu: 0,
             },
-            pastureAcres,
+            grazingGroup.acres,
           )
         : 0;
     const sustainableAuHa = sustainableAuPerHaForSpecies(herd.speciesId);
@@ -1445,7 +1597,8 @@ export function advanceHerdForTick(
       cropYearDay >= 1 &&
       cropYearDay <= 365 &&
       !isPastureGrowingSeason(cropYearDay);
-    let feedNeedPerHead = baselineNeedPerHead * (1 + coldUplift);
+    let feedNeedPerHead =
+      baselineNeedPerHead * (1 + coldUplift) * housingRow.feedMultiplier;
     let winterTopUpKg = 0;
     let winterTopUpCents = 0;
     if (winterActive && headAfterFox > 0) {
@@ -1554,13 +1707,43 @@ export function advanceHerdForTick(
             })
           : null;
       const copperMismatch = copperAssessment?.poisoned === true;
-      const lotHazard =
-        probe.hazardous || wetHolding || damp || spoilage || copperMismatch;
-      if (lotHazard) {
-        const factor = feedHazardHealthFactor(
-          probe.risk === 'high' || copperMismatch ? 4 : 2,
-          1,
+      const hazardReasons: string[] = [];
+      if (probe.hazardous) {
+        hazardReasons.push(
+          `${hazardLot.productId} at ${Math.max(0, feedNeedPerHead)} kg/head: ${probe.note}`,
         );
+      }
+      if (wetHolding) hazardReasons.push('wet-holding clock exceeded');
+      if (damp) {
+        hazardReasons.push(
+          `moisture ${hazardLot.moisturePct ?? 0}% above the 18% safe limit`,
+        );
+      }
+      if (spoilage) {
+        hazardReasons.push(
+          `storage loss ${Math.round((hazardLot.storageQuality?.storageLossPct ?? 0) * 100)}% above 10%`,
+        );
+      }
+      if (copperMismatch) {
+        hazardReasons.push('cattle mineral fed to sheep: copper mismatch');
+      }
+      const lotHazardTrigger = {
+        triggered: hazardReasons.length > 0,
+        risk:
+          probe.risk === 'high' || copperMismatch
+            ? ('high' as const)
+            : hazardReasons.length > 0
+              ? ('medium' as const)
+              : ('low' as const),
+        message: hazardReasons.join('; '),
+      };
+      if (lotHazardTrigger.triggered) {
+        // Distinct band factors: a high-risk lot degrades feed quality more
+        // than a medium one (the old tolerance-multiple call clamped both to 0).
+        const factor =
+          probe.risk === 'high' || copperMismatch
+            ? FEED_HAZARD_QUALITY_FACTOR.high
+            : FEED_HAZARD_QUALITY_FACTOR.medium;
         feedQuality *= factor;
         hazardHealthPenalty = (1 - factor) * 2;
         hazardMortality = (1 - factor) * 0.02;
@@ -1574,6 +1757,7 @@ export function advanceHerdForTick(
           clock: context.completedClock,
           night,
           alreadyPosted: notices.some((notice) => notice.id === hazardId),
+          trigger: lotHazardTrigger,
         });
         if (hazardNotice !== null) notices.push(hazardNotice);
       }
@@ -1621,7 +1805,7 @@ export function advanceHerdForTick(
     const growthRatio =
       GROWTH_RATIO[herd.speciesId] === undefined
         ? undefined
-        : (calibratedFeedConversionRatio(herd.speciesId) ??
+        : (calibratedFeedConversionRatio(herdGrowthSpeciesId(herd)) ??
           GROWTH_RATIO[herd.speciesId]);
     // Graded warm-tank gate: the failure event warms the persisted tank
     // and milk scales with the graded dump share (non-dairy holds 3 C).
@@ -1648,6 +1832,21 @@ export function advanceHerdForTick(
     });
     const tankTempC = tank.tankTempC;
     const tankDumpShareValue = tank.dumpShare;
+    const settledAgeDays = herd.daysSinceBirth ?? herd.ageDays;
+    // Map the species growth stage onto the daily-mortality age classes so
+    // young stock carries the published mortality band without double-counting
+    // senility (which `settleMortality` already derives from lifespan).
+    const settledAgeClass =
+      settledAgeDays === undefined
+        ? undefined
+        : (() => {
+            const stage = ageClassForAge(herd.speciesId, settledAgeDays);
+            return stage === 'neonate' ||
+              stage === 'juvenile' ||
+              stage === 'grower'
+              ? ('young' as const)
+              : ('adult' as const);
+          })();
     const {
       mortalityHeadLost,
       mortalityDebt,
@@ -1656,6 +1855,7 @@ export function advanceHerdForTick(
     } = settleMortality({
       speciesId: herd.speciesId,
       avgWeightKg: herd.avgWeightKg,
+      ageDays: settledAgeDays,
       night,
       nextHealthPct,
       headAfterFox,
@@ -1674,6 +1874,10 @@ export function advanceHerdForTick(
       dMortality: dMortality + diseaseDensityMortality,
       withinHerdMortality,
       tickMortalityDebt: herd.tickMortalityDebt,
+      overcrowding: densityRatio,
+      thermalStress: thermalHealthPenalty,
+      diseaseSeverity: activeDisease?.severity ?? 0,
+      ...(settledAgeClass === undefined ? {} : { ageClass: settledAgeClass }),
     });
     const boundParlorId = herd.milkingParlorMachineId;
     const parlorCondition =
@@ -1696,6 +1900,7 @@ export function advanceHerdForTick(
           ? dairyPeakYieldKgForHerd({
               records: (detailGenetics ?? state.genetics)?.records ?? [],
               basePeakYieldKg: CALIBRATED_PEAK_YIELD_KG,
+              herdId: herd.id,
             })
           : CALIBRATED_PEAK_YIELD_KG,
       yieldMultiplier: effectiveYieldMultiplier,
@@ -1755,12 +1960,31 @@ export function advanceHerdForTick(
             overstock * 0.25,
         ),
         productUnitsPerHead: unitsPerHead,
-        manureKgPerHead: animal.daily_manure_kg_per_head / 4,
+        // Confined pens capture nearly all manure to storage; range/pasture
+        // herds leave most of it on the sward (grazing.ts capture share).
+        manureKgPerHead:
+          (animal.daily_manure_kg_per_head / 4) *
+          (ranging
+            ? MANURE_CAPTURE_SHARE.range
+            : MANURE_CAPTURE_SHARE.confined),
         // NOTE (follow-up): the accrual above still books kilograms only;
         // the published per-head handling wage is posted once at Night below
         // from MANURE_HANDLING_CENTS_PER_HEAD_DAY, never from tool arguments.
       },
     );
+    const tankCapacityL =
+      boundTank === undefined
+        ? undefined
+        : (boundTank.milkCapacityL ?? BULK_TANK_CAPACITY_L);
+    const tankOccupancyElsewhereL =
+      tankCapacityL === undefined
+        ? undefined
+        : bulkTankOccupancyLitres({
+            lots: state.inventory,
+            herds: state.livestock.filter(
+              (candidate) => candidate.id !== herd.id,
+            ),
+          });
     const finalized = finalizeHerdTick({
       herd,
       updated,
@@ -1779,9 +2003,14 @@ export function advanceHerdForTick(
       tankDumpShareValue,
       coolerFailure,
       tankTempC,
-      ...(boundTank === undefined
+      ...(tankCapacityL === undefined
         ? {}
-        : { tankCapacityL: BULK_TANK_CAPACITY_L }),
+        : {
+            tankCapacityL,
+            ...(tankOccupancyElsewhereL === undefined
+              ? {}
+              : { tankOccupancyElsewhereL }),
+          }),
       nextDaysSinceBirth,
       daysSinceCalving,
       notices,
@@ -1822,6 +2051,40 @@ export function advanceHerdForTick(
             },
           ],
           manureOnceKey,
+        );
+      }
+    }
+    // Housing ventilation/heating upkeep, priced from the bound housing guide
+    // row (the herd's confined/range seam when no structure is bound).
+    // Once-keyed per herd-night so a Night re-run cannot double charge.
+    if (night && headAfterFox > 0) {
+      const housingKind = housingKindForHerd(tick.state, herd);
+      const housingRate =
+        HOUSING_GUIDE_MATRIX[housingKind].housingCostCentsPerHeadDay;
+      const housingCents = Math.round(housingRate * headAfterFox);
+      if (
+        Number.isSafeInteger(housingCents) &&
+        housingCents > 0 &&
+        tick.state.finance.cashCents >= housingCents
+      ) {
+        const housingOnceKey = `HOUSING-UPKEEP:${herd.id}:${context.completedClock.yearIndex}-${context.completedClock.day}`;
+        ledger = postLedgerEntry(
+          ledger,
+          context.completedClock,
+          `Housing upkeep: ${herd.id} (${housingKind})`,
+          [
+            {
+              accountId: 'utilities',
+              direction: 'debit',
+              amountCents: housingCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: housingCents,
+            },
+          ],
+          housingOnceKey,
         );
       }
     }
@@ -1896,10 +2159,13 @@ export function advanceHerdForTick(
     }
     const { avgWeightKg, thermallyStressed } = finalized;
     // BCS trend buffer: appended at night only once seeded, so
-    // untracked herds keep legacy state.
+    // untracked herds keep legacy state. The persisted score is the
+    // post-drift value `updateLivestock` stored, so history must track it
+    // rather than the pre-drift `herdSufficiency` estimate.
     const bcsHistory = nextBcsHistory({
       history: herd.conditionScoreHistory,
-      conditionScore,
+      conditionScore:
+        finalized.thermallyStressed.conditionScore ?? conditionScore,
       head: headAfterFox,
       night,
     });
@@ -1909,6 +2175,19 @@ export function advanceHerdForTick(
       daysInMilk: lactationDay,
       scc: Math.round(scc),
       mastitisCases: mastitis,
+      ...(() => {
+        const multiplier = persistedRationOutputMultiplier(
+          herd.speciesId,
+          herd.feedLot,
+          herd.daysSinceBirth,
+        );
+        return multiplier === undefined
+          ? {}
+          : { rationOutputMultiplier: multiplier };
+      })(),
+      ...(tmrTopDressActive(herd, context.completedClock)
+        ? { tmrTopDressActive: true }
+        : {}),
     });
     // Herd-mode sire EPDs: `advanceHerdDetail` is skipped when the run uses
     // `livestockDetail === 'herd'`, so publish the bounded herd-level market
@@ -1956,8 +2235,21 @@ export function advanceHerdForTick(
             ? Math.min(3650, daysSinceCalving)
             : herd.daysOpen;
     const rawFinalHerd = {
-      ...herd,
+      ...herdForTick,
       ...thermallyStressed,
+      ...(herd.speciesId === 'broiler'
+        ? {
+            // Observed feed conversion: total feed eaten over the batch divided
+            // by total liveweight gain, persisted so the processing grade can
+            // price a genuinely poor converter instead of the 1.8 curve.
+            batchFeedKg:
+              Math.max(0, herd.batchFeedKg ?? 0) +
+              Math.max(0, finalized.feedConsumedKg),
+            batchGainKg:
+              Math.max(0, herd.batchGainKg ?? 0) +
+              Math.max(0, finalized.gainKg) * Math.max(0, headAfterFox),
+          }
+        : {}),
       ...clinicalSickPatch,
       ...retainedWaterQuality,
       ...retainedMinerals,
@@ -1994,7 +2286,7 @@ export function advanceHerdForTick(
             ...(night && tankDumpShareValue >= 1 ? { productUnits: 0 } : {}),
           }
         : {}),
-      ...gestation,
+      ...gestationPatch,
       ...(derivedDaysOpen === undefined ? {} : { daysOpen: derivedDaysOpen }),
       // A walk stamp on an empty guard is invalid; daily mortality must clear
       // it just as the predation kill path does, or a dead dog keeps deterring.
@@ -2015,6 +2307,10 @@ export function advanceHerdForTick(
         ? { newbornHead: Math.max(1, birthGain) }
         : {}),
     };
+    if (clearsDonorStamp) {
+      delete (rawFinalHerd as { embryoDonorGenetics?: unknown })
+        .embryoDonorGenetics;
+    }
     const finalHerd =
       night &&
       rawFinalHerd.speciesId === 'layer' &&
@@ -2115,7 +2411,25 @@ export function advanceHerdForTick(
         (detailBase.cohorts !== undefined && detailBase.cohorts.length > 0) ||
         (detailBase.individuals !== undefined &&
           detailBase.individuals.length > 0);
-      if (livestockDetail === 'herd' && !hasDetailSeam) return detailBase;
+      if (livestockDetail === 'herd' && !hasDetailSeam) {
+        if (donorGenetics === undefined || gain <= 0) return detailBase;
+        const written = writeHerdCalvingGenetics(
+          {
+            ...state,
+            clock: {
+              ...state.clock,
+              yearIndex: context.completedClock.yearIndex,
+              day: context.completedClock.day,
+            },
+            genetics: detailGenetics,
+          },
+          { ...detailBase, embryoDonorGenetics: donorGenetics },
+          gain,
+          { seed, phase: context.completedClock.phase },
+        );
+        if (written.genetics !== undefined) detailGenetics = written.genetics;
+        return detailBase;
+      }
       // Per-head gain scaling mirrors the herd feed-sufficiency math.
       const need =
         Math.max(0, feedNeedPerHead - pastureFeedKgPerHead) *
@@ -2140,6 +2454,8 @@ export function advanceHerdForTick(
         ...(herd.breedingInputs?.sireId === undefined
           ? {}
           : { sireId: herd.breedingInputs.sireId }),
+        records: detailGenetics?.records ?? [],
+        ...(donorGenetics === undefined ? {} : { donorGenetics }),
         feedShare:
           need <= 0
             ? 1
@@ -2155,8 +2471,9 @@ export function advanceHerdForTick(
   })();
   // Copper is settled from the persisted dose stamp once per lot/year/day,
   // after the growth/birth bookkeeping so the death and withdrawal stamps the
-  // assessment carries remain the single authority. No ledger is posted here:
-  // the minerals handler already bills the visit when it books the dose.
+  // assessment carries remain the single authority. The vet visit is billed
+  // once per dose stamp key so the tick path has the same accounting as the
+  // minerals handler.
   const copperDose = night
     ? applyNightlyCopperDose({
         herd: result,
@@ -2167,7 +2484,27 @@ export function advanceHerdForTick(
         },
         currentTick: state.clock.ticks,
       })
-    : { herd: result, applied: false };
+    : { herd: result, applied: false, vetCostCents: 0 };
+  if (copperDose.applied && copperDose.vetCostCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      context.completedClock,
+      `Copper toxicity treatment: ${result.id}`,
+      [
+        {
+          accountId: 'veterinary',
+          direction: 'debit',
+          amountCents: copperDose.vetCostCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: copperDose.vetCostCents,
+        },
+      ],
+      `COPPER-VET:${result.id}:${copperDose.doseKey ?? `${context.completedClock.yearIndex}-${context.completedClock.day}`}`,
+    );
+  }
   // Equipment/material-vector exposure: a hazardous active feed lot is
   // detected from persisted state and stamps an idempotency-keyed episode id
   // (bounded, deduped); marker and episode both block the sale gate until

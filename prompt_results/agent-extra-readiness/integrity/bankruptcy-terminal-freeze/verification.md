@@ -70,6 +70,46 @@ Zero-caller aliases are recorded as F7 in
 
 ## Commands executed
 
+Post-implementation verification (2026-12-31) against the fixed tree:
+
+```text
+bun test tests/unit/providers/bankruptcy-day.test.ts \
+  tests/unit/tools/bankruptcy-terminal-freeze.test.ts \
+  tests/unit/runner/failure-classification-aliases.test.ts
+# 5 pass, 0 fail
+
+bun test tests/unit/runner/bankruptcy-gate.test.ts \
+  tests/unit/runner/invoke-guards.test.ts \
+  tests/unit/runner/guard-collision-parity.test.ts
+# 9 pass, 0 fail
+
+bun test tests/unit/scoring/nav-basis.test.ts
+# 5 pass, 0 fail
+
+bun test tests/unit/engine/terminal-nav-hardening.test.ts \
+  tests/unit/engine/terminal-settlement-wiring.test.ts
+# 15 pass, 0 fail (after updating the two stale raw-forced expectations)
+
+bun test tests/unit/engine/terminal-nav-hardening.test.ts \
+  tests/unit/nav-authority.test.ts
+# 14 pass, 2 fail — the 2 nav-authority failures are unrelated to this slice
+# (herd-condition/storage-loss baseline assertions did not change with this fix)
+
+bun prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze/probes/probe-bankruptcy-freeze.seed1.ts
+# exit 0 — see post-fix results below
+
+bun prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze/probes/probe-provider-day-bankruptcy.seed1.ts
+# exit 0 — providerDay outcome bankrupt, failureClass null, 0 invocations
+
+bun prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze/probes/verify-bankruptcy-freeze.seed1.ts
+# exit 0 — output stored at probes/verify-bankruptcy-freeze.seed1.out
+
+bunx biome check --write <the 12 touched source/test files>
+# 0 errors (7 pre-existing warnings)
+```
+
+Original audit commands (pre-fix, retained as historical evidence):
+
 ```text
 bun test tests/unit/runner/invoke-guards.test.ts tests/unit/scoring/nav-basis.test.ts
 # 6 pass, 1 fail — nav-basis "snapshot reports forced NAV ...":
@@ -82,6 +122,26 @@ bun prompt_results/.../probes/probe-bankruptcy-freeze.seed1.ts
 bun prompt_results/.../probes/probe-provider-day-bankruptcy.seed1.ts
 # both exit 0; JSON outputs stored beside the scripts
 ```
+
+## Post-implementation probe summary (2026-12-31)
+
+`probes/verify-bankruptcy-freeze.seed1.out` (`seed: "1"`):
+
+- forced NAV across `scoreFarmRun`, `snapshot`, `get_observation`,
+  `navFor('forced')`, `get_nav_breakdown.forced` and
+  `get_insolvency_status.payoutCents`: all `17398468` (`allEqual: true`).
+- `get_observation.finance.bankruptcyReason`: `"insolvent"`.
+- `get_credit_status`: `approved: false`, `reason: "TERMINAL_FROZEN"`,
+  `insolvent: true`, `callsBlocked: true`.
+- `get_lender_status`: `insolvent: true`, `bankruptcyReason: "insolvent"`,
+  `callsBlocked: true`.
+- `reflect` on the frozen terminal clock: `code: "OK"`.
+- `sell_spot` on the terminal run: `code: "PHASE_NOT_ALLOWED"` (same guard order
+  as the published `lat.md` chain and `guard-collision-parity.test.ts`), no
+  state mutation.
+- `availableTools` includes `reflect` and `get_insolvency_status`.
+- provider day: `outcome: "bankrupt"`, `failureClass: null`, `invocations: 0`,
+  `seasonFailureClass: null`, `rankable: true`, `excludedFromRanking: false`.
 
 ## Probe summaries
 

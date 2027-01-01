@@ -171,3 +171,29 @@ Read directly under `lat.md/` (non-test): `enterprise-economics.md`, `machinery-
 - Source-verified findings: 24 open (2 Critical, 5 High, 8 Medium, 9 Low) + 2 prior statuses re-derived (F26-01 fixed, F26-02 reclassified).
 - Runtime probes: none.
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+Executed after the root-cause fixes. Scoped to touched files and this persona's probes.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/custom-job-market-delivery.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/custom-hire-operator-tools.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/p1-ancillary-income.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/tools/tier0-money-exploits.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/w4-inputs.test.ts` | custom-work cases pass; 2 pre-existing unrelated failures (`sell_direct`, `place_limit_order`) |
+| `bunx biome check <touched files>` | 0 errors (pre-existing warnings only) |
+| `lat check` | touched custom-job/ancillary symbols resolve; 261 pre-existing repo errors + one unrelated broken link in `lat.md/enterprise-economics.md:43` |
+| Fixed-seed 365-day probe (`custom_hire_year`, seed `scenario-custom-hire-operator`, difficulty `standard`) | `outcome: completed`, 2,246 tool calls, 52 `accept_custom_job: OK`, 0 harness faults, terminal NAV 2,345,584c, cash −143,075c |
+
+### Fixed-seed probe call counts
+
+`get_financial_report:OK 365`, `get_contractor_market:OK 53`, `get_machinery_status:OK 53`, `get_reputation:OK 53`, `get_community:OK 53`, `get_profit_levers:OK 53`, `quote_custom_job:OK 52`, `accept_custom_job:OK 52`, `hire_contractor:OK 25` (pre-driver-trim run), `end_phase:OK 1095`, `end_day:OK 365`.
+
+### Not claimed
+
+- No live model provider was invoked.
+- The global reference/golden artifacts were not regenerated; the driver and rate changes may make existing reference snapshots stale (documented, not regenerated, per instructions).

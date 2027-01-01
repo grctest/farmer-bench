@@ -11,13 +11,40 @@ Re-derived from the current `src/` tree on 2026-12-28.
 - **Horizon:** 365 days, `yearIndex` 0 (one crop year)
 - **Runtime probe:** none. Operator authorization for a fixed-seed public-dispatcher probe was not given, so no runtime claim is made. All findings are `source-verified`; no `runtime-probed` or `committed-artifact` claim is used as proof of current behaviour.
 
+
+## Implementation verdict (2026-12-31)
+
+**Implemented — all nine findings fixed and verified.**
+
+The five-stage loop (`driftComplaintRisk` → `recordNeighbourComplaint` → `neighbourSaleBlock` → `resolveDonationLot` → standing recovery) now enforces the planned spray buffer, enforces the 30 m water setback, uses one complaint id for the spray-drift notice and persisted record, accepts either a complaint or neighbour identifier on `respond_to_complaint`, scales donation standing with quantity and limits it to one increment per neighbour-day, returns callable `enablingTool` values for withdrawal blocks, aligns `pricedStanding` with the NAV neutralizer, validates persisted complaint records in `assertCommunity`, and retires fully donated lot rows.
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| NSC6-01 | High | Implemented and verified | Spray-drift notice and record share the notice id; a response consumes both and cannot over-restore |
+| NSC6-02 | Medium | Implemented and verified | `spray_field` prices the caller's planned `bufferM` into the drift hold and the work order |
+| NSC6-03 | Medium | Implemented and verified | 30 m water setback hard-refuses spray booking and activation with `WATER_SETBACK_VIOLATION` |
+| NSC6-04 | Medium | Implemented and verified | `respond_to_complaint` accepts complaint or neighbour identifiers; alerts expose raw ids |
+| NSC6-05 | Medium | Implemented and verified | Donation standing scales with quantity and grants at most one increment per neighbour-day |
+| NSC6-06 | Low | Implemented and verified | `WITHDRAWAL_ACTIVE` returns `get_food_safety_status` plus lot detail |
+| NSC6-07 | Low | Implemented and verified | `pricedStanding` matches the scoring neutralizer below standing 50 |
+| NSC6-08 | Low | Implemented and verified | `assertCommunity` validates bounds, ids, kinds, magnitudes, days and sources of complaint records |
+| NSC6-09 | Low | Implemented and verified | Product/lot mismatch is refused; full donations remove the zero-quantity lot row |
+
+See [findings-and-fixes.md](findings-and-fixes.md) for per-finding implementation evidence and [verification.md](verification.md) for the commands run.
+
+---
+
+## Pre-remediation audit snapshot (2026-12-28)
+
+The following verdict and tables describe the pre-remediation audit state and are preserved as evidence.
+
 ## Overall verdict
 
 **Partial — source-verified.**
 
 The full five-stage loop (`driftComplaintRisk` → `recordNeighbourComplaint` → `neighbourSaleBlock` → `resolveDonationLot` → standing recovery) exists in current source with live callers and persisted state. However, the recovery loop has a reproducible source-derived double-mitigation defect on spray-drift complaints, the `spray_field` drift gate ignores the planned buffer that `get_drift_risk` advertises, the 30 m water-setback helper is advisory only, and the complaint-response schema rejects the identifier the alert actually discloses. The loop is therefore present and reachable but not reliably economical or recoverable.
 
-## Stage verdicts
+### Pre-remediation stage verdicts (2026-12-28)
 
 | Stage | Verdict | Headline |
 |---|---|---|
@@ -27,7 +54,7 @@ The full five-stage loop (`driftComplaintRisk` → `recordNeighbourComplaint` �
 | [04 Donation](04-donation.md) | Partial | Donation is once-per-day replay-safe and NAV-neutral; standing gain is quantity-blind and the same lot can be re-donated daily |
 | [05 Recovery](05-recovery.md) | Partial | Recovery paths exist and persist across the year boundary; the double-answer and schema defects undermine the complaint path |
 
-## Findings summary
+### Pre-remediation findings summary (2026-12-28)
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|

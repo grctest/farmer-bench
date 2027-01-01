@@ -28,7 +28,64 @@ export const ONBOARDING_PEAK_PHASES: readonly string[] = [
   'planting',
   'harvest',
   'calving',
+  'flower_cut',
 ];
+
+/** Crop-calendar day window for the peak planting onboarding phase. */
+const PLANTING_ONBOARDING_WINDOW: readonly [number, number] = [60, 150];
+/** Crop-calendar day window for the peak harvest onboarding phase. */
+const HARVEST_ONBOARDING_WINDOW: readonly [number, number] = [240, 300];
+/** Crop-calendar day window for the peak calving onboarding phase. */
+const CALVING_ONBOARDING_WINDOW: readonly [number, number] = [1, 40];
+/**
+ * Crop-calendar cut windows for annual ornamentals (`cut_flowers` June–September
+ * 1–20). Purpose: the cut-flower crunch is a hired-labour peak even though it
+ * falls outside the grain harvest phase, so peak pricing and the 16-day ramp
+ * cover it too. Owner: engine/labour-ramp.ts. Sync: mirrors the catalog
+ * `cutting.windows` contract in `src/farmbench/catalog/data/crops/cut_flowers.json`.
+ */
+const FLOWER_CUT_ONBOARDING_WINDOWS: readonly (readonly [number, number])[] = [
+  [93, 112],
+  [123, 142],
+  [154, 173],
+  [185, 204],
+];
+
+/**
+ * Maps a crop-year day to the onboarding phase used for ramp planning.
+ * Purpose: one calendar authority shared by capacity, chore pricing and the
+ * observation ramp readout. Owner: engine/labour-ramp.ts. Sync: the flower
+ * cut windows are checked before the broad planting window so the ornamental
+ * crunch is not swallowed by April–May planting preparation.
+ */
+export function onboardingPhaseForDay(day: number): string {
+  if (
+    day >= CALVING_ONBOARDING_WINDOW[0] &&
+    day <= CALVING_ONBOARDING_WINDOW[1]
+  ) {
+    return 'calving';
+  }
+  if (
+    FLOWER_CUT_ONBOARDING_WINDOWS.some(
+      ([start, end]) => day >= start && day <= end,
+    )
+  ) {
+    return 'flower_cut';
+  }
+  if (
+    day >= PLANTING_ONBOARDING_WINDOW[0] &&
+    day <= PLANTING_ONBOARDING_WINDOW[1]
+  ) {
+    return 'planting';
+  }
+  if (
+    day >= HARVEST_ONBOARDING_WINDOW[0] &&
+    day <= HARVEST_ONBOARDING_WINDOW[1]
+  ) {
+    return 'harvest';
+  }
+  return 'field';
+}
 
 /** Elapsed whole hire days, in crop-year days; zero when no hire stamp exists. */
 export function elapsedHireDays(

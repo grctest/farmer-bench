@@ -64,3 +64,42 @@ Command: `PROBE_SEED=1` / `PROBE_SEED=2 bun prompt_results/agent-sales-readiness
 
 - The full 365-day tick loop was not run; the operational cap says to record that gap. Day-level settlement checkpoints were used instead.
 - The pre-existing `probes/` directory was left untouched. Its probe predates the flower-cooler requirement and its case A returns `COOLING_REQUIRED`, so it is not used as the current evidence base.
+
+## Post-fix verification (2026-12-31)
+
+All commands below were run on the current tree after the fixes in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+The original audit verification above is preserved.
+
+### Probe (fixed seeds)
+
+| Command | Result |
+|---|---|
+| `PROBE_SEED=1 bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probe-fixed.ts` | `A_honest` OK +66,800c, status `fulfilled`; `B_no_contract` `SPECIALTY_PROGRAMME_REQUIRED` 0c; `C_wrong_variety` `IDENTITY_GATES_FAILED` `['approvedSku']`; `D_missing_slot` `VALIDATION_ERROR`; `E_slot_mismatch` `VALIDATION_ERROR`; `F_split_delivery` 0 + 0 penalties; `G_missed_sweep` graceDelta 0, missedDelta -1500, secondDelta 0, status `missed`; `H_doc_producers` `IDENTITY_GATES_FAILED` `['coolHolding']`; `I_reads` 5 florist doc rows; `J_renew` `alreadySigned:false`, 2 contracts |
+| `PROBE_SEED=2 bun prompt_results/agent-sales-readiness-v2/62-flower-specialty-contract-farmer/probe-fixed.ts` | Identical codes and deltas (stable across fixed seeds) |
+
+### Targeted test runs
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-flower-specialty-contract.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts` | 22 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/v6-minimum-input-flower-farmer.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/engine/specialty-settle-input.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/specialty-input-depth.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/w3-apiary.test.ts` | 12 pass, 0 fail |
+
+### Static checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check` on the touched source files | 0 errors (pre-existing warnings only) |
+| `bunx tsc --noEmit -p tsconfig.sales62.json` (scoped include of all touched files + new test) | timed out at the 260s cap on this shared machine (environment-limited); no diagnostics were emitted before termination |
+| `bun run types` (full repo) | terminated at the 300s cap on this shared machine (environment-limited) |
+| `bun run lat check` | ran; 293 pre-existing repo-wide errors remain from parallel/unrelated files and none reference the edited `lat.md/catalog-domains.md` section |
+
+### Unrelated failures observed (not in this report's scope)
+
+- `tests/unit/engine/enh-slice-22b.test.ts` F33-NEW-02 (`settle_elevator` `VALIDATION_ERROR`) and `tests/unit/tools/p0-specialty-gates-integrity.test.ts` `INVARIANT_VIOLATION` and `tests/unit/engine/agent-readiness-v2-crossfile.test.ts` SP-4 pork curing were observed failing in untouched code paths during spot checks; they are pre-existing/parallel-agent work and were not modified here.

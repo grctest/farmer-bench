@@ -165,3 +165,57 @@ describe('herd structural seam bounds', () => {
     );
   });
 });
+
+describe('unbound herd species housing cap', () => {
+  const caps = [
+    ['layer', 1500],
+    ['dairy_cow', 40],
+    ['beef_cow_calf', 40],
+    ['swine', 100],
+    ['guardian_dog', 4],
+  ] as const;
+
+  function unboundState(speciesId: string, head: number): FarmState {
+    const state = buildStartingState(catalog);
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new Error('starting state has no herd');
+    const { housingId: _housingId, facilityId: _facilityId, ...rest } = herd;
+    return {
+      ...state,
+      livestock: [{ ...rest, speciesId, head }, ...state.livestock.slice(1)],
+    };
+  }
+
+  test('an unbound herd above the species cap is rejected', () => {
+    for (const [speciesId, cap] of caps) {
+      expect(() =>
+        assertStateInvariants(unboundState(speciesId, cap + 1)),
+      ).toThrow(/exceeds species housing cap/);
+      expect(() =>
+        assertStateInvariants(unboundState(speciesId, cap)),
+      ).not.toThrow();
+    }
+  });
+
+  test('a bound housing with more capacity allows head above the species cap', () => {
+    const state = buildStartingState(catalog);
+    const herd = state.livestock[0];
+    if (herd === undefined) throw new Error('starting state has no herd');
+    const bounded: FarmState = {
+      ...state,
+      livestock: [
+        { ...herd, speciesId: 'dairy_cow', head: 300, housingId: 'HSG-BIG' },
+        ...state.livestock.slice(1),
+      ],
+      housings: [
+        {
+          id: 'HSG-BIG',
+          kind: 'confinement',
+          capacityHead: 300,
+          condition: 80,
+        },
+      ],
+    };
+    expect(() => assertStateInvariants(bounded)).not.toThrow();
+  });
+});

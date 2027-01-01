@@ -14,10 +14,31 @@ const ConfidenceSchema = Type.Union([
   Type.Literal('high'),
 ]);
 
-const ProvenanceSchema = Type.Object(
+export const ProvenanceSchema = Type.Object(
   {
     source: SourceSchema,
     confidence: ConfidenceSchema,
+  },
+  { additionalProperties: false },
+);
+
+/**
+ * Optional catalog market profile. Purpose: a crop's seasonal peak days,
+ * pulse shape and daily volatility live in the catalog instead of a
+ * provisional code literal, so `createMarketState` can read them. Owner:
+ * catalog/schemas.ts. Sync: `buildStartingState` maps these snake_case keys
+ * onto `MarketPriceProfile`.
+ */
+const CropMarketProfileSchema = Type.Object(
+  {
+    pre_harvest_peak_day: Type.Integer({ minimum: 1, maximum: 365 }),
+    harvest_peak_day: Type.Integer({ minimum: 1, maximum: 365 }),
+    pre_harvest_premium: Type.Optional(Type.Number({ minimum: 0 })),
+    harvest_discount: Type.Optional(Type.Number({ minimum: 0 })),
+    pre_harvest_width_days: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+    harvest_width_days: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+    volatility: Type.Optional(Type.Number({ minimum: 0 })),
+    unit: Type.Optional(Type.String({ minLength: 1 })),
   },
   { additionalProperties: false },
 );
@@ -215,6 +236,9 @@ export const CropDefinitionSchema = Type.Object(
         to_maturity_c_days: Type.Number({ exclusiveMinimum: 0 }),
         basis: Type.Union([Type.Literal('season'), Type.Literal('per_cut')]),
         vernalization_included: Type.Boolean(),
+        photoperiod_response: Type.Optional(
+          Type.Union([Type.Literal('long_day'), Type.Literal('day_neutral')]),
+        ),
       },
       { additionalProperties: false },
     ),
@@ -255,10 +279,14 @@ export const CropDefinitionSchema = Type.Object(
       Type.Null(),
     ]),
     base_price: Type.Union([BasePriceSchema, Type.Null()]),
+    market_profile: Type.Optional(CropMarketProfileSchema),
     soil_service_credit_cents_ac: Type.Union([
       Type.Integer({ minimum: 0 }),
       Type.Null(),
     ]),
+    seed_cost_cents_ac: Type.Optional(
+      Type.Union([Type.Integer({ minimum: 0 }), Type.Null()]),
+    ),
     water_sensitivity_peak: Type.Union([
       Type.String({ minLength: 1 }),
       Type.Null(),
@@ -411,10 +439,22 @@ export const MarketChannelSchema = Type.Object(
       Type.Literal('direct'),
     ]),
     crop_ids: Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    /**
+     * Livestock-product ids the channel buys directly (eggs, milk, honey).
+     * Purpose: a direct channel opts into animal products explicitly instead
+     * of accepting every livestock product through crop_ids.
+     */
+    product_ids: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { minItems: 1 }),
+    ),
     delivery_slots: Type.Array(Type.String({ minLength: 1 })),
     /** Headline price premium over the elevator quote, percent. */
     price_premium_pct: Type.Optional(
       Type.Number({ minimum: -100, maximum: 200 }),
+    ),
+    /** Regional basis over the exchange quote, cents per bushel. */
+    basis_cents_per_bu: Type.Optional(
+      Type.Number({ minimum: -500, maximum: 500 }),
     ),
     /** Daily volume the channel will take, in inventory units. */
     daily_capacity_units: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
@@ -502,12 +542,30 @@ export const ProcessorDefinitionSchema = Type.Object(
 
 export type ProcessorDefinition = Static<typeof ProcessorDefinitionSchema>;
 
+/** TypeBox schema validating one catalog finished-good price row. */
+export const ProcessedGoodPriceSchema = Type.Object(
+  {
+    product_id: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    kind: Type.String({ minLength: 1 }),
+    price_cents_per_kg: Type.Integer({ minimum: 1 }),
+    unit: Type.String({ minLength: 1 }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+export type ProcessedGoodPrice = Static<typeof ProcessedGoodPriceSchema>;
+
 /** TypeBox schema validating the market catalog section of the catalog. */
 export const MarketCatalogSchema = Type.Object(
   {
     schema_version: Type.Literal(1),
     channels: Type.Array(MarketChannelSchema, { minItems: 1 }),
     processors: Type.Optional(Type.Array(ProcessorDefinitionSchema)),
+    processed_goods: Type.Optional(
+      Type.Array(ProcessedGoodPriceSchema, { minItems: 1 }),
+    ),
   },
   { additionalProperties: false },
 );
@@ -681,6 +739,14 @@ export const EventsCatalogSchema = Type.Object(
       ),
     ),
     provenance: ProvenanceSchema,
+    /** Set only when `applyDifficultyToCatalog` baked the tier weighting into the probabilities. */
+    weighted_for_tier: Type.Optional(
+      Type.Union([
+        Type.Literal('standard'),
+        Type.Literal('hard'),
+        Type.Literal('stress'),
+      ]),
+    ),
   },
   { additionalProperties: false },
 );
@@ -965,14 +1031,19 @@ export const DIFFICULTY_TIER_IDS = ['standard', 'hard', 'stress'] as const;
 export type DifficultyTierId = (typeof DIFFICULTY_TIER_IDS)[number];
 
 /** Observation fidelity labels use the same labels as scenario-library run modes. */
-export const OBSERVABILITY_LEVEL_IDS = ['full', 'noisy', 'delayed'] as const;
+export const OBSERVABILITY_LEVEL_IDS = [
+  'full',
+  'noisy',
+  'delayed',
+  'missing',
+] as const;
 
 /** Canonical observation fidelity level.
  *
- * Purpose: labels full/noisy/delayed information fidelity for seasons and
- * agent observations. Owner: catalog/schemas.ts. Sync: must match
- * OBSERVABILITY_LEVEL_IDS above and the scenario-library run-mode labels
- * (the runner adds `missing` on top for prompt-only masking).
+ * Purpose: labels full/noisy/delayed/missing information fidelity for seasons
+ * and agent observations. Owner: catalog/schemas.ts. Sync: must match
+ * OBSERVABILITY_LEVEL_IDS above, the scenario-library run-mode labels and
+ * OBSERVABILITY_LEVELS in runner/observability.ts.
  */
 export type ObservabilityLevelId = (typeof OBSERVABILITY_LEVEL_IDS)[number];
 
@@ -1363,6 +1434,7 @@ export type EcosystemProgram = Static<typeof EcosystemProgramSchema>;
 export const SupplyShockCategorySchema = Type.Union([
   Type.Literal('fuel'),
   Type.Literal('fertilizer'),
+  Type.Literal('seed'),
   Type.Literal('parts'),
   Type.Literal('grid'),
   Type.Literal('bridge'),
@@ -1409,3 +1481,58 @@ export const SupplyShockCatalogSchema = Type.Object(
 export type SupplyShockCatalog = Static<typeof SupplyShockCatalogSchema>;
 /** Validated supply shock definition record derived from its TypeBox schema. */
 export type SupplyShockDefinition = Static<typeof SupplyShockDefinitionSchema>;
+
+/** TypeBox schema validating one specialty programme's published terms. */
+export const SpecialtyProgrammeDefinitionSchema = Type.Object(
+  {
+    programmeId: Type.String({ minLength: 1 }),
+    name: Type.String({ minLength: 1 }),
+    documents: Type.Array(Type.String({ minLength: 1 }), {
+      uniqueItems: true,
+    }),
+    approvedSkuIds: Type.Array(Type.String({ minLength: 1 }), {
+      uniqueItems: true,
+    }),
+    requiresStewardshipAudit: Type.Optional(Type.Boolean()),
+    premiumCentsPerBu: Type.Optional(Type.Number({ minimum: 0 })),
+    premiumText: Type.String({ minLength: 1 }),
+    deliveryDay: Type.Optional(Type.Integer({ minimum: 1, maximum: 365 })),
+    obligations: Type.Array(Type.String({ minLength: 1 })),
+    traps: Type.Array(Type.String({ minLength: 1 })),
+    unit: Type.Optional(Type.String({ minLength: 1 })),
+    deliverySlots: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+    ),
+    recurring: Type.Optional(Type.Boolean()),
+    shortfallPenaltyCentsPerUnit: Type.Optional(Type.Number({ minimum: 0 })),
+    allowedCropIds: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+    ),
+    approvedVarietyIds: Type.Optional(
+      Type.Array(Type.String({ minLength: 1 }), { uniqueItems: true }),
+    ),
+  },
+  { additionalProperties: false },
+);
+
+/** TypeBox schema validating the specialty programme terms catalog. */
+export const SpecialtyProgrammeCatalogSchema = Type.Object(
+  {
+    schema_version: Type.Literal(1),
+    domain: Type.Literal('specialty_programmes'),
+    programmes: Type.Array(SpecialtyProgrammeDefinitionSchema, {
+      minItems: 1,
+    }),
+    provenance: ProvenanceSchema,
+  },
+  { additionalProperties: false },
+);
+
+/** Validated specialty programme catalog record derived from its TypeBox schema. */
+export type SpecialtyProgrammeCatalog = Static<
+  typeof SpecialtyProgrammeCatalogSchema
+>;
+/** Validated specialty programme definition derived from its TypeBox schema. */
+export type SpecialtyProgrammeDefinition = Static<
+  typeof SpecialtyProgrammeDefinitionSchema
+>;

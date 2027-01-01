@@ -61,3 +61,35 @@ Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree with sour
 - The committed `docs/reference/scripted-year-baseline.json` records only NAV, profit, harvest counts and state hashes; it contains no opportunity/rotation evidence.
 - Synthetic pivot-state activation is used for aquaculture/diversified because seed-1 starting capital cannot buy the land, pond or energy site through the public tools without an infeasible cash outlay.
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+Re-ran the narrowest checks for the files touched by the fixes. Commands were run from the repo root
+with `bun`; probes live under `/tmp/opp-probe/` (not committed).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/activated-domain-coverage.test.ts` | before fix: 13 pass, 1 fail (`aquaculture has a surfaced lever once a pond exists`); after fix: **17 pass, 0 fail** |
+| `bun test tests/unit/providers/prompt-observation-parity.test.ts` | **1 pass, 1 fail** — new test "the default budget keeps an opportunity digest and the full-list tool" passes; the pre-existing weather-parity test fails (`windChillC -7` vs `-6`, unrelated to this work) |
+| `bun test tests/unit/energy-fixes-export.test.ts` | **6 pass, 1 fail** — new test "the published lease financing is accepted and needs no capital" passes; pre-existing F-02 `powerExportQuoteCents` failure is unrelated |
+| `bun test tests/unit/agent-readiness-wave-h.test.ts -t "opportunity"` | **3 pass, 0 fail** (after repairing the stale `record_ancillary_income`/`build_fish_pond` expectations) |
+| `bun test tests/unit/engine/enh-w43-observation-visibility.test.ts` | 5 pass, 1 fail — pre-existing `perennial` relevance drift from other in-flight tree changes, not caused by these fixes |
+| `bunx biome check <touched .ts files>` | clean for every changed file; remaining findings are pre-existing (`registry.ts:1219` useless ternary, `energy-fixes-export.test.ts:196` shadow, imports) |
+| `bunx tsc --noEmit -p tsconfig.json` | no diagnostics emitted |
+| `bun run lat-coverage` | pre-existing baseline failures; no new error mentions `tools.md`, `state-model.md`, `enterprise-economics.md` or the touched sources |
+| `/tmp/opp-probe/probe.ts` | day-1 observation: `opportunityCount: 58`, `opportunitiesDropped: 50`; slice unchanged (`negotiation, sell_structure, sell_cull, land_auction, machinery_service, auction, poultry, crop`) |
+| `/tmp/opp-probe/probe4.ts` | synthetic apiary+pond+ancillary+postharvest+risk pivot: slice `negotiation, sell_structure, sell_cull, pond_care, postharvest_line, agritourism, risk_crop_policy, custom_work` (tail levers now present) |
+| `/tmp/opp-probe/probe5.ts` | `buildDayPrompt(session, 1)`: `trimmedSections` includes `opportunities`; prompt text contains `get_profit_levers`, `"opportunities"`, `opportunityCount` |
+| `/tmp/opp-probe/probe7.ts` | `convert_field_to_energy {technology:'solar', fieldId:'F-001', financing:'lease'}` → `OK`, `capitalCents: 0`; slice rotates to include `agritourism` and `sell_power_export` |
+| `/tmp/opp-probe/probe8.ts` | `sampleOpportunityRotation`/`opportunityRotationSummary` emit `{sampledDays: 1, distinctOpportunityIds: [...8], distinctDomains: [...4], maxOpportunitiesDropped: 50}` |
+
+### Notes
+
+- No golden/reference artifact was regenerated. `docs/reference/scripted-year-baseline.json` predates
+  the optional `opportunityRotation` field; the schema keeps it optional, and
+  `scripts/check-reference-year.ts` compares only the pre-existing attempt fields, so comparability
+  is unchanged.
+- The aquaculture pivot on seed 1 remains capital-gated (16,000,000 cents for the 40-acre field);
+  that is a balance fact, not a wiring defect.

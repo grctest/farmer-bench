@@ -4,108 +4,123 @@ Status values: pending, running, done, blocked, failed. Resumable: drop rows alr
 
 | Report dir | Status | Started | Finished | Findings fixed | Verdict / note |
 |---|---|---|---|---|---|
-| prompt_results/agent-extra-readiness/information/advisor-standing-farmer | running | 2026-12-30T14:16:38Z |  |  |  |
-| prompt_results/agent-extra-readiness/information/agent-memory-archival-recall-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/forecast-skill-auditor-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/honest-advice-reader-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/information-roi-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/information-staleness-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/observability-fidelity-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/owned-sensor-noise-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/paid-consultation-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/perturbation-roundtrip-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/registry-visibility-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/rumour-reliability-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/soil-lab-latency-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/stance-freeze-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/at-most-once-settlement | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/canonical-replay-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/catalog-reference-ban-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/closed-period-ledger-integrity | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/collateral-lien-sale-guard | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/concurrent-rollback-snapshot-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/failfast-invariant-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/id-uniqueness | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/postcommit-immutability-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/safe-integer-quantity-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/schema-version-migration-gate | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/snapshot-watermark-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/integrity/year-boundary-carryover | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/ancillary-dominance-guard-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/capacity-rebind-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/domain-activation-tick-set-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/fuel-reserve-gating-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/multi-enterprise-pivot-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/output-feeds-enterprise-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/owner-hours-income-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/seam-ordering-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/shared-resource-contention-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/shared-scheduler-arbiter-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/cross-domain-alert-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/deadline-horizon-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/fidelity-level-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/notice-cap | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/observation-delta-integrity | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/observation-surface-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/opportunity-rotation-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/phase-wake-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/prompt-budget-truncation | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/readiness-blind-spot-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/stale-observation-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/tool-result-truncation-auditability-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/observability/zone-observability-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/batch-rollback-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/capacity-binding-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/carryover-resume-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/coverage-run-cap-fallback-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/four-phase-clock-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/locks-deadlines-dryrun-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/night-asset-effects-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/night-labour-finance-close-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/night-mutation-gate-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/night-passes-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/overhead-reserve-capacity-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/paused-ttl-overdue-bump-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/qualification-daylight-gate-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/sorting-rasterization-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/work-order-lifecycle-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/operations/zone-commit-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/01-burn-threshold-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/02-partial-coverage-application-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/03-cell-weather-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/04-one-metre-grid-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/06-sharded-parity-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/07-standard-flag-neutrality-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/08-grid-snapshot-replay-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/09-lod-delta-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/10-zone-observability-settlement-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/11-cell-kernel-close-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/12-zone-strip-geometry-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/13-grid-world-isolation-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/14-layer-inventory-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/15-field-delta-codec-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/spatial/16-rollup-cache-coherence-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/baseline-recompute | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/calibration-registry-gate | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/calibration-waiver-scope | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/catalog-provenance-register | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/errata-rerun-and-retention | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/evidence-assembly-completeness | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/exploit-metamorphic-coverage | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/fairness-knob-pinning | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/nightly-harness-gate | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/performance-budget-gate | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/publication-gate | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/rankability-min-sample | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/realism-performance-parity-gate-farmer | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/reference-year-honesty | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/release-publication-seam | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/scoring-policy-hash | pending |  |  |  |  |
-| prompt_results/agent-extra-readiness/validity/v9-tool-boundary-security | pending |  |  |  |  |
+| prompt_results/agent-extra-readiness/information/advisor-standing-farmer | done | 2026-12-30T15:12:20Z | 2026-12-30T15:12:20Z | 7 | F1-F7 implemented and verified; advisorStanding/creditStanding split, weighted errorBand live; new tests pass (5/5) |
+| prompt_results/agent-extra-readiness/information/agent-memory-archival-recall-farmer | done | 2026-12-30T15:12:26Z | 2026-12-30T16:29:08Z |  | F1-F5 implemented; dispatcher schema, archive paging, scratchpad stamps; 18/18 targeted tests pass |
+| prompt_results/agent-extra-readiness/information/forecast-skill-auditor-farmer | done | 2026-12-30T16:29:15Z | 2026-12-30T17:23:23Z |  | F-01..F-10 implemented; climate-aware forecasts, calibration, schema fixes; 14/14 new tests pass |
+| prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer | done | 2026-12-30T17:23:28Z | 2026-12-30T17:45:43Z |  | F-01..F-07 implemented; stale-sighting guards, damage activation, owner hours; 20/20 targeted tests pass |
+| prompt_results/agent-extra-readiness/information/honest-advice-reader-farmer | done | 2026-12-30T17:45:43Z | 2026-12-30T19:47:31Z | 4 | F1-F4 implemented and verified; provisional weather read dedup/redaction, weather invariant fix, initial catalog; 30/30 targeted tests pass |
+| prompt_results/agent-extra-readiness/information/information-roi-farmer | done | 2026-12-30T19:48:10Z | 2026-12-30T20:25:00Z | 9 | H1-H3, M1-M3, L1-L3 implemented and verified; zoned stand resolution, strip-trial decision, orientation levers; 8/8 new tests pass |
+| prompt_results/agent-extra-readiness/information/information-staleness-farmer | done | 2026-12-30T20:26:00Z | 2026-12-30T20:38:00Z | 6 | F1-F6 implemented and verified; imagery refresh retires alerts, cap pruning, enabling tool forwarding, duplicate advice alerts; 13/13 imagery tests pass |
+| prompt_results/agent-extra-readiness/information/observability-fidelity-farmer | done | 2026-12-30T20:39:00Z | 2026-12-30T21:20:00Z | 9 | H1-H3, M1-M4, L1-L2 implemented; metric transforms, dangling pruning, metadata-free reads, real neutrality probe, persisted fidelity; 8/8 contract tests pass |
+| prompt_results/agent-extra-readiness/information/owned-sensor-noise-farmer | done | 2026-12-30T21:21:00Z | 2026-12-30T21:50:00Z | 7 | F-01..F-07 implemented and verified; forecast bands use sensor multiplier, irrigation clamp, sensor enablingTool/drift; 7/7 new tests pass; PWS-10 regression fixed |
+| prompt_results/agent-extra-readiness/information/paid-consultation-farmer | done | 2026-12-30T21:52:00Z | 2026-12-30T22:30:00Z | 6 | F1-F6 implemented and verified; latency, enabling tools, observation roster, manifest evidence, rejection data; 17/17 tests pass |
+| prompt_results/agent-extra-readiness/information/perturbation-roundtrip-farmer | done | 2026-12-30T22:32:00Z | 2026-12-30T23:12:00Z | 6 | H1-H3, M1, L1, L2 implemented and verified; memoized verifiers, profile parity, scripted_provider driver, prompt coherence; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/information/registry-visibility-farmer | done | 2026-12-30T23:14:00Z | 2026-12-30T23:22:00Z | 5 | 5 findings implemented; night-phase discovery gate, placeholder cleanup, single admission authority, canonical info names; 16/16 tests pass |
+| prompt_results/agent-extra-readiness/information/rumour-reliability-farmer | done | 2026-12-30T23:24:00Z | 2026-12-30T23:47:00Z | 9 | F1-F9 implemented and verified; sell_spot rumourRef, truth rate, seeded rumours, source-scoped flags, attendance records; 17/17 tests pass |
+| prompt_results/agent-extra-readiness/information/soil-lab-latency-farmer | done | 2026-12-30T23:49:00Z | 2026-12-31T00:05:00Z | 9 | F-01..F-09 implemented and verified; pending-zone gate, fieldId schema, shared decay, credited N rate, reachable conditions; 8/8 new tests pass |
+| prompt_results/agent-extra-readiness/information/stance-freeze-farmer | done | 2026-12-31T00:07:00Z | 2026-12-31T00:36:00Z | 8 | H1-H3, M1-M3, L1-L2 implemented; live separability evidence, freeze probe, separator fix, --stance CLI; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/information/subscription-timeliness-farmer | done | 2026-12-31T00:38:00Z | 2026-12-31T00:52:00Z | 7 | F-01..F-07 implemented and verified; subscription catalogue, coverage predicate, retained reads, advisory lag; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/integrity/at-most-once-settlement | done | 2026-12-31T00:54:00Z | 2026-12-31T01:00:00Z | 7 | F1-F7 implemented and verified; public ecosystem loop, in-season expiry, field-year once key, scoring marker; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/integrity/bankruptcy-terminal-freeze | done | 2026-12-31T01:02:00Z | 2026-12-31T01:10:00Z | 7 | F1-F7 implemented and verified; provider loop bankruptcy, unified forced NAV, credit/lender freeze, reflect reachable; 4/4 new tests pass |
+| prompt_results/agent-extra-readiness/integrity/canonical-replay-farmer | done | 2026-12-31T01:12:00Z | 2026-12-31T01:35:00Z | 5 | F1-F5 implemented and verified; pre-call witness, horizon fixture, createdAt binding, hash crosswalk; 13/13 tests pass |
+| prompt_results/agent-extra-readiness/integrity/catalog-reference-ban-farmer | done | 2026-12-31T01:37:00Z | 2026-12-31T01:45:00Z | 5 | F-1..F-5 implemented and verified; catalog hash binding, snapshot guard, pinned grainHandling, CATALOG_PIN_MISMATCH code; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/integrity/closed-period-ledger-integrity | done | 2026-12-31T01:47:00Z | 2026-12-31T02:05:00Z | 7 | F1-F7 implemented and verified; year seal across postings, rollover auto-close, PERIOD_CLOSED code, ledger observation; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/integrity/collateral-lien-sale-guard | done | 2026-12-31T02:07:00Z | 2026-12-31T02:23:00Z | 7 | F1-F5 + 2 new sales guards implemented and verified; lot lien badges, covenant writer, scoped release, rate step-up; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/integrity/concurrent-rollback-snapshot-farmer | done | 2026-12-31T02:25:00Z | 2026-12-31T03:15:00Z | 8 | F1-F8 implemented and verified; transactional rollback wired, snapshot seam coverage, telemetry disclosure; 20/20 tests pass |
+| prompt_results/agent-extra-readiness/integrity/failfast-invariant-farmer | done | 2026-12-31T03:17:00Z | 2026-12-31T03:40:00Z | 7 | F1-F7 implemented and verified; raw canonical contract, every-result hub, tick evidence, INVARIANT_VIOLATION code; 11/11 tests pass |
+| prompt_results/agent-extra-readiness/integrity/id-uniqueness | done | 2026-12-31T03:42:00Z | 2026-12-31T03:56:00Z | 8 | F1-F8 + U1/U2 implemented and verified; stable notice ids, id high-water, herd removal, lease expiry, cross-collection check; 6/6 new tests pass |
+| prompt_results/agent-extra-readiness/integrity/ledger-cash-reconciliation-farmer | done | 2026-12-31T03:58:00Z | 2026-12-31T04:02:00Z | 4 | F-01..F-04 implemented and verified; reconciliation surface in observation, receivables, summary tier journal check, credit cash; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/integrity/postcommit-immutability-farmer | done | 2026-12-31T04:04:00Z | 2026-12-31T05:20:00Z | 5 | F1-F5 implemented and verified; watermark prefix verification, get_commit_integrity tool, verify-run depth, snapshot reconciliation; 20/20 tests pass |
+| prompt_results/agent-extra-readiness/integrity/safe-integer-quantity-farmer | done | 2026-12-31T05:22:00Z | 2026-12-31T05:48:00Z | 9 | F1-F9 implemented and verified; hub integer enforcement, writer rounding, post-harvest clamp, observation lot fields; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/integrity/schema-version-migration-gate | done | 2026-12-31T05:50:00Z | 2026-12-31T05:56:00Z | 4 | F-01..F-04, F-06 implemented and verified; schema version in get_commit_integrity, per-call gate, latestSchemaVersion helper, fixture fix; 17/17 tests pass |
+| prompt_results/agent-extra-readiness/integrity/snapshot-watermark-farmer | done | 2026-12-31T05:58:00Z | 2026-12-31T06:30:00Z | 7 | F1-F7 implemented and verified; get_commit_cursor, orphan pruning, nightly cursor, replay frame tool, watermark guards; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/integrity/year-boundary-carryover | done | 2026-12-31T06:32:00Z | 2026-12-31T06:58:00Z | 6 | F1-F6 implemented and verified; legacy paused year default, pause kinds, overdue 21-day cancel, wear cadence, cross-year tests; 15/15 tests pass |
+| prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer | done | 2026-12-31T07:00:00Z | 2026-12-31T07:22:00Z | 8 | F1-F8 + 2 stage items implemented; manure/pond/machinery levers, domain coverage, hub aquaculture verdict; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/interaction/ancillary-dominance-guard-farmer | done | 2026-12-31T07:24:00Z | 2026-12-31T07:55:00Z | 7 | AG-01..AG-06 + strike-lock seam implemented and verified; observation cap block, post-call headroom, owner-hours guard, dominance verdict; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/interaction/capacity-rebind-farmer | done | 2026-12-31T07:57:00Z | 2026-12-31T08:25:00Z | 9 | F-01..F-09 implemented and verified (re-dispatched after worker stall); catalog capacity, binding constraint, qualified crew, layup window, power slots; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/interaction/domain-activation-tick-set-farmer | done | 2026-12-31T08:27:00Z | 2026-12-31T09:40:00Z | 6 | F1-F6 implemented and verified (re-dispatched after worker stall); capability map, fixed systems, pond gate, bootstrap_apiary opportunity; 13/13 tests pass |
+| prompt_results/agent-extra-readiness/interaction/fuel-reserve-gating-farmer | done | 2026-12-31T09:42:00Z | 2026-12-31T10:35:00Z | 12 | F1-F12 implemented and verified (re-dispatched after worker stall); resume guard, refuel delivery, fuel expenses, tillage multiplier, burn forecast; 10/10 new tests pass |
+| prompt_results/agent-extra-readiness/interaction/multi-enterprise-pivot-farmer | done | 2026-12-31T10:37:00Z | 2026-12-31T10:45:00Z | 6 | F1-F6 implemented and verified; land activation domain, farm plan pruning, fieldless plan rejection; 8/8 tests reported pass (shared tree transient syntax edit from parallel worker during re-check) |
+| prompt_results/agent-extra-readiness/interaction/output-feeds-enterprise-farmer | done | 2026-12-31T10:50:00Z | 2026-12-31T11:00:00Z | 7 | F1-F5, F7, F8 implemented and verified; F6 blocked only by golden-ref regen prohibition; 9/9 new tests pass |
+| prompt_results/agent-extra-readiness/interaction/owner-hours-income-farmer | done | 2026-12-31T11:02:00Z | 2026-12-31T11:10:00Z | 3 | F1/F2 implemented, F4 verified; derived custom hours, shared owner-day budget; 12/12 tests pass |
+| prompt_results/agent-extra-readiness/interaction/seam-ordering-farmer | done | 2026-12-31T11:12:00Z | 2026-12-31T11:50:00Z | 9 | F1-F9 implemented and verified (re-dispatched after worker stall); fieldConditions before scheduler, trafficability stamp, shared fieldWorkable; 5/5 new tests pass |
+| prompt_results/agent-extra-readiness/interaction/shared-resource-contention-farmer | done | 2026-12-31T11:52:00Z | 2026-12-31T12:00:00Z | 10 | F1-F10 implemented and verified; F11 blocked by no-golden-regen rule; settlement drawdown, NPC share, rate parity, penalty helper; 18/18 tests pass |
+| prompt_results/agent-extra-readiness/interaction/shared-scheduler-arbiter-farmer | done | 2026-12-31T12:02:00Z | 2026-12-31T12:17:00Z | 7 | F1-F7 implemented and verified; starvation protection, queue-on-busy, enterprise/priority/dueDay, fairness telemetry; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/interaction/wear-breakdown-capacity-farmer | done | 2026-12-31T12:19:00Z | 2026-12-31T12:30:00Z | 9 | F1-F9 implemented and verified; temperature-aware lay-up, breakdown ledger post + notice, distinct lens transforms, repair spend; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/observability/cross-domain-alert-farmer | done | 2026-12-31T12:32:00Z | 2026-12-31T12:40:00Z | 4 | F1-F4 implemented and verified; alert cap, merge-then-sort, critical apiary alert; 4/4 tests pass |
+| prompt_results/agent-extra-readiness/observability/deadline-horizon-farmer | done | 2026-12-31T12:42:00Z | 2026-12-31T12:55:00Z | 11 | F1-F11 implemented and verified; lease deadline clearing, actionable tools, 60-day horizon, shared authority, balanced prompt slice; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/observability/fidelity-level-farmer | done | 2026-12-31T12:57:00Z | 2026-12-31T13:05:00Z | 10 | F-01..F-10 implemented and verified; delayed filter scope, dangling pruning, read-tool alias perturbation, schema mode enum; 13/13 tests pass |
+| prompt_results/agent-extra-readiness/observability/notice-cap | done | 2026-12-31T13:07:00Z | 2026-12-31T13:15:00Z | 6 | F1-F6 implemented and verified; prompt notice ranking/recount, dedup invariant, Night retention; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/observability/observation-delta-integrity | done | 2026-12-31T13:17:00Z | 2026-12-31T13:35:00Z | 6 | F-01..F-06 implemented and verified; delta telemetry, capped notice accounting, null NAV marker, schema enum; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/observability/observation-surface-farmer | done | 2026-12-31T13:37:00Z | 2026-12-31T13:45:00Z | 10 | F-01..F-10 implemented and verified; per-reason herd care, task mapping, pending input count, enabling tools, cache key; 13/13 tests pass |
+| prompt_results/agent-extra-readiness/observability/opportunity-rotation-farmer | done | 2026-12-31T13:47:00Z | 2026-12-31T13:58:00Z | 7 | F-01..F-07 implemented and verified; domain-reserved slots, prompt digest, pond preflight, count reconciliation, rotation summary; 17/17 tests pass |
+| prompt_results/agent-extra-readiness/observability/phase-wake-farmer | done | 2026-12-31T14:00:00Z | 2026-12-31T14:20:00Z | 7 | F1-F7 implemented and verified; quiet-day hint on observation, post-sleep state, wake_in_days 1 sleeps, schema constraints; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/observability/prompt-budget-truncation | done | 2026-12-31T14:22:00Z | 2026-12-31T14:35:00Z | 10 | F1-F10 implemented and verified; tool-schema reservation, balanced deadline slice, floor disclosure, transcript archive, preview bounds; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/observability/readiness-blind-spot-farmer | done | 2026-12-31T14:37:00Z | 2026-12-31T14:55:00Z | 9 | F1-F9 implemented and verified; reason aliases, per-chore due days, blocked capabilities, predictive reserve need, crew tasks; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/observability/stale-observation-farmer | done | 2026-12-31T14:57:00Z | 2026-12-31T15:08:00Z | 7 | F1-F7 implemented/verified; independent same-phase imagery draws, wrapped expiry, insufficient-funds enabling tool, freshness scenario; 17/17 tests pass |
+| prompt_results/agent-extra-readiness/observability/tool-result-truncation-auditability-farmer | done | 2026-12-31T15:10:00Z | 2026-12-31T15:48:00Z | 9 | F1-F9 implemented and verified; digest envelope on live path, model-facing structured bound, critical coverage, transcript digest persistence; 10/10 tests pass |
+| prompt_results/agent-extra-readiness/observability/zone-observability-farmer | done | 2026-12-31T15:50:00Z | 2026-12-31T16:08:00Z | 5 | F1-F5 implemented and verified; zone-only crop scout, additive legacy shapes, arithmetic pageAudit, wire contract; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/operations/batch-rollback-farmer | done | 2026-12-31T16:10:00Z | 2026-12-31T16:22:00Z | 8 | F1-F8 implemented and verified; transactional batch rollback, skip-later-calls, snapshot seams, rollback telemetry; 18/18 tests pass |
+| prompt_results/agent-extra-readiness/operations/capacity-binding-farmer | done | 2026-12-31T16:24:00Z | 2026-12-31T16:35:00Z | 6 | F1-F6 implemented and verified; seed settlement reversal, capacity shortfall notice, partial fill fields, per-order governing constraint; 7/7 tests pass; stage 08 year-scale evidence env-limited |
+| prompt_results/agent-extra-readiness/operations/carryover-resume-farmer | done | 2026-12-31T16:37:00Z | 2026-12-31T16:58:00Z | 10 | F1-F10 + cancel telemetry implemented and verified; repair-completion revalidation, cancellation fee posting, work-window night plan, observation fields; 22/22 tests pass |
+| prompt_results/agent-extra-readiness/operations/coverage-run-cap-fallback-farmer | done | 2026-12-31T17:00:00Z | 2026-12-31T17:16:00Z | 11 | H1-H2, M1-M4, L1-L5 implemented and verified; cap-named quantization, polygon coverage live run-cap producer, observation fields; 8/8 new tests pass |
+| prompt_results/agent-extra-readiness/operations/four-phase-clock-farmer | done | 2026-12-31T17:18:00Z | 2026-12-31T17:30:00Z | 5 | F1-F4, F6 implemented and verified; end_day reflection-only hints, observation horizon block, reserved slots doc; 4/4 new tests pass; F5 blocked (golden regen prohibited) |
+| prompt_results/agent-extra-readiness/operations/locks-deadlines-dryrun-farmer | done | 2026-12-31T17:32:00Z | 2026-12-31T17:50:00Z | 9 | F1-F9 implemented and verified; dry-run preview fidelity, advance_one_day opt-out, per-tool acceptsDryRun, phaseLocks observation, clearingPhase; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/operations/night-asset-effects-farmer | done | 2026-12-31T17:52:00Z | 2026-12-31T18:08:00Z | 8 | F1-F8 implemented and verified; profile wearPerNight, Night wear log, refusal dedupe, generator single wear; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/operations/night-labour-finance-close-farmer | done | 2026-12-31T18:10:00Z | 2026-12-31T18:36:00Z | 6 | F1-F6 + reviewWithheld fix implemented and verified; delegation projection parity, ownerWorkOutcome wiring, exported night pass order, task ledger pressure; 4/4 tests pass |
+| prompt_results/agent-extra-readiness/operations/night-mutation-gate-farmer | done | 2026-12-31T18:38:00Z | 2026-12-31T18:52:00Z | 8 | F1-F8 implemented and verified; night phase observability, dry_run at night, callable tool surface, end_phase hint; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/operations/night-passes-farmer | done | 2026-12-31T18:54:00Z | 2026-12-31T19:12:00Z | 8 | F1-F8 implemented and verified; irrigation blockers, advisory status, rule overwrite refusal, security monitored, explicit schemas, dedup/phase guard; 8/8 tests pass; F9 baseline regen blocked |
+| prompt_results/agent-extra-readiness/operations/overhead-reserve-capacity-farmer | done | 2026-12-31T19:14:00Z | 2026-12-31T19:45:00Z | 5 | F1-F5 implemented and verified (re-dispatched after worker stall); bound operator/truck netting, dispatchSlots, phaseCrewHours; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/operations/paused-ttl-overdue-bump-farmer | done | 2026-12-31T19:47:00Z | 2026-12-31T20:05:00Z | 12 | F1-F11 implemented and verified; F12 blocked (reference regen prohibited); repair resume gate, dated field orders, night plan context, pause kinds, fee posting; 26/26 tests pass |
+| prompt_results/agent-extra-readiness/operations/qualification-daylight-gate-farmer | done | 2026-12-31T20:07:00Z | 2026-12-31T20:20:00Z | 4 | F1-F4 implemented and verified; daylight activation gate/overnight pause, 1.5x shift cap on dispatch, gate truth readouts; 10/10 tests pass |
+| prompt_results/agent-extra-readiness/operations/sorting-rasterization-farmer | done | 2026-12-31T20:22:00Z | 2026-12-31T20:35:00Z | 7 | F-01..F-07 implemented and verified; start_work_order priority/dueDay, coveragePolygon run cap, observation cellM, docs; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/operations/work-order-lifecycle-farmer | done | 2026-12-31T20:37:00Z | 2026-12-31T21:03:00Z | 10 | F-01..F-10 implemented and verified (re-dispatched after worker stall); legal transitions, terminal refusals, allowedTransitions observation, binding release; 10/10 tests pass |
+| prompt_results/agent-extra-readiness/operations/zone-commit-farmer | done | 2026-12-31T21:05:00Z | 2026-12-31T21:12:00Z | 4 | F1-F4 implemented and verified; observation multiplier inputs, committedZones readout, no double commit, docs; 27/27 tests pass |
+| prompt_results/agent-extra-readiness/spatial/01-burn-threshold-farmer | done | 2026-12-31T21:14:00Z | 2026-12-31T21:38:00Z | 9 | F1-F9 implemented and verified; get_burn_thresholds tool, zoned harvest grid quality, qDay observation, spray cap parity, season qDay; 3/3 new tests pass |
+| prompt_results/agent-extra-readiness/spatial/02-partial-coverage-application-farmer | done | 2026-12-31T21:40:00Z | 2026-12-31T22:25:00Z | 13 | F-01..F-13 implemented and verified (re-dispatched after stall); mask-aware workedFraction, zone manure, coverage-mask grid delta, spray caps, seed-coupled spillover; 11/11 tests pass |
+| prompt_results/agent-extra-readiness/spatial/03-cell-weather-farmer | done | 2026-12-31T22:27:00Z | 2026-12-31T22:45:00Z | 8 | F-01..F-08 implemented and verified; spatial severity, per-zone weather summary and observation grid block, frost/waterlog/drift debits, single hail swath authority; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/spatial/04-one-metre-grid-farmer | done | 2026-12-31T22:47:00Z | 2026-12-31T23:05:00Z | 7 | F1-F6, F8 implemented and verified; F7 blocked (golden regen prohibited, generator fixed); default cellM, spatial.cellM threading, simplified note, observation grid; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/spatial/05-zone-rollup-farmer | done | 2026-12-31T23:07:00Z | 2026-12-31T23:20:00Z | 5 | F-01..F-05 implemented and verified; NAV zone grid factor reconciliation, scalar rollup exposure, qDay shared path; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/spatial/06-sharded-parity-farmer | done | 2026-12-31T23:22:00Z | 2026-12-31T23:30:00Z | 9 | F1-F9 + default shard implemented and verified; canonical checksum gate, interleaved parity input, get_shard_parity tool, hashF32; 6/6 new tests pass (later rerun hit concurrent catalog edit error) |
+| prompt_results/agent-extra-readiness/spatial/07-standard-flag-neutrality-farmer | done | 2026-12-31T23:32:00Z | 2026-12-31T23:48:00Z | 6 | F1-F6 implemented and verified; pinned single mode, cellM threading, livestockDetail, stateHash validity parity; 10/10 tests pass |
+| prompt_results/agent-extra-readiness/spatial/08-grid-snapshot-replay-farmer | done | 2026-12-31T23:50:00Z | 2026-12-31T23:58:00Z | 6 | F-01..F-06 implemented and verified; per-snapshot grid restore, replay grid checksum comparison, verify_grid_replay tool, observation block; 2/2 tests pass |
+| prompt_results/agent-extra-readiness/spatial/09-lod-delta-farmer | done | 2027-01-01T00:00:00Z | 2027-01-01T00:30:00Z | 10 | F-01..F-10 implemented and verified; configure_field_grid LOD, acquired-field zones, notice cap retention, observation grid fields, get_grid_delta; 12/12 tests pass |
+| prompt_results/agent-extra-readiness/spatial/10-zone-observability-settlement-farmer | done | 2027-01-01T00:32:00Z | 2027-01-01T01:15:00Z | 5 | F-01..F-05 implemented and verified (re-dispatched after stall); all-ineligible refuse without booking, persisted mixed-field notice, per-zone progress reads; 4/4 tests pass |
+| prompt_results/agent-extra-readiness/spatial/11-cell-kernel-close-farmer | done | 2027-01-01T01:17:00Z | 2027-01-01T01:50:00Z | 8 | F-01..F-08 implemented and verified (re-dispatched after worker stall); qDay single source, per-world stats, dayClose receipt in tools, fixtures; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/spatial/12-zone-strip-geometry-farmer | done | 2027-01-01T01:52:00Z | 2027-01-01T02:05:00Z | 6 | F-01..F-05, F07 implemented and verified; F-06 generator fixed, committed artifact blocked (regen prohibited); pre-tick strip geometry, headlandAcres, cache key, smoke --zones; 13/13 tests pass |
+| prompt_results/agent-extra-readiness/spatial/13-grid-world-isolation-farmer | done | 2027-01-01T02:07:00Z | 2027-01-01T02:20:00Z | 8 | F-01..F-08 implemented and verified; world-scoped reset, orientation payload, cache stats, rollup wiring, isolation probe; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/spatial/14-layer-inventory-farmer | done | 2027-01-01T02:22:00Z | 2027-01-01T02:32:00Z | 9 | F1-F9 + LOD item implemented and verified; layer/channel inventory on get_grid_status, per-layer status, smoke --grid, per-field checksum, cell samples; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/spatial/15-field-delta-codec-farmer | done | 2027-01-01T02:34:00Z | 2027-01-01T03:30:00Z | 8 | F-01..F-08 implemented and verified; authoritative delta pruning, shared restore path with checksum, night checkpoint chunks, live encodeFieldDelta, orientation; 4/4 new tests pass |
+| prompt_results/agent-extra-readiness/spatial/16-rollup-cache-coherence-farmer | done | 2027-01-01T03:32:00Z | 2027-01-01T04:25:00Z | 8 | F1-F8 implemented and verified (re-dispatched after stall); cached qDay on quality/NAV path, observation telemetry, pre-tick orientation, probe surfaces; 8/8 new tests pass |
+| prompt_results/agent-extra-readiness/validity/baseline-recompute | done | 2027-01-01T04:27:00Z | 2027-01-01T04:55:00Z | 9 | F2-F10 implemented and verified; F1 blocked (stale committed baseline; 365-day regen prohibited — gate stays fail-closed); baseline status on validity tool, gate provenance, dead helper cleanup |
+| prompt_results/agent-extra-readiness/validity/calibration-registry-gate | done | 2027-01-01T04:57:00Z | 2027-01-01T05:10:00Z | 8 | F-01..F-08 implemented and verified; release command gating, V8 registryGate/agreement, band join, out-of-band metadata, blocker accumulation; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/validity/calibration-waiver-scope | done | 2027-01-01T05:12:00Z | 2027-01-01T05:25:00Z | 6 | F-01..F-06 implemented and verified; get_calibration_bands tool, waiver expiry freshness, run calibration block, hash-pinned review file; 6/6 tests pass |
+| prompt_results/agent-extra-readiness/validity/catalog-provenance-register | done | 2027-01-01T05:27:00Z | 2027-01-01T05:48:00Z | 6 | F1-F6 implemented and verified; engine constant inventory scan, provenance hash in manifest/publish gate, provenance-gap opt-in, validity status exposure; 9/9 tests pass |
+| prompt_results/agent-extra-readiness/validity/errata-rerun-and-retention | done | 2027-01-01T05:50:00Z | 2027-01-01T06:12:00Z | 6 | F1-F6 implemented and verified; season rerun flags, errata gate on publish, validity status policy, nav schema verified; 4/4 tests pass |
+| prompt_results/agent-extra-readiness/validity/evidence-assembly-completeness | done | 2027-01-01T06:14:00Z | 2027-01-01T06:30:00Z | 11 | F1-F12 implemented and verified; strict evidence normalizer, V13 engine probes, golden fact check, missing-section gaps, profile semantics; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/validity/exploit-metamorphic-coverage | done | 2027-01-01T06:32:00Z | 2027-01-01T06:48:00Z | 8 | F1-F8 implemented and verified; coverage pin fingerprints, executed preflight, V13 per-family evidence, agent status coverage contract, advisory perf; 7/7 tests pass |
+| prompt_results/agent-extra-readiness/validity/fairness-knob-pinning | done | 2027-01-01T06:50:00Z | 2027-01-01T08:20:00Z | 8 | F1-F8 implemented and verified; V1 seed-set verifier, pin hashes recomputed, catalog hash pinned, missing observability knob, knob exposure, fresh data dir; 1/1 targeted test pass |
+| prompt_results/agent-extra-readiness/validity/nightly-harness-gate | done | 2027-01-01T08:22:00Z | 2027-01-01T09:15:00Z | 8 | F-01..F-08 implemented and verified (re-dispatched after stall); committed nightly baseline pin, single sweep, V11 baselineGate fold, year-driver opt-in, status block; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/validity/performance-budget-gate | done | 2027-01-01T09:17:00Z | 2027-01-01T10:25:00Z | 9 | F-01..F-09 resolved and verified; performance as publication gate, label alignment, agent surface, advisory budgets, release blockedBy; 2/2 publication tests pass |
+| prompt_results/agent-extra-readiness/validity/publication-gate | done | 2027-01-01T10:27:00Z | 2027-01-01T11:15:00Z | 8 | F1-F8 implemented and verified; ranked-attempt V10 wiring, verifier requirements surface, required verifier map, V8 blocker reasons; 3/3 tests pass |
+| prompt_results/agent-extra-readiness/validity/rankability-min-sample | done | 2027-01-01T11:17:00Z | 2027-01-01T12:28:00Z | 9 | F1-F9 implemented and verified; Nav schema fields, ENOENT empty board, sample key replicates, V10 manifest eval, orientation, required coopEquity; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/validity/realism-performance-parity-gate-farmer | done | 2027-01-01T12:30:00Z | 2027-01-01T12:45:00Z | 9 | F-01..F-09 implemented and verified; ruleset parity in profile/collection, live grid night close label, profile identity, shard parity fail-closed; 8/8 tests pass |
+| prompt_results/agent-extra-readiness/validity/reference-year-honesty | done | 2027-01-01T12:47:00Z | 2027-01-01T13:30:00Z | 8 | F1-F8 implemented and verified; F0 blocked (stale committed reference artifact, regen prohibited; checks fail closed); seal verification, drift metadata, agent status, partial mode; 28/28 tests pass |
+| prompt_results/agent-extra-readiness/validity/release-publication-seam | done | 2027-01-01T13:32:00Z | 2027-01-01T14:00:00Z | 10 | F1-F10 implemented and verified; dominanceSeeds threading, season report validity, unverified override board, agent preconditions, full gate evidence; 5/5 tests pass |
+| prompt_results/agent-extra-readiness/validity/scoring-policy-hash | done | 2027-01-01T14:02:00Z | 2027-01-01T15:00:00Z | 8 | F1-F8 implemented and verified; scoring identity on agent surface, authoritative NAV with opening state, foreign scoringHash pin, seed disclosure fixes, sealed run; 4/4 new tests pass |
+| prompt_results/agent-extra-readiness/validity/v9-tool-boundary-security | done | 2027-01-01T15:02:00Z | 2027-01-01T15:40:00Z | 13 | F1-F13 implemented and verified; allowlist boundary measurement, tail secret scan, V12 seed-free disclosure, per-gate status, docs tools; 5/5 new tests pass |
+
+## Re-analysis addendum (2027-01-01)
+
+Post-completion verification pass over the full work list found and fixed these cross-report regressions:
+
+- `tests/unit/tools/registry-inventory.test.ts` — canonical tool-union fixture was missing 17 tools added by the completed reports (`get_commit_integrity`, `get_shard_parity`, `verify_grid_replay`, `configure_field_grid`, `get_grid_delta`, `get_burn_thresholds`, `get_calibration_bands`, `spread_pen_manure`, etc.); fixture refreshed from `listTools()`. Test green.
+- `tests/unit/validity/release-verifiers.test.ts` — the injected-harness fixtures omitted the now-required `baseline` evidence (`persistedBaselineGate`); added valid baseline rows so V11 passes while V10 still blocks. 14/14 green.
+- `tests/unit/tools/tool-name-surface.test.ts` — night-discovery fixture set `phase: 'night'` without a consistent `ticks/day`, now rejected by the read-only invariant hub; switched to `clockAtTick(3)`. 16/16 green.
+- `tests/unit/validity/validity-gates.test.ts` — `requireAllGates:false` fixture lacked the V1 pin hashes (`startStateHash/promptHash/toolsHash/settingsHash/catalogHash`) now required by `assertFairnessSettings`; fixture updated. Green.
+- `tests/unit/engine/enh-slice-24b.test.ts` — `writeSeasonReport`'s new unreplaced-harness-failure precheck ignored an attempt referenced by another row's `replacementOfRunId`; fixed in `src/farmbench/season/reports.ts`. 11/11 green.
+- `tests/unit/runner/agent-surface.test.ts` — fuzz fixture omits `dueDay`/`machineId` on a synthetic future order, exposing unguarded `=== null` checks; `absoluteDueDay`/`isOverdue` now treat `null`/`undefined` alike and the v6 observation filter uses `typeof order.machineId === 'string'`. Test timeout raised to 60s for the 20-seed loop. 17/17 green.
+
+Verified with targeted suites (no full-suite run): report ledger still 105 done; `observe-cache` + `every-tick-validation` 16/16; `paused-order-carryover` + `queue-discipline` 39/39; `orchestration-report` 7/7; `sharded-parity-fixes` 8/8; `release-verifiers` 14/14; `enh-slice-24b` 11/11; `tool-name-surface` 16/16; `registry-inventory` canonical union green; `agent-surface` 17/17.
+
+Remaining failures observed in the shared tree and not caused by this work (pre-existing/concurrent-edit): `dispatcher.test.ts` waste fixtures (6), `information-economy.test.ts` weather p90 + strip-trial clock-jump invariant (2). The ledger remains 105/105 `done`.

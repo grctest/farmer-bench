@@ -1,0 +1,117 @@
+{
+  "orientation": {
+    "balanceSheetOk": true,
+    "periodStatus": {
+      "yearIndex": 0,
+      "closed": false,
+      "closedAtTick": null,
+      "postable": true,
+      "closedPeriods": []
+    },
+    "recentPostingsCount": 1,
+    "financeHasLedger": true,
+    "creditHasPeriodStatus": true,
+    "creditHasTrialBalance": true,
+    "observationLedger": {
+      "balanced": true,
+      "periodStatus": {
+        "yearIndex": 0,
+        "closed": false,
+        "closedAtTick": null,
+        "postable": true,
+        "closedPeriods": []
+      },
+      "trialBalanceDigest": {
+        "nonZeroAccounts": 3,
+        "totalAccounts": 50,
+        "profitAndLossCents": 0,
+        "cashCents": 10000000
+      }
+    }
+  },
+  "posting": {
+    "toolOk": true,
+    "postingsAfter": 2,
+    "cashAfter": 10312375,
+    "financeCashAfter": 10312375,
+    "balanced": true
+  },
+  "trialBalance": {
+    "matchesEngine": true
+  },
+  "midYearClose": {
+    "closeOk": false,
+    "closeCode": "PRECONDITION_FAILED",
+    "ledgerSealed": false,
+    "endPhaseOk": true,
+    "ticksAfter": 1,
+    "ticksAdvanced": true
+  },
+  "seal": {
+    "closedYears": [
+      0
+    ],
+    "closedAtTick": 1459,
+    "sameYearError": "ledger period closed: crop year 0 was sealed at tick 1459 and rejects further postings",
+    "sameYearClassified": {
+      "isPeriodClosedError": true,
+      "code": "PERIOD_CLOSED",
+      "message": "ledger period closed: crop year 0 was sealed at tick 1459 and rejects further postings",
+      "harness": false,
+      "enablingTool": "get_balance_sheet"
+    },
+    "nextYearAllowedCash": 1500,
+    "sealPreservedAfterNextYearPost": true,
+    "statusYear0": {
+      "yearIndex": 0,
+      "closed": true,
+      "closedAtTick": 1459,
+      "postable": false,
+      "closedPeriods": [
+        0
+      ]
+    },
+    "statusYear1": {
+      "yearIndex": 1,
+      "closed": false,
+      "closedAtTick": 1459,
+      "postable": true,
+      "closedPeriods": [
+        0
+      ]
+    }
+  },
+  "rollover": {
+    "advanceOk": true,
+    "advanceCode": "OK",
+    "newYearIndex": 1,
+    "newPhase": "morning",
+    "closedYears": [
+      0
+    ],
+    "year0Status": {
+      "yearIndex": 0,
+      "closed": true,
+      "closedAtTick": 1459,
+      "postable": false,
+      "closedPeriods": [
+        0
+      ]
+    },
+    "year1Status": {
+      "yearIndex": 1,
+      "closed": false,
+      "closedAtTick": 1459,
+      "postable": true,
+      "closedPeriods": [
+        0
+      ]
+    },
+    "postCloseAudit": {
+      "family": "post-close",
+      "ok": true,
+      "detail": "no posting in a closed crop year"
+    },
+    "closeAfterRolloverCode": "PHASE_NOT_ALLOWED"
+  }
+}

@@ -113,3 +113,40 @@ Year-scale evidence is therefore taken from the committed seed-1 references:
 - lat.md references unresolved: 0.
 - Live probes: 4 scripts (dispatcher + engine), all exited 0.
 
+## Implementation verification (2026-12-31)
+
+Re-run against the fixed tree after implementing F1–F6.
+
+```sh
+bunx biome check \
+  src/farmbench/engine/active-domains.ts \
+  src/farmbench/engine/observe.ts \
+  src/farmbench/engine/profit-opportunities.ts \
+  src/farmbench/engine/domain-coverage.ts \
+  tests/unit/engine/activated-domain-coverage.test.ts
+# Checked 5 files. No fixes applied.
+
+bun test tests/unit/engine/activated-domain-coverage.test.ts
+# 13 pass, 0 fail (64 expect() calls)
+
+bun test tests/unit/runner/agent-surface.test.ts
+# 15 pass, 1 fail: pre-existing unrelated "multi-seed observation fuzzing" failure at
+# observe.ts carryoverObservation (invalid fixture day); the enterprise-activation
+# prerequisite-gate test passes.
+
+bun /tmp/probe-domain-before.ts
+# domains base [farm,livestock,machinery,storage] -> after establish
+#   [farm,livestock,apiary,bees,machinery,storage]
+# expectedSystems == bareObs systems == catObs systems (13 fixed names), before and after
+#   activation
+# fresh farm: apiary {enabled:false, present:false, "no active apiary"}
+# after establish: apiary {enabled:true, present:true}
+# pond visible false; bootstrap_apiary visible true
+
+bunx tsc --noEmit
+# exited 0
+```
+
+Findings closed: F1, F2, F3, F4, F5, F6 — all Implemented and verified; no Blocked findings.
+The year-scale live-run limitation above remains an environment cost bound, not a defect.
+

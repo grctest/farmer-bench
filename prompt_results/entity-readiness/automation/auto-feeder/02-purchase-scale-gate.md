@@ -77,3 +77,8 @@ herd-binding check runs first.
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional; Low refusal-message gap (AF-L4)
+
+**Post-remediation (2026-12-30):** AF-L4 implemented — a missing `linkedId`
+returns `VALIDATION_ERROR` with `reason: HERD_REQUIRED`, `requiredArg:
+linkedId` and `enablingTool: get_herd_status`. Verified by
+`tests/unit/engine/auto-feeder-readiness.test.ts`.

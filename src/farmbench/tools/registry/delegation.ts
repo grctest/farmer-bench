@@ -13,6 +13,7 @@ import {
 } from '../../engine/delegation.ts';
 import { externalLaborAllowed } from '../../engine/labour-management.ts';
 import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
+import { FOUNDATION_BOUNDS } from '../../engine/state/foundation-seams.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
@@ -152,10 +153,20 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
               (status === undefined || task.status === status),
           )
           .slice(-50);
+        const used = (state.taskAssignments ?? []).length;
+        const limit = FOUNDATION_BOUNDS.maxTaskAssignments;
         return {
           state,
           code: 'OK',
-          data: { tasks, supervisors: delegationView(state).supervisors },
+          data: {
+            tasks,
+            supervisors: delegationView(state).supervisors,
+            taskLedger: {
+              used,
+              limit,
+              remaining: Math.max(0, limit - used),
+            },
+          },
         };
       },
     },
@@ -284,13 +295,17 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
         externalLaborAllowed(state) &&
         (state.labour?.workers.some((worker) => worker.employed) ?? false),
       description:
-        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED, and over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
+        'Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED with rest guidance, while illness returns OPERATOR_EXHAUSTED with reassignment guidance. An order whose estimated cost exceeds the hand or manager authority returns APPROVAL_REQUIRED with enablingTool manage_workforce action=spend_limit. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const orderId = stringArgAny(input, 'workOrderId', 'work_order_id');
         const workerId = stringArgAny(input, 'workerId', 'worker_id');
         const managerId =
           stringArgAny(input, 'managerId', 'manager_id') || ORG_OWNER_ID;
+        const orderStatus = state.workOrders.find(
+          (candidate) => candidate.id === orderId,
+        )?.status;
+        const pausedOrder = orderStatus?.startsWith('paused_') === true;
         const result = delegateWorkOrder(
           state,
           orderId,
@@ -313,17 +328,43 @@ export const delegationToolEntries: readonly OrderedToolDefinition[] = [
                 workerId,
                 managerId,
                 reason: result.code,
+                ...(result.data ?? {}),
                 ...(result.code === 'UNKNOWN_WORK_ORDER'
                   ? { enablingTool: 'get_work_orders' }
                   : result.code === 'WORK_ORDER_NOT_QUEUED'
-                    ? { enablingTool: 'activate_work_order' }
-                    : result.code === 'OPERATOR_EXHAUSTED'
-                      ? { enablingTool: 'rest_worker' }
-                      : result.code === 'OPERATOR_NOT_QUALIFIED'
-                        ? { enablingTool: 'manage_workforce' }
-                        : result.code === 'APPROVAL_REQUIRED'
-                          ? { enablingTool: 'set_autonomy_policy' }
-                          : {}),
+                    ? {
+                        orderStatus,
+                        ...(pausedOrder
+                          ? {
+                              enablingTool: 'resume_work_order',
+                              message: `work order is ${orderStatus}; hand it to ${workerId} with delegate_work_order, then resume_work_order`,
+                            }
+                          : orderStatus === 'reserved'
+                            ? { enablingTool: 'activate_work_order' }
+                            : {}),
+                      }
+                    : result.code === 'MANAGER_EXHAUSTED'
+                      ? { enablingTool: 'set_worker_schedule' }
+                      : result.code === 'OPERATOR_EXHAUSTED'
+                        ? {
+                            enablingTool:
+                              typeof result.data?.['enablingTool'] === 'string'
+                                ? (result.data['enablingTool'] as string)
+                                : 'rest_worker',
+                          }
+                        : result.code === 'OPERATOR_NOT_QUALIFIED'
+                          ? { enablingTool: 'manage_workforce' }
+                          : result.code === 'APPROVAL_REQUIRED'
+                            ? {
+                                enablingTool: 'manage_workforce',
+                                argument: 'action=spend_limit',
+                                workerId:
+                                  typeof result.data?.['approverId'] ===
+                                  'string'
+                                    ? (result.data['approverId'] as string)
+                                    : managerId,
+                              }
+                            : {}),
               },
             };
       },

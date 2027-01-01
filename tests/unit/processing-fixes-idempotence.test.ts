@@ -221,7 +221,7 @@ describe('processing fixes: graded lot identity and retention', () => {
 });
 
 describe('processing fixes: duplicate batch guard', () => {
-  test('repeating a batch on the same live raw lot is refused', async () => {
+  test('repeating a batch on the same live raw lot is refused once capacity is spent', async () => {
     const state = await richState();
     const built = buildProcessingLine(state, 'cheese', state.clock);
     if (!built.ok) throw new TypeError('line build failed');
@@ -248,13 +248,15 @@ describe('processing fixes: duplicate batch guard', () => {
     expect(first.ok).toBe(true);
     if (!first.ok) throw new TypeError('batch failed');
     const before = first.state;
+    // The first pass used the line's 120 kg daily capacity; the remainder is
+    // not a duplicate batch, but the same-day repeat is refused on capacity.
     const repeat = processValueAddedBatch(
       first.state,
       lineId,
       'LOT-MILK',
       first.state.clock,
     );
-    expect(repeat).toMatchObject({ ok: false, code: 'DUPLICATE_BATCH' });
+    expect(repeat).toMatchObject({ ok: false, code: 'CAPACITY_EXCEEDED' });
     expect('state' in repeat).toBe(false);
     expect(before.ledger).toBe(first.state.ledger);
     expect(first.state.extendedSystems?.valueAdded?.batches.length).toBe(1);

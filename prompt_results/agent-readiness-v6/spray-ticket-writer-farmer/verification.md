@@ -170,3 +170,28 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Zero-caller ticket-term exports: 3 (ST-05, ST-11)
 - `lat.md` references unresolved: 0
 - Runtime probes executed: 0
+
+---
+
+## Remediation verification (2026-12-31)
+
+Narrow verification only (`timeout 180` on every command); no full-suite run, no whole-repo type check, no golden regeneration.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-spray-ticket-writer-farmer.test.ts` | pass — 13 tests, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-spray-ticket-writer-farmer.test.ts tests/unit/engine/chunk-t10-ticket.test.ts` | pass — 22 tests, 0 fail |
+| `bun test tests/unit/engine/chunk-t10-ticket.test.ts` | pass — 9 tests, 0 fail (contract updated for ST-13 and ST-04) |
+| `bun test tests/unit/engine/weather-spray-stop-breaches-readiness.test.ts` | pass — 8 tests, 0 fail (ST-07) |
+| `bun test tests/unit/engine/sprayer-unit-resolution.test.ts tests/unit/engine/complaint-record-authority.test.ts` | pass — 14 tests, 0 fail |
+| `bun test tests/unit/engine/crop-care-expansion.test.ts tests/unit/engine/spatial-nutrients-spray-health.test.ts` | 28 pass, 1 pre-existing failure (`threshold table (V1 locked…)`, unrelated to ST-01..ST-14) |
+| `bun test tests/unit/engine/crop-operations.test.ts` | 9 pass, 3 pre-existing failures (`perennial crop lifecycle` ×2 and `E16 spray drift settlement`; the failing paths are not touched by this remediation) |
+| `bun test tests/unit/w4-workorders.test.ts` | 16 pass, 2 pre-existing failures (`crew and outdoor orders pass through the work-window gate at creation`, `a traffic override clears trafficability at creation…`); `WF-09 a ticket bufferM is never a sensitive-target distance` passes |
+| `bun test tests/unit/w2-spray.test.ts tests/unit/engine/wind-drift-readiness.test.ts` | 12 pass, 2 pre-existing drift-geometry failures in `w2-spray.test.ts`; all `wind-drift-readiness` tests pass |
+| `bunx biome check <touched files>` | clean (warnings only) |
+| `bun run lat-coverage` | exits 1 for repo-wide pre-existing unanchored/duplicate `@lat` targets; `lat.md/compliance-trade.md` is not among them |
+| `bun test tests/unit/agent-readiness-v6-spray-ticket-writer-farmer.test.ts` (re-run after final edits) | pass — 13 tests, 0 fail |
+
+### Files touched by the remediation
+
+`src/farmbench/engine/crop-operations.ts`, `src/farmbench/engine/spray-ticket-terms.ts`, `src/farmbench/engine/run-config.ts`, `src/farmbench/engine/state/invariants-advanced-systems.ts`, `src/farmbench/engine/crop-interventions.ts`, `src/farmbench/tools/registry-work-orders.ts`, `src/farmbench/tools/registry/labor.ts`, `src/farmbench/tools/registry/observability.ts`, `src/farmbench/tools/work-order-planning.ts`, `src/farmbench/tools/input-schema-fallbacks.ts`, `src/farmbench/tools/registry/field-work.ts`, `lat.md/compliance-trade.md`, `tests/unit/agent-readiness-v6-spray-ticket-writer-farmer.test.ts` (new), `tests/unit/engine/chunk-t10-ticket.test.ts`, `tests/unit/w4-workorders.test.ts`.

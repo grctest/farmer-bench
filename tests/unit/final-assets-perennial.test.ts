@@ -109,10 +109,11 @@ describe('final assets: fast-bearing provisional provenance', () => {
 
   test('a harvested FRUIT lot and its sale disclose the provisional basis', () => {
     const state = strawberryState();
+    const harvestClock = { ...state.clock, day: state.clock.day + 1 };
     const harvested = harvestBlock(
       state,
       FIELD_ID,
-      state.clock,
+      harvestClock,
       'final-assets',
     );
     expect(harvested.ok).toBe(true);
@@ -134,7 +135,7 @@ describe('final assets: fast-bearing provisional provenance', () => {
     const sold = sellPerennialFruitLot(
       harvested.state,
       String(harvested.data['lotId']),
-      state.clock,
+      harvestClock,
     );
     expect(sold.ok).toBe(true);
     if (!sold.ok) return;
@@ -211,7 +212,7 @@ describe('final assets: paid perennial actions respect owner capacity', () => {
     });
     expect(result.code).toBe('OWNER_HOURS_EXCEEDED');
     const data = result.data as { enablingTool?: string };
-    expect(data.enablingTool).toBe('end_day');
+    expect(data.enablingTool).toBe('advance_one_day');
     expect(result.state.finance.cashCents).toBe(state.finance.cashCents);
   });
 

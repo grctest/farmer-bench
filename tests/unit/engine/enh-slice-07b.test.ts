@@ -15,7 +15,6 @@ import {
   reportStepBps,
 } from '../../../src/farmbench/engine/market-rhythm.ts';
 import {
-  BASE_PRICES_CENTS,
   DEFAULT_PRICE_PROFILES,
   IGNORED_SALE_PRICE_ARGS,
   marketPrice,
@@ -70,21 +69,21 @@ function withCornLot(state: FarmState): FarmState {
   };
 }
 
-describe('fallback base prices mirror the seasonal profiles', () => {
-  test('every profile has a matching fallback entry with the same price', () => {
+describe('fallback base prices mirror the catalog and seasonal profiles', () => {
+  test('every profile carries a positive catalog-backed base price', () => {
     const profileKeys = Object.keys(DEFAULT_PRICE_PROFILES).sort();
-    expect(Object.keys(BASE_PRICES_CENTS).sort()).toEqual(profileKeys);
-    for (const [crop, profile] of Object.entries(DEFAULT_PRICE_PROFILES)) {
-      expect(BASE_PRICES_CENTS[crop]).toBe(profile.basePriceCents);
+    expect(profileKeys).toContain('corn');
+    for (const profile of Object.values(DEFAULT_PRICE_PROFILES)) {
+      expect(profile.basePriceCents).toBeGreaterThan(0);
     }
   });
 
-  test('the documented grain fallback values are unchanged', () => {
-    expect(BASE_PRICES_CENTS['corn']).toBe(500);
-    expect(BASE_PRICES_CENTS['soybean']).toBe(1200);
-    expect(BASE_PRICES_CENTS['wheat']).toBe(600);
-    expect(BASE_PRICES_CENTS['oats']).toBe(350);
-    expect(BASE_PRICES_CENTS['barley']).toBe(450);
+  test('the grain fallback prices match the shipped catalog, not stale literals', () => {
+    expect(DEFAULT_PRICE_PROFILES['corn']?.basePriceCents).toBe(460);
+    expect(DEFAULT_PRICE_PROFILES['soybean']?.basePriceCents).toBe(1150);
+    expect(DEFAULT_PRICE_PROFILES['wheat']?.basePriceCents).toBe(600);
+    expect(DEFAULT_PRICE_PROFILES['oats']?.basePriceCents).toBe(400);
+    expect(DEFAULT_PRICE_PROFILES['barley']?.basePriceCents).toBe(450);
   });
 });
 
@@ -167,7 +166,7 @@ describe('forward contract ignored terms are echoed', () => {
 function seedWithReportStep(): { seed: string; bps: number } {
   for (let index = 0; index < 200; index += 1) {
     const seed = `enh-slice-07b-${index}`;
-    const bps = reportStepBps(seed, 'supply_demand', 250);
+    const bps = reportStepBps(seed, 'supply_demand', 300);
     // A large step keeps the next-close comparison clear of cent rounding.
     if (Math.abs(bps) >= 50) return { seed, bps };
   }
@@ -182,7 +181,7 @@ describe('market reports persist their step', () => {
     if (market === undefined) throw new Error('missing market');
     const optedIn = enableMarketRhythm({
       ...state,
-      clock: { ...state.clock, day: 250, yearIndex: 0 },
+      clock: { ...state.clock, day: 300, yearIndex: 0 },
     });
     const after = advanceMarketRhythmNight(optedIn, optedIn.clock, seed);
     const reportedMarket = after.market;

@@ -7,10 +7,17 @@ caller traces, committed seed-1 reference artifacts, and two fixed-seed
 
 ## Verdict
 
-**Partial — the freeze holds in the dispatcher, settlement path and scoring, but
-is not consistent end-to-end.**
+**Implemented — the bankruptcy freeze now holds identically end-to-end.**
 
-What works:
+Post-implementation (2026-12-31), all five audit findings below are resolved
+and verified: the provider-day loop classifies a bankrupt day as `bankrupt`
+and keeps it rankable, every forced-NAV surface returns the same number,
+credit/lender reads report the terminal freeze, the observation carries the
+bankruptcy reason, and `reflect` stays callable on a terminated run. See
+[Implementation status](findings-and-fixes.md#implementation-status-2026-12-31)
+and `probes/verify-bankruptcy-freeze.seed1.out`.
+
+Originally-working behavior (unchanged by the fixes):
 
 - `bankruptcyReason` is a single terminal authority and all four reason branches
   resolve in the documented order.
@@ -22,7 +29,7 @@ What works:
 - `get_insolvency_status` and `get_observation` expose the terminal state on a
   fixed-seed `seed: "1"` session.
 
-What is broken or incomplete:
+What the audit originally flagged (all now fixed):
 
 1. **Season provider loop misclassifies bankrupt days.** `runProviderDay` uses
    `availableTools(session).length === 0` to detect bankruptcy, but the terminal
@@ -86,6 +93,7 @@ What is broken or incomplete:
 
 - `probes/probe-bankruptcy-freeze.seed1.ts` / `.out`
 - `probes/probe-provider-day-bankruptcy.seed1.ts` / `.out`
+- `probes/verify-bankruptcy-freeze.seed1.ts` / `.out` (post-fix verification)
 
 ## Method and limitations
 

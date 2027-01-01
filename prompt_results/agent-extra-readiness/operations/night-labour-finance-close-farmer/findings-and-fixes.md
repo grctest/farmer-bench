@@ -135,3 +135,118 @@ order"; in `createFinanceSystem` it is the fifth pass
 | F5 | low | 02/08 | capacity bound |
 | F6 | low | 04 | doc accuracy |
 
+
+## Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree. Every finding
+below is now enforced in code and covered by a targeted regression test or a
+re-run probe.
+
+### F1 — Delegation policy projection is always zero (medium) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/delegation.ts` — new shared `nightOverdue(task, passClock)`
+    and `nextNightPassClock(clock)`; `delegationPolicyObservations` now projects
+    against the post-advance clock the Night pass observes; `advanceDelegationNight`
+    calls the same `nightOverdue` authority.
+- **Test / probe evidence:**
+  - `tests/unit/engine/delegation-policy-projection.test.ts` — new test
+    `a same-day critical ticket projects as pending for tonight` asserts
+    `pendingCritical: 1 / projectedFailsClosed: 1` for a same-day ticket, that the
+    Night pass then fails it, and that it drops out of the projection afterwards.
+  - Re-ran `probes/probe-foreman-autonomy-projection.seed1.ts`: `before` now shows
+    `pendingCritical: 1`, `projectedAutoVerified: 0/1`, `projectedFailsClosed: 1/0`
+    for the `autoVerify` false/true branches, matching the settled outcome.
+- **Intentional behavior change:** the preview now reports tonight's overdue
+  tickets including tickets assigned earlier the same day (matching the Night
+  pass), which is what the dashboard copy and the agent need.
+
+### F2 — Documented helper `ownerWorkOutcome` has no live caller (medium) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/wellbeing-system.ts` — `ownerStatusPayload` now calls
+    `ownerWorkOutcome(workedHoursToday)` and publishes `ownerWorkCostCents` on the
+    owner readout (observation owner block and `get_owner_status`).
+- **Test / probe evidence:**
+  - `tests/unit/engine/night-labour-finance-close-regressions.test.ts` — test
+    `F2: the observation owner block records the published owner work outcome`
+    asserts the owner readout reports the worked hours and the zero owner-work
+    cost.
+  - `ownerWorkOutcome` now has a live production caller (`wellbeing-system.ts`),
+    which is itself reached by `observe.ts` (`buildObservation`) and the
+    `get_owner_status` tool.
+- **Intentional behavior change:** none beyond publishing the zero-cost owner work
+  outcome field.
+
+### F3 — The Night-pass order is not observable through any tool (low) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/finance-system.ts` — exported `FINANCE_NIGHT_PASS_IDS`.
+  - `src/farmbench/engine/labor-system.ts` — exported `LABOR_NIGHT_PASS_IDS`.
+  - `src/farmbench/engine/observe.ts` — `Observation.nightPassOrder` publishes
+    `{ labor, finance }` read-only in `get_observation`.
+- **Test / probe evidence:**
+  - `tests/unit/engine/night-pass-order.test.ts` — asserts the observation
+    `nightPassOrder.labor/finance` equal the exported pass-id arrays.
+
+### F4 — Interior finance/pass order has no runtime assertion (low) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/finance-system.ts` — introduced
+    `FinanceNightPass`/`FinanceNightPassContext`, `FINANCE_NIGHT_PASSES`, and
+    `financeNightPasses(patronageSettlesTonight)`; `createFinanceSystem` now
+    iterates the exported ordered pass list instead of statement order. Day 365
+    still moves the tax audit after patronage.
+  - `src/farmbench/engine/labor-system.ts` — introduced
+    `LaborNightPass`/`LaborNightPassContext` and `LABOR_NIGHT_PASSES`;
+    `runNightDomainPasses` now iterates the exported ordered pass list.
+- **Test / probe evidence:**
+  - `tests/unit/engine/night-pass-order.test.ts` — pins the exact finance and
+    labour pass-id order, asserts delegation precedes worker performance, and
+    asserts the day-365 tax-audit move.
+  - Re-ran refreshed reorder probe
+    `probes/probe-reorder-pass-order.seed1.v2.ts` (the original used the pre-guard
+    `endPhase` call): swapped system set still throws
+    `tick systems must follow canonical order; labor is out of order`, and within a
+    Night canonical labour→finance prices `payrollPenaltyAssessedCents: 1653`
+    versus `929` for finance→labour (cash difference 724c).
+- **Stale artifact note:** `tests/golden/noop-run.test.ts` already fails at
+  `createRun` because the committed catalog hash no longer matches the current
+  catalog (`f213f8c1...` vs `1f0f4ef5...`) — this is independent of this change.
+  No golden/reference artifacts were regenerated.
+- **Intentional behavior change:** none; the pass sequence is identical, only
+  extracted to an exported ordered list.
+
+### F5 — Unreviewed failures fill the task ledger and block new assignments (low) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/observe.ts` — `Observation.taskLedger` publishes
+    `{ used, limit, remaining }` from `FOUNDATION_BOUNDS.maxTaskAssignments`.
+  - `src/farmbench/engine/observe-views.ts` — `crew:review_backlog` alert severity
+    escalates to `high` at the retention limit (80) and `critical` at the hard cap
+    (120).
+  - `src/farmbench/tools/registry/delegation.ts` — `get_task_queue` now returns
+    `taskLedger` (`used`, `limit`, `remaining`).
+- **Test / probe evidence:**
+  - `tests/unit/engine/night-labour-finance-close-regressions.test.ts` — test
+    `F5: the observation publishes task-ledger pressure and escalates the review
+    alert` asserts `taskLedger` and the medium/high/critical severities at 5/80/120
+    tickets.
+
+### F6 — `payrollPenaltyNight` docstring slot is off by one (low) — Implemented and verified
+
+- **Files / symbols changed:**
+  - `src/farmbench/engine/finance/payroll-night.ts` — docstring now states it runs
+    immediately after `insuranceBillingNight` and before `insuranceSettlementNight`
+    in `FINANCE_NIGHT_PASSES`, matching the pinned pass order.
+
+### Additional correctness fix — `get_worker_performance.reviewWithheldCents` (same scope)
+
+- **Files / symbols changed:** `src/farmbench/tools/registry/labor-performance.ts`
+  — the readout now reports `Math.max(failedReviewWithholdingCents(state, worker),
+  worker.withheldPayCents ?? 0)` so task-staged critical escrow (which the Night
+  settlement helper intentionally excludes from accrual pricing) is still visible
+  to the agent.
+- **Evidence:** re-ran `probes/probe-fail-closed-review.seed1.ts`; after a failed
+  critical ticket `get_worker_performance.reviewWithheldCents` is `4000` again,
+  matching `worker.withheldPayCents`.

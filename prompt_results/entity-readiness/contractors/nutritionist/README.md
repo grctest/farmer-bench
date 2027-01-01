@@ -14,6 +14,26 @@ Audit of the hireable Nutritionist specialist described by
 
 ## Verdict
 
+**Fully functional (technical support, post-implementation 2026-12-31)** — all
+nine audit findings NUTR-01..NUTR-09 are implemented and verified in the
+current tree. The conflicted nutrition reply becomes executable after a cleared
+second opinion, mineral advice supplies the herd reserve, `apply_advice`
+targets an explicit herd and reaches the copper-risk gate, the reply is grounded
+in persisted ration/mineral state, the standing-priced fee is disclosed, and
+non-actionable replies are safe no-ops. Runtime behaviour was re-verified with
+the entity-readiness regression suite (43/43 passing).
+
+- **Technical support:** Fully functional. All 16 prompt anchors resolve in
+  current source; the consultation seam, tool registration, Night resolver,
+  ledger, standing, invariants and observation paths are live. NUTR-01..NUTR-09
+  are closed.
+- **Economic result:** Not probed with a 365-day season. The 12,000¢ fee is
+  reconciled against the ledger in `09-settlement-ledger-nav.md` and
+  `13-profit-invariants-repeatability.md`; no profitability claim is made from a
+  source-only audit or one seed.
+
+### Original audit verdict (2026-12-28, preserved)
+
 **Partially functional** — the nutritionist identity, booking gate, fee and
 ledger posting, 2-day reply delay, conflict disclosure, reputation movement,
 observation alerts and invariants are present and wired. However, the
@@ -45,6 +65,9 @@ reachability.
 | NUTR-07 | Low | `apply_advice` runs inventory/completeness/hazard/copper gates before checking whether the reply is actionable; non-actionable replies can return misleading rejections |
 | NUTR-08 | Low | 90-day duplicate-brief window blocks re-asking the same brief after a second opinion or expiry |
 | NUTR-09 | Low | Entity-readiness tests contain contradictory/stale assertions (`NUT-002 positive` vs `NUT-H3`, `NUT-001 negative` vs the conflict gate) and forge state to reach `apply_advice` |
+
+Post-implementation status: all nine findings are **Implemented and verified**
+(2026-12-31); see [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Report contents
 

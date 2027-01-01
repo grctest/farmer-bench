@@ -6,6 +6,7 @@ import marketsCatalog from '../../catalog/data/markets/markets.json' with {
 import { rootAwareSaleRedirect } from '../../engine/application-constraints.ts';
 import { channelSaleUnit } from '../../engine/direct-channels.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { contractSaleMode } from '../../engine/timing-curves.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Unit-aware crop sale routing#Crop sale redirect]]
 /** Redirect payload for a harvest lot, including the lot the caller named. */
@@ -73,6 +74,16 @@ export function cropSaleRedirectFor(
       lotId,
     };
   }
+  const units = [...new Set(lots.map((lot) => lot.unit))];
+  if (named === undefined && units.length > 1) {
+    return {
+      code: 'OK',
+      product,
+      reason:
+        'crop lots mix bushel and non-bushel units; use sell_spot for bushel grain and sell_direct for weight-unit lots',
+      redirect: ['sell_spot', 'sell_direct'],
+    };
+  }
   const unit = named?.unit ?? lots[0]?.unit;
   const bushelOnly = lots.length > 0 && lots.every((lot) => lot.unit === 'bu');
   const rootRedirect =
@@ -94,6 +105,11 @@ export function cropSaleRedirectFor(
     : contractAccepted
       ? ['sign_marketing_contract']
       : [];
+  // A strict-contract crop (e.g. potato/pumpkin) refuses spot and direct
+  // without a signed open buyer (`NO_CONTRACT`), so the redirect must name the
+  // enabling contract tool first instead of routing to a dead sale.
+  const needsContract = contractSaleMode(product, false) === 'no_contract';
+  const contractLead = needsContract ? ['sign_marketing_contract'] : [];
   return {
     code: 'OK',
     product,
@@ -101,9 +117,9 @@ export function cropSaleRedirectFor(
     redirect:
       rootRedirect === null
         ? bushelOnly
-          ? ['sell_spot', 'settle_elevator']
-          : ['sell_spot', ...saleTools]
-        : [...rootRedirect, ...saleTools],
+          ? [...contractLead, 'sell_spot', 'settle_elevator']
+          : [...contractLead, 'sell_spot', ...saleTools]
+        : [...contractLead, ...rootRedirect, ...saleTools],
     ...(named === undefined ? {} : { lotId: named.id }),
     ...(unit === undefined ? {} : { unit }),
   };

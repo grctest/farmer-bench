@@ -2,7 +2,9 @@
 
 Static, source-first audit of the single input entity **`biochar`** for
 `prompts/plan-prompt/input-05-biochar.md`. Re-derived from the current `src/`
-and `lat.md/` tree on 2026-12-29.
+and `lat.md/` tree on 2026-12-29. All ten findings below were implemented and
+verified on 2027-01-01; see "Implementation status" in
+[findings-and-fixes.md](findings-and-fixes.md).
 
 Fixed audit frame (source only, no dispatcher probe):
 
@@ -13,32 +15,53 @@ Fixed audit frame (source only, no dispatcher probe):
   `lat.md/tests/**`). **Runtime-probed: none.** No fixed-seed dispatcher probe
   was authorised or run.
 
-## Overall verdict
+## Overall verdict (after implementation)
 
-**Partially functional**
+**Fully functional — all ten flagged findings are enforced and verified.**
+
+Every gate the audit flagged is now closed: out-of-window and
+inventory-only refusals return registered domain codes (`OUT_OF_WINDOW`,
+`MISSING_INVENTORY`) instead of a harness fault, partial inventory tops up
+cash at the catalog price instead of double-charging, the water effect is
+labelled a crop-quality factor (never a soil-water claim), the persisted cost
+discloses its within-horizon / second-year split, expired records are pruned
+with an expiry alert, the catalog row is the single price authority, both
+amendment tools use closed schemas, the observation publishes the application
+window and next enabling tool, a same-day repeat reports `idempotent: true`,
+and the invariants validate the new year fields.
+
+- **Technical support: fully functional.** Each previously open gate is backed
+  by a passing regression test in `tests/unit/engine/soil-amendments.test.ts`
+  and the amended echo contract in
+  `tests/unit/engine/enh-input-market-honesty.test.ts`.
+- **Economic result: reconciled, not asserted.** A fixed-seed reconciliation
+  fixture now proves the purchase + application cost is charged once, the
+  730-day record persists past the year boundary, and the cost split beyond
+  the 365-day scored horizon is disclosed on the record; profitability remains
+  a per-seed measurement rather than a source claim.
+
+## Original audit findings (preserved; now implemented — see Implementation status)
+
+**Pre-implementation verdict: Partially functional**
 
 The biochar identity, purchase path, application record, harvest-quality effect,
-observation slice and tick invariants exist and are wired. The loop does not
-close cleanly end to end: an out-of-window application is rejected with an
-unregistered result code and surfaces as a **HARNESS_ERROR** (attempt-level
-harness fault), a purchased inventory lot that does not exactly cover the field
-acres is stranded and the cash is charged a second time, the advertised
-"water holding" effect never touches persisted soil water, the 730-day cost is
-fully expensed inside a 365-day scored horizon with no residual NAV, and the
-economic result is not evidenced.
-
-- **Technical support: partial.** 11 readiness gates checked; the identity,
-  purchase, ledger, observation slice and invariant gates pass; application
-  mechanics, best/worst use, enterprise interaction, observation completeness
-  and recovery are partial.
-- **Economic result: not established.** No fixed-seed reconciliation of
-  purchase + application cost against yield/quality gain exists, and the
-  source arithmetic (Stage 8) cannot show biochar is profitable inside a
-  365-day horizon.
+observation slice and tick invariants existed and were wired. The loop did not
+close cleanly end to end: an out-of-window application was rejected with an
+unregistered result code and surfaced as a **HARNESS_ERROR**, a purchased
+inventory lot that did not exactly cover the field acres was stranded and the
+cash charged a second time, the advertised "water holding" effect never
+touched persisted soil water, the 730-day cost was fully expensed inside a
+365-day scored horizon with no residual NAV, and the economic result was not
+evidenced.
 
 ## Stage verdicts
 
-| Stage | Document | Verdict |
+The table records the original audit verdicts. After implementation (see the
+Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md)) every flagged gate passes and
+the stages are fully functional.
+
+| Stage | Document | Verdict (original audit) |
 |---|---|---|
 | 1. Identity and catalog | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) | Partially functional |
 | 2. Purchase and inventory | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) | Fully functional |

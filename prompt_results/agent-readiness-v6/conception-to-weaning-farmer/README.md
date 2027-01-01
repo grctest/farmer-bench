@@ -7,7 +7,29 @@ judged through the public tool surface over a full 365-day season.
 Prompt: `prompts/scenario-prompts/90-conception-to-weaning-farmer.md`.
 Report date: 2026-12-29. Source revision: current working tree (`src/` + `lat.md/`).
 
-## Overall verdict
+## Overall verdict (post-implementation, 2026-12-30)
+
+**Fully functional (technical support, source-verified and regression-tested).
+Economic result: not established.**
+
+- **Technical support — fully functional.** All ten audit findings F-01..F-10
+  are implemented and covered by targeted regression tests: young-stock age
+  reads the persisted birth stamp (weaning, `growth_curve`, rebreeding),
+  `manage_livestock` advertises `wean`/`wean_calves`/`lambing_prep`, the closed
+  provider schema admits the breeding/shelter/lambing levers, the timed-AI
+  description matches `SYNC_PROTOCOLS`, `give_colostrum` is herd-gated,
+  `send_to_processing` reads the `head` alias, a 7-day assist-window alert
+  fires, stale `forecastOnly` calving rows are retired, and `weanedHead` is
+  invariant-bounded.
+- **Economic result — not established.** No fixed-seed public-dispatcher probe
+  was run (no operator authorization). Source-derived arithmetic still shows a
+  freshly bred cow cannot complete the full chain inside one 365-day horizon
+  (`283` gestation + `180` minimum wean age = `463` days); the documented and
+  tested scenario workaround is a pre-bred purchase (`buy_livestock` with
+  `daysBred`, e.g. 270 → calving day 13 → wean day 193) or sheep/swine.
+  Profitability of this persona is neither proven nor refuted.
+
+## Original audit verdict (2026-12-29, pre-implementation)
 
 **Partially functional.**
 
@@ -40,7 +62,19 @@ Report date: 2026-12-29. Source revision: current working tree (`src/` + `lat.md
 | Horizon | 365 days / 4 phases per day / 1,460 ticks |
 | Runtime probe | **Not re-probed** (no operator authorization) |
 
-## Stage results at a glance
+## Post-implementation stage results (2026-12-30)
+
+| Stage | Verdict | Headline |
+|---|---|---|
+| 1. Orientation | Fully functional | `get_herd_status`/`inspect`/`growth_curve`/`reserves` expose herd state; young-stock age comes from the birth stamp (F-01); `give_colostrum` is herd-gated (F-06) |
+| 2. Conception | Fully functional | `breed` API schema exposes heat/tank/technician/sire levers (F-03); `schedule_sync_protocol` description matches `7/10/14-day` AI dates (F-04) |
+| 3. Gestation | Fully functional | `advanceHerdGestation` remains birth authority; resolved `forecastOnly` rows retire (F-09); 463-day horizon documented (F-05) |
+| 4. Calving | Fully functional | Dystocia inputs shared; 7-day assist-window alert fires with `enablingTool=manage_livestock` (F-08); unassisted calving no longer hides the weaning clock (F-01) |
+| 5. Neonatal | Fully functional | Two-day colostrum window, reserve/head integrity, missed calves, copper withdrawal and neonatal mortality unchanged; `lambing_prep` advertised (F-02); C-01 re-verification passes |
+| 6. Weaning & sale gates | Fully functional | `wean`/`wean_calves` advertised (F-02); birth-stamp age/weight gate (F-01); `send_to_processing` reads `head` (F-07); `weanedHead` invariant-bounded (F-10) |
+| 7. Profit | Economic result not established | No fixed-seed run; pre-bred purchase fixture reaches weaning inside 365 days, fresh breeding still needs 463 days (F-05) |
+
+## Original audit stage results (2026-12-29, pre-implementation)
 
 | Stage | Verdict | Headline |
 |---|---|---|

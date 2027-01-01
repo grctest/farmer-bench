@@ -1,14 +1,23 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
+  KG_PER_LB,
   shearWool,
+  WOOL_KG_PER_HEAD,
   woolGradeForHerd,
 } from '../../../src/farmbench/engine/animal-enterprises.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { advanceHerdGestation } from '../../../src/farmbench/engine/livestock-breeding.ts';
-import { sireEpdHerdProjection } from '../../../src/farmbench/engine/livestock-cohorts.ts';
-import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  cullClassForHerd,
+  sireEpdHerdProjection,
+} from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import { SPECIES_GROWTH_CURVES } from '../../../src/farmbench/engine/livestock-growth.ts';
+import {
+  herdDiscipline,
+  WOOL_LB_PER_SHEEP_SHEARING,
+} from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import { applyNightlyCopperDose } from '../../../src/farmbench/engine/livestock-nutrition.ts';
 import {
   evaluateRation,
@@ -22,8 +31,12 @@ import type {
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
 import { weatherForRunDay } from '../../../src/farmbench/engine/weather.ts';
-import { manageLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import {
+  MANAGE_LIVESTOCK_ACTIONS,
+  manageLivestock,
+} from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { buyLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-sheep]]
 const catalog = await loadCatalogBundle();
@@ -548,5 +561,242 @@ describe('sheep entity-readiness — SH-15 herd-level sire-EPD growth', () => {
     });
     expect(missing.sireResolved).toBe(false);
     expect(missing.valueCents).toBe(grownHerd('NOPE').valueCents);
+  });
+});
+
+describe('sheep entity-readiness — SH-01/SH-04 pre-purchase guide', () => {
+  test('positive: sheep guide returns sheep prerequisites and siting block', () => {
+    const tool = findTool('get_livestock_guide');
+    expect(tool).toBeDefined();
+    const result = tool?.invoke(starter(), { species: 'sheep' }, { catalog });
+    expect(result?.code).toBe('OK');
+    const data = result?.data as {
+      speciesId: string;
+      prerequisites: readonly string[];
+      siting?: {
+        housingCapHead: number;
+        paddockRestDays: number;
+        residualMinCm: number;
+        worstCase: readonly string[];
+      };
+    };
+    expect(data.speciesId).toBe('sheep');
+    expect(data.prerequisites.join(' | ')).toContain('sheep');
+    expect(data.prerequisites.join(' | ')).not.toContain('dairy_cow');
+    expect(data.prerequisites.join(' | ')).not.toContain('milking_parlor');
+    expect(data.siting?.housingCapHead).toBe(80);
+    expect(data.siting?.paddockRestDays).toBe(21);
+    expect(data.siting?.residualMinCm).toBe(8);
+    expect(data.siting?.worstCase.join(' | ')).toContain('shear_wool');
+  });
+
+  test('negative: dairy and swine guides keep their own prerequisites', () => {
+    const tool = findTool('get_livestock_guide');
+    const dairy = tool?.invoke(
+      starter(),
+      { species: 'dairy_cow' },
+      { catalog },
+    );
+    expect(dairy?.code).toBe('OK');
+    const dairyData = dairy?.data as {
+      prerequisites: readonly string[];
+      siting?: unknown;
+    };
+    expect(dairyData.prerequisites.join(' | ')).toContain('dairy_cow');
+    expect(dairyData.siting).toBeUndefined();
+
+    const swine = tool?.invoke(starter(), { species: 'swine' }, { catalog });
+    const swineData = swine?.data as { prerequisites: readonly string[] };
+    expect(swineData.prerequisites.join(' | ')).toContain('swine');
+    expect(swineData.prerequisites.join(' | ')).not.toContain('dairy_cow');
+  });
+});
+
+describe('sheep entity-readiness — SH-03 forward heat-window advisory', () => {
+  function hotState(care?: HerdState['care']): FarmState {
+    return {
+      ...stateWith(sheepHerd(care === undefined ? {} : { care })),
+      clock: { ...starter().clock, yearIndex: 0, day: 140 },
+    };
+  }
+
+  test('positive: an unshorn flock gets a heat-window alert naming shear_wool', () => {
+    const alerts = domainObservationAlerts(hotState());
+    const alert = alerts.find((item) =>
+      item.id.startsWith('herd:heat_window:H-SHEEP'),
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('shear_wool');
+    expect(alert?.message).toContain('shear_wool');
+  });
+
+  test('negative: a shorn flock keeps the advisory but names shelter; cool days have no alert', () => {
+    const shorn = hotState({ lastShearYearIndex: 0, lastShearDay: 130 });
+    const shornAlerts = domainObservationAlerts(shorn);
+    const alert = shornAlerts.find((item) =>
+      item.id.startsWith('herd:heat_window:H-SHEEP'),
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('manage_livestock');
+    expect(alert?.message).toContain('manage_livestock action:shelter');
+    expect(alert?.message).not.toContain('shear_wool');
+
+    const cool: FarmState = {
+      ...stateWith(sheepHerd()),
+      clock: { ...starter().clock, yearIndex: 0, day: 1 },
+    };
+    const coolAlerts = domainObservationAlerts(cool);
+    const coolHeat = coolAlerts.find((item) =>
+      item.id.startsWith('herd:heat_window:H-SHEEP'),
+    );
+    expect(coolHeat).toBeUndefined();
+  });
+});
+
+describe('sheep entity-readiness — SH-05 wool unit authority', () => {
+  test('positive: the kg constant derives from the live 8 lb clip', () => {
+    expect(WOOL_LB_PER_SHEEP_SHEARING).toBe(8);
+    expect(WOOL_KG_PER_HEAD).toBeCloseTo(
+      WOOL_LB_PER_SHEEP_SHEARING * KG_PER_LB,
+      10,
+    );
+  });
+});
+
+describe('sheep entity-readiness — SH-06 advertised parasite actions', () => {
+  test('positive: drench and fec_test are advertised and dispatch', () => {
+    expect(MANAGE_LIVESTOCK_ACTIONS).toContain('drench');
+    expect(MANAGE_LIVESTOCK_ACTIONS).toContain('fec_test');
+    const base = stateWith(sheepHerd());
+    const state: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000 },
+    };
+    const drench = manageLivestock(state, {
+      action: 'drench',
+      herdId: 'H-SHEEP',
+      product: 'wormer',
+    });
+    expect(drench.code).not.toBe('VALIDATION_ERROR');
+    const fec = manageLivestock(state, {
+      action: 'fec_test',
+      herdId: 'H-SHEEP',
+    });
+    expect(fec.code).toBe('OK');
+  });
+
+  test('positive: shear is an advertised action and guards the annual clip', () => {
+    expect(MANAGE_LIVESTOCK_ACTIONS).toContain('shear');
+    const base = stateWith(sheepHerd());
+    const state: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000 },
+    };
+    const first = manageLivestock(state, {
+      action: 'shear',
+      herdId: 'H-SHEEP',
+    });
+    expect(first.code).toBe('OK');
+    expect((first.data as { lotId?: string }).lotId?.startsWith('WOOL-')).toBe(
+      true,
+    );
+    const second = manageLivestock(first.state, {
+      action: 'shear',
+      herdId: 'H-SHEEP',
+    });
+    expect(second.code).toBe('ALREADY_SHEARED');
+  });
+
+  test('negative: non-sheep herds still reject the sheep aliases', () => {
+    const cow = stateWith(
+      sheepHerd({ id: 'H-COW', speciesId: 'beef_cow_calf' }),
+    );
+    for (const action of ['famacha_score', 'scrapie_tag']) {
+      const result = manageLivestock(cow, { action, herdId: 'H-COW' });
+      expect(result.code).toBe('VALIDATION_ERROR');
+    }
+  });
+});
+
+describe('sheep entity-readiness — SH-07 direct chore allowance', () => {
+  test('positive: the (n+1)th FEC test reports directCharge and overtime', () => {
+    const base = stateWith(sheepHerd());
+    let current: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000 },
+    };
+    let last = manageLivestock(current, {
+      action: 'fec_test',
+      herdId: 'H-SHEEP',
+    });
+    for (let index = 0; index < 8; index += 1) {
+      current = last.state;
+      last = manageLivestock(current, {
+        action: 'fec_test',
+        herdId: 'H-SHEEP',
+      });
+    }
+    expect(last.code).toBe('OK');
+    const data = last.data as {
+      directCharge?: boolean;
+      overtimeCents?: number;
+    };
+    expect(data.directCharge).toBe(true);
+    expect(data.overtimeCents ?? 0).toBeGreaterThan(0);
+  });
+
+  test('negative: a repeated scrapie_tag is refused and charged once', () => {
+    const base = stateWith(sheepHerd());
+    const state: FarmState = {
+      ...base,
+      finance: { ...base.finance, cashCents: 100_000 },
+    };
+    const first = manageLivestock(state, {
+      action: 'scrapie_tag',
+      herdId: 'H-SHEEP',
+      tagId: 'SCRAPIE-001',
+    });
+    expect(first.code).toBe('OK');
+    expect((first.data as { directCharge?: boolean }).directCharge).toBe(true);
+    const second = manageLivestock(first.state, {
+      action: 'scrapie_tag',
+      herdId: 'H-SHEEP',
+      tagId: 'SCRAPIE-002',
+    });
+    expect(second.code).toBe('PRECONDITION_FAILED');
+    expect(
+      (second.data as { directCharge?: boolean }).directCharge,
+    ).toBeUndefined();
+  });
+});
+
+describe('sheep entity-readiness — SH-08 sheep lifespan from the curve', () => {
+  test('positive: the sheep cull threshold follows SPECIES_GROWTH_CURVES', () => {
+    const mutable = SPECIES_GROWTH_CURVES as unknown as Record<
+      string,
+      { lifespanDays: number }
+    >;
+    const original = mutable['sheep']?.lifespanDays ?? 0;
+    try {
+      if (mutable['sheep'] !== undefined) {
+        mutable['sheep'].lifespanDays = 1000;
+      }
+      const aged = cullClassForHerd(sheepHerd({ daysSinceBirth: 1000 }));
+      expect(aged.cullClass).toBe('lame_ewe');
+      expect(aged.reason).toContain('1000 d lifespan');
+      const young = cullClassForHerd(sheepHerd({ daysSinceBirth: 999 }));
+      expect(young.cullClass).toBe('prime');
+    } finally {
+      if (mutable['sheep'] !== undefined) {
+        mutable['sheep'].lifespanDays = original;
+      }
+    }
+  });
+
+  test('negative: a low-condition ewe still culls independently of age', () => {
+    const lame = cullClassForHerd(
+      sheepHerd({ daysSinceBirth: 100, conditionScore: 1 }),
+    );
+    expect(lame.cullClass).toBe('lame_ewe');
   });
 });

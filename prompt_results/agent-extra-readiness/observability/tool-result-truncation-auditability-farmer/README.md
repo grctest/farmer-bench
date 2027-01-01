@@ -2,7 +2,35 @@
 
 Audit of `prompts/extra-prompts/observability/13-tool-result-truncation-auditability-farmer.md` against the 2026-12-29 tree. Lens: an oversized tool read must become an auditable digest + preview that preserves decision-critical fields, and a bounded payload must not hide a loss the agent cannot verify.
 
-## Verdict
+## Verdict after implementation (2026-12-31)
+
+**Ready — every finding from the 2026-12-29 audit is implemented and verified.**
+The published cap, the digest envelope and the conservative estimator hold on the
+live path, and the model-facing message now carries the same auditable envelope
+instead of a raw slice:
+
+- an over-cap read returns `{truncated, bytes, limit, digest, critical, preview}`
+  from `invokeTool` and records `resultDigest`/`resultBytes`/`resultLimit` on the
+  transcript entry (persisted in `transcript_entry.result_json`), so the digest
+  stays verifiable after the session (`probe-09`, F1/F7);
+- a normal observation over the 2,000-character message budget is bounded
+  structure-aware, keeping the digest and every wake-worthy alert id plus every
+  deadline id with its `enablingTool` (F2/F3, `probe-07`, `probe-08` re-run);
+- the prompt template and the `get_observation` schema disclose the cap and the
+  envelope (F4, `probe-09`);
+- the critical slice reads `readiness.herdCare`, paused/near-due `workOrders`,
+  and counts the slices it leaves out (`alertsOmitted`, `workOrdersOmitted`,
+  `noticesOmitted`) instead of dropping them silently (F5/F10/F11);
+- `estimateJsonBytes` counts shared references per occurrence (DAG) and measures
+  `toJSON` values, so real observations use the fast path again (F6/F8);
+- the prompt body cache key includes today's transcript content (F12).
+
+The original audit evidence below is kept unchanged as the pre-fix record; the
+"Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+lists per-finding files, tests and probes.
+
+## Verdict (2026-12-29 audit, pre-fix)
 
 **Not ready** — the published 512 KiB bound (`MAX_TOOL_RESULT_BYTES`) and the `{truncated, bytes, limit, digest, critical, preview}` envelope exist and verify in isolation, but the live path fails the contract in two ways:
 
@@ -30,6 +58,21 @@ Audit of `prompts/extra-prompts/observability/13-tool-result-truncation-auditabi
 | Cache/idempotency/delta do not reintroduce raw data | Pass (`probe-05`) |
 | Year-scale evidence | Not live-probed; committed seed-1 reference artifact records outcome/NAV/hash only |
 
+## Post-fix evidence summary (2026-12-31)
+
+| Check | Result |
+|---|---|
+| Oversized live read is bounded, not thrown | Pass (`probe-09`: `{truncated:true, bytes:2318496, limit:524288, digest:<64 hex>, critical, preview}`, no throw) |
+| Digest matches the JSON-clean original | Pass (regression test; `probe-03` still green) |
+| Digest persisted on the transcript / run store | Pass (`resultDigest`/`resultBytes`/`resultLimit`, `transcript_entry.result_json` migration v13; `probes/probe-09`, `tests/unit/persistence/transcript-evidence.test.ts`) |
+| Estimator conservative and usable on real observations | Pass (`probe-09`: DAG 220 B, natural estimate 224,061 for 152,521 B) |
+| Natural read preserves critical alerts/deadlines for the model | Pass (`probe-09`: 4 wake-worthy alert ids, 6/6 deadline ids; `probe-08` re-run shares the same shape) |
+| Bounded envelope reaches the model intact (digest + critical ids) | Pass (`probe-07` re-run: 1,913-char message, `containsAllCriticalAlertIds:true`) |
+| Orientation discloses the cap / truncation schema | Pass (`probe-09`: prompt mentions 524288 and the envelope; schema mentions truncation) |
+| Critical slice covers herd care, work orders and loss counts | Pass (`probe-09`: `herdCare`, `workOrders:["wo-paused"]`, `workOrdersOmitted:1`, `noticesOmitted:1`, `alertsOmitted:21`) |
+| Cache/idempotency/delta do not reintroduce raw data | Pass (`probe-05` unchanged; prompt body cache key now hashes the transcript content) |
+| Year-scale evidence | Not live-probed here; committed seed-1 reference artifact unchanged |
+
 ## Report contents
 
 - [verification.md](verification.md) — evidence classes, probes, anchors, limitations
@@ -40,6 +83,7 @@ Audit of `prompts/extra-prompts/observability/13-tool-result-truncation-auditabi
 - [04-critical-survival.md](04-critical-survival.md)
 - [05-cache-honesty.md](05-cache-honesty.md)
 - `probes/` — fixed-seed `--seed 1` dispatcher scripts and captured `.out` files
+- [implementation-notes.md](implementation-notes.md) — what was changed, per finding, and how it was verified
 
 ## Method
 

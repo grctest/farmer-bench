@@ -152,3 +152,33 @@ a committed cash balance.
 - Terminal settlement posts balanced `cash` / `capital_gains` entries, passes
   `assertLedgerBalanced`, and pays 0 outside the 14-day liquidation window.
 
+## Implementation status
+
+Implemented and verified on 2026-12-30. Every finding below is closed; the other
+audit files and the original probe output are unchanged.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| 1 | Medium | **Implemented and verified** | `src/farmbench/engine/scoring.ts#deferredSaleExposureCents` (new producer: ledger `receivables` + metered export accrual); `src/farmbench/season/attempt.ts#attemptTerminalSettlementConfig` (new: absolute terminal/liquidation day + exposure); `src/farmbench/season/attempt.ts#executeAttempt` now passes that config to `terminalSettlementPosting` | `tests/unit/engine/terminal-settlement-wiring.test.ts` (exposure reads par receivables; absolute-day window; closed window needs explicit earlier day; **forced live-attempt manifest carries the clawback**); `probes/probe-flip-liquidation-fixes.seed1.out` → `C_live_clawback` `observedClawbackCents: 30 == expectedClawbackCents: 30` for a 150c receivable, `reason: SETTLED`, `liquidationWindowOpen: true` |
+| 2 | Low | **Implemented and verified** | `src/farmbench/engine/scoring.ts#scoreFarmRun` now computes `npcCapacityNavAdjustmentCents` per base; `SCORING_POLICY_VERSION` bumped v4 → `farmbench-scoring-v5`; stale tests updated; `lat.md/scoring.md`, `lat.md/provenance-integrity.md`, `tests/unit/r50b-agent3-scoring-policy.test.ts`, `ux_playwright/.../08-scoring-policy-hash-farmer.e2e.ts` version pins updated | `tests/unit/engine/terminal-nav-hardening.test.ts` (both bases adjusted once, outcome parity); `tests/unit/engine/terminal-settlement-wiring.test.ts` (holding/forced outcome-invariant); `probes/probe-flip-liquidation-fixes.seed1.out` → `holdingOutcomeDeltaCents: 0`, `forcedOutcomeDeltaCents: 0`, `parityHolds: true` |
+| 3 | Info | **No change required** (documented design) | — | Forced liquidation remains a scoring basis selected by `bankruptcyReason`/non-completed outcome; `forcedWindowDeadline` observation unchanged. Re-verified in source. |
+| 4 | Info | **No change required** (audit-only field) | — | `terminalSettlementPosting` remains pure: probe E and new tests confirm the input state hash does not change; `cashAfterCents` stays an audit projection. |
+
+Intentional behaviour changes:
+
+- A live forced-basis attempt now reports `terminalSettlement.settlement.liquidationWindowOpen: true`
+  (liquidation on the absolute terminal day is inside the window) and a non-zero
+  deferred-sale clawback proportional to persisted receivables.
+- Forced-basis terminal marks now use the forced basis' own pooled-occupancy
+  adjustment. The policy-selected terminal score is unchanged, but the published
+  forced-basis leaderboard/median no longer inherits the holding adjustment.
+  `SCORING_POLICY_VERSION` is bumped to v5; sealed v4 forced-basis numbers are
+  not directly comparable.
+
+Environment note: while this implementation ran, the shared working tree moved
+market prices and `sell_machine` input validation. Re-running the original probe
+therefore shows different absolute market numbers (e.g. spot quote 451c vs 460c)
+and the forged `sell_machine` price now returns `VALIDATION_ERROR` (with
+`ignoredArgs: ["priceCents", "price"]`) instead of `OK`; quote authority still
+holds because the forged price is refused rather than honoured.
+

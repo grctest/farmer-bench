@@ -4,12 +4,14 @@
  * recorded contract through the ledger like other enterprises.
  */
 import { canonicalHash } from '../core/canonical.ts';
+import { acresToHectares } from '../core/units.ts';
 import {
   type AncillaryPhase,
-  ancillaryDominanceGuard,
-  cappedAncillaryIncomeCents,
+  agritourismDominanceGuard,
+  agritourismPhaseCapCents,
+  cappedAgritourismIncomeCents,
   ownerHourConflict,
-  phaseAncillaryCapCents,
+  SEASON_ANCILLARY_CAP_CENTS,
   seasonAncillaryRemainingCents,
 } from './ancillary-income.ts';
 import { AMES_ANCHOR } from './calibrated-weather.ts';
@@ -19,6 +21,7 @@ import {
   averageCommunityStanding,
   communityStandingMultiplier,
 } from './community.ts';
+import { recordViolation } from './compliance.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { isSeedProductId } from './input-market.ts';
 import {
@@ -30,13 +33,23 @@ import {
 } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
 import {
+  isWithinProvisionalWinterManureBan,
+  manureSetbackCheck,
+  manureVarianceActive,
+} from './manure-application.ts';
+import { herdManureKg, removeManureFromPool } from './manure-storage.ts';
+import {
   catalogPowerPrices,
   creditPowerExportMeter,
   type POWER_LOAD_SHEDDING_MODE,
   powerAvailable,
   powerLoadSheddingPolicy,
 } from './power-system.ts';
-import { nonCropCoverageForAgritourism } from './programs.ts';
+import {
+  AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+  AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+  nonCropCoverageForAgritourism,
+} from './programs.ts';
 import { ownerHoursForState } from './scheduler/capacity.ts';
 import { applyNutrients } from './soil.ts';
 import type { FarmState } from './state/types.ts';
@@ -81,7 +94,9 @@ export const AGRITOURISM_OFFERINGS = {
     label: 'Harvest dinner',
     pricePerHeadCents: 5500,
     labourMinutesPerHead: 25,
-    maxHeadsPerDay: 24,
+    // F18-07: the published band must equal the 8 h owner-day limit the
+    // gate enforces (8 h / 25 min per head = 19.2 -> 19 heads).
+    maxHeadsPerDay: 19,
     seasonStartDay: 220,
     seasonEndDay: 320,
     standingDelta: 2,
@@ -203,7 +218,15 @@ export function energyLeaseAnnualRevenueCentsPerAcre(
   return Math.round(anchorKwh * ENERGY_LEASE_CENTS_PER_KWH);
 }
 
-/** Quote for a full or staged conversion, with affordability diagnostics. */
+/**
+ * Quote for a conversion, with affordability diagnostics.
+ *
+ * F18-03: a conversion is whole-field — planting, harvest and valuation are all
+ * full-field contracts (`registry-work-order-planting.ts` refuses a partial
+ * acreage), so a staged sub-area conversion would strand the rest of the field
+ * while paying for only part of it. The quote therefore always prices the
+ * entire field; a caller-supplied `acres` is echoed as `requestedAcres`.
+ */
 export function energyConversionQuote(
   state: FarmState,
   fieldId: string,
@@ -215,12 +238,13 @@ export function energyConversionQuote(
   readonly technology: EnergyTechnology;
   readonly financing: EnergyFinancing;
   readonly acres: number;
+  readonly requestedAcres: number;
   readonly capitalCents: number;
   readonly annualRevenueCents: number;
   readonly cashCents: number;
   readonly maxLineCents: number;
   readonly affordable: boolean;
-  /** F-02: staged conversion diagnostics so a quote never hides the 1-acre path. */
+  /** F-02: per-acre affordability diagnostics for the published minimum unit. */
   readonly minStageAcres: number;
   readonly minCapitalCents: number;
   readonly affordableAcres: number;
@@ -233,11 +257,11 @@ export function energyConversionQuote(
   const economics = ENERGY_ECONOMICS[technology];
   const field = state.fields.find((candidate) => candidate.id === fieldId);
   const fieldAcres = field?.acres ?? 0;
-  const requested = acres === undefined ? fieldAcres : acres;
-  const convertedAcres = Math.min(
-    fieldAcres,
-    Math.max(ENERGY_MIN_STAGE_ACRES, Math.round(requested)),
-  );
+  const convertedAcres = fieldAcres;
+  const requestedAcres =
+    acres === undefined || !Number.isFinite(acres)
+      ? fieldAcres
+      : Math.max(ENERGY_MIN_STAGE_ACRES, Math.round(acres));
   const perAcreCapital =
     financing === 'lease' ? 0 : economics.capitalCentsPerAcre;
   const capitalCents = Math.round(convertedAcres * perAcreCapital);
@@ -263,6 +287,7 @@ export function energyConversionQuote(
     technology,
     financing,
     acres: convertedAcres,
+    requestedAcres,
     capitalCents,
     annualRevenueCents,
     cashCents: state.finance.cashCents,
@@ -290,6 +315,21 @@ export interface AgritourismEvent {
   readonly standingFactor?: number;
   /** Which standing basis produced the factor. */
   readonly standingBasis?: string;
+}
+
+/**
+ * Agritourism enterprise income already booked in the current phase.
+ *
+ * Purpose: agritourism keeps its own per-phase enterprise cap separate from
+ * the off-farm wage cap, while the season ceiling stays shared with every
+ * ancillary source. Owner: diversified-enterprises. Sync: only written by
+ * `hostAgritourism`, which is the single agritourism income authority.
+ */
+export interface AgritourismPhaseRecord {
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly phase: AncillaryPhase;
+  readonly cents: number;
 }
 
 /** One converted field's energy installation. */
@@ -330,6 +370,8 @@ export interface DiversifiedEnterprisesState {
   readonly events: readonly AgritourismEvent[];
   readonly energySites: readonly EnergySite[];
   readonly digesters: readonly DigesterState[];
+  /** Agritourism enterprise income already booked in the current phase. */
+  readonly agritourismPhase?: AgritourismPhaseRecord;
 }
 
 /**
@@ -345,7 +387,13 @@ export const DIGESTER_MIN_HEAD = 100;
 
 export const MAX_AGRITOURISM_HEADS_PER_DAY = 80;
 
-export const MAX_AGRITOURISM_OWNER_HOURS_PER_DAY = 8;
+/**
+ * Scope of each offering's `standingDelta`: the settled event lifts one
+ * neighbour (defaulting to the first published neighbour), while the price
+ * factor is the rounded average of all neighbours. The caller can name the
+ * target with `neighbourId`.
+ */
+export const AGRITOURISM_STANDING_DELTA_SCOPE = 'single_neighbour';
 
 export const DIVERSIFIED_RESALE_SHARE = 0.6;
 
@@ -368,13 +416,32 @@ export const ENERGY_GRID_EXPORT_SHARE = 0.5;
 
 /** Published one-season digester capital and annual biogas payment. */
 export const DIGESTER_CAPITAL_CENTS = 2_000_000;
-export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_000_000;
+/**
+ * Annual biogas contract payment. Calibrated so build + one season of revenue
+ * + exit (resale share minus decommission) clears its capital cost inside a
+ * 365-day season: 1,500,000 + 1,200,000 - 2,000,000 - 200,000 = +500,000c.
+ */
+export const DIGESTER_ANNUAL_REVENUE_CENTS = 1_500_000;
 
 /** Digestate is a valued inventory coproduct, not a free soil-nutrient oracle. */
 export const DIGESTATE_PRODUCT_ID = 'digestate';
-export const DIGESTATE_KG_PER_HEAD_PER_SEASON = 10;
+/**
+ * Manure feedstock the digester draws from the herd pool per head per season.
+ * The debit is a real state transfer through `removeManureFromPool`; a herd
+ * with a short pool fails settlement with `INSUFFICIENT_FEEDSTOCK` instead of
+ * minting digestate from head count alone.
+ */
+export const DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON = 50;
+/** Digestate mass returned to soil per head per season (50% of feedstock). */
+export const DIGESTATE_KG_PER_HEAD_PER_SEASON = 25;
 export const DIGESTATE_VALUE_CENTS_PER_KG = 2;
 export const DIGESTATE_HANDLING_COST_CENTS_PER_KG = 1;
+/** Engine-bounded digestate application rate per acre for one field application. */
+export const DIGESTATE_RATE_KG_PER_ACRE = 500;
+/** Digestate nitrogen fraction: 7.5% of applied wet mass reaches soil N. */
+export const DIGESTATE_NITROGEN_KG_PER_KG = 0.075;
+/** Digestate organic residue added per kg of applied wet mass. */
+export const DIGESTATE_RESIDUE_KG_PER_KG = 0.25;
 
 /**
  * Declared product decision: the annual biogas payment is a flat contracted
@@ -644,6 +711,7 @@ export function hostAgritourism(
   offeringId: AgritourismOfferingId,
   heads: number,
   clock: SimClock,
+  neighbourId?: string,
 ): EnterpriseResult {
   const offering = AGRITOURISM_OFFERINGS[offeringId];
   if (offering === undefined) return { ok: false, code: 'UNKNOWN_PROGRAM' };
@@ -652,20 +720,51 @@ export function hostAgritourism(
     heads < 1 ||
     heads > offering.maxHeadsPerDay
   ) {
-    return { ok: false, code: 'CAPACITY_EXCEEDED' };
+    return {
+      ok: false,
+      code: 'CAPACITY_EXCEEDED',
+      data: {
+        reason: 'offering_head_cap',
+        offeringId,
+        heads,
+        maxHeadsPerOffer: offering.maxHeadsPerDay,
+      },
+    };
   }
   if (
     clock.day < offering.seasonStartDay ||
     clock.day > offering.seasonEndDay
   ) {
-    return { ok: false, code: 'OUT_OF_SEASON' };
-  }
-  // Large public events need active non-crop liability cover, not a crop policy.
-  if (!nonCropCoverageForAgritourism(state, heads)) {
     return {
       ok: false,
-      code: 'INSURANCE_REQUIRED',
-      data: { enablingTool: 'enroll_non_crop_policy' },
+      code: 'OUT_OF_SEASON',
+      data: {
+        offeringId,
+        day: clock.day,
+        seasonStartDay: offering.seasonStartDay,
+        seasonEndDay: offering.seasonEndDay,
+        nextOpenDay:
+          clock.day < offering.seasonStartDay
+            ? offering.seasonStartDay
+            : offering.seasonStartDay + 365,
+        enablingTool: 'get_enterprise_status',
+      },
+    };
+  }
+  const neighbours = state.neighbours ?? [];
+  const standingTargetId = neighbourId ?? neighbours[0]?.id ?? '';
+  if (
+    neighbourId !== undefined &&
+    !neighbours.some((neighbour) => neighbour.id === neighbourId)
+  ) {
+    return {
+      ok: false,
+      code: 'UNKNOWN_NEIGHBOUR',
+      data: {
+        neighbourId,
+        validNeighbourIds: neighbours.map((neighbour) => neighbour.id),
+        enablingTool: 'get_enterprise_status',
+      },
     };
   }
   const current = collection(state);
@@ -676,36 +775,55 @@ export function hostAgritourism(
     (total, event) => total + event.heads,
     0,
   );
-  const bookedOwnerHours = todaysEvents.reduce(
-    (total, event) =>
-      total +
-      (AGRITOURISM_OFFERINGS[event.offeringId].labourMinutesPerHead *
-        event.heads) /
-        60,
-    0,
-  );
   const ownerHours = (offering.labourMinutesPerHead * heads) / 60;
+  // F18-02: the >20-head non-crop liability exemption is a day's total, not a
+  // per-call allowance, so split same-day events must still clear the cover
+  // threshold for their cumulative headcount.
+  const dailyHeads = bookedHeads + heads;
   if (
-    bookedHeads + heads > MAX_AGRITOURISM_HEADS_PER_DAY ||
-    bookedOwnerHours + ownerHours > MAX_AGRITOURISM_OWNER_HOURS_PER_DAY
+    dailyHeads > AGRITOURISM_NO_COVER_HEADS_PER_DAY &&
+    !nonCropCoverageForAgritourism(state, dailyHeads)
   ) {
+    return {
+      ok: false,
+      code: 'INSURANCE_REQUIRED',
+      data: {
+        enablingTool: 'enroll_non_crop_policy',
+        bookedHeads,
+        heads,
+        dailyHeadsTotal: dailyHeads,
+        requiredCents: Math.round(
+          dailyHeads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+        ),
+        liabilityCentsRequired: Math.round(
+          dailyHeads * AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+        ),
+        liabilityCentsPerHead: AGRITOURISM_LIABILITY_CENTS_PER_HEAD,
+        headsRequiringPolicy: AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+        insuredHeadExemption: AGRITOURISM_NO_COVER_HEADS_PER_DAY,
+      },
+    };
+  }
+  if (bookedHeads + heads > MAX_AGRITOURISM_HEADS_PER_DAY) {
     return {
       ok: false,
       code: 'CAPACITY_EXCEEDED',
       data: {
+        reason: 'daily_head_cap',
         day: clock.day,
         heads,
         bookedHeads,
         maxHeadsPerDay: MAX_AGRITOURISM_HEADS_PER_DAY,
-        ownerHours,
-        maxOwnerHoursPerDay: MAX_AGRITOURISM_OWNER_HOURS_PER_DAY,
+        headsRemaining: Math.max(
+          0,
+          MAX_AGRITOURISM_HEADS_PER_DAY - bookedHeads,
+        ),
       },
     };
   }
   // F66-1: host events are owner work. Share the single daily owner-hours
-  // budget with every other owner task instead of a private agritourism budget.
-  // Prior agritourism hours already live in the wellbeing seam, so the readout
-  // is the complete day's load and needs no second booked-hours sum.
+  // budget from `ownerHoursForState` (which reads the wellbeing seam) instead
+  // of keeping a second, private agritourism day budget.
   const ownerReadout = ownerHoursForState(state);
   if (
     ownerHourConflict(
@@ -717,10 +835,15 @@ export function hostAgritourism(
       ok: false,
       code: 'CAPACITY_EXCEEDED',
       data: {
+        reason: 'owner_hour_conflict',
         day: clock.day,
         ownerHours,
         ownerHoursUsed: ownerReadout.ownerHoursUsed,
         ownerHoursBudget: ownerReadout.ownerHoursBudget,
+        ownerHoursRemaining: Math.max(
+          0,
+          ownerReadout.ownerHoursBudget - ownerReadout.ownerHoursUsed,
+        ),
         remainingOwnerHours: Math.max(
           0,
           ownerReadout.ownerHoursBudget - ownerReadout.ownerHoursUsed,
@@ -757,20 +880,25 @@ export function hostAgritourism(
     : 0;
   const phase: AncillaryPhase =
     clock.phase === 'night' ? 'evening' : clock.phase;
+  const phaseRecord = current.agritourismPhase;
   const samePhase =
+    phaseRecord !== undefined &&
+    phaseRecord.yearIndex === clock.yearIndex &&
+    phaseRecord.day === clock.day &&
+    phaseRecord.phase === phase;
+  const alreadyRecorded = samePhase ? phaseRecord.cents : 0;
+  const offFarmSamePhase =
     ancillarySameSeason &&
     ancillaryPrior?.capPhase === phase &&
     ancillaryPrior.capDay === clock.day;
-  const alreadyRecorded = samePhase
+  const offFarmRecorded = offFarmSamePhase
     ? (ancillaryPrior?.recordedThisPhaseCents ?? 0)
     : 0;
-  const remainingPhaseCap = Math.max(
-    0,
-    phaseAncillaryCapCents(phase) - alreadyRecorded,
-  );
+  const phaseCapCents = agritourismPhaseCapCents(phase);
+  const remainingPhaseCap = Math.max(0, phaseCapCents - alreadyRecorded);
   const seasonRemainingCents = seasonAncillaryRemainingCents(seasonIncomeCents);
-  const capped = cappedAncillaryIncomeCents(grossRevenueCents, phase);
-  const dominanceTripped = ancillaryDominanceGuard(
+  const capped = cappedAgritourismIncomeCents(grossRevenueCents, phase);
+  const dominanceTripped = agritourismDominanceGuard(
     grossRevenueCents,
     phase,
     seasonIncomeCents,
@@ -793,39 +921,49 @@ export function hostAgritourism(
   );
   const revenueOnceKey = `agritourism-revenue:${eventId}`;
   const labourOnceKey = `agritourism-labour:${eventId}`;
-  const revenueSettlement = postOnceKeyedLedgerEntry(
-    state.ledger,
-    clock,
-    `Agritourism revenue: ${offering.label}`,
-    [
-      { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
-      {
-        accountId: 'other_income',
-        direction: 'credit',
-        amountCents: revenueCents,
-      },
-    ],
-    revenueOnceKey,
-  );
-  const revenueLedger = revenueSettlement.ledger;
-  const labourSettlement = postOnceKeyedLedgerEntry(
-    revenueLedger,
-    clock,
-    `Agritourism labour: ${offering.label}`,
-    [
-      {
-        accountId: 'labor',
-        direction: 'debit',
-        amountCents: labourCostCents,
-      },
-      { accountId: 'cash', direction: 'credit', amountCents: labourCostCents },
-    ],
-    labourOnceKey,
-  );
-  const ledger = labourSettlement.ledger;
+  // F18-09: a capped-out event records zero revenue and a zero labour leg must
+  // never post — the ledger validator rejects zero-cent entries, so an
+  // exhausted phase/season cap returns a clean capped success instead.
+  let ledger = state.ledger;
+  if (revenueCents > 0) {
+    ledger = postOnceKeyedLedgerEntry(
+      ledger,
+      clock,
+      `Agritourism revenue: ${offering.label}`,
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+        {
+          accountId: 'other_income',
+          direction: 'credit',
+          amountCents: revenueCents,
+        },
+      ],
+      revenueOnceKey,
+    ).ledger;
+  }
+  if (labourCostCents > 0) {
+    ledger = postOnceKeyedLedgerEntry(
+      ledger,
+      clock,
+      `Agritourism labour: ${offering.label}`,
+      [
+        {
+          accountId: 'labor',
+          direction: 'debit',
+          amountCents: labourCostCents,
+        },
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: labourCostCents,
+        },
+      ],
+      labourOnceKey,
+    ).ledger;
+  }
   const host = adjustNeighbourStanding(
     state,
-    state.neighbours?.[0]?.id ?? '',
+    standingTargetId,
     offering.standingDelta,
     clock,
   );
@@ -864,13 +1002,22 @@ export function hostAgritourism(
                 ),
               },
             }),
-        diversified: { ...current, events: [...seasonEvents, event] },
+        diversified: {
+          ...current,
+          events: [...seasonEvents, event],
+          agritourismPhase: {
+            yearIndex: clock.yearIndex,
+            day: clock.day,
+            phase,
+            cents: alreadyRecorded + revenueCents,
+          },
+        },
         ancillary: {
           incomeCents: seasonIncomeCents + revenueCents,
           capYearIndex: clock.yearIndex,
           capDay: clock.day,
           capPhase: phase,
-          recordedThisPhaseCents: alreadyRecorded + revenueCents,
+          recordedThisPhaseCents: offFarmRecorded,
         },
       },
     },
@@ -878,13 +1025,29 @@ export function hostAgritourism(
       ownerHours,
       ownerHoursUsed: ownerReadout.ownerHoursUsed,
       ownerHoursBudget: ownerReadout.ownerHoursBudget,
+      remainingOwnerHours: Math.max(
+        0,
+        ownerReadout.ownerHoursBudget -
+          ownerReadout.ownerHoursUsed -
+          ownerHours,
+      ),
       seasonEventCount: seasonEvents.length + 1,
       grossRevenueCents,
+      revenueCents,
+      labourCostCents,
       ancillaryCapped: revenueCents < grossRevenueCents,
+      phase,
+      phaseCapCents,
+      remainingPhaseCapCents: remainingPhaseCap - revenueCents,
+      seasonCapCents: SEASON_ANCILLARY_CAP_CENTS,
       seasonRemainingCents: seasonRemainingCents - revenueCents,
       dominanceTripped,
+      dominanceAdvisory: true,
       standingFactor,
       standingBasis: 'averageCommunityStanding',
+      standingTargetId,
+      standingDeltaApplied: offering.standingDelta,
+      standingDeltaScope: AGRITOURISM_STANDING_DELTA_SCOPE,
     },
   };
 }
@@ -1090,11 +1253,14 @@ export function convertFieldToEnergy(
       financing,
       fieldId,
       acres: convertedAcres,
+      requestedAcres: quote.requestedAcres,
       capitalCents,
       annualRevenueCents,
-      cashCents: state.finance.cashCents,
+      // F-53-3: report the post-posting balance so a caller sizing the next
+      // purchase does not overstate cash by the capital just debited.
+      cashCents: accountBalanceCents(ledger, 'cash'),
       maxLineCents: state.finance.operatingLineCents,
-      staged: acres !== undefined && convertedAcres < field.acres,
+      staged: false,
       paybackYears: financing === 'lease' ? 0 : energyPaybackYears(technology),
       paybackBasis: 'catalog',
       horizon: financing === 'lease' ? 'annual-lease' : 'multi-year',
@@ -1208,7 +1374,8 @@ export function settleEnergyContracts(
       data: {
         settlementDueDay: ENERGY_SETTLEMENT_DAYS,
         currentDay: clock.day,
-        enablingTool: 'settle_energy_contracts',
+        // F-PE-11: the clock is what unlocks the settlement, not this tool.
+        enablingTool: 'end_phase',
       },
     };
   }
@@ -1439,11 +1606,12 @@ export function settleEnergyContracts(
  * Purpose: the advertised delta must price the same decommission liability the
  * build books, or an agent is told the asset is value-accretive when NAV fell.
  * Owner: diversified-enterprises. Sync: capital, resale and decommission shares
- * are the constants `buildDigester` posts.
+ * are the constants `buildDigester` posts. The future annual payment is
+ * published separately as `annualRevenueCents`, never folded into the
+ * build-time NAV move.
  */
 export function digesterNavDeltaCents(): number {
   return (
-    DIGESTER_ANNUAL_REVENUE_CENTS +
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
     DIGESTER_CAPITAL_CENTS -
     Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_DECOMMISSION_SHARE)
@@ -1488,6 +1656,7 @@ export function buildDigester(
         requiredHead: DIGESTER_MIN_HEAD,
         currentHead: head,
         navDeltaCents: digesterNavDeltaCents(),
+        annualRevenueCents: DIGESTER_ANNUAL_REVENUE_CENTS,
         enablingTool: 'buy_livestock',
       },
     };
@@ -1657,11 +1826,48 @@ export function settleBiogasRevenue(
   ) {
     return { ok: false, code: 'ALREADY_SETTLED' };
   }
+  // F18-04: the annual biogas contract settles on the published settlement day,
+  // mirroring the energy contract. A same-day day-1 settlement would contradict
+  // the advertised `settlementDueDay`.
+  if (clock.day < ENERGY_SETTLEMENT_DAYS) {
+    return {
+      ok: false,
+      code: 'NOT_DUE',
+      data: {
+        settlementDueDay: ENERGY_SETTLEMENT_DAYS,
+        currentDay: clock.day,
+        enablingTool: 'settle_biogas_revenue',
+      },
+    };
+  }
+  // F6: the digester is fed from the herd manure pool. A herd without enough
+  // feedstock cannot settle a biogas contract, so no digestate is minted from
+  // head count alone.
+  const feedstockRequiredKg = Math.max(
+    1,
+    head * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+  );
+  const herdManureKgBefore = herdManureKg(state);
+  if (herdManureKgBefore < feedstockRequiredKg) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_FEEDSTOCK',
+      data: {
+        requiredKg: feedstockRequiredKg,
+        availableKg: herdManureKgBefore,
+        feedstockHead: head,
+        enablingTool: 'buy_livestock',
+      },
+    };
+  }
+  const fed = removeManureFromPool(state, feedstockRequiredKg);
+  const feedstockKg = fed.removedKg;
+  const fedState = fed.state;
   const digestateKg = Math.max(1, head * DIGESTATE_KG_PER_HEAD_PER_SEASON);
   const digestateValueCents = digestateKg * DIGESTATE_VALUE_CENTS_PER_KG;
   const digestateCostCents = digestateKg * DIGESTATE_HANDLING_COST_CENTS_PER_KG;
   const revenueLedger = postLedgerEntry(
-    state.ledger,
+    fedState.ledger,
     clock,
     'Biogas contract settlement',
     [
@@ -1695,6 +1901,10 @@ export function settleBiogasRevenue(
       },
     ],
   );
+  // The coproduct is booked to inventory at its cost basis, and that basis is
+  // settled in cash like a paid internal transfer (published as
+  // `netCashCents` so the gross contract payment is never confused with the
+  // actual cash leg).
   const costLedger = postLedgerEntry(
     inventoryLedger,
     clock,
@@ -1727,20 +1937,27 @@ export function settleBiogasRevenue(
   const digestateLotId = `DIGESTATE-${digester.id}-${clock.yearIndex}`;
   return {
     ok: true,
-    revenueCents: digester.annualRevenueCents - digestateCostCents,
+    revenueCents: digester.annualRevenueCents,
     data: {
       flatRevenue: BIOGAS_REVENUE_IS_FLAT,
       annualRevenueCents: digester.annualRevenueCents,
+      grossRevenueCents: digester.annualRevenueCents,
+      netCashCents:
+        digester.annualRevenueCents - digestateValueCents - digestateCostCents,
       feedstockHead: head,
+      feedstockRequiredKg,
+      feedstockKg,
+      herdManureKgBefore,
+      herdManureKgAfter: herdManureKg(fedState),
       digestateKg,
       digestateValueCents,
       digestateCostCents,
       digestateProductionCostCents: digestateValueCents,
     },
     state: {
-      ...state,
+      ...fedState,
       inventory: [
-        ...state.inventory,
+        ...fedState.inventory,
         {
           id: digestateLotId,
           productId: DIGESTATE_PRODUCT_ID,
@@ -1751,11 +1968,11 @@ export function settleBiogasRevenue(
       ],
       ledger,
       finance: {
-        ...state.finance,
+        ...fedState.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
       extendedSystems: {
-        ...state.extendedSystems,
+        ...fedState.extendedSystems,
         diversified: {
           ...current,
           digesters: [{ ...digester, lastSettledYearIndex: clock.yearIndex }],
@@ -1849,6 +2066,24 @@ export function retireDiversifiedEnterprise(
     (total, asset) => total + (asset.capitalCents ?? 0),
     0,
   );
+  // F18-06: a retired digester leaves no exit for its digestate — apply_digestate
+  // needs a digester and every sale outlet refuses the byproduct — so the
+  // stranded lots are written off instead of lingering in inventory and NAV.
+  const strandedDigestate =
+    target === 'digester'
+      ? state.inventory.filter(
+          (lot) => lot.productId === DIGESTATE_PRODUCT_ID && lot.quantity > 0,
+        )
+      : [];
+  const strandedDigestateKg = strandedDigestate.reduce(
+    (total, lot) => total + lot.quantity,
+    0,
+  );
+  const strandedDigestateCents = strandedDigestate.reduce(
+    (total, lot) => total + lot.valueCents,
+    0,
+  );
+  const strandedLotIds = new Set(strandedDigestate.map((lot) => lot.id));
   const disposalGainCents = realizedProceedsCents - capitalBasisCents;
   let ledger =
     realizedProceedsCents > 0 || capitalBasisCents > 0
@@ -1918,6 +2153,25 @@ export function retireDiversifiedEnterprise(
     );
     cashPaidCents += amountCents;
   }
+  if (strandedDigestateCents > 0) {
+    ledger = postLedgerEntry(
+      ledger,
+      clock,
+      'Write off stranded digestate on digester retirement',
+      [
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: strandedDigestateCents,
+        },
+        {
+          accountId: 'inventory',
+          direction: 'credit',
+          amountCents: strandedDigestateCents,
+        },
+      ],
+    );
+  }
   const divested: FarmState = {
     ...state,
     ledger,
@@ -1925,6 +2179,10 @@ export function retireDiversifiedEnterprise(
       ...state.finance,
       cashCents: accountBalanceCents(ledger, 'cash'),
     },
+    inventory:
+      strandedLotIds.size > 0
+        ? state.inventory.filter((lot) => !strandedLotIds.has(lot.id))
+        : state.inventory,
     structures: state.structures.filter(
       (structure) => !removedIds.has(structure.id),
     ),
@@ -1961,6 +2219,8 @@ export function retireDiversifiedEnterprise(
       releasedDecommissionLiabilityCents: liabilityCents,
       decommissionCashPaidCents: cashPaidCents,
       unpaidDecommissionCents: Math.max(0, payableCents - cashPaidCents),
+      strandedDigestateKg,
+      strandedDigestateCents,
     },
   };
 }
@@ -2012,21 +2272,80 @@ export function applyDigestate(
   }
   const appliedKg = Math.min(
     lot.quantity,
-    Math.max(1, Math.round(field.acres)),
+    Math.max(1, Math.round(field.acres * DIGESTATE_RATE_KG_PER_ACRE)),
   );
+  // F-BG-02: digestate is animal-manure-derived, so it runs the same winter
+  // spreading window and setback compliance gates as `apply_manure`. The only
+  // exemption is a state-issued regulator variance, never a caller flag.
+  const winterVarianceActive = manureVarianceActive(state, clock.yearIndex);
+  const winterProhibited =
+    !winterVarianceActive && isWithinProvisionalWinterManureBan(clock.day);
+  const setback = manureSetbackCheck({
+    ...(field.distanceToWaterM === undefined
+      ? {}
+      : { distanceToWaterM: field.distanceToWaterM }),
+    ...(field.distanceToWellM === undefined
+      ? {}
+      : { distanceToWellM: field.distanceToWellM }),
+    ...(field.distanceToHouseM === undefined
+      ? {}
+      : { distanceToHouseM: field.distanceToHouseM }),
+    ...(field.incorporatedWithin24hSameDate === undefined
+      ? {}
+      : { incorporatedWithin24hSameDate: field.incorporatedWithin24hSameDate }),
+    ...(field.permanentVegetatedBufferFt === undefined
+      ? {}
+      : { permanentVegetatedBufferFt: field.permanentVegetatedBufferFt }),
+  });
+  const setbackDistancesUnknown =
+    field.distanceToWaterM === undefined ||
+    field.distanceToWellM === undefined ||
+    field.distanceToHouseM === undefined;
+  const warnings: string[] = [];
+  let efficacyFactor = 1;
+  const runoffReasons: string[] = [];
+  if (winterProhibited) {
+    warnings.push('winter_ban_window:Dec21-Apr1');
+    efficacyFactor *= 0.5;
+  }
+  if (setbackDistancesUnknown) {
+    warnings.push('setback_unknown:state_distances_required');
+    efficacyFactor *= 0.5;
+    runoffReasons.push('setback_unknown');
+  }
+  if (setback.breach) {
+    warnings.push(...setback.warnings);
+    efficacyFactor *= setback.efficacyFactor;
+    runoffReasons.push(...setback.warnings);
+  }
+  let gatedState = state;
+  if (winterProhibited) {
+    gatedState = recordViolation(gatedState, {
+      kind: 'manure_window',
+      fieldId,
+    });
+  }
+  if (runoffReasons.length > 0) {
+    gatedState = recordViolation(gatedState, {
+      kind: 'manure_runoff',
+      fieldId,
+      reason: runoffReasons.join('+'),
+    });
+  }
+  const hectares = Math.max(acresToHectares(field.acres), 0.000001);
   const consumedValueCents =
     lot.quantity <= 0
       ? 0
       : Math.round((lot.valueCents * appliedKg) / lot.quantity);
   const inventory = consumeInventoryQuantity(
-    state.inventory,
+    gatedState.inventory,
     lot.id,
     appliedKg,
   );
   const ledger =
     consumedValueCents > 0
       ? postLedgerEntry(
-          state.ledger,
+          gatedState.ledger,
           clock,
           `Digestate applied to ${fieldId}`,
           [
@@ -2042,13 +2361,20 @@ export function applyDigestate(
             },
           ],
         )
-      : state.ledger;
-  const nitrogenKgHa = Math.max(1, Math.round(appliedKg * 0.075));
-  const fields = [...state.fields];
+      : gatedState.ledger;
+  const nitrogenKgHa = Math.max(
+    1,
+    Math.round(
+      (appliedKg * DIGESTATE_NITROGEN_KG_PER_KG * efficacyFactor) / hectares,
+    ),
+  );
+  const fields = [...gatedState.fields];
   fields[index] = {
     ...field,
     soil: applyNutrients(field.soil, { nitrogenKgHa }),
-    residueKgHa: (field.residueKgHa ?? 0) + Math.round(appliedKg * 0.25),
+    residueKgHa:
+      (field.residueKgHa ?? 0) +
+      Math.round((appliedKg * DIGESTATE_RESIDUE_KG_PER_KG) / hectares),
     lastDigestateDay: clock.day,
     lastDigestateYearIndex: clock.yearIndex,
   };
@@ -2056,11 +2382,11 @@ export function applyDigestate(
     ok: true,
     revenueCents: 0,
     state: {
-      ...state,
+      ...gatedState,
       inventory,
       ledger,
       finance: {
-        ...state.finance,
+        ...gatedState.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
       fields,
@@ -2069,8 +2395,17 @@ export function applyDigestate(
       fieldId,
       digestateLotId: lot.id,
       digestateKg: appliedKg,
+      appliedRateKgPerAcre:
+        field.acres > 0 ? Math.round(appliedKg / field.acres) : 0,
       consumedValueCents,
       nitrogenKgHa,
+      efficacyFactor,
+      winterProhibited,
+      setbackBreach: setback.breach,
+      warnings,
+      residueKgHaAdded: Math.round(
+        (appliedKg * DIGESTATE_RESIDUE_KG_PER_KG) / hectares,
+      ),
       lastDigestateDay: clock.day,
       lastDigestateYearIndex: clock.yearIndex,
     },

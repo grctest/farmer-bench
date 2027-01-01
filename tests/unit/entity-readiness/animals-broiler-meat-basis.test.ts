@@ -7,7 +7,10 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import type { FarmState, HerdState } from '../../../src/farmbench/engine/state/types.ts';
+import type {
+  FarmState,
+  HerdState,
+} from '../../../src/farmbench/engine/state/types.ts';
 // Imported before the registry on purpose: `tool-validation` owns the
 // registry-dependent initializer, so this order avoids the known circular
 // TOOL_REGISTRY TDZ in single-file runs.

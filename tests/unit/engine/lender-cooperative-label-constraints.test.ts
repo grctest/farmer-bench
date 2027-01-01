@@ -428,7 +428,7 @@ describe('lender and co-op tool wiring', () => {
     expect(data['reviewWindowOpen']).toBe(true);
     expect((data['package'] as { complete: boolean }).complete).toBe(false);
     expect((data['lineLimit'] as { limitCents: number }).limitCents).toBe(
-      128_000,
+      115_200,
     );
     expect((data['rollover'] as { reason: string }).reason).toBe('NOT_YET_DUE');
 

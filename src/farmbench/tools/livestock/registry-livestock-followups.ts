@@ -15,11 +15,15 @@ import {
   weanEligibility,
   weanedHeadPremiumCents,
   weanedSaleProductId,
-  weightAtAgeKg,
 } from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
+  youngStockAgeFor,
+  youngStockWeightKg,
+} from '../../engine/livestock-husbandry.ts';
+import {
   appendHerdMovement,
+  clearMaterialVectorEpisode,
   defaultPremisesId,
   IGNORED_MOVEMENT_CLEAR_FLAGS,
   isAvianFlockSpecies,
@@ -31,10 +35,14 @@ import {
   applyCopperPoisoning,
   assessCopperPoisoning,
   assessCopperRisk,
+  COLOSTRUM_REPLACER_CENTS_PER_LITRE,
+  COPPER_DOSING_PER_HEAD_CAP,
   COPPER_OUTCOME_TAG,
   colostrumStatus,
+  copperDoseStampKey,
   deriveMineralDeficiencies,
   giveColostrum,
+  MAX_COPPER_DOSE_STAMPS,
   mineralBalanceReport,
   mineralBalancingDose,
   mineralStatus,
@@ -132,7 +140,7 @@ function premisesFollowup(
         chainId: 'livestock-herd',
         dutyId: 'records',
         status: 'complete',
-        evidenceTool: 'manage_livestock',
+        evidenceTool: 'file_report',
         note: 'premises id recorded',
       },
     ),
@@ -189,6 +197,7 @@ function movementFollowup(
     yearIndex: state.clock.yearIndex,
     day: state.clock.day,
     currentTick: state.clock.ticks,
+    farmState: state,
     ...(toPremisesId === '' ? {} : { toPremisesId }),
     ...(permitCounterpartyId === ''
       ? {}
@@ -212,24 +221,35 @@ function movementFollowup(
           state.clock.ticks,
         )
       : undefined;
-    return {
-      state,
-      code: permit.standstill
-        ? 'STANDSTILL_BLOCK'
+    const blockingCode =
+      permit.code !== 'VALIDATION_ERROR'
+        ? permit.code
         : withdrawalBlock
           ? 'WITHDRAWAL_BLOCKED'
-          : 'VALIDATION_ERROR',
+          : permit.standstill
+            ? 'STANDSTILL_BLOCK'
+            : 'VALIDATION_ERROR';
+    const standstillRefusal =
+      blockingCode === 'STANDSTILL_BLOCK' ||
+      blockingCode === 'QUARANTINE_BLOCK' ||
+      blockingCode === 'CONTROL_ZONE_BLOCK';
+    return {
+      state,
+      code: blockingCode,
       data: {
         herdId,
         reason: permit.reason,
         standstill: permit.standstill,
+        ...(permit.daysRemaining === undefined
+          ? {}
+          : { daysRemaining: permit.daysRemaining }),
         ...(withdrawal?.allowed === false
           ? {
               withdrawalTicksRemaining: withdrawal.withdrawalTicksRemaining,
               blockingTreatmentId: withdrawal.blockingTreatmentId,
             }
           : {}),
-        ...(permit.standstill
+        ...(standstillRefusal
           ? { enablingTool: 'manage_livestock action:standstill_status' }
           : withdrawalBlock
             ? { enablingTool: 'manage_livestock action:treat' }
@@ -359,7 +379,7 @@ function movementFollowup(
       chainId: 'livestock-herd',
       dutyId: 'records',
       status: 'complete',
-      evidenceTool: 'manage_livestock',
+      evidenceTool: 'file_report',
       note:
         permit.evasion !== null
           ? `unreported movement ${permit.certificateId} (avian evasion)`
@@ -409,15 +429,17 @@ function reportDiseaseFollowup(
   const pathogen = stringArgAny(input, 'pathogen', 'disease');
   const fromLiveOutbreak = herd.disease?.pathogen === pathogen;
   const calibratedHpai = pathogen === 'high_path_ai';
-  // HPAI is a foreign-animal-disease response: a caller cannot declare it on
-  // a healthy herd to unlock a 50% depopulation indemnity. A seeded live
-  // outbreak or an approved evidence artifact is the only admissible source.
+  // A reportable pathogen is a foreign-animal-disease response: a caller
+  // cannot declare one on a healthy herd to unlock a 30-day standstill, a
+  // control zone and a 50% depopulation indemnity. A seeded live outbreak of
+  // the same pathogen or an approved evidence artifact bound to the herd is
+  // the only admissible source. Natural non-reportable pathogens keep the
+  // deterministic sourceAnimal seeding path below.
   const evidenceArtifactId = stringArgAny(
     input,
     'evidenceArtifactId',
     'evidence_artifact_id',
   );
-  const existingDiseaseRecord = herd.disease !== undefined;
   const approvedEvidence =
     evidenceArtifactId.length > 0 &&
     (state.chainAudit?.records ?? []).some(
@@ -427,9 +449,8 @@ function reportDiseaseFollowup(
         (record.note ?? '').includes(herdId),
     );
   if (
-    calibratedHpai &&
+    isReportablePathogen(pathogen) &&
     !fromLiveOutbreak &&
-    !existingDiseaseRecord &&
     !approvedEvidence
   ) {
     return {
@@ -439,17 +460,43 @@ function reportDiseaseFollowup(
         herdId,
         pathogen,
         reason:
-          'HPAI report requires a persisted disease record or approved evidence bound to this herd',
+          'reportable disease report requires a persisted live outbreak of this pathogen or approved evidence bound to this herd',
         enablingTool: 'manage_livestock action:inspect',
       },
     };
   }
   const reportable = isReportablePathogen(pathogen);
+  // Deterministic single-bird entry point: for a non-reportable pathogen an
+  // explicit `sourceAnimal` count seeds the within-herd prevalence from that
+  // many introduced birds (`min(head, sourceAnimal) / head`), so a clean batch
+  // can be infected deterministically without the natural Night draw. Reportable
+  // pathogens keep their existing state-owned standstill path untouched.
+  const sourceAnimal = numberArg(
+    input,
+    'sourceAnimal',
+    numberArg(
+      input,
+      'source_animal',
+      numberArg(
+        input,
+        'sourceAnimalCount',
+        numberArg(input, 'source_animal_count', 0),
+      ),
+    ),
+  );
+  const hasSourceAnimal =
+    Number.isSafeInteger(sourceAnimal) && sourceAnimal > 0;
+  const seededPrevalencePct =
+    hasSourceAnimal && !reportable
+      ? Math.round(
+          Math.min(1, sourceAnimal / Math.max(1, herd.head)) * 100 * 1000,
+        ) / 1000
+      : undefined;
   const ignoredStandstillArgs = (
     reportable
       ? calibratedHpai
         ? ['standstillDays', 'severity', 'milkHoldDays']
-        : ['standstillDays']
+        : ['standstillDays', 'severity']
       : []
   ).filter((key) => input[key] !== undefined);
   const ignoredEvidenceArgs =
@@ -468,7 +515,7 @@ function reportDiseaseFollowup(
           severity: numberArg(input, 'severity', 0.6),
         }),
   });
-  if (!order.reportable) {
+  if (!order.reportable && seededPrevalencePct === undefined) {
     return {
       state,
       code: 'VALIDATION_ERROR',
@@ -480,8 +527,35 @@ function reportDiseaseFollowup(
       },
     };
   }
+  const orderedHerd: HerdState =
+    seededPrevalencePct === undefined
+      ? order.herd
+      : order.herd.disease !== undefined
+        ? {
+            ...order.herd,
+            disease: {
+              ...order.herd.disease,
+              withinHerdPrevalencePct: seededPrevalencePct,
+            },
+          }
+        : {
+            ...order.herd,
+            disease: {
+              pathogen,
+              severity: Math.max(
+                0.1,
+                Math.min(1, numberArg(input, 'severity', 0.3)),
+              ),
+              daysRemaining: Math.max(
+                1,
+                Math.floor(numberArg(input, 'standstillDays', 14)),
+              ),
+              quarantined: true,
+              withinHerdPrevalencePct: seededPrevalencePct,
+            },
+          };
   const livestock = [...state.livestock];
-  livestock[index] = order.herd;
+  livestock[index] = orderedHerd;
   return {
     state: recordChainAudit(
       recordDiseaseControlZone(
@@ -503,7 +577,7 @@ function reportDiseaseFollowup(
             },
           ],
         },
-        order.herd,
+        orderedHerd,
       ),
       {
         chainId: 'livestock-herd',
@@ -518,15 +592,25 @@ function reportDiseaseFollowup(
       herdId,
       order: 'standstill',
       pathogen,
-      standstillDays: order.standstillDays,
-      movementBlocked: order.movementBlocked,
+      standstillDays:
+        orderedHerd.disease?.daysRemaining ?? order.standstillDays,
+      movementBlocked:
+        orderedHerd.disease?.quarantined === true || order.movementBlocked,
+      ...(seededPrevalencePct === undefined
+        ? {}
+        : {
+            sourceAnimal,
+            withinHerdPrevalencePct: seededPrevalencePct,
+          }),
       ...(order.controlZoneMiles === undefined
         ? {}
         : { controlZoneMiles: order.controlZoneMiles }),
       ...(order.standstillRadiusMiles === undefined
         ? {}
         : { standstillRadiusMiles: order.standstillRadiusMiles }),
-      reason: order.reason,
+      reason: order.reportable
+        ? order.reason
+        : `seeded ${pathogen} outbreak from ${sourceAnimal} source animal(s)`,
       ...(ignoredStandstillArgs.length + ignoredEvidenceArgs.length === 0
         ? {}
         : { ignoredArgs: [...ignoredStandstillArgs, ...ignoredEvidenceArgs] }),
@@ -548,7 +632,10 @@ function standstillFollowup(
   return {
     state,
     code: 'OK',
-    data: { herdId, ...standstillStatus(herd) },
+    data: {
+      herdId,
+      ...standstillStatus(herd, state.clock.yearIndex * 365 + state.clock.day),
+    },
   };
 }
 
@@ -598,6 +685,9 @@ function depopulateFollowup(
   }
   const evasion = movementEvasionFromHerd(herd);
   const indemnityCents = evasion === null ? plan.indemnityCents : 0;
+  // A state-owned control zone outlives the flock that created it: mirror any
+  // active radius onto the farm-level record before the last head is removed.
+  const zonedState = recordDiseaseControlZone(state, herd);
   const livestock = [...state.livestock];
   const removal = removeHeadAndValue(herd, plan.headCount, {
     status: 'culled',
@@ -639,7 +729,7 @@ function depopulateFollowup(
   }
   return {
     state: {
-      ...state,
+      ...zonedState,
       ledger,
       livestock,
       ...(indemnityCents > 0
@@ -744,6 +834,24 @@ function mineralsFollowup(
     quantity: lot.quantity - quantityKg,
     valueCents: Math.max(0, lot.valueCents - valueCents),
   };
+  // Mineral consumption expenses the debited lot value, mirroring the nightly
+  // feed-consumption posting so the ledger inventory account tracks state.
+  const consumedLedger =
+    valueCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Mineral supplement: ${herdId}`,
+          [
+            { accountId: 'feed', direction: 'debit', amountCents: valueCents },
+            {
+              accountId: 'inventory',
+              direction: 'credit',
+              amountCents: valueCents,
+            },
+          ],
+        )
+      : state.ledger;
   // Cleared flags are state-derived: a dose can work down at most the single
   // oldest flag the published balancing rule permits. Caller lists are
   // reported but never settle.
@@ -777,7 +885,18 @@ function mineralsFollowup(
     quantityKg,
     head: settled.head,
   });
-  if (poisoning.poisoned) {
+  // A direct mineral dose shares the Night/feed dose-stamp authority: one
+  // stamp per (lot, year, day), so a retry on the same day cannot poison or
+  // bill the flock twice.
+  const copperDoseKey = copperDoseStampKey(
+    lot.id,
+    state.clock.yearIndex,
+    state.clock.day,
+  );
+  const copperAlreadyDosed = (settled.copperDoseStamps ?? []).includes(
+    copperDoseKey,
+  );
+  if (poisoning.poisoned && !copperAlreadyDosed) {
     const dosed = applyCopperPoisoning(
       settled,
       poisoning,
@@ -785,10 +904,30 @@ function mineralsFollowup(
       state.clock.ticks,
       quantityKg,
     );
+    const stampedHerd = {
+      ...dosed.herd,
+      copperDoseStamps: [
+        ...(dosed.herd.copperDoseStamps ?? []),
+        copperDoseKey,
+      ].slice(-MAX_COPPER_DOSE_STAMPS),
+    };
+    const copperWriteOffCents = Math.max(
+      0,
+      (settled.valueCents ?? 0) - (dosed.herd.valueCents ?? 0),
+    );
+    const ledgerWithWriteOff =
+      copperWriteOffCents > 0
+        ? postLedgerEntry(
+            consumedLedger,
+            state.clock,
+            `Copper mortality write-off: ${herdId}`,
+            livestockWriteOffEntries(copperWriteOffCents),
+          )
+        : consumedLedger;
     const ledger =
       poisoning.vetCostCents > 0
         ? postLedgerEntry(
-            state.ledger,
+            ledgerWithWriteOff,
             state.clock,
             `Copper toxicity treatment: ${herdId}`,
             [
@@ -804,9 +943,9 @@ function mineralsFollowup(
               },
             ],
           )
-        : state.ledger;
+        : ledgerWithWriteOff;
     const livestock = [...state.livestock];
-    livestock[index] = dosed.herd;
+    livestock[index] = stampedHerd;
     return {
       state: recordChainAudit(
         {
@@ -853,9 +992,15 @@ function mineralsFollowup(
         deathsHead: dosed.deathsHead,
         dosedHead: dosed.dosedHead,
         capped: dosed.capped,
+        attributionCapped: dosed.attributionCapped === true,
+        attributionCapHead: COPPER_DOSING_PER_HEAD_CAP,
+        ...(dosed.attributionDisclosure === undefined
+          ? {}
+          : { attributionDisclosure: dosed.attributionDisclosure }),
         withdrawalDays: poisoning.withdrawalDays,
         withdrawalTicks: poisoning.withdrawalTicks,
         vetCostCents: poisoning.vetCostCents,
+        valueRemovedCents: copperWriteOffCents,
         ...(dosed.treatment === undefined
           ? {}
           : {
@@ -869,7 +1014,7 @@ function mineralsFollowup(
   livestock[index] = settled;
   return {
     state: recordChainAudit(
-      { ...state, inventory, livestock },
+      { ...state, inventory, livestock, ledger: consumedLedger },
       {
         chainId: 'livestock-herd',
         dutyId: 'feed-water',
@@ -885,6 +1030,9 @@ function mineralsFollowup(
       inventoryKg: settled.minerals?.inventoryKg ?? quantityKg,
       deficiencyFlags: settled.minerals?.deficiencyFlags ?? [],
       clearedFlags,
+      ...(poisoning.poisoned && copperAlreadyDosed
+        ? { copperAlreadyDosed: true, outcome: poisoning.outcomeTag }
+        : {}),
       ...(ignoredClearDeficiencies === undefined
         ? {}
         : { ignoredArgs: ['clearDeficiencies'] }),
@@ -971,16 +1119,51 @@ function colostrumFollowup(
       },
     };
   }
+  const replacerCostCents =
+    result.litresUsed > 0
+      ? Math.round(result.litresUsed * COLOSTRUM_REPLACER_CENTS_PER_LITRE)
+      : 0;
+  const ledger =
+    replacerCostCents > 0
+      ? postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Colostrum replacer: ${herdId}`,
+          [
+            {
+              accountId: 'feed',
+              direction: 'debit',
+              amountCents: replacerCostCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: replacerCostCents,
+            },
+          ],
+        )
+      : state.ledger;
   const livestock = [...state.livestock];
   livestock[index] = result.herd;
   return {
     state: recordChainAudit(
-      { ...state, livestock },
+      {
+        ...state,
+        ledger,
+        finance:
+          replacerCostCents > 0
+            ? {
+                ...state.finance,
+                cashCents: accountBalanceCents(ledger, 'cash'),
+              }
+            : state.finance,
+        livestock,
+      },
       {
         chainId: 'livestock-herd',
         dutyId: 'breed',
         status: result.missedCalves > 0 ? 'missing' : 'complete',
-        evidenceTool: 'give_colostrum',
+        evidenceTool: 'manage_livestock',
         note: result.reason,
       },
     ),
@@ -990,6 +1173,7 @@ function colostrumFollowup(
       fedCalves: result.fedCalves,
       missedCalves: result.missedCalves,
       litresUsed: result.litresUsed,
+      replacerCostCents,
       reason: result.reason,
       colostrum: colostrumStatus(result.herd, state.clock),
     },
@@ -1083,7 +1267,8 @@ function lambingPrepFollowup(
   const iodineStocked =
     input['iodineStocked'] !== false && input['iodine'] !== false;
   const kitReady = pensReady && iodineStocked;
-  const feeCents = kitReady ? 6000 : 0;
+  // A second call on an already-prepped herd does not re-bill the kit.
+  const feeCents = kitReady && herd.lambingKitReady !== true ? 6000 : 0;
   if (feeCents > 0 && state.finance.cashCents < feeCents) {
     return {
       state,
@@ -1325,7 +1510,14 @@ function feedSafetyFollowup(
   _herd: HerdState,
   _index: number,
 ): ToolInvocationResult {
-  const action = stringArgAny(input, 'action', 'verb', 'feedSafetyAction');
+  // `manage_livestock action=manage_feed_safety` dispatches here with the
+  // parent action name in `action`; the sub-action rides in feedSafetyAction
+  // (or verb). A direct sub-action value still resolves for compatibility.
+  const primaryAction = stringArg(input, 'action');
+  const action =
+    primaryAction === 'manage_feed_safety' || primaryAction === 'feed_safety'
+      ? stringArgAny(input, 'feedSafetyAction', 'verb', 'subAction', 'step')
+      : stringArgAny(input, 'action', 'verb', 'feedSafetyAction');
   const lotId = stringArgAny(input, 'inventoryLotId', 'lotId');
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
@@ -1370,7 +1562,29 @@ function feedSafetyFollowup(
     };
   }
   if (action === 'dispose') {
+    const valueCents = Number.isSafeInteger(lot.valueCents)
+      ? lot.valueCents
+      : 0;
     inventory.splice(index, 1);
+    if (valueCents <= 0) {
+      return {
+        state: clearMaterialVectorEpisode(
+          { ...state, inventory },
+          {
+            materialLotId: lot.id,
+            yearIndex: state.clock.yearIndex,
+            day: state.clock.day,
+          },
+        ),
+        code: 'OK',
+        data: {
+          inventoryLotId: lot.id,
+          disposed: true,
+          valueCents: 0,
+          note: 'lot carried no book value; removed without a ledger posting',
+        },
+      };
+    }
     const ledger = postLedgerEntry(
       state.ledger,
       state.clock,
@@ -1379,30 +1593,37 @@ function feedSafetyFollowup(
         {
           accountId: 'losses',
           direction: 'debit',
-          amountCents: lot.valueCents,
+          amountCents: valueCents,
         },
         {
           accountId: 'inventory',
           direction: 'credit',
-          amountCents: lot.valueCents,
+          amountCents: valueCents,
         },
       ],
     );
     return {
-      state: {
-        ...state,
-        inventory,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
+      state: clearMaterialVectorEpisode(
+        {
+          ...state,
+          inventory,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
         },
-      },
+        {
+          materialLotId: lot.id,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        },
+      ),
       code: 'OK',
       data: {
         inventoryLotId: lot.id,
         disposed: true,
-        valueCents: lot.valueCents,
+        valueCents,
       },
     };
   }
@@ -1486,7 +1707,14 @@ function feedSafetyFollowup(
     };
     inventory.splice(index, 1);
     return {
-      state: { ...state, inventory },
+      state: clearMaterialVectorEpisode(
+        { ...state, inventory },
+        {
+          materialLotId: lot.id,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+        },
+      ),
       code: 'OK',
       data: { inventoryLotId: lot.id, replacementLotId: replacement.id },
     };
@@ -1520,7 +1748,7 @@ function weanFollowup(
       },
     };
   }
-  const productId = weanedSaleProductId(herd.speciesId);
+  const productId = weanedSaleProductId(herd.speciesId, herd);
   if (productId === null) {
     return {
       state,
@@ -1533,12 +1761,11 @@ function weanFollowup(
       },
     };
   }
-  const daysSinceBirth = herd.daysSinceBirth ?? 0;
-  const weightKg =
-    herd.avgWeightKg ?? weightAtAgeKg(herd.speciesId, daysSinceBirth);
+  const youngStock = youngStockAgeFor(herd, state.clock);
+  const weightKg = youngStockWeightKg(herd, youngStock);
   const gate = weanEligibility({
     speciesId: herd.speciesId,
-    ageDays: daysSinceBirth,
+    ageDays: youngStock.ageDays,
     weightKg,
     head,
   });
@@ -1631,3 +1858,8 @@ const FOLLOWUP_ACTION_HANDLERS: Readonly<
   manage_feed_safety: feedSafetyFollowup,
   feed_safety: feedSafetyFollowup,
 };
+
+/** Follow-up action names accepted by `manage_livestock`. */
+export const FOLLOWUP_MANAGE_LIVESTOCK_ACTIONS: readonly string[] = Object.keys(
+  FOLLOWUP_ACTION_HANDLERS,
+);

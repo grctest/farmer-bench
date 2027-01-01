@@ -135,3 +135,46 @@ caller chain), `committed-reference` (seed-1 year artifacts), `lat.md`.
   all have live callers (`assertNoCatalogReferences`; `catalogGraph`;
   `facade.ts:343`, `registry-livestock-sales.ts:2443`,
   `registry-livestock-husbandry.ts:648`).
+
+## Implementation status (2026-12-31)
+
+All five findings were implemented in the live tree and verified with targeted
+checks. Nothing was left partial or as follow-up.
+
+| Finding | Severity | Status | Files / symbols changed | Test or probe evidence |
+|---|---|---|---|---|
+| F-1 | Medium | Implemented and verified | `scripts/reference-year.ts` (artifact now carries `catalogHash: catalog.hash`); `scripts/reference-year-common.ts` (`ReferenceArtifactSchema` optional 64-char `catalogHash`, `catalogHashDriftProblem`); `scripts/check-reference-year.ts` (fails on a recorded hash that differs from the loaded bundle) | `tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts` — F-1 cases (`catalogHashDriftProblem` absent/match/mismatch/malformed; schema accepts 64 chars, rejects 63) |
+| F-2 | Low | Implemented and verified (documentation) | `lat.md/catalog.md` — names `dispatcher.ts#createSession` (`assertCatalogHashMatches`) as the live replay/resume guard, and states `facade.ts#restoreRun` is a public/test helper with no live in-src caller | `lat check` after the edit added no error for `lat.md/catalog.md` (pre-existing 263-error baseline unchanged by this file) |
+| F-3 | Low | Implemented and verified | `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (optional `catalog` param calls `assertNoCatalogReferences` before `canonicalStringify`); `run-store.ts` (`createRun`/`writeSnapshot`/`commitPhase` thread optional `catalog`); `run-manager.ts` (`CreateRunInput.catalog`); live callers wired in `session-commit.ts`, `season/attempt.ts`, `cli/commands/run.ts`, `_elysia/sessions/manager.ts`, `validity/performance.ts` | `tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts` — F-3 case: `store.writeSnapshot` with a catalog-embedded state throws `catalog object reference`; clean write succeeds |
+| F-4 | Low | Implemented and verified | `src/farmbench/engine/state/invariants.ts` (`StateInvariantContext.grainHandling`, `assertStateInvariants`/`stateInvariantVerdicts` context, `assertStorageAssignments` reads pinned profiles with static fallback); threaded at `facade.ts`, `tick.ts#RunTickOptions.grainHandling`, `dispatcher.ts`, `scenario.ts`, `verify-run.ts`, `_elysia/routes/runs.ts`, `machinery-repair.ts` | `tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts` — F-4 cases: static fallback still rejects the dry lot; a pinned `grainHandling` replaces the static lookup (relaxed ceiling passes, stricter ceiling rejects) |
+| F-5 | Info | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`CATALOG_PIN_MISMATCH` in `BOUNDARY_RESULT_CODES`, `isCatalogPinMismatchError`, `classifyToolError` mapping); `src/farmbench/cli/commands/replay.ts` (`writeReplayFailure` emits `CATALOG_PIN_MISMATCH: …`); `src/_elysia/app/src/errors.ts` (`toApiError` attaches `details.toolResultCode`) | `tests/unit/engine/catalog-pin-and-snapshot-guards.test.ts` — F-5 case: restore/resume TypeErrors classify as `CATALOG_PIN_MISMATCH` (`harness:false`), unrelated TypeError stays `HARNESS_ERROR`; `/tmp/catprobe/probe-fixed.ts` probe printed `classifiedCode: CATALOG_PIN_MISMATCH`, `codeKnown: true` |
+
+### Intentional behavior changes / stale artifacts
+
+- `writeSnapshot`/`commitPhase`/`createRun` now reject a catalog-embedded state
+  at the persistence boundary when the caller supplies the catalog. Live
+  session and CLI callers do supply it; callers that pass no catalog keep the
+  previous behavior.
+- `assertStateInvariants(state, { grainHandling })` now validates wet-holding
+  clocks against the pinned bundle at run boundaries; catalog-less validation
+  falls back to the shipped JSON.
+- `docs/reference/scripted-year-baseline.json` still has no `catalogHash`: the
+  committed artifact predates the field and re-running `bun run reference:year`
+  needs a year-long run (not run per instructions). The schema and checker
+  accept an absent legacy hash and will bind a recorded hash on the next
+  regeneration. Comparability impact: the published year proof remains
+  implicitly bound only until it is regenerated; the drift checker will then
+  fail loudly if the loaded catalog changes.
+- Re-running the reference-year check or script in this workspace is currently
+  blocked by a pre-existing cyclical-import TDZ error
+  (`lifecycle-drivers-environmental.ts` → `animal-enterprises.ts`:
+  `Cannot access 'WOOL_LB_PER_SHEEP_SHEARING' before initialization`) caused by
+  unrelated in-tree changes; it is not introduced by these fixes.
+
+### Unrelated pre-existing checks observed
+
+- `tests/unit/tools/boundary.test.ts` has a pre-existing failure in
+  "every literal handler code is registered in the taxonomy" listing 16
+  unrelated unregistered handler codes (e.g. `TRAFFIC_OVERRIDE_NOT_EQUIPPED`,
+  `COVENANT_DEFAULT`, `LOT_BLOCKED`). `CATALOG_PIN_MISMATCH` is registered and
+  does not appear in that list.

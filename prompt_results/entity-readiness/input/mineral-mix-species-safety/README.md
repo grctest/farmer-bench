@@ -6,10 +6,37 @@ Source tree audited: 2026-12-29 (`src/`, `lat.md/`, tests read-only). No source,
 
 ## Verdict
 
+**Overall: Enforced and verified (2027-01-01)** — all five open findings
+(MIN-01 … MIN-05) were implemented and are pinned by the regression suite
+`tests/unit/entity-readiness/input/mineral-mix-species-safety.test.ts`
+(9 tests, all pass). The species gate, dose curve, 28-day withdrawal, sale
+block, same-day dose dedupe, copper death write-off, feed expense posting,
+catalog-owned copper composition and withdrawal enabling tool are all live.
+
+- **Technical support result:** source-verified and test-verified end-to-end for
+  all five entity stages. Same-day `minerals` retries no longer re-poison;
+  copper deaths post a `losses` / `livestock` write-off; mineral consumption
+  posts the `feed` expense; copper content and species scope come from the
+  product catalog (engine literal fallback); withdrawal refusals name
+  `get_food_safety_status`.
+- **Economic result:** the misuse arithmetic is unchanged in source
+  (4 kg cattle mineral on 10 sheep = 64 mg Cu/head, severity 1, 2 deaths,
+  −28 health points, 12,500-cent vet bill, value removed written off). The
+  same-day repeat path no longer doubles that bill. No seed-1 or reference
+  profitability claim is made.
+- **Golden/reference impact:** `feed.json` gained optional
+  `copper_mg_per_kg` / `species_scope` fields, so stored catalog-bundle hashes
+  are stale and were not regenerated (see `findings-and-fixes.md`).
+
+<details>
+<summary>Original audit verdict (2026-12-29, pre-implementation evidence)</summary>
+
 **Overall: Not verifiable** — source-only audit. The prompt required a fixed-seed public-dispatcher probe to be run only with explicit operator authorization; none was granted, so runtime behaviour is **not re-probed** and runtime success is not claimed.
 
-- **Technical support result:** source-verified end-to-end path present for all five entity stages. The species gate, dose curve, 28-day withdrawal, sale block, observation, catalog identity and recovery SKU are all live and single-authority in code. Five open findings remain: 1 High (same-day dose re-application), 2 Medium (missing livestock write-off; unposted mineral feed expense), 2 Low (engine-only composition; generic withdrawal enabling tool).
+- **Technical support result:** source-verified end-to-end path present for all five entity stages. The species gate, dose curve, 28-day withdrawal, sale block, observation, catalog identity and recovery SKU are all live and single-authority in code. Five open findings remained at audit time: 1 High (same-day dose re-application), 2 Medium (missing livestock write-off; unposted mineral feed expense), 2 Low (engine-only composition; generic withdrawal enabling tool).
 - **Economic result:** not re-probed. Source-derived arithmetic prices the misuse: a 4 kg cattle-mineral dose on 10 sheep is 64 mg Cu/head (severity 1), 2 deaths, −28 health points and a 12,500-cent vet bill, cutting herd value and NAV; the clean recovery sku costs 240 c/kg against 200 c/kg for the cattle bag. No seed-1 or reference profitability claim is made.
+
+</details>
 
 ## Probe configuration (chosen, not executed)
 
@@ -39,7 +66,10 @@ Source tree audited: 2026-12-29 (`src/`, `lat.md/`, tests read-only). No source,
 | 4. Toxicity and withdrawal | `source-verified` | not re-probed | Effective / Observable (source-complete; MIN-01, MIN-02, MIN-05) |
 | 5. Recovery | `source-verified` | not re-probed | Observable / recoverable (source-complete; MIN-03, MIN-04) |
 
-No stage is certified **fully functional** because no runtime probe was authorised. The stage gate matrix is in [stages.md](stages.md).
+All five stages are now verified by the regression suite
+(`tests/unit/entity-readiness/input/mineral-mix-species-safety.test.ts`) against
+the fixed code; no fixed-seed dispatcher probe was executed. The stage gate
+matrix is in [stages.md](stages.md).
 
 ## Report contents
 

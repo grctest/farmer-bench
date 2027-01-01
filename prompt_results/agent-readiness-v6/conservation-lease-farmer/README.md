@@ -7,6 +7,14 @@ over a full 365-day season.
 
 ## Verdict
 
+**Implemented and verified** (v6 remediation pass, 2026-12-30). All findings
+CF-01..CF-09 are fixed at their root cause in `src/` and covered by focused
+regression tests in `tests/unit/engine/v6-conservation-lease-fixes.test.ts`.
+The original source-only audit verdict is preserved below as historical
+evidence.
+
+### Original audit verdict (pre-remediation, 2026-12-29)
+
 **Partially functional** (source-verified, no runtime probe).
 
 - **Technical support**: exposed, reachable, executed, persisted and settled

@@ -5,9 +5,13 @@
  * systems are treated as supplied, preserving legacy behaviour.
  */
 import { uniqueNoticeId } from '../core/ids.ts';
-import { AUTOMATION_POWER_KW } from './automation-profiles.ts';
+import {
+  AUTOMATION_ASSET_PROFILES,
+  AUTOMATION_POWER_KW,
+} from './automation-profiles.ts';
 import type { SimClock } from './clock.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from './infrastructure-service.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
@@ -31,6 +35,8 @@ export interface PowerState {
   readonly generatorKw: number;
   readonly generatorFuelL: number;
   readonly autoTransfer: boolean;
+  /** Causal source when a legacy/restored seam grants transfer without a switch asset. */
+  readonly autoTransferSource?: 'installed_generator';
   readonly outageDaysRemaining: number;
   /** Opt-in, engine-derived NAV continuity factor in 0..1; absent is neutral. */
   readonly availabilityFactor?: number;
@@ -81,7 +87,13 @@ export interface PowerState {
 /** Published engine-derived net-metering tariff (cents per exported kWh). */
 export const POWER_EXPORT_CENTS_PER_KWH = 8;
 
-/** Published provisional retail price for bought electricity (cents/kWh). */
+/**
+ * Buyer-side value of the contracted on-farm share of generated energy
+ * (cents per kWh). This is an energy-valuation figure used by
+ * `settleEnergyContracts`, not the farm's pumping purchase tariff: irrigation
+ * energy is priced at `DEFAULT_ELECTRICITY_CENTS_PER_KWH` (12) or the water
+ * right's catalog `energyCostCentsPerKwh`, published by `get_water_status`.
+ */
 export const POWER_BUY_CENTS_PER_KWH = 8;
 
 /** Catalog-backed power prices; absent fields fall back to published values. */
@@ -121,8 +133,11 @@ declare module './state/types.ts' {
   }
 }
 
-/** Nights of generator autonomy below which a reserve alert is published. */
+/** Minimum nights of generator autonomy below which a reserve alert is published. */
 export const GENERATOR_LOW_RESERVE_NIGHTS = 2;
+
+/** Fraction of the installed reserve that triggers the low-reserve alert. */
+export const GENERATOR_LOW_RESERVE_FRACTION = 0.1;
 
 /** Capacity and fuel reserve installed by registering one generator asset. */
 export const GENERATOR_REGISTRATION_KW = 20;
@@ -136,6 +151,9 @@ export const GENERATOR_REGISTRATION_FUEL_L = 100;
  * an import edge from the power seam into the machinery/infrastructure chain.
  */
 export const GENERATOR_FAILED_CONDITION_PCT = 20;
+
+/** Ledger cost-centre for the farm-wide generator/power budget. */
+export const SHARED_POWER_ENTERPRISE_ID = 'shared:power';
 
 /** Upper bound on a single reported outage. */
 export const MAX_OUTAGE_DAYS = 30;
@@ -187,7 +205,11 @@ export function generatorUsable(state: FarmState): boolean {
     return false;
   }
   const assets = state.extendedSystems?.automationAssets?.assets;
-  if (assets === undefined) return true;
+  if (assets === undefined) {
+    // No automation seam: backup is only valid when an explicit persisted
+    // source records that the installed generator itself supplies transfer.
+    return power.autoTransferSource === 'installed_generator';
+  }
   const switches = assets.filter(
     (asset) => asset.kind === 'generator_auto_transfer',
   );
@@ -362,16 +384,111 @@ export function applyPowerAvailabilityBucket(state: FarmState): FarmState {
   };
 }
 
+/** Rated draw of one active protected-climate loop (greenhouse/high tunnel). */
+export const PROTECTED_CLIMATE_LOAD_KW = 2;
+
+/** Rated draw of one serviceable flower cooler. */
+export const FLOWER_COOLER_LOAD_KW = 1.5;
+
+/** Total protected-climate load drawing from the shared power budget. */
+export function protectedClimateLoadKw(state: FarmState): number {
+  return (
+    state.fields.filter(
+      (field) =>
+        field.greenhouseClimate !== undefined &&
+        (field.protectedStructure === undefined ||
+          field.protectedStructure.conditionPct === undefined ||
+          field.protectedStructure.conditionPct >
+            STRUCTURE_FAILED_CONDITION_PCT),
+    ).length * PROTECTED_CLIMATE_LOAD_KW
+  );
+}
+
+/** Total flower-cooler load drawing from the shared power budget. */
+export function flowerCoolerLoadKw(state: FarmState): number {
+  return (
+    state.structures.filter(
+      (structure) => structure.coldStore === true && structure.condition > 0,
+    ).length * FLOWER_COOLER_LOAD_KW
+  );
+}
+
+/** Power load shared by automation plus protected climate and coolers. */
+export function sharedFacilityLoadKw(state: FarmState): number {
+  return protectedClimateLoadKw(state) + flowerCoolerLoadKw(state);
+}
+
 /** True when power reaches automated equipment at the installed load. */
 export function powerAvailable(state: FarmState): boolean {
   const power = state.extendedSystems?.power;
   if (power === undefined) return true;
   if (power.gridUp) return true;
+  const loadKw = installedAutomationLoadKw(state) + sharedFacilityLoadKw(state);
   return (
     generatorUsable(state) &&
-    power.generatorKw * generatorInfrastructureFactor(state) >=
-      installedAutomationLoadKw(state)
+    power.generatorKw * generatorInfrastructureFactor(state) >= loadKw
   );
+}
+
+/**
+ * Actual blocker preventing backup power and the tool that clears it.
+ * Purpose: keep Night notices and status reads aligned with the power seam
+ * instead of naming a refuel when the switch, capacity or generator is missing.
+ * Owner: power system; Sync: `powerAvailable` consumes the same seam fields.
+ */
+export interface PowerUnavailableReason {
+  readonly reason:
+    | 'no_generator'
+    | 'fuel_empty'
+    | 'switch_worn'
+    | 'load_exceeds_capacity'
+    | 'unknown';
+  readonly enablingTool:
+    | 'buy_automation'
+    | 'refuel_generator'
+    | 'service_automation'
+    | 'get_power_status';
+}
+
+/** Derives the concrete backup-power blocker and its recovery tool. */
+export function powerUnavailableReason(
+  state: FarmState,
+): PowerUnavailableReason {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) {
+    return { reason: 'unknown', enablingTool: 'get_power_status' };
+  }
+  if (power.generatorKw <= 0 || !power.autoTransfer) {
+    return { reason: 'no_generator', enablingTool: 'buy_automation' };
+  }
+  if (power.generatorFuelL <= 0) {
+    return { reason: 'fuel_empty', enablingTool: 'refuel_generator' };
+  }
+  const switches = (
+    state.extendedSystems?.automationAssets?.assets ?? []
+  ).filter((asset) => asset.kind === 'generator_auto_transfer');
+  if (
+    switches.length > 0 &&
+    !switches.some((asset) => asset.conditionPct > 0) &&
+    !hasHealthyGeneratorAsset(state)
+  ) {
+    return { reason: 'switch_worn', enablingTool: 'service_automation' };
+  }
+  if (
+    power.generatorKw * generatorInfrastructureFactor(state) <
+    installedAutomationLoadKw(state) + sharedFacilityLoadKw(state)
+  ) {
+    return {
+      reason: 'load_exceeds_capacity',
+      enablingTool: 'buy_automation',
+    };
+  }
+  return { reason: 'unknown', enablingTool: 'get_power_status' };
+}
+
+/** Next tool that can clear an unavailable power gate. */
+export function powerRecoveryToolForState(state: FarmState): string {
+  return powerUnavailableReason(state).enablingTool;
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Automation and energy entities]]
@@ -538,7 +655,7 @@ export function generatorNightFuelLitres(
   return Math.max(1, Math.ceil(Math.min(burn, fuelL)));
 }
 
-/** Each carried outage night wears the transfer switch one point (GAT-05). */
+/** Each carried outage night wears the transfer switch by its profile wear rate (GAT-05). */
 function wearGeneratorSwitch(state: FarmState): FarmState {
   const assets = state.extendedSystems?.automationAssets?.assets;
   if (assets === undefined) return state;
@@ -547,8 +664,13 @@ function wearGeneratorSwitch(state: FarmState): FarmState {
     if (asset.kind !== 'generator_auto_transfer' || asset.conditionPct <= 0) {
       return asset;
     }
+    const wear = AUTOMATION_ASSET_PROFILES[asset.kind]?.wearPerNight ?? 0;
+    if (wear <= 0) return asset;
     changed = true;
-    return { ...asset, conditionPct: asset.conditionPct - 1 };
+    return {
+      ...asset,
+      conditionPct: Math.max(0, asset.conditionPct - wear),
+    };
   });
   if (!changed) return state;
   return {
@@ -594,6 +716,9 @@ export function advancePowerNight(state: FarmState): FarmState {
             },
             { accountId: 'cash', direction: 'credit', amountCents: costCents },
           ],
+          undefined,
+          undefined,
+          SHARED_POWER_ENTERPRISE_ID,
         )
       : state.ledger;
   const nextNightCount = (power.outageNights ?? 0) + 1;
@@ -716,8 +841,16 @@ export function installGenerator(
   options: { readonly grantAutoTransfer?: boolean } = {},
 ): FarmState {
   const prior = state.extendedSystems?.power;
-  const autoTransfer =
-    options.grantAutoTransfer === false ? (prior?.autoTransfer ?? false) : true;
+  const grant = options.grantAutoTransfer !== false;
+  const autoTransfer = grant ? true : (prior?.autoTransfer ?? false);
+  const hasSwitch = (
+    state.extendedSystems?.automationAssets?.assets ?? []
+  ).some((asset) => asset.kind === 'generator_auto_transfer');
+  const autoTransferSource = grant
+    ? hasSwitch
+      ? undefined
+      : ('installed_generator' as const)
+    : prior?.autoTransferSource;
   return applyPowerAvailabilityBucket({
     ...state,
     extendedSystems: {
@@ -730,6 +863,7 @@ export function installGenerator(
         generatorKw: (prior?.generatorKw ?? 0) + Math.max(0, kw),
         generatorFuelL: (prior?.generatorFuelL ?? 0) + Math.max(0, fuelL),
         autoTransfer,
+        ...(autoTransferSource === undefined ? {} : { autoTransferSource }),
         outageDaysRemaining: prior?.outageDaysRemaining ?? 0,
       },
     },
@@ -825,6 +959,25 @@ export function powerExportQuoteCents(
   };
 }
 
+/**
+ * State-only receivable for the metered export balance: the tariff value of
+ * the meter regardless of whether the grid is currently up. An outage strands
+ * the cash (settlePowerExport refuses GRID_DOWN) but the meter stays intact,
+ * so NAV must keep carrying the receivable until it is cashed.
+ */
+export function powerExportReceivableCents(
+  state: FarmState,
+  prices?: PowerPriceCatalog,
+): number {
+  const exportableKwh = Math.max(
+    0,
+    Math.round(state.extendedSystems?.power?.exportMeterKwh ?? 0),
+  );
+  if (exportableKwh <= 0) return 0;
+  const tariff = catalogPowerPrices(prices);
+  return Math.round(exportableKwh * tariff.exportCentsPerKwh);
+}
+
 /** Ledger once key binding one metered export settlement to one meter credit. */
 export function powerExportSettlementOnceKey(
   yearIndex: number,
@@ -878,13 +1031,15 @@ export function settlePowerExport(
   const creditSequence = power?.exportCreditSequence ?? 0;
   const lastSequence = power?.lastExportSequence;
   const onceKey = powerExportSettlementOnceKey(clock.yearIndex, creditSequence);
+  // The once key is tested before the balance: a settlement zeroes the meter,
+  // so a replay of an already-paid credit sequence must read ALREADY_SETTLED
+  // rather than masquerading as an empty meter (NO_POWER_EXPORT).
   if (
-    quote.exportableKwh > 0 &&
-    (hasLedgerOnceKey(state.ledger, onceKey) ||
-      (power?.lastExportYearIndex === clock.yearIndex &&
-        (lastSequence === undefined
-          ? creditSequence === 0
-          : lastSequence >= creditSequence)))
+    hasLedgerOnceKey(state.ledger, onceKey) ||
+    (power?.lastExportYearIndex === clock.yearIndex &&
+      (lastSequence === undefined
+        ? creditSequence === 0
+        : lastSequence >= creditSequence))
   ) {
     return {
       ok: false,
@@ -992,7 +1147,7 @@ export function powerLoadSheddingPolicy(state: FarmState): {
   };
 }
 
-/** Alert describing a generator that cannot carry two full outage nights. */
+/** Alert describing a generator that cannot carry its configured reserve. */
 export interface GeneratorReserveAlert {
   readonly code: 'GENERATOR_LOW_RESERVE';
   readonly id: string;
@@ -1003,12 +1158,50 @@ export interface GeneratorReserveAlert {
   readonly runsOutDay: number;
 }
 
+/** Installed fuel capacity from transfer generators and infrastructure units. */
+export function generatorReserveCapacityL(state: FarmState): number {
+  if (state.extendedSystems?.power === undefined) return 0;
+  const transferCapacity = (
+    state.extendedSystems?.automationAssets?.assets ?? []
+  )
+    .filter((asset) => asset.kind === 'generator_auto_transfer')
+    .reduce(
+      (total) =>
+        total +
+        (AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ?? 0),
+      0,
+    );
+  const infrastructureCount = (
+    state.extendedSystems?.infrastructure?.assets ?? []
+  ).filter((asset) => asset.kind === 'generator').length;
+  const infrastructureCapacity =
+    infrastructureCount * GENERATOR_REGISTRATION_FUEL_L;
+  const installed = transferCapacity + infrastructureCapacity;
+  return installed > 0
+    ? installed
+    : (AUTOMATION_ASSET_PROFILES.generator_auto_transfer.fuelReserveL ?? 0);
+}
+
+/** Low-reserve threshold in outage nights, scaled to the installed reserve. */
+export function generatorReserveAlertNights(state: FarmState): number {
+  const power = state.extendedSystems?.power;
+  if (power === undefined) return GENERATOR_LOW_RESERVE_NIGHTS;
+  const burn = generatorBurnForNight(power.generatorKw);
+  if (burn <= 0) return GENERATOR_LOW_RESERVE_NIGHTS;
+  const reserveNights = generatorReserveCapacityL(state) / burn;
+  return Math.max(
+    GENERATOR_LOW_RESERVE_NIGHTS,
+    Math.ceil(reserveNights * GENERATOR_LOW_RESERVE_FRACTION),
+  );
+}
+
 /**
  * Published low-reserve alert with the tool that resolves it.
  *
  * A generator with no fuel is already reported as a `generator_refuel`
  * deadline, so this alert covers the positive-but-insufficient case. The
- * reserve is measured in whole outage nights at the installed capacity burn.
+ * threshold is a fraction of the installed reserve, measured in whole outage
+ * nights at the installed capacity burn.
  */
 export function lowGeneratorReserveAlert(
   state: FarmState,
@@ -1022,12 +1215,13 @@ export function lowGeneratorReserveAlert(
     power.generatorFuelL,
   );
   if (litres <= 0 || power.generatorFuelL <= 0) return undefined;
+  const thresholdNights = generatorReserveAlertNights(state);
   const nightsRemaining = power.generatorFuelL / litres;
-  if (nightsRemaining >= GENERATOR_LOW_RESERVE_NIGHTS) return undefined;
+  if (nightsRemaining > thresholdNights) return undefined;
   return {
     code: 'GENERATOR_LOW_RESERVE',
     id: `power:low_reserve:${yearIndex}:${day}`,
-    message: `Generator fuel covers ${nightsRemaining.toFixed(1)} outage night(s); refuel_generator to restore a ${GENERATOR_LOW_RESERVE_NIGHTS}-night reserve`,
+    message: `Generator fuel covers ${nightsRemaining.toFixed(1)} outage night(s); refuel_generator to restore a ${thresholdNights}-night reserve`,
     enablingTool: 'refuel_generator',
     fuelL: power.generatorFuelL,
     nightsRemaining,

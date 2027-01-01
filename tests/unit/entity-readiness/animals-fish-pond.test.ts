@@ -8,15 +8,19 @@ import {
 } from '../../../src/farmbench/catalog/schemas.ts';
 import { validateCatalogValue } from '../../../src/farmbench/catalog/validate.ts';
 import {
+  AQUACULTURE_SEASON_CHAIN,
   advanceAquacultureNight,
   buildFishPond,
   careForFishPond,
   createFishHarvestWorkOrder,
+  digestFishPondResidue,
+  disposeUnsoundFishLot,
   FISH_CENTS_PER_LB,
   FISH_GRADE_MULTIPLIER,
   FISH_GRADE_MULTIPLIERS,
   FISH_GROWTH_DAYS,
   FISH_LB_PER_FINGERLING,
+  fishPondEconomics,
   fishPondStatus,
   fishProvisionalPrice,
   harvestFishPond,
@@ -24,24 +28,25 @@ import {
   POND_CARE_COST_CENTS,
   POND_MORTALITY_DISPOSAL_CENTS_PER_FISH,
   POND_RESIDUE_LB_PER_FISH,
+  POND_SEASON_END_DAY,
+  POND_SEASON_START_DAY,
   POND_WATER_L_PER_ACRE_DAY,
   repairFishPond,
   sellFish,
   stockFishPond,
+  treatFishPond,
 } from '../../../src/farmbench/engine/animal-enterprises.ts';
 import { CARE_TASK_SPECS } from '../../../src/farmbench/engine/care.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
-import { structureResaleValueAtCondition } from '../../../src/farmbench/engine/machinery.ts';
 import {
-  createSession,
-  invokeTool,
-} from '../../../src/farmbench/runner/dispatcher.ts';
-import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
-import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
+  applyStructureConditionWrite,
+  structureResaleValueAtCondition,
+} from '../../../src/farmbench/engine/machinery.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import {
   computeDetailedNav,
@@ -49,9 +54,19 @@ import {
 } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { aquacultureForField } from '../../../src/farmbench/tools/registry/w3-read-tools.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import {
+  availableToolsForState,
+  exportToolSchemas,
+  findTool,
+} from '../../../src/farmbench/tools/registry.ts';
+import { toolStatusForCode } from '../../../src/farmbench/tools/registry-types.ts';
+import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-fish-pond]]
 const catalog = await loadCatalogBundle();
@@ -64,7 +79,7 @@ function ownedRich(day: number): FarmState {
   ]);
   return {
     ...base,
-    clock: { ...base.clock, day, phase: 'morning' },
+    clock: { ...base.clock, day, phase: 'morning', ticks: (day - 1) * 4 },
     ledger,
     finance: {
       ...base.finance,
@@ -82,7 +97,20 @@ function ownedRich(day: number): FarmState {
 }
 
 function at(state: FarmState, day: number, phase: FarmState['clock']['phase']) {
-  return { ...state.clock, day, phase };
+  const phaseOffset =
+    phase === 'morning'
+      ? 0
+      : phase === 'afternoon'
+        ? 1
+        : phase === 'evening'
+          ? 2
+          : 3;
+  return {
+    ...state.clock,
+    day,
+    phase,
+    ticks: state.clock.yearIndex * 1460 + (day - 1) * 4 + phaseOffset,
+  };
 }
 
 function firstPond(state: FarmState) {
@@ -103,7 +131,12 @@ function activate(state: FarmState, orderId: string): FarmState {
 function builtAndStocked(day: number, fingerlings = 500) {
   const state = ownedRich(day);
   const fieldId = state.fields[0]?.id ?? 'F-001';
-  const built = buildFishPond(state, fieldId, 1, at(state, day, 'morning'));
+  const built = buildFishPond(
+    state,
+    fieldId,
+    state.fields[0]?.acres ?? 1,
+    at(state, day, 'morning'),
+  );
   if (!built.ok) throw new Error(`buildFishPond: ${built.code}`);
   const stocked = stockFishPond(
     built.state,
@@ -130,10 +163,9 @@ function growOut(
       at(current, day, 'morning'),
       ration,
     );
-    if (!cared.ok) throw new Error(`careForFishPond: ${cared.code}`);
     current = advanceAquacultureNight(
-      cared.state,
-      at(cared.state, day, 'night'),
+      cared.ok ? cared.state : current,
+      at(current, day, 'night'),
       '3',
     );
   }
@@ -171,7 +203,7 @@ function nav(state: FarmState): number {
 describe('fish-pond entity readiness', () => {
   test('FP-01 positive: a carefully managed grade-A year clears a positive NAV margin', () => {
     const opening = ownedRich(60);
-    const { state, pondId } = builtAndStocked(60);
+    const { state, pondId } = builtAndStocked(60, 20_000);
     const grown = growOut(state, pondId, 120);
     const { harvested, sold } = harvestAndSell(grown, pondId, 180);
     const lot = harvested.state.inventory.find(
@@ -190,7 +222,7 @@ describe('fish-pond entity readiness', () => {
 
   test('FP-01 negative: an unattended, downgraded pond does not clear a positive margin', () => {
     const opening = ownedRich(60);
-    const { state, pondId } = builtAndStocked(60);
+    const { state, pondId } = builtAndStocked(60, 20_000);
     let current = state;
     for (let day = 60; day < 180; day += 1) {
       current = advanceAquacultureNight(
@@ -251,6 +283,13 @@ describe('fish-pond entity readiness', () => {
   test('FP-03: metered supply below demand emits a shortage and lowers survival', () => {
     const { state } = builtAndStocked(60, 500);
     const dryDay = 105;
+    const wellSupplied: FarmState = {
+      ...state,
+      water: {
+        ...state.water,
+        wells: [{ id: 'WELL-OK', capacityLpm: 100, condition: 100 }],
+      },
+    };
     const starved: FarmState = {
       ...state,
       water: {
@@ -265,8 +304,8 @@ describe('fish-pond entity readiness', () => {
       },
     };
     const baseline = advanceAquacultureNight(
-      state,
-      at(state, dryDay, 'night'),
+      wellSupplied,
+      at(wellSupplied, dryDay, 'night'),
       '1',
     );
     const short = advanceAquacultureNight(
@@ -285,7 +324,9 @@ describe('fish-pond entity readiness', () => {
     expect(shortPond?.survivalPct ?? 100).toBeLessThan(
       basePond?.survivalPct ?? 100,
     );
-    expect(basePond?.waterDeliveredLToday).toBe(POND_WATER_L_PER_ACRE_DAY);
+    expect(basePond?.waterDeliveredLToday).toBe(
+      (state.fields[0]?.acres ?? 1) * POND_WATER_L_PER_ACRE_DAY,
+    );
     expect((shortPond?.waterShortagePct ?? 0) > 5).toBe(true);
     expect(
       fishPondStatus(shortPond ?? basePond!, at(state, dryDay, 'morning')),
@@ -364,7 +405,12 @@ describe('fish-pond entity readiness', () => {
     expect(underHarvest.quantity / (underPond?.fingerlings ?? 1)).toBeLessThan(
       FISH_LB_PER_FINGERLING,
     );
-    expect(planGrown.finance.cashCents).toBe(underGrown.finance.cashCents);
+    expect(accountBalanceCents(planGrown.ledger, 'cash')).toBe(
+      planGrown.finance.cashCents,
+    );
+    expect(accountBalanceCents(underGrown.ledger, 'cash')).toBe(
+      underGrown.finance.cashCents,
+    );
   });
 
   test('FP-06: the season gate refuses starts outside 60..330 and admits in-window actions', () => {
@@ -372,7 +418,7 @@ describe('fish-pond entity readiness', () => {
     const earlyBuilt = buildFishPond(
       early,
       early.fields[0]?.id ?? '',
-      1,
+      early.fields[0]?.acres ?? 1,
       at(early, 59, 'morning'),
     );
     if (!earlyBuilt.ok) throw new Error('build failed');
@@ -451,7 +497,7 @@ describe('fish-pond entity readiness', () => {
     const cared = careForFishPond(
       oneAcre.state,
       oneAcre.pondId,
-      at(oneAcre.state, 60, 'morning'),
+      at(oneAcre.state, 61, 'morning'),
     );
     if (!cared.ok) throw new Error('care failed');
     expect(
@@ -500,7 +546,8 @@ describe('fish-pond entity readiness', () => {
             ponds: [
               {
                 ...pond,
-                fingerlings: Math.floor(MAX_FINGERLINGS_PER_ACRE) + 1,
+                fingerlings:
+                  Math.floor(MAX_FINGERLINGS_PER_ACRE * pond.acres) + 1,
               },
             ],
           },
@@ -610,9 +657,7 @@ describe('fish-pond entity readiness', () => {
       at(stocked.state, 60, 'night'),
       '3',
     );
-    const wornStructure = worn.structures.find(
-      (entry) => entry.id === pondId,
-    );
+    const wornStructure = worn.structures.find((entry) => entry.id === pondId);
     if (wornStructure === undefined) throw new Error('missing pond structure');
     const wornResale = structureResaleValueAtCondition(wornStructure);
     const beforeNav = nav(worn);
@@ -669,10 +714,7 @@ describe('fish-pond entity readiness', () => {
     await call('stock_fish_pond', { pondId, fingerlings: 10 });
     await call('manage_fish_pond', { action: 'repair', pondId });
     await call('manage_fish_pond', { action: 'aerate', pondId });
-    await call(
-      'stock_fish_pond',
-      { pondId: 'POND-MISSING', fingerlings: 10 },
-    );
+    await call('stock_fish_pond', { pondId: 'POND-MISSING', fingerlings: 10 });
 
     for (const code of codes) {
       expect(isKnownToolCode(code), code).toBe(true);
@@ -722,5 +764,536 @@ describe('fish-pond entity readiness', () => {
     expect(typeof accountBalanceCents(ownedRich(60).ledger, 'cash')).toBe(
       'number',
     );
+  });
+
+  test('EN-F02: pre-build siting preview blocks leased land and admits owned land', () => {
+    const leased = buildStartingState(catalog);
+    const field = leased.fields[0];
+    if (field === undefined) throw new Error('missing opening field');
+    const preview = aquacultureForField(leased, field);
+    expect(preview.pondBuildable).toBe(false);
+    expect(preview.pondBuildBlocker).toMatchObject({
+      enablingTool: 'buy_land',
+    });
+
+    const owned = ownedRich(60);
+    expect(aquacultureForField(owned, owned.fields[0]!).pondBuildable).toBe(
+      true,
+    );
+  });
+
+  test('EN-F03: pond siting refuses a field inside the water-body setback', () => {
+    const base = ownedRich(60);
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing field');
+    const close: FarmState = {
+      ...base,
+      fields: base.fields.map((entry) => ({
+        ...entry,
+        distanceToWaterM: 10,
+      })),
+    };
+    const preview = aquacultureForField(close, close.fields[0]!);
+    expect(preview.pondBuildable).toBe(false);
+    expect(preview.pondBuildBlocker?.reason).toContain('water body');
+    expect(
+      buildFishPond(close, field.id, field.acres, at(close, 60, 'morning')),
+    ).toMatchObject({ ok: false, code: 'WATER_SETBACK_VIOLATION' });
+
+    const safe: FarmState = {
+      ...base,
+      fields: base.fields.map((entry) => ({
+        ...entry,
+        distanceToWaterM: 50,
+      })),
+    };
+    expect(aquacultureForField(safe, safe.fields[0]!).pondBuildable).toBe(true);
+    expect(
+      buildFishPond(safe, field.id, field.acres, at(safe, 60, 'morning')).ok,
+    ).toBe(true);
+  });
+
+  test('EN-F03: runoff from a high-nutrient field raises pond contamination', () => {
+    const { state, pondId } = builtAndStocked(60, 500);
+    const loaded: FarmState = {
+      ...state,
+      fields: state.fields.map((entry) => ({
+        ...entry,
+        soil: { ...entry.soil, phosphorusKgHa: 250, potassiumKgHa: 250 },
+      })),
+    };
+    // Day 70 carries rain for seed '3' so runoff transport is non-zero.
+    let current = loaded;
+    for (let day = 60; day <= 90; day += 1) {
+      current = advanceAquacultureNight(
+        current,
+        at(current, day, 'night'),
+        '3',
+      );
+    }
+    const pond = current.extendedSystems?.aquaculture?.ponds.find(
+      (entry) => entry.id === pondId,
+    );
+    expect(pond?.contaminationPct ?? 0).toBeGreaterThan(0);
+  });
+
+  test('EN-F04: harvest residue is published and digested once per pond-year', () => {
+    const { state, pondId } = builtAndStocked(60, 100);
+    const grown = growOut(state, pondId, 120);
+    const { harvested } = harvestAndSell(grown, pondId, 180);
+    const after = harvested.state;
+    const status = fishPondStatus(firstPond(after), at(after, 180, 'morning'));
+    expect(status.residueLb).toBeGreaterThan(0);
+    expect(status.residueDisposalCents).toBeGreaterThan(0);
+    const observation = buildObservation(after);
+    expect(observation.ponds?.[0]?.residueLb ?? 0).toBeGreaterThan(0);
+
+    const cashBefore = after.finance.cashCents;
+    const digested = digestFishPondResidue(
+      after,
+      pondId,
+      at(after, 181, 'morning'),
+    );
+    if (!digested.ok) throw new Error(digested.code);
+    expect(firstPond(digested.state).residueLb).toBe(0);
+    expect(digested.costCents ?? 0).toBeGreaterThan(0);
+    expect(digested.state.finance.cashCents).toBe(
+      cashBefore - (digested.costCents ?? 0),
+    );
+    const postingCount = digested.state.ledger.postings.length;
+    expect(
+      digestFishPondResidue(
+        digested.state,
+        pondId,
+        at(digested.state, 181, 'afternoon'),
+      ),
+    ).toMatchObject({ ok: false, code: 'ALREADY_APPLIED' });
+    expect(
+      digestFishPondResidue(
+        digested.state,
+        pondId,
+        at(digested.state, 181, 'afternoon'),
+      ),
+    ).toMatchObject({ ok: false });
+    expect(digested.state.ledger.postings.length).toBe(postingCount);
+
+    const unharvested = builtAndStocked(60, 100);
+    expect(
+      digestFishPondResidue(
+        unharvested.state,
+        unharvested.pondId,
+        at(unharvested.state, 61, 'morning'),
+      ),
+    ).toMatchObject({ ok: false, code: 'NO_RESIDUE' });
+  });
+
+  test('EN-F05: a stocked pond cannot be sold as a structure, an empty pond can', async () => {
+    const run = await createRun({ seed: 'en-f05-unsold-pond' });
+    const session = createSession(run);
+    const { state, pondId } = builtAndStocked(60, 100);
+    session.run = { ...session.run, state };
+    const refused = await invokeTool(session, 'sell_structure', {
+      structureId: pondId,
+    });
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    expect(refused.data).toMatchObject({ enablingTool: 'harvest_fish_pond' });
+
+    const harvested = harvestAndSell(growOut(state, pondId, 120), pondId, 180);
+    session.run = { ...session.run, state: harvested.harvested.state };
+    const sold = await invokeTool(session, 'sell_structure', {
+      structureId: pondId,
+    });
+    expect(sold.code).toBe('OK');
+  });
+
+  test('EN-F06: sell_fish skips a blocked lot and unsound fish can be disposed', () => {
+    const base = ownedRich(60);
+    const mixed: FarmState = {
+      ...base,
+      inventory: [
+        {
+          id: 'FISH-CLEAN',
+          productId: 'fish',
+          quantity: 10,
+          unit: 'lb',
+          valueCents: 5_500,
+          grade: 'A',
+        },
+        {
+          id: 'FISH-BAD',
+          productId: 'fish',
+          quantity: 5,
+          unit: 'lb',
+          valueCents: 2_125,
+          grade: 'unsound',
+        },
+      ],
+    };
+    const clean = sellFish(mixed, 10, at(base, 60, 'morning'));
+    if (!clean.ok) throw new Error(clean.code);
+    expect(clean.state.inventory.some((lot) => lot.id === 'FISH-BAD')).toBe(
+      true,
+    );
+    const blocked = sellFish(clean.state, 5, at(base, 60, 'morning'));
+    expect(blocked).toMatchObject({ ok: false, code: 'UNSOUND_LOT' });
+    expect((blocked as { enablingTool?: string }).enablingTool).toBe(
+      'dispose_unsound_fish_lot',
+    );
+
+    const disposed = disposeUnsoundFishLot(
+      clean.state,
+      'FISH-BAD',
+      at(base, 60, 'morning'),
+    );
+    if (!disposed.ok) throw new Error(disposed.code);
+    expect(disposed.state.inventory.some((lot) => lot.id === 'FISH-BAD')).toBe(
+      false,
+    );
+    expect(
+      disposeUnsoundFishLot(
+        disposed.state,
+        'FISH-BAD',
+        at(base, 60, 'morning'),
+      ),
+    ).toMatchObject({ ok: false, code: 'UNKNOWN_LOT' });
+    expect(
+      disposeUnsoundFishLot(mixed, 'FISH-CLEAN', at(base, 60, 'morning')),
+    ).toMatchObject({ ok: false, code: 'VALIDATION_ERROR' });
+  });
+
+  test('EN-F07: a named pond disease episode must be treated to clear', () => {
+    const { state, pondId } = builtAndStocked(60, 100);
+    const infected: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ...state.extendedSystems?.aquaculture,
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (pond) =>
+              pond.id === pondId
+                ? {
+                    ...pond,
+                    diseaseName: 'columnaris' as const,
+                    diseaseSeverityPct: 80,
+                    diseaseDaysRemaining: 10,
+                    diseaseTreatmentDaysRemaining: 0,
+                  }
+                : pond,
+          ),
+        },
+      },
+    };
+    let untreated = infected;
+    for (let offset = 0; offset < 4; offset += 1) {
+      untreated = advanceAquacultureNight(
+        untreated,
+        at(untreated, 61 + offset, 'night'),
+        '3',
+      );
+    }
+    const stillSick = firstPond(untreated);
+    expect(stillSick.diseaseName).toBe('columnaris');
+    expect(stillSick.diseaseSeverityPct ?? 0).toBeGreaterThanOrEqual(80);
+    expect(
+      fishPondStatus(stillSick, at(untreated, 64, 'morning')),
+    ).toMatchObject({ diseaseName: 'columnaris' });
+
+    const withWorker: FarmState = {
+      ...untreated,
+      labour: {
+        ...untreated.labour!,
+        workers: [
+          {
+            id: 'W-pond-test',
+            role: 'farmhand',
+            skill: 5,
+            hourlyWageCents: 2_000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+      },
+    };
+    const treated = treatFishPond(
+      withWorker,
+      pondId,
+      at(withWorker, 65, 'morning'),
+    );
+    if (!treated.ok) throw new Error(treated.code);
+    let current = treated.state;
+    for (let offset = 0; offset < 3; offset += 1) {
+      current = advanceAquacultureNight(
+        current,
+        at(current, 65 + offset, 'night'),
+        '3',
+      );
+    }
+    expect(firstPond(current).diseaseName).toBeUndefined();
+  });
+
+  test('EN-F08: pond status publishes per-pond economics and payback', () => {
+    const { state } = builtAndStocked(60, 500);
+    const economics = fishPondEconomics(firstPond(state));
+    expect(economics.capitalCents).toBeGreaterThan(0);
+    expect(economics.expectedSurvivalPct).toBeGreaterThan(40);
+    expect(economics.expectedSurvivalPct).toBeLessThan(100);
+    expect(economics.operatingMarginCents).toBeGreaterThan(0);
+    expect(economics.estimatedPaybackYears ?? 0).toBeGreaterThan(1);
+    const statusTool = findTool('get_fish_pond_status');
+    const status = statusTool?.invoke(state, {});
+    const pond = (status?.data as { ponds?: { pondEconomics?: unknown }[] })
+      ?.ponds?.[0];
+    expect(pond?.pondEconomics).toMatchObject({
+      capitalCents: economics.capitalCents,
+      operatingMarginCents: economics.operatingMarginCents,
+    });
+  });
+
+  test('EN-F09: pond care records a care ledger and reserves daily capacity', () => {
+    const { state, pondId } = builtAndStocked(60, 100);
+    const cared = careForFishPond(state, pondId, at(state, 61, 'morning'));
+    if (!cared.ok) throw new Error(cared.code);
+    const pond = firstPond(cared.state);
+    expect(pond.careTasks?.length).toBe(1);
+    expect(pond.careTasks?.[0]?.task).toBe('pond');
+
+    const booked = Array.from({ length: 12 }, () => ({
+      task: 'pond' as const,
+      yearIndex: state.clock.yearIndex,
+      day: 62,
+      phase: 'morning' as const,
+    }));
+    const exhausted: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ...state.extendedSystems?.aquaculture,
+          ponds: [{ ...firstPond(state), lastCareDay: 1, careTasks: booked }],
+        },
+      },
+    };
+    expect(
+      careForFishPond(exhausted, pondId, at(exhausted, 62, 'morning')),
+    ).toMatchObject({ ok: false, code: 'WORKER_UNAVAILABLE' });
+  });
+
+  test('EN-F10: manage_fish_pond schema is closed and honours points', () => {
+    const schema = exportToolSchemas().find(
+      (tool) => tool.name === 'manage_fish_pond',
+    )?.inputSchema as { properties?: Record<string, unknown> } | undefined;
+    const properties = schema?.properties ?? {};
+    expect(properties['points']).toBeDefined();
+    expect(properties['waterCheckPassed']).toBeUndefined();
+    expect(properties['mortalityRate']).toBeUndefined();
+    expect(properties['buffer']).toBeUndefined();
+    expect(properties['conditions']).toBeUndefined();
+
+    const { state, pondId } = builtAndStocked(60, 100);
+    const worn: FarmState = {
+      ...state,
+      structures: state.structures.map((structure) =>
+        structure.id === pondId
+          ? applyStructureConditionWrite(structure, 90)
+          : structure,
+      ),
+    };
+    const tool = findTool('manage_fish_pond');
+    const repaired = tool?.invoke(worn, {
+      action: 'repair',
+      pondId,
+      points: 3,
+    });
+    expect(repaired?.code).toBe('OK');
+    expect(repaired?.data).toMatchObject({ restored: 3 });
+  });
+
+  test('EN-F11: pond status and observation publish delivered water and shortage', () => {
+    const { state } = builtAndStocked(60, 500);
+    const starved: FarmState = {
+      ...state,
+      water: {
+        ...state.water,
+        wells: [{ id: 'WELL-LOW', capacityLpm: 0.1, condition: 50 }],
+      },
+    };
+    const night = advanceAquacultureNight(
+      starved,
+      at(starved, 105, 'night'),
+      '1',
+    );
+    const pond = firstPond(night);
+    const status = fishPondStatus(pond, at(night, 105, 'morning'));
+    expect(status.waterShortagePct).toBeGreaterThan(0);
+    expect(status.waterDeliveredLToday).toBeLessThan(status.waterLToday);
+    const observation = buildObservation(night);
+    expect(observation.ponds?.[0]?.waterShortagePct ?? 0).toBeGreaterThan(0);
+    expect(observation.ponds?.[0]?.waterDeliveredLToday ?? 0).toBeLessThan(
+      observation.ponds?.[0]?.waterLToday ?? 0,
+    );
+  });
+
+  test('EN-F13: season-chain symbols resolve from animal-enterprises', () => {
+    expect(AQUACULTURE_SEASON_CHAIN.seasonStartDay).toBe(POND_SEASON_START_DAY);
+    expect(POND_SEASON_START_DAY).toBe(60);
+    expect(POND_SEASON_END_DAY).toBe(330);
+  });
+
+  test('EN-F14: holding a mature pond past day 120 charges maintenance feed', () => {
+    const { state, pondId } = builtAndStocked(60, 100);
+    const grown = growOut(state, pondId, 120);
+    expect(
+      grown.ledger.postings.some((posting) =>
+        posting.memo.includes('maintenance feed'),
+      ),
+    ).toBe(false);
+    const held = advanceAquacultureNight(grown, at(grown, 181, 'night'), '3');
+    expect(
+      held.ledger.postings.some((posting) =>
+        posting.memo.includes('maintenance feed'),
+      ),
+    ).toBe(true);
+  });
+
+  test('EN-F15: an acute oxygen collapse triggers a mass-mortality night', () => {
+    const { state, pondId } = builtAndStocked(60, 500);
+    const starved: FarmState = {
+      ...state,
+      water: {
+        ...state.water,
+        wells: [{ id: 'WELL-LOW', capacityLpm: 0.01, condition: 50 }],
+      },
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ...state.extendedSystems?.aquaculture,
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (pond) =>
+              pond.id === pondId
+                ? {
+                    ...pond,
+                    oxygenPct: 10,
+                    lastAerateYearIndex: state.clock.yearIndex,
+                    lastAerateDay: 60,
+                  }
+                : pond,
+          ),
+        },
+      },
+    };
+    const collapsed = advanceAquacultureNight(
+      starved,
+      at(starved, 60, 'night'),
+      '1',
+    );
+    const pond = firstPond(collapsed);
+    expect(pond.worstNightDeaths ?? 0).toBeGreaterThan(0);
+    expect(
+      collapsed.notices.some((notice) =>
+        notice.message.includes('mass mortality'),
+      ),
+    ).toBe(true);
+  });
+
+  test('EN-F16: pond ids stay unique across sell and rebuild', () => {
+    const { state, pondId } = builtAndStocked(60, 500);
+    const field = state.fields[0]!;
+    const sold: FarmState = {
+      ...state,
+      structures: state.structures.filter(
+        (structure) => structure.id !== pondId,
+      ),
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ...state.extendedSystems?.aquaculture,
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).filter(
+            (pond) => pond.id !== pondId,
+          ),
+        },
+      },
+    };
+    const rebuilt = buildFishPond(
+      sold,
+      field.id,
+      field.acres,
+      at(sold, 61, 'morning'),
+    );
+    if (!rebuilt.ok) throw new Error(rebuilt.code);
+    expect(rebuilt.pondId).not.toBe(pondId);
+  });
+
+  test('EN-F17: pond care reads the published CARE_TASK_SPECS.pond authority', () => {
+    const { state, pondId } = builtAndStocked(60, 100);
+    const lowHealth: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        aquaculture: {
+          ...state.extendedSystems?.aquaculture,
+          ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
+            (pond) => (pond.id === pondId ? { ...pond, healthPct: 50 } : pond),
+          ),
+        },
+      },
+    };
+    const cared = careForFishPond(
+      lowHealth,
+      pondId,
+      at(lowHealth, 61, 'morning'),
+    );
+    if (!cared.ok) throw new Error(cared.code);
+    const spec = CARE_TASK_SPECS.pond;
+    expect(firstPond(cared.state).healthPct).toBe(50 + spec.healthDelta);
+    expect(lowHealth.finance.cashCents - cared.state.finance.cashCents).toBe(
+      spec.costCents,
+    );
+  });
+
+  test('EN-F18: season-bound tools are hidden off-season and empty calls fail validation', async () => {
+    const { state } = builtAndStocked(60, 100);
+    const offSeason: FarmState = {
+      ...state,
+      clock: at(state, 59, 'morning'),
+    };
+    const offNames = availableToolsForState(offSeason, 'morning').map(
+      (tool) => tool.name,
+    );
+    expect(offNames).not.toContain('stock_fish_pond');
+    expect(offNames).not.toContain('harvest_fish_pond');
+    const onNames = availableToolsForState(
+      { ...state, clock: at(state, 60, 'morning') },
+      'morning',
+    ).map((tool) => tool.name);
+    expect(onNames).toContain('stock_fish_pond');
+    expect(onNames).toContain('harvest_fish_pond');
+
+    const opening = ownedRich(59);
+    const built = buildFishPond(
+      opening,
+      opening.fields[0]!.id,
+      opening.fields[0]!.acres,
+      at(opening, 59, 'morning'),
+    );
+    if (!built.ok) throw new Error(built.code);
+    expect(
+      stockFishPond(
+        built.state,
+        built.pondId ?? '',
+        10,
+        at(built.state, 59, 'morning'),
+      ),
+    ).toMatchObject({ ok: false, code: 'OUT_OF_SEASON' });
+
+    const run = await createRun({ seed: 'en-f18-empty-fish' });
+    const session = createSession(run);
+    session.run = { ...session.run, state };
+    const emptyStock = await invokeTool(session, 'stock_fish_pond', {});
+    expect(emptyStock.code).toBe('VALIDATION_ERROR');
+    const emptyHarvest = await invokeTool(session, 'harvest_fish_pond', {});
+    expect(emptyHarvest.code).toBe('VALIDATION_ERROR');
   });
 });

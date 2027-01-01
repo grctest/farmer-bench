@@ -59,6 +59,23 @@ describe('run facade', () => {
     }
   });
 
+  test('migrates legacy snapshots that omit the runConfig block', async () => {
+    const catalog = await loadCatalogBundle();
+    const initial = await createRun({
+      seed: 'restore-legacy-config',
+      catalog,
+    });
+    const legacyState = structuredClone(initial.state);
+    delete (legacyState as { runConfig?: unknown }).runConfig;
+    const restored = await restoreRun({
+      seed: initial.seed,
+      state: legacyState,
+      catalogHash: initial.catalogHash,
+      catalog,
+    });
+    expect(restored.state.runConfig).toEqual(initial.state.runConfig);
+  });
+
   test('rejects snapshots from a different catalog', async () => {
     const catalog = await loadCatalogBundle();
     const run = await createRun({ seed: 'restore-catalog-test', catalog });

@@ -1,5 +1,255 @@
 [
   {
+    "name": "reinstate_certification",
+    "description": "Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status, filed records and premium are restored immediately. Reinstatement does not clear the current crop year's audit outcome: the claim is not re-audited or re-suspended for the same year, and records still have to be filed before the next year's audit.",
+    "domain": "compliance",
+    "action": "reinstate_certification",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "reinstate_certificationInput",
+      "description": "Lift a failed-audit certification suspension in-season for a published reinstatement fee. The application must be suspended; on success the certified status, filed records and premium are restored immediately. Reinstatement does not clear the current crop year's audit outcome: the claim is not re-audited or re-suspended for the same year, and records still have to be filed before the next year's audit.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "application_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "application_method": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "claimId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clearStandstill": {
+          "type": "boolean"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "dairyStatus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dairy_status": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "filed": {
+          "type": "boolean"
+        },
+        "filedDocuments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "filed_acres": {
+          "type": "number"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premiumChannel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rainNextTicks": {
+          "type": "number"
+        },
+        "seasonId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "reinstate_certificationOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "file_labour_compliance",
+    "description": "File an employment record (minimum_wage_report, guest_worker_plan, pesticide_applicator_filing). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
+    "domain": "compliance",
+    "action": "file_labour_compliance",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "file_labour_complianceInput",
+      "description": "File an employment record (minimum_wage_report, guest_worker_plan, pesticide_applicator_filing). Late filings are priced immediately. Everyone is assumed of full working age, so there are no child-labour filings.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "certificateOnFile": {
+          "type": "boolean"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "fall_plan": {
+          "type": "object",
+          "properties": {
+            "form": {
+              "type": "string"
+            },
+            "rateLbNPerAcre": {
+              "type": "number"
+            },
+            "applicationDay": {
+              "type": "number"
+            },
+            "soilTempC": {
+              "type": "number"
+            },
+            "inhibitorUsed": {
+              "type": "boolean"
+            },
+            "springPrecipMm": {
+              "type": "number"
+            }
+          },
+          "additionalProperties": true
+        },
+        "filing_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "monthsLate": {
+          "type": "number"
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "file_labour_complianceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "buy_ppe",
     "description": "Buy PPE stock (respirator, gloves, goggles, hearing, cut_gloves, applicator_respirator, fall_harness) that lowers the hazard rate for dangerous farm work; applicator_respirator is required to bind a spray order, and fall_harness satisfies the confined-space entry harness gate.",
     "domain": "compliance",
@@ -12,11 +262,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "PPE": {
-          "type": "string"
-        },
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cullRate": {
           "type": "number"
@@ -64,30 +312,30 @@
           "type": "number"
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "ppe": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "ppeStock": {
           "type": "number",
           "minimum": 0
         },
         "ppe_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "quantity": {
           "type": "number"
         },
         "quantityL": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "rate": {
           "type": "number"
@@ -96,12 +344,11 @@
           "type": "number"
         },
         "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "rate_card_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rates": {
           "type": "array",
@@ -125,20 +372,22 @@
           }
         },
         "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "spray_now_override": {
           "type": "boolean"
         },
         "troughSpaces": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -179,11 +428,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -191,20 +452,40 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

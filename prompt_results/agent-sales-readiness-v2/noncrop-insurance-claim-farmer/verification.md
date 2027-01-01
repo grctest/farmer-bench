@@ -67,3 +67,32 @@ Not run: a full 365-day Season loop (capped per the audit instruction).
 - No files outside `prompt_results/agent-sales-readiness-v2/noncrop-insurance-claim-farmer/`
   were modified (probe scripts lived in `/tmp`).
 
+## Post-implementation verification (2026-12-31)
+
+Scoped checks run after the F1–F10 remediation (all commands from the repo
+root; no full-suite, full-season or golden regeneration run).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/noncrop-sales-readiness-v2.test.ts` | **PASS** — 8 pass, 0 fail (new F1–F10 regression suite) |
+| `bun test tests/unit/engine/noncrop-agent-readiness-v6.test.ts` | **PASS** — 19 pass, 0 fail |
+| `bun test tests/unit/engine/enh-noncrop-insurance.test.ts` | **PASS** — 5 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-08.test.ts tests/unit/engine/enh-slice-08b.test.ts -t "coinsurance\|quote exposes terms"` | **PASS** — 3 pass, 0 fail (focused; unrelated file sections were filtered out) |
+| `bun test tests/unit/engine/insurance-night-wiring.test.ts -t "non-crop"` | **PASS** — 5 pass, 0 fail |
+| `bun test tests/unit/engine/insurance-rf17-loss-derivation.test.ts` | **PASS** — 5 pass, 0 fail |
+| `bun test tests/unit/engine/insurance-readiness-fixes.test.ts -t "non-crop recovery cap"` | **PASS** — 3 pass, 0 fail |
+| `bun test tests/unit/engine/v3-finance-wiring.test.ts` | **PASS** — 15 pass, 0 fail (stale `'other'` rate test updated) |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | **PASS** — 21 pass, 0 fail |
+| `bun test tests/unit/tools/tier0-economic-exploits.test.ts -t "non-crop quote"` | **PASS** — 2 pass, 0 fail |
+| `bunx biome check <all touched source + test files>` | **0 errors** in touched files (fixed formatting/import-order; only pre-existing warnings remain) |
+| `bun run types` (`tsc --noEmit`) | **Environment-limited** — did not finish within a 90s bounded run on this shared machine and was terminated (`SIGTERM`); scoped Bun tests cover the changed paths |
+
+Notes:
+
+- Existing unrelated failures in `enh-slice-08b` / `insurance-night-wiring` /
+  `insurance-readiness-fixes` (`INVALID_ACRES` in unrelated `enroll_insurance`
+  RMA cases) are pre-existing and outside this report's scope; the non-crop
+  cases in those files pass.
+- Golden/reference artifacts were not regenerated per the task instruction.
+
+

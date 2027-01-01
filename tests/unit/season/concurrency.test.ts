@@ -45,7 +45,12 @@ describe('season robustness', () => {
         }
         return quiet();
       },
-      { maxRoundsPerPhase: 1, maxParallelRuns: 2, daysPerAttempt: 1 },
+      {
+        maxRoundsPerPhase: 1,
+        maxParallelRuns: 2,
+        daysPerAttempt: 1,
+        preflight: false,
+      },
     );
     // The crashed attempt plus its one same-seed replacement.
     expect(result.manifests).toHaveLength(3);
@@ -70,6 +75,24 @@ describe('season robustness', () => {
         ?.status,
     ).toBe('failed');
     expect(result.effectiveMaxParallelRuns).toBe(2);
+  }, 120_000);
+
+  test('an adapter construction failure aborts at preflight before any attempt', async () => {
+    const planned = attempts(['model-ok', 'model-crash']);
+    const provider = new ScriptedProvider(() => ({ calls: [] }));
+    await expect(
+      orchestrateSeason(
+        planned,
+        (modelKey) => {
+          if (modelKey === 'model-crash') {
+            throw new Error('adapter construction exploded');
+          }
+          return provider;
+        },
+        { maxRoundsPerPhase: 1, maxParallelRuns: 2, daysPerAttempt: 1 },
+      ),
+    ).rejects.toThrow(/Provider preflight failed before any attempt/);
+    expect(provider.invocations).toBe(0);
   }, 120_000);
 
   test('telemetry request IDs are unique across concurrent attempts', async () => {

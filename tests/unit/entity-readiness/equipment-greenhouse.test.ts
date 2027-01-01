@@ -468,7 +468,7 @@ describe('GH-04 sticky-card scouting is consumed', () => {
       resultCode(
         scoutGreenhouse(enabledState, built.fieldId, enabledState.clock, SEED),
       ),
-    ).toBe('PREREQUISITE');
+    ).toBe('ENABLING_TOOL_REQUIRED');
     const noPest: FarmState = {
       ...enabledState,
       fields: enabledState.fields.map((field) =>

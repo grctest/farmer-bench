@@ -7,7 +7,12 @@ import {
   PHASES,
   type Phase,
 } from '../../../src/farmbench/engine/clock.ts';
-import { contractorWeekQuote } from '../../../src/farmbench/engine/contractor-capacity.ts';
+import {
+  bookedCrewDaysForWeek,
+  CONTRACTOR_QUOTE_WEEKS,
+  CONTRACTOR_SERVICE_LABELS,
+  contractorWeekQuote,
+} from '../../../src/farmbench/engine/contractor-capacity.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   settleDueContractorBookings,
@@ -19,7 +24,9 @@ import type { ScheduledItemState } from '../../../src/farmbench/engine/state/rec
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
+import { CONTRACTOR_SERVICES } from '../../../src/farmbench/tools/registry/machinery.ts';
 import {
+  availableToolsForState,
   exportToolSchemas,
   findTool,
 } from '../../../src/farmbench/tools/registry.ts';
@@ -27,11 +34,19 @@ import {
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-drilling]]
 const SEED = 'contractors-custom-drilling';
 const run = await createRun({ seed: SEED });
-const base = run.state;
 const catalog = await loadCatalogBundle();
-const maybeField = base.fields[0];
+const maybeField = run.state.fields[0];
 if (maybeField === undefined) throw new Error('run has no hireable field');
-const field: FarmState['fields'][number] = maybeField;
+// A drill hire settles the field's whole authoritative acreage (four crew-days
+// for the 40-acre fixture), so the market fixture is the regional-only pool:
+// the shared NPC arena's 55% drawdown would leave no bookable week-6 slot for
+// a whole-field booking.
+const base: FarmState = {
+  ...run.state,
+  competitors: { ...run.state.competitors, competitors: [] },
+};
+const field: FarmState['fields'][number] = base
+  .fields[0] as FarmState['fields'][number];
 
 function clockOn(
   state: FarmState,
@@ -74,7 +89,7 @@ function bookDrill(
       service: 'drill',
       fieldId: field.id,
       startDay: 43,
-      endDay: 50,
+      endDay: 49,
       acres: 10,
       ...args,
     },
@@ -136,7 +151,7 @@ function plantWithBooking(booked: FarmState, bookingId: string, day = 45) {
   return result;
 }
 
-function completedPlantState(planted: FarmState, day = 50): FarmState {
+function completedPlantState(planted: FarmState, day = 49): FarmState {
   return {
     ...planted,
     clock: clockOn(planted, day, 'night'),
@@ -207,9 +222,13 @@ describe('custom-drilling contractor readiness', () => {
     expect(settled.scheduled.some((entry) => entry.id === bookingId)).toBe(
       false,
     );
-    expect(
-      settled.fields.find((candidate) => candidate.id === field.id)?.cropStand,
-    ).toBeUndefined();
+    // The contractor-bound plant is the stand: settlement charges the locked
+    // cost once and never re-applies the planting (plantingDay stays day 45).
+    const stand = settled.fields.find(
+      (candidate) => candidate.id === field.id,
+    )?.cropStand;
+    expect(stand?.cropId).toBe('corn');
+    expect(stand?.plantingDay).toBe(45);
     assertStateInvariants(settled);
   });
 
@@ -218,8 +237,8 @@ describe('custom-drilling contractor readiness', () => {
     const bookingId = bookingIdOf(booked);
     const night: FarmState = {
       ...booked.state,
-      clock: clockOn(booked.state, 50, 'night'),
-      workOrders: [...booked.state.workOrders, unrelatedPlantOrder('F-999')],
+      clock: clockOn(booked.state, 49, 'night'),
+      workOrders: [...booked.state.workOrders, unrelatedPlantOrder(field.id)],
     };
     const settled = settleDueContractorBookings(night, night.clock, SEED);
     expect(settled.finance.cashCents).toBe(night.finance.cashCents);
@@ -244,7 +263,7 @@ describe('custom-drilling contractor readiness', () => {
     const booked = bookDrill();
     const night: FarmState = {
       ...booked.state,
-      clock: clockOn(booked.state, 50, 'night'),
+      clock: clockOn(booked.state, 49, 'night'),
       workOrders: [
         ...booked.state.workOrders,
         unrelatedPlantOrder(field.id, 0),
@@ -331,7 +350,7 @@ describe('custom-drilling contractor readiness', () => {
     expect(scoreOf(settled)).toBe(scoreOf(night) + 2);
   });
 
-  test('CD-03 get_shared_market publishes the source and eight drill weeks', () => {
+  test('CD-03 get_shared_market publishes the source and nine drill weeks', () => {
     const withArena: FarmState = {
       ...base,
       competitors: {
@@ -343,7 +362,7 @@ describe('custom-drilling contractor readiness', () => {
     const block = arena['contractor'] as {
       readonly weeks: readonly unknown[];
     };
-    expect(block.weeks).toHaveLength(8);
+    expect(block.weeks).toHaveLength(CONTRACTOR_QUOTE_WEEKS);
     const regional: FarmState = {
       ...base,
       competitors: { ...base.competitors, competitors: [] },
@@ -352,7 +371,7 @@ describe('custom-drilling contractor readiness', () => {
     expect(seeded['contractorSource']).toBe('seeded_regional_market');
     expect(
       (seeded['contractor'] as { readonly weeks: readonly unknown[] }).weeks,
-    ).toHaveLength(8);
+    ).toHaveLength(CONTRACTOR_QUOTE_WEEKS);
   });
 
   test('CD-04 read publishers agree on adjusted remaining capacity', () => {
@@ -438,10 +457,14 @@ describe('custom-drilling contractor readiness', () => {
     expect(booking?.fieldId).toBe(field.id);
     expect(booking?.weekIndex).toBe(6);
     expect(booking?.quotedRatePerAcre).toBeGreaterThan(0);
-    expect(observed.contractor.quotes?.drill?.weeks).toHaveLength(8);
+    expect(observed.contractor.quotes?.drill?.weeks).toHaveLength(
+      CONTRACTOR_QUOTE_WEEKS,
+    );
     const empty = buildObservation(base, { seed: SEED });
     expect(empty.contractor.bookings).toHaveLength(0);
-    expect(empty.contractor.quotes?.drill?.weeks).toHaveLength(8);
+    expect(empty.contractor.quotes?.drill?.weeks).toHaveLength(
+      CONTRACTOR_QUOTE_WEEKS,
+    );
   });
 
   test('CD-09 caller-supplied rate inputs cannot create a below-market quote', () => {
@@ -472,7 +495,7 @@ describe('custom-drilling contractor readiness', () => {
     const booked = bookDrill(base, {
       boundaryId: 'north-4',
       grade: 'A',
-      endDay: 50,
+      endDay: 49,
     });
     const item = booked.state.scheduled.find(
       (entry) => entry.id === bookingIdOf(booked),
@@ -480,11 +503,11 @@ describe('custom-drilling contractor readiness', () => {
     expect(item?.kind).toBe(CONTRACTOR_BOOKING_KIND);
     expect(item?.contractorSpec?.boundaryId).toBe('north-4');
     expect(item?.contractorSpec?.grade).toBe('A');
-    expect(item?.contractorSpec?.endDay).toBe(50);
+    expect(item?.contractorSpec?.endDay).toBe(49);
     expect(item?.contractorSpec?.ratePerAcreCents).toBe(item?.ratePerAcreCents);
     const bare: FarmState = {
       ...base,
-      clock: clockOn(base, 50, 'night'),
+      clock: clockOn(base, 49, 'night'),
       scheduled: [
         {
           id: 'CONTRACTOR-drill-legacy-1',
@@ -505,5 +528,310 @@ describe('custom-drilling contractor readiness', () => {
       ),
     ).toBe(true);
     expect(settled.finance.cashCents).toBe(bare.finance.cashCents);
+  });
+
+  test('F-01 a booked drill completes with no owned plant-capable machine', () => {
+    const booked = bookDrill();
+    const bookingId = bookingIdOf(booked);
+    const withoutPlanter: FarmState = {
+      ...withSeedInventory(booked.state),
+      clock: clockOn(booked.state, 45),
+      machinery: {
+        ...booked.state.machinery,
+        machines: booked.state.machinery.machines.filter(
+          (machine) => machine.machineId !== 'planter_8row',
+        ),
+      },
+    };
+    expect(
+      withoutPlanter.machinery.machines.some(
+        (machine) => machine.machineId === 'planter_8row',
+      ),
+    ).toBe(false);
+    const planted = invoke(
+      'plant_field',
+      {
+        fieldId: field.id,
+        cropId: 'corn',
+        seedUnits: 33_500 * field.acres,
+        contractorBookingId: bookingId,
+      },
+      withoutPlanter,
+      { seed: SEED, catalog },
+    );
+    expect(planted.code).toBe('OK');
+    const order = planted.state.workOrders.at(-1);
+    expect(order?.machineId).toBe('CONTRACTOR');
+    expect(order?.operatorId).toBe('CONTRACTOR');
+    expect(order?.effectData?.kind).toBe('plant_crop');
+  });
+
+  test('F-02 a fulfilled drill cannot be cancelled for the 25% penalty', () => {
+    const booked = bookDrill();
+    const bookingId = bookingIdOf(booked);
+    const planted = plantWithBooking(booked.state, bookingId);
+    const completed = completedPlantState(planted.state);
+    const refused = invoke(
+      'cancel_contractor_booking',
+      { bookingId },
+      completed,
+    );
+    expect(refused.code).toBe('BOOKING_ALREADY_ENABLED');
+    expect(dataOf(refused)['penaltyCents']).toBe(0);
+    expect(refused.state.finance.cashCents).toBe(completed.finance.cashCents);
+    expect(
+      refused.state.scheduled.some((entry) => entry.id === bookingId),
+    ).toBe(true);
+    expect(scoreOf(refused.state)).toBe(scoreOf(completed));
+  });
+
+  test('F-03 a published drill quote is the rate the booking locks', () => {
+    const state: FarmState = {
+      ...base,
+      reputation: {
+        ...base.reputation,
+        counterparties: {
+          ...base.reputation?.counterparties,
+          contractor: {
+            ...(base.reputation?.counterparties['contractor'] ?? {
+              score: 50,
+              jobs: 0,
+            }),
+            score: 100,
+          },
+        },
+      },
+    } as FarmState;
+    const market = dataOf(invoke('get_contractor_market', {}, state));
+    const row = (
+      market['quotes'] as readonly {
+        readonly service: string;
+        readonly weeks: readonly {
+          readonly quotedRateCents: number;
+        }[];
+      }[]
+    ).find((entry) => entry.service === 'drill');
+    const published = row?.weeks[6]?.quotedRateCents ?? 0;
+    expect(published).toBeGreaterThan(0);
+    const booked = invoke(
+      'hire_contractor',
+      {
+        service: 'drill',
+        fieldId: field.id,
+        startDay: 43,
+        endDay: 49,
+        acres: field.acres,
+        rateCentsPerAcre: published,
+      },
+      state,
+    );
+    expect(booked.code).toBe('OK');
+    expect(dataOf(booked)['quotedRatePerAcre']).toBe(published);
+    expect(dataOf(booked)['ratePerAcre']).toBe(published);
+    expect(dataOf(booked)['lockedCostCents']).toBe(published * field.acres);
+  });
+
+  test('F-12 written seed terms reject a mismatched enabling call', () => {
+    const booked = bookDrill(base, {
+      cropId: 'corn',
+      seedUnits: 33_500 * field.acres,
+      seedUnit: 'seeds/ac',
+    });
+    const bookingId = bookingIdOf(booked);
+    const wrongUnits = invoke(
+      'plant_field',
+      {
+        fieldId: field.id,
+        cropId: 'corn',
+        seedUnits: 1_000,
+        seedUnit: 'seeds/ac',
+        contractorBookingId: bookingId,
+      },
+      { ...withSeedInventory(booked.state), clock: clockOn(booked.state, 45) },
+      { seed: SEED, catalog },
+    );
+    expect(wrongUnits.code).toBe('BOOKING_TERM_MISMATCH');
+    const wrongUnit = invoke(
+      'plant_field',
+      {
+        fieldId: field.id,
+        cropId: 'corn',
+        seedUnits: 33_500 * field.acres,
+        seedUnit: 'seeds',
+        contractorBookingId: bookingId,
+      },
+      { ...withSeedInventory(booked.state), clock: clockOn(booked.state, 45) },
+      { seed: SEED, catalog },
+    );
+    expect(wrongUnit.code).toBe('BOOKING_TERM_MISMATCH');
+  });
+
+  test('F-14 cancelling a live booking is not external-labour gated', () => {
+    const booked = bookDrill();
+    const bookingId = bookingIdOf(booked);
+    const gated: FarmState = {
+      ...booked.state,
+      runConfig: { ...booked.state.runConfig, allowExternalLabor: false },
+    } as FarmState;
+    expect(
+      availableToolsForState(gated, 'morning').some(
+        (tool) => tool.name === 'cancel_contractor_booking',
+      ),
+    ).toBe(true);
+    expect(
+      availableToolsForState(gated, 'morning').some(
+        (tool) => tool.name === 'hire_contractor',
+      ),
+    ).toBe(false);
+    const cancelled = invoke('cancel_contractor_booking', { bookingId }, gated);
+    expect(cancelled.code).toBe('OK');
+    expect(scoreOf(cancelled.state)).toBe(scoreOf(gated) - 3);
+  });
+
+  test('F-04 shared-market blocks agree on drill capacity', () => {
+    const data = dataOf(
+      invoke('get_shared_market', { service: 'drill' }, base),
+    );
+    const block = data['contractor'] as {
+      readonly weeks: readonly {
+        readonly remainingCapacityPct: number;
+        readonly availableCrewDays: number;
+      }[];
+    };
+    const row = (
+      data['contractorCapacity'] as readonly {
+        readonly service: string;
+        readonly remainingCapacityPct: number;
+        readonly availableCrewDays: number;
+      }[]
+    ).find((entry) => entry.service === 'drill');
+    expect(row).toBeDefined();
+    expect(row?.remainingCapacityPct).toBe(
+      block.weeks[0]?.remainingCapacityPct,
+    );
+    expect(row?.availableCrewDays).toBe(block.weeks[0]?.availableCrewDays);
+  });
+
+  test('F-05 drill quote strip publishes the soil-temperature gate', () => {
+    const observed = buildObservation(base, { seed: SEED });
+    const drill = observed.contractor.quotes?.drill as
+      | {
+          readonly weeks: readonly {
+            readonly soilTempEligible?: boolean;
+            readonly minSoilTempC?: number;
+            readonly availableCrewDays: number;
+          }[];
+          readonly nextAvailableWeek: number | null;
+        }
+      | undefined;
+    expect(drill?.weeks).toHaveLength(CONTRACTOR_QUOTE_WEEKS);
+    for (const week of drill?.weeks ?? []) {
+      expect(typeof week.soilTempEligible).toBe('boolean');
+      expect(week.minSoilTempC).toBeGreaterThan(0);
+    }
+    const expected = (drill?.weeks ?? []).findIndex(
+      (week) => week.availableCrewDays >= 1 && week.soilTempEligible !== false,
+    );
+    const firstWeek =
+      (drill as { readonly firstWeek?: number } | undefined)?.firstWeek ?? 0;
+    expect(drill?.nextAvailableWeek).toBe(
+      expected < 0 ? null : firstWeek + expected,
+    );
+  });
+
+  test('F-06 observation publishes seed readiness for the booked drill', () => {
+    const booked = bookDrill(base, { cropId: 'corn' });
+    const bookingId = bookingIdOf(booked);
+    const observed = buildObservation(booked.state, { seed: SEED, catalog });
+    const row = observed.contractor.bookings.find(
+      (entry) => entry.id === bookingId,
+    ) as
+      | {
+          readonly seedReadiness?: {
+            readonly cropId: string;
+            readonly requiredSeedUnits: number | null;
+            readonly availableSeedUnits: number;
+            readonly seedAvailable: boolean | null;
+            readonly enablingTool: string | null;
+          };
+        }
+      | undefined;
+    expect(row?.seedReadiness?.cropId).toBe('corn');
+    expect(row?.seedReadiness?.seedAvailable).toBe(false);
+    expect(row?.seedReadiness?.enablingTool).toBe('order_input');
+    const stocked = buildObservation(withSeedInventory(booked.state), {
+      seed: SEED,
+      catalog,
+    });
+    const stockedRow = stocked.contractor.bookings.find(
+      (entry) => entry.id === bookingId,
+    ) as { readonly seedReadiness?: { readonly seedAvailable: boolean } };
+    expect(stockedRow?.seedReadiness?.seedAvailable).toBe(true);
+  });
+
+  test('F-11 CONTRACTOR_SERVICES is exported and carries drill once', () => {
+    expect(
+      CONTRACTOR_SERVICES.filter((service) => service === 'drill'),
+    ).toHaveLength(1);
+    expect(CONTRACTOR_SERVICE_LABELS.drill).toBe('Custom drilling');
+  });
+
+  test('F-09 a next-year drill booking is quoted against the next crop year', () => {
+    const late: FarmState = { ...base, clock: clockOn(base, 360) };
+    const booked = invoke(
+      'hire_contractor',
+      {
+        service: 'drill',
+        fieldId: field.id,
+        startDay: 5,
+        endDay: 11,
+      },
+      late,
+    );
+    expect(booked.code).toBe('OK');
+    expect(dataOf(booked)['dueYearIndex']).toBe(1);
+    const bookingId = bookingIdOf(booked);
+    const observed = buildObservation(booked.state, { seed: SEED });
+    const row = observed.contractor.bookings.find(
+      (entry) => entry.id === bookingId,
+    );
+    expect(row?.dueYearIndex).toBe(1);
+    expect(bookedCrewDaysForWeek(booked.state, 'drill', 0, 1)).toBeGreaterThan(
+      0,
+    );
+    expect(bookedCrewDaysForWeek(booked.state, 'drill', 0, 0)).toBe(0);
+  });
+
+  test('F-08 a multi-week window is gated per week', () => {
+    // Regional-only pool: week 0 holds 17 crew-days and week 1 holds 16, so a
+    // four-crew-day whole-field window across both weeks (2 + 2) books.
+    const booked = invoke(
+      'hire_contractor',
+      {
+        service: 'drill',
+        fieldId: field.id,
+        startDay: 2,
+        endDay: 14,
+        acres: field.acres,
+      },
+      base,
+    );
+    expect(booked.code).toBe('OK');
+    expect(dataOf(booked)['weekIndex']).toBe(0);
+    expect(dataOf(booked)['crewDays']).toBe(4);
+    // Week 7 is exhausted, so a week-6..7 window is refused even though the
+    // start week alone has room for the whole window total.
+    const refused = invoke(
+      'hire_contractor',
+      {
+        service: 'drill',
+        fieldId: field.id,
+        startDay: 43,
+        endDay: 50,
+        acres: field.acres,
+      },
+      base,
+    );
+    expect(refused.code).toBe('CONTRACTOR_UNAVAILABLE');
   });
 });

@@ -1,6 +1,9 @@
 # 01 — Orientation
 
-**Stage status: Partially functional.** The orientation reads exist and disclose
+**Post-remediation status (2026-12-31): Fully functional.** HWD-03 and HWD-08
+are implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Partially functional.** The orientation reads exist and disclose
 sessions, drench resistance, fridge temperature/excursions, vaccine efficacy,
 weights, condition and drench history. `manage_herd_work action=status` names
 the next session (with `enablingTool: 'manage_herd_work'`) when one is booked,

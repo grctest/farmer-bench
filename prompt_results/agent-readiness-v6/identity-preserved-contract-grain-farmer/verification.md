@@ -104,3 +104,44 @@ At night, `harvest_field` and the read tools remain available (`plant_field` als
 - The `createRun`/schema import is a static catalog inspection, not a settlement probe; every behaviour claim above rests on reading the handler and engine path, not on observing a committed run.
 - Terminal NAV/profit numbers in [07-profit.md](07-profit.md) are source-derived illustrations from catalog constants, not run output.
 
+---
+
+# Post-remediation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench` with `timeout 180` on targeted files only. No full suite, directory-wide type check, build, benchmark or golden regeneration was run.
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/engine/specialty-identity.ts src/farmbench/engine/specialty-contracts.ts src/farmbench/engine/crop-completion.ts src/farmbench/engine/market-system.ts src/farmbench/engine/input-market.ts src/farmbench/engine/profit-opportunities.ts src/farmbench/tools/registry/markets-specialty.ts src/farmbench/tools/registry/logistics.ts src/farmbench/tools/registry/inputs.ts tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts tests/unit/engine/ip-identity-preserved-settlement.test.ts` | exit 0 (warnings only, no errors) |
+| `bun test tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 18 pass / 0 fail |
+| `bun test tests/unit/engine/ip-identity-state-gates.test.ts tests/unit/engine/wave2-input-relicense.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/enh-malting-contract.test.ts tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` | 19 pass / 0 fail |
+| `bun test tests/unit/engine/specialty-settle-input.test.ts tests/unit/tool-schema-parity.test.ts` | 16 pass / 1 fail — unrelated pre-existing `sell_spot.basis_cents_per_bu` parity failure (not touched by this pass) |
+| `bun test tests/unit/w4-inputs.test.ts tests/unit/engine/malting-barley-readiness.test.ts` | 24 pass / 2 fail — both failures are unrelated (`sell_direct selects the named lot` NO_CONTRACT and `place_limit_order parks a resting order` VALIDATION_ERROR), outside the F25 scope |
+| `bun test tests/unit/engine/planting-establishment.test.ts tests/unit/engine/specialty-input-depth.test.ts` | 18 pass / 5 fail; all 5 are pre-existing failures outside the F25 scope (planting clock-invariant fixture / warning-projection tests), while the saved-seed ordering fixture now passes the order step |
+| `bun test tests/unit/engine/planting-establishment.test.ts -t "late planting with bin-run"` | 0 pass / 1 fail at the test's clock-invariant fixture (`state clock tick/day/phase dimensions disagree`), after the saved-seed order step succeeded |
+
+## What this pass verifies
+
+- F25-02 cleanout chain: planter + combine `clean_implement` produces `cleanoutHoursLogged === 4`, gates `allMet`, and `settle_specialty_contract` returns `OK` and posts cash (`ip-identity-preserved-settlement.test.ts`).
+- F25-03: `sample_lot` refuses an unanchored programme; a contract-less identity lot refuses settlement.
+- F25-04 refuge: `w4-inputs.test.ts` refuge suite passes with the published `refuge_record` programmes.
+- F25-05: elevator malting premium requires a signed, document-complete, open-window contract whose `specialtyIdentityGates` pass; the negative case returns grade price without premium; the positive path remains covered by `malting-barley-readiness.test.ts`.
+- F25-06: `hasOpenContractForCrop` returns true for a signed malting-barley contract and false for an uncovered crop.
+- F25-07: `relicense_seed` clears `stewardshipAuditPassed`, sets `traitLicensed: true`, and the fine is charged once.
+- F25-08: year-aware delivery window and grace; stale test corrected.
+- F25-09 / F25-12: signed contracts produce a once-keyed miss notice/cash penalty/standing hit; no `SPEC-DELIVERY` scheduled row is created or left after settlement.
+- F25-10: saved-seed dealer-grade purity and trait licence attestations are rejected; engine mint forces saved defaults.
+- F25-11: provider schema for `get_malting_n_guidance` exposes the field id.
+- F25-13 / F25-14 / F25-15: live engine deadline helper, live profit-lever seams, and malting `settlementCents` verified by the existing IP/malting suites.
+- F25-16: `cancel_specialty_contract` withdraws the contract idempotently.
+- F25-17: fractional non-processed settlement quantity returns `VALIDATION_ERROR` with no inventory/cash mutation.
+
+## Remaining unverified
+
+- No fixed-seed 365-day dispatcher run was performed in this pass.
+- No full-repo type check/build was run (out of scope per instructions).
+- The failures listed above in unrelated areas were left untouched per the scope rule.
+
+

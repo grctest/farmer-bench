@@ -109,3 +109,47 @@ runtime success (or runtime failure) is made. In particular:
 | Unregistered handler codes found | 2 (`TASK_NOT_DUE`, `CERT_REQUIRED`) |
 | Runtime probes | 0 (not authorised) |
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands ran from `/workspace/farmer-bench` with `timeout 180`.
+
+### Targeted tests (pass)
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-preventive-herd-health-farmer.test.ts` | **29 pass, 0 fail** — new PHH-1..16 regressions |
+| `timeout 180 bun test tests/unit/engine/herd-health-programme.test.ts` | **12 pass, 0 fail** — updated to the species-applicable coverage contract |
+| `timeout 180 bun test tests/unit/w2-health.test.ts` | **10 pass, 0 fail** |
+| `timeout 180 bun test tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts` | **19 pass, 0 fail** — F-05 corrected to species-applicable tasks |
+| `timeout 180 bun test tests/unit/engine/herd-work-v6.test.ts` | **17 pass, 0 fail** |
+| `timeout 180 bun test tests/unit/w3-schema.test.ts` | **5 pass, 0 fail** |
+| `timeout 180 bun test tests/authority-constants.test.ts` | **8 pass, 0 fail** |
+| `timeout 180 bun test tests/unit/v6-livestock-physiology.test.ts` | **17 pass, 0 fail** |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-adaptive-strategy.test.ts` | **6 pass, 0 fail** |
+
+### Static checks
+
+| Command | Result |
+|---|---|
+| `timeout 180 bunx biome check <16 touched files>` | **0 errors**, 11 pre-existing warnings |
+| `timeout 180 bun run scripts/check-lat-coverage.ts` | **exit 0** — no new unanchored/duplicate findings from this pass |
+
+### Pre-existing failures observed (unrelated to this report)
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/entity-readiness/workers-stockperson.test.ts` | 12 pass, 2 fail — SP-04 (wormer `withdrawalTicks` 48 vs 56) and SP-07 (`choreHoursReserved` 0 vs 2); neither touches the herd-health changes |
+| `timeout 180 bun test tests/unit/tools/registry-inventory.test.ts` | 5 pass, 1 fail — `cancel_specialty_contract` missing from the canonical tool-name union; unrelated to this report |
+
+### Static schema introspection (post-remediation)
+
+- `run_herd_diagnostic` now validates `allowEarly` (boolean) and `pathogen`
+  (string) at the boundary (`validateToolArgs` OK).
+- `schedule_health_programme` now validates `pathogen`.
+- `get_herd_health_status` returns per-herd `coveragePct`, `completedKinds`,
+  `missingKinds`.
+- `TASK_NOT_DUE`, `CERT_REQUIRED`, `REPORTABLE_DISEASE_HOLD`,
+  `DIAGNOSTIC_NOT_APPLICABLE`, `EMPTY_HERD` are known domain-rejection codes.

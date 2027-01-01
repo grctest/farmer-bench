@@ -1,0 +1,217 @@
+{
+  "seed": "1",
+  "F01": {
+    "salesKeys": [
+      "deliveryEnforcementEnabled",
+      "deliveryEnablingTool",
+      "saleableLots",
+      "negotiation",
+      "auctionsDropped",
+      "landAuctions",
+      "credentials",
+      "buyerStanding",
+      "customHire",
+      "assetSales",
+      "elevator",
+      "buyerTerms",
+      "directChannels",
+      "processing",
+      "machineListingsDropped",
+      "saleableLotsDropped",
+      "inventoryLookupTool"
+    ],
+    "landAuctions": [
+      {
+        "lotId": "auction_crp_ready_sale",
+        "parcelId": "crp_ready_strip_35",
+        "kind": "sale",
+        "status": "open",
+        "openingBidCents": 6200000,
+        "reserveCents": 6300000,
+        "reserveCentsPerAcre": 180000,
+        "reserveSource": "catalog_land_value",
+        "bookCents": 6426000,
+        "isOpen": false,
+        "windowStatus": "upcoming",
+        "daysUntilOpen": 119,
+        "daysUntilClose": 134,
+        "topNeighbourBidCentsPerAcre": 183600,
+        "winAtCentsPerAcre": 183600,
+        "neighbourBidCount": 2,
+        "enablingTool": "bid_on_land_auction"
+      }
+    ],
+    "opportunity": {
+      "id": "land_auction",
+      "tool": "bid_on_land_auction",
+      "label": "Bid on a catalog land auction lot",
+      "requires": "cash and an upcoming or open auction window (rent reserve from soil/cycle, sale reserve from parcel land value)",
+      "enablingTool": "bid_on_land_auction"
+    },
+    "auctionCloseDeadlinesAtDay100": [
+      {
+        "id": "auction:close:auction_crp_ready_sale",
+        "daysUntil": 35,
+        "enablingTool": "bid_on_land_auction"
+      },
+      {
+        "id": "auction:close:auction_dads_place_sale",
+        "daysUntil": 35,
+        "enablingTool": "bid_on_land_auction"
+      }
+    ]
+  },
+  "F02": {
+    "cycle": 1,
+    "rentReserves": [
+      {
+        "id": "auction_hill_quarter_rent",
+        "soil": "C",
+        "reserveCentsPerAcre": 8922,
+        "engineReserveCentsPerAcre": 8922,
+        "reserveSource": "engine_soil_cycle",
+        "winAtCentsPerAcre": 9673
+      },
+      {
+        "id": "auction_river_bottom_rent",
+        "soil": "A",
+        "reserveCentsPerAcre": 17805,
+        "engineReserveCentsPerAcre": 17805,
+        "reserveSource": "engine_soil_cycle",
+        "winAtCentsPerAcre": 19304
+      },
+      {
+        "id": "auction_irrigated_rent",
+        "soil": "A+",
+        "reserveCentsPerAcre": 24371,
+        "engineReserveCentsPerAcre": 24371,
+        "reserveSource": "engine_soil_cycle",
+        "winAtCentsPerAcre": 26423
+      }
+    ]
+  },
+  "F03": [
+    {
+      "id": "auction_crp_ready_sale",
+      "reserveCentsPerAcre": 180000,
+      "reserveSource": "catalog_land_value",
+      "bookCents": 6426000
+    },
+    {
+      "id": "auction_dads_place_sale",
+      "reserveCentsPerAcre": 790000,
+      "reserveSource": "catalog_land_value",
+      "bookCents": 193392000
+    }
+  ],
+  "F06": {
+    "lotIds": [
+      "auction_hill_quarter_rent",
+      "auction_crp_ready_sale",
+      "auction_river_bottom_rent",
+      "auction_irrigated_rent",
+      "auction_dads_place_sale"
+    ],
+    "homePlaceListed": false
+  },
+  "F04": {
+    "code": "AUCTION_BELOW_RESERVE",
+    "rejectionCode": "BID_BELOW_ENGINE_RESERVE",
+    "suggestedBidCents": 8922,
+    "reserveCentsPerAcre": 8922
+  },
+  "F05": {
+    "code": "AUCTION_BELOW_RESERVE",
+    "rejectionCode": "BID_BELOW_CATALOG_RESERVE",
+    "reason": "caller bid is below the catalog land-value reserve",
+    "gateReserveSource": "catalog_reserve"
+  },
+  "F08": {
+    "bookCents": 6426000,
+    "winAtCentsPerAcre": 183600,
+    "topNeighbourBidCentsPerAcre": 183600,
+    "code": "OK",
+    "priceCents": 6426000,
+    "marketValueCents": 6426000,
+    "landNavDelta": 6426000,
+    "totalNavDelta": -250467
+  },
+  "F09": {
+    "keys": [
+      "acres",
+      "agentBidCents",
+      "auctionId",
+      "bidCents",
+      "bidSource",
+      "bidUnit",
+      "bids",
+      "cashAfterCents",
+      "clearingBidCents",
+      "closingCostsCents",
+      "commodityCycleIndex",
+      "engineQuoteCentsPerAcre",
+      "fieldId",
+      "gateReserveSource",
+      "ignoredArgs",
+      "kind",
+      "marketValueCents",
+      "maxBidCents",
+      "parcelId",
+      "priceCents",
+      "reason",
+      "reserveCents",
+      "reserveCentsPerAcre",
+      "topNeighbourBidCents",
+      "topNeighbourId",
+      "totalCents",
+      "won"
+    ],
+    "clearingBidCents": 6426000,
+    "topNeighbourBidCents": 6426000,
+    "bidUnit": "total_cents"
+  },
+  "F10": {
+    "code": "VALIDATION_ERROR",
+    "data": {
+      "bidCents": 27000.5,
+      "bidUnit": "cents_per_acre",
+      "reason": "bid must be a positive whole-cents integer",
+      "ignoredArgs": [],
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    }
+  },
+  "F13": {
+    "code": "OK",
+    "ignoredArgs": [
+      "priceCents",
+      "purchasePriceCents",
+      "salePriceCents"
+    ],
+    "reserveCentsPerAcre": 8922
+  },
+  "F11": {
+    "landlordScore": 52,
+    "leaseLandlordId": "landlord-hansen"
+  },
+  "F12": {
+    "leaseRentLiability": 2160000
+  },
+  "F07": {
+    "closedAuctionIds": [
+      "auction_crp_ready_sale",
+      "auction_dads_place_sale"
+    ],
+    "notices": [
+      "NOTICE-AUCTION-CLOSED-auction_crp_ready_sale",
+      "NOTICE-AUCTION-CLOSED-auction_dads_place_sale"
+    ]
+  },
+  "F14": {
+    "winCode": "OK",
+    "rentAtWin": 2160000,
+    "rentAfterYear1Day1": 2214000,
+    "rentAfterYear1Day215": 4428000,
+    "cashAfterYear1Day215": 5572000
+  }
+}

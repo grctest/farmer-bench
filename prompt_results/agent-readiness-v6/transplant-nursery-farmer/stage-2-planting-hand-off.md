@@ -52,3 +52,7 @@
 
 - F102-03 (Critical), F102-04 (Medium), F102-05 (Medium), F102-10 (Low).
 
+
+## Post-remediation status (2026-12-31)
+
+The findings touching this stage (F102-02 through F102-11) are implemented and verified; see `findings-and-fixes.md` → "Implementation status" for changed symbols and test evidence. The stage verdict above is preserved as the original pre-remediation snapshot.

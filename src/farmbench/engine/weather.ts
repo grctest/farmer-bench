@@ -8,6 +8,7 @@ import {
   calendarDateFromRunDay,
   DAYS_PER_CROP_YEAR,
   daysInMonth,
+  janDayOfYearFromRunDay,
   monthDayToOrdinal,
   runDayFromCalendarDate,
   seasonForRunDay,
@@ -20,6 +21,10 @@ export {
 } from './calibrated-weather.ts';
 
 import { bernoulli, normal, uniform } from '../core/rng.ts';
+import {
+  DRIFT_MIN_WIND_MS,
+  downwindBearingDeg,
+} from './application-constraints.ts';
 import {
   AMES_ANCHOR,
   amesSolarAnchorGapMm,
@@ -227,13 +232,17 @@ declare module './state/advanced-systems-state.ts' {
 // @lat: [[weather#Weather and climate#Forecasts]]
 /** Structured forecast interval exchanged between weather callers. */
 export interface ForecastInterval {
-  readonly variable?: ForecastVariable;
+  readonly variable?: WeatherForecastVariable;
   readonly p10: number;
   readonly p50: number;
   readonly p90: number;
 }
 
-export type ForecastVariable = keyof WeatherForecast['confidence'];
+/**
+ * Interval identity for weather-only forecast bands. Kept distinct from the
+ * price-inclusive submission vocabulary in `engine/info-state.ts`.
+ */
+export type WeatherForecastVariable = keyof WeatherForecast['confidence'];
 
 /**
  * Advisory basis stamped on forecast-typed observation fields (F-01-01 High).
@@ -280,6 +289,8 @@ export interface WeatherForecast {
     readonly et0Mm: ForecastInterval;
     readonly solarMj: ForecastInterval;
     readonly windMs: ForecastInterval;
+    /** Meteorological wind direction ("from" bearing) band; median is the point. */
+    readonly windDirectionDeg: ForecastInterval;
     readonly relativeHumidityPct: ForecastInterval;
   };
 }
@@ -499,10 +510,12 @@ export function convectiveCellForDay(
   return { xM, yM, intensity };
 }
 
-/** Mean clear-sky sine envelope, 8 + 12 * mean(sin) over a 365-day year. */
-const CLEAR_SKY_SOLAR_MEAN_MJ = 8 + 24 / Math.PI;
 /** Expected cloud attenuation folded into the anchor-normalized solar path. */
 const CLOUD_FACTOR_MEAN = 0.86;
+/** Summer solstice on the Jan-based calendar (June 21, non-leap). */
+const SOLAR_SUMMER_SOLSTICE_JAN_DAY = 172;
+/** Fractional annual swing of the clear-sky solar envelope around the anchor. */
+const SOLAR_SEASONAL_AMPLITUDE = 0.5;
 
 /**
  * Floor on clear-sky solar energy in MJ/m2/day.
@@ -512,10 +525,14 @@ const MIN_CLEAR_SKY_SOLAR_MJ = 2;
 
 /** Clear-sky solar envelope scaled to the Ames annual radiation anchor. */
 function clearSkySolarMj(day: number): number {
-  const raw = 8 + 12 * Math.sin((day / DAYS_PER_CROP_YEAR) * Math.PI);
+  const janDay = janDayOfYearFromRunDay(day);
+  const seasonal = Math.cos(
+    ((2 * Math.PI) / DAYS_PER_CROP_YEAR) *
+      (janDay - SOLAR_SUMMER_SOLSTICE_JAN_DAY),
+  );
   return Math.max(
     MIN_CLEAR_SKY_SOLAR_MJ,
-    raw * (AMES_ANCHOR.solarMjPerM2PerDay / CLEAR_SKY_SOLAR_MEAN_MJ),
+    AMES_ANCHOR.solarMjPerM2PerDay * (1 + SOLAR_SEASONAL_AMPLITUDE * seasonal),
   );
 }
 
@@ -530,24 +547,36 @@ export function dailyWeather(
   seed: string,
   day: number,
   regime: WeatherRegime = 'normal',
+  yearIndex = 0,
 ): DailyWeather {
   if (day < 1 || day > DAYS_PER_CROP_YEAR) {
     throw new RangeError(`day must be between 1 and ${DAYS_PER_CROP_YEAR}`);
   }
+  if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) {
+    throw new RangeError('year index must be a non-negative safe integer');
+  }
+  // Year 0 keeps the original (seed, day) stream coordinates so one-season
+  // golden weather stays bit-identical; later years draw a fresh season.
+  const streamSeed =
+    yearIndex === 0 ? seed : `${seed}\u0000weather-year:${yearIndex}`;
   const month = weatherMonthForRunDay(day);
   const monthlyNormal = MONTHLY_NORMALS[month - 1];
   const monthLength = daysInMonth(month);
   if (monthlyNormal === undefined) {
     throw new RangeError('invalid month');
   }
-  const u1 = uniform(seed, 'weather', day, 'day', 0);
-  const u3 = uniform(seed, 'weather', day, 'day', 2);
-  const u4 = uniform(seed, 'weather', day, 'day', 3);
+  const u1 = uniform(streamSeed, 'weather', day, 'day', 0);
+  const u3 = uniform(streamSeed, 'weather', day, 'day', 2);
+  const u4 = uniform(streamSeed, 'weather', day, 'day', 3);
   const tMean = (monthlyNormal.tMin + monthlyNormal.tMax) / 2;
-  const commonTemperatureOffset = persistentTemperatureOffset(seed, day, u4);
+  const commonTemperatureOffset = persistentTemperatureOffset(
+    streamSeed,
+    day,
+    u4,
+  );
   const tMaxC = monthlyNormal.tMax + commonTemperatureOffset + (u1 - 0.5) * 2;
   const tMinC = monthlyNormal.tMin + commonTemperatureOffset + (u3 - 0.5) * 2;
-  const wetState = wetStateForDay(seed, day, regime);
+  const wetState = wetStateForDay(streamSeed, day, regime);
   const band = precipitationBandForMonth(month);
   const bandExpectedMm =
     wetDayStationaryProbability(wetState.season) *
@@ -562,21 +591,22 @@ export function dailyWeather(
   const precipMm = wetState.wet
     ? Math.min(
         MAX_DAILY_PRECIP_MM,
-        Math.round(gammaPrecipMm(band, seed, day) * amountScale * 10) / 10,
+        Math.round(gammaPrecipMm(band, streamSeed, day) * amountScale * 10) /
+          10,
       )
     : 0;
   const et0Mm = Math.max(0.5, (tMean + 10) / 5 + 0.5 * u1);
   const cloudFactor =
     1 -
     0.45 * Math.min(1, precipMm / 12) -
-    0.15 * uniform(seed, 'weather', day, 'solar-cloud', 0);
+    0.15 * uniform(streamSeed, 'weather', day, 'solar-cloud', 0);
   const solarMj = Math.max(
     2,
     Math.round(
       ((clearSkySolarMj(day) * cloudFactor) / CLOUD_FACTOR_MEAN) * 10,
     ) / 10,
   );
-  const cell = convectiveCellForDay(seed, day);
+  const cell = convectiveCellForDay(streamSeed, day);
   const convectiveGust =
     wetState.wet && cell.intensity > 0.55
       ? 1 + (cell.intensity - 0.55) * 14
@@ -585,11 +615,11 @@ export function dailyWeather(
     Math.round(
       Math.max(
         0,
-        2 + 3 * uniform(seed, 'weather', day, 'day', 4) + convectiveGust,
+        2 + 3 * uniform(streamSeed, 'weather', day, 'day', 4) + convectiveGust,
       ) * 10,
     ) / 10;
   const windDirectionDeg = Math.round(
-    uniform(seed, 'weather', day, 'day', 5) * 360,
+    uniform(streamSeed, 'weather', day, 'day', 5) * 360,
   );
   const result: DailyWeather = {
     day,
@@ -600,7 +630,7 @@ export function dailyWeather(
     solarMj,
     windMs,
     windDirectionDeg,
-    relativeHumidityPct: relativeHumidityForDay(seed, day, {
+    relativeHumidityPct: relativeHumidityForDay(streamSeed, day, {
       tMinC,
       tMaxC,
       precipMm,
@@ -776,10 +806,6 @@ export function forecastWeather(
     ...(field?.events === undefined ? {} : { events: field.events }),
     ...(field?.tick === undefined ? {} : { tick: field.tick }),
   };
-  const regimeAware =
-    field?.climate !== undefined ||
-    field?.yearIndex !== undefined ||
-    field?.events !== undefined;
   const truth =
     catalog !== undefined
       ? weatherForField({
@@ -793,15 +819,13 @@ export function forecastWeather(
           ...hazardOptions,
         })
       : field?.fieldId === undefined
-        ? regimeAware
-          ? (weatherForStateRead({
-              seed,
-              climate: field?.climate,
-              yearIndex: field?.yearIndex ?? 0,
-              day: targetDay,
-              ...hazardOptions,
-            }) ?? dailyWeather(seed, targetDay))
-          : dailyWeather(seed, targetDay)
+        ? (weatherForStateRead({
+            seed,
+            climate: field?.climate,
+            yearIndex: field?.yearIndex ?? 0,
+            day: targetDay,
+            ...hazardOptions,
+          }) ?? dailyWeather(seed, targetDay, 'normal', field?.yearIndex ?? 0))
         : weatherForField({
             seed,
             ...(field.climate === undefined ? {} : { climate: field.climate }),
@@ -892,6 +916,23 @@ export function forecastWeatherWithConfidence(
       et0Mm: forecastInterval(point.et0Mm, temperatureSd * 0.2, 0.1, 'et0Mm'),
       solarMj: forecastInterval(point.solarMj, solarSd, 1, 'solarMj'),
       windMs: forecastInterval(point.windMs, temperatureSd * 0.1, 0, 'windMs'),
+      windDirectionDeg: (() => {
+        const halfWidth = forecastErrorScale(horizonDays) * 90;
+        const p10 = Math.max(
+          0,
+          Math.round((point.windDirectionDeg - halfWidth) * 10) / 10,
+        );
+        const p90 = Math.min(
+          360,
+          Math.round((point.windDirectionDeg + halfWidth) * 10) / 10,
+        );
+        return {
+          variable: 'windDirectionDeg' as const,
+          p10,
+          p50: point.windDirectionDeg,
+          p90: Math.max(p10, p90),
+        };
+      })(),
       relativeHumidityPct: forecastInterval(
         point.relativeHumidityPct,
         humiditySd,
@@ -1902,6 +1943,13 @@ export function hailSwathGeometry(input: {
 }
 
 /**
+ * Background share of regional hail severity for a field the swath misses.
+ * Kept at 0: the swath is the only hail authority, so an out-of-swath field is
+ * spared rather than taking a uniform regional haircut; see [[weather#Field weather]].
+ */
+export const HAIL_BACKGROUND_INTENSITY_SHARE = 0;
+
+/**
  * Hail swath intensity for a field on a given storm day. The swath is a
  * seeded banded footprint oriented along the storm motion; fields outside the
  * band stay undamaged, so two fields kilometres apart do not share a hit.
@@ -1995,7 +2043,8 @@ export function driftDepositionFactor(input: {
   if (distance <= input.bufferM || distance === 0) return 0;
   const targetBearing =
     (((90 - (Math.atan2(dy, dx) * 180) / Math.PI) % 360) + 360) % 360;
-  const alignment = bearingDifferenceDeg(targetBearing, input.windDirectionDeg);
+  const downwind = downwindBearingDeg(input.windDirectionDeg);
+  const alignment = bearingDifferenceDeg(targetBearing, downwind);
   // cos^2 tapers continuously to zero at crosswind; clamping at 90 degrees
   // keeps the far-side lobe from turning positive again.
   const directional =
@@ -2009,10 +2058,23 @@ export function driftDepositionFactor(input: {
   );
 }
 
-/** Label setback needed given wind speed: more wind, wider no-spray buffer. */
+/** Base no-spray setback (m) when a field has no labelled crop buffer. */
+export const DRIFT_DEFAULT_BUFFER_M = 30;
+
+/** Wind-speed knee and widening slope for the continuous drift setback. */
+export const DRIFT_SETBACK_WIDENING_M_PER_MS = 6;
+
+/**
+ * Label setback needed given wind speed and downwind alignment: more wind
+ * widens the no-spray buffer from the published complaint threshold
+ * (`DRIFT_MIN_WIND_MS`), and a crosswind/upwind target does not widen it.
+ * `alignmentDeg` is the angle between the downwind bearing and the sensitive
+ * target; 0 = fully downwind, >=90 = crosswind/upwind.
+ */
 export function driftSetbackDistanceM(input: {
   readonly baseBufferM: number;
   readonly windMs: number;
+  readonly alignmentDeg?: number;
 }): number {
   if (!Number.isFinite(input.baseBufferM) || input.baseBufferM < 0) {
     throw new RangeError('base buffer must be finite and non-negative');
@@ -2020,7 +2082,17 @@ export function driftSetbackDistanceM(input: {
   if (!Number.isFinite(input.windMs) || input.windMs < 0) {
     throw new RangeError('wind speed must be finite and non-negative');
   }
-  return Math.round(input.baseBufferM + Math.max(0, input.windMs - 5) * 6);
+  const alignment =
+    input.alignmentDeg === undefined
+      ? 0
+      : Math.max(0, Math.min(180, input.alignmentDeg));
+  const alignmentFactor =
+    alignment >= 90 ? 0 : Math.cos((alignment * Math.PI) / 180) ** 2;
+  const widening =
+    Math.max(0, input.windMs - DRIFT_MIN_WIND_MS) *
+    DRIFT_SETBACK_WIDENING_M_PER_MS *
+    alignmentFactor;
+  return Math.round(input.baseBufferM + widening);
 }
 /** Generates the full year path; optional climate/catalog make the sweep regime-aware. */
 export function weatherYear(
@@ -2033,7 +2105,7 @@ export function weatherYear(
   for (let day = 1; day <= DAYS_PER_CROP_YEAR; day += 1) {
     out.push(
       climate === undefined && catalog === undefined
-        ? dailyWeather(seed, day)
+        ? dailyWeather(seed, day, 'normal', yearIndex)
         : weatherForRunDay({
             seed,
             climate,
@@ -2073,7 +2145,7 @@ function forecastInterval(
   median: number,
   standardDeviation: number,
   minimum = Number.NEGATIVE_INFINITY,
-  variable?: ForecastVariable,
+  variable?: WeatherForecastVariable,
 ): ForecastInterval {
   const halfWidth = CENTRAL_80_Z * standardDeviation;
   const round = (value: number) => Math.round(value * 10) / 10;
@@ -2203,24 +2275,20 @@ export function forecastIntervalCoverage(
       continue;
     }
     // The target year (and persisted regime, when supplied) is the truth the
-    // submission is scored against, matching the observation path. Year zero
-    // without a persisted climate keeps the legacy baseline.
+    // submission is scored against, matching the observation path. Never fall
+    // back to the neutral generator: year zero is scheduled by the same season
+    // regime as every other year.
     const coverageClimate = optionsObject?.climate;
     const coverageCatalog = optionsObject?.climateCatalog;
-    const weather =
-      submission.targetYearIndex === 0 && coverageClimate === undefined
-        ? dailyWeather(seed, submission.targetDay)
-        : weatherForRunDay({
-            seed,
-            ...(coverageClimate === undefined
-              ? {}
-              : { climate: coverageClimate }),
-            yearIndex: submission.targetYearIndex,
-            day: submission.targetDay,
-            ...(coverageCatalog === undefined
-              ? {}
-              : { climateCatalog: coverageCatalog }),
-          });
+    const weather = weatherForRunDay({
+      seed,
+      ...(coverageClimate === undefined ? {} : { climate: coverageClimate }),
+      yearIndex: submission.targetYearIndex,
+      day: submission.targetDay,
+      ...(coverageCatalog === undefined
+        ? {}
+        : { climateCatalog: coverageCatalog }),
+    });
     const actual =
       resolver !== undefined
         ? resolver(seed, submission.targetDay)
@@ -2443,6 +2511,7 @@ function resolveWeatherForDay(input: {
     input.seed,
     input.day,
     climateToWeatherRegime(resolvedKind),
+    input.yearIndex,
   );
   const applied =
     regime === undefined

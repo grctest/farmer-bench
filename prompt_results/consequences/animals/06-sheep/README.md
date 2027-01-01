@@ -53,7 +53,20 @@ Runtime behaviour was **not** re-probed. No tests, lint, typecheck, `lat check`,
 full check chain, or live providers were run. Every consequence below is a
 source-derived expectation, not observed engine output (`verification.md`).
 
-## Overall verdict
+> **Post-implementation update (2026-12-30):** runtime regression tests and
+> targeted suites have now been run against the fixed tree; see
+> `verification.md#post-implementation-verification` and the Implementation
+> status section of `findings-and-fixes.md`.
+
+## Overall verdict (post-implementation, 2026-12-30)
+
+**Functional.** Every finding in `findings-and-fixes.md` (F-01 … F-11) is
+implemented and verified by the regression suite
+`tests/unit/entity-readiness/animals-sheep-consequences.test.ts`; see
+`findings-and-fixes.md#implementation-status` and `verification.md` for
+commands and results.
+
+### Original audit verdict (historical)
 
 **Partially functional.**
 

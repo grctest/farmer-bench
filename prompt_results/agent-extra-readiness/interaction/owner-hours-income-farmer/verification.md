@@ -1,5 +1,7 @@
 # Verification
 
+> Note (2026-12-31): the audit-time probe table below is a pre-fix snapshot (e.g. the "20 units, no ownerHours → OK" row). The F1/F2 rows are superseded by the "Implementation re-verification (2026-12-31)" section at the end of this file.
+
 Verification date: 2026-12-29. Current `src/` and `lat.md/` tree.
 
 ## Scenario
@@ -74,3 +76,38 @@ Verification date: 2026-12-29. Current `src/` and `lat.md/` tree.
 - Runtime probes: 14 scenarios, all executed; no probe crashed or was skipped.
 - Unverified: full 365-day end-to-end re-run (limitation above); no live-provider behaviour.
 
+
+## Implementation re-verification (2026-12-31)
+
+Environment: same workspace tree, fixed seed 1 sessions via `createRun` → `createSession` → `invokeTool` inside the unit tests. No live model provider; no long-running sweeps.
+
+### Exact commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/ancillary-dominance-guard.test.ts` | pass (12 tests, 0 fail) after adding 4 regressions; includes F1 understate rejection, 4-unit settlement, shared owner-day budget, same-day phase cap-bounded replay |
+| `bun test tests/unit/tools/enh-finance-integrity.test.ts` | pass (5 tests, 0 fail); covers later-day `ALREADY_SETTLED` |
+| `bun test tests/unit/engine/p1-ancillary-income.test.ts` | pass (2 tests, 0 fail) |
+| `bun test tests/unit/engine/custom-hire-operator-tools.test.ts` | pass (7 tests, 0 fail) — wage authority, per-call ceiling, dominance block, offers |
+| `bun test tests/unit/final-equip-potato.test.ts` | 3 pass, 1 unrelated pre-existing failure (`partial potato fields can be booked`; not touched by this report) |
+| `bunx biome check src/farmbench/tools/registry/finance.ts tests/unit/engine/ancillary-dominance-guard.test.ts tests/unit/final-equip-potato.test.ts` | pass (no issues) |
+
+### Post-fix behavioral assertions
+
+| Scenario | Expected | Observed |
+|---|---|---|
+| `record_ancillary_income { offerId: 20-unit offer }` (no `ownerHours`) | `CAPACITY_EXCEEDED`, cash unchanged | `CAPACITY_EXCEEDED`, `ownerHours: 20` |
+| Same 20-unit offer with caller `ownerHours: 1` | `CAPACITY_EXCEEDED`, cash unchanged | `CAPACITY_EXCEEDED`, `ownerHours: 20` |
+| 4-unit posted offer + completed machine-bound harvest order | `OK`, `recordedCents: 4000`, `workedHoursToday: 4` | as expected |
+| `workedHoursToday = 10` + 6 off-farm hours | `CAPACITY_EXCEEDED`, cash unchanged | `CAPACITY_EXCEEDED`, `ownerHoursUsed: 10` |
+| `workedHoursToday = 0` + 6 off-farm hours | `OK`, `workedHoursToday: 6` | as expected |
+| Same-day replay in afternoon after morning settlement | `OK`, cap-bounded (6000 then 8000), balanced ledger | as expected |
+| Later-day replay of same `(orderId, machineId)` | `ALREADY_SETTLED`, no cash movement | `ALREADY_SETTLED` |
+| `offFarmHours: 13` | `CAPACITY_EXCEEDED` | `CAPACITY_EXCEEDED` (existing regression) |
+
+### Scope of change
+
+- `src/farmbench/tools/registry/finance.ts` — engine-derived owner hours with `customJobOwnerHours` / `CUSTOM_JOB_HOURS_PER_UNIT` and `Math.max` so caller input can only raise the charge.
+- `tests/unit/engine/ancillary-dominance-guard.test.ts` — new F1/F2/F4 regressions.
+- `tests/unit/final-equip-potato.test.ts` — import path repaired to `engine/finance.ts` for `completedHarvestWorkEvidence`.
+- No `lat.md`, schema, catalog or golden/reference artifacts changed.

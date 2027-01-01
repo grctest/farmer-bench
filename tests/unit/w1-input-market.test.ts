@@ -77,7 +77,6 @@ describe('get_input_market is state-grounded', () => {
       stock: 50,
       available: 50,
       requested: 50,
-      quantity: 50,
       threshold: 1,
       discountRate: 1,
       reputation: 1,
@@ -113,7 +112,7 @@ describe('get_input_market is state-grounded', () => {
     );
     expect(quote.priceIndexId).toBe('fertilizer');
     expect(quote.betaCommodity).toBe(0.35);
-    expect(quote.betaEnergy).toBe(0.25);
+    expect(quote.betaEnergy).toBe(0);
     expect(quote.energyMovePct).toBe(0);
     expect(Number.isFinite(quote.commodityMovePct)).toBe(true);
   });
@@ -221,14 +220,14 @@ describe('get_input_market is state-grounded', () => {
         candidate,
         'markets',
         state.clock.day,
-        `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+        `supplier_strike:${state.clock.yearIndex}:${supplier.id}:1`,
         0,
       );
       const priceShock = uniform(
         candidate,
         'markets',
         state.clock.day,
-        `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+        `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}:1`,
         0,
       );
       if (

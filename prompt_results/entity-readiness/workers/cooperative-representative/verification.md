@@ -95,3 +95,65 @@ All 33 files are present in the current tree.
 - No fixed-seed public-dispatcher 365-day run was executed.
 - No source-derived arithmetic claim in this report asserts a dispatcher path succeeds; arithmetic traces establish reachability/impossibility only.
 - No claim is made about profitability from `farm-year-1y`, the scripted reference, or any single seed.
+
+---
+
+## Implementation verification (2026-01-01)
+
+All commands below were run from the repo root `/workspace/farmer-bench` after
+the fixes landed. Only the narrow, relevant checks were run.
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/coop-call.test.ts` | 6 pass, 0 fail (cap deferral, default-on-due-date past the cap, recoverable debt, year wrap, notice codes, deferral count) |
+| 2 | `bun test tests/unit/entity-readiness/workers-cooperative-representative.test.ts` | 32 pass, 0 fail (OB-CR-01..OB-CR-21 incl. new OB-CR-14..OB-CR-21: crop gate, slot gate, booking requirement, ticket replay, actingAs authority, outstanding call, year guard, haul premium gate) |
+| 3 | `bun test tests/standing-pricing.test.ts` | 5 pass, 1 pre-existing unrelated fail ("lender reputation terms price interest with a neutral no-op"; interest accrual drift, out of scope) |
+| 4 | `bun test tests/unit/sales-tails-coop.test.ts` | 5 pass, 0 fail |
+| 5 | `bun test tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` | 8 pass, 0 fail |
+| 6 | `bun test tests/unit/v6-coop-hedging-farmer.test.ts` | 8 pass, 0 fail |
+| 7 | `bun test tests/sale-lineage.test.ts` | 8 pass, 0 fail |
+| 8 | `bun test tests/unit/entity-readiness/organic-transitional-implementation.test.ts` | 7 pass, 2 pre-existing unrelated fails (negotiated-sale outlet returns `FEED_SAFETY_HOLD`; out of scope) |
+| 9 | `bun test tests/haul-capacity.test.ts tests/unit/engine/buyer-standing-authority.test.ts` | all pass |
+| 10 | `bun test tests/unit/tools/registry-inventory.test.ts` | all pass |
+| 11 | `bun test tests/unit/w3-schema.test.ts tests/unit/runner/locks-deadlines-dryrun.test.ts` | 12 pass, 0 fail |
+| 12 | `bun test tests/unit/engine/coop-call-default-debt.test.ts tests/unit/engine/enh-coop-capital-calls.test.ts` | 6 pass, 0 fail |
+| 13 | `bunx biome check <17 touched files>` | no new lint/format error from these edits (remaining diagnostics are pre-existing `noShadow`/`organizeImports` in shared files) |
+| 14 | `bunx tsc --noEmit` | exited 0 with no diagnostics |
+| 15 | `bun run lat check` | 297 pre-existing diagnostics elsewhere; none in the two edited files (`lat.md/community-welfare.md`, `lat.md/finance.md`) |
+
+### Deliberately not run
+
+- the full test suite, directory-wide sweeps, 365/730-day simulations, builds,
+  benchmarks, `bun run golden:update`, `bun run reference:year`,
+  `bun run api:manifest`, live model providers.
+
+### Regression coverage added by this pass
+
+`tests/unit/entity-readiness/workers-cooperative-representative.test.ts`:
+
+- `OB-CR-14` unlisted crop refused with the channel `cropIds`.
+- `OB-CR-15` out-of-slot delivery refused with the published slot.
+- `OB-CR-16` booking-free delivery refused as `SLOT_REQUIRED` naming `schedule_delivery`.
+- `OB-CR-17` replayed settlement ticket refused as `DUPLICATE_TICKET` with no posting.
+- `OB-CR-18` unauthorized `actingAs` operator refused as `NO_AUTHORITY`.
+- `OB-CR-19` observation and `get_coop_status` publish the outstanding call and
+  the observation points a scheduled call at `coop_capital_call`.
+- `OB-CR-20` `schedule_coop_capital_call` year guard stops the engine re-issue.
+- `OB-CR-21` the haul matrix withdraws the co-op premium (and publishes the gate
+  reason) for an ineligible member.
+
+Updated stale expectations in `tests/coop-call.test.ts` (the old "fourth attempt
+does not default" contract) and in the co-op premium fixtures of
+`tests/standing-pricing.test.ts`, `tests/unit/sales-tails-coop.test.ts`,
+`tests/unit/agent-sales-readiness-v2-coop-patronage.test.ts` and
+`tests/unit/entity-readiness/organic-transitional-implementation.test.ts`
+(booking requirement + the single buyer-standing authority).
+
+### Catalogue/reference note
+
+COOP-M3 was closed by making the `coop_contract` channel's published
+`daily_capacity_units` equal the receiving band (6000 bu/day) in
+`src/farmbench/catalog/data/markets/markets.json`. No golden/reference artifact
+was regenerated in this pass; if any committed catalogue-derived artifact or
+golden hash covers the channel capacity label it must be regenerated upstream
+(`bun run golden:update` / `bun run api:manifest` were deliberately not run).

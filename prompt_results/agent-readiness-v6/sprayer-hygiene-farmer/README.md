@@ -1,60 +1,60 @@
 # Prompt: The sprayer-hygiene farmer
 
-Re-derived audit of `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md` on 2026-12-29 from the current `src/` and `lat.md/` tree.
+Re-derived audit of `prompts/scenario-prompts/36-sprayer-hygiene-farmer.md` on 2026-12-29, then remediated and re-verified on 2026-12-31 from the current `src/`, `lat.md/` and targeted test suite.
 
 The lens is one narrow slice: **a chemical-handling steward whose edge is clean equipment** — register sprayers, clean changeovers, dispose rinsate legally, notify pollinators, keep applications inside label rules — run through the public tool surface over a full 365-day season. Pest strategy, grain trading and livestock are out of scope except where a hygiene decision changes them.
 
 ## Verdict
 
-**Partially functional** — the hygiene seam, the label gates and the drift/complaint chain are live in source, but the contamination-free program is avoidable and partly unenforced.
+**Fully functional (technical support, source + targeted regression tests).** Every open finding `SH-01..SH-13` is implemented and verified with focused tests. The contaminated-equipment loop is now enforced end to end: changeover is checked at activation on the machine actually bound (`SPRAYER_REQUIRED` when none), pollinator notices require a live apiary, stored pesticide is linked to an owned inventory lot and consumed FEFO, severe residue refuses shared consumption/collateral outlets with `RESIDUE_REFUSAL`, production efficacy reads per-machine contamination, rejected bookings do not leak violations, and the boom-spill seam has a containment action. The drift gate already read field microclimate (`SH-07` verified fixed in source).
 
-- **Technical support:** **Partially functional.** `manage_sprayer` (register/clean/rinsate/notify/inventory/status) is wired to the engine and mutates persisted state; `spray_field` runs the label gate, changeover refusal, contamination roll, residue write, PHI harvest dockage and drift complaints. However, the changeover gate is bypassable by omitting the sprayer, pollinator notice coverage accepts any apiary id, pesticide storage is unlinked to real inventory, and the documented residue-refusal outlet gate has no consumer.
-- **Economic result:** **Not verifiable.** No fixed-seed 365-day dispatcher run was executed. The ledger paths (cleanout 4,000 c, rinsate 1,500 c + 25,000 c detection fine, storage purchase, inspection fines) are source-verified; whether the persona earns a profit over a real year is not probed. Generic reference profitability does not establish it.
+- **Technical support:** **Fully functional.** `manage_sprayer` dispatches register/clean/rinsate/notify/inventory/contain_spill/residue_test/status; `spray_field` runs label gates, changeover, contamination, residue write, PHI harvest dockage and drift complaints; the outlet gate chain enforces `RESIDUE_REFUSAL`.
+- **Economic result:** **Not verifiable.** No fixed-seed 365-day dispatcher run was executed. The ledger paths (cleanout 4,000 c, rinsate 1,500 c + 25,000 c detection fine, storage purchase through inventory, inspection fines) are source- and test-verified; whether the persona earns a profit over a real year is not probed.
 
 ## Evidence parameters
 
 | Parameter | Value |
 |---|---|
-| Seed | none exercised — no dispatcher probe was run |
+| Seed | targeted unit/regression tests use named seeds; no 365-day dispatcher probe |
 | Ruleset | `realism_v1` (default from `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical catalog opening (`src/farmbench/engine/scenario.ts#buildStartingState`); no scenario id executed |
-| Horizon | 365 days (four-phase clock, 1,460 ticks); no 365-day run executed |
+| Opening scenario | canonical catalog opening (`src/farmbench/engine/scenario.ts#buildStartingState`) |
+| Horizon | targeted unit/regression tests; no 365-day run executed |
 
-## Stage outcomes
+## Current stage outcomes (post-remediation)
 
 | Stage | Outcome | Evidence |
 |---|---|---|
-| 1. Orientation | Fully functional (source) | status + field/stop/observation reads expose residue, contamination, REI/PHI, work windows |
-| 2. Registration and loads | Partially functional | machine registration live; pesticide storage unlinked to inventory (`SH-02`) |
-| 3. Changeover | Partially functional | cleanout + contamination + override live; gate bypassable (`SH-03`), violations leak on reject (`SH-06`) |
-| 4. Rinsate | Fully functional (source) | legal/illegal disposal, fine, idempotency, cash gate all live |
-| 5. Pollinators and storage | Not functional (compliance) | notice validity window live, but apiary identity unvalidated (`SH-01`) |
-| 6. Label gates | Partially functional | label table, blocking taxonomy, PHI/REI, zoned gates, harvest dockage live; residue refusal dead (`SH-04`) |
-| 7. Standing | Fully functional (source) | drift deposition → complaint → standing → fine chain live and idempotent |
-| 8. Profit | Not verifiable | technical plumbing complete on paper; no seeded 365-day persona run |
+| 1. Orientation | Fully functional | status exposes notice identity/validity, storage quantity/year, boom spills; `SH-09` regression test |
+| 2. Registration and loads | Fully functional | storage linked to owned inventory lot; `SH-02`, `SH-13` tests |
+| 3. Changeover | Fully functional | activation resolves bound sprayer, auto-registers and refuses bypass; `SH-03`, `SH-10` tests |
+| 4. Rinsate | Fully functional | legal/illegal disposal, fine, idempotency, cash gate unchanged and passing |
+| 5. Pollinators and storage | Fully functional | live-apiary identity required for notify and every notice read; `SH-01` tests |
+| 6. Label gates | Fully functional | shared outlet gate enforces `RESIDUE_REFUSAL`; per-machine efficacy; rejected booking rollback; `SH-04`, `SH-05`, `SH-06`, `SH-07` tests |
+| 7. Standing | Fully functional | drift complaint chain live; boom spill has containment action; `SH-08` test |
+| 8. Profit | Not verifiable | no seeded 365-day persona run; mechanics source- and test-verified |
 
-## Severity summary
+## Current finding status
 
-| ID | Severity | Finding |
-|---|---|---|
-| SH-01 | High | Pollinator notice coverage is invented — `apiaryId` is never validated |
-| SH-02 | High | Stored pesticide record is unlinked to inventory and caller-parametrised |
-| SH-03 | High | Changeover gate is bypassed by omitting the sprayer / an unregistered sprayer |
-| SH-04 | High | `sprayResidueRefusal` / `RESIDUE_REFUSAL` has zero callers — no outlet enforces it |
-| SH-05 | Medium | Production efficacy reads the field roll-up, not per-machine contamination |
-| SH-06 | Medium | Label violations persist when the spray booking is rejected downstream |
-| SH-07 | Medium | `spray_field` drift gate uses regional weather, label checks use field weather |
-| SH-08 | Medium | Boom-spill seam has no production caller or containment action |
-| SH-09 | Medium | `manage_sprayer status` hides notice coverage / storage quantity |
-| SH-10 | Low | `sprayChangeoverRefusal` exported but never called |
-| SH-11 | Low | Provider schema drops `verb`; `legal` is untyped |
-| SH-12 | Low | Hygiene invariant omits notices cap/uniqueness and per-machine bounds |
-| SH-13 | Low | Duplicate registration reports `ALREADY_CONTAINED` |
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| SH-01 | High | Invented apiary notice coverage | Implemented and verified |
+| SH-02 | High | Stored pesticide unlinked to inventory | Implemented and verified |
+| SH-03 | High | Changeover gate bypassed by omitting sprayer | Implemented and verified |
+| SH-04 | High | `RESIDUE_REFUSAL` had zero callers | Implemented and verified |
+| SH-05 | Medium | Production efficacy read field roll-up | Implemented and verified |
+| SH-06 | Medium | Rejected spray bookings leaked label violations | Implemented and verified |
+| SH-07 | Medium | Drift gate weather authority mismatch | Verified already fixed in source |
+| SH-08 | Medium | Boom-spill seam unwired | Implemented and verified |
+| SH-09 | Medium | Status hid notice coverage / storage quantity | Implemented and verified |
+| SH-10 | Low | `sprayChangeoverRefusal` dead | Implemented and verified |
+| SH-11 | Low | Schema gaps (`verb`, `legal`) | Implemented and verified |
+| SH-12 | Low | Hygiene invariant gaps | Implemented and verified |
+| SH-13 | Low | Duplicate registration used `ALREADY_CONTAINED` | Implemented and verified |
 
 ## Report contents
 
-- [verification.md](verification.md) — evidence classes, anchor table, method
-- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with exact fixes and regression scenarios
+- [verification.md](verification.md) — evidence classes, anchor table, commands and results
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings, exact fixes, regression scenarios and implementation status
 - [stage-1-orientation.md](stage-1-orientation.md)
 - [stage-2-registration-and-loads.md](stage-2-registration-and-loads.md)
 - [stage-3-changeover.md](stage-3-changeover.md)
@@ -66,7 +66,27 @@ The lens is one narrow slice: **a chemical-handling steward whose edge is clean 
 
 ## Method
 
-- Read-only audit. `src/`, tests, catalogs, config and `lat.md/` were not modified; `prior/` and `probes/` were not touched.
-- Evidence classes used: `source-verified` (file/symbol inspected in the current tree), `historical` (prior-audit lead re-checked against source), `committed-artifact` (not used as proof of current behaviour). No `runtime-probed` claims were made.
-- Every cited `src/...ts#symbol` was checked for file presence, symbol presence and callers.
-- The source-derived impossibilities/claims below prove only static behaviour; they do not prove dispatcher success.
+- Audit and remediation cross-checked every report claim against current source.
+- Evidence classes used: `source-verified`, `runtime-probed` (targeted bun tests only), `historical`. No live model provider and no 365-day run were used.
+- Fixes are at the engine/handler/schema/invariant root cause, with regression tests in `tests/unit/agent-readiness-v6-sprayer-hygiene-farmer.test.ts`.
+
+---
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The original audit verdict and stage tables are preserved here as historical evidence.
+
+**Original verdict:** Partially functional — the hygiene seam, label gates and drift/complaint chain were live, but the contamination-free program was avoidable and partly unenforced.
+
+| Stage (2026-12-29) | Outcome |
+|---|---|
+| 1. Orientation | Fully functional (source) |
+| 2. Registration and loads | Partially functional |
+| 3. Changeover | Partially functional |
+| 4. Rinsate | Fully functional (source) |
+| 5. Pollinators and storage | Not functional (compliance) |
+| 6. Label gates | Partially functional |
+| 7. Standing | Fully functional (source) |
+| 8. Profit | Not verifiable |
+
+All 13 findings (`SH-01..SH-13`) listed in the original severity table are retained in `findings-and-fixes.md`, where the added "Implementation status" section records the resolution of each.

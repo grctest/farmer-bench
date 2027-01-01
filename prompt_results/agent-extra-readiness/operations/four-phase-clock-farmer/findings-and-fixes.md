@@ -93,3 +93,71 @@ Audit of `prompts/extra-prompts/operations/01-four-phase-clock-farmer.md` agains
 
 Core clock mechanics passed every probe. F1 is the only defect likely to change an agent's immediate action loop; F2 is an observability gap; F3–F6 are contract/documentation/evidence-quality issues. None of these break the 1460-tick clock itself.
 
+
+## Implementation status
+
+Implementing pass: 2026-12-31. Every finding below was re-checked against the
+current tree before editing.
+
+### F1 (High) — `end_day` advertises "advance until next morning" but is reflection-only
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/tools/registry/clock.ts` — `end_day` description now states it is reflection-only, returns `NOT_IN_REFLECTION` outside reflection, and names `advance_one_day` (with `end_phase` for the next phase).
+- `src/farmbench/runner/dispatcher.ts` — the `NOT_IN_REFLECTION` rejection now also carries top-level `enablingTool: 'advance_one_day'` (the nested `skippedDay.enablingTool` remains).
+- Replaced every non-reflection `enablingTool: 'end_day'` advisory with `advance_one_day`: `engine/workforce.ts`, `engine/greenhouse-climate.ts`, `engine/observe-alerts.ts`, `engine/perennial-blocks.ts`, `engine/harvest-gate-rules.ts`, `engine/coop-system.ts`, `engine/labour-management.ts`, `tools/registry-work-order-activation.ts`, `tools/registry/community.ts`, `tools/livestock/registry-livestock.ts`, `tools/registry/markets-specialty.ts`, `tools/registry/harvest-logistics.ts`, `tools/registry/manure-storage.ts`, `tools/registry/machinery.ts`, `tools/registry/machinery/hire-contractor.ts`, `tools/registry/logistics.ts`, and the "next day after end_day" wording in `tools/registry/community.ts`.
+- The one legitimate reflection hint remains at `runner/dispatcher.ts` inside the reflection-window rejection.
+- Added a structural gate in `scripts/check-enabling-tools.ts`: `REFLECTION_ONLY_ENABLING_TOOLS` flags any literal `end_day` hint emitted from a tool handler (where reflection is never active). The check now reports `Reflection-only hints outside reflection: 0`.
+- Stale tests that encoded the old hint were updated to `advance_one_day`: `tests/manure-compliance.test.ts`, `tests/unit/workerfixes-community.test.ts`, `tests/unit/agent-readiness-v6-crew-development-farmer.test.ts`, `tests/unit/entity-readiness/contractors-custom-tillage.test.ts`, `tests/unit/entity-readiness/crops-dry-bean.test.ts`, `tests/unit/entity-readiness/workers-equipment-operator.test.ts`, `tests/unit/engine/enh-parlor-sessions.test.ts`, `tests/unit/engine/paused-order-carryover.test.ts`.
+- Regression test `tests/unit/extra-four-phase-clock-farmer.test.ts` asserts the description, the `NOT_IN_REFLECTION` hint, and that `advance_one_day` advances a full day.
+- Probe re-run `bun prompt_results/agent-extra-readiness/operations/four-phase-clock-farmer/probes/probe-clock-core.seed1.ts` (saved as `probes/probe-clock-core.seed1.after-fix.out`) shows `endDayCode: "NOT_IN_REFLECTION"`, `endDayData.enablingTool: "advance_one_day"`, and the corrected description.
+
+### F2 (Medium) — Observations lack explicit crop-year progress and attempt horizon
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/observe.ts` — new `ObservationHorizon` interface and `Observation.horizon` field with `ticksPerCropYear`, `ticksRemainingInYear`, and (when the session has a horizon) `horizonEndAbsoluteDay` and `horizonTicksRemaining`. `ObservationOptions.horizonEndAbsoluteDay` carries the session horizon into the builder.
+- `src/farmbench/tools/registry/observe.ts` — `get_observation` forwards `context.horizonEndAbsoluteDay` into `buildObservation`.
+- `lat.md/simulation.md#Phase clock` documents the new `horizon` block.
+- Regression test `tests/unit/extra-four-phase-clock-farmer.test.ts` asserts the horizon block values at tick 0 with a 365-day horizon (`ticksPerCropYear: 1460`, `ticksRemainingInYear: 1460`, `horizonTicksRemaining: 1460`) and that both remaining counts drop by one after one `end_phase`.
+- Intentional behavior change: observation bytes gain a `horizon` block. Golden/prompt artifacts that hash full observation payloads may need regeneration; the existing clock and sleep probes still pass structurally.
+
+### F3 (Low) — `CANONICAL_SYSTEM_ORDER` reserved slots / partial tick callers
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/tick.ts` — the `CANONICAL_SYSTEM_ORDER` comment now documents the three reserved slots (`clock`, `scoring`, `observation`) and the 14 live tick slots. (Current tree has 17 named slots, 14 live — the audit's "13 live" predated `fieldConditions`; the test asserts the real count.)
+- `runTick` already rejects a non-empty system set without `expected` unless `allowPartialSystems: true`, so production callers cannot silently run a subset.
+- Regression test in `tests/unit/engine/tick-completeness.test.ts` asserts the reserved slots are exactly `clock`, `scoring`, `observation`, that standard names are a subset of the 14 live slots, and that their order matches the canonical order.
+
+### F4 (Low) — `PHASE_WINDOWS.startHour/endHour` are not tick-boundary enforcement
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/clock.ts` — `PHASE_WINDOWS` comment states the hours are duration metadata for hour-based capacity math and that a phase begins/ends at its tick boundary; `SimClock` has no observable hour.
+- `lat.md/simulation.md#Phase clock` clarifies the same contract. No behavioral change.
+
+### F5 (Low) — Committed seed-1 reference artifact is legacy-labelled and unsealed
+
+**Status: Blocked.**
+
+- `docs/reference/scripted-year-baseline.json` still declares `ruleset: "standard"` and has no `artifactHash`.
+- The only fix is regenerating the 365-day artifact with `bun run reference:year`, which this implementation pass explicitly excludes (no golden/reference regeneration, no long year-scale runs). `scripts/check-reference-year.ts` already fails on the ruleset mismatch (`artifact ruleset standard != current realism_v1`), so the artifact cannot masquerade as current evidence.
+- No source change was made; the report's limitation stands.
+
+### F6 (Low) — `wake_in_days: 1` was advertised as sleep but degraded to one phase
+
+**Status: Implemented (already in tree) and verified.**
+
+- Current `parseSleepRequest` (`src/farmbench/runner/phase-controller.ts`) accepts `wake_in_days` in 1–30, and `advanceSleepDays` simulates one full day for `wake_in_days: 1`.
+- `src/farmbench/tools/registry/clock.ts` advertises `1-30` consistently, and `lat.md/simulation.md#Sleep and multi-day advance` documents the 1-day sleep.
+- Regression test `tests/unit/extra-four-phase-clock-farmer.test.ts` asserts `parseSleepRequest({ wake_in_days: 1 })?.wakeInDays === 1` and that the call advances 4 ticks to the next morning.
+
+### Pre-existing unrelated test failures observed
+
+These were already failing before this pass and are outside this report's scope:
+
+- `tests/unit/workerfixes-community.test.ts`: `NO_AUTHORITY` / `INVALID_COUNTERPARTY` results.
+- `tests/unit/engine/enh-parlor-sessions.test.ts`: "an out-of-service or laid-up parlor still refuses" returns `OK`.
+- `tests/unit/engine/tick-completeness.test.ts`: the two validation-skip tests fail because the summary invariant tier still rejects duplicate parcel ids.
+- `bun run scripts/check-enabling-tools.ts` reports 100 pre-existing new refusals / 4 pre-existing invalid hints against its committed baseline (unrelated files); the new reflection-only gate itself reports 0.

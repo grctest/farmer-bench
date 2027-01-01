@@ -138,6 +138,91 @@ export function grazeablePastureAcres(
   return grazeable > 0 ? grazeable : assigned;
 }
 
+/** Species whose ration draws on standing pasture forage. */
+export const PASTURE_SPECIES: readonly string[] = [
+  'beef_cow_calf',
+  'feedlot',
+  'sheep',
+  'dairy_cow',
+];
+
+/** True when a herd is a pasture species that can draw on grazed ground. */
+export function isPastureGrazingSpecies(speciesId: string): boolean {
+  return PASTURE_SPECIES.includes(speciesId);
+}
+
+/** A grazing herd's shared pasture denominator key. */
+export type GrazingGroupKey = string;
+
+/** One shared pasture group: the acreage and aggregate animal units. */
+export interface GrazingGroup {
+  readonly key: GrazingGroupKey;
+  readonly acres: number;
+  readonly animalUnits: number;
+}
+
+/**
+ * Resolves the shared pasture/paddock denominator for every grazing herd.
+ * Purpose: two herds on the same pasture or paddock must share one density
+ * denominator rather than each seeing the full acreage; confined non-grazing
+ * herds are excluded. Owner: engine/housing-grazing.ts.
+ */
+export function pastureGrazingGroups(input: {
+  readonly herds: readonly {
+    readonly id: string;
+    readonly head: number;
+    readonly speciesId: string;
+    readonly paddockId?: string;
+    readonly housing?: string;
+  }[];
+  readonly paddocks?:
+    | readonly { readonly id: string; readonly acres: number }[]
+    | undefined;
+  readonly pastureAcres: number;
+}): {
+  readonly byHerdId: ReadonlyMap<string, GrazingGroup>;
+  readonly groups: ReadonlyMap<GrazingGroupKey, GrazingGroup>;
+} {
+  const paddockAcres = new Map<string, number>();
+  for (const paddock of input.paddocks ?? []) {
+    paddockAcres.set(paddock.id, paddock.acres);
+  }
+  const totals = new Map<
+    GrazingGroupKey,
+    { acres: number; animalUnits: number }
+  >();
+  for (const herd of input.herds) {
+    if (!(herd.head > 0)) continue;
+    if (!isPastureGrazingSpecies(herd.speciesId)) continue;
+    const hasPaddock = herd.paddockId !== undefined;
+    const range = (herd.housing ?? 'confined') === 'range';
+    if (!hasPaddock && !(range && input.pastureAcres > 0)) continue;
+    const key: GrazingGroupKey = herd.paddockId ?? '__field__';
+    const acres = hasPaddock
+      ? (paddockAcres.get(herd.paddockId as string) ?? 0)
+      : input.pastureAcres;
+    if (!(acres > 0)) continue;
+    const existing = totals.get(key) ?? { acres, animalUnits: 0 };
+    existing.animalUnits += herd.head * auPerHeadForSpecies(herd.speciesId);
+    totals.set(key, existing);
+  }
+  const groups = new Map<GrazingGroupKey, GrazingGroup>();
+  for (const [key, value] of totals) {
+    groups.set(key, {
+      key,
+      acres: value.acres,
+      animalUnits: value.animalUnits,
+    });
+  }
+  const byHerdId = new Map<string, GrazingGroup>();
+  for (const herd of input.herds) {
+    const key: GrazingGroupKey = herd.paddockId ?? '__field__';
+    const group = groups.get(key);
+    if (group !== undefined) byHerdId.set(herd.id, group);
+  }
+  return { byHerdId, groups };
+}
+
 /** Stocking density in animal units per hectare. */
 export function stockingDensityAuHa(
   herd: GrazingHerd,
@@ -344,3 +429,17 @@ export const FOX_RAID_TAKE_SHARE = 0.03;
 export const CONFINED_OUTBREAK_MORTALITY_PER_DAY = 0.02 / 365;
 /** Shared range health bonus constant used across housing grazing calculations. */
 export const RANGE_HEALTH_BONUS = 0.25;
+
+/**
+ * Feed-multiplier band per housing kind, shared by the housing guide matrix and
+ * the daily care-need calculation so a range herd's extra ration is priced the
+ * same way in readiness and the Night tick.
+ */
+export const HOUSING_FEED_MULTIPLIER: Readonly<Record<string, number>> = {
+  freerange: 1.08,
+  pasture: 0.9,
+  confinement: 1,
+  freestall: 1,
+  brooder: 1,
+  pen: 1,
+};

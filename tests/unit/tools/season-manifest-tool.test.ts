@@ -6,12 +6,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { MIN_RANKED_ATTEMPTS } from '../../../src/farmbench/runner/rankability.ts';
 import {
+  attemptContentHash,
   type SeasonManifestBundle,
+  sealManifestContentHashes,
   seasonManifestPath,
 } from '../../../src/farmbench/season/manifests.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
-import { MIN_RANKED_ATTEMPTS } from '../../../src/farmbench/runner/rankability.ts';
 
 const originalDataDir = process.env['FARMBENCH_DATA_DIR'];
 const dirs: string[] = [];
@@ -89,16 +91,86 @@ describe('get_season_manifest reads a persisted bundle', () => {
     );
     const ranked = tool.invoke(run.state, { seasonId: 'manifest-tool' });
     expect(ranked.code).toBe('OK');
-    expect(
-      (ranked.data as { rankability?: unknown }).rankability,
-    ).toEqual({
+    expect((ranked.data as { rankability?: unknown }).rankability).toEqual({
       rankable: 1,
       excluded: 1,
       minRankedAttempts: MIN_RANKED_ATTEMPTS,
+      rankableOutcomes: ['completed', 'bankrupt'],
     });
     expect(JSON.stringify(ranked.data)).not.toContain('secret-seed');
 
     writeFileSync(path, JSON.stringify({ schemaVersion: 1 }));
+    expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(
+      'VALIDATION_ERROR',
+    );
+  });
+
+  test('rejects a tampered attempt hash or archive seal', async () => {
+    const dir = withTempDataDir();
+    const run = await createRun({ seed: 'manifest-tool' });
+    const tool = findTool('get_season_manifest');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const path = seasonManifestPath(dir, 'manifest-tool');
+    const attempt = {
+      runId: 'run-a',
+      seasonId: 'manifest-tool',
+      provider: 'p',
+      modelKey: 'm',
+      seed: 'secret-seed-a',
+      outcome: 'completed',
+      navCents: 100,
+    };
+    const sealedAttempt = {
+      ...attempt,
+      contentHash: attemptContentHash(attempt),
+    };
+    const sealed = {
+      ...bundle,
+      attempts: [sealedAttempt],
+      archiveSeal: sealManifestContentHashes([sealedAttempt]),
+    };
+    mkdirSync(join(path, '..'), { recursive: true });
+
+    writeFileSync(path, JSON.stringify(sealed));
+    expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(
+      'OK',
+    );
+
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...sealed,
+        attempts: [{ ...sealedAttempt, navCents: 999 }],
+      }),
+    );
+    expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(
+      'VALIDATION_ERROR',
+    );
+
+    writeFileSync(
+      path,
+      JSON.stringify({ ...sealed, archiveSeal: '0'.repeat(64) }),
+    );
+    expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(
+      'VALIDATION_ERROR',
+    );
+
+    // A sealed bundle whose archive file is gone is an integrity failure on
+    // an existing season, not a NOT_FOUND season.
+    writeFileSync(
+      path,
+      JSON.stringify({
+        ...sealed,
+        attempts: [
+          {
+            ...sealedAttempt,
+            archivePath: join(dir, 'missing-archive.json'),
+          },
+        ],
+        archiveContentSeal: '0'.repeat(64),
+      }),
+    );
     expect(tool.invoke(run.state, { seasonId: 'manifest-tool' }).code).toBe(
       'VALIDATION_ERROR',
     );

@@ -267,3 +267,48 @@ named kind) so long-horizon actionable deadlines survive truncation.
   `tools/registry/insurance.ts:825/904`; `rmaDeadlineRunDay` →
   `insurance-engine.ts:60–63`. No zero-caller helper was found.
 
+
+---
+
+# Implementation status
+
+Re-verified 2026-12-31 against the current tree by the implementing agent. Every
+finding below is closed in code and exercised by a regression test or a re-run
+of the original seed-1 probe. The original audit evidence above is unchanged.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (lease block), new `#leaseNoticeFiledForTerm` | `tests/unit/engine/deadline-horizon-fixes.test.ts` (lease term cases); `probe-04` re-run: day 125/130 shows both rows, days 190/200 show neither; `probe-06` re-run: `deadlineCleared: true` |
+| F2 | High | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (`insurance:rma:premium_due`, policy `premium_due`, `certification:*:expiry` now name read tools); `src/farmbench/engine/observe-alerts.ts` | `deadline-horizon-fixes.test.ts` (every deadline names a registered tool; no premium rows once billed); `probe-06` re-run `withoutEnablingTool: []` |
+| F3 | High | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` (generic RMA rows gated on no current-year policy / no sales-closing filing; policy rows carry `enroll_insurance`/`file_acreage_report`/`get_upcoming_obligations`) | `deadline-horizon-fixes.test.ts` (RMA policy gating); `probe-06` re-run: `genericSalesClosingCleared: true` |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` deadline assembly (unconditional Dec 10 fallback removed; Dec 10 now only arrives through the 60-day `namedDeadlines` filter, with its severity) | `deadline-horizon-fixes.test.ts` (day 1 has no Dec 10 row; day 250 row has `severity` and `daysUntil <= 60`); `probe-04`/`probe-05` re-run: `beyond60: []` |
+| F5 | Medium | Implemented and verified | `src/farmbench/tools/registry/finance.ts#upcomingNamedDeadlines` now delegates to `namedDeadlines` filtered to the requested forward horizon | `deadline-horizon-fixes.test.ts` (agrees with observation wall); `probe-03` re-run day 130: deadlines include lease notice, tax, lender rows |
+| F6 | Medium | Implemented and verified | `src/farmbench/tools/registry/leases.ts#give_lease_notice` writes `filed:lease_notice:<day>`; `src/farmbench/tools/registry/compliance.ts#file_report` writes the `lease_notice:<leaseId>:<day>:<yearIndex>` markers for active leases; `observe-alerts.ts#namedDeadlines` drops the duplicate `filing:lease_notice` row | `deadline-horizon-fixes.test.ts` (both directions); `probe-09` re-run: `file_report(lease_notice)` clears the lease notice deadline, `give_lease_notice` clears both rows |
+| F7 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` contract delivery row already points at `get_contract_terms` in the current tree (auto-settlement at Night) | Source-verified; `deadline-horizon-fixes.test.ts` asserts every published deadline names a registered tool |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` promotes `PAYABLE_SCHEDULED_KINDS` scheduled rows inside the 60-day wall; `src/farmbench/engine/finance/obligations-night.ts` exports `PAYABLE_SCHEDULED_KINDS`; `observe-views.ts` de-duplicates merged rows by id | `deadline-horizon-fixes.test.ts` (a `lease_payment` 20 days out appears on the wall); ad-hoc seed-1 clock-injected probe at day 100 confirmed `scheduled:LEASE-PROBE` in `observation.deadlines` |
+| F9 | Low | Implemented and verified | `src/farmbench/engine/state/finance-state.ts#ObligationState` gains optional `dueYearIndex`; `src/farmbench/engine/observe-alerts.ts#obligationDeadline` and `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` honour it via `daysUntilYearDay` | `deadline-horizon-fixes.test.ts` (year-aware `daysUntil`) |
+| F10 | Low | Implemented and verified | `src/farmbench/tools/registry/finance.ts` `get_upcoming_obligations` description no longer promises a "recorded obligations" producer that does not exist; the persisted seam stays read-only and is documented here | Source-verified; the description is the only agent-facing claim |
+| F11 | Low | Implemented and verified | `src/farmbench/providers/prompt.ts#balancedDeadlineSlice` applied in `truncatePromptToFloor` | `deadline-horizon-fixes.test.ts` (a `lease_notice` deadline survives the nearest-eight slice under alert flood) |
+
+## Intentional behaviour changes
+
+- The RMA Dec 10 cutoff no longer appears on the observation wall outside the
+  60-day horizon (it appears from day 225 onward); the pinned list in
+  `tests/unit/tools/leakage.test.ts` was updated to the new contract.
+- `get_upcoming_obligations.deadlines` now returns the canonical named-deadline
+  ids (`lender:covenant:0`, `term_loan:due:<id>`, `option:expiry:<id>`,
+  `futures:expiry:<id>`, `lease:<id>:notice`, ...) from the single
+  `namedDeadlines` authority; the stale id assertions in
+  `tests/unit/final-finance-schema-deadlines.test.ts` were updated.
+- Scheduled payable kinds (`contractor_booking`, `lease_payment`,
+  `coop_capital_call`, `crop_share_settlement`) now publish on the 60-day
+  deadline wall as well as inside the 3-day short window; `lat.md/tools.md`
+  was updated to match.
+- Generic RMA sales-closing/acreage rows are replaced by per-policy rows once a
+  current-year policy exists, so `enroll_insurance` visibly clears its row.
+
+## Golden / reference artifacts
+
+No golden hash or reference artifact was regenerated. The deadline slice is an
+observation projection, not part of the run-state hash; the seed-1 reference
+year (`docs/reference/scripted-year-baseline.json`) remains comparable.

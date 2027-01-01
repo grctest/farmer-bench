@@ -78,3 +78,51 @@ All probes invoked real tool handlers via `findTool(name).invoke(state, args, { 
 
 - Runtime probes that ran the full `endPhase` path (first probe) validated on Night close; the apiary-only probes do not invoke the invariant hub, so they are behaviour probes rather than invariant-gate evidence.
 - `tests/unit/engine/enh-apiary-colony-loss.test.ts` confirmed `assertStateInvariants` accepts a settled contract keeping departed colony ids and rejects an accepted contract naming a missing colony (1 pass, 1 fail on the unrelated acceptance fixture).
+
+## Post-implementation targeted verification (2026-12-30)
+
+All 14 findings were implemented and validated with focused commands only (no full-suite run, no golden regeneration).
+
+### Commands and results
+
+```text
+bun test tests/apiary-economics.test.ts \
+  tests/unit/engine/p2-environmental-observability.test.ts \
+  tests/unit/runner/apiary-tools.test.ts \
+  tests/unit/engine/apiary-hive-management.test.ts \
+  tests/unit/engine/apiary-varroa-treatment.test.ts \
+  tests/unit/engine/enh-apiary-colony-loss.test.ts \
+  tests/unit/runner/pollination-contract-timing-readiness.test.ts \
+  tests/unit/w1-honey-pollination.test.ts
+→ 76 pass / 0 fail (544 expect() calls, 8 files)
+```
+
+```text
+bun test tests/unit/engine/bees.test.ts -t "winterRisk"
+→ 1 pass / 0 fail (the F5 queenless/springSurvivors regression)
+```
+
+```text
+bunx biome check --write <touched TS files>
+→ formatted the new tests/helpers; remaining lint warnings are pre-existing
+  (noShadow/noNonNullAssertion in unrelated sections).
+```
+
+### Key behavior evidence
+
+| Finding | Evidence |
+|---|---|
+| F1 | `apiary-tools.test.ts` harvest → `sell_product` returns `OK` without a test-only lot patch (lot carries `origin.apiaryId`). |
+| F2 | `apiary-tools.test.ts` "clears a full-supers harvest so a non-forced treatment is reachable" harvests to `honeyKg: 0` then treats (`OK`, `chemicalResidueViolation: false`). |
+| F3 | `pollination-contract-timing-readiness.test.ts` accepts the field-less `POLL-0` offer as `direction: 'rent-out'`, then settles at `endDay` Night with `settlementKind: 'delivery'`, `fulfilledColonies: 1` and the payable posting to `custom_work` and `cash`. |
+| F4 / F13 | `p2-environmental-observability.test.ts` asserts `nextQueenCheckDay: 120`, `queenCheckDaysUntil: 20`, `queenFailureProbability ≈ 0.0621`, `syrupReserveKg`, `winterFeedDeficitKg`, `starvationTicks` on both `buildObservation().apiary[0]` and `get_apiary_quality`. |
+| F5 | `bees.test.ts` "winterRisk bands feed, mite and queenless signals" asserts queenless → medium and `springSurvivors: 0` no longer changes the band. |
+| F10 | `p2-environmental-observability.test.ts` asserts `winterExpectation.calibratedWinterSurvivors ≈ 0.7` for 1 live hive (advisory band midpoint). |
+| F11 | `p2-environmental-observability.test.ts` "winter feed ETA alert is suppressed inside the nectar season" (absent on day 100, present on day 300). |
+| F12 | `apiary-tools.test.ts` split result includes `requiresQueen: true`. |
+| F10 / F11 / F12 | No blocking caveats remain for the overwintering lens. |
+| F6 | Previous 4 failing apiary tests now pass; the settlement-risk fixture was aligned to the current `pollinationDeliveredRiskFactor({bloomOverlapDays, standFloweringDays})` model. |
+
+### Pre-existing / unrelated failures observed
+
+Running the whole `tests/unit/engine/bees.test.ts` file still reports two failures outside this lens (`applies crop-specific coverage and sensitivity bounds` and `spray-adjacent colonies take at most one seeded drift penalty per day`). Neither path was touched by the winter-colony fixes; they are left untouched per the scope guardrail.

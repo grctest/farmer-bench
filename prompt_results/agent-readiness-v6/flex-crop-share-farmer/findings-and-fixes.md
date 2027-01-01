@@ -173,3 +173,31 @@ Prior finding IDs preserved: FL-1, FL-2, FL-5, FL-4, FL-3, FL-6 all still reprod
 
 - No fixed-seed 365-day run, no dispatcher probe, no live provider, no `bun test`. The economic numbers above are source-derived arithmetic, not measured cash/NAV outcomes.
 
+---
+
+## Implementation status (remediation)
+
+All findings FC-1..FC-9 and FL-1..FL-6 are **Implemented and verified** by the source changes and the targeted regression suite below. No finding is blocked or partially implemented.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| FC-1 | Critical | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.decide_rent_renegotiation`, `AUDITED_TOOL_ARG_KEYS`), `src/farmbench/tools/registry/land-auctions.ts` (`decide_rent_renegotiation` `request_id` alias) | `tests/unit/engine/flex-crop-share-remediation.test.ts` `FC-1` via `invokeTool` | `decide_rent_renegotiation` now admits and applies `requestId`/`decision` |
+| FC-2 | Critical | Implemented and verified | `src/farmbench/tools/registry/leases.ts` (`settle_crop_share` schema `quantityKg`/`quantityBu`, handler alias chain) | same file `FC-2` (`quantity` + `bushels` both `OK`) | crop-share input accepts bushel aliases |
+| FL-1 | High | Implemented and verified | `src/farmbench/engine/finance/obligations-night.ts` (`leaseRentNight` backfill), `src/farmbench/tools/registry/leases.ts` (`get_lease_status` `missed`) | same file `FL-1` (lease created day 216 backfills day-215 installment) | a lease created after an installment day is no longer rent-free |
+| FC-3 | High | Implemented and verified | `src/farmbench/engine/lease-engine.ts` (`LeaseAgreement.renewalRefusedYearIndex`, `renewLeasesOnNoticeDay`), `obligations-night.ts` (`leaseRentNight`) | same file `FC-3` (day-185 notice keeps day-215 payable, lease not terminated) | timely notice refuses renewal instead of terminating immediately |
+| FC-4 | High | Implemented and verified | `lease-engine.ts` (`fieldLeaseReleased`), `leases.ts` (`terminate_lease`, `create_lease` reclaim/reuse), `registry-work-order-planting.ts`, `registry-work-orders.ts` (`LEASE_TERMINATED` gate) | same file `FC-4` (`plant_field` refused with `create_lease`, re-lease succeeds) | termination releases the parcel and blocks field work until re-leased |
+| FL-2 | Medium | Implemented and verified | `lease-engine.ts` (`existingRenegotiationForLeaseYear`, `decideRentRenegotiationForState`), `land-auctions.ts`, `community.ts` (request guards) | same file `FL-2` (second same-year request rejected `ALREADY_RENEGOTIATED_THIS_YEAR`) | one renegotiation per lease/crop-year |
+| FL-5 | Medium | Implemented and verified | `obligations-night.ts` (`upcomingObligationItems` uses `pendingLeaseSettlements` `quotedLandlordCents`) | same file `FL-5` (wall shows landlord share < gross; blocked quotes omitted) | payable wall now matches the Night share posting |
+| FC-5 | Medium | Implemented and verified | `input-schema-fallbacks.ts` (`create_lease` keys + description), `AUDITED_TOOL_ARG_KEYS` | same file `FC-5` (schema includes `structure`; flex creation OK; bogus enum rejected) | flex/crop-share/grazing structure discoverable |
+| FC-6 | Medium | Implemented and verified | `leases.ts` (`settle_crop_share` provenance via `attributableLotIdsForLease`, code `LOT_NOT_FROM_LEASE`) | same file `FC-6` (foreign lot rejected), `FC-2` positive | crop-share settlement must use the leased parcel's grain |
+| FL-4 | Low | Implemented and verified | `leases.ts` (`give_lease_notice` writes only 4-segment year-stamped key) | same file `FL-4` (single key) | legacy duplicate key no longer written |
+| FL-3 | Low | Implemented and verified | `land-auctions.ts`, `community.ts` (`uniqueId`) | same file `FL-3` (pruned history still yields fresh id `-2`) | renegotiation ids no longer use array length |
+| FL-6 | Low | Implemented and verified | `leases.ts` (`lease_pasture` populates `ignoredArgs`) | same file `FL-6` (`acres` echoed; pastureAcres 40) | superseded caller values are disclosed |
+| FC-7 | Low | Implemented and verified | `lease-engine.ts` (`renewLeasesOnNoticeDay` removed parcelId escape/parcel sync fallback) | same file `FC-7` (starting lease renews with +5% and `LEASE_RENEWAL`) | starting lease participates in renewal sweep |
+| FC-8 | Low | Implemented and verified | `land-auctions.ts` (rent-auction `termStartYearIndex` = next year, canonical `settlement:lease-rent:<id>:<nextYear>:1`), `lease-engine.ts`, `obligations-night.ts` term-start guards | same file `FC-8` (next-year day-1 no double charge; day-215 bills once) | rent auction lease starts the following crop year |
+| FC-9 | Low | Implemented and verified | `leases.ts` (flex scheduling marker/guard), `lease-engine.ts` (flex once-keyed ledger post) | same file `FC-9` (second flex schedule rejected) | one flex settlement per lease and crop year |
+
+Regression suite: `tests/unit/engine/flex-crop-share-remediation.test.ts` (15 tests) plus updated contract assertions in `tests/lease-settlement.test.ts`, `tests/unit/v6-finance-lease-insurance.test.ts`, `tests/unit/engine/enh-slice-16.test.ts`, and `tests/unit/engine/enh-slice-16b.test.ts`.
+
+New result codes registered in `src/farmbench/tools/tool-codes.ts`: `ALREADY_RENEGOTIATED_THIS_YEAR`, `LOT_NOT_FROM_LEASE`.
+

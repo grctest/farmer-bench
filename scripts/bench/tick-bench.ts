@@ -28,9 +28,14 @@ import {
   snapshot,
 } from '../../src/farmbench/engine/facade.ts';
 import {
+  gridLiveChecksum,
   gridTickEnabled,
   resetGridTickStore,
 } from '../../src/farmbench/engine/spatial/grid-tick.ts';
+import {
+  globalRollupCache,
+  rollupCacheStats,
+} from '../../src/farmbench/engine/spatial/parallel/rollup-cache.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
   catalogSystemOptions,
@@ -301,6 +306,8 @@ async function benchmarkFullYear(seedKey: string) {
           ? null
           : Math.round((field.widthM * field.lengthM) / (cellM * cellM)),
       finalStateHash: snapshot(current).stateHash,
+      gridLiveChecksum: gridLiveChecksum(),
+      rollupCache: rollupCacheStats(globalRollupCache),
       note: 'gridNightClose is the wall time of each Night-phase endPhase tick; the grid Night close is the dominant Night-phase work in the single mode.',
     };
   } finally {

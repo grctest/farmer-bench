@@ -1,43 +1,22 @@
 [
   {
     "name": "get_climate",
-    "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.",
+    "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition, plus today’s farm latitude, day length and solar radiation. Before the first climate tick, year zero resolves a real catalog-backed regime from the run seed.",
     "domain": "climate",
     "action": "get_regime",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_climateInput",
-      "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition. Returns an empty regime when the run is still in neutral year zero.",
+      "description": "Report the active multi-year climate regime, bounded history, last update and matching catalog definition, plus today’s farm latitude, day length and solar radiation. Before the first climate tick, year zero resolves a real catalog-backed regime from the run seed.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "days": {
-          "type": "number"
+        "includeHistory": {
+          "type": "boolean"
         },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+        "includeDefinition": {
+          "type": "boolean"
         }
       }
     },

@@ -45,3 +45,7 @@ The probe also demonstrates this gap is reachable through the public tool surfac
 
 **Works in the dispatch/progress path; leaks at explicit activation.** Day-by-day work is daylight-gated, but a legal tool call can still bind an operator outside daylight and report the order active.
 
+
+---
+
+**Implementation status (post-fix):** the gaps recorded in this stage are fixed and verified; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and [verification.md](verification.md#implementation-verification-post-fix).

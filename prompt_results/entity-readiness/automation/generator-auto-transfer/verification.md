@@ -119,3 +119,27 @@ loop is unaffected.
 - Every behavioural statement in this report is `source-verified`; committed
   tests named in the report are `committed-artifact` references only and do not
   prove today's dispatcher behaviour.
+
+## Implementation verification (2026-12-30)
+
+The report's source-only audit was followed by targeted implementation and
+focused regression testing. The following commands were run from the repository
+root:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/generator-auto-transfer-readiness.test.ts` | PASS — 7 pass, 0 fail (new regression suite covering F-01–F-06) |
+| `bun test tests/unit/engine/enh-power-continuity.test.ts` | PASS — 8 pass, 0 fail |
+| `bun test tests/unit/w3-power.test.ts` | PASS — 6 pass, 0 fail |
+| `bun test tests/unit/automation-fixes-effects.test.ts` | PASS — 4 pass, 0 fail |
+| `bun test tests/unit/automation-fixes-rules.test.ts` | FAIL — 7 pass, 1 fail in unrelated `F8` test: the test sets `finance.cashCents` to zero without a matching ledger posting, so the dispatcher's pre-existing invariant rejects it with `ledger cash must equal the finance cash balance`. The changed `buyAutomationAsset` path did not introduce this failure. |
+| `bun test tests/unit/engine/enh-slice-27b.test.ts` | FAIL — 8 pass, 1 fail in unrelated drainage regime test (`pondDepthMm` expected but `undefined`). The changed automation/power code did not touch that path. |
+| `bunx biome check <touched files>` | PASS — no errors; 2 pre-existing `noShadow` warnings in `automation-assets.ts` and `automation.ts` |
+| `bun run types` | Environment-limited — terminated after ~90 seconds with no result; the repository-wide `tsc --noEmit` check was too slow for this run. |
+| `bunx lat check` | Repository-wide check remains FAIL with pre-existing broken wiki links and unrelated test-spec mismatches. A filtered rerun after adding the new test's `@lat` marker showed no errors in the touched files or new test spec. |
+
+The new regression suite exercises the public `buy_automation` and
+`get_power_status` tools as well as the Night loop and engine helpers. The
+focused checks do not constitute a fixed-seed 365-day dispatcher run, and no
+golden/reference artifacts were regenerated.
+

@@ -31,3 +31,52 @@ as a runtime failure, only as a source-level defect, inconsistency or dead seam.
 - Economics were not re-probed. A fixed-seed 365-day run is required before any
   profitability claim; the source-level defects above mean even that run would
   under-report milk revenue (F-01/F-03) and over-credit the mastitis path (F-02).
+
+## Implementation status (2026-12-30)
+
+Every finding was re-checked against the current tree and is either implemented
+and verified by a regression test/probe, or was already remediated in the tree
+and now has regression coverage. No finding is blocked or left partially
+implemented.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified (already remediated in current tree; regression added) | `tools/livestock/registry-livestock.ts#collect` (graded `tankDumpShare`, hard block only at `>=1`; no source edit needed this pass) | `tests/unit/entity-readiness/animals-dairy-cow.test.ts` — F-01 5 °C graded collect/sale and 9 °C full dump; `/tmp/probe-dairy.ts` |
+| F-02 | High | Implemented and verified | `engine/livestock-husbandry.ts#TREATMENT_PRODUCT_RULES` (`mastitis-antibiotic` default from `milkDiscardHours`), `#treatmentProductRule`; `tools/registry/animal-care.ts` `manage_dairy` `treat_mastitis` reads the shared rule; `engine/herd-health-programme.ts` SCC path reads the same rule | `animals-dairy-cow.test.ts` — F-02/F-04 shared withdrawal test |
+| F-03 | High | Implemented and verified | `engine/dairy-operations.ts#MILK_SCC_THRESHOLDS.elevated = 100`, `#milkAndBlock` rejects at `>= limit`; `engine/livestock-welfare.ts` SCC tier boundary; collect/settlement consume the one ladder | `animals-dairy-cow.test.ts` — F-03 tests; `tests/authority-constants.test.ts` updated to 100/250/750 |
+| F-04 | Medium | Implemented and verified | `engine/livestock-husbandry.ts#calibratedWithdrawalTicksForRoute`, `#treatmentProductRule`, `TREATMENT_PRODUCT_RULES` (intramammary 14, injectable 92, new `medicated-feed-antibiotic` 24), route-aware unknown-product default; `tools/input-schema-fallbacks.ts` admits `doseMgPerKg`/`weightKg` on `manage_livestock` | `animals-dairy-cow.test.ts` — F-02/F-04 medicated-feed + injectable + short request refused; `/tmp/probe-treat2.ts` dispatcher accepts `doseMgPerKg` |
+| F-05 | Medium | Implemented and verified (already generalized in current tree; regression added) | `engine/observe-alerts.ts` heat/cold forecast alert loops cover every species (no source edit needed this pass) | `animals-dairy-cow.test.ts` — F-05 hot outlook raises `herd:heat_window:H-D01:*`, thermoneutral raises none |
+| F-06 | Medium | Implemented and verified | `engine/livestock-welfare.ts#herdWelfare` (dairy bedding staleness via `BEDDING_STALE_AFTER_DAYS`, bounded `tankDumpShare` cold-chain penalty) | `animals-dairy-cow.test.ts` — F-06 stale/warm score below clean/cold, clean keeps bedding 10 |
+| F-07 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts#collect` records the `milking` care task on milk success; `tools/registry/animal-care.ts#husbandry_task` refuses dairy `milking` with `enablingTool: manage_livestock action:collect` | `animals-dairy-cow.test.ts` — DC-02 collect-records-duty and refused chore test |
+| F-08 | Medium | Implemented and verified | `engine/calibrated-livestock.ts#CALIBRATED_DAIRY.rollingHerdAverageLbPerYear` → `23_000–25_500` to match the Wood curve | `animals-dairy-cow.test.ts` — F-08 midpoint inside band and monotone |
+| F-09 | Low | Implemented and verified | `engine/livestock-genetics.ts#dairyPeakYieldKgForHerd` optional `herdId` filter; `engine/livestock-tick.ts` passes `herd.id` | `animals-dairy-cow.test.ts` — F-09 two herds differ, empty herd keeps base |
+| F-10 | Low | Implemented and verified | `tools/livestock/registry-livestock-husbandry.ts#dryOffLivestock` stamps `DAIRY_DRY_OFF_LACTATION_DAY` (245); `tests/unit/engine/livestock-dairy-depth.test.ts` expectation updated | `animals-dairy-cow.test.ts` — F-10 manual dry-off marker + refusal at 245 |
+| F-11 | Low | Implemented and verified | `tools/livestock/livestock.ts` `manage_livestock` description (adds `set_milking`, `dry_off`, `doseMgPerKg`, `weightKg`); `tools/registry/animal-care.ts` `husbandry_task` description (adds `tank_check`, `breeding`, milking note) | `animals-dairy-cow.test.ts` — F-11 description parity |
+| F-12 | Low | Implemented and verified (documentation) | `prompts/plan-prompt/animals-07-dairy-cow.md` wording corrected: milk is 19 ¢/lb (Class III midpoint), breeding window via `BREEDING_WINDOWS.cow`, RHA band 23,000–25,500 lb; no engine change | `animals-dairy-cow.test.ts` — F-12 catalog price and `herdBreedingSpecies('dairy_cow') === 'cow'` |
+
+### Intentional behaviour changes
+
+- `milkAndBlock` and the welfare SCC tier now use the calibrated inclusive
+  reject boundary `scc >= 750k`; `MILK_SCC_THRESHOLDS.elevated` moves from 200
+  to 100 to match the 100k premium maximum.
+- Mastitis withdrawal defaults are unified on the calibrated intramammary
+  milk-discard midpoint: `mastitis-antibiotic` is 14 ticks (was 96 general /
+  16 `manage_dairy`); `antibiotic-la` is 92 ticks (18–28 d midpoint); the new
+  `medicated-feed-antibiotic` is 24 ticks (5–7 d midpoint).
+- `husbandry_task task=milking` on a dairy herd no longer records a paid
+  record-only chore; `manage_livestock action=collect` records the milking care
+  duty directly.
+- Manual `dry_off` stamps the nightly dry marker (245) instead of 305.
+- `CALIBRATED_DAIRY.rollingHerdAverageLbPerYear` is 23,000–25,500 lb.
+- `manage_livestock` fallback argument surface now admits `doseMgPerKg` and
+  `weightKg` (previously dropped from the generated schema, blocking the
+  treatment-precision path at dispatch).
+
+### Verification caveats
+
+- A fixed-seed 365-day dispatcher run was not executed (not authorized and out
+  of scope for this implementation pass); technical claims are source-verified
+  and covered by targeted unit tests.
+- Unrelated pre-existing failures observed in the broader target suites while
+  running them are listed in `verification.md`; none touch the dairy-cow
+  findings above.

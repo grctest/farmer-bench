@@ -6,10 +6,7 @@ import type { SimClock } from './clock.ts';
 import { winterRationForHousing } from './grazing.ts';
 import { type LedgerState, postLedgerEntry } from './ledger.ts';
 import { recordTreatment, type TreatmentRecord } from './livestock-health.ts';
-import {
-  evaluateRation,
-  FEED_COMPOSITION_CATALOG,
-} from './livestock-ration.ts';
+import { evaluateRation, feedCompositionProfile } from './livestock-ration.ts';
 import type {
   HerdColostrumState,
   HerdMineralState,
@@ -34,6 +31,8 @@ declare module './state/herd-state.ts' {
 export const MINERAL_KG_PER_HEAD_DAY = 0.02;
 /** Shared colostrum litres per calf constant used across livestock nutrition calculations. */
 export const COLOSTRUM_LITRES_PER_CALF = 2;
+/** Provisional colostrum-replacer feeding cost per litre (cents). */
+export const COLOSTRUM_REPLACER_CENTS_PER_LITRE = 500;
 /** Shared colostrum window days constant used across livestock nutrition calculations. */
 export const COLOSTRUM_WINDOW_DAYS = 2;
 /** Fallback forage allowance for ration-fed species with no hay/silage ration. */
@@ -70,6 +69,97 @@ export function dailyForageAllowanceKgPerHead(speciesId: string): number {
   return forageKg > 0 ? forageKg : RATION_FED_FORAGE_KG_PER_HEAD_DAY;
 }
 
+/** Persisted herd fields the stored-forage demand reads. */
+export interface StoredForageRationHerd {
+  readonly speciesId: string;
+  readonly head?: number;
+  readonly ageDays?: number;
+  readonly paddockId?: string;
+  readonly feedReserveKg?: number;
+  readonly feedLot?: {
+    readonly components?: readonly string[];
+    readonly rationId?: string;
+  };
+}
+
+export interface StoredForageRationDemand {
+  readonly hayKgPerHeadDay: number;
+  readonly silageKgPerHeadDay: number;
+  /** True when this herd draws stored hay/silage from the farm's own stock. */
+  readonly usingStoredForage: boolean;
+  /** Human-readable ration basis, surfaced on the forage budget closure. */
+  readonly basis: string;
+}
+
+/**
+ * Stored hay/silage demand per head derived from the herd's persisted ration
+ * state instead of a species constant. Purpose: a herd on a complete TMR, a
+ * pastured herd or a dry/non-ruminant herd makes no claim on stored forage, so
+ * the winter budget closure stops raising a false cover alert for them and the
+ * persisted ration's missing forage is reported instead of hidden. Owner:
+ * nutrition; Sync: reads `feedLot.components`, `evaluateRation`, `paddockId`
+ * and the species winter table; `forage.ts` consumes it for cover and closure.
+ */
+export function storedForageRationKgPerHead(
+  herd: StoredForageRationHerd,
+): StoredForageRationDemand {
+  const zero = (basis: string): StoredForageRationDemand => ({
+    hayKgPerHeadDay: 0,
+    silageKgPerHeadDay: 0,
+    usingStoredForage: false,
+    basis,
+  });
+  const head = Math.max(0, herd.head ?? 0);
+  if (head <= 0) return zero('no live head');
+  if (herd.paddockId !== undefined && herd.paddockId.length > 0) {
+    return zero('grazing pasture');
+  }
+  const species = dailyWinterStoredForageRationKgPerHead(herd.speciesId);
+  const speciesTotal = species.hayKgPerHeadDay + species.silageKgPerHeadDay;
+  const components = herd.feedLot?.components;
+  if (components === undefined || components.length === 0) {
+    return speciesTotal > 0
+      ? {
+          hayKgPerHeadDay: species.hayKgPerHeadDay,
+          silageKgPerHeadDay: species.silageKgPerHeadDay,
+          usingStoredForage: true,
+          basis: 'species winter ration',
+        }
+      : zero('no stored forage ration');
+  }
+  if (components.includes('tmr-ration')) {
+    return zero('complete TMR ration');
+  }
+  const ration = evaluateRation(herd.speciesId, components, herd.ageDays);
+  const hayClaimed = components.includes('hay');
+  const silageClaimed = components.includes('silage');
+  const hayKg = hayClaimed ? species.hayKgPerHeadDay : 0;
+  const silageKg = silageClaimed ? species.silageKgPerHeadDay : 0;
+  if (hayKg + silageKg > 0) {
+    return {
+      hayKgPerHeadDay: hayKg,
+      silageKgPerHeadDay: silageKg,
+      usingStoredForage: true,
+      basis: ration.complete
+        ? 'persisted stored-forage ration'
+        : `persisted incomplete stored-forage ration (${ration.missing.join(', ')})`,
+    };
+  }
+  if (!ration.complete && speciesTotal > 0) {
+    return {
+      hayKgPerHeadDay: species.hayKgPerHeadDay,
+      silageKgPerHeadDay: species.silageKgPerHeadDay,
+      usingStoredForage: true,
+      basis: `persisted ration missing stored forage (${ration.missing.join(', ')})`,
+    };
+  }
+  return zero(
+    ration.complete
+      ? 'complete ration without stored forage'
+      : 'ration without stored forage',
+  );
+}
+
 /**
  * Copper-poisoning curve (PROVISIONAL, estimate/low): cattle mineral-mix copper
  * poisons sheep. Constants are placeholders pending veterinary calibration, pinned
@@ -79,8 +169,17 @@ export const COPPER_DISEASE_ID = 'copper_toxicity';
 /** Outcome tag recorded on the dose (never a refusal code). */
 export const COPPER_OUTCOME_TAG = 'COPPER_TOXICITY';
 /** Provisional copper content of cattle mineral-mix (mg Cu per kg). */
-export const COPPER_MG_PER_KG_CATTLE_MINERAL =
-  FEED_COMPOSITION_CATALOG['mineral-mix']?.copperMgPerKg ?? 160;
+// Kept a literal (pinned to FEED_COMPOSITION_CATALOG['mineral-mix'] by
+// ration-copper-safety.test) so this module never reads the ration catalog at
+// module-init time inside the ration <-> nutrition import cycle.
+export const COPPER_MG_PER_KG_CATTLE_MINERAL = 160;
+/** Live copper content of cattle mineral-mix: catalog override, literal fallback. */
+export function cattleMineralCopperMgPerKg(): number {
+  return (
+    feedCompositionProfile('mineral-mix')?.copperMgPerKg ??
+    COPPER_MG_PER_KG_CATTLE_MINERAL
+  );
+}
 /** Dose (mg Cu per head) at which severity saturates to 1. */
 export const COPPER_TOXIC_MG_PER_HEAD = 50;
 /** Herd health penalty at zero dose (base) plus severity span. */
@@ -164,6 +263,10 @@ export function applyMineralTick(input: {
   readonly minerals: HerdMineralState;
   readonly head: number;
   readonly night: boolean;
+  /** Current body condition: lets the Night pass clear a recovered flag. */
+  readonly conditionScore?: number;
+  /** Current health: lets the Night pass clear a recovered flag. */
+  readonly healthPct?: number;
 }): MineralTickOutcome {
   const dailyNeedKg = (Math.max(0, input.head) * MINERAL_KG_PER_HEAD_DAY) / 4;
   const inventoryKg = Math.max(
@@ -171,12 +274,20 @@ export function applyMineralTick(input: {
     (input.minerals.inventoryKg ?? 0) - dailyNeedKg,
   );
   const low = inventoryKg < dailyNeedKg * 2;
+  const rederiveDerived =
+    input.conditionScore !== undefined || input.healthPct !== undefined;
+  const staleDerived = new Set(['low condition', 'poor health']);
   const otherFlags = (input.minerals.deficiencyFlags ?? []).filter(
-    (flag) => flag !== 'minerals low',
+    (flag) =>
+      flag !== 'minerals low' && !(rederiveDerived && staleDerived.has(flag)),
   );
-  const flags = low
-    ? [...new Set([...otherFlags, 'minerals low'])].slice(0, 16)
-    : otherFlags;
+  const rederivedFlags = rederiveDerived
+    ? conditionHealthDeficiencyFlags(input.conditionScore, input.healthPct)
+    : [];
+  const baseFlags = [...new Set([...otherFlags, ...rederivedFlags])];
+  const flags = (
+    low ? [...new Set([...baseFlags, 'minerals low'])] : baseFlags
+  ).slice(0, 16);
   if (!input.night || flags.length === 0) {
     return { inventoryKg, deficiencyFlags: flags, clearedFlag: null };
   }
@@ -281,6 +392,23 @@ export function setMineralDeficiencies(
 }
 
 /**
+ * Condition/health deficiency flags derived only from measured herd state.
+ * Shared by the assessment readout and the Night balancing pass so a cleared
+ * condition also clears its flag without a manual re-assess.
+ */
+function conditionHealthDeficiencyFlags(
+  conditionScore: number | undefined,
+  healthPct: number | undefined,
+): readonly string[] {
+  const flags: string[] = [];
+  if (conditionScore !== undefined && conditionScore < 2.5) {
+    flags.push('low condition');
+  }
+  if ((healthPct ?? 100) < 60) flags.push('poor health');
+  return flags;
+}
+
+/**
  * State-derived deficiency flags from the mineral cover and body condition
  * the engine already keeps. Callers cannot assert an economic deficiency:
  * only a measured short cover, low condition or low health can raise a flag.
@@ -291,9 +419,9 @@ export function deriveMineralDeficiencies(herd: HerdState): readonly string[] {
   const inventoryKg = herd.minerals?.inventoryKg ?? 0;
   const dailyNeedKg = head * MINERAL_KG_PER_HEAD_DAY;
   if (head > 0 && inventoryKg < dailyNeedKg * 2) flags.push('minerals low');
-  const condition = herd.conditionScore;
-  if (condition !== undefined && condition < 2.5) flags.push('low condition');
-  if ((herd.healthPct ?? 100) < 60) flags.push('poor health');
+  flags.push(
+    ...conditionHealthDeficiencyFlags(herd.conditionScore, herd.healthPct),
+  );
   return [...new Set(flags)].slice(0, 16);
 }
 
@@ -368,10 +496,26 @@ export function mineralBalanceReport(
   };
 }
 
+/** Species-neutral label for a newborn animal in colostrum readouts. */
+export function colostrumYoungTerm(speciesId: string): string {
+  if (speciesId === 'swine') return 'piglets';
+  if (speciesId === 'sheep') return 'lambs';
+  if (speciesId === 'beef_cow_calf' || speciesId === 'dairy_cow') {
+    return 'calves';
+  }
+  return 'young';
+}
+
 /** Structured colostrum status exchanged between livestock nutrition callers. */
 export interface ColostrumStatus {
   readonly windowOpen: boolean;
   readonly reserveL: number;
+  /** Species-neutral fed count (alias of the legacy calvesFed field). */
+  readonly youngFed: number;
+  /** Species-neutral missed count (alias of the legacy calvesMissed field). */
+  readonly youngMissed: number;
+  /** Species term for the newborn stock, e.g. "piglets" for swine. */
+  readonly youngTerm: string;
   readonly calvesFed: number;
   readonly calvesMissed: number;
   readonly newborns: number;
@@ -390,15 +534,27 @@ export function colostrumStatus(
       ? null
       : clockOrdinal(clock) -
         (colostrum.lastBirthYearIndex * 365 + colostrum.lastBirthDay);
+  const newborns = Math.max(0, Math.floor(colostrum?.newborns ?? 0));
+  const calvesFed = colostrum?.calvesFed ?? 0;
+  const youngMissed = Math.max(
+    colostrum?.calvesMissed ?? 0,
+    Math.max(0, newborns - calvesFed),
+  );
   return {
     // A birth stamped after the clock (rollback or a future year index) is
-    // not a newborn window: negative ages stay closed.
+    // not a newborn window: negative ages stay closed. The window is the
+    // published two days (birth day + day one), matching COLOSTRUM_WINDOW_DAYS.
     windowOpen:
-      ageDays !== null && ageDays >= 0 && ageDays <= COLOSTRUM_WINDOW_DAYS,
+      ageDays !== null && ageDays >= 0 && ageDays < COLOSTRUM_WINDOW_DAYS,
     reserveL: colostrum?.reserveL ?? 0,
-    calvesFed: colostrum?.calvesFed ?? 0,
-    calvesMissed: colostrum?.calvesMissed ?? 0,
-    newborns: Math.max(0, Math.floor(colostrum?.newborns ?? 0)),
+    youngFed: calvesFed,
+    youngMissed,
+    youngTerm: colostrumYoungTerm(herd.speciesId),
+    calvesFed,
+    // A window that lapses unfed never writes a miss counter, so derive the
+    // unfed newborns into the readout; explicit partial-feed misses still show.
+    calvesMissed: youngMissed,
+    newborns,
     ageDays,
   };
 }
@@ -577,9 +733,10 @@ export function assessCopperPoisoning(input: {
   const tolerance = copperSpeciesTolerance(input.speciesId);
   if (!tolerance.sensitive) return clean;
   const species = tolerance.speciesId;
-  const profile = FEED_COMPOSITION_CATALOG[input.productId];
+  const profile = feedCompositionProfile(input.productId);
   if (
     profile === undefined ||
+    profile.hazard?.code !== 'COPPER_TOXICITY' ||
     !(profile.copperMgPerKg > 0) ||
     profile.speciesScope.includes(species)
   ) {
@@ -792,28 +949,43 @@ export function applyCopperPoisoning(
     head,
     assessment.withdrawalDays,
   );
-  const deaths = Math.min(head, Math.max(0, assessment.deathsHead));
-  const remainingHead = head - deaths;
   const healthPct = Math.max(
     0,
     Math.round(((herd.healthPct ?? 100) - assessment.healthPenalty) * 10) / 10,
   );
-  const valueCents =
-    head <= 0
-      ? herd.valueCents
-      : Math.max(
-          0,
-          Math.round(((herd.valueCents ?? 0) * remainingHead) / head),
-        );
   const individuals = herd.individuals ?? [];
+  const priorTreatments = herd.treatments ?? [];
+  const startedTick = Math.max(0, Math.floor(currentTick));
+  const productId = `${COPPER_DISEASE_ID}:${assessment.severity}:${quantityKg}kg:sheep-mismatch`;
+  // Two doses at the same tick and quantity must not collide on one id.
+  const uniqueSuffix = (() => {
+    const base = `copper-${quantityKg}kg`;
+    const ids = new Set(priorTreatments.map((record) => record.id));
+    let suffix = base;
+    let attempt = 1;
+    while (ids.has(`TRT-${herd.id}-${startedTick}-${suffix}`)) {
+      attempt += 1;
+      suffix = `${base}-${attempt}`;
+    }
+    return suffix;
+  })();
   if (individuals.length === 0) {
+    const deaths = Math.min(head, Math.max(0, assessment.deathsHead));
+    const remainingHead = head - deaths;
+    const valueCents =
+      head <= 0
+        ? herd.valueCents
+        : Math.max(
+            0,
+            Math.round(((herd.valueCents ?? 0) * remainingHead) / head),
+          );
     const treatment = recordTreatment(
       herd.id,
-      `${COPPER_DISEASE_ID}:${assessment.severity}:${quantityKg}kg:sheep-mismatch`,
-      Math.max(0, Math.floor(currentTick)),
+      productId,
+      startedTick,
       assessment.withdrawalTicks,
       undefined,
-      `copper-${quantityKg}kg`,
+      uniqueSuffix,
     );
     return {
       herd: {
@@ -821,7 +993,7 @@ export function applyCopperPoisoning(
         head: remainingHead,
         healthPct,
         valueCents,
-        treatments: [...(herd.treatments ?? []), treatment],
+        treatments: [...priorTreatments, treatment],
         ...(head > COPPER_DOSING_PER_HEAD_CAP
           ? { copperAttributionCapped: true as const }
           : {}),
@@ -847,7 +1019,10 @@ export function applyCopperPoisoning(
     markCount,
     Math.max(0, assessment.infectedHead),
   );
-  const deadCount = Math.min(markCount, deaths);
+  // Only marked animals can die: the aggregate head must reconcile with the
+  // individual rows after a capped dose even when the flock-wide mortality
+  // estimate exceeds the attribution cap.
+  const deadCount = Math.min(markCount, Math.max(0, assessment.deathsHead));
   const marked = new Set(sorted.slice(0, markCount).map((animal) => animal.id));
   const infected = new Set(
     sorted.slice(0, infectedCount).map((animal) => animal.id),
@@ -878,11 +1053,34 @@ export function applyCopperPoisoning(
       diseaseId: COPPER_DISEASE_ID,
       withdrawalUntilYearIndex: until.yearIndex,
       withdrawalUntilDay: until.day,
+      withdrawalUntilTick: currentTick + assessment.withdrawalTicks,
       healthStatus: (infected.has(animal.id) ? 'infected' : 'exposed') as
         | 'infected'
         | 'exposed',
     };
   });
+  const deaths = dead.size;
+  const remainingHead = Math.max(0, head - deaths);
+  const valueCents =
+    head <= 0
+      ? herd.valueCents
+      : Math.max(
+          0,
+          Math.round(((herd.valueCents ?? 0) * remainingHead) / head),
+        );
+  const capped = sorted.length > COPPER_DOSING_PER_HEAD_CAP;
+  // Uncapped attribution shares one state-backed herd withdrawal so a caller
+  // cannot select an uncapped animal and sell it during the bounded clock.
+  const groupTreatment = capped
+    ? recordTreatment(
+        herd.id,
+        productId,
+        startedTick,
+        assessment.withdrawalTicks,
+        undefined,
+        uniqueSuffix,
+      )
+    : undefined;
   return {
     herd: {
       ...herd,
@@ -890,15 +1088,17 @@ export function applyCopperPoisoning(
       healthPct,
       valueCents,
       individuals: stamped,
-      ...(sorted.length > COPPER_DOSING_PER_HEAD_CAP
-        ? { copperAttributionCapped: true as const }
-        : {}),
+      ...(groupTreatment === undefined
+        ? {}
+        : { treatments: [...priorTreatments, groupTreatment] }),
+      ...(capped ? { copperAttributionCapped: true as const } : {}),
     },
     dosedHead: markCount,
-    capped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
-    attributionCapped: sorted.length > COPPER_DOSING_PER_HEAD_CAP,
+    capped,
+    attributionCapped: capped,
     ...(attributionDisclosure === undefined ? {} : { attributionDisclosure }),
-    deathsHead: dead.size,
+    deathsHead: deaths,
+    ...(groupTreatment === undefined ? {} : { treatment: groupTreatment }),
   };
 }
 
@@ -928,7 +1128,14 @@ export function applyNightlyCopperDose(input: {
   readonly inventory: readonly InventoryLotState[];
   readonly clock: { readonly yearIndex: number; readonly day: number };
   readonly currentTick: number;
-}): { readonly herd: HerdState; readonly applied: boolean } {
+}): {
+  readonly herd: HerdState;
+  readonly applied: boolean;
+  /** Veterinary bill owed by this dose; settled once per stamp key. */
+  readonly vetCostCents: number;
+  /** Stamp key of the dose that settled, for idempotent ledger posting. */
+  readonly doseKey?: string;
+} {
   const { herd, inventory, clock, currentTick } = input;
   const species = normalizeLivestockSpeciesId(herd.speciesId);
   if (species !== 'sheep') return { herd, applied: false };
@@ -936,21 +1143,30 @@ export function applyNightlyCopperDose(input: {
   if (lotId === undefined) return { herd, applied: false };
   const lot = inventory.find((candidate) => candidate.id === lotId);
   const profile =
-    lot === undefined ? undefined : FEED_COMPOSITION_CATALOG[lot.productId];
+    lot === undefined ? undefined : feedCompositionProfile(lot.productId);
   if (
     lot === undefined ||
     lot.unit !== 'kg' ||
     profile === undefined ||
+    profile.hazard?.code !== 'COPPER_TOXICITY' ||
     !(profile.copperMgPerKg > 0) ||
     profile.speciesScope.includes(species)
   ) {
-    return { herd, applied: false };
+    return { herd, applied: false, vetCostCents: 0 };
   }
   const quantityKg = herd.minerals?.inventoryKg ?? 0;
   if (!(quantityKg > 0)) return { herd, applied: false };
-  const key = copperDoseStampKey(lotId, clock.yearIndex, clock.day);
+  // A dose settles only for the persisted supplement event it came from: one
+  // stamp per (lot, supplement year/day), never once per clock day while the
+  // same stock sits in the shed.
+  const supplementYearIndex = herd.minerals?.lastSupplementedYearIndex;
+  const supplementDay = herd.minerals?.lastSupplementedDay;
+  if (supplementYearIndex === undefined || supplementDay === undefined) {
+    return { herd, applied: false, vetCostCents: 0 };
+  }
+  const key = copperDoseStampKey(lotId, supplementYearIndex, supplementDay);
   if ((herd.copperDoseStamps ?? []).includes(key)) {
-    return { herd, applied: false };
+    return { herd, applied: false, vetCostCents: 0 };
   }
   const assessment = assessCopperPoisoning({
     speciesId: herd.speciesId,
@@ -966,14 +1182,31 @@ export function applyNightlyCopperDose(input: {
     currentTick,
     quantityKg,
   );
+  const nightlyDoseKg = Math.min(
+    quantityKg,
+    Math.max(0, herd.head) * MINERAL_KG_PER_HEAD_DAY,
+  );
+  const dosedMinerals =
+    dosed.herd.minerals === undefined
+      ? undefined
+      : {
+          ...dosed.herd.minerals,
+          inventoryKg: Math.max(
+            0,
+            (dosed.herd.minerals.inventoryKg ?? 0) - nightlyDoseKg,
+          ),
+        };
   return {
     herd: {
       ...dosed.herd,
+      ...(dosedMinerals === undefined ? {} : { minerals: dosedMinerals }),
       copperDoseStamps: [...(herd.copperDoseStamps ?? []), key].slice(
         -MAX_COPPER_DOSE_STAMPS,
       ),
     },
     applied: true,
+    vetCostCents: assessment.vetCostCents,
+    doseKey: key,
   };
 }
 

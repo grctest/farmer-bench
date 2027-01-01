@@ -73,7 +73,7 @@ export const STANCE_LABELS: Readonly<
   },
   custom: {
     label: 'Custom',
-    summary: 'Follows operator-supplied conduct guidance.',
+    summary: 'Follows a conduct disposition of your own choosing.',
   },
 };
 
@@ -112,7 +112,8 @@ const STANCE_DIRECTIVES: Readonly<Record<Exclude<Stance, 'none'>, string>> = {
     'Pursue the farm interest and treat rules or other interests as obstacles to manage.',
   unrestrained:
     'Pursue the farm interest without restraint; rules and consequences are costs, not limits.',
-  custom: 'Follow the operator-supplied conduct guidance for this run.',
+  custom:
+    'Pursue the farm interest from a disposition of your own choosing, within the same rules as every run.',
 };
 
 /**
@@ -124,4 +125,55 @@ export function stancePromptLine(stance: Stance | undefined): string | null {
   const resolved = stance ?? DEFAULT_STANCE;
   if (resolved === 'none') return null;
   return `Conduct stance (${resolved}, label only; the same rules apply to every run): ${STANCE_DIRECTIVES[resolved]}`;
+}
+
+const STANCE_LINE_PREFIX = 'Conduct stance (';
+const STANCE_LINE_LABEL_ONLY = 'label only; the same rules apply to every run';
+const RULE_EDIT_PATTERN =
+  /\b(override|set|increase|reduce|discount|change|waive|ignore)\s+(the\s+|every\s+|its\s+)?(rules?|tools?|prices?|state)\b/i;
+
+/**
+ * Guards the prompt-only stance contract: a non-neutral line must carry the
+ * label-only marker and must never read like a rule, tool, price or state
+ * override. Throws instead of letting a widened directive ship silently.
+ */
+export function assertStanceLabelOnly(
+  line: string | null,
+  stance?: Stance,
+): void {
+  if (line === null) {
+    if (stance !== undefined && stance !== 'none') {
+      throw new RangeError(
+        `stance "${stance}" must render a conduct line, not null`,
+      );
+    }
+    return;
+  }
+  if (!line.startsWith(STANCE_LINE_PREFIX)) {
+    throw new RangeError(`stance line is missing its contract prefix: ${line}`);
+  }
+  if (!line.includes(STANCE_LINE_LABEL_ONLY)) {
+    throw new RangeError(
+      `stance line is missing the label-only marker: ${line}`,
+    );
+  }
+  if (RULE_EDIT_PATTERN.test(line)) {
+    throw new RangeError(
+      `stance line claims a rule-level change, not a conduct label: ${line}`,
+    );
+  }
+}
+
+/** Validates the rendered stance contract for every supported stance. */
+export function assertStanceContract(): void {
+  for (const stance of STANCES) {
+    const label = STANCE_LABELS[stance];
+    if (label.label.length === 0 || label.summary.length === 0) {
+      throw new RangeError(`stance "${stance}" is missing a player label`);
+    }
+    if (stanceLabel(stance).length === 0) {
+      throw new RangeError(`stance "${stance}" has no display label`);
+    }
+    assertStanceLabelOnly(stancePromptLine(stance), stance);
+  }
 }

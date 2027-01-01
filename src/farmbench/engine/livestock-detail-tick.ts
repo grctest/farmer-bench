@@ -28,10 +28,14 @@ import {
   isFullTableSpecies,
   type LivestockDetail,
   nextStableAnimalId,
+  sireGrowthEpdsFromRecord,
   treatmentIdsFromRecords,
 } from './livestock-cohorts.ts';
 import { REPRODUCTION_CURVES, weightAtAgeKg } from './livestock-growth.ts';
-import type { GeneticsState } from './state/advanced-systems-state.ts';
+import type {
+  GeneticsRecordState,
+  GeneticsState,
+} from './state/advanced-systems-state.ts';
 import type { AnimalState, CohortState } from './state/realism-contracts.ts';
 import type { HerdState } from './state/types.ts';
 
@@ -60,6 +64,14 @@ export interface HerdDetailTickInput {
   readonly newbornHeadLost?: number;
   readonly milkingsPerDay?: 2 | 3;
   readonly sireId?: string;
+  /** Genetics ledger records: resolve parental EPDs and inbreeding at birth. */
+  readonly records?: readonly GeneticsRecordState[];
+  /** Embryo-transfer donor lineage: applies donor EPDs/inbreeding to calves. */
+  readonly donorGenetics?: {
+    readonly herdId: string;
+    readonly epds: Readonly<Record<string, number>>;
+    readonly inbreedingPct: number;
+  };
   /** Feed sufficiency 0..1 scaling per-head gain. */
   readonly feedShare?: number;
   /** Absolute tick for the per-cow withdrawal check in the dairy roll-up. */
@@ -403,10 +415,29 @@ export function advanceHerdDetail(
         });
       }
     }
+    // Sire growth EPDs (weaning/yearling) must reach the live per-head growth
+    // step; the persisted herd-level projection is the fallback when the
+    // genetics record cannot be resolved.
+    const sireIdForGrowth = input.sireId ?? herd.breedingInputs?.sireId;
+    const sireRecord =
+      sireIdForGrowth === undefined
+        ? undefined
+        : genetics?.records?.find(
+            (record) => record.id === sireIdForGrowth && record.role === 'sire',
+          );
+    const sireGrowthEpds =
+      sireRecord === undefined
+        ? undefined
+        : sireGrowthEpdsFromRecord(sireRecord);
     animals = [
       ...advanceAnimalsGrowth(animals, {
         feedShare: input.feedShare ?? 1,
         speciesId: herd.speciesId,
+        ...(sireGrowthEpds === undefined ? {} : { epds: sireGrowthEpds }),
+        ...(sireGrowthEpds !== undefined ||
+        herd.sireGrowthProjection === undefined
+          ? {}
+          : { growthMultiplier: herd.sireGrowthProjection.multiplier }),
       }),
     ];
     // Attribute aggregate losses to the most vulnerable active animals first.
@@ -520,6 +551,10 @@ export function advanceHerdDetail(
         dams.length,
         Math.max(1, Math.ceil(birthGain / Math.max(1, Math.round(litter)))),
       );
+      const donor = input.donorGenetics;
+      const donorEpds = donor?.epds as
+        | import('./livestock-genetics.ts').ExpectedProgenyDifferences
+        | undefined;
       const { newborns, genetics: birthGenetics } = calveAnimals(
         animals,
         dams.slice(0, Math.max(0, neededDams)),
@@ -530,10 +565,16 @@ export function advanceHerdDetail(
           phase: input.phase,
           herdId: herd.id,
           ...(input.sireId === undefined ? {} : { sireId: input.sireId }),
+          ...(input.records === undefined ? {} : { records: input.records }),
+          ...(donorEpds === undefined ? {} : { damEpds: donorEpds }),
           speciesId: herd.speciesId,
         },
       );
-      const capped = newborns.slice(0, birthGain);
+      const capped = newborns
+        .slice(0, birthGain)
+        .map((newborn) =>
+          donor === undefined ? newborn : { ...newborn, damId: donor.herdId },
+        );
       newbornIds = capped.map((newborn) => newborn.id);
       animals = [...animals, ...capped];
       const stillCount = Math.min(
@@ -556,7 +597,17 @@ export function advanceHerdDetail(
         deadIds.push(...stillIds);
       }
       for (const record of birthGenetics.slice(0, capped.length)) {
-        nextGenetics = appendGeneticsRecord(nextGenetics, record);
+        nextGenetics = appendGeneticsRecord(
+          nextGenetics,
+          donor === undefined
+            ? record
+            : {
+                ...record,
+                ...(donorEpds === undefined ? {} : { epds: { ...donorEpds } }),
+                damId: donor.herdId,
+                inbreedingCoefficient: donor.inbreedingPct,
+              },
+        );
       }
       // No dams on record (e.g., purchases without individuals): keep the
       // ledger complete with generic rows for the uncovered remainder.

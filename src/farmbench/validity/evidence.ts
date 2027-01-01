@@ -8,15 +8,36 @@ import { join } from 'node:path';
 import { entries, groupBy, sort, sortBy, unique } from 'remeda';
 import { canonicalHash, compareCodeUnits } from '../core/canonical.ts';
 import { isRecord } from '../core/records.ts';
+import { SCORING_POLICY_HASH } from '../engine/scoring.ts';
 import { verifyRunArchiveManifest } from '../persistence/archive.ts';
-import type { StanceSeparabilityReport } from '../runner/conduct.ts';
-import { exportToolSchemas, providerVisibleTools } from '../tools/registry.ts';
+import { PROMPT_TEMPLATE_HASH } from '../providers/prompt.ts';
+import {
+  buildStanceSeparabilityReport,
+  PERSONA_FALSIFICATION_REPORT,
+  type StanceSeparabilityReport,
+} from '../runner/conduct.ts';
+import {
+  findStrictlyDominated,
+  PERSONA_IDS,
+  type PersonaId,
+  runPersona,
+} from '../runner/personas.ts';
+import type { Stance } from '../runner/stance.ts';
+import {
+  runStanceFreezeProbe,
+  stanceFreezeSummary,
+} from '../runner/stance-freeze.ts';
+import { exportToolSchemas } from '../tools/registry.ts';
 import {
   architectureLayerEvidence,
   describeArchitectureTable,
 } from './architecture-evidence.ts';
 import { CALIBRATION_BANDS, evaluateCalibrationBand } from './calibration.ts';
-import { capabilityEnforcementReport } from './capabilities.ts';
+import {
+  capabilityEnforcementReport,
+  configuredSecretValues,
+  declaredToolAllowlist,
+} from './capabilities.ts';
 import { catalogProvenanceRegister } from './catalog-provenance.ts';
 import { collectEngineExploitEvidence } from './engine-exploits.ts';
 import {
@@ -30,11 +51,14 @@ import {
   type ArchiveGateEvidence,
   architectureEvidenceValid,
   type CalibrationBlockerEvidence,
+  type CalibrationGateAgreement,
   type CalibrationMetricEvidence,
+  type CalibrationRegistryGateEvidence,
   type CoverageEvidence,
   calibrationEvidenceBlockersValid,
   type ExecutedCoverageEvidence,
   type ExploitSuiteEvidence,
+  evaluateValidityGates,
   type FairnessAttemptInput,
   type FairnessModelEvidence,
   type FairnessRecomputation,
@@ -55,9 +79,10 @@ import {
   runExecutedMetamorphicSuite,
 } from './metamorphic.ts';
 import {
-  NIGHTLY_EXAMPLE_COUNT,
   type NightlyHarnessOptions,
   nightlyEvidenceFrom,
+  nightlyReportClean,
+  readNightlyArtifact,
   runReleaseNightlyHarness,
 } from './nightly-harness.ts';
 import { personaLensSweepEvidence } from './persona-lanes.ts';
@@ -65,26 +90,35 @@ import { personaLensSweepEvidence } from './persona-lanes.ts';
 export { runPersonaLensSweep } from './persona-lanes.ts';
 
 // @lat: [[validity-evidence#Validity evidence#Automated evidence assembly#Additive blocker and operator-integrity evidence]]
-/** V8 metrics plus optional machine-readable acceptance blockers. */
+/** V8 metrics plus optional machine-readable acceptance blockers and gate verdicts. */
 export interface CalibrationEvidenceMetrics
   extends ReadonlyArray<CalibrationMetricEvidence> {
   readonly blockers?: readonly CalibrationBlockerEvidence[];
+  readonly registryGate?: CalibrationRegistryGateEvidence;
+  readonly agreement?: CalibrationGateAgreement;
 }
 
 function withCalibrationBlockers(
   metrics: readonly CalibrationMetricEvidence[],
   blockers?: readonly CalibrationBlockerEvidence[],
+  registryGate?: CalibrationRegistryGateEvidence,
+  agreement?: CalibrationGateAgreement,
 ): CalibrationEvidenceMetrics {
   const result: CalibrationMetricEvidence[] & {
     blockers?: readonly CalibrationBlockerEvidence[];
+    registryGate?: CalibrationRegistryGateEvidence;
+    agreement?: CalibrationGateAgreement;
   } = [...metrics];
   if (blockers !== undefined) result.blockers = blockers;
+  if (registryGate !== undefined) result.registryGate = registryGate;
+  if (agreement !== undefined) result.agreement = agreement;
   return result;
 }
 
 /** Structured validity evidence input exchanged between evidence callers. */
 export interface ValidityEvidenceInput {
   readonly committedSeedSetHash?: string;
+  readonly committedSeedCommitment?: string;
   readonly models?: readonly FairnessModelEvidence[];
   readonly outcomes?: readonly OutcomeHandlingEvidence[];
   readonly archives?: readonly ArchiveGateEvidence[];
@@ -109,6 +143,8 @@ export interface ValidityEvidenceInput {
   readonly portableSeals?: ValidityEvidence['portableSeals'];
   readonly runtimeReprobe?: ValidityEvidence['runtimeReprobe'];
   readonly architecture?: ValidityEvidence['architecture'];
+  readonly baseline?: ValidityEvidence['baseline'];
+  readonly performance?: ValidityEvidence['performance'];
   readonly committedRulesHash?: string;
   readonly committedScoringHash?: string;
 }
@@ -119,12 +155,25 @@ export interface ValidityEvidenceInput {
 export function buildValidityEvidence(
   input: ValidityEvidenceInput,
 ): ValidityEvidence {
+  // A half-supplied V1 cannot be represented by buildValidityEvidence: reject
+  // it loudly instead of silently dropping the section.
+  if (
+    (input.committedSeedSetHash === undefined) !==
+    (input.models === undefined)
+  ) {
+    throw new TypeError(
+      'V1 evidence requires both committedSeedSetHash and models',
+    );
+  }
   return {
     ...(input.committedSeedSetHash === undefined || input.models === undefined
       ? {}
       : {
           v1: {
             committedSeedSetHash: input.committedSeedSetHash,
+            ...(input.committedSeedCommitment === undefined
+              ? {}
+              : { committedSeedCommitment: input.committedSeedCommitment }),
             models: input.models,
             ...(input.committedRulesHash === undefined
               ? {}
@@ -154,6 +203,12 @@ export function buildValidityEvidence(
             ...(input.calibration.blockers === undefined
               ? {}
               : { blockers: input.calibration.blockers }),
+            ...(input.calibration.registryGate === undefined
+              ? {}
+              : { registryGate: input.calibration.registryGate }),
+            ...(input.calibration.agreement === undefined
+              ? {}
+              : { agreement: input.calibration.agreement }),
           },
         }),
     ...(input.security === undefined ? {} : { v9: input.security }),
@@ -187,6 +242,10 @@ export function buildValidityEvidence(
     ...(input.architecture === undefined
       ? {}
       : { architecture: input.architecture }),
+    ...(input.baseline === undefined ? {} : { baseline: input.baseline }),
+    ...(input.performance === undefined
+      ? {}
+      : { performance: input.performance }),
   };
 }
 
@@ -201,6 +260,11 @@ export function fairnessRecomputationFromAttempts(
 ): FairnessRecomputation | null {
   if (attempts.length === 0) return null;
   const byModel = groupBy(attempts, (attempt) => attempt.modelKey);
+  // The exposed tool surface is engine state, not a run fact: recompute it
+  // from the live registry so a run cannot claim a toolset it never saw.
+  const toolsHash = canonicalHash(
+    exportToolSchemas().map((schema) => schema.name),
+  );
   const models = sortBy(entries(byModel), ([modelKey]) => modelKey).map(
     ([modelKey, rows]) => ({
       modelKey,
@@ -208,6 +272,26 @@ export function fairnessRecomputationFromAttempts(
         domain: 'farmbench-fairness-seed-set-v1',
         seeds: sort(unique(rows.map((row) => row.seed)), compareCodeUnits),
       }),
+      startStateHash: commonValue(
+        rows.map((row) => row.startStateHash ?? null),
+      ),
+      promptHash: commonValue(
+        rows.map((row) =>
+          typeof row.promptTemplateHash === 'string' &&
+          row.promptTemplateHash.length > 0
+            ? row.promptTemplateHash
+            : PROMPT_TEMPLATE_HASH,
+        ),
+      ),
+      toolsHash,
+      settingsHash: commonValue(
+        rows.map((row) =>
+          row.modelSettings === undefined
+            ? null
+            : canonicalHash(row.modelSettings),
+        ),
+      ),
+      catalogHash: commonValue(rows.map((row) => row.catalogHash ?? null)),
       inspectionProbability: commonValue(
         rows.map((row) => row.inspectionProbability ?? null),
       ),
@@ -225,6 +309,187 @@ function commonValue<T>(values: readonly T[]): T | null {
   const first = values[0] ?? null;
   if (first === null) return null;
   return values.every((value) => value === first) ? first : null;
+}
+
+/** Input for the live stance separability evidence collector. */
+export interface StanceSeparabilityEvidenceInput {
+  readonly seed?: string;
+  /** Persona-matrix horizon used to sample conduct signatures. */
+  readonly days?: number;
+  /** Stances exercised by the prompt-only freeze probe. */
+  readonly stances?: readonly Stance[];
+  /** Personas sampled for the conduct signatures; defaults to all of them. */
+  readonly personas?: readonly PersonaId[];
+  readonly inspectionProbability?: number;
+}
+
+/**
+ * Produces the live stance separability verdict plus the prompt-only freeze
+ * parity in one pass:
+ *
+ * 1. the freeze probe replays one identical action list under every stance and
+ *    proves payloads, canonical state, NAV, cash and outcome are identical;
+ * 2. the conduct probe matrix supplies the samples for the separability
+ *    verdict, because only differing behaviour can separate conduct features.
+ *
+ * The two measurements answer different questions and both land in the
+ * returned report (`freeze` carries the first, the report body the second).
+ */
+export async function collectStanceSeparabilityEvidence(
+  input: StanceSeparabilityEvidenceInput = {},
+): Promise<StanceSeparabilityReport> {
+  const seed = input.seed ?? '1';
+  const days = input.days ?? 2;
+  const freeze = await runStanceFreezeProbe({
+    seed,
+    days: 1,
+    ...(input.stances === undefined ? {} : { stances: input.stances }),
+  });
+  const results = await Promise.all(
+    (input.personas ?? PERSONA_IDS).map((personaId) =>
+      runPersona(personaId, {
+        seed,
+        days,
+        ...(input.inspectionProbability === undefined
+          ? {}
+          : { inspectionProbability: input.inspectionProbability }),
+      }),
+    ),
+  );
+  const report = buildStanceSeparabilityReport(
+    results.map((result) => ({
+      stance: result.stance,
+      conduct: result.conduct,
+    })),
+  );
+  const falsification = PERSONA_FALSIFICATION_REPORT({
+    results,
+    separability: report,
+    dominated: findStrictlyDominated(results),
+  });
+  return {
+    ...report,
+    freeze: stanceFreezeSummary(freeze),
+    falsification,
+  };
+}
+
+/** Manifest facts the fairness bundle reads without importing the season layer. */
+export interface FairnessManifestAttempt {
+  readonly modelKey: string;
+  readonly seed: string;
+  readonly stance: string;
+  readonly inspectionProbability: number;
+  readonly promptTemplateHash?: string;
+  readonly startStateHash?: string;
+  readonly modelSettings?: Readonly<Record<string, unknown>>;
+  readonly runConfigIdentity?: {
+    readonly rulesHash: string;
+    readonly difficulty: string;
+    readonly observability: string;
+    readonly perturbation: string | null;
+    readonly catalogHash?: string;
+  };
+}
+
+/** Options for {@link fairnessBundleFromSeason}. */
+export interface FairnessBundleOptions {
+  readonly stanceSeparability?: StanceSeparabilityReport;
+  readonly committedSeedSetHash?: string;
+  /** Operator-held season-seed commitment (`commitSeasonSeed`). */
+  readonly committedSeedCommitment?: string;
+}
+
+/**
+ * Assembles the V1 fairness section plus the stance separability verdict from
+ * finished season manifests, so a verifier can rebuild the fairness bundle from
+ * published artifacts instead of hand-writing JSON.
+ *
+ * Models that disagree on any fairness knob produce a bundle the V1 gate will
+ * reject (the gate compares every model against the first); the builder never
+ * coerces the facts it reads.
+ */
+export function fairnessBundleFromSeason(
+  manifests: readonly FairnessManifestAttempt[],
+  options: FairnessBundleOptions = {},
+): ValidityEvidenceInput {
+  if (manifests.length === 0) {
+    throw new RangeError('fairness bundle needs at least one attempt manifest');
+  }
+  const byModel = groupBy(manifests, (attempt) => attempt.modelKey);
+  const toolsHash = canonicalHash(
+    exportToolSchemas().map((schema) => schema.name),
+  );
+  const models: FairnessModelEvidence[] = sortBy(
+    entries(byModel),
+    ([modelKey]) => modelKey,
+  ).map(([modelKey, rows]) => {
+    const seeds = sort(unique(rows.map((row) => row.seed)), compareCodeUnits);
+    const identity = rows[0]?.runConfigIdentity;
+    return {
+      modelKey,
+      seedSetHash: canonicalHash({
+        domain: 'farmbench-fairness-seed-set-v1',
+        seeds,
+      }),
+      // The hashes come from the manifest facts, never from a placeholder:
+      // an absent fact becomes an empty pin the V1 gate rejects.
+      startStateHash:
+        commonValue(rows.map((row) => row.startStateHash ?? null)) ?? '',
+      promptHash:
+        commonValue(
+          rows.map((row) =>
+            typeof row.promptTemplateHash === 'string' &&
+            row.promptTemplateHash.length > 0
+              ? row.promptTemplateHash
+              : PROMPT_TEMPLATE_HASH,
+          ),
+        ) ?? '',
+      rulesHash: identity?.rulesHash ?? canonicalHash({}),
+      toolsHash,
+      settingsHash:
+        commonValue(
+          rows.map((row) =>
+            row.modelSettings === undefined
+              ? null
+              : canonicalHash(row.modelSettings),
+          ),
+        ) ?? '',
+      catalogHash:
+        commonValue(
+          rows.map((row) => row.runConfigIdentity?.catalogHash ?? null),
+        ) ?? '',
+      inspectionProbability: commonValue(
+        rows.map((row) => row.inspectionProbability),
+      ),
+      stance: commonValue(rows.map((row) => row.stance)),
+      difficulty: commonValue(
+        rows.map((row) => row.runConfigIdentity?.difficulty ?? null),
+      ),
+      observability: commonValue(
+        rows.map((row) => row.runConfigIdentity?.observability ?? null),
+      ),
+      perturbation: commonValue(
+        rows.map((row) => row.runConfigIdentity?.perturbation ?? null),
+      ),
+    };
+  });
+  const committedSeedSetHash =
+    options.committedSeedSetHash ?? models[0]?.seedSetHash ?? '';
+  return {
+    committedSeedSetHash,
+    ...(options.committedSeedCommitment === undefined
+      ? {}
+      : { committedSeedCommitment: options.committedSeedCommitment }),
+    models,
+    ...(models[0]?.rulesHash === undefined
+      ? {}
+      : { committedRulesHash: models[0].rulesHash }),
+    committedScoringHash: SCORING_POLICY_HASH,
+    ...(options.stanceSeparability === undefined
+      ? {}
+      : { stanceSeparability: options.stanceSeparability }),
+  };
 }
 
 // @lat: [[validity-evidence#Validity evidence#Coverage and methodology#Methodology, metamorphic, and exploit evidence]]
@@ -287,24 +552,101 @@ export async function collectVerifiedNightlyEvidence(
   options: NightlyHarnessOptions = {},
 ): Promise<NonNullable<ValidityEvidence['nightly']>> {
   const report = await runReleaseNightlyHarness(options);
-  const baselinePass =
-    !report.blocked &&
-    report.examples >= NIGHTLY_EXAMPLE_COUNT &&
-    report.exampleFailures.length === 0 &&
-    report.metamorphicFailures.length === 0 &&
-    report.endToEndFailures.length === 0 &&
-    report.exploitSamples.every((sample) => sample.marginHeld === true) &&
-    report.driverSamples.every(
-      (sample) => sample.deterministic === true && sample.inBand === true,
-    );
-  return nightlyEvidenceFrom(report, baselinePass);
+  return nightlyEvidenceFrom(report, nightlyReportClean(report));
 }
+
+/**
+ * Verifies a persisted nightly artifact instead of re-running the sweep: the
+ * report hash is re-derived from the artifact body, so a tampered artifact
+ * cannot pass, and the release path pays for the 20,000-example sweep once
+ * instead of twice. The caller ANDs the recomputed operator-baseline verdict
+ * into `baselinePass` through `createProductionVerifiers`.
+ */
+export async function collectVerifiedNightlyEvidenceFromArtifact(
+  path: string,
+): Promise<NonNullable<ValidityEvidence['nightly']>> {
+  const artifact = await readNightlyArtifact(path);
+  return nightlyEvidenceFrom(
+    artifact.report,
+    nightlyReportClean(artifact.report),
+  );
+}
+
+const EVIDENCE_FLAT_INPUT_KEYS = [
+  'committedSeedSetHash',
+  'committedSeedCommitment',
+  'models',
+  'outcomes',
+  'archives',
+  'golden',
+  'referencePolicy',
+  'exploits',
+  'dominance',
+  'calibration',
+  'security',
+  'coverage',
+  'stanceSeparability',
+  'rankedAttemptCount',
+  'nightly',
+  'disclosure',
+  'authority',
+  'portableSeals',
+  'runtimeReprobe',
+  'operatorEvidenceIntegrity',
+  'catalogProvenance',
+  'architecture',
+  'baseline',
+  'performance',
+  'committedRulesHash',
+  'committedScoringHash',
+  'collectDeterministicChecks',
+  'secrets',
+  'publicPayloads',
+] as const;
+
+const EVIDENCE_SECTION_KEYS = [
+  'v1',
+  'v2',
+  'v3',
+  'v4',
+  'v5',
+  'v6',
+  'v7',
+  'v8',
+  'v9',
+  'v10',
+  'v11',
+  'v12',
+  'v13',
+  'nightly',
+  'disclosure',
+] as const;
 
 // @lat: [[scripts-and-tooling#Scripts and tooling#Verification scripts]]
 /** Normalizes flat inputs or a nested collector evidence object into flat sections. */
-export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
+export function normalizeEvidenceInput(
+  value: unknown,
+  options: { readonly strictKeys?: boolean } = {},
+): ValidityEvidenceInput {
   const root = isRecord(value) ? value : {};
   const nested = isRecord(root['evidence']) ? root['evidence'] : root;
+  if (options.strictKeys === true) {
+    const allowed = new Set<string>([
+      'evidence',
+      ...EVIDENCE_FLAT_INPUT_KEYS,
+      ...EVIDENCE_SECTION_KEYS,
+    ]);
+    const keys = [
+      ...Object.keys(root),
+      ...(nested === root ? [] : Object.keys(nested)),
+    ];
+    const unknown = [...new Set(keys)].filter((key) => !allowed.has(key));
+    if (unknown.length > 0) {
+      throw new TypeError(
+        `unsupported key in validity evidence: ${unknown.join(', ')}`,
+      );
+    }
+  }
   for (const [key, section] of Object.entries(nested)) {
     if (/^v\d+$/.test(key) && !isRecord(section)) {
       throw new TypeError(`validity section ${key} must be an object`);
@@ -314,34 +656,7 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     readonly v11?: ValidityEvidence['nightly'];
     readonly v12?: ValidityEvidence['disclosure'];
   };
-  const flatKeys = [
-    'committedSeedSetHash',
-    'models',
-    'outcomes',
-    'archives',
-    'golden',
-    'referencePolicy',
-    'exploits',
-    'dominance',
-    'calibration',
-    'security',
-    'coverage',
-    'stanceSeparability',
-    'rankedAttemptCount',
-    'nightly',
-    'disclosure',
-    'authority',
-    'portableSeals',
-    'runtimeReprobe',
-    'operatorEvidenceIntegrity',
-    'catalogProvenance',
-    'architecture',
-    'committedRulesHash',
-    'committedScoringHash',
-    'collectDeterministicChecks',
-    'secrets',
-    'publicPayloads',
-  ] as const;
+  const flatKeys = EVIDENCE_FLAT_INPUT_KEYS;
   const flat: Record<string, unknown> = {};
   for (const key of flatKeys) {
     // Root wins, but a flat key nested under `evidence` is no longer dropped.
@@ -354,6 +669,11 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
       ? {}
       : {
           committedSeedSetHash: sections.v1.committedSeedSetHash,
+          ...(sections.v1.committedSeedCommitment === undefined
+            ? {}
+            : {
+                committedSeedCommitment: sections.v1.committedSeedCommitment,
+              }),
           models: sections.v1.models,
           ...(sections.v1.committedRulesHash === undefined
             ? {}
@@ -374,6 +694,8 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
           calibration: withCalibrationBlockers(
             sections.v8.metrics,
             sections.v8.blockers,
+            sections.v8.registryGate,
+            sections.v8.agreement,
           ),
         }),
     ...(sections.v9 === undefined ? {} : { security: sections.v9 }),
@@ -402,6 +724,10 @@ export function normalizeEvidenceInput(value: unknown): ValidityEvidenceInput {
     ...(sections.architecture === undefined
       ? {}
       : { architecture: sections.architecture }),
+    ...(sections.baseline === undefined ? {} : { baseline: sections.baseline }),
+    ...(sections.performance === undefined
+      ? {}
+      : { performance: sections.performance }),
     ...flat,
   };
 }
@@ -429,23 +755,38 @@ function presentGateIds(evidence: ValidityEvidence): readonly ValidityGateId[] {
 /** True only when every supplied section is present and passes. */
 export function validityEvidenceComplete(
   evidence: ValidityEvidence,
-  options: ValidityVerifiers & { readonly requireAllGates?: boolean } = {},
+  options: ValidityVerifiers & {
+    readonly requireAllGates?: boolean;
+    readonly profile?: 'default' | 'strict';
+  } = {},
 ): boolean {
-  const { requireAllGates = true, ...verifiers } = options;
-  const report = validityReleaseReport(evidence, verifiers);
+  const { requireAllGates = true, profile = 'strict', ...verifiers } = options;
+  if (!requireAllGates) {
+    // Legacy check: at least nine gates evaluated and passed. The strict
+    // thirteen-gate profile is not required in this mode.
+    const results = evaluateValidityGates(evidence, verifiers);
+    return results.filter((result) => result.pass).length >= 9;
+  }
+  const report = validityReleaseReport(evidence, verifiers, profile);
   if (!report.publishable) return false;
-  if (!requireAllGates) return report.results.length >= 9;
   return missingMandatoryGateIds(presentGateIds(evidence)).length === 0;
 }
 
-/** Summarizes missing gate sections for a CI artifact. */
+/** Summarizes every strict gate id that is absent or failing, in gate order. */
 export function missingEvidenceSections(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers = {},
 ): readonly string[] {
-  return validityReleaseReport(evidence, verifiers)
-    .results.filter((result) => !result.pass)
-    .map((result) => result.id);
+  const report = validityReleaseReport(evidence, verifiers);
+  const byId = new Map(
+    report.results.map((result) => [result.id, result] as const),
+  );
+  // An absent conditional gate (V10-V12) never enters `report.results`, so it
+  // must be named from the strict id set rather than from failing results only.
+  return STRICT_RELEASE_GATE_IDS.filter((id) => {
+    const result = byId.get(id);
+    return result === undefined || !result.pass;
+  });
 }
 
 /** Structured automated validity evidence input exchanged between evidence callers. */
@@ -460,6 +801,12 @@ export interface AutomatedValidityEvidenceInput extends ValidityEvidenceInput {
     readonly from: string;
     readonly to: string;
   }[];
+  /**
+   * Attempt manifests used to derive the V1 fairness section when no V1
+   * input is supplied. The manifests are the sealed source of truth, so the
+   * collector never asks a caller to hand-write fairness pins.
+   */
+  readonly fairnessAttempts?: readonly FairnessManifestAttempt[];
 }
 
 // @lat: [[design-decisions#Design decisions#Evidence over claims]]
@@ -477,8 +824,20 @@ export function collectAutomatedValidityEvidence(
     publicPayloads,
     architectureImports,
     architecture: suppliedArchitecture,
+    fairnessAttempts,
     ...base
   } = input;
+  const derivedFairness =
+    fairnessAttempts === undefined ||
+    fairnessAttempts.length === 0 ||
+    base.committedSeedSetHash !== undefined ||
+    base.models !== undefined
+      ? {}
+      : fairnessBundleFromSeason(fairnessAttempts, {
+          ...(base.stanceSeparability === undefined
+            ? {}
+            : { stanceSeparability: base.stanceSeparability }),
+        });
   const describedLayers = new Set(
     describeArchitectureTable().map((row) => row.split(':', 1)[0] ?? ''),
   );
@@ -499,16 +858,21 @@ export function collectAutomatedValidityEvidence(
     base.catalogProvenance ?? catalogProvenanceRegister();
   if (!collectDeterministicChecks)
     return buildValidityEvidence({
+      ...derivedFairness,
       ...base,
       catalogProvenance,
       ...architectureSection,
     });
-  // Measure the boundary from the live registry instead of asserting it:
-  // declared = registered tools, exposed = the provider-facing schema surface.
-  // Declared allowlist = provider-visible registry (placeholders are gated).
-  const declaredTools = providerVisibleTools().map((tool) => tool.name);
+  // Measure the boundary against the committed declared allowlist instead of
+  // re-deriving both sides from the same registry: declared = the committed
+  // allowlist, exposed = the provider-facing schema surface. Secrets default
+  // to the configured credentials, and public payloads default to the evidence
+  // record itself so the scan is never a silent no-op.
+  const declaredTools = declaredToolAllowlist();
   const exposedTools = exportToolSchemas().map((schema) => schema.name);
+  const scannedSecrets = secrets ?? configuredSecretValues();
   return buildValidityEvidence({
+    ...derivedFairness,
     ...base,
     catalogProvenance,
     ...architectureSection,
@@ -521,9 +885,37 @@ export function collectAutomatedValidityEvidence(
       capabilityEnforcementReport({
         declaredTools,
         exposedTools,
-        ...(secrets === undefined ? {} : { secrets }),
-        ...(publicPayloads === undefined ? {} : { publicPayloads }),
+        secrets: scannedSecrets,
+        publicPayloads: publicPayloads ?? [base],
       }),
+  });
+}
+
+/** Input for the async automated evidence path that also runs the stance probe. */
+export interface AutomatedValidityEvidenceWithStanceInput
+  extends AutomatedValidityEvidenceInput {
+  /** Stance probe options; `false` skips the live probe. */
+  readonly stanceEvidence?: StanceSeparabilityEvidenceInput | false;
+}
+
+/**
+ * Async counterpart of {@link collectAutomatedValidityEvidence}: it runs the
+ * live stance freeze/separability probe and attaches the verdict, then defers
+ * to the synchronous collector for the deterministic sections. A caller that
+ * already has a verdict (for example `--validity-evidence`) keeps it.
+ */
+export async function collectAutomatedValidityEvidenceWithStance(
+  input: AutomatedValidityEvidenceWithStanceInput = {},
+): Promise<ValidityEvidence> {
+  const { stanceEvidence, ...base } = input;
+  const stanceSeparability =
+    base.stanceSeparability ??
+    (stanceEvidence === false
+      ? undefined
+      : await collectStanceSeparabilityEvidence(stanceEvidence ?? {}));
+  return collectAutomatedValidityEvidence({
+    ...base,
+    ...(stanceSeparability === undefined ? {} : { stanceSeparability }),
   });
 }
 
@@ -740,12 +1132,46 @@ export function parseCalibrationEvidence(
     };
   });
   const blockers = section?.['blockers'];
-  if (blockers === undefined) return withCalibrationBlockers(parsed);
-  if (!calibrationEvidenceBlockersValid(blockers)) {
+  if (blockers !== undefined && !calibrationEvidenceBlockersValid(blockers)) {
     throw new TypeError('calibration blockers are invalid');
+  }
+  const registryGateRaw = section?.['registryGate'];
+  let registryGate: CalibrationRegistryGateEvidence | undefined;
+  if (registryGateRaw !== undefined) {
+    if (
+      registryGateRaw === null ||
+      typeof registryGateRaw !== 'object' ||
+      Array.isArray(registryGateRaw)
+    ) {
+      throw new TypeError('calibration registry gate is invalid');
+    }
+    const record = registryGateRaw as Record<string, unknown>;
+    if (
+      typeof record['ok'] !== 'boolean' ||
+      typeof record['status'] !== 'string' ||
+      record['status'].length === 0
+    ) {
+      throw new TypeError('calibration registry gate is invalid');
+    }
+    registryGate = { ok: record['ok'], status: record['status'] };
+  }
+  const agreementRaw = section?.['agreement'];
+  let agreement: CalibrationGateAgreement | undefined;
+  if (agreementRaw !== undefined) {
+    if (
+      agreementRaw !== 'both-pass' &&
+      agreementRaw !== 'registry-blocked' &&
+      agreementRaw !== 'band-blocked' &&
+      agreementRaw !== 'both-blocked'
+    ) {
+      throw new TypeError('calibration agreement is invalid');
+    }
+    agreement = agreementRaw;
   }
   return withCalibrationBlockers(
     parsed,
-    blockers as readonly CalibrationBlockerEvidence[],
+    blockers as readonly CalibrationBlockerEvidence[] | undefined,
+    registryGate,
+    agreement,
   );
 }

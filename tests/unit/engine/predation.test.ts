@@ -5,6 +5,7 @@ import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { appendHerdMovement } from '../../../src/farmbench/engine/livestock-movements.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
   advancePredationNight,
@@ -18,6 +19,7 @@ import {
   predationIntroductionMultiplier,
   predationRisk,
   registerPredation,
+  uncollectedCarcassCount,
 } from '../../../src/farmbench/engine/predation.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
@@ -68,6 +70,27 @@ describe('predation and barn hygiene', () => {
     expect(predationAlerts(state)).toHaveLength(0);
     expect(predationIntroductionMultiplier(herd(state))).toBe(1);
     expect(() => assertStateInvariants(state)).not.toThrow();
+  });
+
+  test('uncollected carcass pressure applies without a predation seam', async () => {
+    const state = await base();
+    expect(predationFor(herd(state))).toBeUndefined();
+    expect(predationIntroductionMultiplier(herd(state))).toBe(1);
+    const withDeath: FarmState = {
+      ...state,
+      livestock: state.livestock.map((item) =>
+        item.id === HERD
+          ? appendHerdMovement(item, {
+              kind: 'death',
+              head: 1,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+            })
+          : item,
+      ),
+    };
+    expect(uncollectedCarcassCount(herd(withDeath))).toBe(1);
+    expect(predationIntroductionMultiplier(herd(withDeath))).toBeGreaterThan(1);
   });
 
   test('registration is idempotent and bounded', async () => {

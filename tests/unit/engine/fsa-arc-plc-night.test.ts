@@ -11,6 +11,7 @@ import { fsaPaymentReadout } from '../../../src/farmbench/engine/fsa.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
+  acreageReportKey,
   arcPaymentCents,
   FSA_AGI_CEILING_CENTS,
   fsaCropKey,
@@ -112,20 +113,56 @@ describe('FSA ARC/PLC Night posting', () => {
 
   test('withholds payment when the spot check fails', async () => {
     const run = await createRun({ seed: 'fsa-spot-fail' });
-    const session = createSession(run);
-    await invokeTool(session, 'apply_grant', {
-      programId: 'arc_plc',
-      answers: { election: 'PLC', crop: 'corn', filedAcres: 500 },
-    });
-    const next = nightTick(session.run.state, 215);
+    // The boundary now rejects an over-farm filing, so the spot-check gate is
+    // exercised by seeding the inflated report directly (e.g. a legacy filing).
+    const state: FarmState = {
+      ...run.state,
+      programsState: {
+        applications: [
+          ...(run.state.programsState?.applications ?? []),
+          'arc_plc:PLC:corn',
+          acreageReportKey({
+            yearIndex: run.state.clock.yearIndex,
+            crop: 'corn',
+            filedAcres: 500,
+          }),
+        ],
+        funds: run.state.programsState?.funds ?? {},
+      },
+    };
+    const next = nightTick(state, 215);
     expect(
       next.notices.some(
         (notice) => notice.code === 'ACREAGE_SPOT_CHECK_FAILED',
       ),
     ).toBe(true);
     expect(accountBalanceCents(next.ledger, 'gov_payments')).toBe(
-      accountBalanceCents(session.run.state.ledger, 'gov_payments'),
+      accountBalanceCents(state.ledger, 'gov_payments'),
     );
+  });
+
+  test('apply_grant rejects filed acreage above the farm ceiling', async () => {
+    const run = await createRun({ seed: 'fsa-spot-fail' });
+    const session = createSession(run);
+    const inflated = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn', filedAcres: 500 },
+    });
+    expect(inflated.code).toBe('INVALID_ACRES');
+    expect(inflated.data).toMatchObject({
+      crop: 'corn',
+      filedAcres: 500,
+      eligibleAcres: 40,
+      enablingTool: 'get_fields',
+    });
+    expect(session.run.state.programsState?.applications).toEqual(
+      run.state.programsState?.applications,
+    );
+    const accepted = await invokeTool(session, 'apply_grant', {
+      programId: 'arc_plc',
+      answers: { election: 'PLC', crop: 'corn', filedAcres: 40 },
+    });
+    expect(accepted.code).toBe('OK');
   });
 
   test('stays quiet without an election', async () => {

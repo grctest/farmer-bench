@@ -140,3 +140,59 @@ The previous report in this folder recorded a single "F-01" (assembleNav not
 exported) and no functional trace. `assembleNav` is not exported by design
 (`scoring.ts:992`) and is called by `navCore`; the prior finding is replaced by
 the findings in `findings-and-fixes.md`.
+
+## v6 implementation verification (2026-12-30)
+
+All findings CF-01..CF-09 were implemented in source and verified with narrow,
+targeted checks. No full suite, directory-wide type check or golden regeneration
+was run.
+
+### Tests run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/v6-conservation-lease-fixes.test.ts --timeout 30000` | 13 pass / 0 fail |
+| `bun test tests/unit/engine/land-enterprises.test.ts tests/unit/w3-land-water.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/enh-slice-15b.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/scoring/wave5-nav-buckets.test.ts --timeout 30000` | 2 pass / 0 fail |
+| `bun test tests/land-enterprise-gates.test.ts --timeout 60000` | 7 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-15.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/v6-crop-physics.test.ts --timeout 60000` | relevant `removes only enrolled acres` test passes; 2 unrelated pre-existing failures |
+
+### Tooling checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/engine/land-enterprises.ts src/farmbench/engine/agronomy.ts src/farmbench/engine/observe-alerts.ts src/farmbench/tools/registry/land-enterprises.ts src/farmbench/tools/registry-work-order-planting.ts src/farmbench/tools/registry-work-order-harvest.ts src/farmbench/tools/tool-codes.ts` | 0 errors, 6 pre-existing warnings |
+| `bunx biome check tests/unit/engine/v6-conservation-lease-fixes.test.ts tests/unit/engine/land-enterprises.test.ts tests/unit/w3-land-water.test.ts tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/enh-slice-15b.test.ts tests/unit/scoring/wave5-nav-buckets.test.ts` | 0 errors |
+| `lat check` | 256 pre-existing unmatched `@lat` errors; none on `lat.md/land-water.md` or changed symbols |
+
+### Unrelated pre-existing failures observed (out of scope)
+
+- `bun test tests/unit/engine/v3-owned-fixes.test.ts` → 2 failures
+  (`create_lease` schema `additionalProperties` and `lease_pasture`), unrelated
+  to land enterprises.
+- `bun test tests/unit/tools/result-code-inventory.test.ts` → 1 failure listing
+  pre-existing unregistered emitted codes unrelated to this findings set.
+- `bun test tests/unit/v6-crop-physics.test.ts` → 2 failures (`native harvest
+  units`, `spray geometry`) unrelated to this findings set.
+
+### Changed source symbols
+
+- `src/farmbench/engine/land-enterprises.ts`: `earlyExitClawbackCents`,
+  `fieldHasLiveCrop`, `enrollLandEnterprise`, `terminateLandEnterprise`,
+  `landEnterpriseClawbackPreviewCents`, `advanceLandEnterpriseNight`,
+  `evaluateLandEnterpriseDuties`, `publishedLandEnterpriseBands`,
+  `LandEnrollment.paymentDueDayAdvisory`.
+- `src/farmbench/engine/agronomy.ts`: `cropFullyCommittedForField`, zoned tick
+  croppable zone selection (`zonesWithinCroppingAcres`).
+- `src/farmbench/engine/observe-alerts.ts`: `NOTICE_TOOL_BY_CODE`.
+- `src/farmbench/tools/registry/land-enterprises.ts`: `enablingToolForEnrollFailure`.
+- `src/farmbench/tools/registry-work-order-planting.ts`: croppable gates,
+  `croppingAcresField` fan-out.
+- `src/farmbench/tools/registry-work-order-harvest.ts`: enterprise-use and
+  croppable gates, `croppingAcresField` fan-out.
+- `src/farmbench/tools/tool-codes.ts`: registered `ACRES_EXCEED_CROPPABLE`,
+  `DUPLICATE_ENROLLMENT`, `FIELD_ALREADY_ENROLLED`, `FIELD_CROP_IN_PROGRESS`.
+- `lat.md/land-water.md`: updated for partial-acre gating, prorated early-exit
+  clawback and advisory `paymentDueDay`.

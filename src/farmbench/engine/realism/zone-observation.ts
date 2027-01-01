@@ -1,10 +1,10 @@
 /**
  * Zone/pen observation readers: pure reads over zone/pen truth. A state without
- * zones, cohorts or a grid gets empty slices. The legacy shapes are additive
- * except where persisted truth exists without zone detail: a treated herd with
- * no tracked individuals still raises WITHDRAWAL_ACTIVE, and a work order with
- * coverage still yields a doneAcres slice, so those observations are not
- * byte-identical with this module absent.
+ * zones, cohorts or a grid gets empty slices, and the legacy shapes are
+ * additive: a work order only gains `doneAcres` when it carries zone detail,
+ * and a legacy herd with no tracked individuals only raises WITHDRAWAL_ACTIVE
+ * when herd detail (cohorts or individuals) is actually present. Observations
+ * stay byte-identical for shapes that carry no zone/pen detail.
  */
 import type { AlertObservation } from '../observe.ts';
 import type {
@@ -33,18 +33,27 @@ export interface ZoneWorkOrderSlice {
   readonly zoneId?: string;
   readonly zoneProgress?: Readonly<Record<string, number>>;
   readonly doneAcres?: number;
+  /** Committed zone ids once coverage has crossed 100% for a zone. */
+  readonly committedZones?: readonly string[];
 }
 
 /** Reads the additive zone truth off a work order (absent without zones). */
 export function zoneWorkOrderSlice(order: WorkOrderState): ZoneWorkOrderSlice {
+  const hasZoneDetail =
+    order.zoneId !== undefined || order.zoneProgress !== undefined;
   return {
     ...(order.zoneId === undefined ? {} : { zoneId: order.zoneId }),
     ...(order.zoneProgress === undefined
       ? {}
       : { zoneProgress: order.zoneProgress }),
-    ...(order.coverage === undefined
+    ...(order.committedZones === undefined
       ? {}
-      : { doneAcres: order.coverage.doneAcres }),
+      : { committedZones: order.committedZones }),
+    // Coverage-only `doneAcres` is zone truth, not legacy truth: a zone-less
+    // order must not gain a realism slice the module-absent build would omit.
+    ...(hasZoneDetail && order.coverage !== undefined
+      ? { doneAcres: order.coverage.doneAcres }
+      : {}),
   };
 }
 
@@ -130,9 +139,16 @@ export function shouldWakeEarlyForAlerts(
 /**
  * Morning `quiet_day_hint`: non-null only when nothing needs doing — no
  * unfinished work orders, no near-term (<=3d) obligation/scheduled deadlines,
- * and no warn-or-worse zone/pen alerts. Pure reader; never mutates state.
+ * no warn-or-worse zone/pen alerts, and no critical/high observation alert.
+ * Callers that already hold the observation alerts pass them in so a
+ * high-severity feed-reserve or finance alert blocks the hint too; callers
+ * without an observation fall back to the zone alert set. Pure reader; never
+ * mutates state.
  */
-export function quietDayHint(state: FarmState): string | null {
+export function quietDayHint(
+  state: FarmState,
+  alerts?: readonly AlertObservation[],
+): string | null {
   const unfinished = state.workOrders.some(
     (order) => !TERMINAL_WORK_ORDER_STATUS[order.status],
   );
@@ -152,9 +168,13 @@ export function quietDayHint(state: FarmState): string | null {
       return daysUntil <= 3;
     });
   if (nearDeadline) return null;
-  const noisy = buildZoneAlerts(state).some(
+  const zoneNoisy = buildZoneAlerts(state).some(
     (alert) => alert.severity === 'warn' || alert.severity === 'critical',
   );
-  if (noisy) return null;
-  return 'Quiet day for zone, work-order and near-term deadline checks: no running work orders, near-term deadlines or zone/pen stress alerts.';
+  if (zoneNoisy) return null;
+  const alertNoisy = (alerts ?? []).some(
+    (alert) => alert.severity === 'critical' || alert.severity === 'high',
+  );
+  if (alertNoisy) return null;
+  return 'Quiet day: no running work orders, near-term deadlines, zone/pen stress alerts or critical/high warnings.';
 }

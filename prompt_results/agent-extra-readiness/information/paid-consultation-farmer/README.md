@@ -12,8 +12,29 @@ night (a `lagDays = 2` vet consult promised for day 3 is not visible until day 4
 and the enabling-tool hint misroutes non-crop replies (`contract`, `finance`, `labour`) to
 crop tools.
 
-- Technical support: all named source symbols exist and have live callers except
-  `verifiedProjectionDocumentKeys` (tests only).
+## Verdict after implementation (2026-12-30)
+
+**Pass — every flagged consultation defect is fixed and enforced.** The original audit
+evidence below is preserved verbatim; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding
+status.
+
+- F1 latency: replies resolve on the promised `arrivalDay` morning (off-by-one fixed).
+- F2 enabling tools: every topic/suggestion maps to a registered same-domain tool; non-crop
+  replies no longer point at crop tools.
+- F3 orientation: `buildObservation` now publishes a compact `consultations` block
+  (specialists, fees, lags, scopes, budget and `enablingTool: manage_consultation`).
+- F4 evidence: `AttemptManifest.consultations` records `requests`, `resolved`, `feesCents`,
+  `perSpecialist`, `capRejections`, `lateReplies`; the reference driver books one vet
+  consult on day 1.
+- F5 rejections: the tool wrapper forwards the engine `data` payload (scope, cap, duplicate).
+- F6 `verifiedProjectionDocumentKeys` now has a live caller in `get_lender_status`
+  (`recorded.verifiedProjectionDocuments`).
+- Stale artifact: `docs/reference/scripted-year-baseline.json` was intentionally not
+  regenerated; `bun run reference:check` will report drift until the release workflow
+  regenerates it.
+
+- Technical support: every named source symbol exists and has a live caller.
 - Economic result: fee debit is a real double-entry cash outlay (`107,000c` for six
   specialty bookings, ledger balanced).
 - Runtime probes: `--seed 1` dispatcher probes for exposure, fee, latency, scope, vocabulary,

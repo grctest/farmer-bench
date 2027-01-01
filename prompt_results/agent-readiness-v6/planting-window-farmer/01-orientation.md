@@ -81,3 +81,7 @@ Read-only; no ledger posting, no NAV change.
 **Functional in source**, with open Low defect **F28-A** (`get_replant_advice` caller crop override).
 The five orientation tools expose the timing inputs the persona needs before the deadline. Runtime
 behaviour was not re-probed.
+
+## Implementation note (2026-12-31)
+
+F28-A is fixed: `getReplantAdvice` sources the crop only from `stand.cropId`; caller `crop`/`cropId`/`crop_id` and `plantingDay`/`planting_day` are echoed in `ignoredArgs` and never drive the trigger or reported crop. See `findings-and-fixes.md#implementation-status-2026-12-31`.

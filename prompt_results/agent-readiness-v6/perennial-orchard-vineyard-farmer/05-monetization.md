@@ -38,3 +38,7 @@
 - Exposed: pass · Reachable: pass (given a fruit lot) · Executed: pass · Effective: pass · Observable: pass · Settled: pass · Repeatable: pass
 - **Verdict: functional (source-verified; runtime not re-probed)**
 - Open issues: none specific to this stage; F-02 (funding) and F-01 (bearing horizon) gate reaching this stage.
+
+## Post-remediation status (2026-12-31)
+
+F-02 and F-01 are implemented and verified; the monetization stage is functional with no open findings. A 10-acre strawberry block established from opening cash harvests on day 2 and settles through `sell_perennial_fruit`.

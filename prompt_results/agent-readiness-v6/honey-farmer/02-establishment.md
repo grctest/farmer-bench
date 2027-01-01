@@ -1,5 +1,7 @@
 # 2. Establishment
 
+> **Remediation status (2026-12-31): fully functional.** The exported `manage_bees` schema now admits `site`, `quantityKg`, `distanceKm`, `force` and the other handler keys (HNY-08). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: partially functional** — `establish` and `plan_move`/`place` exist, are reachable and
 persist state; the exported schema does not admit `site`, so the public contract cannot express a
 placement (HNY-08). The move-stress/seam helpers are live tick/projection callers, not public tools.

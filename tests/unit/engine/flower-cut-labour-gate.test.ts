@@ -80,10 +80,16 @@ const WORKER = {
   employed: true,
 };
 
+const CREW = Array.from({ length: 4 }, (_, index) => ({
+  ...WORKER,
+  id: index === 0 ? workerId : `${workerId}-${index + 1}`,
+}));
+
 function cutState(options?: {
   readonly worker?: boolean;
   readonly gloves?: boolean;
   readonly shiftHours?: number;
+  readonly workedToday?: number;
 }): FarmState {
   const base = buildStartingState(catalog);
   const field = base.fields[0];
@@ -92,14 +98,12 @@ function cutState(options?: {
   const workers =
     options?.worker === false
       ? []
-      : [
-          {
-            ...WORKER,
-            ...(options?.shiftHours === undefined
-              ? {}
-              : { shiftHours: options.shiftHours }),
-          },
-        ];
+      : CREW.map((worker) => ({
+          ...worker,
+          ...(options?.shiftHours === undefined
+            ? {}
+            : { shiftHours: options.shiftHours }),
+        }));
   const state: FarmState = {
     ...base,
     clock: cutClock,
@@ -112,6 +116,18 @@ function cutState(options?: {
       },
     ],
     labour: { workers, wagesPayableCents: 0 },
+    workerSeams: workers.map((worker) => ({
+      workerId: worker.id,
+      specialty: 'flower_cutter',
+      specialtySkill: worker.skill,
+      ...(options?.workedToday === undefined
+        ? {}
+        : {
+            hoursWorkedToday: options.workedToday,
+            hoursWorkedTodayDay:
+              cutClock.yearIndex * 365 + cutClock.day - 1,
+          }),
+    })) as never,
     extendedSystems: {
       ...base.extendedSystems,
       ...(options?.gloves === false
@@ -202,8 +218,8 @@ describe('flower-cut labour gate', () => {
     expect(notice?.message).toContain('cut_gloves');
   });
 
-  test('exhausted shift capacity refuses with a hire_worker notice', () => {
-    const state = cutState({ shiftHours: 1 });
+  test('a hand already at its daily shift cap refuses with a hire_worker notice', () => {
+    const state = cutState({ shiftHours: 1, workedToday: 1.5 });
     const refused = settle(state);
     expect(cutsThisYear(refused)).toBe(cutsThisYear(state));
     expect(cutPostings(refused)).toHaveLength(0);

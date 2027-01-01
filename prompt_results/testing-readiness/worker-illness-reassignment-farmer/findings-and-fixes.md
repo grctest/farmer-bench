@@ -35,3 +35,35 @@ No gate hole was found in the illness availability/reassignment path: an ill han
 - No ledger or comp-claim effect exists for illness; only prior accrued wages settle normally through `settleWorkerPay` (`src/farmbench/engine/labor.ts:402`).
 - Owner injury/illness, household costs, retirement, succession and death behavior were not tested or assumed; the labor pass skips `ORG_OWNER_ID` (`src/farmbench/engine/labor-system.ts:734`).
 
+## Implementation status (2026-12-31)
+
+### F1 — Illness guidance incorrectly points at `rest_worker` — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Changed source:**
+  - `src/farmbench/engine/delegation.ts` (`delegateWorkOrder`): illness now returns `OPERATOR_EXHAUSTED` with `{ workerId, reason: "worker is ill; reassign the order to another qualified worker", enablingTool: "delegate_work_order" }` instead of a bare exhaustion refusal. Fatigue and injury still return the existing fallback guidance.
+  - `src/farmbench/tools/registry/delegation.ts` (`delegate_work_order` registry entry): preserves an engine-provided `enablingTool` on `OPERATOR_EXHAUSTED` responses, so illness does not get overwritten to `rest_worker`, and updates the tool description to distinguish rest guidance from reassignment guidance.
+  - `src/farmbench/engine/observe-alerts.ts` (`NOTICE_TOOL_BY_CODE.WORKER_ILLNESS`): maps the illness notice to `delegate_work_order`, matching the notice text's reassignment remedy.
+  - `tests/unit/entity-readiness/workers-foreman.test.ts` (`illness guidance points at reassignment rather than fatigue rest`): covers the public `delegate_work_order` refusal, the WORKER_ILLNESS notice mapping, and verifies `rest_worker` leaves the illness intact.
+- **Evidence:** targeted foreman tests pass; the fixed-seed public-tool probe reports the reassignment reason and `enablingTool: delegate_work_order`, while `rest_worker` preserves `illness: { daysRemaining: 3 }`.
+- **Intentional behavior change:** illness keeps the existing `OPERATOR_EXHAUSTED` result code for compatibility, but the response now names the illness and the reassignment remedy. The illness notice points to reassignment rather than rest, and `rest_worker` remains fatigue-only and does not silently cure illness.
+
+### F2 — Same-operator short-circuit precedes the illness check — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Changed source:** `src/farmbench/engine/delegation.ts` (`delegateWorkOrder`) already places the same-operator no-op after the availability and qualification gates; no source change was required. Added a regression assertion in `tests/unit/entity-readiness/workers-foreman.test.ts` (`illness blocks an assignment but another qualified hand can take it`) for an order already bound to the ill hand.
+- **Evidence:** the regression test passes and the same-operator probe returns `OPERATOR_EXHAUSTED` rather than `OK`.
+- **Intentional behavior change:** none.
+
+### F3 — The existing reassignment regression is blocked at setup — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Changed source:** `tests/unit/entity-readiness/workers-foreman.test.ts` (`invoke` helper) now passes the loaded `catalog` to `tool.invoke`.
+- **Evidence:** the illness/reassignment test reaches and passes its refusal/reassignment assertions; the negative `CATALOG_REQUIRED` hire test in `tests/owner-labour.test.ts` still passes.
+- **Intentional behavior change:** none.
+
+### Documentation scope
+
+No `lat.md/` claims described the old `rest_worker` illness mapping, so no documentation correction was needed and `lat check` was not run. The original audit evidence above is preserved.
+
+

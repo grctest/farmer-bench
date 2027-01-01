@@ -79,3 +79,13 @@ settlement) are real, state-mutating actions through the public tool surface;
 a stale reading is refused. The rejection envelope drops the enabling tool
 (**F1**), and the unzoned branch is unreachable (**F3**).
 
+
+
+## Post-fix status (2026-12-31)
+
+F3 is verified reachable rather than blocked: land-auction fields
+(`fieldForParcel`) carry neither `zones` nor `managementZones` and pass the
+state invariants, so the public dispatcher reaches `NO_MANAGEMENT_ZONES` and
+returns the `soil_test` precision-grid enabling payload. Probe-08 and the new
+dispatcher regression test verify it. F5 insufficient-cash payload on both
+imagery paths is also verified.

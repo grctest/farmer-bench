@@ -1,11 +1,24 @@
 /** Per-attempt content hashes sealed into the season manifest. */
 import { describe, expect, test } from 'bun:test';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
+import { writeRunArchiveManifest } from '../../../src/farmbench/persistence/archive.ts';
+import { sealSeasonArchives } from '../../../src/farmbench/season/manager.ts';
 import {
   attemptContentHash,
   createSeasonManifestBundle,
+  readPublicationSeasonManifest,
   type SeasonManifestBundle,
   sealManifestContentHashes,
+  writeSeasonManifest,
 } from '../../../src/farmbench/season/manifests.ts';
 import type { AttemptManifest } from '../../../src/farmbench/season/orchestration.ts';
 
@@ -160,6 +173,89 @@ describe('season manifest seal', () => {
       manifest('run-1', 100),
     ]);
     expect(unsealed.archiveSeal).toBeUndefined();
+  });
+
+  test('publication requires an archive content seal and rejects a replaced archive', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'farmbench-content-seal-'));
+    try {
+      const seasonId = 'content-seal-season';
+      const runId = `${seasonId}:model:seed:1`;
+      const runDirectory = join(directory, 'runs', 'p', 'model', 'run-1');
+      mkdirSync(runDirectory, { recursive: true });
+      writeFileSync(
+        join(runDirectory, 'manifest.json'),
+        JSON.stringify({ stateHash: 'state-for-content-seal' }),
+      );
+      const archive = await writeRunArchiveManifest(runDirectory, runId);
+      const archivePath = join(runDirectory, 'archive.json');
+      const attempt = {
+        ...manifest(runId, 100),
+        seasonId,
+        stateHash: 'state-for-content-seal',
+        archivePath,
+        archiveDigest: archive.rootHash,
+      };
+      const sealedAttempt: AttemptManifest = {
+        ...attempt,
+        contentHash: attemptContentHash(attempt),
+      };
+      const contentSeal = sealSeasonArchives(
+        [
+          {
+            runId,
+            seasonId,
+            modelKey: 'model',
+            seed: 'seed',
+            seedIndex: 0,
+            runNumber: 1,
+            status: 'completed',
+            archivePath,
+          },
+        ],
+        () => readFileSync(archivePath, 'utf8'),
+      ).archiveSeal;
+      await writeSeasonManifest(
+        directory,
+        seasonId,
+        [sealedAttempt],
+        '2026-01-01T00:00:00.000Z',
+        contentSeal,
+      );
+      const publication = await readPublicationSeasonManifest(
+        directory,
+        seasonId,
+      );
+      expect(publication.archiveContentSeal).toBe(contentSeal);
+
+      const secondSeasonId = `${seasonId}-no-content-seal`;
+      const secondAttempt: AttemptManifest = {
+        ...sealedAttempt,
+        seasonId: secondSeasonId,
+        contentHash: attemptContentHash({
+          ...sealedAttempt,
+          seasonId: secondSeasonId,
+        }),
+      };
+      await writeSeasonManifest(
+        directory,
+        secondSeasonId,
+        [secondAttempt],
+        '2026-01-01T00:00:00.000Z',
+      );
+      await expect(
+        readPublicationSeasonManifest(directory, secondSeasonId),
+      ).rejects.toThrow(/archive content seal/);
+
+      writeFileSync(
+        archivePath,
+        JSON.stringify({ ...archive, replaced: true }),
+      );
+      await expect(
+        readPublicationSeasonManifest(directory, seasonId),
+      ).rejects.toThrow(/archive/);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

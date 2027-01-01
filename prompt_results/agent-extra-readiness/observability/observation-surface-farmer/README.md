@@ -11,23 +11,35 @@ act on it.
 
 ## Verdict
 
-**PARTIAL — not yet agentic-ready.** The observation tool is exposed, routed and
-callable on a fixed-seed run, the slices refresh every phase and the mechanics
-behind them settle real state. Three material defects stop an AI agent from
-acting on the slice:
+**IMPLEMENTED — the observation surface is agentic-ready on the tested surface.**
+The observation tool is exposed, routed and callable on a fixed-seed run, the
+slices refresh every phase, the mechanics behind them settle real state, and
+all findings from the original audit are fixed and verified:
 
-1. The herd-care readiness row collapses every due reason into one earliest
-   `dueDay`/`lastDone` pair and projects only `beddingAgeDays` (probe 03).
-2. Published herd-care `due` reasons are not `husbandry_task` task names
-   (`inspection` vs `inspect`, etc.); passing them straight back returns
-   `VALIDATION_ERROR` (probe 09).
-3. The logistics pending-input counter looks for a phantom `input_order` kind,
-   so it reports `0` for a paid, undelivered input delivery (probe 02).
+- Herd-care readiness now publishes a per-reason `reasons[]` projection with
+  each reason's due day, mapped `husbandry_task` task, and enabling tool, while
+  keeping the scalar earliest `dueDay` for compatibility (F-01).
+- Published care reasons have a `CARE_REASON_TASK` vocabulary and
+  `husbandry_task` accepts them as aliases (F-02).
+- `v6.logistics.pendingInputs` counts `input_delivery`/`fuel_delivery` and
+  names `get_input_market` (F-03).
+- Actionable slices publish enabling tools: `cashFlow`, `pendingInputs`,
+  `workOrders`, `capacity`, `finance`, `ponds`, `apiary`, and `readiness.crew`
+  (F-04).
+- `get_observation` forwards the run catalog bundle and no longer resets a
+  previously bound bundle (F-05).
+- Argument-embedded hints emit bare tool ids with structured actions/args and
+  `parseToolReference` splits key/value arguments (F-06).
+- The observation cache key covers the exposed transcript fields, and in-place
+  state mutation invalidates the identity-keyed cache (F-07, F-08).
+- The capability map covers every active domain including `farm` and `bees`
+  (F-09), and `get_observation` shares the prompt's transcript and NAV shape
+  (F-10).
 
-Several secondary gaps compound this: actionable slices such as `cashFlow`,
-`pendingInputs`, `workOrders`, `ponds` and `apiary` publish no enabling tool
-(probe 06), the `get_observation` tool path drops the run's catalog bundle, and
-the observation cache key omits parts of a transcript entry it exposes.
+Regression coverage lives in
+`tests/unit/engine/observation-surface-farmer.test.ts`; see
+[findings-and-fixes.md](findings-and-fixes.md) for the implementation status
+table and the commands run.
 
 ## Report contents
 

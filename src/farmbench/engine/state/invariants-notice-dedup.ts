@@ -16,17 +16,21 @@ export interface NoticeDedupReport {
 }
 
 export function noticeDedupReport(
-  notices: readonly { readonly id: string }[],
+  notices: readonly {
+    readonly id: string;
+    /** Event key explicitly recorded by the emitter; ids are event keys otherwise. */
+    readonly eventKey?: string;
+  }[],
 ): NoticeDedupReport {
   const ids = notices.map((notice) => notice.id);
   const byEventKey = new Map<string, string[]>();
-  for (const id of ids) {
-    const eventKey = id.replace(/-\d+$/, '');
+  for (const notice of notices) {
+    const eventKey = notice.eventKey ?? notice.id;
     const group = byEventKey.get(eventKey);
     if (group === undefined) {
-      byEventKey.set(eventKey, [id]);
-    } else if (!group.includes(id)) {
-      group.push(id);
+      byEventKey.set(eventKey, [notice.id]);
+    } else if (!group.includes(notice.id)) {
+      group.push(notice.id);
     }
   }
   const suffixedTwins = [...byEventKey.entries()]
@@ -54,7 +58,7 @@ export function noticeDedupReport(
  */
 export function assertNoticeStableIdReemission(
   eventKey: string,
-  notices: readonly { readonly id: string }[] = [],
+  notices: readonly { readonly id: string; readonly eventKey?: string }[] = [],
 ): void {
   const stable = stableNoticeId(eventKey);
   const withoutStable = notices.filter((notice) => notice.id !== stable);
@@ -69,10 +73,13 @@ export function assertNoticeStableIdReemission(
       `notices already hold ${duplicates} copies of ${stable}`,
     );
   }
-  const twin = noticeDedupReport(notices).suffixedTwins.find(
-    (finding) => finding.eventKey === stable,
+  // Distinct events can legitimately share a base and receive a `-2` collision
+  // suffix; they are not re-emissions. Only an explicit eventKey that produced
+  // a different id is a stable-id drift.
+  const drifted = notices.filter(
+    (notice) => notice.eventKey === eventKey && notice.id !== stable,
   );
-  if (twin !== undefined) {
+  if (drifted.length > 0) {
     throw new TypeError(`re-emitting ${eventKey} changed its notice id`);
   }
 }

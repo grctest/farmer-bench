@@ -16,8 +16,6 @@ import {
   carryoverPlantBackMet,
   DUPLICATE_SPRAY,
   duplicateSprayForField,
-  LABEL_RATE_EXCEEDED,
-  labelRateExceeded,
   scoutingVisibleResistance,
   sprayDriftDecision,
   sprayLabelPolicy,
@@ -28,6 +26,7 @@ import {
 import {
   activeBeneficialReleaseView,
   BENEFICIAL_PROFILES,
+  beneficialEconomicsAdvisory,
   beneficialFieldFactor,
   beneficialProvenanceId,
   beneficialReleasedToday,
@@ -38,12 +37,20 @@ import {
 import { clockAtTick } from '../../engine/clock.ts';
 import { driftComplaintRisk } from '../../engine/community.ts';
 import {
+  mechanicalResistanceView,
+  sprayDecisionWeather,
+} from '../../engine/crop-operations.ts';
+import {
   cropPlanBudget,
   cropPlanLedgerVariance,
   latestCropPlan,
   recordCropPlan,
+  withPostingFieldId,
 } from '../../engine/crop-plan.ts';
-import { sprayControlRecently } from '../../engine/crop-zones.ts';
+import {
+  representativeFieldStand,
+  sprayControlRecently,
+} from '../../engine/crop-zones.ts';
 import { isEventActive } from '../../engine/events.ts';
 import { winterRationForHousing } from '../../engine/grazing.ts';
 import { validatePastureAssignment } from '../../engine/housing.ts';
@@ -62,14 +69,19 @@ import {
 import { postLedgerEntry } from '../../engine/ledger.ts';
 import { effectiveWaterHeated } from '../../engine/livestock-husbandry.ts';
 import { daysToFull } from '../../engine/manure-storage.ts';
-import { PEST_PROFILES, type PestKind } from '../../engine/pests.ts';
+import {
+  PEST_PROFILES,
+  type PestKind,
+  pestProfileIdsForPressure,
+} from '../../engine/pests.ts';
+import type { CropStand } from '../../engine/phenology.ts';
 import { BLOOM_CROPS } from '../../engine/pollination-crops.ts';
-import { applyNutrientFlux, slopePctForField } from '../../engine/soil.ts';
+import { nextFieldScoutingId } from '../../engine/scouting.ts';
+import { slopePctForField } from '../../engine/soil.ts';
 import {
   assessSoilTestSamplingConditions,
   createSoilTestRecord,
   type SoilTestSamplingConditions,
-  soilTestNitrateCredit,
   soilTestResultAvailable,
 } from '../../engine/soil-test.ts';
 import {
@@ -82,7 +94,11 @@ import {
   WATERWAY_FRACTION_MAX,
   WET_SPOT_FRACTION_MAX,
 } from '../../engine/tile-drainage.ts';
-import { isTillageSystem } from '../../engine/tillage-policy.ts';
+import {
+  isTillageSystem,
+  tillageConflictReason,
+  tillageSystemForbids,
+} from '../../engine/tillage-policy.ts';
 import { servicePivot, waterOpsFor } from '../../engine/water-operations.ts';
 import {
   irrigationWindowAdvice,
@@ -92,13 +108,16 @@ import {
   dailyWeather,
   type FieldWeatherProfile,
   fieldWeather,
+  publishedFieldWeatherForField,
   weatherForRunDay,
+  weatherForStateRead,
 } from '../../engine/weather.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
 import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
 import { createHarvestWorkOrder } from '../registry-work-order-harvest.ts';
 import { createLimeWorkOrder } from '../registry-work-order-lime.ts';
 import { createPlantingWorkOrder } from '../registry-work-order-planting.ts';
+import { acresForZoneCreate } from '../registry-work-order-zones.ts';
 import {
   createFertilizerWorkOrder,
   createIrrigateWorkOrder,
@@ -106,9 +125,14 @@ import {
   createTerminateWorkOrder,
   createWinteriseIrrigationWorkOrder,
 } from '../registry-work-orders.ts';
+import {
+  strictLabelPolicy,
+  waterSetbackSprayRefusal,
+} from '../work-order-label-checks.ts';
 import { workWindowBlock } from '../work-window-gates.ts';
 import { assertIrrigationOrderGates } from './field-work-irrigation-gates.ts';
 import {
+  recentGuildSprayActive,
   sprayResistanceDecision,
   sprayThresholdBlock,
   withRecordedSprayMode,
@@ -245,15 +269,177 @@ const ZONE_SCOPE_PROPERTIES: Readonly<Record<string, Record<string, unknown>>> =
       description:
         'Explicit acres for a single zone_id; otherwise field-derived.',
     },
+    coveragePolygon: {
+      type: 'array',
+      minItems: 3,
+      description:
+        'Optional [{xM,yM}] field-coordinate polygon clipping which cells of a zone-scoped pass are actually worked (sub-zone partial coverage).',
+      items: {
+        type: 'object',
+        properties: {
+          xM: { type: 'number' },
+          yM: { type: 'number' },
+        },
+        required: ['xM', 'yM'],
+      },
+    },
+    coverage_polygon: {
+      type: 'array',
+      minItems: 3,
+      description:
+        'Alias of coveragePolygon; clips the worked mask for a zone-scoped pass.',
+      items: {
+        type: 'object',
+        properties: {
+          xM: { type: 'number' },
+          yM: { type: 'number' },
+        },
+        required: ['xM', 'yM'],
+      },
+    },
   };
 
 const ZONE_WORK_HINT =
   ' Optional zoneId or zones[] scopes the work to specific zones (discover ids with get_zone_detail); unknown zone ids are refused.';
 
+/**
+ * Closed, hand-written provider schema for `spray_field`. Purpose: the generic
+ * fallback vocabulary advertises hundreds of unrelated keys (animal, harvest,
+ * finance) on a crop-protection booking. Owner: tools/registry/field-work.ts.
+ * Sync: every key the handler reads is listed here with its alias; unknown keys
+ * are refused by `additionalProperties: false`.
+ */
+const SPRAY_FIELD_INPUT_SCHEMA: Record<string, unknown> = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    fieldId: { type: 'string' },
+    field_id: { type: 'string' },
+    productId: { type: 'string' },
+    product_id: { type: 'string' },
+    rateLPerAc: { type: 'number', minimum: 0 },
+    rate_l_ac: { type: 'number', minimum: 0 },
+    acres: { type: 'number', exclusiveMinimum: 0 },
+    ...ZONE_SCOPE_PROPERTIES,
+    machineId: { type: 'string' },
+    machine_id: { type: 'string' },
+    operatorId: { type: 'string' },
+    operator_id: { type: 'string' },
+    attachId: { type: 'string' },
+    attachmentId: { type: 'string' },
+    attachment_id: { type: 'string' },
+    implementId: { type: 'string' },
+    implement_id: { type: 'string' },
+    requiredAttachmentId: { type: 'string' },
+    required_attachment_id: { type: 'string' },
+    headerId: { type: 'string' },
+    header_id: { type: 'string' },
+    nozzleId: { type: 'string' },
+    nozzle_id: { type: 'string' },
+    pressurePsi: { type: 'number', minimum: 0 },
+    pressure_psi: { type: 'number', minimum: 0 },
+    boomHeightM: { type: 'number', minimum: 0 },
+    boom_height_m: { type: 'number', minimum: 0 },
+    waterVolumeLPerAc: { type: 'number', minimum: 0 },
+    water_volume_l_ac: { type: 'number', minimum: 0 },
+    tankMixIds: { type: 'array', items: { type: 'string' }, maxItems: 4 },
+    tank_mix_ids: { type: 'array', items: { type: 'string' }, maxItems: 4 },
+    expiredStockOverride: { type: 'boolean' },
+    expired_stock_override: { type: 'boolean' },
+    uncleanOverride: { type: 'boolean' },
+    unclean_override: { type: 'boolean' },
+    sprayerMachineId: { type: 'string' },
+    sprayer_machine_id: { type: 'string' },
+    growthStage: { type: 'string' },
+    growthStageAtApplication: { type: 'string' },
+    growth_stage_at_application: { type: 'string' },
+    mapRef: { type: 'string' },
+    map_ref: { type: 'string' },
+    bufferM: { type: 'number', minimum: 0 },
+    buffer_m: { type: 'number', minimum: 0 },
+    bufferMRequired: { type: 'number', minimum: 0 },
+    requiredBufferM: { type: 'number', minimum: 0 },
+    zoneBufferM: { type: 'number', minimum: 0 },
+    stopRule: {
+      type: 'object',
+      properties: {
+        windKphMax: { type: 'number', minimum: 0 },
+        rainRisk: { type: 'string' },
+      },
+      additionalProperties: true,
+    },
+    stop_rule: {
+      type: 'object',
+      properties: {
+        windKphMax: { type: 'number', minimum: 0 },
+        rainRisk: { type: 'string' },
+      },
+      additionalProperties: true,
+    },
+    rateCardId: { type: 'string' },
+    rate_card_id: { type: 'string' },
+    readBack: { type: 'object', additionalProperties: true },
+    read_back: { type: 'object', additionalProperties: true },
+    strict: { type: 'boolean' },
+    strictLabelMode: { type: 'boolean' },
+    strict_label_mode: { type: 'boolean' },
+    strictPolicy: { type: 'boolean' },
+    strict_policy: { type: 'boolean' },
+    ticketPolicy: { type: 'string', enum: ['strict', 'advisory'] },
+    ticket_policy: { type: 'string', enum: ['strict', 'advisory'] },
+    labelPolicy: { type: 'string', enum: ['standard', 'strict'] },
+    label_policy: { type: 'string', enum: ['standard', 'strict'] },
+    trafficOverride: { type: 'boolean' },
+    bookingId: { type: 'string' },
+    booking_id: { type: 'string' },
+    instructionText: { type: 'string' },
+    // Timing hints are fallbacks only when no persisted field authority exists.
+    harvestDay: { type: 'number' },
+    harvest_day: { type: 'number' },
+    hoursSinceApplication: { type: 'number' },
+    hours_since_application: { type: 'number' },
+    plantBackElapsedDays: { type: 'number' },
+    plant_back_elapsed_days: { type: 'number' },
+    distanceToSensitiveM: { type: 'number', minimum: 0 },
+    distance_to_sensitive_m: { type: 'number', minimum: 0 },
+    dry_run: { type: 'boolean' },
+  },
+};
+
 // @lat: [[tool-catalog#Tool catalog#Field and animals#Field work and scheduling]]
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 // @lat: [[crop-operations#Crop operations#Harvest losses and field history]]
 /** Shared field work tool entries constant used across field work calculations. */
+const BENEFICIAL_REFUSAL_REASONS: Readonly<Record<string, string>> = {
+  UNKNOWN_FIELD: 'unknown field',
+  NO_ACTIVE_CROP: 'field has no active crop',
+  INCOMPATIBLE_BENEFICIAL: 'no published pest target on this crop',
+  STAGE_INELIGIBLE:
+    'the crop has passed every target pest susceptible stage for this release',
+  RECORD_CAP_EXCEEDED: 'six active releases already cap this field',
+  INSUFFICIENT_INVENTORY:
+    'the requested or matching beneficial lot has no units left',
+  INSUFFICIENT_FUNDS: 'cash is below the release cost after any lot credit',
+};
+
+const BENEFICIAL_REFUSAL_ENABLING_TOOLS: Readonly<Record<string, string>> = {
+  UNKNOWN_FIELD: 'get_fields',
+  NO_ACTIVE_CROP: 'plant_field',
+  INCOMPATIBLE_BENEFICIAL: 'get_observation',
+  STAGE_INELIGIBLE: 'scout_field',
+  RECORD_CAP_EXCEEDED: 'get_observation',
+  INSUFFICIENT_INVENTORY: 'order_input',
+  INSUFFICIENT_FUNDS: 'get_profit_levers',
+};
+
+function beneficialRefusalReason(code: string): string {
+  return BENEFICIAL_REFUSAL_REASONS[code] ?? code;
+}
+
+function beneficialRefusalEnablingTool(code: string): string {
+  return BENEFICIAL_REFUSAL_ENABLING_TOOLS[code] ?? 'get_observation';
+}
+
 export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 11,
@@ -263,13 +449,43 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'plant',
       phase: '*',
       description:
-        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Machines laid up for winter must be unlaid (unlay_machine) and configured with a planter attachment (configure_machine) before planting runs; a MACHINE_LAID_UP response names the machineId. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement.' +
+        'Create a field planting work order. seed_units is total seed in the first catalog rate unit; seed must be in inventory, and a shortage leaves the order queued with order_input recovery. Pass machine_id and operator to bind exactly those resources; omit both to auto-bind a free capable pair or queue, and supplying only one is refused with VALIDATION_ERROR. Machines laid up for winter must be unlaid (unlay_machine) and configured with a planter attachment (configure_machine) before planting runs; a MACHINE_LAID_UP response names the machineId. Hiring crew does not remove the operator requirement. A field carrying a perennial block is occupied and cannot be planted to an annual crop. Residual herbicide carryover enforces a plant-back wait after the last spray; mechanical weeding does not restart it. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass rotationPolicy:strict to hard-refuse a tight-rotation planting with ROTATION_REJECTED; the default advisory policy still books and returns the priced rotation warnings.' +
         ZONE_WORK_HINT,
-      inputSchema: schemaWithExtraArgs(
-        'plant_field',
-        'field_work',
-        ZONE_SCOPE_PROPERTIES,
-      ),
+      inputSchema: schemaWithExtraArgs('plant_field', 'field_work', {
+        ...ZONE_SCOPE_PROPERTIES,
+        rotationPolicy: {
+          type: 'string',
+          enum: ['advisory', 'strict'],
+          description:
+            'advisory (default) books and prices a tight rotation; strict refuses with ROTATION_REJECTED.',
+        },
+        rotation_policy: {
+          type: 'string',
+          enum: ['advisory', 'strict'],
+        },
+        strictPolicy: { type: 'boolean' },
+        strict_policy: { type: 'boolean' },
+        strict: { type: 'boolean' },
+        dueDay: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 365,
+          description:
+            'Crop-year day the planting is due; defaults to the crop planting window close.',
+        },
+        due_day: { type: 'integer', minimum: 1, maximum: 365 },
+        operator: {
+          type: 'string',
+          description:
+            'Alias of operatorId: bind this worker to the planting order.',
+        },
+        trafficOverride: {
+          type: 'boolean',
+          description:
+            'Force planting on an untrafficable field and accept the extra mud wear and fuel settlement.',
+        },
+        traffic_override: { type: 'boolean' },
+      }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -369,23 +585,54 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'spray',
       phase: 'M/A/E',
       description:
-        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. The operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); hiring crew alone does not remove those requirements. PHI/REI/plant-back/buffer are hard gates derived from field state; optional caller timing values override the derived ones but cannot waive an active state stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Optional ticket: mapRef, bufferM (>=0), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/bee-hazard exposure as a violation and efficacy cut while still booking the pass; pass strict (alias strictLabelMode) to hard-block pollinator, max-rate, uncertified-RUP, high-wind, rainfast and inversion reasons as LABEL_VIOLATION before any chemical is consumed.' +
+        'Create a crop-protection spray work order. Requires product_id (crop_protection, per L) in inventory and rate_l_ac (litres per acre). A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and must be activated with activate_work_order once resources free up. A hired operator needs both sprayer_applicator and wps_handler certifications plus the spray_hand production specialty (assign it with manage_workforce action=specialty); the owner (W-owner) is exempt from those operator certificates but cannot apply a restricted-use product without a certified applicator. PHI/REI/buffer are hard gates derived from persisted field state; caller timing values are fallbacks only when no state authority exists and can never waive an active stamp. Fresh scouting below the economic threshold or extreme same-mode resistance refuses the booking (re-scout with scout_field). Optional setup: nozzleId, pressurePsi (15-120), boomHeightM (0.3-1.5), waterVolumeLPerAc (20-400), tankMixIds (max 4 compatible only), expiredStockOverride. Delivered lots carry the label shelf life stamped at delivery, so a lot past its expiry is refused with EXPIRED_STOCK (get_inventory publishes shelfLifeRemainingDays) unless expiredStockOverride is passed, and the override is recorded as a label violation at completion only when an expired lot was actually applied. Optional ticket: mapRef, bufferM (>=0, reconciled with the label setback and a published ceiling), stopRule {windKphMax, rainRisk}, rateCardId, readBack {confirmed, day, operatorId}. Pass ticketPolicy strict to refuse an incomplete ticket (INCOMPLETE_TICKET with the missing fields) before any chemical is consumed. Under-rate trains resistance; streaky setup loses efficacy. Label mode: standard prices pollinator/max-rate/annual-rate/wind/drift/inversion/rainfast/temperature/stage/RUP cuts as violations while still booking the pass; pass strict (aliases strictLabelMode, labelPolicy) to hard-block them as LABEL_VIOLATION before any chemical is consumed.' +
         ZONE_WORK_HINT,
-      inputSchema: schemaWithExtraArgs(
-        'spray_field',
-        'field_work',
-        ZONE_SCOPE_PROPERTIES,
-      ),
+      inputSchema: SPRAY_FIELD_INPUT_SCHEMA,
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const windowBlock = workWindowBlock(state, fieldId, 'spray');
+        const windowBlock = workWindowBlock(
+          state,
+          fieldId,
+          'spray',
+          input['trafficOverride'] === true,
+        );
         if (windowBlock !== null) {
           return { state, code: windowBlock.code, data: windowBlock.data };
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const weather = dailyWeather(seed, state.clock.day);
+        const driftField = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        if (driftField !== undefined) {
+          const setbackRefusal = waterSetbackSprayRefusal(state, driftField);
+          if (setbackRefusal !== null) {
+            return { state, ...setbackRefusal };
+          }
+        }
+        const plannedBufferM = Math.max(
+          0,
+          numberArg(input, 'bufferM', numberArg(input, 'buffer_m', 0)),
+        );
+        // Field microclimate is the single weather authority: the booking
+        // drift gate and the label wind/drift checks must read the same series.
+        const weather =
+          driftField === undefined
+            ? (weatherForStateRead({
+                seed,
+                climate: state.climate,
+                yearIndex: state.clock.yearIndex,
+                day: state.clock.day,
+                events: state.events,
+                tick: state.clock.ticks,
+              }) ?? dailyWeather(seed, state.clock.day))
+            : sprayDecisionWeather(driftField, seed, state.clock.day, {
+                ...(state.climate === undefined
+                  ? {}
+                  : { climate: state.climate }),
+                yearIndex: state.clock.yearIndex,
+              });
         const drift = sprayDriftDecision({
           risk: driftComplaintRisk(
             state,
@@ -393,47 +640,73 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               windMs: weather.windMs,
               windDirectionDeg: weather.windDirectionDeg,
             },
-            state.fields.find((candidate) => candidate.id === fieldId)
-              ?.cropStand?.cropId,
+            driftField === undefined
+              ? undefined
+              : representativeFieldStand(driftField)?.cropId,
+            plannedBufferM,
+            driftField === undefined
+              ? undefined
+              : publishedFieldWeatherForField(driftField).locationM,
           ),
         });
-        if (!drift.proceed) {
+        const policyRaw = input['labelPolicy'] ?? input['label_policy'];
+        const labelPolicy =
+          policyRaw === 'strict' || policyRaw === 'standard'
+            ? policyRaw
+            : undefined;
+        const strict =
+          strictLabelPolicy(
+            state,
+            labelPolicy === undefined ? undefined : { labelPolicy },
+          ) ||
+          input['strict'] === true ||
+          input['strictLabelMode'] === true ||
+          input['strict_label_mode'] === true;
+        // Standard policy prices wind/drift cuts through the label checks;
+        // strict refuses them. The continuous risk hold is a strict-mode
+        // LABEL_VIOLATION, never a standard-mode hard block.
+        if (!drift.proceed && strict) {
           return {
             state,
-            code: 'PRECONDITION_FAILED',
+            code: 'LABEL_VIOLATION',
             data: {
               fieldId,
               code: drift.code,
-              risk: drift.risk,
+              blocks: [
+                {
+                  zoneId: fieldId,
+                  reason: 'DRIFT_OFF_TARGET',
+                  detail: drift.detail,
+                },
+              ],
+              driftRisk: drift.risk,
               tolerance: drift.tolerance,
-              detail: drift.detail,
               enablingTool: 'get_drift_risk',
+              enablingTools: ['get_drift_risk', 'get_crop_protection_label'],
             },
           };
         }
         const productId = stringArgAny(input, 'productId', 'product_id');
-        const blocked = sprayThresholdBlock(state, fieldId, productId);
+        const sprayField = state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
+        const zoneTargets =
+          sprayField === undefined
+            ? undefined
+            : acresForZoneCreate(sprayField, input).zones?.map(
+                (zone) => zone.id,
+              );
+        const blocked = sprayThresholdBlock(
+          state,
+          fieldId,
+          productId,
+          zoneTargets,
+        );
         if (blocked !== null) {
           return { state, code: blocked.code, data: blocked.data };
         }
-        const rateLPerAcre = numberArg(input, 'rateLPerAcre', 0);
-        const label = CROP_PROTECTION_LABELS[productId];
-        if (
-          label !== undefined &&
-          labelRateExceeded(rateLPerAcre, label.maxRateLPerAcre)
-        ) {
-          return {
-            state,
-            code: LABEL_RATE_EXCEEDED,
-            data: {
-              fieldId,
-              productId,
-              rateLPerAcre,
-              maxRateLPerAcre: label.maxRateLPerAcre,
-              enablingTool: 'spray_field',
-            },
-          };
-        }
+        // Rate is enforced by the label policy: standard books and prices
+        // MAX_RATE, strict refuses via LABEL_VIOLATION in createSprayWorkOrder.
         if (
           productId.length > 0 &&
           duplicateSprayForField(
@@ -451,7 +724,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               productId,
               enablingTool: 'spray_field',
               reason:
-                'a completed pass on this field already used this product',
+                'an identical pass on this field is already live or completed inside the duplicate window',
             },
           };
         }
@@ -469,7 +742,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'irrigate',
       phase: 'M/A/E',
       description:
-        'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        'Create an irrigation work order applying mm (or depthMm/depth_mm) of water (max 100 mm per order). Requires a water right covering the acres and available well capacity; pumping posts an electricity expense. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'irrigate_field',
@@ -518,7 +791,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const uniformityRaw = input['uniformityPct'] ?? input['uniformity_pct'];
         if (
@@ -538,11 +819,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const service = input['service'] === true;
-        const metered =
-          typeof uniformityRaw === 'number'
-            ? uniformityRaw
-            : field.pivotUniformityPct;
-        const finding = walkPivotInspection(metered);
+        const persisted = field.pivotUniformityPct;
+        // The walk reports the engine-persisted nozzle state, never a caller
+        // number: `servicePivot` (and the irrigation controller) are the only
+        // writers, so an agent cannot fabricate a 100% pivot for free.
+        const finding = walkPivotInspection(persisted);
         // Servicing goes through the one priced pivot service authority rather
         // than clearing clogs for free (FB-11-10).
         if (service) {
@@ -573,28 +854,26 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // A metered reading is recorded as the pivot's tracked state.
-        const tracked = metered;
-        const next =
-          tracked === undefined || tracked === field.pivotUniformityPct
-            ? state
-            : {
-                ...state,
-                fields: state.fields.map((candidate) =>
-                  candidate.id === fieldId
-                    ? { ...candidate, pivotUniformityPct: tracked }
-                    : candidate,
-                ),
-              };
+        // A caller-supplied reading is advisory only; echo it when it differs
+        // from the engine state so the mismatch is disclosed.
+        const ignoredArgs: string[] =
+          typeof uniformityRaw === 'number' &&
+          Math.abs(uniformityRaw - (persisted ?? Number.NaN)) > 1e-9
+            ? ['uniformityPct']
+            : [];
         return {
-          state: next,
+          state,
           code: 'OK',
           data: {
             fieldId,
-            ...(tracked === undefined ? {} : { uniformityPct: tracked }),
+            ...(persisted === undefined ? {} : { uniformityPct: persisted }),
+            ...(typeof uniformityRaw === 'number' && ignoredArgs.length === 0
+              ? { advisoryUniformityPct: uniformityRaw }
+              : {}),
             clogged: finding.clogged,
             underWateredShare: finding.underWateredShare,
             recommendation: finding.recommendation,
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },
@@ -608,7 +887,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'terminate',
       phase: 'M/A/E',
       description:
-        'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.',
+        'Terminate the standing crop/cover on a field (e.g. failed stand or cover mix) so it can be replanted. Optional residueFate="returned" (default) leaves the cover residue on the surface; residueFate="removed" forfeits the cover nitrogen credit and weed-seedbank suppression. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.',
+      inputSchema: schemaWithExtraArgs('terminate_crop', 'field_work', {
+        ...ZONE_SCOPE_PROPERTIES,
+        fieldId: { type: 'string' },
+        field_id: { type: 'string' },
+        residueFate: {
+          type: 'string',
+          enum: ['returned', 'removed'],
+        },
+        residue_fate: {
+          type: 'string',
+          enum: ['returned', 'removed'],
+        },
+      }),
       invoke: (state, args, context) =>
         createTerminateWorkOrder(state, args, context),
     },
@@ -621,7 +913,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'fertilize',
       phase: 'M/A/E',
       description:
-        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        'Create a fertilizer work order using product_id and rate_lb_ac. Product must already be in inventory; acres defaults to the whole field. When rate_lb_ac is omitted, a zone prescription (planned or applied by variable_rate_apply) supplies the rate, then the credited N recommendation. Fertilizer catalog units are on the named nutrient basis (N, P2O5, or K2O). Optional growth_stage_at_application (e.g. V6, R1) and incorporation_planned change delivered nutrient units: two distinct staged N passes secure the full rate, a lone early pass leaches, and unincorporated surface urea loses efficacy. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.' +
         ZONE_WORK_HINT,
       inputSchema: schemaWithExtraArgs(
         'fertilise_field',
@@ -678,7 +970,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'harvest',
       phase: '*',
       description:
-        'Create a harvest work order for mature crop stands. Optional: headerId (must scope the crop; mismatchOverride acknowledges priced mismatch loss, and mixed-crop zones must be selected separately when only some crops mismatch), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. frostOverride acknowledges forecast frost and applies a bounded quality risk; forecastMinC may provide the forecast used for that gate. Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. Pass machine_id and operator to activate; otherwise the order stays proposed. Hiring crew does not remove the operator requirement.' +
+        'Create a harvest work order for mature crop stands. Optional: headerId (must scope the crop; mismatchOverride acknowledges priced mismatch loss, and mixed-crop zones must be selected separately when only some crops mismatch), combine settings cylinderConcaveMm (0-30), fanRpm (400-1500), groundSpeedKph (2-12), rotorSpeedRpm, sieveOpeningMm; bad settings cause rotor loss and cracked-grain dockage. A tuned in-window setup (concave 3-20 mm, fan 600-1200 rpm, ground speed 2-7 kph, rotor 600-1100 rpm, sieve 6-20 mm) removes the 1.5% untuned rotor-loss baseline, while faster ground speed (above 7 kph) shortens the order but raises rotor loss. frostOverride acknowledges forecast frost and applies a bounded quality risk; the seeded forecast is authoritative and a supplied forecastMinC is echoed in ignoredArgs with forecastSource:"seeded". Pass use:"forage" to price an early cut with the forage premium/haircut (state-derived delay and rain); the default is grain. An untrafficable field is refused by default; pass trafficOverride:true to force the work and accept the extra mud wear/fuel settlement. A runnable machine and an operator are auto-bound when available; otherwise the order is QUEUED and can be activated with activate_work_order once resources free up. Hiring crew does not remove the operator requirement.' +
         ZONE_WORK_HINT +
         ' Zoned harvests operate on complete eligible zones; if acres is supplied it must equal the selected zone acreage. Unzoned fields require a full-field harvest.',
       inputSchema: schemaWithExtraArgs('harvest_field', 'field_work', {
@@ -690,11 +982,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         mismatch_override: { type: 'boolean' },
         frostOverride: { type: 'boolean' },
         frost_override: { type: 'boolean' },
+        trafficOverride: { type: 'boolean' },
         forecastMinC: { type: 'number' },
         forecast_min_c: { type: 'number' },
         cylinderConcave: { type: 'number', minimum: 0, maximum: 30 },
         cylinderConcaveMm: { type: 'number', minimum: 0, maximum: 30 },
         cylinder_concave_mm: { type: 'number', minimum: 0, maximum: 30 },
+        operator: { type: 'string' },
+        operatorId: { type: 'string' },
+        operator_id: { type: 'string' },
         fanRpm: { type: 'number', minimum: 400, maximum: 1500 },
         fan_rpm: { type: 'number', minimum: 400, maximum: 1500 },
         fanSpeed: { type: 'number', minimum: 400, maximum: 1500 },
@@ -706,6 +1002,14 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         rotor_speed_rpm: { type: 'number', minimum: 0 },
         sieveOpeningMm: { type: 'number', minimum: 0 },
         sieve_opening_mm: { type: 'number', minimum: 0 },
+        dueDay: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 365,
+          description:
+            'Crop-year day the harvest is due; defaults to the crop harvest window close.',
+        },
+        due_day: { type: 'integer', minimum: 1, maximum: 365 },
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
@@ -735,12 +1039,18 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
-        const weedLadderRow = (
-          context?.catalog as { readonly weedLadder?: unknown } | undefined
-        )?.weedLadder;
+        const weedLadderRow = context?.catalog?.weedLadder;
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         // REALISM: I — additive zone scoping (read-only; mechanics unchanged).
         const zoneId = stringArgAny(input, 'zoneId', 'zone_id');
@@ -749,6 +1059,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           readonly weedSeedbank?: number;
           readonly pestLevel?: number;
           readonly diseaseLevel?: number;
+          readonly cropStand?: CropStand;
         }[];
         const zone =
           zoneId.length === 0
@@ -757,7 +1068,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (zoneId.length > 0 && zone === undefined) {
           return { state, code: 'ZONE_NOT_FOUND', data: { fieldId, zoneId } };
         }
-        const stand = field.cropStand;
+        // Prefer the scoped zone's own stand, then the field's representative
+        // stand: a field planted through the zone path carries zone.cropStand
+        // only, and a zone read must not resolve another zone's crop.
+        const stand = zone?.cropStand ?? representativeFieldStand(field);
         if (stand === undefined) {
           return {
             state,
@@ -886,6 +1200,11 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             : pestEpidemiologyAdvice({
                 profile,
                 ...epidemiologyInput,
+                recentControlActive: recentGuildSprayActive(
+                  state,
+                  fieldId,
+                  profile.kind,
+                ),
               });
         const epidemiologyByGuild: Partial<
           Record<PestKind, ReturnType<typeof pestEpidemiologyAdvice>>
@@ -903,6 +1222,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             epidemiologyByGuild[kind] = pestEpidemiologyAdvice({
               profile: guildProfile,
               ...epidemiologyInput,
+              recentControlActive: recentGuildSprayActive(state, fieldId, kind),
             });
           }
         }
@@ -967,20 +1287,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
                   Math.max(0, cureBlightPressure * noiseFor('blight')),
                 ) * 1000,
               ) / 1000;
-        const observationPrefix = `SCOUT-${fieldId}-${state.clock.yearIndex}-${state.clock.day}`;
-        const lastSequence = (field.scoutingHistory ?? []).reduce(
-          (highest, entry) => {
-            if (entry.id === observationPrefix) return Math.max(highest, 1);
-            const sequencePrefix = `${observationPrefix}-`;
-            if (!entry.id.startsWith(sequencePrefix)) return highest;
-            const sequence = Number(entry.id.slice(sequencePrefix.length));
-            return Number.isSafeInteger(sequence) && sequence > 0
-              ? Math.max(highest, sequence)
-              : highest;
-          },
-          0,
-        );
-        const observationId = `${observationPrefix}-${lastSequence + 1}`;
+        const observationId = nextFieldScoutingId(state, fieldId, 'walk');
         // Match the published projection in `toScoutingObservationState`: the
         // persisted pressure is the noised observation max and uncertainty is
         // `1 - precision`, where `precision = max(0.05, 1 - 0.55 * multiplier)`.
@@ -991,6 +1298,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           day: state.clock.day,
           focus:
             profile?.kind === 'weed' ? ('weed' as const) : ('pest' as const),
+          ...(zone === undefined ? {} : { zoneId: zone.id }),
           pressure:
             Math.round(
               Math.max(observed.weeds, observed.insects, observed.disease) *
@@ -1001,15 +1309,10 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               Math.min(1, Math.max(0, 1 - observationPrecision)) * 1000,
             ) / 1000,
           source: 'walk' as const,
-          treatment:
-            epidemiology === undefined
-              ? null
-              : {
-                  treat: epidemiology.treatment.treat,
-                  economicThreshold: epidemiology.treatment.economicThreshold,
-                  currentPressure: epidemiology.treatment.currentPressure,
-                  profileId: epidemiology.profileId,
-                },
+          // A free walk is recon only: it never publishes an economic
+          // threshold decision, so only a paid `scout_field_visit` unlocks the
+          // spray gate. The epidemiology advisory stays in the tool payload.
+          treatment: null,
         };
         const scoutedState = {
           ...state,
@@ -1087,8 +1390,19 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               Math.round(observed.weeds * 100) / 100,
               resistance.resistance,
             ),
+            ...(() => {
+              const mechanicalResistance = mechanicalResistanceView(
+                state,
+                field,
+              );
+              return mechanicalResistance === undefined
+                ? {}
+                : { mechanicalResistance };
+            })(),
             beneficialReleases: activeBeneficialReleaseView(field, state.clock),
-            sprayLabelPolicy: sprayLabelPolicy(),
+            sprayLabelPolicy: sprayLabelPolicy(
+              state.runConfig?.labelPolicy ?? 'standard',
+            ),
             weedLadder: weedLadderCostOrdering(weedLadderRow).map((tool) => ({
               tool,
               costCentsPerAcre: weedToolEconomics(tool, weedLadderRow)
@@ -1340,11 +1654,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const ledger = postLedgerEntry(
-          state.ledger,
-          state.clock,
-          'Soil testing',
-          [
+        const ledgerBeforeCount = state.ledger.postings.length;
+        const ledger = withPostingFieldId(
+          postLedgerEntry(state.ledger, state.clock, 'Soil testing', [
             {
               accountId: 'professional_fees',
               direction: 'debit',
@@ -1355,28 +1667,23 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               direction: 'credit',
               amountCents: test.costCents,
             },
-          ],
+          ]),
+          ledgerBeforeCount,
+          field.id,
         );
         const zonePlan =
           samplingMode === 'precision_grid'
             ? precisionGridPrescription(test, field)
             : undefined;
-        const replay = (field.soilTests ?? []).some(
-          (existing) => existing.id === testId,
-        );
         const resultsAvailable = soilTestResultAvailable(test, state.clock);
-        const nitrateCredit =
-          replay || !resultsAvailable
-            ? null
-            : soilTestNitrateCredit(
-                test,
-                state.clock,
-                field.cropStand !== undefined,
-              );
-        const creditedKgHa =
-          nitrateCredit === undefined || nitrateCredit === null
-            ? 0
-            : Math.round(nitrateCredit.creditedKgHa * 1000) / 1000;
+        const storedTest =
+          zonePlan === undefined || resultsAvailable
+            ? test
+            : {
+                ...test,
+                pendingManagementZones: zonePlan.zones,
+                pendingPrescriptions: zonePlan.prescriptions,
+              };
         return {
           state: {
             ...workerHoursState,
@@ -1402,16 +1709,8 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               candidate.id === field.id
                 ? {
                     ...candidate,
-                    soil:
-                      creditedKgHa > 0
-                        ? applyNutrientFlux(candidate.soil, {
-                            applied: { nitrogenKgHa: creditedKgHa },
-                            cropUptake: {},
-                            losses: {},
-                          })
-                        : candidate.soil,
-                    soilTests: [...(candidate.soilTests ?? []), test],
-                    ...(zonePlan === undefined
+                    soilTests: [...(candidate.soilTests ?? []), storedTest],
+                    ...(zonePlan === undefined || !resultsAvailable
                       ? {}
                       : {
                           managementZones: zonePlan.zones,
@@ -1450,7 +1749,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             turnaroundBusinessDays: test.turnaroundBusinessDays,
             availableAt: { ...test.availableAt },
             uncertaintyMultiplier: test.uncertaintyMultiplier,
-            appliedNitrateCreditKgHa: creditedKgHa,
+            appliedNitrateCreditKgHa: 0,
             resultAvailable: resultsAvailable,
             ...(callerProvidedSamplingConditions
               ? { ignoredArgs: ['samplingConditions'] }
@@ -1484,7 +1783,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'install_tile',
       phase: 'M/A/E',
       description:
-        'Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated.',
+        'Install subsurface tile drainage on a field; optional spacingM, depthM and drainageCoefficientMmPerDay are bounded and the install cost scales with the chosen design coefficient. Drained fields reopen sooner when saturated.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1501,8 +1800,12 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         if (field === undefined) {
           return {
             state,
-            code: 'VALIDATION_ERROR',
-            data: { field: 'field_id', reason: 'field does not exist' },
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
           };
         }
         if (field.drainage?.tileInstalled === true) {
@@ -1716,7 +2019,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === fieldId,
         );
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const action = (
           stringArgAny(input, 'action') || 'status'
@@ -1962,7 +2273,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'set_tillage_system',
       phase: 'M/A/E',
       description:
-        'Record a whole-field tillage strategy (no_till, strip_till, reduced, conventional, ridge) that shapes residue, compaction and erosion on later till passes.',
+        'Record a whole-field tillage strategy (no_till, strip_till, reduced, conventional, ridge) that shapes residue, compaction and erosion on later till passes. Changing the strategy is free and can be done in any M/A/E phase; the change day is recorded on the field.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -1973,14 +2284,61 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
         const index = state.fields.findIndex((field) => field.id === fieldId);
         const field = state.fields[index];
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
+        }
+        const proposedField = { ...field, tillageSystem: system };
+        const conflictingOrder = state.workOrders.find(
+          (order) =>
+            order.fieldId === fieldId &&
+            order.status !== 'complete' &&
+            order.status !== 'cancelled' &&
+            order.status !== 'failed' &&
+            order.effectData?.kind !== 'deep_till' &&
+            tillageSystemForbids(proposedField, order.operation),
+        );
+        if (conflictingOrder !== undefined) {
+          return {
+            state,
+            code: 'TILLAGE_SYSTEM_CONFLICT',
+            data: {
+              fieldId,
+              system,
+              workOrderId: conflictingOrder.id,
+              operation: conflictingOrder.operation,
+              reason: tillageConflictReason(
+                proposedField,
+                conflictingOrder.operation,
+              ),
+              enablingTool: 'cancel_work_order',
+            },
+          };
         }
         const fields = [...state.fields];
-        fields[index] = { ...field, tillageSystem: system };
+        fields[index] = {
+          ...field,
+          tillageSystem: system,
+          tillageSystemChangedYearIndex: state.clock.yearIndex,
+          tillageSystemChangedDay: state.clock.day,
+        };
         return {
           state: { ...state, fields },
           code: 'OK',
-          data: { fieldId, system },
+          data: {
+            fieldId,
+            system,
+            previousSystem: field.tillageSystem ?? null,
+            changed: field.tillageSystem !== system,
+            changedYearIndex: state.clock.yearIndex,
+            changedDay: state.clock.day,
+          },
         };
       },
     },
@@ -1994,7 +2352,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Buy and release beneficial insects on a field for bounded, time-limited suppression of named pest guilds. Returns cost, release id and damage factor.',
-      invoke: (state, args) => {
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const beneficialId = stringArgAny(
@@ -2003,7 +2361,15 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           'beneficial_id',
         );
         if (!isBeneficialId(beneficialId)) {
-          return { state, code: 'UNKNOWN_PRODUCT', data: { beneficialId } };
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: {
+              beneficialId,
+              validBeneficialIds: Object.keys(BENEFICIAL_PROFILES),
+              enablingTool: 'get_observation',
+            },
+          };
         }
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         const field = state.fields.find(
@@ -2021,6 +2387,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
               beneficialId,
               code: 'DUPLICATE_RELEASE',
               reason: 'a release of this beneficial is already recorded today',
+              enablingTool: 'advance_one_day',
             },
           };
         }
@@ -2031,36 +2398,107 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           lotId.length === 0 ? {} : { lotId },
         );
-        const releasedField = result.ok
-          ? result.state.fields.find((field) => field.id === fieldId)
-          : undefined;
+        if (!result.ok) {
+          return {
+            state,
+            code: result.code,
+            data: {
+              fieldId,
+              beneficialId,
+              reason: beneficialRefusalReason(result.code),
+              enablingTool: beneficialRefusalEnablingTool(result.code),
+              ...(result.code === 'INCOMPATIBLE_BENEFICIAL'
+                ? {
+                    targetPestIds: [
+                      ...BENEFICIAL_PROFILES[beneficialId].targetPestIds,
+                    ],
+                  }
+                : {}),
+            },
+          };
+        }
+        const releasedField = result.state.fields.find(
+          (candidate) => candidate.id === fieldId,
+        );
         const cropId = releasedField?.cropStand?.cropId;
-        return result.ok
-          ? {
-              state: result.state,
-              code: 'OK',
-              data: {
-                fieldId,
-                beneficialId,
-                costCents: result.costCents,
-                priceBasis: 'per_acre',
-                acres: releasedField?.acres ?? 0,
-                releaseId: result.releaseId,
-                lotId: result.lotId ?? null,
-                provenanceId: beneficialProvenanceId(beneficialId),
-                ...(releasedField === undefined || cropId === undefined
-                  ? {}
-                  : {
-                      suppression: cropRelevantBeneficialSuppression(
-                        releasedField,
-                        cropId,
-                        state.clock,
-                        BENEFICIAL_PROFILES[beneficialId].targetPestIds,
-                      ),
-                    }),
-              },
-            }
-          : { state, code: result.code, data: { fieldId, beneficialId } };
+        const suppression =
+          releasedField === undefined || cropId === undefined
+            ? undefined
+            : (() => {
+                const stand = representativeFieldStand(releasedField);
+                if (stand === undefined) return 1;
+                const seed =
+                  typeof context?.seed === 'string'
+                    ? context.seed
+                    : 'farmbench';
+                const daysPlanted =
+                  (state.clock.yearIndex - stand.plantingYear) * 365 +
+                  (state.clock.day - stand.plantingDay);
+                const weather = fieldWeather(
+                  weatherForRunDay({
+                    seed,
+                    climate: state.climate,
+                    yearIndex: state.clock.yearIndex,
+                    day: state.clock.day,
+                  }),
+                  seed,
+                  releasedField.id,
+                  state.clock.day,
+                  (
+                    releasedField as typeof releasedField & {
+                      readonly microclimate?: FieldWeatherProfile;
+                    }
+                  ).microclimate,
+                );
+                const components = pestPressureComponents(
+                  seed,
+                  state.clock.day,
+                  releasedField.id,
+                  stand.cropId,
+                  Math.max(0, daysPlanted),
+                  undefined,
+                  stand.stage,
+                  {
+                    weather: pestWeatherInputFor(weather),
+                    degreeDays: stand.gddAccrued,
+                  },
+                );
+                const pressuredPestIds = pestProfileIdsForPressure(
+                  stand.cropId,
+                  components,
+                  stand.stage === undefined ? {} : { stage: stand.stage },
+                );
+                return cropRelevantBeneficialSuppression(
+                  releasedField,
+                  cropId,
+                  state.clock,
+                  pressuredPestIds,
+                );
+              })();
+        const economics =
+          releasedField === undefined
+            ? undefined
+            : beneficialEconomicsAdvisory(releasedField, beneficialId);
+        return {
+          state: result.state,
+          code: 'OK',
+          data: {
+            fieldId,
+            beneficialId,
+            costCents: result.costCents,
+            priceBasis: 'per_acre',
+            acres: releasedField?.acres ?? 0,
+            releaseId: result.releaseId,
+            lotId: result.lotId ?? null,
+            provenanceId: beneficialProvenanceId(beneficialId),
+            untilDay: result.untilDay,
+            effectiveDays: result.effectiveDays,
+            windowTruncated: result.windowTruncated,
+            marginalSuppression: result.marginalSuppression,
+            ...(suppression === undefined ? {} : { suppression }),
+            ...(economics === undefined ? {} : { economics }),
+          },
+        };
       },
     },
   },
@@ -2072,11 +2510,27 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_crop_plan',
       phase: 'M/A/E',
       description:
-        'Record an agent-authored crop plan and enterprise budget for a field. All figures are supplied by the caller; no hidden yields or prices are revealed.',
+        'Record an agent-authored crop plan and enterprise budget for a field. All figures are supplied by the caller; no hidden yields or prices are revealed. Grain crops price per bushel (targetYieldBuPerAcre, expectedPriceCentsPerBu); flower crops price per bunch (targetYieldBunchesPerAcre, expectedPriceCentsPerBunch). Re-recording a field-year replaces the prior plan and bumps revision/supersedes; pass amend:true to require a prior plan (it is refused PRECONDITION_FAILED when none exists). Identity accepts fieldId/field_id and cropId/crop_id/crop, and budget keys accept either spelling.',
+      inputSchema: schemaWithExtraArgs('record_crop_plan', 'field_work', {
+        unit: { type: 'string', enum: ['bu', 'bunch'] },
+        targetYieldBunchesPerAcre: { type: 'number', minimum: 0 },
+        expectedPriceCentsPerBunch: { type: 'number', minimum: 0 },
+        amend: { type: 'boolean' },
+        tillageSystem: { type: 'string' },
+      }),
       invoke: (state, args) => {
         const input = asRecord(args);
         const num = (key: string) =>
           typeof input[key] === 'number' ? (input[key] as number) : 0;
+        const optionalNum = (key: string) =>
+          typeof input[key] === 'number' ? (input[key] as number) : undefined;
+        const unitArg = stringArgAny(input, 'unit');
+        const targetYieldBunchesPerAcre = optionalNum(
+          'targetYieldBunchesPerAcre',
+        );
+        const expectedPriceCentsPerBunch = optionalNum(
+          'expectedPriceCentsPerBunch',
+        );
         const result = recordCropPlan(
           state,
           {
@@ -2088,9 +2542,20 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             fertilizerCostCentsPerAcre: num('fertilizerCostCentsPerAcre'),
             chemicalCostCentsPerAcre: num('chemicalCostCentsPerAcre'),
             expectedPriceCentsPerBu: num('expectedPriceCentsPerBu'),
+            ...(unitArg.length === 0 ? {} : { unit: unitArg }),
+            ...(targetYieldBunchesPerAcre === undefined
+              ? {}
+              : { targetYieldBunchesPerAcre }),
+            ...(expectedPriceCentsPerBunch === undefined
+              ? {}
+              : { expectedPriceCentsPerBunch }),
             ...(stringArgAny(input, 'notes').length === 0
               ? {}
               : { notes: stringArgAny(input, 'notes') }),
+            ...(input['amend'] === true ? { amend: true } : {}),
+            ...(stringArgAny(input, 'tillageSystem').length === 0
+              ? {}
+              : { tillageSystem: stringArgAny(input, 'tillageSystem') }),
           },
           state.clock,
         );
@@ -2113,7 +2578,7 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       readOnly: true,
       description:
-        'Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Read-only.',
+        'Report the winter hay, silage, bedding and frozen-water ration per head for a herd at the current day and weather, with enabling tools for each lever. Temperature, housing, silage quality and heating come from persisted state and the run weather; caller-supplied overrides are echoed as ignoredArgs. Read-only.',
       inputSchema: schemaWithExtraArgs('get_winter_ration', 'field_work', {
         herdId: { type: 'string' },
         herd_id: { type: 'string' },
@@ -2137,68 +2602,42 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
           return { state, code: 'NOT_FOUND', data: { herdId } };
         }
         const seed =
-          typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const fallbackTMinC = weatherForRunDay({
+          typeof context?.seed === 'string'
+            ? context.seed
+            : (state.runConfig?.weatherSeed ?? 'farmbench');
+        // Thermal, housing and silage inputs are state-derived (matching the
+        // herd tick); caller overrides are echoed as ignored, never honoured.
+        const tMinC = weatherForRunDay({
           seed,
           climate: state.climate,
           yearIndex: state.clock.yearIndex,
           day: state.clock.day,
         }).tMinC;
-        const tMinC = numberArg(input, 'tMinC', fallbackTMinC);
-        const shelterKind = stringArgAny(input, 'shelterKind', 'shelter_kind');
-        const rawHousing = stringArgAny(input, 'housing', 'housing_kind');
-        if (
-          rawHousing.length > 0 &&
-          rawHousing !== 'range' &&
-          rawHousing !== 'confined'
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'housing',
-              reason: 'housing must be range or confined',
-            },
-          };
-        }
-        const shelterHousing =
-          shelterKind === 'range' || shelterKind === 'confined'
-            ? shelterKind
-            : undefined;
-        if (
-          rawHousing.length > 0 &&
-          shelterHousing !== undefined &&
-          rawHousing !== shelterHousing
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              field: 'housing',
-              reason: 'housing and shelterKind disagree',
-            },
-          };
-        }
-        const housing = (
-          rawHousing.length > 0
-            ? rawHousing
-            : (shelterHousing ?? herd.housing ?? 'confined')
-        ) as 'confined' | 'range';
-        const rawSilageQuality = numberArg(input, 'silageQuality', Number.NaN);
+        const housing =
+          (herd.housing ?? 'confined') === 'range' ? 'range' : 'confined';
         const silageQuality =
-          Number.isFinite(rawSilageQuality) && rawSilageQuality >= 0
-            ? Math.min(100, rawSilageQuality)
-            : undefined;
-        const rawWaterHeated = input['waterHeated'] ?? input['water_heated'];
-        const waterHeated =
-          typeof rawWaterHeated === 'boolean'
-            ? rawWaterHeated
-            : effectiveWaterHeated({
-                herd,
-                day: state.clock.day,
-                paddocks: state.paddocks,
-                waterOps: waterOpsFor(state),
-              });
+          herd.feedQuality === undefined
+            ? undefined
+            : Math.round(
+                Math.max(0, Math.min(1, herd.feedQuality.qualityScore)) * 100,
+              );
+        const waterHeated = effectiveWaterHeated({
+          herd,
+          day: state.clock.day,
+          paddocks: state.paddocks,
+          waterOps: waterOpsFor(state),
+        });
+        const ignoredWinterArgs = [
+          'tMinC',
+          'shelterKind',
+          'shelter_kind',
+          'housing',
+          'housing_kind',
+          'silageQuality',
+          'silage_quality',
+          'waterHeated',
+          'water_heated',
+        ].filter((key) => input[key] !== undefined);
         const animal = context?.catalog?.animals.animals.find(
           (candidate) => candidate.id === herd.speciesId,
         );
@@ -2226,6 +2665,9 @@ export const fieldWorkToolEntries: readonly OrderedToolDefinition[] = [
             enablingTool: 'manage_livestock',
             heatingEnablingTool: 'manage_water_ops',
             shelterEnablingTool: 'move_herd',
+            ...(ignoredWinterArgs.length === 0
+              ? {}
+              : { ignoredArgs: ignoredWinterArgs }),
           },
         };
       },

@@ -1,0 +1,76 @@
+{
+ "clock": {
+  "yearIndex": 0,
+  "day": 1,
+  "phase": "morning",
+  "ticks": 0
+ },
+ "get_action_capacity": {
+  "phase": "morning",
+  "windowHours": 6,
+  "crewHours": 6,
+  "overheadReserveHours": 1.36,
+  "overheadReserveHoursPerDay": 1.36,
+  "availableCrewHours": 5.66,
+  "crew": 1,
+  "schedulableCrew": 1,
+  "bindableCrew": 1,
+  "machines": 10,
+  "boundMachines": 0,
+  "schedulableMachines": 10,
+  "trucks": 1
+ },
+ "derived": {
+  "resources": {
+   "crew": 1,
+   "machines": 10,
+   "trucks": 1,
+   "fatigueMultiplier": 1
+  },
+  "overheadReserveHoursForState": 1.36,
+  "resolveOverheadReserveHours": 1.36,
+  "perPhase": [
+   {
+    "phase": "morning",
+    "windowHours": 6,
+    "crewHours": 6,
+    "reserveShareHours": 0.34,
+    "availableCrewHours": 5.66
+   },
+   {
+    "phase": "afternoon",
+    "windowHours": 5,
+    "crewHours": 5,
+    "reserveShareHours": 0.283,
+    "availableCrewHours": 4.717
+   },
+   {
+    "phase": "evening",
+    "windowHours": 4,
+    "crewHours": 4,
+    "reserveShareHours": 0.227,
+    "availableCrewHours": 3.773
+   },
+   {
+    "phase": "night",
+    "windowHours": 9,
+    "crewHours": 9,
+    "reserveShareHours": 0.51,
+    "availableCrewHours": 8.49
+   }
+  ],
+  "truthView": {
+   "crewHours": 5.66,
+   "choreReserveHours": 0,
+   "slots": 1,
+   "dispatchSlots": 1
+  }
+ },
+ "observation_capacity": {
+  "crewHours": 6,
+  "overheadReserveHours": 1.36,
+  "truckSlots": 1,
+  "truckSlotsBound": 0,
+  "truckSlotsFree": 1
+ }
+}

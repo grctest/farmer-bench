@@ -4,7 +4,39 @@ Individual-entity audit for `prompts/plan-prompt/input-06-biologicals.md`, entit
 `mycorrhizal_inoculant / seed_treatment` (Biologicals, 2,600¢ / 1,500¢ per acre).
 Re-derived from current source on 2026-12-29.
 
-## Verdict
+> **Post-remediation status (2026-12-29): Fully functional.**
+> Every finding in [findings-and-fixes.md](findings-and-fixes.md) is implemented
+> and verified by a test or probe that was run (see its "Implementation status"
+> section and [verification.md](verification.md)). The audit-time verdict below is
+> kept as the original record.
+
+## Verdict (post-remediation)
+
+**Fully functional** (source-verified + narrow dispatcher/engine tests).
+
+- **Technical support:** catalog identity, purchase path, application path, the
+  physical-quality yield channel and the treated-seed prepaid planting path are
+  now live and wired end to end. The audit's four defects are closed: the
+  out-of-window refusal is a registered domain rejection (`OUT_OF_WINDOW`) rather
+  than a harness fault (BIO-1); a treated seed lot is ordered, priced once at
+  `order_input` and consumed at planting with no second charge (BIO-10); expired
+  amendment records are pruned so the six-slot cap no longer locks a field, and
+  the prepaid path shares that cap (BIO-3, BIO-2); a partial inventory lot is
+  consumed and the remainder topped up from cash instead of being stranded
+  (BIO-12). The window/stage is published by `get_amendment_status` and the
+  observation (BIO-13), the amendment schemas are closed and declare required
+  fields (BIO-9, BIO-16), the run catalog prices the charge (BIO-14), the
+  over-application alert points at the status read (BIO-15) and the invariant
+  validates the record's duration stamps (BIO-17).
+- **Economics:** published, not implied (BIO-4). The uptake factor multiplies
+  only the clamped physical-quality channel, which carries 0.13 (corn) / 0.15
+  (soybean) of the season, so a full-season 120-day mycorrhizal application
+  returns at most 1.48% of harvest yield (0.64% for a 60-day seed treatment) and
+  exactly nothing on an unstressed stand — below the 2,600¢/acre catalog price.
+  Both biologicals are therefore documented as stress-mitigation inputs in
+  `lat.md/crops.md`, and the bound and cost are pinned by a regression test.
+
+## Verdict (audit time, superseded)
 
 **Partially functional** (source-verified).
 

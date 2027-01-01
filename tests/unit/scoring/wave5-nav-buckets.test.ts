@@ -66,7 +66,7 @@ describe('land-enterprise NAV settles once', () => {
       enrolled.state.clock,
     );
     if (!ended.ok) throw new TypeError('terminate failed');
-    const clawback = Math.round(payment * 0.2);
+    const clawback = -ended.data.amountCents;
     const settled = computeNav(ended.state);
     expect(settled.total).toBe(after.total - clawback);
     expect(settled.landEnterpriseReceivable).toBe(0);

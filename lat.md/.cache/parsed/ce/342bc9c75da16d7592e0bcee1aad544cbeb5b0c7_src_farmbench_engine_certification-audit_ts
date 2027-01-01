@@ -1,0 +1,2 @@
+v6:fc938b8cfa5123f62331237552ecadd659d40648
+{"path":"src/farmbench/engine/certification-audit.ts","symbols":[{"name":"withCertificationAuditOutcome","kind":"function","startLine":8,"endLine":33,"signature":"function withCertificationAuditOutcome("},{"name":"withCertificationSuspendedNotices","kind":"function","startLine":40,"endLine":59,"signature":"function withCertificationSuspendedNotices("}],"timings":{"readMs":1.3021809999991092,"hashMs":0.03466099999968719,"cacheReadMs":2.0594529999998485,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.575858000000153}}

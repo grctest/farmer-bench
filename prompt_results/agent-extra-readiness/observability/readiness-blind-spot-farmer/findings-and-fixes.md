@@ -192,3 +192,50 @@ why the row exists.
 **Fix.** Add `presentBecause?: readonly string[]` to `HerdCareObservation` (e.g. `["health_below_70"]`,
 `["disease"]`, `["treatment"]`) or stop emitting rows with empty `due` unless an alert explains
 them.
+
+---
+
+# Implementation status (2026-12-31)
+
+All nine findings were fixed in the current tree; the audit evidence above is kept intact.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/care.ts` (`CARE_REASON_TASK`, `careTaskForReason`); `src/farmbench/tools/registry/animal-care.ts` (task alias normalisation); `src/farmbench/tools/registry.ts` (task enum accepts reason aliases) | `probe-03` re-run: `feed`, `water`, `bedding`, `pen_cleaning_due`, `inspection` all `OK` via `husbandry_task`; `readiness-blind-spot-farmer.test.ts` F1 |
+| F2 | High | Implemented and verified | `src/farmbench/engine/observe.ts` (`HerdCareObservation.reasons`, `herdCareWithDueDay`) — already in tree, re-verified | `probe-02` re-run: per-reason feed 18 / water 19 / bedding 17 / inspection 15 |
+| F3 | High | Implemented and verified | `src/farmbench/engine/observe-views.ts` herd-care builder now fills `blockedCapabilities`/`alternatives` (water_system → repair_infrastructure_asset, missing ration lot → order_input, no qualified crew → hire_worker/assign_task) | `probe-06` re-run: row carries `blockedCapabilities: ["water_system","qualified_crew"]`, `alternatives: ["repair_infrastructure_asset","hire_worker","assign_task"]`; test F3 |
+| F4 | High | Implemented and verified | New `src/farmbench/engine/care-need.ts` (`herdCareNeed`); `care.ts` (`careStatus` low-reserve reasons, `creditCareReserves` top-up to day need + whole-kg lot take); `observe-views.ts` / `foundation.ts` pass need; `animal-care.ts` passes cold-adjusted need | `probe-05` re-run: feed credits 8 kg (cold uplift), next morning reports `feed_reserve_low`; test F4 (bird pressure and top-up) |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` `herdCareWithDueDay` de-duplicates by resolved task (prefers dated over due-today) | test F5: `feed` + `feed_reserve_empty` collapse to one row; probe-04 shows no duplicate chore on day 9 |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` `CrewReadinessObservation.qualifiedCareTasks`; `observe-views.ts` crew builder derives it from `SKILL_REQUIRED_FOR_CARE_TASK` / `SPECIALTY_FOR_CARE_TASK` | test F6: hired operator lists `feed`, excludes `inspect`; `probe-07` shows `qualifiedCareTasks` |
+| F7 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts`: `HUSBANDRY_DISCIPLINE`, `HERD_HUNGER_THIRST`, `CARE_OVERDUE` now map to `husbandry_task` | test F7 via `noticeEnablingTool` |
+| F8 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (`husbandry_task` task enum from `CARE_TASKS` + `CARE_REASON_TASK`); `src/farmbench/tools/registry/animal-care.ts` description built from `CARE_TASKS` | test F8; `probe-03` schema `allowedValues` includes reason aliases; runtime read shows full enum + pond |
+| F9 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` `HerdCareObservation.presentBecause`; `observe-views.ts` fills `health_below_70` / `disease` / `treatment` | test F9: low-health diseased herd row has `due: []` and `presentBecause: ["health_below_70","disease"]` |
+
+## Intentional behavior changes
+
+- A care-due reason code (`feed_reserve_empty`, `pen_cleaning_due`, `inspection`, …) is now an
+  accepted `husbandry_task.task` alias, and the schema enum advertises them.
+- Readiness ledger rows are de-duplicated per resolved task, so `feed` + `feed_reserve_empty`
+  no longer generate two identical task rows.
+- `creditCareReserves` now tops the feed reserve up to the cold/housing-adjusted daily need
+  instead of adding a baseline day, and draws whole kilograms from the ration lot (previously a
+  fractional kg lot left the non-negative integer inventory invariant failing after `feed`).
+- New `feed_reserve_low` / `water_reserve_low` reasons appear with lead time before emptiness;
+  `feed_reserve_empty` / `water_reserve_empty` are kept for compatibility.
+- Alerts `HUSBANDRY_DISCIPLINE`, `HERD_HUNGER_THIRST` and `CARE_OVERDUE` now point at
+  `husbandry_task` instead of `manage_livestock`.
+- `readiness.crew` rows carry `qualifiedCareTasks`; `readiness.herdCare` rows carry
+  `blockedCapabilities`, `alternatives` and (when no reason is due) `presentBecause`.
+
+## New evidence added (old probe outputs untouched)
+
+- `probes/probe-08-task-oracle-loop.seed1.ts` — 5-day dispatcher loop driven by the published
+  `readiness.herdCare[].reasons[].task` field.
+- `tests/unit/engine/readiness-blind-spot-farmer.test.ts` — 9 regression tests covering F1, F3–F9.
+
+## Known probe comparability note
+
+`probes/probe-04-short-season-loop.seed1.ts` predates the new lead-time reasons and uses its own
+hand-written reason→task table that lacks `feed_reserve_low`/`water_reserve_low`; it therefore
+reports `UNMAPPED_REASON` for those entries. The production path resolves them (probe-03, F1 test,
+probe-08); the probe file was left untouched per the audit-evidence rule.

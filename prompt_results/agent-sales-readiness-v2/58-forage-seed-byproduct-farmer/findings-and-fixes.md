@@ -120,3 +120,39 @@ dispatcher probes. Evidence classes: `runtime-probed`, `source-verified`,
   `seedOrderDepositCents` (2: decl + `input-market.ts:1010`), `buildObservation` (34).
 - `prior/` and `probes/` were left untouched.
 
+## Implementation status
+
+Implemented 2026-12-31. Every finding is implemented and verified except F-7,
+which is environment-blocked with measured evidence. One extra in-scope wiring
+defect discovered during implementation (F-10) was also fixed.
+
+| ID | Severity | Status | Files / symbols changed | Test or probe evidence |
+|---|---|---|---|---|
+| F-1 | High | Implemented and verified | `src/farmbench/tools/registry/manure.ts#sellBulkLot`, `sell_bulk_lot` tool description/schema; `src/farmbench/engine/profit-opportunities.ts#sell_forage_byproduct` | `agent-sales-readiness-v2-forage-seed-byproduct-farmer.test.ts` F-1; probe: `sell_bulk_lot {inventoryLotId:'L-HAY', qty:100}` returns `VALIDATION_ERROR` with `enablingTool:'sell_forage'`; hay inventory unchanged. |
+| F-2 | High | Implemented and verified | `src/farmbench/engine/observe.ts#SaleableLotObservation`, `v6ObservationViews` forage lots; `src/farmbench/engine/observe-views.ts` saleable row mapping | New test asserts `v6.forage.lots[0].testedRfv === 92` and `saleableLots[i].testedRfv === 92`; regression test passes. |
+| F-3 | High | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`publishedNetQuoteCentsPerUnit` uses `spotQuoteForLot` for hay/silage) | Probe (`seed 1`, 1,000 kg hay at book 11c + RFV 92): observation `netQuoteCentsPerUnit: 11`; `sell_forage` settles `priceCentsPerKg: 11`, `revenueCents: 1100`. |
+| F-4 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts#saleablePriority` ranks `hay`/`silage` ahead of generic opening inventory | New test: hay survives `SALES_SLICE_LIMIT = 4` with default `L-001..L-004` present. |
+| F-5 | Medium | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable` (`sell_forage_byproduct` seed removed, label/requires corrected); `src/farmbench/engine/observe.ts#buildObservation` priority ids | New test: hay lot makes `sell_forage_byproduct` appear in `observation.opportunities`. Seed lots no longer pass the availability condition. |
+| F-6 | Medium | Implemented and verified | `src/farmbench/engine/forage.ts#FORAGE_TEST_COST_CENTS` 4,500 -> 800; `lat.md/livestock-systems.md`, `lat.md/crops.md`; existing lab-fee test updated | `agent-readiness-v6-forage-hay-enterprise-farmer.test.ts` F-07 passes with 800c fee; new cost-band regression passes. |
+| F-7 | Medium | **Blocked (environment)** | No code change | Measured direct engine `endPhase` loop: 4 phases = 16.5 s (~4.1 s/day) => a 365-day loop is ~25 min; no headless fast-forward path exists. Not run under the per-agent compute budget. |
+| F-8 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` saleable rows point `manure`/`straw-bedding` at `sell_bulk_lot`; `src/farmbench/tools/livestock/registry-livestock-sales.ts` already returns `NOT_FOR_SALE` for manure | Probe: `sell_product {product:'manure'}` -> `NOT_FOR_SALE` with manure-storage-haulage reason; observation straw-bedding row has `enablingTool:'sell_bulk_lot'`, `netQuoteCentsPerUnit:12`; `sell_bulk_lot` manure probe sells 10 kg for 20c. |
+| F-9 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` hay/silage rows advertise `enablingTool:'sell_forage'` | New test asserts hay row `enablingTool === 'sell_forage'`; probe row no longer advertises `sell_spot`/`haul_load`. |
+| F-10 (new) | High | Implemented and verified | `src/farmbench/tools/registry/manure.ts` added `sell_bulk_lot` `inputSchema`; `src/farmbench/tools/input-schema-fallbacks.ts` added `sell_bulk_lot` handler arg surface | Probe: before fix every dispatcher call failed `VALIDATION_ERROR` "must NOT have additional properties"; after fix `sell_bulk_lot {inventoryLotId:'L-MAN', qty:10}` returns `OK` and revenue `20`. |
+| 02-storage-3 | Low | Implemented and verified | `src/farmbench/engine/observe.ts` now publishes top-level `observation.forage` alias beside `observation.v6.forage` | New test asserts `observation.forage` is defined; probe returned `topForage: true`. |
+
+### Intentional behavior changes
+
+- `sell_bulk_lot` now refuses hay/silage (`VALIDATION_ERROR`, `enablingTool: 'sell_forage'`) so the RFV-aware outlet is the sole hay/silage settlement path.
+- `FORAGE_TEST_COST_CENTS` is calibrated to 800 cents.
+- Observation hay/silage rows publish the book-value-capped quote instead of the flat catalog market quote.
+- Observation top-level view now carries a `forage` alias (same content as `v6.forage`).
+
+### Pre-existing unrelated failures observed
+
+- `tests/unit/manure-fixes-settlement.test.ts`: 3 pass / 2 fail with
+  `INVARIANT_VIOLATION` because the test fixture directly overwrites
+  `facility.levelKg` without updating `massLedger`. Unrelated to this report.
+- `tests/unit/w3-observation.test.ts`: 7 pass / 2 fail (notice enabling tool
+  mapping and an outdated `<= 1` critical-opportunity-count assertion against
+  the current two-slot slice). Unrelated to this report.
+

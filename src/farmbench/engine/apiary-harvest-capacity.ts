@@ -77,6 +77,20 @@ export function harvestCapacityPreview(
   const lineExtractionKg =
     bookedExtractionKg +
     (unbookedCount > 0 ? DEFAULT_EXTRACTION_CAPACITY_KG : 0);
+  // Storage is a shared store, not a per-harvest allowance: honey already
+  // extracted and waiting in inventory consumes the same ceiling, so a
+  // second harvest cannot overfill the store behind the first lot.
+  const existingHoneyKg =
+    state.inventory
+      .filter(
+        (lot) =>
+          lot.productId === 'honey_extracted' &&
+          lot.unit === 'lb' &&
+          lot.quantity > 0,
+      )
+      .reduce((total, lot) => total + lot.quantity, 0) / 2.2046226218487757;
+  const rawStorageKg =
+    bookedStorageKg + (unbookedCount > 0 ? DEFAULT_STORAGE_CAPACITY_KG : 0);
   // Available hands gate the line: no crew means no extraction, and a large
   // crew can work more than the default single-worker line.
   const labourCapacityKg =
@@ -89,8 +103,7 @@ export function harvestCapacityPreview(
   const gates = harvestCapacity({
     honeyKg: totalHoneyKg,
     bookedExtractionKg: lineExtractionKg,
-    bookedStorageKg:
-      bookedStorageKg + (unbookedCount > 0 ? DEFAULT_STORAGE_CAPACITY_KG : 0),
+    bookedStorageKg: Math.max(0, rawStorageKg - existingHoneyKg),
     labourCapacityKg,
     availableCrew,
   });

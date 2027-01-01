@@ -193,3 +193,9 @@ real effects and capacity. `manage_harvest action=crew` is a paid gate with no
 year scoping/consumption, an activation bypass, and a simulation double-charge
 on cut flowers. Findings: **HL-03, HL-04, HL-05 (High)**; **HL-07, HL-08
 (Medium)**; **HL-09, HL-10 (Medium/Low)**.
+
+---
+
+## Implementation update (2026-12-31)
+
+This stage's verdict is the pre-remediation record. Current state: the zoned and activation paths enforce the hand-harvest crew gate (HL-03); crew bookings are year-scoped, cannot cross the crop-year boundary, and are consumed by the harvest they cover (HL-04); a cut-flower crew replaces the per-cut labour settlement (HL-05); `manage_harvest action=crew` obeys `externalLaborAllowed` (HL-08); and the contractor market quote equals the charged rate (HL-07). Covered by `tests/unit/v6-harvest-logistics-farmer.test.ts`.

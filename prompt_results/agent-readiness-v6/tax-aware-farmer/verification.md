@@ -153,3 +153,27 @@ No path or heading anchor used in this report failed to resolve.
 - Runtime probes: 0 (not authorised; no `bun test`, no full check chain, no model provider)
 - Evidence classes in this report: `source-verified` only (`runtime-probed`: none;
   `committed-artifact`/`historical` used only to name prior findings)
+
+---
+
+## 6. Post-remediation verification (2026-12-31)
+
+Targeted checks only (no full suite, no directory-wide sweeps, no whole-repo type checks).
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/engine/tax-aware-farmer-v6.test.ts` | 19 pass, 0 fail (89 expect calls) |
+| `timeout 180 bun test tests/unit/engine/enh-tax-capital-gain.test.ts` | 8 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/finance-night-wiring.test.ts` | 13 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/v3-finance-wiring.test.ts` | 15 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/finance-credit-chunk24.test.ts -t "tax depth"` | 4 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/tax-programs.test.ts tests/unit/engine/calibrated-finance.test.ts` | 12 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-accountant.test.ts -t "ACC-01\|ACC-02"` | 9 pass, 1 unrelated pre-existing failure (ACC-11 period-closed ledger boxing) |
+| `timeout 180 bunx biome check <touched source/test files>` | 0 errors (style warnings only, pre-existing) |
+| `timeout 180 bun -e` registry introspection for `get_tax_forms` / `get_tax_status` / `set_tax_election` | confirmed what-if keys now present in provider schemas |
+
+Unrelated pre-existing failures observed and not touched: `MACHINE-1` collateral test in
+`finance-credit-chunk24.test.ts`; `request_credit` oversized-loan test in
+`w2-finance.test.ts`; scheduler/serialization tests in `v3-crossfile-impl.test.ts`;
+canonical tool-list drift in `registry-inventory.test.ts`; clock-dimension invariants in
+a manually clocked audit test.

@@ -13,7 +13,8 @@ import type { AutomationAssetKind } from './automation-assets.ts';
 import { dairyDryOffDue } from './calibrated-livestock.ts';
 import { phaseWindow, type SimClock } from './clock.ts';
 import {
-  grainGradeAfterDrying,
+  germinationAfterHeatDamage,
+  grainGradeAfterDryingBatch,
   grainMoistureBandsForCrop,
 } from './crop-quality.ts';
 import {
@@ -34,6 +35,7 @@ import {
   planDryerBatch,
   recordFinishedDryingBatch,
 } from './drying.ts';
+import { eggGradeForHerd } from './egg-pricing.ts';
 import { isEventActive } from './events.ts';
 import { fuelDeliveryCostCents } from './fuel-pricing.ts';
 import {
@@ -43,6 +45,8 @@ import {
   postOnceKeyedLedgerEntry,
 } from './ledger.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
+import { rationChangedFromPersisted } from './livestock-ration.ts';
+import { dayOrdinal } from './machinery.ts';
 import { manureStorageFor, removeManureFromPool } from './manure-storage.ts';
 import { collectableEggUnits } from './poultry.ts';
 import type { FarmState } from './state/types.ts';
@@ -121,6 +125,13 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
   const inventory = [...state.inventory];
   let valueTaken = 0;
   const heldLotIds = new Set<string>();
+  let tmrLot:
+    | {
+        readonly id: string;
+        readonly components?: readonly string[];
+        readonly tmrMix?: { readonly calibrationDebitPct: number };
+      }
+    | undefined;
   for (const productId of FEED_PRODUCTS) {
     if (remaining <= 1e-9) break;
     for (let index = 0; index < inventory.length; index += 1) {
@@ -138,6 +149,21 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
       }
       const take = Math.min(lot.quantity, remaining);
       if (take <= 1e-9) continue;
+      if (productId === 'tmr-ration' && tmrLot === undefined) {
+        tmrLot = {
+          id: lot.id,
+          ...(lot.components === undefined
+            ? {}
+            : { components: lot.components }),
+          ...(lot.tmrMix === undefined
+            ? {}
+            : {
+                tmrMix: {
+                  calibrationDebitPct: lot.tmrMix.calibrationDebitPct,
+                },
+              }),
+        };
+      }
       remaining -= take;
       // Move value with the feed instead of copying it: the herd reserve is
       // counted alongside the lot in NAV, so leaving the lot's value intact
@@ -181,6 +207,14 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
     };
   }
   const ids = new Set(herds.map((herd) => herd.id));
+  const clock = state.clock;
+  // The automatic feeder is a feed delivery, not a bookkeeping shortcut: when
+  // it draws a `tmr-ration` lot it publishes the same feed-lot composition
+  // seam, switch stamp and 7-day top-dress the manual feed handler writes, so
+  // the Night completeness path cannot disagree with what was delivered.
+  const tmrNextComponents =
+    tmrLot === undefined ? undefined : (tmrLot.components ?? ['tmr-ration']);
+  const tmrUntilDay = clock.day + 7;
   const livestock = state.livestock.map((herd) =>
     ids.has(herd.id)
       ? {
@@ -191,6 +225,35 @@ function autoFeed(state: FarmState, linkedId?: string): AutomationEffectResult {
           feedReserveValueCents:
             (herd.feedReserveValueCents ?? 0) +
             Math.round((valueTaken * herd.head) / Math.max(1, head)),
+          ...(tmrLot !== undefined &&
+          tmrNextComponents !== undefined &&
+          herd.speciesId === 'dairy_cow'
+            ? {
+                feedLot: {
+                  ...(herd.feedLot ?? {}),
+                  feedLotId: tmrLot.id,
+                  components: [...tmrNextComponents],
+                  ...(tmrLot.tmrMix?.calibrationDebitPct === undefined
+                    ? {}
+                    : {
+                        rationOutputDebitPct: tmrLot.tmrMix.calibrationDebitPct,
+                      }),
+                  ...(rationChangedFromPersisted(
+                    herd.feedLot,
+                    tmrNextComponents,
+                  )
+                    ? {
+                        lastRationChangeYearIndex: clock.yearIndex,
+                        lastRationChangeDay: clock.day,
+                      }
+                    : {}),
+                },
+                fedTMRUntilDay:
+                  tmrUntilDay > 365 ? tmrUntilDay - 365 : tmrUntilDay,
+                fedTMRUntilYear:
+                  tmrUntilDay > 365 ? clock.yearIndex + 1 : clock.yearIndex,
+              }
+            : {}),
         }
       : herd,
   );
@@ -235,6 +298,7 @@ function autoEggCollection(
   let contaminated = false;
   let contaminationShare = 0;
   const contributingHerdIds: string[] = [];
+  const contributingHerds: FarmState['livestock'][number][] = [];
   const layerIds = new Set(layers.map((herd) => herd.id));
   const livestock = state.livestock.map((herd) => {
     if (!layerIds.has(herd.id) || herd.head <= 0) return herd;
@@ -256,6 +320,7 @@ function autoEggCollection(
     if (take <= 0) return herd;
     collected += take;
     contributingHerdIds.push(herd.id);
+    contributingHerds.push(herd);
     const herdShare =
       Math.max(0, Math.min(100, herd.floorEggContaminationPct ?? 0)) / 100;
     if (herdShare > 0) contaminated = true;
@@ -292,6 +357,19 @@ function autoEggCollection(
     storedYearIndex: clock.yearIndex,
     storedDay: clock.day,
   };
+  // Stamp the same shell-quality/housing grade manual `collect` uses so an
+  // automated lot cannot wear an 'A' label on a B-grade or range flock. A
+  // combined multi-herd lot takes the worst contributing grade.
+  const contributingGrades = contributingHerds.map((herd) =>
+    eggGradeForHerd(state, herd),
+  );
+  const lotGrade = contaminated
+    ? 'contaminated'
+    : contributingGrades.includes('B')
+      ? 'B'
+      : contributingGrades.includes('free-range A')
+        ? 'free-range A'
+        : 'A';
   // The contamination stamp is the field the egg food-safety authority reads;
   // a grade/quarantine label alone left the lot with no lawful cure.
   const eggLot = {
@@ -305,7 +383,7 @@ function autoEggCollection(
       day: clock.day,
       yearIndex: clock.yearIndex,
     },
-    grade: contaminated ? 'contaminated' : 'A',
+    grade: lotGrade,
     storageQuality,
     ...(contaminated
       ? {
@@ -370,12 +448,18 @@ function autoMilking(
 ): AutomationEffectResult {
   const dairy = scopedHerds(state, linkedId, milkableDairyHerd);
   if (dairy.length === 0) return { state, notes: [] };
-  const changed = dairy.filter(
-    (herd) =>
+  const todayOrdinal = dayOrdinal(clock.yearIndex, clock.day);
+  const changed = dairy.filter((herd) => {
+    const milkings = herd.milkingsPerDay ?? 2;
+    return (
       (herd.missedMilkings ?? 0) !== 0 ||
       herd.lastMilkDay !== clock.day ||
-      herd.lastMilkYear !== clock.yearIndex,
-  );
+      herd.lastMilkYear !== clock.yearIndex ||
+      (herd.milkingsToday !== undefined &&
+        (herd.lastMilkingOrdinal !== todayOrdinal ||
+          herd.milkingsToday < milkings))
+    );
+  });
   // Stamping an already-clean clock changes nothing; returning the same state
   // keeps the Night caller from wearing the asset for a no-op.
   if (changed.length === 0) return { state, notes: [] };
@@ -390,6 +474,15 @@ function autoMilking(
               missedMilkings: 0,
               lastMilkDay: clock.day,
               lastMilkYear: clock.yearIndex,
+              // The Night livestock roll reads `lastMilkingOrdinal` and
+              // `milkingsToday` for any herd that has ever been collected and
+              // recomputes `missed` from them; write the same session stamp
+              // the completed milking leaves behind so the roll keeps `missed`
+              // at zero instead of overwriting this stamp.
+              lastMilkingOrdinal: todayOrdinal,
+              ...(herd.milkingsToday === undefined
+                ? {}
+                : { milkingsToday: herd.milkingsPerDay ?? 2 }),
             }
           : herd,
       ),
@@ -682,10 +775,9 @@ function settleNightDriedLot(
         lot.productId,
       )
     : 0;
-  const safeMoistureMaxPct =
-    lot.productId === 'sorghum'
-      ? grainMoistureBandsForCrop(lot.productId).safeMaxPct
-      : undefined;
+  const safeMoistureMaxPct = grainMoistureBandsForCrop(
+    lot.productId,
+  ).safeMaxPct;
   const unitPrice = lot.quantity > 0 ? lot.valueCents / lot.quantity : 0;
   if (plan.overflowBu <= 1e-9) {
     const dried = dryGrainLot(lot, targetMoisturePct, 0);
@@ -694,11 +786,18 @@ function settleNightDriedLot(
       ...dried.lot,
       quantity: driedQuantity,
       valueCents: Math.round(unitPrice * driedQuantity),
-      grade: grainGradeAfterDrying(
-        lot.grade,
-        dried.lot.moisturePct ?? targetMoisturePct,
+      grade: grainGradeAfterDryingBatch({
+        productId: lot.productId,
+        grade: lot.grade,
+        moisturePct: dried.lot.moisturePct ?? targetMoisturePct,
         safeMoistureMaxPct,
-      ),
+        gradeAtStorageEntry: lot.storageQuality?.gradeAtStorageEntry,
+        proteinPct: lot.proteinPct ?? lot.harvestReport?.proteinPct,
+        germinationPct: lot.germinationPct ?? lot.harvestReport?.germinationPct,
+        donRiskPct: lot.donRiskPct,
+        fusariumRejected: lot.fusariumRejected,
+        cumulativeQuality: lot.harvestReport?.cumulativeDailyQuality,
+      }),
     };
     const settled =
       heatShare > 0
@@ -707,6 +806,15 @@ function settleNightDriedLot(
             valueCents: Math.round(driedLot.valueCents * (1 - heatShare)),
             grade: 'heat_damaged',
             heatDamageShare: heatShare,
+            ...(driedLot.productId === 'barley' &&
+            typeof driedLot.germinationPct === 'number'
+              ? {
+                  germinationPct: germinationAfterHeatDamage(
+                    driedLot.germinationPct,
+                    heatShare,
+                  ),
+                }
+              : {}),
             heatDamageApplied: {
               tempC: dryingTempC,
               share: heatShare,
@@ -750,11 +858,18 @@ function settleNightDriedLot(
               (plan.overflowBu + plan.acceptedBu * Math.max(0, 1 - heatShare)),
           )
         : Math.round(unitPrice * mergedQuantity),
-    grade: grainGradeAfterDrying(
-      lot.grade,
-      mergedMoisturePct,
+    grade: grainGradeAfterDryingBatch({
+      productId: lot.productId,
+      grade: lot.grade,
+      moisturePct: mergedMoisturePct,
       safeMoistureMaxPct,
-    ),
+      gradeAtStorageEntry: lot.storageQuality?.gradeAtStorageEntry,
+      proteinPct: lot.proteinPct ?? lot.harvestReport?.proteinPct,
+      germinationPct: lot.germinationPct ?? lot.harvestReport?.germinationPct,
+      donRiskPct: lot.donRiskPct,
+      fusariumRejected: lot.fusariumRejected,
+      cumulativeQuality: lot.harvestReport?.cumulativeDailyQuality,
+    }),
   };
   const settled =
     heatShare > 0
@@ -762,6 +877,15 @@ function settleNightDriedLot(
           ...mergedLot,
           grade: 'heat_damaged',
           heatDamageShare: heatShare,
+          ...(mergedLot.productId === 'barley' &&
+          typeof mergedLot.germinationPct === 'number'
+            ? {
+                germinationPct: germinationAfterHeatDamage(
+                  mergedLot.germinationPct,
+                  heatShare,
+                ),
+              }
+            : {}),
           heatDamageApplied: {
             tempC: dryingTempC,
             share: heatShare,
@@ -818,7 +942,8 @@ function autoGrainDrying(
     capacityBuPerHour:
       state.dryer?.capacityBuPerHour ?? PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
     fuelLitresPerBu:
-      state.dryer?.fuelLitresPerBu ?? DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
+      state.dryer?.fuelLitresPerBu ??
+      DRYER_FUEL_GALLONS_PER_BU_PER_POINT * DRYER_LITRES_PER_GALLON,
   };
   // One physical operating window is shared by every wet lot: the budget is
   // the same effective cap a single batch call gets, so N lots cannot consume
@@ -857,11 +982,13 @@ function autoGrainDrying(
     );
     if (plan.acceptedBu <= 0) return [];
     remainingHours = Math.max(0, remainingHours - plan.dryingHours);
-    const removedPct =
-      (lot.moisturePct - targetPct) * (plan.acceptedBu / lot.quantity);
+    // Match the manual `dry_batch` authority: the accepted bushels are billed
+    // at the full moisture removal points. `planDryerBatch` already capped the
+    // accepted volume, so applying the acceptance fraction again would
+    // double-scale the burn on an overflow lot.
     const fuelGallons = dryerBatchFuelGallons(
       plan.acceptedBu,
-      removedPct,
+      lot.moisturePct - targetPct,
       DRYER_FUEL_GALLONS_PER_BU_PER_POINT,
     );
     return [
@@ -891,7 +1018,8 @@ function autoGrainDrying(
       notes: [
         {
           code: 'AUTOMATION_NO_DRYER_FUEL',
-          message: `Dryer controller idled: ${Math.round(fuelGallons * 100) / 100} gallons required exceeds the persisted tank`,
+          message: `Dryer controller idled: ${Math.round(fuelGallons * 100) / 100} gallons required exceeds the persisted tank; refuel it with manage_storage action=refuel_dryer`,
+          enablingTool: 'manage_storage',
         },
       ],
     };
@@ -902,7 +1030,8 @@ function autoGrainDrying(
       notes: [
         {
           code: 'AUTOMATION_NO_CASH',
-          message: `Dryer controller idled: ${energyCents}c metered fuel unaffordable`,
+          message: `Dryer controller idled: ${energyCents}c metered fuel unaffordable; cover the gap with borrow_operating_line or sell grain`,
+          enablingTool: 'borrow_operating_line',
         },
       ],
     };

@@ -3,9 +3,27 @@
 Audit of `prompts/sales-prompts/50-machine-age-condition-farmer.md` — does engine
 hours stand in for machine age, does a stable full-condition value survive hours,
 and does repairing a used machine actually compound scored NAV? Re-derived from the
-current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
+current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes, then
+fixed and re-verified on 2026-12-31.
 
-## Verdict
+## Verdict after implementation (2026-12-31)
+
+**All flagged defects are fixed and verified.** A dealer repair is now
+NAV-neutral (cash charge equals the recorded uplift; `netNavCents === 0`), the
+dead legacy auction age constants are removed in favour of the single
+`APPRAISAL_AGE_DEPRECIATION_PER_YEAR_PCT` authority, every owned/leased machine
+carries an acquisition date so calendar age (not a double-counted hours proxy)
+prices resale and auction, and `buildObservation` exposes `condition`,
+`engineHours`, `fullConditionValueCents`, `estimatedAgeYears` and
+`saleQuoteCents` per machine. Opening-fleet disposals book a non-zero equipment
+basis and post the disposal loss. `sell_machine` keeps engine authority and
+ignores/echoes caller price labels. The one remaining limitation is the
+full 365-day fixed-seed season run, which is environment-budget-limited
+(~2.8 s/day ⇒ ~17 min) and is documented as Blocked in
+[findings-and-fixes.md](findings-and-fixes.md); a bounded 5-day clock probe and
+year-4 calendar-age probes are recorded instead.
+
+## Original audit verdict (2026-12-29)
 
 **Works with high-severity defects.** The age/condition value flow is live and
 reachable end to end: `get_machinery_status` exposes condition, engine hours,

@@ -1,0 +1,5 @@
+pre-night state: {"clock":{"yearIndex":0,"day":11,"phase":"afternoon","ticks":41},"wagesPayableCents":23000,"payrollOverdueDays":2,"payrollPenaltyAssessedCents":929,"fines":929}
+runTick([finance, labor]): tick systems must follow canonical order; labor is out of order
+reached phase: {"yearIndex":0,"day":11,"phase":"night","ticks":43} wages 23000
+canonical labor->finance: {"wagesPayableCents":27000,"payrollOverdueDays":3,"payrollPenaltyAssessedCents":1653,"fines":1653,"cash":9920574}
+swapped   finance->labor: {"wagesPayableCents":27000,"payrollOverdueDays":3,"payrollPenaltyAssessedCents":929,"fines":929,"cash":9921298}

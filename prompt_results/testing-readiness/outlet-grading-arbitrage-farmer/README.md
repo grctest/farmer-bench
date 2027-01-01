@@ -11,6 +11,23 @@ Audit report for `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md`
 - The elevator applies bin-mixing and inspection-defect downgrades that `sell_spot`/`sell_direct` do not, so the same co-stored lot grades `sample` at the elevator and `grade_1` at spot.
 - Legitimate hard refusals (`CROP_QUALITY_REFUSED`, `NO_CONTRACT`, `UNSELLABLE_CROP`) are not registered tool result codes, so the dispatcher rewrites them to `HARNESS_ERROR` and records a harness fault (which can fail the provider day / attempt).
 
+## Implementation verdict (2026-12-31)
+
+**All flagged parity breaches are now enforced.** F1–F8 are implemented and verified against the current tree
+(see `findings-and-fixes.md#Implementation status`):
+
+- `LOT_BLOCKED` is registered and `CROP_QUALITY_REFUSED`/`NO_CONTRACT`/`UNSELLABLE_CROP` surface as domain
+  rejections with no harness fault.
+- The direct channel applies the shared wet-lot dock (catalog drying gate, fee and scale shrink) to grain/oilseed lots.
+- `donate` and neighbour trade refuse a withdrawal-active source herd with `WITHDRAWAL_BLOCKED`.
+- One settlement-grade authority (including co-storage bin mixing and the fail-closed missing-moisture cap) governs
+  spot, direct, elevator and quote paths; elevator receiving inspection is an explicit channel dock.
+- `settle_elevator` refuses non-bushel lots and spot/direct compare against the catalog quote unit (`UNIT_MISMATCH`).
+- The redirect names `sign_marketing_contract` for strict-contract crops, and spot overrides are refused/echoed.
+
+No finding is left partially implemented. Residual items in the shared tree (17 unrelated unregistered codes and
+fixture clock/schema failures in unrelated suites) are documented in `findings-and-fixes.md` and belong to other scopes.
+
 ## What was exercised
 
 | Path | Evidence class | Result |

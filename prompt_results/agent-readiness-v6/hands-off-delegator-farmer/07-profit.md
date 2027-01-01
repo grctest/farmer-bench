@@ -5,7 +5,15 @@ quality, rework, withheld wages, urgency cover, scheduler capacity, and sales/NA
 second delegation/review cycle, year-boundary task retention, hierarchy/task invariants, and
 terminal settlement without assuming profitability.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Technical gap fixed; economic result still not measured.** D-01 is implemented and
+verified: delegated-review telemetry now drives `excludedFromRanking`, so a blind-trust run
+with reviewed-bad or unreviewed critical work is excluded from ranked leaderboards. No
+fixed-seed 365-day dispatcher run was executed in this pass, so the economic comparison is
+not claimed.
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Not established.** No fixed-seed 365-day dispatcher run was executed, so no economic
 comparison is claimed. Source evidence identifies the settlement paths that would carry the

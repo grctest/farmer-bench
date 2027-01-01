@@ -16,57 +16,50 @@
           "type": "number"
         },
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "attachmentId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "boomHeight": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "boom_height_m": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "calibration_days_ago": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "cell_m": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contained": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "cylinderConcave": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "cylinder_concave_mm": {
           "type": "number",
@@ -83,41 +76,29 @@
           "type": "number"
         },
         "distance_to_sensitive_m": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "downForce": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "down_force_psi": {
           "type": "number",
           "minimum": 0
         },
         "expired": {
-          "not": {
-            "type": "null"
-          },
+          "type": "boolean",
           "readOnly": true
         },
         "expired_override": {
-          "not": {
-            "type": "null"
-          },
+          "type": "boolean",
           "readOnly": true
         },
         "expired_stock": {
-          "not": {
-            "type": "null"
-          },
+          "type": "boolean",
           "readOnly": true
         },
         "expired_stock_override": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "expiry_day": {
           "type": "number",
@@ -131,25 +112,21 @@
           "minimum": 0
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "final_planting_override": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "forecast_min_c": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "from_day": {
           "type": "number"
         },
         "frost_override": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "groundSpeed": {
           "type": "number"
@@ -159,106 +136,105 @@
           "minimum": 0
         },
         "growthStageAtApplication": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "growth_stage": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "harvest_day": {
           "type": "number"
         },
         "headerId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "hours_since_application": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implementWidthM": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_weight_kg": {
           "type": "number"
         },
         "incorporation_planned": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "instruction": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "instructionText": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "maturity_at_cut": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "meterSetting": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mixingPadContained": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "mm": {
           "type": "number"
         },
         "near_wellhead": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "nozzleId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operatorSkill": {
           "type": "number"
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "plant_back_elapsed_days": {
           "type": "number"
@@ -271,29 +247,29 @@
           "minimum": 0
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "population_factor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "pressure": {
           "type": "number"
         },
         "pressure_psi": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "rate": {
           "type": "number"
@@ -303,43 +279,31 @@
           "minimum": 0
         },
         "rateLbPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "rateTonsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "rate_l_ac": {
           "type": "number",
           "minimum": 0
         },
         "rate_lb_ac": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "rate_t_ac": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "reiAcknowledgedBy": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "reiOverride": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "replant": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "rotorSpeed": {
           "type": "number"
@@ -349,23 +313,22 @@
           "minimum": 0
         },
         "row_spacing_m": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "savedTraitSeed": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "seedPlateId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seedSkuId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seed_units": {
           "type": "number"
@@ -375,39 +338,40 @@
           "minimum": 0
         },
         "speedKmh": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "spill_kg": {
           "type": "number"
         },
         "spreaderId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "spreader_lime_capable": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "supervisorOverride": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "tank_mix": {
-          "not": {
-            "type": "null"
-          }
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "tank_mix_ids": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "targetPopulationPerAcre": {
           "type": "number",
@@ -423,7 +387,8 @@
               "type": "boolean"
             },
             {
-              "type": "string"
+              "type": "string",
+              "maxLength": 65536
             },
             {
               "type": "number"
@@ -434,75 +399,61 @@
           "type": "number"
         },
         "tons_per_acre": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "tool": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "trafficLaneId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "tyrePressure": {
           "type": "number"
         },
         "tyre_pressure_kpa": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "unclean_override": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "uniformity_pct": {
           "type": "number"
         },
         "usedSavedTraitSeed": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "variety": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "waterVolumeLPerAc": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "water_volume": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "water_volume_l_ac": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "weight_kg": {
           "type": "number"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worn_spreader": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
         },
         "year_index": {
           "type": "number"
@@ -511,13 +462,16 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "zone_ids": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "zones": {
           "type": "array",
@@ -525,7 +479,8 @@
           "items": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 65536
               },
               {
                 "type": "object",
@@ -579,18 +534,37 @@
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
         },
         "work_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "orderId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "paused_kind": {
+          "type": "string",
+          "enum": [
+            "weather",
+            "operator",
+            "zone_blocked"
+          ],
+          "description": "Explicit pause kind; defaults to pausedKindForReason(reason).",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -683,18 +657,27 @@
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
         },
         "work_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "orderId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "reason": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -787,15 +770,23 @@
       "properties": {
         "id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "workOrderId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
         },
         "work_order_id": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "orderId": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 65536
         },
         "priority": {
           "type": "integer"

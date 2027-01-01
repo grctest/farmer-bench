@@ -1,0 +1,198 @@
+{
+  "seed": "1",
+  "machineId": "row_crop_tractor_150",
+  "stage1": {
+    "day1InTransit": 0,
+    "day3Arrived": 2,
+    "open": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "JOB-0-3-0"
+      }
+    },
+    "reorder": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "oil_filter"
+      }
+    },
+    "lineAfterReorder": {
+      "partId": "oil_filter",
+      "quantity": 6,
+      "arrivesDay": 5,
+      "arrivesYearIndex": 0,
+      "deliveredQuantity": 1
+    },
+    "onHandAfterReorder": 1,
+    "secondOpen": {
+      "ok": false,
+      "status": "rejected",
+      "code": "JOB_ALREADY_OPEN",
+      "data": {
+        "machineId": "row_crop_tractor_150",
+        "cashBeforeCents": 8540370,
+        "cashAfterCents": 8540370
+      }
+    },
+    "complete": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "id": "JOB-0-3-0"
+      }
+    }
+  },
+  "stage2": {
+    "navBefore": {
+      "navCents": 22151886,
+      "navBasis": "holding"
+    },
+    "navAfterDefer": {
+      "navCents": 21782582,
+      "navBasis": "holding"
+    },
+    "deferNavDelta": -369304,
+    "machineryBefore": 5130000,
+    "machineryAfterDefer": 5001750,
+    "structuresBefore": 9659882,
+    "structuresAfterDefer": 9418385,
+    "outOfWindow": {
+      "ok": false,
+      "status": "rejected",
+      "code": "DUE_WINDOW_CLOSED",
+      "data": {
+        "itemId": "probe-out-of-window",
+        "day": 1,
+        "dueStartDay": 200,
+        "dueEndDay": 220,
+        "cashBeforeCents": 10000000,
+        "cashAfterCents": 10000000
+      }
+    },
+    "inWindow": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "itemId": "probe-in-window",
+        "status": "deferred",
+        "deferredFromDay": 1,
+        "deferredFromYearIndex": 0
+      }
+    },
+    "windowOpenOnDay1": true,
+    "getUpkeep": {
+      "ok": true,
+      "status": "ok",
+      "code": "OK",
+      "data": {
+        "reserveCents": 581500,
+        "ledgerSize": 1,
+        "deferredCount": 1,
+        "debtByCategory": {
+          "machinery": 25,
+          "structures": 0,
+          "land": 0,
+          "fences": 0,
+          "records": 0,
+          "livestock": 0,
+          "admin": 0
+        },
+        "debtLevels": {
+          "machinery": "medium",
+          "structures": "low",
+          "land": "low",
+          "fences": "low",
+          "records": "low",
+          "livestock": "low",
+          "admin": "low"
+        },
+        "debtPoints": 25,
+        "assetHaircutPct": 0.025,
+        "debtVsClean": {
+          "deltaByCategory": {
+            "machinery": 25,
+            "structures": 0,
+            "land": 0,
+            "fences": 0,
+            "records": 0,
+            "livestock": 0,
+            "admin": 0
+          },
+          "totalDivergence": 25,
+          "levelsA": {
+            "machinery": "medium",
+            "structures": "low",
+            "land": "low",
+            "fences": "low",
+            "records": "low",
+            "livestock": "low",
+            "admin": "low"
+          },
+          "levelsB": {
+            "machinery": "low",
+            "structures": "low",
+            "land": "low",
+            "fences": "low",
+            "records": "low",
+            "livestock": "low",
+            "admin": "low"
+          },
+          "levelChanged": {
+            "machinery": true,
+            "structures": false,
+            "land": false,
+            "fences": false,
+            "records": false,
+            "livestock": false,
+            "admin": false
+          }
+        }
+      }
+    },
+    "observationUpkeep": {
+      "itemCount": 1,
+      "dueCount": 0,
+      "deferredCount": 1,
+      "debtProxyCents": 10000,
+      "deferredItems": [
+        {
+          "id": "probe-in-window",
+          "kind": "upkeep",
+          "category": "machinery",
+          "dueStartDay": 1,
+          "dueEndDay": 1,
+          "deferredFromDay": 1,
+          "deferredFromYearIndex": 0,
+          "debtPoints": 25,
+          "consequenceIfDeferred": "deferred upkeep accrues debt"
+        }
+      ],
+      "debtPoints": 25,
+      "debtPointsByCategory": {
+        "machinery": 25,
+        "structures": 0,
+        "land": 0,
+        "fences": 0,
+        "records": 0,
+        "livestock": 0,
+        "admin": 0
+      },
+      "assetHaircutPct": 0.025,
+      "haircutPerDebtPoint": 0.001,
+      "accrualCentsYtd": 0,
+      "accrualCapCents": 132500,
+      "nextAccrualCents": 0,
+      "enablingTool": "get_upkeep"
+    },
+    "accrualPostingCount": 1,
+    "accrualPostings": [
+      "Upkeep deferred accrual"
+    ]
+  }
+}

@@ -258,7 +258,7 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     expect(calendarMonthForCropYearDay(33)).toBe(4);
     expect(mmpAnniversaryMonthDue(33, 4)).toBe(true);
     expect(mmpAnniversaryMonthDue(33, 5)).toBe(false);
-    expect(syntheticNmpThresholdEnforcementStatus()).toBe('disabled');
+    expect(syntheticNmpThresholdEnforcementStatus()).toBe('enforced');
   });
 
   test('apply_manure exposes the calibrated winter assessment when inputs are supplied', async () => {
@@ -295,7 +295,7 @@ describe('calibrated manure and NMP rules (Plan 29 batch 2)', () => {
     const applied = await invokeTool(session, 'apply_manure', {
       herd_id: herd.id,
       field_id: 'F-001',
-      manure_kg: 3_785.411784,
+      manure_kg: 3_785,
       acres: 5,
       application_method: 'immediate_incorporation',
       hours_to_incorporation: 1,

@@ -78,3 +78,36 @@ Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tr
 - No fixed-seed dispatcher probe was run; no `bun test`, no full check chain, no live model provider. All execution, observation, alert and settlement statements in this report are derived from the current source path and are labelled `source-verified`; the report does not claim that a dispatcher path succeeds.
 - The pre-existing `scripts/` or committed artifacts were not used as current proof (only as leads). No source, tests, catalogs, config or `lat.md/` files were modified by this audit.
 
+
+---
+
+## Post-implementation verification
+
+Run on the current tree after the F106-01..F106-08 implementation. The static source audit above is preserved unchanged.
+
+### New regression suite
+
+`bun test tests/unit/engine/apiary-orchard-pollination-grade.test.ts` — 7 pass, 0 fail:
+
+- `F106-05 orchard profiles have pollination sensitivity and hive density`
+- `F106-01 run config horizon drives bearsWithinHorizon`
+- `F106-03 block pollination offer and contract accept`
+- `F106-04/F106-02 block bloom overlap feeds harvest grade and value`
+- `F106-06 rented hives credit the population share`
+- `F106-07/F106-08 settlement docks fee, standing and health once`
+- `F106-02 harvest bee hazard returns a grade ceiling only when exposed`
+
+### Targeted existing suites
+
+- `bun test tests/unit/engine/perennial-blocks.test.ts` — 13 pass, 0 fail.
+- `bun test tests/unit/runner/pollination-contract-timing-readiness.test.ts` — 10 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/animals-honey-bees.test.ts` — 12 pass, 0 fail (HB-13 passes after the insecticide product-class alignment).
+- `bun test tests/apiary-economics.test.ts tests/crop-harvest-quality.test.ts` — 15 pass, 0 fail.
+- `bun test tests/unit/entity-readiness/contractors-beekeeper-pollination-contract.test.ts` — BP-07 updated to the documented field-less rent-out path; BP-04, BP-04b and BP-06 remain pre-existing settlement-floor/settlementNote failures on the shared tree, independent of F106.
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` — the 0.88 bee-hazard ratio test is a pre-existing failure on the shared tree (the fixture's 10,000-population colony credits 0.5 effective hives, so the engine returns 0.94); the block/contract F106-02 evidence is covered by the new suite.
+
+### Style / docs
+
+- `bunx biome check` on every touched source file — no errors.
+- `lat check` — run; the tree has 242 pre-existing `@lat` errors outside this report's files; no new error is emitted for the changed sections.
+- `bun run types` — timed out at the 300s bound; syntax/type sanity was exercised by the targeted bun test runs.

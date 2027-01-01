@@ -63,3 +63,8 @@ the inventory lot's `valueCents`, `grade` and `storageLossPct`. Field-stack NAV 
   effectively dormant for any legally baleable moisture (finding F-02, F-03 in
   [findings-and-fixes.md](findings-and-fixes.md)).
 
+
+**Post-fix (2026-12-31):** *enforced* — `advanceForageNight` now steps a lot stored above
+its safe moisture band (18% for alfalfa) down 2 provenance points on a deterministic
+weekly cadence, and `advanceStoredCropQuality` scales the moisture multiplier to 1.25×
+above the band (1.6× at ≥22%). Seed-1 probe: a 20% field bale 92 → 84 over 30 nights.

@@ -76,3 +76,51 @@ Forced expiry in the Night tests sets only the record's `endsYearIndex`/`endsDay
 - The committed seed-1 reference `seed1Attempt` is not profitable (`profitCents: -23,045,970`, `harvestedCropLots: 0`); that is outside this narrow settlement lens and is recorded only for completeness.
 - The committed `energy_biogas_ecosystem_credits` scenario exercises explicit settlement on a synthetic verified state, not public verification or Night auto-settlement.
 - The Night auto-settlement guard was tested with a forced expiry because no public contract reaches its end in year 0.
+
+## Post-implementation verification (2026-12-31)
+
+Re-run against the current tree after implementing F1–F7 and the `NOT_VERIFIED` hint. The original audit evidence above is preserved.
+
+### New probe
+
+- Script: `probes/probe-public-loop.seed1.ts` (fixed seed `1`)
+- Output: `probes/probe-public-loop.seed1.out`
+- Command: `bun prompt_results/agent-extra-readiness/integrity/at-most-once-settlement/probes/probe-public-loop.seed1.ts`
+
+Observed:
+
+| Stage | Observation |
+|---|---|
+| Plant work order | `plant_field` → `OK`; auto operations-log entry `plant`/`WO-001` with `filedByAgent: false` |
+| Season enrollment | `enroll_ecosystem_market_season` → `OK`, `endsYearIndex: 0`, `endsDay: 365` |
+| Public verification | `verify_ecosystem_credits` → `OK`, `accepted: true`, `creditsIssued: 14`, `settlementQuoteCents: 25200` |
+| In-season expiry | record `expiredAtClockAfterVerify: true` at day 365 |
+| Night auto-settlement | cash +25,200 and `other_income` +25,200; one posting `Auto-settle ecosystem credits ECO-0-120-1` with once key `ecosystem:F-001:0`; notice `NOTICE-ECOSYSTEM-SETTLED-ECO-0-120-1`; record `expired` with `note: 'credits settled'`; ledger balanced |
+| Explicit tool after auto-settle | `NOT_VERIFIED` with `{ status: 'expired', enablingTool: 'enroll_ecosystem_market_season' }` |
+
+### Re-run of the original probe
+
+- Command: `bun prompt_results/agent-extra-readiness/integrity/at-most-once-settlement/probes/probe-at-most-once.seed1.ts`
+- Observed: `manualLogCode: "OK"`, `seasonEnrollCode: "OK"` with `endsYearIndex: 0` / `endsDay: 365`; explicit settle `OK` once with once key `ecosystem:F-001:0`; duplicate `ALREADY_SETTLED`; auto first pays once and subsequent explicit `NOT_VERIFIED`; explicit first then both Night passes adds 0; ledger balanced.
+
+### Targeted tests run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/ecosystem-settlement-once.test.ts` | 6 pass / 0 fail (includes the 3 new regression tests: public in-season loop, smaller-work-order coverage rejection, typed-marker scoring fallback) |
+| `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` | 9 pass / 0 fail |
+| `bun test tests/ecosystem-evidence.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/crp-carbon-double-dip.test.ts` | 7 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-15b.test.ts` | 15 pass / 0 fail |
+| `bun test tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/admin-fixes-certification.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | 11 pass / 1 fail — unrelated power-export assertion (pre-existing) |
+| `bun test tests/unit/engine/w9-environmental-externalities.test.ts` | 11 pass / 1 fail — unrelated invalid-evidence status expectation (pre-existing) |
+| `bun test tests/unit/fail-closed-evidence.test.ts` | 6 pass / 1 fail — unrelated appeal reputation test (pre-existing) |
+| `bun test tests/unit/agent-readiness-v2-crossfile.test.ts` | 13 pass / 2 fail — unrelated sheep tests (pre-existing) |
+| `bunx biome check src/farmbench/engine/ecosystem-markets.ts src/farmbench/engine/scoring.ts src/farmbench/tools/registry/advanced-systems.ts tests/unit/engine/ecosystem-settlement-once.test.ts` | 0 errors, 6 pre-existing warnings in `advanced-systems.ts` |
+
+### Notes
+
+- `lat.md/marketing-channels.md#Ecosystem markets` was not edited: its claim that the one-year short-term option makes settlement reachable in a season is now true, and its evidence claim remains accurate.
+- Golden/reference artifacts were not regenerated; the changes do not alter the committed seed-1 settlement scenario's contract terms (that scenario uses explicit settlement on a synthetic record).

@@ -7,6 +7,7 @@ import {
   type FarmRun,
 } from '../../../src/farmbench/engine/facade.ts';
 import {
+  contractSaleRefusal,
   rootStorageSettlementDock,
   settledLotPriceCents,
 } from '../../../src/farmbench/engine/market-sale-paths.ts';
@@ -100,7 +101,7 @@ describe('root-cellar frost exposure', () => {
     expect(notice?.enablingTool).toBe('manage_storage');
   }, 30_000);
 
-  test('an uncontracted potato sell_spot returns NO_CONTRACT without a harness error', async () => {
+  test('an undelivered uncontracted potato sell_spot hits the delivery gate and contract refusal is registered', async () => {
     const session = await sessionAt(SUB_ZERO_DAY);
     await invokeTool(session, 'store_root_crop', { lotId: LOT_ID });
     await invokeTool(session, 'end_phase', {});
@@ -111,10 +112,19 @@ describe('root-cellar frost exposure', () => {
       quantity: 1000,
     });
     expect(result.ok).toBe(false);
-    expect(result.code).toBe('NO_CONTRACT');
+    // Standard runs now enforce physical delivery (F24-15), so the delivery
+    // gate precedes the strict contract gate on an undelivered lot.
+    expect(result.code).toBe('DELIVERY_REQUIRED');
     expect((result.data as { enablingTool?: string }).enablingTool).toBe(
-      'sign_marketing_contract',
+      'haul_load',
     );
+    expect(contractSaleRefusal({ contracts: [], cropId: 'potato' })).toEqual({
+      code: 'NO_CONTRACT',
+      reason:
+        'potato requires a signed open buyer contract before it can be sold',
+      crop: 'potato',
+      enablingTool: 'sign_marketing_contract',
+    });
     expect(session.harnessErrors).toHaveLength(0);
   }, 30_000);
 

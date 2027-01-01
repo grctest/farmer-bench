@@ -6,18 +6,30 @@
  */
 
 // @lat: [[marketing-channels#Marketing channels#Specialty contracts]]
+import specialtyProgrammeCatalogData from '../catalog/data/specialty/specialty_programmes.json' with {
+  type: 'json',
+};
+import {
+  type SpecialtyProgrammeCatalog,
+  SpecialtyProgrammeCatalogSchema,
+} from '../catalog/schemas.ts';
+import { validateCatalogValue } from '../catalog/validate.ts';
 import { buyerStanding } from './apiary-quality.ts';
 import type { SimClock } from './clock.ts';
 import { maltingBarleyQuality } from './crop-quality.ts';
-import { FLOWER_SALE_UNIT, isFlowerCropId } from './flower-contract.ts';
-import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { isFlowerCropId } from './flower-contract.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  postLedgerEntry,
+} from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
 /** One signed specialty programme contract carried on the extended seam. */
 export interface SignedSpecialtyContract {
   readonly id: string;
   readonly programmeId: string;
-  readonly status: 'signed' | 'cancelled';
+  readonly status: 'signed' | 'cancelled' | 'fulfilled' | 'missed';
   readonly signedYearIndex: number;
   readonly signedDay: number;
   readonly deliverySlot: string | null;
@@ -30,7 +42,15 @@ export interface SignedSpecialtyContract {
   readonly settledLotIds: readonly string[];
   readonly unit?: string;
   readonly committedQuantity?: number;
+  /** Cumulative quantity delivered against the commitment, updated per settlement. */
+  readonly deliveredQuantity?: number;
+  /** Named florist/processor counterparty the contract is with, when known. */
+  readonly buyer?: string;
   readonly recurring?: boolean;
+  /** Year index the missed-delivery sweep closed the contract in. */
+  readonly missedYearIndex?: number;
+  /** Day the missed-delivery sweep closed the contract on. */
+  readonly missedDay?: number;
 }
 
 /** Bounded set of signed specialty contracts. */
@@ -181,6 +201,22 @@ export function derivedApiaryBuyerStanding(
   };
 }
 
+/**
+ * Authoritative buyer band for a honey sale or readout. The derived standing
+ * (settled contracts, residue history and forced-treatment penalties) is the
+ * truth; a persisted suspension can still downgrade the sale, but a stale or
+ * caller-forged band can never upgrade it.
+ */
+export function authoritativeApiaryBuyerBand(
+  state: FarmState,
+): ApiaryBuyerStandingState['band'] {
+  const derivedBand = derivedApiaryBuyerStanding(state).band;
+  const persistedSuspended = state.apiary.some(
+    (entry) => entry.buyerStanding?.band === 'suspended',
+  );
+  return persistedSuspended ? 'suspended' : derivedBand;
+}
+
 /** Overwrites caller-supplied standing counters with the derived record. */
 export function withDerivedApiaryStanding(state: FarmState): FarmState {
   const standing = derivedApiaryBuyerStanding(state);
@@ -196,6 +232,21 @@ export function withDerivedApiaryStanding(state: FarmState): FarmState {
 // @lat: [[compliance-trade#Compliance and trade integrity#Specialty contracts and identity preservation]]
 /** Published maximum specialty discount per bushel, in cents. */
 export const MAX_SPECIALTY_DISCOUNT_CENTS_PER_BU = 40;
+
+/**
+ * Published ceiling for an identity-preservation premium, in cents per unit.
+ * Purpose: the cap is an engine invariant, not a tool-layer convention, so
+ * every caller of `identityPreservedSettlementCents` pays a capped premium.
+ */
+export const MAX_IP_PREMIUM_CENTS_PER_BU = 500;
+
+/** Clamps one published IP premium to the ceiling band. */
+export function clampIpPremiumCentsPerBu(premiumCentsPerBu: number): number {
+  if (!Number.isFinite(premiumCentsPerBu) || premiumCentsPerBu < 0) {
+    throw new RangeError('premium must be finite and non-negative');
+  }
+  return Math.min(MAX_IP_PREMIUM_CENTS_PER_BU, premiumCentsPerBu);
+}
 
 /** Clamps a caller discount to the published non-negative band. */
 export function clampSpecialtyDiscountCents(
@@ -382,7 +433,7 @@ export function identityPreservedSettlementCents(
   if (passedSpec) {
     return (
       Math.round(quantityBu * commodityPriceCentsPerBu) +
-      ipPremiumCents(quantityBu, ipPremiumCentsPerBu)
+      ipPremiumCents(quantityBu, clampIpPremiumCentsPerBu(ipPremiumCentsPerBu))
     );
   }
   return Math.round(quantityBu * failedLotPriceCents(commodityPriceCentsPerBu));
@@ -565,10 +616,15 @@ export interface SpecialtyProgrammeTerms {
   readonly shortfallPenaltyCentsPerUnit?: number;
   /** Crop ids the programme will take; absent means any contracted crop. */
   readonly allowedCropIds?: readonly string[];
+  /** Named flower varieties the programme will pay the premium on. */
+  readonly approvedVarietyIds?: readonly string[];
 }
 
 /** Default published delivery day for specialty programmes with a fixed window. */
 export const DEFAULT_SPECIALTY_DELIVERY_DAY = 240;
+
+/** Days past a contract's delivery day that still count as a late delivery. */
+export const SPECIALTY_DELIVERY_WINDOW_GRACE_DAYS = 7;
 
 /**
  * Programme id for the recurring florist bunch contract. Purpose: one stable
@@ -643,13 +699,52 @@ export function seedSkuGateMet(
   return isApprovedSeedSku(programmeId, skuId.split('::')[0]);
 }
 
+/**
+ * Contract-aware SKU gate. A supplied contractId must resolve to a signed
+ * programme: an unknown or unsigned contract fails closed as UNKNOWN_CONTRACT
+ * rather than silently waiving the approved-SKU check.
+ */
+export function seedSkuGateForContract(
+  state: FarmState,
+  contractId: string | undefined,
+  skuId: string | undefined,
+):
+  | {
+      readonly ok: true;
+      readonly code: 'OK';
+      readonly programmeId?: string;
+    }
+  | {
+      readonly ok: false;
+      readonly code: 'UNKNOWN_CONTRACT' | 'UNKNOWN_PRODUCT';
+      readonly programmeId?: string;
+    } {
+  if (contractId === undefined) return { ok: true, code: 'OK' };
+  const programmeId = programmeIdForContract(state, contractId);
+  if (programmeId === undefined) {
+    return { ok: false, code: 'UNKNOWN_CONTRACT' };
+  }
+  if (!seedSkuGateMet(programmeId, skuId)) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT', programmeId };
+  }
+  return { ok: true, code: 'OK', programmeId };
+}
+
 export function postStewardshipFine(
   state: FarmState,
   clock: SimClock,
   savedTraitSeed: boolean,
-): { readonly state: FarmState; readonly audit: StewardshipAudit } {
+  onceKey?: string,
+): {
+  readonly state: FarmState;
+  readonly audit: StewardshipAudit;
+  readonly alreadyPosted?: boolean;
+} {
   const audit = stewardshipAudit(savedTraitSeed);
   if (!audit.blocked || audit.fineCents <= 0) return { state, audit };
+  if (onceKey !== undefined && hasLedgerOnceKey(state.ledger, onceKey)) {
+    return { state, audit, alreadyPosted: true };
+  }
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -658,6 +753,7 @@ export function postStewardshipFine(
       { accountId: 'fines', direction: 'debit', amountCents: audit.fineCents },
       { accountId: 'cash', direction: 'credit', amountCents: audit.fineCents },
     ],
+    onceKey,
   );
   return {
     state: {
@@ -673,378 +769,16 @@ export function postStewardshipFine(
 }
 
 /**
- * Catalogue documents per premium programme: the paperwork, the premium
+ * Catalog-backed specialty programme terms: the paperwork, the premium
  * mechanism, the obligations and the traps, in contract text (not just doc
  * ids). Rates stay provisional (Lane A); the mechanics text is the wiring.
  */
-export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] = [
-  {
-    programmeId: 'ip_corn',
-    name: 'Identity-preserved non-GMO corn',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-    ],
-    approvedSkuIds: ['seed-corn'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 50,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
-    obligations: [
-      'Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.',
-      'Hold the published isolation distance from trait fields.',
-      'Log planter, combine, truck and bin cleanout hours before the IP harvest.',
-      'Deliver a lot sample inside the off-type tolerance at delivery.',
-    ],
-    traps: [
-      'Failed lots are paid commodity price less the published discount and the contract can be cancelled.',
-      'Trait herbicides are unavailable on IP acres (04 §2); weed control is harder.',
-    ],
-  },
-  {
-    programmeId: 'ip_soybean',
-    name: 'Identity-preserved non-GMO soybean',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-    ],
-    approvedSkuIds: ['seed-soybean'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 50,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-bushel premium over the local bid, paid on lots that sample inside the 2% off-type tolerance.',
-    obligations: [
-      'Plant an approved non-trait seed SKU; saved trait seed is licence-blocked.',
-      'Hold the published isolation distance from trait fields.',
-      'Log planter, combine, truck and bin cleanout hours before the IP harvest.',
-      'Deliver a lot sample inside the off-type tolerance at delivery.',
-    ],
-    traps: [
-      'Failed lots are paid commodity price less the published discount and the contract can be cancelled.',
-    ],
-  },
-  {
-    programmeId: 'malting_barley',
-    name: 'Malting barley contract',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-      'malting_spec',
-    ],
-    approvedSkuIds: ['seed-barley'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 150,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Contract price on in-spec grain; failed spec falls back to feed price less discount.',
-    obligations: [
-      'Meet the protein band (9–12.5%), moisture at or under 13.5%, and germination at or above 95%.',
-      'File protein, moisture and germination spec with the claim; a claim without spec is rejected, never paid as malting.',
-    ],
-    traps: [
-      'Residue (chemical) limits, sprout damage and high Fusarium/DON risk reject the lot to feed.',
-      'Missing spec rejects the claim outright (MALTING_SPEC_REQUIRED).',
-    ],
-  },
-  {
-    programmeId: 'high_oleic_soybean',
-    name: 'High-oleic / food-grade soybean programme',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-    ],
-    approvedSkuIds: ['seed-soybean'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 75,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Premium per bushel, sometimes with a fixed delivery window; segregated storage required.',
-    obligations: [
-      'Plant the programme seed SKU on segregated acres.',
-      'Store segregated from commodity beans; quality test at delivery.',
-    ],
-    traps: ['Commingled storage forfeits the premium to the commodity price.'],
-  },
-  {
-    programmeId: 'food_grade_oats',
-    name: 'Food-grade oats contract',
-    documents: [
-      'approved_seed_sku',
-      'moisture_record',
-      'test_weight_record',
-      'cleanout_log',
-    ],
-    approvedSkuIds: ['seed-oats'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 75,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Contract premium on in-spec food-grade oats; an uncontracted or off-spec lot falls back to the feed/spot band.',
-    obligations: [
-      'Plant the approved seed-oats SKU and keep the lot segregated from feed grain.',
-      'Deliver at 12–13% moisture and at or above the 32 lb/bu test-weight band.',
-      'Log planter, combine and bin cleanout before the food-grade harvest.',
-    ],
-    traps: [
-      'A lot above the 16% severe-moisture gate or below the TW band is rejected to feed.',
-      'Without an open food-grade contract the harvest settles at the 0.8x fallback factor.',
-    ],
-  },
-  {
-    programmeId: 'food_grade_dry_bean',
-    name: 'Food-grade dry bean contract',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'moisture_record',
-      'grade_certificate',
-    ],
-    approvedSkuIds: ['seed-dry_bean'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 90,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-bushel premium over the local dry-bean bid on a segregated, in-spec food-grade lot with filed identity, moisture and grade evidence; an off-spec or uncontracted lot settles at the 0.8x fallback factor.',
-    obligations: [
-      'Plant the approved seed-dry_bean SKU on segregated acres and hold the published isolation distance.',
-      'Log planter, combine and bin cleanout before the food-grade harvest and file the lot moisture record.',
-      'File a grade certificate showing US No. 1 or better before delivery.',
-    ],
-    traps: [
-      'A commingled, off-type, high-moisture or ungraded lot loses the premium and pays the failed-lot price.',
-      'An unsigned or cancelled contract never pays the premium even if the lot carries a caller programme label.',
-    ],
-    allowedCropIds: ['dry_bean'],
-  },
-  {
-    programmeId: 'ip_sorghum',
-    name: 'Identity-preserved / co-op sorghum programme',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-      'moisture_record',
-    ],
-    approvedSkuIds: ['seed-sorghum'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 40,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Co-op premium per bushel over the local sorghum bid on a segregated in-spec lot sampled inside the off-type tolerance and dried into the safe band.',
-    obligations: [
-      'Plant the approved sorghum seed SKU on segregated acres and hold the published isolation distance.',
-      'Log planter, combine and bin cleanout before the IP harvest.',
-      'Deliver at or below 13.5% moisture with an off-type sample inside the 2% tolerance.',
-    ],
-    traps: [
-      'A lot above the 18% severe-moisture gate is rejected and must be dried before it can settle.',
-      'A commingled or off-type lot falls back to the commodity bid without the premium.',
-    ],
-  },
-  {
-    // Provisional oilseed programme (estimate/low): premium and delivery window
-    // are placeholders; the paperwork gates are the same persisted IP seams the
-    // other programmes use, so no premium can be claimed from caller text.
-    programmeId: 'sunflower_oil',
-    name: 'Identity-preserved high-oil sunflower programme',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-      'oil_spec',
-    ],
-    approvedSkuIds: ['seed-sunflower'],
-    requiresStewardshipAudit: true,
-    premiumCentsPerBu: 120,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Provisional per-bushel premium over the local oilseed bid for an isolated, cleaned, in-spec high-oil lot; settled on the catalog 30 lb/bu basis for pounds-denominated lots.',
-    obligations: [
-      'Plant the approved seed-sunflower SKU on segregated acres and hold the published isolation distance from confectionery sunflower.',
-      'Log planter, combine and bin cleanout before the IP harvest.',
-      'Deliver a sample inside the off-type tolerance with the oil/FFA lab spec attached; oil below 40% or FFA above 2% forfeits the premium.',
-    ],
-    traps: [
-      'A commingled or off-type lot falls back to the commodity bid without the premium.',
-      'An unsigned programme leaves the harvest at the published 0.8x contract fallback.',
-    ],
-  },
-  {
-    programmeId: 'ethanol_processor',
-    name: 'Ethanol-plant and processor delivery programme',
-    documents: ['delivery_slot', 'moisture_record', 'test_weight_record'],
-    approvedSkuIds: [],
-    premiumCentsPerBu: 25,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Basis premium for delivery inside the contracted period or slot.',
-    obligations: [
-      'Deliver inside the fixed window; observe gate hours and queue.',
-      'Meet moisture and test-weight limits at receiving.',
-    ],
-    traps: ['Missed windows lose the basis and cost counterparty standing.'],
-  },
-  {
-    programmeId: 'fresh_pumpkin',
-    name: 'Fresh-market pumpkin cool-holding programme',
-    documents: [
-      'cool_holding_log',
-      'hand_harvest_labour_record',
-      'grade_certificate',
-    ],
-    approvedSkuIds: [],
-    // Fresh-market programme for pumpkins only; the unit is the pound the
-    // premium is quoted in (1 cent/lb on a 4 cent/lb catalog lot).
-    allowedCropIds: ['pumpkin'],
-    unit: 'lb',
-    // Applied per lot unit at settlement: 1 cent/lb on a 4 cent/lb catalog
-    // lot, not a bushel premium. Provisional (estimate/low); the mechanics are
-    // the identity gates and document requirements, not a calibrated price.
-    premiumCentsPerBu: 1,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-pound premium over the local fresh-market bid on a hand-harvested lot with a filed cool-holding log, hand-harvest labour record and grade certificate.',
-    obligations: [
-      'Hand-harvest and record crew hours; no combine-only harvest claim.',
-      'Hold the lot inside the catalog 10–13 C / 70–75% RH window and log the actual conditions.',
-      'File a grade certificate showing the lot was graded before delivery.',
-    ],
-    traps: [
-      'A chilled, rotted or immature lot loses the premium to the fresh-market spot price.',
-      'Corn/barley programme documents do not satisfy this programme; missing pumpkin documents are rejected with MISSING_DOCUMENT.',
-    ],
-  },
-  {
-    programmeId: 'canola_oil',
-    name: 'Specialty oil canola programme',
-    documents: [
-      'approved_seed_sku',
-      'isolation_record',
-      'cleanout_log',
-      'off_type_sample',
-      'oil_quality_spec',
-    ],
-    approvedSkuIds: ['seed-canola'],
-    requiresStewardshipAudit: true,
-    // Provisional (estimate/low): the premium mechanics and identity gates are
-    // the contract, while the 120 cents/bu spread awaits a buyer quote.
-    premiumCentsPerBu: 120,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-bushel premium over the local oilseed bid on an identity-preserved canola lot with filed oil-quality evidence, cleanout hours and an off-type sample inside tolerance; failed identity pays the failed-lot price.',
-    obligations: [
-      'Plant the approved seed-canola SKU on segregated acres and hold the published isolation distance from other canola and oilseed fields.',
-      'File oil/free-fatty-acid results inside the buyer band with the lot sample.',
-      'Log planter, combine, truck and bin cleanout before the specialty oil harvest.',
-      'Deliver an off-type sample inside the 2% tolerance with the oil-quality spec.',
-    ],
-    traps: [
-      'Off-type, commingled or unclean lots lose the premium and settle at the commodity quote or failed-lot price.',
-      'A forged caller programme label cannot substitute for persisted identity evidence.',
-    ],
-  },
-  {
-    programmeId: 'ware_potato',
-    name: 'Ware-potato cure and grade programme',
-    documents: [
-      'cleanout_log',
-      'off_type_sample',
-      'cure_holding_log',
-      'grade_certificate',
-    ],
-    approvedSkuIds: [],
-    // Applied per lot unit at settlement: cents per cwt on the catalog 1,200
-    // cents/cwt base, not a bushel premium. Provisional (estimate/low); the
-    // contract mechanics and identity gates are the authority, not a quote.
-    unit: 'cwt',
-    premiumCentsPerBu: 25,
-    deliveryDay: DEFAULT_SPECIALTY_DELIVERY_DAY,
-    premiumText:
-      'Per-hundredweight premium over the graded potato quote on a conforming US No. 1 lot with logged planter/bunker cleanout, an off-type sample inside tolerance, a filed cure/holding log and a grade certificate.',
-    obligations: [
-      'Log cleanout of the potato planter and lifter before harvest and file the off-type sample inside tolerance.',
-      'Hold the lot inside the catalog 4-10 C / 90-95% RH root-storage band and record the cure/holding conditions.',
-      'File a grade certificate showing the lot was graded US No. 1 before delivery; US No. 2/sample forfeits the premium.',
-    ],
-    traps: [
-      'A cleanout/off-type identity failure rejects the specialty outlet and pays only the graded spot or 0.8x fallback price.',
-      'Missing programme documents are refused with MISSING_DOCUMENT; corn/canola programme paperwork does not satisfy this programme.',
-      'A cancelled or unsigned contract never pays the premium, even if the lot carries a caller programme label.',
-    ],
-  },
-  {
-    programmeId: 'premium_alfalfa',
-    name: 'Identity-preserved alfalfa hay programme',
-    documents: [
-      'cleanout_log',
-      'off_type_sample',
-      'moisture_certificate',
-      'grade_certificate',
-    ],
-    approvedSkuIds: [],
-    // Provisional (estimate/low): the premium mechanics and identity gates are
-    // the contract; the cents-per-tonne spread awaits a buyer quote.
-    premiumCentsPerBu: 800,
-    deliveryDay: 152,
-    premiumText:
-      'Per-tonne premium over the graded hay quote on a conforming US No. 1 alfalfa lot with logged mower/baler cleanout, an off-type sample inside tolerance, a filed moisture certificate and a grade certificate.',
-    obligations: [
-      'Log mower, rake and baler cleanout before the cutting window and file the off-type sample inside tolerance.',
-      'File a moisture certificate inside the catalog 14-16% ideal band with the lot sample.',
-      'File a grade certificate showing US No. 1 before delivery; US No. 2/sample forfeits the premium.',
-    ],
-    traps: [
-      'High-moisture, commingled or unclean lots lose the premium and settle at the graded spot or 0.8x feed-bid fallback.',
-      'A cancelled or unsigned contract never pays the premium, even if the lot carries a caller programme label.',
-    ],
-  },
-  {
-    // Recurring florist programme: premium, grade gate, variety evidence and
-    // shortfall all settle in bunches. Unit mirrors FLOWER_SALE_UNIT, the grade gate
-    // mirrors grade-discounts' florist ladder, and legacy programmes are untouched.
-    programmeId: FLORIST_PROGRAMME_ID,
-    name: 'Recurring florist bunch contract',
-    documents: [
-      'grade_certificate',
-      'variety_record',
-      'delivery_slot',
-      'cool_holding_log',
-    ],
-    approvedSkuIds: [],
-    // Per-bunch premium over the graded flower quote, not a bushel premium.
-    premiumCentsPerBu: 18,
-    deliveryDay: 160,
-    premiumText:
-      'Per-bunch premium over the graded florist quote on a hand-graded, named-variety bunch delivered into a booked morning or afternoon slot; cull and off-grade bunches are refused and short deliveries pay a per-bunch shortfall charge.',
-    obligations: [
-      'Deliver graded florist_a/florist_b/florist_c bunches with a filed grade certificate and a persisted variety record.',
-      'Book a morning or afternoon receiving slot and hold the bunches inside the catalog flower cooler window before delivery.',
-      'Renew the standing order each cadence; a missed slot forfeits the premium and books the shortfall.',
-    ],
-    traps: [
-      'A cull bunch, a caller-supplied grade/variety label, or a missing grade certificate forfeits the premium and fails the identity gates.',
-      'An unsigned or cancelled contract never pays the florist premium; shortfalls reduce payable cash at settlement.',
-    ],
-    unit: FLOWER_SALE_UNIT,
-    deliverySlots: ['morning', 'afternoon'],
-    recurring: true,
-    shortfallPenaltyCentsPerUnit: 15,
-    allowedCropIds: ['cut_flowers', 'sunflower_flowers'],
-  },
-];
+export const SPECIALTY_PROGRAMME_TERMS: readonly SpecialtyProgrammeTerms[] =
+  validateCatalogValue<SpecialtyProgrammeCatalog>(
+    SpecialtyProgrammeCatalogSchema,
+    specialtyProgrammeCatalogData,
+    'specialty programme catalog',
+  ).programmes;
 
 /** Looks up the full terms text for a premium programme. */
 export function specialtyProgrammeTerms(
@@ -1070,6 +804,51 @@ export function specialtyProgrammePremiumCentsPerBu(
   return typeof premium === 'number' && Number.isFinite(premium) && premium >= 0
     ? premium
     : 0;
+}
+
+/**
+ * Food-grade oats receiving moisture band, from the `food_grade_oats` programme
+ * terms ("Deliver at 12-13% moisture") and the oats grain-handling profile's
+ * 12.5-13% ideal harvest band. Owner: specialty-contracts. Sync: the
+ * settlement gate reads this helper, not a second literal.
+ */
+export const FOOD_GRADE_OATS_MOISTURE_BAND_PCT = {
+  min: 12.5,
+  max: 13,
+} as const;
+
+/** Food-grade oats minimum test weight, from the programme's 32 lb/bu band. */
+export const FOOD_GRADE_OATS_MIN_TEST_WEIGHT_LB = 32;
+
+/**
+ * Food-grade oats settlement spec: persisted lot moisture inside the band and
+ * persisted test weight at or above 32 lb/bu. Returns the first refusal reason
+ * or null when the lot is in spec. Owner: specialty-contracts; Sync:
+ * `settle_specialty_contract` withholds the premium and settles the failed lot
+ * at the spot fallback band.
+ */
+export function foodGradeOatsSpecFailure(lot: {
+  readonly moisturePct?: number | null;
+  readonly testWeight?: number | null;
+}): string | null {
+  const moisture = lot.moisturePct;
+  if (
+    typeof moisture !== 'number' ||
+    !Number.isFinite(moisture) ||
+    moisture < FOOD_GRADE_OATS_MOISTURE_BAND_PCT.min ||
+    moisture > FOOD_GRADE_OATS_MOISTURE_BAND_PCT.max
+  ) {
+    return `food-grade oats need ${FOOD_GRADE_OATS_MOISTURE_BAND_PCT.min}-${FOOD_GRADE_OATS_MOISTURE_BAND_PCT.max}% moisture (lot is ${moisture ?? 'unrecorded'})`;
+  }
+  const testWeight = lot.testWeight;
+  if (
+    typeof testWeight !== 'number' ||
+    !Number.isFinite(testWeight) ||
+    testWeight < FOOD_GRADE_OATS_MIN_TEST_WEIGHT_LB
+  ) {
+    return `food-grade oats need at least ${FOOD_GRADE_OATS_MIN_TEST_WEIGHT_LB} lb/bu test weight (lot is ${testWeight ?? 'unrecorded'})`;
+  }
+  return null;
 }
 
 /** Programme settlement unit: bunch for florist, bushel for legacy rows. */
@@ -1105,11 +884,15 @@ export function specialtyProgrammeRecurring(
   );
 }
 
+/** Default per-unit shortfall charge when a programme publishes no custom rate. */
+export const DEFAULT_SHORTFALL_PENALTY_CENTS_PER_UNIT = 15;
+
 /**
- * Priced shortfall for a specialty delivery. Purpose: a recurring florist
- * contract charges undelivered bunches rather than only emitting a notice.
- * Owner: specialty-contracts. Sync: rate comes from programme terms; unknown
- * programmes charge nothing rather than inventing a caller rate.
+ * Priced shortfall for a specialty delivery. Purpose: a contracted delivery
+ * charges undelivered units rather than only emitting a notice. Owner:
+ * specialty-contracts. Sync: a programme's explicit rate wins, a known
+ * programme falls back to the published default, and an unknown programme
+ * charges nothing rather than inventing a caller rate.
  */
 export function specialtyShortfallCents(
   programmeId: string | undefined,
@@ -1122,27 +905,63 @@ export function specialtyShortfallCents(
   ) {
     return 0;
   }
-  const rate = SPECIALTY_PROGRAMME_TERMS.find(
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
     (entry) => entry.programmeId === programmeId,
-  )?.shortfallPenaltyCentsPerUnit;
-  return typeof rate === 'number' && Number.isFinite(rate) && rate > 0
-    ? Math.round(shortfallUnits * rate)
-    : 0;
+  );
+  if (terms === undefined) return 0;
+  const rate = terms.shortfallPenaltyCentsPerUnit;
+  const applied =
+    typeof rate === 'number' && Number.isFinite(rate) && rate > 0
+      ? rate
+      : DEFAULT_SHORTFALL_PENALTY_CENTS_PER_UNIT;
+  return Math.round(shortfallUnits * applied);
 }
 
 /**
  * Variety evidence gate for the florist programme. Purpose: a named flower
  * variety must be persisted on the lot/field by a state writer, never supplied
- * as a caller label at settlement. Owner: specialty-contracts. Sync: the
- * `variety_record` document on the terms row activates this gate.
+ * as a caller label at settlement, and must be an approved variety for the
+ * programme. Owner: specialty-contracts. Sync: the `variety_record` document
+ * on the terms row activates this gate.
  */
+export function specialtyApprovedVarietyIds(
+  programmeId: string | undefined,
+  allowedVarietyIds?: readonly string[],
+): readonly string[] {
+  if (allowedVarietyIds !== undefined && allowedVarietyIds.length > 0) {
+    return allowedVarietyIds;
+  }
+  if (programmeId === undefined) return [];
+  return (
+    SPECIALTY_PROGRAMME_TERMS.find((entry) => entry.programmeId === programmeId)
+      ?.approvedVarietyIds ?? []
+  );
+}
+
+/** True when a persisted variety is on the programme's approved list. */
+export function specialtyVarietyApproved(
+  programmeId: string | undefined,
+  variety: string | undefined,
+  allowedVarietyIds?: readonly string[],
+): boolean {
+  if (typeof variety !== 'string' || variety.length === 0) return false;
+  const approved = specialtyApprovedVarietyIds(programmeId, allowedVarietyIds);
+  return approved.length === 0 || approved.includes(variety);
+}
+
 export function floristVarietyRecordMet(
   record: SpecialtyIdentityRecord,
+  programmeId?: string,
+  allowedVarietyIds?: readonly string[],
 ): boolean {
-  return (
-    typeof record.variety === 'string' &&
-    record.variety.length > 0 &&
-    record.varietyApproved !== false
+  if (typeof record.variety !== 'string' || record.variety.length === 0) {
+    return false;
+  }
+  if (record.varietyApproved !== true) return false;
+  return specialtyVarietyApproved(
+    programmeId,
+    record.variety,
+    allowedVarietyIds,
   );
 }
 
@@ -1164,21 +983,92 @@ export function isFlowerProgrammeCrop(cropId: string): boolean {
 }
 
 /**
+ * Crop ids a signed specialty programme is contracted to cover. Purpose: the
+ * harvest contract-gated factor and the elevator malting rail treat a signed
+ * specialty contract as an open buyer contract for its crop, and the programme
+ * table is the single mapping so no outlet hard-codes a second list. Owner:
+ * specialty-contracts. Sync: `allowedCropIds` wins when published; the fallback
+ * map covers programmes that omit the field.
+ */
+const SPECIALTY_PROGRAMME_CROP_IDS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  ip_corn: ['corn', 'corn_early'],
+  ip_soybean: ['soybean'],
+  malting_barley: ['barley'],
+  high_oleic_soybean: ['soybean'],
+  food_grade_oats: ['oats'],
+  food_grade_dry_bean: ['dry_bean'],
+  ip_sorghum: ['sorghum'],
+  sunflower_oil: ['sunflower'],
+  canola_oil: ['canola'],
+  ware_potato: ['potato'],
+  premium_alfalfa: ['alfalfa'],
+  fresh_pumpkin: ['pumpkin'],
+  florist_recurring: ['cut_flowers', 'sunflower_flowers'],
+};
+
+export function specialtyProgrammeCropIds(
+  programmeId: string,
+): readonly string[] {
+  const terms = SPECIALTY_PROGRAMME_TERMS.find(
+    (entry) => entry.programmeId === programmeId,
+  );
+  if (terms?.allowedCropIds !== undefined) return terms.allowedCropIds;
+  return SPECIALTY_PROGRAMME_CROP_IDS[programmeId] ?? [];
+}
+
+/** True when a programme's contract covers the named crop. */
+export function specialtyProgrammeCoversCrop(
+  programmeId: string,
+  cropId: string,
+): boolean {
+  const cropIds = specialtyProgrammeCropIds(programmeId);
+  if (cropIds.length === 0) return false;
+  if (cropIds.includes(cropId)) return true;
+  if (cropId === 'corn_early' && cropIds.includes('corn')) return true;
+  if (cropId === 'winter_wheat' && cropIds.includes('wheat')) return true;
+  return false;
+}
+
+/** True when a signed specialty contract covers the crop at harvest. */
+export function signedSpecialtyContractCoversCrop(
+  state: FarmState,
+  cropId: string,
+): boolean {
+  const contracts = signedSpecialtyContractsFor(state)?.contracts ?? [];
+  return contracts.some(
+    (contract) =>
+      contract.status === 'signed' &&
+      specialtyProgrammeCoversCrop(contract.programmeId, cropId),
+  );
+}
+
+/**
  * Identity evidence persisted on an IP field or lot. Tools fill these fields
  * from plant/settle actions; each gate is only as strong as the record kept.
  */
 export interface SpecialtyIdentityRecord {
   readonly programmeId?: string;
   readonly approvedSkuId?: string;
+  /** Signed specialty contract authorising certified seed production. */
+  readonly seedProductionContractId?: string;
   /** Named flower variety stamped by the cut/seed chain, never by a caller. */
   readonly variety?: string;
   readonly varietyApproved?: boolean;
   readonly isolationDistanceM?: number;
   readonly isolationRequiredM?: number;
   readonly neighbouringCrop?: string;
+  readonly isolationEvidence?: 'operator_survey';
+  readonly isolationSurveyedYearIndex?: number;
+  readonly isolationSurveyedDay?: number;
   readonly cleanoutHoursLogged?: number;
   readonly cleanoutHoursRequired?: number;
   readonly cleanoutEvidence?: CleanoutEvidenceState;
+  /** Persisted flower grade certificate (florist programme paperwork). */
+  readonly gradeCertificate?: string;
+  /** True when the lot was held in a serviceable flower cooler. */
+  readonly coolHoldingLogged?: boolean;
   readonly offTypePct?: number;
   readonly refugeAcres?: number;
   readonly refugeTotalAcres?: number;
@@ -1194,10 +1084,18 @@ export interface SpecialtyIdentityGates {
   readonly isolation: boolean;
   readonly cleanout: boolean;
   readonly cleanoutEvidence: CleanoutEvidenceState;
+  readonly gradeCertificate: boolean;
+  readonly coolHolding: boolean;
   readonly offType: boolean;
   readonly refuge: boolean;
   readonly audit: boolean;
   readonly allMet: boolean;
+}
+
+/** Optional market-derived facts the identity gates read when available. */
+export interface SpecialtyIdentityGateOptions {
+  /** Catalog variety ids for the lot's crop (overrides the terms list). */
+  readonly allowedVarietyIds?: readonly string[];
 }
 
 /**
@@ -1208,6 +1106,7 @@ export interface SpecialtyIdentityGates {
 export function specialtyIdentityGates(
   programmeId: string,
   record: SpecialtyIdentityRecord,
+  options: SpecialtyIdentityGateOptions = {},
 ): SpecialtyIdentityGates {
   const terms = SPECIALTY_PROGRAMME_TERMS.find(
     (entry) => entry.programmeId === programmeId,
@@ -1217,7 +1116,18 @@ export function specialtyIdentityGates(
   }
   const has = (documentId: string): boolean =>
     terms.documents.includes(documentId);
-  const varietyMet = !has('variety_record') || floristVarietyRecordMet(record);
+  const varietyMet =
+    !has('variety_record') ||
+    floristVarietyRecordMet(record, programmeId, options.allowedVarietyIds);
+  const isFlorist = isFloristProgramme(programmeId);
+  const gradeCertificate =
+    !isFlorist ||
+    !has('grade_certificate') ||
+    (typeof record.gradeCertificate === 'string' &&
+      record.gradeCertificate.length > 0 &&
+      record.gradeCertificate !== 'cull');
+  const coolHolding =
+    !isFlorist || !has('cool_holding_log') || record.coolHoldingLogged === true;
   // A corn_early hybrid variety is not ip_corn conforming on the seed-SKU
   // alias alone: the lot passes only when the filed off-type sample is inside
   // tolerance, so a cheaper hybrid cannot mint the premium on paperwork.
@@ -1256,10 +1166,10 @@ export function specialtyIdentityGates(
   const offType =
     !has('off_type_sample') ||
     (record.offTypePct !== undefined && offTypeToleranceMet(record.offTypePct));
-  const refugeRequired =
-    has('refuge_record') ||
-    record.refugeAcres !== undefined ||
-    record.refugeTotalAcres !== undefined;
+  // The refuge gate runs only for programmes whose terms require a refuge
+  // record; incidental refuge acreage on a lot from a programme with no
+  // refuge obligation must not gate its settlement.
+  const refugeRequired = has('refuge_record');
   const refuge =
     !refugeRequired ||
     (record.refugeAcres !== undefined &&
@@ -1273,17 +1183,159 @@ export function specialtyIdentityGates(
     isolation,
     cleanout,
     cleanoutEvidence,
+    gradeCertificate,
+    coolHolding,
     offType,
     refuge,
     audit,
   };
-  return { ...gates, allMet: Object.values(gates).every(Boolean) };
+  return {
+    ...gates,
+    allMet:
+      approvedSku &&
+      isolation &&
+      cleanout &&
+      gradeCertificate &&
+      coolHolding &&
+      offType &&
+      refuge &&
+      audit,
+  };
 }
 
 export function specialtyIdentityFailures(
   gates: SpecialtyIdentityGates,
 ): string[] {
-  return (Object.keys(gates) as (keyof SpecialtyIdentityGates)[]).filter(
-    (gate) => gate !== 'allMet' && !gates[gate],
-  );
+  const booleanGates = [
+    'approvedSku',
+    'isolation',
+    'cleanout',
+    'gradeCertificate',
+    'coolHolding',
+    'offType',
+    'refuge',
+    'audit',
+  ] as const;
+  return booleanGates.filter((gate) => gates[gate] !== true);
+}
+
+/**
+ * Published remediation tool per identity gate. Purpose: a failed gate must
+ * name a tool that can actually repair that gate; re-sampling alone never
+ * fixes an approved-SKU, isolation, cleanout or audit failure.
+ * Owner: specialty-contracts. Sync: every key is a member of
+ * `specialtyIdentityFailures`.
+ */
+export const SPECIALTY_GATE_ENABLING_TOOLS: Readonly<
+  Record<
+    | 'approvedSku'
+    | 'isolation'
+    | 'cleanout'
+    | 'gradeCertificate'
+    | 'coolHolding'
+    | 'offType'
+    | 'refuge'
+    | 'audit',
+    string
+  >
+> = {
+  approvedSku: 'order_input',
+  isolation: 'record_isolation',
+  cleanout: 'clean_implement',
+  gradeCertificate: 'sample_lot',
+  coolHolding: 'manage_storage',
+  offType: 'order_input',
+  refuge: 'order_input',
+  audit: 'order_input',
+};
+
+/** Per-gate remediation map for the failed gates only. */
+export function specialtyGateEnablingTools(
+  failed: readonly string[],
+): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const gate of failed) {
+    const tool =
+      SPECIALTY_GATE_ENABLING_TOOLS[
+        gate as keyof typeof SPECIALTY_GATE_ENABLING_TOOLS
+      ];
+    if (tool !== undefined) map[gate] = tool;
+  }
+  return map;
+}
+
+/** First failed gate's remediation tool, or null when nothing failed. */
+export function specialtyGateEnablingTool(
+  failed: readonly string[],
+): string | null {
+  const map = specialtyGateEnablingTools(failed);
+  const first = failed.find((gate) => map[gate] !== undefined);
+  return first === undefined ? null : (map[first] ?? null);
+}
+
+/**
+ * Geometry ceiling for a field-bound isolation survey: a measured isolation
+ * distance cannot exceed the field's longer boundary. Purpose: bounds an
+ * operator survey against state geometry instead of accepting any caller
+ * number. Owner: specialty-contracts.
+ */
+export function isolationGeometryCeilingM(field: {
+  readonly widthM: number;
+  readonly lengthM: number;
+}): number {
+  const ceiling = Math.max(field.widthM, field.lengthM);
+  return Number.isFinite(ceiling) && ceiling > 0 ? ceiling : 0;
+}
+
+/** One published specialty-delivery deadline derived from a signed contract. */
+export interface SpecialtyDeadline {
+  readonly id: string;
+  readonly kind: 'specialty_delivery';
+  readonly dueYearIndex: number;
+  readonly dueDay: number;
+  readonly daysUntil: number;
+  readonly amountCents: number | null;
+  readonly enablingTool: 'settle_specialty_contract';
+}
+
+/**
+ * Deadlines for unsettled signed specialty contracts. Purpose: one engine
+ * helper owns the contract-delivery projection so the observation deadline
+ * wall and the tool readout cannot drift. Owner: specialty-contracts. Sync:
+ * `amountCents` prices the committed premium; null when no quantity was
+ * committed at signing.
+ */
+export function specialtyContractDeadlines(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
+): SpecialtyDeadline[] {
+  const contracts = signedSpecialtyContractsFor(state)?.contracts ?? [];
+  return contracts
+    .filter(
+      (contract) =>
+        contract.status === 'signed' &&
+        contract.settledLotIds.length === 0 &&
+        contract.deliveryYearIndex !== undefined &&
+        contract.deliveryDay !== undefined,
+    )
+    .map((contract) => {
+      const premium = clampIpPremiumCentsPerBu(contract.premiumCentsPerBu ?? 0);
+      const amountCents =
+        contract.committedQuantity === undefined
+          ? null
+          : Math.round(contract.committedQuantity * premium);
+      return {
+        id: `specialty:delivery:${contract.id}`,
+        kind: 'specialty_delivery' as const,
+        dueYearIndex: contract.deliveryYearIndex as number,
+        dueDay: contract.deliveryDay as number,
+        daysUntil:
+          ((contract.deliveryYearIndex as number) - yearIndex) * 365 +
+          (contract.deliveryDay as number) -
+          day,
+        amountCents,
+        enablingTool: 'settle_specialty_contract' as const,
+      };
+    });
 }

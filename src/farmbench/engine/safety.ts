@@ -1,5 +1,6 @@
 /** Evaluates safety risks and computes incidents or mitigation effects for farm work. */
 import { match } from 'ts-pattern';
+import { uniqueNoticeId } from '../core/ids.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -211,7 +212,10 @@ export function recordSafetyIncident(
     notices: [
       ...state.notices,
       {
-        id: `NOTICE-SAFETY-${state.clock.yearIndex}-${state.clock.day}-${incidents}`,
+        id: uniqueNoticeId(
+          `NOTICE-SAFETY-${state.clock.yearIndex}-${state.clock.day}-${incidents}`,
+          state.notices,
+        ),
         day: state.clock.day,
         yearIndex: state.clock.yearIndex,
         phase: state.clock.phase,
@@ -284,8 +288,25 @@ export function scheduleSafetyInspection(
       'inspection due year must be a non-negative safe integer',
     );
   }
+  // One inspection booking per crop year: a completed marker or any pending
+  // item for the same year makes a second booking a zero-cost no-op.
+  if (
+    (state.programsState?.applications ?? []).includes(
+      safetyInspectionMarker(yearIndex),
+    )
+  ) {
+    return state;
+  }
+  if (
+    state.scheduled.some(
+      (item) =>
+        item.kind === 'safety_inspection' &&
+        (item.dueYearIndex ?? yearIndex) === yearIndex,
+    )
+  ) {
+    return state;
+  }
   const id = `SAFETY-INSPECT-${yearIndex}-${dueDay}`;
-  if (state.scheduled.some((item) => item.id === id)) return state;
   return {
     ...state,
     scheduled: [
@@ -351,6 +372,53 @@ export function completeSafetyInspection(
         message: `Safety inspection ${itemId} completed`,
       },
     ],
+  };
+}
+
+/** Agent-visible inspection state derived from completion markers and schedule. */
+export function safetyInspectionStatus(state: FarmState): {
+  readonly due: boolean;
+  readonly completedThisYear: boolean;
+  readonly lastInspectionYearIndex: number | null;
+  readonly lastInspectionDay: number | null;
+  readonly pendingItemId: string | null;
+  readonly intervalDays: number;
+} {
+  const years = (state.programsState?.applications ?? [])
+    .filter((entry) => entry.startsWith('safety_inspection_done:'))
+    .map((entry) => Number(entry.slice('safety_inspection_done:'.length)))
+    .filter((year) => Number.isSafeInteger(year) && year >= 0);
+  const lastInspectionYearIndex =
+    years.length === 0 ? null : Math.max(...years);
+  const lastInspectionNotice =
+    lastInspectionYearIndex === null
+      ? undefined
+      : [...state.notices]
+          .reverse()
+          .find(
+            (notice) =>
+              notice.code === 'SAFETY_INSPECTION_DONE' &&
+              notice.yearIndex === lastInspectionYearIndex,
+          );
+  const lastInspectionDay =
+    lastInspectionYearIndex === null ? null : (lastInspectionNotice?.day ?? 0);
+  const pending = state.scheduled.find(
+    (item) =>
+      item.kind === 'safety_inspection' &&
+      (item.dueYearIndex ?? state.clock.yearIndex) === state.clock.yearIndex,
+  );
+  return {
+    due: safetyInspectionDue({
+      lastInspectionDay,
+      lastInspectionYearIndex,
+      clockDay: state.clock.day,
+      clockYearIndex: state.clock.yearIndex,
+    }),
+    completedThisYear: years.includes(state.clock.yearIndex),
+    lastInspectionYearIndex,
+    lastInspectionDay,
+    pendingItemId: pending?.id ?? null,
+    intervalDays: SAFETY_INSPECTION_INTERVAL_DAYS,
   };
 }
 

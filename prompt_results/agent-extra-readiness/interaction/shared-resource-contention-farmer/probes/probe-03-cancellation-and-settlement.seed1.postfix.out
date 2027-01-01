@@ -1,0 +1,150 @@
+{
+  "seed": "1",
+  "enterpriseFields": {
+    "F001": 40,
+    "F-002": 35
+  },
+  "baseline": {
+    "week0": {
+      "weekIndex": 0,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "cashCents": 10000000
+  },
+  "bookings": {
+    "enterpriseA": {
+      "code": "OK",
+      "bookingId": "CONTRACTOR-till-0-F-001-3-1",
+      "lockedCostCents": 103600,
+      "advertisedPenaltyCents": 25900,
+      "cancellationPct": 0.25
+    },
+    "enterpriseB": {
+      "code": "OK",
+      "bookingId": "CONTRACTOR-till-0-F-002-3-1",
+      "lockedCostCents": 100100,
+      "advertisedPenaltyCents": 25025,
+      "cancellationPct": 0.25
+    },
+    "week0AfterBookings": {
+      "weekIndex": 0,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 12,
+      "remainingCapacityPct": 24.47,
+      "availableCrewDays": 6,
+      "quotedRateCents": 3300
+    },
+    "cashAfterBookings": 10000000
+  },
+  "cancellations": {
+    "enterpriseA": {
+      "code": "OK",
+      "data": {
+        "bookingId": "CONTRACTOR-till-0-F-001-3-1",
+        "service": "till",
+        "fieldId": "F-001",
+        "lockedCostCents": 103600,
+        "penaltyCents": 25900,
+        "cancellationPct": 0.25
+      }
+    },
+    "enterpriseB": {
+      "code": "OK",
+      "data": {
+        "bookingId": "CONTRACTOR-till-0-F-002-3-1",
+        "service": "till",
+        "fieldId": "F-002",
+        "lockedCostCents": 100100,
+        "penaltyCents": 25025,
+        "cancellationPct": 0.25
+      }
+    },
+    "cashDeltaCents": -50925,
+    "expectedPenaltySumCents": 50925,
+    "week0AfterCancel": {
+      "weekIndex": 0,
+      "seededBookedCrewDays": 4,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 37.53,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "reCancelSameId": {
+      "code": "UNKNOWN_BOOKING",
+      "data": {
+        "bookingId": "CONTRACTOR-till-0-F-001-3-1",
+        "cashBeforeCents": 9949075,
+        "cashAfterCents": 9949075
+      }
+    }
+  },
+  "settlementAndWeeklyRelease": {
+    "booking": {
+      "code": "OK",
+      "bookingId": "CONTRACTOR-till-0-F-001-3-2",
+      "lockedCostCents": 103600
+    },
+    "beforeSettle": {
+      "cashCents": 9949075,
+      "score": 44,
+      "week0": {
+        "weekIndex": 0,
+        "seededBookedCrewDays": 4,
+        "bookedCrewDays": 8,
+        "remainingCapacityPct": 30.71,
+        "availableCrewDays": 7,
+        "quotedRateCents": 2860
+      }
+    },
+    "advanceResults": [
+      "OK@day2",
+      "OK@day3",
+      "OK@day4"
+    ],
+    "settledNotices": [
+      {
+        "code": "CONTRACTOR_BOOKING_FORFEITED",
+        "message": "Contractor booking CONTRACTOR-till-0-F-001-3-1 cancelled: 25900c forfeited (25%) and contractor standing -3"
+      },
+      {
+        "code": "CONTRACTOR_BOOKING_FORFEITED",
+        "message": "Contractor booking CONTRACTOR-till-0-F-002-3-1 cancelled: 25025c forfeited (25%) and contractor standing -3"
+      },
+      {
+        "code": "CONTRACTOR_BOOKING_SETTLED",
+        "message": "Contractor booking CONTRACTOR-till-0-F-001-3-2 settled for 103600c"
+      }
+    ],
+    "afterSettle": {
+      "day": 4,
+      "cashCents": 9352408,
+      "score": 46,
+      "week0": {
+        "weekIndex": 0,
+        "seededBookedCrewDays": 4,
+        "bookedCrewDays": 8,
+        "remainingCapacityPct": 30.96,
+        "availableCrewDays": 8,
+        "quotedRateCents": 2860
+      },
+      "scheduledContractorBookings": []
+    },
+    "sameWeekRebookAfterSettlement": {
+      "code": "OK",
+      "crewDays": 4,
+      "lockedCostCents": 114400,
+      "week0After": {
+        "weekIndex": 0,
+        "seededBookedCrewDays": 4,
+        "bookedCrewDays": 12,
+        "remainingCapacityPct": 24.08,
+        "availableCrewDays": 6,
+        "quotedRateCents": 3300
+      }
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+ "truckMachineId": "grain_truck_25t",
+ "get_action_capacity": {
+  "trucks": 1,
+  "boundMachines": 1,
+  "schedulableMachines": 9,
+  "active": 1
+ },
+ "observation_capacity": {
+  "truckSlots": 1,
+  "truckSlotsBound": 1,
+  "truckSlotsFree": 0
+ },
+ "truthView": {
+  "crewHours": 5.66,
+  "choreReserveHours": 0,
+  "slots": 1,
+  "dispatchSlots": 0
+ },
+ "dispatchSecondHaulStatus": "queued",
+ "dispatchSecondHaulPausedReason": null
+}

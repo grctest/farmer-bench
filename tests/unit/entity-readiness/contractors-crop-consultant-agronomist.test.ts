@@ -1,6 +1,7 @@
 /** Acceptance regressions for crop consultant / agronomist fixes (AGRO-001..AGRO-010). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { advisorStandingReport } from '../../../src/farmbench/engine/advisories.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
@@ -10,6 +11,7 @@ import {
   consultationIsFresh,
   consultationsFor,
   consultEnablingTool,
+  DUPLICATE_BRIEF_WINDOW_DAYS,
   MAX_CONSULTATIONS,
   MAX_CONSULTS_PER_SPECIALIST,
   requestConsultation,
@@ -17,6 +19,7 @@ import {
   STALE_ADVICE_DAYS,
 } from '../../../src/farmbench/engine/consultation.ts';
 import { adviceSource } from '../../../src/farmbench/engine/info-network.ts';
+import { adviceOwnerHoursToday } from '../../../src/farmbench/engine/market-advice.ts';
 import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   COUNTERPARTY,
@@ -196,13 +199,33 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     });
     expect(second.code).toBe('OK');
     expect(dataOf(second)['cleared']).toBe(true);
-    expect(consultationsFor(second.state)[0]?.secondOpinion?.cleared).toBe(
-      true,
+    const opinion = consultationsFor(second.state)[0]?.secondOpinion;
+    expect(opinion?.cleared).toBe(true);
+    expect(opinion?.sourceId).toBe('extension_bulletin');
+    // The free extension-bulletin opinion carries its published 3-day lag.
+    expect(opinion?.eligibleDay).toBe(resolved.clock.day + 3);
+    expect(sprayThresholdBlock(second.state, fieldId)?.code).toBe(
+      'BELOW_ACTION_THRESHOLD',
     );
-    expect(sprayThresholdBlock(second.state, fieldId)).toBeNull();
-    expect(consultationsFor(second.state)[0]?.secondOpinion?.sourceId).toBe(
-      'extension_bulletin',
+    const eligible: FarmState = {
+      ...second.state,
+      clock: clockOn(
+        second.state,
+        opinion?.eligibleYearIndex ?? 0,
+        opinion?.eligibleDay ?? 1,
+      ),
+    };
+    expect(sprayThresholdBlock(eligible, fieldId)).toBeNull();
+    const clearedAlert = consultationAlerts(eligible).find(
+      (item) => item.id === `consult:${reply?.id}:advice`,
     );
+    expect(clearedAlert?.enablingTool).toBe('spray_field');
+    expect(clearedAlert?.message).toContain('verification cleared');
+    const again = invoke('manage_consultation', eligible, {
+      action: 'resolve_second_opinion',
+      id: reply?.id,
+    });
+    expect(again.code).toBe('PRECONDITION_FAILED');
   });
 
   test('AGRO-001 negative: forged advice args and stale replies cannot clear a real hold', async () => {
@@ -375,7 +398,12 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
   test('AGRO-004 negative: a caller-supplied suggestion cannot bypass the spray gate', async () => {
     const booked = book(await base(), SHORT_BRIEF);
     if (booked.code !== 'OK') throw new Error('booking failed');
-    const gated = sownField(settle(booked.state));
+    // Remove neighbour drift so the weather gate cannot pre-empt the spray
+    // threshold gate this test is isolating.
+    const gated = {
+      ...sownField(settle(booked.state)),
+      neighbours: [],
+    };
     const fieldId = gated.fields[0]?.id ?? '';
     const result = invoke('spray_field', gated, {
       fieldId,
@@ -439,7 +467,10 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
 
   test('AGRO-006 positive: request_consultation redirects to the single tool', async () => {
     const alias = findTool('request_consultation');
-    expect(alias).toBe(findTool('manage_consultation'));
+    expect(alias).toBeDefined();
+    expect(alias?.name).toBe('request_consultation');
+    expect(alias?.action).toBe('request');
+    expect(alias?.invoke).toBeDefined();
     const booked = invoke('request_consultation', await base(), {
       action: 'request',
       specialistId: 'agronomist',
@@ -609,5 +640,320 @@ describe('contractors/crop-consultant-agronomist entity-readiness fixes', () => 
     expect(rejected.state.ledger.postings).toHaveLength(
       late.ledger.postings.length,
     );
+  });
+
+  test('AGRO-01 negative: an uncleared reply still points at resolve_second_opinion', async () => {
+    const booked = book(await base(), SHORT_BRIEF);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const resolved = settle(booked.state);
+    const id = consultationsFor(resolved)[0]?.id ?? '';
+    const alert = consultationAlerts(resolved).find(
+      (item) => item.id === `consult:${id}:advice`,
+    );
+    expect(alert?.enablingTool).toBe(
+      'manage_consultation action=resolve_second_opinion',
+    );
+    expect(alert?.message).toContain('seek_second_opinion');
+  });
+
+  test('AGRO-02 positive: free second opinion charges owner hours and cannot re-roll by day', async () => {
+    const baseline = await base();
+    const hoursBefore = adviceOwnerHoursToday(baseline);
+    let failed: FarmState | undefined;
+    let failedId = '';
+    let failedSeed = '';
+    for (let index = 0; index < 60 && failed === undefined; index += 1) {
+      const seed = `agro-second-${index}`;
+      const booked = book(await base(), SHORT_BRIEF, seed);
+      if (booked.code !== 'OK') throw new Error('booking failed');
+      const resolved = settle(booked.state, seed);
+      const id = consultationsFor(resolved)[0]?.id ?? '';
+      const result = invoke(
+        'manage_consultation',
+        resolved,
+        { action: 'resolve_second_opinion', id },
+        seed,
+      );
+      if (result.code !== 'OK') continue;
+      const opinion = consultationsFor(result.state)[0]?.secondOpinion;
+      expect(adviceOwnerHoursToday(result.state)).toBeCloseTo(
+        hoursBefore + 0.25,
+        5,
+      );
+      expect(opinion?.eligibleDay).toBe(resolved.clock.day + 3);
+      if (opinion?.cleared === false) {
+        failed = result.state;
+        failedId = id;
+        failedSeed = seed;
+      }
+    }
+    expect(failed).toBeDefined();
+    if (failed === undefined) return;
+    const firstConfidence =
+      consultationsFor(failed)[0]?.secondOpinion?.confidence;
+    const nextDay: FarmState = {
+      ...failed,
+      clock: clockOn(failed, failed.clock.yearIndex, failed.clock.day + 1),
+    };
+    const retry = invoke(
+      'manage_consultation',
+      nextDay,
+      { action: 'resolve_second_opinion', id: failedId },
+      failedSeed,
+    );
+    expect(retry.code).toBe('OK');
+    expect(consultationsFor(retry.state)[0]?.secondOpinion?.confidence).toBe(
+      firstConfidence,
+    );
+  });
+
+  test('AGRO-02 negative: an out-of-hours second opinion refuses without writing state', async () => {
+    const booked = book(await base(), SHORT_BRIEF);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const resolved = settle(booked.state);
+    const id = consultationsFor(resolved)[0]?.id ?? '';
+    const exhausted: FarmState = {
+      ...resolved,
+      extendedSystems: {
+        ...resolved.extendedSystems,
+        infoNetwork: {
+          ...(resolved.extendedSystems?.infoNetwork ?? { rumours: 0 }),
+          adviceOwnerHoursToday: 16,
+        },
+      },
+    };
+    const result = invoke('manage_consultation', exhausted, {
+      action: 'resolve_second_opinion',
+      id,
+    });
+    expect(result.code).toBe('NO_OPERATOR');
+    expect(consultationsFor(result.state)[0]?.secondOpinion).toBeUndefined();
+    expect(result.state).toEqual(exhausted);
+  });
+
+  test('AGRO-03 positive: standing publishes no inert price/terms and the info-source standing is read', async () => {
+    const fresh = await base();
+    const before = advisorStandingReport(fresh, 'crop_consultant');
+    const booked = book(fresh);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const status = dataOf(
+      invoke('manage_consultation', booked.state, { action: 'status' }),
+    );
+    const standing = status['cropConsultantStanding'] as Record<
+      string,
+      unknown
+    >;
+    expect(standing).toMatchObject({ score: before.score + 1 });
+    expect(standing).not.toHaveProperty('price');
+    expect(standing).not.toHaveProperty('terms');
+    expect(consultationsFor(booked.state)[0]?.costCents).toBe(15_000);
+    // The crop_consultant reputation key written on booking is read by the
+    // info network's advisor standing report.
+    const after = advisorStandingReport(booked.state, 'crop_consultant');
+    expect(after.score).toBe(before.score + 1);
+    expect(after.counterpartyId).toBe(COUNTERPARTY.cropConsultant);
+  });
+
+  test('AGRO-04 positive: a conflicted confident reply keeps its pre-rewrite intent and surfaces it after clearance', async () => {
+    let resolved: FarmState | undefined;
+    let seedUsed = '';
+    for (let index = 0; index < 60 && resolved === undefined; index += 1) {
+      const seed = `agro-conflict-${index}`;
+      const booked = book(await base(), LONG_BRIEF, seed);
+      if (booked.code !== 'OK') throw new Error('booking failed');
+      const candidate = settle(booked.state, seed);
+      const record = consultationsFor(candidate)[0];
+      if (
+        record?.suggestion === 'seek_second_opinion' &&
+        record.recommendedSuggestion !== undefined
+      ) {
+        resolved = candidate;
+        seedUsed = seed;
+      }
+    }
+    expect(resolved).toBeDefined();
+    if (resolved === undefined) return;
+    const record = consultationsFor(resolved)[0];
+    expect(['treat', 'change_plan']).toContain(record?.recommendedSuggestion);
+    const id = record?.id ?? '';
+    // Find a seed that clears the second opinion.
+    let cleared: FarmState | undefined;
+    for (let index = 0; index < 60 && cleared === undefined; index += 1) {
+      const result = invoke(
+        'manage_consultation',
+        resolved,
+        { action: 'resolve_second_opinion', id },
+        `${seedUsed}-clear-${index}`,
+      );
+      if (result.code !== 'OK') continue;
+      const opinion = consultationsFor(result.state)[0]?.secondOpinion;
+      if (opinion?.cleared === true) {
+        const eligible: FarmState = {
+          ...result.state,
+          clock: clockOn(
+            result.state,
+            opinion.eligibleYearIndex ?? 0,
+            opinion.eligibleDay ?? 1,
+          ),
+        };
+        const alert = consultationAlerts(eligible).find(
+          (item) => item.id === `consult:${id}:advice`,
+        );
+        expect(alert?.enablingTool).toBe(
+          record?.recommendedSuggestion === 'change_plan'
+            ? 'record_crop_plan'
+            : 'spray_field',
+        );
+        cleared = result.state;
+      }
+    }
+    expect(cleared).toBeDefined();
+  });
+
+  test('AGRO-04 negative: a fresh conflicted reply never presents a confident treat', async () => {
+    const booked = book(await base());
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const resolved = settle(booked.state);
+    const record = consultationsFor(resolved)[0];
+    expect(record?.conflictOfInterest).toBe(true);
+    expect(record?.suggestion).not.toBe('treat');
+    expect(record?.suggestion).not.toBe('change_plan');
+  });
+
+  test('AGRO-05 positive: a field-scoped consult only holds the scoped field', async () => {
+    const fresh = await base();
+    const first = fresh.fields[0];
+    if (first === undefined) throw new Error('no starting field');
+    const fieldA = first.id;
+    const fieldB = 'F-B-SCOPE';
+    const withScope: FarmState = {
+      ...fresh,
+      fields: [
+        {
+          ...first,
+          cropStand: {
+            cropId: 'corn',
+            plantingYear: fresh.clock.yearIndex,
+            plantingDay: 1,
+            stage: 'V4',
+          } as unknown as CropStand,
+          scoutingHistory: [
+            {
+              id: 'SCOUT-A',
+              yearIndex: fresh.clock.yearIndex,
+              day: fresh.clock.day,
+              pressure: 0.8,
+              uncertainty: 0.1,
+              source: 'walk' as const,
+              treatment: {
+                treat: true,
+                economicThreshold: 0.5,
+                currentPressure: 0.8,
+                profileId: 'pest',
+              },
+            },
+          ],
+        },
+        {
+          ...first,
+          id: fieldB,
+          cropStand: {
+            cropId: 'corn',
+            plantingYear: fresh.clock.yearIndex,
+            plantingDay: 1,
+            stage: 'V4',
+          } as unknown as CropStand,
+          scoutingHistory: [
+            {
+              id: 'SCOUT-B',
+              yearIndex: fresh.clock.yearIndex,
+              day: fresh.clock.day,
+              pressure: 0.8,
+              uncertainty: 0.1,
+              source: 'walk' as const,
+              treatment: {
+                treat: true,
+                economicThreshold: 0.5,
+                currentPressure: 0.8,
+                profileId: 'pest',
+              },
+            },
+          ],
+        },
+      ],
+      neighbours: [],
+    };
+    const scoped = withRecord(
+      withScope,
+      syntheticRecord(withScope, {
+        id: 'CONSULT-SCOPE-A',
+        fieldId: fieldA,
+        suggestion: 'seek_second_opinion',
+        confidence: 0.5,
+      }),
+    );
+    const blockA = sprayThresholdBlock(scoped, fieldA);
+    expect(blockA?.code).toBe('BELOW_ACTION_THRESHOLD');
+    expect(blockA?.data['consultId']).toBe('CONSULT-SCOPE-A');
+    expect(sprayThresholdBlock(scoped, fieldB)).toBeNull();
+    const unscoped = withRecord(
+      withScope,
+      syntheticRecord(withScope, {
+        id: 'CONSULT-UNSCOPED',
+        suggestion: 'seek_second_opinion',
+        confidence: 0.5,
+      }),
+    );
+    expect(sprayThresholdBlock(unscoped, fieldA)?.code).toBe(
+      'BELOW_ACTION_THRESHOLD',
+    );
+    expect(sprayThresholdBlock(unscoped, fieldB)?.code).toBe(
+      'BELOW_ACTION_THRESHOLD',
+    );
+  });
+
+  test('AGRO-05 negative: the request schema accepts fieldId and stores it', async () => {
+    const fresh = await base();
+    const fieldId = fresh.fields[0]?.id ?? '';
+    const booked = invoke('manage_consultation', fresh, {
+      action: 'request',
+      specialistId: 'agronomist',
+      topic: 'crop',
+      brief: LONG_BRIEF,
+      fieldId,
+    });
+    expect(booked.code).toBe('OK');
+    expect(consultationsFor(booked.state)[0]?.fieldId).toBe(fieldId);
+    const tool = findTool('manage_consultation');
+    if (tool === undefined) throw new Error('missing tool');
+    expect(JSON.stringify(tool.inputSchema)).toContain('fieldId');
+  });
+
+  test('AGRO-06 positive: duplicate-brief rejection names the retry day and a stale reply can be re-asked', async () => {
+    const booked = book(await base());
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const duplicate = invoke('manage_consultation', booked.state, {
+      action: 'request',
+      specialistId: 'agronomist',
+      topic: 'crop',
+      brief: LONG_BRIEF,
+    });
+    expect(duplicate.code).toBe('DUPLICATE_CONSULT');
+    const payload = dataOf(duplicate);
+    expect(payload['existingId']).toBe(consultationsFor(booked.state)[0]?.id);
+    expect(payload['windowDays']).toBe(DUPLICATE_BRIEF_WINDOW_DAYS);
+    expect(typeof payload['retryDay']).toBe('number');
+    const staleDay = booked.state.clock.day + DUPLICATE_BRIEF_WINDOW_DAYS + 1;
+    const later: FarmState = {
+      ...booked.state,
+      clock: clockOn(booked.state, booked.state.clock.yearIndex, staleDay),
+    };
+    const reask = invoke('manage_consultation', later, {
+      action: 'request',
+      specialistId: 'agronomist',
+      topic: 'crop',
+      brief: LONG_BRIEF,
+    });
+    expect(reask.code).toBe('OK');
   });
 });

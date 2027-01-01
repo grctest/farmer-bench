@@ -92,3 +92,50 @@ opening `buildStartingState(catalog)`, horizon 365 days / 1,460 ticks.
 - Verdict basis: source-verified defects TMR-01/02/03/04/05/06/08 and the
   evidence gap TMR-07; overall **Partially functional**.
 
+
+---
+
+# Post-implementation verification (2027-01-01)
+
+All commands run from `/workspace/farmer-bench` on the current working tree.
+Only narrow, targeted checks were run (per run instructions).
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/input-tmr-ration.test.ts` | **11 pass, 0 fail** (46 expect calls) — new TMR regression suite |
+| `bun test tests/unit/entity-readiness/equipment-tmr-mixer.test.ts tests/ration-copper-safety.test.ts` | **27 pass, 0 fail** (137 expect calls) |
+| `bun test tests/unit/engine/enh-slice-01b.test.ts tests/unit/engine/automation-effects-model.test.ts` | **17 pass, 0 fail** (80 expect calls) |
+| `bun test tests/dairy-observation.test.ts` | **7 pass, 0 fail** (38 expect calls) |
+| `bun prompt_results/entity-readiness/input/tmr-ration/probes/tmr-economics-probe.ts` | JSON arm results, see below |
+| `bunx biome check tests/unit/entity-readiness/input-tmr-ration.test.ts prompt_results/entity-readiness/input/tmr-ration/probes/tmr-economics-probe.ts` | 2 warnings, 0 errors |
+
+Pre-existing, unrelated failures observed on the same tree (not caused by this
+entity): `tests/unit/engine/livestock-husbandry-rewards.test.ts` (2 failures:
+`cattle mineral fed to sheep books the dose and poisons on a curve` —
+`manage_livestock action=minerals` now returns `COPPER_TOXICITY` instead of
+`OK`; `cold brooders smother chicks` — head 300 not < 300),
+`tests/unit/engine/livestock-nutrition-water.test.ts` (1 failure:
+`a urea lot zeroes the usable ration`), and a concurrent edit to
+`src/farmbench/engine/water-rights.ts` temporarily breaking import of several
+suite files (`FROST_CROP_HARDINESS_C` used before initialization). These are
+outside this report's scope and were left to their owning workers.
+
+## Fixed-seed economics lens output (14-night short form)
+
+`seed: farmbench-tmr-ration-audit-01`, opening `buildStartingState(catalog)`,
+all arms own the same `tmr_mixer` (capital cancels).
+
+| Arm | Milk units | NAV delta (c) | Milk value (c) | Total value delta (c) | Health % | Top-dress |
+|---|---|---|---|---|---|---|
+| complete (4 components) | 574.97 | 81,182 | 10,924 | 92,106 | 90.8 | true |
+| label-only (0.75) | 479.14 | 70,961 | 9,104 | 80,065 | 90.4 | true |
+| hay control | 435.59 | 78,576 | 8,276 | 86,852 | 90.4 | false |
+
+Negatives: `mixWithoutFeedStampsTopDress: false`,
+`mixedLotCalibrationDebitPct: 0.1`, `calibratedDebitPct: 0`.
+
+The complete-TMR arm is ahead of the hay control on milk volume and NAV delta,
+and ahead of the label-only arm on both, confirming the published completeness
+haircut and the top-dress are consequential.

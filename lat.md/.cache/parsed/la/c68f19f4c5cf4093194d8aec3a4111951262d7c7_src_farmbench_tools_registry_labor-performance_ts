@@ -1,2 +1,2 @@
-v6:07dfc010a9d4dc710d1aeaff473ef2d6749c755f
-{"path":"src/farmbench/tools/registry/labor-performance.ts","symbols":[{"name":"laborPerformanceToolEntries","kind":"const","startLine":20,"endLine":162,"signature":"const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.4611279999953695,"hashMs":0.022189999996044207,"cacheReadMs":2.6186779999989085,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.9155089999985648}}
+v6:0ba5fcb2e429ad7a7d98eb29319cd3b4e07bbe9f
+{"path":"src/farmbench/tools/registry/labor-performance.ts","symbols":[{"name":"laborPerformanceToolEntries","kind":"const","startLine":22,"endLine":184,"signature":"const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":0.8308699999979581,"hashMs":0.021280000000842847,"cacheReadMs":1.504149000000325,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.0424990000028629}}

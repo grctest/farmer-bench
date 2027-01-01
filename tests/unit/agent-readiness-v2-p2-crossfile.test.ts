@@ -140,6 +140,7 @@ describe('cow F15/L1/F18/F20', () => {
             condition: 100,
             engineHours: null,
             resaleValueCents: 0,
+            parlorStalls: 24,
             availableYearIndex: base.clock.yearIndex,
             availableDay: base.clock.day + 10,
           },

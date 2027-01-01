@@ -76,3 +76,25 @@ The anchors named in prompt §3 were checked in the current tree (file presence 
 ## Explicit non-re-probed statement
 
 No runtime probe, fixed-seed dispatcher call, tests, lint, typecheck, `lat check`, full check or live provider was executed in this pass. Every runtime-behaviour claim is derived from the source tree and labelled `source-verified`; the economic result is reported as **not re-probed**.
+
+## Implementation verification (2026-12-30)
+
+The observations above are the original audit's 2026-12-29 record. The following were re-checked and resolved by the implementation pass; original evidence above is retained as history.
+
+- `lat.md/livestock-systems.md` `collect_eggs` wording vs `registry/species-husbandry.ts`: the tool description now says it "collects eggs into one saleable egg lot; once per day" (F-08 verified).
+- `collect_eggs` withdrawal parity: `collectLivestock` now runs `checkLivestockSaleAllowed` for eggs and returns `WITHDRAWAL_BLOCKED` (F-06 verified).
+- Egg cold-chain reachability: `manage_storage action=hold_eggs` now stamps `storageQuality.holdingTempC` so the 7/14-day warm branch is reachable (F-03 verified).
+- `tests/unit/w4-poultry.test.ts:92`: updated to expect the implemented `productUnits` draw and to assert the created `EGG-CHORE` lot quantity (F-12 verified).
+- F-04 (`nextLayerShellQualityPct` in `poultry.ts` and Night wiring in `livestock-tick.ts`) and F-05 (`domainObservationAlerts` / `herdDecisionProjection` species-derived daily needs) were already present in the current tree and are now covered by lockdown regressions.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/layer-eggs-consequences.test.ts` | **18 pass, 0 fail** |
+| `bun test tests/unit/w4-poultry.test.ts tests/unit/r83-agent3-egg-cold-chain.test.ts` | **13 pass, 0 fail** |
+| `bun test tests/unit/w4-poultry.test.ts tests/unit/r83-agent3-egg-cold-chain.test.ts tests/unit/engine/species-husbandry.test.ts tests/unit/engine/poultry.test.ts tests/unit/entity-readiness/animals-layer-hen.test.ts tests/unit/layer-eggs-consequences.test.ts` | **76 pass, 1 fail** — the fail is pre-existing `LH-05 spent-hen salvage price is authoritative` (`expected 150, received 154`) in `animals-layer-hen.test.ts`, outside the changed files |
+| `bunx biome check src/farmbench/engine/species-husbandry.ts src/farmbench/engine/poultry.ts src/farmbench/tools/livestock/registry-livestock.ts src/farmbench/tools/livestock/registry-livestock-sales.ts src/farmbench/tools/registry/storage.ts src/farmbench/tools/tool-codes.ts src/farmbench/engine/state/storage-state.ts tests/unit/layer-eggs-consequences.test.ts tests/unit/w4-poultry.test.ts` | **0 errors**, 10 pre-existing warnings |
+| `bun run types` (`tsc --noEmit`) | **Failed (out of memory)** — the background run terminated after ~17m39s with `FATAL ERROR: Ineffective mark-compacts near heap limit Allocation failed - JavaScript heap out of memory`; a scoped invocation also timed out at 180 s. This tree has 13 183 `src` + 1 298 test TypeScript files. No TypeScript diagnostics were emitted before the abort; `bun build` transpiled the touched module graph successfully and Bun's test runner executed the new suite against the changed code. |
+
+Golden/reference artifacts were not regenerated. The new egg-collection ledger entry (F-02), contamination stamps (F-01), and `hold_eggs` action (F-03) are behavior changes that can move golden/reference comparisons; any such stale artifact is intentionally not regenerated and comparability impact is recorded here.

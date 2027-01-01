@@ -1,0 +1,157 @@
+{
+  "seed": "1",
+  "crpDoubleDip": {
+    "enrollCode": "OK",
+    "plantCode": "OK",
+    "plantData": {
+      "id": "WO-001",
+      "operation": "plant",
+      "fieldId": "F-002",
+      "acres": 35,
+      "enterpriseId": "F-002",
+      "domain": "crop",
+      "machineId": "row_crop_tractor_150",
+      "operatorId": "W-owner",
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 4,
+      "status": "active",
+      "progressPct": 0,
+      "totalDistanceKm": 24.532,
+      "remainingDistanceKm": 24.532,
+      "areaRateAcH": 5,
+      "startedTick": 4,
+      "lastProgressTick": 4,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "plant_crop",
+        "cropId": "oats",
+        "seedUnits": 150,
+        "seedUnit": "bu/ac",
+        "populationFactor": 1,
+        "trafficOverride": true,
+        "seedQuality": 0.65157875,
+        "seedSettlementRequired": true,
+        "seedInventoryRequired": true,
+        "seedExpenseCents": 6075,
+        "seedFrostGated": false
+      },
+      "trafficOverride": true,
+      "configuredAttachmentId": "planter_8row",
+      "powerUnitId": "row_crop_tractor_150",
+      "workOrderId": "WO-001",
+      "workOrderStatus": "active",
+      "seedCostCents": 6075,
+      "seedSource": "inventory",
+      "seedbedWetnessFactor": 1,
+      "downforceWetnessFactor": 1.0424888888888888,
+      "rankedVarieties": [
+        {
+          "id": "oats_1100gdd",
+          "cropId": "oats",
+          "expectedYieldFactor": 1,
+          "coldRiskFactor": 0.11,
+          "reason": "maturity fits remaining season",
+          "source": "catalog"
+        },
+        {
+          "id": "oats-1100gdd",
+          "cropId": "oats",
+          "expectedYieldFactor": 0.992,
+          "coldRiskFactor": 0.017,
+          "reason": "full-season potential retained",
+          "source": "engine"
+        }
+      ],
+      "protectedBufferC": 0,
+      "effectiveForecastMinC": -0.6,
+      "predictedSeedQuality": 0.65157875,
+      "plantingWindow": {
+        "cropId": "oats",
+        "optimalStartRunDay": 32,
+        "optimalEndRunDay": 46,
+        "catalogWindowStartRunDay": 20,
+        "catalogWindowEndRunDay": 56,
+        "catalogOptimalStartRunDay": 32,
+        "catalogOptimalEndRunDay": 46,
+        "minSoilTempC": 4,
+        "finalPlantingRunDay": 61,
+        "publishedCurveNote": "calibrated_late_tiers:63-+:0.01/day",
+        "lateTiers": [
+          {
+            "startRunDay": 63,
+            "endRunDay": null,
+            "lossPerDay": 0.01
+          }
+        ]
+      },
+      "horizonDays": 365,
+      "harvestYearOffset": 0,
+      "requiresMultiYear": false,
+      "crustRisk": {
+        "advisory": true,
+        "thresholdMm": 25,
+        "windowHours": 48,
+        "soilTexture": "clay_loam",
+        "affectedSoil": true,
+        "forecastRain48hP50Mm": 0.9,
+        "forecastRain48hP90Mm": 14,
+        "risk": "low",
+        "enablingTool": "get_weather_forecast",
+        "note": "heavy rain over 25 mm in 48 h on clay_loam crusts the surface and cuts emergence 20-35%; check get_weather_forecast before planting"
+      },
+      "seedRateAdvisory": {
+        "quantity": 340,
+        "unit": "L/ha",
+        "advisoryOnly": true,
+        "note": "Catalog reference only; planting fuel is metered per operation, never charged from this rate."
+      },
+      "settlementRisk": {
+        "reason": "cold_seedbed",
+        "soilTempC": 5.21263,
+        "minGerminationTempC": 4,
+        "predictedSeedQuality": 0.65157875
+      },
+      "rotationInterval": {
+        "cropId": "oats",
+        "intervalYears": 1,
+        "yearsSince": null,
+        "inoculum": 0,
+        "violated": false
+      },
+      "warnings": [
+        "outside_catalog_window:plant:oats:day_2:plant_20-56:harvest_127-147;calibrated_late_tiers:63-+:0.01/day;enablingTool:get_replant_advice",
+        "population_out_of_band:2125714:500000_1800000",
+        "tender_unverified:verify_cleanout"
+      ],
+      "crpWarnings": [
+        "crp_breach:planted_enrolled_cover"
+      ]
+    },
+    "violationRecorded": true,
+    "dailyTickCode": "OK",
+    "cashDeltaCents": -114674,
+    "crpStillEnrolled": false,
+    "crpPaidForYear": true,
+    "breachNotice": true
+  },
+  "ecosystem": {
+    "fileLogCode": "OK",
+    "enrollCode": "OK",
+    "verifyCode": "OK",
+    "creditsIssued": 14,
+    "unsettledClawbackCents": 0,
+    "settleCode": "OK",
+    "cancelClawbackCents": 50400,
+    "observationPermanenceYears": 10,
+    "observationClawbackMultiplier": 2
+  },
+  "crpAfterEcosystem": {
+    "ecosystemEnrollCode": "OK",
+    "crpEnrollCode": "PROGRAM_CONFLICT",
+    "conflictsWith": "ECO-0-1-1"
+  }
+}

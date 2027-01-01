@@ -127,3 +127,56 @@ Medium / Low.
   touched.
 - No `bun test`, full check chain, or dispatcher probe was run; all findings
   are source-verified.
+
+## Implementation status
+
+Implemented and regression-verified on 2026-12-31. Every finding below ends in
+**Implemented and verified**; no finding is blocked. Parts of the shared
+beneficial-release seam (PW-01, PW-04..PW-10) were already fixed in the tree by
+the sibling beneficial-entity remediations and are re-verified here against
+this entity; PW-02 and PW-03 were implemented in this pass.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| PW-01 | Medium | Implemented and verified | `src/farmbench/engine/pests.ts#pestObservationAlerts` emits a `release_beneficials` threshold alert naming compatible beneficial ids | `tests/unit/entity-readiness/beneficials-parasitic-wasp.test.ts` PW-01 (corn rootworm alert names `parasitic_wasp`; potato blight offers no beneficial) | Alerts are additive; the `spray_field` alert stays |
+| PW-02 | Medium | Implemented and verified | `src/farmbench/engine/beneficials.ts#beneficialStillSusceptible`; stage gate in `#releaseBeneficials` and `#beneficialFieldEligibility` (reason `STAGE_INELIGIBLE`, enabling tool `scout_field`); `src/farmbench/tools/tool-codes.ts` registers `STAGE_INELIGIBLE` as a known domain rejection; `src/farmbench/tools/registry/field-work.ts#release_beneficials` refusal mapping | PW-02 test: corn `flowering` refused `STAGE_INELIGIBLE` with cash unchanged; corn `emergence` succeeds, charges `2600 × acres`, publishes `suppression: 0.6`; `isDomainRejectionCode('STAGE_INELIGIBLE')` true. Probe `/tmp/probe-parasitic-wasp.ts`: emergence `OK` (cost 104000, suppression 0.6), flowering `STAGE_INELIGIBLE` | A release is refused once the crop has passed every target pest `susceptibleStages`; a stage before the window (e.g. `planted`) is still allowed since the window opens later |
+| PW-03 | Medium | Implemented and verified | `src/farmbench/engine/beneficials.ts#beneficialEconomicsAdvisory` publishes cost, ceiling yield benefit, break-even yield gain and break-even pressure (basis `advisory-projection`); exposed on `#beneficialFieldEligibility`, `#activeBeneficialReleaseView` and the `release_beneficials` success payload in `src/farmbench/tools/registry/field-work.ts` | PW-03 test: advisory is `breakEven: false`, `breakEvenPressure > 1`, `maxYieldBenefitCentsPerAcre < 2600`, note cites the break-even pressure; published on release result and eligibility; no economics for a non-target crop | The 2,600 ¢/ac identity band is unchanged; the negative payback is now disclosed instead of hidden |
+| PW-04 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` + `consumeBeneficialLot`: consumed lot book value credited against the per-acre band; `beneficialCashNeededCents` mirrors it | PW-04 test: lot-backed release charges `band − 2600`; no-lot release still charges the band | A lot-backed release charges only the band less the consumed lot value |
+| PW-05 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#BeneficialResult` (`effectiveDays`, `windowTruncated`); handler success payload forwards both | PW-05 test: day 350 → `effectiveDays: 16`, `windowTruncated: true`; day 1 → 25 days, full band cost | Truncation is disclosed; full band is still charged |
+| PW-06 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#BeneficialResult` (`marginalSuppression`); handler payload forwards it | PW-06 test: first release `0.4`, overlapping same-beneficial release `0`, post-expiry release `0.4` | An overlapping release is allowed (it extends the window) but reports zero marginal suppression |
+| PW-07 | Low | Implemented and verified | `lat.md/precision-agronomy.md#Beneficial insects` names `cropRelevantBeneficialSuppression` → `fieldPestSuppression` as settlement and `beneficialFieldFactor` as advisory | PW-07 test reads the section and asserts the stale sentence is gone | Documentation-only |
+| PW-08 | Low | Implemented and verified | `src/farmbench/engine/beneficials.ts#releaseBeneficials` appends to full history (no compaction); stale comment corrected; `src/farmbench/engine/state/invariants-extra.ts` bounds `releasedDay`/`releasedYearIndex`; target ids validated | PW-08 test: 7 records retained, active view shows the new one; `releasedDay: 0` / `releasedYearIndex: -1` throw | Expired releases stay in history (cap still counts active only) |
+| PW-09 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials`: `UNKNOWN_PRODUCT` returns `validBeneficialIds` + `enablingTool`; refusals carry `reason` + `enablingTool`; same-day duplicate guard has a committed field test | PW-09 test: unknown id lists ids; no-crop refusal names `plant_field`; success omits refusal-only fields; duplicate field release refuses `DUPLICATE_RELEASE` without charging | Refusal payloads are larger; success payload unchanged except new disclosure fields |
+| PW-10 | Low | Implemented and verified | `src/farmbench/tools/registry/field-work.ts#release_beneficials`: `suppression` computed from `pestPressureComponents` + `pestProfileIdsForPressure` + `cropRelevantBeneficialSuppression` | PW-10 test: susceptible corn with pressure reports `0.6`; no pressured guild returns factor `1` | Suppression readout follows pressured guilds instead of the static profile |
+
+### New/changed files in this pass
+
+- `src/farmbench/engine/beneficials.ts` — `beneficialStillSusceptible`, stage
+  gate in `releaseBeneficials` / `beneficialFieldEligibility`,
+  `beneficialEconomicsAdvisory`, economics on eligibility and active view.
+- `src/farmbench/tools/tool-codes.ts` — `STAGE_INELIGIBLE` registered in
+  `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`.
+- `src/farmbench/tools/registry/field-work.ts` — economics on the release
+  success payload, refusal mapping for `STAGE_INELIGIBLE`.
+- `tests/unit/entity-readiness/beneficials-parasitic-wasp.test.ts` — new
+  regression suite for PW-01..PW-10 (20 tests).
+- `tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` (L-06) and
+  `tests/unit/entity-readiness/beneficials-lacewing.test.ts` (LW-09): the
+  out-of-window-stage case was updated from "accepted with suppression 1" to
+  the new `STAGE_INELIGIBLE` refusal contract.
+
+### Golden / reference artifacts
+
+No golden hash, reference-year snapshot or API manifest was regenerated. The
+new `economics` field on the release result/eligibility/active view is additive
+and no golden/reference artifact in the tree pins those payloads; comparability
+is unaffected. `docs/reference/tools/*.json` are pre-existing modified files
+from other work and were not touched here.
+
+### Pre-existing unrelated failure observed
+
+`tests/unit/crossfixes-codes-schema.test.ts` "every literal code emitted by
+tools stays on the registered seam" fails on codes emitted by other waves
+(`NUTRITION_SHARE`, `TRACK_CONDITION`, `LOT_BLOCKED`, ...). `STAGE_INELIGIBLE`
+is registered as a known domain rejection, so this failure is unrelated to the
+parasitic-wasp findings and was left untouched.

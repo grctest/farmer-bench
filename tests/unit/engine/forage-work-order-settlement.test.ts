@@ -100,7 +100,13 @@ describe('forage work-order settlement', () => {
 
     let current: FarmState = { ...state, workOrders: [active] };
     for (let tickIndex = 0; tickIndex < 24; tickIndex += 1) {
-      current = runTick(current, [scheduler], { seed: 'forage-settlement' });
+      current = runTick(
+        current,
+        [scheduler],
+        { seed: 'forage-settlement' },
+        undefined,
+        { allowPartialSystems: true },
+      );
       if (current.workOrders[0]?.status === 'complete') break;
     }
     expect(current.workOrders[0]?.status).toBe('complete');

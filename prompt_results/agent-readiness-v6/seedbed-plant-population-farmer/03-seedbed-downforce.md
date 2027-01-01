@@ -72,3 +72,13 @@ default layout, and no warning/`ignoredArgs` is returned to signal it (only
 
 - F-SP-04 (Critical: zoned plant drops every seedbed/downforce/plate/meter/tender/compaction arg)
 - F-SP-03 (Medium: plate/meter/tender hard refusals absent on zoned path)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-04 and F-SP-03: a shared `parsePlantingSetup` helper parses and
+validates plate/meter/tender/implement-weight/tyre/lane arguments for both field shapes,
+the zoned `effectData` carries every establishment argument, and `applyZoneDECommit`
+multiplies the zone yield potential by the same `plantingSeedbedFactor` and
+plate/meter/tender setup factor the whole-field planter prices. Mismatched plates/meters
+and an unverified tender cleanout are hard refusals on the zoned path. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

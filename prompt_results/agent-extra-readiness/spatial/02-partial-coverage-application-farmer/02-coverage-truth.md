@@ -54,3 +54,9 @@ application rather than discarded?
 consumed by application or grid settlement and is not observable; an agent cannot make or verify a
 sub-zone half-field pass.
 
+**Post-implementation (2026-12-31): fixed.** `zoneWorkedFraction` reads the persisted `doneRuns`
+mask, every zone commit passes it to the kernels and raster deltas, and `applyZoneCommitDeltas`
+lands only on the worked share with the worked cells carrying the full rate. `get_work_orders`
+publishes `workedFraction`, `coverageRuns`, `coverageNote` and `coverageInvariants` — test +
+probe 2.
+

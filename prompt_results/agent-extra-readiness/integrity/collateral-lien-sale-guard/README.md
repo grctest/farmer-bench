@@ -4,15 +4,30 @@ Audit of FarmBench's pledged-collateral sale blocking and cash-moving covenant r
 
 ## Verdict
 
-**Pass (narrow lens), with secondary seams.** The core guarantee holds end-to-end: a pledged asset is blocked at every sale handler with `SALE_REQUIRES_LIEN_RELEASE` until a payoff-gated `release_lien`, and a covenant breach posts a real balanced ledger entry that debits cash and steps the spread. Remaining issues are observability and dead-branch seams (no lot badge on inventory readouts; `no_collateral_sale_without_consent` has no writer; `memo_only` lien lock has no runtime path; the rate step-up is band-clamped on the seed-1 baseline).
+**Pass, all flagged seams implemented.** The core guarantee holds end-to-end and every seam the
+audit flagged is now closed and verified: a pledged asset is blocked at every sale handler with
+`SALE_REQUIRES_LIEN_RELEASE` until a payoff-gated `release_lien`, the lot-level lien badge is
+published on `get_inventory` and `get_storage_status`, a covenant breach posts a real balanced
+ledger entry that debits cash, moves the spread and (after remediation) moves the charged rate,
+the `no_collateral_sale_without_consent` covenant has a production writer, the default-settlement
+lien memo exists and its status is published, and a lien release only clears the current crop
+year's marker. Two additional unguarded sale outlets (`trade_with_neighbour`,
+`settle_negotiated_sale`) were discovered and fixed.
 
-- Pledged sale blocked: **pass** (runtime-probed + 19 passing unit tests).
-- Lien guard gates real handlers: **pass** (15+ live call sites).
+*Original audit verdict (retained):* Pass (narrow lens), with secondary seams — no lot badge on
+inventory readouts; `no_collateral_sale_without_consent` had no writer; `memo_only` lien lock had
+no runtime path; the rate step-up was band-clamped on the seed-1 baseline. Those seams are now
+implemented (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-remediation-pass)).
+
+- Pledged sale blocked: **pass** (runtime-probed + tests).
+- Lien guard gates real handlers: **pass** (15+ live call sites, plus the two newly guarded outlets).
 - Covenant check on live state: **pass** (`covenantsNight` → `checkLenderCovenants`, runtime-probed at day 306).
 - Remedy debits cash via balanced posting: **pass** (`POST-000002`, 25,000 c; cash 10000000 → 9975000).
 - Cure window idempotent and default after day 313: **pass**.
-- Pledge/lien observability: **partial** (via `get_lender_status`; missing on `get_inventory`).
-- Year-scale evidence: **limited** (365-day live dispatcher year not run; committed seed-1 reference does not exercise pledges).
+- Pledge/lien observability: **pass** (`get_lender_status`, `get_inventory`, `get_storage_status`).
+- Rate step-up reaches the quoted rate: **pass** (875 → 975 bps after the day-306 breach).
+- Year-scale evidence: **limited** (365-day live dispatcher year not run; committed seed-1
+  reference does not exercise pledges and is stale for the step-up change — see limitations).
 
 ## Evidence summary
 
@@ -26,8 +41,12 @@ Audit of FarmBench's pledged-collateral sale blocking and cash-moving covenant r
 | Covenant fee moves cash | pass | `POST-000002` debit `professional_fees` / credit `cash` 25,000 c |
 | Cure window / default | pass | day 307 delta 0; day 314 `covenant_default:0` |
 | `sell_product` lot-id fix | pass | `markets.ts:1466` uses `saleLot.id` |
-| Unit tests | pass | 19 pass / 0 fail |
-| Lot badge on inventory | fail / missing | `get_inventory` returns raw lots (F1) |
+| Unit tests | pass | 19 pass / 0 fail (original audit) + 7 new regression tests |
+| Lot badge on inventory | pass (fixed) | `get_inventory` / `get_storage_status` publish `lien` — `collateral-lien-badges.test.ts`; `probes/probe-collateral-lien.seed1.v2.out` → `inventoryLienBadge` |
+| Covenant writer | pass (fixed) | `settleDueCropShare` records `collateral_sold_without_consent`; v2 probe → `cropSharePledgedSettlement.covenantMarkerWritten: true` |
+| Default-settlement lien memo | pass (fixed) | `sellSpotLot` memo notes `pledge:<lotId>`; `get_lender_status.lienLock`; v2 probe |
+| Rate step-up | pass (fixed) | 875 → 975 bps after breach (original probe `rateBpsAfter`, v2 `stepUp`) |
+| Cross-year release clear | pass (fixed) | `recordLienRelease` scoped to crop year; `covenant-marker-cure.test.ts`; v2 `scopedLienRelease` |
 
 ## Report contents
 

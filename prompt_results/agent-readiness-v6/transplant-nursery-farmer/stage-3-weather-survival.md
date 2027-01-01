@@ -39,3 +39,7 @@
 - F102-04 (Medium): zoned transplant bonus scaling.
 - F102-11 (Low): duplicate `transplantWeatherFactor` helper.
 
+
+## Post-remediation status (2026-12-31)
+
+The findings touching this stage (F102-02 through F102-11) are implemented and verified; see `findings-and-fixes.md` → "Implementation status" for changed symbols and test evidence. The stage verdict above is preserved as the original pre-remediation snapshot.

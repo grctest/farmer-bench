@@ -8,8 +8,8 @@
  */
 import {
   getReputationScore,
-  reputationBand,
   type ReputationBand,
+  reputationBand,
 } from './reputation.ts';
 import type { FarmState } from './state/types.ts';
 
@@ -64,8 +64,7 @@ export function advisorStandingReport(
   state: FarmState,
   sourceId: string,
 ): AdvisorStandingReport {
-  const counterpartyId =
-    ADVICE_SOURCE_COUNTERPARTY[sourceId] ?? sourceId;
+  const counterpartyId = ADVICE_SOURCE_COUNTERPARTY[sourceId] ?? sourceId;
   const score = getReputationScore(state, counterpartyId);
   const band = reputationBand(score);
   return {

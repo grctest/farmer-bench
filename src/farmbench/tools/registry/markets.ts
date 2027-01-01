@@ -1,15 +1,13 @@
 /** Defines agent tools for commodity sales, market information, and contracts. */
 
 import { errorMessage } from '../../core/errors.ts';
-import {
-  CULL_PRODUCT_BY_SPECIES,
-  livestockProductLotAmounts,
-} from '../../engine/animal-enterprises.ts';
+import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import {
   buyerStandingBlock,
   getBuyerStanding,
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
+import { herdCullProductId } from '../../engine/calibrated-livestock.ts';
 import {
   certificationsWithTransitional,
   resolveCertificationSale,
@@ -20,10 +18,11 @@ import {
   CONTRACTOR_SERVICE_IDS,
   type ContractorService,
   contractorAdjustedRemainingPct,
-  contractorQuotedRateCents,
+  contractorFeeMultiplier,
+  contractorPriceRateCents,
   contractorWeekQuote,
 } from '../../engine/contractor-capacity.ts';
-import { contractorContext } from './machinery/hire-contractor.ts';
+import { STRAW_BEDDING_CENTS_PER_KG } from '../../engine/crop-operations.ts';
 import { effectiveGradeForLot } from '../../engine/drying.ts';
 import { isFlowerLot } from '../../engine/flower-contract.ts';
 import {
@@ -32,6 +31,7 @@ import {
 } from '../../engine/flower-quality.ts';
 import {
   apiarySaleBlocked,
+  herdWithdrawalActive,
   honeyResidueViolationActive,
   lotConsumptionBlock,
   lotWithdrawalProbe,
@@ -41,39 +41,48 @@ import {
   withPersistedResidueResults,
 } from '../../engine/food-safety.ts';
 import { forageLotSaleBlockReason } from '../../engine/forage.ts';
-import { commodityReferenceMovePct } from '../../engine/input-market.ts';
+import {
+  commodityReferenceFor,
+  commodityReferenceMovePct,
+} from '../../engine/input-market.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import { cullClassForHerd } from '../../engine/livestock-cohorts.ts';
-import { feedConversionAtWeight } from '../../engine/livestock-growth.ts';
+import { resolvedHerdWeightKg } from '../../engine/livestock-growth.ts';
 import { COHORT_MARKET_WEIGHT_KG } from '../../engine/livestock-health.ts';
+import { saleableAnimalIds } from '../../engine/livestock-husbandry.ts';
 import { appendHerdMovement } from '../../engine/livestock-movements.ts';
 import {
   applyLateSaleDiscountCents,
-  beefCarcassGradeForHerd,
-  calfCullGrade,
+  carcassGradeForHerd,
+  carcassLotCents,
   DEFAULT_PROCESSOR_ID,
   dressingShareFor,
-  meatChickenGrade,
+  PROCESSOR_PICKUP_DEFAULT_DAYS,
   processorBookedHead,
   processorCapacityForState,
   processorDeliveryAcceptance,
+  processorDeliveryRejectionTool,
   processorDeliverySlots,
+  processorMeatProductId,
   processorTransportSettlement,
   processorWeightBounds,
-  sheepCarcassGradeForHerd,
-  swineCarcassGradeForHerd,
   TRANSPORT_HOURS_TO_PROCESSOR,
   withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
-import { conditionScoreFromHealth } from '../../engine/livestock-reserves.ts';
-import { livestockSaleGate } from '../../engine/livestock-sale-gate.ts';
+import {
+  livestockSaleGate,
+  procedureAdjustedSaleCents,
+} from '../../engine/livestock-sale-gate.ts';
 import {
   livestockSaleBookValueEntries,
   removeHeadAndValue,
 } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
+  procedureSaleMultiplier,
+  WELFARE_MINIMUM_STANDARD,
+  welfareBand,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
 import { adviceBasisLockDecision } from '../../engine/market-advice.ts';
@@ -91,6 +100,8 @@ import {
   NON_BUSHEL_LOT_CODE,
   qualityAdjustedPriceCents,
   settledLotPriceCents,
+  STRAW_INCOME_POST_KEY,
+  strawIncomeAlreadyPosted,
 } from '../../engine/market-sale-paths.ts';
 import {
   depositFuturesMargin,
@@ -117,10 +128,12 @@ import {
   sellSpotLot,
 } from '../../engine/markets.ts';
 import {
+  COUNTERPARTY,
   processorReputationKey,
   recordWelfareReputation,
 } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { consumeInventoryQuantity } from '../../engine/storage-logistics.ts';
 import { activeSupplyShocks } from '../../engine/supply-shocks.ts';
 import {
   spotSaleFrictionCents,
@@ -129,13 +142,16 @@ import {
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  finishedGoodSaleRefusal,
   gradedLotSaleGate,
 } from '../../engine/value-added-processing.ts';
+import { FINISHED_GOOD_PRICE_ARGS } from '../finished-good-price-args.ts';
 import {
   cullQuoteForHerd,
   sellLivestockProduct,
 } from '../livestock/registry-livestock.ts';
 import { manageProcessorQueue } from '../livestock/registry-livestock-depth.ts';
+import { managePickup } from '../livestock/registry-livestock-pickup.ts';
 import {
   asRecord,
   numberArg,
@@ -144,6 +160,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { lotSettlementGuard } from '../settlement-guard.ts';
+import { contractorContext } from './machinery/hire-contractor.ts';
 import { inputMarketQuote } from './market-input-quote.ts';
 import {
   ignoredMarketReadArgs,
@@ -151,27 +168,127 @@ import {
 } from './market-input-read.ts';
 import { cropSaleRedirectFor } from './market-sale-redirect.ts';
 import { sellSpotToolEntries } from './markets-tool-sell-spot.ts';
+import { schemaWithExtraArgs } from './schema-extras.ts';
 
-/** Price-like argument names that finished-good sales never honour. */
-export const FINISHED_GOOD_PRICE_ARGS: ReadonlySet<string> = new Set([
-  'price',
-  'priceCents',
-  'price_cents',
-  'priceCentsPerKg',
-  'pricePerKg',
-  'unitPriceCents',
-]);
+export { FINISHED_GOOD_PRICE_ARGS } from '../finished-good-price-args.ts';
+
+/**
+ * Sells a `straw-bedding` byproduct lot at the engine bedding price.
+ * Purpose: straw is a saleable byproduct, not a NAV-only asset, and the
+ * once-key guard stops the same lot's booked value from posting to other
+ * income twice. Owner: markets registry. Sync: `STRAW_BEDDING_CENTS_PER_KG`
+ * and `STRAW_INCOME_POST_KEY`.
+ */
+export function sellStrawBeddingLot(
+  state: FarmState,
+  quantity: number,
+  requestedLotId?: string,
+):
+  | {
+      readonly ok: true;
+      readonly state: FarmState;
+      readonly lotId: string;
+      readonly quantity: number;
+      readonly priceCentsPerKg: number;
+      readonly revenueCents: number;
+    }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly reason?: string;
+      readonly enablingTool?: string;
+    } {
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      reason: 'straw-bedding sale quantity must be positive',
+    };
+  }
+  const lots = state.inventory.filter(
+    (candidate) =>
+      candidate.productId === 'straw-bedding' && candidate.quantity > 0,
+  );
+  const pool =
+    requestedLotId === undefined
+      ? lots
+      : lots.filter((candidate) => candidate.id === requestedLotId);
+  if (requestedLotId !== undefined && pool.length === 0) {
+    return {
+      ok: false,
+      code: 'NO_SUCH_LOT',
+      reason: 'no straw-bedding lot with this id',
+    };
+  }
+  const saleable = pool.filter(
+    (candidate) => !strawIncomeAlreadyPosted(candidate),
+  );
+  const lot =
+    saleable.find((candidate) => candidate.quantity >= quantity - 1e-9) ??
+    saleable[0];
+  if (lot === undefined || lot.quantity < quantity - 1e-9) {
+    return {
+      ok: false,
+      code: 'INSUFFICIENT_INVENTORY',
+      reason: 'no unsold straw-bedding lot with that quantity',
+    };
+  }
+  const priceCentsPerKg = STRAW_BEDDING_CENTS_PER_KG;
+  const revenueCents = Math.round(quantity * priceCentsPerKg);
+  const inventory = consumeInventoryQuantity(
+    state.inventory,
+    lot.id,
+    quantity,
+  ).map((candidate) =>
+    candidate.id === lot.id
+      ? { ...candidate, incomePostedStamp: STRAW_INCOME_POST_KEY }
+      : candidate,
+  );
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Straw bedding sale: ${lot.id}`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: revenueCents },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: revenueCents,
+      },
+    ],
+    undefined,
+    lot.fieldId,
+  );
+  return {
+    ok: true,
+    state: {
+      ...state,
+      inventory,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    lotId: lot.id,
+    quantity,
+    priceCentsPerKg,
+    revenueCents,
+  };
+}
 
 /** Sells a finished-good lot at its engine-controlled catalog price.
  *
  * Callers never set the price: revenue comes from the provisional finished-good
  * price register, and the sale is posted and inventory-reduced by `sellSpotLot`.
  */
-function sellFinishedGoodLot(
+export function sellFinishedGoodLot(
   state: FarmState,
   product: string,
   quantity: number,
   memo: string,
+  catalog?: Parameters<typeof finishedGoodPriceCentsPerKg>[1],
+  requestedLotId?: string,
 ):
   | {
       readonly ok: true;
@@ -181,8 +298,13 @@ function sellFinishedGoodLot(
       readonly revenueCents: number;
       readonly grade?: string;
     }
-  | { readonly ok: false; readonly code: string } {
-  const registerPriceCentsPerKg = finishedGoodPriceCentsPerKg(product);
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly reason?: string;
+      readonly enablingTool?: string;
+    } {
+  const registerPriceCentsPerKg = finishedGoodPriceCentsPerKg(product, catalog);
   if (registerPriceCentsPerKg === undefined) {
     return { ok: false, code: 'UNKNOWN_PRODUCT' };
   }
@@ -193,9 +315,19 @@ function sellFinishedGoodLot(
   if (standingBlock !== null) return { ok: false, code: standingBlock.code };
   const reviewBlock = contractReviewBlock(state);
   if (reviewBlock !== null) return { ok: false, code: reviewBlock.code };
-  const lots = state.inventory.filter(
+  const productLots = state.inventory.filter(
     (candidate) => candidate.productId === product && candidate.quantity > 0,
   );
+  // A caller `lotId` selects the exact finished batch; without one the outlet
+  // sells the oldest eligible lot (FIFO by id). A requested lot that is not a
+  // product lot is NO_SUCH_LOT rather than silently selling another batch.
+  const lots =
+    requestedLotId === undefined
+      ? productLots
+      : productLots.filter((candidate) => candidate.id === requestedLotId);
+  if (requestedLotId !== undefined && lots.length === 0) {
+    return { ok: false, code: 'NO_SUCH_LOT' };
+  }
   const saleableLots = lots.filter(
     (candidate) =>
       finishedGoodSaleGate(state, candidate, state.clock) === null &&
@@ -211,16 +343,33 @@ function sellFinishedGoodLot(
   // A finished flower good carries the florist grade stamped at processing.
   // `sell_direct` already prices that grade, so the product outlet must apply
   // the same persisted-grade haircut instead of paying the flat register
-  // price to every bouquet. Other finished goods stay grade-blind.
+  // price to every bouquet. Other finished goods stay grade-blind: their
+  // output lot carries the line's profile grade and the register is the
+  // price authority (documented in lat.md/crop-operations.md).
   const flowerGood =
     isFlowerLot(lot) ||
     isFlowerGrade(lot.grade) ||
     lot.storageQuality?.flowerQuality !== undefined;
   const grade = flowerGood ? persistedFlowerSaleGrade(lot) : undefined;
-  const priceCentsPerKg =
+  let priceCentsPerKg =
     grade === undefined
       ? registerPriceCentsPerKg
       : qualityAdjustedPriceCents(registerPriceCentsPerKg, grade);
+  // A finished good inherits the source milk lot's settled quality multiplier,
+  // so discounted milk cannot be processed into a full-price batch.
+  const inheritedQuality = (lot as { readonly netPriceMultiplier?: unknown })
+    .netPriceMultiplier;
+  if (
+    typeof inheritedQuality === 'number' &&
+    Number.isFinite(inheritedQuality)
+  ) {
+    priceCentsPerKg = Math.max(
+      1,
+      Math.round(
+        priceCentsPerKg * Math.max(0.25, Math.min(1, inheritedQuality)),
+      ),
+    );
+  }
   const lien = lienSaleGuard(state.programsState?.applications ?? [], lot.id);
   if (!lien.allowed) {
     return { ok: false, code: 'SALE_REQUIRES_LIEN_RELEASE' };
@@ -254,15 +403,15 @@ function sellFinishedGoodLot(
   }
   const saleBlock = finishedGoodSaleGate(state, lot, state.clock);
   if (saleBlock !== null) {
-    return {
-      ok: false,
-      code:
-        saleBlock === 'WITHDRAWAL_ACTIVE'
-          ? 'WITHDRAWAL_ACTIVE'
-          : saleBlock === 'EXPIRED_PRODUCT'
-            ? 'EXPIRED_PRODUCT'
-            : 'RESIDUE_REJECTED',
-    };
+    const refusal = finishedGoodSaleRefusal(saleBlock, lot.id);
+    if (refusal !== null) {
+      return {
+        ok: false,
+        code: refusal.code,
+        reason: refusal.reason,
+        enablingTool: refusal.enablingTool,
+      };
+    }
   }
   // Secondary-outlet parity: grade, lien, review and the finished-good hold
   // are checked above; the shared guard adds the byproduct non-sale authority
@@ -273,7 +422,7 @@ function sellFinishedGoodLot(
     foodSafety: false,
     graded: false,
     lien: false,
-    consent: false,
+    consent: true,
   });
   if (settlementBlock !== null) {
     return { ok: false, code: settlementBlock.code };
@@ -325,10 +474,56 @@ const LIMIT_EXPIRY_YEAR_KEYS = [
   'due_year_index',
 ] as const;
 
+/** Days a limit order rests when the caller names no expiry. */
+const DEFAULT_LIMIT_ORDER_EXPIRY_DAYS = 7;
+
+/**
+ * Closed provider-facing arg surface shared by `place_limit_order` and
+ * `place_stop_order`: one lot or product identity, a positive quantity, a
+ * positive crossing threshold under every advertised spelling, and the
+ * year-anchored expiry aliases the handler reads.
+ */
+const LIMIT_ORDER_INPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    inventoryLotId: { type: 'string' },
+    lotId: { type: 'string' },
+    lot_id: { type: 'string' },
+    productId: { type: 'string' },
+    product_id: { type: 'string' },
+    crop: { type: 'string' },
+    cropId: { type: 'string' },
+    quantity: { type: 'number' },
+    quantityKg: { type: 'number' },
+    qty: { type: 'number' },
+    priceCents: { type: 'number' },
+    priceCentsPerBu: { type: 'number' },
+    price_cents_per_bu: { type: 'number' },
+    expiresDay: { type: 'integer' },
+    dueDay: { type: 'integer' },
+    expiresYearIndex: { type: 'integer' },
+    expires_year_index: { type: 'integer' },
+    dueYearIndex: { type: 'integer' },
+    due_year_index: { type: 'integer' },
+  },
+  anyOf: [
+    { required: ['inventoryLotId'], properties: { inventoryLotId: {} } },
+    { required: ['lotId'], properties: { lotId: {} } },
+    { required: ['lot_id'], properties: { lot_id: {} } },
+    { required: ['productId'], properties: { productId: {} } },
+    { required: ['product_id'], properties: { product_id: {} } },
+    { required: ['crop'], properties: { crop: {} } },
+    { required: ['cropId'], properties: { cropId: {} } },
+  ],
+} as const;
+
 /**
  * Anchors a limit-order expiry to a year. Purpose: a bare day earlier than
  * today means next year's occurrence, never an order that is due the moment it
- * is placed, and an explicitly past date is refused. Owner: this domain.
+ * is placed, and an explicitly past date is refused. An omitted expiry rests
+ * for the published default horizon instead of expiring the same Night.
+ * Owner: this domain.
  */
 function resolveLimitExpiry(
   input: Record<string, unknown>,
@@ -336,8 +531,8 @@ function resolveLimitExpiry(
 ):
   | { readonly dueDay: number; readonly dueYearIndex: number }
   | { readonly error: Record<string, unknown> } {
-  const expiryDay = Math.round(
-    numberArg(input, 'expiresDay', numberArg(input, 'dueDay', clock.day)),
+  const daySupplied = ['expiresDay', 'dueDay'].some(
+    (key) => input[key] !== undefined,
   );
   const yearSupplied = LIMIT_EXPIRY_YEAR_KEYS.some(
     (key) => input[key] !== undefined,
@@ -349,8 +544,20 @@ function resolveLimitExpiry(
       numberArg(input, 'dueYearIndex', clock.yearIndex),
     ),
   );
-  const dueYearIndex =
-    !yearSupplied && expiryDay < clock.day ? expiryYear + 1 : expiryYear;
+  let expiryDay: number;
+  let dueYearIndex: number;
+  if (daySupplied) {
+    expiryDay = Math.round(
+      numberArg(input, 'expiresDay', numberArg(input, 'dueDay', Number.NaN)),
+    );
+    dueYearIndex =
+      !yearSupplied && expiryDay < clock.day ? expiryYear + 1 : expiryYear;
+  } else {
+    const absolute =
+      clock.yearIndex * 365 + clock.day - 1 + DEFAULT_LIMIT_ORDER_EXPIRY_DAYS;
+    expiryDay = (absolute % 365) + 1;
+    dueYearIndex = Math.floor(absolute / 365);
+  }
   if (
     !Number.isSafeInteger(expiryDay) ||
     expiryDay < 1 ||
@@ -374,6 +581,177 @@ function resolveLimitExpiry(
 
 // @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Shared markets tool entries constant used across markets calculations. */
+/**
+ * Shared placement path for resting sell orders: `limit_order` crosses when
+ * the Night close is at or above the threshold, `stop_order` when it is at or
+ * below. Validates identity, quantity, threshold, expiry and bushel-only
+ * eligibility at placement, returning an intent row with no cash or inventory
+ * movement.
+ */
+function parkRestingOrder(
+  state: FarmState,
+  args: unknown,
+  kind: 'limit_order' | 'stop_order',
+) {
+  const label = kind === 'stop_order' ? 'stop' : 'limit';
+  const input = asRecord(args);
+  const parkedProductId =
+    stringArgAny(input, 'productId', 'product_id', 'crop', 'cropId') ||
+    undefined;
+  const parkedQuantity = numberArg(
+    input,
+    'quantity',
+    numberArg(input, 'quantityKg', numberArg(input, 'qty', 0)),
+  );
+  const parkedLotId =
+    stringArgAny(input, 'inventoryLotId', 'lotId', 'lot_id') || undefined;
+  const limitPriceCents = numberArg(
+    input,
+    'priceCents',
+    numberArg(
+      input,
+      'priceCentsPerBu',
+      numberArg(input, 'price_cents_per_bu', 0),
+    ),
+  );
+  const expiry = resolveLimitExpiry(input, state.clock);
+  if ('error' in expiry) {
+    return { state, code: 'VALIDATION_ERROR', data: expiry.error };
+  }
+  if (parkedProductId === undefined && parkedLotId === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: `a ${label} order needs an inventoryLotId or a productId`,
+      },
+    };
+  }
+  if (!Number.isFinite(limitPriceCents) || limitPriceCents <= 0) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'priceCents must be a positive crossing threshold',
+        priceCents: limitPriceCents,
+      },
+    };
+  }
+  if (!(parkedQuantity > 0)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'quantity must be positive',
+        quantity: parkedQuantity,
+      },
+    };
+  }
+  const parkedLot =
+    parkedLotId === undefined
+      ? undefined
+      : state.inventory.find((lot) => lot.id === parkedLotId);
+  if (parkedLotId !== undefined && parkedLot === undefined) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'inventoryLotId does not identify a lot in state',
+        inventoryLotId: parkedLotId,
+      },
+    };
+  }
+  if (
+    parkedLot !== undefined &&
+    parkedProductId !== undefined &&
+    parkedLot.productId !== parkedProductId
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        reason: 'productId disagrees with the named lot product',
+        productId: parkedProductId,
+        inventoryLotId: parkedLotId,
+        lotProductId: parkedLot.productId,
+      },
+    };
+  }
+  const cropBlock = bushelOnlyCropBlock(parkedProductId ?? '');
+  const lotBlock =
+    parkedLot === undefined ? null : bushelOnlyLotBlock(parkedLot);
+  const block = cropBlock ?? lotBlock;
+  if (block !== null) {
+    return { state, code: block.code, data: { ...block } };
+  }
+  // A processed finished good has no bushel spot quote, so a resting order on
+  // one can never cross at the Night close. Refuse at placement and point the
+  // agent at the finished-good outlets that actually price it.
+  if (
+    parkedProductId?.startsWith('processed_') === true ||
+    parkedLot?.productId.startsWith('processed_') === true
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        code: 'OK',
+        reason: `${label} orders cannot price processed finished goods; sell through the finished-good outlets`,
+        productId: parkedProductId ?? parkedLot?.productId,
+        redirect: ['sell_direct', 'sell_product'],
+        enablingTool: 'sell_direct',
+      },
+    };
+  }
+  if (parkedLot !== undefined && parkedLot.unit !== BUSHEL_ONLY_UNIT) {
+    return {
+      state,
+      code: NON_BUSHEL_LOT_CODE,
+      data: {
+        reason: `${label} orders settle only in ${BUSHEL_ONLY_UNIT}; ${parkedLot.id} is ${parkedLot.unit}`,
+        expectedUnit: BUSHEL_ONLY_UNIT,
+        actualUnit: parkedLot.unit,
+        lotId: parkedLot.id,
+        productId: parkedLot.productId,
+      },
+    };
+  }
+  const item = {
+    id: nextScheduledRowId(state),
+    dueDay: expiry.dueDay,
+    dueYearIndex: expiry.dueYearIndex,
+    kind,
+    amountCents: limitPriceCents,
+    ...(parkedProductId === undefined ? {} : { productId: parkedProductId }),
+    ...(parkedQuantity > 0 ? { quantity: parkedQuantity } : {}),
+    ...(parkedLotId === undefined ? {} : { inventoryLotId: parkedLotId }),
+  };
+  return {
+    state: { ...state, scheduled: [...state.scheduled, item] },
+    code: 'OK',
+    data: {
+      ...item,
+      status: 'resting',
+      fillSimulated: false,
+      fillsAt: 'night_close',
+      cashEffectCents: 0,
+      // Limit fills settle to cash; no receivable/deferred limit path exists.
+      settlementAccount: 'cash',
+      thresholdRole:
+        kind === 'stop_order'
+          ? 'maximum_trigger_price'
+          : 'minimum_crossing_price',
+      executionPricePolicy: 'engine_close',
+      ...(expiry.dueDay === state.clock.day &&
+      expiry.dueYearIndex === state.clock.yearIndex
+        ? {
+            warning: 'expires tonight: pass expiresDay to rest past today',
+          }
+        : {}),
+    },
+  };
+}
+
 export const marketsToolEntries: readonly OrderedToolDefinition[] = [
   ...sellSpotToolEntries,
   {
@@ -385,6 +763,16 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Return the state-derived published contractor rate for a service and week; caller-supplied prices are ignored.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          service: { type: 'string' },
+          operation: { type: 'string' },
+          weekIndex: { type: 'integer', minimum: 0 },
+          week_index: { type: 'integer', minimum: 0 },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const service =
@@ -392,7 +780,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         if (!CONTRACTOR_SERVICE_IDS.includes(service as ContractorService)) {
           return { state, code: 'UNKNOWN_SERVICE', data: { service } };
         }
-        const weekRaw = input['weekIndex'];
+        const weekRaw = input['weekIndex'] ?? input['week_index'];
         const weekIndex =
           weekRaw === undefined
             ? Math.floor((state.clock.day - 1) / 7)
@@ -417,15 +805,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             weekIndex,
             state.clock.yearIndex,
           );
-          // Quote the same adjusted capacity the booking gate charges (CCH-M3).
-          const adjusted = contractorAdjustedRemainingPct(
-            quote,
-            contractorContext(state, service, weekIndex),
-          );
-          const rateCents =
-            adjusted > 0
-              ? contractorQuotedRateCents(quote.baseRateCents, adjusted)
-              : 0;
+          // Quote the same price basis the booking gate charges (CCH-M3):
+          // standing scales the published rate through the service-fee
+          // multiplier and the NPC arena adjusts capacity, never the reverse.
+          const quoteContext = contractorContext(state, service, weekIndex);
+          const adjusted = contractorAdjustedRemainingPct(quote, quoteContext);
+          const rateCents = contractorPriceRateCents(quote, quoteContext);
           return {
             state,
             code: 'OK',
@@ -435,6 +820,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               rateCents,
               quotedRatePerAcre: rateCents,
               baseRateCents: quote.baseRateCents,
+              feeMultiplier: contractorFeeMultiplier(
+                quoteContext.contractorScore ?? 50,
+              ),
               remainingCapacityPct: adjusted,
             },
           };
@@ -475,149 +863,22 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'place_limit',
       phase: 'M/A/E',
       description:
-        'Park a limit order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close crosses the limit. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day. Placing the order moves no cash or inventory.',
-      invoke: (state, args) => {
-        const input = asRecord(args);
-        const parkedProductId =
-          stringArgAny(input, 'productId', 'product_id', 'crop', 'cropId') ||
-          undefined;
-        const parkedQuantity = numberArg(
-          input,
-          'quantity',
-          numberArg(input, 'quantityKg', numberArg(input, 'qty', 0)),
-        );
-        const parkedLotId =
-          stringArgAny(input, 'inventoryLotId', 'lotId', 'lot_id') || undefined;
-        // One threshold under every advertised spelling: the schema offers
-        // priceCentsPerBu as a fallback key, so it must price the order rather
-        // than silently placing a zero-limit row.
-        const limitPriceCents = numberArg(
-          input,
-          'priceCents',
-          numberArg(
-            input,
-            'priceCentsPerBu',
-            numberArg(input, 'price_cents_per_bu', 0),
-          ),
-        );
-        const expiry = resolveLimitExpiry(input, state.clock);
-        if ('error' in expiry) {
-          return { state, code: 'VALIDATION_ERROR', data: expiry.error };
-        }
-        // A resting order must identify what to sell and at what threshold:
-        // an under-specified order previously liquidated the first saleable
-        // lot at the Night close. Validate at placement so no ambiguous item
-        // ever enters the settlement queue. All values are caller inputs; no
-        // caller-supplied economics are accepted.
-        if (parkedProductId === undefined && parkedLotId === undefined) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: 'a limit order needs an inventoryLotId or a productId',
-            },
-          };
-        }
-        if (!Number.isFinite(limitPriceCents) || limitPriceCents <= 0) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: 'priceCents must be a positive crossing threshold',
-              priceCents: limitPriceCents,
-            },
-          };
-        }
-        if (!(parkedQuantity > 0)) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: 'quantity must be positive',
-              quantity: parkedQuantity,
-            },
-          };
-        }
-        const parkedLot =
-          parkedLotId === undefined
-            ? undefined
-            : state.inventory.find((lot) => lot.id === parkedLotId);
-        if (parkedLotId !== undefined && parkedLot === undefined) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: 'inventoryLotId does not identify a lot in state',
-              inventoryLotId: parkedLotId,
-            },
-          };
-        }
-        if (
-          parkedLot !== undefined &&
-          parkedProductId !== undefined &&
-          parkedLot.productId !== parkedProductId
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: {
-              reason: 'productId disagrees with the named lot product',
-              productId: parkedProductId,
-              inventoryLotId: parkedLotId,
-              lotProductId: parkedLot.productId,
-            },
-          };
-        }
-        // Limit fills are bushel-only Night closes. A flower bunch order is
-        // refused at placement rather than filled at a fabricated bu quote,
-        // and a named lot in any other unit (hay kg, wool lb, ...) would rest
-        // forever because the Night sweep only keeps bushel lots.
-        const cropBlock = bushelOnlyCropBlock(parkedProductId ?? '');
-        const lotBlock =
-          parkedLot === undefined ? null : bushelOnlyLotBlock(parkedLot);
-        const block = cropBlock ?? lotBlock;
-        if (block !== null) {
-          return { state, code: block.code, data: { ...block } };
-        }
-        if (parkedLot !== undefined && parkedLot.unit !== BUSHEL_ONLY_UNIT) {
-          return {
-            state,
-            code: NON_BUSHEL_LOT_CODE,
-            data: {
-              reason: `limit orders settle only in ${BUSHEL_ONLY_UNIT}; ${parkedLot.id} is ${parkedLot.unit}`,
-              expectedUnit: BUSHEL_ONLY_UNIT,
-              actualUnit: parkedLot.unit,
-              lotId: parkedLot.id,
-              productId: parkedLot.productId,
-            },
-          };
-        }
-        const item = {
-          // State-scoped monotonic row id: a cancelled/expired order must not
-          // recycle a sequence number that a later limit order would reuse.
-          id: nextScheduledRowId(state),
-          dueDay: expiry.dueDay,
-          dueYearIndex: expiry.dueYearIndex,
-          kind: 'limit_order',
-          amountCents: limitPriceCents,
-          ...(parkedProductId === undefined
-            ? {}
-            : { productId: parkedProductId }),
-          ...(parkedQuantity > 0 ? { quantity: parkedQuantity } : {}),
-          ...(parkedLotId === undefined ? {} : { inventoryLotId: parkedLotId }),
-        };
-        return {
-          state: { ...state, scheduled: [...state.scheduled, item] },
-          code: 'OK',
-          data: {
-            ...item,
-            status: 'resting',
-            fillSimulated: false,
-            fillsAt: 'night_close',
-            cashEffectCents: 0,
-          },
-        };
-      },
+        'Park a limit order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close crosses the limit. A scheduled market report lands later in the same Night after this sweep, so an order resting on a report day fills at that day\'s pre-report close and the report is visible on the next morning. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day, which defaults to 7 days from today when expiresDay is omitted. Placing the order moves no cash or inventory.',
+      inputSchema: LIMIT_ORDER_INPUT_SCHEMA,
+      invoke: (state, args) => parkRestingOrder(state, args, 'limit_order'),
+    },
+  },
+  {
+    order: 49.05,
+    tool: {
+      name: 'place_stop_order',
+      domain: 'markets',
+      action: 'place_stop',
+      phase: 'M/A/E',
+      description:
+        'Park a sell stop order as a dated resting order. There is no intraday price path: the order is evaluated only at the Night close and fills at the engine quote when the close is at or below the stop trigger. Lots failing lien, specialty-identity, finished-good or severe-moisture gates are rejected before settlement; unfilled orders expire on their due day, which defaults to 7 days from today when expiresDay is omitted. Placing the order moves no cash or inventory.',
+      inputSchema: LIMIT_ORDER_INPUT_SCHEMA,
+      invoke: (state, args) => parkRestingOrder(state, args, 'stop_order'),
     },
   },
   {
@@ -628,7 +889,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'cancel_limit',
       phase: 'M/A/E',
       description:
-        'Cancel a resting limit order by id. Removes it from the Night queue and records a notice; no cash or inventory moves. Use amend_limit_order to change one instead.',
+        'Cancel a resting limit or stop order by id. Removes it from the Night queue and records a notice; no cash or inventory moves. Use amend_limit_order to change one instead.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -659,16 +920,23 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const order = state.scheduled.find(
-          (item) => item.id === orderId && item.kind === 'limit_order',
+          (item) =>
+            item.id === orderId &&
+            (item.kind === 'limit_order' || item.kind === 'stop_order'),
         );
         if (order === undefined) {
           return {
             state,
             code: 'UNKNOWN_ORDER',
-            data: { orderId, reason: 'no resting limit order with this id' },
+            data: {
+              orderId,
+              reason: 'no resting limit or stop order with this id',
+            },
           };
         }
         const reason = stringArg(input, 'reason') || 'cancelled';
+        const stop = order.kind === 'stop_order';
+        const orderLabel = stop ? 'Stop' : 'Limit';
         const cancelled: FarmState = {
           ...state,
           scheduled: state.scheduled.filter((item) => item.id !== order.id),
@@ -676,13 +944,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: appendBoundedMarketNotices(cancelled, [
             {
-              id: `NOTICE-LIMIT-CANCELLED-${order.id}`,
+              id: `NOTICE-${stop ? 'STOP' : 'LIMIT'}-CANCELLED-${order.id}`,
               day: state.clock.day,
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
-              code: 'LIMIT_ORDER_CANCELLED',
-              message: `Limit order ${order.id} cancelled (${reason}); it will not fill at the Night close`,
-              enablingTool: 'place_limit_order',
+              code: stop ? 'STOP_ORDER_CANCELLED' : 'LIMIT_ORDER_CANCELLED',
+              message: `${orderLabel} order ${order.id} cancelled (${reason}); it will not fill at the Night close`,
+              enablingTool: stop ? 'place_stop_order' : 'place_limit_order',
             },
           ]),
           code: 'OK',
@@ -699,7 +967,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'amend_limit',
       phase: 'M/A/E',
       description:
-        'Change the price, quantity or expiry of a resting limit order in place (same id). Omitted terms stay unchanged; lot/product identity is fixed at placement. Records a notice.',
+        'Change the price, quantity or expiry of a resting limit or stop order in place (same id). Omitted terms stay unchanged; lot/product identity is fixed at placement. Records a notice.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -737,13 +1005,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const order = state.scheduled.find(
-          (item) => item.id === orderId && item.kind === 'limit_order',
+          (item) =>
+            item.id === orderId &&
+            (item.kind === 'limit_order' || item.kind === 'stop_order'),
         );
         if (order === undefined) {
           return {
             state,
             code: 'UNKNOWN_ORDER',
-            data: { orderId, reason: 'no resting limit order with this id' },
+            data: {
+              orderId,
+              reason: 'no resting limit or stop order with this id',
+            },
           };
         }
         const priceSupplied = [
@@ -760,20 +1033,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             numberArg(input, 'price_cents_per_bu', order.amountCents ?? 0),
           ),
         );
-        const quantitySupplied = [
-          'quantity',
-          'quantityKg',
-          'qty',
-        ].some((key) => input[key] !== undefined);
+        const quantitySupplied = ['quantity', 'quantityKg', 'qty'].some(
+          (key) => input[key] !== undefined,
+        );
         const quantity = numberArg(
           input,
           'quantity',
           numberArg(input, 'quantityKg', numberArg(input, 'qty', 0)),
         );
-        const expirySupplied =
-          ['expiresDay', 'dueDay', ...LIMIT_EXPIRY_YEAR_KEYS].some(
-            (key) => input[key] !== undefined,
-          );
+        const expirySupplied = [
+          'expiresDay',
+          'dueDay',
+          ...LIMIT_EXPIRY_YEAR_KEYS,
+        ].some((key) => input[key] !== undefined);
         if (!priceSupplied && !quantitySupplied && !expirySupplied) {
           return {
             state,
@@ -841,13 +1113,19 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state: appendBoundedMarketNotices(amendedState, [
             {
-              id: `NOTICE-LIMIT-AMENDED-${order.id}-${state.clock.ticks}`,
+              id: `NOTICE-${order.kind === 'stop_order' ? 'STOP' : 'LIMIT'}-AMENDED-${order.id}-${state.clock.ticks}`,
               day: state.clock.day,
               yearIndex: state.clock.yearIndex,
               phase: state.clock.phase,
-              code: 'LIMIT_ORDER_AMENDED',
-              message: `Limit order ${order.id} amended: ${changed.join(', ')}`,
-              enablingTool: 'cancel_limit_order',
+              code:
+                order.kind === 'stop_order'
+                  ? 'STOP_ORDER_AMENDED'
+                  : 'LIMIT_ORDER_AMENDED',
+              message: `${order.kind === 'stop_order' ? 'Stop' : 'Limit'} order ${order.id} amended: ${changed.join(', ')}`,
+              enablingTool:
+                order.kind === 'stop_order'
+                  ? 'place_stop_order'
+                  : 'cancel_limit_order',
             },
           ]),
           code: 'OK',
@@ -864,7 +1142,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sign_contract',
       phase: 'M/A/E',
       description:
-        'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (bounded basisCentsPerUnit or a delivered basis signalRef), or min_price (floor plus provisional fee).',
+        'Sign an engine-priced crop contract: forward, deferred_pay, hta (price later at delivery or via price_hta), basis (bounded basisCentsPerUnit or a delivered basis signalRef), or min_price (floor plus provisional fee). deferred_pay takes a paymentDay strictly after deliveryDay within the published deferral window; the engine charges the published storage fee per bushel per storage month at signing (a payment rolled into the next crop year carries no storage fee, per the Jan-1 rule), books the delivery proceeds as a receivable until the due day, and applies the published buyer-default haircut if the buyer fails to pay.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const cropId = stringArg(input, 'crop');
@@ -882,6 +1160,20 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const buyer = stringArgAny(input, 'buyer', 'buyerId');
+        const contractReview = contractReviewBlock(state, {
+          denyDowngraded: true,
+        });
+        if (contractReview !== null) {
+          return {
+            state,
+            code: contractReview.code,
+            data: {
+              crop: cropId,
+              enablingTool: contractReview.enablingTool,
+              reason: contractReview.reason,
+            },
+          };
+        }
         const channel = context?.catalog?.markets.channels.find(
           (candidate) =>
             candidate.id === buyer &&
@@ -904,7 +1196,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           requestedSlot === undefined
             ? channel.delivery_slots[0]
             : requestedSlot;
-        if (deliverySlot !== 'morning' && deliverySlot !== 'afternoon') {
+        if (
+          deliverySlot !== 'morning' &&
+          deliverySlot !== 'afternoon' &&
+          deliverySlot !== 'evening'
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -987,6 +1283,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               signalRef,
               reason: basisDecision.reason,
               enablingTool: 'get_advice',
+              ...(basisDecision.pendingRequest === undefined
+                ? {}
+                : {
+                    sourceId: basisDecision.pendingRequest.sourceId,
+                    topic: basisDecision.pendingRequest.topic,
+                    requestedAt: basisDecision.pendingRequest.requestedAt,
+                    dueAt: basisDecision.pendingRequest.dueAt,
+                    pending: true,
+                  }),
             },
           };
         }
@@ -1075,8 +1380,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               (key): key is string => typeof key === 'string',
             )
           : [];
+        // Any other caller price alias the schema permits is reported rather
+        // than silently dropped: the engine price stands either way.
+        const ignoredPriceAliases = IGNORED_SALE_PRICE_ARGS.filter(
+          (key) =>
+            key !== 'price' && key !== 'priceCents' && input[key] !== undefined,
+        );
         const mergedIgnored = [
-          ...new Set([...engineIgnored, ...ignoredContractArgs]),
+          ...new Set([
+            ...engineIgnored,
+            ...ignoredPriceAliases,
+            ...ignoredContractArgs,
+          ]),
         ];
         const ignoredData =
           mergedIgnored.length === 0 ? {} : { ignoredArgs: mergedIgnored };
@@ -1127,17 +1442,38 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_forage',
       phase: 'M/A/E',
       description:
-        'Sell a baled hay or silage inventory lot at its catalog price, adjusted by any recorded forage test RFV. Caller-supplied prices are ignored.',
+        'Sell a baled hay, silage or graded alfalfa inventory lot at its catalog price, adjusted by any recorded forage test RFV. Requires product (hay, silage or alfalfa) and quantityKg (or quantity in the lot unit); a crop of hay/silage/alfalfa is accepted as a product fallback. Caller-supplied prices are ignored.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
-        // `crop` is caller provenance for the lot, not a product alias: using
-        // it here made `crop: 'hay'` ambiguous with a crop id.
-        const product = stringArgAny(input, 'product', 'productId');
-        if (product !== 'hay' && product !== 'silage') {
+        const liquidationMode = input['liquidation'] === true;
+        // `crop` is caller provenance for the lot, not a general product
+        // alias; accept it as a fallback only when it already names a forage
+        // product so `{crop:'hay'}` works without making crop ids ambiguous.
+        const explicitProduct = stringArgAny(input, 'product', 'productId');
+        const cropArg = stringArgAny(input, 'crop');
+        const forageProducts = ['hay', 'silage', 'alfalfa'] as const;
+        const product =
+          explicitProduct.length > 0
+            ? explicitProduct
+            : cropArg === 'hay' || cropArg === 'silage' || cropArg === 'alfalfa'
+              ? cropArg
+              : explicitProduct;
+        if (
+          product !== 'hay' &&
+          product !== 'silage' &&
+          product !== 'alfalfa'
+        ) {
           return {
             state,
             code: 'VALIDATION_ERROR',
-            data: { product, reason: 'product must be hay or silage' },
+            data: {
+              product,
+              acceptedProducts: [...forageProducts],
+              argument: 'product',
+              ...(cropArg.length === 0 ? {} : { crop: cropArg }),
+              reason:
+                'product must be hay, silage or alfalfa (crop is accepted as a fallback only when it names one of the accepted products)',
+            },
           };
         }
         const quantity = numberArg(
@@ -1179,18 +1515,32 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             ? candidate.id === lotId
             : candidate.productId === product && candidate.quantity > 0,
         );
-        if (
-          lot === undefined ||
-          lot.productId !== product ||
-          lot.quantity < quantity
-        ) {
+        if (lot === undefined || lot.productId !== product) {
           return {
             state,
             code: 'INVENTORY_SHORT',
             data: { product, lotId, quantity },
           };
         }
+        // Graded alfalfa lots carry `t`; the tool's natural input is kg, so
+        // convert to the lot unit before checking and pricing.
+        const lotUnit = lot.unit === 't' ? 't' : 'kg';
+        const unitQuantity = lotUnit === 't' ? quantity / 1000 : quantity;
+        if (lot.quantity < unitQuantity) {
+          return {
+            state,
+            code: 'INVENTORY_SHORT',
+            data: {
+              product,
+              lotId,
+              quantityKg: quantity,
+              lotUnit,
+              lotQuantity: lot.quantity,
+            },
+          };
+        }
         const holdBlock = lotConsumptionBlock(lot, state.clock, {
+          state,
           ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
           requireTraceability: residueTestRequired(lot.productId),
         });
@@ -1236,7 +1586,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           lots: [lot],
           foodSafety: false,
           lien: false,
-          consent: false,
+          consent: true,
         });
         if (settlementBlock !== null) {
           return {
@@ -1253,19 +1603,34 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { product, lotId: lot.id, reason: wetBaleReason },
           };
         }
-        const catalogPrice = context?.catalog?.products.products.find(
-          (candidate) => candidate.id === product,
-        )?.base_price.amount_cents;
+        const catalogPrice =
+          product === 'alfalfa'
+            ? context?.catalog?.crops.crops.find(
+                (candidate) => candidate.id === 'alfalfa',
+              )?.base_price?.amount_cents
+            : context?.catalog?.products.products.find(
+                (candidate) => candidate.id === product,
+              )?.base_price.amount_cents;
         if (catalogPrice === undefined || catalogPrice <= 0) {
           return { state, code: 'NOT_FOUND', data: { product } };
         }
+        // Settle in the lot's own unit: the alfalfa catalog reference is cents
+        // per tonne while hay/silage products are cents per kg.
+        const marketPriceCentsPerLotUnit =
+          product === 'alfalfa'
+            ? lotUnit === 't'
+              ? catalogPrice
+              : Math.max(1, Math.round(catalogPrice / 1000))
+            : lotUnit === 't'
+              ? catalogPrice * 1000
+              : catalogPrice;
         const rfv = (lot as { testedRfv?: number }).testedRfv ?? 100;
         const spoilageShare = Math.min(
           0.95,
           Math.max(0, lot.storageQuality?.storageLossPct ?? 0),
         );
         const settled = settledLotPriceCents({
-          quantity,
+          quantity: unitQuantity,
           valueCents: lot.valueCents,
           valueCentsPerUnit: lot.valueCents / Math.max(1, lot.quantity),
           grade: effectiveGradeForLot(lot),
@@ -1276,11 +1641,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           marketPriceCentsPerUnit: Math.max(
             1,
             Math.round(
-              catalogPrice *
+              marketPriceCentsPerLotUnit *
                 Math.max(0.6, Math.min(1.2, rfv / 100)) *
                 (1 - spoilageShare),
             ),
           ),
+          liquidation: liquidationMode,
         });
         if (settled.refusal !== undefined) {
           return {
@@ -1319,22 +1685,32 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           cropId,
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
-          saleUnits: quantity,
+          saleUnits: unitQuantity,
+          saleValueCents: Math.max(
+            1,
+            Math.round(settled.priceCentsPerUnit * unitQuantity),
+          ),
           recordViolation,
         });
         const certificationPremiumPct = certificationOutcome.premiumPct;
-        const pricePerKg = Math.round(
+        const premiumPricePerUnit = Math.round(
           settled.priceCentsPerUnit * (1 + certificationPremiumPct / 100),
         );
+        const pricePerUnit =
+          liquidationMode && settled.forcedLiquidation !== undefined
+            ? Math.min(premiumPricePerUnit, settled.priceCentsPerUnit)
+            : premiumPricePerUnit;
+        const priceCentsPerKg =
+          lotUnit === 't' ? Math.round(pricePerUnit / 1000) : pricePerUnit;
         const sold = sellSpotLot(
           certificationOutcome.state,
           lot.id,
           product,
-          quantity,
-          pricePerKg,
+          unitQuantity,
+          pricePerUnit,
           state.clock,
           0,
-          quantity,
+          unitQuantity,
           `Forage sale: ${product}`,
           'cash',
           false,
@@ -1349,10 +1725,33 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             product,
             lotId: lot.id,
             quantityKg: quantity,
-            priceCentsPerKg: pricePerKg,
+            lotUnit,
+            lotQuantity: unitQuantity,
+            priceCentsPerUnit: pricePerUnit,
+            priceCentsPerKg,
+            ...(liquidationMode && settled.forcedLiquidation !== undefined
+              ? { liquidation: settled.forcedLiquidation }
+              : {}),
             revenueCents: sold.revenueCents,
             certificationPremiumPct,
+            enrolledAcres: certificationOutcome.enrolledAcres,
+            certificationSaleUnits: certificationOutcome.saleUnits,
             certificationProrationBasis: certificationOutcome.prorationBasis,
+            certificationAnnualValueCapCents:
+              certificationOutcome.annualEligibleValueCents,
+            certificationEligibleSaleValueCents:
+              certificationOutcome.eligibleSaleValueCents,
+            ...(certificationOutcome.premiumWithheldReason === null
+              ? {}
+              : {
+                  premiumWithheldReason:
+                    certificationOutcome.premiumWithheldReason,
+                  recordsIncompleteApplicationIds:
+                    certificationOutcome.recordsIncompleteApplicationIds,
+                  suspendedApplicationIds:
+                    certificationOutcome.suspendedApplicationIds,
+                  enablingTool: 'log_certification_record',
+                }),
             ignoredArgs: Object.keys(input).filter(
               (key) =>
                 FINISHED_GOOD_PRICE_ARGS.has(key) ||
@@ -1374,9 +1773,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_product',
       phase: 'M/A/E',
       description:
-        'Sell livestock products at catalog prices; pass quantity (or qty), product and, to book a processor pickup, channel: processor with pickupDay, pickupYearIndex and schedulePickup. Extracted honey can use a seasonal auction channel. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are ignored.',
+        'Sell livestock products at catalog prices; pass quantity (or qty), product and, to book a processor pickup, channel: processor with pickupDay, pickupYearIndex and schedulePickup. Extracted honey can use a seasonal auction channel and settles on the buyer-band premium and channel cap reported in the response. Processed_* finished-good lots also settle here at their provisional product price; caller-supplied prices are rejected (INVALID_SALE).',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const liquidationMode = input['liquidation'] === true;
         const product = stringArgAny(
           input,
           'product',
@@ -1384,20 +1784,40 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'crop',
           'product_id',
         );
-        if (finishedGoodPriceCentsPerKg(product) !== undefined) {
+        if (
+          finishedGoodPriceCentsPerKg(product, context?.catalog) !== undefined
+        ) {
           const quantity = numberArg(
             input,
             'quantity',
             numberArg(input, 'qty', 0),
           );
+          const requestedLotId =
+            stringArgAny(input, 'lotId', 'lot_id') || undefined;
           const sold = sellFinishedGoodLot(
             state,
             product,
             quantity,
             `Finished-good sale: ${product}`,
+            context?.catalog,
+            requestedLotId,
           );
           if (!sold.ok) {
-            return { state, code: sold.code, data: { product, quantity } };
+            return {
+              state,
+              code: sold.code,
+              data: {
+                product,
+                quantity,
+                ...(requestedLotId === undefined
+                  ? {}
+                  : { lotId: requestedLotId }),
+                ...(sold.reason === undefined ? {} : { reason: sold.reason }),
+                ...(sold.enablingTool === undefined
+                  ? {}
+                  : { enablingTool: sold.enablingTool }),
+              },
+            };
           }
           const ignoredArgs = Object.keys(input).filter(
             (key) =>
@@ -1411,11 +1831,64 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               product,
               lotId: sold.lotId,
+              lotSelection: requestedLotId === undefined ? 'fifo' : 'requested',
               quantity,
               priceCentsPerKg: sold.priceCentsPerKg,
               revenueCents: sold.revenueCents,
               ...(sold.grade === undefined ? {} : { grade: sold.grade }),
               ignoredArgs,
+            },
+          };
+        }
+        if (product.startsWith('processed_')) {
+          return { state, code: 'UNKNOWN_PRODUCT', data: { product } };
+        }
+        // Straw bedding is a saleable byproduct minted at harvest or baling: it
+        // settles at the engine bedding price and posts other_income once, with
+        // the lot's once-key stamp refusing a replay.
+        if (product === 'straw-bedding') {
+          const requestedLotId =
+            stringArgAny(input, 'lotId', 'lot_id') || undefined;
+          const requested = numberArg(
+            input,
+            'quantity',
+            numberArg(input, 'qty', 0),
+          );
+          const defaultLot = state.inventory.find(
+            (lot) =>
+              lot.productId === 'straw-bedding' &&
+              (requestedLotId === undefined || lot.id === requestedLotId),
+          );
+          const quantity =
+            requested > 0 ? requested : (defaultLot?.quantity ?? 0);
+          const sold = sellStrawBeddingLot(state, quantity, requestedLotId);
+          if (!sold.ok) {
+            return {
+              state,
+              code: sold.code,
+              data: {
+                product,
+                ...(requestedLotId === undefined
+                  ? {}
+                  : { lotId: requestedLotId }),
+                ...(sold.reason === undefined ? {} : { reason: sold.reason }),
+                ...(sold.enablingTool === undefined
+                  ? {}
+                  : { enablingTool: sold.enablingTool }),
+              },
+            };
+          }
+          return {
+            state: sold.state,
+            code: 'OK',
+            data: {
+              product,
+              lotId: sold.lotId,
+              quantity: sold.quantity,
+              priceCentsPerKg: sold.priceCentsPerKg,
+              revenueCents: sold.revenueCents,
+              account: 'other_income',
+              incomePostedStamp: STRAW_INCOME_POST_KEY,
             },
           };
         }
@@ -1429,6 +1902,21 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             (candidate) => candidate.id,
           ),
         );
+        // Fish is the sole lawful outlet of sell_fish; never advertise a
+        // crop-sale channel that cannot quote it.
+        if (product === 'fish') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              code: 'OK',
+              product,
+              reason: 'fish sells only through sell_fish',
+              redirect: ['sell_fish'],
+              enablingTool: 'sell_fish',
+            },
+          };
+        }
         const hasHarvestLot =
           catalogProduct === undefined &&
           state.inventory.some((lot) => lot.productId === product);
@@ -1442,6 +1930,28 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             return { state, code: 'NO_SUCH_LOT', data: redirect };
           }
           return { state, code: 'VALIDATION_ERROR', data: redirect };
+        }
+        // A blacklisted counterparty is refused before any lot, residue or
+        // book-value work; the buyer key matches the standing the sale records.
+        const productChannel = stringArg(input, 'channel');
+        const productSchedulePickup =
+          input['schedulePickup'] === true || productChannel === 'processor';
+        const productBuyerKey = productSchedulePickup
+          ? processorReputationKey(
+              context?.catalog?.markets.processors?.[0]?.id,
+            )
+          : COUNTERPARTY.elevator;
+        const productBuyerBlock = buyerStandingBlock(state, productBuyerKey);
+        if (productBuyerBlock !== null) {
+          return {
+            state,
+            code: productBuyerBlock.code,
+            data: {
+              product,
+              buyer: productBuyerKey,
+              enablingTool: productBuyerBlock.enablingTool,
+            },
+          };
         }
         if (apiarySaleBlocked(state, product)) {
           const residueViolation = honeyResidueViolationActive(state);
@@ -1534,10 +2044,17 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         const residueState = withPersistedResidueResults(state, residueOutcome);
         // sellLivestockProduct reads `product` only; normalize the aliases
         // accepted by this tool before handing arguments to the handler.
+        // An explicit outlet argument determines whether this is a processor
+        // sale for the certification premium; the default (milk → processor,
+        // other livestock products → primary buyer) is unchanged.
+        const explicitOutlet = stringArg(input, 'outlet');
         const sold = sellLivestockProduct(
           residueState,
           { ...input, product },
           context,
+          explicitOutlet.length === 0
+            ? undefined
+            : { processorOutlet: explicitOutlet === 'processor' },
         );
         if (sold.code !== 'OK') return sold;
         const data = asRecord(sold.data);
@@ -1603,7 +2120,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_futures',
       phase: 'M/A/E',
       description:
-        'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation.',
+        'Open a futures hedge (default long; side=short locks today\u2019s price for future delivery). Posts an 8% initial margin deposit; 6% maintenance with forced Night liquidation. deliveryDay is the crop-year expiry day (1-365) and defaults to 90 days ahead so a position is not settled on the same Night it opens. Unrealized P&L is marked to market in NAV nightly; cash settles at close, expiry or forced liquidation.',
       invoke: (state, args, _context) => {
         const input = asRecord(args);
         const crop = stringArg(input, 'crop');
@@ -1614,30 +2131,44 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const marketCrop = crop === 'corn_early' ? 'corn' : crop;
         const market = state.market ?? createMarketState();
-        const quoteDeliveryDay = numberArg(
-          input,
-          'deliveryDay',
-          state.clock.day,
-        );
-        const quoteExpiryYearIndex =
-          quoteDeliveryDay < state.clock.day
+        const defaultDeliveryDay = ((state.clock.day + 90 - 1) % 365) + 1;
+        const deliveryDay = numberArg(input, 'deliveryDay', defaultDeliveryDay);
+        if (
+          !Number.isInteger(deliveryDay) ||
+          deliveryDay < 1 ||
+          deliveryDay > 365
+        ) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              deliveryDay,
+              field: 'deliveryDay',
+              hint: `Use an integer day from 1 to 365; omitting it defaults to ${defaultDeliveryDay} (90 days ahead).`,
+            },
+          };
+        }
+        // Compute the delivery year once so the quote and the stored position
+        // cannot diverge across the crop-year boundary.
+        const expiryYearIndex =
+          deliveryDay < state.clock.day
             ? state.clock.yearIndex + 1
             : state.clock.yearIndex;
-        const validQuoteDay =
-          Number.isInteger(quoteDeliveryDay) &&
-          quoteDeliveryDay >= 1 &&
-          quoteDeliveryDay <= 365
-            ? quoteDeliveryDay
-            : state.clock.day;
+        const daysToExpiry = Math.max(
+          0,
+          (expiryYearIndex - state.clock.yearIndex) * 365 +
+            deliveryDay -
+            state.clock.day,
+        );
         // Engine term-structure quote: the deferred delivery day carries its
         // own seasonal factor and bounded carry instead of sharing spot.
         const entryPrice = futuresQuoteCents(
           market,
           marketCrop,
-          validQuoteDay,
+          deliveryDay,
           state.clock.day,
           state.clock.yearIndex,
-          quoteExpiryYearIndex,
+          expiryYearIndex,
         );
         if (!(entryPrice > 0)) {
           return {
@@ -1664,7 +2195,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           1,
           Math.round(notional * FUTURES_INITIAL_MARGIN_RATE),
         );
-        const feeCents = exchangeFeeCents(notional);
+        const feeCents = exchangeFeeCents(notional, daysToExpiry);
         if (state.finance.cashCents < marginCents + feeCents) {
           return {
             state,
@@ -1675,18 +2206,6 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const deliveryDay = numberArg(input, 'deliveryDay', state.clock.day);
-        if (
-          !Number.isInteger(deliveryDay) ||
-          deliveryDay < 1 ||
-          deliveryDay > 365
-        ) {
-          return {
-            state,
-            code: 'VALIDATION_ERROR',
-            data: { deliveryDay },
-          };
-        }
         // Engine-owned monotonic id: a closed/settled position keeps its id in
         // state, so a count-based id could reuse a retired position's key.
         const id = nextFuturesPositionId(state);
@@ -1694,10 +2213,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           id,
           crop: marketCrop,
           expiryDay: deliveryDay,
-          expiryYearIndex:
-            deliveryDay < state.clock.day
-              ? state.clock.yearIndex + 1
-              : state.clock.yearIndex,
+          expiryYearIndex,
           quantityBu,
           side,
           entryPriceCents: entryPrice,
@@ -1726,8 +2242,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           `Futures exchange fee: ${id}`,
           `futures-exchange-fee:${id}:open`,
           notional,
+          daysToExpiry,
         );
         const ledger = fee.ledger;
+        const ignoredArgs = IGNORED_SALE_PRICE_ARGS.filter(
+          (key) => input[key] !== undefined,
+        );
         return {
           state: {
             ...state,
@@ -1748,6 +2268,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             feeCents: fee.feeCents,
             quoteSource: 'engine-term-structure',
             spotPriceCents: marketPrice(market, marketCrop),
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },
@@ -1802,14 +2323,24 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           `Close futures: ${position.id}`,
           entries,
         );
+        const remainingDays = Math.max(
+          0,
+          (position.expiryYearIndex - state.clock.yearIndex) * 365 +
+            position.expiryDay -
+            state.clock.day,
+        );
         const fee = postExchangeFee(
           settlementLedger,
           state.clock,
           `Futures exchange fee: ${position.id}`,
           `futures-exchange-fee:${position.id}:close`,
           Math.round(exitPrice * position.quantityBu),
+          remainingDays,
         );
         const ledger = fee.ledger;
+        const ignoredArgs = IGNORED_SALE_PRICE_ARGS.filter(
+          (key) => input[key] !== undefined,
+        );
         void context;
         return {
           state: {
@@ -1835,6 +2366,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             pnlCents,
             feeCents: fee.feeCents,
             marginReleasedCents: position.marginCents,
+            ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       },
@@ -1848,7 +2380,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'deposit_futures_margin',
       phase: '*',
       description:
-        'Deposit cash margin into an open futures position to cure a maintenance margin call before the forced-liquidation deadline.',
+        'Deposit cash margin into an open futures position or short option position to cure a maintenance margin call before the forced-liquidation deadline.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const positionId =
@@ -1882,12 +2414,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process',
       phase: 'M/A/E',
       description:
-        'Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 14 days out). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity.',
+        'Send livestock to processing. Pass headCount (or head) for the number of animals. Books a carcass/cull receivable (weight-graded for fed species) collected in cash on the agreed pickup day (default 7 days out, inside the 7-day forecast window). Pass herdId when multiple herds share a species; otherwise the first eligible herd is used. Pass pickupDay (with pickupYearIndex for a next-year pickup) to time delivery around a forecast; the day is validated against processor slot capacity. Reschedule or cancel a booked pickup with manage_pickup.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const processorId = context?.catalog?.markets.processors?.[0]?.id;
         const processorStandingKey = processorReputationKey(processorId);
-        const processorStanding = getBuyerStanding(state, processorStandingKey);
         const buyerBlock = buyerStandingBlock(state, processorStandingKey);
         if (buyerBlock !== null) {
           return {
@@ -1896,13 +2427,31 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { enablingTool: buyerBlock.enablingTool },
           };
         }
+        const processorStanding = getBuyerStanding(state, processorStandingKey);
+        const processingReview = contractReviewBlock(state);
+        if (processingReview !== null) {
+          return {
+            state,
+            code: processingReview.code,
+            data: {
+              enablingTool: processingReview.enablingTool,
+              reason: processingReview.reason,
+            },
+          };
+        }
         const processorSettlementLagDays = Math.max(
           1,
-          Math.round(14 / processorStanding.termsMultiplier),
+          Math.round(
+            PROCESSOR_PICKUP_DEFAULT_DAYS / processorStanding.termsMultiplier,
+          ),
         );
         let species = stringArg(input, 'species');
         const requestedHerdId = stringArg(input, 'herdId');
-        const headCount = numberArg(input, 'headCount', 0);
+        const headCount = numberArg(
+          input,
+          'headCount',
+          numberArg(input, 'head', 0),
+        );
         if (!Number.isSafeInteger(headCount) || headCount <= 0) {
           return {
             state,
@@ -2010,10 +2559,42 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             data: { species, headCount },
           };
         }
+        const products = context?.catalog?.products.products ?? [];
+        const priceFor = (id: string): number =>
+          products.find((candidate) => candidate.id === id)?.base_price
+            .amount_cents ?? 0;
+        const animalSpec = context?.catalog?.animals.animals.find(
+          (candidate) => candidate.id === herd.speciesId,
+        ) as
+          | {
+              readonly weight_kg?: number;
+              readonly min_weight_kg?: number;
+              readonly max_weight_kg?: number;
+            }
+          | undefined;
+        const avgWeightKg =
+          resolvedHerdWeightKg(herd) ?? animalSpec?.weight_kg ?? 0;
+        const weightBounds = processorWeightBounds(
+          animalSpec,
+          avgWeightKg,
+          COHORT_MARKET_WEIGHT_KG[herd.speciesId],
+        );
+        const clockOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+        // A recent same-species top-up blocks only the cohort that arrived;
+        // older tracked animals remain saleable.
+        const selectedAnimalIds = saleableAnimalIds(
+          herd,
+          clockOrdinal,
+          headCount,
+        );
         const gate = livestockSaleGate(state, {
           herd,
-          ordinal: state.clock.yearIndex * 365 + state.clock.day,
+          ordinal: clockOrdinal,
           currentTick: state.clock.ticks,
+          headCount,
+          ...(selectedAnimalIds === undefined
+            ? {}
+            : { animalIds: selectedAnimalIds }),
         });
         if (!gate.allowed) {
           return {
@@ -2023,6 +2604,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               species,
               herdId: herd.id,
               reason: gate.reason,
+              enablingTool: gate.enablingTool,
+              ...(gate.code === 'IMMATURE_BATCH'
+                ? {
+                    minWeightKg: weightBounds.minWeightKg,
+                    maxWeightKg: weightBounds.maxWeightKg,
+                  }
+                : {}),
               ...(gate.code === 'STANDSTILL_BLOCK'
                 ? { daysRemaining: gate.daysRemaining }
                 : {}),
@@ -2047,7 +2635,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           const readiness = cullClassForHerd(herd);
           if (readiness.cullClass === 'not_ready') {
             return {
-              state,
+              state: gate.state,
               code: 'NOT_READY',
               data: {
                 species,
@@ -2055,15 +2643,28 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 headCount,
                 cullClass: readiness.cullClass,
                 reason: readiness.reason,
+                minWeightKg: weightBounds.minWeightKg,
+                maxWeightKg: weightBounds.maxWeightKg,
                 enablingTool: 'manage_livestock action:feed',
               },
             };
           }
         }
-        const usageKey = `${state.clock.yearIndex}-${state.clock.day}`;
+        // The slot ledger binds the pickup day, not the request day: a second
+        // booking made on a later calendar day for the same pickup day must sum
+        // against the same daily cap.
+        const slotProcessorId = processorId ?? DEFAULT_PROCESSOR_ID;
+        const pickupYearOffset = Math.floor((requestedPickupDay - 1) / 365);
+        const pickupYearIndexForSlot = state.clock.yearIndex + pickupYearOffset;
+        const pickupDayOfYear = requestedPickupDay - pickupYearOffset * 365;
         const capacity = processorCapacityForState(state);
-        const usedToday = capacity.usedToday;
         const dailyCapacityHead = capacity.dailyCapacityHead;
+        const slotBookedHead = processorBookedHead(
+          state,
+          slotProcessorId,
+          pickupYearIndexForSlot,
+          pickupDayOfYear,
+        );
         const slotPlan = processorDeliverySlots({
           entries: [
             {
@@ -2075,12 +2676,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
           day: state.clock.day,
-          dailyCapacityHead: Math.max(0, dailyCapacityHead - usedToday),
+          dailyCapacityHead: Math.max(0, dailyCapacityHead - slotBookedHead),
         });
         const slot = slotPlan.accepted[0];
         if (slot === undefined || slot.slotDay !== requestedPickupDay) {
           return {
-            state,
+            state: gate.state,
             code: 'NO_DELIVERY_SLOT',
             data: {
               species,
@@ -2088,25 +2689,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               headCount,
               pickupDay: requestedPickupDay,
               dailyCapacityHead,
-              usedToday,
+              usedToday: slotBookedHead,
+              enablingTool: 'get_processor_queue',
+              nextSlotDay: slotPlan.queued[0]?.slotDay ?? null,
               ...slotPlan,
             },
           };
         }
-        const products = context?.catalog?.products.products ?? [];
-        const priceFor = (id: string): number =>
-          products.find((candidate) => candidate.id === id)?.base_price
-            .amount_cents ?? 0;
-        const animalSpec = context?.catalog?.animals.animals.find(
-          (candidate) => candidate.id === herd.speciesId,
-        ) as
-          | {
-              readonly weight_kg?: number;
-              readonly min_weight_kg?: number;
-              readonly max_weight_kg?: number;
-            }
-          | undefined;
-        const avgWeightKg = herd.avgWeightKg ?? animalSpec?.weight_kg ?? 0;
         // A carcass delivery must rest on a weighed pen. Without this gate an
         // unweighed bought herd settles a zero-value receivable and still
         // loses head; a caller `avgWeightKg` never supplies the missing weight.
@@ -2117,82 +2706,58 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             species === 'broiler')
         ) {
           return {
-            state,
+            state: gate.state,
             code: 'VALIDATION_ERROR',
             data: {
               species,
               herdId: herd.id,
               reason: 'carcass weight is unknown for this herd',
-              enablingTool: 'manage_herd_work action:run_weigh_session',
+              enablingTool: 'manage_herd_work action=schedule kind=weigh',
             },
           };
         }
         // Every carcass grade is derived from persisted herd state (weight,
         // condition, health, disease, cull class, feed conversion); a caller
         // `grade` or `avgWeightKg` argument is ignored below.
-        const welfareForGrade = herdWelfare(state, herd);
-        const conditionForGrade =
-          herd.conditionScore ??
-          conditionScoreFromHealth(herd.healthPct ?? 100);
-        const broilerGrade = meatChickenGrade({
+        const carcassGrade = carcassGradeForHerd({
+          state,
+          herd,
           avgWeightKg,
-          healthPct: herd.healthPct ?? 100,
-          welfareScore: welfareForGrade.score,
-          diseaseActive: herd.disease !== undefined,
-          quarantined: herd.disease?.quarantined === true,
-          feedConversionRatio: feedConversionAtWeight(
-            herd.speciesId,
-            avgWeightKg,
-          ),
         });
-        const swineGrade = swineCarcassGradeForHerd(herd);
-        const sheepGrade = sheepCarcassGradeForHerd(herd);
-        const cullGrade = calfCullGrade({
-          avgWeightKg,
-          conditionScore: conditionForGrade,
-          welfareScore: welfareForGrade.score,
-        });
-        const carcassGrade =
-          species === 'feedlot'
-            ? beefCarcassGradeForHerd(herd)
-            : species === 'broiler'
-              ? broilerGrade
-              : species === 'swine'
-                ? swineGrade
-                : species === 'sheep'
-                  ? sheepGrade
-                  : cullGrade;
         let payoutPerHead: number;
         let payoutBasis: string;
-        const meatProductId =
-          species === 'feedlot'
-            ? 'graded-carcass'
-            : species === 'swine'
-              ? 'pork'
-              : species === 'broiler'
-                ? 'meat-chicken'
-                : undefined;
+        const procedureMultiplier = procedureSaleMultiplier(
+          herd.procedures,
+          state.clock.day,
+        );
+        const meatProductId = processorMeatProductId(species);
         if (meatProductId !== undefined) {
-          // One carcass basis with process_livestock: the same lot helper
-          // converts live kg through the species dressing share and prices the
-          // same state-derived grade, so the two meat outlets cannot diverge.
-          const amounts = livestockProductLotAmounts({
-            basePriceCents: priceFor(meatProductId),
-            basePriceUnit: 'lb',
+          // One carcass basis with process_livestock and processor_delivery:
+          // the shared helper converts live kg through the species dressing
+          // share and prices the same state-derived grade, so the meat outlets
+          // cannot diverge.
+          const carcassValueCents = carcassLotCents({
+            speciesId: species,
             headCount,
             avgWeightKg,
+            priceCentsPerLb: priceFor(meatProductId),
             grade: carcassGrade,
             dressingShare: dressingShareFor(species),
           });
           payoutPerHead =
-            amounts === null ? 0 : Math.round(amounts.valueCents / headCount);
+            carcassValueCents === null
+              ? 0
+              : procedureAdjustedSaleCents(
+                  Math.round(carcassValueCents / headCount),
+                  procedureMultiplier,
+                );
           payoutBasis = `${meatProductId} at ${Math.round(dressingShareFor(species) * 100)}% dressing per head (${carcassGrade})`;
         } else if (species === 'layer') {
-          payoutPerHead = priceFor('spent-hens');
+          payoutPerHead = procedureAdjustedSaleCents(
+            priceFor('spent-hens'),
+            procedureMultiplier,
+          );
           payoutBasis = 'spent hens per head';
-        } else if (species === 'sheep') {
-          payoutPerHead = Math.round(20000 * gradeMultiplier(sheepGrade));
-          payoutBasis = `lamb cull value per head (${sheepGrade})`;
         } else {
           // Beef and dairy culls settle at the same state-derived cull quote
           // as the live-head outlet (cull class, price curve, procedure
@@ -2201,7 +2766,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             0,
             cullQuoteForHerd(gate.state, herd, context).priceCentsPerHead,
           );
-          payoutBasis = `state-derived cull quote per head (${cullGrade})`;
+          payoutBasis = `state-derived cull quote per head (${carcassGrade})`;
         }
         const payoutCents = payoutPerHead * headCount;
         const ignoredArgs = [
@@ -2218,24 +2783,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           'hours',
         ].filter((key) => input[key] !== undefined);
         const welfare = herdWelfare(state, herd);
-        const weightBounds = processorWeightBounds(
-          animalSpec,
-          avgWeightKg,
-          COHORT_MARKET_WEIGHT_KG[herd.speciesId],
-        );
-        const slotProcessorId = processorId ?? DEFAULT_PROCESSOR_ID;
-        const slotBookedHead = processorBookedHead(
-          state,
-          slotProcessorId,
-          state.clock.yearIndex,
-          state.clock.day,
-        );
         const deliveryAcceptance = processorDeliveryAcceptance({
           head: headCount,
           avgWeightKg,
           minWeightKg: weightBounds.minWeightKg,
           maxWeightKg: weightBounds.maxWeightKg,
           welfareScore: welfare.score,
+          quarantined: herd.disease?.quarantined === true,
+          withdrawalActive: herdWithdrawalActive(herd, state.clock.ticks),
+          clinicalSick: herd.clinicalSick === true,
           slotDay: slot.slotDay,
           day: state.clock.day,
           carcassGrade,
@@ -2245,7 +2801,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (!deliveryAcceptance.accepted) {
           return {
-            state,
+            state: gate.state,
             code: 'DELIVERY_REJECTED',
             data: {
               species,
@@ -2255,6 +2811,12 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               reasons: deliveryAcceptance.reasons,
               welfareScore: welfare.score,
               avgWeightKg,
+              minWeightKg: weightBounds.minWeightKg,
+              maxWeightKg: weightBounds.maxWeightKg,
+              enablingTool: processorDeliveryRejectionTool(
+                deliveryAcceptance.reasons,
+              ),
+              nextSlotDay: slotPlan.queued[0]?.slotDay ?? null,
             },
           };
         }
@@ -2266,7 +2828,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           transportCondition !== 'poor'
         ) {
           return {
-            state,
+            state: gate.state,
             code: 'VALIDATION_ERROR',
             data: {
               transportCondition,
@@ -2285,8 +2847,8 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
         });
         if (transportOutcome.code !== 'OK') {
           return {
-            state,
-            code: 'DELIVERY_REJECTED',
+            state: gate.state,
+            code: 'DELIVERY_TRANSPORT_WELFARE_REJECTED',
             data: {
               species,
               herdId: herd.id,
@@ -2325,7 +2887,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           settledPayoutCents <= 0
         ) {
           return {
-            state,
+            state: gate.state,
             code: 'INVALID_SALE',
             data: { species, headCount, payoutCents },
           };
@@ -2338,9 +2900,15 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           definitions: certificationsWithTransitional(
             context?.catalog?.certifications.certifications ?? [],
           ),
-          cropId: CULL_PRODUCT_BY_SPECIES[species] ?? species,
+          cropId:
+            herdCullProductId(herd) ??
+            CULL_PRODUCT_BY_SPECIES[species] ??
+            species,
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
+          // Head count, so this outlet shares the same rule as sell_product.
+          saleUnits: headCount,
+          saleValueCents: settledPayoutCents,
           processorOutlet: true,
           recordViolation,
         });
@@ -2364,8 +2932,40 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
           fullCertifiedPayoutCents - certifiedPayoutCents,
         );
         const settledState = certificationOutcome.state;
+        // Re-read the slot ledger at settlement so a second booking cannot
+        // silently sum past the day's cap: the refusal is the same
+        // DELIVERY_REJECTED shape the acceptance gate publishes.
+        const slotBooking = withProcessorSlotBooking(
+          settledState,
+          slotProcessorId,
+          pickupYearIndexForSlot,
+          pickupDayOfYear,
+          headCount,
+          dailyCapacityHead,
+        );
+        if (!slotBooking.ok) {
+          return {
+            state: settledState,
+            code: 'DELIVERY_REJECTED',
+            data: {
+              species,
+              herdId: herd.id,
+              headCount,
+              pickupDay: slot.slotDay,
+              reasons: ['processor capacity booked'],
+              processorCode: slotBooking.code,
+              welfareScore: welfare.score,
+              avgWeightKg,
+              enablingTool: 'get_processor_queue',
+              nextSlotDay: slotPlan.queued[0]?.slotDay ?? null,
+            },
+          };
+        }
         const removal = removeHeadAndValue(herd, headCount, {
           status: 'sold',
+          ...(selectedAnimalIds === undefined
+            ? {}
+            : { animalIds: selectedAnimalIds }),
         });
         const livestock = [...state.livestock];
         // A herd that still owns a poultry cycle keeps its zero-head row so a
@@ -2385,19 +2985,20 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               : { animalIds: removal.removedAnimalIds.slice(0, 500) }),
           });
         }
-        const dueDay = slot.slotDay;
         const item = {
           id: `PROC-${state.clock.yearIndex}-${state.clock.day}-${state.scheduled.length + 1}`,
-          dueDay: dueDay > 365 ? dueDay - 365 : dueDay,
+          dueDay: pickupDayOfYear,
           kind: 'processing',
           amountCents: certifiedPayoutCents,
           ...(missedPickupCents > 0 ? { missedPickupCents } : {}),
-          dueYearIndex:
-            dueDay > 365 ? state.clock.yearIndex + 1 : state.clock.yearIndex,
+          dueYearIndex: pickupYearIndexForSlot,
           productId: species,
           quantity: headCount,
           unit: 'head',
+          sourceHerdId: herd.id,
+          headAlreadyRemoved: headCount,
         };
+        const pickupUsageKey = `${pickupYearIndexForSlot}-${pickupDayOfYear}`;
         const ledger = postLedgerEntry(
           // Base on the settled state: an unreported-movement evasion fine and
           // any certification audit fine are posted there, and dropping either
@@ -2440,15 +3041,9 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               ...settledState.extendedSystems,
               processorDeliveryUsage: {
                 ...(settledState.extendedSystems?.processorDeliveryUsage ?? {}),
-                [usageKey]: usedToday + headCount,
+                [pickupUsageKey]: slotBookedHead + headCount,
               },
-              processorSlotLedger: withProcessorSlotBooking(
-                settledState,
-                slotProcessorId,
-                state.clock.yearIndex,
-                state.clock.day,
-                headCount,
-              ),
+              processorSlotLedger: slotBooking.ledger,
             },
           },
           code: 'OK',
@@ -2459,13 +3054,14 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             pickupDay: slot.slotDay,
             dueDay: item.dueDay,
             dueYearIndex: item.dueYearIndex,
-            usedToday,
+            usedToday: slotBookedHead,
+            pickupDayBookedHead: slotBookedHead,
             capacityBasis: capacity.basis,
             totalHerdHead: capacity.totalHerdHead,
             removedValueCents: removal.valueRemovedCents,
             remainingToday: Math.max(
               0,
-              dailyCapacityHead - usedToday - headCount,
+              dailyCapacityHead - slotBookedHead - headCount,
             ),
             payoutCents: certifiedPayoutCents,
             ...(missedPickupCents > 0
@@ -2476,6 +3072,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               : {}),
             basePayoutCents: payoutCents,
             ...(certificationPremiumPct > 0 ? { certificationPremiumPct } : {}),
+            enrolledAcres: certificationOutcome.enrolledAcres,
+            certificationSaleUnits: certificationOutcome.saleUnits,
+            certificationProrationBasis: certificationOutcome.prorationBasis,
+            certificationAnnualValueCapCents:
+              certificationOutcome.annualEligibleValueCents,
+            certificationEligibleSaleValueCents:
+              certificationOutcome.eligibleSaleValueCents,
             ...(certificationOutcome.premiumWithheldReason === null
               ? {}
               : {
@@ -2505,6 +3108,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             welfareScore: welfare.score,
             welfareMultiplier: deliveryAcceptance.priceMultiplier,
             publishedWelfareMultiplier: welfarePremiumMultiplier(welfare.score),
+            welfareBand: welfareBand(welfare.score),
+            welfareMeetsMinimumStandard:
+              welfare.score >= WELFARE_MINIMUM_STANDARD,
+            // The multiplier actually applied to the carcass basis is the
+            // transport-parity outcome (welfare curve x transport), not the
+            // raw welfare curve; name it so the payout arithmetic closes.
+            appliedPayoutMultiplier: transportOutcome.payoutMultiplier,
             deliveryAcceptance: {
               accepted: deliveryAcceptance.accepted,
               priceMultiplier: deliveryAcceptance.priceMultiplier,
@@ -2516,7 +3126,10 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             effectiveHead: transportOutcome.effectiveHead,
             transportPayoutMultiplier: transportOutcome.payoutMultiplier,
             ...(gate.evasionFinePosted
-              ? { evasionFineCents: gate.evasionFineCents }
+              ? {
+                  evasionFineCents: gate.evasionFineCents,
+                  evasionFinePosted: true,
+                }
               : {}),
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
           },
@@ -2532,7 +3145,11 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_input_market',
       phase: '*',
       description:
-        'Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout.',
+        'Return state-derived input quotes with live stock, delivery ETAs, supplier standing, seeded supplier price/strike outcomes, published macro-index terms, bulk tiers, active shock rationing, and the market rhythm/event status readout. Pass quantity to preview the fill and discount tier for a planned order.',
+      inputSchema: schemaWithExtraArgs('get_input_market', 'markets', {
+        quantity: { type: 'number', minimum: 0 },
+        qty: { type: 'number', minimum: 0 },
+      }),
       invoke: (state, _args, context) => {
         const input = asRecord(_args);
         // Declared read filters the handler does not apply: echo them so a
@@ -2552,6 +3169,13 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
                 marketRef.pricesCents['corn'] ?? 0,
                 marketRef.priceProfiles?.['corn']?.basePriceCents ?? 0,
               );
+        const previewQuantityRaw = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', 0),
+        );
+        const previewQuantity =
+          previewQuantityRaw > 0 ? previewQuantityRaw : undefined;
         const quotes = products.map((product) =>
           inputMarketQuote(
             state,
@@ -2560,6 +3184,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
             activeShocks,
             commodityMove,
             typeof context?.seed === 'string' ? context.seed : undefined,
+            previewQuantity,
           ),
         );
         return {
@@ -2575,6 +3200,7 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
               0,
             ),
             products: quotes,
+            commodityReference: commodityReferenceFor(state),
             activeShocks,
             marketStatus: {
               rhythm: marketRhythmStatus(state),
@@ -2598,6 +3224,18 @@ export const marketsToolEntries: readonly OrderedToolDefinition[] = [
       description:
         'Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.',
       invoke: (state, args) => manageProcessorQueue(state, args),
+    },
+  },
+  {
+    order: 74.2,
+    tool: {
+      name: 'manage_pickup',
+      domain: 'markets',
+      action: 'manage_pickup',
+      phase: '*',
+      description:
+        'Reschedule or cancel a booked processor pickup (kind processing) using its scheduled id from get_herd_status processorPickups. action=reschedule_pickup with pickupDay (and pickupYearIndex for next-year) moves the due date within 730 days of the current day while keeping the remaining receivable and miss history. action=cancel_pickup reverses the receivable and restores sold product inventory; a pickup whose live head already left the herd is refused with PICKUP_HEAD_REMOVED.',
+      invoke: (state, args, context) => managePickup(state, args, context),
     },
   },
 ];

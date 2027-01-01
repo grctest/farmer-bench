@@ -25,6 +25,15 @@ No silent free-accumulation exploit was found in physics or invariants. Three
 low-severity hardening gaps and one medium economic design note are recorded in
 [findings-and-fixes.md](findings-and-fixes.md).
 
+**Implementation update (2026-12-31): enforced.** All five findings are
+implemented and verified — see the Implementation status section of
+[findings-and-fixes.md](findings-and-fixes.md). The pit now charges an ongoing
+per-kilogram overflow duty on every Night it clamps; mass conservation fails
+closed on a missing ledger and on sub-kilogram drift; persisted `MANURE_OVERFLOW`
+notices carry `enablingTool: 'manage_manure'`; and uncollected carcasses raise
+`predationIntroductionMultiplier` even on herds without the predation seam. No
+finding remains open or blocked.
+
 ## Evidence summary
 
 | Path | Result | Evidence class |

@@ -42,7 +42,9 @@ describe('tick orchestrator', () => {
       },
     ];
     const state = buildStartingState(catalog);
-    const next = runTick(state, systems);
+    const next = runTick(state, systems, undefined, undefined, {
+      allowPartialSystems: true,
+    });
     expect(visited).toEqual(['events', 'scheduler', 'finance']);
     expect(next.clock).toEqual({
       yearIndex: 0,
@@ -59,14 +61,24 @@ describe('tick orchestrator', () => {
       name,
       run: (current) => current,
     });
-    expect(() => runTick(state, [make('finance'), make('events')])).toThrow(
-      /canonical order/,
-    );
-    expect(() => runTick(state, [make('events'), make('events')])).toThrow(
-      /duplicate/,
-    );
     expect(() =>
-      runTick(state, [{ ...make('events'), name: 'nope' as never }]),
+      runTick(state, [make('finance'), make('events')], undefined, undefined, {
+        allowPartialSystems: true,
+      }),
+    ).toThrow(/canonical order/);
+    expect(() =>
+      runTick(state, [make('events'), make('events')], undefined, undefined, {
+        allowPartialSystems: true,
+      }),
+    ).toThrow(/duplicate/);
+    expect(() =>
+      runTick(
+        state,
+        [{ ...make('events'), name: 'nope' as never }],
+        undefined,
+        undefined,
+        { allowPartialSystems: true },
+      ),
     ).toThrow(/unknown/);
   });
 
@@ -75,6 +87,7 @@ describe('tick orchestrator', () => {
       'clock',
       'climate',
       'events',
+      'fieldConditions',
       'scheduler',
       'agronomy',
       'livestock',
@@ -89,6 +102,14 @@ describe('tick orchestrator', () => {
       'scoring',
       'observation',
     ]);
+    // Producer-before-consumer: fieldConditions settles weather/soil and
+    // trafficability before the scheduler reads them in the same tick.
+    const producerIndex = CANONICAL_SYSTEM_ORDER.indexOf('fieldConditions');
+    const consumerIndex = CANONICAL_SYSTEM_ORDER.indexOf('scheduler');
+    const cropIndex = CANONICAL_SYSTEM_ORDER.indexOf('agronomy');
+    expect(producerIndex).toBeGreaterThan(-1);
+    expect(producerIndex).toBeLessThan(consumerIndex);
+    expect(consumerIndex).toBeLessThan(cropIndex);
   });
 
   test('registers the complete standard system set in canonical order', () => {
@@ -101,6 +122,7 @@ describe('tick orchestrator', () => {
     expect(systems.map((system) => system.name)).toEqual([
       'climate',
       'events',
+      'fieldConditions',
       'scheduler',
       'agronomy',
       'livestock',
@@ -111,6 +133,17 @@ describe('tick orchestrator', () => {
       'markets',
       'finance',
     ]);
+  });
+
+  test('rejects a non-empty system set when expected is omitted', () => {
+    const state = buildStartingState(catalog);
+    const events: TickSystem = { name: 'events', run: (current) => current };
+    expect(() => runTick(state, [events])).toThrow(/expected system set/);
+    expect(
+      runTick(state, [events], undefined, undefined, {
+        allowPartialSystems: true,
+      }).clock.phase,
+    ).toBe('afternoon');
   });
 
   test('allows each registered system to be isolated in a tick test', () => {
@@ -132,7 +165,9 @@ describe('tick orchestrator', () => {
         },
       };
 
-      runTick(state, [isolatedSystem]);
+      runTick(state, [isolatedSystem], undefined, undefined, {
+        allowPartialSystems: true,
+      });
 
       expect(visited).toEqual([isolatedName]);
     }

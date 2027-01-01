@@ -373,7 +373,15 @@ describe('nitrogen planner', () => {
       [{ id: 'F-3', leachingKgHa: 1.5 }],
       [{ productId: 'fertilizer-n', priceCents: 55, unit: 'ton' }],
     );
-    expect(row).toEqual({ id: 'F-3', leachingKgHa: 1.5 });
+    expect(row).toEqual({
+      id: 'F-3',
+      leachingKgHa: 1.5,
+      notMeasured: [
+        { analyte: 'nitrate', reason: 'not in the field observation' },
+        { analyte: 'ammonium', reason: 'not in the field observation' },
+        { analyte: 'organic_n', reason: 'not in the field observation' },
+      ],
+    });
     expect(nitrogenPlannerViews([{ id: 'F-4' }])).toEqual([]);
   });
 

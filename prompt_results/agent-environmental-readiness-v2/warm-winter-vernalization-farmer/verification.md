@@ -110,3 +110,22 @@ bun prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-fa
 - `get_field_status` `vernalizationProgress` / `vernalizationSatisfied` were
   verified on the whole-field contrast state; the exact JSON key set was not
   re-listed there (source lines 1096–1116 confirm them).
+
+## Implementation verification (2026-12-30)
+
+Targeted checks run after the implementation (no full-suite or golden
+regeneration was run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` | **11 pass, 0 fail** — F-01 zone/observation readouts, F-02 bounded-horizon refusal, F-03 chill-short termination, F-04 crop-guide parameters, F-06 planting-fitness grade cap, F-07/F-08 warm-share + non-vernalizing field, F-09 zoned replant advisory |
+| `bun test tests/unit/engine/enh-slice-06b.test.ts` | **18 pass, 0 fail** — warm-soil rate and year-aware chill fallback |
+| `bun test tests/unit/wheat-730d-replay.test.ts` | **3 pass, 0 fail** — 730-day horizon and year-2 settlement replay |
+| `bun test tests/unit/engine/enh-zone-vernalization.test.ts` | **2 pass, 1 fail** — both vernalization tests pass; the remaining failure is the unrelated pinned zoned-corn stand hash |
+| `bunx biome format --write` on all touched `src/` and test files | **exit 0**, 4 files reformatted |
+| Fixed-seed lens check (`warm-winter-vernalization-farmer`, seed 3) | careful NAV 23,519,460 c vs control 22,598,293 c, **delta +921,167 c** |
+
+Intentional golden deltas (not regenerated per operator instruction):
+- `COUNTERFACTUAL_LENSES` grew from 120 to 121 (environmental 55 → 56); the
+  committed baseline artifact still needs the normal golden refresh.
+- `WARM_NIGHT_CHILL_SHARE` moved from 0.15 to 0.05.

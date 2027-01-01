@@ -12,9 +12,10 @@ export const CANONICAL_VERSION = 1;
 export function canonicalStringify(value: unknown): string {
   return encode(value, new Set<object>());
 }
-
 /** Weak identity cache for canonical subtree strings (PF-14 incremental hashing). */
 const CANONICAL_STRING_CACHE = new WeakMap<object, string>();
+/** Canonical identity (hash) bytes skip persistent hash-exempt metadata. */
+const CANONICAL_HASH_CACHE = new WeakMap<object, string>();
 
 export class CanonicalCacheMutationError extends Error {
   readonly code: 'CANONICAL_CACHE_MUTATION';
@@ -43,6 +44,7 @@ export function canonicalStringifyCached(value: unknown): string {
     new Set<object>(),
     CANONICAL_STRING_CACHE,
     isCacheVerificationEnabled(),
+    false,
   );
 }
 
@@ -66,7 +68,9 @@ function hashCanonicalBody(body: string): string {
  * byte-identical to the former Bun.CryptoHasher computation.
  */
 export function canonicalHash(value: unknown): string {
-  return hashCanonicalBody(canonicalStringify(value));
+  return hashCanonicalBody(
+    encode(value, new Set<object>(), undefined, false, true),
+  );
 }
 
 /** Hashes canonical bytes with an identity-keyed subtree cache.
@@ -75,45 +79,82 @@ export function canonicalHash(value: unknown): string {
  * not re-serialized when a new state references them. Callers must treat
  * cached objects as immutable, as the engine does.
  *
+ * Any caller that cannot prove the object graph stayed immutable must enable
+ * `FARMBENCH_VERIFY_CACHE=1`: cache hits then re-encode against a fresh
+ * serializer and throw `CanonicalCacheMutationError` on drift. Without the
+ * flag, an in-place mutation of a previously hashed object returns the stale
+ * digest by design. `facade.stateHash` always recomputes uncached.
+ *
  * @intentional-unwired no production caller: `facade.stateHash` hashes the
  * uncached path. Kept for tests and benchmark comparisons only.
  */
 export function canonicalHashCached(value: unknown): string {
-  return hashCanonicalBody(canonicalStringifyCached(value));
+  return hashCanonicalBody(
+    encode(
+      value,
+      new Set<object>(),
+      CANONICAL_HASH_CACHE,
+      isCacheVerificationEnabled(),
+      true,
+    ),
+  );
 }
+
+/**
+ * Reserved metadata key for the serialized run-provenance seam. It stays in
+ * persisted JSON (so a reloaded state keeps its labels) but is excluded from
+ * canonical identity hashes so identical runs at different fidelity levels
+ * still share one state hash.
+ */
+export const RUN_PROVENANCE_METADATA_KEY = '__farmbenchRunProvenance';
 
 /** Non-enumerable metadata declared exempt from canonical identity. */
 const HASH_EXEMPT_METADATA = new WeakMap<object, Set<PropertyKey>>();
+
+/** Persistent metadata key names that stay out of canonical identity even
+ * after a JSON round trip loses the per-object declaration. */
+const PERSISTENT_HASH_EXEMPT_KEYS: Set<string> = new Set([
+  RUN_PROVENANCE_METADATA_KEY,
+]);
 
 /** True when `key` on `target` was declared hash-exempt metadata. */
 export function isHashExemptMetadata(
   target: object,
   key: PropertyKey,
 ): boolean {
-  return HASH_EXEMPT_METADATA.get(target)?.has(key) === true;
+  return (
+    HASH_EXEMPT_METADATA.get(target)?.has(key) === true ||
+    (typeof key === 'string' && PERSISTENT_HASH_EXEMPT_KEYS.has(key))
+  );
 }
 
 /**
- * Defines non-enumerable metadata that canonical hashing deliberately ignores.
+ * Defines metadata that canonical hashing deliberately ignores.
  * Purpose: run provenance and similar labels travel with an object without
  * entering its identity. Owner: core/canonical. Sync: every non-enumerable own
  * property must be declared here, or `encode` rejects it so an accidental
- * hidden data field cannot silently escape the hash.
+ * hidden data field cannot silently escape the hash. Pass `{persist: true}`
+ * for a serialized label that must survive a JSON round trip (excluded from
+ * canonical identity by its reserved key name).
  */
 export function defineHashExemptMetadata(
   target: object,
   key: PropertyKey,
   value: unknown,
+  options: { readonly persist?: boolean } = {},
 ): void {
   Object.defineProperty(target, key, {
     value,
-    enumerable: false,
+    enumerable: options.persist === true,
     configurable: true,
     writable: false,
   });
   const keys = HASH_EXEMPT_METADATA.get(target) ?? new Set<PropertyKey>();
   keys.add(key);
   HASH_EXEMPT_METADATA.set(target, keys);
+  if (options.persist === true && typeof key === 'string') {
+    PERSISTENT_HASH_EXEMPT_KEYS.add(key);
+  }
 }
 
 /** Hashes a UTF-8 string with SHA-256 and returns lowercase hex. */
@@ -127,6 +168,7 @@ function encode(
   active: Set<object>,
   cache?: WeakMap<object, string>,
   verify = false,
+  skipHashExempt = false,
 ): string {
   if (value === null) {
     return 'null';
@@ -165,6 +207,8 @@ function encode(
         value,
         new Set(active),
         new WeakMap<object, string>(),
+        false,
+        skipHashExempt,
       );
       if (fresh !== cached) throw new CanonicalCacheMutationError();
     }
@@ -189,7 +233,9 @@ function encode(
             'Canonical JSON does not allow accessor properties',
           );
         }
-        items.push(encode(descriptor.value, active, cache, verify));
+        items.push(
+          encode(descriptor.value, active, cache, verify, skipHashExempt),
+        );
       }
       encoded = `[${items.join(',')}]`;
     } else if (value instanceof Map) {
@@ -204,13 +250,13 @@ function encode(
       const encodedEntries = entries
         .map(
           ([key, item]) =>
-            `[${JSON.stringify(key)},${encode(item, active, cache, verify)}]`,
+            `[${JSON.stringify(key)},${encode(item, active, cache, verify, skipHashExempt)}]`,
         )
         .join(',');
       encoded = `{"${TYPE_TAG}":"Map","entries":[${encodedEntries}]}`;
     } else if (value instanceof Set) {
       const encodedValues = [...value].map((item) =>
-        encode(item, active, cache, verify),
+        encode(item, active, cache, verify, skipHashExempt),
       );
       encodedValues.sort(compareStrings);
       encoded = `{"${TYPE_TAG}":"Set","values":[${encodedValues.join(',')}]}`;
@@ -247,7 +293,9 @@ function encode(
           );
         }
       }
-      const keys = Object.keys(record).sort(compareStrings);
+      const keys = Object.keys(record)
+        .filter((key) => !(skipHashExempt && isHashExemptMetadata(record, key)))
+        .sort(compareStrings);
       const fields = keys.map((key) => {
         const descriptor = Object.getOwnPropertyDescriptor(record, key);
         if (descriptor === undefined || !Object.hasOwn(descriptor, 'value')) {
@@ -255,7 +303,7 @@ function encode(
             'Canonical JSON does not allow accessor properties',
           );
         }
-        return `${JSON.stringify(key)}:${encode(descriptor.value, active, cache, verify)}`;
+        return `${JSON.stringify(key)}:${encode(descriptor.value, active, cache, verify, skipHashExempt)}`;
       });
       encoded = `{${fields.join(',')}}`;
     }

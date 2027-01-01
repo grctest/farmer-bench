@@ -508,6 +508,9 @@ describe('LW-12 completion ids stay unique after the cap', () => {
     const duties = roster.state.extendedSystems?.standingDuties?.duties ?? [];
     return {
       ...roster.state,
+      // The pre-seeded completions sit on day 1, so the manual round is due on
+      // day 2 (interval 1) and the same-day repeat is refused as NOT_DUE.
+      clock: { ...roster.state.clock, day: 2 },
       extendedSystems: {
         ...roster.state.extendedSystems,
         standingDuties: {
@@ -525,7 +528,7 @@ describe('LW-12 completion ids stay unique after the cap', () => {
     };
   }
 
-  test('two rounds on the same day keep distinct completion ids', () => {
+  test('a same-day repeat round is refused and ids stay unique', () => {
     const first = invoke('manage_workforce', cappedRoster(), {
       action: 'run_round',
       dutyId: 'DUTY-vaccinate-farm',
@@ -537,13 +540,33 @@ describe('LW-12 completion ids stay unique after the cap', () => {
       dutyId: 'DUTY-vaccinate-farm',
       workerId: 'W-Q',
     });
-    expect(second.code).toBe('OK');
+    expect(second.code).toBe('NOT_DUE');
+    expect(second.state).toBe(first.state);
     const ids =
       second.state.extendedSystems?.standingDuties?.completions.map(
         (entry) => entry.id,
       ) ?? [];
     expect(new Set(ids).size).toBe(ids.length);
     expect(() => assertStandingDutiesState(second.state)).not.toThrow();
+    const nextDay = invoke(
+      'manage_workforce',
+      {
+        ...first.state,
+        clock: { ...first.state.clock, day: 3 },
+      },
+      {
+        action: 'run_round',
+        dutyId: 'DUTY-vaccinate-farm',
+        workerId: 'W-Q',
+      },
+    );
+    expect(nextDay.code).toBe('OK');
+    const afterIds =
+      nextDay.state.extendedSystems?.standingDuties?.completions.map(
+        (entry) => entry.id,
+      ) ?? [];
+    expect(new Set(afterIds).size).toBe(afterIds.length);
+    expect(() => assertStandingDutiesState(nextDay.state)).not.toThrow();
   });
 
   test('a duplicated completion id fails the invariant', () => {

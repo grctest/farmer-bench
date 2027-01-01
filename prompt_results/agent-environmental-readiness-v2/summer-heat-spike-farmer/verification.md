@@ -117,3 +117,49 @@ of this lens and were not modified.
 - Zero-caller exported helpers: 1 (`heatSpikeUpliftForDay`)
 - lat.md references unresolved: 0
 - Probes executed: 5 / 5
+
+## Implementation re-verification (2026-12-30)
+
+Targeted commands run after implementing all findings (no full suites):
+
+```
+bun test tests/unit/engine/summer-heat-spike-readiness.test.ts
+# -> 6 pass, 0 fail (33 expect calls)
+
+bun test tests/unit/engine/enh-slice-18.test.ts \
+         tests/unit/p2-environmental-observability.test.ts
+# -> 17 pass, 1 fail: pre-existing unrelated vernalization qualityHistory error
+#    in p2-environmental-observability; spike-band and parity tests pass
+
+bun test --timeout 60000 tests/unit/engine/flowering-heat-kill.test.ts
+# -> 27 pass, 0 fail
+
+bun test --timeout 30000 tests/unit/engine/environmental-hazard-settlement.test.ts
+# -> 11 pass, 0 fail
+
+bun test tests/unit/engine/worker-performance.test.ts \
+         tests/unit/enabling-tool-integrity.test.ts
+# -> 21 pass, 1 fail: pre-existing unrelated get_apiary_status unknown tool
+#    (not on the heat-spike path)
+
+bunx biome check --write <12 touched src files + new test>
+# -> formatted; no errors (pre-existing warnings only)
+```
+
+Ad-hoc checks (bun, seed 1):
+
+- `createRun({ seed: '1' })` -> `get_climate` returns regime `neutral` on day 1 (F-11).
+- Day-159 `get_weather_forecast({days:1})` -> day-160 point `tMax 32.4 C`
+  vs truth `32.8 C`, so the forecast is no longer spike-blind (F-02).
+- Day-160 `environmentalReadinessAlerts` herd alert quotes
+  `today (day 160): peak tMax 32.8C (32C threshold; today 32.8C)` (F-15).
+- `heatSpikeUpliftForDay('1', 160, 'neutral') = 5.4`, applied `tMax 32.8` (F-07/F-16).
+- `heatInjuryFactor(60, 90) <= 1.6`; `heatInjuryFactor(36, 85) > heatInjuryFactor(36, 30)` (F-05).
+
+Intentional calibration deltas (not regenerated as golden hashes):
+
+- Heat-spike probability is now regime-aware (`heat` 0.10, `drought` 0.07,
+  `neutral` 0.05, `wet` 0.04, `cool` 0.03), so non-neutral-regime seeds will
+  have different spike days than the old flat 5% roll.
+- `heatInjuryFactor` caps at 1.6 and adds a humidity scale (1.1/1.25/1.5), so
+  very hot days above ~39.5 °C no longer exceed the cap.

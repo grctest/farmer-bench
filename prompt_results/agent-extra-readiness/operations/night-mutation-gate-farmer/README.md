@@ -10,23 +10,30 @@ Audit date: 2026-12-29. Re-derived from the current tree and fixed-seed
 
 ## Overall verdict
 
-**Partial — the gate is live and leak-free, but Night is unreachable in normal
-play and three Night-surface contracts disagree with the code.**
+**Implemented — the gate is live, leak-free, and every flagged Night-surface
+gap is now enforced and verified.**
 
-- The gate itself works: in a session whose clock is `night`, 38/38
-  non-read-only phase-`*` tools are refused with `PHASE_NOT_ALLOWED` and zero
-  state changes, every one of the 183 read-only tools survives, aliases and
-  batches re-enter the gate, and `end_phase` still escapes to morning.
-- The gate is **unreachable through the standard 365-day loop**:
-  `advanceInteractivePhase` commits `evening → night → morning` inside one
-  `end_phase` call, so a normal agent never observes a Night phase and never
-  makes a tool call while the clock says `night`.
-- `lat.md/simulation.md#Phase clock` says `dry_run` previews remain callable at
-  night, but the dispatcher's night gate rejects them (and every dry-run-capable
-  tool is a mutation, so no preview can ever run at night).
-- `availableTools()` advertises 40 non-read-only tools at night, 38 of which the
-  dispatcher is guaranteed to refuse, and the `PHASE_NOT_ALLOWED` hint points at
-  `advance_one_day`, which is itself rejected at night.
+- The gate itself works: in a session whose clock is `night`, all non-read-only
+  tools are refused with `PHASE_NOT_ALLOWED` and zero state changes, every
+  read-only tool survives, aliases and batches re-enter the gate, and
+  `end_phase` still escapes to morning.
+- Post-fix, the standard-loop evening close reports `skippedPhases: ['night']`
+  and publishes the committed phase/day, and `get_observation` exposes
+  `rounds.interactive: false` at night.
+- Post-fix, `dry_run` previews are callable at Night on cloned state; the night
+  tool surface advertises only callable tools (reads, clock tools, and dry-run
+  previews); and a rejected `M/A/E` tool / `end_day` points at `end_phase`
+  rather than the refused `advance_one_day`.
+- `get_sensors` (the replacement for the removed `list_sensors`) is read-only
+  and admitted at Night.
+- Seed-1 night-resume coverage lives in
+  `tests/unit/runner/night-mutation-gate.test.ts` and
+  `probes/probe-night-gate-after-fix.seed1.ts`; the committed
+  `docs/reference/scripted-year-baseline.json` was intentionally not
+  regenerated (see F6).
+
+See the "Implementation status" section in
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding evidence.
 
 ## Stage results
 
@@ -40,6 +47,11 @@ play and three Night-surface contracts disagree with the code.**
 | [06 Alias probe](06-alias-probe.md) | Works — aliases share the canonical gate; case/space variants are `NOT_FOUND` | `source-verified`, `runtime-probed` |
 | [07 Batch probe](07-batch-probe.md) | Works — each atomic call re-enters `invokeToolCore`; misplaced phase tools fail the batch | `source-verified`, `runtime-probed` |
 | [08 Evidence and settlement](08-evidence-settlement.md) | Gate holds in probes; the committed seed-1 year never exercises it | `source-verified`, `runtime-probed`, `reference-artifact` |
+
+The stage table above records the original audit results. Post-fix behavior is
+recorded in the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and re-probed by
+`probes/probe-night-gate-after-fix.seed1.ts`.
 
 ## Report contents
 

@@ -85,3 +85,38 @@ inventory lots, and called the public dispatcher tools. Nothing was persisted.
 - Runtime probes: 8 (A1–A4, B2, C1, D1, E1)
 - Findings: 2 High, 1 Medium, 3 Low (see `findings-and-fixes.md`)
 
+## Implementation verification (2026-12-31)
+
+Commands run against the fixed tree, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts -t "apiary residue block and clearance"` | 5 pass, 0 fail (same-colony pass clears; unrelated lot pass refused) |
+| `bun test tests/unit/engine/ip-identity-state-gates.test.ts` | 8 pass, 0 fail (new refuge fail-closed regression + updated gate expectations) |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/engine/specialty-settle-input.test.ts` | 10 pass, 0 fail |
+| `bun test tests/strict-policy-gates.test.ts -t "opt-in refuge gate"` | 1 pass, 0 fail |
+| `bun test tests/unit/w4-inputs.test.ts -t "refuge"` | 4 pass, 0 fail |
+| `bun test tests/unit/tools/p0-specialty-gates-integrity.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-canola.test.ts -t "CAN-02"` | 2 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-sunflower.test.ts -t "persisted gate evidence"` | 1 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-soybean.test.ts -t "commodity beans and caller labels"` | 1 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn-early.test.ts -t "CE-02"` | 2 pass, 0 fail |
+| `bun /tmp/probe-grade-residue.ts` | A3 cross-lot pass refused (`VALIDATION_ERROR`), F-02 refuge gate false, F-03 attested order `REFUGE_REQUIRED` with `ignoredArgs` |
+| `bunx biome check <touched files>` | 0 errors (pre-existing warnings only) |
+
+Notes:
+
+- Full-repo `bun run types` was not run per scoped-verification limits; a
+  scoped `tsc --noEmit` project for the touched files timed out at 180 s and is
+  recorded as environment-limited. All touched modules were exercised by the
+  tests above.
+- `tests/unit/entity-readiness/crops-canola.test.ts` and
+  `crops-sunflower.test.ts` have two pre-existing failures unrelated to these
+  findings (CAN-12 planting windows; SF-01 storage spoilage) that were present
+  before the refuge/gate edits.
+- No golden, reference or API-manifest artifact was regenerated; the changed
+  behaviour is in engine gates and does not alter generated artifact content,
+  though any golden that assumes a refuge-free `ip_corn` settlement would need
+  a fixture update if replayed.
+

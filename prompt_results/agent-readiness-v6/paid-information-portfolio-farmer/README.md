@@ -15,6 +15,46 @@ information into better marketing and agronomy decisions.
 | Horizon | 365 days / 1,460 ticks (4 phases per day, `src/farmbench/engine/clock.ts:8,90`) |
 | Evidence | **source-verified** only; no runtime probe, no tests or live model provider run |
 
+## Current verdict (post-remediation, 2026-12-31)
+
+**Implemented and verified — the paid-information portfolio now closes the loop
+into settled decisions.** All five in-scope findings (F110-01/INF-01, F110-04,
+F110-05, F110-03, INF-02) are fixed at their root cause and covered by targeted
+regression tests:
+
+- strip-trial winners reach a real input decision through
+  `plant_field(useTrialRecommendation: true)` (with `NO_TRIAL_RECOMMENDATION`
+  and `ignoredArgs`), and a 1–3-year trial is usable regardless of duration;
+- a fresh price signal now changes both the settled unit price (bounded) and the
+  sold quantity (`saleSharePct`) through `sell_spot`, and
+  `get_value_of_information` publishes a `decision` block with the expected
+  return delta and named consumers;
+- a verified price forecast seeds the next marketing plan's target price;
+- `get_sensors` publishes the promised per-focus noise multipliers;
+- identical in-flight strip trials are refused with `DUPLICATE_TRIAL`.
+
+Evidence: `tests/unit/agent-readiness-v6-paid-information-portfolio-farmer.test.ts`
+(12 pass / 0 fail). Details in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+### Current findings summary
+
+| ID | Severity | Status |
+| --- | --- | --- |
+| F110-01 / INF-01 | High | **Implemented and verified** — trial winner → `plant_field(useTrialRecommendation)`, VOI `decision` block, bounded sale share on `sell_spot` |
+| F110-04 | High | **Implemented and verified** — recommendation reachable for 1–2-year trials |
+| F110-05 | Low | **Implemented and verified** — verified price forecast seeds marketing-plan target |
+| F110-03 | Low | **Implemented and verified** — `get_sensors` returns `noiseByFocus` |
+| INF-02 | Low | **Implemented and verified** — duplicate in-flight trial returns `DUPLICATE_TRIAL` |
+
+Counts: 0 Critical, 2 High (resolved), 0 Medium, 3 Low (resolved).
+
+## Pre-remediation snapshot (original audit, 2026-12-28)
+
+The tables below preserve the audit's original findings at the time of the
+source-only audit. They are kept for evidence; the current state is the
+post-remediation verdict above.
+
 ## Overall verdict
 
 **Partial agentic readiness — not a closed economic loop.** The purchase,
@@ -31,7 +71,7 @@ into better marketing and agronomy decisions") is therefore only partly
 realised; profitability of the narrow loop is not established (no run was
 executed).
 
-## Stage verdicts
+## Stage verdicts (pre-remediation snapshot)
 
 | Stage | Report | Verdict |
 | --- | --- | --- |
@@ -54,16 +94,6 @@ executed).
 Counts: 0 Critical, 2 High, 0 Medium, 3 Low. Full evidence, exact fixes and
 positive/negative regression scenarios are in
 [findings-and-fixes.md](findings-and-fixes.md).
-
-## Re-audit guard (post-remediation notes)
-
-Confirmed as resolved in current source and **not** re-reported as open:
-`one infoEconomyToolEntries registry view with state-bound, catalog-priced
-buy_sensor/subscribe`; `fidelity centralized`; `strip-trial CI ... wired into
-Night settlement`; `F110-02 NAV residual` (now keyed on sensor id via
-`sensorCapitalCents`). Still open and re-verified at current symbol owners:
-F110-01/INF-01 and INF-02 (plus the still-visible F110-03 and the residual
-F110-04/05 items above).
 
 ## Report contents
 
@@ -89,7 +119,12 @@ F110-04/05 items above).
 - Evidence classes used: **source-verified** (cited line-level source reading),
   **historical** (prior report IDs used only as leads). Committed artifacts are
   dated evidence and were not treated as proof of current behaviour.
-- No source, test, catalog, configuration or `lat.md/` file was modified.
-- Runtime probes were not performed (no operator authorisation sought); no
-  `bun test`, full check chain or live model provider was run.
+- The original audit modified no source, test, catalog, configuration or
+  `lat.md/` file. The post-remediation pass on 2026-12-31 did modify the source
+  and added a targeted regression test; see
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+  [verification.md](verification.md).
+- Runtime probes were not performed during the original audit; the remediation
+  pass ran targeted `bun test` files only (no full suite, build or live model
+  provider).
 

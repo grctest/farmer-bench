@@ -61,3 +61,10 @@ from `pagingError`.
 normalise safely with a visible `cursorReset`. The only deviation is the
 wire-level error code for an over-size limit.
 
+
+**Post-fix note (2026-12-31):** resolved — the wire-level `VALIDATION_ERROR` is
+the documented schema-boundary contract (`lat.md/tool-plumbing.md`), and the
+stale `BATCH_TOO_LARGE` test expectation in
+`tests/unit/runner/agent-i-observability.test.ts` now matches it. The handler's
+`BATCH_TOO_LARGE` branch stays as the direct-call guard. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).

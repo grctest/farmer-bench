@@ -6,19 +6,41 @@ public tool surface over a full 365-day season.
 
 ## Verdict
 
-**Partially functional** (source-verified, no runtime probe).
+**Fully functional** (source-verified; all six findings remediated in the current
+tree; no runtime 365-day probe executed).
 
-- **Technical support**: source-verified end-to-end wiring for acquisition, leasing,
-  water, machinery, finance Night settlement and NAV. Two material defects and two
-  compliance gaps were re-derived from current code (see below).
-- **Economic result**: not re-probed. Source-derived arithmetic shows an exploitable
-  self-approved rent-renegotiation loop and a rent-free-land path after
-  `terminate_lease`; no fixed-seed 365-day run was executed, so profitability is
-  **not** established.
+- **Technical support**: end-to-end wiring for acquisition, leasing, water,
+  machinery, finance Night settlement and NAV is live. Every finding re-derived in
+  the 2026-12-28 audit (LAND-01..LAND-06) is now implemented and covered by
+  regression tests.
+- **Economic result**: the self-approved rent-ratchet exploit and the rent-free
+  land path after `terminate_lease` are closed. No fixed-seed 365-day run was
+  executed, so profitability is not claimed here.
 
-### Findings retested in this pass
+### Findings status (current tree, 2026-12-31)
 
 | ID | Severity | Summary | Status |
+|---|---|---|---|
+| LAND-02 | High | Rent renegotiation is engine-priced, base-anchored and capped per lease-year | Implemented and verified |
+| LAND-03 | High | `terminate_lease` retires the leased parcel, field and field-bound records; invariant guards orphans | Implemented and verified |
+| LAND-04 | Medium | `no_collateral_sale_without_consent` covenant has a writer (crop-share settlement) and breach path | Implemented and verified |
+| LAND-06 | Medium | Credit screen sums operating line + term loans and computes DSCR from scheduled debt service | Implemented and verified |
+| LAND-01 | Low | `negotiate_lease` is an alias of the single canonical `request_rent_renegotiation` | Implemented and verified |
+| LAND-05 | Low | Owned parcels are pledgeable, so `sell_land`'s lien guard is reachable | Implemented and verified |
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the
+per-finding implementation record and [verification.md](verification.md) for the
+commands run.
+
+### Pre-remediation snapshot (2026-12-28 audit, preserved for provenance)
+
+The original audit verdict and finding table were:
+
+- **Verdict at audit time**: Partially functional (source-verified, no runtime probe);
+  two material defects and two compliance gaps.
+- **Findings retested in that pass**:
+
+| ID | Severity | Summary | Status at audit |
 |---|---|---|---|
 | LAND-02 | High | Self-approved, repeatable rent renegotiation with no per-year cap | Open |
 | LAND-03 | High | `terminate_lease` stops rent but leaves leased parcel and field plantable | Open |

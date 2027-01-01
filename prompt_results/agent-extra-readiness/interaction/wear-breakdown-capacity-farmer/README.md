@@ -7,6 +7,22 @@ dispatch capacity and charge finance, rather than only changing purchase counts?
 
 ## Verdict
 
+**Implemented and verified.** All nine findings are closed with engine/test
+evidence. The automatic lay-up is temperature-aware and releases at the
+crop-year rollover (probe-03, `wear-breakdown-capacity-readiness.test.ts`), the
+day-1 fleet-collapse critical defect is gone, breakdowns now emit
+`MACHINE_BREAKDOWN`, persist the resume list and charge the repairs ledger once
+at completion (probe-02 + regression test), `get_action_capacity` publishes
+per-cause counts and `projectAssetWatch` names `unlay_machine` for a laid-up
+unit, repair spend is published by `get_machinery_status` and
+`get_observation`, `repair_machine` labels its audit quote distinctly, the
+odometer writer has a live caller, and the four machinery counterfactual lenses
+now use distinct real seams instead of one collapsed patch. The committed
+reference-artifact hashes for those lenses are stale and must be regenerated
+outside this environment (documented in verification.md).
+
+## Original audit verdict (pre-implementation, preserved)
+
 **Not ready — one critical capacity-trap defect, one uncharged repair seam, and
 collapsed year-scale lens evidence.** The core wear→condition→capacity chain is
 live and observable (probe-02), repair quotes charge the ledger and withhold the

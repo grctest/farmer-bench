@@ -86,3 +86,39 @@ All probes used `createRun({ seed: 1 })` + `createSession` + `invokeTool` from
   day-365 behaviour of a deferred receivable spanning year boundaries rests on source
   reading of `paymentYearIndex` (invariants + tests), not a live probe.
 
+
+## Implementation verification (2026-12-31)
+
+Commands run after the fixes on the current tree (narrow, touched-file scope only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts` | 4 pass, 0 fail (22 expects) |
+| `bun test tests/unit/v6-contract-derivatives-marketer.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/v6-coop-hedging-farmer.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-roll-cancel-fm.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/sales-readiness-v2-forward-hta-impl.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/sales-tails-contracts.test.ts` | 3 pass, 0 fail |
+| `bun test tests/unit/engine/forward-floor-farmer.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/engine/markets-lien-buyer-default.test.ts -t "buyer-side default"` | 3 pass, 0 fail |
+| `bunx biome check <touched files>` | 0 errors, 16 pre-existing lint warnings |
+| `lat check md -- lat.md` | no new errors for `marketing-channels.md`/`scoring.md`; 1 pre-existing broken link at `lat.md/scoring.md:61` |
+| `lat check` | 300 pre-existing repo-wide errors (none introduced by this report's edits) |
+
+Targeted regression evidence added by this report:
+
+- `tests/unit/agent-sales-readiness-v2-deferred-payment-fee-farmer.test.ts`:
+  - deferred_pay signing charges 5,000c on 1,000 bu / 30 days, publishes the
+    `deferred_pay_storage` band (5c/bu/month), and rejects a caller `storageFeeCents` arg;
+  - delivery books the gross state-priced receivable, the receipt carries `feeCents = 5,000`,
+    and the due evening collection moves the receivable to cash once;
+  - a payment lag beyond `MAX_DEFERRED_PAYMENT_DAYS` returns `VALIDATION_ERROR`;
+  - `roll_forward_contract {contractId}` succeeds for a deferred contract and advances the
+    payment day past the new delivery day.
+
+Existing tests run because they touch the affected paths that failed (all unrelated to this
+report's edits and left untouched): `sales-readiness-buyer-reputation.test.ts` (F1/F2/F6),
+`markets-finance.test.ts` (elevator/shrink + realized-loss shapes),
+`markets-lien-buyer-default.test.ts` (malting settlement),
+`p0-contracts-integrity.test.ts` (seller-shortfall payable message),
+`runner/markets-tools.test.ts` (HTA info-network setup).

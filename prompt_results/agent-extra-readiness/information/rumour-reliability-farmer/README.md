@@ -4,7 +4,28 @@ Audit of the rumour trust signal and event knowledge-flag path for
 `prompts/extra-prompts/information/02-rumour-reliability-farmer.md`, re-run on
 2026-12-28 against the current `lat.md/` docs and `src/` tree.
 
-## Verdict
+## Updated verdict (2026-12-30)
+
+**Implemented and verified — live and decision-relevant.** Every finding in
+[findings-and-fixes.md](findings-and-fixes.md) is now fixed and covered by
+tests or fixed-seed probes (see its "Implementation status" section and
+[verification.md](verification.md)):
+
+- A price rumour is a bounded settlement input: `sell_spot` accepts a
+  `rumourRef` and moves the engine quote at most `RUMOUR_SALE_PRICE_CAP_BPS`
+  weighted by the tag's published reliability band.
+- `rumourTruthRate(tag)` is the live truth-frequency source used by the price
+  claim draw, and `RumourItem.confidence` is the calibrated reliability band.
+- `get_info_network` publishes the seeded daily rumours (not `rumours: 0`),
+  the event offers projection and the advice-fidelity floor.
+- `get_observation` exposes the `info` slice (`knowledgeFlags`, `eventOffers`,
+  `adviceSources`) and `id`-tagged rumours on day 1.
+- Knowledge flags tighten only the advice source kinds in the published
+  `KNOWLEDGE_FLAG_SOURCE_KINDS` map, and attendance is persisted with its
+  crop-year day and phase.
+- Price-rumour subjects prefer the farm's tradeable products.
+
+## Original audit verdict (2026-12-28, pre-fix)
 
 **Partial — live but shallow.** The rumour trust signal is deterministic,
 readable and correctly ranked (seed 1 delivers 7/7 tagged rumours with a

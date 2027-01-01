@@ -330,3 +330,52 @@ Resolved as of this pass: TAX-03 (`close_period`, `get_balance_sheet`,
 `get_cash_flow_statement` are registered with engine callers), TAX-01 part (public
 `set_tax_election` persists one class marker per crop year), TAX-04 part (land gains
 work; machinery/structures do not — see TAX-AF-04).
+
+---
+
+## Implementation status (2026-12-31)
+
+All eleven open findings were implemented at the root cause and verified with targeted
+tests and static checks. No finding is left partial or deferred.
+
+| ID | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| TAX-AF-01 | High | Implemented and verified | `src/farmbench/engine/tax.ts` (`recordPurchaseBasis` now writes `tax_basis_year:<year>:<asset>`, new `taxBasisYearKey`, `recordedYearAssetBasis`, `recordedYearPurchaseBasisCents`, `computeTaxElection` year-scopes §179/MACRS; `clearPurchaseBasis` removes year keys) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-01 section 179 is year-scoped" |
+| TAX-AF-02 | High | Implemented and verified | `src/farmbench/tools/registry.ts` (`PER_TOOL_READ_ARG_EXTRA_KEYS` for `get_tax_forms`/`get_tax_status`); `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME` for `get_tax_forms`/`set_tax_election`); `src/farmbench/tools/registry/finance-filings.ts` (`get_tax_forms` what-if readout) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-02 provider schema exposes tax what-if inputs" (keys + rate what-if) |
+| TAX-AF-03 | High | Implemented and verified | `src/farmbench/engine/tax.ts` (`TAX_ELECTION_ASSET_PREFIX`, `TAX_ELECTION_LIMIT_PREFIX`, `TAX_ELECTION_COST_PREFIX`, `TaxElectionMethod`, `recordedAssetElections`, `recordedElectionLimitCents`, `recordedAssetCostCapCents`, `computeTaxElection`, rewritten `validateTaxElection`/`applyTaxElection`); `src/farmbench/tools/registry/finance-tax.ts` (`set_tax_election` passes `assetId`/`method`) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-03 per-asset expense-versus-depreciate election" (3 tests); updated stale `ignoredArgs` assertions in `v3-finance-wiring.test.ts` and `finance-credit-chunk24.test.ts` |
+| TAX-AF-04 | High | Implemented and verified | `src/farmbench/tools/registry/machinery.ts` (purchase/sale memo uses persisted `machineId`, basis not cleared before Night); `src/farmbench/tools/registry/machinery-auction.ts` (same sale memo); `src/farmbench/engine/infrastructure-assets.ts` (`buildFixedStructure`/`buildGrainBinStructure`/`buildFlowerCoolerStructure` call `recordPurchaseBasis`); `src/farmbench/engine/tax.ts` (`STRUCTURE_PURCHASE_MEMO_PREFIXES`, alias-aware `acquisitionTickFor`, `recordedBasisForSale`, basis retired after disposal) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` machine long-held gain + same-season ordinary tests; `enh-tax-capital-gain.test.ts` 8 pass |
+| TAX-AF-05 | High | Implemented and verified | Current source already namespaces accountant tax artifacts (`ACCOUNTANT_TAX_PREVIEW_PREFIX`, `ACCOUNTANT_ELECTION_RECOMMENDATION_PREFIX`) and keeps them off `programsState.applications` (`src/farmbench/engine/consultation.ts` `addedDocumentKeys = addedProjectionKeys`) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-05 accountant consultation does not forge filing markers"; `contractors-accountant.test.ts` ACC-01/ACC-02 pass |
+| TAX-AF-06 | Medium | Implemented and verified | `src/farmbench/engine/tax.ts` (`TAX_QUARTERLY_DUE_DAYS`, `TAX_ESTIMATED_PAYMENT_MEMO`, `estimatedPrepaymentsThroughTick`, `scheduledUnderpaymentShortfallCents`, rewritten `postUnderpaymentPenalty`); `src/farmbench/tools/registry/finance-tax.ts` (filing marker stores claimed deductions in field 5, unsupported marker stores base); `src/farmbench/engine/finance/tax-audit-night.ts` (compares claimed vs supported, avoids double assessment) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-06 underpayment penalty uses the quarterly schedule" (3 tests); `finance-night-wiring.test.ts` 13 pass |
+| TAX-AF-07 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`NOTICE_TOOL_BY_CODE` entries for `PROPERTY_TAX_ACCRUED`, `PROPERTY_TAX_INSTALLMENT_DUE`, `TAX_AUDIT`, `TAX_AUDIT_WAIVED`, `TAX_EXTENSION_FILED`, `TAX_DEPRECIATION_POSTED`, `UNDERPAYMENT_PENALTY`, `CAPITAL_GAIN_RECORDED`, `BASIS_MISSING`); `src/farmbench/tools/registry/observe.ts` (`get_tax_status` description) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-07 tax notices resolve to enabling tools" (2 tests) |
+| TAX-AF-08 | Low | Implemented and verified | `src/farmbench/tools/registry/finance-tax.ts` (`close_period` already refuses mid-year with `PRECONDITION_FAILED` in current source; `get_balance_sheet` now echoes `ignoredArgs`) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-08 year-end tool hygiene"; `period-close-watermark.test.ts` covers close gating |
+| TAX-AF-09 | Low | Implemented and verified | `src/farmbench/engine/tax.ts` (`computeTaxElection` passes ordinary farm income vs ordinary + untaxed capital gains to `isQualifiedFarmer`) | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-09 qualified farmer test is non-degenerate" |
+| TAX-AF-10 | Low | Implemented and verified | `src/farmbench/engine/infrastructure-assets.ts` build functions record basis; `src/farmbench/engine/tax.ts` `recordPurchaseBasesFromLedger` accepts `Build structure ` / `Build grain bin ` / `Build flower cooler ` memos | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "building a structure records its tax basis" |
+| TAX-AF-11 | Medium | Implemented and verified | `src/farmbench/engine/tax.ts` (`taxYearPrepaidInputCents`, `TaxElectionState` adds `prepaidInputSpentCents`/`prepaidInputLimitCents`, deduction = `min(spend, 50% of ordinary income)`); `src/farmbench/tools/registry/finance-filings.ts` exposes spent/limit/deduction | `tests/unit/engine/tax-aware-farmer-v6.test.ts` "TAX-AF-11 prepaid-input deduction tracks actual prepaid spend" (2 tests) |
+
+### Intentional behaviour changes
+
+- A recorded purchase basis is now scoped to its acquisition crop year; prior-year basis no
+  longer produces a fresh Section 179 deduction.
+- `expensingLimitCents` within the Section 179 cap and `assetCostCents` within recorded
+  basis are honoured rather than echoed as `ignoredArgs`; values above the cap/basis are
+  still rejected with `EXPENSING_ABOVE_CAP` / `BASIS_NOT_RECORDED`.
+- `set_tax_election` accepts per-asset `assetId` + `method` (`expense`/`depreciate`) and
+  persists them; an asset without recorded basis returns `NO_BASIS`.
+- Machine sale memos now embed the persisted `machineId` (not the catalog id), and the
+  disposal basis is retired after Night classification instead of inside the sale tool.
+- The underpayment penalty is assessed from elapsed quarterly due dates rather than the
+  post-filing balance; a fully prepaid season posts none.
+- The prepaid-input deduction is `min(crop-year prepaid_expenses spend, 50% of ordinary
+  income)` rather than always 50% of income.
+- `get_balance_sheet` echoes `ignoredArgs` for keys it does not read.
+
+### Verification commands and results
+
+- `bun test tests/unit/engine/tax-aware-farmer-v6.test.ts` — 19 pass, 0 fail
+- `bun test tests/unit/engine/enh-tax-capital-gain.test.ts` — 8 pass, 0 fail
+- `bun test tests/unit/engine/finance-night-wiring.test.ts` — 13 pass, 0 fail
+- `bun test tests/unit/engine/v3-finance-wiring.test.ts` — 15 pass, 0 fail
+- `bun test tests/unit/engine/finance-credit-chunk24.test.ts -t "tax depth"` — 4 pass, 0 fail
+- `bun test tests/unit/engine/tax-programs.test.ts tests/unit/engine/calibrated-finance.test.ts` — 12 pass, 0 fail
+- `bun test tests/unit/entity-readiness/contractors-accountant.test.ts -t "ACC-01|ACC-02"` — 10 run, 9 pass (1 unrelated pre-existing ACC-11 ledger boxing failure)
+- `bunx biome check <touched files>` — 0 errors

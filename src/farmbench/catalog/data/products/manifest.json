@@ -9,6 +9,7 @@
     "fuel",
     "housing",
     "livestock",
+    "packaging",
     "seed",
     "soil_amendment"
   ],
@@ -40,6 +41,13 @@
       "correlated_with": ["energy", "commodity"],
       "relationship": "correlated",
       "qualitative_note": "Feed input prices co-move with the energy and commodity indices."
+    },
+    {
+      "id": "seed",
+      "market_stream": "market",
+      "correlated_with": ["commodity"],
+      "relationship": "correlated",
+      "qualitative_note": "Seed quotes track the commodity leg (corn reference) and can move on a seeded seed-supply shock."
     }
   ],
   "supplier_policies": [
@@ -53,7 +61,8 @@
         "bee_supply",
         "bedding",
         "housing",
-        "soil_amendment"
+        "soil_amendment",
+        "packaging"
       ],
       "delivery": "next_morning",
       "pricing_mode": "daily_reference",
@@ -71,9 +80,28 @@
           "discount_basis_points": 1000
         }
       ],
-      "strike_exposure": null,
+      "strike_exposure": true,
       "cash_on_delivery_below_rating": null,
-      "price_shock_events": null
+      "price_shock_events": true
+    },
+    {
+      "id": "seed_alt",
+      "product_categories": ["seed"],
+      "delivery": "next_morning",
+      "pricing_mode": "daily_reference",
+      "bulk_discounts": [
+        {
+          "minimum_units": 10,
+          "discount_basis_points": 200
+        },
+        {
+          "minimum_units": 50,
+          "discount_basis_points": 700
+        }
+      ],
+      "strike_exposure": true,
+      "cash_on_delivery_below_rating": null,
+      "price_shock_events": true
     },
     {
       "id": "chemical_dealer",
@@ -178,12 +206,6 @@
       "category": "bedding",
       "reason": "Straw bedding is now listed at the opening-inventory anchor price; baled vs bulk differentials still need calibration.",
       "source": "05 \u00a73; 13 \u00a73"
-    },
-    {
-      "id": "input-index-coefficients",
-      "category": "market_dynamics",
-      "reason": "The plans specify qualitative correlations and a fertilizer lag, but no numerical index coefficients, volatility, or shock distributions.",
-      "source": "07 \u00a76; 08 macro environment"
     }
   ]
 }

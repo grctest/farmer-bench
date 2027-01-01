@@ -2,6 +2,26 @@
 
 Re-verified on 2026-12-29 against the current `src/`, `lat.md/` and committed
 reference artifacts for `prompts/extra-prompts/interaction/07-seam-ordering-farmer.md`.
+Re-verified after the fixes on 2026-12-31 (commands and results below).
+
+## Re-verification (2026-12-31, post-fix)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/seam-ordering.test.ts` | **5 pass, 0 fail** (13 expects, ~2.8 s) |
+| `bun test tests/unit/engine/tick.test.ts` | **6 pass, 0 fail** (25 expects, ~2.8 s) |
+| `bun test tests/unit/engine/tick.test.ts tests/unit/engine/tick-completeness.test.ts` | 11 pass, **2 fail** — both in `tick-completeness.test.ts` (`validation can be skipped...`, `facade validates Night closes...`): an unrelated working-tree change makes `assertSummaryInvariants` reject duplicate parcel ids even with `validate: false`. Not caused by the seam work; left untouched. |
+| `bunx biome check` on the 14 touched/related source/test files | exit 0, **0 errors**, 14 pre-existing warnings (e.g. shadowed `state` in tick.test.ts) |
+| `bun prompt_results/.../probes/probe-01-orientation-canonical-order.seed1.ts` | exit 0 — `fieldConditionsIndex: 3`, `schedulerIndex: 4`, `producerBeforeConsumer: true`; swapping throws `fieldConditions is out of order`; `trafficableSourceTick: 1` after one tick |
+| `bun prompt_results/.../probes/probe-02-same-tick-seam.seed1.ts` | exit 0 — freeze direction `schedulerSawTrafficable: false`, thaw direction `true`; `consumerSawFreshProducerValue: true` in both |
+| `bun prompt_results/.../probes/probe-03-determinism-replay.seed1.ts` | exit 0 — clean replay hashes match (`e2e22b8d…`, `0fbd872e…`); seam replay scheduler sequence `[false,false]` matches and hashes match |
+| `bun prompt_results/.../probes/probe-04-year-evidence.seed1.ts` | exit 0 — `rulesetMatchesCurrent: false`, `hasOrderingTelemetry: false` (stale artifact documented, not regenerated) |
+| `bun prompt_results/.../probes/probe-05-order-progression.seed1.ts` | exit 0 — stale-true saturated field now `paused_weather`, `progressPct: 0` (was 39.29%) |
+| `lat check` | reports 279 errors repo-wide (pre-existing sections missing/paragraph limits in other workers' files); **zero** errors reference `field-conditions.ts`, `simulation.md`, `design-decisions.md`, or `seam-ordering.test.ts` |
+| full test suite / repo-wide `bun run types` | **not run** (out of scope; killed nothing long-running) |
+
+Probe `.out` files for probes 01, 02, 03 and 05 were refreshed from these runs;
+`probe-04` output is unchanged by the fixes.
 
 ## Evidence classes used
 

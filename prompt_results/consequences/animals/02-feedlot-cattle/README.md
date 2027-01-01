@@ -6,25 +6,32 @@ Enterprise audited: the `feedlot` animal catalog id (audit alias `beef_feedlot`)
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (post-implementation, 2026-12-30).**
 
-- **Technical support: functional with gaps.** Every public feedlot path required by the
+- **Technical support: functional.** Every public feedlot path required by the
   prompt exists and is wired to a handler: `buy_livestock`, `manage_livestock`
   (feed, water, treat, remove_manure, remediate_pen, pen_cleaning, processor_queue,
   clean_incident, shelter, microclimate), `process_livestock`, `send_to_processing`,
   `cull_livestock`, `manage_predation`, `manage_water_ops`, `manage_herd_work`,
   `get_herd_status` / `buildObservation`, `call_vet`, `schedule_health_programme`,
   `run_herd_diagnostic` and the Night tick.
-- **Economic result: partially functional.** Feed, water, density, thermal, ration-switch,
+- **Economic result: functional.** Feed, water, density, thermal, ration-switch,
   withdrawal, quarantine and carcass-grade consequences all reach persisted state, the
-  sale gate and the ledger. Four medium-severity gaps remain: `rehome_livestock` exits head
-  without consuming the sale gate (F-01); the late-sale feed-waste haircut is never armed
-  for feedlot (F-02); pen condition / ammonia / bedding decay is opt-in via
-  `manage_predation` rather than driven by manure buildup (F-03); and no cross-pen shared
-  bunk/water/crew coupling exists (F-04). Three low-severity gaps also remain: an unweighed
-  feedlot defaults to 500 kg in `process_livestock` (F-05); the `not_ready` feedlot
-  readiness gate is enforced only on the processing outlets (F-06); and
-  `withProcessorSlotBooking` is additive rather than a coded refusal (F-07).
+  sale gate and the ledger. All seven findings originally reported below are now
+  implemented and verified: `rehome_livestock` consumes the sale gate (F-01); the
+  late-sale feed-waste haircut is armed for feedlot (F-02); pen condition / ammonia /
+  bedding derive from persisted manure (F-03); feedlot pens share bunk/water disease
+  contact (F-04); an unweighed feedlot cannot mint a graded lot (F-05); the live-sale
+  market-maturity policy naming the feedlot `not_ready` processing rule is documented
+  (F-06); and `withProcessorSlotBooking` returns a coded `PROCESSOR_SLOT_FULL` refusal
+  (F-07).
+
+### Implementation status (appended 2026-12-30)
+
+See `findings-and-fixes.md#implementation-status` for per-finding files, symbols,
+regression tests and the verification commands. Regression suite:
+`tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts`
+(14 pass / 0 fail). The original audit text below is preserved as evidence.
 
 ## Run identity
 

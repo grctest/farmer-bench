@@ -54,7 +54,8 @@
         "source": "estimate",
         "confidence": "low"
       },
-      "purchase_price_cents_per_head": 150000
+      "purchase_price_cents_per_head": 150000,
+      "purchase_age_days": 300
     },
     {
       "id": "feedlot",
@@ -108,8 +109,8 @@
         "source": "estimate",
         "confidence": "low"
       },
-      "purchase_price_cents_per_head": 30000,
-      "purchase_age_days": 180
+      "purchase_price_cents_per_head": 5000,
+      "purchase_age_days": 21
     },
     {
       "id": "dairy_cow",

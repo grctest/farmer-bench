@@ -7,15 +7,19 @@ import {
   CALIBRATED_DISEASE_RESPONSE,
   calibratedCullProductId,
   calibratedFeedConversionRatio,
+  herdCullProductId,
   housingCapForLivestockRole,
   livestockRoleForHerd,
   resolveLivestockRoleBaseline,
   resolveLivestockRoleForHerd,
 } from '../../../src/farmbench/engine/calibrated-livestock.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { REBREEDING_WAIT_DAYS } from '../../../src/farmbench/engine/dairy-operations.ts';
+import { createLivestockSystem } from '../../../src/farmbench/engine/livestock.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import {
   HERD_HOUSING_CAPS,
+  herdHousingCapacityHead,
   MANURE_HANDLING_CENTS_PER_HEAD_DAY,
 } from '../../../src/farmbench/engine/livestock-constants.ts';
 import {
@@ -27,7 +31,13 @@ import {
   weanedSaleProductId,
   weightAtAgeKg,
 } from '../../../src/farmbench/engine/livestock-growth.ts';
+import { cohortStatus } from '../../../src/farmbench/engine/livestock-health.ts';
 import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import { colostrumStatus } from '../../../src/farmbench/engine/livestock-nutrition.ts';
+import {
+  carcassLotCents,
+  swineCarcassGrade,
+} from '../../../src/farmbench/engine/livestock-processing.ts';
 import {
   evaluateRation,
   heatIntakeFactor,
@@ -37,13 +47,20 @@ import {
   orderStandstill,
   standstillStatus,
 } from '../../../src/farmbench/engine/livestock-reportable.ts';
+import { livestockSaleGate } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
+import { herdWelfare } from '../../../src/farmbench/engine/livestock-welfare.ts';
+import { domainObservationAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
+import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
+import {
+  findTool,
+  TOOL_REGISTRY,
+} from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-swine]]
 const catalog = await loadCatalogBundle();
@@ -134,10 +151,39 @@ describe('swine readiness — SW-01 species capacity', () => {
 });
 
 describe('swine readiness — SW-01 persisted sow count', () => {
-  test('positive: a sow-role purchase persists a sow count clamped to eight', () => {
+  test('positive: a finisher purchase carries no sow stamp; an explicit sow count is clamped to eight', () => {
+    const finisher = invoke('buy_livestock', starter(), {
+      speciesId: 'swine',
+      head: 20,
+    });
+    expect(finisher.code).toBe('OK');
+    const finisherHerd = finisher.state.livestock.find(
+      (herd) => herd.speciesId === 'swine',
+    );
+    expect(finisherHerd?.sowHead).toBeUndefined();
+    // A bought feeder pig starts as weaned nursery stock; once grown it
+    // resolves the finisher role. Neither carries a sow stamp.
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        ...(finisherHerd?.daysSinceBirth === undefined
+          ? {}
+          : { daysSinceBirth: finisherHerd.daysSinceBirth }),
+      }),
+    ).toBe('swine_nursery');
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        daysSinceBirth: 180,
+        avgWeightKg: 110,
+      }),
+    ).toBe('swine_finish');
+    expect(() => assertStateInvariants(finisher.state)).not.toThrow();
+
     const first = invoke('buy_livestock', starter(), {
       speciesId: 'swine',
       head: 20,
+      sowCount: 20,
     });
     expect(first.code).toBe('OK');
     const bought = first.state.livestock.find(
@@ -156,7 +202,7 @@ describe('swine readiness — SW-01 persisted sow count', () => {
     ).toBe(8);
   });
 
-  test('negative: caller sows are ignored and a nine-sow herd fails invariants', () => {
+  test('negative: an over-cap sow count is clamped and a nine-sow herd fails invariants', () => {
     const result = invoke('buy_livestock', starter(), {
       speciesId: 'swine',
       head: 20,
@@ -167,9 +213,6 @@ describe('swine readiness — SW-01 persisted sow count', () => {
       result.state.livestock.find((herd) => herd.speciesId === 'swine')
         ?.sowHead,
     ).toBe(8);
-    expect((result.data as { ignoredArgs?: string[] }).ignoredArgs).toContain(
-      'sows',
-    );
     const over: FarmState = {
       ...result.state,
       livestock: result.state.livestock.map((herd) =>
@@ -182,13 +225,26 @@ describe('swine readiness — SW-01 persisted sow count', () => {
 
 describe('swine readiness — SW-02 state-owned standstill and radius', () => {
   test('positive: an ASF report ignores standstillDays=0 and persists the 30-day lock and 3-mile radius', () => {
-    const result = invoke('manage_livestock', withHerd(swineHerd()), {
-      action: 'report_disease',
-      herdId: 'H-SWINE',
-      pathogen: 'asf',
-      standstillDays: 0,
-      severity: 1,
-    });
+    const result = invoke(
+      'manage_livestock',
+      withHerd(
+        swineHerd({
+          disease: {
+            pathogen: 'asf',
+            severity: 0.3,
+            daysRemaining: 14,
+            quarantined: true,
+          },
+        }),
+      ),
+      {
+        action: 'report_disease',
+        herdId: 'H-SWINE',
+        pathogen: 'asf',
+        standstillDays: 0,
+        severity: 1,
+      },
+    );
     expect(result.code).toBe('OK');
     const herd = result.state.livestock.find(
       (candidate) => candidate.id === 'H-SWINE',
@@ -372,8 +428,10 @@ describe('swine readiness — SW-04 weighted carcass delivery', () => {
     ).toBe(second.head - 2);
   });
 
-  test('negative: an unweighed herd is rejected with the weigh-session enabling tool', () => {
-    const state = withHerd(unweighedHerd());
+  test('negative: a weight-unknown herd is rejected with the weigh-session enabling tool', () => {
+    const herd = { ...unweighedHerd() };
+    delete (herd as { daysSinceBirth?: number }).daysSinceBirth;
+    const state = withHerd(herd);
     const result = invoke('send_to_processing', state, {
       species: 'swine',
       headCount: 5,
@@ -381,19 +439,34 @@ describe('swine readiness — SW-04 weighted carcass delivery', () => {
     });
     expect(result.code).toBe('VALIDATION_ERROR');
     expect((result.data as { enablingTool?: string }).enablingTool).toBe(
-      'manage_herd_work action:run_weigh_session',
+      'manage_herd_work action=schedule kind=weigh',
     );
     expect(result.state.scheduled.length).toBe(state.scheduled.length);
   });
 
   test('negative: a caller weight never becomes the settlement basis', () => {
-    const state = withHerd(unweighedHerd());
+    const herd = { ...unweighedHerd() };
+    delete (herd as { daysSinceBirth?: number }).daysSinceBirth;
+    const state = withHerd(herd);
     const result = invoke('send_to_processing', state, {
       species: 'swine',
       headCount: 5,
       weightKg: 140,
     });
     expect(result.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('positive: an unweighed herd with a recorded age settles at the curve weight', () => {
+    const state = withHerd(unweighedHerd());
+    const result = invoke('send_to_processing', state, {
+      species: 'swine',
+      headCount: 5,
+      avgWeightKg: 99999,
+      weightKg: 140,
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as { ignoredArgs?: string[] };
+    expect(data.ignoredArgs).toContain('avgWeightKg');
   });
 });
 
@@ -616,5 +689,446 @@ describe('swine readiness — SW-15 gestation and manure constants', () => {
 
   test('negative: the handling charge is a published positive state constant', () => {
     expect(MANURE_HANDLING_CENTS_PER_HEAD_DAY).toBeGreaterThan(0);
+  });
+});
+
+function runNight(state: FarmState, day = 100): FarmState {
+  const system = createLivestockSystem(catalog.animals);
+  return system.run(state, {
+    completedClock: clockAtTick((day - 1) * 4 + 3),
+    seed: SEED,
+  }) as FarmState;
+}
+
+function fedSwine(overrides: Partial<HerdState> = {}): HerdState {
+  return swineHerd({
+    head: 10,
+    healthPct: 95,
+    conditionScore: 3,
+    avgWeightKg: 100,
+    daysSinceBirth: 150,
+    feedReserveKg: 1000,
+    feedReserveValueCents: 30_000,
+    waterReserveL: 1000,
+    housing: 'confined',
+    feedLot: {
+      components: ['cattle-grain', 'soy-meal', 'fodder-roots', 'mineral-mix'],
+    },
+    ...overrides,
+  });
+}
+
+describe('swine implementation — SW-02 role-scoped baselines wired live', () => {
+  test('positive: cohortStatus resolves role FCR and target weight', () => {
+    const sow = cohortStatus(
+      swineHerd({ sowHead: 8, avgWeightKg: 150, daysSinceBirth: 300 }),
+    );
+    expect(sow?.roleId).toBe('swine_sow');
+    expect(sow?.feedConversionRatio).toBe(6);
+    expect(sow?.targetWeightKg).toBe(220);
+    const nursery = cohortStatus(
+      swineHerd({ avgWeightKg: 12, daysSinceBirth: 30 }),
+    );
+    expect(nursery?.roleId).toBe('swine_nursery');
+    expect(nursery?.feedConversionRatio).toBe(1.8);
+    expect(nursery?.targetWeightKg).toBe(25);
+  });
+
+  test('positive: a sow herd ticks at the sow FCR while a finisher stays at 3.0', () => {
+    const sowBefore = withHerd(
+      fedSwine({
+        id: 'H-SOW',
+        sowHead: 2,
+        avgWeightKg: 150,
+        daysSinceBirth: 300,
+      }),
+    );
+    const finBefore = withHerd(fedSwine({ id: 'H-FIN' }));
+    const sowAfter = runNight(sowBefore).livestock.find(
+      (herd) => herd.id === 'H-SOW',
+    );
+    const finAfter = runNight(finBefore).livestock.find(
+      (herd) => herd.id === 'H-FIN',
+    );
+    const sowGain = (sowAfter?.avgWeightKg ?? 0) - 150;
+    const finGain = (finAfter?.avgWeightKg ?? 0) - 100;
+    expect(sowGain).toBeGreaterThan(0);
+    expect(finGain).toBeGreaterThan(sowGain);
+    expect(sowGain).toBeCloseTo(finGain / 2, 2);
+  });
+
+  test('positive: the cull product follows the role, piglet for nursery and pork for finisher', () => {
+    expect(herdCullProductId({ speciesId: 'swine', avgWeightKg: 12 })).toBe(
+      'piglet',
+    );
+    expect(herdCullProductId({ speciesId: 'swine', avgWeightKg: 100 })).toBe(
+      'pork',
+    );
+    const result = invoke(
+      'process_livestock',
+      withHerd(swineHerd({ head: 5, avgWeightKg: 12, daysSinceBirth: 30 })),
+      { herdId: 'H-SWINE', headCount: 1 },
+    );
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.inventory.some((lot) => lot.productId === 'piglet'),
+    ).toBe(true);
+  });
+
+  test('positive: a nursery herd crosses the 25 kg role boundary instead of stalling', () => {
+    const before = withHerd(
+      fedSwine({ id: 'H-NUR', avgWeightKg: 24.9, daysSinceBirth: 70 }),
+    );
+    const after = runNight(before).livestock.find(
+      (herd) => herd.id === 'H-NUR',
+    );
+    expect(after?.avgWeightKg ?? 0).toBeGreaterThan(25);
+    expect(
+      livestockRoleForHerd({
+        speciesId: 'swine',
+        ...(after?.avgWeightKg === undefined
+          ? {}
+          : { avgWeightKg: after.avgWeightKg }),
+        ...(after?.daysSinceBirth === undefined
+          ? {}
+          : { daysSinceBirth: after.daysSinceBirth }),
+      }),
+    ).toBe('swine_finish');
+  });
+
+  test('negative: a plain finisher still resolves the finisher baseline', () => {
+    const finisher = cohortStatus(
+      swineHerd({ avgWeightKg: 100, daysSinceBirth: 150 }),
+    );
+    expect(finisher?.roleId).toBeUndefined();
+    expect(finisher?.feedConversionRatio).toBe(3);
+    expect(finisher?.targetWeightKg).toBe(140);
+  });
+});
+
+describe('swine implementation — SW-03 finishing economics reconciled', () => {
+  test('positive: a feeder-pig purchase is priced below its grade-A outlet gross', () => {
+    const result = invoke('buy_livestock', starter(), {
+      species: 'swine',
+      head: 1,
+    });
+    expect(result.code).toBe('OK');
+    const pricePerHead = (result.data as { pricePerHead: number }).pricePerHead;
+    expect(pricePerHead).toBe(5000);
+    const outletGross =
+      carcassLotCents({
+        speciesId: 'swine',
+        headCount: 1,
+        avgWeightKg: 140,
+        priceCentsPerLb: 75,
+        grade: 'A',
+        dressingShare: 0.74,
+      }) ?? 0;
+    expect(outletGross).toBeGreaterThan(pricePerHead);
+  });
+
+  test('negative: a sow purchase still pays the 30,000 breeding-stock price', () => {
+    const result = invoke('buy_livestock', starter(), {
+      species: 'swine',
+      head: 1,
+      sowCount: 1,
+    });
+    expect(result.code).toBe('OK');
+    expect((result.data as { pricePerHead: number }).pricePerHead).toBe(30_000);
+  });
+});
+
+describe('swine implementation — SW-04 bought feeder pig starts on the curve', () => {
+  test('positive: a bought swine starts as weaned stock with a daysToMarket forecast', () => {
+    const result = invoke('buy_livestock', starter(), {
+      species: 'swine',
+      head: 1,
+    });
+    expect(result.code).toBe('OK');
+    const herd = result.state.livestock.find(
+      (candidate) => candidate.speciesId === 'swine',
+    );
+    if (herd === undefined) throw new Error('no swine herd');
+    const status = cohortStatus(herd);
+    expect(status).not.toBeNull();
+    expect(status?.avgWeightKg).toBeLessThan(140);
+    expect(status?.daysToMarket).toBeGreaterThan(0);
+    expect(herd.daysSinceBirth).toBeLessThan(120);
+  });
+
+  test('positive: the sow purchase contract is mature breeding stock', () => {
+    const result = invoke('buy_livestock', starter(), {
+      species: 'swine',
+      head: 1,
+      sowCount: 1,
+    });
+    expect(result.code).toBe('OK');
+    const herd = result.state.livestock.find(
+      (candidate) => candidate.speciesId === 'swine',
+    );
+    expect(herd?.sowHead).toBe(1);
+    expect(herd?.daysSinceBirth ?? 0).toBeGreaterThanOrEqual(240);
+    expect(herd?.avgWeightKg ?? 0).toBeGreaterThan(100);
+  });
+});
+
+describe('swine implementation — SW-05 facility capacity feeds density', () => {
+  test('positive: an assigned facility lifts the density denominator', () => {
+    const withFacility = withHerd(
+      swineHerd({ head: 100, facilityId: 'facility_swine_finisher_small' }),
+    );
+    const withoutFacility = withHerd(swineHerd({ head: 100 }));
+    const housed = herdWelfare(
+      withFacility,
+      withFacility.livestock[0] as HerdState,
+    );
+    const bare = herdWelfare(
+      withoutFacility,
+      withoutFacility.livestock[0] as HerdState,
+    );
+    expect(
+      herdHousingCapacityHead(
+        swineHerd({ facilityId: 'facility_swine_finisher_small' }),
+      ),
+    ).toBe(1000);
+    expect(bare.issues).toContain('overstocked');
+    expect(housed.issues).not.toContain('overstocked');
+    expect(housed.spaceScore).toBeGreaterThan(bare.spaceScore);
+  });
+
+  test('positive: the priced housing path installs the facility capacity for capital', () => {
+    const created = invoke('create_housing', starter(), {
+      kind: 'confinement',
+      facilityId: 'facility_swine_finisher_small',
+    });
+    expect(created.code).toBe('OK');
+    expect((created.data as { capacityHead: number }).capacityHead).toBe(1000);
+    expect((created.data as { capitalCents: number }).capitalCents).toBe(
+      4_000_000,
+    );
+  });
+
+  test('negative: an unknown facility id is rejected and charges nothing', () => {
+    const base = starter();
+    const result = invoke('buy_livestock', base, {
+      species: 'swine',
+      head: 5,
+      facilityId: 'facility_nope',
+    });
+    expect(result.code).toBe('UNKNOWN_ID');
+    expect(result.state.finance.cashCents).toBe(base.finance.cashCents);
+  });
+});
+
+describe('swine implementation — SW-06 provider schema accepts aliases', () => {
+  const buyTool = findTool('buy_livestock');
+
+  test('positive: swine_finish, pig and hog pass schema validation', () => {
+    if (buyTool === undefined) throw new Error('missing buy_livestock');
+    for (const species of ['swine_finish', 'pig', 'hog']) {
+      expect(validateToolArgs(buyTool, { species, head: 1 }).ok).toBe(true);
+    }
+  });
+
+  test('negative: an invented swine id stays rejected', () => {
+    if (buyTool === undefined) throw new Error('missing buy_livestock');
+    expect(
+      validateToolArgs(buyTool, { species: 'swine_piglet', head: 1 }).ok,
+    ).toBe(false);
+  });
+});
+
+describe('swine implementation — SW-07 unknown housingId fails closed', () => {
+  test('negative: a non-existent housing id returns UNKNOWN_ID and does not charge', () => {
+    const base = starter();
+    const result = invoke('buy_livestock', base, {
+      species: 'swine',
+      head: 5,
+      housingId: 'HSG-nope',
+    });
+    expect(result.code).toBe('UNKNOWN_ID');
+    expect(result.state.finance.cashCents).toBe(base.finance.cashCents);
+    expect(result.state.livestock.length).toBe(base.livestock.length);
+  });
+
+  test('positive: a real housing structure binds to the herd', () => {
+    const base: FarmState = {
+      ...starter(),
+      housings: [
+        { id: 'HSG-1', kind: 'confinement', capacityHead: 500, condition: 80 },
+      ],
+    };
+    const result = invoke('buy_livestock', base, {
+      species: 'swine',
+      head: 5,
+      housingId: 'HSG-1',
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.livestock.find((herd) => herd.speciesId === 'swine')
+        ?.housingId,
+    ).toBe('HSG-1');
+  });
+});
+
+describe('swine implementation — SW-08 swine heat-window advisory', () => {
+  test('positive: a seeded hot day raises a swine heat window naming airflow and water', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...withHerd(swineHerd({ head: 20 })),
+      clock: { ...base.clock, yearIndex: 0, day: 104 },
+    };
+    const alerts = domainObservationAlerts(state, SEED);
+    const alert = alerts.find((item) =>
+      item.id.startsWith('herd:heat_window:H-SWINE'),
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('manage_livestock');
+    expect(alert?.message).toContain('action:microclimate');
+    expect(alert?.message).toContain('action:water');
+  });
+
+  test('negative: a cool day emits no swine heat window', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...withHerd(swineHerd({ head: 20 })),
+      clock: { ...base.clock, yearIndex: 0, day: 1 },
+    };
+    const alerts = domainObservationAlerts(state, SEED);
+    expect(
+      alerts.find((item) => item.id.startsWith('herd:heat_window:H-SWINE')),
+    ).toBeUndefined();
+  });
+});
+
+describe('swine implementation — SW-09 overweight and late-sale penalty', () => {
+  test('positive: an overweight hog loses the grade-A stamp and takes the late dock', () => {
+    expect(
+      swineCarcassGrade({ avgWeightKg: 180, conditionScore: 3, healthPct: 95 }),
+    ).toBe('B');
+    const state = withHerd(
+      swineHerd({ head: 5, avgWeightKg: 180, daysSinceBirth: 200 }),
+    );
+    const herd = state.livestock[0] as HerdState;
+    const gate = livestockSaleGate(state, {
+      herd,
+      ordinal: 100,
+      currentTick: 400,
+    });
+    expect(gate.allowed).toBe(true);
+    expect(gate.lateSaleFeedWaste).toBe(true);
+  });
+
+  test('negative: a 140 kg hog still grades A with no late dock', () => {
+    expect(
+      swineCarcassGrade({ avgWeightKg: 140, conditionScore: 3, healthPct: 95 }),
+    ).toBe('A');
+    const state = withHerd(
+      swineHerd({ head: 5, avgWeightKg: 140, daysSinceBirth: 150 }),
+    );
+    const herd = state.livestock[0] as HerdState;
+    const gate = livestockSaleGate(state, {
+      herd,
+      ordinal: 100,
+      currentTick: 400,
+    });
+    expect(gate.allowed).toBe(true);
+    expect(gate.lateSaleFeedWaste).toBe(false);
+  });
+});
+
+describe('swine implementation — SW-10 ventilation and movement chores', () => {
+  test('positive: ventilation is a bound chore that writes airflow hours', () => {
+    const result = invoke('husbandry_task', withHerd(swineHerd()), {
+      herdId: 'H-SWINE',
+      task: 'ventilation',
+      operatorId: 'W-owner',
+      airflowHours: 12,
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.livestock.find((herd) => herd.id === 'H-SWINE')
+        ?.ventilationAirflowHours,
+    ).toBe(12);
+  });
+
+  test('positive: move_herd is a bound chore that stamps the paddock', () => {
+    const state: FarmState = {
+      ...withHerd(swineHerd()),
+      paddocks: [
+        {
+          id: 'P-01',
+          acres: 10,
+          forageKgHa: 1500,
+          restDays: 4,
+          parasiteLoad: 0,
+        },
+      ],
+    };
+    const result = invoke('husbandry_task', state, {
+      herdId: 'H-SWINE',
+      task: 'move_herd',
+      operatorId: 'W-owner',
+      paddockId: 'P-01',
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.livestock.find((herd) => herd.id === 'H-SWINE')?.paddockId,
+    ).toBe('P-01');
+  });
+
+  test('negative: an unavailable operator is refused with the hire_worker path', () => {
+    const result = invoke('husbandry_task', withHerd(swineHerd()), {
+      herdId: 'H-SWINE',
+      task: 'ventilation',
+      operatorId: 'ghost',
+    });
+    expect(result.code).toBe('PRECONDITION_FAILED');
+    expect((result.data as { enablingTool?: string }).enablingTool).toBe(
+      'hire_worker',
+    );
+  });
+});
+
+describe('swine implementation — SW-11 two-stage growth curve', () => {
+  test('positive: weaning lands near 7 kg and nursery exit near 25 kg', () => {
+    expect(weightAtAgeKg('swine', 21)).toBeCloseTo(7, 3);
+    expect(weightAtAgeKg('swine', 28)).toBeLessThan(12);
+    expect(weightAtAgeKg('swine', 63)).toBeCloseTo(25, 3);
+  });
+
+  test('negative: a 120-day finishing stage still reaches 140 kg', () => {
+    const curve = SPECIES_GROWTH_CURVES['swine'];
+    if (curve === undefined) throw new Error('missing swine curve');
+    expect(weightAtAgeKg('swine', curve.daysToMarket)).toBeCloseTo(140, 3);
+    expect(curve.daysToMarket).toBe(183);
+  });
+});
+
+describe('swine implementation — SW-12 species-neutral colostrum labels', () => {
+  test('positive: swine colostrum status names piglets and keeps legacy aliases', () => {
+    const herd = swineHerd({
+      colostrum: {
+        newborns: 10,
+        calvesFed: 6,
+        reserveL: 4,
+        lastBirthYearIndex: 0,
+        lastBirthDay: 100,
+      },
+    });
+    const status = colostrumStatus(herd, { yearIndex: 0, day: 101 });
+    expect(status.youngTerm).toBe('piglets');
+    expect(status.youngFed).toBe(6);
+    expect(status.youngMissed).toBe(4);
+    expect(status.calvesFed).toBe(6);
+    expect(status.calvesMissed).toBe(4);
+  });
+
+  test('negative: cattle wording stays calves', () => {
+    const herd: HerdState = {
+      ...swineHerd({ speciesId: 'beef_cow_calf' }),
+    };
+    const status = colostrumStatus(herd, { yearIndex: 0, day: 101 });
+    expect(status.youngTerm).toBe('calves');
   });
 });

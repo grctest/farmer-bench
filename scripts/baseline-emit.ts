@@ -78,6 +78,7 @@ if (checkPath !== undefined) {
     engineVersion: ENGINE_VERSION,
     seed,
     days,
+    generatedAt: new Date().toISOString(),
     ...(await recompute(seed, days)),
   };
   parseBaselineGateInput(artifact);

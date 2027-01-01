@@ -128,3 +128,24 @@ version-transition code exercised by Probes A/B and the migration suite.
   assertion, state schemaVersion rejection, watermark cursor, phase commit.
 - Findings: see [findings-and-fixes.md](findings-and-fixes.md).
 
+## Post-implementation re-verification (2026-12-31)
+
+Commands run after the fixes, with exact results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/persistence/run-store.test.ts -t "migrates schema version"` | 3 pass, 0 fail (v1/v2/v4 fixtures) |
+| `bun test tests/unit/persistence/migration-verification.test.ts` | 17 pass, 0 fail (includes new per-call schema gate and `latestSchemaVersion` tests) |
+| `bun test tests/unit/persistence/integrity.test.ts -t "get_commit_integrity"` | 1 pass, 0 fail (asserts `schemaVersion`, `latestSchemaVersion`, `schemaCurrent`) |
+| `bun test tests/unit/persistence/run-store.test.ts` | 11 pass, 2 fail — both are the pre-existing F-05 scoring/CLI failures unrelated to schema gating |
+| `bunx biome check src/farmbench/persistence/migrations.ts src/farmbench/persistence/run-store.ts src/farmbench/persistence/snapshot-storage.ts src/farmbench/tools/registry/observe.ts tests/unit/persistence/run-store.test.ts tests/unit/persistence/migration-verification.test.ts tests/unit/persistence/integrity.test.ts` | 0 errors; 2 pre-existing `noShadow` warnings in `run-store.ts` |
+| `lat check` | 266 pre-existing repository errors; no errors in modified docs (`lat check md` filtered to modified files: empty) |
+| `bun run farmbench smoke --seed 1` | pass (`phasesAdvanced: 4`) |
+
+New/changed regression coverage:
+
+- `migration-verification.test.ts` → `snapshot row helpers re-check the schema version per call` (raw `Database` at v4 and v999 rejected by `readLatestSnapshotImpl`/`writeSnapshotImpl`).
+- `migration-verification.test.ts` → `latestSchemaVersion matches the last migration entry`.
+- `integrity.test.ts` → `get_commit_integrity exposes verified rows and detects tampering` now asserts the agent-visible `schemaVersion`/`latestSchemaVersion`/`schemaCurrent` fields.
+- `run-store.test.ts` → v1/v2/v4 migration fixtures now seed `ledger`/`events` rows and the v4 `transcript_entry` table; all three are green.
+

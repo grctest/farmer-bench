@@ -227,7 +227,7 @@ describe('bunk space and sorting waste', () => {
 
 // @lat: [[unit-engine#Engine unit tests#abrupt-vs-stepped transition proof]]
 describe('abrupt-vs-stepped transition proof', () => {
-  test('abrupt grain shifts scour; 7-day step-ups do not', () => {
+  test('abrupt grain shifts scour; a caller transitionDays claim does not suppress it', () => {
     const base = buySpecies('beef_cow_calf', 6);
     const herd = herdBySpecies(base, 'beef_cow_calf');
     const hay = base.inventory.find((lot) => lot.productId === 'hay');
@@ -267,7 +267,7 @@ describe('abrupt-vs-stepped transition proof', () => {
       steppedAfter.notices.some(
         (notice) => notice.code === 'HUSBANDRY_DISCIPLINE',
       ),
-    ).toBe(false);
+    ).toBe(true);
   });
 
   test('moldy feed is priced: health down and dairy milk dumped', () => {

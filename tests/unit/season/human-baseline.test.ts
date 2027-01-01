@@ -5,6 +5,7 @@ import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   buildHumanBaselineReport,
   CURRICULUM_SCENARIOS,
+  classifyHumanBaselineRecords,
   createHumanBaselineRecord,
   runCurriculumAttempt,
 } from '../../../src/farmbench/season/human-baseline.ts';
@@ -125,6 +126,43 @@ describe('human baseline and curriculum scenarios', () => {
         { ...novice, kind: 'model' } as unknown as typeof novice,
       ]),
     ).toThrow(/human records/);
+  });
+
+  test('classifies mixed rows by kind without publishing them', () => {
+    const mixed = classifyHumanBaselineRecords([
+      {
+        schemaVersion: 1,
+        kind: 'human_baseline',
+        participantId: 'p1',
+        cohort: 'novice',
+        scenarioId: 'read-the-farm',
+        scorePct: 100,
+        passed: true,
+        terminalNavCents: 100,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      { kind: 'model', runId: 'run-1' },
+    ]);
+    expect(mixed.humanRecords).toHaveLength(1);
+    expect(mixed.foreignKinds).toEqual({ model: 1 });
+    expect(mixed.modelRowsExcluded).toBe(false);
+    expect(mixed.exclusionBasis).toBe('derived-from-kind');
+
+    const humanOnly = classifyHumanBaselineRecords([
+      {
+        schemaVersion: 1,
+        kind: 'human_baseline',
+        participantId: 'p1',
+        cohort: 'novice',
+        scenarioId: 'read-the-farm',
+        scorePct: 100,
+        passed: true,
+        terminalNavCents: 100,
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+    expect(humanOnly.modelRowsExcluded).toBe(true);
+    expect(humanOnly.exclusionBasis).toBe('rejected-at-ingest');
   });
 });
 

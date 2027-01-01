@@ -3,8 +3,12 @@ import {
   FLOWER_GRADES,
   type FlowerGrade,
   isFlowerCropId,
+  isFlowerGrade,
+  persistedFlowerSaleGrade,
 } from './flower-contract.ts';
 import { FLOWERING_HEAT_RULES } from './timing-curves.ts';
+
+export { isFlowerGrade, persistedFlowerSaleGrade } from './flower-contract.ts';
 
 // @lat: [[flowers#Ornamental flower enterprise#Quality, storage, and postharvest]]
 /**
@@ -35,12 +39,72 @@ export interface FlowerQualityInput {
   readonly infectionPressurePct?: number;
   readonly hailDamagePct?: number;
   readonly frostDamagePct?: number;
+  /** Open-bloom rain damage (percent) read from persisted weather at cut. */
+  readonly rainDamagePct?: number;
   readonly waterStressPct?: number;
   readonly delayedDays?: number;
   readonly floweringHotDays?: number;
+  /**
+   * Persisted pollination factor (1.0 = no hive effect) from the stand's
+   * daily-quality history. Pollination is a stem/bloom-fill driver, not only a
+   * bunch-count driver, so it carries a bounded grade modifier.
+   */
+  readonly pollinationFactor?: number;
 }
 
 const GRADE_ORDER: readonly FlowerGrade[] = FLOWER_GRADES;
+
+/**
+ * Stress points per unit of pollination factor around 1.0. Purpose: the
+ * `fs25_boosted` hives-off/on swing (±0.15 on the factor) moves the florist
+ * ladder by a bounded ±6 points, never the whole grade band. Owner:
+ * engine/flower-quality.ts.
+ */
+export const FLOWER_POLLINATION_GRADE_STRESS_SPAN = 40;
+
+/** Bounded pollination factor in the contract's published 0.85..1.15 band. */
+function boundedPollinationFactor(value: number | undefined): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return 1;
+  }
+  return clamp(value, 0.85, 1.15);
+}
+
+/**
+ * Grade-ladder stress points added by pollination. Purpose: one authority for
+ * the hive service effect on the florist ladder, applied both to the grade
+ * threshold and to the stem/bloom snapshot.
+ */
+export function flowerPollinationStressPct(
+  pollinationFactor: number | undefined,
+): number {
+  return (
+    (boundedPollinationFactor(pollinationFactor) - 1) *
+    FLOWER_POLLINATION_GRADE_STRESS_SPAN
+  );
+}
+
+/**
+ * Mean persisted pollination factor from a stand's daily-quality history.
+ * Purpose: harvest grading reads the same pollination truth the flowering tick
+ * stamped, so a hive-less bloom cannot be graded as a well-pollinated one.
+ * An absent history is neutral (1.0), never a fabricated factor.
+ */
+export function flowerPollinationFactorFromHistory(
+  history: readonly { readonly pollinationFactor?: number }[] | undefined,
+): number {
+  if (history === undefined || history.length === 0) return 1;
+  let sum = 0;
+  let count = 0;
+  for (const record of history) {
+    const value = record.pollinationFactor;
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      sum += value;
+      count += 1;
+    }
+  }
+  return count === 0 ? 1 : sum / count;
+}
 
 /** Clamps a finite number into an inclusive range. */
 function clamp(value: number, min: number, max: number): number {
@@ -69,9 +133,11 @@ export function flowerHarvestGrade(input: FlowerQualityInput): FlowerGrade {
     (input.infectionPressurePct ?? 0) -
     (input.hailDamagePct ?? 0) -
     (input.frostDamagePct ?? 0) -
+    (input.rainDamagePct ?? 0) -
     (input.waterStressPct ?? 0) -
     (input.delayedDays ?? 0) * 4 -
-    heatLossPct;
+    heatLossPct +
+    flowerPollinationStressPct(input.pollinationFactor);
   if (stress >= 88) return 'florist_a';
   if (stress >= 72) return 'florist_b';
   if (stress >= 50) return 'florist_c';
@@ -87,10 +153,18 @@ export function evaluateFlowerQuality(
   if (!isFlowerCropId(input.cropId)) {
     throw new TypeError(`crop ${input.cropId} has no flower quality contract`);
   }
-  const quality = clamp(input.cumulativeQuality, 0, 1);
+  const quality = clamp(
+    input.cumulativeQuality +
+      flowerPollinationStressPct(input.pollinationFactor) / 100,
+    0,
+    1,
+  );
   const disease = clamp((input.infectionPressurePct ?? 0) / 100, 0, 1);
   const physical = clamp(
-    ((input.hailDamagePct ?? 0) + (input.frostDamagePct ?? 0)) / 100,
+    ((input.hailDamagePct ?? 0) +
+      (input.frostDamagePct ?? 0) +
+      (input.rainDamagePct ?? 0)) /
+      100,
     0,
     1,
   );
@@ -324,36 +398,60 @@ export function advanceFlowerQuality(
 }
 
 /**
- * True when a grade string belongs to the florist ladder.
+ * Minimum persisted bench-quality score required to mint each florist grade.
+ * Purpose: the grading bench promotes a lot one step using only persisted
+ * condition, never a caller label. Owner: engine/flower-quality.ts.
  */
-export function isFlowerGrade(grade: string | null | undefined): boolean {
+export const FLOWER_BENCH_GRADE_MIN_QUALITY: Readonly<
+  Record<FlowerGrade, number>
+> = {
+  florist_a: 85,
+  florist_b: 70,
+  florist_c: 45,
+  cull: 0,
+};
+
+/**
+ * Persisted bench-quality score (0..100) from a flower-quality snapshot.
+ * Purpose: one grade threshold basis for the grading line; reads turgor,
+ * damage and remaining vase life already stamped on the lot.
+ */
+export function flowerBenchQualityScore(quality: FlowerQualityState): number {
+  const turgor = clamp(quality.turgorPct, 0, 100);
+  const damage = clamp(quality.damagePct, 0, 100);
+  const initialVase = Math.max(1, quality.initialVaseLifeDays);
+  const vase = clamp(
+    (quality.remainingVaseLifeDays / initialVase) * 100,
+    0,
+    100,
+  );
   return (
-    grade !== null &&
-    grade !== undefined &&
-    (GRADE_ORDER as readonly string[]).includes(grade)
+    Math.round((turgor * 0.5 + (100 - damage) * 0.3 + vase * 0.2) * 100) / 100
   );
 }
 
-/** Resolves the sale grade for a persisted flower lot: every outlet must price
- * from the persisted grade (stamped lot grade, else the flower-quality
- * snapshot) — never a caller label or grain default — flooring to `cull`. */
-export function persistedFlowerSaleGrade(lot: {
+/**
+ * One-step bench promotion for a flower lot. Purpose: the florist grading
+ * line persists the improved grade when the lot's own stamped condition meets
+ * the next grade's threshold; otherwise the grade is unchanged. A cull lot
+ * can never be promoted.
+ */
+export function flowerBenchPromotedGrade(lot: {
   readonly grade?: string | null;
   readonly storageQuality?: {
-    readonly flowerQuality?: { readonly grade?: string | null } | null;
+    readonly flowerQuality?: FlowerQualityState | null;
   } | null;
 }): FlowerGrade {
-  const labels = [lot.grade, lot.storageQuality?.flowerQuality?.grade].filter(
-    (grade): grade is string =>
-      typeof grade === 'string' && isFlowerGrade(grade),
-  );
-  if (labels.length === 0) return 'cull';
-  // A lot may carry both a stamped label and a decayed snapshot: the worst
-  // grade is the honest sale grade, never the best label.
-  return labels.reduce((worst, label) =>
-    GRADE_ORDER.indexOf(label as FlowerGrade) >
-    GRADE_ORDER.indexOf(worst as FlowerGrade)
-      ? (label as FlowerGrade)
-      : (worst as FlowerGrade),
-  ) as FlowerGrade;
+  const current = persistedFlowerSaleGrade(lot);
+  if (current === 'cull') return current;
+  const quality = lot.storageQuality?.flowerQuality;
+  if (quality === undefined || quality === null) return current;
+  const currentIndex = GRADE_ORDER.indexOf(current);
+  if (currentIndex <= 0) return current;
+  const target = GRADE_ORDER[currentIndex - 1];
+  if (target === undefined) return current;
+  return flowerBenchQualityScore(quality) >=
+    FLOWER_BENCH_GRADE_MIN_QUALITY[target]
+    ? target
+    : current;
 }

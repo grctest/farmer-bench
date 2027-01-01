@@ -5,7 +5,13 @@ and `reinstruct_task` to close or recover the review loop. Verify terminal-task 
 manager-only review, instruction re-scoring, `coach_worker`/`warn_worker` bounds, rolling
 performance updates, and distinct reliability/performance/delegation-quality metrics.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** The haul review path now enforces the foreman
+`reviewThreshold` (LCF-06) and same-day delegation re-reviews supersede the prior verdict
+(LCF-07), so telemetry agrees with the task review state.
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Functional at source level**, with two telemetry gaps (LCF-06, LCF-07) that do not break
 the task lifecycle itself. Runtime not re-probed.

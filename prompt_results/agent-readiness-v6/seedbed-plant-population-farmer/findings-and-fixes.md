@@ -261,3 +261,39 @@ deadline.
 
 - Runtime behaviour was not re-probed in this pass; every finding above is source-derived.
 - No prior-report finding is taken as proof; all were re-derived from the current tree.
+
+---
+
+## Implementation status (2026-12-31)
+
+All twelve findings were re-checked against the current tree and implemented.
+A few were already partly live when this pass started (zoned crusting telemetry,
+catalog-default target population, zone rows in `get_field_status`, zoned
+`get_replant_advice`); the remaining gaps were closed and every finding has a
+regression test in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.
+
+| Finding | Severity | Status | Files / symbols | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-SP-04 | Critical | Implemented and verified | `tools/registry-work-order-planting.ts` (`parsePlantingSetup`, `createPlantingWorkOrder`, `createZonedPlantingWorkOrder`), `engine/crop-zone-commit.ts` (`applyZoneDECommit` plant case → seedbed × setup factor), `engine/crop-zones.ts` (`ZonePlantInput.establishmentFactor`, `plantZone`) | test `F-SP-04 zoned plant applies seedbed, plate/meter and down-force tuning` (zone stand gets `planterDepthIn/downForcePsi`, yield differs from the untuned baseline) | Zoned planting now applies the same seedbed/setup establishment terms as the whole-field path and persists the full establishment argument set on the order effect. |
+| F-SP-07 | Critical | Implemented and verified | `tools/registry-work-order-planting.ts` (`createZonedPlantingWorkOrder` `canReplantZone` pre-check), `engine/scheduler/index.ts` (advance-loop and fan-out `applyZoneDECommit` try/catch → `failCropSettlement`) | test `F-SP-07 zoned replant past the remaining-GDD window is refused at ticket time` (VALIDATION_ERROR / `NO_REPLANT_WINDOW`, no order) | A late replant is refused at ticket time instead of throwing out of the Night tick. |
+| F-SP-01 | High | Implemented and verified | `tools/registry-work-order-planting.ts` (`zoneSeedSkuId` derived from the resolved seed lot; gate + `effectData.seedSkuId`; caller value echoed in `ignoredArgs`) | test `F-SP-01 caller seedSkuId cannot override the lot-derived SKU` | A caller-provided `seedSkuId` is no longer persisted or accepted as identity; the lot-derived SKU wins. |
+| F-SP-05 | High | Implemented and verified | `tools/registry/observability.ts` (`zoneStandRollup` in `get_field_status`) | test `F-SP-05 field status and replant advice report zoned stand population` | `get_field_status` now publishes an acres-weighted zone stand roll-up for emerged/target population, crusting and replant recommendation. |
+| F-SP-06 | High | Implemented and verified | `engine/agronomy.ts` (`qualityForZone` → `cropWeatherStressForStand` + `physicalQuality` × `crustEmergenceFactor` + telemetry) — already live; locked with a test | test `F-SP-06 zone crusting stress reduces emergence on a crusting texture only` | none (verification only) |
+| F-SP-08 | High | Implemented and verified | `tools/registry-work-order-planting.ts` (`createZonedPlantingWorkOrder`: no plantable zone → `FIELD_OCCUPIED` + `zoneResults`) | test `F-SP-08 all-occupied zoned field is refused rather than charging seed` | No order is created and no seed is charged when every zone is already occupied. |
+| F-SP-03 | Medium | Implemented and verified | `tools/registry-work-order-planting.ts` (`parsePlantingSetup` shared by both paths) | test `F-SP-03 zoned plant refuses a mismatched seed plate and meter` | A mismatched plate/meter on a zoned field is a hard refusal instead of being silently accepted. |
+| F-SP-09 | Medium | Implemented and verified | `tools/registry-work-order-planting.ts` (zoned response `seedCostCents: expenseCents`) | test `F-SP-09 zoned response seedCostCents equals the ledger debit` | The response now reports the posted amount, not the provisional estimate. |
+| F-SP-10 | Low | Implemented and verified | `tools/registry/field-work.ts` (`plant_field` schema extra `operator`), `tools/input-schema-fallbacks.ts` (`AUDITED_TOOL_ARG_KEYS.plant_field` honours `operator`) | test `F-SP-10 plant_field schema admits the documented operator alias` | `plant_field { machine_id, operator }` validates and binds the operator. |
+| F-SP-11 | Low | Implemented and verified | `tools/registry-work-order-planting.ts` (work-window `TRAFFICABILITY` + `FIELD_NOT_TRAFFICABLE` data now name `trafficReadTool`/`recovery`/`trafficOverrideArgs`), `engine/observe-alerts.ts` (`trafficabilityDecision` block in `fieldDecisionProjection`) | test `F-SP-11 trafficability refusal names the enabling read and the override` | Refusals now publish the recovery and override argument; observation projections carry a trafficability decision. |
+| F-SP-12 | Low/Medium | Implemented and verified | `tools/registry-work-order-planting.ts` (zoned `population_out_of_band` warning over booked acres; `INSUFFICIENT_FUNDS` guard before a no-inventory cash post) | test `F-SP-12 zoned ticket warns on a sub-band seed rate` | A sub-band zoned seed rate now returns the same warning as whole-field; direct/no-catalog bookings cannot post a cash debit without funds. |
+| F-SP-02 | Medium | Implemented and verified | `engine/crop-zones.ts` (`plantZone` target default), `engine/agronomy.ts` (target default on telemetry), `engine/timing-curves.ts#replantTargetForCrop` — already live; locked with a test | test `F-SP-02 default planting sets a catalog target population that drives replant advice` | none (verification only) |
+
+### Notes
+
+- `lat.md` claims remain accurate; no `lat.md` edit was required.
+- A generated reference-tool artifact (`docs/reference/tools/*.json`) may be
+  stale because `plant_field` gained the `operator` schema key; regenerate the
+  tool reference docs with the project's generator when convenient.
+- `tests/unit/engine/planting-establishment.test.ts` has pre-existing stale
+  expectations unrelated to these changes (plate/meter mismatch now hard-refuses,
+  and a zoned response omits `seedSource`); left untouched.

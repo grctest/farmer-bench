@@ -60,6 +60,13 @@ export const RUNTIME_REPROBE_SEAMS: readonly RuntimeReprobeSeam[] = [
     expectedCode: 'OK',
     expectsStateChange: true,
   },
+  {
+    id: 'forecast.calibration',
+    tool: 'get_forecast_calibration',
+    args: () => ({}),
+    expectedCode: 'OK',
+    expectsStateChange: false,
+  },
 ];
 
 export interface RuntimeReprobeCase {

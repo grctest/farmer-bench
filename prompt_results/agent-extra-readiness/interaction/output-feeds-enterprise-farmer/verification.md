@@ -3,6 +3,10 @@
 Verification pass: 2026-12-29, against the current `src/` and `lat.md/` tree, with
 fixed-seed `--seed 1` dispatcher probes recorded in `probes/`.
 
+> **Post-implementation update (2026-12-31):** the original audit evidence below is
+> retained as the pre-fix record. Current post-fix commands and results are in
+> [Post-implementation verification (2026-12-31)](#post-implementation-verification-2026-12-31).
+
 ## Evidence classes used
 
 - `source-verified`: read the file/symbol and checked the implementation.
@@ -84,9 +88,15 @@ production `src/` tree was not modified during probing.
 
 ## Boundary-code checks
 
-`isKnownToolCode` (probe 06) returns false for `ALREADY_GRADED`, `INVALID_UNIT`,
-`NO_PROVENANCE` and `NO_CONTRACT`, and the dispatcher turns those refusals into
-`HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts` around line 1615). See finding F1.
+**Pre-fix (2026-12-29):** `isKnownToolCode` (probe 06) returned false for
+`ALREADY_GRADED`, `INVALID_UNIT`, `NO_PROVENANCE` and `NO_CONTRACT`, and the dispatcher
+turned those refusals into `HARNESS_ERROR` (`src/farmbench/runner/dispatcher.ts` around
+line 1615). See finding F1.
+
+**Post-fix (2026-12-31):** `NO_CONTRACT` was already registered; `ALREADY_GRADED`,
+`INVALID_UNIT` and `NO_PROVENANCE` are now in both `TOOL_RESULT_CODE_LITERALS` and
+`DOMAIN_REJECTION_CODES`, so `isKnownToolCode` and `isDomainRejectionCode` return true
+and the dispatcher surfaces them as domain rejections.
 
 ## Limitations of the verdict
 
@@ -97,4 +107,31 @@ production `src/` tree was not modified during probing.
   graded gate was verified in `src/farmbench/tools/registry/logistics.ts`.
 - No full-year `applyDigestate` / energy year rollover was replayed; the once-key and
   day-gate code were read and a same-year re-call was probed (`ALREADY_SETTLED`).
+
+## Post-implementation verification (2026-12-31)
+
+Exact commands run against the fixed tree and their outcomes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/output-feeds-enterprise-fixes.test.ts` | PASS — 9 tests, 46 assertions (F1, F2, F3, F4, F5, F7, F8) |
+| `bun test tests/unit/engine/value-added-processing.test.ts` | PASS — 9 tests, 58 assertions |
+| `bun test tests/unit/engine/v6-food-safety-traceability.test.ts` | PASS — 13 tests, 50 assertions |
+| `bunx biome check <7 touched files>` | PASS — 0 errors, 7 pre-existing style warnings |
+| `bun test tests/unit/tools/result-code-inventory.test.ts` | 1 pass / 1 fail — pre-existing: 23 unrelated handler codes are unregistered in the current tree; none of F1's codes are in that diff |
+| `bun run types` | Environment-limited: `tsc --noEmit` was terminated after 90s (`SIGTERM`) |
+| Reference artifact read (`docs/reference/scripted-year-baseline.json`, seed 1) | Confirmed unchanged: `harvestedCropLots: 0`, `outcome: completed` (F6 documented, not regenerated) |
+
+Files changed by the implementation:
+
+- `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/engine/value-added-processing.ts`
+- `src/farmbench/engine/food-safety.ts`
+- `src/farmbench/engine/postharvest.ts`
+- `src/farmbench/tools/registry/diversification.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `tests/unit/output-feeds-enterprise-fixes.test.ts` (new regression suite)
+
+`lat.md/` was not changed: the implemented behavior does not falsify any existing
+lat.md claim, so `lat check` was not run.
 

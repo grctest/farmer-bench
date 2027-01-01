@@ -416,3 +416,288 @@ hub) that decodes each marker, checks non-negative safe integers, `carriedCents
 **Negative regression scenario:** a normally enrolled policy passes the
 invariant and the status read returns the same premium as the Night billing.
 
+
+---
+
+# Implementation status (2026-12-31)
+
+All eleven open findings in this report are **Implemented and verified**.
+Verification was narrow and focused: targeted `bun test` files, plus
+`bunx biome check` on every touched file. No full-suite, build, or golden
+regeneration was run.
+
+## NCA-01 — Critical — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/emergency-response.ts`: `IncidentState` gains
+  `assetIds` and `damageWriteDownCents`.
+- `src/farmbench/engine/events.ts`: auto-opened incidents receive the event's
+  `damagedAssetIds` and total write-down from the damage pass.
+- `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents`: an
+  incident branch fails closed (`null` / `NO_LOSS_RECORD`) unless the incident
+  is bound to the insured asset and carries a positive recorded write-down; the
+  playbook loss is capped at that write-down.
+- `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss` and
+  `get_non_crop_insurance`: evidence comes only from the state-bound derivation.
+- `src/farmbench/engine/state/record-state.ts`: `EventState` gains
+  `damagedAssetIds` / `damageWriteDownCents`.
+- `src/farmbench/engine/infrastructure-assets.ts`: added
+  `applyMachineStormDamageWithReport` (kept `applyMachineStormDamage` as a
+  FarmState wrapper for existing callers).
+
+**Evidence**
+
+- `tests/unit/engine/noncrop-agent-readiness-v6.test.ts`:
+  - `NCA-01 incident evidence must bind to a damaged insured asset > an unbound
+    incident cannot mint an indemnity` — `NO_LOSS_RECORD`, cash unchanged.
+  - `... > a bound incident pays once, capped at the recorded write-down` —
+    `OK`, payout `<= 40,000`, replay `ALREADY_FILED`.
+  - `... > an incident bound to a different asset is refused`.
+- Updated stale evidence fixtures in `enh-noncrop-insurance`,
+  `insurance-rf17-loss-derivation`, `insurance-night-wiring`,
+  `contractors-insurance-adjuster`, `enh-slice-08`, `enh-slice-08b`,
+  `insurance-readiness-fixes`, `tier0-economic-exploits`.
+
+**Intentional behavior change:** an incident is no longer evidence by itself;
+it must be bound to the insured asset and record an actual write-down. The
+manual `open_incident` tool cannot supply those fields, so it cannot create
+insurance evidence.
+
+## INS-02 — High — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry/insurance.ts`: new `inspect_non_crop_policy`
+  tool entry (order 32.05, phase `M/A/E`), persisting
+  `encodeNonCropInspection` under `noncrop_inspection:<policy>:<year>` and
+  returning `premiumUpliftPct`, `exclusions`, `renewalOffered`, `premiumCents`.
+- `src/farmbench/engine/non-crop-insurance.ts`: added
+  `encodeNonCropInspection`, `decodeNonCropInspection`,
+  `findNonCropInspection`, `nonCropInspectionSummary`,
+  `nonCropBilledPremiumCents`; `inspectNonCropPolicy` now normalizes machine
+  condition as a percentage (condition/100) so a machine below 100 condition
+  produces the documented `NEGLIGENT_MAINTENANCE` uplift; `nonCropPolicyStatus`
+  accepts the inspection for premium and exclusions.
+- `src/farmbench/engine/non-crop-insurance.ts#settleDueNonCropPremiums`: bills
+  `nonCropBilledPremiumCents` (claim uplift then inspection uplift) and refuses a
+  renewal when `renewalOffered` is false.
+- `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss`: an inspection
+  exclusion denies the claim with `underwriter exclusion: ...`.
+- `src/farmbench/tools/registry/observe.ts#get_insurance_status`: adds
+  `inspection: { inspected, premiumUpliftPct, exclusions, renewalOffered }`,
+  `exclusions`, `premiumCents`, etc.
+- `src/farmbench/engine/finance/obligations-night.ts`: obligation premium uses
+  the same inspection-uplifted premium.
+- `src/farmbench/engine/state/invariants-insurance.ts`: validates persisted
+  inspection markers.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts`:
+  - `an inspection raises the renewal premium and is disclosed` — uplift 0.1,
+    `NEGLIGENT_MAINTENANCE`, status `inspection.inspected`, obligation and Night
+    ledger debit equal the inspected `premiumCents`.
+  - `an underwriter exclusion denies the claim with an observable reason`.
+  - `a clean inspection reports no uplift and an uninspected policy no
+    exclusions`.
+- `tests/helper-wiring.test.ts`: existing inspection helper test still passes.
+- `tests/unit/engine/credit-insurance-specialty-contracts.test.ts`: 16/16 pass.
+
+## NCA-02 — High — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry.ts`: `REQUIRED_TOOL_ARGS` gains
+  `get_non_crop_insurance: [['policyId', 'policy_id']]`.
+- `src/farmbench/tools/registry/insurance.ts`: the `get_non_crop_insurance`
+  description now names the required policy id.
+
+**Evidence**
+
+- `exportToolSchemas()` returns `get_non_crop_insurance` with `policy_id` and a
+  required `policyId`/`policy_id` alternative.
+- `noncrop-agent-readiness-v6.test.ts > NCA-02 ...`:
+  `validateToolArgs({})` is `ok:false`, while both `{ policy_id }` and
+  `{ policyId }` validate.
+- `tier0-economic-exploits.test.ts`: unknown policy with `policyId` returns
+  `UNKNOWN_POLICY`; quote callback passes with state-derived requirement.
+
+**Intentional behavior change:** an empty `get_non_crop_insurance` call is now a
+boundary `VALIDATION_ERROR` naming the required policy alternative.
+
+## NCA-03 — High — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/non-crop-insurance.ts#policyCoversLossAbsoluteDay`:
+  evaluates `policyActive` at the loss year/day with the re-enrolment context.
+- `src/farmbench/tools/registry/insurance.ts#nonCropLossDayCoverage`: computes
+  `activeAtLoss` and reported-before-loss from persisted markers; used by both
+  `claim_non_crop_loss` and `get_non_crop_insurance`.
+- `src/farmbench/tools/registry/insurance.ts`: denial reason priority is
+  `policy lapsed` → `loss predates re-enrolment` → `asset not reported` →
+  `underwriter exclusion`.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-03 ... > a loss that predates
+  re-enrolment is refused` — `CLAIM_DENIED`, reason `loss predates
+  re-enrolment`, `policyActive:false`, `noticeMet:true`, no cash posting; a
+  post-re-enrolment incident pays.
+- `insurance-night-wiring.test.ts > claims pay inside the 30-day window and
+  deny when lapsed` — updated to the corrected contract: pre-enrolment loss is
+  denied, later loss after re-enrolment is paid.
+
+**Intentional behavior change:** the claim-day active check no longer revives
+pre-re-enrolment losses.
+
+## NCA-04 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/state/record-state.ts`: `EventState.damagedAssetIds` and
+  `damageWriteDownCents`.
+- `src/farmbench/engine/events.ts`: tracks per-event structure/machine damage
+  (storm/hail/wind, fire, breakdown), stamps the event record and the event-linked
+  incident.
+- `src/farmbench/engine/non-crop-insurance.ts#deriveNonCropLossCents`: event
+  matches require `damagedAssetIds` (or legacy `targetMachineId`) to include the
+  insured asset; a damaged asset with no recorded write-down fails closed; payout
+  is capped at the write-down.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-04 ...`:
+  - storm on the insured structure pays within the write-down;
+  - storm on another asset returns `NO_LOSS_RECORD`;
+  - event with no recorded damage returns `NO_LOSS_RECORD`.
+- `tests/unit/engine/event-cycle-integration.test.ts`: 9/9 pass (storm damage
+  and incident opening still work).
+
+## NCA-05 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry/insurance.ts#renew_non_crop_policy`:
+  - returns `ALREADY_FILED` when a re-enrol marker already exists for the
+    policy and crop year;
+  - returns a no-op `OK` with `alreadyEnrolled: true` for an active policy;
+  - for a lapsed policy, posts the billed renewal premium, appends the year-paid
+    marker and the re-enrol marker exactly once.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-05 ... > renewing twice is
+  ALREADY_FILED and leaves the state invariant-clean` — cash decreases once,
+  second call returns `ALREADY_FILED` with unchanged state, invariants pass.
+- `... > renewing an active policy is a no-op and an unknown policy fails`.
+- `contractors-insurance-adjuster.test.ts` and `insurance-night-wiring.test.ts`
+  renewal paths pass.
+
+**Intentional behavior change:** re-enrolment now costs the renewal premium and
+is idempotent.
+
+## NCA-06 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry/insurance.ts#enroll_non_crop_policy`: response
+  adds `premiumCents`, `requiredCents`, `coinsurancePct`, `claimNoticeDays`.
+- `src/farmbench/tools/registry/observe.ts#get_insurance_status`: rows add
+  `claimNoticeDays`, `exclusions`, `inspection`, `premiumCents`,
+  `replacementValueCents`, `coinsurancePct`, `penaltyFactor`, and
+  `lastLossDay`/`claimDeadlineDay` when a loss is recorded.
+- `src/farmbench/tools/registry/insurance.ts#claim_non_crop_loss` records
+  `noncrop_last_loss:<policy>:<year>:<day>` and returns `claimNoticeDays`,
+  `claimDeadlineDay`, `inspection`.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-06 ...`:
+  - enrollment discloses exact premium `15,000`, requirement `800,000`,
+    coinsurance `0.75`, notice `30`;
+  - status discloses `claimNoticeDays: 30`, `lastLossDay: 1`,
+    `claimDeadlineDay: 31`, and the inspection summary.
+
+## NCA-07 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/non-crop-insurance.ts#insuredAssetValueCents`: prices
+  machines and structures on `assetFullConditionValueCents` (rounded),
+  so coinsurance and the sum-insured cap use the full-condition replacement
+  basis rather than storm-reduced resale.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-07 ... > a storm-damaged structure
+  keeps the full-condition requirement` — full basis 1,000,000, condition 70,
+  resale 700,000 yields `requiredCents: 800,000` and `coinsurancePct: 0.5`.
+
+## NCA-08 — Low — IMPLEMENTED
+
+**Files changed**
+
+- `lat.md/tool-catalog.md`: non-crop tool contract added under "Insurance,
+  leases, and programs" (five tools, phases, 30-day notice, 80% coinsurance,
+  inspection gate).
+- `lat.md/information-programs.md#Insurance`: non-crop contract paragraph.
+- `lat.md/tests/unit-engine.md`: new test section
+  `noncrop-agent-readiness-v6`.
+
+**Evidence**
+
+- `bunx lat check` reports no new errors for the edited docs; the new test
+  `@lat` reference resolves.
+
+## NCA-09 — Low — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/non-crop-insurance.ts#policyCoversLossAbsoluteDay`.
+- `tests/unit/engine/noncrop-agent-readiness-v6.test.ts` (cross-year test).
+
+**Evidence**
+
+- `NCA-09 cross-year lapse arm > policyCoversLossAbsoluteDay enforces the
+  lapsed-year gate` passes: year-0 loss covered, year-1 loss denied without a
+  year-1 re-enrol, restored after a year-1 re-enrol.
+
+## NCA-10 — Low — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/state/invariants-insurance.ts#assertNonCropPolicyState`,
+  called from `assertInsuranceState`: validates decoded policy fields,
+  uniqueness, `carried <= sumInsured`, `0 <= deductible < sumInsured`, rate,
+  renewal day, inspection markers, and non-crop funds markers.
+- `src/farmbench/tools/registry/observe.ts`: `get_insurance_status` routes each
+  non-crop row through `nonCropPolicyStatus` (duplicate derivation removed).
+- `src/farmbench/tools/registry/insurance.ts#nonCropLossDayCoverage`: calls
+  `assetCovered` so the newly reported asset day is enforced in production.
+
+**Evidence**
+
+- `noncrop-agent-readiness-v6.test.ts > NCA-10 ...`: malformed policy marker
+  and `carried > sum insured` both throw; a normal enrollment passes
+  `assertStateInvariants`.
+
+## Verification commands (summary)
+
+All commands used `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/noncrop-agent-readiness-v6.test.ts` | 19 pass / 0 fail |
+| `bun test tests/unit/engine/enh-noncrop-insurance.test.ts tests/unit/engine/insurance-rf17-loss-derivation.test.ts` | 10 pass / 0 fail |
+| `bun test tests/unit/engine/insurance-night-wiring.test.ts -t "non-crop asset-policy"` | 5 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-insurance-adjuster.test.ts` | 21 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-08.test.ts -t "non-crop"` | 3 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-08b.test.ts` (coinsurance cases) | 2 pass (unrelated `INVALID_ACRES` crop failures remain pre-existing) |
+| `bun test tests/unit/engine/insurance-readiness-fixes.test.ts` | non-crop cases pass (unrelated RF-5 `CLAIM_LATE` remains pre-existing) |
+| `bun test tests/unit/tools/tier0-economic-exploits.test.ts -t "non-crop quote"` | 2 pass (after updating to the required `policy_id` contract) |
+| `bun test tests/unit/engine/event-cycle-integration.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/engine/credit-insurance-specialty-contracts.test.ts` | 16 pass / 0 fail |
+| `bunx biome check` on all touched source/test files | no errors (warnings only, mostly pre-existing) |
+| `bunx lat check` | no new errors introduced by touched docs / new test section |

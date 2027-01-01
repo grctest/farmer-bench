@@ -250,3 +250,41 @@ sampling without guessing.
 - IDW raster is withheld while pending and matches the engine after
   availability (`probe-02`).
 - Night settlement is once-per-record and idempotent (`probe-03`).
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-30/31 against the current tree. Every
+original finding is closed; no finding is left as a follow-up.
+
+| Finding | Severity | Status | Files / symbols changed | Verification evidence |
+|---|---|---|---|---|
+| F-01 pending precision-grid leak | High | **Implemented and verified** | `src/farmbench/tools/registry/advanced-systems.ts` (`get_management_zones`: filters pending precision-grid management zones and their prescriptions; returns `prescriptionsPending` + `pendingZoneFields`); `lat.md/precision-agronomy.md` | Regression test `get_management_zones withholds pending precision-grid rates until availability` in `tests/unit/runner/soil-lab-latency-farmer.test.ts`; post-fix `probe-04-...post-fix.out` shows pending `firstPrescription: null` and no pending rates; rates return after `availableAt` |
+| F-02 `get_soil_report` fieldId schema | Medium | **Implemented and verified** (explicit schema already present in current tree; regression test added) | `src/farmbench/tools/registry/observe.ts` (`get_soil_report` `inputSchema` includes `fieldId`/`field_id` and description names `fieldId`); `tests/unit/runner/soil-lab-latency-farmer.test.ts` | Regression test `get_soil_report and its alias both accept fieldId`; post-fix `probe-01-...post-fix.out` shows both calls `OK` |
+| F-03 bare-ground decay + consumer disagreement | Medium | **Implemented and verified** | `src/farmbench/engine/soil-test.ts` (`SOIL_TEST_STALE_AFTER_DAYS`, `soilTestNitrateCreditForDecision`, `soilTestStaleness`, `settleSoilTestNitrateCredits`); `src/farmbench/tools/registry/observe.ts` (MRTN band, `get_soil_report` use decision credit; `stale`/`staleAfterDays`); `src/farmbench/tools/registry-work-orders.ts` (`createFertilizerWorkOrder` uses decision helper; removed duplicate decay); `tests/unit/engine/enh-nitrate-credit.test.ts` | Regression test `bare-ground tests decay by age, consumers agree, and old results are flagged stale`; `probe-03-...post-fix.out` settlement now shows decayed `creditedKgHa` (age 2 → 45.4385 vs pre-fix 47.5875); existing `enh-nitrate-credit` suite passes |
+| F-04 credit advisory-only for booked N rate | Medium | **Implemented and verified** | `src/farmbench/tools/registry-work-orders.ts` (`createFertilizerWorkOrder`: defaults missing rate to credited recommendation for corn/pre-plant with rotation history, echoes `creditedRateLbNPerAcre`/`nitrateCreditLbNPerAcre`, warns on under-application for pre-plant too); `src/farmbench/tools/registry.ts` (`REQUIRED_TOOL_ARGS` for `fertilise_field` no longer requires a rate); `tests/unit/zz-todo-v3-contracts.test.ts` updated contract; `src/farmbench/tools/registry/field-work.ts` (`fertilise_field` description unchanged; handler already reads aliases) | Regression tests `fertilise_field defaults to the credited recommendation when rate is omitted`, `fertilise_field accepts the camelCase rate alias`; `zz-todo-v3-contracts` required-arg tests pass |
+| F-05 waterlogging unreachable from state | Medium/Low | **Implemented and verified** | `src/farmbench/engine/soil-test.ts` (`SoilTestSamplingConditions.availableWaterFraction`, validation, `assessSoilTestSamplingConditions` uses it); `src/farmbench/tools/registry/field-work-advisory.ts` (`soilTestSamplingConditions` computes `preDrainPlantAvailableWaterFraction` with current-day rain); `lat.md/precision-agronomy.md` | Regression test `seed-1 state reaches waterlogging and recent-heavy-rain sampling warnings` (day 178 triggers `waterlogging`; invalidates nitrate); `soil-test.test.ts` passes |
+| F-06 settlement does not disclose applied kg/ha | Low/Medium | **Implemented and verified** | `src/farmbench/engine/soil-test.ts` (`nitrateCreditSettlement` gains `appliedKgHa`, `poolBeforeKgHa`, `poolAfterKgHa`; invariant validates them); `src/farmbench/tools/registry/observe.ts` (`get_soil_report` surfaces `nitrateCreditSettlement`) | Regression test `night settlement exposes applied kg/ha and get_soil_report surfaces it`; post-fix `probe-03-...post-fix.out` shows `appliedKgHa: 0`, `poolBeforeKgHa`/`poolAfterKgHa` |
+| F-07 heavy-rain unreachable at seed 1 | Low | **Implemented and verified** (current tree is already reachable; no threshold change) | No source threshold change; `src/farmbench/tools/registry/field-work-advisory.ts` state-derived rainfall path | Seed-1 weather scan: max 7-day precipitation is **87.9 mm** (previously reported 23.8 mm); day 102 soil test triggers `recent_heavy_rain` in regression test; post-fix run confirms |
+| F-08 scout_field_visit does not vary conditions | Low | **Implemented and verified** | `src/farmbench/tools/registry/field-work-advisory.ts` (`soilTestSamplingConditions` merges fresh `<=3`-day moisture scouting observation: precipitation 7-day total and observed water index); `lat.md/precision-agronomy.md` | Regression test `scout_field_visit moisture observation changes subsequent sampling conditions`; post-fix `probe-04-...post-fix.out` shows `conditionsIdentical: false` and `precipitationHistoryDays: 7` |
+| F-09 dead credit branch; camelCase rate alias | Low | **Implemented and verified** | `src/farmbench/tools/registry/field-work.ts` (`soil_test` handler no longer computes/applies an immediate credit; always returns `appliedNitrateCreditKgHa: 0`; unused imports removed); camelCase alias verified already accepted | Regression test `fertilise_field accepts the camelCase rate alias`; existing `soil_test` tests confirm zero credit at sampling; post-fix `probe-01` `appliedNitrateCreditKgHa: 0` |
+
+### Intentional behavior changes
+
+- **Decision nitrate credit always decays with age.** `soilTestNitrateCreditForDecision`
+  applies the 30-day half-life regardless of crop stand, so bare-ground tests
+  no longer hold full credit forever. Settlement now uses the same decayed
+  decision credit; at seed 1 the day-3 settlement `creditedKgHa` is 45.4385
+  (was 47.5875). `soilTestNitrateCredit(record, clock, activeGrowingConditions)`
+  keeps its original explicit-flag behavior for direct callers.
+- **`fertilise_field` may omit `rate_lb_ac` for `fertilizer-n`** when a
+  supported previous crop lets the engine derive the credited recommendation.
+  An explicit caller rate is still never overridden; it is warned when below
+  the credited rate.
+- **State-derived waterlogging uses the reachable pre-drain plant-available
+  water fraction above 0.9** instead of unreachable WFPS 0.9 at field capacity.
+  Direct engine callers can still pass `waterFilledPoreSpace` or
+  `waterContentFraction`/`saturationFraction`.
+- **Fresh moisture scouting observations feed sampling conditions**, making
+  `scout_field_visit` an observable lever for sampling timing.

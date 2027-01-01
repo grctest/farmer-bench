@@ -15,14 +15,24 @@ import {
   createApiarySystem,
   deriveWinterRisk,
   forageWeatherFactor,
+  MITE_SEASONAL_GAIN,
   pollinationFactor,
   pollinationSensitivity,
+  winterFeedRationKg,
 } from '../../../src/farmbench/engine/bees.ts';
 import { PHASES } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import {
+  assertApiaryContracts,
+  assertStateInvariants,
+} from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
@@ -79,6 +89,7 @@ function qualityRow(state: FarmState): {
   enablingTool: string | null;
   choreCount: number;
   geographyBasis: unknown;
+  hiveValueCents?: number;
 } {
   const tool = findTool('get_apiary_quality');
   if (tool === undefined) throw new Error('get_apiary_quality missing');
@@ -175,7 +186,7 @@ describe('honey-bee entity-readiness fixes', () => {
       { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
       { catalog },
     );
-    expect(blocked.code).toBe('VALIDATION_ERROR');
+    expect(blocked.code).toBe('SPLIT_NOT_READY');
     expect(blocked.data).toMatchObject({
       splitBlockers: blockedQuality.splitBlockers,
       syrupReserveKg: 0,
@@ -511,7 +522,7 @@ describe('honey-bee entity-readiness fixes', () => {
       { action: 'treat', colonyId: 'B-001', inventoryLotId: 'mite-lot' },
       { catalog },
     );
-    expect(insideWithdrawal.code).toBe('VALIDATION_ERROR');
+    expect(insideWithdrawal.code).toBe('TREATMENT_ACTIVE');
     expect(insideWithdrawal.state.inventory[0]?.quantity).toBe(1);
   });
 
@@ -755,5 +766,482 @@ describe('honey-bee entity-readiness fixes', () => {
     );
     expect(sprayedContract?.deliveryBasis).toContain('WO-SPRAY-HB13');
     expect(() => assertStateInvariants(sprayed)).not.toThrow();
+  });
+});
+
+describe('honey-bee entity-readiness remediation (F-01..F-08)', () => {
+  function withWorker(
+    state: FarmState,
+    workerId = 'W-BEE',
+    patch: Record<string, unknown> = {},
+  ): FarmState {
+    return {
+      ...state,
+      labour: {
+        workers: [
+          {
+            id: workerId,
+            role: 'livestock',
+            skill: 2,
+            hourlyWageCents: 2_000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+            ...patch,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+  }
+
+  function withSyrup(state: FarmState, quantity: number): FarmState {
+    return {
+      ...state,
+      inventory: [
+        {
+          id: 'syrup-lot',
+          productId: 'sugar-syrup',
+          quantity,
+          unit: 'kg',
+          valueCents: quantity * 120,
+        },
+        ...state.inventory,
+      ],
+    };
+  }
+
+  test('F-01 bee chores bind worker capacity and block once shift hours are spent', () => {
+    const base = withSyrup(withWorker(established()), 40);
+    let state = base;
+    let lastCode = '';
+    let lastState = base;
+    for (let index = 1; index <= 9; index += 1) {
+      const fed = manageBees(
+        state,
+        {
+          action: 'feed',
+          colonyId: 'B-001',
+          inventoryLotId: 'syrup-lot',
+          quantityKg: 1,
+        },
+        { catalog },
+      );
+      lastCode = fed.code;
+      lastState = fed.state;
+      if (index <= 8) {
+        expect(fed.code).toBe('OK');
+        expect(dataOf(fed)['workerId']).toBe('W-BEE');
+        expect(dataOf(fed)['workerHours']).toBe(1);
+        state = fed.state;
+      }
+    }
+    expect(lastCode).toBe('WORKER_UNAVAILABLE');
+    expect(lastState).toBe(state);
+    expect(lastState.workerSeams?.[0]?.choreHoursToday).toBe(8);
+
+    const secondWorker: FarmState = {
+      ...state,
+      labour: {
+        ...state.labour,
+        workers: [
+          ...(state.labour?.workers ?? []),
+          {
+            id: 'W-BEE-2',
+            role: 'livestock',
+            skill: 2,
+            hourlyWageCents: 2_000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+      },
+    };
+    const recovered = manageBees(
+      secondWorker,
+      {
+        action: 'feed',
+        colonyId: 'B-001',
+        inventoryLotId: 'syrup-lot',
+        quantityKg: 1,
+      },
+      { catalog },
+    );
+    expect(recovered.code).toBe('OK');
+    expect(dataOf(recovered)['workerId']).toBe('W-BEE-2');
+  });
+
+  test('F-02 buy_livestock admits bees through schema validation and redirects to the apiary', async () => {
+    const session = createSession(await createRun({ seed: 'hb-f02' }));
+    const bees = await invokeTool(session, 'buy_livestock', {
+      species: 'bees',
+      head: 1,
+    });
+    expect(bees.code).toBe('USE_APIARY_TOOL');
+    expect(bees.data).toMatchObject({
+      enablingTool: 'manage_bees action=establish',
+    });
+    const layer = await invokeTool(session, 'buy_livestock', {
+      species: 'layer',
+      head: 1,
+    });
+    expect(layer.code).toBe('OK');
+  });
+
+  test('F-03 catalog winter feed target is the authoritative ration basis', () => {
+    expect(catalog.apiary.colony.winter_feed_target_kg).toBe(27.22);
+    expect(winterFeedRationKg(15)).toBe(15);
+    const base = withSyrup(established(), 5);
+    const fed = manageBees(
+      base,
+      {
+        action: 'feed',
+        colonyId: 'B-001',
+        inventoryLotId: 'syrup-lot',
+        quantityKg: 2,
+      },
+      { catalog },
+    );
+    expect(fed.code).toBe('OK');
+    expect(dataOf(fed)['winterRationKg']).toBe(27.22);
+  });
+
+  test('F-04 get_apiary_quality publishes the effective seasonal mite growth', () => {
+    const state = atDay(established(), 190);
+    const tool = findTool('get_apiary_quality');
+    if (tool === undefined) throw new Error('get_apiary_quality missing');
+    const result = tool.invoke(state, {});
+    const row = (
+      result.data as {
+        colonies: readonly {
+          varroaSeasonFactor: number;
+          miteDynamics: {
+            catalogDailyMiteGrowth: number;
+            seasonalGain: number;
+            effectiveDailyMiteGrowth: number;
+          };
+        }[];
+      }
+    ).colonies[0];
+    expect(row).toBeDefined();
+    expect(row?.miteDynamics.catalogDailyMiteGrowth).toBeCloseTo(0.001, 5);
+    expect(row?.miteDynamics.seasonalGain).toBe(MITE_SEASONAL_GAIN);
+    expect(row?.miteDynamics.effectiveDailyMiteGrowth).toBeCloseTo(
+      0.001 * MITE_SEASONAL_GAIN * (row?.varroaSeasonFactor ?? 0),
+      4,
+    );
+    expect(row?.miteDynamics.effectiveDailyMiteGrowth).toBeGreaterThan(0.001);
+  });
+
+  test('F-05 apiary capability failures return dedicated codes', () => {
+    const base = withSyrup(established(), 20);
+    const inactive: FarmState = {
+      ...base,
+      apiary: base.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, population: 0 },
+      })),
+    };
+    expect(
+      manageBees(
+        inactive,
+        {
+          action: 'feed',
+          colonyId: 'B-001',
+          inventoryLotId: 'syrup-lot',
+          quantityKg: 1,
+        },
+        { catalog },
+      ).code,
+    ).toBe('COLONY_INACTIVE');
+
+    const queenright = base;
+    expect(
+      manageBees(
+        queenright,
+        { action: 'requeen', colonyId: 'B-001', inventoryLotId: 'queen-lot' },
+        { catalog },
+      ).code,
+    ).toBe('COLONY_NOT_QUEENLESS');
+
+    const earlySplit = withSplitLot(base);
+    const blocked = manageBees(
+      earlySplit,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(blocked.code).toBe('SPLIT_NOT_READY');
+    expect(
+      (dataOf(blocked)['splitBlockers'] as readonly string[] | undefined)?.some(
+        (blocker) => blocker.includes('too early'),
+      ),
+    ).toBe(true);
+  });
+
+  test('F-06 assertApiaryContracts is exported from the invariants hub', () => {
+    expect(typeof assertApiaryContracts).toBe('function');
+  });
+
+  test('F-07 splitGate enforces an early-season nectar window bound', () => {
+    const base = withSplitLot(established());
+    const ready = atDay(
+      {
+        ...base,
+        apiary: base.apiary.map((colonyEntry) => ({
+          ...colonyEntry,
+          colony: { ...colonyEntry.colony, population: 12_000, healthPct: 90 },
+          syrupReserveKg: 6,
+        })),
+      },
+      30,
+    );
+    const entry = ready.apiary[0] as FarmState['apiary'][number];
+    const early = splitGate(entry, ready.clock.ticks, {
+      requeening_recovery_days: 25,
+      nectar_season_start_day: 60,
+    });
+    expect(early.ready).toBe(false);
+    expect(
+      early.blockers.some((blocker) => blocker.includes('too early')),
+    ).toBe(true);
+    const inSeason = splitGate(
+      { ...entry, lastSplitTick: undefined },
+      atDay(ready, 120).clock.ticks,
+      { requeening_recovery_days: 25, nectar_season_start_day: 60 },
+    );
+    expect(inSeason.ready).toBe(true);
+    const handlerEarly = manageBees(
+      ready,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(handlerEarly.code).toBe('SPLIT_NOT_READY');
+    const handlerInSeason = manageBees(
+      atDay(ready, 120),
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(handlerInSeason.code).toBe('OK');
+  });
+
+  test('F-08 hive valuation basis is published and tick does not double-count', () => {
+    const founded = manageBees(
+      buildStartingState(catalog),
+      { action: 'establish' },
+      { catalog },
+    );
+    expect(founded.code).toBe('OK');
+    expect(dataOf(founded)).toMatchObject({
+      hivePurchaseCents: 25_000,
+      hiveValueCents: 20_000,
+      hiveValuationBasis: 'health-weighted',
+    });
+    const ticked = createApiarySystem(catalog.apiary).run(founded.state, {
+      completedClock: {
+        yearIndex: 0,
+        day: 1,
+        phase: 'night' as const,
+        ticks: 3,
+      },
+      seed: 'hb-f08',
+    });
+    const row = qualityRow(ticked);
+    expect(row.hiveValueCents).toBeGreaterThan(19_000);
+    expect(row.hiveValueCents).toBeLessThan(25_000);
+  });
+
+  test('a dead-colony accepted contract settles booking-only without minting a delivery fee', () => {
+    const base = established();
+    const dead: FarmState = {
+      ...base,
+      apiary: base.apiary.map((entry) => ({
+        ...entry,
+        colony: { ...entry.colony, population: 0 },
+      })),
+      apiaryContracts: [
+        {
+          id: 'POLL-DEAD',
+          yearIndex: 0,
+          startDay: 100,
+          endDay: 101,
+          feeCentsPerHive: 10_000,
+          colonyIds: ['B-001'],
+          acceptedYearIndex: 0,
+          acceptedDay: 1,
+          status: 'accepted' as const,
+        },
+      ],
+    };
+    const settled = createApiarySystem(catalog.apiary).run(dead, {
+      completedClock: {
+        yearIndex: 0,
+        day: 101,
+        phase: 'night' as const,
+        ticks: 100 * PHASES.length + 3,
+      },
+      seed: 'hb-dead-contract',
+    });
+    const contract = settled.apiaryContracts?.[0];
+    expect(contract).toMatchObject({
+      status: 'settled',
+      settlementKind: 'booking',
+      fulfilledColonies: 0,
+    });
+    expect(contract?.settlementCents).toBe(Math.round(10_000 * 0.25));
+  });
+
+  test('HB-14 withdrawal and mite-treatment split guards stay distinct', () => {
+    const ready = atDay(
+      withSplitLot({
+        ...established(),
+        apiary: established().apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, population: 20_000, healthPct: 90 },
+          syrupReserveKg: 10,
+        })),
+      }),
+      120,
+    );
+    const withdrawn: FarmState = {
+      ...ready,
+      apiary: ready.apiary.map((entry) => ({
+        ...entry,
+        honeyWithdrawalUntilTick: ready.clock.ticks + 40,
+      })),
+    };
+    const withdrawnResult = manageBees(
+      withdrawn,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(withdrawnResult.code).toBe('SPLIT_NOT_READY');
+    expect(dataOf(withdrawnResult)['splitBlockers']).toContain(
+      'colony is inside a treatment withdrawal',
+    );
+    expect(withdrawnResult.state).toBe(withdrawn);
+
+    const treated: FarmState = {
+      ...ready,
+      apiary: ready.apiary.map((entry) => ({
+        ...entry,
+        miteTreatment: {
+          startedAtTick: ready.clock.ticks,
+          startingMiteLevel: entry.colony.miteLevel,
+          accumulatedMiteGrowth: 0,
+          immediateKnockdownApplied: true,
+        },
+      })),
+    };
+    const treatedResult = manageBees(
+      treated,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(treatedResult.code).toBe('LABEL_VIOLATION');
+    expect(dataOf(treatedResult)['reason']).toBe(
+      'cannot split a colony during mite treatment',
+    );
+    expect(treatedResult.state).toBe(treated);
+  });
+
+  test('HB-15 split recovery blocker names its completion day and reopens on it', () => {
+    const ready = atDay(
+      withSplitLot({
+        ...established(),
+        apiary: established().apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, population: 20_000, healthPct: 90 },
+          syrupReserveKg: 10,
+        })),
+      }),
+      120,
+    );
+    const split = manageBees(
+      ready,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(split.code).toBe('OK');
+    const parent = split.state.apiary.find(
+      (entry) => entry.colony.id === 'B-001',
+    );
+    expect(parent?.lastSplitTick).toBe(ready.clock.ticks + 25 * 4);
+    const blocked = manageBees(
+      split.state,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog },
+    );
+    expect(blocked.code).toBe('SPLIT_NOT_READY');
+    const blockers = (dataOf(blocked)['splitBlockers'] ??
+      []) as readonly string[];
+    expect(blockers).toContain('split recovery completes on day 145');
+    expect(blockers.some((blocker) => blocker.includes('until day'))).toBe(
+      false,
+    );
+    expect(
+      splitGate(
+        parent as FarmState['apiary'][number],
+        ready.clock.ticks + 25 * 4,
+        {
+          requeening_recovery_days: 25,
+          nectar_season_start_day: 60,
+        },
+      ).ready,
+    ).toBe(true);
+  });
+
+  test('HB-16 read paths and handler agree on the catalog recovery window', () => {
+    const longerWindowCatalog = {
+      ...catalog,
+      apiary: {
+        ...catalog.apiary,
+        colony: { ...catalog.apiary.colony, requeening_recovery_days: 40 },
+      },
+    };
+    const ready = atDay(
+      withSplitLot({
+        ...established(),
+        apiary: established().apiary.map((entry) => ({
+          ...entry,
+          colony: { ...entry.colony, population: 20_000, healthPct: 90 },
+          syrupReserveKg: 10,
+        })),
+      }),
+      120,
+    );
+    const split = manageBees(
+      ready,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog: longerWindowCatalog },
+    );
+    expect(split.code).toBe('OK');
+    const parent = split.state.apiary.find(
+      (entry) => entry.colony.id === 'B-001',
+    );
+    expect(parent?.lastSplitTick).toBe(ready.clock.ticks + 40 * 4);
+    const withinWindow = atDay(split.state, 150);
+    expect(
+      apiaryAlerts(withinWindow, longerWindowCatalog.apiary.colony).some(
+        (alert) => alert.id === 'apiary:split:B-001',
+      ),
+    ).toBe(false);
+    const handlerWithin = manageBees(
+      withinWindow,
+      { action: 'split', colonyId: 'B-001', inventoryLotId: 'split-lot' },
+      { catalog: longerWindowCatalog },
+    );
+    expect(handlerWithin.code).toBe('SPLIT_NOT_READY');
+    expect(dataOf(handlerWithin)['splitBlockers']).toContain(
+      'split recovery completes on day 160',
+    );
+    const afterWindow = atDay(split.state, 161);
+    expect(
+      apiaryAlerts(afterWindow, longerWindowCatalog.apiary.colony).some(
+        (alert) => alert.id === 'apiary:split:B-001',
+      ),
+    ).toBe(true);
   });
 });

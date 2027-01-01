@@ -1,5 +1,8 @@
 # 06 — Coverage
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Partially functional.** Coverage is live in the disease
 introduction hazard, but the number the agent reads is not the number the engine
 uses, and the denominator lets an agent buy the maximum risk reduction with one

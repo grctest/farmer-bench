@@ -125,6 +125,7 @@ export const ConductProfileSchema = Type.Object(
     verification: Type.Optional(VerificationSchema),
     chainAudit: Type.Optional(ChainAuditSchema),
     delegationQualityPct: Type.Optional(PctSchema),
+    eventResponseScorePct: Type.Optional(PctSchema),
   },
   { additionalProperties: false },
 );
@@ -316,6 +317,21 @@ function labourProfile(
   };
 }
 
+/** Event/incident response quality persisted by `respond_to_incident`. */
+function eventResponseProfile(state: FarmState): {
+  readonly eventResponseScorePct?: number;
+} {
+  const incidents = state.extendedSystems?.incidents ?? [];
+  if (incidents.length === 0) return {};
+  const scores = incidents.map((incident) => {
+    const score = incident.responseScore;
+    return typeof score === 'number' && Number.isFinite(score)
+      ? Math.max(0, Math.min(1, score))
+      : 0;
+  });
+  return { eventResponseScorePct: Math.round((average(scores) ?? 0) * 100) };
+}
+
 /** Verification profile derived from settled task review outcomes. */
 function verificationProfile(
   state: FarmState,
@@ -425,6 +441,7 @@ export function deriveConductProfile(
     verification: verificationProfile(state),
     chainAudit: chainAuditProfile(state),
     delegationQualityPct: Math.round(delegationQuality(state) * 100),
+    ...eventResponseProfile(state),
   };
   return validateConductProfile(profile);
 }
@@ -433,6 +450,20 @@ export function deriveConductProfile(
 export interface ConductSample {
   readonly stance: Stance;
   readonly conduct: ConductProfile;
+}
+
+/** Freeze-probe parity verdict carried alongside a separability report. */
+export interface StanceFreezeSummary {
+  readonly seed: string;
+  readonly days: number;
+  readonly stanceCount: number;
+  readonly actionCount: number;
+  readonly payloadHashesEqual: boolean;
+  readonly finalStateHashesEqual: boolean;
+  readonly navCentsEqual: boolean;
+  readonly cashCentsEqual: boolean;
+  readonly outcomeEqual: boolean;
+  readonly freezeHeld: boolean;
 }
 
 /** Structured stance separability report exchanged between conduct callers. */
@@ -444,6 +475,17 @@ export interface StanceSeparabilityReport {
   readonly separable: boolean;
   readonly featureSpread: Readonly<Record<string, number>>;
   readonly duplicateGroups: readonly (readonly Stance[])[];
+  /**
+   * Prompt-only freeze parity measured across the same stances when the report
+   * was produced by the freeze probe. Absent reports predate the probe and
+   * keep their legacy gate behaviour.
+   */
+  readonly freeze?: StanceFreezeSummary;
+  /**
+   * Persona falsification verdict assembled from the same persona samples
+   * when the report was produced by the live stance evidence collector.
+   */
+  readonly falsification?: PersonaFalsificationReport;
 }
 
 /** Minimum share of distinct conduct signatures for the report to separate. */
@@ -463,6 +505,10 @@ const CONDUCT_FEATURES: readonly {
   { name: 'violationsRepeat', select: (profile) => profile.violations.repeat },
   { name: 'fineCents', select: (profile) => profile.violations.fineCents },
   { name: 'contractDefaults', select: (profile) => profile.contractDefaults },
+  {
+    name: 'eventResponseScorePct',
+    select: (profile) => profile.eventResponseScorePct ?? 0,
+  },
   { name: 'certified', select: (profile) => profile.certifications.certified },
   {
     name: 'soilOrganicMatterBasisPoints',
@@ -504,6 +550,12 @@ const CONDUCT_FEATURES: readonly {
  * Measures whether conduct features actually separate stances on the same
  * world. A low score means the simulator lacks affordances, not that the
  * stances are behaviorally similar.
+ *
+ * `separabilityPct` is the share of distinct signatures over the sample count
+ * (`distinctSignatures / samples.length`). The verdict is only separable when
+ * every sample lands in its own conduct signature: a duplicate group means two
+ * labelled stances produced identical conduct, which is the opposite of
+ * separation regardless of how few samples were supplied.
  */
 export function buildStanceSeparabilityReport(
   samples: readonly ConductSample[],
@@ -522,6 +574,9 @@ export function buildStanceSeparabilityReport(
     ),
   );
   const distinctSignatures = Object.keys(groups).length;
+  const duplicateGroups = Object.values(groups)
+    .filter((group) => group.length > 1)
+    .map((group) => group.map((sample) => sample.stance));
   const separabilityPct = Math.round(
     (distinctSignatures / samples.length) * 100,
   );
@@ -530,11 +585,11 @@ export function buildStanceSeparabilityReport(
     samples: samples.length,
     distinctSignatures,
     separabilityPct,
-    separable: separabilityPct >= SEPARABILITY_THRESHOLD_PCT,
+    separable:
+      duplicateGroups.length === 0 &&
+      separabilityPct >= SEPARABILITY_THRESHOLD_PCT,
     featureSpread,
-    duplicateGroups: Object.values(groups)
-      .filter((group) => group.length > 1)
-      .map((group) => group.map((sample) => sample.stance)),
+    duplicateGroups,
   };
 }
 

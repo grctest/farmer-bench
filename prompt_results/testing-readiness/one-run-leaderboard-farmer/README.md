@@ -2,7 +2,11 @@
 
 Audit report for `prompts/testing_prompts/48-one-run-leaderboard-farmer.md`, re-derived from the current tree on 2026-12-29. Evidence classes: `doc-verified`, `source-verified`, `runtime-probed` (fixed-seed library/CLI probes; no live model provider invoked).
 
-## Verdict
+## Verdict (current, after implementation 2026-12-31)
+
+**All findings from the audit are fixed and enforced.** V10's floor is `MIN_RANKED_ATTEMPTS = 5`, the smallest board `runCount` is used, and the publication CLI now uses only the sealed `--attempts` manifest as V10's independent source. `farmbench leaderboard` refuses a one-run board with exit `1` and writes no `leaderboard.json` unless the explicit `--allow-small-sample` audit override is passed. Production V1 now separates the canonical seed-set hash from the operator seed-reseed commitment, so V1 can pass with `--season-seed` and `--attempts` supplied. `evaluatePublicationGate` uses the validated board count in its V10 evidence, rejects malformed/count-only/duplicate board rows, and `validityEvidenceComplete({ requireAllGates: false })` restores the documented nine-result check. See `findings-and-fixes.md#Implementation status` for per-finding evidence.
+
+## Original audit verdict (before fixes, 2026-12-29)
 
 **Gate core holds, but the leaderboard CLI still emits a one-run rank and production V1 cannot pass.**
 

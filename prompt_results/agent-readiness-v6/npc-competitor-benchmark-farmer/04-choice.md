@@ -71,3 +71,12 @@ enabling tool instead of being permanently blocked?
   match the published quote it is meant to enforce.
 - **NPC-02** (Low): resolved — the matrix, buyer ranking and settlement queue
   all now include the NPC occupancy term.
+
+---
+
+## Implementation status (2026-12-31)
+
+**Fully functional after remediation.** The published contractor quote and the
+immediate `hire_contractor` gate now agree because NPC-01 is fixed; refusals
+publish `remainingCapacityPct` beside `nextAvailableWeek`. NPC-02 remains
+resolved. See [findings-and-fixes.md](findings-and-fixes.md).

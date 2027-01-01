@@ -180,3 +180,75 @@ scheduled quantity.
 | F5 | Low | `saleableLots` slice caps at 4 by id | `engine/observe-views.ts#buildSalesObservationSlices` |
 | F6 | Low | Supplier price shock is fuel-only in catalog | `catalog/data/products/manifest.json` |
 | F7 | Low | Revalidation never runs on shock expiry (comment mismatch) | `engine/supply-shocks.ts#revalidateSupplyShockExposure` |
+
+## Implementation status
+
+Verified on 2027-01-01 against the current tree. F1, F2 and the catalog half of
+F6 were already present in the working tree when this implementation pass
+started and were re-verified; F3, F4, F5, F7 and the remaining wiring were
+completed here. Every finding is now **Implemented and verified**; none is
+blocked.
+
+### F1 — Fertilizer rationing is a no-op because substitute recovery is added to the cap (High)
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/supply-shocks.ts#rationedSupplyQuantity` (current tree already computes recovery against the shortfall: `base = desired * rationingPct/100`, `recovered = (desired - base) * substituteShare/100`, `substituteUsed` only when `recovered > 0`). `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` pins the shortfall formula (`60% / 25%` → `70`).
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F1 fertilizer substitute rationing`) asserts `10,000 × 75% + manure` → `availableQuantity: 8750, shortfallQuantity: 1250, substituteUsed: true`, and no substitutes → `7500/2500/false`.
+- **Probe evidence:** `probes/probe-supply-shock-fixes.ts` (`F1` block: `availableQuantity: 8750, shortfallQuantity: 1250, substituteUsed: true`); `probes/probe-supply-shock-fertilizer.seed13.ts` re-run on 2027-01-01 shows `fertilizer-n` quote `available: 875000`, `rationingPct: 75`, and a 10,000 lb order fills `8750` with `substituteUsed: true`, `costCents: 779625`, cash delta `-779625`.
+- **Intentional behavior change:** fertilizer rationing now reduces availability to 87.5% of desired (75% cap plus 50% of the shortfall recovered by manure) instead of leaving it uncapped.
+
+### F2 — Hard/stress difficulty does not scale supply-shock frequency (Medium)
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` uses `shockFrequencyMultiplierFor(input.state.runConfig)` as the fallback when no explicit `frequencyMultiplier` is passed (current tree).
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F2 difficulty-scaled supply-shock frequency`) uses seed 44 with a custom 2%-annual definition: `difficulty: 'stress'` rolls it (2.5× → 5% threshold) while `standard` does not.
+- **Probe evidence:** `probes/probe-supply-shock-fixes.ts` (`F2` block: `stressStarted: ["supply-test-stress"]`, `standardStarted: []`).
+- **Intentional behavior change:** hard/stress runs now scale supply-shock frequency (1.5× / 2.5×) consistently with weather events.
+
+### F3 — Seed 1 never rolls an input shock, so the suggested fixed-seed season is unexercised (Medium)
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/run-config.ts`: new `supplyShockScenario?: { shockId: string }` selection, stored `activeSupplyShockScenario` state, `normalizeSupplyShockScenario` validator.
+  - `src/farmbench/engine/facade.ts#createRun`: arms the named catalog shock at creation (record id `SS-SCENARIO-<shockId>`, `lastUpdateYearIndex: 0`) and refuses an unknown shock id.
+  - `prompts/sales-prompts/05-supply-shock-pricing-farmer.md`: seed guidance now names `--seed 10` (fuel) and `--seed 13` (fertilizer) and documents `supplyShockScenario` for deterministic arming, instead of only `--seed 1`.
+  - `lat.md/events-markets.md#Supply shocks and competitors`: documents the scenario option and its normalization.
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F3 deterministic input-shock scenario on seed 1`) verifies seed 1 + `supplyShockScenario: { shockId: 'shock-fuel-rationing' }` produces an active shock and a 1.5×/60% diesel quote; unknown ids are refused.
+- **Probe evidence:** `probes/probe-supply-shock-fixes.ts` (`F3` block: `active: ["shock-fuel-rationing"]`, diesel `unitPriceCents: 180`, `priceMultiplier: 1.5`, `rationingPct: 60`); `probes/probe-supply-shock-roll.ts` still shows seed 1 rolls only `shock-seed-shortage` in year 0 and no fuel/fertilizer shock in years 0–2.
+- **Intentional behavior change:** validation runs can now arm an input shock deterministically on any seed without raising catalog probabilities or changing the natural seeded draws.
+
+### F4 — `get_observation` only points at the shock read, it does not include the shock detail or quote (Low)
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/observe.ts#Observation` adds `activeSupplyShocks`; `buildObservation` publishes active records inline with `severity`, `context: "input-cost"`, `salePriceEffect: "none"` and `enablingTool: "get_input_market"` (records carry `id`, `category`, `priceMultiplier`, `rationingPct`, `expiresDay`). `lat.md/tools.md#Observations` documents the readout.
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F4 inline active supply-shock observation`) checks the inline record and disclosure fields.
+- **Probe evidence:** `probes/probe-supply-shock-fixes.ts` (`F4` block: `activeSupplyShocks: ["shock-fuel-rationing"]`, `salePriceEffect: "none"`, `enablingTool: "get_input_market"`).
+- **Intentional behavior change:** an agent that never follows the `SUPPLY_SHOCK_STARTED` notice now still sees the active shock magnitude, ration and expiry directly in `get_observation`.
+
+### F5 — `saleableLots` is capped at four lots sorted by id, hiding later lots from the observation (Low)
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/observe.ts#SalesObservation` adds `saleableLotsTotal`; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` sets it and retains the marketable/graded-first ranking, `saleableLotsDropped` and `inventoryLookupTool: "get_inventory"` when rows are dropped. `lat.md/tools.md#Observations` documents the ranking, totals and lookup tool.
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F5 bounded saleable-lot slice honesty`) builds five inert diesel lots plus a graded corn lot `Z-LATE-CORN` and asserts `saleableLotsTotal: 6`, `saleableLotsDropped: 2`, `inventoryLookupTool: 'get_inventory'`, and that the later graded lot appears in the four-row slice.
+- **Probe evidence:** existing audit evidence that later lots were hidden remains in `probes/probe-supply-shock-orientation.seed10.ts`; the new test demonstrates the fixed discovery behavior.
+- **Intentional behavior change:** the sales slice is no longer a pure id-limited slice; marketable/graded lots are ranked first and truncation is reported honestly.
+
+### F6 — Supplier price shock is catalog-wired only for diesel (Low / scope)
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** no catalog change was needed in this pass because the current tree already sets `price_shock_events: true` on `coop_standard`, `seed_alt`, `feed_mill` and `fuel_terminal` in `src/farmbench/catalog/data/products/manifest.json`. The quote/order wiring in `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` and `src/farmbench/engine/input-market.ts#placeInputOrder` reads that flag.
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F6 fertilizer supplier price shock`) verifies `fertilizer-n` (`coop_standard`) quotes `priceShockApplied: true` on seed 20 and that an order settles the same shocked unit price.
+- **Probe evidence:** `probes/probe-supply-shock-fixes.ts` (`F6` block: `supplierId: "coop_standard"`, `priceShockEvents: true`, `priceShockApplied: true`, `unitPriceCents: 69`).
+
+### F7 — `revalidateSupplyShockExposure` never runs on shock expiry (Low)
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:** `src/farmbench/engine/supply-shocks.ts#advanceSupplyShocks` now calls `revalidateSupplyShockExposure` only when `started.length > 0`; the helper docstring states that a delivery rationed when a shock starts stays reduced after expiry (and transport/bridge delays are not rolled back). `lat.md/events-markets.md#Supply shocks and competitors` records the same rule.
+- **Tests:** `tests/unit/agent-sales-readiness-v2-supply-shock-pricing-farmer.test.ts` (`F7 shock expiry keeps rationed deliveries stable`) starts a fuel shock, rationed a 100 L delivery to 60, advances to the expiry-only day and asserts the scheduled quantity stays 60 and cash is unchanged (no second refund).
+- **Probe evidence:** the same test exercises `advanceSupplyShocks` expiry directly; the original audit's expiry evidence remains in `probes/probe-supply-shock-season.seed10.ts`.
+- **Intentional behavior change:** the caller guard and comment now match the implemented start-only revalidation semantics.
+
+### Informational notes
+
+- `get_supply_shocks` still publishes category-scoped `priceMultiplier`/`rationingPct` only when a category (optionally productId) is supplied; `get_input_market` remains the settleable per-product quote authority. `get_input_market` continues to echo unsupported filters in `ignoredArgs` rather than silently narrowing nothing. No code change was needed for either note.
+

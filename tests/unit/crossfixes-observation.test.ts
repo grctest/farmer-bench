@@ -195,7 +195,7 @@ describe('crossfix weather and water observation', () => {
       {
         id: 'BEN-0-20-1',
         beneficialId: 'lady_beetle',
-        daysRemaining: 30,
+        daysRemaining: 31,
         enablingTool: 'release_beneficials',
       },
     ]);

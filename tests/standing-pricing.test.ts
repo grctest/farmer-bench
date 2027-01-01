@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
 import { getBuyerStanding } from '../src/farmbench/engine/buyer-standing.ts';
 import { clockAtTick } from '../src/farmbench/engine/clock.ts';
-import { communityStandingBand } from '../src/farmbench/engine/community.ts';
+import { COOP_DELIVERY_BUYER_ID } from '../src/farmbench/engine/coop.ts';
 import { createCompetitorArenaState } from '../src/farmbench/engine/competitor-arena.ts';
 import {
   creditRateSpreadPct,
@@ -100,22 +100,43 @@ describe('T03-04 standing pricing', () => {
     expect(buyerTerms['processorTermsMultiplier']).toBe(1);
   });
 
-  test('co-op premium follows the published neighbour band', () => {
+  test('co-op premium follows the published buyer-standing band', () => {
     function withCoopStanding(standing: number): FarmState {
       const base = baseState();
+      const reputation = adjustReputation(
+        base,
+        COUNTERPARTY.coopContract,
+        standing - 50,
+        'standing-pricing co-op standing',
+        base.clock,
+      );
       return {
-        ...base,
+        ...reputation,
         extendedSystems: {
-          ...base.extendedSystems,
+          ...reputation.extendedSystems,
           coop: { equityCents: 100_000, membershipShares: 1 },
+          marketSalePaths: {
+            contracts: 0,
+            ...(reputation.extendedSystems?.marketSalePaths ?? {}),
+            counterpartyStanding: { [COOP_DELIVERY_BUYER_ID]: standing },
+          },
         },
-        neighbours: (base.neighbours ?? []).map((neighbour) =>
-          neighbour.id === 'neighbour-coop'
-            ? { ...neighbour, standing }
-            : neighbour,
-        ),
+        scheduled: [
+          ...reputation.scheduled,
+          {
+            id: 'DELIVERY-T03-COOP',
+            kind: 'delivery' as const,
+            dueDay: reputation.clock.day,
+            dueYearIndex: reputation.clock.yearIndex,
+            amountCents: null,
+            productId: 'elevator',
+            rankedBuyerId: COOP_DELIVERY_BUYER_ID,
+            quantity: 100,
+            unit: 'bu',
+          },
+        ],
         inventory: [
-          ...base.inventory,
+          ...reputation.inventory,
           {
             id: 'L-T03-COOP',
             productId: 'corn',
@@ -141,10 +162,9 @@ describe('T03-04 standing pricing', () => {
     const friendly = deliver(withCoopStanding(75));
     expect(friendly.code).toBe('OK');
     const data = dataOf(friendly);
-    expect(communityStandingBand(75)).toBe('friendly');
+    expect(getBuyerStanding(withCoopStanding(75), COOP_DELIVERY_BUYER_ID).score).toBe(75);
     expect(data['premiumEligible']).toBe(true);
     expect(data['premiumThresholdBand']).toBe('friendly');
-    expect(data['coopNeighbourBand']).toBe('friendly');
     expect(data['premiumPct']).toBe(
       catalog.markets.channels.find((channel) => channel.id === 'coop_contract')
         ?.price_premium_pct ?? 0,
@@ -170,8 +190,8 @@ describe('T03-04 standing pricing', () => {
       'processor:prairie_processing',
     );
     expect(neutral['processorStandingTermsMultiplier']).toBe(1);
-    expect(neutral['processorSettlementLagDays']).toBe(14);
-    expect(neutral['pickupDay']).toBe(state.clock.day + 14);
+    expect(neutral['processorSettlementLagDays']).toBe(7);
+    expect(neutral['pickupDay']).toBe(state.clock.day + 7);
 
     const high = sell(
       adjustReputation(
@@ -184,8 +204,8 @@ describe('T03-04 standing pricing', () => {
     expect(high.code).toBe('OK');
     const data = dataOf(high);
     expect(data['processorStandingTermsMultiplier']).toBe(1.1);
-    expect(data['processorSettlementLagDays']).toBe(13);
-    expect(data['pickupDay']).toBe(state.clock.day + 13);
+    expect(data['processorSettlementLagDays']).toBe(6);
+    expect(data['pickupDay']).toBe(state.clock.day + 6);
     expect(data['payoutCents']).toBeGreaterThan(Number(neutral['payoutCents']));
   });
 

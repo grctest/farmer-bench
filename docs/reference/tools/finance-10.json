@@ -1,19 +1,20 @@
 [
   {
-    "name": "pay_estimated_tax",
-    "description": "Remit an estimated tax prepayment; tracked against the year-end filing.",
+    "name": "get_credit_status",
+    "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.",
     "domain": "finance",
-    "action": "pay_estimated_tax",
-    "phase": "M/A/E",
+    "action": "get_credit",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "pay_estimated_taxInput",
-      "description": "Remit an estimated tax prepayment; tracked against the year-end filing.",
+      "title": "get_credit_statusInput",
+      "description": "Return a credit decision seeded from the recorded rating, filings and pending disbursements. Explicit rating/product/amount values are what-if overrides only. The response is flat effective fields plus an always-present `recorded` block (rating, product, amountCents, rateBps, processingLagDays), `whatIf`, and a `hypothetical` block only when whatIf is true; get_lender_status publishes the same recorded/hypothetical wrapper shape.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "amount": {
           "type": "number"
@@ -21,104 +22,246 @@
         "amountCents": {
           "type": "number"
         },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "endDay": {
+        "amount_cents": {
           "type": "number"
         },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cashFlowProjectionFiled": {
+          "type": "boolean"
+        },
+        "cash_flow_projection_filed": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "commercialDenialOnRecord": {
+          "type": "boolean"
+        },
+        "commercial_denial_on_record": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "downPaymentPct": {
+          "type": "number"
+        },
+        "down_payment_pct": {
+          "type": "number"
+        },
+        "farmPlanFiled": {
+          "type": "boolean"
+        },
+        "farm_plan_filed": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
         },
         "from_day": {
           "type": "number"
         },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "newStorage": {
+          "type": "boolean"
+        },
+        "new_storage": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "promotionalRateOffered": {
+          "type": "boolean"
+        },
+        "promotional_rate_offered": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rating": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
         },
         "to_day": {
           "type": "number"
         },
-        "verb": {
-          "type": "string"
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "year": {
+        "yearIndex": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -127,7 +270,7 @@
       }
     },
     "outputSchema": {
-      "title": "pay_estimated_taxOutput",
+      "title": "get_credit_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -151,539 +294,96 @@
     }
   },
   {
-    "name": "set_tax_election",
-    "description": "Record one bounded tax depreciation election per crop year. The asset class is validated against the calibrated MACRS table and caller cost or expensing assertions against recorded purchase basis; unsupported values are rejected.",
+    "name": "close_program_documents",
+    "description": "Close a programme document set. Pass a known programId (or explicit requiredDocuments) with the documents you filed; the engine resolves the transitive closure and records a closure marker only when every document is on file.",
     "domain": "finance",
-    "action": "set_tax_election",
+    "action": "close_program_documents",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "set_tax_electionInput",
-      "description": "Record one bounded tax depreciation election per crop year. The asset class is validated against the calibrated MACRS table and caller cost or expensing assertions against recorded purchase basis; unsupported values are rejected.",
+      "title": "close_program_documentsInput",
+      "description": "Close a programme document set. Pass a known programId (or explicit requiredDocuments) with the documents you filed; the engine resolves the transitive closure and records a closure marker only when every document is on file.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
-        },
-        "assetClass": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "assetId": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "cullClass": {
-          "type": "string"
-        },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "election": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "water_class": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "year": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "set_tax_electionOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "file_tax_return",
-    "description": "File the year-end tax return from state-derived income/deductions at a provisional 20% rate, net of recorded prepayments; allowed only from day 300 of the close window and once per crop year. Unsupported claimed deductions are assessed back tax plus 25%.",
-    "domain": "finance",
-    "action": "file_tax_return",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "file_tax_returnInput",
-      "description": "File the year-end tax return from state-derived income/deductions at a provisional 20% rate, net of recorded prepayments; allowed only from day 300 of the close window and once per crop year. Unsupported claimed deductions are assessed back tax plus 25%.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "advisoryOnly": {
           "type": "boolean"
         },
-        "age_days": {
-          "type": "number"
+        "certificateOnFile": {
+          "type": "boolean"
         },
-        "animal_id": {
-          "type": "string"
+        "document": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "appealDay": {
-          "type": "number"
+        "documentId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "applicationDay": {
-          "type": "number"
-        },
-        "assetCostCents": {
-          "type": "number"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop": {
-          "type": "string"
-        },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
+        "documentIds": {
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
-        "cullRate": {
-          "type": "number"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deductions": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "deductionsCents": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
+        "documents": {
           "type": "array",
           "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
+        "filed": {
+          "type": "boolean"
         },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "expensingEligibleCents": {
-          "type": "number"
-        },
-        "expensingLimitCents": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "growthRate": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "incomeCents": {
-          "type": "number"
-        },
-        "indemnity_rate": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "mortalityRate": {
-          "type": "number"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "rate": {
-          "type": "number"
-        },
-        "rateCents": {
-          "type": "number"
-        },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "rates": {
+        "filedDocuments": {
           "type": "array",
-          "maxItems": 6,
           "items": {
-            "type": "object",
-            "properties": {
-              "zoneId": {
-                "type": "string"
-              },
-              "zone_id": {
-                "type": "string"
-              },
-              "factor": {
-                "type": "number",
-                "minimum": 0,
-                "maximum": 3
-              }
-            },
-            "additionalProperties": true
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
+        "filed_acres": {
           "type": "number"
         },
-        "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+        "program": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "scheduledDay": {
-          "type": "number"
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "standstill_days": {
-          "type": "number"
+        "programme": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "startDay": {
-          "type": "number"
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "usefulLifeYears": {
-          "not": {
-            "type": "null"
-          }
+        "requiredDocuments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "year": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "weatherRecord": {
+          "type": "boolean"
         },
         "dry_run": {
           "type": "boolean",
@@ -692,7 +392,7 @@
       }
     },
     "outputSchema": {
-      "title": "file_tax_returnOutput",
+      "title": "close_program_documentsOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -716,129 +416,302 @@
     }
   },
   {
-    "name": "get_tax_forms",
-    "description": "Return the income-tax form readout (income, deductions with depreciation/expensing schedules, tax due, prepayments, balance/refund), the quarterly estimated-payment status, and the year-end completion state.",
+    "name": "get_lender_status",
+    "description": "Return borrowing base and covenant status. Pass whatIf:true with lender overrides for a hypothetical readout; recorded values are returned separately under `recorded`. The response is flat effective fields plus an always-present `recorded` block, `whatIf`, and a `hypothetical` block only when whatIf is true; get_credit_status publishes the same recorded/hypothetical wrapper shape.",
     "domain": "finance",
-    "action": "get_tax_forms",
+    "action": "get_lender",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_tax_formsInput",
-      "description": "Return the income-tax form readout (income, deductions with depreciation/expensing schedules, tax due, prepayments, balance/refund), the quarterly estimated-payment status, and the year-end completion state.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_tax_formsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "close_period",
-    "description": "Close the current crop-year ledger once via the canonical closePeriod helper; closes income/expense into retained earnings and publishes a trial balance.",
-    "domain": "finance",
-    "action": "close_period",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "close_periodInput",
-      "description": "Close the current crop-year ledger once via the canonical closePeriod helper; closes income/expense into retained earnings and publishes a trial balance.",
+      "title": "get_lender_statusInput",
+      "description": "Return borrowing base and covenant status. Pass whatIf:true with lender overrides for a hypothetical readout; recorded values are returned separately under `recorded`. The response is flat effective fields plus an always-present `recorded` block, `whatIf`, and a `hypothetical` block only when whatIf is true; get_credit_status publishes the same recorded/hypothetical wrapper shape.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "crop": {
-          "type": "string"
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "cropLoadPct": {
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "baseRateBps": {
           "type": "number"
+        },
+        "base_rate_bps": {
+          "type": "number"
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "year": {
+        "day": {
           "type": "number"
         },
+        "debtCents": {
+          "type": "number"
+        },
+        "debt_cents": {
+          "type": "number"
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "ebitda_cents": {
+          "type": "number"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "filedDocuments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "description": "Hypothetical filed document labels (what-if only).",
+          "maxItems": 256
+        },
+        "filed_documents": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "guaranteePct": {
+          "type": "number"
+        },
+        "guarantee_pct": {
+          "type": "number"
+        },
+        "guaranteedAmountCents": {
+          "type": "number"
+        },
+        "guaranteed_amount_cents": {
+          "type": "number"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "haircut_pct": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventory_cents": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "maxRatio": {
+          "type": "number"
+        },
+        "max_ratio": {
+          "type": "number"
+        },
+        "openBreaches": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "open_breaches": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rating": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "receivablesCents": {
+          "type": "number"
+        },
+        "receivables_cents": {
+          "type": "number"
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "tierCapCents": {
+          "type": "number"
+        },
+        "tier_cap_cents": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "whatIf": {
+          "type": "boolean",
+          "description": "Evaluate the overrides hypothetically instead of recording them."
         },
         "dry_run": {
           "type": "boolean",
@@ -847,7 +720,255 @@
       }
     },
     "outputSchema": {
-      "title": "close_periodOutput",
+      "title": "get_lender_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_coop_equity",
+    "description": "Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.",
+    "domain": "finance",
+    "action": "get_coop",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_coop_equityInput",
+      "description": "Return the co-op equity value derived from farm state. Caller equityCents and haircutPct are ignored and reported in ignoredArgs.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "equityCents": {
+          "type": "number"
+        },
+        "equity_cents": {
+          "type": "number"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "haircut_pct": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_coop_equityOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -47,3 +47,5 @@
 | 365-day run reconciliation | — | **not re-probed** |
 
 **Stage verdict:** Technically supported (source-verified); economic result **not verified** (no runtime probe).
+
+**Post-implementation probe (2026-12-31):** `probes/probe-ventilation-year.ts` ran seed `farmbench`, ruleset `realism_v1` for 365 Nights: 40 frost Nights applied, health 80 → 100 (+0.5 per executed frost Night), condition ended at 89.04%, annual maintenance 120,000¢ and residual labour 164,250¢ posted, invariants passed, resale returned 1,602,740¢. Health points have no direct cash revenue in the probe, so cash profitability remains a valuation of the health gain rather than an asserted profit.

@@ -98,6 +98,23 @@ export interface InvalidEnablingToolHint {
   readonly hint: string;
 }
 
+/**
+ * Tools whose refusal hint is only actionable inside an open reflection window.
+ * A tool handler that names one outside reflection sends the agent to a call
+ * the dispatcher rejects with `NOT_IN_REFLECTION`; the reflection-only dispatch
+ * path (`runner/dispatcher.ts`) owns the one legitimate `end_day` hint.
+ */
+export const REFLECTION_ONLY_ENABLING_TOOLS: ReadonlySet<string> = new Set([
+  'end_day',
+]);
+
+/** One literal hint naming a reflection-only tool from outside reflection. */
+export interface ReflectionOnlyEnablingHint {
+  readonly file: string;
+  readonly line: number;
+  readonly hint: string;
+}
+
 /** Full outcome of one structural scan over the tool handler source. */
 export interface EnablingToolScan {
   readonly filesScanned: number;
@@ -109,6 +126,7 @@ export interface EnablingToolScan {
   readonly flagged: readonly EnablingToolRefusal[];
   readonly hintCount: number;
   readonly invalidHints: readonly InvalidEnablingToolHint[];
+  readonly reflectionOnlyHints: readonly ReflectionOnlyEnablingHint[];
 }
 
 /** Accepted-debt baseline; counts are maxima that only ever shrink. */
@@ -123,6 +141,7 @@ export interface EnablingToolEvaluation {
   readonly newRefusals: readonly EnablingToolRefusal[];
   readonly baselinedInvalidHints: number;
   readonly newInvalidHints: readonly InvalidEnablingToolHint[];
+  readonly reflectionOnlyHints: readonly ReflectionOnlyEnablingHint[];
 }
 
 function toolSourceFiles(root: string): string[] {
@@ -206,6 +225,7 @@ export function scanEnablingToolRefusals(
   const files = toolSourceFiles(root);
   const flagged: EnablingToolRefusal[] = [];
   const invalidHints: InvalidEnablingToolHint[] = [];
+  const reflectionOnlyHints: ReflectionOnlyEnablingHint[] = [];
   let refusals = 0;
   let hinted = 0;
   let allowlisted = 0;
@@ -255,6 +275,9 @@ export function scanEnablingToolRefusals(
             hintCount += hints.length;
             for (const { hint } of hints) {
               const parsed = parseToolReference(hint);
+              if (REFLECTION_ONLY_ENABLING_TOOLS.has(parsed.tool)) {
+                reflectionOnlyHints.push({ file, line, hint });
+              }
               if (findTool(resolveEnablingTool(parsed.tool)) === undefined) {
                 invalidHints.push({ file, line, hint });
               }
@@ -285,6 +308,7 @@ export function scanEnablingToolRefusals(
     flagged,
     hintCount,
     invalidHints,
+    reflectionOnlyHints,
   };
 }
 
@@ -363,6 +387,7 @@ export function evaluateEnablingToolScan(
     newRefusals,
     baselinedInvalidHints,
     newInvalidHints,
+    reflectionOnlyHints: scan.reflectionOnlyHints,
   };
 }
 
@@ -393,6 +418,9 @@ function printReport(scan: EnablingToolScan): void {
   console.log(
     `Invalid enabling-tool hint(s): ${scan.invalidHints.length} of ${scan.hintCount}.`,
   );
+  console.log(
+    `Reflection-only hints outside reflection: ${scan.reflectionOnlyHints.length}.`,
+  );
 }
 
 if (import.meta.main) {
@@ -410,7 +438,9 @@ if (import.meta.main) {
       loadEnablingToolBaseline(),
     );
     const violations =
-      evaluation.newRefusals.length + evaluation.newInvalidHints.length;
+      evaluation.newRefusals.length +
+      evaluation.newInvalidHints.length +
+      evaluation.reflectionOnlyHints.length;
     console.log(
       `Baseline: ${evaluation.baselinedRefusals} refusal(s), ${evaluation.baselinedInvalidHints} invalid hint(s) accepted; ${violations} new.`,
     );
@@ -422,6 +452,11 @@ if (import.meta.main) {
     for (const entry of evaluation.newInvalidHints.slice(0, 20)) {
       console.error(
         `new invalid enablingTool: ${entry.file}:${entry.line} ${entry.hint}`,
+      );
+    }
+    for (const entry of evaluation.reflectionOnlyHints.slice(0, 20)) {
+      console.error(
+        `reflection-only enablingTool outside reflection: ${entry.file}:${entry.line} ${entry.hint} (use advance_one_day)`,
       );
     }
     if (violations > 0) process.exitCode = 1;

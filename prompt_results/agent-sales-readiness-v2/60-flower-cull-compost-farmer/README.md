@@ -6,7 +6,23 @@ stems must route to compost or waste duties and never settle through a sale tool
 Re-derived from current source on 2026-12-30 with source tracing and fixed-seed
 dispatcher probes.
 
-## Verdict
+## Implementation verdict (2026-12-31)
+
+**Ready — the cull-versus-compost boundary is live and cash-honest.** Every finding
+(F1–F10) is implemented and verified; the discovered Night notice/scheduled id collision
+(D1) is fixed too. Cull flower bunches now have three live routes: the dedicated
+`flower_cull` direct outlet (gate-satisfied, cull price, no cooler required), a compost
+windrow through `manage_manure action=pile lotId=...` or `dispose_flower_lot facilityId=...`,
+and a paid per-bunch disposal through `dispose_flower_lot`. Leaving a cull lot unmanaged
+at the Night charges the `flower_cull` waste duty (6,000 c once per lot/crop-year) and a
+5-point neighbour standing hit. Donation of a cull lot returns `UNSOUND_LOT` with
+state unchanged, and the shared safety gate now reads both the stamped grade and the
+flower-quality snapshot. `get_observation` quotes the real `flower_cull` price and
+publishes waste, food-safety and flower-disposition readouts. The 60 counterfactual lens
+is a real cut-flower cull lens, not a corn proxy. The literal 365-day season loop remains
+environment-limited (see verification.md); the 1-day lens and all stage probes pass.
+
+## Original audit verdict (2026-12-30, pre-implementation)
 
 **Not ready — the cull-versus-compost boundary is a dead end.** The sound bouquet sale
 path and the canonical grade ladder work, and a genuine `cull`-stamped lot cannot mint

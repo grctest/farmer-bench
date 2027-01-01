@@ -87,3 +87,25 @@ None found for the symbols named by this prompt: `SCORING_POLICY_HASH`, `SCORING
 - `assertPublicArtifactDisclosesNoSeed` catches seed leaks under unknown keys and in free text, and V12 is a blocking gate failure (`probe-05`).
 - `scoreFarmRun` always carries both bases and selects the forced basis for bankruptcy/completed vs holding (`probe-02`, CLI run).
 
+## Implementation status (verified 2027-01-01)
+
+Every finding was re-checked against the current `src/` and the refreshed fixed-seed probes. All eight are fixed; no finding remains open.
+
+| Finding | Severity | Status | Files | Evidence |
+|---|---|---|---|---|
+| F1 sealed card schema | Critical | Fixed | `src/farmbench/runner/results.ts` | `NavBreakdownSchema` declares `fieldTileNavCents` and `npcCapacityAdjustmentCents` as optional money fields. `probe-03` `rawScoreSealable: accepted` (no dropped keys); `probe-06` real `executeAttempt` outcome `succeeded`, manifest `completed`; `tests/unit/scoring-policy-identity.test.ts` seals and verifies a live `scoreFarmRun`. |
+| F2 scoring identity on agent surface | High | Fixed | `src/farmbench/engine/scoring.ts` (`scoringPolicyIdentity`), `src/farmbench/tools/registry/observe.ts`, `src/farmbench/tools/registry/observability.ts` | `get_observation`, `get_nav_breakdown` and `get_validity_status` all publish `{ version, hash, outcomeBasis, forcedHaircuts }`. `probe-01` reports `mentionsPolicyVersion/Hash/ForcedHaircutTable` true for all three tools; unit test asserts the payload equals the live policy. |
+| F3 NAV authority | High | Fixed | `src/farmbench/tools/registry/observability.ts`, `src/farmbench/runner/dispatcher.ts`, `src/farmbench/engine/state/nav.ts` | `getNavBreakdown` prices with `context.openingState` (session's immutable opening state) through `navSnapshot` / `detailedNavSync`. `probe-01` `navAuthority.matches: true` (22,151,886c both sides); unit test compares holding and forced totals to `scoreFarmRun` after advancing the session. |
+| F4 sealed `scoringHash` pin | Medium | Fixed | `src/farmbench/runner/results.ts` | `assertResultRecordScoringPolicy` compares each committed card's hash to `SCORING_POLICY_HASH` and is called by `loadRunResultRecords` (ingest). Unit test rejects a foreign-hash card at load with `does not match live scoring policy`; `probe-03` confirms tampering the hash still fails the fingerprint check. |
+| F5 empty seed set | Medium | Fixed | `src/farmbench/runner/results.ts` | `assertPublicArtifactDisclosesNoSeed` throws `requires an explicit non-empty seed set` unless a caller passes `allowEmptySeedSet`; leaderboard publication keeps its manifest-derived opt-in. `probe-05` empty-set scan now throws; `tests/unit/runner/results.test.ts` covers `[]` and `['']`. |
+| F6 short-seed collisions | Low | Fixed | `src/farmbench/runner/results.ts` | Seeds shorter than `SHORT_SEED_SUBSTRING_LENGTH` (4) match only as complete JSON string tokens. `probe-05` `shortSeedValueCollision: accepted` while `{ note: '1' }` still throws; `tests/unit/runner/results.test.ts` pins both directions. |
+| F7 deterministic `run` seal | Low | Fixed | `src/farmbench/cli/commands/run.ts` | `persistScoredRun` now builds provenance (with `SCORING_POLICY_HASH`) and calls `finishManagedRun`, so `scripted_farm_year` writes the same sealed result-card shape. `tests/unit/cli/args.test.ts` asserts `results/scripted/local/<runId>.json` exists and its `provenance.scoringHash` equals the live policy (not executed in this pass to honor the no-365-day-sweep rule). |
+| F8 field tile component | Info | Fixed | `src/farmbench/tools/registry/observability.ts` | `navComponents` publishes `fieldTileNavCents` as an audit alias (not double-counted). Unit test asserts `components.fieldTileNavCents` equals the scored breakdown; `probe-01` basis labels include it. |
+
+### Regression coverage added
+
+- `tests/unit/scoring-policy-identity.test.ts` — F1 (live score seals), F2 (all three agent tools expose the identity), F3 (tool NAV equals `scoreFarmRun`), F4 (foreign-hash card rejected at ingest), F8 (`components.fieldTileNavCents`).
+- `tests/unit/runner/results.test.ts` — F5 (empty seed set fails closed) and F6 (short seed matched as JSON token).
+- `tests/unit/cli/args.test.ts` — F7 (deterministic run writes a sealed card with the live `scoringHash`).
+
+

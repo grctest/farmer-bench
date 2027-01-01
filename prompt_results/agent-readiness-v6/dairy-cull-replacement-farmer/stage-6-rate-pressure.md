@@ -1,5 +1,7 @@
 # Stage 6 — Rate pressure
 
+> **Post-remediation status (2026-12-31):** DC-11 is implemented and verified — `get_herd_status` and `get_genetics` document replacement pressure as advisory. The audit below is retained as the pre-remediation snapshot.
+
 Trace the replacement-rate/target calculations and determine whether they drive
 real decisions or only advice; balance turnover cost against lost production
 and empty-stall time.

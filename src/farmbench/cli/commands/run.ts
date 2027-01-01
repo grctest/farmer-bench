@@ -5,6 +5,7 @@ import { clockAtTick } from '../../engine/clock.ts';
 import type { RunConfigSelection } from '../../engine/run-config.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import { createLogger } from '../../logging.ts';
+import { isStance, STANCES } from '../../runner/stance.ts';
 import {
   type FarmBenchEnvironment,
   loadSettings,
@@ -30,8 +31,8 @@ const RUN_SPECS = [
   enumFlag(
     '--driver',
     'driver',
-    ['noop_loop', 'scripted_farm_year', 'ai'],
-    '--driver must be "noop_loop", "scripted_farm_year" or "ai".',
+    ['noop_loop', 'scripted_farm_year', 'scripted_provider', 'ai'],
+    '--driver must be "noop_loop", "scripted_farm_year", "scripted_provider" or "ai".',
   ),
   stringFlag(
     '--provider',
@@ -52,6 +53,7 @@ const RUN_SPECS = [
     '--season requires a value of at most 256 characters.',
   ),
   intFlag('--years', 'years', 1, 100),
+  intFlag('--horizon-days', 'horizonDays', 1, 365),
   enumFlag(
     '--observability',
     'observability',
@@ -76,6 +78,16 @@ const RUN_SPECS = [
     ['direct', 'dispatcher'],
     '--execution-path must be either "direct" or "dispatcher".',
   ),
+  {
+    flag: '--stance',
+    key: 'stance',
+    parse: (value) => {
+      if (!isStance(value)) {
+        throw new TypeError(`--stance must be one of ${STANCES.join(', ')}.`);
+      }
+      return value;
+    },
+  },
   ...RUN_STRICT_SPECS,
 ];
 
@@ -114,6 +126,8 @@ async function persistScoredRun(
     | import('../../runner/observability.ts').ObservabilityLevel
     | undefined,
   environment: FarmBenchEnvironment,
+  horizonDays?: number,
+  seasonId?: string,
 ): Promise<void> {
   const settings = loadSettings(environment);
   const { createRun } = await import('../../engine/facade.ts');
@@ -124,7 +138,11 @@ async function persistScoredRun(
   const { writeRunArchiveManifest } = await import(
     '../../persistence/archive.ts'
   );
-  const opening = await createRun({ seed, ...strictFlags });
+  const opening = await createRun({
+    seed,
+    ...strictFlags,
+    ...(settings.validateAlways ? { validateAlways: true } : {}),
+  });
   const runId = scoredRunId(driver, seed);
   const opened = await createManagedRun(
     { dataDir: settings.dataDir },
@@ -135,10 +153,16 @@ async function persistScoredRun(
       seed,
       catalogHash: opening.catalogHash,
       state: opening.state,
+      catalog: opening.catalog,
     },
   );
   try {
-    opened.store.writeSnapshot(runId, opening.state);
+    opened.store.writeSnapshot(
+      runId,
+      opening.state,
+      undefined,
+      opening.catalog,
+    );
     const terminalClock = clockAtTick(result.ticks);
     const terminalState = result.finalState ?? {
       ...opening.state,
@@ -151,6 +175,9 @@ async function persistScoredRun(
       result.ticks,
       { kind: 'scored_run_completion' },
       terminalState,
+      undefined,
+      undefined,
+      opening.catalog,
     );
     if (result.score !== undefined) {
       opened.store.scoreRunAtStop(runId, result.score.outcome);
@@ -161,19 +188,151 @@ async function persistScoredRun(
       terminalState,
       opening.catalogHash,
       observability === undefined
-        ? {}
+        ? horizonDays === undefined
+          ? {}
+          : { horizonDays }
         : {
             provenance: (
               await import('../../runner/run-provenance.ts')
             ).mergeRunProvenance(terminalState.runConfig, {
               observabilityLevel: observability,
             }),
+            ...(horizonDays === undefined ? {} : { horizonDays }),
           },
     );
     await writeRunArchiveManifest(opened.directory, runId);
+    // The deterministic driver must produce the same artifact shape as a
+    // model attempt: a sealed score card carrying the scoring policy identity.
+    if (
+      result.score !== undefined &&
+      (result.score.outcome === 'completed' ||
+        result.score.outcome === 'bankrupt')
+    ) {
+      const { finishManagedRun } = await import(
+        '../../persistence/run-manager.ts'
+      );
+      const { buildResultProvenance } = await import(
+        '../../runner/results.ts'
+      );
+      const { stateHash } = await import('../../engine/facade.ts');
+      const { canonicalHash } = await import('../../core/canonical.ts');
+      const { SCORING_POLICY_HASH } = await import(
+        '../../engine/scoring.ts'
+      );
+      const { ENGINE_VERSION } = await import('../../version.ts');
+      const season = seasonId ?? `deterministic-${driver}`;
+      const provenance = buildResultProvenance({
+        rulesHash: canonicalHash(terminalState.runConfig ?? {}),
+        catalogHash: opening.catalogHash,
+        scoringHash: SCORING_POLICY_HASH,
+        engineBuildHash: ENGINE_VERSION,
+        cliRunnerIdentity: `farmbench ${ENGINE_VERSION}`,
+        provider: 'scripted',
+        modelKey: 'local',
+        modelSettings: { driver, seedSource: 'cli' },
+        horizonDays:
+          horizonDays ?? Math.max(1, Math.ceil(Math.max(1, result.ticks) / 4)),
+        seasonCommitment: season,
+        bundleHash: stateHash(terminalState),
+        ...(observability === undefined ? {} : { observability }),
+      });
+      await finishManagedRun(
+        { dataDir: settings.dataDir },
+        opened,
+        season,
+        provenance,
+      );
+    }
   } finally {
     await opened.close();
   }
+}
+
+/**
+ * Opens a managed run for a no-op CLI run so per-phase snapshots commit
+ * through the session persistence path. The opening state matches the run the
+ * no-op driver creates from the same seed and strict flags.
+ */
+async function openNoopPersistenceRun(
+  driver: string,
+  seed: string,
+  strictFlags: StrictRunFlags,
+  environment: FarmBenchEnvironment,
+): Promise<{
+  readonly runId: string;
+  readonly catalogHash: string;
+  readonly opened: import('../../persistence/run-manager.ts').OpenedRun;
+}> {
+  const settings = loadSettings(environment);
+  const { createRun } = await import('../../engine/facade.ts');
+  const { createManagedRun } = await import('../../persistence/run-manager.ts');
+  const opening = await createRun({
+    seed,
+    ...strictFlags,
+    ...(settings.validateAlways ? { validateAlways: true } : {}),
+  });
+  const runId = scoredRunId(driver, seed);
+  const opened = await createManagedRun(
+    { dataDir: settings.dataDir },
+    {
+      provider: 'scripted',
+      modelKey: 'local',
+      runId,
+      seed,
+      catalogHash: opening.catalogHash,
+      state: opening.state,
+      catalog: opening.catalog,
+    },
+  );
+  return { runId, catalogHash: opening.catalogHash, opened };
+}
+
+/** Seals the no-op run manifest and archive after the driver returns. */
+async function finalizeNoopPersistenceRun(
+  handle: {
+    readonly runId: string;
+    readonly catalogHash: string;
+    readonly opened: import('../../persistence/run-manager.ts').OpenedRun;
+  },
+  result: {
+    readonly finalState?: FarmState;
+    readonly outcome?: import('../../engine/scoring.ts').FarmOutcome;
+  },
+  observability:
+    | import('../../runner/observability.ts').ObservabilityLevel
+    | undefined,
+  horizonDays: number,
+): Promise<void> {
+  const terminalState = result.finalState;
+  if (terminalState === undefined) {
+    throw new Error('no-op run returned no terminal state to persist');
+  }
+  const { writeRunManifest } = await import(
+    '../../persistence/run-manifest.ts'
+  );
+  const { writeRunArchiveManifest } = await import(
+    '../../persistence/archive.ts'
+  );
+  if (result.outcome !== undefined) {
+    handle.opened.store.scoreRunAtStop(handle.runId, result.outcome);
+  }
+  await writeRunManifest(
+    handle.opened.directory,
+    handle.runId,
+    terminalState,
+    handle.catalogHash,
+    observability === undefined
+      ? { horizonDays }
+      : {
+          provenance: (
+            await import('../../runner/run-provenance.ts')
+          ).mergeRunProvenance(terminalState.runConfig, {
+            observabilityLevel: observability,
+          }),
+          horizonDays,
+        },
+  );
+  await writeRunArchiveManifest(handle.opened.directory, handle.runId);
 }
 
 // @lat: [[cli-and-operations#CLI and operations#Command surface]]
@@ -210,6 +369,7 @@ export async function runRunCommand(
     (parsed['driver'] as
       | 'noop_loop'
       | 'scripted_farm_year'
+      | 'scripted_provider'
       | 'ai'
       | undefined) ?? 'noop_loop';
   const provider = parsed['provider'] as string | undefined;
@@ -230,8 +390,18 @@ export async function runRunCommand(
     | import('../../runner/perturbation.ts').PerturbationProfileId
     | undefined;
   const sessionSpanDays = parsed['sessionSpanDays'] as string | undefined;
+  const stance = parsed['stance'] as string | undefined;
+  const horizonDays = parsed['horizonDays'] as number | undefined;
+  if (driver !== 'ai' && stance !== undefined) {
+    writeError('--stance is only supported with --driver ai.');
+    return 2;
+  }
   if (driver !== 'ai' && sessionSpanDays !== undefined) {
     writeError('--session-span is only supported with --driver ai.');
+    return 2;
+  }
+  if (horizonDays !== undefined && driver !== 'noop_loop') {
+    writeError('--horizon-days is only supported with --driver noop_loop.');
     return 2;
   }
   try {
@@ -253,6 +423,7 @@ export async function runRunCommand(
           ? []
           : ['--observability', observability]),
         ...(perturbation === undefined ? [] : ['--perturbation', perturbation]),
+        ...(stance === undefined ? [] : ['--stance', stance]),
         ...(sessionSpanDays === undefined
           ? []
           : ['--session-span', sessionSpanDays]),
@@ -274,6 +445,16 @@ export async function runRunCommand(
       (parsed['seed'] as string | undefined) ?? resolveSeed(settings, '1');
     const resolvedObservability = observability ?? settings.observability;
     const resolvedPerturbation = perturbation ?? settings.perturbation;
+    if (
+      driver === 'noop_loop' &&
+      resolvedPerturbation !== undefined &&
+      resolvedPerturbation !== 'baseline'
+    ) {
+      writeError(
+        '--perturbation is provenance-only for --driver noop_loop; use --driver scripted_provider or scripted_farm_year to exercise translated calls.',
+      );
+      return 2;
+    }
     const labels = {
       ...(resolvedObservability === undefined
         ? {}
@@ -313,67 +494,121 @@ export async function runRunCommand(
               state,
             );
     logger.log('info', 'run started', { tool: driver });
-    const result =
-      driver === 'scripted_farm_year'
-        ? await (await import('../../runner/scripted.ts')).runScriptedFarmYears(
+    const noopPersistence =
+      driver === 'noop_loop'
+        ? await openNoopPersistenceRun(driver, seed, strictFlags, environment)
+        : undefined;
+    try {
+      const result =
+        driver === 'scripted_provider'
+          ? await (
+              await import('../../runner/perturbation-roundtrip.ts')
+            ).runPerturbationRoundtripDay(
+              seed,
+              resolvedPerturbation ?? 'baseline',
+            )
+          : driver === 'scripted_farm_year'
+            ? await (
+                await import('../../runner/scripted.ts')
+              ).runScriptedFarmYears(seed, years, executionPath, undefined, {
+                ...(resolvedObservability === undefined
+                  ? {}
+                  : { observability: resolvedObservability }),
+                ...(resolvedPerturbation === undefined
+                  ? {}
+                  : { perturbation: resolvedPerturbation }),
+                ...(transformState === undefined ? {} : { transformState }),
+                ...(settings.validateAlways ? { validateAlways: true } : {}),
+              })
+            : await (
+                await import('../../runner/dispatcher-scripted.ts')
+              ).runDispatcherNoopYears(seed, years, {
+                ...(resolvedObservability === undefined
+                  ? {}
+                  : { observability: resolvedObservability }),
+                ...(resolvedPerturbation === undefined
+                  ? {}
+                  : { perturbation: resolvedPerturbation }),
+                ...(horizonDays === undefined ? {} : { horizonDays }),
+                ...(settings.validateAlways ? { validateAlways: true } : {}),
+                executionPath,
+                ...(noopPersistence === undefined
+                  ? {}
+                  : {
+                      persistence: {
+                        runId: noopPersistence.runId,
+                        store: noopPersistence.opened.store,
+                      },
+                    }),
+              });
+      if (driver === 'scripted_farm_year') {
+        try {
+          await persistScoredRun(
+            driver,
             seed,
-            years,
-            executionPath,
-            undefined,
             {
-              ...(resolvedObservability === undefined
-                ? {}
-                : { observability: resolvedObservability }),
-              ...(transformState === undefined ? {} : { transformState }),
+              ticks: 'ticks' in result ? result.ticks : result.steps,
+              ...('score' in result ? { score: result.score } : {}),
+              ...('finalState' in result && result.finalState !== undefined
+                ? { finalState: result.finalState as FarmState }
+                : {}),
             },
-          )
-        : await (
-            await import('../../runner/dispatcher-scripted.ts')
-          ).runDispatcherNoopYears(seed, years, {
-            ...(resolvedObservability === undefined
-              ? {}
-              : { observability: resolvedObservability }),
-            ...(resolvedPerturbation === undefined
-              ? {}
-              : { perturbation: resolvedPerturbation }),
-            executionPath,
+            strictFlags,
+            resolvedObservability,
+            environment,
+            driver === 'scripted_farm_year' ? years * 365 : undefined,
+            seasonId,
+          );
+        } catch (error) {
+          const reason =
+            error instanceof Error ? error.message : 'unknown error';
+          logger.log('error', `scored run persistence failed: ${reason}`, {
+            tool: driver,
           });
-    if (driver === 'scripted_farm_year') {
-      try {
-        await persistScoredRun(
-          driver,
-          seed,
+          writeError(`Scored run persistence failed: ${reason}`);
+          return 1;
+        }
+      }
+      if (noopPersistence !== undefined) {
+        try {
+          await finalizeNoopPersistenceRun(
+            noopPersistence,
+            result as { readonly finalState?: FarmState },
+            resolvedObservability,
+            horizonDays ?? years * 365,
+          );
+        } catch (error) {
+          const reason =
+            error instanceof Error ? error.message : 'unknown error';
+          logger.log('error', `no-op run persistence failed: ${reason}`, {
+            tool: driver,
+          });
+          writeError(`No-op run persistence failed: ${reason}`);
+          return 1;
+        }
+      }
+      logger.log('info', 'run completed', { tool: driver });
+      const calibration = (
+        await import('../../validity/calibration-run.ts')
+      ).calibrationRunEvidence();
+      writeOutput(
+        JSON.stringify(
           {
-            ticks: 'ticks' in result ? result.ticks : result.steps,
-            ...('score' in result ? { score: result.score } : {}),
-            ...('finalState' in result && result.finalState !== undefined
-              ? { finalState: result.finalState as FarmState }
-              : {}),
+            ...(provenance === undefined
+              ? result
+              : { ...result, runConfig: provenance }),
+            calibration,
           },
-          strictFlags,
-          resolvedObservability,
-          environment,
-        );
-      } catch (error) {
-        const reason = error instanceof Error ? error.message : 'unknown error';
-        logger.log('error', `scored run persistence failed: ${reason}`, {
-          tool: driver,
-        });
-        writeError(`Scored run persistence failed: ${reason}`);
-        return 1;
+          null,
+          2,
+        ),
+      );
+      return 0;
+    } finally {
+      if (noopPersistence !== undefined) {
+        await noopPersistence.opened.close();
       }
     }
-    logger.log('info', 'run completed', { tool: driver });
-    writeOutput(
-      JSON.stringify(
-        provenance === undefined
-          ? result
-          : { ...result, runConfig: provenance },
-        null,
-        2,
-      ),
-    );
-    return 0;
   } catch (error) {
     writeError(error instanceof Error ? error.message : 'Farm run failed.');
     return 1;

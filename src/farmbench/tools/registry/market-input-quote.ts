@@ -6,15 +6,21 @@ import type {
 } from '../../catalog/products.ts';
 import { uniform } from '../../core/rng.ts';
 import {
+  ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+} from '../../engine/fuel-pricing.ts';
+import {
   bulkDiscountCents,
+  commodityReferenceFor,
   INPUT_STOCK_CAPS,
-  inputAvailability,
+  inputAvailabilityFactor,
   inputDeliveryEtaTick,
   macroAdjustedUnitPriceCents,
   macroCouplingReadout,
   SUPPLIER_PRICE_SHOCK_PCT,
   SUPPLIER_PRICE_SHOCK_PROBABILITY,
   SUPPLIER_STRIKE_PROBABILITY,
+  supplierOrderFill,
   supplierQuotedUnitPriceCents,
 } from '../../engine/input-market.ts';
 import {
@@ -61,6 +67,19 @@ function scheduledInputEta(
   };
 }
 
+/**
+ * True when an inventory/scheduled product id belongs to the quoted product's
+ * family: the exact SKU or a `sku::variety` seed variant.
+ */
+function productFamilyMatches(
+  productId: string,
+  baseProductId: string,
+): boolean {
+  return (
+    productId === baseProductId || productId.startsWith(`${baseProductId}::`)
+  );
+}
+
 /** One product quote derived from catalog policies, live stock and shocks. */
 export function inputMarketQuote(
   state: FarmState,
@@ -69,6 +88,7 @@ export function inputMarketQuote(
   activeShocks: readonly SupplyShockRecordState[],
   commodityMovePct: number,
   seed?: string,
+  requestedQuantity?: number,
 ) {
   const supplier = suppliers.find(
     (candidate) => candidate.id === product.supplier_id,
@@ -100,7 +120,9 @@ export function inputMarketQuote(
       seed,
       'markets',
       state.clock.day,
-      `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+      `supplier_strike:${state.clock.yearIndex}:${supplier.id}:${
+        (state.extendedSystems?.inputMarket?.orderSequence ?? 0) + 1
+      }`,
       0,
     ) < SUPPLIER_STRIKE_PROBABILITY;
   let finalUnitPriceCents = unitPriceCents;
@@ -114,7 +136,9 @@ export function inputMarketQuote(
       seed,
       'markets',
       state.clock.day,
-      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}:${
+        (state.extendedSystems?.inputMarket?.orderSequence ?? 0) + 1
+      }`,
       0,
     );
     if (shockDraw < SUPPLIER_PRICE_SHOCK_PROBABILITY) {
@@ -131,22 +155,40 @@ export function inputMarketQuote(
     1,
     Math.round(finalUnitPriceCents * supplierStandingPriceMultiplier),
   );
-  const rationingPct = supplyShockRationingPct(activeShocks, shockCategory);
-  const substitutes = supplyShockSubstitutes(activeShocks, shockCategory);
+  const rationingPct = supplyShockRationingPct(
+    activeShocks,
+    shockCategory,
+    product.id,
+  );
+  const substitutes = supplyShockSubstitutes(
+    activeShocks,
+    shockCategory,
+    product.id,
+  );
   const capUnits =
     INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
-  const persistedStock = state.extendedSystems?.inputMarket?.stock;
+  const persistedStock =
+    state.extendedSystems?.inputMarket?.stockByCategory?.[product.category] ??
+    state.extendedSystems?.inputMarket?.stock;
   const orderStock =
     typeof persistedStock === 'number' && Number.isFinite(persistedStock)
       ? Math.min(capUnits, Math.max(0, Math.floor(persistedStock)))
       : capUnits;
+  const availabilityFactor = inputAvailabilityFactor(supplierScore / 100);
+  const previewQuantity =
+    requestedQuantity !== undefined &&
+    Number.isFinite(requestedQuantity) &&
+    requestedQuantity > 0
+      ? Math.min(capUnits, Math.floor(requestedQuantity))
+      : Math.min(capUnits, orderStock);
   const stocked =
     supplier === undefined
       ? 0
-      : Math.min(
-          capUnits,
-          inputAvailability(orderStock, capUnits, supplierScore / 100),
-        );
+      : supplierOrderFill({
+          quantity: previewQuantity,
+          stockUnits: orderStock,
+          availabilityPct: Math.round(availabilityFactor * 100),
+        }).fillable;
   const rationed = rationedSupplyQuantity({
     desiredQuantity: stocked,
     rationingPct,
@@ -155,6 +197,9 @@ export function inputMarketQuote(
   const available = strikeExpected
     ? 0
     : Math.max(0, Math.floor(rationed.availableQuantity));
+  const deliveryFeeCentsPerL =
+    product.category === 'fuel' ? FUEL_DELIVERY_FEE_CENTS_PER_L : 0;
+  const deliveredUnitPriceCents = finalUnitPriceCents + deliveryFeeCentsPerL;
   const tier = [...(supplier?.bulk_discounts ?? [])]
     .reverse()
     .find((discount) => available >= discount.minimum_units);
@@ -162,13 +207,22 @@ export function inputMarketQuote(
     tier === undefined
       ? 0
       : bulkDiscountCents(
-          finalUnitPriceCents,
+          deliveredUnitPriceCents,
           available,
           tier.minimum_units,
           tier.discount_basis_points / 10_000,
         );
+  const netDeliveredUnitPriceCents =
+    product.category === 'fuel' && available > 0
+      ? Math.round(
+          ((deliveredUnitPriceCents * available - discountCents) / available) *
+            100,
+        ) / 100
+      : deliveredUnitPriceCents;
   const incoming = state.scheduled.filter(
-    (item) => item.kind === 'input_delivery' && item.productId === product.id,
+    (item) =>
+      (item.kind === 'input_delivery' || item.kind === 'fuel_delivery') &&
+      productFamilyMatches(item.productId, product.id),
   );
   const eta = incoming
     .map((item) => scheduledInputEta(item, state.clock.yearIndex))
@@ -189,18 +243,30 @@ export function inputMarketQuote(
     // provenance instead of a hard-coded number.
     basePriceProvenance: product.provenance,
     unitPriceCents: finalUnitPriceCents,
+    ...(product.category === 'fuel'
+      ? {
+          deliveryFeeCentsPerL,
+          deliveredUnitPriceCents,
+          netDeliveredUnitPriceCents,
+          pumpPremiumCentsPerL: ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
+          pumpUnitPriceCents:
+            finalUnitPriceCents + ELEVATOR_PUMP_PREMIUM_CENTS_PER_L,
+        }
+      : {}),
     supplierStandingPriceMultiplier,
+    availabilityFactor,
     priceShockApplied,
     strikeExpected,
     priceMultiplier,
     priceIndexId: product.price_index,
     commodityMovePct: Math.round(commodityMovePct * 100) / 100,
+    commodityReference: commodityReferenceFor(state),
     ...macroCouplingReadout(product.price_index),
     bulkDiscounts: supplier?.bulk_discounts ?? [],
     discountCents,
     capUnits,
     onHand: state.inventory
-      .filter((lot) => lot.productId === product.id)
+      .filter((lot) => productFamilyMatches(lot.productId, product.id))
       .reduce((total, lot) => total + lot.quantity, 0),
     inTransit: incoming.reduce(
       (total, item) => total + (item.quantity ?? 0),

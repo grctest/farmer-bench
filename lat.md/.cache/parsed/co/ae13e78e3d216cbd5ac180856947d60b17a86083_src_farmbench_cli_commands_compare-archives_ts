@@ -1,0 +1,2 @@
+v6:a9bde0b3017d990b301e4d4d128eb6eb0dbd3b10
+{"path":"src/farmbench/cli/commands/compare-archives.ts","symbols":[{"name":"runCompareArchivesCommand","kind":"function","startLine":7,"endLine":35,"signature":"async function runCompareArchivesCommand("}],"timings":{"readMs":2.3981600000006438,"hashMs":0.050810000000637956,"cacheReadMs":3.1142589999999473,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":0.356471999999485}}

@@ -1,5 +1,9 @@
 # Stage 3 — Scheduling
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** `irrigate_field` (`M/A/E`) for bounded millimetres and machine/operator binding;
 `schedule_irrigation` (`M/A/E`) for noisy sensor advice; `inspect_pivot` (`*`) for
 uniformity/service.

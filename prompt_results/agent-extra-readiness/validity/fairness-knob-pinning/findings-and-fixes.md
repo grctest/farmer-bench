@@ -166,3 +166,30 @@ profile. Runtime probe: omitting `v1` yields V1 `pass:false`
 - Publication is withheld on failure — confirmed (`publish` exit 1, and season
   skips `writeLeaderboardStrict`).
 
+
+---
+
+## Implementation status
+
+Implemented against the root causes listed above. Regression tests were added/updated for each finding.
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F1 | CRITICAL | FIXED | `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers` (seed-set verifier now returns the single fairness-domain hash), `src/farmbench/validity/gates.ts#evaluateFairness` (commitment check uses that verifier while `committedSeedCommitment` stays separately verified) | `probe-implementation-verification` `F1_v1WithProductionVerifiers.pass=true`; `tests/unit/validity/mandatory-gates-fail-closed.test.ts` ("V1 separates the seed-set hash from the season-seed commitment") passes |
+| F2 | CRITICAL | FIXED | `gates.ts#FairnessModelEvidence` / `FairnessRecomputation` carry `startStateHash`, `promptHash`, `toolsHash`, `settingsHash`; `evidence.ts#fairnessRecomputationFromAttempts` recomputes start-state, prompt template, tool-schema and settings hashes from manifests; `gates.ts#evaluateFairness` requires non-empty pins and recomputed-hash equality; `disclosure.ts#assertFairnessSettings` rejects empty pins | `F2_emptyPins.pass=false` (`pinHashesPresent=false`), `F2_fabricatedStartState.pass=false` (`fairness=mismatch`); `validity-gates.test.ts` ("V1 rejects empty or fabricated pin hashes") passes |
+| F3 | HIGH | FIXED | `gates.ts#FairnessModelEvidence.catalogHash`; `evidence.ts#fairnessRecomputationFromAttempts` reads `runConfigIdentity.catalogHash`; `evidence.ts#fairnessBundleFromSeason` pins it; `evaluateFairness` compares across models and to recomputed values; `assertFairnessSettings` includes it | `F3_catalogHashOnRecord=true`; `F3_catalogMismatch.pass=false`; `validity-gates.test.ts` ("V1 rejects models that observed different catalogs") passes |
+| F4 | HIGH | FIXED | `evidence.ts#fairnessBundleFromSeason`; `evidence.ts#collectAutomatedValidityEvidence` accepts `fairnessAttempts`; `season/cli.ts` builds V1 from `result.manifests` and passes `attempts: fairnessAttemptsFromManifest(...)` to `createProductionVerifiers`; `season/attempt.ts` and `season/manifests.ts` record `startStateHash`, `modelSettings`, `catalogHash` | `F4_bundlePins` all true; `stance-evidence.test.ts` ("fairnessBundleFromSeason drives V1 once a separability verdict is supplied") passes |
+| F5 | MEDIUM | FIXED | `src/farmbench/catalog/data/run-modes/modes.json` (`missing` observability level), `src/farmbench/engine/run-config.ts#FALLBACK_OBSERVABILITY` (`missing`) | `F5_observabilityMissing.ok=true` (`observability=missing`); `tests/unit/runner/observability-fidelity-contracts.test.ts` ("published fidelity knobs change the transform and missing is a valid level") passes |
+| F6 | MEDIUM | FIXED | `src/farmbench/tools/registry/observe.ts` (`get_validity_status` returns `fairness.knobs` with evidence mapping; `get_observation` projects `runConfig`) | `probe-implementation-verification` `F6_validityKnobs` includes all 12 knob ids and `F6_observationRunConfig` is projected; new regression test in `tests/unit/tools/registry-inventory.test.ts` passes |
+| F7 | MEDIUM | FIXED | `src/farmbench/runner/results.ts#loadRunResultRecords` catches `ENOENT` and returns `[]` | `F7_freshDirRecords=0`; new regression test in `tests/unit/runner/results.test.ts` passes |
+| F8 | LOW | FIXED | `src/farmbench/validity/disclosure.ts#assertFairnessSettings` now has a live caller (`evaluateFairness`) and rejects empty pin hashes | `F8_assertFairnessSettings="rejected: fairness startStateHash is empty for model-a"`; no zero-caller helper remains |
+
+### Regression tests
+
+- `tests/unit/validity/validity-gates.test.ts` — empty/fabricated pins and catalog divergence fail V1.
+- `tests/unit/validity/mandatory-gates-fail-closed.test.ts` — seed-set hash separated from season-seed commitment.
+- `tests/unit/validity/stance-evidence.test.ts` — `fairnessBundleFromSeason` pins every field from manifests.
+- `tests/unit/validity/release-verifiers.test.ts` — attempts manifest maps to fairness inputs and rejects tampering.
+- `tests/unit/tools/registry-inventory.test.ts` — validity status and observation expose the fairness knobs/run config.
+- `tests/unit/runner/results.test.ts` — fresh data dir loads as an empty board.
+- `tests/unit/runner/observability-fidelity-contracts.test.ts` — `missing` resolves to a runnable observability level.

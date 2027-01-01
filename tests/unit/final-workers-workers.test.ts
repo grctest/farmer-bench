@@ -1,9 +1,5 @@
 /** Final-pass acceptance regressions for the still-unaddressed worker findings. */
 import { describe, expect, test } from 'bun:test';
-// Imported before the registry graph on purpose: `tool-validation` owns the
-// registry-dependent initializer, so this order avoids the known circular
-// TOOL_REGISTRY TDZ in single-file runs.
-import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
 import { absoluteRunDay } from '../../src/farmbench/core/calendar.ts';
 import {
@@ -33,6 +29,10 @@ import {
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import { environmentalQualityBreakdown } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
+// Imported before the registry graph on purpose: `tool-validation` owns the
+// registry-dependent initializer, so this order avoids the known circular
+// TOOL_REGISTRY TDZ in single-file runs.
+import { validateToolArgs } from '../../src/farmbench/runner/tool-validation.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit#Unit test suite#final-workers-workers]]
@@ -276,7 +276,7 @@ describe('final-workers: the documented daily fatigue cycle is reproduced', () =
     const settled = night.labour?.workers.find(
       (entry) => entry.id === worker.id,
     );
-    expect(settled?.fatigue).toBe(20);
+    expect(settled?.fatigue).toBe(14);
     expect(settled?.lastSettledPayCents).toBe(28_000);
   });
 });

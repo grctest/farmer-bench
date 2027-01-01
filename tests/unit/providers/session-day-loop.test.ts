@@ -20,6 +20,7 @@ import {
   requestFingerprint,
 } from '../../../src/farmbench/providers/types.ts';
 import { createSession } from '../../../src/farmbench/runner/dispatcher.ts';
+import { seasonFailureClass } from '../../../src/farmbench/season/attempt.ts';
 
 /**
  * A recorded day: deterministic no-op rounds. Returning valid JSON with zero
@@ -115,6 +116,82 @@ describe('provider session day loop', () => {
     expect(result.transcript).toHaveLength(1);
     expect(result.transcript[0]?.errorCode).toBe('RATE_LIMIT');
     expect(result.phasesCompleted).toEqual([]);
+  });
+
+  test('retryable errors retry within the bound and tag the successful retry', async () => {
+    const run = await createRun({ seed: 'session-scripted-retry' });
+    const provider = new ScriptedProvider([
+      { error: { code: 'RATE_LIMIT', message: 'slow down', retryable: true } },
+      { calls: [{ name: 'end_day', args: {} }] },
+    ]);
+    const result = await runProviderDay(createSession(run), provider, {
+      model: 'scripted-day',
+      maxProviderRetries: 2,
+      maxRoundsPerPhase: 1,
+    });
+    expect(result.outcome).toBe('completed');
+    expect(result.providerRetries).toBe(1);
+    expect(provider.invocations).toBe(result.requestCount);
+    const failed = result.transcript[0];
+    expect(failed?.errorCode).toBe('RATE_LIMIT');
+    expect(failed?.retryAttempt).toBe(0);
+    const succeeded = result.transcript[1];
+    expect(succeeded?.errorCode).toBeNull();
+    expect(succeeded?.requestId.endsWith(':retry1')).toBe(true);
+    expect(succeeded?.retryAttempt).toBe(1);
+  });
+
+  test('retry bound exhausts to provider_failure and non-retryable errors never retry', async () => {
+    const boundRun = await createRun({ seed: 'session-scripted-retry-bound' });
+    const boundProvider = new ScriptedProvider([
+      { error: { code: 'RATE_LIMIT', message: 'slow down', retryable: true } },
+      { error: { code: 'RATE_LIMIT', message: 'slow down', retryable: true } },
+      { error: { code: 'RATE_LIMIT', message: 'slow down', retryable: true } },
+    ]);
+    const bound = await runProviderDay(createSession(boundRun), boundProvider, {
+      model: 'scripted-day',
+      maxProviderRetries: 2,
+    });
+    expect(bound.outcome).toBe('provider_failure');
+    expect(bound.providerRetries).toBe(2);
+    expect(boundProvider.invocations).toBe(3);
+
+    const authRun = await createRun({ seed: 'session-scripted-auth' });
+    const authProvider = new ScriptedProvider([
+      { error: { code: 'AUTH', message: 'bad key', retryable: false } },
+    ]);
+    const auth = await runProviderDay(createSession(authRun), authProvider, {
+      model: 'scripted-day',
+      maxProviderRetries: 3,
+    });
+    expect(auth.outcome).toBe('provider_failure');
+    expect(auth.providerRetries).toBe(0);
+    expect(authProvider.invocations).toBe(1);
+  });
+
+  test('provider CONTEXT_OVERFLOW keeps its day and season failure class', async () => {
+    const run = await createRun({ seed: 'session-scripted-context-overflow' });
+    const provider = new ScriptedProvider([
+      {
+        error: {
+          code: 'CONTEXT_OVERFLOW',
+          message: 'context too long',
+          retryable: false,
+        },
+      },
+    ]);
+    const result = await runProviderDay(createSession(run), provider, {
+      model: 'scripted-day',
+      maxProviderRetries: 2,
+    });
+    expect(result.outcome).toBe('context_overflow');
+    expect(result.failureClass).toBe('context_overflow');
+    expect(result.providerRetries).toBe(0);
+    expect(result.transcript[0]?.errorCode).toBe('CONTEXT_OVERFLOW');
+    expect(result.transcript[0]?.failureClass).toBe('context_overflow');
+    expect(seasonFailureClass(result.outcome, result.failureClass)).toBe(
+      'context_overflow',
+    );
   });
 
   test('unexpected batch execution faults are harness failures', async () => {

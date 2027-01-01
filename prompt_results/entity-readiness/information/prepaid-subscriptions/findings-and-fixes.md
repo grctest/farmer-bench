@@ -233,3 +233,46 @@ F-06 for the projection) and adds two observation defects found on re-derivation
 `hasActiveSubscription`, `publishedSensorNoiseMultiplier` — are present and
 live in the current tree and are not re-reported as open.
 
+
+---
+
+## Implementation status (2026-01-01)
+
+All eight findings are now enforced in the current tree and covered by
+targeted regression tests. Runtime evidence below is `runtime-probed` from the
+named tests run with `bun test`.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `engine/info-subscriptions.ts#isSourceCoveredBySubscription`; `tools/registry/info-advice.ts#get_advice` uses it for `coveredBySubscription` | `tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts > free sources are not reported as subscription-covered` |
+| F-02 | Low | Implemented and verified | `tools/registry/info-economy.ts#get_subscriptions` (`expired`, `expiredNote`, `enablingTool`); `engine/observe.ts#buildObservation` (`info.expiredSubscriptionIds`); `engine/observe-alerts.ts` `subscription:expired:<id>` alert | `subscription-timeliness-farmer.test.ts > an expired feed appears in the expired list, the observation and one subscribe alert`; `> a feed expiring today is still active and raises no expiry alert`; `tests/subscription-cap.test.ts > read-time filtering still exposes only active records` |
+| F-03 | Low | Implemented and verified | `engine/state/invariants-community.ts#assertSubscriptions` now validates `startedAt` bounds, pins `expires == addInfoDays(startedAt, durationDays - 1)`, and validates `cancelledAt` | `tests/subscription-cap.test.ts > a record extended past its catalog term is rejected`, `> a record whose startedAt was moved earlier is rejected`, `> a freshly created record validates cleanly` |
+| F-04 | Low | Implemented and verified | Removed the dead `MAX_SUBSCRIPTIONS` guard and constant from `tools/registry/info-economy.ts` (`subscribe`); the catalog itself (4 offers) plus per-id `ALREADY_ACTIVE` is the cap and `assertSubscriptions` bounds the array to the catalog size | `tests/subscription-cap.test.ts > the catalog size is the cap: all four feeds fit and a duplicate is the only rejection` (replaced the stale fabricated-12-record `LIMIT_REACHED` test) |
+| F-05 | Low | Implemented and verified | `advisory_desk` catalog description advertises only the lender lag cut; `lat.md/information-programs.md#Sensors and subscriptions` now states the fee-waiver is vacuous (both covered sources are free) and names the real benefit (0.55 fidelity + 1-day lender lag) | `subscription-timeliness-farmer.test.ts > advisory_desk advertises lag and fidelity, not a vacuous fee waiver`; pre-existing `> the advisory desk shortens the lender lag it covers` |
+| F-06 | Low | Implemented and verified | `engine/observe.ts#buildObservation` `info.availableSubscriptions` now projects per offer with `adviceSubscriptionMultiplier` on the offer's covered sources; added `expectedSourceNoiseMultipliers` and coverage-adjusted `expectedNoiseReductionPct` | `subscription-timeliness-farmer.test.ts > subscription offer projections are coverage-scoped, not combined noise`; `tests/unit/r94-agent2-projections.test.ts > a plan projects the multiplier on the sources it covers, not combined noise` and `> an active subscription does not compound onto an unrelated plan` (replaced the stale 0.39 expectation) |
+| F-07 | Low | Implemented and verified | `engine/info-state.ts#ActiveSubscription.cancelledAt`; `engine/info-subscriptions.ts#activeSubscriptions` excludes cancelled records; `tools/registry/info-economy.ts` cancel branch records `cancelledAt` and publishes `cancelledAt`/`expiresAt` = cancellation day | `tests/subscription-cap.test.ts > cancelling ends coverage the same day and restores the catalog fee`, `> cancelling an already-expired record fails with PRECONDITION_FAILED`; `tests/unit/backlog-agent2-r2.test.ts > pw-m3 subscribe can cancel coverage with no refund` (updated to the new contract) |
+| F-08 | Low | Implemented and verified | `engine/info-state.ts#AdviceRead` persists `chargedCostCents`/`deliveredLagDays`; `tools/registry/info-advice.ts` writes them when the read is recorded; `engine/observe.ts#buildObservation` projects the persisted values | `tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts > a retained read keeps its charged cost and lag after a later subscription` |
+
+### Intentional behavior changes
+
+- **Cancellation (F-07):** `subscribe(action=cancel_subscription)` no longer
+  rewrites the purchased `expiresYearIndex`/`expiresDay`; it stamps
+  `cancelledAt` on the record and coverage ends the same day. `expiresAt` in
+  the response is still the effective expiry (the cancellation day). The
+  purchased-term end is preserved for audit and enforced by the invariant.
+- **Expired list (F-02):** `get_subscriptions.expired` includes both lapsed
+  and cancelled records, each with `state: 'expired' | 'cancelled'` and
+  `enablingTool: 'subscribe'`.
+- **Offer projection (F-06):** `expectedNoiseMultiplier` is now the marginal
+  multiplier on the offer's own covered sources; `expectedNoiseReductionPct`
+  is relative to those sources' current multiplier. No more combined-noise
+  product.
+
+### Golden / reference artifact impact
+
+The observation payload gained `info.expiredSubscriptionIds` and the offer
+projection changed `expectedNoiseMultiplier`/`expectedNoiseReductionPct` for
+non-empty subscription states, plus `expectedSourceNoiseMultipliers`. Any
+stored golden/reference observation snapshot that includes the `info` block
+with active subscriptions is stale by design; goldens were not regenerated per
+the task's compute limits.

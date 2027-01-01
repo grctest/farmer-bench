@@ -21,7 +21,16 @@ import {
   MMP_PENALTY_PREFIX,
   recordViolation,
 } from './compliance.ts';
+import {
+  flowerBunchesToPounds,
+  isFlowerLot,
+  persistedFlowerSaleGrade,
+} from './flower-contract.ts';
 import { freightCostCents, TRUCK_PAYLOAD_LB } from './freight.ts';
+import {
+  PEN_MANURE_STORAGE_DAYS,
+  penManureStorageCapacityKg,
+} from './grazing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
   calculateManureNutrients,
@@ -46,6 +55,7 @@ import { applySoilAmendment } from './soil-amendments.ts';
 import type { ManureApplicationRecord } from './state/manure-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
+import { consumeInventoryQuantity } from './storage-logistics.ts';
 import { manureStorageSafe } from './waste-system.ts';
 import { fieldWeatherProfileForField, weatherForField } from './weather.ts';
 
@@ -92,6 +102,15 @@ export const MANURE_STORAGE_KINDS = {
   stockpile: { label: 'Solid stockpile', overflowFineCents: 8_000 },
 } as const;
 
+/**
+ * Ongoing nightly duty per kilogram clamped while a facility is over capacity.
+ * Purpose: the once-per-trigger fine is only an entry penalty, so sustained
+ * overflow past a full pit still costs money every Night instead of allowing
+ * unlimited free clamp loss. Owner: manure storage; Sync: charged in
+ * `advanceManureStorageNight` whenever `clampLossKg > 0`.
+ */
+export const MANURE_OVERFLOW_DUTY_CENTS_PER_KG = 50;
+
 /** One storage kind id. */
 export type ManureStorageKind = keyof typeof MANURE_STORAGE_KINDS;
 
@@ -120,6 +139,8 @@ export const MAX_COMPOST_WINDROWS = 12;
 export const MAX_MANURE_HAULS = 24;
 /** Kilograms per truckload, derived from the existing payload constant. */
 export const MANURE_KG_PER_LOAD = Math.round(TRUCK_PAYLOAD_LB * 0.45359237);
+/** Kilograms per pound for flower-bunch feedstock mass conversion. */
+const KILOGRAMS_PER_POUND = 0.45359237;
 
 /** One bounded storage facility. */
 export interface ManureFacilityRecord {
@@ -219,6 +240,8 @@ export type ManureResult =
         readonly labourHours?: number;
         readonly warnings?: readonly string[];
         readonly setbackBreach?: boolean;
+        readonly disposedBunches?: number;
+        readonly feedstockKg?: number;
       };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
@@ -640,6 +663,75 @@ function appliedTodayKg(state: FarmState, clock: SimClock): number {
   );
 }
 
+/** Published containment cost charged once per herd-day when the pen manure
+ * pool overflows its storage window. */
+export const HERD_MANURE_OVERFLOW_CONTAINMENT_CENTS = 5_000;
+
+/**
+ * Night pass for herds with no registered storage facility: a pen manure pool
+ * that exceeds its published storage window raises the bounded
+ * `MANURE_OVERFLOW` notice plus a `manure_overflow` violation and charges one
+ * containment debit per herd-day. Returns the same state when nothing overflows.
+ */
+export function advanceHerdManurePoolOverflowNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
+  for (const herd of state.livestock) {
+    if (herd.head <= 0) continue;
+    const capacityKg = penManureStorageCapacityKg({
+      speciesId: herd.speciesId,
+      head: herd.head,
+      housing: herd.housing === 'range' ? 'range' : 'confined',
+    });
+    if (!(capacityKg > 0)) continue;
+    if ((herd.manureKg ?? 0) <= capacityKg) continue;
+    const alreadyRecorded = (
+      next.extendedSystems?.compliance?.violations ?? []
+    ).some(
+      (violation) =>
+        violation.kind === 'manure_overflow' &&
+        violation.herdId === herd.id &&
+        violation.yearIndex === clock.yearIndex &&
+        violation.day === clock.day,
+    );
+    if (alreadyRecorded) continue;
+    next = recordViolation(next, {
+      kind: 'manure_overflow',
+      herdId: herd.id,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+    next = pay(
+      next,
+      clock,
+      HERD_MANURE_OVERFLOW_CONTAINMENT_CENTS,
+      `Manure overflow containment: ${herd.id}`,
+      'repairs',
+    );
+    next = {
+      ...next,
+      notices: [
+        ...next.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-MANURE-OVERFLOW-${clock.yearIndex}-${clock.day}-${herd.id}`,
+            next.notices,
+          ),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'MANURE_OVERFLOW',
+          message: `${herd.id} pen manure pool exceeds its ${PEN_MANURE_STORAGE_DAYS}-day storage window`,
+          enablingTool: 'manage_manure',
+        },
+      ],
+    };
+  }
+  return next;
+}
+
 /** Night pass: fill from herd output, drawdown from applications, cure compost. */
 export function advanceManureStorageNight(
   state: FarmState,
@@ -647,7 +739,9 @@ export function advanceManureStorageNight(
   seed: string,
 ): FarmState {
   const current = manureStorageFor(state);
-  if (current === undefined || current.facilities.length === 0) return state;
+  if (current === undefined || current.facilities.length === 0) {
+    return advanceHerdManurePoolOverflowNight(state, clock);
+  }
   // Fill from the delta of the one herd-authoritative pool rather than a
   // second per-head estimate, so field application and storage cannot diverge.
   const generation = manureReconciliation(state).fillKg;
@@ -694,6 +788,7 @@ export function advanceManureStorageNight(
               phase: clock.phase,
               code: 'MANURE_OVERFLOW',
               message: `${facility.id} is over capacity`,
+              enablingTool: 'manage_manure',
             },
           ],
         };
@@ -712,6 +807,15 @@ export function advanceManureStorageNight(
         : {}),
     };
   });
+  if (clampLossKg > 0) {
+    next = pay(
+      next,
+      clock,
+      Math.round(clampLossKg * MANURE_OVERFLOW_DUTY_CENTS_PER_KG),
+      `Manure storage overflow duty: ${clampLossKg} kg`,
+      'fines',
+    );
+  }
   const windrows = storageAfterDraw.windrows.map((windrow) => {
     if (windrow.cured) return windrow;
     const roll = bernoulli(
@@ -784,7 +888,11 @@ export function advanceManureStorageNight(
     extendedSystems: {
       ...afterOverflow.state.extendedSystems,
       manureStorageLastHerdKg: herdManureKg(afterOverflow.state),
-      manureOverflowMarks: [...marks],
+      // Episode marks must always name a live facility, even after a disposal
+      // path that did not clear them.
+      manureOverflowMarks: [...marks].filter((id) =>
+        facilities.some((facility) => facility.id === id),
+      ),
     },
   };
 }
@@ -947,12 +1055,23 @@ export function haulManure(
   };
 }
 
-/** Starts a compost windrow from stored feedstock. */
+/**
+ * Feedstock options for one compost windrow. A `lotId` diverts cull flower
+ * bunches straight into the windrow (mass derived from the flower bunch
+ * contract) instead of drawing stored herd manure.
+ */
+export interface CompostPileOptions {
+  readonly lotId?: string;
+  readonly bunches?: number;
+}
+
+/** Starts a compost windrow from stored manure or a cull flower lot. */
 export function buildCompostPile(
   state: FarmState,
   facilityId: string,
   feedstockKg: number,
   clock: SimClock,
+  options?: CompostPileOptions,
 ): ManureResult {
   const current = manureStorageFor(state);
   const index = current?.facilities.findIndex(
@@ -961,14 +1080,6 @@ export function buildCompostPile(
   const facility = current?.facilities[index ?? -1];
   if (current === undefined || facility === undefined) {
     return { ok: false, state, code: 'NOT_FOUND' };
-  }
-  if (!Number.isSafeInteger(feedstockKg) || feedstockKg < 1) {
-    return { ok: false, state, code: 'VALIDATION_ERROR' };
-  }
-  // Stored mass is authoritative; the herd pool only has to cover what it
-  // still holds, so a sold-out herd cannot strand a full facility.
-  if (feedstockKg > facility.levelKg) {
-    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   if (current.windrows.length >= MAX_COMPOST_WINDROWS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
@@ -983,6 +1094,79 @@ export function buildCompostPile(
     Math.floor(current.massLedger?.windrowFeedKg ?? 0),
     activeWindrowSequence,
   );
+  // A cull flower lot is a feedstock source in its own right: the bunch count
+  // converts through the published bunch net weight, the lot is debited, and
+  // the windrow records the flower feedstock species instead of herd manure.
+  if (options?.lotId !== undefined) {
+    const lot = state.inventory.find((item) => item.id === options.lotId);
+    if (lot === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+    if (!isFlowerLot(lot) || lot.unit !== 'bunch') {
+      return { ok: false, state, code: 'VALIDATION_ERROR' };
+    }
+    if (persistedFlowerSaleGrade(lot) !== 'cull') {
+      return { ok: false, state, code: 'UNACCEPTED_GRADE' };
+    }
+    const requested =
+      options.bunches !== undefined && Number.isFinite(options.bunches)
+        ? options.bunches
+        : lot.quantity;
+    const bunches = Math.max(1, Math.min(lot.quantity, Math.floor(requested)));
+    const pileKg = Math.max(
+      1,
+      Math.floor(
+        flowerBunchesToPounds(lot.productId, bunches) * KILOGRAMS_PER_POUND,
+      ),
+    );
+    const flowerWindrow: CompostWindrowRecord = {
+      id: `COMPOST-${clock.yearIndex}-${clock.day}-${windrowSequence}`,
+      facilityId,
+      builtYearIndex: clock.yearIndex,
+      builtDay: clock.day,
+      feedstockKg: pileKg,
+      turnCount: 0,
+      temperatureC: 38,
+      cured: false,
+      lastTurnDay: clock.day,
+      lastTurnYearIndex: clock.yearIndex,
+      feedstockSpeciesId: 'flower_cull',
+      finishedKg: Math.floor(pileKg * COMPOST_FINISHED_SHARE),
+      lostKg: pileKg - Math.floor(pileKg * COMPOST_FINISHED_SHARE),
+      labourHours: 0,
+    };
+    const withFlowerWindrow = withStorage(state, {
+      ...withMassDelta(current, {
+        filledKg: pileKg,
+        windrowFeedKg: pileKg,
+      }),
+      windrows: [...current.windrows, flowerWindrow],
+    });
+    return {
+      ok: true,
+      state: {
+        ...withFlowerWindrow,
+        inventory: consumeInventoryQuantity(
+          withFlowerWindrow.inventory,
+          lot.id,
+          bunches,
+        ),
+      },
+      data: {
+        id: flowerWindrow.id,
+        costCents: 0,
+        lotId: lot.id,
+        disposedBunches: bunches,
+        feedstockKg: pileKg,
+      },
+    };
+  }
+  if (!Number.isSafeInteger(feedstockKg) || feedstockKg < 1) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  // Stored mass is authoritative; the herd pool only has to cover what it
+  // still holds, so a sold-out herd cannot strand a full facility.
+  if (feedstockKg > facility.levelKg) {
+    return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
+  }
   // The facility remembers the last species that filled it, so a pool drained
   // by an earlier haul or application cannot relabel the windrow as beef.
   const feedstockSpeciesId =
@@ -1100,6 +1284,9 @@ export function applyFinishedCompost(
       1,
       Math.round(windrow.finishedKg * COMPOST_APPLICATION_CENTS_PER_KG),
     ),
+    // The windrow's nitrogen mass is applied directly below; the catalog's
+    // flat per-acre compost N credit would double-count it.
+    nitrogenCreditKgHa: 0,
   });
   if (!applied.ok) return { ok: false, state, code: applied.code };
   // Compost is manure: the same state-derived setback and winter gates that
@@ -1147,7 +1334,9 @@ export function applyFinishedCompost(
       : { permanentVegetatedBufferFt: field.permanentVegetatedBufferFt }),
   });
   // Unknown distances are not treated as compliant: `apply_manure` halves
-  // efficacy and records a runoff violation, so compost does the same.
+  // efficacy and records a runoff violation, so compost does the same. One
+  // `manure_runoff` record per application, matching `apply_manure`.
+  const runoffReasons: string[] = [];
   const setbackDistancesUnknown =
     field.distanceToWaterM === undefined ||
     field.distanceToWellM === undefined ||
@@ -1155,17 +1344,18 @@ export function applyFinishedCompost(
   if (setbackDistancesUnknown) {
     warnings.push('setback_unknown:state_distances_required');
     efficacyFactor *= 0.5;
-    flagged = recordViolation(flagged, {
-      kind: 'manure_runoff',
-      fieldId,
-    });
+    runoffReasons.push('setback_unknown');
   }
   if (setback.breach) {
     warnings.push(...setback.warnings);
     efficacyFactor *= setback.efficacyFactor;
+    runoffReasons.push(...setback.warnings);
+  }
+  if (runoffReasons.length > 0) {
     flagged = recordViolation(flagged, {
       kind: 'manure_runoff',
       fieldId,
+      reason: runoffReasons.join('+'),
     });
   }
   const varianceActive = manureVarianceActive(state, clock.yearIndex);

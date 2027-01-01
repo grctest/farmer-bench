@@ -347,3 +347,50 @@ No Critical finding was identified in this pass.
 | MC-11 | Low | open | component-test timestamp never written |
 | MC-12 | Low | open | Night dump loss valued at band minimum |
 | MC-14 | Low | open | `milk_test` lacks livestock prerequisite |
+
+---
+
+## Implementation status (post-remediation, 2026-12-31)
+
+All open findings are implemented and verified. Regression coverage lives in
+`tests/unit/agent-readiness-v6-milk-component-scc-farmer.test.ts` (20 tests, all
+pass). `lat.md/livestock.md` references were updated for the removed helper;
+`lat check` shows only a pre-existing unrelated broken link.
+
+| Id | Severity | Status | Files / symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| MC-01 | — | Implemented and verified (already resolved) | `registry-livestock-sales.ts#sellLivestockProduct`, `dairy-operations.ts#headWeightedTankTempC` | Re-verified in source; existing F-03/milk-scc tests pass | none |
+| MC-02 | — | Implemented and verified (already resolved) | `registry-livestock.ts#collectLivestock` (`skillFactor: workerSkillFactor(...)`), `dairy-operations.ts#milkComponentPricing` | Re-verified in source; `tests/unit/entity-readiness/workers-milker.test.ts` covers caller skill rejection | none |
+| MC-05 | High | Implemented and verified | Core ladder already at `MILK_SCC_THRESHOLDS.limit` in collect/sale/`dairyPerCow`; updated stale text in `tools/registry/foundation.ts#herdStatus` and comment in `engine/livestock-cohorts.ts#dairyPerCow` | New test "collect keeps the 400-750k penalty band…" and "get_herd_status advertises the live SCC ladder"; existing F-03/H3 tests | Description now advertises the live 100k/350-500k/750k ladder |
+| MC-06 | High | Implemented and verified | `src/farmbench/engine/community.ts#neighbourSaleBlock` runs `milkOutletBlock` for milk lots; `NeighbourSaleBlockCode` gains `SCC_REJECTED`/`COOLER_FAILURE` | New tests: high-SCC direct block, warm-tank donation refused with unchanged standing, clean donation succeeds | Donation/neighbour trade now enforce SCC and full-dump temperature |
+| MC-03 | Medium | Implemented and verified (already in tree) | `registry-livestock.ts#collectLivestock` uses `bulkTankObservation(all dairy herds)`; sale uses `bulkTankObservation(welfareHerds)` | New tests: hottest shared tank blocks collect; two cold herds collect | collect now uses the same hottest-tank authority as sale |
+| MC-04 | Medium | Implemented and verified | `engine/state/invariants-livestock.ts#assertLivestock` bounds `bulkTankOccupancyLitres` vs bound `milkCapacityL`; `engine/livestock-tick.ts#finalizeHerdTick` posts `dumpedMilkLossCents` loss for capacity overflow; `advanceHerdForTick` derives available tank space from other herds/lots; collect echoes `requiredL` | New tests: 1900 L + 200 L refused / + 100 L accepted; forged over-capacity throws; night clamp posts "Bulk tank capacity overflow loss". `tests/unit/equipfixes-dairy.test.ts` capacity test updated; `equipment-bulk-milk-tank.test.ts` BT-02 updated to litres | Overflow at Night now posts a real ledger loss instead of silent truncation; occupancy invariant added |
+| MC-13 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts#collectLivestock` rejects `unit=kg` for milk with `VALIDATION_ERROR` naming `unit: 'lb'` | New MC-13 test; stale `tests/unit/tools/w1b-livestock-tool-fixes.test.ts` test updated to corrected contract | `collect product=milk unit=kg` no longer mints an unsellable kg lot |
+| MC-15 | Medium | Implemented and verified (already in tree) | `engine/livestock-tick-helpers.ts#productUnitsPerHead` no longer scales by `(1-dumpShare)`; `registry-livestock-sales.ts#sellLivestockProduct` applies it once | New tests: accrual equal at 4 C vs 6 C; sale revenue cut 0.4 once (within tolerance) | none beyond prior fix |
+| MC-07 | Low | Implemented and verified | Removed `src/farmbench/engine/dairy-operations.ts#lactationCurveFraction`; updated `lat.md/livestock.md`; removed baseline entry in `scripts/unused-exports-baseline.json` | New MC-07 test asserts export absent and Wood curve at 0/150/305 | Dead export removed; Wood curve is the sole live curve |
+| MC-08 | Low | Implemented and verified (already in tree) | `tools/registry/foundation.ts#herdStatus` and `engine/observe-views.ts` use `coolerForHerdWithTank` | New MC-08 test: default 1.5 in both readouts | none beyond prior fix |
+| MC-09 | Low | Implemented and verified | `engine/observe-alerts.ts#enterpriseAlerts` now `|| !powerAvailable(state)` (new import) | New MC-09 test: power down raises `dairy:<id>:COOLER` with `manage_dairy` | Cooler alert now fires during a power outage |
+| MC-10 | Low | Implemented and verified | `tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` gains `set_milking`, `dry_off` | New MC-10 test | Action enum advertises both live actions |
+| MC-11 | Low | Implemented and verified | `engine/herd-health-programme.ts#runHealthDiagnostic` stamps `componentTestYearIndex`/`componentTestDay` on `kind=scc`; `engine/observe-views.ts` exposes `milk` when stamped; `engine/observe.ts` comment updated | New MC-11 test: diagnostic stamp and observation `milk.testedYearIndex/testedDay` | Component-test date now persists from an SCC diagnostic |
+| MC-12 | Low | Implemented and verified | `engine/dairy-operations.ts#dumpedMilkLossCents` values loss at `MILK_CATALOG_BASE_CENTS_PER_LB` (19 c/lb from livestock catalog) instead of Class III band min | New MC-12 test: 100 lb loss = `100 × 19 × componentMultiplier`; existing dump-loss tests pass | Dump loss now matches the catalogue book basis |
+| MC-14 | Low | Implemented and verified | `tools/registry/observability.ts#milkTest` gains `prerequisite: 'livestock'` and `available` (dairy herd present) | New MC-14 test: availability toggles; no-herd direct call returns `UNKNOWN_ID` | `milk_test` hidden on farms with no dairy herd |
+
+### Verification commands
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-milk-component-scc-farmer.test.ts` | PASS — 20 pass, 0 fail |
+| `timeout 180 bun test tests/unit/equipfixes-dairy.test.ts` | PASS — 6 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/dairy-consequences.test.ts` | PASS — 25 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts` | PASS — 10 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | PASS — 23 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/herd-health-programme.test.ts` | PASS — 12 pass, 0 fail |
+| `timeout 180 bunx biome check <16 touched files>` | PASS — 0 errors (pre-existing warnings only) |
+| `timeout 180 bun run lat check` | Only pre-existing unrelated broken link (`apiary-quality.ts#FORAGE_CUT_NECTAR_WINDOW_DAYS`) |
+
+Known pre-existing unrelated failures observed while verifying (not touched):
+`w1b-livestock-tool-fixes.test.ts` missing `kind` schema key;
+`equipment-bulk-milk-tank.test.ts` BT-04 mortality write-down posting to `losses`;
+`animals-dairy-cow.test.ts` F-10 dry-off refusal; `registry-inventory.test.ts`
+canonical tool-union drift.
+

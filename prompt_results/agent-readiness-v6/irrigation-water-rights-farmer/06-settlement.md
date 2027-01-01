@@ -1,5 +1,9 @@
 # Stage 6 — Settlement
 
+> **Audit snapshot (2026-12-29).** This document preserves the original audit evidence.
+> Remediation status for IRR-01..IRR-11 is in [findings-and-fixes.md](findings-and-fixes.md)
+> (§ Implementation status) and [verification.md](verification.md).
+
 **Scope:** trace irrigation completion into soil water, ET/Ky yield, waterlogging/drainage,
 nutrient uptake, pumping-energy ledger entries, right/well NAV and the eventual graded lot;
 compare sale outlets for identical moisture/quality/lien/delivery gates; verify saved water cannot

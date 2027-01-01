@@ -17,6 +17,30 @@ operator authorization).
 
 ## Verdict
 
+**Fully functional** (remediated 2026-12-31; every open finding implemented and
+covered by a targeted regression test).
+
+- **Technical support: fully functional.** The records/logbook surface is
+  registered, provider-visible, reachable and wired (`file_log_entry`,
+  `get_records_status`, `get_verification_status`, `verify_field`,
+  `record_chain_audit`, `get_chain_audit`, `file_report`, `get_nmp_status`,
+  `get_mmp_status`, `close_program_documents`). Audit readiness is now reachable:
+  chain duties are state-evidenced, traceability is scoped to the enterprises the
+  farm actually operates, record-gap alerts name `file_log_entry` with the
+  work-order id, `get_upcoming_obligations` publishes compliance filing
+  deadlines, `movement_records` derives its application day from persisted
+  movements, `get_records_status.limit` controls both slices, the verification
+  record check requires the agent's own filing (not the scheduler placeholder),
+  and the clean-audit credit settles from any readiness transition, once.
+- **Economic result: the evidence-first edge is now live.** An agent that files
+  its recordable work orders (`file_log_entry` with the bound `workOrderId`) is
+  what clears a verification missing-record gate; a clean season reaches
+  `auditReady === true` and settles the 5,000c clean-audit credit exactly once.
+  Avoided compliance penalties remain up to ~325,000c. (No 365-day runtime probe
+  was run; claims are backed by targeted unit/engine tests, not a seed sweep.)
+
+### Pre-remediation snapshot (before 2026-12-31 fix pass)
+
 **Partially functional** (source-verified; runtime behaviour not re-probed).
 
 - **Technical support: partially functional.** The records/logbook surface is
@@ -26,17 +50,20 @@ operator authorization).
   `get_mmp_status`, `close_program_documents` all resolve to live handlers, and
   the Night sweeps (`sweepComplianceFilings`, `auditComplianceFilings`,
   `sweepMmpDeadlines`) have single live callers. However, the audit-readiness
-  reward path is unreachable (F-38-1): every lifecycle-chain duty across all
-  five chains must be `complete`, and several duties have no state-derived
-  evidence path, so `auditReady` and `cleanAuditCreditCents` are always false/0.
+  reward path was unreachable (F-38-1): every lifecycle-chain duty across all
+  five chains had to be `complete` and several duties had no state-derived
+  evidence path, so `auditReady` and `cleanAuditCreditCents` were always
+  false/0.
 - **Economic result: not established; structurally neutral-to-negative for this
-  persona.** Scheduler completion auto-files every recordable work order
-  (`scheduler/index.ts` → `recordCompletedWorkOrder`), so the agent's manual
-  `file_log_entry` work adds zero coverage and zero score delta (F-38-8). The
-  only priced recordkeeping events are avoided compliance penalties (caps
+  persona.** Scheduler completion auto-filed every recordable work order
+  (`scheduler/index.ts` → `recordCompletedWorkOrder`), so manual
+  `file_log_entry` work added zero coverage and zero score delta (F-38-7). The
+  only priced recordkeeping events were avoided compliance penalties (caps
   75,000c + 100,000c + 150,000c by requirement) and the priced missing-record
-  re-file (3,000c for one finding, 5,000c cap), both of which require no
-  operations-log filing at all in the ordinary path.
+  re-file (3,000c for one finding, 5,000c cap).
+
+The original per-stage assessment is preserved in the stage documents under
+their "Pre-remediation" notes.
 
 ## Report contents
 

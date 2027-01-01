@@ -129,3 +129,33 @@ that exercises enroll → claim → replay → late claim → event claim. No fu
 - A settled claim cannot be replayed (`ALREADY_FILED`) and the ledger stays
   balanced.
 
+## Implementation status (2026-12-31)
+
+All findings F1–F10 are **Implemented and verified**. The tree already carried
+the NCA-01/NCA-04 asset-binding remediation for part of F2 before this pass; the
+remaining gaps were closed here. Files below are relative to the repo root.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — status exposes coverage share / notice window | High | Implemented and verified | `src/farmbench/tools/registry/observe.ts` `get_insurance_status`; `src/farmbench/engine/non-crop-insurance.ts` `nonCropPolicyStatus` | `nonCropPolicies[]` now publishes computed `requiredCents`, `coinsurancePct`, `penaltyFactor`, `claimNoticeDays`, `openLosses[]` and `nextClaimDeadlineDay`. `nonCropPolicyStatus` prices the penalty from the carried sum insured, not `sumInsured` alone. Verified by `tests/unit/engine/noncrop-sales-readiness-v2.test.ts` (F1/F4). |
+| F2 — structure event path / unbound incidents | High | Implemented and verified | `src/farmbench/engine/non-crop-insurance.ts` `deriveNonCropLossCents` (event matching); existing event damage binding in `src/farmbench/engine/events.ts` and incident `assetIds`/`damageWriteDownCents` | Structure events (`fire`/storm damage) now resolve through `damagedAssetIds` + `damageWriteDownCents`; an incident claim requires `assetIds` bound to the policy asset and a positive write-down (NCA-01/NCA-04). Verified by `noncrop-agent-readiness-v6.test.ts` NCA-01/NCA-04 and the F5 event-binding test. No `targetAssetId` field was needed because `damagedAssetIds` is the stricter binding. |
+| F3 — renewal alert names a rejecting tool | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` `namedDeadlines` | `insurance_non_crop_renewal` `enablingTool` changed from `enroll_non_crop_policy` to `renew_non_crop_policy`. Verified by `noncrop-sales-readiness-v2.test.ts` (F3). |
+| F4 — persisted `requiredCents` disagreement | Medium | Implemented and verified | `src/farmbench/tools/registry/insurance.ts` `enroll_non_crop_policy`; `src/farmbench/tools/registry/observe.ts` status | Enrollment now persists and returns `max(1, round(assetValue × 0.8))` when the asset value is known; status overrides any legacy record with `nonCropRequiredCents`. Verified by `noncrop-sales-readiness-v2.test.ts` (F1/F4) and existing NCA-06/NCA-07 tests. |
+| F5 — event argument matched catalog id only | Medium | Implemented and verified | `src/farmbench/engine/non-crop-insurance.ts` `deriveNonCropLossCents` | Matches `event.id === eventId || event.eventId === eventId`; when several active events match, prefers the one targeting or damaging the policy’s asset. Verified by `noncrop-sales-readiness-v2.test.ts` (F5, visible id + catalog id with two competing events). |
+| F6 — incident loss ignored containment/deadline | Medium | Implemented and verified | `src/farmbench/engine/emergency-response.ts` `incidentDocumentedLossCents`; `src/farmbench/engine/non-crop-insurance.ts` `deriveNonCropLossCents` | Documented incident loss now uses the same deadline/containment formula as `advanceIncidentsNight` and is capped at `MAX_UNMITIGATED_LOSSES`; no loss accrues before the response deadline. Stale immediate-claim tests were updated to the new contract. Verified by `noncrop-sales-readiness-v2.test.ts` (F6: early claim `NO_LOSS_RECORD`, 45,000 normal, 33,750 partial containment) and `insurance-rf17-loss-derivation.test.ts`. |
+| F7 — `coinsurancePenaltyFactor` off payout path | Low | Implemented and verified | `src/farmbench/engine/non-crop-insurance.ts` `coinsurancePayoutCents` | `coinsurancePayoutCents` now calls `coinsurancePenaltyFactor(carried, required / 0.8, 0.8)`; one formula on the live payout path. Verified by `noncrop-sales-readiness-v2.test.ts` (F7/F8) and `enh-slice-08b` coinsurance tests. |
+| F8 — `claimNoticeMet` settled argument dead on tool path | Low | Implemented and verified | `src/farmbench/tools/registry/insurance.ts` `nonCropObservedLoss`, `get_non_crop_insurance`, `claim_non_crop_loss` | Both tools compute `alreadySettled` before notice evaluation and pass it into `claimNoticeMet`, so a settled replay quote reports `noticeMet: false`. Verified by `noncrop-sales-readiness-v2.test.ts` (F7/F8). |
+| F9 — same-day same-kind incident ids | Low | Implemented and verified | `src/farmbench/engine/emergency-response.ts` `openIncident` (existing dedupe + suffix loop) | Same-day/same-kind manual opens return the existing incident id and never mint a duplicate row; collisions with a linked event draw a fresh suffixed id. Verified by `noncrop-sales-readiness-v2.test.ts` (F9). |
+| F10 — unreachable `'other'` asset rate | Low | Implemented and verified | `src/farmbench/engine/non-crop-insurance.ts` `NON_CROP_BASE_RATE_PCT`, `nonCropAssetClass`, `nonCropRateForAsset`; stale test in `tests/unit/engine/v3-finance-wiring.test.ts` | Removed the dead `other: 5` rate; `nonCropRateForAsset` throws `RangeError` for uninsurable ids. The stale v3 test was updated to the new contract. Verified by `noncrop-sales-readiness-v2.test.ts` (F9/F10) and `v3-finance-wiring.test.ts`. |
+
+Intentional behavior change: non-crop incident claims no longer pay on the day
+an incident opens. Documented loss accrues only after the incident response
+deadline and is reduced by partial containment, matching the existing Night
+loss posting; stale tests that claimed immediately were updated to claim after
+the deadline.
+
+Environment-limited verification: `bun run types` (`tsc --noEmit`) did not
+finish within a 90-second bounded run on this shared machine and was terminated
+(`SIGTERM`); scoped Bun tests and Biome checks cover every touched file.
+
+

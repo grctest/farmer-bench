@@ -9,19 +9,20 @@ import {
   cancellationPenaltyCents,
   contractorAdjustedRemainingPct,
   contractorAvailableCrewDays,
+  contractorContext,
   contractorPoolCrewDays,
   contractorRemainingCapacityPct,
   contractorWeekQuote,
   nextWeekWithCapacityFor,
 } from '../../../src/farmbench/engine/contractor-capacity.ts';
-import { isCombineHarvestCrop } from '../../../src/farmbench/engine/harvest.ts';
-import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import {
   CONTRACTOR_BOOKING_KIND,
   contractorBookingCancellationCents,
   contractorBookingWorkOrder,
   settleDueContractorBookings,
 } from '../../../src/farmbench/engine/coop-system.ts';
+import { isCombineHarvestCrop } from '../../../src/farmbench/engine/harvest.ts';
+import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import {
@@ -35,8 +36,9 @@ import type {
   FarmState,
   ScheduledItemState,
 } from '../../../src/farmbench/engine/state/types.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { PUBLISHED_CONTRACTOR_SERVICES } from '../../../src/farmbench/tools/registry/advanced-systems.ts';
+import { CONTRACTOR_SERVICES } from '../../../src/farmbench/tools/registry/machinery.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-custom-combine-harvest]]
 const catalog = await loadCatalogBundle();
@@ -431,7 +433,7 @@ describe('CCH-09 observation discloses contractor decision state', () => {
   test('positive: combine-harvest quotes, booking detail and maturity hint are visible', () => {
     const state = { ...withStand('vegetative'), scheduled: [dueBooking()] };
     const view = buildObservation(state, { seed: SEED }).contractor;
-    expect(view.quotes?.combineHarvest?.weeks.length).toBe(8);
+    expect(view.quotes?.combineHarvest?.weeks.length).toBe(9);
     expect(
       view.quotes?.combineHarvest?.nextWeekWithCapacity,
     ).not.toBeUndefined();
@@ -448,7 +450,7 @@ describe('CCH-09 observation discloses contractor decision state', () => {
     const view = buildObservation(starter(), { seed: SEED }).contractor;
     expect(view.bookings.length).toBe(0);
     expect(view.contractorScore).toBe(50);
-    expect(view.quotes?.combineHarvest?.weeks.length).toBe(8);
+    expect(view.quotes?.combineHarvest?.weeks.length).toBe(9);
     expect(JSON.stringify(view)).not.toContain(SEED);
   });
 });
@@ -574,12 +576,14 @@ describe('CCH-M3 / CCH-M4 / CCH-M6 / CCH-M13 contractor authority fixes', () => 
       {},
       { catalog, seed: SEED },
     );
-    const quotes = (market.data as {
-      quotes: {
-        service: string;
-        weeks: { weekIndex: number; quotedRateCents: number }[];
-      }[];
-    }).quotes;
+    const quotes = (
+      market.data as {
+        quotes: {
+          service: string;
+          weeks: { weekIndex: number; quotedRateCents: number }[];
+        }[];
+      }
+    ).quotes;
     const week = quotes
       .find((row) => row.service === 'combine_harvest')
       ?.weeks.find((row) => row.weekIndex === 6);
@@ -779,7 +783,9 @@ describe('CCH-C2 booked harvest of a perennial stand settles instead of forfeiti
       posting?.entries.find((entry) => entry.accountId === 'contractor_expense')
         ?.amountCents,
     ).toBe(140_000);
-    expect(getCounterpartyReputation(next, 'contractor').score).toBe(before + 2);
+    expect(getCounterpartyReputation(next, 'contractor').score).toBe(
+      before + 2,
+    );
     expect(next.scheduled.some((item) => item.id === dueBooking().id)).toBe(
       false,
     );
@@ -803,7 +809,10 @@ describe('CCH-C2 booked harvest of a perennial stand settles instead of forfeiti
       fields: state.fields.map((field) =>
         field.cropStand === undefined
           ? field
-          : { ...field, cropStand: { ...field.cropStand, stage: 'grain_fill' } },
+          : {
+              ...field,
+              cropStand: { ...field.cropStand, stage: 'grain_fill' },
+            },
       ),
     };
     const clock = clockAtTick(203);
@@ -819,5 +828,304 @@ describe('CCH-C2 booked harvest of a perennial stand settles instead of forfeiti
         (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
       ),
     ).toBe(false);
+  });
+});
+
+describe('CH-01/CH-02/CH-05/CH-06 booked harvest parity regressions', () => {
+  test('CH-01 booked harvest defers on an untrafficable field with no charge', () => {
+    const base = withStand();
+    const state: FarmState = {
+      ...base,
+      scheduled: [dueBooking()],
+      fields: base.fields.map((field) => ({
+        ...field,
+        trafficable: false,
+      })),
+    };
+    const clock = clockAtTick(203);
+    const next = settleDueContractorBookings(state, clock, SEED, {
+      crops: catalog.crops,
+      grainHandling: catalog.grainHandling,
+    });
+    expect(next.finance.cashCents).toBe(state.finance.cashCents);
+    expect(next.fields[0]?.cropStand?.stage).toBe('mature');
+    expect(next.scheduled.some((item) => item.id === dueBooking().id)).toBe(
+      true,
+    );
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'FIELD_NOT_TRAFFICABLE' &&
+          notice.id.includes(dueBooking().id),
+      ),
+    ).toBe(true);
+    expect(
+      next.notices.some(
+        (notice) => notice.code === 'CONTRACTOR_BOOKING_SETTLED',
+      ),
+    ).toBe(false);
+  });
+
+  test('CH-01 booked harvest defers outside a dated harvest window', () => {
+    const base = starter();
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing starting field');
+    const stand: CropStand = {
+      ...createCropStand({
+        cropId: 'dry_bean',
+        baseTempC: 10,
+        gddTarget: 1000,
+        plantingDay: 60,
+        plantingYear: 0,
+        populationFactor: 1,
+        seedQuality: 1,
+        soilClassMultiplier: 1,
+        plantingFitness: 1,
+        yieldPotentialPerAcre: 150,
+        yieldUnit: 'lb',
+        valuation: {
+          kind: 'annual',
+          referencePriceCentsPerUnit: 35,
+          harvestCostCentsPerUnit: 20,
+          expectedCutsPerYear: 1,
+          standLifeYears: 1,
+          establishmentCostCentsPerAcre: 0,
+        },
+      }),
+      stage: 'mature',
+      biologicalYieldPerAcre: 150,
+    };
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 200, ticks: (200 - 1) * 4 },
+      fields: [{ ...field, cropStand: stand }],
+      scheduled: [dueBooking({ dueDay: 200 })],
+    };
+    const clock = clockAtTick((200 - 1) * 4 + 3);
+    const next = settleDueContractorBookings(state, clock, SEED, {
+      crops: catalog.crops,
+      grainHandling: catalog.grainHandling,
+    });
+    expect(next.finance.cashCents).toBe(state.finance.cashCents);
+    expect(
+      next.notices.some(
+        (notice) =>
+          notice.code === 'OUTSIDE_HARVEST_WINDOW' &&
+          notice.id.includes(dueBooking().id),
+      ),
+    ).toBe(true);
+    expect(next.fields[0]?.cropStand?.stage).toBe('mature');
+  });
+
+  test('CH-02 booked and immediate contractor harvests price identical combine loss', () => {
+    const immediate = hire(withStand(), {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: 40,
+    });
+    expect(immediate.code).toBe('OK');
+    const bookedState = {
+      ...withStand(),
+      scheduled: [dueBooking({ dueDay: 150 })],
+    };
+    const booked = settleDueContractorBookings(
+      bookedState,
+      clockAtTick((150 - 1) * 4),
+      SEED,
+      { crops: catalog.crops, grainHandling: catalog.grainHandling },
+    );
+    const lotBushels = (state: FarmState) =>
+      state.inventory
+        .filter((lot) => lot.productId === 'corn')
+        .reduce((total, lot) => total + lot.quantity, 0);
+    expect(lotBushels(booked)).toBeCloseTo(lotBushels(immediate.state), 6);
+    expect(
+      (booked.harvestLog?.[0] as { rotorLossPct?: number } | undefined)
+        ?.rotorLossPct,
+    ).toBe(
+      (immediate.state.harvestLog?.[0] as { rotorLossPct?: number } | undefined)
+        ?.rotorLossPct,
+    );
+  });
+
+  test('CH-05 a full grain bin blocks both immediate and booked contractor harvests', () => {
+    const base = withStand();
+    const bin = base.structures.find(
+      (structure) => structure.capacityUnit === 'bu',
+    );
+    if (bin === undefined) throw new Error('no bushel structure');
+    const fullInventory = [
+      ...base.inventory,
+      {
+        id: 'L-TEST-BIN-FULL',
+        productId: 'corn',
+        quantity: bin.capacity,
+        unit: 'bu',
+        valueCents: 460_000,
+        grade: 'US No. 1',
+        moisturePct: 14,
+        storageStructureId: bin.id,
+      },
+    ];
+    const state: FarmState = {
+      ...base,
+      inventory: fullInventory as FarmState['inventory'],
+    };
+    const immediate = hire(state, {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: 40,
+    });
+    expect(immediate.code).toBe('BIN_FULL');
+    expect(immediate.state.finance.cashCents).toBe(state.finance.cashCents);
+    expect(immediate.state.fields[0]?.cropStand?.stage).toBe('mature');
+    const booked = settleDueContractorBookings(
+      { ...state, scheduled: [dueBooking()] },
+      clockAtTick(203),
+      SEED,
+      { crops: catalog.crops, grainHandling: catalog.grainHandling },
+    );
+    expect(booked.finance.cashCents).toBe(state.finance.cashCents);
+    expect(booked.fields[0]?.cropStand?.stage).toBe('mature');
+    expect(
+      booked.notices.some(
+        (notice) =>
+          notice.code === 'BIN_FULL' && notice.id.includes(dueBooking().id),
+      ),
+    ).toBe(true);
+  });
+
+  test('CH-06 booked harvest persists a completed work order', () => {
+    const state = { ...withStand(), scheduled: [dueBooking()] };
+    const next = settleDueContractorBookings(state, clockAtTick(203), SEED, {
+      crops: catalog.crops,
+      grainHandling: catalog.grainHandling,
+    });
+    const order = next.workOrders.find(
+      (candidate) => candidate.id === `WO-CONTRACTOR-${dueBooking().id}`,
+    );
+    expect(order).toBeDefined();
+    expect(order?.status).toBe('complete');
+    expect(order?.operation).toBe('harvest');
+    expect(order?.effectData).toMatchObject({
+      kind: 'harvest_crop',
+      contractorCombine: true,
+    });
+  });
+});
+
+describe('CH-03/CH-04/CH-07/CH-08/CH-09 reporting authority regressions', () => {
+  test('CH-03 observation booking quote uses the booking year', () => {
+    const base = withStand();
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 1, day: 150, ticks: 0 },
+      scheduled: [
+        dueBooking({
+          dueYearIndex: 1,
+          contractorSpec: {
+            service: 'combine_harvest',
+            fieldId: 'F-001',
+            weekIndex: 20,
+            crewDays: 4,
+            acres: 40,
+            endDay: 145,
+            ratePerAcreCents: 3500,
+          },
+        }),
+      ],
+    };
+    const view = buildObservation(state, { seed: SEED }).contractor;
+    const booking = view.bookings[0];
+    const yearQuote = contractorWeekQuote(SEED, 'combine_harvest', 20, 1);
+    const expectedRemaining = contractorAdjustedRemainingPct(
+      yearQuote,
+      contractorContext(state, 'combine_harvest', 20, 1),
+    );
+    expect(booking?.remainingCapacityPct).toBe(expectedRemaining);
+  });
+
+  test('CH-03 observation quote strip matches get_contractor_market', () => {
+    const state = starter();
+    const view = buildObservation(state, { seed: SEED }).contractor;
+    const market = requireTool('get_contractor_market').invoke(
+      state,
+      {},
+      { catalog, seed: SEED },
+    );
+    const marketRow = (
+      market.data as {
+        quotes: {
+          service: string;
+          weeks: { remainingCapacityPct: number; quotedRateCents: number }[];
+        }[];
+      }
+    ).quotes.find((row) => row.service === 'combine_harvest');
+    const observationWeek = view.quotes?.combineHarvest?.weeks[0];
+    expect(observationWeek?.remainingCapacityPct).toBe(
+      marketRow?.weeks[0]?.remainingCapacityPct,
+    );
+    expect(observationWeek?.quotedRateCents).toBe(
+      marketRow?.weeks[0]?.quotedRateCents,
+    );
+  });
+
+  test('CH-04 get_shared_market blocks agree on the same week', () => {
+    const state = starter();
+    const shared = requireTool('get_shared_market').invoke(
+      state,
+      { service: 'combine_harvest' },
+      { catalog, seed: SEED },
+    );
+    const data = shared.data as {
+      contractorCapacity: {
+        service: string;
+        remainingCapacityPct: number;
+        quotedRateCents: number;
+      }[];
+      contractor: {
+        weeks: { remainingCapacityPct: number; quotedRateCents: number }[];
+      };
+    };
+    const capacity = data.contractorCapacity.find(
+      (row) => row.service === 'combine_harvest',
+    );
+    expect(capacity?.remainingCapacityPct).toBe(
+      data.contractor.weeks[0]?.remainingCapacityPct,
+    );
+    expect(capacity?.quotedRateCents).toBe(
+      data.contractor.weeks[0]?.quotedRateCents,
+    );
+  });
+
+  test('CH-07 observation falls back to the run weather seed', () => {
+    const base = starter();
+    const state: FarmState = {
+      ...base,
+      runConfig: { ...(base.runConfig ?? {}), weatherSeed: 'seed-xyz' },
+    };
+    const implicit =
+      buildObservation(state).contractor?.quotes?.combineHarvest?.weeks;
+    const explicit = buildObservation(state, { seed: 'seed-xyz' }).contractor
+      ?.quotes?.combineHarvest?.weeks;
+    expect(implicit?.map((week) => week.quotedRateCents)).toEqual(
+      explicit?.map((week) => week.quotedRateCents),
+    );
+  });
+
+  test('CH-08 CONTRACTOR_SERVICES delegates to CONTRACTOR_SERVICE_IDS', () => {
+    expect([...CONTRACTOR_SERVICES]).toEqual([...CONTRACTOR_SERVICE_IDS]);
+  });
+
+  test('CH-09 the tenth week is outside the nine-week booking horizon', () => {
+    const state = starter();
+    const beyond = hire(state, {
+      service: 'combine_harvest',
+      fieldId: 'F-001',
+      acres: 40,
+      startDay: 1 + 9 * 7,
+    });
+    expect(beyond.code).toBe('CONTRACTOR_UNAVAILABLE');
+    expect((beyond.data as { horizonEndWeek: number }).horizonEndWeek).toBe(9);
   });
 });

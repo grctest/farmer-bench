@@ -4,11 +4,15 @@ Audit of `prompts/extra-prompts/interaction/03-capacity-rebind-farmer.md` agains
 
 ## Verdict
 
-**Pass on the core mechanism; four primary agent-readiness defects and no year-scale proof.**
+**All nine audit findings are implemented and verified (post-implementation update, 2026-12-31).** The original audit verdict below is preserved for history.
 
-`capacityResourcesForState` and `phaseCapacity` are recomputed from live state on every scheduler tick, and a fixed-seed `--seed 1` probe shows the same morning window dispatching 2 till orders and progressing both after hiring a qualified hand and buying a second tractor/implement, versus 1 order on the baseline farm. Capacity growth is live, not a session snapshot, and `DEFAULT_CAPACITY_RESOURCES` is a fallback only.
+Capacity rebinding works on the live path: `capacityResourcesForState` and `phaseCapacity` are recomputed from live state on every scheduler tick, and a fixed-seed `--seed 1` test shows the same morning window dispatching 2 till orders and progressing both after hiring a qualified hand and buying a second tractor/implement, versus 1 order on the baseline farm. Capacity growth is live, not a session snapshot, and `DEFAULT_CAPACITY_RESOURCES` is a fallback only.
 
-What an AI agent cannot rely on: (1) `get_observation` counts yard-only construct machines as field machine slots while `get_action_capacity` and dispatch do not; (2) the documented `governingConstraint` / `capacityTruthView` explanation has no live tool or UI caller; (3) a newly hired hand is advertised as schedulable crew (`schedulableCrew: 2`) before the agent pays for the specialty, equipment-training exam and PPE that actually let it bind a machine order; (4) the first freezing Night lays up every idle machine, so a day-1 purchase silently becomes `MACHINE_LAID_UP` the next morning unless bound or unlaid.
+The four primary agent-readiness defects identified on 2026-12-29 are now fixed on the public surface: observation and action capacity both use the equipment catalog (F-01); `get_action_capacity` and the observation capacity slice publish `bindingConstraint` plus per-order `governingConstraints` from `capacityTruthView` (F-02); `get_action_capacity` publishes `qualifiedCrewByOperation` and `hire_worker` returns the missing qualification gates with enabling tools (F-03); and `get_action_capacity` publishes `powerUnitSlots` and a `layUpWindow` block with `laidUpMachines` and `daysUntilFreeze`, while the observation slice also publishes `laidUpMachines` (F-04, F-06). `start_work_order` names `enablingTool: 'activate_work_order'` (F-05), `activate_work_order` accepts snake-case `attachment_id` (F-07), `lat.md` no longer describes `DEFAULT_CAPACITY_RESOURCES` as a floor (F-08), and a deterministic reduced-horizon capacity-expansion regression test covers the purchase/hire/qualify/dispatch/settlement path (F-09).
+
+See [findings-and-fixes.md](findings-and-fixes.md) for per-finding implementation status and [verification.md](verification.md) for the exact post-fix commands and results.
+
+**Original audit verdict (2026-12-29):** Pass on the core mechanism; four primary agent-readiness defects and no year-scale proof.
 
 ## Stage summary
 

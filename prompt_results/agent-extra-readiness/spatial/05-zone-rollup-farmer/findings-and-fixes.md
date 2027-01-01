@@ -25,3 +25,25 @@ output in `probes/`.
 - No `prior/` or pre-existing `probes/` directory existed in this folder; `probes/` was created for this pass.
 - No full 365-day live dispatcher year was run (see [verification.md](verification.md)).
 
+
+## Implementation status (post-fix, verified)
+
+All five findings are enforced in the current tree; the original audit notes above
+are retained as the pre-fix record. Fresh fixed-seed evidence is in
+`probes/*.fixed.out` and `probes/probe-05-zoned-rollup-calibration.seed1.out`.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Medium | **Implemented and verified** (current tree) | `src/farmbench/engine/observe.ts#observationGridBlock` / `Observation.grid`; `src/farmbench/tools/registry/observability.ts` (`get_zone_detail` reads `state.gridQuality?.fields[field.id]` and publishes per-zone `qDay`); `src/farmbench/tools/registry/grid.ts#settledQualitySummary` / `gridStatus` prefers `state.gridQuality` over `lastGridTickStats` | New test `tests/unit/engine/zone-rollup-readiness.test.ts` "observation projects the persisted grid quality seam" (passes); `probes/probe-01-orientation.seed1.fixed.out` (pre-tick observation has no close yet, expected); `probes/probe-03-live-zone-nav.seed1.fixed.out` (grid tool exposes `qDayByZone` from settled state). |
+| F-02 | Medium | **Implemented and verified** | `src/farmbench/engine/realism/zone-nav.ts#zoneGridQualityFactor` extracted and shared; `src/farmbench/engine/zone-observability.ts#zoneGrowingLines` / `zoneGrowingValueCents` now applies the same zone quality factor and valuation fallback as `zoneCropValues` | New tests "zone NAV lines apply the same grid quality factor as scored growingCrops" and "lowering the large zone qDay moves NAV more than lowering the small zone" (pass); `probes/probe-03-live-zone-nav.seed1.fixed.out`: `breakdownMatchesScoredTotal: true`, zone lines sum = scored `growingCrops` for flat/big-zone-low/small-zone-low. |
+| F-03 | Low | **Implemented and verified** (current tree) | `src/farmbench/engine/spatial/kernels.ts#closeDayCell` calls `qDayForCell`; `lat.md/spatial-internals.md#Cell nutrient and spray health` cites the shared path | New parity test "the live close delegates to the published qDayForCell helper" (passes); `probes/probe-02-rollup-weighted.seed1.fixed.out` rerun. |
+| F-04 | Low | **Implemented and verified** | `src/farmbench/engine/crop-zones.ts#describeManagementZoneSeam` now returns `scalars: rollupZoneScalars(field.zones)`; `src/farmbench/tools/registry/advanced-systems.ts` `define_management_zones` response now includes `scalars` | New test "management zone seam exposes the acreage-weighted scalar rollup" (27/3 ac @ 0.2/1.0 → 0.28, passes); `probes/probe-01-orientation.seed1.fixed.out` shows `exposesScalars: true`. |
+| F-05 | Low | **Implemented and verified (short-horizon calibration; full-year artifact landscape-limited)** | Added `probes/probe-05-zoned-rollup-calibration.seed1.ts/.out` (seed 1, uneven 30/10 ac, live dispatcher, records final `qDayByZone` and zone NAV, asserts zone-line reconciliation). Documented that the committed reference year remains standard/unzoned and is not regenerated under the task's compute guardrail. | `probes/probe-05-zoned-rollup-calibration.seed1.out`: seed 1, uneven 30/10, `qDayByZone` recorded, `growingCrops: 99`, `zoneLinesSum: 99`, `zoneLinesReconcile: true`. A 365-day live reference-year run is explicitly out of scope for this environment (hard compute guardrail; prior audit measured 5 days ≈ 28 s via dispatcher). |
+
+### Intentional behavior changes
+
+- `get_nav_breakdown` zone lines now include the settled grid quality factor, so
+  the audit split reconciles exactly to `components.growingCrops` on gridded runs.
+- `describeManagementZoneSeam` / `get_management_zones` and
+  `define_management_zones` now expose `scalars` (the acreage-weighted zone
+  rollup previously computed and dropped).

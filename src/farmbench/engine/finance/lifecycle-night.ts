@@ -35,10 +35,17 @@ export function financialLifecyclesNight(
     ...(ctx.ecosystemPrograms === undefined
       ? {}
       : { ecosystemPrograms: ctx.ecosystemPrograms }),
+    ...(ctx.landAuctions === undefined
+      ? {}
+      : { landAuctions: ctx.landAuctions }),
   }).state;
 }
 
-/** Advances T7 disposal compounding for this Night (realism-gated inside). */
+/**
+ * Advances T7 disposal compounding for this Night. Runs by default in every
+ * ruleset; `extendedSystems.enableDisposalCompounding === false` is the only
+ * opt-out.
+ */
 export function disposalCompoundingNight(
   state: FarmState,
   ctx: FinanceNightContext,

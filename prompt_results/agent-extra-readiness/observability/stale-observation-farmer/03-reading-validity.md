@@ -66,3 +66,10 @@ shown.
 revisit band, persisted with its year, and published to the agent as a full
 dated expiry with a day count.
 
+
+
+## Post-fix status (2026-12-31)
+
+F4 is fixed: `imageryExpiry` infers the next crop year for legacy records with
+no `validUntilYearIndex` when `validUntilDay < orderedDay`. Probe-02 post-fix
+and the new unit test confirm `{yearIndex: 1, day: 10}` fresh at day 361.

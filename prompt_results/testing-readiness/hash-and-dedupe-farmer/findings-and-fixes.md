@@ -109,3 +109,27 @@ Each finding needs a positive and a negative regression scenario in the source t
 the fixed-seed probe described in [verification.md](verification.md) exercises the current
 behaviour end to end.
 
+
+## Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree. All five findings are
+closed in code; no finding remains blocked, and no golden hash or reference artifact was
+regenerated.
+
+| Id | Severity | Status | Files/symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/persistence/migrations.ts` (v12 schema), `src/farmbench/persistence/run-store.ts#dedupeSnapshotRows`, `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` | `bun test tests/unit/persistence/phase-journal-replay.test.ts` → `snapshot dedupe uniqueness > writeSnapshot is idempotent and the dedupe index rejects duplicates` passes; probe `/tmp/probe-hash-dedupe.ts` → `dedupeSameId: true`, `rawDuplicateRejected: true` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#cachedObservation` (verification gate), JSDoc; `lat.md/runner-internals.md#Observation and result caching`; `lat.md/design-decisions.md#Determinism first` | `bun test tests/unit/engine/observe-cache.test.ts` → `positive: a replaced state object yields a fresh view`, `negative: in-place mutation with verification enabled throws`; probe `/tmp/probe-obs-verify.ts` → `observationVerifyThrows: true`; existing `navSnapshot` gate already verified |
+| F-03 | Low | Implemented and verified | `src/farmbench/core/canonical.ts#canonicalHashCached` JSDoc documents the `FARMBENCH_VERIFY_CACHE=1` opt-in | `bun test tests/unit/core/canonical.test.ts` → `canonicalHashCached mutation contract` (unchanged read stable, in-place edit with flag throws `CanonicalCacheMutationError`, default stale digest documented); probe `/tmp/probe-hash-dedupe.ts` → `canonicalCachedVerifyThrows: true` |
+| F-04 | Info | Implemented and verified | New `tests/unit/validity/state-identity.test.ts` | `bun test tests/unit/validity/state-identity.test.ts` passes (`canonical` = facade `stateHash`, `rawSha256` = raw SHA-256 of canonical bytes, families distinct, surfaces declare families); probe `/tmp/probe-hash-dedupe.ts` → `identity.canonical==stateHash: true`, `identity.rawSha256!=canonical: true` |
+| F-05 | Info | Implemented and verified | `lat.md/runner-internals.md#Observation and result caching` now names the live caches and states `observability.ts#applyAgentObservability` is a stateless projection | `bun run lat check` reports no error for the touched `lat.md` files (pre-existing repo-wide errors unchanged) |
+
+### Intentional behavior changes
+
+- F-02: `cachedObservation` cache hits now rebuild and compare tick/day/phase/cash/NAV when
+  `FARMBENCH_VERIFY_CACHE=1`, throwing `CanonicalCacheMutationError` on in-place drift. Default
+  (flag unset) behavior and all default hashes are unchanged.
+- F-01: the `(run_id, tick, state_hash)` index is unique; migration v12 deletes duplicate rows
+  (keeping `MIN(id)`) before creating the unique index so legacy stores upgrade cleanly.
+  `writeSnapshotImpl` uses `INSERT ... ON CONFLICT DO NOTHING` and re-reads the existing id.
+- F-03/F-04/F-05 are documentation/test-only; no runtime behavior change.

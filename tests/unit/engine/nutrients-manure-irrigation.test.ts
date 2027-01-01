@@ -217,7 +217,7 @@ describe('manure/organic/legume credits in the MRTN band', () => {
     // The world tick (with its invariant gate) survives the cut record.
     const next = runTick(session.run.state, [createAgronomySystem(10)], {
       seed: 'chunk-b-manure-record',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(
       next.extendedSystems?.compliance?.manureApplicationRecords,
     ).toHaveLength(1);
@@ -820,7 +820,7 @@ describe('winterisation with teeth', () => {
     const cashBefore = skipped.finance.cashCents;
     const burst = runTick(skipped, [createAgronomySystem(10)], {
       seed: 'chunk-b-burst-night',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(burst.notices.some((notice) => notice.code === 'BURST_PIPE')).toBe(
       true,
     );
@@ -869,7 +869,7 @@ describe('winterisation with teeth', () => {
       },
       [createAgronomySystem(10)],
       { seed: 'chunk-b-burst-night' },
-    );
+    undefined, { allowPartialSystems: true });
     expect(calm.notices.some((notice) => notice.code === 'BURST_PIPE')).toBe(
       false,
     );
@@ -886,7 +886,7 @@ describe('winterisation with teeth', () => {
     }));
     const once = runTick(skipped, [createAgronomySystem(10)], {
       seed: 'chunk-b-burst-once',
-    });
+    }, undefined, { allowPartialSystems: true });
     const bursts = once.notices.filter(
       (notice) => notice.code === 'BURST_PIPE',
     );
@@ -894,7 +894,7 @@ describe('winterisation with teeth', () => {
     // A second freeze the same year finds the notice and posts nothing more.
     const twice = runTick(once, [createAgronomySystem(10)], {
       seed: 'chunk-b-burst-once',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(
       twice.notices.filter((notice) => notice.code === 'BURST_PIPE'),
     ).toHaveLength(1);

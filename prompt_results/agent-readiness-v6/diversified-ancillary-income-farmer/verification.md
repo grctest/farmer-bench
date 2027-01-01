@@ -125,3 +125,60 @@ Result summary:
 - New finding from probes: F18-09 (Critical, agritourism cap-exhaustion `HARNESS_ERROR`)
 - Source, test, catalog, configuration and `lat.md/` files modified: none
 
+---
+
+## Implementation verification (2026-12-31)
+
+Remediation of F18-02 .. F18-09 was verified with narrow, per-file runs (no full suite, no builds, no golden regeneration).
+
+### Regression suite
+
+```
+bun test tests/unit/engine/v6-diversified-ancillary-fixes.test.ts
+# 15 pass / 0 fail (F18-02, F18-03, F18-04, F18-05, F18-06, F18-07, F18-08, F18-09)
+```
+
+### Touched and re-run suites
+
+| File | Result |
+|---|---|
+| `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` | 15 pass / 0 fail |
+| `tests/unit/engine/diversified-enterprises.test.ts` | 5 pass / 1 pre-existing fail (`INSUFFICIENT_CASH` legacy alias) |
+| `tests/unit/engine/p1-ancillary-income.test.ts` | 2 pass / 0 fail |
+| `tests/energy-settlement.test.ts` + `tests/unit/engine/enh-energy-lifecycle.test.ts` | 11 pass / 0 fail |
+| `tests/unit/engine/enh-energy-structure-sale.test.ts` | 3 pass / 0 fail |
+| `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` | 11 pass / 1 pre-existing fail |
+| `tests/unit/engine/p1-settlement-economy.test.ts` | 4 pass / 1 pre-existing fail |
+| `tests/unit/tools/tier0-money-exploits.test.ts` | 4 pass / 0 fail |
+| `tests/unit/engine/solar-radiation-readiness.test.ts` | 13 pass / 0 fail |
+| `tests/unit/engine/enh-power-continuity.test.ts` | 8 pass / 0 fail |
+| `tests/unit/engine/p1-enterprise-arbitration.test.ts` | 7 pass / 3 pre-existing fails |
+| `tests/unit/engine/waste-rumour-ancillary.test.ts` | 10 pass / 1 pre-existing fail |
+| `tests/unit/engine/custom-hire-operator-tools.test.ts` | 7 pass / 0 fail |
+| `tests/unit/engine/wave-i-certifications-programs.test.ts` | 9 pass / 3 pre-existing fails |
+| `tests/unit/engine/a3-seed-rates.test.ts` + `tests/unit/energy-fixes-weather.test.ts` | 13 pass / 1 pre-existing fail |
+| `tests/unit/energy-fixes-export.test.ts` | 5 pass / 1 pre-existing fail |
+| `tests/unit/engine/weather-damage-to-panels-farmer.test.ts` + `tests/unit/engine/w8-environmental-readiness.test.ts` | 22 pass / 1 pre-existing fail |
+| `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` + others | see above |
+
+Pre-existing workspace failures (other in-flight work, unrelated to F18-02..F18-09): `tool-codes.ts` legacy alias `INSUFFICIENT_FUNDS → INSUFFICIENT_CASH`, `post_custom_offer` rejecting caller `rateCents`/`units` (`VALIDATION_ERROR`), `settle_power_export` spoofed-price validation, a value-added-processing value expectation, an event-catalog dormant-probability check, a till domain-rejection check, and contractor/community renegotiation checks.
+
+### Probe reruns (seed `1`, in-memory, public dispatcher)
+
+| Probe | Observed after the fix |
+|---|---|
+| `probes/probe-18-agritourism.ts` | `SPLIT_CALL_NO_POLICY` second call now `INSURANCE_REQUIRED` (25 daily heads, no policy); `PHASE_CAP_AFTERNOON` returns `OK:0` instead of `HARNESS_ERROR`; `HARVEST_DINNER_BAND` 24 → `CAPACITY_EXCEEDED`, 19 → `OK` |
+| `probes/probe-18-ancillary.ts` | `OWNER_HOUR_BUDGET`: a 4 h call after 7.92 h agritourism is `CAPACITY_EXCEEDED` with `remainingOwnerHours: 2.083`; `WAGE_PATH_CAPS` writes `workedHoursToday: 4` |
+| `probes/probe-18-biogas.ts` | `SETTLE_SAME_DAY` (day 95) now `NOT_DUE` with `settlementDueDay: 365`; retirement reports `strandedDigestateKg` / `strandedDigestateCents` |
+| `probes/probe-18-field-to-energy.ts` | whole-field conversion at opening cash returns `INSUFFICIENT_CASH`; the 1-acre staged path no longer exists (F18-03 intentional behavior change) |
+
+### Formatting
+
+```
+bunx biome check <touched source and test files>   # 0 errors; pre-existing noShadow warnings only
+```
+
+### lat.md
+
+`lat.md/enterprise-economics.md` updated (daily cumulative agritourism cover gate, whole-field conversion and `requestedAcres`, shared owner-hour budget in `record_ancillary_income`, biogas `NOT_DUE` gate and year-end Night pass). `bun run lat-coverage` was run and reports only pre-existing repository-wide findings (367 unanchored tests, duplicate `@lat` targets) — the new test file carries an `@lat` citation and is not listed.
+

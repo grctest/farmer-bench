@@ -149,7 +149,34 @@ export function potassiumRecommendationKgHa(soilTestKgHa: number): number {
   if (soilTestKgHa < 220) return 8;
   return 0;
 }
-/** Lime needed to move pH toward a crop target using a buffer-pH style curve. */
+/** Soil pH agricultural lime moves toward; above it lime is wasted. */
+export const LIME_NEUTRAL_PH = 6.8;
+
+/** Published accepted band for a caller-supplied lime `targetPh`. */
+export const LIME_TARGET_PH_BAND = { min: 4.5, max: 8.5 } as const;
+/** Published accepted band for a caller-supplied `bufferPh`. */
+export const LIME_BUFFER_PH_BAND = { min: 0, max: 8 } as const;
+
+/**
+ * Published lime pH response: pH moves toward `LIME_NEUTRAL_PH` by
+ * `min(1, tonsPerAcre / 2)` (full incorporation credit), capped at pH 8.5.
+ * This is the single authority shared by `applyLime`, the recommendation
+ * curve and the advisory projection.
+ */
+export function limePhResponse(ph: number, tonsPerAcre: number): number {
+  if (!Number.isFinite(ph) || !Number.isFinite(tonsPerAcre)) {
+    throw new RangeError('lime pH inputs must be finite');
+  }
+  const shift = Math.max(0, Math.min(1, tonsPerAcre / 2));
+  return Math.min(8.5, ph + (LIME_NEUTRAL_PH - ph) * shift);
+}
+
+/**
+ * Lime needed to reach `targetPh` using the inverse of the published
+ * `limePhResponse` curve. The buffer factor (1..2) scales for buffer capacity,
+ * so the recommended rate reaches at least the requested target (capped at the
+ * neutral ceiling) instead of stopping partway.
+ */
 export function limeRecommendationTonsPerAcre(input: {
   readonly ph: number;
   readonly targetPh: number;
@@ -160,14 +187,23 @@ export function limeRecommendationTonsPerAcre(input: {
   }
   if (input.ph >= input.targetPh) return 0;
   const buffer = Math.max(0, Math.min(1, (input.bufferPh ?? 6.8) / 8));
-  const gap = input.targetPh - input.ph;
-  return Math.round(gap * (1 + buffer) * 2 * 100) / 100;
+  const ceiling = Math.max(LIME_NEUTRAL_PH, input.ph);
+  if (ceiling <= input.ph) return 0;
+  const shift = Math.min(
+    1,
+    Math.max(
+      0,
+      (Math.min(input.targetPh, ceiling) - input.ph) / (ceiling - input.ph),
+    ),
+  );
+  return Math.round(shift * (1 + buffer) * 2 * 100) / 100;
 }
 export interface ZoneLimeRecommendation {
   readonly zoneId: string;
   readonly acres: number;
   readonly tonsPerAcre: number;
   readonly totalTons: number;
+  readonly expectedPh: number;
 }
 
 export function limeRecommendationsByZone(input: {
@@ -189,6 +225,10 @@ export function limeRecommendationsByZone(input: {
       acres: zone.acres,
       tonsPerAcre,
       totalTons: Math.round(tonsPerAcre * zone.acres * 1000) / 1000,
+      expectedPh:
+        tonsPerAcre > 0
+          ? Math.round(limePhResponse(zone.ph, tonsPerAcre) * 100) / 100
+          : zone.ph,
     };
   });
   return {

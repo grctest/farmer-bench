@@ -45,3 +45,7 @@
 - F102-10 (Low): schema omits a `required` list / required `fieldId`/`cropId`/`cells`; rejected only at handler time.
 - F102-03/F102-06: the `MAX_TRANSPLANT_CELLS` cap interacts fatally with the zoned population floor and leaves the per-acre plug cost non-viable for most crops.
 
+
+## Post-remediation status (2026-12-31)
+
+The findings touching this stage (F102-02 through F102-11) are implemented and verified; see `findings-and-fixes.md` → "Implementation status" for changed symbols and test evidence. The stage verdict above is preserved as the original pre-remediation snapshot.

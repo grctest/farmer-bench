@@ -2,6 +2,10 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createLogger } from '../src/farmbench/logging.ts';
+import {
+  assertCapabilitiesDenied,
+  measureLiveToolBoundary,
+} from '../src/farmbench/validity/capabilities.ts';
 
 export type SecuritySeverity = 'high' | 'medium' | 'low';
 
@@ -79,6 +83,27 @@ export async function auditSecurity(
   const dependencyCount = auditLockfile(lock, packageJson, findings);
   auditDependencyPins(packageJson, findings);
   auditRedaction(findings);
+  // The V9 capability probes and declared tool allowlist run on every
+  // pre-release security audit: a reachable forbidden capability or an
+  // exposed tool outside the committed allowlist is a high finding here, not
+  // only inside the collection report.
+  try {
+    assertCapabilitiesDenied();
+  } catch (error) {
+    findings.push({
+      id: 'v9-capability-boundary',
+      severity: 'high',
+      message: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const boundary = measureLiveToolBoundary();
+  if (!boundary.declaredToolsOnly) {
+    findings.push({
+      id: 'v9-tool-allowlist-drift',
+      severity: 'high',
+      message: `exposed tools outside the committed allowlist: undeclared=[${boundary.undeclared.join(', ')}] missing=[${boundary.missing.join(', ')}]`,
+    });
+  }
 
   findings.sort((left, right) =>
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0,

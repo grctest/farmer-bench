@@ -3,6 +3,8 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { calibrationOverdue } from '../../../src/farmbench/engine/calibration.ts';
+import { fuelDeliveryCostCents } from '../../../src/farmbench/engine/fuel-pricing.ts';
 import { machineryLeaseNight } from '../../../src/farmbench/engine/finance/obligations-night.ts';
 import {
   advanceForageNight,
@@ -13,16 +15,22 @@ import {
   forageBaleBlockedNotice,
   forageBaleQualityFactor,
   forageCutWindow,
+  forageForecastDays,
   isForageBaleBlockedResult,
 } from '../../../src/farmbench/engine/forage.ts';
 import {
+  checkMachineConfigure,
   GROUNDED_CONDITION,
+  machineSaleQuoteCents,
   machineWorkRateFactor,
   withRecomputedResale,
 } from '../../../src/farmbench/engine/machinery.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/index.ts';
+import {
+  createSchedulerSystem,
+  requeueBlockedWorkOrder,
+} from '../../../src/farmbench/engine/scheduler/index.ts';
 import { machineCapabilityVerdict } from '../../../src/farmbench/engine/scheduler/machine-capability.ts';
 import {
   activateWorkOrder,
@@ -33,7 +41,6 @@ import {
 import type { MachineState } from '../../../src/farmbench/engine/state/land-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
-import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import { createOperationWorkOrder } from '../../../src/farmbench/tools/registry-work-orders.ts';
 
@@ -308,15 +315,41 @@ describe('BALER-010 bale intake is capacity-gated', () => {
 });
 
 describe('BALER-011 the cut-window helper has a live status consumer', () => {
+  /** Three dry days with a drying rate that reaches the safe bale band. */
+  const dryForecast = [1, 2, 3].map(() => ({
+    tMaxC: 26,
+    tMinC: 12,
+    relativeHumidityPct: 40,
+    precipMm: 0,
+  }));
+
+  /** First seeded day whose live forecast is dry enough to cut, so the
+   *  status read is asserted against the same weather authority it reads. */
+  function firstDryDay(): number {
+    for (let day = 1; day <= 360; day += 1) {
+      if (forageCutWindow(forageForecastDays(SEED, day)).canCut) return day;
+    }
+    throw new Error('no dry cut day in the seeded year');
+  }
+
+  /** First seeded day whose live forecast carries rain inside the window. */
+  function firstWetDay(): number {
+    for (let day = 1; day <= 360; day += 1) {
+      if (forageCutWindow(forageForecastDays(SEED, day)).rainRiskDays > 0) {
+        return day;
+      }
+    }
+    throw new Error('no wet cut day in the seeded year');
+  }
+
   test('positive: three dry forecast days advise cutting with an enabling tool', () => {
     const state = baseState();
-    const forecast = [15, 16, 17].map((day) => dailyWeather(SEED, day));
-    expect(forageCutWindow(forecast).canCut).toBe(true);
+    expect(forageCutWindow(dryForecast).canCut).toBe(true);
     const tool = findTool('manage_forage');
     if (tool === undefined) throw new Error('manage_forage missing');
     const staged = withWindrow(state, 24);
     const result = tool.invoke(
-      { ...staged, clock: { ...staged.clock, day: 15 } },
+      { ...staged, clock: { ...staged.clock, day: firstDryDay() } },
       { action: 'status' },
       { seed: SEED, catalog },
     );
@@ -328,13 +361,18 @@ describe('BALER-011 the cut-window helper has a live status consumer', () => {
   });
 
   test('negative: rain in the window defers mowing; no windrow emits no advice', () => {
-    const forecast = [1, 2, 3].map((day) => dailyWeather(SEED, day));
+    const forecast = [1, 2, 3].map(() => ({
+      tMaxC: 22,
+      tMinC: 10,
+      relativeHumidityPct: 80,
+      precipMm: 6,
+    }));
     expect(forageCutWindow(forecast).canCut).toBe(false);
     const tool = findTool('manage_forage');
     if (tool === undefined) throw new Error('manage_forage missing');
     const staged = withWindrow(baseState(), 24);
     const rainy = tool.invoke(
-      { ...staged, clock: { ...staged.clock, day: 1 } },
+      { ...staged, clock: { ...staged.clock, day: firstWetDay() } },
       { action: 'status' },
       { seed: SEED, catalog },
     );
@@ -344,7 +382,7 @@ describe('BALER-011 the cut-window helper has a live status consumer', () => {
       { action: 'status' },
       { seed: SEED },
     );
-    expect(dataOf(empty)['cutWindow']).toBeUndefined();
+    expect(dataOf(empty)['windrows']).toHaveLength(0);
   });
 });
 
@@ -366,7 +404,7 @@ describe('BALER-012 generic bale work orders need the forage enabling tool', () 
   test('positive: manage_forage schedule supplies the forage_field plan', () => {
     const tool = findTool('manage_forage');
     if (tool === undefined) throw new Error('manage_forage missing');
-    const state = baseState();
+    const state = withWindrow(baseState(), 16, 'ready');
     const result = tool.invoke(
       state,
       {
@@ -484,7 +522,7 @@ describe('BALER-016/017/018 published schemas and intents', () => {
     expect(machineWorkRateFactor(GROUNDED_CONDITION)).toBe(0.8);
     expect(machineWorkRateFactor(GROUNDED_CONDITION - 1)).toBe(0);
     expect(source('engine/machinery.ts')).toContain(
-      'has rate 0 — it cannot progress at all',
+      'and 0 below `GROUNDED_CONDITION`',
     );
   });
 
@@ -632,8 +670,8 @@ describe('BALER-004/005/006/007/008 already-applied fixes stay covered', () => {
   });
 });
 
-describe('BALER-002 hired baling mints one lot through the forage writer', () => {
-  test('positive: a hired bale on a ready windrow mints a lot and consumes the windrow', () => {
+describe('BALER-002 hired baling settles the windrow into a real bale lot', () => {
+  test('positive: a hired bale mints the provenance lot and hay row for one locked cost', () => {
     const seeded = withWindrow(baseState(), 18);
     const field = seeded.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -651,29 +689,43 @@ describe('BALER-002 hired baling mints one lot through the forage writer', () =>
       { seed: SEED, catalog },
     );
     expect(hired.code).toBe('OK');
+    expect(dataOf(hired)['recordedOnly']).toBe(false);
+    expect(dataOf(hired)['effect']).toBe('baled');
     const lots = hired.state.extendedSystems?.forage?.lots ?? [];
     expect(lots).toHaveLength(1);
+    expect(dataOf(hired)['baleLotId']).toBe(lots[0]?.id);
     expect(hired.state.extendedSystems?.forage?.fields[0]?.status).toBe(
       'baled',
     );
-    expect(dataOf(hired)['baleLotId']).toBe(lots[0]?.id);
     expect(
-      hired.state.inventory.some((item) => item.id === lots[0]?.inventoryLotId),
+      hired.state.inventory.some(
+        (item) =>
+          item.id === lots[0]?.inventoryLotId && item.productId === 'hay',
+      ),
     ).toBe(true);
+    // No owned machine is worn or fuelled by a contractor pass.
     expect(hired.state.machinery.machines).toEqual(base.machinery.machines);
+    expect(hired.state.finance.cashCents).toBeLessThan(base.finance.cashCents);
     const fresh = hired.state.ledger.postings.slice(
       base.ledger.postings.length,
     );
+    // One contractor charge plus the storage cost the forage lot posts.
+    expect(
+      fresh.some((posting) => posting.memo.includes('Contractor baling')),
+    ).toBe(true);
+    expect(
+      fresh.some((posting) => posting.memo.includes('Forage storage')),
+    ).toBe(true);
+    expect(fresh).toHaveLength(2);
     expect(
       fresh.every(
         (posting) =>
           !posting.entries.some((entry) => entry.accountId === 'other_income'),
       ),
     ).toBe(true);
-    expect(hired.state.finance.cashCents).toBeLessThan(base.finance.cashCents);
   });
 
-  test('negative: a hire with no windrow stays recorded-only', () => {
+  test('negative: a hire with no windrow is refused and charges nothing', () => {
     const base = baseState();
     const field = base.fields[0];
     if (field === undefined) throw new Error('missing field');
@@ -684,10 +736,13 @@ describe('BALER-002 hired baling mints one lot through the forage writer', () =>
       { service: 'baling', fieldId: field.id, acres: 2 },
       { seed: SEED, catalog },
     );
-    expect(hired.code).toBe('OK');
+    expect(hired.code).toBe('PREREQUISITE');
+    expect(dataOf(hired)['enablingTool']).toBe('manage_forage');
     expect(hired.state.extendedSystems?.forage?.lots ?? []).toHaveLength(0);
-    expect(dataOf(hired)['effect']).toBe('recorded');
-    expect(dataOf(hired)['baleLotId']).toBeUndefined();
+    expect(hired.state.finance.cashCents).toBe(base.finance.cashCents);
+    expect(hired.state.ledger.postings).toHaveLength(
+      base.ledger.postings.length,
+    );
   });
 });
 
@@ -758,6 +813,16 @@ describe('BALER-019 a blocked bale returns to resumable with one cost reversal',
 
     const full: FarmState = {
       ...base,
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-FORAGE-FULL',
+          productId: 'hay',
+          quantity: FORAGE_STORAGE_CAPACITY_KG.barn,
+          unit: 'kg',
+          valueCents: FORAGE_STORAGE_CAPACITY_KG.barn * 18,
+        },
+      ],
       extendedSystems: {
         ...base.extendedSystems,
         forage: {
@@ -819,7 +884,9 @@ describe('BALER-019 a blocked bale returns to resumable with one cost reversal',
     });
     let current: FarmState = { ...full, workOrders: [order] };
     for (let tickIndex = 0; tickIndex < 4; tickIndex += 1) {
-      current = runTick(current, [scheduler], { seed: SEED });
+      current = runTick(current, [scheduler], { seed: SEED }, undefined, {
+        allowPartialSystems: true,
+      });
       const settled = current.workOrders.find(
         (candidate) => candidate.id === order.id,
       );
@@ -853,5 +920,256 @@ describe('BALER-019 a blocked bale returns to resumable with one cost reversal',
         amountCents: entry.amountCents,
       })),
     );
+  });
+});
+
+/** Synthetic baler unit for settlement tests that need a real machine id. */
+function balerMachine(state: FarmState, machineId = 'M-BALER'): MachineState {
+  const tractor = state.machinery.machines.find(
+    (machine) => machine.equipmentId === 'utility_tractor_75',
+  );
+  if (tractor === undefined) throw new Error('missing tractor');
+  return {
+    ...tractor,
+    machineId,
+    equipmentId: 'baler_hay_equipment',
+    configure: undefined,
+    attachmentId: undefined,
+  };
+}
+
+describe('BALER-020..024 implementation regressions', () => {
+  test('F-BAL-02 used baler NAV stays within the condition/hours band', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const result = tool.invoke(
+      baseState(),
+      { equipmentId: 'baler_hay_equipment', used: true },
+      { seed: SEED, catalog },
+    );
+    expect(result.code).toBe('OK');
+    const paid = Number(dataOf(result)['purchasePriceCents']);
+    expect(paid).toBe(1_837_500);
+    const machine = result.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === 'baler_hay_equipment',
+    );
+    if (machine === undefined) throw new Error('used baler not minted');
+    const resale = machine.resaleValueCents;
+    expect(resale).toBeGreaterThanOrEqual(Math.floor(paid * 0.7));
+    expect(resale).toBeLessThan(paid);
+    expect(machineSaleQuoteCents(machine, result.state.clock)).toBe(resale);
+  });
+
+  test('F-BAL-03 requeue clears the progress stamps so a blocked bale is not worn', () => {
+    const base = withWindrow(baseState(), 18);
+    const order = forageOrder(base);
+    const staged: FarmState = {
+      ...base,
+      workOrders: [
+        {
+          ...order,
+          status: 'complete' as const,
+          machineId: null,
+          operatorId: null,
+          lastMachineId: 'M-BALER',
+          configuredAttachmentId: 'baler_hay_equipment',
+          lastProgressTick: base.clock.ticks,
+          lastProgressHours: 1,
+        },
+      ],
+    };
+    const requeued = requeueBlockedWorkOrder(staged, order.id, base.clock);
+    const updated = requeued.workOrders.find(
+      (candidate) => candidate.id === order.id,
+    );
+    expect(updated?.status).toBe('queued');
+    expect(updated?.lastProgressTick).toBeNull();
+    expect(updated?.lastProgressHours).toBe(0);
+  });
+
+  test('F-BAL-04 the Night calibration branch no longer duplicates the quality debit', () => {
+    const legacyLookup = ['`L-', '${order.id}`'].join('');
+    expect(source('engine/machinery-system.ts')).not.toContain(legacyLookup);
+    const base = withWindrow(baseState(), 18);
+    const staged: FarmState = {
+      ...base,
+      machinery: {
+        machines: [...base.machinery.machines, balerMachine(base)],
+      },
+    };
+    const order = { ...forageOrder(staged), machineId: 'M-BALER' };
+    const baled = applyForageWorkOrderCompletion(
+      staged,
+      order,
+      {
+        kind: 'forage_field',
+        operation: 'bale_forage',
+        cropId: 'alfalfa',
+        storageId: 'barn',
+      },
+      staged.clock,
+      SEED,
+    );
+    const lot = baled.extendedSystems?.forage?.lots[0];
+    // An uncalibrated baler docks quality once (6%), never twice.
+    expect(lot?.qualityPct).toBeCloseTo(84.6, 1);
+  });
+
+  test('F-BAL-05 baler bale size/density persists and stamps the lot', () => {
+    const base = withWindrow(baseState(), 18);
+    const staged: FarmState = {
+      ...base,
+      machinery: {
+        machines: [...base.machinery.machines, balerMachine(base)],
+      },
+    };
+    const tool = findTool('configure_machine');
+    if (tool === undefined) throw new Error('configure_machine missing');
+    const configured = tool.invoke(
+      staged,
+      {
+        machineId: 'M-BALER',
+        baleSize: 'square',
+        baleDensityKgPerM3: 250,
+      },
+      { catalog },
+    );
+    expect(configured.code).toBe('OK');
+    const stamped = configured.state.machinery.machines.find(
+      (machine) => machine.machineId === 'M-BALER',
+    );
+    expect(stamped?.configure?.baleSettings).toEqual({
+      size: 'square',
+      densityKgPerM3: 250,
+    });
+    const effect = {
+      kind: 'forage_field' as const,
+      operation: 'bale_forage' as const,
+      cropId: 'alfalfa' as const,
+      storageId: 'barn' as const,
+    };
+    const low = applyForageWorkOrderCompletion(
+      staged,
+      { ...forageOrder(staged), machineId: 'M-BALER' },
+      effect,
+      staged.clock,
+      SEED,
+    );
+    const high = applyForageWorkOrderCompletion(
+      configured.state,
+      { ...forageOrder(configured.state), machineId: 'M-BALER' },
+      effect,
+      configured.state.clock,
+      SEED,
+    );
+    const lowLot = low.extendedSystems?.forage?.lots[0];
+    const highLot = high.extendedSystems?.forage?.lots[0];
+    expect(highLot?.baleSettings).toEqual({
+      size: 'square',
+      densityKgPerM3: 250,
+    });
+    expect(highLot?.quantityKg ?? 0).toBeGreaterThan(lowLot?.quantityKg ?? 0);
+    const refused = tool.invoke(
+      staged,
+      { machineId: 'M-BALER', baleDensityKgPerM3: 9999 },
+      { catalog },
+    );
+    expect(refused.code).toBe('VALIDATION_ERROR');
+  });
+
+  test('F-BAL-06 a new baler arrives calibrated and goes overdue after 365 days', () => {
+    const tool = findTool('buy_machine');
+    if (tool === undefined) throw new Error('buy_machine missing');
+    const result = tool.invoke(
+      baseState(),
+      { equipmentId: 'baler_hay_equipment' },
+      { seed: SEED, catalog },
+    );
+    expect(result.code).toBe('OK');
+    const machine = result.state.machinery.machines.find(
+      (candidate) => candidate.equipmentId === 'baler_hay_equipment',
+    );
+    const stamp = machine?.calibrationDays?.['baler'];
+    expect(stamp).toBeDefined();
+    const ordinal = result.state.clock.yearIndex * 365 + result.state.clock.day;
+    expect(calibrationOverdue('baler', stamp, ordinal)).toBe(false);
+    expect(calibrationOverdue('baler', stamp, ordinal + 365)).toBe(true);
+  });
+
+  test('F-BAL-10 an underpowered-tractor refusal carries both horsepower values', () => {
+    const check = checkMachineConfigure({
+      powerHp: 60,
+      requiredPowerHp: 75,
+      implementCapabilities: ['bale_forage'],
+      operation: 'bale_forage',
+      nextAttachmentId: 'baler_hay_equipment',
+    });
+    expect(check.ok).toBe(false);
+    if (!check.ok) {
+      expect(check.reason).toContain('75 hp');
+      expect(check.reason).toContain('60 hp');
+      expect(check.requiredPowerHp).toBe(75);
+      expect(check.offeredPowerHp).toBe(60);
+    }
+  });
+});
+
+describe('BALER-025..027 resolved infrastructure checks', () => {
+  test('F-BAL-07 no legacy 4%/yr auction constants remain', () => {
+    const text = source('engine/machinery.ts');
+    expect(text).not.toContain('AUCTION_AGE_DEPRECIATION_PER_YEAR');
+    expect(text).not.toContain('AUCTION_MIN_AGE_FACTOR');
+    expect(text).not.toContain('AUCTION_HOURS_SCALE');
+  });
+
+  test('F-BAL-08 yard fuel uses the quoted price and yard repair is skill-gated', () => {
+    // A 100c macro-negative quote delivers at 115c/L less the 2% 500L tier.
+    expect(fuelDeliveryCostCents(500, 100)).toBe(
+      Math.round(500 * 115 * 0.98),
+    );
+    const repair = source('tools/registry/machinery-repair.ts');
+    expect(repair).toContain('netNavCents: quote.netNavCents');
+    expect(repair).toContain('skill < 0.5');
+  });
+
+  test('F-BAL-08 repair net NAV matches the grouped quote NAV', () => {
+    const tool = findTool('repair_machine');
+    if (tool === undefined) throw new Error('repair_machine missing');
+    const base = baseState();
+    const tractor = base.machinery.machines.find(
+      (machine) => machine.equipmentId === 'utility_tractor_75',
+    );
+    if (tractor === undefined) throw new Error('missing tractor');
+    const staged: FarmState = {
+      ...base,
+      machinery: {
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === tractor.machineId
+            ? { ...machine, condition: 60 }
+            : machine,
+        ),
+      },
+    };
+    const result = tool.invoke(
+      staged,
+      { machineId: tractor.machineId, conditionGain: 10, vendor: 'dealer' },
+      { catalog },
+    );
+    expect(result.code).toBe('OK');
+    const data = dataOf(result);
+    expect(data['netNavCents']).toBe(
+      (data['repairQuote'] as Record<string, unknown>)['netNavCents'],
+    );
+  });
+
+  test('F-BAL-09 lay_up_machine no longer advertises unread args', () => {
+    const tool = findTool('lay_up_machine');
+    if (tool === undefined) throw new Error('lay_up_machine missing');
+    const properties = (
+      tool.inputSchema as { readonly properties?: Record<string, unknown> }
+    ).properties;
+    expect(properties).toBeDefined();
+    expect(Object.hasOwn(properties ?? {}, 'daysUntilFreeze')).toBe(false);
+    expect(Object.hasOwn(properties ?? {}, 'fuelLitres')).toBe(false);
   });
 });

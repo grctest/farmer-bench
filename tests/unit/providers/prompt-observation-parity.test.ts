@@ -33,4 +33,18 @@ describe('prompt observation parity', () => {
     expect(fromPrompt.systems).toEqual(fromTool.systems);
     expect(fromPrompt.date).toEqual(fromTool.date);
   });
+
+  test('the default budget keeps an opportunity digest and the full-list tool', async () => {
+    const run = await createRun({ seed: 'prompt-observation-parity' });
+    const session = createSession(run);
+    const { prompt, window } = buildDayPrompt(session, 0);
+    expect(window.trimmedSections).toContain('opportunities');
+    const fromPrompt = promptObservation(prompt);
+    expect(fromPrompt.opportunities?.length ?? 0).toBeGreaterThan(0);
+    expect(fromPrompt.opportunities?.length ?? 0).toBeLessThanOrEqual(3);
+    expect(fromPrompt.opportunityCount ?? 0).toBeGreaterThan(
+      fromPrompt.opportunities?.length ?? 0,
+    );
+    expect(prompt).toContain('get_profit_levers');
+  });
 });

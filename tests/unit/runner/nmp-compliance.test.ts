@@ -29,7 +29,7 @@ describe('nutrient management plan compliance', () => {
       cropYearIndex: 0,
       filingStatus: 'not_filed',
       filingRequirementEvaluation: 'synthetic_nmp_not_mandated',
-      thresholdEnforcement: 'disabled',
+      thresholdEnforcement: 'enforced',
       annualRecordDeadlineEnforcement: 'unconfigured',
       manureMmpEvaluation: 'see_get_mmp_status',
       annualApplicationRecordStatus: 'not_submitted',
@@ -50,13 +50,13 @@ describe('nutrient management plan compliance', () => {
       fieldsCovered: session.run.state.fields.length,
       feeCents: 0,
       feeAssessment: 'not_applicable_synthetic_nmp',
-      thresholdEnforcement: 'disabled',
+      thresholdEnforcement: 'enforced',
       annualRecordDeadlineEnforcement: 'unconfigured',
       annualApplicationHistoryTool: 'get_fertilizer_applications',
       filing: {
         cropYearIndex: 0,
         feeCents: 0,
-        thresholdEnforcement: 'disabled',
+        thresholdEnforcement: 'enforced',
         fieldPlans: session.run.state.fields.map((field) => ({
           fieldId: field.id,
           plannedNitrogenRateLbAc: 120,
@@ -85,7 +85,7 @@ describe('nutrient management plan compliance', () => {
       filingStatus: 'filed',
       filing: {
         feeCents: 0,
-        thresholdEnforcement: 'disabled',
+        thresholdEnforcement: 'enforced',
         annualRecordDeadlineEnforcement: 'unconfigured',
       },
     });
@@ -115,6 +115,56 @@ describe('nutrient management plan compliance', () => {
       session.run.state.extendedSystems?.compliance?.nutrientManagementPlans,
     ).toHaveLength(2);
     assertLedgerBalanced(session.run.state.ledger);
+  });
+
+  test('rejects a planned nitrogen rate above the state-derived crop ceiling', async () => {
+    const run = await createRun({ seed: 'nmp-threshold-test' });
+    const baseField = run.state.fields[0];
+    if (baseField === undefined) throw new Error('missing starting field');
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        fields: [
+          {
+            ...baseField,
+            fieldHistory: [{ cropId: 'corn', yearIndex: 0 }],
+          },
+        ],
+      },
+    });
+    const highRates: Record<string, number> = Object.fromEntries(
+      session.run.state.fields.map((field) => [field.id, 400]),
+    );
+
+    const rejected = await invokeTool(session, 'file_report', {
+      report_type: 'nmp',
+      answers: { planned_nitrogen_rates_lb_ac: highRates },
+    });
+    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.data).toMatchObject({
+      fieldId: 'F-001',
+      plannedNitrogenRateLbAc: 400,
+      limitLbN: 185,
+      thresholdEnforcement: 'enforced',
+      enablingTool: 'get_nitrogen_guidance',
+    });
+    expect(
+      session.run.state.extendedSystems?.compliance?.nutrientManagementPlans,
+    ).toBeUndefined();
+
+    const withinRates: Record<string, number> = Object.fromEntries(
+      session.run.state.fields.map((field) => [field.id, 120]),
+    );
+    const accepted = await invokeTool(session, 'file_report', {
+      report_type: 'nmp',
+      answers: { planned_nitrogen_rates_lb_ac: withinRates },
+    });
+    expect(accepted.code).toBe('OK');
+    expect(accepted.data).toMatchObject({
+      thresholdEnforcement: 'enforced',
+      thresholdChecks: [{ fieldId: 'F-001', cropId: 'corn', limitLbN: 185 }],
+    });
   });
 
   test('rejects missing field rates without charging or recording a filing', async () => {
@@ -559,7 +609,7 @@ describe('nutrient management plan compliance', () => {
         report_type: 'mmp',
       });
 
-      expect(filing.code).toBe('INSUFFICIENT_FUNDS');
+      expect(filing.code).toBe('INSUFFICIENT_CASH');
       expect(filing.data).toMatchObject({
         requiredCents: 25_000,
         cashCents: 0,

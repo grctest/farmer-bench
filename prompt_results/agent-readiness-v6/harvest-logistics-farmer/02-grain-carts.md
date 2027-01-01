@@ -77,3 +77,9 @@ raises an alert; it cannot starve or feed a combine and does not alter any
 production or economic variable. Exposed and reachable, executed, but not
 effective; recovery is missing. Findings: **HL-01 (High)**, **HL-06 (Medium)**,
 **HL-09 (Medium)**.
+
+---
+
+## Implementation update (2026-12-31)
+
+This stage's verdict is the pre-remediation record. Current state: cart capacity is derived from the farm's grain tank (`derivedCartCapacityBu`), not caller-authored; duplicate `(orderId, cartId)`, empty ids and non-live/non-harvest orders are refused; `release_cart` recovers the cart cap; and `harvestStarvationLossPct` prices starvation at harvest settlement (capped at 20% of the lot) with the loss recorded on the harvest summary (HL-01, HL-06, HL-09). Covered by `tests/unit/v6-harvest-logistics-farmer.test.ts`.

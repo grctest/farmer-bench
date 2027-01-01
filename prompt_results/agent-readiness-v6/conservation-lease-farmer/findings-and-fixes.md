@@ -39,3 +39,38 @@ schema/document/helper drift).
 - The prior report's schematic "F-01 assembleNav not exported" was a static-anchor
   artefact, not a defect: `assembleNav` is intentionally internal and called by
   `navCore` (`scoring.ts:992`, `1132`).
+
+## Implementation status
+
+All nine findings are **Implemented and verified** in source on 2026-12-30. The
+audit evidence above is preserved as the pre-remediation record.
+
+| Id | Severity | Status | Files / symbols changed | Evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| CF-01 | High | Implemented and verified | `tools/registry-work-order-planting.ts` (`createPlantingWorkOrder`, `createZonedPlantingWorkOrder`: `rejectOversizedCroppingOrder`, `croppingAcresField`); `tools/registry-work-order-harvest.ts` (`createHarvestWorkOrder`, `createZonedHarvestWorkOrder`: same) | `tests/unit/engine/v6-conservation-lease-fixes.test.ts` → "CF-01 partial-acre conservation enrollment stops cropping" (plant returns `ACRES_EXCEED_CROPPABLE`; status shows croppable remainder) | Partial enrollment no longer lets the whole field plant/harvest; whole-field planting of a partially enrolled field is refused, zoned planting is limited to zones within croppable acres |
+| CF-02 | High | Implemented and verified | `engine/land-enterprises.ts` (`earlyExitClawbackCents`, `terminateLandEnterprise`, `landEnterpriseClawbackPreviewCents`) | v6 regression "CF-02 early-exit clawback prorates by days served" (day-1 exit nets ≈0; season-long exit pays the 0.2 minimum) | Early-exit clawback is the unearned share of the prorated payment, floored at `EARLY_EXIT_CLAWBACK_SHARE`; preview matches termination |
+| CF-03 | Medium | Implemented and verified | `engine/land-enterprises.ts` (`DUPLICATE_ENROLLMENT`, `FIELD_ALREADY_ENROLLED`, `FIELD_CROP_IN_PROGRESS`); `tools/registry/land-enterprises.ts` (`enablingToolForEnrollFailure`); `tools/tool-codes.ts` (registered new codes) | v6 regression "CF-03 enrollment refusals name the resolving tool" (duplicate → `get_land_enterprise_status`) | Turnover/turnover refusal codes are distinct and mapped per cause instead of all `PRECONDITION_FAILED` |
+| CF-04 | Medium | Implemented and verified | `engine/land-enterprises.ts` (`advanceLandEnterpriseNight` calls new `evaluateLandEnterpriseDuties` before `sweepExpiredLandEnterprises`) | v6 regression "CF-04 a day-365 duty still breaches" (late enrollment breaches on the rollover night) | A duty due on day 365 breaches on the next night before the expired enrollment is swept |
+| CF-05 | Medium | Implemented and verified | `engine/land-enterprises.ts` (`fieldHasLiveCrop`; enroll refuses `FIELD_CROP_IN_PROGRESS`); `tools/registry-work-order-harvest.ts` (`enterpriseUse` gate + croppable gate) | v6 regression "CF-05 enrollment and harvest respect a standing crop" (easement over live stand refused; hunting lease allowed; harvest on enterprise field refused) | A conservation easement cannot be enrolled over a standing crop/live crop order; harvest refuses enterprise-use fields |
+| CF-06 | Low | Implemented and verified | `engine/land-enterprises.ts` (`publishedLandEnterpriseBands`, `LandEnrollment` `paymentDueDayAdvisory`); `lat.md/land-water.md` (documented advisory timing) | v6 regression "CF-06 payment due day is explicitly advisory" | `paymentDueDay` remains published but is explicitly labelled advisory; payment still posts at enrollment |
+| CF-07 | Low | Implemented and verified | `engine/observe-alerts.ts` (`LAND_ENTERPRISE_BREACH` map) | v6 regression "CF-07 breach notice points at a resolving tool" (`noticeEnablingTool('LAND_ENTERPRISE_BREACH') === 'get_land_enterprise_status'`) | Breach notice now points at a tool that can resolve an active enrollment |
+| CF-08 | Low | Implemented and verified | `engine/land-enterprises.ts` (`enrolledAcres <= 0` check before payment) | v6 regression "CF-08 sub-cent acreage is rejected before booking" (`0.001` → `VALIDATION_ERROR`, no posting; `0.01` enrolls) | Sub-cent acreage is refused before booking instead of failing the invariant after booking |
+| CF-09 | Low | Implemented and verified | `engine/zone-fanout.ts` wired via `tools/registry-work-order-planting.ts` / `tools/registry-work-order-harvest.ts`; `engine/agronomy.ts` (`zonesWithinCroppingAcres`, `croppingFractionForField` in `cropFullyCommittedForField`) | v6 regression CF-01/CF-05 planting/harvest paths exercise `rejectOversizedCroppingOrder`; `tests/land-enterprise-gates.test.ts` helper suite passes | Partial-acre gate helpers now have live production callers |
+
+### Verification commands
+
+```
+bun test tests/unit/engine/v6-conservation-lease-fixes.test.ts --timeout 30000
+bun test tests/unit/engine/land-enterprises.test.ts tests/unit/w3-land-water.test.ts
+bun test tests/unit/engine/enh-eco-clawback.test.ts tests/unit/engine/enh-slice-15b.test.ts
+bun test tests/unit/scoring/wave5-nav-buckets.test.ts --timeout 30000
+bun test tests/land-enterprise-gates.test.ts --timeout 60000
+bunx biome check <touched source + test files>
+lat check
+```
+
+All targeted tests above pass. Unrelated pre-existing failures observed (not
+in this scope): `tests/unit/engine/v3-owned-fixes.test.ts` (2 `create_lease` /
+`lease_pasture` schema tests), `tests/unit/tools/result-code-inventory.test.ts`
+(pre-existing unregistered emitted codes), and `lat check` (256 pre-existing
+unmatched `@lat` anchors, none on `land-water.md` or the changed symbols).

@@ -83,3 +83,57 @@ Read in full: `compliance-trade.md`, `information-programs.md`, `finance.md`,
 | Runtime-probed claims | 0 |
 | Fixed-seed probe | not performed |
 | `prior/` and `probes/` | untouched (not present in this folder) |
+
+---
+
+# Post-remediation verification (2026-12-31)
+
+All commands run from `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-records-logbook-farmer.test.ts` | **pass** — 13 tests, 36 expect() calls (F-38-1..F-38-9 regressions) |
+| `bun test tests/unit/engine/operations-log.test.ts` | **pass** — 8 tests (fixture fix for `dueDay: null`) |
+| `bun test tests/unit/engine/chain-audit-reachability.test.ts` | **pass** — 11 tests |
+| `bun test tests/unit/w4-records.test.ts` | **pass** — 8 tests |
+| `bun test tests/unit/agent-readiness-v6-movement-certificate-farmer.test.ts` | **pass** — 20 tests |
+| `bun test tests/unit/entity-readiness/contractors-field-verification-inspector.test.ts` | **pass** — 39 tests |
+| `bunx biome check` on all touched files | **pass** (warnings only, 0 errors) |
+| `bun scripts/check-lat-coverage.ts` | ran; 0 new unanchored/duplicate issues attributable to this report (pre-existing repo-wide warnings remain) |
+
+## Files changed
+
+- `src/farmbench/engine/chain-audit.ts` — `chainApplicableToFarm`, applicable
+  traceability, season/year-scoped work-order evidence, year/window-scoped
+  value-added log evidence.
+- `src/farmbench/engine/operations-log.ts` — `operationsLogAlerts` enabling tool
+  + data, `recordsDue(state, limit)`, `agentLoggedWorkOrderIdsFor`.
+- `src/farmbench/engine/verification.ts` — `settleCleanAuditCredit` shared
+  helper, `recordVerificationOutcome` delegates to it, verification evidence
+  uses agent-filed rows.
+- `src/farmbench/tools/registry/records.ts` — `get_records_status` schema/limit
+  slicing, `get_verification_status` unmet-prerequisite alignment,
+  `file_log_entry` settles the clean-audit credit.
+- `src/farmbench/tools/registry/compliance.ts` — state-derived movement
+  application day, reject caller override.
+- `src/farmbench/tools/registry/foundation.ts` — `record_chain_audit` settles
+  the clean-audit credit.
+- `tests/unit/agent-readiness-v6-records-logbook-farmer.test.ts` — new
+  regression suite.
+- `tests/unit/engine/operations-log.test.ts` — fixture `dueDay: null`.
+- `lat.md/compliance-trade.md`, `lat.md/finance.md` — claim updates.
+
+## What is still not runtime-probed
+
+No fixed-seed 365-day dispatcher run was executed (out of scope / no operator
+authorization). The rewards are proven through targeted engine/dispatcher tests,
+not a season sweep.
+
+## Unrelated pre-existing failures observed (not in scope)
+
+- `tests/unit/engine/tax-compliance-night.test.ts` — 4 failing cases on the
+  compliance Night sweeper (penalty totals) were observed and are not caused by
+  this report's touched paths; left untouched.
+- `tests/unit/tools/machinery-labour-configuration.test.ts` — 6 failing cases
+  (fuel logistics, calibration/verification, tick-level reserve) observed and
+  left untouched as unrelated/concurrent work.

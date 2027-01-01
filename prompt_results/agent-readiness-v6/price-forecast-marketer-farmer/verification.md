@@ -90,3 +90,32 @@ Public tools traced end-to-end (schema → registration/availability → handler
 
 The prior report's "Not verifiable — 43/43 anchors resolve, no probe" stands as to the missing run, but the earlier F-01 ("settleDueProcessing not exported") was a false positive for an internal helper. Also, the implementation note that "PFM-01 is still open" is stale: current source sets `FORECAST_SUBMISSION_LIMIT = 400` and caps both arrays to it, so PFM-01 is **resolved**.
 
+## Remediation verification (2026-12-31)
+
+Re-verified after implementing all findings in scope (PFM-02, PFM-04, PFM-08, PFM-09, PFM-10, PFM-11, PFM-12, PFM-13, PFM-14) and re-checking resolved PFM-01/03/07.
+
+### Exact commands and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/price-forecast-marketer-farmer-v6.test.ts` | **PASS** — 12 pass, 0 fail, 54 expect calls |
+| `timeout 180 bun test tests/unit/engine/forecast-skill-auditor-fixes.test.ts` | **PASS** — 14 pass, 0 fail |
+| `timeout 180 bun -e "import { runLensCounterfactual } from './src/farmbench/runner/scenario-library.ts'; const r = await runLensCounterfactual('v6-price-forecast-timing-farmer', '3'); console.log(JSON.stringify(r, null, 2));"` | **PASS** — `pass:true`, `navDeltaCents:50`, `carefulNavCents:22148506`, `controlNavCents:22148456` |
+| `timeout 180 bunx biome check <touched source and test files>` | **PASS** — exit 0; only pre-existing warnings/info in `registry.ts`, `lifecycle-drivers.ts`, `info-advice.ts`, `markets-tool-sell-spot.ts` |
+| `timeout 180 bunx lat check` | **Ran** — exit path reports existing repository-wide diagnostics (293), none referencing the edited `lat.md/marketing-channels.md` or `lat.md/tool-domains.md` sections or new symbols |
+
+### Targeted runtime evidence
+
+- `price-forecast-marketer-farmer-v6.test.ts` covers every remediated finding: PFM-02 (accurate forecast raises `sell_spot` `netRevenueCents`, inaccurate/no-forecast match the engine quote), PFM-04 (same-day target rejected, next-day accepted), PFM-08 (real lane steps + `forecast.calibration` reprobe seam), PFM-09 (unique ID after 400 retained rows), PFM-10 (description/schema parity), PFM-11 (`crop_id` subject selection and corn default), PFM-12 (`logistics` dry-run acceptance), PFM-13 (bounded `get_market_prices`), PFM-14 (bounded marketing-plan history), plus re-verification of PFM-01/03/07.
+- Fixed-seed lane `v6-price-forecast-timing-farmer` (seed `3`) executes `manage_markets` → `submit_forecast` (accurate vs inaccurate arms) → report/close-day advance → `sell_spot`; its measured NAV delta is positive (50 cents) and the lane is no longer marked `proxy`.
+
+### Unrelated existing diagnostics observed (not introduced by this remediation)
+
+- `tests/unit/tools/information-economy.test.ts`: 13 pass / 2 fail in this pre-existing file; the two failures are unrelated (`sensor-tightened tMinC keeps a signed p10 below zero`, `strip trials …`). The forecast-related test in that file passes after the PFM-04 contract update.
+- `tests/unit/v6-counterfactual-docs.test.ts`: 3 pass / 2 fail; the passing proxy-label test accounts for the now-real forecast lane, while the two failures are outside this report's lane (a different lane's `driver day failed to advance the clock` and a missing `latest_plans/archive/v6-remediation.md` snapshot). The forecast lane itself passes when invoked directly.
+
+### Final state
+
+- No finding remains open, partially implemented, or deferred. Every in-scope finding is implemented and verified; PFM-01/03/07 remain resolved.
+- No blocked items. No unrelated source files or other report folders were edited; no commits/branches were created.
+

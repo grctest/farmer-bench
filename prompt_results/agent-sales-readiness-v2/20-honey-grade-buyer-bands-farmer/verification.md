@@ -79,3 +79,40 @@ All probes used `createRun` + `createSession`/`invokeTool` from `src/farmbench/e
 
 - A full 1,460-tick (`--seed 1`) 365-day dispatcher season was not completed: measured ~2.7 s per engine tick (4 ticks / 10.8 s) → ~65 min bare. A one-day Night-close probe was used instead.
 - The blocking `TRACEABILITY_INCOMPLETE` defect means a real season cannot monetise honey as the code stands.
+
+## Implementation verification (2026-12-30)
+
+Re-ran targeted checks after the fixes on the live tree. The original audit
+evidence above is retained unchanged.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/honey-buyer-bands.test.ts` | **10 pass, 0 fail** (36 expects) — new regression suite |
+| `bun test tests/unit/runner/apiary-tools.test.ts tests/unit/r86-agent2-projections.test.ts` | **19 pass, 0 fail** (101 expects) |
+| `bun test tests/unit/engine/apiary-hive-sale.test.ts tests/unit/engine/apiary-hive-management.test.ts` | **20 pass, 0 fail** (179 expects) |
+| `bunx biome check <10 touched src/test files>` | clean (only pre-existing warnings/info; 0 errors) |
+| `lat check` | ran; pre-existing repo-wide diagnostics remain (250 errors, none from the files touched here); new `unit-engine#honey buyer bands` anchor resolves |
+| `lat check sections -- lat.md` | 1 pre-existing error (`tool-plumbing.md` Land and manure paragraph); the new honey buyer bands section passes |
+| `lat check md -- lat.md` | 28 pre-existing broken-link errors; none from the new buyer-band links or the new test anchor |
+| `bunx tsc --noEmit` | environment-limited: timed out after 240 s (exit 124); scoped runtime tests and biome checks passed. No type error reported for touched files before the timeout |
+| `bun /tmp/honey-probe-fix.ts` (seed-free one-day probe) | harvest A 220 lb, lot `origin {apiaryId:'B-001',day:1,yearIndex:0}`; observation `credentials.honeyBuyer {band:'watch',premiumPct:0,channelCapacityLb:100}`; honey row `basePriceCentsPerUnit 500`, `netQuoteCentsPerUnit 500`; `sell_product` OK with `buyerBand:'watch'`, `channelCapacityLb:100`, `honeyGrade:'A'`, `honeyGradeMultiplier:1`; 10 delivered contracts → derived `{score:90, band:'preferred', premiumPct:6}` and same-day 200 lb sale OK at 1.06 (revenue 106,000c) |
+| `bun /tmp/honey-probe-fix2.ts` | `manage_bees action=standing`: `{score:90, band:'preferred', premiumPct:6, channelCapacityLb:2000, enablingTool:'sell_product', extractionBookingTool:'manage_bees action=stand_upkeep'}` |
+| `bun /tmp/honey-probe-fix3.ts` | `get_apiary_quality`: `buyerStanding {score:90, band:'preferred', premiumPct:6, channelCapacityLb:2000}`; hints `sell_product`, `manage_bees action=harvest`, `manage_bees action=stand_upkeep` |
+| `bun /tmp/honey-probe-sick.ts` | health 40 → harvest grade B, lot `valueCents 99,000`; `sell_product` pays 450c/lb (0.9) |
+
+### New/changed test files
+
+- `tests/unit/engine/honey-buyer-bands.test.ts` (new, 10 tests) — lineage, health
+  grade, derived standing persistence, year-zero preferred, forged/forged
+  suspension, premium mismatch, capacity ladder, observation quote/terms,
+  `get_apiary_quality` derived readout.
+- `tests/unit/r86-agent2-projections.test.ts` — updated the honey channel cap
+  expectation from the neutral 500 lb default to the band-derived watch 100 lb.
+
+### Remaining limitation
+
+- A full fixed-seed 1,460-tick 365-day dispatcher season was not run (audit
+  environment timing ~2.7 s/tick). This is an audit coverage limit, not a code
+  defect; the fixed paths are covered by the probes and regression tests above.

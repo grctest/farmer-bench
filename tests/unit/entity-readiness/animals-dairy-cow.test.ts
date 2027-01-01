@@ -5,24 +5,41 @@ import {
   CALIBRATED_DAIRY,
   CALIBRATED_DISEASE_RESPONSE,
   calibratedPeakYieldKg,
+  DAIRY_DRY_OFF_LACTATION_DAY,
+  injectableWithdrawalDays,
+  medicatedFeedWithdrawalDays,
+  milkDiscardHours,
+  woodLactationYieldLbPerDay,
 } from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import {
   CARE_EXPENSE_ACCOUNTS,
   CARE_TASK_SPECS,
 } from '../../../src/farmbench/engine/care.ts';
-import { milkComponentPricing } from '../../../src/farmbench/engine/dairy-operations.ts';
+import {
+  MILK_SCC_THRESHOLDS,
+  milkComponentPricing,
+  TANK_TEMP_FULL_DUMP_C,
+  tankDumpShare,
+} from '../../../src/farmbench/engine/dairy-operations.ts';
+import { herdBreedingSpecies } from '../../../src/farmbench/engine/livestock-breeding.ts';
 import { cullClassForHerd } from '../../../src/farmbench/engine/livestock-cohorts.ts';
 import { divergentHerdCapacitySpecies } from '../../../src/farmbench/engine/livestock-constants.ts';
 import {
   dairyMilkEpdReferenceLb,
   dairyPeakYieldKgForHerd,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
-import { herdDiscipline } from '../../../src/farmbench/engine/livestock-husbandry.ts';
+import {
+  herdDiscipline,
+  treatmentProductRule,
+} from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import {
   applyDairyHpaiMilkHold,
   dairyHpaiMilkHoldTicks,
   milkHoldStatus,
 } from '../../../src/farmbench/engine/livestock-reportable.ts';
+import { herdWelfare } from '../../../src/farmbench/engine/livestock-welfare.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { forwardHeatWindow } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type {
   FarmState,
@@ -53,6 +70,7 @@ const PARLOR = {
   condition: 100,
   engineHours: null,
   resaleValueCents: 0,
+  parlorStalls: 24,
 };
 
 function dairyHerd(overrides: Partial<HerdState> = {}): HerdState {
@@ -199,7 +217,7 @@ describe('DC-01 genetics merit reaches lactation', () => {
 });
 
 describe('DC-02 dairy chores bind crew and charge wages', () => {
-  test('positive: milking/tank_check/breeding are published chores with hours and a wage account', () => {
+  test('positive: tank_check/breeding are published chores with hours and a wage account', () => {
     for (const task of ['milking', 'tank_check', 'breeding'] as const) {
       expect(CARE_TASK_SPECS[task].hours).toBeGreaterThan(0);
       expect(CARE_TASK_SPECS[task].wageAccount).toBe('wages');
@@ -209,13 +227,41 @@ describe('DC-02 dairy chores bind crew and charge wages', () => {
     expect(tool).toBeDefined();
     const result = tool?.invoke(
       withDairy(),
-      { task: 'milking', herdId: 'H-D01' },
+      { task: 'tank_check', herdId: 'H-D01' },
       { catalog },
     );
     expect(result?.code).toBe('OK');
     expect(
       (result?.data as { laborHours?: number } | undefined)?.laborHours,
-    ).toBe(CARE_TASK_SPECS.milking.hours);
+    ).toBe(CARE_TASK_SPECS.tank_check.hours);
+  });
+
+  test('positive: collect records the milking duty; husbandry_task milking is refused, not double-charged', () => {
+    const tool = findTool('husbandry_task');
+    const collected = manageLivestock(
+      withDairy({ productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(collected.code).toBe('OK');
+    const herd = collected.state.livestock.find(
+      (candidate) => candidate.id === 'H-D01',
+    );
+    expect(herd?.care?.recentTasks?.map((task) => task.task)).toContain(
+      'milking',
+    );
+
+    const cashBefore = collected.state.finance.cashCents;
+    const refused = tool?.invoke(
+      collected.state,
+      { task: 'milking', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(refused?.code).toBe('PRECONDITION_FAILED');
+    expect(
+      (refused?.data as { enablingTool?: string } | undefined)?.enablingTool,
+    ).toBe('manage_livestock action:collect');
+    expect(refused?.state.finance.cashCents).toBe(cashBefore);
   });
 
   test('negative: an unrecognized chore is rejected rather than silently recorded', () => {
@@ -678,5 +724,392 @@ describe('DC-12 milk grade and components persist on the lot', () => {
     const data = sold.data as { milkGrade: string; milkFatPct: number };
     expect(data.milkGrade).toBe(lot!.grade as string);
     expect(data.milkFatPct).toBe(lot!.milkFatPct as number);
+  });
+});
+
+describe('F-01 warm-tank collection uses the graded dump share', () => {
+  test('positive: a 5 C tank collects the load and charges the graded share once at sale', () => {
+    const warm = manageLivestock(
+      withDairy({ tankTempC: 5, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(warm.code).toBe('OK');
+    const warmData = warm.data as {
+      tankDumpShare?: number;
+      quantity?: number;
+    };
+    expect(warmData.tankDumpShare).toBeCloseTo(tankDumpShare(5), 3);
+    expect(warmData.quantity).toBeGreaterThan(0);
+    const warmSale = sellLivestockProduct(
+      warm.state,
+      { product: 'milk', quantity: 1 },
+      { catalog },
+    );
+    expect(warmSale.code).toBe('OK');
+    expect(
+      (warmSale.data as { tankDumpShare?: number }).tankDumpShare,
+    ).toBeCloseTo(tankDumpShare(5), 3);
+
+    const cold = manageLivestock(
+      withDairy({ tankTempC: 3, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    const coldSale = sellLivestockProduct(
+      cold.state,
+      { product: 'milk', quantity: 1 },
+      { catalog },
+    );
+    expect(
+      (warmSale.data as { revenueCents: number }).revenueCents,
+    ).toBeLessThan((coldSale.data as { revenueCents: number }).revenueCents);
+  });
+
+  test('negative: a 9 C tank still refuses the collect and dumps the pool', () => {
+    const full = manageLivestock(
+      withDairy({ tankTempC: TANK_TEMP_FULL_DUMP_C, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(full.code).toBe('COOLER_FAILURE');
+    expect((full.data as { dumpedUnits: number }).dumpedUnits).toBe(100);
+  });
+});
+
+describe('F-02/F-04 one mastitis withdrawal and calibrated bands', () => {
+  test('positive: manage_dairy and the general treat path share one withdrawal', () => {
+    const rule = treatmentProductRule('mastitis-antibiotic');
+    if (rule === undefined) throw new Error('missing mastitis rule');
+    const expectedTicks = Math.round(
+      (milkDiscardHours() / 24) * PHASES_PER_DAY,
+    );
+    expect(rule.defaultWithdrawalTicks).toBe(expectedTicks);
+
+    const dairyTool = findTool('manage_dairy');
+    if (dairyTool === undefined) throw new Error('missing manage_dairy');
+    const dairy = dairyTool.invoke(
+      withDairy({ mastitis: 2, scc: 300 }),
+      { action: 'treat_mastitis', herdId: 'H-D01' },
+      { catalog, seed: 'dairy-mastitis-regression' },
+    );
+    expect(dairy.code).toBe('OK');
+    expect((dairy.data as { withdrawalTicks: number }).withdrawalTicks).toBe(
+      expectedTicks,
+    );
+
+    const general = manageLivestock(
+      withDairy({ mastitis: 2, scc: 300 }),
+      {
+        action: 'treat',
+        herdId: 'H-D01',
+        product: 'mastitis-antibiotic',
+        doseMlPerHead: 7,
+      },
+      { catalog },
+    );
+    expect(general.code).toBe('OK');
+    expect((general.data as { withdrawalTicks: number }).withdrawalTicks).toBe(
+      expectedTicks,
+    );
+  });
+
+  test('positive: medicated feed and injectable bands are live; a short request is refused', () => {
+    const medicated = treatmentProductRule('medicated-feed-antibiotic');
+    expect(medicated).toBeDefined();
+    const medTicks = Math.round(medicatedFeedWithdrawalDays() * PHASES_PER_DAY);
+    expect(medicated?.defaultWithdrawalTicks).toBe(medTicks);
+    const injectable = treatmentProductRule('antibiotic-la');
+    expect(injectable?.defaultWithdrawalTicks).toBe(
+      Math.round(injectableWithdrawalDays() * PHASES_PER_DAY),
+    );
+
+    const dosed = manageLivestock(
+      withDairy(),
+      {
+        action: 'treat',
+        herdId: 'H-D01',
+        product: 'medicated-feed-antibiotic',
+        doseMlPerHead: 5,
+      },
+      { catalog },
+    );
+    expect(dosed.code).toBe('OK');
+    expect((dosed.data as { withdrawalTicks: number }).withdrawalTicks).toBe(
+      medTicks,
+    );
+    const short = manageLivestock(
+      withDairy(),
+      {
+        action: 'treat',
+        herdId: 'H-D01',
+        product: 'medicated-feed-antibiotic',
+        doseMlPerHead: 5,
+        withdrawalTicks: 1,
+      },
+      { catalog },
+    );
+    expect(short.code).toBe('WITHDRAWAL_TOO_SHORT');
+  });
+});
+
+describe('F-03 one SCC ladder drives collect, sale and welfare', () => {
+  test('positive: 450k collects as a penalty-band lot; 750k rejects as SCC', () => {
+    const penalized = manageLivestock(
+      withDairy({ scc: 450, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(penalized.code).toBe('OK');
+    expect((penalized.data as { milkGrade: string }).milkGrade).not.toBe(
+      'premium',
+    );
+
+    const rejected = manageLivestock(
+      withDairy({ scc: MILK_SCC_THRESHOLDS.limit, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(rejected.code).toBe('SCC_DUMPED');
+  });
+
+  test('negative: 90k stays premium and the elevated tier matches the calibrated premium boundary', () => {
+    expect(MILK_SCC_THRESHOLDS.elevated).toBe(
+      CALIBRATED_DAIRY.sccPremiumMaxSomaticCellsPerMl / 1000,
+    );
+    const clean = manageLivestock(
+      withDairy({ scc: 90, productUnits: 100 }),
+      { action: 'collect', product: 'milk', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(clean.code).toBe('OK');
+    expect((clean.data as { milkGrade: string }).milkGrade).toBe('premium');
+  });
+});
+
+describe('F-05 dairy forecast heat window alert', () => {
+  test('positive: a hot outlook raises herd:heat_window with the shelter tool', () => {
+    let hotDay = -1;
+    for (let day = 1; day <= 365; day += 1) {
+      const window = forwardHeatWindow({
+        seed: 'dairy-heat-regression',
+        clock: { yearIndex: 0, day },
+        thresholdC: 32,
+        horizonDays: 0,
+      });
+      if (window !== null) {
+        hotDay = day;
+        break;
+      }
+    }
+    expect(hotDay).toBeGreaterThan(0);
+    const base = withDairy();
+    const hotState: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: hotDay, ticks: (hotDay - 1) * 4 },
+    };
+    const observation = buildObservation(hotState, {
+      seed: 'dairy-heat-regression',
+    });
+    const alert = observation.alerts.find((entry) =>
+      String(entry.id).startsWith('herd:heat_window:H-D01:'),
+    );
+    expect(alert).toBeDefined();
+    expect(alert?.enablingTool).toBe('manage_livestock action:shelter');
+  });
+
+  test('negative: a thermoneutral outlook raises no dairy heat window', () => {
+    let coolDay = -1;
+    for (let day = 1; day <= 365; day += 1) {
+      const window = forwardHeatWindow({
+        seed: 'dairy-heat-regression',
+        clock: { yearIndex: 0, day },
+        thresholdC: 32,
+        horizonDays: 4,
+      });
+      if (window === null) {
+        coolDay = day;
+        break;
+      }
+    }
+    expect(coolDay).toBeGreaterThan(0);
+    const base = withDairy();
+    const coolState: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: coolDay, ticks: (coolDay - 1) * 4 },
+    };
+    const observation = buildObservation(coolState, {
+      seed: 'dairy-heat-regression',
+    });
+    expect(
+      observation.alerts.some((entry) =>
+        String(entry.id).startsWith('herd:heat_window:H-D01:'),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('F-06 dairy welfare reads stale bedding and a warm bulk tank', () => {
+  const clock = starter().clock;
+
+  test('positive: stale bedding and a warm tank score below a clean cold-tank herd', () => {
+    const clean = withDairy({
+      tankTempC: 3,
+      care: {
+        lastBeddingYearIndex: 0,
+        lastBeddingDay: clock.day,
+        recentTasks: [],
+      },
+    });
+    const stale = withDairy({
+      tankTempC: 8,
+      care: {
+        lastBeddingYearIndex: 0,
+        lastBeddingDay: clock.day - 20,
+        recentTasks: [],
+      },
+    });
+    const cleanHerd = clean.livestock.find((herd) => herd.id === 'H-D01')!;
+    const staleHerd = stale.livestock.find((herd) => herd.id === 'H-D01')!;
+    const cleanReport = herdWelfare(clean, cleanHerd);
+    const staleReport = herdWelfare(stale, staleHerd);
+    expect(staleReport.score).toBeLessThan(cleanReport.score);
+    expect(staleReport.issues).toContain('stale bedding');
+    expect(staleReport.issues).toContain('warm bulk tank');
+  });
+
+  test('negative: a cold-tank dairy herd keeps its prior bedding score', () => {
+    const cold = withDairy({
+      tankTempC: 3,
+      care: {
+        lastBeddingYearIndex: 0,
+        lastBeddingDay: clock.day,
+        recentTasks: [],
+      },
+    });
+    const herd = cold.livestock.find((candidate) => candidate.id === 'H-D01')!;
+    const report = herdWelfare(cold, herd);
+    expect(report.beddingScore).toBe(10);
+    expect(report.issues).not.toContain('warm bulk tank');
+  });
+});
+
+describe('F-08 Wood curve supports the published RHA band', () => {
+  const total305 = (peakLb: number): number => {
+    let total = 0;
+    for (let day = 1; day <= CALIBRATED_DAIRY.lactationDays; day += 1) {
+      total += woodLactationYieldLbPerDay(day, peakLb);
+    }
+    return total;
+  };
+
+  test('positive: the band midpoint lands inside the published RHA window', () => {
+    const midpoint =
+      (CALIBRATED_DAIRY.peakYieldLbPerDay.min +
+        CALIBRATED_DAIRY.peakYieldLbPerDay.max) /
+      2;
+    const total = total305(midpoint);
+    expect(total).toBeGreaterThanOrEqual(
+      CALIBRATED_DAIRY.rollingHerdAverageLbPerYear.min,
+    );
+    expect(total).toBeLessThanOrEqual(
+      CALIBRATED_DAIRY.rollingHerdAverageLbPerYear.max,
+    );
+  });
+
+  test('negative: the 305-day total stays monotone across the peak band', () => {
+    expect(total305(CALIBRATED_DAIRY.peakYieldLbPerDay.min)).toBeLessThan(
+      total305(CALIBRATED_DAIRY.peakYieldLbPerDay.max),
+    );
+  });
+});
+
+describe('F-09 dairy EPD peak yield is herd-scoped', () => {
+  const records = [
+    {
+      id: 'a',
+      herdId: 'H-A',
+      speciesId: 'dairy_cow',
+      role: 'replacement' as const,
+      status: 'active' as const,
+      epds: { milk_lb: 1_200 },
+    },
+    {
+      id: 'b',
+      herdId: 'H-B',
+      speciesId: 'dairy_cow',
+      role: 'replacement' as const,
+      status: 'active' as const,
+      epds: { milk_lb: 900 },
+    },
+  ];
+
+  test('positive: two herds with different EPDs get different peaks', () => {
+    const peakA = dairyPeakYieldKgForHerd({
+      records,
+      basePeakYieldKg: 25,
+      herdId: 'H-A',
+    });
+    const peakB = dairyPeakYieldKgForHerd({
+      records,
+      basePeakYieldKg: 25,
+      herdId: 'H-B',
+    });
+    expect(peakA).toBeGreaterThan(peakB);
+  });
+
+  test('negative: a herd with no active dairy EPDs keeps the base peak', () => {
+    expect(
+      dairyPeakYieldKgForHerd({
+        records,
+        basePeakYieldKg: 25,
+        herdId: 'H-C',
+      }),
+    ).toBe(25);
+  });
+});
+
+describe('F-10 dry-off leaves one dry-state lactation day', () => {
+  test('positive: manual dry_off uses the nightly 245-day dry marker', () => {
+    const dry = manageLivestock(
+      withDairy({ lactationDay: 220, productUnits: 50 }),
+      { action: 'dry_off', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(dry.code).toBe('OK');
+    const herd = dry.state.livestock.find((row) => row.id === 'H-D01');
+    expect(herd?.lactationDay).toBe(DAIRY_DRY_OFF_LACTATION_DAY);
+    expect(herd?.productUnits).toBe(0);
+  });
+
+  test('negative: a cow already at the dry marker is refused', () => {
+    const refused = manageLivestock(
+      withDairy({ lactationDay: DAIRY_DRY_OFF_LACTATION_DAY }),
+      { action: 'dry_off', herdId: 'H-D01' },
+      { catalog },
+    );
+    expect(refused.code).toBe('VALIDATION_ERROR');
+  });
+});
+
+describe('F-11 tool descriptions expose the dairy routes', () => {
+  test('positive: manage_livestock names set_milking/dry_off; husbandry_task names tank_check/breeding', () => {
+    const management = findTool('manage_livestock')?.description ?? '';
+    expect(management).toContain('set_milking');
+    expect(management).toContain('dry_off');
+    const husbandry = findTool('husbandry_task')?.description ?? '';
+    expect(husbandry).toContain('tank_check');
+    expect(husbandry).toContain('breeding');
+  });
+});
+
+describe('F-12 catalog price and breeding key parity', () => {
+  test('positive: milk is 19 c/lb and dairy resolves through the cow breeding window', () => {
+    const milk = catalog.products.products.find(
+      (product) => product.id === 'milk',
+    );
+    expect(milk?.base_price.amount_cents).toBe(19);
+    expect(milk?.base_price.unit).toBe('lb');
+    expect(herdBreedingSpecies('dairy_cow')).toBe('cow');
   });
 });

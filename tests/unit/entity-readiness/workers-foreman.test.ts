@@ -12,6 +12,7 @@ import {
 } from '../../../src/farmbench/engine/labor.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
+import { noticeEnablingTool } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { operatorQualifiedForOperation } from '../../../src/farmbench/engine/scheduler/index.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
@@ -28,7 +29,10 @@ import {
   attemptCertification,
   CERT_EXAM_COST_CENTS,
 } from '../../../src/farmbench/engine/workforce.ts';
-import { findTool } from '../../../src/farmbench/tools/registry.ts';
+import {
+  availableToolsForState,
+  findTool,
+} from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
 const SEED = 'workers-foreman';
@@ -46,7 +50,7 @@ function invoke(
 ): ToolInvocationResult {
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
-  return tool.invoke(state, args, { seed: SEED });
+  return tool.invoke(state, args, { seed: SEED, catalog });
 }
 
 function dataOf(result: { data: unknown }): Record<string, unknown> {
@@ -289,6 +293,43 @@ describe('FW-02 review authority is granted by autonomy policy', () => {
     );
   });
 
+  test('set_autonomy_policy is only advertised once a foreman is employed (LCF-08)', () => {
+    const fresh = base();
+    const advertised = (state: FarmState) =>
+      availableToolsForState(state, 'morning').some(
+        (tool) => tool.name === 'set_autonomy_policy',
+      );
+    expect(advertised(fresh)).toBe(false);
+    const handState: FarmState = {
+      ...fresh,
+      labour: {
+        workers: [
+          {
+            id: 'W-H8',
+            role: 'operator',
+            skill: 1,
+            hourlyWageCents: 2000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+    expect(advertised(handState)).toBe(false);
+    const promoted = invoke('promote_worker', handState, { workerId: 'W-H8' });
+    expect(promoted.code).toBe('OK');
+    expect(advertised(promoted.state)).toBe(true);
+    const policy = invoke('set_autonomy_policy', promoted.state, {
+      workerId: 'W-H8',
+      reviewThreshold: 0.4,
+      autoVerify: true,
+    });
+    expect(policy.code).toBe('OK');
+  });
+
   test('the owner remains an unconditional reviewer and a hand is not one', () => {
     const hired = hire(base(), 'W-F1');
     const state: FarmState = {
@@ -504,8 +545,8 @@ describe('FW-05 observation discloses hidden delegation gates', () => {
     expect(
       observation.alerts.some(
         (alert) =>
-          alert.enablingTool === 'get_task_queue' &&
-          alert.message.includes('verify_task'),
+          alert.id === 'crew:review_backlog' &&
+          alert.enablingTool === 'verify_task',
       ),
     ).toBe(true);
   });
@@ -518,10 +559,8 @@ describe('FW-05 observation discloses hidden delegation gates', () => {
     const performance = invoke('get_worker_performance', base(), {
       workerId: 'W-none',
     });
-    expect(performance.data).toMatchObject({
-      reviewThreshold: null,
-      autoVerify: false,
-    });
+    expect(performance.code).toBe('UNKNOWN_WORKER');
+    expect(dataOf(performance)).toMatchObject({ workerId: 'W-none' });
   });
 
   test('a foreman-only spray order surfaces a gate alert before rejection', () => {
@@ -622,10 +661,24 @@ describe('ill workers can be replaced on queued work', () => {
     state = withWorker(state, 'W-F1', {
       illness: { daysRemaining: 3 },
     });
-    state = { ...state, workOrders: [workOrder()] };
+    state = {
+      ...state,
+      workerSeams: [{ workerId: 'W-H', spendLimitCents: 10_000_000 }],
+      workOrders: [workOrder()],
+    };
 
     const unavailable = delegateWorkOrder(state, 'WO-SPRAY', 'W-F1');
     expect(unavailable).toMatchObject({
+      ok: false,
+      code: 'OPERATOR_EXHAUSTED',
+    });
+
+    const alreadyBound = {
+      ...state,
+      workOrders: [{ ...workOrder(), operatorId: 'W-F1' }],
+    };
+    const sameOperator = delegateWorkOrder(alreadyBound, 'WO-SPRAY', 'W-F1');
+    expect(sameOperator).toMatchObject({
       ok: false,
       code: 'OPERATOR_EXHAUSTED',
     });
@@ -635,6 +688,38 @@ describe('ill workers can be replaced on queued work', () => {
     if (reassigned.ok) {
       expect(reassigned.state.workOrders[0]?.operatorId).toBe('W-H');
     }
+  });
+
+  test('illness guidance points at reassignment rather than fatigue rest', () => {
+    let state = hire(base(), 'W-F1');
+    state = hire(state, 'W-H', 'operator');
+    state = withWorker(state, 'W-F1', {
+      illness: { daysRemaining: 3 },
+    });
+    state = {
+      ...state,
+      workerSeams: [{ workerId: 'W-H', spendLimitCents: 10_000_000 }],
+      workOrders: [workOrder()],
+    };
+
+    const refused = invoke('delegate_work_order', state, {
+      workOrderId: 'WO-SPRAY',
+      workerId: 'W-F1',
+    });
+    expect(refused.code).toBe('OPERATOR_EXHAUSTED');
+    expect(refused.state).toBe(state);
+    const refusal = dataOf(refused);
+    expect(refusal['reason']).toContain('worker is ill');
+    expect(refusal['reason']).toContain('reassign');
+    expect(refusal['enablingTool']).toBe('delegate_work_order');
+    expect(noticeEnablingTool('WORKER_ILLNESS')).toBe('delegate_work_order');
+
+    const rested = invoke('rest_worker', state, { workerId: 'W-F1' });
+    expect(rested.code).toBe('OK');
+    expect(
+      rested.state.labour?.workers.find((worker) => worker.id === 'W-F1')
+        ?.illness,
+    ).toEqual({ daysRemaining: 3 });
   });
 });
 

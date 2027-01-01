@@ -1,0 +1,454 @@
+{
+  "seed": "1",
+  "clockAtStart": {
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "ticks": 0
+  },
+  "schemaExposure": {
+    "getMemoryProps": [
+      "action",
+      "archive",
+      "cursor",
+      "entry_id",
+      "limit",
+      "refs",
+      "section"
+    ],
+    "updateMemoryProps": [
+      "confirm_delete",
+      "deleteSection",
+      "patch",
+      "scratchpad",
+      "section",
+      "value"
+    ]
+  },
+  "dispatcherReachability": {
+    "getMemoryArchive": {
+      "code": "OK",
+      "data": {
+        "items": [
+          {
+            "section": "plans",
+            "value": "plan A",
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ],
+        "nextCursor": null,
+        "reminders": []
+      }
+    },
+    "getMemoryArchiveSection": {
+      "code": "OK",
+      "data": {
+        "items": [
+          {
+            "section": "plans",
+            "value": "plan A",
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ],
+        "nextCursor": null,
+        "reminders": []
+      }
+    },
+    "getMemoryArchiveEntryId": {
+      "code": "OK",
+      "data": {
+        "items": [
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ],
+        "nextCursor": null,
+        "reminders": []
+      }
+    },
+    "getMemorySection": {
+      "code": "OK",
+      "data": {
+        "items": [],
+        "nextCursor": null,
+        "legacyValue": "plan B",
+        "reminders": []
+      }
+    },
+    "getMemoryRecall": {
+      "code": "OK",
+      "data": {
+        "hits": []
+      }
+    },
+    "getMemoryLimit50": {
+      "code": "OK",
+      "data": {
+        "items": [
+          {
+            "key": "plans",
+            "value": "plan B"
+          }
+        ],
+        "nextCursor": null,
+        "reminders": []
+      }
+    },
+    "updateMemoryDeleteSection": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "deleteSection",
+        "reason": "section updates and deletion cannot be combined"
+      }
+    },
+    "updateMemoryScratchpad": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "scratchpad",
+        "reason": "scratchpad cannot be combined with section updates or deletion"
+      }
+    },
+    "updateMemoryConfirmDelete": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "confirm_delete",
+        "reason": "confirm_delete requires a structured patch"
+      }
+    },
+    "updateMemoryDeleteSectionOnly": {
+      "code": "OK",
+      "data": {
+        "sections": {
+          "plans": "plan B"
+        },
+        "entries": {
+          "plans": {}
+        },
+        "scratchpad": "",
+        "archive": [
+          {
+            "section": "plans",
+            "value": "plan A",
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ]
+      }
+    },
+    "updateMemoryScratchpadOnly": {
+      "code": "OK",
+      "data": {
+        "sections": {
+          "plans": "plan B"
+        },
+        "entries": {
+          "plans": {}
+        },
+        "scratchpad": "scratch text",
+        "archive": [
+          {
+            "section": "plans",
+            "value": "plan A",
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ]
+      }
+    },
+    "updateMemoryStructuredConfirmDelete": {
+      "code": "OK",
+      "data": {
+        "sections": {
+          "plans": "plan B"
+        },
+        "entries": {
+          "plans": {},
+          "notes": {
+            "n1": {
+              "text": "one"
+            }
+          }
+        },
+        "scratchpad": "scratch text",
+        "archive": [
+          {
+            "section": "plans",
+            "value": "plan A",
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "alpha"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "overwritten"
+          },
+          {
+            "section": "plans",
+            "entryId": "p1",
+            "value": {
+              "text": "beta"
+            },
+            "archivedAt": {
+              "yearIndex": 0,
+              "day": 1
+            },
+            "reason": "deleted"
+          }
+        ]
+      }
+    }
+  },
+  "handlerDirect": {
+    "getMemoryArchive": "OK",
+    "getMemoryArchiveItemCount": 3,
+    "updateMemoryDeleteSection": "OK",
+    "updateMemoryScratchpad": "OK"
+  },
+  "archiveStamps": [
+    {
+      "yearIndex": 0,
+      "day": 1
+    }
+  ],
+  "legacyOverwrite": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "value": "plan A",
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "overwritten"
+    },
+    "archiveLength": 1
+  },
+  "legacyIdenticalRewrite": {
+    "code": "OK",
+    "archiveLength": 1,
+    "churned": false
+  },
+  "structuredOverwrite": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "entryId": "p1",
+      "value": {
+        "text": "alpha"
+      },
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "overwritten"
+    },
+    "archiveLengthAfterStructured": 2
+  },
+  "structuredIdenticalRewrite": {
+    "code": "OK",
+    "churned": false
+  },
+  "structuredDelete": {
+    "code": "OK",
+    "archiveEntry": {
+      "section": "plans",
+      "entryId": "p1",
+      "value": {
+        "text": "beta"
+      },
+      "archivedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "reason": "deleted"
+    }
+  },
+  "patchDiscipline": {
+    "mixedStructuredLegacy": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "section",
+        "reason": "structured patches cannot be combined with legacy fields"
+      }
+    },
+    "mixedLegacyDelete": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "deleteSection",
+        "reason": "section updates and deletion cannot be combined"
+      }
+    },
+    "mixedScratchpad": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "scratchpad",
+        "reason": "scratchpad cannot be combined with section updates or deletion"
+      }
+    },
+    "confirmWithoutStructured": {
+      "code": "MEMORY_SCHEMA_VIOLATION",
+      "data": {
+        "field": "confirm_delete",
+        "reason": "confirm_delete requires a structured patch"
+      }
+    }
+  },
+  "archivePages": {
+    "all": {
+      "itemCount": 3,
+      "reasons": [
+        "overwritten",
+        "overwritten",
+        "deleted"
+      ]
+    }
+  },
+  "defaultRead": {
+    "code": "OK",
+    "hasArchive": false,
+    "sections": {
+      "plans": "plan B"
+    }
+  }
+}

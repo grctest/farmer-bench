@@ -42,29 +42,9 @@ const session = createSession(run);
 const terminalState = sessionState(session);
 const score = scoreFarmRun(openingState, terminalState);
 
-// Production emits two audit buckets that NavBreakdownSchema does not declare;
-// strip them so the probe can still exercise sealing. The rejection itself is
-// recorded in the output and reported as a finding.
-function stripUnschemaBuckets(input: any): any {
-  const copy = JSON.parse(JSON.stringify(input));
-  const drop = (nav: any) => {
-    if (nav === undefined || nav === null) return;
-    // `fieldTileNavCents` is an audit bucket already inside `structures`;
-    // dropping it leaves reconciliation intact. `npcCapacityAdjustmentCents`
-    // is zero here because competitors are disabled.
-    delete nav.fieldTileNavCents;
-    if (nav.npcCapacityAdjustmentCents === 0) {
-      delete nav.npcCapacityAdjustmentCents;
-    }
-  };
-  drop(copy.opening);
-  drop(copy.terminal);
-  drop(copy.openingBases?.holding);
-  drop(copy.openingBases?.forced);
-  drop(copy.terminalBases?.holding);
-  drop(copy.terminalBases?.forced);
-  return copy;
-}
+// Production emits two audit buckets that NavBreakdownSchema now declares;
+// sealing the raw score must succeed with no projection.
+const sealedScore = score;
 
 let rawScoreSealable = 'accepted';
 try {
@@ -80,7 +60,6 @@ try {
 } catch (error) {
   rawScoreSealable = `threw: ${error instanceof Error ? error.message : String(error)}`;
 }
-const sealedScore = stripUnschemaBuckets(score);
 
 const holdingHaircuts = Object.fromEntries(
   Object.keys(FORCED_LIQUIDATION_HAIRCUTS).map((key) => [key, 1]),
@@ -170,7 +149,7 @@ const output = {
   clock: terminalState.clock,
   rawScoreSealable,
   sealedScoreProjectedKeys: {
-    openingDropped: ['fieldTileNavCents', 'npcCapacityAdjustmentCents'],
+    openingDropped: [],
   },
   policy: {
     version: SCORING_POLICY_VERSION,

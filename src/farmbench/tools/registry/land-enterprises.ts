@@ -15,6 +15,23 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[land-water#Land, leases, and water#Reconsidered land enterprises]]
+/** Maps an enrollment refusal to the tool that can actually resolve it (CF-03). */
+function enablingToolForEnrollFailure(code: string): string | undefined {
+  switch (code) {
+    case 'PRECONDITION_FAILED':
+      // Tenure refusal: own the parcel or take a lease on it.
+      return 'create_lease';
+    case 'DUPLICATE_ENROLLMENT':
+      return 'get_land_enterprise_status';
+    case 'FIELD_ALREADY_ENROLLED':
+      return 'terminate_land_enterprise';
+    case 'FIELD_CROP_IN_PROGRESS':
+      return 'terminate_crop';
+    default:
+      return undefined;
+  }
+}
+
 /** Tool entries for the land-enterprise surface. */
 export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -26,6 +43,37 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Enroll field acres for one year in a conservation easement (pays rent, removes cropping) or a hunting lease (pays a fee with a safety obligation).',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          kind: { type: 'string' },
+          acres: { type: 'number' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['fieldId'],
+                properties: { fieldId: { type: 'string' } },
+              },
+              {
+                required: ['field_id'],
+                properties: { field_id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            required: ['kind', 'acres'],
+            properties: {
+              kind: { type: 'string' },
+              acres: { type: 'number' },
+            },
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -63,12 +111,7 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 fieldId,
                 kind,
-                // A tenure refusal must tell the player how to become
-                // eligible: own the parcel or take a lease on it.
-                enablingTool:
-                  result.code === 'PRECONDITION_FAILED'
-                    ? 'create_lease'
-                    : undefined,
+                enablingTool: enablingToolForEnrollFailure(result.code),
               },
             };
       },
@@ -83,6 +126,28 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'End an active land enterprise early and repay the published share of its annual payment.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enrollmentId: { type: 'string' },
+          enrollment_id: { type: 'string' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['enrollmentId'],
+                properties: { enrollmentId: { type: 'string' } },
+              },
+              {
+                required: ['enrollment_id'],
+                properties: { enrollment_id: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const id = stringArgAny(
           asRecord(args),
@@ -113,6 +178,42 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Acknowledge a conservation-easement stewardship or hunting-lease safety duty before its due day, avoiding the clawback.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          enrollmentId: { type: 'string' },
+          enrollment_id: { type: 'string' },
+          dutyCode: { type: 'string' },
+          duty_code: { type: 'string' },
+        },
+        allOf: [
+          {
+            anyOf: [
+              {
+                required: ['enrollmentId'],
+                properties: { enrollmentId: { type: 'string' } },
+              },
+              {
+                required: ['enrollment_id'],
+                properties: { enrollment_id: { type: 'string' } },
+              },
+            ],
+          },
+          {
+            anyOf: [
+              {
+                required: ['dutyCode'],
+                properties: { dutyCode: { type: 'string' } },
+              },
+              {
+                required: ['duty_code'],
+                properties: { duty_code: { type: 'string' } },
+              },
+            ],
+          },
+        ],
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const enrollmentId = stringArgAny(
@@ -143,6 +244,11 @@ export const landEnterpriseToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report active land enrollments, their cash flows and obligation alerts. Read-only.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {},
+      },
       invoke: (state) => ({
         state,
         code: 'OK',

@@ -4,6 +4,17 @@ You are the **orchestrator**. You do not implement anything yourself. Your job i
 
 There is no such thing as "partially implemented" in this scope. A finding is either **implemented and verified** or **blocked with hard evidence that no workaround exists in this environment**. Everything else — "left as a follow-up", "documented for later", "reclassified as out of scope without proof", "needs a design decision", "partially done" — is a failure.
 
+## Resume point (read this first)
+
+The previous run was lost mid-flight. Do not restart from the top. State of `prompt_results/_sales_readiness_v2_implementation_ledger.md`:
+
+- **Already done (5 — skip):** `13-grain-grade-haircut-farmer`, `14-moisture-shrink-drying-farmer`, `15-mycotoxin-phi-downgrade-farmer`, `16-test-weight-protein-farmer`, `17-stored-quality-aging-farmer`.
+- **In-flight (1 — close this out first):** `18-milk-components-scc-farmer` is still marked `running` (started 2026-12-30 17:20 UTC). Its report already reads "Implemented and verified" and its milk/SCC tests pass, but the ledger row is stale. Verify the report and mark it `done`.
+- **Resume from (first pending):** `prompt_results/agent-sales-readiness-v2/19-egg-shell-quality-farmer`. Work forward from there in sorted order, skipping every row marked `done`.
+- **Remaining pending:** 67 rows marked `pending` in the ledger.
+
+Before dispatching, confirm the live state with `grep -E '\| (running|pending) \|' prompt_results/_sales_readiness_v2_implementation_ledger.md`; if it differs from this summary, trust the ledger.
+
 ## Non-negotiable rules
 
 1. **One worker at a time.** Never run two workers concurrently. You are the only orchestrator and the parent session must stay alive as the coordinator.
@@ -19,7 +30,10 @@ There is no such thing as "partially implemented" in this scope. A finding is ei
 11. **No commits or branches** unless the operator explicitly asks for them.
 12. **No "partial" reporting.** When a worker finishes, its report must state `Implemented and verified` for fixed findings and `Blocked` only for genuinely impossible items with evidence. Do not leave a README verdict saying "partially implemented".
 13. **Context is finite.** Workers must checkpoint their task list and progress to disk before compaction and compact their own context rather than risk a crash. You may compact your own orchestrator context after finishing a folder if it has grown.
-14. **Compute and runtime limits.** Do **not** run the whole test set — run only tightly targeted tests for the specific files you touched. Do **not** rebuild golden hashes or run golden/reference regeneration scripts (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`, etc.). Avoid long-running or high-compute tasks. Focus on analysis, programming, and tiny targeted tests.
+14. **Compute and runtime limits (parallel agents, limited compute).** We are running parallel coding agents on limited compute, so keep every command surgical:
+    - **Never run all tests.** If you run tests, run only individual test files aimed at the code you touched (`bun test <one-or-two-specific-files>`). Never run bare `bun test`, `bun run test`, directory-wide test runs, or the full suite.
+    - **Do not run very-long-running tasks.** Avoid whole-repo type checks, full lint sweeps, builds, benchmarks, long probe loops, and 365/730-day sweeps. Prefer a single-seed probe or a narrow unit test; if a command is still running after a short budget, kill it and record the env limitation instead of blocking on it.
+    - **Do not run golden hash recomputation or regeneration** (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`, or any golden/reference hash rebuild). Never hand-edit fixtures/golden files to hide a divergence, and never edit golden files instead of fixing the code. If a legitimate behavior change alters a golden/reference artifact, leave the artifact untouched and record the affected artifacts plus comparability impact in the report for the operator to regenerate separately.
 
 ## Step 1 — Build the work list
 
@@ -27,7 +41,7 @@ There is no such thing as "partially implemented" in this scope. A finding is ei
 find prompt_results/agent-sales-readiness-v2 -mindepth 1 -maxdepth 1 -type d | sort
 ```
 
-Each directory that contains a `README.md` is one work item. Do not include the parent folder itself. Read `prompt_results/_sales_readiness_v2_implementation_ledger.md` if it exists and skip every item already marked `done`.
+Each directory that contains a `README.md` is one work item. Do not include the parent folder itself. Read `prompt_results/_sales_readiness_v2_implementation_ledger.md` and skip every item already marked `done`. Begin at the **Resume point** above: close out the in-flight `18-milk-components-scc-farmer` first, then start at the first pending row, `19-egg-shell-quality-farmer`.
 
 ## Step 2 — Ledger
 
@@ -44,6 +58,8 @@ Status values: `pending`, `running`, `done`, `blocked`, `failed`. Update the led
 ## Step 3 — Dispatch loop
 
 While a `pending` item remains, and zero workers are running:
+
+0. If the ledger still shows the in-flight `running` row (`18-milk-components-scc-farmer`), verify/close out that folder first and mark it `done` before starting the first `pending` row (`19-egg-shell-quality-farmer`).
 
 1. Read only the current report folder's `README.md` and `findings-and-fixes.md` just long enough to create the worker message — **do not implement anything yourself**.
 2. Spawn **one** worker with a unique `task_name` (e.g. `sales_impl_01_grain_grade`), `fork_turns: "none"`, using the worker goal prompt below with `<REPORT_DIR>` and `<SLUG>` substituted.
@@ -99,15 +115,16 @@ If a task seems impossible, do not stop. Try harder: find a workaround, build th
 
 ## 4. Verification you must run
 
-Run only the narrowest relevant checks for the files you touched — never the full test suite:
-- targeted `bun test <files>` for the specific suites you touched;
-- `bun run types` only if the change affects types;
-- `bunx biome check <files>` on the touched files;
-- every probe script the audit used for this report, re-run against the fixed code and confirm the expected behavior now occurs;
+We are parallel coding agents on limited compute. Run only the narrowest relevant checks for the specific files you touched — never the full test suite, never a directory-wide sweep, never a bare `bun test`:
+
+- targeted `bun test <individual test files you touched>` only (one or two files at a time);
+- `bun run types` only if the change affects types and a scoped check cannot cover it;
+- `bunx biome check <touched files>` only on the touched files;
+- the specific probe script the audit used for this report, re-run in single-seed/short form against the fixed code, confirming the expected behavior now occurs;
 - new regression tests that exercise each previously broken/unreachable behavior end-to-end;
 - `lat check` only when `lat.md` changed.
 
-Do **not** rebuild golden hashes or run golden/reference regeneration scripts (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`). If a correct behavior change makes a golden/reference artifact stale, document the affected artifacts and the comparability impact in the report instead of regenerating them. Avoid long-running or high-compute tasks.
+Do **not** run very-long-running tasks (full test suites, whole-repo type checks, 365/730-day sweeps, builds, benchmarks). Do **not** run golden hash recomputation or regeneration (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`). If a correct behavior change makes a golden/reference artifact stale, document the affected artifacts and the comparability impact in the report instead of regenerating them. If a command does not finish quickly, kill it and record it as environment-limited rather than hanging.
 
 Report failures honestly; fix the code until the relevant checks pass. Never mute a failure.
 

@@ -105,3 +105,37 @@ Additional runtime observations:
 - Missing anchors: 0
 - Runtime scenarios executed: 20+ across 8 probe scripts
 - Findings: 2 high, 4 medium, 3 low (see `findings-and-fixes.md`)
+
+---
+
+## Implementation verification (2026-12-31)
+
+Commands run after the fixes, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/outlet-grading-parity.test.ts` | **11 pass / 0 fail** (new regression suite covering F1–F8) |
+| `bun test tests/unit/agent-sales-readiness-v2-elevator-ticket.test.ts` | 11 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/workers-food-bank.test.ts` | 23 pass / 0 fail |
+| `bun test tests/unit/engine/enh-slice-26.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/engine/enh-storage-quality-cascade.test.ts` | 8 pass / 0 fail |
+| `bun test tests/unit/engine/finaleng-don-risk.test.ts` | 4 pass / 0 fail |
+| `bun test tests/unit/tools/result-code-inventory.test.ts` | `LOT_BLOCKED` no longer unregistered; 17 unrelated codes from other domains remain |
+| `bunx tsc --noEmit -p tsconfig.outlet-check.json` (scoped to touched files) | exit 0 (5 min) |
+| `bunx biome format --write <touched files>` | formatted 5 files |
+| `bun run lat check` | our four edited `lat.md` sections resolve; 265 pre-existing errors elsewhere (e.g. broken link in `sprayer-hygiene.ts#PRODUCT_MODE`) |
+| `bun /tmp/f1_probe.ts` | dry-bean 25% → `CROP_QUALITY_REFUSED`, `status: rejected`, `harnessErrors: []` |
+| `bun /tmp/outlet_verify.ts` / `outlet_verify2.ts` / `outlet_verify3.ts` / `outlet_f3.ts` | seed-1 probes confirming F2–F8 behaviour |
+
+Probe summary after fixes (seed 1, 500 bu corn, day 300 evening):
+
+| Case | Outlet | Result |
+|---|---|---|
+| 22% corn | sell_spot / settle_elevator | paid 452.75 bu, 21,000c drying fee |
+| 22% corn | sell_direct (direct_csa) | paid 452.75 bu, 21,000c drying fee, revenue 210,355c (was 255,500c) |
+| 15% + 21% co-stored | sell_spot / settle_elevator | grade `sample` at both |
+| missing moisture + wetHoldingHours 40 | spot / direct / elevator | grade `sample` at all three |
+| potato 100 cwt | settle_elevator | `UNIT_MISMATCH` |
+| potato 100 kg | sell_spot / sell_direct | `UNIT_MISMATCH` |
+| potato redirect | `cropSaleRedirectFor` | `['sign_marketing_contract','sell_spot','sell_direct']` |
+| withdrawal-active eggs | donate | `WITHDRAWAL_BLOCKED`, inventory unchanged |

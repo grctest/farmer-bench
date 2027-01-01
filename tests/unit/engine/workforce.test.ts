@@ -12,6 +12,9 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   advanceStandingDuties,
   attemptCertification,
+  delegatedJobCostCentsForOrder,
+  dutyHoursRequestedForState,
+  dutyHoursReservedForState,
   equipmentOperationSafetyGate,
   isWorkerSpecialtyId,
   MAX_SPEND_AUTHORITY_CENTS,
@@ -28,7 +31,9 @@ import {
   createSession,
   invokeTool,
 } from '../../../src/farmbench/runner/dispatcher.ts';
+import { delegationToolEntries } from '../../../src/farmbench/tools/registry/delegation.ts';
 import { laborToolEntries } from '../../../src/farmbench/tools/registry/labor.ts';
+import { schedulerToolEntries } from '../../../src/farmbench/tools/registry/scheduler.ts';
 
 const SEED = 'workforce-tests';
 const WORKER = 'W-test';
@@ -214,7 +219,10 @@ describe('worker skill, authority, and standing rosters', () => {
       'APPROVAL_REQUIRED',
     );
     const unlimited = withinSpendAuthority(withOrder, 'W-foreman', 100);
-    expect(unlimited).toBe(true);
+    // The gate is fail-closed: an absent seam means no delegated authority.
+    expect(unlimited).toBe(false);
+    // The owner is exempt from the delegate seam.
+    expect(withinSpendAuthority(withOrder, 'W-owner', 100)).toBe(true);
     // The over-authority guard is a clean domain rejection, not a harness
     // fault: the code is registered and the seam is unchanged.
     const seamBefore = limited.state.workerSeams?.find(
@@ -241,14 +249,174 @@ describe('worker skill, authority, and standing rosters', () => {
     expect(atLimit.ok).toBe(true);
   });
 
+  test('an unset spend limit refuses delegation fail-closed with an actionable payload', async () => {
+    const state = hire(await base());
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const proposed = createWorkOrder({
+      id: 'WO-SPEND-UNSET',
+      operation: 'weed',
+      fieldId: field.id,
+      acres: 10,
+      createdTick: 0,
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+    });
+    const withOrder = {
+      ...state,
+      workOrders: [
+        ...state.workOrders,
+        { ...proposed, status: 'queued' as const },
+      ],
+    };
+    // No seam limit on the hand: the gate is fail-closed.
+    expect(withinSpendAuthority(withOrder, WORKER, 10)).toBe(false);
+    const refused = delegateWorkOrder(withOrder, proposed.id, WORKER);
+    expect(refused.ok).toBe(false);
+    if (refused.ok) throw new TypeError('unlimited delegation accepted');
+    expect(refused.code).toBe('APPROVAL_REQUIRED');
+    expect(refused.data?.['limitCents']).toBe(0);
+    expect(refused.data?.['costCents']).toBe(
+      delegatedJobCostCentsForOrder(withOrder, proposed, WORKER),
+    );
+    expect(refused.data?.['approverId']).toBe(WORKER);
+    // The refusal leaves the order and seams untouched.
+    expect(
+      withOrder.workerSeams?.find((seam) => seam.workerId === WORKER)
+        ?.spendLimitCents,
+    ).toBeUndefined();
+    expect(
+      withOrder.workOrders.find((order) => order.id === proposed.id)?.status,
+    ).toBe('queued');
+  });
+
+  test('the delegation tool maps APPROVAL_REQUIRED to the manage_workforce remedy', async () => {
+    const state = hire(await base());
+    const field = state.fields[0];
+    if (field === undefined) throw new TypeError('no field');
+    const proposed = createWorkOrder({
+      id: 'WO-SPEND-TOOL',
+      operation: 'weed',
+      fieldId: field.id,
+      acres: 10,
+      createdTick: 0,
+      plan: {
+        passes: 1,
+        distanceKm: 1,
+        fieldEfficiency: 1,
+        areaRateHaH: 1,
+        areaRateAcH: 1,
+        timeHours: 1,
+      },
+    });
+    const withOrder = {
+      ...state,
+      workOrders: [
+        ...state.workOrders,
+        { ...proposed, status: 'queued' as const },
+      ],
+    };
+    const entry = delegationToolEntries.find(
+      (item) => item.tool.name === 'delegate_work_order',
+    );
+    if (entry === undefined) throw new TypeError('missing delegate tool');
+    const result = entry.tool.invoke(
+      withOrder,
+      { workOrderId: proposed.id, workerId: WORKER },
+      { catalog: catalogForTest },
+    );
+    expect(result.code).toBe('APPROVAL_REQUIRED');
+    expect(result.data?.['enablingTool']).toBe('manage_workforce');
+    expect(result.data?.['argument']).toBe('action=spend_limit');
+    expect(result.data?.['workerId']).toBe(WORKER);
+    expect(result.data?.['limitCents']).toBe(0);
+    expect(result.data?.['costCents']).toBe(
+      delegatedJobCostCentsForOrder(withOrder, proposed, WORKER),
+    );
+    expect(result.data?.['approverId']).toBe(WORKER);
+    expect(result.state).toBe(withOrder);
+  });
+
+  test('standing duty rejects duplicate assignees and caps per-worker duty hours', async () => {
+    const state = hire(await base());
+    const duplicate = setStandingDuty(
+      state,
+      'clean',
+      [WORKER, WORKER],
+      1,
+      state.clock,
+    );
+    expect(duplicate.ok).toBe(false);
+    if (!duplicate.ok) {
+      expect(duplicate.code).toBe('VALIDATION_ERROR');
+      expect(duplicate.data?.['field']).toBe('assignees');
+    }
+
+    const lowShift: FarmState = {
+      ...state,
+      labour: {
+        ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (state.labour?.workers ?? []).map((item) =>
+          item.id === WORKER ? { ...item, shiftHours: 1 } : item,
+        ),
+      },
+    };
+    let booked: FarmState = lowShift;
+    for (const task of ['water', 'feed', 'bedding', 'clean'] as const) {
+      const roster = setStandingDuty(booked, task, [WORKER], 1, booked.clock);
+      expect(roster.ok).toBe(true);
+      if (!roster.ok) throw new TypeError('roster booking failed');
+      booked = roster.state;
+    }
+    // Raw claim 0.25 + 0.5 + 0.5 + 1 = 2.25h, capped at shiftHours*1.5 = 1.5h.
+    expect(dutyHoursRequestedForState(booked)).toBe(2.25);
+    expect(dutyHoursReservedForState(booked)).toBe(1.5);
+
+    const capacityEntry = schedulerToolEntries.find(
+      (item) => item.tool.name === 'get_action_capacity',
+    );
+    if (capacityEntry === undefined)
+      throw new TypeError('missing capacity tool');
+    const capacity = capacityEntry.tool.invoke(
+      booked,
+      {},
+      { catalog: catalogForTest },
+    );
+    expect(capacity.code).toBe('OK');
+    expect(capacity.data?.['dutyHoursReserved']).toBe(1.5);
+    expect(capacity.data?.['dutyHoursReservedRaw']).toBe(2.25);
+  });
+
+  test('spending limits require an employed hand', async () => {
+    const state = hire(await base());
+    const unemployed: FarmState = {
+      ...state,
+      labour: {
+        ...(state.labour ?? { workers: [], wagesPayableCents: 0 }),
+        workers: (state.labour?.workers ?? []).map((item) =>
+          item.id === WORKER ? { ...item, employed: false } : item,
+        ),
+      },
+    };
+    const refused = setSpendLimit(unemployed, WORKER, 100);
+    expect(refused.ok).toBe(false);
+    if (!refused.ok) expect(refused.code).toBe('WORKER_NOT_EMPLOYED');
+    const accepted = setSpendLimit(state, WORKER, 100);
+    expect(accepted.ok).toBe(true);
+  });
+
   test('equipment operation needs the safety certificate, spray keeps its own gate', async () => {
     const state = hire(await base());
     const uncertified = equipmentOperationSafetyGate(state, WORKER, 'till');
     expect(uncertified.ok).toBe(false);
     if (uncertified.ok) throw new TypeError('uncertified accepted');
-    expect(['NOT_CERTIFIED', 'REGULATORY_BLOCK']).toContain(
-      uncertified.code,
-    );
+    expect(['NOT_CERTIFIED', 'REGULATORY_BLOCK']).toContain(uncertified.code);
     expect(uncertified.data['required']).toBe('equipment_training');
     expect(uncertified.data['enablingTool']).toBe('manage_workforce');
     const certified: FarmState = {

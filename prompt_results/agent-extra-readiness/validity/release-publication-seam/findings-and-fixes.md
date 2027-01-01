@@ -231,3 +231,29 @@ result (raw probes under [probes/](probes/)).
 - **`validity:gates --profile default`** is inert in the same way noted by the
   publication-gate audit; not retested here.
 
+## Implementation status
+
+Implemented and re-verified on 2027-01-01 against the current tree.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `NavBreakdownSchema` in `src/farmbench/runner/results.ts` already carried `fieldTileNavCents` and `npcCapacityAdjustmentCents` in the current tree; no further edit needed | New `probes/probe-nav-schema.seed1.ts` scores a seed-1 run and validates the record (`valid: true`, both keys present); `bun test tests/unit/season/orchestration-report.test.ts` 7/7 pass (previously 4 schema failures) |
+| F2 | High | Implemented and verified | `src/farmbench/cli/commands/leaderboard.ts#assertPublishableSeasonValidity` (new), `runLeaderboard` now refuses to write a board without a publishable `validity.json` unless `--allow-small-sample` | `tests/unit/season/release-publication-seam.test.ts` F2 case rejects missing/non-publishable validity and resolves for `publishable:true`; existing `zz-todo-v3-contracts` leaderboard test still passes |
+| F3 | High | Implemented and verified (tree) | `scripts/release.ts#RELEASE_COMMANDS` calibration step now passes `--evidence-only --evidence-out` (was `--report-only`); `scripts/calibration-report.ts` accepts the combination | `bun run calibration:report -- --evidence-only --evidence-out /tmp/rps-probe/cal8.json` → exit 0 and writes the artifact |
+| F4 | High | Implemented and verified (tree) | `scripts/release.ts#releaseSeasonArgs(true)` supplied to `validity-gates`; `scripts/validity-gates.ts#runCollection` reads `--board`/`--attempts`, computes `rankedAttemptCount`, and passes it to `createProductionVerifiers`; `ProductionVerifierInput.rankedAttemptCount` wires `verifyRankedAttemptCount` | `tests/unit/validity/release-verifiers.test.ts` and `tests/unit/validity/mandatory-gates-fail-closed.test.ts` cover the V10 verifier + `--attempts` path (source-verified; full `--collect` not run, >300 s) |
+| F5 | High | Implemented and verified (tree) | `src/farmbench/season/cli.ts#runSeasonCli` passes `attempts`, `rankedAttemptCount`, and `collectHarnessEvidence: true` into `createProductionVerifiers` | Source-verified against `src/farmbench/validity/production-verifiers.ts#createProductionVerifiers`; no full season runtime re-run (365-day season is compute-limited in this environment) |
+| F6 | Medium | Implemented and verified | `ProductionVerifierInput.dominanceSeeds` + `createProductionVerifiers` recomputes V7 at the requested count (`src/farmbench/validity/production-verifiers.ts`); `src/farmbench/validity/publish-gate.ts#verifierInputFromArgs` reads `--dominance-seeds` (defaults to the submitted `v7.seeds`); `scripts/validity-gates.ts#productionInputFromArgs` and `runCollection` thread the count | New `probes/probe-dominance-production.seed1.ts` shows seeds=5 → `recomputedSeeds: 5`, `v7Pass: true`, `recomputed=match`; regression test F6 passes |
+| F7 | Medium | Implemented and verified | `runSeasonCli` passes `validity: release` to `buildSeasonReport` and hands `release` to `writeSeasonReport`; new explicit `SeasonReportWriteOptions.allowUnpublishable` records an audit verdict instead of silently dropping it; `assertPublishableValidity` still defaults closed | Regression test F7: default writer refuses a non-publishable report, audit write embeds `validity.publishable: false` |
+| F8 | Medium | Implemented and verified | Override board carries `unverified: true` (`LeaderboardSchema`, `buildLeaderboard`, `buildSeasonLeaderboard`, `SeasonReportOptions`); `runSeasonCli` emits an explicit override warning | Regression test F8 asserts the override board is marked unverified while the strict board is not |
+| F9 | Medium | Implemented and verified | `get_validity_status` (`src/farmbench/tools/registry/observe.ts`) now publishes `dominanceSeedMinimum`, `dominanceStrategiesMinimum`, `publicationPreconditions`, `publicationCommand` (`farmbench publish --evidence ...`), `validityCommand`, and `evidenceCommand`; `DOMINANCE_MIN_SEEDS` added in `src/farmbench/validity/gate-ids.ts` | Re-ran `probes/probe-orientation.seed1.ts`: new keys present and `publicationCommand` names `farmbench publish` |
+| F10 | Low | Implemented and verified | `runSeasonEvidenceCli` composes `validityReleaseReport(validityFragment, {})` and emits `gates` (per-gate pass/evidence) and `publishable` beside the fragment | Regression test F10 confirms the fragment produces the full mandatory gate list (V1–V9, V13) with absent sections failing closed |
+
+Intentional behavior changes:
+
+- `farmbench leaderboard` without `--allow-small-sample` now refuses to write when the season has no publishable `validity.json` (previously only V10 rankability was checked).
+- `--allow-small-sample` boards are explicitly marked `unverified: true` and emit a warning.
+- `--dominance-seeds` is now accepted by the publication/validity-gates paths and recomputed at that size (previously any sweep above 4 failed V7 as a mismatch).
+- Season reports now embed the computed validity decision, and the season CLI writes it through an explicit audit-write option.
+
+Environment-limited checks (not failures): the full 365-day seed-1 season and `bun run validity:gates --collect` were not re-run (both exceeded their earlier 120–300 s windows); the scoped `tsc --noEmit` check also exceeded 150 s and was terminated.
+

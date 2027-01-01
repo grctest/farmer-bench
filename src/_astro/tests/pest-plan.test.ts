@@ -634,16 +634,14 @@ describe('protection compare', () => {
     expect(wait?.note).toContain('25% loss');
   });
 
-  test('says no release profile is published instead of inventing one', () => {
-    const release = protectionCompare({ maxYieldLossPct: 0.1 }).find(
-      (option) => option.id === 'release',
-    );
-    expect(release?.note).toContain('No beneficial release profile');
-    expect(release?.costCents).toBeUndefined();
+  test('omits the release option when no release profile is published', () => {
+    const options = protectionCompare({ maxYieldLossPct: 0.1 });
+    const release = options.find((option) => option.id === 'release');
+    expect(release).toBeUndefined();
   });
 
   test('spells out the efficacy gap', () => {
-    expect(efficacyHonesty(0.75)).toContain('25%');
+    expect(efficacyHonesty(0.75)).toContain('25 of every 100');
     expect(efficacyHonesty(undefined)).toContain('not in this view');
   });
 });

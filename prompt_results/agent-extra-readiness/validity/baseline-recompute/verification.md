@@ -54,3 +54,34 @@ Probe scripts lived in `/tmp` (not committed); no repo file was modified.
 - No edits to `src/`, `tests/`, catalogs, config or `lat.md/`.
 - Report files overwritten in place; `prior/` and `probes/` do not exist in this folder and were not created.
 
+---
+
+## 6. Implementation verification (2026-01-01)
+
+Re-verified after the F2–F10 fixes. Short-horizon/single-seed probes only; no
+365-day sweep was run (F1 stays Blocked, see findings-and-fixes.md).
+
+| Command | Result |
+|---|---|
+| `bunx biome check` on the 12 touched files | exit 0; 1 pre-existing warning (`useOptionalChain` at `publish-gate.ts:217`) |
+| `bun test tests/unit/validity/scoring-validity.test.ts -t 'nightly gate defaults'` | PASS — rejects malformed `finalHash`/`outcome` |
+| `bun test tests/unit/tools/registry-inventory.test.ts -t 'get_validity_status'` | PASS — `baseline` block present (seed digest, drivers, 365-day horizon, `not-recomputed`) |
+| `bun test tests/unit/validity/release-verifiers.test.ts -t 'persisted recomputed baseline'` | PASS — missing/stale-engine/wrong-horizon all fail closed |
+| `bun test src/_elysia/app/tests/baseline-evidence.test.ts` | 5 pass |
+| `bun test tests/unit/validity/recompute.test.ts -t 'baseline'` | 2 pass — fabrication rejected; provenance enforced and unreferenced seeds not recomputed |
+| `bun test tests/unit/validity/recompute.test.ts -t 'non-committed artifact horizon'` | PASS |
+| `bun test tests/unit/validity/recompute.test.ts -t 'baseline provenance is enforced'` | PASS |
+| `timeout 60 bun run /tmp/probe-f1-timeout.ts` | exit 124 — full-year gate cannot finish in budget (F1 Blocked evidence) |
+| `timeout 60 bun run /tmp/probe-status.ts` | PASS — prints `baseline` status block, keeps `engineVersion`/`days`, rejects `''`/`deadbeef` hashes |
+| `bun run /tmp/probe5.ts` (5-day `null`, seed 1) | `navCents 22111661`, `finalHash cd2c6527…`, deterministic across two runs |
+| `bun run lat-coverage` | exit 1 — repo-wide pre-existing failures; none in the touched files |
+| `timeout 280 bun run types` | SIGTERM at 280 s — environment-limited; no result recorded |
+
+### Superseded audit probe (item 9 above)
+
+`parseBaselineGateInput` no longer drops provenance: the 2026-01-01 probe returns
+`{ engineVersion: '0.0.0-fabricated', days: 1 }`, so a mismatched engine or
+horizon now fails the strict gate (`engine version mismatch`, `horizon mismatch`
+/ `does not match the committed 365-day horizon`).
+
+

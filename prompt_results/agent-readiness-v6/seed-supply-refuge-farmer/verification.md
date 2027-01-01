@@ -73,3 +73,47 @@ All 22 source files cited by the prompt are present, plus:
 - No runtime tree mutation was applied in this audit; source was not modified.
 - Any runtime behaviour (success of an order, a plant, a settlement) is not claimed here. `runtime-probed` is absent from the evidence set.
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Source-first re-verification against the edited tree, followed by targeted unit tests. No full suite, no fixed-seed 365-day dispatcher probe, no live model provider.
+
+### Commands run (all with `timeout 180`)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-seed-supply-refuge-farmer.test.ts` | 27 pass, 0 fail |
+| `bun test tests/unit/w1-input-market.test.ts tests/unit/agent-readiness-v6-input-bulk-buyer-farmer.test.ts` | 22 pass, 0 fail |
+| `bun test tests/unit/engine/ip-identity-state-gates.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 17 pass, 1 fail (pre-existing `plant_field` `operator` arg not admitted by the boundary schema; unrelated to these findings) |
+| `bun test tests/strict-policy-gates.test.ts tests/unit/engine/specialty-input-depth.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` | 25 pass, 0 fail |
+| `bun test tests/unit/w1-input-market.test.ts tests/unit/engine/enh-input-market-honesty.test.ts` | 19 pass, 2 fail (pre-existing `manage_sprayer`/`amend` echo tests, unrelated) |
+| `bun test tests/unit/catalog/products.test.ts` | fails on pre-existing product-count assertion (expected 68, actual 79); the changed `price_indices` expectation passes |
+| `bunx biome check <16 touched files>` | 0 errors, 5 pre-existing lint warnings |
+
+### Source re-check results after remediation
+
+| Claim | Current source | Evidence class |
+|---|---|---|
+| Seed supply shock exists | `catalog/data/supply-shocks/shocks.json` `shock-seed-shortage`; `SupplyShockCategorySchema` admits `seed` | source-verified + tested |
+| Seed supplier risk + alternate supplier | `coop_standard` `strike_exposure:true` / `price_shock_events:true`; `seed_alt` supplier offers `seed` | source-verified + tested |
+| Refuge requirement active and gated | `refuge_record` in `ip_corn`/`ip_soybean`/etc.; `refugeOrderGate`; `createPlantingWorkOrder` and `createZonedPlantingWorkOrder` refuge blocks | source-verified + tested |
+| Stewardship licence is engine-derived | `mintOrderedSeedLot` quality; caller quality/licence args rejected; `requireSeedInventoryForPlantOrder` returns `LICENSE_REQUIRED` for any matched unlicensed lot; fine posted once | source-verified + tested |
+| Neutral standing fills completely | `inputAvailabilityFactor(0.5) === 1` | source-verified + tested |
+| Refuge records never synthesised | `persistedRefugeAcres` picks one complete pair; `deriveIdentityRecord` never substitutes `field.acres` for the denominator | source-verified + tested |
+| Variety lot on-hand visible | `productFamilyMatches` for exact SKU or `sku::variety` | source-verified + tested |
+| Observation pending inputs | `observe.ts` `logistics.pendingInputs` accepts `input_delivery`; top-level `pendingInputs` lists them | source-verified + tested |
+| Shock draw per order attempt | `inputMarket.orderSequence` appended to strike and price-shock draw keys in order and quote | source-verified + tested |
+| Fractional lb/bu seed units | `wholeSeedUnitsForRate` rounds up; seed-count units keep integer contract | source-verified + tested |
+| Seed price timing + variety premium | `seed` price index + `MACRO_COUPLING_BETAS.seed`; `orderValuePremiumPct` applied to gross order value | source-verified + tested |
+| Relicense idempotence | `alreadyLicensed: true`, `fineCents: 0`, no cash movement | source-verified + tested |
+| Substitute named and priced | order result `substitutes`, `substituteSku`, `substituteUnitPriceCents`, `substituteUnit` | source-verified + tested |
+| Saved-seed quality engine-derived | `mintOrderedSeedLot` 75 / 0.8 / 0.95; caller values rejected | source-verified + tested |
+
+### Limitations
+
+- No fixed-seed 365-day probe was run, so economic profitability is not claimed.
+- Pre-existing failures in `tests/unit/engine/enh-input-market-honesty.test.ts`, `tests/unit/engine/ip-identity-preserved-settlement.test.ts`, `tests/unit/engine/planting-establishment.test.ts`, `tests/unit/w4-inputs.test.ts` and `tests/unit/catalog/products.test.ts` (product count) were observed and are unrelated to these findings; they were not introduced by this remediation.

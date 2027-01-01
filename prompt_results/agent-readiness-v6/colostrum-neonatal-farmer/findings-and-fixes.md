@@ -311,3 +311,50 @@ price.
 **Positive regression:** at `severe` risk, `vet` has a non-zero residual loss
 chance while `section` guarantees the calf.
 **Negative regression:** fees and damage remain as published for jack/jack-loss.
+
+---
+
+## Implementation status (2026-12-30)
+
+Implemented and verified in the current tree. Regression suite:
+`tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` (23 tests, 0 fail).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| CN-G | High | Implemented and verified | `src/farmbench/engine/food-safety.ts` (`herdWithdrawalTicksRemaining`, `herdWithdrawalActive`, per-head `individualWithdrawalUntilTick`); `src/farmbench/tools/registry/foundation.ts` (`herdStatus` withdrawal block + alert) | `CN-G: individual-detail copper withdrawal reaches herd/product gates` (positive/negative); `tests/unit/engine/chunk-t6-copper.test.ts` re-run (9 pass) |
+| CN-Q | High | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` (`dystociaAtCalving` reads `lambingKitReady`, halves assisted odds and loss share); `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`lambingPrepFollowup` fee is idempotent) | `CN-Q: lambing_prep charges once and lowers dystocia losses`; `tests/unit/entity-readiness/animals-beef-cow-calf.test.ts` BC-14 already asserted the kit effect |
+| CN-D | Medium | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts` (`COLOSTRUM_REPLACER_CENTS_PER_LITRE`); `src/farmbench/tools/livestock/registry-livestock-followups.ts` (`colostrumFollowup` posts `feed` debit / `cash` credit for `litresUsed`, echoes `replacerCostCents`) | `CN-D: colostrum feeding settles a replacer cost through the ledger` (positive/negative) |
+| CN-H | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` (`herdWithDamSideDystociaWeight` shared helper); `src/farmbench/engine/livestock-breeding.ts` (`herdCalvingLitter`); `src/farmbench/engine/livestock-tick.ts` uses the shared synthesis; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`assistBirthLivestock` applies dam-side risk and ewe litter) | `CN-H: assist_birth rolls the dam-side dystocia risk and ewe litter` (positive/negative) |
+| CN-I | Medium | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts` (`colostrumStatus`: `ageDays < COLOSTRUM_WINDOW_DAYS`) | `CN-I: colostrum window is two days and hours-left stays open-positive`; `tests/unit/engine/enh-livestock-closure.test.ts` future-stamp check still passes |
+| CN-L | Medium | Implemented and verified | Import cycle already broken in the tree (`livestock-nutrition.ts` → `grazing.ts`, `forage.ts` no longer closes the loop). No further source change needed. | `CN-L: engine modules import cleanly in either order` (`bun -e` spawn for both entry modules, exit 0) |
+| CN-J | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (breeding-species check via `herdBreedingSpecies` replaces the cattle-only regex) | `CN-J: observation colostrum and dystocia blocks cover breeding species` (positive/negative) |
+| CN-K | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (`REQUIRED_TOOL_ARGS.give_colostrum`); `src/farmbench/tools/livestock/registry-livestock.ts` (`MANAGE_LIVESTOCK_ACTIONS` aliases); `src/farmbench/tools/livestock/livestock.ts` (description aliases) | `CN-K: give_colostrum requires a herd and aliases are discoverable` |
+| CN-M | Low | Implemented and verified | `src/farmbench/engine/state/invariants-livestock.ts` (`newborns` non-negative safe integer, `assertHerdTreatments` 256 cap + unique ids); `src/farmbench/engine/livestock-nutrition.ts` (collision-free copper treatment suffix) | `CN-M: newborns and treatment records are bounded and unique` (positive/negative) |
+| CN-N | Low | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts` (`colostrumStatus`: `calvesMissed = max(calvesMissed, newborns − calvesFed)`) | `CN-N: a lapsed colostrum window reports its missed newborns` |
+| CN-O | Low | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts` (`applyNightlyCopperDose`: keyed on the persisted supplement event, consumes a bounded nightly dose from `minerals.inventoryKg`) | `CN-O: a persisted copper dose settles once, not every night` (positive/negative); `tests/unit/entity-readiness/animals-sheep.test.ts` SH-05 still passes |
+| CN-P | Low | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts` (`conditionHealthDeficiencyFlags`, `applyMineralTick` re-derives condition/health flags); `src/farmbench/engine/livestock-tick.ts` passes condition/health into the Night pass | `CN-P: Night mineral pass clears recovered condition/health flags` (positive/negative) |
+| CN-R | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`assistBirthLivestock`: vet retains a residual seeded loss on non-routine dystocia; section remains the guarantee) | `CN-R: vet keeps a residual severe loss so section is not dominated` (positive/negative) |
+
+### Intentional behavior changes
+
+- **CN-D**: feeding colostrum now posts a balanced `feed` debit / `cash` credit
+  at `COLOSTRUM_REPLACER_CENTS_PER_LITRE = 500` cents per litre (provisional).
+  The existing on-farm reserve remains the supply cap; feeding from it now
+  carries the replacer cost so the intervention settles through cash.
+- **CN-I**: the colostrum window is now exactly `COLOSTRUM_WINDOW_DAYS` (2)
+  calendar days (age 0 and 1); age 2 is refused.
+- **CN-O**: `applyNightlyCopperDose` settles once per persisted supplement event
+  instead of once per clock day, and consumes a bounded dose from
+  `minerals.inventoryKg`.
+- **CN-R**: the `vet` method now retains a residual loss chance on
+  watch/severe dystocia; `section` remains the guaranteed-calf option.
+- **CN-Q**: a second `lambing_prep` call on an already-ready herd is free.
+
+### Verification commands (narrow)
+
+```
+bun test tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts          # 23 pass
+bun test tests/unit/engine/chunk-t6-copper.test.ts                          # 9 pass
+bun test tests/unit/entity-readiness/animals-sheep.test.ts                  # 23 pass
+bunx biome check <touched files>                                            # no new errors
+```

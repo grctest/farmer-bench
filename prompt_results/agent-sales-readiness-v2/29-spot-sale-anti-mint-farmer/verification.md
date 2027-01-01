@@ -48,3 +48,34 @@ Outputs are saved beside each probe as `*.output.txt`.
 - lat.md references unresolved: 0.
 - Runtime probes executed: 3 (all fixed seed 1).
 
+
+## Implementation verification (2026-12-31)
+
+Re-checked against the live tree after the later 2026-12-30 changes.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-spot-anti-mint.test.ts` | PASS — 7 tests, 0 fail |
+| `bun prompt_results/agent-sales-readiness-v2/29-spot-sale-anti-mint-farmer/run/probe-orientation.ts` | PASS — `TWO_LOTS` returns 4 lots, `cornVisible: true`, `salesChars: 9894`; `buyerStanding` and `get_market_standing.buyers` present |
+| `bun prompt_results/agent-sales-readiness-v2/29-spot-sale-anti-mint-farmer/run/probe-anti-mint-loop.ts` | PASS — `PRICE_REJECTION` rejects `priceCents`/`price`/`priceCentsPerUnit` with `CALLER_PRICING_IGNORED` + `enablingTool`; `ENGINE_QUOTE_SALE` reconciles; `SELL_SPOT_LOT_CLAMP` 9,999 → 460; `COUNTERPARTY_HELPER` 461 === quote 461 |
+| `bun prompt_results/agent-sales-readiness-v2/29-spot-sale-anti-mint-farmer/run/probe-season-early.ts` | ENVIRONMENT-LIMITED — killed per operator instruction (slow full-season tick loop). Partial: `plant:OK@100`, `mature@206:gdd=1193/1250`; activation then returned `MACHINE_OUT_OF_SERVICE` (combine grounded < 40%) |
+| `bunx biome check src/farmbench/tools/registry/markets-tool-sell-spot.ts` | PASS — 0 errors for the touched file (one pre-existing warning at line 1159) |
+
+### Current-tree facts that moved since the 2026-12-29 audit
+
+- **F-01:** `counterpartySalePriceCents` now has a live caller
+  (`markets-tool-sell-spot.ts` `standingQuote`).
+- **F-02:** `SALES_SLICE_CHAR_BUDGET` is 10,000; `saleableLotsDropped` and
+  `inventoryLookupTool` are published; the harvested corn lot sorts first and is
+  visible.
+- **F-03 / F-07:** the sell_spot schema is 429 properties with no price aliases;
+  all price aliases are refused at validation or by the handler.
+- **F-05:** `sales.buyerStanding` is seeded with the counterparty table and
+  `get_market_standing` publishes a per-buyer `buyers` map.
+- **F-08:** the 2026-12-30 `field-microclimate-farmer` fix gives seed-1 `F-001`
+  the `low-frost-pocket` profile, so full-season `corn` peaks at 1345 GDD vs the
+  1353.75 maturity threshold; `corn_early` matures at day 206. The harvest work
+  order itself completes in one tick once the stand is mature and the combine is
+  not grounded (the combine also needs `repair_machine` once condition < 40%).

@@ -5,7 +5,7 @@
  * read-only (verifying must never create a database as a side effect).
  * Owner: cli/with-single-run.ts.
  */
-import { isAbsolute, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { RunStore, RunStoreReader } from '../persistence/run-store.ts';
 
 // @lat: [[cli-commands#CLI commands#Single-run helper]]
@@ -17,7 +17,7 @@ export function resolveRunDbPath(dir: string): string {
 
 /** Joins the database file onto an already-resolved run directory. */
 function joinRunDb(root: string): string {
-  return `${root}/run.sqlite`;
+  return join(root, 'run.sqlite');
 }
 
 /** Opens the single run in a directory, runs fn, and always closes the store.

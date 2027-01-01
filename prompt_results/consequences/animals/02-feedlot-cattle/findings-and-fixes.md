@@ -212,3 +212,36 @@ No prior finding has been resolved in this cycle.
 - `withProcessorSlotBooking` is additive, not a refusing function; the double-booking
   refusal lives in `processorDeliveryAcceptance` (see F-07 and gate 8) — the prompt's
   naming of `withProcessorSlotBooking` as the refusal site is not satisfied literally.
+
+## Implementation status
+
+Re-verified on 2026-12-30 against the current source tree. Every finding below is
+**Implemented and verified** by the regression file
+`tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts`
+(`bun test tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts`,
+14 pass / 0 fail).
+
+| Finding | Severity | Status | Files and symbols changed | Regression / evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 `rehome_livestock` skipped the sale gate | Medium | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` — `rehome_livestock.invoke` now calls `liveHeadSaleGateBlock` before `payCost`/`removeHead` | `F-01 negative`: withdrawal blocks rehome with `WITHDRAWAL_BLOCKED`, head 10, cash/ledger/movements unchanged; `F-01 positive`: clear pen rehomes once, fee posted once | A quarantined/withdrawn/held animal can no longer be transferred out for the flat fee; every live-head outlet consumes the same gate |
+| F-02 late-sale feed-waste haircut unarmed for feedlot | Medium | Implemented and verified | `src/farmbench/engine/livestock-sale-gate.ts` — `FEEDLOT_LATE_SALE_AFTER_DAYS = 14`; feedlot branch sets `lateSaleFeedWaste` when days on feed exceed `SPECIES_GROWTH_CURVES.feedlot.daysToMarket + 14` | `F-02 negative`: late pen yields `lateSaleFeedWaste === true` and `lateSaleDiscountCents > 0` on both `send_to_processing` and `process_livestock`; `F-02 positive`: in-window pen yields `false` / `0` | A feedlot held past its finish cycle + 14 days now takes the published 5% `PROCESSOR_LATE_SALE_DISCOUNT_SHARE` haircut once |
+| F-03 pen condition / ammonia / bedding decay opt-in only | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts` — new `penBeddingConditionPct` derives feedlot bedding from persisted `manureKg` when the predation seam is absent; `penConditionBand`, `penConditionGainFactor`, `ammoniaPpmForHerd` consume it. `DAILY_MANURE_KG_PER_HEAD`/`MANURE_CAPTURE_SHARE` moved to dependency-free `src/farmbench/engine/livestock-constants.ts` (re-exported by `grazing.ts`) | `F-03 negative`: a 40-head pen holding 30 days of manure reads non-`clean` band, gain factor < 1, ammonia > 0, and `buildObservation` publishes the same; `F-03 positive`: `manureKg = 0` restores clean band, factor 1, ammonia 0 | Feedlot pen hygiene now degrades from real manure load without a `manage_predation` opt-in; mucking out recovers it |
+| F-04 no cross-pen shared bunk/water/equipment coupling | Medium | Implemented and verified | `src/farmbench/engine/livestock-disease.ts` — new `feedlotSharedFacilityMultiplier`; `src/farmbench/engine/livestock-tick.ts` — folded into the `introductionMultiplier` passed to `advanceHerdDisease` | `F-04 negative`: an infected neighbouring feedlot pen multiplies exposure (> 1, ≤ 2) and raises/keeps within-herd prevalence; `F-04 positive`: an isolated pen keeps multiplier 1 | Feedlot pens on one farm now transmit disease pressure through shared bunk/water contact without needing a shared `paddockId`; pen SEIR stays isolated |
+| F-05 `process_livestock` defaulted an unweighed feedlot to 500 kg | Low | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` — `process_livestock` returns `VALIDATION_ERROR` (`carcass weight is unknown for this herd`, `enablingTool: manage_herd_work action:run_weigh_session`) before the readiness gate when a feedlot graded-carcass has no measured weight | `F-05 negative`: unweighed pen refused, inventory unchanged; `F-05 positive`: weighed 650 kg pen mints a `prime` `graded-carcass` lot | An unweighed feedlot can no longer mint a lot priced off the 500 kg cull default |
+| F-06 `not_ready` grade gate not applied on live-sale outlets | Low | Implemented and verified (documented policy branch) | `lat.md/livestock-systems.md` — the live-sale maturity policy now explicitly names the feedlot `not_ready` processing rule | `F-06`: 380 kg feedlot auctions and culls (`OK`) while `process_livestock` refuses `NOT_READY`; a finished pen processes `OK` | Policy confirmed: live auction/cull deliberately sell light animals at live value; processing retains the feedlot readiness gate. Report's documented-policy branch chosen over blocking lawful culls |
+| F-07 `withProcessorSlotBooking` additive, no coded refusal | Low | Implemented and verified | `src/farmbench/engine/livestock-processing.ts` — new `PROCESSOR_SLOT_FULL` code and `ProcessorSlotBooking` discriminated result; booking refuses when `booked + head > dailyCapacityHead`. `src/farmbench/tools/registry/markets.ts` and `src/farmbench/tools/livestock/registry-livestock-depth.ts` map the refusal onto `DELIVERY_REJECTED` | `F-07 negative`: filling a key to capacity then booking 1 head returns `{ ok: false, code: PROCESSOR_SLOT_FULL }` and the ledger stays at capacity; `F-07 positive`: a key with headroom returns `ok: true` and books once | `withProcessorSlotBooking` is now a refusing, coded authority (matching `lat.md`), while the public `DELIVERY_REJECTED` shape is unchanged |
+
+### Verification commands run
+
+- `bun test tests/unit/entity-readiness/animals-feedlot-cattle-consequences.test.ts` — 14 pass / 0 fail.
+- `bun test tests/livestock-outage-gate.test.ts` — 4 pass / 0 fail.
+- `bun test tests/unit/w2-sale-gates.test.ts` — pass.
+- `bun test tests/unit/engine/animal-care-sale-posting.test.ts` — pass.
+- `bunx biome check` on the nine touched files — 0 errors (8 pre-existing warnings).
+- `lat check` — repo-wide pre-existing 237 errors; no new error on `lat.md/livestock-systems.md` beyond the pre-existing `FEC_VALID_DAYS` broken link at line 73.
+- `bun run scripts/check-import-cycles.ts` — exits 1 on the pre-existing 125-module cycle; the new `livestock-husbandry -> grazing` edge was removed by relocating the manure constants to `livestock-constants.ts`, so no new cycle was added.
+
+### Pre-existing failures observed (unrelated to these findings)
+
+- `tests/unit/entity-readiness/animals-feedlot-cattle.test.ts` `FL-01` (`beef_feedlot` alias) — alias not in `SPECIES_ID_ALIASES`; audit Notes record no change requested.
+- `tests/unit/engine/people-animals-labour-livestock.test.ts` (`donate`, `train_worker`, labour Night pass) and `tests/unit/animal-fixes-critical.test.ts` (`GD-01`) fail on the baseline tree outside this report's scope.

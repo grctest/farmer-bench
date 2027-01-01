@@ -5,12 +5,14 @@ import {
   buildDigester,
   convertFieldToEnergy,
   diversifiedDisposalProceedsCents,
+  ENERGY_SETTLEMENT_DAYS,
   settleBiogasRevenue,
   settleEnergyContracts,
 } from '../../../src/farmbench/engine/diversified-enterprises.ts';
 import {
   accountBalanceCents,
   assertLedgerBalanced,
+  postLedgerEntry,
 } from '../../../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertDiversifiedState } from '../../../src/farmbench/engine/state/invariants-extra.ts';
@@ -34,9 +36,21 @@ function openField(state: FarmState): string {
 
 function energyState(): FarmState {
   const base = buildStartingState(catalog);
+  const ledger = postLedgerEntry(base.ledger, base.clock, 'test funding', [
+    { accountId: 'cash', direction: 'debit', amountCents: 100_000_000 },
+    {
+      accountId: 'owner_equity',
+      direction: 'credit',
+      amountCents: 100_000_000,
+    },
+  ]);
   const funded: FarmState = {
     ...base,
-    finance: { ...base.finance, cashCents: 100_000_000 },
+    ledger,
+    finance: {
+      ...base.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
   };
   const converted = convertFieldToEnergy(
     funded,
@@ -126,7 +140,11 @@ describe('structure sales and diversified enterprises', () => {
     const funded: FarmState = {
       ...base,
       finance: { ...base.finance, cashCents: 100_000_000 },
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 150 })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 150,
+        manureKg: 150 * 50,
+      })),
     };
     const built = buildDigester(funded, funded.clock);
     if (!built.ok) throw new TypeError('digester build failed');
@@ -138,7 +156,10 @@ describe('structure sales and diversified enterprises', () => {
     expect(refused.code).toBe('PRECONDITION_FAILED');
     expect(dataOf(refused)['enablingTool']).toBe('retire_enterprise');
 
-    const settled = settleBiogasRevenue(built.state, built.state.clock);
+    const settled = settleBiogasRevenue(built.state, {
+      ...built.state.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    });
     expect(settled.ok).toBe(true);
 
     const retire = findTool('retire_enterprise')!;

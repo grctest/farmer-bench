@@ -18,7 +18,15 @@ export const INSURANCE_RATES: readonly InsuranceRate[] = [
 ];
 
 // @lat: [[enterprise-economics#Enterprise economics#Upkeep, insurance, and lending]]
-/** Calculates the premium charged for the selected insurance coverage. */
+/**
+ * Published-rate compatibility helper: liability × `INSURANCE_RATES` gross base
+ * rate, split by that row's subsidy share. Purpose: keeps the documented
+ * `INSURANCE_RATES` quote table callable for comparison and tests.
+ * Owner: engine/insurance.ts. Sync: live enrollment does NOT call this — it
+ * prices cover from the calibrated RMA producer-premium table
+ * (`rmaInsurancePremiumCents` in `insurance-engine.ts`), which already stores
+ * the producer-paid share; the two paths are separate authorities by design.
+ */
 export function insurancePremium(
   coverageLevel: number,
   aph: number,

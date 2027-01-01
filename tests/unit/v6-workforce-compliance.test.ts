@@ -83,6 +83,10 @@ describe('v6 delegation, capacity and conduct', () => {
     const state = {
       ...base,
       labour: { workers: hands, wagesPayableCents: 0 },
+      workerSeams: [
+        { workerId: 'W-V6A', spendLimitCents: 10_000_000 },
+        { workerId: 'W-V6B', spendLimitCents: 10_000_000 },
+      ],
       workOrders: [order()],
     };
     const first = delegateWorkOrder(state, 'WO-V6', 'W-V6A');
@@ -190,22 +194,30 @@ describe('v6 delegation, capacity and conduct', () => {
 
   test('hire exposes clock-derived phase, ramp days and exam credentials only', () => {
     const base = buildStartingState(catalog);
-    const hired = tool('hire_worker').invoke(base, {
-      workerId: 'W-V6I',
-      role: 'operator',
-      skill: 0.5,
-    });
+    const hired = tool('hire_worker').invoke(
+      base,
+      {
+        workerId: 'W-V6I',
+        role: 'operator',
+        skill: 0.5,
+      },
+      { catalog },
+    );
     expect(hired.code).toBe('OK');
     expect(hired.data).toHaveProperty('clockDerivedSeasonPhase');
     expect(
       (hired.data as { rampDaysRemaining: number }).rampDaysRemaining,
     ).toBeGreaterThan(0);
-    const forged = tool('hire_worker').invoke(base, {
-      workerId: 'W-V6J',
-      role: 'operator',
-      skill: 0.5,
-      certifications: ['made_up_cert'],
-    });
+    const forged = tool('hire_worker').invoke(
+      base,
+      {
+        workerId: 'W-V6J',
+        role: 'operator',
+        skill: 0.5,
+        certifications: ['made_up_cert'],
+      },
+      { catalog },
+    );
     expect(forged.code).toBe('VALIDATION_ERROR');
     expect(forged.data).toMatchObject({ enablingTool: 'manage_workforce' });
     const market = tool('get_hire_market').invoke(base, {});
@@ -246,7 +258,7 @@ describe('v6 compliance, PPE and safety', () => {
     expect(mitigated).toBeLessThan(bare);
   });
 
-  test('never-filed obligation is charged once with an enabling notice', () => {
+  test('never-filed obligation accrues nightly with an enabling notice', () => {
     const base = buildStartingState(catalog);
     const state = {
       ...base,
@@ -260,14 +272,19 @@ describe('v6 compliance, PPE and safety', () => {
     expect(night.notices.some((n) => n.code === 'LABOUR_FILING_OVERDUE')).toBe(
       true,
     );
-    expect(night.finance.cashCents).toBeLessThan(state.finance.cashCents);
+    expect(night.finance.cashCents).toBe(state.finance.cashCents - 15_000);
     const again = advanceLabourComplianceNight(night);
     expect(again.finance.cashCents).toBe(night.finance.cashCents);
+    const day71 = { ...night, clock: { ...night.clock, day: 71 } };
+    const nextNight = advanceLabourComplianceNight(day71);
+    expect(nextNight.finance.cashCents).toBe(night.finance.cashCents - 1_500);
     expect(
-      again.notices.filter((n) => n.code === 'LABOUR_FILING_OVERDUE'),
-    ).toHaveLength(
-      night.notices.filter((n) => n.code === 'LABOUR_FILING_OVERDUE').length,
-    );
+      nextNight.extendedSystems?.labourCompliance?.obligations?.find(
+        (obligation) =>
+          obligation.filingId === 'minimum_wage_report' &&
+          obligation.yearIndex === 0,
+      )?.chargedCents,
+    ).toBe(16_500);
   });
 
   test('safety inspection tools gate on id and cash and complete idempotently', () => {
@@ -373,7 +390,13 @@ describe('v6 evidence and standing', () => {
     expect(fabricated).toBe(base);
     const completed = {
       ...base,
-      workOrders: [{ ...order(), status: 'complete' as const }],
+      workOrders: [
+        {
+          ...order(),
+          status: 'complete' as const,
+          lastProgressTick: (100 - 1) * 4,
+        },
+      ],
     };
     const filed = recordChainAudit(completed, {
       chainId: 'crop-season',
@@ -451,7 +474,7 @@ describe('v6 cross-call wiring', () => {
     const neighbour = {
       id: 'N-V6-HONEY',
       name: 'Honey buyer',
-      kind: 'farmer',
+      kind: 'farm',
       acres: 10,
       distanceKm: 1,
       bearing: 'north',
@@ -501,7 +524,8 @@ describe('v6 cross-call wiring', () => {
     expect(withinSpendAuthority(state, 'W-MGR', 0)).toBe(true);
     expect(withinSpendAuthority(state, 'W-MGR', 10)).toBe(false);
     expect(withinSpendAuthority(state, 'W-MGR', 0, 9_000)).toBe(false);
-    expect(withinSpendAuthority(state, 'W-NO-LIMIT', 100)).toBe(true);
+    expect(withinSpendAuthority(state, 'W-NO-LIMIT', 100)).toBe(false);
+    expect(withinSpendAuthority(state, 'W-owner', 100)).toBe(true);
   });
 
   test('missed standing duty posts incident, morale and unpaid pay effects', () => {

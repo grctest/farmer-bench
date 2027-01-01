@@ -110,3 +110,48 @@ Result: **20 pass, 11 fail** (122 expect() calls).
 All other targeted paths passed: burst-pipe truth table, burst gate, repair-burst no-double-charge,
 water-right carry-over, surface/well drought cuts, winterisation reachability, stage-weighted Ky
 overlay, reliable well flow.
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Re-run after the implementation pass. Fixed seed `1`; Bun 1.5.0; no live provider.
+
+### Test commands
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/water-rights.test.ts tests/unit/engine/irrigation-winter-frost.test.ts tests/unit/engine/enh-prevented-planting.test.ts tests/unit/engine/v3-water-irrigation-fixes.test.ts` | 31 pass / 0 fail (160 expect calls) |
+| `bun test tests/unit/engine/dryland-water-limited-stress.test.ts` | 3 pass / 0 fail (15 expect calls) |
+| `bun test tests/unit/water-fixes-tariff-observation.test.ts` | 9 pass / 0 fail (41 expect calls) |
+
+The new `dryland-water-limited-stress.test.ts` pins: a purchased river right lifts the cap but
+still rejects a 20 mm pass with `WELL_CAPACITY_EXCEEDED`; `get_water_status` accepts
+`plannedMm`/`plannedAcres` and returns `projectedEnergyCostCents`; `get_imagery_status` filters by
+`fieldId` and rejects an unknown field; `test_well` returns `ALREADY_CONTAINED` on a second
+yearly call; `buy_water_right` refuses a partial-field `acres` request.
+
+### Lint and docs
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/tools/registry/water.ts src/farmbench/tools/registry/imagery.ts src/farmbench/tools/registry/crop-animal-expansion.ts src/farmbench/tools/registry-work-order-planting.ts tests/unit/engine/dryland-water-limited-stress.test.ts tests/unit/engine/v3-water-irrigation-fixes.test.ts tests/unit/engine/irrigation-winter-frost.test.ts tests/unit/engine/enh-prevented-planting.test.ts` | pass (0 errors; 3 warnings) |
+| `lat check` | exit 1 with 260 errors, all pre-existing; none in `dryland-water-limited-stress` (the previous 2 errors in that section were fixed by removing the empty child heading and linking real source symbols) |
+
+### Bounded full-year probe (environment-limited)
+
+| Command | Result |
+|---|---|
+| `timeout 25s bun scripts/bench/tick-bench.ts --year --seed 1` | did not finish within 25 s (no output before cap) |
+| `bun /tmp/probe_dryland_perf.ts` (2 seeded days, 8 ticks) | 4 ticks = 18,571 ms; 8 ticks = 35,025 ms (~4.4 s per tick) |
+| `bun /tmp/probe_dryland_nav.ts 1` | 4 ticks = 17,513 ms; `navCents` 22,137,700 (unchanged in a single day) |
+
+A 365-day run is ~1,460 ticks ≈ 2.4 h at the measured tick cost, which matches the original
+300 s CLI timeout; F-10 is therefore recorded as environment-limited, not as a code defect.
+
+### Runtime probe (seed 1)
+
+`get_water_status {plannedMm: 5, plannedAcres: 40}` → `OK` with
+`fields[0].projectedEnergyCostCents = 27`; previously this returned `VALIDATION_ERROR`.
+`get_imagery_status {fieldId: 'F-001'}` → `OK` (scoped) after `order_imagery`; previously
+`VALIDATION_ERROR`.

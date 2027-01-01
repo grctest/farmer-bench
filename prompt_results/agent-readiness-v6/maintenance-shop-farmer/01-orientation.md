@@ -4,7 +4,18 @@ Persona question: at the start of each day, can the agent see condition, engine 
 service countdown, part ETAs/on-hand stock, bay hours, open jobs, grounded/out-of-service
 state, and the recovery tools?
 
-**Stage verdict: Partially functional.** All three orientation tools exist and are
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** `manage_shop` now publishes a closed provider
+schema with every operative argument and the action enum (MSH-13); `due` names
+`inspect_infrastructure_asset` for infrastructure lines and `schedule_maintenance`
+for machine lines (MSH-30); and the per-round observation machine slice publishes
+engine hours, service countdown, odometer, out-of-service, maintenance-scheduled
+and open shop jobs (MSH-36). Verified by targeted tests.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Partially functional.** All three orientation tools exist and are
 provider-visible, but the shop's provider schema is empty of operative arguments
 (MSH-13) and the per-round observation hides engine hours and shop state (MSH-36).
 

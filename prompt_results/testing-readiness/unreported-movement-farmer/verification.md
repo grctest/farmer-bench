@@ -109,3 +109,44 @@ was not modified by this audit.
 - `runtime-probed`: every observation in the path documents and README.
 - `source-verified`: the anchor maps above.
 - `documented`: semantic claims read from the `lat.md` references.
+
+## Post-implementation verification (2026-12-31)
+
+All commands below were run against the current tree after the fixes recorded
+in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+The original audit probe output
+[probe-unreported-movement.seed1.out](probe-unreported-movement.seed1.out) is
+kept untouched; the fresh run is stored as
+[probe-unreported-movement.seed1.after-fixes.out](probe-unreported-movement.seed1.after-fixes.out).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/testing-readiness/unreported-movement-farmer/probe-unreported-movement.seed1.ts` | exit 0. `dispatcherClearFlags` = `STANDSTILL_BLOCK`; `movementReadout.herdIdFilter` = `OK`; `controlZoneSale` sale + processing = `CONTROL_ZONE_BLOCK`; `unreportedNaturalZone` depop = `OK` with `farmZonesAfterDepop = [DZONE-high_path_ai-0]` and `postDepopGate = CONTROL_ZONE_BLOCK`; `controlZoneSheepToolPath` = `CONTROL_ZONE_BLOCK`; `indemnityAfterEvasion` = `OK`, `indemnityCents: 0`, `indemnityForfeited: true`; `indemnityControl` = `OK`, `indemnityCents: 24000`; `controlZoneOutlivesEvader` = `CONTROL_ZONE_BLOCK` |
+| `bun test tests/unit/unreported-movement-farmer.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/w2-sale-gates.test.ts` | 8 pass, 0 fail |
+| `bun test tests/shelf-life-schema.test.ts` | 3 pass, 0 fail |
+| `bunx biome check src/farmbench/tools/input-schema-fallbacks.ts src/farmbench/tools/registry.ts src/farmbench/tools/livestock/registry-livestock-followups.ts src/farmbench/engine/livestock.ts tests/unit/unreported-movement-farmer.test.ts` | 0 errors, 2 pre-existing warnings (shadowed `lot` in `registry-livestock-followups.ts`), 1 info |
+| `bunx lat check` | no error for the new `lat.md/livestock-systems.md` link or the new `unreported-movement-farmer` test spec; the command reports pre-existing repo-wide errors (275) from unrelated files |
+| `bun scripts/check-ignored-args.ts` | 13 pre-existing offenders, none is `manage_livestock`; the clear-flag keys are classified `echoed` |
+| `bun test tests/unit/crossfixes-codes-schema.test.ts tests/unit/argument-schema-fuzz-readiness.test.ts` | 12 pass, 1 pre-existing fail (`crossfix result codes` missing many unrelated codes); `CONTROL_ZONE_BLOCK` is registered |
+
+### New regression coverage
+
+- `tests/unit/unreported-movement-farmer.test.ts` (`@lat: [[unit-root#Top-level tests#unreported-movement-farmer]]`):
+  - `CONTROL_ZONE_BLOCK` is registered and surfaces as a rejected result with no harness fault (`manage_livestock` and `send_to_processing`).
+  - The six clear flags pass schema validation and are echoed in `ignoredArgs`.
+  - `get_livestock_movements` accepts `herdId`.
+  - A farm-level control zone survives depopulating the infected flock when the order was not filed through `report_disease`.
+  - `depopulate all: true` is accepted by the closed schema.
+  - A sheep inside the zone is refused through both the tool and the explicit-distance gate.
+  - Evasion fines once and forfeits the depopulation indemnity.
+
+### Artifacts not regenerated
+
+`bun run golden:update`, `bun run reference:year` and `bun run api:manifest`
+were not run. The new farm-level control-zone record and boolean `all` schema
+typing can make stored golden/reference artifacts stale for runs exercising
+those paths; see the artifact note in
+[findings-and-fixes.md](findings-and-fixes.md#artifact--golden-impact).

@@ -43,3 +43,12 @@ The spread may post, but efficacy drops and a violation is recorded once; a brea
 - Evidence class: `runtime-probed` + `source-verified`
 - Outcome: committable + costly + invariant-valid; PASS (with F2 note)
 
+
+## Post-fix status (2026-12-31)
+
+- F2 implemented: `applyManure` accumulates every runoff cut and records one
+  `manure_runoff` violation per application (with a combined `reason`). Scenario F
+  now shows a single `VIOL-0-350-1` while `efficacyFactor` stays `0.35`.
+- The same single-record accumulation now applies in `applyFinishedCompost`.
+- Re-verified by `probes/probe-frozen-ground-variance.postfix.seed1.ts` (scenario F)
+  and `tests/unit/manure-variance-runoff-dedupe.test.ts`.

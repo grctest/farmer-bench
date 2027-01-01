@@ -112,11 +112,17 @@ Verifies reference attestation gate: a matching artifact resolves to a pass verd
 
 Covers [[tests/unit/validity/reference-attestation.test.ts]] with 6 tests.
 
+## realism-parity-gate
+
+Verifies the realism performance-parity gate: a fully identified profile with passing ruleset parity passes the profile gate; a missing or failing ruleset-parity verdict fails closed; the aggregate shard sentinel cannot replace the per-shard parities array; the live grid Night-close label is required and baselined; enforced budget checks flip across the limit while provisional budgets stay advisory.
+
+Covers [[tests/unit/validity/realism-parity-gate.test.ts]] with 8 tests.
+
 ## ruleset-parity
 
-Verifies ruleset parity: projection removes realism-owned data and leaves the source untouched; realism data at one seed matches the standard projection in hash and NAV; rejects a negative tick window.
+Verifies ruleset parity: projection removes realism-owned data; realism data matches the standard projection in hash and NAV; every live state and field key is classified as standard or realism-owned; explicit spatial default flags are hash-neutral; negative tick windows are rejected; the default parity window spans several days.
 
-Covers [[tests/unit/validity/ruleset-parity.test.ts]] with 3 tests.
+Covers [[tests/unit/validity/ruleset-parity.test.ts]] with 7 tests.
 
 ## rule-change rerun gate
 

@@ -2,15 +2,38 @@
 import { compareCodeUnits } from '../../core/canonical.ts';
 import { CARE_TASKS, MAX_CARE_TASK_RECORDS } from '../care.ts';
 import { PHASES } from '../clock.ts';
+import { addInfoDays } from '../info-state.ts';
 import {
   SUBSCRIPTION_CATALOG,
   subscriptionDefinition,
 } from '../info-subscriptions.ts';
+import { MAX_REPUTATION_EVENTS } from '../reputation.ts';
 import type { FarmState } from './types.ts';
 import {
   FOOD_BANK_DAILY_INTAKE_CAP_UNITS,
   type FoodBankIntakeState,
 } from './types.ts';
+
+/** Mirrors the published complaint-record bounds in engine/community.ts. */
+const MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR = 64;
+const COMMUNITY_COMPLAINT_KINDS = new Set([
+  'drift',
+  'odour',
+  'runoff',
+  'noise',
+  'trespass',
+  'crop_damage',
+]);
+const COMPLAINT_RECORD_SOURCES = new Set([
+  'event',
+  'causal',
+  'wildlife',
+  'security',
+  'spray',
+  'filed',
+]);
+const COMPLAINT_MAGNITUDE_MIN = 0.5;
+const COMPLAINT_MAGNITUDE_MAX = 1.5;
 
 // @lat: [[invariants#Invariants#Livestock and community]]
 /** Validates first-class neighbours and community relationships. */
@@ -60,6 +83,60 @@ export function assertCommunity(state: FarmState): void {
           neighbour.lastInteractionDay < 1))
     ) {
       throw new TypeError(`neighbour ${neighbour.id} is invalid`);
+    }
+    const complaintRecords = (
+      neighbour as typeof neighbour & { readonly complaintRecords?: unknown }
+    ).complaintRecords;
+    if (complaintRecords !== undefined) {
+      if (
+        !Array.isArray(complaintRecords) ||
+        complaintRecords.length > MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR
+      ) {
+        throw new TypeError(
+          `neighbour ${neighbour.id} complaint records are invalid`,
+        );
+      }
+      const recordIds = new Set<string>();
+      for (const record of complaintRecords as readonly unknown[]) {
+        if (record === null || typeof record !== 'object') {
+          throw new TypeError(
+            `neighbour ${neighbour.id} complaint record is invalid`,
+          );
+        }
+        const entry = record as {
+          readonly id?: unknown;
+          readonly neighbourId?: unknown;
+          readonly kind?: unknown;
+          readonly magnitude?: unknown;
+          readonly day?: unknown;
+          readonly yearIndex?: unknown;
+          readonly source?: unknown;
+        };
+        if (
+          typeof entry.id !== 'string' ||
+          entry.id.length === 0 ||
+          recordIds.has(entry.id) ||
+          entry.neighbourId !== neighbour.id ||
+          typeof entry.kind !== 'string' ||
+          !COMMUNITY_COMPLAINT_KINDS.has(entry.kind) ||
+          typeof entry.magnitude !== 'number' ||
+          !Number.isFinite(entry.magnitude) ||
+          entry.magnitude < COMPLAINT_MAGNITUDE_MIN ||
+          entry.magnitude > COMPLAINT_MAGNITUDE_MAX ||
+          !Number.isSafeInteger(entry.day) ||
+          (entry.day as number) < 1 ||
+          (entry.day as number) > 365 ||
+          !Number.isSafeInteger(entry.yearIndex) ||
+          (entry.yearIndex as number) < 0 ||
+          typeof entry.source !== 'string' ||
+          !COMPLAINT_RECORD_SOURCES.has(entry.source)
+        ) {
+          throw new TypeError(
+            `neighbour ${neighbour.id} complaint record is invalid`,
+          );
+        }
+        recordIds.add(entry.id);
+      }
     }
     ids.add(neighbour.id);
   }
@@ -224,9 +301,51 @@ export function assertReputation(state: FarmState): void {
       !Number.isSafeInteger(record.lastUpdateDay) ||
       record.lastUpdateDay < 1 ||
       record.lastUpdateDay > 365 ||
-      typeof record.lastReason !== 'string'
+      typeof record.lastReason !== 'string' ||
+      (record.saleRevenueCents !== undefined &&
+        (!Number.isSafeInteger(record.saleRevenueCents) ||
+          record.saleRevenueCents < 0)) ||
+      (record.lastSaleGainYearIndex !== undefined &&
+        (!Number.isSafeInteger(record.lastSaleGainYearIndex) ||
+          record.lastSaleGainYearIndex < 0)) ||
+      (record.lastSaleGainDay !== undefined &&
+        (!Number.isSafeInteger(record.lastSaleGainDay) ||
+          record.lastSaleGainDay < 1 ||
+          record.lastSaleGainDay > 365)) ||
+      (record.lastSaleGainPoints !== undefined &&
+        (!Number.isSafeInteger(record.lastSaleGainPoints) ||
+          record.lastSaleGainPoints < 0 ||
+          record.lastSaleGainPoints > 100))
     ) {
       throw new TypeError(`reputation for ${id} is invalid`);
+    }
+    if (record.events !== undefined) {
+      if (
+        !Array.isArray(record.events) ||
+        record.events.length > MAX_REPUTATION_EVENTS
+      ) {
+        throw new TypeError(`reputation events for ${id} are invalid`);
+      }
+      const seenEventIds = new Set<string>();
+      for (const event of record.events) {
+        if (
+          event === null ||
+          typeof event !== 'object' ||
+          typeof event.id !== 'string' ||
+          event.id.length === 0 ||
+          seenEventIds.has(event.id) ||
+          !Number.isSafeInteger(event.delta) ||
+          typeof event.reason !== 'string' ||
+          !Number.isSafeInteger(event.yearIndex) ||
+          event.yearIndex < 0 ||
+          !Number.isSafeInteger(event.day) ||
+          event.day < 1 ||
+          event.day > 365
+        ) {
+          throw new TypeError(`reputation event for ${id} is invalid`);
+        }
+        seenEventIds.add(event.id);
+      }
     }
   }
 }
@@ -261,6 +380,7 @@ export function assertCareLedgers(state: FarmState): void {
       [care.lastWaterCheckYearIndex, care.lastWaterCheckDay],
       [care.lastBeddingYearIndex, care.lastBeddingDay],
       [care.lastVetYearIndex, care.lastVetDay],
+      [care.lastFootTrimYearIndex, care.lastFootTrimDay],
       [care.lastInspectionYearIndex, care.lastInspectionDay],
     ] as const) {
       if (year === undefined && day === undefined) continue;
@@ -313,6 +433,11 @@ export function assertSubscriptions(state: FarmState): void {
       !Number.isFinite(record.noiseMultiplier) ||
       record.noiseMultiplier < 0 ||
       record.noiseMultiplier > 1 ||
+      !Number.isSafeInteger(record.startedAt?.yearIndex) ||
+      record.startedAt.yearIndex < 0 ||
+      !Number.isSafeInteger(record.startedAt?.day) ||
+      record.startedAt.day < 1 ||
+      record.startedAt.day > 365 ||
       !Number.isSafeInteger(record.expiresYearIndex) ||
       record.expiresYearIndex < 0 ||
       !Number.isSafeInteger(record.expiresDay) ||
@@ -336,6 +461,45 @@ export function assertSubscriptions(state: FarmState): void {
       throw new TypeError(
         `subscription ${record.subscriptionId} does not match the catalog`,
       );
+    }
+    // The prepaid term is fixed: expiry must equal `startedAt + durationDays
+    // - 1`, so a tampered record cannot extend (or silently shorten) the term.
+    // Cancellation is recorded separately on `cancelledAt`.
+    const purchasedTermEnd = addInfoDays(
+      record.startedAt,
+      offer.durationDays - 1,
+    );
+    if (
+      record.expiresYearIndex !== purchasedTermEnd.yearIndex ||
+      record.expiresDay !== purchasedTermEnd.day
+    ) {
+      throw new TypeError(
+        `subscription ${record.subscriptionId} does not match the catalog`,
+      );
+    }
+    if (record.cancelledAt !== undefined) {
+      if (
+        !Number.isSafeInteger(record.cancelledAt.yearIndex) ||
+        record.cancelledAt.yearIndex < 0 ||
+        !Number.isSafeInteger(record.cancelledAt.day) ||
+        record.cancelledAt.day < 1 ||
+        record.cancelledAt.day > 365
+      ) {
+        throw new TypeError(`subscription ${record.subscriptionId} is invalid`);
+      }
+      const startedOrdinal =
+        record.startedAt.yearIndex * 365 + record.startedAt.day;
+      const cancelledOrdinal =
+        record.cancelledAt.yearIndex * 365 + record.cancelledAt.day;
+      const termEndOrdinal = record.expiresYearIndex * 365 + record.expiresDay;
+      if (
+        cancelledOrdinal < startedOrdinal ||
+        cancelledOrdinal > termEndOrdinal
+      ) {
+        throw new TypeError(
+          `subscription ${record.subscriptionId} does not match the catalog`,
+        );
+      }
     }
     ids.add(record.subscriptionId);
   }

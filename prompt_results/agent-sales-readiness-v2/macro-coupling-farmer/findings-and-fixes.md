@@ -50,3 +50,32 @@ or to a fixed-seed `--seed 1` dispatcher probe in `probes/`.
 - F-07: order quantity 1,000 lb with 900 fulfilled and assert the quote
   `discountCents` is documented against the fulfilled quantity.
 
+
+## Implementation status (2026-12-31)
+
+Verified on the current shared tree with targeted tests and the new
+`probes/probe-macro-impl-verify.seed1.ts` (output in
+`probes/probe-macro-impl-verify.seed1.out`).
+
+| Finding | Status | Files / symbols changed | Evidence |
+|---|---|---|---|
+| F-01 (High) | **Implemented and verified** | `src/farmbench/engine/input-market.ts#MACRO_COUPLING_BETAS` (energy betas set to 0, comment updated), `#macroCouplingReadout` (publishes `betaEnergy: 0`, `energyMovePct: 0`); `lat.md/marketing-channels.md#Product quote` documents the zero energy leg | `probe-macro-impl-verify.seed1.out`: `energyLeg.allIndexedEnergyMovesZero=true`, `allIndexedEnergyBetasZero=true`; `tests/unit/engine/input-macro-stockout.test.ts` (12 pass); `tests/unit/engine/enh-input-market-honesty.test.ts` quote-honesty test passes |
+| F-02 (Medium) | **Implemented and verified** | `src/farmbench/engine/input-market.ts#commodityReferenceFor` publishes the coupling baseline and its provenance (`crop-base-price-corn`, `confidence: low`); quote + order + read response include it; `lat.md/marketing-channels.md#Product quote` names the catalog profile as the baseline, not the FSA reference | `tests/unit/engine/input-macro-stockout.test.ts` `commodity reference uses the catalog corn profile base`; `probes/probe-macro-impl-verify.seed1.out` `commodityReference.basePriceProvenance.sourceId = crop-base-price-corn` |
+| F-03 (Medium) | **Implemented and verified** | `src/farmbench/catalog/provisional.ts#PROVISIONAL_REGISTER` row `macro-coupling-betas`; `src/farmbench/catalog/source-register.ts#SOURCE_REGISTER` row + `#REQUIRED_SOURCE_CONSTANT_IDS`; `src/farmbench/validity/calibration-bands-late.ts#LATE_CALIBRATION_BANDS` band `macro-coupling-betas`; `scripts/calibration-report.ts#buildDefaultCalibrationObservations` observation; `src/farmbench/catalog/data/products/manifest.json` drops the closed `input-index-coefficients` requirement; `tests/unit/catalog/products.test.ts` expectation updated | `tests/unit/engine/macro-coupling-readiness.test.ts` `macro betas are registered with a source row and calibration band`; `probe-macro-impl-verify.seed1.out` registration block all `true`; `scripts/calibration-report.ts` observation removes the missing-observation blocker |
+| F-04 (Medium) | **Implemented and verified** | `src/farmbench/engine/input-market.ts#commodityReferenceFor`; `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote`; `src/farmbench/tools/registry/markets.ts#marketsToolEntries` (`get_input_market` top-level `commodityReference`) | `tests/unit/engine/macro-coupling-readiness.test.ts` `input market publishes the corn reference and its baseline provenance`; `probe-macro-impl-verify.seed1.out` shows the block at both top level and per quote |
+| F-05 (Medium) | **Implemented and verified** | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` filters/ranks saleable lots before the limit and publishes `saleableLotsDropped` + `inventoryLookupTool: get_inventory`; `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices` increments the dropped count when trimming | `tests/unit/engine/macro-coupling-readiness.test.ts` `saleable slice surfaces a fresh corn lot ahead of inert inventory`; re-run of `probe-macro-orientation.seed1.ts` shows `includesNewCornLot: true` |
+| F-06 (Low) | **Implemented and verified** | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` emits `buyerTerms` from persisted buyer standing whenever `elevatorScore` exists, independent of counterparty rows | `tests/unit/engine/macro-coupling-readiness.test.ts` `buyer terms publish on a fresh run with no counterparty rows`; `probe-macro-impl-verify.seed1.out` `buyerTermsOnEmptyCounterparties: get_market_standing` |
+| F-07 (Low) | **Implemented and verified** | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` accepts `quantity`/`qty` preview and passes it to `inputMarketQuote`; `#inputMarketQuote` prices the previewed fill and tier | `tests/unit/engine/macro-coupling-readiness.test.ts` `quantity preview prices the bulk tier the order will reach`; `probe-macro-impl-verify.seed1.out` `quantityPreview.available = 10`, `discountCents = 22` |
+| F-08 (Low) | **Implemented and verified** | `src/farmbench/runner/tool-validation.ts#validateToolArgs` maps Ajv `additionalProperties` errors to per-key `path` (`/commodityMovePct`) and publishes `unsupportedArgs` | `tests/unit/engine/macro-coupling-readiness.test.ts` `rejected unknown macro arguments name the offending key`; `probe-macro-impl-verify.seed1.out` `unsupportedArgs: ["commodityMovePct"]`; `tests/unit/tools/schema-handler-parity.test.ts -t P-1` passes |
+| F-09 (Medium) | **Implemented (documented horizon limit)** | No code change: the committed one-year reference artifact remains reproducible (`docs/reference/scripted-year-baseline.json` seed 1 `harvestedCropLots: 0`); the one-year structural limit is documented in `lat.md/validity-evidence.md` ("the harvested-lot count is structurally zero at the committed one-year horizon ... no crop lot is harvested inside the one-year reference horizon") | Re-read `lat.md/validity-evidence.md` and the committed baseline; the macro-coupled sale loop is reachable in year two or a custom driver, as the audit itself recorded |
+
+### Intentional behavior changes
+
+- `get_input_market` now includes `commodityReference` and each input quote
+  carries the same block.
+- Unknown keys rejected by a closed tool schema now also appear in
+  `unsupportedArgs` with the offending key in the issue `path`.
+- `sales.buyerTerms` is emitted from persisted elevator standing even when no
+  counterparty rows are present.
+- The manifest's `input-index-coefficients` requirement is closed now that the
+  provisional betas are registered and banded.

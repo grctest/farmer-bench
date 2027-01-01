@@ -1,0 +1,31 @@
+{
+  "seed": "1",
+  "A_basis_parity": {
+    "completedHoldingCents": 22710106,
+    "bankruptHoldingCents": 22710106,
+    "holdingOutcomeDeltaCents": 0,
+    "completedForcedCents": 17896669,
+    "bankruptForcedCents": 17896669,
+    "forcedOutcomeDeltaCents": 0,
+    "parityHolds": true
+  },
+  "B_attempt_config": {
+    "exposureCents": 100000,
+    "config": {
+      "liquidationDay": 364,
+      "terminalDay": 364,
+      "deferredSaleExposureCents": 100000
+    }
+  },
+  "C_live_clawback": {
+    "outcome": "provider_failure",
+    "navBasis": "forced",
+    "receivablesCents": 150,
+    "expectedClawbackCents": 30,
+    "observedClawbackCents": 30,
+    "settled": true,
+    "reason": "SETTLED",
+    "liquidationWindowOpen": true,
+    "matchesExpected": true
+  }
+}

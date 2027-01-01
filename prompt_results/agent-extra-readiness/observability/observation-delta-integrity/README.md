@@ -16,9 +16,15 @@ only real notice / work-order / cash changes that reconcile to
 
 ## Verdict
 
-**Conditional pass — the delta path is live, reachable and reconciles exactly
-for same-day counts and currency, but it is undiscoverable, drops per-call
-telemetry, and the capped notice slice has a suppressed-id edge case.**
+**Post-implementation pass (2026-12-31) — every finding below was fixed and
+verified against the current tree. The delta path is live, reachable,
+discoverable, carries per-call telemetry, and reconciles counts/currency while
+disclosing cap evictions and hidden additions.**
+
+Original audit verdict (2026-12-29, kept as evidence):
+Conditional pass — the delta path is live, reachable and reconciles exactly
+for same-day counts and currency, but it was undiscoverable, dropped per-call
+telemetry, and the capped notice slice had a suppressed-id edge case.
 
 What works (all `runtime-probed-seed1` unless noted):
 
@@ -103,6 +109,12 @@ All probe scripts and captured outputs live under
 (`*.seed1.ts` / `*.seed1.out`). Every probe pins `seed = '1'`. No live model
 provider was called.
 
-Still-open / high-signal items: **F-01** (delta undiscoverable), **F-02**
-(telemetry dropped), **F-03** (capped-slice id suppression / eviction
+Post-implementation status (2026-12-31): **all six findings (F-01 through
+F-06) are Implemented and verified** with regression tests and re-run seed-1
+probes; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md). No findings remain open.
+
+Original audit's still-open items (pre-fix): **F-01** (delta undiscoverable),
+**F-02** (telemetry dropped), **F-03** (capped-slice id suppression / eviction
 ambiguity).

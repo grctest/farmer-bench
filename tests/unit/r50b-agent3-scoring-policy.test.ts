@@ -1,8 +1,8 @@
 /** Round 50b: scoring policy identity published on the finance desk view. */
 import { describe, expect, test } from 'bun:test';
-import { createRun, createSession } from '../../src/farmbench/index.ts';
-import { buildTurnContext } from '../../src/_elysia/app/src/sessions/observation.ts';
 import type { SessionView } from '../../src/_elysia/app/src/protocol.ts';
+import { buildTurnContext } from '../../src/_elysia/app/src/sessions/observation.ts';
+import { createRun, createSession } from '../../src/farmbench/index.ts';
 
 // @lat: [[unit#Unit test suite#r50b-agent3-scoring-policy]]
 const base = await createRun({ seed: 'r50b-scoring-policy' });
@@ -41,7 +41,7 @@ describe('finance desk scoring policy', () => {
       phase: 'morning',
     });
     const policy = context.desks?.finance?.scoringPolicy;
-    expect(policy?.version).toBe('farmbench-scoring-v4');
+    expect(policy?.version).toBe('farmbench-scoring-v6');
     expect(typeof policy?.hash).toBe('string');
     expect((policy?.hash ?? '').length).toBeGreaterThan(0);
   });

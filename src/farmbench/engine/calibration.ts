@@ -129,6 +129,35 @@ export function mowerCutQualityLossPct(settings: MowerSettings = {}): number {
   );
 }
 
+/** Bale density range (kg/m3) accepted from `configure_machine`. */
+export const BALE_DENSITY_BOUNDS_KG_M3 = { min: 100, max: 250 } as const;
+
+/** Density at which the bale-quantity factor is neutral (1.0). */
+export const BALE_DEFAULT_DENSITY_KG_PER_M3 = 160;
+
+/**
+ * Bounded bale-quantity multiplier from a persisted baler density setting.
+ * Purpose: a denser bale setting recovers more of the windrow per acre, but the
+ * effect is capped so it can never inflate yield beyond the windrow's own mass.
+ * Owner: engine/calibration; Sync: absent or neutral density returns 1 so
+ * legacy runs and hashes stay unchanged.
+ */
+export function baleSettingsQuantityFactor(
+  settings: { readonly densityKgPerM3?: number } | undefined,
+): number {
+  const density = settings?.densityKgPerM3;
+  if (density === undefined || !Number.isFinite(density)) return 1;
+  const clamped = Math.max(
+    BALE_DENSITY_BOUNDS_KG_M3.min,
+    Math.min(BALE_DENSITY_BOUNDS_KG_M3.max, density),
+  );
+  const factor = Math.max(
+    0.9,
+    Math.min(1.1, clamped / BALE_DEFAULT_DENSITY_KG_PER_M3),
+  );
+  return Math.round(factor * 1000) / 1000;
+}
+
 /**
  * Maximum disclosed bale quality loss from an overdue baler pickup/density
  * setting. Provisional estimate/low; bounded so a missed routine cannot erase

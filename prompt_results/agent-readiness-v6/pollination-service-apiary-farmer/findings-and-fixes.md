@@ -239,3 +239,46 @@ accepted contract passes validation and could then be settled or offered incorre
 - Negative: an accepted contract with no `fieldId`, or two accepted contracts for the same year,
   throws `TypeError` from `assertApiaryContracts`.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All six findings (PS-01..PS-06) are **implemented and verified** on the current tree.
+
+| ID | Severity | Status | Files / symbols changed | Regression evidence |
+|---|---|---|---|---|
+| PS-01 | Low | Implemented and verified | Verified in `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` (bound field must carry a pollination-sensitive stand/block; bare or corn field returns `PRECONDITION_FAILED`) | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — PS-01 test: bare field and corn field rejected with state unchanged; flowering pumpkin stand accepted with `fieldId` |
+| PS-02 | Critical | Implemented and verified | Verified in `src/farmbench/engine/apiary-contracts.ts#pollinationOffers` (field-less `POLL-<year>` offer has `internalService: false`, `feePayableCentsPerHive`), `registry-apiary-contracts.ts#manageApiaryContracts` (field-less accept → `direction: 'rent-out'`, `feePosted: true`, deposit posted), and `src/farmbench/engine/bees.ts` settlement income leg | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — PS-02 test: accepts `POLL-0` without `fieldId`, direction `rent-out`, cash increases, Night at `endDay` settles, invariants pass |
+| PS-03 | Medium | Implemented and verified | `src/farmbench/engine/apiary-contracts.ts#pollinationOffers` (reservation set now covers every accepted contract in any crop year); `src/farmbench/tools/livestock/registry-apiary-contracts.ts#manageApiaryContracts` (accept reserves colonies bound by any accepted contract and explains reserved shortage); `src/farmbench/engine/bees.ts#acceptedPollinationContractForColony` (new helper) | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — PS-03 test: first-year contract on B-001 leaves `maxHives` at 1 on the next-year offer; over-capacity rejected; second contract takes B-002 and B-001's seam stays F-001 |
+| PS-04 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-apiary-upkeep.ts#requireStandPlan` (reserved colonies reject any requested field different from the accepted contract's `fieldId`, and field-less rent-out colonies reject field binding, with `CONTRACT_REVIEW_REQUIRED`); used by `manageBeesPlace` and `manageBeesReposition` | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — both PS-04 tests: reposition to F-002 rejected with unchanged state; same-field move permitted; `place` on a field-less rent-out colony rejected |
+| PS-05 | Low | Implemented and verified | `src/farmbench/runner/lifecycle-drivers.ts#runApiarySeasonDriver` (offers → accept_contract on day 5, inspect_contracts after window, settle assertion when horizon covers `endDay`; `DriverResult.apiaryContracts`); `src/farmbench/runner/scenario-library.ts#SCENARIOS` (new `apiary-contract-year` 365-day scenario) | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — PS-05 test: scenario exists; 5-day driver run has zero rejected chores and accepted `rent-out` contract; direct window-end Night settles and invariants pass |
+| PS-06 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-livestock.ts#assertApiaryContracts` (field id must exist; `direction` must agree with internal/rent-out classification; at most one accepted contract per crop year) | `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — PS-06 test: valid accepted contract passes; unknown field, mismatched direction (both ways) and duplicate accepted year throw `TypeError` |
+
+### Intentional behavior changes
+
+- A colony reserved by any accepted pollination contract is no longer included in
+  later-year offer capacity (`pollinationOffers`) and cannot be selected by a
+  later acceptance; an accepted contract's field binding is immutable except
+  through cancellation. Previously a next-year offer could reuse a current-year
+  colony and overwrite its single `apiarySeams` entry.
+- `requireStandPlan` now returns `CONTRACT_REVIEW_REQUIRED` when a reserved
+  colony's `place`/`reposition` target field differs from its contract's
+  `fieldId` (or when a field-less rent-out colony is bound to a field).
+- `assertApiaryContracts` now rejects duplicate accepted contracts per crop year
+  and directions that disagree with the field binding.
+
+### Verification summary
+
+- `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` — 7 pass, 0 fail.
+- `bun test tests/unit/runner/apiary-contract-tools.test.ts` — 6 pass, 0 fail.
+- `bunx biome check <touched files>` — 0 errors (3 pre-existing warnings).
+- `lat check` — ran (pre-existing repo-wide failures listed in verification.md).
+- Note: some pre-existing test files (`tests/apiary-economics.test.ts`,
+  `tests/unit/agent-readiness-v6-honey-farmer.test.ts`,
+  `tests/unit/runner/pollination-contract-timing-readiness.test.ts`) fail at
+  module-load time with `ReferenceError: Cannot access
+  'WOOL_LB_PER_SHEEP_SHEARING' before initialization` in
+  `src/farmbench/engine/animal-enterprises.ts:80`, unrelated to the apiary
+  changes; the same assertions pass when imports are reordered (verified in a
+  temporary copy).

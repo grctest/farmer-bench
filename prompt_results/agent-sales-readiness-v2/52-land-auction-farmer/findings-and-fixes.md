@@ -55,3 +55,35 @@ caller-chain tracing. Evidence class `runtime-probed` unless marked
 - **F-10 positive:** a fractional bid returns `VALIDATION_ERROR`; negative: a
   whole-cent bid still wins.
 
+## Implementation status
+
+Implemented and verified against the current tree. Regression tests live in
+`tests/unit/land-auction-fixes.test.ts` (one test per finding) and the fresh
+fixed-seed evidence is `probes/probe-fixes.seed1.ts` / `.out`.
+
+| Id | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` projects catalog land lots, adds the compact `landAuctions` slice and catalog `auction_close` deadlines; `src/farmbench/engine/observe.ts` (`SalesObservation.landAuctions`, `reserveSource`); `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_FLOOR`; `src/farmbench/engine/profit-opportunities.ts` (`land_auction` lever + availability/relevance). | `tests/unit/land-auction-fixes.test.ts` F-01 (2 tests); `probes/probe-fixes.seed1.ts` `F01` shows `sales.landAuctions`, the `bid_on_land_auction` opportunity and day-100 `auction_close` deadlines. |
+| F-02 | High | **Implemented and verified** | `src/farmbench/tools/registry/land-auctions.ts#rentAuctionReserveCentsPerAcre` now returns the soil/cycle engine quote directly (band clamp removed); `reserveSource: 'engine_soil_cycle'` published. | Tests F-02; probe `F02` shows 8,922 / 17,805 / 24,371 for C / A / A+ at cycle 1.0. |
+| F-03 | High | **Implemented and verified** | Sale gate stays the catalog land value (soil-priced purchase price), now labelled `reserveSource: 'catalog_land_value'`; the rent cap-rate quote is no longer advertised on sale lots (rent-only `engineReserveCentsPerAcre`); documented in `lat.md/land-water.md`. | Tests F-03; `enh-slice-16` updated to assert no sale engine quote; probe `F03`. |
+| F-04 | Medium | **Implemented and verified** | `bid_on_land_auction` checks `bidCents < reserveCents` before the cash-rent band; the band now caps overbids only (upper bound). | Tests F-04; probe `F04` returns `AUCTION_BELOW_RESERVE` with `BID_BELOW_ENGINE_RESERVE`. |
+| F-05 | Medium | **Implemented and verified** | Rejection code/reason derived from `gateReserveSource`: `BID_BELOW_CATALOG_RESERVE` for sale lots, `BID_BELOW_ENGINE_RESERVE` for rent. | Tests F-05; `p0-land-integrity` updated; probe `F05`. |
+| F-06 | Medium | **Implemented and verified** | `get_land_auctions` and the observation projection skip lots whose parcel the farm already holds; the bid guard remains as a backstop. | Tests F-06; `land-fixes-auctions-observation` / `enh-slice-16b` updated; probe `F06` lists 5 lots, no `home_place_40`. |
+| F-07 | Medium | **Implemented and verified** | `auctionWindowCode` compares year ordinals and catalog lots are pinned to year 0 (no silent next-year re-arm); `advanceFinancialLifecycles` closes unbid catalog lots and posts `LAND_AUCTION_CLOSED`; catalog threaded through `systems.ts`, `finance-system.ts`, `finance/night-context.ts`, `finance/lifecycle-night.ts`. | Tests F-07 (2 tests); probe `F07` closes the two sale lots on day 136. |
+| F-08 | Medium | **Implemented and verified** | `neighbourAuctionBids` / `settleLeaseAuction` accept `neighbourBidCapCents`; sale lots cap neighbour bids at the parcel book value; listing/observation publish `bookCents` (fixed NaN) and `winAtCentsPerAcre`. | Tests F-08; probe `F08` wins at 6,426,000 with no land NAV write-down. |
+| F-09 | Low | **Implemented and verified** | Sale clearing response uses total-cents names (`clearingBidCents`, `agentBidCents`, `topNeighbourBidCents`, `bids[].bidCents`) with `bidUnit: 'total_cents'`; rent keeps the `*PerAcre` names. | Tests F-09; probe `F09`. |
+| F-10 | Low | **Implemented and verified** | Fractional/non-integer bids are rejected before rounding (`VALIDATION_ERROR`). | Tests F-10; `F52R-4` test unchanged. |
+| F-11 | Low | **Implemented and verified** | The auction lease now carries `landlordId: NAMED_LANDLORD_ID`; a rent win calls `adjustReputation` (+2) for the landlord. Sale-lot purchases have no landlord counterparty and stay reputation-neutral. | Tests F-11; probe `F11` (score 50→52, lease landlord `landlord-hansen`). |
+| F-12 | Low | **Implemented and verified** | `contractedLeaseRentCents` / `leaseInstallmentSettled` in `scoring.ts` honour `termStartYearIndex`, so the unpaid next-term installment is accrued in `leaseRentLiability`. | Tests F-12; probe `F12` shows 2,160,000. |
+| F-13 | Low | **Implemented and verified** | `priceCents`/`purchasePriceCents`/`salePriceCents` are accepted and echoed by the handler (`bid_on_land_auction` fallback schema via `PRICE_ARGS_USED_BY_TOOL` and `input-schema-fallbacks.json`), beside the derived reserve. | Tests F-13; probe `F13` returns `ignoredArgs` for all three keys. |
+| F-14 | Gap | **Implemented and verified (fast harness)** | `probes/probe-fixes.seed1.ts` and the F-14 regression test drive the year-1 lease installments directly through `leaseRentNight`; the 1,460-tick `endPhase` loop measures ~0.95 s/tick (~23 min) in this container and is opt-in via `FARMBENCH_YEAR=1`. | Test F-14; probe `F14` shows the first installment prepaid at settlement, the second posted once on day 215. |
+
+### Intentional behavior changes
+
+- Rent-auction reserves are no longer clamped to `LEASE_RENT_PER_ACRE_BAND_CENTS`; the engine quote gates and the band only rejects overbids.
+- Sale-lot reserves remain the catalog parcel land value, published as `reserveSource: 'catalog_land_value'`, with no rent-cap-rate quote advertised.
+- Sale-lot neighbour bids are capped at the parcel book value, so a sale win no longer books a day-one land write-down.
+- `home_place_40` is excluded from `get_land_auctions` because the starting lease already holds it.
+- Catalog auction windows are pinned to year 0; later years cannot re-bid a closed catalog lot.
+- An auction rent win raises the named landlord's reputation by 2 and records the landlord on the lease.
+

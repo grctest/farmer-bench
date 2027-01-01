@@ -149,8 +149,8 @@ describe('FFZ-02 zone GDD table covers flower crops', () => {
   });
 });
 
-describe('FFZ-01 zoned flower cut requires a serviceable cooler', () => {
-  test('without a cooler the zone cut is queued and mints no lot', () => {
+describe('FFZ-01 zoned flower cut settles at the ambient tier without a cooler', () => {
+  test('without a cooler the zone cut mints an ambient lot', () => {
     const state = zonedFlowerState();
     const order = zonedHarvestOrder(state);
     const staged: FarmState = {
@@ -164,17 +164,19 @@ describe('FFZ-01 zoned flower cut requires a serviceable cooler', () => {
       state.clock,
       catalog.crops,
     );
-    const queued = next.workOrders.find(
+    const ordinary = next.workOrders.find(
       (candidate) => candidate.id === 'WO-ZONE-FLOWERS',
     );
-    expect(queued?.status).toBe('queued');
-    expect(queued?.pausedReason).toBe('COOLING_REQUIRED');
-    expect(
-      next.inventory.filter((lot) => lot.productId === 'cut_flowers'),
-    ).toHaveLength(0);
+    expect(ordinary?.status).toBe('complete');
     expect(
       next.notices.some((notice) => notice.code === 'COOLING_REQUIRED'),
-    ).toBe(true);
+    ).toBe(false);
+    const lots = next.inventory.filter(
+      (lot) => lot.productId === 'cut_flowers',
+    );
+    expect(lots).toHaveLength(1);
+    expect(lots[0]?.storageQuality?.holdingMode).toBe('no_cooler');
+    expect(lots[0]?.storageQuality?.holdingTempC).toBeUndefined();
   });
 });
 

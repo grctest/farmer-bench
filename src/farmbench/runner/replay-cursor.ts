@@ -1,7 +1,11 @@
 /** Steps through persisted runs with ledger, event, and diff views. */
 import type { UnknownRecord } from 'type-fest';
+import { canonicalHash } from '../core/canonical.ts';
 import { addSafeIntegers } from '../core/money.ts';
-import { computeNav } from '../engine/scoring.ts';
+import {
+  computeNav,
+  withNpcCapacityAdjustmentForState,
+} from '../engine/scoring.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { RunStoreReader } from '../persistence/run-store.ts';
 import {
@@ -19,7 +23,15 @@ export interface ReplayFrame {
   readonly tick: number;
   readonly day: number;
   readonly phase: string;
+  /** Raw SHA-256 of the canonical snapshot string (the persistence family). */
   readonly stateHash: string;
+  /**
+   * Domain-prefixed canonical digest of the same state (the facade family),
+   * published beside the raw hash so a frame can be compared with an
+   * observation envelope without crossing hash families.
+   */
+  readonly canonicalStateHash: string;
+  readonly stateHashFamily: 'raw-sha256';
   readonly state: FarmState;
 }
 
@@ -96,6 +108,8 @@ export function openReplayCursor(
       day: snapshot.clock.day,
       phase: snapshot.clock.phase,
       stateHash: snapshot.stateHash,
+      canonicalStateHash: canonicalHash(snapshot.state),
+      stateHashFamily: 'raw-sha256' as const,
       state: snapshot.state,
     })),
     position: 0,
@@ -183,8 +197,9 @@ export function diffFrames(from: ReplayFrame, to: ReplayFrame): FrameDiff {
       'cashDeltaCents',
     ),
     navDeltaCents: addSafeIntegers(
-      computeNav(to.state).total,
-      -computeNav(from.state).total,
+      withNpcCapacityAdjustmentForState(computeNav(to.state), to.state).total,
+      -withNpcCapacityAdjustmentForState(computeNav(from.state), from.state)
+        .total,
       'navDeltaCents',
     ),
     lotDeltas: diffLots(from.state, to.state),

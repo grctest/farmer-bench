@@ -65,6 +65,19 @@ export interface SeedDisclosureInput {
   readonly publicArtifacts: readonly unknown[];
 }
 
+/**
+ * Seed disclosure facts that a published evidence record may carry.
+ *
+ * The record never holds the seed itself: the operator-held seed is
+ * recombined with the published commitment inside the verifier, so a leaked
+ * evidence file cannot disclose the seed.
+ */
+export interface SeedDisclosureCheck {
+  readonly commitment: string;
+  readonly salt?: string;
+  readonly publicArtifacts: readonly unknown[];
+}
+
 /** Structured seed disclosure report exchanged between disclosure callers. */
 export interface SeedDisclosureReport {
   readonly commitmentValid: boolean;
@@ -96,6 +109,68 @@ export function assertSeedDisclosure(
     seedAbsent,
     artifactsScanned: input.publicArtifacts.length,
     pass: commitmentValid && seedAbsent && input.publicArtifacts.length > 0,
+  };
+}
+
+/** Recomputed seed disclosure verdict for a verifier that holds the seed. */
+export interface SeedDisclosureVerdict {
+  readonly commitmentValid: boolean;
+  readonly seedAbsent: boolean;
+  readonly artifactsScanned: number;
+  readonly pass: boolean;
+}
+
+/**
+ * Recomputes the seed disclosure verdict from the operator-held seed and the
+ * published commitment. Returns a failing verdict (never throws) so a verifier
+ * can feed a closed gate instead of crashing the report.
+ */
+export function recomputeSeedDisclosure(
+  check: SeedDisclosureCheck,
+  seed: string,
+): SeedDisclosureVerdict {
+  if (seed.length === 0 || check.commitment.length === 0) {
+    return {
+      commitmentValid: false,
+      seedAbsent: false,
+      artifactsScanned: 0,
+      pass: false,
+    };
+  }
+  let commitmentValid = false;
+  try {
+    commitmentValid = verifySeasonSeed(
+      seed,
+      check.commitment,
+      check.salt ?? '',
+    );
+  } catch {
+    commitmentValid = false;
+  }
+  if (!commitmentValid) {
+    return {
+      commitmentValid: false,
+      seedAbsent: false,
+      artifactsScanned: 0,
+      pass: false,
+    };
+  }
+  let seedAbsent = true;
+  let artifactsScanned = 0;
+  for (const artifact of check.publicArtifacts) {
+    artifactsScanned += 1;
+    try {
+      assertPublicArtifactDisclosesNoSeed(artifact, [seed]);
+    } catch {
+      seedAbsent = false;
+    }
+    if (containsSeasonSeed(artifact, seed)) seedAbsent = false;
+  }
+  return {
+    commitmentValid,
+    seedAbsent,
+    artifactsScanned,
+    pass: commitmentValid && seedAbsent && artifactsScanned > 0,
   };
 }
 
@@ -217,6 +292,7 @@ export interface FairnessSettingsInput {
   readonly rulesHash: string;
   readonly toolsHash: string;
   readonly settingsHash: string;
+  readonly catalogHash: string;
   readonly inspectionProbability: number | null;
   readonly stance: string | null;
   readonly difficulty: string | null;
@@ -237,6 +313,20 @@ export function assertFairnessSettings(
     throw new Error('fairness evidence requires at least one model');
   }
   for (const model of models) {
+    // An empty hash is not a pin: reject it before any equality comparison so
+    // a blank record cannot look consistent just because every model is blank.
+    for (const [field, value] of [
+      ['startStateHash', model.startStateHash],
+      ['promptHash', model.promptHash],
+      ['rulesHash', model.rulesHash],
+      ['toolsHash', model.toolsHash],
+      ['settingsHash', model.settingsHash],
+      ['catalogHash', model.catalogHash],
+    ] as const) {
+      if (typeof value !== 'string' || value.length === 0) {
+        throw new Error(`fairness ${field} is empty for ${model.modelKey}`);
+      }
+    }
     if (
       model.seedSetHash !== committedSeedSetHash ||
       model.startStateHash !== reference.startStateHash ||
@@ -244,6 +334,7 @@ export function assertFairnessSettings(
       model.rulesHash !== reference.rulesHash ||
       model.toolsHash !== reference.toolsHash ||
       model.settingsHash !== reference.settingsHash ||
+      model.catalogHash !== reference.catalogHash ||
       model.inspectionProbability !== reference.inspectionProbability ||
       model.stance !== reference.stance ||
       model.difficulty !== reference.difficulty ||

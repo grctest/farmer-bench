@@ -141,7 +141,7 @@ test.describe(prompt.title, () => {
     page,
   }) => {
     await startFarm(page);
-    const action = await plantDialog(page, 'Annual cut flowers (mixed bedding)');
+    const action = await plantDialog(page, 'Cut flowers — repeat-cut bouquet flowers');
     await expect(action.getByLabel('Target')).toContainText('F-001');
     await expect(action.getByText(/Whole number · 0 or more/)).toBeVisible();
     test.fail(

@@ -42,13 +42,21 @@ export {
 export type {
   ArchiveEvidenceInput,
   AutomatedValidityEvidenceInput,
+  AutomatedValidityEvidenceWithStanceInput,
   CalibrationEvidenceMetrics,
+  FairnessBundleOptions,
+  FairnessManifestAttempt,
+  StanceSeparabilityEvidenceInput,
   ValidityEvidenceInput,
 } from '../validity/evidence.ts';
 export {
   buildValidityEvidence,
   collectArchiveEvidence,
   collectAutomatedValidityEvidence,
+  collectAutomatedValidityEvidenceWithStance,
+  collectStanceSeparabilityEvidence,
+  fairnessBundleFromSeason,
+  fairnessRecomputationFromAttempts,
   missingEvidenceSections,
   parseCalibrationEvidence,
   validityEvidenceComplete,

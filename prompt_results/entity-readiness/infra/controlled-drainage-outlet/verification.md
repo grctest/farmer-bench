@@ -96,3 +96,35 @@ cd /workspace/farmer-bench
 rg -n "outletControl|outletBlocked|outletSetDay" src/farmbench/engine src/farmbench/tools/registry
 rg -n "controlledDrainageRetention|effectiveDrainageCoefficientMmPerDay" src/farmbench
 ```
+
+## Verification after implementation (2026-01-01)
+
+Exact commands run and results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/controlled-drainage-outlet-readiness.test.ts` | 6 pass, 0 fail (new F-O1/F-O2/F-O4 regressions) |
+| `bun test tests/unit/engine/controlled-drainage-remediation.test.ts` | 12 pass, 1 fail — pre-existing base failure ("shipped-seed storm wetness reaches the waterlogging band and retention costs yield"), unchanged by this pass |
+| `bun test tests/unit/engine/controlled-drainage-retention.test.ts` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/water-operations.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/v3-owner-wave-fixes.test.ts` | 7 pass, 2 fail — unrelated pre-existing failures (information-domain opportunities, herd diagnostics) |
+| `bunx biome check src/farmbench/engine/tile-drainage.ts src/farmbench/engine/water-operations.ts src/farmbench/tools/registry/infrastructure.ts tests/unit/engine/controlled-drainage-outlet-readiness.test.ts` | 0 errors; 1 pre-existing warning (`noShadow` in `infrastructure.ts`) |
+| `bunx biome check --write tests/unit/engine/controlled-drainage-outlet-readiness.test.ts` | formatted new test file |
+
+Engine probes (temporary scripts under `/tmp`, not committed):
+
+- `/tmp/probe-fo4j.ts` — fixed-seed `scenario-farm-year` day-107 settlement, free vs controlled: free drain 3.00 mm / controlled 1.76 mm; free trafficable true / controlled false; free gain 0.25 / controlled 0.10; free effective 12.0 / controlled 4.8.
+- `/tmp/probe-fo1b.ts` — wetness release probe; confirmed `controlledDrainageRetention` behaviour with `waterMm 250, fieldCapacity 200` → retention 0.
+
+`lat check` was not run because this pass never modified `lat.md/` (F-O3 was already resolved by the earlier doc alignment in `lat.md/crops.md`).
+
+## Post-implementation source anchors
+
+| Anchor | Status |
+|---|---|
+| `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` | takes `(field, currentDay?, wetness?)`; blocked outlet skips controlled retention |
+| `src/farmbench/engine/tile-drainage.ts#outletControlFactor` | forwards `currentDay` + `wetness` to `controlledDrainageRetention` |
+| `src/farmbench/engine/tile-drainage.ts#tileReopensField` | passes wetness pair into the effective coefficient |
+| `src/farmbench/engine/water-operations.ts#waterOpsAlerts` | emits `waterops:outlet_blocked:<fieldId>` (`enablingTool: manage_water_ops action:unblock`) |
+| `src/farmbench/tools/registry/infrastructure.ts#get_drainage_status` | `enablingTool: manage_water_ops action:unblock` for a blocked outlet |
+| `src/farmbench/tools/registry/water-operations.ts` status `outlets` | filters blocked-only rows and projects `outletBlocked` (already in tree) |

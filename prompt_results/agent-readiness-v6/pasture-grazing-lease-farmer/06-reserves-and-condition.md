@@ -37,3 +37,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** The live tick resolves trough heating through the shared per-herd authority (paddock heater, herd heater, water-ops list, same-day thaw), so a paid paddock heater now feeds the tick's water sufficiency; a heated paddock only heats its standing herd (F8). Paddock herds no longer double-draw field pasture (F9). Verified by the F8/F9 regression tests.
+

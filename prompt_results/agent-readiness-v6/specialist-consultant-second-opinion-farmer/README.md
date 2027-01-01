@@ -1,9 +1,53 @@
 # Specialist-consultant second-opinion farmer — agentic readiness audit
 
 Audit of `prompts/scenario-prompts/111-specialist-consultant-second-opinion-farmer.md`
-against the current source tree on **2026-12-28**.
+against the source tree on **2026-12-28**; remediation re-verified against the
+source tree on **2026-12-31**.
 
-## Verdict: **Partial — the strategy is not production-ready**
+## Final verdict: **Implemented and verified — all staged loops are functional**
+
+Every finding in [findings-and-fixes.md](findings-and-fixes.md) (F111-01,
+F111-04, F111-05, F111-06, F111-07, F111-08, F111-09, F111-10) is implemented
+and covered by a passing regression test. The specialist-consultant loop books
+a paid, state-priced consultation, resolves a bounded reply, reconciles a
+second opinion from persisted paid replies only, gates every settlement outlet
+on the paid contract review, and gates payroll on a freshness-checked union
+review whose verification hold a cleared second opinion releases.
+
+| # | Stage | Current status | Headline |
+|---|---|---|---|
+| 1 | [Booking](stage-1-booking.md) | Fully functional | Published fee/lag/accuracy, graded brief, annual + per-specialist caps, state-priced fee |
+| 2 | [Reply](stage-2-reply.md) | Fully functional | Night resolves on a dedicated stream, bounded confidence-scored suggestion, no hidden truth |
+| 3 | [Second opinion](stage-3-second-opinion.md) | Fully functional | Free bulletin read is day-keyed, hours-priced and lagged; a conflicted specialist or a stale reply cannot corroborate a hold; every supported clearance has a live consumer |
+| 4 | [Sale gate](stage-4-sale-gate.md) | Fully functional | `contractReviewBlock` reaches every settlement outlet (spot, elevator, specialty contract, forage, product, direct); a cleared second opinion resolves a blocked review; absent advice is neutral and stale advice is advisory |
+| 5 | [Payroll gate](stage-5-payroll-gate.md) | Fully functional | `pay_payroll` is gated with freshness; a cleared second opinion lifts the verification hold; a fresh confident review grants deadline grace |
+
+## Implementation status (2026-12-31)
+
+- **F111-05** — `resolveSecondOpinion` now refuses a corroborating reply from a
+  conflicted specialist or a stale reply, and refuses self-corroboration, each
+  with a `PRECONDITION_FAILED` payload naming the real recovery. The registry
+  forwards that payload. Tests: `tests/consultation-conflict.test.ts` (failure
+  cases), new report regression file.
+- **F111-09** — `vet` is removed from the second-opinion topics (no downstream
+  consumer); a health reply asks for a paid rebooking instead of a clearance
+  nothing reads. Tests: `tests/unit/engine/consultation-budget-scope.test.ts`,
+  new report regression file.
+- **F111-01 / F111-04 / F111-06 / F111-07 / F111-08 / F111-10** — already
+  present in source at re-audit; verified and covered by new regression tests
+  and documentation updates (`lat.md/information-programs.md`,
+  `compliance-trade.md`, `marketing-channels.md`, `scheduler.md`).
+
+See the *Implementation status* section appended to
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding files,
+symbols, tests and the exact commands run.
+
+## Pre-remediation snapshot (2026-12-28 audit)
+
+The sections below preserve the original audit evidence verbatim; the stage
+verdicts they record are superseded by the current-state table above.
+
+### Pre-remediation verdict: **Partial — the strategy is not production-ready**
 
 The specialist-consultant loop is real, exposed and durable, but two required
 decision gates are incomplete and the second-opinion recovery path is both

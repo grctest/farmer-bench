@@ -1,6 +1,6 @@
 # Stage 3 — Automation rules
 
-Verdict: **Partially functional (source-verified; runtime not re-probed)**
+Verdict: **Fully functional (source-verified; remediated and unit-tested 2026-12-31; full 365-day runtime not re-probed)**
 
 `set_automation` creates a bounded rule, `buy_automation` installs the irrigation
 controller behind a pivot and 40-acre scale gate, Night evaluates the rule and
@@ -89,3 +89,10 @@ exists for `kind === 'irrigation_timer'`, returning `VALIDATION_ERROR` with
 (`run-config.ts#autoActivateIrrigationEnabled`, line 336), so the default path is
 `proposed` order + explicit `activate_work_order`. This matches the documented
 "proposes … needs_activation" behaviour.
+
+## Post-remediation status (2026-12-31)
+
+F-06 is implemented and verified: `set_automation` refuses an `irrigation_timer`
+rule without a field with `VALIDATION_ERROR` and `enablingTool: 'get_fields'`,
+and the state invariant mirrors the rule. The original finding text above is
+preserved as the pre-remediation snapshot.

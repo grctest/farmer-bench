@@ -68,3 +68,41 @@ full-year code path traced in source (`lat.md/spatial-realism.md`,
 - `source-verified` — traced through the current source to a live caller and no
   further.
 
+
+## Post-fix verification (2026-12-31)
+
+Commands run against the fixed tree (focused, never the full suite):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/zone-observability-contract.test.ts` | PASS — 8 pass, 0 fail |
+| `bun test tests/unit/runner/agent-i-observability.test.ts` | PASS — 6 pass, 0 fail (stale `limit: 26` expectation now `VALIDATION_ERROR`) |
+| `bun test tests/unit/engine/enh-slice-28b.test.ts tests/unit/engine/wave4-observation-fixes.test.ts` | PASS — 24 pass, 0 fail |
+| `bun test tests/unit/engine/zone-stress-producer.test.ts` | PASS — 2 pass, 0 fail |
+| `bunx biome check <6 touched files>` | 0 errors, 8 pre-existing warnings |
+| `bun prompt_results/agent-extra-readiness/observability/zone-observability-farmer/probes/probe-04-fidelity-split.seed1.ts` | `zoneWorkOrderSlice: {}`, `observationOrderDoneAcres: null`, `buildZoneAlerts: []`, `zoneBriefingAlerts: []` |
+| `bun prompt_results/agent-extra-readiness/observability/zone-observability-farmer/probes/probe-05-action-zone-scout.seed1.ts` | `zoneOnlyCropTruth.scoutCode: "OK"`; `fieldWithStand` `OK`, `stateChanged: true` |
+| `bun prompt_results/agent-extra-readiness/observability/zone-observability-farmer/probes/probe-07-zone-detail-cost.seed1.ts` | limit 25: `pages: 3236, complete: true`; limit 5: `pages: 16180, complete: true` |
+| `bun prompt_results/agent-extra-readiness/observability/zone-observability-farmer/probes/probe-03-page-bounds-cursor-walk.seed1.ts` | `pagingErrorLimit30: "BATCH_TOO_LARGE"`, `boundCalls.limit30.code: "VALIDATION_ERROR"`; cursor walk 80 pages / 2000 unique / ascending; `pageAudit.complete: true` |
+| `bun run types` | Environment-limited: `tsc --noEmit` terminated after 240 s on this container; not a failure signal |
+
+### Regression coverage added
+
+`tests/unit/engine/zone-observability-contract.test.ts` covers every fixed
+defect end-to-end:
+
+1. `scout_field` resolves a zone-only stand (scoped zone preferred over sibling).
+2. `scout_field` still returns `NO_CROP` on bare ground.
+3. Legacy covered work order gains no `doneAcres` slice; zoned work order keeps it.
+4. Legacy treated herd without pen detail raises no `WITHDRAWAL_ACTIVE`; herd with
+   cohorts/individuals does.
+5. `get_zone_detail` `pageAudit` is complete at `limit: 5` with arithmetic pages.
+6. `get_zone_detail` publishes `grid.strips` zone membership.
+
+### Pre-existing unrelated failures observed (not part of this report)
+
+- `tests/unit/engine/realism-legacy.test.ts:58` and
+  `tests/unit/runner/precision-standard-zones.test.ts:47,209` assert a
+  zone-less "standard" shape that the current single-realism-mode seed no longer
+  produces (seed 1 carries `Z-01`/`Z-02`). These failures exist independently of
+  the zone-observability fixes above and were left untouched.

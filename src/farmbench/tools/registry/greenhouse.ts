@@ -40,6 +40,16 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
+const GREENHOUSE_ACTIONS = [
+  'enable',
+  'disable',
+  'service',
+  'climate',
+  'scout',
+  'beneficials',
+  'status',
+] as const;
+
 /** Single entry point for the opt-in greenhouse domain. */
 export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -48,6 +58,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_greenhouse',
       domain: 'field_work',
       action: 'manage_greenhouse',
+      actions: GREENHOUSE_ACTIONS,
       phase: 'M/A/E',
       description:
         'Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.',
@@ -66,7 +77,19 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
             const result = enableGreenhouseClimate(state, fieldId, state.clock);
             return result.ok
               ? { state: result.state, code: 'OK' as const, data: { fieldId } }
-              : { state, code: result.code, data: { fieldId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    ...(result.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.enablingTool }),
+                    ...(result.reason === undefined
+                      ? {}
+                      : { reason: result.reason }),
+                  },
+                };
           }
           case 'disable': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -97,7 +120,12 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
               | 'heat'
               | 'closed';
             const setpointC = numberArg(input, 'setpointC', 18);
-            const targetHumidityPct = numberArg(input, 'targetHumidityPct', 70);
+            const targetHumidityArg = input['targetHumidityPct'];
+            const targetHumidityPct =
+              typeof targetHumidityArg === 'number' &&
+              Number.isFinite(targetHumidityArg)
+                ? targetHumidityArg
+                : undefined;
             const result = setGreenhouseClimate(
               state,
               fieldId,
@@ -109,9 +137,28 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { fieldId, mode, targetHumidityPct },
+                  data: {
+                    fieldId,
+                    mode,
+                    targetHumidityPct:
+                      greenhouseFor(result.state, fieldId)?.targetHumidityPct ??
+                      targetHumidityPct ??
+                      70,
+                  },
                 }
-              : { state, code: result.code, data: { fieldId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    ...(result.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.enablingTool }),
+                    ...(result.reason === undefined
+                      ? {}
+                      : { reason: result.reason }),
+                  },
+                };
           }
           case 'scout': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
@@ -126,13 +173,33 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                       greenhouseFor(result.state, fieldId)?.stickyCount ?? 0,
                   },
                 }
-              : { state, code: result.code, data: { fieldId } };
+              : {
+                  state,
+                  code: result.code,
+                  data: {
+                    fieldId,
+                    ...(result.enablingTool === undefined
+                      ? {}
+                      : { enablingTool: result.enablingTool }),
+                    ...(result.reason === undefined
+                      ? {}
+                      : { reason: result.reason }),
+                  },
+                };
           }
           case 'beneficials': {
             const fieldId = stringArgAny(input, 'fieldId', 'field_id');
             const field = state.fields.find((item) => item.id === fieldId);
             if (field === undefined) {
-              return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+              return {
+                state,
+                code: 'UNKNOWN_FIELD',
+                data: {
+                  message: 'unknown field',
+                  enablingTool: 'get_fields',
+                  fieldId,
+                },
+              };
             }
             if (field.cropStand === undefined) {
               return { state, code: 'NO_ACTIVE_CROP', data: { fieldId } };
@@ -271,7 +338,7 @@ export const greenhouseToolEntries: readonly OrderedToolDefinition[] = [
                               state.clock.day,
                               climate,
                               weather,
-                            ),
+                            ) * Math.max(1, protectedCoverAcres(field)),
                       diseaseFactor,
                       nextTool:
                         climate !== undefined &&

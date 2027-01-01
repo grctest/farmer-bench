@@ -346,7 +346,7 @@ describe('enh slice 04b: manure management status', () => {
     expect(status.syntheticNThresholdEnforcement).toBe(
       syntheticNmpThresholdEnforcementStatus(),
     );
-    expect(status.syntheticNThresholdEnforcement).toBe('disabled');
+    expect(status.syntheticNThresholdEnforcement).toBe('enforced');
   });
 
   test('an unknown housing facility is skipped with a warning', () => {

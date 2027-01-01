@@ -1,31 +1,434 @@
 [
   {
+    "name": "get_processor_queue",
+    "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
+    "domain": "markets",
+    "action": "get_processor_queue",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_processor_queueInput",
+      "description": "Read the processor delivery queue and remaining daily slot capacity used by send_to_processing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_processor_queueOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_pickup",
+    "description": "Reschedule or cancel a booked processor pickup (kind processing) using its scheduled id from get_herd_status processorPickups. action=reschedule_pickup with pickupDay (and pickupYearIndex for next-year) moves the due date within 730 days of the current day while keeping the remaining receivable and miss history. action=cancel_pickup reverses the receivable and restores sold product inventory; a pickup whose live head already left the herd is refused with PICKUP_HEAD_REMOVED.",
+    "domain": "markets",
+    "action": "manage_pickup",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_pickupInput",
+      "description": "Reschedule or cancel a booked processor pickup (kind processing) using its scheduled id from get_herd_status processorPickups. action=reschedule_pickup with pickupDay (and pickupYearIndex for next-year) moves the due date within 730 days of the current day while keeping the remaining receivable and miss history. action=cancel_pickup reverses the receivable and restores sold product inventory; a pickup whose live head already left the herd is refused with PICKUP_HEAD_REMOVED.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "age_days": {
+          "type": "number"
+        },
+        "appealDay": {
+          "type": "number"
+        },
+        "applicationDay": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "dairyStatus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dairy_status": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "days": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "daysSinceFec": {
+          "type": "number"
+        },
+        "days_bred": {
+          "type": "number"
+        },
+        "deliveryDay": {
+          "type": "number"
+        },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "dose_ml_per_head": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "number"
+        },
+        "endDay": {
+          "type": "number"
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "head": {
+          "type": "number"
+        },
+        "head_count": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "horizonDays": {
+          "type": "number"
+        },
+        "housing_kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "index": {
+          "type": "number"
+        },
+        "inputProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "outputProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickupId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickupYearIndex": {
+          "type": "number"
+        },
+        "pickup_day": {
+          "type": "number"
+        },
+        "pickup_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "pickup_year_index": {
+          "type": "number"
+        },
+        "planting_day": {
+          "type": "number"
+        },
+        "predictedFloweringDay": {
+          "type": "number"
+        },
+        "product": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rainNextTicks": {
+          "type": "number"
+        },
+        "receivablesCents": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "schedulePickup": {
+          "type": "boolean"
+        },
+        "scheduledDay": {
+          "type": "number"
+        },
+        "shelter_kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "site_kind": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "smokeIndex": {
+          "type": "number"
+        },
+        "standstill_days": {
+          "type": "number"
+        },
+        "startDay": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "transitionDays": {
+          "type": "number"
+        },
+        "transition_days": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_pickupOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_spot_quote",
-    "description": "Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted.",
+    "description": "Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted. Reports both the market quote (marketQuoteCentsPerUnit / marketPriceCentsPerUnit) and the payable price (effectivePriceCentsPerUnit / priceCentsPerUnit); a lot is capped at its stored book value until a favorable market report or an active price-spike event lifts the crop, after which the engine quote is authoritative. bookValueCentsPerUnit is the persisted cost basis and maxPayableCentsPerUnit is the published ceiling this close can actually pay, so an agent can price the strongest close a lot can realise. The evening quote is the previous day's close (the evening close prints at the end of the evening phase; see get_market_prices closeAgeDays).",
     "domain": "markets",
     "action": "get_spot_quote",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_spot_quoteInput",
-      "description": "Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted.",
+      "description": "Authoritative pre-sale spot quote for a stored lot: the exact engine pricing chain used at settlement, with market base, grade discount and buyer standing. Caller prices are never accepted. Reports both the market quote (marketQuoteCentsPerUnit / marketPriceCentsPerUnit) and the payable price (effectivePriceCentsPerUnit / priceCentsPerUnit); a lot is capped at its stored book value until a favorable market report or an active price-spike event lifts the crop, after which the engine quote is authoritative. bookValueCentsPerUnit is the persisted cost basis and maxPayableCentsPerUnit is the published ceiling this close can actually pay, so an agent can price the strongest close a lot can realise. The evening quote is the previous day's close (the evening close prints at the end of the evening phase; see get_market_prices closeAgeDays).",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "buyerId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
         },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -33,35 +436,44 @@
           "maximum": 25
         },
         "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -106,14 +518,36 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
+        "deliveryDays": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365
+          },
+          "maxItems": 256
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -121,23 +555,44 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "structure_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -183,13 +638,33 @@
       "additionalProperties": false,
       "properties": {
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
+        "daysRemaining": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -197,20 +672,43 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -255,14 +753,27 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -270,20 +781,40 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -293,6 +824,118 @@
     },
     "outputSchema": {
       "title": "get_market_channelsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_quality_schedule",
+    "description": "Published grade haircuts (grain, and the florist_a/b/c/cull ladder for flower crops), test-weight bands, malting premium and the storage-days grade ladder so a lot can be priced before sale; a flower `lotId` also returns the combined grade x standing bunch quote. All values come from the canonical engine tables.",
+    "domain": "markets",
+    "action": "get_quality_schedule",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_quality_scheduleInput",
+      "description": "Published grade haircuts (grain, and the florist_a/b/c/cull ladder for flower crops), test-weight bands, malting premium and the storage-days grade ladder so a lot can be priced before sale; a flower `lotId` also returns the combined grade x standing bunch quote. All values come from the canonical engine tables.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cumulativeQuality": {
+          "type": "number"
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_quality_scheduleOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_cull_quote",
+    "description": "Pre-sale cull price per head from state-derived species weight, condition and published class/timing curves; caller prices are ignored.",
+    "domain": "markets",
+    "action": "get_cull_quote",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_cull_quoteInput",
+      "description": "Pre-sale cull price per head from state-derived species weight, condition and published class/timing curves; caller prices are ignored.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "avgWeightKg": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_cull_quoteOutput",
       "type": "object",
       "properties": {
         "ok": {

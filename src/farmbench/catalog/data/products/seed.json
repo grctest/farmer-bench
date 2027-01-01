@@ -10,7 +10,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; 33,500 seeds/ac reference rate.",
       "provenance": {
@@ -26,7 +26,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; shares corn timing slope.",
       "provenance": {
@@ -42,7 +42,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price; 140,000 seeds/ac reference rate.",
       "provenance": {
@@ -55,12 +55,12 @@
       "name": "Winter wheat seed",
       "category": "seed",
       "base_price": {
-        "amount_cents": 1,
-        "unit": "seeds"
+        "amount_cents": 30,
+        "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
-      "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
+      "notes": "Provisional $0.30/lb; 96 lb/ac reference rate (~1.34M seeds/ac at 14,000 seeds/lb).",
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -74,7 +74,7 @@
         "amount_cents": 45,
         "unit": "bu"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 2.5 bu/ac reference rate.",
       "provenance": {
@@ -90,7 +90,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
       "provenance": {
@@ -106,7 +106,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
       "provenance": {
@@ -122,7 +122,7 @@
         "amount_cents": 850,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 5.5 lb/ac reference rate.",
       "provenance": {
@@ -138,7 +138,7 @@
         "amount_cents": 4200,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 1.5 lb/ac reference rate.",
       "provenance": {
@@ -154,7 +154,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
       "provenance": {
@@ -170,7 +170,7 @@
         "amount_cents": 50,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 90 lb/ac reference rate.",
       "provenance": {
@@ -186,7 +186,7 @@
         "amount_cents": 28,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 2200 lb/ac reference rate.",
       "provenance": {
@@ -202,7 +202,7 @@
         "amount_cents": 1,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional $0.01/seed floor (integer-cents ledger); bulk bag pricing needs calibration. Provisional per-seed price.",
       "provenance": {
@@ -218,7 +218,7 @@
         "amount_cents": 520,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional; 17.5 lb/ac reference rate.",
       "provenance": {
@@ -234,9 +234,73 @@
         "amount_cents": 95,
         "unit": "lb"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional blended price per lb of mix.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-clover",
+      "name": "Red clover companion seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 3200,
+        "unit": "acre"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-acre companion seed price; one acre unit per treated acre.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-vetch",
+      "name": "Hairy vetch cover seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 2600,
+        "unit": "acre"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-acre companion seed price; one acre unit per treated acre.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-cereal_rye",
+      "name": "Cereal rye cover seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 1900,
+        "unit": "acre"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-acre companion seed price; one acre unit per treated acre.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "seed-oats_nurse",
+      "name": "Oats nurse crop seed",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 2200,
+        "unit": "acre"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-acre companion seed price; one acre unit per treated acre.",
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -250,7 +314,7 @@
         "amount_cents": 8,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-seed price for a mixed annual bedding cut-flower stand; 45,000 seeds/ac reference rate.",
       "provenance": {
@@ -266,7 +330,7 @@
         "amount_cents": 12,
         "unit": "seeds"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
       "notes": "Provisional per-seed price for ornamental cut-stem sunflowers; 18,000 seeds/ac reference rate.",
       "provenance": {
@@ -279,12 +343,12 @@
       "name": "Annual cut flower plugs (50-cell tray)",
       "category": "seed",
       "base_price": {
-        "amount_cents": 45,
+        "amount_cents": 12,
         "unit": "cell"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
-      "notes": "Provisional per-cell plug price; one 50-cell tray establishes 50 cut-flower plants and is distinct from seed-cut_flowers.",
+      "notes": "Provisional per-cell plug price matching the transplant engine's per-cell cost; one 50-cell tray establishes 50 cut-flower plants and is distinct from seed-cut_flowers.",
       "provenance": {
         "source": "estimate",
         "confidence": "low"
@@ -295,12 +359,76 @@
       "name": "Ornamental sunflower plugs (50-cell tray)",
       "category": "seed",
       "base_price": {
-        "amount_cents": 60,
+        "amount_cents": 15,
         "unit": "cell"
       },
-      "price_index": null,
+      "price_index": "seed",
       "supplier_id": "coop_standard",
-      "notes": "Provisional per-cell plug price; one 50-cell tray establishes 50 ornamental sunflower plants and is distinct from seed-sunflower_flowers.",
+      "notes": "Provisional per-cell plug price matching the transplant engine's per-cell cost; one 50-cell tray establishes 50 ornamental sunflower plants and is distinct from seed-sunflower_flowers.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "plug-pumpkin",
+      "name": "Pumpkin plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 3,
+        "unit": "cell"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 pumpkin plants and is distinct from seed-pumpkin.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "plug-dry_bean",
+      "name": "Dry bean plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 8,
+        "unit": "cell"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 dry bean plants and is distinct from seed-dry_bean.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "plug-potato",
+      "name": "Potato plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 4,
+        "unit": "cell"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 potato plants and is distinct from seed-potato.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    },
+    {
+      "id": "plug-sugar_beet",
+      "name": "Sugar beet plugs (50-cell tray)",
+      "category": "seed",
+      "base_price": {
+        "amount_cents": 3,
+        "unit": "cell"
+      },
+      "price_index": "seed",
+      "supplier_id": "coop_standard",
+      "notes": "Provisional per-cell plug price matching the transplant engine; one 50-cell tray establishes 50 sugar beet plants and is distinct from seed-sugar_beet.",
       "provenance": {
         "source": "estimate",
         "confidence": "low"

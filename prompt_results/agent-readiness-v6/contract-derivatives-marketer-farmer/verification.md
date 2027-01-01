@@ -75,3 +75,29 @@ All prompt-named anchors exist in their current owner file and appear beyond the
 - Findings: 1 Critical, 1 High, 3 Medium, 5 Low; all source-verified.
 - Runtime probe: not performed.
 
+---
+
+## Post-remediation verification (2026-12-30)
+
+All findings were implemented at the root cause. Verification ran only the targeted checks below (no whole-repo suite, type-check, build, or golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-contract-derivatives-marketer.test.ts` | 12 pass, 0 fail (F-01..F-10 regression tests) |
+| `bun test tests/unit/sales-tails-contracts.test.ts tests/unit/engine/p0-contracts-integrity.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/engine/markets-lien-buyer-default.test.ts tests/unit/engine/markets-slot-depth.test.ts` | 29 pass, 1 fail (existing `granted appeal clears buyer-default markers` fixture uses a tick-inconsistent evening clock) |
+| `bun test tests/unit/tools/enh-option-expiry.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/tools/enh-option-floor.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/tools/enh-option-position-id.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/tools/economic-integrity.test.ts -t "option settlement uses the engine mark"` | 1 pass, 0 fail (wider file also has unrelated pre-existing failures) |
+| `bun test tests/unit/engine/enh-futures-fees.test.ts tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/negotiation-options-marketing.test.ts tests/unit/engine/p0-markets-core-integrity.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-09.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/agent-readiness-wave-f.test.ts -t "open short options receive a posted margin call"` | 1 pass, 0 fail |
+| `bun test tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/markets-finance.test.ts` | 14 pass, 2 fail (unrelated pre-existing night storage/heating realized-loss assertions) |
+| `bunx biome check --write <touched src and test files>` | OK (only pre-existing unrelated warnings) |
+| `lat check` | 256 pre-existing repo-wide errors; 0 findings in the sections edited for F-02/F-03 |
+
+Golden/reference artifacts were not regenerated. Runtime (fixed-seed full-season) probe was not performed; persona profitability remains unverified.
+

@@ -1,13 +1,15 @@
 # The broiler grower — FarmBench individual-entity audit
 
-Static, source-first audit for `prompts/plan-prompt/animals-02-broiler.md`, re-derived from the current tree on 2026-12-28.
+Static, source-first audit for `prompts/plan-prompt/animals-02-broiler.md`, re-derived from the current tree on 2026-12-28. Implementation status appended 2026-12-30.
 
 ## Verdict
 
-**Partially functional** — the end-to-end broiler loop (catalog identity → 300–2,500-head placement → brooder/pen housing → phased starter/grower/finisher ration → 21-day hatchery seam → 63-day grow-out → health, withdrawal and HPAI → state-derived carcass grade → live/processing sale → manure → invariants) is present, reachable and wired to live callers. Several material gaps remain, most importantly an unrealised NAV markup on a growing batch that contradicts the `live_sale_only` contract.
+**Implemented and verified (2026-12-30)** — every finding originally raised in this report (F-01–F-12) is now implemented and covered by regression tests, and the end-to-end broiler loop (catalog identity → 300–2,500-head placement → brooder/pen housing → phased starter/grower/finisher ration → 21-day hatchery seam → 63-day grow-out → health, withdrawal and HPAI → state-derived carcass grade → live/processing sale → manure → invariants) is present, reachable and wired to live callers. The realising `live_sale_only` NAV fix (`herdConditionCents === 0` for a growing batch) is in place.
 
-- **Technical support:** `source-verified` at symbol/caller level for all 12 stages; no fixed-seed dispatcher probe was run, so runtime success is not asserted.
-- **Economic result:** not probed. Source-derived arithmetic at catalog list prices (see [stage-12](stage-12-profit-invariants.md)) suggests roughly break-even to negative per bird before labour/water, so batch profitability is **not established**.
+> Original audit record (2026-12-28, preserved): the end-to-end loop was present but several material gaps remained, most importantly an unrealised NAV markup on a growing batch that contradicted the `live_sale_only` contract. All twelve findings were implemented and verified on 2026-12-30.
+
+- **Technical support:** source-verified at symbol/caller level for all 12 stages, with targeted regression tests executed (`bun test tests/unit/entity-readiness/animals-broiler.test.ts tests/unit/entity-readiness/animals-broiler-meat-basis.test.ts` → 39 pass). A fixed-seed dispatcher probe was not run.
+- **Economic result:** the source-derived list-price margin is now explicitly computed and checked by `broilerBatchBenchmark` (see F-12) rather than asserted as rentable; batch profitability is **not established** and no per-seed profit claim is made.
 
 ## Evidence summary
 
@@ -18,9 +20,9 @@ Static, source-first audit for `prompts/plan-prompt/animals-02-broiler.md`, re-d
 | `lat.md` references resolved | 17 / 17 |
 | Broiler catalog row loaded by `parseAnimalCatalog` | yes (id `broiler`, name `Broiler`) |
 | Batch range enforced on buy | 300–2,500 (`BATCH_BELOW_MINIMUM`, `HOUSING_CAP_EXCEEDED`) |
-| `live_sale_only` honoured in NAV | **no** — growing batch is marked to a live quote (finding F-01) |
-| Runtime probe executed | no (not authorized) |
-| Evidence classes used | `source-verified` only |
+| `live_sale_only` honoured in NAV | **yes** — fixed 2026-12-30 (F-01); original audit result was **no** |
+| Runtime probe executed | targeted regression tests executed (`bun test`, 39 pass); fixed-seed dispatcher probe not run |
+| Evidence classes used | `source-verified` + targeted runtime regression |
 
 ## Findings at a glance
 
@@ -40,6 +42,8 @@ Static, source-first audit for `prompts/plan-prompt/animals-02-broiler.md`, re-d
 | F-12 | Low | Source-derived margin at list prices is near zero/negative; economic viability unproven |
 
 Full detail, exact file/symbol fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
+
+**Implementation status (2026-12-30):** all twelve findings (F-01–F-12) are implemented and verified; see [findings-and-fixes.md § Implementation status](findings-and-fixes.md#implementation-status-2026-12-30) and [verification.md](verification.md).
 
 ## Report contents
 

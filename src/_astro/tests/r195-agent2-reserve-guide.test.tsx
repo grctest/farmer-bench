@@ -50,7 +50,9 @@ describe('land auction reserve guidance', () => {
       },
     } as FarmState;
     bindObservationCatalog(catalog);
-    const lot = buildSalesObservationSlices(state, false)?.auctions?.land[0];
+    const lots =
+      buildSalesObservationSlices(state, false)?.auctions?.land ?? [];
+    const lot = lots.find((candidate) => candidate.lotId === auction.id);
     expect(typeof lot?.engineReserveCentsPerAcre).toBe('number');
     expect(lot?.engineReserveCentsPerAcre).toBeGreaterThan(0);
   });

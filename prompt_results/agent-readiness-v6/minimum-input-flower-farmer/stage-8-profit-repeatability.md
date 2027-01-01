@@ -70,6 +70,14 @@ defines the persona is small relative to the mandatory cooler and seed outlay.
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Technically functional.** The low-input loop repeats through the ambient tier with explicit
+  holding mode, hand labour and one graded shelf-life clock. Economic profitability remains
+  unclaimed because no fixed-seed 365-day run was executed.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **partially functional** — technically repeatable once a cooler is built; the persona's

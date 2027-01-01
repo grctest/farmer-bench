@@ -117,3 +117,39 @@ The opening facts are from `src/farmbench/engine/scenario.ts` (`STARTING_CASH_CE
 Only this report directory was written. No `src/`, `tests/`, catalog, configuration or `lat.md/`
 file was changed, and no `prior/` or `probes/` directory was touched.
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands below were run with `timeout 180` from the repo root.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-pollination-apiary.test.ts` | Pass — 7 tests, 0 fail (PS-01..PS-06 regressions) |
+| `bun test tests/unit/runner/apiary-contract-tools.test.ts` | Pass — 6 tests, 0 fail (stale cross-year offer expectation updated to the corrected reservation contract) |
+| `bunx biome check src/farmbench/engine/bees.ts src/farmbench/engine/apiary-contracts.ts src/farmbench/tools/livestock/registry-apiary-contracts.ts src/farmbench/tools/livestock/registry-apiary-upkeep.ts src/farmbench/engine/state/invariants-livestock.ts src/farmbench/runner/lifecycle-drivers.ts src/farmbench/runner/scenario-library.ts tests/unit/agent-readiness-v6-pollination-apiary.test.ts tests/unit/runner/apiary-contract-tools.test.ts` | Pass — 0 errors, 3 pre-existing warnings (unused type alias, shadowed variable, unused imports) |
+| `lat check` | Ran — reports pre-existing repo-wide documentation issues (286); no new issue from the changed `lat.md` sentences was introduced |
+
+### Additional targeted verification notes
+
+- `tests/unit/runner/pollination-contract-timing-readiness.test.ts` fails at
+  module-load time with `ReferenceError: Cannot access
+  'WOOL_LB_PER_SHEEP_SHEARING' before initialization` in
+  `src/farmbench/engine/animal-enterprises.ts:80`. This is a pre-existing
+  import-order cycle unrelated to the apiary changes: the same 10 tests pass,
+  0 fail, when the test file is copied to a temporary path with
+  `registry-livestock.ts` imported first.
+- `tests/apiary-economics.test.ts` and
+  `tests/unit/agent-readiness-v6-honey-farmer.test.ts` hit the same
+  `WOOL_LB_PER_SHEEP_SHEARING` init error; not re-run beyond the load failure.
+- No full-suite, directory-wide type check, build, benchmark or golden
+  regeneration was run.
+
+### Runtime-probed evidence
+
+- `runLifecycleDriver('apiary_season_loop', 'scenario-apiary-contract', 5)` run
+  in the PS-05 test: `outcome: completed`, `choresRejected: 0`, one accepted
+  `direction: 'rent-out'` contract present in `DriverResult.apiaryContracts`.
+- Window-end Night settlement in the PS-02/PS-05 tests: `status: 'settled'` with
+  `assertStateInvariants` passing.

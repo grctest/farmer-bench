@@ -98,9 +98,17 @@ describe('RN-16 cover termination requires a mature stand', () => {
       terminateIntercrop(planted.state, FIELD, planted.state.clock),
     ).toEqual({ ok: false, code: 'PRECONDITION_FAILED' });
     const matureClock = { ...planted.state.clock, day: 31 };
-    const nitrateBefore = planted.state.fields.find((f) => f.id === FIELD)?.soil
+    // A companion starts as seed: grow it to its forage ceiling so the
+    // biomass-scaled nitrogen credit is non-zero.
+    const grown = {
+      ...planted.state,
+      fields: planted.state.fields.map((field) =>
+        field.id === FIELD ? { ...field, forageKgHa: 2400 } : field,
+      ),
+    };
+    const nitrateBefore = grown.fields.find((f) => f.id === FIELD)?.soil
       .nitrateNitrogenKgHa;
-    const terminated = terminateIntercrop(planted.state, FIELD, matureClock);
+    const terminated = terminateIntercrop(grown, FIELD, matureClock);
     expect(terminated.ok).toBe(true);
     if (!terminated.ok) throw new TypeError('termination failed');
     const nitrateAfter = terminated.state.fields.find((f) => f.id === FIELD)

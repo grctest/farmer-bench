@@ -241,9 +241,15 @@ describe('dryland water-stress readiness', () => {
         },
       ],
     };
-    const ticked = runTick(withStand, [createAgronomySystem(10)], {
-      seed: 'dryland-zoned-water',
-    });
+    const ticked = runTick(
+      withStand,
+      [createAgronomySystem(10)],
+      {
+        seed: 'dryland-zoned-water',
+      },
+      undefined,
+      { allowPartialSystems: true },
+    );
     const tickedField = ticked.fields[0] as FarmState['fields'][number];
     const zoneStand = (tickedField.zones ?? [])[0]?.cropStand;
     expect(zoneStand).toBeDefined();

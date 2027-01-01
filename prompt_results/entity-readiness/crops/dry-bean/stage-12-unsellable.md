@@ -36,3 +36,10 @@ fallback, and no double sale or cash mint.
 **Partially functional** (source-verified): refusal and disposal are sound, but the
 storage aging path for these lots is bypassed by F-01, and the split/FM refusal inputs
 have no producer (F-03). No runtime probe.
+
+## Post-implementation addendum (2027-01-01)
+
+F-01 and F-03 are fixed: stored dry-bean `lb` lots age at Night (`ageStoredGrainGradesNight`)
+and splits/foreign material are now produced at harvest, so the refusal inputs fire.
+Verdict: **Fully functional**. Evidence: `DB-14` and `DB-16` in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts`.

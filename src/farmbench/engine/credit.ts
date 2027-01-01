@@ -52,6 +52,20 @@ const REQUIRES_RATING_B: ReadonlySet<CreditProduct> = new Set([
   'government_direct_ownership',
 ]);
 
+/**
+ * Commercial products the lender underwriting screen can refuse. The screen is
+ * advisory only for the distress-gated emergency micro-loan and the operating
+ * line, which have their own gates; every other product is denied when the
+ * farm fails working capital, debt-to-asset or DSCR underwriting.
+ */
+const SCREENED_COMMERCIAL_PRODUCTS: ReadonlySet<CreditProduct> = new Set([
+  'equipment_term',
+  'dealer_financing',
+  'supplier_credit',
+  'storage_facility',
+  'government_guaranteed',
+]);
+
 /** Published processing lag in days, by product and rating. */
 const BASE_LAG_DAYS: Readonly<Record<CreditProduct, number>> = {
   operating_line: 1,
@@ -194,6 +208,8 @@ export interface EmergencyMicroCreditObservation {
   readonly distressReason: string | null;
   /** Consecutive days cash has been negative, and the forced-fee threshold. */
   readonly negativeCashDays: number;
+  /** Consecutive overdraft nights the distress fee reads (any cash < 0). */
+  readonly overdraftDays: number;
   readonly distressFeeThresholdDays: number;
   readonly distressFeeCents: number;
   readonly distressFeePosted: boolean;
@@ -240,10 +256,7 @@ export function emergencyMicroCreditObservation(
         dueDay: loan.dueDay,
         nextChargeYearIndex: nextCharge.yearIndex,
         nextChargeDay: nextCharge.day,
-        nextChargeCents: emergencyMicroLoanInterestCents(
-          loan.balanceCents,
-          1,
-        ),
+        nextChargeCents: emergencyMicroLoanInterestCents(loan.balanceCents, 1),
         defaulted: loan.id === state.finance.defaultedLoanId,
       };
     });
@@ -255,6 +268,7 @@ export function emergencyMicroCreditObservation(
     annualEquivalentBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS,
     distressReason,
     negativeCashDays: state.finance.negativeCashDays ?? 0,
+    overdraftDays: state.finance.overdraftDays ?? 0,
     distressFeeThresholdDays: OVERDRAFT_DISTRESS_DAYS,
     distressFeeCents: OVERDRAFT_DISTRESS_FEE_CENTS,
     distressFeePosted: (state.programsState?.applications ?? []).includes(
@@ -454,6 +468,19 @@ export function creditDecision(
     };
   }
 
+  if (
+    SCREENED_COMMERCIAL_PRODUCTS.has(product) &&
+    prerequisites.commercialDenialScreen != null
+  ) {
+    return {
+      approved: false,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: `COMMERCIAL_DENIAL: ${prerequisites.commercialDenialScreen}`,
+    };
+  }
+
   if (requiresRatingB(product) && rating === 'C') {
     return {
       approved: false,
@@ -471,6 +498,16 @@ export function creditDecision(
       amountCents,
       lagDays: creditProcessingLagDays(product, rating),
       reason: 'NEW_STORAGE_REQUIRED',
+    };
+  }
+
+  if (product === 'supplier_credit' && prerequisites.supplierHold === true) {
+    return {
+      approved: false,
+      product,
+      amountCents,
+      lagDays: creditProcessingLagDays(product, rating),
+      reason: 'SUPPLIER_HOLD',
     };
   }
 
@@ -716,9 +753,9 @@ function withApplications(
 
 /**
  * Overdraft-to-distress Night gate: cash below zero with debt at the line for
- * OVERDRAFT_DISTRESS_DAYS consecutive negativeCashDays posts a forced-distress
+ * OVERDRAFT_DISTRESS_DAYS consecutive overdraft days posts a forced-distress
  * ledger fee and applies the overdraft rating event (previously the counter
- * only counted days).
+ * only counted days below -200,000c, so an overdraft at the line never fired).
  */
 export function applyOverdraftDistress(
   state: FarmState,
@@ -732,7 +769,7 @@ export function applyOverdraftDistress(
   ) {
     return state;
   }
-  if ((state.finance.negativeCashDays ?? 0) < OVERDRAFT_DISTRESS_DAYS) {
+  if ((state.finance.overdraftDays ?? 0) < OVERDRAFT_DISTRESS_DAYS) {
     return state;
   }
   const applications = state.programsState?.applications ?? [];
@@ -814,6 +851,16 @@ export function creditProductAvailable(
   ) {
     return { available: false, reason: 'NO_COMMERCIAL_DENIAL', lagDays };
   }
+  if (
+    SCREENED_COMMERCIAL_PRODUCTS.has(product) &&
+    prerequisites.commercialDenialScreen != null
+  ) {
+    return {
+      available: false,
+      reason: `COMMERCIAL_DENIAL: ${prerequisites.commercialDenialScreen}`,
+      lagDays,
+    };
+  }
   if (requiresRatingB(product) && rating === 'C') {
     return { available: false, reason: 'RATING_TOO_LOW', lagDays };
   }
@@ -873,13 +920,29 @@ export interface CreditPledgeView {
   readonly scheduledIds: readonly string[];
   readonly pledgedIds: readonly string[];
   readonly pledgeFundsCents: Readonly<Record<string, number>>;
+  /** Pending collateral id per scheduled disbursement, from application markers. */
+  readonly pendingPledgeCollateralIds: Readonly<Record<string, string>>;
 }
+
+const COLLATERAL_PLEDGE_PENDING_PREFIX_TEXT = 'collateral_pledge_pending:';
 
 export function creditPledgeView(state: FarmState): CreditPledgeView {
   const funds = state.programsState?.funds ?? {};
+  const applications = state.programsState?.applications ?? [];
   const scheduledIds = state.scheduled
     .filter((item) => item.kind === CREDIT_DISBURSEMENT_KIND)
     .map((item) => item.id);
+  const pendingPledgeCollateralIds: Record<string, string> = {};
+  for (const entry of applications) {
+    if (!entry.startsWith(COLLATERAL_PLEDGE_PENDING_PREFIX_TEXT)) continue;
+    const rest = entry.slice(COLLATERAL_PLEDGE_PENDING_PREFIX_TEXT.length);
+    const separator = rest.indexOf(':');
+    if (separator <= 0) continue;
+    const scheduledId = rest.slice(0, separator);
+    const collateralId = rest.slice(separator + 1);
+    if (scheduledId.length === 0 || collateralId.length === 0) continue;
+    pendingPledgeCollateralIds[scheduledId] = collateralId;
+  }
   const pledgedIds: string[] = [];
   const pledgeFundsCents: Record<string, number> = {};
   for (const scheduledId of scheduledIds) {
@@ -887,6 +950,12 @@ export function creditPledgeView(state: FarmState): CreditPledgeView {
     if (Number.isFinite(value) && value > 0) {
       pledgedIds.push(scheduledId);
       pledgeFundsCents[scheduledId] = Math.round(value);
+      continue;
+    }
+    // request_credit writes the pending pledge into applications, not funds;
+    // surface it in the view so the readout matches the live disbursement.
+    if (pendingPledgeCollateralIds[scheduledId] !== undefined) {
+      pledgedIds.push(scheduledId);
     }
   }
   for (const [key, value] of Object.entries(funds)) {
@@ -903,7 +972,12 @@ export function creditPledgeView(state: FarmState): CreditPledgeView {
     pledgedIds.push(scheduledId);
     pledgeFundsCents[scheduledId] = Math.round(value);
   }
-  return { scheduledIds, pledgedIds, pledgeFundsCents };
+  return {
+    scheduledIds,
+    pledgedIds,
+    pledgeFundsCents,
+    pendingPledgeCollateralIds,
+  };
 }
 
 /** Per-product all-in annual rate in basis points at a prime rate. */
@@ -1100,5 +1174,59 @@ export function withCovenantCapex(
           (funds[COVENANT_CAPEX_FUNDS_KEY] ?? 0) + Math.round(amountCents),
       },
     },
+  };
+}
+
+/**
+ * Single underwriting authority for a financed machinery purchase.
+ * Purpose: buy_machine, request_credit('dealer_financing') and the dealer
+ * purchase quote price the same product from one rating, rate, term and lag
+ * seam. Owner: engine/credit.ts.
+ * Sync: never substitute tool-local bps or day constants.
+ */
+export function dealerFinancingTerms(
+  state: FarmState,
+  amountCents: number,
+):
+  | {
+      readonly ok: true;
+      readonly rating: 'A' | 'B' | 'C';
+      readonly rateBps: number;
+      readonly termDays: number;
+      readonly lagDays: number;
+    }
+  | { readonly ok: false; readonly code: string; readonly data: unknown } {
+  const rating = creditRatingFromApplications(
+    state.programsState?.applications ?? [],
+  );
+  if (rating === 'D') {
+    return {
+      ok: false,
+      code: 'NO_NEW_CREDIT',
+      data: { productId: 'dealer_financing', reason: 'NO_NEW_CREDIT' },
+    };
+  }
+  const availability = creditProductAvailable('dealer_financing', rating);
+  if (!availability.available) {
+    return {
+      ok: false,
+      code: availability.reason ?? 'CREDIT_DENIED',
+      data: { productId: 'dealer_financing', reason: availability.reason },
+    };
+  }
+  const decision = creditDecision(rating, amountCents, 'dealer_financing');
+  if (!decision.approved) {
+    return {
+      ok: false,
+      code: decision.reason ?? 'CREDIT_DENIED',
+      data: { productId: 'dealer_financing', reason: decision.reason },
+    };
+  }
+  return {
+    ok: true,
+    rating,
+    rateBps: creditRateBps('dealer_financing', rating, DEFAULT_PRIME_PCT),
+    termDays: CREDIT_PRODUCT_TERM_DAYS.dealer_financing,
+    lagDays: decision.lagDays,
   };
 }

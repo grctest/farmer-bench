@@ -2,10 +2,17 @@
  * Harvest logistics: grain-cart assignment, custom crews and straw/stover
  * fate. Records are advisory/bounded; they do not replace the scheduler.
  */
+import { compareCodeUnits } from '../core/canonical.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
+import { isFlowerCropId } from './flower-contract.ts';
+import { workerAvailable } from './labor.ts';
+import { FIELD_WORK_MIN_SKILL } from './labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import type { HandHarvestLabourRequirement } from './scheduler/capacity.ts';
+import {
+  type HandHarvestLabourRequirement,
+  handHarvestLabourRequirementForCrop,
+} from './scheduler/capacity.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[crop-operations#Crop operations#Harvest logistics]]
@@ -15,6 +22,10 @@ export const COMBINE_THROUGHPUT_BU_H = 900;
 export const CUSTOM_CREW_COST_CENTS_PER_DAY = 45_000;
 export const MAX_CUSTOM_CREWS = 8;
 export const MAX_CART_ASSIGNMENTS = 12;
+/** Ceiling for the settled yield loss a fully starved combine can incur. */
+export const MAX_STARVATION_LOSS_PCT = 20;
+/** Residue removed from the field when the straw is grazed, not chopped. */
+export const STRAW_GRAZE_REMOVAL_FRACTION = 0.5;
 
 /** One cart assignment with a starvation risk estimate. */
 export interface CartAssignment {
@@ -34,6 +45,8 @@ export interface CustomCrewBooking {
   readonly startDay: number;
   readonly days: number;
   readonly costCents: number;
+  /** Crop year the window falls in; a booking never covers a later year. */
+  readonly yearIndex?: number;
   /** Crop-aware hand-picking terms when this booking supplies harvest labour. */
   readonly cropId?: string;
   readonly crewSize?: number;
@@ -70,6 +83,68 @@ export function logisticsFor(state: FarmState): HarvestLogisticsState {
   return state.extendedSystems?.harvestLogistics ?? { carts: [], crews: [] };
 }
 
+/** True when a paid custom-crew booking (not the payroll crew) covers the cut. */
+export function customCrewCovers(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  requiredCrew: number,
+  requiredAcres: number,
+  yearIndex: number = state.clock.yearIndex,
+): boolean {
+  return logisticsFor(state).crews.some(
+    (crew) =>
+      crew.cropId === cropId &&
+      (crew.yearIndex ?? state.clock.yearIndex) === yearIndex &&
+      (crew.crewSize ?? 0) >= requiredCrew &&
+      (crew.bookedAcres ?? 0) >= requiredAcres &&
+      day >= crew.startDay &&
+      day < crew.startDay + crew.days,
+  );
+}
+
+/**
+ * True when either a booked custom contractor crew or the farm's own employed
+ * crew covers today's hand harvest. Purpose: the peak payroll cutting crew
+ * must be able to gate a cut without paying a second contractor crew. Owner:
+ * engine/harvest-logistics.ts. Sync: both `handHarvestCrewCovers` (harvest
+ * gate) and the observation crew alert read this one predicate.
+ */
+export function handHarvestCrewCovered(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  requiredCrew: number,
+  requiredAcres: number,
+  yearIndex: number = state.clock.yearIndex,
+  operatorId?: string | null,
+): boolean {
+  if (
+    customCrewCovers(state, cropId, day, requiredCrew, requiredAcres, yearIndex)
+  ) {
+    return true;
+  }
+  // The owner cutting by hand is the minimum-input fallback: no custom crew
+  // or 4-person payroll crew is prerequisite when the owner is the operator.
+  if (operatorId === 'W-owner') return true;
+  if (handHarvestLabourRequirementForCrop(cropId) === null) return false;
+  const requiredSpecialty = isFlowerCropId(cropId)
+    ? 'flower_cutter'
+    : 'machine_operator';
+  const minSkill = isFlowerCropId(cropId) ? 0.6 : FIELD_WORK_MIN_SKILL;
+  const seams = new Map(
+    (state.workerSeams ?? []).map((seam) => [seam.workerId, seam] as const),
+  );
+  const qualified = (state.labour?.workers ?? []).filter(
+    (worker) =>
+      worker.employed &&
+      workerAvailable(worker, 0) &&
+      worker.skill >= minSkill &&
+      seams.get(worker.id)?.specialty === requiredSpecialty,
+  );
+  return qualified.length >= requiredCrew;
+}
+
 function withLogistics(
   state: FarmState,
   value: HarvestLogisticsState,
@@ -80,25 +155,80 @@ function withLogistics(
   };
 }
 
-/** Assigns a grain cart to an order; small carts starve the combine. */
+/** Derived grain-cart capacity from the farm's own grain tanks, or the published default. */
+export function derivedCartCapacityBu(state: FarmState): number {
+  const tanks = state.machinery.machines
+    .map((machine) => machine.grainTankCapacityBu ?? 0)
+    .filter((capacity) => Number.isFinite(capacity) && capacity >= 1);
+  return tanks.length > 0 ? Math.max(...tanks) : CART_CAPACITY_BU;
+}
+
+/** Starvation risk for a harvest order, derived from the carts assigned to it. */
+export function harvestStarvationRisk(
+  state: FarmState,
+  orderId: string,
+): number {
+  const carts = logisticsFor(state).carts.filter(
+    (cart) => cart.orderId === orderId,
+  );
+  if (carts.length === 0) return 0;
+  const capacity = carts.reduce(
+    (total, cart) => total + cart.cartCapacityBu,
+    0,
+  );
+  return (
+    Math.round(
+      Math.max(0, Math.min(1, 1 - capacity / COMBINE_THROUGHPUT_BU_H)) * 1000,
+    ) / 1000
+  );
+}
+
+/** Share of the harvested lot lost to combine starvation (percent, 0..MAX). */
+export function harvestStarvationLossPct(
+  state: FarmState,
+  orderId: string,
+): number {
+  return Math.round(
+    harvestStarvationRisk(state, orderId) * MAX_STARVATION_LOSS_PCT,
+  );
+}
+
+/** Assigns a grain cart to a live harvest order; small carts starve the combine. */
 export function assignGrainCart(
   state: FarmState,
   orderId: string,
   cartId: string,
-  cartCapacityBu = CART_CAPACITY_BU,
 ): HarvestResult {
-  const order = state.workOrders.find((item) => item.id === orderId);
-  if (order === undefined) return { ok: false, state, code: 'NOT_FOUND' };
-  if (!Number.isFinite(cartCapacityBu) || cartCapacityBu < 1) {
+  if (orderId.length === 0 || cartId.length === 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
+  const order = state.workOrders.find((item) => item.id === orderId);
+  if (order === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (
+    order.operation !== 'harvest' ||
+    ['complete', 'cancelled', 'failed'].includes(order.status)
+  ) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
   const current = logisticsFor(state);
+  if (
+    current.carts.some(
+      (cart) => cart.orderId === orderId && cart.cartId === cartId,
+    )
+  ) {
+    return { ok: false, state, code: 'DUPLICATE_RECORD' };
+  }
   if (current.carts.length >= MAX_CART_ASSIGNMENTS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const cartCapacityBu = derivedCartCapacityBu(state);
+  const assignedCapacity =
+    current.carts
+      .filter((cart) => cart.orderId === orderId)
+      .reduce((total, cart) => total + cart.cartCapacityBu, 0) + cartCapacityBu;
   const starvationRisk = Math.max(
     0,
-    Math.min(1, 1 - cartCapacityBu / COMBINE_THROUGHPUT_BU_H),
+    Math.min(1, 1 - assignedCapacity / COMBINE_THROUGHPUT_BU_H),
   );
   const lotId = `L-${orderId}`;
   const cartLot = state.inventory.find(
@@ -136,8 +266,7 @@ export function assignGrainCart(
                     sinceYearIndex:
                       lot.stagedExposure?.sinceYearIndex ??
                       state.clock.yearIndex,
-                    sinceDay:
-                      lot.stagedExposure?.sinceDay ?? state.clock.day,
+                    sinceDay: lot.stagedExposure?.sinceDay ?? state.clock.day,
                     nightsPriced: lot.stagedExposure?.nightsPriced ?? 0,
                     covered: lot.stagedExposure?.covered ?? false,
                     verminControlled:
@@ -145,8 +274,7 @@ export function assignGrainCart(
                     ...(lot.stagedExposure?.coveredYearIndex === undefined
                       ? {}
                       : {
-                          coveredYearIndex:
-                            lot.stagedExposure.coveredYearIndex,
+                          coveredYearIndex: lot.stagedExposure.coveredYearIndex,
                         }),
                     ...(lot.stagedExposure?.coveredDay === undefined
                       ? {}
@@ -194,19 +322,24 @@ export function bookCustomCrew(
     startDay < clock.day ||
     startDay > 365 ||
     !Number.isSafeInteger(bookingDays) ||
-    bookingDays < 1
+    bookingDays < 1 ||
+    startDay + bookingDays - 1 > 365
   ) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
   if (current.crews.length >= MAX_CUSTOM_CREWS) {
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
+  const bookingOrdinal = clock.yearIndex * 365 + startDay;
   if (
-    current.crews.some(
-      (crew) =>
-        startDay < crew.startDay + crew.days &&
-        crew.startDay < startDay + bookingDays,
-    )
+    current.crews.some((crew) => {
+      const crewOrdinal =
+        (crew.yearIndex ?? clock.yearIndex) * 365 + crew.startDay;
+      return (
+        bookingOrdinal < crewOrdinal + crew.days &&
+        crewOrdinal < bookingOrdinal + bookingDays
+      );
+    })
   ) {
     return { ok: false, state, code: 'SLOT_FULL' };
   }
@@ -241,6 +374,7 @@ export function bookCustomCrew(
     startDay,
     days: bookingDays,
     costCents,
+    yearIndex: clock.yearIndex,
     bookedAcres,
     ...(requirement === undefined || requirement === null
       ? {}
@@ -288,6 +422,194 @@ export function setStrawFate(
   };
 }
 
+/**
+ * Releases one cart assignment (or every cart on an order) so the bounded cart
+ * list is recoverable instead of filling permanently.
+ */
+export function releaseGrainCart(
+  state: FarmState,
+  orderId: string,
+  cartId: string,
+): HarvestResult {
+  if (orderId.length === 0 && cartId.length === 0) {
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  const current = logisticsFor(state);
+  const remaining = current.carts.filter(
+    (cart) =>
+      !(
+        (orderId.length === 0 || cart.orderId === orderId) &&
+        (cartId.length === 0 || cart.cartId === cartId)
+      ),
+  );
+  if (remaining.length === current.carts.length) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: withLogistics(state, { ...current, carts: remaining }),
+    data: {
+      id: cartId.length > 0 ? cartId : orderId,
+      costCents: 0,
+    },
+  };
+}
+
+/**
+ * Cancels one custom-crew booking so a spent or abandoned window frees a slot
+ * under the `MAX_CUSTOM_CREWS` cap. The fee already posted is not refunded.
+ */
+export function releaseCustomCrew(
+  state: FarmState,
+  crewId: string,
+): HarvestResult {
+  if (crewId.length === 0)
+    return { ok: false, state, code: 'VALIDATION_ERROR' };
+  const current = logisticsFor(state);
+  const crews = current.crews.filter(
+    (crew) => crew.crewId !== crewId && crew.id !== crewId,
+  );
+  if (crews.length === current.crews.length) {
+    return { ok: false, state, code: 'NOT_FOUND' };
+  }
+  return {
+    ok: true,
+    state: withLogistics(state, { ...current, crews }),
+    data: { id: crewId, costCents: 0 },
+  };
+}
+
+/**
+ * Consumes the booked acres of a custom crew that just covered a completed
+ * hand harvest. Purpose: one paid crew can gate exactly the acres it was
+ * priced for; the record is removed once nothing is left to cover.
+ */
+export function consumeCustomCrewCoverage(
+  state: FarmState,
+  cropId: string,
+  day: number,
+  requiredCrew: number,
+  requiredAcres: number,
+  yearIndex: number = state.clock.yearIndex,
+): FarmState {
+  const current = logisticsFor(state);
+  let consumed = false;
+  const crews: CustomCrewBooking[] = [];
+  for (const crew of current.crews) {
+    const covers =
+      !consumed &&
+      crew.cropId === cropId &&
+      (crew.yearIndex ?? state.clock.yearIndex) === yearIndex &&
+      (crew.crewSize ?? 0) >= requiredCrew &&
+      (crew.bookedAcres ?? 0) >= requiredAcres &&
+      day >= crew.startDay &&
+      day < crew.startDay + crew.days;
+    if (!covers) {
+      crews.push(crew);
+      continue;
+    }
+    consumed = true;
+    const remainingAcres = (crew.bookedAcres ?? 0) - requiredAcres;
+    if (remainingAcres >= 1) {
+      crews.push({ ...crew, bookedAcres: remainingAcres });
+    }
+  }
+  if (!consumed) return state;
+  return withLogistics(state, { ...current, crews });
+}
+
+/**
+ * Night prune for harvest logistics: retires expired crew windows (past their
+ * calendar date or booked in an earlier crop year) and cart assignments whose
+ * order has finished, so the 8/12 caps are recoverable across a full season.
+ */
+export function pruneHarvestLogisticsNight(
+  state: FarmState,
+  yearIndex: number = state.clock.yearIndex,
+  day: number = state.clock.day,
+): FarmState {
+  const current = logisticsFor(state);
+  if (state.extendedSystems?.harvestLogistics === undefined) return state;
+  const todayOrdinal = yearIndex * 365 + day;
+  const crews = current.crews.filter((crew) => {
+    const crewOrdinal = (crew.yearIndex ?? yearIndex) * 365 + crew.startDay;
+    return crewOrdinal + crew.days > todayOrdinal;
+  });
+  const carts = current.carts.filter((cart) => {
+    const order = state.workOrders.find((item) => item.id === cart.orderId);
+    return (
+      order !== undefined &&
+      order.operation === 'harvest' &&
+      !['complete', 'cancelled', 'failed'].includes(order.status)
+    );
+  });
+  if (
+    crews.length === current.crews.length &&
+    carts.length === current.carts.length
+  ) {
+    return state;
+  }
+  return withLogistics(state, { ...current, carts, crews });
+}
+
+/**
+ * Settlement re-check for a machine-path hand harvest: a hand-picked crop that
+ * reaches completion without a covering crew is charged the published crew
+ * rate so it can never settle free. Returns null when covered or when the crop
+ * needs no hand crew.
+ */
+export function settleUncoveredHandHarvest(
+  state: FarmState,
+  cropId: string,
+  acres: number,
+  clock: SimClock,
+  orderId: string,
+): { readonly state: FarmState; readonly costCents: number } | null {
+  const requirement = handHarvestLabourRequirementForCrop(cropId, acres);
+  if (requirement === null) return null;
+  if (
+    handHarvestCrewCovered(
+      state,
+      cropId,
+      clock.day,
+      requirement.crewSize,
+      acres,
+      clock.yearIndex,
+    )
+  ) {
+    return null;
+  }
+  const costCents = Math.max(
+    1,
+    Math.round(requirement.costCentsPerAcre * acres),
+  );
+  if (costCents <= 0) return null;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `Hand harvest crew settlement (${orderId}) ${cropId}`,
+    [
+      {
+        accountId: 'labor',
+        direction: 'debit',
+        amountCents: costCents,
+      },
+      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+    ],
+  );
+  return {
+    state: {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    },
+    costCents,
+  };
+}
+
 /** Alerts for cart starvation and overlapping crew windows. */
 export function harvestLogisticsAlerts(state: FarmState): readonly {
   readonly id: string;
@@ -298,7 +620,7 @@ export function harvestLogisticsAlerts(state: FarmState): readonly {
 }[] {
   const current = logisticsFor(state);
   const cartAlerts = current.carts
-    .filter((cart) => cart.starvationRisk > 0.5)
+    .filter((cart) => harvestStarvationRisk(state, cart.orderId) > 0.5)
     .map((cart) => ({
       id: `harvestlog:${cart.id}`,
       kind: 'event' as const,
@@ -308,12 +630,16 @@ export function harvestLogisticsAlerts(state: FarmState): readonly {
     }));
   const crewAlerts = current.crews.flatMap((crew, index) =>
     current.crews.slice(index + 1).flatMap((other) => {
+      const crewOrdinal =
+        (crew.yearIndex ?? state.clock.yearIndex) * 365 + crew.startDay;
+      const otherOrdinal =
+        (other.yearIndex ?? state.clock.yearIndex) * 365 + other.startDay;
       const overlaps =
-        crew.startDay < other.startDay + other.days &&
-        other.startDay < crew.startDay + crew.days;
+        crewOrdinal < otherOrdinal + other.days &&
+        otherOrdinal < crewOrdinal + crew.days;
       if (!overlaps) return [];
       const [first, second] = [crew, other].sort((left, right) =>
-        left.id.localeCompare(right.id),
+        compareCodeUnits(left.id, right.id),
       ) as [CustomCrewBooking, CustomCrewBooking];
       return [
         {

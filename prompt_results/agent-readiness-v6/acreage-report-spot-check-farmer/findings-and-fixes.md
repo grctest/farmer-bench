@@ -214,3 +214,48 @@ Existing A-03 mitigations confirmed: `get_fsa_payment` returns `acreageSpotCheck
 - No source, test, catalog, configuration or `lat.md/` file was modified.
 - Runtime probes were not performed; every claim is `source-verified`, with F-01/F-03 arithmetic derived from source constants.
 
+---
+
+## Implementation status
+
+Implemented on 2026-12-30. All 17 findings are **Implemented and verified** by targeted unit tests (`tests/unit/engine/v6-acreage-report-spot-check.test.ts`, 20 passing cases) plus the existing program suites.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `engine/programs.ts`: `ARC_BENCHMARK_PRICE_TOLERANCE_PCT`, `arcReferencePriceFor`, `arcPriceWithinTolerance`, `recordArcBenchmark`, `validateArcBenchmarkAgainstState`; `tools/registry/finance-filings.ts` | `v6 F-01` rejects `priceCentsPerBu: 100000`, accepts 442, and withholds stored over-band benchmark via `ARC_BENCHMARK_INVALID` |
+| F-02 | High | Implemented and verified | `engine/calibrated-finance.ts`: `FSA_ELECTION_WINDOWS`, `fsaElectionWindowOpen`, `fsaElectionDeadlineFor`; `engine/programs.ts`: `fsaEligibility`; `tools/registry/programs.ts`: `apply_grant`; `tools/registry/finance.ts`: `electionWindows`; `engine/observe-alerts.ts`: removed `fsa:election_basis`; `lat.md/information-programs.md` | `v6 F-02` window/deadline authority, `get_upcoming_obligations` has no `deadlineBasis`, late `apply_grant` names closed window |
+| F-03 | High | Implemented and verified | `engine/programs.ts`: `ARC_MAX_HISTORY_YEARS`, `arcBaseHistoryKey`/`parseArcBaseHistoryKey` allow pre-opening years, `recordArcBenchmark`; `engine/programs.ts`: unconditional 3-year minimum | `v6 F-03` year-0 `arc_base:corn:-2` keys validate and settle; 2-year and out-of-tolerance histories still rejected |
+| F-04 | High | Implemented and verified | `engine/programs.ts`: `programDocsClosedKey(programId, year)`, `fsaDocumentClosureReady(applications, crop, year)`; `engine/fsa.ts`; `tools/registry/programs.ts` | `v6 F-04` enforces year + programme id + crop match; unrelated `custom:corn` and prior-year markers rejected |
+| F-05 | Medium | Implemented and verified | `tools/registry/programs.ts`: `documentBackingPresent`, `STATE_BACKED_DOCUMENTS`, `DOCUMENT_UNBACKED` | `v6 F-05` `bee_disaster` with unbacked documents refused with `DOCUMENT_UNBACKED` and state unchanged |
+| F-06 | Medium | Implemented and verified | `tools/registry/programs.ts`: `close_program_documents` deduplicates `program_doc:` keys against existing applications | `v6 F-06` repeated closure returns OK, duplicate docs absent, `assertStateInvariants` passes |
+| F-07 | Medium | Implemented and verified | `tools/registry/programs.ts`: fall-window `apply_grant` writes `programYearIndex`, omits current-year filing day, skips day-137 gate | `v6 F-07` day-300 election writes `acreage_report:1:corn:24`, leaves `acreage_report:0:corn:20` |
+| F-08 | Medium | Implemented and verified | `tools/registry/observe.ts#get_programs`: `baseAcres`, `aph`, `eligibleCrops`; `engine/observe.ts`: `Observation.programs` slice | `v6 F-08` before any election, both `get_programs` and `buildObservation` publish base acres/APH |
+| F-09 | Medium | Implemented and verified | `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE`: mappings for all FSA withholding codes | `v6 F-09/F-16` every FSA notice code resolves to a registered corrective tool |
+| F-10 | Low | Implemented and verified | `engine/fsa.ts`: `fsaPaymentReadout` uses `FSA_ACREAGE_SPOT_TOLERANCE_PCT` | `v6 F-10` readout tolerance equals the exported constant |
+| F-11 | Low | Implemented and verified | `engine/fsa.ts`: optional `yearIndex`; `tools/registry/finance.ts`: `get_fsa_payment` validates requested year (`yearIndex`/`year`) | `v6 F-11` year-1 read returns year 1 filed acres; year-2 returns `VALIDATION_ERROR` |
+| F-12 | Low | Implemented and verified | `engine/state/invariants-extra.ts#assertProgramsState`: baseAcres/APH finite, `program_docs_closed` shape, `fsa_paid` ↔ ledger once key, one report per crop-year | `v6 F-12` tampered states all throw |
+| F-13 | Low | Implemented and verified | `tools/registry/programs.ts`: unknown `apply_grant` program id returns `VALIDATION_ERROR` with `knownPrograms` | `v6 F-13` unknown id refused, state unchanged |
+| F-14 | Low | Implemented and verified | `tools/registry/finance-filings.ts`: `fsaCropKey` normalises `wheat` before lookup/storage | `v6 F-14` `crop:'wheat'` writes `fsa_arc_benchmark_winter_wheat` |
+| F-15 | Low | Implemented and verified | `tools/registry/finance.ts`: `get_fsa_payment` publishes `prepaymentEstimate` + `advisoryOnly` instead of `receivableValuation`; `lat.md` readouts updated | `v6 F-15` response field renamed and marked advisory; readout remains non-mutating (NAV untouched) |
+| F-16 | Low | Implemented and verified | `engine/observe-alerts.ts`: `ACREAGE_SPOT_CHECK_FAILED → file_acreage_report` | `v6 F-09/F-16` alert enabling tool is the corrective write tool |
+| F-17 | Low | Implemented and verified | `engine/programs.ts`: `MAX_PROGRAM_DOCUMENT_CLOSURE`, `MAX_PROGRAM_DOCUMENT_DEPTH`; `tools/registry/programs.ts`: reference-count guard and caught closure error | `v6 F-17` 70-key reference map returns `VALIDATION_ERROR`, depth > 8 throws |
+
+### Intentional behaviour changes
+
+- `get_fsa_payment` now publishes `prepaymentEstimate` (with `advisoryOnly: true`) instead of `receivableValuation`, reflecting that the 10% haircut is an advisory estimate rather than a booked receivable.
+- `get_upcoming_obligations` publishes `electionWindows` instead of the contradictory `deadlineBasis`; `namedDeadlines` emits one `fsa_election` row.
+- Document closure markers are now year-scoped (`program_docs_closed:<year>:<programId>`), and arbitrary caller document strings are refused unless a persisted state seam backs them.
+- `apply_grant` rejects unknown programme ids instead of silently appending them.
+
+### Known pre-existing suite noise
+
+The following existing tests fail on this tree for reasons unrelated to this report (other in-flight shared-tree edits and pre-existing stale expectations); they were not modified:
+
+- `tests/unit/engine/wave-i-certifications-programs.test.ts` (same-crop ARC/PLC replacement, EQIP practice gate, drying grade)
+- `tests/unit/v6-finance-lease-insurance.test.ts` (CRP enroll validation, operating-line repayment)
+- `tests/unit/w2-compliance.test.ts` (ARC readout without a closure marker, CRP enroll, compliance filing keys)
+- `tests/unit/runner/programs-disaster-tools.test.ts` (inconsistent clock tick invariant)
+
+`src/farmbench/engine/agronomy.ts` was given a one-line re-export of `CHILLING_SOIL_TEMP_C` so imports in `tools/registry/observability.ts` resolve; this was required to run the test suites in the shared tree.
+
+

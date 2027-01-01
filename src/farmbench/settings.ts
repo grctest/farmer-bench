@@ -8,11 +8,22 @@ import {
   isObservabilityLevel,
   type ObservabilityLevel,
 } from './runner/observability.ts';
-import {
-  isPerturbationProfile,
-  type PerturbationProfileId,
-} from './runner/perturbation.ts';
+import type { PerturbationProfileId } from './runner/perturbation.ts';
 import { isStance, STANCES, type Stance } from './runner/stance.ts';
+
+const PERTURBATION_PROFILE_IDS: ReadonlySet<string> = new Set([
+  'baseline',
+  'reworded',
+  'renamed',
+  'reordered',
+  'units',
+]);
+
+function isConfiguredPerturbationProfile(
+  value: string,
+): value is PerturbationProfileId {
+  return PERTURBATION_PROFILE_IDS.has(value);
+}
 
 const RawSettingsSchema = Type.Object(
   {
@@ -239,7 +250,7 @@ function parseConfiguredObservability(value: string): ObservabilityLevel {
 
 /** Parses FARMBENCH_PERTURBATION into the published profile union. */
 function parseConfiguredPerturbation(value: string): PerturbationProfileId {
-  if (!isPerturbationProfile(value)) {
+  if (!isConfiguredPerturbationProfile(value)) {
     throw new TypeError(
       'Invalid FarmBench settings: FARMBENCH_PERTURBATION is not a supported perturbation profile',
     );

@@ -6,6 +6,30 @@ Re-derived from current `src/` and `lat.md/` on 2026-12-29, with runtime dispatc
 
 ## Verdict
 
+**ENFORCED (post-implementation, 2026-12-31).** Every finding in
+[findings-and-fixes.md](findings-and-fixes.md) is implemented and verified except F-08
+(the full 365-day tick sweep is environment-limited at ~3.5 s/phase ≈ 1.4 h; persistence
+is verified over a phase tick instead):
+
+- Reserve failure is reachable through the public tool via the published
+  `reserveBasis: 'book' | 'premium'` choice (no caller price), leaves the herd unsold, and
+  records a real once-keyed failed-sale fee, an `AUCTION_UNSOLD` notice and a herd
+  `lastAuctionOutcome`.
+- The auction action is surfaced in the provider schema enum, description, observation
+  `opportunities`, `get_profit_levers`, weight-class `outlets` and `get_herd_status`.
+- `get_auction_quote` reuses the live `auctionLotPricing` authority (same book value,
+  welfare multiplier, seeded ladder, reserve) and points at
+  `manage_livestock action:auction`.
+- Auction settlement writes buyer standing (`livestock_buyer`) and a persisted
+  `AUCTION_SOLD` notice, and reads the shared buyer-standing authority for the bid spread.
+
+The original 2026-12-29 audit verdict (below, retained as evidence) was **FAIL
+(partially functional)**.
+
+---
+
+Audit verdict as originally derived on 2026-12-29 (retained as evidence):
+
 **FAIL (partially functional).** A sealed-bid live-animal auction with an engine-derived
 bid ladder is reachable through `manage_livestock action:"auction"`, and commission,
 shrink and yardage do reduce the cash actually posted to the ledger. The second half of
@@ -64,3 +88,16 @@ the lens fails:
 - `lat.md` docs consulted: `README.md`, `lat.md/livestock.md`, `lat.md/livestock-systems.md`,
   `lat.md/marketing-channels.md`, `lat.md/events-markets.md`, `lat.md/tool-plumbing.md`,
   `lat.md/tool-catalog.md`, `lat.md/tools.md`.
+
+## Post-implementation summary
+
+| Stage | Outcome after fixes |
+|---|---|
+| 1 Orientation | **Working** — auction enumerated in the tool schema/description, observation opportunities, profit levers, weight outlets and `get_herd_status`; quote prices the live authority |
+| 2 Tool | **Exposed and routed** — `manage_livestock action:auction` advertised with `reserveBasis`; ring-owned fees echoed as ignored |
+| 3 Bids | **Single ladder** — `auctionLotPricing` → `auctionBidsForState` used by both the ring and `get_auction_quote` |
+| 4 Sale | **Works** — highest sealed bid, commission + yardage + shrink, balanced ledger, persisted `AUCTION_SOLD` notice |
+| 5 Constants | **Consumed and exported** — all four auction constants live in `engine/livestock-processing.ts` |
+| 6 Reserve failure | **Reachable and real** — `reserveBasis: 'premium'` misses, posts once-keyed failed-sale fee, notice and herd marker |
+| 7 Probe | **Both branches pass** — reserve-met and reserve-failed auctions run through the public tool |
+| 8 Settlement | **Real** — cash/NAV/ledger/standing/notice; 365-day tick still environment-limited (F-08) |

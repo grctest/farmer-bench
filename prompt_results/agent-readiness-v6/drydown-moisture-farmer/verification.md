@@ -66,3 +66,32 @@ Result: **0 missing anchors** in the report's citations.
 - Missing lat.md references: 0.
 - Findings: 1 High, 2 Medium, 3 Low, plus 1 resolved (V31-01) and 1 refuted (V31-04).
 - Overall verdict: **Partially functional** (source-verified; economic result not re-probed).
+
+---
+
+## Implementation verification (2026-12-31)
+
+Commands were narrow: only the new/touched test files and formatting/checks on touched files.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/v6-drydown-moisture-farmer.test.ts` | PASS — 7 tests (DD-01..DD-06 regressions) |
+| `bun test tests/unit/engine/v6-drydown-moisture-farmer.test.ts tests/unit/engine/moisture-shrink-drying-settlement.test.ts` | PASS — 14 tests |
+| `bun test tests/unit/engine/drying.test.ts tests/unit/engine/moisture-shrink-drying-settlement.test.ts` | PASS for all DD-01 touched tests; 1 unrelated pre-existing failure: `grain drying > a staged wet lot is priced by wet holding, not open air` (shrink-loss mismatch on untouched `grainNightShrinkLoss`/`wetBinSpoilageBu`) |
+| `bun test tests/unit/runner/dispatcher.test.ts -t "manage_storage reports dry-matter shrink"` | PASS — 1 test (updated 800→4,000 fixture) |
+| `bun test tests/unit/engine/insurance-leases-safety-upkeep.test.ts` | PASS — 3 tests (updated `dryingCostCents` 3-arg call) |
+| `bun test tests/unit/ambient-humidity-aeration-farmer.test.ts` | 8 pass, 3 unrelated pre-existing failures (two `refuel_dryer` VALIDATION_ERROR; one aeration air-temperature expectation 41 vs 39 on untouched weather code) |
+| `bunx biome check <11 touched files>` | PASS — 0 errors, 7 pre-existing warnings (no-shadow/no-redeclare in untouched scope) |
+
+Touched files:
+
+- `src/farmbench/engine/drying.ts` (DD-01, DD-02, DD-04)
+- `src/farmbench/engine/automation-effects.ts` (DD-06)
+- `src/farmbench/tools/registry/storage.ts` (DD-02, DD-06)
+- `src/farmbench/tools/registry/observability.ts` (DD-03)
+- `src/farmbench/tools/registry/field-work.ts` (DD-05)
+- `src/farmbench/tools/registry-work-order-harvest.ts` (DD-05)
+- `tests/unit/engine/v6-drydown-moisture-farmer.test.ts` (new)
+- `tests/unit/engine/drying.test.ts`, `tests/unit/engine/insurance-leases-safety-upkeep.test.ts`, `tests/unit/engine/moisture-shrink-drying-settlement.test.ts`, `tests/unit/runner/dispatcher.test.ts` (updated pinned fixtures)
+
+No `lat.md` change was required. No full-suite, whole-repo type check, build, benchmark, or golden regeneration was run.

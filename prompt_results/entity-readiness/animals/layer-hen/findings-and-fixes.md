@@ -25,3 +25,56 @@ No runtime probe was performed, so no finding asserts runtime success.
 - **Active withdrawal sale**: treat then `sell`/`sell_product` eggs → `WITHDRAWAL_BLOCKED`/`WITHDRAWAL_ACTIVE`, no cash.
 - **HPAI**: forced outbreak → control zone blocks sales; report/depopulate pays once.
 - **Fixed-seed 365-day run**: start 60 layers, register, feed layer-ration, range housing, collect/sell eggs daily, cull at ≥400d → assert invariants and NAV non-throwing (not executed in this pass).
+
+---
+
+## Implementation status (2026-12-30)
+
+Source-first re-check performed against the current tree before editing. All
+findings are now implemented/verified (or verified already-resolved in the
+current tree). No finding remains blocked or deferred.
+
+| Id | Severity | Status | Changed files / symbols | Evidence |
+|---|---|---|---|---|
+| L-F1 | High | Implemented and verified | `engine/livestock-tick-helpers.ts#productUnitsPerHead` returns 0 on `high_path_ai`; `engine/livestock.ts#autoDepopulatePoultryHpai` runs in the Night pass; `engine/livestock-tick-helpers.ts#diseasePenalties` adds the acute HPAI surge; `engine/calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE.poultryHpai.acuteMortalityPerDay` | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `L-F1 HPAI stops production and auto-depopulates` (3/3); `bun test tests/unit/entity-readiness/animals-broiler-consequences.test.ts`: updated `live tick gates the natural draw and HPAI depopulation on the run config` (23/23) |
+| L-F2 | Medium | Implemented and verified | `engine/poultry.ts#ensurePoultryCycleForPurchase`; `tools/livestock/registry-livestock-sales.ts#buyLivestock` calls it; restocks add head to the active laying batch | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `L-F2 buying a layer seeds the lifecycle seam` (2/2) |
+| L-F3 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts#feedLivestock` no longer marks reserve value; `engine/livestock-tick.ts#finalizeHerdTick` applies `layerFeedIndex(day)` to the nightly feed expense | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `L-F3 layerFeedIndex reaches the nightly feed expense` (2/2) |
+| L-F4 | Medium | Already implemented in current tree; verified | `engine/poultry.ts#poultryFlockObservation` (uses `LAY_MOLT_RECOMMENDED_AGE_DAYS` and `moltRecoveryRemaining`) | `bun test tests/unit/engine/poultry.test.ts -t "healthy young layers point to status"` and `bun test tests/unit/engine/poultry.test.ts` (18/18 after fixing a guard in this change) |
+| L-F5 | Medium | Implemented and verified | `engine/calibrated-livestock.ts#CALIBRATED_DISEASE_RESPONSE.poultryHpai.acuteMortalityPerDay = 0.5`; `engine/livestock-tick-helpers.ts#diseasePenalties` applies it on severity-1 HPAI and emits `HPAI_MORTALITY_SURGE`; non-HPAI path unchanged | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `acute HPAI mortality surge is explicit; non-HPAI keeps the generic penalty` |
+| L-F6 | Low | Already resolved in current tree; verified | `tools/livestock/registry-livestock-husbandry.ts` re-exports `callVetLivestock` from `engine/livestock/call-vet.ts` (mapped to `call_vet`) | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `the husbandry registry re-exports callVetLivestock for the call_vet action` |
+| L-F7 | Low | Already resolved in current tree; verified | `tools/registry/foundation.ts#get_herd_status` publishes `survivorProjection` via `cohortSurvivorProjection` → `survivorsAfterDays` with `advisoryOnly: true` | `bun test tests/helper-wiring.test.ts -t "survivor projection"` (2/2) |
+| L-F8 | Low | Implemented and verified | `engine/observe-alerts.ts#herdDecisionProjection` derives `dailyOutput` from `layerProductionFactor` when a poultry cycle exists (`dailyOutputBasis: 'poultry-cycle'`) | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `L-F8 observation dailyOutput follows the persisted poultry cycle`; `bun test tests/observation-alerts.test.ts` (11/11 after updating the stale catalogue-reference assertion) |
+| L-F9 | Low | Implemented and verified | `engine/housing.ts#eggPremiumHousingKindForHerd`; `engine/egg-pricing.ts#eggHousingPremiumMultiplier` / `#eggGradeForHerd`; `engine/observe-alerts.ts`, `engine/species-husbandry.ts#eggChoreGrade`, `tools/livestock/registry-livestock.ts#eggLotGrade` use the sited kind | `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts`: `LH-01` (sited vs unsited), `LH-09`; `tests/unit/animal-fixes-high.test.ts`; `tests/unit/egg-sales-readiness-v2.test.ts`; `tests/unit/r45b-agent3-egg-projection.test.ts` |
+
+### Intentional behavior changes
+
+- Poultry HPAI is no longer a passive flag: the natural draw zeroes output and
+  the Night pass auto-depopulates the flock with the calibrated 50% indemnity,
+  write-off and farm-level 6.2-mile control zone.
+- Buying a layer/broiler now auto-seeds the poultry lifecycle; an explicit
+  `manage_poultry action=register` remains idempotently refused (`ALREADY_CONTAINED`)
+  for an already-seeded flock and is still the path for an opening/unregistered
+  herd.
+- Layer ration feed cost is now seasonal at Night consumption rather than in
+  the reserve's book value (the reserve stays at inventory cost, so NAV is not
+  marked up by the index).
+- An unsited `housing: 'range'` flag no longer earns the 1.12 egg premium or the
+  free-range grade label; a bound range facility or paddock is required.
+- The `dailyOutput` observation row for a registered layer now reports the
+  persisted lay rate with basis `poultry-cycle`.
+
+### Pre-existing / unrelated observations
+
+- The pre-existing acceptance test `LH-05` `a caller cannot upgrade the class nor
+  set its own price` in `tests/unit/entity-readiness/animals-layer-hen.test.ts`
+  fails (`expected 150, received 154`) because the live sale applies the welfare
+  premium while `cullQuoteForHerd` does not. That code path was not touched by
+  this implementation and is outside L-F1–L-F9.
+- `lat check` runs but reports 256 pre-existing repo-wide test-coverage and
+  leading-paragraph errors unrelated to the changed sections (the edited
+  `lat.md` sections no longer appear in the error list).
+- Golden/reference artifacts (`docs/reference/*`, `docs/golden/*`) were not
+  regenerated per the no-refresh instruction. Correct behavior changes above
+  (layer feed expense seasonality, auto-seeded poultry cycles, HPAI
+  depopulation) can shift fixed-seed reference outputs; comparability should be
+  re-established by a deliberate golden regeneration in a separate pass.

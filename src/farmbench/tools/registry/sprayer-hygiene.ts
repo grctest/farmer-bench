@@ -1,12 +1,15 @@
 /** Agent tool for sprayer hygiene, rinsate, pollinator notice and storage. */
 import {
+  boomSpillRecordId,
   cleanSprayer,
+  containBoomSpill,
   contaminationFactor,
   disposeRinsate,
   hygieneFor,
   inventoryPesticide,
   isSprayerMachineRegistered,
   notifyPollinators,
+  POLLINATOR_NOTICE_VALID_DAYS,
   registerSprayer,
   residueTestFromLot,
   storageEfficacyFactor,
@@ -41,6 +44,17 @@ function unmodelledSprayerArgs(
 }
 
 /** Single entry point for the opt-in sprayer hygiene domain. */
+const SPRAYER_ACTIONS = [
+  'register',
+  'clean',
+  'rinsate',
+  'notify',
+  'inventory',
+  'contain_spill',
+  'residue_test',
+  'status',
+] as const;
+
 export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 93.1,
@@ -48,6 +62,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_sprayer',
       domain: 'field_work',
       action: 'manage_sprayer',
+      actions: SPRAYER_ACTIONS,
       phase: 'M/A/E',
       description:
         'Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.',
@@ -193,6 +208,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
             const unitCostCentsPerL = context?.catalog?.products.products.find(
               (product) => product.id === productId,
             )?.base_price.amount_cents;
+            const lotId = stringArgAny(input, 'lotId', 'lot_id');
             const result = inventoryPesticide(
               state,
               productId,
@@ -200,6 +216,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
               shelfLifeDays,
               state.clock,
               unitCostCentsPerL,
+              lotId,
             );
             return result.ok
               ? {
@@ -207,6 +224,7 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: 'OK' as const,
                   data: data({
                     productId,
+                    lotId,
                     quantityL,
                     costCents: result.data.costCents,
                   }),
@@ -216,11 +234,52 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                   code: result.code,
                   data: {
                     productId,
+                    lotId,
                     ...(result.code === 'NOT_FOUND'
                       ? { enablingTool: 'manage_sprayer register' }
-                      : {}),
+                      : result.code === 'UNKNOWN_LOT'
+                        ? { enablingTool: 'get_inventory' }
+                        : {}),
                   },
                 };
+          }
+          case 'contain_spill': {
+            const machineId = stringArgAny(input, 'machineId', 'machine_id');
+            const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+            const spillId = boomSpillRecordId(state.clock, machineId, fieldId);
+            const spill = (hygieneFor(state)?.boomSpills ?? []).find(
+              (candidate) => candidate.id === spillId,
+            );
+            if (spill === undefined) {
+              return {
+                state,
+                code: 'NOT_FOUND' as const,
+                data: {
+                  machineId,
+                  fieldId,
+                  spillId,
+                  enablingTool: 'manage_sprayer status',
+                },
+              };
+            }
+            if (spill.contained) {
+              return {
+                state,
+                code: 'OK' as const,
+                data: data({
+                  machineId,
+                  fieldId,
+                  spillId,
+                  contained: true,
+                  alreadyContained: true,
+                }),
+              };
+            }
+            return {
+              state: containBoomSpill(state, machineId, fieldId, state.clock),
+              code: 'OK' as const,
+              data: data({ machineId, fieldId, spillId, contained: true }),
+            };
           }
           case 'residue_test': {
             const lotId = stringArgAny(input, 'lotId', 'lot_id');
@@ -256,6 +315,26 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                 })),
                 rinsateRecords: hygiene?.rinsate.length ?? 0,
                 pollinatorNotices: hygiene?.notices.length ?? 0,
+                notices: (hygiene?.notices ?? []).map((notice) => {
+                  const validUntilOrdinal =
+                    notice.yearIndex * 365 +
+                    notice.day +
+                    POLLINATOR_NOTICE_VALID_DAYS;
+                  return {
+                    id: notice.id,
+                    fieldId: notice.fieldId,
+                    apiaryId: notice.apiaryId,
+                    yearIndex: notice.yearIndex,
+                    day: notice.day,
+                    validUntilYearIndex: Math.floor(
+                      (validUntilOrdinal - 1) / 365,
+                    ),
+                    validUntilDay: ((validUntilOrdinal - 1) % 365) + 1,
+                    ...(notice.sprayOrderId === undefined
+                      ? {}
+                      : { sprayOrderId: notice.sprayOrderId }),
+                  };
+                }),
                 contaminationByField: Object.fromEntries(
                   Object.keys(hygiene?.contaminationByField ?? {}).map(
                     (fieldId) => [fieldId, contaminationFactor(state, fieldId)],
@@ -278,12 +357,23 @@ export const sprayerHygieneToolEntries: readonly OrderedToolDefinition[] = [
                 ),
                 storage: (hygiene?.storage ?? []).map((item) => ({
                   productId: item.productId,
+                  lotId: item.lotId,
+                  quantityL: item.quantityL,
+                  expiryYearIndex: item.expiryYearIndex,
                   expiryDay: item.expiryDay,
                   efficacy: storageEfficacyFactor(
                     state,
                     item.productId,
                     state.clock,
                   ),
+                })),
+                boomSpills: (hygiene?.boomSpills ?? []).map((spill) => ({
+                  id: spill.id,
+                  machineId: spill.machineId,
+                  fieldId: spill.fieldId,
+                  yearIndex: spill.yearIndex,
+                  day: spill.day,
+                  contained: spill.contained,
                 })),
               }),
             };

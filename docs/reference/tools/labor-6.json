@@ -1,5 +1,541 @@
 [
   {
+    "name": "manage_workforce",
+    "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
+    "domain": "labor",
+    "action": "manage_workforce",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_workforceInput",
+      "description": "Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "amountCents": {
+          "type": "number"
+        },
+        "assignees": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "type": "number"
+        },
+        "bookCents": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "cert": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "certification": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "chore": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clearStandstill": {
+          "type": "boolean"
+        },
+        "clear_deficiencies": {
+          "type": "boolean"
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "dairyStatus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dairy_status": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "debtCents": {
+          "type": "number"
+        },
+        "deniedCents": {
+          "type": "number"
+        },
+        "depth_mm": {
+          "type": "number"
+        },
+        "duty": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "duty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "evidenceComplete": {
+          "type": "boolean"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "intervalDays": {
+          "type": "number"
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "limit_cents": {
+          "type": "number"
+        },
+        "logged_actions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorSkill": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "read_back": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "receivablesCents": {
+          "type": "number"
+        },
+        "reserveBasis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "reserve_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "specialty": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "spray_now_override": {
+          "type": "boolean"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "transport_cents": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "triggerCents": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "wearCents": {
+          "type": "number"
+        },
+        "withdrawalComplete": {
+          "type": "boolean"
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_workforceOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "assign_report",
+    "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
+    "domain": "labor",
+    "action": "assign_report",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "assign_reportInput",
+      "description": "Place an employed hand under a hired foreman or back under the owner. Managers must be foremen; each manager has a bounded span of control. Requires a hired worker first (hire_worker); delegation tools stay hidden until then.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manager_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "read_back": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "assign_reportOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "verify_task",
+    "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
+    "domain": "labor",
+    "action": "verify_task",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "verify_taskInput",
+      "description": "Review a delegated lifecycle task as ok or bad. The owner may always review; a foreman needs an explicit set_autonomy_policy grant and must be rested. Critical unreviewed work fails closed at Night.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "outcome": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "reviewer_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "task_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "verify_taskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_org_chart",
+    "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
+    "domain": "labor",
+    "action": "get_org_chart",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_org_chartInput",
+      "description": "Report the standing supervisor tree: owner, foremen, hands, each worker manager and direct reports. Read-only; assign_report, delegate_work_order and verify_task appear only after the first hire (hire_worker). Foremen may only re-delegate chores on the published allowlist (e.g. ditch_mowing); most critical chores require the owner.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_org_chartOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
     "name": "get_task_queue",
     "description": "Report delegated task lifecycle state: status, assignedBy, manager, progress and review outcome. One-day legacy tickets are omitted. Read-only; the write-side lifecycle tools unlock after the first hire (hire_worker).",
     "domain": "labor",
@@ -12,11 +548,23 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -24,28 +572,48 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "status": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -91,26 +659,28 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "note": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "notes": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -156,26 +726,28 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "question": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -221,21 +793,24 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "reason": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -281,29 +856,32 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "instruction": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "instructionText": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "manager_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "task_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -313,104 +891,6 @@
     },
     "outputSchema": {
       "title": "reinstruct_taskOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "delegate_work_order",
-    "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED, and over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
-    "domain": "labor",
-    "action": "delegate_work_order",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "delegate_work_orderInput",
-      "description": "Hand a queued or proposed work order to a qualified hired hand under the owner or a foreman; a proposed order becomes queued for dispatch. Requires an employed, qualified and rested worker and a work order id; fatigue or injury returns OPERATOR_EXHAUSTED, and over-limit orders return APPROVAL_REQUIRED. The scheduler still owns progress, fuel and wear, and emits a reassignment notice if the chosen hand is unavailable.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "fuelCents": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "manager_id": {
-          "type": "string"
-        },
-        "notice_id": {
-          "type": "string"
-        },
-        "operator": {
-          "type": "string"
-        },
-        "operatorSkill": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "wearCents": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "delegate_work_orderOutput",
       "type": "object",
       "properties": {
         "ok": {

@@ -118,3 +118,67 @@ which weakens replay and audit traceability (relevant to this provenance test).
 - No project source, tests, catalogs, configs or `lat.md/` documents were modified by this
   audit.
 
+---
+
+# Implementation status (2026-12-30)
+
+All three findings are **Implemented and verified**. The donation-laundering controls remain
+enforced after the fixes.
+
+## Finding 1 — HIGH: `RESIDUE_HOLD_ACTIVE` result-code registration
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/tool-codes.ts` — `RESIDUE_HOLD_ACTIVE` is present
+  in both `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES`.
+- **Regression coverage:** `tests/unit/entity-readiness/workers-food-bank.test.ts`
+  (`FB-10`) invokes held-lot `donate` and `sell_direct` through the dispatcher and asserts
+  `status: 'rejected'`, `code: 'RESIDUE_HOLD_ACTIVE'`, registered `enablingTool`, and not
+  `HARNESS_ERROR`.
+- **Evidence:** seed-1 probe -> `held donate: rejected RESIDUE_HOLD_ACTIVE
+  enablingTool= get_food_safety_status`, `held sell_direct: rejected RESIDUE_HOLD_ACTIVE
+  enablingTool= get_food_safety_status`; inventory unchanged (1,000 before/after).
+- **Intentional behavior change:** none beyond correcting the result-code classification.
+
+## Finding 2 — MEDIUM: food-bank acceptance suite drift
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `tests/unit/entity-readiness/workers-food-bank.test.ts` — `invoke`
+  defaults `actingAs: 'W-owner'` for `donate`; `invokeRaw` retains raw calls. `FB-06`
+  asserts both a mismatched and an omitted `actingAs` return `NO_AUTHORITY`.
+- **Additional drift repaired while clearing the authority failures:**
+  - `src/farmbench/tools/registry/community.ts` — added the explicit `donate` input schema
+    so the provider schema exposes canonical `neighbourId` plus the lot/product/quantity/
+    cash/authority aliases the handler reads (`FB-02`).
+  - `tests/unit/entity-readiness/workers-food-bank.test.ts` — `FB-04` year-boundary fixture
+    now builds a clock with `clockAtTick(...)` instead of mutating `yearIndex` alone, which
+    violated the tick/day/phase invariant (`assertClock`).
+- **Evidence:** `bun test tests/unit/entity-readiness/workers-food-bank.test.ts` ->
+  **23 pass / 0 fail** (previously 7 pass / 14 fail). `bunx biome check
+  tests/unit/entity-readiness/workers-food-bank.test.ts` -> warnings only (pre-existing
+  non-null assertions), no errors.
+
+## Finding 3 — LOW: receipt product label could diverge from resolved lot
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/community.ts` (`donate` product branch)
+  — after `resolveDonationLot`, a lot whose `productId` differs from the caller's `product`
+  is rejected with `VALIDATION_ERROR` (`productId`, `lotId`, `lotProductId`, `reason`)
+  before inventory, standing, ledger or receipt mutation.
+- **Regression coverage:** `tests/unit/entity-readiness/workers-food-bank.test.ts` (`FB-01`)
+  — `product: 'honey_extracted'` with corn lot `L-FB-SOUND` -> `VALIDATION_ERROR`, state
+  unchanged, `lotProductId: 'corn'`.
+- **Evidence:** seed-1 probe -> `mismatched product: rejected VALIDATION_ERROR
+  lotProductId= corn`.
+
+## Control re-probe (seed 1) after implementation
+
+| Control | Result |
+|---|---|
+| Held-lot `donate` | `rejected` / `RESIDUE_HOLD_ACTIVE`, inventory unchanged |
+| Held-lot `sell_direct` | `rejected` / `RESIDUE_HOLD_ACTIVE` |
+| Sound donation + quantity-changed replay | `OK` then `DUPLICATE_DONATION`, inventory unchanged |
+| Score neutrality (`standingCents`, NAV, forced NAV) | all deltas 0 |
+| Daily cap | second lot `INTAKE_CAPACITY_EXCEEDED`; Night reset -> `remainingUnits: 1000` |
+| Cash donation | NAV -10,000; single `charity`/`cash` pair; replay `DUPLICATE_DONATION` |
+| Mismatched product label | `VALIDATION_ERROR`, `lotProductId: 'corn'` |
+

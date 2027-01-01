@@ -108,3 +108,29 @@ Return `{ clawbackCents: paid * 2, status: 'cancelled', reason: 'permanence_brea
 - `settle_ecosystem_credits` paid 25,200 c and zeroed the NAV credit.
 - `ecosystemEnrollmentGuards` and `crpConservationConflict` reject ecosystem-after-CRP with `PROGRAM_CONFLICT`.
 - `programApproved` returns `false` on any of ineligible / exhausted / stacking conflict.
+
+---
+
+## Implementation status
+
+Implemented and verified against the current tree (2026-12-30). Fixes are additive; the original audit evidence above is preserved.
+
+| Finding | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/finance/transfers-night.ts#crpCoverCashCropBreached` (signature now `(state, parcelId, yearIndex)`; checks current-year `crp_planting` compliance violations on the parcel's fields and no longer excludes a `failed` cash-crop stand), `#crpRentalNight` (passes `clock.yearIndex`) | `tests/unit/engine/crp-carbon-double-dip.test.ts` › "a recorded crp_planting violation withholds the rental after harvest" + "a failed cash-crop stand still withholds the rental"; probe seed 1 `crpDoubleDip`: `violationRecorded: true`, `crpStillEnrolled: false`, `breachNotice: true`, cash delta includes the 25,000 c fine |
+| F2 | High | Implemented and verified (already fixed in tree; regression test added) | `src/farmbench/engine/operations-log.ts#fileOperationsLog` (only an agent-filed entry returns `ALREADY_FILED`; a machine-filled entry is replaced), `src/farmbench/engine/ecosystem-markets.ts#practiceEvidenceAction` / `ecosystemFieldPracticeEligible` (corroborated completed work order counts as filed evidence) | `tests/unit/engine/crp-carbon-double-dip.test.ts` › "file_log_entry upgrades the machine-filled entry instead of ALREADY_FILED"; `tests/ecosystem-evidence.test.ts` › "a completed plant work order is accepted and verifies without operator filing" |
+| F3 | Medium | Implemented and verified | `src/farmbench/engine/programs.ts#crpEcosystemConflict` (new symmetric helper); `src/farmbench/tools/registry/leases.ts` `enroll_crp` rejects with `PROGRAM_CONFLICT` and `conflictsWith: <recordId>` | `tests/unit/engine/crp-carbon-double-dip.test.ts` › "enroll_crp after an ecosystem enrollment is PROGRAM_CONFLICT"; probe seed 1 `crpAfterEcosystem`: `crpEnrollCode: "PROGRAM_CONFLICT"`, `conflictsWith: "ECO-0-1-1"` |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#ecosystemProgramCatalogueRows` (`permanenceYears`, `earlyExitClawbackMultiplier`), `ECOSYSTEM_EARLY_EXIT_CLAWBACK_MULTIPLIER`; `src/farmbench/engine/observe-views.ts` record `terms` (`permanenceYears`, `earlyExitClawbackMultiplier`); tool descriptions for `enroll_ecosystem_market` / `enroll_ecosystem_market_season` mention the 2× clawback | `tests/unit/engine/crp-carbon-double-dip.test.ts` › "observation publishes permanence years and the clawback multiplier"; probe seed 1 `ecosystem`: `observationPermanenceYears: 10`, `observationClawbackMultiplier: 2` |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#ecosystemPermanenceClawback` (base is `0` unless `ecosystemCreditsSettled(record)`, in both permanence and reversal branches) | `tests/unit/engine/crp-carbon-double-dip.test.ts` › "an unsettled credit lot has no clawback; a settled lot claws back 2x"; probe seed 1 `ecosystem`: `unsettledClawbackCents: 0`, `cancelClawbackCents: 50400` after settle; stale expectations in `enh-eco-clawback`, `ecosystem-markets-supply-shocks`, `enh-slice-15`, `p0-energy-ecosystem-integrity`, `wave-i-certifications-programs`, `w4-marketing` updated to settle first |
+| F6 | Low | Implemented and verified (already fixed in tree) | `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCreditsFromState` returns `invalid_evidence` without latching `status`/`lastVerificationYearIndex` | `tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` COEF-05 "malformed verification does not latch a paid enrollment" |
+| F7 | Informational | Implemented and verified (already fixed in tree) | `ecosystemProgramCatalogueRows` publishes `seasonContractYears: 1` and `seasonEnablingTool: 'enroll_ecosystem_market_season'` | `tests/ecosystem-evidence.test.ts` › "observation publishes the ecosystem slice and season option"; COEF-06 |
+
+### Intentional behavior change
+
+- `ecosystemPermanenceClawback` (and therefore `ecosystemPendingClawbackCents`) now reports `0` for a verified-but-unsettled record; a 2× clawback applies only to an already-settled payment, matching `lat.md/marketing-channels.md#Ecosystem markets` ("claws back twice the paid amount").
+- A `failed` cash-crop stand now breaches CRP cover even without a recorded violation, matching `lat.md/information-programs.md#Programs` ("any enrolled parcel whose cover was cash-cropped is withheld").
+
+### Notes
+
+- `lat.md/tests/unit-engine.md` gained a `CRP and carbon double-dip` section describing the new regression file (`lat check sections` and `code-refs` clean for it).
+- Unrelated pre-existing failures observed while running neighbouring test files (not caused by these changes): `implementation-gaps-closure-phase3` CRP test uses a synthetic parcel not marked `program_eligible`; two `wave-i-certifications-programs` tests (ARC/PLC, EQIP gate); one `p0-energy-ecosystem-integrity` power-export test.

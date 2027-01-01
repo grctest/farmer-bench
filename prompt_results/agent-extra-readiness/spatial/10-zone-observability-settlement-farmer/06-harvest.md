@@ -20,21 +20,13 @@ Drive `harvestZone` per planned zone; does each planted zone settle a harvest?
 - Both zones return to `standStatus: 'fallow'` with the stand cleared; a repeated harvest booking returns `ZONE_NOT_MATURE` and creates no additional lots (still 2).
 - The zone harvest commit is wired from the scheduler: `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` harvest branch calls `harvestZone` (line 1487) and `settleZonedHarvest`; it skips zones that are not harvest-ready.
 
-## What is broken or missing
+## What was broken and is now fixed
 
-**Finding F-02 (Medium): an all-ineligible whole-field harvest still books an active order.**
+**Finding F-02 (Medium, fixed): an all-ineligible whole-field harvest no longer books an order.**
 
-- In `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (line 606):
-
-  `const bookedIds = harvestable.length > 0 ? harvestable : scope.zoneIds;`
-
-  so a whole-field harvest where every zone is fallow or immature still books an order for all scope zones.
-- `probes/probe-05-empty-eligibility.seed1.ts` on seed 1 confirms: `harvest_field` on a fully fallow two-zone field returns `OK`, `zoneResults` both `ZONE_NOT_MATURE`, and books an `active` order with `zones: [Z-01, Z-02]`. In live play this burns machine/operator time and fuel for a pass that cannot settle any zone.
-
-## Recommended fix
-
-- Refuse (or do not book) a whole-field harvest when `harvestable.length === 0`, returning `NO_CROP`/`ZONE_NOT_MATURE` with the per-zone outcomes and the `MIXED_FIELD_USE_ZONE_TOOL` notice; keep the "book partial" behavior only when at least one zone is eligible.
-- Add the same regression fixture as F-01 covering the harvest path.
+- `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` now uses `bookedIds = harvestable` and, when `harvestable.length === 0`, returns the first blocked zone code (`ZONE_NOT_MATURE` / `NO_CROP`) with `zoneResults` and `enablingTool: 'get_zone_detail'` without calling `createOperationWorkOrder`.
+- `probes/probe-05-empty-eligibility.seed1.out` (seed 1): on a fully fallow two-zone field `harvest_field` returns `ZONE_NOT_MATURE`, `zoneResults` both `ZONE_NOT_MATURE` ("has no standing crop"), `booked: null`.
+- Regression test: `tests/unit/runner/zone-tools.test.ts` → `all-fallow whole-field harvest refuses without booking an order`.
 
 ## Evidence
 

@@ -80,6 +80,20 @@ Resolved in the current tree:
 
 Still open (see [findings-and-fixes.md](findings-and-fixes.md)):
 
-- Wet-spring retention is caller-asserted (`springPrecipMm`) and its warning is not merged into top-level `warnings`.
-- Denitrification/leaching are almost unreachable in the live weather; the observation readout uses stored-water WFPS and a design-coefficient leaching basis.
-- The zoned fertiliser commit writes `zoneSoils` but not `field.soil`, and inventory under-consumes.
+- All previously open findings were re-mediated on 2026-12-30; see §4 below.
+
+## 4. Targeted remediation verification (2026-12-30)
+
+All commands run from `/workspace/farmer-bench`; only the single most targeted file/probe per changed behavior was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/wet-soil-nitrogen-loss-farmer.test.ts` | **5 pass / 0 fail** (drainage saturation, denitrification reachability at field capacity, `applyNutrients` conservation, spring wet-spring retention + warning, field-status mineral-N + nitrogen account) |
+| `bun test tests/unit/engine/soil.test.ts` | **16 pass / 0 fail** (soil model + mass balance unchanged) |
+| `bun test tests/unit/reachable-thresholds.test.ts -t "dynamic wetness"` | **1 pass / 0 fail** (dry clay stays below onset; net wetness still fires) |
+| `bun test tests/unit/engine/nutrient-split-timing.test.ts` | **18 pass / 1 fail** (the single failure `expired product is blocked unless overridden` exercises `isFertilizerProductExpired` and is pre-existing/unrelated) |
+| `bun /tmp/probe_verify_w2.ts` (fertiliser booking probe) | `QUEUED` with `noCapableEquipment: true`, `enablingTool: 'buy_machine'`, `ignoredArgs: { springPrecipMm: 0 }`, `fallNitrogen.retentionFactor: 0.95952` |
+| `bun /tmp/probe_verify_w4.ts` (zoned fertiliser commit probe) | `field.soil.nitrateNitrogenKgHa` 55 → 130.097; inventory consumed 4,000 lb for 40 ac × 100 lb |
+| `bun /tmp/probe_verify_w1.ts` (orientation + leaching curve probe) | `get_field_status.soil` includes nitrate/ammonium/activeOrganic/saturationBand; `nitrateLeachingKgHa` 0.995 @ 0.5 mm, 99.995 @ 500 mm; spring observed rain 505.2 mm |
+| `bunx biome check` (touched files) | formatting fixed; remaining warnings are pre-existing lint notes |
+

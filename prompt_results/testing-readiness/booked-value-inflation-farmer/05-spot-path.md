@@ -48,3 +48,10 @@ and echoed.
 When a caller passes `grade: "US No. 1"` on a `sample` lot, the response applies
 `sample` but does not list `grade` in `ignoredArgs`. See
 [findings-and-fixes.md](findings-and-fixes.md) F1.
+
+### Post-implementation note (2026-12-30)
+
+The caller `grade` label is now echoed in `ignoredArgs` by `sell_spot` (F1
+implemented); the same response applies the persisted `sample` grade. See
+[findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md).

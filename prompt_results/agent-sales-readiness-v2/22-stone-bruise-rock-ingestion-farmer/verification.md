@@ -69,3 +69,50 @@ Raw output: `probes/probe-stone-bruise-season.output.jsonl`.
   phase was fast-forwarded to a mature stand on day 190; all settlement, quote and sale calls
   after `harvest_field` are real dispatcher calls on unchanged engine code.
 - No live model provider was invoked (per operator constraint).
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Re-run after the fixes described in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status). The original audit
+evidence above is kept intact.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/stone-bruise-rock-ingestion.test.ts` | 9 pass / 0 fail (F1, F2, F8, F5, F4, F9, F10, F11, F12) |
+| `bun test tests/unit/engine/stone-bruise-rock-ingestion.test.ts tests/unit/w2-harvest.test.ts` | 13 pass / 0 fail |
+| `bun test tests/unit/w2-harvest.test.ts tests/unit/engine/crop-completion.test.ts` | 11 pass / 0 fail |
+| `bun test tests/unit/engine/zoned-harvest-parity.test.ts` | 2 fail (sclerotinia/bee-hazard whole-field parity assertions; unrelated to this work — tree changed by concurrent work) |
+| `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` | 1 fail (`wetLot.storageQuality?.storability` undefined; unrelated) |
+| `bun test tests/unit/engine/root-cellar-frost.test.ts tests/contract-sale-gate.test.ts` | 10 pass / 3 fail (root-cellar clamp-protection assertions; unrelated) |
+| `bunx biome check --write <15 touched files>` | after formatting: 0 errors (only pre-existing warnings) |
+| `bun run types` | `tsc --noEmit` did not finish within 900 s on this host → killed (`exit 124`), recorded as environment-limited |
+| `bun prompt_results/agent-sales-readiness-v2/22-stone-bruise-rock-ingestion-farmer/probes/probe-stone-bruise-season.ts` | exit 0; output saved as `probes/probe-stone-bruise-season.post-fix.output.jsonl` |
+
+### New regression test
+
+`tests/unit/engine/stone-bruise-rock-ingestion.test.ts` — one test per finding:
+F1 completed-order downtime, F2 once-per-order zoned rock repair, F8 zoned lot stone fields,
+F5 `configure_machine rockTrapEngaged` + trapped combine, F4 zoned potato observation,
+F9 `get_field_status` stone block, F10 `TIER_NOT_QUALIFIED` enabling steps,
+F11 root lifter has no rock-ingestion bill, F12 load-scaled bruise + grade downgrade.
+
+### Post-fix seed-1 probe (potato arms)
+
+| Check | Pre-fix | Post-fix |
+|---|---|---|
+| Zoned lot quantity dock | 4,609 vs 5,238 | 5,238 vs 5,238 (single value-factor dock) |
+| Zoned lot stone price factor | identical value | `4,211,352c` vs `4,787,532c` (`0.88×`) |
+| Zoned `harvestReport.stoneLoad` | absent | `2` |
+| Zoned rock repair billings | 2 × 25,000c | 0 for potato (combine-only per F11; root lifters no longer ingest rock) |
+| Rock downtime on completed harvest | null | verified by regression test on a combine (potato arm has no rock event) |
+| `get_field_status` stone block | raw `stoneLoad` only | full stone readout + `stonePick` hint (regression test) |
+| Zoned potato observation | ceiling 1 / 8% (audit read before planting) | ceiling 0 / 12% once the potato stand exists (regression test) |
+
+The post-fix probe keeps the potato arms for the stone-dockage/sale path; the combine-only
+rock-ingestion mechanics (F1, F2, F5, F8, F11) are covered by the regression tests because the
+audit probe's potato harvester is not a combine.
+

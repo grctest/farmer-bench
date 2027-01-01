@@ -2,7 +2,11 @@
 
 Audit of `prompts/extra-prompts/integrity/03-id-uniqueness-farmer.md` through the narrow lens: **uniqueness across the twelve typed id collections plus machine/operator ids holds after a sell/re-buy pivot that reuses array lengths.** Re-derived from the current tree on 2026-12-29 with fixed-seed (`seed 1`) dispatcher probes.
 
-## Verdict
+## Implementation verdict (2026-12-31)
+
+**All eight findings (F1–F8) are implemented and verified.** `effects.emit` now derives notice ids from the stable event key and passes them through `uniqueNoticeId`; `nextMachineId` returns canonical `M-###` ids above a persisted `machineIdHighWater` and persisted notice references; hired worker ids use canonical `W-###`; a fully sold herd leaves the collection (unless it still owns a poultry cycle) and a re-buy mints a fresh id; lease expiry has one shared path that also removes orphaned `lease_payment` rows; `assertUniqueIds` checks disjoint entity namespaces across collections (allowing only the parcel/lease parity) and reports all duplicate collections in one error; the every-tick `assertSummaryInvariants` tier now enforces duplicate-id uniqueness; and run manifests persist an `idUniqueness` summary. Regression coverage lives in `tests/unit/engine/id-uniqueness-report.test.ts`, and the existing allocator/effects/every-tick tests were updated to the canonical/precise contract. Golden/reference artifacts that embed machine, worker or emitted-notice ids (`docs/reference/scripted-year-baseline.json` and any stored manifests) are stale and were intentionally not regenerated; see the implementation status in findings-and-fixes.md.
+
+### Original audit verdict (2026-12-29)
 
 **Qualified pass — the uniqueness gate is live and fail-fast, and the seed-1 sell/re-buy pivot produced no duplicate ids in the twelve collections; four defects remain in the allocator seam.**
 

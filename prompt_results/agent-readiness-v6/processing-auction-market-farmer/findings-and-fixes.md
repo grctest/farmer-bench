@@ -48,3 +48,87 @@ Re-derived from current source on 2026-12-29. Evidence class: **source-verified*
 - Sale-gate parity for live-animal outlets (`livestockSaleGate` / `liveHeadSaleGateBlock`).
 - Weight advice state-derived reading and advisory-only scope.
 - Observations/NAV/ledger settlement for auction cash, receivables and inventory lots.
+
+## Implementation status (2026-12-31)
+
+Remediation pass on the two open findings plus the same-seam slot-ledger
+lifecycle. All statuses below are **Implemented and verified**; no finding is
+left blocked or partial.
+
+### PA-01 — Medium — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files and symbols changed:**
+  - `src/farmbench/tools/registry/markets.ts#send_to_processing` (already
+    present in current source at dispatch time: pickup-day `(yearIndex, day)`
+    derived from `requestedPickupDay`, `processorBookedHead` read for the pickup
+    day, `withProcessorSlotBooking` persisted against the pickup day, legacy
+    `processorDeliveryUsage` keyed by the pickup day).
+  - `src/farmbench/engine/livestock-processing.ts` — added
+    `releaseProcessorSlotBooking` and `moveProcessorSlotBookingForDay` for the
+    slot-ledger lifecycle (reschedule/cancel/Night miss).
+  - `src/farmbench/tools/livestock/registry-livestock-pickup.ts#managePickup`
+    — reschedule moves the slot booking (releases old day, refuses a full
+    destination with `NO_DELIVERY_SLOT`), cancel releases it; `managePickup` now
+    receives the invocation context to resolve the processor id.
+  - `src/farmbench/tools/registry/markets.ts` — `manage_pickup` registration
+    passes `context`.
+  - `src/farmbench/engine/livestock.ts` — a Night missed pickup moves its slot
+    reservation with the `+3`-day reschedule.
+  - `src/farmbench/tools/input-schema-fallbacks.ts` — added `manage_pickup` to
+    `PROCESSOR_PICKUP_HANDLER_ARG_KEYS` (`action`, `id`/`pickupId`/`pickup_id`,
+    `pickupDay`/`pickup_day`, `pickupYearIndex`/`pickup_year_index`). Before
+    this, the closed fallback schema admitted only common keys, so every public
+    `manage_pickup` call was `VALIDATION_ERROR` (`additionalProperties`).
+- **Regression tests:**
+  `tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`:
+  - `PA-01 future pickup-day slot capacity > a future booking reserves the pickup day and leaves today untouched`
+  - `... > get_processor_queue publishes future booked pickup days`
+  - `... > processor_delivery on the pickup day sees the future reservation`
+  - `processor slot ledger lifecycle > rescheduling a pickup moves the slot booking`
+  - `... > cancelling an inventory pickup releases its slot booking`
+  - `Night pickup-miss slot move helper > a missed pickup move releases the old day and reserves the new day`
+  - `... > moving with no booking on the source day is a no-op`
+- **Evidence:** `bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`
+  → 11 pass / 0 fail. Existing
+  `tests/unit/engine/agent-sales-readiness-v2-processing-custom-slaughter.test.ts`
+  → 13 pass; `tests/unit/engine/pickup-risk-weather.test.ts` → 7 pass;
+  `tests/unit/agent-readiness-v2-crossfile.test.ts -t "processor slots"` → 1 pass.
+- **Intentional behavior change:** a reschedule that targets a full pickup day
+  is now refused with `NO_DELIVERY_SLOT` instead of silently exceeding the cap,
+  and cancel/reschedule/Night-miss now keep the slot ledger consistent with the
+  scheduled row.
+
+### PA-02 — Medium — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files and symbols changed:**
+  - `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct`
+    — the `schedulePickup` / `channel: 'processor'` branch now derives the
+    pickup-day `(yearIndex, day)` from `effectivePickupDay`, reserves the slot
+    with `processorBookedHead` + `withProcessorSlotBooking`, refuses over
+    capacity with `NO_DELIVERY_SLOT` (before any head/inventory removal or
+    ledger posting), and persists `extendedSystems.processorSlotLedger` on the
+    pickup day. Response now includes `pickupSlotHead`.
+- **Regression tests:**
+  `tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`:
+  - `PA-02 sell_product channel=processor slot capacity > refuses an over-capacity pickup day and leaves state unchanged`
+  - `... > books a free pickup day into the shared slot ledger`
+  - `... > a second processor lot pickup on the same day respects the shared cap`
+- **Evidence:** `bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`
+  → 11 pass / 0 fail. Existing processor-pickup callers
+  (`tests/unit/partial-delivery-blacklist.test.ts` 9 pass;
+  `tests/unit/entity-readiness/animals-broiler-meat-basis.test.ts` 4 pass) are
+  unaffected because their pickup quantities are small.
+- **Intentional behavior change:** `sell_product` processor pickups now count
+  against the shared daily processor cap; a lot pickup whose scheduled
+  quantity would exceed the day's remaining capacity returns
+  `NO_DELIVERY_SLOT` with `enablingTool: get_processor_queue`.
+
+### Re-verified / resolved items
+
+Re-checked against current source on 2026-12-31; all remain resolved:
+`settleDueProcessing` private but live at the Night caller; both processor
+handlers share the capacity helpers; `send_to_processing` herd/species/head
+validation; `DEADSTOCK_NOT_SALEABLE` → `husbandry_task action:dispose`;
+`pickupDay` bounded to 1–730 and normalised `dueDay` in 1..365.

@@ -1,5 +1,10 @@
 /** Inventories provisional estimates with an owner and issue per number. */
 import { FarmBenchValidationError as CatalogError } from '../core/errors.ts';
+import {
+  CATALOG_CROP_BASE_PRICES,
+  cropBasePriceConstantId,
+} from './crop-base-prices.ts';
+import { MARKET_SEASONAL_CALIBRATION_ENTRIES } from './market-calibration.ts';
 
 /** Typed leading numeric read of a provisional value string. */
 export interface ProvisionalNumericValue {
@@ -146,6 +151,25 @@ function soilTextureWaterProvisionalRows(): ProvisionalEstimate[] {
  * its owner area, tracking issue and source-register binding so no estimate
  * stays untagged or disconnected from its evidence status.
  */
+/**
+ * One provisional row per catalog crop base price so a quoted base price
+ * resolves to a register entry with an owner, tolerance and limitation
+ * instead of a bare `catalog:<crop>#provenance.economics` JSON pointer.
+ */
+function cropBasePriceProvisionalRows(): ProvisionalEstimate[] {
+  return CATALOG_CROP_BASE_PRICES.map((row) =>
+    provisional(
+      cropBasePriceConstantId(row.cropId),
+      String(row.amountCents),
+      'markets',
+      'crop-base-price-estimate',
+      20,
+      `cents/${row.unit}`,
+      `Catalog base price from catalog/data/crops/${row.cropId}.json provenance.economics (estimate/low) pending a sourced market quote.`,
+    ),
+  );
+}
+
 export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
   provisional(
     'weather-annual-precipitation-mm',
@@ -492,7 +516,7 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
   ),
   provisional(
     'negotiation-average-concession-pct',
-    '0.5-1.5%/round',
+    '35-75%/round',
     'finance',
     'external-review-pending',
     50,
@@ -525,6 +549,69 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     75,
     'cents/acre',
     'Registry and verification fees are internal programme estimates.',
+  ),
+  provisional(
+    'ecosystem-water-quality-credit-price-cents',
+    '900 cents/lb-N',
+    'finance',
+    'external-review-pending',
+    75,
+    'cents/lb-N',
+    'Water-quality credit price is a placeholder without a market quote.',
+  ),
+  provisional(
+    'ecosystem-biodiversity-credit-price-cents',
+    '2200 cents/habitat-acre-year',
+    'finance',
+    'external-review-pending',
+    75,
+    'cents/habitat-acre-year',
+    'Biodiversity credit price is a placeholder without a market quote.',
+  ),
+  provisional(
+    'ecosystem-nitrogen-credit-price-cents',
+    '1200 cents/lb-N',
+    'finance',
+    'external-review-pending',
+    75,
+    'cents/lb-N',
+    'Nitrogen credit price is a placeholder without a market quote.',
+  ),
+  provisional(
+    'ecosystem-carbon-credit-rate-per-acre-year',
+    '0.35 credits/acre-year',
+    'finance',
+    'external-review-pending',
+    75,
+    'credits/acre-year',
+    'Carbon credit yield is an internal agronomic model assumption.',
+  ),
+  provisional(
+    'ecosystem-water-quality-credit-rate-per-acre-year',
+    '12 credits/acre-year',
+    'finance',
+    'external-review-pending',
+    75,
+    'credits/acre-year',
+    'Water-quality credit yield is an internal agronomic model assumption.',
+  ),
+  provisional(
+    'ecosystem-biodiversity-credit-rate-per-acre-year',
+    '1 credit/acre-year',
+    'finance',
+    'external-review-pending',
+    75,
+    'credits/acre-year',
+    'Biodiversity credit yield is an internal habitat model assumption.',
+  ),
+  provisional(
+    'ecosystem-nitrogen-credit-rate-per-acre-year',
+    '8 credits/acre-year',
+    'finance',
+    'external-review-pending',
+    75,
+    'credits/acre-year',
+    'Nitrogen credit yield is an internal agronomic model assumption.',
   ),
   provisional(
     'supply-shock-average-annual-probability',
@@ -968,6 +1055,15 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     'Extension-service band only; no field-release efficacy trial is registered.',
   ),
   provisional(
+    'beneficial-pirate-bug-release-band',
+    'efficacy 0.28; 2400 cents/acre; 26 days',
+    'beneficials',
+    'beneficial-efficacy-unverified',
+    25,
+    'fraction; cents/acre; days',
+    'Extension-service band only; no field-release efficacy trial is registered.',
+  ),
+  provisional(
     'planting-pumpkin-min-soil-temp-c',
     '12 C warm cucurbit seedbed gate',
     'realism-cropping',
@@ -1092,6 +1188,27 @@ export const PROVISIONAL_REGISTER: readonly ProvisionalEstimate[] = [
     15,
     'fraction',
     'Soil-class ceiling table pending external M9-09 yield calibration.',
+  ),
+  ...cropBasePriceProvisionalRows(),
+  ...MARKET_SEASONAL_CALIBRATION_ENTRIES.map((entry) =>
+    provisional(
+      entry.constantId,
+      entry.value,
+      'markets',
+      'seasonal-market-calibration-unverified',
+      entry.tolerancePct,
+      entry.unit,
+      entry.limitation,
+    ),
+  ),
+  provisional(
+    'macro-coupling-betas',
+    'fertilizer 0.35; chemical 0.20; diesel 0.10; feed 0.45; seed 0.25 commodity betas; energy betas 0',
+    'markets',
+    'input-index-coefficients-unverified',
+    50,
+    'share per 1% index move',
+    'Provisional commodity-leg pass-through betas pending external review; energy betas are zero until an energy ticker exists.',
   ),
 ];
 

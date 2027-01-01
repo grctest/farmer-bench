@@ -85,7 +85,7 @@ describe('T06-01 fail-closed contract sale gate', () => {
     });
     expect(unsigned.priceCentsPerUnit).toBe(0);
     expect(unsigned.refusal?.code).toBe(NO_CONTRACT_CODE);
-    expect(unsigned.refusal?.enablingTool).toBe('sign_forward_contract');
+    expect(unsigned.refusal?.enablingTool).toBe('sign_marketing_contract');
 
     const signed = settledLotPriceCents({
       ...pricedLot(),

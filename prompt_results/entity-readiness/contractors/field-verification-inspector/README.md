@@ -4,6 +4,13 @@ Audit of the `field_verification_inspector` service (`verify_field`, `verify_eco
 
 ## Verdict
 
+**Fully functional (post-implementation, 2026-12-31).**
+
+- **Technical support: Fully functional.** All sixteen findings (FVI-01..FVI-16) are implemented and verified against the current `src/` tree and covered by targeted regression tests. Every check kind compares persisted effect/state data, grades the work's own machine/operator, detects overdue calibration, binds missing-record evidence to the inspected order, scopes bin-probe moisture to the inspected field, books downstream penalties once per work order/check/year, and completes without consuming farm capacity. `get_verification_status` publishes the gate thresholds and a pre-flight readiness verdict, and the chain-audit gate is reachable from real play and operations-log evidence.
+- **Economic result: Viable.** The 5,000¢ clean-audit credit is reachable once the current-year checks all pass, operations-log coverage is 100%, and the lifecycle chain duties are complete (`cleanAuditCreditCents` verified by `FVI-01` and `FVI-05` regression tests). A single `ISSUE_FOUND` or missing record blocks the credit, and a later PASS recheck after rework clears it. No runtime 365-day probe was executed in this implementation pass; the results are source- and test-verified.
+
+### Original audit verdict (2026-12-28, preserved as history)
+
 **Partially functional.**
 
 - **Technical support: Partially functional.** The two service tools are registered once, exported, phase-reachable and backed by real handlers and persisted outcomes. Most check kinds compare persisted work-order effect data against combine/sprayer/planter bounds. However the advertised 5,000¢ clean-audit credit is structurally unreachable (FVI-01), the `stand_count` ISSUE path produces an invariant-invalid replant order (FVI-02), machine/skill gates grade the verifier rather than the original work (FVI-03), the missing-record gate binds to the newest work order instead of the inspected one (FVI-04), and `calibration_check` cannot detect an overdue calibration (FVI-05).
@@ -76,3 +83,16 @@ See [findings-and-fixes.md](findings-and-fixes.md) for exact fixes and positive/
 - No `bun test`, full check chain or live model provider was run.
 - No `src/`, test, catalog, config or `lat.md/` file was modified.
 - `prompt_results/.../prior/` and `probes/` were left untouched (none present).
+
+## Implementation pass (2026-12-31)
+
+All sixteen findings were implemented and verified; see the appended "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md) and the updated commands in [verification.md](verification.md). Key changes:
+
+- `src/farmbench/engine/verification.ts` — work-resource grading via `lastMachineId`/`lastOperatorId`, state-derived calibration helper, field-scoped bin-probe readings, latest-PASS resolution for `openIssue`/`yearMissingRecords`, `auditReadiness` flags, and a `penaltyCharged` marker for once-per-year downstream charges.
+- `src/farmbench/engine/chain-audit.ts` — current-year operations-log entries for a duty's tools count as state-backed evidence.
+- `src/farmbench/engine/scheduler/work-orders.ts` — completion retains `lastOperatorId`.
+- `src/farmbench/tools/registry/scheduler.ts` — non-consuming verification, `workOrderId`-bound evidence, standalone audits without a prior order, valid `stand_count` replant data, machine-resolved `calibration_check`, once-per-year penalty guard, cleaned schema/description.
+- `src/farmbench/tools/registry/records.ts` — published gate thresholds and ready verdict in `get_verification_status`; `unmetPrerequisites` derived from `auditReadiness`.
+- `lat.md/compliance-trade.md` — documents all eight check kinds and the standalone distinction.
+
+Targeted regression suite: `tests/unit/entity-readiness/contractors-field-verification-inspector.test.ts` (39 tests, all pass), plus `tests/scheduler-capacity.test.ts` (6 pass) and `tests/unit/engine/chain-audit-reachability.test.ts` (11 pass).

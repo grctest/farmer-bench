@@ -1,0 +1,148 @@
+{
+  "seed": "1",
+  "service": "till",
+  "weekIndex": 0,
+  "poolFormula": 26,
+  "baseline": {
+    "market": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 4,
+      "seededBookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "observation": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "machineryStatus": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 4,
+      "seededBookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "sharedMarket": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "workerExposureCrewPool": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 4,
+      "remainingCapacityPct": 38.46,
+      "availableCrewDays": 9,
+      "quotedRateCents": 2590
+    },
+    "marketCancellationPct": 0.25
+  },
+  "immediateHire": {
+    "code": "OK",
+    "crewDays": 4,
+    "ratePerAcre": 2590,
+    "marketWeekQuoteAtCharge": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "seededBookedCrewDays": 4,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    }
+  },
+  "afterImmediateHire": {
+    "market": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "seededBookedCrewDays": 4,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    },
+    "observation": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    },
+    "machineryStatus": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "seededBookedCrewDays": 4,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    },
+    "sharedMarket": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    },
+    "workerExposureCrewPool": {
+      "poolCrewDays": 26,
+      "bookedCrewDays": 8,
+      "remainingCapacityPct": 31.72,
+      "availableCrewDays": 8,
+      "quotedRateCents": 2860
+    }
+  },
+  "lease": {
+    "code": "OK",
+    "fieldId": "F-002"
+  },
+  "publishedAvailabilityVsGate": {
+    "tilingMarketBefore": {
+      "poolCrewDays": 14,
+      "bookedCrewDays": 0,
+      "seededBookedCrewDays": 0,
+      "remainingCapacityPct": 45.45,
+      "availableCrewDays": 6,
+      "quotedRateCents": 12000
+    },
+    "request": {
+      "service": "tiling",
+      "fieldId": "F-002",
+      "acres": 80,
+      "crewDays": 8,
+      "weekIndex": 0
+    },
+    "result": {
+      "code": "CONTRACTOR_UNAVAILABLE",
+      "data": {
+        "service": "tiling",
+        "weekIndex": 0,
+        "requestedWeek": 0,
+        "neededCrewDays": 8,
+        "availableCrewDays": 6,
+        "reason": "Contractor tiling week 0 has 6 crew-day(s) free but the booking needs 8",
+        "cashBeforeCents": 9896400,
+        "cashAfterCents": 9896400
+      }
+    }
+  },
+  "pureBookContractorContext": {
+    "quote": {
+      "service": "tiling",
+      "weekIndex": 0,
+      "poolCrewDays": 14,
+      "bookedCrewDays": 0,
+      "remainingCapacityPct": 100,
+      "baseRateCents": 12000,
+      "quotedRateCents": 12000,
+      "index": 0
+    },
+    "availableWithNpc": 6,
+    "crewDaysRequested": 8,
+    "pureBookOk": false,
+    "pureBookingCode": "CONTRACTOR_UNAVAILABLE"
+  }
+}

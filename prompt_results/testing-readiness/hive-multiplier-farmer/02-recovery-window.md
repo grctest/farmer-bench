@@ -61,3 +61,11 @@ early re-open. Recorded as Low in findings.
 
 Recovery window blocks an immediate second split and expires only after
 ~25 days. Expected refusal observed.
+## Implementation note (2026-12-31)
+
+The strict-boundary wording nit above was fixed: `splitGate` now blocks with
+`split recovery completes on day <lastSplitTick day>` while keeping
+`lastSplitTick > ticks`. At `ticks = 576` (day 145) the gate is `ready: true`
+as before, and the message no longer implies the window is still open on that
+day. Verified by `HB-15` and `HB-16` in
+`tests/unit/entity-readiness/animals-honey-bees.test.ts`.

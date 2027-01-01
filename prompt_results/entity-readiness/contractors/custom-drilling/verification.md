@@ -148,3 +148,62 @@ exercises several paths (CD-01..CD-13); it is recorded as
 - The fixed-seed 365-day run described in stage 12 is therefore reported as
   **not verifiable**, not as pass/fail.
 
+
+---
+
+## Implementation verification — 2027-01-01
+
+The audit above is the original 2026-12-28 source-first pass. This section
+records the implementation pass that closed every finding, and supersedes the
+"open" rows of the table above.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-drilling.test.ts` | **24 pass / 0 fail**, 141 `expect()` calls, 6.5 s |
+| `bun test tests/contractor-quote.test.ts` | **18 pass / 0 fail**, 107 `expect()` calls, 6.7 s |
+| `bunx biome check src/farmbench/tools/input-schema-fallbacks.ts tests/unit/entity-readiness/contractors-custom-drilling.test.ts` | clean ("No fixes applied") |
+| `bunx lat check` | no diagnostics under `lat.md/machinery-labor.md` (the tree reports 297 pre-existing errors elsewhere) |
+
+Not run (out of scope / compute-limited, per the harness rules): the full test
+suite, `bun run types`, golden/reference regeneration, and any 365/730-day
+sweep.
+
+### Regression tests added
+
+The custom-drilling test file now carries one executable regression per
+finding, in addition to the pre-existing CD-01..CD-13 acceptance tests:
+
+- `F-01 a booked drill completes with no owned plant-capable machine`
+- `F-02 a fulfilled drill cannot be cancelled for the 25% penalty`
+- `F-03 a published drill quote is the rate the booking locks`
+- `F-04 shared-market blocks agree on drill capacity`
+- `F-05 drill quote strip publishes the soil-temperature gate`
+- `F-06 observation publishes seed readiness for the booked drill`
+- `F-08 a multi-week window is gated per week`
+- `F-09 a next-year drill booking is quoted against the next crop year`
+- `F-11 CONTRACTOR_SERVICES is exported and carries drill once`
+- `F-12 written seed terms reject a mismatched enabling call`
+- `F-14 cancelling a live booking is not external-labour gated`
+
+F-07 (nine-week horizon) and F-13 (documented equivalence of drill and plant
+agronomy) are covered by `tests/contractor-quote.test.ts` and `lat.md`
+respectively.
+
+### Re-verification of the 2026-12-28 "open" rows
+
+| Row | 2027-01-01 result |
+|---|---|
+| Drill booking needs owned drill/operator (F-01) | **closed** — contractor binding in `bindRunnableCropWorkOrder` |
+| Completed drill cancellable for 25% (F-02) | **closed** — `BOOKING_ALREADY_ENABLED` refuses the forfeiture |
+| Horizon eight weeks, not nine (F-07) | **closed** — `CONTRACTOR_QUOTE_WEEKS = 9` on every surface |
+| `CONTRACTOR_SERVICES` unexported (F-11) | **closed** — exported from `registry/machinery.ts` |
+
+### Remaining artifact drift
+
+`docs/reference/tools/machinery-4.json` still embeds the pre-F-10
+`cancel_contractor_booking` schema (no `id` property). It was not regenerated
+by this pass; `tests/unit/tools/reference-drift.test.ts` compares only tool
+counts and names, so the suite stays green. Regenerate with the normal
+reference refresh (`bun run docs:tools`) when the tree is next rebuilt.

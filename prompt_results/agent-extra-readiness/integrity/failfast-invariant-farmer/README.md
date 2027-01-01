@@ -4,7 +4,11 @@ Audit of `prompts/extra-prompts/integrity/01-failfast-invariant-farmer.md` throu
 
 ## Verdict
 
-**Qualified pass — the hub is live and fail-fast on the primary boundaries, with four verified gaps and three smaller follow-ups.**
+**Current verdict (2026-12-31): the hub is live, fail-fast, and enforced at every audited boundary. All seven findings are Implemented and verified.**
+
+The four original gaps and three follow-ups below are closed: the unwired canonical-envelope helpers are retired and the raw canonical JSON contract is asserted at persistence; every tool result (including read-only) runs the hub; tick-end validation is reachable on every tick via `FARMBENCH_VALIDATE=always` and the tick cadence is documented and regression-tested; attempts persist invariant evidence; schema rollout covers provider-visible alias tools; and invariant rejections carry a dedicated `INVARIANT_VIOLATION` code with the failing domain and verdicts.
+
+**Original audit verdict (2026-12-29): Qualified pass — the hub is live and fail-fast on the primary boundaries, with four verified gaps and three smaller follow-ups.**
 
 - `src/farmbench/engine/state/invariants.ts#assertStateInvariants` is a real gate at the tool commit (`dispatcher.ts:1660`), the Night-close tick (`facade.ts:337`, `tick.ts:122`), the persisted read (`snapshot-storage.ts:378`), manifest verification (`run-manifest.ts:119`), run creation/finalisation, effects commits and the scheduler pass (`scheduler/index.ts:1601`).
 - Seed-1 probes confirm the gate is not cosmetic: invalid input is rejected with no state change; a corrupted state is rejected as `VALIDATION_ERROR / INVARIANT_VIOLATION`; a tampered snapshot is rejected with `PersistedDataError`; all 85 delegated validators run on every hub call.

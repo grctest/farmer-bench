@@ -300,3 +300,45 @@ Evidence class is `source-verified` unless stated. No runtime probe was run; run
   `VALIDATION_ERROR`, or drop the aliases.
 - **Positive regression**: the call returns the redirect code and leaves state unchanged.
 - **Negative regression**: `sell_product` unchanged.
+
+---
+
+## Implementation status (remediated 2026-12-31)
+
+All open findings are implemented and verified on the current tree; the five previously
+resolved findings were re-derived and remain resolved. Targeted test commands and results are in
+[verification.md](verification.md). A few defects had already been remediated in-tree before this
+pass (the field-less paid rent-out offer path for HNY-07, the persisted moisture/purity readout for
+HNY-10, and the seam-field observation bloom for HNY-15); this pass closed the remaining gaps and
+added the missing regressions.
+
+| ID | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| HNY-01 | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers.ts` (`runApiarySeasonDriver` wired to `apiary_season_loop`, band `referenceGenerator`), `scripts/apiary-reference.ts`, `docs/reference/apiary-baseline.json` | `tests/unit/runner/drivers-scenarios-competitors.test.ts` (dairy/apiary loop determinism), fixed-seed probe `bun scripts/apiary-reference.ts --seeds 1 --days 120` | `apiary_season_loop` is now a scripted apiary-only season (establish/place/water/feed/treat/Evening harvest/sell), not an inspect-only loop |
+| HNY-02 | — | Re-verified resolved | none | `registry-livestock-bees-actions.ts` (`advisoryOnly`, `mintsLot:false`), `registry-apiary-harvest.ts` (Evening gate) | none |
+| HNY-03 | — | Re-verified resolved | none | `registry-livestock-bees.ts` alias routing | none |
+| HNY-04 | — | Re-verified resolved | completed by HNY-11 (`maxColonies` now published) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-11 | none |
+| HNY-05 | — | Re-verified resolved | none | `manageApiaryContracts` `inspect_contracts`; observation contract projection | none |
+| HNY-06 | — | Re-verified resolved | none | `manageBeesStorage` ignores caller quality and echoes `ignoredArgs` | none |
+| HNY-07 | High | Implemented and verified | `src/farmbench/engine/apiary-contracts.ts` (`PollinationOffer#internalService`/`feePayableCentsPerHive`, `pollinationOffers`), `src/farmbench/engine/observe-views.ts` (`feePayableCentsPerHive` contract projection) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-07; `tests/unit/runner/apiary-contract-tools.test.ts`; `tests/unit/runner/pollination-contract-timing-readiness.test.ts` | Farm-field offers advertise the internal service and a payable fee of 0; field-less offers publish the collectable ceiling |
+| HNY-08 | High | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`TOOL_ARG_KEYS_BY_NAME.manage_bees`) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-08 (`exportToolSchemas()` includes `site`, `quantityKg`, `quantityL`, `distanceKm`, `force`, `smokeIndex`, `actionId`, `idempotencyKey`) | exported `manage_bees` schema now admits the handler arguments |
+| HNY-09 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`sellLivestockProduct` oversupply discount + seasonal cap), `src/farmbench/engine/state/types.ts` (`marketSalePaths.honeyClearedLb`), `lat.md/livestock.md` | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-09 | oversupply discount now applies at `sell_product`; buyer channel cap is a per-crop-year allowance persisted in state |
+| HNY-10 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-apiary-harvest.ts` (clears measured moisture/purity when a harvest empties the supers) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-10 | empty supers forget the previous season's measured quality so the next flow is re-measured |
+| HNY-11 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts` (`apiaryQuality`, `get_apiary_quality`), `src/farmbench/engine/observe-views.ts` | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-11 | `maxColonies` (and colonies established/remaining) published before the cap is hit |
+| HNY-12 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`sellLivestockProduct` lot selection, realised grade, inventory consumption order) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-12 | sale grades only the consumed lot(s); hive grade is a legacy fallback only; `lotId` is honoured instead of echoed as ignored |
+| HNY-13 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts` (`PRODUCT_PRICE_ARGS`), `src/farmbench/tools/input-schema-fallbacks.ts` (`idempotencyKey`/`actionId`) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-13 | `priceCentsPerLb` now refuses with `INVALID_SALE`; water idempotency accepts `idempotencyKey` |
+| HNY-14 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-bees-actions.ts` (`manageBeesForage`) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-14; `tests/unit/engine/apiary-bloom-calendar.test.ts` F11 | forage geography is derived from the colony seam; caller geography overrides are echoed as `ignoredArgs` |
+| HNY-15 | Low | Re-verified resolved | none (observation already uses `colonyBloom.blooming`) | `tests/unit/engine/apiary-bloom-calendar.test.ts` | none |
+| HNY-16 | Low | Implemented and verified | `src/farmbench/engine/apiary-harvest-capacity.ts` (`harvestCapacityPreview`) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-16 | honey already in inventory consumes the shared storage ceiling |
+| HNY-17 | Low | Implemented and verified | `src/farmbench/tools/livestock/apiary.ts` (`manage_bees` description) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-08 description assertion | description now names the Evening requirement while the phase lock stays |
+| HNY-18 | Low | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`USE_MARKET_TOOL`), `src/farmbench/tools/livestock/registry-livestock-bees.ts` (`manageBeesCore`) | `tests/unit/agent-readiness-v6-honey-farmer.test.ts` HNY-18 | deprecated honey-sale aliases now return the registered `USE_MARKET_TOOL` redirect instead of `VALIDATION_ERROR` |
+
+### Notes on scope and evidence
+
+- HNY-01's fixed-seed baseline artifact is generated by `scripts/apiary-reference.ts` from the
+  public-dispatcher driver. Full 365-day runs are extremely slow in this container (the day tick
+  alone costs ~1.7 s/day); the committed artifact records the fixed-seed 120-day horizon from the
+  same driver. The band itself is the existing `apiary_season_loop` provisional-interim band
+  (0.5–2.0 terminal NAV ratio).
+- No guard, invariant, schema threshold or ledger rule was weakened. `USE_MARKET_TOOL` was added to
+  the registered result-code inventory rather than reusing an unrelated code.

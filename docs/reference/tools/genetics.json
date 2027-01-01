@@ -1,28 +1,92 @@
 [
   {
     "name": "get_genetics",
-    "description": "Report herd age/weight structure, selection goals, EPD-based mating recommendations and inbreeding checks.",
+    "description": "Report herd age/weight structure, selection goals, EPD-based mating recommendations, inbreeding checks and advisory replacement pressure (replacementRate, replacementTargetHead, replacementDue); no scheduler acts on the replacement values.",
     "domain": "genetics",
     "action": "get_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_geneticsInput",
-      "description": "Report herd age/weight structure, selection goals, EPD-based mating recommendations and inbreeding checks.",
+      "description": "Report herd age/weight structure, selection goals, EPD-based mating recommendations, inbreeding checks and advisory replacement pressure (replacementRate, replacementTargetHead, replacementDue); no scheduler acts on the replacement values.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sires": {
-          "type": "number"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "speciesId": {
+                "type": "string"
+              },
+              "ageDays": {
+                "type": "number",
+                "minimum": 0
+              },
+              "conditionScore": {
+                "type": "number"
+              },
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "inbreedingPct": {
+                "type": "number"
+              }
+            }
+          },
+          "maxItems": 256
         },
         "dams": {
-          "type": "number"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "speciesId": {
+                "type": "string"
+              },
+              "ageDays": {
+                "type": "number",
+                "minimum": 0
+              },
+              "conditionScore": {
+                "type": "number"
+              },
+              "ancestors": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "inbreedingPct": {
+                "type": "number"
+              }
+            }
+          },
+          "maxItems": 256
         },
         "epds": {
           "type": "boolean"
@@ -33,8 +97,29 @@
         "maxPairs": {
           "type": "number"
         },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
         "limit": {
-          "type": "number"
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200
+        },
+        "cullRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mortalityRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "growthRate": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         }
       }
     },

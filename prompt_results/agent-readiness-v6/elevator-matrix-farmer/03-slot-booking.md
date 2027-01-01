@@ -65,3 +65,9 @@
 | `DELIVERY_DEFERRED` | settlement queue offers > 5,000 bu throughput | No (haul already posted) | — (so this fires after money moved) |
 
 No caller-forged economics are reachable in booking: the only caller-controlled numbers are bushels (capped at inventory), delivery day (1..365) and destination (unknown destinations settle at the neutral quote, with no premium). Freight distance comes from a fixed table.
+
+---
+
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** EM-02 (`DELIVERY_SCHEDULED` is `ok`), EM-06 (helper booking returns activation args and books the next receiving day), EM-03 and EM-04 are implemented and unit-test-verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

@@ -154,3 +154,60 @@ The audit probe script is the following (run with Bun from the repo root). It is
 - Option loop is live and economically real: cash, margin asset, marketing P&L, NAV and balanced ledger.
 - Findings: 5 (2 High, 2 Medium, 1 Low), all with live-caller or seed-1 probe evidence.
 - No source, test, catalog, config or `lat.md/` modification; no stale `prior/` or `probes/` touched.
+
+## Post-implementation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench`. Only scoped checks were
+run (no full suite, no golden regeneration).
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts` | PASS — 10 tests, 53 expect calls |
+| `bun test tests/unit/engine/p0-markets-core-integrity.test.ts tests/unit/engine/negotiation-options-marketing.test.ts` | PASS — 17 tests |
+| `bun test tests/unit/tools/enh-option-expiry.test.ts tests/unit/tools/enh-option-floor.test.ts tests/unit/tools/enh-option-position-id.test.ts` | PASS — 14 tests |
+| `bunx tsc --noEmit -p tsconfig.options-pricing-check.json` (temporary scoped config, removed after) | PASS — exit 0, no output |
+| `bunx biome check src/farmbench/engine/options.ts src/farmbench/engine/market-system.ts src/farmbench/tools/registry/quotes.ts src/farmbench/tools/registry/advanced-systems.ts src/farmbench/tools/registry.ts tests/unit/agent-sales-readiness-v2-options-pricing-farmer.test.ts` | PASS — no errors (4 pre-existing shadow warnings in advanced-systems.ts) |
+| `bun scripts/check-ignored-args.ts --report \| grep -i option` | PASS — no option offender rows |
+| `lat check` | 301 pre-existing errors (unchanged baseline); no new error for touched lat.md/test content. Only `lat.md/enterprise-economics.md` error is the pre-existing line-43 `MAX_IP_PREMIUM_CENTS_PER_BU` broken link |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 5 pass, 2 fail — both pre-existing and unrelated: `enroll_ecosystem_market_season.programId` and `sell_spot.basis_cents_per_bu` |
+| `bun /tmp/probe-final-options.ts` (fixed seed `'1'`, no clock advance) | PASS — see output below |
+
+### Seed-1 final probe output
+
+```text
+F01_QUOTE {"id":"opt-corn-call-dec","kind":"call","underlying":"corn","strikeCentsPerUnit":400,"minStrikeCents":400,"maxStrikeCents":800,"catalogFloorCentsPerUnit":16,"quotedPremiumCentsPerUnit":63,"premiumPct":4,"marginPct":15,"expiryMonth":11,"expiryDay":20,"expiresYearIndex":0,"expiresDay":265,"daysRemaining":264,"listedSeries":{"expiresYearIndex":0,"expiresDay":265},"underlyingPriceCents":460}
+F01_OPEN OK 63
+F02_MARK 315000 premium 315000
+F03_PUT_CALLS 14000,10800,4000,4000
+F04_HAS_MARKET_POSITIONS true 1
+F05_OPEN_DAYS_REJECTED VALIDATION_ERROR ["daysRemaining"]
+F05_CONTRACTS_DAYS OK 1 60
+```
+
+An earlier clock-advanced seed-1 probe (in the original audit) also showed the
+default observation carrying `sales.marketPositions` with an open short option
+and its margin-call notice after the current observation-floor change; the new
+regression test pins the observation view without the multi-system tick cost.
+
+### Probe source
+
+```ts
+// /tmp/probe-final-options.ts (run from repo root with Bun)
+// createRun({ seed: '1' }); createSession(run);
+// - get_option_contracts({ contract_id: 'opt-corn-call-dec' }) -> live 63c quote, expiresDay 265
+// - open_option long 5000 @ 400 -> premiumCentsPerUnit 63
+// - get_options -> markValueCents 315000 == premiumCents 315000
+// - optionMarginCallCents for a short 800 put at underlying 300/460/800/900
+// - get_observation on a state with an open short option -> sales.marketPositions present
+// - open_option with daysRemaining -> VALIDATION_ERROR unsupportedArgs ["daysRemaining"]
+// - get_option_contracts with contract_id + days: 1 -> daysRemaining 1, quote 60
+```
+
+### Golden/reference impact
+
+No golden or reference artifact was regenerated. The repository golden canaries
+do not open options; no option golden exists. Any downstream reference year that
+trades options would pick up the intentional F-01/F-02/F-03 premium/mark/margin
+changes.

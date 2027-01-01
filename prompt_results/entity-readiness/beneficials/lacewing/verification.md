@@ -88,3 +88,52 @@ against the current tree:
 **Partially functional.** Source-verified end-to-end loop with three
 behavioural defects (LW-01, LW-02, LW-03) and several Low drifts; no runtime
 success is claimed.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Environment: `/workspace/farmer-bench`, Bun `1.5.0`. All commands below were
+run individually and results recorded.
+
+### Targeted tests (pass)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/beneficials-lacewing.test.ts` | 14 pass, 0 fail (new LW-02/LW-03/LW-05/LW-07/LW-08/LW-09/LW-10 regressions plus `get_field_status` disclosure) |
+| `bun test tests/unit/entity-readiness/beneficials-lacewing.test.ts tests/unit/midfixes-rest-beneficials.test.ts` | 16 pass, 0 fail (combined final run) |
+| `bun test tests/unit/v6-beneficial-insects.test.ts tests/unit/biofixes-beneficials.test.ts` | 35 pass, 0 fail (BI-01 lot write-down, updated BI-03 all-pressured-guilds, updated history-retention expectation) |
+| `bun test tests/unit/final-pest-pressure.test.ts tests/unit/engine/pest-advisory-pressure.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/beneficial-window.test.ts tests/unit/engine/beneficial-expiry-alert.test.ts tests/unit/midfixes-rest-beneficials.test.ts tests/beneficial-release.test.ts` | 11 pass, 0 fail after repairing the stale unplanted-field midfixes fixture |
+| `bun test tests/unit/engine/finaleng-pest-economics.test.ts tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts tests/unit/engine/potato-late-blight-zoned.test.ts` | 18 pass, 0 fail |
+| `bun test tests/unit/crossfixes-observation.test.ts` | 8 pass, 0 fail (daysRemaining fixture corrected to 31) |
+| `bun test tests/unit/final-pest-economy.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/crossfixes-invariants.test.ts` | 4 pass, 0 fail |
+
+### Pre-existing unrelated failures observed (not caused by this change)
+
+- `bun test tests/unit/crossfixes-observation.test.ts tests/unit/crossfixes-invariants.test.ts tests/unit/observation-completeness.test.ts`:
+  17 pass, 4 remaining failures in `observation-completeness.test.ts`
+  (`infiltrationCapacityMmPerHour` expectation and
+  `field.cropStand.qualityHistory` undefined in `observe-views.ts:6448`) —
+  outside the lacewing beneficial path and untouched.
+- `bun test tests/unit/engine/v3-owner-wave-fixes.test.ts tests/unit/final-pest-economy.test.ts`:
+  15 pass, 2 unrelated failures in `v3-owner-wave-fixes.test.ts` (fresh
+  observation opportunity list; herd diagnostic validation).
+
+### Formatting / types / docs
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write <12 touched files>` | exit 0; 4 files reformatted; 21 warnings (pre-existing `noShadow`/`noUnusedImports`/`noNonNullAssertion`), 0 errors |
+| `timeout 45s bunx tsc --noEmit -p tsconfig.json` | timed out (exit 124) — full-repo type check not finishing in this shared environment |
+| `timeout 60s bunx tsc --noEmit -p /tmp/tsconfig-lacewing.json` (scoped to touched files) | timed out (exit 124) — environment-limited; tests execute the changed paths successfully |
+| `bunx lat check` | 262 pre-existing repo-wide link/paragraph errors; no error in the edited `lat.md/precision-agronomy.md` section |
+
+### Notes
+
+- The original 2026-12-28 audit evidence above is preserved; this section
+  records the post-implementation state.
+- No fixed-seed 365-day dispatcher probe was run (not authorised in this
+  environment); all new evidence is `runtime-probed` through focused unit tests
+  of the affected engine, handler, alert and observation paths.

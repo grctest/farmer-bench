@@ -60,3 +60,40 @@ fixed-seed dispatcher probes (`--seed 1` and `--seed 2`).
 - Unregistered result code: `RESIDUE_HOLD_ACTIVE` (F-02)
 - Wrong enabling tool: `valueAddedAlerts` → `sell_direct` (F-01)
 
+## Post-implementation verification (2026-12-31)
+
+Commands actually run after the F-01/F-03/F-05 fixes and the new regression
+tests, all against the current tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts` | 4 pass, 0 fail (21 expect calls) |
+| `bun test tests/unit/agent-sales-readiness-v2-value-added.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/engine/v3-finance-wiring.test.ts` | 15 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/flowers.test.ts` | 6 pass, 0 fail |
+| `SEED=1 bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe2.ts` | `sell_direct` now `OK` on `florist_direct` (4,578 c/kg), `direct_local` (4,410), `direct_csa` (4,662), `saleUnit: "kg"`; expired-window readout `saleBlock: "EXPIRED_PRODUCT"` + `enablingTool: "dispose_expired_finished_good"`; `disposeCode: "OK"` (206,929 c written off, 2,500 c cost) |
+| `SEED=1 bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe.ts` | unchanged honest/forged/cull/expired results; settled 280,426 c @ 4,200 c/kg; cull `QUALITY_REFUSED`; expired `EXPIRED_PRODUCT` |
+| `SEED=1 bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe3.ts` | held source → `RESIDUE_HOLD_ACTIVE` (domain code, no longer `HARNESS_ERROR`) |
+| `SEED=1 bun prompt_results/agent-sales-readiness-v2/61-flower-bouquet-value-added-farmer/probes/flower-probe4.ts` | unsound source → `UNSOUND_LOT` |
+| `bunx biome check <touched files>` | 0 errors, 11 pre-existing warnings |
+
+Files changed in the fix:
+
+- `src/farmbench/engine/observe-alerts.ts` — pending-expiry alert now
+  `enablingTool: 'sell_product'` with finished-good wording.
+- `src/farmbench/tools/registry/market-channels.ts` — `sell_direct` exempts
+  `processed_*` finished goods from the ornamental non-flower guard.
+- `src/farmbench/engine/market-sale-paths.ts` — `bushelOnlyLotBlock` returns
+  `null` for `processed_*` kg goods.
+- `src/farmbench/tools/registry/w3-read-tools.ts` — `get_food_safety_status`
+  derives finished-good `saleBlock`/`enablingTool` from `finishedGoodSaleGate`.
+- `src/farmbench/tools/registry/markets.ts` — `sellFinishedGoodLot` exported.
+- `tests/unit/agent-sales-readiness-v2-flower-bouquet-value-added.test.ts` — new
+  regression coverage.
+
+Not re-run: a full 365-day loop (operational instruction caps probes at a small
+number of ticks); the 12-day real-clock and fixed-seed probes above cover the
+shelf-life/settlement clock.
+
+

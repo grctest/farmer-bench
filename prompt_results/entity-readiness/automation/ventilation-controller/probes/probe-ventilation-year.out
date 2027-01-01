@@ -1,0 +1,28 @@
+{
+  "seed": "farmbench",
+  "ruleset": "realism_v1",
+  "days": 365,
+  "appliedNights": 40,
+  "powerBlocked": 0,
+  "healthStart": 80,
+  "healthEnd": 100,
+  "conditionEnd": 89.0410958904107,
+  "cashAfterPurchase": 8200000,
+  "cashEnd": 7863355,
+  "cashDelta": -336645,
+  "service": {
+    "assetId": "AUTO-ASSET-1",
+    "kind": "ventilation_controller",
+    "conditionPct": 89.0410958904107,
+    "serviceDue": false,
+    "wornOut": false,
+    "serviceCostCents": 13151,
+    "enablingTool": "service_automation",
+    "serviceDueDay": 654
+  }
+}
+{
+  "resaleOk": true,
+  "resaleProceeds": 1602740,
+  "invariantCheck": "PASS"
+}

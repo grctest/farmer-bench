@@ -262,3 +262,123 @@ Re-verified against the current tree on 2026-12-29:
 
 - Prior report contents were replaced; this run re-derives findings from the current tree only.
 - Runtime probes (fixed-seed dispatcher runs) were not performed in this pass.
+
+---
+
+## Implementation status (2026-12-30)
+
+All nine findings from the 2026-12-29 audit were implemented in source and verified with targeted
+`bun test` runs. New regression suite: `tests/unit/entity-readiness/animals-swine-consequences.test.ts`
+(17 tests, all passing). Existing swine suite `tests/unit/entity-readiness/animals-swine.test.ts`
+updated for the F-07 contract and passing (34 tests).
+
+### F-01 — `penManureZoneSpread` / `applyPenManureZoneSpread` has no public dispatcher producer
+
+- **Status:** Implemented and verified.
+- **Files/symbols:**
+  - `src/farmbench/engine/scheduler/work-orders.ts` `WorkOrderEffectData` gains the `manure_soil`
+    variant (`speciesId`, `head`, `housing`, `storageDays`, `applicationMethod`, optional seams).
+  - `src/farmbench/engine/crop-completion.ts` new `applyManureWorkOrder` handler wired into
+    `applyCropWorkOrderCompletion` for unzoned fields; the zoned `applyZoneDECommit` branch keeps
+    calling `applyPenManureZoneSpread`.
+  - `src/farmbench/tools/registry-work-orders.ts` `createOperationWorkOrder` accepts `manure_soil`
+    as a valid `fertilize` effect.
+  - `src/farmbench/tools/registry/manure.ts` new public tool `spread_pen_manure` /
+    `spreadPenManure`: prices the pen capture with `penManureKgPerDay` × storage days through
+    `penManureZoneSpread`, draws the mass once from the herd pool (`removeManureFromPool`), and
+    books the `fertilize` work order carrying `manure_soil`.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-01 pen manure spread has a
+  public producer": positive books the order (`effectData.kind === 'manure_soil'`), drains the herd
+  pool to 0, and completion raises field soil N; negative returns `INSUFFICIENT_INVENTORY` with no
+  order when the pool is empty.
+- **Intentional behavior change:** the previously dead `manure_soil` branch is now reachable from a
+  public tool; no change to the existing `apply_manure` path.
+
+### F-02 — `get_herd_status` bunk readout defaults `bunkCmPerHead` to 0
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/foundation.ts` — `get_herd_status` now falls back
+  to `housingFacilityDefaults(housingStruct?.kind ?? 'confinement').bunkCmPerHead` (same basis as
+  `herdWelfare`/`herdDiscipline`).
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-02 bunk readout uses housing
+  default": fresh herd yields `bunkAdequate: true`, `bunkIntakeDiscount: 0`; a recorded
+  `bunkCmPerHead: 10` still reports `BUNK_CROWDED`.
+
+### F-03 — swine aliases rejected/ignored by published input schema
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/livestock/livestock.ts` — `buy_livestock` species schema
+  union accepts `swine_finish`, `pig`, `hog` (handler still normalizes through
+  `normalizeLivestockSpeciesId`); `livestockGuide` normalizes the requested species before the
+  `ANIMAL_IDS` check so `get_livestock_guide` returns the swine guide.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-03 aliases resolve publicly":
+  `buy_livestock {species:'pig'}` resolves to `swine`; `get_livestock_guide {species:'hog'}` returns
+  `speciesId: 'swine'`.
+
+### F-04 — two meat-processing outlets use different weight authorities for swine
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/livestock-processing.ts` `swineCarcassGradeForHerd(herd,
+  options?)` accepts the outlet's resolved `avgWeightKg`; `animal-care.ts` `process_livestock`,
+  `markets.ts` `send_to_processing` and `registry-livestock-depth.ts` `processor_delivery` all pass
+  their resolved live weight so grade and payout use one authority.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-04 grade and payout share one
+  weight authority": unweighed healthy swine grades at the 100 kg default (`avgWeightKg: 100`) and
+  is no longer a `C`; a 130 kg herd grades `A`.
+
+### F-05 — tick manure accrual ignores `MANURE_CAPTURE_SHARE`
+
+- **Status:** Implemented and verified (the capture share is applied in
+  `src/farmbench/engine/livestock-tick.ts` `advanceHerdForTick`, `manureKgPerHead` multiplied by
+  `MANURE_CAPTURE_SHARE.range|confined`).
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-05 tick accrual honours
+  MANURE_CAPTURE_SHARE": one Night tick accrues the confined capture share; range share matches
+  `penManureKgPerDay`.
+
+### F-06 — shared-water / pen-to-pen disease contact limited to `paddockId`
+
+- **Status:** Implemented and verified (documented limitation plus live authority).
+- **Files/symbols:** `lat.md/livestock.md#Herds` documents that `herdSharesWaterWith` is keyed to
+  a shared non-empty `paddockId` or `housingId`, that `neighbourIntroductionMultiplier` adds bounded
+  premises-proximity pressure, and that separately bought confinement swine herds carry distinct
+  `PREM-${herdId}` premises so barns only couple through premises proximity until a shared housing
+  or paddock is assigned.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-06 shared-water contact is
+  state-derived": separate confinement herds return `false`; two herds on one paddock return `true`.
+
+### F-07 — `sowHead` seeded on every swine purchase
+
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/livestock/registry-livestock-sales.ts` `buyLivestock` no
+  longer stamps `sowHead` on a plain swine purchase; only an explicit `sowCount` (or `sows`) sets
+  `sowHead`, clamped to `MAX_SOW_HEAD` and `head`. `livestock.ts` schema adds optional `sowCount`.
+  Stale `animals-swine.test.ts` SW-01 assertion updated to the new contract.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-07 sowHead is explicit": 100
+  finishers have no `sowHead` and derive `swine_finish`; `sowCount: 8` yields `swine_sow`;
+  `animals-swine.test.ts` updated.
+
+### F-08 — no manure storage capacity or overflow event
+
+- **Status:** Implemented and verified.
+- **Files/symbols:**
+  - `src/farmbench/engine/grazing.ts` adds `PEN_MANURE_STORAGE_DAYS = 180` and
+    `penManureStorageCapacityKg`.
+  - `src/farmbench/engine/manure-storage.ts` adds `HERD_MANURE_OVERFLOW_CONTAINMENT_CENTS` and
+    `advanceHerdManurePoolOverflowNight`, called from `advanceManureStorageNight` when no registered
+    storage facility exists: emits a `MANURE_OVERFLOW` notice, records a `manure_overflow`
+    violation (once per herd-day) and posts one containment debit.
+  - `src/farmbench/engine/compliance.ts` + `src/farmbench/engine/state/compliance-state.ts` add
+    the `manure_overflow` violation kind/fine.
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-08 herd manure pool overflow is
+  bounded": overflowing pool raises notice + violation + containment cost; pool inside the window
+  stays quiet.
+
+### F-09 — `pen_cleaning` priced per head, not per pen
+
+- **Status:** Implemented and verified (pricing basis restated; per-head pricing confirmed as the
+  intended model because the routine is charged from the herd's head count).
+- **Files/symbols:** `src/farmbench/engine/routine-husbandry.ts` and
+  `src/farmbench/engine/care.ts` label is now "Clean housing pen (priced per head)".
+- **Test/probe evidence:** `animals-swine-consequences.test.ts` "F-09 pen cleaning label states
+  pricing basis" asserts the published per-head handling constant and that the action path remains
+  reachable.

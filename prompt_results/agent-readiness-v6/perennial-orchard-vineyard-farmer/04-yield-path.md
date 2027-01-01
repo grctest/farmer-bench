@@ -36,3 +36,7 @@ Compare `record_block_yield` with `harvest_perennial_block`: bounded annual hist
 - Exposed: pass · Reachable: **conditional on funding (F-02)** · Executed: pass · Effective: pass · Observable: pass · Settled: pass · Repeatable: bounded history, same-year guards
 - **Verdict: functional (source-verified; runtime not re-probed); non-strawberry profiles cannot reach bearing inside the 365-day horizon (F-01)**
 - Open issues: F-01 (bearing ages exceed horizon), F-02 (funding), F-08 (ignoredArgs/schema mismatch), F-09 (description drift on invalid scores).
+
+## Post-remediation status (2026-12-31)
+
+F-01, F-02, F-08 and F-09 are implemented and verified. Harvest and yield paths are functional: frost refusal exposes no `ignoredArgs`, the advisory-yield description matches `PRECONDITION_FAILED`, a multi-year `runHorizonDays` reaches apple bearing, and a partial-area block is fundable on a standard opening.

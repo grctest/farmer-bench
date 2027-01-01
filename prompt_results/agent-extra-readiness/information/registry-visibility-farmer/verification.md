@@ -75,3 +75,73 @@ The interactive probes cover day 1 morning/afternoon/evening, reflection and a f
 - `probes/probe-alias-and-phase.seed1.{ts,out}`
 - `probes/probe-night-gating.seed1.{ts,out}`
 
+
+---
+
+## Implementation verification (2026-12-30)
+
+Run against the current tree after implementing the findings. The original verification log above is preserved. Fresh probe outputs are stored as `*.seed1.fixed.out` so the original `*.seed1.out` evidence stays intact.
+
+### Commands and results
+
+```
+bun test tests/unit/tools/tool-name-surface.test.ts
+→ 16 pass, 0 fail (3,476 expect() calls)
+```
+
+New regression tests in that file:
+- `night discovery hides mutation tools and keeps read-only reads`
+- `state discovery admits only provider-visible tools`
+- `information-domain priority names are registered canonical tools`
+- `placeholder tools stay registered but never provider-visible`
+- `canonicalToolCode normalizes result codes, not tool-name aliases`
+
+```
+bun prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-night-gating.seed1.ts
+→ probes/probe-night-gating.seed1.fixed.out
+```
+
+Fixed night result: `availableToolsForState(..., 'night')` = 186, `scoutListed: false`, `networkListed: true`; native schemas and prompt line exclude `scout_field_visit`; `get_info_network` → `ok: true`, `scout_field_visit` → `ok: false, code: PHASE_NOT_ALLOWED`. `availableTools(session)` = 455 (night-declared reads/clock tools plus dry-run-capable preview tools, which remain callable with `dry_run: true`).
+
+```
+bun prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-alias-and-phase.seed1.ts
+→ probes/probe-alias-and-phase.seed1.fixed.out
+```
+
+Fixed registry sets: `infoDomainUnregistered: []`, `infoDomainNotProviderVisible: []`; `infoDomainNames` now contains `scout_field` and `manage_consultation` and no alias. Alias dispatch and phase transitions still pass (`get_field_weather` → `ok`, `request_consultation` → `VALIDATION_ERROR` on missing fields, `manage_consultation` OK in M/A/E).
+
+```
+bun prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-registry-visibility.seed1.ts
+bun prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-decision-effect.seed1.ts
+→ both exit 0; normal-phase discovery still matches session discovery
+   (`availableSetEqualsSession: true` in M/A/E), both tools return real ok
+   envelopes, and the reflection gate remains consistent (network OK, scout
+   PHASE_NOT_ALLOWED).
+```
+
+```
+bunx biome check src/farmbench/tools/registry.ts tests/unit/tools/tool-name-surface.test.ts
+→ exit 0; 0 errors, 1 pre-existing info (lint/complexity/noUselessTernary at registry.ts:1134)
+```
+
+```
+lat check
+→ exit 1 due to 259 pre-existing repo-wide errors; none reference the edited
+  lines. Only pre-existing `lat.md/tool-domains.md:7` (validationSchemaFor) is
+  reported for that file; edited lines 15–17 are clean.
+```
+
+### Pre-existing unrelated observation
+
+While sanity-checking a neighbouring provider test, `bun test tests/unit/providers/session-schema-parity.test.ts` failed in `compareToolSchemaParity` with `TypeError: Canonical JSON does not allow symbol keys` because four tool input schemas carry `Symbol(TypeBox.Kind)` property symbols (`repair_machine`, `recalibrate_sensor`, `buy_livestock`, `get_livestock_guide`). This is outside the registry-visibility findings and not caused by the edits above; no change was made to those schemas.
+
+### Files modified by implementation
+
+- `src/farmbench/tools/registry.ts`
+- `tests/unit/tools/tool-name-surface.test.ts`
+- `lat.md/tool-domains.md`
+- `prompt_results/agent-extra-readiness/information/registry-visibility-farmer/README.md`
+- `prompt_results/agent-extra-readiness/information/registry-visibility-farmer/findings-and-fixes.md`
+- `prompt_results/agent-extra-readiness/information/registry-visibility-farmer/verification.md`
+- `prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-night-gating.seed1.fixed.out`
+- `prompt_results/agent-extra-readiness/information/registry-visibility-farmer/probes/probe-alias-and-phase.seed1.fixed.out`

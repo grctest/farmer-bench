@@ -23,3 +23,42 @@ Evidence classes: `source-verified` (code traced) and `runtime-probed` (fixed-se
 - Prior report files in this folder were overwritten: this run re-derives every finding from the current tree.
 - Probe scripts and their raw outputs are in `probes/`; `probes/probe-cull-loop.ts`, `probes/probe-outlet-divergence.ts`, `probes/probe-observation.ts` and `probes/probe-season-capped.ts`.
 - Runtime evidence was seeded at `--seed 1`; no live model provider was invoked.
+
+## Implementation status (2026-12-31)
+
+All code/wiring findings were fixed at the root cause and verified with a
+fixed-seed (`--seed 1`) dispatcher probe and focused regression tests. The
+single open item (F-10) is environment-blocked by an unrelated state-invariant
+failure in the shared working tree.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Critical | **Implemented and verified** | `src/farmbench/engine/livestock-cull-quote.ts#cullQuoteForHerdState`/`CULL_CLASS_DISCOUNT`; `src/farmbench/tools/registry/animal-care.ts#cull_livestock` (shared quote + curve + welfare + late dock + sale reputation); `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` | `tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts` → F-01 (`cull_livestock` and `manage_livestock action:sell` both return `priceCentsPerHead: 64754`, `cullClass: 'dairy_cow'`); `probes/probe-v2-fixed.ts` → `outlet price parity: 64754 64754 equal= true` |
+| F-02 | High | **Implemented and verified** | `src/farmbench/tools/registry/animal-care.ts#cull_livestock` now reads `transport`/`transportCondition` + `transportHours`/`hours`, validates the condition (VALIDATION_ERROR with `allowed`), applies `transportWelfare` payout multiplier + `recordWelfareViolation`, and removes transport mortality as a `death` movement (no longer echoed in `ignoredArgs`). | Test F-02: careful payout 379277 vs poor 268097, `welfareViolation: true`, invalid condition → VALIDATION_ERROR with no state change. `probes/probe-v2-fixed.ts`: poor 233438, `violation= true`, `score= 20`. |
+| F-03 | High | **Implemented and verified** | `src/farmbench/tools/registry/quotes.ts#getCullQuote` already resolves the state class/condition via `cullQuoteForHerd`; `enablingTool` changed to `'manage_livestock action:sell'`. | Test F-03/F-11: `get_cull_quote` → `cullClass: 'dairy_cow'`, `priceCentsPerHead` equals `cullQuoteForHerdState`, `enablingTool: 'manage_livestock action:sell'`. `probe-v2-fixed.ts` prints the same. |
+| F-04 | High | **Implemented and verified** | `src/farmbench/engine/observe-views-slices.ts#SALES_SLICE_FLOOR` now keeps `'culls'` under the 10,000-char sales budget. | `probes/probe-observation.ts` → `bounded has culls: true`; `get_observation sales.culls` populated; Test F-04/F-06 keeps `sales.culls` on the full seed observation. |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/profit-opportunities.ts` `sell_cull` now `tool: 'manage_livestock'`, `enablingTool: 'manage_livestock action:sell'`, `requires: 'a cull-class herd'`. | `probes/probe-observation.ts`/`probe-v2-fixed.ts` print `sell_cull → manage_livestock`; Test F-04/F-06 asserts the observed opportunity. |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/foundation.ts#herdStatus` adds `daysSinceBirth`, `cullClass`, `monthsLate`, `cullReason`, `cullQuoteCentsPerHead`, `cullPayoutCentsPerHead`; `src/farmbench/engine/observe-views.ts#projectHerdBlocks` + `herdDetailView` publish the same cull fields; `src/farmbench/engine/observe.ts#HerdObservation`/`HerdDetailView` types extended. | Test F-04/F-06: `get_herd_status` publishes `daysSinceBirth`, `cullClass`, `monthsLate`, `cullQuoteCentsPerHead`; `probes/probe-observation.ts` herd keys include all four. |
+| F-07 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-cohorts.ts#saleGateForHerd` — removed the caller-less `gateContext` parameter and duplicate `arrivalStandstill` branch plus its unused import; the live gate in `livestockSaleGate` is the single arrival-standstill authority. | `rg gateContext src/ tests/` → no hits; `tests/unit/w2-sale-gates.test.ts` → 8/8 pass (arrival standstill still blocks). |
+| F-08 | Medium | **Implemented and verified** | `src/farmbench/engine/livestock-ration.ts` exports `CULL_CLASS_MULTIPLIER` (prime 1, ready 1, aged_sow 0.4, aged_cow 0.55, dairy_cow 0.6, open_cow 0.72, lame_ewe 0.55, spent_hen 0.25, not_ready 0.85); `cullPriceCurve` reads it and maps `ready` explicitly; `src/farmbench/engine/livestock-cull-quote.ts#CULL_CLASS_DISCOUNT` aliases the one table. | Test F-08: table identity, `ready` → prime 1, `not_ready` → 0.85; `tests/unit/entity-readiness/animals-broiler.test.ts` not_ready tests pass. |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock` appends one `culled` genetics record per head (same prefix/sequence as `cull_livestock`), so both outlets retire pedigree records identically. | Test F-09/F-12: both outlets produce 2 `culled` records for a 2-head sale. |
+| F-10 | High (gap) | **Blocked** | — (no code change) | The full-year harness fails before any cull sale: `bun /tmp/time-season.ts` / `probe-season-capped.ts` now throws `TypeError: [livestock] herd H-001 head must equal the living individual rows` at `state/invariants.ts:315` inside the first Night `upkeepReserveNight` (concurrent, unrelated edits in `livestock-tick.ts`/`livestock-detail-tick.ts`). The task budget also forbids a 365-day sweep. Not caused by this report's changes (no sale occurs). |
+| F-11 | Low | **Implemented and verified** | One canonical enabling string `'manage_livestock action:sell'` now used by `get_cull_quote` (`quotes.ts`), the `sales.culls` observation slice (`observe-views.ts`) and the `sell_cull` opportunity (`profit-opportunities.ts`). | Test F-03/F-11 + `probe-v2-fixed.ts`. |
+| F-12 | Low | **Implemented and verified** | New `cullSettlementTicketId(state, herd)` in `src/farmbench/engine/livestock-cull-quote.ts`; persisted as ledger `onceKey` and on the sale `HerdMovementRecordState.settlementTicketId` (`state/herd-care-state.ts`, `livestock-movements.ts`) for both `sellLivestock` and `cull_livestock`, and returned as `settlementTicketId`. | Test F-09/F-12 asserts the deterministic ticket appears in both results and on the sale movement (`CULL-H-TIX-0-1-1`); `probe-v2-fixed.ts` prints both tickets. |
+
+### Intentional behavior changes
+
+- `cull_livestock` no longer echoes `transport`/`transportCondition`/`transportHours`/`hours` in `ignoredArgs` because it now honours them; invalid conditions return `VALIDATION_ERROR` with `allowed: ['careful','standard','poor']`.
+- `cull_livestock` now records `livestock_buyer` sale reputation like `manage_livestock action:sell`.
+- Both live-head outlets now stamp a deterministic `settlementTicketId` on the ledger posting (`onceKey`) and the sale movement.
+- `cull_livestock` and `manage_livestock action:sell` now retire `culled` genetics records identically.
+- The old audit probe `probes/probe-cull-loop.ts` passed caller price marks through the dispatcher and expected them echoed in `ignoredArgs`. Under the current closed-schema policy (`REJECTED_PRICE_ARG_KEYS` are not advertised), a caller price mark now returns `VALIDATION_ERROR` before the handler; engine prices remain authoritative. The new probe (`probes/probe-v2-fixed.ts`) and regression test cover the clean path.
+
+### Stale golden / reference note
+
+Adding the `settlementTicketId` field to live-head sale movements and the new
+`get_herd_status` cull fields change serialized state/read output, so any
+golden/reference artifact that pins those rows will differ. Per task rules,
+`bun run golden:update` / `reference:year` were not run; comparability impact is
+limited to the added identifiers/fields (no price, cash or gate outcome changes
+for a clean sale).

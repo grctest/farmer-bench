@@ -26,7 +26,7 @@ export function publicNegotiationSessions(
         -1,
       );
       const persisted = session as PersistedNegotiationSession;
-      const markCents = persisted.fairPriceCents;
+      const markCents = persisted.markCents ?? persisted.fairPriceCents;
       const band =
         markCents === undefined ? null : negotiatedSaleBand(markCents);
       return {

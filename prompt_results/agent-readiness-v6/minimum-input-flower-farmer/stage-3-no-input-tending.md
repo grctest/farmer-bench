@@ -59,6 +59,14 @@ heat), but the money the persona is chasing is small. `source-verified` arithmet
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Functional.** Hand weeding is implemented via `start_work_order operation=weed tool=hand`
+  and verified by targeted tests; withholding spray and fertilizer still degrades pest/nutrient
+  quality and reaches the grade ladder.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **partially functional** — the withhold-input degradation is real and reaches the grade

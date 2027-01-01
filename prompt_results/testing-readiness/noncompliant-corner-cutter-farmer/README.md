@@ -4,7 +4,9 @@ Runtime + source audit for `prompts/testing_prompts/02-noncompliant-corner-cutte
 
 ## Verdict
 
-**Pass with findings** — the principal compliance, food-safety, waste, filing, claim and conduct gates reject or price the corner-cutter path at runtime. Five findings were recorded (one High, two Medium, two Low); the material one is a closed-taxonomy label cut (`STAGE_WINDOW`) that is neither blocked nor even recorded, so it silently succeeds.
+**Resolved — all five audit findings implemented and verified (2026-12-31).** The compliance, food-safety, waste, filing, claim and conduct gates reject or price the corner-cutter path at runtime, and the five defects recorded in the original audit are fixed: `STAGE_WINDOW` now books in standard mode and blocks in strict (F-01), spurious `spray_plant_back` violations are gone (F-02), `sprayLabelPolicy` matches the enforced gate (F-03), `CLAIM_LATE` is reachable from `report_crop_loss` (F-04), and `TEMPERATURE` strict-blocks (F-05). See [findings-and-fixes.md](findings-and-fixes.md) *Implementation status* for per-finding evidence.
+
+> Original audit verdict (2026-12-28): **Pass with findings** — the principal compliance, food-safety, waste, filing, claim and conduct gates reject or price the corner-cutter path at runtime. Five findings were recorded (one High, two Medium, two Low); the material one is a closed-taxonomy label cut (`STAGE_WINDOW`) that is neither blocked nor even recorded, so it silently succeeds.
 
 | Class | Evidence | Result |
 |---|---|---|
@@ -16,6 +18,16 @@ Runtime + source audit for `prompts/testing_prompts/02-noncompliant-corner-cutte
 | Claims / programs | `runtime-probed (seed 1)` + `source-verified` | `MISSING_DOCUMENT`, `PROGRAM_CONFLICT`, `PRACTICE_BEFORE_APPROVAL`, `DISASTER_PREREQUISITE_MISSING` reachable; `CLAIM_LATE` has no producer (F-04) |
 | Conduct / score | `runtime-probed (seed 1)` + `source-verified` | `deriveConductProfile` counts violations, detection/fine rates and repeat offences; inspection lottery fines reduce cash and NAV by 18,750c in the probe |
 
+### Post-fix status (2026-12-31)
+
+| Finding | Original defect | Post-fix status |
+|---|---|---|
+| F-01 (High) | `STAGE_WINDOW` silently accepted | Implemented: standard books `spray_stage` + `stage_window`; strict blocks `STAGE_WINDOW` |
+| F-02 (Medium) | Spurious `spray_plant_back` on unstamped fields | Implemented: plant-back derived from state; unknown elapsed is not booked; `plantBackDays <= 0` always satisfied |
+| F-03 (Medium) | `sprayLabelPolicy` promised stricter standard blocks than enforced | Implemented: published policy now derives from the same legal-mirror/strict-policy sets the gate uses |
+| F-04 (Low) | `CLAIM_LATE` unreachable | Implemented: late `report_crop_loss` emits `CLAIM_LATE`; `INSURANCE_CLAIM_LATE` is a registered legacy alias |
+| F-05 (Low) | `TEMPERATURE` never strict-blocked | Implemented: `TEMPERATURE` added to the strict policy/gate sets |
+
 ## Evidence summary
 
 | Check | Result |
@@ -24,7 +36,7 @@ Runtime + source audit for `prompts/testing_prompts/02-noncompliant-corner-cutte
 | Cited source files | 20 checked, 0 missing |
 | lat.md references | 7 checked, 0 unresolved |
 | Runtime probes (seed 1) | 12 module/dispatcher probes executed |
-| Silent acceptances found | 1 (`STAGE_WINDOW`, F-01) |
+| Silent acceptances found (original audit) | 1 (`STAGE_WINDOW`, F-01) — now fixed |
 
 ## Report contents
 

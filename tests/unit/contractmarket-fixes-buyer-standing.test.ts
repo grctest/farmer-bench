@@ -90,10 +90,14 @@ describe('EB-03 named buyer contact shares the elevator standing authority', () 
         },
       },
     };
-    expect(
-      getBuyerStanding(missed, COUNTERPARTY.elevatorStaff)
-        .deliveryMissPenaltyCents,
-    ).toBe(800);
+    // The `delivery_miss:` funds key is retired; standing no longer publishes
+    // an always-zero money-shaped penalty, and the dead funds balance cannot
+    // move the score.
+    const standing = getBuyerStanding(missed, COUNTERPARTY.elevatorStaff);
+    expect('deliveryMissPenaltyCents' in standing).toBe(false);
+    expect(standing.score).toBe(
+      getBuyerStanding(base, COUNTERPARTY.elevator).score,
+    );
   });
 
   test('a buyer negotiation uses the elevator score after a sale', () => {

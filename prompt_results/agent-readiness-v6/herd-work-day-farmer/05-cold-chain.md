@@ -1,6 +1,9 @@
 # 05 — Cold chain
 
-**Stage status: Partially functional.** `advanceHerdWorkNight` is a real Night
+**Post-remediation status (2026-12-31): Fully functional.** HWD-03 is
+implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Partially functional.** `advanceHerdWorkNight` is a real Night
 pass called from `createLaborSystem` on both hired-crew and owner-only farms; it
 warms the fridge `4 °C` per night without `powerAvailable(state)` toward a 20 °C
 cap and increments `fridgeExcursions` once temperature ≥ 9 °C;

@@ -3,7 +3,7 @@
  * field-addressed, so replays are bit-identical; a field without the seam returns a
  * damage factor of exactly 1, keeping standard runs unchanged.
  */
-import { uniquePrefixedId } from '../core/ids.ts';
+import { nextSequenceAfter } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import type { StrictPolicy } from './field-history.ts';
@@ -170,7 +170,9 @@ export const WILDLIFE_CONTROLS = {
 /** One wildlife-control id. */
 export type WildlifeControlId = keyof typeof WILDLIFE_CONTROLS;
 
-/** Upper bound on retained controls per field. */
+/** Upper bound on retained controls per field. Purpose: published ceiling and
+ * invariant bound; the four-profile catalogue plus duplicate refusal is the
+ * effective live cap because every published control can be installed once. */
 export const MAX_WILDLIFE_CONTROLS_PER_FIELD = 4;
 
 /** Upper bound on retained scouting records per field. */
@@ -588,36 +590,83 @@ export function wildlifeVulnerableOnDay(
   );
 }
 
-/** Whole-field yield multiplier from vertebrate damage (1 when unmodelled).
- * Damage follows hidden seeded pressure once the seam exists, so a stale
- * sighting does not restore the field to full quality. Vulnerability windows
- * and the seasonal peak share the run-day coordinate. */
-export function wildlifeFieldFactor(
+/** Per-species settlement damage share from the seeded model. Purpose: makes
+ * the loss attributable to a named species without exposing the raw hidden
+ * `wildlifePressure` draw; `damageShare` is the applied yield-share loss after
+ * the species' vulnerability window and installed-control suppression. */
+export interface WildlifeDamageShareView {
+  readonly speciesId: WildlifeId;
+  readonly damageShare: number;
+  readonly remaining: number;
+}
+
+/** Breakdown of the wildlife yield factor. Purpose: one authority for the
+ * aggregate factor and the per-species damage attribution published by status
+ * reads; `species` is empty and `factor` is 1 while the field has no seam, no
+ * sighting or no planted stand. Owner: this module; Sync: `wildlifeFieldFactor`. */
+export function wildlifeDamageBreakdown(
   field: FieldState,
   clock: SimClock,
   seed: string,
   policy?: StrictPolicy,
-): number {
+): {
+  readonly factor: number;
+  readonly totalDamageShare: number;
+  readonly species: readonly WildlifeDamageShareView[];
+} {
   const wildlife = field.wildlife;
   const daysPlanted = daysPlantedFor(field, clock);
-  if (wildlife === undefined || daysPlanted < 0) return 1;
+  if (
+    wildlife === undefined ||
+    (wildlife.observations?.length ?? 0) === 0 ||
+    daysPlanted < 0
+  ) {
+    return { factor: 1, totalDamageShare: 0, species: [] };
+  }
   const requireControl =
     policy === 'strict' || wildlife.strictDamageGate === true;
   const pressure = wildlifePressure(seed, clock, field);
+  const species: WildlifeDamageShareView[] = [];
   let damage = 0;
   for (const id of WILDLIFE_IDS) {
     const profile = WILDLIFE_PROFILES[id];
     if (!wildlifeVulnerableOnDay(id, field, clock)) continue;
     const speciesPressure = pressure[id] ?? 0;
     if (speciesPressure <= 0) continue;
-    const pressureFloor = economicThresholdForSpecies(id);
-    if (speciesPressure < pressureFloor) continue;
     const remaining = wildlifeDamageRemainingForSpecies(field, id, clock);
-    if (requireControl && remaining >= 1) continue;
-    damage += speciesPressure * profile.damagePerAnimalDay * remaining;
+    const suppressed = requireControl && remaining >= 1;
+    const applied = suppressed
+      ? 0
+      : speciesPressure * profile.damagePerAnimalDay * remaining;
+    damage += applied;
+    species.push({
+      speciesId: id,
+      damageShare: Math.round(applied * 1000) / 1000,
+      remaining: Math.round(remaining * 1000) / 1000,
+    });
   }
   const capped = Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage);
-  return Math.round((1 - capped) * 1000) / 1000;
+  return {
+    factor: Math.round((1 - capped) * 1000) / 1000,
+    totalDamageShare: Math.round(capped * 1000) / 1000,
+    species,
+  };
+}
+
+/** Whole-field yield multiplier from vertebrate damage (1 when unmodelled).
+ * Damage follows hidden seeded pressure once a sighting has activated the
+ * field seam, so a stale sighting does not restore the field to full quality.
+ * Vulnerability windows and the seasonal peak share the run-day coordinate.
+ * Damage is proportional to hidden pressure: the economic threshold is the
+ * break-even for *treating* (see `wildlifeTreatmentDecision`), never a floor
+ * that erases sub-threshold crop loss. */
+export function wildlifeFieldFactor(
+  field: FieldState,
+  clock: SimClock,
+  seed: string,
+  policy?: StrictPolicy,
+): number {
+  return wildlifeDamageBreakdown(field, clock, seed, policy).factor;
 }
 
 /** Most recent non-stale wildlife observation on a field. */
@@ -736,19 +785,32 @@ export type WildlifeResult =
       readonly costCents: number;
       readonly data?: Readonly<Record<string, unknown>>;
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
 
-/** Optional enforcement for a wildlife install. */
+/** Optional enforcement and pricing inputs for a wildlife install. */
 export interface WildlifeInstallOptions {
-  /** Refuse a purchase when the target species are below payback. */
+  /** Refuse a purchase when the target species are below payback. Enforcement
+   * needs a fresh sighting; with none the install is refused as SCOUT_REQUIRED
+   * rather than reading the hidden seeded pressure draw. */
   readonly requireEconomicPayback?: boolean;
-  /** Seed for a state-derived current-pressure fallback when the seam is active. */
-  readonly seed?: string;
+  /** Catalog crop value per acre for the field's planted crop. Falls back to
+   * the provisional constant when absent. */
+  readonly cropValueCentsPerAcre?: number;
+  /** Discloses whether the crop value came from the catalog or the provisional
+   * flat proxy. */
+  readonly cropValueBasis?: 'catalog' | 'provisional_flat_proxy';
 }
 
 /** Buys and records one wildlife control on a field. Duplicate active
- * installations of the same control are refused before any ledger posting;
- * the payback flag is advisory by default so a caller must opt in to guard. */
+ * installations of the same control are refused before any ledger posting.
+ * Payback enforcement reads a fresh sighting only: with none the install is
+ * refused as `SCOUT_REQUIRED` instead of falling back to hidden pressure.
+ * Advisory installs (no enforcement) may proceed without a fresh sighting and
+ * report `economicPayback: null` because no published evidence prices them. */
 export function installWildlifeControl(
   state: FarmState,
   fieldId: string,
@@ -769,9 +831,9 @@ export function installWildlifeControl(
   if (controls.some((control) => control.controlId === controlId)) {
     return { ok: false, code: 'DUPLICATE_CONTROL' };
   }
-  if (controls.length >= MAX_WILDLIFE_CONTROLS_PER_FIELD) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
+  // The four-profile catalogue plus the duplicate refusal above is the
+  // effective live cap; MAX_WILDLIFE_CONTROLS_PER_FIELD bounds corrupt state
+  // in `assertCropAnimalCareState` rather than an unreachable handler branch.
   const costCents = Math.max(
     1,
     Math.round(field.acres * profile.costCentsPerAcre),
@@ -779,26 +841,63 @@ export function installWildlifeControl(
   if (state.finance.cashCents < costCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  const observations =
-    freshWildlifeObservation(field, clock)?.values ??
-    (field.wildlife === undefined
-      ? undefined
-      : wildlifePressure(options.seed ?? 'farmbench', clock, field));
-  const decision = wildlifeTreatmentDecision(
-    profile,
-    targetObservedPressure(profile, observations),
-    WILDLIFE_CROP_VALUE_CENTS_PER_ACRE,
-    observations,
-    field.acres,
-  );
-  if (options.requireEconomicPayback === true && !decision.treat) {
-    return { ok: false, code: 'BELOW_ECONOMIC_THRESHOLD' };
+  const enforcePayback = options.requireEconomicPayback === true;
+  const fresh = freshWildlifeObservation(field, clock);
+  if (enforcePayback && fresh === undefined) {
+    return {
+      ok: false,
+      code: 'SCOUT_REQUIRED',
+      data: {
+        enablingTool: 'scout_wildlife',
+        reason:
+          'a fresh scout_wildlife sighting is required before payback-gated installation',
+      },
+    };
+  }
+  const cropValueOption = options.cropValueCentsPerAcre;
+  const cropValueCentsPerAcre =
+    Number.isFinite(cropValueOption) && (cropValueOption ?? 0) > 0
+      ? (cropValueOption as number)
+      : WILDLIFE_CROP_VALUE_CENTS_PER_ACRE;
+  const cropValueBasis =
+    Number.isFinite(cropValueOption) && (cropValueOption ?? 0) > 0
+      ? (options.cropValueBasis ?? 'catalog')
+      : 'provisional_flat_proxy';
+  const observations = fresh?.values;
+  const decision =
+    observations === undefined
+      ? null
+      : wildlifeTreatmentDecision(
+          profile,
+          targetObservedPressure(profile, observations),
+          cropValueCentsPerAcre,
+          observations,
+          field.acres,
+        );
+  if (enforcePayback && decision !== null && !decision.treat) {
+    return {
+      ok: false,
+      code: 'BELOW_ECONOMIC_THRESHOLD',
+      data: {
+        enablingTool: 'scout_wildlife',
+        observedPressure: targetObservedPressure(profile, observations),
+        economicThreshold: decision.economicThreshold,
+        netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+        cropValueCentsPerAcre,
+        cropValueBasis,
+      },
+    };
   }
   const taken = state.fields.flatMap(
     (candidate) => candidate.wildlife?.controls ?? [],
   );
+  const controlSequence = nextSequenceAfter(
+    'WC',
+    taken,
+    state.wildlifeControlSequence ?? 0,
+  );
   const control: WildlifeControlRecord = {
-    id: uniquePrefixedId('WC', taken),
+    id: `WC-${String(controlSequence).padStart(3, '0')}`,
     controlId,
     installedYearIndex: clock.yearIndex,
     installedDay: clock.day,
@@ -835,21 +934,33 @@ export function installWildlifeControl(
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
       },
+      wildlifeControlSequence: controlSequence,
     },
     data: {
-      controlId: control.id,
+      recordId: control.id,
       acres: field.acres,
-      economicThreshold: decision.economicThreshold,
-      preventableLossCentsPerAcre: decision.preventableLossCentsPerAcre,
-      netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
-      preventableLossCents: Math.round(
-        decision.preventableLossCentsPerAcre * field.acres,
-      ),
-      netBenefitCents: Math.round(
-        decision.netBenefitCentsPerAcre * field.acres,
-      ),
-      economicPayback: decision.treat,
-      economicPaybackAdvisoryOnly: options.requireEconomicPayback !== true,
+      cropValueCentsPerAcre,
+      cropValueBasis,
+      ...(decision === null
+        ? {
+            economicPayback: null,
+            economicPaybackAdvisoryOnly: true,
+            sightingRequired: true,
+            enablingTool: 'scout_wildlife',
+          }
+        : {
+            economicThreshold: decision.economicThreshold,
+            preventableLossCentsPerAcre: decision.preventableLossCentsPerAcre,
+            netBenefitCentsPerAcre: decision.netBenefitCentsPerAcre,
+            preventableLossCents: Math.round(
+              decision.preventableLossCentsPerAcre * field.acres,
+            ),
+            netBenefitCents: Math.round(
+              decision.netBenefitCentsPerAcre * field.acres,
+            ),
+            economicPayback: decision.treat,
+            economicPaybackAdvisoryOnly: !enforcePayback,
+          }),
       controlCatalogue: wildlifeControlCatalogue(),
     },
   };
@@ -885,7 +996,7 @@ export function recordWildlifeObservation(
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   if (
-    field.wildlife === undefined &&
+    (field.wildlife?.observations.length ?? 0) === 0 &&
     Object.values(values).every((value) => value === 0)
   ) {
     // Nothing observed and no seam to attach to: the caller must not treat
@@ -895,8 +1006,13 @@ export function recordWildlifeObservation(
   const taken = state.fields.flatMap(
     (candidate) => candidate.wildlife?.observations ?? [],
   );
+  const observationSequence = nextSequenceAfter(
+    'WS',
+    taken,
+    state.wildlifeObservationSequence ?? 0,
+  );
   const record: WildlifeObservationRecord = {
-    id: uniquePrefixedId('WS', taken),
+    id: `WS-${String(observationSequence).padStart(3, '0')}`,
     yearIndex: clock.yearIndex,
     day: clock.day,
     values,
@@ -913,7 +1029,15 @@ export function recordWildlifeObservation(
         : {}),
     },
   };
-  return { ok: true, state: { ...state, fields }, recorded: true };
+  return {
+    ok: true,
+    state: {
+      ...state,
+      fields,
+      wildlifeObservationSequence: observationSequence,
+    },
+    recorded: true,
+  };
 }
 
 /** Agent-visible wildlife alerts; empty when no field has a wildlife seam. */

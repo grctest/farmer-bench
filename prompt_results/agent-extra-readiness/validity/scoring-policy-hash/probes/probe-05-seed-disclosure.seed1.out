@@ -25,12 +25,12 @@
     },
     "emptySeedSet": {
       "label": "empty seed set",
-      "result": "accepted"
+      "result": "threw",
+      "message": "public artifact seed check requires an explicit non-empty seed set"
     },
     "shortSeedValueCollision": {
       "label": "short seed \"1\" against attempt number",
-      "result": "threw",
-      "message": "public artifact discloses 1 operator seed(s)"
+      "result": "accepted"
     }
   },
   "disclosureGate": {

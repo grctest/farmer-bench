@@ -10,7 +10,12 @@ import {
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
 import { assertLedgerBalanced } from '../../../src/farmbench/engine/ledger.ts';
-import { fileOperationsLog } from '../../../src/farmbench/engine/operations-log.ts';
+import {
+  fileOperationsLog,
+  recordCompletedWorkOrder,
+} from '../../../src/farmbench/engine/operations-log.ts';
+import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { computeNav } from '../../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
@@ -216,5 +221,145 @@ describe('ecosystem settlement at most once', () => {
         program,
       ),
     ).toBe(0);
+  });
+});
+
+function completedFieldWork(
+  state: FarmState,
+  operation: WorkOrderState['operation'],
+  acres: number,
+): FarmState {
+  const order = {
+    id: `WO-${operation}-${acres}`,
+    operation,
+    fieldId: 'F-001',
+    operatorId: 'W-OWNER',
+    acres,
+    status: 'complete',
+    lastProgressTick: state.clock.ticks,
+    createdTick: state.clock.ticks,
+  } as unknown as WorkOrderState;
+  return recordCompletedWorkOrder(
+    { ...state, workOrders: [...state.workOrders, order] },
+    order,
+  );
+}
+
+describe('ecosystem public loop and in-season settlement', () => {
+  test('completed field work enrolls, verifies and auto-settles in the season', async () => {
+    const run = await createRun({ seed: 'ecosystem-public-loop' });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const worked = completedFieldWork(run.state, 'plant', 40);
+    const enrolled = tool(
+      'enroll_ecosystem_market_season',
+      worked,
+      {
+        programId: 'eco-carbon-cover',
+        fieldId: 'F-001',
+        cropId: 'corn',
+        practice: 'cover_crop',
+        acres: 40,
+      },
+      context,
+    );
+    expect(enrolled.code).toBe('OK');
+    const record =
+      (enrolled.data?.['record'] as
+        | { id?: string; endsYearIndex?: number; endsDay?: number }
+        | undefined) ?? {};
+    if (record.id === undefined) throw new TypeError('missing record id');
+    expect(record.endsYearIndex).toBe(enrolled.state.clock.yearIndex);
+    expect(record.endsDay).toBe(365);
+
+    const verified = tool(
+      'verify_ecosystem_credits',
+      enrolled.state,
+      {
+        recordId: record.id,
+        fieldId: 'F-001',
+        loggedActions: ['plant'],
+        practice: 'cover_crop',
+      },
+      context,
+    );
+    expect(verified.code).toBe('OK');
+
+    // The season contract expires on the last day of the crop year, so the
+    // Night auto-settlement path fires inside the 365-day horizon.
+    const yearEnd = {
+      ...verified.state,
+      clock: { ...verified.state.clock, yearIndex: 0, day: 365 },
+    };
+    const quote = recordById(yearEnd, record.id)?.settlementQuoteCents;
+    if (quote === undefined) throw new TypeError('missing settlement quote');
+    const auto = expireEcosystemRecordsForState(yearEnd, yearEnd.clock);
+    expect(auto.finance.cashCents - yearEnd.finance.cashCents).toBe(quote);
+    expect(recordById(auto, record.id)).toMatchObject({
+      status: 'expired',
+      note: 'credits settled',
+    });
+    expect(onceKeyPostings(auto, record.id)).toHaveLength(1);
+    assertLedgerBalanced(auto.ledger);
+
+    const settleAfterExpiry = tool(
+      'settle_ecosystem_credits',
+      auto,
+      { recordId: record.id },
+      context,
+    );
+    expect(settleAfterExpiry.code).toBe('NOT_VERIFIED');
+    expect(settleAfterExpiry.data).toMatchObject({
+      status: 'expired',
+      enablingTool: 'enroll_ecosystem_market_season',
+    });
+  });
+
+  test('a smaller completed work order cannot certify a larger claim', async () => {
+    const run = await createRun({ seed: 'ecosystem-coverage-gate' });
+    const context = { catalog: run.catalog, seed: run.seed };
+    const tokenWork = completedFieldWork(run.state, 'plant', 1);
+    const refused = tool(
+      'enroll_ecosystem_market_season',
+      tokenWork,
+      {
+        programId: 'eco-carbon-cover',
+        fieldId: 'F-001',
+        cropId: 'corn',
+        practice: 'cover_crop',
+        acres: 40,
+      },
+      context,
+    );
+    expect(refused.code).toBe('FIELD_PRACTICE_INELIGIBLE');
+    expect(refused.data?.['reasons']).toContain(
+      'insufficient_practice_coverage:1_of_40',
+    );
+  });
+
+  test('scoring fallback treats a typed-only settlement marker as settled', async () => {
+    const run = await createRun({ seed: 'ecosystem-typed-marker' });
+    const record = {
+      id: 'ECO-FALLBACK',
+      programId: 'eco-not-in-catalog',
+      practice: 'cover_crop',
+      creditUnit: 'tCO2e',
+      status: 'verified',
+      acres: 40,
+      startedYearIndex: 0,
+      startedDay: 1,
+      endsYearIndex: 0,
+      endsDay: 365,
+      settlementQuoteCents: 5000,
+      settledYearIndex: 0,
+      settledDay: 2,
+    };
+    const state = {
+      ...run.state,
+      ecosystemMarkets: {
+        ...run.state.ecosystemMarkets,
+        records: [record],
+      },
+    } as unknown as FarmState;
+    expect(computeNav(state).ecosystemCredits).toBe(0);
   });
 });

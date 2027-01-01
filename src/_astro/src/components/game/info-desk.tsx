@@ -2520,8 +2520,8 @@ export function InfoDesk({
                 <h3 className={HEADING}>Advice reads</h3>
                 {expiringReadIds === 0 && expiredReadIds === 0 ? null : (
                   <p className="text-[11px] text-muted-foreground">
-                    {expiringReadIds} expiring soon · {expiredReadIds} expired
-                    - expired reads stay in the engine record but are no longer
+                    {expiringReadIds} expiring soon · {expiredReadIds} expired -
+                    expired reads stay in the engine record but are no longer
                     active.
                   </p>
                 )}

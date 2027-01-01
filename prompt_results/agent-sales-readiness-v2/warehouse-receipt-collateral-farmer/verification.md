@@ -49,3 +49,32 @@ fixed-seed (`1`) dispatcher probes.
 - Runtime probes executed: 4 (small, capped; no 365-day tick loop)
 - Unresolved blocker: none
 
+
+# Post-implementation verification (2027-01-01)
+
+Re-ran the narrow probes and the focused tests that cover the fixed files.
+Original audit evidence above is unchanged.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-sales-readiness-v2/warehouse-receipt-collateral-farmer/probes/probe-eligibility-edges.seed1.ts` | PASS — non-grain and zero-quantity lots both return `receiptCode: INELIGIBLE_COLLATERAL`, 0c eligible, 0c base (`probes/probe-eligibility-edges.seed1.fixed.out`) |
+| `bun prompt_results/agent-sales-readiness-v2/warehouse-receipt-collateral-farmer/probes/probe-implementation.seed1.ts` | PASS — observation exposes receipted grain pre-pledge; `get_lender_status` publishes 276,000c headroom and a headroom-inclusive line limit; `haul_load` blocks the pledged lot (`SALE_REQUIRES_LIEN_RELEASE`, quantity unchanged); partial `pay_off_lien amountCents:276000` clears the lien while 724,000c debt remains; release and sale then succeed (`probes/probe-implementation.seed1.out`) |
+| `bun test tests/collateral-receipt.test.ts` | 11 pass, 0 fail |
+| `bun test tests/warehouse-receipt-implementation.test.ts` | 9 pass, 0 fail |
+| `bun test tests/collateral-receipt.test.ts tests/warehouse-receipt-implementation.test.ts` | 19 pass, 0 fail |
+| `bun test tests/unit/engine/finance-credit-chunk24.test.ts -t "payoff"` | 1 pass, 0 fail; the full file reports 30 pass / 2 fail, where `UNKNOWN_COLLATERAL` for `MACHINE-1` is a pre-existing unrelated fixture gap |
+| `bun test tests/unit/entity-readiness/contractors-farm-lender.test.ts` | 47 pass, 0 fail |
+| `bun test tests/unit/engine/enh-nav-authority.test.ts` | 6 pass, 1 fail — the failure is the pre-existing unrelated `structures price NAV...` assertion; the pledged-grain test passes |
+| `bun test tests/unit/engine/enh-lien-sale-gate.test.ts` | 6 pass, 1 fail — pre-existing `UNIT_MISMATCH` on a diesel opening lot fixture |
+| `bun test tests/unit/engine/p1-lien-covenants.test.ts` | 2 pass, 1 fail — same pre-existing diesel-lot elevator fixture |
+| `bunx biome check --write <10 touched files>` | Formatter clean; remaining warnings are pre-existing |
+
+## Blocker ledger
+
+- No blocker found for F1–F8; every fix was implemented and exercised above.
+- The only failures observed are pre-existing, outside this report's files and
+  paths: the `enh-nav-authority` structures-bucket assertion, the
+  `finance-credit-chunk24` missing `MACHINE-1` fixture, and two elevator tests
+  that seed `inventory[0]` (the opening diesel lot) as if it were bushel grain.

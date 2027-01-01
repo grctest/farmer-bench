@@ -6,13 +6,23 @@ import {
   TICKS_PER_CROP_YEAR,
 } from '../core/calendar.ts';
 import { uniform } from '../core/rng.ts';
+import { cropProtectionExpiryOrdinal } from './application-constraints.ts';
 import type { CreditRating } from './credit.ts';
+import { SUPPLIER_HOLD_PREFIX, supplierHoldOnRecord } from './credit.ts';
 import type { StrictPolicy } from './field-history.ts';
+import {
+  FUEL_DELIVERY_FEE_CENTS_PER_L,
+  YARD_TANK_CAPACITY_L,
+} from './fuel-pricing.ts';
 import {
   inputSupplierSettlementKey,
   withSupplierSettlementStanding,
 } from './input-supplier-standing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import {
+  type MarketPriceProvenance,
+  marketPriceProvenance,
+} from './markets.ts';
 
 export { inputSupplierSettlementKey };
 
@@ -51,16 +61,18 @@ import {
 /**
  * Provisional macro-coupling betas per input price index (pending external
  * review): each beta is the share of a 1% index move that passes into the input
- * quote. Fertilizer loads on commodity and energy, diesel on energy, feed on
- * commodity. Coefficients are provisional and explicit.
+ * quote. Fertilizer, chemical, feed and seed load on the corn commodity
+ * reference; energy betas are zero until an energy ticker exists, so the
+ * published energy leg never advertises a coefficient the engine cannot apply.
  */
 export const MACRO_COUPLING_BETAS: Readonly<
   Record<string, { readonly commodity: number; readonly energy: number }>
 > = {
-  fertilizer: { commodity: 0.35, energy: 0.25 },
-  chemical: { commodity: 0.2, energy: 0.15 },
-  diesel: { commodity: 0.1, energy: 0.6 },
-  feed: { commodity: 0.45, energy: 0.05 },
+  fertilizer: { commodity: 0.35, energy: 0 },
+  chemical: { commodity: 0.2, energy: 0 },
+  diesel: { commodity: 0.1, energy: 0 },
+  feed: { commodity: 0.45, energy: 0 },
+  seed: { commodity: 0.25, energy: 0 },
 };
 
 // @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
@@ -93,7 +105,7 @@ export const SUPPLIER_STRIKE_PROBABILITY = 0.15;
 /**
  * Commodity-leg co-move for input quotes: the corn reference price deviation
  * from its profile base, in percent. Corn is the benchmark row crop; the
- * energy leg has no on-farm ticker yet and prices at 0 (Lane A follow-up).
+ * energy leg has no on-farm ticker yet and prices at 0.
  */
 export function commodityReferenceMovePct(
   marketPriceCents: number,
@@ -108,6 +120,38 @@ export function commodityReferenceMovePct(
   }
   if (marketPriceCents <= 0) return 0;
   return ((marketPriceCents - profileBaseCents) / profileBaseCents) * 100;
+}
+
+/** Published baseline and move a reader can use to reproduce the coupling. */
+export interface CommodityReference {
+  readonly crop: string;
+  readonly priceCents: number;
+  readonly basePriceCents: number;
+  readonly movePct: number;
+  readonly basePriceProvenance: MarketPriceProvenance | null;
+}
+
+// @lat: [[marketing-channels#Marketing channels#Input market quote derivation#Product quote]]
+/**
+ * The commodity-reference block exposed on input quotes: the stored corn close,
+ * the profile base the move was measured against, and that baseline's own
+ * provenance (a low-confidence catalog estimate, not the FSA reference). Corn
+ * is the benchmark row crop for every indexed input.
+ */
+export function commodityReferenceFor(state: FarmState): CommodityReference {
+  const market = state.market;
+  const priceCents = market?.pricesCents['corn'] ?? 0;
+  const basePriceCents = market?.priceProfiles?.['corn']?.basePriceCents ?? 0;
+  return {
+    crop: 'corn',
+    priceCents,
+    basePriceCents,
+    movePct:
+      Math.round(commodityReferenceMovePct(priceCents, basePriceCents) * 100) /
+      100,
+    basePriceProvenance:
+      market === undefined ? null : marketPriceProvenance(market, 'corn'),
+  };
 }
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Inputs and upkeep]]
@@ -171,6 +215,16 @@ export function supplierOrderFill(input: {
   return { fillable, code: 'OK' };
 }
 
+/**
+ * Supplier-standing availability factor. Neutral standing (50/100) fills the
+ * requested quantity; lower standing can withhold up to 20% of the order.
+ */
+export function inputAvailabilityFactor(reputation: number): number {
+  if (!Number.isFinite(reputation)) return 0;
+  const normalized = Math.max(0, Math.min(1, reputation));
+  return Math.min(1, 0.8 + 0.4 * normalized);
+}
+
 // @lat: [[community-welfare#Community and welfare#Counterparty reputation]]
 /** Determines whether the requested farm input is available for purchase. */
 export function inputAvailability(
@@ -178,8 +232,11 @@ export function inputAvailability(
   requested: number,
   reputation: number,
 ): number {
-  const available = Math.min(stock, requested);
-  return Math.max(0, Math.round(available * (0.8 + 0.2 * reputation)));
+  return supplierOrderFill({
+    quantity: requested,
+    stockUnits: stock,
+    availabilityPct: Math.round(inputAvailabilityFactor(reputation) * 100),
+  }).fillable;
 }
 
 /** Reduces a requested quantity by published stock-out and disruption effects. */
@@ -296,6 +353,24 @@ export interface SeedLotOrderOptions {
   readonly traitLicensed?: boolean;
   /** Stamp a current germination test on the lot (required for saved seed vigour). */
   readonly germTested?: boolean;
+  /**
+   * Seed-applied biological treatment: paid once on this order and carried on
+   * the minted seed lot, so planting records the field amendment without a
+   * second charge.
+   */
+  readonly seedTreatment?: boolean;
+}
+
+/**
+ * Per-acre seed-treatment charge for a seed order. Purpose: the treatment is
+ * bought with the seed at the catalog acre price and spread over the seed units
+ * the order delivers, so the same per-acre economics as `apply_soil_amendment`
+ * reach the prepaid planting path. Owner: the input market; Sync: the crop
+ * catalog seeding rate supplies `unitsPerAcre`.
+ */
+export interface SeedTreatmentCharge {
+  readonly centsPerAcre: number;
+  readonly unitsPerAcre: number;
 }
 
 /** Farm-saved cleaning-cost share of the dealer list price (provisional). */
@@ -321,9 +396,11 @@ export function seedOrderDepositCents(
 
 // @lat: [[tools#Agent tools#Tool contracts and perception]]
 /**
- * Refuge check for trait seed orders: the planted refuge share must meet
- * the stewardship rule. Order-side only — it checks and reports; the
- * planting-side block is owned by planting activation (chunk 23).
+ * Refuge gate for trait seed orders: the planted refuge share must meet
+ * the stewardship rule. With `policy: 'strict'` it delegates to the
+ * fail-closed `refugeOrderGate`, which refuses a shortfall (`REFUGE_REQUIRED`
+ * / `REFUGE_SHORTFALL`) at both order time and planting activation instead of
+ * only reporting a caller number.
  */
 export function seedOrderRefugeCheck(input: {
   readonly refugeAcres?: number;
@@ -541,15 +618,24 @@ export function mintOrderedSeedLot(
   options?: SeedLotOrderOptions,
 ): { readonly seedLot?: SeedLotState; readonly error?: string } {
   const saved = options?.savedSeed === true;
-  const germination = options?.germinationPct ?? (saved ? 75 : 92);
+  if (!saved && options?.germinationPct !== undefined) {
+    return {
+      error:
+        'certified dealer seed germination is catalog-derived; callers cannot supply germinationPct',
+    };
+  }
+  const germination = saved ? 75 : (options?.germinationPct ?? 96);
   if (!Number.isFinite(germination) || germination < 0 || germination > 100) {
     return { error: 'germinationPct must be within 0..100' };
   }
-  const vigor = options?.vigor ?? (saved ? 0.8 : 0.92);
+  const vigor = saved ? 0.8 : (options?.vigor ?? 0.92);
   if (!Number.isFinite(vigor) || vigor < 0 || vigor > 1) {
     return { error: 'vigor must be within 0..1' };
   }
-  const purity = options?.purity ?? (saved ? 0.95 : 0.99);
+  // Farm-saved seed integrity is never a caller attestation: purity stays at
+  // the saved-bin default and the trait licence can only be cleared by
+  // relicense_seed, so a cheap saved lot cannot pass the identity gates.
+  const purity = saved ? 0.95 : (options?.purity ?? 0.99);
   if (!Number.isFinite(purity) || purity < 0 || purity > 1) {
     return { error: 'purity must be within 0..1' };
   }
@@ -570,7 +656,7 @@ export function mintOrderedSeedLot(
   if (!Number.isSafeInteger(harvestYear) || harvestYear < 0) {
     return { error: 'harvestYear must be a non-negative safe integer' };
   }
-  const traitLicensed = options?.traitLicensed ?? !saved;
+  const traitLicensed = saved ? false : (options?.traitLicensed ?? true);
   if (traitLicensed !== undefined && typeof traitLicensed !== 'boolean') {
     return { error: 'traitLicensed must be boolean' };
   }
@@ -583,6 +669,9 @@ export function mintOrderedSeedLot(
       harvestYear,
       storageCondition: storage,
       certified: !saved,
+      ...(options?.seedTreatment === true
+        ? { seedTreatment: true as const }
+        : {}),
       ...(traitLicensed === undefined ? {} : { traitLicensed }),
       ...(options?.germTested === true || !saved
         ? { germTestYearIndex: clock.yearIndex, germTestDay: clock.day }
@@ -607,6 +696,13 @@ export function placeInputOrder(
     readonly refugeAcres?: number;
     /** Total planted acres for the refuge share. */
     readonly refugeTotalAcres?: number;
+    /** Variety seed-cost premium applied to the order value (percent). */
+    readonly orderValuePremiumPct?: number;
+    /**
+     * Seed-applied biological treatment charge: the catalog per-acre price and
+     * the seeding rate that converts delivered seed units to acres.
+     */
+    readonly seedTreatmentCharge?: SeedTreatmentCharge;
   } & SeedLotOrderOptions,
 ): {
   readonly state: FarmState;
@@ -631,6 +727,19 @@ export function placeInputOrder(
       },
     };
   }
+  const applications = state.programsState?.applications ?? [];
+  if (supplierHoldOnRecord(applications, supplier.id)) {
+    return {
+      state,
+      code: 'SUPPLIER_HOLD',
+      data: {
+        supplierId: supplier.id,
+        supplierHold: `${SUPPLIER_HOLD_PREFIX}:${supplier.id}`,
+        enablingTool: 'clear_supplier_hold',
+      },
+    };
+  }
+  let refugeProgrammeId: string | undefined;
   if (product.category === 'seed') {
     const refugeGate = refugeOrderGate(state, product.id, {
       ...(options?.refugeAcres === undefined
@@ -649,6 +758,10 @@ export function placeInputOrder(
           ...(refugeGate.data as Record<string, unknown>),
         },
       };
+    }
+    const gateData = refugeGate.data as Record<string, unknown> | undefined;
+    if (typeof gateData?.['programmeId'] === 'string') {
+      refugeProgrammeId = gateData['programmeId'];
     }
   }
   const leadDays =
@@ -673,24 +786,27 @@ export function placeInputOrder(
   // An explicit supplier stock position caps the order first (order-level
   // stock-outs beyond the category caps).
   const cap = INPUT_STOCK_CAPS[product.category] ?? Number.MAX_SAFE_INTEGER;
-  const persistedStock = state.extendedSystems?.inputMarket?.stock;
+  const persistedStock =
+    state.extendedSystems?.inputMarket?.stockByCategory?.[product.category] ??
+    state.extendedSystems?.inputMarket?.stock;
   const orderStock =
     typeof persistedStock === 'number' && Number.isFinite(persistedStock)
       ? Math.min(cap, Math.max(0, Math.floor(persistedStock)))
       : cap;
   const ignoredArgs =
     options?.supplierStockUnits === undefined ? [] : ['supplierStockUnits'];
-  // The supplier's persisted standing is the availability authority: a neutral
-  // record yields the published 0.9 factor, never the hard-coded full 1.0.
+  // The supplier's persisted standing is the availability authority. Neutral
+  // standing fills the whole order; low standing withholds up to 20%.
   const supplierKey = inputSupplierReputationKey(supplier.id);
   const supplierScore = getInputSupplierReputationScore(state, supplier.id);
-  const supplierStandingFactor = supplierScore / 100;
+  const availabilityFactor = inputAvailabilityFactor(supplierScore / 100);
   const supplierStandingPriceMultiplier =
     reputationServiceFeeMultiplier(supplierScore);
-  const stocked = Math.min(
+  const stocked = supplierOrderFill({
     quantity,
-    inputAvailability(orderStock, quantity, supplierStandingFactor),
-  );
+    stockUnits: orderStock,
+    availabilityPct: Math.round(availabilityFactor * 100),
+  }).fillable;
   if (stocked <= 0) {
     return {
       state,
@@ -701,19 +817,42 @@ export function placeInputOrder(
       },
     };
   }
+  // Per-order draw sequence: a supplier strike or price shock keys on the
+  // order attempt, not the supplier-day, so a second order on the same day
+  // gets a fresh draw instead of inheriting the poisoned outcome.
+  const orderAttempt =
+    (state.extendedSystems?.inputMarket?.orderSequence ?? 0) + 1;
+  const withOrderSequence = (nextState: FarmState): FarmState => {
+    const seam = nextState.extendedSystems?.inputMarket;
+    return {
+      ...nextState,
+      extendedSystems: {
+        ...nextState.extendedSystems,
+        inputMarket: {
+          stock: seam?.stock ?? Number.MAX_SAFE_INTEGER,
+          reputation: seam?.reputation ?? supplierScore,
+          ...(seam?.stockByCategory === undefined
+            ? {}
+            : { stockByCategory: seam.stockByCategory }),
+          orderSequence: orderAttempt,
+        },
+      },
+    };
+  };
   // Seeded strike: an exposed supplier may walk out entirely. The draw rides
-  // the markets stream so the same seed always strikes the same order.
+  // the markets stream so the same seed and attempt always strike the same
+  // order.
   if (supplier.strike_exposure === true && options?.seed !== undefined) {
     const strikeDraw = uniform(
       options.seed,
       'markets',
       state.clock.day,
-      `supplier_strike:${state.clock.yearIndex}:${supplier.id}`,
+      `supplier_strike:${state.clock.yearIndex}:${supplier.id}:${orderAttempt}`,
       0,
     );
     if (strikeDraw < SUPPLIER_STRIKE_PROBABILITY) {
       return {
-        state,
+        state: withOrderSequence(state),
         code: 'STOCK_OUT',
         data: {
           productId: product.id,
@@ -729,8 +868,17 @@ export function placeInputOrder(
     day: state.clock.day,
   });
   const shockCategory = product.category as SupplyShockRecordState['category'];
-  const rationingPct = supplyShockRationingPct(activeShocks, shockCategory);
-  const substitutes = supplyShockSubstitutes(activeShocks, shockCategory);
+  const rationingPct = supplyShockRationingPct(
+    activeShocks,
+    shockCategory,
+    product.id,
+    { yearIndex: state.clock.yearIndex, day: state.clock.day },
+  );
+  const substitutes = supplyShockSubstitutes(
+    activeShocks,
+    shockCategory,
+    product.id,
+  );
   const rationed = rationedSupplyQuantity({
     desiredQuantity: stocked,
     rationingPct,
@@ -748,6 +896,33 @@ export function placeInputOrder(
       },
     };
   }
+  const deliveryFeeCentsPerL =
+    product.category === 'fuel' ? FUEL_DELIVERY_FEE_CENTS_PER_L : 0;
+  if (product.category === 'fuel') {
+    const onHandL = state.inventory
+      .filter((lot) => lot.productId === 'diesel')
+      .reduce((total, lot) => total + lot.quantity, 0);
+    const incomingL = state.scheduled
+      .filter(
+        (item) =>
+          item.productId === 'diesel' &&
+          (item.kind === 'fuel_delivery' || item.kind === 'input_delivery'),
+      )
+      .reduce((total, item) => total + (item.quantity ?? 0), 0);
+    if (onHandL + incomingL + fulfillable > YARD_TANK_CAPACITY_L + 1e-9) {
+      return {
+        state,
+        code: 'TANK_CAPACITY',
+        data: {
+          capacityL: YARD_TANK_CAPACITY_L,
+          onHandL,
+          incomingL,
+          requestedL: fulfillable,
+          enablingTool: 'refuel',
+        },
+      };
+    }
+  }
   const priceMultiplier = supplyShockPriceMultiplier(
     activeShocks,
     shockCategory,
@@ -757,8 +932,8 @@ export function placeInputOrder(
     product.base_price.amount_cents * priceMultiplier,
   );
   // Macro-index coupling: the commodity leg co-moves the indexed quote with
-  // the corn reference deviation (energy leg prices at 0 pending the energy
-  // ticker — Lane A). Unindexed products pass through unchanged.
+  // the corn reference deviation; the energy leg prices at 0 because there is
+  // no energy ticker. Unindexed products pass through unchanged.
   const marketRef = state.market;
   const commodityMove =
     marketRef === undefined
@@ -781,7 +956,7 @@ export function placeInputOrder(
       options.seed,
       'markets',
       state.clock.day,
-      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}`,
+      `supplier_price_shock:${state.clock.yearIndex}:${supplier.id}:${orderAttempt}`,
       0,
     );
     if (shockDraw < SUPPLIER_PRICE_SHOCK_PROBABILITY) {
@@ -800,16 +975,17 @@ export function placeInputOrder(
     1,
     Math.round(unitPriceCents * supplierStandingPriceMultiplier),
   );
+  const deliveredUnitPriceCents = unitPriceCents + deliveryFeeCentsPerL;
   const discountCents =
     tier === undefined || fulfillable < tier.minimum_units
       ? 0
       : bulkDiscountCents(
-          unitPriceCents,
+          deliveredUnitPriceCents,
           fulfillable,
           tier.minimum_units,
           tier.discount_basis_points / 10_000,
         );
-  const grossCostCents = unitPriceCents * fulfillable;
+  const grossCostCents = deliveredUnitPriceCents * fulfillable;
   if (!Number.isSafeInteger(grossCostCents) || grossCostCents <= 0) {
     return {
       state,
@@ -817,6 +993,23 @@ export function placeInputOrder(
       data: { quantity, unitPriceCents },
     };
   }
+  // Variety premium rides the order value, not the integer-cent unit price:
+  // a 1-cent seed unit would round a percentage premium back to 1 cent.
+  const orderValuePremiumPct = options?.orderValuePremiumPct ?? 0;
+  if (!Number.isFinite(orderValuePremiumPct)) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: { orderValuePremiumPct },
+    };
+  }
+  const premiumAdjustedGrossCents =
+    orderValuePremiumPct === 0
+      ? grossCostCents
+      : Math.max(
+          1,
+          Math.round(grossCostCents * (1 + orderValuePremiumPct / 100)),
+        );
   // farm-saved seed skips the dealer bag and pays a provisional
   // cleaning-cost share of list instead. The share applies to gross (not the
   // integer-cents unit floor) so the cheap-seed gamble is real: lower upfront
@@ -824,11 +1017,14 @@ export function placeInputOrder(
   const savedSeedOrder =
     product.category === 'seed' && options?.savedSeed === true;
   const savedGrossCents = savedSeedOrder
-    ? Math.max(1, Math.round(grossCostCents * SAVED_SEED_PRICE_SHARE))
-    : grossCostCents;
+    ? Math.max(
+        1,
+        Math.round(premiumAdjustedGrossCents * SAVED_SEED_PRICE_SHARE),
+      )
+    : premiumAdjustedGrossCents;
   const costCents = savedSeedOrder
     ? savedGrossCents
-    : grossCostCents - discountCents;
+    : premiumAdjustedGrossCents - discountCents;
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return {
       state,
@@ -836,12 +1032,33 @@ export function placeInputOrder(
       data: { costCents, reason: 'order cost must be positive and safe' },
     };
   }
-  if (state.finance.cashCents < costCents) {
+  // A seed-applied biological rides the seed order at the catalog acre price,
+  // charged once here over the acres the delivered seed covers. Planting then
+  // records the field amendment from the lot flag without a second charge.
+  const seedTreatmentCharge =
+    options?.seedTreatmentCharge === undefined || product.category !== 'seed'
+      ? undefined
+      : options.seedTreatmentCharge;
+  const seedTreatmentCents =
+    seedTreatmentCharge === undefined ||
+    !Number.isFinite(seedTreatmentCharge.centsPerAcre) ||
+    !Number.isFinite(seedTreatmentCharge.unitsPerAcre) ||
+    seedTreatmentCharge.unitsPerAcre <= 0
+      ? 0
+      : Math.max(
+          1,
+          Math.round(
+            (fulfillable / seedTreatmentCharge.unitsPerAcre) *
+              seedTreatmentCharge.centsPerAcre,
+          ),
+        );
+  const orderCents = costCents + seedTreatmentCents;
+  if (state.finance.cashCents < orderCents) {
     return {
       state,
       code: 'INSUFFICIENT_FUNDS',
       data: {
-        requiredCents: costCents,
+        requiredCents: orderCents,
         availableCents: state.finance.cashCents,
       },
     };
@@ -864,6 +1081,9 @@ export function placeInputOrder(
     }
     orderedSeedLot = minted.seedLot;
     seedIdentity = {
+      ...(refugeProgrammeId === undefined
+        ? {}
+        : { programmeId: refugeProgrammeId }),
       approvedSkuId: product.id,
       ...(options?.refugeAcres === undefined
         ? {}
@@ -871,8 +1091,7 @@ export function placeInputOrder(
       ...(options?.refugeTotalAcres === undefined
         ? {}
         : { refugeTotalAcres: options.refugeTotalAcres }),
-      stewardshipAuditPassed:
-        (options?.traitLicensed ?? !savedSeedOrder) !== false,
+      stewardshipAuditPassed: orderedSeedLot?.traitLicensed !== false,
     };
   }
   // Forward-buy: an explicit future delivery day schedules the lot then.
@@ -908,7 +1127,7 @@ export function placeInputOrder(
     dueDay,
     dueYearIndex,
     kind: 'input_delivery',
-    amountCents: costCents,
+    amountCents: orderCents,
     productId: product.id,
     quantity: fulfillable,
     unit: product.base_price.unit,
@@ -925,14 +1144,25 @@ export function placeInputOrder(
       {
         accountId: 'prepaid_expenses',
         direction: 'debit',
-        amountCents: costCents,
+        amountCents: orderCents,
       },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      { accountId: 'cash', direction: 'credit', amountCents: orderCents },
     ],
   );
+  const refugeRequirement =
+    product.category === 'seed'
+      ? refugeRequirementForSeedProduct(state, product.id)
+      : undefined;
   const refuge =
     product.category === 'seed'
       ? seedOrderRefugeCheck({
+          ...(refugeRequirement === undefined
+            ? {}
+            : {
+                policy: 'strict' as const,
+                state,
+                productId: product.id,
+              }),
           ...(options?.refugeAcres === undefined
             ? {}
             : { refugeAcres: options.refugeAcres }),
@@ -973,16 +1203,33 @@ export function placeInputOrder(
         ledger,
         scheduled: [...state.scheduled, scheduled],
       };
+  const remainingStock = Math.max(0, orderStock - fulfillable);
+  const stockSeam = state.extendedSystems?.inputMarket;
+  const withStockState: FarmState = {
+    ...resultState,
+    extendedSystems: {
+      ...resultState.extendedSystems,
+      inputMarket: {
+        stock: stockSeam?.stock ?? Number.MAX_SAFE_INTEGER,
+        reputation: stockSeam?.reputation ?? supplierScore,
+        stockByCategory: {
+          ...(stockSeam?.stockByCategory ?? {}),
+          [product.category]: remainingStock,
+        },
+        orderSequence: orderAttempt,
+      },
+    },
+  };
   const settledCode = fulfillable < quantity ? 'PARTIAL_FILL' : 'OK';
   const supplierSettlement =
     settledCode === 'OK' || settledCode === 'PARTIAL_FILL'
       ? withSupplierSettlementStanding(
-          resultState,
+          withStockState,
           orderId,
-          costCents,
+          orderCents,
           supplier.id,
         )
-      : { state: resultState, delta: 0 };
+      : { state: withStockState, delta: 0 };
   return {
     state: supplierSettlement.state,
     code: settledCode,
@@ -991,29 +1238,55 @@ export function placeInputOrder(
       supplierStandingKey: supplierKey,
       supplierStandingScore: supplierScore,
       supplierStandingPriceMultiplier,
+      supplierStandingAvailabilityFactor: availabilityFactor,
       supplierStandingDelta: supplierSettlement.delta,
       etaTick:
         dueYearIndex * TICKS_PER_CROP_YEAR + (dueDay - 1) * PHASES_PER_DAY,
-      costCents,
-      grossCostCents: savedSeedOrder ? savedGrossCents : grossCostCents,
+      costCents: orderCents,
+      ...(seedTreatmentCents === 0 ? {} : { seedTreatmentCents }),
+      grossCostCents: savedSeedOrder
+        ? savedGrossCents
+        : premiumAdjustedGrossCents,
       discountCents: savedSeedOrder ? 0 : discountCents,
+      ...(orderValuePremiumPct === 0
+        ? {}
+        : {
+            orderValuePremiumPct,
+            varietyPremiumCents: premiumAdjustedGrossCents - grossCostCents,
+          }),
       unitPriceCents,
+      ...(deliveryFeeCentsPerL > 0
+        ? {
+            deliveryFeeCentsPerL,
+            deliveredUnitPriceCents,
+          }
+        : {}),
       priceMultiplier,
       // Quote readout: the commodity move, applied index terms, and whether
       // the seeded supplier shock fired on this order.
       priceIndexId: product.price_index ?? null,
       commodityMovePct: Math.round(commodityMove * 100) / 100,
+      commodityReference: commodityReferenceFor(state),
       ...macroCouplingReadout(product.price_index ?? null),
       priceShockApplied,
       // Seed-order deposit: the non-refundable share inside the prepaid
       // total, forfeited on cancellation.
-      depositCents: seedOrderDepositCents(costCents, product.category),
-      // Refuge attestation for trait seed: checked and reported here;
-      // the planting-side block is owned by planting activation (chunk 23).
+      depositCents: seedOrderDepositCents(orderCents, product.category),
+      // Refuge attestation for trait seed: checked and reported from the
+      // state-backed gate so a compliant order discloses required/compliant.
       refugeChecked: refuge.checked,
       refugeCompliant: refuge.compliant,
+      ...(refugeRequirement === undefined ? {} : { refugeRequired: true }),
+      ...('code' in refuge && refuge.code !== undefined
+        ? { refugeCode: refuge.code }
+        : {}),
+      ...('requiredRefugePct' in refuge &&
+      refuge.requiredRefugePct !== undefined
+        ? { refugeRequiredPct: refuge.requiredRefugePct }
+        : {}),
       rationingPct,
       substituteUsed: rationed.substituteUsed,
+      ...(substitutes.length === 0 ? {} : { substitutes }),
       requestedQuantity: quantity,
       fulfilledQuantity: fulfillable,
       supplierStockUnits: orderStock,
@@ -1070,9 +1343,25 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
       throw new TypeError(`scheduled input delivery ${order.id} is incomplete`);
     }
     if (next.inventory.some((lot) => lot.id === order.inventoryLotId)) {
-      throw new TypeError(
-        `input delivery inventory lot already exists: ${order.inventoryLotId}`,
-      );
+      // Duplicate replay protection: the lot already arrived on an earlier
+      // Morning pass, so drop the scheduled row without minting a second lot
+      // or double-crediting prepaid expenses, and disclose the dedupe.
+      next = {
+        ...next,
+        scheduled: next.scheduled.filter((item) => item.id !== order.id),
+        notices: [
+          ...next.notices,
+          {
+            id: `NOTICE-INPUT-DUPLICATE-${order.id}`,
+            day: next.clock.day,
+            yearIndex: next.clock.yearIndex,
+            phase: next.clock.phase,
+            code: 'INPUT_DELIVERY_DUPLICATE',
+            message: `Input order ${order.id} was already delivered; removed the duplicate schedule row`,
+          },
+        ],
+      };
+      continue;
     }
     const ledger = postLedgerEntry(
       next.ledger,
@@ -1095,6 +1384,13 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
       (order.dueYearIndex ?? next.clock.yearIndex) * 365 +
       (order.dueDay ?? next.clock.day);
     const daysLate = today - dueAbsolute;
+    // A delivered crop-protection lot carries its label shelf life as an
+    // absolute expiry ordinal, so the booking gate compares a clock fact
+    // instead of a lot-id substring.
+    const shelfLifeExpiresOrdinal = cropProtectionExpiryOrdinal(
+      order.productId,
+      today,
+    );
     next = {
       ...next,
       inventory: [
@@ -1105,6 +1401,17 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
           quantity: order.quantity,
           unit: order.unit,
           valueCents: order.amountCents,
+          ...(shelfLifeExpiresOrdinal === undefined
+            ? {}
+            : { shelfLifeExpiresOrdinal }),
+          // Delivered diesel lands in the yard tank stamped summer-grade so
+          // the refuel draw gate accepts what `order_input` delivered.
+          ...(order.productId === 'diesel'
+            ? {
+                storageStructureId: 'fuel_tank',
+                fuelGrade: 'summer' as const,
+              }
+            : {}),
           ...(order.seedLot === undefined ? {} : { seedLot: order.seedLot }),
           ...(order.specialtyIdentity === undefined
             ? {}
@@ -1133,6 +1440,37 @@ export function deliverDueInputOrders(state: FarmState): FarmState {
   return next;
 }
 
+/** Fraction of each category cap replenished each morning on the stock seam. */
+export const INPUT_MARKET_STOCK_RECHARGE_RATE = 0.05;
+
+/** Replenishes the bounded supplier stock seam after prior orders depleted it. */
+export function rechargeInputMarketStock(state: FarmState): FarmState {
+  const seam = state.extendedSystems?.inputMarket;
+  if (seam?.stockByCategory === undefined) return state;
+  const categories = Object.keys(seam.stockByCategory);
+  if (categories.length === 0) return state;
+  const nextByCategory: Record<string, number> = {};
+  for (const category of categories) {
+    const cap = INPUT_STOCK_CAPS[category] ?? Number.MAX_SAFE_INTEGER;
+    const current = seam.stockByCategory[category] ?? cap;
+    const recharge = Math.max(
+      1,
+      Math.ceil(cap * INPUT_MARKET_STOCK_RECHARGE_RATE),
+    );
+    nextByCategory[category] = Math.min(cap, current + recharge);
+  }
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      inputMarket: {
+        ...seam,
+        stockByCategory: nextByCategory,
+      },
+    },
+  };
+}
+
 /**
  * In-transit input exposure: prepaid cents tied up in scheduled input
  * deliveries not yet in inventory. The delivery lag parks cash in prepaid
@@ -1144,10 +1482,35 @@ export function inputOrdersInTransitCents(state: FarmState): number {
     .reduce((total, item) => total + (item.amountCents ?? 0), 0);
 }
 
+/**
+ * One consumed seed lot fragment retained so a cancel at zero progress can
+ * restore the exact lot quantity and book value that was drawn.
+ */
+export interface SeedConsumptionLotRecord {
+  readonly lot: InventoryLotState;
+  readonly quantity: number;
+  readonly valueCents: number;
+}
+
+/**
+ * Seed settlement record for one planting work order. Purpose: reversing a
+ * cancel before any field effect needs the lot fragments and value already
+ * charged, not a re-read of the depleted inventory. Owner: input market.
+ */
+export interface SeedConsumptionSettlementRecord {
+  readonly workOrderId: string;
+  readonly productId: string;
+  readonly quantity: number;
+  readonly valueCents: number;
+  readonly lots: readonly SeedConsumptionLotRecord[];
+  readonly creditAccount: 'inventory' | 'cash';
+}
+
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
     readonly inputMarketSeedConsumption?: {
       readonly workOrderIds: readonly string[];
+      readonly settlements?: readonly SeedConsumptionSettlementRecord[];
     };
   }
 }
@@ -1204,10 +1567,54 @@ export function refugeRequirementForSeedProduct(
   return undefined;
 }
 
-/** Largest refuge acreage persisted on a lot, field or scheduled delivery. */
+/**
+ * Planted refuge cover: real field stands whose crop is not the seed
+ * product's host crop. A caller cannot manufacture these acres by attesting
+ * numbers on order_input; a refuge field has to be planted first.
+ */
+export function plantedRefugeAcresForProduct(
+  state: FarmState,
+  productId: string,
+): { readonly refugeAcres: number; readonly hostAcres: number } {
+  const base = productId.replace(/^seed-/, '').split('::')[0] ?? '';
+  const hostCrops = new Set(
+    base === 'corn' || base === 'corn_early' ? ['corn', 'corn_early'] : [base],
+  );
+  let refugeAcres = 0;
+  let hostAcres = 0;
+  for (const field of state.fields) {
+    const stand = field.cropStand;
+    const livePlant = state.workOrders.find(
+      (order) =>
+        order.effectData?.kind === 'plant_crop' &&
+        order.fieldId === field.id &&
+        order.status !== 'complete' &&
+        order.status !== 'cancelled' &&
+        order.status !== 'failed',
+    );
+    const cropId =
+      stand !== undefined && stand.stage !== 'failed'
+        ? stand.cropId
+        : livePlant?.effectData?.kind === 'plant_crop'
+          ? livePlant.effectData.cropId
+          : undefined;
+    if (cropId === undefined) continue;
+    if (hostCrops.has(cropId)) hostAcres += field.acres;
+    else refugeAcres += field.acres;
+  }
+  return { refugeAcres, hostAcres };
+}
+
+/**
+ * The single best persisted refuge record for a programme: only complete
+ * `{refugeAcres, refugeTotalAcres}` pairs count, and the pair is never
+ * synthesised from the largest acreage and the largest total of two
+ * different records.
+ */
 function persistedRefugeAcres(
   state: FarmState,
   productId: string,
+  programmeId?: string,
 ): { acres?: number; totalAcres?: number } {
   const identities = [
     ...state.inventory
@@ -1217,37 +1624,43 @@ function persistedRefugeAcres(
       .filter((item) => item.productId === productId)
       .map((item) => item.specialtyIdentity),
     ...state.fields.map((field) => field.specialtyIdentity),
-  ].filter((identity) => identity !== undefined);
-  let acres: number | undefined;
-  let totalAcres: number | undefined;
+  ].filter(
+    (identity) =>
+      identity !== undefined &&
+      (programmeId === undefined ||
+        identity.programmeId === undefined ||
+        identity.programmeId === programmeId),
+  );
+  let best: { acres: number; totalAcres: number; ratio: number } | undefined;
   for (const identity of identities) {
     if (
-      typeof identity.refugeAcres === 'number' &&
-      Number.isFinite(identity.refugeAcres) &&
-      identity.refugeAcres >= 0 &&
-      (acres === undefined || identity.refugeAcres > acres)
+      typeof identity.refugeAcres !== 'number' ||
+      !Number.isFinite(identity.refugeAcres) ||
+      identity.refugeAcres < 0 ||
+      typeof identity.refugeTotalAcres !== 'number' ||
+      !Number.isFinite(identity.refugeTotalAcres) ||
+      identity.refugeTotalAcres <= 0
     ) {
-      acres = identity.refugeAcres;
+      continue;
     }
-    if (
-      typeof identity.refugeTotalAcres === 'number' &&
-      Number.isFinite(identity.refugeTotalAcres) &&
-      identity.refugeTotalAcres > 0 &&
-      (totalAcres === undefined || identity.refugeTotalAcres > totalAcres)
-    ) {
-      totalAcres = identity.refugeTotalAcres;
+    const ratio = identity.refugeAcres / identity.refugeTotalAcres;
+    if (best === undefined || ratio > best.ratio) {
+      best = {
+        acres: identity.refugeAcres,
+        totalAcres: identity.refugeTotalAcres,
+        ratio,
+      };
     }
   }
-  return {
-    ...(acres === undefined ? {} : { acres }),
-    ...(totalAcres === undefined ? {} : { totalAcres }),
-  };
+  return best === undefined
+    ? {}
+    : { acres: best.acres, totalAcres: best.totalAcres };
 }
 
 /**
  * Fail-closed refuge gate: a refuge-requiring programme cannot order or
- * settle seed until refuge acres are persisted through `order_input` and meet
- * the published share.
+ * settle seed unless the current order's complete attestation (or refuge
+ * acreage persisted for the same programme) meets the published share.
  */
 export function refugeOrderGate(
   state: FarmState,
@@ -1264,27 +1677,33 @@ export function refugeOrderGate(
   if (requirement === undefined) {
     return { code: 'OK', data: { productId, required: false } };
   }
-  const persisted = persistedRefugeAcres(state, productId);
-  const persistedIdentity =
-    persisted.acres !== undefined || persisted.totalAcres !== undefined;
-  const useAttestation = !persistedIdentity;
-  const acres = persistedIdentity ? persisted.acres : attested?.refugeAcres;
-  const total = persistedIdentity
-    ? persisted.totalAcres
-    : attested?.refugeTotalAcres;
-  const ignoredArgs = [
-    ...(!persistedIdentity || attested?.refugeAcres === undefined
-      ? []
-      : ['refugeAcres']),
-    ...(!persistedIdentity || attested?.refugeTotalAcres === undefined
-      ? []
-      : ['refugeTotalAcres']),
-  ];
+  const attestedAcres = attested?.refugeAcres;
+  const attestedTotal = attested?.refugeTotalAcres;
+  // A complete attestation on this order is the order's own refuge evidence and
+  // is evaluated directly so a stale, larger persisted value cannot admit a
+  // later short attestation. Without a complete attestation the gate falls back
+  // to refuge acreage persisted for this programme only.
+  const hasCompleteAttestation =
+    attestedAcres !== undefined && attestedTotal !== undefined;
+  const planted = plantedRefugeAcresForProduct(state, productId);
+  const persisted = hasCompleteAttestation
+    ? {}
+    : persistedRefugeAcres(state, productId, requirement.programmeId);
+  const acres = hasCompleteAttestation ? attestedAcres : persisted.acres;
+  const total = hasCompleteAttestation ? attestedTotal : persisted.totalAcres;
+  const ignoredArgs = hasCompleteAttestation
+    ? []
+    : [
+        ...(attestedAcres === undefined ? [] : ['refugeAcres']),
+        ...(attestedTotal === undefined ? [] : ['refugeTotalAcres']),
+      ];
   const common = {
     ...requirement,
     productId,
     refugeAcres: acres,
     refugeTotalAcres: total,
+    plantedRefugeAcres: planted.refugeAcres,
+    refugeSource: hasCompleteAttestation ? 'attested' : 'persisted',
     ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
   };
   if (
@@ -1300,7 +1719,7 @@ export function refugeOrderGate(
       data: {
         ...common,
         reason:
-          'persist refuge acres with order_input before ordering this seed',
+          'attest refuge acres (refugeAcres and refugeTotalAcres) with order_input before ordering this seed',
       },
     };
   }
@@ -1309,26 +1728,41 @@ export function refugeOrderGate(
     total,
     requirement.requiredRefugePct,
   );
-  return compliant
-    ? {
-        code: 'OK',
-        data: {
-          ...common,
-          required: true,
-          compliant,
-          ...(useAttestation ? { persistedViaAttestation: true } : {}),
-        },
-      }
-    : {
-        code: 'REFUGE_SHORTFALL',
-        data: {
-          ...common,
-          compliant,
-          requiredRefugePct: requirement.requiredRefugePct,
-          enablingTool: REFUGE_ENABLING_TOOL,
-          reason: 'refuge acres are below the programme requirement',
-        },
-      };
+  if (!compliant) {
+    return {
+      code: 'REFUGE_SHORTFALL',
+      data: {
+        ...common,
+        compliant,
+        requiredRefugePct: requirement.requiredRefugePct,
+        enablingTool: REFUGE_ENABLING_TOOL,
+        reason: 'refuge acres are below the programme requirement',
+      },
+    };
+  }
+  // A compliant-looking attestation is not evidence by itself: the refuge
+  // acres must exist as a planted non-host stand. Caller numbers with no
+  // planted cover behind them are ignored and echoed back.
+  if (hasCompleteAttestation && attestedAcres > planted.refugeAcres + 1e-9) {
+    return {
+      code: 'REFUGE_REQUIRED',
+      data: {
+        ...common,
+        refugeSource: 'unbacked_attestation',
+        ignoredArgs: ['refugeAcres', 'refugeTotalAcres'],
+        reason:
+          'no planted refuge field covers the attested refuge acres; plant a non-host refuge crop first',
+      },
+    };
+  }
+  return {
+    code: 'OK',
+    data: {
+      ...common,
+      required: true,
+      compliant,
+    },
+  };
 }
 
 /** Seed inventory request for an active plant work order. */
@@ -1414,6 +1848,42 @@ function seedInventoryForPlantOrder(
 }
 
 /**
+ * Published seed availability for a crop/unit so a readout can disclose the
+ * same on-hand quantity `requireSeedInventoryForPlantOrder` gates on before an
+ * agent calls `plant_field`. Owner: input market; Sync: shares the order
+ * inventory authority.
+ */
+export function seedAvailabilityForCrop(
+  state: FarmState,
+  request: {
+    readonly cropId: string;
+    readonly seedUnit?: string;
+    readonly seedLotId?: string;
+    readonly varietyId?: string;
+  },
+): {
+  readonly productId: string;
+  readonly availableQuantity: number;
+} {
+  const supply = seedInventoryForPlantOrder(state, {
+    workOrderId: `observe-seed-availability-${request.cropId}`,
+    cropId: request.cropId,
+    seedUnits: 0,
+    ...(request.seedUnit === undefined ? {} : { seedUnit: request.seedUnit }),
+    ...(request.seedLotId === undefined
+      ? {}
+      : { seedLotId: request.seedLotId }),
+    ...(request.varietyId === undefined
+      ? {}
+      : { varietyId: request.varietyId }),
+  });
+  return {
+    productId: supply.productId,
+    availableQuantity: supply.availableQuantity,
+  };
+}
+
+/**
  * Gate an active plant order on real seed inventory. No provisional cost
  * estimate can stand in for seed the farm does not hold.
  */
@@ -1435,7 +1905,10 @@ export function requireSeedInventoryForPlantOrder(
   | {
       readonly state: FarmState;
       readonly ok: false;
-      readonly code: 'VALIDATION_ERROR' | 'INSUFFICIENT_INVENTORY';
+      readonly code:
+        | 'VALIDATION_ERROR'
+        | 'INSUFFICIENT_INVENTORY'
+        | 'LICENSE_REQUIRED';
       readonly data: unknown;
     } {
   if (
@@ -1456,6 +1929,26 @@ export function requireSeedInventoryForPlantOrder(
     };
   }
   const supply = seedInventoryForPlantOrder(state, request);
+  // Saving patented trait seed is a licence breach for every matched lot, not
+  // only an explicitly named one: an auto-selected unlicensed lot must not be
+  // consumed silently.
+  const unlicensed = supply.lots.find(
+    (lot) => lot.seedLot?.traitLicensed === false,
+  );
+  if (unlicensed !== undefined) {
+    return {
+      state,
+      ok: false,
+      code: 'LICENSE_REQUIRED',
+      data: {
+        workOrderId: request.workOrderId,
+        seedLotId: unlicensed.id,
+        productId: supply.productId,
+        reason: 'saving patented trait seed is a licence breach',
+        enablingTool: 'relicense_seed',
+      },
+    };
+  }
   if (supply.availableQuantity + 1e-9 < request.seedUnits) {
     return {
       state,
@@ -1511,6 +2004,7 @@ export function consumeSeedInventoryForPlantOrder(
   const takenIds = new Set(lots.map((lot) => lot.id));
   let remaining = request.seedUnits;
   let valueCents = 0;
+  const takenLots: SeedConsumptionLotRecord[] = [];
   const inventory = state.inventory
     .map((lot) => {
       if (!takenIds.has(lot.id) || remaining <= 1e-9) return lot;
@@ -1521,6 +2015,7 @@ export function consumeSeedInventoryForPlantOrder(
           : Math.round((lot.valueCents * take) / lot.quantity);
       valueCents += value;
       remaining -= take;
+      takenLots.push({ lot, quantity: take, valueCents: value });
       return {
         ...lot,
         quantity: Math.max(0, lot.quantity - take),
@@ -1528,6 +2023,16 @@ export function consumeSeedInventoryForPlantOrder(
       };
     })
     .filter((lot) => lot.quantity > 1e-9);
+  const priorSettlements =
+    state.extendedSystems?.inputMarketSeedConsumption?.settlements ?? [];
+  const settlement: SeedConsumptionSettlementRecord = {
+    workOrderId: request.workOrderId,
+    productId: seedProductIdForCrop(request.cropId),
+    quantity: request.seedUnits,
+    valueCents,
+    lots: takenLots,
+    creditAccount: 'inventory',
+  };
   return {
     state: {
       ...state,
@@ -1536,6 +2041,7 @@ export function consumeSeedInventoryForPlantOrder(
         ...state.extendedSystems,
         inputMarketSeedConsumption: {
           workOrderIds: [...consumedIds, request.workOrderId],
+          settlements: [...priorSettlements, settlement],
         },
       },
     },
@@ -1548,6 +2054,160 @@ export function consumeSeedInventoryForPlantOrder(
       seedSource: 'inventory',
     },
   };
+}
+
+/**
+ * Reverses a planting seed settlement when the order is cancelled before any
+ * field effect lands. Restores the exact consumed lot fragments and posts the
+ * balanced reversing entry, then clears the work-order id so a later bind can
+ * consume seed again.
+ */
+export function reverseSeedSettlementForWorkOrder(
+  state: FarmState,
+  workOrderId: string,
+): {
+  readonly state: FarmState;
+  readonly reversed: boolean;
+  readonly valueCents: number;
+} {
+  const order = state.workOrders.find(
+    (candidate) => candidate.id === workOrderId,
+  );
+  if (order === undefined || order.effectData?.kind !== 'plant_crop') {
+    return { state, reversed: false, valueCents: 0 };
+  }
+  const effect = order.effectData;
+  if (effect.seedSettled !== true) {
+    return { state, reversed: false, valueCents: 0 };
+  }
+  // Only an order that has not worked the field yet gets the seed back; a
+  // partially worked order keeps the consumed seed (no partial refunds).
+  if (order.progressPct > 0 || (order.lastProgressHours ?? 0) > 0) {
+    return { state, reversed: false, valueCents: 0 };
+  }
+  const seam = state.extendedSystems?.inputMarketSeedConsumption;
+  const settlement = seam?.settlements?.find(
+    (candidate) => candidate.workOrderId === workOrderId,
+  );
+  const reversalMemo = `Seed settlement reversed (work order ${workOrderId})`;
+  const alreadyPosted = state.ledger.postings.some(
+    (posting) => posting.memo === reversalMemo,
+  );
+  let inventory = state.inventory;
+  let valueCents = settlement?.valueCents ?? 0;
+  let creditAccount: 'inventory' | 'cash' =
+    settlement?.creditAccount ?? 'inventory';
+  if (settlement !== undefined && settlement.lots.length > 0) {
+    for (const fragment of settlement.lots) {
+      const existingIndex = inventory.findIndex(
+        (lot) => lot.id === fragment.lot.id,
+      );
+      if (existingIndex >= 0) {
+        inventory = inventory.map((lot, index) =>
+          index === existingIndex
+            ? {
+                ...lot,
+                quantity: lot.quantity + fragment.quantity,
+                valueCents: lot.valueCents + fragment.valueCents,
+              }
+            : lot,
+        );
+      } else {
+        inventory = [
+          ...inventory,
+          {
+            ...fragment.lot,
+            quantity: fragment.quantity,
+            valueCents: fragment.valueCents,
+          },
+        ];
+      }
+    }
+  } else {
+    // Legacy states recorded only the work-order id: recreate a seed lot from
+    // the order's own booking snapshot so the farm is not left short.
+    valueCents = Math.max(0, effect.seedExpenseCents ?? 0);
+    creditAccount =
+      effect.seedInventoryRequired === true ? 'inventory' : 'cash';
+    if (effect.seedInventoryRequired !== false) {
+      inventory = [
+        ...inventory,
+        {
+          id: effect.seedLotId ?? `seed-reversal-${workOrderId}`,
+          productId: seedProductIdForCrop(effect.cropId),
+          quantity: effect.seedUnits,
+          unit: effect.seedUnit,
+          valueCents,
+          ...(effect.seedLotId === undefined
+            ? {}
+            : { seedLotId: effect.seedLotId }),
+        },
+      ];
+    }
+  }
+  const ledger =
+    !alreadyPosted && valueCents > 0
+      ? postLedgerEntry(state.ledger, state.clock, reversalMemo, [
+          {
+            accountId: creditAccount === 'inventory' ? 'inventory' : 'cash',
+            direction: 'debit',
+            amountCents: valueCents,
+          },
+          {
+            accountId: 'seed',
+            direction: 'credit',
+            amountCents: valueCents,
+          },
+        ])
+      : state.ledger;
+  const remainingIds = (seam?.workOrderIds ?? []).filter(
+    (id) => id !== workOrderId,
+  );
+  const remainingSettlements = (seam?.settlements ?? []).filter(
+    (candidate) => candidate.workOrderId !== workOrderId,
+  );
+  return {
+    state: {
+      ...state,
+      inventory,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      workOrders: state.workOrders.map((candidate) =>
+        candidate.id === workOrderId &&
+        candidate.effectData?.kind === 'plant_crop'
+          ? {
+              ...candidate,
+              effectData: { ...candidate.effectData, seedSettled: false },
+            }
+          : candidate,
+      ),
+      extendedSystems: {
+        ...state.extendedSystems,
+        inputMarketSeedConsumption: {
+          workOrderIds: remainingIds,
+          ...(remainingSettlements.length === 0
+            ? {}
+            : { settlements: remainingSettlements }),
+        },
+      },
+    },
+    reversed: true,
+    valueCents,
+  };
+}
+
+/** Reverses any seed settlement on cancelled/failed orders at zero progress. */
+export function reverseCancelledSeedSettlements(state: FarmState): FarmState {
+  let next = state;
+  for (const order of state.workOrders) {
+    if (order.status !== 'cancelled' && order.status !== 'failed') continue;
+    const result = reverseSeedSettlementForWorkOrder(next, order.id);
+    next = result.state;
+  }
+  return next;
 }
 
 /** One shortage alert raised for an active plant order with no real seed. */

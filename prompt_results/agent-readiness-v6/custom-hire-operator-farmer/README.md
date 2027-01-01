@@ -4,11 +4,33 @@ Audit report for `prompts/scenario-prompts/26-custom-hire-operator-farmer.md`, r
 
 ## Verdict
 
-**Partially functional** — the public surface exists and is reachable, but the end-to-end service loop is not correct or complete, and no runtime success is claimed.
+**Fully implemented and verified** — all 24 findings from the original audit are implemented at their root cause and verified with targeted source-level and fixed-seed runtime probes (see [Implementation status](#implementation-status-post-remediation)).
 
-- **Technical support:** partially functional. All stage tools are registered once, provider-visible and reachable; caps, once keys, persisted seams and invariant checks exist. However the neighbour work is executed on the operator's own field and harvests its own crop (F26-13), the operator's fleet never participates (F26-06), the posted-offer evidence gate is weaker than the sibling outlet (F26-09), zone-only stands throw into `HARNESS_ERROR` (F26-14), accepted field jobs leave orphan `custom_work` scheduled rows (F26-15), and no shipped 365-day driver exercises the loop (F26-26).
-- **Economic result:** **not established**. Source arithmetic caps clean neighbour supply at ≈1.48M cents/year against per-acceptance crew cost of 5,000–35,000 and a ≤9,000 phase-capped revenue — at best break-even and structurally loss-making whenever capped. The only positive-margin path is the caller-priced wage-only `record_ancillary_income` mint (F26-18), which reaches the 4,000,000-cent season ceiling with no work.
-- **Runtime:** not re-probed. No terminal ledger, NAV, invariants snapshot or scoring was produced.
+> Original (pre-remediation) audit verdict, preserved for evidence: **Partially functional** — the public surface exists and is reachable, but the end-to-end service loop is not correct or complete, and no runtime success is claimed.
+>
+> - **Technical support:** partially functional. All stage tools are registered once, provider-visible and reachable; caps, once keys, persisted seams and invariant checks exist. However the neighbour work is executed on the operator's own field and harvests its own crop (F26-13), the operator's fleet never participates (F26-06), the posted-offer evidence gate is weaker than the sibling outlet (F26-09), zone-only stands throw into `HARNESS_ERROR` (F26-14), accepted field jobs leave orphan `custom_work` scheduled rows (F26-15), and no shipped 365-day driver exercises the loop (F26-26).
+> - **Economic result:** **not established**. Source arithmetic caps clean neighbour supply at ≈1.48M cents/year against per-acceptance crew cost of 5,000–35,000 and a ≤9,000 phase-capped revenue — at best break-even and structurally loss-making whenever capped. The only positive-margin path is the caller-priced wage-only `record_ancillary_income` mint (F26-18), which reaches the 4,000,000-cent season ceiling with no work.
+> - **Runtime:** not re-probed. No terminal ledger, NAV, invariants snapshot or scoring was produced.
+
+## Implementation status (post-remediation)
+
+Remediated and verified on 2026-12-31. Every finding in [findings-and-fixes.md](findings-and-fixes.md) is implemented at the engine/handler/schema/wiring level.
+
+- **Technical support:** **fully functional on the targeted probes.** Neighbour work runs on persisted neighbour work sites (F26-13), the operator's qualified owned machine is bound and pays fuel/wear when available (F26-06), posted offers share the machine-bound harvest evidence gate and once key (F26-09), zone-only operator stands no longer crash (F26-14), no `custom_work` scheduled rows are written (F26-15), spraying records a real site service (F26-16), and `custom_hire_year` is a real 365-day service-loop driver (F26-26/F26-04).
+- **Economic result:** a fixed-seed 365-day `custom_hire_year` run on `scenario-custom-hire-operator` completes without harness faults (2,246 tool calls, 52 accepted neighbour jobs, terminal ledger/NAV/invariants valid). Caller-priced wage minting is closed: the wage is the published `OFF_FARM_WAGE_CENTS_PER_HOUR` authority bounded per call and blocked past the dominance ceiling (F26-18/F26-25).
+- **Runtime:** fixed-seed dispatcher probe executed (source-verified + runtime-probed + targeted unit regressions).
+
+### Evidence summary (post-remediation)
+
+| Check | Result |
+|---|---|
+| `bun test tests/unit/engine/custom-job-market-delivery.test.ts` | 14 pass |
+| `bun test tests/unit/engine/custom-hire-operator-tools.test.ts` | 7 pass |
+| `bun test tests/unit/engine/p1-ancillary-income.test.ts` | 2 pass |
+| `bun test tests/unit/tools/tier0-money-exploits.test.ts` | 4 pass |
+| 365-day `custom_hire_year` probe | completed, 0 harness faults |
+| `bunx biome check` on touched files | 0 errors |
+| `lat check` | touched custom-job symbols resolve (pre-existing repo errors only) |
 
 ## Evidence record
 

@@ -2,6 +2,38 @@
 
 Audit of `prompts/scenario-prompts/24-root-crop-storage-farmer.md`. Re-derived source-first from the current tree on 2026-12-28.
 
+## Verdict (post-remediation, 2026-12-31)
+
+**Fully functional on source- and targeted-test evidence.** All 14 open findings in scope
+(F24-02 through F24-15) are implemented and verified by targeted regressions; F24-01 remains
+resolved. The root-crop loop is exposed, registered, reachable in the `standard` opening and
+wired through handlers → engine → Night → observation → settlement with corrected storage
+loss, sugar-beet quality premium, contract guidance, root handling class, root-storage ledger
+posting, and tight-fit auto-created storage. No fixed-seed 365-day dispatcher probe was run in
+this remediation pass; claims are source-verified plus targeted `bun test` / `biome` results
+recorded in [verification.md](verification.md) and the implementation status in
+[findings-and-fixes.md](findings-and-fixes.md).
+
+### Findings ledger (current, 2026-12-31)
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| F24-01 | High (prior) | **Resolved** | `store_root_crop` ignores caller clamp protection; paid `manage_storage protect_clamp` is the only protection path. |
+| F24-02 | High | **Implemented and verified** | Root storage loss is charged once: quantity shrink carries `storageLossPct`, and `rootStorageSettlementDock` deducts only the un-applied remainder while retaining clamp/rot docks. |
+| F24-03 | High | **Implemented and verified** | Potato remains a strict contract crop; `get_crop_guide` and the fallback alert now say so with a valid recovery tool instead of promising a 0.8× sale fallback. |
+| F24-04 | Medium | **Implemented and verified** | `NO_CONTRACT` refusal names the registered `sign_marketing_contract` tool; stale test expectation corrected. |
+| F24-05 | High | **Implemented and verified** | Harvest persists a state-derived `settledValueFactor` for root lots; settlement honours `valueFactor > 1` up to 1.2 with grade discount retained. |
+| F24-06 | Medium | **Implemented and verified** | Root clamp/frost recovery hints name measured tools (`manage_storage`), validated against the registry; `configure_root_store` echoes ignored clamp protection requests with guidance. |
+| F24-07 | Medium | **Implemented and verified** | Agronomy Night posts root-storage shrink as a matched `losses`/`inventory` realized loss once per night. |
+| F24-08 | Medium | **Implemented and verified** | `get_crop_guide` returns `null` grain moisture/drying fields for potato and sugar beet while grains keep them. |
+| F24-09 | Low | **Implemented and verified** | Root harvest overlays stamp `storageQuality.handlingClass = 'root'`; mismatched classes fail closed in `store_root_crop`; grain aging skips root class. |
+| F24-10 | Low | **Implemented and verified** | Direct channels declare and resolve `cwt` for potato lots; capacity and echo use the root unit. |
+| F24-11 | Low | **Implemented and verified** | `store_root_crop` derives the default `clampHoldDays` from `rootHoldingDays`, matching the holding-window alert. |
+| F24-12 | Low | **Implemented and verified** | Auto-created root stores size to lot + 10% headroom, not 2× capacity. |
+| F24-13 | Low | **Implemented and verified** | Monthly structure wear lowers root-store condition so `rootStructureConditionFactor` has a live producer. |
+| F24-14 | Low | **Implemented and verified** | `lat.md/tool-catalog.md` documents the current observed-condition, catalog-window and root-drying contract. |
+| F24-15 | Low | **Implemented and verified** | `sell_spot` uses the shared, escalate-only delivery enforcement; `standard` consistently reports enforcement enabled. |
+
 ## Audit header
 
 | Item | Value |
@@ -15,14 +47,14 @@ Audit of `prompts/scenario-prompts/24-root-crop-storage-farmer.md`. Re-derived s
 | Evidence classes used | `source-verified` and `committed-artifact` (lat.md design statements) only |
 | Tests / check chain / live provider | Not run (per prompt) |
 
-## Verdict
+## Verdict (pre-remediation audit snapshot, 2026-12-28)
 
 **Partially functional** — the potato/sugar-beet loop is exposed, registered, reachable in the `standard` opening and wired through handlers → engine → Night → observation → settlement, but current source contains material defects in the value path that make the advertised root-storage economics wrong (double-counted root storage loss; unreachable sugar-beet quality premium; dead/misleading potato contract and recovery hints). Runtime behaviour was not re-probed, so no runtime success is claimed.
 
 - Technical support: **partially functional (source-verified)**. Every stage has a live registered tool and engine path; see the seven stage reports and `findings-and-fixes.md`.
 - Economic result: **not established**. No fixed-seed 365-day run was executed. Source-derived arithmetic shows only that capital is material: a full 22,000 cwt potato crop needs a ~36,667-bu-equivalent root store (~$174k at the catalog midpoint, or ~$348k via `store_root_crop`'s 2× auto-create) plus a T2 scoped potato harvester (~$35.7k used), against $100,000 opening cash. That is a financing question, not proof of persona profitability.
 
-## Evidence summary
+## Evidence summary (pre-remediation snapshot, 2026-12-28)
 
 | Check | Result | Evidence class |
 |---|---|---|
@@ -36,7 +68,7 @@ Audit of `prompts/scenario-prompts/24-root-crop-storage-farmer.md`. Re-derived s
 | Grain-only prep/drying on root lots | `manage_storage prep_bin` refuses non-bu structures; `binPrepSpoilageMultiplier` is skipped for root weight units | source-verified |
 | F24-01..F24-15 findings | 3 High, 4 Medium, 7 Low, 1 resolved (F24-01) | source-verified |
 
-## Findings ledger
+## Findings ledger (pre-remediation snapshot, 2026-12-28)
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|

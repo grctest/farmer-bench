@@ -59,3 +59,11 @@ basis persist once; verify a rejected purchase leaves no basis or ledger residue
 **Partially functional.** Purchase basis recording and land gain treatment are
 consistent and reject cleanly. Equipment and structure disposals cannot reach the
 capital-gain path, and the §179 basis is never consumed across years.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-01 (year-scoped basis), TAX-AF-04 (machine sale memo uses persisted id; basis
+retired after Night classification; alias-aware holding period), TAX-AF-10 (structures
+record basis on build; build memo prefixes handled by `recordPurchaseBasesFromLedger`)
+and TAX-AF-11 are implemented and verified. Stage verdict now:
+**Fully functional (technical)**.

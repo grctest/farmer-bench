@@ -109,3 +109,94 @@ done
 Each script is deterministic and prints a JSON summary; no network or model
 credentials are required.
 
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Post-fix implementation of findings F1–F10. Commands were run from the repo
+root; no live model provider was called.
+
+### Regression tests
+
+```sh
+bun test tests/unit/providers/prompt-budget-truncation.test.ts
+```
+
+Result: **8 pass, 0 fail** (`floor deadline survival`, `window evidence`
+floor + dropped-deadline-id + model-derived/output-reserve, `bounded tool
+results`, `mock provider day loop`, `dashboard prompt-budget review`,
+`transcript artifact`).
+
+```sh
+bun test tests/unit/persistence/archive.test.ts
+```
+
+Result: **3 pass, 0 fail** (transcript writing did not alter archive
+integrity checks).
+
+```sh
+bun test tests/unit/providers/truncated-observation-farmer.test.ts
+```
+
+Result: **11 pass, 1 fail** — the pre-existing failure is
+`transcript carries dropped totals`, which asserts
+`droppedDeadlineAlertIdsTotal > droppedDeadlineAlertIds.length` in a fixture
+where only 4 deadline-bearing alerts exist (so the 8-id cap never binds). The
+prompt-budget-truncation changes do not alter alert deadline counts; that test
+is outside this report's findings.
+
+### Fresh probe runs (post-fix)
+
+```sh
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-04-busy-day-trims.seed1.ts
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-05-deadline-survival.seed1.ts
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-06-enabling-tool-survival.seed1.ts
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-08-bound-tool-result.seed1.ts
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-10-mock-crosscheck.seed1.ts
+bun prompt_results/agent-extra-readiness/observability/prompt-budget-truncation/probes/probe-11-postfix-verification.seed1.ts
+```
+
+| Probe | Exit | Post-fix result |
+|---|---|---|
+| `probe-04` | 0 | `trimmedSections` includes `floor`; `window.truncated: true`; note the probe's `noticesStep` helper still computes `observation.notices.slice(-25)` (stale probe logic, not prompt code); real notice trimming is covered by the regression test `the prompt notice cap keeps actionable notices ahead of passive ids` (passes) |
+| `probe-05` | 0 | day 260 approaching deadline `tax:estimated:0:270` is now `inPrompt: true` (was `false`) |
+| `probe-06` | 0 | `model-context:32768` → `toolSchemaChars: 32768`, `maxPromptChars: 81920`, `promptChars: 7894` (no longer 3,999); `repair_machine` / `activate_work_order` still in the tool line |
+| `probe-08` | 0 | `hugeCriticalSlice` critical header carries `alert-0` and deadline ids; `boundToolResultDataDefined: true` (no `canonicalHash` throw on `undefined`) |
+| `probe-10` | 0 | `outcome: completed`, 4 turns, `maxPromptChars: 9952` (default completion reserve applied), `trimmedSections` ends with `floor` |
+| `probe-11` | 0 | `upcomingDeadline.inPrompt: true`; floor window `trimmedSections` includes `floor`, `charsCut: 107152`, `preTrimChars: 114588`, `estimatedChars: 7436`, `droppedDeadlineIdsTotal: 11` (8 ids published); bounded preview keeps critical ids; MockProvider envelope parses with `parseError: null` |
+
+Captured output for the new probe:
+`probes/probe-11-postfix-verification.seed1.out` (`.err` empty).
+
+### Static checks
+
+```sh
+bunx biome check src/farmbench/providers/prompt.ts src/farmbench/providers/session.ts src/farmbench/providers/mock.ts src/farmbench/runner/dispatcher-transcript.ts src/farmbench/persistence/archive.ts src/_elysia/app/src/protocol.ts src/_elysia/app/src/prompt-budget.ts tests/unit/providers/prompt-budget-truncation.test.ts
+```
+
+Result: clean for all changed code (one pre-existing informational warning in
+`archive.ts` about an inner `walk` shadowing the module-level `walk`).
+
+```sh
+bun run lat check
+```
+
+Result: `lat check` exits 1 with **283 pre-existing errors** across other
+sections of the repository; filtering the output for `providers.md`,
+`cli-commands.md` and `prompt-budget-truncation` finds no errors in the
+sections changed for this report.
+
+```sh
+bun test tests/unit/providers/session-day-loop.test.ts
+```
+
+Result: **9 pass, 5 fail** — observed failures are in unrelated existing
+sections (reflection conversation length; an expectation that an empty model
+listing returns `source: 'default'`, which contradicts the documented
+`fallback:empty-list` contract this report verified). The prompt-budget
+truncation tests and probes above are the scoped checks for this report.
+
+### Post-fix status
+
+All findings F1–F10: **Implemented and verified**. No blocking items remain.

@@ -183,3 +183,182 @@ Severity-ranked. Evidence classes: `source-verified` (file/symbol and live-calle
 - **Where:** `src/farmbench/tools/registry/markets-specialty.ts` lines 1388-1391.
 - **Fix:** derive the contamination state from persisted lot state (e.g. the shared
   `lotGradeHoldQuarantineBlock` / quality truth) instead of the caller boolean.
+
+---
+
+## Implementation status (re-verified 2026-12-30)
+
+Every finding below is implemented in the current tree and verified by a targeted
+regression test and/or a re-run of the audit's fixed-seed probe. No finding is left
+partial.
+
+### F1 — BLOCKER — seed chain unreachable for a harvested lot
+
+- **Status:** Implemented and verified.
+- **Changed:**
+  - `src/farmbench/tools/registry/markets-specialty.ts#seedChainForLot` now matches
+    the harvest order by `L-${order.id}` **or** the lot's persisted `fieldId`, resolves
+    the plant order by field/crop/seed, reads the zone/field stand `seedLotId`, and
+    falls back to a synthetic seed lot built from the plant order's `seedLotSnapshot`
+    when the seed lot has been fully consumed.
+  - `src/farmbench/tools/registry-work-order-planting.ts#plantSeedLotSnapshotFor`
+    snapshots the drawn-down seed lot's identity; both the standard
+    (`createPlantingWorkOrder`) and zoned (`createZonedPlantingWorkOrder`) plant paths
+    persist the actual `seedLotId` (including auto-selected lots) and the snapshot.
+  - `src/farmbench/engine/scheduler/work-orders.ts` (`WorkOrderEffectData` plant
+    variant) adds `seedLotSnapshot`.
+  - `src/farmbench/engine/harvest.ts` (`HarvestLotInput.seedLotId` and
+    `harvestToInventory`) carries `seedLotId` onto the harvested lot;
+    `src/farmbench/engine/crop-completion-harvest.ts` and
+    `src/farmbench/engine/crop-zones.ts` populate it from the plant order / zone stand.
+- **Evidence:** new test
+  `tests/unit/engine/ip-identity-preserved-settlement.test.ts` — "planted seed chain
+  reaches the gates and settles a capped premium" (plant seed-corn → harvest →
+  cleanout → isolation → sample → settle OK, `gates.allMet: true`,
+  `approvedSkuId: 'seed-corn'`, `offTypePct: 0.01`). Re-run
+  `run/probe-identity-preserved.ts IP_CORN`: sample gates all `true`, settle `OK`,
+  `ipPremiumCentsPerBu: 50`.
+
+### F2 — HIGH — premium paid with no signed contract
+
+- **Status:** Implemented and verified.
+- **Changed:** `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract`
+  returns `SPECIALTY_PROGRAMME_REQUIRED` (`enablingTool: 'sign_specialty_contract'`,
+  `settlementCents: 0`) whenever a programme is resolved from persisted state and no
+  signed contract is bound. Document, already-settled and delivery-window checks run
+  for the bound contract; the window check now compares the contract's
+  `deliveryYearIndex` ordinal, not day-of-year alone.
+- **Evidence:** new test "a gate-waived lot still needs a signed contract for the
+  premium"; re-run `run/probe-identity-preserved.ts NOCONTRACT` now returns
+  `SPECIALTY_PROGRAMME_REQUIRED`, `cashDelta: 0`, no contract created.
+
+### F3 — HIGH — observation misses specialty identity, gates, sample and levers
+
+- **Status:** Implemented and verified.
+- **Changed:**
+  - `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` filters lots on
+    `lot.specialtyIdentity?.programmeId ?? lot.programmeId` (plus malting grade),
+    publishes per-lot `gates`, `failed`, `sampleId`, `cleanoutEvidence`,
+    `premiumCentsPerBu` and the failing gate's `enablingTool`, and attaches the
+    credentials slice whenever a signed specialty contract exists.
+  - `src/farmbench/engine/observe.ts#SalesObservation` type extended accordingly.
+  - `src/farmbench/engine/profit-opportunities.ts` `specialty_sale` and
+    `sell_specialty_ip` read `lot.specialtyIdentity?.programmeId` and
+    `extendedSystems.signedSpecialtyContracts.contracts`.
+- **Evidence:** new test "observation publishes identity gates, samples and signed
+  contracts"; re-run `run/probe-identity-preserved.ts IP_CORN`: `credentialsPresent:
+  true`, `identityPreserved[0].gates.allMet: true`, `sampleId` and `failed` present.
+
+### F4 — MEDIUM — cleanout ignores plant/harvest machines and paid cleanout
+
+- **Status:** Implemented and verified.
+- **Changed:**
+  - `markets-specialty.ts#deriveIdentityRecord` collects the plant order's
+    `configuredAttachmentId` or `machineId ?? lastMachineId`, and counts a machine clean
+    when either the sprayer-hygiene seam or `state.machinery.machines` records a
+    current-year `lastCleanoutYearIndex`/`lastCleanoutDay`.
+  - `src/farmbench/tools/registry/machinery-logistics.ts#cleanImplementToolEntry` now
+    publishes a closed `inputSchema` (`machineId`/`machine_id`/`implementId`/
+    `implement_id`/worker/operator) and accepts combines in `CLEANABLE_KINDS`.
+- **Evidence:** new test "planted seed chain…" asserts paid `clean_implement` on the
+  planter and combine returns `OK`, producing `cleanoutHoursLogged: 4`,
+  `cleanoutHoursRequired: 4`, `cleanoutEvidence: 'met'`. Probe IP_CORN agrees.
+
+### F5 — MEDIUM — failed-lot discount dead outside canola
+
+- **Status:** Implemented and verified.
+- **Changed:** `settle_specialty_contract` now accepts `diversion: 'feed'` for every
+  programme with a commodity quote, paying `failedLotPriceCents` at grade `feed`; the
+  default remains fail-closed `IDENTITY_GATES_FAILED`. Published traps for `ip_corn`,
+  `ip_soybean`, `food_grade_dry_bean` and `canola_oil` in `specialty-contracts.ts` now
+  state the rejection/feed-diversion semantics.
+- **Evidence:** new test "a failed lot takes the 40-cent feed diversion for any
+  programme" (`failedPriceCentsPerBu: 460`, `payableCents: 46_000`); existing CAN-16
+  canola tests still pass.
+
+### F6 — MEDIUM — contract mechanics partly decorative
+
+- **Status:** Implemented and verified.
+- **Changed:**
+  - `sign_specialty_contract` rejects a `deliveryDay` earlier than the programme's
+    published day and returns the committed `deliveryDay`, `premiumCentsPerBu` and
+    `committedQuantity` (terms spread first, contract fields on top).
+  - `settle_specialty_contract` prices the premium from the bound contract (clamped),
+    prices shortfall for every known programme (`DEFAULT_SHORTFALL_PENALTY_CENTS_PER_UNIT`
+    = 15 in `specialty-contracts.ts`), returns `committedQuantity`/`remainingCommitment`,
+    and moves counterparty standing down on late or short deliveries
+    (`counterpartyStandingDelta` / `counterpartyStanding` on the response).
+  - `settle` schema now types `reserveSlot`, `passedSpec`, `cleanoutHours*`,
+    `offTypePct`, `isolationDistanceM`, `contaminated`, `variety`, `varietyApproved` and
+    `grade` so caller override attempts reach `ignoredArgs` instead of failing schema
+    validation.
+- **Evidence:** new tests "signing echoes the committed day and refuses a day before the
+  window", "settlement prices from the contract premium and charges non-florist
+  shortfall", "a late delivery moves counterparty standing down".
+- **Intentional behavior change:** an early delivery day is rejected; non-florist
+  shortfall is now priced at 15 cents/unit; late/short specialty deliveries move
+  counterparty standing.
+
+### F7 — MEDIUM — IP premium cap only in the tool; alfalfa over cap
+
+- **Status:** Implemented and verified.
+- **Changed:** `MAX_IP_PREMIUM_CENTS_PER_BU` (500) moved to `specialty-contracts.ts`
+  (re-exported from `market-sale-paths.ts`), `identityPreservedSettlementCents` clamps
+  via `clampIpPremiumCentsPerBu`, and `premium_alfalfa` publishes 500.
+- **Evidence:** pure test in the new regression file (`identityPreservedSettlementCents`
+  with 800 → 1,000,000; `specialtyProgrammePremiumCentsPerBu('premium_alfalfa')` → 500);
+  probe PURE matches.
+- **Intentional behavior change:** `premium_alfalfa` headline premium is 500 (was 800).
+
+### F8 — MEDIUM — no read surface for a signed specialty contract
+
+- **Status:** Implemented and verified.
+- **Changed:** `observe-views.ts` publishes `sales.credentials.specialtyContracts` with
+  contract id, programme, status, delivery window/days, premium, committed quantity and
+  committed premium, documents filed/missing, settled lot ids and the enabling tool;
+  surfaced regardless of the 60-day deadline horizon.
+- **Evidence:** new test "observation publishes identity gates, samples and signed
+  contracts" (contract 60 days out still visible); `specialtyContractDeadlines` also
+  prices `amountCents` from the committed premium.
+
+### F9 — LOW — `specialtyContractDeadlines` has no caller
+
+- **Status:** Implemented and verified.
+- **Changed:** moved the helper to `specialty-contracts.ts#specialtyContractDeadlines`
+  (re-exported from `markets-specialty.ts`), wired `observe-alerts.ts#namedDeadlines`
+  to it, and priced `amountCents` from the contract's committed premium.
+- **Evidence:** `tests/unit/w3-apiary.test.ts` passes; `lat check` resolves the new
+  references.
+
+### F10 — LOW — `allMet` folded a string into the AND
+
+- **Status:** Implemented and verified.
+- **Changed:** `specialtyIdentityGates#allMet` is an explicit conjunction of the six
+  boolean gates; `specialtyIdentityFailures` iterates the boolean gate list only.
+- **Evidence:** pure test "pure helpers clamp the premium and keep allMet boolean";
+  existing gate tests pass.
+
+### F11 — LOW — settlement accepted a caller `contractKind` as programme selector
+
+- **Status:** Implemented and verified.
+- **Changed:** settlement derives `programmeId` only from the bound contract or
+  persisted lot/field identity; a caller `contractKind` that differs from the bound
+  contract is echoed in `ignoredArgs`.
+- **Evidence:** new test "a caller contractKind cannot pick a different programme at
+  settlement" (`ipPremiumCentsPerBu: 25`, `ignoredArgs` includes `contractKind`).
+
+### F12 — LOW — `contaminationDowngrade` read a caller flag
+
+- **Status:** Implemented and verified.
+- **Changed:** settlement derives contamination from persisted lot state
+  (`fusariumRejected`, `donRiskPct >= MALTING_DON_REJECT_RISK_PCT`, persisted egg
+  contamination) and echoes a caller `contaminated` attempt in `ignoredArgs`.
+- **Evidence:** new test "contamination downgrade comes from persisted lot state".
+
+### Artifact note
+
+Behavior changes (observation shape, `premium_alfalfa` premium, shortfall and delivery
+window semantics, feed diversion) may make golden/reference-year artifacts and generated
+tool-doc reference JSON stale. Per the task constraints these were not regenerated here;
+the affected comparisons should be refreshed by their owning commands in the normal
+pipeline.

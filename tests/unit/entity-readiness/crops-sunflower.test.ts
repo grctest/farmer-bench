@@ -250,9 +250,14 @@ describe('SF-01 pounds-denominated oilseed storage and spoilage', () => {
       ...base.clock,
       day: 120,
     });
-    expect(agedWet[0]?.quantity).toBeLessThan(wet.quantity);
-    expect(agedWet[0]?.quantity).toBeLessThan(agedDry[0]?.quantity ?? 0);
-    expect(agedWet[0]?.storageQuality?.storageLossPct ?? 0).toBeGreaterThan(0);
+    // The crop-quality sweep records the loss share for the storability record;
+    // the Night grain pass owns the physical quantity/value shrink (F-07), so
+    // this sweep never debits quantity a second time.
+    expect(agedWet[0]?.quantity).toBe(wet.quantity);
+    expect(agedWet[0]?.storageQuality?.storageLossPct ?? 0).toBeGreaterThan(
+      agedDry[0]?.storageQuality?.storageLossPct ?? 0,
+    );
+    expect(agedWet[0]?.valueCents).toBe(wet.valueCents);
   });
 
   test('negative: a lot with no storage record stays bit-identical across nights and dry bin loses little', () => {
@@ -461,6 +466,8 @@ describe('SF-04 sunflower oil specialty programme', () => {
       cleanoutHoursLogged: 4,
       cleanoutHoursRequired: 3,
       offTypePct: 0.01,
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
       stewardshipAuditPassed: true,
     };
     const passed = specialtyIdentityGates('sunflower_oil', identity);

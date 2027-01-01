@@ -83,3 +83,73 @@ bun test tests/unit/runner/dispatcher-tool-matrix.test.ts
 ## What was not modified
 
 No files under `src/`, `tests/`, catalogs, config, or `lat.md/` were modified. Only this report folder and its `probes/` were written.
+
+## Post-implementation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench`. Original probe outputs (`probes/*.seed1.out`) were left untouched; fresh outputs are stored as `probes/*.seed1.after.out`.
+
+### Regression test (new)
+
+```
+bun test tests/unit/runner/locks-deadlines-dryrun.test.ts
+```
+
+Result: **7 pass, 0 fail** (26 assertions). Covers: `buildObservation` `phaseLocks` projection; known-tool 3-strike lock payload (`lockedUntilPhase === clearingPhase === "afternoon"`, `expectedRecoveryTick: 1`) and clearing on `end_phase`; `lay_up_machine` faithful dry run; `advance_one_day` dry-run refusal; `deliver_to_coop` admitted preview; `set_tax_election` `NO_BASIS` domain code; single `DRY_RUN_DOMAINS` identity.
+
+### Existing focused tests touched
+
+```
+bun test tests/unit/runner/dry-run-safety.test.ts tests/unit/tools/registry-contract-parity.test.ts
+```
+- `dry-run-safety.test.ts`: 1 pass.
+- `registry-contract-parity.test.ts`: 6 pass, 0 fail (3,283 assertions) — dry-run schema/validation parity holds for every registered tool.
+
+```
+bun test tests/unit/runner/dispatcher-tool-matrix.test.ts -t "dry_run previews leave farm state untouched"
+```
+- 1 pass, 0 fail (437 assertions) — previously failed at `set_tax_election` with `HARNESS_ERROR`.
+
+```
+bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts tests/unit/runner/m6-hardening.test.ts
+```
+- 17 pass, 1 fail. The single failure (`m6-hardening.test.ts` "a rejected final-round call closes the phase...") is unrelated: `start_work_order` on seed `round-budget-failure-test` returns `PRECONDITION_FAILED / WORK_WINDOW_CLOSED / SMOKE_RESTRICTED`, confirmed by a standalone seed-1 probe. All lock-related tests pass.
+
+```
+bun test tests/unit/entity-readiness/equipment-grain-truck-25t.test.ts
+```
+- 17 pass, 1 fail. The touched GT-008 `lay_up_machine` dry-run test passes. The one failure (`GT-001 ... zero-bushel haul ...` expects 0, received 6.3) is unrelated pre-existing expectation drift.
+
+### Typed check
+
+```
+timeout 180 bunx tsc --noEmit -p tsconfig.locks-dryrun-check.json
+```
+- Timed out at 180 s (exit 124) in this environment; recorded as environment-limited. No type errors were reported before timeout.
+
+### Lint / format
+
+```
+bunx biome check <touched files>
+```
+- Format and import-order errors fixed on the touched files; only pre-existing warnings remain (shadowed locals, unused imports in `machinery-logistics.ts`, one informational ternary in `registry.ts`).
+
+### Fresh probe runs (`seed: "1"`)
+
+| Probe | Command | Result |
+|---|---|---|
+| Locks | `bun prompt_results/.../probes/probe-locks.seed1.ts > probes/probe-locks.seed1.after.out` | `lockedUntilPhase: "afternoon"`, `clearingPhase: "afternoon"`, `expectedRecoveryTick: 1`; state unchanged across failures; lock clears after `end_phase` |
+| Dry run | `bun prompt_results/.../probes/probe-dry-run.seed1.ts > probes/probe-dry-run.seed1.after.out` | 539 tools, 370 admitted, 370 advertised, `mismatches: []`; `deliverToCoopRegistryAcceptsDryRun: true`; `lay_up_machine` preview `OK` with `stateChanged:true` and real preview changes while live hash unchanged; `advance_one_day` dry run `VALIDATION_ERROR` at `/dry_run`; `restUntilFitPresent:false` |
+| Observation | `bun prompt_results/.../probes/probe-observation.seed1.ts > probes/probe-observation.seed1.after.out` | `get_observation` carries `deadlines` and `phaseLocks` matching telemetry; direct `buildObservation(state)` still omits session-scoped locks unless `phaseLocks` is supplied via the new option |
+
+Note: the probes' `hire_worker` mutation step now hits an unrelated schema validation error (`role: "field"` no longer accepted by the current schema); this does not affect the lock/deadline/dry-run assertions above.
+
+### Limitation
+
+A full 365-day live dispatcher year was still not run (environment cost). The reference-year artifact remains legacy and was not regenerated; the dedicated seed-1 operations scenario now provides year-independent evidence for the locks/deadlines/dry-run lens.
+
+### lat.md check
+
+```
+timeout 120 lat check
+```
+Ran after updating `lat.md/tools.md` and `lat.md/tool-domains.md`. It reports 293 pre-existing repository-wide errors (broken links/dangling test specs elsewhere); the two edited files contain no new errors. The only link broken by the edit (`registry.ts#DRY_RUN_DOMAINS`) was repointed to its new canonical owner `input-schema-fallbacks.ts#DRY_RUN_DOMAINS`, reducing the count from 294 to 293.

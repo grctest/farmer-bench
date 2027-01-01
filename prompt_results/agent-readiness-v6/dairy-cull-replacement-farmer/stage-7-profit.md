@@ -1,5 +1,7 @@
 # Stage 7 — Profit
 
+> **Post-remediation status (2026-12-31):** the DC-03 outlet price inversion is fixed; `cull_livestock` and `manage_livestock action=sell` now share the class-curve quote. The audit below is retained as the pre-remediation snapshot.
+
 Compare disciplined, overholding, overpaying and gate-blocked turnover through
 milk, cull receipts, replacement cost, inventory/receivables, cash and NAV.
 

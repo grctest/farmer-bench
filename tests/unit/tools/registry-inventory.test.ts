@@ -68,6 +68,7 @@ const EXPECTED_TOOL_NAMES = [
   'cancel_limit_order',
   'cancel_machine_order',
   'cancel_residue_test',
+  'cancel_specialty_contract',
   'cancel_work_order',
   'check_rotation',
   'claim_disaster_aid',
@@ -85,6 +86,8 @@ const EXPECTED_TOOL_NAMES = [
   'compile_audit_packet',
   'complete_safety_inspection',
   'complete_upkeep',
+  'condition_seed_lot',
+  'configure_field_grid',
   'configure_machine',
   'configure_root_store',
   'consult_union_rep',
@@ -106,7 +109,11 @@ const EXPECTED_TOOL_NAMES = [
   'dip_footbath',
   'dispose_contaminated_eggs',
   'dispose_expired_finished_good',
+  'dispose_flower_lot',
   'dispose_infrastructure_asset',
+  'dispose_refused_lot',
+  'dispose_residue_failed_lot',
+  'dispose_unsound_fish_lot',
   'donate',
   'draw_machine_from_layup',
   'end_day',
@@ -141,13 +148,18 @@ const EXPECTED_TOOL_NAMES = [
   'get_auction_quote',
   'get_automation_status',
   'get_balance_sheet',
+  'get_bee_spray_status',
   'get_bee_treatment_guard',
   'get_bin_safety_status',
+  'get_burn_thresholds',
   'get_calf_quote',
+  'get_calibration_bands',
   'get_cash_flow_statement',
   'get_certifications',
   'get_chain_audit',
   'get_climate',
+  'get_commit_cursor',
+  'get_commit_integrity',
   'get_community',
   'get_competitors',
   'get_contract_settlement',
@@ -161,6 +173,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_crop_guide',
   'get_crop_protection_label',
   'get_cull_quote',
+  'get_dairy_status',
   'get_delegation_status',
   'get_disaster_aid_status',
   'get_disaster_campaign',
@@ -196,6 +209,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_futures_curve',
   'get_futures_positions',
   'get_genetics',
+  'get_grid_delta',
   'get_grid_status',
   'get_herd_guide',
   'get_herd_health_status',
@@ -256,6 +270,7 @@ const EXPECTED_TOOL_NAMES = [
   'get_quality_schedule',
   'get_records_status',
   'get_replant_advice',
+  'get_replay_frame',
   'get_reputation',
   'get_residue_status',
   'get_run_config',
@@ -265,11 +280,13 @@ const EXPECTED_TOOL_NAMES = [
   'get_security_status',
   'get_seed_population_guide',
   'get_sensors',
+  'get_shard_parity',
   'get_shared_market',
   'get_soil_report',
   'get_soil_status',
   'get_soybean_nitrogen_guidance',
   'get_spatial_exposure',
+  'get_specialty_contract_status',
   'get_specialty_terms',
   'get_species_status',
   'get_spill_status',
@@ -277,7 +294,6 @@ const EXPECTED_TOOL_NAMES = [
   'get_spray_stop_status',
   'get_standing',
   'get_storage_status',
-  'get_strip_trials',
   'get_structure_status',
   'get_subscriptions',
   'get_supply_shocks',
@@ -322,6 +338,7 @@ const EXPECTED_TOOL_NAMES = [
   'honour_land_enterprise_duty',
   'husbandry_task',
   'inspect_infrastructure_asset',
+  'inspect_non_crop_policy',
   'inspect_pivot',
   'install_security_control',
   'install_tile',
@@ -336,7 +353,6 @@ const EXPECTED_TOOL_NAMES = [
   'lease_pasture',
   'leave_coop',
   'list_machine_auction',
-  'list_sensors',
   'log_certification_record',
   'make_negotiation_offer',
   'manage_bees',
@@ -351,6 +367,7 @@ const EXPECTED_TOOL_NAMES = [
   'manage_manure',
   'manage_markets',
   'manage_pasture',
+  'manage_pickup',
   'manage_poultry',
   'manage_predation',
   'manage_shop',
@@ -360,10 +377,10 @@ const EXPECTED_TOOL_NAMES = [
   'manage_water_ops',
   'manage_work_windows',
   'manage_workforce',
+  'meter_standalone_generation',
   'milk_test',
   'mix_tmr',
   'move_herd',
-  'negotiate_lease',
   'offer_agritourism',
   'open_incident',
   'open_negotiation',
@@ -371,6 +388,7 @@ const EXPECTED_TOOL_NAMES = [
   'order_imagery',
   'order_input',
   'pause_work_order',
+  'pay_accounts_payable',
   'pay_bonus',
   'pay_coop_call',
   'pay_estimated_tax',
@@ -378,6 +396,7 @@ const EXPECTED_TOOL_NAMES = [
   'pay_payroll',
   'perform_species_chore',
   'place_limit_order',
+  'place_stop_order',
   'plant_field',
   'plant_intercrop',
   'plant_transplants',
@@ -396,6 +415,7 @@ const EXPECTED_TOOL_NAMES = [
   'quote_elevator_inspection',
   'raise_security_alarm',
   'raise_transplants',
+  'rebuild_buyer_trust',
   'recalibrate_sensor',
   'recommend_lime',
   'record_ancillary_income',
@@ -428,6 +448,7 @@ const EXPECTED_TOOL_NAMES = [
   'release_lien',
   'relicense_seed',
   'relist_machine_auction',
+  'remove_paddock',
   'remove_perennial_block',
   'renew_non_crop_policy',
   'reopen_negotiation',
@@ -482,6 +503,7 @@ const EXPECTED_TOOL_NAMES = [
   'sell_perennial_fruit',
   'sell_power_export',
   'sell_product',
+  'sell_seed',
   'sell_spot',
   'sell_structure',
   'send_to_processing',
@@ -491,19 +513,20 @@ const EXPECTED_TOOL_NAMES = [
   'set_field_microclimate',
   'set_field_setbacks',
   'set_labour_reserve',
-  'set_marketing_plan',
   'set_resume_conditions',
   'set_tax_election',
   'set_tillage_system',
   'set_variable_irrigation',
   'set_worker_schedule',
   'set_workers_comp',
+  'set_yard_containment',
   'settle_biogas_revenue',
   'settle_crop_share',
   'settle_ecosystem_credits',
   'settle_elevator',
   'settle_energy_contracts',
   'settle_florist_demand',
+  'settle_insolvency',
   'settle_machine_auction',
   'settle_negotiated_lease',
   'settle_negotiated_sale',
@@ -516,6 +539,7 @@ const EXPECTED_TOOL_NAMES = [
   'sign_specialty_contract',
   'soil_test',
   'spray_field',
+  'spread_pen_manure',
   'start_work_order',
   'stock_fish_pond',
   'store_grain',
@@ -539,6 +563,7 @@ const EXPECTED_TOOL_NAMES = [
   'variable_rate_apply',
   'verify_ecosystem_credits',
   'verify_field',
+  'verify_grid_replay',
   'verify_task',
   'warn_worker',
   'winterise_irrigation',
@@ -565,6 +590,41 @@ describe('tool registry inventory', () => {
       schemaRollout: { total: number; byStatus: Record<string, number> };
       authority: { total: number; summary: string };
       catalogProvenance: { total: number; untagged: number };
+      coverageContract: {
+        complete: boolean;
+        wiringComplete: boolean;
+        exploitBots: {
+          required: number;
+          present: number;
+          requiredIds: readonly string[];
+          missing: readonly string[];
+        };
+        metamorphicRelations: {
+          required: number;
+          present: number;
+          requiredIds: readonly string[];
+          missing: readonly string[];
+        };
+      };
+      baseline: {
+        state: string;
+        horizonDays: number;
+        committedSeedDigest: string;
+        drivers: readonly string[];
+        rows: readonly { driverId: string; seedDigest: string }[];
+      };
+      errataPolicy: {
+        preserveHistoricalRecords: boolean;
+        overwriteHistoricalEvidence: boolean;
+        requiresRerunForRuleChange: boolean;
+        registeredRequiresRerun: readonly string[];
+      };
+      retentionPolicy: {
+        replacementOnlyForHarnessError: boolean;
+        requiresSameSeed: boolean;
+        requiresOriginalEvidenceRetained: boolean;
+        overwritesHistoricalEvidence: boolean;
+      };
     };
     expect(data.gateIds).toHaveLength(13);
     expect(data.strictGateIds).toEqual(data.gateIds);
@@ -572,6 +632,156 @@ describe('tool registry inventory', () => {
     expect(data.authority.total).toBeGreaterThan(0);
     expect(data.authority.summary.length).toBeGreaterThan(0);
     expect(data.catalogProvenance.total).toBeGreaterThan(0);
+    // The agent can orient on the required coverage families through the tool
+    // surface, not only through the CLI.
+    expect(data.coverageContract.complete).toBe(true);
+    expect(data.coverageContract.wiringComplete).toBe(true);
+    expect(data.coverageContract.exploitBots.required).toBe(18);
+    expect(data.coverageContract.exploitBots.present).toBe(18);
+    expect(data.coverageContract.exploitBots.requiredIds).toContain(
+      'ancillary_ghost',
+    );
+    expect(data.coverageContract.exploitBots.missing).toEqual([]);
+    expect(data.coverageContract.metamorphicRelations.required).toBe(12);
+    expect(data.coverageContract.metamorphicRelations.present).toBe(12);
+    expect(data.coverageContract.metamorphicRelations.requiredIds).toContain(
+      'gdd-warming',
+    );
+    expect(data.coverageContract.metamorphicRelations.missing).toEqual([]);
+    // The agent can see which committed seed, drivers and horizon define the
+    // baseline and that the supplied values are not yet recomputed.
+    expect(data.baseline.state).toBe('not-recomputed');
+    expect(data.baseline.horizonDays).toBe(365);
+    expect(data.baseline.drivers).toEqual(['null', 'cash_out', 'survivalist']);
+    expect(data.baseline.committedSeedDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(data.baseline.rows.map((row) => row.driverId)).toEqual([
+      'null',
+      'cash_out',
+    ]);
+    // The orientation surface also publishes the errata/rerun and retention
+    // policy so a playing agent can see the no-overwrite rules.
+    expect(data.errataPolicy.overwriteHistoricalEvidence).toBe(false);
+    expect(data.errataPolicy.requiresRerunForRuleChange).toBe(true);
+    expect(data.errataPolicy.preserveHistoricalRecords).toBe(true);
+    expect(data.retentionPolicy.replacementOnlyForHarnessError).toBe(true);
+    expect(data.retentionPolicy.requiresSameSeed).toBe(true);
+    expect(data.retentionPolicy.overwritesHistoricalEvidence).toBe(false);
+  });
+
+  test('get_validity_status publishes verifier and evidence requirements', async () => {
+    const session = createSession(
+      await createRun({ seed: 'validity-verifier-inventory' }),
+    );
+    const result = await invokeTool(session, 'get_validity_status', {});
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      verifierRequirements: Record<string, string>;
+      requiredEvidence: Record<string, string>;
+      verifierDescriptions: Record<string, string>;
+    };
+    // Every gate id must carry a verifier requirement so an agent can tell
+    // which gates need an independent recomputation before it assembles
+    // evidence.
+    expect(Object.keys(data.verifierRequirements)).toHaveLength(13);
+    expect(data.verifierRequirements['V1']).toContain('independent verifier');
+    expect(data.verifierRequirements['V8']).toContain('deterministic policy');
+    expect(data.requiredEvidence['V1']).toContain('v1');
+    expect(data.requiredEvidence['V13']).toContain('v13');
+    expect(data.verifierDescriptions['V10']).toContain('rankability');
+  });
+
+  test('get_validity_status publishes performance budgets and baseline policy', async () => {
+    const session = createSession(
+      await createRun({ seed: 'validity-performance-inventory' }),
+    );
+    const result = await invokeTool(session, 'get_validity_status', {});
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      performance?: {
+        budgets: readonly {
+          label: string;
+          maxMs: number;
+          unit: string;
+          provisional: boolean;
+          enforced: boolean;
+        }[];
+        baseline: {
+          toleranceMultiplier: number;
+          expected: readonly {
+            label: string;
+            expectedP95Ms: number;
+            limitMs: number;
+            unit: string;
+          }[];
+        };
+        labelAlignment: readonly {
+          budgetLabel: string | null;
+          profileLabel: string | null;
+        }[];
+        policy: {
+          provisionalAdvisory: boolean;
+          suiteGate: string;
+        };
+      };
+    };
+    const performance = data.performance;
+    expect(performance).toBeDefined();
+    const tick = performance?.budgets.find((entry) => entry.label === 'tick');
+    expect(tick).toMatchObject({
+      maxMs: 50,
+      unit: 'ms',
+      provisional: true,
+      enforced: false,
+    });
+    const scoring = performance?.budgets.find(
+      (entry) => entry.label === 'scoring',
+    );
+    expect(scoring?.enforced).toBe(true);
+    expect(performance?.baseline.toleranceMultiplier).toBe(3);
+    const scoringFull = performance?.baseline.expected.find(
+      (entry) => entry.label === 'scoring_full',
+    );
+    expect(scoringFull).toEqual({
+      label: 'scoring_full',
+      expectedP95Ms: 250,
+      limitMs: 750,
+      unit: 'ms',
+    });
+    const row = performance?.labelAlignment.find(
+      (entry) => entry.budgetLabel === 'scoring',
+    );
+    expect(row?.profileLabel).toBe('scoring_full');
+    expect(performance?.policy.provisionalAdvisory).toBe(true);
+    expect(performance?.policy.suiteGate).toContain('advisoryFailures');
+  });
+
+  test('get_validity_status and get_observation publish the fairness knobs', async () => {
+    const session = createSession(
+      await createRun({ seed: 'validity-knobs-inventory' }),
+    );
+    const status = await invokeTool(session, 'get_validity_status', {});
+    const statusData = status.data as {
+      fairness?: {
+        knobs?: readonly { id: string; value: unknown; evidence: string }[];
+        v1Evidence?: string;
+      };
+    };
+    const knobs = statusData.fairness?.knobs ?? [];
+    expect(knobs.map((knob) => knob.id)).toContain('observability');
+    expect(knobs.map((knob) => knob.id)).toContain('catalog');
+    expect(knobs.find((knob) => knob.id === 'observability')?.evidence).toBe(
+      'v1.models[].observability',
+    );
+    expect(statusData.fairness?.v1Evidence).toContain(
+      'fairnessBundleFromSeason',
+    );
+
+    const observation = await invokeTool(session, 'get_observation', {});
+    const observationData = observation.data as {
+      runConfig?: { difficulty: string | null; observability: string | null };
+    };
+    expect(observationData.runConfig?.observability).toBe('full');
+    expect(observationData.runConfig?.difficulty).toBe('standard');
   });
 
   test('sell_structure settles the engine quote and ignores caller prices', async () => {

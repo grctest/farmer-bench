@@ -1,41 +1,41 @@
 {
   "seed": "1",
   "policy": {
-    "version": "farmbench-scoring-v4",
-    "liveHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
-    "recomputedLiveHash": "17d63881635abad436da1bcf93ed4fb09615028eb666ee7e26e0062a97b88ecb",
+    "version": "farmbench-scoring-v6",
+    "liveHash": "d673a526d8085badfa00c21be5dc649f4b2d393156c6a485e9c6b7798326e447",
+    "recomputedLiveHash": "d673a526d8085badfa00c21be5dc649f4b2d393156c6a485e9c6b7798326e447",
     "liveHashMatches": true,
-    "simulatedNextVersionHash": "de6494279dd64730f3174935ef8e9d54e5950ee9ce55857ffac10f2183933986",
+    "simulatedNextVersionHash": "9cdc64b2f523b34690f73b2b8504d00a698efc26eaa542d0a963792a91edae46",
     "nextVersionDiffers": true
   },
   "sealing": {
-    "liveSealedFingerprint": "fde94d019d8258c221445a822ec45c2efeea2544fb3d0d4d6b453491c493033f",
-    "nextVersionSealedFingerprint": "5e56e554d404af7251f961ca15023eb3f93e30fa163350f49610781b416b6813",
+    "liveSealedFingerprint": "b05cd9b5d9d200188002ac6687e3f3ce6cbe7ba2eb36a216011a5e10c9e46830",
+    "nextVersionSealedFingerprint": "39be2f4c1c55af9986eb9e9ce8e9a4520941ab636db029887cd45b31786a321c",
     "fingerprintsDiffer": true,
     "nextVersionSealedVerify": "passed",
-    "nextVersionProvenanceScoringHash": "de6494279dd64730f3174935ef8e9d54e5950ee9ce55857ffac10f2183933986",
+    "nextVersionProvenanceScoringHash": "9cdc64b2f523b34690f73b2b8504d00a698efc26eaa542d0a963792a91edae46",
     "legacyRecordVerifiesUnderNewPolicyBecauseLocalCheckOnly": true
   },
   "portableSeal": {
-    "livePortableHash": "ee480dd882cb853053e6d3d69a795f55ef20cd3529bc69a58a34de1711d324b9",
-    "nextBuildPortableHash": "ee480dd882cb853053e6d3d69a795f55ef20cd3529bc69a58a34de1711d324b9",
+    "livePortableHash": "bfe2d61cfaf386d7641d1a0e02ddadccd2874f8e403241e75cb48b7fee83caf8",
+    "nextBuildPortableHash": "bfe2d61cfaf386d7641d1a0e02ddadccd2874f8e403241e75cb48b7fee83caf8",
     "portableHashAlwaysUsesLiveScoringHash": true,
     "liveMatches": true,
-    "simulatedOldBuildDeclaredSeal": "92c9081fe36e85e6264fb3c8d3136b57a4f54983fc67b41e7eb16b1e7f0258b4",
+    "simulatedOldBuildDeclaredSeal": "c1682b4bca9e5b7ad235b2c29de4840688ec04b583f8c10ab3a1681eeb7f8795",
     "simulatedOldBuildDeclaredSealMatches": false
   },
   "v1FairnessGate": {
     "liveScoringHash": {
       "id": "V1",
       "name": "Deterministic fairness",
-      "pass": true,
-      "evidence": "1 models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=true"
+      "pass": false,
+      "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=true (verifier present); fairness=mismatch; models=1; pinHashesPresent=false; runKnobsPinned=true; mismatches=none; stanceSeparable=true"
     },
     "simulatedNextScoringHash": {
       "id": "V1",
       "name": "Deterministic fairness",
       "pass": false,
-      "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=false (verifier present); fairness=match; models=1; runKnobsPinned=true; mismatches=none; stanceSeparable=true"
+      "evidence": "commitment present=true; commitmentVerified=true (verifier present); rulesBound=true (verifier present); scoringBound=false (verifier present); fairness=mismatch; models=1; pinHashesPresent=false; runKnobsPinned=true; mismatches=none; stanceSeparable=true"
     }
   }
 }

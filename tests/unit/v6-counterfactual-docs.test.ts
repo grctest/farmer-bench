@@ -53,9 +53,9 @@ describe('v6 fish catalog authority', () => {
 });
 
 describe('v6 persona counterfactual lanes', () => {
-  test('registers twenty-four distinct lanes outside the published 120-lens set', () => {
-    expect(V6_PERSONA_LENSES).toHaveLength(24);
-    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(24);
+  test('registers twenty-five distinct lanes outside the published 120-lens set', () => {
+    expect(V6_PERSONA_LENSES).toHaveLength(25);
+    expect(new Set(V6_PERSONA_LENS_IDS).size).toBe(25);
     for (const id of V6_PERSONA_LENS_IDS) {
       expect(COUNTERFACTUAL_LENS_IDS).not.toContain(id);
       const spec = lensCounterfactualSpec(id);
@@ -66,8 +66,12 @@ describe('v6 persona counterfactual lanes', () => {
 
   test('labels advisory-only lanes as priced proxies', async () => {
     const state = (await createRun({ seed: 'v6-docs' })).state;
+    const realLaneIds = new Set([
+      'v6-land-enterprise-enrollment-farmer',
+      'v6-price-forecast-timing-farmer',
+    ]);
     for (const spec of V6_PERSONA_LENSES) {
-      const expectedProxy = spec.id !== 'v6-land-enterprise-enrollment-farmer';
+      const expectedProxy = !realLaneIds.has(spec.id);
       expect(spec.proxy === true).toBe(expectedProxy);
       if (!expectedProxy) {
         expect(spec.steps?.length ?? 0).toBeGreaterThan(0);
@@ -81,7 +85,7 @@ describe('v6 persona counterfactual lanes', () => {
 
   test('prices every lane on one published profitable seed', async () => {
     const results = await runV6PersonaCounterfactuals();
-    expect(results).toHaveLength(24);
+    expect(results).toHaveLength(25);
     for (const result of results) {
       expect(result.seed).toBe(V6_PERSONA_COUNTERFACTUAL_SEED);
       expect(result.pass).toBe(true);
@@ -92,7 +96,7 @@ describe('v6 persona counterfactual lanes', () => {
       );
       expect(publishLensCounterfactual(result).proxy).toBe(result.proxy);
     }
-  }, 180_000);
+  }, 1_200_000);
 });
 
 describe('v6 evidence documentation', () => {

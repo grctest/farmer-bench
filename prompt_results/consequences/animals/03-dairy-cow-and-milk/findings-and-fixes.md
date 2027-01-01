@@ -133,3 +133,39 @@ Re-derived in this pass from the current `src/` and `lat.md/` tree. Evidence cla
 ## Regression-pair coverage
 
 Every finding above carries a positive and a negative regression invocation with exact public calls, state assertions and ledger/NAV assertions. Runtime execution is out of scope for this pass (no fixed-seed dispatcher probe authorized) — see `verification.md`.
+
+## Implementation status
+
+All thirteen findings were re-checked against the current tree and implemented; every one is verified by the new end-to-end regression suite `tests/unit/engine/dairy-consequences.test.ts` (25 tests) plus the targeted entity-readiness suites listed in `verification.md`.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| H1 | High | Implemented and verified | `engine/state/storage-state.ts` (`InventoryLotState` milk gate snapshot fields); `engine/dairy-operations.ts#carryMilkGateSnapshotToLots`; `tools/livestock/registry-livestock.ts` collect lot snapshot; `tools/livestock/registry-livestock-sales.ts#livestockProductGateBlock` + orphan fallback; `tools/registry/animal-care.ts#removeHead` and pickup removal carry snapshot | `dairy-consequences.test.ts` H1 block (hold survives cull; expired hold settles) |
+| H2 | High | Implemented and verified | `engine/livestock-tick-helpers.ts#productUnitsPerHead` (removed accrual dump factor); `tools/livestock/registry-livestock.ts` collect no longer shrinks a partial-dump lot; `tools/livestock/registry-livestock-sales.ts` keeps the single sale-time haircut | `dairy-consequences.test.ts` H2 block (6 C settles 0.6; 9 C refuses) and `equipment-bulk-milk-tank.test.ts` BT-10 |
+| H3 | High | Implemented and verified | collect already passed `MILK_SCC_THRESHOLDS.limit`; `engine/livestock-cohorts.ts#dairyPerCow` default aligned from 400 to `MILK_SCC_THRESHOLDS.limit` | `dairy-consequences.test.ts` H3 block (600 collects, 760 dumps, per-cow default) |
+| H4 | High | Implemented and verified | `engine/dairy-operations.ts#headWeightedTankTempC` now returns the unclamped hottest herd; collect reads `bulkTankObservation` over all dairy herds; `lat.md/livestock-systems.md` updated | `dairy-consequences.test.ts` H4 block (1-head 12 C + 39 cool heads; cool herd sees warm sibling) |
+| M1 | Medium | Implemented and verified | `tools/livestock/registry-livestock-sales.ts` spoilage age from oldest unsold lot `origin` (falls back to `lastMilkDay`) | `dairy-consequences.test.ts` M1 block (old origin spoils; same-day is 0) |
+| M2 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts` herd-mode `requestedCows = herd.head`; per-round session release preserved per NEW-01 | `dairy-consequences.test.ts` M2 block (40-head over 6 stalls refused; 6-head fits) and `enh-parlor-sessions.test.ts` |
+| M3 | Medium | Implemented and verified | `tools/livestock/registry-livestock.ts` collect stamps `productSpill`/`quarantined` from `herd.productSpillSourceId`; `tools/registry/animal-care.ts` `clean_spill` clears lot quarantine and source id | `dairy-consequences.test.ts` M3 block (new lot quarantined; clean_spill clears; clean herd unquarantined) |
+| M4 | Medium | Implemented and verified | `engine/value-added-processing.ts#processValueAddedBatch` carries source `netPriceMultiplier`; `tools/registry/markets.ts#sellFinishedGoodLot` and `tools/registry/market-channels.ts` apply it | `dairy-consequences.test.ts` M4 block (discounted cheese sale < full) |
+| M5 | Medium | Implemented and verified | `engine/observe-alerts.ts#enterpriseAlerts` emits `dairy:<id>:scc_mastitis` at SCC > 250 or mastitis > 0 | `dairy-consequences.test.ts` M5 block (SCC 300 alert; clean none) |
+| M6 | Medium | Implemented and verified | `engine/livestock.ts#updateLivestock` uses `milkResponseToFeedKg` for dairy production sufficiency | `dairy-consequences.test.ts` M6 block (feed shortfall scales units; full ration preserved) |
+| M7 | Medium | Implemented and verified | `engine/species-husbandry.ts#applyDairyFireConsequences` (bounded head loss, parlor/tank fire damage, milk-lot quarantine); `tools/registry/animal-care.ts` `repair_fire` clears quarantine | `dairy-consequences.test.ts` M7 block |
+| L1 | Low | Implemented and verified | `engine/dairy-operations.ts#MILK_SCREEN_FEE_CENTS`; `tools/livestock/registry-livestock.ts#milkScreenLivestock` posts one fee per herd-phase and returns `costCents` | `dairy-consequences.test.ts` L1 block (fee charged; repeat refused; clear opens collect; caller negative refused) |
+| L2 | Low | Implemented and verified | New standalone `get_dairy_status` read tool (phase `'*'`, prerequisite `livestock`) in `tools/registry/animal-care.ts`; shared `dairyStatusData` helper; registry-inventory test updated | `dairy-consequences.test.ts` L2 block (phase `'*'`; night read returns dumpShare; `manage_dairy` remains `M/A/E`) |
+
+### Intentional behaviour changes
+
+- `headWeightedTankTempC` now returns an unclamped maximum across commingled herds (was a head-weighted mean).
+- A warm 4–9 °C tank no longer reduces the collected lot quantity or posts a collect-time ledger loss; the single graded dump haircut is applied at sale. A ≥ 9 °C full dump still refuses at collect and posts the night dump loss.
+- `manage_livestock action=milk_screen` is now a paid lab screen (`MILK_SCREEN_FEE_CENTS = 1200`, once per herd phase).
+- `milkResponseToFeedKg` is now a live caller for dairy production in `updateLivestock`.
+- A fire incident on a dairy herd causes bounded head mortality, damages the bound tank/parlor, and quarantines the herd’s milk lots until `manage_dairy action=repair_fire`.
+
+### Stale tests corrected to the published contract
+
+- `tests/helper-wiring.test.ts` — mean 4.2 → hottest 9.
+- `tests/unit/entity-readiness/{animals-dairy-cow,equipment-bulk-milk-tank,equipment-milking-parlor}.test.ts`, `tests/shelf-life-schema.test.ts`, `tests/unit/engine/livestock-dairy-depth.test.ts`, `tests/unit/agent-readiness-v2-p2-crossfile.test.ts`, `tests/unit/equipfixes-dairy.test.ts`, `tests/unit/tools/wave-a-value-added.test.ts`, `tests/unit/wave2-scheduler-rotation.test.ts` — parlor stall fixtures for the herd-head capacity rule.
+- `tests/unit/engine/livestock-dairy-depth.test.ts` — SCC dump threshold 450 → 760.
+- `tests/unit/tools/wave-a-value-added.test.ts` — processed-good sale price includes the inherited milk quality multiplier.
+- `tests/unit/tools/registry-inventory.test.ts` — added the `get_dairy_status` tool name.

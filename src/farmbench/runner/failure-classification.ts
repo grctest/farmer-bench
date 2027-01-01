@@ -184,7 +184,14 @@ export function isNoActionResponse(
   return responseText === undefined || responseText.trim().length === 0;
 }
 
-/** Shared classify provider failure constant used across failure classification calculations. */
+/**
+ * Shared classify provider failure constant used across failure classification calculations.
+ *
+ * @intentional-unwired published alias of `classifyFailure` for provider-path
+ * callers; the live provider loop classifies through `classifyProviderError`
+ * and `providerAttribution` instead. Kept on the public surface for API
+ * compatibility and pinned by `failure-classification-aliases.test.ts`.
+ */
 export const classifyProviderFailure = classifyFailure;
 /** Shared failure class for attempt constant used across failure classification calculations. */
 export const failureClassForAttempt = classifyFailure;

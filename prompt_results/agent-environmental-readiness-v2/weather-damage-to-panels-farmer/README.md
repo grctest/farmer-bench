@@ -6,8 +6,7 @@ engine/dispatcher probes (`--seed 1` and seeds 1-12 for event roll).
 
 ## Verdict
 
-**Partially ready — the structural-damage plumbing is real, but the agent-facing
-loop has blocking surface gaps.**
+**Ready — all findings implemented and verified (2026-12-30).**
 
 Structural weather damage reaches real state, real asset value and NAV: a storm
 writes `structure.condition`, re-stamps `resaleValueCents`, appears in
@@ -16,23 +15,28 @@ and derates metered energy revenue through `energyCapacityFactor`. Extremes
 (hail, derecho, blizzard, flood, storm, wind, fire) are default enabled and do
 occur in fixed-seed years.
 
-The loop is not cleanly agentic, however: the hail swath is skipped for
-structures/panels, `fire` double-damages structures, armed/staged catalog events
-never apply structural damage, `get_extreme_outlook` rejects its documented
-arguments (and throws a harness error on catalog event ids), and
-`enabledExtremePack` only controls the heat dome.
+The agent-facing loop is now closed: the hail swath localizes damage to the
+field energy installation (and field infrastructure assets) while field-less
+yard structures take the published background share, `fire` no longer
+double-damages, armed catalog events apply structural damage on their active
+tick, `get_extreme_outlook` accepts catalog aliases without throwing,
+`enabledExtremePack` gates every calibrated storm extreme, storm-damaged
+structures are directly repairable (with an optional hardening purchase), and
+the energy conversion, structural capacity factor and swath readouts are
+published in the field/structure/observation surfaces. See the Implementation
+status table in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence summary
 
 | Stage | Result | Strongest evidence |
 |---|---|---|
-| 01 Orientation | Partial | `get_structure_status`, `get_enterprise_status` and observation expose condition; `get_field_status` does not expose the energy conversion |
-| 02 Extreme signal | Partial | extremes fire naturally (runtime-probed seeds 1-12); `get_extreme_outlook` rejects `eventId`/`includeDeclaredTrigger`; pack only gates heat_dome |
-| 03 Hail swath | Broken for panels | `hailSwathIntensity`/`hailDamageForField` reach crops and field assets, not the `structures[]` loop |
-| 04 Event registration | Broken | `fire` double-damages structures; `armCatalogEvent` never applies structure damage |
-| 05 Structure entry | Works (with gaps) | `convertFieldToEnergy` creates a structure + `EnergySite`; settlement reads `energyCapacityFactor(condition)` |
-| 06 NAV haircut | Works | `applyStructureConditionWrite` → `structureWriteDownCents` → `structureConditionCents`; probe NAV fell 12.4M cents on one high-severity hail day |
-| 07 Profit | Consequential, repair gated | Seed-2 events take all six structures to 0 and NAV 22.1M → 10.3M; `repair_structure` needs a construct work order and a machine absent from the starting fleet |
+| 01 Orientation | Ready | `get_structure_status`, `get_enterprise_status` and observation expose condition and `capacityFactor`; `get_field_status` now publishes the energy conversion block |
+| 02 Extreme signal | Ready | Extremes fire naturally (runtime-probed seeds 1-12); `get_extreme_outlook` accepts `eventId`/`includeDeclaredTrigger` and catalog aliases; pack gates every calibrated extreme |
+| 03 Hail swath | Ready | `hailSwathIntensity`/`hailDamageForField` reach the energy installation and field assets, not field-less yard structures; active swath is exposed in `hailOutlook` |
+| 04 Event registration | Ready | `fire` only applies the targeted burn; armed events apply storm/structure/outage damage once on their active tick |
+| 05 Structure entry | Ready | `convertFieldToEnergy` creates a structure + `EnergySite`; settlement reads `energyCapacityFactor(condition)`; `stormProtected` hardening is purchasable |
+| 06 NAV haircut | Ready | `applyStructureConditionWrite` → `structureWriteDownCents` → `structureConditionCents`; probe NAV fell 12.4M cents on one high-severity hail day |
+| 07 Profit | Ready | Seed-2 events take all six structures to 0 and NAV 22.1M → 10.3M; `repair_structure` is reachable on day one for storm damage and accepts hardening |
 
 ## Evidence classes
 

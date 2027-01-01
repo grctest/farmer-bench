@@ -222,3 +222,42 @@ when every failed zone is being replanted without `replant: true`.
 
 **Scope note:** no weather, physics or scoring constants were changed; the
 audit reports these seams as findings.
+
+## Implementation status (2026-12-30)
+
+All findings were implemented at the source seam and verified with targeted
+commands; no guard, schema or test was weakened.
+
+| ID | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`vernalizationStandReadout`, `get_field_status` zone rows, `get_zone_detail`); `src/farmbench/engine/observe-views.ts` (`vernalizationReadout`, top-level `vernalization`, field read) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — 3 F-01 tests pass (zone chill/hold, zone detail, observation list) |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry-types.ts#ToolInvocationContext`; `src/farmbench/runner/dispatcher.ts` (threads `horizonEndAbsoluteDay`); `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (bounded-horizon refusal); `src/farmbench/tools/harvest-gates.ts#harvestWindowBlock`; zoned read `harvestHorizonNotice` | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — bounded 365-day planting returns `OUTSIDE_HARVEST_WINDOW` + `season --days 730`; `bun test tests/unit/wheat-730d-replay.test.ts` — 3/3 pass |
+| F-03 | High | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#terminationAllowedForStand` (chilling-short vernalizing stand allowed; corn/mature still refused) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — F-03 test passes |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/observability.ts#get_crop_guide` (`requiredChillingHours`, `soilTempBandC`, `warmNightShare`) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — F-04 test passes |
+| F-05 | Medium | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts#warmWinterVernalizationLens` + `COUNTERFACTUAL_LENSES`; count expectations updated in `tests/unit/counterfactual-harness.test.ts` | Manual fixed-seed check on seed 3: careful NAV 23,519,460 c vs control 22,598,293 c (delta +921,167 c) |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#plantingWindowGradeCap`, `harvestQualityOverlay` (grade cap flows through both harvest settlement paths) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — F-06 tests pass (`US No. 2`/`US No. 3`) |
+| F-07 | Medium | Implemented and verified | `src/farmbench/engine/chill-photoperiod.ts#WARM_NIGHT_CHILL_SHARE` recalibrated `0.15 → 0.05`; `tests/unit/engine/enh-slice-06b.test.ts` and `tests/unit/engine/enh-zone-vernalization.test.ts` updated to the new share | `bun test tests/unit/engine/enh-slice-06b.test.ts` — 18/18 pass; F-07 test in readiness suite passes |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (gates `vernalizationFraction` on vernalizing stands); `src/farmbench/tools/registry/observability.ts` (`vernalizationStandReadout` gated) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — long-day barley has no `vernalizationFraction` |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (REPLANT_REQUIRED + economics on zoned/fanned failed stands) | `bun test tests/unit/engine/warm-winter-vernalization-readiness.test.ts` — F-09 test passes |
+
+### Intentional golden/reference deltas (not regenerated, per operator directive)
+
+- Adding the 121st `COUNTERFACTUAL_LENSES` entry changes the expected count in
+  `tests/unit/counterfactual-harness.test.ts` from 120 to 121 and the
+  environmental family count from 55 to 56. The committed reference artifact
+  `docs/reference/scripted-year-baseline.json` still carries the prior 120-lens
+  snapshot; regenerate it with the normal golden tooling before the next full
+  baseline refresh.
+- `WARM_NIGHT_CHILL_SHARE` moved from 0.15 to 0.05, an intentional calibration
+  change recorded here instead of rewriting historical probe `.out` evidence.
+
+### Pre-existing / unrelated failures observed during targeted runs
+
+- `tests/unit/engine/enh-zone-vernalization.test.ts` fails only on the pinned
+  zoned-corn stand hash (`44be...` vs `ae13...`); the vernalization assertions
+  pass. The change is in the concurrent shared-tree stand shape, not in the
+  warm-winter readouts.
+- `tests/unit/entity-readiness/crops-winter-wheat.test.ts` fails only WW-03
+  (Fusarium heading-window timing), unrelated to this report.
+- `tests/unit/final-equip-mulcher-baler.test.ts` fails the empty-zone zoned
+  terminate case, pre-existing outside this report's seams.

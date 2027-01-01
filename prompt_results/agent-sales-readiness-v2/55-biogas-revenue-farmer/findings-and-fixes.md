@@ -183,3 +183,52 @@ misleads the agent or breaks an advertised mechanic, **S3** polish/accuracy.
 - Digestate sale block: `byproductSaleGate` refuses digestate at owned sale
   paths (`settlement-guard.ts`, `market-channels.ts`, `markets-specialty.ts`,
   `market-system.ts`).
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current tree. Every finding is either
+implemented and verified by a test/probe, or noted as already fixed in the tree
+and re-verified. Original audit evidence above is unchanged.
+
+| Finding | Severity | Status | Files / symbols changed | Verification evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F1 | S1 | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#digesterNavDeltaCents`, `#buildDigester` | `tests/unit/biogas-sales-readiness.test.ts` (F1), `tests/unit/engine/enh-energy-lifecycle.test.ts`, `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`; `probes/probe-biogas-revenue.seed1.fixed.out` (`navDeltaMatchesAdvertised: true`) | Advertised `navDeltaCents` now equals the real build NAV move (−1,000,000); the future payment is published separately as `annualRevenueCents` (1,500,000). `SCALE_NOT_MET` also publishes `annualRevenueCents`. |
+| F2 | S1 | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#DIGESTER_ANNUAL_REVENUE_CENTS` (1,000,000 → 1,500,000) | `tests/unit/biogas-sales-readiness.test.ts` (F2: build + one season + exit leaves NAV > opening) | Flat annual biogas contract raised to 1,500,000c so one 365-day season clears capital, resale haircut and decommission. |
+| F3 | S2 | Implemented and verified | `src/farmbench/engine/observe.ts` (`Observation.diversified.digesterStatus`, type + projection) | `tests/unit/biogas-sales-readiness.test.ts` (F3); `probes/probe-biogas-revenue.seed1.fixed.out` (`orientationAfterBuild.digesterStatus`, `salesEnergyExport: null`) | Digester status now rides the unbudgeted `observation.diversified` block (installed, annualRevenueCents, settledThisYear, enablingTool, herd/feedstock gate) so sales-budget pruning cannot hide it. |
+| F4 | S2 | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`infrastructure.power.available`), `src/farmbench/engine/observe.ts` type | `tests/unit/biogas-sales-readiness.test.ts` (F4); probe `orientation.obsPower.available: true` | Observation always publishes power availability, even before a power seam exists. |
+| F5 | S2 | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts` (`opportunityAvailable` digester case, `totalHerdHead`, `OpportunityAvailabilityRow`), `src/farmbench/engine/observe.ts` (`FullOpportunityRow`) | `tests/unit/biogas-sales-readiness.test.ts` (F5); probe `profitLeversAt60Head` `{available:false, headShortfall:40, requiredHead:100, enablingTool:'buy_livestock'}` | `get_profit_levers` now uses the 100-head gate and publishes the head shortfall. |
+| F6 | S2 | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue`, `DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON`; `src/farmbench/tools/tool-codes.ts` (`INSUFFICIENT_FEEDSTOCK`); `src/farmbench/tools/registry/diversification.ts` (`get_enterprise_status`); `src/farmbench/engine/observe.ts` | `tests/unit/biogas-sales-readiness.test.ts` (F6/F8, F6 refusal); probe `settle.feedstockKg: 5500`, `herdManureKgAfter: 5500` | Settlement debits `head × 50 kg` from the herd manure pool via `removeManureFromPool`; short pools fail with `INSUFFICIENT_FEEDSTOCK`; the settlement tool and enterprise status publish feedstock numbers. |
+| F7 | S2 | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#applyDigestate`, `DIGESTATE_RATE_KG_PER_ACRE`, `DIGESTATE_KG_PER_HEAD_PER_SEASON` (10 → 25), `DIGESTATE_NITROGEN_KG_PER_KG`, `DIGESTATE_RESIDUE_KG_PER_KG`; `lat.md/enterprise-economics.md` | `tests/unit/biogas-sales-readiness.test.ts` (F7); probe `digestate` (`nitrogenKgHaDelta: 13`, residue 42) | Application is bounded by `500 kg/acre`, applies the available lot in one call, and converts mass per hectare. The old 40 kg / +3 kg N/ha dose is gone. |
+| F8 | S3 | Implemented and verified | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` (`revenueCents` = gross, `grossRevenueCents`, `netCashCents`, `digestateCostCents`), `src/farmbench/tools/registry/diversification.ts`; `lat.md/enterprise-economics.md` | `tests/energy-settlement.test.ts`, `tests/unit/final-finance-energy.test.ts`, `tests/unit/biogas-sales-readiness.test.ts` (F6/F8); probe `settle.netCashCents === cashDelta === 1491750` | The engine no longer reports a netted `revenueCents`; the tool no longer overwrites it. The paid coproduct cost basis is documented and published as `netCashCents`. |
+| F9 | S3 | Implemented and verified (already in tree) | `src/farmbench/engine/diversified-enterprises.ts#settleBiogasRevenue` (`NOT_DUE` before day 365), `src/farmbench/tools/registry/diversification.ts` (`settlementDueDay` uses `ENERGY_SETTLEMENT_DAYS`) | `tests/unit/biogas-sales-readiness.test.ts` (F9), `tests/unit/output-feeds-enterprise-fixes.test.ts`, `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` | Settlement is refused before day 365. The original probe's day-1 OK was stale relative to the current tree. |
+| F10 | S3 | Implemented and verified (already in tree) | `src/farmbench/engine/systems.ts#settleBiogasAtYearEndNight` (finance Night pass) | `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts` ("the year-end Night pass settles the biogas contract once", `BIOGAS_AUTO_SETTLED`) | A missed manual day-365 settlement is auto-settled by the year-end Night pass with a notice. |
+
+### Additional test updates
+
+- `tests/energy-settlement.test.ts`, `tests/unit/engine/enh-energy-lifecycle.test.ts`,
+  `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`,
+  `tests/unit/engine/diversified-enterprises.test.ts`,
+  `tests/unit/engine/p1-settlement-economy.test.ts`,
+  `tests/unit/engine/enh-energy-structure-sale.test.ts`,
+  `tests/unit/engine/v6-diversified-ancillary-fixes.test.ts`,
+  `tests/unit/output-feeds-enterprise-fixes.test.ts` were updated to seed the
+  herd manure pool required by F6, and the stale nav-delta/`revenueCents`
+  assertions were aligned with the fixed contract.
+- `tests/unit/final-finance-energy.test.ts` was updated to settle on day 365
+  (the current `NOT_DUE` gate) and assert `DIGESTER_ANNUAL_REVENUE_CENTS`.
+- `tests/unit/biogas-sales-readiness.test.ts` is the new end-to-end regression
+  suite covering F1–F9 through the public dispatcher.
+- New probe: `probes/probe-biogas-revenue.seed1.fixed.ts` and its captured
+  output `probes/probe-biogas-revenue.seed1.fixed.out`; the original probe and
+  `.out` remain untouched as historical evidence.
+
+### Unrelated pre-existing failures observed
+
+- `tests/unit/engine/p1-settlement-economy.test.ts` still fails its
+  value-added processing test (`finished.valueCents` 129,000 not `< 93,500`) —
+  unrelated to the biogas path and not changed here.
+- `lat check` reports 283 pre-existing errors (including broken unrelated
+  links and missing test @lat sections); none are introduced by the links
+  added in this change.

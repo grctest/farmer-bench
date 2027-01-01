@@ -40,3 +40,10 @@ final planting day, the planting-date yield curve, and the replant path.
 
 **Fully functional** for planting dates and replant; **partial** for insured
 prevented-planting coverage (F-06, Low). No runtime probe.
+
+## Post-implementation addendum (2027-01-01)
+
+F-06 is fixed: `RMA_CROP_PROFILES.dry_bean` now exists (final planting day 170,
+prevented-planting factor 0.6), so the day-170 gate now settles through the live insurance
+seam. Verdict: **Fully functional**. Evidence: `DB-18` in
+`tests/unit/entity-readiness/crops-dry-bean.test.ts`.

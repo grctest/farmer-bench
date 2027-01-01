@@ -109,3 +109,98 @@ All findings below are **source-verified** against the current source. No findin
 - **LEND-01:** Not reproduced; see [README.md](README.md) and [verification.md](verification.md).
 - **M-43-1:** Not reproduced; livestock and insured-crop collateral are computed in `eligibleCollateralFromState`.
 - **M-43-3 / L-43-4:** The guarantee quote and single package-status path are present in current source; no duplicate package-status branch was found.
+
+## Implementation status
+
+Remediation completed and verified 2026-12-31. Targeted verification file:
+`tests/unit/agent-readiness-v6-lender-covenant-collateral-farmer.test.ts` (22 tests, all passing).
+All findings below are **Implemented and verified**.
+
+### LCF-01 — High — Year-zero package and day-275 rollover
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/engine/lender.ts`: added `OPENING_YEAR_NO_PRIOR_RETURN_EVIDENCE` (`opening_year:no_prior_return`).
+  - `src/farmbench/tools/registry/finance-credit.ts#lenderDocumentEvidence`: year-0 `prior_year_tax_return` now resolves to the opening-year evidence id; year-1+ still requires `tax_filed:<year-1>:`.
+  - `lat.md/finance.md`: updated the year-zero rule note.
+- **Evidence:** tests under `LCF-01 year-zero complete package and rollover` — complete year-zero package reports `packageComplete: true`, `get_lender_status` at day 275 reports `package.complete: true` and `rollover.rollsForward: true`; missing projection stays incomplete; year-one missing `tax_filed:0` remains incomplete. Existing `finance-credit-chunk24` assertion updated to the corrected year-zero contract.
+- **Intentional behavior change:** a year-zero package can be complete with the remaining five documents plus a verified accountant projection; the lender accepts the state-backed opening-year no-prior-return rule.
+
+### LCF-02 — High — Covenant Night skips term-loan-only borrowers
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` — `hasLenderExposure` now also counts positive `finance.termLoans` balances and pending `credit_disbursement` scheduled items; imported `CREDIT_DISBURSEMENT_KIND`.
+- **Evidence:** `LCF-02 term-loan-only covenant exposure` tests — day-306 term-loan-only farm records `covenant_breach_open:0:insurance_maintained`; a debt-free unfiled farm records no covenant markers. `lat.md/finance-night.md` updated.
+- **Intentional behavior change:** term-loan-only and pending-disbursement borrowers are now subject to the nightly covenant gate.
+
+### LCF-03 — High — Term-loan servicing bypassed the persisted line limit
+
+- **Status:** Implemented and verified (present in current source during re-verification; covered by new regressions).
+- **Files / symbols changed:** `src/farmbench/engine/finance.ts#serviceDueTermLoans` uses the shared `operatingLineDrawCeilingCents(state)` (persisted package ceiling plus pledged-collateral headroom and covenant-default guard) and leaves any shortfall to the default path.
+- **Evidence:** `LCF-03 term-loan servicing respects the persisted line limit` tests — 90,000c debt, 100,000c persisted limit, 50,000c due loan draws only 10,000c, cash 10,000c, default recorded for the remainder; a cash-covered loan makes no draw.
+- **Intentional behavior change:** none beyond honoring the stored lender ceiling on automatic servicing.
+
+### LCF-04 — High — `get_credit_status` rewrote a D rating as C
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/finance.ts#get_credit_status` — recorded `D` is preserved (`rating`, `authoritativeRating`, `recordedRating`); a D-rated read returns `approved: false`, `reason: 'NO_NEW_CREDIT'`, `availabilityReason: 'NO_NEW_CREDIT'`, and `rateBps: null`; the what-if caller rating still has its own hypothetical branch (with D-safe rate handling).
+- **Evidence:** `LCF-04 D rating is not rewritten to C` tests — D farm reports rating D and refusal; B farm retains numeric rate and normal decision. `credit-authority.test.ts` (8 pass) confirms persisted-rate separation.
+- **Intentional behavior change:** non-what-if D status now agrees with `request_credit`'s hard refusal instead of showing a C-grade hypothetical.
+
+### LCF-05 — High — Self-triggered returned payment manufactured a commercial denial
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/finance-credit.ts` — added `returnedPaymentFailureEvidence(state)` and gated `record_returned_payment` on an overdue payable, `finance.mandatoryPaymentFailure`, `finance.defaultedLoanId`, or negative cash; records a `returned_payment_verified:<evidence>` provenance marker and returns `verified: true` / `evidenceId`. Stale fixtures in `tests/unit/engine/finance-credit-chunk24.test.ts` and `tests/unit/entity-readiness/contractors-farm-lender.test.ts` were updated to seed a failed payment.
+- **Evidence:** `LCF-05 returned payment provenance` tests — voluntary call is refused with `PRECONDITION_FAILED` and leaves rating B/no denial; genuine `mandatoryPaymentFailure` still downgrades B→C and permits the commercial refusal to record `commercial_denial:equipment_term`. Updated existing tests pass.
+- **Intentional behavior change:** `record_returned_payment` is no longer an unconditional caller-controlled rating lever; it requires a state-backed payment failure.
+
+### LCF-06 — Medium — Re-filing degraded timely package terms
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` — preserves the earliest in-window `lender_filed_day`, keeps in-window pricing whenever a prior timely filing exists, and reports the persisted day and effective window flag. `lat.md/finance.md` updated.
+- **Evidence:** `LCF-06 timely package survives later re-filing` tests — day-10 complete filing followed by a day-60 out-of-window re-file keeps `filedDay: 10`, `inReviewWindow: true`, identical line limit (the projection artifact is still inside its 90-day freshness window at day 60); a first day-60 filing still receives the incomplete-package spread.
+- **Intentional behavior change:** late re-files are idempotent with respect to already-earned timely terms.
+
+### LCF-07 — Medium — Pending disbursements and pledge view incomplete
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  - `src/farmbench/tools/registry/finance.ts#get_credit_status`: publishes `pendingCents`, a `pendingDisbursements` array (`scheduledId`, product, amount, due day/year, rate, collateral id), and the `creditPledgeView`.
+  - `src/farmbench/engine/credit.ts#creditPledgeView`: derives `pledgedIds` and adds `pendingPledgeCollateralIds` from `collateral_pledge_pending:` application markers (which `request_credit` writes), retaining the funds-key fallback.
+- **Evidence:** `LCF-07 pending disbursement visibility` tests — a pending `credit_disbursement` plus pending pledge marker returns the full row and pledge view; a clean farm returns an empty list. `enh-slice-03b.test.ts` (8 pass) confirms status parity.
+- **Intentional behavior change:** the status surface now enumerates pending credit rather than only summing it.
+
+### LCF-08 — Medium — Underwriting screen used inaccurate proxies
+
+- **Status:** Implemented and verified (present in current source during re-verification; covered by new regression).
+- **Files / symbols changed:** `src/farmbench/engine/lender.ts#underwritingInputsFromState`, consumed by `request_credit` and `get_credit_status`; `lat.md/finance.md` documents the whole-balance-sheet and scheduled-debt-service inputs.
+- **Evidence:** `LCF-08 underwriting inputs use real debt and debt service` test — term debt drives debt-to-asset and DSCR equals cash over scheduled debt service, not cash/NAV.
+- **Intentional behavior change:** none beyond the corrected financial ratios.
+
+### LCF-09 — Medium — Overdraft distress timing and threshold
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` — `overdraftDays` is incremented for tonight's negative cash before `applyOverdraftDistress`, so the third consecutive eligible night fires the fee (and the counter keeps the any-negative-cash threshold rather than the old -200,000c one). `lat.md/finance-night.md` updated.
+- **Evidence:** `LCF-09 overdraft distress timing` tests — no fee after nights 1–2, fee on night 3, no duplicate on night 4; a non-negative night resets the counter. `finance-night-wiring.test.ts` (13 pass) confirms the distress gate behavior.
+- **Intentional behavior change:** the distress fee now fires on the documented third consecutive negative night.
+
+### LCF-10 — Low — Livestock pledge advertised but unresolved
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/engine/lender.ts#resolveCollateralValueCents` — added a herd branch resolving a tagged herd by id to its state value; an untagged herd returns null.
+- **Evidence:** `LCF-10 livestock collateral resolution` test — tagged herd resolves and pledges at 500,000c; untagged herd returns `UNKNOWN_COLLATERAL`.
+- **Intentional behavior change:** livestock herds carrying an `animalTag` are explicitly pledgeable, matching the borrowing-base eligibility rule.
+
+### LCF-11 — Low — `no_collateral_sale_without_consent` had no writer
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/engine/lease-engine.ts` (existing production writer on automatic crop-share delivery of a pledged lot) was verified; no new writer was needed. The marker continues to drive `covenantInputsFromState` / `covenantResults`.
+- **Evidence:** `LCF-11 no_collateral_sale_without_consent is live` tests — a crop-share delivery of a pledged lot produces the year-scoped marker and moves the covenant to breached; direct marker test also passes.
+- **Intentional behavior change:** none; this confirms and regression-covers the live writer path.
+
+### LCF-12 — Low — `get_lender_status` omitted effective pledged headroom
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:** `src/farmbench/tools/registry/finance.ts#get_lender_status` — publishes `pledgedCollateralHeadroomCents`, `effectiveBorrowingBaseCents`, and `effectiveDrawCeilingCents` (recorded value from `operatingLineDrawCeilingCents(state)`; what-if from the computed limit plus headroom).
+- **Evidence:** `LCF-12 effective draw ceiling after a pledge` test — after a machine pledge, published headroom is 60% of the state-derived machine value, effective base equals base plus headroom, and the effective ceiling equals `operatingLineDrawCeilingCents(pledgedState)`.
+- **Intentional behavior change:** the status readout now reports the same effective ceiling the draw gate enforces.

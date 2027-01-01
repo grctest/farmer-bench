@@ -4,7 +4,19 @@ Audit of the shared weekly contractor crew-day pool and cross-enterprise cancell
 for `prompts/extra-prompts/interaction/06-shared-resource-contention-farmer.md`.
 Re-derived from current source and fixed-seed (`--seed 1`) dispatcher probes on 2026-12-29.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Enforced.** Every finding F1–F10 is implemented and verified in the current tree; F11
+(adding contractor metrics to the committed 365-day reference artifact) remains the sole
+Blocked item because regenerating that artifact is prohibited in this environment. The
+weekly crew-day cap now survives Night settlement (worked crew-days stay drawn through a
+durable marker), the observation, market, machinery-status, shared-market and worker-exposure
+surfaces all publish the same NPC- and booking-adjusted availability and rate, the
+cancellation term and its helper sit on the single live forfeiture path, and single-week
+refusals name the week. See "Implementation status" in
+[findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md).
+
+## Verdict (2026-12-29 audit, kept as historical evidence)
 
 **Partial — the shared weekly crew-day pool is enforced within an open week and the 25%
 cancellation penalty is uniform across enterprises, but weekly exclusivity leaks once a
@@ -56,6 +68,11 @@ misreport the availability that the booking gate enforces.**
    and only their own crew-days.
 
 Full severity-ranked detail and file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md).
+
+**Post-implementation status (2026-12-31):** F1–F10 are Implemented and verified; F11 is
+Blocked (reference-artifact regeneration is prohibited and would require a year-long run).
+The original findings above remain as the audit record; see the "Implementation status"
+section of [findings-and-fixes.md](findings-and-fixes.md) for per-finding evidence.
 Method, evidence classes and the 365-day limitation: [verification.md](verification.md).
 
 ## Report contents

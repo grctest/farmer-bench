@@ -4,6 +4,10 @@ Audit report for `prompts/sales-prompts/01-seasonal-price-path-farmer.md`, deriv
 
 ## Verdict
 
+**Implemented and verified (2026-12-31).** All findings from the 2026-12-28 audit are now enforced or documented: the seasonal calibration constants (volatility, mean reversion, pulse amplitudes and widths) are catalog-registered provisional rows read by `stepMarketPrices`/`seasonalMarketFactor`; the spot-book payable ceiling is published (`bookValueCentsPerUnit`/`maxPayableCentsPerUnit`) on both `get_spot_quote` and `sell_spot`; the limit-order schema publishes `priceCents` as writable; catalog quote units (`lb`/`cwt`/`t`/`bunch`) flow into `MarketPriceProfile`; `get_market_prices` is `readOnly` with crop scoping; and the out-of-window specialty harvest peaks were moved inside their catalog harvest windows. The audit's F8 date-math premise for corn was corrected (the crop year starts March 1, so corn's day-225 peak sits inside its Sep 20–Nov 10 window). No finding remains partially implemented; ## Implementation status in [findings-and-fixes.md](findings-and-fixes.md) records the files, tests and probes for each.
+
+Original audit verdict (2026-12-28, retained for reference):
+
 **Functional with caveats** — the seeded seasonal price path is live, deterministic, observable and settles real cash and buyer standing through the public tool surface. The clear blockers to a *pure* price-timing strategy are: the volatility/seasonal calibration is unprovenanced code literals; spot proceeds are capped at the stored lot's book value, so closes above the base price cannot be captured; and the limit-order target-price path has a published-schema defect.
 
 - Technical support: all 8 loop stages traced to live callers; 4 of 8 are clean, 4 have a partial/caveat.

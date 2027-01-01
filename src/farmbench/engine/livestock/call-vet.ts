@@ -1,3 +1,4 @@
+import { recordCareTask } from '../care.ts';
 import { accountBalanceCents, postLedgerEntry } from '../ledger.ts';
 import { clearHerdDisease } from '../livestock-disease.ts';
 import { vetScriptFor } from '../livestock-husbandry.ts';
@@ -93,17 +94,23 @@ export function callVetLivestock(
     ...clearHerdDisease(herd),
     healthPct: Math.min(100, (herd.healthPct ?? 0) + 10),
   };
+  const settled = recordCareTask(
+    {
+      ...state,
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+      livestock,
+    },
+    herdId,
+    'vet',
+    state.clock,
+  );
   return {
     state: adjustReputation(
-      {
-        ...state,
-        ledger,
-        finance: {
-          ...state.finance,
-          cashCents: accountBalanceCents(ledger, 'cash'),
-        },
-        livestock,
-      },
+      settled,
       COUNTERPARTY.vet,
       1,
       'vet visit settled',

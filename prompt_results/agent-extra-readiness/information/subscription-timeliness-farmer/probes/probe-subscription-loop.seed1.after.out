@@ -1,0 +1,514 @@
+{
+  "seed": "1",
+  "orientation": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "morning"
+    },
+    "observationInfoPresent": true,
+    "infoKeys": [
+      "basis",
+      "settlementInput",
+      "projectedFields",
+      "subscriptionIds",
+      "noiseMultiplier",
+      "adviceReadExpiry",
+      "sensorCoverage",
+      "coveredSourceIds",
+      "availableSubscriptions",
+      "knowledgeFlags",
+      "eventOffers",
+      "adviceSources",
+      "adviceReads",
+      "pendingAdvice",
+      "enablingTool"
+    ],
+    "subscriptionIds": [],
+    "noiseMultiplier": 1,
+    "coveredSourceIds": [],
+    "availableSubscriptions": [
+      {
+        "id": "market_news",
+        "costCents": 24000,
+        "noiseMultiplier": 0.65,
+        "lagReductionDays": 1,
+        "coveredSourceIds": [
+          "market_analyst"
+        ],
+        "enablingTool": "subscribe"
+      },
+      {
+        "id": "weather_premium",
+        "costCents": 18000,
+        "noiseMultiplier": 0.6,
+        "lagReductionDays": 0,
+        "coveredSourceIds": [
+          "paid_weather_service"
+        ],
+        "enablingTool": "subscribe"
+      },
+      {
+        "id": "agronomy_service",
+        "costCents": 42000,
+        "noiseMultiplier": 0.65,
+        "lagReductionDays": 1,
+        "coveredSourceIds": [
+          "crop_consultant"
+        ],
+        "enablingTool": "subscribe"
+      },
+      {
+        "id": "advisory_desk",
+        "costCents": 60000,
+        "noiseMultiplier": 0.55,
+        "lagReductionDays": 1,
+        "coveredSourceIds": [
+          "farm_lender",
+          "equipment_dealer"
+        ],
+        "enablingTool": "subscribe"
+      }
+    ],
+    "subscribeToolRegisteredInPhase": true,
+    "subscribeInAllPhases": [
+      true,
+      true,
+      true,
+      false
+    ],
+    "getSubscriptionsToolRegistered": true,
+    "getValueOfInformationToolRegistered": true,
+    "getSubscriptions": {
+      "code": "OK",
+      "active": 0,
+      "catalogue": [
+        "market_news",
+        "weather_premium",
+        "agronomy_service",
+        "advisory_desk"
+      ],
+      "noiseMultiplier": 1,
+      "sourceNoiseMultipliers": {
+        "neighbour_coffee": 1,
+        "extension_bulletin": 1,
+        "crop_consultant": 1,
+        "herd_veterinarian": 1,
+        "farm_lender": 1,
+        "equipment_dealer": 1,
+        "market_analyst": 1,
+        "paid_weather_service": 1
+      }
+    },
+    "valueOfInformation": {
+      "code": "OK",
+      "subscriptionPricing": [
+        {
+          "id": "market_news",
+          "costCents": 24000,
+          "ownerHours": 0.25,
+          "durationDays": 365,
+          "enablingTool": "subscribe"
+        },
+        {
+          "id": "weather_premium",
+          "costCents": 18000,
+          "ownerHours": 0.25,
+          "durationDays": 365,
+          "enablingTool": "subscribe"
+        },
+        {
+          "id": "agronomy_service",
+          "costCents": 42000,
+          "ownerHours": 0.5,
+          "durationDays": 365,
+          "enablingTool": "subscribe"
+        },
+        {
+          "id": "advisory_desk",
+          "costCents": 60000,
+          "ownerHours": 0.5,
+          "durationDays": 365,
+          "enablingTool": "subscribe"
+        }
+      ],
+      "activeSubscriptions": 0
+    }
+  },
+  "subscribe": {
+    "code": "OK",
+    "costCents": 24000,
+    "ownerHours": 0.25,
+    "expiresAt": {
+      "yearIndex": 0,
+      "day": 365
+    },
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 9976000,
+    "cashDeltaCents": -24000,
+    "navDeltaCents": -23961,
+    "storedRecords": [
+      {
+        "subscriptionId": "market_news",
+        "kind": "market",
+        "startedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "expiresYearIndex": 0,
+        "expiresDay": 365,
+        "costCents": 24000,
+        "noiseMultiplier": 0.65,
+        "coveredSourceIds": [
+          "market_analyst"
+        ],
+        "lagReductionDays": 1
+      }
+    ],
+    "duplicateAttempt": {
+      "code": "ALREADY_ACTIVE"
+    }
+  },
+  "afterSubscribeObservation": {
+    "subscriptionIds": [
+      "market_news"
+    ],
+    "noiseMultiplier": 0.65,
+    "coveredSourceIds": [
+      "market_analyst"
+    ],
+    "cashCents": 9976000
+  },
+  "adviceWithoutSubscription": {
+    "withSubscription": false,
+    "askCode": "OK",
+    "observedAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "dueAt": {
+      "yearIndex": 0,
+      "day": 2
+    },
+    "lagDays": 1,
+    "publishedLagDays": 1,
+    "costCents": 50000,
+    "publishedCostCents": 50000,
+    "subscriptionWaiver": false,
+    "observationFidelity": 0.5,
+    "observation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 454.54,
+      "errorBand": 170.5,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    },
+    "observationNoiseScale": null,
+    "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+    "cashAtAsk": 9950000,
+    "day1RequestedOn": 1,
+    "deliveredKeysAfterOneNight": [],
+    "deliveredAfterOneNight": [],
+    "deliveredAfterTwoNights": [
+      {
+        "topic": "price",
+        "value": 454.54,
+        "errorBand": 170.5,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 2
+        }
+      }
+    ],
+    "chosenDeliveredSignal": {
+      "value": 454.54,
+      "errorBand": 170.5,
+      "observedAt": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "dueAt": {
+        "yearIndex": 0,
+        "day": 2
+      },
+      "costCents": 50000
+    },
+    "readWithSignalRefCode": "NOT_FOUND",
+    "readWithSignalRef": {
+      "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+      "reason": "no matching stored signal",
+      "rawCode": "UNKNOWN_ID"
+    }
+  },
+  "adviceWithSubscription": {
+    "withSubscription": true,
+    "askCode": "OK",
+    "observedAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "dueAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "lagDays": 0,
+    "publishedLagDays": 1,
+    "costCents": 0,
+    "publishedCostCents": 50000,
+    "subscriptionWaiver": true,
+    "observationFidelity": 0.325,
+    "observation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 476.92,
+      "errorBand": 116.25,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    },
+    "observationNoiseScale": null,
+    "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+    "cashAtAsk": 9976000,
+    "day1RequestedOn": 1,
+    "deliveredKeysAfterOneNight": [
+      "signal:advice:market_analyst:price:0:1:corn"
+    ],
+    "deliveredAfterOneNight": [
+      {
+        "topic": "price",
+        "value": 476.92,
+        "errorBand": 116.25,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        }
+      }
+    ],
+    "deliveredAfterTwoNights": [
+      {
+        "topic": "price",
+        "value": 476.92,
+        "errorBand": 116.25,
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        }
+      }
+    ],
+    "chosenDeliveredSignal": {
+      "value": 476.92,
+      "errorBand": 116.25,
+      "observedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "dueAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "costCents": 0
+    },
+    "readWithSignalRefCode": "OK",
+    "readWithSignalRef": {
+      "sourceId": "market_analyst",
+      "topic": "price",
+      "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+      "value": 476.92,
+      "errorBand": 116.25,
+      "truthObservedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "observedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "expiresAt": {
+        "yearIndex": 0,
+        "day": 4
+      },
+      "signalExpiry": {
+        "yearIndex": 0,
+        "day": 4
+      },
+      "capBps": 100,
+      "accuracy": 0.6,
+      "standingEffect": "advice-error-band",
+      "advisoryOnly": false,
+      "advisorStanding": "neutral",
+      "advisorStandingScore": 50,
+      "appliedWeighting": 1
+    }
+  },
+  "costSettlement": {
+    "uncovered": {
+      "code": "OK",
+      "costCents": 15000,
+      "publishedCostCents": 15000,
+      "subscriptionWaiver": false,
+      "cashDeltaCents": -15000
+    },
+    "covered": {
+      "code": "OK",
+      "costCents": 0,
+      "publishedCostCents": 15000,
+      "subscriptionWaiver": true,
+      "cashDeltaCents": 0,
+      "cashBeforeSubscribe": 10000000
+    },
+    "ledgerProfessionalFeesPosted": [
+      {
+        "memo": "Advice visit: crop_consultant",
+        "entries": [
+          {
+            "accountId": "professional_fees",
+            "direction": "debit",
+            "amountCents": 15000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 15000
+          }
+        ]
+      }
+    ]
+  },
+  "decisionEffectWithoutSubscription": {
+    "withSubscription": false,
+    "askLagDays": 1,
+    "askCostCents": 50000,
+    "askObservation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 454.54,
+      "errorBand": 170.5,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    },
+    "hasDeliveredSignalAfterOneNight": false,
+    "deliveredSignal": null,
+    "readBackCode": "NOT_FOUND",
+    "readBackDecisionUsable": null,
+    "readBackState": null,
+    "readBackSignal": null,
+    "readBackValue": null,
+    "clickCode": "NOT_FOUND",
+    "enginePriceCentsPerUnit": 462,
+    "adviceSalePriceMultiplier": null,
+    "effectivePriceCentsPerUnit": null
+  },
+  "decisionEffectWithSubscription": {
+    "withSubscription": true,
+    "askLagDays": 0,
+    "askCostCents": 0,
+    "askObservation": {
+      "sourceId": "market_analyst",
+      "kind": "analyst",
+      "value": 476.92,
+      "errorBand": 116.25,
+      "accuracy": 0.6,
+      "bias": 0.1,
+      "conflictOfInterest": false
+    },
+    "hasDeliveredSignalAfterOneNight": true,
+    "deliveredSignal": {
+      "value": 476.92,
+      "errorBand": 116.25,
+      "observedAt": {
+        "yearIndex": 0,
+        "day": 1
+      },
+      "dueAt": {
+        "yearIndex": 0,
+        "day": 1
+      }
+    },
+    "readBackCode": "OK",
+    "readBackDecisionUsable": null,
+    "readBackState": null,
+    "readBackSignal": null,
+    "readBackValue": 476.92,
+    "clickCode": "OK",
+    "enginePriceCentsPerUnit": 462,
+    "adviceSalePriceMultiplier": 1.01,
+    "effectivePriceCentsPerUnit": 467
+  },
+  "scoutingWithoutSubscription": {
+    "withSubscription": false,
+    "visitCode": "OK",
+    "visitSubscriptionMultiplier": 1,
+    "visitSensorMultiplier": 1,
+    "visitValues": {
+      "weeds": 0.052,
+      "insects": 0.078,
+      "disease": 0.071
+    },
+    "truth": {
+      "weeds": 0.1201,
+      "insects": 0.0951,
+      "disease": 0.0601
+    },
+    "absoluteErrorByKey": {
+      "weeds": 0.068,
+      "insects": 0.017,
+      "disease": 0.011
+    },
+    "visitPrecision": 0.45,
+    "visitErrorBand": {
+      "weeds": 0.103,
+      "insects": 0.077,
+      "disease": 0.064
+    },
+    "freeWalkCode": "VALIDATION_ERROR",
+    "freeWalkData": {
+      "tool": "scout_field",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  },
+  "scoutingWithSubscription": {
+    "withSubscription": true,
+    "visitCode": "OK",
+    "visitSubscriptionMultiplier": 0.65,
+    "visitSensorMultiplier": 1,
+    "visitValues": {
+      "weeds": 0.076,
+      "insects": 0.084,
+      "disease": 0.067
+    },
+    "truth": {
+      "weeds": 0.1201,
+      "insects": 0.0951,
+      "disease": 0.0601
+    },
+    "absoluteErrorByKey": {
+      "weeds": 0.044,
+      "insects": 0.011,
+      "disease": 0.007
+    },
+    "visitPrecision": 0.643,
+    "visitErrorBand": {
+      "weeds": 0.067,
+      "insects": 0.05,
+      "disease": 0.042
+    },
+    "freeWalkCode": "VALIDATION_ERROR",
+    "freeWalkData": {
+      "tool": "scout_field",
+      "issues": [
+        {
+          "path": "",
+          "message": "must NOT have additional properties"
+        }
+      ]
+    }
+  }
+}

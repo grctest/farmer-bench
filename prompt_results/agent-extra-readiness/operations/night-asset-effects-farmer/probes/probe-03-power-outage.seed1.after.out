@@ -1,0 +1,12 @@
+command: bun probes/probe-03-power-outage.seed1.ts   (post-fix 2026-12-31)
+
+buy auto_feeder OK
+buy security_camera OK
+N1-power-on phase-> morning day 2 code OK feed 1880 cond AUTO-ASSET-1:99.72602739726027,AUTO-ASSET-2:99.72602739726027 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+report_grid_outage -> OK {"days":2,"maxDays":30,"maxOutageDaysPerYear":60,"cause":"unspecified","outageDaysRemaining":2,"simulated":false,"annualOutage":{"availabilityFactor":0,"outageDaysUsedYear":2,"outageDaysTotalYear":0,"outageDaysUnservedYear":0,"maxOutageDaysPerYear":60},"powerAvailable":false}
+get_power_status available= false power= {"gridUp":false,"generatorKw":0,"generatorFuelL":0,"autoTransfer":false,"outageDaysRemaining":2,"cause":"unspecified","simulated":false,"outageYearIndex":0,"outageDaysUsedYear":2,"outageDaysTotalYear":0,"outageDaysUnservedYear":0,"outageNights":0,"outageFuelUsedL":0,"outageFuelCostCents":0}
+get_automation_status loadWithinBackup= false totalLoadKw= 3.5
+observation pausedAutomation= null
+N2-outage1 phase-> morning day 3 code OK feed 1880 cond AUTO-ASSET-1:99.72602739726027,AUTO-ASSET-2:99.72602739726027 exec [{"r":"R-feed","a":false,"why":"power_unavailable"},{"r":"R-cam","a":false,"why":"power_unavailable"}]
+N3-outage2 phase-> morning day 4 code OK feed 1880 cond AUTO-ASSET-1:99.72602739726027,AUTO-ASSET-2:99.72602739726027 exec [{"r":"R-feed","a":false,"why":"power_unavailable"},{"r":"R-cam","a":false,"why":"power_unavailable"}]
+N4-grid-restored phase-> morning day 5 code OK feed 1774 cond AUTO-ASSET-1:99.45205479452054,AUTO-ASSET-2:99.45205479452054 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]

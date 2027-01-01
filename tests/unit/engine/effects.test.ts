@@ -115,7 +115,7 @@ describe('effects', () => {
       'L-005',
     ]);
     expect(next.notices).toHaveLength(1);
-    expect(next.notices[0]?.id).toBe('NOTICE-000001');
+    expect(next.notices[0]?.id).toBe('NOTICE-INFO-0-1');
     expect(next.scheduled[0]?.dueDay).toBe(15);
     expect(() =>
       applyEffects(state, [

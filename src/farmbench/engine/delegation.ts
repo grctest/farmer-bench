@@ -4,7 +4,9 @@
  * worker seam; progress and review on task-assignment tickets.
  */
 
+import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
+import type { SimClock } from './clock.ts';
 import {
   assertWithholdingReconciled,
   failedTaskWithholdingCents,
@@ -23,10 +25,10 @@ import {
   upsertWorkerSeam,
 } from './task-assignments.ts';
 import { recordVerificationOutcome } from './verification.ts';
-import { taskReviewScore } from './worker-performance.ts';
+import { performanceScore, taskReviewScore } from './worker-performance.ts';
 import {
   advanceStandingDuties,
-  delegatedJobCostCents,
+  delegatedJobCostCentsForOrder,
   withinSpendAuthority,
 } from './workforce.ts';
 
@@ -55,7 +57,11 @@ export interface OrgChartNode {
 /** Result of a hierarchy mutation. */
 export type OrgResult =
   | { readonly ok: true; readonly state: FarmState }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Readonly<Record<string, unknown>>;
+    };
 
 /** True when the id is an employed supervisor: the owner or a hired foreman. */
 export function canSupervise(state: FarmState, managerId: string): boolean {
@@ -200,6 +206,27 @@ export function assertOrgHierarchy(state: FarmState): void {
       );
     }
   }
+  // Count the effective reports every employed worker produces under
+  // `managerFor`, including workers with no seam (or a stale seam) that
+  // implicitly report to the owner. Checking only the raw seam map let an
+  // over-span forged hierarchy pass by omitting seams.
+  const effectiveReports = new Map<string, string[]>();
+  for (const worker of state.labour?.workers ?? []) {
+    if (!worker.employed || worker.id === ORG_OWNER_ID) continue;
+    const managerId = managerFor(state, worker.id);
+    effectiveReports.set(managerId, [
+      ...(effectiveReports.get(managerId) ?? []),
+      worker.id,
+    ]);
+  }
+  for (const [managerId, reports] of effectiveReports) {
+    const span = spanFor(state, managerId);
+    if (reports.length > span) {
+      throw new TypeError(
+        `manager ${managerId} exceeds span of control (${reports.length} > ${span})`,
+      );
+    }
+  }
   const nodes = orgChart(state);
   for (const node of nodes) {
     if (node.workerId === ORG_OWNER_ID) continue;
@@ -211,9 +238,6 @@ export function assertOrgHierarchy(state: FarmState): void {
     }
     if (spanFor(state, node.managerId) === 0) {
       throw new TypeError(`manager ${node.managerId} is not a supervisor`);
-    }
-    if (node.directReports.length > spanFor(state, node.managerId)) {
-      throw new TypeError(`manager ${node.managerId} exceeds span of control`);
     }
   }
   for (const node of nodes) {
@@ -263,6 +287,24 @@ export function assignReport(
 }
 
 /**
+ * Shared foreman review gate for haul and lifecycle-task review: the reviewer
+ * needs an explicit `autoVerify` grant and a subject score at or above its own
+ * review floor. The owner is unconditional.
+ */
+function managerReviewAuthorised(
+  state: FarmState,
+  reviewerId: string,
+  score: number,
+): boolean {
+  if (reviewerId === ORG_OWNER_ID) return true;
+  const seam = state.workerSeams?.find(
+    (entry) => entry.workerId === reviewerId,
+  );
+  if (seam === undefined || seam.autoVerify !== true) return false;
+  return score >= (seam.reviewThreshold ?? 0);
+}
+
+/**
  * Marks a lifecycle task reviewed; legacy one-day tickets are left alone. Foreman
  * review obeys the same `set_autonomy_policy` grant as Night auto-verification, while
  * owner review is unconditional and may re-open a failed critical ticket.
@@ -307,10 +349,16 @@ export function verifyTask(
       return { ok: false, code: 'NOT_TASK_MANAGER' };
     }
     if (reviewerId !== ORG_OWNER_ID) {
-      const reviewerSeam = state.workerSeams?.find(
-        (entry) => entry.workerId === reviewerId,
+      const operatorSeam = state.workerSeams?.find(
+        (entry) => entry.workerId === order.operatorId,
       );
-      if (reviewerSeam?.autoVerify !== true) {
+      if (
+        !managerReviewAuthorised(
+          state,
+          reviewerId,
+          performanceScore(operatorSeam),
+        )
+      ) {
         return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
       }
     }
@@ -387,27 +435,33 @@ export function verifyTask(
     ) {
       return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
     }
-    const reviewFloor = seam.reviewThreshold ?? 0;
     if (
-      seam.autoVerify !== true ||
-      taskReviewScore(state, task) < reviewFloor
+      !managerReviewAuthorised(state, reviewerId, taskReviewScore(state, task))
     ) {
       return { ok: false, code: 'AUTONOMY_POLICY_BLOCKED' };
     }
   }
   const reviewState: 'reviewed_ok' | 'reviewed_bad' =
     outcome === 'ok' ? 'reviewed_ok' : 'reviewed_bad';
-  const tasks = (state.taskAssignments ?? []).map((entry) =>
-    entry.id === taskId
-      ? {
-          ...entry,
-          status: 'verified' as const,
-          reviewSource: 'manager' as const,
-          reviewState,
-          ...(foremanOverride ? { ownerAudited: true } : {}),
-        }
-      : entry,
-  );
+  const pendingPayCents =
+    task.pendingReviewPayCents === undefined
+      ? 0
+      : Math.max(0, Math.round(task.pendingReviewPayCents));
+  const tasks = (state.taskAssignments ?? []).map((entry) => {
+    if (entry.id !== taskId) return entry;
+    const reviewed = {
+      ...entry,
+      status: 'verified' as const,
+      reviewSource: 'manager' as const,
+      reviewState,
+      ...(foremanOverride ? { ownerAudited: true } : {}),
+    };
+    if (reviewed.pendingReviewPayCents === undefined) return reviewed;
+    // The staged pay is settled (released or escrowed) below, so the ticket
+    // no longer carries an open hold.
+    const { pendingReviewPayCents: _pending, ...rest } = reviewed;
+    return rest;
+  });
   const labour = state.labour;
   const subject = labour?.workers.find((worker) => worker.id === task.workerId);
   // Any manager review closes the once-keyed escrow for a failed ticket: the
@@ -420,9 +474,17 @@ export function verifyTask(
     failedCritical && subject !== undefined
       ? Math.min(
           subject.withheldPayCents ?? 0,
-          failedTaskWithholdingCents(subject, task.hours),
+          pendingPayCents > 0
+            ? pendingPayCents
+            : failedTaskWithholdingCents(subject, task.hours),
         )
       : 0;
+  // Critical pay staged on the ticket before its first review: an approving
+  // review pays it out, a bad review escrows it.
+  const stagedReleaseCents =
+    !failedCritical && outcome === 'ok' ? pendingPayCents : 0;
+  const stagedEscrowCents =
+    !failedCritical && outcome === 'bad' ? pendingPayCents : 0;
   const workers =
     labour !== undefined && task.workerId !== undefined
       ? labour.workers.map((worker) =>
@@ -430,10 +492,12 @@ export function verifyTask(
             ? {
                 ...worker,
                 reviewState,
-                ...(releaseCents > 0
+                ...(releaseCents > 0 || stagedEscrowCents > 0
                   ? {
                       withheldPayCents:
-                        (worker.withheldPayCents ?? 0) - releaseCents,
+                        (worker.withheldPayCents ?? 0) -
+                        releaseCents +
+                        stagedEscrowCents,
                     }
                   : {}),
               }
@@ -448,9 +512,12 @@ export function verifyTask(
           labour: {
             ...labour,
             workers,
-            ...(releaseCents > 0
+            ...(releaseCents > 0 || stagedReleaseCents > 0
               ? {
-                  wagesPayableCents: labour.wagesPayableCents + releaseCents,
+                  wagesPayableCents:
+                    labour.wagesPayableCents +
+                    releaseCents +
+                    stagedReleaseCents,
                 }
               : {}),
           },
@@ -484,6 +551,30 @@ export function verifyTask(
  */
 function reviewPending(task: TaskAssignmentState): boolean {
   return task.reviewState === undefined || task.reviewState === 'unreviewed';
+}
+
+/**
+ * Single overdue authority shared by the Night delegation pass and the policy
+ * preview. `passClock` is the clock the pass observes: `advanceDelegationNight`
+ * runs after the night→morning advance, so a ticket assigned today is already
+ * behind that clock. Owner: engine/delegation.ts. Sync: the projection passes
+ * `nextNightPassClock(state.clock)` so the preview matches the pass.
+ */
+export function nightOverdue(
+  task: TaskAssignmentState,
+  passClock: SimClock,
+): boolean {
+  return (
+    task.yearIndex < passClock.yearIndex ||
+    (task.yearIndex === passClock.yearIndex && task.day < passClock.day)
+  );
+}
+
+/** Clock the next Night delegation pass observes (the day after `clock`). */
+export function nextNightPassClock(clock: SimClock): SimClock {
+  return clock.day >= DAYS_PER_CROP_YEAR
+    ? { ...clock, yearIndex: clock.yearIndex + 1, day: 1 }
+    : { ...clock, day: clock.day + 1 };
 }
 
 /**
@@ -544,6 +635,9 @@ export function delegationPolicyObservations(
   state: FarmState,
 ): readonly DelegationPolicyObservation[] {
   const tasks = state.taskAssignments ?? [];
+  // The Night pass sees the post-advance clock, so a ticket assigned today is
+  // overdue for tonight's settlement: project against that same clock.
+  const passClock = nextNightPassClock(state.clock);
   return (state.labour?.workers ?? [])
     .filter((worker) => worker.employed && worker.role === 'foreman')
     .map((foreman) => {
@@ -556,11 +650,10 @@ export function delegationPolicyObservations(
           task.status !== undefined &&
           task.status !== 'verified' &&
           task.status !== 'failed' &&
+          task.status !== 'refused' &&
           TASK_KIND_SPECS[task.kind]?.critical === true &&
           reviewPending(task) &&
-          (task.yearIndex < state.clock.yearIndex ||
-            (task.yearIndex === state.clock.yearIndex &&
-              task.day < state.clock.day)),
+          nightOverdue(task, passClock),
       );
       const projectedAutoVerified = overduePending.filter((task) =>
         nightAutoVerify(state, task),
@@ -615,13 +708,14 @@ export function advanceDelegationNight(
     if (
       task.status === undefined ||
       task.status === 'verified' ||
-      task.status === 'failed'
+      task.status === 'failed' ||
+      task.status === 'refused'
     ) {
+      // A refusal is an explicit hold for manager re-instruction, not overdue
+      // work: closing it here would erase the reinstruct_task recovery path.
       return task;
     }
-    const overdue =
-      task.yearIndex < state.clock.yearIndex ||
-      (task.yearIndex === state.clock.yearIndex && task.day < state.clock.day);
+    const overdue = nightOverdue(task, state.clock);
     if (!overdue) return task;
     changed = true;
     const critical = TASK_KIND_SPECS[task.kind]?.critical === true;
@@ -856,6 +950,9 @@ export function delegateWorkOrder(
   if (!canSupervise(state, managerId)) {
     return { ok: false, code: 'MANAGER_NOT_FOREMAN' };
   }
+  if (!supervisorAvailable(state, managerId)) {
+    return { ok: false, code: 'MANAGER_EXHAUSTED' };
+  }
   const index = state.workOrders.findIndex(
     (candidate) => candidate.id === workOrderId,
   );
@@ -874,31 +971,61 @@ export function delegateWorkOrder(
   if (managerId !== ORG_OWNER_ID && managerFor(state, workerId) !== managerId) {
     return { ok: false, code: 'NOT_TASK_MANAGER' };
   }
-  if (order.operatorId === workerId) {
-    return { ok: true, state };
+  if (worker.illness !== undefined) {
+    return {
+      ok: false,
+      code: 'OPERATOR_EXHAUSTED',
+      data: {
+        workerId,
+        reason: 'worker is ill; reassign the order to another qualified worker',
+        enablingTool: 'delegate_work_order',
+      },
+    };
   }
-  if (
-    worker.fatigue >= 90 ||
-    worker.injury !== undefined ||
-    worker.illness !== undefined
-  ) {
+  if (worker.fatigue >= 90 || worker.injury !== undefined) {
     return { ok: false, code: 'OPERATOR_EXHAUSTED' };
   }
   if (managerId !== ORG_OWNER_ID && !foremanCanAssignOrder(order.operation)) {
     return { ok: false, code: 'FOREMAN_NOT_AUTHORISED' };
   }
-  const cashCostCents = delegatedJobCostCents(order.acres);
+  const cashCostCents = delegatedJobCostCentsForOrder(state, order, workerId);
   if (!withinSpendAuthority(state, managerId, order.acres, cashCostCents)) {
-    return { ok: false, code: 'APPROVAL_REQUIRED' };
+    return {
+      ok: false,
+      code: 'APPROVAL_REQUIRED',
+      data: {
+        limitCents:
+          state.workerSeams?.find((seam) => seam.workerId === managerId)
+            ?.spendLimitCents ?? 0,
+        costCents: cashCostCents,
+        approverId: managerId,
+      },
+    };
   }
   if (!withinSpendAuthority(state, workerId, order.acres, cashCostCents)) {
-    return { ok: false, code: 'APPROVAL_REQUIRED' };
+    return {
+      ok: false,
+      code: 'APPROVAL_REQUIRED',
+      data: {
+        limitCents:
+          state.workerSeams?.find((seam) => seam.workerId === workerId)
+            ?.spendLimitCents ?? 0,
+        costCents: cashCostCents,
+        approverId: workerId,
+      },
+    };
   }
   if (
     isQualified !== undefined &&
     !isQualified(workerId, order.operation, order)
   ) {
     return { ok: false, code: 'OPERATOR_NOT_QUALIFIED' };
+  }
+  // Re-delegating an already-bound hand is a no-op only after every gate above
+  // re-validated the binding: a stale limit, lost specialty or changed operation
+  // must surface the same refusal a fresh delegation would return.
+  if (order.operatorId === workerId) {
+    return { ok: true, state };
   }
   const workOrders = [...state.workOrders];
   workOrders[index] = {

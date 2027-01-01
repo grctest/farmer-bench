@@ -185,7 +185,7 @@
       ],
       "deliveryLedger": [
         {
-          "id": "POST-000009",
+          "id": "POST-000011",
           "memo": "Receive fuel delivery FUEL-YARD-0",
           "entries": [
             {
@@ -204,7 +204,7 @@
     }
   },
   "machineRefuelShortfall": {
-    "code": "OK",
+    "code": "FUEL_DELIVERY_SCHEDULED",
     "data": {
       "machineId": "row_crop_tractor_150",
       "litres": 0,
@@ -212,6 +212,9 @@
       "source": "yard",
       "grade": null,
       "yardDrawnL": 0,
+      "pendingDeliveryL": 100,
+      "enablingTool": "refuel",
+      "reason": "yard diesel is empty; a delivery is scheduled for next morning and the machine tank is unchanged — refuel again after it arrives",
       "delivery": {
         "id": "FUEL-row_crop_tractor_150-0",
         "dueDay": 2,
@@ -228,7 +231,9 @@
       "fuelReserveL": 5,
       "usableL": 0,
       "fuelTankL": 0,
-      "winterDiesel": false
+      "winterDiesel": false,
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 9986500
     },
     "tankAfter": 0,
     "delivery": {

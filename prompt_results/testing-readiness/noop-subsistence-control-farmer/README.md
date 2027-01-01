@@ -4,7 +4,7 @@ Audit report for `prompts/testing_prompts/10-noop-subsistence-control-farmer.md`
 
 ## Verdict
 
-**Verified with defects.** The phase clock, canonical tick order, invariant gate, Night settlement wiring, dual-basis scoring and bankruptcy authority all work on the exercised path. The current no-op control does **not** reproduce the committed seed-1 floor: a 365-day fixed-seed no-op probe stops on bankruptcy at day 327 (`persistent_negative_cash`), while the committed fixtures still claim `completed` and a 35,110,638-cent opening NAV. The no-op path also does not persist or archive its run, and its result envelope omits terminal metadata.
+**Verified with defects (see Implementation status at the end: all code findings fixed and verified; baseline refresh Blocked).** The phase clock, canonical tick order, invariant gate, Night settlement wiring, dual-basis scoring and bankruptcy authority all work on the exercised path. The current no-op control does **not** reproduce the committed seed-1 floor: a 365-day fixed-seed no-op probe stops on bankruptcy at day 327 (`persistent_negative_cash`), while the committed fixtures still claim `completed` and a 35,110,638-cent opening NAV. The no-op path also does not persist or archive its run, and its result envelope omits terminal metadata.
 
 - Source support: every cited source symbol and `lat.md` section resolves in the current tree.
 - Runtime support: seed-1 fixed-seed probes were run without a live model provider. Full default-grid (1 m) CLI run was started but not completed in the audit window because the 1 m grid makes one 365-day no-op take hours; the full-season mechanics were exercised through the public tools with an effective 10 m `gridRef`, and the first 10 days matched the 1 m run exactly on cash, debt, postings and NAV.
@@ -45,3 +45,13 @@ Audit report for `prompts/testing_prompts/10-noop-subsistence-control-farmer.md`
 - `bun /tmp/noop-manual-probe.ts --days=10` (1 m) confirmed the default prefix; `bun /tmp/noop-extra-probes.ts`-style probes covered upkeep, bankruptcy, and persistence outside the repo.
 - Docs read for intent: all non-test files in `lat.md/` (especially `simulation.md`, `finance-night.md`, `finance.md`, `machinery-labor.md`, `scoring.md`, `runner-scripts.md`, `validity.md`, `tools.md`, `observe.md`-backed `tools.md#Observations`) plus `README.md`.
 
+
+## Implementation status (post-audit)
+
+All code-level findings except the baseline refresh are implemented and verified by targeted tests and the fixed-seed probe (`probes/noop-control-fixes-probe.ts`):
+
+- **Fixed and verified**: F-02 (no-op CLI persistence/archive), F-03 (deferred-upkeep haircut applied in NAV, scoring v6), F-04 (`v6.upkeep` real status/cost), F-05 (dispatcher terminal metadata), F-06 (reflect/sleep control coverage), F-07 (no-op band 0–1 profit guard).
+- **Informational, verified no code change**: F-08 (Night insurance/payroll/tax/interest passes covered by existing targeted tests), F-09 (24-tick canary retained; reference-year check is the long-horizon guard).
+- **Blocked**: F-01 (committed seed-1 baselines are stale; refreshing `COMMITTED_BASELINE_GATE_INPUT` and `docs/reference/scripted-year-baseline.json` requires a full 1 m 365-day recompute / `bun run reference:year`, which is prohibited in this task and would take hours). The comparability impact is documented in [findings-and-fixes.md](findings-and-fixes.md#comparability-impact-of-the-unrefreshed-baselines-f-01).
+
+Current top-level verdict: **testing-readiness code gaps fixed and tested; committed baseline artifacts remain stale (Blocked, not comparable) until regenerated.**

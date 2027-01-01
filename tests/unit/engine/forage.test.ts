@@ -7,10 +7,13 @@ import {
   PHASES_PER_DAY,
 } from '../../../src/farmbench/core/calendar.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { advanceStoredCropQuality } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
   advanceForageNight,
   applyForageWorkOrderCompletion,
   availableForageKg,
+  baleForage,
+  FORAGE_STORAGE,
   forageAlerts,
   forageCoverDays,
   forageFor,
@@ -18,12 +21,14 @@ import {
   isForageCropId,
   isForageStorageId,
   setForageBudget,
+  syncForageProvenance,
   testForageLot,
 } from '../../../src/farmbench/engine/forage.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { createWorkOrder } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { InventoryLotState } from '../../../src/farmbench/engine/state/storage-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
@@ -195,6 +200,144 @@ describe('forage enterprise', () => {
     ).toBe(true);
     expect(forageFor(baled)?.fields[0]?.status).toBe('baled');
     expect(() => assertStateInvariants(baled)).not.toThrow();
+  });
+
+  test('baleForage is a published seam that mints the lot directly', async () => {
+    const ready = readyWindrow(await base());
+    const fieldId = ready.fields[0]?.id ?? '';
+    const baled = baleForage(ready, fieldId, 5, 'barn', ready.clock, SEED);
+    expect(baled.ok).toBe(true);
+    expect(forageFor(baled.state)?.lots).toHaveLength(1);
+  });
+
+  test('a damp field bale spoils faster and loses provenance quality', async () => {
+    const state = await base();
+    const baledAt = (moisturePct: number): FarmState => {
+      const cut = settled(state, 'mow_forage');
+      const seam = forageFor(cut);
+      if (seam === undefined) throw new TypeError('no seam');
+      const staged: FarmState = {
+        ...cut,
+        extendedSystems: {
+          ...cut.extendedSystems,
+          forage: {
+            ...seam,
+            fields: seam.fields.map((field) => ({
+              ...field,
+              status: 'ready' as const,
+              moisturePct,
+              qualityPct: 92,
+              rainHits: 0,
+            })),
+          },
+        },
+      };
+      const baled = settled(staged, 'bale_forage', { storageId: 'field' });
+      const baledSeam = forageFor(baled);
+      if (baledSeam === undefined) throw new TypeError('no seam');
+      // Isolate the spoilage rate from the combustion draw this test is not
+      // about: the damp lot keeps its moisture stamp and loses the risk draw.
+      return {
+        ...baled,
+        extendedSystems: {
+          ...baled.extendedSystems,
+          forage: {
+            ...baledSeam,
+            lots: baledSeam.lots.map((lot) => ({
+              ...lot,
+              combustionRiskPct: 0,
+            })),
+          },
+        },
+      };
+    };
+    let dry = baledAt(16);
+    let damp = baledAt(20);
+    const startDry = forageFor(dry)?.lots[0]?.quantityKg ?? 0;
+    const startDamp = forageFor(damp)?.lots[0]?.quantityKg ?? 0;
+    for (let day = 2; day <= 31; day += 1) {
+      dry = { ...dry, clock: clockForDay(dry, day) };
+      damp = { ...damp, clock: clockForDay(damp, day) };
+      dry = advanceForageNight(dry, dry.clock, SEED);
+      damp = advanceForageNight(damp, damp.clock, SEED);
+    }
+    const dryLot = forageFor(dry)?.lots[0];
+    const dampLot = forageFor(damp)?.lots[0];
+    const dryLoss = startDry - (dryLot?.quantityKg ?? 0);
+    const dampLoss = startDamp - (dampLot?.quantityKg ?? 0);
+    expect(dryLoss).toBeGreaterThan(0);
+    expect(dampLoss).toBeGreaterThanOrEqual(Math.floor(dryLoss * 1.2));
+    expect(dampLot?.qualityPct ?? 100).toBeLessThan(92);
+    expect(dryLot?.qualityPct ?? 0).toBeGreaterThan(dampLot?.qualityPct ?? 0);
+    expect(() => assertStateInvariants(damp)).not.toThrow();
+  });
+
+  test('the stored-lot moisture multiplier scales above the safe band', async () => {
+    const state = await base();
+    const lotAt = (moisturePct: number, index: number): InventoryLotState => ({
+      id: `L-FORAGE-CLOCK-${index}`,
+      productId: 'hay',
+      quantity: 10_000,
+      unit: 'kg',
+      valueCents: 180_000,
+      storageQuality: {
+        cropId: 'alfalfa',
+        handlingClass: 'forage',
+        storageId: 'field',
+        moisturePct,
+        storability: 1,
+        storedYearIndex: 0,
+        storedDay: 1,
+        storageLossPct: 0,
+      },
+    });
+    const advanced = advanceStoredCropQuality([lotAt(16, 0), lotAt(20, 1)], {
+      ...state.clock,
+      day: 91,
+    });
+    const dryLoss = advanced[0]?.storageQuality?.storageLossPct ?? 0;
+    const dampLoss = advanced[1]?.storageQuality?.storageLossPct ?? 0;
+    expect(dryLoss).toBeGreaterThan(0);
+    expect(dampLoss).toBeGreaterThan(dryLoss * 1.2);
+  });
+
+  test('barn storage carries a per-kg cost the field stack avoids', async () => {
+    const state = await base();
+    const barn = settled(readyWindrow(state), 'bale_forage', {
+      storageId: 'barn',
+    });
+    const field = settled(readyWindrow(state), 'bale_forage', {
+      storageId: 'field',
+    });
+    const barnCost = state.finance.cashCents - barn.finance.cashCents;
+    const fieldCost = state.finance.cashCents - field.finance.cashCents;
+    const barnKg = forageFor(barn)?.lots[0]?.quantityKg ?? 0;
+    expect(FORAGE_STORAGE.barn.costCentsPerKg).toBeGreaterThan(0);
+    expect(barnCost).toBe(barnKg * FORAGE_STORAGE.barn.costCentsPerKg);
+    expect(fieldCost).toBe(0);
+  });
+
+  test('a provenance lot must match its backing inventory row', async () => {
+    const baled = settled(readyWindrow(await base()), 'bale_forage', {
+      storageId: 'barn',
+    });
+    const lot = forageFor(baled)?.lots[0];
+    if (lot === undefined) throw new TypeError('no lot');
+    const drifted: FarmState = {
+      ...baled,
+      inventory: baled.inventory.map((item) =>
+        item.id === lot.inventoryLotId
+          ? { ...item, quantity: item.quantity - 10 }
+          : item,
+      ),
+    };
+    expect(() => assertStateInvariants(drifted)).toThrow();
+    expect(() =>
+      assertStateInvariants(syncForageProvenance(drifted)),
+    ).not.toThrow();
+    expect(forageFor(syncForageProvenance(drifted))?.lots[0]?.quantityKg).toBe(
+      lot.quantityKg - 10,
+    );
   });
 
   test('lab tests resolve after the seeded turnaround', async () => {

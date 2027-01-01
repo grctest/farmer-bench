@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { canonicalStringify } from '../core/canonical.ts';
 import type { FarmOutcome, FarmScoreBreakdown } from '../engine/scoring.ts';
 import { scoreFarmRun } from '../engine/scoring.ts';
+import { openingGridSnapshots } from '../engine/spatial/grid-tick.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import type { ConductProfile } from '../runner/conduct.ts';
 import {
@@ -49,6 +50,8 @@ export interface CreateRunInput {
   readonly seed: string;
   readonly catalogHash: string;
   readonly state: FarmState;
+  /** Loaded catalog bundle used to guard the opening snapshot against embedded references. */
+  readonly catalog?: unknown;
   /** Snapshot cadence for this managed run (defaults to per-phase). */
   readonly snapshotMode?: SnapshotMode;
   /** Snapshot retention for this managed run (0 disables pruning). */
@@ -105,6 +108,8 @@ export async function createManagedRun(
         status: 'running',
       },
       input.state,
+      input.catalog,
+      openingGridSnapshots(input.state, input.seed),
     );
   } catch (error) {
     let cleanupError: unknown;

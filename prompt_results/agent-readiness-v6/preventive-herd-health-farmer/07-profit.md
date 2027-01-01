@@ -1,5 +1,8 @@
 # 07 — Profit
 
+> Post-remediation (2026-12-31): implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The stage text below is the pre-remediation audit snapshot.
+
+
 **Stage status: Not viable (source-derived).** The preventive programme is
 live, deterministic and settles cleanly through the ledger and NAV, but its
 published prices are one to two orders of magnitude above the expected loss it

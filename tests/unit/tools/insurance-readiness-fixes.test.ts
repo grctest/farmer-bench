@@ -17,7 +17,8 @@ describe('domain rejection status mapping', () => {
     for (const code of DOMAIN_REJECTION_CODES) {
       expect(toolStatusForCode(code), code).toBe('rejected');
     }
-    expect(isDomainRejectionCode('CLAIM_LATE')).toBe(true);
+    expect(isDomainRejectionCode('CLAIM_LATE')).toBe(false);
+    expect(toolStatusForCode('CLAIM_LATE')).toBe('ok');
     expect(isDomainRejectionCode('NO_PERENNIAL_BLOCK')).toBe(true);
   });
 

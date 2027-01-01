@@ -29,3 +29,36 @@ Re-derived on 2026-12-28 from the current tree for `prompts/testing_prompts/11-s
 4. Queued order → `buy_ppe` → `activate_work_order`: order becomes active on the same call (guards F-04).
 5. `checkApplicationLabel` / `spray_field` on day 14: booking and observation agree on drift (guards F-06).
 6. `cleanSprayer`: water and labour debit (guards F-07).
+
+## Implementation status
+
+Implementation pass run 2026-12-31. All ten findings are implemented and verified;
+none is blocked. New end-to-end regression coverage lives in
+`tests/unit/engine/spray-treadmill-regression.test.ts` (9 tests).
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/crop-operations.ts#applyZonedSprayFieldSettlement`, `#applySprayWorkOrderCore` (`skipChemistry` option), `#applySprayHygiene`; `src/farmbench/engine/scheduler/index.ts` (one settlement call after zone commits) | `bun test tests/unit/engine/spray-treadmill-regression.test.ts` — "default zoned spray completion writes field stamps and consumes full zone acres" and "zoned and unzoned settlement agree on field stamps" |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts#consumeSpray` (now takes the per-zone acreage from `field.zones`/`order.zones`, with `order.acres` fallback; called once per committed zone) | Same test asserts a 40 ac order at 1 L/ac consumes 40 L (1000 → 960) |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/work-order-label-checks.ts#applySprayLabelChecks` (derives `plantBackElapsedDays` from `field.plantBackAppliedDay`; `plantBackKnown` guard drops the PLANT_BACK leg when unknown), mirrors `checkZoneSprayBlocks` | "fresh field spray records no spurious spray_plant_back violation" |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-activation.ts#activate_work_order` (queued orders no longer short-circuit to `alreadyScheduled`; they rerun machine/operator/PPE gates and reserve+activate). Queue dispatch re-verified through the scheduler | "activate_work_order promotes a queued spray order once PPE is bought"; `/tmp/probe-f04.ts` (queued spray with `implementId`, no `configure_machine`, scheduler tick → active → complete, `field.rei` set) |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-orders.ts#createSprayWorkOrder` (resolves `implementId` to the owned sprayer unit); `#activateCropWorkOrderCore` / `maybeActivateCropWorkOrder` translate `implementId` to `attachmentId` for `activateOperationWorkOrder` | "spray_field accepts implementId without a prior configure_machine" |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/application-constraints.ts#DRIFT_RISK_TOLERANCE` = 0.25; `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE` imports the same constant; `lat.md/compliance-trade.md` aligned | "booking and advisory drift tolerances agree" |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/sprayer-hygiene.ts#cleanSprayer` → `#debitCleanoutHours` (adds `CLEANOUT_LABOUR_HOURS` to `workedHoursToday` and debits `CLEANOUT_WATER_LITRES` from water rights; result data returns both) | "cleanSprayer debits owner hours and water rights" |
+| F-08 | Low | Implemented and verified | `tests/unit/engine/sprayer-hygiene.test.ts` fixture now registers the owned fleet sprayer `sprayer_pull_60ft`; strict-policy gate source fixes for the stop-rule undefined field and refuge shortfall are in tree | `bun test tests/unit/engine/sprayer-hygiene.test.ts` (12/12), `tests/strict-policy-gates.test.ts` (8/8), `tests/unit/engine/pests.test.ts` + `tests/pest-weed-gates.test.ts` (24/24) |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/labor-system.ts#ownerInjuryRiskFor`, `#rollOwnerInjury` (owner spray rolls PPE/cert/heat hazard; posts `OWNER_INJURY` notice and fatigue spike at Night); `lat.md/community-welfare.md` updated | "owner spray injury hazard is non-zero at 42 C with no PPE" |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts#SPRAY_HANDLER_ARG_KEYS` and tool schema extra args expose `ticketPolicy`/`ticket_policy` | "ticketPolicy is accepted by the public spray_field schema" (returns `INCOMPLETE_TICKET`) |
+
+### Notes on intentional behaviour changes
+
+- A zoned spray completion now writes the full field-level settlement once after
+  all zones commit (`applyZonedSprayFieldSettlement` with chemistry skipped,
+  because `applyZoneDECommit` already consumed per-zone chemistry). Zoned and
+  unzoned paths now agree on field stamps.
+- `cleanSprayer` now debits owner hours and water rights in addition to the flat
+  cash fee, matching the constants that were previously dead.
+- Drift booking and observation now share the 0.25 tolerance; days previously
+  allowed by the 0.35 booking gate are now also held by `spray_field`.
+- The owner is no longer exempt from the spray injury hazard; an owner spray on
+  a hot day can spike fatigue and post an `OWNER_INJURY` notice.
+

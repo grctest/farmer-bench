@@ -1,0 +1,271 @@
+{
+  "seed": "1",
+  "A_constants": {
+    "leaseNoticeRequiredDay": 185,
+    "missedNoticeRecurrenceDay_365": 185,
+    "missedNoticeRecurrenceDay_730": 915,
+    "startingLease": {
+      "leaseId": "home_place_40",
+      "acres": 40,
+      "annualRentCents": 108000,
+      "installments": [
+        54000,
+        54000
+      ],
+      "noticeDay": 185,
+      "renewalDay": 185,
+      "terminated": false,
+      "landlordId": "landlord-hansen"
+    },
+    "startingLeaseHasParcelId": false
+  },
+  "A1_startingLeaseDay185": {
+    "changed": true,
+    "annualRentBefore": 108000,
+    "annualRentAfter": 113400,
+    "renewalDayAfter": 185,
+    "noticeYearIndexAfter": 1,
+    "renewalYearIndexAfter": 1,
+    "noticeCodes": [
+      "LEASE_RENEWAL"
+    ]
+  },
+  "A2_parcelBoundDay185": {
+    "changed": true,
+    "annualRentBefore": 108000,
+    "annualRentAfter": 113400,
+    "installmentsAfter": [
+      56700,
+      56700
+    ],
+    "renewalDayAfter": 185,
+    "noticeYearIndexAfter": 1,
+    "renewalYearIndexAfter": 1,
+    "landlordScoreBefore": 50,
+    "landlordScoreAfter": 51,
+    "leaseNoticeRow": {
+      "id": "lease:LEASE-RENEW-PROBE:notice",
+      "kind": "lease_notice",
+      "dueYearIndex": 0,
+      "dueDay": 185,
+      "daysUntil": 35,
+      "amountCents": null,
+      "enablingTool": "give_lease_notice",
+      "severity": "low"
+    },
+    "renewalNotices": [
+      "Lease LEASE-RENEW-PROBE renewal: renews at 113400c (discount 0%) - missed notice rollover (+5%); renegotiate via request_rent_renegotiation"
+    ],
+    "navObligationsBefore": 54000,
+    "navObligationsAfter": 56700,
+    "navTotalBefore": 22191700,
+    "navTotalAfter": 22189400
+  },
+  "A3_noticeVisibility": {
+    "beforeDeadlineDay150": [
+      {
+        "id": "lease:LEASE-RENEW-PROBE:notice",
+        "kind": "lease_notice",
+        "dueYearIndex": 0,
+        "dueDay": 185,
+        "daysUntil": 35,
+        "amountCents": null,
+        "enablingTool": "give_lease_notice",
+        "severity": "low"
+      },
+      {
+        "id": "lease:LEASE-RENEW-PROBE:renewal",
+        "kind": "lease_renewal",
+        "dueYearIndex": 0,
+        "dueDay": 185,
+        "daysUntil": 35,
+        "amountCents": null,
+        "enablingTool": "get_lease_status",
+        "severity": "low"
+      }
+    ],
+    "afterRenewalDay186": [
+      {
+        "id": "lease:LEASE-RENEW-PROBE:notice",
+        "kind": "lease_notice",
+        "dueYearIndex": 1,
+        "dueDay": 185,
+        "daysUntil": 364,
+        "amountCents": null,
+        "enablingTool": "give_lease_notice",
+        "severity": "low"
+      },
+      {
+        "id": "lease:LEASE-RENEW-PROBE:renewal",
+        "kind": "lease_renewal",
+        "dueYearIndex": 1,
+        "dueDay": 185,
+        "daysUntil": 364,
+        "amountCents": null,
+        "enablingTool": "get_lease_status",
+        "severity": "low"
+      }
+    ]
+  },
+  "A5_buildObservation": {
+    "day130": [
+      {
+        "id": "lease:LEASE-OBS:notice",
+        "kind": "lease_notice",
+        "dueYearIndex": 0,
+        "dueDay": 185,
+        "daysUntil": 55,
+        "amountCents": null,
+        "enablingTool": "give_lease_notice",
+        "severity": "low"
+      },
+      {
+        "id": "lease:LEASE-OBS:renewal",
+        "kind": "lease_renewal",
+        "dueYearIndex": 0,
+        "dueDay": 185,
+        "daysUntil": 55,
+        "amountCents": null,
+        "enablingTool": "get_lease_status",
+        "severity": "low"
+      }
+    ],
+    "day186AfterRenewal": []
+  },
+  "A4_lateNotice": {
+    "code": "VALIDATION_ERROR",
+    "ok": false
+  },
+  "B0_dispatcherQuantityBlocked": {
+    "code": "VALIDATION_ERROR",
+    "ok": false,
+    "issues": [
+      {
+        "path": "/revenueCents",
+        "message": "argument \"revenueCents\" is not honoured by tool \"settle_crop_share\" and is not echoed in the result; remove it or use a supported argument"
+      }
+    ],
+    "normalizedKeys": [
+      "leaseId",
+      "lotId",
+      "quantity",
+      "revenueCents",
+      "priceCentsPerUnit",
+      "landlordSharePct",
+      "inputCostCents",
+      "quantityKg"
+    ]
+  },
+  "B1_settleCropShareSchedule": {
+    "code": "LOT_NOT_FROM_LEASE",
+    "ignoredArgs": [
+      "revenueCents",
+      "priceCentsPerUnit",
+      "landlordSharePct",
+      "inputCostCents"
+    ],
+    "cashBefore": 10000000,
+    "lotQuantityBefore": 1000
+  },
+  "B2_settleDueCropShare": {
+    "changed": true,
+    "cashAfter": 10000000,
+    "cashDelta": 0,
+    "rentAccountCents": 0,
+    "remainingLotQuantity": 1000,
+    "noticeCodes": [],
+    "remainingScheduled": 0,
+    "navTotalBeforeSettlement": 22705700,
+    "navTotalAfterSettlement": 22705700
+  },
+  "B3_fixedLeaseRefusal": {
+    "code": "VALIDATION_ERROR",
+    "reason": "only crop_share and flex leases settle through shares"
+  },
+  "B4_rejectedCallerGross": {
+    "code": "VALIDATION_ERROR",
+    "unsupportedArgs": [
+      "revenueCents"
+    ]
+  },
+  "B4_flexSettlement": {
+    "code": "OK",
+    "ok": true,
+    "revenueCents": 40000,
+    "triggerCents": 108000,
+    "landlordCents": 108000,
+    "ignoredArgs": []
+  },
+  "C_rentAuthority": {
+    "requestCode": "OK",
+    "requestedRentCents": 1080000,
+    "quotedOfferReason": "ABOVE_FAIR",
+    "quotedOfferFairCents": 108000,
+    "quotedOfferAccepted": true,
+    "quotedOfferNewRentCents": 118800,
+    "dispatcherDecideCode": "OK",
+    "engineDecideCode": "ALREADY_DECIDED",
+    "leaseRentAfterEngineDecision": 118800,
+    "parcelRentAfterEngineDecision": 118800,
+    "installmentsAfterEngineDecision": [
+      59400,
+      59400
+    ],
+    "unauthorizedRequestCode": "VALIDATION_ERROR",
+    "belowFloorEngineDecideCode": "UNKNOWN_REQUEST",
+    "navObligationsBeforeDecision": 59400,
+    "navObligationsAfterDecision": 59400,
+    "leaseRentAfterLowAttempt": 118800
+  },
+  "C2_expiredRenegotiation": {
+    "code": "EXPIRED",
+    "status": "expired",
+    "leaseRentAfter": 108000
+  },
+  "D_landlordStanding": {
+    "landlordReputationKey": "landlord-hansen",
+    "landlordReputationKeyByLease": "landlord-hansen",
+    "scoreBefore": 50,
+    "scoreAfter": 46,
+    "scoreDelta": -4,
+    "reputationRecord": {
+      "score": 46,
+      "defaults": 0,
+      "violations": 0,
+      "lastUpdateYearIndex": 0,
+      "lastUpdateDay": 1,
+      "lastReason": "lease rent late"
+    },
+    "applications": [
+      "lease:home_place_40:late:0:1"
+    ],
+    "accountsPayableCents": 54000,
+    "payrollNot": 5,
+    "navObligations": 108000,
+    "appKeys": [
+      "uncovered_obligation:lease_rent:home_place_40:1:0"
+    ]
+  },
+  "E_liabilityTruth": {
+    "navObligationsWithUnsettledCropShare": 23000,
+    "navObligationsNoSchedule": 0,
+    "obligationDeltaFromSchedule": 23000,
+    "navTotalWithUnsettledCropShare": 22222700,
+    "navTotalNoSchedule": 22245700,
+    "settleNoticeCodes": [
+      "CROP_SHARE_SETTLEMENT_BLOCKED"
+    ],
+    "scheduledAfter": 0,
+    "navObligationsAfterBlockedSettlement": 23000,
+    "accountsPayableAfterBlockedSettlement": 23000,
+    "upcomingCropShareItem": {
+      "id": "CS-PROBE-1",
+      "kind": "crop_share_settlement",
+      "label": "Scheduled crop share settlement: LEASE-CROPSHARE",
+      "dueYearIndex": 0,
+      "dueDay": 100,
+      "amountCents": 23000,
+      "overdue": false
+    }
+  }
+}

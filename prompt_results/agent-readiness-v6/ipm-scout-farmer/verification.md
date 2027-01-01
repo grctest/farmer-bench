@@ -108,3 +108,32 @@ Source re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 | Dispatcher probe executed | no (not authorized) |
 | `bun test` / check chain executed | no |
 | Source files modified | none |
+
+---
+
+## Remediation verification (2026-12-31)
+
+Re-verified the implemented fixes with targeted tests and Biome formatting checks.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-ipm-scout-farmer.test.ts` | 14 pass / 0 fail (new regressions IPM-01..IPM-10) |
+| `timeout 180 bun test tests/unit/engine/field-risk-projection.test.ts` | 2 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/pests.test.ts` | 17 pass / 0 fail |
+| `timeout 180 bun test tests/unit/information-roi-fixes.test.ts` | 8 pass / 0 fail |
+| `timeout 180 bun test tests/unit/final-pest-economy.test.ts` | 8 pass / 0 fail |
+| `timeout 180 bun test tests/unit/final-pest-pressure.test.ts` | 5 pass / 0 fail |
+| `timeout 180 bun test tests/unit/engine/pest-advisory-pressure.test.ts` | 3 pass / 0 fail |
+| `timeout 180 bun test tests/pest-weed-gates.test.ts` | 7 pass / 0 fail |
+| `timeout 180 bun test tests/unit/w3-read-tools.test.ts` | 11 pass / 0 fail |
+| `timeout 180 bun test tests/unit/w2-spray.test.ts` | 5 pass / 2 fail — the per-mode resistance tests pass; two unrelated pre-existing failures remain (weed completion ledger dedupe and drift deposition) |
+| `timeout 180 bun test tests/unit/tools/information-economy.test.ts` | 13 pass / 2 fail — the scouting treatment-decision test passes; unrelated pre-existing weather p10 and strip-trial failures remain |
+| `timeout 180 bunx biome check <touched files>` | exit 0 (warnings only) |
+
+### Notes
+
+- No full-suite, directory-wide type check, build, benchmark, or golden regeneration was run.
+- The economic result remains **not verified at runtime**; only source-derived arithmetic is claimed.
+- `lat.md` was not modified: no implemented change contradicted an existing `lat.md` claim.

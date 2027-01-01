@@ -71,3 +71,52 @@ All 15 anchors resolve; 0 zero-caller symbols.
 - Anchors checked: 15; missing: 0; unexported: 0; zero-caller: 0.
 - lat.md references read: `README.md`, `CHANGELOG.md`, `lat.md/land-water.md#Farm security`, `lat.md/enterprise-economics.md#Ancillary income`, `lat.md/finance-night.md`, `lat.md/invariants.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`.
 - Files modified: only the seven Markdown files in this report directory.
+
+---
+
+## Implementation verification (2027-01-01)
+
+All findings above were implemented in source on 2027-01-01 and verified with the narrowest relevant checks.
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/farm-security.test.ts` | **pass** — 21 tests, 0 fail (includes six new `infra farm security controls readiness` regressions `F-S2`, `F-S3`, `F-S4`, `F-S5`, `F-S6`, `F-S9`) |
+| `bun test tests/unit/engine/farm-security.test.ts tests/duplicate-installs.test.ts` | **pass** — 25 tests, 0 fail |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts tests/unit/engine/enh-night-exactly-once.test.ts` | **pass** — 23 tests, 0 fail (camera theft-loss expectation updated to the new published exposure) |
+| `bun test tests/unit/backlog-r17-agent1.test.ts` | **pass** — 2 tests, 0 fail |
+| `bunx biome check src/farmbench/engine/farm-security.ts src/farmbench/tools/registry/farm-security.ts src/farmbench/engine/events.ts tests/unit/engine/farm-security.test.ts tests/unit/entity-readiness/automation-security-camera.test.ts` | **pass** — 5 files clean (one test-format fix applied with `--write`) |
+| `bun run lat check` | **pre-existing failures only** — 297 repo-wide errors reported, none in the three `lat.md` files edited here (`land-water.md`, `finance-night.md`, `events-markets.md`); grep of the output for those files returned no rows |
+| `bun run tools:parity` | **pass** — `Tool schema/registry parity passed (550 registered, 558 provider schemas)` |
+| `bun run docs:tools` then `bun run docs:tools:check` | **pass** — regenerated the tool reference shards for the new `required`/enum schemas (`Tool reference docs match 550 schemas across 161 domain files`) |
+| `bun run types` | **environment-limited** — terminated by the 240 s timeout before completing; repo-wide `tsc --noEmit` is too slow for this box |
+| scoped `bunx tsc --ignoreConfig --noEmit --skipLibCheck ... src/farmbench/engine/farm-security.ts src/farmbench/tools/registry/farm-security.ts` | **environment-limited** — also timed out (`exit=124` after 280 s); the transitive import graph is large enough that no scoped `tsc` fits this box |
+| fixed-seed dispatcher probe `/tmp/probe-farm-security.ts` | **pass**, evidence below |
+
+### Fixed-seed dispatcher probe (`security-audit`)
+
+```
+before factor 1 expected 50000
+install OK { id: "SEC-yard-lock", costCents: 4000 }
+after {"factor":0.88,"avoided":6000,"cost":4000,"paybackYears":0.7,"expired":false,"nextEnablingTool":null}
+duplicate DUPLICATE_CONTROL
+missing controlId VALIDATION_ERROR
+snake patrol OK
+install_security_control required= ["siteId","controlId"] props= siteId,site_id,controlId,control_id,dry_run
+run_security_patrol required= ["siteId"] props= siteId,site_id,dry_run
+raise_security_alarm required= ["siteId"] props= siteId,site_id,dry_run
+investigate_security_alarm required= ["alarmId"] props= alarmId,alarm_id,dry_run
+get_security_status required= undefined props= siteId,site_id,dry_run
+```
+
+### Seeded draw evidence (`F-S3`)
+
+- `uniform('sec-seed-6','events',0,'theft-occurrence',0) = 0.0475 < 0.05` → one theft event in year 0.
+- `uniform('sec-seed-0','events',0,'theft-occurrence',0) = 0.4457 ≥ 0.05` → zero theft events in year 0.
+- `uniform('security-audit', 'events', 0, 'theft-occurrence', 0) = 0.0129 < 0.05` → the audit seed still sees its year-0 theft.
+
+### What remains unverified
+
+- The full 365-day fixed-seed dispatcher run and the end-of-year NAV reconciliation of `accounts_payable` were not run (long-running sweep flagged out of scope for this pass). The economic margin is evidenced by the source arithmetic and the `get_security_status` probe above.
+- Repo-wide `bun run types` did not finish inside 240 s on this machine and was recorded as environment-limited rather than muted.

@@ -2,8 +2,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { loadCatalogBundle } from '../src/farmbench/catalog/loader.ts';
-import { canonicalHash } from '../src/farmbench/core/canonical.ts';
 import { DAYS_PER_CROP_YEAR } from '../src/farmbench/core/calendar.ts';
+import { canonicalHash } from '../src/farmbench/core/canonical.ts';
 import { resolveRunConfig } from '../src/farmbench/engine/run-config.ts';
 import {
   publishLensCounterfactual,
@@ -59,7 +59,8 @@ const mechanicBands = SALES_MECHANIC_SCENARIOS.map((scenario) => ({
 // The scripted driver runs with default run options; publish the resolved
 // ruleset (and difficulty separately) instead of a bare 'standard' label,
 // which was neither the ruleset id nor under the right key.
-const resolvedRunConfig = resolveRunConfig(await loadCatalogBundle(), {});
+const catalog = await loadCatalogBundle();
+const resolvedRunConfig = resolveRunConfig(catalog, {});
 
 const artifact = {
   kind: 'reference-year-baseline',
@@ -67,6 +68,7 @@ const artifact = {
   driver: 'scripted_farm_year',
   ruleset: resolvedRunConfig.rulesetId,
   difficulty: resolvedRunConfig.difficulty,
+  catalogHash: catalog.hash,
   days: DAYS_PER_CROP_YEAR,
   allFields: true,
   years,
@@ -86,10 +88,7 @@ const sealedArtifact = {
 };
 
 mkdirSync(dirname(REFERENCE_OUTPUT), { recursive: true });
-writeFileSync(
-  REFERENCE_OUTPUT,
-  `${JSON.stringify(sealedArtifact, null, 2)}\n`,
-);
+writeFileSync(REFERENCE_OUTPUT, `${JSON.stringify(sealedArtifact, null, 2)}\n`);
 console.log(
   `wrote ${REFERENCE_OUTPUT} (${attempts.filter((attempt) => attempt.profitable).length}/${attempts.length} profitable, ${years} fields, ${mechanicScenarios.length} scenarios, ${lensCounterfactuals.length} lens counterfactuals)`,
 );

@@ -82,3 +82,50 @@ tree. No runtime probe was run. Evidence class: `source-verified` and
 - Consumer topics wired: 3 of 7 (`price`, `basis`, `hta`).
 - Runtime probes: 0 (not authorized); no `runtime-probed` claim in this report.
 
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Re-run against the remediated tree. Original audit tables above are preserved
+as audit history; the current state is recorded here.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-market-analyst.test.ts` | 27 pass, 0 fail (includes new F1–F8 regressions) |
+| `bun test tests/market-advice-settlement.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/contractors-extension-bulletin.test.ts` | 21 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/tools/information-economy.test.ts` | 13 pass, 2 fail (pre-existing unrelated: sensor tMinC p10 and strip trials; subscription and advice tests pass) |
+| `bunx biome check <touched files>` | 0 errors, 9 pre-existing warnings |
+
+### Updated consumer wiring (topics → settlement)
+
+| Topic | Consumer found | Consumer path |
+|---|---|---|
+| `price` | yes | `markets-tool-sell-spot.ts` → `adviceSalePriceMultiplier` |
+| `supply_shock` | yes (new) | `markets-tool-sell-spot.ts` → `isPriceDecisionAdviceTopic` → `adviceSalePriceMultiplier` |
+| `basis` | yes | `markets.ts` → `adviceBasisLockDecision` (no accuracy shrink) |
+| `hta` | yes | `marketing-contracts.ts` → `adviceHtaDecision` |
+| `options` | removed | no longer an advice topic; `get_advice` returns `INVALID_TOPIC` |
+| `buyer_reputation` | advisory-only (documented, free) | informational; use `get_market_standing` |
+| `yield` | advisory-only (free) | informational read, no cash fee |
+
+### Status of the seven findings
+
+- F1: verified `decisionUsableAt === dueAt` is readable on day 2 after the
+  finance Night tick.
+- F2: basis applied value is the clamped published value (`50` for a 900
+  observation), not multiplied by accuracy.
+- F3: 25th pending request returns `CAPACITY_EXCEEDED` without eviction or a
+  posting.
+- F4: `supply_shock` moves `sell_spot`; `buyer_reputation`/`yield` are free
+  advisory reads.
+- F5: `options` rejected with `INVALID_TOPIC`.
+- F6: `market_news` costs 60,000 ¢ (> 50,000 ¢ per-read fee).
+- F7: fresh `adviceReadId` returns the retained read; unknown returns
+  `UNKNOWN_ID`.
+- F8: untyped schema properties removed; `{source: 123}` returns a validation
+  issue on `/source`.

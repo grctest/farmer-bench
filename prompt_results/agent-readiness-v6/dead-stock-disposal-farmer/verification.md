@@ -132,3 +132,31 @@ plus root `README.md` and `CHANGELOG.md`. All present.
 - No source, test, catalog, config, or `lat.md/` file was modified. Prior report
   contents were overwritten; `prior/` and `probes/` (if present) were left
   untouched.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Exact commands run and results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/dead-stock-v6-findings.test.ts` | PASS — 11 pass, 0 fail (47 expect calls) |
+| `bun test tests/unit/engine/predation.test.ts` | PASS — 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler-consequences.test.ts` | PASS — 23 pass, 0 fail |
+| `bun test tests/unit/v6-livestock-sales.test.ts` | 20 pass, 1 fail — unrelated pre-existing `quarantineUntilDay` test |
+| `bunx biome check` on the 15 touched files | 0 errors, 7 pre-existing warnings |
+| `lat check` | 262 pre-existing repo-wide errors; edits did not add new broken wiki links |
+
+Regression coverage added in `tests/unit/dead-stock-v6-findings.test.ts`:
+F1 (care-ledger eviction durability), F2 (oldest-death backlog pricing),
+F4 (predation disposal retires dead individuals), F5 (free method does not cut
+risk), F6 (observation slice enablingTool + outstandingCarcasses + pairing),
+F7 (deadline note text), F9 (phase-granular hours), F10 (same-phase rejection),
+F11 (quarantined enteric outbreak), F12 (seeded waste seam triggers inspection),
+F13 (standing hit applied).
+
+Not run (per scope): full suite, whole-repo type check, builds, golden
+regeneration. Pre-existing blockers observed: `chunk-t7-disposal.test.ts` module
+load cycle in `animal-enterprises.ts`, and an unrelated failing test in
+`v6-livestock-sales.test.ts`.

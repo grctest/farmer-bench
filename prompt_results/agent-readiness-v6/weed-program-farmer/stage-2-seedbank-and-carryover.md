@@ -48,3 +48,9 @@ boundary. The projection readout is approximate (F-41-2).
 
 - F-41-2: `projectWeedSeedbank` models fixed per-season event counts rather
   than the live per-tick rates and its status callers pass `controlsPerSeason: 0`.
+
+---
+
+## Post-remediation note (2026-12-31)
+
+F-41-2 is implemented (2026-12-31): the projection publishes `projectionBasis` from `weedSeedbankProjectionBasis` and the alert uses the same escapes=1/controls=0 cadence as the status read.

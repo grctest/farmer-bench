@@ -92,3 +92,50 @@ Instead:
 - Probes executed: 2 (seed 1); both reproduce the reported behaviour.
 - Year-scale live run: not executed (recorded above).
 
+---
+
+## Implementation verification (2026-12-31)
+
+Re-checked after the fixes were implemented in the tree. The original probe
+outputs above are retained as the pre-fix evidence; new probe output was added
+under `probes/probe-batch-rollback-fixed.seed1.out`.
+
+### Source re-check
+
+- `restoreSessionMutable` now has a live caller: `invokeBatch` in
+  `src/farmbench/runner/dispatcher.ts`.
+- `invokeBatch` breaks the call loop on the first rejection and restores the
+  snapshot, emitting `BATCH_ROLLED_BACK` envelopes for accepted and skipped
+  calls.
+- `SessionMutableSnapshot` captures `callIdFingerprints`, `harnessErrors`,
+  `lastStats`, roll-up cache stats, `runStateHash` and the grid store (skipped
+  for read-only batches).
+- `clearPendingZoneCommitDeltas` in `src/farmbench/engine/spatial/grid-tick.ts`
+  is called from `restoreSessionMutable` for the session world and seed.
+
+### Commands run
+
+| command | result |
+|---|---|
+| `bun test tests/unit/runner/invoke-batch-independence.test.ts` | 18 pass, 0 fail (88 expect) |
+| `bun test tests/unit/engine/grid-audit-fixes.test.ts -t "clearing pending deltas"` | 1 pass, 0 fail |
+| `bunx biome check src/farmbench/runner/dispatcher.ts src/farmbench/runner/session-snapshot.ts src/farmbench/engine/spatial/grid-tick.ts tests/unit/runner/invoke-batch-independence.test.ts tests/unit/engine/grid-audit-fixes.test.ts` | 0 errors; 5 pre-existing non-null-assertion warnings |
+| `bun prompt_results/agent-extra-readiness/operations/batch-rollback-farmer/probes/probe-batch-rollback-fixed.seed1.ts` | exit 0; rollback, skip and telemetry confirmed |
+| `bun run lat check` | no new errors in the changed `runner-internals.md` section (repository has pre-existing lat errors) |
+
+### Fixed probe result
+
+`probes/probe-batch-rollback-fixed.seed1.out` (seed 1) shows:
+
+- batch results `[BATCH_ROLLED_BACK, VALIDATION_ERROR, BATCH_ROLLED_BACK]`;
+- work orders `0 → 0` after the failed batch;
+- `observations.skippedLaterCall = true`, `observations.restored = true`;
+- `sessionOperatorTelemetry(session).lastBatchRollback` =
+  `{ rolledBack: true, failedCallIndex: 1, restoredGridChecksum: "811c9dc5", restoredGridSnapshotId: null, ... }`;
+- reusing the rolled-back call id succeeds (`OK`, not `CALL_ID_CONFLICT`).
+
+### Updated summary
+
+- Findings implemented and verified: 8/8 (F1–F8).
+- No blockers.
+

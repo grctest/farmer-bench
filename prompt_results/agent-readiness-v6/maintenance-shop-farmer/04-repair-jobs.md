@@ -4,7 +4,19 @@ Persona question: can the agent open a bay-and-parts-gated shop job, pay a fair
 engine-derived quote, wait the quoted downtime, complete it once, and fall back to
 `repair_machine vendor=dealer|yard` when the shop is not the right path?
 
-**Stage verdict: Partially functional.** Both paths exist and enforce real gates,
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** Shop quotes now use the NAV-restoring dealer
+basis (MSH-16); the provider schema admits `machineId`/`partId`/`jobId` (MSH-13);
+`order`/`open` results disclose `costCents`, replacement cover and ready day
+(MSH-31); `complete` resumes the paused work orders with operator/trafficability
+gates (MSH-32); the yard gate is replenishable through on-hand shop parts (MSH-38);
+and `cancel` + priced bay upgrades close the lifecycle (MSH-35). Verified by
+targeted tests.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Partially functional.** Both paths exist and enforce real gates,
 but (a) the shop quote is charged on the wrong value basis (MSH-16), (b) the shop
 api is invisible to a schema-driven provider (MSH-13), (c) completing a shop job
 does not resume the order it paused (MSH-32), and (d) the yard repair path has an

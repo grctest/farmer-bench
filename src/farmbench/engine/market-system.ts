@@ -11,12 +11,15 @@ import {
   buyerStandingBlock,
   getBuyerStanding,
   recordBuyerSale,
+  standingKeyForBuyer,
 } from './buyer-standing.ts';
 import type { SimClock } from './clock.ts';
 import { clockAtTick, phaseWindow } from './clock.ts';
 import { binSpoilage } from './commercial-helpers.ts';
+import { npcMarketPressureBpsByCrop } from './competitor-arena.ts';
 import {
   grainGradeAfterStorageDays,
+  isGrainWeightLot,
   isOilseedWeightLot,
 } from './crop-quality.ts';
 import {
@@ -38,8 +41,7 @@ import {
   PROVISIONAL_ELEVATOR_DRYING_CENTS_PER_BU,
   settlementGradeAfterStorage,
 } from './elevator.ts';
-import { eventSeverityMagnitude, isEventActive } from './events.ts';
-import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
+import { priceSpikeMultiplierAtTick } from './events.ts';
 import { isFlowerLot } from './flower-contract.ts';
 import {
   lotBinTemperatureC,
@@ -53,10 +55,15 @@ import {
   failedStorageSpoilageFactor,
   postFlowerCoolerOperatingCost,
 } from './infrastructure-assets.ts';
-import { deliverDueInputOrders } from './input-market.ts';
+import {
+  deliverDueInputOrders,
+  rechargeInputMarketStock,
+} from './input-market.ts';
 import {
   accountBalanceCents,
+  hasLedgerOnceKey,
   type LedgerEntry,
+  payOrAccrue,
   postLedgerEntry,
 } from './ledger.ts';
 import { lienSaleGuard } from './lender.ts';
@@ -67,16 +74,24 @@ import {
   cropShareReservedQuantity,
   haulReservedQuantity,
 } from './market-sale-paths.ts';
-import { settleDueForwardContracts } from './marketing-contracts.ts';
+import {
+  forceMajeureRecordExpired,
+  settleDueForwardContracts,
+} from './marketing-contracts.ts';
+import {
+  cachedPriceResolver,
+  resolveForecastRecords,
+} from './marketing-plan.ts';
 import {
   _MAINTENANCE_MARGIN_RATE,
+  applyMarketPriceMultiplier,
   createMarketState,
   type FuturesPosition,
   futuresMarkPriceCents,
   grainGradeAfterAging,
   marketCrop,
   marketPrice,
-  marketPriceUnit,
+  postExchangeFee,
   recordMarketClose,
   sellSpotLot,
   spotQuoteForLot,
@@ -84,15 +99,20 @@ import {
 } from './markets.ts';
 import { forceMajeureGranted } from './operational-rule-helpers.ts';
 import {
+  OPTION_MARGIN_CURE_DAYS,
+  OPTION_MARGIN_ENABLING_TOOL,
   optionMaintenanceMarginPct,
+  optionMaintenanceRequiredCents,
   optionMarginCallCents,
   optionMarkValueCents,
   optionNightMark,
 } from './options.ts';
 import { COUNTERPARTY, getReputationScore } from './reputation.ts';
 import {
+  SPECIALTY_DELIVERY_WINDOW_GRACE_DAYS,
   SPECIALTY_PROGRAMME_TERMS,
   specialtyIdentityGates,
+  specialtyShortfallCents,
 } from './specialty-contracts.ts';
 import type { NoticeState } from './state/record-state.ts';
 import type { FarmState, OptionsPositionState } from './state/types.ts';
@@ -105,6 +125,7 @@ import {
   SILO_HEATING_LOSS_RATE_PER_DAY,
   siloHeatingLossBu,
   siloHeatingRisk,
+  storagePestBuyerGate,
 } from './storage-logistics.ts';
 import { advanceSupplyShocks } from './supply-shocks.ts';
 import { systemSeed } from './system-seed.ts';
@@ -200,6 +221,33 @@ export function postMarketRealizedLoss(
   };
 }
 
+/**
+ * Posts the root-cellar Night shrink as one `storage`/`inventory` realized loss.
+ * Purpose: the grain Night pass already writes a matched ledger entry for its
+ * quantity shrink, so root shrink must reach the same ledger account instead of
+ * living only on `lot.valueCents`. Owner: market system; Sync: the once-key is
+ * root-specific so it never collides with the grain storage posting on the same
+ * night, while the memo prefix keeps it inside `marketRealizedLossObservation`.
+ */
+export function postRootStorageRealizedLoss(
+  state: FarmState,
+  clock: SimClock,
+  amountCents: number,
+): FarmState {
+  if (!Number.isSafeInteger(amountCents) || amountCents <= 0) return state;
+  const ledger = postLedgerEntry(
+    state.ledger,
+    clock,
+    `${MARKET_REALIZED_LOSS_MEMO_PREFIX}:storage: ${clock.yearIndex}-${clock.day}`,
+    [
+      { accountId: 'losses', direction: 'debit', amountCents },
+      { accountId: 'inventory', direction: 'credit', amountCents },
+    ],
+    `market-realized-loss:storage:root:${clock.yearIndex}:${clock.day}:inventory`,
+  );
+  return { ...state, ledger };
+}
+
 export function marketRealizedLossObservation(
   state: FarmState,
 ): MarketRealizedLossObservation {
@@ -251,7 +299,7 @@ export function ageStoredGrainGradesNight(
   const next = inventory.map((lot) => {
     const quality = lot.storageQuality;
     if (
-      lot.unit !== 'bu' ||
+      !(lot.unit === 'bu' || isGrainWeightLot(lot)) ||
       quality === undefined ||
       quality.storability !== undefined ||
       quality.storedYearIndex === undefined ||
@@ -487,58 +535,27 @@ export function createMarketSystem(
                 : { products: options.products }),
             }).state;
       const market = source.market ?? createMarketState();
-      const activeSpikes = (source.events ?? []).filter(
-        (event) =>
-          event.eventId === 'price_spike' &&
-          event.startTick <= clock.ticks &&
-          clock.ticks < event.expiresAtTick,
-      );
-      const priceSpike =
-        activeSpikes.length > 0 ||
-        isEventActive(source.events, 'price_spike', clock.ticks);
       const steppedMarket = stepMarketPrices(
         market,
         seed,
         clock.day,
         clock.phase,
         clock.yearIndex,
+        npcMarketPressureBpsByCrop(source.competitors),
       );
       const newClose =
         steppedMarket.lastClose?.yearIndex === clock.yearIndex &&
         steppedMarket.lastClose.day === clock.day &&
         (market.lastClose?.yearIndex !== clock.yearIndex ||
           market.lastClose.day !== clock.day);
-      const severityMagnitude = activeSpikes.reduce(
-        (largest, event) => Math.max(largest, eventSeverityMagnitude(event)),
-        0,
+      const spikeMultiplier = priceSpikeMultiplierAtTick(
+        source.events,
+        clock.ticks,
       );
-      const rawMagnitude =
-        eventMagnitude('price_spike', 'low') * severityMagnitude;
-      const spikeMultiplier = priceSpike
-        ? Math.round(
-            (1 +
-              Math.min(
-                Math.max(0, EVENT_MAGNITUDE_CEILING - 1),
-                rawMagnitude,
-              )) *
-              1000,
-          ) / 1000
-        : 1;
-      const basePrices =
-        steppedMarket.basePricesCents ?? steppedMarket.pricesCents;
-      const marketAfterEvent = {
-        ...steppedMarket,
-        pricesCents:
-          spikeMultiplier > 1
-            ? Object.fromEntries(
-                Object.entries(basePrices).map(([crop, price]) => [
-                  crop,
-                  Math.max(1, Math.round(price * spikeMultiplier)),
-                ]),
-              )
-            : steppedMarket.pricesCents,
+      const marketAfterEvent = applyMarketPriceMultiplier(
+        steppedMarket,
         spikeMultiplier,
-      };
+      );
       const marketWithHistory = newClose
         ? recordMarketClose(marketAfterEvent, {
             yearIndex: clock.yearIndex,
@@ -575,7 +592,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             ...wetHolding.limitsReached.map((lot) => ({
-              id: `NOTICE-WET-LIMIT-${clock.yearIndex}-${clock.day}-${lot.lotId}`,
+              id: uniqueNoticeId(
+                `NOTICE-WET-LIMIT-${clock.yearIndex}-${clock.day}-${lot.lotId}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -590,6 +610,7 @@ export function createMarketSystem(
         next = settleDueProcessing(next, clock);
         next = postFlowerCoolerOperatingCost(next, clock);
         next = applyDeliveryWindowMisses(next, clock);
+        next = applySpecialtyDeliveryMisses(next, clock);
         next = settleExpiredFutures(next, clock);
         next = markFuturesToMarket(next, clock);
         next = enforceFuturesMaintenance(next, clock);
@@ -652,6 +673,7 @@ export function createMarketSystem(
           const grainLot = lot.unit === 'bu';
           const rootLot = isRootWeightUnit(lot.unit);
           const oilseedLot = isOilseedWeightLot(lot);
+          const grainWeightLot = isGrainWeightLot(lot);
           if (lot.lastNightStorageOrdinal === currentOrdinal) {
             return lot;
           }
@@ -661,7 +683,7 @@ export function createMarketSystem(
           if (rootLot) {
             return lot;
           }
-          if (!grainLot && !oilseedLot) {
+          if (!grainLot && !oilseedLot && !grainWeightLot) {
             return lot;
           }
           const stored = lot.storageStructureId !== undefined;
@@ -744,7 +766,10 @@ export function createMarketSystem(
           if (heating && heatingLossBu > 0) {
             heatingLossCents += lotHeatingLossCents;
             siloHeatingNotices.push({
-              id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
+              id: uniqueNoticeId(
+                `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -757,7 +782,7 @@ export function createMarketSystem(
           const valueCents = Math.round(quantity * unitValueCents);
           storageLossCents += Math.round(loss * unitValueCents);
           const agedGrade =
-            grainLot || oilseedLot
+            grainLot || oilseedLot || grainWeightLot
               ? grainGradeAfterAging(
                   lot.grade,
                   lot.storageQuality?.storageLossPct ?? 0,
@@ -867,7 +892,10 @@ export function createMarketSystem(
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-ELEVATOR-${clock.yearIndex}-${clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-ELEVATOR-${clock.yearIndex}-${clock.day}`,
+                  next.notices,
+                ),
                 day: clock.day,
                 yearIndex: clock.yearIndex,
                 phase: clock.phase,
@@ -883,7 +911,10 @@ export function createMarketSystem(
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-DRYING-${clock.yearIndex}-${clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-DRYING-${clock.yearIndex}-${clock.day}`,
+                  next.notices,
+                ),
                 day: clock.day,
                 yearIndex: clock.yearIndex,
                 phase: clock.phase,
@@ -899,7 +930,10 @@ export function createMarketSystem(
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-CONTRACTOR-${clock.yearIndex}-${clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-CONTRACTOR-${clock.yearIndex}-${clock.day}`,
+                  next.notices,
+                ),
                 day: clock.day,
                 yearIndex: clock.yearIndex,
                 phase: clock.phase,
@@ -915,14 +949,18 @@ export function createMarketSystem(
             next.forceMajeure.zeroTicks,
             next.forceMajeure.windowTicks,
             next.forceMajeure.filed,
-          )
+          ) &&
+          !forceMajeureRecordExpired(next.forceMajeure, clock)
         ) {
           next = {
             ...next,
             notices: [
               ...next.notices,
               {
-                id: `NOTICE-FORCE-MAJEURE-${clock.yearIndex}-${clock.day}`,
+                id: uniqueNoticeId(
+                  `NOTICE-FORCE-MAJEURE-${clock.yearIndex}-${clock.day}`,
+                  next.notices,
+                ),
                 day: clock.day,
                 yearIndex: clock.yearIndex,
                 phase: clock.phase,
@@ -944,7 +982,10 @@ export function createMarketSystem(
               notices: [
                 ...next.notices,
                 {
-                  id: `NOTICE-WET-HOLDING-${clock.yearIndex}-${clock.day}`,
+                  id: uniqueNoticeId(
+                    `NOTICE-WET-HOLDING-${clock.yearIndex}-${clock.day}`,
+                    next.notices,
+                  ),
                   day: clock.day,
                   yearIndex: clock.yearIndex,
                   phase: clock.phase,
@@ -982,7 +1023,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-STORAGE-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-STORAGE-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -998,7 +1042,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-INPUT-MARKET-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-INPUT-MARKET-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -1014,7 +1061,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-ELEVATOR-GRADING-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-ELEVATOR-GRADING-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -1030,7 +1080,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-DRYING-BIN-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-DRYING-BIN-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -1046,7 +1099,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-TX-FRICTION-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-TX-FRICTION-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -1062,7 +1118,10 @@ export function createMarketSystem(
           notices: [
             ...next.notices,
             {
-              id: `NOTICE-AUTO-RESUME-${clock.yearIndex}-${clock.day}`,
+              id: uniqueNoticeId(
+                `NOTICE-AUTO-RESUME-${clock.yearIndex}-${clock.day}`,
+                next.notices,
+              ),
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
@@ -1072,7 +1131,17 @@ export function createMarketSystem(
           ],
         };
       }
-      return deliverDueInputOrders(next);
+      const settled = rechargeInputMarketStock(deliverDueInputOrders(next));
+      const forecasts = resolveForecastRecords(
+        settled.forecasts,
+        clock,
+        seed,
+        cachedPriceResolver(settled.market?.closeHistory),
+        settled.climate,
+      );
+      return forecasts === settled.forecasts
+        ? settled
+        : { ...settled, forecasts };
     },
   };
 }
@@ -1081,16 +1150,33 @@ export function createMarketSystem(
 /** Published per-bushel cash penalty for a missed delivery window. */
 export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
 
+/** Per-bunch delivery-window miss penalty for bunch-unit bookings. */
+export const DELIVERY_MISS_PENALTY_CENTS_PER_BUNCH = 8;
+
+/** Unit-aware miss penalty: bunch bookings price per bunch, grain per bushel. */
+export function deliveryMissPenaltyCentsFor(item: {
+  readonly quantity?: number;
+  readonly unit?: string;
+}): number {
+  const quantity = item.quantity ?? 0;
+  if (!Number.isFinite(quantity) || quantity <= 0) return 0;
+  const rate =
+    item.unit === 'bunch'
+      ? DELIVERY_MISS_PENALTY_CENTS_PER_BUNCH
+      : DELIVERY_MISS_PENALTY_CENTS_PER_BU;
+  return Math.round(quantity * rate);
+}
+
 /** Funds key recording unpenalized missed bushels for a buyer. */
 export function deliveryMissKey(buyer: string): string {
   return `delivery_miss:${buyer}`;
 }
 
 /**
- * Legacy funds-key reader retained for save compatibility. Delivery-window
- * misses now post a once-keyed cash loss and remove the booking, and
- * `getBuyerStanding` no longer prices the dead funds key; this helper is not on
- * any live settlement path.
+ * @deprecated Legacy funds-key reader retained for save compatibility only.
+ * Delivery-window misses post a once-keyed cash loss and remove the booking,
+ * and `getBuyerStanding` no longer prices the dead `delivery_miss:` funds key;
+ * this helper is not on any live settlement path.
  */
 export function deliveryMissPenaltyCents(
   funds: Readonly<Record<string, number>> | undefined,
@@ -1130,14 +1216,16 @@ export function applyDeliveryWindowMisses(
   const notices = [...state.notices];
   for (const item of missed) {
     const buyer = item.rankedBuyerId ?? item.productId ?? 'elevator';
+    const standingKey = standingKeyForBuyer(state, buyer);
     const daysLate = deliveryDaysLate(
       item.dueDay,
       item.dueYearIndex ?? clock.yearIndex,
       clock.day,
       clock.yearIndex,
     );
-    const current = standing[buyer] ?? 70;
-    standing[buyer] = clampStanding(
+    const current =
+      standing[standingKey] ?? getBuyerStanding(state, buyer).reputationScore;
+    standing[standingKey] = clampStanding(
       current + deliveryWindowStandingDelta(daysLate),
     );
     notices.push({
@@ -1152,9 +1240,7 @@ export function applyDeliveryWindowMisses(
   const missedIds = new Set(missed.map((item) => item.id));
   let penaltyCents = 0;
   for (const item of missed) {
-    penaltyCents += Math.round(
-      (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
-    );
+    penaltyCents += deliveryMissPenaltyCentsFor(item);
   }
   const posted = postMarketRealizedLoss(
     state,
@@ -1165,9 +1251,7 @@ export function applyDeliveryWindowMisses(
   );
   const ledger = posted.ledger;
   for (const item of missed) {
-    const amount = Math.round(
-      (item.quantity ?? 0) * DELIVERY_MISS_PENALTY_CENTS_PER_BU,
-    );
+    const amount = deliveryMissPenaltyCentsFor(item);
     const noticeIndex = notices.findIndex(
       (notice) =>
         notice.code === 'DELIVERY_WINDOW_MISSED' &&
@@ -1178,10 +1262,11 @@ export function applyDeliveryWindowMisses(
     if (notice !== undefined) {
       notices[noticeIndex] = {
         ...notice,
-        message: `${notice.message}; ${amount}c posted to cash; ${amount}c realized loss`,
+        message: `${notice.message}; ${amount}c posted to cash; ${amount}c realized loss (${item.unit ?? 'bu'} penalty)`,
         penaltyCents: amount,
         realizedLossCents: amount,
-        enablingTool: MARKET_REALIZED_LOSS_ENABLING_TOOL,
+        unit: item.unit ?? 'bu',
+        enablingTool: 'schedule_delivery',
       } as (typeof notices)[number];
     }
   }
@@ -1193,6 +1278,132 @@ export function applyDeliveryWindowMisses(
     notices,
     extendedSystems: {
       ...state.extendedSystems,
+      marketSalePaths: {
+        contracts: prior?.contracts ?? 0,
+        ...prior,
+        counterpartyStanding: standing,
+      },
+    },
+  };
+}
+
+/**
+ * Speciality-contract delivery-window miss sweep. Signed specialty contracts
+ * are carried on the `signedSpecialtyContracts` seam rather than a scheduled
+ * row, so the generic delivery-miss sweep never sees them; this sweep posts
+ * the once-keyed cash penalty, the notice and the counterparty-standing hit
+ * for a signed contract whose delivery day passed unsettled.
+ */
+export function applySpecialtyDeliveryMisses(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const original =
+    state.extendedSystems?.signedSpecialtyContracts?.contracts ?? [];
+  if (original.length === 0) return state;
+  const contracts = [...original];
+  const todayOrdinal = clock.yearIndex * 365 + clock.day;
+  const prior = state.extendedSystems?.marketSalePaths;
+  const standing: Record<string, number> = {
+    ...(prior?.counterpartyStanding ?? {}),
+  };
+  const notices = [...state.notices];
+  let ledger = state.ledger;
+  let changed = false;
+  for (let index = 0; index < contracts.length; index += 1) {
+    const contract = contracts[index];
+    if (contract === undefined) continue;
+    if (contract.status !== 'signed') continue;
+    if (contract.deliveryDay === undefined) continue;
+    const dueOrdinal =
+      (contract.deliveryYearIndex ?? clock.yearIndex) * 365 +
+      contract.deliveryDay;
+    // A recurring order can deliver its commitment across several lots, so it
+    // stays open through the published grace window before the miss sweep
+    // charges the remaining shortfall once and closes the contract.
+    const graceDays =
+      contract.recurring === true ? SPECIALTY_DELIVERY_WINDOW_GRACE_DAYS : 0;
+    if (todayOrdinal <= dueOrdinal + graceDays) continue;
+    const onceKey = `specialty-delivery-miss:${contract.id}`;
+    if (hasLedgerOnceKey(ledger, onceKey)) continue;
+    const committed = contract.committedQuantity;
+    const delivered = contract.deliveredQuantity ?? 0;
+    if (committed !== undefined && delivered >= committed - 1e-9) continue;
+    if (committed === undefined && contract.settledLotIds.length > 0) continue;
+    const quantity =
+      committed !== undefined
+        ? Math.max(1, committed - delivered)
+        : contract.settledLotIds.length === 0 &&
+            typeof contract.committedQuantity === 'number' &&
+            contract.committedQuantity > 0
+          ? contract.committedQuantity
+          : 1;
+    const unit = contract.unit ?? 'bu';
+    const shortfallCents = specialtyShortfallCents(
+      contract.programmeId,
+      quantity,
+    );
+    const penaltyCents =
+      shortfallCents > 0
+        ? shortfallCents
+        : deliveryMissPenaltyCentsFor({ quantity, unit });
+    const buyer = contract.buyer ?? contract.programmeId;
+    const standingKey = standingKeyForBuyer(state, buyer);
+    const daysLate = deliveryDaysLate(
+      contract.deliveryDay,
+      contract.deliveryYearIndex ?? clock.yearIndex,
+      clock.day,
+      clock.yearIndex,
+    );
+    const current =
+      standing[standingKey] ?? getBuyerStanding(state, buyer).reputationScore;
+    standing[standingKey] = clampStanding(
+      current + deliveryWindowStandingDelta(daysLate),
+    );
+    if (penaltyCents > 0) {
+      ledger = postLedgerEntry(
+        ledger,
+        clock,
+        `Specialty delivery window missed: ${contract.programmeId}`,
+        [
+          {
+            accountId: 'losses',
+            direction: 'debit',
+            amountCents: penaltyCents,
+          },
+          { accountId: 'cash', direction: 'credit', amountCents: penaltyCents },
+        ],
+        onceKey,
+      );
+    }
+    notices.push({
+      id: `NOTICE-DELIVERY-MISSED-${clock.yearIndex}-${clock.day}-${contract.id}`,
+      day: clock.day,
+      yearIndex: clock.yearIndex,
+      phase: clock.phase,
+      code: 'DELIVERY_WINDOW_MISSED',
+      message: `Specialty contract ${contract.id} (${contract.programmeId}) missed its delivery window by ${daysLate} day(s); ${penaltyCents}c shortfall posted to cash`,
+      penaltyCents,
+      enablingTool: 'sign_specialty_contract',
+    } as (typeof notices)[number]);
+    contracts[index] = {
+      ...contract,
+      status: 'missed',
+      missedYearIndex: clock.yearIndex,
+      missedDay: clock.day,
+    };
+    changed = true;
+  }
+  if (!changed) return state;
+  const cashCents = accountBalanceCents(ledger, 'cash');
+  return {
+    ...state,
+    ledger,
+    finance: { ...state.finance, cashCents },
+    notices,
+    extendedSystems: {
+      ...state.extendedSystems,
+      signedSpecialtyContracts: { contracts },
       marketSalePaths: {
         contracts: prior?.contracts ?? 0,
         ...prior,
@@ -1403,7 +1614,80 @@ export function depositFuturesMargin(
     (candidate) => candidate.id === positionId,
   );
   const position = (market.positions ?? [])[index];
-  if (position === undefined) return { ok: false, code: 'UNKNOWN_POSITION' };
+  if (position === undefined) {
+    // The same deposit tool cures an open short-option margin call: the option
+    // id never collides with a futures id, so one lookup path is unambiguous.
+    const optionPositions = state.options?.positions ?? [];
+    const optionIndex = optionPositions.findIndex(
+      (candidate) => candidate.id === positionId,
+    );
+    const optionPosition = optionPositions[optionIndex];
+    if (optionPosition === undefined) {
+      return { ok: false, code: 'UNKNOWN_POSITION' };
+    }
+    if (
+      optionPosition.side !== 'short' ||
+      optionPosition.status !== 'open' ||
+      !Number.isSafeInteger(amountCents) ||
+      amountCents <= 0 ||
+      state.finance.cashCents < amountCents
+    ) {
+      return { ok: false, code: 'INVALID_DEPOSIT' };
+    }
+    const ledger = postLedgerEntry(
+      state.ledger,
+      clock,
+      `Option margin deposit: ${positionId}`,
+      [
+        { accountId: 'margin', direction: 'debit' as const, amountCents },
+        { accountId: 'cash', direction: 'credit' as const, amountCents },
+      ],
+    );
+    const underlyingPriceCents = marketPrice(
+      state.market ?? createMarketState(),
+      optionPosition.underlyingCropId,
+    );
+    const dueAfter = optionMarginCallCents({
+      position: {
+        ...optionPosition,
+        marginCents: (optionPosition.marginCents ?? 0) + amountCents,
+      },
+      underlyingPriceCents,
+      maintenancePct: optionMaintenanceMarginPct(),
+    });
+    const cured = dueAfter <= 0;
+    const optionPositionsAfter = optionPositions.map(
+      (candidate, candidateIndex) => {
+        if (candidateIndex !== optionIndex) return candidate;
+        const {
+          marginCallDeadlineDay: _deadline,
+          marginCallYearIndex: _callYear,
+          ...cleared
+        } = candidate;
+        return {
+          ...(cured ? cleared : candidate),
+          marginCents: (candidate.marginCents ?? 0) + amountCents,
+        };
+      },
+    );
+    return {
+      ok: true,
+      state: {
+        ...state,
+        ledger,
+        finance: {
+          ...state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        options: { ...state.options, positions: optionPositionsAfter },
+      },
+      data: {
+        positionId,
+        amountCents,
+        marginCents: (optionPosition.marginCents ?? 0) + amountCents,
+      },
+    };
+  }
   if (
     !Number.isSafeInteger(amountCents) ||
     amountCents <= 0 ||
@@ -1497,11 +1781,39 @@ function enforceFuturesMaintenance(
     );
     const equity = position.marginCents + unrealized;
     const floor = futuresMaintenanceFloorCents(next, position, mark);
-    if (equity >= floor) continue;
+    if (equity >= floor) {
+      // A recovered position no longer carries a live margin call: leaving the
+      // old deadline behind would liquidate it immediately on the next dip
+      // with no fresh call or cure window.
+      if (
+        position.marginCallDeadlineDay !== undefined ||
+        position.marginCallYearIndex !== undefined
+      ) {
+        const {
+          marginCallDeadlineDay: _deadline,
+          marginCallYearIndex: _callYear,
+          ...cleared
+        } = position;
+        next = {
+          ...next,
+          market: {
+            ...(next.market ?? createMarketState()),
+            positions: (next.market?.positions ?? []).map((candidate) =>
+              candidate.id === position.id ? cleared : candidate,
+            ),
+          },
+        };
+      }
+      continue;
+    }
+    // Compare absolute ordinals: a call issued near the year boundary can
+    // carry a deadline past day 365, and must not become overdue just because
+    // the calendar rolled into the next crop year.
+    const callYearIndex = position.marginCallYearIndex ?? clock.yearIndex;
     const overdue =
       position.marginCallDeadlineDay !== undefined &&
-      (clock.yearIndex !== position.marginCallYearIndex ||
-        clock.day >= position.marginCallDeadlineDay);
+      clock.yearIndex * 365 + clock.day >=
+        callYearIndex * 365 + position.marginCallDeadlineDay;
     if (!overdue) {
       if (position.marginCallDeadlineDay === undefined) {
         const { marginCallDeadlineDay: _oldDay, ...callTarget } = position;
@@ -1537,13 +1849,28 @@ function enforceFuturesMaintenance(
     }
     // Forced liquidation after the cure window: release margin, realize the loss, notify.
     const entries = futuresSettlementEntries(position.marginCents, unrealized);
-    const ledger = postLedgerEntry(
+    const settlementLedger = postLedgerEntry(
       next.ledger,
       clock,
       `Futures liquidated: ${position.id}`,
       entries,
       `FUTURES-LIQUIDATION:${position.id}`,
     );
+    const remainingDays = Math.max(
+      0,
+      (position.expiryYearIndex - clock.yearIndex) * 365 +
+        position.expiryDay -
+        clock.day,
+    );
+    const fee = postExchangeFee(
+      settlementLedger,
+      clock,
+      `Futures exchange fee: ${position.id}`,
+      `futures-exchange-fee:${position.id}:liquidate`,
+      Math.round(mark * position.quantityBu),
+      remainingDays,
+    );
+    const ledger = fee.ledger;
     next = {
       ...next,
       ledger,
@@ -1573,33 +1900,7 @@ function enforceFuturesMaintenance(
   return next;
 }
 
-/**
- * Applies a counterparty's reputation to the state-derived market quote for a
- * crop. The base always comes from market state, never from a caller, so a
- * trusted buyer's premium and a blacklisted buyer's discount cannot be forged.
- */
-export function counterpartySalePriceCents(
-  state: FarmState,
-  counterpartyId: string,
-  crop: string,
-  expectedUnit?: string,
-): number {
-  const market = state.market ?? createMarketState();
-  // Fail closed when the caller's booked unit differs from the quote unit;
-  // never let a caller turn a bunch quote into a bushel settlement.
-  if (
-    expectedUnit !== undefined &&
-    marketPriceUnit(crop, market.priceProfiles) !== expectedUnit
-  ) {
-    return 0;
-  }
-  const basePriceCents = marketPrice(market, crop);
-  if (!Number.isSafeInteger(basePriceCents) || basePriceCents <= 0) {
-    return 0;
-  }
-  const standing = getBuyerStanding(state, counterpartyId);
-  return Math.max(1, Math.round(basePriceCents * standing.priceMultiplier));
-}
+export { counterpartySalePriceCents } from './markets.ts';
 
 /**
  * Margin asset held on the ledger at Night, exposed for NAV consumers. The
@@ -1759,6 +2060,17 @@ function limitOrderFillHandling(
       },
     };
   }
+  const pestGate = storagePestBuyerGate(state, lot.id);
+  if (!pestGate.ok) {
+    return {
+      ...empty,
+      block: {
+        code: pestGate.code,
+        reason: `lot is pest-contaminated; use ${pestGate.data.enablingTool} for a paid bait/clean before sale`,
+        enablingTool: pestGate.data.enablingTool,
+      },
+    };
+  }
   // Night fills are a cash sale and must refuse the same persisted hold,
   // quarantine and unsound-grade truth as the daytime sell_spot gate. Owner:
   // market Night pass. Sync: delegates to the shared food-safety check; no
@@ -1915,19 +2227,25 @@ function limitOrderFillHandling(
 
 // @lat: [[events-markets#Markets and risks#Market report rhythm]]
 /**
- * Evaluates parked limit orders against the engine close: the caller amount is
- * only the crossing threshold, the engine quote is the executed price, and gated
- * lots are rejected with a specific enabling tool. Other item kinds are untouched.
+ * Evaluates parked resting orders (limit and stop) against the engine close:
+ * a limit order crosses when the close is at or above its threshold, a stop
+ * order when the close is at or below it. The engine quote is the executed
+ * price and gated lots are rejected with a specific enabling tool.
  */
 export function settleLimitOrdersNight(
   state: FarmState,
   clock: SimClock,
   grainHandling?: GrainHandlingCatalog,
 ): FarmState {
-  const resting = state.scheduled.filter((item) => item.kind === 'limit_order');
+  const resting = state.scheduled.filter(
+    (item) => item.kind === 'limit_order' || item.kind === 'stop_order',
+  );
   if (resting.length === 0) return state;
   let next = state;
   for (const item of resting) {
+    const isStop = item.kind === 'stop_order';
+    const orderLabel = isStop ? 'Stop' : 'Limit';
+    const noticePrefix = isStop ? 'STOP' : 'LIMIT';
     // Reject ornamental orders at the queue head: no lot matching is needed
     // to know a bunch cannot fill at a bushel close.
     const orderCrop = item.productId ?? '';
@@ -1940,12 +2258,12 @@ export function settleLimitOrdersNight(
         },
         [
           {
-            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+            id: `NOTICE-${noticePrefix}-REJECTED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: cropBlock.code,
-            message: `Limit order ${item.id} rejected at Night close: ${cropBlock.reason}`,
+            message: `${orderLabel} order ${item.id} rejected at Night close: ${cropBlock.reason}`,
           },
         ],
       );
@@ -1977,14 +2295,16 @@ export function settleLimitOrdersNight(
           },
           [
             {
-              id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+              id: `NOTICE-${noticePrefix}-REJECTED-${item.id}`,
               day: clock.day,
               yearIndex: clock.yearIndex,
               phase: clock.phase,
-              code: 'LIMIT_ORDER_LOT_MISSING',
+              code: isStop
+                ? 'STOP_ORDER_LOT_MISSING'
+                : 'LIMIT_ORDER_LOT_MISSING',
               message: lotMismatch
-                ? `Limit order ${item.id} rejected: productId disagrees with the named lot product`
-                : `Limit order ${item.id} rejected: named lot ${item.inventoryLotId} is missing or unsaleable; no substitute lot was sold`,
+                ? `${orderLabel} order ${item.id} rejected: productId disagrees with the named lot product`
+                : `${orderLabel} order ${item.id} rejected: named lot ${item.inventoryLotId} is missing or unsaleable; no substitute lot was sold`,
             },
           ],
         );
@@ -2002,12 +2322,12 @@ export function settleLimitOrdersNight(
         },
         [
           {
-            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+            id: `NOTICE-${noticePrefix}-REJECTED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
-            code: 'LIMIT_ORDER_LOT_MISSING',
-            message: `Limit order ${item.id} rejected: no lot or product identity`,
+            code: isStop ? 'STOP_ORDER_LOT_MISSING' : 'LIMIT_ORDER_LOT_MISSING',
+            message: `${orderLabel} order ${item.id} rejected: no lot or product identity`,
           },
         ],
       );
@@ -2047,7 +2367,7 @@ export function settleLimitOrdersNight(
       handling.block === null &&
       fillQuantity > 0 &&
       limitCents > 0 &&
-      quoteCents >= limitCents;
+      (isStop ? quoteCents <= limitCents : quoteCents >= limitCents);
     if (handling?.block !== undefined && handling.block !== null) {
       const block = handling.block;
       next = appendBoundedMarketNotices(
@@ -2057,12 +2377,12 @@ export function settleLimitOrdersNight(
         },
         [
           {
-            id: `NOTICE-LIMIT-REJECTED-${item.id}`,
+            id: `NOTICE-${noticePrefix}-REJECTED-${item.id}`,
             day: clock.day,
             yearIndex: clock.yearIndex,
             phase: clock.phase,
             code: block.code,
-            message: `Limit order ${item.id} rejected at Night close: ${block.reason}; enablingTool: ${block.enablingTool}${block.action === undefined ? '' : `:${block.action}`}`,
+            message: `${orderLabel} order ${item.id} rejected at Night close: ${block.reason}; enablingTool: ${block.enablingTool}${block.action === undefined ? '' : `:${block.action}`}`,
           },
         ],
       );
@@ -2076,10 +2396,10 @@ export function settleLimitOrdersNight(
         clock,
         handling.dryingFeeCents,
         handling.paidQuantityBu,
-        `Limit order fill: ${item.id}`,
+        `${orderLabel} order fill: ${item.id}`,
         'cash',
         false,
-        // quoteCents is spotQuoteForLot's canonical per-lot quote; the limit
+        // quoteCents is spotQuoteForLot's canonical per-lot quote; the order
         // amount was only the crossing threshold.
         true,
       );
@@ -2098,7 +2418,7 @@ export function settleLimitOrdersNight(
         const frictionLedger = postLedgerEntry(
           soldState.ledger,
           clock,
-          `Limit order friction: ${crop}`,
+          `${orderLabel} order friction: ${crop}`,
           [
             {
               accountId: 'marketing',
@@ -2127,28 +2447,28 @@ export function settleLimitOrdersNight(
         : 0;
       next = appendBoundedMarketNotices(soldState, [
         {
-          id: `NOTICE-LIMIT-FILLED-${item.id}`,
+          id: `NOTICE-${noticePrefix}-FILLED-${item.id}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
-          code: 'LIMIT_ORDER_FILLED',
-          message: `Limit order ${item.id} filled ${handling.paidQuantityBu} ${crop} paid${
+          code: isStop ? 'STOP_ORDER_FILLED' : 'LIMIT_ORDER_FILLED',
+          message: `${orderLabel} order ${item.id} filled ${handling.paidQuantityBu} ${crop} paid${
             handling.paidQuantityBu === fillQuantity
               ? ''
               : ` (${fillQuantity} gross after shrink)`
-          } at the authoritative spot quote ${quoteCents}c (limit ${limitCents}c)${remainingAfterFill > 0 && !due ? `; ${remainingAfterFill} remains resting` : ''}`,
+          } at the authoritative spot quote ${quoteCents}c (${isStop ? 'stop' : 'limit'} ${limitCents}c)${remainingAfterFill > 0 && !due ? `; ${remainingAfterFill} remains resting` : ''}`,
         },
       ]);
       next = recordBuyerSale(next, 'elevator', sold.revenueCents);
     } else if (due) {
       next = appendBoundedMarketNotices(next, [
         {
-          id: `NOTICE-LIMIT-EXPIRED-${item.id}`,
+          id: `NOTICE-${noticePrefix}-EXPIRED-${item.id}`,
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
-          code: 'LIMIT_ORDER_EXPIRED',
-          message: `Limit order ${item.id} expired unfilled at the ${clock.phase} close`,
+          code: isStop ? 'STOP_ORDER_EXPIRED' : 'LIMIT_ORDER_EXPIRED',
+          message: `${orderLabel} order ${item.id} expired unfilled at the ${clock.phase} close`,
         },
       ]);
     }
@@ -2254,12 +2574,11 @@ function optionMarkOf(
     pnlCents: Math.round(markValueCents - entryValueCents),
     marginFloorCents:
       position.side === 'short'
-        ? Math.round(
-            (underlyingPriceCents *
-              position.quantity *
-              optionMaintenanceMarginPct()) /
-              100,
-          )
+        ? optionMaintenanceRequiredCents({
+            position,
+            underlyingPriceCents,
+            maintenancePct: optionMaintenanceMarginPct(),
+          })
         : 0,
   };
 }
@@ -2313,8 +2632,15 @@ export function markFuturesToMarket(
   if (positions.length === 0) return state;
   const marked = positions.map((position) => {
     const mark = futuresMarkOf(state, market, position, clock);
+    const recovered =
+      position.marginCents + mark.pnlCents >= mark.marginFloorCents;
+    const {
+      marginCallDeadlineDay: _deadline,
+      marginCallYearIndex: _callYear,
+      ...recoveredPosition
+    } = position;
     return {
-      ...position,
+      ...(recovered ? recoveredPosition : position),
       markCents: mark.markCents,
       unrealizedCents: mark.pnlCents,
       marginFloorCents: mark.marginFloorCents,
@@ -2401,13 +2727,22 @@ export function settleExpiredFutures(
     const pnlCents = Math.round(
       (markCents - position.entryPriceCents) * position.quantityBu * direction,
     );
-    const ledger = postLedgerEntry(
+    const settlementLedger = postLedgerEntry(
       next.ledger,
       clock,
       `Futures expiry: ${position.id}`,
       futuresSettlementEntries(position.marginCents, pnlCents),
       `FUTURES-EXPIRY:${position.id}`,
     );
+    const fee = postExchangeFee(
+      settlementLedger,
+      clock,
+      `Futures exchange fee: ${position.id}`,
+      `futures-exchange-fee:${position.id}:expiry`,
+      Math.round(markCents * position.quantityBu),
+      0,
+    );
+    const ledger = fee.ledger;
     next = {
       ...next,
       ledger,
@@ -2473,10 +2808,11 @@ export function markOptionsToMarket(
 }
 
 /**
- * Posts short-option margin calls at Night using the option-specific
- * maintenance percentage. The required cash comes from the engine close and
- * posted margin, never from a caller, and each call is recorded in the
- * position's margin so it is charged only once per shortfall.
+ * Enforces short-option maintenance margin at Night. The required cash comes
+ * from the engine close and posted margin, never from a caller. A call is
+ * posted immediately when cash covers it; otherwise it records a cure deadline
+ * and enabling tool instead of overdrawing cash, and force-closes the position
+ * at the engine mark once the cure window elapses.
  */
 export function postOptionMarginCalls(
   state: FarmState,
@@ -2485,56 +2821,211 @@ export function postOptionMarginCalls(
   const positions = state.options?.positions ?? [];
   let next = state;
   for (const position of positions) {
-    if (position.side !== 'short' || position.status !== 'open') continue;
+    const current =
+      next.options?.positions?.find(
+        (candidate) => candidate.id === position.id,
+      ) ?? position;
+    if (current.side !== 'short' || current.status !== 'open') continue;
     const market = next.market ?? createMarketState();
+    const underlyingPriceCents = marketPrice(market, current.underlyingCropId);
     const dueCents = optionMarginCallCents({
-      position,
-      underlyingPriceCents: marketPrice(market, position.underlyingCropId),
+      position: current,
+      underlyingPriceCents,
       maintenancePct: optionMaintenanceMarginPct(),
     });
-    if (dueCents <= 0) continue;
-    const ledger = postLedgerEntry(
-      next.ledger,
-      clock,
-      `Option margin call: ${position.id}`,
-      [
-        { accountId: 'margin', direction: 'debit', amountCents: dueCents },
-        { accountId: 'cash', direction: 'credit', amountCents: dueCents },
-      ],
-    );
-    next = {
-      ...next,
-      ledger,
-      finance: {
-        ...next.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      options: {
-        ...next.options,
-        positions: (next.options?.positions ?? []).map((candidate) =>
-          candidate.id === position.id
-            ? {
-                ...candidate,
-                marginCents: (candidate.marginCents ?? 0) + dueCents,
-              }
-            : candidate,
-        ),
-      },
-      notices: [
-        ...next.notices,
-        {
-          id: uniqueNoticeId(
-            `NOTICE-OPTION-MARGIN-${clock.yearIndex}-${clock.day}`,
-            next.notices,
-          ),
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'OPTION_MARGIN_CALL',
-          message: `Short option ${position.id} posted a ${dueCents}c margin call at the engine close`,
+    if (dueCents <= 0) {
+      if (
+        current.marginCallDeadlineDay !== undefined ||
+        current.marginCallYearIndex !== undefined
+      ) {
+        next = {
+          ...next,
+          options: {
+            ...next.options,
+            positions: (next.options?.positions ?? []).map((candidate) => {
+              if (candidate.id !== current.id) return candidate;
+              const {
+                marginCallDeadlineDay: _deadlineDay,
+                marginCallYearIndex: _callYearIndex,
+                ...cleared
+              } = candidate;
+              return cleared;
+            }),
+          },
+        };
+      }
+      continue;
+    }
+    const overdue =
+      current.marginCallDeadlineDay !== undefined &&
+      clock.yearIndex * 365 + clock.day >=
+        (current.marginCallYearIndex ?? clock.yearIndex) * 365 +
+          current.marginCallDeadlineDay;
+    if (overdue) {
+      const markValueCents = optionMarkValueCents(
+        current,
+        underlyingPriceCents,
+        clock.yearIndex,
+        clock.day,
+      );
+      const closeCostCents = Math.max(0, -markValueCents);
+      const marginCents = current.marginCents ?? 0;
+      let ledger = next.ledger;
+      if (marginCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          clock,
+          `Option margin release (liquidation): ${current.id}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: marginCents,
+            },
+            {
+              accountId: 'margin',
+              direction: 'credit',
+              amountCents: marginCents,
+            },
+          ],
+        );
+      }
+      if (closeCostCents > 0) {
+        ledger = payOrAccrue(
+          ledger,
+          clock,
+          `Option force-closed at market: ${current.id}`,
+          'marketing',
+          closeCostCents,
+          { onceKey: `option-liquidation:${current.id}` },
+        );
+      }
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
         },
-      ],
-    };
+        options: {
+          ...next.options,
+          positions: (next.options?.positions ?? []).map((candidate) => {
+            if (candidate.id !== current.id) return candidate;
+            const {
+              marginCallDeadlineDay: _deadlineDay,
+              marginCallYearIndex: _callYearIndex,
+              ...rest
+            } = candidate;
+            return {
+              ...rest,
+              status: 'closed',
+              marginCents: 0,
+              realizedCents: -closeCostCents,
+            };
+          }),
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-OPTION-LIQUIDATED-${current.id}-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'OPTION_MARGIN_LIQUIDATION',
+            message: `Short option ${current.id} force-closed at the engine mark after the margin cure window (close cost ${closeCostCents}c)`,
+          },
+        ],
+      };
+      continue;
+    }
+    if (dueCents <= next.finance.cashCents) {
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        `Option margin call: ${current.id}`,
+        [
+          { accountId: 'margin', direction: 'debit', amountCents: dueCents },
+          { accountId: 'cash', direction: 'credit', amountCents: dueCents },
+        ],
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+        options: {
+          ...next.options,
+          positions: (next.options?.positions ?? []).map((candidate) => {
+            if (candidate.id !== current.id) return candidate;
+            const {
+              marginCallDeadlineDay: _deadlineDay,
+              marginCallYearIndex: _callYearIndex,
+              ...rest
+            } = candidate;
+            return {
+              ...rest,
+              marginCents: (candidate.marginCents ?? 0) + dueCents,
+            };
+          }),
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-OPTION-MARGIN-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'OPTION_MARGIN_CALL',
+            message: `Short option ${current.id} posted a ${dueCents}c margin call at the engine close`,
+          },
+        ],
+      };
+      continue;
+    }
+    // Cash cannot cover the call: never overdraw the cash account. Record a
+    // cure window with its enabling deposit tool instead; an uncured call is
+    // liquidated after the window by the overdue branch above.
+    if (current.marginCallDeadlineDay === undefined) {
+      const deadlineDay = clock.day + OPTION_MARGIN_CURE_DAYS;
+      next = {
+        ...next,
+        options: {
+          ...next.options,
+          positions: (next.options?.positions ?? []).map((candidate) =>
+            candidate.id === current.id
+              ? {
+                  ...candidate,
+                  marginCallDeadlineDay: deadlineDay,
+                  marginCallYearIndex: clock.yearIndex,
+                }
+              : candidate,
+          ),
+        },
+        notices: [
+          ...next.notices,
+          {
+            id: uniqueNoticeId(
+              `NOTICE-OPTION-MARGIN-${clock.yearIndex}-${clock.day}`,
+              next.notices,
+            ),
+            day: clock.day,
+            yearIndex: clock.yearIndex,
+            phase: clock.phase,
+            code: 'OPTION_MARGIN_CALL',
+            message: `Short option ${current.id} is below maintenance; cash cannot cover the ${dueCents}c call. Deposit margin by day ${deadlineDay} or the position will be force-closed`,
+            enablingTool: OPTION_MARGIN_ENABLING_TOOL,
+          },
+        ],
+      };
+    }
   }
   return next;
 }

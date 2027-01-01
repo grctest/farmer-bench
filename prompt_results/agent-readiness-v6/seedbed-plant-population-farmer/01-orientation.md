@@ -53,3 +53,14 @@ block is reported but names no enabling operation.
 - F-SP-05 (zoned stand not projected into field status / zone rows)
 - F-SP-11 (trafficability block names no enabling operation / no decision card)
 - F-SP-02 (no catalog-default target population → thin-stand/replant advice dead)
+
+## Post-remediation status (2026-12-31)
+
+**Functional.** F-SP-05: `get_field_status` now publishes an acres-weighted zone stand
+roll-up (`emergedPlantsPerAcre`, `targetPlantsPerAcre`, `crustLossPct`,
+`replantRecommended`) when `field.cropStand` is absent, and zone rows publish per-zone
+values; `get_replant_advice` reads zone stands. F-SP-11: a trafficability refusal names
+the enabling read and the `trafficOverride` recovery, and `fieldDecisionProjection`
+carries a `trafficabilityDecision` block. F-SP-02: the catalog-default target population
+is persisted so the replant advice is live from the first agronomy tick. Verified in
+`tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts`.

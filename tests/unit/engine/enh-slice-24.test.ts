@@ -140,7 +140,7 @@ describe('slice 24: season report validity', () => {
         path,
         seasonReport({ validity: passing }),
         passing,
-        { attempts: [] },
+        { attempts: [], seeds: ['operator-seed'] },
       );
       await expect(written).resolves.toBe(path);
     } finally {
@@ -184,7 +184,12 @@ describe('slice 24: season report validity', () => {
     const directory = mkdtempSync(join(tmpdir(), 'farmbench-slice-24-'));
     try {
       const path = join(directory, 'report.json');
-      await expect(writeSeasonReport(path, seasonReport(), undefined, { attempts: [] })).resolves.toBe(path);
+      await expect(
+        writeSeasonReport(path, seasonReport(), undefined, {
+          attempts: [],
+          seeds: ['operator-seed'],
+        }),
+      ).resolves.toBe(path);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

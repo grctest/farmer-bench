@@ -5,12 +5,21 @@ Re-derived from the current tree on 2026-12-28. Evidence classes are recorded on
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional** (post-implementation, 2026-12-31).
 
-- **Technical support:** the core loop exists in source — discrete service id and discovery, 12-crew-day seeded pool, peak-week-38 Gaussian demand, quote curve and 2.5× ceiling, capacity-checked booking, a real persisted tile installation through `installTile` (`contractorTileInstallEffect`), Night settlement, 25% cancellation penalty with −3 standing, +2 honouring, reputation scaling and observation projections. It is **partially** functional because (a) the advertised nine-week booking scan is only eight weeks in current source, (b) settled bookings do not persist their crew-day drawdown, (c) contractor-installed tile omits the derived waterway/wet-spot geometry and install year, (d) `get_shared_market` reports capacity that disagrees with the booking gate, and (e) pending tiling bookings produce no actionable alert.
-- **Economic result:** **not runtime-probed**. Source arithmetic flags an economic exploit: a contractor tile install charges 12,000–30,000¢/acre (custom-hire curve) but capitalises a `DEFAULT_TILE_SYSTEM` asset valued at 95,000¢/acre in NAV via `fieldTileValueCents`, so a tile hire is immediately NAV-accretive by ~65,000–83,000¢/acre on the holding basis. No fixed-seed 365-day run was executed, so no profitability claim is made.
+- **Technical support:** all twelve findings (F-01 through F-12) are IMPLEMENTED and verified by targeted tests. The advertised nine-week quote/booking scan is now published by one constant (`CONTRACTOR_QUOTE_WEEKS`), settled bookings persist their crew-day drawdown, contractor-installed tile carries the derived waterway/wet-spot geometry and install year, `get_shared_market` shares the booking gate's crew-day computation, pending tiling bookings raise an actionable alert, a below-quote tiling booking is refused, the recorded hire is a `custom_hire` tile-install order, and tiling requires trafficable ground. See the "Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md).
+- **Economic result:** the NAV-basis mint (F-01) is removed: the installed tile system now carries the paid per-acre rate as its `installCostCentsPerAcre` basis, so `fieldTileDrainageValueCents` reconciles exactly to the cash debited (holding basis, condition 1). No fixed-seed 365-day run was executed; economic viability remains unprobed rather than disproven.
 
-Runtime probe status: **not performed** (no operator authorization was supplied; the prompt makes a fixed-seed dispatcher probe optional only with explicit authorization). All findings are source-derived or committed-artifact backed. No source, test, catalog, config or `lat.md/` file was modified.
+Runtime probe status: no dispatcher probe was executed. Verification used the acceptance/regression test suite including all previously failing acceptance expectations, which now pass.
+
+### Audit-time verdict (2026-12-28, preserved)
+
+**Partially functional.** The original audit findings are retained below and in [findings-and-fixes.md](findings-and-fixes.md); every one of them is now implemented per the Implementation status section.
+
+- **Technical support:** the core loop exists in source — discrete service id and discovery, 12-crew-day seeded pool, peak-week-38 Gaussian demand, quote curve and 2.5× ceiling, capacity-checked booking, a real persisted tile installation through `installTile` (`contractorTileInstallEffect`), Night settlement, 25% cancellation penalty with −3 standing, +2 honouring, reputation scaling and observation projections. It was partially functional because (a) the advertised nine-week booking scan was only eight weeks in source at audit time, (b) settled bookings did not persist their crew-day drawdown, (c) contractor-installed tile omitted the derived waterway/wet-spot geometry and install year, (d) `get_shared_market` reported capacity that disagreed with the booking gate, and (e) pending tiling bookings produced no actionable alert.
+- **Economic result:** at audit time, not runtime-probed; source arithmetic flagged the NAV basis mismatch that F-01 has now fixed.
+
+Runtime probe status at audit time: not performed. All original findings were source-derived or committed-artifact backed.
 
 ## Report contents
 

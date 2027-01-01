@@ -32,8 +32,8 @@
     "interseed_allowed": false,
     "seed_rates": [
       {
-        "quantity": 1350000,
-        "unit": "seeds/ac"
+        "quantity": 96,
+        "unit": "lb/ac"
       }
     ],
     "typical_final_stand_fraction": 0.85,

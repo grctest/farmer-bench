@@ -179,3 +179,42 @@ neighbour evidence throws `MIXED_BOARD_SOURCES` (already implemented in
 - Elevator-slot contention in `competitorQueueBuForDay` is enforced at the
   delivery, haul, matrix and settlement paths (stage 3). Not re-reported.
 - Relative NAV never enters the official score (stage 5). Not re-reported.
+
+---
+
+## Implementation status (2026-12-31)
+
+All open findings in this report were implemented and verified against the
+current tree. Verification is targeted (`bun test` on the named files and
+`bunx biome check` on touched files) plus the source-level anchors below; no
+full-repo or golden sweep was run.
+
+| Id | Severity | Status | Files / symbols changed | Test / evidence |
+|---|---|---|---|---|
+| NPC-01 | High | **Implemented and verified** | `src/farmbench/engine/contractor-capacity.ts#bookContractor` (already forwarded `npcBookedSharePct`; verified), `src/farmbench/runner/competitors.ts#shareArenaCapacity` (delegates to `npcContractorSharePct`), `src/farmbench/tools/registry/machinery/hire-contractor.ts` (immediate and future `CONTRACTOR_UNAVAILABLE` now publish `remainingCapacityPct`), `src/farmbench/engine/custom-job-market.ts#customJobFieldEffect`, `src/farmbench/engine/observe-views.ts` | New `tests/unit/entity-readiness/npc-competitor-benchmark-farmer.test.ts` (2 tests) — 6 pass / 0 fail; existing `tests/contractor-quote.test.ts` 18 pass / 0 fail |
+| NPC-02 | Low | **Resolved (re-verified)** | `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay`, `#rankHaulDestinations`, `#remainingReceivingBu`, `#unifiedReceivingQueue` (unchanged; verified) | `tests/unit/entity-readiness/competitors-elevator-queue.test.ts` 9 pass / 0 fail (including NO-08 one contractor authority) |
+| NPC-03 | Medium | **Implemented and verified** | `src/farmbench/engine/competitor-arena.ts#competitorStandingDelta`, `#advanceCompetitorStanding`, `#advanceCompetitorDayEconomics` (accepts/returns `standing`), `#advanceCompetitorArenaOneDay`; `src/farmbench/runner/competitors.ts#advanceCompetitorArena` (preview parity) | New `npc-competitor-benchmark-farmer.test.ts` (2 tests: 365-day bounded movement + preview/engine/no-op parity); `tests/unit/engine/enh-competitor-arena-authority.test.ts` 15 pass / 0 fail |
+| NPC-04 | Low | **Implemented and verified** | `src/farmbench/engine/competitor-arena.ts#npcMarketPressureBpsByCrop` feeds `src/farmbench/engine/market-system.ts#createMarketSystem` → `src/farmbench/engine/markets.ts#stepMarketPrices` (settled close); `src/farmbench/runner/competitors.ts#clearSharedMarket` remains an explicit `projection: true` readout | New `npc-competitor-benchmark-farmer.test.ts` (market close differs with arena, `get_competitors` leaves state hash and prices unchanged); `tests/unit/entity-readiness/npc-orchard-readiness.test.ts` covers the same settled-contract path |
+| NPC-05 | Low | **Implemented and verified** | `src/farmbench/runner/competitors.ts#competitorArenaFromState`; `src/farmbench/validity/competitors.ts#relativeNavEvidence` called from `src/farmbench/season/attempt.ts` and stored as `AttemptManifest.relativeNav` (`src/farmbench/season/orchestration.ts`), scored in `SCORED_ATTEMPT_FIELDS` (`src/farmbench/season/manifests.ts`). Never enters a `RunResultRecord` or official leaderboard. | New `npc-competitor-benchmark-farmer.test.ts` live `executeAttempt` test (manifest carries `relativeNav`, farm row present, competitor count matches); `tests/unit/season/manifest-seal.test.ts` 3 pass / 0 fail |
+
+### Intentional behaviour changes
+
+- **NPC-01:** Immediate and future-window `hire_contractor` refusals now include
+  `remainingCapacityPct` (the same value `get_contractor_market` publishes).
+  `shareArenaCapacity` now derives the farm share as the complement of the
+  engine's `npcContractorSharePct` instead of duplicating the split arithmetic.
+- **NPC-03:** Competitor `standing` is no longer a static opening attribute: each
+  simulated day applies a bounded return-derived delta (clamped to 0..100,
+  ±2 points/day). The runner preview and the engine tick compute the same
+  standing, and a no-op tick leaves it unchanged.
+- **NPC-05:** `AttemptManifest` gains an optional, deterministic `relativeNav`
+  evidence block when the run carried an NPC arena. It is context beside the
+  official score, not a leaderboard row.
+
+### Unrelated observation (not fixed, out of scope)
+
+`tests/unit/runner/drivers-scenarios-competitors.test.ts` currently fails its
+driver-band coverage test (`driver band coverage mismatch: 1 missing` at
+`src/farmbench/runner/lifecycle-drivers.ts:708`) and the same file exceeded the
+180 s command timeout; the competitor-specific test in that file passed. This
+does not touch the NPC-competitor scope.

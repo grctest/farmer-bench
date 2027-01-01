@@ -1,0 +1,89 @@
+{
+  "seed": "1",
+  "overflow": {
+    "dailyManureKg": 2,
+    "timeline": [
+      {
+        "day": 1,
+        "ok": true,
+        "cashCents": 9943701,
+        "levelKg": 1,
+        "clampLossKg": 0,
+        "overflowNotices": []
+      },
+      {
+        "day": 2,
+        "ok": true,
+        "cashCents": 9927587,
+        "levelKg": 1,
+        "clampLossKg": 2,
+        "overflowNotices": [
+          {
+            "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 3,
+        "ok": true,
+        "cashCents": 9923532,
+        "levelKg": 1,
+        "clampLossKg": 3,
+        "overflowNotices": [
+          {
+            "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 4,
+        "ok": true,
+        "cashCents": 9919489,
+        "levelKg": 1,
+        "clampLossKg": 4,
+        "overflowNotices": [
+          {
+            "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      },
+      {
+        "day": 5,
+        "ok": true,
+        "cashCents": 9914333,
+        "levelKg": 1,
+        "clampLossKg": 5,
+        "overflowNotices": [
+          {
+            "id": "NOTICE-MANURE-OVERFLOW-0-2-PIT-1",
+            "enablingTool": "manage_manure"
+          }
+        ]
+      }
+    ]
+  },
+  "massConservation": [
+    {
+      "label": "intact",
+      "rejected": false
+    },
+    {
+      "label": "sub-kg-drift",
+      "rejected": true,
+      "error": "manure storage mass is not conserved"
+    },
+    {
+      "label": "no-mass-ledger",
+      "rejected": true,
+      "error": "manure storage mass ledger is missing"
+    }
+  ],
+  "predationCoupling": {
+    "seamPresent": false,
+    "multiplierNoCarcass": 1.25,
+    "multiplierOneCarcass": 1.3
+  }
+}

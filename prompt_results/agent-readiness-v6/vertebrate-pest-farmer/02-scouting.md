@@ -52,3 +52,7 @@ Does `scout_wildlife` exist once, accept field aliases, charge the standard scou
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: scouting works, with two contract drifts.
+
+## Implementation update (2026-12-31)
+
+M-62-1 and VP-62-4 are implemented and verified. `scout_wildlife` charges `scoutingOwnerHours` through the daily owner-hour ceiling (`NO_OPERATOR` when exceeded), echoes `ignoredArgs` for both `noiseMultiplier` and `noise_multiplier`, and its description discloses engine-controlled noise. The scouting-only damage activation is now attributable: status and observation reads publish per-species `damageShare` and the settled `fieldDamageFactor` while a stale sighting still nulls advisory pressure. Regression: `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts -t "M-62-1"` and `-t "VP-62-4"` pass.

@@ -32,4 +32,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` zones; horizon 36
 
 - **Partially functional**: the cash/inventory/ledger reconciliation works for both enterprises, but the separate flower NAV line (MX-07) is still absent.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — the flower NAV bucket exists in `computeNav`, and `get_nav_breakdown` calls `detailedNavSync`. The pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

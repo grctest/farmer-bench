@@ -20,10 +20,17 @@ describe('failure lockout', () => {
     const first = await invokeTool(session, 'does_not_exist', {}, 'a');
     const second = await invokeTool(session, 'does_not_exist', {}, 'b');
     const third = await invokeTool(session, 'does_not_exist', {}, 'c');
-    expect(first.code).toBe('NOT_FOUND');
-    expect(second.code).toBe('NOT_FOUND');
+    expect(first.code).toBe('UNKNOWN_TOOL');
+    expect(second.code).toBe('UNKNOWN_TOOL');
     expect(third.code).toBe('LIMIT_REACHED');
-    expect(third.data).toMatchObject({ lockedUntilPhase: 'next phase' });
+    const lockData = third.data as {
+      lockedUntilPhase?: string;
+      clearingPhase?: string;
+      expectedRecoveryTick?: number;
+    };
+    expect(lockData.lockedUntilPhase).toBe(lockData.clearingPhase);
+    expect(lockData.clearingPhase).toBe('afternoon');
+    expect(lockData.expectedRecoveryTick).toBe(1);
     expect(session.roundsUsed).toBe(3);
   });
 
@@ -219,7 +226,7 @@ describe('reflection and day end', () => {
 
     const result = await invokeTool(session, 'does_not_exist');
 
-    expect(result.code).toBe('NOT_FOUND');
+    expect(result.code).toBe('UNKNOWN_TOOL');
     expect(result.phaseClosed).toMatchObject({
       reason: 'round_budget_exhausted',
       phase: 'morning',

@@ -5,13 +5,20 @@
  * them into a field books a bounded establishment bonus that the normal
  * planting settlement consumes. No hidden stand state is minted here.
  */
+
+import type { ClimateCatalog } from '../catalog/schemas.ts';
 import { nextSequenceAfter } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { greenhouseDiseaseFactorForDay } from './greenhouse-climate.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
-import { weatherForRunDay } from './weather.ts';
+import {
+  type FieldWeatherProfile,
+  fieldWeatherProfileForField,
+  weatherForField,
+  weatherForRunDay,
+} from './weather.ts';
 
 /** Published transplant crops and provisional economics. */
 // @lat: [[crops#Crops and soil#Greenhouse climate and IPM]]
@@ -21,8 +28,9 @@ export const TRANSPLANT_CROPS = {
     label: 'Pumpkin',
     daysToReady: 28,
     windowDays: 14,
-    costPerCellCents: 12,
+    costPerCellCents: 3,
     establishmentBonusPct: 0.02,
+    plantsPerAcre: 1_500,
   },
   dry_bean: {
     cropId: 'dry_bean',
@@ -31,22 +39,25 @@ export const TRANSPLANT_CROPS = {
     windowDays: 10,
     costPerCellCents: 8,
     establishmentBonusPct: 0.015,
+    plantsPerAcre: 5_000,
   },
   potato: {
     cropId: 'potato',
     label: 'Potato',
     daysToReady: 35,
     windowDays: 21,
-    costPerCellCents: 15,
+    costPerCellCents: 4,
     establishmentBonusPct: 0.025,
+    plantsPerAcre: 12_000,
   },
   sugar_beet: {
     cropId: 'sugar_beet',
     label: 'Sugar beet',
     daysToReady: 28,
     windowDays: 14,
-    costPerCellCents: 10,
+    costPerCellCents: 3,
     establishmentBonusPct: 0.02,
+    plantsPerAcre: 10_000,
   },
   cut_flowers: {
     cropId: 'cut_flowers',
@@ -55,6 +66,7 @@ export const TRANSPLANT_CROPS = {
     windowDays: 14,
     costPerCellCents: 12,
     establishmentBonusPct: 0.02,
+    plantsPerAcre: 12_000,
   },
   sunflower_flowers: {
     cropId: 'sunflower_flowers',
@@ -63,6 +75,7 @@ export const TRANSPLANT_CROPS = {
     windowDays: 21,
     costPerCellCents: 15,
     establishmentBonusPct: 0.025,
+    plantsPerAcre: 12_000,
   },
 } as const;
 
@@ -171,7 +184,13 @@ export interface TransplantState {
 
 /** Upper bound on retained batches and cells per batch. */
 export const MAX_TRANSPLANT_BATCHES = 12;
-export const MAX_TRANSPLANT_CELLS = 20_000;
+export const MAX_TRANSPLANT_CELLS = 5_000_000;
+/**
+ * Night minimum (°C) at or below which an unprotected nursery batch freezes
+ * out. Published so the alert, forecast and nightly health pass share one
+ * lethal threshold.
+ */
+export const TRANSPLANT_LETHAL_NIGHT_MIN_C = -5;
 /** Health points lost per Night for each unit of greenhouse disease pressure. */
 export const TRANSPLANT_DISEASE_HEALTH_LOSS_PER_PRESSURE = 1.5;
 /** Daily recovery when a nursery's humidity no longer adds disease pressure. */
@@ -187,6 +206,13 @@ declare module './state/types.ts' {
 /** True when a crop has a published transplant profile. */
 export function isTransplantCrop(value: string): value is TransplantCrop {
   return Object.hasOwn(TRANSPLANT_CROPS, value);
+}
+
+/** Published transplant population (plants/ac) for a supported crop. */
+export function transplantTargetPlantsPerAcre(cropId: string): number | null {
+  return isTransplantCrop(cropId)
+    ? TRANSPLANT_CROPS[cropId].plantsPerAcre
+    : null;
 }
 
 function batches(state: FarmState): readonly TransplantBatchState[] {
@@ -341,9 +367,65 @@ export function raiseTransplants(
 }
 
 function weatherFactorForNightMin(nightMinC: number): number {
+  if (nightMinC <= TRANSPLANT_LETHAL_NIGHT_MIN_C) return 0;
   if (nightMinC <= 0) return 0.9;
   if (nightMinC <= 5) return 0.95;
   return 1;
+}
+
+/** Climate/field inputs that keep the nursery estimate on the live weather path. */
+export interface TransplantWeatherContext {
+  readonly climate?: FarmState['climate'];
+  readonly climateCatalog?: ClimateCatalog;
+  readonly fieldId?: string;
+  readonly fieldProfile?: FieldWeatherProfile;
+}
+
+/** Resolves the same live weather a hand-off sees for one field. */
+export function transplantWeatherContextForField(
+  state: FarmState,
+  fieldId: string,
+): TransplantWeatherContext {
+  const field = state.fields.find((candidate) => candidate.id === fieldId);
+  return {
+    ...(state.climate === undefined ? {} : { climate: state.climate }),
+    fieldId,
+    ...(field === undefined
+      ? {}
+      : { fieldProfile: fieldWeatherProfileForField(field) }),
+  };
+}
+
+function transplantNightMinC(
+  seed: string,
+  day: number,
+  yearIndex: number,
+  context: TransplantWeatherContext | undefined,
+): number {
+  if (context?.fieldId !== undefined) {
+    return weatherForField({
+      seed,
+      ...(context.climate === undefined ? {} : { climate: context.climate }),
+      ...(context.climateCatalog === undefined
+        ? {}
+        : { climateCatalog: context.climateCatalog }),
+      yearIndex,
+      day,
+      fieldId: context.fieldId,
+      ...(context.fieldProfile === undefined
+        ? {}
+        : { profile: context.fieldProfile }),
+    }).tMinC;
+  }
+  return weatherForRunDay({
+    seed,
+    ...(context?.climate === undefined ? {} : { climate: context.climate }),
+    ...(context?.climateCatalog === undefined
+      ? {}
+      : { climateCatalog: context.climateCatalog }),
+    yearIndex,
+    day,
+  }).tMinC;
 }
 
 /** Live-weather establishment factor; capacity and expiry windows are untouched. */
@@ -351,10 +433,10 @@ export function transplantWeatherFactor(
   seed: string,
   day: number,
   yearIndex = 0,
+  context?: TransplantWeatherContext,
 ): number {
-  return weatherFactorForNightMin(
-    weatherForRunDay({ seed, day, yearIndex }).tMinC,
-  );
+  return transplantEstablishmentPreview({}, seed, day, yearIndex, context)
+    .weatherFactor;
 }
 
 /** Establishment inputs for one batch before hand-off: batch health, the seeded night-cold factor and the night minimum they were read from. A batch card and the hand-off settlement show one number from one formula, so the preview can never disagree with what is banked; the UI only renders its published fields. */
@@ -371,9 +453,10 @@ export function transplantEstablishmentPreview(
   seed: string,
   day: number,
   yearIndex = 0,
+  context?: TransplantWeatherContext,
 ): TransplantEstablishmentPreview {
   const healthFactor = transplantHealthPopulationFactor(batch);
-  const nightMinC = weatherForRunDay({ seed, day, yearIndex }).tMinC;
+  const nightMinC = transplantNightMinC(seed, day, yearIndex, context);
   const weatherFactor = weatherFactorForNightMin(nightMinC);
   return {
     healthFactor,
@@ -408,6 +491,7 @@ export function transplantNightForecast(
   yearIndex: number,
   day: number,
   horizon = TRANSPLANT_WINDOW_FORECAST_DAYS,
+  context?: TransplantWeatherContext,
 ): readonly TransplantNightForecast[] {
   const start = absoluteDay(yearIndex, day);
   const nights = Math.max(
@@ -424,6 +508,7 @@ export function transplantNightForecast(
       seed,
       nightDay,
       nightYearIndex,
+      context,
     );
     forecast.push({
       dayOffset,
@@ -444,10 +529,18 @@ export function useTransplantBatch(
   batchId: string,
   clock: SimClock,
   seed = 'farmbench',
+  climateCatalog?: ClimateCatalog,
 ): TransplantResult {
   const transplants = state.extendedSystems?.transplants;
   const batch = batches(state).find((entry) => entry.id === batchId);
   if (batch === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if ((batch.healthPct ?? 100) <= 0) {
+    return {
+      ok: false,
+      code: 'TRANSPLANT_UNHEALTHY',
+      enablingTool: 'manage_greenhouse action=climate',
+    };
+  }
   const now = absoluteDay(clock.yearIndex, clock.day);
   if (now < absoluteDay(batch.readyYearIndex, batch.readyDay)) {
     return {
@@ -466,26 +559,51 @@ export function useTransplantBatch(
   const index = state.fields.findIndex((candidate) => candidate.id === fieldId);
   const field = state.fields[index];
   if (field === undefined) return { ok: false, code: 'UNKNOWN_FIELD' };
-  if (field.cropStand !== undefined || field.energyUse !== undefined) {
+  const replantableStand =
+    field.cropStand === undefined ||
+    field.cropStand.stage === 'failed' ||
+    field.cropStand.replantRecommended === true;
+  if (!replantableStand || field.energyUse !== undefined) {
     return { ok: false, code: 'FIELD_OCCUPIED' };
   }
   const profile = TRANSPLANT_CROPS[batch.cropId];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_CROP' };
-  const effectiveHealthFactor = transplantEstablishmentPreview(
+  const preview = transplantEstablishmentPreview(
     batch,
     seed,
     clock.day,
     clock.yearIndex,
-  ).effectiveFactor;
-  const { transplantHealthPct: _previousHealth, ...fieldWithoutHealth } = field;
+    {
+      ...transplantWeatherContextForField(state, fieldId),
+      ...(climateCatalog === undefined ? {} : { climateCatalog }),
+    },
+  );
+  if (preview.effectiveFactor <= 0) {
+    return {
+      ok: false,
+      code: 'TRANSPLANT_WEATHER_KILLED',
+      enablingTool: 'raise_transplants',
+    };
+  }
+  const effectiveHealthFactor = preview.effectiveFactor;
+  const {
+    transplantHealthPct: _previousHealth,
+    establishmentBonusPct: _previousEstablishmentBonus,
+    ...fieldWithoutHealth
+  } = field;
   void _previousHealth;
+  void _previousEstablishmentBonus;
   const fields = [...state.fields];
   fields[index] = {
     ...fieldWithoutHealth,
+    // A banked transplant bonus supersedes any earlier field-level bonus so a
+    // prior crop's persisted `establishmentBonusPct: 0` cannot mask it.
+    establishmentBonusPct: 0,
     transplantBonusPct: Math.max(
       field.transplantBonusPct ?? 0,
-      Math.round(profile.establishmentBonusPct * 100 * effectiveHealthFactor) /
-        100,
+      Math.round(
+        profile.establishmentBonusPct * 10_000 * effectiveHealthFactor,
+      ) / 10_000,
     ),
     ...(effectiveHealthFactor === 1
       ? {}
@@ -525,13 +643,19 @@ export function advanceTransplantNight(
     );
     const climate = field?.greenhouseClimate;
     const health = batch.healthPct ?? 100;
-    if (climate === undefined || health <= 0) return batch;
+    if (health <= 0) return batch;
     const weather = weatherForRunDay({
       seed,
       climate: state.climate,
       yearIndex: clock.yearIndex,
       day: clock.day,
     });
+    // A lethal night freezes the batch out before any disease pressure runs.
+    if (weather.tMinC <= TRANSPLANT_LETHAL_NIGHT_MIN_C) {
+      changed = true;
+      return { ...batch, healthPct: 0 };
+    }
+    if (climate === undefined) return batch;
     const diseasePressure = Math.max(
       0,
       greenhouseDiseaseFactorForDay(seed, clock.day, climate, weather) - 1,
@@ -583,32 +707,35 @@ export function transplantAlerts(state: FarmState): readonly {
       const readyNow = now >= ready && !expired;
       const healthPct = batch.healthPct ?? 100;
       const healthConcern = healthPct < 90;
+      const dead = !expired && healthPct <= 0;
+      const enablingTool =
+        expired || dead
+          ? 'raise_transplants'
+          : healthConcern && !readyNow
+            ? 'manage_greenhouse action=climate'
+            : readyNow
+              ? 'plant_transplants'
+              : 'manage_greenhouse action=status';
       return {
         id: `transplant:${batch.id}`,
         kind: 'event' as const,
         message: expired
           ? `Transplant batch ${batch.id} (${batch.cropId}) is past its planting window; call raise_transplants`
-          : healthConcern
-            ? `Transplant batch ${batch.id} (${batch.cropId}) health is ${healthPct}%; manage nursery humidity${readyNow ? ' or plant now' : ''}`
-            : readyNow
-              ? `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`
-              : `Transplant batch ${batch.id} (${batch.cropId}) will be ready in ${ready - now} day(s); monitor nursery conditions`,
+          : dead
+            ? `Transplant batch ${batch.id} (${batch.cropId}) has died (0% health); call raise_transplants`
+            : healthConcern
+              ? `Transplant batch ${batch.id} (${batch.cropId}) health is ${healthPct}%; manage nursery humidity${readyNow ? ' or plant now' : ''}`
+              : readyNow
+                ? `Transplant batch ${batch.id} (${batch.cropId}) is ready for ${through - now} more day(s); call plant_transplants`
+                : `Transplant batch ${batch.id} (${batch.cropId}) will be ready in ${ready - now} day(s); monitor nursery conditions`,
         severity:
-          expired || healthPct < 60 ? 'high' : healthConcern ? 'medium' : 'low',
-        requires: expired
-          ? 'raise_transplants'
-          : healthConcern && !readyNow
-            ? 'manage_greenhouse action=climate'
-            : readyNow
-              ? 'plant_transplants'
-              : 'manage_greenhouse action=status',
-        enablingTool: expired
-          ? 'raise_transplants'
-          : healthConcern && !readyNow
-            ? 'manage_greenhouse action=climate'
-            : readyNow
-              ? 'plant_transplants'
-              : 'manage_greenhouse action=status',
+          expired || dead || healthPct < 60
+            ? 'high'
+            : healthConcern
+              ? 'medium'
+              : 'low',
+        requires: enablingTool,
+        enablingTool,
       };
     });
 }

@@ -158,8 +158,14 @@ describe('tool schema parity', () => {
     expect(toolArgSchema('p90')).toEqual({ type: 'number' });
     expect(toolArgSchema('grainTemperatureC')).toEqual({ type: 'number' });
     expect(toolArgSchema('bushels')).toEqual({ type: 'number' });
-    expect(toolArgSchema('programmeId')).toEqual({ type: 'string' });
-    expect(toolArgSchema('evidence')).toEqual({ type: 'string' });
+    expect(toolArgSchema('programmeId')).toEqual({
+      type: 'string',
+      maxLength: 65_536,
+    });
+    expect(toolArgSchema('evidence')).toEqual({
+      type: 'string',
+      maxLength: 65_536,
+    });
     const elevator = providerSchemas.get('settle_elevator');
     const forecast = providerSchemas.get('submit_forecast');
     if (elevator === undefined || forecast === undefined) {

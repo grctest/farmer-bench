@@ -1,20 +1,21 @@
 /** Builds the canonical tool catalog and exposes lookup, phase filtering, and schema export. */
 import { hasDomain } from '../engine/active-domains.ts';
+import { CARE_REASON_TASK, CARE_TASKS } from '../engine/care.ts';
 import { enablingToolCoverageReport as enablingToolCoverageFromEngine } from '../engine/enabling-tool-aliases.ts';
 import {
   assertRegisteredToolsInstalled,
   installRegisteredToolNames,
 } from '../engine/enabling-tool-integrity.ts';
+import { contaminatedEggLots } from '../engine/food-safety.ts';
 import { externalLaborAllowed } from '../engine/labour-management.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import { withDryRunEntries } from './dry-run.ts';
 import {
-  ALL_TOOL_ARG_KEYS,
+  DRY_RUN_DOMAINS,
   ENV_READINESS_HANDLER_ARG_KEYS,
   ENV_TOOL_NAME_ALIASES,
   fallbackArgKeysFor,
   handlerArgSurfaceFor,
-  TOOL_ARG_KEYS_BY_NAME,
   toolArgSchema,
 } from './input-schema-fallbacks.ts';
 import {
@@ -225,58 +226,34 @@ export const INFORMATION_DOMAIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   ...infoValueToolEntries.map((entry) => entry.tool.name),
   'get_info_network',
   'get_observation',
+  'get_profit_levers',
+  'scout_field',
   'manage_consultation',
-  'request_consultation',
+  'consult_union_rep',
 ]);
 
 // @lat: [[tool-domains#Tool domains#Registry groups]]
 /** Version of the exported tool-schema shape. Bump when input/output schema fields change. */
 export const TOOL_SCHEMA_VERSION = 1;
 
-const DRY_RUN_DOMAINS: ReadonlySet<string> = new Set([
-  'machinery',
-  'labor',
-  'markets',
-  'finance',
-  'leases',
-  'field_work',
-  'livestock',
-  'apiary',
-  'storage',
-  'operations',
-  'scheduler',
-]);
+export { DRY_RUN_DOMAINS } from './input-schema-fallbacks.ts';
 
 // @lat: [[tool-domains#Tool domains#Dry run]]
+/**
+ * One dry-run admission authority: a tool is previewable when it is not a
+ * read-only projection and either its domain is allowlisted or the tool
+ * declares `acceptsDryRun: true`. An explicit `acceptsDryRun: false` opts a
+ * tool out even inside an allowlisted domain.
+ */
+export function dryRunEligible(tool: ToolDefinition): boolean {
+  if (tool.acceptsDryRun === false) return false;
+  return tool.acceptsDryRun === true || DRY_RUN_DOMAINS.has(tool.domain);
+}
+
 /** True when the named tool accepts the public dry_run preview flag. */
 export function toolAcceptsDryRun(toolName: string): boolean {
   const tool = findTool(toolName);
-  return tool !== undefined && DRY_RUN_DOMAINS.has(tool.domain);
-}
-
-/** Shared broad validation schema per domain (generated tools only). */
-const VALIDATION_SCHEMAS = new Map<string, Record<string, unknown>>();
-
-/** Returns the dispatch-only closed, typed schema for a generated tool. */
-function validationSchemaFor(
-  domain: string,
-  closed = false,
-): Record<string, unknown> {
-  const cacheKey = `${domain}:${closed}`;
-  const cached = VALIDATION_SCHEMAS.get(cacheKey);
-  if (cached !== undefined) return cached;
-  const schema = {
-    type: 'object',
-    ...(closed ? { additionalProperties: false } : {}),
-    properties: {
-      ...Object.fromEntries(
-        VALIDATION_ARG_KEYS.map((key) => [key, toolArgSchema(key)]),
-      ),
-      ...(DRY_RUN_DOMAINS.has(domain) ? { dry_run: { type: 'boolean' } } : {}),
-    },
-  };
-  VALIDATION_SCHEMAS.set(cacheKey, schema);
-  return schema;
+  return tool !== undefined && dryRunEligible(tool);
 }
 
 function argWords(value: string): string[] {
@@ -313,6 +290,9 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'action',
   'category',
   'collectionDay',
+  'completionDay',
+  'completion_day',
+  'crop',
   'cursor',
   'days',
   'detail',
@@ -321,8 +301,11 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'filter',
   'from_day',
   'fromDay',
+  'herdId',
+  'herd_id',
   'include',
   'includeDeclaredTrigger',
+  'includeErrors',
   'includeProvenanceGapReport',
   'include_declared_trigger',
   'limit',
@@ -335,6 +318,8 @@ export const READ_ARG_ALLOWLIST: ReadonlySet<string> = new Set([
   'section',
   'seed',
   'status',
+  'stopRule',
+  'stop_rule',
   'to_day',
   'toDay',
   'year_index',
@@ -355,6 +340,46 @@ const ENV_READINESS_ARG_KEYS: ReadonlySet<string> = new Set(
   ENV_READINESS_HANDLER_ARG_KEYS,
 );
 
+/**
+ * Tool-specific legacy read arguments that must stay on the provider surface.
+ * Purpose: a read handler that still accepts an older input keeps that input
+ * reachable instead of being silently dropped by read narrowing. Owner:
+ * tools/registry.ts. Sync: each key must be read by the named handler.
+ */
+const PER_TOOL_READ_ARG_EXTRA_KEYS: Readonly<
+  Record<string, ReadonlySet<string>>
+> = {
+  get_work_order_resume: new Set(['pausedKind', 'windowOpen']),
+  // `get_futures_curve` reads a caller-chosen delivery-day list; without this
+  // the generated read narrowing drops the handler's `deliveryDays` branch.
+  get_futures_curve: new Set(['deliveryDays']),
+  // `get_option_contracts` prices a crop, strike and horizon from the handler
+  // so the pre-trade quote matches `open_option`; the read narrowing otherwise
+  // drops these keys and leaves only the flat catalog floor reachable.
+  get_option_contracts: new Set([
+    'cropId',
+    'crop_id',
+    'daysRemaining',
+    'strikeCentsPerUnit',
+  ]),
+  // Tax what-if readouts: the handler consumes these election inputs, so the
+  // provider schema must advertise them rather than hide them behind the
+  // broad dispatch validation schema.
+  get_tax_forms: new Set([
+    'assetClass',
+    'assetId',
+    'method',
+    'rateBps',
+    'assetCostCents',
+    'expensingLimitCents',
+    'deductionsCents',
+  ]),
+  get_tax_status: new Set(['rateBps']),
+  // `get_lifecycle_duties` filters one chain by id; the read narrowing would
+  // otherwise drop the handler's `chainId` branch from the provider schema.
+  get_lifecycle_duties: new Set(['chainId', 'chain_id']),
+};
+
 /** Property budget for one generated read-tool schema. */
 const READ_ARG_LIMIT = 16;
 
@@ -369,6 +394,7 @@ function readToolArgKeys(
     ),
   );
   const recorded = handlerArgSurfaceFor(tool.name, { strict: true });
+  const perToolExtras = PER_TOOL_READ_ARG_EXTRA_KEYS[tool.name];
   const kept: string[] = [];
   for (const key of keys) {
     if (key === 'dry_run') continue;
@@ -376,7 +402,11 @@ function readToolArgKeys(
       if (/Actions?:/i.test(tool.description)) kept.push(key);
       continue;
     }
-    if (READ_ARG_ALLOWLIST.has(key)) {
+    if (READ_ARG_ALLOWLIST.has(key) || perToolExtras?.has(key) === true) {
+      kept.push(key);
+      continue;
+    }
+    if (key === 'id' && /\bid\b/i.test(tool.description)) {
       kept.push(key);
       continue;
     }
@@ -436,6 +466,29 @@ function mutationToolArgKeys(
   return kept;
 }
 
+/** Every spelling reachable from one argument key through alias chains. */
+function aliasFamilyFor(key: string): readonly string[] {
+  const family = new Set([key]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const current of [...family]) {
+      const camel = TOOL_ARG_ALIASES[current];
+      if (camel !== undefined && !family.has(camel)) {
+        family.add(camel);
+        grew = true;
+      }
+      for (const [snake, alias] of Object.entries(TOOL_ARG_ALIASES)) {
+        if (alias === current && !family.has(snake)) {
+          family.add(snake);
+          grew = true;
+        }
+      }
+    }
+  }
+  return [...family];
+}
+
 /** Validation schema that accepts both spellings of every exposed key. */
 function aliasExpandedSchema(
   schema: Record<string, unknown>,
@@ -446,14 +499,39 @@ function aliasExpandedSchema(
       : {};
   const expanded: Record<string, unknown> = { ...properties };
   for (const [key, property] of Object.entries(properties)) {
-    const camel = TOOL_ARG_ALIASES[key];
-    if (camel !== undefined) expanded[camel] = property;
-    for (const [snake, alias] of Object.entries(TOOL_ARG_ALIASES)) {
-      if (alias === key) expanded[snake] = property;
+    for (const alias of aliasFamilyFor(key)) {
+      if (expanded[alias] === undefined) expanded[alias] = property;
+    }
+    // `normalizeToolArgKeys` mirrors the legacy lot/quantity shorthands into
+    // these handler keys; the dispatch closure must accept them when the
+    // shorthand itself is advertised.
+    if (key === 'lot_id' || key === 'lotId' || key === 'inventoryLotId') {
+      expanded['inventoryLotId'] ??= property;
+      expanded['lot_id'] ??= property;
+      expanded['lotId'] ??= property;
+    }
+    if (key === 'quantity') {
+      expanded['quantityKg'] ??= property;
+      expanded['quantityL'] ??= property;
     }
   }
   return { ...schema, properties: expanded };
 }
+
+/**
+ * Per-tool integer argument overrides. Kilogram quantities and filed acreage
+ * must be whole numbers; the other schema fallbacks keep fractional numbers
+ * where the unit is genuinely continuous.
+ */
+const INTEGER_TOOL_ARG_OVERRIDES: Readonly<Record<string, readonly string[]>> =
+  {
+    apply_manure: ['manureKg', 'manure_kg'],
+    sell_product: ['quantityKg', 'quantity_kg'],
+    sell_forage: ['quantityKg', 'quantity_kg'],
+    manage_livestock: ['quantity', 'quantityKg', 'quantity_kg', 'quantityL'],
+    manage_water: ['quantity', 'quantityKg', 'quantity_kg', 'quantityL'],
+    file_acreage_report: ['acres', 'filedAcres', 'filed_acres'],
+  };
 
 /** Closed migration schema for a tool without a hand-written input schema. */
 function fallbackInputSchema(tool: ToolDefinition): Record<string, unknown> {
@@ -468,24 +546,103 @@ function fallbackInputSchema(tool: ToolDefinition): Record<string, unknown> {
         : canonical.slice(0, 5)
       : narrowed;
   const readNumeric = new Set(['cursor', 'offset', 'limit']);
-  const schemaFor = (key: string): Record<string, unknown> =>
-    readNumeric.has(key) && isReadTool(tool)
-      ? {
-          type: 'integer',
-          minimum: key === 'limit' ? 1 : 0,
-          ...(key === 'limit' ? { maximum: 25 } : {}),
-        }
-      : toolArgSchema(key);
+  const integerOverrides = new Set(INTEGER_TOOL_ARG_OVERRIDES[tool.name] ?? []);
+  const schemaFor = (key: string): Record<string, unknown> => {
+    if (readNumeric.has(key) && isReadTool(tool)) {
+      return {
+        type: 'integer',
+        minimum: key === 'limit' ? 1 : 0,
+        ...(key === 'limit' ? { maximum: 25 } : {}),
+      };
+    }
+    const fragment = toolArgSchema(key);
+    return integerOverrides.has(key)
+      ? { ...fragment, type: 'integer', minimum: 0 }
+      : fragment;
+  };
   return {
     type: 'object',
     additionalProperties: false,
     properties: {
       ...Object.fromEntries(keys.map((key) => [key, schemaFor(key)])),
-      ...(DRY_RUN_DOMAINS.has(tool.domain) && !isReadTool(tool)
-        ? { dry_run: { type: 'boolean' } }
+      // The manage_livestock action vocabulary is published from the live
+      // registry list so the provider schema advertises `auction` and the
+      // other depth actions instead of an unconstrained string.
+      // The human work-order resume read keeps its legacy legacy-input shapes
+      // typed as the handler expects them.
+      ...(tool.name === 'get_work_order_resume'
+        ? {
+            pausedKind: {
+              type: 'string',
+              enum: ['weather', 'operator'],
+              description:
+                'Legacy pause kind; accepted with windowOpen when no order id is supplied.',
+            },
+            windowOpen: { type: 'boolean' },
+          }
         : {}),
+      ...(tool.name === 'manage_livestock' &&
+      tool.actions !== undefined &&
+      keys.includes('action')
+        ? {
+            action: {
+              type: 'string',
+              enum: [...tool.actions],
+              description: 'Action to dispatch on the livestock tool.',
+            },
+          }
+        : {}),
+      // The husbandry task vocabulary is published from CARE_TASKS so the
+      // provider schema advertises every accepted chore id, plus the
+      // published care-due reason codes the handler accepts as aliases.
+      ...(tool.name === 'husbandry_task' && keys.includes('task')
+        ? {
+            task: {
+              type: 'string',
+              enum: [
+                ...new Set([...CARE_TASKS, ...Object.keys(CARE_REASON_TASK)]),
+              ],
+              description:
+                'Husbandry chore id; a care-due reason code is accepted as an alias.',
+            },
+          }
+        : {}),
+      ...(dryRunEligible(tool) ? { dry_run: { type: 'boolean' } } : {}),
     },
   };
+}
+
+/** Conservative argument bounds mirroring the dispatcher's payload ceiling. */
+const MAX_ARG_STRING_LENGTH = 65_536;
+const MAX_ARG_ARRAY_ITEMS = 256;
+
+/** Adds defensive string/array bounds to one property schema tree. */
+function withArgBounds(property: unknown): unknown {
+  if (
+    property === null ||
+    typeof property !== 'object' ||
+    Array.isArray(property)
+  ) {
+    return property;
+  }
+  const record = property as Record<string, unknown>;
+  const bounded: Record<string, unknown> = { ...record };
+  if (bounded['type'] === 'string' && bounded['maxLength'] === undefined) {
+    bounded['maxLength'] = MAX_ARG_STRING_LENGTH;
+  }
+  if (bounded['type'] === 'array' && bounded['maxItems'] === undefined) {
+    bounded['maxItems'] = MAX_ARG_ARRAY_ITEMS;
+  }
+  for (const keyword of ['anyOf', 'oneOf', 'allOf']) {
+    const branches = bounded[keyword];
+    if (Array.isArray(branches)) {
+      bounded[keyword] = branches.map(withArgBounds);
+    }
+  }
+  if (typeof bounded['items'] === 'object' && bounded['items'] !== null) {
+    bounded['items'] = withArgBounds(bounded['items']);
+  }
+  return bounded;
 }
 
 /** Drops alias duplicates from a provider-facing property table. */
@@ -506,7 +663,9 @@ function canonicalizeProviderSchema(
   return {
     ...schema,
     properties: Object.fromEntries(
-      Object.entries(properties).filter(([key]) => keep.has(key)),
+      Object.entries(properties)
+        .filter(([key]) => keep.has(key))
+        .map(([key, value]) => [key, withArgBounds(value)]),
     ),
     ...(required === undefined ? {} : { required }),
   };
@@ -516,8 +675,20 @@ function canonicalizeProviderSchema(
 const REQUIRED_TOOL_ARGS: Readonly<
   Record<string, readonly (readonly string[])[]>
 > = {
+  assess_copper_risk: [
+    ['herdId', 'herd_id'],
+    ['productId', 'product_id'],
+    ['quantityKg', 'quantity_kg'],
+  ],
+  apply_certification: [
+    ['certification', 'certificationId', 'certification_id', 'program'],
+  ],
   donate: [['neighbourId', 'neighbour_id', 'recipient']],
   buy_livestock: [['speciesId', 'species']],
+  buy_automation: [['assetKind', 'kind']],
+  service_automation: [['assetId', 'asset_id']],
+  sell_automation: [['assetId', 'asset_id']],
+  give_colostrum: [['herdId', 'herd_id']],
   report_grid_outage: [['days']],
   plant_field: [
     ['field_id', 'fieldId'],
@@ -532,13 +703,33 @@ const REQUIRED_TOOL_ARGS: Readonly<
   fertilise_field: [
     ['field_id', 'fieldId'],
     ['product_id', 'productId'],
-    ['rate_lb_ac', 'rateLbPerAc', 'rateLbPerAcre'],
   ],
   apply_lime: [
     ['field_id', 'fieldId'],
     ['tonsPerAcre', 'rateTonsPerAcre', 'rate_t_ac', 'tons_per_acre'],
   ],
+  apply_digestate: [['fieldId', 'field_id']],
+  apply_soil_amendment: [
+    ['fieldId', 'field_id'],
+    ['amendmentId', 'amendment_id'],
+  ],
+  get_amendment_status: [['fieldId', 'field_id']],
   harvest_field: [['field_id', 'fieldId']],
+  build_fish_pond: [['field_id', 'fieldId'], ['acres']],
+  create_fish_harvest_work_order: [['pondId', 'pond_id']],
+  stock_fish_pond: [['pondId', 'pond_id'], ['fingerlings']],
+  harvest_fish_pond: [['pondId', 'pond_id']],
+  raise_transplants: [
+    ['fieldId', 'field_id'],
+    ['cropId', 'crop_id', 'crop'],
+    ['cells'],
+  ],
+  plant_transplants: [
+    ['fieldId', 'field_id'],
+    ['batchId', 'batch_id'],
+  ],
+  sell_fish: [['quantityLb', 'quantity_lb', 'quantity']],
+  manage_fish_pond: [['pondId', 'pond_id']],
   hire_contractor: [
     ['service', 'operation'],
     ['fieldId', 'field_id'],
@@ -600,17 +791,24 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['strikeCentsPerUnit'],
   ],
   settle_option: [['positionId', 'position']],
-  roll_forward_contract: [['positionId', 'position']],
+  roll_forward_contract: [['contractId', 'contract_id']],
   borrow_operating_line: [['amountCents', 'amount']],
   refinance_loan: [['loanId', 'loan_id']],
   request_credit: [['amountCents', 'amount']],
-  file_lender_package: [['documents', 'doc', 'documentIds']],
-  enroll_insurance: [['crop']],
+  file_lender_package: [
+    ['documents', 'doc', 'documentIds', 'projectionArtifactId'],
+  ],
+  get_non_crop_insurance: [['policyId', 'policy_id']],
   register_infrastructure_asset: [['assetId', 'asset_id'], ['kind']],
   inspect_infrastructure_asset: [['assetId', 'asset_id']],
   repair_infrastructure_asset: [['assetId', 'asset_id']],
   protect_flood_assets: [['assetId', 'asset_id']],
   buy_land: [['parcelId', 'parcel_id']],
+  record_farm_plan: [
+    ['plannedRevenueCents'],
+    ['plannedExpenseCents'],
+    ['capitalIntentCents'],
+  ],
   establish_perennial_block: [
     ['fieldId', 'field_id'],
     ['cropId', 'crop', 'crop_id'],
@@ -629,7 +827,24 @@ const REQUIRED_TOOL_ARGS: Readonly<
     ['neighbourId', 'neighbour_id', 'counterpartyId', 'counterparty_id'],
   ],
   respond_to_complaint: [
-    ['complaintId', 'complaint_id', 'noticeId', 'notice_id'],
+    [
+      'complaintId',
+      'complaint_id',
+      'noticeId',
+      'notice_id',
+      'neighbourId',
+      'neighbour_id',
+      'counterpartyId',
+      'counterparty_id',
+    ],
+  ],
+  schedule_sync_protocol: [
+    ['herdId', 'herd_id'],
+    ['protocolId', 'protocol_id'],
+  ],
+  transfer_embryo: [
+    ['donorHerdId', 'donor_herd_id', 'donor_id', 'donorId'],
+    ['recipientHerdId', 'recipient_herd_id', 'recipient_id', 'recipientId'],
   ],
 };
 
@@ -667,7 +882,13 @@ const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
     },
   ],
   manage_herd_work: [
-    { actions: ['schedule'], groups: [['herdId', 'herd_id'], ['kind']] },
+    {
+      actions: ['schedule'],
+      groups: [
+        ['herdId', 'herd_id'],
+        ['kind', 'task'],
+      ],
+    },
     {
       actions: ['weigh', 'trim', 'hoof_trim'],
       groups: [['sessionId', 'session_id']],
@@ -680,25 +901,26 @@ const CONDITIONAL_REQUIRED_TOOL_ARGS: Readonly<
       ],
     },
   ],
+  manage_bees: [
+    {
+      actions: ['accept_contract'],
+      groups: [['offerId'], ['hiveCount']],
+    },
+    { actions: ['cancel_contract'], groups: [['contractId']] },
+  ],
+  manage_shop: [
+    { actions: ['order'], groups: [['partId', 'part_id']] },
+    {
+      actions: ['open'],
+      groups: [
+        ['machineId', 'machine_id'],
+        ['partId', 'part_id'],
+      ],
+    },
+    { actions: ['complete', 'cancel'], groups: [['jobId', 'job_id']] },
+    { actions: ['upgrade'], groups: [['hours']] },
+  ],
 };
-
-/** Broad closed validation keys, including aliases the static sets omit. */
-const VALIDATION_ARG_KEYS: readonly string[] = [
-  ...new Set([
-    ...ALL_TOOL_ARG_KEYS,
-    ...Object.values(TOOL_ARG_KEYS_BY_NAME).flatMap((keys) => keys),
-    ...Object.values(REQUIRED_TOOL_ARGS).flatMap((groups) => groups.flat()),
-    ...Object.values(CONDITIONAL_REQUIRED_TOOL_ARGS).flatMap((rules) =>
-      rules.flatMap((rule) => rule.groups.flat()),
-    ),
-    'strict',
-    'strictLabelMode',
-    'dry_run',
-    'enforcePayback',
-    'operator',
-    'use',
-  ]),
-].sort();
 
 /** Common aliases kept alongside required alternatives for activation inputs. */
 const REQUIRED_ARG_EXTRAS: readonly string[] = [
@@ -895,13 +1117,13 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
     (left, right) => left.order - right.order,
   );
   const wrappedByName = new Map(
-    withDryRunEntries(
-      sorted.filter(({ tool }) => DRY_RUN_DOMAINS.has(tool.domain)),
-    ).map((entry) => [entry.tool.name, entry.tool] as const),
+    withDryRunEntries(sorted.filter(({ tool }) => dryRunEligible(tool))).map(
+      (entry) => [entry.tool.name, entry.tool] as const,
+    ),
   );
   return sorted.map(({ tool }) => {
     const wrapped = wrappedByName.get(tool.name) ?? tool;
-    const acceptsDryRun = DRY_RUN_DOMAINS.has(wrapped.domain);
+    const acceptsDryRun = dryRunEligible(wrapped);
     const declaredSchema = wrapped.inputSchema as
       | Record<string, unknown>
       | undefined;
@@ -935,34 +1157,16 @@ export const TOOL_REGISTRY: readonly ToolDefinition[] = (() => {
         validationInputSchema: aliasExpandedSchema(inputSchema),
       };
     }
-    return REQUIRED_TOOL_ARGS[wrapped.name] === undefined &&
-      CONDITIONAL_REQUIRED_TOOL_ARGS[wrapped.name] === undefined
-      ? {
-          ...wrapped,
-          acceptsDryRun,
-          inputSchema,
-          validationInputSchema: isReadTool(wrapped)
-            ? aliasExpandedSchema(inputSchema)
-            : validationSchemaFor(wrapped.domain, true),
-          inputSchemaGenerated: true,
-        }
-      : {
-          ...wrapped,
-          acceptsDryRun,
-          inputSchema,
-          validationInputSchema: isReadTool(wrapped)
-            ? aliasExpandedSchema(inputSchema)
-            : {
-                ...validationSchemaFor(wrapped.domain, true),
-                ...((inputSchema as Record<string, unknown>)['allOf'] ===
-                undefined
-                  ? {}
-                  : {
-                      allOf: (inputSchema as Record<string, unknown>)['allOf'],
-                    }),
-              },
-          inputSchemaGenerated: true,
-        };
+    // One property authority: dispatch accepts exactly the provider-facing
+    // properties (plus alias spellings and the legacy lot/quantity mirrors)
+    // instead of a separate broad key table.
+    return {
+      ...wrapped,
+      acceptsDryRun,
+      inputSchema,
+      validationInputSchema: aliasExpandedSchema(inputSchema),
+      inputSchemaGenerated: true,
+    };
   });
 })();
 
@@ -1008,7 +1212,16 @@ export function resolveToolName(name: string): string {
 
 /** Alias tool definitions: same handlers and phases as their canonical tool. */
 const ALIAS_TOOL_ENTRIES: readonly ToolDefinition[] = [
-  ...consultationAliasToolEntries.map((entry) => entry.tool),
+  ...consultationAliasToolEntries.map((entry) => {
+    const inputSchema = canonicalizeProviderSchema(
+      entry.tool.inputSchema ?? { type: 'object', additionalProperties: false },
+    );
+    return {
+      ...entry.tool,
+      inputSchema,
+      validationInputSchema: aliasExpandedSchema(inputSchema),
+    };
+  }),
   ...ENV_ALIAS_TOOLS.values(),
 ];
 
@@ -1031,8 +1244,33 @@ export function providerVisibleTools(): readonly ToolDefinition[] {
   return [...TOOL_REGISTRY, ...ALIAS_TOOL_ENTRIES].filter(isAgentAdmitted);
 }
 
+/** Action vocabulary published to enabling-tool validation for one tool. */
+function providerToolActions(
+  tool: ToolDefinition,
+): readonly string[] | undefined {
+  if (tool.actions !== undefined) return tool.actions;
+  const actionProperty = (
+    tool.inputSchema?.['properties'] as Record<string, unknown> | undefined
+  )?.['action'] as { readonly enum?: unknown } | undefined;
+  if (Array.isArray(actionProperty?.enum)) {
+    return actionProperty.enum.filter(
+      (candidate): candidate is string => typeof candidate === 'string',
+    );
+  }
+  // A single-action tool (its declared action equals its name) accepts only
+  // its own action in an embedded `action:` hint.
+  return tool.action === tool.name ? [tool.action] : undefined;
+}
+
 // Publishes the live provider-visible name set for enabling-tool validation.
-installRegisteredToolNames(providerVisibleTools());
+installRegisteredToolNames(
+  providerVisibleTools().map((tool) => {
+    const actions = providerToolActions(tool);
+    return actions === undefined
+      ? { name: tool.name }
+      : { name: tool.name, actions };
+  }),
+);
 // Fail closed at install time so an empty registry can never validate silently.
 assertRegisteredToolsInstalled('tool registry construction');
 
@@ -1101,6 +1339,7 @@ export function toolsForPhase(phase: string): readonly ToolDefinition[] {
 }
 
 const LIVESTOCK_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  'give_colostrum',
   'schedule_sync_protocol',
   'transfer_embryo',
   'schedule_health_programme',
@@ -1110,19 +1349,36 @@ const LIVESTOCK_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'mix_tmr',
   'sell_product',
   'send_to_processing',
+  'shear_wool',
+  'register_species_detail',
+  'perform_species_chore',
+  'get_species_status',
+  'dispose_contaminated_eggs',
 ]);
 
-/** Filters registered tools by both phase and the current farm state. */
+/** Filters provider-visible tools by both phase and the current farm state. */
 export function availableToolsForState(
   state: FarmState,
   phase: string,
 ): readonly ToolDefinition[] {
+  const phaseName = PHASE_NAMES_BY_CODE[phase] ?? phase;
+  if (!TOOLS_BY_PHASE.has(phaseName)) return [];
   const hasValueAddedInventory =
     state.inventory.some((lot) => lot.productId.startsWith('processed_')) ||
     (state.extendedSystems?.valueAdded?.lines.length ?? 0) > 0 ||
     (state.extendedSystems?.valueAdded?.batches.length ?? 0) > 0;
-  const admitted = toolsForPhase(phase).filter((tool) => {
-    if (!isAgentAdmitted(tool)) return false;
+  return providerVisibleTools().filter((tool) => {
+    if (!isToolAvailableInPhase(tool, phase)) return false;
+    // Night is non-interactive: discovery matches the dispatcher gate and
+    // keeps only read-only reads and the clock tools.
+    if (
+      phaseName === 'night' &&
+      !isReadOnlyTool(tool) &&
+      tool.name !== 'end_phase' &&
+      tool.name !== 'end_day'
+    ) {
+      return false;
+    }
     if (tool.available !== undefined && !tool.available(state)) return false;
     if (
       tool.prerequisite !== undefined &&
@@ -1149,22 +1405,13 @@ export function availableToolsForState(
         )
       );
     }
+    // A contaminated egg lot outlives its layer herd: keep its only cure
+    // reachable after the last bird is sold.
+    if (tool.name === 'dispose_contaminated_eggs') {
+      return contaminatedEggLots(state).length > 0;
+    }
     return false;
   });
-  const admittedNames = new Set(admitted.map((tool) => tool.name));
-  return [
-    ...admitted,
-    ...ALIAS_TOOL_ENTRIES.filter(
-      (alias) =>
-        isAgentAdmitted(alias) &&
-        admittedNames.has(resolveToolName(alias.name)),
-    ),
-  ];
-}
-
-/** Registered tools minus gated placeholders; not phase or state aware. */
-export function nonPlaceholderTools(): readonly ToolDefinition[] {
-  return TOOL_REGISTRY.filter((tool) => tool.placeholder !== true);
 }
 
 /** One canonical provider/operator-facing tool view. */
@@ -1207,7 +1454,11 @@ export function toolViews(): readonly ToolView[] {
   return TOOL_REGISTRY.map(toolViewFor);
 }
 
-/** Provider-facing exclusion set: placeholder tools stay registered but hidden. */
+/**
+ * Introspection set of registered placeholder names. Admission is enforced by
+ * `isAgentAdmitted` for provider schemas, discovery and dispatch alike; this
+ * set is derived for readers that need to report placeholder coverage.
+ */
 export const PLACEHOLDER_TOOL_NAMES: ReadonlySet<string> = new Set(
   TOOL_REGISTRY.filter((tool) => tool.placeholder === true).map(
     (tool) => tool.name,
@@ -1260,7 +1511,7 @@ export function exportToolSchemas(): readonly {
       }),
       title: `${tool.name}Input`,
       description: tool.description,
-      ...(DRY_RUN_DOMAINS.has(tool.domain)
+      ...(dryRunEligible(tool)
         ? {
             properties: {
               ...((tool.inputSchema?.['properties'] as Record<

@@ -131,3 +131,29 @@ plus root `README.md` and `CHANGELOG.md`.
 - `lat.md` references unresolved: 0.
 - Source files edited by this audit: 0.
 
+## Post-remediation verification (2026-12-31)
+
+Commands were run narrow and with a 180-second timeout.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/v6-manure-nutrient-plan-farmer.test.ts` | **PASS** — 15 pass, 0 fail (62 expect) |
+| `timeout 180 bun test tests/unit/engine/enh-slice-04.test.ts` | **PASS** — 8 pass, 0 fail (35 expect) |
+| `timeout 180 bun test tests/unit/r49c-agent3-mmp-fee-quote.test.ts tests/unit/runner/nmp-compliance.test.ts` | **PASS** — 10 pass, 0 fail (64 expect) |
+| `timeout 180 bunx biome check <touched source + test files>` | **PASS** — 0 errors, 15 pre-existing `noShadow` warnings |
+| `timeout 180 bun test tests/unit/manure-fixes-settlement.test.ts` | 3 pass, 2 fail — unrelated pre-existing failures from shared concurrent edits (`sell_bulk_lot` rejects `inventoryLotId` at schema; mass-ledger fixture lacks ledger) |
+| `timeout 180 bun test tests/unit/manure-fixes-gates.test.ts` | 3 pass, 2 fail — unrelated pre-existing livestock housing-cap invariant (`head 100 > cap 40`) |
+| `timeout 180 bun test tests/unit/manure-weather-readiness.test.ts` | 6 pass, 1 fail — same unrelated housing-cap fixture |
+
+The new test file `tests/unit/v6-manure-nutrient-plan-farmer.test.ts` covers F-01
+through F-14 (positive and negative cases): grace-window status, unfiled initial
+MMP penalty and no-op below threshold, disposal clearing overflow marks, tiny-pit
+AU conversion, compost zero N-credit override, caller `daysLate` rejection,
+snake_case alias parity, named MMP/construction deadlines, single construction
+threshold, plus the previously repaired F-02/F-03/F-06/F-09/F-10 gates.
+
+Additional source fix beyond the original list: `scenario.ts#buildStartingState`
+now always applies `parcelSetbackDistances(lease.features)` so the default opening
+`F-001` field carries its derived distances (the previous code only applied them
+when explicit `setbackDistances` options were passed).
+

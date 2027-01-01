@@ -63,6 +63,7 @@ export const LAND_ENTERPRISES = {
     restrictsCropping: true,
     accountId: 'gov_payments',
     notice: 'Easement Stewardship',
+    dutyId: 'stewardship',
     dutyDueDay: 120,
     paymentDueDay: 30,
   },
@@ -72,6 +73,7 @@ export const LAND_ENTERPRISES = {
     restrictsCropping: false,
     accountId: 'other_income',
     notice: 'Hunting Lease Safety',
+    dutyId: 'safety',
     dutyDueDay: 90,
     paymentDueDay: 60,
   },
@@ -84,9 +86,14 @@ export function publishedLandEnterpriseBands(): readonly {
   readonly annualPaymentCentsPerAcre: number;
   readonly restrictsCropping: boolean;
   readonly notice: string;
+  /** Stable duty key accepted as an alias by `honour_land_enterprise_duty`. */
+  readonly dutyId: string;
   readonly earlyExitClawbackShare: number;
   readonly dutyDueDay: number;
+  /** Advertised schedule day; the payment itself posts at enrollment. */
   readonly paymentDueDay: number;
+  /** True while the due day is informational only. */
+  readonly paymentDueDayAdvisory: true;
   readonly paymentAuthority: 'enrollment';
 }[] {
   return Object.entries(LAND_ENTERPRISES).map(([id, profile]) => ({
@@ -95,9 +102,11 @@ export function publishedLandEnterpriseBands(): readonly {
     annualPaymentCentsPerAcre: profile.annualPaymentCentsPerAcre,
     restrictsCropping: profile.restrictsCropping,
     notice: profile.notice,
+    dutyId: profile.dutyId,
     earlyExitClawbackShare: EARLY_EXIT_CLAWBACK_SHARE,
     dutyDueDay: profile.dutyDueDay,
     paymentDueDay: profile.paymentDueDay,
+    paymentDueDayAdvisory: true,
     paymentAuthority: 'enrollment',
   }));
 }
@@ -116,6 +125,8 @@ export function isLandEnterpriseId(value: string): value is LandEnterpriseId {
 /** One bounded obligation carried by a land-enterprise enrollment. */
 export interface LandEnterpriseDuty {
   readonly code: string;
+  /** Stable duty key (`stewardship` / `safety`); `code` is the display label. */
+  readonly dutyId?: string;
   readonly dueYearIndex: number;
   readonly dueDay: number;
   readonly acknowledgedYearIndex?: number;
@@ -133,6 +144,7 @@ export interface LandEnrollment {
   readonly enrolledDay: number;
   readonly annualPaymentCents: number;
   readonly paymentDueDay?: number;
+  readonly paymentDueDayAdvisory?: boolean;
   readonly expiresYearIndex: number;
   readonly duties: readonly LandEnterpriseDuty[];
 }
@@ -195,6 +207,51 @@ function firstDutyDueDay(dutyDueDay: number, enrolledDay: number): number {
 }
 
 /**
+ * True when the field already carries a standing crop or a live crop work
+ * order. A conservation easement cannot be layered over an active crop year
+ * (CF-05): the stand or order would keep producing on acres that are supposed
+ * to leave production.
+ */
+function fieldHasLiveCrop(
+  state: FarmState,
+  field: FarmState['fields'][number],
+): boolean {
+  if (field.cropStand !== undefined) return true;
+  return state.workOrders.some(
+    (order) =>
+      order.fieldId === field.id &&
+      order.effectData !== undefined &&
+      !['complete', 'cancelled', 'failed'].includes(order.status),
+  );
+}
+
+/**
+ * Cents clawed back when an enrollment ends early on the given day. The
+ * published `EARLY_EXIT_CLAWBACK_SHARE` is a minimum fee; before it, the
+ * unearned share of the prorated payment is recovered so a one-day enrollment
+ * cannot keep the full year's rent (CF-02).
+ */
+function earlyExitClawbackCents(
+  enrollment: LandEnrollment,
+  clock: SimClock,
+): number {
+  const paymentWindowDays = Math.max(1, 365 - enrollment.enrolledDay + 1);
+  const daysServed = Math.max(
+    1,
+    Math.min(paymentWindowDays, clock.day - enrollment.enrolledDay + 1),
+  );
+  const unearnedShare = 1 - daysServed / paymentWindowDays;
+  const clawbackShare = Math.max(
+    EARLY_EXIT_CLAWBACK_SHARE,
+    Math.min(1, unearnedShare),
+  );
+  return Math.min(
+    enrollment.annualPaymentCents,
+    Math.round(enrollment.annualPaymentCents * clawbackShare),
+  );
+}
+
+/**
  * A field may only earn land-enterprise rent while its tenure is real. F52R-2:
  * `terminate_lease` leaves the parcel and field behind, so a bare `leased`
  * parcel label would otherwise let a terminated lease's field enroll for
@@ -241,6 +298,10 @@ export function enrollLandEnterprise(
   if (!Number.isFinite(acres) || acres <= 0 || acres > field.acres) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
+  const enrolledAcres = Math.round(acres * 100) / 100;
+  if (enrolledAcres <= 0) {
+    return { ok: false, code: 'VALIDATION_ERROR' };
+  }
   const enrollments = swept.extendedSystems?.landEnterprises?.enrollments ?? [];
   const cycles = landEnterpriseCycles(swept);
   if (enrollments.length >= FOUNDATION_BOUNDS.maxLandEnrollments) {
@@ -256,16 +317,18 @@ export function enrollLandEnterprise(
         cycle.fieldId === fieldId && cycle.yearIndex === clock.yearIndex,
     )
   ) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return { ok: false, code: 'DUPLICATE_ENROLLMENT' };
   }
   if (profile.restrictsCropping && field.enterpriseUse !== undefined) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return { ok: false, code: 'FIELD_ALREADY_ENROLLED' };
+  }
+  if (profile.restrictsCropping && fieldHasLiveCrop(swept, field)) {
+    return { ok: false, code: 'FIELD_CROP_IN_PROGRESS' };
   }
   const remainingDays = Math.max(1, 365 - clock.day + 1);
   const annualPaymentCents = Math.round(
     (acres * profile.annualPaymentCentsPerAcre * remainingDays) / 365,
   );
-  const enrolledAcres = Math.round(acres * 100) / 100;
   const sequence = nextLandEnrollmentSequence(swept);
   const enrollment: LandEnrollment = {
     id: `LAND-${kind}-${clock.yearIndex}-${sequence}`,
@@ -276,10 +339,12 @@ export function enrollLandEnterprise(
     enrolledDay: clock.day,
     annualPaymentCents,
     paymentDueDay: profile.paymentDueDay,
+    paymentDueDayAdvisory: true,
     expiresYearIndex: clock.yearIndex,
     duties: [
       {
         code: profile.notice,
+        dutyId: profile.dutyId,
         dueYearIndex: clock.yearIndex,
         dueDay: firstDutyDueDay(profile.dutyDueDay, clock.day),
         breached: false,
@@ -417,12 +482,12 @@ export function terminateLandEnterprise(
   const enrollment = enrollments.find((entry) => entry.id === enrollmentId);
   if (enrollment === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (enrollment.expiresYearIndex < clock.yearIndex) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    // The annual term already closed: name the expiry instead of a
+    // generic precondition so the agent stops looking for an unlock.
+    return { ok: false, code: 'EXPIRED' };
   }
   const profile = LAND_ENTERPRISES[enrollment.kind];
-  const clawbackCents = Math.round(
-    enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE,
-  );
+  const clawbackCents = earlyExitClawbackCents(enrollment, clock);
   const cycle: LandEnterpriseCycle = {
     enrollmentId: enrollment.id,
     fieldId: enrollment.fieldId,
@@ -504,6 +569,16 @@ export function terminateLandEnterprise(
   };
 }
 
+/** True when a caller-supplied duty key names this duty, by label or stable id. */
+function dutyMatches(
+  entry: LandEnterpriseDuty,
+  dutyCode: string,
+  kind: LandEnterpriseId,
+): boolean {
+  const stableId = entry.dutyId ?? LAND_ENTERPRISES[kind].dutyId;
+  return entry.code === dutyCode || stableId === dutyCode;
+}
+
 /** Acknowledges a stewardship/safety duty before its due day. */
 export function honourLandEnterpriseDuty(
   state: FarmState,
@@ -515,9 +590,11 @@ export function honourLandEnterpriseDuty(
   const enrollment = enrollments.find((entry) => entry.id === enrollmentId);
   if (enrollment === undefined) return { ok: false, code: 'UNKNOWN_ID' };
   if (enrollment.expiresYearIndex < clock.yearIndex) {
-    return { ok: false, code: 'PRECONDITION_FAILED' };
+    return { ok: false, code: 'EXPIRED' };
   }
-  const duty = enrollment.duties.find((entry) => entry.code === dutyCode);
+  const duty = enrollment.duties.find((entry) =>
+    dutyMatches(entry, dutyCode, enrollment.kind),
+  );
   if (duty === undefined) return { ok: false, code: 'UNKNOWN_DUTY' };
   if (duty.breached || duty.acknowledgedDay !== undefined) {
     return { ok: false, code: 'ALREADY_RESOLVED' };
@@ -529,7 +606,7 @@ export function honourLandEnterpriseDuty(
   const updated: LandEnrollment = {
     ...enrollment,
     duties: enrollment.duties.map((entry) =>
-      entry.code === dutyCode
+      entry === duty
         ? {
             ...entry,
             acknowledgedYearIndex: clock.yearIndex,
@@ -555,14 +632,14 @@ export function honourLandEnterpriseDuty(
         ...state.notices,
         {
           id: uniqueNoticeId(
-            `NOTICE-LAND-DUTY-${enrollmentId}-${dutyCode}-${clock.yearIndex}`,
+            `NOTICE-LAND-DUTY-${enrollmentId}-${duty.code}-${clock.yearIndex}`,
             state.notices,
           ),
           yearIndex: clock.yearIndex,
           day: clock.day,
           phase: clock.phase,
-          code: `${dutyCode} Honoured`,
-          message: `${dutyCode} honoured for ${enrollment.fieldId}`,
+          code: `${duty.code} Honoured`,
+          message: `${duty.code} honoured for ${enrollment.fieldId}`,
         },
       ],
     },
@@ -581,7 +658,18 @@ export function advanceLandEnterpriseNight(
   clock: SimClock,
 ): FarmState {
   if (clock.phase !== 'night') return state;
-  let next = sweepExpiredLandEnterprises(state, clock);
+  // Evaluate unhonoured duties BEFORE the expiry sweep so a duty due on the
+  // final day of the term can still breach instead of being swept unseen
+  // (CF-04).
+  const evaluated = evaluateLandEnterpriseDuties(state, clock);
+  return sweepExpiredLandEnterprises(evaluated, clock);
+}
+
+function evaluateLandEnterpriseDuties(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  let next = state;
   const enrollments = next.extendedSystems?.landEnterprises?.enrollments ?? [];
   let updated: readonly LandEnrollment[] | undefined;
   for (const enrollment of enrollments) {
@@ -743,6 +831,18 @@ export interface LandEnterpriseStatusView {
     readonly enrolledAcres: number;
     readonly croppableAcres: number;
   }[];
+  /**
+   * Per-field tenure orientation: whether the field can carry a land
+   * enterprise today, and which tool unlocks one that cannot.
+   */
+  readonly tenureEligibility: readonly {
+    readonly fieldId: string;
+    readonly acres: number;
+    readonly tenureEligible: boolean;
+    readonly enrolledAcres: number;
+    readonly croppableAcres: number;
+    readonly enablingTool?: string;
+  }[];
 }
 
 /** Published kinds in catalog order, safe to return on an unknown-kind rejection. */
@@ -764,9 +864,8 @@ export function landEnterpriseClawbackPreviewCents(
   ) {
     return 0;
   }
-  return Math.round(enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE);
+  return earlyExitClawbackCents(enrollment, state.clock);
 }
-
 /**
  * Status-facing readout publishing the bands, the valid kinds and a clawback
  * preview alongside enrollments and alerts. Enrollment and termination tool
@@ -798,6 +897,17 @@ export function landEnterpriseStatusView(
           acres: field?.acres ?? entry.acres,
           enrolledAcres: field?.enrolledAcres ?? 0,
         }),
+      };
+    }),
+    tenureEligibility: state.fields.map((field) => {
+      const tenureEligible = hasActiveLandTenure(state, field, state.clock);
+      return {
+        fieldId: field.id,
+        acres: field.acres,
+        tenureEligible,
+        enrolledAcres: field.enrolledAcres ?? 0,
+        croppableAcres: croppingAcresForLandEnterprise(field),
+        ...(tenureEligible ? {} : { enablingTool: 'create_lease' }),
       };
     }),
   };

@@ -332,7 +332,10 @@ describe('queue discipline', () => {
     expect(overdueDays(dated, 10)).toBe(0);
     expect(overdueDays(dated, 15)).toBe(5);
     expect(overdueDays(order('U'), 365)).toBe(0);
-    expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS)).toBe(false);
+    expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS - 1)).toBe(
+      false,
+    );
+    expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS)).toBe(true);
     expect(overdueCancelDue(dated, 10 + OVERDUE_AUTO_CANCEL_DAYS + 1)).toBe(
       true,
     );
@@ -420,6 +423,100 @@ describe('queue discipline', () => {
         (notice) =>
           notice.code === 'OVERDUE_ORDER' &&
           notice.message.includes('auto-cancelled'),
+      ),
+    ).toBe(true);
+  });
+
+  test('overdue bump cap and paused TTL survive the year boundary', () => {
+    const state = buildStartingState(catalog);
+    const machine = state.machinery.machines[0];
+    if (machine === undefined) throw new Error('missing machine');
+    const late = queueWorkOrder(
+      order('BOUNDARY-OVERDUE', { priority: 0, dueDay: 358 }),
+      'phase_capacity',
+    );
+    const pausedOrder = pauseWorkOrder(
+      activateWorkOrder(
+        reserveWorkOrder(
+          order('BOUNDARY-PAUSED', { priority: 1 }),
+          machine.machineId,
+          'W-owner',
+        ),
+        0,
+      ),
+      'operator',
+      'machine breakdown',
+      360,
+      0,
+    );
+    let night: FarmState = {
+      ...state,
+      workOrders: [{ ...late, dueYearIndex: 0 }, pausedOrder],
+      clock: clockOn(0, 360, 'night'),
+    };
+    const system = createSchedulerSystem({ resources });
+    const step = () => {
+      const next = system.run(night, {
+        completedClock: night.clock,
+        seed: 'boundary-carryover',
+      });
+      const wraps = night.clock.day >= 365;
+      night = {
+        ...next,
+        clock: clockOn(
+          wraps ? night.clock.yearIndex + 1 : night.clock.yearIndex,
+          wraps ? 1 : night.clock.day + 1,
+          'night',
+        ),
+      };
+    };
+    // Nights day 360 through year 1 day 2 (8 nights).
+    for (let i = 0; i < 8; i += 1) step();
+    const capped = night.workOrders.find(
+      (entry) => entry.id === 'BOUNDARY-OVERDUE',
+    );
+    expect(capped).toMatchObject({
+      status: 'queued',
+      priority: OVERDUE_BUMP_CAP,
+      overdueBumps: OVERDUE_BUMP_CAP,
+    });
+    const released = night.workOrders.find(
+      (entry) => entry.id === 'BOUNDARY-PAUSED',
+    );
+    expect(released).toMatchObject({
+      status: 'paused_operator',
+      machineId: null,
+      stale: true,
+    });
+    // Through year 1 day 14: exactly 21 overdue days cancels the queued order.
+    for (let i = 0; i < 12; i += 1) step();
+    expect(
+      night.workOrders.find((entry) => entry.id === 'BOUNDARY-OVERDUE'),
+    ).toMatchObject({
+      status: 'cancelled',
+      pausedReason: 'overdue_window_closed',
+      overdueBumps: OVERDUE_BUMP_CAP,
+    });
+    expect(
+      night.notices.some(
+        (notice) =>
+          notice.code === 'OVERDUE_ORDER' &&
+          notice.message.includes('overdue 21 days; auto-cancelled'),
+      ),
+    ).toBe(true);
+    // Through year 1 day 16: exactly 21 paused days cancels the paused order.
+    for (let i = 0; i < 2; i += 1) step();
+    expect(
+      night.workOrders.find((entry) => entry.id === 'BOUNDARY-PAUSED'),
+    ).toMatchObject({
+      status: 'cancelled',
+      pausedReason: 'stale_paused_order',
+    });
+    expect(
+      night.notices.some(
+        (notice) =>
+          notice.code === 'STALE_PAUSED_ORDER' &&
+          notice.message.includes('after 21 paused days'),
       ),
     ).toBe(true);
   });

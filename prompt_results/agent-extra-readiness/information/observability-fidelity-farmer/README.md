@@ -6,6 +6,29 @@ is narrow: fidelity levels should edit only the agent's prompt view and never
 canonical state or tool payloads, and they must remain observable and correct
 through the public tool surface and a 365-day season.
 
+## Implementation verdict (2026-12-30)
+
+**All recorded findings are implemented and verified.** The H3 contract was
+resolved explicitly as a **fidelity-scoped tool surface**: read tools keep the
+session-level projection (so a fidelity level cannot be bypassed through
+`get_observation`), but no tool payload publishes an `observability` metadata
+block or `reportKey`. Cross-tool noisy values now agree with the observation
+because both projections share one metric-aware, entity-scoped draw per
+field/herd and clamp health to `0..100`. `missing` no longer leaves dangling
+field/herd references in dependent views or alerts. The observability
+neutrality check executes a real fixture instead of trusting caller booleans.
+The fidelity label persists across JSON reloads while canonical state hashes
+stay identical across levels. The four-level taxonomy is now authoritative in
+the catalog, run-config invariant, scenario library and docs, and the
+published per-level knobs drive the transform.
+
+The original audit text below is kept intact as the historical finding record;
+see the "Implementation status" section in
+[findings-and-fixes.md](findings-and-fixes.md) for per-finding file/test
+evidence and intentional behavior changes. Full 365-day live runs remain
+unexecuted in this environment (same cost limitation as the audit); short-
+horizon parity, state hashes and the committed reference year cover that gap.
+
 ## Verdict
 
 **Qualified pass on the core guarantee; FAIL on the stricter prompt-view-only contract and on fidelity correctness.**

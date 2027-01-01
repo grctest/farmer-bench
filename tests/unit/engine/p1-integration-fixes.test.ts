@@ -2,16 +2,9 @@
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createRun, endPhase } from '../../../src/farmbench/engine/facade.ts';
-import {
-  DIESEL_PRICE_CENTS_PER_L,
-  FUEL_DELIVERY_FEE_CENTS_PER_L,
-} from '../../../src/farmbench/engine/fuel-pricing.ts';
 import { createLaborSystem } from '../../../src/farmbench/engine/labor-system.ts';
 import { accountBalanceCents } from '../../../src/farmbench/engine/ledger.ts';
-import {
-  deliveredFuelPriceCentsPerL,
-  dieselQuoteCentsPerL,
-} from '../../../src/farmbench/engine/machinery.ts';
+import { dieselQuoteCentsPerL } from '../../../src/farmbench/engine/machinery.ts';
 import { workOrderFuelBurnL } from '../../../src/farmbench/engine/machinery-system.ts';
 import { sellSpotLot } from '../../../src/farmbench/engine/markets.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -64,7 +57,7 @@ describe('fuel integration', () => {
     ).toBeGreaterThan(1);
   });
 
-  test('work-order fuel costs use the catalog diesel quote and delivered tier', () => {
+  test('work-order fuel costs use the catalog diesel quote without recharging the delivery fee', () => {
     const state = buildStartingState(catalog);
     const order = { id: 'WO-FUEL-PRICE' } as never;
     const dieselProduct = {
@@ -87,7 +80,7 @@ describe('fuel integration', () => {
       dieselProduct,
     );
     expect(accountBalanceCents(posted.ledger, 'fuel')).toBe(
-      Math.round(10 * deliveredFuelPriceCentsPerL(10, dieselCentsPerL)),
+      Math.round(10 * dieselCentsPerL),
     );
     const bulk = postWorkOrderCosts(
       state,
@@ -98,16 +91,17 @@ describe('fuel integration', () => {
       dieselProduct,
     );
     expect(accountBalanceCents(bulk.ledger, 'fuel')).toBe(
-      Math.round(1000 * deliveredFuelPriceCentsPerL(1000, dieselCentsPerL)),
+      Math.round(1000 * dieselCentsPerL),
     );
   });
 
-  test('seed-1 work charges the litres the tank actually loses', async () => {
+  test('seed-1 work draws the litres from the tank without a second fuel expense', async () => {
     const run = await createRun({ seed: '1' });
     const session = createSession(run);
     const tractor = session.run.state.machinery.machines[1];
     expect(tractor?.fuelTankL).toBe(250);
     if (tractor === undefined) return;
+    const fuelBefore = accountBalanceCents(session.run.state.ledger, 'fuel');
     const configured = await invokeTool(session, 'configure_machine', {
       machineId: tractor.machineId,
       attachmentId: 'chisel_plow_12ft',
@@ -133,18 +127,10 @@ describe('fuel integration', () => {
       (machine) => machine.machineId === tractor.machineId,
     )?.fuelTankL;
     expect(tankAfter).toBeLessThan(250);
-    const burnedL = 250 - (tankAfter ?? 250);
-    const posted = accountBalanceCents(after.ledger, 'fuel');
-    expect(posted).toBeGreaterThan(0);
-    expect(
-      Math.abs(
-        posted -
-          Math.round(
-            burnedL *
-              (DIESEL_PRICE_CENTS_PER_L + FUEL_DELIVERY_FEE_CENTS_PER_L),
-          ),
-      ),
-    ).toBeLessThanOrEqual(2);
+    expect(tankAfter).toBeLessThan(250);
+    // On-board tank burn was already expensed at refuel; the ledger must not
+    // post a second fuel cost for the same litres.
+    expect(accountBalanceCents(after.ledger, 'fuel')).toBe(fuelBefore);
   });
 
   test('shared burn helper produces a finite positive burn for a bound machine', () => {

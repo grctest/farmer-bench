@@ -4,7 +4,21 @@ Audit report for `prompts/testing_prompts/57-degenerate-input-and-non-finite-pro
 Re-derived from the current tree and executed on 2026-12-29 with fixed seed `1`.
 No live model provider was called.
 
-## Verdict
+## Post-fix verdict (2026-12-30)
+
+**Conformant — all findings implemented and verified.** Non-finite and
+out-of-safe-range tool arguments now return a typed `VALIDATION_ERROR` with no
+state change, fractional kilograms and filed acres are rejected at the boundary,
+direct zero-acre harvest completion fails closed, and an empty herd cannot remove
+head or persist book value. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30) for the
+per-finding implementation status and [verification.md](verification.md#post-fix-verification-2026-12-30)
+for the exact post-fix commands and results.
+
+The original audit verdict and evidence below are preserved unchanged as the
+pre-fix baseline.
+
+## Original audit verdict (2026-12-29, pre-fix)
 
 **Partially conformant — the core numeric math and state/score guards fail closed, but
 the dispatcher's pre-validation canonical hash throws an untyped `TypeError` for

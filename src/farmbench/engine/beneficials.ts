@@ -7,7 +7,9 @@
 import { uniqueBeneficialReleaseId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { PEST_PROFILES } from './pests.ts';
+import { PEST_PROFILES, type PestProfile } from './pests.ts';
+import { sensitivitiesForCrop } from './phenology.ts';
+import { protectedCoverAcres } from './protected-cultivation.ts';
 import type { BeneficialRelease, FieldState } from './state/field-state.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -50,6 +52,14 @@ export const BENEFICIAL_PROFILES = {
     efficacy: 0.25,
     costCentsPerAcre: 2000,
     persistenceDays: 28,
+  },
+  pirate_bug: {
+    id: 'pirate_bug',
+    name: 'Minute pirate bugs',
+    targetPestIds: ['western_flower_thrips'],
+    efficacy: 0.28,
+    costCentsPerAcre: 2400,
+    persistenceDays: 26,
   },
 } as const;
 
@@ -110,6 +120,15 @@ export type BeneficialResult =
       readonly costCents: number;
       readonly releaseId: string;
       readonly lotId?: string;
+      /** Last active day of the release window (clipped at day 365). */
+      readonly untilDay: number;
+      /** Days the release is actually active (clipped at the crop-year end). */
+      readonly effectiveDays: number;
+      /** True when the persistence window was clipped at day 365. */
+      readonly windowTruncated: boolean;
+      /** Drop in the target-suppression factor caused by this release. Zero
+       * when an equivalent active release already carries the suppression. */
+      readonly marginalSuppression: number;
     }
   | { readonly ok: false; readonly code: string };
 
@@ -122,10 +141,13 @@ export interface BeneficialReleaseOptions {
 }
 
 /** Buys and records one beneficial release on a field.
- * Releases do not carry across crop years (winter kill) and expire on spray.
+ * Releases do not carry across crop years (winter kill) and remain in the
+ * field's history after expiry so past releases stay auditable.
  * Cap counting uses active records only, so a retired six-release season never
  * locks the following season. A matching inventory lot, when present, is
- * consumed exactly once; absent lots leave the legacy cash-only path intact. */
+ * consumed exactly once and its book value is credited against the per-acre
+ * band so the release is not charged twice; absent lots leave the legacy
+ * cash-only path intact. */
 export function releaseBeneficials(
   state: FarmState,
   fieldId: string,
@@ -145,6 +167,11 @@ export function releaseBeneficials(
   if (!beneficialTargetsCrop(beneficialId, cropId)) {
     return { ok: false, code: 'INCOMPATIBLE_BENEFICIAL' };
   }
+  if (
+    !beneficialStillSusceptible(beneficialId, cropId, field.cropStand?.stage)
+  ) {
+    return { ok: false, code: 'STAGE_INELIGIBLE' };
+  }
   const releases = field.beneficials ?? [];
   const active = releases.filter((release) =>
     isActiveBeneficialRelease(release, clock),
@@ -153,10 +180,14 @@ export function releaseBeneficials(
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
   const productId = beneficialInputProductId(beneficialId);
+  // The default path must skip depleted lots so a consumed lot cannot poison
+  // the cash-only path; an explicit lotId still matches only that lot.
   const lotIndex = state.inventory.findIndex(
     (lot) =>
       lot.productId === productId &&
-      (options.lotId === undefined || lot.id === options.lotId),
+      (options.lotId === undefined
+        ? lot.quantity >= 1
+        : lot.id === options.lotId),
   );
   const lot = lotIndex >= 0 ? state.inventory[lotIndex] : undefined;
   if (options.lotId !== undefined && lot === undefined) {
@@ -165,24 +196,36 @@ export function releaseBeneficials(
   if (lot !== undefined && !(lot.quantity >= 1)) {
     return { ok: false, code: 'INSUFFICIENT_INVENTORY' };
   }
+  const pricedAcres =
+    field.protectedStructure === undefined
+      ? field.acres
+      : protectedCoverAcres(field);
   const costCents = Math.max(
     1,
-    Math.round(field.acres * profile.costCentsPerAcre),
+    Math.round(pricedAcres * profile.costCentsPerAcre),
   );
-  if (state.finance.cashCents < costCents) {
+  const consumed = consumeBeneficialLot(state.inventory, lotIndex, lot);
+  const cashChargeCents = Math.max(0, costCents - consumed.bookValueCents);
+  if (state.finance.cashCents < cashChargeCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const taken = state.fields.flatMap(
     (candidate) => candidate.beneficials ?? [],
   );
+  const highWater = state.beneficialReleaseSequence ?? 0;
+  const releaseId = uniqueBeneficialReleaseId(taken, highWater);
+  const releaseSequence = Number(releaseId.slice('BEN-'.length));
+  const untilDay = Math.min(365, clock.day + profile.persistenceDays - 1);
   const release: BeneficialRelease = {
-    id: uniqueBeneficialReleaseId(taken),
+    id: releaseId,
     beneficialId,
+    targetPestIds: [...profile.targetPestIds],
     releasedYearIndex: clock.yearIndex,
     releasedDay: clock.day,
-    untilDay: Math.min(365, clock.day + profile.persistenceDays - 1),
+    untilDay,
     ...(lot === undefined ? {} : { consumedLotId: lot.id }),
   };
+  const inventoryCreditCents = costCents - cashChargeCents;
   const ledger = postLedgerEntry(
     state.ledger,
     clock,
@@ -193,22 +236,57 @@ export function releaseBeneficials(
         direction: 'debit',
         amountCents: costCents,
       },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
+      ...(cashChargeCents === 0
+        ? []
+        : [
+            {
+              accountId: 'cash',
+              direction: 'credit' as const,
+              amountCents: cashChargeCents,
+            },
+          ]),
+      ...(inventoryCreditCents === 0
+        ? []
+        : [
+            {
+              accountId: 'inventory',
+              direction: 'credit' as const,
+              amountCents: inventoryCreditCents,
+            },
+          ]),
     ],
   );
-  const inventory = consumeBeneficialLot(state.inventory, lotIndex, lot);
+  const nextField = { ...field, beneficials: [...releases, release] };
   const fields = [...state.fields];
-  fields[fieldIndex] = { ...field, beneficials: [...active, release] };
+  fields[fieldIndex] = nextField;
+  const targetSuppression = (candidateField: FieldState) =>
+    cropRelevantBeneficialSuppression(
+      candidateField,
+      cropId,
+      clock,
+      profile.targetPestIds,
+    );
+  const marginalSuppression = Math.max(
+    0,
+    Math.round(
+      (targetSuppression(field) - targetSuppression(nextField)) * 1000,
+    ) / 1000,
+  );
   return {
     ok: true,
     costCents,
     releaseId: release.id,
     ...(lot === undefined ? {} : { lotId: lot.id }),
+    untilDay,
+    effectiveDays: untilDay - clock.day + 1,
+    windowTruncated: isBeneficialWindowTruncated(release),
+    marginalSuppression,
     state: {
       ...state,
       fields,
       ledger,
-      inventory,
+      inventory: consumed.inventory,
+      beneficialReleaseSequence: releaseSequence,
       finance: {
         ...state.finance,
         cashCents: accountBalanceCents(ledger, 'cash'),
@@ -217,16 +295,33 @@ export function releaseBeneficials(
   };
 }
 
-/** Decrements one persisted beneficial lot by exactly one unit. */
+/** Decrements one persisted beneficial lot by exactly one unit and writes
+ * down its book value proportionally so inventory NAV matches the units left. */
 function consumeBeneficialLot(
   inventory: readonly InventoryLotState[],
   lotIndex: number,
   lot: InventoryLotState | undefined,
-): readonly InventoryLotState[] {
-  if (lot === undefined || lotIndex < 0) return inventory;
+): {
+  readonly inventory: readonly InventoryLotState[];
+  readonly bookValueCents: number;
+} {
+  if (lot === undefined || lotIndex < 0) {
+    return { inventory, bookValueCents: 0 };
+  }
+  const unitBookValue =
+    lot.quantity > 0
+      ? Math.max(0, Math.round(lot.valueCents / lot.quantity))
+      : 0;
+  const nextQuantity = Math.max(0, lot.quantity - 1);
+  const nextValueCents =
+    nextQuantity === 0 ? 0 : Math.max(0, lot.valueCents - unitBookValue);
   const next = [...inventory];
-  next[lotIndex] = { ...lot, quantity: Math.max(0, lot.quantity - 1) };
-  return next;
+  next[lotIndex] = {
+    ...lot,
+    quantity: nextQuantity,
+    valueCents: nextValueCents,
+  };
+  return { inventory: next, bookValueCents: unitBookValue };
 }
 
 /** Provisional-register row backing one organism's efficacy/cost band. */
@@ -236,6 +331,7 @@ export function beneficialProvenanceId(beneficialId: BeneficialId): string {
     lacewing: 'lacewing',
     parasitic_wasp: 'parasitic-wasp',
     predatory_mite: 'predatory-mite',
+    pirate_bug: 'pirate-bug',
   };
   return `beneficial-${registerId[beneficialId]}-release-band`;
 }
@@ -258,6 +354,92 @@ export function isBeneficialWindowTruncated(
     : undefined;
   if (profile === undefined) return false;
   return release.releasedDay + profile.persistenceDays - 1 > 365;
+}
+
+/** Source-derived per-acre economics for one beneficial on a field's crop.
+ * Purpose: the published release band can exceed the single-season yield it
+ * recovers, so the advisory discloses the break-even pressure and the ceiling
+ * benefit instead of leaving an agent to discover a loss after paying. Owner:
+ * this module; Sync: reads the same `BENEFICIAL_PROFILES` band, crop value
+ * (stand yield potential × reference price) and pest sensitivity the
+ * settlement path uses. */
+export interface BeneficialEconomicsAdvisory {
+  readonly costCentsPerAcre: number;
+  /** Ceiling yield revenue a single release can recover at full pressure. */
+  readonly maxYieldBenefitCentsPerAcre: number;
+  /** Ceiling relative yield gain of one release, percent. */
+  readonly maxYieldGainPct: number;
+  /** Relative yield gain needed to pay back the release band, percent. */
+  readonly breakEvenYieldGainPct: number;
+  /** Pest pressure needed for one release to break even; > 1 means it cannot
+   * break even on yield alone in this crop's season. */
+  readonly breakEvenPressure: number;
+  readonly breakEven: boolean;
+  readonly basis: 'advisory-projection';
+  readonly note: string;
+}
+
+/**
+ * Publishes the source-derived payback of one release against the crop's yield
+ * ceiling. Returns undefined when the field has no priced stand, so callers
+ * never publish invented economics.
+ */
+export function beneficialEconomicsAdvisory(
+  field: FieldState,
+  beneficialId: BeneficialId,
+): BeneficialEconomicsAdvisory | undefined {
+  const profile = BENEFICIAL_PROFILES[beneficialId];
+  const stand = field.cropStand;
+  if (stand === undefined) return undefined;
+  const referencePrice = stand.valuation?.referencePriceCentsPerUnit;
+  if (referencePrice === undefined || !(referencePrice > 0)) return undefined;
+  const cropValueCentsPerAcre = stand.yieldPotentialPerAcre * referencePrice;
+  if (!(cropValueCentsPerAcre > 0)) return undefined;
+  const relevant = profile.targetPestIds
+    .map((pestId) => PEST_PROFILES[pestId])
+    .filter(
+      (pest): pest is PestProfile =>
+        pest !== undefined && pest.cropIds?.includes(stand.cropId) === true,
+    );
+  if (relevant.length === 0) return undefined;
+  const maxYieldLossPct = Math.max(
+    ...relevant.map((pest) => Math.min(1, Math.max(0, pest.maxYieldLossPct))),
+  );
+  const pestSensitivity = stand.sensitivities[3];
+  const suppressionFactor = Math.max(
+    MIN_SUPPRESSION,
+    Math.round((1 - profile.efficacy) * 1000) / 1000,
+  );
+  const seasonDays = Math.max(1, Math.round(stand.gddTarget / 10));
+  const windowShare = Math.min(1, profile.persistenceDays / seasonDays);
+  const recoveredShare = (1 - suppressionFactor) * maxYieldLossPct;
+  const maxYieldGainShare = pestSensitivity * recoveredShare * windowShare;
+  const maxYieldBenefitCentsPerAcre = Math.round(
+    cropValueCentsPerAcre * maxYieldGainShare,
+  );
+  const costCentsPerAcre = profile.costCentsPerAcre;
+  const denominator =
+    cropValueCentsPerAcre *
+    pestSensitivity *
+    (1 - suppressionFactor) *
+    windowShare;
+  const breakEvenPressure =
+    denominator > 0 ? costCentsPerAcre / denominator : Number.POSITIVE_INFINITY;
+  const breakEven = maxYieldBenefitCentsPerAcre >= costCentsPerAcre;
+  const pressureRounded = Math.round(breakEvenPressure * 100) / 100;
+  return {
+    costCentsPerAcre,
+    maxYieldBenefitCentsPerAcre,
+    maxYieldGainPct: Math.round(maxYieldGainShare * 10000) / 100,
+    breakEvenYieldGainPct:
+      Math.round((costCentsPerAcre / cropValueCentsPerAcre) * 10000) / 100,
+    breakEvenPressure: pressureRounded,
+    breakEven,
+    basis: 'advisory-projection',
+    note: breakEven
+      ? `${profile.name} at ${costCentsPerAcre}¢/ac can pay back at pest pressure ${pressureRounded} and above.`
+      : `${profile.name} at ${costCentsPerAcre}¢/ac recovers at most ${maxYieldBenefitCentsPerAcre}¢/ac of yield value at full pressure (break-even pressure ${pressureRounded}${breakEvenPressure > 1 ? ', above the 0-1 pressure range' : ''}); it does not break even on yield alone.`,
+  };
 }
 
 /** Per-field cap summary so a surface can count active releases against the
@@ -286,12 +468,14 @@ export function beneficialCapSummary(
 export function strongestBeneficialRelease(
   field: FieldState,
   clock: SimClock,
-): {
-  readonly id: string;
-  readonly beneficialId: string;
-  readonly efficacy: number;
-  readonly targetPestIds: readonly string[];
-} | undefined {
+):
+  | {
+      readonly id: string;
+      readonly beneficialId: string;
+      readonly efficacy: number;
+      readonly targetPestIds: readonly string[];
+    }
+  | undefined {
   let best:
     | {
         readonly id: string;
@@ -325,10 +509,12 @@ export function beneficialFieldEligibility(
   field: FieldState,
   beneficialId: BeneficialId,
   clock: SimClock,
+  state?: Pick<FarmState, 'finance' | 'inventory'>,
 ): {
   readonly eligible: boolean;
   readonly reason?: string;
   readonly cropId?: string;
+  readonly economics?: BeneficialEconomicsAdvisory;
 } {
   if (!isBeneficialId(beneficialId)) {
     return { eligible: false, reason: 'UNKNOWN_PRODUCT' };
@@ -337,18 +523,85 @@ export function beneficialFieldEligibility(
   if (cropId === undefined) {
     return { eligible: false, reason: 'NO_ACTIVE_CROP' };
   }
+  const economics = beneficialEconomicsAdvisory(field, beneficialId);
+  const withEconomics = economics === undefined ? {} : { economics };
   if (!beneficialTargetsCrop(beneficialId, cropId)) {
-    return { eligible: false, reason: 'INCOMPATIBLE_BENEFICIAL', cropId };
+    return {
+      eligible: false,
+      reason: 'INCOMPATIBLE_BENEFICIAL',
+      cropId,
+      ...withEconomics,
+    };
   }
   if (
-    beneficialCapSummary(field, clock).remaining <= 0
+    !beneficialStillSusceptible(beneficialId, cropId, field.cropStand?.stage)
   ) {
-    return { eligible: false, reason: 'RECORD_CAP_EXCEEDED', cropId };
+    return {
+      eligible: false,
+      reason: 'STAGE_INELIGIBLE',
+      cropId,
+      ...withEconomics,
+    };
+  }
+  if (beneficialCapSummary(field, clock).remaining <= 0) {
+    return {
+      eligible: false,
+      reason: 'RECORD_CAP_EXCEEDED',
+      cropId,
+      ...withEconomics,
+    };
   }
   if (beneficialReleasedToday(field, beneficialId, clock)) {
-    return { eligible: false, reason: 'RELEASED_TODAY', cropId };
+    return {
+      eligible: false,
+      reason: 'RELEASED_TODAY',
+      cropId,
+      ...withEconomics,
+    };
   }
-  return { eligible: true, cropId };
+  if (state !== undefined) {
+    const cashNeededCents = beneficialCashNeededCents(
+      field,
+      beneficialId,
+      state.inventory,
+    );
+    if (state.finance.cashCents < cashNeededCents) {
+      return {
+        eligible: false,
+        reason: 'INSUFFICIENT_FUNDS',
+        cropId,
+        ...withEconomics,
+      };
+    }
+  }
+  return { eligible: true, cropId, ...withEconomics };
+}
+
+/** Cash still owed after the best matching inventory lot offsets the release
+ * band. Mirrors the funding gate in `releaseBeneficials` for eligibility. */
+function beneficialCashNeededCents(
+  field: FieldState,
+  beneficialId: BeneficialId,
+  inventory: readonly InventoryLotState[],
+): number {
+  const profile = BENEFICIAL_PROFILES[beneficialId];
+  const pricedAcres =
+    field.protectedStructure === undefined
+      ? field.acres
+      : protectedCoverAcres(field);
+  const costCents = Math.max(
+    1,
+    Math.round(pricedAcres * profile.costCentsPerAcre),
+  );
+  const productId = beneficialInputProductId(beneficialId);
+  const lot = inventory.find(
+    (candidate) => candidate.productId === productId && candidate.quantity >= 1,
+  );
+  const bookValueCents =
+    lot === undefined
+      ? 0
+      : Math.max(0, Math.round(lot.valueCents / lot.quantity));
+  return Math.max(0, costCents - bookValueCents);
 }
 
 /** Agent-facing projection of one field's active releases. Purpose: field
@@ -371,6 +624,7 @@ export function activeBeneficialReleaseView(
   readonly provisional: boolean;
   readonly consumedLotId: string | null;
   readonly enablingTool: string;
+  readonly economics?: BeneficialEconomicsAdvisory;
 }[] {
   return (field.beneficials ?? [])
     .filter((release) => isActiveBeneficialRelease(release, clock))
@@ -378,10 +632,13 @@ export function activeBeneficialReleaseView(
       const profile = isBeneficialId(release.beneficialId)
         ? BENEFICIAL_PROFILES[release.beneficialId]
         : undefined;
+      const economics = isBeneficialId(release.beneficialId)
+        ? beneficialEconomicsAdvisory(field, release.beneficialId)
+        : undefined;
       return {
         id: release.id,
         beneficialId: release.beneficialId,
-        targetPestIds: profile?.targetPestIds ?? [],
+        targetPestIds: release.targetPestIds ?? profile?.targetPestIds ?? [],
         targetKind: isBeneficialId(release.beneficialId)
           ? beneficialTargetKind(release.beneficialId)
           : ('pest' as const),
@@ -396,13 +653,13 @@ export function activeBeneficialReleaseView(
                   Math.min(factor, beneficialSuppression(field, pestId, clock)),
                 1,
               ),
-        provenanceId:
-          isBeneficialId(release.beneficialId)
-            ? beneficialProvenanceId(release.beneficialId)
-            : null,
+        provenanceId: isBeneficialId(release.beneficialId)
+          ? beneficialProvenanceId(release.beneficialId)
+          : null,
         provisional: isBeneficialId(release.beneficialId),
         consumedLotId: release.consumedLotId ?? null,
         enablingTool: 'release_beneficials',
+        ...(economics === undefined ? {} : { economics }),
       };
     });
 }
@@ -452,6 +709,50 @@ export function beneficialTargetsCrop(
   const profile = BENEFICIAL_PROFILES[beneficialId];
   const relevant = new Set(cropRelevantPestIds(cropId));
   return profile.targetPestIds.some((pestId) => relevant.has(pestId));
+}
+
+/** Canonical phenological stage order, matching [[phenology#Phenology]]'s
+ * stage ladder. Purpose: lets the release gate tell "not yet susceptible"
+ * (planted/emergence before the pest window) from "past the window", so a
+ * paid release is only refused once no target guild can still become
+ * susceptible this season. */
+const BENEFICIAL_STAGE_ORDER: Readonly<Record<string, number>> = {
+  planted: 0,
+  emergence: 1,
+  vegetative: 2,
+  flowering: 3,
+  grain_fill: 4,
+  mature: 5,
+  failed: 6,
+};
+
+/** True when at least one target guild of the crop is still susceptible now
+ * or in a later stage. Purpose: the stage gate shared by the release handler
+ * and the field eligibility picker, mirroring `susceptibleStages` so a release
+ * paid after the pest window cannot be settlement-inert. */
+export function beneficialStillSusceptible(
+  beneficialId: BeneficialId,
+  cropId: string,
+  stage: string | undefined,
+): boolean {
+  if (stage === undefined) return true;
+  const stageOrder = BENEFICIAL_STAGE_ORDER[stage];
+  if (stageOrder === undefined) return true;
+  const profile = BENEFICIAL_PROFILES[beneficialId];
+  const relevant = profile.targetPestIds
+    .map((pestId) => PEST_PROFILES[pestId])
+    .filter(
+      (pest): pest is PestProfile =>
+        pest !== undefined && pest.cropIds?.includes(cropId) === true,
+    );
+  if (relevant.length === 0) return true;
+  return relevant.some((pest) => {
+    if (pest.susceptibleStages === undefined) return true;
+    return pest.susceptibleStages.some((susceptible) => {
+      const order = BENEFICIAL_STAGE_ORDER[susceptible];
+      return order === undefined || order >= stageOrder;
+    });
+  });
 }
 
 /**

@@ -75,3 +75,41 @@ All present: `calibrated-livestock.ts`, `livestock-genetics.ts`,
   `cohortSurvivorProjection` (all of `src/`).
 - lat.md references unresolved: 0.
 - Evidence classes used: `source-verified` and `runtime-probed` only.
+
+## Implementation verification (2026-12-31)
+
+Targeted checks run after implementing F1–F4, from `/workspace/farmer-bench`:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/genetics-projection-farmer.test.ts` | `10 pass / 0 fail` |
+| `bun test tests/unit/agent-readiness-v6-breeding-genetics.test.ts` | `16 pass / 0 fail` |
+| `bun test tests/unit/runner/livestock-flows-e.test.ts -t genetics` | `2 pass / 0 fail` |
+| `bun /tmp/genprobe2/probe.ts` | seed-1 probe, all expectations met (below) |
+| `./node_modules/.bin/biome check src/farmbench/tools/registry/advanced-systems.ts tests/unit/runner/livestock-flows-e.test.ts` | `0 errors`, 2 pre-existing warnings in unrelated lines |
+
+Seed-1 probe (`/tmp/genprobe2/probe.ts`, `createRun({ seed: '1' })`,
+`createSession`, `invokeTool`, no model provider) output:
+
+- `get_genetics` on the opening layer herd → `VALIDATION_ERROR` (species not
+  breedable; `buy_livestock` hint); state hash unchanged.
+- `manage_livestock action=mating_plan` on the opening layer herd →
+  `VALIDATION_ERROR`; state hash unchanged.
+- `survivorsAfterDays` through the `livestock.ts` barrel:
+  `layer 60/1 = 59.988`, `layer 60/365 = 55.775642583573976`.
+- `assertStateInvariants`: injected `head = 59.988` rejected (`negative or
+  unsafe quantity`); injected `head = 1_000_000_000` rejected (`herd H-001 head
+  exceeds the layer state-integrity ceiling of 30000`).
+- `advance_one_day`: `H-001` head `60 → 57`; invariants pass after the tick.
+- On a bought dairy herd: `get_genetics` with `cullRate`/`mortalityRate`/
+  `growthRate` and candidate arrays → `OK` (`replacementRate: 0.25`, 5
+  recommendations); `cullRate: 5` → `VALIDATION_ERROR`; `sires: 5` →
+  `VALIDATION_ERROR`; `manage_livestock action=mating_plan` → `OK` with 5
+  recommendations; both leaving the state hash unchanged.
+
+Intentional contract change: `get_genetics` on a non-breedable herd (including
+the opening layer herd) now returns `VALIDATION_ERROR` with a `buy_livestock`
+hint instead of `OK`. Stale runner fixtures in
+`tests/unit/runner/livestock-flows-e.test.ts` were updated to use a dairy herd
+and valid genetics records.
+

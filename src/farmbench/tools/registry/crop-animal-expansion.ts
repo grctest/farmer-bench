@@ -5,11 +5,15 @@ import {
   buildFishPond,
   careForFishPond,
   createFishHarvestWorkOrder,
+  digestFishPondResidue,
+  disposeUnsoundFishLot,
   FINGERLING_COST_CENTS,
   FISH_FEED_CENTS_PER_FINGERLING,
+  FISH_GRADE_HEALTH_THRESHOLDS,
   FISH_GRADE_MULTIPLIER,
   FISH_GROWTH_DAYS,
   FISH_LB_PER_FINGERLING,
+  fishPondEconomics,
   fishPondStatus,
   fishProvisionalPrice,
   harvestFishPond,
@@ -17,8 +21,10 @@ import {
   POND_AERATE_COST_CENTS,
   POND_CAPITAL_CENTS_PER_ACRE,
   POND_REPAIR_CENTS_PER_POINT,
+  POND_RESIDUE_DISPOSAL_CENTS_PER_LB,
   POND_TREAT_COST_CENTS,
   POND_WATER_L_PER_ACRE_DAY,
+  pondRepairCentsPerPoint,
   repairFishPond,
   sellFish,
   shearWool,
@@ -33,6 +39,7 @@ import {
 } from '../../engine/lifecycle-chains.ts';
 import {
   buildPostharvestLine,
+  flowerGradingMarginPerBunch,
   isPostharvestLineId,
   POSTHARVEST_LINES,
   processHarvestLot,
@@ -44,13 +51,18 @@ import {
   isProtectedStructure,
   MAX_PROTECTED_STRUCTURES,
   PROTECTED_STRUCTURES,
+  protectedCoverAcres,
+  protectedCoverShare,
   protectedSeasonExtensionDays,
+  protectedStructureAcres,
+  protectedStructureNightlyEnergyCents,
   protectedYieldFactor,
 } from '../../engine/protected-cultivation.ts';
 import { sensorIrrigationAdvice } from '../../engine/sensor-irrigation.ts';
 import {
   clearTransplantFieldMarkers,
   isTransplantCrop,
+  MAX_TRANSPLANT_CELLS,
   raiseTransplants,
   TRANSPLANT_CROPS,
   useTransplantBatch,
@@ -118,10 +130,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           'Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.',
         invoke: (state, args) => {
           const input = asRecord(args);
+          const bench = stringArgAny(input, 'bench', 'method').toLowerCase();
+          const lineId =
+            stringArgAny(input, 'lineId', 'line_id') ||
+            (bench === 'hand' ? 'hand' : '');
           const result = processHarvestLot(
             state,
             stringArg(input, 'lotId'),
-            stringArgAny(input, 'lineId'),
+            lineId,
             state.clock,
           );
           return result.ok
@@ -161,6 +177,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               lines,
               processedKg,
               profiles: POSTHARVEST_LINES,
+              flowerGradingMargin: flowerGradingMarginPerBunch(),
               // Remaining daily capacity and graded-lot age are the two facts
               // an agent needs to decide whether to process or sell now.
               capacityRemainingKgByLine: Object.fromEntries(
@@ -212,26 +229,56 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         action: 'build_protected_structure',
         phase: 'M/A/E',
         description:
-          'Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.',
+          'Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality. Pass acres to cover a larger block of the field; the legacy one-acre profile is the default and additional blocks accumulate up to the field acreage.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const kind = stringArgAny(input, 'structureKind', 'kind');
           if (!isProtectedStructure(kind)) {
             return { state, code: 'UNKNOWN_PRODUCT', data: { kind } };
           }
+          const rawAcres = input['acres'] ?? input['coveredAcres'];
+          const requestedAcres =
+            typeof rawAcres === 'number' && Number.isFinite(rawAcres)
+              ? rawAcres
+              : undefined;
+          if (
+            rawAcres !== undefined &&
+            (typeof rawAcres !== 'number' || !Number.isFinite(rawAcres))
+          ) {
+            return {
+              state,
+              code: 'INVALID_QUANTITY',
+              data: { field: 'acres', acres: rawAcres },
+            };
+          }
           const result = buildProtectedStructure(
             state,
             stringArgAny(input, 'fieldId', 'field_id'),
             kind,
             state.clock,
+            requestedAcres,
           );
-          return result.ok
-            ? {
-                state: result.state,
-                code: 'OK',
-                data: { costCents: result.costCents },
-              }
-            : { state, code: result.code, data: { kind } };
+          if (!result.ok) {
+            return { state, code: result.code, data: { kind } };
+          }
+          const field = result.state.fields.find(
+            (candidate) =>
+              candidate.id === stringArgAny(input, 'fieldId', 'field_id'),
+          );
+          return {
+            state: result.state,
+            code: 'OK',
+            data: {
+              costCents: result.costCents,
+              coveredAcres:
+                field === undefined ? 0 : protectedCoverAcres(field),
+              coveredShare:
+                field === undefined ? 0 : protectedCoverShare(field),
+              protectedYieldFactor:
+                field === undefined ? 1 : protectedYieldFactor(field),
+              frostBufferC: field === undefined ? 0 : frostBufferC(field),
+            },
+          };
         },
       },
     },
@@ -268,26 +315,21 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 );
                 const climate = field?.greenhouseClimate;
                 const flatEnergyCentsPerNight =
-                  PROTECTED_STRUCTURES[structure.kind]?.energyCentsPerNight ??
-                  0;
+                  protectedStructureNightlyEnergyCents(structure);
                 return {
                   ...structure,
+                  coveredAcres: protectedStructureAcres(structure),
                   conditionPct: asset?.condition,
                   resaleValueCents: asset?.resaleValueCents,
                   protectedYieldFactor:
                     field === undefined ? 1 : protectedYieldFactor(field),
                   frostBufferC: field === undefined ? 0 : frostBufferC(field),
-                  // Largest buffer this field could ever carry with the
-                  // one-structure-per-field rule, so the agent can see that a
-                  // 1-acre greenhouse on 40 acres caps at 0.1 C (FR-08).
+                  coveredShare:
+                    field === undefined ? 0 : protectedCoverShare(field),
+                  // Largest buffer the field can carry when the whole field is
+                  // covered (a 1-acre block keeps the legacy proportional share).
                   maxFrostBufferC:
-                    field === undefined
-                      ? 0
-                      : Math.min(
-                          1,
-                          (PROTECTED_STRUCTURES.greenhouse.coveredAcres ?? 0) /
-                            Math.max(1, field.acres),
-                        ) * FROST_BUFFER_C.greenhouse,
+                    field === undefined ? 0 : FROST_BUFFER_C[structure.kind],
                   seasonExtensionDays:
                     field === undefined
                       ? 0
@@ -303,6 +345,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                           state.clock.day,
                           climate,
                           weather,
+                        ) *
+                        Math.max(
+                          1,
+                          field === undefined ? 1 : protectedCoverAcres(field),
                         ),
                 };
               }),
@@ -312,7 +358,9 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               structureCapacity: {
                 max: MAX_PROTECTED_STRUCTURES,
                 used: (state.extendedSystems?.protectedStructures ?? []).length,
-                oneStructurePerField: true,
+                oneStructurePerField: false,
+                coveredFootprintRule:
+                  'acres is optional (legacy one-acre profile default); blocks are non-overlapping and stop at the field acreage',
               },
             },
           };
@@ -376,7 +424,15 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             (candidate) => candidate.id === fieldId,
           );
           if (field === undefined) {
-            return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+            return {
+              state,
+              code: 'UNKNOWN_FIELD',
+              data: {
+                message: 'unknown field',
+                enablingTool: 'get_fields',
+                fieldId,
+              },
+            };
           }
           if (field.energyUse !== undefined) {
             return { state, code: 'FIELD_IS_ENERGY_SITE', data: { fieldId } };
@@ -394,14 +450,21 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               data: { fieldId, advice },
             };
           }
-          const created = assertIrrigationOrderGates(
-            state,
-            createIrrigateWorkOrder(state, {
-              fieldId,
-              mm: advice.advisedMm,
-            }),
-            context,
-          );
+          const attempt = (mm: number) =>
+            assertIrrigationOrderGates(
+              state,
+              createIrrigateWorkOrder(state, { fieldId, mm }),
+              context,
+            );
+          let appliedMm = advice.advisedMm;
+          let created = attempt(appliedMm);
+          if (created.code === 'WELL_CAPACITY_EXCEEDED') {
+            const suggested = asRecord(created.data)['suggestedMm'];
+            if (typeof suggested === 'number' && suggested > 0) {
+              appliedMm = Math.min(advice.advisedMm, suggested);
+              created = attempt(appliedMm);
+            }
+          }
           if (created.code !== 'OK') return created;
           return {
             state: created.state,
@@ -409,6 +472,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             data: {
               fieldId,
               advice,
+              advisedMm: advice.advisedMm,
+              appliedMm,
+              ...(appliedMm < advice.advisedMm
+                ? { suggestedMm: appliedMm, clamped: true }
+                : {}),
               orderId: (created.data as { id?: string }).id,
             },
           };
@@ -427,6 +495,40 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         invoke: (state, args, context?: ToolInvocationContext) => {
           const input = asRecord(args);
           const fieldId = stringArgAny(input, 'fieldId', 'field_id');
+          const fertilizerArgs = {
+            fieldId,
+            productId: stringArgAny(input, 'productId', 'product_id'),
+            rateLbPerAcre:
+              input['rateLbPerAcre'] !== undefined
+                ? numberArg(input, 'rateLbPerAcre', 0)
+                : input['rate_lb_ac'] !== undefined
+                  ? numberArg(input, 'rate_lb_ac', 0)
+                  : numberArg(input, 'rateLbPerAc', 0),
+          };
+          // Validate the fertilizer leg before booking the irrigation order so
+          // a missing/invalid fertilizer reports its own rejection and leaves
+          // no irrigation order behind.
+          const fertilizerProbe = createFertilizerWorkOrder(
+            state,
+            fertilizerArgs,
+            context,
+          );
+          if (
+            fertilizerProbe.code !== 'OK' &&
+            fertilizerProbe.code !== 'QUEUED'
+          ) {
+            return {
+              state,
+              code: fertilizerProbe.code,
+              data: {
+                ...asRecord(fertilizerProbe.data),
+                fieldId,
+                irrigationOrderRolledBack: true,
+                reason:
+                  'fertilizer was not persisted as a work order; irrigation was not committed',
+              },
+            };
+          }
           const irrigated = assertIrrigationOrderGates(
             state,
             createIrrigateWorkOrder(state, {
@@ -461,11 +563,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           }
           const fertilized = createFertilizerWorkOrder(
             irrigated.state,
-            {
-              fieldId,
-              productId: stringArgAny(input, 'productId', 'product_id'),
-              rateLbPerAcre: numberArg(input, 'rateLbPerAcre', 0),
-            },
+            fertilizerArgs,
             context,
           );
           const fertilizerData = asRecord(fertilized.data);
@@ -521,8 +619,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'livestock',
         action: 'shear_wool',
         phase: 'M/A/E',
+        available: (state) =>
+          state.livestock.some((herd) => herd.speciesId === 'sheep'),
+        prerequisite: 'livestock',
         description:
-          'Take the annual wool clip from a herd, creating a saleable wool lot.',
+          'Take the annual wool clip from a herd, creating a saleable wool lot. Charges the published 2,000c shearing cost (same as husbandry_task task=shear) and returns the minted lot id, grade and value.',
         invoke: (state, args) => {
           const input = asRecord(args);
           const result = shearWool(
@@ -534,7 +635,21 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             ? {
                 state: result.state,
                 code: 'OK',
-                data: { quantityLb: result.quantity },
+                data: {
+                  quantityLb: result.quantity,
+                  ...(result.lotId === undefined
+                    ? {}
+                    : { lotId: result.lotId }),
+                  ...(result.grade === undefined
+                    ? {}
+                    : { grade: result.grade }),
+                  ...(result.valueCents === undefined
+                    ? {}
+                    : { valueCents: result.valueCents }),
+                  ...(result.costCents === undefined
+                    ? {}
+                    : { costCents: result.costCents }),
+                },
               }
             : { state, code: result.code, data: {} };
         },
@@ -624,6 +739,9 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'livestock',
         action: 'stock_fish_pond',
         phase: 'M/A/E',
+        available: (state) =>
+          state.clock.day >= POND_SEASON_START_DAY &&
+          state.clock.day <= POND_SEASON_END_DAY,
         description: 'Stock a pond with fingerlings and feed.',
         invoke: (state, args) => {
           const input = asRecord(args);
@@ -657,6 +775,16 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         domain: 'livestock',
         action: 'harvest_fish_pond',
         phase: 'M/A/E',
+        available: (state) =>
+          (state.clock.day >= POND_SEASON_START_DAY &&
+            state.clock.day <= POND_SEASON_END_DAY) ||
+          (state.extendedSystems?.aquaculture?.ponds ?? []).some(
+            (pond) =>
+              pond.fingerlings !== undefined &&
+              pond.stockedYearIndex !== undefined &&
+              pond.stockedYearIndex < state.clock.yearIndex &&
+              state.clock.day < POND_SEASON_START_DAY,
+          ),
         description:
           'Harvest a stocked pond into a saleable fish lot against an active harvest work order. Early harvest yields less and grades lower. Books a proposed order when none is supplied; activate it before completing.',
         invoke: (state, args) => {
@@ -737,13 +865,19 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           'Sell fish lots at the published provisional price. Sole lawful fish outlet; no catalog fish buyer lane exists and buyerChannelGate stays honey-only.',
         invoke: (state, args) => {
           const input = asRecord(args);
+          const lotId = stringArgAny(input, 'lotId', 'lot_id');
           // Sole-outlet rule: sell_fish is the only fish buyer path; do not
-          // route fish through buyerChannelGate. Lien collateral derives
-          // from the lots actually sold: every fish lot is checked, and the
-          // caller-supplied lot id is ignored.
+          // route fish through buyerChannelGate. A caller-supplied lot id
+          // narrows the collateral check and the consumption to that lot.
+          const scopedLots =
+            lotId.length === 0
+              ? state.inventory
+              : state.inventory.filter(
+                  (lot) => lot.productId === 'fish' && lot.id === lotId,
+                );
           const lien = fishLienSaleGuard(
             state.programsState?.applications ?? [],
-            state.inventory,
+            scopedLots,
           );
           if (!lien.allowed) {
             return {
@@ -756,6 +890,7 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             state,
             numberArg(input, 'quantityLb', 0),
             state.clock,
+            lotId.length === 0 ? undefined : lotId,
           );
           return result.ok
             ? {
@@ -763,7 +898,63 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 code: 'OK',
                 data: { revenueCents: result.revenueCents },
               }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data:
+                  result.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: result.enablingTool },
+              };
+        },
+      },
+    },
+    {
+      order: 152.1,
+      tool: {
+        name: 'dispose_unsound_fish_lot',
+        domain: 'markets',
+        action: 'dispose_unsound_fish_lot',
+        phase: 'M/A/E',
+        description:
+          'Destroy one unsound, quarantined, held or residue-failed fish lot through a paid write-off at book value, removing it from inventory. Sound lots are refused.',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            lotId: { type: 'string', minLength: 1 },
+            lot_id: { type: 'string', minLength: 1 },
+          },
+          required: [],
+        },
+        invoke: (state, args) => {
+          const input = asRecord(args);
+          const lotId = stringArgAny(input, 'lotId', 'lot_id');
+          if (lotId.length === 0) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { field: 'lotId' },
+            };
+          }
+          const result = disposeUnsoundFishLot(state, lotId, state.clock);
+          return result.ok
+            ? {
+                state: result.state,
+                code: 'OK',
+                data: {
+                  lotId,
+                  writtenOffCents: result.valueCents ?? 0,
+                },
+              }
+            : {
+                state,
+                code: result.code,
+                data:
+                  result.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: result.enablingTool },
+              };
         },
       },
     },
@@ -776,34 +967,110 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         phase: '*',
         description:
           'Report fish ponds with grow-out and late-harvest days, survival, health, condition, harvest readiness and published provisional economics.',
-        invoke: (state) => ({
-          state,
-          code: 'OK',
-          data: {
-            ponds: (state.extendedSystems?.aquaculture?.ponds ?? []).map(
-              (pond) => fishPondStatus(pond, state.clock),
+        invoke: (state) => {
+          const ponds = state.extendedSystems?.aquaculture?.ponds ?? [];
+          const pondRows = ponds.map((pond) => {
+            const status = fishPondStatus(pond, state.clock);
+            const structure = state.structures.find(
+              (entry) => entry.id === pond.id,
+            );
+            const repairCentsPerPoint =
+              structure === undefined
+                ? POND_REPAIR_CENTS_PER_POINT
+                : pondRepairCentsPerPoint(structure);
+            const missingConditionPoints =
+              structure === undefined
+                ? 0
+                : Math.max(0, 100 - structure.condition);
+            return {
+              ...status,
+              repairCentsPerPoint,
+              missingConditionPoints,
+              repairCostCents: Math.ceil(
+                missingConditionPoints * repairCentsPerPoint,
+              ),
+              pondEconomics: fishPondEconomics(pond),
+              harvestedLots: state.inventory
+                .filter(
+                  (lot) =>
+                    lot.productId === 'fish' && lot.sourcePondId === pond.id,
+                )
+                .map((lot) => ({
+                  lotId: lot.id,
+                  quantityLb: lot.quantity,
+                  valueCents: lot.valueCents,
+                  grade: lot.grade ?? null,
+                })),
+            };
+          });
+          const repairCentsPerPoint =
+            pondRows.length === 0
+              ? POND_REPAIR_CENTS_PER_POINT
+              : Math.max(...pondRows.map((entry) => entry.repairCentsPerPoint));
+          const repairRollup = {
+            pondCount: pondRows.length,
+            repairCentsPerPoint,
+            missingConditionPoints: pondRows.reduce(
+              (total, entry) => total + entry.missingConditionPoints,
+              0,
             ),
-            economics: {
-              pondCapitalCentsPerAcre: POND_CAPITAL_CENTS_PER_ACRE,
-              fingerlingCostCents: FINGERLING_COST_CENTS,
-              feedCentsPerFingerling: FISH_FEED_CENTS_PER_FINGERLING,
-              growthDays: FISH_GROWTH_DAYS,
-              lbPerFingerling: FISH_LB_PER_FINGERLING,
-              ...fishProvisionalPrice(),
-              centsPerLb: fishProvisionalPrice().centsPerLb,
-              maxFingerlingsPerAcre: MAX_FINGERLINGS_PER_ACRE,
-              waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
-              seasonStartDay: POND_SEASON_START_DAY,
-              seasonEndDay: POND_SEASON_END_DAY,
-              gradeMultipliers: FISH_GRADE_MULTIPLIER,
-              rationOptions: ['plan', 'under', 'over'],
-              pondActions: ['care', 'aerate', 'treat', 'repair'],
-              aerateCostCents: POND_AERATE_COST_CENTS,
-              treatCostCents: POND_TREAT_COST_CENTS,
-              repairCentsPerPoint: POND_REPAIR_CENTS_PER_POINT,
+            repairCostCents: pondRows.reduce(
+              (total, entry) => total + entry.repairCostCents,
+              0,
+            ),
+          };
+          const inSeason =
+            state.clock.day >= POND_SEASON_START_DAY &&
+            state.clock.day <= POND_SEASON_END_DAY;
+          return {
+            state,
+            code: 'OK',
+            data: {
+              ponds: pondRows,
+              readiness: {
+                ownedFieldRequired: true,
+                ownedFieldEnablingTool: 'buy_land',
+                pondCapitalCentsPerAcre: POND_CAPITAL_CENTS_PER_ACRE,
+                capitalEnablingTool: 'borrow_operating_line',
+                currentDay: state.clock.day,
+                seasonWindow: {
+                  startDay: POND_SEASON_START_DAY,
+                  endDay: POND_SEASON_END_DAY,
+                  inSeason,
+                },
+                seasonEnablingTool: 'get_lifecycle_chain',
+                harvestWorkOrderRequired: true,
+                harvestWorkOrderEnablingTools: [
+                  'create_fish_harvest_work_order',
+                  'activate_work_order',
+                ],
+              },
+              economics: {
+                pondCapitalCentsPerAcre: POND_CAPITAL_CENTS_PER_ACRE,
+                fingerlingCostCents: FINGERLING_COST_CENTS,
+                feedCentsPerFingerling: FISH_FEED_CENTS_PER_FINGERLING,
+                growthDays: FISH_GROWTH_DAYS,
+                lbPerFingerling: FISH_LB_PER_FINGERLING,
+                ...fishProvisionalPrice(),
+                centsPerLb: fishProvisionalPrice().centsPerLb,
+                maxFingerlingsPerAcre: MAX_FINGERLINGS_PER_ACRE,
+                waterLPerAcreDay: POND_WATER_L_PER_ACRE_DAY,
+                seasonStartDay: POND_SEASON_START_DAY,
+                seasonEndDay: POND_SEASON_END_DAY,
+                gradeMultipliers: FISH_GRADE_MULTIPLIER,
+                gradeHealthThresholds: FISH_GRADE_HEALTH_THRESHOLDS,
+                rationOptions: ['plan', 'under', 'over'],
+                pondActions: ['care', 'aerate', 'treat', 'repair', 'digest'],
+                residueDisposalCentsPerLb: POND_RESIDUE_DISPOSAL_CENTS_PER_LB,
+                aerateCostCents: POND_AERATE_COST_CENTS,
+                treatCostCents: POND_TREAT_COST_CENTS,
+                repairCentsPerPoint,
+                repairCentsPerPointFloor: POND_REPAIR_CENTS_PER_POINT,
+                repairRollup,
+              },
             },
-          },
-        }),
+          };
+        },
       },
     },
     {
@@ -812,18 +1079,67 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
         name: 'manage_fish_pond',
         domain: 'livestock',
         action: 'manage_fish_pond',
+        actions: ['care', 'aerate', 'treat', 'repair', 'digest'],
         phase: 'M/A/E',
+        inputSchema: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            action: { type: 'string' },
+            pondId: { type: 'string', minLength: 1 },
+            pond_id: { type: 'string', minLength: 1 },
+            ration: { type: 'string' },
+            points: { type: 'number', minimum: 0 },
+          },
+          required: [],
+        },
         description:
-          'Feed, water and inspect a stocked pond (action=care, default). Paid actions: aerate restores oxygen, treat cuts disease pressure, repair restores pond-structure condition. Care raises recorded health and buffers nightly mortality.',
+          'Feed, water and inspect a stocked pond (action=care, default). Paid actions: aerate restores oxygen, treat cuts disease pressure, repair restores pond-structure condition, digest clears harvest residue. Care raises recorded health and buffers nightly mortality.',
         invoke: (state, args) => {
-          const rawAction = stringArgAny(asRecord(args), 'action');
-          const pondAction =
-            rawAction === 'aerate' ||
-            rawAction === 'treat' ||
-            rawAction === 'repair'
-              ? rawAction
-              : 'care';
-          const pondId = stringArgAny(asRecord(args), 'pondId');
+          const input = asRecord(args);
+          const rawAction = stringArgAny(input, 'action');
+          const validActions = [
+            'care',
+            'aerate',
+            'treat',
+            'repair',
+            'digest',
+          ] as const;
+          if (
+            rawAction.length > 0 &&
+            !(validActions as readonly string[]).includes(rawAction)
+          ) {
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: {
+                reason: `unknown manage_fish_pond action: ${rawAction}`,
+                validActions: [...validActions],
+              },
+            };
+          }
+          const pondAction = rawAction.length === 0 ? 'care' : rawAction;
+          const pondId = stringArgAny(input, 'pondId', 'pond_id');
+          const failureData = (enablingTool: string | undefined) =>
+            enablingTool === undefined ? {} : { enablingTool };
+          if (pondAction === 'digest') {
+            const result = digestFishPondResidue(state, pondId, state.clock);
+            return result.ok
+              ? {
+                  state: result.state,
+                  code: 'OK',
+                  data: {
+                    pondId: result.pondId,
+                    residueLb: result.quantity,
+                    costCents: result.costCents,
+                  },
+                }
+              : {
+                  state,
+                  code: result.code,
+                  data: failureData(result.enablingTool),
+                };
+          }
           if (pondAction === 'aerate') {
             const result = aerateFishPond(state, pondId, state.clock);
             return result.ok
@@ -832,7 +1148,11 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   code: 'OK',
                   data: { pondId: result.pondId },
                 }
-              : { state, code: result.code, data: {} };
+              : {
+                  state,
+                  code: result.code,
+                  data: failureData(result.enablingTool),
+                };
           }
           if (pondAction === 'treat') {
             const result = treatFishPond(state, pondId, state.clock);
@@ -842,14 +1162,18 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   code: 'OK',
                   data: { pondId: result.pondId },
                 }
-              : { state, code: result.code, data: {} };
+              : {
+                  state,
+                  code: result.code,
+                  data: failureData(result.enablingTool),
+                };
           }
           if (pondAction === 'repair') {
             const result = repairFishPond(
               state,
               pondId,
               state.clock,
-              numberArg(asRecord(args), 'points', 0),
+              numberArg(input, 'points', 0),
             );
             return result.ok
               ? {
@@ -861,24 +1185,27 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                     costCents: result.costCents,
                   },
                 }
-              : { state, code: result.code, data: {} };
+              : {
+                  state,
+                  code: result.code,
+                  data: failureData(result.enablingTool),
+                };
           }
-          const rawRation = stringArgAny(asRecord(args), 'ration');
+          const rawRation = stringArgAny(input, 'ration');
           const ration: 'plan' | 'under' | 'over' =
             rawRation === 'under' || rawRation === 'over' ? rawRation : 'plan';
-          const result = careForFishPond(
-            state,
-            stringArgAny(asRecord(args), 'pondId'),
-            state.clock,
-            ration,
-          );
+          const result = careForFishPond(state, pondId, state.clock, ration);
           return result.ok
             ? {
                 state: result.state,
                 code: 'OK',
                 data: { pondId: result.pondId },
               }
-            : { state, code: result.code, data: {} };
+            : {
+                state,
+                code: result.code,
+                data: failureData(result.enablingTool),
+              };
         },
       },
     },
@@ -941,10 +1268,14 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 'A supported transplant crop (pumpkin, dry bean, potato, sugar beet, cut flowers, sunflower flowers).',
             },
             crop_id: { type: 'string' },
+            crop: {
+              type: 'string',
+              description: 'Alias for cropId.',
+            },
             cells: {
               type: 'integer',
               minimum: 1,
-              maximum: 20_000,
+              maximum: MAX_TRANSPLANT_CELLS,
               description:
                 'Plug count; each cell is charged at the crop’s per-cell cost.',
             },
@@ -956,13 +1287,15 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           if (!isTransplantCrop(cropId)) {
             return { state, code: 'UNKNOWN_CROP', data: { cropId } };
           }
+          const cells = numberArg(input, 'cells', 0);
           const result = raiseTransplants(
             state,
             stringArgAny(input, 'fieldId', 'field_id'),
             cropId,
-            numberArg(input, 'cells', 0),
+            cells,
             state.clock,
           );
+          const plantsPerAcre = TRANSPLANT_CROPS[cropId].plantsPerAcre;
           return result.ok
             ? {
                 state: result.state,
@@ -973,6 +1306,10 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                   healthPct: result.batch?.healthPct ?? 100,
                   readyYearIndex: result.batch?.readyYearIndex,
                   readyDay: result.batch?.readyDay,
+                  cells,
+                  plantsPerAcre,
+                  effectivePlantableAcres:
+                    Math.round((cells / plantsPerAcre) * 10_000) / 10_000,
                 },
               }
             : { state, code: result.code, data: { cropId } };
@@ -1003,6 +1340,17 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 'Ready nursery batch id from the Nursery card (TRANS-...). The batch is consumed once.',
             },
             batch_id: { type: 'string' },
+            zoneId: {
+              type: 'string',
+              description:
+                'Optional destination zone for a zoned field; omitted plants every zone.',
+            },
+            zone_id: { type: 'string' },
+            replant: {
+              type: 'boolean',
+              description:
+                'Replant a failed or replant-recommended stand with the batch.',
+            },
             frostOverride: {
               type: 'boolean',
               description:
@@ -1011,6 +1359,16 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             frost_override: { type: 'boolean' },
           },
           required: ['batchId'],
+          anyOf: [
+            {
+              required: ['fieldId'],
+              properties: { fieldId: { type: 'string' } },
+            },
+            {
+              required: ['field_id'],
+              properties: { field_id: { type: 'string' } },
+            },
+          ],
         },
         invoke: (state, args, context) => {
           const input = asRecord(args);
@@ -1022,11 +1380,25 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           if (batch === undefined) {
             return { state, code: 'UNKNOWN_ID', data: { batchId } };
           }
+          const destination = state.fields.find(
+            (candidate) => candidate.id === fieldId,
+          );
+          const failedStand =
+            destination?.cropStand?.stage === 'failed' ||
+            destination?.cropStand?.replantRecommended === true;
+          const replantRequested =
+            input['replant'] === true ||
+            input['replant'] === 'true' ||
+            input['replant'] === 1 ||
+            failedStand;
+          const zoneId = stringArgAny(input, 'zoneId', 'zone_id');
           const created = createPlantingWorkOrder(
             state,
             {
               fieldId,
               cropId: batch.cropId,
+              ...(zoneId.length > 0 ? { zoneId } : {}),
+              ...(replantRequested ? { replant: true } : {}),
               ...(() => {
                 const frostOverride =
                   input['frostOverride'] ?? input['frost_override'];
@@ -1042,21 +1414,9 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
               transplantBatchSnapshot: batch,
             },
           );
-          if (created.code === 'QUEUED') {
-            return {
-              // The queued planting order is real work: persist it instead of
-              // dropping it, and point at the activation tool.
-              state: created.state,
-              code: 'PLANTING_NOT_BOUND',
-              data: {
-                batchId,
-                workOrderStatus: 'queued',
-                queuedReason: asRecord(created.data)['queuedReason'],
-                enablingTool: 'activate_work_order',
-              },
-            };
+          if (created.code !== 'OK' && created.code !== 'QUEUED') {
+            return { ...created, state };
           }
-          if (created.code !== 'OK') return { ...created, state };
           const createdData = asRecord(created.data);
           const workOrderId =
             typeof createdData['workOrderId'] === 'string'
@@ -1065,25 +1425,16 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
           const workOrderStatus =
             typeof createdData['workOrderStatus'] === 'string'
               ? createdData['workOrderStatus']
-              : 'unknown';
-          if (workOrderStatus !== 'active' && workOrderStatus !== 'reserved') {
-            return {
-              state,
-              code: 'PLANTING_NOT_BOUND',
-              data: {
-                batchId,
-                workOrderId,
-                workOrderStatus,
-                enablingTool: 'get_action_capacity',
-              },
-            };
-          }
+              : created.code === 'QUEUED'
+                ? 'queued'
+                : 'unknown';
           const used = useTransplantBatch(
             created.state,
             fieldId,
             batchId,
             state.clock,
             typeof context?.seed === 'string' ? context.seed : 'farmbench',
+            context?.catalog?.climate,
           );
           if (!used.ok) return { state, code: used.code, data: { batchId } };
           let plantedState = used.state;
@@ -1091,28 +1442,29 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
             (field) => field.id === fieldId,
           );
           if (destinationField === undefined) {
-            return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+            return {
+              state,
+              code: 'UNKNOWN_FIELD',
+              data: {
+                message: 'unknown field',
+                enablingTool: 'get_fields',
+                fieldId,
+              },
+            };
           }
           const establishmentFactorPct =
             destinationField.transplantHealthPct ?? 100;
           const establishmentBonusPct =
             destinationField.transplantBonusPct ?? 0;
-          if ((destinationField?.zones?.length ?? 0) > 0) {
-            const orderIndex = used.state.workOrders.findIndex(
-              (order) => order.id === workOrderId,
-            );
-            const order = used.state.workOrders[orderIndex];
-            if (
-              orderIndex < 0 ||
-              order === undefined ||
-              order.effectData?.kind !== 'plant_crop'
-            ) {
-              return {
-                state,
-                code: 'PLANTING_NOT_BOUND',
-                data: { batchId, workOrderId },
-              };
-            }
+          const orderIndex = used.state.workOrders.findIndex(
+            (order) => order.id === workOrderId,
+          );
+          const order = used.state.workOrders[orderIndex];
+          if (
+            orderIndex >= 0 &&
+            order !== undefined &&
+            order.effectData?.kind === 'plant_crop'
+          ) {
             const workOrders = [...used.state.workOrders];
             workOrders[orderIndex] = {
               ...order,
@@ -1123,10 +1475,31 @@ export const cropAnimalExpansionToolEntries: readonly OrderedToolDefinition[] =
                 transplantBonusPct: destinationField.transplantBonusPct ?? 0,
               },
             };
-            plantedState = clearTransplantFieldMarkers(
-              { ...used.state, workOrders },
-              fieldId,
-            );
+            plantedState = { ...used.state, workOrders };
+            if ((destinationField.zones?.length ?? 0) > 0) {
+              plantedState = clearTransplantFieldMarkers(plantedState, fieldId);
+            }
+          }
+          if (
+            created.code === 'QUEUED' ||
+            (workOrderStatus !== 'active' && workOrderStatus !== 'reserved')
+          ) {
+            return {
+              // The queued planting order is real work: the batch is consumed
+              // and its chill factor is stamped on the order so activation
+              // cannot complete the stand un-chilled.
+              state: plantedState,
+              code: 'PLANTING_NOT_BOUND',
+              data: {
+                batchId,
+                workOrderId,
+                workOrderStatus,
+                queuedReason: createdData['queuedReason'] ?? null,
+                batchConsumed: true,
+                enablingTool:
+                  createdData['enablingTool'] ?? 'activate_work_order',
+              },
+            };
           }
           return {
             state: plantedState,

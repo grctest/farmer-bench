@@ -1,3 +1,4 @@
+import { GATE_VERIFIER_REQUIREMENTS } from '../../../farmbench/validity/gate-verifiers.ts';
 import { buildBaselineEvidence } from './baseline-evidence.ts';
 import { missingMandatoryGateIds, type ValidityGateId } from './benchmark.ts';
 import type {
@@ -93,22 +94,13 @@ const GATE_LABELS: Readonly<Record<string, string>> = {
 /** Gate ids in publication order; V10-V12 are the conditional gates. */
 export const RELEASE_GATE_IDS = Object.keys(GATE_LABELS);
 
-/** What independently decides each gate, named for the row's verifier chip. */
-const GATE_VERIFIERS: Readonly<Record<string, string>> = {
-  V1: 'fairness evidence + seed-set verifier',
-  V2: 'outcome exclusion policy',
-  V3: 'archive verifier',
-  V4: 'golden fixtures',
-  V5: 'reference policy',
-  V6: 'exploit suite verifier',
-  V7: 'dominance sweep',
-  V8: 'calibration bands',
-  V9: 'security verifier',
-  V10: 'rankability policy',
-  V11: 'nightly harness verifier',
-  V12: 'disclosure probe + profile parity',
-  V13: 'coverage verifier',
-};
+/** What independently decides each gate, shared with the agent orientation tool. */
+const GATE_VERIFIERS: Readonly<Record<string, string>> = Object.fromEntries(
+  Object.entries(GATE_VERIFIER_REQUIREMENTS).map(([id, requirement]) => [
+    id,
+    requirement.verifier,
+  ]),
+);
 
 function manifestRow(input: ValiditySummaryInput): ValidityGateRowView {
   if (!input.manifestPresent) {
@@ -129,7 +121,8 @@ function manifestRow(input: ValiditySummaryInput): ValidityGateRowView {
       state: 'pass',
       detail: 'manifest matches the latest state',
       verifierClass: 'run-manifest verifier',
-      evidence: 'manifest.json matches the latest state snapshot and catalog pin',
+      evidence:
+        'manifest.json matches the latest state snapshot and catalog pin',
       artifactRef: 'manifest.json',
     };
   }
@@ -173,7 +166,8 @@ function archiveRow(input: ValiditySummaryInput): ValidityGateRowView {
     state: 'fail',
     detail: 'archive.json is present but does not verify',
     verifierClass: 'archive verifier',
-    evidence: 'archive.json is present but its entries or root hash do not verify',
+    evidence:
+      'archive.json is present but its entries or root hash do not verify',
     artifactRef: 'archive.json',
   };
 }

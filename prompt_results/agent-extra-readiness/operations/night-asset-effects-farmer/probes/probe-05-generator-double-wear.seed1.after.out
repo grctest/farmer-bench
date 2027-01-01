@@ -1,0 +1,11 @@
+command: bun probes/probe-05-generator-double-wear.seed1.ts   (post-fix 2026-12-31)
+
+buy generator OK
+buy camera OK
+assets AUTO-ASSET-1:generator_auto_transfer:100,AUTO-ASSET-2:security_camera:100
+rules OK OK
+N1-grid-up day 2 genCond 100 fuel 200 exec [{"r":"R-gen","a":false,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+outage OK available true
+N2-outage-carried day 3 genCond 99.72602739726027 fuel 199 exec [{"r":"R-gen","a":true,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+N3-outage-carried day 4 genCond 99.45205479452054 fuel 198 exec [{"r":"R-gen","a":true,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]
+N4-grid-up day 5 genCond 99.45205479452054 fuel 198 exec [{"r":"R-gen","a":false,"why":"asset_executed:generator_auto_transfer:0.1h_hands_required"},{"r":"R-cam","a":true,"why":"asset_executed:security_camera:0h_hands_required"}]

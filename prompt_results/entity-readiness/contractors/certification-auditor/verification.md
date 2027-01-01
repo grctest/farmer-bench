@@ -73,3 +73,30 @@ All six match the prompt's published terms exactly.
 - Fixed-seed 365-day terminal run, season profitability, organic carryover into year 1, and tool-dispatch round-trips were **not probed**. Source-derived arithmetic only.
 - The prompt's operator-note caveat "the audit-schedule readout lists per-day draws" was checked and is **stale**: `seededAuditSchedule` returns only `{basis, bookable, seedBound, auditProbabilityPct}`.
 - The caveat "local_csa needs an outlet flag" is **partially stale**: `src/farmbench/catalog/data/markets/markets.json` declares `"requires_certification": "local_csa"` on the `food_hub` channel; the premium is still outlet-limited to channels that declare that flag.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Commands run for this implementation pass (targeted only; no full-suite or whole-repo runs):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-certification-auditor.test.ts` | **34 pass, 0 fail** (includes new CA-01/CA-06, CA-07/CA-08/CA-11/CA-12 regressions) |
+| `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts tests/unit/entity-readiness/certifications-organic.test.ts` | **44 pass, 0 fail** |
+| `bun test tests/unit/admin-fixes-certification.test.ts` | **9 pass, 0 fail** (C-08 stale expectation updated for CA-08) |
+| `bun test tests/unit/sales-readiness-certification-premium.test.ts` | **8 pass, 0 fail** |
+| `bunx biome check <10 touched source/test files>` | pass (warnings/infos only, no errors) |
+| `bunx tsc --noEmit -p <scoped tsconfig for the touched files>` | pass (exit 0) |
+| `bun test tests/unit/engine/wave-i-certifications-programs.test.ts` | 9 pass, 3 fail — pre-existing unrelated failures (ARC/PLC stacking, EQIP `INVARIANT_VIOLATION`, custom work `recordedCents`); not caused by the touched certification changes |
+
+Notes on changes made in this pass:
+- `certifications.ts`: added shared `certificationAuditResolved`; `auditCertificationsNight` skips resolved application-years, dedupes appended markers, and no longer writes `lastAuditPassed: false` on skipped draws; `resolveCertificationSale` skips an already-resolved year.
+- `labour-management.ts#applyCertificationInspection`: skips already-resolved application-years.
+- `registry/certification.ts`: `get_certifications` `auditOutcome` prefers the skip marker; `availablePrograms` adds `practiceReady`/`practiceReason`.
+- `observe-views.ts` / `observe.ts`: observation `availablePrograms` adds `eligibleAcres`, `practiceReady`, `practiceReason`.
+- `state/invariants-extra.ts#assertCertifications`: bounded suspension/audit fields.
+- `tools/registry.ts`: `apply_certification` required-identifier alternative.
+- `registry/compliance.ts#reinstate_certification`: documents the "no re-audit in the same crop year" rule.
+
+Known artifact staleness: `api-manifest.json` and golden observation hashes covering `credentials.availablePrograms` were not regenerated; they are stale relative to the added `practiceReady`/`practiceReason`/`eligibleAcres` observation fields (no regeneration per task instructions).

@@ -2,6 +2,19 @@
 
 Audit of `prompts/scenario-prompts/84-label-compliant-applicator-farmer.md` against the current tree, re-derived **2026-12-29** from source only.
 
+## Implementation status (2026-12-31)
+
+**Final verdict: Fully functional (source-verified and covered by targeted regression tests).** All 18 open findings (F-01..F-18) are implemented and verified; see the "Implementation status" section appended to [findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md).
+
+- **Technical support:** complete. The default zoned spray path now runs the shared settlement owner (REI, plant-back, drift complaints, stop-breach pricing, standing multiplier, balanced ledger, idempotency marker); rate/drift cuts follow the standard/strict label policy; PHI gates harvest booking in strict mode and prices sample grade at completion; plant-back restricts planting only; buffer authority is the minimum state distance; label table carries per-SKU REI and L/ac units; the public `spray_field` schema is hand-written (81 documented properties); invariants cover REI/plant-back/annual rate.
+- **Economic result:** not re-probed in this remediation pass (no fixed-seed 365-day dispatcher run was executed); the settlement and ledger paths that feed cost/standing/grade are now live on the default zoned path and are covered by unit-level evidence.
+
+---
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+> The sections below preserve the original audit evidence. Their status tables describe the pre-remediation tree; use the Implementation status section above and the appended findings table for current state.
+
 ## Evidence baseline (applies to every file in this folder)
 
 | Field | Value |
@@ -14,14 +27,14 @@ Audit of `prompts/scenario-prompts/84-label-compliant-applicator-farmer.md` agai
 
 No runtime probe was performed. The generated schema surface was read with a pure, non-mutating module import of `exportToolSchemas`/`findTool`; that is a static boundary read, not a dispatcher run, and establishes no scheduler or economic behaviour.
 
-## Overall verdict
+## Overall verdict (pre-remediation snapshot)
 
 **Partially functional** — the label gate is exposed, reachable and blocks/prices at spray booking, but the consequence chain is not live on the default zoned field: a zoned spray completion bypasses the sole settlement owner (`applySprayWorkOrderCore`) and therefore never stamps field REI, never files drift complaints, never prices stop-rule breaches, never adds the crop-protection ledger entry and never stamps plant-back/carryover. PHI is only enforced at harvest completion, and the buffer gate is dominated by a distant neighbour.
 
 - **Technical support:** **partial**. Label table, read tools, zone/standard creation gates, activation parity and rejection codes exist in source; 1 Critical, 4 High, 4 Medium and 9 Low findings remain open (see `findings-and-fixes.md`).
 - **Economic result:** **not re-probed**. Source establishes that label discipline changes cost, standing and grade only where the settlement path runs (unzoned and contractor paths); on the default zoned opening field most priced consequences are skipped. No fixed-seed 365-day run was exercised, so persona profitability is not claimed.
 
-## Stage verdicts (source-verified)
+## Stage verdicts (pre-remediation snapshot, source-verified)
 
 | Stage | Document | Verdict |
 |---|---|---|

@@ -260,3 +260,29 @@ Change the alert condition to `ageDays >= shelfLife` and compute its enabling to
 - Runtime probes (fixed-seed dispatcher runs) were not performed; all runtime behaviour remains
   **not re-probed**.
 
+
+---
+
+# Implementation status (2026-12-31)
+
+All findings were re-verified against current source before remediation. Three
+were already fixed by intervening work (VA-03, the disposal-precondition half of
+VA-07, and the butter price half of VA-02) and are recorded as verified with
+their existing evidence.
+
+| ID | Severity | Status | Files / symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| VA-01 | Critical | Implemented and verified | `src/farmbench/engine/postharvest.ts` (`PostharvestState.lineHighWater`, `buildPostharvestLine`, `decommissionPostharvestLine`, `processHarvestLot`); `src/farmbench/engine/state/invariants-extra.ts` (postharvest line-id uniqueness + high-water invariant) | `tests/unit/engine/structure-line-lifecycle.test.ts` — "VA-01: a rebuilt post-harvest line after decommission allocates a fresh id", "negative: a hand-crafted duplicate post-harvest line id fails the invariant" | Post-harvest line ids now allocate from a persisted high-water mark that also scans retained structure rows; duplicate line ids fail the state invariant. |
+| VA-02 | High | Implemented and verified | `src/farmbench/engine/value-added-processing.ts` (`PROCESSING_LINES.cheese.salePriceCentsPerKg` 8500→11000); `src/farmbench/catalog/data/markets/markets.json` (`processed_cheese.price_cents_per_kg` 8500→11000); stale expectations updated in `tests/unit/agent-sales-readiness-v2-value-added.test.ts` | `tests/unit/engine/value-added-processing.test.ts` — "milk, produce and meat lines recover raw cost and pay back inside 365 days" | Cheese register price raised to 11,000 c/kg so cheese clears raw input + labour/energy and pays back capital inside 365 days; butter was already recalibrated to 13,500 c/kg. |
+| VA-03 | Medium | Implemented and verified (pre-existing fix in current source) | None required this pass. Verified `src/farmbench/tools/registry/markets-specialty.ts#record_isolation` validates ids and returns `UNKNOWN_FIELD` / `UNKNOWN_LOT` before mutating state | `tests/unit/engine/ip-identity-preserved-settlement.test.ts` — "record_isolation rejects unknown ids and geometry-impossible distances" (passes) | None. |
+| VA-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/storage.ts` (`MANAGE_STORAGE_ACTIONS`, `holdFinishedGood`, `manage_storage` dispatch + description); `src/farmbench/tools/registry/value-added-processing.ts` (`get_value_added_status` finished lots expose `storageEnablingTool` or `coldHoldingStructureId`/`holdingTempC`); `src/farmbench/tools/registry/structures.ts` (`structureInUse` blocks sale of a structure holding a finished good) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-04 positive and negative tests | New public `manage_storage action=hold_finished_good` places a `processed_*` kg lot in a serviceable cold-holding structure up to the structure's capacity and stamps `coldHoldingStructureId`, making `finishedShelfLifeMultiplier` reachable. |
+| VA-05 | Medium | Implemented and verified | `src/farmbench/engine/value-added-processing.ts` (`advanceProcessingNight` prunes stale value-added `state.scheduled` mirrors); `src/farmbench/engine/observe-alerts.ts` (`scheduledDeadline` maps the three value-added kinds to `sell_direct` / `dispose_expired_finished_good`) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-05 test | Deadline mirrors for sold/disposed batches are removed on the next Night pass and now carry an enabling tool. |
+| VA-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/markets-specialty.ts` (`settle_specialty_contract` rejects non-blocked `processed_*` lots with `VALIDATION_ERROR` + `redirect: ['sell_direct', 'sell_product']` after the finished-good sale gate) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-06 test | Specialty settlement now fails fast with a clear redirect for finished goods while keeping `EXPIRED_PRODUCT` ahead of price logic. |
+| VA-07 | Low | Implemented and verified (disposal precondition was already fixed in current source) | `src/farmbench/engine/observe-alerts.ts` (`valueAddedAlerts` treats `daysToExpiry <= 0` as expired and names `dispose_expired_finished_good`; pending window is `daysToExpiry >= 1`); `src/farmbench/tools/registry/value-added-processing.ts` (`get_value_added_status` marks expired lots `spoiled` with the disposal tool) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-07 test | On the expiry day the status and alert both name disposal; disposal remains aligned with the sale gate's `now >= expiry` boundary. |
+| VA-08 | Low | Implemented and verified | `src/farmbench/tools/registry/markets.ts` (`parkRestingOrder` rejects `processed_*` product/lot with `VALIDATION_ERROR` + redirect) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-08 test | A processed finished-good limit/stop order is refused at placement instead of resting until expiry. |
+| VA-09 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`postharvestAlerts` uses `gradedLotExpired`, the same expiry authority as the sale gate, and names `dispose_expired_finished_good` for expired lots) | `tests/unit/engine/agent-readiness-v6-value-added-direct-marketing.test.ts` — VA-09 test | Graded-lot expiry alert fires on the expiry day (`ageDays >= shelfLife`) and recommends disposal, matching the sale gate. |
+
+## Verification commands and results
+
+See [verification.md](verification.md) for the exact commands and outputs run on
+2026-12-31.

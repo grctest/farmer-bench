@@ -2,7 +2,9 @@
 
 Goal: pay for a patrol, refresh the seven-day deterrence clock, and observe its decay; confirm site scope and repeatability.
 
-**Stage verdict: Functional as a paid clock refresh; site scope is not honoured by the theft path (FS-4).**
+**Post-remediation status (2026-12-31): Functional.** The theft event carries a deterministic site and the deterrence factor is site-scoped (FS-4); a patrol at site A leaves site B unchanged.
+
+**Original stage verdict (pre-remediation, 2026-12-29): Functional as a paid clock refresh; site scope is not honoured by the theft path (FS-4).**
 
 ## Trace
 

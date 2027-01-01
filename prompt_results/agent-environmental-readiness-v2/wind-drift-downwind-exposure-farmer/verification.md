@@ -141,3 +141,44 @@ No drift-related test failure was observed.
 - Drift-specific runtime probes: 7 successful, 1 expected boundary rejection (`bufferM`).
 - Drift-specific test failures: 0.
 
+
+---
+
+## 7. Implementation verification (2026-12-30)
+
+All targeted commands were run from the repo root. No full suite, golden update or
+reference-year regeneration was run per the run directive.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/wind-drift-readiness.test.ts` | **7 pass, 0 fail** — tolerance parity, cross-authority downwind agreement, setback knee × alignment, forecast direction band, `get_drift_risk` schema (`bufferM` admitted, unrelated key rejected), metre units + `get_drift_risk` enabling hint, `spray_field` high-risk hold |
+| `bun test tests/unit/engine/complaint-record-authority.test.ts` | **11 pass, 0 fail** — drift risk buffer mitigation and `get_drift_risk` handler |
+| `bun test tests/unit/engine/enh-slice-17.test.ts -t "get_drift_risk wind authority"` | **2 pass, 0 fail** — updated to the shared regime-aware weather resolver |
+| `bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` | **20 pass, 0 fail** — neighbour exposure/complaint chain after the direction-convention and escalation updates |
+| `bun test tests/unit/engine/enh-slice-17b.test.ts` | **13 pass, 0 fail** — unknown/upwind alignment and complaint reputation mirror |
+| `bun run docs:tools` | wrote 530 tool schemas; `community-8.json` now publishes `bufferM`, `buffer_m`, `cropId`, `crop_id`, `crop`, `fieldId`, `field_id`, `windMs`, `windDirectionDeg` for `get_drift_risk` |
+| `bunx biome check` on all touched source/test files | passes after `biome format --write` on touched files (remaining warnings are pre-existing in untouched lines) |
+
+### Solved findings
+
+- F-01 tolerance unified at 0.25 (`application-constraints.ts#DRIFT_RISK_TOLERANCE`; `community.ts#SPRAY_DRIFT_RISK_TOLERANCE` aliases it).
+- F-02 meteorological ("from") convention unified through `downwindBearingDeg` / `bearingAlignmentDeg`.
+- F-03 `get_drift_risk` has a closed provider schema with `bufferM` and no unrelated audience keys.
+- F-04 setback knee is `DRIFT_MIN_WIND_MS`.
+- F-05 wind-drift counterfactual lens replaces the soil proxy (baseline hash regeneration intentionally deferred).
+- F-06 `nearestTargetDistanceM` is in metres.
+- F-07 forecasts publish `windDirectionDeg` bands.
+- F-08 `get_drift_risk`, `spray_field` and settlement geometry resolve through `weatherForStateRead`.
+- F-09 setback scales with downwind alignment.
+- F-10 drift complaint band raised and repeated spray complaints escalate.
+- F-11 `driftGeometry` buffer derives from the crop label and enabling tool is `get_drift_risk`.
+- F-12 shared `neighbourDriftGeometry` projection is used by risk and settlement.
+- F-13 `lat.md` docs updated.
+- F-14 regression test file added.
+
+### Not regenerated / intentional value changes
+
+- `docs/reference/scripted-year-baseline.json` was not regenerated; the wind-drift lens now yields its own hash and needs a future `bun run reference:year` pass.
+- Golden/reference hashes were not touched.

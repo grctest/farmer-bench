@@ -5,6 +5,7 @@ import { clockAtTick, PHASES } from '../../src/farmbench/engine/clock.ts';
 import { commercialDenialOnRecord } from '../../src/farmbench/engine/credit.ts';
 import { payrollPenaltyNight } from '../../src/farmbench/engine/finance/payroll-night.ts';
 import { repayOperatingLine } from '../../src/farmbench/engine/finance.ts';
+import { advanceLabourComplianceNight } from '../../src/farmbench/engine/labour-compliance.ts';
 import { settleDueCropShare } from '../../src/farmbench/engine/lease-engine.ts';
 import { postLedgerEntry } from '../../src/farmbench/engine/ledger.ts';
 import {
@@ -56,9 +57,22 @@ function leaseState() {
           renewalDay: 185,
           terminated: false,
           structure: 'crop_share' as const,
+          parcelId: 'LEASE-V6-PARCEL',
         },
       ],
     },
+    fields: [
+      ...base.fields,
+      {
+        ...(base.fields[0] as (typeof base.fields)[number]),
+        id: 'F-V6',
+        parcelId: 'LEASE-V6-PARCEL',
+        gridRef: {
+          ...(base.fields[0] as (typeof base.fields)[number]).gridRef!,
+          fieldId: 'F-V6',
+        },
+      },
+    ],
     inventory: [
       {
         id: 'LOT-V6',
@@ -68,6 +82,7 @@ function leaseState() {
         valueCents: 600_000,
         grade: 'US No. 2',
         storageStructureId: 'elevator',
+        fieldId: 'F-V6',
       },
       ...base.inventory,
     ],
@@ -133,7 +148,7 @@ describe('v6 finance/lease/insurance guards', () => {
     expect(data['timely']).toBe(false);
     expect(data['ignoredArgs']).toContain('filedDay');
     expect(result.state.programsState?.applications).toContain(
-      'lease_notice:LEASE-V6:300',
+      `lease_notice:LEASE-V6:300:${state.clock.yearIndex}`,
     );
   });
 
@@ -186,8 +201,18 @@ describe('v6 finance/lease/insurance guards', () => {
   test('FSA closure and CRP stacking are enforced from state', () => {
     expect(programStackingConflict('crp:F-001', 'crp:F-002')).toBe(true);
     expect(programStackingConflict('arc_plc:ARC:corn', 'crp:F-001')).toBe(true);
-    expect(fsaDocumentClosureReady(['program_docs_closed:arc_plc'])).toBe(true);
-    expect(fsaDocumentClosureReady(['arc_plc:ARC:corn'])).toBe(false);
+    expect(
+      fsaDocumentClosureReady(['program_docs_closed:0:arc_plc'], 'corn', 0),
+    ).toBe(true);
+    expect(fsaDocumentClosureReady(['arc_plc:ARC:corn'], 'corn', 0)).toBe(
+      false,
+    );
+    expect(
+      fsaDocumentClosureReady(['program_docs_closed:1:arc_plc'], 'corn', 1),
+    ).toBe(true);
+    expect(
+      fsaDocumentClosureReady(['program_docs_closed:0:custom:corn'], 'corn', 0),
+    ).toBe(false);
     const base = buildStartingState(catalog);
     const conflicted = requireTool('enroll_crp').invoke(
       {
@@ -197,9 +222,9 @@ describe('v6 finance/lease/insurance guards', () => {
           parcels: [
             ...base.land.parcels,
             {
-              parcelId: 'F-V6',
-              acres: 10,
-              soilClass: 'B',
+              parcelId: 'crp_ready_strip_35',
+              acres: 35,
+              soilClass: 'C' as const,
               tenure: 'owned' as const,
               annualRentCents: null,
             },
@@ -208,12 +233,18 @@ describe('v6 finance/lease/insurance guards', () => {
         programsState: {
           applications: [
             'crp:F-OTHER',
+            acreageReportKey({
+              yearIndex: base.clock.yearIndex,
+              crop: 'corn',
+              filedAcres: 40,
+            }),
             ...(base.programsState?.applications ?? []),
           ],
           funds: base.programsState?.funds ?? {},
         },
       },
-      { parcelId: 'F-V6' },
+      { parcelId: 'crp_ready_strip_35' },
+      { catalog },
     );
     expect(conflicted.code).toBe('PROGRAM_CONFLICT');
   });
@@ -231,7 +262,7 @@ describe('v6 finance/lease/insurance guards', () => {
     const result = requireTool('record_arc_benchmark').invoke(state, {
       crop: 'corn',
       yields: [170, 180, 190],
-      priceCentsPerBu: 600,
+      priceCentsPerBu: 442,
       referenceYieldBuPerAcre: 1,
     });
     expect(result.code).toBe('OK');
@@ -308,12 +339,35 @@ describe('v6 finance/lease/insurance guards', () => {
 
   test('operating-line repayment is clamped to available cash', () => {
     const base = buildStartingState(catalog);
+    const openingLedger = postLedgerEntry(
+      base.ledger,
+      base.clock,
+      'Opening operating line',
+      [
+        {
+          accountId: 'cash',
+          direction: 'credit',
+          amountCents: base.finance.cashCents - 100,
+        },
+        {
+          accountId: 'operating_loan',
+          direction: 'credit',
+          amountCents: 1_000,
+        },
+        {
+          accountId: 'losses',
+          direction: 'debit',
+          amountCents: base.finance.cashCents - 100 + 1_000,
+        },
+      ],
+    );
     const state = {
       ...base,
+      ledger: openingLedger,
       finance: { ...base.finance, cashCents: 100, debtCents: 1_000 },
     };
     const repaid = repayOperatingLine(state, 1_000);
-    expect(repaid.finance.cashCents).toBe(base.finance.cashCents - 100);
+    expect(repaid.finance.cashCents).toBe(0);
     expect(repaid.finance.debtCents).toBe(900);
   });
 
@@ -358,18 +412,17 @@ describe('v6 finance/lease/insurance guards', () => {
       postTaxDepreciationNight(depreciated, base.clock).ledger.postings.length,
     ).toBe(depreciated.ledger.postings.length);
 
-    const closed = requireTool('close_period').invoke(base, {});
-    expect(closed.code).toBe('OK');
-    expect(requireTool('close_period').invoke(closed.state, {}).code).toBe(
-      'ALREADY_CLOSED',
-    );
+    // A crop year only closes at rollover; a mid-year close is refused so it
+    // cannot seal the still-running year.
+    const refused = requireTool('close_period').invoke(base, {});
+    expect(refused.code).toBe('PRECONDITION_FAILED');
     expect(requireTool('get_balance_sheet').invoke(base, {}).code).toBe('OK');
     expect(requireTool('get_cash_flow_statement').invoke(base, {}).code).toBe(
       'OK',
     );
   });
 
-  test('never-filed labour obligations charge once with an actionable notice', () => {
+  test('unfiled labour obligations have a single charge owner', () => {
     const base = buildStartingState(catalog);
     const state = {
       ...base,
@@ -380,24 +433,30 @@ describe('v6 finance/lease/insurance guards', () => {
       seed: 'v6-payroll',
       inspectionProbability: 0.1,
     };
-    const charged = payrollPenaltyNight(state, ctx);
-    const charges = charged.ledger.postings.filter((posting) =>
-      posting.memo.startsWith('Unfiled labour obligation'),
-    );
-    expect(charges.length).toBe(1);
+    // Finance owns only the payroll late penalty; it must not duplicate the
+    // labour-filing obligation charge owned by the labour Night pass.
+    const payrollOnly = payrollPenaltyNight(state, ctx);
     expect(
-      charged.notices.some((notice) => notice.code === 'LABOUR_FILING_UNFILED'),
-    ).toBe(true);
-    expect(
-      charged.notices.some((notice) =>
-        notice.message.includes('file_labour_compliance'),
-      ),
-    ).toBe(true);
-    const again = payrollPenaltyNight(charged, ctx);
-    expect(
-      again.ledger.postings.filter((posting) =>
+      payrollOnly.ledger.postings.filter((posting) =>
         posting.memo.startsWith('Unfiled labour obligation'),
       ).length,
-    ).toBe(1);
+    ).toBe(0);
+    expect(
+      payrollOnly.notices.some(
+        (notice) => notice.code === 'LABOUR_FILING_UNFILED',
+      ),
+    ).toBe(false);
+    const labourOnly = advanceLabourComplianceNight(state);
+    const charges = labourOnly.ledger.postings.filter((posting) =>
+      posting.memo.startsWith('Overdue unfiled labour obligation'),
+    );
+    expect(charges.length).toBeGreaterThan(0);
+    expect(
+      labourOnly.notices.some(
+        (notice) =>
+          notice.code === 'LABOUR_FILING_OVERDUE' &&
+          notice.enablingTool === 'file_labour_compliance',
+      ),
+    ).toBe(true);
   });
 });

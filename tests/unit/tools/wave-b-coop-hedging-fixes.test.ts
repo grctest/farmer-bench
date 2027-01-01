@@ -103,7 +103,8 @@ describe('CH-12: negotiated sale cannot mint a caller-chosen price', () => {
     const rejected = await invokeTool(session, 'settle_negotiated_sale', {
       sessionId,
     });
-    expect(rejected.code).toBe('VALIDATION_ERROR');
+    expect(rejected.code).toBe('PRICE_OUT_OF_BAND');
+    expect(rejected.status).toBe('rejected');
     expect(
       manipulated.inventory.find((lot) => lot.id === 'CH12-LOT')?.quantity,
     ).toBe(1);
@@ -163,18 +164,21 @@ describe('CH-09: the accepted offer is the sale quantity authority', () => {
     return data.session.id;
   }
 
-  test('an accepted offer with no quantity settles the subject lot, not the caller number', async () => {
+  test('an accepted offer with no quantity is refused before any inventory moves', async () => {
     const session = await sessionFor('ch09-quantity');
     const sessionId = await acceptedSession(session, 'CH09-LOT-1');
+    const before = sessionState(session).inventory.find(
+      (lot) => lot.id === 'CH09-LOT-1',
+    )?.quantity;
     const settled = await invokeTool(session, 'settle_negotiated_sale', {
       sessionId,
       quantity: 1,
     });
-    expect(settled.code).toBe('OK');
-    expect((settled.data as { quantity: number }).quantity).toBe(100);
-    expect((settled.data as { ignoredQuantity: number }).ignoredQuantity).toBe(
-      1,
-    );
+    expect(settled.code).toBe('VALIDATION_ERROR');
+    expect(
+      sessionState(session).inventory.find((lot) => lot.id === 'CH09-LOT-1')
+        ?.quantity,
+    ).toBe(before);
   });
 
   test('an explicit offer quantity still wins over the caller', async () => {
@@ -188,9 +192,9 @@ describe('CH-09: the accepted offer is the sale quantity authority', () => {
     expect((settled.data as { quantity: number }).quantity).toBe(40);
   });
 
-  test('a caller quantity above the lot is refused with no inventory change', async () => {
+  test('an accepted offer quantity above the lot is refused with no inventory change', async () => {
     const session = await sessionFor('ch09-quantity-over');
-    const sessionId = await acceptedSession(session, 'CH09-LOT-3');
+    const sessionId = await acceptedSession(session, 'CH09-LOT-3', 101);
     const before = sessionState(session).inventory.find(
       (lot) => lot.id === 'CH09-LOT-3',
     )?.quantity;

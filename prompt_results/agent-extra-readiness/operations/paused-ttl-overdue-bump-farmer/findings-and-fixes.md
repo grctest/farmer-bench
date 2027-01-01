@@ -296,3 +296,36 @@ order, lets it go overdue across the 21-day horizon and pauses another through
 the 21-day TTL, asserting the bounded priority and terminal state in a golden
 replay. This puts the narrow lens on the published year anchor.
 
+
+---
+
+## Implementation status
+
+Re-verified against the tree after implementation. The paused-TTL/overdue-bump
+slice is now fully enforced across every live seam; the only blocked item is
+the published-year artifact refresh, which is explicitly out of scope for this
+environment (no reference/golden regeneration).
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `engine/machinery-system.ts#completeReadyRepairs` (re-validates through `autoResumeDecision`, routes `cancel` through `applyResumeCancel`, holds otherwise); `engine/machinery.ts#pausedWorkOrderIdsForMachine` (captures only `pausedReason === 'machine breakdown'`) | `tests/unit/engine/paused-order-carryover.test.ts` → "repair completion re-validates and cancels an over-cap paused order", "repair completion still resumes a healthy under-cap operator pause", "repair capture only persists machine-breakdown pauses"; `probes/probe-repair-resume-and-settlement.seed1.ts` now reports `statusAfterRepairTick: "cancelled"` and `paused_operator` for the gate case |
+| F2 | High | Implemented and verified | `tools/registry-work-orders.ts#createOperationWorkOrder` (`dueDay`/`due_day`, optional); `tools/registry-work-order-planting.ts` (planting window due day on whole-field and zoned paths); `tools/registry-work-order-harvest.ts` (`harvestDueDayForCrop`, whole-field and zoned paths); `tools/registry/field-work.ts` (`plant_field`/`harvest_field` schemas expose `dueDay`/`due_day`) | `tests/unit/engine/paused-order-carryover.test.ts` → "field-work tools accept a due day so the overdue path is reachable"; Night pass bump/cancel consumers already covered by `queue-discipline.test.ts` |
+| F3 | Medium | Implemented and verified | `engine/scheduler/index.ts#nightResumeContextFor` (single shared context, `allowOperatorResume` absent/false, roster availability, cached work window); Night pass and `tools/registry/scheduler.ts#get_night_resume_plan` both call it | `tests/unit/engine/paused-order-carryover.test.ts` → "get_night_resume_plan reports an operator pause as held, matching the Night pass"; `probes/probe-night-plan.seed1.ts` no longer reports an operator pause as resumable |
+| F4 | Medium | Implemented and verified | `tools/registry/scheduler.ts#pause_work_order` reads `paused_kind` via `isPausedKind`, defaults to `pausedKindForReason(reason)`; schema publishes the enum | `tests/unit/engine/work-windows.test.ts` → "pause_work_order honours an explicit paused_kind argument"; `probes/probe-dispatcher-resume-loop.seed1.ts` now creates `paused_weather` for "storm warning" |
+| F5 | Medium | Implemented and verified | `engine/scheduler/index.ts` Night stale-cancel now calls `isPastAutoCancelThreshold(pausedDays(...))` (single comparator) | `tests/unit/engine/queue-discipline.test.ts` → "the nightly pass cancels over-age pauses and releases stale machines"; `probes/probe-paused-ttl-and-bump.seed1.ts` |
+| F6 | Medium | Implemented and verified | `engine/scheduler/carry-over.ts#overdueCancelDue` compares `>= OVERDUE_AUTO_CANCEL_DAYS`; committed test updated to match | `tests/unit/engine/queue-discipline.test.ts` → "overdue horizon helpers measure days past due and the cancel line" |
+| F7 | Medium | Implemented and verified | `engine/scheduler/carry-over.ts` publishes `RESUME_CANCELLATION_FEE_CENTS`, `resumeCancelSunkCostCents`, `postResumeCancellationFee`; `autoResumeDecision` returns the priced `sunkCostCents`; Night pass settles through `postResumeCancellationFee`; `validity/exploits.ts` reads the published fee constant | `probes/probe-repair-resume-and-settlement.seed1.ts` now shows ledger 1→3 (TTL) and 1→2 (overdue); `tests/unit/engine/paused-order-carryover.test.ts` → "the night pass settles the published cancellation fee on stale and overdue cancels" |
+| F8 | Medium | Implemented and verified | `engine/scheduler/index.ts` Night `autoResumePlan` context now includes `workWindow: workWindowGateForDispatch(...)` via the shared Night context | `tests/unit/engine/paused-order-carryover.test.ts` → "the night resume plan honours the cached work-window gate"; `probes/probe-night-workwindow.seed1.ts` leaves the order `paused_weather` |
+| F9 | Low | Implemented and verified | `engine/observe.ts#carryoverObservation` adds `resumeConditions` and `daysUntilPausedCancel`; `engine/observe-views.ts` work-order rows publish `pausedDays`/`overdueDays`; `tools/registry/scheduler.ts#get_work_order_resume` returns `pausedDays`, `daysUntilPausedCancel`, `overdueDays` | `tests/unit/engine/paused-order-carryover.test.ts` → "carry-over observation exposes gates, hold countdown and overdue deadline", "work-order observation rows publish paused/overdue day counters"; `probes/probe-dispatcher-resume-loop.seed1.ts` shows the new fields |
+| F10 | Low | Implemented and verified | `tools/registry/scheduler.ts#set_resume_conditions` rejects non-paused orders with `VALIDATION_ERROR` and advertises the closed six-key schema | `tests/unit/engine/paused-order-carryover.test.ts` → "set_resume_conditions rejects non-paused orders and advertises a closed schema" |
+| F11 | Low | Implemented and verified | `engine/scheduler/carry-over.ts#autoResumeDecision` returns `RESUME_CONDITIONS_UNMET` for missing/unmet gates; registered in `tools/tool-codes.ts` | `tests/unit/engine/paused-order-carryover.test.ts` → "resume conditions are a closed set and gate the decision"; probes now report `RESUME_CONDITIONS_UNMET` |
+| F12 | Low | **Blocked** | Reference scenario would be added to `src/farmbench/runner/scripted.ts#SALES_MECHANIC_SPECS`; `docs/reference/scripted-year-baseline.json` is sealed (`artifactHash`) and its `mechanicScenarios` list is checked element-by-element by `scripts/check-reference-year.ts` | Adding a scenario without regenerating the sealed artifact makes `reference:check` fail ("missing scenario artifact"); regeneration (`bun run reference:year`) is explicitly excluded from this task and the 365-day run is environment-limited (>900 s timeout recorded in stage 8). The exact day-boundary evidence for the same contract is enforced by `tests/unit/engine/paused-order-carryover.test.ts` and the seed-1 scheduler probes. |
+
+### Additional stage-2 seams closed
+
+- `engine/scheduler/index.ts` machine-breakdown / unavailable-machine pause now
+  emits a `WORK_ORDER_PAUSED` notice with an enabling tool instead of a silent
+  `continue`.
+- A restored legacy paused order without a `pausedDay` stamp is anchored to the
+  current Night before the TTL comparison, so it can no longer sit paused
+  forever.

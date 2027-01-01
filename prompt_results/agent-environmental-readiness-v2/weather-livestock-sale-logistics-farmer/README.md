@@ -5,57 +5,41 @@ Re-derived from current source and fixed-seed engine/dispatcher probes on 2026-1
 
 ## Verdict
 
-**Partial — the weather → missed pickup → delay/discount → settlement loop is live and
-consequential, but pickup risk is not consistently observable ahead of the sale and
-there is no way to act on it before the truck rolls.**
+**Implemented and verified — the weather → forecast → pickup risk → delay/discount →
+settlement loop is complete and agent-observable.**
 
-What works end to end:
+All findings from the original audit have been implemented at the root cause and
+verified with targeted tests:
 
-- `dailyWeather` rain and heat feed `processorPickupRisk` / `processorPickupOutcome`.
-  Miss is **forced** at ≥ 28 mm rain or ≥ 35 °C; otherwise probability rises from a 3%
-  base by weather severity (`PICKUP_WEATHER_MISS_PROBABILITY = 0.25`).
-- A missed pickup on the Night tick reschedules the delivery +3 days and cuts the
-  receivable 10–20% (or 15% on a welfare refusal), first miss only.
-- `sellLivestockProduct` (via `sell_product`) and `send_to_processing` book a
-  `kind: 'processing'` receivable; the Night system settles the reduced amount and
-  writes the cut off to `losses` once per miss key, and records the herd pickup history.
+- `processorPickupRiskPreview` is the single shared forward read for both
+  `get_herd_status` and the herd observation. It uses the 7-day weather forecast
+  (never future weather truth) and returns `riskBand: 'unknown'` with
+  `missProbability: null` beyond the horizon or across a crop-year boundary.
+- A booked processor pickup can now be pre-emptively rescheduled or cancelled with
+  `manage_pickup`, and `get_herd_status` publishes every pending pickup id.
+- Weather misses apply a payment cut plus a capped quantity shrink and a heat-stress
+  grade downgrade; the default pickup is 7 days out so bookings sit inside the
+  forecast window.
+- Product pickups carry the sold product's unit (`egg`, etc.) instead of always
+  `head`, and `herdDetailView` preserves the full pickup-risk readout.
+- The mechanic is documented in `lat.md/livestock-systems.md` and
+  `lat.md/weather.md`.
 
-What is broken or missing for an agent:
-
-- **Observation leaks future weather** — `buildObservation` → `projectHerdBlocks`
-  prices `processorPickupRisk` from `weatherForStateRead` at the *future due day*
-  (actual truth), not a forecast. An agent can read the exact future pickup risk for a
-  pickup 100+ days out.
-- **`get_herd_status` silently returns a false all-clear beyond 7 days** — it calls
-  `forecastWeatherWithConfidence` with the full horizon; the engine rejects
-  `horizonDays > 7`, the `catch` swallows it, and the tool returns
-  `riskBand: 'low', missProbability: 0`. The default pickup is 14 days out, so the
-  advertised risk is zero for most real pickups (and for any pickup that crosses the
-  year boundary).
-- **No pre-emptive reschedule/cancel** of a booked pickup exists; the only weather
-  response is to have scheduled the original `pickupDay` correctly.
-- **Weather penalty is a payment cut, not a weight/quality discount.** No shrink or
-  grade downgrade is attached to a heat/rain delay.
-- The mechanics have **no `lat.md` coverage** (no mention of `processorPickup*`,
-  `PICKUP_FORCED_*` or `PROCESSOR_PICKUP_MISSED` in `lat.md/`).
-- Product pickups book `quantity` with `unit: 'head'` even for non-head products
-  (e.g. 120 eggs → `quantity: 120, unit: 'head'`).
-- `herdDetailView` whitelist omits `processorPickupRisk`, so the typed `detail`
-  sub-object drops the field even though the top-level herd observation carries it.
-
-Stage scorecard: 2 pass, 4 partial, 1 fail (see below). No blockers; the loop runs.
-
-## Stage scorecard
+Stage scorecard (post-implementation):
 
 | Stage | Document | Outcome | Evidence class |
 |---|---|---|---|
-| 1. Orientation | [01-orientation.md](01-orientation.md) | Partial — 7-day forecast and herd pickup due/risk exist; risk is wrong beyond 7 days | source-verified + runtime-probed |
-| 2. Pickup outcome | [02-pickup-outcome.md](02-pickup-outcome.md) | Pass — rain/heat force misses; severity lifts probability | source-verified + runtime-probed |
-| 3. Delays | [03-delays.md](03-delays.md) | Partial — +3-day reschedule and settlement work; no pre-emptive reschedule/cancel | source-verified + runtime-probed |
-| 4. Discounts | [04-discounts.md](04-discounts.md) | Partial — flat payment cut works; no weight/quality discount | source-verified + runtime-probed |
-| 5. Sale execution | [05-sale-execution.md](05-sale-execution.md) | Pass — inventory/head mutation and receivable settlement are real (minor unit-tag defect) | source-verified + runtime-probed |
-| 6. Observation | [06-observation.md](06-observation.md) | Fail — future-weather lookahead plus 7-day false all-clear | source-verified + runtime-probed |
-| 7. Profit | [07-profit.md](07-profit.md) | Partial — real ledger-settled cut, but timing power limited to ~7 days | source-verified + runtime-probed |
+| 1. Orientation | [01-orientation.md](01-orientation.md) | Pass | source-verified + runtime-probed |
+| 2. Pickup outcome | [02-pickup-outcome.md](02-pickup-outcome.md) | Pass | source-verified + runtime-probed |
+| 3. Delays | [03-delays.md](03-delays.md) | Pass | source-verified + runtime-probed |
+| 4. Discounts | [04-discounts.md](04-discounts.md) | Pass | source-verified + runtime-probed |
+| 5. Sale execution | [05-sale-execution.md](05-sale-execution.md) | Pass | source-verified + runtime-probed |
+| 6. Observation | [06-observation.md](06-observation.md) | Pass | source-verified + runtime-probed |
+| 7. Profit | [07-profit.md](07-profit.md) | Pass | source-verified + runtime-probed |
+
+The per-stage documents below preserve the original audit analysis; implementation
+details and verification evidence are in
+[findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
 
 ## Report contents
 

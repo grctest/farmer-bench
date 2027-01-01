@@ -332,6 +332,49 @@
           "code": "OK"
         }
       ]
+    },
+    {
+      "scenario": "imagery_freshness_lifecycle",
+      "seed": "1",
+      "core": true,
+      "outcome": "completed",
+      "finalHash": "56a5bdf3f54a3c3f8f6a6860c74b4802639ae0ac9b7f2a174064df7a91bee0fd",
+      "openingNavCents": 22178500,
+      "terminalNavCents": 21659639,
+      "profitCents": -518861,
+      "ledgerBalanced": true,
+      "targetAccount": "cash",
+      "targetValueFlowCents": 0,
+      "toolCodes": [
+        {
+          "tool": "order_imagery",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "get_imagery_status",
+          "code": "OK"
+        },
+        {
+          "tool": "end_phase",
+          "code": "OK"
+        },
+        {
+          "tool": "apply_imagery_prescription",
+          "code": "OK"
+        },
+        {
+          "tool": "advance_one_day",
+          "code": "OK"
+        },
+        {
+          "tool": "apply_imagery_prescription",
+          "code": "PRECONDITION_FAILED"
+        }
+      ]
     }
   ],
   "mechanicBands": [
@@ -403,6 +446,12 @@
     },
     {
       "scenario": "forage_byproduct_sale",
+      "basis": "provisional-interim",
+      "minTerminalNavRatio": 0.5,
+      "maxTerminalNavRatio": 3
+    },
+    {
+      "scenario": "imagery_freshness_lifecycle",
       "basis": "provisional-interim",
       "minTerminalNavRatio": 0.5,
       "maxTerminalNavRatio": 3
@@ -884,7 +933,8 @@
       "deltaCents": 75000,
       "carefulHash": "bfd8a5663003cf947ce04b7e1ecde96ce916dce58eb6f798d6428eb66e903cc7",
       "controlHash": "135e4c45af88dacf66aa41ed031a7d6465df4e7d6d3fee5ddb50dac15c550d33",
-      "pass": true
+      "pass": true,
+      "proxy": true
     },
     {
       "lens": "bloom-calendar-farmer",
@@ -1388,7 +1438,8 @@
       "deltaCents": 1195000,
       "carefulHash": "5b314531f37bc6fbaf79ce21f3267c023e62bb23d7735ff334452300d110dc29",
       "controlHash": "6f4d084bb6d1d57709f0ecb34f181f772b66e2e5126a2ab3a50277d0337bcffd",
-      "pass": true
+      "pass": true,
+      "proxy": true
     },
     {
       "lens": "55-biogas-revenue-farmer",

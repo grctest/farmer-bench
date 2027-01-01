@@ -60,3 +60,40 @@ Zero missing anchors. `settleDueProcessing` not being exported is intentional (m
 - Anchors checked: 31; missing: 0.
 - All anchors have at least their own-file usage; three private/internal helpers are fully covered by live in-file callers.
 - Runtime: not re-probed (no seed-bound success claimed).
+
+## Remediation verification (2026-12-31)
+
+All commands run from `/workspace/farmer-bench` with `timeout 180`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` | 11 pass, 0 fail (new PA-01/PA-02 slot regressions) |
+| `bun test tests/unit/engine/agent-sales-readiness-v2-processing-custom-slaughter.test.ts` | 13 pass, 0 fail |
+| `bun test tests/unit/engine/pickup-risk-weather.test.ts` | 7 pass, 0 fail (after restoring `manage_pickup` schema keys) |
+| `bun test tests/unit/partial-delivery-blacklist.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler-meat-basis.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/engine/processing-pickup-writeoff.test.ts` | 2 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v2-crossfile.test.ts -t "processor slots"` | 1 pass, 0 fail (full file has 2 pre-existing unrelated failures in sheep grazing rotation: `WATER_FROZEN`) |
+| `bunx biome check <7 touched source files + new test>` | no errors; 7 pre-existing `noShadow`/unused warnings |
+
+### Files changed in this remediation
+
+- `src/farmbench/engine/livestock-processing.ts` — added
+  `releaseProcessorSlotBooking`, `moveProcessorSlotBookingForDay`.
+- `src/farmbench/engine/livestock.ts` — Night missed-pickup slot move.
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts` — PA-02 capacity
+  gate + slot-ledger persistence in `sellLivestockProduct`.
+- `src/farmbench/tools/livestock/registry-livestock-pickup.ts` — reschedule
+  moves / cancel releases the slot booking; accepts invocation context.
+- `src/farmbench/tools/registry/markets.ts` — passes context to `managePickup`.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — `manage_pickup` arg keys.
+- `tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` — new.
+
+`lat.md` was not modified; the documented processor-slot claim in
+`lat.md/livestock-systems.md` remains accurate.
+
+### Not run
+
+No 365-day fixed-seed dispatcher probe was executed, so persona profitability
+and terminal-state completion remain **not re-probed**. No full test suite,
+whole-repo type check or golden regeneration was run.

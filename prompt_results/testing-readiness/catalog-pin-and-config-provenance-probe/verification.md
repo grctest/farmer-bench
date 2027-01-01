@@ -66,3 +66,34 @@ Base catalog hash: `052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa6
 - Config-to-board separation: **PASS**.
 - Replay uses the pin: **PASS**.
 - Findings: F-01 (High), F-02 (Medium), F-03 (Medium), F-04–F-07 (Low).
+
+## Post-implementation verification (2026-12-30)
+
+Ran targeted tests only (no full suite, no golden regeneration). Environment: Bun `1.5.0` in this container (repo declares `1.3.14`).
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `bun test tests/unit/runner/catalog-pin-resume.test.ts` | **PASS** — 4 pass, 0 fail, 8 expect() calls (F-03, F-07) |
+| 2 | `bun test tests/unit/persistence/run-manifest.test.ts` | **PASS** — 4 pass, 0 fail, 10 expect() calls (F-02, F-05) |
+| 3 | `bun test tests/unit/runner/results.test.ts` | **PASS** — 13 pass, 0 fail, 49 expect() calls (F-01; includes the fixed publication/leaderboard export test) |
+| 4 | `bun test tests/unit/validity/scoring-validity.test.ts` | **PASS** — 13 pass, 0 fail, 93 expect() calls (F-04, F-06 `compareRunArchives`) |
+| 5 | `bun test tests/unit/cli.test.ts -t "archives and verifies"` | **PASS** — 1 pass, 0 fail, 26 expect() calls (F-06 production CLI wiring) |
+| 6 | `bunx biome check <touched files>` | **PASS** — 0 errors, 2 pre-existing shadowing warnings |
+| 7 | `bun run lat check` (filtered to touched files) | **PASS** — no errors in any changed lat.md file or source symbol |
+
+Per-test evidence mapping:
+
+- F-01: `tests/unit/runner/results.test.ts` → "accepts a live scoreFarmRun breakdown with tile and capacity fields".
+- F-02: `tests/unit/persistence/run-manifest.test.ts` → "rejects a tampered observability label without a provenance seam".
+- F-03 and F-07: `tests/unit/runner/catalog-pin-resume.test.ts` → "rejects a caller-supplied catalog with a forged hash" and "a run without a catalog hash pin fails closed on resume".
+- F-04: `tests/unit/validity/scoring-validity.test.ts` → "archive comparison, adapter drift, retention and errata corrections are auditable" (difficulty, observability, perturbation, stance and inspectionProbability all assert `requiresNewEntry === true` and differing `adapterConfigDigest`).
+- F-05: `tests/unit/persistence/run-manifest.test.ts` → "records and verifies run-config fidelity and stance fields".
+- F-06: `tests/unit/cli.test.ts` → "archives and verifies a scored run using its stored run ID" exercises `farmbench compare-archives` and checks `kind: 'compare_archives'`.
+
+### Stale test setup fixed while re-running `results.test.ts`
+
+`bun test tests/unit/runner/results.test.ts` (full file) initially returned 12 pass / 1 fail: "persists immutable score cards and exports a leaderboard from disk" failed with `TypeError: public artifact seed check requires a season manifest to derive seeds` because the test's temp data directory had no season manifest while `writeLeaderboard` (by design) requires one to derive publication seeds. That stale test setup was fixed by writing an empty season manifest (`writeSeasonManifest(dataDir, 'season-1', [])`) before `exportLeaderboard`; the test now passes and the full file is green. No production guard was weakened.
+
+### Re-verification after the lat.md documentation updates
+
+After updating `lat.md/persistence.md`, `lat.md/validity-evidence.md` and `lat.md/cli-and-operations.md` to match the implemented behavior, `bun run lat check` reported no errors in any changed file (the repo-wide run still reports pre-existing errors in unrelated lat sections and tests).

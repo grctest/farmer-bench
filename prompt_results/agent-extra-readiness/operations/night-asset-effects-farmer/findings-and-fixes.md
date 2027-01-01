@@ -203,3 +203,42 @@ time.
   prompt and the three lat.md sections has a live caller (see
   `verification.md`).
 
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified against the current tree. The
+original audit evidence above is retained; post-fix probe outputs are stored as
+`probes/*.after.out` and the new short multi-day probe is
+`probes/probe-09-multiday-current.seed1.ts` + `.out`.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | Implemented and verified | `src/farmbench/engine/automation.ts#executeAutomationAsset` already routes generator wear exclusively through `advancePowerNight`; `src/farmbench/engine/power-system.ts#wearGeneratorSwitch` now reads the profile wear rate. Regression test added in `tests/unit/engine/enh-power-continuity.test.ts` ("F1: a rule-bound generator switch wears exactly one profile wear point per carried outage Night"). | `probe-05-generator-double-wear.seed1.after.out`: carried outage Nights move `100 → 99.726027 → 99.452055` (one profile wear point each), not `100 → 98 → 96`. `bun test tests/unit/engine/enh-power-continuity.test.ts`: 9 pass / 0 fail. |
+| F2 | Medium | Implemented and verified | `src/farmbench/tools/registry/operations.ts#set_automation` rejects a default-id collision (`VALIDATION_ERROR`, `conflictingRuleId`); regression test in `tests/unit/engine/night-asset-effects-readiness.test.ts` ("F2: a default ruleId cannot silently overwrite a same-kind rule for another asset"). | Test passes; existing `tests/unit/engine/auto-scraper-readiness.test.ts` AS-M3 passes. |
+| F3 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts#get_power_status` publishes `seamPresent` and `assumedUp` alongside `power`/`available`; regression test in `tests/unit/engine/night-asset-effects-readiness.test.ts` ("F3: power status distinguishes an unmodelled seam from a live grid"). | Test passes: fresh farm `seamPresent: false, assumedUp: true`; after `report_grid_outage` `seamPresent: true, assumedUp: false, available: false`. |
+| F4 | Low | Implemented and verified | `src/farmbench/engine/automation.ts#runNightAutomations` snapshots condition and publishes `lastAutomationNight.wears` (`assetId, kind, conditionBeforePct, conditionAfterPct, wearPct`) covering both `useAutomationAsset` and `wearGeneratorSwitch`. `get_automation_status` now returns `lastNight`, `nightWears`, and per-asset `woreThisNight` / `conditionWearThisNightPct`; `observe-views.ts#projectAutomationView` publishes the same. Invariant validation added in `src/farmbench/engine/state/invariants-extra.ts#assertAutomationAndAnimalSeams`. | Test "F4: status publishes the Night log and the single wear delta" passes; `probe-02-buy-bind-night.seed1.after.out` shows the three-entry `wears` array. |
+| F5 | Low | Implemented and verified | `src/farmbench/engine/automation-profiles.ts` now owns `AUTOMATION_CONDITION_WEAR_PER_NIGHT` and adds required `wearPerNight` to `AutomationAssetProfile` (all nine rows carry the published 100/365 rate). `automation-assets.ts#automationWearPerNight` is read by `useAutomationAsset` and `serviceDueDay`; `power-system.ts#wearGeneratorSwitch` reads the same profile field. `automation-assets.ts` re-exports the constant for existing callers. | Test "F5: every profile publishes its Night wear rate and use reads it" passes; `probe-09-multiday-current.seed1.out`: 5/5 Nights applied, 5/5 single profile wear points (`0.273973`), 0 double wear. |
+| F6 | Info | Implemented and verified | `lat.md/scheduler.md#Standing night automations` now says rules run "at the start of the Night scheduler pass, before carry-over cleanup and dispatch"; profile anchors already resolve to `automation-profiles.ts#AUTOMATION_ASSET_PROFILES`; wear documentation points at the profile `wearPerNight` and published constant. | `lat check` ran; its 295 pre-existing repository errors contain no new error on the edited lines (the only `scheduler.md` hits are pre-existing line 53 broken links). |
+| F7 | Info | Implemented and verified | `src/farmbench/engine/automation.ts#runNightAutomations` tracks `loggedAssetIds`; rule power refusals include `assetId` and worn-out matches are marked logged, so the post-rule asset loop does not emit duplicate `asset:<id>` rows. | Tests "F7: an outage refusal is logged once per asset, not twice" and "F7: a worn-out asset refusal is logged once, not as no_execution_seam plus no_enabled_rule" pass; `probe-03-power-outage.seed1.after.out` shows only the two rule rows during the outage. |
+| F8 | Info | Implemented and verified | No further fixture edits were needed in the current tree; both stale suites now pass. The F1 regression test was added at the same time. | `bun test tests/unit/engine/costed-automation.test.ts`: 5 pass / 0 fail. `bun test tests/unit/engine/enh-power-continuity.test.ts`: 9 pass / 0 fail. |
+
+### Intentional behavior changes
+
+- All automation kinds now wear by their profile `wearPerNight` (`100/365`
+  condition points per working Night). The generator transfer switch, which
+  previously hard-coded `-1` per carried outage Night, now uses the same
+  published profile rate. This restores the documented one-year = one repair
+  cycle contract and removes the generator/anomaly wear mismatch.
+- The Night execution log no longer duplicates a rule's `power_unavailable`
+  refusal as a second `asset:<id>` row, nor a worn-out asset's
+  `no_execution_seam` as a second `no_enabled_rule` row.
+
+### Unrelated failures observed (not in this report's scope)
+
+- `tests/unit/automation-fixes-rules.test.ts` currently has 5 pass / 3 fail
+  because its fixture raises a dairy herd to 80 head past the 40-head housing
+  cap (`INVARIANT_VIOLATION: herd H-001 exceeds species housing cap (80 >
+  40)`). The failing tests are owned by a different audit fix and were not
+  modified here.

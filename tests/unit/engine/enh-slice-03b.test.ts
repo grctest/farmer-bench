@@ -11,6 +11,7 @@ import {
   requestEmergencyMicro,
   serviceDueTermLoans,
 } from '../../../src/farmbench/engine/finance.ts';
+import { closePeriod } from '../../../src/farmbench/engine/ledger.ts';
 import {
   LENDER_FILED_DOC_PREFIX,
   lenderLineLimitFundKey,
@@ -245,21 +246,22 @@ describe('period close and emergency micro disclosure', () => {
       postable: true,
     });
 
-    const closed = requireTool('close_period').invoke(opening, {});
-    expect(closed.code).toBe('OK');
-    const after = sheet.invoke(closed.state, {}).data as Record<
-      string,
-      unknown
-    >;
+    // The year seal lives on the ledger; a mid-year manual close is refused.
+    const refused = requireTool('close_period').invoke(opening, {});
+    expect(refused.code).toBe('PRECONDITION_FAILED');
+    const sealed = {
+      ...opening,
+      ledger: closePeriod(opening.ledger, opening.clock, 'Period close'),
+    };
+    const after = sheet.invoke(sealed, {}).data as Record<string, unknown>;
     const status = after['periodStatus'] as Record<string, unknown>;
     expect(status['closedPeriods']).toEqual([opening.clock.yearIndex]);
-    expect(status['closedAtTick']).toBe(
-      (closed.data as Record<string, unknown>)['closedAtTick'],
-    );
-    // The close is recorded per year; the closed tick itself is sealed, and
-    // postings resume once the clock advances past it.
+    expect(status['closedAtTick']).toBe(sealed.ledger.closedAtTick);
     expect(status['closed']).toBe(true);
     expect(status['postable']).toBe(false);
+    expect(requireTool('close_period').invoke(sealed, {}).code).toBe(
+      'ALREADY_CLOSED',
+    );
   });
 
   test('late emergency micro draws disclose a cross-year maturity', () => {

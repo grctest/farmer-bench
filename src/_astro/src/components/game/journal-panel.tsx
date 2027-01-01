@@ -22,10 +22,9 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
-import { toolCapabilityLabel } from '@/game/entity-label';
 import { orderAlerts } from '@/game/alert-order';
+import { toolCapabilityLabel } from '@/game/entity-label';
 import { asRecord, summaryOf } from '@/game/format.ts';
-import { toolLabel } from '@/game/tool-labels';
 import {
   explainCode,
   type JournalEntry,
@@ -35,6 +34,7 @@ import {
   linkedRecordsFromCalls,
   linkedRecordsFromText,
 } from '@/game/office-links';
+import { toolLabel } from '@/game/tool-labels';
 import { money, shortHash, titleCase } from '@/lib/format';
 
 // @lat: [[web-client#Web client#Components#Farm journal]]
@@ -486,7 +486,9 @@ function TurnsTab({
         </p>
       ) : entries.length > 10 ? (
         <div className="flex flex-wrap items-center gap-1 text-[10px] text-muted-foreground">
-          <span>Showing {showAll ? entries.length : 10} of {entries.length} turns.</span>
+          <span>
+            Showing {showAll ? entries.length : 10} of {entries.length} turns.
+          </span>
           <button
             type="button"
             onClick={() => setShowAll(!showAll)}
@@ -842,9 +844,7 @@ export function AlertsTab({
   // Critical work first, one row per event; the total below stays the
   // engine's count, not the de-duplicated length.
   const ordered = orderAlerts(alerts);
-  const zones = [
-    ...new Set(alerts.map(alertZone).filter(isDefined)),
-  ].sort();
+  const zones = [...new Set(alerts.map(alertZone).filter(isDefined))].sort();
   const matching =
     zoneFilter === 'all'
       ? ordered
@@ -954,7 +954,9 @@ export function AlertsTab({
             onClick={() => setShowAll(!showAll)}
             className="rounded border px-1.5 py-0.5 hover:bg-muted"
           >
-            {showAll ? `Show first ${ALERT_LIMIT}` : `Show all ${matching.length}`}
+            {showAll
+              ? `Show first ${ALERT_LIMIT}`
+              : `Show all ${matching.length}`}
           </button>
         ) : null}
         <span>

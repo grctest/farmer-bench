@@ -61,3 +61,69 @@ Evidence classes: `source-verified` (symbol resolved and caller chain traced), `
 
 - No 365-day (`--seed 1`) season run: capped at 6 simulated days because each `end_phase` tick is ~2–4 s and the audit budget does not permit 1,460 ticks.
 - `advanceDisposalCompounding` charge confirmed only via injected state (single day-1 death at day 5); no natural multi-week run.
+
+---
+
+## Post-implementation verification (2026-12-31)
+
+Re-verified against the fixed tree after the implementation pass. Commands and
+results (only narrow, touched checks were run):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-deadstock-versus-cull-farmer.test.ts` | 12 pass, 0 fail (F-01, F-02, F-03, F-04, F-06, F-07, F-08, F-09, F-11, F-13 regressions) |
+| `bun test tests/unit/dead-stock-v6-findings.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/chunk-t7-disposal.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/observation-alerts.test.ts tests/unit/engine/w6-livestock-environment.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts` | 9 pass, 0 fail (report 45 parity untouched) |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts` | 16 pass, 2 fail (both pre-existing unrelated grain-lot/parked-order cases; the disposal enablingTool test updated to `husbandry_task action:dispose` passes) |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail (`sell_spot.basis_cents_per_bu`, pre-existing) |
+| `bun test tests/unit/v6-livestock-sales.test.ts` | 20 pass, 1 fail (pre-existing vet-clearance case) |
+| `bun test tests/unit/engine/livestock-breeding-health.test.ts` | 23 pass, 3 fail (pre-existing cull-price / treatment-script cases) |
+| `bunx biome check <touched files>` | 0 errors; only pre-existing warnings/info in `care.ts`/`animal-care.ts` |
+| `bun prompt_results/agent-sales-readiness-v2/47-deadstock-versus-cull-farmer/probes/probe-deadstock-vs-cull.ts` | see output below |
+| `bun prompt_results/agent-sales-readiness-v2/47-deadstock-versus-cull-farmer/probes/probe-deadstock-cull-notices.ts` | see output below |
+
+### Re-run probe evidence (seed 1)
+
+`probe-deadstock-vs-cull.ts` now reports:
+
+- `AFTER_NIGHT` — death movement `MV-H-001-1` with `uncollected: 1`, `deadIndividuals: 0`.
+- `OBS_SALES_KEYS` now contains `disposal` and `culls` on the bounded observation.
+- `OBS_CARCASS_ALERTS` is populated **before** `manage_predation action=register`:
+  `{"id":"predation:dead-stock:H-001","requires":"husbandry_task action:dispose","deadlineHoursRemaining":9,"enablingTool":"husbandry_task"}`.
+- `SELL_WITH_UNDISPOSED_CARCASS` → `{"code":"DEADSTOCK_NOT_SALEABLE","cashDelta":0}` (was `OK` +128c).
+- `HUSBANDRY_DISPOSE_NO_DEATHS` → `{"code":"OK","disposalCode":"DISPOSAL_ROUTINE","cashDelta":0}` (was −7,500c).
+- `PRED_DISPOSE` → `costCents: 1800`, `uncollected: 0`.
+
+`probe-deadstock-cull-notices.ts` now reports:
+
+- `SALES_SLICES` — `boundedHasCulls: true` (and `disposal` included).
+- `GET_CULL_QUOTE` → `priceCentsPerHead: 63609, cullClass: "dairy_cow", enablingTool: "manage_livestock action:sell"`.
+- `CULL_SALE_MANAGE_LIVESTOCK` → `priceCentsPerHead: 124, netRevenueCents: 118`; `CULL_SALE_CULL_LIVESTOCK` → `priceCentsPerHead: 124, payoutCents: 120` (commission difference only; per-head parity holds).
+- `HUSBANDRY_DISPOSE_NO_DEATHS` → cash delta 0.
+- `STALE_PREVIEW` → `deadlineDays: 1.375` from the severity-scaled deadline (no longer the hard-coded 2).
+- `LATEST_DEATH_RESET` → `disposeCode: DISPOSAL_LATE`, `DISPOSAL_COMPOUND` notices present (oldest-death clock now accrues).
+
+> Note: the two original probes still contain a synthetic step that marks an
+> `individuals` row dead while leaving `head` unchanged. The current shared
+> tree's livestock invariant (`herd head must equal the living individual
+> rows`) rejects that hand-edited state before the sale gate runs
+> (`INVARIANT_VIOLATION`), so those specific probe steps no longer reach the
+> gate. This is not a deadstock-lens regression: the new regression test
+> `F-13` covers the scoped-deadstock reason with a valid state, and `F-01`
+> covers the live mortality path via the dispatcher.
+
+### F-16 status
+
+The 365-day fixed-seed season sweep is **Blocked** by the task budget (a
+365/730-day sweep is explicitly excluded from the verification allowed for this
+pass). The short-horizon seed-1 evidence above plus the targeted regression
+tests are the implemented verification.
+
+### Stale golden / reference note
+
+`SALES_SLICE_FLOOR` now pins `disposal` in addition to `culls`; bounded
+`get_observation` payloads change by the added slice. Golden/reference update
+commands were not run per task rules.

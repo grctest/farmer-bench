@@ -125,11 +125,11 @@ describe('overflow move carries the haul plan', () => {
 
 // @lat: [[unit-engine#Engine unit tests#lien-lock mechanism]]
 describe('lien-lock mechanism', () => {
-  test('memo only, with rationale', () => {
+  test('memo only at automatic settlement, enforced at sale tools', () => {
     expect(LIEN_LOCK_MODE).toBe('memo_only');
     const lock = describeLienLock();
     expect(lock.mode).toBe('memo_only');
-    expect(lock.enforced).toBe(false);
+    expect(lock.enforced).toBe(true);
     expect(lock.rationale.length).toBeGreaterThan(0);
   });
 });

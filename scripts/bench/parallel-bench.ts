@@ -13,6 +13,11 @@
  */
 import { uniform } from '../../src/farmbench/core/rng.ts';
 import {
+  allocFieldGrid,
+  fieldRollup,
+  zoneMean,
+} from '../../src/farmbench/engine/spatial/layers.ts';
+import {
   checksumScalar,
   gridShardSum,
   hashF32,
@@ -23,6 +28,13 @@ import {
   estimateGridMB,
 } from '../../src/farmbench/engine/spatial/parallel/lod.ts';
 import { nightCloseSync } from '../../src/farmbench/engine/spatial/parallel/pool.ts';
+import {
+  cachedFieldRollup,
+  cachedZoneMean,
+  createRollupCache,
+  markRollupDirty,
+  rollupCacheStats,
+} from '../../src/farmbench/engine/spatial/parallel/rollup-cache.ts';
 import {
   planGridShards,
   planHerdShards,
@@ -313,6 +325,106 @@ for (const cellM of [1, 5, 10] as const) {
   }
 }
 
+// --- roll-up cache warm -> bump -> re-read coherence ---
+const rollupCoherence = (() => {
+  const field = allocFieldGrid('bench-field', 4, 4, 1, {
+    nitrogenKgHa: 10,
+    phosphorusKgHa: 5,
+    potassiumKgHa: 5,
+    ph: 7,
+    organicMatterPct: 3,
+    moistureMm: 20,
+    fieldCapacityMm: 30,
+    wiltingPointMm: 10,
+  });
+  const left = [{ startRow: 0, startCol: 0, rows: 4, cols: 2 }];
+  const right = [{ startRow: 0, startCol: 2, rows: 4, cols: 2 }];
+  for (
+    let cellIndex = 0;
+    cellIndex < field.layers.nitrogenKgHa.length;
+    cellIndex += 1
+  ) {
+    field.layers.nitrogenKgHa[cellIndex] = 10 + cellIndex;
+  }
+  const cache = createRollupCache('bench-rollup');
+  const freshBefore = zoneMean(field, 'nitrogenKgHa', left);
+  const firstRead = cachedZoneMean(
+    cache,
+    field,
+    'nitrogenKgHa',
+    'z-left',
+    left,
+  );
+  const secondRead = cachedZoneMean(
+    cache,
+    field,
+    'nitrogenKgHa',
+    'z-left',
+    left,
+  );
+  const warm = rollupCacheStats(cache);
+  // Mutate the raster without bumping: the memo must still serve the old mean
+  // and the recompute must differ, proving invalidation is load-bearing.
+  field.layers.nitrogenKgHa[0] = (field.layers.nitrogenKgHa[0] ?? 0) + 1000;
+  const freshAfter = zoneMean(field, 'nitrogenKgHa', left);
+  const staleRead = cachedZoneMean(
+    cache,
+    field,
+    'nitrogenKgHa',
+    'z-left',
+    left,
+  );
+  markRollupDirty(cache, 'bench-bump');
+  const recomputed = cachedZoneMean(
+    cache,
+    field,
+    'nitrogenKgHa',
+    'z-left',
+    left,
+  );
+  const bumped = rollupCacheStats(cache);
+  const zones = [
+    { zoneId: 'z-left', acres: 1, strips: left },
+    { zoneId: 'z-right', acres: 3, strips: right },
+  ] as const;
+  const fieldRollupCached = cachedFieldRollup(
+    cache,
+    field,
+    'nitrogenKgHa',
+    zones,
+  );
+  const fieldRollupFresh = fieldRollup(
+    [
+      zoneMean(field, 'nitrogenKgHa', left),
+      zoneMean(field, 'nitrogenKgHa', right),
+    ],
+    [1, 3],
+  );
+  const coherent =
+    firstRead === freshBefore &&
+    secondRead === freshBefore &&
+    warm.hits === 1 &&
+    warm.misses === 1 &&
+    staleRead === freshBefore &&
+    freshAfter !== freshBefore &&
+    recomputed === freshAfter &&
+    bumped.version === warm.version + 1 &&
+    fieldRollupCached === fieldRollupFresh;
+  return {
+    coherent,
+    warm: { version: warm.version, hits: warm.hits, misses: warm.misses },
+    afterBump: {
+      version: bumped.version,
+      hits: bumped.hits,
+      misses: bumped.misses,
+      staleEntries: bumped.staleEntries,
+      lastBumpReason: bumped.lastBumpReason,
+    },
+    coherentReread: recomputed === freshAfter,
+    fieldRollupMatchesFresh: fieldRollupCached === fieldRollupFresh,
+  };
+})();
+
 // --- budgets ---
 const realismP95 = perWorker['0']?.ms.p95 ?? 0;
 const budgetsMet = {
@@ -336,6 +448,7 @@ const result = {
     referenceValue: checksumScalar(referenceValue),
     referenceHash,
   },
+  rollupCache: rollupCoherence,
   perWorker,
   profileTop: top10,
   scaling,
@@ -383,6 +496,9 @@ for (const scalingRow of scaling)
 console.log(
   `budgets: realism p95 ${realismP95.toFixed(3)}ms <= 500: ${budgetsMet.realismMet}; determinism: ${identical}`,
 );
+console.log(
+  `rollup cache coherence (warm v${rollupCoherence.warm.version} -> bump v${rollupCoherence.afterBump.version}, reread coherent): ${rollupCoherence.coherent}`,
+);
 
 await Bun.write(jsonPath, `${JSON.stringify(result, null, 2)}\n`);
 console.log(`wrote ${jsonPath}`);
@@ -401,6 +517,8 @@ console.log(
 if (gate) {
   const failures: string[] = [];
   if (!identical) failures.push('worker counts disagree');
+  if (!rollupCoherence.coherent)
+    failures.push('rollup cache warm/bump/reread incoherent');
   if (!budgetsMet.realismMet)
     failures.push(`realism p95 ${realismP95.toFixed(3)}ms > 500ms`);
   if (failures.length > 0) {

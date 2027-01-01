@@ -78,6 +78,9 @@ export const COMPLIANCE_FILING_REQUIREMENTS: readonly ComplianceFilingRequiremen
     {
       id: 'prevented_planting_notice',
       name: 'Prevented-planting notice',
+      // RMA 72-hour notice: due three days after the prevented-planting
+      // application day `claim_prevented_planting` records.
+      dueDaysAfterApplication: 3,
       dailyPenaltyCents: 0,
       penaltyCapCents: 0,
       reputationHit: -3,

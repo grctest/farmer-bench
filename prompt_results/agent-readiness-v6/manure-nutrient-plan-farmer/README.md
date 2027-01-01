@@ -3,7 +3,9 @@
 Audit of FarmBench agentic readiness for one narrow strategy: a large-herd manure
 manager whose edge is compliance plus fertility, over a fix-seed 365-day season.
 Re-derived from current source on 2026-12-29 against `prompts/scenario-prompts/52-manure-nutrient-plan-farmer.md`.
-No source, test, catalog, config or `lat.md/` file was modified; `prior/` and `probes/` were left untouched.
+No source, test, catalog, config or `lat.md/` file was modified during that original
+audit pass; `prior/` and `probes/` were left untouched. The post-remediation section
+below records the 2026-12-31 implementation.
 
 ## Audit record
 
@@ -13,7 +15,28 @@ No source, test, catalog, config or `lat.md/` file was modified; `prior/` and `p
 - Active domains at opening: `farm`, `livestock`, `machinery`, `storage`, `extendedSystems` (`src/farmbench/engine/active-domains.ts#activeDomains`); `manure` becomes active only after an MMP is filed.
 - Horizon: 365 crop-year days (clock `yearIndex = 0`, days 1–365) — the annual MMP anniversary falls outside a single 365-day season.
 
-## Verdict
+## Verdict (current, post-remediation 2026-12-31)
+
+**Fully functional** — all 14 open findings (F-01..F-14) are implemented at the
+root cause and verified with targeted unit tests and Biome checks.
+
+- Technical support: **fully functional** — the manure compliance and nutrient-return
+  loop now has a reachable snow-covered winter ban, a compliant opening field,
+  enforcement for an unfiled initial MMP, disposal-safe overflow marks, a
+  time-basis storage-to-AU conversion, single-counted compost nitrogen, deadline
+  rows for MMP and construction review, a single construction threshold source,
+  and full status/apply settlement detail.
+- Economic result: **source-verified accounting; fixed-seed 365-day profitability
+  probe not run** — unit-verified fixes do not claim seed-1 profitability.
+  Costs, prices and NAV buckets remain traced in [stage-7-profit.md](stage-7-profit.md).
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the per-finding
+Implementation status table and [verification.md](verification.md) for exact
+commands and results.
+
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The original audit verdict and evidence are preserved below unchanged.
 
 **Partially functional** — source-only verification. The core manure compliance and
 nutrient-return loop is wired end-to-end (registry → dispatcher → engine → Night →
@@ -49,9 +72,11 @@ observability paths are broken or misleading.
 - `runtime-probed` — a fixed-seed dispatcher invocation. **None in this pass.**
 - `historical` — an earlier audit or prompt note. Used only to name prior finding ids; never to establish current status.
 
-Post-remediation notes resolved in current source: **MF-04** (`manureOverflowMarks` episode
-guard in `advanceManureStorageNight`), **MF-06** (`manureStorageAnimalUnits` feeding
-`manureManagementStatus`), **MF-07** (`applyFinishedCompost` routing through
-`applySoilAmendment`). Still open: **MF-01** (status/enforcement grace-window mismatch)
-and **MF-03** (generic `daysLate` fallback — now unreachable dead code, reported as F-11).
+Original audit post-remediation notes (2026-12-29, preserved): **MF-04**
+(`manureOverflowMarks` episode guard in `advanceManureStorageNight`), **MF-06**
+(`manureStorageAnimalUnits` feeding `manureManagementStatus`), **MF-07**
+(`applyFinishedCompost` routing through `applySoilAmendment`). Then still open:
+**MF-01** (status/enforcement grace-window mismatch) and **MF-03** (generic
+`daysLate` fallback — now unreachable dead code, reported as F-11). All are
+resolved in the current post-remediation state above.
 

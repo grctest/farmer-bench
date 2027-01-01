@@ -97,3 +97,66 @@ All 8 primary `lat.md` documents named by the prompt exist and were read, plus t
 | Determinism (same seed) | pass (`runtime-probed` + `test-verified`) |
 | Pinned golden comparability | **fail** (F1) |
 | Legacy unit expectations | **fail** (F2) |
+
+## Implementation verification (2026-12-31)
+
+Re-run after the implementation pass on the current tree. Only narrow, per-file
+checks were run (no full suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/zone-persistence.test.ts` | **13 pass, 0 fail** (75 expects) — F2 |
+| `bun test tests/unit/w1-run-config-detail.test.ts` | **8 pass, 0 fail** (23 expects) — F3/F4 |
+| `bun test tests/unit/engine/tick-completeness.test.ts -t "assertSameSystemSet rejects missing and extra systems"` | **1 pass, 0 fail** — F7 |
+| `bun test tests/unit/engine/tick-completeness.test.ts -t "runTick requires an expected set for a non-empty system set"` | **1 pass, 0 fail** — F7 |
+| `bun test tests/unit/engine/work-orders-zones.test.ts` | **24 pass, 0 fail** (151 expects) — F5 |
+| `bun test tests/unit/engine/livestock-cohorts.test.ts -t "animalIds cap and pagination hold"` | **1 pass, 0 fail** — F6 |
+| `bun test tests/golden/noop-run.test.ts` | **0 pass, 1 fail** — F1 still blocked (see below) |
+| `bunx biome check <8 touched files>` | **0 errors**, 9 pre-existing warnings |
+| `bun run lat check` | ran after `lat.md` edits; the new `defaultCoverageCellM` links resolve, remaining errors are pre-existing in unrelated files (e.g. `spatial-nutrients-spray-health.ts` broken links, `lat.md/tests/unit-engine.md` paragraph length) |
+
+### F5 probe (`/tmp/probe_f5.ts`, `/tmp/probe_f5c.ts`)
+
+- `defaultCoverageCellM(40, 1)` → `5`; `defaultCoverageCellM(20, 1)` → `1`;
+  `defaultCoverageCellM(40, 10)` → `10`.
+- `createOperationWorkOrder(state, 'till', { fieldId: 'F-001', zoneId: 'Z-01' })`
+  → `OK`, stored `coverage.cellM === 1` (1 m mask reachable on the 40-acre
+  opening field for a zone-scoped order).
+- `createOperationWorkOrder(state, 'till', { fieldId: 'F-001', zones: ['Z-01','Z-02'] })`
+  → `OK`, stored `coverage.cellM === 5`; advancing 20 ac yields
+  `maskDetail: 'full'` (not `'cell-cap'`).
+- An explicit `cellM: 1` request on 40 acres still returns a null mask grid and
+  keeps the `cell-cap` fallback (existing test unchanged).
+
+### F3/F4 probe (`/tmp/probe_f3f4.ts`)
+
+- `resolveRunConfig(catalog, { livestockDetail: 'herd' }).livestock` →
+  `{"detail":"herd"}`.
+- `resolveRunConfig(catalog, { spatial: { zonesEnabled: false, gridEnabled: false } }).spatial`
+  → `{"cellM":1,"zonesEnabled":true,"gridEnabled":true}`.
+- `resolveSpatialConfig({ zonesEnabled: false, gridEnabled: false })` →
+  `{"cellM":1,"zonesEnabled":true,"gridEnabled":true}`.
+
+### F1 golden re-check
+
+- `bun test tests/golden/noop-run.test.ts` → expected canary `catalogHash`
+  `f213f8c1d8f70d478a45148bbfa30962eb789462764ca5d73968f6c915e0dbd4`, received
+  `2a2c304f6042ae9cca69f679b5ca5eeae1395e6e6196104823249409d305b5a2`
+  (`tests/golden/noop-run.test.ts:26`).
+- `CHANGELOG.md` (Unreleased) states golden canaries and reference artifacts
+  still need regeneration after the remediation waves. Golden regeneration is
+  prohibited for this task, and catalog sources continued to change during this
+  pass, so F1 is recorded as Blocked.
+
+### Known pre-existing failures observed in passed-over files (not caused by this change)
+
+- `bun test tests/unit/engine/tick-completeness.test.ts` (whole file): 2
+  unrelated failures from `TypeError: state contains duplicate parcel IDs` in
+  `endPhase`; the F7-targeted tests pass in isolation.
+- `bun test tests/unit/engine/livestock-cohorts.test.ts` (whole file): 1
+  unrelated SCC-value failure (`herd detail tick is legacy-identical at the herd
+  level`, scc 830 vs 115); the F6-targeted test passes in isolation.
+- `bun test tests/unit/runner/agent-i-observability.test.ts -t "isolate sick pen"`:
+  limit-26 rejection now returns `VALIDATION_ERROR` from the tool schema
+  (`maximum: 25`) instead of the handler's `BATCH_TOO_LARGE`; unrelated to the
+  `ANIMAL_PAGE_LIMIT` constant change.

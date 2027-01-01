@@ -89,3 +89,34 @@ All non-test Markdown files directly under `lat.md/` were read (excluding `lat.m
 - Findings recorded: 13 (2 Critical, 5 High, 3 Medium, 3 Low).
 - Runtime probe: not performed. No profitability claim, no fixed-seed terminal result, no `bun test` or check chain.
 - Files written: this report only under `prompt_results/agent-readiness-v6/seed-production-farmer/`; `src/`, `tests/`, catalogs, config, `lat.md/` and any `prior/` or `probes/` folders were left untouched.
+
+## Post-remediation verification (2026-12-31)
+
+Commands run against the current working tree (each wrapped in a 180 s timeout; no full-suite or directory-wide sweep):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/agent-readiness-v6-seed-production-farmer.test.ts` | **pass** — 8 tests, 22 assertions (SP-C1 positive/negative, SP-01 once-key, SP-03 fail-closed, SP-06 refuge, SP-10 schema, SP-12 scenario+lens) |
+| `bun test tests/unit/engine/wave2-input-relicense.test.ts` | **pass** — 1 test (camelCase `seedLotId` accepted by `relicense_seed` schema) |
+| `bun test tests/unit/engine/ip-identity-state-gates.test.ts` | **pass** — 8 tests (sample_lot identity gates, refuge fail-closed, saved-seed fine, seed-order refuge/audit persistence) |
+| `bun test tests/unit/engine/specialty-input-depth.test.ts` | **pass** — 10 tests (programme docs, seed-order deposit/cancel/refuge) |
+| `bun test tests/unit/agent-readiness-v6-identity-preserved-contract-grain-farmer.test.ts` | **pass** — 9 tests (includes F25-10 saved-seed quality/licence rejection and F25-07 relicense idempotency) |
+| `bun test tests/unit/engine/ip-identity-preserved-settlement.test.ts` | 17 pass / 1 fail — the single failure is an unrelated pre-existing `plant_field` schema alias gap (`operator` not admitted; test passes `operator: 'W-owner'`); the cleanout, identity-gate, 40¢ feed-diversion, isolation-unknown-id and precision tests all pass |
+| `bun test tests/unit/engine/scheduler-gate.test.ts -t "planting activation enforces"` | **pass** — 1 test (caller saved-seed flags now echoed as `ignoredArgs`, persisted lot still gates) |
+| `bunx biome check` on all touched source and test files | **clean for changed files** (pre-existing `noShadow` warnings remain elsewhere in large files) |
+
+Summary of post-remediation state:
+
+- SP-C1: `condition_seed_lot` + `sell_seed` implemented; positive conditioning/sale, contaminated `SEED_DISPOSAL`, and unconditioned refusal all pass.
+- SP-C2: cleanout evidence via `clean_implement` and machinery state; existing cleanout tests pass.
+- SP-01: per-lot once-key fine and caller-flag echo verified.
+- SP-03: `seedSkuGateForContract` fails closed (`UNKNOWN_CONTRACT`) verified.
+- SP-04: seed-chain snapshot survives a consumed seed lot (positive conditioning test).
+- SP-05: saved-seed purity/licence claims rejected; engine clamps saved germination/vigour.
+- SP-06: refuge requirement and shortfall gates fire for `ip_corn`.
+- SP-07: relicense is idempotent and clears the settlement audit flag.
+- SP-08: fail-closed premium rejection and explicit feed-diversion 40¢/bu discount both verified.
+- SP-09: `record_isolation` rejects unknown targets.
+- SP-10: `relicense_seed` schema admits `seedLotId`.
+- SP-11: field advisory names `condition_seed_lot`/`sell_seed` enabling tools.
+- SP-12: `seed-production-year` scenario and `v6-seed-production-farmer` lens published.

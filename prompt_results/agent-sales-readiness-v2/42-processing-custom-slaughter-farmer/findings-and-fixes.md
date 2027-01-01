@@ -2,6 +2,23 @@
 
 Severity-ranked findings for `prompts/sales-prompts/42-processing-custom-slaughter-farmer.md`, from source tracing plus fixed-seed `--seed 1` dispatcher probes in `probes-current/`.
 
+## Implementation status (2026-12-31)
+
+All ten findings are implemented and verified. Regression suite: `tests/unit/engine/agent-sales-readiness-v2-processing-custom-slaughter.test.ts` (13 pass / 0 fail).
+
+| Id | Status | Files / symbols changed | Evidence |
+|---|---|---|---|
+| F-01 | Implemented and verified | `tools/registry/markets.ts#send_to_processing` (pickup-day ledger key, pickup-day capacity) | F-01 pickup-day slot test; probe day-2 send → `NO_DELIVERY_SLOT` |
+| F-02 | Implemented and verified | `market-sales`/`markets.ts` refusal payloads (`enablingTool: gate.enablingTool`, `IMMATURE_BATCH` bounds) | F-02 refusal tests |
+| F-03 | Implemented and verified | `markets.ts`, `registry-livestock-depth.ts` (`enablingTool`, `nextSlotDay`) | F-03 tests; probe-acceptance-weight |
+| F-04 | Implemented and verified | `engine/observe.ts`, `observe-views.ts`, `observe-views-slices.ts` (processing slice, `processorQuoteForHerd`, `carcassGradeForHerd`, standing) | F-04 observation test |
+| F-05 | Implemented and verified | `markets.ts#get_processor_queue` (`state.scheduled` projection, `bookedByPickupDay`, `nextSlotDay`, `usedToday`) | F-05 queue test |
+| F-06 | Implemented and verified | `markets.ts#send_to_processing` (`appliedPayoutMultiplier`) | F-06 response test |
+| F-07 | Implemented and verified | `markets.ts#process_livestock` (passes `requestedHead`/`bookedHead`/`dailyCapacityHead`) | F-07 capacity-gate test |
+| F-08 | Implemented and verified | `registry-livestock-depth.ts` (`NOT_READY`/`IMMATURE_BATCH` include `minWeightKg`/`maxWeightKg`) | F-08 test |
+| F-09 | Implemented and verified | `engine/livestock-husbandry.ts`, `livestock-sale-gate.ts` (`arrivalStandstillBlockedHead`, `saleableAnimalIds`, cohort scoping) | F-09 top-up cohort tests |
+| F-10 | Implemented and verified | `engine/livestock-processing.ts#processorCapacityForState` (slot-ledger sum, legacy fallback) | F-10 test |
+
 | Id | Severity | Finding | Fix |
 |---|---|---|---|
 | F-01 | High | Slot ledger is keyed on the request day, so pickup-day capacity never binds | Key `processorSlotLedgerKey` on `slot.slotDay` in `markets.ts` |

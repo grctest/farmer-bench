@@ -72,4 +72,25 @@ All present: `automation-assets.ts`, `automation-effects.ts`, `automation.ts`, `
 
 - Anchors checked: 25; missing: 0.
 - Zero-caller helpers among the named ones: 0 (all three have non-test live callers).
-- Runtime behaviour: **not re-probed**.
+- Runtime behaviour: **not re-probed** (audit date 2026-12-28).
+
+## 8. Post-implementation verification (2026-12-31)
+
+All commands were run from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/automation-ventilation-controller.test.ts` | PASS (6 tests, 0 fail) |
+| `bun test tests/unit/entity-readiness/automation-ventilation-controller.test.ts tests/unit/engine/automation-effects-model.test.ts` | PASS (14 tests, 0 fail) |
+| `bunx biome check tests/unit/entity-readiness/automation-ventilation-controller.test.ts` | PASS (0 errors) |
+| `bunx biome check src/farmbench/tools/registry/operations.ts` | PASS (0 errors) |
+| `bun prompt_results/entity-readiness/automation/ventilation-controller/probes/probe-ventilation-year.ts` | PASS (365-night fixed-seed probe; 40 applied frost Nights; health 80 → 100; condition 89.04; invariants PASS; resale 1,602,740¢) |
+
+The probe output is stored at `probes/probe-ventilation-year.out`. The regression test covers:
+
+- F-V1 positive: applied `frost_heater` Night appears in `get_automation_status.lastNight` and per-asset `lastRun`.
+- F-V1 negative: unbound/disabled rule reports `applied: false`, not a fabricated success.
+- Purchase scale gate with the opening 60-head herd and single 1,800,000¢ debit.
+- Outage with insufficient backup returns `power_unavailable` and leaves health unchanged.
+- Worn-out controller stops executing and `service_automation` restores it for 120,000¢.
+- Resale removes the asset and posts condition-scaled proceeds.

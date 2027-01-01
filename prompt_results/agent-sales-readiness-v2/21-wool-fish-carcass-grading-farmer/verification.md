@@ -92,3 +92,42 @@ FISH_STATUS_GRADE {"grade":null,"healthPct":60}
 
 - Evidence classes: `source-verified` (file/symbol + live-caller trace) and `runtime-probed` (fixed seed `1` dispatcher probes above).
 - No `src/`, test, catalog, config or `lat.md/` files were modified; only the report files in `prompt_results/agent-sales-readiness-v2/21-wool-fish-carcass-grading-farmer/` were replaced.
+
+## Post-fix verification (2026-12-30)
+
+### Targeted tests (all passed)
+
+| Command | Result |
+|---|---|
+| `timeout 300 bun test tests/unit/engine/agent-sales-readiness-v2-wool-fish-carcass.test.ts` | 14 pass, 0 fail |
+| `timeout 300 bun test tests/unit/entity-readiness/animals-swine.test.ts tests/unit/engine/enh-herd-detail-view.test.ts tests/unit/r59-agent3-wool-value.test.ts` | 40 pass, 0 fail |
+| `timeout 300 bun test tests/unit/entity-readiness/animals-fish-pond.test.ts tests/unit/v6-aquaculture-implementation.test.ts` | 47 pass, 0 fail |
+| `timeout 300 bun test tests/unit/w2-processing.test.ts tests/unit/engine/livestock-depth-e.test.ts tests/unit/wire-canonical-helpers.test.ts` | 40 pass, 0 fail |
+| `timeout 300 bun test tests/unit/observation-completeness-sales.test.ts tests/unit/engine/sales-grade-haircut-readiness.test.ts` | 15 pass, 0 fail |
+| `timeout 300 bun test tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts tests/unit/engine/enh-sheep-shear.test.ts` | 13 pass, 0 fail |
+| `timeout 300 bun test tests/unit/catalog/loader.test.ts` | 9 pass, 0 fail |
+| `timeout 120 bun test tests/unit/engine/animal-enterprises-fish-grade.test.ts` | 4 pass, 0 fail |
+| `timeout 180 bunx tsc --noEmit -p tsconfig.scoped.json` | exit 0, no diagnostics |
+| `timeout 120 bunx biome check <touched files>` | no errors (13 pre-existing warnings/info) |
+
+### Fixed-seed probes rerun against the fixed code
+
+| Probe | Key post-fix observations |
+|---|---|
+| `/tmp/probe21-wool.ts` (`--seed 1`) | `SALEABLE` wool row: `base=113`, `net=102`, `enablingTool=sell_product`; herd wool readout: `grade=B`, `priceCentsPerLb=102`, `clipValueCents=40680`, `clipLotId=WOOL-0-H-002`, `clipBasis=clip-lot` |
+| `/tmp/probe21-fish.ts` (`--seed 1`) | fish status pond has `grade=A` (and `gradeBasis=persisted-state`), `economics.gradeHealthThresholds=[{A,85},{B,70}]`, `readiness` block present; observation `OBS_FISH base=500 net=550 tool=sell_fish`; `sell_fish` with price args → `VALIDATION_ERROR`; `sell_product fish` → `VALIDATION_ERROR` with `redirect:["sell_fish"]` |
+| `/tmp/probe21-sheep2.ts` (`--seed 1`) | 5 × 60 kg sheep `send_to_processing` → `OK`, `payoutBasis="lamb at 50% dressing per head (A)"`, `basePayoutCents=59580`; unweighed swine → `VALIDATION_ERROR` with `enablingTool="manage_herd_work action=schedule kind=weigh"` |
+| `/tmp/probe21-direct.ts` (`--seed 1`) | direct tool invocations confirm sheep carcass basis, fish status `grade=C` at health 60, thresholds, and the readiness block |
+| `/tmp/probe21-timing.ts` (`--seed 1`, grid disabled) | boot 919 ms; 4 ticks = 19,601 ms; projected 1,460 ticks ≈ 7,154,191 ms (≈2 h) — F-04 remains compute-blocked |
+
+### Behavior-change notes
+
+- Animal-product `saleableLots` quotes now use the same authority as the sale handler (catalog livestock base × grade multiplier; fish provisional price × fish multiplier), with correct enabling tools.
+- Sheep `send_to_processing` now prices on the shared lamb 50%-dressing carcass basis, matching `process_livestock`.
+- Fish status now publishes the persisted-health grade and the four fish-loop prerequisites.
+- Processor weight handling is explicitly accept/reject-only; the unreachable penalty was removed.
+- Wool herd readout reports the unsold clip lot until it is sold; if no lot remains it keeps the next-clip projection and labels `clipBasis: "next-clip"`.
+
+### Not run / environment-limited
+
+- No full 365-day (1,460-tick) fixed-seed season: measured one day at 19.6 s (grid off), projecting ≈2 h; long sweeps are excluded by the bounded-run instruction. See F-04 above for the exact command and evidence.

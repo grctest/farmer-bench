@@ -160,7 +160,12 @@ describe('market-channel read model mirrors the sale path', () => {
     const channel = directCappedChannel();
     const capacity = channel.daily_capacity_units ?? 0;
     const saleUnit = channelSaleUnit(channel, '*');
-    const counterKey = directSalesCounterKey(channel.id, '*', saleUnit);
+    // The writer stores the day-scoped key the reader now reads.
+    const counterKey = `${directSalesCounterKey(
+      channel.id,
+      '*',
+      saleUnit,
+    )}:${state.clock.yearIndex}:${state.clock.day}`;
 
     const stale = channelRow(
       withSalePaths(state, {
@@ -197,16 +202,31 @@ describe('market-channel read model mirrors the sale path', () => {
   });
 
   test('NEW-02 an uncapped channel reports null capacity, not zero', () => {
-    const uncapped = requireCatalog().markets.channels.find(
-      (candidate) =>
-        candidate.channel_type === 'direct' &&
-        candidate.daily_capacity_units === undefined,
-    );
-    expect(uncapped).toBeDefined();
-    if (uncapped === undefined) return;
-    const row = channelRow(baseState(), uncapped.id);
-    expect(row.capacity).toBeNull();
-    expect(row.remainingCapacity).toBeNull();
+    const uncappedChannel = {
+      ...requireCatalog().markets.channels.find(
+        (candidate) => candidate.channel_type === 'direct',
+      )!,
+      id: 'direct_uncapped_fixture',
+      daily_capacity_units: undefined,
+    };
+    const customCatalog = {
+      ...requireCatalog(),
+      markets: {
+        ...requireCatalog().markets,
+        channels: [...requireCatalog().markets.channels, uncappedChannel],
+      },
+    };
+    const entry = findTool('get_market_channels');
+    if (entry === undefined) throw new Error('get_market_channels missing');
+    const row = (
+      entry.invoke(
+        baseState(),
+        {},
+        { catalog: customCatalog, seed: 'slice-25' },
+      ).data as { channels: readonly ChannelRow[] }
+    ).channels.find((candidate) => candidate.id === 'direct_uncapped_fixture');
+    expect(row?.capacity).toBeNull();
+    expect(row?.remainingCapacity).toBeNull();
 
     const capped = channelRow(
       withSalePaths(baseState(), { directSales: {} }),
@@ -254,6 +274,9 @@ describe('market-channel read model mirrors the sale path', () => {
       acres: 10,
       feeCents: 800,
       recordCount: 1,
+      // A certified claim only satisfies the gate when its annual record
+      // carries dated field evidence, matching the sale path.
+      records: [{ fieldId: 'F-001', day: 1, yearIndex: 0, kind: 'field_work' }],
     };
     const withApplication = (
       next: CertificationApplicationState,

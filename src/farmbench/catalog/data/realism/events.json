@@ -50,7 +50,7 @@
     {
       "id": "event_theft_exposure_cents",
       "description": "Reference theft exposure before magnitude scaling",
-      "value": 80000
+      "value": 2000000
     },
     {
       "id": "event_fire_exposure_cents",

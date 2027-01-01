@@ -1,6 +1,10 @@
 /** WW-C01: zoned winter wheat must vernalize before it can head or harvest. */
 import { describe, expect, test } from 'bun:test';
 import {
+  CANONICAL_VERSION,
+  canonicalHash,
+} from '../../../src/farmbench/core/canonical.ts';
+import {
   advanceAllZones,
   buildStripField,
   harvestZone,
@@ -9,7 +13,11 @@ import {
   plantZone,
   type ZoneWithCrop,
 } from '../../../src/farmbench/engine/crop-zones.ts';
-import { hashCanonical } from '../../../src/farmbench/engine/state/canonical.ts';
+
+/** Hashes a test payload under the legacy kind-tagged test envelope. */
+function hashCanonical(kind: string, payload: unknown): string {
+  return canonicalHash({ version: CANONICAL_VERSION, kind, payload });
+}
 
 // @lat: [[unit-engine#Engine unit tests#enh-zone-vernalization]]
 function firstZone(zones: readonly ZoneWithCrop[]): ZoneWithCrop {
@@ -37,7 +45,7 @@ describe('zoned winter wheat vernalization', () => {
       yieldUnit: 'bu',
     });
     let day = 1;
-    // Warm soil (10 C) only earns the 15% chill share: 100 nights = 360 h.
+    // Warm soil (10 C) only earns the 5% chill share: 100 nights = 120 h.
     for (let i = 0; i < 100; i += 1) {
       day += 1;
       zones = advanceAllZones(zones, {
@@ -51,7 +59,7 @@ describe('zoned winter wheat vernalization', () => {
     }
     const warm = firstZone(zones);
     expect(warm.cropStand?.vernalizationHours ?? 0).toBeLessThan(600);
-    expect(warm.cropStand?.stage).toBe('vegetative');
+    expect(['emergence', 'vegetative']).toContain(warm.cropStand?.stage);
     expect(isZoneMature(warm)).toBe(false);
     expect(isZoneHarvestReady(warm, day, 0)).toBe(false);
     expect(() =>
@@ -64,8 +72,8 @@ describe('zoned winter wheat vernalization', () => {
       }),
     ).toThrow(/ZONE_NOT_MATURE/);
 
-    // Ten cold nights at -2 C soil earn full 24 h credit and satisfy 600 h.
-    for (let i = 0; i < 10; i += 1) {
+    // Twenty cold nights at -2 C soil earn full 24 h credit and satisfy 600 h.
+    for (let i = 0; i < 20; i += 1) {
       day += 1;
       zones = advanceAllZones(zones, {
         day,

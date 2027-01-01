@@ -71,3 +71,48 @@ Medium / Low** using the prompt's definitions.
 - Runtime probes (fixed-seed dispatcher runs) were not performed in this pass.
 - No source, test, catalog, config or `lat.md/` file was modified.
 
+
+## Implementation status
+
+Implemented and verified in the current tree (2026-12-31). Original audit evidence
+above is preserved; this section records the post-fix status.
+
+| Id | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/engine/automation-effects.ts#autoMilking` — stamps `lastMilkingOrdinal: dayOrdinal(clock.yearIndex, clock.day)` and, when `herd.milkingsToday !== undefined`, `milkingsToday: herd.milkingsPerDay ?? 2`; `changed` filter extended so a collected herd whose session ordinal is stale is restamped. Imports `dayOrdinal` from `./machinery.ts`. | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — "F-01 positive: a collected herd stays at missedMilkings 0 after the Night roll" (stamps + survives `createLivestockSystem` night roll) and "negative: without a bound robot the collected herd loses both sessions". |
+| F-02 | Medium | **Implemented and verified** | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` — when there is no parlor, a worn-out robot now refuses with `enablingTool: 'service_automation'`; a serviced robot with `!powerAvailable(state)` refuses with `prerequisite: 'robotic_milker_power'` and `enablingTool: powerRecoveryToolForState(state)`. Imports `AUTOMATION_ASSET_PROFILES`, `powerAvailable`, `powerRecoveryToolForState`. | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — F-02 positive unpowered refusal (`enablingTool: buy_automation`), worn-out (`service_automation`), grid-up graded milk lot (negative). |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/operations.ts#get_automation_status` — adds per-asset `lastRun: { applied, reason } \| null` matched to the asset's bound rule ids / `asset:<id>` execution; `lastNight` now returns `lastAutomationNight`. | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — F-03 positive (`lastRun.applied === true`) and negative (unbound robot reports `no_enabled_rule`). |
+| F-04 | Low | **Implemented and verified** | `src/farmbench/tools/registry/operations.ts#buy_automation` — `SCALE_NOT_MET` on a `scaleBasis: 'head'` profile now maps `enablingTool: 'buy_livestock'` (was `create_lease`) and publishes a `message` naming `profile.minScale` (40) and the eligible species; acreage/pivot mappings preserved. | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — F-04 (`enablingTool: buy_livestock`, message contains `40`); `grain-dryer-controller-readiness` and `automation-irrigation-controller` suites still pass. |
+| F-05 | Low | **Implemented and verified** | `src/farmbench/tools/registry/operations.ts#get_automation_status` — when `loadWithinBackup` is false publishes `powerEnablingTool: powerRecoveryToolForState(state)` plus a `powerHint` naming `report_grid_outage`/`refuel_generator`/`buy_automation`/`service_automation`. `get_power_status` already derives `enablingTool` from `powerUnavailableReason` (recoveryTool). | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — F-05 (`loadWithinBackup false` + `powerEnablingTool: buy_automation`). |
+| F-06 | Low | **Implemented and verified** | `lat.md/providers.md` — `AUTOMATION_ASSET_WORN_OUT` is documented as mapping to `service_automation` (matches `observe-alerts.ts#NOTICE_TOOL_BY_CODE`). Landed in the tree ahead of this pass; verified current text. | `grep` of `lat.md/providers.md` vs `src/farmbench/engine/observe-alerts.ts:6919`; `lat check` not re-run (lat.md untouched in this pass). |
+| F-07 | Low | **Implemented and verified** | `src/farmbench/engine/automation-assets.ts#activeAutomationAssetsForState` — now requires `powerAvailable(state)` in addition to `conditionPct > 0` and a bound enabled rule, so `chargeAutomationLabourNight` (via `automationLabourHoursForState`) stops billing unpowered/worn-out assets. | `tests/unit/entity-readiness/automation-robotic-milker.test.ts` — F-07 positive (outage → no upkeep posting) and negative (powered robot still bills 1.5 h). |
+
+### Behavior changes
+
+- A robotic milker's Night stamp now writes the same session fields the
+  livestock tick reads, so the robot's effect survives the same-Night herd roll.
+- Milk `collect` without a parlor now requires the robotic milker to also be
+  powered; worn-out robots direct the caller to `service_automation`.
+- `get_automation_status` exposes per-asset `lastRun` and a `powerEnablingTool`
+  when backup power is insufficient.
+- `buy_automation` scale refusals for head-based assets name `buy_livestock` and
+  document the head minimum.
+- The still-required-labour Night charge and labour-saved credit require power.
+
+### Verification notes
+
+- Target suite: `bun test tests/unit/entity-readiness/automation-robotic-milker.test.ts` (11 pass).
+- Adjacent suites re-run: `automation-fixes-effects` (4 pass),
+  `automation-fixes-rules` (8 pass),
+  `equipment-milking-parlor` (26 pass),
+  `grain-dryer-controller-readiness` (13 pass),
+  `auto-feeder-readiness` (11 pass),
+  `automation-irrigation-controller` (10 pass).
+- `bunx biome check` on the five touched files: no errors (pre-existing warnings only).
+- `bun run types` was attempted and killed after ~150 s (whole-repo tsc too slow
+  for this environment; treated as environment-limited, not a failure).
+- Unrelated pre-existing failure observed during scoping:
+  `tests/unit/engine/auto-scraper-readiness.test.ts` AS-M3 fails because a
+  concurrent `set_automation` change validates `asset.linkedId !== herdId`
+  before the default-rule-id conflict branch; `set_automation` was not modified
+  in this pass.

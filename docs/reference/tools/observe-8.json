@@ -1,295 +1,283 @@
 [
   {
-    "name": "record_marketing_plan",
-    "description": "Record or revise the marketing plan: strategy plus planned crop acres, sale share, contract share and optional target price. The plan is graded against planted acres and retained for inspection.",
+    "name": "get_variety_ranking",
+    "description": "Rank registered and catalog seed varieties for a crop by maturity and frost risk. Remaining GDD and frost risk default to the current day; optional fieldId applies its soil-class yield multiplier and per-field stress (compaction, stone load, stale lime, water shortfall), while supplied remainingGdd/frostRisk override those assumptions. Optional destination (a specialty programme id) weights approved varieties by the programme premium and is echoed in assumptions.",
     "domain": "observe",
-    "action": "record_marketing_plan",
+    "action": "get_variety_ranking",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_marketing_planInput",
-      "description": "Record or revise the marketing plan: strategy plus planned crop acres, sale share, contract share and optional target price. The plan is graded against planted acres and retained for inspection.",
+      "title": "get_variety_rankingInput",
+      "description": "Rank registered and catalog seed varieties for a crop by maturity and frost risk. Remaining GDD and frost risk default to the current day; optional fieldId applies its soil-class yield multiplier and per-field stress (compaction, stone load, stale lime, water shortfall), while supplied remainingGdd/frostRisk override those assumptions. Optional destination (a specialty programme id) weights approved varieties by the programme premium and is echoed in assumptions.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "acres": {
-          "type": "number"
-        },
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bonusSharePct": {
-          "type": "number"
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "cropLoadPct": {
-          "type": "number"
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "fall_plan": {
+        "destination": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "destinationProgramme": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "destination_programme": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fieldStress": {
           "type": "object",
+          "additionalProperties": false,
           "properties": {
-            "form": {
-              "type": "string"
+            "compaction": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
             },
-            "rateLbNPerAcre": {
-              "type": "number"
+            "stoneLoad": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
             },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
+            "limeStale": {
               "type": "boolean"
             },
-            "springPrecipMm": {
-              "type": "number"
+            "waterShortfall": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "diseasePressure": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
             }
-          },
-          "additionalProperties": true
+          }
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "filed_acres": {
+        "fromDay": {
           "type": "number"
-        },
-        "forageTarget": {
-          "type": "string"
         },
         "from_day": {
           "type": "number"
         },
-        "gddTarget": {
-          "type": "number"
+        "frostRisk": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "frost_risk": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
-        },
-        "insuredAcres": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "notes": {
-          "not": {
-            "type": "null"
-          }
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "pasture_acres": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "shares": {
-          "not": {
-            "type": "null"
-          }
+        "programmeId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "standPlanId": {
-          "type": "string"
+        "programme_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "strategy": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "targetHumidityPct": {
-          "type": "number"
-        },
-        "targetPh": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "targets": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "record_marketing_planOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_marketing_plan",
-    "description": "Return the recorded marketing plan and its coherence grade against current planted acres.",
-    "domain": "observe",
-    "action": "get_marketing_plan",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_marketing_planInput",
-      "description": "Return the recorded marketing plan and its coherence grade against current planted acres.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
+        "remainingGdd": {
+          "type": "number",
           "minimum": 0
         },
-        "days": {
+        "remaining_gdd": {
           "type": "number"
         },
-        "from_day": {
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
           "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "standPlanId": {
-          "type": "string"
         },
         "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "get_marketing_planOutput",
+      "title": "get_variety_rankingOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -313,355 +301,22 @@
     }
   },
   {
-    "name": "submit_forecast",
-    "description": "Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.",
+    "name": "get_owner_status",
+    "description": "Return current operator workload status.",
     "domain": "observe",
-    "action": "submit_forecast",
+    "action": "get_owner",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "submit_forecastInput",
-      "description": "Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.",
+      "title": "get_owner_statusInput",
+      "description": "Return current operator workload status.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "age_days": {
-          "type": "number"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "cropLoadPct": {
-          "type": "number"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "day": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "forecastMaxTempCAtFlowering": {
-          "type": "number"
-        },
-        "forecastValue": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "horizon_days": {
-          "type": "number"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "maxRatio": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "max_pairs": {
-          "type": "number"
-        },
-        "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "offFarmHours": {
-          "type": "number"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "p10": {
-          "type": "number"
-        },
-        "p90": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "precipMm": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
-        },
-        "price_basis": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "springPrecipMm": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "strikeCentsPerUnit": {
-          "type": "number"
-        },
-        "subjectId": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "tMaxC": {
-          "type": "number"
-        },
-        "tMinC": {
-          "type": "number"
-        },
-        "targetYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "target_day": {
-          "type": "number"
-        },
-        "target_year": {
-          "type": "number"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "unit": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "units": {
-          "type": "number"
-        },
-        "value": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "variable": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "windowDays": {
-          "type": "number"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "submit_forecastOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_forecast_calibration",
-    "description": "Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against recorded market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and interval coverage.",
-    "domain": "observe",
-    "action": "get_forecast_calibration",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_forecast_calibrationInput",
-      "description": "Score submitted provisional forecasts: weather variables against the deterministic weather record and price forecasts against recorded market closes. Reports MAE, RMSE, bias, Brier score for rain probabilities and interval coverage.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -669,8 +324,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -678,104 +341,49 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "to_day": {
-          "type": "number"
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_forecast_calibrationOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "attend_event",
-    "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the error band of advice from the relevant source; it does not change field risk rates or settlement prices.",
-    "domain": "observe",
-    "action": "attend_event",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "attend_eventInput",
-      "description": "Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the error band of advice from the relevant source; it does not change field risk rates or settlement prices.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "event": {
-          "type": "string"
-        },
-        "event_id": {
-          "type": "string"
-        }
-      },
-      "allOf": [
-        {
+        "stop_rule": {
           "anyOf": [
             {
-              "properties": {
-                "eventId": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "eventId"
-              ]
+              "type": "string",
+              "maxLength": 65536
             },
             {
+              "type": "object",
               "properties": {
-                "event": {
-                  "type": "string"
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
                 }
               },
-              "required": [
-                "event"
-              ]
-            },
-            {
-              "properties": {
-                "event_id": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "event_id"
-              ]
+              "additionalProperties": true
             }
           ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         }
-      ]
+      }
     },
     "outputSchema": {
-      "title": "attend_eventOutput",
+      "title": "get_owner_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -799,18 +407,30 @@
     }
   },
   {
-    "name": "get_value_of_information",
-    "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration, plus published costs and enabling tools per row. This is descriptive only.",
+    "name": "get_market_offers",
+    "description": "Return spot/forward prices and buyer delivery slots by crop.",
     "domain": "observe",
-    "action": "get_value_of_information",
+    "action": "get_market_offers",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_value_of_informationInput",
-      "description": "Summarize the information portfolio: installed sensors, active subscriptions, latest scouting precision by field and focus, trial confidence and forecast calibration, plus published costs and enabling tools per row. This is descriptive only.",
+      "title": "get_market_offersInput",
+      "description": "Return spot/forward prices and buyer delivery slots by crop.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "buyerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -818,11 +438,16 @@
         "days": {
           "type": "number"
         },
-        "field_id": {
-          "type": "string"
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -830,9 +455,34 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -841,12 +491,481 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "get_value_of_informationOutput",
+      "title": "get_market_offersOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_residue_status",
+    "description": "Non-mutating residue and withdrawal readout for saleable lots, using the same engine test as a sale so risk, fine and failing lot ids are visible first.",
+    "domain": "observe",
+    "action": "get_residue_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_residue_statusInput",
+      "description": "Non-mutating residue and withdrawal readout for saleable lots, using the same engine test as a sale so risk, fine and failing lot ids are visible first.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_residue_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_disease_risk",
+    "description": "Persisted leaf-wetness disease pressure and treatment band per field, readable without paying for a scouting work order.",
+    "domain": "observe",
+    "action": "get_disease_risk",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_disease_riskInput",
+      "description": "Persisted leaf-wetness disease pressure and treatment band per field, readable without paying for a scouting work order.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_disease_riskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_disaster_aid_status",
+    "description": "Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.",
+    "domain": "observe",
+    "action": "get_disaster_aid_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_disaster_aid_statusInput",
+      "description": "Pre-filing disaster-aid status: active eligible events, existing filing, required documents, acres cap, pool remaining and notice deadline.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "feed",
+            "grazing"
+          ],
+          "description": "Disaster-aid kind to inspect (defaults to feed).",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_disaster_aid_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_spatial_exposure",
+    "description": "Pairwise field distances and convective-rain correlations from persisted or derived field centroids, so diversified and concentrated footprints can be compared. Includes an average correlation, distance spread, a labelled diversification verdict and whether the run couples microclimate location to grid settlement.",
+    "domain": "observe",
+    "action": "get_spatial_exposure",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_spatial_exposureInput",
+      "description": "Pairwise field distances and convective-rain correlations from persisted or derived field centroids, so diversified and concentrated footprints can be compared. Includes an average correlation, distance spread, a labelled diversification verdict and whether the run couples microclimate location to grid settlement.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_spatial_exposureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_field_harvest_outlook",
+    "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.",
+    "domain": "observe",
+    "action": "get_field_harvest_outlook",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_field_harvest_outlookInput",
+      "description": "Predicted harvest moisture and grade band per field from field-resolved weather and the engine calibrated drydown estimate, plus the delayed-harvest shatter risk from the stand maturity date and accrued standing shatter.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stand_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_field_harvest_outlookOutput",
       "type": "object",
       "properties": {
         "ok": {

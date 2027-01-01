@@ -96,3 +96,11 @@ worker-safety certification gates (F113-08).
 - **F113-04 (Low, still open):** `deadlineDay` returned by the response is
   `clock.day + deadlineDays`, not the incident's opened deadline.
 - **F113-08 (Low, new):** no worker-safety/PPE gate and no asset-id validation.
+
+---
+
+## Implementation status (2026-12-31)
+
+Audit verdict above is the pre-remediation snapshot. Every finding in this stage is
+now **Implemented and verified**; see [README.md](README.md) and
+[findings-and-fixes.md](findings-and-fixes.md) for current status and evidence.

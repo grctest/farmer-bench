@@ -4,7 +4,34 @@ Entity: `grass_fed` (Grass-Fed, a pasture-based livestock claim).
 Prompt: `prompts/plan-prompt/certification-04-grass-fed.md`.
 Run date: 2026-12-28. Re-derived from the current `src/` and `lat.md/` tree.
 
-## Overall verdict
+## Post-remediation verdict (2026-12-31)
+
+**Fully functional** — all 16 findings (CER-02, CER-12..CER-21, CER-23..CER-27)
+are implemented and verified by targeted regression tests. Every defect that
+made the original audit verdict "partially functional" is now enforced at the
+root cause:
+
+- livestock premiums are paid in full without the contradictory 200
+  units/acre/year cap (CER-02) and both processor payout outlets share the same
+  rule (CER-12);
+- reinstatement preserves filed records and derives `lastAuditPassed` from
+  completeness (CER-13);
+- expected-record counts match the completeness rule with a published 30-day
+  year-rollover grace window (CER-14, CER-15);
+- the grazing/forage gate is re-evaluated at sale time (CER-16), recorded
+  pasture and paddock grazing satisfy the enrolment gate (CER-25), and
+  certified claims expire after one crop year and can be renewed (CER-17);
+- observation/alert hints point at the actual enabling tools, lapse cleanly and
+  report sale-path skips (CER-18..CER-21, CER-23, CER-24, CER-26);
+- the non-processor milk outlet selector is admitted by the `sell_product`
+  schema (CER-27).
+
+Regression evidence: `tests/unit/entity-readiness/certifications-grass-fed.test.ts`
+(29 tests, all pass); original `grass-fed-certification-livestock` tests pass
+unchanged. Full status table and intentional behavior changes are appended to
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+## Original audit verdict (2026-12-28)
 
 **Partially functional** (source-verified; runtime not re-probed).
 

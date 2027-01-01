@@ -112,3 +112,39 @@ future orphan.
   throws; wrong `replacementOfRunId` throws.
 - `replaceHarnessFailedAttempt`: `provider_failure` throws; `harness_error`
   accepted with seed preserved and original retained.
+
+## Implementation status
+
+Implemented 2027-01-01 in the current working tree.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 — live NAV breakdown fails result-record schema | BLOCKER | Implemented and verified | `src/farmbench/runner/results.ts#NavBreakdownSchema` already carries `fieldTileNavCents` and `npcCapacityAdjustmentCents` as optional money fields in this tree | `tests/unit/runner/results.test.ts` (live score round-trip assertions); fixed-seed CLI season probe (`--provider scripted --seed 1 --runs 1 --days 1 --season probe-f1 --allow-small-sample`) exited 0 and wrote `report.json` + `leaderboard.json` |
+| F2 — rule-change rerun not wired into season report path | HIGH | Implemented and verified | `src/farmbench/season/cli.ts#runSeasonCli` (`--changed-rules`, `--rerun-evidence`, `resolveRuleChangeRerun`); `src/farmbench/season/reports.ts#SeasonReport.ruleChangeRerun`, `SeasonRuleChangeRerunSummary`, `buildSeasonReport`, `writeSeasonReport`, `SeasonReportWriteOptions` | `tests/unit/season/orchestration-report.test.ts` — "writeSeasonReport refuses a required stale rule-change rerun" (3 assertions); CLI probe with `--changed-rules rulesHash --rerun-evidence /tmp/rerun-stale.json` exited 1 (no report written); CLI probe with `--changed-rules rulesHash` and fresh season manifests exited 0 and recorded `ruleChangeRerun: {required:true, pass:true, freshCount:1, staleCount:0}` in `report.json` |
+| F3 — publication rerun flags undocumented | MEDIUM | Implemented and verified | `src/farmbench/cli.ts` `HELP` (validity/publish usage); `lat.md/cli-commands.md#Leaderboard and reports` | `bun src/farmbench/cli.ts --help` lists `--changed-rules <csv>` and `--rerun-evidence <path>` on both `validity` and `publish`; `lat check` reports no new broken links for the edited doc files |
+| F4 — errata register advisory only | MEDIUM | Implemented and verified | `src/farmbench/validity/errata.ts#RuleChangeRerunEvidence.errataRequiresRerun`, `#evaluateRuleChangeRerun`; `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` (consults `errataGateEvidence`); `src/farmbench/season/cli.ts#resolveRuleChangeRerun`; `lat.md/validity.md#Publication gates`, `lat.md/validity-evidence.md#Errata and retention` | `tests/unit/season/rule-change-rerun.test.ts` — "a registered erratum that requires a rerun forces the decision" (`errataRequiresRerun: true` with no changed rules ⇒ `required: true, pass: false`; fresh manifest ⇒ `pass: true`) |
+| F5 — validity orientation tool omits errata/rerun/retention policy | LOW | Implemented and verified | `src/farmbench/tools/registry/observe.ts#get_validity_status` (`errataPolicy`, `retentionPolicy` data); `src/farmbench/validity/retention.ts#RETENTION_POLICY` | `tests/unit/tools/registry-inventory.test.ts` — "get_validity_status orients the validity surface" passed (asserts no-overwrite, requires-rerun and retention policy fields) |
+| F6 — stale unused-export baseline entry | LOW | Implemented and verified | `scripts/unused-exports-baseline.json` (removed `src/farmbench/validity/errata.ts:requiresRerunForRuleChange`) | `bun run scripts/check-unused-exports.ts` reports no `requiresRerunForRuleChange` entry (the file still fails on unrelated new unused exports from parallel work) |
+
+### Intentional behavior changes
+
+- `evaluateRuleChangeRerun` now treats a registered erratum with
+  `requiresRerun: true` as a rerun trigger even with an empty `changedRules`
+  list, and exposes `errataRequiresRerun` on the decision.
+- `evaluatePublicationGate` now evaluates the errata register for the current
+  `ENGINE_VERSION`; an applicable `requiresRerun` erratum blocks publication
+  until fresh manifests are supplied.
+- `farmbench season` now accepts `--changed-rules` and `--rerun-evidence` and
+  refuses to write `report.json` when a required rerun is stale. The report
+  records a seed-free summary (`ruleChangeRerun`), not the raw manifests.
+- `writeSeasonReport` refuses a required-but-failing rerun decision supplied
+  either as a write option or recorded on the report.
+
+### Environment-limited checks
+
+- `bun run types` (`tsc --noEmit`) did not finish within a 180 s timeout
+  (`SIGTERM`, exit 124); a scoped temp tsconfig for the touched files also
+  exceeded 180 s. This is a repository-wide type-check cost, not a reported
+  diagnostic failure.
+- `lat check` currently reports 309 pre-existing errors across the shared tree
+  (other audit edits); none point at the lines added by this work.

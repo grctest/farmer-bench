@@ -5,7 +5,9 @@ The lens is narrow: are the per-cell burn thresholds live, observable, and corre
 
 ## Verdict
 
-**Partially ready — core mechanic is live and correct, observability is not.**
+**Ready — all nine findings implemented and verified (2026-12-31).** The per-cell burn curve was already live and correct; the observability, harvest-settlement, spray-cap, season-mean and helper-authority gaps are now closed: the threshold table is on the read-only `get_burn_thresholds` tool, `get_field_status`/`get_grid_status` publish settled `qDay`/per-zone `qDay`/the bounded burn receipt (not the M/A/E placeholder), the zoned harvest applies a season-mean zone quality residual, the per-cell spray cap matches `SPRAY_DAMAGE_CAP` (0.7), and `qDayForCell`/`closeDayCell` share one default weighting. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for the per-finding table and [verification.md](verification.md) for the exact commands and probes. The original 2026-12-29 audit verdict is preserved below.
+
+**Original audit verdict (2026-12-29): Partially ready — core mechanic is live and correct, observability is not.**
 
 - The per-cell burn curve is genuinely wired: the grid kernel (`nutrientCellTick`), the Night burn receipt (`burnReceiptForZones`), and the legacy scalar wrapper (`applyCropNutrientUptake`) all call the same `burnFactorsForSoil`, and the zone commit path applies an over-rate pass only to the treated zone (probe 4: Z-01 81,000/81,000 burned, Z-02 0/80,800; `qDayByZone` 0.907 vs 0.969).
 - What is missing for an AI agent: the threshold table is not on any tool, the settled `qDay`/burn receipt is not exposed by any tool, `get_grid_status` shows placeholder `fieldQDay = 1` on every non-Night tick, and the `workedFraction` partial-coverage guard is inert in live runs because zone commits only fire at `zoneProgress === 100`.

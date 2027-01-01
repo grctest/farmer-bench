@@ -50,3 +50,10 @@ pause, and ledger cost.
 pause, weight uplift, and single delivered-price authority are wired. The
 implement-calibration and contamination-uplift helpers are inert in the live
 path, and draw/cost uplift can diverge.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** `createMachinerySystem` now resolves the working
+implement and passes it to `regimeFuelUplift`, so the Night draw matches
+`workOrderFuelBurnL` (F-05); `refuel` calls `stampMachineFuelQuality` with the
+drawn lots' contamination share (F-06).

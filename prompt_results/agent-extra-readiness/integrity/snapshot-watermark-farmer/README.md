@@ -7,28 +7,46 @@ dispatcher probe.
 
 ## Overall verdict
 
-**Partially ready — exact-once cursor advancement holds on the live phase-mode
-dispatcher path, but the cursor is operator-internal, is not agent-observable,
-and rollback leaves orphan append rows beyond the restored cursor.**
+**Ready — every originally flagged defect is now implemented and verified.**
+(Original audit verdict: *Partially ready*; the evidence below is the pre-fix
+audit record, and the fixes are recorded in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+and [verification.md](verification.md).)
 
-- **What passes:** every successful phase commit in `snapshotMode: 'phase'`
+- **Now passing (fixed on 2026-12-31):** the append cursor is observable through
+  the read-only `get_commit_cursor` tool (and `get_commit_integrity`); rollback
+  prunes ledger/event rows that are not part of the checkpoint state, so the
+  normalized table matches the restored cursor (probe orphan rows went 7 → 0);
+  `snapshotMode: 'nightly'` still advances the cursor on every commit; replay is
+  exposed through read-only `get_replay_frame`; `writeWatermarks` fails loudly on
+  a missing `run_meta` row; `checkpointRun` captures the append cursor; and
+  `restoreSessionMutable` has a live caller (`invokeBatch`).
+- **Still passing:** every successful phase commit in `snapshotMode: 'phase'`
   advances the append cursor exactly once, atomically inside the same SQLite
   transaction that appends ledger/event rows and writes the snapshot; replays
   from committed snapshots are hash-verified and duplicate-free; commit retries
   neither duplicate snapshots nor double-advance the cursor.
-- **What fails:** the append cursor is never exposed to the agent (no tool, no
-  observation field, and `SessionPersistence` cannot read it); the only
-  not-zero-safe reader (`readWatermarksOrNull`) is wired to
-  `RunStore.readAppendWatermarks`, which has **zero production callers**; after a
-  rollback + rescan the normalized ledger table retains rows past the restored
-  cursor (`readLedgerEvidence` returned 47 rows against a 40-row cursor in the
-  probe); replay never consults the cursor at all; and `snapshotMode: 'nightly'`
-  advances the cursor once per night checkpoint, not once per commit.
-- **Reachability:** there is no public tool to read the cursor, no public tool to
-  replay, and no public tool or CLI to roll back. Those three stages of the
-  operational loop are reachable only through the store API / CLI / tests.
+- **Limitations:** a full 365-day dispatcher year was not executed (simulator
+  cost); year-scale evidence remains source-level plus the seed-1 probe.
+
+Original pre-fix audit summary (kept for provenance):
+
+- **What passed:** every successful phase commit in `snapshotMode: 'phase'`
+  advances the append cursor exactly once, atomically inside the same SQLite
+  transaction that appends ledger/event rows and writes the snapshot; replays
+  from committed snapshots are hash-verified and duplicate-free; commit retries
+  neither duplicate snapshots nor double-advance the cursor.
+- **What originally failed:** cursor was operator-internal and not
+  agent-observable; `readWatermarksOrNull` had zero production callers; rollback
+  left orphan ledger rows; replay ignored the cursor; nightly mode batched cursor
+  updates; rollback was not reachable from the public tool surface. All are now
+  resolved as described in findings-and-fixes.md.
 
 ## Evidence summary
+
+Pre-fix audit results (kept for provenance; see the Implementation status
+section in findings-and-fixes.md and the final verification.md for the
+post-fix results).
 
 | Check | Result | Evidence class |
 |---|---|---|

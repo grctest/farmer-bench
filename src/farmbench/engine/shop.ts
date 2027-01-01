@@ -5,17 +5,20 @@
 import type { SimClock } from './clock.ts';
 import { BASE_POOL_CREW_DAYS } from './contractor-capacity.ts';
 import { addInfoDays } from './info-state.ts';
+import { infrastructureOverdueDays } from './infrastructure-service.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
 import {
-  fullConditionValueCents,
+  dealerRepairQuoteCents,
   isPeakRepairSeason,
   MACHINE_SERVICE_DISTANCE_KM,
   machineHoursUntilService,
+  pausedWorkOrderIdsForMachine,
   readyTickAfterDays,
   repairDowntimeDays,
   repairMachine,
-  repairQuoteCents,
 } from './machinery.ts';
+import { operatorCanResumeRepair } from './machinery-system.ts';
+import { resumeWorkOrder } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 
 // @lat: [[machinery-labor#Machinery, labor, and stores#Shop, parts and preventive maintenance]]
@@ -37,12 +40,24 @@ export const MAX_REPAIR_JOBS = 12;
 export const DEFAULT_SHOP_BAY_HOURS = 16;
 export const MAX_SHOP_BAY_HOURS = 64;
 
+/** Price per added bay hour: a paid capacity expansion, never a free toggle. */
+export const SHOP_BAY_HOUR_UPGRADE_CENTS = 5_000;
+
+/** Share of a not-ready job's quote refunded when the agent cancels it. */
+export const SHOP_CANCEL_REFUND_SHARE = 0.5;
+
 /** One on-hand or inbound parts line. */
 export interface PartsLine {
   readonly partId: ShopPartId;
+  /** Total quantity owned: delivered plus inbound batches. */
   readonly quantity: number;
   readonly arrivesDay: number | null;
   readonly arrivesYearIndex?: number | undefined;
+  /**
+   * Quantity already delivered while a later reorder is still inbound. Absent
+   * on legacy rows, where an arrival in the past means the whole line is on hand.
+   */
+  readonly deliveredQuantity?: number | undefined;
 }
 
 /** One open shop repair job. */
@@ -84,6 +99,10 @@ export type ShopResult =
         readonly id: string;
         readonly costCents: number;
         readonly replacementCover?: ReplacementCoverQuote;
+        readonly readyDay?: number;
+        readonly readyYearIndex?: number;
+        readonly downtimeDays?: number;
+        readonly refundCents?: number;
       };
     }
   | { readonly ok: false; readonly state: FarmState; readonly code: string };
@@ -138,6 +157,7 @@ function withShop(state: FarmState, shop: ShopState): FarmState {
 export function upgradeShopBayHours(
   state: FarmState,
   requestedHours: number,
+  clock: SimClock = state.clock,
 ): ShopResult {
   if (!Number.isSafeInteger(requestedHours) || requestedHours <= 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
@@ -147,10 +167,17 @@ export function upgradeShopBayHours(
   if (!Number.isSafeInteger(next) || next > MAX_SHOP_BAY_HOURS) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
+  const costCents = requestedHours * SHOP_BAY_HOUR_UPGRADE_CENTS;
+  if (state.finance.cashCents < costCents) {
+    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
+  }
   return {
     ok: true,
-    state: withShop(state, { ...shop, bayHours: next }),
-    data: { id: 'shop-bay-hours', costCents: 0 },
+    state: withShop(pay(state, clock, costCents, 'Shop bay hours upgrade'), {
+      ...shop,
+      bayHours: next,
+    }),
+    data: { id: 'shop-bay-hours', costCents },
   };
 }
 
@@ -185,7 +212,7 @@ export function orderParts(
   if (!Object.hasOwn(SHOP_PARTS, partId)) {
     return { ok: false, state, code: 'UNKNOWN_PRODUCT' };
   }
-  if (!Number.isFinite(quantity) || Math.floor(quantity) < 1) {
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
   const shop = shopFor(state);
@@ -196,7 +223,7 @@ export function orderParts(
     return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
   }
   const profile = SHOP_PARTS[partId as ShopPartId];
-  const costCents = profile.costCents * Math.floor(quantity);
+  const costCents = profile.costCents * quantity;
   if (state.finance.cashCents < costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -206,21 +233,26 @@ export function orderParts(
     { yearIndex: clock.yearIndex, day: clock.day },
     profile.leadDays,
   );
+  // A reorder never inherits a past arrival day: delivered stock stays on
+  // hand, while the newly ordered quantity waits out a fresh lead time.
+  const deliveredNow = onHandParts(state, partId as ShopPartId);
   if (index >= 0) {
     const line = parts[index];
     if (line === undefined) return { ok: false, state, code: 'NOT_FOUND' };
     parts[index] = {
       ...line,
-      quantity: line.quantity + Math.floor(quantity),
-      arrivesDay: line.arrivesDay ?? arrival.day,
-      arrivesYearIndex: line.arrivesYearIndex ?? arrival.yearIndex,
+      quantity: line.quantity + quantity,
+      arrivesDay: arrival.day,
+      arrivesYearIndex: arrival.yearIndex,
+      deliveredQuantity: deliveredNow,
     };
   } else {
     parts.push({
       partId: partId as ShopPartId,
-      quantity: Math.floor(quantity),
+      quantity,
       arrivesDay: arrival.day,
       arrivesYearIndex: arrival.yearIndex,
+      deliveredQuantity: 0,
     });
   }
   return {
@@ -240,7 +272,46 @@ export function onHandParts(state: FarmState, partId: ShopPartId): number {
   if (line.arrivesDay === null) return line.quantity;
   const arrivalOrdinal = (line.arrivesYearIndex ?? 0) * 365 + line.arrivesDay;
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  return arrivalOrdinal > now ? 0 : line.quantity;
+  return arrivalOrdinal > now
+    ? Math.max(0, line.deliveredQuantity ?? 0)
+    : line.quantity;
+}
+
+/**
+ * Consumes one on-hand shop part for a yard repair when no `spare-parts`
+ * inventory lot is held. The part was paid for at purchase, so the repair's
+ * cash charge is labour only.
+ */
+export function consumeShopPart(state: FarmState):
+  | {
+      readonly shop: ShopState;
+      readonly partId: ShopPartId;
+      readonly partCostCents: number;
+    }
+  | undefined {
+  const shop = shopFor(state);
+  const partId = (Object.keys(SHOP_PARTS) as ShopPartId[]).find(
+    (candidate) => onHandParts(state, candidate) >= 1,
+  );
+  if (partId === undefined) return undefined;
+  const parts = shop.parts.map((line) =>
+    line.partId === partId
+      ? {
+          ...line,
+          quantity: line.quantity - 1,
+          ...(line.deliveredQuantity === undefined
+            ? {}
+            : {
+                deliveredQuantity: Math.max(0, line.deliveredQuantity - 1),
+              }),
+        }
+      : line,
+  );
+  return {
+    shop: { ...shop, parts },
+    partId,
+    partCostCents: SHOP_PARTS[partId].costCents,
+  };
 }
 
 /** One maintenance-due line with the exact hours remaining before service. */
@@ -294,7 +365,7 @@ export function maintenanceDue(
       id: `infrastructure:${asset.id}`,
       kind: 'infrastructure',
       label: `${asset.id} inspection`,
-      overdue: asset.dueDay < state.clock.day,
+      overdue: infrastructureOverdueDays(state, asset) > 0,
       hoursUntilService: null,
       dueInHours: null,
       kmUntilService: null,
@@ -302,6 +373,22 @@ export function maintenanceDue(
     });
   }
   return items;
+}
+
+/** Work-order ids a shop job should resume when it completes. */
+function shopResumeWorkOrderIds(state: FarmState, machineId: string): string[] {
+  const ids = new Set(
+    pausedWorkOrderIdsForMachine(state.workOrders, machineId),
+  );
+  for (const order of state.workOrders) {
+    if (
+      order.machineId === machineId &&
+      (order.status === 'active' || order.status === 'reserved')
+    ) {
+      ids.add(order.id);
+    }
+  }
+  return [...ids];
 }
 
 /** Opens a repair job; bay capacity and parts availability bound throughput. */
@@ -340,24 +427,31 @@ export function openRepairJob(
     return { ok: false, state, code: 'INSUFFICIENT_INVENTORY' };
   }
   const appliedGain = Math.min(20, Math.max(0, 100 - machine.condition));
-  const partsInStock = onHandParts(state, partId) > 0;
   const peakSeason = isPeakRepairSeason(clock.day);
   const days = repairDowntimeDays({
     conditionGain: Math.max(1, appliedGain),
     express,
-    partsInStock,
+    partsInStock: true,
     peakSeason,
     vendor: 'yard',
   });
   const quoteCents =
-    appliedGain > 0
-      ? repairQuoteCents(fullConditionValueCents(machine), appliedGain, express)
-      : 0;
+    appliedGain > 0 ? dealerRepairQuoteCents(machine, appliedGain, express) : 0;
   if (state.finance.cashCents < quoteCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const lines = shop.parts.map((line) =>
-    line.partId === partId ? { ...line, quantity: line.quantity - 1 } : line,
+    line.partId === partId
+      ? {
+          ...line,
+          quantity: line.quantity - 1,
+          ...(line.deliveredQuantity === undefined
+            ? {}
+            : {
+                deliveredQuantity: Math.max(0, line.deliveredQuantity - 1),
+              }),
+        }
+      : line,
   );
   const ready = addInfoDays(
     { yearIndex: clock.yearIndex, day: clock.day },
@@ -382,6 +476,7 @@ export function openRepairJob(
     complete: false,
   };
   const readyTick = readyTickAfterDays(clock.ticks, days);
+  const resumeWorkOrderIds = shopResumeWorkOrderIds(state, machineId);
   const machines = state.machinery.machines.map((candidate) =>
     candidate.machineId === machineId
       ? {
@@ -389,8 +484,10 @@ export function openRepairJob(
           outOfService: true,
           readyTick,
           repairTimeDays: days,
-          partsStatus: partsInStock ? 'in_stock' : 'ordered',
+          // The on-hand gate above guarantees the part is in stock at open.
+          partsStatus: 'in_stock',
           workshopJobId: record.id,
+          repairResumeWorkOrderIds: resumeWorkOrderIds,
         }
       : candidate,
   );
@@ -408,6 +505,9 @@ export function openRepairJob(
     data: {
       id: record.id,
       costCents: quoteCents,
+      readyDay: record.readyDay,
+      readyYearIndex: record.readyYearIndex,
+      downtimeDays: days,
       replacementCover: quoteRepairReplacementCover({
         downtimeDays: days,
         acres: state.workOrders
@@ -456,13 +556,37 @@ export function completeRepairJob(
       !entry.complete &&
       entry.machineId === job.machineId,
   );
+  const resumeIds = new Set<string>();
   const machines = state.machinery.machines.map((machine) => {
     if (machine.machineId !== job.machineId) return machine;
+    if (!otherOpenJob) {
+      for (const id of machine.repairResumeWorkOrderIds ?? []) {
+        resumeIds.add(id);
+      }
+    }
     const repaired = repairMachine(machine, job.conditionGain ?? 20, 0).machine;
+    if (otherOpenJob) {
+      return {
+        ...repaired,
+        outOfService: machine.outOfService ?? true,
+        readyTick: machine.readyTick ?? 0,
+      };
+    }
+    const {
+      readyTick: _readyTick,
+      partsStatus: _partsStatus,
+      workshopJobId: _workshopJobId,
+      repairTimeDays: _repairTimeDays,
+      repairVendor: _repairVendor,
+      repairResumeWorkOrderIds: _resume,
+      expressRequested: _express,
+      breakdownRepairCents: _breakdownRepairCents,
+      ...rest
+    } = repaired;
     return {
-      ...repaired,
-      outOfService: otherOpenJob ? (machine.outOfService ?? true) : false,
-      readyTick: otherOpenJob ? (machine.readyTick ?? 0) : 0,
+      ...rest,
+      outOfService: false,
+      readyTick: 0,
       ...(job.kind === 'service'
         ? {
             lastServiceEngineHours: machine.engineHours ?? 0,
@@ -472,13 +596,109 @@ export function completeRepairJob(
         : {}),
     };
   });
+  // Resume the orders the shop job paused, gated on operator availability and
+  // field trafficability exactly as the direct repair completion path does.
+  const workOrders =
+    resumeIds.size === 0
+      ? state.workOrders
+      : state.workOrders.map((order) => {
+          if (!resumeIds.has(order.id)) return order;
+          if (order.status !== 'paused_operator') return order;
+          if (order.machineId === null || order.operatorId === null) {
+            return order;
+          }
+          if (!operatorCanResumeRepair(state, order.operatorId)) return order;
+          const field = state.fields.find(
+            (candidate) => candidate.id === order.fieldId,
+          );
+          if (field !== undefined && field.trafficable === false) return order;
+          return resumeWorkOrder(order, order.operatorId, clock.ticks);
+        });
   return {
     ok: true,
     state: {
       ...withShop(state, { ...shop, jobs }),
       machinery: { ...state.machinery, machines },
+      workOrders,
     },
     data: { id: jobId, costCents: 0 },
+  };
+}
+
+/**
+ * Cancels an open, not-ready shop job. The machine returns to service when no
+ * other job is open, and a partial refund posts once.
+ */
+export function cancelRepairJob(
+  state: FarmState,
+  jobId: string,
+  clock: SimClock,
+): ShopResult {
+  const shop = shopFor(state);
+  const index = shop.jobs.findIndex((entry) => entry.id === jobId);
+  const job = shop.jobs[index];
+  if (job === undefined) return { ok: false, state, code: 'NOT_FOUND' };
+  if (job.complete) return { ok: false, state, code: 'ALREADY_CONTAINED' };
+  const readyOrdinal = (job.readyYearIndex ?? 0) * 365 + job.readyDay;
+  if (clock.yearIndex * 365 + clock.day >= readyOrdinal) {
+    return { ok: false, state, code: 'PRECONDITION_FAILED' };
+  }
+  const jobs = [...shop.jobs];
+  jobs[index] = { ...job, complete: true };
+  const refundCents = Math.max(
+    0,
+    Math.round((job.quoteCents ?? 0) * SHOP_CANCEL_REFUND_SHARE),
+  );
+  const otherOpenJob = jobs.some(
+    (entry) =>
+      entry.id !== jobId &&
+      !entry.complete &&
+      entry.machineId === job.machineId,
+  );
+  const machines = state.machinery.machines.map((machine) => {
+    if (machine.machineId !== job.machineId || otherOpenJob) return machine;
+    const {
+      readyTick: _readyTick,
+      partsStatus: _partsStatus,
+      workshopJobId: _workshopJobId,
+      repairTimeDays: _repairTimeDays,
+      repairVendor: _repairVendor,
+      repairResumeWorkOrderIds: _resume,
+      expressRequested: _express,
+      breakdownRepairCents: _breakdownRepairCents,
+      ...rest
+    } = machine;
+    return { ...rest, outOfService: false };
+  });
+  const ledger =
+    refundCents > 0
+      ? postLedgerEntry(state.ledger, clock, `Cancelled shop job ${jobId}`, [
+          {
+            accountId: 'repairs',
+            direction: 'credit',
+            amountCents: refundCents,
+          },
+          { accountId: 'cash', direction: 'debit', amountCents: refundCents },
+        ])
+      : state.ledger;
+  const settledState =
+    refundCents > 0
+      ? {
+          ...state,
+          ledger,
+          finance: {
+            ...state.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+        }
+      : state;
+  return {
+    ok: true,
+    state: {
+      ...withShop(settledState, { ...shop, jobs }),
+      machinery: { ...settledState.machinery, machines },
+    },
+    data: { id: jobId, costCents: 0, refundCents },
   };
 }
 
@@ -489,6 +709,7 @@ export function shopAlerts(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly replacementCover?: ReplacementCoverQuote;
+  readonly enablingTool?: string;
 }[] {
   const alerts: {
     id: string;
@@ -496,6 +717,7 @@ export function shopAlerts(state: FarmState): readonly {
     message: string;
     severity: 'low' | 'medium' | 'high';
     replacementCover?: ReplacementCoverQuote;
+    enablingTool?: string;
   }[] = [];
   for (const item of maintenanceDue(state).filter((entry) => entry.overdue)) {
     alerts.push({
@@ -503,6 +725,10 @@ export function shopAlerts(state: FarmState): readonly {
       kind: 'event',
       message: `${item.label} is overdue`,
       severity: 'medium',
+      enablingTool:
+        item.kind === 'infrastructure'
+          ? 'inspect_infrastructure_asset'
+          : 'schedule_maintenance',
     });
   }
   const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
@@ -516,6 +742,7 @@ export function shopAlerts(state: FarmState): readonly {
         kind: 'event',
         message: `Repair job ${job.id} is ready`,
         severity: 'low',
+        enablingTool: 'manage_shop',
       });
     }
     if (job.complete && job.kind !== 'service') {
@@ -528,6 +755,7 @@ export function shopAlerts(state: FarmState): readonly {
           kind: 'event',
           message: `${job.machineId} is due for service — use schedule_maintenance`,
           severity: 'low',
+          enablingTool: 'schedule_maintenance',
         });
       }
     }
@@ -569,6 +797,7 @@ export function shopAlerts(state: FarmState): readonly {
         `(ready year ${replacementCover.readyYearIndex}); ${replacementCover.reason}`,
       severity: 'low',
       replacementCover,
+      enablingTool: 'manage_shop',
     });
   }
   return alerts;
@@ -606,7 +835,7 @@ export interface CustomHireReplacementQuote {
  * from the repair lead-time basis, and availability requires both a live
  * contractor pool signal and enough free crew-days. Pure — posts nothing.
  */
-export function quoteCustomHireReplacement(input: {
+function quoteCustomHireReplacement(input: {
   readonly downtimeDays: number;
   readonly acres: number;
   readonly poolCrewDays: number;
@@ -679,33 +908,6 @@ export function customHireWindowAvailable(input: {
   return { available: pool > 0 && freeCrewDays >= requested, freeCrewDays };
 }
 
-export interface CustomHireWindowQuoteView {
-  readonly costCents: number;
-  readonly acres: number;
-  readonly coverDays: number;
-  readonly recordedOnly: true;
-  readonly mintsLots: false;
-  readonly mintsInventory: false;
-}
-
-export function customHireWindowQuoteView(input: {
-  readonly acres: number;
-  readonly quote: CustomHireReplacementQuote;
-}): CustomHireWindowQuoteView {
-  const acres =
-    Number.isFinite(input.acres) && input.acres > 0
-      ? Math.min(640, input.acres)
-      : 0;
-  return {
-    costCents: input.quote.feeCents,
-    acres,
-    coverDays: input.quote.coverDays,
-    recordedOnly: true,
-    mintsLots: false,
-    mintsInventory: false,
-  };
-}
-
 /** Replacement-cover quote with its capacity window and enabling tool. */
 export interface ReplacementCoverQuote extends CustomHireReplacementQuote {
   readonly windowAvailable: boolean;
@@ -717,7 +919,7 @@ export interface ReplacementCoverQuote extends CustomHireReplacementQuote {
  * Combines the priced replacement quote with the physical window check so a
  * repair decision sees the cost and the real cover window together. Pure.
  */
-export function quoteRepairReplacementCover(input: {
+function quoteRepairReplacementCover(input: {
   readonly downtimeDays: number;
   readonly acres: number;
   readonly poolCrewDays: number;
@@ -742,7 +944,7 @@ export function quoteRepairReplacementCover(input: {
 }
 
 /** Crew-day pool signal from the farm's published regional capacity reading. */
-export function replacementPoolCrewDays(state: FarmState): number {
+function replacementPoolCrewDays(state: FarmState): number {
   const pct =
     Number.isFinite(state.contractorCapacityPct) &&
     (state.contractorCapacityPct as number) >= 0
@@ -751,89 +953,4 @@ export function replacementPoolCrewDays(state: FarmState): number {
   return Math.round(
     (BASE_POOL_CREW_DAYS.combine_harvest * Math.max(0, pct)) / 100,
   );
-}
-
-/**
- * Books quoted replacement cover: debits the fee and stamps the machine
- * with the replacement job id while its repair lead-time runs. Touches cash
- * and machinery only — no lots, bins or inventory are minted.
- */
-export function bookCustomHireReplacement(
-  state: FarmState,
-  machineId: string,
-  quote: CustomHireReplacementQuote,
-  clock: SimClock,
-): ShopResult {
-  if (!quote.available || quote.feeCents <= 0) {
-    return { ok: false, state, code: 'CONTRACTOR_UNAVAILABLE' };
-  }
-  const machine = state.machinery.machines.find(
-    (item) => item.machineId === machineId,
-  );
-  if (machine === undefined) return { ok: false, state, code: 'UNKNOWN_ID' };
-  if (state.finance.cashCents < quote.feeCents) {
-    return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
-  }
-  const shop = shopFor(state);
-  if (shop.jobs.filter((job) => !job.complete).length >= MAX_REPAIR_JOBS) {
-    return { ok: false, state, code: 'RECORD_CAP_EXCEEDED' };
-  }
-  const readyTick = readyTickAfterDays(clock.ticks, quote.coverDays);
-  const record: RepairJobRecord = {
-    id: `HIRE-${clock.yearIndex}-${clock.day}-${nextShopJobSequence(shop.jobs)}`,
-    machineId,
-    openedYearIndex: clock.yearIndex,
-    openedDay: clock.day,
-    readyYearIndex: quote.readyYearIndex,
-    readyDay: quote.readyDay,
-    quoteCents: quote.feeCents,
-    labourHours: 0,
-    conditionGain: 0,
-    kind: 'repair',
-    complete: false,
-  };
-  const paidLedger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Custom hire: ${machineId}`,
-    [
-      {
-        accountId: 'contractor_expense',
-        direction: 'debit',
-        amountCents: quote.feeCents,
-      },
-      { accountId: 'cash', direction: 'credit', amountCents: quote.feeCents },
-    ],
-  );
-  const paid: FarmState = {
-    ...state,
-    ledger: paidLedger,
-    finance: {
-      ...state.finance,
-      cashCents: accountBalanceCents(paidLedger, 'cash'),
-    },
-  };
-  const machines = state.machinery.machines.map((candidate) =>
-    candidate.machineId === machineId
-      ? {
-          ...candidate,
-          ...(candidate.outOfService === undefined
-            ? {}
-            : { outOfService: candidate.outOfService }),
-          readyTick: Math.max(candidate.readyTick ?? 0, readyTick),
-          workshopJobId: record.id,
-        }
-      : candidate,
-  );
-  return {
-    ok: true,
-    state: {
-      ...withShop(paid, {
-        ...shop,
-        jobs: boundedShopJobs([...shop.jobs, record]),
-      }),
-      machinery: { ...paid.machinery, machines },
-    },
-    data: { id: record.id, costCents: quote.feeCents },
-  };
 }

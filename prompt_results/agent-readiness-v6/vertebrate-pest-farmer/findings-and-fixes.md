@@ -139,3 +139,37 @@ Evidence class: `source-verified` only. No runtime probe, no `bun test`, no full
 - **Scouting rate.** The 12-record cap combined with the 30-day prune means 12 fresh records can lock out further paid scouting for about 18 days; if weekly scouting is intended this is a soft ceiling rather than a bug.
 - **Same-day re-scout** returns the same deterministic values and charges again; if repeated visits should add information, add a visit index to the noise coordinate.
 - **Exported helper with no production caller:** `wildlifeControlSuppressionForSpecies` (legacy alias, `src/farmbench/engine/wildlife.ts`) and `observedWildlifePressure` (used only inside `wildlife.ts`) — check `knip` before removal.
+
+## Implementation status
+
+Implemented and verified on 2026-12-31. Every open finding is fixed and covered by
+the targeted regression suite `tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts`.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| M-62-1 | Medium | Implemented and verified | `src/farmbench/engine/wildlife.ts#wildlifeDamageBreakdown`, `#WildlifeDamageShareView`, `#wildlifeFieldFactor`; `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (`get_wildlife_status`, `scout_wildlife` descriptions + response); `src/farmbench/engine/observe-alerts.ts` (`fieldDecisionProjection`); `src/farmbench/engine/observe.ts` (`wildlifeObservation` type) | `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts -t "M-62-1"` passes; status exposes per-species `damageBreakdown` + `damageShare` and the settled `fieldDamageFactor` stays visible after staleness |
+| VP-62-1 | Medium | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#booleanArgAny`, `#wildlifeToolEntries` (`install_wildlife_control` reads both spellings and echoes `advisoryOnly`/`enforcePayback`); `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` | `bun test ... -t "VP-62-1"` passes; provider schema advertises all four boolean aliases; `advisory_only: true` buys, `enforce_payback: false` skips enforcement |
+| VP-62-2 | Medium | Implemented and verified (already-backed fresh-only decision path) | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (`get_wildlife_status` reads only `freshWildlifeObservation` values) | `bun test ... -t "VP-62-2"` and `tests/unit/engine/wildlife.test.ts` stale case pass; stale status reports null pressure, no recommendations, and `staleRecommendations.enablingTool = 'scout_wildlife'` |
+| VP-62-3 | Medium | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#resolveWildlifeCropValue`; `src/farmbench/engine/wildlife.ts#WildlifeInstallOptions` (`cropValueCentsPerAcre`, `cropValueBasis`), `#installWildlifeControl`; `get_wildlife_status` recommendations/controls pricing | `bun test ... -t "VP-62-3"` (both cases) pass; corn (101,200¢) vs winter wheat (48,000¢) yield different thresholds; fallow field labels `provisional_flat_proxy` |
+| VP-62-4 | Low | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` (`scout_wildlife` charges `scoutingOwnerHours` through the daily ceiling and echoes `ignoredArgs` for both noise spellings; description discloses engine-controlled noise) | `bun test ... -t "VP-62-4"` passes; `MAX_OWNER_WORK_HOURS_PER_DAY` returns `NO_OPERATOR` |
+| VP-62-5 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` returns `data.recordId`; `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` keeps requested `controlId` | `bun test ... -t "VP-62-5"` passes; response `controlId: 'deer_fence'`, `recordId: 'WC-001'`, status pairs them |
+| VP-62-6 | Low | Implemented and verified | `src/farmbench/engine/state/types.ts` (`wildlifeControlSequence`, `wildlifeObservationSequence`); `src/farmbench/engine/wildlife.ts#installWildlifeControl`, `#recordWildlifeObservation` (`nextSequenceAfter`); `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState` (global id uniqueness + high-water) | `bun test ... -t "VP-62-6"` passes; pruned `WS-001` re-mints as `WS-002`; duplicate ids fail `assertStateInvariants` |
+| VP-62-7 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts#installWildlifeControl` (removed unreachable `RECORD_CAP_EXCEEDED` branch; duplicate refusal + four-profile catalogue is the documented cap); `MAX_WILDLIFE_CONTROLS_PER_FIELD` doc | `bun test ... -t "VP-62-7"` passes; 4 profiles install, duplicate returns `DUPLICATE_CONTROL`, expired repellent slot reopens |
+
+### Intentional behavior changes
+
+- `get_wildlife_status.fieldDamageFactor` and `fieldDecisionProjection.fieldFactor` are now reported whenever the field carries a wildlife seam, including after the sighting goes stale, because yield damage settles from the seeded model. The advisory `pressure` still nulls when stale and recommendations are still omitted.
+- `install_wildlife_control` no longer overwrites `controlId` with the record id; the record id is published as `recordId`.
+- Payback threshold and net-benefit figures price the field's planted crop catalog value (`cropValueCentsPerAcre`) and disclose `cropValueBasis`; the provisional 100,000¢ value is used only when no catalog value exists.
+- Per-species damage share is published as a settlement readout (`damageBreakdown` / `damageShare`) without exposing the raw hidden `wildlifePressure` draw.
+
+### Regression commands and results
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts` — 9 pass, 0 fail.
+- `timeout 180 bun test tests/unit/engine/wildlife.test.ts tests/unit/engine/wildlife-scout-noop.test.ts` — 20 pass, 0 fail.
+- `timeout 180 bun test tests/unit/biofixes-wildlife.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts` — 11 pass, 0 fail.
+- `timeout 180 bun test tests/unit/helper-readout-wiring.test.ts` — 6 pass, 0 fail.
+- `timeout 180 bun test tests/strict-policy-gates.test.ts` — 8 pass, 0 fail.
+- `timeout 180 bunx biome check <touched files>` — exit 0 (7 pre-existing warnings).
+- `timeout 180 lat check` — no new errors in the edited wildlife sections; 302 pre-existing repo-wide errors remain.
+- Known pre-existing failure (unrelated to these changes): `tests/unit/backlog-r4-engine-fields-a.test.ts` fails in `observe-views.ts#floweringProjectionFor` on fixture crop stands lacking `gddTarget`.

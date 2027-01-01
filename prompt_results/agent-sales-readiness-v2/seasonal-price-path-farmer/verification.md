@@ -76,3 +76,22 @@ All probes ran with seed `1`.
 - Anchors checked: 12; missing: 0; zero-caller: 1 (`BASE_PRICES_CENTS`, documented as F4).
 - lat.md references unresolved: 0.
 - Evidence classes present: both `source-verified` and `runtime-probed`.
+
+## Post-implementation verification (2026-12-31)
+
+Commands run against the current tree after the implementation pass, with their results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-seasonal-price-path-farmer.test.ts` | **pass** — 9 tests, 72 assertions (calibration provenance, catalog units, book-value ceiling, limit-order schema, `get_market_prices` scoping/readOnly, `BASE_PRICES_CENTS` removal, aligned quote fields, harvest-window peaks) |
+| `bun prompt_results/agent-sales-readiness-v2/seasonal-price-path-farmer/probes/probe-market-path.ts` | **pass** — deterministic true; idempotent true; `quoteUnitsAfterCreateMarketState` now `pumpkin: lb, dry_bean: lb, potato: cwt, sugar_beet: t, alfalfa: t, sunflower: lb, cut_flowers: bunch` (was all `bu` except sunflower/cut_flowers); seeded path unchanged (min 389, max 514, mean 454.19, deviation std 2.897%, lag1 0.8836) |
+| `bun prompt_results/agent-sales-readiness-v2/seasonal-price-path-farmer/probes/probe-limit-order-schema.ts` | **pass** — `publishedPriceCentsSchema: { "type": "number" }` (no `readOnly`); bare `{}` call still `VALIDATION_ERROR` because identity/quantity are required |
+| `bun prompt_results/agent-sales-readiness-v2/seasonal-price-path-farmer/probes/probe-limit-order-id.ts` | **pass** — placed `SCHED-0-1-0003` alongside `SCHED-2`, invariant pass |
+| `bun prompt_results/agent-sales-readiness-v2/seasonal-price-path-farmer/probes/probe-spot-sale.ts` | forged `priceCents` still `INVALID_SALE` / `CALLER_PRICING_IGNORED`; engine-direct caller price ignored (`settledRevenueCents: 45100` on the current tree). The live `sell_spot` settlement now returns `DELIVERY_REQUIRED` (a parallel audit enabled physical delivery enforcement); this is not caused by this pass. |
+| `bun test tests/unit/catalog/source-register.test.ts` | **pass** |
+| `bun test tests/unit/engine/enh-price-authority.test.ts` | 13 pass / 2 fail — pre-existing in this tree, unrelated to this pass |
+| `bun test tests/unit/engine/markets-finance.test.ts tests/unit/agent-sales-readiness-v2-spot-anti-mint.test.ts` | 19 pass / 5 fail — pre-existing in this tree, unrelated to this pass (stale corn target 500c vs catalog 460c; delivery-notice `enablingTool`/`code`; harvest-loop fixture) |
+| `bunx biome check <9 touched files>` | no errors (3 warnings) |
+| `bunx lat check` | 307 pre-existing repo-wide errors; none for `lat.md/events-markets.md` or `market-calibration.ts` |
+
+Artifact comparability: five specialty crop harvest peak days changed (`canola`, `dry_bean`, `potato`, `pumpkin`, `sugar_beet`) and `PROVISIONAL_REGISTER`/`SOURCE_REGISTER` gained seven `market-*` rows, so `tests/golden/canary-hashes.ts` (`NOOP_GOLDEN_INITIAL_STATE_HASH`, `NOOP_GOLDEN_CANARY_HASHES`) is stale and was intentionally not regenerated. Catalog file contents are untouched, so `NOOP_GOLDEN_CATALOG_HASH` is unchanged.

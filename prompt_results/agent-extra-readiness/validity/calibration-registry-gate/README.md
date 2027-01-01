@@ -2,7 +2,18 @@
 
 Full audit report for `prompts/extra-prompts/validity/05-calibration-registry-gate-farmer.md`. Re-derived from the current tree and live probes on 2026-12-29.
 
-## Verdict
+## Verdict (after implementation, 2027-01-01)
+
+**ENFORCED — the registry verdict and band verdict are both release gates and must agree.**
+
+- The release command (`scripts/release.ts`) now runs `calibration:report --evidence-out` without `--report-only`, so the calibration step honours its exit code and still writes `dist/calibration-evidence.json`. The report-only/evidence-out conflict is rejected.
+- `parseCalibrationEvidence` preserves `v8.registryGate` and `v8.agreement`, `ValidityEvidence.v8` carries them, and V8 fails closed when the registry gate is not ok or when the gates do not agree (`both-pass`). A synthetic all-in-band observation set no longer passes V8 while the registry is blocked.
+- Claims join to their own band by source id (falls back to an unambiguous test id), so shared test ids no longer mis-attribute `waterlogging-*` claims to `flowering-heat-onset`. Source-register claims now carry their published band bounds and measured deviation, so the registry's out-of-band check is live.
+- `calibrationAcceptanceGate` accumulates every blocker instead of hiding documented deviations behind missing observations.
+- `lat.md/engine-support.md#Rules and calibration` names `CalibrationClaim` and its live consumer; `lat.md/validity.md#Calibration and performance` states explicitly that these are release-time author paths with no farmer-agent tool or observation surface, and that the registry verdict is intentionally red on the current catalog (243 estimate-source, 17 missing-source hard blockers that `--accept-provisional` cannot clear).
+- No known residual defect from the 2026-12-29 audit remains; the remaining red verdicts are the catalog's intentionally fail-closed provenance gaps, not unimplemented wiring.
+
+## Audit verdict (2026-12-29, preserved)
 
 **BROKEN at the release seam — both verdicts are produced, but they do not gate anything together, and the release workflow's calibration step now throws.**
 

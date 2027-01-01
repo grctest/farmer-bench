@@ -2,7 +2,7 @@
 // @lat: [[state-seams#State seams#Manure and advanced systems]]
 export type DifficultyTier = 'standard' | 'hard' | 'stress';
 /** Named observability level variant used across advanced systems state. */
-export type ObservabilityLevel = 'full' | 'noisy' | 'delayed';
+export type ObservabilityLevel = 'full' | 'noisy' | 'delayed' | 'missing';
 /** Every perturbation profile id, as the single authority for the union. */
 export const PERTURBATION_PROFILE_IDS = [
   'baseline',
@@ -46,6 +46,11 @@ export interface RunConfigState {
   readonly perturbationProfile?: PerturbationProfileId;
   /** Catalog ids for the selected difficulty/observability profiles. */
   readonly profileIds?: readonly string[];
+  /**
+   * Stored multiplier, bounded to `[0, 1]`. For hard/stress tiers the effective
+   * value is higher than 1 and is not stored here: read it through
+   * `shockFrequencyMultiplierFor(config)` (events) or `difficultyEvidence(tier)`.
+   */
   readonly shockFrequencyMultiplier?: number;
   readonly forecastSkillPct?: number;
   readonly noisePct?: number;
@@ -145,6 +150,10 @@ export interface OptionsPositionState {
   readonly status: 'open' | 'exercised' | 'expired' | 'closed';
   readonly marginCents?: number;
   readonly realizedCents?: number;
+  /** Night on which an unresolved option margin call is force-closed. */
+  readonly marginCallDeadlineDay?: number;
+  /** Crop year of the margin-call deadline. */
+  readonly marginCallYearIndex?: number;
 }
 
 /** Options and structured-marketing positions. */
@@ -161,6 +170,8 @@ export interface NpcCompetitorState {
   readonly acres: number;
   readonly navCents?: number;
   readonly cashCents?: number;
+  /** Seeded opening debt balance, derived from the definition and shared seed. */
+  readonly debtCents?: number;
   readonly cropIds?: readonly string[];
   readonly labourCrew?: number;
   readonly machineCount?: number;
@@ -199,6 +210,18 @@ export interface CompetitorArenaState {
   readonly sharedMarketId?: string;
   /** Bounded shared-elevator capacity bookings for the current window. */
   readonly elevatorSlots?: readonly SharedElevatorSlotState[];
+  /**
+   * Deterministic daily NPC supply per market crop (bu/day). Purpose: the
+   * shared market pressure is persisted arena state, recomputed once per
+   * completed day from the public roster. Owner: competitor arena.
+   */
+  readonly npcSupplyBuByCrop?: Readonly<Record<string, number>>;
+  /**
+   * Signed aggregate NPC local-basis pressure (bps, bounded). Purpose: the
+   * realised basis and settlement price consume this public arena term.
+   * Owner: competitor arena.
+   */
+  readonly marketPressureBps?: number;
   readonly lastUpdateYearIndex?: number;
   readonly lastUpdateDay?: number;
 }
@@ -300,6 +323,8 @@ export interface EcosystemMarketRecordState {
   readonly id: string;
   readonly programId: string;
   readonly fieldId?: string;
+  /** Crop named at enrollment and bound to the field's stand where present. */
+  readonly cropId?: string;
   readonly practice: string;
   readonly status:
     | 'pending'
@@ -337,6 +362,7 @@ export interface SupplyShockRecordState {
   readonly category:
     | 'fuel'
     | 'fertilizer'
+    | 'seed'
     | 'parts'
     | 'grid'
     | 'bridge'

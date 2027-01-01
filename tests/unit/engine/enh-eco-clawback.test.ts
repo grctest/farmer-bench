@@ -9,6 +9,7 @@ import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import {
   ecosystemCreditPaymentCents,
   ecosystemEnrollmentRecordForSeason,
+  ecosystemSettlementMarker,
   verifyEcosystemCredits,
 } from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
@@ -16,6 +17,7 @@ import {
   advanceLandEnterpriseNight,
   EARLY_EXIT_CLAWBACK_SHARE,
   enrollLandEnterprise,
+  landEnterpriseClawbackPreviewCents,
   terminateLandEnterprise,
 } from '../../../src/farmbench/engine/land-enterprises.ts';
 import {
@@ -78,7 +80,12 @@ function verifiedSeasonRecord(id: string) {
     day: 300,
     practiceVerified: true,
   });
-  return { record, program };
+  // Clawback only recovers proceeds actually settled; mark the verified lot
+  // paid so the early-exit fine has a base to apply to.
+  return {
+    record: ecosystemSettlementMarker(record, { yearIndex: 0, day: 300 }),
+    program,
+  };
 }
 
 /** Session carrying one verified record, with optional clock and cash overrides. */
@@ -224,6 +231,7 @@ describe('land-enterprise clawback cash discipline', () => {
     readonly state: FarmState;
     readonly enrollmentId: string;
     readonly clawbackCents: number;
+    readonly dutyClawbackCents: number;
   } {
     const base = buildStartingState(catalog);
     const enrolled = enrollLandEnterprise(
@@ -241,7 +249,11 @@ describe('land-enterprise clawback cash discipline', () => {
     return {
       state,
       enrollmentId: enrolled.data.enrollment.id,
-      clawbackCents: Math.round(
+      clawbackCents: landEnterpriseClawbackPreviewCents(
+        state,
+        enrolled.data.enrollment.id,
+      ),
+      dutyClawbackCents: Math.round(
         enrolled.data.enrollment.annualPaymentCents * EARLY_EXIT_CLAWBACK_SHARE,
       ),
     };
@@ -282,7 +294,8 @@ describe('land-enterprise clawback cash discipline', () => {
 
   test('an unhonoured duty claws back the full amount instead of capping at cash', () => {
     const availableCash = 2_000;
-    const { state, clawbackCents } = enrolledEasement(availableCash);
+    const { state, dutyClawbackCents: clawbackCents } =
+      enrolledEasement(availableCash);
     const payableBefore = accountBalanceCents(state.ledger, 'accounts_payable');
     const clock = { ...state.clock, day: 121, phase: 'night' as const };
     const breached = advanceLandEnterpriseNight(state, clock);

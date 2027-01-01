@@ -158,6 +158,7 @@ export const StartingMachineSchema = Type.Object(
     condition: Type.Integer({ minimum: 0, maximum: 100 }),
     engine_hours: Type.Union([Type.Number({ minimum: 0 }), Type.Null()]),
     resale_value_cents: Type.Integer({ minimum: 0 }),
+    provenance: Type.Optional(ProvenanceSchema),
   },
   { additionalProperties: false },
 );

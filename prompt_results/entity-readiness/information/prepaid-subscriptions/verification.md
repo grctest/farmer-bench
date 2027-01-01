@@ -91,3 +91,39 @@ no live model/provider run). Committed tests are cited only as
 - Fixed-seed 365-day terminal run: not executed (blocker: source-only audit
   policy in prompt).
 
+
+---
+
+# Post-implementation verification (2026-01-01)
+
+Fresh runtime evidence after implementing all eight findings. Each command was
+run against the current tree; only the touched files were checked.
+
+| Command | Result |
+|---|---|
+| `bun test tests/subscription-cap.test.ts` | PASS — 12 tests, 0 fail |
+| `bun test tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` | PASS — 9 tests, 0 fail |
+| `bun test tests/unit/backlog-agent2-r2.test.ts` | PASS — 7 tests, 0 fail |
+| `bun test tests/unit/r94-agent2-projections.test.ts` | PASS — 5 tests, 0 fail |
+| `bun test tests/unit/r94-agent2-projections.test.ts tests/unit/contractfixes-info.test.ts` | PASS — 10 tests, 0 fail |
+| `bunx biome format --write tests/subscription-cap.test.ts tests/unit/r94-agent2-projections.test.ts tests/unit/backlog-agent2-r2.test.ts tests/unit/entity-readiness/subscription-timeliness-farmer.test.ts` | formatted |
+| `bunx biome check <touched source files>` | no new lint errors; remaining findings are pre-existing in shared files |
+| `bunx tsc --noEmit` | PASS — no type errors |
+| `lat check` | ran after the `lat.md/information-programs.md` edit: exit 0, no diagnostics in the touched file; 297 pre-existing findings remain elsewhere in the repo |
+
+## Regression coverage added / updated
+
+- F-01: free sources are not reported as subscription-covered (`subscription-timeliness-farmer.test.ts`).
+- F-02: expired list + observation + `subscribe` alert; expiring-today stays active (`subscription-timeliness-farmer.test.ts`, `subscription-cap.test.ts`).
+- F-03: forged/extended/moved records rejected, fresh record valid (`subscription-cap.test.ts`).
+- F-04: catalog-size cap and duplicate rejection (`subscription-cap.test.ts`; stale fabricated-12-record test replaced).
+- F-05: `advisory_desk` description has no fee-waiver claim (`subscription-timeliness-farmer.test.ts`).
+- F-06: coverage-scoped offer projection (`subscription-timeliness-farmer.test.ts`, `r94-agent2-projections.test.ts`; stale 0.39 expectation replaced).
+- F-07: same-day cancellation + PRECONDITION_FAILED on lapsed record (`subscription-cap.test.ts`, `backlog-agent2-r2.test.ts`).
+- F-08: retained read keeps charged cost/lag (`subscription-timeliness-farmer.test.ts`, pre-existing and passing).
+
+## Golden / reference artifacts
+
+Not regenerated. Observation snapshots containing `info.availableSubscriptions`
+(with active subscriptions) or `info.expiredSubscriptionIds` are stale by
+design after F-02/F-06; documented in `findings-and-fixes.md`.

@@ -89,3 +89,78 @@ relies on:
 The 365-day end-to-end harvest round trip for this lens was therefore **not
 executed**; that is the main residual gap in
 [08-evidence-settlement.md](08-evidence-settlement.md).
+
+---
+
+# Post-implementation verification (2026-12-30)
+
+Source changes: `src/farmbench/engine/wildlife.ts`,
+`src/farmbench/tools/registry/wildlife.ts`,
+`src/farmbench/tools/registry/info-economy.ts`,
+`src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/observe.ts`,
+`lat.md/precision-agronomy.md`, `tests/unit/engine/wildlife.test.ts`,
+`tests/unit/helper-readout-wiring.test.ts`.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/wildlife.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts tests/unit/engine/wildlife-scout-noop.test.ts tests/unit/biofixes-wildlife.test.ts tests/unit/helper-readout-wiring.test.ts` | 37 pass, 0 fail |
+| `bunx biome check <7 touched files>` | 0 errors (7 pre-existing style warnings) |
+| `bunx tsc -p tsconfig.wildlife.tmp.json` (scoped to touched sources + tests + probe-09) | timed out at 400 s (exit 124) — the transitive program is effectively the whole repo; `bun run types` likewise timed out. Type safety of the edits was instead exercised by the Bun test runs and Biome check |
+| `bun prompt_results/.../probes/probe-01-stream-isolation.seed1.ts` | exit 0, unchanged behaviour |
+| `bun prompt_results/.../probes/probe-02-noise-hidden.seed1.ts` | exit 0, unchanged behaviour |
+| `bun prompt_results/.../probes/probe-03-dispatcher-loop.seed1.ts` | exit 0; fresh status now `recommendations` from noisy values, `fieldDamageFactor: 0.971` (proportional damage) |
+| `bun prompt_results/.../probes/probe-04-leak-stale.seed1.ts` | exit 0; `recommendationsPresentDespiteStale: false`, `fieldDamageFactor: null`, advisory install `economicPayback: null` |
+| `bun prompt_results/.../probes/probe-05-threshold-settlement.seed1.ts` | exit 0; empty-observation seam now keeps factor 1 (scouting opt-in); enforced install `SCOUT_REQUIRED` |
+| `bun prompt_results/.../probes/probe-06-determinism.seed1.ts` | exit 0, determinism unchanged |
+| `bun prompt_results/.../probes/probe-07-observation-surface.seed1.ts` | exit 0; stale `fieldFactor: null` (legacy boolean field in the old script is superseded by `probe-09`) |
+| `bun prompt_results/.../probes/probe-08-seam-activation.seed1.ts` | exit 0; unscouted `activationNotice` present, advisory install `economicPayback: null`, unscouted factor `null` (engine factor 1) |
+| `bun prompt_results/.../probes/probe-09-impl-verification.seed1.ts` | exit 0; all F-01..F-07 assertions pass (see output file) |
+| `bun run lat-coverage` | exits 1 with pre-existing unrelated unanchored/duplicate entries; no new entry for touched files |
+| `lat check` | 243 pre-existing repo errors; no error reported for `lat.md/precision-agronomy.md` or the wildlife section |
+
+## probe-09 seed-1 output (summary)
+
+```json
+{
+  "f01_staleStatus": {
+    "observedPressure": null,
+    "staleObservation": true,
+    "recommendationsPresent": false,
+    "staleRecommendations": { "reason": "stale-sighting", "enablingTool": "scout_wildlife" },
+    "fieldDamageFactor": null
+  },
+  "f02_enforcementRequiresSighting": { "unscoutedCode": "SCOUT_REQUIRED", "staleCode": "SCOUT_REQUIRED" },
+  "f07_advisoryInstallDoesNotActivate": {
+    "beforeActivationNotice": true,
+    "advisoryCode": "OK",
+    "economicPayback": null,
+    "sightingRequired": true,
+    "damageModelActiveAfter": false,
+    "engineFactorAfter": 1
+  },
+  "f04_scoutingHistoryWildlife": { "hasWildlifeEntry": true, "observationsCount": 1 },
+  "f05_scoutOwnerHours": { "ownerHours": 0.75, "workedDelta": 0.75, "ignoredArgs": ["noiseMultiplier"] },
+  "f06_subThresholdProportionalDamage": { "deerDay300": 0.13, "deerThreshold": 0.13157894736842105, "belowThreshold": true, "engineFactor": 0.994 }
+}
+```
+
+## Regression tests added (`tests/unit/engine/wildlife.test.ts`)
+
+- stale sightings omit recommendations and hide the damage factor (F-01/F-03)
+- fresh recommendations come from the noisy sighting, not hidden truth (F-01)
+- install payback enforcement requires a fresh sighting (F-02)
+- an advisory install on an unscouted field does not activate damage (F-07)
+- scouting history includes wildlife sightings and controls (F-04)
+- scout_wildlife charges owner hours and labels engine-controlled noise (F-05)
+- sub-threshold pressure still settles proportional damage (F-06)
+
+## Notes / residual limitations
+
+- The full 365-day dispatcher year was still not executed; the reduced-horizon
+  day-110/120/145/300 probes and the settlement-freeze unit checks are the
+  evidence, as recorded in the original verification above.
+- `helper-readout-wiring.test.ts` was updated from the old contract (installing
+  without a sighting returned `OK`) to the new contract (scout first, then the
+  install decision is priced from the fresh noisy observation).

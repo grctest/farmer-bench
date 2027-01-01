@@ -183,6 +183,25 @@ describe('flood response targeting and horizons', () => {
   test('respond_to_incident accepts assetIds through the dispatcher', async () => {
     const run = await createRun({ seed: 'flood-dispatch' });
     const session = createSession(run);
+    const clock = session.run.state.clock;
+    session.run.state = {
+      ...session.run.state,
+      events: [
+        ...session.run.state.events,
+        {
+          id: 'EV-FLOOD-DISPATCH',
+          eventId: 'flood',
+          name: 'Dispatch flood',
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+          phase: clock.phase,
+          startTick: clock.ticks,
+          expiresAtTick: clock.ticks + 8,
+          severity: 'medium',
+          affectedSystems: ['agronomy'],
+        },
+      ],
+    };
     const opened = await invokeTool(session, 'open_incident', {
       kind: 'flood',
     });

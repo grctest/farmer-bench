@@ -5,6 +5,7 @@ import {
   runHealthDiagnostic,
   scheduleHealthProgramme,
 } from '../../src/farmbench/engine/herd-health-programme.ts';
+import { createLivestockSystem } from '../../src/farmbench/engine/livestock.ts';
 import {
   advanceHerdDisease,
   pathogensForHerd,
@@ -274,6 +275,64 @@ describe('notifiable natural outbreaks', () => {
     });
     expect(plan.allowed).toBe(true);
     expect(plan.indemnityCents).toBe(Math.round(plan.valueRemovedCents * 0.5));
+  });
+});
+
+describe('live cold-chain efficacy reaches the night tick', () => {
+  const seed = 'cc-202638';
+
+  function night(state: FarmState): FarmState {
+    const system = createLivestockSystem(catalog.animals);
+    return system.run(state, {
+      completedClock: { ...state.clock, phase: 'night' as const },
+      seed,
+    }) as FarmState;
+  }
+
+  function withDose(state: FarmState, excursions: number): FarmState {
+    return {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        herdWork: {
+          sessions: [],
+          drenchResistance: {},
+          fridgeTempC: 20,
+          fridgeExcursions: excursions,
+        },
+      },
+      livestock: state.livestock.map((herd) =>
+        herd.id === HERD
+          ? {
+              ...herd,
+              vaccinations: [
+                {
+                  pathogen: 'respiratory',
+                  yearIndex: 0,
+                  day: 1,
+                  expiresYearIndex: 1,
+                  expiresDay: 1,
+                  efficacy: 1,
+                },
+              ],
+            }
+          : herd,
+      ),
+    };
+  }
+
+  function diseased(state: FarmState): string | undefined {
+    return state.livestock.find((herd) => herd.id === HERD)?.disease?.pathogen;
+  }
+
+  test('a later fridge excursion re-degrades an existing full-potency record', () => {
+    const starting = buildStartingState(catalog);
+    const base: FarmState = {
+      ...starting,
+      clock: { ...starting.clock, day: 3 },
+    };
+    expect(diseased(night(withDose(base, 0)))).toBeUndefined();
+    expect(diseased(night(withDose(base, 10)))).toBe('respiratory');
   });
 });
 

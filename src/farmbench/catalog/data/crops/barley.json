@@ -6,7 +6,8 @@
     "upper_c": 28,
     "to_maturity_c_days": 1100,
     "basis": "season",
-    "vernalization_included": false
+    "vernalization_included": false,
+    "photoperiod_response": "long_day"
   },
   "planting": {
     "window": {

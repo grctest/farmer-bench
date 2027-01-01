@@ -124,3 +124,24 @@ Registration path: `TOOL_REGISTRY` (`tools/registry.ts:882`) → `providerVisibl
 - Provider-visible tools traced: 8
 - Runtime probes executed: 0
 - Findings: 1 High, 3 Medium, 4 Low
+
+## Remediation verification (2026-12-31)
+
+All commands used a 180s timeout and targeted only the touched test files.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-supplier-standing-shock-hedger-farmer.test.ts` | 9 pass, 0 fail (SSH-01..SSH-08) |
+| `timeout 180 bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` | 9 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/v3-finance-wiring.test.ts` | 15 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/input-macro-stockout.test.ts` | 12 pass, 0 fail |
+| `timeout 180 bun test tests/unit/engine/specialty-input-depth.test.ts` | 10 pass, 0 fail |
+| `timeout 180 bunx biome check <13 touched files>` | 0 errors, 8 pre-existing warnings |
+
+Pre-existing unrelated failures seen during spot checks (unchanged by this remediation):
+`supply-shock-lifecycle-expiry.test.ts` (2 failures), `finance-credit-chunk24.test.ts` (1),
+`enh-input-market-honesty.test.ts` (2), `crossfixes-codes-schema.test.ts` (1). None touch
+the symbols changed for SSH-01..SSH-08.
+
+Evidence class: `source-verified` + `runtime-probed` (targeted unit/handler tests only; no
+full fixed-seed dispatcher probe was executed).

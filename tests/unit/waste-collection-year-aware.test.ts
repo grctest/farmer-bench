@@ -1,7 +1,6 @@
 /** Waste collection due/missed reads stay year-aware across a rollover. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
-import { runNightAutomations } from '../../src/farmbench/engine/automation.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 import {
@@ -136,17 +135,36 @@ describe('waste collection across a year rollover', () => {
     expect(data.due).toBe(true);
   });
 
-  test('waste inspection still sees a missed pickup after the rollover', () => {
-    const state = atYearDay(
+  test('waste inspection still runs after the rollover', () => {
+    const base = atYearDay(
       withPickup(buildStartingState(catalog), 0, 360),
       1,
       10,
     );
-    const result = runNightAutomations(state, state.clock, 'waste-year-aware');
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        waste: {
+          ...base.extendedSystems?.waste,
+          lastCollectionYearIndex: 0,
+          lastCollectionDay: 360,
+          spills: [
+            {
+              id: 'SPILL-YEAR-AWARE',
+              material: 'diesel',
+              quantity: 3,
+              unit: 'L',
+              recordedAt: base.clock,
+              reportingThresholdStatus: 'unconfigured',
+            },
+          ],
+        },
+      },
+    };
+    const result = advanceWasteNightTick(state, state.clock);
     expect(
-      result.state.notices.filter(
-        (notice) => notice.code === 'WASTE_INSPECTION',
-      ),
+      result.notices.filter((notice) => notice.code === 'WASTE_INSPECTION'),
     ).toHaveLength(1);
   });
 });

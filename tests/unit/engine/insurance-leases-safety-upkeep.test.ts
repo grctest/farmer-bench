@@ -11,7 +11,8 @@ import {
   elevatorDryingFeeCents,
   elevatorScaleShrink,
   elevatorSettlementCents,
-  gradeDiscountCents,
+  gradeDiscountTableRate,
+  legacyElevatorSettlementCents,
 } from '../../../src/farmbench/engine/elevator.ts';
 import {
   createInsurancePolicy,
@@ -60,7 +61,7 @@ describe('extended-systems advanced', () => {
   });
 
   test('elevator, drying, safety, upkeep, credit', () => {
-    expect(elevatorSettlementCents(100, 500, 1000, 500)).toBe(48500);
+    expect(legacyElevatorSettlementCents(100, 500, 1000, 500)).toBe(48500);
     expect(elevatorDryingFeeCents(4, 20, 15, 6)).toBe(120);
     expect(elevatorDryingFeeCents(4, 20, 15)).toBe(32);
     expect(elevatorScaleShrink(4, 20, 15, 1.35)).toEqual({
@@ -77,8 +78,9 @@ describe('extended-systems advanced', () => {
     expect(() => elevatorScaleShrink(1, 100, 0, 1)).toThrow(
       'elevator scale shrink must be below delivered quantity',
     );
-    expect(gradeDiscountCents('grade_2', { grade_2: 100 })).toBe(100);
-    expect(dryingCostCents(10, 8)).toBe(80);
+    expect(gradeDiscountTableRate('grade_2', { grade_2: 100 })).toBe(100);
+    expect(dryingCostCents(10, 8, 1)).toBe(80);
+    expect(dryingCostCents(10, 8, 5)).toBe(400);
     expect(safeStorageMoisture(14, 15)).toBe(true);
     expect(wetBinSpoilageBu(100, 2, 0.01)).toBeGreaterThan(0);
     expect(safetyHazardRate(true, 0.1)).toBe(0.05);
@@ -96,7 +98,7 @@ expectTypeOf(dryingCostCents).not.toBeAny();
 expectTypeOf(elevatorDryingFeeCents).not.toBeAny();
 expectTypeOf(elevatorScaleShrink).not.toBeAny();
 expectTypeOf(elevatorSettlementCents).not.toBeAny();
-expectTypeOf(gradeDiscountCents).not.toBeAny();
+expectTypeOf(gradeDiscountTableRate).not.toBeAny();
 expectTypeOf(indemnityCents).not.toBeAny();
 expectTypeOf(leaseTerminatedByNotice).not.toBeAny();
 expectTypeOf(preventedPlantingCents).not.toBeAny();

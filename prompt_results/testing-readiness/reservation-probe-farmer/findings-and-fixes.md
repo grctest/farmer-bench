@@ -67,3 +67,32 @@ runtime. One low-severity code-contract finding was found.
   public expiry alert (`observe-alerts.ts:1006`) names the session id and expiry day.
 - **Prior report contents were replaced:** this run re-derives findings from the current tree and
   fixed-seed probes only. `prior/` and `probes/` were not modified.
+
+## Implementation status
+
+Implemented and verified on 2026-12-31.
+
+### F1 — Low: out-of-band settlement returns the generic `VALIDATION_ERROR` code
+
+- **Status:** Implemented and verified.
+- **Files and symbols changed:**
+  - `src/farmbench/tools/registry/advanced-systems.ts` —
+    `settleNegotiatedSaleTool` now emits `code: 'PRICE_OUT_OF_BAND'` on the
+    `!negotiatedSalePriceWithinBand(markCents, agreedPriceCents)` branch. The error data
+    (`sessionId`, `agreedPriceCents`, `marketMarkCents`, `reason`, `enablingTool`) and the
+    state demotion to `refused` / `note: 'out_of_band'` are unchanged.
+  - `tests/unit/engine/enh-slice-09b.test.ts` — changed the
+    `'an accepted out-of-band session is returned to refused and can reopen'` assertion from
+    `VALIDATION_ERROR` to `PRICE_OUT_OF_BAND`.
+  - `tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` — CH-12 out-of-band settlement test
+    now asserts `PRICE_OUT_OF_BAND` and that the dispatcher maps the result to
+    `status: 'rejected'`.
+- **Test/probe evidence:**
+  - `bun test tests/unit/engine/enh-slice-09b.test.ts` → 10 pass, 0 fail.
+  - `bun test tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` → 9 pass, 0 fail.
+  - `PRICE_OUT_OF_BAND` is already registered in both `TOOL_RESULT_CODES` and
+    `DOMAIN_REJECTION_CODES` in `src/farmbench/tools/tool-codes.ts`, so the dispatcher classifies
+    the refusal as a domain rejection (`rejected`), not a harness fault.
+- **Intentional behavior change:** the out-of-band settlement rejection code changes from
+  `VALIDATION_ERROR` to the specific registered `PRICE_OUT_OF_BAND`. Cash, ledger, NAV and the
+  session demotion are unchanged.

@@ -215,3 +215,39 @@ the docs imply) or correct the doc to point at `accumulateMachineOdometerKm`.
   with an 8,500c ledger debit (probe-03).
 - `capacityResourcesForState` counts only the serviceable fleet (probe-01/02/03).
 - No double-charge on repeated `repair_machine` (`REPAIR_ALREADY_PENDING`).
+
+---
+
+# Implementation status
+
+All nine findings are closed in the current source tree and covered by fresh
+tests/probes; no finding is blocked. The "Checked and passing" section above
+remains intact.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | critical | Implemented and verified | No further code change needed in this pass: `machineLayUpWindowForState` + `freezingForState` in `engine/machinery.ts` now drive both the wear and the Night lay-up pass, and `machineLaidUpForYear` releases at the crop-year rollover. | `probe-03-layup.seed1.ts` re-run: day-1 Night produced `laidUpCount: 0`, `capacity.machines: 10` (was 0). `tests/unit/engine/wear-breakdown-capacity-readiness.test.ts` — "winter lay-up holds capacity out for the winter and releases at the crop-year rollover"; `tests/unit/runner/cold-start-lens.test.ts` passes. |
+| F2 | high | Implemented and verified | `engine/machinery.ts`: `MachineState.breakdownRepairCents`. `engine/machinery-system.ts`: breakdown block persists `breakdownRepairCents`/`workshopJobId`; emits `MACHINE_BREAKDOWN` notice; `completeReadyRepairs` posts once-keyed `repairLedgerOnceKey(machineId, workshopJobId)` debit `repairs` / credit `cash` and mentions the charge in `REPAIR_COMPLETED`. | `probe-02-wear-breakdown.seed1.ts` re-run: `breakdownNoticePresent: true`, post-completion `repairsDebitDeltaCents: 155455`, `REPAIR_COMPLETED` notice. Regression: "breakdown notice, persisted resume list, and once-keyed auto-repair charge" (including replay-no-double-charge). |
+| F3 | high | Implemented and verified | `runner/lifecycle-drivers-environmental.ts`: `winterLayUpTransform` runs the real `applyMachineLayUp` command per unit; `cold-start-machinery-farmer` now uses `coldStartFleetTransform`; `flood-machinery-emergency-farmer` uses the `floodSafe`/`floodProtectedThroughDay` seam; `50-machine-age-condition-farmer` remains the sole SOUND/WORN condition lens. | Regression: "the four machinery counterfactual lenses are distinct seams, not one collapsed patch" (4 distinct state signatures; careful ≠ control for each). Stale reference-artifact hashes documented in `verification.md`. |
+| F4 | medium | Implemented and verified | No further code change needed in this pass: `applyMachineLayUp` / `get_machinery_status` / observation all read `machineLayUpWindowForState` (temperature-first with calendar fallback). | `probe-03-layup.seed1.ts`: `frozenByTemperature: false` and no calendar-only lay-up at day 1; `cold-start-lens.test.ts` confirms lay-up fires on a freezing winter Night. |
+| F5 | medium | Implemented and verified | `tools/registry/scheduler.ts`: `get_action_capacity` publishes `groundedMachines`, `laidUpMachines`, `outOfServiceMachines`. `engine/observe-views.ts`: `projectAssetWatch` maps a laid-up machine to `serviceState: 'blocked'` and `enablingTool: 'unlay_machine'`. | Regression: "capacity publishes per-cause counts, laid-up asset watch names `unlay_machine`, repair spend is published" (counts 1/1/1; watch row blocked + `unlay_machine`). |
+| F6 | medium | Implemented and verified | `tools/registry/machinery.ts`: `get_machinery_status` publishes `repairSpendCents` via `machineryConditionRepairProjection`. `engine/observe-views.ts`: `capacity.repairSpendCents` and `infrastructure.repairSpendCents`. `engine/observe.ts`: result type fields. | Same regression test asserts numeric `repairSpendCents` on `get_machinery_status` and `get_observation.capacity`. |
+| F7 | low | Implemented and verified | `tools/registry/machinery-repair.ts`: `publishedQuoteCents` → `auditFullConditionQuoteCents`; `publishedQuoteBasis` → `auditFullConditionQuoteBasis`; `quoteNote` names the audit field and the settlement authority. Updated `tests/unit/engine/enh-slice-13b.test.ts`, `tests/unit/engine/p0-machinery-integrity.test.ts`, probe-04 reader. | `probe-04-repair-delay.seed1.ts` re-run: `chargedQuoteCents: 155455` matches `repairQuote.totalCents` and the ledger debit; regression test asserts `auditFullConditionQuoteCents` is present and `publishedQuoteCents` is gone. |
+| F8 | low | Implemented and verified | `engine/machinery-system.ts`: breakdown block captures bound active/reserved work-order ids into `repairResumeWorkOrderIds`; `completeReadyRepairs` resumes exactly that persisted list immediately on the completion pass. | `probe-02` re-run: broken tractor carries `repairResumeWorkOrderIds: ["WO-001"]`, order is `active` immediately after `REPAIR_COMPLETED`. Regression test 1 asserts the same. |
+| F9 | low | Implemented and verified | `engine/machinery-system.ts`: `applyMachineOdometer` now calls `recordMachineDistanceKm` (live caller); `lat.md/machinery-labor.md` documents the live writer. | `bunx biome check` clean on touched files; `lat check` ran after the doc edit; existing odometer/service-interval tests unaffected. |
+
+## Intentional behavior changes
+
+- Automatic breakdown completion now debits `repairs` and credits `cash` for the
+  quoted repair (previously 0c), and emits `MACHINE_BREAKDOWN` plus a
+  charge-bearing `REPAIR_COMPLETED` notice.
+- A breakdown now persists `repairResumeWorkOrderIds`, so the paused order
+  resumes on the same completion pass (previously deferred a tick).
+- `get_action_capacity` now includes grounded/laid-up/out-of-service counts and
+  `get_machinery_status`/`get_observation` publish `repairSpendCents`.
+- `repair_machine`'s full-condition audit quote is renamed
+  `auditFullConditionQuoteCents` (breaking field rename) to end the two-quote
+  confusion.
+- The four machinery counterfactual lenses now change real state seams; their
+  committed reference hashes/deltas in `docs/reference/scripted-year-baseline.json`
+  are therefore stale (documented in verification.md, not regenerated here).

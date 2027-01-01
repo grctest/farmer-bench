@@ -5,7 +5,46 @@ tree.
 Re-derived 2026-12-29 with source verification and a fixed-seed (`--seed 1`)
 dispatcher probe.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-30)
+
+**Works end-to-end and every finding from the 2026-12-29 audit is now closed —
+the welfare score→price→cash chain is live, the below-50 penalty band is
+steep, the minimum standard is reachable through care neglect, and all
+observability and refusal-code gaps are fixed.**
+
+All seven flagged items are implemented and verified (see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+for the per-finding table and evidence):
+
+- **H-1** — the below-50 band now discounts `0.85 + score/50*0.12`
+  (`0.968` at 49, `0.953` at 43, `0.85` at 0) and the table is published in
+  `lat.md/livestock-systems.md#Welfare and husbandry`.
+- **H-2** — `LOT_NOT_CONTAMINATED` and `LOT_NOT_REFUSED` (plus
+  `CONTROL_ZONE_BLOCK` / `RESIDUE_HOLD_ACTIVE`) are registered result codes;
+  `LOT_QUARANTINED` / `FEED_SAFETY_HOLD` were already registered. A clean-lot
+  disposal now returns a usable refusal instead of `HARNESS_ERROR`.
+- **M-1** — `get_herd_status` publishes the same `welfare` block as the
+  observation.
+- **M-2** — `processor_delivery` is published in `MANAGE_LIVESTOCK_ACTIONS`,
+  the tool description and `lat.md` (already fixed in tree).
+- **M-3** — stale bedding scores `0`, so a neglected, well-spaced confined layer
+  flock floors at `47 < 50` and the penalty band is reachable through care
+  neglect.
+- **M-4** — `perform_species_chore collect_eggs` books a saleable egg lot on an
+  unregistered layer flock and its description matches (already fixed in tree).
+- **L-1..L-5** — saleable lottery quotes carry `welfareMultiplier` and
+  `welfareAdjustedQuoteCentsPerUnit`; `welfareCertification` distinguishes the
+  certification premium (`certificationPremiumPct`) from the score premium
+  (`welfareScorePremiumMaxPct`); caller `premiumPct` args are echoed as ignored;
+  transport-floor rejections use `DELIVERY_TRANSPORT_WELFARE_REJECTED`; `feed`
+  names `order_input` when the ration lot is missing.
+
+Regression coverage lives in
+`tests/unit/engine/agent-sales-readiness-v2-welfare-premium.test.ts` (15 tests,
+all passing). See [verification.md](verification.md#post-implementation-verification-2026-12-30)
+for the exact commands and results.
+
+## Original audit verdict (2026-12-29)
 
 **Works end-to-end — the welfare score→price→cash chain is live; the penalty
 band below 50 is weak and two observability gaps remain.**

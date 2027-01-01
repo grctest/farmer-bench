@@ -1,7 +1,12 @@
 /** Shared spray booking and scouting resistance decisions for field work tools. */
-import { fieldMoaResistance } from '../../engine/agronomy.ts';
+import { fieldMoaResistanceDetail } from '../../engine/agronomy.ts';
 import { RESISTANCE_SPRAY_GATE } from '../../engine/application-constraints.ts';
-import { consultationIsFresh } from '../../engine/consultation.ts';
+import { clockAtTick } from '../../engine/clock.ts';
+import {
+  consultationIsFresh,
+  secondOpinionClearedAt,
+} from '../../engine/consultation.ts';
+import { representativeFieldStand } from '../../engine/crop-zones.ts';
 import { PEST_PROFILES, type PestKind } from '../../engine/pests.ts';
 import type { WorkOrderState } from '../../engine/scheduler/work-orders.ts';
 import { productMode } from '../../engine/sprayer-hygiene.ts';
@@ -12,6 +17,13 @@ import { pestProfileForCrop } from './field-work-advisory.ts';
 // @lat: [[crops#Crops and soil#Soil#Weed pressure and field reads]]
 /** How long a scouting threshold decision stays valid for spray gating. */
 export const SPRAY_SCOUT_FRESHNESS_DAYS = 45;
+
+/**
+ * Minimum days between a completed pass and another pass of the same guild.
+ * Purpose: recent control must suppress the treatment decision so a saturated
+ * degree-day model cannot re-authorise a spray the day after a pass.
+ */
+export const MIN_RETREATMENT_DAYS = 3;
 
 /**
  * Machine-readable reason attached when a spray has no fresh scouting read.
@@ -28,9 +40,20 @@ export const SCOUT_REQUIRED = 'SCOUT_REQUIRED';
  * One per-field same-mode resistance decision shared by the booking gate and
  * the scouting advice, so neither surface can disagree about a streak.
  */
-export function sprayResistanceDecision(state: FarmState, fieldId: string) {
-  const resistance = fieldMoaResistance(state.workOrders, fieldId);
-  return { resistance, blocked: resistance >= RESISTANCE_SPRAY_GATE };
+export function sprayResistanceDecision(
+  state: FarmState,
+  fieldId: string,
+  mode?: string,
+) {
+  const detail = fieldMoaResistanceDetail(state.workOrders, fieldId);
+  const resistance =
+    mode === undefined ? detail.peak : (detail.modes[mode] ?? 0);
+  return {
+    resistance,
+    blocked: resistance >= RESISTANCE_SPRAY_GATE,
+    peak: detail.peak,
+    ...(mode === undefined ? {} : { mode }),
+  };
 }
 
 /** Stores a booked spray's label mode of action on its effect for streak math. */
@@ -69,38 +92,6 @@ export function withRecordedSprayMode(
   };
 }
 
-/**
- * Pressure-based fallback for scouting records without an explicit treatment
- * decision (paid visits): a fresh read below the crop's action threshold still
- * refuses the spray instead of silently passing the gate.
- */
-function scoutingPressureBlock(
-  pressure: number,
-  cropId: string,
-  fieldId: string,
-  scoutedDay: number,
-  guild?: PestKind,
-): { readonly code: string; readonly data: Record<string, unknown> } | null {
-  const profile = pestProfileForCrop(cropId, {
-    weeds: guild === undefined || guild === 'weed' ? pressure : 0,
-    insects: guild === undefined || guild === 'insect' ? pressure : 0,
-    disease: guild === undefined || guild === 'disease' ? pressure : 0,
-  });
-  if (profile === undefined || pressure >= profile.actionThreshold) {
-    return null;
-  }
-  return {
-    code: 'BELOW_ACTION_THRESHOLD',
-    data: {
-      fieldId,
-      enablingTool: 'scout_field',
-      enablingTools: ['scout_field', 'scout_field_visit'],
-      scoutedDay,
-      reason: 'most recent scouting pressure is below the action threshold',
-    },
-  };
-}
-
 function sprayGuild(productId: string | undefined): PestKind | undefined {
   const normalized = productId?.toLowerCase() ?? '';
   if (normalized.startsWith('herbicide-')) return 'weed';
@@ -114,14 +105,61 @@ function scoutingGuild(profileId: string | undefined): PestKind | undefined {
   return PEST_PROFILES[profileId]?.kind;
 }
 
+/** Latest completed spray ordinal on a field for one guild, if any. */
+function latestGuildSprayOrdinal(
+  state: FarmState,
+  fieldId: string,
+  guild: PestKind | undefined,
+): number | undefined {
+  let latest: number | undefined;
+  for (const order of state.workOrders) {
+    if (
+      order.fieldId !== fieldId ||
+      order.operation !== 'spray' ||
+      order.status !== 'complete' ||
+      order.effectData?.kind !== 'spray_field'
+    ) {
+      continue;
+    }
+    if (
+      guild !== undefined &&
+      sprayGuild(order.effectData.productId) !== guild
+    ) {
+      continue;
+    }
+    const tick = order.lastProgressTick;
+    if (typeof tick !== 'number') continue;
+    const at = clockAtTick(tick);
+    const ordinal = at.yearIndex * 365 + at.day;
+    if (latest === undefined || ordinal > latest) latest = ordinal;
+  }
+  return latest;
+}
+
+/** True when a same-guild pass completed inside the re-treatment interval. */
+export function recentGuildSprayActive(
+  state: FarmState,
+  fieldId: string,
+  guild: PestKind | undefined,
+  days = MIN_RETREATMENT_DAYS,
+): boolean {
+  const latest = latestGuildSprayOrdinal(state, fieldId, guild);
+  if (latest === undefined) return false;
+  const age = state.clock.yearIndex * 365 + state.clock.day - latest;
+  return age >= 0 && age < days;
+}
+
 /** Refuses a spray with no fresh scouting or extreme same-mode resistance. */
 export function sprayThresholdBlock(
   state: FarmState,
   fieldId: string,
   productId?: string,
+  zoneIds?: readonly string[],
 ): { readonly code: string; readonly data: Record<string, unknown> } | null {
   const field = state.fields.find((candidate) => candidate.id === fieldId);
-  if (field === undefined || field.cropStand === undefined) return null;
+  if (field === undefined) return null;
+  const stand = representativeFieldStand(field);
+  if (stand === undefined) return null;
   const guild = sprayGuild(productId);
   const matchingScout = (
     entry: NonNullable<typeof field.scoutingHistory>[number],
@@ -140,28 +178,46 @@ export function sprayThresholdBlock(
             : recordedGuild === undefined
               ? undefined
               : 'pest');
+    if (guild === undefined) return true;
     if (guild === 'weed' ? focus !== 'weed' : focus !== 'pest') {
       return false;
     }
-    return (
-      guild === undefined ||
-      recordedGuild === undefined ||
-      guild === recordedGuild
-    );
+    return recordedGuild === undefined || guild === recordedGuild;
   };
   // Scouting is a pest-threshold decision: with no published pest profile there is
   // no threshold to decide, so scout-before-spray does not apply; the other gates still do.
   const scoutingApplicable =
-    pestProfileForCrop(field.cropStand.cropId, {
+    pestProfileForCrop(stand.cropId, {
       weeds: 1,
       insects: 1,
       disease: 1,
     }) !== undefined;
   const now = state.clock.yearIndex * 365 + state.clock.day;
-  const latest = (field.scoutingHistory ?? []).find(
+  const freshHistory = (field.scoutingHistory ?? []).filter(
     (entry) =>
       matchingScout(entry) && now - (entry.yearIndex * 365 + entry.day) >= 0,
   );
+  const zoneTargeted = zoneIds !== undefined && zoneIds.length > 0;
+  const fieldLevelHistory = freshHistory.filter(
+    (entry) => entry.zoneId === undefined,
+  );
+  const allZonesCovered =
+    zoneTargeted &&
+    (zoneIds ?? []).every((zoneId) =>
+      freshHistory.some((entry) => entry.zoneId === zoneId),
+    );
+  const matchingHistory = allZonesCovered
+    ? freshHistory.filter(
+        (entry) =>
+          entry.zoneId === undefined || (zoneIds ?? []).includes(entry.zoneId),
+      )
+    : fieldLevelHistory;
+  // Prefer the newest economic-threshold decision (paid visit); a later free
+  // pressure-only walk must not overwrite an existing fresh paid decision.
+  const latest =
+    matchingHistory.find(
+      (entry) => entry.treatment !== undefined && entry.treatment !== null,
+    ) ?? matchingHistory[0];
   if (latest === undefined && scoutingApplicable) {
     return {
       code: 'ENABLING_TOOL_REQUIRED',
@@ -192,6 +248,24 @@ export function sprayThresholdBlock(
         },
       };
     }
+    const latestOrdinal = latest.yearIndex * 365 + latest.day;
+    if (
+      recentGuildSprayActive(state, fieldId, guild) &&
+      latestOrdinal <= (latestGuildSprayOrdinal(state, fieldId, guild) ?? 0)
+    ) {
+      return {
+        code: 'BELOW_ACTION_THRESHOLD',
+        data: {
+          fieldId,
+          enablingTool: 'scout_field',
+          enablingTools: ['scout_field', 'scout_field_visit'],
+          scoutedDay: latest.day,
+          minRetreatmentDays: MIN_RETREATMENT_DAYS,
+          reason:
+            'a same-guild pass completed within the re-treatment interval and no new scout followed it',
+        },
+      };
+    }
     const treatment = latest.treatment;
     if (treatment !== undefined && treatment !== null && !treatment.treat) {
       return {
@@ -207,14 +281,25 @@ export function sprayThresholdBlock(
       };
     }
     if (treatment === undefined || treatment === null) {
-      const pressureBlock = scoutingPressureBlock(
-        latest.pressure,
-        field.cropStand.cropId,
-        fieldId,
-        latest.day,
-        guild,
-      );
-      if (pressureBlock !== null) return pressureBlock;
+      if (scoutingApplicable) {
+        // A free `scout_field` walk writes a pressure-only record; it is a
+        // recon read, not an economic-threshold decision. Only a paid
+        // `scout_field_visit` publishes the threshold, so refuse the spray and
+        // point at that tool.
+        return {
+          code: 'ENABLING_TOOL_REQUIRED',
+          data: {
+            fieldId,
+            code: SCOUT_REQUIRED,
+            enablingTool: 'scout_field_visit',
+            enablingTools: ['scout_field_visit'],
+            scoutedDay: latest.day,
+            freshnessDays: SPRAY_SCOUT_FRESHNESS_DAYS,
+            reason:
+              'the latest scouting record is a pressure-only walk without an economic threshold decision',
+          },
+        };
+      }
     }
   }
   const cropConsult = (state.extendedSystems?.consultations?.requests ?? [])
@@ -223,7 +308,8 @@ export function sprayThresholdBlock(
         request.topic === 'crop' &&
         request.specialistId === 'agronomist' &&
         request.suggestion !== undefined &&
-        consultationIsFresh(request, state.clock),
+        consultationIsFresh(request, state.clock) &&
+        (request.fieldId === undefined || request.fieldId === fieldId),
     )
     .sort(
       (left, right) =>
@@ -238,7 +324,7 @@ export function sprayThresholdBlock(
       cropConsult.suggestion === 'change_plan');
   if (
     cropConsult !== undefined &&
-    cropConsult.secondOpinion?.cleared !== true &&
+    !secondOpinionClearedAt(cropConsult, state.clock) &&
     (conflictHold ||
       cropConsult.suggestion === 'seek_second_opinion' ||
       (cropConsult.confidence ?? 1) < 0.6)
@@ -247,13 +333,18 @@ export function sprayThresholdBlock(
       code: 'BELOW_ACTION_THRESHOLD',
       data: {
         fieldId,
+        consultId: cropConsult.id,
         enablingTool: 'manage_consultation action=resolve_second_opinion',
         reason:
           'the latest paid crop consult advises verification before spraying',
       },
     };
   }
-  const resistance = sprayResistanceDecision(state, fieldId);
+  const resistance = sprayResistanceDecision(
+    state,
+    fieldId,
+    productMode(productId),
+  );
   if (resistance.blocked) {
     return {
       code: 'RESISTANCE_LIMIT',
@@ -262,6 +353,9 @@ export function sprayThresholdBlock(
         enablingTool: 'scout_field',
         enablingTools: ['scout_field', 'scout_field_visit'],
         resistance: resistance.resistance,
+        ...(resistance.mode === undefined
+          ? {}
+          : { modeOfAction: resistance.mode }),
         reason: 'same-mode resistance too high for another spray pass',
       },
     };

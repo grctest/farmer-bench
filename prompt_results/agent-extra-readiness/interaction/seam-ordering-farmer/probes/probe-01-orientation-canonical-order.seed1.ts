@@ -1,8 +1,8 @@
 /**
  * Fixed-seed (seed=1) probe 01: what the agent can observe about trafficability,
- * whether the published canonical order puts the producer (agronomy) before the
- * consumer (scheduler), and whether the live tick driver allows the reverse
- * order at all.
+ * whether the published canonical order puts the producer (fieldConditions)
+ * before the consumer (scheduler), and whether the live tick driver allows the
+ * reverse order at all.
  *
  * Run: bun prompt_results/agent-extra-readiness/interaction/seam-ordering-farmer/probes/probe-01-orientation-canonical-order.seed1.ts
  */
@@ -46,8 +46,8 @@ let reorderError: string | null = null;
 try {
   const swapped = [...createStandardSystems(options)];
   const schedulerIdx = swapped.findIndex((s) => s.name === 'scheduler');
-  const agronomyIdx = swapped.findIndex((s) => s.name === 'agronomy');
-  [swapped[schedulerIdx], swapped[agronomyIdx]] = [swapped[agronomyIdx], swapped[schedulerIdx]];
+  const conditionsIdx = swapped.findIndex((s) => s.name === 'fieldConditions');
+  [swapped[schedulerIdx], swapped[conditionsIdx]] = [swapped[conditionsIdx], swapped[schedulerIdx]];
   runTick(run.state, swapped, { seed }, expectedNames);
 } catch (error) {
   reorderError = error instanceof Error ? error.message : String(error);
@@ -77,16 +77,19 @@ const report = {
   },
   canonicalOrder: {
     order: [...CANONICAL_SYSTEM_ORDER],
+    fieldConditionsIndex: CANONICAL_SYSTEM_ORDER.indexOf('fieldConditions'),
     schedulerIndex: CANONICAL_SYSTEM_ORDER.indexOf('scheduler'),
     agronomyIndex: CANONICAL_SYSTEM_ORDER.indexOf('agronomy'),
-    producerBeforeConsumer: CANONICAL_SYSTEM_ORDER.indexOf('agronomy') < CANONICAL_SYSTEM_ORDER.indexOf('scheduler'),
+    producerBeforeConsumer:
+      CANONICAL_SYSTEM_ORDER.indexOf('fieldConditions') <
+      CANONICAL_SYSTEM_ORDER.indexOf('scheduler'),
     assembledOrder,
     matchesCanonicalSubsequence: assembledOrder.every((name, i) =>
       i === 0 ? true : CANONICAL_SYSTEM_ORDER.indexOf(name) > CANONICAL_SYSTEM_ORDER.indexOf(assembledOrder[i - 1] as never),
     ),
   },
   producerFirstReorderAttempt: {
-    attemptedOrder: ['agronomy', 'scheduler'],
+    attemptedOrder: ['scheduler', 'fieldConditions'],
     runTickError: reorderError,
   },
   afterOneDispatchedEndPhase: {

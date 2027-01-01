@@ -4,10 +4,10 @@ Source-first audit of the spring canola entity (`canola`, "Canola/rapeseed (spri
 
 ## Overall verdict
 
-**Partially functional** (technical support) — **Not verifiable** (economic result, no runtime probe).
+**Fully enforced in source and regression-tested** (technical support) — **Not verifiable** (economic result, no fixed-seed 365-day runtime probe).
 
-- Technical support: the defining canola loop is present and wired in source: catalog identity, 5.5 lb/ac seed and 0.65 final-stand fraction, 80 lb/ac N reference, the absence of the +2% legume rotation credit, `fs25_boosted` pollination read in the agronomy tick and at harvest, pod shatter, oilseed 50 lb/bu grading, 13% severe-moisture gate, specialty oil identity gates, dry-matter-conserving drying and Night storage rot/shrink. One High gap and several Medium gaps remain below.
-- Economic result: not verified. No fixed-seed 365-day probe was run; source arithmetic bounds but does not establish realised cash/NAV.
+- Technical support: all findings CAN-A01..CAN-A10 are **Implemented and verified**. The full canola loop is wired and now includes the canola Sclerotinia pest profile and harvest settlement (whole-field and zoned), the Jul 25–Aug 15 harvest-window block, the unharvested-canola carry-over marker, a pre-loss silo-heating alert, the legume-credit advisory fix, the calibrated Apr 1–15 planting window, the 0.8 unsigned contract fallback, split-N guidance at the 80 lb/ac reference, and the catalog-matching fallback price. Every finding has a positive and negative regression in `tests/unit/engine/canola-entity-audit.test.ts`. See the "Implementation status" section in [findings-and-fixes.md](findings-and-fixes.md).
+- Economic result: not verified. No fixed-seed 365-day probe was run; source arithmetic bounds but does not establish realised cash/NAV. (No reference/golden artifact was regenerated; canola-relevant committed artifacts may be stale for the new contract-fallback and calibrated-window behaviour.)
 
 ## Run identity assumed for source checks
 

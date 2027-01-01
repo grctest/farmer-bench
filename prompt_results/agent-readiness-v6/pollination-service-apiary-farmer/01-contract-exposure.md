@@ -73,3 +73,9 @@ actions can accomplish are reported in [03-fee-authority.md](03-fee-authority.md
 - The prior `F100-02` cancel defect is **resolved**: `cancel_contract` is routed and implemented;
   it is not re-reported.
 
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All findings touching this stage are implemented and verified; see the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and the commands in [verification.md](verification.md#post-remediation-verification-2026-12-31).

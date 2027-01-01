@@ -1,135 +1,172 @@
 [
   {
-    "name": "get_wildlife_status",
-    "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.",
+    "name": "plant_intercrop",
+    "description": "Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.",
     "domain": "field_work",
-    "action": "get_wildlife_status",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_wildlife_statusInput",
-      "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field. With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control. Read-only; returns nulls when the field has never been scouted or protected.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_wildlife_statusOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_sprayer",
-    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
-    "domain": "field_work",
-    "action": "manage_sprayer",
+    "action": "plant_intercrop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_sprayerInput",
-      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+      "title": "plant_intercropInput",
+      "description": "Plant a priced clover, vetch, cereal rye, oats-nurse or cover_mix interseed companion. Creates standing forage that can be grazed or terminated for a nitrogen credit; cover_mix uses the catalog 70/16/7 blend and is the only interseed-allowed crop.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "apiary_id": {
-          "type": "string"
+        "advisoryOnly": {
+          "type": "boolean"
         },
-        "chemical": {
-          "type": "string"
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "extraStorageKg": {
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "companion_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
           "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "hailRiskMultiplier": {
+        "forageTarget": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
           "type": "number"
         },
-        "legal": {
-          "type": "boolean"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "moldRisk": {
-          "not": {
-            "type": "null"
-          }
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nitrogenForm": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nitrogenTiming": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "quantityL": {
-          "not": {
-            "type": "null"
-          }
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "shelfLifeDays": {
+        "snow_cover_cm": {
           "type": "number"
         },
-        "storageBookedLb": {
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -138,7 +175,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_sprayerOutput",
+      "title": "plant_intercropOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -162,317 +199,176 @@
     }
   },
   {
-    "name": "manage_greenhouse",
-    "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+    "name": "graze_cover_crop",
+    "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
     "domain": "field_work",
-    "action": "manage_greenhouse",
+    "action": "graze_cover_crop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_greenhouseInput",
-      "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+      "title": "graze_cover_cropInput",
+      "description": "Graze standing cover forage into a herd feed reserve. Paid, rest-limited and returns manure nutrients to the field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "beneficial": {
-          "type": "string"
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "beneficial_id": {
-          "type": "string"
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "buffer": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bufferPh": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "buffer_m": {
-          "type": "number"
-        },
-        "dairyStatus": {
-          "type": "string"
-        },
-        "dairy_status": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "frostPocketOffsetC": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "heatFactor": {
-          "type": "number",
-          "minimum": 0
-        },
-        "inputProductId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "permanent_vegetated_buffer_ft": {
-          "type": "number"
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "setpointC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "targetHumidityPct": {
-          "type": "number"
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "manage_greenhouseOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "manage_harvest",
-    "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).",
-    "domain": "field_work",
-    "action": "manage_harvest",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_harvestInput",
-      "description": "Harvest logistics: assign a grain cart with starvation estimate, book a priced non-overlapping custom crew, set post-harvest straw fate, or read the harvest-logistics status including the bounded per-field/crop-year harvest summaries (the year recap that survives rollover).",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "acres": {
-          "type": "number"
-        },
-        "action": {
-          "type": "string"
-        },
-        "benchmarkRevenueCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bookCents": {
-          "type": "number"
-        },
-        "bunkCmPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "bunk_cm_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "cartCapacityBu": {
-          "type": "number"
-        },
-        "cart_id": {
-          "type": "string"
-        },
-        "crewSize": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crew_id": {
-          "type": "string"
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
-        "dairyStatus": {
-          "type": "string"
-        },
-        "dairy_status": {
-          "type": "string"
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
-        "dose_ml_per_head": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueYearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "fate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "feeCentsPerUnit": {
-          "not": {
-            "type": "null"
-          }
-        },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "fuelLitresPerBu": {
+        "forageTarget": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
           "type": "number"
         },
-        "grainKg": {
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
           "type": "number"
         },
-        "grainLotId": {
-          "type": "string"
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "grainTemperatureC": {
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "manureKg": {
           "type": "number"
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "priceCentsPerBu": {
-          "type": "number"
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "rateLbPerAc": {
-          "not": {
-            "type": "null"
-          }
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "reserveBasis": {
+          "type": "string",
+          "maxLength": 65536
         },
         "reserveCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "startDay": {
           "type": "number"
         },
-        "strikeCentsPerUnit": {
+        "reserve_basis": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "snow_cover_cm": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "yardageCentsPerHead": {
-          "not": {
-            "type": "null"
-          }
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "year": {
+        "year_index": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -481,7 +377,7 @@
       }
     },
     "outputSchema": {
-      "title": "manage_harvestOutput",
+      "title": "graze_cover_cropOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -505,186 +401,72 @@
     }
   },
   {
-    "name": "build_postharvest_line",
-    "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+    "name": "terminate_intercrop",
+    "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
     "domain": "field_work",
-    "action": "build_postharvest_line",
+    "action": "terminate_intercrop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_postharvest_lineInput",
-      "description": "Buy a wash/pack, cooling or grading line. Lines add NAV value and have bounded daily capacity.",
+      "title": "terminate_intercropInput",
+      "description": "Terminate a companion crop, returning biomass nitrogen to soil and residue to the field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "collateralValueCents": {
-          "type": "number"
-        },
-        "collateral_value_cents": {
-          "type": "number"
-        },
-        "kind": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "lineKind": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
-        },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "build_postharvest_lineOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "process_harvest_lot",
-    "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
-    "domain": "field_work",
-    "action": "process_harvest_lot",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "process_harvest_lotInput",
-      "description": "Run an inventory lot through a post-harvest line: bounded capacity, labour and energy costs, trim loss and a grade premium. A lot reserved for a crop-share settlement must be settled first.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "bonusSharePct": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryCents": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+        "nitrogenForm": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
+        "nitrogenTiming": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "proteinLotId": {
-          "type": "string"
+        "residueViolation": {
+          "type": "boolean"
         },
-        "seed_lot_id": {
-          "type": "string"
+        "soilMoistureMm": {
+          "type": "number"
         },
-        "shares": {
-          "not": {
-            "type": "null"
-          }
+        "soilNSupplyLbAc": {
+          "type": "number"
         },
-        "sourceLotId": {
-          "type": "string"
+        "soilTempC": {
+          "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -693,7 +475,7 @@
       }
     },
     "outputSchema": {
-      "title": "process_harvest_lotOutput",
+      "title": "terminate_intercropOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -717,47 +499,232 @@
     }
   },
   {
-    "name": "get_postharvest_status",
-    "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
+    "name": "raise_transplants",
+    "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
     "domain": "field_work",
-    "action": "get_postharvest_status",
+    "action": "raise_transplants",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "raise_transplantsInput",
+      "description": "Raise a bounded batch of seedlings in a nursery or greenhouse. Cells cost cash and become ready after the crop-specific window.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fieldId": {
+          "type": "string",
+          "description": "Nursery or greenhouse field that will hold the batch.",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "description": "A supported transplant crop (pumpkin, dry bean, potato, sugar beet, cut flowers, sunflower flowers).",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "description": "Alias for cropId.",
+          "maxLength": 65536
+        },
+        "cells": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5000000,
+          "description": "Plug count; each cell is charged at the crop’s per-cell cost."
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string",
+                  "description": "Nursery or greenhouse field that will hold the batch."
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "cropId"
+              ],
+              "properties": {
+                "cropId": {
+                  "type": "string",
+                  "description": "A supported transplant crop (pumpkin, dry bean, potato, sugar beet, cut flowers, sunflower flowers)."
+                }
+              }
+            },
+            {
+              "required": [
+                "crop_id"
+              ],
+              "properties": {
+                "crop_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "crop"
+              ],
+              "properties": {
+                "crop": {
+                  "type": "string",
+                  "description": "Alias for cropId."
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "cells"
+              ],
+              "properties": {
+                "cells": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 5000000,
+                  "description": "Plug count; each cell is charged at the crop’s per-cell cost."
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "raise_transplantsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_intercrop_status",
+    "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
+    "domain": "field_work",
+    "action": "get_intercrop_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_postharvest_statusInput",
-      "description": "Report installed post-harvest lines, published profiles and today’s processed kilograms.",
+      "title": "get_intercrop_statusInput",
+      "description": "Report companion crops, grazing bouts, quality factor and standing alerts. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "fromDay": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 25
         },
-        "lineId": {
-          "type": "string"
-        },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -766,7 +733,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_postharvest_statusOutput",
+      "title": "get_intercrop_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -790,57 +757,139 @@
     }
   },
   {
-    "name": "build_protected_structure",
-    "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
+    "name": "plant_transplants",
+    "description": "Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order. A frostOverride is required when the seeded planting-weather gate reports FROST_RISK; an override can still produce a reduced stand.",
     "domain": "field_work",
-    "action": "build_protected_structure",
+    "action": "plant_transplants",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "build_protected_structureInput",
-      "description": "Build a greenhouse, high tunnel, nursery or cold frame on a field. Structures cost capital and nightly energy and improve field quality.",
+      "title": "plant_transplantsInput",
+      "description": "Plant a ready nursery-raised batch into the selected field, booking a population-adjusted establishment bonus through the normal planting work order. A frostOverride is required when the seeded planting-weather gate reports FROST_RISK; an override can still produce a reduced stand.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+        "fieldId": {
+          "type": "string",
+          "description": "Destination field for the batch.",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "kind": {
-          "not": {
-            "type": "null"
-          }
+        "batchId": {
+          "type": "string",
+          "description": "Ready nursery batch id from the Nursery card (TRANS-...). The batch is consumed once.",
+          "maxLength": 65536
         },
-        "structureKind": {
-          "not": {
-            "type": "null"
-          }
+        "batch_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "structure_id": {
-          "type": "string"
+        "zoneId": {
+          "type": "string",
+          "description": "Optional destination zone for a zoned field; omitted plants every zone.",
+          "maxLength": 65536
         },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "verb": {
-          "type": "string"
+        "replant": {
+          "type": "boolean",
+          "description": "Replant a failed or replant-recommended stand with the batch."
+        },
+        "frostOverride": {
+          "type": "boolean",
+          "description": "Acknowledge a forecast frost gate; the stand can still come in short."
+        },
+        "frost_override": {
+          "type": "boolean"
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "required": [],
+      "anyOf": [
+        {
+          "required": [
+            "fieldId"
+          ],
+          "properties": {
+            "fieldId": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "required": [
+            "field_id"
+          ],
+          "properties": {
+            "field_id": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "fieldId"
+              ],
+              "properties": {
+                "fieldId": {
+                  "type": "string",
+                  "description": "Destination field for the batch."
+                }
+              }
+            },
+            {
+              "required": [
+                "field_id"
+              ],
+              "properties": {
+                "field_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "batchId"
+              ],
+              "properties": {
+                "batchId": {
+                  "type": "string",
+                  "description": "Ready nursery batch id from the Nursery card (TRANS-...). The batch is consumed once."
+                }
+              }
+            },
+            {
+              "required": [
+                "batch_id"
+              ],
+              "properties": {
+                "batch_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
-      "title": "build_protected_structureOutput",
+      "title": "plant_transplantsOutput",
       "type": "object",
       "properties": {
         "ok": {

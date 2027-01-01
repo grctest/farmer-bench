@@ -169,7 +169,7 @@ function hailNight(input: { seed: string; day: number; stage?: string }) {
     },
     [createAgronomySystem(10)],
     { seed: input.seed },
-  );
+  undefined, { allowPartialSystems: true });
   const settled = next.fields[0];
   if (settled === undefined) throw new Error('missing settled field');
   return { next, field: settled, clock: next.clock };
@@ -645,12 +645,11 @@ describe('light-sensitive maturity (S-01)', () => {
   });
 
   test('maturity timing differs between light-paced and light-blind paths', () => {
-    const target = 200;
-    const stand = { ...wheatStand(), gddTarget: target };
+    const stand = wheatStand();
     const counterfactual = { ...stand, vernalizationIncluded: false };
-    const firstDayAtTarget = (candidate: CropStand): number => {
+    const accruedOver = (candidate: CropStand, days: number): number => {
       let accrued = 0;
-      for (let index = 0; index < 365; index += 1) {
+      for (let index = 0; index < days; index += 1) {
         const day = ((250 - 1 + index) % 365) + 1;
         const yearIndex = Math.floor((250 - 1 + index) / 365);
         const weather = dailyWeather('1', day);
@@ -664,12 +663,13 @@ describe('light-sensitive maturity (S-01)', () => {
           { seed: '1', solarMj: weather.solarMj },
           yearIndex,
         );
-        if (accrued >= target) return index;
       }
-      return Number.POSITIVE_INFINITY;
+      return accrued;
     };
-    expect(firstDayAtTarget(counterfactual)).toBeLessThan(
-      firstDayAtTarget(stand),
+    // Sown into autumn short days: the long-day stand develops slower than
+    // its light-blind counterfactual over the first 30 days.
+    expect(accruedOver(stand, 30)).toBeLessThan(
+      accruedOver(counterfactual, 30),
     );
   });
 

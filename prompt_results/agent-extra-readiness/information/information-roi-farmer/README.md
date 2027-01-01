@@ -3,7 +3,29 @@
 Audit report for `prompts/extra-prompts/information/09-information-roi-farmer.md`.
 Re-derived from the current tree with fixed-seed (`--seed 1`) dispatcher probes on 2026-12-29.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-30)
+
+**Implemented and verified.** All nine findings (H1–H3, M1–M3, L1–L3) are
+enforced in the current tree and covered by targeted tests and re-run seed-1
+probes. The default zoned field now resolves its zone crop stand for scouting
+and the spray gate; a paid `scout_field_visit` publishes the economic-threshold
+decision while a free `scout_field` walk is pressure-only; a one-year strip
+trial publishes an in-season variety winner that `get_crop_guide` advertises
+and `plant_field` defaults to; the orientation surface exposes the information
+slice, sensor enabling tool, information levers and pre-purchase trial pricing;
+`get_trial_results` accepts its `fieldId` filter; and the duplicate information
+aliases are gone. No finding remains open.
+
+See the per-finding implementation table in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status) and the
+exact verification commands in [verification.md](verification.md).
+
+**Limitation:** full 365-day dispatcher A/B seasons were not re-run (~10 s+ per
+simulated day). Evidence is a fixed-seed short-window A/B (day 100–124),
+targeted regression tests, re-run seed-1 probes and source-caller traces; the
+committed seed-1 year-scale reference artifact was not regenerated.
+
+### Original audit snapshot (2026-12-29)
 
 **Mixed, leaning to pure cost on the default seed-1 configuration.** The four paid information tools are exposed and debit real cash, and on the whole-field path a paid scouting read does flip the spray gate from `ENABLING_TOOL_REQUIRED` to a completed spray work order. But on the default seed-1 field (two management zones) the scouting treatment and spray gate are bypassed because the stand lives in `field.zones[].cropStand` and `field.cropStand` is undefined; the free `scout_field` walk satisfies the same gate wherever it works; strip trials cannot produce a confident variety decision inside a 365-day season; and the committed seed-1 year-scale reference harvests zero crop lots.
 

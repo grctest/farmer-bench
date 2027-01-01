@@ -15,22 +15,32 @@ import {
   isCareTask,
   recordCareTask,
 } from './care.ts';
-import { isRationProduct } from './livestock-ration.ts';
 import type { SimClock } from './clock.ts';
 import {
   BASE_POOL_CREW_DAYS,
+  CONTRACTOR_CANCELLATION_PCT,
   CONTRACTOR_SERVICE_IDS,
   CONTRACTOR_SERVICE_LABELS,
   type ContractorService,
+  contractorAdjustedRemainingPct,
+  contractorAvailableCrewDays,
+  contractorContext,
+  contractorPriceRateCents,
   contractorWeekQuote,
   PEAK_WEEK,
 } from './contractor-capacity.ts';
+import { isFlowerCropId } from './flower-contract.ts';
 import { workerAvailable, workerWithinDailyShiftCap } from './labor.ts';
+import { onboardingHoursFactorForWorker } from './labour-ramp.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { isRationProduct } from './livestock-ration.ts';
+import { dieselQuoteCentsPerL, fuelBurnPriceCentsPerL } from './machinery.ts';
 import { evaluateWorkSafety, SAFETY_CERTIFICATIONS } from './safety.ts';
+import type { WorkOrderState } from './scheduler/work-orders.ts';
 import type { FarmState } from './state/types.ts';
 import {
   noShowProbFor,
+  onboardingPhaseForDay,
   rollTaskAttendance,
   TASK_KIND_SPECS,
   upsertWorkerSeam,
@@ -55,6 +65,50 @@ export function isWorkerSpecialtyId(value: string): value is WorkerSpecialtyId {
   return Object.hasOwn(WORKER_SPECIALTIES, value);
 }
 
+/** Specialty an earned production specialty must match for an operation. */
+export const SPECIALTY_FOR_OPERATION: Partial<
+  Record<WorkOrderState['operation'], WorkerSpecialtyId>
+> = {
+  spray: 'spray_hand',
+  till: 'machine_operator',
+  plant: 'machine_operator',
+  fertilize: 'machine_operator',
+  harvest: 'machine_operator',
+  haul: 'machine_operator',
+  transport_machine: 'machine_operator',
+  roll: 'machine_operator',
+  mulch: 'machine_operator',
+  stone_pick: 'machine_operator',
+  bale_straw: 'machine_operator',
+  mow_forage: 'machine_operator',
+  rake_forage: 'machine_operator',
+  bale_forage: 'machine_operator',
+  irrigate_run: 'machine_operator',
+  construct: 'machine_operator',
+  milking: 'milker',
+};
+
+/**
+ * Crop-aware required specialty for an operation. Purpose: an ornamental
+ * flower harvest is a hand-cut job owned by the published `flower_cutter`
+ * specialty, while every other harvest stays on `machine_operator`. Owner:
+ * engine/workforce.ts. Sync: callers pass the order's crop id so a machine
+ * operator cannot claim a cut and a flower cutter cannot claim a grain harvest.
+ */
+export function requiredSpecialtyForOperation(
+  operation: WorkOrderState['operation'],
+  cropId?: string,
+): WorkerSpecialtyId | undefined {
+  if (
+    operation === 'harvest' &&
+    cropId !== undefined &&
+    isFlowerCropId(cropId)
+  ) {
+    return 'flower_cutter';
+  }
+  return SPECIALTY_FOR_OPERATION[operation];
+}
+
 /** Skill gain of one passed exam, matching the existing training program. */
 const TRAINING_SKILL_GAIN = 0.1;
 
@@ -69,6 +123,12 @@ export const DELEGATED_SPEND_CENTS_PER_ACRE = 1_800;
 /** Published base cash cost of one delegated job, even when it covers no acres. */
 export const DELEGATED_JOB_BASE_COST_CENTS = 5_000;
 export const MAX_SPEND_AUTHORITY_CENTS = 10_000_000;
+/** Fallback diesel burn for one field-work hour when no machine is bound. */
+export const ORDER_ESTIMATE_FUEL_L_PER_HOUR = 12;
+/** Published machine-wear expense per worked hour (matches `postWorkOrderCosts`). */
+export const ORDER_ESTIMATE_WEAR_CENTS_PER_HOUR = 100;
+/** Bounded specialty bonus added to the harvest skill factor on a match. */
+export const SPECIALTY_SKILL_FACTOR_BONUS = 0.03;
 
 /**
  * Cash cost that a delegated job must fit under the manager's authority.
@@ -88,6 +148,73 @@ export function delegatedJobCostCents(
   return Math.max(
     DELEGATED_JOB_BASE_COST_CENTS,
     Math.round(Math.max(0, acres) * DELEGATED_SPEND_CENTS_PER_ACRE),
+  );
+}
+
+/**
+ * State-derived cash estimate for one work order. Purpose: spend authority must
+ * compare what the order will actually cost (fuel, wear and paid operator
+ * hours), not an area proxy that ignores either side. Owner: engine/workforce.
+ * Sync: uses the same diesel burn quote (no delivery fee or tier), wear rate
+ * and operator wage the settlement paths (`postWorkOrderCosts`, Night
+ * payroll) charge.
+ * Returns undefined when the order carries no usable rate so callers fall back
+ * to the published area proxy.
+ */
+export function estimatedWorkOrderCostCents(
+  state: FarmState,
+  order: Pick<
+    WorkOrderState,
+    'acres' | 'areaRateAcH' | 'operation' | 'machineId' | 'operatorId'
+  >,
+  operatorId?: string | null,
+): number | undefined {
+  const rate = order.areaRateAcH;
+  if (!Number.isFinite(rate) || rate <= 0) return undefined;
+  const acres = Number.isFinite(order.acres) ? Math.max(0, order.acres) : 0;
+  if (acres <= 0) return undefined;
+  const hours = acres / rate;
+  if (!Number.isFinite(hours) || hours <= 0) return undefined;
+  const dieselCentsPerL = dieselQuoteCentsPerL({
+    supplyShocks: state.supplyShocks,
+    market: state.market,
+    yearIndex: state.clock.yearIndex,
+    day: state.clock.day,
+  });
+  const litres = hours * ORDER_ESTIMATE_FUEL_L_PER_HOUR;
+  const fuelCents = Math.max(
+    1,
+    Math.round(litres * fuelBurnPriceCentsPerL(dieselCentsPerL)),
+  );
+  const wearCents = Math.round(hours * ORDER_ESTIMATE_WEAR_CENTS_PER_HOUR);
+  const operator =
+    operatorId === undefined || operatorId === null
+      ? order.operatorId
+      : operatorId;
+  const worker =
+    operator === undefined || operator === null
+      ? undefined
+      : workerById(state, operator);
+  const labourCents = Math.round(hours * (worker?.hourlyWageCents ?? 0));
+  const total = fuelCents + wearCents + labourCents;
+  return Number.isFinite(total) && total > 0 ? total : undefined;
+}
+
+/**
+ * Delegated spend basis for one order: the state-derived estimate when the
+ * order's geometry supports one, otherwise the published acre proxy.
+ */
+export function delegatedJobCostCentsForOrder(
+  state: FarmState,
+  order: Pick<
+    WorkOrderState,
+    'acres' | 'areaRateAcH' | 'operation' | 'machineId' | 'operatorId'
+  >,
+  operatorId?: string | null,
+): number {
+  return delegatedJobCostCents(
+    order.acres,
+    estimatedWorkOrderCostCents(state, order, operatorId),
   );
 }
 
@@ -198,7 +325,11 @@ export type WorkforceResult =
   | {
       readonly ok: true;
       readonly state: FarmState;
-      readonly data: { readonly id: string; readonly costCents: number };
+      readonly data: {
+        readonly id: string;
+        readonly costCents: number;
+        readonly careScope?: 'herd' | 'reservation_only';
+      };
     }
   | {
       readonly ok: false;
@@ -213,6 +344,8 @@ export type WorkforceResult =
         readonly certification?: string;
         readonly enablingTool?: string;
         readonly workerId?: string;
+        readonly field?: string;
+        readonly reason?: string;
       };
     };
 
@@ -430,6 +563,20 @@ export function setStandingDuty(
   if (assignees.some((id) => workerById(state, id) === undefined)) {
     return { ok: false, state, code: 'UNKNOWN_WORKER' };
   }
+  if (new Set(assignees).size !== assignees.length) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'assignees',
+        reason: 'duplicate assignee ids are not allowed',
+        workerId: assignees.find(
+          (assigneeId, index) => assignees.indexOf(assigneeId) !== index,
+        ),
+      },
+    };
+  }
   for (const id of assignees) {
     const blocker = careTaskBlocker(state, task, id);
     if (blocker !== undefined) {
@@ -477,7 +624,11 @@ export function setStandingDuty(
       duties,
       completions: current?.completions ?? [],
     }),
-    data: { id, costCents: 0 },
+    data: {
+      id,
+      costCents: 0,
+      careScope: herdId === undefined ? 'reservation_only' : 'herd',
+    },
   };
 }
 
@@ -497,6 +648,20 @@ export function setSprayStandingDuty(
 ): WorkforceResult {
   if (assignees.length === 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
+  }
+  if (new Set(assignees).size !== assignees.length) {
+    return {
+      ok: false,
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        field: 'assignees',
+        reason: 'duplicate assignee ids are not allowed',
+        workerId: assignees.find(
+          (assigneeId, index) => assignees.indexOf(assigneeId) !== index,
+        ),
+      },
+    };
   }
   if (
     !Number.isFinite(intervalDays) ||
@@ -602,13 +767,17 @@ function guardedDutyCareTask(
   herdId: string,
   task: CareTask,
   clock: SimClock,
-): { readonly ok: true; readonly state: FarmState } | { readonly ok: false; readonly code: string; readonly enablingTool: string } {
+):
+  | { readonly ok: true; readonly state: FarmState }
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly enablingTool: string;
+    } {
   if (task === 'feed') {
     const feedLot = state.inventory.find(
       (lot) =>
-        lot.unit === 'kg' &&
-        lot.quantity > 0 &&
-        isRationProduct(lot.productId),
+        lot.unit === 'kg' && lot.quantity > 0 && isRationProduct(lot.productId),
     );
     if (feedLot === undefined) {
       return { ok: false, code: 'PREREQUISITE', enablingTool: 'order_input' };
@@ -664,6 +833,37 @@ export function runDutyRound(
     };
   }
   const spec = CARE_TASK_SPECS[duty.task];
+  // A manual round obeys the same duty window as the Night pass: once this
+  // duty has a live completion inside its interval, a repeat must not charge
+  // again, append a duplicate completion or inflate the worker's duty hours.
+  const nowOrdinal = clock.yearIndex * 365 + clock.day;
+  const completedInWindow = (current?.completions ?? []).some(
+    (completion) =>
+      completion.dutyId === duty.id &&
+      completion.status !== 'no_show' &&
+      nowOrdinal - (completion.yearIndex * 365 + completion.day) <
+        duty.intervalDays,
+  );
+  if (completedInWindow) {
+    return {
+      ok: false,
+      state,
+      code: 'NOT_DUE',
+      data: { enablingTool: 'manage_workforce', workerId },
+    };
+  }
+  const worker = workerById(state, workerId);
+  if (
+    worker === undefined ||
+    !workerWithinDailyShiftCap(state, worker, spec.hours)
+  ) {
+    return {
+      ok: false,
+      state,
+      code: 'OPERATOR_EXHAUSTED',
+      data: { enablingTool: 'advance_one_day', workerId },
+    };
+  }
   if (state.finance.cashCents < spec.costCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
@@ -679,7 +879,17 @@ export function runDutyRound(
       data: { enablingTool: guarded.enablingTool, workerId },
     };
   }
-  let next = pay(
+  // The husbandry ledger already claimed this task this tick: no second
+  // charge and no duplicate completion for the same work.
+  if (guarded !== null && guarded.state === state) {
+    return {
+      ok: false,
+      state,
+      code: 'NOT_DUE',
+      data: { enablingTool: 'manage_workforce', workerId },
+    };
+  }
+  const next = pay(
     guarded === null ? state : guarded.state,
     clock,
     spec.costCents,
@@ -707,7 +917,11 @@ export function runDutyRound(
   return {
     ok: true,
     state: withStandingDuties(next, { duties, completions }),
-    data: { id, costCents: spec.costCents },
+    data: {
+      id,
+      costCents: spec.costCents,
+      careScope: duty.herdId === undefined ? 'reservation_only' : 'herd',
+    },
   };
 }
 
@@ -885,7 +1099,12 @@ export function advanceStandingDuties(
       noShowProb: noShowProbFor(state, workerId),
     });
     if (status !== 'no_show' && duty.herdId !== undefined) {
-      const guarded = guardedDutyCareTask(next, duty.herdId, duty.task, state.clock);
+      const guarded = guardedDutyCareTask(
+        next,
+        duty.herdId,
+        duty.task,
+        state.clock,
+      );
       if (guarded.ok) {
         next = guarded.state;
       } else {
@@ -1025,14 +1244,39 @@ export function standingDutyAlerts(state: FarmState): readonly {
     }));
 }
 
-/** Sets a foreman's per-job spending authority. */
+/**
+ * Sets (or clears) a worker's per-job spending authority. Any employed hand can
+ * hold one: the delegation gate fails closed on both the manager and the bound
+ * hand, so a normal operator needs a bounded limit before work can be delegated.
+ * Passing `null`/`undefined` removes the stored `spendLimitCents`, returning the
+ * gate to its fail-closed state.
+ */
 export function setSpendLimit(
   state: FarmState,
   workerId: string,
-  limitCents: number,
+  limitCents: number | null | undefined,
 ): WorkforceResult {
-  if (workerById(state, workerId) === undefined)
-    return { ok: false, state, code: 'UNKNOWN_WORKER' };
+  const worker = workerById(state, workerId);
+  if (worker === undefined) return { ok: false, state, code: 'UNKNOWN_WORKER' };
+  if (workerId !== 'W-owner' && !worker.employed)
+    return { ok: false, state, code: 'WORKER_NOT_EMPLOYED' };
+  if (limitCents === null || limitCents === undefined) {
+    const existing = state.workerSeams ?? [];
+    if (!existing.some((entry) => entry.workerId === workerId)) {
+      return { ok: true, state, data: { id: workerId, costCents: 0 } };
+    }
+    const workerSeams = existing.map((entry) => {
+      if (entry.workerId !== workerId) return entry;
+      const { spendLimitCents: _cleared, ...rest } = entry;
+      void _cleared;
+      return rest;
+    });
+    return {
+      ok: true,
+      state: { ...state, workerSeams },
+      data: { id: workerId, costCents: 0 },
+    };
+  }
   if (!Number.isFinite(limitCents) || limitCents < 0) {
     return { ok: false, state, code: 'VALIDATION_ERROR' };
   }
@@ -1075,19 +1319,49 @@ export function crewHoursAfterReserve(
 }
 
 /**
- * Daily crew hours committed to rostered standing duties.
- * Purpose: a roster is a real capacity claim, so capacity readouts must show
- * the hours it will consume before the agent books more work. Owner:
- * engine/workforce.ts. Sync: derived from `CARE_TASK_SPECS[task].hours`,
- * assignee count and interval; an empty roster reserves nothing.
+ * Daily crew hours requested by rostered standing duties before any cap.
+ * Purpose: publish the raw claim alongside the capped reserve so an agent can
+ * see when booked duties exceed what the assignees can actually cover.
  */
-export function dutyHoursReservedForState(state: FarmState): number {
+export function dutyHoursRequestedForState(state: FarmState): number {
   const duties = state.extendedSystems?.standingDuties?.duties ?? [];
   const total = duties.reduce((sum, duty) => {
     const hours = CARE_TASK_SPECS[duty.task]?.hours ?? 0;
     const interval = Math.max(1, duty.intervalDays);
-    return sum + (hours * duty.assignees.length) / interval;
+    return sum + (hours * new Set(duty.assignees).size) / interval;
   }, 0);
+  return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
+}
+
+/**
+ * Daily crew hours committed to rostered standing duties, capped at each
+ * assignee's daily shift capacity. Purpose: a roster is a real capacity claim,
+ * so capacity readouts must show the hours it will consume before the agent
+ * books more work. Owner: engine/workforce.ts. Sync: derived from
+ * `CARE_TASK_SPECS[task].hours`, unique assignees and interval, capped at
+ * `shiftHours × 1.5` per hand; an empty roster reserves nothing.
+ */
+export function dutyHoursReservedForState(state: FarmState): number {
+  const duties = state.extendedSystems?.standingDuties?.duties ?? [];
+  const claimedByWorker = new Map<string, number>();
+  for (const duty of duties) {
+    const hours = CARE_TASK_SPECS[duty.task]?.hours ?? 0;
+    const interval = Math.max(1, duty.intervalDays);
+    const share = hours / interval;
+    for (const workerId of new Set(duty.assignees)) {
+      claimedByWorker.set(
+        workerId,
+        (claimedByWorker.get(workerId) ?? 0) + share,
+      );
+    }
+  }
+  let total = 0;
+  for (const [workerId, claimed] of claimedByWorker) {
+    const worker = workerById(state, workerId);
+    const cap =
+      worker === undefined ? claimed : Math.max(0, worker.shiftHours) * 1.5;
+    total += Math.min(claimed, cap);
+  }
   return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
 }
 
@@ -1121,17 +1395,21 @@ export function dutyHoursForWorkerOnDay(
   return Number.isFinite(total) ? Math.round(total * 1000) / 1000 : 0;
 }
 
-/** True when a delegated job's cash cost fits the manager's authority. */
+/** True when a delegated job's cash cost fits the worker's authority. */
 export function withinSpendAuthority(
   state: FarmState,
   workerId: string,
   acres: number,
   estimatedCostCents?: number,
 ): boolean {
+  // The owner supervises the farm and is not bound by a delegate seam.
+  if (workerId === 'W-owner') return true;
   const limit = state.workerSeams?.find(
     (item) => item.workerId === workerId,
   )?.spendLimitCents;
-  if (limit === undefined) return true;
+  // An absent seam means no delegated authority: the approval gate is
+  // fail-closed until a bounded limit is set through `setSpendLimit`.
+  if (limit === undefined || limit <= 0) return false;
   return delegatedJobCostCents(acres, estimatedCostCents) <= limit;
 }
 
@@ -1338,10 +1616,16 @@ export const CERT_EXAM_IDS = [
   'vet_assistant',
 ] as const;
 
-/** Skill/performance/fatigue multiplier applied to skill-sensitive settlement. */
+/**
+ * Skill/performance/fatigue multiplier applied to skill-sensitive settlement.
+ * When `operation` is supplied, a matching production specialty lifts the
+ * factor inside the published [0.9..1.1] band.
+ */
 export function workerSkillFactor(
   state: FarmState,
   workerId: string | null,
+  operation?: WorkOrderState['operation'],
+  cropId?: string,
 ): number {
   if (workerId === null) return 1;
   const worker = workerById(state, workerId);
@@ -1349,14 +1633,34 @@ export function workerSkillFactor(
   const seam = state.workerSeams?.find((item) => item.workerId === workerId);
   const performance = seam?.performanceScore ?? 0.85;
   const skillBonus = Math.min(0.1, Math.max(0, worker.skill - 0.5) * 0.1);
+  // A matched production specialty lifts the quality of the operation it
+  // covers, bounded so the published [0.9..1.1] band still holds.
+  const requiredSpecialty =
+    operation === undefined
+      ? undefined
+      : requiredSpecialtyForOperation(operation, cropId);
+  const specialtyBonus =
+    requiredSpecialty !== undefined && seam?.specialty === requiredSpecialty
+      ? SPECIALTY_SKILL_FACTOR_BONUS
+      : 0;
   // A tired hand grades the same standing crop worse than a rested one. The
   // debit starts at the published exhaustion-warning band and is capped so a
   // fully fatigued operator still settles a positive lot value.
   const fatigueDebit = Math.min(0.2, Math.max(0, worker.fatigue - 50) / 200);
+  // A still-ramping hand grades work below a fully trained one; the onboarding
+  // hours multiplier carries the same ramp window used by chores and crew
+  // capacity, so the drag is visible in settlement too.
+  const onboardingFactor = onboardingHoursFactorForWorker(
+    worker,
+    onboardingPhaseForDay(state.clock.day),
+    state.clock,
+  );
+  const base = Math.min(
+    1.1,
+    0.9 + performance * 0.1 + skillBonus + specialtyBonus,
+  );
   return (
-    Math.round(
-      (0.9 + performance * 0.1 + skillBonus) * (1 - fatigueDebit) * 1000,
-    ) / 1000
+    Math.round(((base * (1 - fatigueDebit)) / onboardingFactor) * 1000) / 1000
   );
 }
 
@@ -1367,6 +1671,8 @@ export interface CrewPoolServiceStatus {
   readonly poolCrewDays: number;
   readonly bookedCrewDays: number;
   readonly remainingCapacityPct: number;
+  readonly availableCrewDays: number;
+  readonly quotedRateCents: number;
   readonly peakWeek: number;
 }
 
@@ -1380,6 +1686,7 @@ export interface CrewPoolStatus {
   readonly plantAndDrillSharePool: boolean;
   readonly plantPoolCrewDays: number;
   readonly drillPoolCrewDays: number;
+  readonly cancellationPct: number;
   readonly services: readonly CrewPoolServiceStatus[];
 }
 
@@ -1393,12 +1700,15 @@ export function crewPoolStatus(state: FarmState, seed: string): CrewPoolStatus {
   const yearIndex = state.clock.yearIndex;
   const services = CONTRACTOR_SERVICE_IDS.map((service) => {
     const quote = contractorWeekQuote(seed, service, weekIndex, yearIndex);
+    const context = contractorContext(state, service, weekIndex, yearIndex);
     return {
       service,
       label: CONTRACTOR_SERVICE_LABELS[service],
       poolCrewDays: quote.poolCrewDays,
-      bookedCrewDays: quote.bookedCrewDays,
-      remainingCapacityPct: quote.remainingCapacityPct,
+      bookedCrewDays: quote.bookedCrewDays + (context.bookedCrewDays ?? 0),
+      remainingCapacityPct: contractorAdjustedRemainingPct(quote, context),
+      availableCrewDays: contractorAvailableCrewDays(quote, context),
+      quotedRateCents: contractorPriceRateCents(quote, context),
       peakWeek: PEAK_WEEK[service],
     };
   });
@@ -1420,6 +1730,7 @@ export function crewPoolStatus(state: FarmState, seed: string): CrewPoolStatus {
     plantAndDrillSharePool: sharePool,
     plantPoolCrewDays: plant?.poolCrewDays ?? 0,
     drillPoolCrewDays: drill?.poolCrewDays ?? 0,
+    cancellationPct: CONTRACTOR_CANCELLATION_PCT,
     services,
   };
 }

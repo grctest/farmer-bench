@@ -7,7 +7,11 @@ Lens: buying a sensor tightens live observation noise and the advice that depend
 
 ## Verdict
 
-**Works with defects.**
+**Works — all findings implemented and verified (2026-12-30).**
+
+Every defect the audit found (F-01–F-07) is now implemented and verified against the current tree: the `--seed 1` dispatcher probes run green and the regression suite `tests/unit/engine/owned-sensor-noise-farmer.test.ts` passes (7 tests; see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)). The original audit verdict and evidence are retained below for history.
+
+Original audit verdict (2026-12-28): **Works with defects.**
 
 The end-to-end owned-sensor loop is live through the public dispatcher on `--seed 1`:
 
@@ -27,6 +31,8 @@ Defects found:
 5. **F-05 (Low)** — `get_observation` has no `info` slice until an info write creates `extendedSystems.infoNetwork`, so installed-sensor readouts are absent at the first tick.
 6. **F-06 (Low)** — Weather advice publishes its weather-sensor multiplier under the field name `marketSensorMultiplier`.
 7. **F-07 (Low)** — Drift notices are emitted, but the sensor listings do not publish drift/accuracy, so an agent cannot see how far a sensor has degraded.
+
+All seven findings above are now implemented and verified; see the Implementation status section of [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 See [findings-and-fixes.md](findings-and-fixes.md) for exact file/symbol fixes and [08-evidence-settlement.md](08-evidence-settlement.md) for the seed-1 A/B.
 

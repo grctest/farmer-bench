@@ -100,7 +100,9 @@ beforeEach(() => {
 describe('Night close burn summary', () => {
   test('a burnt half is counted at the floor and the clean half stays clean', () => {
     let state = realismState();
-    state = runTick(state, tickSystems(), { seed: SEED });
+    state = runTick(state, tickSystems(), { seed: SEED }, undefined, {
+      allowPartialSystems: true,
+    });
     const entry = gridEntryFor(SEED, FIELD_ID);
     if (entry === undefined) throw new Error('grid never allocated');
     const scale = cropNutrientYieldScale({
@@ -149,7 +151,9 @@ describe('Night close burn summary', () => {
         return rest;
       }),
     };
-    let state = runTick(fallow, tickSystems(), { seed: SEED });
+    let state = runTick(fallow, tickSystems(), { seed: SEED }, undefined, {
+      allowPartialSystems: true,
+    });
     const entry = gridEntryFor(SEED, FIELD_ID);
     if (entry === undefined) throw new Error('grid never allocated');
     entry.dirty.markAll();

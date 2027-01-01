@@ -28,6 +28,7 @@ import {
   TASK_KIND_SPECS,
 } from '../../../src/farmbench/engine/task-assignments.ts';
 import { setAutonomyPolicy } from '../../../src/farmbench/engine/worker-performance.ts';
+import { workerSkillFactor } from '../../../src/farmbench/engine/workforce.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
 
@@ -482,5 +483,126 @@ describe('FW-10 field skill floors share one published constant', () => {
     }
     expect(TASK_KIND_SPECS.lambing_watch.minSkill).toBe(0.6);
     expect(TASK_KIND_SPECS.ditch_mowing.minSkill).toBe(0.4);
+  });
+});
+
+describe('FW-11 maximum-length overtime eventually exhausts a hand', () => {
+  test('consecutive 12 h days cross the 90-point cutoff and refuse', () => {
+    let state = hire(base(), 'W-F1', { skill: 1 });
+    state = {
+      ...state,
+      workerSeams: (state.workerSeams ?? []).map((seam) =>
+        seam.workerId === 'W-F1'
+          ? { ...seam, noShowProb: 0, reliabilityScore: 1 }
+          : seam,
+      ),
+    };
+    let refused = false;
+    let workedDays = 0;
+    for (let dayIndex = 0; dayIndex < 16; dayIndex += 1) {
+      const assigned = invoke('assign_task', state, {
+        kind: 'water_round',
+        workerId: 'W-F1',
+        targetId: 'F-001',
+        hours: 12,
+        instructionText:
+          'Check water troughs across all paddocks and report issues',
+        stopRule: 'stop after all troughs are checked',
+      });
+      if (assigned.code === 'OPERATOR_EXHAUSTED') {
+        refused = true;
+        break;
+      }
+      expect(assigned.code).toBe('OK');
+      const settled = night(assigned.state);
+      workedDays += 1;
+      state = {
+        ...settled,
+        clock: {
+          ...settled.clock,
+          day: settled.clock.day + 1,
+          phase: 'morning' as const,
+        },
+      };
+    }
+    expect(refused).toBe(true);
+    expect(workedDays).toBeLessThan(16);
+  });
+});
+
+describe('FW-12 critical chore pay waits for review', () => {
+  test('unreviewed critical pay is escrowed on failure and released by verify_task', () => {
+    let state = hire(base(), 'W-F1', { skill: 1 });
+    state = {
+      ...state,
+      workerSeams: (state.workerSeams ?? []).map((seam) =>
+        seam.workerId === 'W-F1'
+          ? { ...seam, noShowProb: 0, reliabilityScore: 1 }
+          : seam,
+      ),
+    };
+    const assigned = invoke('assign_task', state, {
+      kind: 'ditch_mowing',
+      workerId: 'W-F1',
+      targetId: 'F-001',
+      hours: 8,
+      instructionText: 'Mow the north ditch banks and clear culverts',
+      stopRule: 'stop at the property corner',
+    });
+    expect(assigned.code).toBe('OK');
+    state = assigned.state;
+    const taskId = (dataOf(assigned) as { taskId: string }).taskId;
+    const stagedTask = state.taskAssignments?.find(
+      (entry) => entry.id === taskId,
+    );
+    expect(stagedTask?.pendingReviewPayCents).toBeGreaterThan(0);
+    expect(state.labour?.workers[0]?.payAccruedCents).toBe(0);
+
+    const nightOne = night(state);
+    expect(
+      nightOne.taskAssignments?.find((entry) => entry.id === taskId)?.status,
+    ).toBe('accepted');
+    expect(nightOne.labour?.workers[0]?.withheldPayCents ?? 0).toBe(0);
+    const nightTwo = night({
+      ...nightOne,
+      clock: {
+        ...nightOne.clock,
+        day: nightOne.clock.day + 1,
+        phase: 'morning' as const,
+      },
+    });
+    const failedTask = nightTwo.taskAssignments?.find(
+      (entry) => entry.id === taskId,
+    );
+    expect(failedTask?.status).toBe('failed');
+    const escrowCents = stagedTask?.pendingReviewPayCents ?? 0;
+    expect(nightTwo.labour?.workers[0]?.withheldPayCents).toBe(escrowCents);
+    expect(nightTwo.labour?.wagesPayableCents).toBe(0);
+    expect(
+      nightTwo.notices.some(
+        (notice) => notice.code === 'CRITICAL_TASK_REVIEW_FAILED',
+      ),
+    ).toBe(true);
+
+    const verified = invoke('verify_task', nightTwo, {
+      taskId,
+      outcome: 'ok',
+    });
+    expect(verified.code).toBe('OK');
+    expect(verified.state.labour?.workers[0]?.withheldPayCents).toBe(0);
+    expect(verified.state.labour?.wagesPayableCents).toBe(escrowCents);
+  });
+});
+
+describe('FW-13 onboarding ramp reaches the harvest skill factor', () => {
+  test('a still-ramping hand grades below a fully ramped hand of the same skill', () => {
+    const fresh = hire(base(), 'W-NEW', { skill: 0.5 });
+    const ramped = withWorker(fresh, 'W-NEW', {
+      hiredDay: fresh.clock.day - 60,
+      hiredYearIndex: fresh.clock.yearIndex,
+    });
+    expect(workerSkillFactor(fresh, 'W-NEW', 'harvest')).toBeLessThan(
+      workerSkillFactor(ramped, 'W-NEW', 'harvest'),
+    );
   });
 });

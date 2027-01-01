@@ -105,3 +105,11 @@ containment denominator accumulate permanently (F113-03).
 - **F113-03 (Low, still open):** contained incidents are never archived.
 - **F113-09 (Low, new):** `lossPerDayCents` is charged per deadline window and stops
   after `MAX_UNMITIGATED_LOSSES` (4).
+
+---
+
+## Implementation status (2026-12-31)
+
+Audit verdict above is the pre-remediation snapshot. Every finding in this stage is
+now **Implemented and verified**; see [README.md](README.md) and
+[findings-and-fixes.md](findings-and-fixes.md) for current status and evidence.

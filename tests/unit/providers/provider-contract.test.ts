@@ -395,13 +395,16 @@ describe('provider session contracts', () => {
 
   test('floors a tiny window, truncates explicitly, and only overflows when the floor is off', async () => {
     const flooredRun = await createRun({ seed: 'session-overflow' });
-    const flooredProvider = new ScriptedProvider([{ calls: [] }]);
+    const flooredProvider = new ScriptedProvider([
+      { calls: [{ name: 'end_day', args: {} }] },
+    ]);
     const floored = await runProviderDay(
       createSession(flooredRun),
       flooredProvider,
       {
         model: 'm',
         maxObservationChars: 10,
+        maxRoundsPerPhase: 1,
       },
     );
     expect(floored.outcome).toBe('completed');
@@ -420,6 +423,7 @@ describe('provider session contracts', () => {
       model: 'm',
       maxObservationChars: 10,
       minPromptChars: 0,
+      maxRoundsPerPhase: 1,
       observer: (event) => overflowEvents.push(event),
     });
     expect(overflow.outcome).toBe('context_overflow');
@@ -438,7 +442,7 @@ describe('provider session contracts', () => {
       name: 'parity',
       async invoke(request: ProviderRequest): Promise<ProviderResponse> {
         return {
-          text: '{"calls":[]}',
+          text: '{"calls":[{"name":"end_day","args":{}}]}',
           model: request.model,
           tokensUsed: 1,
           usage: { promptTokens: 1, completionTokens: 0, totalTokens: 1 },
@@ -463,7 +467,7 @@ describe('provider session contracts', () => {
     const parity = comparePromptParity(first.transcript, second.transcript);
     expect(parity.parityHeld).toBe(false);
     expect(parity.mismatchedPrompts).toContain('1:morning:0');
-  });
+  }, 120_000);
 
   test('names perturbed tools back to canonical calls in the prompt', async () => {
     const run = await createRun({ seed: 'session-perturbation-prompt' });

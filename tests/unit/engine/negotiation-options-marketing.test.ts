@@ -70,7 +70,21 @@ describe('multi-round negotiation', () => {
       ...base,
       relationshipScore: 10,
     });
-    expect(friendly).toBeGreaterThan(hostile);
+    // Buying: a better relationship lowers the counterparty's minimum
+    // acceptance price, so the hidden walk-away moves in the farmer's favour.
+    expect(friendly).toBeLessThan(hostile);
+    // Selling: a better buyer relationship raises the buyer's maximum.
+    const sellFriendly = seededReservationPriceCents({
+      ...base,
+      subjectKind: 'output',
+      relationshipScore: 90,
+    });
+    const sellHostile = seededReservationPriceCents({
+      ...base,
+      subjectKind: 'output',
+      relationshipScore: 10,
+    });
+    expect(sellFriendly).toBeGreaterThan(sellHostile);
     expect(
       seededReservationPriceCents({ ...base, relationshipScore: 90 }),
     ).toBe(friendly);
@@ -497,18 +511,21 @@ describe('/ action-tool execution', () => {
       {
         contractId: 'opt-corn-call-dec',
         side: 'long',
-        quantity: 1_000,
+        quantity: 5_000,
         strikeCentsPerUnit: 500,
         expiresDay: 320,
       },
       context,
     );
     expect(opened.code).toBe('OK');
-    expect(opened.data).toMatchObject({ premiumCents: 20_000, marginCents: 0 });
+    expect(opened.data).toMatchObject({
+      premiumCents: 100_000,
+      marginCents: 0,
+    });
     const openFeeCents = (opened.data as { feeCents: number }).feeCents;
     expect(openFeeCents).toBeGreaterThan(0);
     expect(opened.state.finance.cashCents).toBe(
-      run.state.finance.cashCents - 20_000 - openFeeCents,
+      run.state.finance.cashCents - 100_000 - openFeeCents,
     );
     assertLedgerBalanced(opened.state.ledger);
     const positionId = (
@@ -521,7 +538,7 @@ describe('/ action-tool execution', () => {
       opened.state.market ?? createMarketState(),
       'corn',
     );
-    const expectedIntrinsic = Math.max(0, marketPriceCents - 500) * 1_000;
+    const expectedIntrinsic = Math.max(0, marketPriceCents - 500) * 5_000;
     const marked = tool(
       'settle_option',
       opened.state,
@@ -544,7 +561,7 @@ describe('/ action-tool execution', () => {
     );
     expect(settled.code).toBe('OK');
     expect(settled.data).toMatchObject({
-      cashCents: expectedIntrinsic - 20_000,
+      cashCents: expectedIntrinsic - 100_000,
       reason: 'expired',
     });
     const settleFeeCents = (settled.data as { feeCents: number }).feeCents;

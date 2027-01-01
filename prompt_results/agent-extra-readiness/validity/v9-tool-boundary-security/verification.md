@@ -73,3 +73,35 @@ Re-run on 2026-12-30 against the current `src/`, `scripts/` and `lat.md/` tree w
 - lat.md references unresolved: 0
 - Runtime-probed findings: F1, F2, F3, F4, F5 (partial), F7, F10, F11, F12
 - Source-only findings: F6, F8, F9, F13
+
+---
+
+# Post-fix verification (2027-01-01)
+
+Exact commands run after the implementation, with results.
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/validity/v9-tool-boundary-security/probes/probe-09-postfix-boundary-and-scan.seed1.ts` | exit 0 — `declaredSourceIsAllowlist:true`, `declaredCount:558`, `exposedCount:558`, `liveBoundaryClean:true`, `injectedDetected:true`, `cleanPass:true`, `leakPass:false`, `emptyScanPass:false`, `bareBooleanPass:false`, `stubGatePass:false`, `measuredGatePass:true` |
+| `bun prompt_results/agent-extra-readiness/validity/v9-tool-boundary-security/probes/probe-10-postfix-v12-disclosure.seed1.ts` | exit 0 — `evidenceCarriesSeed:false`, V12 `pass:true` with the operator seed, `pass:false` without it (`seedDisclosure=unavailable`) and `pass:false` with a leaked seed (`seedAbsence=false`) |
+| `bun run farmbench -- validity --evidence probes/stub-v9-evidence.json` | exit 1; V9 `pass:false` (`declared=0; exposed=0; secretsScanned=0; payloadsScanned=0; verified=false`) — the stub is rejected |
+| `bun run farmbench -- validity --evidence /tmp/postfix-v9-measured.json --secret <canary> --public-payload '{"note":"clean"}'` | V9 `pass:true` (`declared=558; exposed=558; secretsScanned=1; payloadsScanned=1; verified=true`) |
+| same with `--public-payload '{"key":"<canary>"}'` | V9 `pass:false` (`verified=false`; the leakage is detected) |
+| same without `--secret` (no credential env) | V9 `pass:false` (fail closed on an unconfigured scan) |
+| `bun test tests/unit/validity/v9-tool-boundary.test.ts` | 5 pass / 0 fail (new regression suite: allowlist boundary, bare boolean, empty scan, leak, V9 gate, V12 disclosure, gate-status readout) |
+| `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/validity/profile-parity-verifier.test.ts -t "production verifier recomputes both run hashes" --timeout 60000` | 1 pass (passes only with a longer timeout on this host) |
+| `bun test tests/unit/validity/evidence-assembly-completeness.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/validity/scoring-validity.test.ts -t "performance budgets and capability enforcement fail closed"` | 1 pass / 0 fail |
+| `bun test tests/unit/validity/recompute.test.ts` | V9 test passes; "zero samples block the nightly report" times out at 120 s on this host (pre-existing, unrelated) |
+| `bun test tests/unit/tools/tool-name-surface.test.ts` | 15 pass / 1 fail — the V9 boundary test passes; the unrelated "night discovery..." test fails on `get_info_network` |
+| `bun scripts/check-security.ts` | exit 0 — "Security audit passed: 3192 files, 17 direct dependencies, 16 non-blocking finding(s)" (V9 capability probes + allowlist drift now run inside this audit) |
+| `bun run docs:tools && bun run docs:tools:check` | exit 0 — "Wrote 550 tool schemas across 161 domain files"; "Tool reference docs match 550 schemas across 161 domain files" |
+| `bunx biome check <12 touched files>` | no errors (3 style warnings only) |
+| `bunx tsc --noEmit -p tsconfig.v9tb-check.json` (scoped: the 10 touched src/script files + the new test) | no type errors |
+| `bunx lat check` | no new errors attributable to `lat.md/validity-evidence.md` (316 pre-existing repo-wide errors remain, listed by the tool) |
+| `bun /tmp/v9check2.ts` (`collectEngineExploitEvidence()`) | all four engine exploits `marginHeld:true` — the V13 `DUPLICATE_EQUIPMENT` failure recorded in the original audit is gone from the current tree |
+
+Not run (environment-limited, as instructed): the 18–20 minute
+`validity:gates -- --collect` / `--self-check` sweeps and the full test suite.
+The original runs remain recorded above.

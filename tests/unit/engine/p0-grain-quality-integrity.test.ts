@@ -1,6 +1,7 @@
 /** P0 grain-quality integrity: canonical grade/discount wiring across settlement and haul. */
 import { describe, expect, test } from 'bun:test';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { applyHaulWorkOrder } from '../../../src/farmbench/engine/crop-haul.ts';
 import { grainTestWeightBand } from '../../../src/farmbench/engine/crop-quality.ts';
 import {
@@ -13,7 +14,8 @@ import {
   CANONICAL_GRADE_DISCOUNTS,
   canonicalGradeDiscountRate,
   elevatorSettlementCents,
-  gradeDiscountTableCents,
+  legacyElevatorSettlementCents,
+  gradeDiscountTableRate,
   type SettlementTicketInput,
 } from '../../../src/farmbench/engine/elevator.ts';
 import {
@@ -51,7 +53,7 @@ import {
 function evening(state: FarmState, price = 500): FarmState {
   return {
     ...state,
-    clock: { ...state.clock, phase: 'evening' },
+    clock: clockAtTick(state.clock.ticks + 2),
     market: { pricesCents: { corn: price } },
   };
 }
@@ -67,7 +69,7 @@ describe('P0 grain-quality integrity', () => {
     expect(canonicalGradeDiscountRate('US No. 2')).toBe(
       GRADE_DISCOUNTS['US No. 2'] ?? 0,
     );
-    expect(gradeDiscountTableCents('US No. 2')).toBe(
+    expect(gradeDiscountTableRate('US No. 2')).toBe(
       GRADE_DISCOUNTS['US No. 2'] ?? 0,
     );
     expect(qualityAdjustedPriceCents(1000, 'US No. 2')).toBe(
@@ -89,7 +91,7 @@ describe('P0 grain-quality integrity', () => {
       true,
     );
     expect(elevatorSettlementCents(input)).toBe(ticket.netCents);
-    expect(elevatorSettlementCents(100, 500, 980, 300)).toBe(48_720);
+    expect(legacyElevatorSettlementCents(100, 500, 980, 300)).toBe(48_720);
   });
 
   test('settlement ticket shows a real grade line and reconciles to cash once', async () => {
@@ -164,11 +166,14 @@ describe('P0 grain-quality integrity', () => {
       lotId: lot.id,
       basisCentsPerBu: 10_000,
     });
-    expect(res.code).toBe('OK');
+    expect(res.code).toBe('INVALID_SALE');
     expect(res.data).toMatchObject({
+      rejectionCode: 'CALLER_PRICING_IGNORED',
       ignoredArgs: ['basisCentsPerBu'],
-      rankedBuyerPremiumCentsPerBu: 0,
     });
+    expect(
+      session.run.state.inventory.some((candidate) => candidate.id === lot.id),
+    ).toBe(true);
   });
 
   test('mycotoxin sample threshold is reachable inside the holding window', () => {

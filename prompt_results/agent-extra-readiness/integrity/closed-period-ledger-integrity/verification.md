@@ -94,3 +94,87 @@ mechanic scenarios; seed-1 year `outcome: completed`, `profitCents: -23,045,970`
 probe covering opening → posting → close → same-tick rejection → `end_phase` crash → later-tick
 reopen. The seed-1 baseline is not profitable; that is recorded only as context.
 
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Commands run after the implementation. Results are exact.
+
+### Targeted tests
+
+```
+bun test tests/unit/engine/ledger.test.ts tests/unit/engine/ledger-invariant-journal.test.ts
+→ 9 pass, 0 fail (19 expect() calls)
+
+bun test tests/unit/engine/period-close-watermark.test.ts
+→ 6 pass, 0 fail (32 expect() calls)
+
+bun test tests/property/engine/ledger.test.ts tests/unit/p0-canonical-persistence.test.ts
+→ 10 pass, 1 fail (944 expect() calls)
+   The single failure is pre-existing and unrelated: p0-canonical-persistence
+   "physical quantities reject negatives and fractions" expects a
+   /non-negative safe integer/ message from sellSpotLot but gets the
+   UNSELLABLE_CROP diesel message.
+
+bun test tests/unit/engine/enh-slice-03b.test.ts
+→ 8 pass, 0 fail (49 expect() calls)
+
+bun test tests/unit/v6-finance-lease-insurance.test.ts -t "tax"
+→ 1 pass, 0 fail (8 expect() calls)
+```
+
+### Post-fix fixed-seed probe
+
+```
+bun prompt_results/agent-extra-readiness/integrity/closed-period-ledger-integrity/probes/probe-closed-period.seed1.v2.ts > probes/probe-closed-period.seed1.v2.out
+→ exit 0; key results:
+   orientation: periodStatus closed=false; observationLedger balanced=true;
+     financeHasLedger=true; creditHasPeriodStatus=true; creditHasTrialBalance=true;
+     recentPostingsCount=1
+   posting: balanced=true, cash matches finance
+   trialBalance.matchesEngine=true
+   midYearClose: closeCode=PRECONDITION_FAILED, ledgerSealed=false,
+     endPhaseOk=true, ticksAdvanced=true
+   seal: closedYears=[0], sameYear classified PERIOD_CLOSED harness=false,
+     enablingTool=get_balance_sheet; nextYearAllowedCash=1500;
+     sealPreservedAfterNextYearPost=true; statusYear0.postable=false,
+     statusYear1.postable=true
+   rollover: advanceOk=true, newYearIndex=1,
+     closedYears=[0], postCloseAudit.ok=true
+```
+
+### Formatting / lint
+
+```
+bunx biome check src/farmbench/core/errors.ts src/farmbench/engine/ledger.ts \
+  src/farmbench/engine/tick.ts src/farmbench/engine/observe.ts \
+  src/farmbench/engine/state/invariants.ts src/farmbench/tools/tool-codes.ts \
+  src/farmbench/tools/registry/finance-tax.ts src/farmbench/tools/registry/finance.ts \
+  src/farmbench/tools/registry/observe.ts src/farmbench/runner/dispatcher.ts \
+  tests/unit/engine/period-close-watermark.test.ts \
+  tests/unit/engine/enh-slice-03b.test.ts \
+  tests/unit/v6-finance-lease-insurance.test.ts
+→ 0 errors, 4 pre-existing warnings (dispatcher envelope shadowing)
+```
+
+### lat.md
+
+```
+lat check
+→ existing repo-wide errors (262); none on the touched finance.md / tool-catalog.md lines.
+```
+
+### Environment-limited
+
+```
+bun run types
+→ did not finish within a 240s timeout (killed with SIGTERM). Recorded as
+  environment-limited; the touched tests and probe executed the new symbols.
+```
+
+### Note on the original probe
+
+`probes/probe-closed-period.seed1.ts` was written for the pre-fix contract
+(mid-year `close_period` success and a clock without `yearIndex`). It is left
+unchanged as prior evidence; the post-fix probe is `probe-closed-period.seed1.v2.ts`.

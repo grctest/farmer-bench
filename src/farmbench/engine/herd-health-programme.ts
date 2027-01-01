@@ -8,15 +8,22 @@
 import { calendarDateFromRunDay } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import { rngPhaseCoordinate, uniform } from '../core/rng.ts';
-import { ANTIBIOTIC_WITHDRAWAL_DAYS } from './calibrated-livestock.ts';
 import { type CareTask, recordCareTask } from './care.ts';
 import type { SimClock } from './clock.ts';
 import { MILK_SCC_THRESHOLDS, mastitisSccUplift } from './dairy-operations.ts';
-import { herdWorkFor } from './herd-work.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { vaccinateHerd } from './livestock-disease.ts';
+import {
+  applicableHealthTaskKinds,
+  FEC_VALID_DAYS,
+  healthTaskApplicableToSpecies,
+  PUBLISHED_HEALTH_TASK_KINDS,
+} from './livestock-constants.ts';
+import { pathogensForHerd, vaccinateHerd } from './livestock-disease.ts';
 import { recordTreatment } from './livestock-health.ts';
-import { FEC_VALID_DAYS } from './livestock-constants.ts';
+import {
+  LAMENESS_SCORE_CAP,
+  treatmentProductRule,
+} from './livestock-husbandry.ts';
 import { powerAvailable } from './power-system.ts';
 import type { HealthTaskRecord, HerdState } from './state/herd-state.ts';
 import type { FarmState } from './state/types.ts';
@@ -26,26 +33,26 @@ import { vaccineEfficacy } from './vaccine-efficacy.ts';
 /** Published preventive-health tasks with provisional costs and intervals. */
 export const HEALTH_TASKS = {
   vaccinate: {
-    costCents: 2500,
+    costCents: 250,
     minSkill: 0.4,
     intervalDays: 365,
     diagnostic: false,
     pathogen: 'respiratory',
   },
   preg_check: {
-    costCents: 1800,
+    costCents: 180,
     minSkill: 0.6,
     intervalDays: 60,
     diagnostic: true,
   },
   lameness_score: {
-    costCents: 900,
+    costCents: 90,
     minSkill: 0.5,
     intervalDays: 30,
     diagnostic: true,
   },
   fec: {
-    costCents: 1200,
+    costCents: 120,
     minSkill: 0.5,
     // A FEC result is decision-valid for FEC_VALID_DAYS, so the programme
     // re-tests at that interval instead of leaving a stale window.
@@ -53,7 +60,7 @@ export const HEALTH_TASKS = {
     diagnostic: true,
   },
   scc: {
-    costCents: 800,
+    costCents: 80,
     minSkill: 0.6,
     intervalDays: 30,
     diagnostic: true,
@@ -75,8 +82,19 @@ export const HEALTH_TASK_CARE_TASK: Readonly<Record<HealthTaskKind, CareTask>> =
 /** Credential a hired hand needs for vaccination and pregnancy checks. */
 export const VET_ASSISTANT_CERTIFICATION = 'vet_assistant';
 
-/** Upper bound on retained health tasks per herd. */
-export const MAX_HEALTH_TASKS_PER_HERD = 12;
+/** Upper bound on retained health tasks per herd: one record per published kind. */
+export const MAX_HEALTH_TASKS_PER_HERD = PUBLISHED_HEALTH_TASK_KINDS.length;
+
+/** Days past due after which a scheduled task ages into `missed`. */
+export const HEALTH_TASK_MISSED_GRACE_DAYS = 30;
+
+/** True when a string names a pathogen a herd can carry. */
+export function isKnownPathogenForHerd(
+  herd: HerdState,
+  value: string,
+): boolean {
+  return pathogensForHerd(herd).includes(value);
+}
 
 /** True when a string names a published preventive-health task. */
 export function isHealthTaskKind(value: string): value is HealthTaskKind {
@@ -96,6 +114,11 @@ export type HealthResult =
         readonly mastitis?: boolean;
         readonly vaccineEfficacy?: number;
         readonly vaccineEffective?: boolean;
+        readonly pathogen?: string;
+        readonly lamenessScore?: number;
+        readonly pregnant?: boolean;
+        readonly outcome?: 'scheduled' | 'rescheduled';
+        readonly allowEarly?: boolean;
       };
     }
   | {
@@ -113,12 +136,24 @@ function absoluteDay(yearIndex: number, day: number): number {
   return yearIndex * 365 + day;
 }
 
+/** Projects an absolute ordinal back to (yearIndex, day). */
+function yearDayFromOrdinal(ordinal: number): {
+  readonly yearIndex: number;
+  readonly day: number;
+} {
+  return {
+    yearIndex: Math.floor((ordinal - 1) / 365),
+    day: ((ordinal - 1) % 365) + 1,
+  };
+}
+
 /** Adds or reschedules one task on a herd's preventive-health programme. */
 export function scheduleHealthProgramme(
   state: FarmState,
   herdId: string,
   kind: HealthTaskKind,
   clock: SimClock,
+  options: { readonly pathogen?: string } = {},
 ): HealthResult {
   const index = state.livestock.findIndex(
     (candidate) => candidate.id === herdId,
@@ -127,26 +162,62 @@ export function scheduleHealthProgramme(
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   const profile = HEALTH_TASKS[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_TASK' };
+  if (options.pathogen !== undefined) {
+    if (kind !== 'vaccinate') return { ok: false, code: 'VALIDATION_ERROR' };
+    if (!isKnownPathogenForHerd(herd, options.pathogen)) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+  }
   const tasks = herd.healthProgramme?.tasks ?? [];
   const existing = tasks.find((task) => task.kind === kind);
   if (existing === undefined && tasks.length >= MAX_HEALTH_TASKS_PER_HERD) {
     return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
   }
-  const record: HealthTaskRecord = {
-    id: `HP-${herdId}-${kind}`,
-    kind,
-    dueYearIndex: clock.yearIndex,
-    // A newly scheduled task is due now; the interval governs repeats.
-    dueDay: clock.day,
-    status: 'scheduled',
-    ...(existing?.lastDoneDay === undefined
-      ? {}
-      : {
-          lastDoneDay: existing.lastDoneDay,
-          lastDoneYearIndex: existing.lastDoneYearIndex,
-        }),
-    ...(existing?.result === undefined ? {} : { result: existing.result }),
-  };
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const intervalDue =
+    existing?.lastDoneYearIndex !== undefined &&
+    existing.lastDoneDay !== undefined
+      ? absoluteDay(existing.lastDoneYearIndex, existing.lastDoneDay) +
+        profile.intervalDays
+      : undefined;
+  // Rescheduling a completed task before its interval must not re-open it:
+  // the due date stays at lastDone + interval so the published gate holds.
+  const keepsDueGate =
+    existing !== undefined &&
+    existing.status === 'complete' &&
+    intervalDue !== undefined &&
+    now < intervalDue;
+  let record: HealthTaskRecord;
+  if (keepsDueGate) {
+    const projected = yearDayFromOrdinal(intervalDue);
+    record = {
+      ...existing,
+      dueYearIndex: projected.yearIndex,
+      dueDay: projected.day,
+      ...(options.pathogen === undefined ? {} : { pathogen: options.pathogen }),
+    };
+  } else {
+    record = {
+      id: `HP-${herdId}-${kind}`,
+      kind,
+      dueYearIndex: clock.yearIndex,
+      // A newly scheduled task is due now; the interval governs repeats.
+      dueDay: clock.day,
+      status: 'scheduled',
+      ...(existing?.lastDoneDay === undefined
+        ? {}
+        : {
+            lastDoneDay: existing.lastDoneDay,
+            lastDoneYearIndex: existing.lastDoneYearIndex,
+          }),
+      ...(existing?.result === undefined ? {} : { result: existing.result }),
+      ...(options.pathogen === undefined
+        ? existing?.pathogen === undefined
+          ? {}
+          : { pathogen: existing.pathogen }
+        : { pathogen: options.pathogen }),
+    };
+  }
   const livestock = [...state.livestock];
   livestock[index] = {
     ...herd,
@@ -160,7 +231,12 @@ export function scheduleHealthProgramme(
   return {
     ok: true,
     state: { ...state, livestock },
-    data: { herdId, kind },
+    data: {
+      herdId,
+      kind,
+      outcome: existing === undefined ? 'scheduled' : 'rescheduled',
+      ...(record.pathogen === undefined ? {} : { pathogen: record.pathogen }),
+    },
   };
 }
 
@@ -226,6 +302,8 @@ export function runHealthDiagnostic(
     readonly allowEarly?: boolean;
     /** Earned credentials of the named operator; absent means owner/legacy path. */
     readonly certifications?: readonly string[];
+    /** Optional vaccination target overriding the scheduled task's pathogen. */
+    readonly pathogen?: string;
   } = {},
 ): HealthResult {
   const index = state.livestock.findIndex(
@@ -235,6 +313,16 @@ export function runHealthDiagnostic(
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
   const profile = HEALTH_TASKS[kind];
   if (profile === undefined) return { ok: false, code: 'UNKNOWN_TASK' };
+  if (herd.head <= 0) return { ok: false, code: 'EMPTY_HERD' };
+  if (!healthTaskApplicableToSpecies(kind, herd.speciesId)) {
+    return { ok: false, code: 'DIAGNOSTIC_NOT_APPLICABLE' };
+  }
+  if (options.pathogen !== undefined) {
+    if (kind !== 'vaccinate') return { ok: false, code: 'VALIDATION_ERROR' };
+    if (!isKnownPathogenForHerd(herd, options.pathogen)) {
+      return { ok: false, code: 'VALIDATION_ERROR' };
+    }
+  }
   if (!Number.isFinite(operatorSkill) || operatorSkill < profile.minSkill) {
     return { ok: false, code: 'SKILL_TOO_LOW' };
   }
@@ -282,18 +370,78 @@ export function runHealthDiagnostic(
     `${herdId}:${kind}`,
   );
   const draw = uniform(seed, 'health.treatment', clock.day, phase, 0);
-  const result = profile.diagnostic
+  let result = profile.diagnostic
     ? Math.round(draw * 100) / 100
     : draw < 0.85
       ? 1
       : 0;
-  const updated: HealthTaskRecord = {
-    ...task,
-    status: 'complete',
-    lastDoneYearIndex: clock.yearIndex,
-    lastDoneDay: clock.day,
-    result,
-  };
+  const nextState = state;
+  let vaccineEffective: boolean | undefined;
+  const resolvedPathogen =
+    kind === 'vaccinate'
+      ? (options.pathogen ?? task.pathogen ?? HEALTH_TASKS.vaccinate.pathogen)
+      : undefined;
+  let vaccineData:
+    | {
+        readonly vaccineEfficacy: number;
+        readonly vaccineEffective: boolean;
+        readonly pathogen: string;
+        /** Recovery path when the cold chain failed the efficacy roll. */
+        readonly enablingTool?: string;
+      }
+    | undefined;
+  if (kind === 'vaccinate' && 'pathogen' in profile) {
+    // A read must never materialise a synthetic perfect fridge: efficacy is
+    // whatever the persisted cold-chain seam actually records (1 when no
+    // excursion has ever been recorded).
+    const efficacy = vaccineEfficacy(nextState);
+    const coldChainRoll = uniform(
+      seed,
+      'health.treatment',
+      clock.day,
+      rngPhaseCoordinate(
+        clock.yearIndex,
+        'night',
+        'vaccine',
+        `${herdId}:${kind}`,
+      ),
+      0,
+    );
+    const effective = coldChainRoll < efficacy;
+    vaccineEffective = effective;
+    // The vaccination result is the cold-chain outcome, never the generic
+    // diagnostic draw, so a readout cannot show success on a failed roll.
+    result = effective ? 1 : 0;
+    // A failed cold-chain roll is only actionable if the result names the
+    // repair path: power first when the farm is dark, else the herd-work fridge.
+    const enablingTool = effective
+      ? undefined
+      : powerAvailable(nextState)
+        ? 'manage_herd_work'
+        : 'repair_infrastructure_asset';
+    vaccineData = {
+      vaccineEfficacy: efficacy,
+      vaccineEffective: effective,
+      pathogen: resolvedPathogen ?? 'respiratory',
+      ...(enablingTool === undefined ? {} : { enablingTool }),
+    };
+  }
+  // A failed vaccination roll must not book a completed programme task: the
+  // task keeps its prior status/lastDone so it stays due (no free coverage and
+  // no year-long retry lockout) while still recording the latest outcome.
+  const vaccinationFailed = kind === 'vaccinate' && vaccineEffective !== true;
+  const updated: HealthTaskRecord = vaccinationFailed
+    ? { ...task, result }
+    : {
+        ...task,
+        status: 'complete',
+        lastDoneYearIndex: clock.yearIndex,
+        lastDoneDay: clock.day,
+        result,
+        ...(resolvedPathogen === undefined
+          ? {}
+          : { pathogen: resolvedPathogen }),
+      };
   const livestock = [...state.livestock];
   let updatedHerd: HerdState = {
     ...herd,
@@ -311,11 +459,12 @@ export function runHealthDiagnostic(
     const treatment = mastitis
       ? recordTreatment(
           herd.id,
-          'mastitis',
+          'mastitis-antibiotic',
           clock.ticks,
-          Math.round((ANTIBIOTIC_WITHDRAWAL_DAYS.milkDiscardMaxHours / 24) * 4),
+          treatmentProductRule('mastitis-antibiotic')?.defaultWithdrawalTicks ??
+            14,
           undefined,
-          `scc-${clock.yearIndex}-${clock.day}`,
+          `scc-${clock.yearIndex}:${clock.day}`,
         )
       : undefined;
     sccData = { scc, mastitis };
@@ -323,64 +472,56 @@ export function runHealthDiagnostic(
       ...updatedHerd,
       scc,
       mastitis: mastitis ? (herd.mastitis ?? 0) + 1 : 0,
+      // Stamp the last tested component date so the observation's
+      // `milk.testedYearIndex`/`testedDay` reflects a real diagnostic rather
+      // than staying permanently absent.
+      componentTestYearIndex: clock.yearIndex,
+      componentTestDay: clock.day,
       ...(treatment === undefined
         ? {}
         : { treatments: [...(herd.treatments ?? []), treatment] }),
     };
   }
-  let vaccineData:
-    | {
-        readonly vaccineEfficacy: number;
-        readonly vaccineEffective: boolean;
-        /** Recovery path when the cold chain failed the efficacy roll. */
-        readonly enablingTool?: string;
-      }
-    | undefined;
-  let nextState = state;
-  if (kind === 'vaccinate' && 'pathogen' in profile) {
-    if (state.extendedSystems?.herdWork === undefined) {
-      nextState = {
-        ...state,
-        extendedSystems: {
-          ...state.extendedSystems,
-          herdWork: herdWorkFor(state),
-        },
-      };
-    }
-    const efficacy = vaccineEfficacy(nextState);
-    const coldChainRoll = uniform(
-      seed,
-      'health.treatment',
-      clock.day,
-      rngPhaseCoordinate(
-        clock.yearIndex,
-        'night',
-        'vaccine',
-        `${herdId}:${kind}`,
-      ),
-      0,
+  if (
+    kind === 'vaccinate' &&
+    'pathogen' in profile &&
+    vaccineEffective === true &&
+    vaccineData !== undefined
+  ) {
+    updatedHerd = vaccinateHerd(
+      updatedHerd,
+      resolvedPathogen ?? profile.pathogen,
+      clock,
+      vaccineData.vaccineEfficacy,
     );
-    const effective = coldChainRoll < efficacy;
-    // A failed cold-chain roll is only actionable if the result names the
-    // repair path: power first when the farm is dark, else the herd-work fridge.
-    const enablingTool = effective
-      ? undefined
-      : powerAvailable(nextState)
-        ? 'manage_herd_work'
-        : 'repair_infrastructure_asset';
-    vaccineData = {
-      vaccineEfficacy: efficacy,
-      vaccineEffective: effective,
-      ...(enablingTool === undefined ? {} : { enablingTool }),
+  }
+  let lamenessData: { readonly lamenessScore: number } | undefined;
+  if (kind === 'lameness_score') {
+    const lamenessScore = Math.max(
+      0,
+      Math.min(LAMENESS_SCORE_CAP, Math.round(result * LAMENESS_SCORE_CAP)),
+    );
+    lamenessData = { lamenessScore };
+    updatedHerd = {
+      ...updatedHerd,
+      lamenessScore,
+      lamenessScoreYearIndex: clock.yearIndex,
+      lamenessScoreDay: clock.day,
     };
-    if (effective) {
-      updatedHerd = vaccinateHerd(
-        updatedHerd,
-        profile.pathogen,
-        clock,
-        efficacy,
-      );
-    }
+  }
+  let pregnancyData: { readonly pregnant: boolean } | undefined;
+  if (kind === 'preg_check') {
+    const pregnant = result >= 0.5;
+    pregnancyData = { pregnant };
+    updatedHerd = {
+      ...updatedHerd,
+      pregnancyCheck: {
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        result,
+        pregnant,
+      },
+    };
   }
   livestock[index] = updatedHerd;
   const stamped = recordCareTask(
@@ -436,6 +577,9 @@ export function runHealthDiagnostic(
         ? {}
         : { scc: sccData.scc, mastitis: sccData.mastitis }),
       ...(vaccineData ?? {}),
+      ...(lamenessData ?? {}),
+      ...(pregnancyData ?? {}),
+      ...(options.allowEarly === true ? { allowEarly: true } : {}),
     },
   };
 }
@@ -512,16 +656,95 @@ export function herdHealthAlerts(state: FarmState): readonly {
   }));
 }
 
-/** Bounded 0..100 share of scheduled tasks that are complete and in date. */
-export function healthProgrammeCoverage(state: FarmState): number {
-  const now = absoluteDay(state.clock.yearIndex, state.clock.day);
-  let total = 0;
-  let done = 0;
-  for (const herd of state.livestock) {
-    for (const task of herd.healthProgramme?.tasks ?? []) {
-      total += 1;
-      if (task.status === 'complete' && !taskIsDue(task, now).due) done += 1;
+/** Per-kind outcome of the full published programme for one herd. */
+export interface HealthProgrammeCoverageDetail {
+  readonly coveragePct: number;
+  readonly completedKinds: readonly HealthTaskKind[];
+  readonly missingKinds: readonly HealthTaskKind[];
+}
+
+/** Bounded 0..100 share of the species-applicable published tasks that are complete and in date. */
+export function healthProgrammeCoverageDetail(
+  herd: Pick<HerdState, 'healthProgramme' | 'speciesId'>,
+  clock: { readonly yearIndex: number; readonly day: number },
+): HealthProgrammeCoverageDetail {
+  const kinds = applicableHealthTaskKinds(herd.speciesId).filter(
+    (kind): kind is HealthTaskKind => isHealthTaskKind(kind),
+  );
+  const tasks = herd.healthProgramme?.tasks ?? [];
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  const completedKinds: HealthTaskKind[] = [];
+  for (const kind of kinds) {
+    const task = tasks.find((entry) => entry.kind === kind);
+    if (
+      task !== undefined &&
+      task.status === 'complete' &&
+      !taskIsDue(task, now).due
+    ) {
+      completedKinds.push(kind);
     }
   }
-  return total === 0 ? 100 : Math.round((done / total) * 100);
+  const missingKinds = kinds.filter((kind) => !completedKinds.includes(kind));
+  const coveragePct =
+    kinds.length === 0
+      ? 0
+      : Math.round((completedKinds.length / kinds.length) * 100);
+  return { coveragePct, completedKinds, missingKinds };
 }
+
+/** Bounded 0..100 share of the species-applicable published programme that is complete and in date. */
+export function healthProgrammeCoverageForHerd(
+  herd: Pick<HerdState, 'healthProgramme' | 'speciesId'>,
+  clock: { readonly yearIndex: number; readonly day: number },
+): number {
+  return healthProgrammeCoverageDetail(herd, clock).coveragePct;
+}
+
+/** Bounded 0..100 mean per-herd programme coverage across herds that scheduled work. */
+export function healthProgrammeCoverage(state: FarmState): number {
+  const scheduled = state.livestock.filter(
+    (herd) => (herd.healthProgramme?.tasks ?? []).length > 0,
+  );
+  if (scheduled.length === 0) return 0;
+  const total = scheduled.reduce(
+    (sum, herd) => sum + healthProgrammeCoverageForHerd(herd, state.clock),
+    0,
+  );
+  return Math.round(total / scheduled.length);
+}
+
+/**
+ * Ages a task that has stayed overdue past the grace window into `missed`, so
+ * the observation's missed-task count is live instead of permanently zero.
+ */
+export function ageHealthProgrammeTasksNight(
+  state: FarmState,
+  clock: SimClock,
+): FarmState {
+  const now = absoluteDay(clock.yearIndex, clock.day);
+  let herdChanged = false;
+  const livestock = state.livestock.map((herd) => {
+    const tasks = herd.healthProgramme?.tasks;
+    if (tasks === undefined || tasks.length === 0) return herd;
+    let changed = false;
+    const aged = tasks.map((task) => {
+      if (task.status === 'complete' || task.status === 'missed') return task;
+      const due = taskIsDue(task, now);
+      if (due.due && due.daysOverdue >= HEALTH_TASK_MISSED_GRACE_DAYS) {
+        changed = true;
+        return { ...task, status: 'missed' as const };
+      }
+      return task;
+    });
+    if (!changed) return herd;
+    herdChanged = true;
+    return { ...herd, healthProgramme: { tasks: aged } };
+  });
+  return herdChanged ? { ...state, livestock } : state;
+}
+
+/** Share-of-price premium a processor pays for a fully covered preventive programme. */
+export {
+  PREVENTIVE_HEALTH_PREMIUM_PCT,
+  preventiveProgrammePremiumMultiplier,
+} from './livestock-constants.ts';

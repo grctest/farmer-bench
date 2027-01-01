@@ -4,11 +4,11 @@ Scope: only the `spraying` custom-hire service ("Custom spraying") and the syste
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical); economic viability not established.**
 
-The quote curve, seeded capacity pool, capacity-checked booking, 25% forfeiture, standing deltas, `ENABLING_TOOL_REQUIRED` refusal for productless immediate use, and Night settlement are present in source. However, the defining no-rig path is blocked: a farm that does not own a spray-capable machine and operator cannot fulfil a booked spraying window through `spray_field`, because the enabling order binds only owned fleet/crew and never consumes the booked contractor crew-days (F0). A second immediate `hire_contractor` spraying path exists but bypasses part of the `spray_field` gate chain (F1), and the published quote surface can disagree with the rate the booking gate actually locks (F2).
+All findings identified by the 2026-12-28 audit (F0–F12) are now implemented and verified by targeted tests. The booked no-rig spraying loop completes through `spray_field` and settles without forfeiture (F0), the immediate `hire_contractor` spraying path runs the same gate chain as `spray_field` (F1), the published quote equals the locked rate (F2), observation and alerts cover booked spraying windows (F3), `spray_field` validates its `bookingId` before consuming stock (F4), observation/shared-market quotes share the market context (F5–F6), the nine-week booking horizon and eight-week quote surface are enforced (F7), humidity and leaf-wetness conditions cut as label reasons (F8), the closed `hire_contractor` schema admits every handler-read key (F9), in-flight spraying bookings defer instead of forfeiting (F10), `nextAvailableWeek` fits the requested crew-days (F11), and `lat.md/scheduler.md` matches settlement (F12). See "Implementation status" appended to [findings-and-fixes.md](findings-and-fixes.md).
 
-- **Technical support:** Partial. Quote/booking/settlement/standing/ledger code exists, but the booked enablement loop is not reachable for the prompt persona (F0), immediate spraying is under-gated (F1), quote and charge diverge (F2), observation/alert coverage for spraying bookings is incomplete (F3–F6), and there are horizon/gate/schema/documentation drifts (F7–F12).
+- **Technical support:** Complete for the audited service. The quote curve, seeded capacity pool, capacity-checked booking, 25% forfeiture, standing deltas, `ENABLING_TOOL_REQUIRED` gating, bound `spray_field` execution, observation/alert coverage, ledger/NAV settlement and standing persistence are present and verified.
 - **Economic result:** Not established. No fixed-seed 365-day run was authorised or executed. The 900¢/acre reference rate and one seed cannot establish entity profitability. Source arithmetic only; proposed probe frame below.
 
 ## Evidence frame (recorded for any future probe)
@@ -68,3 +68,7 @@ Out of scope: owned-sprayer acquisition/management, pesticide programme design, 
 - Starting point: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs` → `invokeTool` → handler → engine mutation → scheduler/Night → observation → ledger/scoring/invariants.
 - No source, test, catalog, config or `lat.md/` file was modified. No prompt was executed concurrently. No `probes/` or `prior/` directory existed in this folder; none was created.
 - No fixed-seed public-dispatcher probe was run because the prompt makes one optional only with explicit operator authorization and none was supplied.
+
+## Post-implementation note (2026-12-31)
+
+The original 2026-12-28 audit evidence above is retained verbatim. All findings F0–F12 are now implemented and verified by targeted tests. Per-finding file/symbol changes and test names are recorded in the "Implementation status" section appended to [findings-and-fixes.md](findings-and-fixes.md); the exact commands and results are in [verification.md](verification.md). No finding remains open, partial or deferred.

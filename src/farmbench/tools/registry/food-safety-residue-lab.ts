@@ -1,13 +1,16 @@
 /** Agent-invocable food-safety residue-lab service (test, cancel, clear). */
 
-import { recordViolation } from '../../engine/compliance.ts';
+import { recordPaidViolation } from '../../engine/compliance.ts';
 import {
   clearApiaryResidueViolation,
+  honeyLotColonyId,
   lotGradeHoldQuarantineBlock,
   lotSourceHerdIds,
-  lotWithdrawalClock,
+  lotWithdrawalProbe,
+  matchingWithdrawalActive,
   RESIDUE_TEST_FEE_CENTS,
   type ResidueLotTestOutcome,
+  type ResidueTestKind,
   type ResidueTestResult,
   residueTestOutcome,
   residueTestRequired,
@@ -15,10 +18,15 @@ import {
   withPersistedResidueResults,
   withResidueRetestResult,
 } from '../../engine/food-safety.ts';
-import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
+import {
+  accountBalanceCents,
+  hasLedgerOnceKey,
+  payOrAccrue,
+  postLedgerEntry,
+  postOnceKeyedLedgerEntry,
+} from '../../engine/ledger.ts';
 import { lienSaleStatusForLot } from '../../engine/lender.ts';
 import { saleGateForHerd } from '../../engine/livestock-cohorts.ts';
-import { withdrawalDaysRemaining } from '../../engine/livestock-health.ts';
 import { livestockSaleEnablingTool } from '../../engine/livestock-sale-gate.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -43,10 +51,12 @@ function ignoredResultArgs(input: Record<string, unknown>): string[] {
 }
 
 /**
- * Shared withdrawal/quarantine refusal for a lab screen, or null when clear.
- * Reads the herd sale gate for a persisted quarantine, the shared lot
- * grade/hold/quarantine gate, then the treatment clock behind the lot; no
- * caller argument decides any of it.
+ * Shared quarantine refusal for a lab screen, or null when clear.
+ * Reads the herd sale gate for a persisted quarantine and the shared lot
+ * grade/hold/quarantine gate; no caller argument decides any of it. An active
+ * treatment withdrawal does NOT refuse the screen: the lab is how an agent
+ * discovers residue while a treated herd's product is still inside its
+ * withdrawal window, and `residueTestOutcome` prices that withdrawal risk.
  */
 function residueLabGate(
   state: FarmState,
@@ -56,12 +66,6 @@ function residueLabGate(
   const echoed = ignoredArgs.length === 0 ? {} : { ignoredArgs };
   const sourceHerdIds = lotSourceHerdIds(lot, state.inventory);
   const ordinal = state.clock.yearIndex * 365 + state.clock.day;
-  let blocking: {
-    herdId: string;
-    treatmentId: string | null;
-    product: string | null;
-    ticksRemaining: number;
-  } | null = null;
   for (const herd of state.livestock) {
     if (!sourceHerdIds.includes(herd.id)) continue;
     const gate = saleGateForHerd(
@@ -103,20 +107,6 @@ function residueLabGate(
         },
       };
     }
-    const treatment = (herd.treatments ?? []).find(
-      (record) => record.id === gate.blockingTreatmentId,
-    );
-    if (
-      gate.code.includes('WITHDRAWAL') &&
-      gate.withdrawalTicksRemaining > (blocking?.ticksRemaining ?? 0)
-    ) {
-      blocking = {
-        herdId: herd.id,
-        treatmentId: gate.blockingTreatmentId,
-        product: treatment?.product ?? null,
-        ticksRemaining: gate.withdrawalTicksRemaining,
-      };
-    }
   }
   const lotBlock = lotGradeHoldQuarantineBlock(lot, state.clock);
   if (lotBlock !== null) {
@@ -133,49 +123,7 @@ function residueLabGate(
       },
     };
   }
-  const clock = lotWithdrawalClock(
-    state.livestock,
-    lot,
-    state.clock.ticks,
-    state.inventory,
-  );
-  if (clock !== null) {
-    if (blocking === null || clock.ticksRemaining >= blocking.ticksRemaining) {
-      blocking = {
-        herdId: clock.herdId,
-        treatmentId: clock.treatmentId,
-        product: clock.product,
-        ticksRemaining: clock.ticksRemaining,
-      };
-    } else if (blocking.product === null && clock.herdId === blocking.herdId) {
-      blocking = { ...blocking, product: clock.product };
-    }
-  }
-  if (blocking === null) return null;
-  const daysRemaining = withdrawalDaysRemaining(blocking.ticksRemaining);
-  return {
-    code: 'WITHDRAWAL_ACTIVE',
-    data: {
-      lotId: lot.id,
-      productId: lot.productId,
-      lotIds: [lot.id],
-      herdId: blocking.herdId,
-      treatmentId: blocking.treatmentId,
-      treatmentProduct: blocking.product,
-      withdrawalTicksRemaining: blocking.ticksRemaining,
-      daysRemaining,
-      withdrawalCause: {
-        treatmentId: blocking.treatmentId,
-        product: blocking.product,
-        ticksRemaining: blocking.ticksRemaining,
-        daysRemaining,
-      },
-      enablingTool: livestockSaleEnablingTool('WITHDRAWAL_ACTIVE'),
-      feeCents: 0,
-      feePosted: false,
-      ...echoed,
-    },
-  };
+  return null;
 }
 
 /**
@@ -191,7 +139,7 @@ const runResidueTest: OrderedToolDefinition = {
     action: 'run_residue_test',
     phase: 'M/A/E',
     description:
-      'Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge.',
+      'Buy one residue-lab screen (antibiotic-screen or foreign-matter) for a lot. Fee is rule-derived and charged once; withdrawal, seed and lineage come from persisted state. Replaying the same lot returns the persisted result without a second charge; a failed lot may be re-screened once with retest:true.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -203,6 +151,7 @@ const runResidueTest: OrderedToolDefinition = {
           enum: ['antibiotic-screen', 'foreign-matter'],
         },
         sampleId: { type: 'string' },
+        retest: { type: 'boolean' },
       },
       required: ['lotId', 'testKind'],
     },
@@ -250,11 +199,15 @@ const runResidueTest: OrderedToolDefinition = {
         (lot as { residueTestRetests?: number }).residueTestRetests ?? 0;
       // H-01 decision: a persisted failure may be re-screened once after the
       // withdrawal clears (the gate above blocks while it is active). A second
-      // failure leaves disposal as the only lawful exit.
-      const retest =
+      // failure leaves disposal as the only lawful exit. Only an explicit
+      // `retest:true` consumes the retest budget; a plain replay returns the
+      // persisted result free of charge.
+      const retestRequested = input['retest'] === true;
+      const retestEligible =
         persisted?.tested === true &&
         persisted.passed === false &&
         retestCount < 1;
+      const retest = retestRequested && retestEligible;
       if (persisted?.tested === true && !retest) {
         return {
           state,
@@ -266,20 +219,40 @@ const runResidueTest: OrderedToolDefinition = {
             sampleId,
             result: persisted,
             alreadyTested: true,
-            reTestExhausted: persisted.passed === false,
+            reTestExhausted: persisted.passed === false && retestCount >= 1,
+            retestAvailable: retestEligible,
             feeCents: 0,
             feePosted: false,
             ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
           },
         };
       }
+      // Withdrawal truth comes from the persisted herd treatment clock, the
+      // same per-lot probe the sale gate reads. A treated herd's product can
+      // therefore actually fail a paid lab screen instead of the screen
+      // hardcoding a zero-risk result.
+      const withdrawalProbe = lotWithdrawalProbe(
+        state.livestock,
+        lot,
+        state.clock.ticks,
+        state.inventory,
+      );
+      const aggregateWithdrawal = matchingWithdrawalActive(
+        state.livestock,
+        productId,
+        state.clock.ticks,
+      );
+      const withdrawalActive = withdrawalProbe.lineageComplete
+        ? withdrawalProbe.withdrawalActive
+        : aggregateWithdrawal;
       const result = residueTestOutcome({
         seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
         productId,
         lotId,
         clock: state.clock,
-        withdrawalActive: false,
+        withdrawalActive,
         traceable: traceabilityComplete(lot),
+        testKind: testKind as ResidueTestKind,
         ...(retest ? { retestAttempt: retestCount + 1 } : {}),
       });
       const outcome: ResidueLotTestOutcome = {
@@ -295,7 +268,8 @@ const runResidueTest: OrderedToolDefinition = {
       const persistedState = retest
         ? withResidueRetestResult(state, lotId, result)
         : withPersistedResidueResults(state, outcome);
-      const feeLedger = postLedgerEntry(
+      const feeOnceKey = `residue-fee:${productId}:${lotId}:${testKind}:${retest ? retestCount + 1 : 0}`;
+      const feePost = postOnceKeyedLedgerEntry(
         persistedState.ledger,
         persistedState.clock,
         `Residue lab screen: ${productId} (${testKind})`,
@@ -307,7 +281,10 @@ const runResidueTest: OrderedToolDefinition = {
           },
           { accountId: 'cash', direction: 'credit', amountCents: feeCents },
         ],
+        feeOnceKey,
       );
+      const feeLedger = feePost.ledger;
+      const feePosted = feePost.posted;
       const feeState: FarmState = {
         ...persistedState,
         ledger: feeLedger,
@@ -321,48 +298,43 @@ const runResidueTest: OrderedToolDefinition = {
         ? Math.max(0, rawFineCents)
         : 0;
       const fineKey = `${productId}:${lotId}:${feeState.clock.yearIndex}`;
+      const fineOnceKey = `settlement:residue-fine:${fineKey}`;
       const prior = feeState.extendedSystems?.marketSalePaths;
       const shouldFine = fineCents > 0;
-      const alreadyFined = prior?.residueFinePosted?.[fineKey] === true;
-      const violationState =
-        alreadyFined || !shouldFine
-          ? feeState
-          : recordViolation(feeState, { kind: 'residue_test' });
-      const fineLedger =
-        !alreadyFined &&
-        shouldFine &&
-        violationState.finance.cashCents >= fineCents
-          ? postLedgerEntry(
-              violationState.ledger,
-              violationState.clock,
-              `Residue test fine: ${productId}`,
-              [
-                {
-                  accountId: 'fines',
-                  direction: 'debit',
-                  amountCents: fineCents,
-                },
-                {
-                  accountId: 'cash',
-                  direction: 'credit',
-                  amountCents: fineCents,
-                },
-              ],
-            )
-          : null;
+      const alreadyFined =
+        prior?.residueFinePosted?.[fineKey] === true ||
+        hasLedgerOnceKey(feeState.ledger, fineOnceKey);
+      const fineOpens = !alreadyFined && shouldFine;
+      const violationState = fineOpens
+        ? recordPaidViolation(feeState, { kind: 'residue_test' }, fineCents)
+        : feeState;
+      const cashBeforeFine = Math.max(
+        0,
+        accountBalanceCents(violationState.ledger, 'cash'),
+      );
+      const fineLedger = fineOpens
+        ? payOrAccrue(
+            violationState.ledger,
+            violationState.clock,
+            `Residue test fine: ${productId}`,
+            'fines',
+            fineCents,
+            { onceKey: fineOnceKey },
+          )
+        : violationState.ledger;
+      const fineDeferredCents = fineOpens
+        ? Math.max(0, fineCents - cashBeforeFine)
+        : 0;
+      const finePosted = fineOpens;
       const next: FarmState = {
         ...violationState,
-        ledger: fineLedger ?? violationState.ledger,
+        ledger: fineLedger,
         finance: {
           ...violationState.finance,
-          cashCents:
-            fineLedger === null
-              ? violationState.finance.cashCents
-              : accountBalanceCents(fineLedger, 'cash'),
+          cashCents: accountBalanceCents(fineLedger, 'cash'),
         },
-        ...(fineLedger === null
-          ? {}
-          : {
+        ...(fineOpens
+          ? {
               extendedSystems: {
                 ...violationState.extendedSystems,
                 marketSalePaths: {
@@ -374,7 +346,8 @@ const runResidueTest: OrderedToolDefinition = {
                   },
                 },
               },
-            }),
+            }
+          : {}),
       };
       return {
         state: next,
@@ -387,10 +360,12 @@ const runResidueTest: OrderedToolDefinition = {
           result,
           alreadyTested: false,
           reTest: retest,
+          withdrawalActive,
           feeCents,
-          feePosted: true,
+          feePosted,
           fineCents,
-          finePosted: fineLedger !== null,
+          finePosted,
+          fineDeferredCents,
           fineKey,
           enablingTool: 'get_residue_status',
           outcome,
@@ -402,8 +377,9 @@ const runResidueTest: OrderedToolDefinition = {
 };
 
 /**
- * Non-destructive cancellation of a pending lab screen. A completed result is
- * never erased: the only codes are UNKNOWN_LOT and ALREADY_TESTED.
+ * Non-destructive cancellation of a pending lab screen. The lab is
+ * synchronous, so a lot with no persisted screen has nothing queued and
+ * returns OK; a completed result is never erased (ALREADY_TESTED).
  */
 const cancelResidueTest: OrderedToolDefinition = {
   order: 63.72,
@@ -413,7 +389,7 @@ const cancelResidueTest: OrderedToolDefinition = {
     action: 'cancel_residue_test',
     phase: 'M/A/E',
     description:
-      'Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.',
+      'Cancel a residue-lab request without destroying any recorded result. An unknown lot returns UNKNOWN_LOT; a lot with no queued screen returns OK (nothing pending); a lot with a persisted screen returns ALREADY_TESTED and the unchanged result.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -433,7 +409,18 @@ const cancelResidueTest: OrderedToolDefinition = {
       const result = (lot as { residueTestResult?: ResidueTestResult })
         .residueTestResult;
       if (result === undefined || result.tested !== true) {
-        return { state, code: 'UNKNOWN_LOT', data: { lotId } };
+        return {
+          state,
+          code: 'OK',
+          data: {
+            lotId,
+            sampleId: stringArg(input, 'sampleId'),
+            cancelled: false,
+            pendingScreen: false,
+            reason:
+              'the residue lab is synchronous; no pending screen was queued',
+          },
+        };
       }
       return {
         state,
@@ -462,7 +449,7 @@ const clearHoneyResidue: OrderedToolDefinition = {
     action: 'clear_honey_residue',
     phase: 'M/A/E',
     description:
-      'Clear an unresolved honey chemical-residue violation. Clearance is state-derived: dispose of the colony honey (manage_bees action:harvest or dispose_residue_failed_lot), pass a dated residue_test chain-audit row, or pass a lot residue re-sample. A verified:true caller flag is only echoed, and an active withdrawal cannot be cleared this way.',
+      'Clear an unresolved honey chemical-residue violation. Clearance is state-derived: dispose of the colony honey (manage_bees action:harvest or dispose_residue_failed_lot), pass a dated residue_test chain-audit row, or pass a same-colony lot residue re-sample. A verified:true caller flag is only echoed, and an active withdrawal cannot be cleared this way.',
     inputSchema: {
       type: 'object',
       additionalProperties: false,
@@ -507,7 +494,7 @@ const clearHoneyResidue: OrderedToolDefinition = {
           colonyId,
           cleared: true,
           chemicalResidueViolation: false,
-          enablingTool: 'honeyTradeBlocked',
+          enablingTool: 'sell_product',
           ...ignoredArgs,
         },
       };
@@ -584,9 +571,24 @@ const disposeResidueFailedLot: OrderedToolDefinition = {
               ],
             )
           : state.ledger;
+      // A disposed honey lot records the colony's disposal, which is the only
+      // lawful path (besides a passing colony re-sample) to clear a
+      // chemical-residue violation.
+      const disposedColonyId =
+        lot.productId === 'honey_extracted' ? honeyLotColonyId(lot) : undefined;
+      const apiary =
+        disposedColonyId === undefined
+          ? state.apiary
+          : state.apiary.map((entry) =>
+              entry.colony.id === disposedColonyId &&
+              entry.colony.chemicalResidueViolation === true
+                ? { ...entry, residueDisposalTick: state.clock.ticks }
+                : entry,
+            );
       return {
         state: {
           ...state,
+          apiary,
           inventory: state.inventory.filter(
             (candidate) => candidate.id !== lotId,
           ),

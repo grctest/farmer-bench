@@ -73,3 +73,108 @@ No source, test, catalog, config or `lat.md` files were changed.
 | 4 | Medium/Low | Filing tool requires the other kind's documents vs status readout | `registry/logistics.ts#file_disaster_aid_documents` |
 | 5 | Low | `eventLossCents` can reach 2× exposure vs doc saying never above exposure | `engine/events-breadth.ts#eventLossCents` |
 | 6 | Low | Claim readiness hides missing documents behind late notice | `engine/insurance-engine.ts#cropClaimReadiness` |
+
+## Implementation status (2026-12-30)
+
+Re-verified against the current tree after implementing the fixes. Every
+finding below is enforced by the engine/tool surface and covered by a
+regression test or probe.
+
+### 1. High — Prevented-planting indemnity bypasses the shared recovery ceiling — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry/insurance.ts#claim_prevented_planting` —
+    computes `recoveryCapCents = disasterRecoveryCapCents(maxClaimAcres)` and
+    `priorRecoveryCents = disasterRecoveryPaidCents(...)`, rejects with
+    `CLAIM_DENIED` / `RECOVERY_CAP_EXCEEDED` when the cap is exhausted, and
+    schedules/stores only `Math.min(indemnity, recoveryCapCents - prior)`.
+  - `src/farmbench/engine/insurance-engine.ts#settleDuePreventedPlanting` (with
+    `preventedPlantingClaimIdentityFor`) — re-checks the live per-event ceiling
+    before paying, excludes the claim's own filing reservation, clamps the
+    payment, and drops the item with a `PREVENTED_PLANTING_RECOVERY_CAP` notice
+    when no room remains.
+- **Tests:** `tests/disaster-aid-cap.test.ts` — `prevented planting cannot stack
+  on top of paid aid for the same event`, `prevented planting clamps to the cap
+  and blocks a later aid claim`, `settlement re-checks the cap when insurance
+  recovery lands first` (14 pass, 0 fail overall).
+- **Probe:** `probes/recheck-disaster-double-recovery.seed1.ts` —
+  `aidThenPp.ppCode = CLAIM_DENIED` (`RECOVERY_CAP_EXCEEDED`), `ppThenAid`
+  clamps the PP indemnity to the cap and denies the later aid claim.
+- **Intentional behavior change:** prevented-planting indemnity is now bounded by
+  the shared per-event recovery ceiling (`DISASTER_AID_MAX_RATE_CENTS` × acres),
+  so an unaffected PP claim can be clamped below the raw policy guarantee.
+
+### 2. Medium — Shared ceiling does not bind insurance-only settlement — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/finance/insurance-night.ts#disasterRecoveryRoomCents` —
+    removed the aid-filing/`aidPosted` gate; any qualifying catalog event
+    covering `claimLossDay` now supplies a ceiling sized from the aid filing's
+    acres (when present) or the policy's `insuredAcres`.
+- **Tests:** `tests/unit/engine/insurance-claims.test.ts` — `insurance-only
+  settlement is capped without an aid filing` (13 pass, 0 fail overall).
+- **Probe:** `insuranceOnlySettlement.settledCents = 480000 = cap` for a 40-acre
+  loss with no aid filing (previously the full APH indemnity escaped the cap).
+- **Intentional behavior change:** the shared per-event ceiling is universal
+  across aid, prevented planting, and crop insurance settlement whenever a
+  qualifying catalog event covers the reported loss day.
+
+### 3. Medium — `evaluateDisasterAid` trusts caller-supplied document lists — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/disaster-aid.ts#evaluateDisasterAid` — derives the
+    required set from `aidRequiredDocuments(input.kind)`; the caller-supplied
+    `input.requiredDocuments` is now optional and ignored.
+- **Tests:** `tests/disaster-aid-cap.test.ts` — `evaluateDisasterAid derives
+  required documents from the aid kind`.
+- **Probe:** `engineDocGate.code = MISSING_DOCUMENT` for an empty filing with
+  `requiredDocuments: []`.
+
+### 4. Medium/Low — Filing tool and status readout disagree — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry/logistics.ts#file_disaster_aid_documents` —
+    accepts an optional `kind` (`feed` | `grazing`) and requires
+    `aidRequiredDocuments(kind)`; omitting `kind` keeps the full union contract.
+    Description updated.
+- **Tests:** `tests/disaster-aid-cap.test.ts` — `the filing tool accepts the
+  kind-specific pair the status readout publishes`.
+- **Probe:** `statusVsFiling.required = ['feed_inventory','loss_evidence']`,
+  `fileCode = OK`.
+
+### 5. Low — `eventLossCents` docs claimed "never exceeds quoted exposure" — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/events-breadth.ts` — exports
+    `EVENT_LOSS_COMPOUND_CEILING = 2`; `eventLossCents` clamps compound factors
+    to it.
+  - `lat.md/events-markets.md#Event magnitude and breadth` — corrected to state
+    the bound is 2× the quoted exposure and references the exported ceiling.
+- **Tests:** `tests/unit/engine/compound-disaster-implementation.test.ts` —
+  `event loss is bounded at the exported compound ceiling` (12 pass, 0 fail).
+
+### 6. Low — `cropClaimReadiness` masked missing documents behind late notice — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/insurance-engine.ts#cropClaimReadiness` — returns the
+    combined `late_notice_and_missing_documents` reason when both gates fail,
+    while single-failure reasons remain unchanged.
+- **Tests:** `tests/unit/engine/insurance-claims.test.ts` — `a claim that is both
+  late and undocumented reports both gates`.
+
+### 7. Info — Pre-existing surrounding test drift
+
+- `tests/unit/engine/enh-prevented-planting.test.ts` — stale 100-acre enrollment
+  fixtures updated to the farm's actual acreage; 7 pass, 0 fail.
+- `tests/unit/engine/enh-insurance-policy-authority.test.ts` — stale enrollment
+  acreage and event-start-day fixtures updated; 8 pass, 0 fail.
+- `tests/unit/tools/tier0-economic-exploits.test.ts` — still has pre-existing
+  unrelated failures (unrelated non-crop quote validation, caller-override
+  schema rejection, and processor pricing calibration); not caused by this
+  report's changes and left as documented surrounding drift.

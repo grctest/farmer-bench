@@ -6,22 +6,15 @@ Audited against the current tree on 2026-12-29 for `prompts/extra-prompts/spatia
 
 ## Verdict
 
-**Pass with gaps — the live close is correct, but observability and year-scale evidence are incomplete.**
+**Pass — enforced.** All eight findings from the 2026-12-29 audit are implemented and verified on 2027-01-01.
 
-- **What works (source-verified + runtime-probed on `--seed 1` probes):**
-  - `closeDayCell` is the live `q_day` writer: `closeNightChunks` → `applyGridTickToState` → `createAgronomySystem` → `runTick` → `endPhase`.
-  - `DEFAULT_SENSITIVITIES` sums to 1 and `q_day = Π Q_c^s_c` (not an arithmetic blend).
-  - Zero-GDD nights close through the unweighted thermal sum/count (`thermalFallbackCells > 0`, `zeroGdd: true`, finite `q_day`).
-  - Accumulators, tick weights, thermal fallback arrays and dirty bits are zeroed/cleared after the close.
-  - Settlement reads the closed raster rollup (`state.gridQuality`), not `qDayForCell`.
-- **What is broken or missing for an AI agent:**
-  - `qDayForCell` is a published diagnostic with **zero live callers** (dead helper; the docs read as if it were live).
-  - `get_grid_status` reads process-global `lastGridTickStats()` instead of the session's `gridWorld` (cross-session stats leak).
-  - The day-close receipt (`zeroGdd`, `thermalFallbackCells`, channel means) and per-cell/per-channel quality are not surfaced by any tool.
-  - `GridFieldStats` (from `lastGridTickStats`) does not include `lastNightClosed`.
-  - `tests/unit/engine/grid-tick-wiring.test.ts` currently fails 4/18 (seed-1 fixtures are stale vs. the current opening state).
-  - `bun run farmbench smoke --seed 1` runs no farm mechanics, and the committed seed-1 reference artifact is standard-mode with 0 harvested lots, so there is no fixed-seed year evidence that `q_day` reaches NAV.
-  - Full 365-day live dispatcher runs are impractical here (tens of seconds per simulated day at 1 m over 161,800 cells); probes were fixed-seed short probes plus source verification.
+- **Live close is correct and single-sourced:** `closeDayCell` (`kernels.ts:356`) delegates the geometric blend to `qDayForCell` with `DEFAULT_SENSITIVITIES` (sums to 1), zero-GDD nights use the unweighted thermal mean, and accumulators/weights/dirty bits are cleared after the close.
+- **Observability is on the tool surface:** `get_grid_status` reads the session's own `gridWorld` via `lastGridTickStats(world)`, publishes a bounded `dayClose` receipt (`zeroGdd`, `thermalFallbackCells`, `cellsClosed`, six channel means, `channelsByZone`) and `qualityByZone`; `get_field_status` publishes the same receipt per field. `GridFieldStats.lastNightClosed` is carried at all Night `stats.push` sites.
+- **Evidence is enforced by tests:** `grid-tick-wiring.test.ts` (20/20), `grid-day-close-receipt.test.ts` (5/5), `grid-harvest-settlement.test.ts` (1/1), `cross-session-cache-isolation.test.ts` (6/6) and `zone-rollup-readiness.test.ts` (5/5) all pass. Settlement reads the closed raster (`state.gridQuality`), and a lowered zone `q_day` is proven to lower harvested lot value and NAV.
+- **Docs match code:** `lat.md/spatial-realism.md#Grid truth` (realism-only, grid on for the opening field), `lat.md/spatial-internals.md#Cell kernels` (close delegates to `qDayForCell`) and `lat.md/validity.md` (~2 s 1 m Night tick; `cellM 5/10` lever). Wall cost is documented in `get_grid_status`/`configure_field_grid` descriptions.
+- **Known limitation (unchanged):** no full 365-day live dispatcher run was executed here (the 161,800-cell 1 m field costs tens of seconds per day); year-scale acceptance rests on the focused harvest-settlement test plus source verification. `tests/unit/engine/enh-slice-02b.test.ts` "nutrient raster pools" is a pre-existing stale-fixture failure outside these findings.
+
+Original audit context (2026-12-29) is retained in the stage docs and `verification.md`; see `findings-and-fixes.md#Implementation status (2027-01-01)` for the per-finding fix table and test evidence.
 
 ## Contents
 

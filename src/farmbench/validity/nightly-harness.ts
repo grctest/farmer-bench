@@ -8,6 +8,8 @@ import { scoreFarmRun } from '../engine/scoring.ts';
 import { frostKillFactor } from '../engine/timing-curves.ts';
 import { roundTripNetCents } from '../engine/transaction-friction.ts';
 import {
+  type DriverRealismReport,
+  driverRealismReport,
   driverWithinBand,
   LIFECYCLE_DRIVERS,
   runLifecycleDriver,
@@ -29,6 +31,7 @@ export interface DriverSample {
   readonly deterministic: boolean;
   readonly inBand: boolean;
   readonly navCents: number;
+  readonly realism: DriverRealismReport;
 }
 
 /** Structured harness exploit sample exchanged between nightly harness callers. */
@@ -48,6 +51,10 @@ export interface BlockingReport {
   /** Real engine create/advance/score invariants, not only pure helpers. */
   readonly endToEndFailures: readonly HarnessFailure[];
   readonly blocked: boolean;
+  /** Below-minimum sample counts were supplied under `requireMinimums`. */
+  readonly belowMinimums: boolean;
+  /** Driver ids the run selected, before any sample was executed. */
+  readonly driversSelected: readonly string[];
   /** Drivers actually sampled, so the gate cannot hide its scope. */
   readonly driversSampled: readonly string[];
   /** Calendar horizons sampled (days per driver). */
@@ -324,7 +331,9 @@ export async function runNightlyHarness(
   const driverSamplesOut: DriverSample[] = [];
   for (const seed of seeds) {
     for (const driver of drivers) {
-      const first = await runLifecycleDriver(driver.id, seed, days);
+      const first = await runLifecycleDriver(driver.id, seed, days, {
+        traceCalls: true,
+      });
       const second = await runLifecycleDriver(driver.id, seed, days);
       // The driver's own opening NAV — never a throwaway run's opening.
       const opening =
@@ -335,6 +344,7 @@ export async function runNightlyHarness(
         deterministic: first.finalHash === second.finalHash,
         inBand: driverWithinBand(driver.id, opening, first.navCents),
         navCents: first.navCents,
+        realism: driverRealismReport(driver.id, first),
       });
     }
   }
@@ -359,7 +369,13 @@ export async function runNightlyHarness(
     metamorphicFailures,
     endToEndFailures,
     blocked,
-    driversSampled: [...new Set(drivers.map((driver) => driver.id))].sort(),
+    belowMinimums,
+    driversSelected: [...new Set(drivers.map((driver) => driver.id))].sort(),
+    // Derived from the rows that actually ran: a zero-sample run must not
+    // report the selected driver list as sampled scope.
+    driversSampled: [
+      ...new Set(driverSamplesOut.map((sample) => sample.driverId)),
+    ].sort(),
     horizonsSampled: [...new Set([days])],
     yearDriversIncluded: options.includeYearDrivers === true,
     seedSetHash: canonicalHash({ seeds, exploitSeeds }),
@@ -439,4 +455,185 @@ export function buildNightlyArtifact(
     reportHash: canonicalHash(report),
     report,
   };
+}
+
+/**
+ * Committed drift pin for the nightly gate. The release nightly writes an
+ * artifact every run; this pin is the only thing that turns the write-only
+ * artifact into a regression detector, because it fixes the report hash and
+ * the seed-set hash the fresh run must reproduce.
+ */
+// @lat: [[validity#Validity#Nightly harness]]
+export interface NightlyBaselinePin {
+  readonly schemaVersion: 1;
+  readonly kind: 'nightly-baseline';
+  readonly masterSeed: string;
+  readonly reportHash: string;
+  readonly seedSetHash: string;
+  readonly examples: number;
+  readonly driverSamples: number;
+  readonly driversSampled: readonly string[];
+  readonly horizonsSampled: readonly number[];
+  readonly yearDriversIncluded: boolean;
+}
+
+/** Derives the committed baseline pin from a freshly built artifact. */
+export function nightlyBaselinePin(
+  masterSeed: string,
+  artifact: NightlyArtifact,
+): NightlyBaselinePin {
+  return {
+    schemaVersion: 1,
+    kind: 'nightly-baseline',
+    masterSeed,
+    reportHash: artifact.reportHash,
+    seedSetHash: artifact.report.seedSetHash,
+    examples: artifact.report.examples,
+    driverSamples: artifact.report.driverSamples.length,
+    driversSampled: artifact.report.driversSampled,
+    horizonsSampled: artifact.report.horizonsSampled,
+    yearDriversIncluded: artifact.report.yearDriversIncluded,
+  };
+}
+
+/** Outcome of comparing a fresh nightly artifact with a committed baseline. */
+export interface NightlyBaselineCheck {
+  readonly expectedReportHash: string | null;
+  readonly expectedSeedSetHash: string | null;
+  readonly matched: boolean;
+  readonly failures: readonly string[];
+}
+
+/**
+ * Compares a fresh nightly artifact with a committed baseline pin (or a full
+ * prior artifact). Fails closed: a missing or malformed pin never reads as a
+ * match, so an operator cannot silently disable the drift check by pointing at
+ * a file the harness cannot parse.
+ */
+export function compareNightlyBaseline(
+  artifact: NightlyArtifact,
+  expected: unknown,
+): NightlyBaselineCheck {
+  const failures: string[] = [];
+  if (
+    expected === null ||
+    typeof expected !== 'object' ||
+    Array.isArray(expected)
+  ) {
+    return {
+      expectedReportHash: null,
+      expectedSeedSetHash: null,
+      matched: false,
+      failures: ['nightly baseline pin must be a JSON object'],
+    };
+  }
+  const pin = expected as {
+    readonly reportHash?: unknown;
+    readonly seedSetHash?: unknown;
+    readonly report?: { readonly seedSetHash?: unknown };
+  };
+  const expectedReportHash =
+    typeof pin.reportHash === 'string' && pin.reportHash.length > 0
+      ? pin.reportHash
+      : null;
+  const nestedSeedSetHash = pin.report?.seedSetHash;
+  const expectedSeedSetHash =
+    typeof pin.seedSetHash === 'string' && pin.seedSetHash.length > 0
+      ? pin.seedSetHash
+      : typeof nestedSeedSetHash === 'string' && nestedSeedSetHash.length > 0
+        ? nestedSeedSetHash
+        : null;
+  if (expectedReportHash === null) {
+    failures.push('nightly baseline pin is missing reportHash');
+  }
+  if (expectedSeedSetHash === null) {
+    failures.push('nightly baseline pin is missing seedSetHash');
+  }
+  if (
+    expectedReportHash !== null &&
+    expectedReportHash !== artifact.reportHash
+  ) {
+    failures.push('reportHash differs from the committed nightly baseline');
+  }
+  if (
+    expectedSeedSetHash !== null &&
+    expectedSeedSetHash !== artifact.report.seedSetHash
+  ) {
+    failures.push('seedSetHash differs from the committed nightly baseline');
+  }
+  return {
+    expectedReportHash,
+    expectedSeedSetHash,
+    matched: failures.length === 0,
+    failures,
+  };
+}
+
+/** Reads a nightly artifact and re-derives its content hash. */
+export async function readNightlyArtifact(
+  path: string,
+): Promise<NightlyArtifact> {
+  const parsed: unknown = JSON.parse(await Bun.file(path).text());
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new TypeError('nightly artifact must be a JSON object');
+  }
+  const outer = parsed as {
+    readonly schemaVersion?: unknown;
+    readonly masterSeed?: unknown;
+    readonly reportHash?: unknown;
+    readonly report?: unknown;
+    readonly artifact?: unknown;
+  };
+  // `--out` writes the CLI summary, which carries the artifact under
+  // `artifact`; a bare artifact is also accepted.
+  const candidate =
+    outer.report === undefined &&
+    outer.artifact !== null &&
+    typeof outer.artifact === 'object' &&
+    !Array.isArray(outer.artifact)
+      ? (outer.artifact as typeof outer)
+      : outer;
+  if (candidate.schemaVersion !== 1) {
+    throw new TypeError('nightly artifact must declare schemaVersion 1');
+  }
+  if (
+    candidate.report === null ||
+    typeof candidate.report !== 'object' ||
+    Array.isArray(candidate.report)
+  ) {
+    throw new TypeError('nightly artifact is missing its report');
+  }
+  const report = candidate.report as BlockingReport;
+  const reportHash = canonicalHash(report);
+  if (reportHash !== candidate.reportHash) {
+    throw new TypeError(
+      'nightly artifact reportHash does not match its report',
+    );
+  }
+  return {
+    schemaVersion: 1,
+    masterSeed:
+      typeof candidate.masterSeed === 'string' ? candidate.masterSeed : '',
+    reportHash,
+    report,
+  };
+}
+
+/**
+ * True when the report is clean on its own terms: not blocked, at published
+ * counts, and with no example, metamorphic, end-to-end, exploit or driver
+ * failure. This is the report's own verdict, never a baseline comparison.
+ */
+export function nightlyReportClean(report: BlockingReport): boolean {
+  return (
+    !report.blocked &&
+    report.examples >= NIGHTLY_EXAMPLE_COUNT &&
+    report.exampleFailures.length === 0 &&
+    report.metamorphicFailures.length === 0 &&
+    report.endToEndFailures.length === 0 &&
+    report.exploitSamples.every((sample) => sample.marginHeld === true) &&
+    report.driverSamples.every(
+      (sample) => sample.deterministic === true && sample.inBand === true,
+    )
+  );
 }

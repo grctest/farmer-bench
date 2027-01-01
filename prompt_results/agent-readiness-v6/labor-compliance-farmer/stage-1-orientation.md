@@ -4,6 +4,8 @@
 
 **Stage status: Partially functional** — all four orientation reads exist and are exposed/reachable; `get_safety_status` omits injury/comp state and injury notices (F-03), and none of the four is a hard gate to action.
 
+> **Post-remediation (2026-12-31): Fully functional.** `get_safety_status` now publishes per-worker injury/illness, workers-comp state, a premium/claims summary and `WORKER_ILLNESS` notices (F-03 implemented and verified). The original audit text is preserved above.
+
 ## Public surface
 
 | Tool / action | Domain / phase | Schema (observed) | Registration | Availability predicate |

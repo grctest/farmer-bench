@@ -203,6 +203,44 @@ describe('haul review authority', () => {
       });
     }
   });
+
+  test('a foreman haul review obeys the configured reviewThreshold (LCF-06)', () => {
+    const lowPerformance: FarmState = {
+      ...haulReviewState(),
+      workerSeams: [
+        { workerId: 'W-HAUL', managerId: 'W-FM1', performanceScore: 0.5 },
+        { workerId: 'W-FM1', autoVerify: true, reviewThreshold: 0.95 },
+      ],
+    };
+    const blocked = verifyTask(lowPerformance, 'WO-HAUL', 'ok', 'W-FM1');
+    expect(blocked).toMatchObject({
+      ok: false,
+      code: 'AUTONOMY_POLICY_BLOCKED',
+    });
+    // The owner remains unconditional.
+    expect(verifyTask(lowPerformance, 'WO-HAUL', 'ok', ORG_OWNER_ID).ok).toBe(
+      true,
+    );
+    const permissive: FarmState = {
+      ...lowPerformance,
+      workerSeams: [
+        { workerId: 'W-HAUL', managerId: 'W-FM1', performanceScore: 0.5 },
+        { workerId: 'W-FM1', autoVerify: true, reviewThreshold: 0.3 },
+      ],
+    };
+    const allowed = verifyTask(permissive, 'WO-HAUL', 'ok', 'W-FM1');
+    expect(allowed.ok).toBe(true);
+    if (allowed.ok) {
+      const seam = allowed.state.workerSeams?.find(
+        (entry) => entry.workerId === 'W-HAUL',
+      );
+      expect(seam?.haulReview).toMatchObject({
+        orderId: 'WO-HAUL',
+        outcome: 'ok',
+        reviewerId: 'W-FM1',
+      });
+    }
+  });
 });
 
 describe('PPE coverage and stock', () => {

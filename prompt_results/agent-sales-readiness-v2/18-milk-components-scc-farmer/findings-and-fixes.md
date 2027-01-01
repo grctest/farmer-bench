@@ -96,3 +96,47 @@ Severity: Critical = run-time crash or loop-breaking; High = blocks the season's
 - `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` has live callers: `dairy-operations.ts#milkSettlementMultiplier` → `#milkComponentPricing` → `collectLivestock`/`sellLivestockProduct`; `#milkSccDiscountFactor`; `#milkOutletBlock`.
 - `milkSpoilageShare`, `milkGrade`, `milkAndBlock`, `milkComponentPricing`, `milkSettlementMultiplier`, `milkSpoilageShare` all resolve to live callers — no dead helper found. See [verification.md](verification.md) for the anchor table.
 
+
+---
+
+## Implementation status (2026-12-30)
+
+Every finding was re-checked against the current tree before editing. Several
+items (F-06 spoilage clock, F-07 collect graded dump, the unified SCC collect
+threshold, and the calving-tick donor-stamp strip) had already been repaired in
+the shared tree; the remaining defects were fixed here, and every fix has a
+regression test in `tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts`
+(or the updated `enh-dairy-cull` / `livestock-dairy-depth` tests).
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`assistBirthLivestock`, `parturitionLivestock` drop the donor stamp by destructuring instead of writing `embryoDonorGenetics: undefined`); the Night path in `livestock-tick.ts` (`clearsDonorStamp` + delete) already stripped the tick result. | Test `F-01 calving a bred herd survives the Night canonical-JSON invariant`; probe `/tmp/probe18/probe3.ts` (bred herd calved, head 7, no canonical-JSON throw). |
+| F-02 | Critical | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` (`advanceHerdForTick` — missed-milking mastitis risk skipped while a treatment withdrawal is active via `isWithdrawalComplete`). | Test `F-02 an active withdrawal does not re-seed mastitis from missed milkings`; probe `/tmp/probe18/probe3.ts` (after a Night with active withdrawal: mastitis 0, scc 80, missed 0). |
+| F-03 | High | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts#buyLivestock` (first-herd lactation claim honored through `purchaseLactationDay` and priced with `dairyReplacementValuation`; `lactationValueSource: 'purchase_claim'`); stale test contract updated in `tests/unit/engine/enh-dairy-cull.test.ts`. | Tests in `enh-dairy-cull.test.ts` (`a first dairy herd can be bought lactating at a priced lactation premium`); probe `/tmp/probe18/probe.ts` (`lactationDay 100`, premium 596154). |
+| F-04 | High | Implemented and verified | `src/farmbench/engine/machinery-system.ts` (`DAIRY_DAILY_USE_EQUIPMENT` + skip in `applyAutomaticMachineLayUp`). | Test `F-04 automatic winter lay-up skips the milking parlor in a freezing night` (parlor kept, sprayer laid up); probe `/tmp/probe18/probe5.ts` (day 330: parlor laidUp false, sprayer true). |
+| F-05 | High | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (milk ranked first, catalog base 19 c/lb, no crop grade table, frozen `netPriceMultiplier` quote, `enablingTool: 'sell_product'`, milk fields); `src/farmbench/engine/observe.ts#SaleableLotObservation`. | Test `F-05 saleable lots quote a settled milk lot off component pricing`; probe `/tmp/probe18/probe.ts` (base 19, gradeDiscountRate 0, netQuote 18, sell_product, grade/scc/fat/netMult surfaced). |
+| F-06 | Medium | Implemented and verified (in-tree fix re-verified) | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (spoilage age from the oldest unsold lot `origin`, herd clock only as fallback). | Probe `/tmp/probe18/probe7.ts` (lot origin day 1 sold day 3 at 5 °C → `milkSpoilageShare 0.8`, dump 0.2, revenue 1516). |
+| F-07 | Medium | Implemented and verified (in-tree fix re-verified) | `src/farmbench/tools/livestock/registry-livestock.ts#collectLivestock` (`tankDumpShare` partial dump; only a full dump refuses). | Probe `/tmp/probe18/probe6.ts` (5 °C collect OK with `tankDumpShare 0.2`; sale settles 0.2 → revenue 7655). |
+| F-08 | Medium | Implemented and verified | `src/farmbench/engine/calibrated-livestock.ts#sccPriceAdjustmentCentsPerCwt` (continuous monotone ladder: premium ≤100k, 100–350k ramp, 350–500k band, 500–750k ramp, reject ≥750k); collect/sale thresholds already unified at `MILK_SCC_THRESHOLDS.limit` 750. | Test `F-08 SCC adjustment closes the 100-350k and 500-750k dead zones`; stale `enh-dairy-cull`/`livestock-dairy-depth` assertions updated. |
+| F-09 | Medium | Implemented and verified | `src/farmbench/tools/input-schema-fallbacks.ts` (`CROSSFIX_HANDLER_ARG_KEYS.manage_livestock` feed keys; `allowIncompleteRation`/`allowHazard` typed boolean). | Test `F-09 manage_livestock accepts the documented feed opt-ins`; probe `/tmp/probe18/probe.ts` (`allowIncompleteRation: true` accepted). |
+| F-10 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`milkSaleReadiness` on `parlourCrew` and the dairy herd observation); `src/farmbench/engine/observe.ts#HerdObservation`. | Test `F-10 the dairy observation discloses the arrival standstill and certificate`; probe `/tmp/probe18/probe2.ts`. |
+| F-11 | Low | Implemented and verified | Folded into F-05 (milk grade is a label; the crop grade table is skipped for milk lots). | Test `F-05`. |
+| F-12 | Info | No code change needed | `sccPriceAdjustmentCentsPerCwt` etc. verified live in the current tree. | Source trace (unchanged). |
+| 02-echo | Medium | Implemented and verified | `src/farmbench/engine/state/storage-state.ts` (`componentMultiplier`/`sccDiscount` lot fields); `registry-livestock.ts#collectLivestock` writes them; `registry-livestock-sales.ts#settledMilkPricingFromLots` aggregates and echoes instead of hard-coded 1/1. | Test `F-13 sale echoes the frozen component and SCC split, not 1/1`; probe `/tmp/probe18/probe2.ts` (comp 0.943, sccD 1.022). |
+| 01/04-predict | Medium | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts#dairyStatusData` (predicted `milkGrade`, `componentMultiplier`, `sccDiscount`, `netPriceMultiplier`, `milkRejected`); `observe-views.ts` herd observation (`milkPricing`); `observe.ts#HerdObservation`. | Test `F-14 get_dairy_status publishes predicted grade and multiplier`; probe `/tmp/probe18/probe.ts`. |
+| 05-disposal | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (fully spoiled lot disposed with `livestockSaleBookValueEntries` write-off and `dumpedMilkLossCents` foregone value instead of `INVALID_SALE` with stock stuck). | Test `F-15 a fully spoiled milk lot is disposed with a priced write-off`; probe `/tmp/probe18/probe5.ts` (disposed, revenue 0, milk removed, loss 9500). |
+
+### Intentional behavior changes
+
+- A first dairy herd purchase now honours the advertised `lactating` /
+  `lactationDay` fields and charges the priced lactation premium (previously
+  stripped and echoed). `buy_livestock` now returns `lactationValueSource:
+  'purchase_claim'` for that case.
+- `sccPriceAdjustmentCentsPerCwt` is now a monotone ramp rather than a
+  three-step table. The documented anchors (≤100k +40, 350–500k −75, ≥750k
+  reject) are unchanged; 100–350k and 500–750k now move the price instead of
+  returning 0.
+- Automatic winter lay-up leaves `milking_parlor` and `bulk_tank` operating.
+  An explicit `lay_up_machine` request still lays them up.
+- A fully spoiled milk sale now disposes the lot at zero proceeds and posts an
+  inventory write-off instead of refusing with `INVALID_SALE`.

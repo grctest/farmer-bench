@@ -105,3 +105,33 @@ Audit record: seed `1` (not executed) · ruleset `realism_v1` · opening `standa
   only and were not executed.
 - Prior audit text and the "current implementation notes" are **historical** leads; where they
   disagree with source (the AUD-02 "still open" note), source wins.
+
+## Post-remediation verification (2026-12-31)
+
+Targeted runtime checks executed after implementing the fixes. No full-suite, directory-wide,
+build, or 365-day probe was run.
+
+| Command | Result | Evidence |
+|---|---|---|
+| `bun test tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` | **17 pass, 0 fail** (11.7 s) | New regression suite covers VA-11, VA-04, VA-06, VA-12, VA-13, VA-14, VA-15, VA-16, VA-17, F-01 |
+| `bun test tests/shelf-life-schema.test.ts tests/unit/engine/enh-bouquet-grade.test.ts` | **5 pass, 0 fail** (7.1 s) | Existing packaging-schema and bouquet-grade contracts still hold |
+| `bunx biome check <17 touched files>` | **0 errors, 25 warnings** | Warnings are pre-existing shadow/non-null diagnostics |
+| `bunx lat check` | No errors in edited `lat.md/crop-operations.md` or `lat.md/marketing-channels.md` sections | Repo-wide pre-existing lat errors remain; our edits introduced none |
+
+Regression tests added: `tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts`.
+
+Golden/reference artifacts: adding `packaged` observation fields and the `processed_goods`
+catalog section may make catalog-hash or reference docs stale; per task instructions they were
+not regenerated. Documented as stale rather than refreshed.
+
+### Supplementary existing-test observations
+
+- `bun test tests/unit/engine/value-added-processing.test.ts tests/unit/engine/enh-price-authority.test.ts`
+  — 10 pass, 3 fail. The failures pre-date this remediation: the tree has no `DUPLICATE_BATCH`
+  guard (two tests expect it) and `assertValueAddedState` does not reject an unowned
+  `batch.lineId` (pre-existing).
+- `bun test tests/unit/tools/wave-a-value-added.test.ts tests/unit/engine/enh-flower-cost-stack.test.ts`
+  — 4 pass, 2 fail. Both failures pre-date this remediation: the `sell_direct` cheese test expects
+  no direct-channel premium (the channel applies its published 5% standing-scaled premium), and
+  the `sell_product` test passes `priceCents` before it was made schema-admissible. The schema
+  parity defect was fixed here; the premium expectation is a pre-existing test-contract mismatch.

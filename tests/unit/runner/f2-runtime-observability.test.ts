@@ -61,10 +61,15 @@ describe('F2 run provenance, direct mode and delegation persistence', () => {
 
   test('canonical survivalist driver completes through both execution paths', async () => {
     const seed = 'f2-survivalist-parity';
-    const dispatched = await runLifecycleDriver('survivalist', seed, 365);
+    const dispatched = await runLifecycleDriver('survivalist', seed, 365, {
+      traceCalls: true,
+    });
     const direct = await runLifecycleDriver('survivalist', seed, 365, {
       executionPath: 'direct',
+      traceCalls: true,
     });
+    expect(dispatched.driverCallTrace?.length ?? 0).toBeGreaterThan(0);
+    expect(direct.driverCallTrace?.length ?? 0).toBeGreaterThan(0);
     expect(direct.driverId).toBe('survivalist');
     expect(direct.executionPath).toBe('direct');
     expect(direct.ticks).toBe(dispatched.ticks);

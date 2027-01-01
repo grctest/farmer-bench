@@ -158,3 +158,58 @@ table/observation.
 and buyer standing, but not the deadline's liability or the cap headroom.
 **Fix:** include `lateLiabilityCents` at the offer deadline and
 `remainingPhaseCapCents`/`remainingSeasonCents` in the quote payload.
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current tree. Every numbered finding is
+implemented and verified; no finding remains blocked. Original audit evidence
+above is preserved.
+
+| ID | Severity | Status | Files/symbols changed | Verification |
+|---|---|---|---|---|
+| F57-01 | High | **Implemented and verified** | `src/farmbench/tools/registry/finance.ts` (`record_ancillary_income`): removed day-rollover `settlementMarker`/`priorCompletionMarker`; gate on `isCustomWorkSettled` alone; `postingOnceKey = customWorkCompletionKey(evidenceId)`; `withCompletionMarker` writes the key on every settlement branch | `tests/unit/engine/ancillary-dominance-guard.test.ts` "a settled harvest order cannot be replayed in a later phase of the same day"; probe v2 `REPLAY_SAME_DAY_EVENING`/`REPLAY_NEXT_DAY` → `ALREADY_SETTLED`, cash unchanged |
+| F57-02 | High | **Implemented and verified** | `src/farmbench/engine/ancillary-income.ts`: new `CUSTOM_WORK_UNIT_COST_CENTS`, `customWorkCostBasisCents`; `src/farmbench/tools/registry/finance.ts`: caller cost args refused with `VALIDATION_ERROR` (`CALLER_COSTS_NOT_ALLOWED`), costs derived from the published basis, `customWorkMarginCents` now live and `marginCents`/`uncappedMarginCents` returned | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "caller cost arguments are refused and margin uses the published basis"; `tests/unit/engine/extended-systems-acceptance.test.ts` "ancillary income is capped, costed and ledger-enforced"; probe v2 `RECORD_CALLER_COSTS_REJECTED` + `RECORD_ENGINE_COSTED_MARGIN` (cost 900, margin 2475) |
+| F57-03 | High | **Implemented** | `lat.md/marketing-channels.md#Custom hire` (tools, caps, cost basis, liability) and `lat.md/community-welfare.md#Custom-work standing` (positive/negative deltas) | `lat check` reports no error for either new section (repo has 283 pre-existing unrelated errors in other agents' files) |
+| F57-04 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-views.ts` (`buildSalesObservationSlices`): slice publishes neighbour + posted offers, phase/season caps, deadlines and now `licenceHeld`, per-offer `fieldId`/`siteStandStage`; `src/farmbench/engine/observe.ts` type updated; `visibleProfitOpportunities` already lists `custom_work` | probe v2 `ORIENTATION_CUSTOM_HIRE` (slice present before any offer, `licenceHeld: false`, `phaseCapCents: 6000`, `remainingPhaseCapCents: 6000`, `fieldId`); `ancillary-dominance-guard.test.ts` "fresh observation publishes..." |
+| F57-05 | Medium | **Implemented and verified** | `post_custom_offer` already refuses a duplicate `offerId`; `record_ancillary_income` now stops at the first matching offer row (`break`); `post_custom_offer` also persists client/deadline keys | probe v2 `POST_OFFER_DUPLICATE_ID` → `ALREADY_SETTLED`; `tests/unit/engine/custom-hire-operator-tools.test.ts` "post_custom_offer derives terms and rejects duplicate ids" |
+| F57-06 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/finance.ts` (`withStanding`): on-time settlement calls `recordCustomWorkSale` and `postCustomWorkStanding(..., +1, ...)` for a known neighbour; once-only via the completion gate | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "on-time custom work credits the contractor and named neighbour once"; probe v2 `RECORD_ENGINE_COSTED_MARGIN` (contractor 50→51, hansen 50→51; replay `ALREADY_SETTLED`) |
+| F57-07 | Medium | **Implemented and verified** | `src/farmbench/engine/custom-job-market.ts` (`acceptCustomJob`): claim is no longer clipped to revenue and posts through `postCustomWorkLateLiability` (cash then `accounts_payable`, once key `custom_job_liability:<offerId>`); `src/farmbench/engine/state/invariants-extra.ts`: `SettledCustomJob.liabilityCents` invariant accepts claims above capped revenue | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "accept_custom_job posts the full late claim when the cap truncates revenue" (revenue 1000, liability 1856, `losses` 1856); `custom-job-market-delivery.test.ts` late-job test; probe v2 `ACCEPT_LATE_JOB_UNCLIPPED` (liability 3342) |
+| F57-08 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/finance.ts`: clean wage/custom settlements at an exhausted phase/season return `ANCILLARY_DOMINANCE` with zero posting; `src/farmbench/engine/custom-job-market.ts`: `acceptCustomJob` calls `ancillaryDominanceVerdict` before any work effect and returns `ANCILLARY_DOMINANCE` | `ancillary-dominance-guard.test.ts` "a clean custom job at an exhausted phase ceiling is blocked by the dominance gate"; `custom-job-market-delivery.test.ts` season-cap test; probe v2 `DOMINANCE_BLOCKS_CUSTOM` |
+| F57-09 | Low | **Implemented and verified** | Already fixed in current tree: `post_custom_offer` writes `CUSTOM_JOB_POSTED_RATE_CENTS`/`CUSTOM_JOB_POSTED_UNITS` and echoes caller `rateCents`/`units` in `ignoredArgs` | `custom-hire-operator-tools.test.ts` "post_custom_offer derives terms..."; probe v2 `POST_OFFER_ENGINE_TERMS` |
+| F57-10 | Low | **Implemented and verified** | `post_custom_offer` writes `custom_offer_deadline:<id>:<year>:<day>` and optional `custom_offer_client:<id>:<neighbour>`; `publishedCustomJobOffers` reads both; `record_ancillary_income` derives `daysLate` from the published deadline (`max(derived, caller)`); `publishedDeadlineDay`/`postedOfferDeadlineKey`/`postedOfferClientKey` exported | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "a posted offer persists its deadline and lateness is derived from it" (day 9 → `daysLate: 2`, liability > 0); probe v2 `POST_OFFER_ENGINE_TERMS` |
+| F57-11 | Low | **Implemented and verified** | `src/farmbench/engine/ancillary-income.ts`: `night` removed from `AncillaryPhase` and `PHASE_CAP_CENTS`; `src/farmbench/engine/state/invariants-extra.ts` phase allowlist updated; Night still books against the evening cap | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "the unreachable night phase cap is not published"; scoped `tsc` clean |
+| F57-12 | Low | **Implemented and verified** | `src/farmbench/engine/custom-job-market.ts` (`quoteCustomJob`): per-offer `daysLate` + `lateLiabilityCents`; both quote shapes publish `phase`, `phaseCapCents`, `remainingPhaseCapCents`, `seasonCapCents`, `remainingSeasonCapCents` | `tests/unit/engine/custom-hire-sales-readiness.test.ts` "quote_custom_job publishes liability and cap headroom up front"; probe v2 `QUOTE_PREFLIGHT_LIST`/`QUOTE_PREFLIGHT_ONE` |
+
+### Additional in-scope fixes
+
+- Posted offers now carry an optional neighbour identity (`clientId`/`neighbourId`
+  on `post_custom_offer`, validated against known neighbours and persisted as
+  `custom_offer_client:`), closing the Stage 2 "no client identity" gap; the
+  identity flows into `record_ancillary_income` for standing and lateness checks.
+- `record_ancillary_income` result now includes `daysLate`, `marginCents`,
+  `uncappedMarginCents` and `phaseCapBeforeCents` alongside the existing fields.
+- `input-schema-fallbacks.json` now admits `clientId`/`neighbourId` on
+  `post_custom_offer` and `workOrderId`/`machineId` on `record_ancillary_income`.
+
+### Intentional behaviour changes
+
+- Same-day, multi-phase replay of one completed harvest work order is now
+  refused with `ALREADY_SETTLED` (was allowed up to three times per day).
+- Non-zero caller cost arguments on custom-work settlement now return
+  `VALIDATION_ERROR`; costs come from the published per-unit table.
+- A clean custom job on an exhausted phase/season cap returns
+  `ANCILLARY_DOMINANCE` instead of `OK` with zero income (wage-only already did).
+- `accept_custom_job` posts the full late/failure claim instead of clipping it
+  to capped revenue.
+- The `night` phase cap is no longer published (Night remains read-only).
+
+### Stale tests updated (never deleted)
+
+- `tests/unit/engine/ancillary-dominance-guard.test.ts`: same-day replay and
+  blocked-repeat tests now encode the fixed contract.
+- `tests/unit/engine/custom-job-market-delivery.test.ts`: season-cap accept and
+  zero-revenue accept now expect `ANCILLARY_DOMINANCE`; fixtures made
+  invariant-valid (harvest `effectData`, consistent clock).
+- `tests/unit/engine/extended-systems-acceptance.test.ts`: ancillary test now
+  expects engine-authority terms and caller-cost rejection, using a second
+  harvest evidence for the capped offer.

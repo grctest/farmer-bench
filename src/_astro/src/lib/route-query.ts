@@ -8,18 +8,10 @@ export const RUN_TABS = [
 ] as const;
 export type RunTab = (typeof RUN_TABS)[number];
 
-export const SEASON_TABS = ['summary', 'leaderboard', 'progress'] as const;
-export type SeasonTab = (typeof SEASON_TABS)[number];
-
 export interface RunQuery {
   readonly run?: string;
   readonly season?: string;
   readonly tab?: RunTab;
-}
-
-export interface SeasonQuery {
-  readonly season?: string;
-  readonly tab?: SeasonTab;
 }
 
 export interface PlayQuery {
@@ -66,23 +58,6 @@ export function parseRunQuery(search: string): RunQuery {
 export function serializeRunQuery(query: RunQuery): string {
   const params = new URLSearchParams();
   if (query.run !== undefined) params.set('run', query.run);
-  if (query.season !== undefined) params.set('season', query.season);
-  if (query.tab !== undefined) params.set('tab', query.tab);
-  return params.toString();
-}
-
-export function parseSeasonQuery(search: string): SeasonQuery {
-  const params = new URLSearchParams(search);
-  const season = cleanId(params.get('season'));
-  const tab = pick(params.get('tab'), SEASON_TABS);
-  return {
-    ...(season === undefined ? {} : { season }),
-    ...(tab === undefined ? {} : { tab }),
-  };
-}
-
-export function serializeSeasonQuery(query: SeasonQuery): string {
-  const params = new URLSearchParams();
   if (query.season !== undefined) params.set('season', query.season);
   if (query.tab !== undefined) params.set('tab', query.tab);
   return params.toString();

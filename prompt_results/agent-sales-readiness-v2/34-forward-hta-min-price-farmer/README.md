@@ -2,7 +2,25 @@
 
 Audit report for `prompts/sales-prompts/34-forward-hta-min-price-farmer.md`, re-derived from the current tree and a fixed-seed `--seed 1` dispatcher probe on 2026-12-29.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Agent-ready — all findings are implemented and verified.**
+
+The gaps flagged by the 2026-12-29 audit are closed: `get_market_offers` publishes
+the four variants, the fee-band menu (with the minimum-price notional cap) and the
+forward premium basis; `get_contract_terms` returns a top-level fee band menu
+even with zero contracts; the `Observation.sales.contracts` slice now appears as
+soon as a contract exists; the contract-delivery deadline points at
+`get_contract_terms` and signing emits an auto-settle notice; the minimum-price
+fee reports its capped effective charge; settlement rows and receipts disclose the
+standing multiplier, signing fees and shortfall buyback components; over-severe
+moisture lots under a contract spec are excused, not shortfall; the default
+notice distinguishes cash from payable; the `evening` slot is reachable wherever
+a channel advertises it; and the buyer-default collection path is already reachable
+through delivery-window misses. See the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) for files, symbols and evidence.
+
+## Audit verdict (2026-12-29, preserved)
 
 **Conditionally agent-ready — mechanics are live and economically real, but discovery is incomplete.**
 
@@ -37,7 +55,7 @@ Audit report for `prompts/sales-prompts/34-forward-hta-min-price-farmer.md`, re-
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-Probe artifacts: [run/probe-forward-hta.ts](run/probe-forward-hta.ts) and [run/probe-forward-hta.output.txt](run/probe-forward-hta.output.txt).
+Probe artifacts: [run/probe-forward-hta.ts](run/probe-forward-hta.ts) and [run/probe-forward-hta.output.txt](run/probe-forward-hta.output.txt). Post-implementation re-run: [run/probe-forward-hta-impl.ts](run/probe-forward-hta-impl.ts).
 
 ## Evidence classes
 

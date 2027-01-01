@@ -31,4 +31,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` 40 ac with zones 
 
 - **Fully functional** for orientation at source level (distinct crop ids and price profiles; both direct and elevator sets exist). The `get_market_offers` direct-channel omission is an orientation gap (MXF-04), mitigated by `get_market_channels`.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — `get_market_offers` now lists the flower direct channels (`florist_direct`, `flower_cull`) and cooler/unit alerts point at `sell_direct`; the pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

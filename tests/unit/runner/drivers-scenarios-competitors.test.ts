@@ -173,6 +173,7 @@ describe('G difficulty, drivers, scenarios and competitors', () => {
       'full',
       'noisy',
       'delayed',
+      'missing',
     ]);
     const catalog = await loadCompetitorCatalog();
     const arena = createCompetitorArena(catalog, 'g-arena');

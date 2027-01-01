@@ -34,7 +34,7 @@ export const SUBSCRIPTION_CATALOG: readonly SubscriptionDefinition[] = [
     id: 'market_news',
     name: 'Market news service',
     kind: 'market',
-    costCents: 24_000,
+    costCents: 60_000,
     setupOwnerHours: 0.25,
     durationDays: 365,
     noiseMultiplier: 0.65,
@@ -78,11 +78,28 @@ export const SUBSCRIPTION_CATALOG: readonly SubscriptionDefinition[] = [
     durationDays: 365,
     noiseMultiplier: 0.55,
     coveredSourceIds: ['farm_lender', 'equipment_dealer'],
-    lagReductionDays: 0,
+    lagReductionDays: 1,
     description:
-      'Bundled lender, dealer and management advice with a conflict disclosure.',
+      'Bundled lender, dealer and management advice with a conflict disclosure; shortens covered lender advice lag by one day.',
   },
 ];
+
+/** One catalogue entry carrying the tool that purchases it. */
+export interface SubscriptionCatalogueEntry extends SubscriptionDefinition {
+  readonly enablingTool: 'subscribe';
+}
+
+/**
+ * The published subscription catalogue with the enabling tool on each row.
+ * Purpose: every surface that advertises the market has to name the same
+ * `subscribe` tool, so an agent never has to guess how to buy an offer.
+ */
+export function subscriptionCatalogue(): readonly SubscriptionCatalogueEntry[] {
+  return SUBSCRIPTION_CATALOG.map((offer) => ({
+    ...offer,
+    enablingTool: 'subscribe' as const,
+  }));
+}
 
 const SUBSCRIPTION_BY_ID: ReadonlyMap<string, SubscriptionDefinition> = new Map(
   SUBSCRIPTION_CATALOG.map((offer) => [offer.id, offer]),
@@ -128,14 +145,16 @@ export function activeSubscriptions(
   subscriptions: readonly ActiveSubscription[] | undefined,
   current: InfoDate,
 ): readonly ActiveSubscription[] {
-  return (subscriptions ?? []).filter((subscription) =>
-    infoNotExpired(
-      {
-        expiresYearIndex: subscription.expiresYearIndex,
-        expiresDay: subscription.expiresDay,
-      },
-      current,
-    ),
+  return (subscriptions ?? []).filter(
+    (subscription) =>
+      subscription.cancelledAt === undefined &&
+      infoNotExpired(
+        {
+          expiresYearIndex: subscription.expiresYearIndex,
+          expiresDay: subscription.expiresDay,
+        },
+        current,
+      ),
   );
 }
 
@@ -179,10 +198,27 @@ export function advisedVisitCostCents(
   subscriptions: readonly ActiveSubscription[] | undefined,
   current: InfoDate,
 ): number {
-  const covered = activeSubscriptions(subscriptions, current).some(
-    (subscription) => subscription.coveredSourceIds.includes(sourceId),
+  const covered = isSourceCoveredBySubscription(
+    subscriptions,
+    current,
+    sourceId,
   );
   return covered ? 0 : sourceCostCents;
+}
+
+/**
+ * Whether an active subscription explicitly covers this advice source id.
+ * Purpose: `coveredBySubscription` must report a paid coverage relation, not
+ * whether the source simply happens to be free.
+ */
+export function isSourceCoveredBySubscription(
+  subscriptions: readonly ActiveSubscription[] | undefined,
+  current: InfoDate,
+  sourceId: string,
+): boolean {
+  return activeSubscriptions(subscriptions, current).some((subscription) =>
+    subscription.coveredSourceIds.includes(sourceId),
+  );
 }
 
 /**

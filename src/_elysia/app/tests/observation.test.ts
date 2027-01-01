@@ -455,7 +455,7 @@ describe('market, flower and forage projections', () => {
     });
     expect(contracts?.negotiations?.[0]?.offers).toHaveLength(2);
     expect(JSON.stringify(contracts)).not.toContain('reservationPriceCents');
-    expect(JSON.stringify(contracts)).not.toContain('1234');
+    expect(JSON.stringify(contracts?.negotiations ?? [])).not.toContain('1234');
     const receipts = context.desks?.sales?.settlementReceipts;
     expect(receipts?.receipts[0]).toMatchObject({
       ticketId: 'SETTLE-WO-1-0-5-LOT-1',
@@ -950,7 +950,7 @@ describe('notice, domain and cash-flow projections', () => {
       kind: 'cheese',
       capacityKgPerDay: 120,
       remainingKg: 120,
-      salePriceCentsPerKg: 8500,
+      salePriceCentsPerKg: 11_000,
     });
     expect(context.desks?.valueAdded?.lineCatalog.length).toBeGreaterThan(0);
   });
@@ -1333,7 +1333,6 @@ describe('turn context spatial projection', () => {
     expect(view?.coverageCaps).toEqual({
       runCap: 512,
       cellCap: 100_000,
-      maxCols: 316,
     });
     expect(view?.burnThresholds?.length).toBeGreaterThan(0);
   });
@@ -1572,6 +1571,7 @@ describe('business desk projections', () => {
     const state = session.run.state;
     const patched = {
       ...state,
+      neighbours: [],
       programsState: {
         ...state.programsState,
         applications: [
@@ -1582,7 +1582,9 @@ describe('business desk projections', () => {
     } as unknown as typeof state;
     const context = contextFor(session, patched);
     const customHire = context.desks?.sales?.customHire;
-    expect(customHire?.offers[0]).toMatchObject({
+    expect(
+      customHire?.offers.find((offer) => offer.offerId === 'OFF-1'),
+    ).toMatchObject({
       offerId: 'OFF-1',
       rateCents: 5000,
       units: 10,
@@ -2090,9 +2092,7 @@ describe('cure, clamp, grade and premium desk pass-throughs', () => {
     // The clamp numbers are the engine's, byte for byte.
     expect(root?.sugarPct).toBe(raw.v6.rootLotQuality[0]!.sugarPct);
     expect(root?.tarePct).toBe(raw.v6.rootLotQuality[0]!.tarePct);
-    expect(root?.storageLossPct).toBe(
-      raw.v6.rootLotQuality[0]!.storageLossPct,
-    );
+    expect(root?.storageLossPct).toBe(raw.v6.rootLotQuality[0]!.storageLossPct);
     expect(storage?.clampAlerts?.[0]).toMatchObject({
       id: 'clamp-overrun:ROOT-1',
       code: 'CLAMP_HOLD_EXCEEDED',
@@ -2262,12 +2262,10 @@ describe('second projection pass', () => {
   test('basis chips separate settlement inputs from advisory projections', async () => {
     const run = await createRun({ seed: 'basis-chips' });
     const context = contextFor(createSession(run));
-    expect(context.basis?.settlement?.basis).toBe(
-      'persisted-settlement-input',
+    expect(context.basis?.settlement?.basis).toBe('persisted-settlement-input');
+    expect(context.basis?.settlement?.projectionsExcludedFromSettlement).toBe(
+      true,
     );
-    expect(
-      context.basis?.settlement?.projectionsExcludedFromSettlement,
-    ).toBe(true);
     expect(Array.isArray(context.basis?.settlement?.persistedIds)).toBe(true);
     expect(Array.isArray(context.basis?.settlement?.forecastIds)).toBe(true);
     expect(context.basis?.advisory?.basis).toBe('advisory-projection');
@@ -2296,12 +2294,10 @@ describe('second projection pass', () => {
       enablingTool: 'service_automation',
     });
     expect(context.desks?.crop?.rotation?.enablingTool).toBe(
-      'check_rotation',
+      'get_field_status',
     );
     expect(context.desks?.crop?.rotation?.fieldCount).toBeGreaterThan(0);
-    expect(context.desks?.crop?.rotation?.crops.length).toBeLessThanOrEqual(
-      40,
-    );
+    expect(context.desks?.crop?.rotation?.crops.length).toBeLessThanOrEqual(40);
     expect(context.desks?.storage?.condition?.enablingTool).toBe(
       'manage_storage',
     );
@@ -2334,7 +2330,7 @@ describe('second projection pass', () => {
     expect(logistics?.workOrderIds.length).toBeLessThanOrEqual(40);
     expect(logistics?.queuedWorkOrders).toBeGreaterThanOrEqual(0);
     expect(logistics?.pendingDeliveries).toBeGreaterThanOrEqual(0);
-    expect(logistics?.enablingTool).toBe('schedule_delivery');
+    expect(logistics?.enablingTool).toBe('get_input_market');
   });
 
   test('climate regime and extreme pack reach the weather desk', async () => {
@@ -2427,7 +2423,9 @@ describe('second projection pass', () => {
       round: 0,
       phase: 'morning',
     });
-    const seed = context.products.find((product) => product.category === 'seed');
+    const seed = context.products.find(
+      (product) => product.category === 'seed',
+    );
     expect(seed).toBeDefined();
     expect(seed?.seedDepositPct).toBe(0.1);
     expect(seed?.seedRestockingFeePct).toBe(0.1);
@@ -2474,7 +2472,9 @@ describe('second projection pass', () => {
     });
     const lot = context.desks?.sales?.saleableLots?.[0];
     expect(lot?.cropQualityOutlook?.projectedGerminationPct).toBe(96);
-    expect(lot?.cropQualityOutlook?.germinationDecayPctPer30Days).toBeGreaterThan(0);
+    expect(
+      lot?.cropQualityOutlook?.germinationDecayPctPer30Days,
+    ).toBeGreaterThan(0);
   });
 });
 

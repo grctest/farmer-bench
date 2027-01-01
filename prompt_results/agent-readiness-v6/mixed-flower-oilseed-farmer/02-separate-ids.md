@@ -30,4 +30,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` with two zones; h
 
 - **Fully functional** for identity separation at source level; one namespace gap (MXF-03) on the zoned flower lot prefix.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — zoned flower lots now mint the `FL-` prefix in `harvestZone`; oilseed sunflower keeps `L-`. The pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

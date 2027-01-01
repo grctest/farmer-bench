@@ -2,7 +2,19 @@
 
 Audit report for `prompts/sales-prompts/36-roll-cancel-force-majeure-farmer.md`, re-derived from the current tree and a fixed-seed `--seed 1` dispatcher probe on 2026-12-29.
 
-## Verdict
+## Verdict (updated 2026-12-31)
+
+**Agent-ready. Every finding from the 2026-12-29 audit is now implemented and verified.**
+
+- `roll_forward_contract` accepts the natural `{contractId, deliveryDay}` call (F-01); callers can no longer discount the roll or cancellation fee, even inside the published band (F-04); a past delivery day returns `rolledToNextYear` (F-08).
+- `get_observation` publishes signed contract rows in `sales.contracts.contracts` (F-02).
+- Force-majeure relief is evidence-gated and now scoped: a filing records its delivery window, covers only contracts whose delivery day falls inside it, and expires when the window closes; a single non-trafficable field no longer clears the multi-day weather gate (F-03).
+- Relief reconciliation uses the same cash/accounts-payable guard as cancellation, so it can no longer overdraw cash (F-05).
+- `get_force_majeure` and `get_contract_terms` advertise `file_force_majeure` and the evidence state (F-06); the dead positive-spread cancel branch is gone (F-07); `claim_force_majeure` returns the expected `reconciliationCents`.
+
+The original audit evidence is retained below for provenance; the 2026-12-31 implementation section and `verification.md` record the post-fix evidence.
+
+## Original audit verdict (2026-12-29)
 
 **Conditionally agent-ready — the priced roll, spot-buyback cancel and evidence-gated relief are live, settle real cash, and consume the published fee bands, but the roll tool's published schema demands an argument its handler never reads, and open contracts never appear in the observation.**
 

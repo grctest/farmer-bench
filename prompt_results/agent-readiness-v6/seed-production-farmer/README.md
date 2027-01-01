@@ -18,20 +18,27 @@ Static audit report for `prompts/scenario-prompts/99-seed-production-farmer.md`,
 
 ## Overall verdict
 
-**Not functional for seed production as specified (source-verified).**
+**Functional for certified seed production (post-remediation; source-verified and regression-tested).**
 
-- **Technical support: Partially functional.** Every prompt-cited symbol resolves and the planting/specialty gates are live, but the farm cannot produce or sell a certified seed lot. Harvesting a crop grown from an approved seed SKU mints an ordinary grain lot (`productId = stand.cropId`); `SeedLotState` is only written by seed orders, the emergency replant seed action, and `relicense_seed`; and every sale outlet refuses a seed product id (`NOT_SELLABLE`). The closest revenue path — the specialty grain premium — is itself blocked for grain by an unsatisfiable cleanout gate (`IDENTITY_GATES_FAILED`).
-- **Economic result: not viable (source-derived); no fixed-seed profitability probe was run.** There is no seed output to value, no seed buyer, and no seed contract settlement; the only seed-production price is an advisory quote in the field readout (`landRightsAdvisory.seedProductionContractQuoteCents`).
+- **Technical support: Functional.** The full seed-production loop is now reachable through public tools: buy/plant an approved seed SKU under a signed specialty contract, harvest, `condition_seed_lot` to mint a certified seed lot from the persisted seed-chain snapshot at a priced conditioning cost, then `sell_seed` at the state-derived seed-production price (with a fail-closed exit gate). Grain cleanout evidence is supplied through `clean_implement` and read from machinery state, so the specialty premium path also settles. `relicense_seed`, `refuge_record`, saved-seed quality derivation, isolation validation and the `relicense_seed` schema are live and verified.
+- **Economic result: viable (source-verified and regression-tested); no fixed-seed profitability probe was run.** Certified seed sale settles from state-derived prices; contaminated lots are refused with `SEED_DISPOSAL` and no payable cash; purchased input seed cannot be flipped as produced seed.
 
 ## Stage verdicts
 
 | Stage | Verdict | Core reason |
 |---|---|---|
-| 1 Identity and isolation | Partially functional | SKU and isolation gates are live, but a seed crop is not distinct from grain; `seedSkuGateMet` fails open when no programme id resolves; identity evidence is lost when the purchased seed lot is fully consumed at planting |
-| 2 Purity gates | Partially functional | Isolation gate blocks; refuge gate is dead (no programme publishes a refuge record); off-type is derived from caller-authored purchase purity; the failed-lot "downgrade" branch is unreachable (breach blocks at zero) |
-| 3 Saved seed | Partially functional | Lot-state refusal works at plant creation and activation; the 50,000¢ fine is not per-lot idempotent and activation trusts caller saved-seed flags; relicense does not clear the settlement-side audit flag |
-| 4 Relicensing | Partially functional | `relicense_seed` is exposed and reachable and flips `traitLicensed`, but it is non-idempotent, does not check prior licence state, stores an ad-hoc receipt string, and leaves `stewardshipAuditPassed: false` so settlement still refuses |
-| 5 Profit and recurrence | Not functional | No certified-seed conditioning or sale path; seed lots refused at every outlet; specialty premium path blocked by the cleanout gate; no seed-production scenario or counterfactual lens in the sweep |
+| 1 Identity and isolation | Functional | SKU gate now fails closed on unresolved `contractId`; planting snapshots seed identity so consumed seed lots keep their chain; `record_isolation` rejects unknown targets and persists a measured distance |
+| 2 Purity gates | Functional | Isolation and refuge gates fire and fail closed; off-type comes from engine-derived seed purity; failed gates reject the premium at zero with an explicit 40¢/bu feed-diversion path |
+| 3 Saved seed | Functional | Saved-seed quality/licence claims are rejected, the 50,000¢ fine is posted once per lot under a once-key, and activation depends on persisted lot state (caller flags are echoed as ignored) |
+| 4 Relicensing | Functional | `relicense_seed` is idempotent, clears `stewardshipAuditPassed`, charges already-licensed lots nothing, and accepts both `seedLotId` and `seed_lot_id` in its closed schema |
+| 5 Profit and recurrence | Functional | Certified seed conditioning and sale settle through the specialty path; a seed-production scenario and counterfactual persona lens are published |
+
+## Pre-remediation snapshot (original audit verdicts, preserved)
+
+- Original overall verdict: **Not functional for seed production as specified (source-verified).**
+- Original stage verdicts: 1–4 Partially functional, 5 Not functional.
+- Original findings status: SP-C1, SP-C2, SP-01, SP-03, SP-04, SP-05, SP-06, SP-07, SP-08, SP-09, SP-10, SP-11, SP-12 all open.
+- The original evidence and trace details remain below and in the stage files; see `findings-and-fixes.md#implementation-status` for the remediation record.
 
 ## Findings summary
 

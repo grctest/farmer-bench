@@ -325,7 +325,7 @@ describe('spot check status', () => {
   test('keeps a note', () => {
     expect(
       spotCheckStatus({ spotCheckVariance: 8, spotCheckNote: 'over 5%' }),
-    ).toEqual({ note: 'Spot Check Variance: 8' });
+    ).toEqual({ note: 'Spot Check Variance: 8', variance: 8 });
   });
 });
 

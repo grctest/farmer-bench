@@ -1,16 +1,20 @@
 /** Leaderboard results. */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { mixedRulesetRejection } from '../../../src/farmbench/engine/authorized-probe.ts';
-import type {
-  FarmOutcome,
-  FarmScoreBreakdown,
+import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
+import {
+  type FarmOutcome,
+  type FarmScoreBreakdown,
+  scoreFarmRun,
 } from '../../../src/farmbench/engine/scoring.ts';
 import {
+  assertPublicArtifactDisclosesNoSeed,
   buildLeaderboard,
   buildResultProvenance,
   createRunResultRecord,
@@ -127,6 +131,16 @@ function provenanceInput(
 
 // @lat: [[unit-runner#Runner unit tests#leaderboard results]]
 describe('leaderboard results', () => {
+  test('a fresh data dir with no results loads as an empty board', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-results-fresh-'));
+    try {
+      expect(await loadRunResultRecords(dataDir)).toEqual([]);
+      expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual([]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   test('validates score cards and rejects inconsistent score arithmetic', () => {
     const record = result('model', 'run-1', 100);
     expect(validateRunResultRecord(record)).toEqual(record);
@@ -282,11 +296,39 @@ describe('leaderboard results', () => {
       expect(await writeRunResultRecord(dataDir, first)).toBe(firstPath);
       await expect(
         writeRunResultRecord(dataDir, result('model', 'run-1', 101)),
-      ).rejects.toThrow(/Conflicting run result/);      await writeRunResultRecord(dataDir, second);
+      ).rejects.toThrow(/Conflicting run result/);
+      await writeRunResultRecord(dataDir, second);
       await writeRunResultRecord(dataDir, third);
       for (const extra of extras) await writeRunResultRecord(dataDir, extra);
 
       expect(await loadRunResultRecords(dataDir, 'season-1')).toEqual(records);
+      await writeSeasonManifest(dataDir, 'season-1', [
+        {
+          runId: 'season-1:model:operator-seed:1',
+          seasonId: 'season-1',
+          provider: 'provider',
+          modelKey: 'model',
+          seed: 'operator-seed',
+          outcome: 'completed',
+          failureClass: null,
+          score: score(100, 'completed'),
+          navCents: 100,
+          navBasis: 'holding',
+          excludedFromRanking: false,
+          openingNavCents: 0,
+          stateHash: 'state',
+          transcriptRounds: 1,
+          usage: { promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+          latencyMs: 1,
+          stance: 'none',
+          inspectionProbability: 0.1,
+          contextSource: 'default',
+          contextTokens: null,
+          promptTemplateHash: 'template',
+          noActionResponses: 0,
+          malformedResponses: 0,
+        } satisfies AttemptManifest,
+      ]);
       const leaderboard = await exportLeaderboard(dataDir, 'season-1');
       expect(leaderboard).toEqual(
         buildLeaderboard(
@@ -353,19 +395,94 @@ describe('leaderboard results', () => {
         rulesetId: 'standard',
         livestockDetail: 'herd',
         spatialCellM: 5,
+        spatialZonesEnabled: false,
+        spatialGridEnabled: false,
       }),
     );
     expect([
       explicit.rulesetId,
       explicit.livestockDetail,
       explicit.spatialCellM,
-    ]).toEqual(['standard', 'herd', 5]);
+      explicit.spatialZonesEnabled,
+      explicit.spatialGridEnabled,
+    ]).toEqual(['standard', 'herd', 5, false, false]);
     const defaulted = buildResultProvenance(provenanceInput());
     expect([
       defaulted.rulesetId,
       defaulted.livestockDetail,
       defaulted.spatialCellM,
-    ]).toEqual(['realism_v1', 'individual', 1]);
+      defaulted.spatialZonesEnabled,
+      defaulted.spatialGridEnabled,
+    ]).toEqual(['realism_v1', 'individual', 1, true, true]);
+  });
+
+  test('empty seed sets fail closed instead of scanning nothing', () => {
+    expect(() => assertPublicArtifactDisclosesNoSeed({ ok: 1 }, [])).toThrow(
+      /non-empty seed set/,
+    );
+    expect(() => assertPublicArtifactDisclosesNoSeed({ ok: 1 }, [''])).toThrow(
+      /non-empty seed set/,
+    );
+  });
+
+  test('short effective seeds are matched as JSON tokens, not substrings', () => {
+    // A one-character seed must not collide with ordinary numbers in a clean
+    // artifact (the substring scan previously rejected { score: 100 } for "1").
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ score: 100 }, ['1']),
+    ).not.toThrow();
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ note: 'planted with 1' }, ['1']),
+    ).not.toThrow();
+    // The seed is still caught when it appears as a complete string value.
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ note: '1' }, ['1']),
+    ).toThrow(/discloses 1 operator seed/);
+    expect(() => assertPublicArtifactDisclosesNoSeed(['1'], ['1'])).toThrow(
+      /discloses 1 operator seed/,
+    );
+    // Longer seeds keep the substring scan that also catches free text.
+    expect(() =>
+      assertPublicArtifactDisclosesNoSeed({ note: 'planted with long-seed' }, [
+        'long-seed',
+      ]),
+    ).toThrow(/discloses 1 operator seed/);
+  });
+
+  test('publication fails closed when no manifest-derived seed set is available', async () => {
+    const dataDir = mkdtempSync(
+      join(tmpdir(), 'farmbench-results-empty-seed-'),
+    );
+    try {
+      await writeSeasonManifest(dataDir, 'season-1', []);
+      const board = buildLeaderboard([
+        withForcedBasis(result('model', 'run-1', 100)),
+        withForcedBasis(result('model', 'run-2', 200)),
+        withForcedBasis(result('model', 'run-3', 300)),
+        withForcedBasis(result('model', 'run-4', 400)),
+        withForcedBasis(result('model', 'run-5', 500)),
+      ]);
+      await expect(
+        writeLeaderboard(dataDir, board, 'season-1'),
+      ).rejects.toThrow(/derive seeds/);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
+  test('writeRunResultRecord rejects an added seed field instead of writing it', async () => {
+    const dataDir = mkdtempSync(
+      join(tmpdir(), 'farmbench-results-seed-field-'),
+    );
+    try {
+      const sealedRecord = { ...result('model', 'run-1', 100), seed: 'leak' };
+      await expect(writeRunResultRecord(dataDir, sealedRecord)).rejects.toThrow(
+        /must NOT have additional properties/,
+      );
+      expect(readdirSync(dataDir)).toEqual([]);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   });
 
   test('leaderboard publication treats baseSeed as a commitment but rejects a raw seed', async () => {
@@ -440,6 +557,9 @@ describe('leaderboard results', () => {
     expect(() => buildLeaderboard(oneSeed, { publication: true })).toThrow(
       /fewer than 5 ranked attempts/,
     );
+    const audit = buildLeaderboard(oneSeed);
+    expect(audit.entries[0]?.runCount).toBe(5);
+    expect(audit.entries[0]?.rankedSampleCount).toBe(1);
     const distinct = [0, 1, 2, 3, 4].map((index) =>
       result(
         'model-a',
@@ -487,6 +607,29 @@ describe('leaderboard results', () => {
         basis: 'holding',
       }),
     ).toThrow(/holding basis/);
+  });
+
+  test('accepts a live scoreFarmRun breakdown with tile and capacity fields', async () => {
+    const catalog = await loadCatalogBundle();
+    const state = buildStartingState(catalog);
+    const liveScore = scoreFarmRun(state, state, 'completed');
+    expect(liveScore.opening.fieldTileNavCents).toBeDefined();
+    expect(liveScore.opening.npcCapacityAdjustmentCents).toBeDefined();
+    const record = createRunResultRecord(
+      {
+        seasonId: 'season-1',
+        runId: 'live-score',
+        provider: 'provider',
+        modelKey: 'model',
+      },
+      liveScore,
+    );
+    expect(record.score.opening.fieldTileNavCents).toBe(
+      liveScore.opening.fieldTileNavCents,
+    );
+    expect(record.score.opening.npcCapacityAdjustmentCents).toBe(
+      liveScore.opening.npcCapacityAdjustmentCents,
+    );
   });
 });
 

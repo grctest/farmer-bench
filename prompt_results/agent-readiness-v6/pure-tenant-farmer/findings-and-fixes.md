@@ -307,3 +307,185 @@ and expose it), so readouts and economic models reconcile.
   `annualRentCents === annualRentCentsPerAcre * acres`.
 - *Negative:* a lease created through `create_lease` still uses the full
   catalog/reserve per-acre rate.
+
+---
+
+# Implementation status (2026-12-31)
+
+All eleven findings in this report are **Implemented and verified**.
+Verification was narrow: targeted `bun test` files, `bunx biome check` on every
+touched file, and `lat check`. No full-suite, build, or golden regeneration was
+run. Several lease mechanics had already been repaired by earlier reports
+(termination release, mid-season backfill, renegotiation schema, schema
+parity); those were re-verified against the current source and covered by
+regression tests rather than re-fixed.
+
+## PTF-01 — Critical — IMPLEMENTED (already resolved, re-verified)
+
+**Files/symbols** — no production change needed in this pass.
+
+- `src/farmbench/tools/registry/leases.ts#terminate_lease` retires the leased
+  parcel, the field and every field-bound record (work orders, ponds, protected
+  structures, land-enterprise enrolments/cycles, infrastructure assets).
+- `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` records
+  `renewalRefusedYearIndex` on a timely refusal (possession runs to term end)
+  instead of terminating immediately.
+- `src/farmbench/engine/lease-engine.ts#fieldLeaseReleased` gates work-order
+  creation (`tools/registry-work-orders.ts`, `registry-work-order-planting.ts`)
+  and `assertLand` (`engine/state/invariants.ts`) refuses a leased field with no
+  active lease.
+
+**Evidence** — `tests/unit/engine/pure-tenant-farmer-v6.test.ts`
+`PTF-01 ... terminate_lease retires the leased parcel and field and leaves the
+state valid`: create_lease → terminate_lease removes the field and leased
+parcel, the next Night charges no rent, and `assertStateInvariants` passes.
+
+## PTF-02 — High — IMPLEMENTED (already resolved, re-verified)
+
+- `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight` backfills
+  the most recent missed installment for a lease whose `createdDay` is later than
+  the installment day, under the same `settlement:lease-rent:<id>:<year>:<dueDay>`
+  once key.
+- `src/farmbench/tools/registry/land-auctions.ts` rent-lot settlement now books
+  the next-year first installment under that shared once key, so the payable wall
+  and the Night rent sweep agree.
+
+**Evidence** — `PTF-02 ... create_lease on day 2 backfills the day-1 installment
+exactly once`: day-2 Night charges `installments[0]` once, the replay is a no-op,
+and day 215 charges `installments[1]` (leveraging `accountBalanceCents`-free
+memo-filtered rent debits).
+
+## PTF-03 — High — IMPLEMENTED (already resolved, re-verified)
+
+- `src/farmbench/tools/registry/land-auctions.ts#decide_rent_renegotiation`
+  carries an explicit closed `inputSchema` (`requestId`/`request_id`/`id`,
+  `decision`/`answer`, `managerId`/`manager_id`) and is listed in
+  `src/farmbench/tools/input-schema-fallbacks.ts`.
+
+**Evidence** — `PTF-03 ... request then decide with requestId and decision
+applies the quoted rent`: request → decide returns `OK`, `status: 'accepted'`,
+the rent and both installments equal the quoted offer; a repeat decision and an
+unknown request id are rejected without mutation. The export schema lists
+`requestId`/`decision`.
+
+## PTF-04 — Medium — IMPLEMENTED (already resolved, re-verified)
+
+- `src/farmbench/tools/input-schema-fallbacks.ts`: `create_lease` records
+  `structure`, `landlordId`, `landlord_id` on the exported surface.
+
+**Evidence** — `PTF-04 ... create_lease exposes structure ...` and
+`create_lease honours a crop-share structure end to end` (`structure:
+'crop_share'` persists; `structure: 'bogus'` returns `VALIDATION_ERROR`).
+
+## PTF-05 — Medium — IMPLEMENTED (schema already present; boundary policy fixed)
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/input-schema-fallbacks.ts`: added `lease_pasture` arg keys
+  (`parcelId`, `parcel_id`) beside the generated table and audited
+  `fieldId`/`parcelId` as honoured. This closes a remaining gap: the declared
+  `lease_pasture` schema accepted `parcelId`, but the boundary
+  ignored-argument policy (`unsupportedToolArgs`) still rejected it with
+  "not honoured by tool `lease_pasture`".
+
+**Evidence** — `PTF-04/PTF-05/PTF-09 ... the boundary validator accepts the
+documented lease arguments and rejects unknown ones`: `lease_pasture` with
+`fieldId` + `parcelId` + `acres` + rate now validates; `create_lease` with a
+bogus key is still rejected.
+
+## PTF-06 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/lease-engine.ts`: `LeaseAgreement` gains
+  `pendingRenewalAnnualRentCents`; `renewLeasesOnNoticeDay` stores the renewed
+  rent instead of rewriting the expiring term's `annualRentCents`/`installments`,
+  and no longer bumps `termStartYearIndex` (which additionally suppressed the
+  day-215 installment through the Night `termStartYearIndex` guard); new
+  `applyPendingLeaseRenewals` rolls the renewed rent into
+  `annualRentCents`/`installments` and the parcel rent when the new term opens.
+- `src/farmbench/engine/finance/obligations-night.ts`: `leaseRentNight` applies
+  pending renewals before billing the new term's day-1 installment;
+  `upcomingObligationItems` quotes the renewed split for the renewal year.
+
+**Evidence** — `PTF-06 ... day 215 bills the signed installment and the new rent
+starts next day 1`: after the day-185 renewal `annualRentCents` stays `108000`,
+`installments` stay `[54000, 54000]`, `pendingRenewalAnnualRentCents` is
+`113400`; the day-215 Night charges `54000`; applying the pending renewal on
+year-1 day 1 sets `annualRentCents` to `113400` and clears the pending field.
+
+**Intentional behavior change:** a day-185 renewal no longer changes the
+expiring term's rent; the renewed rent starts at the next term. Stale tests in
+`tests/unit/engine/enh-slice-16b.test.ts`,
+`tests/unit/engine/notice-dodging-tenant-farmer.test.ts`,
+`tests/unit/engine/agent-readiness-wave-f.test.ts` and
+`tests/unit/engine/flex-crop-share-remediation.test.ts` (FC-7) were updated to
+the corrected contract.
+
+## PTF-07 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/disaster-aid.ts#farmAcreageForAid` now sums
+  `Math.max(acres, pastureAcres)` per field instead of `acres + pastureAcres`,
+  so a grazing field counts its acreage once and the acreage-report cap is not
+  inflated.
+
+**Evidence** — `PTF-07 ... a grazing field contributes its acreage once ...`:
+grazing 40 ac → 40; mixed 40 + 10 pasture → 40; two fields 40 (grazing) + 20 → 60.
+
+## PTF-08 — Medium — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry/leases.ts#create_lease`: the materialized field
+  now carries the catalog parcel `features` and the setbacks from
+  `fieldSetbackDistancesFromFeatures`/`withFieldSetbacks`.
+- `src/farmbench/tools/registry/leases.ts#lease_pasture`: the handler receives
+  the invocation context and copies parcel features (bound field or catalog
+  parcel) onto a newly materialized grazing field, with the matching setbacks.
+
+**Evidence** — `PTF-08 ... leasing an irrigated parcel exposes the pivot water
+service on the field`: leasing `irrigated_120` gives the field
+`parcelFeatures: ['irrigation_pivot']`, `distanceToWaterM: 60`, and the
+`fieldDecisionProjection` water service reports a live right
+(`sourceId !== 'none'`, `annualLimitMl > 0`, no `NO_WATER_RIGHT`).
+
+## PTF-09 — Low — IMPLEMENTED (validated + regression coverage)
+
+The validation schema is generated as an alias-expanded copy of the provider
+input schema (`registry.ts#aliasExpandedSchema`), so the two surfaces no longer
+drift; handler-read lease arguments were added to the fallback tables. A
+regression test asserts that the documented lease arguments validate and that an
+undeclared argument is still rejected.
+
+**Evidence** — `PTF-04/PTF-05/PTF-09 ... the boundary validator accepts the
+documented lease arguments and rejects unknown ones`.
+
+## PTF-10 — Low — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/engine/lease-engine.ts#createLeaseAgreement` rejects a
+  non-positive annual rent for `fixed`/`grazing` structures with a
+  `ToolInputError` (matches `assertLeaseRentObligations`); flex and crop-share
+  may still record a zero base rent because they settle from revenue.
+
+**Evidence** — `PTF-10 ... a zero-rent fixed lease is refused...`: the fixed
+zero-rent call throws; the crop-share zero-rent call succeeds. The stale
+zero-lease assertion in `tests/unit/engine/agent-readiness-wave-f.test.ts` was
+updated to expect the throw.
+
+## PTF-11 — Low — IMPLEMENTED
+
+**Files/symbols changed**
+
+- `src/farmbench/tools/registry/leases.ts#get_lease_status`: each lease row now
+  publishes the effective `annualRentCentsPerAcre`
+  (`annualRentCents / acres`), the resolved `catalogAnnualRentCentsPerAcre` and
+  the `rentDiscountFactor` (`effective / catalog`), so the readout reconciles
+  and the opening discount is disclosed instead of hidden.
+
+**Evidence** — `PTF-11 ... opening lease exposes an effective per-acre rate and
+the catalog discount`: `annualRentCents === annualRentCentsPerAcre * acres`,
+catalog rate `22500`, discount factor `0.12`.

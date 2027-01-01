@@ -96,3 +96,80 @@ bun test tests/unit/entity-readiness/workers-field-worker.test.ts tests/unit/eng
 - Runtime probes documented: 1 script (`/tmp/probe_overtime.ts`) plus scheduler-reserve inline probe; no provider/season run
 - Pre-existing test failures observed: 5 (see table); none is a gate hole in the fatigue/onboarding/capacity-reserve paths probed here
 
+
+---
+
+## Post-fix re-verification (2026-12-31)
+
+Re-checked after implementing F1, F2, F4 and repairing F5. Fixed-seed probes rerun at seed `1`; no live model provider, no full-season run, no golden regeneration.
+
+### Probes rerun
+
+```text
+bun /tmp/probe_f1_loop.ts
+  12h/day: day 2 night 14, day 3 28, day 4 42, day 5 56, day 6 70, day 7 84, day 8 94 (avail12=false)
+  day 9 assign_task -> OPERATOR_EXHAUSTED {workerId:"W-F1", fatigue:94, enablingTool:"rest_worker"}
+bun /tmp/probe_f2.ts
+  assign ditch_mowing (late, 6h): payCents 12000, payAccruedCents 0, pendingReviewPayCents 12000
+  night 1: accepted, withheld 0, payable 0
+  night 2: failed, withheld 12000, payable 0, CRITICAL_TASK_REVIEW_FAILED notice
+  verify_task ok -> verified, withheld 0, payable 12000
+bun /tmp/probe_f2_edges.ts
+  verify_task bad -> withheld 12000, payable 0, task verified/reviewed_bad
+  non-critical water_round -> payAccruedCents 4000 at assign
+bun /tmp/probe_f2_auto.ts
+  foreman autoVerify: night 1 accepted (pending 16000, payable 0); night 2 verified/reviewed_ok, payable 16000, withheld undefined
+bun /tmp/probe_f4.ts
+  fresh skill-0.5 harvest factor 0.788; ramped 0.985; skill-1 rested 1.035
+```
+
+### Test runs (targeted only)
+
+```text
+bun test tests/unit/entity-readiness/workers-field-worker.test.ts
+  25 pass / 0 fail (FW-01..FW-13; new FW-11, FW-12, FW-13)
+
+bun test tests/unit/engine/p1-labor-review.test.ts
+  5 pass / 0 fail (stale ledger-cash fixture repaired)
+
+bun test tests/unit/final-workers-workers.test.ts -t "documented daily fatigue cycle"
+  2 pass / 0 fail (updated to the post-recovery contract)
+
+bun test tests/unit/engine/workforce.test.ts tests/unit/final-workers-workers.test.ts
+  24 pass / 0 fail
+
+bun test tests/unit/agent-readiness-v6-crew-development-farmer.test.ts -t "CW-07"
+  1 pass / 0 fail
+
+bun test tests/unit/entity-readiness/workers-machine-operator-specialty.test.ts -t "MOS-09"
+  2 pass / 0 fail
+
+bun test tests/unit/engine/enh-task-bound.test.ts tests/unit/engine/enh-slice-11.test.ts
+  17 pass / 0 fail
+
+bun test tests/unit/tools/delegation-hierarchy.test.ts tests/unit/engine/labour-pay-discipline.test.ts
+  16 pass / 0 fail
+
+bun test tests/unit/engine/p1-integration-fixes.test.ts -t "critical-review payroll wiring"
+  critical-review Night settlement test passes (3 unrelated lien-guard failures remain in that file)
+```
+
+### Static checks
+
+```text
+bunx biome check <touched files>
+  No fixes applied; 0 errors; 17 pre-existing warnings.
+
+lat check
+  No errors reported for lat.md/machinery-labor.md (the 265 repo-wide errors are
+  pre-existing in other files/sections).
+```
+
+### Known out-of-scope failures observed while running targeted suites
+
+- `tests/unit/engine/p2-capacity-night-controls.test.ts`: coverage fallback (`cellM`), automation backup-load, resume/TTL and Night 3-strike lock.
+- `tests/unit/engine/p1-integration-fixes.test.ts`: three lien-guard cases (`sell_bulk_lot`, `sell_fish`).
+- `tests/unit/entity-readiness/workers-stockperson.test.ts`: `SP-04` and `SP-07` (`choreHoursReserved` reporting).
+- `tests/unit/entity-readiness/workers-equipment-operator.test.ts` / `workers-livestock-worker.test.ts`: 8 scheduler/duty failures.
+
+None of these are in the overtime/fatigue/payroll/onboarding/capacity path this report covers; they are present from parallel work in the shared tree and were left untouched.

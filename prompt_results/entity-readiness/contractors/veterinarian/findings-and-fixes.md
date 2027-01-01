@@ -257,3 +257,44 @@ Findings are prefixed `VETR-` so they do not collide with the existing
   advice alerts for resolved replies (`consultationAlerts`) and logs a
   `CONSULTATION_CANCELLED` notice plus a `losses` debit on a post-arrival
   cancellation forfeiture. Not reproduced in source.
+
+---
+
+## Implementation status
+
+Implemented and verified against the current `src/`, `lat.md/` and test tree on
+**2026-12-31**. Every finding is **Implemented and verified**; no item is
+blocked.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| VETR-01 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`TOOL_RESULT_CODES`, `DOMAIN_REJECTION_CODES` include `REPORTABLE_DISEASE_HOLD`) | `tests/unit/entity-readiness/contractors-veterinarian.test.ts` → "VETR-01: reportable disease call_vet returns registered REPORTABLE_DISEASE_HOLD" (code `REPORTABLE_DISEASE_HOLD`, `isKnownToolCode` true, no ledger/cash change); `tests/unit/agent-readiness-v6-preventive-herd-health-farmer.test.ts` "TASK_NOT_DUE and CERT_REQUIRED are known and never harness faults" |
+| VETR-02 | High | Implemented and verified | `src/farmbench/tools/tool-codes.ts` (`CERT_REQUIRED`, `TASK_NOT_DUE` registered in both `TOOL_RESULT_CODES` and `DOMAIN_REJECTION_CODES`) | `tests/unit/agent-readiness-v6-preventive-herd-health-farmer.test.ts` (`TASK_NOT_DUE` repeat diagnostic and `CERT_REQUIRED` uncertified worker, no harness fault) — 29 pass |
+| VETR-03 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#consultEnablingTool` health branch now maps each suggestion: `undefined → status`, `treat → call_vet`, `change_plan → schedule_health_programme`, `investigate → get_herd_health_status`, `seek_second_opinion → request` (vet has no second-opinion consumer, F111-09), `no_action → none` | `contractors-veterinarian.test.ts` → "VETR-03: health replies route each suggestion to its real next tool"; `consultation.test.ts` and `consultation-budget-scope.test.ts` (19 pass) |
+| VETR-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#herdStatus` adds a `disease` projection (pathogen, severity, daysRemaining, quarantined, optional prevalence/control-zone fields); `src/farmbench/engine/observe-alerts.ts` active-disease alert names `issue_vet_script` + `call_vet` / `treat` | `contractors-veterinarian.test.ts` → "VETR-04: get_herd_status publishes disease and quarantine; healthy herds omit disease" |
+| VETR-05 | Medium | Implemented and verified | `src/farmbench/engine/care.ts#CARE_TASK_SPECS.vet` label and `src/farmbench/tools/registry/animal-care.ts` `husbandry_task` description now state the task is routine supportive care that does not diagnose, clear disease/quarantine or replace the scripted `call_vet` procedure | `contractors-veterinarian.test.ts` → "VETR-05: routine husbandry_task vet does not clear disease or quarantine"; `people-animals-labour-livestock.test.ts` vet-care test passes |
+| VETR-06 | Low | Implemented and verified | `src/farmbench/engine/advanced-reproduction.ts` accepts `cosynch` as an alias for `co_synch` (`SYNC_PROTOCOL_ALIASES`, `normalizeSyncProtocolId`, `isSyncProtocolId`); tool description and `lat.md` match | `tests/unit/engine/advanced-reproduction.test.ts` → "cosynch alias is accepted and the status tool publishes the protocol catalogue" (17 pass) |
+| VETR-07 | Low | Implemented and verified | `src/farmbench/engine/consultation.ts#consultationFeeCents` prices standing-scaled vet/nutritionist fees; `manage_consultation` description and `lat.md/information-programs.md#Professional consultations` document the 0.95–1.05 standing scaling; `status` publishes base `costCents` and effective `feeCents` | `contractors-veterinarian.test.ts` → "VETR-07: status publishes the standing-scaled effective vet fee" (25000 base / 23750 at standing 100) |
+| VETR-08 | Low | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts` description publishes the full registered action list (including `call_vet`, `pregnancy_check`, `assist_birth`); `lat.md/livestock-systems.md#Routine procedures` documents `issue_vet_script`, the 8000¢ fee, 7-day validity and the 16000¢ full-cycle cost | `contractors-veterinarian.test.ts` → "VETR-08: manage_livestock exposes the vet actions in its schema"; `lat check` shows no new broken links from the edited section |
+
+### Stale test repairs
+
+- `tests/unit/entity-readiness/contractors-veterinarian.test.ts`:
+  - Updated the pending-consult alert assertion to the current
+    `manage_consultation action=status` enabling tool.
+  - Updated the resolved-consult assertion to expect a `replyState: 'ready'`
+    advice alert (the old zero-alert expectation contradicted current source).
+  - Updated the test disease seed to a non-reportable pathogen (`mastitis`) so
+    the VETR-01 reportable guard does not fire on routine procedure tests, and
+    bounded the "long brief" seed under `MAX_BRIEF_CHARS = 4000`.
+- No test was deleted.
+
+### Intentional behavior changes
+
+- `consultEnablingTool` no longer advertises `manage_livestock action=call_vet`
+  for every health reply; pending consults point at `status` and each resolved
+  suggestion points at its real recovery tool.
+- `get_herd_status` now includes a `disease` object only when `herd.disease` is
+  persisted (healthy herds carry no `disease` key).
+- The active-disease observation alert now names the scripted vet path
+  (`issue_vet_script` + `call_vet`) as well as `treat`.

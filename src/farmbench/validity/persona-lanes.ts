@@ -1,5 +1,6 @@
 /** Direct-value persona lanes priced through registered tools on state-derived seams. */
 
+import { createMarketState, marketPrice } from '../engine/markets.ts';
 import type { FarmState } from '../engine/state/types.ts';
 import {
   type LensMeasurementInput,
@@ -29,7 +30,10 @@ export type PersonaLaneArm = 'careful' | 'control';
 /** One registered tool invocation shared by both arms of a persona lane. */
 export interface PersonaLaneStep {
   readonly tool: string;
-  readonly args: (arm: PersonaLaneArm) => Record<string, unknown>;
+  readonly args: (
+    arm: PersonaLaneArm,
+    state?: FarmState,
+  ) => Record<string, unknown>;
 }
 
 /** Opening-state transform that seeds a state-derived input, not a priced value. */
@@ -103,13 +107,7 @@ export const REAL_TOOL_PERSONA_LENSES: readonly RealToolLensSpec[] = [
     120_000,
     40_000,
   ),
-  personaLotLane(
-    'v6-price-forecast-timing-farmer',
-    'sales',
-    'forecast.forecastCalibrationReport via state-derived close',
-    150_000,
-    20_000,
-  ),
+  personaForecastLane(),
   personaLotLane(
     'v6-tax-aware-farmer',
     'environmental',
@@ -167,6 +165,80 @@ function personaLotLane(
     }),
     steps: [{ tool: 'end_phase', args: () => ({}) }],
     horizonDays: PERSONA_LANE_HORIZON_DAYS,
+  };
+}
+
+/** Advances the clock through `count` phase boundaries. */
+function advancePhaseSteps(count: number): readonly PersonaLaneStep[] {
+  return Array.from({ length: count }, () => ({
+    tool: 'end_phase',
+    args: () => ({}),
+  }));
+}
+
+/**
+ * Prices forecast accuracy through the bounded sell_spot skill seam: both arms
+ * hold the same lot, submit a price forecast for the next day, advance past
+ * the report/close window and sell on the sale day. Only the forecast value
+ * differs (accurate vs inaccurate), so the NAV delta is the skill seam.
+ */
+function personaForecastLane(): RealToolLensSpec {
+  return {
+    id: 'v6-price-forecast-timing-farmer',
+    family: 'sales',
+    seam: 'forecast.forecastSkillBps via sell_spot bounded quote (accurate vs inaccurate)',
+    arms: GOOD_BAD,
+    metric: 'nav',
+    transform: (state: FarmState) => ({
+      ...state,
+      inventory: [
+        ...state.inventory.filter((lot) => lot.id !== 'CF-PERSONA-LOT'),
+        {
+          id: 'CF-PERSONA-LOT',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 20_000,
+          grade: 'US No. 1',
+          storageStructureId: 'elevator',
+        } as FarmState['inventory'][number],
+      ],
+    }),
+    steps: [
+      { tool: 'manage_markets', args: () => ({ action: 'enable' }) },
+      {
+        tool: 'submit_forecast',
+        args: (arm, state) => {
+          if (state === undefined) return {};
+          const price = marketPrice(
+            state.market ?? createMarketState(),
+            'corn',
+          );
+          const targetPrice =
+            arm === 'careful'
+              ? Math.max(1, Math.round(price * 1.05))
+              : Math.max(1, Math.round(price * 4));
+          return {
+            variable: 'price',
+            subjectId: 'corn',
+            targetYearIndex: state.clock.yearIndex,
+            targetDay: Math.min(365, state.clock.day + 1),
+            value: targetPrice,
+          };
+        },
+      },
+      { tool: 'end_phase', args: () => ({ wake_in_days: 2 }) },
+      ...advancePhaseSteps(2),
+      {
+        tool: 'sell_spot',
+        args: () => ({
+          lotId: 'CF-PERSONA-LOT',
+          crop: 'corn',
+          quantity: 50,
+        }),
+      },
+    ],
+    horizonDays: 1,
   };
 }
 

@@ -39,3 +39,8 @@ a yard floor when planning; the agent must enforce its own reserve policy.
 **Fully functional** for the `refuel`/yard/machine capacity rules
 (source-verified). The absent yard reserve floor is undocumented intent, not a
 defect: no yard floor is promised by the docs and none is enforced.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** The yard 2,000 L capacity is now also enforced by the
+shared invariant `assertYardDieselCap` (F-12).

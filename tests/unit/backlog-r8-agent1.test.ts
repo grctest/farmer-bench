@@ -126,9 +126,10 @@ describe('round-8 tile installation preview', () => {
     const preview = observation.fields[0]?.tileInstallPreview;
     expect(preview?.costCents).toBeGreaterThan(0);
     expect(preview?.drainageCoefficientMmPerDay).toBe(12);
-    expect(preview?.enablingTool).toBe(
-      `install_tile field_id=${base.state.fields[0]!.id}`,
-    );
+    expect(preview?.enablingTool).toBe('install_tile');
+    expect(preview?.enablingArgs).toEqual({
+      fieldId: base.state.fields[0]!.id,
+    });
   });
 });
 

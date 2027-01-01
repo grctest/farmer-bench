@@ -169,3 +169,55 @@ this is a test-side gap. Left untouched per the scope guardrails.
 - `validateRegisteredToolReference` catches `UNKNOWN_TOOL` and
   `EMPTY_REFERENCE` once the registry's 533 names are installed, and
   re-installing narrows rather than widens the set.
+
+---
+
+## Implementation status (2026-12-30)
+
+Re-checked every finding against the current tree before editing. F-40-1,
+F-40-2, F-40-3, F-40-4, F-40-5, F-40-7 and F-40-8 were already implemented in
+the tree; F-40-6 still had two caller-level duplicate validations, which were
+removed, and a reload regression test was added for F-40-8.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-40-1 | Medium | Implemented and verified | `lat.md/spatial-internals.md` (`#Cell kernels` now states the live tick calls `sprayDepositCell` and only reserved advances remain opt-in) | `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` → 5 pass (windy spray produces `damage01 > 0`) |
+| F-40-2 | Medium | Implemented and verified | `src/farmbench/engine/spatial/grid-tick.ts` (world/seed-scoped pending delta maps, `queueZoneCommitDelta`/`drainZoneCommitDeltas`); `src/farmbench/engine/crop-zone-commit.ts` (`queueZoneRasterDeltas`, `writeZonePlots`, `applyZoneDECommit` take a scope); `src/farmbench/engine/scheduler/index.ts` passes `options.gridWorld ?? seed` | `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` → 5 pass (scoped delta never drains into another world); `bun test tests/unit/engine/grid-audit-fixes.test.ts -t "GRID-05"` → 2 pass |
+| F-40-3 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` resolves and validates a state-supplied `enablingTool` and drops it on failure; `observe-views.ts` publishes through `noticeEnablingTool` | `bun test tests/unit/enabling-tool-integrity.test.ts` → 16 pass (`noticeEnablingTool drops a state-supplied unknown reference`; `get_observation never publishes a state-supplied unknown enabling tool`) |
+| F-40-4 | Low | Implemented and verified | `src/farmbench/tools/registry/grid.ts#liveGridSummary` calls `lastGridTickStats(world)` | `bun test tests/unit/cross-session-cache-isolation.test.ts` → 6 pass (`get_grid_status reports the queried session own world tick stats`) |
+| F-40-5 | Low | Implemented and verified | `lat.md/tool-plumbing.md#get_grid_status entry` now documents schema-boundary `VALIDATION_ERROR` for `limit > 25` and the handler `BATCH_TOO_LARGE` as a direct-handler defensive guard | Probe `/tmp/fb40/probe.ts` → `limit:26` returns `VALIDATION_ERROR`; forged keys return `VALIDATION_ERROR`; `get_grid_status` read-only |
+| F-40-6 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#finalizeAlert` resolves and validates once; `perennialPaybackAlerts` and `beneficialExpiryAlerts` now call `finalizeAlert` directly instead of `finalizeAlert(noticeEnablingTool(alert))` | `bun test tests/unit/enabling-tool-integrity.test.ts` → 16 pass, including full alert payload surfaces |
+| F-40-7 | Low | Implemented and verified | `src/farmbench/engine/enabling-tool-integrity.ts` (`ToolVocabulary.actionsFor`, `UNKNOWN_ACTION`); `src/farmbench/tools/registry.ts#providerToolActions` publishes each tool's action vocabulary to `installRegisteredToolNames` | `bun test tests/unit/enabling-tool-integrity.test.ts` → 16 pass (`rejects an embedded action outside the tool vocabulary`; `accepts a registered action hint`) |
+| F-40-8 | Low | Implemented and verified | `src/farmbench/engine/enabling-tool-integrity.ts` rejects blank references before install, mirrors the installed registry on `globalThis` so a reloaded module keeps names, provides `validateRegisteredToolReferenceStrict`, and `assertRegisteredToolsInstalled` guards registry construction and session boot | `bun test tests/unit/enabling-tool-integrity.test.ts` → 16 pass (blank rejected pre-install; reloaded module keeps installed names) |
+| Observation: alias test | — | Implemented and verified | `tests/unit/enabling-tool-integrity.test.ts` resolves source references through `resolveEnablingTool` before validating, matching runtime resolution of `get_apiary_status` → `get_apiary_quality` | `bun test tests/unit/enabling-tool-integrity.test.ts` → 16 pass / 0 fail (previously 9 pass / 1 fail) |
+
+Intentional behavior notes:
+
+- Tissue damage from `sprayDepositCell` remains live by design (existing
+  `zone-commit-grid-delta.test.ts` asserts `damage01 > 0` after a real spray);
+  the stale `lat.md` claim was corrected instead of removing the live call.
+- `validateRegisteredToolReference` still passes non-empty references through
+  before install for bare state builders and unit fixtures, as documented in
+  `lat.md/scoring.md`; the reload race is closed by the `globalThis` mirror
+  and session boot asserts the registry is installed.
+- No golden/reference artifacts were regenerated.
+
+### Additional implementation details (paired pass)
+
+- **F-40-7** action vocabularies are also published from `ToolDefinition.actions`
+  (`src/farmbench/tools/registry-types.ts`) and from the action lists in
+  `livestock.ts`, `apiary.ts`, `greenhouse.ts`, `predation.ts`,
+  `sprayer-hygiene.ts`, `consultation.ts`, `animal-care.ts`,
+  `crop-animal-expansion.ts`, `storage.ts` and `species-husbandry.ts`.
+- **Observation alias gap:** `observe-alerts.ts` now writes
+  `data.requires` as `manage_livestock action=assist_birth` instead of the
+  bare non-tool literal `assist_birth`, and the source-literal test gate
+  resolves references through `ENABLING_TOOL_NAME_ALIASES` before validating.
+- **Action vocabulary semantics:** single-action tools accept only their own
+  action in an embedded `action:` hint; multi-action tools use their declared
+  list or input-schema enum.
+- **Pre-existing unrelated test mismatch observed (out of scope):**
+  `tests/unit/w3-observation.test.ts` expects
+  `noticeEnablingTool('ACREAGE_SPOT_CHECK_FAILED') === 'get_fsa_payment'`,
+  while the current tree maps it to `file_acreage_report` (asserted by
+  `tests/unit/engine/v6-acreage-report-spot-check.test.ts`). Not modified.

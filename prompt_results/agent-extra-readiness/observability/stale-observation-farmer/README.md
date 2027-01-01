@@ -12,7 +12,19 @@ surface and the 365-day season.
   (short live day loop + clock-injected seed-1 state copies) + the committed
   seed-1 reference artifact.
 
-## Verdict
+## Post-fix verdict (2026-12-31)
+
+**Pass — all originally flagged findings are implemented and verified, or
+verified reachable.** The public imagery surface now carries the recovery tool
+and reason on stale rejections and insufficient-cash refusals, sequential
+same-phase orders draw independent readings, legacy wrapped expiries resolve
+into the next crop year, `NO_MANAGEMENT_ZONES` is verified reachable on
+invariant-valid unzoned fields (via land-auction fields), and the seed-1
+reference artifact includes an `imagery_freshness_lifecycle` mechanic scenario.
+No partial states or follow-ups remain. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+## Audit verdict (at audit time)
 
 **Conditional pass — staleness detection is live, correctly timed, observable
 and decision-relevant; one registry wiring defect strips the enabling-tool hint
@@ -97,7 +109,10 @@ All probe scripts and captured outputs live under
 (`*.seed1.ts` / `*.seed1.out`). Every probe pins `seed = '1'`. No live model
 provider was called.
 
-Still-open / high-signal items: **F1** (rejection envelope drops enabling tool),
-**F2** (same-phase re-order correlation), **F3** (unreachable
+Still-open / high-signal items at audit time: **F1** (rejection envelope drops
+enabling tool), **F2** (same-phase re-order correlation), **F3** (unreachable
 `NO_MANAGEMENT_ZONES`), **F6** (no committed imagery reference scenario).
+All four are resolved in the post-fix status above: F1 and F7 were already
+corrected in the current tree, F2/F4/F5/F6 were implemented in this pass, and
+F3 was verified reachable on invariant-valid land-auction fields.
 

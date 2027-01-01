@@ -34,7 +34,10 @@ import {
   ecosystemShortTermProgram,
   ecosystemYearsHeld,
 } from '../../engine/ecosystem-markets.ts';
-import { proofOfLossCrop } from '../../engine/insurance-engine.ts';
+import {
+  cropPolicyActiveFor,
+  proofOfLossCrop,
+} from '../../engine/insurance-engine.ts';
 import {
   accountBalanceCents,
   CHART_OF_ACCOUNTS,
@@ -47,7 +50,6 @@ import {
   type ExtendedProgramDefinition,
   evaluateExtendedProgram,
   FSA_ACREAGE_REPORT_DEADLINE_DAY,
-  FSA_PAYMENT_DAY,
   filedAcreageFor,
   filedProgramDocuments,
   filedProgramPracticeCostCents,
@@ -56,7 +58,6 @@ import {
   fsaEligibility,
   fsaProgramYearIndexFor,
   MAX_PROGRAM_DOCUMENT_CLOSURE,
-  normalizeProgramId,
   parseAcreageReportKey,
   programDocFiledKey,
   programDocsClosedKey,
@@ -65,9 +66,9 @@ import {
   programStackingAllowed,
 } from '../../engine/programs.ts';
 import {
-  COUNTERPARTY,
+  ECOSYSTEM_REGISTRY_REPUTATION_KEY,
   getReputationScore,
-  recordProcessorStanding,
+  recordEcosystemRegistryStanding,
 } from '../../engine/reputation.ts';
 import type {
   EcosystemMarketRecordState,
@@ -501,6 +502,9 @@ function unbackedCropProofs(
 
 const PROOF_OF_LOSS_DOCUMENT = /proof_of_loss/;
 
+/** Canonical proof-of-loss document syntax accepted by the claim gate. */
+const PROOF_OF_LOSS_ACCEPTED_FORMAT = 'proof_of_loss:<crop>';
+
 /** Programme documents that correspond to a persisted state seam. */
 const STATE_BACKED_DOCUMENTS: readonly string[] = [
   'loss_evidence',
@@ -517,8 +521,12 @@ function documentBackingPresent(
   hasCurrentYearAcreageReport: boolean,
 ): boolean {
   if (document === 'acreage_report') return hasCurrentYearAcreageReport;
-  // Crop proof-of-loss prefixes are guarded by unbackedCropProofs below.
-  if (PROOF_OF_LOSS_DOCUMENT.test(document)) return true;
+  // Crop proof-of-loss ids must use the canonical `<marker>:<crop>` form the
+  // claim gate parses (`proofOfLossCrop`); an underscore-joined id would be
+  // persisted and then rejected forever by report_crop_loss (F-RF-03).
+  if (PROOF_OF_LOSS_DOCUMENT.test(document)) {
+    return proofOfLossCrop(document) !== null;
+  }
   if (!STATE_BACKED_DOCUMENTS.includes(document)) return false;
   switch (document) {
     case 'loss_evidence':
@@ -672,6 +680,13 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             const poolRemaining =
               state.programsState?.funds[baseProgram] ??
               disasterDefinition.poolCents;
+            const acreageReportFiled = applications.some((application) => {
+              const parsed = parseAcreageReportKey(application);
+              return (
+                parsed !== null && parsed.yearIndex === state.clock.yearIndex
+              );
+            });
+            const insuranceEnrolled = cropPolicyActiveFor(state);
             const decision = evaluateExtendedProgram(
               disasterDefinition,
               {
@@ -689,14 +704,11 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
                 conservationCompliant: !(
                   state.extendedSystems?.compliance?.violations ?? []
                 ).some((violation) => violation.kind === 'crp_planting'),
-                acreageReportFiled: applications.some((application) => {
-                  const parsed = parseAcreageReportKey(application);
-                  return (
-                    parsed !== null &&
-                    parsed.yearIndex === state.clock.yearIndex
-                  );
-                }),
-                insuranceEnrolled: (state.insurance?.policies ?? []).length > 0,
+                acreageReportFiled,
+                // Prerequisites must read live cover, not any policy record:
+                // a cancelled or lapsed policy cannot satisfy an extended
+                // disaster program (F-RF-07).
+                insuranceEnrolled,
               },
               poolRemaining,
             );
@@ -704,7 +716,16 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
               return {
                 state,
                 code: decision.code,
-                data: { ...decision },
+                data: {
+                  ...decision,
+                  ...(decision.code === 'DISASTER_PREREQUISITE_MISSING'
+                    ? {
+                        enablingTool: acreageReportFiled
+                          ? 'enroll_insurance'
+                          : 'file_acreage_report',
+                      }
+                    : {}),
+                },
               };
             }
             const dueDayRaw = decision.dueDay;
@@ -1583,7 +1604,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'enroll_ecosystem_market_season',
       phase: 'M/A/E',
       description:
-        'Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days.',
+        'Enroll an eligible practice on the one-season ecosystem-credit contract (1 year instead of the catalog 3–5 years) so verification and settlement can complete within 365 days. Ordering: complete the practice work order and file its operations-log entry for the current crop year first, then enroll, then verify. Exiting before the permanence window claws back 2x any settled credit payment as a fine.',
       inputSchema: schemaWithExtraArgs(
         'enroll_ecosystem_market_season',
         'programs',
@@ -1637,6 +1658,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
         }
         const eligibility = ecosystemFieldPracticeEligible(state, {
           fieldId,
+          cropId,
           acres,
           practice,
         });
@@ -1672,6 +1694,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           programId,
           fieldId,
           state.clock.yearIndex,
+          state.clock.day,
         );
         if (!guards.ok) {
           return {
@@ -1830,9 +1853,9 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             ),
           },
         };
-        const buyerStandingBefore = getReputationScore(
+        const registryStandingBefore = getReputationScore(
           next,
-          COUNTERPARTY.processor,
+          ECOSYSTEM_REGISTRY_REPUTATION_KEY,
         );
         if (clawbackCents > 0) {
           const paidCents = Math.min(
@@ -1882,7 +1905,7 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             1,
             Math.min(25, Math.round(clawbackCents / 10_000)),
           );
-          next = recordProcessorStanding(
+          next = recordEcosystemRegistryStanding(
             next,
             -standingHit,
             'ecosystem permanence clawback',
@@ -1899,10 +1922,10 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             yearsHeld,
             clawbackCents,
             reason: cancellation.clawback.reason,
-            buyerStandingBefore,
-            buyerStandingAfter: getReputationScore(
+            ecosystemRegistryStandingBefore: registryStandingBefore,
+            ecosystemRegistryStandingAfter: getReputationScore(
               next,
-              COUNTERPARTY.processor,
+              ECOSYSTEM_REGISTRY_REPUTATION_KEY,
             ),
           },
         };
@@ -1979,9 +2002,12 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        let requiredClosure: readonly string[];
+        let requiredClosure: readonly string[] = [];
         try {
-          requiredClosure = programDocumentClosure(requiredDocuments, references);
+          requiredClosure = programDocumentClosure(
+            requiredDocuments,
+            references,
+          );
         } catch (error) {
           return {
             state,
@@ -2000,6 +2026,26 @@ export const programsToolEntries: readonly OrderedToolDefinition[] = [
           (document) =>
             document !== 'acreage_report' || hasCurrentYearAcreageReport,
         );
+        const malformedProofs = [
+          ...new Set([...submittedDocuments, ...requiredClosure]),
+        ].filter(
+          (document) =>
+            PROOF_OF_LOSS_DOCUMENT.test(document) &&
+            proofOfLossCrop(document) === null,
+        );
+        if (malformedProofs.length > 0) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              programId: programId || null,
+              documents: malformedProofs,
+              acceptedFormat: PROOF_OF_LOSS_ACCEPTED_FORMAT,
+              reason: `crop proof-of-loss ids must be written as ${PROOF_OF_LOSS_ACCEPTED_FORMAT}`,
+              enablingTool: 'close_program_documents',
+            },
+          };
+        }
         const unbackedDocuments = [
           ...new Set([...submittedDocuments, ...requiredClosure]),
         ].filter(

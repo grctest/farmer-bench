@@ -74,3 +74,8 @@ second season sees the same asset/rule state.
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional; Low ledger drift (AF-L1)
+
+**Post-remediation (2026-12-30):** AF-L1 implemented — repairs debit `repairs`
+and a sale credits the full `equipment` acquisition basis, booking the
+condition shortfall to `equipment_disposal_loss`. Verified by
+`tests/unit/engine/auto-feeder-readiness.test.ts`.

@@ -39,11 +39,13 @@ export function channelSaleUnit(
   crop: string,
   cropSaleUnit?: string,
 ): string {
+  // A finished value-added good is packed in kg regardless of the channel's
+  // crop default: florist_direct declares `capacity_unit: 'bunch'` for raw
+  // stems but must still settle a processed_bouquet lot in kg. Owner:
+  // engine/direct-channels.ts; Sync: `sell_direct` and quotes.ts both read this.
+  if (crop.startsWith('processed_')) return 'kg';
   const declared = channel?.unit_by_crop?.[crop] ?? channel?.capacity_unit;
   if (declared !== undefined && declared !== null) return declared;
-  // A finished value-added good is packed in kg; the bushel default would
-  // silently relabel it on the direct channel.
-  if (crop.startsWith('processed_')) return 'kg';
   // Fall back to the crop catalog's own sale unit (e.g. `lb` for pumpkin)
   // before the legacy bushel default, so a produce sale cannot be booked as bu.
   if (cropSaleUnit !== undefined && cropSaleUnit.length > 0) {
@@ -184,8 +186,7 @@ export function directDeliveryOutcome(
   const now = state.clock.yearIndex * 365 + state.clock.day;
   const channelBookings = state.scheduled.filter(
     (item) =>
-      item.kind === 'delivery' &&
-      (item.productId ?? 'elevator') === channelId,
+      item.kind === 'delivery' && (item.productId ?? 'elevator') === channelId,
   );
   // An on-time delivery credit requires a real delivery booking for this
   // channel: a sale with no booking has no obligation to be on time for.
@@ -205,6 +206,70 @@ export function directDeliveryOutcome(
     return { fulfilled: true, deliveredOnTime: false, daysLate };
   }
   return { fulfilled: true, deliveredOnTime: true, daysLate: 0 };
+}
+
+/**
+ * Removes the delivery bookings a direct sale just fulfilled. Purpose: a
+ * same-day booking must not linger and be charged as a missed window at the
+ * next Night; only bookings due on or before today for this channel are
+ * consumed so a future commitment stays live.
+ */
+export function consumeDeliveryBookings(
+  state: FarmState,
+  channelId: string,
+): { readonly state: FarmState; readonly consumedIds: readonly string[] } {
+  const today = state.clock.yearIndex * 365 + state.clock.day;
+  const consumedIds = state.scheduled
+    .filter(
+      (item) =>
+        item.kind === 'delivery' &&
+        item.productId === channelId &&
+        (item.dueYearIndex ?? state.clock.yearIndex) * 365 + item.dueDay <=
+          today,
+    )
+    .map((item) => item.id);
+  if (consumedIds.length === 0) return { state, consumedIds };
+  const consumed = new Set(consumedIds);
+  return {
+    state: {
+      ...state,
+      scheduled: state.scheduled.filter((item) => !consumed.has(item.id)),
+    },
+    consumedIds,
+  };
+}
+
+/**
+ * Delivery outcome for a settled direct sale. A direct sale is delivered on
+ * the spot the cash settles, so the sale books its own same-day delivery row
+ * on the channel and the shared delivery authority resolves it: a prior
+ * past-due booking still marks the sale late, while an ordinary on-time sale
+ * earns the +2 credit instead of being scored late forever. The transient
+ * booking is not persisted because the sale already fulfilled it.
+ */
+export function directSaleDeliveryOutcome(
+  state: FarmState,
+  channelId: string,
+  deliveredQuantity: number,
+): DirectDeliveryOutcome {
+  if (!Number.isFinite(deliveredQuantity) || deliveredQuantity <= 0) {
+    return { fulfilled: false, deliveredOnTime: false, daysLate: 0 };
+  }
+  const saleBooking = {
+    id: `direct-sale:${channelId}:${state.clock.yearIndex}:${state.clock.day}`,
+    kind: 'delivery' as const,
+    dueDay: state.clock.day,
+    dueYearIndex: state.clock.yearIndex,
+    amountCents: null,
+    productId: channelId,
+    quantity: deliveredQuantity,
+    unit: 'bu',
+  };
+  return directDeliveryOutcome(
+    { ...state, scheduled: [...state.scheduled, saleBooking] },
+    channelId,
+    deliveredQuantity,
+  );
 }
 
 /** Standing change for an elevator/buyer delivery window, scaled by days late. */

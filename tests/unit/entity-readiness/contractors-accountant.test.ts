@@ -2,15 +2,24 @@
 import '../../../src/farmbench/runner/tool-validation.ts';
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { PeriodClosedError } from '../../../src/farmbench/core/errors.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
+  CONSULT_SUGGESTIONS,
   consultationsFor,
+  consultEnablingTool,
+  MIN_PROJECTION_QUALITY,
   requestConsultation,
   resolveProjectionArtifact,
+  resolveSecondOpinion,
   SPECIALISTS,
   verifiedProjectionDocumentKeys,
 } from '../../../src/farmbench/engine/consultation.ts';
+import {
+  accountBalanceCents,
+  postLedgerEntry,
+} from '../../../src/farmbench/engine/ledger.ts';
 import {
   lenderFiledDocuments,
   lenderPackageStatus,
@@ -19,12 +28,19 @@ import {
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  measuredTaxIncomeCents,
+  prepaidTaxCents,
+  recordPurchaseBasis,
+  taxPrepaidCents,
+} from '../../../src/farmbench/engine/tax.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import {
   type ToolInvocationResult,
   toolStatusForCode,
 } from '../../../src/farmbench/tools/registry-types.ts';
+import { classifyToolError } from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-accountant]]
 const SEED = 'contractors-accountant';
@@ -518,5 +534,431 @@ describe('LEND-13 projection artifacts are year-bound', () => {
       projectionArtifactId: artifact,
     });
     expect(filed.code).toBe('MISSING_DOCUMENT');
+  });
+});
+
+describe('accountant audit findings ACC-01..ACC-11', () => {
+  test('ACC-01: an accountant reply never forges tax markers and file_tax_return still settles', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const applications = resolved.programsState?.applications ?? [];
+    expect(applications.some((entry) => entry.startsWith('tax_filed:'))).toBe(
+      false,
+    );
+    expect(
+      applications.some((entry) => entry.startsWith('tax_election:')),
+    ).toBe(false);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === id,
+    );
+    const preview = reply?.taxDeliverables?.find(
+      (item) => item.kind === 'tax_return_filing',
+    );
+    expect(preview?.documentKey.startsWith('accountant_tax_preview:')).toBe(
+      true,
+    );
+    expect(applications.includes(preview?.documentKey ?? '')).toBe(false);
+
+    const filingDay = { ...resolved, clock: clockAtTick((300 - 1) * 4) };
+    const filed = invoke('file_tax_return', filingDay, {});
+    expect(filed.code).toBe('OK');
+    expect(filed.state.finance.taxLastFiled?.yearIndex).toBe(0);
+
+    // The accountant preview must not satisfy next year's prior-return evidence.
+    const yearOne = {
+      ...resolved,
+      clock: clockAtTick(365 * 4 + 9 * 4),
+    };
+    const prior = invoke('file_lender_package', yearOne, {
+      documents: ['prior_year_tax_return'],
+    });
+    expect(prior.code).toBe('MISSING_DOCUMENT');
+  });
+
+  test('ACC-02: zero-basis advice emits no election recommendation and does not lock elections', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === id,
+    );
+    expect(
+      reply?.taxDeliverables?.some((item) => item.kind === 'tax_election'),
+    ).toBe(false);
+
+    const withBasis = recordPurchaseBasis(resolved, 'tractor-1', 1_000_000);
+    const elected = invoke('set_tax_election', withBasis, {
+      assetClass: 'machinery',
+    });
+    expect(elected.code).toBe('OK');
+
+    const basisState = recordPurchaseBasis(state, 'tractor-1', 1_000_000);
+    const bookedWithBasis = book(basisState);
+    if (bookedWithBasis.code !== 'OK') throw new Error('booking failed');
+    const basisId = String(dataOf(bookedWithBasis)['id']);
+    const resolvedWithBasis = resolve(bookedWithBasis.state, basisId);
+    const basisReply = consultationsFor(resolvedWithBasis).find(
+      (request) => request.id === basisId,
+    );
+    const recommendation = basisReply?.taxDeliverables?.find(
+      (item) => item.kind === 'tax_election',
+    );
+    expect(
+      recommendation?.documentKey.startsWith(
+        'accountant_election_recommendation:',
+      ),
+    ).toBe(true);
+    const stillElectable = invoke('set_tax_election', resolvedWithBasis, {
+      assetClass: 'machinery',
+    });
+    expect(stillElectable.code).toBe('OK');
+  });
+
+  test('ACC-03/ACC-08: projection freshness is enforced by both helpers and the lender gate', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const artifact = `lender_doc:cash_flow_projection:${id}`;
+    expect(resolveProjectionArtifact(resolved, artifact)?.consultId).toBe(id);
+    expect(verifiedProjectionDocumentKeys(resolved).has(artifact)).toBe(true);
+
+    const fresh = { ...resolved, clock: clockAtTick((50 - 1) * 4) };
+    expect(resolveProjectionArtifact(fresh, artifact)).not.toBeNull();
+    expect(verifiedProjectionDocumentKeys(fresh).has(artifact)).toBe(true);
+
+    const stale = { ...resolved, clock: clockAtTick((100 - 1) * 4) };
+    expect(resolveProjectionArtifact(stale, artifact)).toBeNull();
+    expect(verifiedProjectionDocumentKeys(stale).has(artifact)).toBe(false);
+    const filed = invoke('file_lender_package', stale, {
+      documents: ['cash_flow_projection'],
+      projectionArtifactId: artifact,
+    });
+    expect(filed.code).toBe('MISSING_DOCUMENT');
+  });
+
+  test('ACC-04: finance advice points at the consultation/lender path, never a crop tool', async () => {
+    const state = await base();
+    const pendingBooked = book(state);
+    if (pendingBooked.code !== 'OK') throw new Error('booking failed');
+    const pendingId = String(dataOf(pendingBooked)['id']);
+    const pendingRecord = consultationsFor(pendingBooked.state).find(
+      (request) => request.id === pendingId,
+    );
+    expect(consultEnablingTool(pendingRecord!)).toBe(
+      'manage_consultation action=status',
+    );
+    const resolved = resolve(pendingBooked.state, pendingId);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === pendingId,
+    );
+    expect(consultEnablingTool(reply!)).toBe('file_lender_package');
+    for (const suggestion of CONSULT_SUGGESTIONS) {
+      const tool = consultEnablingTool({ ...reply!, suggestion });
+      expect(
+        tool === 'file_lender_package' ||
+          tool.startsWith('manage_consultation'),
+      ).toBe(true);
+    }
+
+    let low: FarmState | undefined;
+    const thinBooked = book(state, THIN_BRIEF);
+    if (thinBooked.code !== 'OK') throw new Error('booking failed');
+    const thinId = String(dataOf(thinBooked)['id']);
+    for (let index = 0; index < 80 && low === undefined; index += 1) {
+      const candidate = resolve(
+        thinBooked.state,
+        thinId,
+        `acc-enable-low-${index}`,
+      );
+      const candidateReply = consultationsFor(candidate).find(
+        (request) => request.id === thinId,
+      );
+      if (
+        candidateReply !== undefined &&
+        (candidateReply.deliverable?.quality ?? 1) < MIN_PROJECTION_QUALITY
+      ) {
+        low = candidate;
+      }
+    }
+    if (low === undefined)
+      throw new Error('could not find a low-quality reply');
+    const lowReply = consultationsFor(low).find(
+      (request) => request.id === thinId,
+    );
+    expect(consultEnablingTool(lowReply!)).toBe(
+      'manage_consultation action=resolve_second_opinion',
+    );
+    expect(consultEnablingTool({ ...lowReply!, suggestion: 'no_action' })).toBe(
+      'manage_consultation action=request',
+    );
+  });
+
+  test('ACC-05: projection content is persisted on the deliverable and returned by status', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === id,
+    );
+    const projection = reply?.deliverable?.projection;
+    expect(projection).toBeDefined();
+    expect(projection?.endingCashCents).toBe(
+      (projection?.beginningCashCents ?? 0) + (projection?.netCents ?? 0),
+    );
+    const status = invoke('manage_consultation', resolved, {
+      action: 'status',
+    });
+    const requests = dataOf(status)['requests'] as
+      | Record<string, unknown>[]
+      | undefined;
+    const entry = requests?.find((item) => item['id'] === id);
+    expect(
+      (entry?.['deliverable'] as Record<string, unknown>)?.['projection'],
+    ).toMatchObject({
+      netCents: projection?.netCents,
+    });
+  });
+
+  test('ACC-06: a cleared second opinion recovers a low-quality reply and re-asking is allowed', async () => {
+    const state = await base();
+    const booked = book(state, THIN_BRIEF);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    let low: FarmState | undefined;
+    for (let index = 0; index < 80 && low === undefined; index += 1) {
+      const candidate = resolve(booked.state, id, `acc-low-${index}`);
+      const reply = consultationsFor(candidate).find(
+        (request) => request.id === id,
+      );
+      if (
+        reply !== undefined &&
+        (reply.deliverable?.quality ?? 1) < MIN_PROJECTION_QUALITY
+      ) {
+        low = candidate;
+      }
+    }
+    if (low === undefined)
+      throw new Error('could not find a low-quality reply');
+    const lowReply = consultationsFor(low).find((request) => request.id === id);
+    expect(lowReply?.deliverable?.quality ?? 1).toBeLessThan(
+      MIN_PROJECTION_QUALITY,
+    );
+    expect(
+      resolveProjectionArtifact(low, `lender_doc:cash_flow_projection:${id}`),
+    ).toBeNull();
+
+    // Re-asking the same brief after a low-quality reply is permitted.
+    const reasked = book(low, THIN_BRIEF);
+    expect(reasked.code).toBe('OK');
+
+    let cleared: FarmState | undefined;
+    for (let index = 0; index < 200 && cleared === undefined; index += 1) {
+      const result = resolveSecondOpinion(
+        low,
+        id,
+        low.clock,
+        `acc-second-${index}`,
+      );
+      if (!result.ok) throw new Error('second opinion failed');
+      const reply = consultationsFor(result.state).find(
+        (request) => request.id === id,
+      );
+      if (reply?.secondOpinion?.cleared === true) {
+        expect(reply.deliverable?.quality ?? 0).toBeGreaterThanOrEqual(
+          MIN_PROJECTION_QUALITY,
+        );
+        expect(
+          resolveProjectionArtifact(
+            result.state,
+            `lender_doc:cash_flow_projection:${id}`,
+          ),
+        ).not.toBeNull();
+        cleared = result.state;
+      }
+    }
+    expect(cleared).toBeDefined();
+
+    // An uncleared roll leaves the reply inadmissible.
+    let unclearedSeen = false;
+    for (let index = 0; index < 200 && !unclearedSeen; index += 1) {
+      const result = resolveSecondOpinion(
+        low,
+        id,
+        low.clock,
+        `acc-uncleared-${index}`,
+      );
+      if (!result.ok) throw new Error('second opinion failed');
+      const reply = consultationsFor(result.state).find(
+        (request) => request.id === id,
+      );
+      if (reply?.secondOpinion?.cleared === false) {
+        expect(reply.deliverable?.quality ?? 1).toBeLessThan(
+          MIN_PROJECTION_QUALITY,
+        );
+        expect(
+          resolveProjectionArtifact(
+            result.state,
+            `lender_doc:cash_flow_projection:${id}`,
+          ),
+        ).toBeNull();
+        unclearedSeen = true;
+      }
+    }
+    expect(unclearedSeen).toBe(true);
+  });
+
+  test('ACC-07: the tax preview applies recorded prepayments, not the income/deduction floor', async () => {
+    const state = await base();
+    const paid = invoke('pay_estimated_tax', state, { amountCents: 50_000 });
+    if (paid.code !== 'OK') throw new Error('prepayment failed');
+    const ledger = postLedgerEntry(
+      paid.state.ledger,
+      paid.state.clock,
+      'test sale',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 1_000_000 },
+        {
+          accountId: 'crop_sales',
+          direction: 'credit',
+          amountCents: 1_000_000,
+        },
+      ],
+    );
+    const earning: FarmState = {
+      ...paid.state,
+      ledger,
+      finance: {
+        ...paid.state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+    const booked = book(earning);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === id,
+    );
+    const preview = reply?.taxDeliverables?.find(
+      (item) => item.kind === 'tax_return_filing',
+    );
+    const parts = (preview?.documentKey ?? '').split(':');
+    expect(parts[0]).toBe('accountant_tax_preview');
+    const prepaidApplied = Number(parts[4]);
+    const expected = prepaidTaxCents(
+      measuredTaxIncomeCents(resolved),
+      taxPrepaidCents(resolved),
+    );
+    expect(prepaidApplied).toBe(expected);
+    expect(prepaidApplied).toBe(50_000);
+  });
+
+  test('ACC-09: insufficient funds names the recovering tool and required cash', async () => {
+    const state = await base();
+    const broke: FarmState = {
+      ...state,
+      finance: { ...state.finance, cashCents: 0 },
+    };
+    const rejected = invoke('manage_consultation', broke, {
+      action: 'request',
+      specialistId: 'accountant',
+      topic: 'finance',
+      brief: BRIEF,
+    });
+    expect(rejected.code).toBe('INSUFFICIENT_FUNDS');
+    expect(dataOf(rejected)['requiredCents']).toBe(20_000);
+    expect(dataOf(rejected)['enablingTool']).toBe('borrow_operating_line');
+    expect(consultationsFor(rejected.state)).toHaveLength(0);
+    expect(rejected.state.ledger).toEqual(broke.ledger);
+  });
+
+  test('ACC-10: malformed taxDeliverables fail the consultation invariant', async () => {
+    const state = await base();
+    const booked = book(state);
+    if (booked.code !== 'OK') throw new Error('booking failed');
+    const id = String(dataOf(booked)['id']);
+    const resolved = resolve(booked.state, id);
+    const reply = consultationsFor(resolved).find(
+      (request) => request.id === id,
+    );
+    const badKey: FarmState = {
+      ...resolved,
+      extendedSystems: {
+        ...resolved.extendedSystems,
+        consultations: {
+          requests: [
+            {
+              ...reply!,
+              taxDeliverables: [
+                ...(reply?.taxDeliverables ?? []),
+                {
+                  kind: 'tax_return_filing',
+                  basisYearIndex: 0,
+                  basisDay: 1,
+                  documentKey: 'tax_filed:0:1:2:3',
+                  quality: 1,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    expect(() => assertStateInvariants(badKey)).toThrow(TypeError);
+    const badQuality: FarmState = {
+      ...badKey,
+      extendedSystems: {
+        ...resolved.extendedSystems,
+        consultations: {
+          requests: [
+            {
+              ...reply!,
+              taxDeliverables: [
+                ...(reply?.taxDeliverables ?? []),
+                {
+                  kind: 'tax_return_filing',
+                  basisYearIndex: 0,
+                  basisDay: 1,
+                  documentKey: 'accountant_tax_preview:0:1:2:3',
+                  quality: 2,
+                },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    expect(() => assertStateInvariants(badQuality)).toThrow(TypeError);
+  });
+
+  test('ACC-11: booking into a closed ledger is a domain rejection, not a harness fault', async () => {
+    const state = await base();
+    const closed: FarmState = {
+      ...state,
+      ledger: {
+        ...state.ledger,
+        closed: true,
+        closedAtTick: state.clock.ticks,
+      },
+    };
+    let thrown: unknown;
+    try {
+      book(closed);
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(PeriodClosedError);
+    const classified = classifyToolError(thrown);
+    expect(classified.harness).toBe(false);
+    expect(classified.code).toBe('PERIOD_CLOSED');
   });
 });

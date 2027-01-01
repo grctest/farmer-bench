@@ -44,3 +44,7 @@
 | A fixed-seed 365-day run reaches terminal settlement without harness fault | not established | — |
 | Persona profitability (thin vs timely crew) | not established | — |
 | Runtime probe | not run | — |
+
+## Post-remediation status (2026-12-31)
+
+The economic verdict is unchanged: no fixed-seed 365-day persona probe was executed, so persona profitability remains **not established**. The technical defects (F-01..F-06) are remediated and verified as recorded in `findings-and-fixes.md#Implementation status`.

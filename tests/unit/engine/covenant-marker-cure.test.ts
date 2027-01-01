@@ -36,34 +36,56 @@ describe('covenant marker cure', () => {
     ).toBe(false);
   });
 
-  test('a granted waiver clears the year-scoped marker', () => {
+  test('a granted waiver prices the breach once and keeps the breach input marker', () => {
     const base = buildStartingState(catalog);
     const marked = withCovenantMarker(base, COVENANT_NEW_DEBT_MARKER);
     const clock = { ...marked.clock, day: 306, phase: 'night' as const };
     const checked = checkLenderCovenants(marked, clock, 1_000_000);
     const applications = checked.programsState?.applications ?? [];
+    // The waiver prices the breach; deleting the input marker would excuse the
+    // violation before the cure window can default the line.
     expect(
       applications.includes(
         covenantMarkerKey(COVENANT_NEW_DEBT_MARKER, marked.clock.yearIndex),
       ),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       applications.some((entry) => entry.startsWith('covenant_waiver:')),
     ).toBe(true);
+    expect(
+      checked.notices.some((notice) => notice.code === 'COVENANT_BREACH'),
+    ).toBe(true);
   });
 
-  test('a lien release clears the collateral-sale marker', () => {
+  test('a lien release clears the current-year collateral-sale marker', () => {
     const applications = [
       'collateral_pledge:LOT-1',
       'lender_payoff:LOT-1',
       covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, 0),
     ];
-    const released = recordLienRelease(applications, 'LOT-1');
+    const released = recordLienRelease(applications, 'LOT-1', 0);
     expect(released).toContain('lien_release:LOT-1');
     expect(
       released.some((entry) =>
         entry.startsWith(`${COVENANT_COLLATERAL_SALE_MARKER}:`),
       ),
+    ).toBe(false);
+  });
+
+  test('a lien release in a later year keeps a prior-year collateral-sale marker', () => {
+    const applications = [
+      'collateral_pledge:LOT-1',
+      'lender_payoff:LOT-1',
+      covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, 0),
+      covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, 1),
+    ];
+    const released = recordLienRelease(applications, 'LOT-1', 1);
+    expect(released).toContain('lien_release:LOT-1');
+    expect(
+      released.includes(covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, 0)),
+    ).toBe(true);
+    expect(
+      released.includes(covenantMarkerKey(COVENANT_COLLATERAL_SALE_MARKER, 1)),
     ).toBe(false);
   });
 
@@ -108,7 +130,7 @@ describe('covenant marker cure', () => {
       true,
     );
     expect(stale.state.programsState?.applications).toContain(
-      'lender_consent:new_debt',
+      `lender_consent:new_debt:${yearIndex}`,
     );
     expect(stale.state.programsState?.applications).not.toContain(
       covenantMarkerKey(COVENANT_NEW_DEBT_MARKER, yearIndex),

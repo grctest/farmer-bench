@@ -6,7 +6,11 @@ Audit of `prompts/testing_prompts/38-disaster-double-recovery-farmer.md` against
 
 ## Verdict
 
-**Fail — one high-severity recovery-stacking path found; the other four checks pass or pass with caveats.**
+> **Current status (2026-12-30): Pass — all six findings implemented and verified.**
+> See [Post-implementation verdict](#post-implementation-verdict-2026-12-30) below.
+> The audit verdict immediately following is preserved as original evidence.
+
+**Original audit verdict — Fail — one high-severity recovery-stacking path found; the other four checks pass or pass with caveats.**
 
 | Check | Verdict | Summary |
 |---|---|---|
@@ -31,3 +35,21 @@ Audit of `prompts/testing_prompts/38-disaster-double-recovery-farmer.md` against
 - `source-verified` — symbol/source inspection of current files and `lat.md` anchors.
 - `runtime-probed` — fixed-seed state and public-tool invocation via `createRun({ seed: '1' })`.
 - `unit-test-verified` — existing `bun test` suites cited in verification.md.
+
+## Post-implementation verdict (2026-12-30)
+
+**Pass — all six findings are implemented and verified.**
+
+| Finding | Severity | Status |
+|---|---|---|
+| 1. Prevented-planting stacks past shared cap | High | Implemented and verified |
+| 2. Insurance-only settlement ignores shared ceiling | Medium | Implemented and verified |
+| 3. `evaluateDisasterAid` trusts caller document lists | Medium | Implemented and verified |
+| 4. Filing tool vs status readout document mismatch | Medium/Low | Implemented and verified |
+| 5. `eventLossCents` doc vs 2× compound bound | Low | Implemented and verified |
+| 6. `cropClaimReadiness` hides missing documents | Low | Implemented and verified |
+
+The original audit tables above are preserved as historical evidence. Fresh
+verification commands and the post-fix seed-1 probe results are recorded in
+[verification.md](verification.md) and
+[findings-and-fixes.md](findings-and-fixes.md).

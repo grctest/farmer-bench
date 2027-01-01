@@ -173,6 +173,11 @@ export interface MachineIdReferenceState {
   }[];
   readonly programsState?: { readonly applications: readonly string[] };
   readonly machineAuctions?: readonly { readonly machineId: string }[];
+  readonly notices?: readonly {
+    readonly id: string;
+    readonly message?: string;
+  }[];
+  readonly extendedSystems?: { readonly machineIdHighWater?: number };
 }
 
 /** Highest `<prefix>-<digits>` sequence embedded anywhere in one value. */
@@ -248,7 +253,7 @@ export function nextFieldId(state: FieldIdReferenceState): FieldId {
  * record that still references one (term loans, terminal work orders,
  * scheduled items, order markers, auction listings). Owner: core ids.
  */
-export function nextMachineId(state: MachineIdReferenceState): string {
+export function nextMachineId(state: MachineIdReferenceState): MachineId {
   const references: (string | null | undefined)[] = [
     ...(state.finance?.termLoans ?? []).map((loan) => loan.id),
     ...(state.workOrders ?? []).flatMap((order) => [
@@ -259,12 +264,19 @@ export function nextMachineId(state: MachineIdReferenceState): string {
     ...(state.scheduled ?? []).flatMap((item) => [item.id, item.productId]),
     ...(state.programsState?.applications ?? []),
     ...(state.machineAuctions ?? []).map((listing) => listing.machineId),
+    // A returned machine can still be named by a persisted notice (for
+    // example a LEASE_EXPIRED record), so its id must stay reserved.
+    ...(state.notices ?? []).flatMap((notice) => [notice.id, notice.message]),
   ];
-  return `M-${nextSequenceAboveReferences(
+  return createId(
     'machine',
-    state.machinery.machines.map((machine) => machine.machineId),
-    references,
-  )}`;
+    nextSequenceAboveReferences(
+      'machine',
+      state.machinery.machines.map((machine) => machine.machineId),
+      references,
+      state.extendedSystems?.machineIdHighWater ?? 0,
+    ),
+  );
 }
 
 /** Returns an id that is unique against a list of already-issued entities. */
@@ -392,11 +404,14 @@ export function uniqueHiveMoveId(
   return uniquePrefixedId('HIVE', taken);
 }
 
-/** Canonical unique id for a beneficial-release record. */
+/** Canonical unique id for a beneficial-release record. The optional
+ * high-water mark keeps a pruned id from being re-minted on a later cycle. */
 export function uniqueBeneficialReleaseId(
   taken: readonly { readonly id: string }[],
+  highWater = 0,
 ): string {
-  return uniquePrefixedId('BEN', taken);
+  const sequence = nextSequenceAfter('BEN', taken, highWater);
+  return `BEN-${String(sequence).padStart(3, '0')}`;
 }
 
 /** Canonical unique id for an embryo-transfer record. */

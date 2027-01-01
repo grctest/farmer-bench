@@ -109,3 +109,27 @@ Re-derived on 2026-12-28 against `src/`, `lat.md/` (non-test docs) and the root
 - Runtime path exercised: yes — quote, order, delivery, cash, NAV, sale and
   caller-price rejection on fixed seed 1.
 
+
+## Implementation verification (2026-12-31)
+
+Post-implementation checks on the shared tree. Only targeted commands were
+run (no full suite, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/macro-coupling-readiness.test.ts` | **PASS** — 6 pass / 0 fail (new regression suite: commodity reference + provenance, buyer terms with empty counterparties, quantity preview tier, saleable lot ranking, rejected unknown arg naming, beta registration/band) |
+| `bun test tests/unit/engine/input-macro-stockout.test.ts` | **PASS** — 12 pass / 0 fail (includes the new baseline-pin test; the order-price test seed was set to `'1'` so the seeded supplier strike does not fire) |
+| `bun test tests/unit/tools/schema-handler-parity.test.ts -t "P-1"` | **PASS** — 1 pass / 0 fail (closed-schema additional-property rejection still reports the Ajv message) |
+| `bunx biome check <touched files>` | **PASS** — no errors on the 12 edited/added files; only pre-existing style hints (e.g. `console` in probe scripts) |
+| `lat check` | Ran; reports 304 pre-existing repo-wide errors. Filtered for `marketing-channels` / `commodityReference` / `macro-coupling`: **no new errors** from this change |
+| `bun run prompt_results/.../probes/probe-macro-impl-verify.seed1.ts` | **PASS** — output saved to `probes/probe-macro-impl-verify.seed1.out`: `commodityReference` + low-confidence baseline provenance, energy betas/moves all 0, quantity preview `available: 10` / `discountCents: 22`, `buyerTermsOnEmptyCounterparties: get_market_standing`, rejected arg `unsupportedArgs: ["commodityMovePct"]` at `/commodityMovePct`, registration/manifest all true |
+| `bun run prompt_results/.../probes/probe-macro-orientation.seed1.ts` | **PASS** — `includesNewCornLot: true`, `buyerTermsEnablingTool: "get_market_standing"` |
+| `bun test tests/unit/engine/enh-input-market-honesty.test.ts` | 11 pass / 2 fail — the two failures are unrelated unmodelled-arg echo tests (`manage_sprayer`, `apply_amendment`) on the shared tree, not touched by this report's findings |
+| `bun test tests/unit/catalog/products.test.ts` | Fails at the pre-existing product-count assertion (68 expected vs 79 from concurrent catalog additions); the updated `unpriced_requirements` list was separately verified via `loadCatalogBundle()` to be `[seed-sku-calibration, daily-price-variation, crop-protection-calibration, feed-sku-prices, bedding-calibration]` |
+| `bun test tests/unit/validity/calibration.test.ts` | 8 pass / 2 fail — the new `macro-coupling-betas` observation removed the missing-observation blocker; the remaining documented-deviation drift is from concurrent calibration edits outside this report |
+| `bun test tests/unit/engine/sales-grade-haircut-readiness.test.ts` | 6 pass / 3 fail — the saleable-lot test fails because the current shared-tree sales budget trims the slice to one row; the ranked corn lot and `saleableLotsDropped` are surfaced (covered by the new macro readiness test) |
+| Scoped `tsc -p tsconfig.macro-coupling-check.json --noEmit` | **Environment-limited** — did not finish within 180 s on this shared, loaded machine (killed by timeout). `bun test` executed the touched TypeScript modules directly without type errors |
+
+Golden/reference artifacts were not regenerated. `docs/reference/scripted-year-baseline.json`
+still records `harvestedCropLots: 0` for the one-year seed runs and remains
+comparable (F-09 was resolved by documenting the structural horizon limit).

@@ -12,10 +12,11 @@ Audit of the `ventilation_controller` automation asset (1,800,000¢ capital, 120
 
 ## Overall verdict
 
-**Partially functional.**
+**Fully functional (technical support), re-verified 2026-12-31.**
 
-- **Technical support:** Source-verified end to end across all twelve stages. The purchase gate, id-based service/sale, condition wear, `frost_heater` binding, powered Night execution, real `+0.5` herd `healthPct` mutation, power gating, observation/alerts and NAV are all present with live callers. One Low-severity disclosure gap remains: `get_automation_status` does not expose the asset's last Night execution (observation and `get_power_status` do).
-- **Economic viability:** not re-probed. Source arithmetic shows a real capacity benefit (0.75 h/day saved, 0.25 h/day still charged) but the standalone fixed-seed 365-day reconciliation was not executed.
+- **Technical support:** Source-verified end to end across all twelve stages. The purchase gate, id-based service/sale, condition wear, `frost_heater` binding, powered Night execution, real `+0.5` herd `healthPct` mutation, power gating, observation/alerts and NAV are all present with live callers. The last open finding, F-V1, is now fixed: `get_automation_status` publishes `lastNight` and per-asset `lastRun` and is covered by regression tests.
+- **Runtime probe:** A fixed-seed 365-night probe (`probes/probe-ventilation-year.ts`, seed `farmbench`, ruleset `realism_v1`) ran successfully: 40 frost Nights applied, herd health moved 80 → 100 (+0.5 per executed frost Night), condition ended at 89.04, annual maintenance 120,000¢ and residual labour 164,250¢ posted, and `assertStateInvariants` passed. Resale returned 1,602,740¢ at the ending condition.
+- **Economic viability:** Runtime inputs are now measured; cash revenue remains dependent on the value of the health points, so no fixed-seed profitability claim is asserted beyond the measured health gain and upkeep.
 
 ## Evidence classes used
 
@@ -43,7 +44,7 @@ Audit of the `ventilation_controller` automation asset (1,800,000¢ capital, 120
 
 ## Resolved items not re-reported as open
 
-Per the current source, the previously noted issues are resolved and are not open findings: `generatedKwh` schema fallback; worn-out alert enabling tool (`service_automation`); automation resale (`sellAutomationAsset` / `sell_automation`); and the `lat.md/scheduler.md#Capital automation` rule-authority statement.
+Per the current source, the previously noted issues are resolved and are not open findings: `generatedKwh` schema fallback; worn-out alert enabling tool (`service_automation`); automation resale (`sellAutomationAsset` / `sell_automation`); and the `lat.md/scheduler.md#Capital automation` rule-authority statement. F-V1 (last Night execution in `get_automation_status`) was implemented and verified on 2026-12-31; see `findings-and-fixes.md` §Implementation status.
 
 ## Method
 

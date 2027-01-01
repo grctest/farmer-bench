@@ -50,3 +50,13 @@ touches it.
   `RollupCache` or `GridWorld` into the scheduler hook) so one session's commit
   does not evict another session's warm entries.
 - Correct the `cachedZoneMean` doc comment and the matching `lat.md` sentence.
+
+## Implementation status (2027-01-01)
+
+**Fixed.** `cachedFieldRollup` / `staleZoneMean` / `cachedZoneQDayMean` are
+live callers in `tools/registry/grid.ts`; `rollupCacheVersion` is consumed by
+`rollupCacheStats`; `notifyZoneCommits(commits, target)` scopes invalidation to
+the committing session's cache (`scheduler/index.ts`); the `cachedZoneMean` doc
+comment and `lat.md/spatial-realism.md` now state the real consumers and the
+cache-independent engine/NAV path (F1, F5, F7). Evidence: probe 1/2/3 +
+`rollup-cache-coherence.test.ts` ("zone-commit invalidation is session scoped").

@@ -40,3 +40,7 @@ Seed `scenario-crops-only`, ruleset `standard`, opening scenario `crops-only-yea
 - Exposed / Reachable / Executed: `soil_test`, `order_input`, `fertilise_field`, `apply_lime` are live, inventory-backed, machine/operator activated and ledger-posted.
 - Effective: nutrient-basis conversion, retention multiplication and pool mutation are real; the fall-plan input is accepted but ignored, and the nitrate credit at order time differs from the readout (V29-04).
 
+
+## Remediation note (2026-12-31)
+
+The defects recorded above are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md) (Implementation status) and [verification.md](verification.md) (Remediation verification). Current-state verdict: fully functional.

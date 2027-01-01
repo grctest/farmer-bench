@@ -92,3 +92,51 @@ chain, no live model provider.
 - No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified.
 - `prompt_results/agent-readiness-v6/seedbed-plant-population-farmer/prior/` and `probes/`
   (none present) were left untouched.
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands were run from the repository root with `timeout 180`.
+
+### Focused tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-seedbed-plant-population-farmer.test.ts` | **pass** — 12 tests, 0 fail (F-SP-01..F-SP-12 regressions) |
+| `bun test tests/unit/engine/crop-zones.test.ts` | pass — 14 tests |
+| `bun test tests/unit/engine/zone-observability-contract.test.ts` | pass — 8 tests |
+| `bun test tests/unit/engine/crop-zone-final-stand.test.ts` | pass — 3 tests |
+| `bun test tests/scheduler-capacity.test.ts` | pass — 6 tests |
+| `bun test tests/unit/engine/soil-amendments.test.ts` | pass — 8 tests |
+| `bunx biome check --write <touched files>` | clean (warnings only, no errors) |
+
+### Pre-existing failures observed (not caused by this remediation)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/planting-establishment.test.ts` | 7 pass / 6 fail — stale expectations: mismatched plate/meter now hard-refuses, and the zoned response omits `seedSource` |
+| `bun test tests/unit/tools/reference-drift.test.ts` | 0 pass / 3 fail — committed tool reference count drifted (543 vs 540) and `order_imagery` schema drift, both pre-existing |
+
+### Implementation probes (fixed-seed, single-state)
+
+- `bun /tmp/probe-seedbed2.ts` — zoned `plant_field` with planter tuning produced
+  zone stands with `planterDepthIn: 5`, `downForcePsi: 100`, a tuned `yieldPotentialPerAcre`
+  (20.097 vs 43.69 untuned baseline), and a response `seedCostCents` equal to the ledger
+  seed debit (500000, not the 404800 provisional). A second call on the committed field
+  returned `FIELD_OCCUPIED`.
+- `bun /tmp/probe-replant.ts` — failed-zone replant on day 300 returned
+  `VALIDATION_ERROR` / `NO_REPLANT_WINDOW` with `enablingTool: get_replant_advice`.
+- `bun -e` schema probe — `plant_field` provider schema now exposes
+  `operator`, `operatorId`, `operator_id`.
+
+### Behaviour changed intentionally
+
+- Zoned planting now refuses `PLATE_MISMATCH`, `METER_MISMATCH` and
+  `TENDER_CLEANOUT_REQUIRED` (previously silently accepted).
+- Zoned planting now applies the seedbed and setup establishment factors to zone yield
+  potential (previously only whole-field).
+- A zoned ticket with no plantable zone returns `FIELD_OCCUPIED` instead of charging seed.
+- Zoned `seedCostCents` reports the posted amount (previously the provisional estimate).
+- A trafficability block now names `get_field_status` and the `trafficOverride` recovery,
+  and `fieldDecisionProjection` carries a `trafficabilityDecision` block.

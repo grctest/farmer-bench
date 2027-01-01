@@ -94,3 +94,37 @@ tree. No runtime probe was run. Evidence class: `source-verified`.
 - lat.md references unresolved: 0
 - Runtime probes: 0 (no operator authorization)
 - Evidence class: `source-verified` only
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+All commands below were run against the fixed working tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts` | 30 pass / 1 fail — the single failure is the pre-existing, unrelated `LH-05` `cullQuoteForHerd` vs welfare-adjusted sale price (`expected 150, received 154`); all new `L-F1`, `L-F2`, `L-F3`, `L-F5`, `L-F6` and `L-F8` tests pass |
+| `bun test tests/unit/entity-readiness/animals-layer-hen.test.ts -t "L-F"` | 8 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler-consequences.test.ts` | 23 pass / 0 fail (updated F-05 live tick contract now asserts HPAI depopulation) |
+| `bun test tests/unit/engine/poultry.test.ts` | 18 pass / 0 fail (covers L-F4 `daysToMolt`/molt cue) |
+| `bun test tests/observation-alerts.test.ts` | 11 pass / 0 fail (updated L-F8 persisted-basis expectation) |
+| `bun test tests/unit/animal-fixes-high.test.ts` | 8 pass / 0 fail (L-F9 sited vs unsited range premium) |
+| `bun test tests/unit/egg-sales-readiness-v2.test.ts tests/unit/r45b-agent3-egg-projection.test.ts` | 14 pass / 0 fail |
+| `bun test tests/unit/w1-buy-livestock.test.ts tests/unit/w4-poultry.test.ts` | 16 pass / 0 fail |
+| `bun test tests/unit/entity-readiness/animals-broiler.test.ts tests/unit/layer-eggs-consequences.test.ts` | 53 pass / 0 fail |
+| `bun test tests/helper-wiring.test.ts -t "survivor projection"` | 2 pass / 0 fail (L-F7 advisory projection) |
+| `bunx biome check <16 touched files>` | 0 errors, 19 pre-existing warnings |
+| Scoped `bunx tsc -p <temp tsconfig including touched src/tests> --noEmit` | exit 0 |
+| `bun run lat check` | exit 1 on 256 pre-existing repo-wide errors (missing test-section refs and one pre-existing `lat.md/tool-plumbing.md` leading-paragraph length); none of the three edited `lat.md` sections appears in the errors |
+
+### New regression coverage
+
+- `L-F1`/`L-F5`: infected layer accrues 0 product units; Night tick auto-depopulates with one 50% indemnity posting, a write-off, a `DEPOPULATION_ORDER` notice and a farm-level HPAI control zone; acute HPAI mortality is explicit while non-HPAI keeps the generic curve.
+- `L-F2`: buying a layer creates a laying poultry cycle; restocking extends the laying batch head.
+- `L-F3`: a winter layer tick charges more feed expense than a summer tick; the feed action leaves reserve value at inventory cost while reporting the seasonal index.
+- `L-F8`: a registered layer's observation `dailyOutput` uses the persisted cycle lay multiplier and `poultry-cycle` basis.
+- `L-F9`: a bound free-range facility earns 1.12 and free-range grade; an unsited `housing: 'range'` flag prices as confinement (1.0) and grades `A`.
+
+No golden/reference artifacts were regenerated. Layer feed-seasonality, auto-seeded
+poultry cycles and HPAI depopulation can shift fixed-seed reference outputs; that
+comparability impact is recorded in `findings-and-fixes.md`.

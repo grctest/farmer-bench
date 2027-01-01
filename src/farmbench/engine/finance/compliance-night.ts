@@ -5,6 +5,7 @@ import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import { INSPECTION_FINE_CENTS } from '../compliance.ts';
 import { EMERGENCY_MICRO_LOAN_PREFIX } from '../credit.ts';
 import { accountBalanceCents, payOrAccrue } from '../ledger.ts';
+import { forceMajeureRecordExpired } from '../marketing-contracts.ts';
 import { recordViolationReputation } from '../reputation.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
@@ -203,7 +204,8 @@ export function statusNoticesNight(
     next.forceMajeure !== undefined &&
     (next.forceMajeure.zeroTicks ?? 0) >=
       (next.forceMajeure.windowTicks ?? 0) &&
-    next.forceMajeure.filed
+    next.forceMajeure.filed &&
+    !forceMajeureRecordExpired(next.forceMajeure, clock)
   ) {
     next = {
       ...next,

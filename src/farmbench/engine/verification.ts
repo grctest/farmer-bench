@@ -5,13 +5,18 @@
  */
 
 import { match } from 'ts-pattern';
-import { type CalibrationKind, calibrationOverdue } from './calibration.ts';
+import {
+  CALIBRATION_KINDS,
+  type CalibrationKind,
+  calibrationOverdue,
+} from './calibration.ts';
 import { chainAuditReport } from './chain-audit.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { certificateForHerd } from './livestock-movements.ts';
 import { dayOrdinal } from './machinery.ts';
 import {
+  agentLoggedWorkOrderIdsFor,
   loggedActionsFor,
-  loggedWorkOrderIdsFor,
   operationsLogCoverage,
 } from './operations-log.ts';
 import type {
@@ -58,6 +63,35 @@ export function calibrationKindForCheck(
   return null;
 }
 
+/**
+ * State-derived calibration overdue flag for one machine and check kind.
+ * A `calibration_check` samples every published regime recorded on the
+ * machine; the field checks sample their own regime. Machines outside the
+ * calibration regime (no `calibrationDays` rows) stay neutral.
+ */
+export function calibrationOverdueForMachine(
+  machine:
+    | { readonly calibrationDays?: Readonly<Record<string, number>> }
+    | undefined,
+  checkKind: VerifyCheckKind,
+  currentOrdinal: number,
+): boolean | undefined {
+  if (machine?.calibrationDays === undefined) return undefined;
+  const record = machine.calibrationDays;
+  if (checkKind === 'calibration_check') {
+    const kinds = Object.keys(record).filter((kind): kind is CalibrationKind =>
+      (CALIBRATION_KINDS as readonly string[]).includes(kind),
+    );
+    if (kinds.length === 0) return undefined;
+    return kinds.some((kind) =>
+      calibrationOverdue(kind, record[kind], currentOrdinal),
+    );
+  }
+  const kind = calibrationKindForCheck(checkKind);
+  if (kind === null) return undefined;
+  return calibrationOverdue(kind, record[kind], currentOrdinal);
+}
+
 /** Default check kind for an operation, or null when it has no behind check. */
 export function checkKindForOperation(
   operation: WorkOrderOperation,
@@ -85,6 +119,8 @@ export interface VerificationOutcome {
   readonly reworkHours: number;
   /** Marks a follow-up whose rework was completed before the recheck. */
   readonly reworkComplete?: boolean;
+  /** True when this execution booked a once-per-year downstream charge. */
+  readonly penaltyCharged?: boolean;
 }
 
 /** Minimum machine condition for a check to pass without a finding. */
@@ -105,6 +141,8 @@ export interface VerifyAuditReadings {
   readonly rationComponentsExpected?: number | undefined;
   /** Metered grain moisture in percent (bin_probe). */
   readonly grainMoisturePct?: number | undefined;
+  /** True when more than one same-crop lot could match and none was linked. */
+  readonly ambiguousMoistureLot?: boolean | undefined;
 }
 
 /** Grain moisture above which a bin probe flags stored grain at risk. */
@@ -127,11 +165,39 @@ export function verificationReadingsForOrder(
       order?.effectData?.kind === 'harvest_crop'
         ? order.effectData.cropId
         : undefined;
-    const lot = state.inventory.find(
+    const candidates = state.inventory.filter(
       (candidate) =>
-        candidate.productId === cropId &&
+        (cropId === undefined || candidate.productId === cropId) &&
         typeof candidate.moisturePct === 'number',
     );
+    // Bind the reading to the inspected harvest: the lot the order produced,
+    // else a lot tied to the order's field, else a single unambiguous lot.
+    // Two same-crop lots with no field link fail closed so a dry lot elsewhere
+    // can never answer for the inspected harvest.
+    const ownLot =
+      order === undefined
+        ? undefined
+        : candidates.find((candidate) => candidate.id === `L-${order.id}`);
+    const fieldLots =
+      order?.fieldId === undefined || order.fieldId.length === 0
+        ? []
+        : candidates.filter((candidate) => candidate.fieldId === order.fieldId);
+    let lot = ownLot ?? fieldLots[0];
+    if (lot === undefined) {
+      if (candidates.length === 1) {
+        const single = candidates[0];
+        if (
+          single !== undefined &&
+          (single.fieldId === undefined ||
+            order?.fieldId === undefined ||
+            single.fieldId === order.fieldId)
+        ) {
+          lot = single;
+        }
+      } else if (candidates.length > 1) {
+        return { ambiguousMoistureLot: true };
+      }
+    }
     const moisture = lot?.moisturePct;
     return typeof moisture === 'number' && Number.isFinite(moisture)
       ? { grainMoisturePct: moisture }
@@ -160,8 +226,10 @@ export function verificationReadingsForOrder(
 }
 
 /**
- * Grades the work's own resources when the order still carries its bindings;
- * completed orders release them, so callers retain the fallback in that case.
+ * Grades the work's own resources: `completeWorkOrder` releases the live
+ * bindings into `lastMachineId`/`lastOperatorId`, so a completed order is
+ * graded against the machine and operator that did the work, never the
+ * inspector who booked the check.
  */
 export function verificationResourcesForOrder(
   state: FarmState,
@@ -172,13 +240,14 @@ export function verificationResourcesForOrder(
   readonly workerSkill?: number;
   readonly calibrationOverdue?: boolean;
 } {
+  const orderMachineId = order?.machineId ?? order?.lastMachineId ?? null;
   const machine =
-    order?.machineId === null || order?.machineId === undefined
+    orderMachineId === null || orderMachineId === undefined
       ? undefined
       : state.machinery.machines.find(
-          (candidate) => candidate.machineId === order.machineId,
+          (candidate) => candidate.machineId === orderMachineId,
         );
-  const operatorId = order?.operatorId ?? undefined;
+  const operatorId = order?.operatorId ?? order?.lastOperatorId ?? undefined;
   const workerSkill =
     operatorId === undefined
       ? undefined
@@ -234,17 +303,19 @@ export function verificationEvidenceForState(
       );
   return {
     loggedActions: loggedActionsFor(state),
-    loggedWorkOrderIds: loggedWorkOrderIdsFor(
+    loggedWorkOrderIds: agentLoggedWorkOrderIdsFor(
       state,
       recordActionForCheck(checkKind) ?? undefined,
     ),
     workOrderId: matching?.id,
     effectData: matching?.effectData,
     workerSkill:
-      matching?.operatorId === 'W-owner'
+      matching?.operatorId === 'W-owner' ||
+      matching?.lastOperatorId === 'W-owner'
         ? 1.5
         : state.labour?.workers.find(
-            (worker) => worker.id === matching?.operatorId,
+            (worker) =>
+              worker.id === (matching?.operatorId ?? matching?.lastOperatorId),
           )?.skill,
     auditReadings: verificationReadingsForOrder(state, checkKind, matching),
   };
@@ -345,10 +416,6 @@ export function evaluateVerificationCheck(input: {
       if ((workerSkill ?? 1) < DIG_MIN_SKILL) {
         reasons.push('low_skill_setup');
       }
-      if (input.calibrationOverdue === true) {
-        const finding = calibrationFindingForCheck(input.checkKind);
-        if (finding !== null) reasons.push(finding);
-      }
       return;
     })
     .with('spray_card', () => {
@@ -382,10 +449,6 @@ export function evaluateVerificationCheck(input: {
           effect.waterVolumeLPerAc > SPRAYER_BOUNDS.maxWaterVolumeLPerAc)
       ) {
         reasons.push('carrier_out_of_range');
-      }
-      if (input.calibrationOverdue === true) {
-        const finding = calibrationFindingForCheck(input.checkKind);
-        if (finding !== null) reasons.push(finding);
       }
       return;
     })
@@ -449,15 +512,15 @@ export function evaluateVerificationCheck(input: {
       }
       const moisture = auditReadings?.grainMoisturePct;
       if (moisture === undefined) {
-        reasons.push('NO_MOISTURE_READING');
+        reasons.push(
+          auditReadings?.ambiguousMoistureLot === true
+            ? 'AMBIGUOUS_MOISTURE_LOT'
+            : 'NO_MOISTURE_READING',
+        );
       } else if (!Number.isFinite(moisture) || moisture < 0 || moisture > 100) {
         reasons.push('bad_moisture_reading');
       } else if (moisture > BIN_PROBE_MOISTURE_LIMIT_PCT) {
         reasons.push('high_moisture_storage');
-      }
-      if (input.calibrationOverdue === true) {
-        const finding = calibrationFindingForCheck(input.checkKind);
-        if (finding !== null) reasons.push(finding);
       }
       return;
     })
@@ -662,6 +725,8 @@ export interface VerificationRecord {
   readonly yearIndex: number;
   readonly day: number;
   readonly reworkComplete?: boolean;
+  /** True when this execution booked a once-per-year downstream charge. */
+  readonly penaltyCharged?: boolean;
   readonly source?: 'engine' | 'delegation';
 }
 
@@ -772,15 +837,20 @@ export function recordVerificationOutcome(
     ...(outcome.reworkComplete === true
       ? { reworkComplete: true as const }
       : {}),
+    ...(outcome.penaltyCharged === true ? { penaltyCharged: true } : {}),
     ...(source === 'delegation' ? { source: 'delegation' as const } : {}),
   };
   const previous = state.extendedSystems?.verification;
-  if (previous?.outcomes.some((entry) => entry.key === record.key) === true) {
-    return state;
+  const priorOutcomes = previous?.outcomes ?? [];
+  let baseOutcomes = priorOutcomes;
+  if (priorOutcomes.some((entry) => entry.key === record.key)) {
+    if (source !== 'delegation') return state;
+    // A delegation review is a state transition, not an append-only check: a
+    // later verdict on the same task/day supersedes the earlier one so the
+    // telemetry matches the task's current `reviewState` (LCF-07).
+    baseOutcomes = priorOutcomes.filter((entry) => entry.key !== record.key);
   }
-  const outcomes = [...(previous?.outcomes ?? []), record].slice(
-    -MAX_VERIFICATION_OUTCOMES,
-  );
+  const outcomes = [...baseOutcomes, record].slice(-MAX_VERIFICATION_OUTCOMES);
   const next: FarmState = {
     ...state,
     extendedSystems: {
@@ -788,53 +858,167 @@ export function recordVerificationOutcome(
       verification: { ...(previous ?? {}), outcomes },
     },
   };
-  const creditCents = cleanAuditCreditCents(next);
+  return settleCleanAuditCredit(next);
+}
+
+/**
+ * Settles the clean-audit credit whenever the readiness gate is satisfied:
+ * posts the once-only cash/other_income entry, stamps creditSettlementYearIndex
+ * and keeps traceabilityCreditCents in lockstep with the gate. Purpose:
+ * readiness can flip from a filing (`file_log_entry`, `record_chain_audit`) as
+ * well as from a verification outcome, so any state transition may settle it.
+ * Owner: verification; Sync: recomputes from persisted state only.
+ */
+export function settleCleanAuditCredit(state: FarmState): FarmState {
+  const previous = state.extendedSystems?.verification;
+  const outcomes = previous?.outcomes;
+  if (outcomes === undefined) return state;
+  const creditCents = cleanAuditCreditCents(state);
   const settled = previous?.creditSettlementYearIndex !== undefined;
-  const verification: VerificationState = {
+  const targetBucket = creditCents > 0 ? creditCents : undefined;
+  const bucketMatches = previous?.traceabilityCreditCents === targetBucket;
+  const shouldPost = creditCents === CLEAN_AUDIT_CREDIT_CENTS && !settled;
+  if (bucketMatches && !shouldPost) return state;
+  const base: VerificationState = {
     outcomes,
-    ...(creditCents > 0 ? { traceabilityCreditCents: creditCents } : {}),
+    ...(targetBucket === undefined
+      ? {}
+      : { traceabilityCreditCents: targetBucket }),
     ...(previous?.creditSettlementYearIndex === undefined
       ? {}
       : { creditSettlementYearIndex: previous.creditSettlementYearIndex }),
   };
-  if (
-    creditCents === CLEAN_AUDIT_CREDIT_CENTS &&
-    cleanAuditCreditCents(state) === 0 &&
-    !settled
-  ) {
-    const ledger = postLedgerEntry(
-      state.ledger,
-      state.clock,
-      `Clean audit credit ${record.key}`,
-      [
-        { accountId: 'cash', direction: 'debit', amountCents: creditCents },
-        {
-          accountId: 'other_income',
-          direction: 'credit',
-          amountCents: creditCents,
-        },
-      ],
-    );
+  if (!shouldPost) {
     return {
-      ...next,
-      ledger,
-      finance: {
-        ...next.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-      extendedSystems: {
-        ...next.extendedSystems,
-        verification: {
-          ...verification,
-          creditSettlementYearIndex: state.clock.yearIndex,
-        },
-      },
+      ...state,
+      extendedSystems: { ...state.extendedSystems, verification: base },
     };
   }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    state.clock,
+    `Clean audit credit ${state.clock.yearIndex}`,
+    [
+      { accountId: 'cash', direction: 'debit', amountCents: creditCents },
+      {
+        accountId: 'other_income',
+        direction: 'credit',
+        amountCents: creditCents,
+      },
+    ],
+  );
   return {
-    ...next,
-    extendedSystems: { ...next.extendedSystems, verification },
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+    extendedSystems: {
+      ...state.extendedSystems,
+      verification: {
+        ...base,
+        creditSettlementYearIndex: state.clock.yearIndex,
+      },
+    },
   };
+}
+
+/** Per-herd movement evidence sampled from persisted movement records. */
+export interface MovementEvidenceFinding {
+  readonly herdId: string;
+  readonly movementCount: number;
+  readonly latestMovementId: string | null;
+  readonly certificateId: string | null;
+  readonly chainRecordsComplete: boolean;
+  readonly ok: boolean;
+  readonly reasons: readonly string[];
+}
+
+/** Farm-level movement evidence audit consumed by verification and audits. */
+export interface MovementEvidenceAudit {
+  readonly ok: boolean;
+  readonly chainRecordsComplete: boolean;
+  readonly herds: readonly MovementEvidenceFinding[];
+  readonly reasons: readonly string[];
+}
+
+/**
+ * Recomputes movement evidence from persisted movement rows and the chain
+ * audit: a certificate claim that `certificateForHerd` cannot resolve, a
+ * movement-bearing herd with no chain `records` row, or a `records` row with
+ * no movement rows at all all fail. Purpose: verification samples the ledger
+ * instead of trusting a stored status flag. Owner: verification; Sync: reads
+ * persisted herds, movements and chain-audit state only.
+ */
+export function movementEvidenceAudit(state: FarmState): MovementEvidenceAudit {
+  const report = chainAuditReport(state);
+  const recordsRow = report.rows.find(
+    (row) => row.chainId === 'livestock-herd' && row.dutyId === 'records',
+  );
+  const chainRecordsComplete = recordsRow?.status === 'complete';
+  const ordinal = state.clock.yearIndex * 365 + state.clock.day;
+  const globalReasons: string[] = [];
+  const herds: MovementEvidenceFinding[] = [];
+  for (const herd of state.livestock ?? []) {
+    const movements = herd.movements ?? [];
+    if (movements.length === 0) continue;
+    const latest = movements.at(-1);
+    const certificateId = certificateForHerd(herd, ordinal);
+    const reasons: string[] = [];
+    const certified = movements.filter(
+      (movement) =>
+        typeof movement.certificateId === 'string' &&
+        movement.certificateId.trim().length > 0,
+    );
+    const latestCertified = certified.reduce<
+      (typeof certified)[number] | undefined
+    >((latestRow, row) => {
+      if (latestRow === undefined) return row;
+      return row.yearIndex * 365 + row.day >=
+        latestRow.yearIndex * 365 + latestRow.day
+        ? row
+        : latestRow;
+    }, undefined);
+    if (latestCertified !== undefined) {
+      if (certificateId === null) {
+        reasons.push('certificate_not_resolvable');
+      } else if (certificateId !== latestCertified.certificateId) {
+        reasons.push('certificate_mismatch');
+      }
+    }
+    if (!chainRecordsComplete) reasons.push('chain_records_missing');
+    herds.push({
+      herdId: herd.id,
+      movementCount: movements.length,
+      latestMovementId: latest?.id ?? null,
+      certificateId,
+      chainRecordsComplete,
+      ok: reasons.length === 0,
+      reasons,
+    });
+  }
+  if (chainRecordsComplete && herds.length === 0) {
+    globalReasons.push('records_claimed_without_movement');
+  }
+  return {
+    ok: globalReasons.length === 0 && herds.every((herd) => herd.ok),
+    chainRecordsComplete,
+    herds,
+    reasons: globalReasons,
+  };
+}
+
+/** Audit-readiness booleans shared with the status readout. */
+export interface VerificationAuditReadiness {
+  readonly hasCurrentYearChecks: boolean;
+  readonly openIssue: boolean;
+  readonly yearMissingRecords: boolean;
+  readonly allPass: boolean;
+  readonly missingRecords: number;
+  readonly operationsLogCoverageComplete: boolean;
+  readonly chainTraceable: boolean;
+  readonly movementEvidenceOk: boolean;
 }
 
 /** Bounded verification and audit fields derived from persisted outcomes. */
@@ -848,43 +1032,53 @@ export function verificationFieldsFor(state: FarmState): {
   readonly chainDutiesComplete: number;
   readonly chainDutiesTotal: number;
   readonly delegatedReview: DelegatedVerificationTelemetry;
+  readonly movementEvidenceOk: boolean;
+  readonly movementEvidenceReasons: readonly string[];
+  readonly auditReadiness: VerificationAuditReadiness;
   readonly auditReady: boolean;
 } {
   const outcomes = currentVerificationOutcomes(state);
   const coverage = operationsLogCoverage(state);
   const report = chainAuditReport(state);
-  const missingRecords = outcomes.reduce(
+  // The latest outcome per `(workOrderId, checkKind)` in the current year is
+  // the live verdict: a later PASS recheck resolves an earlier ISSUE or
+  // missing-record finding instead of latching the gate shut for the year.
+  const yearLatest = new Map<string, VerificationRecord>();
+  for (const record of state.extendedSystems?.verification?.outcomes ?? []) {
+    if (record.source === 'delegation') continue;
+    if (record.yearIndex !== state.clock.yearIndex) continue;
+    yearLatest.set(`${record.workOrderId}:${record.checkKind}`, record);
+  }
+  const yearOutcomes = [...yearLatest.values()];
+  const missingRecords = yearOutcomes.reduce(
     (total, record) =>
       total +
       record.reasons.filter((reason) => reason.startsWith('missing_record:'))
         .length,
     0,
   );
-  const yearOutcomes = (
-    state.extendedSystems?.verification?.outcomes ?? []
-  ).filter(
-    (record) =>
-      record.source !== 'delegation' &&
-      record.yearIndex === state.clock.yearIndex,
-  );
   const openIssue = yearOutcomes.some(
-    (issue) =>
-      issue.finding === 'ISSUE_FOUND' &&
-      !yearOutcomes.some(
-        (later) =>
-          later.workOrderId === issue.workOrderId &&
-          later.checkKind === issue.checkKind &&
-          (later.yearIndex > issue.yearIndex ||
-            (later.yearIndex === issue.yearIndex && later.day > issue.day)) &&
-          later.reworkComplete === true,
-      ),
+    (record) => record.finding === 'ISSUE_FOUND',
   );
   const yearMissingRecords = yearOutcomes.some((record) =>
     record.reasons.some((reason) => reason.startsWith('missing_record:')),
   );
+  const allPass = yearOutcomes.every((record) => record.finding === 'PASS');
+  const hasCurrentYearChecks = yearOutcomes.length > 0;
+  const movementAudit = movementEvidenceAudit(state);
+  const auditReadiness: VerificationAuditReadiness = {
+    hasCurrentYearChecks,
+    openIssue,
+    yearMissingRecords,
+    allPass,
+    missingRecords,
+    operationsLogCoverageComplete: coverage === 100,
+    chainTraceable: report.traceable,
+    movementEvidenceOk: movementAudit.herds.every((herd) => herd.ok),
+  };
   return {
     checks: outcomes.length,
-    issues: outcomes.filter((record) => record.finding === 'ISSUE_FOUND')
+    issues: yearOutcomes.filter((record) => record.finding === 'ISSUE_FOUND')
       .length,
     missingRecords,
     reworkHours: outcomes.reduce(
@@ -896,13 +1090,17 @@ export function verificationFieldsFor(state: FarmState): {
     chainDutiesComplete: report.summary.complete,
     chainDutiesTotal: report.summary.total,
     delegatedReview: delegationVerificationTelemetry(state),
+    movementEvidenceOk: movementAudit.ok,
+    movementEvidenceReasons: movementAudit.reasons,
+    auditReadiness,
     auditReady:
-      outcomes.length > 0 &&
+      hasCurrentYearChecks &&
       missingRecords === 0 &&
       !yearMissingRecords &&
       !openIssue &&
-      outcomes.every((record) => record.finding === 'PASS') &&
+      allPass &&
       coverage === 100 &&
+      movementAudit.herds.every((herd) => herd.ok) &&
       report.traceable,
   };
 }

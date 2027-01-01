@@ -15,15 +15,17 @@ current tree, re-derived from source on 2026-12-28.
 
 ## Verdict
 
-**Partially functional** — the public tool surface supports the adaptive pivot loop, but two
-mid-season exit paths have source-verified defects.
+**Fully functional (technical, source-verified)** — the two mid-season exit defects originally
+identified (F15-02, F15-04) and the two low-severity gaps (F15-05, F15-06) are implemented and
+verified by focused regression tests (see the implementation status in
+[findings-and-fixes.md](findings-and-fixes.md)).
 
-- Technical support: partially functional. Pivot A (add enterprise), Pivot B (acquire capacity),
-  monitor/trigger and carry-over paths resolve to real handlers and canonical tick systems; the
-  `retire_enterprise target=livestock` cleanup gap (F15-02) is still open, and `fire_worker` is
-  rejected by the generic invariant gate when the worker holds a live work order (F15-04).
+- Technical support: fully functional for the audited plan/monitor, trigger, pivot A/B/C,
+  carry-over and outcome paths. `retire_enterprise target=livestock` now settles linked work
+  orders, sessions, automation rules and genetics records; `fire_worker` reports blocking work
+  orders with an enabling tool instead of hitting the generic invariant gate.
 - Economic result: not verified. No fixed-seed 365-day dispatcher run was executed; source-only
-  arithmetic cannot establish persona profitability.
+  arithmetic cannot establish persona profitability. This remains a separate evidence class.
 
 ## Report contents
 

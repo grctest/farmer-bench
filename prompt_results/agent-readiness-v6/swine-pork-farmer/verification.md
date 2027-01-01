@@ -139,3 +139,56 @@ exact provider-facing key sets used in the stage matrices, e.g.:
   (Stage 7), `historical` (prior report content explicitly not carried forward).
 - Runtime probes: **none** (no operator authorization).
 
+
+---
+
+# Implementation verification (2026-12-31)
+
+Evidence classes: **source-verified** for code changes, **runtime-probed** for the targeted
+`bun test` cases below. The remediation closes F-01..F-09.
+
+## Commands run and results
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts` | 18 pass, 0 fail |
+| `timeout 180 bun test tests/unit/agent-readiness-v6-swine-pork-farmer.test.ts tests/unit/entity-readiness/animals-swine-consequences.test.ts` | 35 pass, 0 fail |
+| `timeout 180 bun test tests/unit/entity-readiness/animals-swine.test.ts` | 61 pass, 1 fail (pre-existing `SW-02` sow-vs-finisher FCR ratio) |
+| `timeout 180 bunx biome check <all touched src + test files>` | no errors; only pre-existing warnings |
+| `timeout 180 lat check` | 301 pre-existing repo-wide errors; none at the edited `lat.md/livestock-systems.md` line |
+
+## Findings verified
+
+| Finding | Verified by |
+|---|---|
+| F-01 | `collect` returns `NO_RAW_MEAT_ON_HAND` with `enablingTool: process_livestock`; no lot duplication after `process_livestock` |
+| F-02 | `swineCarcassGradeForHerd`, `process_livestock`, `send_to_processing`, `runWeighSession`, `herdStatus`, weight advice and `effectiveHerdWeightKg` all read `resolvedHerdWeightKg`; unweighed aged swine grade/payout match; 130 kg herd grades A at both outlets |
+| F-03 | `live role callers` confirmed; sow purchase clamps `sowHead <= 8`, species stays `swine`; plain finisher has no sow role |
+| F-04 | fresh herd `get_herd_status` bunk is `BUNK_OK`; `manage_markets action=weight` returns the curve weight |
+| F-05 | `manage_livestock action=sell headCount:5` sells 5 head; `manage_markets` sell recommendation includes `head` |
+| F-06 | `batch_status` reports `expectedFeedToMarketKg` via `feedForGainKg` and calibrated FCR 3.0 |
+| F-07 | Successful treat debits `costCents × treatedHead` once; under-funded treat returns `INSUFFICIENT_FUNDS` without recording |
+| F-08 | Manual `parturition` stamps `lastFarrowing*`; breed 2 days later returns `REBREEDING_TOO_SOON` with `minIntervalDays:160`; allowed after 161 days |
+| F-09 | `MANAGE_LIVESTOCK_ACTIONS` advertises routine procedures; every husbandry handler action is in `ALL_MANAGE_LIVESTOCK_ACTIONS` |
+
+## Pre-existing failures observed (out of scope)
+
+- `tests/unit/entity-readiness/animals-swine.test.ts`
+  `swine implementation — SW-02 ... sow FCR while a finisher stays at 3.0` — ratio assertion
+  fails in the current tree independently of F-01..F-09.
+- `tests/unit/engine/livestock-breeding-health.test.ts` (23 pass, 3 fail): stale vet-script
+  caller test and welfare-adjusted cull-quote expectations.
+- `tests/unit/engine/agent-readiness-v2-crossfile.test.ts` SP-4 pork curing and
+  `tests/unit/tools/w1b-livestock-tool-fixes.test.ts` `rationId` schema — out-of-scope
+  in-flight failures.
+
+## Intentional behavior changes
+
+- Raw-meat `collect` is an actionable `NO_RAW_MEAT_ON_HAND` rejection instead of
+  `INSUFFICIENT_INVENTORY`.
+- Unweighed herds with a recorded age resolve on the species growth curve; only herds with
+  neither weight nor age are refused by the weigh gate.
+- Treatments now require cash and post a `veterinary`/`cash` ledger entry.
+- Explicit `parturition` now stamps the same farrowing clock as the Night path.
+- `cohortStatus` (exposed via `manage_livestock action=batch_status`/`cohort`) now includes
+  `expectedFeedToMarketKg`.

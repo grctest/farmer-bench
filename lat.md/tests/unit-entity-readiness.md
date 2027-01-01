@@ -58,7 +58,7 @@ Covers [[tests/unit/entity-readiness/animals-layer-hen.test.ts]] with 23 tests.
 
 Verifies sheep entity-readiness — SH-01 ration forbidden feed: positive: hay + sheep-mineral is complete; hay-only keeps multiplier 1; negative: sheep fed cattle mineral-mix is not a complete ration; positive: head=8 succeeds; head=80...
 
-Covers [[tests/unit/entity-readiness/animals-sheep.test.ts]] with 23 tests.
+Covers [[tests/unit/entity-readiness/animals-sheep.test.ts]] with 35 tests.
 
 ## animals-swine
 
@@ -89,6 +89,12 @@ Covers [[tests/unit/entity-readiness/contractors-certification-auditor.test.ts]]
 Verifies contractors/crop-consultant-agronomist entity-readiness fixes: AGRO-001 positive: a second opinion clears the conflict-verification spray hold; AGRO-001 negative: forged advice args and stale replies cannot clear a real hold;...
 
 Covers [[tests/unit/entity-readiness/contractors-crop-consultant-agronomist.test.ts]] with 21 tests.
+
+## contractors-contractor-only-capacity
+
+Verifies contractor-only capacity-guard regressions: booked planting on a zero-machine farm, quote-charge parity, rate-tool schema, zero machine slots, contractor capacity readout, booking terms, bind rollback, seedUnit schema and hire cost.
+
+Covers [[tests/unit/entity-readiness/contractors-contractor-only-capacity.test.ts]] with 11 tests.
 
 ## contractors-custom-baling
 
@@ -136,13 +142,19 @@ Covers [[tests/unit/entity-readiness/contractors-custom-tillage.test.ts]] with 2
 
 Verifies CT-01 — whole acres and a safe integer locked cost: integer acres settle once with a balanced integer ledger entry; fractional acres are rejected with no booking or later ledger fault; a bare acres/rate call is refused without...
 
-Covers [[tests/unit/entity-readiness/contractors-custom-trucking.test.ts]] with 24 tests.
+Covers [[tests/unit/entity-readiness/contractors-custom-trucking.test.ts]] with 28 tests.
 
 ## contractors-equipment-dealer
 
 Verifies ED-01 / ED-05 / ED-08 financed purchase identity and underwriting: positive: a second financed purchase after a sale issues a distinct loan id and stays invariant-safe; negative: a recycled loan id is refused as...
 
 Covers [[tests/unit/entity-readiness/contractors-equipment-dealer.test.ts]] with 23 tests.
+
+## contractors-extension-bulletin
+
+Verifies the extension bulletin advice source: the owner-hour budget resets each day, accuracy bounds realized direction, the lag is delivered on its due day, and the price cap scales with the source.
+
+Covers [[tests/unit/entity-readiness/contractors-extension-bulletin.test.ts]] with 21 tests.
 
 ## contractors-farm-lender
 
@@ -215,6 +227,12 @@ Covers [[tests/unit/entity-readiness/crops-alfalfa.test.ts]] with 34 tests.
 Verifies CE-01 early-corn variety traits reach settlement: the early SKU resolves its 55% disease, 96% yield and 1150 GDD traits; planted sensitivities and GDD target carry the variety, not a neutral stand; a wrong-crop SKU, missing...
 
 Covers [[tests/unit/entity-readiness/crops-corn-early.test.ts]] with 18 tests.
+
+## crops-corn-early-report
+
+Verifies corn-early readiness findings F-01..F-08: replant trigger, unharvested marker, inherited handling profile, steeper late tiers, RMA deadline, provenance confidence, disease ordering and variety maturity.
+
+The positive and negative regressions cover replant target/deadline, the `get_crop_guide` profile alias, provenance defaulting to low, and the variety GDD clamp. Covers [[tests/unit/entity-readiness/crops-corn-early-report.test.ts]] with 16 tests.
 
 ## crops-cover-mix
 
@@ -503,3 +521,27 @@ Covers [[tests/unit/entity-readiness/workers-stockperson.test.ts]] with 14 tests
 Verifies the shared elevator queue reserves the farm's slot share, keys demand to the shared receiving band, and mirrors a farm delivery reservation.
 
 Covers [[tests/unit/entity-readiness/competitors-elevator-queue.test.ts]].
+
+## certifications-grass-fed
+
+Verifies grass-fed certification fixes: full livestock premium, reinstatement keeps records, year grace window, expiry/renewal, sale-time grazing check, observation hints and the outlet schema.
+
+Covers [[tests/unit/entity-readiness/certifications-grass-fed.test.ts]] with 29 tests.
+
+## local-csa-certification
+
+Verifies local CSA certification fixes: unit-independent value cap, outlet id gate, acres/due-day observation, suspended/expired next tools and the withheld-premium notice tool.
+
+Covers [[tests/unit/entity-readiness/local-csa-certification.test.ts]] with 9 tests.
+
+## certifications-pollinator
+
+Verifies pollinator-friendly certification fixes: state-derived habitat gate, completed-work corroboration, reinstatement record retention, observation next-tool hints and the reinstatement deadline year.
+
+Covers [[tests/unit/entity-readiness/certifications-pollinator.test.ts]] with 14 tests.
+
+## welfare-certified-implementation
+
+Verifies welfare certification fixes: whole-acreage enrolment pricing, uncapped processor premium, shared record-count rule, card next tool, expiry, duplicate evidence, direct-channel withholding, notice tools, program surface and lapse.
+
+Covers [[tests/unit/entity-readiness/welfare-certified-implementation.test.ts]] with 14 tests.

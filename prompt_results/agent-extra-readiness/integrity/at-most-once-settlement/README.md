@@ -2,7 +2,23 @@
 
 Audit of FarmBench's at-most-once ecosystem-credit settlement guarantee across the explicit settlement tool and the Night auto-settlement path. Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29 for `prompts/extra-prompts/integrity/05-at-most-once-settlement-farmer.md`.
 
-## Verdict
+## Implementation verdict (2026-12-31)
+
+**Pass (agentic end-to-end).** Every finding from the 2026-12-29 audit is implemented and verified: the public loop reaches a verified record through a completed work order, a one-season contract expires on day 365 so the Night auto-settlement fires inside a 365-day season, the settlement once-key is field-year scoped, the scoring fallback honours typed markers, and both settlement paths remain at-most-once.
+
+- Explicit settlement at-most-once: **pass**
+- Night auto-settlement in-season (day 365): **pass**
+- Public eligibility → verification → settlement loop: **pass**
+- Acreage-backed practice evidence: **pass** (`insufficient_practice_coverage` rejection)
+- Ledger reconciliation: **pass**
+
+Fresh evidence: `probes/probe-public-loop.seed1.ts` → `probes/probe-public-loop.seed1.out` and the updated `findings-and-fixes.md#Implementation status (2026-12-31)`.
+
+The original audit verdict below is preserved unchanged for the record.
+
+---
+
+## Original audit verdict (2026-12-29)
 
 **Fail (agentic end-to-end)** — the settlement guard itself passes: the explicit tool and both Night passes post cash and `other_income` once, and a duplicate attempt is rejected with `ALREADY_SETTLED`. But an AI agent cannot obtain a verified ecosystem record through the public tool surface (the practice-evidence seam rejects every completed-work-order path), and the Night auto-settlement cannot fire inside the 365-day season because every public contract ends in a later crop year. The one-time nature of the credit is implemented, but the documented loop is not reachable end to end.
 

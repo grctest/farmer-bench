@@ -1,0 +1,15 @@
+{
+  "finishedLotGrade": "artisan",
+  "finishedLotValueCents": 90561,
+  "registerPrice": 8500,
+  "sellProduct": {
+    "code": "OK",
+    "price": 8500,
+    "revenue": 93500
+  },
+  "sellDirect": {
+    "code": "OK",
+    "price": 9435,
+    "revenue": 103785
+  }
+}

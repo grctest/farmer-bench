@@ -41,3 +41,9 @@
 | Effective | Pass | Price multiplier applied once in `settledLotPriceCents` (settle_elevator) and once in the `sell_spot` quote (no double application). Basis moves the matrix. |
 | Observable | Partial | Split reads; no combined effective standing; stale zero penalty field. |
 | Settled/durable | Pass | Scores persisted under `state.reputation.counterparties`; delivery standing under `state.extendedSystems.marketSalePaths.counterpartyStanding`; both survive the tick and are bounds-checked (`clampStanding` 0..100; `adjustReputation` clamps). |
+
+---
+
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** EM-07 (`get_market_standing` publishes the blended standing rows) and EM-11 (stale zero `deliveryMissPenaltyCents` removed) are implemented and unit-test-verified; the EM-01 spill into reputation is closed by the delivery-gate fix. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

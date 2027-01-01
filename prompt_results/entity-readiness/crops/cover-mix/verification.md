@@ -81,3 +81,67 @@ The current implementation map in `lat.md/tool-catalog.md`, `tool-plumbing.md`, 
 - committed-artifact: none used as primary evidence.
 - historical: none used as primary evidence.
 - runtime-probed: none.
+
+---
+
+# Implementation verification (2026-01-01)
+
+Method: targeted unit tests and a scoped type check against the fixed tree. No full test
+suite, no golden/reference regeneration, no long sweeps.
+
+## Commands and results
+
+| Command | Result |
+| --- | --- |
+| `bun test tests/unit/entity-readiness/crops-cover-mix.test.ts` | 30 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-cover-mix-implementation.test.ts` | 23 pass, 0 fail |
+| `bun test tests/unit/engine/intercropping.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/crop-zones.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/crop-completion.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/yield-curves.test.ts` | 3 pass, 0 fail |
+| `bun test tests/published-constants.test.ts tests/unit/catalog/seed-populations.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/catalog/crop-acceptance.test.ts` | 10 pass, 0 fail |
+| `bun test tests/field-history.test.ts` | 7 pass, 0 fail |
+| `bun test tests/manure-compliance.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/tools/wave-c-regenerative.test.ts` | 2 pass (covered N credit change), 2 pre-existing fail (gridRef invariant, 5 s timeout) |
+| `bun test tests/unit/entity-readiness/crops-oats.test.ts tests/unit/agent-readiness-v6-regenerative-farmer.test.ts` | 40 pass, 3 pre-existing fail (straw lot, aeration, `FROST_RISK`) |
+| `bun test tests/unit/engine/agent-readiness-v2-crossfile.test.ts` | 12 pass, 1 pre-existing fail (SP-4 pork curing) |
+| `bunx tsc --noEmit -p tsconfig.cover-check.json` | exit 0 (touched engine/tool/catalog/test files) |
+| `bunx biome check <touched files>` | 0 errors, only pre-existing warnings |
+| `bunx lat check` | 316 pre-existing repo-wide errors; no error names the changed files; the new `cover-mix-credit` link resolves |
+
+## Regression coverage added (F1..F13)
+
+`tests/unit/entity-readiness/crops-cover-mix-implementation.test.ts`:
+
+- F1 zoned termination posts the 5,000 ¢/ac credit once and biomass-scaled N.
+- F2 failed stand pays nothing; thin stand pays less than a full stand; gate function.
+- F3 companion terminates into history + service credit; agronomy tick ramps companion forage.
+- F4 `plant_field interseed` refuses without a host crop; plants a companion with one.
+- F5 zoned `coverMix` block in `get_field_status`; termination alert in the window.
+- F6 `WATER_STRESS_KY.cover_mix` / `waterStressCropIdFor`.
+- F7 `seed_cost_cents_ac` drives the provisional seed cost; a seeded order is priced.
+- F8 mature zoned cover `harvest_field` → `UNPRICED_CROP`.
+- F9 `residueFate=removed` zeroes cover N; the tool carries the flag.
+- F10 zone fallback base temp 0 and 38 lb/ac.
+- F11 three blend components in `get_field_status`.
+- F12 cover stage ladder in the crop guide bulletin.
+- F13 watermark/memo invariant, history `nitrogenCreditLbAc`, unsellable-lot invariant.
+
+## Stale-contract tests updated (not deleted)
+
+- `tests/unit/entity-readiness/crops-cover-mix.test.ts` — full credit now asserted at full
+  biomass; `terminateZoneCover` history credit read from `nitrogenCreditLbAc`.
+- `tests/unit/engine/intercropping.test.ts` — companion forage grown before grazing/termination tests.
+- `tests/manure-compliance.test.ts`, `tests/unit/tools/wave-c-regenerative.test.ts`,
+  `tests/unit/entity-readiness/crops-oats.test.ts`,
+  `tests/unit/agent-readiness-v6-regenerative-farmer.test.ts`,
+  `tests/unit/engine/agent-readiness-v2-crossfile.test.ts` — provide grown companion forage.
+
+## Notes
+
+- The audit's `plant_field` "0 seed cost with no seed inventory" path is itself gated by
+  `INSUFFICIENT_INVENTORY` in the current tree; F7 is therefore verified through the
+  published catalog cost and the provisional-cost helper rather than a zero-inventory order.
+- `docs/reference/tools/field-work*.json` is stale for the new `terminate_crop`
+  `residueFate` schema; regenerate with `bun run docs:tools` when convenient.

@@ -70,3 +70,34 @@ Result: 17 pass, 5 fail. The failures are recorded in [findings-and-fixes.md](fi
 The existing `probes/probe-value-added.seed1.ts` was left untouched. It decommissions the built line before processing, so its process step returns `NOT_FOUND`; it is not used for the runtime results above. The executed probe is `probes-current/probe-value-added.seed1.ts`.
 
 No source, tests, catalogs, config or `lat.md/` files were modified by this audit.
+
+## Implementation verification (2026-12-31)
+
+Commands executed against the fixed tree (targeted only; no full-suite/build runs):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/value-added-processing.test.ts tests/unit/processing-fixes-idempotence.test.ts` | **17 pass, 0 fail** (incl. new "every published line clears variable cost and a raw-input floor" and "invariants reject malformed batches") |
+| `bun test tests/unit/tools/wave-a-value-added.test.ts tests/unit/agent-sales-readiness-v2-value-added.test.ts` | **8 pass, 0 fail** (new regression file covers F-02/F-03/F-04/F-05/F-06/F-07/F-10) |
+| `bun test tests/unit/processing-fixes-gates.test.ts` | **10 pass, 2 fail** — the two failures are the graded-potato direct-sale fixture (`UNIT_MISMATCH`: kg lot on a `cwt` channel), unrelated to this report |
+| `bun test tests/unit/engine/outlet-parity-direct.test.ts` | **5 pass, 0 fail** (butter register quote now 14,985 on `direct_csa`) |
+| `bun test tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` | **17 pass, 0 fail** (flower finished goods unchanged) |
+| `bun run prompt_results/agent-sales-readiness-v2/41-value-added-goods-farmer/probes-current/probe-value-added.seed1.ts` | exit 0; transcript saved to `probes-current/probe-value-added.seed1.impl.out` |
+| `bun run prompt_results/agent-sales-readiness-v2/41-value-added-goods-farmer/probes-current/probe-grade.seed1.ts` | exit 0; transcript saved to `probes-current/probe-grade.seed1.impl.out` |
+| `bunx biome check <touched files>` | 0 errors, 11 pre-existing warnings (noShadow) |
+| `lat check` | 272 pre-existing repo-wide errors; no new errors on the added `marketing-channels.md` / `crop-operations.md` / `crops.md` sections |
+
+Fresh probe highlights (`probe-value-added.seed1.impl.out`):
+
+- `PROBE process-batch`: `code: OK`, 100 kg in → 11 kg out, `costCents: 87000`, `outputValueCents: 91189`, `grade: artisan`, `ignoredArgs: ["grade","priceCentsPerKg"]`.
+- `PROBE readouts`: `observationSaleableLotIds: ["VAL-LOT-…"]`, `observationFinishedLotVisible: true`, `finishedOnlyRow.basePriceCentsPerUnit: 8500`.
+- `PROBE sell-product-in-date`: `OK`, `priceCentsPerKg: 8500`, `revenueCents: 93500`, `buyerStanding 50 → 52`, `ignoredArgs` echoes caller price args.
+- `PROBE sell-direct-in-date`: `OK`, `priceCentsPerUnit: 9435`, `revenueCents: 20757`, `cashDelta: 20753`.
+- `PROBE expired-path`: `expiredSellProductCode: EXPIRED_PRODUCT`, `expiredSellDirectCode: EXPIRED_PRODUCT`, `expiredDirectData.enablingTool: dispose_expired_finished_good`, `expiredDirectData.reason` present, `cashDeltaFromExpiredAttempts: 0`, `disposeBeforeNightCode: OK`.
+- `PROBE quarantine`: `processCode: UNSOUND_LOT`.
+
+`probe-grade.seed1.impl.out`: finished lot `grade: artisan` (was `sample`), `sellProduct` 8,500, `sellDirect` 9,435.
+
+Line economics after recalibration (`PROCESSING_LINES`): cheese +65, butter +122.5, canning +420, freezing +825, curing +1,070, bouquet +2,804, wreath +1,645, dried_flowers +1,260 cents per input kg before raw input.
+
+No golden/reference artifacts were regenerated.

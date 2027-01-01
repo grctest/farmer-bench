@@ -63,6 +63,14 @@ sell a positive-quantity graded lot.
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Functional.** A no-line `bench=hand` grading path exists, the bench economics are net-positive
+  at the published reference bunch price, and the margin is published by
+  `get_postharvest_status`.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **partially functional** — grading works once the line is bought; there is no zero-capital

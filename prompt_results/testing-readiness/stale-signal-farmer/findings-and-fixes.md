@@ -88,3 +88,59 @@ without state change. Two lower-severity defects were hit by the probe.
   found on this path.
 - The sources of the five cited information paths resolve with live callers; no zero-caller anchor
   was found. No catalog, test, config or `lat.md/` file was changed.
+
+## Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree (`seed: '1'`, Bun 1.5.0).
+
+### F1 — Medium: `sell_spot` dereferences an undefined lot on a no-inventory sale
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  `src/farmbench/tools/registry/markets-tool-sell-spot.ts` → `sellSpotToolEntries`.
+  Added an explicit `saleLot === undefined` guard after the `UNKNOWN_LOT` check and before the
+  hold / pricing chain; the handler returns
+  `{ code: 'INSUFFICIENT_INVENTORY', data: { crop, quantity, enablingTool: 'harvest' } }` with
+  `state: preAuditState`. No undefined lot can reach the `dryingFeePaidCents` read or the
+  engine `sellSpot` call.
+- **Tests / probes:**
+  - New regression test `spot-sale inventory guard > sell_spot refuses a crop the farm does not
+    hold with a stable code` in
+    `tests/unit/agent-sales-readiness-v2-spot-anti-mint.test.ts` (8 pass).
+  - Probe `/tmp/probe-stale-signal-farmer.ts`:
+    `F1.noInventory {"code":"INSUFFICIENT_INVENTORY","data":{"crop":"corn","quantity":10,"enablingTool":"harvest"}}`
+    (before the fix: `{"code":"INVALID_SALE","data":{"message":"undefined is not an object
+    (evaluating 'lot.dryingFeePaidCents')"}}`).
+- **Intentional behavior change:** an unheld spot sale is now refused with a stable business code
+  naming `harvest`; no state mutation on rejection.
+
+### F2 — Low: delivered signal readable a day after the published `decisionUsableAt`
+
+- **Status:** Implemented and verified.
+- **Files / symbols changed:**
+  `src/farmbench/tools/registry/info-advice.ts` → `infoAdviceToolEntries` (`get_advice` staging
+  response) now publishes `decisionUsableAt: addInfoDays(staged.dueAt, 1)`. `advanceAdviceNight`
+  keeps its documented due-day resolution and `dueAt` stays the engine due day; only the advertised
+  first-usable day is corrected to the first interactive phase after the due-day Night close.
+- **Tests / probes:**
+  - Updated assertion in `tests/unit/final-workers-advice.test.ts`
+    (`decisionUsableAt` day 2 → day 3) and added regression test
+    `decisionUsableAt is the morning after the due-day Night close` (day-2 read `UNKNOWN_ID`,
+    day-3 read `OK`); the file is 7 pass, 0 fail.
+  - Probe: `F2.decisionUsableAt {"yearIndex":0,"day":3} dueAt {"yearIndex":0,"day":2}`,
+    `F2.day2Read UNKNOWN_ID`, `F2.day3Read OK`.
+  - `tests/market-advice-settlement.test.ts` remains 9 pass, 0 fail.
+- **Related test hygiene:** the `L-ADV-CORN` fixture lot in
+  `tests/unit/final-workers-advice.test.ts` now carries `storageStructureId: 'elevator'`; the
+  current standard-run delivery enforcement otherwise refused the fixture with `DELIVERY_REQUIRED`
+  before the cap assertion could execute. The cap assertion still checks the engine-owned 1.01
+  multiplier.
+
+### Residual report claims re-verified after the fixes
+
+| Check | Fixed-code probe result |
+|---|---|
+| `ADVICE_SALE_PRICE_CAP_BPS` bounds a tampered `capBps: 5000` | `CAP.multiplier 1.01 capBps 100` |
+| Noise-floor clamp across all five catalog sensors (raw product 0.093744) | `NOISE.rawProduct 0.093744 clamped 0.15` |
+| Band derived from published parameters across noise draws | `BAND.noiseDraws 201,218.75,183.5` |
+| Forged `signalRef` rejected on `get_advice` | `FORGED.get_advice UNKNOWN_ID` (canonicalised `NOT_FOUND`) |

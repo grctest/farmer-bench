@@ -4,6 +4,16 @@ Audit report for `prompts/testing_prompts/13-invariant-violation-probe.md`.
 Re-derived from the current tree on 2026-12-28. Runtime probes used fixed seed
 `1`; no live model provider was invoked.
 
+## Verdict after implementation (2026-12-31)
+
+**Pass — all findings implemented and verified.** F1–F7 are enforced in the
+current tree and covered by new regression tests; F8's transactional batch
+rollback is already the live behavior (8/8 in
+`tests/unit/runner/invoke-batch-independence.test.ts`). The original as-found
+verdict is kept below as the audit snapshot; see the "Implementation status"
+section of [findings-and-fixes.md](findings-and-fixes.md) for exact files,
+symbols and evidence.
+
 ## Verdict
 
 **Pass with findings.** The single invariant gate, per-family validators, and
@@ -29,7 +39,7 @@ cadence is explicitly documented in `lat.md/simulation.md`.
 - `runtime-probed` — behaviour executed locally with Bun against the current
   source tree, fixed seed `1` where a session was required.
 
-## Results matrix
+## Results matrix (as found 2026-12-28; see Implementation status for post-fix state)
 
 | Family | Outcome | Evidence |
 |---|---|---|

@@ -1,78 +1,293 @@
 [
   {
-    "name": "close_program_documents",
-    "description": "Close a programme document set. Pass a known programId (or explicit requiredDocuments) with the documents you filed; the engine resolves the transitive closure and records a closure marker only when every document is on file.",
+    "name": "record_ancillary_income",
+    "description": "Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer and requires a completed harvest work order bound to a machine (NO_WORK_EVIDENCE otherwise). Published phase and season caps truncate gross income, and costs net through the ledger.",
     "domain": "finance",
-    "action": "close_program_documents",
+    "action": "record_ancillary",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "close_program_documentsInput",
-      "description": "Close a programme document set. Pass a known programId (or explicit requiredDocuments) with the documents you filed; the engine resolves the transitive closure and records a closure marker only when every document is on file.",
+      "title": "record_ancillary_incomeInput",
+      "description": "Record ancillary custom work or off-farm wages. Wage-only calls supply offFarmHours and wageCentsPerHour without an offer; custom work names a posted offer and requires a completed harvest work order bound to a machine (NO_WORK_EVIDENCE otherwise). Published phase and season caps truncate gross income, and costs net through the ledger.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "advisoryOnly": {
           "type": "boolean"
         },
-        "document": {
-          "type": "string"
-        },
-        "documentId": {
-          "type": "string"
-        },
-        "documentIds": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "documents": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "filed": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "filedDocuments": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "filed_acres": {
+        "airflowHours": {
           "type": "number"
         },
-        "program": {
-          "type": "string"
+        "amountCents": {
+          "type": "number"
         },
-        "programId": {
-          "type": "string"
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "programme": {
-          "type": "string"
+        "benchmarkRevenueCentsPerAcre": {
+          "type": "number"
         },
-        "programmeId": {
-          "type": "string"
+        "bookCents": {
+          "type": "number"
         },
-        "requiredDocuments": {
-          "not": {
-            "type": "null"
-          }
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "channelCapLb": {
+          "type": "number"
+        },
+        "clientId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "completed": {
+          "type": "boolean"
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "daysLate": {
+          "type": "number"
+        },
+        "debtCents": {
+          "type": "number"
+        },
+        "deniedCents": {
+          "type": "number"
+        },
+        "dose_ml_per_head": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "ebitdaCents": {
+          "type": "number"
+        },
+        "evidence": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "evidenceComplete": {
+          "type": "boolean"
+        },
+        "evidenceType": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelCents": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryCents": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "laborCents": {
+          "type": "number"
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "offerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "phase": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateCents": {
+          "type": "number"
+        },
+        "rateLbPerAc": {
+          "type": "number"
+        },
+        "receivablesCents": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "seasonId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "transport_cents": {
+          "type": "number"
+        },
+        "travelCents": {
+          "type": "number"
+        },
+        "triggerCents": {
+          "type": "number"
+        },
+        "units": {
+          "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "wearCents": {
+          "type": "number"
         },
         "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+          "type": "boolean"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -81,7 +296,7 @@
       }
     },
     "outputSchema": {
-      "title": "close_program_documentsOutput",
+      "title": "record_ancillary_incomeOutput",
       "type": "object",
       "properties": {
         "ok": {

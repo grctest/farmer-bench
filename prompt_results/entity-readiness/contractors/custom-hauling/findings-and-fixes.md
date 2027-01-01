@@ -126,3 +126,66 @@ No source, test, catalog, configuration or `lat.md/` file was modified.
 - **Positive regression:** a malformed booking with `endDay < startDay` or `weekIndex` outside 0..52 fails `assertStateInvariants`.
 - **Negative regression:** a valid booked hauling row from `hire_contractor` passes invariants.
 
+
+---
+
+## Implementation status
+
+All findings below were re-checked against the current tree and are **Implemented and verified**. No finding is Blocked. Prior audit evidence above is preserved unchanged.
+
+### F-01 — `CONTRACTOR_SERVICES` is not exported (Low)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/machinery.ts` (`CONTRACTOR_SERVICES` re-exported from `CONTRACTOR_SERVICE_IDS`).
+- **Evidence:** `tests/unit/entity-readiness/contractors-custom-hauling.test.ts` / `tests/unit/entity-readiness/contractors-custom-combine-harvest.test.ts` CH-08 asserts `CONTRACTOR_SERVICES` equals `CONTRACTOR_SERVICE_IDS`.
+
+### F-02 — Booking gate ignores the NPC arena contractor share (High)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/contractor-capacity.ts` (`bookContractor` accepts `npcBookedSharePct`, `contractorContext`), `src/farmbench/tools/registry/machinery/hire-contractor.ts` (booking spreads `contractorContext` into `bookContractor`).
+- **Evidence:** new test `CH-23..CH-28 > booking gate enforces the published NPC-arena capacity`; `postfix` probe shows the same capacity across read surfaces.
+
+### F-03 — Displayed quote and charged rate use different capacity bases (High)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/contractor-capacity.ts` (`contractorPriceRemainingPct`, `contractorPriceRateCents`; `bookContractor` charges `contractorPriceRateCents`), `src/farmbench/tools/registry/machinery.ts` (`contractorMarketView`), `src/farmbench/tools/registry/foundation.ts` (`sharedMarketReport`).
+- **Evidence:** new test `advertised market quote equals the charged booking rate after standing moves`; `probe-hauling-postfix.ts` discovery agreement.
+
+### F-04 — `get_shared_market` publishes a different hauling capacity/price (Medium)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/foundation.ts` (`sharedMarketReport` uses `contractorContext`/`contractorAdjustedRemainingPct`/`contractorPriceRateCents`).
+- **Evidence:** new test `shared market and contractor market agree on all eight hauling weeks`; `probe-hauling-postfix.ts` `discovery.agree = true`.
+
+### F-05 — Observation booking capacity uses a different basis (Medium)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/observe-views.ts` (`contractorBookings` row uses `contractorContext`).
+- **Evidence:** new test `observation booking capacity matches the observation market quote`.
+
+### F-06 — `endDay` can overhang the 9-week booking horizon (Medium)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/machinery/hire-contractor.ts` (end-week horizon check, default end-day clamp).
+- **Evidence:** new test `an endDay past the booking horizon is refused without scheduling`; `probe-hauling-postfix.ts` `horizon.endDayOverhang.code = CONTRACTOR_UNAVAILABLE`.
+- **Intentional behavior change:** a booking window that starts inside the horizon and ends beyond it is now refused with `CONTRACTOR_UNAVAILABLE` and `horizonEndWeek` instead of being persisted.
+
+### F-07 — 8-week quote surface vs 9-week-ahead booking scan (Low)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/machinery/hire-contractor.ts`, `src/farmbench/engine/contractor-capacity.ts` (`bookContractor` scan length 9), `lat.md/tests/unit-root.md`.
+- **Evidence:** `tests/contractor-quote.test.ts` updated to assert the nine-week booking horizon over the eight-week published surface; `contractors-custom-tillage.test.ts` CT-10 and `contractors-custom-combine-harvest.test.ts` CH-09 updated; `probe-hauling-postfix.ts` ninth week accepted (`weekIndex: 8`).
+- **Intentional behavior change:** `horizonEndWeek` is now `currentWeek + 9`, and start weeks up to `currentWeek + 8` are bookable while the published quote surface remains eight weeks.
+
+### F-08 — No hauling-specific observation alert (Medium)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/observe-alerts.ts` (`contractorBookingAlerts` hauling/trucking branch; `scheduledDeadline` enabling tool).
+- **Evidence:** new test `a hauling booking raises an alert naming delivery tools and penalty`; `probe-hauling-postfix.ts` alert `contractor:hauling:<id>` with `enablingTool: haul_load`.
+
+### F-09 — Immediate hauling hire requires lot fields despite no movement (Low)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/tools/registry/machinery/hire-contractor.ts` (lot/bushels optional for recorded-only hauling/trucking; optional recorded intent echoed only when supplied).
+- **Evidence:** new tests `an immediate recorded-only hauling hire needs no grain lot` and `a supplied lot on a recorded-only hire still moves nothing`; `probe-hauling-postfix.ts` `immediateCode = OK`, `recordedOnly = true`.
+
+### F-10 — Late-year quote scans keep the old year index (Low)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/contractor-capacity.ts` (`contractorWeekQuote` normalizes `yearIndex * 52 + weekIndex`).
+- **Evidence:** new test `late-year quote scan normalizes week 52 to next year week 0`; `probe-hauling-postfix.ts` `yearRollover.agree = true`.
+
+### F-11 — Contractor-booking invariant documentation and validation drift (Low)
+- **Status:** Implemented and verified.
+- **Files/symbols:** `src/farmbench/engine/state/invariants-extra.ts` (`assertScheduledItems` id comment and `contractorSpec`/`effectKind` validation).
+- **Evidence:** new test `invariants reject malformed contractor booking windows`.

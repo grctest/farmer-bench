@@ -436,7 +436,6 @@ async function loadCompareSide(
           ? {}
           : {
               catalogHash: run.meta.catalogHash,
-              ...(run.meta.seed === undefined ? {} : { seed: run.meta.seed }),
             }),
         days: byDay.size,
       },
@@ -665,7 +664,10 @@ export function createRunRoutes(context: ServerContext) {
             ...(typeof entry.stateHash === 'string' &&
             entry.stateHash.length > 0
               ? { stateHash: entry.stateHash }
-              : { hashUnavailableReason: 'the stored snapshot has no state hash' }),
+              : {
+                  hashUnavailableReason:
+                    'the stored snapshot has no state hash',
+                }),
           }));
           const replay: ReplayPage = {
             frames,
@@ -1047,7 +1049,9 @@ export function createRunRoutes(context: ServerContext) {
             | undefined;
           if (latest !== null) {
             try {
-              assertStateInvariants(latest);
+              assertStateInvariants(latest, {
+                grainHandling: context.catalog.grainHandling,
+              });
               stateInvariants = { ok: true, basis: 'latest-snapshot' };
             } catch (error) {
               stateInvariants = {
@@ -1082,7 +1086,7 @@ export function createRunRoutes(context: ServerContext) {
     .post(
       '/api/runs/:runRef/mismatch-report',
       async ({ request, params }: RouteContext) => {
-        const { identity, directory, store } = await openRun(
+        const { identity, store } = await openRun(
           context,
           routeParam(params, 'runRef'),
         );
@@ -1117,7 +1121,13 @@ export function createRunRoutes(context: ServerContext) {
             ...(detail === undefined ? {} : { detail }),
             reportedAt: new Date().toISOString(),
           };
-          const reportDir = join(directory, 'mismatch-reports');
+          const reportDir = join(
+            context.dataDir,
+            'mismatch-reports',
+            identity.provider,
+            identity.modelKey,
+            identity.runId,
+          );
           await mkdir(reportDir, { recursive: true });
           await writeFile(
             join(reportDir, `${receiptId}.json`),

@@ -12,34 +12,52 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "section": {
+          "type": "string",
+          "enum": [
+            "plans",
+            "commitments",
+            "hypotheses",
+            "watch",
+            "beliefs",
+            "lessons",
+            "notes"
+          ],
+          "maxLength": 65536
+        },
+        "entry_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 65536
+        },
+        "archive": {
+          "type": "boolean"
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "recall"
+          ],
+          "maxLength": 65536
+        },
+        "refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536
+          },
+          "minItems": 1,
+          "maxItems": 256
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
         },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
         "limit": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+          "maximum": 200
         }
       }
     },
@@ -80,97 +98,45 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "patch": {
+          "type": "object"
         },
-        "animal_id": {
-          "type": "string"
+        "confirm_delete": {
+          "type": "boolean"
         },
-        "collateralValueCents": {
-          "type": "number"
+        "section": {
+          "type": "string",
+          "enum": [
+            "plans",
+            "commitments",
+            "hypotheses",
+            "watch",
+            "beliefs",
+            "lessons",
+            "notes"
+          ],
+          "maxLength": 65536
         },
-        "collateral_value_cents": {
-          "type": "number"
+        "value": {
+          "type": "string",
+          "maxLength": 4000
         },
-        "colony_id": {
-          "type": "string"
+        "deleteSection": {
+          "type": "string",
+          "enum": [
+            "plans",
+            "commitments",
+            "hypotheses",
+            "watch",
+            "beliefs",
+            "lessons",
+            "notes"
+          ],
+          "maxLength": 65536
         },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "scratchpad": {
+          "type": "string",
+          "maxLength": 4000
         }
       }
     },

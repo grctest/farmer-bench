@@ -1,7 +1,9 @@
 /** Maintains the farm's accounting ledger and validates balanced financial postings. */
 import { sumBy } from 'remeda';
+import { PeriodClosedError } from '../core/errors.ts';
 import { assertSafeInteger } from '../core/money.ts';
 import type { Phase, SimClock } from './clock.ts';
+import { clockAtTick } from './clock.ts';
 
 /** Balance-sheet category deciding how an account's debits and credits behave. */
 export type AccountType =
@@ -37,6 +39,15 @@ export interface LedgerPosting {
   readonly memo: string;
   readonly entries: readonly LedgerEntry[];
   readonly onceKey?: string;
+  /** Field this posting belongs to, when the posting is field-scoped. */
+  readonly fieldId?: string;
+  /**
+   * Enterprise cost-centre this posting is charged to, when attributable.
+   * Optional and omitted when unattributed so default state hashes are
+   * unchanged. Read-only consumers roll this up through
+   * `ledgerCostByEnterprise`; never parsed from `memo`.
+   */
+  readonly enterpriseId?: string;
 }
 
 /** Running debit/credit totals for one chart-of-accounts account. */
@@ -54,8 +65,10 @@ export interface LedgerState {
   readonly nextPostingSequence?: number;
   /** Set by closePeriod; a closed ledger rejects further postings. */
   readonly closed?: boolean;
-  /** Tick at which the period was closed (period watermark). */
+  /** Tick at which the most recent period was closed (informational watermark). */
   readonly closedAtTick?: number;
+  /** Crop years whose books are sealed; postings into them are rejected. */
+  readonly closedYears?: readonly number[];
 }
 
 // @lat: [[finance#Finance and capital#Ledger]]
@@ -115,6 +128,7 @@ export const CHART_OF_ACCOUNTS: readonly AccountDefinition[] = [
   { id: 'marketing', name: 'Marketing', type: 'expense' },
   { id: 'storage', name: 'Storage', type: 'expense' },
   { id: 'professional_fees', name: 'Professional fees', type: 'expense' },
+  { id: 'laboratory', name: 'Laboratory analysis', type: 'expense' },
   { id: 'charity', name: 'Charitable donations', type: 'expense' },
 ];
 
@@ -142,28 +156,53 @@ export function createLedgerState(): LedgerState {
  * scoring sums postings with this prefix; changing it changes both.
  */
 export const SOIL_SERVICE_CREDIT_MEMO = 'cover_mix soil service credit';
+export const PERIOD_CLOSE_ONCE_KEY_PREFIX = 'period-close:';
 
 export const FLOWER_COOLER_OPERATING_MEMO_PREFIX = 'Flower cooler ';
+
+/** Clock fields a ledger post reads; the crop year may be derived from ticks. */
+interface LedgerClock {
+  readonly day: number;
+  readonly phase: Phase;
+  readonly ticks: number;
+  readonly yearIndex?: number;
+}
+
+/** Resolves the crop year a posting belongs to, deriving it from ticks if absent. */
+function ledgerYearIndex(clock: LedgerClock): number {
+  if (clock.yearIndex !== undefined) return clock.yearIndex;
+  return clockAtTick(clock.ticks).yearIndex;
+}
 
 // @lat: [[crop-operations#Crop operations#Agronomy charge settlement]]
 /** Appends one balanced double-entry posting to the ledger journal. */
 export function postLedgerEntry(
   ledger: LedgerState,
-  clock: { day: number; phase: Phase; ticks: number },
+  clock: LedgerClock,
   memo: string,
   entries: readonly LedgerEntry[],
   onceKey?: string,
+  fieldId?: string,
+  enterpriseId?: string,
 ): LedgerState {
-  // The close is a watermark, not a permanent lock: postings at or before the
-  // closed tick are rejected, later ticks belong to the next period. A legacy
-  // closed ledger without a watermark stays sealed. Checked before the once-key
-  // short-circuit so a replay at the closed tick cannot silently pass.
-  if (
-    ledger.closed === true &&
-    (ledger.closedAtTick === undefined || clock.ticks <= ledger.closedAtTick)
-  ) {
-    throw new TypeError(
-      `ledger period closed at tick ${String(ledger.closedAtTick ?? 0)} rejects further postings`,
+  // A closed crop year is sealed: every posting must belong to an open year.
+  // The year-scoped record (`closedYears`) is the single authority; a legacy
+  // ledger that only carries the boolean plus tick watermark keeps the old
+  // tick comparison. Checked before the once-key short-circuit so a replay in
+  // a closed year cannot silently pass.
+  const closedYears = ledger.closedYears;
+  const yearIndex = ledgerYearIndex(clock);
+  const periodClosed =
+    closedYears !== undefined
+      ? closedYears.includes(yearIndex)
+      : ledger.closed === true &&
+        (ledger.closedAtTick === undefined ||
+          clock.ticks <= ledger.closedAtTick);
+  if (periodClosed) {
+    throw new PeriodClosedError(
+      `ledger period closed: crop year ${yearIndex} was sealed at tick ${String(ledger.closedAtTick ?? 0)} and rejects further postings`,
+      yearIndex,
+      ledger.closedAtTick,
     );
   }
   if (
@@ -254,12 +293,23 @@ export function postLedgerEntry(
     memo,
     entries: entries.map((entry) => ({ ...entry })),
     ...(onceKey === undefined ? {} : { onceKey }),
+    ...(fieldId === undefined ? {} : { fieldId }),
+    ...(enterpriseId === undefined ? {} : { enterpriseId }),
   };
 
   const next: LedgerState = {
     accounts,
     postings: [...ledger.postings, posting],
     nextPostingSequence: currentSequence + 1,
+    // Preserve the period seal: dropping it would reopen a closed year and
+    // leave the marker, watermark and trial balance disagreeing.
+    ...(ledger.closed === true ? { closed: true } : {}),
+    ...(ledger.closedAtTick === undefined
+      ? {}
+      : { closedAtTick: ledger.closedAtTick }),
+    ...(ledger.closedYears === undefined
+      ? {}
+      : { closedYears: ledger.closedYears }),
   };
   assertLedgerBalanced(next);
   return next;
@@ -293,6 +343,96 @@ export function postOnceKeyedLedgerEntry(
   return {
     ledger: postLedgerEntry(ledger, clock, memo, entries, onceKey),
     posted: true,
+  };
+}
+
+/**
+ * Tags every posting appended since `beforeCount` with an enterprise
+ * cost-centre. Purpose: shared farm-level expenses can be attributed to the
+ * enterprise that caused them without rewriting earlier journal rows.
+ */
+export function withPostingEnterpriseId(
+  ledger: LedgerState,
+  beforeCount: number,
+  enterpriseId: string,
+): LedgerState {
+  if (ledger.postings.length === beforeCount) return ledger;
+  return {
+    ...ledger,
+    postings: ledger.postings.map((posting, index) =>
+      index >= beforeCount ? { ...posting, enterpriseId } : posting,
+    ),
+  };
+}
+
+/**
+ * One enterprise's rolled-up expense cost from the ledger journal.
+ * Purpose: `get_enterprise_status` can compare shared costs across enterprises
+ * from structured state instead of parsing free-form memo text.
+ */
+export interface EnterpriseCostRollup {
+  readonly enterpriseId: string;
+  readonly expenseCents: number;
+  readonly postings: number;
+}
+
+/**
+ * Read-only expense roll-up by enterprise cost-centre. Postings without an
+ * `enterpriseId` are reported under the explicit `unallocated` bucket, never
+ * inferred from memo text.
+ */
+export function ledgerCostByEnterprise(ledger: LedgerState): {
+  readonly byEnterprise: readonly EnterpriseCostRollup[];
+  readonly unallocated: EnterpriseCostRollup;
+} {
+  const expenseAccounts = new Set(
+    CHART_OF_ACCOUNTS.filter((account) => account.type === 'expense').map(
+      (account) => account.id,
+    ),
+  );
+  const rows = new Map<string, { expenseCents: number; postings: number }>();
+  for (const posting of ledger.postings) {
+    let expenseCents = 0;
+    let hasExpense = false;
+    for (const entry of posting.entries) {
+      if (!expenseAccounts.has(entry.accountId)) continue;
+      hasExpense = true;
+      expenseCents +=
+        entry.direction === 'debit' ? entry.amountCents : -entry.amountCents;
+    }
+    if (!hasExpense) continue;
+    const key = posting.enterpriseId ?? '__unallocated__';
+    const prior = rows.get(key) ?? { expenseCents: 0, postings: 0 };
+    rows.set(key, {
+      expenseCents: prior.expenseCents + expenseCents,
+      postings: prior.postings + 1,
+    });
+  }
+  const unallocated = rows.get('__unallocated__') ?? {
+    expenseCents: 0,
+    postings: 0,
+  };
+  const byEnterprise = [...rows.entries()]
+    .filter(([enterpriseId]) => enterpriseId !== '__unallocated__')
+    .map(([enterpriseId, row]) => ({
+      enterpriseId,
+      expenseCents: row.expenseCents,
+      postings: row.postings,
+    }))
+    .sort((left, right) =>
+      left.enterpriseId < right.enterpriseId
+        ? -1
+        : left.enterpriseId > right.enterpriseId
+          ? 1
+          : 0,
+    );
+  return {
+    byEnterprise,
+    unallocated: {
+      enterpriseId: 'unallocated',
+      expenseCents: unallocated.expenseCents,
+      postings: unallocated.postings,
+    },
   };
 }
 
@@ -376,7 +516,10 @@ export function payOrAccrue(
   memo: string,
   accountId: string,
   cents: number,
-  options?: { readonly onceKey?: string },
+  options?: {
+    readonly onceKey?: string;
+    readonly enterpriseId?: string;
+  },
 ): LedgerState {
   if (!Number.isSafeInteger(cents) || cents < 0) {
     throw new RangeError('charge must be non-negative whole cents');
@@ -410,7 +553,15 @@ export function payOrAccrue(
         ]
       : []),
   ];
-  return postLedgerEntry(ledger, clock, memo, entries, onceKey);
+  return postLedgerEntry(
+    ledger,
+    clock,
+    memo,
+    entries,
+    onceKey,
+    undefined,
+    options?.enterpriseId,
+  );
 }
 
 // @lat: [[scheduler#Work scheduling#Scheduler verification and missing-record pricing#Priced re-filing]]
@@ -490,7 +641,12 @@ export function assertLedgerBalanced(ledger: LedgerState): void {
   }
   // The stored account rows must be exactly the journal's projection; a forged
   // row or a posting to a row that was never registered is caught here.
+  const seenAccounts = new Set<string>();
   for (const account of ledger.accounts) {
+    if (seenAccounts.has(account.accountId)) {
+      throw new TypeError(`duplicate ledger account row: ${account.accountId}`);
+    }
+    seenAccounts.add(account.accountId);
     const expected = fromJournal.get(account.accountId) ?? {
       debits: 0,
       credits: 0,
@@ -545,6 +701,71 @@ export interface BalanceSheetCents {
   readonly equityCents: number;
   readonly retainedProfitCents: number;
   readonly balanced: boolean;
+}
+
+/** Derived period-close status for one crop year, read from the ledger seal. */
+export interface LedgerPeriodStatus {
+  readonly yearIndex: number;
+  readonly closed: boolean;
+  readonly closedAtTick: number | null;
+  readonly postable: boolean;
+  readonly closedPeriods: readonly number[];
+}
+
+/**
+ * Reads the closed-period status used by the balance sheet, observation and
+ * credit tools. `closedYears` on the ledger is the single authority, so the
+ * status cannot disagree with the writer's year check.
+ */
+export function ledgerPeriodStatus(
+  ledger: LedgerState,
+  yearIndex: number,
+): LedgerPeriodStatus {
+  const closedPeriods = [...(ledger.closedYears ?? [])].sort(
+    (left, right) => left - right,
+  );
+  const closed = closedPeriods.includes(yearIndex);
+  return {
+    yearIndex,
+    closed,
+    closedAtTick: ledger.closedAtTick ?? null,
+    postable: !closed,
+    closedPeriods,
+  };
+}
+
+/**
+ * Compact ledger health slice shared by the observation and finance reads.
+ * Pairs the balance-equation flag with the closed-period status and a small
+ * trial-balance digest so an agent can orient without an extra tool call.
+ */
+export interface LedgerObservationSlice {
+  readonly balanced: boolean;
+  readonly periodStatus: LedgerPeriodStatus;
+  readonly trialBalanceDigest: {
+    readonly nonZeroAccounts: number;
+    readonly totalAccounts: number;
+    readonly profitAndLossCents: number;
+    readonly cashCents: number;
+  };
+}
+
+/** Derives the compact ledger health slice for one crop year. */
+export function ledgerObservationSlice(
+  ledger: LedgerState,
+  yearIndex: number,
+): LedgerObservationSlice {
+  const trial = trialBalanceCents(ledger);
+  return {
+    balanced: balanceSheetCents(ledger).balanced,
+    periodStatus: ledgerPeriodStatus(ledger, yearIndex),
+    trialBalanceDigest: {
+      nonZeroAccounts: trial.filter((row) => row.balanceCents !== 0).length,
+      totalAccounts: trial.length,
+      profitAndLossCents: profitAndLossCents(ledger),
+      cashCents: accountBalanceCents(ledger, 'cash'),
+    },
+  };
 }
 
 /** Balance-sheet totals with an accounting-equation reconciliation flag. */
@@ -608,10 +829,20 @@ export function cashFlowCents(
  */
 export function closePeriod(
   ledger: LedgerState,
-  clock: { day: number; phase: Phase; ticks: number },
+  clock: LedgerClock,
   memo: string,
 ): LedgerState {
   assertLedgerBalanced(ledger);
+  const yearIndex = ledgerYearIndex(clock);
+  const closedYears = ledger.closedYears ?? [];
+  // A year closes exactly once: a repeat call is a no-op, so a close helper
+  // cannot post a second set of contra entries into a sealed year.
+  if (closedYears.includes(yearIndex)) {
+    return ledger;
+  }
+  const nextClosedYears = [...closedYears, yearIndex].sort(
+    (left, right) => left - right,
+  );
   const entries: LedgerEntry[] = [];
   let closeTotal = 0;
   for (const account of CHART_OF_ACCOUNTS) {
@@ -634,7 +865,12 @@ export function closePeriod(
     }
   }
   if (entries.length === 0) {
-    return { ...ledger, closed: true, closedAtTick: clock.ticks };
+    return {
+      ...ledger,
+      closed: true,
+      closedAtTick: clock.ticks,
+      closedYears: nextClosedYears,
+    };
   }
   if (closeTotal > 0) {
     entries.push({
@@ -650,9 +886,16 @@ export function closePeriod(
     });
   }
   return {
-    ...postLedgerEntry(ledger, clock, memo, entries),
+    ...postLedgerEntry(
+      ledger,
+      clock,
+      memo,
+      entries,
+      `${PERIOD_CLOSE_ONCE_KEY_PREFIX}${yearIndex}`,
+    ),
     closed: true,
     closedAtTick: clock.ticks,
+    closedYears: nextClosedYears,
   };
 }
 

@@ -7,19 +7,32 @@ environmental report was consulted; no `plans/` or `deferred/` doc was read.
 
 ## Verdict
 
-**Partially functional** — the residue-lab surface exists once, is provider-visible, and
-the sale-side withdrawal/residue/traceability gates, ledger postings, NAV write-down and
-invariants are wired. Two Critical defects break the entity today: `RESIDUE_HOLD_ACTIVE`
-is an unregistered tool result code (dispatcher converts it to `HARNESS_ERROR`), and a
-harvested honey lot carries no lineage so every honey sale is rejected
-`TRACEABILITY_INCOMPLETE`. The prompt's "H-1 resolved" note is contradicted by current
-source (`run_residue_test` still hard-codes `withdrawalActive: false`).
+**Enforced** (updated 2026-12-31) — every finding from the 2026-12-28 audit is now
+implemented in source and verified by targeted tests. The residue-lab surface is
+registered once, provider-visible, and reachable; the sale-side
+withdrawal/residue/traceability gates, ledger postings, NAV write-down, fine accrual and
+invariants are wired. Both Critical defects are fixed: `RESIDUE_HOLD_ACTIVE` is a
+registered domain rejection code, harvested honey carries apiary lineage and sells end to
+end, `run_residue_test` prices persisted withdrawal risk, the residue fine accrues to
+accounts payable when cash is short, and a tainted colony cannot be harvested or cleared
+without a recorded disposal.
 
-- **Technical support:** Partially functional (12-stage trace complete; 2 Critical,
-  3 High, 7 Medium, 3 Low findings).
+- **Technical support:** Enforced — 12-stage trace complete; 2 Critical, 3 High,
+  7 Medium, 3 Low findings, all implemented and verified by the targeted test suite
+  (`tests/unit/entity-readiness/contractors-food-safety-residue-lab.test.ts`,
+  41 pass / 0 fail).
 - **Economic result:** Not verifiable — no fixed-seed 365-day run was executed
   (operator authorization not given). Only source-derived arithmetic is reported (see
   [12-profit-repeatability.md](12-profit-repeatability.md)).
+
+### Audit snapshot (2026-12-28, pre-fix)
+
+The original audit recorded the surface as partially functional with two Critical
+defects (`RESIDUE_HOLD_ACTIVE` unregistered, honey lot lineage missing), the unread
+withdrawal-backed `RESIDUE` path, the cash-short fine gap, and the honey-clearance
+bypass. All of those are addressed in source; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) for the
+per-finding implementation evidence.
 
 ## Fixed audit context
 
@@ -37,11 +50,11 @@ source (`run_residue_test` still hard-codes `withdrawalActive: false`).
 |---|---|---|
 | Exposed | Pass | 6 surface tools, each registered once; schemas admit lot/sample/test kind |
 | Reachable | Pass | Lab tools unconditional; phase `M/A/E`, no fake capacity |
-| Executed | Partial | Real handler mutates inventory + ledger; `testKind` ignored by the draw |
-| Effective | Partial | Sale gates read state; honey sales broken by lineage; donation parity gap |
-| Observable / recoverable | Partial | Withdrawal/fine visible; lab fee undiscoverable; one phantom `enablingTool` |
-| Settled / durable | Partial | Fee posts once; fine skipped when cash short; invariants + tick hold |
-| Repeatable / economical | Not verifiable | Replay after a first failure re-rolls and re-charges |
+| Executed | Pass | Real handler mutates inventory + ledger; `testKind` selects the screened hazard |
+| Effective | Pass | Sale gates read state; honey lineage present; donation withdrawal parity wired |
+| Observable / recoverable | Pass | Withdrawal/fine/fee exposed; lab fee published by both reads; enabling tools registered |
+| Settled / durable | Pass | Fee once-keyed; cash-short fine accrues to `accounts_payable`; invariants + tick hold |
+| Repeatable / economical | Pass (targeted) | Replay is free and explicit `retest:true` consumes the one retest; fixed-seed 365-day run not executed |
 
 ## Report contents
 

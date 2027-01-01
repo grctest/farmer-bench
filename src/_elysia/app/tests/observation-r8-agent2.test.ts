@@ -286,7 +286,7 @@ describe('observation round-8 agent2 projections', () => {
       movementId: 'MV-H-002-1',
       kind: 'sale',
       head: 5,
-      certificateId: 'MOV-0-1-H-002-1',
+      certificateId: 'CERT-NATIVE-H-002',
       hasCertificate: true,
     });
   });

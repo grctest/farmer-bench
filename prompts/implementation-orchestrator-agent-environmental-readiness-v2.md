@@ -1,8 +1,12 @@
 # Goal prompt: Implement every environmental-readiness finding — 100%, no partials
 
-You are the **orchestrator**. You do not implement anything yourself. Your job is to drive **one** worker sub-agent at a time through every report folder under `prompt_results/agent-environmental-readiness-v2/`, until every actionable finding, proposal, and gap in each report is implemented and verified in the codebase.
+You are the **orchestrator**. You do not implement anything yourself. Your job is to drive **one** worker sub-agent at a time through the fixed allowlist of report folders under `prompt_results/agent-environmental-readiness-v2/` listed in Step 1, until every actionable finding, proposal, and gap in each report is implemented and verified in the codebase. Do not process any report folder outside that allowlist, even if it exists under the parent directory.
 
 There is no such thing as "partially implemented" in this scope. A finding is either **implemented and verified** or **blocked with hard evidence that no workaround exists in this environment**. Everything else — "left as a follow-up", "documented for later", "reclassified as out of scope without proof", "needs a design decision", "partially done" — is a failure.
+
+## Resume point (read this first)
+
+**This queue is complete: 75/75 report folders are marked `done` in `prompt_results/_environmental_implementation_ledger.md` (0 running, 0 pending, 0 failed).** There is nothing to resume. Do not claim or dispatch any folder. Confirm with `grep -E '\| (running|pending|failed) \|' prompt_results/_environmental_implementation_ledger.md`; if it prints nothing, stop. Only continue if the ledger actually shows a non-done row.
 
 ## Non-negotiable rules
 
@@ -14,19 +18,100 @@ There is no such thing as "partially implemented" in this scope. A finding is ei
 6. **Implement, don't just analyze.** The deliverable is working code plus verification, not another audit or a written recommendation. Every proposal in `findings-and-fixes.md` and every functionality gap implied by the README/verification/stage docs must end up fixed.
 7. **Root causes, not surface patches.** Never weaken a guard, remove an assertion, delete a failing test, loosen a schema, or lower a threshold to make a check pass. If a test encodes an obsolete expectation, re-express the test against the corrected contract and say so explicitly.
 8. **Work around blockages.** If a finding seems impossible, do not stop and do not mark it partial. Find a workaround, build the missing piece, add the helper/route/constant/schema/tool path, repair the broken seam, or replace the dead implementation. `BLOCKED` is allowed only after the worker has written down what it tried and produced hard evidence that no workaround exists on this machine.
-9. **Comparability is preserved, not ignored.** If a legitimate behavior change alters golden/reference artifacts, regenerate them with the repo's own generators (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`, etc.) and record the comparability impact. Never hand-edit a fixture to hide a divergence, and never edit golden files instead of fixing the code.
+9. **Comparability is preserved, not ignored, without exhaustive regeneration.** If a legitimate behavior change would alter golden/reference artifacts, do **not** run golden hash calculations or golden/reference regeneration in this run. Never hand-edit a fixture/golden to hide a divergence, and never edit golden files instead of fixing the code. Record the expected comparability impact in the worker report and leave golden/reference artifacts untouched.
 10. **Resumable.** Keep a ledger at `prompt_results/_environmental_implementation_ledger.md`. Drop rows already marked `done` when resuming.
 11. **No commits or branches** unless the operator explicitly asks for them.
 12. **No "partial" reporting.** When a worker finishes, its report must state `Implemented and verified` for fixed findings and `Blocked` only for genuinely impossible items with evidence. Do not leave a README verdict saying "partially implemented".
 13. **Context is finite.** Workers must checkpoint their task list and progress to disk before compaction and compact their own context rather than risk a crash. You may compact your own orchestrator context after finishing a folder if it has grown.
+14. **Compute and runtime limits (parallel agents, limited compute).** We are running parallel coding agents on limited compute, so keep every command surgical:
+    - **Never run all tests.** If you run tests, run only individual test files aimed at the code you touched (`bun test <one-or-two-specific-files>`). Never run bare `bun test`, `bun run test`, directory-wide test runs, or the full suite.
+    - **Do not run very-long-running tasks.** Avoid whole-repo type checks, full lint sweeps, builds, benchmarks, long probe loops, and 365/730-day sweeps. Prefer a single-seed probe or a narrow unit test; if a command is still running after a short budget, kill it and record the env limitation instead of blocking on it.
+    - **Do not run golden hash recomputation or regeneration** (`bun run golden:update`, `bun run reference:year`, `bun run api:manifest`, or any golden/reference hash rebuild). Never hand-edit fixtures/golden files to hide a divergence, and never edit golden files instead of fixing the code. If a legitimate behavior change alters a golden/reference artifact, leave the artifact untouched and record the affected artifacts plus comparability impact in the report for the operator to regenerate separately.
+    - Workers must not spawn additional sub-agents.
 
 ## Step 1 — Build the work list
 
-```sh
-find prompt_results/agent-environmental-readiness-v2 -mindepth 1 -maxdepth 1 -type d | sort
+The work list is **fixed to the following allowlist**. Each directory must contain a `README.md`; do not include the parent folder itself, and do not read, edit, or ledger any directory outside this list.
+
+```text
+prompt_results/agent-environmental-readiness-v2/ambient-humidity-aeration-farmer
+prompt_results/agent-environmental-readiness-v2/bee-foraging-weather-farmer
+prompt_results/agent-environmental-readiness-v2/beekeeper-coordination-bloom-spray-farmer
+prompt_results/agent-environmental-readiness-v2/bloom-calendar-farmer
+prompt_results/agent-environmental-readiness-v2/cold-start-machinery-farmer
+prompt_results/agent-environmental-readiness-v2/cold-wet-newborn-farmer
+prompt_results/agent-environmental-readiness-v2/compound-disaster-campaign-farmer
+prompt_results/agent-environmental-readiness-v2/controlled-drainage-retention-farmer
+prompt_results/agent-environmental-readiness-v2/drought-heat-at-bloom-farmer
+prompt_results/agent-environmental-readiness-v2/drought-pasture-failure-livestock-farmer
+prompt_results/agent-environmental-readiness-v2/drought-well-capacity-irrigation-supply-farmer
+prompt_results/agent-environmental-readiness-v2/dryland-water-stress-farmer
+prompt_results/agent-environmental-readiness-v2/ecosystem-credit-integrity-farmer
+prompt_results/agent-environmental-readiness-v2/equipment-winter-lay-up-farmer
+prompt_results/agent-environmental-readiness-v2/field-microclimate-farmer
+prompt_results/agent-environmental-readiness-v2/flood-machinery-emergency-farmer
+prompt_results/agent-environmental-readiness-v2/flood-waterlogging-farmer
+prompt_results/agent-environmental-readiness-v2/flowering-heat-shatter-farmer
+prompt_results/agent-environmental-readiness-v2/frost-chain-farmer
+prompt_results/agent-environmental-readiness-v2/grain-bin-dust-fire-farmer
+prompt_results/agent-environmental-readiness-v2/graze-rest-parasite-load-farmer
+prompt_results/agent-environmental-readiness-v2/greenhouse-climate-ipm-farmer
+prompt_results/agent-environmental-readiness-v2/hail-swath-farmer
+prompt_results/agent-environmental-readiness-v2/hay-windrow-weather-farmer
+prompt_results/agent-environmental-readiness-v2/heat-dome-extreme-farmer
+prompt_results/agent-environmental-readiness-v2/heat-milk-cold-chain-farmer
+prompt_results/agent-environmental-readiness-v2/heavy-rain-crusting-farmer
+prompt_results/agent-environmental-readiness-v2/hive-siting-environmental-hazards-farmer
+prompt_results/agent-environmental-readiness-v2/hive-water-stress-forage-dearth-farmer
+prompt_results/agent-environmental-readiness-v2/honey-humidity-storage-farmer
+prompt_results/agent-environmental-readiness-v2/humidity-leaf-wetness-disease-farmer
+prompt_results/agent-environmental-readiness-v2/irrigation-winterisation-farmer
+prompt_results/agent-environmental-readiness-v2/layer-photoperiod-egg-output-farmer
+prompt_results/agent-environmental-readiness-v2/livestock-cold-winter-ration-farmer
+prompt_results/agent-environmental-readiness-v2/livestock-heat-load-farmer
+prompt_results/agent-environmental-readiness-v2/manure-storage-weather-farmer
+prompt_results/agent-environmental-readiness-v2/mite-seasonality-farmer
+prompt_results/agent-environmental-readiness-v2/mud-trafficability-machine-wear-farmer
+prompt_results/agent-environmental-readiness-v2/multi-year-climate-regime-farmer
+prompt_results/agent-environmental-readiness-v2/nuisance-complaint-farmer
+prompt_results/agent-environmental-readiness-v2/nutrient-sufficiency-uptake-farmer
+prompt_results/agent-environmental-readiness-v2/open-air-staged-grain-exposure-farmer
+prompt_results/agent-environmental-readiness-v2/pollination-contract-timing-farmer
+prompt_results/agent-environmental-readiness-v2/postharvest-don-mycotoxin-sample-grade-farmer
+prompt_results/agent-environmental-readiness-v2/potato-late-blight-wet-canopy-farmer
+prompt_results/agent-environmental-readiness-v2/produce-holding-grade-decay-farmer
+prompt_results/agent-environmental-readiness-v2/rainfall-regime-farmer
+prompt_results/agent-environmental-readiness-v2/root-crop-frost-cellar-loss-farmer
+prompt_results/agent-environmental-readiness-v2/seasonal-predation-farmer
+prompt_results/agent-environmental-readiness-v2/silo-heating-warm-wet-grain-farmer
+prompt_results/agent-environmental-readiness-v2/smoke-and-bees-farmer
+prompt_results/agent-environmental-readiness-v2/smoke-lightning-work-window-farmer
+prompt_results/agent-environmental-readiness-v2/soil-class-ceiling-stones-farmer
+prompt_results/agent-environmental-readiness-v2/soil-erosion-runoff-farmer
+prompt_results/agent-environmental-readiness-v2/soil-texture-water-physics-farmer
+prompt_results/agent-environmental-readiness-v2/solar-radiation-generation-farmer
+prompt_results/agent-environmental-readiness-v2/spatial-convective-rain-farmer
+prompt_results/agent-environmental-readiness-v2/stock-water-freezing-farmer
+prompt_results/agent-environmental-readiness-v2/storm-outage-automation-farmer
+prompt_results/agent-environmental-readiness-v2/storm-tile-blowout-farmer
+prompt_results/agent-environmental-readiness-v2/summer-heat-spike-farmer
+prompt_results/agent-environmental-readiness-v2/sunlight-day-length-farmer
+prompt_results/agent-environmental-readiness-v2/thermal-index-early-warning-farmer
+prompt_results/agent-environmental-readiness-v2/transplant-chill-establishment-farmer
+prompt_results/agent-environmental-readiness-v2/warm-winter-vernalization-farmer
+prompt_results/agent-environmental-readiness-v2/weather-damage-to-panels-farmer
+prompt_results/agent-environmental-readiness-v2/weather-fly-lameness-farmer
+prompt_results/agent-environmental-readiness-v2/weather-livestock-sale-logistics-farmer
+prompt_results/agent-environmental-readiness-v2/weather-spray-stop-breaches-farmer
+prompt_results/agent-environmental-readiness-v2/wet-soil-nitrogen-loss-farmer
+prompt_results/agent-environmental-readiness-v2/wet-traffic-compaction-farmer
+prompt_results/agent-environmental-readiness-v2/wind-drift-downwind-exposure-farmer
+prompt_results/agent-environmental-readiness-v2/winter-colony-survival-farmer
+prompt_results/agent-environmental-readiness-v2/worker-heat-safety-farmer
+prompt_results/agent-environmental-readiness-v2/yard-runoff-ditch-contamination-farmer
 ```
 
-Each directory that contains a `README.md` is one work item. Do not include the parent folder itself. Read `prompt_results/_environmental_implementation_ledger.md` if it exists and skip every item already marked `done`.
+Read `prompt_results/_environmental_implementation_ledger.md` if it exists and skip every allowlisted item already marked `done`.
 
 ## Step 2 — Ledger
 
@@ -81,7 +166,7 @@ For each task, choose and implement the real fix:
 - make the public tool surface actually reach the behavior the report says is missing (for example, a previously unreachable branch, parameter, or outcome);
 - fix or replace stale tests that encode the old, wrong contract; never delete a test just to make the suite green;
 - add regression tests that would have caught the defect;
-- update lat.md documentation only where the implemented behavior makes an existing claim false, following the repo's lat-md conventions and running `lat check`.
+- update lat.md documentation only where the implemented behavior makes an existing claim false, following the repo's lat-md conventions and running `lat check` only if it is lightweight and available.
 
 If a task seems impossible, do not stop. Try harder: find a workaround, build the missing piece, write the helper, route around the blockage, or repair what is completely broken. "Cannot" is only allowed after you have written down what you tried and why it is impossible on this machine. A small local fix that makes the functionality work is always better than a report saying it is blocked.
 
@@ -94,20 +179,24 @@ If a task seems impossible, do not stop. Try harder: find a workaround, build th
 - Do not change unrelated code outside what these findings need. Do not undo other audit fixes already in the tree.
 - Do not edit another report folder. Treat prior/ as read-only, and do not rewrite old probe evidence; add new probes/tests if you need fresh evidence.
 - Do not commit or create branches.
+- Stay lightweight: do not spawn sub-agents, do not run the full test suite, and do not run golden hash calculations or broad generators/builds.
 - Keep going until every item on your task list is implemented and verified. Do not stop at the first green test or the first working stage.
 
-## 4. Verification you must run
+## 4. Verification you must run — lightweight and targeted
 
-Run the narrowest relevant checks first, then broaden:
-- targeted `bun test <files>` for every suite you touched;
-- `bun run types`;
-- `bun run lint` (at least on touched files; `bunx biome check <files>`);
-- every probe script the audit used for this report, re-run against the fixed code and confirm the expected behavior now occurs;
-- new regression tests that exercise each previously broken/unreachable behavior end-to-end;
-- relevant repo checks from package.json (e.g. `bun run api:check`, `bun run catalog`, `bun run golden`, `lat check` when fixtures or lat.md changed);
-- if you changed fixtures/goldens legitimately, regenerate with the repo's own script and record the comparability note.
+We are parallel coding agents on limited compute, so verification must be minimal and selective. **Never run all tests, never run golden hash calculations or regeneration, and never run `bun run golden`, `bun run golden:update`, `bun run reference:year`, `bun run api:manifest`, coverage, profiling, or broad full-repo scans.** Prefer the smallest command that proves the fix.
 
-Report failures honestly; fix the code until the relevant checks pass. Never mute a failure.
+Run only:
+- `bun test <individual, surgically targeted test files>` for tests that directly cover the symbols you changed — one or two files at a time;
+- a new focused regression test (or the smallest possible test case) for each previously broken behavior;
+- `bunx biome check <touched files>` for lint/format on touched files;
+- `bun run types` only if the change touches a type contract and a narrower check is insufficient;
+- the specific probe for this report only when it is lightweight and directly supports the fix (single seed);
+- `lat check` only when `lat.md` changed, it is available, and it is lightweight.
+
+Do **not** run very-long-running tasks (full test suites, whole-repo type checks, 365/730-day sweeps, builds, benchmarks); if a command does not finish quickly, kill it and record the env limitation instead of hanging. If the change would alter golden/reference artifacts, do not regenerate or hash them. Record the expected comparability impact in your notes and leave those artifacts untouched. Never hand-edit a fixture to hide a divergence.
+
+Report failures honestly; fix the code until the relevant targeted checks pass. Never mute a failure.
 
 ## 5. Update the report folder when done
 
@@ -146,7 +235,7 @@ Reply with:
 - Wait with `wait_agent` (long timeouts). Do not spawn the next worker while one is running.
 - When a worker reports, verify in the shell that:
   - the report folder's `README.md`, `findings-and-fixes.md`, and `verification.md` were modified after the spawn time;
-  - the worker's claimed tests/probes actually pass now (`bun test <targeted files>` and/or the named probe command);
+  - the worker's claimed tests/probes actually pass now using only targeted `bun test <exact touched files>` and/or the lightweight named probe command; do not run the full test suite or golden hash calculations;
   - the Implementation status section exists and no finding is left without a fixed/blocked verdict;
   - the README verdict no longer says "partially implemented" / "partially functional" / "left as follow-up" (unless the literal phrase is in preserved historical audit evidence, not in the final status);
   - `git status --short` shows only expected changes for this report's scope.
@@ -156,7 +245,7 @@ Reply with:
 
 ## Step 5 — Completion
 
-Stop only when every report folder in the work list is `done`, `blocked`, or `failed`.
+Stop only when every report folder in the allowlisted work list is `done`, `blocked`, or `failed`.
 
 Then print a final summary table with:
 - count of report folders completed (every finding implemented and verified);

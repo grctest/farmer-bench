@@ -63,3 +63,9 @@ pass and asserts that only the worked zone changed or burned.
 **Live at zone scale, unproven at year scale and unobservable to the agent.** The guarantee is real
 in state mutation; no fixed-seed year artifact or tool surface lets the agent confirm it.
 
+**Post-implementation (2026-12-31): fixed for observability and zone-settlement evidence.**
+`get_work_orders` publishes `workedFraction`/`coverageRuns`, zone reads publish `qDay`/`burn`/
+`sprayDamage`/application logs, and the new regression suite asserts mask-aware settlement and
+zone-scoped manure. The committed 365-day reference artifact remains unchanged (no partial-coverage
+signal), so year-scale evidence is still limited to short fixed-seed probes.
+

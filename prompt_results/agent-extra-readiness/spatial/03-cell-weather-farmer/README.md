@@ -5,12 +5,40 @@ Lens: is the live per-cell weather path (`cellDelta` → `cellWeatherInputs` →
 
 ## Verdict
 
-**Partially ready — the per-cell weather path is live and deterministic, but settlement collapses it to a zone/field mean and the agent cannot observe per-cell weather.**
+**Ready (post-implementation, 2026-12-31) — the per-cell weather path is live, observable and reaches settlement; every finding in this audit was implemented and verified by `tests/unit/engine/cell-weather-settlement.test.ts`.**
 
-- **Works.** `updateDirtyChunks` calls `cellDelta` inline on every dirty cell and feeds `cellWeatherInputs` into `waterCellTick` (moisture), per-cell GDD and thermal quality, and the physical-quality hail debit; `qDay` closes at Night and reaches harvest yield through `gridQualityFactorFor`; `hailSwathForDay` is a deterministic contiguous band; the `GRID_LOD_DOWNGRADE` notice is visible to the agent in the observation feed.
-- **Broken / missing for an agent.** The per-cell temperature delta never feeds frost stress or zoned crop development; the per-cell GDD accumulator has no reader; the per-cell hail swath is a different geometry from the field swath that actually kills a stand; and the grid/zone rollup averages column-varying weather across full-width zone strips so every zone settles to the same `qDay` (probe 3: Z-01 == Z-02 == 0.946549; probe 4: swath-centre cell 0.916 → zone factor 0.942).
-- **Observability gap.** `get_grid_status` exposes only `qDayByZone` from the *last tick* stats (which are reset to `{}`/`fieldQDay: 1` on every M/A/E tick), never `nutrientQByZone`, never per-cell weather; `get_observation` has no grid block at all. Only the LOD notice is surfaced.
-- **Drift is consumer-only above 1.5× label.** `driftExposure01` is consumed via `driftRetention` in `sprayDepositCell` (`grid-tick.ts:1153`), but at label rate the damage is 0 with or without drift (probe 4); wind speed itself never affects `driftExposure01`.
+The original audit's double-check (kept for provenance): the per-cell weather
+path was live and deterministic, but settlement collapsed it to a zone/field
+mean and the agent could not observe per-cell weather. After the fixes:
+
+- **Per-cell weather reaches settlement.** `closeNightChunks` publishes
+  `qDayMinByZone`/`qDayMaxByZone` and a bounded per-zone `weatherByZone`
+  summary; `gridQualityFactorFor`/`gridHarvestQualityFactorFor` fold the
+  within-zone spatial severity in, so a hail band crossing every full-width
+  zone no longer averages to factor 1 (and the wet-excess debit makes a wet day
+  settle distinct cell `qDay` values).
+- **Observability gap closed.** `get_grid_status` now prefers the settled
+  `state.gridQuality` seam over morning tick placeholders and returns
+  `nutrientQByZone`, per-zone weather summary and quality distribution;
+  `get_observation` carries a compact `grid` block (`qDay`, `qDayByZone`,
+  `qDayMin/MaxByZone`, `nutrientQByZone`, `weatherByZone`, `cellM`,
+  `lodDegraded`, `lastNightClosed`).
+- **Thermal and hail.** The cell temperature delta now feeds the frost side of
+  thermal quality; the grid physical debit and the field/zone kill gate share
+  one hail swath authority (`hailSwathIntensityForField` over
+  `hailSwathForDay`).
+- **Drift priced at label rate.** `driftExposure01` scales with wind speed
+  (calm air drifts nothing) and debits management quality through
+  `DRIFT_QUALITY_DEBIT`, not only through over-label tissue damage.
+- **Docs match the tick.** `lat.md/spatial-realism.md`, `lat.md/weather.md`
+  and `lat.md/spatial-internals.md` describe the actual default-tick layer
+  writes, the drift pricing seam and the single swath authority.
+- **Works.** `updateDirtyChunks` calls `cellDelta` inline on every dirty cell
+  and feeds `cellWeatherInputs` into `waterCellTick` (moisture), per-cell GDD
+  and thermal quality, and the physical-quality hail debit; `qDay` closes at
+  Night and reaches harvest yield through `gridQualityFactorFor`;
+  `hailSwathForDay` is a deterministic contiguous band; the
+  `GRID_LOD_DOWNGRADE` notice is visible to the agent in the observation feed.
 
 ## Evidence classes
 

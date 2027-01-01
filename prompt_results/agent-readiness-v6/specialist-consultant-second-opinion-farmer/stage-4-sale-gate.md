@@ -76,3 +76,7 @@ when no contract consult exists and `contractReviewBlock` returns `null`.
 pins this behaviour. F111-07 records this as a design/intent mismatch, not a
 regression in the gated outlets.
 
+
+---
+
+**Post-remediation status (2026-12-31): Fully functional.** The open findings recorded above are implemented and verified; see the *Implementation status* section in [findings-and-fixes.md](findings-and-fixes.md) and the re-verification in [verification.md](verification.md).

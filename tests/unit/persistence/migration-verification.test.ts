@@ -19,10 +19,15 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   assertMigrationSequence,
+  latestSchemaVersion,
   MIGRATIONS,
 } from '../../../src/farmbench/persistence/migrations.ts';
 import { PersistedDataError } from '../../../src/farmbench/persistence/persisted-json.ts';
 import { openRunStore } from '../../../src/farmbench/persistence/run-store.ts';
+import {
+  readLatestSnapshotImpl,
+  writeSnapshotImpl,
+} from '../../../src/farmbench/persistence/snapshot-storage.ts';
 
 const catalog = await loadCatalogBundle();
 const baseState = buildStartingState(catalog);
@@ -393,6 +398,44 @@ describe('row hashes after migration', () => {
 
 // @lat: [[unit-persistence#Persistence unit tests#migration verification]]
 describe('schema version gate ordering', () => {
+  test('snapshot row helpers re-check the schema version per call', () => {
+    const dir = tempDir('per-call-gate');
+    const dbPath = join(dir, 'run.sqlite');
+    try {
+      createLegacyStore(dbPath, 4, fixtureState);
+      const legacy = new Database(dbPath);
+      try {
+        expect(() => readLatestSnapshotImpl(legacy, RUN_ID)).toThrow(
+          /must be migrated to \d+ before reading a snapshot/,
+        );
+        expect(() => writeSnapshotImpl(legacy, RUN_ID, fixtureState)).toThrow(
+          /must be migrated to \d+ before writing a snapshot/,
+        );
+      } finally {
+        legacy.close();
+      }
+      const futurePath = join(dir, 'future.sqlite');
+      const future = new Database(futurePath, { create: true });
+      try {
+        future.exec('PRAGMA user_version = 999');
+        expect(() => readLatestSnapshotImpl(future, RUN_ID)).toThrow(
+          /newer than supported schema/,
+        );
+        expect(() => writeSnapshotImpl(future, RUN_ID, fixtureState)).toThrow(
+          /newer than supported schema/,
+        );
+      } finally {
+        future.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('latestSchemaVersion matches the last migration entry', () => {
+    expect(latestSchemaVersion()).toBe(MIGRATIONS.at(-1)?.version ?? 0);
+  });
+
   test('a future-version store is rejected before any pragma mutates it', () => {
     const dir = tempDir('future-pragma');
     const dbPath = join(dir, 'run.sqlite');

@@ -211,3 +211,35 @@ clearing on `advanced`). That records the day the discarded note was live.
   `reflectionEligible` stayed `false`), matching
   `src/farmbench/runner/reflection.ts#recordMemoryWriteActivity`.
 - No source, test, catalog or `lat.md` files were modified by this audit.
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree. Post-fix probe
+outputs are recorded under `probes/post-fix/` (original audit outputs remain
+untouched in `probes/`).
+
+| Finding | Severity | Status | Files & symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/tools/registry/memory.ts#memoryToolEntries` — explicit `get_memory.inputSchema` with `section` (enum `MEMORY_SECTIONS`), `entry_id`, `archive`, `action: 'recall'`, `refs`, `cursor` (>=0), `limit` (1..200). Boundary honours these via `AUDITED_TOOL_ARG_KEYS.get_memory` in `src/farmbench/tools/input-schema-fallbacks.ts`. | `tests/unit/tools/memory.test.ts` → `memory tool dispatcher contract > get_memory reaches archive pages, filters, ref recall and larger limits` (pass). `probes/post-fix/probe-01-archive-recall-and-patch.seed1.out`: `getMemoryArchive`, `getMemoryArchiveSection`, `getMemoryArchiveEntryId`, `getMemorySection`, `getMemoryRecall`, `getMemoryLimit50` all `OK`. `probes/post-fix/probe-02-archive-overflow.seed1.out`: `dispatcherArchiveRead.code === "OK"`, `overflowCount: 4`. |
+| F2 | Critical | Implemented and verified | `src/farmbench/tools/registry/memory.ts#memoryToolEntries` — explicit `update_memory.inputSchema` with `patch`, `confirm_delete`, `section` (enum), `value` (maxLength `MEMORY_SECTION_CHARACTER_LIMIT`), `deleteSection` (enum), `scratchpad` (maxLength `MEMORY_SCRATCHPAD_CHARACTER_LIMIT`). | `tests/unit/tools/memory.test.ts` → `memory tool dispatcher contract > update_memory reaches scratchpad, deleteSection and confirm_delete` (pass: scratchpad OK, deleteSection OK, bulk delete `CONFIRM_REQUIRED` then `confirm_delete: true` → `OK`). `probes/post-fix/probe-01`: `updateMemoryDeleteSectionOnly`, `updateMemoryScratchpadOnly`, `updateMemoryStructuredConfirmDelete` all `OK`; `probes/post-fix/probe-05-confirm-delete-deadend.seed1.out` shows the confirmation completing. |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/memory.ts#readMemory` — unpaginated summary drops the `archive` array and returns `archiveLength` plus `archiveOverflowCount` when present. | `tests/unit/tools/memory.test.ts` → `get_memory tool > default read omits the archive and reports its length` and `memory tool dispatcher contract > default get_memory omits the archive and reports its length` (pass). `probes/post-fix/probe-02`: `dispatcherDefaultRead.includesWholeArchive === false`, archive still reachable via `archive: true`. |
+| F4 | Low | Implemented and verified | `lat.md/agent-memory.md#Scratchpad lifecycle` names `advance_one_day` (internal `end_day` trigger) and the night-close/reflection-close paths; `src/farmbench/runner/phase-advance.ts#advanceSessionPhase` doc comment clarifies that `triggerTool === 'end_day'` is the full-day cascade, not the reflection-only tool. | `lat check` emits no error naming `agent-memory`; `probes/post-fix/probe-03-scratchpad-lifecycle.seed1.out` still shows `end_day` outside reflection → `NOT_IN_REFLECTION`, and `advance_one_day` clears the scratchpad. |
+| F5 | Low | Implemented and verified | `src/farmbench/runner/phase-advance.ts#clearRunScratchpad` accepts a `stamp`; `advanceSessionPhase` passes the pre-advance `completedClock`; `persistReflectionResolution` stamps the reflection day. | `tests/unit/runner/memory-scratchpad.test.ts` (all 3 tests pass, archive `archivedAt.day === 1` for day-1 notes). `probes/post-fix/probe-03`: `advanceOneDaySession.archive[0].archivedAt.day === 1` and `reflectionClose.archive[0].archivedAt.day === 1`. |
+
+### Intentional behavior changes
+
+- `get_memory` with no query no longer returns the full `archive` array; callers
+  read it through `get_memory { archive: true }`. The summary reports
+  `archiveLength` (and `archiveOverflowCount` when overflow exists).
+- `get_memory` advertises and accepts `limit` up to 200 (previously capped at 25
+  by the generated fallback schema).
+- `get_memory`/`update_memory` now expose closed, typed input schemas to
+  providers; malformed values (unknown sections, over-cap strings) are rejected
+  at the validation boundary with `VALIDATION_ERROR`.
+- Scratchpad archive stamps record the day the note was live (pre-advance clock
+  for `advance_one_day`, reflection day for reflection close) instead of the
+  post-clear day.
+- `tests/unit/runner/memory-scratchpad.test.ts` round-limit test now loops to
+  `MAX_REFLECTION_ROUNDS` instead of assuming the old 3-round cap.

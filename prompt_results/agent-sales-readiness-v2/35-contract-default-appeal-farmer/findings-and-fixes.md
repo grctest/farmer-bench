@@ -101,3 +101,40 @@ Every finding cites a file/symbol with its live-caller chain or a probe observat
 
 - Evidence class: `runtime-probed` + `source-verified`.
 - Verdict: **blocked** — the default/appeal mechanic is real code, but no live path reaches it, and three of its entry/exit surfaces break (unregistered blacklist code, pruned observation, coin-flip appeal).
+
+---
+
+## Implementation status (2026-12-31)
+
+Re-derived against the current tree after implementation. Every finding is
+implemented and verified; nothing is left open. The original 2026-12-29 audit
+sections above are kept intact.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified (live writer already landed in tree; re-verified) | `src/farmbench/engine/marketing-contracts.ts` — `BUYER_DEFAULT_SOLVENCY_STANDING`, `buyerSolvencyFailed`, `settleDueForwardContracts` (existing writer retained) | New test `tests/unit/engine/contract-default-appeal-regression.test.ts` › "a sub-solvency buyer defaults with no injected marker and takes the haircut" (pass); `v6-coop-hedging-farmer.test.ts` M-03 (pass) |
+| F-02 | High | Implemented and verified (`BUYER_BLACKLISTED` already registered in tree; re-verified) | `src/farmbench/tools/tool-codes.ts` — `BUYER_BLACKLISTED`; `src/farmbench/engine/marketing-contracts.ts#signForwardContract` | New test "signing as the blacklisted buyer is refused with a registered code" (pass, code `BUYER_BLACKLISTED`, not `HARNESS_ERROR`) |
+| F-03 | High | Implemented and verified (budget raised and `contracts` in `SALES_SLICE_FLOOR`; re-verified) | `src/farmbench/engine/observe-views-slices.ts` — `SALES_SLICE_CHAR_BUDGET` 10,000, `SALES_SLICE_FLOOR` includes `contracts` | New test "the budgeted observation keeps the contracts slice when a default exists" (pass); probe `observationDefaultContractsPruned: false` |
+| F-04 | High | Implemented | `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default`: removed day/phase-seeded `uniform` draw; evidence now decides deterministically, `reviewDraw` removed | New test "an admissible appeal is granted deterministically on consecutive days" (pass; day 21 and day 22 both `granted: true`); updated stale assertion in `tests/unit/engine/p0-contracts-integrity.test.ts`; probe `appealGrantedDay: 21` (no denial day) |
+| F-05 | Medium | Implemented | `src/farmbench/engine/marketing-contracts.ts`: `settleDueForwardContracts` writes default reputation through `standingKeyForBuyer`; `restoreDefaultReputation` resolves the standing key; `src/farmbench/tools/registry/market-channels.ts#clearReputationViolations` resolves the standing key | New test "default reputation lands on the standing key the reader consults" (pass); probe `defaultStanding.reputationScore` drops to 26 after the default and returns to 51 after the grant |
+| F-06 | Medium | Implemented | `src/farmbench/engine/state/community-state.ts` — `CounterpartyReputationState.defaultPenaltyPoints`; `src/farmbench/engine/reputation.ts#recordDefaultReputation` records the hit; `src/farmbench/engine/marketing-contracts.ts#restoreDefaultReputation` restores the recorded hit exactly; `APPEAL_REPUTATION_RESTORATION_POINTS` fallback 25 | New test "a granted appeal restores exactly the recorded default penalty" (pass, pre-default score returned, no over-restore) |
+| F-07 | Medium | Implemented | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` settles due collections before the `market.contracts === undefined` guard and drops the dead `recovery = 0` collection-booking branch (permanent 50% write-off); `src/farmbench/engine/observe-views.ts#buyerTerms` publishes `buyerDefaultHaircutPct`, `buyerDefaultCollectionDelayDays`, `buyerDefaultCollectionRecoveryPct` | New test "scheduled collections settle even without a contracts bucket" (pass, 4,000c posted and row removed); existing haircut/delay tests pass; probe `scheduledCollections: []` + `BUYER_DEFAULT_WRITE_OFF` |
+| F-08 | Medium | Implemented | `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default` accepts `getBuyerStanding(state, buyer).blacklisted` (list or score band); granted appeal recomputes standing and lifts the band | New test "a score-band blacklist reaches the appeal gate and a grant lifts it" (pass); probe `bandAppealCode: "APPEAL_DENIED"` (no longer `VALIDATION_ERROR "buyer is not blacklisted"`) |
+| F-09 | Medium | Implemented | `src/farmbench/engine/marketing-contracts.ts#appealEvidenceSatisfied` requires the buyer's own `buyer_default:<contractId>` marker on one of that buyer's contracts; safety-inspection / force-majeure fallback removed; observation `appealEvidenceReady` uses the same scoped authority | New test "unrelated safety evidence cannot corroborate a default appeal" (pass, `APPEAL_DENIED`); existing "seller-authored marker cannot corroborate the appeal" passes |
+| F-10 | Low | Implemented and verified (offer gate already routes through `buyerStandingBlock`; re-verified) | `src/farmbench/engine/marketing-contracts.ts#signForwardContract` — `buyerStandingBlock` gate | New F-02 test and existing `enh-slice-26b` milk-pass; band-blacklist refusal path verified |
+| F-11 | Low | Implemented | `src/farmbench/tools/registry/market-channels.ts#get_market_standing` now returns `defaultMarkers` and `appealEvidenceReady` (per-buyer `buyers` snapshots already present); `src/farmbench/engine/marketing-contracts.ts#buyerDefaultContractIds`, `appealEvidenceReady` | New test "get_market_standing publishes default markers and appeal evidence" (pass) |
+
+### Intentional behavior changes
+
+- `appeal_contract_default` is now a deterministic, evidence-driven grant instead of a day/phase-seeded 50/50 draw; it no longer returns `reviewDraw`.
+- The appeal gate only accepts the buyer's own `buyer_default:<contractId>` marker (scoped to that buyer's contracts); unrelated safety-inspection or force-majeure records cannot corroborate another party's default.
+- Default reputation is recorded/restored on the canonical standing key (`elevator` for `spot_elevator`/`elevator-staff`), and a granted appeal restores the exact recorded penalty (no over-restore).
+- `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` remains `0`: the haircut is a permanent immediate write-off, and the dead collection-booking branch was removed; the published constants are now surfaced in the observation `buyerTerms` slice.
+
+### Notes on unrelated pre-existing failures observed while verifying
+
+- `tests/unit/engine/markets-lien-buyer-default.test.ts`: two "sale friction" tests fail with `DELIVERY_REQUIRED` (delivery-enforcement behavior outside this report).
+- `tests/unit/engine/markets-slot-depth.test.ts`: "granted appeal clears buyer-default markers and files notice" times out because its fixture mutates `clock.day` without a coherent tick, tripping the clock invariant (`state clock tick/day/phase dimensions disagree`) on any tool call, not only the appeal.
+- `tests/unit/fail-closed-evidence.test.ts`: the granted-appeal and receiving-inspection tests trip `[market] forward contract contract-fc is invalid` from the fixture's invalid status; same failure occurs on a read-only tool.
+- `tests/unit/observation-completeness-sales.test.ts`: one herd test throws `RangeError: NAV bucket livestock must be a safe integer` in scoring, independent of the sales changes.
+- `tests/unit/engine/p0-contracts-integrity.test.ts`: "a delivery shortfall writes a seller-shortfall marker and payable" expects a payable message although starting cash covers the buyback; shortfall code was not touched.

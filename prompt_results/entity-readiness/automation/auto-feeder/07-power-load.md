@@ -76,3 +76,9 @@ correct purchase path.
 - Evidence class: `source-verified`
 - Runtime probe: not performed
 - Stage verdict: functional; Low hint defect (AF-L3)
+
+**Post-remediation (2026-12-30):** AF-L3 implemented — `powerRecoveryToolForState`
+derives the recovery tool: `buy_automation` without a generator/transfer
+switch, `refuel_generator` on a dry reserve, `get_power_status` otherwise;
+`get_power_status` publishes the same conditional hint. Verified by
+`tests/unit/engine/auto-feeder-readiness.test.ts`.

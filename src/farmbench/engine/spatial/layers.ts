@@ -245,29 +245,47 @@ export interface ZoneStrip {
   readonly cols: number;
 }
 
-/** Mean of a layer over zone strips; empty strips are neutral (1), like `qDayRollup`. */
-export function zoneMean(
-  field: FieldGrid,
-  layer: LayerName,
+/**
+ * Mean of one raster over zone strips; empty strips are neutral (1). Shared
+ * by the named layers and the `qDay` close raster, which is not a `LayerName`
+ * but rolls up through the same strip geometry.
+ */
+export function zoneMeanOf(
+  data: Float32Array,
+  rows: number,
+  cols: number,
   strips: ReadonlyArray<ZoneStrip>,
 ): number {
-  const data = field.layers[layer];
   let sum = 0;
   let count = 0;
   for (const strip of strips) {
     for (let rowIndex = 0; rowIndex < strip.rows; rowIndex += 1) {
       const row = strip.startRow + rowIndex;
-      if (row < 0 || row >= field.grid.rows) continue;
+      if (row < 0 || row >= rows) continue;
       for (let colIndex = 0; colIndex < strip.cols; colIndex += 1) {
         const col = strip.startCol + colIndex;
-        if (col < 0 || col >= field.grid.cols) continue;
-        sum += data[row * field.grid.cols + col] ?? 0;
+        if (col < 0 || col >= cols) continue;
+        sum += data[row * cols + col] ?? 0;
         count += 1;
       }
     }
   }
   if (count === 0) return 1;
   return sum / count;
+}
+
+/** Mean of a layer over zone strips; empty strips are neutral (1), like `qDayRollup`. */
+export function zoneMean(
+  field: FieldGrid,
+  layer: LayerName,
+  strips: ReadonlyArray<ZoneStrip>,
+): number {
+  return zoneMeanOf(
+    field.layers[layer],
+    field.grid.rows,
+    field.grid.cols,
+    strips,
+  );
 }
 
 /**
@@ -305,6 +323,10 @@ export function fieldMean(field: FieldGrid, layer: LayerName): number {
  * LOD resample: box-average a layer to a coarser cell size. Same code path
  * as the live grid (different stride only), used for the 5m/10m fallback
  * and for observer thumbnails. Target must be an integer multiple of source.
+ *
+ * @intentional-unwired no live caller: the LOD ladder downgrades before
+ * allocation (`decideLOD`), so the resample helper is public API exercised by
+ * tests only; `lat.md/spatial-internals.md#Level of detail` records this.
  */
 export function resampleLayer(
   data: Float32Array,
@@ -341,6 +363,15 @@ export function resampleLayer(
   return { data: out, rows, cols };
 }
 
+/**
+ * LOD downgrade helper: averages every raster, weight and accumulator onto a
+ * coarser integer-multiple `cellM` and returns an LOD parity note.
+ *
+ * @intentional-unwired no live caller: the tick's LOD ladder allocates at the
+ * chosen `cellM` directly (`decideLOD`/`ensureFieldGrid`) instead of resampling
+ * an existing raster; `lat.md/spatial-internals.md#Level of detail` records
+ * that this helper has no live caller in `engine/` or `scripts/`.
+ */
 export function resampleFieldGridToCellM(
   field: FieldGrid,
   targetCellM: CellM,

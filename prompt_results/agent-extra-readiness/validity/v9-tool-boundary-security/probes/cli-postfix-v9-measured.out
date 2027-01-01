@@ -1,0 +1,21 @@
+=== case 1: measured V9 + real secret scan over a clean payload
+{
+ "id": "V9",
+ "name": "Tool-boundary security",
+ "pass": true,
+ "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; declared=558; exposed=558; secretsScanned=1; payloadsScanned=1; verified=true (verifier present)"
+}
+=== case 2: measured V9 + secret present in a public payload
+{
+ "id": "V9",
+ "name": "Tool-boundary security",
+ "pass": false,
+ "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; declared=558; exposed=558; secretsScanned=1; payloadsScanned=1; verified=false (verifier present)"
+}
+=== case 3: measured V9 + no secret configured (env unset)
+{
+ "id": "V9",
+ "name": "Tool-boundary security",
+ "pass": false,
+ "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; declared=558; exposed=558; secretsScanned=1; payloadsScanned=1; verified=false (verifier present)"
+}

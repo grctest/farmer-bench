@@ -71,7 +71,7 @@ describe('w2 nutrition regressions', () => {
       head: 20,
       feedReserveKg: 1000,
       feedReserveValueCents: 30_000,
-      waterReserveL: 1000,
+      waterReserveL: 2_000,
     });
     expect(
       reserveAlerts(covered, {
@@ -240,14 +240,14 @@ describe('w2 nutrition regressions', () => {
         { id: 'B', feedNeed: 10, waterNeed: 10 },
         { id: 'C', feedNeed: 10, waterNeed: 10 },
       ],
-      usableFeed: 15,
+      usableFeed: 10,
       usableWater: 25,
     });
     expect(status.worstHunger).toBe('starving');
     expect(status.worstThirst).toBe('thirsty');
-    expect(status.hungryHeads).toBe(2);
-    expect(status.thirstyHeads).toBe(1);
-    expect(status.affectedHead).toBe(2);
+    expect(status.hungryHeads).toBe(3);
+    expect(status.thirstyHeads).toBe(3);
+    expect(status.affectedHead).toBe(3);
     expect(status.feedShortfall).toBe(true);
     expect(status.waterShortfall).toBe(true);
 

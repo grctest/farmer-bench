@@ -102,6 +102,23 @@
         "source": "estimate",
         "confidence": "low"
       }
+    },
+    {
+      "id": "shock-seed-shortage",
+      "name": "Seed supply shortage",
+      "category": "seed",
+      "annual_probability": 0.06,
+      "min_duration_days": 14,
+      "max_duration_days": 60,
+      "severity": 0.5,
+      "price_multiplier": 1.35,
+      "rationing_pct": 70,
+      "affected_product_categories": ["seed"],
+      "substitutes": [],
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
     }
   ]
 }

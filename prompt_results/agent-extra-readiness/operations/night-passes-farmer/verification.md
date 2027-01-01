@@ -207,3 +207,46 @@ red; they are not caused by the Night ordering code.
   year-boundary probe stages the clock at tick 1459. Those fixtures are marked
   in the probe file headers.
 - No provider/model session was run (no live model provider was authorized).
+
+## Post-implementation verification (2026-12-31)
+
+Commands were run from the repository root against the fixed tree. Only the
+narrowest targeted checks for the touched files were run; no full suite, build,
+golden regeneration, or long 365-day sweep was run.
+
+### Targeted unit tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/automation-rules.test.ts tests/unit/engine/automation-effects-model.test.ts` | 12 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts` (before updating the two stale `applied: true` assertions) | 14 pass, 2 fail — only the two expected camera-applied assertions; both updated to the `applied: false` + `monitored: true` contract |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts` (after update, part of mixed run) | 16 pass, 0 fail in this file |
+| `bun test tests/unit/entity-readiness/automation-security-camera.test.ts tests/unit/automation-fixes-rules.test.ts` | 21 pass, 3 fail — all three are pre-existing state-invariant fixture failures unrelated to this change: `automation-fixes-rules.test.ts` fails `F2` with `[livestock] herd H-001 exceeds species housing cap (80 > 40)`, `F8` and `F4` with `INVARIANT_VIOLATION` (`F4` message: `[clock] state clock tick/day/phase dimensions disagree`). They reproduce on the untouched tree behavior and the touched paths are not involved. |
+| `bun test tests/unit/engine/auto-feeder-readiness.test.ts tests/unit/engine/night-asset-effects-readiness.test.ts` | 16 pass, 1 fail — pre-existing assertion expects `/duplicated/` while the invariant message says `duplicate automation asset IDs`; unrelated to this change |
+| `bun test tests/unit/engine/night-passes-farmer-regressions.test.ts` | 8 pass, 0 fail (new regression file) |
+
+### Fixed-seed probes (re-run, no `.out` overwritten)
+
+| Command | Observed result |
+|---|---|
+| `bun prompt_results/agent-extra-readiness/operations/night-passes-farmer/probes/probe-night-passes-rules.seed1.ts` | All 6 kinds executed in order. Irrigation reason now `blocker=auto_activate_disabled`; 6 automation notices (5 advisory + 1 executed) instead of 11; no `AUTOMATION_EXECUTED` for `no_execution_seam`. |
+| `bun prompt_results/agent-extra-readiness/operations/night-passes-farmer/probes/probe-night-passes-capital.seed1.ts` | Real feed/health/ledger settlement unchanged. `R-security` now `applied=false`; asset conditions still 100 → 99.726. |
+| `bun prompt_results/agent-extra-readiness/operations/night-passes-farmer/probes/probe-night-passes-dispatch-order.seed1.ts` | Auto-activation refusal now reports `blocker=no_controller_asset` (not "no free pivot"). |
+| `bun prompt_results/agent-extra-readiness/operations/night-passes-farmer/probes/probe-night-passes-rule-overwrite.seed1.ts` | Second call now returns `VALIDATION_ERROR`; stored rules remains 1 with the first rule intact. |
+| `bun prompt_results/agent-extra-readiness/operations/night-passes-farmer/probes/probe-night-passes-schema.seed1.ts` | `set_automation` 16 properties with camelCase `ruleType/ruleId/fieldId/herdId` plus snake aliases; `buy_automation` 4, `service_automation` 3, `get_automation_status` 1. |
+
+### Static and documentation checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check <touched files>` (then `--write` for formatting) | 0 errors; 7 pre-existing warnings in untouched lines |
+| `bunx tsc --noEmit -p tsconfig.night-passes-check.json` | exit 0, no type errors |
+| `lat check` | 300 pre-existing repository errors; no new error on the edited `lat.md/scheduler.md#Standing night automations` section; the only `scheduler.md` errors are two pre-existing broken links at `lat.md/scheduler.md:53` |
+| `bun run lat-coverage` | exit 1 with pre-existing unanchored/duplicate @lat issues; unrelated to this change |
+
+### Scope / goldens
+
+`docs/reference/scripted-year-baseline.json` was **not** regenerated (F9).
+Multi-night bound-rule execution is covered by the new regression test file;
+the committed seed-1 baseline remains unchanged so its finalHash comparability
+is preserved.

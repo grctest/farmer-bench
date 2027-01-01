@@ -24,7 +24,7 @@ export const farmPlanToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_farm_plan',
       phase: 'M/A/E',
       description:
-        'File a caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Pass amend:true to re-baseline the current year with a supersedes link. Returns a transparent budget; never reveals hidden yields or prices.',
+        'File a caller-supplied whole-farm plan with revenue, expense, capital and acreage assumptions. Pass amend:true to re-baseline the current year with a supersedes link. Returns a transparent budget; never reveals hidden yields or prices. The plan is a financial record only: it never creates, queues or prioritizes work orders — use plant_field, manage_herd_work or start_work_order to seed the shared scheduler queue.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const acreageByEnterprise: Record<string, number> = {};

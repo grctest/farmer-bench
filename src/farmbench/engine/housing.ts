@@ -8,12 +8,13 @@
 import {
   CONFINED_OUTBREAK_MORTALITY_PER_DAY,
   FOX_RAID_TAKE_SHARE,
+  HOUSING_FEED_MULTIPLIER,
   PASTURE_FORAGE_CEILING_KG_HA,
   RANGE_HEALTH_BONUS,
 } from './housing-grazing.ts';
 import { failedInfrastructureKinds } from './infrastructure-assets.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from './livestock-reserves.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 
 /** Housing systems covered by the Phase 2 §G guide matrix. */
 export type HousingKind =
@@ -144,6 +145,8 @@ export interface HousingGuideRow {
   readonly eggPremiumMultiplier: number;
   /** Ventilation/heating cost per head-day (cents). */
   readonly housingCostCentsPerHeadDay: number;
+  /** One-time build cost per head of capacity (cents). */
+  readonly capitalCentsPerHead: number;
   /** Welfare index housing points (cf. livestock-welfare space/housing). */
   readonly welfareHousingPoints: number;
   /** Published adequate bunk space (cm/head) for this housing kind. */
@@ -192,9 +195,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: CONFINED_OUTBREAK_MORTALITY_PER_DAY / 2,
     predationTakeSharePerNight: FOX_RAID_TAKE_SHARE,
     nightHealthBonus: RANGE_HEALTH_BONUS,
-    feedMultiplier: 1.08,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.freerange ?? 1,
     eggPremiumMultiplier: 1.12,
     housingCostCentsPerHeadDay: 0,
+    capitalCentsPerHead: 2_000,
     welfareHousingPoints: 20,
     defaultBunkCmPerHead: 30,
     defaultTroughSpacesPerHead: 0.05,
@@ -208,9 +212,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: 0.008 / 365,
     predationTakeSharePerNight: 0.005,
     nightHealthBonus: RANGE_HEALTH_BONUS,
-    feedMultiplier: 0.9,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.pasture ?? 0.9,
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 0,
+    capitalCentsPerHead: 500,
     welfareHousingPoints: 20,
     defaultBunkCmPerHead: 30,
     defaultTroughSpacesPerHead: 0.05,
@@ -224,9 +229,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: CONFINED_OUTBREAK_MORTALITY_PER_DAY,
     predationTakeSharePerNight: 0,
     nightHealthBonus: 0,
-    feedMultiplier: 1,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.confinement ?? 1,
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 2,
+    capitalCentsPerHead: 4_000,
     welfareHousingPoints: 12,
     defaultBunkCmPerHead: 30,
     defaultTroughSpacesPerHead: 0.05,
@@ -240,9 +246,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: 0.015 / 365,
     predationTakeSharePerNight: 0,
     nightHealthBonus: 0,
-    feedMultiplier: 1,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.freestall ?? 1,
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 3,
+    capitalCentsPerHead: 8_000,
     welfareHousingPoints: 12,
     defaultBunkCmPerHead: 60,
     defaultTroughSpacesPerHead: 0.1,
@@ -256,9 +263,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: 0.02 / 365,
     predationTakeSharePerNight: 0,
     nightHealthBonus: 0,
-    feedMultiplier: 1,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.brooder ?? 1,
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 1,
+    capitalCentsPerHead: 1_500,
     welfareHousingPoints: 12,
     defaultBunkCmPerHead: 10,
     defaultTroughSpacesPerHead: 0.05,
@@ -272,9 +280,10 @@ export const HOUSING_GUIDE_MATRIX: Record<HousingKind, HousingGuideRow> = {
     diseaseMortalityPerDay: 0.018 / 365,
     predationTakeSharePerNight: 0,
     nightHealthBonus: 0,
-    feedMultiplier: 1,
+    feedMultiplier: HOUSING_FEED_MULTIPLIER.pen ?? 1,
     eggPremiumMultiplier: 1,
     housingCostCentsPerHeadDay: 1,
+    capitalCentsPerHead: 800,
     welfareHousingPoints: 10,
     defaultBunkCmPerHead: 30,
     defaultTroughSpacesPerHead: 0.05,
@@ -298,6 +307,42 @@ export function getHousingGuide(): {
 /** Single published egg-price premium for a housing kind. */
 export function eggPremiumMultiplierFor(kind: HousingKind): number {
   return HOUSING_GUIDE_MATRIX[kind].eggPremiumMultiplier;
+}
+
+/** Resolves a herd's housing kind from its bound facility, else its seam. */
+export function housingKindForHerd(
+  state: FarmState,
+  herd: HerdState,
+): HousingKind {
+  const facility =
+    herd.housingId === undefined
+      ? undefined
+      : state.housings?.find((housing) => housing.id === herd.housingId);
+  if (facility !== undefined) return facility.kind;
+  return (herd.housing ?? 'confined') === 'range' ? 'freerange' : 'confinement';
+}
+
+/**
+ * Housing kind that earns the range egg premium: a bound range facility must
+ * exist (or the herd must be sited on a bound paddock) before a herd's
+ * `housing: 'range'` flag is treated as free-range; otherwise it is priced as
+ * confinement so an unsited flag cannot mint the 1.12 premium.
+ */
+export function eggPremiumHousingKindForHerd(
+  state: FarmState,
+  herd: HerdState,
+): HousingKind {
+  const facility =
+    herd.housingId === undefined
+      ? undefined
+      : state.housings?.find((housing) => housing.id === herd.housingId);
+  if (facility !== undefined) return facility.kind;
+  const boundPaddock =
+    herd.paddockId !== undefined &&
+    (state.paddocks ?? []).some((paddock) => paddock.id === herd.paddockId);
+  return (herd.housing ?? 'confined') === 'range' && boundPaddock
+    ? 'freerange'
+    : 'confinement';
 }
 
 /** True when the value names a known housing kind. */
@@ -586,7 +631,9 @@ export function validatePastureAssignment(
   if (acres > field.acres) {
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
-  const failed = failedInfrastructureKinds(state, fieldId);
+  const failed = failedInfrastructureKinds(state, fieldId).filter(
+    (kind) => kind === 'fence' || kind === 'gate',
+  );
   if (failed.length > 0) {
     return {
       ok: false,

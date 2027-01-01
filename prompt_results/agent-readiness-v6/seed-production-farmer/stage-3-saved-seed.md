@@ -50,3 +50,7 @@
 | Observable / recoverable | Pass (`LICENSE_REQUIRED`, `fineCents`, `enablingTool`) |
 | Settled / durable | Partial (ledger balanced; repeated fines corrupt the intended one-time cost) |
 | Repeatable / economical | Partial (refusal repeats; cost is wrong on retry) |
+
+## Post-remediation status (2026-12-31)
+
+See `findings-and-fixes.md#implementation-status` and `verification.md#post-remediation-verification-2026-12-31`. The original stage verdict above is preserved as the pre-remediation audit record; the current implementation is functional and regression-tested.

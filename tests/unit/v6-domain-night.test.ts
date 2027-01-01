@@ -6,7 +6,6 @@ import {
   buildFishPond,
   fishProvisionalPrice,
 } from '../../src/farmbench/engine/animal-enterprises.ts';
-import { runNightAutomations } from '../../src/farmbench/engine/automation.ts';
 import { pairedDisposalClear } from '../../src/farmbench/engine/care.ts';
 import { securityStatusView } from '../../src/farmbench/engine/farm-security.ts';
 import {
@@ -33,6 +32,7 @@ import {
   recordBlockYield,
 } from '../../src/farmbench/engine/perennial-blocks.ts';
 import { advancePowerNight } from '../../src/farmbench/engine/power-system.ts';
+import { advanceWasteNightTick } from '../../src/farmbench/engine/waste-system.ts';
 import {
   chooseDisposalMethod,
   predationRisk,
@@ -90,12 +90,12 @@ describe('v6 domain Night wiring', () => {
         },
       },
     };
-    const result = runNightAutomations(seeded, clock, 'v6-domain-night');
-    const inspection = result.state.notices.filter(
+    const result = advanceWasteNightTick(seeded, clock);
+    const inspection = result.notices.filter(
       (notice: { readonly code: string }) => notice.code === 'WASTE_INSPECTION',
     );
     expect(inspection.length).toBe(1);
-    expect(inspection[0]?.message).toContain('reportable');
+    expect(inspection[0]?.message).toContain('Waste inspection');
     expect(inspection[0]?.id).toBe(
       uniqueNoticeId(inspection[0]?.id ?? '', seeded.notices),
     );
@@ -218,7 +218,7 @@ describe('v6 perennial mechanics', () => {
     const harvest = harvestBlock(
       planted,
       field.id,
-      state.clock,
+      { ...state.clock, day: 100 },
       'v6-domain-night',
     );
     expect(harvest.ok).toBe(true);
@@ -416,7 +416,31 @@ describe('v6 predation helper wiring', () => {
     const registered = registerPredation(state, herd.id);
     expect(registered.ok).toBe(true);
     if (!registered.ok) return;
-    const disposed = chooseDisposalMethod(registered.state, herd.id, 'compost');
+    const withPendingDeath: FarmState = {
+      ...registered.state,
+      livestock: registered.state.livestock.map((item) =>
+        item.id === herd.id
+          ? {
+              ...item,
+              movements: [
+                {
+                  id: 'DEATH-PENDING',
+                  kind: 'death' as const,
+                  head: 1,
+                  yearIndex: state.clock.yearIndex,
+                  day: 1,
+                  note: 'pending',
+                },
+              ],
+            }
+          : item,
+      ),
+    };
+    const disposed = chooseDisposalMethod(
+      withPendingDeath,
+      herd.id,
+      'compost',
+    );
     expect(disposed.ok).toBe(true);
     if (!disposed.ok) return;
     const updated = disposed.state.livestock.find(
@@ -464,6 +488,7 @@ describe('v6 power Night arithmetic', () => {
           generatorKw: 10,
           generatorFuelL: 5,
           autoTransfer: true,
+          autoTransferSource: 'installed_generator',
           outageDaysRemaining: 2,
         },
       },

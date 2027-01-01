@@ -50,3 +50,9 @@ refuses). One low-severity gap (F-41-4, `STAGE_WINDOW`). Not runtime-probed.
   the blocking set nor the violation map, so a stage-window breach is silently
   allowed (only `fungicide-blight` has a stage window today; the weed herbicide
   labels use `stageCutoffStage`).
+
+---
+
+## Post-remediation note (2026-12-31)
+
+F-41-4 was already fixed in current source and is verified (2026-12-31): `STAGE_WINDOW` is strict-blocked and mapped to `spray_stage`/`stage_window`.

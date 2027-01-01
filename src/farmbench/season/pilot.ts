@@ -4,7 +4,7 @@
  * never rank models. The pilot never ranks models for publication, only judges
  * whether the setup is stable enough for a full season. No provider calls.
  */
-import { countBy, groupBy } from 'remeda';
+import { countBy } from 'remeda';
 import { canonicalHash } from '../core/canonical.ts';
 import { MIN_RANKED_ATTEMPTS } from '../runner/rankability.ts';
 import { median as pilotMedian } from '../runner/stats.ts';
@@ -28,6 +28,9 @@ export interface PilotCapabilityEvidence {
 
 /** Structured pilot attempt exchanged between pilot callers. */
 export interface PilotAttempt {
+  /** Source manifest run ID; distinguishes a replaced harness failure. */
+  readonly runId?: string;
+  readonly provider: string;
   readonly modelKey: string;
   readonly seed: string;
   readonly runNumber: number;
@@ -43,6 +46,7 @@ export interface PilotAttempt {
 
 /** Structured pilot model stats exchanged between pilot callers. */
 export interface PilotModelStats {
+  readonly provider: string;
   readonly modelKey: string;
   readonly runCount: number;
   readonly seeds: readonly string[];
@@ -103,6 +107,8 @@ export function pilotAttemptsFromManifests(
       capabilityEvidence?.[manifest.runId] ??
       capabilityEvidence?.[manifest.modelKey];
     return {
+      runId: manifest.runId,
+      provider: manifest.provider,
       modelKey: manifest.modelKey,
       seed: manifest.seed,
       runNumber: manifest.runNumber ?? index + 1,
@@ -126,80 +132,120 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
   if (attempts.length === 0) {
     throw new RangeError('pilot evaluation requires at least one attempt');
   }
-  const byModel = groupBy(attempts, (attempt) => attempt.modelKey);
-  const models: PilotModelStats[] = Object.entries(byModel).map(
-    ([modelKey, group]) => {
-      const navs = group.map((attempt) => attempt.navCents);
-      const failures = group.filter((attempt) => attempt.failed);
-      const failureClasses = countBy(
-        failures,
-        (attempt) => attempt.failureClass ?? 'unknown',
+  const seenAttempts = new Set<string>();
+  for (const attempt of attempts) {
+    // A same-seed replacement reuses (provider, modelKey, seed, runNumber) but
+    // is a distinct run; its run ID keeps it from looking like a duplicate row.
+    const identity = JSON.stringify([
+      attempt.provider,
+      attempt.modelKey,
+      attempt.seed,
+      attempt.runNumber,
+      attempt.runId ?? null,
+    ]);
+    if (seenAttempts.has(identity)) {
+      throw new RangeError(
+        `duplicate pilot attempt: ${attempt.provider}/${attempt.modelKey} seed=${attempt.seed} run=${attempt.runNumber}`,
       );
-      const costs = group
-        .map((attempt) => attempt.costCents)
-        .filter((cost): cost is number => cost !== null);
-      const batched = group.filter((attempt) => attempt.batchedItems !== null);
-      const slept = group.filter((attempt) => attempt.multiDaySleep !== null);
-      const evidence = group.find(
-        (attempt) => attempt.capabilityEvidence !== undefined,
-      )?.capabilityEvidence;
-      return {
-        modelKey,
-        runCount: group.length,
-        seeds: [...new Set(group.map((attempt) => attempt.seed))].sort(),
-        medianNavCents: pilotMedian(navs),
-        meanNavCents: Math.round(
-          navs.reduce((sum, nav) => sum + nav, 0) / navs.length,
-        ),
-        varianceNavCents: Math.round(pilotVariance(navs)),
-        minNavCents: Math.min(...navs),
-        maxNavCents: Math.max(...navs),
-        failureRate: failures.length / group.length,
-        failureClasses,
-        meanCostCents:
-          costs.length === 0
-            ? null
-            : Math.round(
-                costs.reduce((sum, cost) => sum + cost, 0) / costs.length,
-              ),
-        meanLatencyMs: Math.round(
-          group.reduce((sum, attempt) => sum + attempt.latencyMs, 0) /
-            group.length,
-        ),
-        batchedItemsRate:
-          batched.length === 0
-            ? null
-            : batched.filter((attempt) => attempt.batchedItems === true)
-                .length / batched.length,
-        multiDaySleepRate:
-          slept.length === 0
-            ? null
-            : slept.filter((attempt) => attempt.multiDaySleep === true).length /
-              slept.length,
-        ...(evidence === undefined ? {} : { capabilityEvidence: evidence }),
-      };
-    },
-  );
+    }
+    seenAttempts.add(identity);
+  }
+  const byModel = new Map<string, PilotAttempt[]>();
+  for (const attempt of attempts) {
+    const key = JSON.stringify([attempt.provider, attempt.modelKey]);
+    const group = byModel.get(key);
+    if (group === undefined) byModel.set(key, [attempt]);
+    else group.push(attempt);
+  }
+  const models: PilotModelStats[] = [...byModel.values()].map((group) => {
+    const head = group[0];
+    if (head === undefined) {
+      throw new RangeError('pilot model group must not be empty');
+    }
+    const { provider, modelKey } = head;
+    const navs = group.map((attempt) => attempt.navCents);
+    const failures = group.filter((attempt) => attempt.failed);
+    const failureClasses = countBy(
+      failures,
+      (attempt) => attempt.failureClass ?? 'unknown',
+    );
+    const costs = group
+      .map((attempt) => attempt.costCents)
+      .filter((cost): cost is number => cost !== null);
+    const batched = group.filter((attempt) => attempt.batchedItems !== null);
+    const slept = group.filter((attempt) => attempt.multiDaySleep !== null);
+    const evidence = group.find(
+      (attempt) => attempt.capabilityEvidence !== undefined,
+    )?.capabilityEvidence;
+    return {
+      provider,
+      modelKey,
+      runCount: group.length,
+      seeds: [...new Set(group.map((attempt) => attempt.seed))].sort(),
+      medianNavCents: pilotMedian(navs),
+      meanNavCents: Math.round(
+        navs.reduce((sum, nav) => sum + nav, 0) / navs.length,
+      ),
+      varianceNavCents: Math.round(pilotVariance(navs)),
+      minNavCents: Math.min(...navs),
+      maxNavCents: Math.max(...navs),
+      failureRate: failures.length / group.length,
+      failureClasses,
+      meanCostCents:
+        costs.length === 0
+          ? null
+          : Math.round(
+              costs.reduce((sum, cost) => sum + cost, 0) / costs.length,
+            ),
+      meanLatencyMs: Math.round(
+        group.reduce((sum, attempt) => sum + attempt.latencyMs, 0) /
+          group.length,
+      ),
+      batchedItemsRate:
+        batched.length === 0
+          ? null
+          : batched.filter((attempt) => attempt.batchedItems === true).length /
+            batched.length,
+      multiDaySleepRate:
+        slept.length === 0
+          ? null
+          : slept.filter((attempt) => attempt.multiDaySleep === true).length /
+            slept.length,
+      ...(evidence === undefined ? {} : { capabilityEvidence: evidence }),
+    };
+  });
   models.sort((left, right) =>
-    left.modelKey < right.modelKey
-      ? -1
-      : left.modelKey > right.modelKey
-        ? 1
-        : 0,
+    left.provider !== right.provider
+      ? left.provider < right.provider
+        ? -1
+        : 1
+      : left.modelKey < right.modelKey
+        ? -1
+        : left.modelKey > right.modelKey
+          ? 1
+          : 0,
   );
   const sharedSeeds = [
     ...new Set(attempts.map((attempt) => attempt.seed)),
   ].sort();
-  const modelKeys = [...new Set(attempts.map((attempt) => attempt.modelKey))];
+  const modelGroupKeys = [
+    ...new Set(
+      attempts.map((attempt) =>
+        JSON.stringify([attempt.provider, attempt.modelKey]),
+      ),
+    ),
+  ];
   const repeatsPerSeed = Math.min(
     ...sharedSeeds.flatMap((seed) =>
-      modelKeys.map(
-        (modelKey) =>
+      modelGroupKeys.map(
+        (groupKey) =>
           new Set(
             attempts
               .filter(
                 (attempt) =>
-                  attempt.seed === seed && attempt.modelKey === modelKey,
+                  attempt.seed === seed &&
+                  JSON.stringify([attempt.provider, attempt.modelKey]) ===
+                    groupKey,
               )
               .map((attempt) => attempt.runNumber),
           ).size,
@@ -213,7 +259,7 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
   const problems: string[] = [];
   if (unstable.length > 0) {
     problems.push(
-      `unstable models: ${unstable.map((model) => `${model.modelKey} (n=${model.runCount}, failures=${Math.round(model.failureRate * 100)}%)`).join(', ')}`,
+      `unstable models: ${unstable.map((model) => `${model.provider === '' ? model.modelKey : `${model.provider}/${model.modelKey}`} (n=${model.runCount}, failures=${Math.round(model.failureRate * 100)}%)`).join(', ')}`,
     );
   }
   if (tooFewRepeats) {
@@ -237,6 +283,7 @@ export function evaluatePilot(attempts: readonly PilotAttempt[]): PilotReport {
     schemaVersion: 1,
     fingerprint: canonicalHash({
       models: models.map((model) => ({
+        provider: model.provider,
         modelKey: model.modelKey,
         runCount: model.runCount,
         medianNavCents: model.medianNavCents,

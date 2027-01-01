@@ -2,7 +2,9 @@
 
 Goal: verify `theftDeterrenceFactor` combines serviced/powered cameras, control condition/persistence, power availability and patrol recency exactly once, with a floor and outage behaviour.
 
-**Stage verdict: Functional as written (source-verified); the floor and outage rules are correct. Two inputs are effectively constant/global (FS-6, FS-4).**
+**Post-remediation status (2026-12-31): Functional.** Condition now wears nightly (FS-6), site scope is respected (FS-4), and open alarms contribute `alarmShare` (FS-1).
+
+**Original stage verdict (pre-remediation, 2026-12-29): Functional as written (source-verified); the floor and outage rules are correct. Two inputs are effectively constant/global (FS-6, FS-4).**
 
 ## Single authority
 

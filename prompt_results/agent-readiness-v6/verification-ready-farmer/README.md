@@ -1,8 +1,53 @@
 # The verification-ready farmer — agent-readiness audit
 
 Audit of `prompts/scenario-prompts/86-verification-ready-farmer.md` against the current tree on **2026-12-29**.
+Remediation implemented and verified on **2026-12-31**.
 
-## Recorded configuration
+## Current implementation status (2026-12-31)
+
+**Verdict: implemented and verified.** Every finding VRF-01..VRF-16 is fixed at the
+source seam and covered by targeted regression tests. The audit/verification
+subspace now reaches its advertised behavior end to end: chain-audit duty
+evidence is state-derived and year-scoped, `traceable` and `auditReady` are
+reachable, the clean-audit credit settles once, delegated-review telemetry feeds
+rankability, `calibration_check` detects overdue machines and prices the fix,
+missing-record checks bind to the inspected order, duty time costs charge owner
+hours, missing chain rows alert in observation, and the remaining schema/readout
+drifts are corrected.
+
+| Id | Original severity | Status (2026-12-31) |
+|---|---|---|
+| VRF-01 | Critical | Implemented and verified — state-derived duty evidence; `traceable` reachable |
+| VRF-02 | High | Implemented and verified — `delegatedReview` telemetry reaches `AttemptManifest`, `RunResultRecord`, `isRankable` |
+| VRF-03 | High | Implemented and verified — `calibrationOverdueForMachine`; standalone `calibration_check` callable and priced |
+| VRF-04 | High | Implemented and verified — `verify_field` passes `workOrderId` through the check |
+| VRF-05 | Medium | Implemented and verified — prior order's released machine/operator graded |
+| VRF-06 | Medium | Implemented and verified — persisted status returned, not caller claim |
+| VRF-07 | Medium | Implemented and verified — chain-audit report is year-scoped |
+| VRF-08 | Medium | Implemented and verified — follow-ups pass valid evidence tools; invalid tools rejected |
+| VRF-09 | Medium | Implemented and verified — current-year gate; prior-year settled credit tolerated by invariant |
+| VRF-10 | Medium | Implemented and verified — observation chain audit alert; ordered per-duty deadlines |
+| VRF-11 | Low | Implemented and verified — duplicate calibration reasons removed |
+| VRF-12 | Low | Implemented and verified — `file_log_entry` upgrades the machine placeholder |
+| VRF-13 | Medium | Implemented and verified — duty operator minutes charge owner hours, fail closed at the cap |
+| VRF-14 | Low | Implemented and verified — caller audit readings removed from the provider schema |
+| VRF-15 | Low | Implemented and verified — `reviewed_bad` verified tasks counted as failed reviews |
+| VRF-16 | Low | Implemented and verified — same-day delegation re-review supersedes the prior verdict |
+
+Also fixed in scope: `get_lifecycle_duties` now advertises `chainId` on the
+provider schema (and as an audited honoured argument), and `verify_field` no
+longer requires a work-order id so the standalone `calibration_check` /
+`feed_audit` paths are reachable through the public tool surface.
+
+See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) for
+per-finding files, symbols, tests and intentional behavior changes, and
+[verification.md](verification.md) for the exact commands run.
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The text below is the original audit record, preserved verbatim.
+
+### Recorded configuration
 
 | Field | Value |
 |---|---|
@@ -15,14 +60,14 @@ Audit of `prompts/scenario-prompts/86-verification-ready-farmer.md` against the 
 
 All material claims are **source-verified**. No **runtime-probed**, **committed-artifact**, or **historical** claim is used to establish current status.
 
-## Verdict
+### Verdict (pre-remediation)
 
 **Partially functional** — a real audit/verification subspace exists and is wired end to end (verify_field, file_log_entry, record_chain_audit, get_verification_status, get_records_status, get_lifecycle_duties, get_chain_audit, verify_task, compile_audit_packet), but the persona's own edge is broken in source: chain-audit traceability is unreachable, the clean-audit credit can never be earned, the `calibration_check` audit is dead, the missing-record check binds to the wrong order, and delegating bad/unreviewed work never affects rankability.
 
 - **Technical support**: **Partially functional**. The tool surface is registered, phase-gated and schema-valid for all named audit tools; the verification handlers mutate state and price findings. But the audit-readiness gate (`verificationFieldsFor#auditReady` → `chainAuditReport#traceable`), the standalone calibration audit and the delegation→rankability exclusion are dead or mis-bound (VRF-01, VRF-02, VRF-03, VRF-04).
 - **Economic result**: **not re-probed** (no fixed-seed run). Source-derived: the 5,000-cent clean-audit cash credit, the `traceabilityCreditCents` NAV bucket and the traceability-gated honey neighbour sale are unreachable while `traceable` is false; the missing-record re-filing charge (`MISSING_RECORD_COST_CENTS`, 5,000c cap) and the 5,000c recalibration charge cannot fire through the normal path (VRF-01, VRF-03, VRF-04). This is a technical finding, not seed-1 profitability.
 
-## Findings (ranked)
+### Findings (ranked, pre-remediation)
 
 | Id | Severity | Finding | Where |
 |---|---|---|---|
@@ -45,7 +90,7 @@ All material claims are **source-verified**. No **runtime-probed**, **committed-
 
 Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Stage reports
+### Stage reports
 
 - [01-orientation.md](01-orientation.md) — `get_lifecycle_duties`, `get_chain_audit`, `get_records_status`, `get_task_queue`, `get_observation`
 - [02-lifecycle-duties.md](02-lifecycle-duties.md) — duty execution, operator minutes, Night window notices
@@ -57,7 +102,7 @@ Full detail, fixes and regression scenarios: [findings-and-fixes.md](findings-an
 
 Method and anchor verification: [verification.md](verification.md).
 
-## Scope
+### Scope
 
 In scope: the agentic operations and system functionality of the verification/audit tree. Out of scope: the farmer's home life, post-death succession, the production work behind duties, certification premiums, and market prices except where a verification outcome directly changes them.
 

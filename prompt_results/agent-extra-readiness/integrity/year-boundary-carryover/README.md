@@ -2,7 +2,11 @@
 
 Audit of `prompts/extra-prompts/integrity/08-year-boundary-carryover-farmer.md`, re-derived on 2026-12-29 from the current `src/`, `lat.md/` and catalog tree plus fixed-seed (`--seed 1`) dispatcher probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Pass** — every finding from the audit is now enforced and covered by regression tests. The paused-order TTL, `MACHINE_HOLD_DAYS`, `OVERDUE_BUMP_CAP`, overdue cancel horizon, pause-kind mapping and calendar-keyed lifecycle expiry all age on absolute run days and remain intact across the crop-year boundary, including legacy/restored orders and explicit pause kinds. The default 365-day season horizon is documented to terminate at the year boundary, so post-boundary Night settlement is verified on multi-year horizons (730-day wheat baseline / `--days 730`) and by cross-boundary unit/integration tests. See `findings-and-fixes.md#Implementation status (2026-12-31)` for per-finding files, tests and evidence.
+
+## Original audit verdict (2026-12-29, pre-fix)
 
 **Pass with caveats** — the cross-year carry-over mechanics (paused-order TTL, `MACHINE_HOLD_DAYS`, `OVERDUE_BUMP_CAP`, and calendar-keyed lifecycle expiry) are live, keyed to absolute run days / year indices, and observed intact past day 365 in fixed-seed probes.
 
@@ -38,7 +42,7 @@ The prompt's suspected dead seam (`autoResumeDecision` callers passing a crop-ye
 - [06-resume-decision.md](06-resume-decision.md) — live `autoResumeDecision` callers and day basis
 - [07-lifecycle-aging.md](07-lifecycle-aging.md) — calendar-keyed Night lifecycles
 - [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed evidence and settlement summary
-- `probes/` — fixed-seed scripts and captured output
+- `probes/` — fixed-seed scripts and captured output (`*.seed1.*` audit evidence; `*.postfix.*` post-implementation re-run)
 
 ## Method
 

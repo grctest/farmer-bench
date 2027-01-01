@@ -39,7 +39,10 @@ export const profitLeversToolEntries: readonly OrderedToolDefinition[] = [
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const focus = stringArg(input, 'focus');
+        const hasOptionsCatalog =
+          (context?.catalog?.options?.contracts?.length ?? 0) > 0;
         const levers = visibleValidatedProfitOpportunities(state)
+          .filter((lever) => lever.id !== 'options_hedge' || hasOptionsCatalog)
           .filter((lever) => focus.length === 0 || lever.id === focus)
           .map((lever) => ({ ...lever }));
         const opportunityReport = fullOpportunityReport(state);

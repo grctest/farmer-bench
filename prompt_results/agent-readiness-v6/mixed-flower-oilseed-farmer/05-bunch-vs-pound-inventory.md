@@ -34,4 +34,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` zones; horizon 36
 
 - **Fully functional** for unit separation at source level; two low-severity issues recorded.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — `flowerLotMassPathRefusal` is called by the drying/aeration mass paths (returning `FLOWER_BUNCH_ONLY`), and zoned flower yield no longer applies the 0.97 combine efficiency. The pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

@@ -53,3 +53,7 @@ The same `operatorQualifiedForOperation` is used by dispatch (`engine/scheduler/
 - **Settled**: the exam fee is posted once per attempt through the balanced ledger.
 - **Runtime**: not probed.
 
+## Post-remediation status (2026-12-31)
+
+The Stage assessment above is the pre-remediation snapshot. No certification-path defect remained open in F-01..F-08; the exam/gate authorities were re-verified and require no change.
+

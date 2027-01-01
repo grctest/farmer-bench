@@ -4,10 +4,17 @@ Audit report for `prompts/testing_prompts/04-worker-illness-reassignment-farmer.
 
 ## Verdict
 
+**Supported and testing-ready (post-implementation, 2026-12-31).** The seeded Night illness roll, availability gate, refusal with an unchanged order, reassignment to a qualified hand, Night recovery, and observation/invariant surfaces all resolve in current source and in the fixed-seed probe. Findings F1–F3 are implemented and verified: illness refusals and the WORKER_ILLNESS notice now point to reassignment instead of `rest_worker`, the same-operator gate is regression-tested, and the foreman reassignment test harness passes the catalog and reaches its assertions.
+
+- Technical support: all five continuity steps have `source-verified` anchors; onset, availability, refusal, reassignment, recovery, observation and invariants were also `runtime-probed` at seed `271`.
+- Original audit residual findings F1–F3 were guidance/test-harness issues, not gate holes. They are now resolved; see [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+
+## Original audit verdict (preserved)
+
 **Supported** — the seeded Night illness roll, availability gate, refusal with an unchanged order, reassignment to a qualified hand, Night recovery, and observation/invariant surfaces all resolve in current source and in the fixed-seed probe.
 
 - Technical support: all five continuity steps have `source-verified` anchors; onset, availability, refusal, reassignment, recovery, observation and invariants were also `runtime-probed` at seed `271`.
-- Residual findings are guidance/test-harness issues, not gate holes; see [findings-and-fixes.md](findings-and-fixes.md).
+- Residual findings were guidance/test-harness issues, not gate holes; see [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Fixed scenario
 
@@ -28,7 +35,7 @@ Audit report for `prompts/testing_prompts/04-worker-illness-reassignment-farmer.
 | lat.md references | 5 checked, 5 resolved |
 | Fixed-seed probe | onset, refusal, reassignment, recovery all pass |
 | Invariant validation | passes after onset, reassignment, and recovery |
-| Existing unit tests | `workers-field-worker.test.ts`: 22 pass / 0 fail; `workers-foreman.test.ts` illness-reassignment test blocked at setup (`CATALOG_REQUIRED`) |
+| Existing unit tests | `workers-field-worker.test.ts`: 25 pass / 0 fail; `workers-foreman.test.ts` illness-reassignment tests: 2 pass / 0 fail (harness now passes `catalog`; 19 pass / 6 fail overall, the 6 failures are unrelated FW-01/02/04/06/09 areas outside this report) |
 
 ## Report contents
 

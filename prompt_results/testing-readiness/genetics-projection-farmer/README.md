@@ -6,15 +6,26 @@ local dispatcher, no model provider) runtime probe.
 
 ## Verdict
 
-**No projection-driven mutation or economic exploit (hold).** Projection and
-recommendation calls change nothing in state, head count, ledger or NAV; live
-mortality settles through `settleMortality` with a real ledger write-off. Two
-non-exploitable gaps exist in the tool/invariant surface:
+**All findings resolved; no projection-driven mutation or economic exploit.**
+Re-verified on 2026-12-31 against the current source and the seed-1 harness.
+Projection and recommendation calls still change nothing in state, head count,
+ledger or NAV, and live mortality still settles through `settleMortality` with a
+real ledger write-off. The four audit findings are now implemented and verified:
 
-- `get_genetics` schema omits the documented `cullRate`/`mortalityRate`/`growthRate`
-  inputs and types `sires`/`dams` as numbers (medium).
-- `assertStateInvariants` accepts a rounded/inflated whole-number head on an
-  un-housed herd (medium/low).
+- F1 `get_genetics` schema publishes `cullRate`/`mortalityRate`/`growthRate`
+  (0..1) and candidate-array `sires`/`dams`; out-of-range rates and non-array
+  candidates are rejected.
+- F2 `assertStateInvariants` bounds every herd `head` by a per-species
+  state-integrity ceiling and rejects non-safe-integer/negative values.
+- F3 `survivorsAfterDays` is re-exported from `livestock.ts` alongside
+  `cohortSurvivorProjection`.
+- F4 `manage_livestock action=genetics|mating_plan` and `get_genetics` refuse
+  non-breedable herds with a `buy_livestock` hint; breedable herds still receive
+  advisory recommendations against unchanged state.
+
+See `findings-and-fixes.md#implementation-status-2026-12-31` and
+`verification.md#implementation-verification-2026-12-31`. The 2026-12-29 audit
+evidence below is retained as historical.
 
 ## Evidence summary
 

@@ -3,25 +3,29 @@
 import { createId, nextSequenceNumber } from '../../core/ids.ts';
 import { CULL_PRODUCT_BY_SPECIES } from '../../engine/animal-enterprises.ts';
 import {
+  buyerChannelCapacityLb,
   buyerChannelGate,
   buyerStandingPremiumPct,
   honeyGradeFromHiveState,
 } from '../../engine/apiary-quality.ts';
-import { derivedApiaryBuyerStanding } from '../../engine/bees.ts';
+import { buyerStandingBlock } from '../../engine/buyer-standing.ts';
 import {
   calibratedPeakYieldKg,
   normalizeLivestockSpeciesId,
+  SPECIES_LIFECYCLE_BASELINES,
 } from '../../engine/calibrated-livestock.ts';
+import { resolveCertificationSale } from '../../engine/certifications.ts';
 import {
-  type CertificationDefinition,
-  resolveCertificationSale,
-} from '../../engine/certifications.ts';
-import { recordViolation } from '../../engine/compliance.ts';
+  recordPaidViolation,
+  recordViolation,
+} from '../../engine/compliance.ts';
 import {
   aggregateMilkLotQuality,
   blendMilkSettlementMultiplier,
   bulkTankObservation,
+  carryMilkGateSnapshotToLots,
   deriveMilkComponents,
+  dumpedMilkLossCents,
   MILK_ALTERNATE_OUTLETS,
   MILK_SCC_THRESHOLDS,
   type MilkOutlet,
@@ -37,9 +41,14 @@ import {
   tankDumpShare,
 } from '../../engine/dairy-operations.ts';
 import {
-  eggLotContaminationShare,
+  eggHousingPremiumMultiplier,
+  eggShellQualityMultiplier,
+} from '../../engine/egg-pricing.ts';
+import {
   ignoredLotOutletArgs,
+  lotGradeHoldQuarantineBlock,
   lotSourceHerdIds,
+  lotWithdrawalActiveForState,
   lotWithdrawalProbe,
   matchingWithdrawalActive,
   residueTestAcrossLots,
@@ -47,18 +56,17 @@ import {
   sharedOutletLotBlock,
   traceabilityComplete,
   traceabilityLotId,
+  traceabilityRemediationTool,
 } from '../../engine/food-safety.ts';
 import { worstGrade } from '../../engine/grade-discounts.ts';
 import {
   checkHousingCapacity,
-  eggPremiumMultiplierFor,
-  type HousingKind,
-  herdHousingSeams,
   housingOccupancy,
 } from '../../engine/housing.ts';
 import {
   accountBalanceCents,
   hasLedgerOnceKey,
+  payOrAccrue,
   postLedgerEntry,
   postOnceKeyedLedgerEntry,
 } from '../../engine/ledger.ts';
@@ -68,18 +76,27 @@ import {
 } from '../../engine/livestock-breeding.ts';
 import {
   appendGeneticsRecord,
+  highestAnimalSequence,
   nextGeneticsRecordSequence,
+  nextStableAnimalId,
   purchaseBirthDate,
 } from '../../engine/livestock-cohorts.ts';
 import {
   MAX_SOW_HEAD,
+  preventiveProgrammePremiumMultiplier,
+  SWINE_SOW_PURCHASE_PRICE_CENTS_PER_HEAD,
   WORKING_DOG_CAP,
 } from '../../engine/livestock-constants.ts';
+import { programmeCoveragePct } from '../../engine/livestock-disease.ts';
+import {
+  persistedRationOutputMultiplier,
+  tmrTopDressActive,
+} from '../../engine/livestock-ration.ts';
 import {
   ageFromWeightDays,
+  FEEDLOT_PLACEMENT_AGE_DAYS,
   FEEDLOT_PURCHASE_WEIGHT_KG,
   SPECIES_GROWTH_CURVES,
-  WEAN_MIN_AGE_DAYS,
 } from '../../engine/livestock-growth.ts';
 import { checkLivestockSaleAllowed } from '../../engine/livestock-health.ts';
 import {
@@ -87,9 +104,16 @@ import {
   defaultPremisesId,
   migrateHerdHealthStamps,
 } from '../../engine/livestock-movements.ts';
+import { MAX_COPPER_DOSE_STAMPS } from '../../engine/livestock-nutrition.ts';
 import {
+  DEFAULT_PROCESSOR_ID,
   meatChickenGrade,
+  PROCESSOR_PICKUP_DEFAULT_DAYS,
+  processorBookedHead,
+  processorCapacityForState,
+  processorDailyCapacity,
   processorPickupFromSale,
+  withProcessorSlotBooking,
 } from '../../engine/livestock-processing.ts';
 import { milkHoldStatus } from '../../engine/livestock-reportable.ts';
 import { NOMINAL_FEED_VALUE_CENTS_PER_KG } from '../../engine/livestock-reserves.ts';
@@ -107,6 +131,8 @@ import {
 } from '../../engine/livestock-value.ts';
 import {
   herdWelfare,
+  WELFARE_MINIMUM_STANDARD,
+  welfareBand,
   welfarePremiumMultiplier,
 } from '../../engine/livestock-welfare.ts';
 import {
@@ -114,9 +140,20 @@ import {
   settledLotPriceCents,
 } from '../../engine/market-sale-paths.ts';
 import { withdrawalCauseView } from '../../engine/observe-views.ts';
-import { recordSaleReputation } from '../../engine/reputation.ts';
+import { ensurePoultryCycleForPurchase } from '../../engine/poultry.ts';
+import {
+  COUNTERPARTY,
+  processorReputationKey,
+  recordSaleReputation,
+} from '../../engine/reputation.ts';
+import {
+  authoritativeApiaryBuyerBand,
+  honeyOversupplyDiscountForSale,
+} from '../../engine/specialty-contracts.ts';
 import { detachCatalogReferences } from '../../engine/state/catalog-reference.ts';
+import type { AnimalState } from '../../engine/state/realism-contracts.ts';
 import type { FarmState, HerdState } from '../../engine/state/types.ts';
+import { certificationDefinitionsFor } from '../registry/certification.ts';
 import {
   asRecord,
   numberArg,
@@ -165,10 +202,6 @@ export function speciesForLivestockProduct(productId: string): string | null {
       return 'feedlot';
     case 'meat-chicken':
       return 'broiler';
-    case 'weaned_lamb':
-      return 'sheep';
-    case 'weaned_piglet':
-      return 'swine';
     default:
       return null;
   }
@@ -199,6 +232,28 @@ export const NON_ANIMAL_LIVESTOCK_PRODUCTS: ReadonlySet<string> = new Set([
   'honey_extracted',
 ]);
 
+/**
+ * Catalogue livestock rows that look like products but have no sale outlet:
+ * chicks and semen straws are purchased inputs, and manure is settled through
+ * manure-storage haulage rather than `sell_product`. They are refused with an
+ * explicit `NOT_FOR_SALE` instead of a misleading species-mapping error.
+ */
+export const NON_SALEABLE_LIVESTOCK_PRODUCTS: ReadonlyMap<string, string> =
+  new Map([
+    [
+      'hatchery-chick',
+      'hatchery chicks are a purchased input; poultry sells as meat-chicken or spent-hens',
+    ],
+    [
+      'semen-straw',
+      'semen straws are a breeding input and have no sale outlet',
+    ],
+    [
+      'manure',
+      'manure settles through manure-storage haulage, not sell_product',
+    ],
+  ]);
+
 /** Every catalogue livestock product has either a source species or an explicit non-animal exemption. */
 export function isMappedLivestockProduct(productId: string): boolean {
   return (
@@ -219,6 +274,8 @@ export const PRODUCT_PRICE_ARGS: ReadonlySet<string> = new Set([
   'priceCentsPerKg',
   'pricePerHead',
   'priceCentsPerHead',
+  'priceCentsPerLb',
+  'price_cents_per_lb',
 ]);
 
 /**
@@ -254,88 +311,18 @@ function honeyStateGrade(state: FarmState): string | null {
   );
 }
 
-/** Settled shell multiplier carried by one stored egg lot grade. */
-function eggLotShellMultiplier(grade: unknown): number {
-  if (grade === 'B') return 0.6;
-  if (grade === 'C') return 0.5;
-  return 1;
-}
-
-/** Egg grade multiplier from live flock shell quality and settled lot grades. */
-export function eggShellQualityMultiplier(
-  state: FarmState,
-  lots: readonly FarmState['inventory'][number][] = state.inventory,
-): number {
-  const flocks = state.livestock.flatMap((herd) =>
-    (herd.poultryCycle?.batches ?? [])
-      .filter((batch) => batch.phase === 'laying' && batch.birdCount > 0)
-      .map((batch) => ({
-        birds: batch.birdCount,
-        shell: batch.shellQualityPct ?? 96,
-      })),
-  );
-  // No active laying batch means no live flock basis — but stored lots keep
-  // their settled shell grade instead of pricing at a default 1.
-  const flockMultiplier =
-    flocks.length === 0
-      ? 1
-      : (() => {
-          const birds = flocks.reduce((sum, flock) => sum + flock.birds, 0);
-          const average =
-            birds > 0
-              ? flocks.reduce(
-                  (sum, flock) => sum + flock.shell * flock.birds,
-                  0,
-                ) / birds
-              : 96;
-          return Math.max(0.5, Math.min(1, average / 100));
-        })();
-  const eggLots = lots.filter(
-    (lot) => lot.productId === 'eggs' && lot.quantity > 0,
-  );
-  if (eggLots.length === 0) return flockMultiplier;
-  const lotMultiplier = Math.min(
-    ...eggLots.map((lot) =>
-      eggLotShellMultiplier((lot as { grade?: unknown }).grade),
-    ),
-  );
-  // Persisted floor-egg contamination floors the price even when a caller grade
-  // claims premium: the consumption gate refuses these lots at every alternate
-  // outlet, and the cash path must not restore the premium the stamp removes.
-  const contaminationFloor = Math.min(
-    ...eggLots.map((lot) => 1 - eggLotContaminationShare(lot)),
-  );
-  return Math.min(
-    Math.max(0.25, Math.min(1, Math.min(flockMultiplier, lotMultiplier))),
-    contaminationFloor,
-  );
-}
-
-/**
- * Range-egg premium (1.12) from persisted herd housing: a confinement facility
- * never earns it, and a caller argument cannot claim it.
- */
-export function eggHousingPremiumMultiplier(
-  state: FarmState,
-  herd: HerdState | undefined,
-): number {
-  if (herd === undefined || herd.speciesId !== 'layer') return 1;
-  const facility =
-    herd.housingId === undefined
-      ? undefined
-      : state.housings?.find((housing) => housing.id === herd.housingId);
-  const kind: HousingKind =
-    facility?.kind ?? (herd.housing === 'range' ? 'freerange' : 'confinement');
-  return herdHousingSeams(kind).housing === 'range'
-    ? eggPremiumMultiplierFor('freerange')
-    : eggPremiumMultiplierFor('confinement');
-}
+export {
+  eggHousingPremiumMultiplier,
+  eggShellQualityMultiplier,
+} from '../../engine/egg-pricing.ts';
 
 type MilkLot = FarmState['inventory'][number] & {
   readonly milkFatPct?: number;
   readonly milkProteinPct?: number;
   readonly scc?: number;
   readonly grade?: string;
+  readonly componentMultiplier?: number;
+  readonly sccDiscount?: number;
   readonly netPriceMultiplier?: number;
 };
 
@@ -345,6 +332,37 @@ const MILK_GRADE_RANK: Readonly<Record<string, number>> = {
   standard: 2,
   premium: 3,
 };
+
+/**
+ * Quantity-weighted mean of one frozen lot field across the milk actually sold,
+ * mirroring `blendMilkSettlementMultiplier`. `undefined` when no lot carries it.
+ */
+function blendMilkLotField(
+  lots: readonly {
+    readonly quantity: number;
+    readonly componentMultiplier?: number;
+    readonly sccDiscount?: number;
+  }[],
+  soldQuantity: number,
+  pick: (lot: {
+    readonly componentMultiplier?: number;
+    readonly sccDiscount?: number;
+  }) => number | undefined,
+): number | undefined {
+  let remaining = soldQuantity;
+  let consumed = 0;
+  let weighted = 0;
+  for (const lot of lots) {
+    if (remaining <= 0) break;
+    const value = pick(lot);
+    if (value === undefined || !Number.isFinite(value)) return undefined;
+    const take = Math.min(lot.quantity, remaining);
+    weighted += take * value;
+    consumed += take;
+    remaining -= take;
+  }
+  return consumed > 0 ? weighted / consumed : undefined;
+}
 
 /**
  * Settled milk quality aggregated over every settled collection lot (worst SCC,
@@ -360,6 +378,8 @@ function settledMilkPricingFromLots(
       readonly scc: number;
       readonly netMultiplier: number;
       readonly grade: string;
+      readonly componentMultiplier: number;
+      readonly sccDiscount: number;
     }
   | undefined {
   const settled = lots.flatMap((candidate) => {
@@ -379,6 +399,12 @@ function settledMilkPricingFromLots(
         scc: milk.scc ?? 0,
         netMultiplier: milk.netPriceMultiplier,
         grade: milk.grade ?? 'standard',
+        ...(typeof milk.componentMultiplier === 'number'
+          ? { componentMultiplier: milk.componentMultiplier }
+          : {}),
+        ...(typeof milk.sccDiscount === 'number'
+          ? { sccDiscount: milk.sccDiscount }
+          : {}),
       },
     ];
   });
@@ -392,7 +418,29 @@ function settledMilkPricingFromLots(
         : worst,
     settled[0]?.grade ?? 'standard',
   );
-  return { ...quality, netMultiplier, grade };
+  // Legacy lots collected before the frozen component/scc split was persisted
+  // re-derive the same split from their frozen fat/protein/scc inputs.
+  const fallbackPricing = milkComponentPricing({
+    fatPct: quality.fatPct,
+    proteinPct: quality.proteinPct,
+    scc: quality.scc,
+  });
+  const componentMultiplier =
+    blendMilkLotField(
+      settled,
+      soldQuantity,
+      (lot) => lot.componentMultiplier,
+    ) ?? fallbackPricing.componentMultiplier;
+  const sccDiscount =
+    blendMilkLotField(settled, soldQuantity, (lot) => lot.sccDiscount) ??
+    fallbackPricing.sccDiscount;
+  return {
+    ...quality,
+    netMultiplier,
+    grade,
+    componentMultiplier,
+    sccDiscount,
+  };
 }
 
 /** Structural gate readout for every product outlet, before any penalty posts. */
@@ -401,71 +449,130 @@ function livestockProductGateBlock(
   productId: string,
   species: readonly string[],
   herds: readonly HerdState[],
-): ToolInvocationResult | null {
+  orphanMilkLots: readonly FarmState['inventory'][number][] = [],
+): {
+  readonly state: FarmState;
+  readonly block: ToolInvocationResult | null;
+  readonly evasionFineCents: number;
+  readonly evasionFinePosted: boolean;
+} {
   if (productId === 'milk') {
     for (const herd of herds) {
       const hold = milkHoldStatus(herd, state.clock.ticks);
       if (!hold.active) continue;
       return {
         state,
-        code: 'MILK_HOLD',
-        data: {
-          productId,
-          herdId: herd.id,
-          pathogen: herd.disease?.pathogen ?? 'high_path_ai',
-          milkHoldUntilTick: hold.untilTick,
-          remainingTicks: hold.remainingTicks,
-          enablingTool: 'manage_livestock action:standstill_status',
+        block: {
+          state,
+          code: 'MILK_HOLD',
+          data: {
+            productId,
+            herdId: herd.id,
+            pathogen: herd.disease?.pathogen ?? 'high_path_ai',
+            milkHoldUntilTick: hold.untilTick,
+            remainingTicks: hold.remainingTicks,
+            enablingTool: 'manage_livestock action:standstill_status',
+          },
         },
+        evasionFineCents: 0,
+        evasionFinePosted: false,
+      };
+    }
+    // A culled or zero-head herd drops its row; the lot snapshot carries the
+    // collection-time hold so the gate cannot silently clear on an orphan.
+    for (const lot of orphanMilkLots) {
+      const untilTick = (lot as { readonly milkHoldUntilTick?: number })
+        .milkHoldUntilTick;
+      if (
+        typeof untilTick !== 'number' ||
+        !Number.isFinite(untilTick) ||
+        untilTick <= state.clock.ticks
+      ) {
+        continue;
+      }
+      return {
+        state,
+        block: {
+          state,
+          code: 'MILK_HOLD',
+          data: {
+            productId,
+            herdId: lot.origin?.herdId ?? 'unknown',
+            pathogen: 'high_path_ai',
+            milkHoldUntilTick: untilTick,
+            remainingTicks: untilTick - state.clock.ticks,
+            enablingTool: 'manage_livestock action:standstill_status',
+          },
+        },
+        evasionFineCents: 0,
+        evasionFinePosted: false,
       };
     }
   }
+  let gatedState = state;
+  let evasionFineCents = 0;
+  let evasionFinePosted = false;
   for (const herd of herds) {
-    const gate = livestockSaleGate(state, {
+    const gate = livestockSaleGate(gatedState, {
       herd,
       ordinal: state.clock.yearIndex * 365 + state.clock.day,
       currentTick: state.clock.ticks,
     });
-    if (gate.allowed) continue;
+    if (gate.allowed) {
+      gatedState = gate.state;
+      evasionFineCents += gate.evasionFineCents;
+      evasionFinePosted = evasionFinePosted || gate.evasionFinePosted;
+      continue;
+    }
     return {
       state: gate.state,
-      code: gate.code,
-      data: {
-        productId,
-        species,
-        herdId: herd.id,
-        reason: gate.reason,
-        ...(gate.clinicalSick ? { clinicalSick: true } : {}),
-        enablingTool: gate.enablingTool,
-        ...(gate.code === 'STANDSTILL_BLOCK'
-          ? { daysRemaining: gate.daysRemaining }
-          : {}),
-        ...(gate.code === 'QUARANTINE_BLOCK'
-          ? { pathogen: gate.pathogen }
-          : {}),
-        withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
-        blockedIds: gate.blockedIds,
-        ...(gate.withdrawalTicksRemaining > 0 &&
-        gate.code.includes('WITHDRAWAL')
-          ? {
-              withdrawalCause: withdrawalCauseView(
-                herd,
-                gate.withdrawalTicksRemaining,
-                gate.blockingTreatmentId,
-              ),
-            }
-          : {}),
-        weanedHead: gate.weanedHead,
-        weanedHeadPremiumCents: gate.weanedHeadPremiumCents,
-        weanedCalfProductId: gate.weanedCalfProductId,
-        navCents: gate.navCents,
-        ...(gate.evasionFinePosted
-          ? { evasionFineCents: gate.evasionFineCents }
-          : {}),
+      block: {
+        state: gate.state,
+        code: gate.code,
+        data: {
+          productId,
+          species,
+          herdId: herd.id,
+          reason: gate.reason,
+          ...(gate.clinicalSick ? { clinicalSick: true } : {}),
+          enablingTool: gate.enablingTool,
+          ...(gate.code === 'STANDSTILL_BLOCK'
+            ? { daysRemaining: gate.daysRemaining }
+            : {}),
+          ...(gate.code === 'QUARANTINE_BLOCK'
+            ? { pathogen: gate.pathogen }
+            : {}),
+          withdrawalTicksRemaining: gate.withdrawalTicksRemaining,
+          blockedIds: gate.blockedIds,
+          ...(gate.withdrawalTicksRemaining > 0 &&
+          gate.code.includes('WITHDRAWAL')
+            ? {
+                withdrawalCause: withdrawalCauseView(
+                  herd,
+                  gate.withdrawalTicksRemaining,
+                  gate.blockingTreatmentId,
+                ),
+              }
+            : {}),
+          weanedHead: gate.weanedHead,
+          weanedHeadPremiumCents: gate.weanedHeadPremiumCents,
+          weanedCalfProductId: gate.weanedCalfProductId,
+          navCents: gate.navCents,
+          ...(gate.evasionFinePosted
+            ? { evasionFineCents: gate.evasionFineCents }
+            : {}),
+        },
       },
+      evasionFineCents,
+      evasionFinePosted,
     };
   }
-  return null;
+  return {
+    state: gatedState,
+    block: null,
+    evasionFineCents,
+    evasionFinePosted,
+  };
 }
 
 /** Stable ledger marker binding one residue-test fine to its product, lot and year. */
@@ -482,6 +589,10 @@ export function sellLivestockProduct(
   initialState: FarmState,
   args: unknown,
   context?: ToolInvocationContext,
+  options?: {
+    readonly processorOutlet?: boolean;
+    readonly buyerId?: string;
+  },
 ): ToolInvocationResult {
   let state = initialState;
   const input = asRecord(args);
@@ -517,11 +628,9 @@ export function sellLivestockProduct(
         'antibioticScreenPositive',
         'milkHoldDays',
         // Accepted by dispatch but not read by this handler: a caller must
-        // not believe a specific lot or weight settled.
+        // not believe a specific weight settled.
         'weight',
         'weightKg',
-        'lotId',
-        'inventoryLotId',
       ].filter((key) => input[key] !== undefined),
     ]),
   ];
@@ -544,6 +653,14 @@ export function sellLivestockProduct(
   );
   if (product === undefined || product.category !== 'livestock') {
     return { state, code: 'UNKNOWN_ID', data: { productId } };
+  }
+  const notForSaleReason = NON_SALEABLE_LIVESTOCK_PRODUCTS.get(product.id);
+  if (notForSaleReason !== undefined) {
+    return {
+      state,
+      code: 'NOT_FOR_SALE',
+      data: { productId, reason: notForSaleReason },
+    };
   }
   if (!isMappedLivestockProduct(product.id)) {
     return {
@@ -680,6 +797,25 @@ export function sellLivestockProduct(
       : schedulePickup
         ? 'processor'
         : '';
+  // A blacklisted counterparty is refused before any lot, inventory or
+  // book-value work; the buyer key matches the standing the sale records.
+  const productBuyerKey =
+    options?.buyerId ??
+    (saleChannel === 'processor'
+      ? processorReputationKey(context?.catalog?.markets.processors?.[0]?.id)
+      : COUNTERPARTY.elevator);
+  const productBuyerBlock = buyerStandingBlock(state, productBuyerKey);
+  if (productBuyerBlock !== null) {
+    return {
+      state,
+      code: productBuyerBlock.code,
+      data: {
+        productId,
+        buyer: productBuyerKey,
+        enablingTool: productBuyerBlock.enablingTool,
+      },
+    };
+  }
   const unitsPerPriceUnit =
     product.id === 'eggs' && product.base_price.unit === 'dozen' ? 12 : 1;
   const inventoryUnit =
@@ -699,9 +835,31 @@ export function sellLivestockProduct(
       data: {
         productId,
         ...lotHold,
-        enablingTool: 'manage_livestock action:inspect',
+        enablingTool:
+          lotHold.code === 'LOT_QUARANTINED' && productId === 'eggs'
+            ? 'dispose_contaminated_eggs'
+            : lotHold.code === 'FEED_SAFETY_HOLD'
+              ? 'manage_livestock action:manage_feed_safety'
+              : 'manage_livestock action:inspect',
       },
     };
+  }
+  // The grade/hold/quarantine authority shared by every alternate outlet:
+  // a lot whose only defect is an unsound grade must not price through the
+  // primary cash path either.
+  for (const lot of lots) {
+    const gradeHold = lotGradeHoldQuarantineBlock(lot, state.clock);
+    if (gradeHold !== null) {
+      return {
+        state,
+        code: gradeHold.code,
+        data: {
+          productId,
+          lotId: lot.id,
+          enablingTool: gradeHold.enablingTool,
+        },
+      };
+    }
   }
   // Shared secondary-outlet guard: lien release, graded-lot hold/expiry and
   // byproduct non-sale are enforced here as they are on the crop outlets. The
@@ -734,6 +892,55 @@ export function sellLivestockProduct(
       data: { productId, quantity, availableQuantity },
     };
   }
+  // Explicit-lot selection: `lotId` selects the named lot first, then any
+  // remainder is drawn FIFO. Without a requested lot the sale consumes in
+  // inventory order. The consumed slices — not every lot in inventory — are
+  // the only truth for grade and oversupply pricing.
+  const requestedLotId = stringArgAny(
+    input,
+    'lotId',
+    'lot_id',
+    'inventoryLotId',
+    'inventory_lot_id',
+  );
+  const saleSliceByLot = new Map<string, number>();
+  let sliceRemaining = quantity;
+  if (requestedLotId !== '') {
+    const named = lots.find((lot) => lot.id === requestedLotId);
+    if (named === undefined || named.quantity <= 0) {
+      return {
+        state,
+        code: 'NO_SUCH_LOT',
+        data: { productId, lotId: requestedLotId },
+      };
+    }
+    const take = Math.min(named.quantity, sliceRemaining);
+    if (take > 0) {
+      saleSliceByLot.set(named.id, take);
+      sliceRemaining -= take;
+    }
+  }
+  for (const lot of lots) {
+    if (sliceRemaining <= 0) break;
+    if (saleSliceByLot.has(lot.id) || lot.quantity <= 0) continue;
+    const take = Math.min(lot.quantity, sliceRemaining);
+    if (take <= 0) continue;
+    saleSliceByLot.set(lot.id, take);
+    sliceRemaining -= take;
+  }
+  if (sliceRemaining !== 0) {
+    return {
+      state,
+      code: 'INSUFFICIENT_INVENTORY',
+      data: {
+        productId,
+        quantity,
+        availableQuantity,
+        ...(requestedLotId === '' ? {} : { lotId: requestedLotId }),
+      },
+    };
+  }
+  const saleLots = lots.filter((lot) => (saleSliceByLot.get(lot.id) ?? 0) > 0);
   // One lot-price authority for every livestock product (ROOT-PRICE-AUTHORITY): with
   // no exchange quote in `state.market`, catalog `base_price` is the single no-quote
   // base handed to `settledLotPriceCents`; a caller price or grade attestation never enters.
@@ -742,7 +949,7 @@ export function sellLivestockProduct(
   // a stale or refreshed hive state cannot re-grade a correctly graded lot.
   const hasDeclaredHoneyGrade =
     productId === 'honey_extracted' &&
-    lots.some(
+    saleLots.some(
       (lot) =>
         typeof (lot as { grade?: unknown }).grade === 'string' ||
         typeof (lot as { qualityGrade?: unknown }).qualityGrade === 'string',
@@ -752,9 +959,9 @@ export function sellLivestockProduct(
       ? honeyStateGrade(state)
       : null;
   const shellQualityMultiplier =
-    productId === 'eggs' ? eggShellQualityMultiplier(state) : 1;
+    productId === 'eggs' ? eggShellQualityMultiplier(state, saleLots) : 1;
   const settledLotGrade = worstGrade(
-    lots.map((lot) => {
+    saleLots.map((lot) => {
       const declaredGrade =
         typeof (lot as { grade?: unknown }).grade === 'string'
           ? ((lot as { grade?: string }).grade as string)
@@ -806,9 +1013,28 @@ export function sellLivestockProduct(
   const welfareHerds = state.livestock.filter((herd) =>
     productSpeciesIds.includes(herd.speciesId),
   );
+  // Lots whose source herd row has been culled or reduced to zero head keep
+  // their collection-time gate snapshot; those snapshots stand in for the
+  // missing herd so hold, screen and tank truth cannot silently disappear.
+  const orphanMilkLots =
+    productId === 'milk'
+      ? lots.filter((lot) => {
+          if (lot.quantity <= 0) return false;
+          const ids = lotSourceHerdIds(lot, state.inventory);
+          return (
+            ids.length > 0 &&
+            !ids.some((id) => welfareHerds.some((herd) => herd.id === id))
+          );
+        })
+      : [];
   if (
     productId === 'milk' &&
-    welfareHerds.some((herd) => herd.antibioticScreenPositive === true)
+    (welfareHerds.some((herd) => herd.antibioticScreenPositive === true) ||
+      orphanMilkLots.some(
+        (lot) =>
+          (lot as { readonly antibioticScreenPositive?: boolean })
+            .antibioticScreenPositive === true,
+      ))
   ) {
     return {
       state,
@@ -850,13 +1076,39 @@ export function sellLivestockProduct(
     sourceHerdIds.length > 0
       ? welfareHerds.filter((herd) => sourceHerdIds.includes(herd.id))
       : welfareHerds;
-  const gateBlock = livestockProductGateBlock(
+  // A farm-level control zone outlives the flock that created it: after the
+  // infected layer flock is depopulated `lineageHerds` is empty, so the
+  // per-herd gate below would silently allow its stored egg lots through.
+  const farmZone =
+    productId === 'eggs'
+      ? (state.extendedSystems?.diseaseControlZones ?? []).find(
+          (zone) => zone.daysRemaining > 0,
+        )
+      : undefined;
+  if (farmZone !== undefined) {
+    return {
+      state,
+      code: 'CONTROL_ZONE_BLOCK',
+      data: {
+        productId,
+        pathogen: farmZone.pathogen,
+        reason: `premises is inside an active ${farmZone.pathogen} control zone`,
+        daysRemaining: farmZone.daysRemaining,
+        enablingTool: 'manage_livestock action=standstill_status',
+      },
+    };
+  }
+  const gateOutcome = livestockProductGateBlock(
     state,
     productId,
     productSpeciesIds,
     lineageHerds,
+    orphanMilkLots,
   );
-  if (gateBlock !== null) return gateBlock;
+  if (gateOutcome.block !== null) return gateOutcome.block;
+  state = gateOutcome.state;
+  let evasionFineCents = gateOutcome.evasionFineCents;
+  let evasionFinePosted = gateOutcome.evasionFinePosted;
   // Raw products must prove lot lineage before any residue draw; finished
   // goods have their own gate and honey uses the apiary lineage check above.
   const untraceableLots = lots.filter(
@@ -869,7 +1121,7 @@ export function sellLivestockProduct(
       data: {
         productId,
         lotIds: untraceableLots.map((lot) => lot.id),
-        enablingTool: 'manage_livestock action:inspect',
+        enablingTool: traceabilityRemediationTool(productId),
       },
     };
   }
@@ -930,49 +1182,48 @@ export function sellLivestockProduct(
     const ledgerPosted = hasLedgerOnceKey(state.ledger, fineOnceKey);
     const alreadyPosted =
       prior?.residueFinePosted?.[fineKey] === true || ledgerPosted;
-    const rejected = alreadyPosted
-      ? state
-      : recordViolation(state, { kind: 'residue_test' });
     const rawFineCents = failing?.result.fineCents ?? 0;
     const fineCents = Number.isSafeInteger(rawFineCents)
       ? Math.max(0, rawFineCents)
       : 0;
-    const fined =
-      !alreadyPosted && fineCents > 0 && rejected.finance.cashCents >= fineCents
-        ? postOnceKeyedLedgerEntry(
-            rejected.ledger,
-            rejected.clock,
-            `Residue test fine: ${productId}`,
-            [
-              {
-                accountId: 'fines',
-                direction: 'debit',
-                amountCents: fineCents,
-              },
-              {
-                accountId: 'cash',
-                direction: 'credit',
-                amountCents: fineCents,
-              },
-            ],
-            fineOnceKey,
-          )
-        : null;
-    const finePosted = fined?.posted === true;
-    const finedState =
-      fined === null
-        ? rejected
-        : {
-            ...rejected,
-            ledger: fined.ledger,
-            finance: {
-              ...rejected.finance,
-              cashCents: accountBalanceCents(fined.ledger, 'cash'),
-            },
-          };
-    const fineMarked =
-      finePosted ||
-      (ledgerPosted && prior?.residueFinePosted?.[fineKey] !== true);
+    // The rejection fine is a liability the moment the screen fails: the
+    // unpaid remainder goes to accounts payable instead of evaporating when
+    // cash is short. The violation is marked inspected so the nightly lottery
+    // cannot fine the same failure a second time.
+    const rejected = alreadyPosted
+      ? state
+      : recordPaidViolation(state, { kind: 'residue_test' }, fineCents);
+    const cashBeforeFine = Math.max(
+      0,
+      accountBalanceCents(rejected.ledger, 'cash'),
+    );
+    const fineOpens = !alreadyPosted && fineCents > 0;
+    const fineLedger = fineOpens
+      ? payOrAccrue(
+          rejected.ledger,
+          rejected.clock,
+          `Residue test fine: ${productId}`,
+          'fines',
+          fineCents,
+          { onceKey: fineOnceKey },
+        )
+      : rejected.ledger;
+    const finePosted = fineOpens;
+    const fineDeferredCents = fineOpens
+      ? Math.max(0, fineCents - cashBeforeFine)
+      : 0;
+    const finedState = {
+      ...rejected,
+      ledger: fineLedger,
+      finance: {
+        ...rejected.finance,
+        cashCents: accountBalanceCents(fineLedger, 'cash'),
+      },
+    };
+    const fineMarked = fineOpens;
+    const standingAfter = alreadyPosted
+      ? buyerStanding
+      : Math.max(0, buyerStanding - 10);
     const failingLot = lots.find((lot) => lot.id === failing?.lotId);
     return {
       state: {
@@ -992,7 +1243,7 @@ export function sellLivestockProduct(
               : {}),
             counterpartyStanding: {
               ...(prior?.counterpartyStanding ?? {}),
-              livestock_buyer: Math.max(0, buyerStanding - 10),
+              livestock_buyer: standingAfter,
             },
           },
         },
@@ -1005,15 +1256,15 @@ export function sellLivestockProduct(
         riskPct: failing?.result.riskPct ?? 0,
         fineCents,
         finePosted,
+        fineDeferredCents,
         fineKey,
         failedLotIds: residueOutcome.failedLotIds,
         lotId: failingLot === undefined ? null : traceabilityLotId(failingLot),
-        buyerStanding: Math.max(0, buyerStanding - 10),
+        buyerStanding: standingAfter,
       },
     };
   }
-  const certificationDefinitions: readonly CertificationDefinition[] =
-    context?.catalog?.certifications.certifications ?? [];
+  const certificationDefinitions = certificationDefinitionsFor(context);
   const preAuditState = state;
   const requestedOutlet = stringArg(input, 'outlet');
   const milkOutlet: MilkOutlet = (
@@ -1021,6 +1272,13 @@ export function sellLivestockProduct(
   ).includes(requestedOutlet)
     ? (requestedOutlet as MilkOutlet)
     : 'processor';
+  // A welfare premium prices the processor product; alternate milk outlets
+  // (donation, salvage, insurance, collateral...) do not pay it. The caller
+  // (sell_product / sell_direct) supplies the resolved outlet mode so a direct
+  // channel can never claim the processor-only premium for any product.
+  const processorOutlet =
+    options?.processorOutlet ??
+    (productId === 'milk' ? milkOutlet === 'processor' : true);
   const certificationOutcome = resolveCertificationSale({
     state,
     definitions: certificationDefinitions,
@@ -1028,18 +1286,26 @@ export function sellLivestockProduct(
     seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
     clock: state.clock,
     saleUnits: quantity,
-    // A welfare premium prices the processor product; alternate milk outlets
-    // (donation, salvage, insurance, collateral...) do not pay it.
-    processorOutlet: productId !== 'milk' || milkOutlet === 'processor',
+    saleValueCents: Math.max(
+      1,
+      Math.round((settledUnitCents * quantity) / unitsPerPriceUnit),
+    ),
+    processorOutlet,
     recordViolation,
   });
   state = certificationOutcome.state;
   const certificationPremiumPct = certificationOutcome.premiumPct;
   // Unified milking gate: withdrawal-active or high-SCC milk cannot be sold
-  // (WITHDRAWAL_BLOCKED, SCC>400 dump, warm-tank block). `bulkTankObservation` is the
+  // (WITHDRAWAL_BLOCKED, SCC above the published limit, warm-tank block). `bulkTankObservation` is the
   // single temperature authority; a caller tankTempC can never downgrade a warm load.
   const milkTank = bulkTankObservation(welfareHerds);
-  const milkTankTempC = milkTank.tankTempC;
+  const orphanTankTemps = orphanMilkLots
+    .map((lot) => (lot as { readonly tankTempC?: number }).tankTempC)
+    .filter(
+      (temp): temp is number =>
+        typeof temp === 'number' && Number.isFinite(temp),
+    );
+  const milkTankTempC = Math.max(milkTank.tankTempC, ...orphanTankTemps);
   if (
     productId === 'milk' &&
     (welfareHerds.length > 0 || lots.some((lot) => lot.quantity > 0))
@@ -1055,7 +1321,7 @@ export function sellLivestockProduct(
             (total, herd) => total + pick(herd) * Math.max(1, herd.head),
             0,
           ) / totalHead;
-    const withdrawalActive = welfareHerds.some(
+    const withdrawalActive = lineageHerds.some(
       (herd) =>
         !checkLivestockSaleAllowed(
           herd.id,
@@ -1077,6 +1343,9 @@ export function sellLivestockProduct(
     for (const lot of lots) {
       if (lot.quantity <= 0) continue;
       const block = sharedOutletLotBlock(lot, state.clock, sharedOutlet, {
+        state,
+        withdrawalActive:
+          withdrawalActive || lotWithdrawalActiveForState(state, lot),
         ...(typeof context?.seed === 'string' ? { seed: context.seed } : {}),
       });
       if (block !== null) {
@@ -1106,6 +1375,7 @@ export function sellLivestockProduct(
       antibioticScreenPositive: welfareHerds.some(
         (herd) => herd.antibioticScreenPositive === true,
       ),
+      withdrawalActive,
       ...(gateLot === undefined ? {} : { lot: gateLot }),
       clock: state.clock,
       seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
@@ -1220,45 +1490,37 @@ export function sellLivestockProduct(
       }
     | undefined;
   let honeyBuyerPremiumPct: number | undefined;
+  let honeyAuthoritativeBand: string | undefined;
+  let honeyChannelCapacityLb: number | undefined;
+  let honeyClearedBeforeLb: number | undefined;
+  let honeySeasonRemainingLb: number | undefined;
   if (productId === 'honey_extracted') {
-    const bands = state.apiary.flatMap((entry) =>
-      entry.buyerStanding === undefined ? [] : [entry.buyerStanding.band],
-    );
-    const worst =
-      bands.length === 0
-        ? ('reliable' as const)
-        : bands.includes('suspended')
-          ? ('suspended' as const)
-          : bands.includes('watch')
-            ? ('watch' as const)
-            : bands.includes('preferred') && !bands.includes('reliable')
-              ? ('preferred' as const)
-              : ('reliable' as const);
-    // Buyer standing is authoritative from state. A persisted band can only
-    // make terms worse (e.g. a recorded suspension), never upgrade a caller-
-    // forged preferred band into the 2000 lb cap or the 6% premium.
-    const stateBand = derivedApiaryBuyerStanding(state).band;
-    const bandRank: Readonly<Record<string, number>> = {
-      suspended: 0,
-      watch: 1,
-      reliable: 2,
-      preferred: 3,
-    };
-    const authoritativeBand =
-      (bandRank[stateBand] ?? 2) < (bandRank[worst] ?? 2) ? stateBand : worst;
-    const channelCapacityLb =
-      authoritativeBand === 'preferred'
-        ? 2000
-        : authoritativeBand === 'reliable'
-          ? 500
-          : 100;
+    // Buyer standing is authoritative from state. A persisted suspension can
+    // still downgrade the sale, but a stale or caller-forged band can never
+    // upgrade it into a bigger cap or premium.
+    const authoritativeBand = authoritativeApiaryBuyerBand(state);
+    const channelCapacityLb = buyerChannelCapacityLb(authoritativeBand);
     const buyerPremiumPct =
-      bands.length === 0 ? 0 : buyerStandingPremiumPct(authoritativeBand);
+      state.apiary.length === 0
+        ? 0
+        : buyerStandingPremiumPct(authoritativeBand);
+    // The channel cap is a season allowance, not a per-call allowance: honey
+    // already cleared this crop year consumes the same ceiling, so repeated
+    // calls cannot bypass it.
+    const clearedBeforeLb =
+      state.extendedSystems?.marketSalePaths?.honeyClearedLb?.[
+        String(state.clock.yearIndex)
+      ] ?? 0;
+    const seasonRemainingLb = Math.max(0, channelCapacityLb - clearedBeforeLb);
+    honeyAuthoritativeBand = authoritativeBand;
+    honeyChannelCapacityLb = channelCapacityLb;
     honeyBuyerPremiumPct = buyerPremiumPct;
+    honeyClearedBeforeLb = clearedBeforeLb;
+    honeySeasonRemainingLb = seasonRemainingLb;
     honeyGate = buyerChannelGate({
       band: authoritativeBand,
       quantityLb: quantity,
-      channelCapacityLb,
+      channelCapacityLb: seasonRemainingLb,
       premiumPct: buyerPremiumPct,
     });
     if (!honeyGate.allowed) {
@@ -1273,6 +1535,22 @@ export function sellLivestockProduct(
         },
       };
     }
+    if (seasonRemainingLb <= 0) {
+      return {
+        state: preAuditState,
+        code: 'BUYER_CHANNEL_CAP',
+        data: {
+          productId,
+          quantity,
+          saleableLb: 0,
+          band: authoritativeBand,
+          channelCapacityLb,
+          honeyClearedLb: clearedBeforeLb,
+          reason:
+            'this crop year has used the buyer-channel capacity; waiting for the next crop year restores it',
+        },
+      };
+    }
     if (honeyGate.saleableLb < quantity) {
       return {
         state: preAuditState,
@@ -1282,6 +1560,8 @@ export function sellLivestockProduct(
           quantity,
           saleableLb: honeyGate.saleableLb,
           band: authoritativeBand,
+          channelCapacityLb,
+          honeyClearedLb: clearedBeforeLb,
           reason: honeyGate.note,
         },
       };
@@ -1307,8 +1587,8 @@ export function sellLivestockProduct(
       milkPricing = {
         fatPct: settled.fatPct,
         proteinPct: settled.proteinPct,
-        componentMultiplier: 1,
-        sccDiscount: 1,
+        componentMultiplier: settled.componentMultiplier,
+        sccDiscount: settled.sccDiscount,
         netMultiplier: settled.netMultiplier,
         grade: settled.grade,
       };
@@ -1322,10 +1602,40 @@ export function sellLivestockProduct(
           (total, herd) => total + pick(herd) * Math.max(1, herd.head),
           0,
         ) / totalHead;
+      // Persisted ration state reaches the component split: a herd whose last
+      // fill was a complete TMR prices at a slightly higher fat/protein band
+      // than a herd on an incomplete or absent ration.
+      const rationMultipliers = welfareHerds
+        .map((herd) =>
+          persistedRationOutputMultiplier(
+            herd.speciesId,
+            herd.feedLot,
+            herd.daysSinceBirth,
+          ),
+        )
+        .filter((value): value is number => value !== undefined);
+      const rationMultiplier =
+        rationMultipliers.length === 0
+          ? undefined
+          : average((herd) => {
+              const value = persistedRationOutputMultiplier(
+                herd.speciesId,
+                herd.feedLot,
+                herd.daysSinceBirth,
+              );
+              return value ?? 1;
+            });
+      const topDressActive = welfareHerds.some((herd) =>
+        tmrTopDressActive(herd, state.clock),
+      );
       const components = deriveMilkComponents({
         daysInMilk: average((herd) => herd.lactationDay ?? 0),
         scc: average((herd) => herd.scc ?? 100),
         mastitisCases: average((herd) => herd.mastitis ?? 0),
+        ...(rationMultiplier === undefined
+          ? {}
+          : { rationOutputMultiplier: rationMultiplier }),
+        ...(topDressActive ? { tmrTopDressActive: true } : {}),
       });
       const componentsPriced = milkComponentPricing({
         ...components,
@@ -1358,10 +1668,23 @@ export function sellLivestockProduct(
   // Settle the canonical per-unit quote, then apply the documented stages
   // once. The egg shell/housing stage is folded in here; the milk stage is
   // applied by the milk settlement block below.
+  const programmeCoverages = welfareHerds
+    .map((herd) => programmeCoveragePct(herd, state.clock))
+    .filter((value): value is number => value !== null);
+  const programmeCoverage =
+    programmeCoverages.length === 0
+      ? null
+      : Math.round(
+          programmeCoverages.reduce((total, value) => total + value, 0) /
+            programmeCoverages.length,
+        );
+  const preventiveProgrammePremium =
+    preventiveProgrammePremiumMultiplier(programmeCoverage);
   const settlementStageMultiplier =
     (1 + certificationPremiumPct / 100) *
     welfareMultiplier *
     (honeyGate?.priceMultiplier ?? 1) *
+    preventiveProgrammePremium *
     (productId === 'eggs' ? shellQualityMultiplier * eggHousingPremium : 1);
   // Reported product-quality factor: canonical grade ratio times the
   // product-specific quality stage (egg shell). Settlement applies the same
@@ -1378,7 +1701,29 @@ export function sellLivestockProduct(
     ((settledUnitCents * quantity) / unitsPerPriceUnit) *
       settlementStageMultiplier,
   );
-  let revenueCents = baseRevenueCents;
+  // Weaning adds a published per-head premium to the animal's value (NAV and
+  // the minted lot's `weanedPremiumCents` carry it). Realize that premium on
+  // the sale ticket instead of letting the flat catalog quote book it as a
+  // loss, so the sale recovers the added value it carried.
+  const weanedPremiumRecoveryCents = saleLots.reduce(
+    (total, lot) =>
+      total + weanedPremiumCentsFromLot(lot, saleSliceByLot.get(lot.id) ?? 0),
+    0,
+  );
+  let revenueCents = baseRevenueCents + weanedPremiumRecoveryCents;
+  let honeyOversupplyDiscountCents = 0;
+  if (productId === 'honey_extracted') {
+    // The oversupply discount stamped at harvest is binding at the primary
+    // outlet too, not only on specialty contracts: the excess over buyer
+    // channel capacity takes the documented discount on the lots consumed.
+    honeyOversupplyDiscountCents = saleLots.reduce(
+      (total, lot) =>
+        total +
+        honeyOversupplyDiscountForSale(lot, saleSliceByLot.get(lot.id) ?? 0),
+      0,
+    );
+    revenueCents = Math.max(0, revenueCents - honeyOversupplyDiscountCents);
+  }
   let milkSpoilageShareApplied = 0;
   let tankDumpShareApplied = 0;
   let milkNetMultiplierApplied: number | undefined;
@@ -1407,6 +1752,17 @@ export function sellLivestockProduct(
     }
     tankDumpShareApplied = dumpShare;
     revenueCents = Math.round(revenueCents * (1 - dumpShare));
+    // Spoilage age comes from the oldest unsold milk lot's own collection
+    // origin, not the herd's most recent milking: a fresh collection must not
+    // make an old lot in the same tank look new.
+    const nowOrdinal = state.clock.yearIndex * 365 + state.clock.day;
+    const lotOriginOrdinals = lots
+      .filter((lot) => lot.quantity > 0 && lot.origin !== undefined)
+      .map(
+        (lot) =>
+          (lot.origin?.yearIndex ?? state.clock.yearIndex) * 365 +
+          (lot.origin?.day ?? 0),
+      );
     const lastMilkOrdinals = dairyHerds
       .filter((herd) => herd.lastMilkDay !== undefined)
       .map(
@@ -1415,19 +1771,89 @@ export function sellLivestockProduct(
           (herd.lastMilkDay ?? 0),
       );
     const daysUncollected =
-      lastMilkOrdinals.length === 0
-        ? 0
-        : Math.max(
-            0,
-            state.clock.yearIndex * 365 +
-              state.clock.day -
-              Math.max(...lastMilkOrdinals),
-          );
+      lotOriginOrdinals.length > 0
+        ? Math.max(0, nowOrdinal - Math.min(...lotOriginOrdinals))
+        : lastMilkOrdinals.length === 0
+          ? 0
+          : Math.max(0, nowOrdinal - Math.max(...lastMilkOrdinals));
     milkSpoilageShareApplied = milkSpoilageShare(
       tankTempC,
       daysUncollected * 24,
     );
     revenueCents = Math.round(revenueCents * (1 - milkSpoilageShareApplied));
+  }
+  // Fully spoiled milk has no lawful sale value: dispose it instead of leaving
+  // the unsaleable lot stuck in inventory behind an INVALID_SALE refusal.
+  if (
+    milkPricing !== undefined &&
+    milkSpoilageShareApplied >= 1 &&
+    revenueCents <= 0
+  ) {
+    let remaining = quantity;
+    let disposedBookValueCents = 0;
+    const disposedInventory = state.inventory.map((lot) => {
+      if (
+        lot.productId !== productId ||
+        lot.unit !== inventoryUnit ||
+        remaining === 0
+      ) {
+        return lot;
+      }
+      const sold = Math.min(lot.quantity, remaining);
+      const valueRemoved =
+        sold === lot.quantity
+          ? lot.valueCents
+          : Math.round((lot.valueCents * sold) / lot.quantity);
+      remaining -= sold;
+      disposedBookValueCents += valueRemoved;
+      return {
+        ...lot,
+        quantity: lot.quantity - sold,
+        valueCents: lot.valueCents - valueRemoved,
+      };
+    });
+    if (remaining !== 0 || !Number.isSafeInteger(disposedBookValueCents)) {
+      return {
+        state: preAuditState,
+        code: 'INSUFFICIENT_INVENTORY',
+        data: { productId, quantity, availableQuantity },
+      };
+    }
+    const disposalLedger = postLedgerEntry(
+      state.ledger,
+      state.clock,
+      `Dispose spoiled milk ${productId}`,
+      livestockSaleBookValueEntries(0, {
+        proceedsCents: 0,
+        proceedsAccountId: 'cash',
+        inventoryBookValueCents: disposedBookValueCents,
+      }),
+    );
+    return {
+      state: {
+        ...state,
+        inventory: disposedInventory,
+        ledger: disposalLedger,
+      },
+      code: 'OK',
+      data: {
+        productId,
+        quantitySold: quantity,
+        disposedUnits: quantity,
+        disposed: true,
+        revenueCents: 0,
+        milkSpoilageShare: milkSpoilageShareApplied,
+        tankDumpShare: tankDumpShareApplied,
+        milkGrade: milkPricing.grade,
+        lossesPostedCents: disposedBookValueCents,
+        foregoneValueCents: dumpedMilkLossCents({
+          productUnits: quantity,
+          fatPct: milkPricing.fatPct,
+          proteinPct: milkPricing.proteinPct,
+        }),
+        reason: 'fully spoiled milk: disposed with a priced write-off',
+      },
+    };
   }
   if (!Number.isSafeInteger(revenueCents) || revenueCents <= 0) {
     return {
@@ -1440,7 +1866,7 @@ export function sellLivestockProduct(
   let remaining = quantity;
   let weanedPremiumCents = 0;
   let bookValueCents = 0;
-  const inventory = state.inventory.map((lot) => {
+  let inventory = state.inventory.map((lot) => {
     if (
       lot.productId !== productId ||
       lot.unit !== inventoryUnit ||
@@ -1448,7 +1874,9 @@ export function sellLivestockProduct(
     ) {
       return lot;
     }
-    const sold = Math.min(lot.quantity, remaining);
+    const planned = saleSliceByLot.get(lot.id) ?? 0;
+    if (planned <= 0) return lot;
+    const sold = Math.min(lot.quantity, planned);
     const valueRemoved =
       sold === lot.quantity
         ? lot.valueCents
@@ -1574,15 +2002,75 @@ export function sellLivestockProduct(
         };
       }
       state = gate.state;
+      evasionFineCents += gate.evasionFineCents;
+      evasionFinePosted = evasionFinePosted || gate.evasionFinePosted;
     }
   }
   const effectivePickupDay =
-    pickupDayArg !== 0 ? requestedPickupOrdinal : state.clock.day + 14;
+    pickupDayArg !== 0
+      ? requestedPickupOrdinal
+      : state.clock.day + PROCESSOR_PICKUP_DEFAULT_DAYS;
+  // A processor pickup consumes a finite daily slot on the pickup day itself,
+  // the same ledger `send_to_processing` and `processor_delivery` reserve
+  // against, so the third processor outlet cannot overbook a pickup day.
+  let processorSlotLedger = state.extendedSystems?.processorSlotLedger;
+  let pickupSlotHead = 0;
+  if (schedulePickup) {
+    const pickupYearOffset = Math.floor((effectivePickupDay - 1) / 365);
+    const pickupYearIndex = state.clock.yearIndex + pickupYearOffset;
+    const pickupDayOfYear = effectivePickupDay - pickupYearOffset * 365;
+    pickupSlotHead = headRemoved > 0 ? headRemoved : quantity;
+    const slotProcessorId =
+      context?.catalog?.markets.processors?.[0]?.id ?? DEFAULT_PROCESSOR_ID;
+    const capacity = processorCapacityForState(state);
+    const baseCapacity = processorDailyCapacity({
+      herdHeads: state.livestock.map((herd) => herd.head),
+    }).dailyCapacityHead;
+    const dailyCapacityHead =
+      pickupYearIndex === state.clock.yearIndex &&
+      pickupDayOfYear === state.clock.day
+        ? capacity.dailyCapacityHead
+        : baseCapacity;
+    const bookedHead = processorBookedHead(
+      state,
+      slotProcessorId,
+      pickupYearIndex,
+      pickupDayOfYear,
+    );
+    const booking = withProcessorSlotBooking(
+      state,
+      slotProcessorId,
+      pickupYearIndex,
+      pickupDayOfYear,
+      pickupSlotHead,
+      dailyCapacityHead,
+    );
+    if (!booking.ok) {
+      return {
+        state,
+        code: 'NO_DELIVERY_SLOT',
+        data: {
+          productId,
+          quantity,
+          pickupDay: effectivePickupDay,
+          pickupYearIndex,
+          pickupDayOfYear,
+          slotHead: pickupSlotHead,
+          dailyCapacityHead,
+          usedToday: bookedHead,
+          remainingToday: Math.max(0, dailyCapacityHead - bookedHead),
+          enablingTool: 'get_processor_queue',
+        },
+      };
+    }
+    processorSlotLedger = booking.ledger;
+  }
   const pickupItem = schedulePickup
     ? processorPickupFromSale({
         herdId: state.livestock[herdIndex]?.id ?? productId,
         species: productSpecies ?? productId,
         head: headRemoved > 0 ? headRemoved : quantity,
+        unit: headRemoved > 0 ? 'head' : inventoryUnit,
         amountCents: revenueCents,
         yearIndex: state.clock.yearIndex,
         day: state.clock.day,
@@ -1593,7 +2081,11 @@ export function sellLivestockProduct(
               sourceHerdId: state.livestock[herdIndex]?.id ?? productId,
               headAlreadyRemoved: headRemoved,
             }
-          : {}),
+          : {
+              soldProductId: productId,
+              inventoryUnit,
+              inventoryBookValueCents: bookValueCents,
+            }),
       })
     : null;
   let livestock = state.livestock;
@@ -1605,6 +2097,9 @@ export function sellLivestockProduct(
         status: 'sold',
       });
       livestockBookValueCents = removal.valueRemovedCents;
+      if (removal.herd.head <= 0) {
+        inventory = carryMilkGateSnapshotToLots(inventory, removal.herd);
+      }
       livestock =
         removal.herd.head <= 0
           ? state.livestock.filter((_, index) => index !== herdIndex)
@@ -1615,6 +2110,7 @@ export function sellLivestockProduct(
                     head: headRemoved,
                     yearIndex: state.clock.yearIndex,
                     day: state.clock.day,
+                    tick: state.clock.ticks,
                     premisesId: removal.herd.premisesId ?? `PREM-${herd.id}`,
                     note: 'processor pickup for livestock product sale',
                     ...(removal.removedAnimalIds.length === 0
@@ -1638,10 +2134,39 @@ export function sellLivestockProduct(
     `Sell livestock product ${productId}${saleChannel ? ` via ${saleChannel}` : ''}`,
     entries,
   );
+  // Persist the honey pounds cleared this crop year so the buyer channel cap
+  // is a season allowance rather than a per-call allowance.
+  const honeyClearedYearKey = String(state.clock.yearIndex);
+  const honeyClearedBefore =
+    state.extendedSystems?.marketSalePaths?.honeyClearedLb?.[
+      honeyClearedYearKey
+    ] ?? 0;
+  const extendedSystemsWithSlot =
+    processorSlotLedger === state.extendedSystems?.processorSlotLedger
+      ? state.extendedSystems
+      : { ...state.extendedSystems, processorSlotLedger };
+  const nextExtendedSystems =
+    productId === 'honey_extracted'
+      ? {
+          ...extendedSystemsWithSlot,
+          marketSalePaths: {
+            contracts: extendedSystemsWithSlot?.marketSalePaths?.contracts ?? 0,
+            ...extendedSystemsWithSlot?.marketSalePaths,
+            honeyClearedLb: {
+              ...(extendedSystemsWithSlot?.marketSalePaths?.honeyClearedLb ??
+                {}),
+              [honeyClearedYearKey]: honeyClearedBefore + quantity,
+            },
+          },
+        }
+      : extendedSystemsWithSlot;
   return {
     state: recordSaleReputation(
       {
         ...state,
+        ...(nextExtendedSystems === state.extendedSystems
+          ? {}
+          : { extendedSystems: nextExtendedSystems }),
         finance: {
           ...state.finance,
           cashCents:
@@ -1656,13 +2181,18 @@ export function sellLivestockProduct(
           ? {}
           : { scheduled: [...state.scheduled, pickupItem] }),
       },
-      'processor',
+      saleChannel === 'processor'
+        ? COUNTERPARTY.processor
+        : COUNTERPARTY.elevator,
       revenueCents,
     ),
     code: 'OK',
     data: {
       productId,
       quantitySold: quantity,
+      ...(evasionFinePosted
+        ? { evasionFineCents, evasionFinePosted: true }
+        : {}),
       inventoryUnit,
       priceCentsPerUnit: settledUnitCents,
       priceUnit: product.base_price.unit,
@@ -1687,16 +2217,33 @@ export function sellLivestockProduct(
       ...(honeyBuyerPremiumPct === undefined
         ? {}
         : {
+            buyerBand: honeyAuthoritativeBand ?? null,
             buyerStandingPremiumPct: honeyBuyerPremiumPct,
+            channelCapacityLb: honeyChannelCapacityLb ?? null,
+            honeyClearedLb: honeyClearedBeforeLb ?? null,
+            honeyChannelRemainingLb: honeySeasonRemainingLb ?? null,
+            honeyOversupplyDiscountCents,
             honeyBuyerPriceMultiplier: honeyGate?.priceMultiplier ?? 1,
+            honeyLotSelection:
+              requestedLotId === ''
+                ? ('fifo' as const)
+                : ('requested' as const),
+            ...(saleLots.length === 1 && saleLots[0] !== undefined
+              ? { honeyLotId: saleLots[0].id }
+              : { honeyLotIds: saleLots.map((lot) => lot.id) }),
+            ...(productGrade === null
+              ? {}
+              : {
+                  honeyGrade: productGrade,
+                  honeyGradeMultiplier: gradeMultiplier(productGrade),
+                }),
           }),
-      ...(apiaryHoneyGrade === null
-        ? {}
-        : { honeyGradeMultiplier: gradeMultiplier(apiaryHoneyGrade) }),
       ...(productId === 'eggs'
         ? {
             eggShellQualityMultiplier: shellQualityMultiplier,
             eggHousingPremium: eggHousingPremium,
+            preventiveProgrammeCoveragePct: programmeCoverage,
+            preventiveProgrammePremiumMultiplier: preventiveProgrammePremium,
             ...(eggSourceHerd === undefined
               ? {}
               : { sourceHerdId: eggSourceHerd.id }),
@@ -1732,6 +2279,13 @@ export function sellLivestockProduct(
       ...(certificationOutcome.fraudCaught
         ? { certificationFraudCaught: true }
         : {}),
+      enrolledAcres: certificationOutcome.enrolledAcres,
+      certificationSaleUnits: certificationOutcome.saleUnits,
+      certificationProrationBasis: certificationOutcome.prorationBasis,
+      certificationAnnualValueCapCents:
+        certificationOutcome.annualEligibleValueCents,
+      certificationEligibleSaleValueCents:
+        certificationOutcome.eligibleSaleValueCents,
       ...(certificationOutcome.premiumWithheldReason === null
         ? {}
         : {
@@ -1740,9 +2294,26 @@ export function sellLivestockProduct(
               certificationOutcome.recordsIncompleteApplicationIds,
             suspendedApplicationIds:
               certificationOutcome.suspendedApplicationIds,
-            enablingTool: 'log_certification_record',
+            enablingTool:
+              certificationOutcome.suspendedApplicationIds.length > 0
+                ? 'reinstate_certification'
+                : 'log_certification_record',
           }),
-      ...(welfareScore === null ? {} : { welfareScore, welfareMultiplier }),
+      ...(welfareScore === null
+        ? {}
+        : {
+            welfareScore,
+            welfareMultiplier,
+            welfareBand: welfareBand(welfareScore),
+            welfareMeetsMinimumStandard:
+              welfareScore >= WELFARE_MINIMUM_STANDARD,
+            ...(welfareMultiplier < 1
+              ? {
+                  welfareDiscountPct:
+                    Math.round((1 - welfareMultiplier) * 1000) / 10,
+                }
+              : {}),
+          }),
       ...(milkPricing === undefined
         ? {}
         : {
@@ -1768,6 +2339,7 @@ export function sellLivestockProduct(
             dueDay: pickupItem.dueDay,
             dueYearIndex: pickupItem.dueYearIndex,
             headRemoved,
+            pickupSlotHead,
           }),
     },
   };
@@ -1873,6 +2445,16 @@ export function quarantineHerd(
   };
 }
 
+/** Order-sensitive equality for bounded string stamp rings. */
+function sameStringList(
+  left: readonly string[] | undefined,
+  right: readonly string[] | undefined,
+): boolean {
+  if (left === undefined) return right === undefined;
+  if (right === undefined || left.length !== right.length) return false;
+  return left.every((value, index) => value === right[index]);
+}
+
 /**
  * Carries a retired herd's health stamps onto its replacement record, re-keying
  * withdrawal courses; idempotent, so a retry migrates nothing twice.
@@ -1921,7 +2503,23 @@ function migrateRetiredHerdStamps(
       replacement.evasionMarker === retired.evasionMarker) &&
     (retired.materialVectorEpisodeIds === undefined ||
       replacement.materialVectorEpisodeIds ===
-        retired.materialVectorEpisodeIds);
+        retired.materialVectorEpisodeIds) &&
+    (retired.copperDoseStamps === undefined ||
+      sameStringList(
+        retired.copperDoseStamps.slice(-MAX_COPPER_DOSE_STAMPS),
+        replacement.copperDoseStamps,
+      )) &&
+    (retired.copperAttributionCapped !== true ||
+      replacement.copperAttributionCapped === true) &&
+    (retired.woolLastShearYearIndex === undefined ||
+      replacement.woolLastShearYearIndex === retired.woolLastShearYearIndex) &&
+    (retired.parasiteProgramme === undefined ||
+      replacement.parasiteProgramme === retired.parasiteProgramme) &&
+    (retired.care === undefined || replacement.care === retired.care) &&
+    (retired.tickMortalityDebt === undefined ||
+      replacement.tickMortalityDebt === retired.tickMortalityDebt) &&
+    (retired.predation === undefined ||
+      replacement.predation === retired.predation);
   if (alreadyCarried) return replacement;
   // Re-key withdrawal ownership to the replacement id before migrating: the
   // sale gate reads treatments by owning group, so verbatim group ids from a
@@ -1952,6 +2550,47 @@ function migrateRetiredHerdStamps(
 }
 
 // @lat: [[livestock#Livestock and apiary#Dairy and processing]]
+/**
+ * Resolves the herd row a purchase will actually join: an explicit
+ * `replacesHerdId` wins, otherwise the live (head > 0) same-species herd, then
+ * the first same-species row (restock of an empty/dead herd). The dairy
+ * premium and the sales handler must resolve the same row so the price never
+ * reads a stale zero-head herd behind the live one.
+ */
+export function purchaseTargetHerd(
+  state: FarmState,
+  speciesId: string,
+  input: Record<string, unknown>,
+): HerdState | undefined {
+  const replacesHerdId = stringArgAny(
+    input,
+    'replacesHerdId',
+    'retiredHerdId',
+    'replacedHerdId',
+    'replaces_herd_id',
+  );
+  if (replacesHerdId !== '') {
+    const explicit = state.livestock.find((herd) => herd.id === replacesHerdId);
+    if (explicit !== undefined && explicit.speciesId === speciesId) {
+      return explicit;
+    }
+  }
+  return (
+    state.livestock.find(
+      (herd) => herd.speciesId === speciesId && herd.head > 0,
+    ) ?? state.livestock.find((herd) => herd.speciesId === speciesId)
+  );
+}
+
+function purchaseTargetHerdIndex(
+  state: FarmState,
+  speciesId: string,
+  input: Record<string, unknown>,
+): number {
+  const target = purchaseTargetHerd(state, speciesId, input);
+  return target === undefined ? -1 : state.livestock.indexOf(target);
+}
+
 /** Buys a new herd or adds head to the livestock enterprise, enforcing housing caps. */
 export function buyLivestock(
   state: FarmState,
@@ -1967,7 +2606,15 @@ export function buyLivestock(
     (candidate) => candidate.id === speciesId,
   );
   if (animal === undefined) {
-    return { state, code: 'UNKNOWN_SPECIES', data: { speciesId } };
+    return {
+      state,
+      code: 'UNKNOWN_SPECIES',
+      data: {
+        message: 'unknown species',
+        enablingTool: 'get_livestock_guide',
+        speciesId,
+      },
+    };
   }
   if (speciesId === 'bees') {
     return {
@@ -2015,13 +2662,23 @@ export function buyLivestock(
   const currentHead = state.livestock
     .filter((herd) => herd.speciesId === speciesId)
     .reduce((totalHead, herd) => totalHead + herd.head, 0);
+  const explicitHousingId = stringArg(input, 'housingId');
   const requestedHousingId =
-    stringArg(input, 'housingId') ||
+    explicitHousingId ||
     state.livestock.find((herd) => herd.speciesId === speciesId)?.housingId ||
     '';
   const housingStruct = state.housings?.find(
     (item) => item.id === requestedHousingId,
   );
+  // A caller-supplied housing id must resolve; a typo must fail closed rather
+  // than silently buying the herd unbound.
+  if (explicitHousingId.length > 0 && housingStruct === undefined) {
+    return {
+      state,
+      code: 'UNKNOWN_ID',
+      data: { housingId: explicitHousingId },
+    };
+  }
   // The species stocking cap is authoritative regardless of housing: a large
   // structure must never let a caller buy an unbounded flock. Check it first
   // and unconditionally, then layer the structure's own headroom on top.
@@ -2076,18 +2733,29 @@ export function buyLivestock(
     'daysSinceBirth',
     'adult',
     'bred',
-    'sows',
     'counterpartyId',
     'veterinaryCleared',
     'vetCleared',
     'veterinary_cleared',
     ...(bred ? [] : ['daysBred']),
   ].filter((key) => input[key] !== undefined);
-  // Swine sow count is a purchase/breeding-role seam, not a caller lever: a
-  // sow-role purchase carries the catalog's 0-8 sows band, capped here before
-  // any state mutation so `assertLivestock` can guard the same bound.
+  // Swine sow count is an explicit sow-role selection, not an implicit stamp
+  // on every purchase: a plain finisher purchase carries no sowHead so the
+  // role derivation resolves `swine_finish` instead of mis-roling the pen as
+  // a sow herd. A caller naming a sow count gets a bounded 0..8 sow herd.
+  const rawSowCount = input['sowCount'] ?? input['sows'];
+  const explicitSowCount =
+    typeof rawSowCount === 'number' &&
+    Number.isSafeInteger(rawSowCount) &&
+    rawSowCount > 0
+      ? Math.min(MAX_SOW_HEAD, Math.floor(rawSowCount))
+      : undefined;
   const sowHeadForPurchase =
-    breedingSpecies === 'sow' ? Math.min(MAX_SOW_HEAD, head) : undefined;
+    breedingSpecies === 'sow' && explicitSowCount !== undefined
+      ? Math.min(explicitSowCount, head)
+      : undefined;
+  const sowRolePurchase =
+    sowHeadForPurchase !== undefined && sowHeadForPurchase > 0;
   // Age comes from the purchase contract or a documented engine growth curve,
   // never from the caller; the fallback stays tied to SPECIES_GROWTH_CURVES.
   const catalogPurchaseAge = (animal as { purchase_age_days?: unknown })
@@ -2107,13 +2775,24 @@ export function buyLivestock(
   const feedlotPurchaseAgeDays =
     speciesId === 'feedlot'
       ? Math.max(
-          WEAN_MIN_AGE_DAYS['feedlot'] ?? 0,
+          FEEDLOT_PLACEMENT_AGE_DAYS,
           ageFromWeightDays(speciesId, FEEDLOT_PURCHASE_WEIGHT_KG) ?? 0,
         )
       : undefined;
+  const beefPurchaseAgeDays =
+    speciesId === 'beef_cow_calf' ? matureCattleAgeDays : undefined;
+  // A bought beef cow-calf herd is mature breeding stock, not a weaned calf:
+  // the wean-weight start basis against the 550 kg market cap scored every
+  // healthy purchase at BCS 1 and clinical sickness on its first Night.
   const purchaseWeightKg =
-    speciesId === 'feedlot' ? FEEDLOT_PURCHASE_WEIGHT_KG : undefined;
-  const ageDays =
+    speciesId === 'feedlot'
+      ? FEEDLOT_PURCHASE_WEIGHT_KG
+      : speciesId === 'beef_cow_calf'
+        ? SPECIES_GROWTH_CURVES['beef_cow_calf']?.marketWeightKg
+        : sowRolePurchase
+          ? (SPECIES_LIFECYCLE_BASELINES.swine_sow.entryWeightKg ?? 135)
+          : undefined;
+  const catalogAgeDays =
     Number.isSafeInteger(catalogPurchaseAge) &&
     (catalogPurchaseAge as number) >= 0 &&
     (catalogPurchaseAge as number) <= matureCattleAgeDays
@@ -2124,17 +2803,35 @@ export function buyLivestock(
           ? curveMaturityDays
           : Number.isSafeInteger(feedlotPurchaseAgeDays)
             ? feedlotPurchaseAgeDays
-            : undefined;
+            : Number.isSafeInteger(beefPurchaseAgeDays)
+              ? beefPurchaseAgeDays
+              : undefined;
+  // A sow purchase is mature breeding stock, never the feeder-pig age the
+  // catalog contract describes.
+  const ageDays = sowRolePurchase
+    ? Math.max(BREEDING_WINDOWS['sow']?.minAgeDays ?? 240, catalogAgeDays ?? 0)
+    : catalogAgeDays;
   const lactationDay = purchaseLactationDay({
     speciesId,
     lactating: input['lactating'] === true,
     lactationDay: numberArg(input, 'lactationDay', Number.NaN),
     ...(daysBred === undefined ? {} : { daysBred }),
   });
-  const pricePerHead =
+  const catalogPricePerHead =
     (animal as { purchase_price_cents_per_head?: number })
       .purchase_price_cents_per_head ?? 10000;
-  const costCents = pricePerHead * head;
+  const pricedSowHead = sowHeadForPurchase ?? 0;
+  // A sow purchase is breeding stock at the published sow contract; feeder
+  // pigs settle at the catalog weaned-pig price.
+  const pricePerHead =
+    pricedSowHead > 0
+      ? SWINE_SOW_PURCHASE_PRICE_CENTS_PER_HEAD
+      : catalogPricePerHead;
+  const costCents =
+    pricedSowHead > 0
+      ? pricedSowHead * SWINE_SOW_PURCHASE_PRICE_CENTS_PER_HEAD +
+        (head - pricedSowHead) * catalogPricePerHead
+      : pricePerHead * head;
   if (!Number.isSafeInteger(costCents) || costCents <= 0) {
     return { state, code: 'VALIDATION_ERROR', data: { costCents } };
   }
@@ -2212,9 +2909,7 @@ export function buyLivestock(
       },
     };
   }
-  const existingIndex = state.livestock.findIndex(
-    (h) => h.speciesId === speciesId,
-  );
+  const existingIndex = purchaseTargetHerdIndex(state, speciesId, input);
   if (existingIndex >= 0) {
     ignoredPurchaseArgs.push(
       ...['lactating', 'lactationDay'].filter(
@@ -2301,11 +2996,67 @@ export function buyLivestock(
     if (existingHerd === undefined)
       throw new TypeError('herd index out of range');
     herdId = existingHerd.id;
+    // Restocking an emptied herd row starts a fresh batch: the previous
+    // batch's finished weight, age, ration and condition must not carry over.
+    const restockingEmptyHerd = existingHerd.head === 0;
+    const restockBase = (() => {
+      if (!restockingEmptyHerd) return existingHerd;
+      const {
+        avgWeightKg: _staleWeightKg,
+        daysSinceBirth: _staleDaysSinceBirth,
+        feedLot: _staleFeedLot,
+        feedQuality: _staleFeedQuality,
+        conditionScore: _staleConditionScore,
+        healthPct: _staleHealthPct,
+        weanedHead: _staleWeanedHead,
+        ...fresh
+      } = existingHerd;
+      return fresh;
+    })();
+    const individualAgeDays = restockingEmptyHerd
+      ? (ageDays ?? 0)
+      : (existingHerd.daysSinceBirth ?? ageDays ?? 0);
+    const individualWeightKg = restockingEmptyHerd
+      ? purchaseWeightKg
+      : existingHerd.avgWeightKg;
+    // A top-up into a herd with a per-head table records the new ids on the
+    // purchase movement so the arrival standstill scopes to the arrivals and
+    // not to cows that were already on the farm.
+    const purchaseAnimalIds: string[] = [];
+    let toppedIndividuals: readonly AnimalState[] | undefined =
+      existingHerd.individuals;
+    if (existingHerd.individuals !== undefined) {
+      const sequenceBase = highestAnimalSequence(
+        existingHerd.id,
+        existingHerd.individuals,
+      );
+      const additions: AnimalState[] = [];
+      for (let headIndex = 0; headIndex < head; headIndex += 1) {
+        const id = nextStableAnimalId(herdId, sequenceBase + headIndex);
+        purchaseAnimalIds.push(id);
+        additions.push({
+          id,
+          herdId,
+          cohortId: existingHerd.cohorts?.[0]?.id ?? `${herdId}-C1`,
+          sex: existingHerd.speciesId === 'layer' ? 'female' : 'unknown',
+          ageDays: individualAgeDays,
+          ...(individualWeightKg !== undefined
+            ? { weightKg: individualWeightKg }
+            : {}),
+          healthStatus: 'healthy',
+          status: 'active',
+        });
+      }
+      toppedIndividuals = [...existingHerd.individuals, ...additions];
+    }
     livestock = state.livestock.map((herd, herdIndex) =>
       herdIndex === existingIndex
         ? appendHerdMovement(
             {
-              ...herd,
+              ...restockBase,
+              ...(toppedIndividuals === undefined
+                ? {}
+                : { individuals: toppedIndividuals }),
               head: herd.head + head,
               feedReserveKg: (herd.feedReserveKg ?? 0) + starterFeedKg,
               feedReserveValueCents:
@@ -2320,10 +3071,20 @@ export function buyLivestock(
                     ),
                   }),
               valueCents: (herd.valueCents ?? 0) + costCents,
-              ...(purchaseWeightKg === undefined ||
-              herd.avgWeightKg !== undefined
-                ? {}
-                : { avgWeightKg: purchaseWeightKg }),
+              ...(restockingEmptyHerd
+                ? {
+                    healthPct: 100,
+                    ...(purchaseWeightKg === undefined
+                      ? {}
+                      : { avgWeightKg: purchaseWeightKg }),
+                    ...(ageDays === undefined
+                      ? {}
+                      : { daysSinceBirth: ageDays }),
+                  }
+                : purchaseWeightKg === undefined ||
+                    herd.avgWeightKg !== undefined
+                  ? {}
+                  : { avgWeightKg: purchaseWeightKg }),
               premisesId: defaultPremisesId(herd),
             },
             {
@@ -2333,6 +3094,9 @@ export function buyLivestock(
               day: state.clock.day,
               counterpartyId,
               premisesId: defaultPremisesId(herd),
+              ...(purchaseAnimalIds.length === 0
+                ? {}
+                : { animalIds: purchaseAnimalIds.slice(0, 500) }),
               note: 'livestock purchase',
             },
           )
@@ -2369,6 +3133,14 @@ export function buyLivestock(
               secured: housing === 'confined',
               sheltered: housing === 'confined' || housingStruct !== undefined,
               water: starterWaterL > 0,
+            },
+            // The three-day starter water makes the yard water flag live at
+            // purchase; stamp the water-care clock so a freshly bought confined
+            // dog can be walked and assigned without a hidden watering chore.
+            care: {
+              lastWaterCheckYearIndex: state.clock.yearIndex,
+              lastWaterCheckDay: state.clock.day,
+              recentTasks: [],
             },
           }
         : {}),
@@ -2454,12 +3226,30 @@ export function buyLivestock(
     purchaseReference === undefined
       ? undefined
       : detachCatalogReferences(purchaseReference.epds, context?.catalog);
+  // A caller may designate the purchased animals as breeding stock so a
+  // bought male becomes a ledger sire candidate for mate selection.
+  const requestedRole = stringArg(input, 'role') || 'replacement';
+  if (
+    requestedRole !== 'replacement' &&
+    requestedRole !== 'sire' &&
+    requestedRole !== 'dam'
+  ) {
+    return {
+      state,
+      code: 'VALIDATION_ERROR',
+      data: {
+        role: requestedRole,
+        allowed: ['replacement', 'sire', 'dam'],
+      },
+    };
+  }
+  const purchaseRole = requestedRole;
   for (let headIndex = 0; headIndex < head; headIndex += 1) {
     genetics = appendGeneticsRecord(genetics, {
       id: `${purchasePrefix}${purchaseSeq}-${headIndex + 1}`,
       herdId,
       speciesId,
-      role: 'replacement',
+      role: purchaseRole,
       bornYearIndex,
       bornDay,
       status: 'active',
@@ -2494,28 +3284,29 @@ export function buyLivestock(
       : null;
   const resultingLactationDay =
     livestock.find((herd) => herd.id === herdId)?.lactationDay ?? 0;
-  return {
-    state: {
-      ...state,
-      livestock,
-      ledger,
-      ...(genetics === undefined ? {} : { genetics }),
-      ...(parturitionItem === null
-        ? {}
-        : { scheduled: [...state.scheduled, parturitionItem] }),
-      ...(herdIdHighWater === undefined
-        ? {}
-        : {
-            extendedSystems: {
-              ...state.extendedSystems,
-              herdIdHighWater,
-            },
-          }),
-      finance: {
-        ...state.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
+  const purchasedState = {
+    ...state,
+    livestock,
+    ledger,
+    ...(genetics === undefined ? {} : { genetics }),
+    ...(parturitionItem === null
+      ? {}
+      : { scheduled: [...state.scheduled, parturitionItem] }),
+    ...(herdIdHighWater === undefined
+      ? {}
+      : {
+          extendedSystems: {
+            ...state.extendedSystems,
+            herdIdHighWater,
+          },
+        }),
+    finance: {
+      ...state.finance,
+      cashCents: accountBalanceCents(ledger, 'cash'),
     },
+  };
+  return {
+    state: ensurePoultryCycleForPurchase(purchasedState, herdId, head),
     code: 'OK',
     data: {
       herdId,

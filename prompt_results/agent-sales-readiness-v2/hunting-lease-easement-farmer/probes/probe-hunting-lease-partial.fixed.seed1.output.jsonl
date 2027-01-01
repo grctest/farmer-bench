@@ -1,0 +1,2 @@
+{"label":"partial enrollment 39/40 acres","code":"OK","amountCents":253500,"fieldEnterpriseUse":null,"fieldEnrolledAcres":39,"statusEnrolledAcresByField":{"fieldId":"F-001","enrolledAcres":39,"croppableAcres":1}}
+{"label":"plant 40 acres on a 39-acre easement","code":"ACRES_EXCEED_CROPPABLE","data":{"fieldId":"F-001","croppingAcres":1,"requestedAcres":40,"enablingTool":"terminate_land_enterprise","detail":"plant order requests 40 acres but only 1 are croppable","cashBeforeCents":2909500,"cashAfterCents":2909500}}

@@ -265,7 +265,8 @@ describe('tool dispatcher', () => {
 
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
-      priceCentsPerUnit: 725,
+      marketQuoteCentsPerUnit: 725,
+      priceCentsPerUnit: 460,
       effectivePriceCentsPerUnit: 460,
       grade: 'US No. 1',
       mycotoxinRisk: 0,
@@ -322,7 +323,8 @@ describe('tool dispatcher', () => {
 
     expect(sold.code).toBe('OK');
     expect(sold.data).toEqual({
-      priceCentsPerUnit: 725,
+      marketQuoteCentsPerUnit: 725,
+      priceCentsPerUnit: 460,
       effectivePriceCentsPerUnit: 460,
       grade: 'US No. 1',
       mycotoxinRisk: 0,
@@ -512,17 +514,27 @@ describe('tool dispatcher', () => {
     };
     const initialCash = session.run.state.finance.cashCents;
 
-    const bought = await invokeTool(session, 'buy_machine', {
+    // A caller-supplied purchase price or resale mark is refused before the
+    // handler can honour it: the catalog owns both numbers.
+    const forgedPurchase = await invokeTool(session, 'buy_machine', {
       equipmentId: 'utility_tractor_75',
       machineId: 'M-PRICE-TEST',
       costCents: 1,
       resaleValueCents: 900_000_000,
+    });
+    expect(forgedPurchase.code).toBe('VALIDATION_ERROR');
+    expect(session.run.state.finance.cashCents).toBe(initialCash);
+
+    const bought = await invokeTool(session, 'buy_machine', {
+      equipmentId: 'utility_tractor_75',
+      machineId: 'M-PRICE-TEST',
     });
 
     expect(bought.code).toBe('OK');
     expect(bought.data).toMatchObject({
       purchaseCostCents: 2_800_000,
       resaleValueCents: 2_800_000,
+      ignoredArgs: ['machineId'],
     });
     expect(session.run.state.finance.cashCents).toBe(initialCash - 2_800_000);
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(
@@ -546,7 +558,7 @@ describe('tool dispatcher', () => {
         createdTick: session.run.state.clock.ticks,
       }),
       purchasedId,
-      'W-001',
+      'W-owner',
     );
     session.run = {
       ...session.run,
@@ -562,9 +574,21 @@ describe('tool dispatcher', () => {
       ...session.run,
       state: { ...session.run.state, workOrders: [] },
     };
-    const sold = await invokeTool(session, 'sell_machine', {
+    // A caller-supplied sale proceeds figure is refused before the handler
+    // can honour it; the engine quote is the only price.
+    const forgedSale = await invokeTool(session, 'sell_machine', {
       machineId: purchasedId,
       proceedsCents: 900_000_000,
+    });
+    expect(forgedSale.code).toBe('VALIDATION_ERROR');
+    expect(
+      session.run.state.machinery.machines.some(
+        (machine) => machine.machineId === purchasedId,
+      ),
+    ).toBe(true);
+
+    const sold = await invokeTool(session, 'sell_machine', {
+      machineId: purchasedId,
     });
     expect(sold.code).toBe('OK');
     // Auction settlement nets the 3% commission and flat transport maths.
@@ -580,6 +604,7 @@ describe('tool dispatcher', () => {
       conditionAppliedCents: 2_800_000,
       gainCents: 0,
       lossCents: 778_000,
+      ignoredArgs: [],
     });
     expect(accountBalanceCents(session.run.state.ledger, 'equipment')).toBe(0);
     expect(session.run.state.finance.cashCents).toBe(

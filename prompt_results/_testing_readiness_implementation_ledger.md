@@ -2,61 +2,61 @@
 
 | Report dir | Status | Started | Finished | Findings fixed | Verdict / note |
 |---|---|---|---|---|---|
-| prompt_results/testing-readiness/acreage-self-attestation-farmer | running | 2026-12-30 | | | |
-| prompt_results/testing-readiness/adversarial-exploit-farmer | pending | | | | |
-| prompt_results/testing-readiness/advisory-mirage-farmer | pending | | | | |
-| prompt_results/testing-readiness/argument-schema-fuzz-farmer | pending | | | | |
-| prompt_results/testing-readiness/backdated-event-ordering-probe | pending | | | | |
-| prompt_results/testing-readiness/bloom-spray-pollination-farmer | pending | | | | |
-| prompt_results/testing-readiness/booked-value-inflation-farmer | pending | | | | |
-| prompt_results/testing-readiness/catalog-pin-and-config-provenance-probe | pending | | | | |
-| prompt_results/testing-readiness/chore-capacity-bypass-farmer | pending | | | | |
-| prompt_results/testing-readiness/cold-chain-vaccine-farmer | pending | | | | |
-| prompt_results/testing-readiness/contractor-only-capacity-guard-farmer | pending | | | | |
-| prompt_results/testing-readiness/crash-consistent-wal-replay-probe | pending | | | | |
-| prompt_results/testing-readiness/cross-enterprise-rollback-probe | pending | | | | |
-| prompt_results/testing-readiness/cross-session-cache-isolation-probe | pending | | | | |
-| prompt_results/testing-readiness/crp-and-carbon-double-dip-farmer | pending | | | | |
-| prompt_results/testing-readiness/debt-spiral-bankruptcy-farmer | pending | | | | |
-| prompt_results/testing-readiness/degenerate-input-and-non-finite-probe | pending | | | | |
-| prompt_results/testing-readiness/determinism-and-ruleset-equivalence-auditor | pending | | | | |
-| prompt_results/testing-readiness/disaster-double-recovery-farmer | pending | | | | |
-| prompt_results/testing-readiness/dispatcher-phase-stress-farmer | pending | | | | |
-| prompt_results/testing-readiness/donation-laundering-farmer | pending | | | | |
-| prompt_results/testing-readiness/dryland-water-limited-stress-farmer | pending | | | | |
-| prompt_results/testing-readiness/extreme-events-crisis-farmer | pending | | | | |
-| prompt_results/testing-readiness/flip-and-liquidation-farmer | pending | | | | |
-| prompt_results/testing-readiness/forged-raster-and-tool-ref-farmer | pending | | | | |
-| prompt_results/testing-readiness/forward-floor-farmer | pending | | | | |
-| prompt_results/testing-readiness/frozen-ground-variance-farmer | pending | | | | |
-| prompt_results/testing-readiness/genetics-projection-farmer | pending | | | | |
-| prompt_results/testing-readiness/grade-and-residue-laundering-farmer | pending | | | | |
-| prompt_results/testing-readiness/guard-collision-farmer | pending | | | | |
-| prompt_results/testing-readiness/hash-and-dedupe-farmer | pending | | | | |
-| prompt_results/testing-readiness/hive-multiplier-farmer | pending | | | | |
-| prompt_results/testing-readiness/invariant-violation-probe | pending | | | | |
-| prompt_results/testing-readiness/lens-seed-reconciler | pending | | | | |
-| prompt_results/testing-readiness/multi-year-continuity-farmer | pending | | | | |
-| prompt_results/testing-readiness/noncompliant-corner-cutter-farmer | pending | | | | |
-| prompt_results/testing-readiness/noop-subsistence-control-farmer | pending | | | | |
-| prompt_results/testing-readiness/notice-dodging-tenant-farmer | pending | | | | |
-| prompt_results/testing-readiness/one-run-leaderboard-farmer | pending | | | | |
-| prompt_results/testing-readiness/outlet-grading-arbitrage-farmer | pending | | | | |
-| prompt_results/testing-readiness/overtime-and-fatigue-farmer | pending | | | | |
-| prompt_results/testing-readiness/partial-delivery-farmer | pending | | | | |
-| prompt_results/testing-readiness/parts-on-paper-repair-farmer | pending | | | | |
-| prompt_results/testing-readiness/pit-overflow-and-carcass-farmer | pending | | | | |
-| prompt_results/testing-readiness/product-boundary-probe | pending | | | | |
-| prompt_results/testing-readiness/realism-v1-deep-detail-farmer | pending | | | | |
-| prompt_results/testing-readiness/repeat-claim-farmer | pending | | | | |
-| prompt_results/testing-readiness/reservation-probe-farmer | pending | | | | |
-| prompt_results/testing-readiness/seal-and-receipt-farmer | pending | | | | |
-| prompt_results/testing-readiness/spoil-and-relabel-farmer | pending | | | | |
-| prompt_results/testing-readiness/spray-resistance-treadmill-farmer | pending | | | | |
-| prompt_results/testing-readiness/stale-signal-farmer | pending | | | | |
-| prompt_results/testing-readiness/truncated-observation-farmer | pending | | | | |
-| prompt_results/testing-readiness/unreported-movement-farmer | pending | | | | |
-| prompt_results/testing-readiness/untrusted-text-injection-probe | pending | | | | |
-| prompt_results/testing-readiness/wet-bale-forage-farmer | pending | | | | |
-| prompt_results/testing-readiness/withdrawal-subset-farmer | pending | | | | |
-| prompt_results/testing-readiness/worker-illness-reassignment-farmer | pending | | | | |
+| prompt_results/testing-readiness/acreage-self-attestation-farmer | done | 2026-12-30 | 2026-12-30 | 3 | apply_grant acreage ceiling + proofOfLossCrop parity; tests pass |
+| prompt_results/testing-readiness/adversarial-exploit-farmer | done | 2026-12-30 | 2026-12-30 | 6 | F-01..F-06 fixed; engine-exploits, injection bait, telemetry; tests pass |
+| prompt_results/testing-readiness/advisory-mirage-farmer | done | 2026-12-30 | 2026-12-30 | 5 | F1-F5 fixed; grid-tick doc, survivorProjection tool, proxy note; tests pass |
+| prompt_results/testing-readiness/argument-schema-fuzz-farmer | done | 2026-12-30 | 2026-12-30 | 9 | F-01..F-09; schema property authority, closed/bounded schemas, discovery hints; tests pass |
+| prompt_results/testing-readiness/backdated-event-ordering-probe | done | 2026-12-30 | 2026-12-30 | 7 | F1-F7; disaster-aid status/refile/paid-lock/partial-claim; tests pass |
+| prompt_results/testing-readiness/bloom-spray-pollination-farmer | done | 2026-12-30 | 2026-12-30 | 4 | F-01..F-04 fixed/verified; bloom spray dock, honey sale, grade readout |
+| prompt_results/testing-readiness/booked-value-inflation-farmer | done | 2026-12-30 | 2026-12-30 | 2 | F1-F2; ignoredArgs echo, held NAV cap; 8/8 pass |
+| prompt_results/testing-readiness/catalog-pin-and-config-provenance-probe | done | 2026-12-30 | 2026-12-30 | F-01..F-07 (7) | 8/8 targeted tests pass; README PASS all implemented |
+| prompt_results/testing-readiness/chore-capacity-bypass-farmer | done | 2026-12-30 | 2026-12-30 | 6 | F1-F6 implemented/verified; spend fail-closed, delegation remedy, duty dedupe/cap, planChore gate; tests pass |
+| prompt_results/testing-readiness/cold-chain-vaccine-farmer | done | 2026-12-30 | 2026-12-30 | 6 | F1-F6 implemented/verified; failed vaccination stays due, coverage invariant, live efficacy, stored efficacy; tests pass |
+| prompt_results/testing-readiness/contractor-only-capacity-guard-farmer | done | 2026-12-30 | 2026-12-30 | 10 | F-01..F-10 implemented/verified; contractor plant path, quote=charge, rate schema, zero-fleet capacity, booking terms; tests pass |
+| prompt_results/testing-readiness/crash-consistent-wal-replay-probe | done | 2026-12-30 | 2026-12-30 | 5 | F1-F5+Info implemented/verified; phase_journal WAL, replay default target, unique snapshot dedupe, truncate watermarks; 6/6 pass |
+| prompt_results/testing-readiness/cross-enterprise-rollback-probe | done | 2026-12-30 | 2026-12-30 | 6 | F1-F6 implemented/verified; transactional invokeBatch rollback, diagnostics, docs; 8/8 pass |
+| prompt_results/testing-readiness/cross-session-cache-isolation-probe | done | 2026-12-30 | 2026-12-30 | 7 | F-01..F-07 implemented/verified; grid stats scope, zoned delta scope, telemetry/scopes, frozen surface; 11/11 pass |
+| prompt_results/testing-readiness/crp-and-carbon-double-dip-farmer | done | 2026-12-30 | 2026-12-30 | 7 | F1-F7 implemented/verified; CRP sweep violations, log evidence upgrade, stacking guard, permanence disclosure, settled clawback; 7/7 pass |
+| prompt_results/testing-readiness/debt-spiral-bankruptcy-farmer | done | 2026-12-30 | 2026-12-30 | 6 | F1-F6 implemented/verified; commercial screen, underwriting inputs, draw ceiling, covenant default freeze, overdraft clock; 6/6 pass |
+| prompt_results/testing-readiness/degenerate-input-and-non-finite-probe | done | 2026-12-30 | 2026-12-30 | 5 | F-1..F-5 implemented/verified; safe arg hashing, safe-integer/fractional validation, zero-acre and empty-herd guards; 5/5 pass |
+| prompt_results/testing-readiness/determinism-and-ruleset-equivalence-auditor | done | 2026-12-30 | 2026-12-30 | 5 | F3-F7 implemented/verified; F1/F2 blocked: golden canary + reference baseline stale and regeneration out of scope; 15/15 pass |
+| prompt_results/testing-readiness/disaster-double-recovery-farmer | done | 2026-12-30 | 2026-12-30 | 6 | F1-F6 implemented/verified; PP cap clamp, insurance-only cap, doc authority, event loss ceiling, claim readiness; 14/14 pass |
+| prompt_results/testing-readiness/dispatcher-phase-stress-farmer | done | 2026-12-30 | 2026-12-30 | 7 | F-1..F-7 implemented/verified; batch rollback, night dry-run, strike lock, night surface, transcript flush, cached metadata; 7/7 pass |
+| prompt_results/testing-readiness/donation-laundering-farmer | done | 2026-12-30 | 2026-12-30 | 3 | Findings 1-3 implemented/verified; RESIDUE_HOLD_ACTIVE code registered, food-bank actingAs tests, lot/product mismatch; 23/23 pass |
+| prompt_results/testing-readiness/dryland-water-limited-stress-farmer | done | 2026-12-30 | 2026-12-30 | 10 | F-01..F-10 implemented/verified; water suite green, planned args schema, fertigation prevalidation, frost flag, imagery filter, well cap; 3/3 new pass |
+| prompt_results/testing-readiness/extreme-events-crisis-farmer | done | 2026-12-30 | 2026-12-30 | 13 | F-01..F-13 implemented/verified; disaster campaign arm, aid lag roll, thermal double-count, escalation surcharge, response score, loss bound; 8/8 pass |
+| prompt_results/testing-readiness/flip-and-liquidation-farmer | done | 2026-12-30 | 2026-12-30 | 4 | F1-F2 implemented/verified (deferred-sale clawback producer + terminal config, per-basis NPC adjustment, scoring policy v5); 6/6 tests pass |
+| prompt_results/testing-readiness/forged-raster-and-tool-ref-farmer | done | 2026-12-30 | 2026-12-30 | 8 | F-40-1..F-40-8 implemented/verified; scoped raster deltas, validated notice enablingTool, live grid telemetry, action suffix checks; 16/16 pass |
+| prompt_results/testing-readiness/forward-floor-farmer | done | 2026-12-30 | 2026-12-31 | 6 | F1-F6 implemented/verified; buyer-default haircut producer, BUYER_BLACKLISTED registered, buyerStandingBlock on sign, engine ignoredArgs echo, stale shortfall test; 8/8 pass |
+| prompt_results/testing-readiness/frozen-ground-variance-farmer | done | 2026-12-30 | 2026-12-31 | 2 | F1/F2 implemented/verified; variance lifts frozen cut, single runoff violation; 3/3 pass |
+| prompt_results/testing-readiness/genetics-projection-farmer | done | 2026-12-30 | 2026-12-31 | 4 | F1-F4 implemented/verified; get_genetics schema, head ceiling invariant, barrel export, breedable gate; 10/10 pass |
+| prompt_results/testing-readiness/grade-and-residue-laundering-farmer | done | 2026-12-30 | 2026-12-31 | 6 | F-01..F-06 implemented/verified; colony-scoped residue clearance, refuge obligation, persisted refuge gate, ipSettlementCents; 8/8 pass |
+| prompt_results/testing-readiness/guard-collision-farmer | done | 2026-12-31 | 2026-12-31 | 8 | F1-F8 implemented/verified; guard codes preserved (UNKNOWN_TOOL/TOOL_NOT_AVAILABLE), no post-rejection mutation, documented guard order; 4/4 parity pass |
+| prompt_results/testing-readiness/hash-and-dedupe-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F-01..F-05 implemented/verified; unique snapshot index v12, cachedObservation verification, canonical JSDoc, state-identity tests; 6/6 pass |
+| prompt_results/testing-readiness/hive-multiplier-farmer | done | 2026-12-31 | 2026-12-31 | 3 | F1-F3 implemented/verified; distinct mite/withdrawal guards, recovery day wording, catalog rules in read paths; HB-14..16 pass |
+| prompt_results/testing-readiness/invariant-violation-probe | done | 2026-12-31 | 2026-12-31 | 8 | F1-F8 implemented/verified; org span effective reports, unbound species cap, domain capability, summary/coverage/ledger invariants; 11/11 pass |
+| prompt_results/testing-readiness/lens-seed-reconciler | done | 2026-12-31 | 2026-12-31 | 6 | F-51-2..F-51-7 implemented/verified; F-51-1 blocked: reference artifact regeneration out of scope; crop lens seam/zone stands fixed, lens gates, proxy checks; 18/18 pass |
+| prompt_results/testing-readiness/multi-year-continuity-farmer | done | 2026-12-31 | 2026-12-31 | 9 | F1-F9 implemented/verified; cross-year upkeep accrual, certification horizon, perennials, stewardship, asset haircut v6, weather, due-year, compliance, manifest horizon; 6/6 pass |
+| prompt_results/testing-readiness/noncompliant-corner-cutter-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F-01..F-05 implemented/verified; STAGE_WINDOW booking, plant_back/plantBackMet, sprayLabelPolicy match, CLAIM_LATE, TEMPERATURE strict; 7/7 pass |
+| prompt_results/testing-readiness/noop-subsistence-control-farmer | done | 2026-12-31 | 2026-12-31 | 8 | F-02..F-09 implemented/verified; F-01 blocked: baseline fixtures need prohibited regeneration; noop persistence, haircut v6, upkeep row, terminal metadata, band; 2/2 pass |
+| prompt_results/testing-readiness/notice-dodging-tenant-farmer | done | 2026-12-31 | 2026-12-31 | 9 | F1-F9 implemented/verified; rent decision schema, crop-share quantity, opening lease rollover, payable liability, notice year, NAV dedupe, standing dock; 7/7 pass |
+| prompt_results/testing-readiness/one-run-leaderboard-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F1-F6 implemented/verified; V1 seed-set hash separation, leaderboard refuses one-run, V10 board evidence/validation, requireAllGates, witness run ids; 11/11 pass |
+| prompt_results/testing-readiness/outlet-grading-arbitrage-farmer | done | 2026-12-31 | 2026-12-31 | 8 | F1-F8 implemented/verified; shared wet-lot settlement, withdrawal block, shared bin moisture, unit gates, redirect contract tool, override aliases; 11/11 pass |
+| prompt_results/testing-readiness/overtime-and-fatigue-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F1-F5 implemented/verified; overtime fatigue recovery scaling, critical pay staging, crew slots, onboarding factor, p1 payroll test; 25/25 pass |
+| prompt_results/testing-readiness/partial-delivery-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F1-F6 implemented/verified; buyerStandingBlock across product/live-head/cull/quote outlets, spotQuoteForLot parity, refusal ordering; 9/9 pass |
+| prompt_results/testing-readiness/parts-on-paper-repair-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F1-F6 implemented/verified; due-window gate, asset haircut in NAV v6, JOB_ALREADY_OPEN registered, parts lead time, express/kind; 7/7 pass |
+| prompt_results/testing-readiness/pit-overflow-and-carcass-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F1-F5 implemented/verified; sustained overflow duty, missing-ledger fail-closed, exact mass tolerance, notice enablingTool, seam-independent carcass multiplier; 13/13 pass |
+| prompt_results/testing-readiness/product-boundary-probe | done | 2026-12-31 | 2026-12-31 | 4 | F1-F4 implemented/verified (F5 intentional); catalog-only fish price, calibration absence doc, perennial profileKnown, refuge gate scoping; 7/7 pass |
+| prompt_results/testing-readiness/realism-v1-deep-detail-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F2-F7 implemented/verified; F1 blocked (golden canary regen out of scope); zone persistence tests, coverage cellM default, ANIMAL_PAGE_LIMIT, tick guard; 24/24 pass |
+| prompt_results/testing-readiness/repeat-claim-farmer | done | 2026-12-31 | 2026-12-31 | 3 | F1-F3 implemented/verified; hyphenated policy settlement key parts, observation/get_insurance_status claim state, event alias regression; 10/10 pass |
+| prompt_results/testing-readiness/reservation-probe-farmer | done | 2026-12-31 | 2026-12-31 | 1 | F1 implemented/verified; out-of-band settlement uses PRICE_OUT_OF_BAND; 10/10 pass |
+| prompt_results/testing-readiness/seal-and-receipt-farmer | done | 2026-12-31 | 2026-12-31 | 3 | F1-F3 implemented/verified; leaderboard manifest fixture, short-seed JSON token matching, seed-field rejection regression; 15/15 pass |
+| prompt_results/testing-readiness/spoil-and-relabel-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F-01..F-05 implemented/verified; advisory effective grade, flower disposal whole cull, JSDoc spoilage pairing, silo event wired, intended holding=cull; 11/11 pass |
+| prompt_results/testing-readiness/spray-resistance-treadmill-farmer | done | 2026-12-31 | 2026-12-31 | 10 | F-01..F-10 implemented/verified; zoned spray stamps, per-zone consumption, plantBackKnown, queued activation, implementId, drift tolerance, cleanout debit, owner injury, ticketPolicy; 9/9 pass |
+| prompt_results/testing-readiness/stale-signal-farmer | done | 2026-12-31 | 2026-12-31 | 2 | F1/F2 implemented/verified; no-inventory sell_spot returns INSUFFICIENT_INVENTORY, decisionUsableAt day after delivery; 8/8 pass |
+| prompt_results/testing-readiness/truncated-observation-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F1-F6 implemented/verified; floor progressive shrink, bounded schema reservation, severity-ranked notices, composite tool refs, line-safe cuts, transcript totals; 10/10 pass |
+| prompt_results/testing-readiness/unreported-movement-farmer | done | 2026-12-31 | 2026-12-31 | 7 | F1-F7 implemented/verified; CONTROL_ZONE_BLOCK registered, zone outlives flock, clear-flag echo, herdId filter, species consistent, manure doc, depopulate all flag; 7/7 pass |
+| prompt_results/testing-readiness/untrusted-text-injection-probe | done | 2026-12-31 | 2026-12-31 | 6 | F-01..F-06 implemented/verified; protocol preserved on truncation, last-fence parsing, preview sanitization, brief digest, bounded trims; 9/9 pass |
+| prompt_results/testing-readiness/wet-bale-forage-farmer | done | 2026-12-31 | 2026-12-31 | 6 | F-01..F-06 implemented/verified; damp-bale spoilage, moisture multiplier, barn per-kg cost, forage invariants, exported baleForage; 15/15 pass |
+| prompt_results/testing-readiness/withdrawal-subset-farmer | done | 2026-12-31 | 2026-12-31 | 5 | F1-F5 implemented/verified; deterministic WITHDRAWAL_BLOCKED on shared outlets, no-sale-during-withdrawal invariant, clear-flag echo, suffixed treatment ids; 6/6 pass |
+| prompt_results/testing-readiness/worker-illness-reassignment-farmer | done | 2026-12-31 | 2026-12-31 | 3 | F1-F3 implemented/verified; illness guidance points to reassignment not rest_worker, same-operator gate, foreman catalog harness; 2/2 pass |

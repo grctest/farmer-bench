@@ -23,14 +23,24 @@ export function provisionalCropSeedCostCents(input: {
   readonly referencePriceCentsPerUnit: number;
   readonly acres: number;
   readonly populationFactor: number;
+  /**
+   * Published per-acre seed cost for a crop with no yield/price basis (a
+   * cover crop). When present it is the authority, so a cover blend is never
+   * planted for free.
+   */
+  readonly publishedSeedCostCentsPerAcre?: number | null;
 }): number {
-  const costCents = Math.round(
-    input.annualYieldPerAcre *
-      input.referencePriceCentsPerUnit *
-      input.acres *
-      input.populationFactor *
-      PROVISIONAL_SEED_COST_SHARE,
-  );
+  const published = input.publishedSeedCostCentsPerAcre;
+  const costCents =
+    typeof published === 'number' && Number.isFinite(published) && published > 0
+      ? Math.round(published * input.acres)
+      : Math.round(
+          input.annualYieldPerAcre *
+            input.referencePriceCentsPerUnit *
+            input.acres *
+            input.populationFactor *
+            PROVISIONAL_SEED_COST_SHARE,
+        );
   if (!Number.isSafeInteger(costCents) || costCents < 0) {
     throw new RangeError('provisional crop seed cost is invalid');
   }

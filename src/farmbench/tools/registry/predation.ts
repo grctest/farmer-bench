@@ -9,6 +9,7 @@ import {
   predationFor,
   predationRiskView,
   registerPredation,
+  uncollectedCarcassCount,
 } from '../../engine/predation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -19,6 +20,16 @@ import {
 } from '../registry-types.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Predation and barn hygiene]]
+const PREDATION_ACTIONS = [
+  'register',
+  'assign_guardian',
+  'install',
+  'dispose',
+  'risk',
+  'hygiene',
+  'status',
+] as const;
+
 /** Single entry point for the opt-in predation and hygiene domain. */
 export const predationToolEntries: readonly OrderedToolDefinition[] = [
   {
@@ -27,9 +38,12 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
       name: 'manage_predation',
       domain: 'livestock',
       action: 'manage_predation',
+      actions: PREDATION_ACTIONS,
       phase: 'M/A/E',
+      available: (state) => state.livestock.length > 0,
+      prerequisite: 'livestock',
       description:
-        'Livestock predation and barn hygiene: opt a herd in, install priced controls, assign a guardian_dog herd, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Valid installable controlId values: electric_fence, night_penning, lighting, trap. guardian_dog is not installable: buy it with buy_livestock, walk it with perform_species_chore, then use manage_predation action=assign_guardian. Only trap (lethal trapping) needs permit:true; the other controls need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
+        'Livestock predation and barn hygiene: opt a herd in, install priced controls, assign a guardian_dog herd, choose dead-stock disposal, run a paid barn-hygiene round, or read status. Disposal costs per carcass: render 1800, compost 400, bury 600; husbandry_task task=dispose is the alternate render/compost path and charges a late-disposal fine. Valid installable controlId values: electric_fence, night_penning, lighting, trap. guardian_dog is not installable: buy it with buy_livestock, walk it with perform_species_chore, then use manage_predation action=assign_guardian. Only trap (lethal trapping) needs permit:true; the other controls need no permit. Unregistered herds keep the existing fox-raid and care-ledger behavior.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -81,6 +95,7 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                   data: {
                     herdId,
                     guardianHerdId,
+                    ...(result.data ?? {}),
                     ...(result.code === 'NOT_FOUND'
                       ? { enablingTool: 'manage_predation action=register' }
                       : {}),
@@ -127,6 +142,13 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
               return { state, code: 'VALIDATION_ERROR', data: { method } };
             }
             const result = chooseDisposalMethod(state, herdId, method);
+            const remainingHerd = result.ok
+              ? result.state.livestock.find((item) => item.id === herdId)
+              : undefined;
+            const outstandingCarcasses =
+              remainingHerd === undefined
+                ? undefined
+                : uncollectedCarcassCount(remainingHerd);
             return result.ok
               ? {
                   state: result.state,
@@ -136,6 +158,9 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                     method,
                     costCents: result.data.costCents,
                     economics: DISPOSAL_METHODS[method],
+                    ...(outstandingCarcasses === undefined
+                      ? {}
+                      : { outstandingCarcasses }),
                   },
                 }
               : {
@@ -143,6 +168,12 @@ export const predationToolEntries: readonly OrderedToolDefinition[] = [
                   code: result.code,
                   data: {
                     herdId,
+                    ...(outstandingCarcasses === undefined
+                      ? {}
+                      : { outstandingCarcasses }),
+                    ...(result.code === 'PRECONDITION_FAILED'
+                      ? { reason: 'already disposed this phase' }
+                      : {}),
                     ...(result.code === 'NOT_FOUND'
                       ? { enablingTool: 'manage_predation action=register' }
                       : {}),

@@ -153,3 +153,48 @@ All files in `prompt_results/agent-readiness-v6/harvest-logistics-farmer/`:
 
 `prior/` and `probes/` (if present) were not touched; no `src/`, test, catalog,
 config or `lat.md/` file was modified.
+
+---
+
+## Remediation verification (2026-12-31)
+
+All findings `HL-01`–`HL-10` were implemented and verified with targeted checks
+only (no full suite, directory sweep, whole-repo type check or build).
+
+### Source changes verified
+
+| Area | Files |
+|---|---|
+| Engine | `engine/harvest-logistics.ts`, `engine/crop-completion-harvest.ts`, `engine/crop-completion.ts`, `engine/crop-zone-commit.ts`, `engine/crop-nutrients.ts`, `engine/harvest-summary.ts`, `engine/labor-system.ts`, `engine/state/types.ts`, `engine/state/invariants-extra.ts` |
+| Tools | `tools/registry/harvest-logistics.ts`, `tools/registry-work-order-activation.ts`, `tools/registry-work-order-harvest.ts` |
+| Tests | new `tests/unit/v6-harvest-logistics-farmer.test.ts`; updated `tests/unit/engine/harvest-logistics.test.ts`, `tests/unit/w1-harvest-logistics.test.ts`, `tests/unit/engine/open-air-staged-grain-readiness.test.ts`, `tests/unit/entity-readiness/crops-pumpkin.test.ts` |
+| Docs | `lat.md/crop-operations.md` (Harvest logistics section) |
+
+### Exact commands and results (all wrapped in `timeout 180`)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-harvest-logistics-farmer.test.ts` | PASS — 19 pass, 0 fail, 66 expect() |
+| `bun test tests/unit/engine/harvest-logistics.test.ts tests/unit/w1-harvest-logistics.test.ts` | PASS — 14 pass, 0 fail, 72 expect() |
+| `bun test tests/unit/engine/enh-harvest-summary.test.ts tests/unit/engine/open-air-staged-grain-readiness.test.ts` | PASS — 15 pass, 0 fail |
+| `bun test tests/unit/engine/flower-cut-labour-gate.test.ts` | PASS — 4 pass, 0 fail |
+| `bunx biome check <12 touched src files + 4 touched test files>` | PASS — 0 errors, 16 pre-existing warnings |
+| `bun run lat check` | Completed (exit 1) — 273 pre-existing errors; the only error touching `crop-operations.md` is the pre-existing broken link at line 25; no new error from the edited section |
+
+### Pre-existing unrelated failures observed
+
+- `bun test tests/unit/entity-readiness/crops-pumpkin.test.ts` → 24 pass, 2
+  pre-existing failures (`contractSettlementNote` text in the crop guide;
+  `marketQuoteUnit` on `sell_spot`). Neither path is owned or touched by this
+  report's changes.
+- `bun test tests/unit/engine/zoned-harvest-parity.test.ts` → 7 pass, 2
+  pre-existing failures (sclerotinia and bee-hazard `valueFactor` drift). The
+  failing assertions compare `valueFactor` ratios, which this remediation did
+  not modify.
+
+### What the remediation pass does not establish
+
+- No fixed-seed 365-day dispatcher probe was run (targeted unit probes only), so
+  no year-end profit/NAV figure is claimed. The mechanisms are exercised
+  directly through `applyCropWorkOrderCompletion`, `applyFlowerHarvestCompletion`
+  and `activateOperationWorkOrder`.

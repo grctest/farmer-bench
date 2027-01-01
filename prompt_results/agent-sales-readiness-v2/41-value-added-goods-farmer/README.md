@@ -2,6 +2,10 @@
 
 Runtime + source audit of `prompts/sales-prompts/41-value-added-goods-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
+## Post-implementation verdict (2026-12-31)
+
+All eleven audit findings (F-01 … F-11) are **implemented and verified**: butter is recalibrated to a positive margin, spoilage/traceability refusals share one `{ code, reason, enablingTool }` shape on `sell_product` and `sell_direct`, finished lots rank into `sales.saleableLots` with a dropped-lot counter and an `enablingTool`, `sell_product` honours a caller `lotId`, `TRACEABILITY_INCOMPLETE` is preserved, the `value_added_sale` lever exists, disposal agrees with the sale expiry boundary, the state invariant requires an owned line, the finished-goods docs live in `marketing-channels.md`/`crop-operations.md`/`crops.md`, non-flower finished goods stamp the profile grade and are documented as register-grade-blind, and the stale value-added tests are repaired. Fresh probe transcripts are `probes-current/probe-value-added.seed1.impl.out` and `probes-current/probe-grade.seed1.impl.out`; the exact commands and results are in [verification.md](verification.md). No finding remains partially implemented or blocked.
+
 ## Overall verdict
 
 **Works end-to-end with calibration and agent-guidance defects.** The finished-good sale path is real, not cosmetic: `sellFinishedGoodLot` is reachable through `sell_product`, pays the engine register price into cash in date, ignores caller price marks, and `EXPIRED_PRODUCT` blocks an expired lot before any cash is posted.
@@ -46,4 +50,4 @@ The existing `probes/` directory was left untouched; its container/order probe w
 - [verification.md](verification.md) — symbols, callers and probe transcripts
 - [probes-current/](probes-current/) — the executed fixed-seed probes: main value-added flow, NAV, grade and observation readouts
 
-No tests, source files, catalogs, config or `lat.md/` documents were modified.
+No tests, source files, catalogs, config or `lat.md/` documents were modified by the original audit. The implementation pass on 2026-12-31 modified the source, tests and `lat.md` sections listed in [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and re-ran the fixed-seed probes; the new transcripts are `probes-current/probe-value-added.seed1.impl.out` and `probes-current/probe-grade.seed1.impl.out`.

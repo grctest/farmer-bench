@@ -84,3 +84,61 @@ Key seed-1 results (all via `createRun({ seed: '1' })` + `invokeTool`):
 - The stale-stamp / cull-snapshot grade probe uses a directly constructed lot state;
   natural harvest and Night paths keep both labels in sync, so F4 is a defensive seam
   gap rather than an observed natural season trajectory.
+
+## Implementation verification (2026-12-31)
+
+All commands run from `/workspace/farmer-bench`. Only narrow, touched-file checks were
+run per the task instructions.
+
+### Regression test (new)
+
+- `bun test tests/unit/agent-sales-readiness-v2-flower-cull-compost-farmer.test.ts`
+  — **13 pass, 0 fail** (54 expect calls). Covers F1/F10 (cull outlet gate + no-cooler
+  sale), F4 (stale cull snapshot blocked), F2 (flower-cull compost windrow), F3/F8
+  (collect_waste flower_cull, dispose_flower_lot disposal + compost), F6 (donate refusal),
+  F7 (observation quote 159, saleChannel flower_cull, waste/foodSafety/flowerDisposition),
+  D1 (Night succeeds, FLOWER_CULL_WASTE, FLOWER_EXPIRED enablingTool), F9 (lens
+  non-proxy, seed 1 `pass: true`, `deltaCents: 21900`).
+
+### Existing targeted tests
+
+- `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` — 5 pass.
+- `bun test tests/unit/engine/enh-flower-night-notices.test.ts` — 3 pass.
+- `bun test tests/unit/flowers.test.ts` — 6 pass.
+- `bun test tests/unit/engine/manure-application.test.ts` — 4 pass.
+- `bun test tests/unit/agent-sales-readiness-v2-direct-channel.test.ts` — 8 pass.
+- `bun test tests/unit/engine/manure-storage.test.ts` — 13 pass.
+- `bun test tests/unit/engine/id-uniqueness-report.test.ts` — 6 pass.
+- `bun test tests/unit/agent-readiness-v6-mixed-flower-oilseed-farmer.test.ts` — 11 pass.
+
+### Formatting and docs
+
+- `bunx biome check <all 18 touched src files + new test>` — no errors (19 pre-existing
+  warnings in `market-channels.ts`).
+- `bunx lat check` — 288 pre-existing errors; the first run flagged our one new link
+  (`#sell_direct` is not a symbol), which was corrected to
+  `#marketChannelsToolEntries`; the re-run reports no errors from
+  `lat.md/flowers.md`, `lat.md/environmental-systems.md` or
+  `lat.md/community-welfare.md`.
+
+### Environment-limited checks
+
+- `bun run types` and `bunx tsc --noEmit -p tsconfig.scoped.json` were killed after
+  ~160 s and ~100 s respectively without output (whole-repo/`observe.ts` type checking
+  is too slow in this environment). Runtime tests exercise every changed type path.
+- `bun test tests/flower-cooler.test.ts` fails at module load with a pre-existing
+  circular-import error (`WOOL_LB_PER_SHEEP_SHEARING` before initialization in
+  `animal-enterprises.ts:80`), unrelated to the touched files; `crop-completion.ts`
+  reproduces it standalone. `tests/unit/engine/enh-slice-17.test.ts` has 3 unrelated
+  pre-existing failures (certification audit phase, donation standing cap) while its
+  F3 donation-disposal tests pass.
+- The literal 365-day season loop was not run (time budget). The 1-day lens and the
+  per-stage fixed-seed probes cover the settlement mechanics.
+
+### Stale reference artifact
+
+- `docs/reference/scripted-year-baseline.json` still stores the old proxy record for
+  `60-flower-cull-compost-farmer` (seed 3, `proxy: true`, `deltaCents: 15960`). It was
+  not regenerated (`bun run reference:year` is forbidden by the task instructions). A
+  future recomputation must refresh that record; the lane's metric stays `cash` and the
+  careful > control ordering is preserved.

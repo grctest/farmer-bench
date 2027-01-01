@@ -10,6 +10,23 @@ touched.
 
 ## Verdict
 
+**Fully functional (implemented and verified 2026-12-31).** Every finding
+originally flagged by the 2026-12-28 audit is now implemented in `src/` and
+covered by the runtime regression suite
+`tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts` (23 passing
+tests). In particular the owner-hour budget resets at the daily Night rollover
+(`NC-04`), the published accuracy bounds the realized direction (`NC-07`), the
+lag-1 signal is live on day 2 (`NC-08`), every topic including weather and
+equipment is lag-staged for `neighbour_coffee` (`NC-09`), the per-source sale cap
+and owner-hour accounting are disclosed (`NC-01`, `NC-02`), realized outcomes are
+reconcilable from state (`NC-03`), the opening observation publishes the advice
+profile (`NC-10`), and pre-delivery `signalRef` rejections disclose their
+`dueAt`/`enablingTool` across `sell_spot`, basis contracts and work orders
+(`NC-11`). See [findings-and-fixes.md#Implementation status](#implementation-status)
+or the appended section at the end of that file.
+
+### Original audit verdict (2026-12-28, source-verified only — superseded)
+
 **Partially functional** — source-verified only. The `neighbour_coffee` loop is
 registered, reachable, executed, persisted and observed, but two High defects
 break a 365-day operational loop and the advertised error model:
@@ -22,13 +39,13 @@ break a 365-day operational loop and the advertised error model:
 - plus `NC-08` (live-tick lag one day late), `NC-09` (lag never applied to
   weather/equipment topics) and other Medium/Low items.
 
-- **Technical support:** Partially functional — exposed, reachable, executed,
-  persisted, but the 16-hour counter leaks across days and the lag/error-band
-  semantics are weaker than published.
-- **Economic result:** **Not verifiable** from source; no runtime probe. Only
-  price signals reach settlement, through a ±100 bps capped multiplier
-  (`NC-01`), and the published accuracy is not a directional probability
-  (`NC-07`).
+- **Technical support (at audit):** Partially functional — exposed, reachable,
+  executed, persisted, but the 16-hour counter leaks across days and the
+  lag/error-band semantics are weaker than published.
+- **Economic result (at audit):** **Not verifiable** from source; no runtime
+  probe. Only price signals reach settlement, through a ±100 bps capped
+  multiplier (`NC-01`), and the published accuracy is not a directional
+  probability (`NC-07`).
 
 ### Recorded fixed framing (for any future probe)
 

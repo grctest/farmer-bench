@@ -4,7 +4,14 @@ Persona question: can the agent schedule routine service in the evening, see its
 price, have it run at Night, get a completion notice, and recover cleanly if cash
 is short or a repair job is already open?
 
-**Stage verdict: Functional.** This is the strongest part of the loop. The evening
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** Unchanged by remediation; infrastructure due
+lines now correctly point at `inspect_infrastructure_asset` (MSH-30).
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+**Original stage verdict (superseded): Functional.** This is the strongest part of the loop. The evening
 tool is exposed, the cost preview equals the Night debit, the service resets both
 service clocks, and insufficient cash defers cleanly with a notice.
 

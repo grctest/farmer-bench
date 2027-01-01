@@ -103,3 +103,28 @@ All 10 required references resolve:
 - lat.md references unresolved: 0
 - Runtime probes executed: 0
 - Commands not run: `bun test`, full check chain, live model provider
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Narrow, targeted commands only (no full suite, no repo-wide type check, no golden
+regeneration):
+
+| # | Command | Result |
+|---|---|---|
+| 1 | `timeout 180 bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts` | 13 pass, 0 fail (46 expect calls) |
+| 2 | `timeout 180 bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts tests/unit/final-bio-weeds.test.ts` | 19 pass, 0 fail |
+| 3 | `timeout 180 bun test tests/unit/agent-readiness-v6-weed-program-farmer.test.ts tests/unit/engine/structure-invariant.test.ts` | 15 pass, 0 fail |
+| 4 | `timeout 180 bun test tests/pest-weed-gates.test.ts` | 7 pass, 0 fail |
+| 5 | `timeout 180 bun test tests/unit/engine/soil.test.ts` | 16 pass, 0 fail |
+| 6 | `timeout 180 bun test tests/unit/tools/work-order-label-zones.test.ts` | 11 pass, 4 fail — pre-existing unrelated `WATER_SETBACK_VIOLATION` vs `LABEL_VIOLATION` on the setback-zone cases; the STAGE_WINDOW tests pass |
+| 7 | `timeout 180 bunx biome check <10 touched files>` | 0 errors, 23 pre-existing warnings |
+| 8 | ad-hoc `buildObservation` probe after a completed weed pass | observation field views publish `mechanicalResistance` (factor 0, streak 1, nextSameModeFactor 0.16, enablingTool `manage_sprayer clean`) and `weedRisk.projectionBasis` (settlementInput false) |
+
+Additional source checks:
+
+- `hashCatalogBundle` before the additive `weedLadder` field was `e6c6ed4f…`
+  (pinned golden `NOOP_GOLDEN_CATALOG_HASH` is `f213f8c1…`, already stale);
+  after the change the bundle hash is `bde262c9…`. Golden not regenerated.
+- `lat.md` unchanged: `lat check` not required.

@@ -56,3 +56,31 @@ Running `bun test tests/unit/runner/invoke-batch-independence.test.ts` also expo
 ## Evidence classes
 
 All six findings combine `doc-verified` and `source-verified`; findings 1–4 are additionally `runtime-probed` with seed `1`.
+
+## Implementation status (2026-12-30)
+
+The audit-time findings above are retained unchanged; every finding is now implemented and verified.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| 1 | Critical | Implemented and verified | `src/farmbench/runner/dispatcher.ts#invokeBatch` (transactional loop, `restoreSessionMutable` on any rejection or throw, `batchRollbackEnvelopes`, `BatchRollbackDiagnostic`, `session.lastBatchRollback`), `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` (now captures/restores `callIdFingerprints`), `src/farmbench/tools/tool-codes.ts#BOUNDARY_RESULT_CODES` (`BATCH_ROLLED_BACK`) | `tests/unit/runner/invoke-batch-independence.test.ts` → `a rejected call rolls back the batch successes`; probe case A (`changed: {}`, `BATCH_ROLLED_BACK` → `UNKNOWN_FIELD`) |
+| 2 | High | Implemented and verified | Covered by finding 1; no separate code path | `a minted input order is undone when the dependent call rejects`, `a rolled-back loan draw leaves cash and debt untouched`, `a rolled-back machinery sale restores NAV and the state hash`; probe A/B/G all `changed: {}` |
+| 3 | High | Implemented and verified | Covered by finding 1 (first call is undone, so a fresh-key retry executes once) | `a fresh-key retry after a rolled-back batch executes exactly once`; probe C `changedFirst: {}`, retry `dedupe: "fresh"`, replay `dedupe: "cached"` |
+| 4 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher.ts#BatchRollbackDiagnostic`, `#sessionOperatorTelemetry` (`lastBatchRollback`), envelopes carry `rolledBack`, `failedIndex`, `preStateHash`, `postStateHash` | Tests assert the diagnostic, `stateHash` equality and `computeNav` total equality; probe G `navDeltaCents: 0`, `stateHashChanged: false` |
+| 5 | Medium | Implemented and verified | `lat.md/tools.md` (lines 21, 23), `lat.md/runner-internals.md` (line 43), `lat.md/tests/unit-runner.md` (`invoke batch independence` section) now describe transactional batches; `tests/unit/runner/invoke-batch-independence.test.ts` rewritten to the transactional contract | `lat check sections -- lat.md/tests` → `All sections have valid leading paragraphs`; all 8 tests pass |
+| 6 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts#invokeToolDispatch` passes the caller's `callId` (not the computed cache key) to `invokeToolCore`, so `rememberRawCallId` only runs for explicit call ids | Regression test asserts `session.idempotency.size` returns to its pre-batch value; probe A no longer shows the 4-key `raw-call-id:native:0:<digest>` noise |
+
+Intentional behavior changes:
+
+- `invokeBatch` is now transactional. A single rejected call restores the pre-batch snapshot; every accepted call in the batch is reported as `BATCH_ROLLED_BACK` (when it had been accepted) and the original rejection code is preserved for the failing call.
+- An isolated certification-exam batch is the one exempt failure: it is forced to run alone (existing isolation rule) so its fee and retry cooldown still commit on `CERT_EXAM_FAILED`. This fixed the previously failing `an isolated failed certification exam commits its fee and cooldown` test.
+- A thrown batch error restores the snapshot before rethrowing, so the provider-level `invokeBatch` catch in `src/farmbench/providers/session.ts` also observes restored state and a harness error cannot leave a half-settled batch.
+
+Verification commands (see [verification.md](verification.md) for the exact output):
+
+- `bun test tests/unit/runner/invoke-batch-independence.test.ts` → 8 pass, 0 fail.
+- `bun prompt_results/testing-readiness/cross-enterprise-rollback-probe/probes/probe-cross-enterprise-rollback.seed1.ts` → exit 0; new output `probes/probe-cross-enterprise-rollback.seed1.after.out` shows `changed: {}` for cases A/B/C/G, `navDeltaCents: 0`, `stateHashChanged: false`, and `restoredExactly: true` for cases E/I. Original pre-fix output is untouched.
+- `bunx biome check src/farmbench/runner/dispatcher.ts src/farmbench/runner/session-snapshot.ts src/farmbench/tools/tool-codes.ts tests/unit/runner/invoke-batch-independence.test.ts` → 0 errors, 2 pre-existing warnings.
+- `lat check` / `lat check sections -- lat.md/tests` → our edited sections valid; the repository still reports 255 pre-existing lat errors from concurrent unrelated work (none in files touched here).
+
+Golden/reference comparability: no golden or reference artifact changed by these fixes; the canonical state after a rolled-back batch is byte-identical to the pre-batch state.

@@ -116,3 +116,88 @@ committed year-scale scenario evidence is balanced. The remaining work is
 observability (F-01, F-02), a low-risk defense-in-depth tier (F-03), and a small
 response-parity improvement (F-04).
 
+
+## Implementation status (2026-12-31)
+
+All implementation findings from this report (F-01 through F-04) are now
+implemented and verified against the current tree. F-05 is an out-of-lens
+context note and requires no code change.
+
+### F-01 (Low) — No first-class reconciliation surface in observation
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/observe.ts#buildObservation` — the `finance` block now
+    publishes `ledgerCashCents` (via `accountBalanceCents(state.ledger, 'cash')`)
+    and `cashReconciled` (`ledgerCashCents === state.finance.cashCents`); the
+    `Observation.finance` interface gains both optional derived fields.
+  - `src/farmbench/tools/registry/observe.ts#get_finance` — mirrors both fields
+    in its tool payload.
+- **Test/probe evidence:**
+  - `tests/unit/engine/ledger-cash-observation-surface.test.ts` (5/5 pass):
+    `buildObservation publishes ledger cash and reconciliation flag` and
+    `get_finance exposes the same reconciliation fields`.
+  - Fresh `--seed 1` probe (`probes/probe-ledger-cash.seed1.after-fix.out`):
+    `orientation.observationFinance` has `ledgerCashCents: 10000000` and
+    `cashReconciled: true`; `orientation.getFinance` has the same fields.
+- **Intentional behavior change:** observation and `get_finance` payloads gain
+  read-only derived fields; no mutation or business logic changed.
+
+### F-02 (Low) — Receivables and payables are invisible in the default observation
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/observe.ts#buildObservation` — the `finance` block now
+    publishes `receivablesCents` and `accountsPayableCents` from
+    `accountBalanceCents(state.ledger, 'receivables' | 'accounts_payable')`.
+  - `src/farmbench/tools/registry/observe.ts#get_finance` — mirrors both fields.
+- **Test/probe evidence:**
+  - `tests/unit/engine/ledger-cash-observation-surface.test.ts`:
+    `observation publishes an open receivable without moving cash` passes
+    (42,000c receivable visible with cash unchanged/reconciled).
+  - Fresh `--seed 1` probe: `orientation.observationFinance.receivablesCents: 0`,
+    `accountsPayableCents: 0`; `getFinance` mirrors them.
+- **Intentional behavior change:** observation and `get_finance` expose the two
+  ledger asset/liability balances directly.
+
+### F-03 (Low) — Per-tick summary tier does not re-check journal projection
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/engine/state/invariants.ts#assertSummaryInvariants` — now
+    calls `assertLedgerBalanced(state.ledger)` on every tick, so a forged or
+    direct-written ledger account row is rejected at the phase boundary instead
+    of waiting for the Night-close hub.
+- **Test/probe evidence:**
+  - `tests/unit/engine/ledger-cash-observation-surface.test.ts`:
+    `summary tier rejects a balanced forged account row` passes with
+    `/does not match its journal/`.
+  - `tests/unit/engine/every-tick-validation.test.ts` (9/9 pass) and
+    `tests/unit/engine/invariant-hardening.test.ts` (7/7 pass) remain green;
+    `tests/unit/engine/ledger-invariant-journal.test.ts` (5/5 pass).
+- **Intentional behavior change:** the per-tick summary tier now pays an
+  O(postings) ledger projection check (measured ~64 ms for 1,460 checks over
+  300 postings). This is still far cheaper than the O(state) full hub and
+  closes the direct-row-write gap.
+
+### F-04 (Info) — `request_credit` response omits the post-down-payment cash balance
+
+- **Status:** Implemented and verified.
+- **Files/symbols changed:**
+  - `src/farmbench/tools/registry/finance-credit.ts#request_credit` — the
+    success payload now includes `cashCents` computed from
+    `accountBalanceCents(feeLedger, 'cash')` after the down-payment/guarantee
+    postings.
+- **Test/probe evidence:**
+  - `tests/unit/engine/ledger-cash-observation-surface.test.ts`:
+    `request_credit reports the post-down-payment cash balance` passes.
+  - Fresh `--seed 1` probe: `deferredPayAndTermLoans.creditData.cashCents: 11065648`
+    (matching the post-down-payment ledger cash balance).
+- **Intentional behavior change:** response payload parity only; no lending
+  logic changed.
+
+### F-05 (Out of lens, note only) — seed-1 reference year is unprofitable
+
+- **Status:** Informational, no defect; no code change required.
+- **Note:** preserved unchanged from the original audit. `ledgerBalanced: true`
+  does not imply a profitable year, and this lens does not change profitability.

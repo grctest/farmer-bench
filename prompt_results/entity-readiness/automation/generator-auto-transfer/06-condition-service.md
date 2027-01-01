@@ -57,3 +57,7 @@ rule is bound (F-01).
 - **F-01 (Medium):** condition decays two points per rule-bound carried outage
   night (one from `useAutomationAsset`, one from `wearGeneratorSwitch`), doubling
   the accrual to the service due threshold and the eventual service cost.
+
+**Post-implementation (2026-12-30):** F-01 is implemented and verified; the
+transfer switch now wears once per carried outage night. See
+`findings-and-fixes.md#Implementation status`.

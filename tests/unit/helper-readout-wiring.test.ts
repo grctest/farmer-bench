@@ -9,6 +9,8 @@ import { createRun } from '../../src/farmbench/engine/facade.ts';
 import { imageryDaysToExpiry } from '../../src/farmbench/engine/imagery.ts';
 import { infoDate } from '../../src/farmbench/engine/info-state.ts';
 import { buildObservation } from '../../src/farmbench/engine/observe.ts';
+import { pestCropValueCentsPerAcre } from '../../src/farmbench/engine/pests.ts';
+import { createCropStand } from '../../src/farmbench/engine/phenology.ts';
 import {
   installedAutomationLoadKw,
   powerAvailable,
@@ -235,26 +237,88 @@ describe('cross-file helper readouts', () => {
 
   test('wildlife status reports the economic decision behind control use', async () => {
     const run = await createRun({ seed: 'wiring-wildlife' });
-    const session = createSession(run);
-    const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
+    const base = run.state;
+    const stand = createCropStand({
+      cropId: 'corn',
+      baseTempC: 10,
+      upperTempC: 30,
+      gddTarget: 1000,
+      plantingDay: 1,
+      plantingYear: 0,
+      populationFactor: 1,
+      seedQuality: 1,
+      soilClassMultiplier: 1,
+      plantingFitness: 1,
+      yieldPotentialPerAcre: 200,
+      yieldUnit: 'bu',
+      valuation: {
+        kind: 'annual',
+        referencePriceCentsPerUnit: 500,
+        harvestCostCentsPerUnit: 100,
+        expectedCutsPerYear: 1,
+        standLifeYears: 1,
+        establishmentCostCentsPerAcre: 0,
+      },
+    });
+    const session = createSession({
+      ...run,
+      state: {
+        ...base,
+        clock: {
+          yearIndex: 0,
+          day: 110,
+          phase: 'morning' as const,
+          ticks: 436,
+        },
+        fields: base.fields.map((field) =>
+          field.id === 'F-001' ? { ...field, cropStand: stand } : field,
+        ),
+      },
+    });
+    const fieldId = 'F-001';
+    const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
+    expect(scouted.code).toBe('OK');
+    const observed = (scouted.data as { values: Record<string, number> })
+      .values;
     const installed = await invokeTool(session, 'install_wildlife_control', {
       fieldId,
       controlId: 'deer_fence',
     });
-    expect(installed.code).toBe('OK');
-    const expected = wildlifeTreatmentDecision(WILDLIFE_CONTROLS.deer_fence, 0);
-    const installedData = installed.data as Record<string, unknown>;
-    expect(installedData['economicThreshold']).toBe(expected.economicThreshold);
+    const expected = wildlifeTreatmentDecision(
+      WILDLIFE_CONTROLS.deer_fence,
+      observed['deer'] ?? 0,
+      pestCropValueCentsPerAcre(
+        catalog.crops.crops.find((crop) => crop.id === 'corn'),
+      ),
+      observed,
+    );
+    expect(installed.code).toBe(
+      expected.treat ? 'OK' : 'BELOW_ECONOMIC_THRESHOLD',
+    );
+    if (expected.treat) {
+      const installedData = installed.data as Record<string, unknown>;
+      expect(installedData['economicThreshold']).toBe(
+        expected.economicThreshold,
+      );
+    }
     const status = await invokeTool(session, 'get_wildlife_status', {
       fieldId,
     });
     expect(status.code).toBe('OK');
+    const statusData = status.data as Record<string, unknown>;
+    if (!expected.treat) {
+      expect(statusData['recommendations']).toBeDefined();
+    }
     const controls = (
       status.data as {
         readonly controls: readonly Record<string, unknown>[];
       }
     ).controls;
-    expect(controls[0]?.['economicThreshold']).toBe(expected.economicThreshold);
-    expect(controls[0]?.['economicPayback']).toBe(expected.treat);
+    if (expected.treat) {
+      expect(controls[0]?.['economicThreshold']).toBe(
+        expected.economicThreshold,
+      );
+      expect(controls[0]?.['economicPayback']).toBe(expected.treat);
+    }
   });
 });

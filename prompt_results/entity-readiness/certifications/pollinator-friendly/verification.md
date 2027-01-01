@@ -89,3 +89,42 @@ Re-derived on 2026-12-28 for `prompts/plan-prompt/certification-06-pollinator-fr
 
 - No dispatcher run was executed, so the exact `validateToolArgs` acceptance, ordering, and end-to-end state after a 365-day fixed-seed run are not runtime-probed. The PF-01 failure is derived from static dataflow (no code path assigns `dueDay`/`dueYearIndex` to a tool-created crop work order), which is sufficient to establish the impossibility for the field-evidence branch.
 - No economic result is claimed from a live run; the arithmetic in [stage-08-profit-invariants.md](stage-08-profit-invariants.md) is source-derived.
+
+## Post-implementation verification (2026-12-31)
+
+All nine findings were re-checked and implemented; every claim below is exercised
+by targeted regression tests.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/certifications-pollinator.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/admin-fixes-certification.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/labour-verification-apiary.test.ts` | 19 pass, 8 fail (8 unrelated pre-existing failures; both certification tests pass) |
+| `bun test tests/unit/entity-readiness/certifications-organic.test.ts tests/unit/entity-readiness/certifications-grass-fed.test.ts tests/unit/entity-readiness/local-csa-certification.test.ts` | 53 pass, 0 fail |
+| `bun test tests/unit/final-finance-certification-programs.test.ts tests/unit/sales-readiness-certification-premium.test.ts` | 12 pass, 0 fail |
+| `bunx biome check src/farmbench/engine/certifications.ts src/farmbench/engine/state/invariants-extra.ts src/farmbench/tools/registry/certification.ts src/farmbench/catalog/data/certifications/certifications.json tests/unit/entity-readiness/certifications-pollinator.test.ts` | no errors (pre-existing warnings only) |
+| `lat check` | new `certifications-pollinator` test section resolves; 265 pre-existing repo-wide errors remain unrelated to this report |
+
+Regression coverage added in `tests/unit/entity-readiness/certifications-pollinator.test.ts`:
+
+- PF-01: a completed work order with `dueDay: null` corroborates a field record
+  (OK, `recordsComplete: true`, sale pays 6%); no completed work order is
+  rejected with `VALIDATION_ERROR` and leaves state unchanged.
+- PF-02: records survive suspension + reinstatement; `assertCertifications`
+  rejects `recordCount`/`records.length` disagreement.
+- PF-03: `file_log_entry` habitat self-attestation no longer satisfies the
+  practice gate; a verified `ecosystemMarkets` habitat record does.
+- PF-04: suspended claim advertises `reinstate_certification` on both
+  `get_certifications` and observation; certified-incomplete claim advertises
+  `log_certification_record`.
+- PF-05: `noticeEnablingTool('CERTIFICATION_PREMIUM_WITHHELD')` is
+  `log_certification_record`.
+- PF-06: catalog description states the practice-gated flat 6% premium.
+- PF-07: `apply_certification.description` contains every catalog id; unknown
+  id still returns `UNKNOWN_CERTIFICATION`.
+- PF-09: day-10 365-day suspension publishes year 1 day 10; same-year suspension
+  keeps its stored year/day.
+
+Artifact note: `docs/reference/tools/certification.json` retains the pre-fix
+`apply_certification` description and was not regenerated (`bun run api:manifest`
+is not run in this task).

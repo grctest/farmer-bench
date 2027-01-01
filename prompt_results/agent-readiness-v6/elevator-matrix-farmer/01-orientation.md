@@ -42,3 +42,9 @@ Supporting observation surfaces (no tool call required): `buildObservation` + `b
 - Orientation itself needs no enabling mutation; the five reads are sufficient to decide a haul.
 - The observation surface does not merge `get_market_standing` (delivery standing) with `get_reputation` (counterparty score) into one effective buyer standing (see [05-reputation.md](05-reputation.md), EM-07).
 - No runtime probe was executed, so the claim is limited to source structure and state derivation.
+
+---
+
+## Post-remediation status (2026-12-31)
+
+EM-10 (delivery deadline `enablingTool: haul_load`) and EM-08 (matrix schema aliases) are implemented and unit-test-verified; the orientation reads remain fully functional. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

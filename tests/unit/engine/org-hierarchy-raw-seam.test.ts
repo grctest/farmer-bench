@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import { assertOrgHierarchy } from '../../../src/farmbench/engine/delegation.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { ToolSession } from '../../../src/farmbench/runner/dispatcher.ts';
 import {
   createSession,
@@ -80,6 +81,34 @@ describe('org hierarchy raw seam', () => {
     }
     expect(() => assertOrgHierarchy(session.run.state)).toThrow(
       /span of control/,
+    );
+  });
+
+  test('implicit owner reports are span-checked without a seam', async () => {
+    const run = await createRun({ seed: 'org-raw-seam-owner-span' });
+    const workers = Array.from({ length: 11 }, (_, index) => ({
+      id: `W-IMPLICIT-${index + 1}`,
+      role: 'field',
+      skill: 1,
+      hourlyWageCents: 1_800,
+      shiftHours: 8,
+      fatigue: 0,
+      payAccruedCents: 0,
+      employed: true,
+    }));
+    const state = {
+      ...run.state,
+      labour: {
+        ...(run.state.labour ?? { wagesPayableCents: 0 }),
+        workers,
+      },
+      workerSeams: [],
+    };
+    expect(() => assertOrgHierarchy(state)).toThrow(
+      /manager W-owner exceeds span of control \(11 > 10\)/,
+    );
+    expect(() => assertStateInvariants(state)).toThrow(
+      /manager W-owner exceeds span of control/,
     );
   });
 });

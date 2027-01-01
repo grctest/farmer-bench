@@ -66,6 +66,16 @@ export function parseMarketCatalog(value: unknown): MarketCatalog {
     }
   }
 
+  const processedGoodIds = new Set<string>();
+  for (const good of catalog.processed_goods ?? []) {
+    if (processedGoodIds.has(good.product_id)) {
+      throw new TypeError(
+        `Duplicate processed-good product ID: ${good.product_id}`,
+      );
+    }
+    processedGoodIds.add(good.product_id);
+  }
+
   assertChannelSlotRules(catalog);
 
   return catalog;

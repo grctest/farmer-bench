@@ -5,8 +5,10 @@
  * standing and carries a liability claim.
  */
 
-/** Phases in which ancillary income is capped. */
-export type AncillaryPhase = 'morning' | 'afternoon' | 'evening' | 'night';
+/** Phases in which ancillary income is capped. Night is read-only, so its
+ * settlement always books against the evening cap and no separate bucket is
+ * published. */
+export type AncillaryPhase = 'morning' | 'afternoon' | 'evening';
 
 /**
  * Published per-phase cap for all ancillary income combined, in cents.
@@ -14,12 +16,74 @@ export type AncillaryPhase = 'morning' | 'afternoon' | 'evening' | 'night';
  * The cap is what prevents "quit farming, take the off-farm job" from being a
  * dominant strategy: hours beyond the cap are simply not payable.
  */
-const PHASE_CAP_CENTS: Record<AncillaryPhase, number> = {
+export const PHASE_CAP_CENTS: Readonly<Record<AncillaryPhase, number>> = {
   morning: 6000,
   afternoon: 9000,
   evening: 4500,
-  night: 3000,
 };
+
+/**
+ * Published per-phase cap for agritourism enterprise income, in cents.
+ *
+ * Purpose: agritourism is a priced farm enterprise, not off-farm wage work, so
+ * it keeps its own phase budget instead of being truncated by the 6,000 /
+ * 9,000 / 4,500c off-farm cap. One maximum-size u-pick event (60 heads at
+ * 1,800c and the 1.05 standing ceiling = 113,400c) clears in full; the shared
+ * 4,000,000c season ceiling still bounds every ancillary source.
+ */
+export const AGRITOURISM_PHASE_CAP_CENTS: Readonly<
+  Record<AncillaryPhase, number>
+> = {
+  morning: 120_000,
+  afternoon: 120_000,
+  evening: 120_000,
+};
+
+/** Returns the published agritourism phase cap. */
+export function agritourismPhaseCapCents(phase: AncillaryPhase): number {
+  const cap = AGRITOURISM_PHASE_CAP_CENTS[phase];
+  if (cap === undefined) {
+    throw new RangeError(`unknown agritourism phase: ${String(phase)}`);
+  }
+  return cap;
+}
+
+/** Applies the agritourism phase cap to a period's event gross. */
+export function cappedAgritourismIncomeCents(
+  grossCents: number,
+  phase: AncillaryPhase,
+): { readonly incomeCents: number; readonly capped: boolean } {
+  requireNonNegative(grossCents, 'gross income');
+  const cap = agritourismPhaseCapCents(phase);
+  if (grossCents <= cap) return { incomeCents: grossCents, capped: false };
+  return { incomeCents: cap, capped: true };
+}
+
+/**
+ * Reports whether an agritourism event would dominate the run on either the
+ * agritourism phase budget or the shared season ceiling. Advisory only: the
+ * settlement caps the payout and never refuses a valid booking.
+ */
+export function agritourismDominanceGuard(
+  grossCents: number,
+  phase: AncillaryPhase,
+  seasonIncomeCents = 0,
+  seasonCapCents = SEASON_ANCILLARY_CAP_CENTS,
+): boolean {
+  return (
+    grossCents >= agritourismPhaseCapCents(phase) ||
+    seasonIncomeCents >= seasonCapCents
+  );
+}
+
+/**
+ * Published per-phase cap table, copied so callers cannot mutate it.
+ */
+export function phaseAncillaryCapSummary(): Readonly<
+  Record<AncillaryPhase, number>
+> {
+  return { ...PHASE_CAP_CENTS };
+}
 
 /**
  * Season ceiling on all ancillary income combined. Four phase caps per day
@@ -35,6 +99,17 @@ export function seasonAncillaryRemainingCents(
   requireNonNegative(seasonIncomeCents, 'season income');
   return Math.max(0, SEASON_ANCILLARY_CAP_CENTS - seasonIncomeCents);
 }
+
+// @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
+/**
+ * Published engine wage for one off-farm hour. The wage is an engine
+ * authority, never a caller argument: a caller-supplied `wageCentsPerHour`
+ * cannot raise the paid rate.
+ */
+export const OFF_FARM_WAGE_CENTS_PER_HOUR = 2_400;
+
+/** Per-call ceiling on off-farm hours so one call cannot exceed an owner-day. */
+export const OFF_FARM_MAX_HOURS_PER_CALL = 12;
 
 // @lat: [[enterprise-economics#Enterprise economics#Ancillary income]]
 /** Returns the published ancillary income cap for a phase. */
@@ -124,6 +199,34 @@ export function customWorkCostCents(costs: {
   );
 }
 
+/**
+ * Published engine cost basis for one custom-work unit. Settlement derives the
+ * cost legs from this table rather than trusting caller-supplied amounts, so
+ * margin cannot be raised by declaring zero fuel, labour, wear or travel.
+ */
+export const CUSTOM_WORK_UNIT_COST_CENTS = {
+  fuelCents: 400,
+  laborCents: 300,
+  wearCents: 150,
+  travelCents: 50,
+} as const;
+
+/** Scales the published per-unit cost basis to a job's units. */
+export function customWorkCostBasisCents(units: number): {
+  readonly fuelCents: number;
+  readonly laborCents: number;
+  readonly wearCents: number;
+  readonly travelCents: number;
+} {
+  requireNonNegative(units, 'units');
+  return {
+    fuelCents: Math.round(CUSTOM_WORK_UNIT_COST_CENTS.fuelCents * units),
+    laborCents: Math.round(CUSTOM_WORK_UNIT_COST_CENTS.laborCents * units),
+    wearCents: Math.round(CUSTOM_WORK_UNIT_COST_CENTS.wearCents * units),
+    travelCents: Math.round(CUSTOM_WORK_UNIT_COST_CENTS.travelCents * units),
+  };
+}
+
 /** Net margin on a custom job before any late-completion liability. */
 export function customWorkMarginCents(options: {
   readonly rateCents: number;
@@ -190,6 +293,46 @@ export function ancillaryDominanceGuard(
     grossCents >= phaseAncillaryCapCents(phase) ||
     seasonIncomeCents >= seasonCapCents
   );
+}
+
+/** Structured dominance verdict returned by the settlement handlers. */
+export interface AncillaryDominanceVerdict {
+  readonly tripped: boolean;
+  readonly blocked: boolean;
+  readonly reason: 'phase' | 'season' | null;
+}
+
+/**
+ * Full dominance verdict: whether the guard trips, whether this call is
+ * actually blocked, and which ceiling stops it. This is the gate callers
+ * branch on; `ancillaryDominanceGuard` stays the plain threshold predicate.
+ */
+export function ancillaryDominanceVerdict(
+  grossCents: number,
+  phase: AncillaryPhase,
+  recordedThisPhaseCents: number,
+  seasonIncomeCents: number,
+  seasonCapCents = SEASON_ANCILLARY_CAP_CENTS,
+): AncillaryDominanceVerdict {
+  requireNonNegative(recordedThisPhaseCents, 'recorded this phase');
+  const thresholdTripped = ancillaryDominanceGuard(
+    grossCents,
+    phase,
+    seasonIncomeCents,
+    seasonCapCents,
+  );
+  const phaseRemaining = Math.max(
+    0,
+    phaseAncillaryCapCents(phase) - recordedThisPhaseCents,
+  );
+  const seasonRemaining = Math.max(0, seasonCapCents - seasonIncomeCents);
+  const blocked = phaseRemaining === 0 || seasonRemaining === 0;
+  const tripped = thresholdTripped || blocked;
+  if (!tripped) return { tripped, blocked: false, reason: null };
+  if (seasonRemaining === 0)
+    return { tripped, blocked: true, reason: 'season' };
+  if (blocked) return { tripped, blocked: true, reason: 'phase' };
+  return { tripped, blocked: false, reason: null };
 }
 
 /** Require non negative. */

@@ -61,9 +61,22 @@ describe('co-op capital calls, departure and failure', () => {
     expect(joined.code).toBe('OK');
     const equity = joined.state.extendedSystems?.coop?.equityCents ?? 0;
     expect(equity).toBeGreaterThan(0);
+    // A capital call must be scheduled before it can be settled, and the
+    // annual issuer only opens from the published issue day (day 30).
+    const onIssueDay: FarmState = {
+      ...joined.state,
+      clock: { ...joined.state.clock, day: 30 },
+    };
+    const scheduled = invoke(
+      financeToolEntries,
+      onIssueDay,
+      'schedule_coop_capital_call',
+      {},
+    );
+    expect(scheduled.code).toBe('OK');
     const called = invoke(
       financeToolEntries,
-      joined.state,
+      scheduled.state,
       'coop_capital_call',
       {
         callPct: 0.1,

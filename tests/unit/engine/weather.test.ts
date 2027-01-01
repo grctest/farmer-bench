@@ -85,6 +85,14 @@ describe('weather generator', () => {
     expect(firstForecast).not.toEqual(secondForecast);
   });
 
+  test('draws a fresh season for later crop years', () => {
+    const yearZero = dailyWeather('seed-1', 100, 'normal', 0);
+    const yearOne = dailyWeather('seed-1', 100, 'normal', 1);
+    expect(yearZero).toEqual(dailyWeather('seed-1', 100));
+    expect(yearOne).not.toEqual(yearZero);
+    expect(yearOne).toEqual(dailyWeather('seed-1', 100, 'normal', 1));
+  });
+
   test('covers all 365 days with valid ranges', () => {
     const year = weatherYear('seed-1');
     expect(year).toHaveLength(365);
@@ -294,7 +302,7 @@ describe('weather generator', () => {
           horizonDays,
           targetDay - horizonDays,
         );
-        const truth = dailyWeather(seed, targetDay);
+        const truth = weatherForRunDay({ seed, yearIndex: 0, day: targetDay });
         const interval = forecast.confidence.tMinC;
         if (truth.tMinC >= interval.p10 && truth.tMinC <= interval.p90) {
           covered += 1;

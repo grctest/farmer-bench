@@ -1,24 +1,40 @@
 /** Defines agent tools for creating, inspecting, and resuming scheduled work. */
+
 import { errorMessage } from '../../core/errors.ts';
 import { APIARY_CHORE_PHASE_CAP } from '../../engine/apiary-gates.ts';
-import {
-  type CalibrationKind,
-  calibrationOverdue,
-} from '../../engine/calibration.ts';
+import { PHASES } from '../../engine/clock.ts';
+import { contractorWeekCapacityForState } from '../../engine/contractor-capacity.ts';
+import { ORG_OWNER_ID } from '../../engine/delegation.ts';
+import { applyEffects } from '../../engine/effects.ts';
 import {
   HERD_CHORE_OVERTIME_HOURS,
   HERD_CHORE_PHASE_CAP,
   herdChoreOvertimeCostCents,
   herdWorkFor,
+  phaseCrewHoursUsedForState,
 } from '../../engine/herd-work.ts';
+import { reverseSeedSettlementForWorkOrder } from '../../engine/input-market.ts';
+import { sprayPPEStocked } from '../../engine/labour-compliance.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
-import { dayOrdinal, machineLaidUpForYear } from '../../engine/machinery.ts';
+import {
+  dayOrdinal,
+  FUEL_TANK_RESERVE_L,
+  implementFoulingPct,
+  lowFuelReserveObservation,
+  machineGrounded,
+  machineLaidUpForYear,
+  machineLayUpWindowForState,
+} from '../../engine/machinery.ts';
+import { workOrderPreflightFuelL } from '../../engine/machinery-system.ts';
 import { autoResumeAllowed } from '../../engine/operational-rule-helpers.ts';
 import { withAutoRecordedWorkOrders } from '../../engine/operations-log.ts';
 import { planOperation } from '../../engine/physics.ts';
 import {
+  availableSlotsFor,
+  bindingConstraintForCapacity,
   CHORE_RESERVE_OPT_IN_KEY,
   capacityResourcesForState,
+  capacityTruthView,
   capacityWithChoreReserve,
   choreReserveHours,
   crewSlotsAfterReserves,
@@ -38,19 +54,26 @@ import {
   clearResumeConditions,
   createResumeTelemetry,
   isPaused,
+  isPausedKind,
+  overdueDays,
+  pausedDays,
   pausedKindForReason,
   predictedClearTick,
   recordPriorityOverride,
   recordResume,
   reorderWorkOrder,
   resumeWindowOpen,
+  schedulerFairnessSummary,
   setResumeConditions,
   sortPausedOrdersForResume,
 } from '../../engine/scheduler/carry-over.ts';
 import {
+  boundTruckSlots,
+  nightResumeContextFor,
   observedConditionsForOrder,
   operatorQualifiedForOperation,
 } from '../../engine/scheduler/index.ts';
+import { machineCapabilityVerdict } from '../../engine/scheduler/machine-capability.ts';
 import {
   activateWorkOrder,
   advanceWorkOrder,
@@ -58,14 +81,17 @@ import {
   cancelWorkOrder,
   completeWorkOrder,
   createWorkOrder,
+  isTerminalWorkOrderStatus,
   pauseWorkOrder,
   reserveWorkOrder,
   resumeWorkOrder,
+  WORK_ORDER_OPERATIONS,
   type WorkOrderState,
   workOrderCoverageView,
 } from '../../engine/scheduler/work-orders.ts';
 import { soilTrafficabilityReason } from '../../engine/soil.ts';
 import {
+  MACHINE_PHYSICS_BOUNDS,
   VERIFY_CHECK_KINDS,
   type VerifyCheckKind,
 } from '../../engine/state/foundation-seams.ts';
@@ -79,7 +105,7 @@ import {
 import { replantFeasibleForDay } from '../../engine/timing-curves.ts';
 import { restoreTransplantBatchAfterAbandonedPlanting } from '../../engine/transplants.ts';
 import {
-  calibrationKindForCheck,
+  calibrationOverdueForMachine,
   checkKindForOperation,
   evaluateVerificationCheck,
   recordVerificationOutcome,
@@ -95,7 +121,10 @@ import {
   observedWorkWindow,
   workWindowGate,
 } from '../../engine/work-windows.ts';
-import { dutyHoursReservedForState } from '../../engine/workforce.ts';
+import {
+  dutyHoursRequestedForState,
+  dutyHoursReservedForState,
+} from '../../engine/workforce.ts';
 import {
   asRecord,
   numberArg,
@@ -108,7 +137,11 @@ import {
   createFertilizerWorkOrder,
   createOperationWorkOrder,
 } from '../registry-work-orders.ts';
-import { sprayBillPricing } from '../work-order-planning.ts';
+import {
+  sprayBillPricing,
+  withActivationView,
+} from '../work-order-planning.ts';
+import { sprayThresholdBlock } from './field-work-resistance.ts';
 import {
   missingRecordFindings,
   priceMissingRecord,
@@ -198,7 +231,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'capacity',
       phase: '*',
       description:
-        'Return current phase capacity after overhead, standing-duty, milking and enabled one-off chore reserves, with queue depth and schedulable crew.',
+        'Return current phase capacity. `crewHours` and `phaseCrewHours` are raw phase crew hours after the milking share only; `availableCrewHours` is the post-reserve usable crew-hour budget. `daylightHours`, `fieldHours` and the four-phase `phases` table publish the same daylight window the scheduler enforces, so a binding outside daylight is visible before activation. `schedulableCrew` and `schedulableBindableCrew` are free operator slots after the reserve and bound operators, `schedulableMachines` is machines minus bound machines, and `truckSlotsFree` is trucks minus bound truck slots; `dispatchSlots` is the binding crew/machine slot count dispatch can bind now.',
       invoke: (state, _args, context) => {
         let resources = capacityResourcesForState(
           state,
@@ -210,7 +243,11 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           process.env[CHORE_RESERVE_OPT_IN_KEY] === '1';
         const choreHours = choreReserveHours(state);
         if (choreReserveEnabled && choreHours > 0) {
-          resources = capacityWithChoreReserve(resources, state);
+          resources = capacityWithChoreReserve(
+            resources,
+            state,
+            context?.catalog?.equipment,
+          );
         }
         const capacity = phaseCapacity(state.clock, resources);
         const reserve = resolveOverheadReserveHours(state, resources);
@@ -218,7 +255,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           parlorHoursForState(state),
           capacity.windowHours,
         );
-        const effectiveCrew = resources.crew;
+        const effectiveCrew = resources.crew ?? 1;
         const crewAfterReserve = crewSlotsAfterReserves(
           state,
           capacity,
@@ -238,6 +275,45 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             )
             .map((order) => order.machineId),
         );
+        const boundOperators = new Set(
+          state.workOrders
+            .filter(
+              (order) =>
+                order.operatorId !== null &&
+                (order.status === 'reserved' ||
+                  order.status === 'active' ||
+                  order.status === 'paused_operator'),
+            )
+            .map((order) => order.operatorId),
+        );
+        const truckSlotsBound = boundTruckSlots(state.workOrders, state);
+        const operatorPool = [
+          ORG_OWNER_ID,
+          ...(state.labour?.workers ?? [])
+            .filter((worker) => worker.employed)
+            .map((worker) => worker.id),
+        ];
+        const qualifiedCrewByOperation = Object.fromEntries(
+          WORK_ORDER_OPERATIONS.map((operation) => [
+            operation,
+            operatorPool.filter((operatorId) =>
+              operatorQualifiedForOperation(state, operatorId, operation),
+            ).length,
+          ]),
+        );
+        const layUpWindow = machineLayUpWindowForState(
+          state,
+          typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        );
+        const laidUpMachines = state.machinery.machines.filter((machine) =>
+          machineLaidUpForYear(machine, state.clock.yearIndex),
+        ).length;
+        const groundedMachines = state.machinery.machines.filter((machine) =>
+          machineGrounded(machine),
+        ).length;
+        const outOfServiceMachines = state.machinery.machines.filter(
+          (machine) => machine.outOfService === true,
+        ).length;
         const queued = state.workOrders.filter(
           (order) => order.status === 'queued',
         ).length;
@@ -247,6 +323,69 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const active = state.workOrders.filter(
           (order) => order.status === 'active',
         ).length;
+        // Per-order governing constraint readout: the same machine capability
+        // verdict and slot resolution dispatch runs, named for the agent.
+        // A fuel-buffer constraint names the enabling `refuel` tool.
+        const governingConstraints = state.workOrders
+          .filter(
+            (order) =>
+              order.status === 'queued' ||
+              order.status === 'reserved' ||
+              order.status === 'active' ||
+              order.status.startsWith('paused_'),
+          )
+          .map((order) => {
+            const machine =
+              order.machineId === null
+                ? undefined
+                : state.machinery.machines.find(
+                    (candidate) => candidate.machineId === order.machineId,
+                  );
+            if (machine === undefined) {
+              return {
+                orderId: order.id,
+                status: order.status,
+                machineId: null,
+                governingConstraint: null,
+                enablingTool: null,
+              };
+            }
+            const verdict = machineCapabilityVerdict(
+              state,
+              order,
+              machine,
+              context?.catalog?.equipment,
+            );
+            const constraint =
+              capacityTruthView(state, context?.catalog?.equipment, {
+                order,
+                verdict,
+              }).governingConstraint ?? null;
+            return {
+              orderId: order.id,
+              status: order.status,
+              machineId: machine.machineId,
+              governingConstraint: constraint,
+              enablingTool:
+                constraint?.kind === 'fuel-buffer' ? 'refuel' : null,
+            };
+          });
+        const fuelBuffer = {
+          machinesAtReserve: state.machinery.machines
+            .filter((machine) => machine.fuelTankL !== undefined)
+            .map((machine) => ({
+              machineId: machine.machineId,
+              observation: lowFuelReserveObservation(machine),
+            }))
+            .filter((row) => row.observation.lowReserve)
+            .map((row) => ({
+              machineId: row.machineId,
+              fuelTankL: row.observation.fuelTankL,
+              reserveL: row.observation.reserveL,
+              usableFuelL: row.observation.usableL,
+            })),
+          enablingTool: 'refuel',
+        };
         // Readout only: per paused order, the first forecast tick clearing its resume gates
         // (null = no predicted clear tick), plus night-block resume telemetry and owner status.
         const pausedOrders = state.workOrders
@@ -264,6 +403,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               ),
             ),
           }));
+        const contractorRows = contractorWeekCapacityForState(
+          state,
+          typeof context?.seed === 'string' ? context.seed : 'farmbench',
+        );
         return {
           state,
           code: 'OK',
@@ -271,6 +414,25 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             phase: state.clock.phase,
             sprayBillPricing: sprayBillPricing(state),
             windowHours: capacity.windowHours,
+            daylightHours: capacity.daylightHours,
+            fieldHours: capacity.fieldHours,
+            overtimeHours: capacity.overtimeHours,
+            nightLights: resources.nightLights === true,
+            phases: PHASES.map((phase) => {
+              const entry = phaseCapacity({ ...state.clock, phase }, resources);
+              return {
+                phase: entry.phase,
+                windowHours: entry.windowHours,
+                daylightHours: entry.daylightHours,
+                fieldHours: entry.fieldHours,
+                overtimeHours: entry.overtimeHours,
+              };
+            }),
+            phaseCrewHours: Math.max(
+              0,
+              Math.round((capacity.crewHours - milkingHoursReserved) * 1000) /
+                1000,
+            ),
             crewHours: Math.max(
               0,
               Math.round((capacity.crewHours - milkingHoursReserved) * 1000) /
@@ -278,6 +440,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             ),
             milkingHoursReserved,
             dutyHoursReserved: dutyHoursReservedForState(state),
+            dutyHoursReservedRaw: dutyHoursRequestedForState(state),
             choreHoursReserved: choreReserveEnabled ? choreHours : 0,
             choreReservationEnabled: choreReserveEnabled,
             choreHoursByOperator: Object.fromEntries(
@@ -286,22 +449,65 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             overheadReserveHours: reserve,
             overheadReserveHoursPerDay: overheadReserveHoursForState(state),
             availableCrewHours: crewAfterReserve.crewHours,
+            phaseCrewHoursUsed: phaseCrewHoursUsedForState(state, state.clock),
+            remainingCrewHours: Math.max(
+              0,
+              Math.round(
+                (crewAfterReserve.crewHours -
+                  phaseCrewHoursUsedForState(state, state.clock)) *
+                  1000,
+              ) / 1000,
+            ),
             ...ownerHoursForState(state),
             crew: effectiveCrew,
             effectiveCrew,
             machines: resources.machines,
+            powerUnitSlots: resources.powerUnitSlots ?? null,
             trucks: resources.trucks,
+            truckSlots: resources.trucks,
+            truckSlotsBound,
+            truckSlotsFree: Math.max(0, resources.trucks - truckSlotsBound),
+            groundedMachines,
+            laidUpMachines,
+            outOfServiceMachines,
             boundMachines: boundMachines.size,
+            boundOperators: boundOperators.size,
             schedulableMachines: Math.max(
               0,
               resources.machines - boundMachines.size,
             ),
-            schedulableCrew: crewAfterReserve.slots,
+            schedulableCrew: Math.max(
+              0,
+              crewAfterReserve.slots - boundOperators.size,
+            ),
             bindableCrew: resources.bindableCrew ?? effectiveCrew,
             schedulableBindableCrew:
               crewAfterReserve.crewHours > 0
-                ? (resources.bindableCrew ?? effectiveCrew)
+                ? Math.max(
+                    0,
+                    (resources.bindableCrew ?? effectiveCrew) -
+                      boundOperators.size,
+                  )
                 : 0,
+            qualifiedCrewByOperation,
+            dispatchSlots: availableSlotsFor(
+              resources,
+              boundMachines.size,
+              boundOperators.size,
+              crewAfterReserve.slots,
+            ),
+            bindingConstraint: bindingConstraintForCapacity(
+              resources,
+              boundMachines.size,
+              boundOperators.size,
+              crewAfterReserve.slots,
+            ),
+            layUpWindow: {
+              freezing: layUpWindow.freezing,
+              daysUntilFreeze: layUpWindow.daysUntilFreeze,
+              freezeWindowStartDay: layUpWindow.freezeWindowStartDay,
+              laidUpMachines,
+            },
             apiaryChoreCapacity: {
               directCharge: true,
               note: 'bee chores mutate apiary state directly and do not bind crew slots',
@@ -328,11 +534,36 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                   .map(([herdId, usage]) => [herdId, usage.count]),
               ),
             },
+            contractor: {
+              weekIndex: contractorRows[0]?.weekIndex ?? 0,
+              availableCrewDays: contractorRows.reduce(
+                (total, row) => total + row.availableCrewDays,
+                0,
+              ),
+              services: Object.fromEntries(
+                contractorRows.map((row) => [
+                  row.service,
+                  {
+                    availableCrewDays: row.availableCrewDays,
+                    remainingCapacityPct: row.remainingCapacityPct,
+                    quotedRateCentsPerAcre: row.quotedRateCentsPerAcre,
+                  },
+                ]),
+              ),
+              note: 'contractor crew-days are a separate regional pool booked with hire_contractor; they do not add owned machine or crew slots',
+            },
             workOrders: state.workOrders.length,
             queued,
             pausedWeather,
             active,
             pausedOrders,
+            governingConstraints,
+            fuelBuffer,
+            schedulerFairness: schedulerFairnessSummary(
+              state.workOrders,
+              state.extendedSystems?.resumeTelemetry,
+              state.clock.ticks,
+            ),
             resumeTelemetry:
               state.extendedSystems?.resumeTelemetry ?? createResumeTelemetry(),
             ownerStatus: ownerStatusPayload({
@@ -351,12 +582,74 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'start',
       phase: 'M/A/E',
       description:
-        'Create a proposed field work order. Operations include till (default), plant, fertilize, spray, harvest, and stone_pick. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory. stone_pick removes one stone-load class and requires an owned stone_picker machine; it is refused below the crop stone ceiling.',
+        'Create a proposed field work order. Operations include till (default), plant, fertilize, spray, harvest, and stone_pick. Weed control: operation=weed with tool=weeder|hoe|hand (or an owned machine/implement id) selects a mechanical pass whose efficacy comes from the persisted weed stage; the opening fleet owns no weeder or row hoe, so acquire one first with buy_machine or lease_machine (mechanical_weeder 900,000c, row_hoe 400,000c, 0-day lead time) and check ownership with get_machinery_status. Calling operation=weed tool=weeder without an owned implement refuses with VALIDATION_ERROR, ownedImplements and enablingTool get_machinery_status. Fertilizing requires product_id and rate_lb_ac; the product must be in inventory. stone_pick removes one stone-load class and requires an owned stone_picker machine; it is refused below the crop stone ceiling. Coverage: pass zones[] or zoneId to scope the order to field zones and enable a cell coverage mask; cellM is 1, 5 or 10 (defaults to the finest resolution whose mask fits under WORK_ORDER_MASK_CELL_CAP = 100000 cells) and is ignored/rejected without zones. Masks are RLE-encoded up to WORK_ORDER_MASK_RUN_CAP = 512 merged runs, beyond which the scheduler falls back to legacy permille bands, logs a WORK_ORDER_MASK_FALLBACK notice and publishes a bounded coverageNote. Progress stays acres-exact and coverage invariants hold on every advance and zone commit.',
       inputSchema: schemaWithExtraArgs('start_work_order', 'scheduler', {
         requiredAttachmentId: { type: 'string' },
         required_attachment_id: { type: 'string' },
         attachmentKind: { type: 'string' },
         attachment_kind: { type: 'string' },
+        zoneId: {
+          type: 'string',
+          description:
+            'Single management zone id to scope the order; enables coverage truth.',
+        },
+        zone_id: {
+          type: 'string',
+          description: 'Alias of zoneId.',
+        },
+        zones: {
+          type: 'array',
+          items: {
+            anyOf: [
+              { type: 'string' },
+              {
+                type: 'object',
+                properties: {
+                  id: { type: 'string' },
+                  acres: { type: 'number' },
+                },
+              },
+            ],
+          },
+          description:
+            'Ordered zone ids/objects to scope the order; enables coverage truth.',
+        },
+        cellM: {
+          type: 'integer',
+          enum: [1, 5, 10],
+          description:
+            'Coverage mask resolution in metres (1, 5 or 10); defaults to the finest fitting grid. Requires zoneId or zones.',
+        },
+        cell_m: {
+          type: 'integer',
+          enum: [1, 5, 10],
+          description: 'Alias of cellM.',
+        },
+        coveragePolygon: {
+          type: 'array',
+          minItems: 3,
+          items: {
+            type: 'object',
+            properties: {
+              xM: { type: 'number' },
+              yM: { type: 'number' },
+            },
+          },
+          description:
+            'Optional field-shape polygon ({xM,yM} points) that clips the coverage mask; a complex polygon can exceed WORK_ORDER_MASK_RUN_CAP. Requires zoneId or zones.',
+        },
+        coverage_polygon: {
+          type: 'array',
+          minItems: 3,
+          items: {
+            type: 'object',
+            properties: {
+              xM: { type: 'number' },
+              yM: { type: 'number' },
+            },
+          },
+          description: 'Alias of coveragePolygon.',
+        },
         depthCm: {
           type: 'number',
           minimum: 0.1,
@@ -371,6 +664,105 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           description:
             'Tillage passes; the engine accepts 1-3 and multiplies the effect.',
         },
+        // Deep-rip (subsoiler) seam: distinct from the shallow seedbed depthCm
+        // so a deep pass can relieve deepCompaction and extend rooting depth.
+        deepDepthCm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minTillDepthCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxTillDepthCm,
+          description:
+            'Deep-rip working depth in cm (subsoiler); 25-60 cm reaches the subsoil.',
+        },
+        deep_depth_cm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minTillDepthCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxTillDepthCm,
+          description: 'Alias of deepDepthCm.',
+        },
+        deepDepthMm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minTillDepthCm * 10,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxTillDepthCm * 10,
+          description: 'Deep-rip working depth in mm.',
+        },
+        deep_depth_mm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minTillDepthCm * 10,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxTillDepthCm * 10,
+          description: 'Alias of deepDepthMm.',
+        },
+        deepDepthIn: {
+          type: 'number',
+          minimum: 2,
+          maximum: 24,
+          description: 'Deep-rip working depth in inches.',
+        },
+        deep_depth_in: {
+          type: 'number',
+          minimum: 2,
+          maximum: 24,
+          description: 'Alias of deepDepthIn.',
+        },
+        shankSpacingCm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minShankSpacingCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxShankSpacingCm,
+          description: 'Subsoiler shank spacing in cm.',
+        },
+        shank_spacing_cm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minShankSpacingCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxShankSpacingCm,
+          description: 'Alias of shankSpacingCm.',
+        },
+        spacingCm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minShankSpacingCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxShankSpacingCm,
+          description: 'Alias of shankSpacingCm.',
+        },
+        spacing_cm: {
+          type: 'number',
+          minimum: MACHINE_PHYSICS_BOUNDS.minShankSpacingCm,
+          maximum: MACHINE_PHYSICS_BOUNDS.maxShankSpacingCm,
+          description: 'Alias of spacingCm.',
+        },
+        enterpriseId: {
+          type: 'string',
+          minLength: 1,
+          description:
+            'Originating enterprise key used for cross-enterprise queue fairness (defaults to the order domain).',
+        },
+        enterprise_id: {
+          type: 'string',
+          minLength: 1,
+          description: 'Alias of enterpriseId.',
+        },
+        domain: {
+          type: 'string',
+          enum: ['crop', 'livestock', 'apiary', 'custom_hire'],
+          description:
+            'Enterprise domain this work order belongs to (defaults to crop).',
+        },
+        priority: {
+          type: 'integer',
+          minimum: 0,
+          maximum: 100,
+          description:
+            'Initial queue priority; higher numbers dispatch first and can be changed with reorder_work_order.',
+        },
+        dueDay: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 365,
+          description:
+            'Crop-year day the order is due; drives the nightly overdue priority bump and cancellation.',
+        },
+        trafficOverride: {
+          type: 'boolean',
+          description:
+            'Force a trafficability-blocked field, accepting the extra mud wear/fuel settlement; requires a low-ground-pressure machine.',
+        },
       }),
       invoke: (state, args, context) => {
         const input = asRecord(args);
@@ -381,11 +773,31 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         // Published implement capacity must reach the public work-order tool,
         // not only direct engine callers; otherwise a caller-supplied 6 m width
         // silently doubles a 3 m subsoiler's acres/hour.
-        return createOperationWorkOrder(state, operation, args, undefined, {
-          ...(context?.catalog?.equipment === undefined
-            ? {}
-            : { equipment: context.catalog.equipment }),
-        });
+        const created = createOperationWorkOrder(
+          state,
+          operation,
+          args,
+          undefined,
+          {
+            ...(context?.catalog?.equipment === undefined
+              ? {}
+              : { equipment: context.catalog.equipment }),
+          },
+        );
+        if (created.code !== 'OK') return created;
+        const createdData = asRecord(created.data);
+        const orderId = createdData['id'];
+        if (typeof orderId !== 'string' || orderId.length === 0) return created;
+        // A generic proposal is not queued by any tick: name the enabling tool
+        // so an agent never watches a `proposed` order sit at zero progress.
+        return withActivationView(
+          created,
+          created.state,
+          orderId,
+          createdData['status'] === 'proposed'
+            ? 'activate_work_order'
+            : undefined,
+        );
       },
     },
   },
@@ -411,6 +823,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           (order) => order.id === workOrderId && isPaused(order),
         );
         if (paused !== undefined) {
+          if (
+            paused.operation === 'spray' &&
+            paused.effectData?.kind === 'spray_field'
+          ) {
+            const thresholdBlocked = sprayThresholdBlock(
+              state,
+              paused.fieldId,
+              paused.effectData.productId,
+              paused.zones?.map((zone) => zone.id),
+            );
+            if (thresholdBlocked !== null) {
+              return {
+                state,
+                code: thresholdBlocked.code,
+                data: { workOrderId, ...thresholdBlocked.data },
+              };
+            }
+          }
           const decision = autoResumeDecision(
             paused,
             resumeContextFor(state, paused, resumeSeed(context)),
@@ -501,6 +931,12 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         properties: {
           ...WORK_ORDER_ID_PROPERTIES,
           reason: { type: 'string' },
+          paused_kind: {
+            type: 'string',
+            enum: ['weather', 'operator', 'zone_blocked'],
+            description:
+              'Explicit pause kind; defaults to pausedKindForReason(reason).',
+          },
         },
         ...WORK_ORDER_ID_ANY_OF,
       },
@@ -520,9 +956,13 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         if (order === undefined) {
           return { state, code: 'UNKNOWN_WORK_ORDER', data: { id } };
         }
+        const requestedKind = input['paused_kind'];
+        const kind = isPausedKind(requestedKind)
+          ? requestedKind
+          : pausedKindForReason(reason);
         const paused = pauseWorkOrder(
           order,
-          pausedKindForReason(reason),
+          kind,
           reason,
           state.clock.day,
           state.clock.yearIndex,
@@ -573,10 +1013,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         );
         const workOrders = [...cleanedState.workOrders];
         workOrders[index] = cancelled;
+        // A planting order cancelled before any field effect must give back
+        // the seed settled at bind time (lot quantity + ledger entry).
+        const settlementReversal = reverseSeedSettlementForWorkOrder(
+          { ...cleanedState, workOrders },
+          order.id,
+        );
+        const reversedOrder =
+          settlementReversal.state.workOrders[index] ?? cancelled;
         return {
-          state: { ...cleanedState, workOrders },
+          state: settlementReversal.state,
           code: 'OK',
-          data: cancelled,
+          data: {
+            ...reversedOrder,
+            seedReversed: settlementReversal.reversed,
+            ...(settlementReversal.reversed
+              ? { seedReversedValueCents: settlementReversal.valueCents }
+              : {}),
+          },
         };
       },
     },
@@ -622,6 +1076,17 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         if (order === undefined) {
           return { state, code: 'UNKNOWN_WORK_ORDER', data: { id } };
         }
+        if (isTerminalWorkOrderStatus(order.status)) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: {
+              id,
+              status: order.status,
+              reason: 'terminal work orders are immutable',
+            },
+          };
+        }
         const reordered = reorderWorkOrder(order, priority);
         const workOrders = [...state.workOrders];
         workOrders[index] = reordered;
@@ -658,7 +1123,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'verify',
       phase: 'M/A/E',
       description:
-        'Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Consumes machine condition and the original machine settings; a precise setup passes, a vague one is caught with rework hours. Findings carry priced downstream effects: reseeds, drift records, ration corrections, spoilage response and uniformity fixes. Feed audits and bin probes read persisted ration and grain-moisture records; caller readings are ignored.',
+        "Run a behind-the-machine check (dig_check, stand_count, coverage_check, spray_card, loss_check, bin_probe, feed_audit, calibration_check) against a prior order on the same field. Optional zoneId scopes to one zone (ZONE_NOT_FOUND when unknown). Grades the work's own machine and operator at VERIFY_MIN_CONDITION 50 and DIG_MIN_SKILL 0.5; bin_probe reads persisted grain moisture against BIN_PROBE_MOISTURE_LIMIT_PCT 15. Findings carry priced downstream effects: stand_count reseeds, spray_card drift records, feed_audit 1,500c ration corrections, bin_probe 5% spoilage response, calibration_check 5,000c recalibration, and missing-record re-filing costs. dig_check, coverage_check and loss_check findings record a notice and rework hours. Standalone feed_audit and calibration_check need no prior order (calibration_check names a machineId). Caller moisture and ration counts are ignored; readings are state-derived.",
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -684,14 +1149,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           operator: { type: 'string' },
           operator_id: { type: 'string' },
           instructionText: { type: 'string' },
-          rationComponentsFed: { type: 'number' },
-          ration_components_fed: { type: 'number' },
-          rationComponentsExpected: { type: 'number' },
-          ration_components_expected: { type: 'number' },
-          grainMoisturePct: { type: 'number' },
-          grain_moisture_pct: { type: 'number' },
         },
-        ...WORK_ORDER_ID_ANY_OF,
       },
       invoke: (state, args, context) => {
         const input = asRecord(args);
@@ -703,49 +1161,29 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           'orderId',
         );
         const prior = state.workOrders.find((order) => order.id === priorId);
-        if (prior === undefined) {
-          return { state, code: 'UNKNOWN_WORK_ORDER', data: { id: priorId } };
-        }
-        if (prior.status !== 'complete') {
-          return {
-            state,
-            code: 'WORK_ORDER_NOT_COMPLETE',
-            data: {
-              id: prior.id,
-              status: prior.status,
-              requiredStatus: 'complete',
-            },
-          };
-        }
-        // REALISM: I — additive per-zone scoping (read-only validation).
-        const verifyZoneId = stringArgAny(input, 'zoneId', 'zone_id');
-        if (verifyZoneId.length > 0) {
-          const verifyField = state.fields.find(
-            (candidate) => candidate.id === prior.fieldId,
-          );
-          const known = (
-            (verifyField?.zones ?? []) as readonly { id: string }[]
-          ).some((zone) => zone.id === verifyZoneId);
-          if (!known) {
-            return {
-              state,
-              code: 'ZONE_NOT_FOUND',
-              data: { fieldId: prior.fieldId, zoneId: verifyZoneId },
-            };
-          }
-        }
         const rawCheck = stringArgAny(
           input,
           'checkKind',
           'check_kind',
           'check',
         );
-        const checkKind =
-          rawCheck.length === 0
-            ? checkKindForOperation(prior.operation)
-            : (VERIFY_CHECK_KINDS as readonly string[]).includes(rawCheck)
-              ? (rawCheck as VerifyCheckKind)
-              : null;
+        let checkKind: VerifyCheckKind | null;
+        if (rawCheck.length === 0) {
+          if (prior === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_WORK_ORDER',
+              data: { id: priorId },
+            };
+          }
+          checkKind = checkKindForOperation(prior.operation);
+        } else {
+          checkKind = (VERIFY_CHECK_KINDS as readonly string[]).includes(
+            rawCheck,
+          )
+            ? (rawCheck as VerifyCheckKind)
+            : null;
+        }
         if (checkKind === null) {
           return {
             state,
@@ -756,15 +1194,55 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const recorded = verificationOutcomeFor(state, prior.id, checkKind);
+        const standalone = VERIFY_CHECK_OPERATIONS[checkKind] === undefined;
+        if (!standalone && prior === undefined) {
+          return { state, code: 'UNKNOWN_WORK_ORDER', data: { id: priorId } };
+        }
+        if (prior !== undefined && prior.status !== 'complete') {
+          return {
+            state,
+            code: 'WORK_ORDER_NOT_COMPLETE',
+            data: {
+              id: prior.id,
+              status: prior.status,
+              requiredStatus: 'complete',
+            },
+          };
+        }
+        const fieldIdArg = stringArgAny(input, 'fieldId', 'field_id');
+        const inspectionFieldId =
+          prior?.fieldId ??
+          (fieldIdArg.length > 0 ? fieldIdArg : (state.fields[0]?.id ?? ''));
+        // REALISM: I — additive per-zone scoping (read-only validation).
+        const verifyZoneId = stringArgAny(input, 'zoneId', 'zone_id');
+        if (verifyZoneId.length > 0) {
+          const verifyField = state.fields.find(
+            (candidate) => candidate.id === inspectionFieldId,
+          );
+          const known = (
+            (verifyField?.zones ?? []) as readonly { id: string }[]
+          ).some((zone) => zone.id === verifyZoneId);
+          if (!known) {
+            return {
+              state,
+              code: 'ZONE_NOT_FOUND',
+              data: { fieldId: inspectionFieldId, zoneId: verifyZoneId },
+            };
+          }
+        }
+        const machineId = stringArgAny(input, 'machineId', 'machine_id');
+        const subjectId =
+          prior?.id ??
+          (machineId.length > 0 ? `machine:${machineId}` : 'standalone');
+        const recorded = verificationOutcomeFor(state, subjectId, checkKind);
         if (recorded !== undefined) {
           return {
             state,
             code: 'OK',
             data: {
               orderId: recorded.verifyOrderId,
-              priorOrderId: prior.id,
-              fieldId: prior.fieldId,
+              ...(prior === undefined ? {} : { priorOrderId: prior.id }),
+              fieldId: inspectionFieldId,
               ...(verifyZoneId.length === 0 ? {} : { zoneId: verifyZoneId }),
               checkKind: recorded.checkKind,
               finding: recorded.finding,
@@ -774,20 +1252,19 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const calibrationKind: CalibrationKind | null =
-          calibrationKindForCheck(checkKind);
-        const standalone =
-          calibrationKind === null &&
-          VERIFY_CHECK_OPERATIONS[checkKind] === undefined;
-        const machineId = stringArgAny(input, 'machineId', 'machine_id');
         const machine = state.machinery.machines.find(
           (candidate) => candidate.machineId === machineId,
         );
-        if (!standalone) {
+        const machineRequired =
+          !standalone || checkKind === 'calibration_check';
+        if (machineRequired) {
           if (machine === undefined) {
             return { state, code: 'UNKNOWN_ID', data: { machineId } };
           }
-          if (machine.condition <= 0 || machine.outOfService === true) {
+          if (
+            !standalone &&
+            (machine.condition <= 0 || machine.outOfService === true)
+          ) {
             return {
               state,
               code: 'MACHINE_OUT_OF_SERVICE',
@@ -825,9 +1302,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             data: { operatorId, fatigue: worker.fatigue },
           };
         }
-        // Quality gates grade the work's own machine and operator when the
-        // order still carries them; a completed order releases its bindings,
-        // so only then does the booked inspector supply the fallback.
+        // Quality gates grade the work's own machine and operator: a completed
+        // order released its live bindings into lastMachineId/lastOperatorId,
+        // which verificationResourcesForOrder resolves. The booked inspector
+        // supplies the operator only when a check has no field work to grade.
         const workResources = verificationResourcesForOrder(
           state,
           checkKind,
@@ -835,41 +1313,54 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         );
         const evidence = verificationEvidenceForState(state, checkKind, prior);
         const loggedActions = (state.extendedSystems?.operationsLog ?? [])
-          .filter((entry) => entry.targetId === prior.fieldId)
+          .filter(
+            (entry) => prior !== undefined && entry.targetId === prior.fieldId,
+          )
           .map((entry) => entry.action);
+        const currentOrdinal = dayOrdinal(
+          state.clock.yearIndex,
+          state.clock.day,
+        );
+        const calibrationOverdueFlag =
+          checkKind === 'calibration_check'
+            ? calibrationOverdueForMachine(machine, checkKind, currentOrdinal)
+            : (workResources.calibrationOverdue ??
+              calibrationOverdueForMachine(machine, checkKind, currentOrdinal));
         const outcome = evaluateVerificationCheck({
           checkKind,
           machineCondition:
             workResources.machineCondition ??
             machine?.condition ??
             VERIFY_MIN_CONDITION,
-          effectData: prior.effectData,
+          effectData: prior?.effectData,
           workerSkill: workResources.workerSkill ?? worker?.skill ?? 1.5,
-          calibrationOverdue:
-            workResources.calibrationOverdue ??
-            (calibrationKind === null || machine?.calibrationDays === undefined
-              ? undefined
-              : calibrationOverdue(
-                  calibrationKind,
-                  machine.calibrationDays[calibrationKind],
-                  dayOrdinal(state.clock.yearIndex, state.clock.day),
-                )),
+          calibrationOverdue: calibrationOverdueFlag,
           auditReadings: evidence.auditReadings,
           loggedActions,
           state,
+          ...(prior === undefined ? {} : { workOrderId: prior.id }),
         });
         const field = state.fields.find(
-          (candidate) => candidate.id === prior.fieldId,
+          (candidate) => candidate.id === inspectionFieldId,
         );
         if (field === undefined) {
           return {
             state,
             code: 'UNKNOWN_FIELD',
-            data: { fieldId: prior.fieldId },
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId: inspectionFieldId,
+            },
           };
         }
+        const inspectionAcres = prior?.acres ?? field.acres;
         const plan = planOperation(
-          { acres: prior.acres, widthM: field.widthM, lengthM: field.lengthM },
+          {
+            acres: inspectionAcres,
+            widthM: field.widthM,
+            lengthM: field.lengthM,
+          },
           { implementWidthM: 6, speedKmh: 6, baseEfficiency: 0.8 },
         );
         const verifyAllocation = allocateWorkOrderId(
@@ -878,63 +1369,39 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         );
         const verifyId = `${verifyAllocation.id}-V`;
         const hoursNeeded =
-          Math.ceil(prior.acres / Math.max(0.01, plan.areaRateAcH)) + 1;
+          Math.ceil(inspectionAcres / Math.max(0.01, plan.areaRateAcH)) + 1;
+        // Verification is a non-consuming inspection service: it books and
+        // completes its own verify order without allocating the farm's
+        // machine/operator capacity, so a busy farm never blocks a check.
         let verify = createWorkOrder({
           id: verifyId,
           operation: 'verify_field',
-          fieldId: prior.fieldId,
-          acres: prior.acres,
+          fieldId: inspectionFieldId,
+          acres: inspectionAcres,
           plan,
           createdTick: state.clock.ticks,
           effectData: { kind: 'verify_field', checkKind },
         });
-        let next: FarmState;
-        if (standalone) {
-          verify = completeWorkOrder(
-            advanceWorkOrder(
-              activateWorkOrder(
-                reserveWorkOrder(verify, 'STANDALONE-AUDIT', operatorId),
-                state.clock.ticks,
-              ),
-              hoursNeeded,
+        const verifyMaskNotes: string[] = [];
+        verify = completeWorkOrder(
+          advanceWorkOrder(
+            activateWorkOrder(
+              reserveWorkOrder(verify, 'STANDALONE-AUDIT', operatorId),
               state.clock.ticks,
             ),
-          );
-          next = {
-            ...state,
-            workOrderIdSequence: verifyAllocation.sequence,
-          };
-        } else {
-          const staged: FarmState = {
-            ...state,
-            workOrderIdSequence: verifyAllocation.sequence,
-            workOrders: [...state.workOrders, verify],
-          };
-          const activated = activateOperationWorkOrder(
-            staged,
-            { id: verifyId, machineId, operatorId },
-            context?.capacityResources ?? DEFAULT_CAPACITY_RESOURCES,
-            undefined,
-            context?.seed,
-          );
-          if (activated.code !== 'OK') {
-            return { state, code: activated.code, data: activated.data };
-          }
-          const active = activated.data as WorkOrderState;
-          if (active.status !== 'active') {
-            return {
-              state: activated.state,
-              code: 'OVER_CAPACITY',
-              data: {
-                ...asRecord(activated.data),
-                enablingTool: 'end_phase',
-              },
-            };
-          }
-          verify = completeWorkOrder(
-            advanceWorkOrder(active, hoursNeeded, staged.clock.ticks),
-          );
-          next = activated.state;
+            hoursNeeded,
+            state.clock.ticks,
+            (message) => verifyMaskNotes.push(message),
+          ),
+        );
+        let next: FarmState = {
+          ...state,
+          workOrderIdSequence: verifyAllocation.sequence,
+        };
+        for (const message of verifyMaskNotes) {
+          next = applyEffects(next, [
+            { type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message },
+          ]);
         }
         const rawInstruction =
           typeof input['instructionText'] === 'string'
@@ -983,23 +1450,40 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         // Priced downstream effects: no observation is dead. A missing field record is priced
-        // first, independent of check kind and operator; each finding books its own follow-up.
+        // first, independent of check kind and operator; each finding books its own follow-up
+        // at most once per (workOrderId, checkKind, year) so a later failing day re-checks
+        // without double-charging.
         let followUpOrderId: string | undefined;
         let replantFeasible: boolean | undefined;
         let downstreamCode = 'VERIFY_PASS';
         let extraCostCents = 0;
         let spoilageDockedCents = 0;
-        if (outcome.finding === 'ISSUE_FOUND') {
+        let penaltyCharged = false;
+        const alreadyPenalized = (
+          state.extendedSystems?.verification?.outcomes ?? []
+        ).some(
+          (record) =>
+            record.workOrderId === subjectId &&
+            record.checkKind === checkKind &&
+            record.yearIndex === state.clock.yearIndex &&
+            record.finding === 'ISSUE_FOUND' &&
+            record.penaltyCharged === true,
+        );
+        if (outcome.finding === 'ISSUE_FOUND' && !alreadyPenalized) {
           downstreamCode = 'VERIFY_ISSUE';
           const missing = missingRecordFindings(outcome);
           if (missing > 0) {
             const priced = priceMissingRecord(next, missing);
             next = priced.state;
             extraCostCents = priced.costCents;
+            penaltyCharged = priced.costCents > 0;
             downstreamCode = 'MISSING_RECORD_REFILE';
           } else if (checkKind === 'stand_count') {
             downstreamCode = 'VERIFY_RESEED';
-            if (prior.effectData?.kind === 'plant_crop') {
+            if (
+              prior !== undefined &&
+              prior.effectData?.kind === 'plant_crop'
+            ) {
               const cropId = prior.effectData.cropId;
               const cropGdd = context?.catalog?.crops.crops.find(
                 (entry) => entry.id === cropId,
@@ -1010,6 +1494,22 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                   cropGdd,
                 );
               }
+              // A replant order must carry valid planting data (positive seed
+              // units and a population factor within (0, 1]); reuse the prior
+              // order's seed evidence, else a real per-acre replacement rate.
+              const priorSeedUnits = prior.effectData.seedUnits;
+              const seedUnits =
+                Number.isFinite(priorSeedUnits) && priorSeedUnits > 0
+                  ? Math.round(priorSeedUnits)
+                  : Math.max(1, Math.ceil(prior.acres * 1000));
+              const priorPopulation = prior.effectData.populationFactor;
+              const populationFactor =
+                Number.isFinite(priorPopulation) &&
+                priorPopulation > 0 &&
+                priorPopulation <= 1
+                  ? priorPopulation
+                  : 1;
+              const planted = prior.effectData;
               const replantAllocation = allocateWorkOrderId(
                 next.workOrders,
                 next.workOrderIdSequence,
@@ -1025,9 +1525,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 effectData: {
                   kind: 'plant_crop',
                   cropId,
-                  seedUnits: 0,
-                  seedUnit: 'unit',
-                  populationFactor: 1,
+                  seedUnits,
+                  seedUnit: planted.seedUnit || 'unit',
+                  populationFactor,
+                  ...(planted.planterDepthIn === undefined
+                    ? {}
+                    : { planterDepthIn: planted.planterDepthIn }),
+                  ...(planted.targetPopulationPerAcre === undefined
+                    ? {}
+                    : {
+                        targetPopulationPerAcre:
+                          planted.targetPopulationPerAcre,
+                      }),
+                  ...(planted.seedPlateId === undefined
+                    ? {}
+                    : { seedPlateId: planted.seedPlateId }),
+                  ...(planted.meterSetting === undefined
+                    ? {}
+                    : { meterSetting: planted.meterSetting }),
                   replant: true,
                 },
               });
@@ -1036,6 +1551,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 workOrderIdSequence: replantAllocation.sequence,
                 workOrders: [...next.workOrders, replant],
               };
+              penaltyCharged = true;
             }
           } else if (checkKind === 'spray_card') {
             downstreamCode = 'SPRAY_DRIFT_RECORD';
@@ -1060,6 +1576,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                     : neighbour,
                 ),
               };
+              penaltyCharged = true;
             }
           } else if (checkKind === 'feed_audit') {
             downstreamCode = 'FEED_RATION_CORRECTION';
@@ -1089,16 +1606,31 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 cashCents: accountBalanceCents(ledger, 'cash'),
               },
             };
+            penaltyCharged = true;
           } else if (checkKind === 'bin_probe') {
             downstreamCode = 'BIN_SPOILAGE_RESPONSE';
             const cropId =
-              prior.effectData?.kind === 'harvest_crop'
+              prior?.effectData?.kind === 'harvest_crop'
                 ? prior.effectData.cropId
                 : undefined;
             if (cropId !== undefined) {
+              const ownLotId =
+                prior === undefined ? undefined : `L-${prior.id}`;
               let docked = 0;
               const inventory = next.inventory.map((lot) => {
-                if (lot.productId !== cropId || lot.valueCents <= 0) return lot;
+                // Dock the inspected harvest lot when it can be linked; a
+                // legacy fixture without a lot link still docks the crop lots.
+                const linked =
+                  ownLotId === undefined ||
+                  lot.id === ownLotId ||
+                  !next.inventory.some((c) => c.id === ownLotId);
+                if (
+                  !linked ||
+                  lot.productId !== cropId ||
+                  lot.valueCents <= 0
+                ) {
+                  return lot;
+                }
                 const cut = Math.max(1, Math.round(lot.valueCents * 0.05));
                 docked += cut;
                 return {
@@ -1110,6 +1642,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               spoilageDockedCents = docked;
               if (docked > 0) {
                 next = { ...next, inventory };
+                penaltyCharged = true;
               }
             }
           } else if (checkKind === 'calibration_check') {
@@ -1140,7 +1673,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                 cashCents: accountBalanceCents(ledger, 'cash'),
               },
             };
+            penaltyCharged = true;
           }
+        } else if (outcome.finding === 'ISSUE_FOUND' && alreadyPenalized) {
+          downstreamCode = 'VERIFY_ISSUE';
         }
         const verifyIndex = next.workOrders.findIndex(
           (order) => order.id === verifyId,
@@ -1163,7 +1699,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
                     yearIndex: next.clock.yearIndex,
                     phase: next.clock.phase,
                     code: downstreamCode,
-                    message: `${checkKind} on ${prior.fieldId} found ${outcome.reasons.join(', ')}`,
+                    message: `${checkKind} on ${inspectionFieldId} found ${outcome.reasons.join(', ')}`,
                   },
                 ],
               }
@@ -1173,8 +1709,8 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         next = recordVerificationOutcome(
           next,
           checkKind,
-          outcome,
-          prior.id,
+          penaltyCharged ? { ...outcome, penaltyCharged: true } : outcome,
+          subjectId,
           verifyId,
         );
         return {
@@ -1182,10 +1718,10 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             orderId: verifyId,
-            priorOrderId: prior.id,
-            fieldId: prior.fieldId,
+            ...(prior === undefined ? {} : { priorOrderId: prior.id }),
+            fieldId: inspectionFieldId,
             ...(verifyZoneId.length === 0 ? {} : { zoneId: verifyZoneId }),
-            ...(prior.zoneProgress === undefined
+            ...(prior?.zoneProgress === undefined
               ? {}
               : {
                   zoneProgress: prior.zoneProgress,
@@ -1198,6 +1734,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             downstreamCode,
             extraCostCents,
             spoilageDockedCents,
+            penaltyPreviouslyApplied: alreadyPenalized,
             ...(auditId === undefined ? {} : { auditId }),
             ...(followUpOrderId === undefined ? {} : { followUpOrderId }),
             ...(replantFeasible === undefined ? {} : { replantFeasible }),
@@ -1258,9 +1795,21 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
           );
           return { state, code: 'OK', data: { allowed } };
         }
-        const decision = autoResumeDecision(
+        const resumeContext = resumeContextFor(
+          state,
           order,
-          resumeContextFor(state, order, resumeSeed(context)),
+          resumeSeed(context),
+        );
+        const decision = autoResumeDecision(order, resumeContext);
+        const pausedAge = pausedDays(
+          order,
+          state.clock.day,
+          state.clock.yearIndex,
+        );
+        const overdueAge = overdueDays(
+          order,
+          state.clock.day,
+          state.clock.yearIndex,
         );
         return {
           state,
@@ -1271,9 +1820,30 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             action: decision.action,
             ...(decision.action === 'resume'
               ? {}
-              : { decisionCode: decision.code, reason: decision.reason }),
+              : {
+                  decisionCode: decision.code,
+                  reason: decision.reason,
+                  ...(decision.enablingTool === undefined
+                    ? {}
+                    : { enablingTool: decision.enablingTool }),
+                }),
+            ...(resumeContext.fuel === undefined
+              ? {}
+              : {
+                  machineId: resumeContext.fuel.machineId,
+                  fuelTankL: resumeContext.fuel.fuelTankL,
+                  usableL: resumeContext.fuel.usableL,
+                  requiredL: resumeContext.fuel.requiredL,
+                  reserveL: FUEL_TANK_RESERVE_L,
+                }),
             sunkCostCents:
               decision.action === 'cancel' ? decision.sunkCostCents : 0,
+            pausedDays: pausedAge,
+            daysUntilPausedCancel: Math.max(
+              0,
+              AUTO_CANCEL_PAUSED_DAYS - pausedAge,
+            ),
+            overdueDays: overdueAge,
             autoCancelPausedDays: AUTO_CANCEL_PAUSED_DAYS,
           },
         };
@@ -1288,7 +1858,66 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
       action: 'set_resume_conditions',
       phase: 'M/A/E',
       description:
-        'Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks) to a paused work order, or action:clear to remove them.',
+        'Attach resume gates (min_soil_temp, max_soil_moisture, wind_below, no_rain_next_ticks, smoke_index_max, lightning_clear) to a paused work order, or action:clear to remove them.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          ...WORK_ORDER_ID_PROPERTIES,
+          action: {
+            type: 'string',
+            enum: ['clear'],
+            description: 'Pass clear to remove any attached resume gates.',
+          },
+          conditions: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              min_soil_temp: {
+                type: 'number',
+                minimum: -50,
+                maximum: 50,
+                description:
+                  'Hold until the observed soil temperature (C) reaches this floor.',
+              },
+              max_soil_moisture: {
+                type: 'number',
+                minimum: 0,
+                maximum: 1000,
+                description:
+                  'Hold while observed soil moisture (mm) exceeds this ceiling.',
+              },
+              wind_below: {
+                type: 'number',
+                minimum: 0,
+                maximum: 100,
+                description:
+                  'Hold while observed wind (m/s) is at or above this.',
+              },
+              no_rain_next_ticks: {
+                type: 'number',
+                minimum: 0,
+                maximum: 365,
+                description:
+                  'Hold while the next-7-day rain accumulation exceeds this.',
+              },
+              smoke_index_max: {
+                type: 'number',
+                minimum: 0,
+                maximum: 100,
+                description:
+                  'Hold while the observed smoke index exceeds this.',
+              },
+              lightning_clear: {
+                type: 'boolean',
+                description:
+                  'When true, hold while a lightning window is open.',
+              },
+            },
+          },
+        },
+        ...WORK_ORDER_ID_ANY_OF,
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const workOrderId = stringArgAny(
@@ -1314,6 +1943,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'UNKNOWN_WORK_ORDER',
             data: { workOrderId },
+          };
+        }
+        if (isTerminalWorkOrderStatus(order.status)) {
+          return {
+            state,
+            code: 'LIMIT_REACHED',
+            data: {
+              workOrderId,
+              status: order.status,
+              reason: 'terminal work orders are immutable',
+            },
+          };
+        }
+        if (!isPaused(order)) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { workOrderId, reason: 'order is not paused' },
           };
         }
         let updated: WorkOrderState;
@@ -1378,6 +2025,24 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
             data: { workOrderId, reason: 'order is not paused' },
           };
         }
+        if (
+          order.operation === 'spray' &&
+          order.effectData?.kind === 'spray_field'
+        ) {
+          const thresholdBlocked = sprayThresholdBlock(
+            state,
+            order.fieldId,
+            order.effectData.productId,
+            order.zones?.map((zone) => zone.id),
+          );
+          if (thresholdBlocked !== null) {
+            return {
+              state,
+              code: thresholdBlocked.code,
+              data: { workOrderId, ...thresholdBlocked.data },
+            };
+          }
+        }
         if (hasCallerObserved(input) && input['dry_run'] !== true) {
           return {
             state,
@@ -1416,15 +2081,40 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               workOrderId,
               operatorId,
               reason:
-                'operator is unavailable (ill, injured, exhausted) or not qualified for this operation',
-              enablingTask: 'reassign the order to another qualified worker',
+                operatorId === 'W-owner'
+                  ? 'the owner is unavailable (exhausted or past the daily hour cap)'
+                  : 'operator is unavailable (ill, injured, exhausted) or not qualified for this operation',
+              enablingTool:
+                operatorId === 'W-owner' ? 'advance_one_day' : 'rest_worker',
+              ...(operatorId === 'W-owner'
+                ? {}
+                : {
+                    enablingTask:
+                      'reassign the order to another qualified worker',
+                  }),
             },
           };
         }
-        const decision = autoResumeDecision(
+        // Spray handling needs the applicator respirator line in stock; a
+        // resume must clear the same PPE gate as a fresh activation.
+        if (order.operation === 'spray' && !sprayPPEStocked(state)) {
+          return {
+            state,
+            code: 'PPE_REQUIRED',
+            data: {
+              workOrderId,
+              operation: order.operation,
+              requiredPpe: 'applicator_respirator',
+              enablingTool: 'buy_ppe',
+            },
+          };
+        }
+        const resumeContext = resumeContextFor(
+          state,
           order,
-          resumeContextFor(state, order, resumeSeed(context)),
+          resumeSeed(context),
         );
+        const decision = autoResumeDecision(order, resumeContext);
         if (decision.action !== 'resume') {
           if (decision.action === 'cancel') {
             const cancelled = applyResumeCancel(
@@ -1463,6 +2153,18 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               workOrderId,
               action: decision.action,
               reason: decision.reason,
+              ...(decision.enablingTool === undefined
+                ? {}
+                : { enablingTool: decision.enablingTool }),
+              ...(resumeContext.fuel === undefined
+                ? {}
+                : {
+                    machineId: resumeContext.fuel.machineId,
+                    fuelTankL: resumeContext.fuel.fuelTankL,
+                    usableL: resumeContext.fuel.usableL,
+                    requiredL: resumeContext.fuel.requiredL,
+                    reserveL: FUEL_TANK_RESERVE_L,
+                  }),
             },
           };
         }
@@ -1495,6 +2197,35 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
               reason: 'not serviceable, claimed, or capable',
             },
           };
+        }
+        const machine = state.machinery.machines.find(
+          (candidate) => candidate.machineId === boundMachine,
+        );
+        const catalog = context?.catalog;
+        if (machine !== undefined && catalog?.equipment !== undefined) {
+          const verdict = machineCapabilityVerdict(
+            state,
+            order,
+            machine,
+            {
+              machines: catalog.equipment.machines,
+              ...(catalog.crops === undefined ? {} : { crops: catalog.crops }),
+            },
+            order.configuredAttachmentId === undefined
+              ? {}
+              : { attachmentId: order.configuredAttachmentId },
+          );
+          if (!verdict.ok) {
+            return {
+              state,
+              code: verdict.code,
+              data: {
+                workOrderId,
+                machineId: boundMachine,
+                ...verdict.data,
+              },
+            };
+          }
         }
         const resumed = resumeWorkOrder(
           { ...order, machineId: boundMachine },
@@ -1536,7 +2267,7 @@ export const schedulerToolEntries: readonly OrderedToolDefinition[] = [
         const seed = resumeSeed(context);
         const plan = autoResumePlan(
           state.workOrders.filter(isPaused),
-          (order) => resumeContextFor(state, order, seed),
+          (order) => nightResumeContextFor(state, order, state.clock, seed),
         );
         const gate = workWindowGate(state, 'outdoor');
         const alerts = plan.flatMap(({ decision }) =>
@@ -1597,6 +2328,46 @@ function resumeContextFor(
   const field = state.fields.find(
     (candidate) => candidate.id === order.fieldId,
   );
+  const boundMachineId = order.machineId;
+  const boundMachine =
+    boundMachineId === null
+      ? undefined
+      : state.machinery.machines.find(
+          (candidate) => candidate.machineId === boundMachineId,
+        );
+  const fuel =
+    boundMachine === undefined || boundMachine.fuelTankL === undefined
+      ? undefined
+      : (() => {
+          const implementMachine =
+            order.configuredAttachmentId === undefined
+              ? boundMachine
+              : (state.machinery.machines.find(
+                  (candidate) =>
+                    candidate.equipmentId === order.configuredAttachmentId,
+                ) ?? boundMachine);
+          const foulingPct =
+            order.operation === 'till' || order.operation === 'plant'
+              ? implementFoulingPct(
+                  implementMachine,
+                  state.clock.yearIndex,
+                  state.clock.day,
+                )
+              : 0;
+          const preflight = workOrderPreflightFuelL({
+            state,
+            order,
+            machine: boundMachine,
+            machineId: boundMachineId,
+            foulingPct,
+          });
+          return {
+            machineId: boundMachineId,
+            fuelTankL: boundMachine.fuelTankL,
+            usableL: preflight.usableL,
+            requiredL: preflight.requiredL,
+          };
+        })();
   return {
     currentDay: state.clock.day,
     currentYearIndex: state.clock.yearIndex,
@@ -1605,6 +2376,7 @@ function resumeContextFor(
     // Manual resume/activate calls may lift an operator pause; the automatic
     // Night path does not. TTL, window and resume gates still apply.
     allowOperatorResume: true,
+    ...(fuel === undefined ? {} : { fuel }),
     ...(field === undefined ? {} : { field }),
     observed: {
       ...observedConditionsForOrder(state, order, state.clock, seed),

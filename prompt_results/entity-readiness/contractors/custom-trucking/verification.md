@@ -143,3 +143,41 @@ These are `committed-artifact` evidence only; they were not run in this pass.
 - Runtime probes executed: 0.
 - Overall result: **Partially functional** (source-verified), economic result
   not re-probed.
+
+---
+
+## Implementation re-verification (2026-12-31)
+
+All six findings were verified against the current tree; F-02 and F-05 needed
+code changes (already applied), F-01/F-03/F-04/F-06 were already enforced in
+the tree and now have explicit regressions.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-trucking.test.ts` | **28 pass / 0 fail** |
+| `bunx biome check src/farmbench/tools/registry/machinery/hire-contractor.ts src/farmbench/engine/state/record-state.ts src/farmbench/engine/observe-views.ts tests/unit/entity-readiness/contractors-custom-trucking.test.ts` | 0 errors, 5 pre-existing warnings |
+| `bun test tests/contractor-hire-recorded-only.test.ts` | 4 pass / 2 fail — pre-existing `combine_harvest` failures (`ENABLING_TOOL_REQUIRED` with no crops catalog, `FROST_RISK` on mature stand), unrelated to this change set |
+
+### Finding → regression map
+
+- F-01: CT-18 "the booking scan reaches nine weeks ahead and refuses the tenth"
+  (week +8 accepted; week +9 `CONTRACTOR_UNAVAILABLE`, `horizonEndWeek === currentWeek + 9`).
+- F-02: CT-18 "a trucking booking for a sub-area bills and persists the requested acres"
+  (`acres === 10`, `lockedCostCents === 10 × quotedRatePerAcre`, `crewDays === 1`,
+  `contractorSpec.acres === 10`; over-field `CAPACITY_EXCEEDED` with no booking).
+- F-03: CT-18 "a pending trucking booking raises a haul_load alert until cancelled"
+  (alert `contractor:trucking:<id>`, `enablingTool === 'haul_load'`, `25%` in message; removed after cancel).
+- F-04: `Observation.contractor.quotes` now declares `hauling`, `tiling`, `trucking`, `baling`
+  (type-only; consumed without casts by the typed test).
+- F-05: CT-18 asserts `contractorSpec.startDay === 5` from the typed field;
+  `observe-views.ts` no longer casts `contractorSpec`.
+- F-06: CT-18 "immediate trucking needs no grain lot because it moves nothing"
+  (OK, `recordedOnly: true`, `nextEnablingTool: 'haul_load'`, inventory unchanged, one ledger posting).
+
+### Environment limits
+
+- No 365-day dispatcher run was executed (scope/compute limit); no golden or
+  reference artifacts were regenerated.
+- No `bun run types` (whole-repo) was run; biome check covered the touched files.

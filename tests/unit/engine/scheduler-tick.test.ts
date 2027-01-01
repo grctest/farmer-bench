@@ -73,7 +73,9 @@ describe('scheduler wired into tick', () => {
     let current = seeded;
     let completed = false;
     for (let tickIndex = 0; tickIndex < 20; tickIndex += 1) {
-      current = runTick(current, [scheduler]);
+      current = runTick(current, [scheduler], undefined, undefined, {
+        allowPartialSystems: true,
+      });
       if (current.workOrders[0]?.status === 'complete') {
         completed = true;
         break;
@@ -133,7 +135,9 @@ describe('scheduler wired into tick', () => {
       resources: { crew: 1, machines: 1, trucks: 0 },
     });
 
-    const next = runTick(seeded, [scheduler]);
+    const next = runTick(seeded, [scheduler], undefined, undefined, {
+      allowPartialSystems: true,
+    });
 
     expect(next.workOrders[0]?.progressPct).toBe(0);
     expect(next.finance.cashCents).toBe(cashBefore);
@@ -387,21 +391,33 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
         ),
       ],
     });
-    const full = runTick(makeSeeded('WO-FULL'), [
-      createSchedulerSystem({
-        resources: { crew: 1, machines: 1, trucks: 1 },
-      }),
-    ]);
-    const reserved = runTick(makeSeeded('WO-RESERVED'), [
-      createSchedulerSystem({
-        resources: {
-          crew: 1,
-          machines: 1,
-          trucks: 1,
-          overheadReserveHours: 24,
-        },
-      }),
-    ]);
+    const full = runTick(
+      makeSeeded('WO-FULL'),
+      [
+        createSchedulerSystem({
+          resources: { crew: 1, machines: 1, trucks: 1 },
+        }),
+      ],
+      undefined,
+      undefined,
+      { allowPartialSystems: true },
+    );
+    const reserved = runTick(
+      makeSeeded('WO-RESERVED'),
+      [
+        createSchedulerSystem({
+          resources: {
+            crew: 1,
+            machines: 1,
+            trucks: 1,
+            overheadReserveHours: 24,
+          },
+        }),
+      ],
+      undefined,
+      undefined,
+      { allowPartialSystems: true },
+    );
     expect(full.workOrders[0]?.progressPct ?? 0).toBeGreaterThan(0);
     expect(reserved.workOrders[0]?.progressPct ?? 0).toBe(0);
   });
@@ -707,11 +723,17 @@ describe('scheduler wiring: slip, reserve, trucks, skills, handover, overdue', (
         ),
       ],
     };
-    const next = runTick(seeded, [
-      createSchedulerSystem({
-        resources: { crew: 2, machines: 2, trucks: 1 },
-      }),
-    ]);
+    const next = runTick(
+      seeded,
+      [
+        createSchedulerSystem({
+          resources: { crew: 2, machines: 2, trucks: 1 },
+        }),
+      ],
+      undefined,
+      undefined,
+      { allowPartialSystems: true },
+    );
     const due = next.workOrders.find((order) => order.id === 'WO-DUE');
     expect(due?.status).not.toBe('cancelled');
     expect(due?.priority).toBe(1);

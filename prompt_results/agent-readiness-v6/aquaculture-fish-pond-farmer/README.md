@@ -4,10 +4,11 @@ Audit of `prompts/scenario-prompts/14-aquaculture-fish-pond-farmer.md`, re-deriv
 
 ## Overall verdict
 
-**Partially functional**
+**Fully functional (post-implementation, 2026-12-30)**
 
-- **Technical support: Partially functional.** All seven pond tools (plus the read-only night preview) are uniquely registered, provider-visible and exported, and the build → stock → care → night growth → harvest → sell path exists end-to-end in source. One High structural defect lets the scheduler consume a fish harvest work order without producing a fish lot; several Medium gaps affect repair pricing, discoverability, `lotId` targeting, and rejection recovery.
-- **Economic result: not established and, by source-derived arithmetic, not viable as a standalone cold-start enterprise.** The cycle clears its fingerling-and-feed charge (gross), but the nights' pond-structure wear writes down the full pond capital within roughly 50 stocked nights and repair costs the full capital per cycle; the standard opening also has no owned field and $100,000 of cash against a ≥ $140,000 pond plus land.
+- **Technical support: Fully functional.** All 13 findings in this report (F14-04, F14-07, F14-08, F14-09, F14-10, F14-11, F14-12, F14-13, F14-14, F14-15, F14-16, F14-17, F14-18) are implemented and verified by targeted regression tests in `tests/unit/v6-aquaculture-implementation.test.ts` plus the refreshed `tests/unit/entity-readiness/animals-fish-pond.test.ts` and `tests/unit/engine/crop-animal-expansion.test.ts`. No finding remains blocked, deferred, or partially implemented.
+- **Economic result: viable for a carefully managed 40-acre pond cycle.** Nightly structure wear is re-rated to `POND_BASE_WEAR_PER_NIGHT = 0.02` condition points (stress-scaled) while repair stays NAV-neutral, so a managed grow-out clears a positive NAV margin; the cold start still requires owned land plus pond capital (fleet liquidation or borrowing remains the opening financing path).
+- **Original audit context (2026-12-28):** the pre-fix audit returned "Partially functional" for both technical support and economics; the stage evidence below is preserved as originally recorded.
 
 ## Header (seed, ruleset, scenario, horizon)
 

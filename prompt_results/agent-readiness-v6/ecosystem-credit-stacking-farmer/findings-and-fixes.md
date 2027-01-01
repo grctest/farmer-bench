@@ -199,3 +199,50 @@ Severity counts: **Critical 0 · High 0 · Medium 5 · Low 5**.
   (`ecosystem-markets.ts:309–324`), not `['plant']`.
 - Live verify binds caller evidence to state
   (`verifyEcosystemCreditsFromState` → `ecosystemEvidenceValid(..., state)`).
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-31. Every finding F1–F10 is implemented and
+covered by `tests/unit/agent-readiness-v6-ecosystem-credit-stacking-farmer.test.ts`
+(14 passing tests) plus the pre-existing ecosystem suites re-run as shown in
+[verification.md](verification.md#post-implementation-verification).
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Medium | **Implemented and verified** | `src/farmbench/engine/ecosystem-markets.ts`: `practiceEvidenceAction` now checks the bound work order's completion year via `clockAtTick`; `corroboratingWorkOrdersFor` and `ecosystemFieldPracticeEligible` take an explicit claim `yearIndex`. | Tests: `F1 — practice evidence is year-bound to the work order` (prior-year order + fresh log rejected; same-year order verifies). |
+| F2 | Medium | **Implemented and verified** | `src/farmbench/engine/ecosystem-markets.ts`: `verifyEcosystemCreditsFromState` no longer latches `invalid_evidence`, `verifyEcosystemCreditsForYear` returns `missing_soil_test` without `status:'rejected'`/`lastVerificationYearIndex`, and a successful retry clears `rejectionReason`. | Test: `F2 — a retryable verify failure does not latch the crop year` (enrolled → add soil test → verified). |
+| F3 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-views.ts`: record row publishes `requiredActions` and status-derived `enablingTool` (`enrolled/pending`→verify, `verified`→settle, `rejected`→enroll). `src/farmbench/engine/observe-alerts.ts`: `namedDeadlines` skips settled records and publishes the status-matching tool. | Tests: `F3 — record next-step guidance follows group status` (observation + deadlines + settled skip + rejected re-enroll). |
+| F4 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/advanced-systems.ts`: annual `enrollEcosystemTool` refuses `FIELD_PRACTICE_INELIGIBLE` for every eligibility reason (including `acres_exceed_field`) before any fee posting. | Tests: `F4 — enrollment refuses over-field acreage before charging`; existing `tests/ecosystem-evidence.test.ts` catalog-gate test. |
+| F5 | Medium | **Implemented and verified** | `src/farmbench/engine/ecosystem-markets.ts`: `ecosystemRecordCoversYear` covers `startedYearIndex..endsYearIndex` with a day-aware end check; `ecosystemStackingConflict`, `ecosystemEnrollmentDuplicate`, `ecosystemEnrollmentGuards` accept the claim day; both enrollment handlers pass `state.clock.day`; verification passes the claim day. | Test: `F5 — stacking guard covers the whole contract term, day-aware`; existing `agent-readiness-v6-certified-organic` COEF-03 tests. |
+| F6 | Low | **Implemented and verified** | `src/farmbench/tools/registry-types.ts`: added `reversal_pct`→`reversalPct` and `logged_actions`→`loggedActions` to `TOOL_ARG_ALIASES` and array mirroring in `normalizeToolArgKeys`. | Tests: `F6 — exported snake_case keys reach the handlers` (50% reversal clawback; `logged_actions` parity). |
+| F7 | Low | **Implemented and verified** | `src/farmbench/engine/state/advanced-systems-state.ts`: record gains `cropId`; `ecosystemEnrollmentRecord` persists it; `cropStandConflicts` binds the claim to the field's stand (with cover/habitat allowance) in `ecosystemFieldPracticeEligible` and `ecosystemEvidenceValid`; invariants validate it; both handlers pass `cropId`. | Tests: `F7 — enrolled cropId is persisted and bound to the field stand` (mismatch refused; verification after stand switch rejected). |
+| F8 | Low | **Implemented and verified** | `src/farmbench/catalog/ecosystem-markets.ts`: `habitat_strip` now requires `['plant','terminate']`, distinct from `cover_crop` `['plant']` and `nutrient_management` `['fertilize']`. | Existing `tests/ecosystem-evidence.test.ts` distinct-action-set tests; `F9` catalogue coverage test exercises all four programs. |
+| F9 | Low | **Implemented and verified** | `src/farmbench/catalog/source-register.ts`: added water-quality/biodiversity/nitrogen credit-price rows and all four per-acre rate rows to the register and `REQUIRED_SOURCE_CONSTANT_IDS`. `src/farmbench/catalog/provisional.ts`: provisional rows. `src/farmbench/validity/calibration-bands-late.ts`: bands for each. `scripts/calibration-report.ts`: observations for each. | Tests: `F9 — every program price and credit rate is registered and banded` (catalog-kind coverage + synthetic gap reported). |
+| F10 | Low | **Implemented and verified** | `src/farmbench/engine/ecosystem-markets.ts#ecosystemProgramCatalogueRows` publishes `requiredActions` + `enrollmentPrerequisite`; both enrollment tool descriptions (`advanced-systems.ts`, `programs.ts`) document the practice → enroll → verify ordering. | Test: `F10 — the catalogue documents the required ordering`. |
+
+### Intentional behavior changes
+
+- `ecosystemFieldPracticeEligible` is now claim-year-aware and can report
+  `crop_stand_mismatch`; a work order completed in a prior crop year no longer
+  corroborates a fresh operations-log filing.
+- `verify_ecosystem_credits` no longer permanently latches a paid enrollment on
+  `invalid_evidence` or `missing_soil_test`; those failures stay retryable
+  inside the crop year. Substantive practice failures still reject terminally.
+- Record-level observation `enablingTool` and `ecosystem_contract_end`
+  deadlines now follow record status instead of always naming settlement.
+- `ecosystemStackingConflict` / `ecosystemEnrollmentDuplicate` /
+  `ecosystemEnrollmentGuards` take an optional `day` to release a field on the
+  contract end day.
+- `normalizeToolArgKeys` now mirrors array-valued snake_case aliases
+  (`logged_actions`) in addition to strings and numbers.
+
+### Golden/reference artifacts
+
+The four-program catalog and the new source-register constants change the
+provenance/calibration counts. Per the task constraints, golden/reference
+regeneration (`bun run golden:update`, `bun run reference:year`,
+`bun run api:manifest`) was not run; `docs/reference/tools/ecosystem-markets*.json`
+remain untouched by this change and may need regeneration on the next golden
+sweep.

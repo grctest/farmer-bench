@@ -83,3 +83,9 @@ the yield, not the fate choice).
 
 **Not functional as residue/nutrient accounting — display-only record.**
 Finding: **HL-02 (High)**.
+
+---
+
+## Implementation update (2026-12-31)
+
+This stage's verdict is the pre-remediation record. `strawFate` is now consumed at the harvest that applies it: `bale` routes recovered straw to `straw-bedding` inventory and removes it from residue, `graze` removes half the residue, `chop` keeps the residue and returns organic N/P/K, and the field's `strawFate` is cleared afterwards. Persisted values are validated in `assertHarvestLogisticsState` (HL-02). Covered by `tests/unit/v6-harvest-logistics-farmer.test.ts`.

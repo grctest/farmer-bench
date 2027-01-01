@@ -16,6 +16,7 @@ import {
 } from '../../../src/farmbench/engine/scoring.ts';
 import type { RunArchive } from '../../../src/farmbench/persistence/archive.ts';
 import {
+  adapterConfigDigest,
   assertPublicArtifactDisclosesNoSeed,
   buildLeaderboard,
   buildResultProvenance,
@@ -30,8 +31,7 @@ import {
   verifySealedRunResultRecord,
 } from '../../../src/farmbench/runner/results.ts';
 import {
-  evaluateBaselineReleaseGate,
-  heuristicBeatsBaseline,
+  evaluateVerifiedBaselineBeatability,
   parseBaselineGateInput,
 } from '../../../src/farmbench/validity/baselines.ts';
 import {
@@ -72,7 +72,10 @@ import {
   NIGHTLY_EXAMPLE_COUNT,
   runNightlyHarness,
 } from '../../../src/farmbench/validity/nightly-harness.ts';
-import { checkBudget } from '../../../src/farmbench/validity/performance.ts';
+import {
+  checkBudget,
+  summarizeBudgetChecks,
+} from '../../../src/farmbench/validity/performance.ts';
 import {
   assertReplacementOnlyForHarnessError,
   discoverRetainedEvidence,
@@ -369,25 +372,65 @@ describe('G scoring and validity acceptance', () => {
     // budget carries no such flag.
     expect(checkBudget('tick', 1).provisional).toBe(true);
     expect(checkBudget('scoring', 1).provisional).toBeUndefined();
+    // A failing provisional guardrail is reported as advisory and does not
+    // fail the suite pass verdict, while a measured failure still does.
+    const advisory = summarizeBudgetChecks([
+      checkBudget('tick', 1_000_000),
+      checkBudget('scoring', 1),
+    ]);
+    expect(advisory.pass).toBe(true);
+    expect(advisory.failures).toEqual([]);
+    expect(advisory.advisoryFailures).toHaveLength(1);
+    expect(advisory.advisoryFailures[0]).toContain('tick');
+    const measured = summarizeBudgetChecks([checkBudget('scoring', 1_000_000)]);
+    expect(measured.pass).toBe(false);
+    expect(measured.failures[0]).toContain('scoring');
+    const boundary = {
+      declaredTools: ['get_observation'],
+      exposedTools: ['get_observation'],
+    };
     const report = capabilityEnforcementReport({
-      declaredToolsOnly: true,
+      ...boundary,
       publicPayloads: [{ note: 'no secrets' }],
+      secrets: ['sk-canary-nominal'],
     });
     expect(report.pass).toBe(true);
+    expect(report.measurement).toEqual({
+      declared: 1,
+      exposed: 1,
+      secretsScanned: 1,
+      payloadsScanned: 1,
+    });
     // Real secret VALUES are scanned; a variable name is not a secret.
     expect(
       capabilityEnforcementReport({
-        declaredToolsOnly: true,
+        ...boundary,
         publicPayloads: [{ key: 'sk-canary-123' }],
         secrets: ['sk-canary-123'],
       }).pass,
     ).toBe(false);
     expect(
       capabilityEnforcementReport({
-        declaredToolsOnly: true,
+        ...boundary,
         publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
+        secrets: ['sk-canary-nominal'],
       }).pass,
     ).toBe(true);
+    // An empty secret list is "no scan configured", not a clean scan.
+    expect(
+      capabilityEnforcementReport({
+        ...boundary,
+        publicPayloads: [{ key: 'sk-canary-123' }],
+        secrets: [],
+      }).pass,
+    ).toBe(false);
+    // A bare boolean with no measured lists fails closed.
+    expect(
+      capabilityEnforcementReport({
+        publicPayloads: [{ a: 1 }],
+        secrets: ['sk-canary-nominal'],
+      }).pass,
+    ).toBe(false);
   });
 
   test('archive comparison, adapter drift, retention and errata corrections are auditable', () => {
@@ -427,6 +470,21 @@ describe('G scoring and validity acceptance', () => {
       detectAdapterDrift(provenance, { ...provenance, modelKey: 'other' })
         .requiresNewEntry,
     ).toBe(true);
+    for (const variation of [
+      { difficulty: 'hard' as const },
+      { observability: 'noisy' as const },
+      { perturbation: 'units' as const },
+      { stance: 'helper' as const },
+      { inspectionProbability: 0.25 },
+    ]) {
+      const altered = { ...provenance, ...variation };
+      expect(detectAdapterDrift(provenance, altered).requiresNewEntry).toBe(
+        true,
+      );
+      expect(adapterConfigDigest(provenance)).not.toBe(
+        adapterConfigDigest(altered),
+      );
+    }
 
     const index = indexRetainedEvidence([
       {
@@ -487,11 +545,12 @@ describe('G scoring and validity acceptance', () => {
   test('nightly gate defaults to 20k examples and the baseline gate wires into release', () => {
     expect(NIGHTLY_EXAMPLE_COUNT).toBe(20_000);
     expect(NIGHTLY_DRIVER_SAMPLES).toBe(2);
+    const digest = 'a'.repeat(64);
     const baseline = (driverId: 'null' | 'cash_out', seed: string) => ({
       driverId,
       seed,
       navCents: 1000,
-      finalHash: `${driverId}:${seed}`,
+      finalHash: digest,
       outcome: 'completed',
     });
     const parsed = parseBaselineGateInput({
@@ -499,10 +558,10 @@ describe('G scoring and validity acceptance', () => {
       survivalistNavBySeed: { s1: 1100 },
     });
     expect(parsed.baselines).toHaveLength(2);
-    const gate = evaluateBaselineReleaseGate(parsed);
+    const gate = evaluateVerifiedBaselineBeatability(parsed);
     expect(gate.pass).toBe(true);
     expect(gate.failures).toEqual([]);
-    const failing = evaluateBaselineReleaseGate({
+    const failing = evaluateVerifiedBaselineBeatability({
       ...parsed,
       survivalistNavBySeed: { s1: 900 },
     });
@@ -512,7 +571,20 @@ describe('G scoring and validity acceptance', () => {
     expect(() =>
       parseBaselineGateInput({ baselines: [], survivalistNavBySeed: {} }),
     ).not.toThrow();
-    expect(heuristicBeatsBaseline(1000, 1100).beaten).toBe(true);
+    // A malformed hash or an unknown outcome is rejected at the parse boundary,
+    // not accepted as a claim and only caught by the recompute.
+    expect(() =>
+      parseBaselineGateInput({
+        baselines: [{ ...baseline('null', 's1'), finalHash: 'deadbeef' }],
+        survivalistNavBySeed: { s1: 1100 },
+      }),
+    ).toThrow(TypeError);
+    expect(() =>
+      parseBaselineGateInput({
+        baselines: [{ ...baseline('null', 's1'), outcome: 'anything' }],
+        survivalistNavBySeed: { s1: 1100 },
+      }),
+    ).toThrow(TypeError);
   });
 
   test('SDK/runtime + tool-schema + context-window preflight aggregates without I/O', () => {
@@ -586,9 +658,8 @@ expectTypeOf(createRunResultRecord).not.toBeAny();
 expectTypeOf(createSealedRunResultRecord).not.toBeAny();
 expectTypeOf(detectAdapterDrift).not.toBeAny();
 expectTypeOf(discoverRetainedEvidence).not.toBeAny();
-expectTypeOf(evaluateBaselineReleaseGate).not.toBeAny();
+expectTypeOf(evaluateVerifiedBaselineBeatability).not.toBeAny();
 expectTypeOf(forcedLiquidationBreakdown).not.toBeAny();
-expectTypeOf(heuristicBeatsBaseline).not.toBeAny();
 expectTypeOf(indexRetainedEvidence).not.toBeAny();
 expectTypeOf(labelCounterfactualExperiment).not.toBeAny();
 expectTypeOf(liquidationWindowOpen).not.toBeAny();

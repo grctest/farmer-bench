@@ -65,3 +65,14 @@ component-test timestamp is never written (MC-11).
   written by any handler, yet the observation publishes `milk.testedYearIndex` /
   `testedDay` and claims "present only once tested"; the fat/protein values are
   actually tick-derived.
+
+## Post-remediation (2026-12-31)
+
+- **MC-08 — fixed:** `herdStatus` and the observation dairy block both read
+  `coolerForHerdWithTank`, so an unbound cooler reports the default `1.5` and a
+  bound tank reports its effective capacity.
+- **MC-11 — fixed:** `run_herd_diagnostic kind=scc` stamps
+  `componentTestYearIndex`/`componentTestDay`; the observation exposes them in
+  `milk.testedYearIndex`/`testedDay`. Covered by the v6 regression suite.
+- **MC-14 — fixed:** `milk_test` now carries `prerequisite: 'livestock'` and a
+  dairy-herd `available` predicate.

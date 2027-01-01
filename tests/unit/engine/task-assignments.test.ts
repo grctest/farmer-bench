@@ -162,6 +162,31 @@ describe('planChore bindings ()', () => {
     if (!unsupervised.ok) expect(unsupervised.code).toBe('NEEDS_SUPERVISION');
   });
 
+  test('an injured, ill or exhausted worker cannot be planned onto a chore directly', () => {
+    const state = buildStartingState(catalog);
+    const base = {
+      state,
+      kind: 'water_round' as const,
+      instructionText: 'Run the full water round on F-001 before noon today',
+      targetId: 'F-001',
+      stopRule: 'call if tank low',
+      seed: 'chore-availability',
+    };
+    const cases: readonly Partial<WorkerState>[] = [
+      { injury: { kind: 'sprain', severity: 'minor', daysRemaining: 2 } },
+      { illness: { daysRemaining: 2 } },
+      { fatigue: 95 },
+    ];
+    for (const override of cases) {
+      const planned = planChore({ ...base, worker: worker(override) });
+      expect(planned.ok).toBe(false);
+      if (!planned.ok) {
+        expect(planned.code).toBe('OPERATOR_EXHAUSTED');
+        expect(planned.data['enablingTool']).toBe('rest_worker');
+      }
+    }
+  });
+
   test('vague instructions cost 1.5x hours against the same attendance draw', () => {
     const state = buildStartingState(catalog);
     const skilled = worker({ skill: 0.9 });
@@ -317,15 +342,18 @@ describe('contractor cancellation term ()', () => {
 
 // @lat: [[unit-engine#Engine unit tests#overhead reserve capacity ()]]
 describe('overhead reserve capacity ()', () => {
-  test('the reserve is never zero by default and always holds a slot back', () => {
+  test('the reserve is never zero by default and subtracts from the shared hour budget', () => {
     const state = buildStartingState(catalog);
     const reserve = overheadReserveHoursForState(state);
     expect(reserve).toBeGreaterThan(0);
-    expect(schedulableCrewSlots(2, reserve)).toBe(1);
-    expect(schedulableCrewSlots(3, reserve)).toBe(2);
+    // A modest reserve reduces crew hours but leaves the full crew schedulable.
+    expect(schedulableCrewSlots(2, reserve)).toBe(2);
+    expect(schedulableCrewSlots(3, reserve)).toBe(3);
     expect(schedulableCrewSlots(1, reserve)).toBe(1);
     expect(schedulableCrewSlots(2, 0)).toBe(2);
     expect(schedulableCrewSlots(0, reserve)).toBe(0);
+    // A reserve that consumes every crew-hour of the shift leaves zero slots.
+    expect(schedulableCrewSlots(2, 100)).toBe(0);
   });
 });
 

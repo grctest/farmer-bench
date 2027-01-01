@@ -64,6 +64,8 @@ function withIncident(
   state: FarmState,
   openedDay: number,
   id = 'INC-ENH-1',
+  assetIds: readonly string[] = [],
+  damageWriteDownCents = 0,
 ): FarmState {
   return {
     ...state,
@@ -78,6 +80,8 @@ function withIncident(
           status: 'open',
           actions: [],
           lossPosted: false,
+          assetIds,
+          damageWriteDownCents,
         },
       ],
     },
@@ -101,6 +105,8 @@ function withBreakdown(state: FarmState, machineId: string): FarmState {
         severity: 'high',
         affectedSystems: ['machinery'],
         targetMachineId: machineId,
+        damagedAssetIds: [machineId],
+        damageWriteDownCents: 500_000,
       },
     ],
   };
@@ -115,7 +121,10 @@ function settledKeys(state: FarmState): readonly string[] {
 describe('non-crop claim evidence: INS-01 notice day and INS-03 damage record', () => {
   test('an evidenced incident pays once and a replay is ALREADY_FILED', async () => {
     const enrolled = await enrolledPolicy('NC-ENH-INCIDENT');
-    const state = onDay(withIncident(enrolled, 1), 11);
+    const state = onDay(
+      withIncident(enrolled, 1, 'INC-ENH-1', ['NC-ENH-INCIDENT'], 500_000),
+      11,
+    );
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-ENH-INCIDENT',
       incidentId: 'INC-ENH-1',
@@ -150,7 +159,10 @@ describe('non-crop claim evidence: INS-01 notice day and INS-03 damage record', 
 
   test('a backdated caller lossDay cannot reopen the notice window', async () => {
     const enrolled = await enrolledPolicy('NC-ENH-LATE');
-    const state = onDay(withIncident(enrolled, 1), 41);
+    const state = onDay(
+      withIncident(enrolled, 1, 'INC-ENH-1', ['NC-ENH-LATE'], 500_000),
+      41,
+    );
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-ENH-LATE',
       incidentId: 'INC-ENH-1',
@@ -184,7 +196,7 @@ describe('non-crop claim evidence: INS-01 notice day and INS-03 damage record', 
   });
 
   test('an active event on the insured machine pays one capped indemnity', async () => {
-    const enrolled = await enrolledPolicy('NC-ENH-EVENT', 500_000);
+    const enrolled = await enrolledPolicy('NC-ENH-EVENT');
     const state = onDay(withBreakdown(enrolled, 'NC-ENH-EVENT'), 2);
     const claim = invokeInsurance(state, 'claim_non_crop_loss', {
       policyId: 'NC-ENH-EVENT',
@@ -200,7 +212,7 @@ describe('non-crop claim evidence: INS-01 notice day and INS-03 damage record', 
     expect(data.lossSource).toBe('event');
     expect(data.lossDay).toBe(1);
     expect(data.payoutCents).toBeGreaterThan(0);
-    expect(data.payoutCents).toBeLessThanOrEqual(500_000);
+    expect(data.payoutCents).toBeLessThanOrEqual(1_000_000);
     expect(
       claim.state.programsState?.funds?.[
         nonCropSettledClaimKey('NC-ENH-EVENT', data.lossReference, 0)
@@ -215,7 +227,10 @@ describe('non-crop claim evidence: INS-01 notice day and INS-03 damage record', 
 
   test('the quote derives notice from the recorded day and refuses bare ownership', async () => {
     const enrolled = await enrolledPolicy('NC-ENH-QUOTE');
-    const late = onDay(withIncident(enrolled, 1, 'INC-ENH-Q'), 41);
+    const late = onDay(
+      withIncident(enrolled, 1, 'INC-ENH-Q', ['NC-ENH-QUOTE'], 500_000),
+      41,
+    );
     const quote = invokeInsurance(late, 'get_non_crop_insurance', {
       policyId: 'NC-ENH-QUOTE',
       incidentId: 'INC-ENH-Q',

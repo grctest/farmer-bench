@@ -469,9 +469,25 @@ describe('LAND-10 negotiation expiry in observation deadlines', () => {
     expect(deadline?.enablingTool).toBe('get_negotiation_status');
   });
 
+  test('positive: an accepted session publishes its settlement deadline', () => {
+    const deadline = namedDeadlines(withSession('accepted'), 0, 1).find(
+      (item) => item.id === 'negotiation:NEG-DEADLINE:expiry',
+    );
+    expect(deadline).toBeDefined();
+    expect(deadline?.kind).toBe('negotiation_settlement');
+    expect(deadline?.enablingTool).toBe('settle_negotiated_lease');
+  });
+
   test('negative: a settled session is not published', () => {
+    const settled = withSession('accepted');
+    settled.negotiation = {
+      sessions: (settled.negotiation?.sessions ?? []).map((session) => ({
+        ...session,
+        note: 'settled' as const,
+      })),
+    };
     expect(
-      namedDeadlines(withSession('accepted'), 0, 1).some(
+      namedDeadlines(settled, 0, 1).some(
         (item) => item.id === 'negotiation:NEG-DEADLINE:expiry',
       ),
     ).toBe(false);
@@ -567,7 +583,7 @@ describe('LAND-08 pending rent renegotiations have a decided path and a deadline
     return { state: created.state, leaseId };
   }
 
-  test('both request tools persist pending requests with a decision deadline', () => {
+  test('one canonical request tool persists a pending request with a deadline (negotiate_lease is an alias)', () => {
     const { state, leaseId } = leasedState();
     const expected = rentRenegotiationDeadline(
       state.clock.yearIndex,
@@ -576,10 +592,12 @@ describe('LAND-08 pending rent renegotiations have a decided path and a deadline
     );
     const auction = invoke('request_rent_renegotiation', state, { leaseId });
     expect(auction.code).toBe('OK');
+    // `negotiate_lease` resolves to the same canonical handler, and the
+    // per-year cap now refuses a second request for the same lease-year.
     const community = invoke('negotiate_lease', auction.state, { leaseId });
-    expect(community.code).toBe('OK');
+    expect(community.code).toBe('ALREADY_RENEGOTIATED_THIS_YEAR');
     const requests = community.state.landAuctions?.renegotiations ?? [];
-    expect(requests).toHaveLength(2);
+    expect(requests).toHaveLength(1);
     for (const request of requests) {
       expect(request.status).toBe('pending');
       expect(request.decisionDueYearIndex).toBe(expected.yearIndex);

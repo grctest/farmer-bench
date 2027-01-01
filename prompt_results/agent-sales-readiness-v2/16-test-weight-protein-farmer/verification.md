@@ -145,4 +145,55 @@ settle_elevator feed    cashDelta 358000 priceCentsPerUnit 358 gradeDiscountCent
 
 - Seed: `1`.
 - Spatial: `cellM 10`, `gridEnabled false`, `zonesEnabled false` for the probe only (the farm still carries its two opening zones).
-- No `src/`, test, catalog, config or `lat.md/` changes were made.
+- No `src/`, test, catalog, config or `lat.md/` changes were made in the 2026-12-29 audit pass.
+
+## Post-implementation verification (2026-12-30)
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` | PASS — 9 pass, 0 fail |
+| `bun test tests/unit/runner/malting-n-guidance.test.ts` | PASS — 1 pass, 0 fail |
+| `bun test tests/unit/engine/p0-grain-quality-integrity.test.ts` | PASS — 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts` | PASS — 8 pass, 0 fail |
+| `bun test tests/unit/engine/enh-zoned-harvest-settlement.test.ts` | 11 pass, 1 unrelated failure (`storageQuality?.storability` undefined) |
+| `bun test tests/unit/engine/planting-establishment.test.ts -t "seed-lot identity"` | 3 pass, 1 unrelated failure (`seedSource` response shape) |
+| `bun test tests/unit/entity-readiness/crops-sunflower.test.ts` | 32 pass, 1 unrelated spoilage failure |
+| `bun test tests/unit/crop-fixes-verification.test.ts` | 11 pass, 1 unrelated pumpkin holding-clock failure |
+| `bun test tests/unit/entity-readiness/crops-barley.test.ts` | 18 pass, 1 unrelated soil-temp expectation (`calibratedSpringGrain` 4 vs 3) |
+| `bun run types` | could not complete in this workspace: timed out at 300s/180s, and a longer run hit a V8 heap OOM after ~17m (`FATAL ERROR: Ineffective mark-compacts near heap limit`); no type errors were reported by the tests/transpiler |
+| `bunx biome check <touched files>` | no errors; pre-existing warnings remain in unrelated blocks |
+| `bun prompt_results/agent-sales-readiness-v2/16-test-weight-protein-farmer/probes/probe-sales-fixes.ts` | PASS — fixed behaviors confirmed |
+| `bun prompt_results/agent-sales-readiness-v2/16-test-weight-protein-farmer/probes/probe-quality-chain.ts` | changed expected behavior confirmed (light test weight, malting spot premium, paid price field) |
+| `bun prompt_results/agent-sales-readiness-v2/16-test-weight-protein-farmer/probes/probe-default-seed-and-guidance.ts` | default seed 96, caller germination refused, guidance OK |
+| `bun prompt_results/agent-sales-readiness-v2/16-test-weight-protein-farmer/probes/probe-observation-barley.ts` | barley row + buyer terms present in `saleableLots` |
+| `probe-barley-season.ts` (30s truncated re-run) | stops at day 1: its caller `germinationPct: 99` is now correctly refused; full 365-day run intentionally not repeated |
+
+### Fresh fixed-seed probe output (`probes/probe-sales-fixes.ts`)
+
+```
+GUIDANCE_FIELD {"code":"OK","soilNSupplyLbAc":84.8,"rateBandLbAc":{"min":0,"max":111},"nitrogenEnablingTools":["buy_machine","unlay_machine","configure_machine","fertilise_field"]}
+CALLER_GERMINATION {"code":"VALIDATION_ERROR","data":{"productId":"seed-barley","field":"germinationPct","reason":"certified dealer seed quality is catalog-derived; callers cannot supply germinationPct, vigor or purity","rejectedArgs":["germinationPct"]}}
+DEFAULT_SEED {"code":"PARTIAL_FILL","germinationPct":96}
+LIGHT_TEST_WEIGHT {"band":{"testWeightLbPerBu":45.9,"minTestWeightLbPerBu":46,"topGradeFloorLbPerBu":48},"grade":"light test weight"}
+SOIL_N_FALLBACK {"factor":1.061,"grade":"malting","proteinPct":10.05,"germinationPct":96}
+SELL_SPOT_L-PROBE-MALT-11 {"code":"OK","cashDelta":598500,"marketQuoteCentsPerUnit":450,"priceCentsPerUnit":600,"effectivePriceCentsPerUnit":600,"maltingApplied":true,"maltingPremiumCentsPerBu":150,"maltingFeedDiscountCentsPerBu":0}
+SELL_SPOT_L-PROBE-MALT-91 {"code":"OK","cashDelta":593512,"marketQuoteCentsPerUnit":451,"priceCentsPerUnit":595,"effectivePriceCentsPerUnit":595,"maltingApplied":true,"maltingPremiumCentsPerBu":145,"maltingFeedDiscountCentsPerBu":0}
+SELL_SPOT_L-PROBE-FEED {"code":"OK","cashDelta":357105,"marketQuoteCentsPerUnit":452,"priceCentsPerUnit":358,"effectivePriceCentsPerUnit":358,"maltingApplied":false,"maltingPremiumCentsPerBu":0,"maltingFeedDiscountCentsPerBu":40}
+SETTLE_ELEVATOR_MALTING {"code":"OK","priceCentsPerUnit":603,"maltingApplied":true}
+```
+
+### Out-of-scope environment notes
+
+During verification, concurrent in-progress changes elsewhere in the workspace caused unrelated failures in a few broad suites (e.g. `apiary-quality.ts` circular import `FORAGE_DEARTH_GRACE_TICKS`; `plants` tests changing season clock phases without updating ticks). Those are not caused by the F1–F12 changes in this report and were left untouched.
+
+### Golden / reference artifacts affected (not regenerated)
+
+Per task instructions, golden/reference artifacts were not regenerated. The correct behavior changes above make the following reference artifacts stale, and they were left untouched:
+
+- `docs/reference/scripted-year-baseline.json` — `specialty_ip_malting_sale` (spot malting now pays the premium) and any sell-spot scenario with barley will have different cash/NAV and `finalHash`; the spot result also adds `marketQuoteCentsPerUnit` and changes `priceCentsPerUnit` to the paid price.
+- `docs/reference/tools/observe-4.json` — the `get_malting_n_guidance` input schema now declares its accepted arguments; the previous permissive/empty schema reference is stale.
+- `docs/reference/tools/markets-8.json` (and other `sell_spot` schema references) — unchanged in schema, but tool result-shape documentation if regenerated will reflect the new `marketQuoteCentsPerUnit`/`priceCentsPerUnit` fields.
+
+Comparability impact: only reference scenarios that exercise malting barley spot settlement or read `get_malting_n_guidance` schemas are affected; all other scenarios remain comparable.

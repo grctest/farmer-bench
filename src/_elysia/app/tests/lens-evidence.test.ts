@@ -21,6 +21,7 @@ describe('lens evidence', () => {
     expect(evidence.summary.duplicateLenses).toBe(77);
     expect(evidence.summary.passCount).toBe(120);
     expect(evidence.publishedSeed).toBe('3');
+    expect(evidence.seedPolicy).toBe('fixture-public');
     for (const entry of evidence.entries) {
       expect(entry.verdicts.map((verdict) => verdict.id)).toEqual([
         'flag',

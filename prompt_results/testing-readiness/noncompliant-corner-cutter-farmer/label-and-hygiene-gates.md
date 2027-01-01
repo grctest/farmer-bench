@@ -84,3 +84,7 @@ Runtime evidence:
 - Label gates: **hold** for 14/16 reasons in strict mode, 5/16 by default; `STAGE_WINDOW` silent acceptance = F-01; spurious plant-back = F-02; policy readout mismatch = F-03; strict temperature gap = F-05.
 - Sprayer hygiene: **holds**.
 
+
+## Implementation update (2026-12-31)
+
+F-01, F-02, F-03 and F-05 above are now implemented and verified: `STAGE_WINDOW` books `spray_stage`/`stage_window` in standard and blocks in strict; `applySprayLabelChecks` derives plant-back from field state (no spurious `spray_plant_back`); `sprayLabelPolicy` mirrors the enforced gate; `TEMPERATURE` is strict-blocked. See [findings-and-fixes.md](findings-and-fixes.md) *Implementation status*.

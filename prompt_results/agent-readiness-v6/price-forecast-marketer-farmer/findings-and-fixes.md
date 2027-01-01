@@ -120,3 +120,37 @@ Severity: **Critical** (core-loop blocker, state corruption, harness crash, mone
 - Prior F-01 ("`settleDueProcessing` not exported") is **not a defect**: `settleDueProcessing` is an internal helper in `src/farmbench/engine/market-system.ts` called by `createMarketSystem` (line ~571); no public export is required.
 - PFM-05 (prompt-named implementation maps absent) is documentation-only and outside the current source behaviour; no current source defect was found that maps to it.
 
+---
+
+## Implementation status (remediated 2026-12-31)
+
+All open findings are implemented and verified by targeted regression tests. Original audit findings and evidence above are preserved unchanged.
+
+| Id | Severity | Status | Files and symbols changed | Verification evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| PFM-01 | Critical | **Implemented and verified** (re-verified) | `src/farmbench/engine/marketing-plan.ts#FORECAST_SUBMISSION_LIMIT`, `src/farmbench/tools/registry/info-economy.ts#submit_forecast`, `src/farmbench/engine/state/invariants-sensing-marketing-water.ts#assertForecasts` | `price-forecast-marketer-farmer-v6.test.ts` (“PFM-01 retention constant matches the 400-row invariant”); existing F-06 test | None (already resolved) |
+| PFM-02 | High | **Implemented and verified** | `src/farmbench/engine/marketing-plan.ts#forecastSkillBps`, `#FORECAST_SALE_PRICE_CAP_BPS`, `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` | `price-forecast-marketer-farmer-v6.test.ts` (“accurate forecast raises sale price while inaccurate matches the engine quote”) | Verified accurate price forecasts now move a `sell_spot` quote by a capped basis-point adjustment (max 100 bps, combined with advice/rumour inside the 300 bps `ADVICE_SALE_PRICE_CAP_MAX_BPS` ceiling); no forecast leaves the quote unchanged |
+| PFM-03 | Low | **Implemented and verified** (re-verified) | `src/farmbench/tools/registry/info-economy.ts` (`duplicateActiveSensor`, `quantity > 1`) | `price-forecast-marketer-farmer-v6.test.ts` (“duplicate sensor purchase is rejected after one install”) | None (already resolved) |
+| PFM-04 | Low | **Implemented and verified** | `src/farmbench/engine/marketing-plan.ts#createForecastSubmission` | `price-forecast-marketer-farmer-v6.test.ts` (“same-day target is rejected while tomorrow still validates”) | Same-day forecast targets now return `VALIDATION_ERROR` (“forecast target date must be in the future”) |
+| PFM-07 | Medium | **Implemented and verified** (re-verified) | `src/farmbench/engine/observe.ts#buildObservation` | `price-forecast-marketer-farmer-v6.test.ts` (“observation projects forecast subjects”) | None (already resolved) |
+| PFM-08 | High | **Implemented and verified** | `src/farmbench/validity/persona-lanes.ts#personaForecastLane`, `PersonaLaneStep.args`, `src/farmbench/runner/lifecycle-drivers.ts` (step state), `src/farmbench/validity/runtime-reprobe.ts#RUNTIME_REPROBE_SEAMS` (`forecast.calibration`) | `price-forecast-marketer-farmer-v6.test.ts` (“the forecast lane runs real tools and reprobe covers calibration”); `runLensCounterfactual('v6-price-forecast-timing-farmer','3')` returns `pass:true`, `navDeltaCents:50` | The `v6-price-forecast-timing-farmer` lane is no longer a proxy lot-value seed; it executes real `manage_markets`/`submit_forecast`/`report-day advance`/`sell_spot` steps with accurate-vs-inaccurate arms |
+| PFM-09 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts#submit_forecast` (uses `nextMonotonicSequence`), `src/farmbench/engine/market-system.ts#nextMonotonicSequence` | `price-forecast-marketer-farmer-v6.test.ts` (“the monotonic sequence survives 400 retained rows”); existing F-10 test | Forecast IDs are state-scoped monotonic; after 400 retained rows the next ID is unique (`FC-0-1-401`) |
+| PFM-10 | Low | **Implemented and verified** | `src/farmbench/tools/registry/info-economy.ts#submit_forecast` description | `price-forecast-marketer-farmer-v6.test.ts` (“description names subjectId, which the closed schema admits”) | Description now names the schema-admitted `subjectId` argument (no `subject_id` description drift) |
+| PFM-11 | Low | **Implemented and verified** | `src/farmbench/tools/registry/info-advice.ts#infoAdviceToolEntries` (description, `inputSchema`, handler `crop_id`/`cropId`/`crop`) | `price-forecast-marketer-farmer-v6.test.ts` (“crop_id selects the subject and defaults to corn”) | `get_advice` documents crop-scoped topics and accepts `cropId`/`crop` aliases in addition to `crop_id`; default remains corn |
+| PFM-12 | Low | **Implemented and verified** | `src/farmbench/tools/registry.ts#DRY_RUN_DOMAINS`, `src/farmbench/tools/input-schema-fallbacks.ts#DRY_RUN_DOMAINS` | `price-forecast-marketer-farmer-v6.test.ts` (“logistics tools accept dry_run while observe does not”) | `schedule_delivery`, `haul_load`, and `settle_elevator` now accept `dry_run` previews |
+| PFM-13 | Low | **Implemented and verified** | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (`get_market_prices`) | `price-forecast-marketer-farmer-v6.test.ts` (“default omits closeHistory and days bounds it”) | Default `get_market_prices` payload is projected (`pricesCents`, `priceProfiles`, `lastClose`, `spikeMultiplier`, `priceProvenance`); `closeHistory` only with bounded `days`/`limit`; `contracts`/`positions` omitted |
+| PFM-14 | Low | **Implemented and verified** | `src/farmbench/engine/info-state.ts#InfoEconomyExtension`, `src/farmbench/engine/marketing-plan.ts#MARKETING_PLAN_HISTORY_LIMIT`, `src/farmbench/tools/registry/info-economy.ts` (`record_marketing_plan`, `get_marketing_plan`) | `price-forecast-marketer-farmer-v6.test.ts` (“history exposes revisions and stays bounded at ten”) | Marketing plans retain the last 10 revisions; `get_marketing_plan` exposes `history` newest-last |
+
+### Commands and results
+
+- `timeout 180 bun test tests/unit/price-forecast-marketer-farmer-v6.test.ts` → **12 pass, 0 fail** (54 expect calls).
+- `timeout 180 bun test tests/unit/engine/forecast-skill-auditor-fixes.test.ts` → **14 pass, 0 fail**.
+- `timeout 180 bun -e "…runLensCounterfactual('v6-price-forecast-timing-farmer','3')…"` → **pass:true, navDeltaCents:50**.
+- `timeout 180 bunx biome check <touched files>` → exit 0 (pre-existing warnings/info only).
+- `timeout 180 bunx lat check` → ran; 293 pre-existing repository-wide diagnostics, none referencing the edited `marketing-channels.md`/`tool-domains.md` sections or new symbols.
+
+### Unrelated pre-existing diagnostics observed
+
+- `tests/unit/tools/information-economy.test.ts` has two pre-existing failures unrelated to this report (`sensor-tightened tMinC keeps a signed p10 below zero` and `strip trials …`); the forecast-related test in that file passes.
+- `tests/unit/v6-counterfactual-docs.test.ts` has a pre-existing failure in a different persona lane (`driver day failed to advance the clock`) and a missing `latest_plans/archive/v6-remediation.md` file; the forecast lane itself passes when invoked directly.
+

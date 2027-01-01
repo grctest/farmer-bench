@@ -1,12 +1,16 @@
 import { uniqueNoticeId } from '../core/ids.ts';
+import { CALIBRATED_DISEASE_RESPONSE } from './calibrated-livestock.ts';
 import { extremeSeverityMidpoint } from './calibrated-weather.ts';
+import type { SimClock } from './clock.ts';
 import { droughtActiveForState, isEventActive } from './events.ts';
+import { syncForageProvenance } from './forage.ts';
 
 export {
   cohortSurvivorProjection,
   feedForGainKg,
   manureForDays,
   SPECIES_LIFECYCLE_BASELINES,
+  survivorsAfterDays,
 } from './calibrated-livestock.ts';
 
 import {
@@ -17,6 +21,7 @@ import {
 } from './grazing.ts';
 import { pastureGrowthKgHa } from './housing-grazing.ts';
 import { postLedgerEntry } from './ledger.ts';
+import { milkResponseToFeedKg } from './livestock-breeding.ts';
 import {
   type LivestockDetail,
   rollupCohortHungerThirst,
@@ -27,11 +32,17 @@ import {
 } from './livestock-growth.ts';
 import {
   herdValueAfterMortality,
+  PICKUP_GRADE_DOWNGRADE_PCT,
   processorPickupOutcome,
   processorPickupPenaltyPct,
 } from './livestock-health.ts';
 import { postBedding } from './livestock-nutrition.ts';
-import { advanceDiseaseControlZonesNight } from './livestock-reportable.ts';
+import { moveProcessorSlotBookingForDay } from './livestock-processing.ts';
+import {
+  advanceDiseaseControlZonesNight,
+  depopulationPlan,
+  recordDiseaseControlZone,
+} from './livestock-reportable.ts';
 import { conditionDrift } from './livestock-reserves.ts';
 import {
   advanceHerdForTick,
@@ -44,7 +55,7 @@ import {
 import { herdWelfare } from './livestock-welfare.ts';
 import { powerAvailable } from './power-system.ts';
 import { adjustReputation, COUNTERPARTY } from './reputation.ts';
-import type { HerdState } from './state/types.ts';
+import type { FarmState, HerdState, NoticeState } from './state/types.ts';
 import { systemSeed } from './system-seed.ts';
 import { unattendedLossCoverFactor } from './task-assignments.ts';
 import { weatherForRunDay } from './weather.ts';
@@ -55,6 +66,8 @@ export { HERD_HOUSING_CAPS } from './livestock-constants.ts';
 export const GROWTH_SPECIES = [
   'feedlot',
   'swine',
+  'swine_nursery',
+  'swine_sow',
   'broiler',
   'beef_cow_calf',
 ] as const;
@@ -268,7 +281,17 @@ export function updateLivestock(
   ) {
     throw new RangeError('livestock sufficiency must be between 0 and 1');
   }
-  const productionSufficiency = Math.min(feedSufficiency, waterSufficiency);
+  const productionSufficiency =
+    group.speciesId === 'dairy_cow' && update.feedKgPerHead > 0
+      ? Math.min(
+          milkResponseToFeedKg(
+            feedSufficiency * update.feedKgPerHead,
+            update.feedKgPerHead,
+            1,
+          ),
+          waterSufficiency,
+        )
+      : Math.min(feedSufficiency, waterSufficiency);
   const feedReserveKg = group.feedReserveKg - feedConsumedKg;
   const waterReserveL = group.waterReserveL - waterConsumedL;
   // Fractional rations (winter cold uplift) draw whole-kilogram lots, so the
@@ -298,14 +321,15 @@ export function updateLivestock(
               (feedConsumedKg / group.feedReserveKg),
           )
       : 0;
-  // Recovery is debt-aware: while an active husbandry/thermal penalty is
-  // being applied the +0.25/tick healing is suppressed, otherwise four
-  // ticks/day of recovery erased every documented monthly penalty.
-  const recovering = (update.healthPenalty ?? 0) <= 0 && !starved;
+  // Recovery is debt-aware: an active husbandry/thermal penalty caps the
+  // +0.25/tick healing so the three non-night ticks cannot erase the daily
+  // husbandry debit.
+  const healthPenalty = update.healthPenalty ?? 0;
+  const recovery = Math.max(0, 0.25 - healthPenalty);
   let healthPct = starved
     ? Math.max(0, group.healthPct - 2.5)
-    : recovering
-      ? Math.min(100, group.healthPct + 0.25)
+    : recovery > 0
+      ? Math.min(100, group.healthPct + recovery)
       : group.healthPct;
   let conditionScore = group.conditionScore;
   if (conditionScore !== undefined) {
@@ -315,6 +339,7 @@ export function updateLivestock(
       waterSufficiency,
       healthPct,
       thermalStress: update.stressLoad ?? 0,
+      husbandryStress: healthPenalty,
     });
     conditionScore = drift.conditionScore;
     healthPct = Math.max(0, Math.min(100, healthPct + drift.healthDelta));
@@ -395,6 +420,97 @@ export function settleHerdBookValue(
       herdValueAfterMortality(herd, grossLost).valueCents,
     ),
   };
+}
+
+/**
+ * Executes the calibrated poultry HPAI depopulation order on the Night pass:
+ * a severity-1 high-path avian influenza flock is removed, its remaining head
+ * is indemnified at the published share exactly once, the book value written
+ * off, and the farm-level control zone recorded so product sales stay blocked
+ * after the flock leaves the herd list.
+ */
+function autoDepopulatePoultryHpai(input: {
+  readonly state: FarmState;
+  readonly livestock: readonly HerdState[];
+  readonly ledger: FarmState['ledger'];
+  readonly notices: NoticeState[];
+  readonly clock: SimClock;
+}): {
+  readonly state: FarmState;
+  readonly livestock: readonly HerdState[];
+  readonly ledger: FarmState['ledger'];
+} {
+  let ledger = input.ledger;
+  let zoneState = input.state;
+  const kept: HerdState[] = [];
+  for (const herd of input.livestock) {
+    const isPoultry =
+      herd.speciesId === 'layer' || herd.speciesId === 'broiler';
+    const disease = herd.disease;
+    if (
+      !isPoultry ||
+      disease === undefined ||
+      disease.pathogen !== 'high_path_ai' ||
+      !CALIBRATED_DISEASE_RESPONSE.poultryHpai.depopulate
+    ) {
+      kept.push(herd);
+      continue;
+    }
+    const zoned = recordDiseaseControlZone(
+      { ...zoneState, clock: input.clock },
+      herd,
+    );
+    zoneState = { ...zoneState, extendedSystems: zoned.extendedSystems };
+    const plan = depopulationPlan(herd, {
+      headCount: herd.head,
+      reason: 'calibrated poultry HPAI depopulation',
+    });
+    if (plan.allowed && plan.headCount > 0) {
+      const onceKey = `AUTO-DEPOP:${herd.id}:${input.clock.yearIndex}-${input.clock.day}`;
+      if (plan.indemnityCents > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          input.clock,
+          `Depopulation indemnity: ${herd.id}`,
+          [
+            {
+              accountId: 'cash',
+              direction: 'debit',
+              amountCents: plan.indemnityCents,
+            },
+            {
+              accountId: 'gov_payments',
+              direction: 'credit',
+              amountCents: plan.indemnityCents,
+            },
+          ],
+          `${onceKey}:indemnity`,
+        );
+      }
+      const writeOff = livestockWriteOffEntries(plan.valueRemovedCents);
+      if (writeOff.length > 0) {
+        ledger = postLedgerEntry(
+          ledger,
+          input.clock,
+          `Depopulation livestock write-off: ${herd.id}`,
+          writeOff,
+          `${onceKey}:writeoff`,
+        );
+      }
+      input.notices.push({
+        id: uniqueNoticeId(
+          `NOTICE-DEPOP-${herd.id}-${input.clock.yearIndex}-${input.clock.day}`,
+          input.notices,
+        ),
+        day: input.clock.day,
+        yearIndex: input.clock.yearIndex,
+        phase: input.clock.phase,
+        code: 'DEPOPULATION_ORDER',
+        message: `${herd.id} depopulated ${plan.headCount} head under poultry HPAI control order`,
+      });
+    }
+  }
+  return { state: zoneState, livestock: kept, ledger };
 }
 
 /** Creates the daily system that updates herds, feed reserves, and livestock finances. */
@@ -495,6 +611,7 @@ export function createLivestockSystem(
         paddocks = advancePaddocksNight(paddocks, {
           cropYearDay: context.completedClock.day,
           rainMm: runWx.precipMm,
+          windMs: runWx.windMs,
           drought,
           occupiedPaddockIds: new Set(
             state.livestock
@@ -616,6 +733,7 @@ export function createLivestockSystem(
         startWeightKg: START_WEIGHT_KG,
         capWeightKg: CAP_WEIGHT_KG,
         fields,
+        paddocks,
         inventory,
         notices,
         ledger,
@@ -715,6 +833,7 @@ export function createLivestockSystem(
         });
       }
       fields = tickContext.fields;
+      paddocks = tickContext.paddocks;
       inventory = tickContext.inventory;
       ledger = tickContext.ledger;
       const livestockWriteOffs = livestockWriteOffEntries(
@@ -731,13 +850,45 @@ export function createLivestockSystem(
       }
       detailGenetics = tickContext.detailGenetics;
       let scheduled = state.scheduled;
+      // A resolved pregnancy (calving or loss) retires its forecast-only due
+      // row so the next cycle cannot read a stale parturition date.
+      const resolvedBreedingHerds = new Set(
+        state.livestock
+          .filter((before, index) => {
+            const after = livestock[index];
+            return (
+              before.breeding?.status === 'bred' &&
+              after !== undefined &&
+              after.breeding?.status !== 'bred'
+            );
+          })
+          .map((herd) => herd.id),
+      );
+      if (resolvedBreedingHerds.size > 0) {
+        scheduled = scheduled.filter((item) => {
+          if (item.kind !== 'parturition' || item.forecastOnly !== true) {
+            return true;
+          }
+          if (item.sourceHerdId !== undefined) {
+            return !resolvedBreedingHerds.has(item.sourceHerdId);
+          }
+          return ![...resolvedBreedingHerds].some((herdId) =>
+            item.id.startsWith(`BREED-${herdId}-`),
+          );
+        });
+      }
       let pickupMisses = 0;
       const pickupMissesByHerd = new Map<string, number>();
+      const pickupSlotMoves: {
+        readonly from: { readonly yearIndex: number; readonly day: number };
+        readonly to: { readonly yearIndex: number; readonly day: number };
+        readonly head: number;
+      }[] = [];
       if (night) {
         const wx = { precipMm: runWx.precipMm, tMaxC: runWx.tMaxC };
         const todayOrdinal =
           context.completedClock.yearIndex * 365 + context.completedClock.day;
-        scheduled = state.scheduled.map((item) => {
+        scheduled = scheduled.map((item) => {
           if (item.kind !== 'processing') return item;
 
           const dueOrdinal =
@@ -782,13 +933,42 @@ export function createLivestockSystem(
             outcome.penaltyPct,
             priorMissCount,
           );
+          const effectiveShrinkPct =
+            outcome.reason === 'WEATHER' ? outcome.shrinkPct : 0;
+          const priorQuantity = item.quantity;
+          const shrunkQuantity =
+            priorQuantity === undefined
+              ? undefined
+              : Math.max(
+                  1,
+                  priorQuantity -
+                    Math.round((priorQuantity * effectiveShrinkPct) / 100),
+                );
+          const gradeDowngradePct =
+            priorMissCount === 0 && outcome.gradeDowngrade
+              ? PICKUP_GRADE_DOWNGRADE_PCT
+              : 0;
+          const totalPenaltyPct = effectivePenaltyPct + gradeDowngradePct;
           const reducedAmount = Math.max(
             0,
-            Math.round(amount * (1 - effectivePenaltyPct / 100)),
+            Math.round(amount * (1 - totalPenaltyPct / 100)),
           );
           const rescheduledOrdinal = dueOrdinal + 3;
           const pickupMissCount = priorMissCount + 1;
           const missedCents = amount - reducedAmount;
+          // The slot reservation moves with the rescheduled pickup so the
+          // processor ledger does not keep blocking the missed day.
+          pickupSlotMoves.push({
+            from: {
+              yearIndex: item.dueYearIndex ?? context.completedClock.yearIndex,
+              day: item.dueDay ?? 0,
+            },
+            to: {
+              yearIndex: Math.floor((rescheduledOrdinal - 1) / 365),
+              day: ((rescheduledOrdinal - 1) % 365) + 1,
+            },
+            head: shrunkQuantity ?? item.quantity ?? 0,
+          });
           const cumulativeMissedCents =
             (item.missedPickupCents ?? 0) + missedCents;
           notices.push({
@@ -802,14 +982,25 @@ export function createLivestockSystem(
             code: 'PROCESSOR_PICKUP_MISSED',
             message:
               `Processor pickup missed (${outcome.reason}); delivery rescheduled` +
-              (effectivePenaltyPct > 0
-                ? ` and payment cut ${effectivePenaltyPct}%`
+              (totalPenaltyPct > 0
+                ? ` and payment cut ${totalPenaltyPct}%`
                 : ' with no further payment cut') +
+              (effectiveShrinkPct > 0
+                ? `, shrink ${effectiveShrinkPct}%`
+                : '') +
+              (gradeDowngradePct > 0 ? ', grade downgraded' : '') +
               ` (${cumulativeMissedCents}c written off, ${reducedAmount}c remaining)`,
           });
           return {
             ...item,
             amountCents: reducedAmount,
+            ...(shrunkQuantity === undefined
+              ? {}
+              : { quantity: shrunkQuantity }),
+            ...(effectiveShrinkPct > 0
+              ? { shrinkPct: effectiveShrinkPct }
+              : {}),
+            ...(gradeDowngradePct > 0 ? { gradeDowngrade: true } : {}),
             // The Night processor-miss path is authoritative too: accumulate
             // the value removed from this receivable so `settleProcessingItems`
             // posts the matching once-keyed `losses` write-off. The count keys
@@ -833,9 +1024,14 @@ export function createLivestockSystem(
             (item.dueYearIndex ?? context.completedClock.yearIndex) * 365 +
             (item.dueDay ?? 0);
           if (dueOrdinal > todayOrdinal) return true;
-          const sourceHerd = livestock.find(
-            (candidate) => candidate.speciesId === item.productId,
-          );
+          const sourceHerd =
+            item.sourceHerdId === undefined
+              ? livestock.find(
+                  (candidate) => candidate.speciesId === item.productId,
+                )
+              : livestock.find(
+                  (candidate) => candidate.id === item.sourceHerdId,
+                );
           return sourceHerd?.breeding?.status === 'bred';
         });
       }
@@ -856,35 +1052,115 @@ export function createLivestockSystem(
                     pickupMisses: (herd.pickupMisses ?? 0) + missed,
                   };
             });
-      const diseaseControlZones = night
+      let diseaseControlZones = night
         ? advanceDiseaseControlZonesNight(
             state.extendedSystems?.diseaseControlZones,
           )
         : state.extendedSystems?.diseaseControlZones;
+      // A natural HPAI draw (or any standstill order that is not filed through
+      // `report_disease`) stamps the radius on the infected herd only. Mirror
+      // it onto the farm-level seam each Night so depopulating that flock
+      // cannot lift a zone that still restricts every other premises.
+      if (night) {
+        let zoned = {
+          ...state,
+          clock: context.completedClock,
+          extendedSystems: {
+            ...state.extendedSystems,
+            diseaseControlZones,
+          },
+        } as FarmState;
+        for (const candidate of livestockAfterPickupMisses) {
+          zoned = recordDiseaseControlZone(zoned, candidate);
+        }
+        diseaseControlZones = zoned.extendedSystems?.diseaseControlZones;
+      }
+      let finalLivestock = livestockAfterPickupMisses;
+      if (night) {
+        const depopulated = autoDepopulatePoultryHpai({
+          state: {
+            ...state,
+            extendedSystems: {
+              ...state.extendedSystems,
+              diseaseControlZones,
+            },
+          },
+          livestock: livestockAfterPickupMisses,
+          ledger,
+          notices,
+          clock: context.completedClock,
+        });
+        finalLivestock = depopulated.livestock;
+        ledger = depopulated.ledger;
+        diseaseControlZones =
+          depopulated.state.extendedSystems?.diseaseControlZones;
+      }
+      let pickupSlotLedger = state.extendedSystems?.processorSlotLedger;
+      let pickupSlotUsage = state.extendedSystems?.processorDeliveryUsage;
+      for (const move of pickupSlotMoves) {
+        if (move.head <= 0) continue;
+        const moved = moveProcessorSlotBookingForDay(
+          {
+            ...state,
+            extendedSystems: {
+              ...state.extendedSystems,
+              ...(pickupSlotLedger === undefined
+                ? {}
+                : { processorSlotLedger: pickupSlotLedger }),
+              ...(pickupSlotUsage === undefined
+                ? {}
+                : { processorDeliveryUsage: pickupSlotUsage }),
+            },
+          },
+          move.from,
+          move.to,
+          move.head,
+        );
+        pickupSlotLedger = moved.ledger ?? pickupSlotLedger;
+        pickupSlotUsage = moved.usage ?? pickupSlotUsage;
+      }
+      const diseaseZonesChanged =
+        diseaseControlZones !== undefined &&
+        diseaseControlZones !== state.extendedSystems?.diseaseControlZones;
+      const slotLedgerChanged =
+        pickupSlotLedger !== state.extendedSystems?.processorSlotLedger ||
+        pickupSlotUsage !== state.extendedSystems?.processorDeliveryUsage;
       const nextState = {
         ...state,
         ledger,
         inventory,
         notices,
-        livestock: livestockAfterPickupMisses,
+        livestock: finalLivestock,
         fields,
         scheduled,
         ...(paddocks === undefined ? {} : { paddocks }),
         ...(genetics === state.genetics ? {} : { genetics }),
-        ...(diseaseControlZones === undefined ||
-        diseaseControlZones === state.extendedSystems?.diseaseControlZones
-          ? {}
-          : {
+        ...(diseaseZonesChanged || slotLedgerChanged
+          ? {
               extendedSystems: {
                 ...state.extendedSystems,
-                diseaseControlZones,
+                ...(diseaseZonesChanged ? { diseaseControlZones } : {}),
+                ...(pickupSlotLedger === undefined ||
+                pickupSlotLedger === state.extendedSystems?.processorSlotLedger
+                  ? {}
+                  : { processorSlotLedger: pickupSlotLedger }),
+                ...(pickupSlotUsage === undefined ||
+                pickupSlotUsage ===
+                  state.extendedSystems?.processorDeliveryUsage
+                  ? {}
+                  : { processorDeliveryUsage: pickupSlotUsage }),
               },
-            }),
+            }
+          : {}),
       };
+      // A winter ration draw spends stored hay/silage out of the ordinary
+      // inventory row, so the provenance lot is reconciled right away rather
+      // than waiting for the next Night pass.
+      const reconciled = syncForageProvenance(nextState);
       return pickupMisses === 0
-        ? nextState
+        ? reconciled
         : adjustReputation(
-            nextState,
+            reconciled,
             COUNTERPARTY.processor,
             -Math.min(6, pickupMisses * 3),
             'processor pickup missed',

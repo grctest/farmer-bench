@@ -43,12 +43,20 @@ export interface FieldState {
    */
   readonly parcelFeatures?: readonly string[];
   readonly trafficable: boolean;
+  /**
+   * Tick of the agronomy/field-conditions pass that last wrote `trafficable`.
+   * Absent until the first settlement pass; observation copies it as
+   * `trafficableSourceTick` and derives `trafficableAsOf` from it.
+   */
+  readonly trafficabilityWrittenTick?: number;
   readonly trafficOverride?: boolean;
   readonly gddAccrued: number;
   readonly soil: SoilState;
   readonly soilTests?: readonly SoilTestRecord[];
   readonly cropStand?: CropStand;
   readonly drainage?: FieldDrainage;
+  /** Surface pond depth carried between settlement ticks (mm). */
+  readonly pondDepthMm?: number;
   /** Post-harvest straw/stover fate for this field. */
   readonly strawFate?: 'bale' | 'chop' | 'graze';
   /** Optional greenhouse climate and IPM state. */
@@ -176,6 +184,11 @@ export interface FieldState {
   /** REALISM (PRE) reserved: grid ref, always materialized in the single realism mode. */
   readonly gridRef?: GridRef;
   /**
+   * Per-field memory ceiling for the LOD guard (MB). Absent uses the run-wide
+   * `DEFAULT_MAX_GRID_MB`; set through `configure_field_grid`.
+   */
+  readonly gridMaxMB?: number;
+  /**
    * REALISM (spatial systems owner): per-zone soil truth keyed by zone id.
    * Always materialized in the single realism mode; a present entry overrides
    * the field mean for that zone.
@@ -233,6 +246,9 @@ export interface FieldState {
   readonly frostGuardSurvivalFactor?: number;
   /** Whole-field tillage strategy; absent means legacy conventional behaviour. */
   readonly tillageSystem?: TillageSystem;
+  /** Dated record of the last `set_tillage_system` change (free, any M/A/E phase). */
+  readonly tillageSystemChangedYearIndex?: number;
+  readonly tillageSystemChangedDay?: number;
   /** Bounded beneficial-insect releases active on this field. */
   readonly beneficials?: readonly BeneficialRelease[];
   /** Bounded vertebrate depredation state; absent means no wildlife model applies. */
@@ -243,6 +259,22 @@ export interface FieldState {
   readonly perennialBlock?: PerennialBlockState;
   /** Optional companion-crop / cover-crop grazing state on this field. */
   readonly intercrop?: IntercropState;
+  /**
+   * Crop year in which a companion crop was last terminated on this field.
+   * Purpose: enforces the one-time N-credit bank per crop year even after a
+   * replant overwrites `intercrop`. Owner: engine/intercropping termination.
+   * Sync: compared against `SimClock.yearIndex`.
+   */
+  readonly intercropTerminatedYearIndex?: number;
+  /**
+   * Durable last companion-termination stamp (survives replant). Purpose:
+   * feeds the corn N recommendation `coverTerminationDaysBeforePlanting` so
+   * a quick-terminated rye companion triggers the immobilization penalty.
+   * Owner: engine/intercropping termination.
+   */
+  readonly lastIntercropTerminationYearIndex?: number;
+  readonly lastIntercropTerminationDay?: number;
+  readonly lastIntercropTerminationCompanionId?: string;
   /** Persisted rotational paddock view used by cover-crop grazing. */
   readonly coverGrazingPaddock?: PaddockState;
   /**
@@ -268,6 +300,8 @@ export interface FieldState {
     readonly installedDay: number;
     /** Latest condition percent of the owning structure; absent prices at full. */
     readonly conditionPct?: number;
+    /** Total covered footprint in acres; absent legacy rows use the profile. */
+    readonly coveredAcres?: number;
   };
   /** Establishment benefit from nursery-raised transplants, consumed at planting. */
   readonly transplantBonusPct?: number;
@@ -275,6 +309,10 @@ export interface FieldState {
   readonly variableIrrigation?: readonly {
     readonly zoneId: string;
     readonly factor: number;
+    /** Provenance of the multiplier: manual entry, imagery or soil test. */
+    readonly source?: 'manual' | 'imagery' | 'soil_test';
+    /** Source record id (imagery order id or soil-test id) when derived. */
+    readonly sourceRef?: string;
   }[];
   readonly vriSettlement?: readonly VriZoneSettlement[];
   /** Last digestate application, for bounded reporting. */
@@ -305,6 +343,8 @@ export type TillageSystem = (typeof TILLAGE_SYSTEMS)[number];
 export interface BeneficialRelease {
   readonly id: string;
   readonly beneficialId: string;
+  /** Target pest guilds captured at release time for historical provenance. */
+  readonly targetPestIds?: readonly string[];
   readonly releasedYearIndex: number;
   readonly releasedDay: number;
   readonly untilDay: number;
@@ -359,6 +399,12 @@ export interface AmendmentRecord {
   readonly appliedYearIndex: number;
   readonly appliedDay: number;
   readonly untilDay: number;
+  /**
+   * Slow-release N credit override (kg/ha). Present when the caller already
+   * applied the nutrient mass directly (an on-farm compost windrow), so the
+   * amendment record must not credit the same nitrogen a second time.
+   */
+  readonly nitrogenCreditKgHa?: number;
 }
 
 /** One bounded installed wildlife control on a field. */
@@ -422,6 +468,8 @@ export interface ScoutingObservationState {
   readonly yearIndex: number;
   readonly day: number;
   readonly focus?: 'pest' | 'weed' | 'nutrient' | 'moisture' | 'stand';
+  /** Zone this read was scoped to; absent means a whole-field read. */
+  readonly zoneId?: string;
   /** Observed pest/weed/disease pressure 0..1. */
   readonly pressure: number;
   /** Observation noise band 0..1; lower is more confident. */
@@ -458,4 +506,10 @@ export interface FieldHistoryEntry {
   readonly cropId: string;
   readonly yearIndex: number;
   readonly yieldPerAcre?: number;
+  /**
+   * Banked cover-crop nitrogen credit (lb/ac) at termination. Purpose: keeps
+   * the cover-mix credit out of the harvest `yieldPerAcre` slot. Owner:
+   * engine cover termination; Sync: legacy rows fall back to `yieldPerAcre`.
+   */
+  readonly nitrogenCreditLbAc?: number;
 }

@@ -174,3 +174,122 @@ dry bean has no prevented-planting coverage.
 Every finding needs a positive and negative regression test in the source suite
 (`tests/unit/...`) and a fixed-seed dispatcher probe before it can be promoted to a
 `runtime-probed` claim. No probe was run in this pass.
+
+---
+
+## Implementation status
+
+Implemented and verified on 2027-01-01 (source-verified + targeted regression tests).
+Every finding below ends in "Implemented and verified"; no item is left partial.
+
+### F-01 — Critical — Night grain-storage pipeline for dry-bean lb lots
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/crop-quality.ts`: added `grainWeightLbPerBushel` (catalog
+  `test_weight_lb_per_bu` band midpoint for `grain`/`oilseed` handling classes; 60 for
+  dry bean) and `isGrainWeightLot` (true for `unit === 'lb'` lots with a weight basis).
+  `binOccupancyBu` converts lb grain-weight lots on the same basis. `isOilseedWeightLot`
+  is retained unchanged for genuinely oilseed-only logic.
+- `src/farmbench/engine/market-system.ts`: the Night pass now enters the shrink/heating/
+  mixing pipeline when `lot.unit === 'bu' || isOilseedWeightLot(lot) || isGrainWeightLot(lot)`;
+  `ageStoredGrainGradesNight` gates on `lot.unit === 'bu' || isGrainWeightLot(lot)`, so a
+  stored dry-bean lb lot ages on `grainGradeAfterStorageDays` (the `storage_sensitive`
+  acceleration is live).
+- `src/farmbench/engine/drying.ts`: `grainNightShrinkLoss` normalises an lb grain-weight
+  lot onto its bushel-equivalent quantity at `grainWeightLbPerBushel` and converts the
+  loss back to pounds; `lotIsStagedOutdoor` / `isStagedGrainLot` include grain-weight lots.
+- `src/farmbench/engine/elevator.ts`: `assertLotSaleable` treats an lb grain-weight lot
+  as bushel-equivalent for the severe-moisture gate.
+- Supporting unit-aware plumbing in `storage.ts`, `observe-views-slices.ts` and
+  `state/invariants.ts` routes bin occupancy through `isGrainWeightLot` /
+  `binOccupancyBu`.
+
+**Evidence:** `tests/unit/entity-readiness/crops-dry-bean.test.ts` — DB-01 (storage_sensitive
+flag reader) and DB-14 (60 lb/bu weight basis, an lb lot shrinks identically to the
+bushel-equivalent lot, `ageStoredGrainGradesNight` ages an lb dry-bean lot, a non-weight
+lot is unchanged). `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` — 31 pass,
+0 fail.
+
+**Intentional behavior change:** a stored wet dry-bean lot now loses quantity, can heat
+and regrades at Night, matching the `storage_sensitive` flag; ordinary non-weight lots are
+unchanged.
+
+### F-02 — High — BIN_FULL capacity gate for dry-bean harvests
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/crop-completion-harvest.ts`: `harvestBinCapacityBlock` is the
+  exported capacity gate; it derives `expectedLotBushels` from `grainWeightLbPerBushel(crop.id)`
+  when the stand yields pounds (dry bean 60 lb/bu), instead of returning null for a
+  non-oilseed. The harvest completion path calls it.
+
+**Evidence:** DB-15 — full bushel bins block an lb dry-bean harvest
+(`expectedLotBushels > 0`); a bin with room does not spuriously block.
+
+### F-03 — Medium — Split / foreign-material producer
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/crop-completion-harvest.ts`: computes `dryBeanSplitsPct` from the
+  combine cracked-grain share plus a mismatched-header penalty, and
+  `dryBeanForeignMaterialPct` from header mismatch plus rock ingestion, and stamps them on
+  the harvested lot via `harvestToInventory` (`splitsPct`, `foreignMaterialPct`).
+- `src/farmbench/engine/harvest.ts#harvestToInventory`: persists the supplied
+  `splitsPct` / `foreignMaterialPct` on the lot; `cropQualityRefusal` and
+  `dryBeanDockCentsPerLb` now read live inputs.
+
+**Evidence:** DB-16 — a harvested dry-bean lot carries splits/FM and a split refusal zeroes
+the sale (`CROP_QUALITY_REFUSED`); a clean lot sells without refusal.
+
+**Intentional behavior change:** a misconfigured combine/header now produces a dockable,
+refusable split/FM lot for dry beans.
+
+### F-04 — Medium — Direct-channel sale unit for dry beans
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/catalog/data/markets/markets.json`: `direct_csa` and `food_hub`
+  `unit_by_crop` declare `"dry_bean": "lb"`.
+- `src/farmbench/engine/direct-channels.ts#channelSaleUnit`: optional third argument
+  `cropSaleUnit` is used as a fallback before the legacy `'bu'` default; `market-channels.ts`,
+  `quotes.ts` and `observe.ts` pass the catalog crop sale unit.
+
+**Evidence:** DB-17 — `direct_csa` and `food_hub` declare lb and `channelSaleUnit` resolves
+`lb` for dry bean; corn on the same channel still resolves `bu`.
+
+### F-05 — Low — Dead `weatherYearFor` export
+
+**Status: Implemented and verified (removed).**
+
+- `src/farmbench/engine/weather.ts`: the zero-caller `weatherYearFor` export was removed;
+  `weatherYear` and `weatherForRunDay` remain the live year paths.
+
+**Evidence:** DB-19 — `weatherYear`/`weatherForRunDay` are exported functions and
+`weatherYearFor` is no longer on the module export surface. `rg weatherYearFor src/` is
+empty.
+
+### F-06 — Low — RMA prevented-planting profile for dry beans
+
+**Status: Implemented and verified.**
+
+- `src/farmbench/engine/calibrated-finance.ts#RMA_CROP_PROFILES`: added a provisional
+  `dry_bean` profile — `projectedPriceCentsPerBu: 2100` (35 ¢/lb × 60), `harvestPriceCentsPerBu: 2100`,
+  `aphBuPerAcre: 2000 / 60`, provisional premiums, `finalPlantingDay: 170`,
+  `preventedPlantingFactor: 0.6`. `insurance-engine.ts#preventedPlantingCentsForCrop`
+  now resolves dry bean through the live insured seam.
+
+**Evidence:** DB-18 — the 170 final planting day gates `finalPlantingCoverage` (`covered`
+at 170, `void_uninsured` at 171) and `preventedPlantingCentsForCrop(10, 100_000, 'dry_bean')`
+is 600,000 cents.
+
+**Intentional behavior change:** dry beans now have provisional (estimation/low
+confidence) prevented-planting coverage rather than none.
+
+### Method note (post-implementation)
+
+All regression tests live in `tests/unit/entity-readiness/crops-dry-bean.test.ts`
+(DB-01..DB-19). The implementation changes were already present in the shared working
+tree; this pass verified them against the findings, added DB-19 (F-05 export-surface
+regression), and recorded the evidence above. No fixed-seed dispatcher probe was run, so
+the economic claim remains unprobed.

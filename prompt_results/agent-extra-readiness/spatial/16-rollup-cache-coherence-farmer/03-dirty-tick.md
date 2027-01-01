@@ -56,3 +56,9 @@ the quality path (see stage 5), so the bump cannot change engine math.
 None required for coherence. Optional: expose `lastBumpReason` / `staleEntries`
 in `get_grid_status.liveGrid.cache` so the agent can observe the invalidation
 event (see `07-live-callers.md`).
+
+## Implementation status (2027-01-01)
+
+**No code change needed for coherence; exposure done.** `get_grid_status`
+publishes `cache.lastBumpReason`, `cache.staleEntries`,
+`staleZoneMoistureMm` and `qDayCacheCoherent` (F5). Evidence: probe 3.

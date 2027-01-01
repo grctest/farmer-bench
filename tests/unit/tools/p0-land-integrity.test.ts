@@ -1,5 +1,6 @@
 /** P0 land-integrity guards: engine-quoted land sales and reserve-gated auctions. */
 import { describe, expect, test } from 'bun:test';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   commodityCycleIndex,
@@ -85,7 +86,7 @@ async function auctionSession(seed: string, day: number) {
     ...session.run,
     state: {
       ...session.run.state,
-      clock: { ...session.run.state.clock, day },
+      clock: clockAtTick((day - 1) * 4),
     },
   };
   return session;
@@ -216,10 +217,10 @@ describe('p0 land integrity', () => {
       suggestedBidCents: number;
       reason: string;
     };
-    expect(data.rejectionCode).toBe('BID_BELOW_ENGINE_RESERVE');
+    expect(data.rejectionCode).toBe('BID_BELOW_CATALOG_RESERVE');
     expect(data.reserveCents).toBe(6_300_000);
     expect(data.suggestedBidCents).toBe(6_300_000);
-    expect(data.reason).toContain('engine-quoted reserve');
+    expect(data.reason).toContain('catalog land-value reserve');
     expect(
       session.run.state.land.parcels.some(
         (parcel) => parcel.parcelId === 'crp_ready_strip_35',
@@ -252,7 +253,7 @@ describe('p0 land integrity', () => {
     const run = await createRun({ seed: 'p0-auction-caller-price' });
     const state: FarmState = {
       ...run.state,
-      clock: { ...run.state.clock, day: 125 },
+      clock: clockAtTick((125 - 1) * 4),
     };
     const beforeCash = accountBalanceCents(state.ledger, 'cash');
     const result = invokeAuctionHandler(state, run.catalog, {

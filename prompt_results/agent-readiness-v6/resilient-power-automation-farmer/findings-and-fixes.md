@@ -251,3 +251,47 @@ source-expressible unit tests; none was executed in this audit.
   `sellAutomationAsset` / `EGG_CENTS_PER_DOZEN` exist and are exported
   (`power-system.ts` lines 118/119; `automation-assets.ts` line 602;
   `automation-effects.ts` line 75).
+
+---
+
+## Implementation status (2026-12-31)
+
+All eight findings are implemented and verified with targeted unit tests. The
+original audit evidence above is preserved as the pre-remediation snapshot.
+
+| Id | Severity | Status | Changed files and symbols | Verification evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/engine/power-system.ts` (`PowerState.autoTransferSource`, `generatorUsable`, `installGenerator`); `src/farmbench/engine/automation-assets.ts` (`sellAutomationAsset`); `src/farmbench/engine/emergency-response.ts` (`applyPlaybookAssetEffect`); `src/farmbench/engine/state/invariants-extra.ts` (`assertLeverageState`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-01: switch plus infrastructure generator carries an outage…" and "F-01: a seamless auto-transfer without an explicit source is not usable"; `tests/unit/metered-export-v6.test.ts` (10 pass); `tests/unit/engine/enh-power-continuity.test.ts` (9 pass) | A power seam with `autoTransfer: true` and no automation seam is no longer usable unless it records `autoTransferSource: 'installed_generator'`; the manual `start_generator` playbook records that source, and selling the last switch clears transfer and the source. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/scheduler/carry-over.ts` (`prepaidInputBasisCents`, `resumeCancelSunkCostCents`, `autoResumeDecision`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-02: a worked plant order books its retained seed basis on stale cancel" and "F-02: a zero-basis cancel still books the published fee…"; `tests/unit/engine/paused-order-carryover.test.ts` (22 pass) | Both cancel branches now book `max(RESUME_CANCELLATION_FEE_CENTS, retained seed basis)`; a partially worked plant order books the retained `seedExpenseCents`, while zero-progress orders still refund the seed settlement and book the published fee. |
+| F-03 | Low | Implemented and verified | `src/farmbench/tools/registry/schema-extras.ts` (`schemaWithExtraArgs`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-03: provider schemas expose only narrowed keys plus declared extras"; provider schemas for `get_power_status`, `report_grid_outage`, `sell_automation` now export 3–5 properties instead of ~494; `tests/unit/tools/registry-schemas.test.ts`, `tests/unit/tools/registry-strict-ajv.test.ts` pass | `schemaWithExtraArgs` builds from the handler's strict recorded argument surface plus declared extras instead of the global fallback union. |
+| F-04 | Low | Implemented and verified | `src/farmbench/tools/registry.ts` (`PER_TOOL_READ_ARG_EXTRA_KEYS`, `readToolArgKeys`, `fallbackInputSchema` typed `pausedKind`/`windowOpen`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-04: get_work_order_resume keeps legacy pausedKind/windowOpen reachable"; `tests/unit/tools/read-tool-arg-parity.test.ts` (2 pass) | `get_work_order_resume` now advertises and validates `pausedKind` (weather/operator) and `windowOpen`; the legacy branch returns `{ allowed: false }` without a validation error while unknown keys stay rejected. |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry/infrastructure.ts` (`refuel_generator`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-05: refuel_generator capacity includes the infrastructure generator reserve"; `tests/unit/tools/infrastructure-registration.test.ts` (8 pass) | Refuel capacity now derives from `generatorReserveCapacityL` (switch reserve + infrastructure generator reserve), so a switch plus registered generator fills to 300 L instead of failing below 200 L. |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/operations.ts` (`set_automation` `enablingTool: 'get_fields'`); `src/farmbench/engine/state/invariants-advanced-systems.ts` (`assertAutomation`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-06: irrigation_timer without a field is rejected and never stored"; `tests/unit/engine/automation-rules.test.ts` (4 pass); `tests/unit/entity-readiness/automation-irrigation-controller.test.ts` (9 pass) | An `irrigation_timer` rule without `fieldId` is refused at `set_automation` with `enablingTool: get_fields` and is also rejected by the state invariant. |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/state/invariants.ts` (`UNIQUE_ID_COLLECTIONS` adds `automation asset` and `infrastructure asset`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-07: duplicate automation asset ids fail the uniqueness sweep"; `tests/unit/backlog-r27-agent2.test.ts` (2 pass) | Duplicate automation-asset ids now fail `assertStateInvariants` and appear in `stateUniquenessChecks` (coverage increases by two collections). |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/scoring.ts` (exports `automationCapitalCents`, `sensorCapitalCents`, `assembleNav`); `src/farmbench/tools/registry/housing.ts` (exports `invokeMoveHerd`) | `tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — "F-08: prompt-cited helpers are exported" | Additive exports only; no runtime behaviour change. |
+
+### Commands run
+
+- `timeout 180 bun test tests/unit/engine/agent-readiness-v6-resilient-power.test.ts` — 10 pass, 0 fail
+- `timeout 180 bun test tests/unit/metered-export-v6.test.ts` — 10 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/enh-power-continuity.test.ts` — 9 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/paused-order-carryover.test.ts` — 22 pass, 0 fail
+- `timeout 180 bun test tests/unit/engine/automation-rules.test.ts` — 4 pass, 0 fail
+- `timeout 180 bun test tests/unit/entity-readiness/automation-irrigation-controller.test.ts` — 9 pass, 1 pre-existing fail (`IC-12` worn-out asset disposal refusal, outside this report)
+- `timeout 180 bun test tests/unit/tools/infrastructure-registration.test.ts` — 8 pass, 0 fail
+- `timeout 180 bun test tests/unit/tools/read-tool-arg-parity.test.ts` — 2 pass, 0 fail
+- `timeout 180 bun test tests/unit/tools/registry-schemas.test.ts` — 2 pass, 0 fail
+- `timeout 180 bun test tests/unit/tools/registry-strict-ajv.test.ts` — 3 pass, 0 fail
+- `timeout 180 bun test tests/unit/backlog-r27-agent2.test.ts` — 2 pass, 0 fail
+- `timeout 180 bunx biome check <touched files>` — 0 errors, warnings only (pre-existing `noShadow` / `noNonNullAssertion` / `noUselessTernary`)
+
+### Pre-existing failures observed outside this report's changes
+
+- `tests/unit/engine/generator-auto-transfer-readiness.test.ts` — 3 failures caused by
+  parallel changes (switch wear rate moved from 1 to the profile rate, and the
+  `auto_feeder` asset invariant now requires `linkedId`); neither is part of this
+  report's findings.
+- `tests/unit/tools/schema-handler-parity.test.ts` — `spray_field.windMs` and the
+  global vocabulary list failures are from parallel work on other reports.
+- `tests/unit/entity-readiness/automation-irrigation-controller.test.ts` — `IC-12`
+  affects worn-out asset disposal, outside F-01..F-08.

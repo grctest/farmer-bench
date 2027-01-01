@@ -1,0 +1,113 @@
+[
+  {
+    "name": "shear_wool",
+    "description": "Take the annual wool clip from a herd, creating a saleable wool lot. Charges the published 2,000c shearing cost (same as husbandry_task task=shear) and returns the minted lot id, grade and value.",
+    "domain": "livestock",
+    "action": "shear_wool",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "shear_woolInput",
+      "description": "Take the annual wool clip from a herd, creating a saleable wool lot. Charges the published 2,000c shearing cost (same as husbandry_task task=shear) and returns the minted lot id, grade and value.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "collateralValueCents": {
+          "type": "number"
+        },
+        "collateral_value_cents": {
+          "type": "number"
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "task": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "shear_woolOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  }
+]

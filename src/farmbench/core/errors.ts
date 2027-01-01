@@ -195,6 +195,28 @@ export function appendHarnessFault(
   faults.push(fault);
 }
 
+/** A posting was rejected because its crop year's books are already closed.
+ *
+ * Domain rejection, not a harness fault: a ledger can only be mutated inside
+ * an open crop year. The dispatcher maps this class onto the `PERIOD_CLOSED`
+ * tool result code so the agent sees a retryable refusal with an enabling
+ * read tool instead of a programming error.
+ */
+export class PeriodClosedError extends FarmBenchError {
+  readonly yearIndex: number;
+  readonly closedAtTick?: number;
+  readonly enablingTool = 'get_balance_sheet' as const;
+
+  constructor(message: string, yearIndex: number, closedAtTick?: number) {
+    super('PRECONDITION_FAILED', message);
+    this.name = 'PeriodClosedError';
+    this.yearIndex = yearIndex;
+    if (closedAtTick !== undefined) {
+      this.closedAtTick = closedAtTick;
+    }
+  }
+}
+
 /** Internal/programming fault that must fail the attempt instead of scoring it. */
 export class HarnessError extends Error {
   readonly code = 'HARNESS_ERROR' as const;
@@ -205,5 +227,25 @@ export class HarnessError extends Error {
       options.cause === undefined ? undefined : { cause: options.cause },
     );
     this.name = 'HarnessError';
+  }
+}
+
+/**
+ * Raised when a catalog-governed constant cannot resolve from its catalog row.
+ * Fail-closed domain rejection: no engine literal may stand in for the catalog
+ * authority, so the dispatcher maps this onto the `CATALOG_UNAVAILABLE` tool
+ * result code instead of publishing an invented value.
+ */
+export class CatalogUnavailableError extends Error {
+  readonly code = 'CATALOG_UNAVAILABLE' as const;
+  readonly constantId: string;
+
+  constructor(constantId: string, message?: string) {
+    super(
+      message ??
+        `Catalog constant ${constantId} is unavailable; no fallback value is published.`,
+    );
+    this.name = 'CatalogUnavailableError';
+    this.constantId = constantId;
   }
 }

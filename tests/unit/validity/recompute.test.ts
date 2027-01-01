@@ -17,6 +17,7 @@ import {
   evaluateRecomputedBaselineReleaseGate,
   HEURISTIC_NAV_TOLERANCE_CENTS,
   type OperatorBaseline,
+  parseBaselineGateInput,
 } from '../../../src/farmbench/validity/baselines.ts';
 import {
   CALIBRATION_BANDS,
@@ -238,8 +239,17 @@ describe('V9 measures the tool boundary and real secrets', () => {
         declaredTools: ['get_observation'],
         exposedTools: ['get_observation'],
         publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
+        secrets: ['sk-canary-nominal'],
       }).pass,
     ).toBe(true);
+    // The same boundary without a real secret value scanned fails closed.
+    expect(
+      capabilityEnforcementReport({
+        declaredTools: ['get_observation'],
+        exposedTools: ['get_observation'],
+        publicPayloads: [{ key: 'OPENROUTER_API_KEY' }],
+      }).pass,
+    ).toBe(false);
   });
 });
 
@@ -370,6 +380,72 @@ describe('evidence is verified, not trusted', () => {
     expect(
       unavailable.failures.some((failure) =>
         failure.includes('heuristic recompute unavailable'),
+      ),
+    ).toBe(true);
+  }, 180_000);
+
+  test('baseline provenance is enforced and unreferenced seeds are not recomputed', async () => {
+    const measured = await runLifecycleDriver('null', 'baseline-seed', 1);
+    const baseline: OperatorBaseline = {
+      driverId: 'null',
+      seed: 'baseline-seed',
+      navCents: measured.navCents,
+      finalHash: measured.finalHash,
+      outcome: measured.outcome,
+    };
+    const heuristicNav = measured.navCents + 1_000_000;
+    const parsed = parseBaselineGateInput({
+      kind: 'operator-baselines',
+      engineVersion: '0.0.0-fabricated',
+      baselines: [baseline],
+      survivalistNavBySeed: {
+        'baseline-seed': heuristicNav,
+        'unreferenced-seed': 1,
+      },
+    });
+    expect(parsed.engineVersion).toBe('0.0.0-fabricated');
+    const recomputedSeeds: string[] = [];
+    const gate = await evaluateRecomputedBaselineReleaseGate(parsed, {
+      days: 1,
+      recomputeSurvivalistNav: async (seed) => {
+        recomputedSeeds.push(seed);
+        return heuristicNav;
+      },
+    });
+    expect(gate.pass).toBe(false);
+    expect(
+      gate.failures.some((failure) =>
+        failure.includes('engine version mismatch'),
+      ),
+    ).toBe(true);
+    // The unreferenced survivalist seed can never change the verdict, so it is
+    // not recomputed at all.
+    expect(recomputedSeeds).toEqual(['baseline-seed']);
+  }, 180_000);
+
+  test('a non-committed artifact horizon fails the strict gate', async () => {
+    const measured = await runLifecycleDriver('null', 'baseline-seed', 1);
+    const heuristicNav = measured.navCents + 1_000_000;
+    const gate = await evaluateRecomputedBaselineReleaseGate(
+      {
+        days: 1,
+        baselines: [
+          {
+            driverId: 'null',
+            seed: 'baseline-seed',
+            navCents: measured.navCents,
+            finalHash: measured.finalHash,
+            outcome: measured.outcome,
+          },
+        ],
+        survivalistNavBySeed: { 'baseline-seed': heuristicNav },
+      },
+      { recomputeSurvivalistNav: async () => heuristicNav },
+    );
+    expect(gate.pass).toBe(false);
+    expect(
+      gate.failures.some((failure) =>
+        failure.includes('does not match the committed'),
       ),
     ).toBe(true);
   }, 180_000);

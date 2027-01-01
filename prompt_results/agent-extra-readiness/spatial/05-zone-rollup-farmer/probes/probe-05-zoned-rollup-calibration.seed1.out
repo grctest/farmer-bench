@@ -1,0 +1,27 @@
+{
+  "seed": "1",
+  "layout": {
+    "Z-01": 30,
+    "Z-02": 10
+  },
+  "day": 3,
+  "qDay": 0.9747165168288987,
+  "qDayByZone": {
+    "Z-01": 0.974717,
+    "Z-02": 0.974717
+  },
+  "growingCrops": 99,
+  "zoneLinesSum": 99,
+  "zoneLines": [
+    {
+      "zoneId": "Z-01",
+      "valueCents": 78
+    },
+    {
+      "zoneId": "Z-02",
+      "valueCents": 21
+    }
+  ],
+  "zoneLinesReconcile": true,
+  "fullYearArtifact": "not regenerated (compute guardrail; see verification.md)"
+}

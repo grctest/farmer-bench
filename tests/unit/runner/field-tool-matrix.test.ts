@@ -143,13 +143,19 @@ describe('field tool happy/queued/error matrix', () => {
     const blocked = await invokeTool(session, 'activate_work_order', {
       id: 'WO-002',
       machineId: tillMachine,
-      operatorId: 'W-002',
+      operatorId: 'W-owner',
     });
     expect(active.code).toBe('OK');
-    expect(blocked.code).toBe('MACHINE_BUSY');
+    // A requested machine/operator already bound by another order queues the
+    // order (resource_busy) instead of refusing with MACHINE_BUSY, matching
+    // the field-tool queue path so a single-machine farm can build a queue.
+    expect(blocked.code).toBe('QUEUED');
+    expect(blocked.data).toMatchObject({
+      queuedReason: 'resource_busy',
+    });
     expect(session.run.state.workOrders[0]?.status).toBe('active');
     expect(session.run.state.workOrders[1]).toMatchObject({
-      status: 'proposed',
+      status: 'queued',
       machineId: null,
       operatorId: null,
     });

@@ -44,7 +44,7 @@ describe('coverage mask note', () => {
       workOrderCoverageNote(orderWith('run-cap'))?.capValue,
     ).toBeGreaterThan(0);
     expect(workOrderCoverageNote(orderWith('cell-cap'))?.mapState).toBe(
-      'unavailable',
+      'simplified',
     );
     expect(
       workOrderCoverageNote(orderWith('unsupported-resolution'))?.reason,

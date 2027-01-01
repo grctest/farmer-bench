@@ -85,3 +85,40 @@ Files read directly under `lat.md/` (non-test): `compliance-trade.md`, `informat
 
 - **Can claim:** existence, registration, export, caller wiring, source-level logic, arithmetic constants, and defects that are provable from source (e.g. a discarding rebuild in `reinstateCertification`, uncalled resolver paths).
 - **Cannot claim:** that a fixed-seed dispatcher run succeeds, that the audit draw produces a given outcome for a seed, or that the projected economics realize in a season.
+
+## Post-implementation re-verification (2026-12-31)
+
+After implementing the fixes in the current tree, the following commands were run from the repository root `/workspace/farmer-bench`.
+
+### Targeted test runs
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/organic-transitional-implementation.test.ts` | **9 pass / 0 fail** (new regression suite for OT-01, OT-02, OT-05, OT-08, OT-10, OT-11, OT-11b) |
+| `bun test tests/unit/entity-readiness/certifications-organic.test.ts tests/unit/admin-fixes-certification.test.ts` | **24 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/contractors-certification-auditor.test.ts tests/unit/sales-readiness-certification-premium.test.ts` | **36 pass / 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-certified-organic-ecosystem-farmer.test.ts` | **21 pass / 0 fail** |
+| `bun test tests/unit/entity-readiness/local-csa-certification.test.ts tests/unit/w3-observation.test.ts` | 17 pass / 1 fail — pre-existing, unrelated (`notice enabling tools`) |
+| `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts tests/unit/engine/labour-verification-apiary.test.ts` | 48 pass / 8 fail — pre-existing, unrelated (task hours, labour reserve, night emergency, verify-flow) |
+| `bun test tests/unit/engine/enh-slice-09b.test.ts tests/unit/sales-tails-coop.test.ts` | 14 pass / 1 fail — pre-existing, unrelated (`direct standing comes from real delivery outcomes`) |
+| `bun test tests/unit/final-finance-certification-programs.test.ts tests/unit/workerfixes-community.test.ts` | 8 pass / 3 fail — pre-existing, unrelated (donation authority / over-cap) |
+| `bun test tests/unit/entity-readiness/workers-neighbour-farmer.test.ts tests/unit/engine/markets-certification-contracts.test.ts` | 29 pass / 2 fail — pre-existing, unrelated (spray over-rate, competitor arena) |
+
+### Formatting and types
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write` on all 12 touched files | 0 errors (21 pre-existing warnings, 1 info) |
+| `bun run types` | Terminated by the 120s wall-clock limit — environment-limited; no result claimed |
+
+### New regression coverage
+
+`tests/unit/entity-readiness/organic-transitional-implementation.test.ts` explicitly exercises:
+
+- OT-01: 9% premium paid at `deliver_to_coop`, `trade_with_neighbour` and `settle_negotiated_sale` when records are complete; withheld with `premiumWithheldReason` naming the application and no premium when records are missing.
+- OT-05: `sell_spot` and `sell_forage` publish `enrolledAcres`, `certificationSaleUnits`, `certificationAnnualValueCapCents`, `certificationEligibleSaleValueCents` and `premiumWithheldReason`.
+- OT-08: a bundle without `organic_transitional` exposes 15 eligible crops (never `*`) in both `get_certifications` and the observation credentials slice.
+- OT-10: `apply_certification` schema no longer advertises `answers` or `notes`.
+- OT-11: `compile_audit_packet` with a fired draw on an incomplete claim returns `passedApplicationIds: []`, records a `certification_fraud` violation and charges the 50,000¢ fine; a complete claim passes with no fine.
+- OT-02: reinstatement preserves dated records and `certificationRecordsComplete` stays true.
+- OT-11b: a lapsed suspension in `get_nmp_status` reports `certified` and `log_certification_record`.

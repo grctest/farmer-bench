@@ -94,3 +94,38 @@ Zero-caller prompt anchors: **0** (all five named helpers have live callers).
 - Runtime probes executed: 4 fixed-seed dispatcher probes + engine boundary
   probes, all exit 0
 - Findings: 1 High, 3 Medium, 1 Medium/Low, 2 Low, 1 Low/Medium, 1 Low wiring
+
+## Post-implementation verification (2026-12-31)
+
+Commands actually run after the fixes, with results:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/soil-lab-latency-farmer.test.ts` | **PASS** — 8 new regression tests cover F-01…F-09 |
+| `bun test tests/unit/engine/enh-nitrate-credit.test.ts tests/unit/engine/soil-test.test.ts` | **PASS** — 16 tests (settlement/decay/staleness updated) |
+| `bun test tests/unit/runner/soil-test.test.ts` | **PASS** — 5 tests |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "required mutation arguments"` | **PASS** |
+| `bun test tests/unit/zz-todo-v3-contracts.test.ts -t "property: dropping any required mutation argument"` | **PASS** |
+| `bunx biome check <touched files>` | **PASS (exit 0)** — only pre-existing shadow/optional-chain warnings |
+| `bun prompt_results/.../probe-01-sampling-turnaround.seed1.ts > ...seed1.post-fix.out` | **PASS (exit 0)** — `get_soil_report`/`get_soil_status` `fieldId` both `OK`; sampling credit 0 |
+| `bun prompt_results/.../probe-02-condition-noise.seed1.ts > ...seed1.post-fix.out` | **PASS (exit 0)** — condition noise and clean-vs-fertilized readings still differ |
+| `bun prompt_results/.../probe-03-credit-decision.seed1.ts > ...seed1.post-fix.out` | **PASS (exit 0)** — settlement reports `appliedKgHa`/`poolBeforeKgHa`/`poolAfterKgHa`, decayed `creditedKgHa` |
+| `bun prompt_results/.../probe-04-pending-and-scout.seed1.ts > ...seed1.post-fix.out` | **PASS (exit 0)** — pending `get_management_zones` has no pending rates; scout changes sampling conditions |
+| `bun run types` | **Environment-limited** — `tsc --noEmit` still running after 180 s and was killed per the narrow-check budget; no output emitted |
+| `lat check` | **Failed on 265 pre-existing broken links** across the repo; `grep` of the log showed no error for the changed `precision-agronomy.md`/`information-programs.md` links (new references `soilTestNitrateCreditForDecision`, `soilTestStaleness`, `SOIL_TEST_STALE_AFTER_DAYS` resolve) |
+
+### Additional seed-1 weather/state reachability scan
+
+- Seed-1 maximum 7-day precipitation: **87.9 mm** (run day 103), max daily
+  precipitation 61.5 mm (run day 178). `soilTestSamplingConditions` on day 102
+  produces `recent_heavy_rain`, and on day 178 produces `waterlogging` via the
+  new `availableWaterFraction` (1.0 after rain on a loam at field capacity).
+
+### Unrelated observed failures in the shared tree (not introduced by this work)
+
+- `tests/unit/runner/fertilizer-work-orders.test.ts` fails at its first
+  `order_input` call with `VALIDATION_ERROR` on a session whose clock is set to
+  day 365; our modified code is not on that path.
+- `tests/unit/runner/soil-nutrient-dispatcher.test.ts -t "MRTN nitrogen credits"`
+  fails on a pre-existing `nitrogenCredits.appliedToBand` expectation
+  (`true` vs expected `false`).

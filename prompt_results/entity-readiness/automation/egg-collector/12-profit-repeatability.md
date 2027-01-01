@@ -48,3 +48,14 @@ Crediting the collector with the full egg value gives ≈1,653,500 − 1,250,000
 
 source-verified (arithmetic derived from catalog constants and published rates; no runtime probe).
 
+## Post-remediation note (2026-12-30)
+
+Wear is now `100 / 365` condition points per working Night, so 365 working
+Nights cost one 200,000¢ annual-fee repair rather than ~730,000¢. Annual cash
+upkeep is ≈728,500¢ (200,000¢ maintenance + 200,000¢ wear + 328,500¢
+still-required hands). Even crediting the full ≈1,653,500¢/yr egg value, the
+3,200,000¢ capital pays back in ≈3.5 years, so the asset remains not viable in
+a single 365-day season; this is modeled pricing, not an engine defect.
+Verified wear-cycle arithmetic in
+`tests/unit/engine/egg-collector-readiness.test.ts` ("EC-F1").
+

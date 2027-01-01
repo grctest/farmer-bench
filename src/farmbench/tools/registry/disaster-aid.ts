@@ -7,13 +7,16 @@ import {
   DISASTER_AID_NOTICE_DAYS,
   DISASTER_AID_POOLS_CENTS,
   type DisasterAidKind,
+  disasterAidDedupeKey,
   evaluateDisasterAid,
   farmAcreageForAid,
   REQUIRED_AID_DOCUMENTS,
 } from '../../engine/disaster-aid.ts';
-import { insuranceForceMajeurePolicyText } from '../../engine/insurance-engine.ts';
+import {
+  cropPolicyActiveFor,
+  insuranceForceMajeurePolicyText,
+} from '../../engine/insurance-engine.ts';
 import { postLedgerEntry } from '../../engine/ledger.ts';
-import { cropPolicyActiveFor } from '../../engine/insurance-engine.ts';
 import { parseAcreageReportKey } from '../../engine/programs.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
@@ -21,7 +24,6 @@ import {
   numberArg,
   type OrderedToolDefinition,
   stringArg,
-  stringArgAny,
 } from '../registry-types.ts';
 
 // @lat: [[tool-plumbing#Tool plumbing#Machinery and operations tools]]
@@ -73,12 +75,7 @@ export function disasterProgramPrerequisites(
 }
 
 /** Stable per-event key that prevents duplicate disaster claims in one year. */
-export function disasterAidDedupeKey(
-  eventId: string,
-  yearIndex: number,
-): string {
-  return `disaster_aid:${encodeURIComponent(eventId)}:${yearIndex}`;
-}
+export { disasterAidDedupeKey };
 
 /** Shared disaster-aid tool entries constant used across registry construction. */
 export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
@@ -90,7 +87,23 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
       action: 'claim_disaster_aid',
       phase: 'M/A/E',
       description:
-        'Claim feed or grazing disaster aid linked to an active catalog event. The same prerequisites as apply_grant apply: a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance). The loss must be reported within 30 days with required documents; one claim per event and year; payment is a provisional per-acre amount with a 45-day lag.',
+        'Claim feed or grazing disaster aid linked to an active catalog event. The same prerequisites as apply_grant apply: a filed acreage report (file_acreage_report) and active crop insurance (enroll_insurance). The loss must be reported within 30 days with required documents; one farm-scoped claim per event and year; payment is a provisional per-acre amount with a 45-day lag.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          kind: { type: 'string', enum: [...DISASTER_AID_KINDS] },
+          eventId: { type: 'string' },
+          lossDay: { type: 'number' },
+          reportedDay: { type: 'number' },
+          acres: { type: 'number' },
+          filedDocuments: {
+            type: 'array',
+            items: { type: 'string' },
+          },
+          action: { type: 'string' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const kind = stringArg(input, 'kind');
@@ -102,14 +115,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const eventId = stringArg(input, 'eventId');
-        const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
-        const field =
-          fieldId.length === 0
-            ? undefined
-            : state.fields.find((candidate) => candidate.id === fieldId);
-        if (fieldId.length > 0 && field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
-        }
         const lossDay = numberArg(input, 'lossDay', 0);
         // The clock owns the report day; a caller value is echoed, never used.
         const reportedDay = state.clock.day;
@@ -138,15 +143,23 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const prerequisites = disasterProgramPrerequisites(state);
-        const verifiedLossDay = filing?.lossDay ?? lossDay;
-        const verifiedAcres = Math.min(
-          acres,
-          filing?.acres ?? Number.POSITIVE_INFINITY,
-          field?.acres ?? Number.POSITIVE_INFINITY,
-        );
-        const verifiedDocuments = filing?.documents ?? [
-          ...REQUIRED_AID_DOCUMENTS,
-        ];
+        const verifiedLossDay = filing.lossDay;
+        if (acres !== filing.acres) {
+          return {
+            state,
+            code: 'INVALID_ACRES',
+            data: {
+              kind: aidKind,
+              eventId,
+              filedAcres: filing.acres,
+              requestedAcres: acres,
+              reason:
+                'a claim must match the acres recorded on the state-backed filing',
+            },
+          };
+        }
+        const verifiedAcres = filing.acres;
+        const verifiedDocuments = filing.documents;
         const ignoredArgs = [
           ...(input['reportedDay'] === undefined ? [] : ['reportedDay']),
           ...(input['lossDay'] !== undefined && lossDay !== verifiedLossDay
@@ -175,7 +188,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               reportedDay,
               acres: verifiedAcres,
               maxAcres: farmAcreageForAid(state),
-              fieldId: fieldId.length === 0 ? undefined : fieldId,
               filedDocuments: verifiedDocuments,
               requiredDocuments,
             },
@@ -196,7 +208,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 kind: aidKind,
                 eventId,
-                fieldId: fieldId.length === 0 ? null : fieldId,
                 reason:
                   'a state-backed loss filing is required before claiming aid',
                 enablingTool: 'file_disaster_aid_documents',
@@ -210,9 +221,8 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 kind: aidKind,
                 eventId,
-                fieldId: fieldId.length === 0 ? null : fieldId,
                 reason:
-                  'prior recoveries exhaust the cap for this event, field and year',
+                  'prior recoveries exhaust the cap for this event and year',
                 recoveryCapCents: decision.recoveryCapCents ?? 0,
                 priorRecoveryCents: decision.priorRecoveryCents ?? 0,
               },
@@ -242,7 +252,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               kind: aidKind,
               eventId,
-              fieldId: fieldId.length === 0 ? null : fieldId,
               missing: prerequisites,
               enablingTool: prerequisites[0]?.enablingTool,
             },
@@ -254,7 +263,7 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           return {
             state,
             code: 'ALREADY_FILED',
-            data: { dedupeKey, kind: aidKind, eventId, fieldId },
+            data: { dedupeKey, kind: aidKind, eventId },
           };
         }
         const ledger = postLedgerEntry(
@@ -313,7 +322,6 @@ export const disasterAidToolEntries: readonly OrderedToolDefinition[] = [
           data: {
             kind: aidKind,
             eventId,
-            fieldId: fieldId.length === 0 ? null : fieldId,
             dedupeKey,
             acres: verifiedAcres,
             lossDay: verifiedLossDay,

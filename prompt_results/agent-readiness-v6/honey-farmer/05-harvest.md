@@ -1,5 +1,7 @@
 # 5. Harvest
 
+> **Remediation status (2026-12-31): fully functional.** Measured moisture/purity persist and clear on a full harvest (HNY-10), the storage ceiling is cumulative (HNY-16), and the description advertises the Evening requirement (HNY-17). The text below is the original 2026-12-28 audit snapshot.
+
 **Stage verdict: predominantly functional** — Evening `harvest` mints the saleable `honey_extracted`
 lb lot with capacity, contract, withdrawal, labour, grade and hold gates and balanced postings; the
 advisory `extraction`/`extraction_plan` is read-only (does not book labour or reduce honey — the

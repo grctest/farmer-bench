@@ -95,3 +95,27 @@ Severity scale: Critical / High / Medium / Low. Each finding names an exact sour
 
 - Prior report contents were replaced; every row above was re-derived from the current tree.
 - No runtime probe was executed, so these findings are source-verified, not runtime-confirmed.
+
+---
+
+## Implementation status (2026-12-30)
+
+All open findings were implemented and verified with targeted tests in
+`tests/unit/entity-readiness/animals-sheep.test.ts` (35 tests, all passing).
+
+| Id | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| SH-01 | Medium | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts#livestockGuide` (new sheep prerequisites branch), description of `get_livestock_guide` | `bun test tests/unit/entity-readiness/animals-sheep.test.ts` — `SH-01/SH-04 pre-purchase guide > positive` asserts sheep prerequisites and no `dairy_cow`/`milking_parlor`; `negative` asserts dairy/swine keep their own text |
+| SH-02 | High | Verified still resolved (no code change) | `src/farmbench/engine/observe-alerts.ts` pre-feed alert path unchanged | Existing sheep tests `SH-06 pre-feed copper observation` positive/negative pass |
+| SH-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` `environmentalReadinessAlerts` and `domainObservationAlerts` sheep branch; `shearReliefActive` import | `SH-03 forward heat-window advisory > positive` asserts unshorn flock on a seeded hot day emits `herd:heat_window:H-SHEEP` with `enablingTool: shear_wool`; `negative` asserts a shorn flock names shelter and a cool day emits no alert |
+| SH-04 | Medium | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts#livestockGuide` new `siting` block (`housingCapHead`, `paddockRestDays`, `residualMinCm`, `shearReliefDays`, `worstCase`) | Same `SH-01/SH-04` positive test asserts cap 80, rest 21 d, residual 8 cm, and `shear_wool` in worstCase; negative out-of-range purchase tests unchanged |
+| SH-05 | Low | Implemented (already present in tree) and verified | `src/farmbench/engine/animal-enterprises.ts#WOOL_KG_PER_HEAD` now derives from `WOOL_LB_PER_SHEEP_SHEARING * KG_PER_LB` (8 lb ≈ 3.63 kg) | New `SH-05 wool unit authority > positive` pins `WOOL_KG_PER_HEAD === 8 * KG_PER_LB`; `enh-sheep-shear.test.ts` re-run covers `ALREADY_SHEARED` |
+| SH-06 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS` adds `fec_test`, `drench`, `housing_check`, `programme_status`, `shear`; `LIVESTOCK_ACTION_HANDLERS.shear` delegates to `shearWool`; `livestock.ts` description documents sheep actions and shear | `SH-06 advertised parasite actions > positive` asserts drench/fec_test are advertised and dispatch; new `shear` test asserts one clip and `ALREADY_SHEARED` on replay; `negative` asserts non-sheep aliases still reject |
+| SH-07 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts#DIRECT_LIVESTOCK_CHORE_ACTIONS` adds `fec_test`, `famacha_score`, `drench`, `tag_id`, `scrapie_tag`, `shear`; `chargeDirectChore` uses `canonicalAction` | `SH-07 direct chore allowance > positive` asserts the 9th FEC test reports `directCharge: true` and `overtimeCents > 0`; `negative` asserts a repeated `scrapie_tag` returns `PRECONDITION_FAILED` and is not charged |
+| SH-08 | Low | Implemented and verified | `src/farmbench/engine/livestock-cohorts.ts#cullClassForHerd` sheep branch reads `SPECIES_GROWTH_CURVES['sheep']?.lifespanDays ?? 2190` | `SH-08 sheep lifespan from the curve > positive` temporarily mutates the curve lifespan to 1000 and asserts cull at 1000 d / prime at 999 d; `negative` asserts a low-condition ewe culls independent of age |
+
+Intentional behavior changes:
+- The sheep heat-window alert fires at the tick's published intake onset (`HEAT_BANDS.intakeOnsetC = 28 °C`), matching the existing all-species loop, rather than the audit's illustrative 32 °C threshold.
+- `manage_livestock` now advertises (and accepts directly) the parasite actions `fec_test`, `drench`, `housing_check`, `programme_status`; previously only the sheep alias `famacha_score` reached `fec_test`.
+- The sheep guide payload gains an optional `siting` block.
+

@@ -454,7 +454,9 @@ describe('RC150-009 used purchases mint the engine sale-quote basis', () => {
     );
     expect(minted).toBeDefined();
     if (minted === undefined) return;
-    expect(minted.resaleValueCents).toBe(machineSaleQuoteCents(minted));
+    expect(minted.resaleValueCents).toBe(
+      machineSaleQuoteCents(minted, state.clock),
+    );
     expect(minted.resaleValueCents).toBeLessThan(3_675_000 * 0.58);
   });
 

@@ -5,8 +5,13 @@ import {
   applyDigestate,
   buildDigester,
   convertFieldToEnergy,
+  DIGESTER_CAPITAL_CENTS,
+  DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+  DIVERSIFIED_DECOMMISSION_SHARE,
+  DIVERSIFIED_RESALE_SHARE,
   digesterNavDeltaCents,
   diversifiedDisposalProceedsCents,
+  ENERGY_SETTLEMENT_DAYS,
   energyConversionQuote,
   settleBiogasRevenue,
   settleEnergyContracts,
@@ -72,13 +77,19 @@ function asResult(value: unknown): LooseResult {
 }
 
 describe('P0 energy integrity', () => {
-  test('a staged conversion is affordable at seed-1 cash and quotes diagnostics', () => {
+  test('a conversion is whole-field and quotes the per-acre diagnostics', () => {
     const base = buildStartingState(catalog);
     const fieldId = openField(base);
+    const fieldAcres =
+      base.fields.find((field) => field.id === fieldId)?.acres ?? 0;
     const quote = energyConversionQuote(base, fieldId, 'solar', 1);
-    expect(quote.acres).toBe(1);
-    expect(quote.capitalCents).toBe(900_000);
-    expect(quote.affordable).toBe(true);
+    expect(quote.acres).toBe(fieldAcres);
+    expect(quote.requestedAcres).toBe(1);
+    expect(quote.capitalCents).toBe(fieldAcres * 900_000);
+    expect(quote.affordable).toBe(false);
+    expect(quote.minStageAcres).toBe(1);
+    expect(quote.minCapitalCents).toBe(900_000);
+    expect(quote.affordableAcres).toBeGreaterThanOrEqual(1);
 
     const full = convertFieldToEnergy(base, fieldId, 'solar', base.clock);
     expect(full.ok).toBe(false);
@@ -88,13 +99,37 @@ describe('P0 energy integrity', () => {
     );
     expect(asResult(full).data?.['minStageAcres']).toBe(1);
 
-    const staged = convertFieldToEnergy(base, fieldId, 'solar', base.clock, 1);
-    expect(staged.ok).toBe(true);
-    if (!staged.ok) return;
-    expect(staged.state.finance.cashCents).toBe(
-      base.finance.cashCents - 900_000,
+    const ledger = postLedgerEntry(base.ledger, base.clock, 'test funding', [
+      { accountId: 'cash', direction: 'debit', amountCents: 100_000_000 },
+      {
+        accountId: 'owner_equity',
+        direction: 'credit',
+        amountCents: 100_000_000,
+      },
+    ]);
+    const funded: FarmState = {
+      ...base,
+      ledger,
+      finance: {
+        ...base.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
+    };
+    const converted = convertFieldToEnergy(
+      funded,
+      fieldId,
+      'solar',
+      funded.clock,
+      1,
     );
-    assertLedgerBalanced(staged.state.ledger);
+    expect(converted.ok).toBe(true);
+    if (!converted.ok) return;
+    expect(converted.data?.['acres']).toBe(fieldAcres);
+    expect(converted.data?.['staged']).toBe(false);
+    expect(converted.state.finance.cashCents).toBe(
+      funded.finance.cashCents - fieldAcres * 900_000,
+    );
+    assertLedgerBalanced(converted.state.ledger);
   });
 
   test('wind generation follows the weather-derived multiplier into cash', () => {
@@ -203,7 +238,30 @@ describe('P0 energy integrity', () => {
 
   test('retiring an energy site pays the decommission liability from cash', async () => {
     const run = await createRun({ seed: 'p0-decommission' });
-    const session = createSession(run);
+    const ledger = postLedgerEntry(
+      run.state.ledger,
+      run.state.clock,
+      'test funding',
+      [
+        { accountId: 'cash', direction: 'debit', amountCents: 100_000_000 },
+        {
+          accountId: 'owner_equity',
+          direction: 'credit',
+          amountCents: 100_000_000,
+        },
+      ],
+    );
+    const session = createSession({
+      ...run,
+      state: {
+        ...run.state,
+        ledger,
+        finance: {
+          ...run.state.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      },
+    });
     const fieldId = openField(session.run.state);
     const converted = await invokeTool(session, 'convert_field_to_energy', {
       fieldId,
@@ -233,16 +291,28 @@ describe('P0 biogas integrity', () => {
     const rich = {
       ...base,
       finance: { ...base.finance, cashCents: 100_000_000 },
-      livestock: base.livestock.map((herd) => ({ ...herd, head: 150 })),
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        head: 150,
+        manureKg: 150 * DIGESTER_FEEDSTOCK_KG_PER_HEAD_PER_SEASON,
+      })),
     };
     const built = buildDigester(rich, rich.clock);
     expect(built.ok).toBe(true);
     if (!built.ok) return;
-    expect(digesterNavDeltaCents()).toBeGreaterThanOrEqual(0);
+    expect(digesterNavDeltaCents()).toBe(
+      Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_RESALE_SHARE) -
+        DIGESTER_CAPITAL_CENTS -
+        Math.round(DIGESTER_CAPITAL_CENTS * DIVERSIFIED_DECOMMISSION_SHARE),
+    );
     expect(built.data?.['navDeltaCents']).toBe(digesterNavDeltaCents());
 
     const fieldId = openField(built.state);
-    const settled = settleBiogasRevenue(built.state, built.state.clock);
+    const dueClock = {
+      ...built.state.clock,
+      day: ENERGY_SETTLEMENT_DAYS,
+    };
+    const settled = settleBiogasRevenue(built.state, dueClock);
     expect(settled.ok).toBe(true);
     if (!settled.ok) return;
     const first = applyDigestate(settled.state, fieldId, built.state.clock);
@@ -329,7 +399,7 @@ describe('P0 ecosystem-credit integrity', () => {
     }
   });
 
-  test('a permanence clawback lowers buyer standing', async () => {
+  test('a permanence clawback lowers ecosystem registry standing', async () => {
     const run = await createRun({ seed: 'p0-clawback' });
     const seasonProgram = ecosystemShortTermProgram(program);
     const verified = verifyEcosystemCredits({
@@ -350,7 +420,9 @@ describe('P0 ecosystem-credit integrity', () => {
     });
     (run as unknown as { state: FarmState }).state = {
       ...run.state,
-      ecosystemMarkets: { records: [verified] },
+      ecosystemMarkets: {
+        records: [{ ...verified, settledYearIndex: 0, settledDay: 200 }],
+      },
     };
     const session = createSession(run);
     const result = await invokeTool(session, 'cancel_ecosystem_enrollment', {
@@ -358,9 +430,16 @@ describe('P0 ecosystem-credit integrity', () => {
     });
     expect(result.code).toBe('OK');
     expect(asResult(result).data?.['clawbackCents']).toBeGreaterThan(0);
-    expect(asResult(result).data?.['buyerStandingAfter']).toBeLessThan(
-      asResult(result).data?.['buyerStandingBefore'] as number,
+    expect(
+      asResult(result).data?.['ecosystemRegistryStandingAfter'],
+    ).toBeLessThan(
+      asResult(result).data?.['ecosystemRegistryStandingBefore'] as number,
     );
+    // The clawback must not dent processor buyer standing: that score prices
+    // grain sales and is unrelated to an ecosystem-registry consequence.
+    expect(
+      session.run.state.reputation?.counterparties['processor']?.score,
+    ).toBe(50);
     assertLedgerBalanced(session.run.state.ledger);
   });
 });

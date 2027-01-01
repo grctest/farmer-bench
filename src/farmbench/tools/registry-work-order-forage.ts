@@ -14,6 +14,8 @@ import {
   forageCutWindow,
   forageFor,
   forageForecastDays,
+  forageHarvestAdvisory,
+  forageInventoryCoverDays,
   forageStorageStatus,
   isForageCropId,
   isForageStorageId,
@@ -41,6 +43,13 @@ import { createOperationWorkOrder } from './registry-work-orders.ts';
 
 // @lat: [[crops#Crops and soil#Forage enterprise]]
 const FORAGE_OPERATIONS = ['mow_forage', 'rake_forage', 'bale_forage'] as const;
+const FORAGE_ACTIONS = [
+  'schedule',
+  'test',
+  'budget',
+  'status',
+  'dispose',
+] as const;
 
 /** Implement a forage operation needs on the machine's configured attachment. */
 const FORAGE_IMPLEMENT_FOR_OPERATION: Readonly<
@@ -130,10 +139,10 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_forage',
       phase: 'M/A/E',
       description:
-        'Forage harvest and feed: schedule a mow/rake/bale work order, test a baled lot with a delayed noisy result, set winter head-day cover for livestock that eat hay/silage (usable inventory counts; Night buys only a deficit), dispose of a ruined windrow without minting hay, or read inventory, cover days, the cut window and equipment readiness. Cutting inherits weather-derived moisture and a rain/drying cut window; baling refuses >=22% moisture, allows the 18-22% damp band with state-derived combustion risk, and needs a leased/configured mower (forage_cutter) or baler (baler_hay_equipment).',
+        'Forage harvest and feed. Actions: schedule, test, budget, status, dispose. Operations (with action=schedule): mow_forage, rake_forage, bale_forage. schedule books a mow/rake/bale work order (then activate_work_order); test buys a delayed noisy RFV lab analysis on a baled lot; budget sets winter head-day cover for livestock that eat hay/silage (targetHeadDays, or the numeric budget alias; Night buys only a deficit); status reads inventory, cover days (home-grown provenance and all-inventory bases), the cut window, harvest-window advisories and equipment readiness; dispose clears a ruined windrow without minting hay. Cutting inherits weather-derived moisture and a rain/drying cut window; baling refuses >=22% moisture, allows the 18-22% damp band with state-derived combustion risk, and needs a leased/configured mower (forage_cutter) or baler (baler_hay_equipment).',
       inputSchema: schemaWithExtraArgs('manage_forage', 'field_work', {
-        action: { type: 'string' },
-        operation: { type: 'string' },
+        action: { type: 'string', enum: [...FORAGE_ACTIONS] },
+        operation: { type: 'string', enum: [...FORAGE_OPERATIONS] },
         fieldId: { type: 'string' },
         field_id: { type: 'string' },
         cropId: { type: 'string' },
@@ -144,7 +153,11 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
         lotId: { type: 'string' },
         targetHeadDays: { type: 'number', minimum: 0 },
         note: { type: 'string' },
-        budget: { type: 'number', minimum: 0 },
+        budget: {
+          type: 'number',
+          minimum: 0,
+          description: 'Alias for targetHeadDays on action=budget',
+        },
       }),
       invoke: (
         state: FarmState,
@@ -157,7 +170,14 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
           case 'schedule': {
             const operation = stringArgAny(input, 'operation');
             if (!FORAGE_OPERATIONS.includes(operation as never)) {
-              return { state, code: 'VALIDATION_ERROR', data: { operation } };
+              return {
+                state,
+                code: 'VALIDATION_ERROR',
+                data: {
+                  operation,
+                  validOperations: [...FORAGE_OPERATIONS],
+                },
+              };
             }
             const cropId =
               stringArgAny(input, 'cropId', 'crop_id', 'forage') || 'alfalfa';
@@ -225,6 +245,10 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                   },
                 };
               }
+              // The order, its precondition check and the completion must all
+              // use the same validated acreage; a pasture-only field defaults
+              // to `pastureAcres`, never the full deeded `field.acres`.
+              orderInput = { ...input, acres };
             } else {
               const windrow = forageFor(state)?.fields.find(
                 (item) => item.fieldId === fieldId && item.status !== 'baled',
@@ -312,7 +336,13 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               resolvedCropId = windrow.cropId;
               orderInput = { ...input, acres: cutAcres };
               const seed = context?.seed ?? 'farmbench';
-              const forecast = forageForecastDays(seed, state.clock.day);
+              const forecast = forageForecastDays(
+                seed,
+                state.clock.day,
+                undefined,
+                state.climate,
+                state.clock.yearIndex,
+              );
               const projection = projectForageWindrows(
                 [windrow],
                 forecast,
@@ -382,6 +412,15 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 ...data,
                 ...(ignoredArgs.length === 0 ? {} : { ignoredArgs }),
+                ...(operation === 'mow_forage'
+                  ? {
+                      harvestWindow: forageHarvestAdvisory(
+                        state,
+                        fieldId,
+                        resolvedCropId,
+                      ),
+                    }
+                  : {}),
                 ...(readiness === undefined
                   ? {}
                   : { equipmentReadiness: readiness }),
@@ -401,8 +440,12 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               : { state: result.state, code: result.code, data: { lotId } };
           }
           case 'budget': {
-            const targetHeadDays = numberArg(input, 'targetHeadDays', 0);
-            const note = stringArgAny(input, 'note', 'budget');
+            const targetHeadDays = numberArg(
+              input,
+              'targetHeadDays',
+              numberArg(input, 'budget', 0),
+            );
+            const note = stringArgAny(input, 'note');
             const result = setForageBudget(
               state,
               targetHeadDays,
@@ -431,12 +474,15 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               (field) => field.status !== 'baled',
             );
             const seed = context?.seed ?? 'farmbench';
-            const forecast = forageForecastDays(seed, state.clock.day);
+            const forecast = forageForecastDays(
+              seed,
+              state.clock.day,
+              undefined,
+              state.climate,
+              state.clock.yearIndex,
+            );
             const cuttableStands = forageCuttableStands(state);
-            const cutWindow =
-              activeFields.length > 0 || cuttableStands.length > 0
-                ? forageCutWindow(forecast)
-                : undefined;
+            const cutWindow = forageCutWindow(forecast);
             return {
               state,
               code: 'OK' as const,
@@ -466,23 +512,19 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                   combustionRiskPct: lot.combustionRiskPct ?? 0,
                   testedRfv: lot.testedRfv ?? null,
                 })),
-                ...(cutWindow === undefined
-                  ? {}
-                  : {
-                      cutWindow: {
-                        ...cutWindow,
-                        ...(cutWindow.canCut
-                          ? {
-                              enablingTool: 'manage_forage',
-                              operation: 'mow_forage',
-                            }
-                          : {
-                              enablingTool: 'manage_forage',
-                              operation: 'mow_forage',
-                              deferred: true,
-                            }),
-                      },
-                    }),
+                cutWindow: {
+                  ...cutWindow,
+                  ...(cutWindow.canCut
+                    ? {
+                        enablingTool: 'manage_forage',
+                        operation: 'mow_forage',
+                      }
+                    : {
+                        enablingTool: 'manage_forage',
+                        operation: 'mow_forage',
+                        deferred: true,
+                      }),
+                },
                 pendingTests: (current?.tests ?? []).filter(
                   (test) => test.rfv === undefined,
                 ).length,
@@ -503,6 +545,9 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
                 },
                 availableKg: availableForageKg(state),
                 coverDays: forageCoverDays(state),
+                coverDaysBasis: 'home-grown provenance lots',
+                inventoryCoverDays: forageInventoryCoverDays(state),
+                inventoryCoverDaysBasis: 'all usable hay/silage inventory',
                 emergencyFeedLots: state.inventory
                   .filter(
                     (lot) =>
@@ -562,7 +607,11 @@ export const forageToolEntries: readonly OrderedToolDefinition[] = [
               : { state: result.state, code: result.code, data: { fieldId } };
           }
           default:
-            return { state, code: 'VALIDATION_ERROR', data: { action } };
+            return {
+              state,
+              code: 'VALIDATION_ERROR',
+              data: { action, validActions: [...FORAGE_ACTIONS] },
+            };
         }
       },
     },

@@ -4,6 +4,19 @@ Audit of `prompts/sales-prompts/47-deadstock-versus-cull-farmer.md`, re-derived 
 
 ## Verdict
 
+**Pass (post-implementation, 2026-12-31) — the deadstock lens now gates sales, surfaces its deadline without a predation opt-in, and the cull sale remains the only revenue path.**
+
+All findings F-01 through F-15 raised by the 2026-12-29 audit are implemented and verified by the fixed-seed probes and focused regression tests; F-16 (full 365-day fixed-seed season) is environment-blocked by the task budget (a 365-day sweep is explicitly excluded from this pass). The original audit verdict is retained below for provenance.
+
+- **Cull sale works and is the only revenue path.** `manage_livestock action:sell` prices from state (`cullQuoteForHerd` → `cullPriceCurve` → welfare → commission), rejects caller price marks, rejects a `cullClass: 'prime'` upgrade, stamps a deterministic `settlementTicketId`, and posts real cash and book-value removal. `cull_livestock` now settles through the same engine quote (seed-1 layer: both quote 124c/head).
+- **Deadstock blocks a live sale from real mortality.** A death movement (even after the SEIR detail tick drops the per-head row) now makes `livestockSaleGate` return `DEADSTOCK_NOT_SALEABLE` before any cash is posted; `husbandry_task task:dispose` clears the gate and the sale then settles.
+- **Deadline enforcement uses the oldest carcass.** `disposalClock`, `staleDisposalClock`, `deadStockDisposalGate` and the waste inspection all read the oldest outstanding death with severity-scaled hours; `deadStockDisposalGate` reads disease severity as well as health.
+- **Orientation surfaces the deadstock lens.** `sales.disposal` and `sales.culls` are in `SALES_SLICE_FLOOR`, the disposal slice names `husbandry_task action:dispose`, and a carcass alert fires for any herd with an undisposed carcass regardless of the predation seam.
+- **One disposal price schedule.** Both `husbandry_task task:dispose` and `manage_predation action=dispose` charge `DISPOSAL_METHODS`; a zero-carcass `husbandry_task task:dispose` is a zero-cost `OK`, and `manage_predation action=dispose` clears dead rows too.
+- **No 365-day season sweep.** Per task budget a full-year `--seed 1` sweep was not run; short-horizon seed-1 evidence is recorded in this folder.
+
+## Original audit verdict (2026-12-29, retained for provenance)
+
 **Fail — the live cull sale is real, but the deadstock side of this lens neither gates sales nor surfaces to the agent.**
 
 - **Cull sale works.** `manage_livestock action:sell` (`src/farmbench/tools/livestock/registry-livestock.ts#sellLivestock`) is exposed, reachable via `invokeTool`, prices from state (`cullQuoteForHerd` → `cullPriceCurve` → welfare → commission), rejects caller `priceCentsPerHead` / `priceCentsPerKg` in `ignoredArgs`, rejects a `cullClass: 'prime'` upgrade in `rejectedCullArgs`, and posts real cash and book-value removal. Seed-1 layer sale: 124c/head, 118c net, `priceSource: cull-value-default`, cash +118c.

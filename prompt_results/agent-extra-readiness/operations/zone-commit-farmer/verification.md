@@ -133,3 +133,43 @@ non-decision; no dead helper was found in this lens.
   live two-zone commit.
 - Findings recorded: 3 (1 medium, 2 low) plus 1 informational seam.
 - Verdict: pass with minor observability defects.
+
+## Post-fix verification (2026-12-31)
+
+Commands run against the fixed tree (narrow checks only):
+
+```sh
+bun test tests/unit/engine/work-orders-zones.test.ts
+bun test tests/unit/w3-read-tools.test.ts -t "get_field_status"
+bun test tests/unit/engine/enh-slice-19b.test.ts
+bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-engine.seed1.ts
+bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-live.seed1.ts
+bun prompt_results/agent-extra-readiness/operations/zone-commit-farmer/probes/probe-zone-commit-observe.seed1.ts
+bunx biome check src/farmbench/engine/observe.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/realism/zone-observation.ts src/farmbench/engine/scheduler/index.ts src/farmbench/tools/registry/observability.ts tests/unit/engine/work-orders-zones.test.ts
+lat check
+```
+
+Results:
+
+- `tests/unit/engine/work-orders-zones.test.ts`: **27 pass, 0 fail** (includes
+  the three new observation/commit regression tests).
+- `tests/unit/w3-read-tools.test.ts -t "get_field_status"`: **1 pass, 0 fail**.
+- `tests/unit/engine/enh-slice-19b.test.ts`: **9 pass, 1 fail** — the
+  pre-existing `mask fallback reasons > an unsupported cellM` test trips
+  `assertCoverageInvariants` on `cellM: 2` in `work-orders.ts`; unrelated to
+  this report's findings and untouched by these changes.
+- `probe-zone-commit-engine.seed1.ts`: partial refusal, idempotent replay,
+  exact composition, lime pH and final-zone `stone_pick` all match the audit.
+- `probe-zone-commit-live.seed1.ts`: two zones commit once, `weedSeedbank`
+  composes to `0.17587`, `phosphorusStratification` to `0.14`, notices are
+  `WO-001 zone Z-01 complete` / `Z-02 complete`; the orientation block now
+  reports `residueKgHaPresent: true` and
+  `phosphorusStratificationPresent: true`.
+- `probe-zone-commit-observe.seed1.ts`: field readout
+  `residueKgHa: 707.11`, `phosphorusStratification: 0.16733…`,
+  `soilMemoryMultiplier: 0.9254`; work order
+  `committedZones: ["Z-01"]`.
+- `bunx biome check`: no errors on the changed lines (pre-existing repo
+  warnings remain in the large observation files).
+- `lat check`: no new broken links from the edited `lat.md` sections; the repo
+  still reports 301 pre-existing errors elsewhere.

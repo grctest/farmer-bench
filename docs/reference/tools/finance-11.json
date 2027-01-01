@@ -1,194 +1,133 @@
 [
   {
-    "name": "defer_upkeep",
-    "description": "Defer an upkeep ledger item by id, or book a new deferred item from its category/hours/cost definition. Consumes upkeep.ts maths read-only.",
+    "name": "join_coop",
+    "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
     "domain": "finance",
-    "action": "defer_upkeep",
+    "action": "join_coop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "defer_upkeepInput",
-      "description": "Defer an upkeep ledger item by id, or book a new deferred item from its category/hours/cost definition. Consumes upkeep.ts maths read-only.",
+      "title": "join_coopInput",
+      "description": "Buy one co-op membership share and join the patronage pool; equity enters NAV at the published haircut.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
-        },
-        "advisoryOnly": {
-          "type": "boolean"
-        },
-        "airflowHours": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "bookCents": {
+        "bonusSharePct": {
           "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "category": {
-          "not": {
-            "type": "null"
-          }
         },
         "colony_id": {
-          "type": "string"
-        },
-        "consequence": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "consequenceIfDeferred": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
-        },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "debtPoints": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "dueEndDay": {
-          "type": "number"
-        },
-        "dueStartDay": {
-          "type": "number"
-        },
-        "exchangeRatePerHour": {
-          "type": "number"
-        },
-        "exposureHours": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
+        "haircutPct": {
+          "type": "number"
+        },
         "herd_id": {
-          "type": "string"
-        },
-        "hours": {
-          "type": "number"
-        },
-        "hours_to_incorporation": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
-        },
-        "item": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "item_id": {
-          "type": "string"
-        },
-        "kind": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
-        },
-        "materialsCostCents": {
-          "type": "number"
-        },
-        "offFarmHours": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
-        },
-        "owner_hours": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
+        "shares": {
+          "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
-        "transportHours": {
-          "type": "number"
-        },
         "verb": {
-          "type": "string"
-        },
-        "wage_cents_per_hour": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -197,7 +136,7 @@
       }
     },
     "outputSchema": {
-      "title": "defer_upkeepOutput",
+      "title": "join_coopOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -221,44 +160,126 @@
     }
   },
   {
-    "name": "get_balance_sheet",
-    "description": "Return the canonical balance-sheet reconciliation, per-account trial balance, and persisted period-close status from the ledger.",
+    "name": "file_acreage_report",
+    "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
     "domain": "finance",
-    "action": "get_balance_sheet",
-    "phase": "*",
+    "action": "file_acreage_report",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_balance_sheetInput",
-      "description": "Return the canonical balance-sheet reconciliation, per-account trial balance, and persisted period-close status from the ledger.",
+      "title": "file_acreage_reportInput",
+      "description": "File the per-crop acreage report directly, including from a lease-only farm. Re-filing the same year and acreage is idempotent.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "days": {
+        "acres": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "benchmarkRevenueCentsPerAcre": {
           "type": "number"
+        },
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "certificateOnFile": {
+          "type": "boolean"
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "dose_ml_per_head": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "filed_acres": {
+          "type": "integer",
+          "minimum": 0
         },
         "fromDay": {
           "type": "number"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
+        "fuelLitresPerBu": {
+          "type": "number"
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
         },
-        "toDay": {
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateLbPerAc": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year": {
           "type": "number"
         },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
+          "type": "number"
         },
         "dry_run": {
           "type": "boolean",
@@ -267,7 +288,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_balance_sheetOutput",
+      "title": "file_acreage_reportOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -291,46 +312,228 @@
     }
   },
   {
-    "name": "get_upkeep",
-    "description": "Return upkeep reserve estimate and the debt ledger with a vs-clean comparison.",
+    "name": "coop_capital_call",
+    "description": "Settle an outstanding co-op capital call as cash into co-op equity, or defer it seven days with defer:true (bounded by the published deferral cap and persisted per call id). A scheduled call item must already exist (engine issue or schedule_coop_capital_call); caller callPct and date arguments are ignored and reported in ignoredArgs.",
     "domain": "finance",
-    "action": "get_upkeep",
-    "phase": "*",
+    "action": "coop_capital_call",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_upkeepInput",
-      "description": "Return upkeep reserve estimate and the debt ledger with a vs-clean comparison.",
+      "title": "coop_capital_callInput",
+      "description": "Settle an outstanding co-op capital call as cash into co-op equity, or defer it seven days with defer:true (bounded by the published deferral cap and persisted per call id). A scheduled call item must already exist (engine issue or schedule_coop_capital_call); caller callPct and date arguments are ignored and reported in ignoredArgs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "action": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "call": {
+          "type": "number"
+        },
+        "callPct": {
+          "type": "number"
+        },
+        "call_pct": {
+          "type": "number"
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "defer": {
+          "type": "boolean"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
           "type": "number"
         },
         "from_day": {
           "type": "number"
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "toDay": {
+          "type": "number"
         },
         "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yearIndex": {
           "type": "number"
         },
         "year_index": {
           "type": "number"
         },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "type": "number"
         },
         "dry_run": {
           "type": "boolean",
@@ -339,7 +542,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_upkeepOutput",
+      "title": "coop_capital_callOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -363,43 +566,96 @@
     }
   },
   {
-    "name": "complete_upkeep",
-    "description": "Complete a deferred upkeep item, clearing its debt clock and posting the real labour and materials cost to the ledger.",
+    "name": "schedule_coop_capital_call",
+    "description": "Schedule the engine-derived co-op capital call for Night settlement. Caller callPct and due-date arguments are ignored and reported in ignoredArgs; the call is a known payable in get_upcoming_obligations.",
     "domain": "finance",
-    "action": "complete_upkeep",
+    "action": "schedule_coop_capital_call",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "complete_upkeepInput",
-      "description": "Complete a deferred upkeep item, clearing its debt clock and posting the real labour and materials cost to the ledger.",
+      "title": "schedule_coop_capital_callInput",
+      "description": "Schedule the engine-derived co-op capital call for Night settlement. Caller callPct and due-date arguments are ignored and reported in ignoredArgs; the call is a known payable in get_upcoming_obligations.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "costCents": {
-          "type": "number",
-          "readOnly": true
-        },
-        "debtCents": {
+        "bonusSharePct": {
           "type": "number"
         },
-        "evidenceComplete": {
-          "not": {
-            "type": "null"
-          }
+        "call": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "item": {
-          "not": {
-            "type": "null"
-          }
+        "callPct": {
+          "type": "number"
         },
-        "item_id": {
-          "type": "string"
+        "cropLoadPct": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "dueDay": {
+          "type": "number"
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "floralPurityPct": {
+          "type": "number"
+        },
+        "haircutPct": {
+          "type": "number"
+        },
+        "humidityPct": {
+          "type": "number"
+        },
+        "incorporated_within_24h_same_date": {
+          "type": "boolean"
+        },
+        "maturityMoisturePct": {
+          "type": "number"
+        },
+        "moisturePct": {
+          "type": "number"
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "relativeHumidityPct": {
+          "type": "number"
+        },
+        "reportedDay": {
+          "type": "number"
+        },
+        "reversal_pct": {
+          "type": "number"
+        },
+        "schedulePickup": {
+          "type": "boolean"
+        },
+        "shadePct": {
+          "type": "number"
+        },
+        "shrinkPct": {
+          "type": "number"
+        },
+        "smokeTaintPct": {
+          "type": "number"
+        },
+        "targetHumidityPct": {
+          "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -408,7 +664,7 @@
       }
     },
     "outputSchema": {
-      "title": "complete_upkeepOutput",
+      "title": "schedule_coop_capital_callOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -432,143 +688,244 @@
     }
   },
   {
-    "name": "get_upcoming_obligations",
-    "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
+    "name": "record_coop_failure",
+    "description": "Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.",
     "domain": "finance",
-    "action": "get_obligations",
-    "phase": "*",
+    "action": "record_coop_failure",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_upcoming_obligationsInput",
-      "description": "Return known cash payables inside an N-day horizon (default 30): scheduled contractor/lease/co-op payments, recorded obligations, term-loan balances, crop and non-crop premiums, lease rent, wages payable and property-tax installments. Receivables, prepaid deliveries and parked limit orders are excluded.",
+      "title": "record_coop_failureInput",
+      "description": "Record a co-op failure event for the current crop year. The Night sweep settles it by writing co-op equity down to zero and clearing the stale coop_equity ledger asset, filing a loss notice.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "horizon_days": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
+        "action": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_upcoming_obligationsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
+        "assetClass": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "code": {
-          "type": "string"
+        "assetId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "data": {},
-        "stateHash": {
-          "type": "string"
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "navCents": {
+        "cropLoadPct": {
           "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "project_cash_flow",
-    "description": "Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is \"payables_only\" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.",
-    "domain": "finance",
-    "action": "project_cash_flow",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "project_cash_flowInput",
-      "description": "Project the cash balance over an N-day horizon (default 30) on a payables-only basis: known payables due, cash on hand and projected shortfall. Receivables and scheduled income are not modeled; basis is \"payables_only\" and the ledger leg is historical, not a forecast. Use before committing to new spending when the observation warns of a payable wall.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "horizon_days": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 365
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "project_cash_flowOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_cash_flow_statement",
-    "description": "Return cash in/out and the current crop-year income/expense report from the same ledger postings the financial reports use.",
-    "domain": "finance",
-    "action": "get_cash_flow_statement",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_cash_flow_statementInput",
-      "description": "Return cash in/out and the current crop-year income/expense report from the same ledger postings the financial reports use.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
         "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crops": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "maxItems": 256
+        },
+        "dueYearIndex": {
+          "type": "number"
+        },
+        "event": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "neighbouringCrop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "nightMove": {
+          "type": "boolean"
+        },
+        "notice_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "weatherRecord": {
+          "type": "boolean"
+        },
+        "year": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "record_coop_failureOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
           "type": "string"
         },
-        "days": {
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "leave_coop",
+    "description": "Leave the co-op, applying the forfeiture schedule to allocated equity.",
+    "domain": "finance",
+    "action": "leave_coop",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "leave_coopInput",
+      "description": "Leave the co-op, applying the forfeiture schedule to allocated equity.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
           "type": "number"
         },
-        "fromDay": {
-          "type": "number"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
           "type": "number"
         },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "schedulePickup": {
+          "type": "boolean"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -577,7 +934,7 @@
       }
     },
     "outputSchema": {
-      "title": "get_cash_flow_statementOutput",
+      "title": "leave_coopOutput",
       "type": "object",
       "properties": {
         "ok": {

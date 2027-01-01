@@ -112,3 +112,35 @@ tree. No runtime probe was executed (operator authorization was not given).
 - Runtime probes: 0 (not authorized in this pass)
 - open findings: 1 Medium, 8 Low (see `findings-and-fixes.md`)
 
+## Post-implementation verification (2026-12-31)
+
+All open findings were implemented and verified with targeted tests. No full
+test suite, whole-repo type check, build, benchmark or golden regeneration was
+run. Runtime fixed-seed dispatcher probes were still not authorized.
+
+### Exact commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` | 13 pass, 0 fail (54 `expect()` calls) |
+| `bun test tests/unit/biofixes-beneficials.test.ts tests/unit/engine/beneficial-window.test.ts` | 21 pass, 0 fail (78 `expect()` calls) |
+| `bun test tests/unit/engine/beneficial-expiry-alert.test.ts tests/beneficial-release.test.ts` | 6 pass, 0 fail (14 `expect()` calls) |
+| `bun test tests/unit/entity-readiness/beneficials-lacewing.test.ts` | 14 pass, 0 fail (46 `expect()` calls) |
+| `bun test tests/unit/midfixes-rest-beneficials.test.ts tests/unit/v6-beneficial-insects.test.ts` | 19 pass, 0 fail (59 `expect()` calls) |
+| `bunx biome check src/farmbench/engine/beneficials.ts src/farmbench/engine/state/field-state.ts src/farmbench/engine/state/invariants-extra.ts tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` | 0 errors, 4 pre-existing `noShadow` warnings |
+
+### Regression coverage added
+
+`tests/unit/entity-readiness/beneficials-lady-beetle.test.ts` covers every
+original finding: M-01 (pressure alert offers `release_beneficials`; non-beneficial
+pest does not) and L-01 through L-08 (truncated window fields, lot-credit pricing,
+overlapping `marginalSuppression`, lat.md seam statement, actionable refusals,
+settlement-accurate suppression readout, retained history + persisted targets,
+and invariant bounds).
+
+### Open findings after implementation
+
+0 open findings (1 Medium and 8 Low originally flagged are implemented and
+verified). Runtime economics remain source-derived and not runtime-probed.
+
+

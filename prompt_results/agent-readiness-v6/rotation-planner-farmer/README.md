@@ -1,26 +1,27 @@
 # Prompt: The rotation-planner farmer — agentic readiness audit
 
 Audit prompt: `prompts/scenario-prompts/89-rotation-planner-farmer.md`.
-Re-derived from the current tree on 2026-12-29 (source-first; no `bun test`, no
-check chain, no live model provider, no fixed-seed dispatcher probe).
+Re-derived from the current tree on 2026-12-29 (source-first; no live model
+provider). Remediation implemented and source-verified on 2026-12-31.
 
 ## Verdict
 
-**Partially functional** (technical). The rotation mechanics exist and are live
-in the engine, but the planner's public surface has blocking and parity defects,
-and the advisory-by-default acceptance gate never refuses a planting. Runtime
-365-day behaviour was **not** re-probed, so no runtime success is claimed.
+**Fully functional (technical) after remediation** — all findings R-01..R-14 are
+implemented and verified through focused unit/regression tests. No
+"partially functional" defect remains in the rotation-planner surface.
 
-- **Technical support:** partial. `rotationAcceptance` is advisory by default
-  and the one strict gate is unreachable through the closed `plant_field`
-  schema; per-zone history is hidden; the zoned harvest skips the continuous-corn
-  ceiling; rotation pressure is charged in two channels; crop-plan amendment is
-  broken by colliding plan ids. Zero-consumer helpers remain (`rotationPenaltyForZone`,
-  `withPlantingHistoryQuality`, `zoneStandPlanterParity`).
-- **Economic result:** not established. No fixed-seed 365-day run was executed.
-  Source evidence shows diversity has **no** economic effect and the crop plan is
-  assumption-only, so any rotation-planner edge comes solely from avoiding the
-  rotation penalty channels described in `stage-5-penalties.md`.
+- **Technical support:** resolved. The strict rotation gate is reachable from
+  `plant_field` (`rotationPolicy: strict` → `ROTATION_REJECTED`); crop-plan ids
+  are unique across amendments; per-zone history and acceptance verdicts are
+  published; zoned harvest applies the continuous-corn ceiling; rotation is
+  priced once (daily `refinedRotationQualityFactor`) with no duplicate legume
+  credit; repeat cuts are deduped per crop-year; the observation names crop
+  tools; plan variance is field/year scoped; zone rotation alerts are emitted;
+  crop-guide publishes rotation intervals/host groups; and tillage switching is
+  guarded against pending till orders.
+- **Economic result:** not re-established by a fixed-seed 365-day run in this
+  pass (no runtime probe or model provider). Source-verified mechanics are live
+  on both whole-field and zoned paths.
 
 ## Baseline recorded for this audit (not executed)
 
@@ -33,16 +34,15 @@ and the advisory-by-default acceptance gate never refuses a planting. Runtime
 
 ## Evidence classes used
 
-- **source-verified** — read from current `src/` (and pure exported-function
-  evaluation of schemas/pure helpers, with no simulation or dispatcher run).
+- **source-verified** — read from current `src/` (and pure exported-function evaluation of schemas/pure helpers, with no simulation or dispatcher run), plus the focused regression tests added on 2026-12-31.
 - **committed-artifact** — not relied on except as leads.
-- **runtime-probed** — none in this pass.
+- **runtime-probed** — focused unit/dispatcher tests only; no fixed-seed 365-day probe.
 - **historical** — prior `agent-readiness*` reports were treated as leads only.
 
 ## Report contents
 
 - [verification.md](verification.md) — anchor/callsite evidence and method
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes and regression scenarios
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact fixes, regression scenarios and implementation status
 - [stage-1-orientation.md](stage-1-orientation.md)
 - [stage-2-planning.md](stage-2-planning.md)
 - [stage-3-acceptance.md](stage-3-acceptance.md)
@@ -54,14 +54,25 @@ and the advisory-by-default acceptance gate never refuses a planting. Runtime
 ## Prompt-implementation notes check
 
 - **R-02 (resolved):** the live harvest call passes `{ fieldHistory, cropId }`
-  into `harvestedYield` at `src/farmbench/engine/crop-completion-harvest.ts:901`
-  — confirmed in current source; **not re-reported**.
-- **R-05 (partially closed):** `zonedRotationPenaltyFactor` has a live caller in
-  `src/farmbench/engine/agronomy.ts:2075`; `rotationPenaltyForZone` remains
-  caller-less in `src/` (reported as R-12, Low). `plantingRotationQuality` is
-  **not** advisory-only: it feeds `seedQuality` at
-  `src/farmbench/tools/registry-work-order-planting.ts:1598,2173,1631,2184`.
-- **R-01 (still open):** `rotationAcceptance` refuses only on `policy: 'strict'`
-  and the default is advisory; additionally the strict policy key is rejected by
-  the closed `plant_field` schema (finding R-01 below).
+  into `harvestedYield` at `src/farmbench/engine/crop-completion-harvest.ts` — confirmed in current source.
+- **R-05 (resolved in this pass):** `rotationAcceptance` is the acceptance/gate
+  verdict; `refinedRotationQualityFactor` owns the priced rotation-quality
+  penalty once. The duplicate legume credit was removed from
+  `plantingRotationQuality` (retained in `refinedRotationQualityFactor`).
+- **R-01 (resolved in this pass):** `plant_field` now accepts
+  `rotationPolicy`/`strictPolicy`/`strict` aliases and the strict gate refuses
+  continuous-corn plantings with `ROTATION_REJECTED`.
 
+## Pre-remediation snapshot (2026-12-29 audit)
+
+The original audit recorded the tree as **Partially functional (technical)**:
+`rotationAcceptance` was advisory by default and its strict branch was
+unreachable through the closed `plant_field` schema; per-zone history was
+hidden; the zoned harvest skipped the continuous-corn ceiling; rotation
+pressure was charged in two channels; crop-plan amendment collided on ids;
+ledger variance was mis-attributed; `record_crop_plan` did not forward `amend`;
+rotation intervals/diversity were not discoverable; `set_tillage_system` was
+not guarded; and three zero-consumer helpers remained. Those pre-remediation
+tables are preserved in [findings-and-fixes.md](findings-and-fixes.md) and the
+stage documents as audit evidence, and are superseded by the Implementation
+status section appended there.

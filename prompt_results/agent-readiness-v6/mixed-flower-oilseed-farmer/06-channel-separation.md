@@ -33,4 +33,5 @@ Seed `--seed 1` (not run); ruleset `standard`; opening `F-001` zones; horizon 36
 
 - **Fully functional** for channel separation at source level; discovery gap recorded as MXF-04.
 - Evidence class: `source-verified` only. Runtime probe: not performed.
+- **Remediation (2026-12-31):** implemented and verified — `get_market_offers` now exposes the flower direct channels alongside `get_market_channels`. The pre-remediation findings above are retained as audit evidence. See `findings-and-fixes.md` Implementation status.
 

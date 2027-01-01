@@ -7,6 +7,26 @@ fixed seed `1`.
 
 ## Verdict
 
+**IMPLEMENTED — all audit findings fixed and verified; the biogas loop is
+agent-ready for a profitable 365-day season.**
+
+Post-implementation state (2026-12-31): `build_digester` advertises the real
+NAV delta (−1,000,000c) and publishes `annualRevenueCents` separately (raised
+to 1,500,000c so one season clears capital + resale + decommission);
+`buildObservation` publishes the digester status and power availability in
+unbudgeted blocks; `get_profit_levers` uses the 100-head gate and publishes the
+head shortfall; `settle_biogas_revenue` debits manure feedstock from the herd
+pool (refusing with `INSUFFICIENT_FEEDSTOCK` when short), settles only on day
+365, reports `grossRevenueCents`/`netCashCents` consistently, and is still
+auto-settled by the year-end Night pass; `apply_digestate` applies a meaningful
+per-acre/per-hectare dose; resale share and caller-price rejection are unchanged. See
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding
+implementation status and
+[probes/probe-biogas-revenue.seed1.fixed.out](probes/probe-biogas-revenue.seed1.fixed.out)
+for the post-fix dispatcher probe.
+
+### Original audit verdict (pre-fix, kept for history)
+
 **PARTIAL — reachable and real cash settlement, but not agent-ready for a
 profitable 365-day season.**
 
@@ -52,8 +72,10 @@ created from head count alone).
 - [stage-6-digestate.md](stage-6-digestate.md)
 - [stage-7-tools-and-price.md](stage-7-tools-and-price.md)
 - [stage-8-settlement-evidence.md](stage-8-settlement-evidence.md)
-- [probes/probe-biogas-revenue.seed1.ts](probes/probe-biogas-revenue.seed1.ts) — reproducible probe
-- [probes/probe-biogas-revenue.seed1.out](probes/probe-biogas-revenue.seed1.out) — captured output
+- [probes/probe-biogas-revenue.seed1.ts](probes/probe-biogas-revenue.seed1.ts) — reproducible probe (original audit)
+- [probes/probe-biogas-revenue.seed1.out](probes/probe-biogas-revenue.seed1.out) — captured output (original audit)
+- [probes/probe-biogas-revenue.seed1.fixed.ts](probes/probe-biogas-revenue.seed1.fixed.ts) — post-fix probe
+- [probes/probe-biogas-revenue.seed1.fixed.out](probes/probe-biogas-revenue.seed1.fixed.out) — post-fix captured output
 
 ## Method
 

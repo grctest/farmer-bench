@@ -57,3 +57,11 @@ including tiers, fees, quote sources, and caller-price handling.
 premium, shock/macro quote and caller-label rejection are present on `refuel`;
 the parallel `order_input` diesel path diverges in fee and lot stamping, so the
 two purchase routes do not produce interchangeable, burnable fuel.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** `refuel` now honours supply-shock rationing on the yard
+and pump paths (F-01), settles cash from the ledger (F-03), and
+`deliverDueInputOrders` stamps delivered diesel `fuel_tank` + `summer` so the
+`order_input` path is burnable (F-02). `fuelDeliveryCostCents` no longer floors
+below 120 c/L (F-10).

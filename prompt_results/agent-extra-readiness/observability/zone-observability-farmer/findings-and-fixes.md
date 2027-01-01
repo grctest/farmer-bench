@@ -143,3 +143,26 @@ not an acre-weighted index.
 - Every helper named in `lat.md/engine-support.md#Zones and spatial readers`
   has a live caller outside its defining file.
 
+
+## Implementation status
+
+All five findings are implemented and verified on the current tree (2026-12-31).
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 — `ZONE_STRESS_ALERT` enabling tool dead-ends on zone-only crop truth | HIGH | Implemented and verified | `src/farmbench/tools/registry/field-work.ts` (`scout_field`): resolves the scoped zone's own `cropStand` first, then `representativeFieldStand(field)`; returns `NO_CROP` only when neither the field nor any zone carries a stand | `tests/unit/engine/zone-observability-contract.test.ts` ("scout_field resolves a stand from the zone when the field has none", "still refuses bare ground"); `probe-05` re-run: `zoneOnlyCropTruth.scoutCode = "OK"`, `fieldWithStand` still `OK` |
+| F2 — legacy-shape observation not byte-identical | MEDIUM | Implemented and verified | `src/farmbench/engine/realism/zone-observation.ts` (`zoneWorkOrderSlice`: `doneAcres` only when `zoneId`/`zoneProgress` present); `src/farmbench/engine/zone-observability.ts` (`buildZoneAlerts`: legacy `WITHDRAWAL_ACTIVE` only when `herd.individuals !== undefined \|\| herd.cohorts !== undefined`) | `tests/unit/engine/zone-observability-contract.test.ts` (4 legacy/zoned cases); `probe-04` re-run: `zoneWorkOrderSlice = {}`, `observationOrderDoneAcres = null`, `buildZoneAlerts = []`, `zoneBriefingAlerts = []` |
+| F3 — `pageAudit` false negative at small limits + O(cells) per request | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/observability.ts` (`get_zone_detail` pageAudit): arithmetic `pages = ceil(totalCells / page.limit)`, `cellsCovered = totalCells`, `complete` from the last page closing the cursor, `duplicate = false`; O(1) work per request | `tests/unit/engine/zone-observability-contract.test.ts` ("pageAudit is complete at small limits and arithmetic"); `probe-07` re-run: limit 5 → `pages: 16180, complete: true`; limit 25 → `pages: 3236, complete: true` |
+| F4 — over-size `limit` returns `VALIDATION_ERROR` instead of `BATCH_TOO_LARGE` | LOW | Implemented and verified (contract aligned) | `tests/unit/runner/agent-i-observability.test.ts`: stale `BATCH_TOO_LARGE` expectation at `limit: 26` corrected to the documented wire code `VALIDATION_ERROR`; `pagingError`'s `BATCH_TOO_LARGE` stays a direct-call guard, as `lat.md/tool-plumbing.md` already documents | `bun test tests/unit/runner/agent-i-observability.test.ts` (6 pass); `probe-03` re-run: `pagingErrorLimit30 = "BATCH_TOO_LARGE"`, `boundCalls.limit30.code = "VALIDATION_ERROR"` |
+| F5 — zone cell paging is a synthetic projection | INFO | Implemented and verified (descriptor exposed) | `get_zone_detail` already publishes `grid.strips` from `zoneStripsForField` (row/col membership per zone) beside the index-range `cells` page | `tests/unit/engine/zone-observability-contract.test.ts` ("publishes the zone strip membership beside the cell page") |
+
+### Intentional behavior changes
+
+- `scout_field` with a scoped `zoneId` now prefers that zone's `cropStand` before
+  falling back to the field's representative stand. This makes a zone read use
+  the zone's own crop instead of the first zone's crop when a field has mixed
+  zone stands.
+- A legacy work order with coverage but no zone detail no longer publishes
+  `doneAcres` in the observation (it never carried zone truth).
+- A legacy herd with a treatment record but no `cohorts`/`individuals` detail
+  no longer raises `WITHDRAWAL_ACTIVE`; herds with pen detail keep the alert.

@@ -45,7 +45,7 @@ Yield data reflects Central Iowa historical distributions (Poor = 10th percentil
 | **Dry Beans** | cwt | 12.0 | 21.0 | 28.0 | $34.00 | $420.00 | $340.00 | Severe discounts for canning/color defect or moisture > 18% |
 | **Winter Wheat** | bu | 42.0 | 72.0 | 90.0 | $5.80 | $290.00 | $320.00 | Deoxynivalenol (DON/Vomitoxin) dockage > 2 ppm; test wt < 58 lb/bu |
 | **Oats** | bu | 50.0 | 85.0 | 110.0 | $3.60 | $195.00 | $300.00 | Test weight dockage below 36 lb/bu; straw yield bonus +0.8 ton/ac |
-| **Malting Barley** | bu | 45.0 | 75.0 | 95.0 | $6.20 | $240.00 | $310.00 | Plump kernels > 80% required; Protein must be **11.0%–13.0%** (rejected to feed @ $3.50 if > 13.5%) |
+| **Malting Barley** | bu | 45.0 | 75.0 | 95.0 | $6.20 | $240.00 | $310.00 | Plump kernels > 80% required; Protein must be **9.0%–12.5%** (rejected to feed @ $3.50 if > 12.5%) |
 | **Potato** | cwt | 210 | 380 | 480 | $12.50 | $1,850.00 | $450.00 | Size grade A > 60% required; hollow heart discount; specific gravity > 1.080 |
 | **Sugar Beet** | ton | 18.0 | 29.0 | 36.0 | $48.00 | $890.00 | $380.00 | Base price at 16% extractable sugar; +/- $3.50/ton per 1% sugar deviation |
 | **Alfalfa** | ton (DM) | 2.5 | 4.8 | 6.2 | $165.00 | $230.00 | $330.00 | Relative Feed Value (RFV): Prime (> 151 RFV) +$30/ton; Utility (< 102 RFV) -$40/ton |

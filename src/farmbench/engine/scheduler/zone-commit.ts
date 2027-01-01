@@ -5,6 +5,10 @@
  * coverage but apply no agronomic effect. Re-commits return identical state.
  */
 import type { SimClock } from '../clock.ts';
+import {
+  compactionAfterPass,
+  machinePhysicsForOrder,
+} from '../crop-operations.ts';
 import type { FarmState } from '../state/types.ts';
 import {
   commitZone,
@@ -116,7 +120,7 @@ function applyProportionalFieldEffect(
         field.lime?.status === 'applied_pending_incorporation';
       const finalZone =
         (order.committedZones?.length ?? 0) + 1 >= (order.zones?.length ?? 1);
-      fields[fieldIndex] = {
+      const tillField = {
         ...field,
         residueKgHa:
           (field.residueKgHa ?? 0) * zoneFactor(0.5, effectiveFraction),
@@ -153,6 +157,21 @@ function applyProportionalFieldEffect(
             }
           : {}),
       };
+      if (finalZone) {
+        // Zoned till settles per zone and never runs the whole-field
+        // `applyFieldOperationCompletion` till branch; charge the resolved
+        // implement's pass compaction once at field level on the last zone.
+        const physics = machinePhysicsForOrder(state, order);
+        const { wetBase, uplift } = compactionAfterPass({
+          soil: field.soil,
+          compaction: field.compaction ?? 0,
+          physics,
+        });
+        const compacted = Math.min(1, wetBase + uplift);
+        fields[fieldIndex] = { ...tillField, compaction: compacted };
+      } else {
+        fields[fieldIndex] = tillField;
+      }
       return { ...state, fields };
     }
     case 'mulch': {

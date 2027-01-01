@@ -62,3 +62,37 @@ Each prompt-named `file#symbol` was resolved in the current tree.
 - No fixed seed, ruleset, opening scenario or horizon was executed; economic viability is
   reported only as "not verifiable".
 - The catalog 2,000 lb/ac × 35 ¢/lb figure is a stale illustration, not realised revenue.
+
+---
+
+## Post-implementation verification (2027-01-01)
+
+The audit's source claims were re-checked against the working tree and the implemented
+fixes were exercised with the entity-readiness regression suite.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` | **pass** — 31 pass, 0 fail, 126 expect() calls (DB-01..DB-19) |
+| `bun test tests/unit/engine/storage-move-unit.test.ts tests/unit/engine/p0-grain-quality-integrity.test.ts` | **pass** — 15 pass, 0 fail (shared storage/grain pathways) |
+| `bunx biome check tests/unit/entity-readiness/crops-dry-bean.test.ts` | **pass** — 1 pre-existing shadowed-variable warning (DB-17), no errors |
+| `rg -n "weatherYearFor" src/ tests/ lat.md/` | **empty** — the zero-caller export is gone (F-05) |
+| `rg -n "isGrainWeightLot|grainWeightLbPerBushel" src/` | resolves in crop-quality, market-system, drying, elevator, storage, observe-views, invariants |
+
+### Evidence map (findings → tests)
+
+| Finding | Regression tests |
+|---|---|
+| F-01 | DB-01, DB-14 |
+| F-02 | DB-15 |
+| F-03 | DB-16 |
+| F-04 | DB-17 |
+| F-05 | DB-19 |
+| F-06 | DB-18 |
+
+### New evidence class
+
+`runtime-probed` is now available for the finding-level unit/integration paths above
+(direct engine/helper calls and tool invocations via `findTool(...).invoke`). No fixed-seed
+365-day dispatcher probe was executed, so the economic result claim remains unprobed.

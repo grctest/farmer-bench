@@ -34,6 +34,7 @@ async function base(): Promise<FarmState> {
         quantity: 100,
         unit: 'bu',
         valueCents: 500_000,
+        storageStructureId: 'elevator',
       },
     ],
   };
@@ -237,6 +238,8 @@ describe('final-workers: the immediate advice read is provisional', () => {
     expect(data['decisionUsable']).toBe(false);
     expect(data['provisional']).toBe(true);
     expect(data['observedAt']).toEqual({ yearIndex: 0, day: 1 });
+    // A lag-1 read bought on day 1 is due on day 2, and the Night close that
+    // rolls into day 2 delivers it, so day 2 itself is the usable day.
     expect(data['decisionUsableAt']).toEqual({ yearIndex: 0, day: 2 });
     const tool = findTool('get_advice');
     const properties = (tool?.inputSchema?.['properties'] ?? {}) as Record<
@@ -246,5 +249,36 @@ describe('final-workers: the immediate advice read is provisional', () => {
     expect(Object.keys(properties)).toContain('adviceReadId');
     expect(Object.keys(properties)).toContain('read_id');
     expect(Object.keys(properties)).toContain('signalRef');
+  });
+
+  test('decisionUsableAt is the morning the due-day Night close rolls into', async () => {
+    const bought = invoke('get_advice', await base(), {
+      source: 'market_analyst',
+      topic: 'price',
+    });
+    expect(bought.code).toBe('OK');
+    const data = dataOf(bought);
+    const ref = data['signalRef'] as string;
+    const usableAt = data['decisionUsableAt'] as {
+      yearIndex: number;
+      day: number;
+    };
+    expect(usableAt).toEqual({ yearIndex: 0, day: 2 });
+    // Day 2 morning, before any Night close: the lag-1 read is still pending.
+    const day2 = { ...bought.state, clock: clockAtTick(4) };
+    const beforeDelivery = invoke('get_advice', day2, { signalRef: ref });
+    expect(beforeDelivery.code).toBe('UNKNOWN_ID');
+    expect(dataOf(beforeDelivery)['dueAt']).toEqual({
+      yearIndex: 0,
+      day: 2,
+    });
+    // The Night close of day 1 rolls the clock into day 2 and delivers it, so
+    // the advertised usable day is the first day it can actually be read.
+    const delivered = advanceAdviceNight(day2, clockAtTick(4));
+    const read = invoke('get_advice', delivered, { signalRef: ref });
+    expect(read.code).toBe('OK');
+    expect(
+      delivered.extendedSystems?.infoNetwork?.deliveredSignals?.[ref],
+    ).toBeDefined();
   });
 });

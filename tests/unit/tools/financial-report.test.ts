@@ -173,6 +173,49 @@ describe('get_financial_report tool', () => {
       },
     });
   });
+
+  test('includePostings pages the committed posting rows in the window', async () => {
+    const state = await stateWithReportEntries();
+    const report = invokeReport(state, {
+      from_day: 1,
+      to_day: 1,
+      includePostings: true,
+    });
+    expect(report).toMatchObject({
+      code: 'OK',
+      data: {
+        postingsTotal: 1,
+        postingsNextCursor: null,
+      },
+    });
+    const data = report.data as {
+      postings: { memo: string; id: string }[];
+      postingsTotal: number;
+    };
+    expect(data.postings).toHaveLength(1);
+    expect(data.postings[0]?.memo).toBe('Crop sale');
+    const paged = invokeReport(state, {
+      from_day: 1,
+      to_day: 2,
+      includePostings: true,
+      cursor: 1,
+      limit: 1,
+    });
+    expect(paged).toMatchObject({
+      code: 'OK',
+      data: { postingsTotal: 3, postingsNextCursor: 2 },
+    });
+    expect((paged.data as { postings: unknown[] }).postings).toHaveLength(1);
+    expect(
+      invokeReport(state, {
+        includePostings: true,
+        limit: 0,
+      }),
+    ).toMatchObject({
+      code: 'VALIDATION_ERROR',
+      data: { field: 'limit' },
+    });
+  });
 });
 
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).

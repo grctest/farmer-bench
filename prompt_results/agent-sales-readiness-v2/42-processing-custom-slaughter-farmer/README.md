@@ -2,7 +2,11 @@
 
 Runtime + source audit of `prompts/sales-prompts/42-processing-custom-slaughter-farmer.md`, executed on 2026-12-29 against the current tree with fixed seed `--seed 1`.
 
-## Overall verdict
+## Implementation status (2026-12-31)
+
+**Implemented and verified — every finding F-01 through F-10 is enforced and covered by `tests/unit/engine/agent-sales-readiness-v2-processing-custom-slaughter.test.ts` (13 pass / 0 fail, verified by the orchestrator).** Pickup-day slot capacity binds, refusals carry enabling tools and next-slot/weight bounds, observation exposes a processing quote/slice, the queue projects booked deliveries, standstill is cohort-scoped, and capacity reads the slot ledger with legacy fallback. The original 2026-12-29 audit verdict is preserved below.
+
+## Original audit verdict (2026-12-29)
 
 **Works end-to-end, with a pickup-day slot-bookkeeping gap and missing enabling-tool hints on refusals.** The custom-slaughter loop is real, not cosmetic: `send_to_processing` removes head, derives the carcass value from live weight through the published dressing share and the herd's state-derived grade/welfare, books a `processing` receivable, and `settleDueProcessing` converts that receivable to cash on the pickup night. The fourteen-day lag, the slot refusal and the welfare/dressing multipliers all change real cash, receivable or standing values in dispatcher probes.
 

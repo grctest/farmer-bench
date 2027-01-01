@@ -1,11 +1,11 @@
 {
   "paths": {
-    "root": "/tmp/farmbench-wal-probe-47WsL9",
-    "nightDir": "/tmp/farmbench-wal-probe-47WsL9/night-crash",
-    "midtxDir": "/tmp/farmbench-wal-probe-47WsL9/midtx-crash",
-    "committedDir": "/tmp/farmbench-wal-probe-47WsL9/night-committed",
-    "cleanDir": "/tmp/farmbench-wal-probe-47WsL9/clean",
-    "freshDir": "/tmp/farmbench-wal-probe-47WsL9/fresh-seed"
+    "root": "/tmp/farmbench-wal-probe-sG4LiW",
+    "nightDir": "/tmp/farmbench-wal-probe-sG4LiW/night-crash",
+    "midtxDir": "/tmp/farmbench-wal-probe-sG4LiW/midtx-crash",
+    "committedDir": "/tmp/farmbench-wal-probe-sG4LiW/night-committed",
+    "cleanDir": "/tmp/farmbench-wal-probe-sG4LiW/clean",
+    "freshDir": "/tmp/farmbench-wal-probe-sG4LiW/fresh-seed"
   },
   "scenarioA": {
     "child": {
@@ -16,10 +16,10 @@
     "marker": {
       "committedTick": 2,
       "committedPhase": "evening",
-      "committedHash": "aeadc386eb9256923f05992f3d28420efca032a6a68e90b2b6edf760c98102be",
+      "committedHash": "76666f8df3ce8eaaa26ef23c68c67a31826765f50dfcfb6b4ce25386daa669bc",
       "inMemoryNightTick": 3,
       "inMemoryNightPhase": "night",
-      "inMemoryNightHash": "a311d247cf448a01f4fae5c653eaf103ad4be87bc60ca53f11d2141a9744be2d"
+      "inMemoryNightHash": "e43f443f1df3c0a31aadc46a9be8f47f7298bcff85604f7dddb9623c9d7ebde1"
     },
     "afterCrash": {
       "tables": [
@@ -29,6 +29,7 @@
         "inference_request",
         "ledger",
         "memory_snapshot",
+        "phase_journal",
         "provider_turn",
         "run_meta",
         "run_opening",
@@ -43,19 +44,19 @@
           "tick": 0,
           "day": 1,
           "phase": "morning",
-          "stateHash": "b5d9a0e5cf4523c0d8d81c32a83860e79b838ca640bb3fe770b978c6ac5b3d37"
+          "stateHash": "5a5c63354e9a740ffce427ffaf37e5829b4a4916b0be22d26b6dfaf3a71f19e5"
         },
         {
           "tick": 1,
           "day": 1,
           "phase": "afternoon",
-          "stateHash": "c328fa5a3865dae46b620f04e44ea2dac8e5e36058d2c818fa91386233d4dd4a"
+          "stateHash": "20a3496a75bb42f0dae55d958be016f4cfd164b4a9db5cccba1f0e678d3f9ab0"
         },
         {
           "tick": 2,
           "day": 1,
           "phase": "evening",
-          "stateHash": "12deb7352b0ec43b79a6553766e479dc3754f30c091f161335fe1e114c4c0be7"
+          "stateHash": "079874e34dfe5f212151d04894bc0c6a7a4e51ea74c67012cf95945adba86f7c"
         }
       ],
       "dayLogCount": 2,
@@ -76,10 +77,10 @@
       "latestPhase": "evening"
     },
     "resumePhases": 1,
-    "resumedHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "resumedHash": "edbc3d94a3020395683a5c7cd5749833256e6035e6ecca62fd3077bc61b9e1be",
     "recoveredSnapshotCount": 5,
     "resumedStateRevalidated": 5,
-    "resumedLedgerRows": 19,
+    "resumedLedgerRows": 11,
     "resumedEventRows": 0,
     "nightAddedPostingIds": [
       "POST-000004",
@@ -89,26 +90,18 @@
       "POST-000008",
       "POST-000009",
       "POST-000010",
-      "POST-000011",
-      "POST-000012",
-      "POST-000013",
-      "POST-000014",
-      "POST-000015",
-      "POST-000016",
-      "POST-000017",
-      "POST-000018",
-      "POST-000019"
+      "POST-000011"
     ],
-    "nightAddedPostingCount": 16,
+    "nightAddedPostingCount": 8,
     "idempotentRecommit": {
       "snapshotsBefore": 5,
       "snapshotsAfter": 5,
-      "ledgerRowsBefore": 19,
-      "ledgerRowsAfter": 19,
+      "ledgerRowsBefore": 11,
+      "ledgerRowsAfter": 11,
       "snapshotCountUnchanged": true,
       "ledgerRowCountUnchanged": true
     },
-    "resumedScoreTotal": 22056774,
+    "resumedScoreTotal": 22140708,
     "resumedScore": {
       "opening": {
         "cash": 10000000,
@@ -145,7 +138,7 @@
         "total": 22178500
       },
       "terminal": {
-        "cash": 9859347,
+        "cash": 9943702,
         "inventory": 307616,
         "machinery": 5130000,
         "structures": 9659882,
@@ -164,21 +157,21 @@
         "margin": 0,
         "ecosystemCredits": 0,
         "ecosystemCreditsNavCents": 0,
-        "environmentalQuality": -2856324,
+        "environmentalQuality": -2856610,
         "certificationNavCents": 0,
         "infrastructureAssetNavCents": 665000,
         "manureFacilityNavCents": 0,
         "fieldTileNavCents": 0,
-        "npcCapacityAdjustmentCents": -35347,
+        "npcCapacityAdjustmentCents": -35482,
         "complianceLiabilityNavCents": 0,
         "landEnterpriseReceivable": 0,
         "leaseRentLiability": 54000,
         "termLoanDebt": 0,
         "debt": 0,
         "obligations": 54000,
-        "total": 22056774
+        "total": 22140708
       },
-      "profitCents": -121726,
+      "profitCents": -37792,
       "profitable": false,
       "outcome": "completed",
       "openingBases": {
@@ -253,7 +246,7 @@
       },
       "terminalBases": {
         "holding": {
-          "cash": 9859347,
+          "cash": 9943702,
           "inventory": 307616,
           "machinery": 5130000,
           "structures": 9659882,
@@ -272,22 +265,22 @@
           "margin": 0,
           "ecosystemCredits": 0,
           "ecosystemCreditsNavCents": 0,
-          "environmentalQuality": -2856324,
+          "environmentalQuality": -2856610,
           "certificationNavCents": 0,
           "infrastructureAssetNavCents": 665000,
           "manureFacilityNavCents": 0,
           "fieldTileNavCents": 0,
-          "npcCapacityAdjustmentCents": -35347,
+          "npcCapacityAdjustmentCents": -35482,
           "complianceLiabilityNavCents": 0,
           "landEnterpriseReceivable": 0,
           "leaseRentLiability": 54000,
           "termLoanDebt": 0,
           "debt": 0,
           "obligations": 54000,
-          "total": 22056774
+          "total": 22140708
         },
         "forced": {
-          "cash": 9859347,
+          "cash": 9943702,
           "inventory": 261474,
           "machinery": 3847500,
           "structures": 4829941,
@@ -306,19 +299,19 @@
           "margin": 0,
           "ecosystemCredits": 0,
           "ecosystemCreditsNavCents": 0,
-          "environmentalQuality": -1442633,
+          "environmentalQuality": -1442919,
           "certificationNavCents": 0,
           "infrastructureAssetNavCents": 665000,
           "manureFacilityNavCents": 0,
           "fieldTileNavCents": 0,
-          "npcCapacityAdjustmentCents": -35347,
+          "npcCapacityAdjustmentCents": -35482,
           "complianceLiabilityNavCents": 0,
           "landEnterpriseReceivable": 0,
           "leaseRentLiability": 54000,
           "termLoanDebt": 0,
           "debt": 0,
           "obligations": 54000,
-          "total": 17305042
+          "total": 17388976
         }
       },
       "stewardshipSignals": {
@@ -328,13 +321,13 @@
       }
     },
     "manifestWrittenAndVerified": true,
-    "archiveRootHash": "5ac7acbe232a33ea750cca014ba43a918353765f4ba61965e8eb1bb5339d8da4",
+    "archiveRootHash": "23b1bb1181455de73216773534448a123cbafc22a1b7708fbc3f1853028f6964",
     "archiveVerified": true,
     "stateIdentity": {
-      "canonical": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
-      "rawSha256": "738fb18e4bc65caf1f0b9fc5298438b1dcfa6efd395cf64baeafc48649595413"
+      "canonical": "edbc3d94a3020395683a5c7cd5749833256e6035e6ecca62fd3077bc61b9e1be",
+      "rawSha256": "ee233a322d67a966317a8b71cdb93072243264462e9ff03399081f55565a6ab0"
     },
-    "latestSnapshotStateHash": "738fb18e4bc65caf1f0b9fc5298438b1dcfa6efd395cf64baeafc48649595413",
+    "latestSnapshotStateHash": "ee233a322d67a966317a8b71cdb93072243264462e9ff03399081f55565a6ab0",
     "latestSnapshotStateHashMatchesRaw": true,
     "latestSnapshotCanonicalMatches": true,
     "tamperCode": "STATE_HASH_MISMATCH"
@@ -353,6 +346,7 @@
         "inference_request",
         "ledger",
         "memory_snapshot",
+        "phase_journal",
         "provider_turn",
         "run_meta",
         "run_opening",
@@ -367,19 +361,19 @@
           "tick": 0,
           "day": 1,
           "phase": "morning",
-          "stateHash": "b5d9a0e5cf4523c0d8d81c32a83860e79b838ca640bb3fe770b978c6ac5b3d37"
+          "stateHash": "5a5c63354e9a740ffce427ffaf37e5829b4a4916b0be22d26b6dfaf3a71f19e5"
         },
         {
           "tick": 1,
           "day": 1,
           "phase": "afternoon",
-          "stateHash": "c328fa5a3865dae46b620f04e44ea2dac8e5e36058d2c818fa91386233d4dd4a"
+          "stateHash": "20a3496a75bb42f0dae55d958be016f4cfd164b4a9db5cccba1f0e678d3f9ab0"
         },
         {
           "tick": 2,
           "day": 1,
           "phase": "evening",
-          "stateHash": "12deb7352b0ec43b79a6553766e479dc3754f30c091f161335fe1e114c4c0be7"
+          "stateHash": "079874e34dfe5f212151d04894bc0c6a7a4e51ea74c67012cf95945adba86f7c"
         }
       ],
       "dayLogCount": 2,
@@ -410,7 +404,7 @@
       "committedTickBefore": 2,
       "committedNightTick": 3,
       "committedNightPhase": "night",
-      "committedNightHash": "a311d247cf448a01f4fae5c653eaf103ad4be87bc60ca53f11d2141a9744be2d"
+      "committedNightHash": "e43f443f1df3c0a31aadc46a9be8f47f7298bcff85604f7dddb9623c9d7ebde1"
     },
     "afterCrash": {
       "tables": [
@@ -420,6 +414,7 @@
         "inference_request",
         "ledger",
         "memory_snapshot",
+        "phase_journal",
         "provider_turn",
         "run_meta",
         "run_opening",
@@ -434,25 +429,25 @@
           "tick": 0,
           "day": 1,
           "phase": "morning",
-          "stateHash": "b5d9a0e5cf4523c0d8d81c32a83860e79b838ca640bb3fe770b978c6ac5b3d37"
+          "stateHash": "5a5c63354e9a740ffce427ffaf37e5829b4a4916b0be22d26b6dfaf3a71f19e5"
         },
         {
           "tick": 1,
           "day": 1,
           "phase": "afternoon",
-          "stateHash": "c328fa5a3865dae46b620f04e44ea2dac8e5e36058d2c818fa91386233d4dd4a"
+          "stateHash": "20a3496a75bb42f0dae55d958be016f4cfd164b4a9db5cccba1f0e678d3f9ab0"
         },
         {
           "tick": 2,
           "day": 1,
           "phase": "evening",
-          "stateHash": "12deb7352b0ec43b79a6553766e479dc3754f30c091f161335fe1e114c4c0be7"
+          "stateHash": "079874e34dfe5f212151d04894bc0c6a7a4e51ea74c67012cf95945adba86f7c"
         },
         {
           "tick": 3,
           "day": 1,
           "phase": "night",
-          "stateHash": "3da08b19aef360dfd84a8601ebf295877b2d9371e3bf0850007be3f232c0fe55"
+          "stateHash": "2ecfeaf6d2482e6b41ba907dd3f77e66cbad3497aa1e268f55923c77de3c522c"
         }
       ],
       "dayLogCount": 3,
@@ -474,7 +469,7 @@
       "latestPhase": "night"
     },
     "resumePhases": 1,
-    "resumedHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "resumedHash": "edbc3d94a3020395683a5c7cd5749833256e6035e6ecca62fd3077bc61b9e1be",
     "postingIds": [
       "POST-000001",
       "POST-000002",
@@ -486,20 +481,12 @@
       "POST-000008",
       "POST-000009",
       "POST-000010",
-      "POST-000011",
-      "POST-000012",
-      "POST-000013",
-      "POST-000014",
-      "POST-000015",
-      "POST-000016",
-      "POST-000017",
-      "POST-000018",
-      "POST-000019"
+      "POST-000011"
     ],
-    "ledgerRows": 19
+    "ledgerRows": 11
   },
   "clean": {
-    "hash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+    "hash": "edbc3d94a3020395683a5c7cd5749833256e6035e6ecca62fd3077bc61b9e1be",
     "postingIds": [
       "POST-000001",
       "POST-000002",
@@ -511,20 +498,12 @@
       "POST-000008",
       "POST-000009",
       "POST-000010",
-      "POST-000011",
-      "POST-000012",
-      "POST-000013",
-      "POST-000014",
-      "POST-000015",
-      "POST-000016",
-      "POST-000017",
-      "POST-000018",
-      "POST-000019"
+      "POST-000011"
     ],
     "eventIds": []
   },
   "fresh": {
-    "hash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05"
+    "hash": "edbc3d94a3020395683a5c7cd5749833256e6035e6ecca62fd3077bc61b9e1be"
   },
   "comparison": {
     "resumedEqualsClean": true,
@@ -535,13 +514,13 @@
     "postingsEqual": true,
     "eventsEqual": true,
     "scoresEqual": true,
-    "resumedScoreTotal": 22056774,
-    "cleanScoreTotal": 22056774,
-    "postingCountResumed": 19,
-    "postingCountClean": 19,
+    "resumedScoreTotal": 22140708,
+    "cleanScoreTotal": 22140708,
+    "postingCountResumed": 11,
+    "postingCountClean": 11,
     "postingIdsUnique": true,
     "ledgerRowsMatchState": true,
-    "cleanLedgerRowCount": 19
+    "cleanLedgerRowCount": 11
   },
-  "catalogHash": "052868c43673bf6fa70c8438ccbfe40526120245fe426cfc2dbd82403fa67822"
+  "catalogHash": "222c63855452f0bf819e3c9b0a5b32030d394aad726020f23dcb3bff455c1253"
 }

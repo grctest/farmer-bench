@@ -98,3 +98,38 @@ Source re-verification on 2026-12-28 against the current `src/` and `lat.md/` tr
 - Critical findings: 1 (F102-03). High: 1 (F102-06). Medium: 2 (F102-04, F102-05). Low: 6 (F102-02, F102-07, F102-08, F102-09, F102-10, F102-11).
 - Runtime status: not probed; verdict is source-derived.
 
+
+## Post-remediation verification (2026-12-31)
+
+Source re-checked and remediated against the current tree. Narrow checks only; no full suite, build, or golden regeneration was run.
+
+### Commands and results
+
+| Command | Result |
+|---|---|
+| `bunx biome check src/farmbench/engine/transplants.ts src/farmbench/engine/crop-zone-commit.ts src/farmbench/engine/observe-views.ts src/farmbench/engine/water-operations.ts src/farmbench/engine/emergency-response.ts src/farmbench/tools/registry.ts src/farmbench/tools/registry/crop-animal-expansion.ts tests/unit/agent-readiness-v6-transplant-nursery-farmer.test.ts` | Pass (format applied to `transplants.ts`; 4 pre-existing shadowing warnings remain) |
+| `bun test tests/unit/agent-readiness-v6-transplant-nursery-farmer.test.ts tests/unit/transplant-chill-settlement.test.ts` | Pass — 21 tests, 0 fail |
+| `bun test tests/precision-inputs.test.ts tests/unit/wire-canonical-helpers.test.ts` | Pass — 17 tests, 0 fail |
+| `bun test tests/harvest-context.test.ts tests/unit/engine/replant-seed-guard.test.ts` | 7 pass, 1 fail (pre-existing `weed charges dedupe on a dedicated order-id marker` ledger-fixture failure, outside transplant scope) |
+| `bun test tests/unit/v6-domain-night.test.ts tests/unit/engine/flood-waterlogging-remediation.test.ts` | 21 pass, 4 fail (pre-existing drainage/perennial/predation/power tests, outside transplant scope) |
+| `bun test tests/unit/entity-readiness/equipment-greenhouse.test.ts` | Pass — 25 tests, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-transplant-nursery-farmer.test.ts tests/unit/engine/v3-w3b-owned-fixes.test.ts -t "transplant"` | Pass — 10 tests, 0 fail (stale `TRANSPLANT_EXPIRED` expectation updated to current contract) |
+
+### Regression coverage added
+
+`tests/unit/agent-readiness-v6-transplant-nursery-farmer.test.ts` — 15 tests covering F102-02, F102-03, F102-04, F102-05, F102-06, F102-07, F102-08, F102-09, F102-10, F102-11.
+
+### Files changed
+
+- `src/farmbench/engine/transplants.ts`
+- `src/farmbench/engine/crop-zone-commit.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/water-operations.ts`
+- `src/farmbench/engine/emergency-response.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/crop-animal-expansion.ts`
+- `src/farmbench/catalog/data/products/seed.json`
+- `src/farmbench/catalog/data/realism/seed_skus.json`
+- `tests/unit/agent-readiness-v6-transplant-nursery-farmer.test.ts` (new)
+- `tests/unit/engine/v3-w3b-owned-fixes.test.ts` (stale transplant expectation only)
+

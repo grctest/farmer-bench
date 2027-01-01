@@ -211,3 +211,54 @@ discover yard recovery from the chore tool.
 - **GD-10/GD-16 — no saleable product:** `workingAnimalNotSaleable` and
   `livestockSaleGate` return `WORKING_ANIMAL_NOT_SALEABLE` for every sale/cull/auction
   outlet; no dog cull product or cull price exists.
+
+## Implementation status (2026-12-30)
+
+All open findings are implemented and verified. GD-01/GD-02 (brief-level drift)
+were corrected in `prompts/plan-prompt/animals-08-guardian-dog.md`; no engine
+change was needed for them. GD-03 and the other resolved premises stay closed.
+
+| ID | Severity | Status | Files & symbols | Evidence |
+|---|---|---|---|---|
+| GD-04 | Medium | Implemented and verified | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction` (falls back to `speciesDetail.lastGuardianWalk*`); `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` (seeds the purchase-time water-care stamp so the starter-water yard is live) | `tests/unit/entity-readiness/animals-guardian-dog.test.ts` GD-04 positive/negative; `probes/guardian-dog-seam-probe.ts` |
+| GD-05 | Medium | Implemented and verified | `src/farmbench/engine/livestock-ration.ts#effectiveShelterKind`; `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` (uses the effective shelter for wind chill, mitigation and heat factor) | `animals-guardian-dog.test.ts` GD-05 tests; `tests/unit/engine/livestock-husbandry-rewards.test.ts` thermal parity test |
+| GD-06 | Medium | Implemented and verified | `src/farmbench/engine/species-husbandry.ts#guardianWalkReduction` (multiplicative per-head `1 - (1 - 0.55)^head`) | `animals-guardian-dog.test.ts` GD-06 tests; probe: 1 dog 0.55, 4 dogs 0.959 |
+| GD-07 | Low | Implemented and verified | `src/farmbench/engine/livestock-sale-gate.ts#workingAnimalNotSaleable` / `#livestockSaleGate` (flag authoritative); `src/farmbench/engine/predation.ts#assignGuardian` (flag accepted as guardian identity); `lat.md/livestock-systems.md` | `animals-guardian-dog.test.ts` GD-07 tests |
+| GD-08 | Low | Implemented and verified | `src/farmbench/tools/livestock/livestock.ts` `buy_livestock` description | `animals-guardian-dog.test.ts` GD-08/GD-11 description tests |
+| GD-09 | Low | Implemented and verified | `lat.md/livestock-systems.md` | `lat check md` (no new errors from this edit) |
+| GD-10 | Low | Implemented and verified | `src/farmbench/engine/predation.ts#assignGuardian` now uses `GUARDIAN_MIN_HEALTH_PCT` (40) | `animals-guardian-dog.test.ts` GD-10 tests |
+| GD-11 | Low | Implemented and verified | `src/farmbench/tools/registry/species-husbandry.ts` `perform_species_chore` description | `animals-guardian-dog.test.ts` GD-08/GD-11 description tests |
+| GD-01 | Low | Implemented and verified | `prompts/plan-prompt/animals-08-guardian-dog.md` anchor list + section 3/12 | `animals-guardian-dog.test.ts` GD-04/GD-09 (install rejected as `UNKNOWN_PRODUCT`) |
+| GD-02 | Low | Implemented and verified | `prompts/plan-prompt/animals-08-guardian-dog.md` anchor list | `tests/unit/engine/species-husbandry.test.ts` (chore surface) |
+
+### Intentional behavior changes
+
+- A N-head guardian dog herd now combines deterrence multiplicatively
+  (`1 - (1 - 0.55 * freshness * health)^N`) instead of saturating at one head;
+  four dogs reach `0.959`, one dog stays at the `0.55` ceiling.
+- Assignment now uses the `40%` deterrence health floor (`GUARDIAN_MIN_HEALTH_PCT`)
+  instead of the stricter `70%` gate, so a partially fit dog that still deters
+  can be re-assigned.
+- A newly bought confined guardian yard records a purchase-time water-care
+  stamp so the three-day starter water is usable immediately; freshness still
+  expires on the 2-day window.
+- `workingAnimalNotSaleable` accepts the persisted `workingAnimal` flag as an
+  alternative authority alongside the species cull tables.
+
+### Test-contract corrections
+
+`tests/unit/entity-readiness/animals-guardian-dog.test.ts` had two stale
+assertions: the provider-facing schema canonicalises `control_id`/`herd_id`
+(snake_case wins; the camelCase spellings stay in `validationInputSchema`), and
+an unsecured yard alert's `enablingTool` correctly names `repair_yard` while the
+message names the follow-on `assign_guardian`. Both tests now assert the actual
+contract (canonical key + alias admission; repair then assign).
+
+### Unrelated pre-existing failures in the shared tree (not in guardian-dog scope)
+
+- `tests/unit/v6-domain-night.test.ts` — `disposal records a care task...` and
+  `a one-year-bearing profile...` fail.
+- `tests/unit/engine/livestock-husbandry-rewards.test.ts` — copper-toxicity and
+  broiler-brooder tests fail.
+- `lat check` reports 252 repo-wide pre-existing errors (none from this report's
+  files).

@@ -3,7 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { evaluateRuleChangeRerun as evaluateErrataRuleChangeRerun } from '../src/farmbench/validity/errata.ts';
 import { assertExploitBotCoverage } from '../src/farmbench/validity/exploits.ts';
-import { assertMetamorphicCoverage } from '../src/farmbench/validity/metamorphic.ts';
+import { assertExecutedMetamorphicCoverage } from '../src/farmbench/validity/metamorphic.ts';
 import {
   ENGINE_VERSION,
   SCHEMA_VERSION,
@@ -15,6 +15,10 @@ const VALIDITY_EVIDENCE_INPUT = 'dist/validity-evidence-input.json';
 const VALIDITY_COLLECTION_ARTIFACT = 'dist/validity-evidence-collection.json';
 const VALIDITY_EVIDENCE_ARTIFACT = 'dist/validity-evidence.json';
 const NIGHTLY_REPORT_ARTIFACT = 'dist/nightly-report.json';
+/** Committed drift pin the release nightly must reproduce. */
+const NIGHTLY_BASELINE_PIN = 'docs/reference/nightly-baseline.json';
+/** Master seed the committed nightly baseline was generated with. */
+const NIGHTLY_MASTER_SEED = 'nightly';
 const VALIDITY_EVIDENCE_STEP = 'validity-gates';
 
 /**
@@ -66,6 +70,11 @@ export interface ReleaseWorkflowResult {
   readonly results: readonly ReleaseCommandResult[];
   /** First gate that returned non-zero, when the workflow stopped early. */
   readonly blockedBy?: string;
+  /** Performance failures that named the block when `blockedBy` is `performance`. */
+  readonly performance?: {
+    readonly pass: boolean;
+    readonly failures: readonly string[];
+  };
   readonly rerun?: {
     readonly required: boolean;
     readonly freshRunIds: readonly string[];
@@ -131,12 +140,32 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       'run',
       'calibration:report',
       '--',
-      // Produce the V8 artifact without terminating the workflow here: the
-      // acceptance decision belongs to V8 / the publication gate, which can
-      // record a red verdict while the remaining release evidence is collected.
-      '--report-only',
+      // Emit the V8 artifact only: the band/registry verdict is recomputed by
+      // the V8 validity gate in the collection step, so this step must not
+      // stop the workflow on a blocked calibration before that gate runs.
+      '--evidence-only',
       '--evidence-out',
       CALIBRATION_EVIDENCE_ARTIFACT,
+    ],
+  },
+  {
+    // The nightly gate owns the 20,000-example sweep and pins its artifact
+    // against the committed baseline: a drift in report or seed-set hash
+    // blocks the release, not only a hard invariant failure.
+    name: 'nightly-gate',
+    command: [
+      'bun',
+      'run',
+      'validity:gates',
+      '--',
+      '--nightly',
+      '--master-seed',
+      NIGHTLY_MASTER_SEED,
+      '--require-minimums',
+      '--check',
+      NIGHTLY_BASELINE_PIN,
+      '--out',
+      NIGHTLY_REPORT_ARTIFACT,
     ],
   },
   {
@@ -153,7 +182,14 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       CALIBRATION_EVIDENCE_ARTIFACT,
       '--baseline',
       'committed',
-      ...releaseSeasonArgs(),
+      // Consume the artifact the nightly gate already wrote instead of paying
+      // for the sweep twice: the collector re-derives its report hash.
+      '--nightly-artifact',
+      NIGHTLY_REPORT_ARTIFACT,
+      // V10 needs both the submitted board and the sealed attempts manifest
+      // here: the collection recomputes the ranked sample itself instead of
+      // trusting the evidence file, so the release step must carry them.
+      ...releaseSeasonArgs(true),
       '--out',
       VALIDITY_COLLECTION_ARTIFACT,
     ],
@@ -168,21 +204,10 @@ export const RELEASE_COMMANDS: readonly ReleaseCommand[] = [
       'publish',
       '--evidence',
       VALIDITY_EVIDENCE_ARTIFACT,
+      '--baseline',
+      'committed',
       '--collect-harness',
       ...releaseSeasonArgs(true),
-    ],
-  },
-  {
-    name: 'nightly-gate',
-    command: [
-      'bun',
-      'run',
-      'validity:gates',
-      '--',
-      '--nightly',
-      '--require-minimums',
-      '--out',
-      NIGHTLY_REPORT_ARTIFACT,
     ],
   },
   { name: 'reference-check', command: ['bun', 'run', 'reference:check'] },
@@ -206,8 +231,8 @@ export async function runReleaseWorkflow(
     readonly rerun?: ReleaseRerunEvidence;
   } = {},
 ): Promise<ReleaseWorkflowResult> {
-  assertMetamorphicCoverage();
-  assertExploitBotCoverage();
+  assertExecutedMetamorphicCoverage();
+  await assertExploitBotCoverage({ requireExecuted: true });
   const cwd = options.cwd ?? process.cwd();
   const revision = await readRevision(cwd);
   const lockHash = await readLockfileSha256(cwd);
@@ -294,7 +319,7 @@ export async function runReleaseWorkflow(
   } else {
     for (const step of RELEASE_COMMANDS) {
       write(`release: ${step.name}`);
-      const exitCode = await execute(step.command);
+      const exitCode = await execute(await resolveReleaseCommand(step, cwd));
       results.push({ ...step, exitCode });
       if (exitCode !== 0) {
         blockedBy = step.name;
@@ -308,6 +333,16 @@ export async function runReleaseWorkflow(
   const validityCollection = await readJsonObject(
     join(cwd, VALIDITY_COLLECTION_ARTIFACT),
   );
+  const collectionPerformance = readCollectionPerformance(validityCollection);
+  if (
+    blockedBy === VALIDITY_EVIDENCE_STEP &&
+    collectionPerformance !== undefined &&
+    !collectionPerformance.pass
+  ) {
+    // A performance breach is the reason the collection step failed: name it
+    // so the release verdict carries the failing label and observed/limit.
+    blockedBy = 'performance';
+  }
   if (
     blockedBy === undefined &&
     results.length === RELEASE_COMMANDS.length &&
@@ -322,6 +357,9 @@ export async function runReleaseWorkflow(
     revision,
     results,
     ...(blockedBy === undefined ? {} : { blockedBy }),
+    ...(collectionPerformance === undefined
+      ? {}
+      : { performance: collectionPerformance }),
     ...(rerunSummary === undefined ? {} : { rerun: rerunSummary }),
   };
   const wroteReleaseArtifact = await writeReleaseJson(cwd, result, lockHash);
@@ -333,6 +371,25 @@ export async function runReleaseWorkflow(
     });
   }
   return result;
+}
+
+/**
+ * Supplies the operator-authored validity input only when it exists. Without
+ * the file the collection still runs and reports the absent strict sections
+ * instead of stopping on an unreadable path.
+ */
+async function resolveReleaseCommand(
+  step: ReleaseCommand,
+  cwd: string,
+): Promise<readonly string[]> {
+  if (step.name !== VALIDITY_EVIDENCE_STEP) return step.command;
+  const baseIndex = step.command.indexOf('--base');
+  const basePath = baseIndex < 0 ? undefined : step.command[baseIndex + 1];
+  if (basePath === undefined) return step.command;
+  if (await Bun.file(join(cwd, basePath)).exists()) return step.command;
+  return step.command.filter(
+    (_, index) => index !== baseIndex && index !== baseIndex + 1,
+  );
 }
 
 async function flattenValidityEvidence(cwd: string): Promise<void> {
@@ -363,6 +420,44 @@ async function readJsonObject(
   return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
     ? (parsed as Record<string, unknown>)
     : undefined;
+}
+
+/**
+ * Reads the performance verdict out of the validity-evidence collection so a
+ * budget or p95 breach is named in the release verdict instead of hiding
+ * behind a generic `validity-gates` blocker.
+ */
+function readCollectionPerformance(
+  collection: Record<string, unknown> | undefined,
+):
+  | { readonly pass: boolean; readonly failures: readonly string[] }
+  | undefined {
+  if (collection === undefined) return undefined;
+  const suite = collection['performance'];
+  const parity = collection['performanceParity'];
+  if (
+    suite === null ||
+    typeof suite !== 'object' ||
+    Array.isArray(suite) ||
+    parity === null ||
+    typeof parity !== 'object' ||
+    Array.isArray(parity)
+  ) {
+    return undefined;
+  }
+  const suiteRecord = suite as Record<string, unknown>;
+  const parityRecord = parity as Record<string, unknown>;
+  const strings = (value: unknown): readonly string[] =>
+    Array.isArray(value)
+      ? value.filter((entry): entry is string => typeof entry === 'string')
+      : [];
+  return {
+    pass: suiteRecord['pass'] === true && parityRecord['pass'] === true,
+    failures: [
+      ...strings(suiteRecord['failures']),
+      ...strings(parityRecord['failures']),
+    ],
+  };
 }
 
 /** Reads and validates the pinned successful-release record when present. */
@@ -470,12 +565,6 @@ async function writeReleaseJson(
   );
   const publishable =
     collection !== undefined && collection['publishable'] === true;
-  if (!publishable) {
-    console.log(
-      'Release is not publishable; dist/release.json was not written.',
-    );
-    return false;
-  }
   const nightly = await readJsonObject(join(cwd, NIGHTLY_REPORT_ARTIFACT));
   const payload = {
     schemaVersion: SCHEMA_VERSION,
@@ -485,6 +574,17 @@ async function writeReleaseJson(
     engineBuildHash: ENGINE_VERSION,
     lockfileSha256: lockHash,
     ok: result.ok,
+    // A blocked release still writes its evidence so a reviewer can see which
+    // step failed and what the nightly gate reported.
+    publishable,
+    ...(publishable
+      ? {}
+      : {
+          blockedReason:
+            result.blockedBy === undefined
+              ? 'validity-collection-not-publishable'
+              : `blocked-by:${result.blockedBy}`,
+        }),
     ...(result.ok
       ? {
           lastSuccessfulRelease: {
@@ -524,6 +624,16 @@ async function writeReleaseJson(
           nightly: {
             blocked: nightly['blocked'] ?? true,
             reportHash: nightly['reportHash'] ?? '',
+            seedSetHash: nightly['seedSetHash'] ?? '',
+            examples: nightly['examples'] ?? 0,
+            driverSampleCount: nightly['driverSampleCount'] ?? 0,
+            driversSampled: nightly['driversSampled'] ?? [],
+            horizonsSampled: nightly['horizonsSampled'] ?? [],
+            yearDriversIncluded: nightly['yearDriversIncluded'] ?? false,
+            belowMinimums: nightly['belowMinimums'] ?? true,
+            baselineMatched:
+              (nightly['artifactCheck'] as { matched?: unknown } | undefined)
+                ?.matched === true,
           },
         }),
   };
@@ -532,8 +642,12 @@ async function writeReleaseJson(
     join(cwd, 'dist', 'release.json'),
     JSON.stringify(payload, null, 2),
   );
-  console.log('Wrote dist/release.json (dry run; nothing published).');
-  return true;
+  console.log(
+    publishable
+      ? 'Wrote dist/release.json (dry run; nothing published).'
+      : `Wrote blocked dist/release.json (blockedBy: ${result.blockedBy ?? 'validity-collection-not-publishable'}).`,
+  );
+  return publishable;
 }
 
 async function writeLastSuccessfulRelease(

@@ -7,6 +7,7 @@ import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import { manageApiaryContracts } from '../../../src/farmbench/tools/livestock/registry-apiary-contracts.ts';
 import { manageBees } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { findTool } from '../../../src/farmbench/tools/registry.ts';
 
 const catalog = await loadCatalogBundle();
 
@@ -38,7 +39,6 @@ describe('apiary pollination contracts', () => {
         action: 'accept_contract',
         offerId: 'POLL-0',
         hiveCount: 1,
-        fieldId: established.state.fields[0]?.id,
       },
       context,
     );
@@ -119,18 +119,14 @@ describe('apiary pollination contracts', () => {
       },
       context,
     );
-    expect(accepted.code).toBe('OK');
-    expect(accepted.state.apiaryContracts?.[0]).toMatchObject({
-      id: 'POLL-0',
-      feeCentsPerHive: 7_750,
-      colonyIds: ['B-001'],
-      status: 'accepted',
-      fieldId: targetFieldId,
-    });
-    assertStateInvariants(accepted.state);
+    // Binding a farm field requires a pollination-sensitive stand or block; a
+    // bare starting field is refused before any contract is written.
+    expect(accepted.code).toBe('PRECONDITION_FAILED');
+    expect(accepted.state).toBe(established.state);
+    assertStateInvariants(unbound.state);
     const splitBlocked = manageBees(
       {
-        ...accepted.state,
+        ...unbound.state,
         inventory: [
           {
             id: 'split-lot',
@@ -154,22 +150,15 @@ describe('apiary pollination contracts', () => {
     });
 
     const nextSeason = manageApiaryContracts(
-      accepted.state,
+      unbound.state,
       { action: 'offers' },
       context,
     );
+    // A colony reserved by an accepted contract is not re-offered for a later
+    // year: a colony has one apiary seam and the active contract keeps it.
     expect(nextSeason.data).toMatchObject({
-      offers: [
-        {
-          offerId: 'POLL-1',
-          yearIndex: 1,
-          startDay: 60,
-          endDay: 240,
-          feeCentsPerHive: 7_750,
-          maxHives: 1,
-          settlementRisk: 'nectar season fallback',
-        },
-      ],
+      offers: [],
+      existingContractId: 'POLL-0',
     });
   });
 
@@ -323,6 +312,27 @@ describe('apiary pollination contracts', () => {
       cropId: 'pumpkin',
       feeCentsPerHive: calibratedPollinationFeeCentsPerHive(),
     });
+  });
+
+  test('manage_bees advertises only contract actions the dispatcher accepts', () => {
+    const tool = findTool('manage_bees');
+    if (tool === undefined) throw new Error('manage_bees missing');
+    expect(tool.description).toContain(
+      'offers, accept_contract, cancel_contract, inspect_contracts',
+    );
+    expect(tool.description).not.toContain('contracts (offers');
+    const initial = buildStartingState(catalog);
+    const established = manageBees(
+      initial,
+      { action: 'establish' },
+      { catalog },
+    );
+    const offers = tool.invoke(
+      established.state,
+      { action: 'offers' },
+      { catalog },
+    );
+    expect(offers.code).toBe('OK');
   });
 });
 

@@ -44,7 +44,6 @@ const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
   set_resume_conditions: ['workOrderId', 'conditions', 'action'],
   get_records_status: ['limit'],
   record_marketing_plan: ['crops', 'targets'],
-  set_marketing_plan: ['crops', 'targets'],
   manage_greenhouse: ['action', 'fieldId', 'beneficialId', 'beneficial'],
   manage_livestock: [
     'sires',
@@ -70,8 +69,8 @@ const TOUCHED_TOOL_ARGS: Readonly<Record<string, readonly string[]>> = {
     'daysBred',
   ],
   get_genetics: ['sires', 'dams', 'epds', 'ancestors', 'maxPairs', 'limit'],
-  schedule_sync_protocol: ['donorId', 'recipientId', 'semenSku'],
-  transfer_embryo: ['donorId', 'recipientId'],
+  schedule_sync_protocol: ['protocolId', 'semenSku', 'sireId'],
+  transfer_embryo: ['donorHerdId', 'recipientHerdId'],
   buy_machine: ['equipmentId', 'equipment_id'],
   spray_field: ['distanceToSensitiveM', 'bufferM'],
   apply_manure: [
@@ -144,8 +143,14 @@ describe('v4 schema-arg cluster parity', () => {
     expect(toolArgSchema('operatorSkill')).toEqual({ type: 'number' });
     expect(toolArgSchema('clearDeficiencies')).toEqual({ type: 'boolean' });
     expect(toolArgSchema('groundFrozen')).toEqual({ type: 'boolean' });
-    expect(toolArgSchema('applicationMethod')).toEqual({ type: 'string' });
-    expect(toolArgSchema('beneficial')).toEqual({ type: 'string' });
+    expect(toolArgSchema('applicationMethod')).toMatchObject({
+      type: 'string',
+      maxLength: 65_536,
+    });
+    expect(toolArgSchema('beneficial')).toMatchObject({
+      type: 'string',
+      maxLength: 65_536,
+    });
   });
 });
 

@@ -1,18 +1,44 @@
 /** Tools for opening, responding to and inspecting emergency incidents. */
 import {
+  INCIDENT_PLAYBOOKS,
   incidentAlerts,
   incidentContainmentRate,
   isIncidentKind,
   openIncident,
   respondToIncident,
+  withIncidentResponseScore,
 } from '../../engine/emergency-response.ts';
-import { scoreEventResponse } from '../../engine/events.ts';
+import {
+  incidentKindsForEventId,
+  scoreEventResponse,
+} from '../../engine/events.ts';
 import { eventStage } from '../../engine/events-breadth.ts';
 import {
   asRecord,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+
+const INCIDENT_KIND_IDS = Object.keys(INCIDENT_PLAYBOOKS) as readonly string[];
+const INCIDENT_ACTION_IDS = [
+  ...new Set(
+    Object.values(INCIDENT_PLAYBOOKS).flatMap((profile) =>
+      profile.actions.map((action) => action.id),
+    ),
+  ),
+] as readonly string[];
+/**
+ * Incident kinds backed by a catalog hazard event. Manual-report kinds with no
+ * event source (animal escape, chemical spill) remain reportable without one.
+ */
+const HAZARD_BACKED_INCIDENT_KINDS: ReadonlySet<string> = new Set([
+  'barn_fire',
+  'flood',
+  'hail',
+  'wind',
+  'power_outage',
+  'replant_squeeze',
+]);
 
 // @lat: [[runner-scripts#Scripted runs and runners#Emergency response playbooks]]
 /** Tool entries for the incident-response surface. */
@@ -25,12 +51,42 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'open_incident',
       phase: 'M/A/E',
       description:
-        'Report an emergency (barn_fire, flood, animal_escape, chemical_spill, power_outage, hail, wind or replant_squeeze). Returns incidentId, remainingActions and deadlineDay; respond with respond_to_incident.',
+        'Report an emergency (barn_fire, flood, animal_escape, chemical_spill, power_outage, hail, wind or replant_squeeze). Requires an active hazard event of the matching kind; returns incidentId, remainingActions and deadlineDay; respond with respond_to_incident.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['kind'],
+        properties: {
+          kind: {
+            type: 'string',
+            enum: INCIDENT_KIND_IDS,
+            description: 'Published playbook incident kind.',
+          },
+          incidentKind: {
+            type: 'string',
+            enum: INCIDENT_KIND_IDS,
+            description: 'Alias for kind.',
+          },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const kind = stringArgAny(input, 'kind', 'incidentKind');
         if (!isIncidentKind(kind)) {
           return { state, code: 'UNKNOWN_ID', data: { kind } };
+        }
+        const activeHazard = state.events.some(
+          (event) =>
+            event.startTick <= state.clock.ticks &&
+            state.clock.ticks < event.expiresAtTick &&
+            incidentKindsForEventId(event.eventId).includes(kind),
+        );
+        if (HAZARD_BACKED_INCIDENT_KINDS.has(kind) && !activeHazard) {
+          return {
+            state,
+            code: 'NO_ACTIVE_HAZARD',
+            data: { kind, enablingTool: 'get_events' },
+          };
         }
         const seed =
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
@@ -49,10 +105,21 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
       action: 'respond_to_incident',
       phase: 'M/A/E',
       description:
-        'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump; replant_squeeze: get_replant_advice, order_seed, replant_field; power_outage: start_generator, check_cold_chain). Pass assetIds for machine/structure/field targets or fieldId for replant actions. power_outage start_generator enables automatic transfer on an installed fuelled generator and refuses with NO_GENERATOR_SOURCE (buy_automation) or GENERATOR_NEEDS_FUEL (refuel_generator) instead of charging for a no-op. Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool.',
+        'Perform one playbook action on an open or escalated incident. Action ids come from open_incident/get_incident_status remainingActions (flood: move_machinery, sandbag, pump; replant_squeeze: get_replant_advice, order_seed, replant_field; power_outage: start_generator, check_cold_chain). Pass assetIds for machine/structure/field targets or fieldId for replant actions. power_outage start_generator enables automatic transfer on an installed fuelled generator and refuses with NO_GENERATOR_SOURCE (buy_automation) or GENERATOR_NEEDS_FUEL (refuel_generator) instead of charging for a no-op. Returns remainingActions, deadlineDay, lossPerDayCents and enablingTool. Any returned responseScore is advisory only and never changes cash, ledger or settlement; responseBasis reports the advisory basis.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
+        required: ['action'],
+        anyOf: [
+          {
+            required: ['incident_id'],
+            properties: { incident_id: { type: 'string' } },
+          },
+          {
+            required: ['incidentId'],
+            properties: { incidentId: { type: 'string' } },
+          },
+        ],
         properties: {
           incidentId: {
             type: 'string',
@@ -62,6 +129,7 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
           incident_id: { type: 'string' },
           action: {
             type: 'string',
+            enum: INCIDENT_ACTION_IDS,
             description:
               'One outstanding playbook action id (flood: move_machinery, sandbag, pump).',
           },
@@ -138,10 +206,18 @@ export const emergencyResponseToolEntries: readonly OrderedToolDefinition[] = [
                 result.data.contained ? 'mitigated' : 'monitored',
               );
         return {
-          state: result.state,
+          state:
+            score === undefined
+              ? result.state
+              : withIncidentResponseScore(
+                  result.state,
+                  result.data.incidentId,
+                  score,
+                ),
           code: 'OK',
           data: {
             ...result.data,
+            advisory: true,
             ...(score === undefined
               ? { responseBasis: 'ADVISORY_ONLY' }
               : { responseScore: score, responseBasis: 'event' }),

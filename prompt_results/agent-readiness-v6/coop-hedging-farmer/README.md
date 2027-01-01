@@ -17,7 +17,19 @@ evidence.
 | Probe status | Not re-probed. No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. |
 | Scope exclusions | Owner household, succession planning, production agronomy/husbandry beyond a sellable lot (per prompt §5) |
 
-## Overall verdict
+## Post-implementation verdict (2026-12-30)
+
+**Fully functional** (source-verified and regression-tested).
+
+All eight findings in scope (C-01, H-01, M-01, M-02, M-03, L-01, L-02, L-03)
+are implemented and verified by the regression suite in
+`tests/unit/v6-coop-hedging-farmer.test.ts` plus the existing touched tests. See
+[findings-and-fixes.md](findings-and-fixes.md) "Implementation status" and
+[verification.md](verification.md) for the exact commands and results. The
+fixed-seed 365-day economic probe remains unrun, so no profitability or persona
+viability claim is made.
+
+## Original audit verdict (2026-12-28, pre-implementation)
 
 **Partially functional** (source-verified). No runtime or economic success is claimed.
 

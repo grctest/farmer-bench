@@ -338,3 +338,42 @@ job is refused with `ALREADY_CONTAINED`.
 `runScheduledMaintenance` preserves `readyTick` only when a repair is genuinely
 pending (`pendingRepairTick`) and otherwise sets it to 0, clearing `outOfService`.
 No action required.
+
+---
+
+## Implementation status (2026-12-31)
+
+All open findings in scope are implemented at the root cause and verified with
+targeted tests. No finding remains partially implemented.
+
+| Id | Sev | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| MSH-13 | Critical | **Implemented and verified** | `src/farmbench/tools/registry/shop.ts` (`manage_shop` hand-written closed `inputSchema` with action enum and all operative args); `src/farmbench/tools/registry.ts` (`CONDITIONAL_REQUIRED_TOOL_ARGS.manage_shop`) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-13 manage_shop provider schema" (schema advertises `partId`/`part_id`/`quantity`/`machineId`/`machine_id`/`jobId`/`job_id`/`hours`/`kind`/`express` + action enum; dispatcher rejects `quantity:0` and `open` without `machineId` as `VALIDATION_ERROR`, accepts valid order with `costCents: 5000`). Pass. |
+| MSH-16 | High | **Implemented and verified** | `src/farmbench/engine/shop.ts#openRepairJob` (quote now `dealerRepairQuoteCents(machine, appliedGain, express)`); `lat.md/machinery-labor.md` updated | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-16 shop repair quote basis" (quote equals dealer quote and ≤ 1.5× NAV gain); `tests/unit/engine/shop.test.ts` updated to the corrected basis. Pass. |
+| MSH-01 | High | **Implemented and verified** | `src/farmbench/engine/shop.ts#orderParts`/`#onHandParts` (`deliveredQuantity`, fresh `arrivesDay` on repeat order) — verified in current tree | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-01 parts lead time on repeat orders" (concurrent in-transit reorder waits its own 5-day lead time and reports 0 on-hand); `shop.test.ts` sequential reorder test. Pass. |
+| MSH-37 | High | **Implemented and verified** | `src/farmbench/engine/machinery-system.ts#settlePivotFireExposure` (routes structure condition through `applyStructureConditionWrite`; once-key replay guard); exported `settlePivotFireExposure`/`PIVOT_FIRE_CONDITION_POINTS` for testing | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-37 pivot fire structure resale" (damaged structure `resaleValueCents` recomputed; replay drops condition once). Pass. |
+| MSH-30 | Medium | **Implemented and verified** | `src/farmbench/engine/shop.ts#shopAlerts` + `shop.ts#maintenanceDue` callers (per-kind `enablingTool`); `src/farmbench/tools/registry/shop.ts` `case 'due'`; `src/farmbench/engine/observe-alerts.ts#salesAlertEnablingTool` (`shop:` prefix map) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-30 infrastructure enabling tools" (infrastructure due → `inspect_infrastructure_asset`, machine due → `schedule_maintenance`; overdue infrastructure alert names `inspect_infrastructure_asset`). Pass. |
+| MSH-31 | Medium | **Implemented and verified** | `src/farmbench/engine/shop.ts#ShopResult` + `#openRepairJob` data (`readyDay`, `readyYearIndex`, `downtimeDays`, `replacementCover`); `src/farmbench/tools/registry/shop.ts` `case 'order'`/`case 'open'`/`case 'complete'` results | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-31 result disclosure" (order result carries `costCents`; open carries `costCents`, `readyDay`, `replacementCover`). Pass. |
+| MSH-32 | Medium | **Implemented and verified** | `src/farmbench/engine/shop.ts#openRepairJob`/`#completeRepairJob` (persist `repairResumeWorkOrderIds`, resume with operator/trafficability gates); `src/farmbench/engine/machinery-system.ts` (`operatorCanResumeRepair` exported; `completeReadyRepairs` skips open `JOB-` shop jobs) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-32 shop job pause/resume seam" (resumes paused order when operator/field allow; leaves paused when field untrafficable); `enh-repair-quote-authority.test.ts` still passes. Pass. |
+| MSH-36 | Medium | **Implemented and verified** | `src/farmbench/engine/observe-views.ts` machines slice (`engineHours`, `hoursUntilService`, `odometerKm`, `outOfService`, `maintenanceScheduled`, bounded `shopJobs`) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-36 observation machine slice" (96 h with `lastServiceEngineHours:0` reports `hoursUntilService:4`, plus shop fields). Pass. |
+| MSH-38 | Medium | **Implemented and verified** | `src/farmbench/engine/shop.ts#consumeShopPart`; `src/farmbench/tools/registry/machinery-repair.ts` yard gate accepts on-hand shop part when no `spare-parts` lot | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-38 yard repair parts are replenishable" (restock via `manage_shop order` then yard repair succeeds; without stock/part refuses `PARTS_UNAVAILABLE` with no cash change). Pass. |
+| MSH-39 | Medium | **Implemented and verified** | `src/farmbench/engine/scenario.ts#buildStartingState` runtime ruleset guard; report contract records only `realism_v1` | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-39 single realism_v1 ruleset contract" (`rulesetId: 'standard'` throws; `realism_v1` accepted). Pass. |
+| MSH-33 | Low | **Implemented and verified** | `src/farmbench/engine/shop.ts#orderParts` (`Number.isSafeInteger(quantity) && quantity >= 1`, no floor) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-33 integer part quantities" (`2.7` → `VALIDATION_ERROR`, `2` → OK). Pass. |
+| MSH-34 | Low | **Implemented and verified** | `src/farmbench/engine/shop.ts#maintenanceDue` (uses `infrastructureOverdueDays`) | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-34 infrastructure overdue counts the year" (day 350 due reports overdue at next-year day 5; day 300 due not overdue at day 10). Pass. |
+| MSH-35 | Low | **Implemented and verified** | `src/farmbench/engine/shop.ts#cancelRepairJob`, `SHOP_CANCEL_REFUND_SHARE`, `SHOP_BAY_HOUR_UPGRADE_CENTS`, `upgradeShopBayHours`; `src/farmbench/tools/registry/shop.ts` `case 'cancel'`/`case 'upgrade'` | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-35 cancel path and priced bay upgrades" (cancel refunds once and returns machine; repeat → `ALREADY_CONTAINED`; upgrade charges `5000c/hour` and is cash-gated). Pass. |
+| MSH-14 | High | **Verified resolved** | `src/farmbench/engine/shop.ts#boundedShopJobs` | `tests/unit/agent-readiness-v6-maintenance-shop-farmer.test.ts` — "MSH-14 bounded shop job ledger" (13th job keeps length ≤ 12). Pass. |
+| MSH-40 | Medium | **Verified resolved** | `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` (`pendingRepairTick` guard before preserving `readyTick`) | Source-verified in current tree (re-checked 2026-12-31). |
+
+### Intentional behavior changes
+
+- `manage_shop` now publishes a closed hand-written provider schema; previously-ignored
+  fields (`dueDay`, `dueYearIndex`, `evidenceComplete`) are no longer advertised because
+  the handler never read them. Missing required per-action fields are rejected at the
+  dispatcher boundary with `VALIDATION_ERROR`.
+- Shop repair quotes now match the direct-dealer NAV-restoring quote (the previous
+  full-condition basis made shop repairs strictly NAV-negative).
+- `upgrade` bay hours is no longer free: it charges `5000` cents per added hour.
+- Cancelling a not-ready job refunds half the quote once and returns the machine to
+  service.
+- `buildStartingState` rejects any `rulesetId` other than `realism_v1` instead of
+  silently ignoring legacy selectors.

@@ -143,3 +143,22 @@ from `remainingReceivingBu` for the shared elevator keys.
 
 No test currently asserts the two capacities inside `get_shared_market` agree
 (NH-H1) or that the full-slot alert fires (NH-L1).
+
+## Implementation status
+
+All four open findings were implemented and verified by
+`tests/unit/entity-readiness/npc-hansen-readiness.test.ts` (4 pass, 0 fail), plus
+the existing competitor/NAV suites listed in `verification.md`.
+
+| Finding | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| NH-H1 | High | Implemented and verified | `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` — top-level `contractorCapacity` loop now passes `npcBookedSharePct`, matching `contractor.weeks`. | `npc-hansen-readiness.test.ts` "NH-H1": `get_shared_market` row equals its own `contractor.weeks[0]`, `get_competitors.contractorCapacity` and `get_contractor_market`; no-arena fallback reports `seeded_regional_market`. |
+| NH-M1 | Medium | Implemented and verified | `src/farmbench/engine/scoring.ts#terminalLiquidationBeatsHolding`, `#forcedWindowDeadline`; `src/farmbench/tools/registry/finance.ts` (two underwriting reads); `src/farmbench/tools/registry/finance-credit.ts`; `src/farmbench/engine/finance/lending-night.ts` (covenant and insolvency); `src/farmbench/runner/lifecycle-drivers-environmental.ts` (environmental/paired/cold-start counterfactuals); `src/farmbench/season/human-baseline.ts#computeTerminalNav`; `src/farmbench/runner/replay-cursor.ts#diffFrames`; `src/_elysia/app/src/sessions/observation.ts`. All now call `withNpcCapacityAdjustmentForState` / `canonicalNavBreakdown`; `navSnapshot` and `terminalNavAssessment` already owned the adjustment. No opening-state score was changed (`scoreFarmRun` still charges the opening adjustment at 0 by design). | `npc-hansen-readiness.test.ts` "NH-M1": `navSnapshot`, `get_nav_breakdown.totalCents`, `get_observation.finance.navCents`, `scoreFarmRun(state,state).terminal.total` and `terminalNavAssessment(...).liquidation.total` all agree on the shipped arena; with `state.competitors` removed the adjustment is 0, there is no bucket, and every total equals the raw fold. |
+| NH-L1 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` full-slot alert tests `slot.bookedUnits + (slot.farmBookedUnits ?? 0) >= slot.capacityUnits` and reports the combined occupancy. | `npc-hansen-readiness.test.ts` "NH-L1": filling the remaining window via `schedule_delivery` raises `elevator:queue:SLOT-…` naming `get_elevator_slots`; the same day with no farm booking emits no alert. |
+| NH-L2 | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool` (get_competitors) now publishes `elevatorRoomByDay` (id, day, capacity, NPC/farm booking, available units) and `nextAvailableDeliveryDay`. | `npc-hansen-readiness.test.ts` "NH-L2": `get_competitors` returns `OK` with per-day room and the first free day; without an arena it returns `[]` and `null`; `{}` remains valid through `validateToolArgs`. |
+
+Intentional behavior change: NAV readers that previously used the raw
+`computeNav` total now include the same bounded arena occupancy adjustment as
+scoring and observations. Finance underwriting, covenants and insoluble-state
+accounting therefore see the same NAV the score reports; SCORING_POLICY_VERSION
+is unchanged because the adjustment itself was already part of v5 scoring.

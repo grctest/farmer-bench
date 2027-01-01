@@ -6,18 +6,25 @@ Source-only readiness audit for the four prepaid information feeds in
 
 ## Overall verdict
 
-**Partially functional** — all four feeds are live, catalog-owned,
-coverage-scoped and wired through one purchase tool, one read tool and one
-advice path. The entity is not fully functional because several stage-5
-recovery/observation gaps and one misleading coverage readout remain, and no
-runtime dispatcher probe was executed in this pass.
+**Implemented and verified (2026-01-01)** — all four feeds are live,
+catalog-owned, coverage-scoped and wired through one purchase tool, one read
+tool and one advice path. The eight findings raised by the 2026-12-29
+source-only audit (one Medium, seven Low) are now fixed in the engine,
+registry, invariant, observation and alert surfaces and are covered by
+regression tests that were run (`runtime-probed`; see `verification.md`).
 
-- **Technical support:** source-verified and largely complete (purchase,
-  term, coverage-scoped fidelity, covered lag/fee, expiry filtering, Night
-  delivery, invariants, observation). One Medium observation defect and seven
-  Low-severity defects are open.
-- **Economic result:** not runtime-probed. No fixed-seed 365-day run was
-  executed; economic viability of buying a feed is not asserted here.
+- **Technical support:** enforced end to end — catalog identity, purchase and
+  term, coverage-scoped fidelity, covered lag/fee, expiry filtering and
+  alerting, cancellation, invariants and observation. `get_advice` reports
+  coverage from the paid coverage authority; `get_subscriptions` publishes
+  expired/cancelled records; the subscription invariant pins `startedAt` and
+  the purchased term; the dead `MAX_SUBSCRIPTIONS` guard is gone; the
+  `advisory_desk` benefit is documented as lag + fidelity; the observation's
+  offer projection is per-source, not combined noise; cancellation ends
+  coverage the same day; and retained reads keep the cost/lag they charged.
+- **Economic result:** not runtime-probed with a fixed-seed 365-day run;
+  economic viability of buying a feed is not asserted here. The runtime
+  evidence is limited to the targeted regression tests named below.
 
 ## Fixed parameters recorded for this audit
 
@@ -52,3 +59,20 @@ no live model/provider run was executed. No dispatcher probe was authorized.
 - [stage-4-lag-and-visit-cost.md](stage-4-lag-and-visit-cost.md)
 - [stage-5-expiry-and-recurrence.md](stage-5-expiry-and-recurrence.md)
 
+
+## Post-implementation status (2026-01-01)
+
+The audit above is preserved as the 2026-12-29 baseline. After the fixes, every
+stage is functional and every finding is closed:
+
+| Stage | Status after fixes |
+|---|---|
+| 1. Catalog identity | Functional; F-03 invariant now pins `startedAt` and the purchased term |
+| 2. Purchase and term | Functional; F-04 dead cap removed (catalog + `ALREADY_ACTIVE` is the cap), F-07 cancellation takes effect the same day |
+| 3. Coverage-scoped benefit | Functional; F-01 `coveredBySubscription` uses paid coverage, F-05 `advisory_desk` benefit documented, F-06 offer projection is coverage-scoped |
+| 4. Lag and visit cost | Functional; F-08 retained reads keep persisted charged cost and delivered lag |
+| 5. Expiry and recurrence | Functional; F-02 expired/cancelled list in `get_subscriptions`, `info.expiredSubscriptionIds` and one `subscribe` alert |
+
+Full per-finding evidence is in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-01-01)
+and the commands run are in [verification.md](verification.md).

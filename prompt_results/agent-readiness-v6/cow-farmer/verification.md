@@ -107,3 +107,36 @@ All cited `src/...` files exist (26 prompt-listed + additional traced files:
 - All conclusions are `source-verified` or `committed-artifact`
   (`docs/reference/scripted-year-baseline.json`); no `runtime-probed` claim is made.
 
+
+## Implementation verification (2026-12-30)
+
+Narrow commands run after implementing COW-01 / COW-04 / COW-07 / COW-08. No
+full-suite sweep, whole-repo type check, or golden/reference regeneration was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/livestock-dairy-depth.test.ts` | 18 pass, 0 fail (COW-08 idempotent dry-off) |
+| `bun test tests/unit/engine/herd-value-and-cap-fixes.test.ts -t "dry-off"` | 1 pass (COW-07 alert window) |
+| `bun test tests/unit/runner/nmp-compliance.test.ts` | 9 pass (COW-04 enforcement + contract updates) |
+| `bun test tests/unit/engine/calibrated-manure.test.ts` | 8 pass (COW-04 status) |
+| `bun test tests/unit/engine/enh-slice-04b.test.ts -t "manure management status"` | 2 pass |
+| `bun test tests/unit/runner/cattle-year-driver.test.ts -t "registers"` | 1 pass |
+| `bun test tests/unit/runner/cattle-year-driver.test.ts -t "milking parlor"` | 1 pass (`PREREQUISITE` / `buy_machine`) |
+| `bun test tests/unit/runner/cattle-year-driver.test.ts -t "drives buy"` | 1 pass (12-day dispatcher trace) |
+| `bun test tests/unit/runner/cattle-year-driver.test.ts -t "deterministic"` | 1 pass (12-day fixed-seed repeat) |
+| `bun /tmp/probe-driver.ts 25` | `outcome: completed`, `navCents: 18471915` (0.833× opening), `finalHash: ebd5e4a3...` |
+| `bun /tmp/probe-scenario-lib.ts` | `assertScenarioLibrary()` / `assertScenarioRulesImmutable()` pass; `cattle-year` present |
+| `bunx biome check` on 16 touched files | 0 errors, 8 pre-existing warnings |
+| `lat check` | run; only pre-existing unrelated repository errors remained; the new `lat.md/tests/unit-runner.md` section is present (paragraph shortened to the 250-char rule) |
+
+### Notes
+
+- The generated API/reference artifacts (`docs/reference/tools*.json`) were **not**
+  regenerated. The added `answers` property on `file_report` and the new driver /
+  scenario will change them on the next scheduled regeneration; this is documented
+  rather than regenerated in this pass.
+- `lat.md/runner-scripts.md`, `lat.md/compliance-trade.md`,
+  `lat.md/environmental-systems.md`, and `lat.md/tests/unit-runner.md` were updated
+  to match the implemented behavior.
+- Stale test expectations corrected to the canonical contracts:
+  `INSUFFICIENT_FUNDS` → `INSUFFICIENT_CASH` in `nmp-compliance.test.ts`.

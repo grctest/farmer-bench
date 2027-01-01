@@ -16,6 +16,7 @@ import {
   acquireWaterRight,
   burstActive,
   DEFAULT_ELECTRICITY_CENTS_PER_KWH,
+  DEFAULT_ENERGY_KWH_PER_ML,
   DEFAULT_PUMP_EFFICIENCY,
   DEFAULT_WELL_FLOW_LPM,
   DROUGHT_ENERGY_UPLIFT_PCT,
@@ -124,7 +125,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_status',
       phase: '*',
       description:
-        'Return water rights, well capacity, annual use and recent irrigation energy.',
+        'Return water rights, well capacity, annual use and recent irrigation energy. Pass plannedMm (and optional plannedAcres) to price the projected pumping electricity cost before booking irrigation.',
       inputSchema: schemaWithExtraArgs('get_water_status', 'water', {
         plannedMm: { type: 'number', minimum: 0 },
         plannedAcres: { type: 'number', minimum: 0 },
@@ -133,6 +134,25 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         const input = asRecord(args);
         const rights = state.water?.rights ?? [];
         const severity = droughtSeverityForState(state);
+        // Resolve the same lazily created field well that `irrigate_field`
+        // uses so orientation reports projected capacity and prices the
+        // settled energy cost off the real pump efficiency.
+        const resolvedFieldWater = new Map(
+          state.fields.map((field) => [
+            field.id,
+            ensureFieldWater(
+              state.water,
+              field,
+              state.clock.yearIndex,
+              field.parcelFeatures,
+              state.clock.day,
+            ),
+          ]),
+        );
+        const orientationPumpEfficiency =
+          [...resolvedFieldWater.values()].find(
+            (resolved) => resolved !== undefined,
+          )?.well.pumpEfficiency ?? DEFAULT_PUMP_EFFICIENCY;
         const plannedMm = numberArg(input, 'plannedMm', Number.NaN);
         const plannedAcresRaw = numberArg(input, 'plannedAcres', Number.NaN);
         // Crop-stage demand is the soil's remaining fill to field capacity,
@@ -188,11 +208,11 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 // The catalog tariff is the pump's ideal-energy figure; the
                 // settled bill also divides by pump efficiency and applies the
                 // active drought uplift.
-                pumpEfficiency: DEFAULT_PUMP_EFFICIENCY,
+                pumpEfficiency: orientationPumpEfficiency,
                 droughtEnergyUpliftPct: DROUGHT_ENERGY_UPLIFT_PCT,
                 settledCostCentsPerMl:
                   Math.round(
-                    (source.energy_kwh_per_ml / DEFAULT_PUMP_EFFICIENCY) *
+                    (source.energy_kwh_per_ml / orientationPumpEfficiency) *
                       droughtEnergyUpliftFactor(severity) *
                       source.energy_cost_cents_per_kwh *
                       100,
@@ -242,13 +262,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
               ),
             })),
             fields: state.fields.map((field) => {
-              const resolved = ensureFieldWater(
-                state.water,
-                field,
-                state.clock.yearIndex,
-                field.parcelFeatures,
-                state.clock.day,
-              );
+              const resolved = resolvedFieldWater.get(field.id);
               const fieldWells = resolved === undefined ? [] : [resolved.well];
               const fieldRight =
                 resolved === undefined
@@ -284,6 +298,19 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 Number.isFinite(plannedAcresRaw) && plannedAcresRaw > 0
                   ? Math.min(plannedAcresRaw, field.acres)
                   : field.acres;
+              const fieldSettledCostCentsPerMl =
+                fieldWells[0] === undefined
+                  ? undefined
+                  : Math.round(
+                      ((fieldWells[0].energyKwhPerMl ??
+                        DEFAULT_ENERGY_KWH_PER_ML) /
+                        (fieldWells[0].pumpEfficiency ??
+                          DEFAULT_PUMP_EFFICIENCY)) *
+                        droughtEnergyUpliftFactor(severity) *
+                        (fieldRight?.energyCostCentsPerKwh ??
+                          DEFAULT_ELECTRICITY_CENTS_PER_KWH) *
+                        100,
+                    ) / 100;
               const projectedEnergyCostCents =
                 Number.isFinite(plannedMm) && plannedMm > 0
                   ? irrigationEnergyCostCents({
@@ -298,6 +325,9 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                       droughtSeverity: severity,
                     })
                   : undefined;
+              const energyCostCentsPerKwh =
+                fieldRight?.energyCostCentsPerKwh ??
+                DEFAULT_ELECTRICITY_CENTS_PER_KWH;
               return {
                 fieldId: field.id,
                 ...(field.cropStand === undefined
@@ -326,6 +356,10 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
                 wellCapacityMmAtAcres:
                   Math.round(wellCapacityMmAtAcres * 1000) / 1000,
                 pumpedTodayMm: Math.round(pumpedTodayMm * 1000) / 1000,
+                ...(fieldSettledCostCentsPerMl === undefined
+                  ? {}
+                  : { settledCostCentsPerMl: fieldSettledCostCentsPerMl }),
+                energyCostCentsPerKwh,
                 ...(projectedEnergyCostCents === undefined
                   ? {}
                   : {
@@ -347,14 +381,22 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       action: 'buy_water_right',
       phase: 'M/A/E',
       description:
-        'Acquire a catalog water right/allocation for a field. sourceId, fieldId and optional years; posts the purchase cost.',
+        'Acquire a whole-field catalog water right/allocation. sourceId, fieldId and optional years; posts the purchase cost.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const sourceId = stringArgAny(input, 'sourceId', 'source_id', 'source');
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const source =
           context?.catalog === undefined
@@ -369,6 +411,19 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
             state,
             code: 'VALIDATION_ERROR',
             data: { field: 'acres', fieldAcres: field.acres, acres },
+          };
+        }
+        if (input['acres'] !== undefined && acres !== field.acres) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              field: 'acres',
+              fieldAcres: field.acres,
+              acres,
+              reason:
+                'water rights are whole-field; omit acres or match the field acreage',
+            },
           };
         }
         const yearsRaw = Math.max(1, Math.floor(numberArg(input, 'years', 1)));
@@ -386,7 +441,6 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         }
         const years = yearsRaw;
         const ignoredArgs = [
-          ...(input['acres'] === undefined ? [] : ['acres']),
           ...(input['energyCostCentsPerKwh'] !== undefined ||
           input['energy_cost_cents_per_kwh'] !== undefined
             ? ['energyCostCentsPerKwh']
@@ -551,7 +605,7 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
       action: 'test_well',
       phase: 'M/A/E',
       description:
-        'Test a well/pump, record the test date and improve condition. wellId or fieldId; posts a service fee.',
+        'Test a well/pump once per crop year, record the test date and improve condition. wellId or fieldId; posts a service fee.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const wellId = stringArgAny(input, 'wellId', 'well_id');
@@ -566,6 +620,32 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         const well = wells.find((candidate) => candidate.id === targetId);
         if (well === undefined) {
           return { state, code: 'UNKNOWN_WELL', data: { wellId: targetId } };
+        }
+        if ((well.condition ?? 100) >= 100) {
+          return {
+            state,
+            code: 'ALREADY_CONTAINED',
+            data: {
+              wellId: well.id,
+              condition: well.condition ?? 100,
+              reason:
+                'well condition is already at 100; no service needed and no fee charged',
+            },
+          };
+        }
+        if (well.lastTestYearIndex === state.clock.yearIndex) {
+          return {
+            state,
+            code: 'ALREADY_CONTAINED',
+            data: {
+              wellId: well.id,
+              lastTestYearIndex: well.lastTestYearIndex,
+              ...(well.lastTestDay === undefined
+                ? {}
+                : { lastTestDay: well.lastTestDay }),
+              reason: 'well was already tested this crop year',
+            },
+          };
         }
         if (state.finance.cashCents < WELL_TEST_COST_CENTS) {
           return {
@@ -631,7 +711,15 @@ export const waterToolEntries: readonly OrderedToolDefinition[] = [
         const fieldId = stringArgAny(input, 'fieldId', 'field_id');
         const field = state.fields.find((item) => item.id === fieldId);
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const catalogFeatures =
           context?.catalog?.parcels.parcels.find(

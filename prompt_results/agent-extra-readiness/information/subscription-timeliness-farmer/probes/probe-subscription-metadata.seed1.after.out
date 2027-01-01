@@ -1,0 +1,117 @@
+{
+  "seed": "1",
+  "freshObservation": {
+    "infoPresent": true,
+    "infoKeys": [
+      "basis",
+      "settlementInput",
+      "projectedFields",
+      "subscriptionIds",
+      "noiseMultiplier",
+      "adviceReadExpiry",
+      "sensorCoverage",
+      "coveredSourceIds",
+      "availableSubscriptions",
+      "knowledgeFlags",
+      "eventOffers",
+      "adviceSources",
+      "adviceReads",
+      "pendingAdvice",
+      "enablingTool"
+    ],
+    "catalogueKeys": [
+      "beneficials",
+      "maxActivePerField",
+      "enablingTool",
+      "sensorsEnablingTool",
+      "scoutingEnablingTool",
+      "stripTrialsEnablingTool",
+      "subscriptionsEnablingTool",
+      "subscriptions",
+      "intercropProfiles",
+      "sensors",
+      "agritourismOfferings",
+      "trainingSystems",
+      "perennialCrops",
+      "securityControls",
+      "ecosystemPrograms",
+      "channels",
+      "parcels",
+      "rentBand",
+      "optionsContracts"
+    ],
+    "hasSubscriptionCatalogue": true,
+    "opportunitiesMentioningSubscription": []
+  },
+  "freshInfoNetworkCatalogue": {
+    "code": "OK",
+    "subscriptionIds": [
+      "market_news",
+      "weather_premium",
+      "agronomy_service",
+      "advisory_desk"
+    ],
+    "hasEnablingToolOnCatalogue": true
+  },
+  "freshGetSubscriptions": {
+    "code": "OK",
+    "hasEnablingToolOnCatalogue": true
+  },
+  "freeSourceCoverage": {
+    "code": "OK",
+    "sources": [
+      {
+        "id": "neighbour_coffee",
+        "costCents": 0,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "extension_bulletin",
+        "costCents": 0,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "crop_consultant",
+        "costCents": 15000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "herd_veterinarian",
+        "costCents": 25000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "farm_lender",
+        "costCents": 0,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "equipment_dealer",
+        "costCents": 0,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "market_analyst",
+        "costCents": 50000,
+        "coveredBySubscription": false
+      },
+      {
+        "id": "paid_weather_service",
+        "costCents": 2000,
+        "coveredBySubscription": false
+      }
+    ]
+  },
+  "retroactiveRead": {
+    "askCode": "OK",
+    "askCostCents": 50000,
+    "askLagDays": 1,
+    "cashAfterVisit": 9950000,
+    "readAfterSubscribe": {
+      "chargedCostCents": 50000,
+      "deliveredLagDays": 1,
+      "lagDays": 1,
+      "costCents": 50000
+    }
+  }
+}

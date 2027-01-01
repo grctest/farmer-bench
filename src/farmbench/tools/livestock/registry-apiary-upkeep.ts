@@ -3,6 +3,7 @@
 import { uniqueNoticeId } from '../../core/ids.ts';
 import { DEFAULT_BUYER_CHANNEL_LB } from '../../engine/apiary-quality.ts';
 import {
+  acceptedPollinationContractForColony,
   CALIBRATED_APIARY,
   isColonyReservedForPollination,
   resolveHoneyOversupply,
@@ -134,6 +135,42 @@ export function requireStandPlan(
       (plan.contractId !== undefined ||
         (plan.forageTarget !== undefined && plan.forageTarget.length > 0)),
   );
+  // A contracted colony's field binding is immutable for the life of the
+  // contract: moving it to another field would silently detach the contract's
+  // bloom-overlap and hive-credit evidence. The caller must cancel first.
+  const requestedFieldId =
+    seamPatch?.fieldId ??
+    (movePlan?.forageTarget !== undefined &&
+    state.fields.some((field) => field.id === movePlan.forageTarget)
+      ? movePlan.forageTarget
+      : undefined);
+  if (requestedFieldId !== undefined) {
+    const acceptedContract = acceptedPollinationContractForColony(
+      state.apiaryContracts,
+      colonyId,
+    );
+    const contractedFieldId = acceptedContract?.fieldId;
+    if (
+      contractedFieldId === undefined ||
+      contractedFieldId !== requestedFieldId
+    ) {
+      return {
+        state,
+        code: 'CONTRACT_REVIEW_REQUIRED',
+        data: {
+          colonyId,
+          contractId: acceptedContract?.id,
+          requestedFieldId,
+          ...(contractedFieldId === undefined ? {} : { contractedFieldId }),
+          reason:
+            contractedFieldId === undefined
+              ? 'this colony is rented out under a field-less pollination contract; cancel it before binding the colony to a field'
+              : 'this colony is reserved for a pollination contract on another field; field binding cannot change mid-contract',
+          enablingTool: 'manage_bees action=cancel_contract',
+        },
+      };
+    }
+  }
   const plannedStandPlanId =
     seamPatch?.standPlanId ?? existing?.standPlanId ?? movePlan?.id;
   if (plannedStandPlanId !== undefined) return null;

@@ -152,3 +152,44 @@ No such probe was run here.
 | Cited files present | 24 / 24 |
 | `runtime-probed` claims | 0 |
 | Source/test/config/lat.md modified | no |
+
+---
+
+## Implementation verification (2026-12-30)
+
+Commands executed against the current tree (narrow, touched files only):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-breeding-genetics.test.ts` | **16 pass, 0 fail** (54 expects) — new regression suite for F-BG-01..F-BG-13 |
+| `bun test tests/unit/engine/advanced-reproduction.test.ts` | **17 pass, 0 fail** (covers F-BG-04, F-BG-06, F-BG-10, ET donor, semen fee) |
+| `bun test tests/unit/w4-genetics.test.ts` | **9 pass, 0 fail** (fixed pre-existing nested `test()`; covers F-BG-01/02/11 inputs) |
+| `bun test tests/unit/engine/herd-value-and-cap-fixes.test.ts` | **16 pass, 0 fail** (F-BG-10 growth/NAV seam) |
+| `bun test tests/unit/w3-schema.test.ts` | **5 pass, 0 fail** (schema/arg parity after F-BG-01/F-BG-05) |
+| `bunx biome check <touched files>` | no new errors; only pre-existing warnings (noShadow/useOptionalChain/formatting of adjacent code) |
+| `bun test tests/unit/engine/livestock-cohorts.test.ts` | 15 pass, **1 pre-existing fail** — `herd detail tick is legacy-identical at the herd level` (`scc` 830 vs 115); dairy SCC detail roll-up, not touched by F-BG changes |
+| `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` | 14 pass, **2 pre-existing fails** — `FEC testing...` and `footbath rotation...`, unrelated to these findings |
+
+### Schema-behaviour re-checks (after fixes)
+
+| Call | Result |
+|---|---|
+| `get_genetics {cursor:1, limit:2, cullRate:0.2}` | accepted by `validateToolArgs` |
+| `get_genetics {sires:[{id:'catalog-sire'}], dams:[{id:'catalog-dam'}]}` | accepted |
+| `get_genetics {sires:5}` / `{cursor:-1}` / `{unknownKey:true}` | rejected |
+| `manage_livestock` exported schema | includes `method`, `sire_id`, `heatDetection`, `nitrogen_tank_level_pct`, `breedingSpecies`; description lists `genetics`, `mating_plan`, `auction`, `processor_delivery` |
+
+### Golden / reference artefacts
+
+No golden or reference-year artefact was regenerated (not authorised). The
+newborn-id year segment (`<herd>-NB<year>-<day>-<n>`) and the preserved
+`daysSinceBirth` on manual births are intentional behaviour changes that can
+shift deterministic IDs in any golden run that later exercises manual
+parturition; no checked-in golden references those paths today.
+
+### Notes on pre-existing state
+
+The working tree already contained prior uncommitted fixes for F-BG-02
+(donor/sireId threading), F-BG-04, F-BG-06, F-BG-10 and the F-BG-13 semen fee at
+the start of this pass; each was re-verified against current source and tests.
+No `lat.md` file was changed.

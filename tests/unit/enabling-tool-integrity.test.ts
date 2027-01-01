@@ -1,10 +1,12 @@
 /** Enabling-tool integrity across alert, notice and opportunity references. */
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { resolveEnablingTool } from '../../src/farmbench/engine/enabling-tool-aliases.ts';
 import {
   normalizeToolReference,
   parseToolReference,
   registeredToolNames,
+  validateRegisteredToolReference,
   validateToolReference,
 } from '../../src/farmbench/engine/enabling-tool-integrity.ts';
 import { createRun } from '../../src/farmbench/engine/facade.ts';
@@ -19,6 +21,10 @@ import {
   valueAddedAlerts,
   weedManagementAlerts,
 } from '../../src/farmbench/engine/observe-alerts.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../src/farmbench/runner/dispatcher.ts';
 import { TOOL_REGISTRY } from '../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit#Unit test suite#enabling-tool-integrity]]
@@ -180,6 +186,99 @@ describe('tool reference parsing', () => {
   });
 });
 
+describe('registered tool reference validation', () => {
+  test('rejects an embedded action outside the tool vocabulary', () => {
+    expect(
+      validateRegisteredToolReference('get_grid_status action:this_is_bogus'),
+    ).toMatchObject({ ok: false, reason: 'UNKNOWN_ACTION' });
+    expect(
+      validateRegisteredToolReference(
+        'manage_livestock action=definitely_bogus',
+      ),
+    ).toMatchObject({ ok: false, reason: 'UNKNOWN_ACTION' });
+  });
+
+  test('accepts a registered action hint', () => {
+    const result = validateRegisteredToolReference(
+      'manage_livestock action=feed',
+    );
+    expect(result.ok).toBe(true);
+    expect(result).toMatchObject({ tool: 'manage_livestock', action: 'feed' });
+  });
+
+  test('blank reference is rejected before the registry is installed', async () => {
+    const key = '__farmbenchInstalledToolRegistry';
+    const globals = globalThis as Record<string, unknown>;
+    const saved = globals[key];
+    delete globals[key];
+    try {
+      const fresh = await import(
+        '../../src/farmbench/engine/enabling-tool-integrity.ts?pre-install=1'
+      );
+      expect(fresh.validateRegisteredToolReference('   ')).toMatchObject({
+        ok: false,
+        reason: 'EMPTY_REFERENCE',
+      });
+    } finally {
+      globals[key] = saved;
+    }
+  });
+
+  test('a reloaded validator module keeps the installed registry names', async () => {
+    const reloaded = await import(
+      '../../src/farmbench/engine/enabling-tool-integrity.ts?reload=1'
+    );
+    expect(
+      reloaded.validateRegisteredToolReference('totally_unknown_tool'),
+    ).toMatchObject({ ok: false, reason: 'UNKNOWN_TOOL' });
+    expect(reloaded.validateRegisteredToolReference('   ')).toMatchObject({
+      ok: false,
+      reason: 'EMPTY_REFERENCE',
+    });
+  });
+
+  test('noticeEnablingTool drops a state-supplied unknown reference', () => {
+    const dropped = noticeEnablingTool({
+      id: 'injected-notice',
+      code: 'INJECTED_TEST',
+      message: 'injected',
+      enablingTool: 'totally_unknown_tool',
+    });
+    expect(dropped.enablingTool).toBeUndefined();
+  });
+
+  test('get_observation never publishes a state-supplied unknown enabling tool', async () => {
+    const run = await createRun({ seed: 'e07-injected-tool' });
+    const session = createSession(run);
+    const state = session.run.state;
+    const injected = {
+      ...state,
+      notices: [
+        {
+          id: 'n-injected',
+          day: state.clock.day,
+          yearIndex: state.clock.yearIndex,
+          phase: state.clock.phase,
+          code: 'INJECTED_TEST',
+          message: 'injected notice',
+          enablingTool: 'totally_unknown_tool',
+        },
+      ],
+    };
+    const observation = await invokeTool(
+      {
+        ...session,
+        run: { ...session.run, state: injected },
+      } as typeof session,
+      'get_observation',
+      {},
+    );
+    expect(JSON.stringify(observation.data)).not.toContain(
+      'totally_unknown_tool',
+    );
+  });
+});
+
 describe('source reference integrity', () => {
   test('collects a deterministic, non-empty reference list', () => {
     expect(references.length).toBeGreaterThan(0);
@@ -197,7 +296,7 @@ describe('source reference integrity', () => {
       .map(({ source, raw }) => ({
         source,
         raw,
-        result: validateToolReference(raw, toolNames),
+        result: validateToolReference(resolveEnablingTool(raw), toolNames),
       }))
       .filter(({ result }) => !result.ok);
     expect(invalid).toEqual([]);
@@ -300,7 +399,7 @@ describe('full alert payloads', () => {
       2,
     );
     for (const alert of pending) {
-      expect(alert.enablingTool).toBe('sell_direct');
+      expect(alert.enablingTool).toBe('sell_product');
     }
   });
 });

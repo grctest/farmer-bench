@@ -211,6 +211,64 @@ describe('contract capacity and quality specs', () => {
       }).code,
     ).toBe('VALIDATION_ERROR');
   });
+
+  test('the engine echoes unused floor and basis keys without a wrapper', async () => {
+    const run = await createRun({ seed: 'contract-ignored-terms' });
+    const base = {
+      cropId: 'corn',
+      buyer: 'spot_elevator',
+      quantity: 10,
+      unit: 'bu',
+      basePriceCentsPerUnit: 460,
+      deliveryDay: 300,
+    };
+    const ignoredOf = (result: ReturnType<typeof signForwardContract>) =>
+      (result.data as { ignoredArgs?: readonly string[] }).ignoredArgs ?? [];
+    const forward = signForwardContract(run.state, {
+      ...base,
+      floorPriceCentsPerUnit: 999999,
+      basisCentsPerUnit: 9999,
+    });
+    expect(forward.code).toBe('OK');
+    expect(ignoredOf(forward)).toEqual(
+      expect.arrayContaining([
+        'floorPriceCentsPerUnit',
+        'floor',
+        'basisCentsPerUnit',
+        'basis',
+      ]),
+    );
+    const hta = signForwardContract(run.state, {
+      ...base,
+      type: 'hta',
+      floorPriceCentsPerUnit: 999999,
+      basisCentsPerUnit: 9999,
+    });
+    expect(hta.code).toBe('OK');
+    expect(ignoredOf(hta)).toEqual(
+      expect.arrayContaining(['floorPriceCentsPerUnit', 'basisCentsPerUnit']),
+    );
+    const minPriceWithBasis = signForwardContract(run.state, {
+      ...base,
+      type: 'min_price',
+      floorPriceCentsPerUnit: 486,
+      basisCentsPerUnit: 9999,
+    });
+    expect(minPriceWithBasis.code).toBe('OK');
+    expect(ignoredOf(minPriceWithBasis)).toContain('basisCentsPerUnit');
+    expect(ignoredOf(minPriceWithBasis)).not.toContain(
+      'floorPriceCentsPerUnit',
+    );
+    const basisWithFloor = signForwardContract(run.state, {
+      ...base,
+      type: 'basis',
+      basisCentsPerUnit: 12,
+      floorPriceCentsPerUnit: 999999,
+    });
+    expect(basisWithFloor.code).toBe('OK');
+    expect(ignoredOf(basisWithFloor)).toContain('floorPriceCentsPerUnit');
+    expect(ignoredOf(basisWithFloor)).not.toContain('basisCentsPerUnit');
+  });
 });
 
 // @lat: [[unit-engine#Engine unit tests#buyer-default appeal mirror and collection delay]]

@@ -259,7 +259,7 @@ describe('consultation cancellation refunds', () => {
 });
 
 describe('consultation second opinions', () => {
-  test('lawyer, union and vet low-confidence replies resolve', async () => {
+  test('lawyer and union low-confidence replies resolve; vet names a rebooking', async () => {
     const fresh = await base();
     const targets = (['lawyer', 'union_rep', 'vet'] as const).map(
       (specialistId) =>
@@ -272,6 +272,17 @@ describe('consultation second opinions', () => {
     const state = withRecords(fresh, targets);
     for (const target of targets) {
       const result = resolveSecondOpinion(state, target.id, state.clock, SEED);
+      if (target.specialistId === 'vet') {
+        // A health reply gates no decision, so a second opinion would report a
+        // clearance nothing consumes (F111-09).
+        expect(result.ok).toBe(false);
+        if (result.ok) continue;
+        expect(result.code).toBe('PRECONDITION_FAILED');
+        expect(result.data?.['enablingTool']).toBe(
+          'manage_consultation action=request',
+        );
+        continue;
+      }
       if (!result.ok) {
         throw new Error(
           `resolve failed for ${target.specialistId}: ${result.code}`,

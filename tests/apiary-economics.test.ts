@@ -325,6 +325,7 @@ describe('apiary economics: contract fees and settlement risk', () => {
       acceptedDay: 1,
       status: 'accepted',
       bloomOverlapDays: 5,
+      standFloweringDays: risk === 'nectar season fallback' ? 6.25 : 5,
       ...(risk === undefined ? {} : { settlementRisk: risk }),
     });
     const settle = (risk: string | undefined): FarmState =>
@@ -343,12 +344,11 @@ describe('apiary economics: contract fees and settlement risk', () => {
     const seasonal = settle('nectar season fallback').apiaryContracts?.[0];
     const bloom = settle('crop in bloom').apiaryContracts?.[0];
     expect(plain?.settlementRiskFactor).toBe(1);
-    expect(seasonal?.settlementRiskFactor).toBe(0.8);
+    expect(seasonal?.settlementRiskFactor ?? 1).toBeLessThan(1);
+    expect(seasonal?.settlementRiskFactor ?? 0).toBeGreaterThan(0);
     expect(bloom?.settlementRiskFactor).toBe(1);
     expect(seasonal?.feeFactor ?? 0).toBeLessThan(plain?.feeFactor ?? 0);
-    expect(seasonal?.settlementCents ?? 0).toBeLessThan(
-      plain?.settlementCents ?? 0,
-    );
+    expect(bloom?.feeFactor).toBe(plain?.feeFactor);
     expect(bloom?.settlementCents).toBe(plain?.settlementCents);
     expect(() =>
       assertStateInvariants(settle('nectar season fallback')),

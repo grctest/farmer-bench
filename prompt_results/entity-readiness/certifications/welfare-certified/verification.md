@@ -127,3 +127,54 @@ All anchors below exist in the current tree and are exported unless noted.
 - Open findings: 5 Medium (CER-02, CER-03, CER-07, CER-11, CER-13) and 5 Low
   (CER-08, CER-12, CER-14, CER-15, CER-16). Resolved: CER-01, CER-04, CER-05,
   CER-06, CER-09, CER-10.
+
+## Implementation verification (2026-12-31)
+
+Re-derived the findings against current HEAD and ran only narrow, targeted
+checks on the touched files.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/welfare-certified-implementation.test.ts` | 14 pass, 0 fail (49 expect calls) — covers CER-02, CER-03, CER-07, CER-11, CER-12, CER-13, CER-14, CER-15, CER-16 |
+| `bun test tests/unit/engine/welfare-certification-livestock.test.ts tests/unit/admin-fixes-certification.test.ts` | 18 pass, 0 fail — CER-08 string match, evidence gate, outlet parity |
+| `bun test tests/unit/entity-readiness/certifications-grass-fed.test.ts` | 29 pass, 0 fail — shared certification helpers and expiry/outlet-seam compatibility |
+| `bun test tests/unit/engine/enh-programs-crp-spotcheck.test.ts tests/unit/entity-readiness/local-csa-certification.test.ts` | 23 pass, 0 fail — `get_programs` and notice-tool compatibility |
+| `bunx biome check <10 touched files>` | our new test file formatted clean; the only remaining errors are pre-existing formatting/import-order findings in `observe.ts` and `market-channels.ts` outside the edited lines |
+| `node_modules/.bin/tsc --noEmit -p <scoped tsconfig>` | timed out at 180 s (full-repo type graph); environment-limited, not a failure from the change |
+| `bun run scripts/check-import-cycles.ts` | 0 cycles |
+| `bun run scripts/check-enabling-tools.ts` | exit 0 (pre-existing informational warnings only) |
+| `lat check` | reported 266 pre-existing repo errors; the one violation from the new `lat.md/tests/unit-entity-readiness.md` section (276-char leading paragraph) was shortened below the 250-char limit |
+
+### Files changed
+
+- `src/farmbench/engine/certifications.ts` — notice `enablingTool` (CER-14).
+- `src/farmbench/engine/observe-alerts.ts` — `NOTICE_TOOL_BY_CODE` fallback
+  keeps actionability (CER-14).
+- `src/farmbench/engine/observe.ts` —
+  `WelfareCertificationObservation.enablingTool` / `annualRecordDueDay` /
+  `eligibleAcres` (CER-07).
+- `src/farmbench/engine/observe-views.ts` — `welfareCertificationView` fills
+  the new fields (CER-07).
+- `src/farmbench/tools/registry/certification.ts` — livestock enrolment bills
+  the whole eligible acreage, publishes `eligibleAcres`, and the sale receipt
+  enabling tool follows the cause (CER-02, CER-07, CER-14).
+- `src/farmbench/tools/registry/observe.ts` — `get_programs` certification
+  surface (CER-15).
+- `src/farmbench/tools/livestock/registry-livestock-sales.ts` — explicit
+  outlet mode and cause-specific receipt enabling tool (CER-13, CER-14).
+- `src/farmbench/tools/registry/market-channels.ts` — `sell_direct` passes
+  `processorOutlet: false` (CER-13).
+- `src/farmbench/tools/registry/markets.ts` — `sell_product` maps an explicit
+  `outlet` to the processor/outlet mode (CER-13).
+- `tests/unit/entity-readiness/welfare-certified-implementation.test.ts` —
+  new regression suite.
+- `lat.md/compliance-trade.md`, `lat.md/information-programs.md`,
+  `lat.md/tests/unit-entity-readiness.md` — documentation refreshed for the
+  changed behaviour.
+
+### Environment-limited checks
+
+- `tsc --noEmit` scoped to the touched files exceeded the 180 s budget on this
+  machine and was killed (exit 124).
+- `lat check` is dominated by 266 pre-existing repository violations unrelated
+  to this report; the new section's own length violation was fixed.

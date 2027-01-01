@@ -132,3 +132,34 @@ in `docs/reference/` so the 365-day driver exercises the delta contract.
 - `noticeCountDelta` / `financeDelta` are local consts inside
   `observationDelta`, not unexported published helper functions (correcting the
   prior report's F-01/F-02).
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current tree. Every finding below now has
+a concrete fix, a regression test, and (where applicable) a re-run seed-1 probe.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | Medium | Implemented and verified | `src/farmbench/tools/registry/observe.ts` (`get_observation` description now names `mode: "delta"`; `mode` schema already published `enum: ['full','delta']` with a description in this tree) | `tests/unit/engine/observation-delta-integrity.test.ts` (`get_observation delta contract discovery`); `probe-01-tool-exposure.seed1.ts` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts` (`observationTelemetry` merged into the delta result); `src/farmbench/engine/observe.ts` (`ObservationDelta` now declares `rounds`, `phaseLocks`, `stateHash`, `stateHashFamily`, `rawStateHash`, `navBasis`) | `probe-04-after-view.seed1.ts` (delta top-level keys now include `rounds`, `phaseLocks`, `stateHash`, `stateHashFamily`, `rawStateHash`, `navBasis`); `delta telemetry parity` test |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`buildObservationTail` returns `allNotices`); `src/farmbench/engine/observe.ts` (`OBSERVATION_ALL_NOTICES` WeakMap, `observationAllNotices`, `carryObservationAllNotices`, `RecordChanges.evictedIds`, `ObservationDelta.noticesEvictedDelta/noticesEvictedIds/noticesAddedBeyondCap/noticesRemovedBeyondCapIds`, rewritten notice-diff reconciliation); `src/farmbench/tools/registry/observe.ts` and `src/farmbench/runner/dispatcher.ts` carry the full-notice index across their object wraps; `dispatcher-transcript.ts` carries it onto the projected view | `probe-09-cap-reconciliation.seed1.ts` (append: `noticesAddedBeyondCap: ['N-106']`; prepend: `removedIds: []`, `evictedIds: ['N-100']`, `noticesEvictedDelta: 1`, count identity reconciles); `capped notice delta reconciliation` tests (engine + dispatcher route) |
+| F-04 | Low (latent) | Implemented and verified | `src/farmbench/engine/observe.ts` (`ObservationDelta.financeDelta.navCents` is `number | null`; observationDelta emits `navCents: null` when either side is absent instead of omitting it) | `absent finance readings` test (`missing NAV is distinguished from unchanged NAV`) |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts` (closed `mode` enum rejects unknown values through schema validation; evidence: `probe-01` returns `VALIDATION_ERROR` for `mode:'bogus'`). `observationModeFromArgs` remains deliberately lenient because it is invoked for every tool's `mode` argument; `get_observation` validation is the authoritative closed enum. | `probe-01-tool-exposure.seed1.ts`; discovery test |
+| F-06 | Low | Implemented and verified | `src/farmbench/runner/scripted.ts` (`invokeDirectTool` now forwards `observationModeFromArgs(args)`); new `scripts/reference-observation-delta.ts`; new `docs/reference/observation-delta-seed1.json` | `scripted direct route delta mode` test; generated reference artifact shows `isDeltaPayload: true`, `workOrderCountDelta: 1`, `financeDelta.cashCents: -360`, `postedCashCents: -360`, `cashDeltaMatchesPosting: true` |
+
+Intentional behavior changes:
+
+- A delta's `changes.notices.removedIds` now excludes ids evicted by the
+  100-notice cap; those ids are published separately as
+  `changes.notices.evictedIds` plus `noticesEvictedDelta` / `noticesEvictedIds`.
+  `noticeCountDelta` still equals `added - removed - evicted + noticesDroppedDelta`
+  (matching the original visible-count identity).
+- Additions hidden by the cap are no longer suppressed: they are published as
+  `noticesAddedBeyondCap` with their notice objects (the dispatcher route still
+  caps the visible `notices` array at 100).
+- `financeDelta.navCents` can be `null` when one side lacked a NAV reading; this
+  is latent in the live path because `terminalNavCents` always returns a number.
+- Existing reference artifacts were not regenerated (per environment guidance);
+  the new `observation-delta-seed1.json` is additive and the full-view/hash
+  contract is unchanged, so `docs/reference/scripted-year-baseline.json` stays
+  comparable.

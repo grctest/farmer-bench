@@ -8,6 +8,10 @@ current `src/` and `lat.md/` tree. Re-derived on 2026-12-30 with a fixed-seed
 
 **Qualified pass — manual value flow works; automatic settlement is season-unreachable.**
 
+> Superseded by the **Implementation verdict (2026-12-31)** at the bottom of
+> this file: all findings F1–F10 are now implemented and verified, and both
+> settlement paths are reachable in-season.
+
 The evidence gate is real: `verify_ecosystem_credits` rejects an unevidenced
 record and accepts one corroborated by a completed work order + operations log.
 Manual settlement (`settle_ecosystem_credits`) posts real cash / other income at
@@ -70,3 +74,47 @@ a completed `plant` work order and one `operationsLog` entry injected through
 the same state seam the completion path writes. No 365-day tick loop was
 executed (capped by the run's operational note): the rule was exercised with
 single night ticks at the last season tick and at year 1 day 1.
+
+## Implementation verdict (2026-12-31)
+
+**Pass — every finding in this audit is implemented and verified; no blocker remains.**
+
+Re-derived against the current tree after the implementation pass:
+
+- **F1** A one-season enrollment now ends at the current crop year's last day
+  (`endsYearIndex: yearIndex`, `endsDay: 365`), and the Night auto-settlement
+  fires on day 365 inside the 365-day horizon (3,150c posted, once-key honoured).
+- **F2** The `sales.ecosystem` slice reaches `get_observation`: budget raised to
+  10,000 characters and `ecosystem` is in `SALES_SLICE_FLOOR`. The slice
+  publishes terms, evidence count, quote and next tool per record.
+- **F3** `get_ecosystem_markets` and the observation slice now expose
+  `evidenceLogged` and `requiredActions` computed through the same year-scoped
+  `practiceEvidenceAction` gate the verifier uses.
+- **F4** `catalogues.ecosystemPrograms` publishes `seasonContractYears: 1` and
+  `seasonEnablingTool: 'enroll_ecosystem_market_season'`.
+- **F5** An `invalid_evidence` rejection no longer latches the crop year; a
+  corrected retry verifies the paid enrollment.
+- **F6** Enrolled `cropId` is bound to the field's crop stand through
+  `cropStandConflicts`.
+- **F7** A permanence clawback lowers a dedicated `ecosystem_registry`
+  counterparty standing; processor buyer standing is untouched. The cancel tool
+  reports `ecosystemRegistryStandingBefore/After`.
+- **F8** One settlement price: the verification-time `settlementQuoteCents` is
+  used by the explicit tool and both Night passes; `advanceFinancialLifecycles`
+  no longer requires catalog programmes to pay.
+- **F9** The legacy `verifyEcosystemCredits` helper is deprecated and enforces
+  state-backed evidence when a state is supplied.
+- **F10** `lat.md/marketing-channels.md#Ecosystem markets` now states that the
+  registry fee is a sunk cost, not netted from the NAV receivable.
+
+**Forced NAV basis note:** report 28's shared liquidation-haircut authority
+values verified `ecosystemCredits` at par (`1`) because they settle at the
+programme price. The seed-1 probe confirms holding = forced = 3,150c; the
+original "0.5 haircut" observation is superseded.
+
+Fresh evidence: [probes/probe-ecosystem-credit-loop.seed1.v2.ts](probes/probe-ecosystem-credit-loop.seed1.v2.ts)
+and its captured output
+[probes/probe-ecosystem-credit-loop.seed1.v2.out](probes/probe-ecosystem-credit-loop.seed1.v2.out),
+plus [tests/unit/engine/ecosystem-sales-readiness.test.ts](../../../tests/unit/engine/ecosystem-sales-readiness.test.ts).
+The original audit evidence in `stage-*.md`, `findings-and-fixes.md` and the
+seed-1 probe remains intact above.

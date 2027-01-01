@@ -1,0 +1,43 @@
+{
+  "seed": "1",
+  "wholePlantCode": "OK",
+  "mixedPlantCode": "OK",
+  "mixedPlantZoneResults": [
+    {
+      "zoneId": "Z-01",
+      "ok": false,
+      "code": "ZONE_OCCUPIED",
+      "detail": "zone Z-01 already carries corn"
+    },
+    {
+      "zoneId": "Z-02",
+      "ok": true
+    }
+  ],
+  "stateNotice": {
+    "id": "NOTICE-MIXED-FIELD-PLANT-F-001-0-120-afternoon",
+    "day": 120,
+    "yearIndex": 0,
+    "phase": "afternoon",
+    "code": "MIXED_FIELD_USE_ZONE_TOOL",
+    "message": "skipped Z-01(ZONE_OCCUPIED); plant fanned out per zone on heterogeneous field F-001",
+    "enablingTool": "get_zone_detail"
+  },
+  "getNoticesHasMixed": true,
+  "fieldStatusZone": {
+    "standStatus": "active",
+    "plantingDay": 120,
+    "plantingYear": 0,
+    "gddAccrued": 3,
+    "gddTarget": 1425,
+    "cumulativeQuality": 1
+  },
+  "zoneDetail": {
+    "standStatus": "active",
+    "plantingDay": 120,
+    "plantingYear": 0,
+    "gddAccrued": 3,
+    "gddTarget": 1425,
+    "cumulativeQuality": 1
+  }
+}

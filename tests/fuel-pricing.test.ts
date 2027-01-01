@@ -12,23 +12,23 @@ import {
 } from '../src/farmbench/engine/machinery.ts';
 
 // @lat: [[unit-root#Top-level tests#fuel-pricing]]
-describe('fuel delivery price floor', () => {
-  test('the default quote stays above the floor after fee and bulk tier', () => {
+describe('fuel delivery quote shares the burn base', () => {
+  test('the default quote stays above the base after fee and bulk tier', () => {
     expect(fuelDeliveryCostCents(1000)).toBe(128_250);
     expect(fuelDeliveryCostCents(1000) / 1000).toBeGreaterThan(
       DIESEL_PRICE_CENTS_PER_L,
     );
   });
 
-  test('a sub-floor caller price is clamped to the published floor', () => {
-    expect(fuelDeliveryCostCents(1000, 50)).toBe(
-      fuelDeliveryCostCents(1000, DIESEL_PRICE_CENTS_PER_L),
-    );
-    expect(fuelDeliveryCostCents(500, 0)).toBe(66_150);
-    expect(fuelDeliveryCostCents(100, 10)).toBe(13_500);
+  test('a below-base caller quote is honoured instead of clamped', () => {
+    // Delivery and burn both price from the same macro/shock-aware quote, so
+    // a below-120c/L quote must not be floored back to the legacy base.
+    expect(fuelDeliveryCostCents(1000, 50)).toBe(61_750);
+    expect(fuelDeliveryCostCents(500, 0)).toBe(7_350);
+    expect(fuelDeliveryCostCents(100, 10)).toBe(2_500);
   });
 
-  test('an above-floor quote is honoured and invalid prices still refuse', () => {
+  test('an above-base quote is honoured and invalid prices still refuse', () => {
     expect(fuelDeliveryCostCents(1000, 240)).toBe(242_250);
     expect(() => fuelDeliveryCostCents(10, -1)).toThrow(RangeError);
     expect(() => fuelDeliveryCostCents(10, Number.NaN)).toThrow(RangeError);

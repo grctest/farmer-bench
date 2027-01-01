@@ -6,10 +6,18 @@ Audit date: 2026-12-28. Evidence class for every claim in this report: **source-
 
 ## Overall verdict
 
+**Fully functional (technical) — implemented and verified (2026-12-31).** Every open finding from the 2026-12-28 audit (LAW-06 residual, LAW-08, LAW-09, LAW-10, LAW-11, LAW-12, LAW-13, LAW-14, LAW-15, LAW-16) is now implemented with regression coverage, and the relevant targeted test file passes (26 tests). The contract-review gate is enforced on every sale/settlement outlet, the cancellation result publishes explicit refund/forfeiture fields, a clear review now has measurable positive value (100 bps contract offer uplift plus halved signing fee; bounded negotiation leverage), a stale review is advisory-only, a `downgraded` review is a distinct strict-contract refusal, a cleared second opinion resolves a blocked review, and observation warns before expiry.
+
+- **Technical support:** Full. Request → resolve → state-derived `contractReview` → sale/contract gate exists end to end on all settlement outlets, with explicit legal-specific refusal codes, recovery via `resolve_second_opinion`, observation alerts, and state-derived economics.
+- **Economic viability:** Positive for a lawyer engagement when the farmer executes marketing contracts while the review is fresh; the clear-review term value exceeds the 30,000c fee on the regression scenario (42,850c measured benefit on a 5,000 bu min-price contract). Without a clear review the gate is neutral.
+- **Lien-release note:** Lien release remains a payoff-gated lender authority by design; a lawyer review cannot override collateral. Dispute recovery is delivered through `resolve_second_opinion`.
+
+### Original audit-date verdict (2026-12-28, superseded)
+
 **Partially functional** — the identity, pricing, booking, delayed reply, persistence and ledger settlement are complete and source-consistent; the only consequential effect (a contract-review sale gate) covers a minority of sale outlets, has a dead `downgraded` verdict and an unreachable recovery path, and is economically dominated (hiring the provider can only add cost and, after 90 days, a self-inflicted stale block).
 
 - **Technical support:** Partial. Request → resolve → state-derived `contractReview` → sale gate exists end to end on `sell_product`, `sell_forage` and `sell_direct`, but is bypassed by `sell_spot`, `settle_elevator`, `donate`, `deliver_to_coop`, `send_to_processing`, `settle_specialty_contract` and `settle_negotiated_sale`; no dispute or negotiation path reads legal advice.
-- **Economic viability:** Not viable as implemented. A clear review grants no upside; without a consultation the gate is neutral, so the only effect of paying 30,000¢ can be to create a `CONTRACT_REVIEW_REQUIRED` or (after 90 days) `CONSULT_STALE` block. There is no seed under which hiring the lawyer is profitable on its own.
+- **Economic viability:** Not viable as implemented. A clear review grants no upside; without a consultation the gate is neutral, so the only effect of paying 30,000c can be to create a `CONTRACT_REVIEW_REQUIRED` or (after 90 days) `CONSULT_STALE` block. There is no seed under which hiring the lawyer is profitable on its own.
 
 ## Fixed scenario recorded for evidence
 
@@ -48,6 +56,8 @@ No live run was executed. The scenario an operator should use for the optional r
 - **High:** LAW-06 residual (sale gate un-gated on the primary outlets and forfeiture has no explicit field), LAW-08 (hiring the lawyer is strictly value-negative; a stale review blocks gated sales after 90 days).
 - **Medium:** LAW-09 (`downgraded` verdict has no consumer), LAW-10 (`resolve_second_opinion` cannot clear a blocked review), LAW-11 (contract advice maps to crop enabling tools), LAW-12 (no dispute/negotiation/lien integration).
 - **Low:** LAW-13 (`CONTRACT_REVIEW_REQUIRED` code collision), LAW-14 (no observation warning for a block or impending expiry), LAW-15 (bias subtracted for non-conflicted specialists), LAW-16 (brief quality is length-only).
+
+**Remediation status (2026-12-31):** All of LAW-06 residual through LAW-16 are implemented and verified; see the “Implementation status” section of [findings-and-fixes.md](findings-and-fixes.md) for files, tests and the list of intentional behavior changes.
 
 Full detail and exact file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md). Method and anchor checks: [verification.md](verification.md).
 

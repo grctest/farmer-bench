@@ -168,3 +168,44 @@ dispensing on retirement).
 - `creditStandalonePowerSurplus` is intentionally advisory-only and has no
   posting caller, matching `lat.md/enterprise-economics.md`.
 
+---
+
+# Implementation status (2026-12-31)
+
+Re-verified against the current `src/` tree. Source has moved since the audit:
+`convertFieldToEnergy` is now whole-field (F18-03), `settle_energy_contracts`
+uses a closed hand-written schema, and `runTick` now requires an expected system
+set (the old probe is stale on that call). The original audit evidence above is
+kept intact; the fixes below were implemented and verified on the current tree.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-53-1 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/diversification.ts#settle_energy_contracts` handler (`:493`–`:506`) now returns `exportCreditCents` and `totalEnergyRevenueCents = revenueCents + exportCreditCents` | `tests/unit/energy-sales-readiness-53.test.ts` — F-53-1 test; `probes/probe-energy-loop.current.ts` seed 1: `revenueCents 2363648`, `exportCreditCents 2363648`, `totalEnergyRevenueCents 4727296`, `sell_power_export` cash delta `2363648` |
+| F-53-2 | Medium | **Implemented and verified** | `src/farmbench/engine/observe.ts#buildObservation` `diversified` block (`:8178`–`:8197`) now publishes `contractTerms` (`contractedFloorShare`, `gridExportShare`, `settlementDueDay`, `windReferenceMs`, `decommissionShare`, `resaleShare`, `decommissionDischargeTrigger`, `decommissionLiabilityCents`) and bounded `energySiteStatus` (last-settled year/solar/wind/kWh + liability). Type added at `:5530`–`:5556`. | `tests/unit/energy-sales-readiness-53.test.ts` — F-53-2 test; probe shows terms before conversion and `lastSettledYearIndex: 0`, `lastSettledKwhGenerated: 590912` after |
+| F-53-3 | Low | **Implemented and verified** | `src/farmbench/engine/diversified-enterprises.ts#convertFieldToEnergy` response `data.cashCents` now `accountBalanceCents(ledger, 'cash')` (post-posting) | `tests/unit/energy-sales-readiness-53.test.ts` — F-53-3 test; probe: `dataCashCents === stateCashCents === ledgerCashCents === 474000000` after conversion |
+| F-53-4 | Low | **Implemented and verified** | `settle_energy_contracts` already has a closed hand-written `inputSchema` (`additionalProperties: false`); `revenueCents` added to `REJECTED_PRICE_ARG_KEYS` in `src/farmbench/tools/input-schema-fallbacks.ts` as a fallback-schema guard | `tests/unit/energy-sales-readiness-53.test.ts` — F-53-4 test: `revenueCents` and `priceCents` both return `VALIDATION_ERROR`, site unsettled; probe shows `VALIDATION_ERROR` with unchanged cash |
+| F-53-5 | Low / design | **Implemented and verified** | Decommission remains divestiture-triggered by design; the trigger is now explicit in `observation.diversified.contractTerms.decommissionDischargeTrigger = 'retire_enterprise'` and `get_enterprise_status` `energyWeather.decommissionDischargeTrigger` (`diversification.ts:837`). No EOL lifetime mechanic was added because `lat.md/enterprise-economics.md` documents divestiture as the single discharge path. | `tests/unit/energy-sales-readiness-53.test.ts` — F-53-5 test; probe echoes the trigger |
+
+## Intentional behavior changes
+
+- `settle_energy_contracts` response grew `exportCreditCents` and
+  `totalEnergyRevenueCents`; existing `revenueCents` (contracted leg) and
+  `exportCreditQuoteCents` are unchanged. The ledger postings are unchanged.
+- `convert_field_to_energy` response `cashCents` is now the post-posting
+  balance. Callers that wanted the pre-conversion balance can read it from
+  `get_observation.finance` before the call.
+- `revenueCents` is now a rejected price alias globally (never honoured by any
+  tool); no generated tool declared it.
+
+## Unrelated pre-existing failures observed
+
+- `tests/unit/tool-schema-parity.test.ts` → `no generated tool advertises a
+  rejected caller price alias` fails on `sell_spot.basis_cents_per_bu` (fails
+  identically before this pass; not touched).
+- `tests/unit/energy-fixes-export.test.ts` → `F-02 a reported outage preserves
+  the export meter` fails because `powerExportQuoteCents` returns 0 while the
+  grid is down (pre-existing; out of scope).
+- `tests/unit/engine/diversified-enterprises.test.ts` → gate test expects
+  `INSUFFICIENT_CASH` while the engine returns `INSUFFICIENT_FUNDS`
+  (pre-existing; out of scope).
+

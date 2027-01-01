@@ -1,6 +1,12 @@
 /** Focused contracts added while closing the todo_v3 development work. */
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
@@ -64,6 +70,7 @@ import {
   createSealedRunResultRecord,
   loadRunResultRecords,
   resultProvenanceFingerprint,
+  seasonLeaderboardPath,
   validateRunResultRecord,
 } from '../../src/farmbench/runner/results.ts';
 import { invokeDirectTool } from '../../src/farmbench/runner/scripted.ts';
@@ -232,11 +239,14 @@ describe('todo v3 contracts', () => {
     expect(session.transcript.length).toBeGreaterThan(0);
     expect(Object.keys(snapshot).sort()).toEqual([
       'baitSeen',
+      'callIdFingerprints',
       'checkpoint',
       'failureCounts',
       'gridStore',
+      'harnessErrors',
       'idempotency',
       'lastReflectionResolved',
+      'lastStats',
       'lockedCalls',
       'persistedTranscriptLength',
       'reflectionDay',
@@ -246,10 +256,12 @@ describe('todo v3 contracts', () => {
       'reflectionRoundsUsed',
       'reflectionTracker',
       'reflectionYearIndex',
+      'rollupCache',
       'roundsByPhase',
       'roundsUsed',
       'run',
       'toolNameCache',
+      'transcript',
       'transcriptLength',
     ]);
     restoreSessionMutable(session, snapshot);
@@ -380,7 +392,7 @@ describe('todo v3 contracts', () => {
     const cases = [
       ['plant_field', { field_id: 'F-001', crop: 'corn' }],
       ['spray_field', { field_id: 'F-001', product_id: 'x' }],
-      ['fertilise_field', { field_id: 'F-001', product_id: 'x' }],
+      ['fertilise_field', { field_id: 'F-001', product_id: 'fertilizer-n' }],
       ['harvest_field', { zoneId: 'Z-01' }],
       ['irrigate_field', { field_id: 'F-001' }],
       ['terminate_crop', { cropId: 'corn' }],
@@ -624,7 +636,7 @@ describe('todo v3 contracts', () => {
     const required = [
       ['plant_field', ['field_id', 'crop', 'seed_units']],
       ['spray_field', ['field_id', 'product_id', 'rate_l_ac']],
-      ['fertilise_field', ['field_id', 'product_id', 'rate_lb_ac']],
+      ['fertilise_field', ['field_id', 'product_id']],
       ['harvest_field', ['field_id']],
       ['irrigate_field', ['field_id', 'mm']],
       ['terminate_crop', ['field_id']],
@@ -838,11 +850,40 @@ describe('todo v3 contracts', () => {
         (text) => output.push(text),
         (text) => errors.push(text),
       );
-      expect(code).toBe(0);
-      expect(errors).toEqual([
+      expect(code).toBe(1);
+      expect(errors.join('\n')).toContain(
+        'Cannot publish a leaderboard with fewer than 5 ranked attempts per model',
+      );
+      expect(output).toEqual([]);
+      expect(
+        existsSync(seasonLeaderboardPath(dataDir, 'leaderboard-season')),
+      ).toBe(false);
+
+      // The explicit audit override still allows an annotated small board.
+      const overrideOutput: string[] = [];
+      const overrideErrors: string[] = [];
+      const overrideCode = await runLeaderboard(
+        'leaderboard-season',
+        { FARMBENCH_DATA_DIR: dataDir },
+        (text) => overrideOutput.push(text),
+        (text) => overrideErrors.push(text),
+        { allowSmallSample: true },
+      );
+      expect(overrideCode).toBe(0);
+      expect(overrideErrors).toEqual([
         'rankability: board has an entry with 1 ranked attempts; 5 are required to publish (V10)',
       ]);
-      expect(JSON.parse(output[0] ?? 'null')).toEqual(report.leaderboard);
+      const overrideBoard = JSON.parse(overrideOutput[0] ?? 'null');
+      expect(overrideBoard).toEqual(
+        JSON.parse(JSON.stringify(report.leaderboard)),
+      );
+      expect(overrideBoard.entries[0]).toMatchObject({
+        rank: 1,
+        runCount: 1,
+        rankedSampleCount: 1,
+        smallSample: true,
+        minimumRankedSamples: 5,
+      });
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

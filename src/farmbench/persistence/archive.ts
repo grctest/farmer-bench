@@ -17,8 +17,13 @@ import {
 } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { canonicalHash } from '../core/canonical.ts';
+import { clockAtTick } from '../engine/clock.ts';
+import { storeTranscriptFingerprint } from '../runner/timeline.ts';
 import { writeFileAtomic } from './atomic-write.ts';
-import { decodeJsonArtifact } from './persisted-json.ts';
+import {
+  decodeJsonArtifact,
+  parsePersistedToolCalls,
+} from './persisted-json.ts';
 
 /** Reads an error code without asserting a shape the caught value may not have. */
 function errorCode(error: unknown): string | undefined {
@@ -42,6 +47,7 @@ export interface RunArchive {
 }
 
 const ARCHIVE_FILENAME = 'archive.json';
+const TRANSCRIPT_FILENAME = 'transcript.json';
 const TRANSIENT_FILES = new Set([
   'run.sqlite-wal',
   'run.sqlite-shm',
@@ -209,6 +215,68 @@ async function walk(
   }
 }
 
+/**
+ * Writes the per-run `transcript.json` artifact consumed by `report` and
+ * `timeline` from the persisted transcript rows. Directories without a
+ * readable transcript table (partial or legacy runs) are left untouched.
+ */
+async function writeRunTranscriptFile(
+  runDirectory: string,
+  runId: string,
+): Promise<void> {
+  const dbPath = join(runDirectory, SQLITE_FILENAME);
+  if (!existsSync(dbPath)) return;
+  let db: Database | undefined;
+  try {
+    db = new Database(dbPath, { readonly: true });
+    const rows = db
+      .query(
+        'SELECT id, tick, phase, round, tool_calls_json, error_code FROM transcript_entry WHERE run_id = ? ORDER BY id',
+      )
+      .all(runId) as {
+      id: number;
+      tick: number;
+      phase: string;
+      round: number;
+      tool_calls_json: string;
+      error_code: string | null;
+    }[];
+    if (rows.length === 0) return;
+    const entries = rows.map((row) => {
+      const clock = clockAtTick(row.tick);
+      const toolCalls = parsePersistedToolCalls(
+        decodeJsonArtifact(row.tool_calls_json, `transcript ${row.id}`),
+      );
+      return {
+        tick: row.tick,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        phase: row.phase,
+        round: row.round,
+        promptFingerprint: storeTranscriptFingerprint({
+          seq: row.id,
+          tick: row.tick,
+          phase: row.phase,
+          round: row.round,
+          toolCalls,
+          errorCode: row.error_code,
+        }),
+        toolCalls: [...toolCalls],
+        errorCode: row.error_code,
+        seq: row.id,
+      };
+    });
+    await writeFileAtomic(
+      join(runDirectory, TRANSCRIPT_FILENAME),
+      JSON.stringify(entries, null, 2),
+    );
+  } catch {
+    // A run directory without a readable transcript table has no artifact.
+  } finally {
+    db?.close();
+  }
+}
+
 // @lat: [[architecture#Architecture#Run lifecycle#Run persistence and archival]]
 // @lat: [[persistence#Persistence#Manifests and archives]]
 /** Writes a checksum manifest for a finalized run directory. */
@@ -217,6 +285,7 @@ export async function writeRunArchiveManifest(
   runId: string,
   limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS,
 ): Promise<RunArchive> {
+  await writeRunTranscriptFile(runDirectory, runId);
   const archive = await buildRunArchive(runDirectory, runId, limits);
   await writeFileAtomic(
     join(runDirectory, ARCHIVE_FILENAME),
@@ -225,16 +294,40 @@ export async function writeRunArchiveManifest(
   return archive;
 }
 
-/** Verifies the saved archive manifest and every recorded file. */
-export async function verifyRunArchiveManifest(
+/** Typed reason a run archive manifest failed verification. */
+export type ArchiveManifestVerificationCode =
+  | 'ARCHIVE_MISSING'
+  | 'ARCHIVE_INVALID'
+  | 'ARCHIVE_MISMATCH';
+
+/** Detailed archive manifest verdict for callers that surface failure codes. */
+export type ArchiveManifestVerificationResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly code: ArchiveManifestVerificationCode;
+      readonly message: string;
+    };
+
+/**
+ * Verifies the saved archive manifest and every recorded file, reporting a
+ * typed code on failure so CLI operators can distinguish absence from tamper.
+ */
+export async function verifyRunArchiveManifestDetailed(
   runDirectory: string,
   expectedRunId: string,
-): Promise<boolean> {
+): Promise<ArchiveManifestVerificationResult> {
   let raw: string;
   try {
     raw = await readFile(join(runDirectory, ARCHIVE_FILENAME), 'utf8');
   } catch (error) {
-    if (isErrnoException(error) && error.code === 'ENOENT') return false;
+    if (isErrnoException(error) && error.code === 'ENOENT') {
+      return {
+        ok: false,
+        code: 'ARCHIVE_MISSING',
+        message: 'Run archive manifest is missing.',
+      };
+    }
     throw error;
   }
 
@@ -242,11 +335,46 @@ export async function verifyRunArchiveManifest(
   try {
     parsed = JSON.parse(raw);
   } catch (error) {
-    if (error instanceof SyntaxError) return false;
+    if (error instanceof SyntaxError) {
+      return {
+        ok: false,
+        code: 'ARCHIVE_INVALID',
+        message: 'Run archive manifest is not valid JSON.',
+      };
+    }
     throw error;
   }
-  if (!isRunArchive(parsed) || parsed.runId !== expectedRunId) return false;
-  return verifyRunArchive(runDirectory, parsed);
+  if (!isRunArchive(parsed)) {
+    return {
+      ok: false,
+      code: 'ARCHIVE_INVALID',
+      message: 'Run archive manifest is malformed.',
+    };
+  }
+  if (parsed.runId !== expectedRunId) {
+    return {
+      ok: false,
+      code: 'ARCHIVE_MISMATCH',
+      message: `Run archive manifest run id does not match ${expectedRunId}.`,
+    };
+  }
+  if (!(await verifyRunArchive(runDirectory, parsed))) {
+    return {
+      ok: false,
+      code: 'ARCHIVE_MISMATCH',
+      message: 'Run archive manifest checksum does not match the directory.',
+    };
+  }
+  return { ok: true };
+}
+
+/** Verifies the saved archive manifest and every recorded file. */
+export async function verifyRunArchiveManifest(
+  runDirectory: string,
+  expectedRunId: string,
+): Promise<boolean> {
+  return (await verifyRunArchiveManifestDetailed(runDirectory, expectedRunId))
+    .ok;
 }
 
 /** Verifies an archive manifest against the directory. */

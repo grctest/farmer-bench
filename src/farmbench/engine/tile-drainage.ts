@@ -4,16 +4,19 @@ import { contractorRate } from './commercial-helpers.ts';
 import { BASE_RATE_CENTS } from './contractor-capacity.ts';
 import { isTrafficable, type SoilState } from './soil.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
+import { fieldSetbackDistancesFromFeatures } from './water-rights.ts';
 
 /** Fraction of design flow a controlled outlet passes after water-table retention. */
 function outletControlFactor(
   field: FieldDrainage,
   currentDay?: number,
+  wetness?: { readonly waterMm: number; readonly fieldCapacityMm: number },
 ): number {
   if (field.outletControl !== 'controlled') return 1;
   const retention = controlledDrainageRetention(
     field,
     currentDay ?? field.outletSetDay ?? 0,
+    wetness,
   );
   return Math.max(0, 1 - retention);
 }
@@ -285,6 +288,23 @@ export function tileInstallationCostCents(
   return Math.round(acres * ratePerAcre);
 }
 
+/**
+ * Condition- and blowout-priced residual of installed tile drainage. This is
+ * the single tile valuation seam: scored NAV carries it in the `structures`
+ * bucket and a land sale pays it out to the seller rather than writing it off.
+ */
+export function fieldTileDrainageValueCents(
+  drainage: FieldDrainage | null | undefined,
+): number {
+  if (!drainage?.tileInstalled || drainage.tile === null) return 0;
+  const design = drainage.tile.drainageCoefficientMmPerDay;
+  if (!Number.isFinite(design) || design <= 0) return 0;
+  const condition = Math.max(0, Math.min(1, drainage.tileCondition ?? 1));
+  const blowout = drainage.tileBlowout === true ? 0.15 : 1;
+  const basis = tileInstallationCostCents(drainage.acres, drainage.tile);
+  return Math.round(basis * condition * blowout);
+}
+
 // @lat: [[land-water#Land, leases, and water#Drainage]]
 /** Installs tile on a field, returning the updated drainage record. */
 export function installTile(
@@ -353,13 +373,19 @@ export function setOutletBlocked(
 export function effectiveDrainageCoefficientMmPerDay(
   field: FieldDrainage,
   currentDay?: number,
+  wetness?: { readonly waterMm: number; readonly fieldCapacityMm: number },
 ): number {
   assertFieldDrainage(field);
   if (!field.tileInstalled || field.tile === null) return 0;
   const condition = Math.max(0, Math.min(1, field.tileCondition ?? 1));
   const blowout = field.tileBlowout === true ? 0.15 : 1;
   const outlet = blockedOutletFactor(field, currentDay);
-  const control = outletControlFactor(field, currentDay);
+  // A blocked outlet is fully throttled; the controlled-outlet retention must
+  // not compound its 0.25 legacy throttle into a second reduction.
+  const control =
+    field.outletBlocked === true
+      ? 1
+      : outletControlFactor(field, currentDay, wetness);
   const assetService = Math.max(0, Math.min(1, field.assetServiceFactor ?? 1));
   return (
     field.tile.drainageCoefficientMmPerDay *
@@ -625,7 +651,10 @@ export function tileReopensField(
   return (
     excessMm <=
     Math.min(
-      effectiveDrainageCoefficientMmPerDay(field, currentDay),
+      effectiveDrainageCoefficientMmPerDay(field, currentDay, {
+        waterMm,
+        fieldCapacityMm,
+      }),
       gainCapacity,
     )
   );
@@ -953,7 +982,14 @@ export function stampTileBlowoutSeason(
 /** Clears a blowout/outlet and restores condition after a repair work order. */
 export function repairTileBlowout(field: FieldDrainage): FieldDrainage {
   assertFieldDrainage(field);
-  const { tileBlowoutDetail: _blowoutDetail, ...rest } = field;
+  const {
+    tileBlowoutDetail: _blowoutDetail,
+    // A shaken-down/blown-out run carries a low persisted gain; clearing it on
+    // repair lets `tileReopensField` re-derive the healthy gain on the same
+    // tick instead of waiting for the next Night sweep.
+    trafficabilityGain: _staleGain,
+    ...rest
+  } = field;
   return {
     ...rest,
     tileBlowout: false,
@@ -1059,39 +1095,227 @@ export function waterwayAnnualMaintenanceCents(field: FieldDrainage): number {
 }
 
 /** Structured yard runoff routing exchanged between tile drainage callers. */
-interface YardRunoffRouting {
+export interface YardRunoffRouting {
   readonly routedToDitch: boolean;
   readonly contaminationRisk: number;
+  /** Conveyance share of the yard-to-ditch run, 0..1. */
+  readonly conveyanceShare: number;
+  /** Waterway sediment loss carried by a routed yard run, kg/ha. */
+  readonly sedimentLossKgHa: number;
   readonly warnings: readonly string[];
+}
+
+/** Persisted yard containment, ditch proximity and last rain/contamination read. */
+export interface YardRunoffState {
+  readonly contained: boolean;
+  readonly distanceToDitchM: number;
+  readonly yardRunoffTowardDitch?: boolean;
+  /** Stored silage/slurry effluent nutrient load feeding the runoff term. */
+  readonly effluentNutrientLoadKgHa?: number;
+  readonly lastRainDay?: number;
+  readonly lastRainYearIndex?: number;
+  readonly lastRainMm?: number;
+  readonly lastContaminationYearIndex?: number;
+  readonly lastContaminationDay?: number;
+  readonly lastContaminationRisk?: number;
+  readonly lastSedimentLossKgHa?: number;
+}
+
+/** Distance past which yard runoff no longer reaches the ditch. */
+export const YARD_DITCH_RANGE_M = 100;
+/** Published ditch slope used by the yard conveyance/sediment curve. */
+export const YARD_DITCH_SLOPE_PCT = 2;
+/** Rain (mm) below which a dry yard cannot drive runoff to the ditch. */
+export const YARD_RUNOFF_RAIN_THRESHOLD_MM = 1;
+/** Risk at or above which a routed yard files a neighbour runoff complaint. */
+export const YARD_RUNOFF_COMPLAINT_RISK_THRESHOLD = 0.5;
+/** One-time cost to install containment on an uncontained yard, cents. */
+export const YARD_CONTAINMENT_INSTALL_COST_CENTS = 25_000;
+
+export function yardRunoffState(
+  input: Partial<YardRunoffState> = {},
+): YardRunoffState {
+  const distanceToDitchM = Math.max(
+    0,
+    Math.min(
+      YARD_DITCH_RANGE_M * 10,
+      Number.isFinite(input.distanceToDitchM)
+        ? (input.distanceToDitchM as number)
+        : YARD_DITCH_RANGE_M,
+    ),
+  );
+  return {
+    ...input,
+    contained: input.contained === true,
+    distanceToDitchM,
+    yardRunoffTowardDitch:
+      input.yardRunoffTowardDitch ?? distanceToDitchM <= YARD_DITCH_RANGE_M,
+  };
+}
+
+/**
+ * Resolves the farm's persisted yard record, deriving the default ditch
+ * distance from the same water-setback geometry the spray/irrigation gate uses.
+ * An absent record means the yard is still uncontained beside the ditch.
+ */
+export function yardRunoffStateForFarm(state: {
+  readonly yard?: YardRunoffState;
+  readonly fields?: readonly {
+    readonly distanceToWaterM?: number;
+    readonly parcelFeatures?: readonly string[];
+    readonly id?: string;
+  }[];
+}): YardRunoffState {
+  const field = state.fields?.[0];
+  const geometry = fieldSetbackDistancesFromFeatures(field?.parcelFeatures);
+  const distanceToDitchM =
+    state.yard?.distanceToDitchM ??
+    field?.distanceToWaterM ??
+    geometry.distanceToWaterM;
+  return yardRunoffState({ ...state.yard, distanceToDitchM });
+}
+
+/** Yard runoff conveyance share: proximity to the ditch, 0..1. */
+export function yardRunoffConveyanceShare(
+  yard: Pick<YardRunoffState, 'distanceToDitchM'>,
+): number {
+  const proximity = Math.max(
+    0,
+    Math.min(1, 1 - yard.distanceToDitchM / YARD_DITCH_RANGE_M),
+  );
+  return (
+    Math.round(
+      waterwayConveyanceShare({
+        acres: 1,
+        tileInstalled: false,
+        tile: null,
+        wetSpotFraction: 0,
+        waterwayFraction: proximity * 0.125,
+        waterwayCondition: 1,
+      }) * 1000,
+    ) / 1000
+  );
+}
+
+/** Yard runoff sediment carried into the ditch by a routed run, kg/ha. */
+export function yardRunoffSedimentLossKgHa(
+  yard: Pick<YardRunoffState, 'distanceToDitchM'>,
+  rainMm: number,
+): number {
+  const conveyance = yardRunoffConveyanceShare(yard);
+  const loss = waterwaySedimentLossKgHa({
+    rainMm,
+    slopePct: YARD_DITCH_SLOPE_PCT,
+    waterwayFraction: conveyance * 0.125,
+    waterwayCondition: 1,
+  });
+  return Math.round(loss * (1 - 0.25 * conveyance) * 100) / 100;
+}
+
+/** Yard effluent nutrient load (kg/ha) derived from livestock/manure/spills. */
+export function yardEffluentNutrientLoadKgHa(input: {
+  readonly livestockHead?: number;
+  readonly storedManureKg?: number;
+  readonly spillQuantityKg?: number;
+}): number {
+  const head = Math.max(0, input.livestockHead ?? 0);
+  const stored = Math.max(0, input.storedManureKg ?? 0);
+  const spill = Math.max(0, input.spillQuantityKg ?? 0);
+  return Math.round(head * 1.5 + stored * 0.01 + spill);
 }
 
 // @lat: [[environmental-systems#Environmental systems#Weather, physics and reachability]]
 /**
  * Yard-runoff routing: silage effluent, slurry splash and fuel-pad runoff
  * draining toward the ditch writes the contamination event itself. Contained
- * yards keep it out of ditches by design, not by apology.
+ * yards keep it out of ditches by design, not by apology. Routing is gated on
+ * current rainfall or a real nutrient load so a dry yard never reports runoff.
  */
 export function yardRunoffRouting(input: {
-  readonly yardRunoffTowardDitch: boolean;
-  readonly contained: boolean;
+  readonly yardRunoffTowardDitch?: boolean;
+  readonly contained?: boolean;
   readonly rainMm: number;
   readonly runoffNutrientLossKgHa?: number;
+  readonly yard?: YardRunoffState;
+  readonly distanceToDitchM?: number;
 }): YardRunoffRouting {
   if (!Number.isFinite(input.rainMm) || input.rainMm < 0) {
     throw new RangeError('rain must be finite and non-negative');
   }
-  if (!input.yardRunoffTowardDitch || input.contained) {
-    return { routedToDitch: false, contaminationRisk: 0, warnings: [] };
-  }
+  const yard = input.yard ?? yardRunoffState();
+  const contained = input.contained ?? yard.contained;
+  const distanceToDitchM = input.distanceToDitchM ?? yard.distanceToDitchM;
+  const toward =
+    input.yardRunoffTowardDitch ??
+    yard.yardRunoffTowardDitch ??
+    distanceToDitchM <= YARD_DITCH_RANGE_M;
   const nutrientLoad = Math.max(0, input.runoffNutrientLossKgHa ?? 0);
+  const rainDriven = input.rainMm >= YARD_RUNOFF_RAIN_THRESHOLD_MM;
+  if (!toward || contained || (!rainDriven && nutrientLoad <= 0)) {
+    return {
+      routedToDitch: false,
+      contaminationRisk: 0,
+      conveyanceShare: 0,
+      sedimentLossKgHa: 0,
+      warnings: [],
+    };
+  }
   const contaminationRisk =
     Math.round(
       Math.min(1, 0.3 + input.rainMm / 50 + nutrientLoad / 100) * 100,
     ) / 100;
+  const yardGeometry = { distanceToDitchM };
   return {
     routedToDitch: true,
     contaminationRisk,
+    conveyanceShare: yardRunoffConveyanceShare(yardGeometry),
+    sedimentLossKgHa: yardRunoffSedimentLossKgHa(yardGeometry, input.rainMm),
     warnings: ['yard_runoff:effluent_splash_routed_to_ditch_contain_yard'],
+  };
+}
+
+/** Nightly cleanup debit for one routed yard event, cents. */
+export function yardRunoffCleanupCostCents(contaminationRisk: number): number {
+  if (!Number.isFinite(contaminationRisk) || contaminationRisk < 0) {
+    throw new RangeError('contamination risk must be finite and non-negative');
+  }
+  return Math.round(Math.max(0, Math.min(1, contaminationRisk)) * 1_500);
+}
+
+/** Structured yard readout for orientation tools and observations. */
+export interface YardRunoffObservation {
+  readonly contained: boolean;
+  readonly distanceToDitchM: number;
+  readonly yardRunoffTowardDitch: boolean;
+  readonly lastRainDay: number | null;
+  readonly lastRainYearIndex: number | null;
+  readonly lastRainMm: number | null;
+  readonly contaminationRisk: number;
+  readonly lastContaminationDay: number | null;
+  readonly lastContaminationYearIndex: number | null;
+  readonly lastSedimentLossKgHa: number;
+  readonly enablingTool: 'set_yard_containment';
+}
+
+/** Builds the public yard containment/ditch-proximity/last-rain readout. */
+export function yardRunoffObservation(
+  yard: YardRunoffState,
+): YardRunoffObservation {
+  const resolved = yardRunoffState(yard);
+  return {
+    contained: resolved.contained,
+    distanceToDitchM: resolved.distanceToDitchM,
+    yardRunoffTowardDitch:
+      resolved.yardRunoffTowardDitch ??
+      resolved.distanceToDitchM <= YARD_DITCH_RANGE_M,
+    lastRainDay: resolved.lastRainDay ?? null,
+    lastRainYearIndex: resolved.lastRainYearIndex ?? null,
+    lastRainMm: resolved.lastRainMm ?? null,
+    contaminationRisk: resolved.lastContaminationRisk ?? 0,
+    lastContaminationDay: resolved.lastContaminationDay ?? null,
+    lastContaminationYearIndex: resolved.lastContaminationYearIndex ?? null,
+    lastSedimentLossKgHa: resolved.lastSedimentLossKgHa ?? 0,
+    enablingTool: 'set_yard_containment',
   };
 }
 
@@ -1104,6 +1328,8 @@ interface DrainageNightInput {
   readonly rainMm: number;
   readonly yardRunoffTowardDitch: boolean;
   readonly contained: boolean;
+  readonly yard?: YardRunoffState;
+  readonly distanceToDitchM?: number;
   readonly years?: number;
   readonly drainageRetentionFactor?: number;
   readonly runoffNutrientLossKgHa?: number;
@@ -1170,6 +1396,10 @@ export function drainageNightEffects(
       yardRunoffTowardDitch: input.yardRunoffTowardDitch,
       contained: input.contained,
       rainMm: input.rainMm,
+      ...(input.yard === undefined ? {} : { yard: input.yard }),
+      ...(input.distanceToDitchM === undefined
+        ? {}
+        : { distanceToDitchM: input.distanceToDitchM }),
       ...(input.runoffNutrientLossKgHa === undefined
         ? {}
         : { runoffNutrientLossKgHa: input.runoffNutrientLossKgHa }),

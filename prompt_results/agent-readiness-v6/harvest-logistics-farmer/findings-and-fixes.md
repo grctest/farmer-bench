@@ -306,3 +306,40 @@ activation path, not a re-open of V33-02.
 No Critical finding was established from source (no money mint or state
 corruption was proven; the only money-integrity issue is the double-charge
 HL-05, which is an overcharge not a mint).
+
+---
+
+## Implementation status (2026-12-31)
+
+All ten findings are remediated in source and covered by regression tests. The
+audit evidence above is preserved as the pre-remediation record.
+
+| ID | Severity | Status | Files and symbols changed | Evidence (test / command) | Intentional behaviour change |
+|---|---|---|---|---|---|
+| HL-01 | High | Implemented and verified | `engine/harvest-logistics.ts` (`derivedCartCapacityBu`, `harvestStarvationRisk`, `harvestStarvationLossPct`, `MAX_STARVATION_LOSS_PCT`); `engine/crop-completion-harvest.ts` (`applyHarvestCompletion`); `engine/crop-zone-commit.ts` (`settleZonedHarvest`); `engine/harvest-summary.ts` + `engine/state/types.ts` (`starvationLossPct`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — "a small cart reduces the settled lot and records the loss", "carts whose capacity covers throughput keep the baseline quantity" (PASS) | A harvest with small assigned carts now loses `risk × 20%` of the settled lot at completion; a work order with no cart record is unchanged (no penalty). Starvation risk is derived from the sum of the order's cart capacities against 900 bu/h. |
+| HL-02 | High | Implemented and verified | `engine/harvest-logistics.ts` (`STRAW_GRAZE_REMOVAL_FRACTION`); `engine/crop-nutrients.ts` (`chopStrawNutrientReturnKgHa`, `STRAW_CHOP_*_PER_KG_HA`); `engine/crop-completion-harvest.ts`; `engine/crop-zone-commit.ts`; `engine/state/invariants-extra.ts` (straw fate validation) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — bale/chop/graze tests (PASS) | `strawFate` is now consumed at harvest: `bale` routes straw to `straw-bedding` and removes it from residue, `graze` removes half the residue, `chop` keeps residue and books organic N/P/K; the field's `strawFate` is cleared afterwards. An unset fate keeps residue/nutrient settlement unchanged. |
+| HL-03 | High | Implemented and verified | `tools/registry-work-order-activation.ts` (`activateOperationWorkOrder` crew gate); `engine/crop-completion-harvest.ts` (`settleUncoveredHandHarvest` at settlement) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — "a queued pumpkin harvest refuses activation without a crew" (PASS) | A queued hand-harvest order now returns `HAND_HARVEST_CREW_REQUIRED` (with `enablingTool: 'manage_harvest'`) at activation, and a settlement reached without a covering crew is charged the published crew rate. (The zoned order-creation gate already existed in the current tree and is retained.) |
+| HL-04 | High | Implemented and verified | `engine/harvest-logistics.ts` (`CustomCrewBooking.yearIndex`, `handHarvestCrewCovered`, `customCrewCovers`, `consumeCustomCrewCoverage`, booking window bounds); `engine/crop-completion-harvest.ts`; `engine/crop-completion.ts` | `tests/unit/v6-harvest-logistics-farmer.test.ts` — year-scope, year-boundary and consumption tests (PASS) | Bookings are year-scoped, cannot cross the crop-year boundary, and a covered hand harvest (or cut) consumes the priced acres, removing the booking when satisfied. |
+| HL-05 | High | Implemented and verified | `engine/crop-completion.ts` (`applyFlowerHarvestCompletion` skips `postFlowerCutLabour`/fallback when a paid custom crew covers the cut); `engine/crop-zone-commit.ts` (`settleZoneFlowerCutLabour`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — "booking a crew means the cut labour is not charged a second time" (PASS); `tests/unit/engine/flower-cut-labour-gate.test.ts` (4 pass) | Only a paid custom-crew booking replaces the per-cut labour settlement; the employed payroll crew and owner paths still post/accrue their labour exactly as before. |
+| HL-06 | Medium | Implemented and verified | `engine/harvest-logistics.ts` (`assignGrainCart` derived capacity, duplicate/non-live/empty-id validation, `releaseGrainCart`); `tools/registry/harvest-logistics.ts` (ignores `cartCapacityBu`, `release_cart`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` HL-06 tests (PASS); `tests/unit/w1-harvest-logistics.test.ts` (updated contract, PASS) | Cart capacity is derived from the farm's grain tank (opening combine = 350 bu); caller `cartCapacityBu` is echoed as `ignoredArgs`; duplicate `(orderId, cartId)`, non-live or non-harvest orders and empty ids are refused. |
+| HL-07 | Medium | Implemented and verified (was already fixed in current tree) | `engine/contractor-capacity.ts#bookContractor` (charges the adjusted remaining-capacity quote); `tools/registry/machinery.ts#contractorMarketView` (publishes the same adjusted quote) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — "non-neutral standing publishes the rate that is charged" (PASS) | No new behaviour change; regression test pins readout/charge parity off neutral standing. |
+| HL-08 | Medium | Implemented and verified | `tools/registry/harvest-logistics.ts` (`crew` branch calls `externalLaborAllowed`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` — "crew booking is refused when external labor is disabled" (PASS) | With `allowExternalLabor: false`, `manage_harvest action=crew` returns `EXTERNAL_LABOR_DISABLED` (`enablingTool: 'end_day'`) and writes no ledger entry. |
+| HL-09 | Medium | Implemented and verified | `engine/harvest-logistics.ts` (`pruneHarvestLogisticsNight`, `releaseCustomCrew`); `engine/labor-system.ts` (`runNightDomainPasses` calls the prune); `tools/registry/harvest-logistics.ts` (`cancel_crew`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` HL-09 tests (PASS) | Expired crew windows and carts on finished harvest orders are pruned at Night; `cancel_crew` frees a booking slot immediately. Live future bookings still hit the 8-record cap. |
+| HL-10 | Low | Implemented and verified | `tools/registry/harvest-logistics.ts` (`status` returns full alert objects; empty-id validation; `NOT_FOUND` `enablingTool`); `tools/registry-work-order-harvest.ts` (QUEUED `enablingTool: 'manage_harvest'` + `nextEnablingTool: 'activate_work_order'`) | `tests/unit/v6-harvest-logistics-farmer.test.ts` HL-10 tests (PASS); `tests/unit/entity-readiness/crops-pumpkin.test.ts` updated expectation (PASS) | `status.alerts` is now an array of full alert objects (breaking for any consumer that expected bare ids); the hand-labour QUEUED enabling tool now names `manage_harvest`. |
+
+### Exact commands run (all `timeout 180`)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/v6-harvest-logistics-farmer.test.ts` | PASS — 19 pass, 0 fail |
+| `bun test tests/unit/engine/harvest-logistics.test.ts tests/unit/w1-harvest-logistics.test.ts` | PASS — 14 pass, 0 fail |
+| `bun test tests/unit/engine/enh-harvest-summary.test.ts tests/unit/engine/open-air-staged-grain-readiness.test.ts` | PASS — 15 pass, 0 fail |
+| `bun test tests/unit/engine/flower-cut-labour-gate.test.ts` | PASS — 4 pass, 0 fail |
+| `bunx biome check <12 src files + 4 test files>` | PASS — 0 errors, 16 pre-existing warnings |
+| `bun run lat check` | 273 pre-existing errors; none in the edited `lat.md/crop-operations.md` section (only the pre-existing broken link at line 25) |
+
+Pre-existing unrelated failures observed in the wider files (not caused by these
+changes, documented for transparency): `tests/unit/entity-readiness/crops-pumpkin.test.ts`
+2 failures (`contractSettlementNote` text, `marketQuoteUnit` on `sell_spot`) and
+`tests/unit/engine/zoned-harvest-parity.test.ts` 2 failures (sclerotinia and
+bee-hazard `valueFactor` drift). No file in this report's scope owns those.

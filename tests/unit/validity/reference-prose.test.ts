@@ -6,17 +6,23 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
 import {
+  gridEvidenceSummary,
   parseReferenceArtifact,
   profitabilityFloorProblems,
   readReferenceArtifact,
   recordDrift,
+  referenceArtifactMetadataProblems,
   referenceYears,
 } from '../../../scripts/reference-year-common.ts';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import { canonicalHash } from '../../../src/farmbench/core/canonical.ts';
+import { resolveRunConfig } from '../../../src/farmbench/engine/run-config.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit-validity#Validity unit tests#release verifiers]]
 const root = join(import.meta.dir, '../../..');
+const catalog = await loadCatalogBundle();
 
 describe('reference-year prose authority', () => {
   test('the committed profit tuple matches lat.md exactly', () => {
@@ -31,9 +37,9 @@ describe('reference-year prose authority', () => {
     const published = `${artifact.attempts
       .map((attempt) => profitText(attempt.profitCents))
       .join(' / ')} cents profit`;
-    expect(readFileSync(join(root, 'lat.md/validity-evidence.md'), 'utf8')).toContain(
-      published,
-    );
+    expect(
+      readFileSync(join(root, 'lat.md/validity-evidence.md'), 'utf8'),
+    ).toContain(published);
   });
 
   test('the artifact is schema-validated and seed metadata is unique', () => {
@@ -44,7 +50,10 @@ describe('reference-year prose authority', () => {
     ).toThrow(/duplicate seeds/);
     const attempts = artifact['attempts'] as readonly unknown[];
     expect(() =>
-      parseReferenceArtifact({ ...artifact, attempts: [attempts[0], attempts[0]] }),
+      parseReferenceArtifact({
+        ...artifact,
+        attempts: [attempts[0], attempts[0]],
+      }),
     ).toThrow(/duplicate attempt seeds/);
     expect(() => parseReferenceArtifact({ ...artifact, days: 0 })).toThrow(
       /days/,
@@ -52,6 +61,44 @@ describe('reference-year prose authority', () => {
     expect(() => parseReferenceArtifact('nope')).toThrow(
       /reference-year artifact/,
     );
+  });
+
+  test('grid evidence summary compacts the settled 1 m grid seam', () => {
+    const state = {
+      fields: [{ id: 'F-001', gridRef: { cellM: 1 } }],
+      notices: [],
+      gridQuality: {
+        fields: {
+          'F-001': {
+            checksum: 'abc123',
+            qDay: 0.8,
+            qDayByZone: { 'Z-01': 0.75, 'Z-02': 0.85 },
+            seasonQDay: 0.79,
+            yearIndex: 0,
+            day: 10,
+          },
+        },
+      },
+    } as unknown as FarmState;
+    const summary = gridEvidenceSummary(state);
+    expect(summary?.fields['F-001']).toEqual({
+      checksum: 'abc123',
+      cellM: 1,
+      qDay: 0.8,
+      qDayByZone: { 'Z-01': 0.75, 'Z-02': 0.85 },
+      seasonQDay: 0.79,
+      lodDegraded: false,
+      lodWarning: null,
+      strips: null,
+    });
+    expect(gridEvidenceSummary(undefined)).toBeUndefined();
+    expect(
+      gridEvidenceSummary({
+        fields: [],
+        notices: [],
+        gridQuality: { fields: {} },
+      } as unknown as FarmState),
+    ).toBeUndefined();
   });
 
   test('the committed horizon harvests no crop lots (disclosed, not a guarantee)', () => {
@@ -63,8 +110,9 @@ describe('reference-year prose authority', () => {
     ) as { attempts: readonly { harvestedCropLots: number }[] };
     // If a future horizon actually harvests, update lat.md's disclosure and
     // this pin together so the count becomes a real drift check.
-    expect(artifact.attempts.every((attempt) => attempt.harvestedCropLots === 0))
-      .toBe(true);
+    expect(
+      artifact.attempts.every((attempt) => attempt.harvestedCropLots === 0),
+    ).toBe(true);
   });
 
   test('committed mechanic scenarios reconcile and sit inside their bands', () => {
@@ -183,5 +231,57 @@ describe('reference-year prose authority', () => {
         days: (artifact['days'] as number) + 1,
       }),
     ).toThrow(/seal does not match/);
+  });
+});
+
+describe('reference-year artifact header drift', () => {
+  const shipped = resolveRunConfig(catalog, {});
+  const current = {
+    ruleset: shipped.rulesetId,
+    difficulty: shipped.difficulty,
+  };
+
+  test('a sealed artifact matching the shipped config reports no problems', () => {
+    const artifact = readReferenceArtifact();
+    const header = {
+      ...artifact,
+      ruleset: current.ruleset,
+      difficulty: current.difficulty,
+    };
+    expect(
+      referenceArtifactMetadataProblems(
+        { ...header, artifactHash: canonicalHash(header) },
+        current,
+      ),
+    ).toEqual([]);
+  });
+
+  test('a tampered sealed artifact fails closed on the seal', () => {
+    const artifact = readReferenceArtifact();
+    const header = {
+      ...artifact,
+      ruleset: current.ruleset,
+      difficulty: current.difficulty,
+    };
+    const sealed = { ...header, artifactHash: canonicalHash(header) };
+    expect(
+      referenceArtifactMetadataProblems({ ...sealed, years: 2 }, current),
+    ).toContain('artifact seal does not match its content');
+  });
+
+  test('the committed artifact fails closed as unsealed and ruleset-stale', () => {
+    const problems = referenceArtifactMetadataProblems(
+      readReferenceArtifact(),
+      current,
+    );
+    expect(problems).toContain(
+      'artifact is unsealed (no artifactHash); regenerate with `bun run reference:year`',
+    );
+    expect(problems).toContain(
+      `artifact ruleset standard != current ${current.ruleset}`,
+    );
+    expect(problems).toContain(
+      `artifact difficulty undefined != current ${current.difficulty}`,
+    );
   });
 });

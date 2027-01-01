@@ -32,11 +32,13 @@ import {
   loadRunResultRecords,
   writeLeaderboardStrict,
 } from '../runner/results.ts';
+import { isStance, STANCES } from '../runner/stance.ts';
 import {
   type FarmBenchEnvironment,
   type FarmBenchSettings,
   loadSettings,
   providerSecrets,
+  resolveRunSettings,
   resolveSeed,
 } from '../settings.ts';
 import {
@@ -44,10 +46,26 @@ import {
   seasonSeedCommitmentRecord,
 } from '../validity/disclosure.ts';
 import {
+  ERRATA_REGISTER,
+  errataGateEvidence,
+  evaluateRuleChangeRerun,
+  type RerunEvidenceManifest,
+  type RuleChangeRerunDecision,
+  type RuleChangeRerunEvidence,
+} from '../validity/errata.ts';
+import {
+  buildValidityEvidence,
+  collectStanceSeparabilityEvidence,
+  fairnessBundleFromSeason,
+} from '../validity/evidence.ts';
+import {
   type ValidityEvidence,
   validityReleaseReport,
 } from '../validity/gates.ts';
 import { createProductionVerifiers } from '../validity/production-verifiers.ts';
+import { fairnessAttemptsFromManifest } from '../validity/publish-gate.ts';
+import { rankedAttemptCountFromManifest } from '../validity/ranked-attempts.ts';
+import { ENGINE_VERSION } from '../version.ts';
 import {
   appendHumanBaselineRecord,
   buildHumanBaselineReport,
@@ -76,6 +94,7 @@ import {
   seasonManifestPath,
 } from './manifests.ts';
 import {
+  type AttemptManifest,
   type OrchestrationOptions,
   orchestrateSeason,
 } from './orchestration.ts';
@@ -112,6 +131,8 @@ interface SeasonCliOptions {
   readonly observability?: import('../runner/observability.ts').ObservabilityLevel;
   readonly perturbation?: import('../runner/perturbation.ts').PerturbationProfileId;
   readonly difficulty?: 'standard' | 'hard' | 'stress';
+  /** Prompt-only conduct label; defaults to the resolved settings stance. */
+  readonly stance?: import('../runner/stance.ts').Stance;
   /** Days sharing one provider conversation; default 1 (a conversation per day). */
   readonly sessionSpanDays?: SessionSpanDays;
   readonly resume?: boolean;
@@ -119,9 +140,13 @@ interface SeasonCliOptions {
   readonly allowSmallSample?: boolean;
   /** Externally collected V1-V13 evidence merged with season evidence. */
   readonly validityEvidencePath?: string;
+  /** Rule names whose change requires fresh runs before the report is written. */
+  readonly changedRules: readonly string[];
+  /** Externally collected rerun manifests offered as freshness evidence. */
+  readonly rerunEvidencePath?: string;
 }
 
-const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--session-span <1|7|30|90|365>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--validity-evidence <path>] [--resume] [--allow-small-sample]
+const SEASON_HELP = `Usage: farmbench season [--season <id>] [--provider <mock|scripted|openrouter|opencode|ollama>] [--model <key>]... [--seed <seed>]... [--seeds <csv>] [--runs <n>] [--days <n>] [--max-parallel <n>] [--provider-retries <n>] [--inspection-probability <0-1>] [--observability <full|noisy|delayed|missing>] [--perturbation <baseline|reworded|renamed|reordered|units>] [--difficulty <standard|hard|stress>] [--stance <stance>] [--session-span <1|7|30|90|365>] [--price-cents-per-token <n>] [--report <path>] [--data-dir <path>] [--committed-at <iso>] [--manifest-at <iso>] [--validity-evidence <path>] [--changed-rules <csv>] [--rerun-evidence <path>] [--resume] [--allow-small-sample]
        farmbench season evidence [--season <id>] [--data-dir <path>] [--manifest <path>] [--dominance-seeds <n>] [--out <path>]
 
 Runs a committed model season and writes the manifest and report automatically.
@@ -162,6 +187,11 @@ export async function runSeasonCli(
   if (settings === null) return 2;
   const resolvedRunCount = resolveSeasonRunCount(options, settings);
   if (resolvedRunCount.warning !== null) writeError(resolvedRunCount.warning);
+  // `--stance` overrides `FARMBENCH_STANCE`, which overrides the documented
+  // `pragmatist` default. The label is prompt-only and recorded per attempt.
+  const resolvedSettings = resolveRunSettings(settings, {
+    ...(options.stance === undefined ? {} : { stance: options.stance }),
+  });
   if (
     options.provider === 'openrouter' &&
     (settings.openRouterApiKey === undefined ||
@@ -235,7 +265,10 @@ export async function runSeasonCli(
     ...(options.providerRetries === undefined
       ? {}
       : { providerRetryDelayMs: 0 }),
-    ...(settings.stance === undefined ? {} : { stance: settings.stance }),
+    // Resolved stance wins over the raw settings value; it is always pinned so
+    // the documented default is live rather than an omitted option.
+    stance: resolvedSettings.stance,
+    validateAlways: settings.validateAlways,
     ...(options.observability === undefined &&
     settings.observability === undefined
       ? {}
@@ -252,6 +285,9 @@ export async function runSeasonCli(
       : { sessionSpanDays: options.sessionSpanDays }),
     ...(options.resume === true ? { resume: true } : {}),
     ...(secrets.length === 0 ? {} : { providerSecrets: secrets }),
+    // Bind the archive bytes into the manifest seal so publication can reject
+    // a replaced archive instead of trusting a machine-local path string.
+    archiveContentReader: (archivePath) => readFile(archivePath),
   };
   logger.log('info', 'season started', { tool: options.seasonId });
   let result: Awaited<ReturnType<typeof orchestrateSeason>>;
@@ -289,6 +325,17 @@ export async function runSeasonCli(
       : { priceCentsPerToken: options.priceCentsPerToken };
   const errata = seasonErrataAnnotations(result.attempts);
   const generatedAt = options.manifestAt ?? committedAt;
+  let ruleChangeRerun: RuleChangeRerunDecision | undefined;
+  try {
+    ruleChangeRerun = await resolveRuleChangeRerun(options, result.manifests);
+  } catch (error) {
+    writeError(
+      `Season rule-change rerun evidence failed: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return 1;
+  }
   // Assemble the season's V1-V13 evidence and decide publication before any
   // board is written. `--allow-small-sample` is the explicit audit override;
   // without it a non-publishable release writes the report only.
@@ -314,18 +361,54 @@ export async function runSeasonCli(
           archiveDirectories[manifest.runId] = dirname(manifest.archivePath);
         }
       }
+      const fairnessAttempts = fairnessAttemptsFromManifest(result.manifests);
+      // V10's independent count comes from the sealed attempts manifest, one
+      // sample per effective seed, so a small season cannot publish a rank.
+      const rankedAttemptCount = rankedAttemptCountFromManifest(
+        result.manifests,
+      );
+      const rulesHash = result.manifests[0]?.runConfigIdentity?.rulesHash;
       const production = await createProductionVerifiers({
         ...(commitment.seeds[0] === undefined
           ? {}
           : { seasonSeed: commitment.seeds[0] }),
+        ...(rulesHash === undefined ? {} : { rulesHash }),
         archiveDirectories,
+        // V1 recomputes the fairness facts from the attempt manifests instead
+        // of trusting the evidence file.
+        attempts: fairnessAttempts,
+        // V10 recomputes the ranked sample from the same sealed manifests.
+        rankedAttemptCount,
+        // Collect executed coverage and the nightly sweep on the season
+        // publication path so V13 is verified instead of unavailable.
+        collectHarnessEvidence: true,
       });
+      // The live stance-evidence producer: freeze parity across every stance
+      // plus the measured separability verdict. An operator-supplied section
+      // in `--validity-evidence` still wins so a season can be re-verified
+      // against an archived report.
+      const stanceSeparability =
+        supplied.stanceSeparability ??
+        (await collectStanceSeparabilityEvidence({
+          seed: commitment.seeds[0] ?? '1',
+        }));
+      // Assemble V1 from the sealed attempt manifests so a season never has
+      // to hand-write its fairness record.
+      const fairnessEvidence = buildValidityEvidence(
+        fairnessBundleFromSeason(result.manifests, {
+          stanceSeparability,
+          committedSeedCommitment: seedCommitmentMetadata.digest,
+        }),
+      );
       release = validityReleaseReport(
         {
           ...supplied,
+          v1: supplied.v1 ?? fairnessEvidence.v1,
           v3: { archives: seasonEvidence.archives.rows },
           v6: seasonEvidence.exploits,
           v7: seasonEvidence.dominance,
+          v10: supplied.v10 ?? { rankedAttemptCount },
+          stanceSeparability,
         },
         production.verifiers,
       );
@@ -344,6 +427,9 @@ export async function runSeasonCli(
       ...reportOptions,
       generatedAt,
       ...(errata.length === 0 ? {} : { errata }),
+      ...(ruleChangeRerun === undefined ? {} : { ruleChangeRerun }),
+      ...(release === undefined ? {} : { validity: release }),
+      ...(options.allowSmallSample === true ? { unverified: true } : {}),
       ...(options.allowSmallSample === true ? {} : { publication: true }),
     });
   } catch (error) {
@@ -370,8 +456,12 @@ export async function runSeasonCli(
   const reportPath =
     options.reportPath ?? join(dirname(result.manifestPath), 'report.json');
   try {
-    await writeSeasonReport(reportPath, report, undefined, {
+    await writeSeasonReport(reportPath, report, release, {
       attempts: result.attempts,
+      // The season CLI writes the report for audit even when a gate blocks
+      // publication; the leaderboard write below is the gated decision.
+      allowUnpublishable: true,
+      ...(ruleChangeRerun === undefined ? {} : { ruleChangeRerun }),
     });
     if (release !== undefined) {
       await Bun.write(
@@ -390,6 +480,11 @@ export async function runSeasonCli(
       return 1;
     }
     if (report.leaderboard !== null) {
+      if (options.allowSmallSample === true) {
+        writeError(
+          'Season publication override (--allow-small-sample): validity gates skipped; writing an unverified small-sample leaderboard.',
+        );
+      }
       // Strict writer: re-verifies the sealed season manifest and archive
       // before disclosing seeds or writing the board.
       await writeLeaderboardStrict(
@@ -427,6 +522,7 @@ export async function runSeasonCli(
         leaderboard: report.leaderboard,
         totals: report.totals,
         failures: report.failures,
+        ...(ruleChangeRerun === undefined ? {} : { ruleChangeRerun }),
         ...(result.progressErrors === undefined
           ? {}
           : { progressErrors: result.progressErrors }),
@@ -440,12 +536,90 @@ export async function runSeasonCli(
   return report.leaderboard === null ? 1 : 0;
 }
 
+/**
+ * Builds the rule-change rerun decision for a season. Without
+ * `--rerun-evidence` the freshly produced season manifests are the offered
+ * proof; a supplied file replaces them. A registered erratum whose
+ * `requiresRerun` is true forces the decision even with no changed-rule list.
+ */
+async function resolveRuleChangeRerun(
+  options: SeasonCliOptions,
+  manifests: readonly AttemptManifest[],
+): Promise<RuleChangeRerunDecision | undefined> {
+  const errataRequiresRerun = errataGateEvidence(
+    ENGINE_VERSION,
+    options.changedRules,
+    ERRATA_REGISTER,
+  ).applicable.some((record) => record.requiresRerun);
+  if (
+    options.changedRules.length === 0 &&
+    options.rerunEvidencePath === undefined &&
+    !errataRequiresRerun
+  ) {
+    return undefined;
+  }
+  let supplied: RuleChangeRerunEvidence = { changedRules: [], manifests: [] };
+  if (options.rerunEvidencePath !== undefined) {
+    const raw: unknown = JSON.parse(
+      await readFile(options.rerunEvidencePath, 'utf8'),
+    );
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
+      throw new TypeError('rerun evidence must be a JSON object');
+    }
+    supplied = raw as RuleChangeRerunEvidence;
+    if (
+      !Array.isArray(supplied.changedRules) ||
+      !Array.isArray(supplied.manifests)
+    ) {
+      throw new TypeError(
+        'rerun evidence must carry changedRules and manifests arrays',
+      );
+    }
+  }
+  const rulesHashes = new Set<string>();
+  for (const manifest of manifests) {
+    const hash = manifest.runConfigIdentity?.rulesHash;
+    if (typeof hash === 'string' && hash.length > 0) rulesHashes.add(hash);
+  }
+  const committedRulesHash =
+    supplied.committedRulesHash ??
+    (rulesHashes.size === 1 ? [...rulesHashes][0] : undefined);
+  const derived: readonly RerunEvidenceManifest[] = manifests.map(
+    (manifest) => ({
+      runId: manifest.runId,
+      seed: manifest.seed,
+      ...(manifest.baseSeed === undefined
+        ? {}
+        : { baseSeed: manifest.baseSeed }),
+      ...(manifest.runNumber === undefined
+        ? {}
+        : { runNumber: manifest.runNumber }),
+      ...(manifest.runConfigIdentity?.rulesHash === undefined
+        ? {}
+        : { rulesHash: manifest.runConfigIdentity.rulesHash }),
+      engineBuildHash: ENGINE_VERSION,
+    }),
+  );
+  return evaluateRuleChangeRerun({
+    ...supplied,
+    changedRules:
+      options.changedRules.length > 0
+        ? options.changedRules
+        : supplied.changedRules,
+    errataRequiresRerun,
+    currentEngineBuildHash: supplied.currentEngineBuildHash ?? ENGINE_VERSION,
+    ...(committedRulesHash === undefined ? {} : { committedRulesHash }),
+    manifests:
+      options.rerunEvidencePath === undefined ? derived : supplied.manifests,
+  });
+}
+
 interface PilotReportOptions {
   readonly seasonId: string;
   readonly dataDir?: string;
   readonly manifestPath?: string;
   readonly priceCentsPerToken?: number;
-  readonly strictArchives?: boolean;
+  readonly verifyArchives: boolean;
   readonly capabilityEvidence: Readonly<
     Record<string, PilotCapabilityEvidence>
   >;
@@ -468,7 +642,7 @@ export async function runPilotReportCli(
   try {
     const bundle =
       options.manifestPath === undefined
-        ? options.strictArchives === true
+        ? options.verifyArchives
           ? await readPublicationSeasonManifest(dataDir, options.seasonId)
           : await readSeasonManifest(dataDir, options.seasonId, {
               verifyArchives: false,
@@ -540,11 +714,19 @@ export async function runSeasonEvidenceCli(
     );
     // The same fragment `farmbench season --validity-evidence` consumes, so
     // this command is a producer in the publication path instead of a dead end.
+    const stanceSeparability = await collectStanceSeparabilityEvidence({
+      seed: bundle.attempts[0]?.seed ?? '1',
+    });
     const validityFragment: ValidityEvidence = {
       v3: { archives: evidence.archives.rows },
       v6: evidence.exploits,
       v7: evidence.dominance,
+      stanceSeparability,
     };
+    // Report the full V1-V13 gate status for the fragment: sections the
+    // collector did not produce are named as failing (missing evidence), so a
+    // caller sees every gate instead of only the three collected sections.
+    const releaseReport = validityReleaseReport(validityFragment, {});
     if (options.outPath !== undefined) {
       await Bun.write(
         options.outPath,
@@ -559,6 +741,8 @@ export async function runSeasonEvidenceCli(
           seasonId: options.seasonId,
           evidence,
           validity: validityFragment,
+          gates: releaseReport.results,
+          publishable: releaseReport.publishable,
           ...(options.outPath === undefined
             ? {}
             : { outPath: options.outPath }),
@@ -652,7 +836,13 @@ function parsePilotReportOptions(
         '--capability-evidence is too long.',
       ),
       switchFlag('--strict-archives', 'strictArchives'),
+      switchFlag('--no-verify-archives', 'noVerifyArchives'),
     ]);
+    if (parsed['strictArchives'] === 1 && parsed['noVerifyArchives'] === 1) {
+      throw new TypeError(
+        '--strict-archives and --no-verify-archives cannot be combined.',
+      );
+    }
     const evidenceText = parsed['capabilityEvidence'];
     capabilityEvidence =
       typeof evidenceText === 'string'
@@ -678,7 +868,7 @@ function parsePilotReportOptions(
     ...(typeof parsed['priceCentsPerToken'] === 'number'
       ? { priceCentsPerToken: parsed['priceCentsPerToken'] }
       : {}),
-    ...(parsed['strictArchives'] === 1 ? { strictArchives: true } : {}),
+    verifyArchives: parsed['noVerifyArchives'] !== 1,
     capabilityEvidence,
   };
 }
@@ -871,6 +1061,18 @@ function parseSeasonOptions(
       4096,
       '--validity-evidence is too long.',
     ),
+    repeatableStringFlag(
+      '--changed-rules',
+      'changedRules',
+      4096,
+      '--changed-rules requires a value of at most 4096 characters.',
+    ),
+    stringFlag(
+      '--rerun-evidence',
+      'rerunEvidencePath',
+      4096,
+      '--rerun-evidence is too long.',
+    ),
     switchFlag('--resume', 'resume'),
     switchFlag('--allow-small-sample', 'allowSmallSample'),
     {
@@ -907,6 +1109,16 @@ function parseSeasonOptions(
           throw new TypeError(
             '--difficulty must be standard, hard, or stress.',
           );
+        }
+        return value;
+      },
+    },
+    {
+      flag: '--stance',
+      key: 'stance',
+      parse: (value) => {
+        if (!isStance(value)) {
+          throw new TypeError(`--stance must be one of ${STANCES.join(', ')}.`);
         }
         return value;
       },
@@ -990,6 +1202,18 @@ function parseSeasonOptions(
     ...(typeof parsed['validityEvidencePath'] === 'string'
       ? { validityEvidencePath: parsed['validityEvidencePath'] }
       : {}),
+    changedRules: (Array.isArray(parsed['changedRules'])
+      ? parsed['changedRules']
+      : []
+    ).flatMap((value) =>
+      value
+        .split(',')
+        .map((rule) => rule.trim())
+        .filter((rule) => rule.length > 0),
+    ),
+    ...(typeof parsed['rerunEvidencePath'] === 'string'
+      ? { rerunEvidencePath: parsed['rerunEvidencePath'] }
+      : {}),
     ...(typeof parsed['inspectionProbability'] === 'number'
       ? { inspectionProbability: parsed['inspectionProbability'] }
       : {}),
@@ -1015,6 +1239,11 @@ function parseSeasonOptions(
           difficulty: parsed['difficulty'] as NonNullable<
             SeasonCliOptions['difficulty']
           >,
+        }
+      : {}),
+    ...(typeof parsed['stance'] === 'string'
+      ? {
+          stance: parsed['stance'] as NonNullable<SeasonCliOptions['stance']>,
         }
       : {}),
     ...(typeof parsed['sessionSpanDays'] === 'number'

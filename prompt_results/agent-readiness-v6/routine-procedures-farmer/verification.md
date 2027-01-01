@@ -95,3 +95,35 @@ Static re-verification on **2026-12-29** against the current `src/` and
   untouched.
 - Only the report files in this directory were rewritten.
 
+## Post-remediation verification (2026-12-31)
+
+The six open findings were implemented and verified with targeted commands (no
+full suite, no whole-repo type check, no golden regeneration).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-routine-procedures.test.ts` | **14 pass, 0 fail**; covers RP-02..RP-07 positive and negative cases |
+| `bun test tests/unit/agent-readiness-v6-conception-weaning.test.ts tests/unit/v6-livestock-physiology.test.ts` | **38 pass, 0 fail** |
+| `bun test tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` | **11 pass, 0 fail** |
+| `bun test tests/entity-ids.test.ts tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts` | **19 pass, 0 fail** |
+| `bun test tests/unit/husbandry-pen-cleaning.test.ts` | **1 pass** |
+| `bun test tests/unit/w1-routine-skill.test.ts tests/unit/engine/animal-care-expansion.test.ts` | **4 pass, 5 fail** — pre-existing shared-tree schema rule rejects `skill` as an additional property on `manage_livestock`; the failing assertions pass `skill: 1`. Not part of these six findings; no routine procedure gate logic is affected. |
+| `bunx biome check <touched files>` | No errors in the new test file or the six changed engine/registry files (warnings pre-existing). The shared tree still reports `assist/source/organizeImports` errors on `observe.ts` / `observe-alerts.ts` from unrelated import ordering. |
+| `lat check` | 300 pre-existing broken links/anchors across unrelated `lat.md` files; the edited `lat.md/tool-plumbing.md:15` line is clean. |
+
+### Post-remediation evidence notes
+
+- `tests/unit/agent-readiness-v6-routine-procedures.test.ts` constructs a real
+  seeded complication by looping seeds through `applyRoutineProcedure` (no
+  hand-written records for the positive follow-up test), then checks
+  `buildObservation(...).v6.procedure`, `get_herd_status`, `domainObservationAlerts`,
+  the `follow_up` clearing call, and `assertStateInvariants`.
+- RP-05 compares `cullQuoteForHerdState`, `auctionLotPricing`, and
+  `send_to_processing` spent-hen payouts on the same herd with a clean versus
+  complicated `tag_id` record; every branch moves in the same direction.
+- RP-06 uses a hired, certified, high-skill worker with `employed: false`
+  (returns `OPERATOR_NOT_QUALIFIED`, enabling tool `manage_workforce`) and the
+  same worker employed (procedure succeeds).
+- No runtime seed-1 365-day dispatcher run was performed; economic conclusions
+  remain source-derived arithmetic.
+

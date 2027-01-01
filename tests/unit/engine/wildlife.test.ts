@@ -6,22 +6,29 @@ import { fieldPestQuality } from '../../../src/farmbench/engine/agronomy.ts';
 import type { SimClock } from '../../../src/farmbench/engine/clock.ts';
 import { COMMUNITY_COMPLAINT_KINDS } from '../../../src/farmbench/engine/community.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
-import type { CropStand } from '../../../src/farmbench/engine/phenology.ts';
+import { pestCropValueCentsPerAcre } from '../../../src/farmbench/engine/pests.ts';
+import {
+  type CropStand,
+  createCropStand,
+} from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FieldState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   controlEfficacy,
+  economicThresholdForSpecies,
   installWildlifeControl,
   isWildlifeControlId,
   isWildlifeId,
   observedWildlifePressure,
   recordWildlifeObservation,
   WILDLIFE_CONTROLS,
+  WILDLIFE_IDS,
   wildlifeAlerts,
   wildlifeFieldFactor,
   wildlifeObservation,
   wildlifePressure,
+  wildlifeTreatmentDecision,
 } from '../../../src/farmbench/engine/wildlife.ts';
 import {
   createSession,
@@ -30,6 +37,50 @@ import {
 
 const catalog = await loadCatalogBundle();
 const SEED = 'wildlife-tests';
+const CORN_CROP_VALUE = pestCropValueCentsPerAcre(
+  catalog.crops.crops.find((crop) => crop.id === 'corn'),
+);
+
+/** Builds a session with a planted corn field at a fixed run day. */
+async function plantedWildlifeSession(seed: string, day: number) {
+  const run = await createRun({ seed, catalog });
+  const base = run.state;
+  const stand = createCropStand({
+    cropId: 'corn',
+    baseTempC: 10,
+    upperTempC: 30,
+    gddTarget: 1000,
+    plantingDay: 1,
+    plantingYear: 0,
+    populationFactor: 1,
+    seedQuality: 1,
+    soilClassMultiplier: 1,
+    plantingFitness: 1,
+    yieldPotentialPerAcre: 200,
+    yieldUnit: 'bu',
+    valuation: {
+      kind: 'annual',
+      referencePriceCentsPerUnit: 500,
+      harvestCostCentsPerUnit: 100,
+      expectedCutsPerYear: 1,
+      standLifeYears: 1,
+      establishmentCostCentsPerAcre: 0,
+    },
+  });
+  const state = {
+    ...base,
+    clock: {
+      yearIndex: 0,
+      day,
+      phase: 'morning' as const,
+      ticks: (day - 1) * 4,
+    },
+    fields: base.fields.map((field) =>
+      field.id === 'F-001' ? { ...field, cropStand: stand } : field,
+    ),
+  };
+  return createSession({ ...run, state });
+}
 
 // @lat: [[unit-engine#Engine unit tests#vertebrate pest protection]]
 describe('vertebrate pest protection', () => {
@@ -345,9 +396,8 @@ describe('vertebrate pest protection', () => {
   });
 
   test('wildlife tools are reachable and charge through the dispatcher', async () => {
-    const run = await createRun({ seed: 'wildlife-tools' });
-    const session = createSession(run);
-    const fieldId = session.run.state.fields[0]?.id ?? 'F-001';
+    const session = await plantedWildlifeSession('wildlife-tools', 110);
+    const fieldId = 'F-001';
     const status = await invokeTool(session, 'get_wildlife_status', {
       fieldId,
     });
@@ -360,9 +410,229 @@ describe('vertebrate pest protection', () => {
     expect(installed.code).toBe('OK');
     const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
     expect(scouted.code).toBe('OK');
-    const data = scouted.data as { values?: Record<string, number> };
+    const data = scouted.data as {
+      values?: Record<string, number>;
+      ownerHours?: number;
+    };
     expect(data.values).toBeDefined();
+    expect(data.ownerHours).toBeGreaterThan(0);
     expect(COMMUNITY_COMPLAINT_KINDS).toContain('crop_damage');
+  });
+
+  test('stale sightings omit recommendations while the settled damage factor stays visible', async () => {
+    const session = await plantedWildlifeSession('1', 110);
+    const fieldId = 'F-001';
+    const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
+    expect(scouted.code).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          yearIndex: 0,
+          day: 145,
+          phase: 'morning',
+          ticks: (145 - 1) * 4,
+        },
+      },
+    };
+    const status = await invokeTool(session, 'get_wildlife_status', {
+      fieldId,
+    });
+    expect(status.code).toBe('OK');
+    const data = status.data as Record<string, unknown>;
+    expect(data['observedPressure']).toBeNull();
+    expect(data['staleObservation']).toBe(true);
+    expect(data['lastObservation']).toBeNull();
+    expect(typeof data['fieldDamageFactor']).toBe('number');
+    expect(data['fieldDamageFactor'] as number).toBeLessThan(1);
+    expect(typeof data['damageShare']).toBe('number');
+    expect(Array.isArray(data['damageBreakdown'])).toBe(true);
+    expect(data['recommendations']).toBeUndefined();
+    expect(data['staleRecommendations']).toMatchObject({
+      reason: 'stale-sighting',
+      enablingTool: 'scout_wildlife',
+    });
+  });
+
+  test('fresh recommendations come from the noisy sighting, not hidden truth', async () => {
+    const session = await plantedWildlifeSession('1', 110);
+    const fieldId = 'F-001';
+    const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
+    expect(scouted.code).toBe('OK');
+    const observed = (scouted.data as { values: Record<string, number> })
+      .values;
+    const status = await invokeTool(session, 'get_wildlife_status', {
+      fieldId,
+    });
+    const data = status.data as {
+      lastObservation: Record<string, number>;
+      recommendations: readonly {
+        controlId: string;
+        treat: boolean;
+        netBenefitCentsPerAcre: number;
+      }[];
+    };
+    expect(data.lastObservation).toEqual(observed);
+    for (const recommendation of data.recommendations) {
+      const control =
+        WILDLIFE_CONTROLS[
+          recommendation.controlId as keyof typeof WILDLIFE_CONTROLS
+        ];
+      const expected = wildlifeTreatmentDecision(
+        control,
+        Math.max(
+          ...WILDLIFE_IDS.filter((id) =>
+            (control.targetIds as readonly string[]).includes(id),
+          ).map((id) => observed[id] ?? 0),
+        ),
+        CORN_CROP_VALUE,
+        observed,
+      );
+      expect(recommendation.treat).toBe(expected.treat);
+      expect(recommendation.netBenefitCentsPerAcre).toBe(
+        expected.netBenefitCentsPerAcre,
+      );
+    }
+  });
+
+  test('install payback enforcement requires a fresh sighting', async () => {
+    const session = await plantedWildlifeSession('1', 110);
+    const fieldId = 'F-001';
+    const unscouted = await invokeTool(session, 'install_wildlife_control', {
+      fieldId,
+      controlId: 'bird_netting',
+    });
+    expect(unscouted.code).toBe('SCOUT_REQUIRED');
+    const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
+    expect(scouted.code).toBe('OK');
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        clock: {
+          yearIndex: 0,
+          day: 145,
+          phase: 'morning',
+          ticks: (145 - 1) * 4,
+        },
+      },
+    };
+    const stale = await invokeTool(session, 'install_wildlife_control', {
+      fieldId,
+      controlId: 'bird_netting',
+    });
+    expect(stale.code).toBe('SCOUT_REQUIRED');
+  });
+
+  test('an advisory install on an unscouted field does not activate damage', async () => {
+    const session = await plantedWildlifeSession('1', 120);
+    const fieldId = 'F-001';
+    const before = await invokeTool(session, 'get_wildlife_status', {
+      fieldId,
+    });
+    expect(
+      (before.data as Record<string, unknown>)['activationNotice'],
+    ).toBeDefined();
+    const advisory = await invokeTool(session, 'install_wildlife_control', {
+      fieldId,
+      controlId: 'bird_netting',
+      advisoryOnly: true,
+    });
+    expect(advisory.code).toBe('OK');
+    const advisoryData = advisory.data as Record<string, unknown>;
+    expect(advisoryData['economicPayback']).toBeNull();
+    expect(advisoryData['sightingRequired']).toBe(true);
+    const after = await invokeTool(session, 'get_wildlife_status', {
+      fieldId,
+    });
+    const afterData = after.data as Record<string, unknown>;
+    expect(afterData['damageModelActive']).toBe(false);
+    expect(afterData['fieldDamageFactor']).toBe(1);
+    expect(afterData['activationNotice']).toBeDefined();
+    const fieldAfter = session.run.state.fields.find(
+      (field) => field.id === fieldId,
+    );
+    expect(fieldAfter).toBeDefined();
+    if (fieldAfter === undefined) throw new TypeError('missing field');
+    expect(wildlifeFieldFactor(fieldAfter, session.run.state.clock, '1')).toBe(
+      1,
+    );
+  });
+
+  test('scouting history includes wildlife sightings and controls', async () => {
+    const session = await plantedWildlifeSession('1', 110);
+    const fieldId = 'F-001';
+    const scouted = await invokeTool(session, 'scout_wildlife', { fieldId });
+    expect(scouted.code).toBe('OK');
+    const history = await invokeTool(session, 'get_scouting_history', {
+      fieldId,
+    });
+    expect(history.code).toBe('OK');
+    const data = history.data as {
+      wildlife: readonly {
+        fieldId: string;
+        observations: readonly { values: Record<string, number> }[];
+        controls: readonly unknown[];
+      }[];
+    };
+    const entry = data.wildlife.find((item) => item.fieldId === fieldId);
+    expect(entry).toBeDefined();
+    expect(entry?.observations.length).toBe(1);
+    expect(entry?.observations[0]?.values).toEqual(
+      (scouted.data as { values: Record<string, number> }).values,
+    );
+    expect(entry?.controls).toEqual([]);
+  });
+
+  test('scout_wildlife charges owner hours and labels engine-controlled noise', async () => {
+    const session = await plantedWildlifeSession('1', 110);
+    const fieldId = 'F-001';
+    const workedBefore =
+      session.run.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    const scouted = await invokeTool(session, 'scout_wildlife', {
+      fieldId,
+      noiseMultiplier: 2,
+    });
+    expect(scouted.code).toBe('OK');
+    const data = scouted.data as Record<string, unknown>;
+    expect(data['ownerHours']).toBeGreaterThan(0);
+    expect(data['ignoredArgs']).toEqual(['noiseMultiplier']);
+    const workedAfter =
+      session.run.state.extendedSystems?.wellbeing?.workedHoursToday ?? 0;
+    expect(workedAfter).toBeCloseTo(
+      workedBefore + (data['ownerHours'] as number),
+      6,
+    );
+  });
+
+  test('sub-threshold pressure still settles proportional damage', () => {
+    const state = buildStartingState(catalog);
+    const base = state.fields[0];
+    if (base === undefined) throw new TypeError('no field');
+    const field = {
+      ...base,
+      cropStand: { cropId: 'corn', plantingYear: 0, plantingDay: 1 },
+    } as unknown as FieldState;
+    const clock: SimClock = { ...state.clock, day: 300 };
+    const truth = wildlifePressure('1', clock, field);
+    expect(truth['deer']).toBeGreaterThan(0);
+    expect(truth['deer']).toBeLessThan(economicThresholdForSpecies('deer'));
+    const seamed = {
+      ...field,
+      wildlife: {
+        controls: [],
+        observations: [
+          {
+            id: 'WS-FLOOR',
+            yearIndex: 0,
+            day: 300,
+            values: { deer: truth['deer'] ?? 0 },
+          },
+        ],
+      },
+    } as unknown as FieldState;
+    expect(wildlifeFieldFactor(seamed, clock, '1')).toBeLessThan(1);
   });
 });
 

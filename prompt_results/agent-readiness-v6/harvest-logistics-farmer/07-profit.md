@@ -102,3 +102,9 @@ economics.
 **Not functional for the persona's coordination strategy; technically partial.**
 Findings: **HL-01, HL-02, HL-03, HL-04, HL-05 (High)**; **HL-06, HL-07, HL-08,
 HL-09 (Medium)**; **HL-10 (Low)**.
+
+---
+
+## Implementation update (2026-12-31)
+
+This stage's verdict is the pre-remediation record. The persona's coordination levers now change simulation outcomes: cart starvation prices the settled lot and is recorded on the harvest summary (HL-01), and straw fate changes residue, bale inventory and organic nutrient return (HL-02); crew bookings are year-scoped and consumed (HL-04). No fixed-seed 365-day dispatcher probe was run, so no year-end profit figure is claimed.

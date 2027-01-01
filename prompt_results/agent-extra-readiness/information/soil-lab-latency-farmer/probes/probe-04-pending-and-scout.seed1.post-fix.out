@@ -1,0 +1,155 @@
+{
+  "seed": "1",
+  "pendingLeak": {
+    "soilTest": {
+      "code": "OK",
+      "resultAvailable": false,
+      "prescriptionsPending": true,
+      "returnedScalarKeys": [
+        "testId",
+        "fieldId",
+        "samplingMode",
+        "compositeCount",
+        "compositeAreasAcres",
+        "coresPerComposite",
+        "costCents",
+        "turnaroundBusinessDays",
+        "availableAt",
+        "uncertaintyMultiplier",
+        "appliedNitrateCreditKgHa",
+        "resultAvailable",
+        "samplingConditionsSource",
+        "invalidatedAnalytes",
+        "warnings",
+        "prescriptionsPending"
+      ]
+    },
+    "getSoilReport": {
+      "status": "pending",
+      "hasComposites": false,
+      "hasNitrateCredit": false
+    },
+    "getManagementZones": {
+      "code": "OK",
+      "zoneCount": 2,
+      "firstPrescription": null
+    },
+    "getZoneDetail": {
+      "code": "OK",
+      "keys": [
+        "fieldId",
+        "zoneId",
+        "acres",
+        "soil",
+        "cropId",
+        "stage",
+        "yieldPotentialPct",
+        "pestLevel",
+        "diseaseLevel",
+        "lastScouted",
+        "progress",
+        "prescriptions",
+        "prescriptionsPending",
+        "grid",
+        "cells",
+        "cellsTotal",
+        "nextCursor",
+        "pageAudit",
+        "sensor"
+      ],
+      "prescriptionsPending": true,
+      "prescriptionCount": 0
+    },
+    "getFieldStatus": {
+      "code": "OK",
+      "fieldsReturned": 1,
+      "prescriptionsPending": true,
+      "managementZoneCount": null,
+      "prescriptionCount": 0
+    },
+    "observationFieldCount": 1,
+    "observationHasZones": false
+  },
+  "scoutEffect": {
+    "scoutCode": "OK",
+    "scoutData": {
+      "record": {
+        "id": "SCOUT-F-001-0-1-1",
+        "fieldId": "F-001",
+        "focus": "moisture",
+        "observedAt": {
+          "yearIndex": 0,
+          "day": 1
+        },
+        "costCents": 2500,
+        "ownerHours": 0.75,
+        "noiseMultiplier": 1,
+        "observation": {
+          "focus": "moisture",
+          "values": {
+            "precipitationMm7d": 0,
+            "et0Mm7d": 4.358,
+            "soilWaterIndex": 0.739,
+            "soilWaterIndexWfps": 0.359
+          },
+          "precision": 0.45,
+          "errorBand": {
+            "precipitationMm7d": 0,
+            "et0Mm7d": 0.551,
+            "soilWaterIndex": 0.09,
+            "soilWaterIndexWfps": 0.045
+          }
+        }
+      },
+      "sensorMultiplier": 1,
+      "subscriptionMultiplier": 1
+    },
+    "conditionsBefore": {
+      "daysSinceFertilizerApplication": null,
+      "daysSinceManureApplication": null,
+      "waterContentFraction": 0.14,
+      "saturationFraction": 0.4,
+      "availableWaterFraction": 0.5,
+      "precipitationPastSevenDaysMm": 0,
+      "precipitationHistoryDays": 0
+    },
+    "conditionsAfter": {
+      "daysSinceFertilizerApplication": null,
+      "daysSinceManureApplication": null,
+      "waterContentFraction": 0.14,
+      "saturationFraction": 0.4,
+      "availableWaterFraction": 0.739,
+      "precipitationPastSevenDaysMm": 0,
+      "precipitationHistoryDays": 7
+    },
+    "conditionsIdentical": false,
+    "soilWaterBefore": 140,
+    "soilWaterAfterScout": 140,
+    "uncertaintyBefore": 1,
+    "uncertaintyAfter": 1
+  },
+  "dating": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "sampledAt": {
+      "yearIndex": 0,
+      "day": 1
+    },
+    "availableAt": {
+      "yearIndex": 0,
+      "day": 3
+    },
+    "ageDays": 2,
+    "validityWindowDays": {
+      "minimum": 730,
+      "maximum": 1460,
+      "status": "provisional guidance; results older than maximum are flagged stale"
+    },
+    "status": "complete",
+    "hasNitrateCredit": true
+  }
+}

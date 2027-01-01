@@ -8,6 +8,7 @@
 import { filter, map, pipe, sortBy, uniqueBy } from 'remeda';
 import { canonicalHash } from '../core/canonical.ts';
 import { MAX_REFLECTION_ROUNDS, PHASE_WINDOWS } from '../engine/clock.ts';
+import { parseToolReference } from '../engine/enabling-tool-integrity.ts';
 import { navSnapshot } from '../engine/facade.ts';
 import {
   MEMORY_SECTIONS,
@@ -17,10 +18,15 @@ import {
 import {
   type AlertObservation,
   cachedObservation,
+  type DeadlineObservation,
   type Observation,
   type TranscriptObservation,
 } from '../engine/observe.ts';
-import { alertPriority, byId } from '../engine/observe-alerts.ts';
+import {
+  alertPriority,
+  byId,
+  noticePriority,
+} from '../engine/observe-alerts.ts';
 import { visibleProfitOpportunities } from '../engine/profit-opportunities.ts';
 import {
   availableTools,
@@ -30,11 +36,13 @@ import {
 import {
   applyObservability,
   type ObservabilityLevel,
+  observabilityKnobsFor,
 } from '../runner/observability.ts';
 import {
   applyPromptPerturbation,
   displayAreaFields,
   type PerturbationProfileId,
+  perturbationProfile,
   perturbedParameterOrder,
   perturbedToolName,
   type RewordMap,
@@ -61,6 +69,10 @@ export interface PromptWindow {
   readonly maxObservationChars: number;
   /** Prompt-only budget after schemas and output reserve are accounted for. */
   readonly maxPromptChars: number;
+  /** Disclosed window origin (explicit, model context, default or fallback). */
+  readonly contextSource?: string;
+  readonly contextTokens?: number | null;
+  readonly contextDegraded?: boolean;
   readonly overflow: boolean;
   readonly estimatedChars: number;
   readonly toolSchemaChars?: number;
@@ -77,6 +89,10 @@ export interface PromptWindow {
   readonly droppedDeadlineAlertIds?: readonly string[];
   /** Total dropped deadline ids when the published id list is capped. */
   readonly droppedDeadlineAlertIdsTotal?: number;
+  /** Deadline rows dropped by the floor payload when the deadline slice binds. */
+  readonly droppedDeadlineIds?: readonly string[];
+  /** Total deadline rows dropped by the floor payload before the id cap. */
+  readonly droppedDeadlineIdsTotal?: number;
   /**
    * Enabling tools for dropped critical/high alerts kept in the truncated
    * floor payload (12-F1). Counts alone cannot resolve a real warning.
@@ -98,6 +114,10 @@ export interface PromptWindow {
   }[];
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
+  /** Characters removed by the final floor cut, when one was applied. */
+  readonly charsCut?: number;
+  /** Prompt length before the final floor cut, when one was applied. */
+  readonly preTrimChars?: number;
   readonly promptContentHash?: string;
   readonly observability?: ObservabilityLevel;
   readonly perturbation?: PerturbationProfileId;
@@ -112,6 +132,10 @@ export interface PromptBuildOptions {
   readonly previousBatch?: string;
   /** Native tool-schema characters counted against the prompt budget. */
   readonly toolSchemaChars?: number;
+  /** Window discovery provenance, so a direct caller can see a degraded fallback. */
+  readonly contextSource?: string;
+  readonly contextTokens?: number | null;
+  readonly contextDegraded?: boolean;
   /** Reserved completion tokens converted to characters (default 0). */
   readonly outputTokenReserve?: number;
   /** Render compact tool argument signatures into the text prompt. */
@@ -159,6 +183,7 @@ const PROMPT_TEMPLATE_LINES = [
   'Batch reads in one calls array; every round is charged against the phase budget.',
   'sell_spot requires crop === lot.productId; pass lotId and scheduleHaul to settle a specific graded lot. The sale price is engine-quoted from the market and any caller priceCents is ignored.',
   'get_machinery_status reports sellerConflict and pre-purchase catalog leadTimeDays at the point of choosing buy_machine; the flag is advisory and never changes price or standing.',
+  'Reads are capped at 524288 bytes. A capped read (or one cut to the 2000-character message budget) returns {truncated, bytes, limit, digest, critical, preview}: read critical first (alert/deadline ids with enablingTool), treat preview as filler, and verify digest against the original payload.',
 ] as const;
 
 /** Compact argument cheat-sheet for the core farming mutations. */
@@ -290,6 +315,47 @@ function isCriticalAlert(alert: AlertObservation): boolean {
 }
 
 /**
+ * Ranks prompt notices before the 25-notice cap binds: pond notices (stock at
+ * risk) first, then other actionable notices, then passive notices; severity
+ * and recency break ties, with id as the deterministic last resort.
+ */
+function promptNoticeTier(notice: {
+  readonly code?: string;
+  readonly enablingTool?: string;
+}): number {
+  const pond =
+    notice.code?.startsWith('POND_') === true ||
+    notice.enablingTool === 'manage_fish_pond' ||
+    notice.enablingTool === 'harvest_fish_pond';
+  if (pond) return 0;
+  return notice.enablingTool === undefined ? 2 : 1;
+}
+
+/** Drops the lowest-ranked notices past the prompt-side cap. */
+function trimPromptNotices<
+  T extends {
+    readonly id: string;
+    readonly severity?: 'low' | 'medium' | 'high';
+    readonly code?: string;
+    readonly enablingTool?: string;
+    readonly day?: number;
+    readonly yearIndex?: number;
+  },
+>(notices: readonly T[], maxNotices = 25): readonly T[] {
+  if (notices.length <= maxNotices) return notices;
+  return [...notices]
+    .sort(
+      (left, right) =>
+        promptNoticeTier(left) - promptNoticeTier(right) ||
+        noticePriority(left) - noticePriority(right) ||
+        (right.yearIndex ?? 0) - (left.yearIndex ?? 0) ||
+        (right.day ?? 0) - (left.day ?? 0) ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )
+    .slice(0, maxNotices);
+}
+
+/**
  * Ranks alerts so the highest-severity, lowest-id rows survive the bounded
  * slice, and collapses duplicate ids (the highest-severity row wins).
  */
@@ -342,10 +408,15 @@ function visibleToolNames(
   const available = availableTools(session);
   const availableSet = new Set(available);
   const actionable: string[] = [];
-  const pushActionable = (name: string | undefined): void => {
-    if (name === undefined || !availableSet.has(name)) return;
-    if (actionable.includes(name)) return;
-    actionable.push(name);
+  const pushActionable = (reference: string | undefined): void => {
+    if (reference === undefined) return;
+    // Alert hints may embed an action (`manage_poultry action=register`);
+    // the tool-name slice must front-load the real tool, not reject the
+    // composite string against the registered-name set.
+    const tool = parseToolReference(reference).tool;
+    if (!availableSet.has(tool)) return;
+    if (actionable.includes(tool)) return;
+    actionable.push(tool);
   };
   // Alerts arrive severity-ranked and deadlines by days-until, so first
   // occurrence wins and the most decision-critical tools lead the slice.
@@ -389,6 +460,257 @@ function visibleToolNames(
  * truncation marker and the critical alert/deadline payload. Returns null when
  * even the floor cannot hold that payload (a genuine context overflow).
  */
+/** Progressive payload detail levels used when the floor budget binds. */
+interface FloorPayloadDetail {
+  readonly criticalLimit: number;
+  readonly droppedCriticalLimit: number;
+  readonly deadlineLimit: number;
+  readonly nearestLimit: number;
+  readonly includeWarnings: boolean;
+  readonly includeData: boolean;
+  readonly messageLimit: number | null;
+}
+
+const FLOOR_PAYLOAD_DETAILS: readonly FloorPayloadDetail[] = [
+  {
+    criticalLimit: 8,
+    droppedCriticalLimit: 8,
+    deadlineLimit: 8,
+    nearestLimit: 8,
+    includeWarnings: true,
+    includeData: true,
+    messageLimit: null,
+  },
+  {
+    criticalLimit: 8,
+    droppedCriticalLimit: 8,
+    deadlineLimit: 8,
+    nearestLimit: 0,
+    includeWarnings: false,
+    includeData: true,
+    messageLimit: null,
+  },
+  {
+    criticalLimit: 4,
+    droppedCriticalLimit: 4,
+    deadlineLimit: 4,
+    nearestLimit: 0,
+    includeWarnings: false,
+    includeData: true,
+    messageLimit: null,
+  },
+  {
+    criticalLimit: 2,
+    droppedCriticalLimit: 2,
+    deadlineLimit: 2,
+    nearestLimit: 0,
+    includeWarnings: false,
+    includeData: false,
+    messageLimit: null,
+  },
+  {
+    criticalLimit: 1,
+    droppedCriticalLimit: 1,
+    deadlineLimit: 1,
+    nearestLimit: 0,
+    includeWarnings: false,
+    includeData: false,
+    messageLimit: 200,
+  },
+  {
+    criticalLimit: 1,
+    droppedCriticalLimit: 0,
+    deadlineLimit: 0,
+    nearestLimit: 0,
+    includeWarnings: false,
+    includeData: false,
+    messageLimit: 96,
+  },
+];
+
+const FLOOR_SPILLOVER =
+  'Critical warnings beyond the floor are listed above with ids, cause, deadline and enablingTool; call those tools to page the full records.';
+
+/**
+ * Keeps the nearest deadlines while guaranteeing every distinct deadline kind
+ * keeps one representative, so a 60-day named deadline survives truncation even
+ * when short-window rows fill the floor.
+ */
+function balancedDeadlineSlice(
+  deadlines: readonly DeadlineObservation[],
+  limit: number,
+): readonly DeadlineObservation[] {
+  if (limit <= 0) return [];
+  if (deadlines.length <= limit) return deadlines;
+  // Upcoming deadlines outrank overdue ones (overdue rows clamp to -7 and
+  // would otherwise crowd every future date off the floor).
+  const ordered = [...deadlines].sort((left, right) => {
+    const leftOverdue = left.daysUntil < 0 ? 1 : 0;
+    const rightOverdue = right.daysUntil < 0 ? 1 : 0;
+    return leftOverdue - rightOverdue || left.daysUntil - right.daysUntil;
+  });
+  const kept = ordered
+    .slice(0, limit)
+    .map((deadline, order) => ({ deadline, order }));
+  const kindCount = new Map<string, number>();
+  for (const entry of kept) {
+    kindCount.set(
+      entry.deadline.kind,
+      (kindCount.get(entry.deadline.kind) ?? 0) + 1,
+    );
+  }
+  for (let index = limit; index < ordered.length; index += 1) {
+    const candidate = ordered[index];
+    if (candidate === undefined) continue;
+    if (kindCount.has(candidate.kind)) continue;
+    let replaceAt = -1;
+    for (let position = kept.length - 1; position >= 0; position -= 1) {
+      const entry = kept[position];
+      if (entry === undefined) continue;
+      if ((kindCount.get(entry.deadline.kind) ?? 0) > 1) {
+        replaceAt = position;
+        break;
+      }
+    }
+    if (replaceAt < 0) break;
+    const removed = kept[replaceAt];
+    if (removed === undefined) break;
+    kindCount.set(
+      removed.deadline.kind,
+      Math.max(0, (kindCount.get(removed.deadline.kind) ?? 1) - 1),
+    );
+    kept[replaceAt] = { deadline: candidate, order: index };
+    kindCount.set(candidate.kind, 1);
+  }
+  return kept
+    .sort((left, right) => left.order - right.order)
+    .map((entry) => entry.deadline);
+}
+
+/** Locates the rendered `Available tools:` line so a head cut can re-emit it. */
+function availableToolsLineInPrompt(
+  prompt: string,
+): { readonly start: number; readonly line: string } | null {
+  if (prompt.startsWith('Available tools: ')) {
+    const end = prompt.indexOf('\n');
+    return { start: 0, line: prompt.slice(0, end < 0 ? prompt.length : end) };
+  }
+  const marker = '\nAvailable tools: ';
+  const index = prompt.indexOf(marker);
+  if (index < 0) return null;
+  const start = index + 1;
+  const end = prompt.indexOf('\n', start);
+  return { start, line: prompt.slice(start, end < 0 ? prompt.length : end) };
+}
+
+/**
+ * Re-emits the tool-name line within a character budget, always keeping the
+ * `(+N more in native schemas)` disclosure when names are dropped.
+ */
+function boundedToolsLine(line: string, maxChars: number): string | null {
+  if (line.length <= maxChars) return line;
+  const body = line.replace(/^Available tools:\s*/, '').replace(/\.$/, '');
+  const suffix = / \(\+(\d+) more in native schemas\)$/.exec(body);
+  const namesPart = suffix === null ? body : body.slice(0, suffix.index);
+  const names = namesPart
+    .split(', ')
+    .map((name) => name.trim())
+    .filter((name) => name.length > 0);
+  const total =
+    suffix === null ? names.length : names.length + Number(suffix[1]);
+  const moreSuffix = (shown: number) =>
+    ` (+${Math.max(0, total - shown)} more in native schemas).`;
+  for (let shown = names.length; shown >= 1; shown -= 1) {
+    const candidate = `Available tools: ${names.slice(0, shown).join(', ')}${moreSuffix(shown)}`;
+    if (candidate.length <= maxChars) return candidate;
+  }
+  const bare = `Available tools:${moreSuffix(0)}`;
+  return bare.length <= maxChars ? bare : null;
+}
+
+/** Cuts the head at a line boundary so no section or tool line is bisected. */
+function cutPromptAtLineBoundary(prompt: string, limit: number): string | null {
+  if (limit <= 0) return null;
+  if (prompt.length <= limit) return prompt;
+  const slice = prompt.slice(0, limit);
+  const newline = slice.lastIndexOf('\n');
+  return newline > 0 ? slice.slice(0, newline) : slice;
+}
+
+/** Markers for the two protocol lines a floor cut must never hide. */
+const FLOOR_PROTOCOL_MARKER = 'Reply with fenced JSON';
+const FLOOR_PRICE_GUARD_MARKER = 'priceCents is ignored';
+
+/** True when a rendered prompt head already carries the reply/price guards. */
+function hasProtocolGuard(text: string): boolean {
+  return (
+    text.includes(FLOOR_PROTOCOL_MARKER) &&
+    text.includes(FLOOR_PRICE_GUARD_MARKER)
+  );
+}
+
+/**
+ * Extracts the reply-protocol and caller-price guard lines from the rendered
+ * prompt so a floor cut can re-emit them at the head of the truncated body.
+ * Matching the rendered lines keeps tool aliasing and template versions
+ * consistent.
+ */
+function protocolGuardHeader(prompt: string): string {
+  const picked: string[] = [];
+  for (const line of prompt.split('\n')) {
+    if (
+      line.includes(FLOOR_PROTOCOL_MARKER) ||
+      line.includes(FLOOR_PRICE_GUARD_MARKER)
+    ) {
+      picked.push(line);
+    }
+  }
+  return picked.length === 0 ? '' : `${picked.join('\n')}\n`;
+}
+
+/** Leading rows kept per static catalogue list by a trim step. */
+const PROMPT_CATALOGUE_ROWS = 4;
+/** Nearest quoted weeks kept per contractor service by a trim step. */
+const PROMPT_CONTRACTOR_QUOTE_WEEKS = 4;
+
+/** Caps every array-valued field of a catalogue record to its leading rows. */
+function boundCatalogueArrays<T>(record: T, limit: number): T {
+  if (record === null || typeof record !== 'object') return record;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(
+    record as Record<string, unknown>,
+  )) {
+    next[key] = Array.isArray(value) ? value.slice(0, limit) : value;
+  }
+  return next as T;
+}
+
+/** Caps each contractor service's quoted weeks to the nearest rows. */
+function boundContractorQuotes<T>(quotes: T, limit: number): T {
+  if (quotes === null || typeof quotes !== 'object') return quotes;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(
+    quotes as Record<string, unknown>,
+  )) {
+    if (value === null || typeof value !== 'object') {
+      next[key] = value;
+      continue;
+    }
+    const service = value as Record<string, unknown>;
+    next[key] = Array.isArray(service['weeks'])
+      ? { ...service, weeks: (service['weeks'] as unknown[]).slice(0, limit) }
+      : service;
+  }
+  return next as T;
+}
+
+/**
+ * Cuts an oversized prompt to a hard budget while keeping an explicit
+ * truncation marker and the critical alert/deadline payload. The payload is
+ * progressively reduced when the floor is tight, so a flooding world still
+ * gets a usable prompt; returns null only when even the single highest
+ * severity `{id, enablingTool}` record plus the marker cannot fit.
+ */
 export function truncatePromptToFloor(
   prompt: string,
   budget: number,
@@ -398,103 +720,196 @@ export function truncatePromptToFloor(
     readonly memory?: unknown;
     readonly opportunities?: readonly unknown[] | undefined;
   } = {},
+  floorTrace?: { retainedDeadlineIds: string[] },
 ): string | null {
-  const droppedCritical = dropped
-    .filter(isCriticalAlert)
-    .slice(0, MAX_DROPPED_CRITICAL_ALERT_IDS)
-    .map((alert) => ({
-      id: alert.id,
-      severity: alert.severity,
-      message: alert.message,
-      ...(alert.enablingTool === undefined
-        ? {}
-        : { enablingTool: alert.enablingTool }),
-      ...(alert.deadlineDay === undefined
-        ? {}
-        : { deadlineDay: alert.deadlineDay }),
-      ...(alert.data === undefined ? {} : { data: alert.data }),
-      ...(alert.requires === undefined ? {} : { requires: alert.requires }),
-    }));
-  const droppedWarnings = dropped
-    .filter((alert) => !isCriticalAlert(alert))
-    .slice(0, 8)
-    .map((alert) => ({
-      id: alert.id,
-      severity: alert.severity,
-      message: alert.message,
-      ...(alert.enablingTool === undefined
-        ? {}
-        : { enablingTool: alert.enablingTool }),
-      ...(alert.deadlineDay === undefined
-        ? {}
-        : { deadlineDay: alert.deadlineDay }),
-      ...(alert.data === undefined ? {} : { data: alert.data }),
-    }));
+  if (!Number.isFinite(budget) || budget <= 0) return null;
+  const criticalAlerts = observation.alerts.filter(isCriticalAlert);
+  const droppedCriticalAlerts = dropped.filter(isCriticalAlert);
+  const droppedWarningsAll = dropped.filter((alert) => !isCriticalAlert(alert));
   const enablingToolNames = (alerts: readonly AlertObservation[]) =>
     alerts.flatMap((alert) =>
       alert.enablingTool === undefined ? [] : [alert.enablingTool],
     );
   const criticalEnablingTools = [
     ...new Set([
-      ...enablingToolNames(observation.alerts.filter(isCriticalAlert)),
-      ...enablingToolNames(dropped.filter(isCriticalAlert)),
+      ...enablingToolNames(criticalAlerts),
+      ...enablingToolNames(droppedCriticalAlerts),
     ]),
   ].slice(0, MAX_PROMPT_ALERTS);
-  const nearestDeadlines = [...dropped]
+  const nearestDeadlineAlerts = [...dropped]
     .filter((alert) => alert.deadlineDay !== undefined)
-    .sort((left, right) => (left.deadlineDay ?? 0) - (right.deadlineDay ?? 0))
-    .slice(0, 8)
-    .map((alert) => ({
+    .sort((left, right) => (left.deadlineDay ?? 0) - (right.deadlineDay ?? 0));
+
+  const alertRecord = (alert: AlertObservation, detail: FloorPayloadDetail) => {
+    const message =
+      detail.messageLimit === null ||
+      alert.message.length <= detail.messageLimit
+        ? alert.message
+        : `${alert.message.slice(0, detail.messageLimit)}…`;
+    return {
       id: alert.id,
-      cause: alert.message,
-      deadlineDay: alert.deadlineDay ?? null,
+      severity: alert.severity,
+      message,
       ...(alert.enablingTool === undefined
         ? {}
         : { enablingTool: alert.enablingTool }),
-    }));
-  const critical = JSON.stringify({
-    truncated: true,
-    criticalAlerts: observation.alerts
-      .filter(isCriticalAlert)
-      .slice(0, 8)
+      ...(alert.deadlineDay === undefined
+        ? {}
+        : { deadlineDay: alert.deadlineDay }),
+      ...(detail.includeData && alert.data !== undefined
+        ? { data: alert.data }
+        : {}),
+      ...(alert.requires === undefined ? {} : { requires: alert.requires }),
+    };
+  };
+
+  const buildPayload = (
+    detail: FloorPayloadDetail,
+    retainedDeadlines: readonly DeadlineObservation[],
+  ): string => {
+    const droppedCritical = droppedCriticalAlerts
+      .slice(0, detail.droppedCriticalLimit)
+      .map((alert) => alertRecord(alert, detail));
+    const droppedWarnings = detail.includeWarnings
+      ? droppedWarningsAll
+          .slice(0, 8)
+          .map((alert) => alertRecord(alert, detail))
+      : [];
+    const nearestDeadlines = nearestDeadlineAlerts
+      .slice(0, detail.nearestLimit)
       .map((alert) => ({
         id: alert.id,
-        severity: alert.severity,
-        message: alert.message,
+        cause: alert.message,
+        deadlineDay: alert.deadlineDay ?? null,
         ...(alert.enablingTool === undefined
           ? {}
           : { enablingTool: alert.enablingTool }),
-        ...(alert.deadlineDay === undefined
+      }));
+    return JSON.stringify({
+      truncated: true,
+      criticalAlerts: criticalAlerts
+        .slice(0, detail.criticalLimit)
+        .map((alert) => alertRecord(alert, detail)),
+      // Beyond the floor: retained by id, cause, deadline and enabling tool so
+      // a sub-floor critical warning is still resolvable (12-F1).
+      ...(droppedCritical.length === 0 ? {} : { droppedCritical }),
+      criticalEnablingTools,
+      spillover: FLOOR_SPILLOVER,
+      deadlines: retainedDeadlines.map((deadline) => ({
+        id: deadline.id,
+        daysUntil: deadline.daysUntil,
+        dueDay: deadline.dueDay,
+        ...(deadline.enablingTool === undefined
           ? {}
-          : { deadlineDay: alert.deadlineDay }),
-        ...(alert.data === undefined ? {} : { data: alert.data }),
+          : { enablingTool: deadline.enablingTool }),
       })),
-    // Beyond the floor: retained by id, cause, deadline and enabling tool so
-    // a sub-floor critical warning is still resolvable (12-F1).
-    ...(droppedCritical.length === 0 ? {} : { droppedCritical }),
+      ...(droppedWarnings.length === 0 ? {} : { droppedWarnings }),
+      ...(nearestDeadlines.length === 0 ? {} : { nearestDeadlines }),
+      ...(detail.includeWarnings && preserved.memory !== undefined
+        ? { memory: preserved.memory }
+        : {}),
+      ...(detail.includeWarnings &&
+      preserved.opportunities !== undefined &&
+      preserved.opportunities.length > 0
+        ? { opportunities: preserved.opportunities.slice(0, 8) }
+        : {}),
+    });
+  };
+
+  const toolsLine = availableToolsLineInPrompt(prompt);
+  const marker = `\n${TRUNCATION_MARKER}\n`;
+
+  const assemble = (
+    critical: string,
+    allowToolsDrop: boolean,
+  ): string | null => {
+    const header = protocolGuardHeader(prompt);
+    const budgetRoom = budget - critical.length - marker.length;
+    if (budgetRoom <= 0) return null;
+    // Cuts the head at a line boundary, reserving the reply-protocol and
+    // caller-price guard header when the cut would otherwise drop them.
+    const cutHead = (
+      limit: number,
+    ): { readonly head: string; readonly prefix: string } | null => {
+      if (limit <= 0) return null;
+      const candidate = cutPromptAtLineBoundary(prompt, limit) ?? '';
+      if (header.length === 0 || hasProtocolGuard(candidate)) {
+        return { head: candidate, prefix: '' };
+      }
+      const bodyLimit = limit - header.length;
+      if (bodyLimit < 0) return null;
+      return {
+        head:
+          bodyLimit === 0
+            ? ''
+            : (cutPromptAtLineBoundary(prompt, bodyLimit) ?? ''),
+        prefix: header,
+      };
+    };
+    const first = cutHead(budgetRoom);
+    if (first === null) return null;
+    const toolsIntact =
+      toolsLine === null ||
+      first.head.length >= toolsLine.start + toolsLine.line.length;
+    if (toolsIntact) {
+      const assembled = `${first.prefix}${first.head}${marker}${critical}`;
+      return assembled.length <= budget ? assembled : null;
+    }
+    const toolsReserve = Math.min(1000, budgetRoom - 64);
+    const bounded =
+      toolsLine === null || toolsReserve <= 0
+        ? null
+        : boundedToolsLine(toolsLine.line, toolsReserve);
+    if (bounded === null) {
+      if (!allowToolsDrop) return null;
+      const assembled = `${first.prefix}${first.head}${marker}${critical}`;
+      return assembled.length <= budget ? assembled : null;
+    }
+    const headLimit = budgetRoom - bounded.length - 1;
+    if (headLimit < 0) {
+      if (!allowToolsDrop) return null;
+      const assembled = `${first.prefix}${first.head}${marker}${critical}`;
+      return assembled.length <= budget ? assembled : null;
+    }
+    const trimmed = cutHead(headLimit);
+    if (trimmed === null) return null;
+    const headPart = trimmed.head.length === 0 ? '' : `${trimmed.head}\n`;
+    const assembled = `${trimmed.prefix}${headPart}${bounded}${marker}${critical}`;
+    return assembled.length <= budget ? assembled : null;
+  };
+
+  for (const detail of FLOOR_PAYLOAD_DETAILS) {
+    const retainedDeadlines = balancedDeadlineSlice(
+      observation.deadlines,
+      detail.deadlineLimit,
+    );
+    const assembled = assemble(buildPayload(detail, retainedDeadlines), false);
+    if (assembled !== null) {
+      if (floorTrace !== undefined) {
+        floorTrace.retainedDeadlineIds = retainedDeadlines.map(
+          (deadline) => deadline.id,
+        );
+      }
+      return assembled;
+    }
+  }
+  const topAlert = [...criticalAlerts, ...droppedCriticalAlerts][0];
+  const minimalPayload = JSON.stringify({
+    truncated: true,
+    criticalAlerts:
+      topAlert === undefined
+        ? []
+        : [
+            {
+              id: topAlert.id,
+              ...(topAlert.enablingTool === undefined
+                ? {}
+                : { enablingTool: topAlert.enablingTool }),
+            },
+          ],
     criticalEnablingTools,
-    spillover:
-      'Critical warnings beyond the floor are listed above with ids, cause, deadline and enablingTool; call those tools to page the full records.',
-    deadlines: observation.deadlines.slice(0, 8).map((deadline) => ({
-      id: deadline.id,
-      daysUntil: deadline.daysUntil,
-      dueDay: deadline.dueDay,
-      ...(deadline.enablingTool === undefined
-        ? {}
-        : { enablingTool: deadline.enablingTool }),
-    })),
-    ...(droppedWarnings.length === 0 ? {} : { droppedWarnings }),
-    ...(nearestDeadlines.length === 0 ? {} : { nearestDeadlines }),
-    ...(preserved.memory === undefined ? {} : { memory: preserved.memory }),
-    ...(preserved.opportunities === undefined ||
-    preserved.opportunities.length === 0
-      ? {}
-      : { opportunities: preserved.opportunities.slice(0, 8) }),
   });
-  const needed = critical.length + TRUNCATION_MARKER.length + 3;
-  if (!Number.isFinite(budget) || budget <= needed) return null;
-  const head = prompt.slice(0, budget - needed);
-  return `${head}\n${TRUNCATION_MARKER}\n${critical}`;
+  return assemble(minimalPayload, true);
 }
 
 /** Serialized observation bodies keyed by state identity + view version. */
@@ -506,6 +921,43 @@ export const PROMPT_TEMPLATE_HASH = canonicalHash({
   version: PROMPT_TEMPLATE_VERSION,
   lines: PROMPT_TEMPLATE_LINES,
 });
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+let cachedToolNames: readonly string[] | undefined;
+
+/** Canonical registry names longest-first, used for whole-token alias rewrite. */
+function registryToolNames(): readonly string[] {
+  cachedToolNames ??= [
+    ...new Set(exportToolSchemas().map((schema) => schema.name)),
+  ]
+    .filter((name) => name.length > 0)
+    .sort((left, right) => right.length - left.length);
+  return cachedToolNames;
+}
+
+/**
+ * Rewrites every canonical registry tool name in prompt text to the visible
+ * alias under a suffix profile, including template lines, core signatures and
+ * prompt-side alert `enablingTool` values. State and observation builders stay
+ * canonical; only the rendered prompt is transformed.
+ */
+function applyVisibleToolAliases(
+  text: string,
+  perturbation: PerturbationProfileId,
+): string {
+  const suffix = perturbationProfile(perturbation).toolSuffix;
+  if (suffix === undefined) return text;
+  const names = registryToolNames();
+  if (names.length === 0) return text;
+  const pattern = new RegExp(
+    `\\b(?:${names.map(escapeRegExp).join('|')})\\b(?!${escapeRegExp(suffix)})`,
+    'g',
+  );
+  return text.replace(pattern, (name) => `${name}${suffix}`);
+}
 
 /** Builds fresh daily context for one phase with an explicit window record. */
 export function buildDayPrompt(
@@ -551,9 +1003,14 @@ export function buildDayPrompt(
       phase: clock.phase,
     },
   });
+  const promptKnobs = observabilityKnobsFor(
+    session.run.state.runConfig,
+    observability,
+  );
   const observation = applyObservability(rawObservation, {
     level: observability,
     seed: session.run.seed,
+    ...(promptKnobs === undefined ? {} : { knobs: promptKnobs }),
   });
   const visibleAlertIds = new Set(observation.alerts.map((alert) => alert.id));
   const unobservableCriticalAlerts =
@@ -613,15 +1070,23 @@ export function buildDayPrompt(
     perturbation,
     options.transcript?.length ?? -1,
     session.transcript.length,
+    // The rendered body carries the observation, which folds in today's
+    // transcript. Key on its content, not just its length, so swapping
+    // same-length entries (or a trimmed transcript) cannot serve a stale body.
+    canonicalHash(todayTranscript()),
     ...(options.promptContentHash === true
       ? [
-          canonicalHash({
-            view: observationForPrompt,
-            perturbation,
-            stance: stanceLine,
-            memory: memoryPayload,
-            transcript: todayTranscript(),
-          }),
+          canonicalHash(
+            JSON.parse(
+              JSON.stringify({
+                view: observationForPrompt,
+                perturbation,
+                stance: stanceLine,
+                memory: memoryPayload,
+                transcript: todayTranscript(),
+              }),
+            ),
+          ),
         ]
       : []),
   ].join(':');
@@ -690,10 +1155,9 @@ export function buildDayPrompt(
       `Observation: ${body}`,
     ].join('\n');
     return {
-      prompt: applyPromptPerturbation(
-        basePrompt,
+      prompt: applyVisibleToolAliases(
+        applyPromptPerturbation(basePrompt, perturbation, options.rewordMap),
         perturbation,
-        options.rewordMap,
       ),
       body,
     };
@@ -723,10 +1187,17 @@ export function buildDayPrompt(
   const trimSteps: readonly TrimStep[] = [
     {
       name: 'notices',
-      apply: (value) =>
-        value.notices.length <= 25
-          ? null
-          : { ...value, notices: value.notices.slice(-25) },
+      apply: (value) => {
+        if (value.notices.length <= 25) return null;
+        const notices = trimPromptNotices(value.notices);
+        const total = value.noticeCount ?? value.notices.length;
+        return {
+          ...value,
+          notices,
+          noticesShown: notices.length,
+          noticesDropped: total - notices.length,
+        };
+      },
     },
     {
       name: 'alerts',
@@ -863,8 +1334,14 @@ export function buildDayPrompt(
           {
             name: 'opportunities',
             apply: (value: Observation) => {
-              if ((value.opportunities?.length ?? 0) === 0) return null;
-              return { ...value, opportunities: [] };
+              const opportunities = value.opportunities ?? [];
+              if (opportunities.length === 0) return null;
+              // Keep a compact digest rather than emptying the section: a
+              // text-only agent must still see the rotating lever slice and
+              // the truncation count that points at `get_profit_levers`.
+              const digest = opportunities.slice(0, 3);
+              if (digest.length === opportunities.length) return null;
+              return { ...value, opportunities: digest };
             },
           },
         ]),
@@ -893,6 +1370,66 @@ export function buildDayPrompt(
         return rest;
       },
     },
+    {
+      name: 'contractor',
+      apply: (value) => {
+        if (value.contractor.quotes === undefined) return null;
+        return {
+          ...value,
+          contractor: {
+            ...value.contractor,
+            quotes: boundContractorQuotes(
+              value.contractor.quotes,
+              PROMPT_CONTRACTOR_QUOTE_WEEKS,
+            ),
+          },
+        };
+      },
+    },
+    {
+      name: 'catalogues',
+      apply: (value) => {
+        if (value.catalogues === undefined) return null;
+        return {
+          ...value,
+          catalogues: boundCatalogueArrays(
+            value.catalogues,
+            PROMPT_CATALOGUE_ROWS,
+          ),
+        };
+      },
+    },
+    {
+      name: 'v6',
+      apply: (value) => {
+        const v6 = value.v6;
+        if (v6 === undefined) return null;
+        const catalogues = v6.catalogues;
+        const wildlife = v6.wildlife;
+        return {
+          ...value,
+          v6: {
+            ...v6,
+            ...(catalogues === undefined
+              ? {}
+              : {
+                  catalogues: boundCatalogueArrays(
+                    catalogues,
+                    PROMPT_CATALOGUE_ROWS,
+                  ),
+                }),
+            ...(wildlife === undefined
+              ? {}
+              : {
+                  wildlife: {
+                    ...wildlife,
+                    controls: wildlife.controls.slice(0, PROMPT_CATALOGUE_ROWS),
+                  },
+                }),
+          },
+        };
+      },
+    },
   ];
   let currentObservation = observationForPrompt;
   for (const step of trimSteps) {
@@ -904,12 +1441,17 @@ export function buildDayPrompt(
     rendered = render(currentObservation, false);
   }
   let truncated = false;
+  let charsCut = 0;
+  let preTrimChars: number | undefined;
+  let droppedDeadlineIds: string[] = [];
+  let droppedDeadlineIdsTotal = 0;
   if (
     rendered.prompt.length > maxPromptChars &&
     options.minPromptChars !== undefined &&
     options.minPromptChars > 0
   ) {
     const floor = Math.floor(options.minPromptChars);
+    const floorTrace = { retainedDeadlineIds: [] as string[] };
     const cut = truncatePromptToFloor(
       rendered.prompt,
       Math.max(maxPromptChars, floor),
@@ -921,10 +1463,21 @@ export function buildDayPrompt(
             opportunities: observationForPrompt.opportunities,
           }
         : {},
+      floorTrace,
     );
     if (cut !== null) {
+      preTrimChars = rendered.prompt.length;
+      charsCut = rendered.prompt.length - cut.length;
       rendered = { ...rendered, prompt: cut };
       truncated = true;
+      // The largest cut in the ladder must be nameable in the window record.
+      trimmedSections.push('floor');
+      const retained = new Set(floorTrace.retainedDeadlineIds);
+      const droppedIds = observationForPrompt.deadlines
+        .filter((deadline) => !retained.has(deadline.id))
+        .map((deadline) => deadline.id);
+      droppedDeadlineIdsTotal = droppedIds.length;
+      droppedDeadlineIds = droppedIds.slice(0, MAX_DROPPED_DEADLINE_ALERT_IDS);
     }
   }
   const prompt = rendered.prompt;
@@ -952,6 +1505,15 @@ export function buildDayPrompt(
       round,
       maxObservationChars,
       maxPromptChars,
+      ...(options.contextSource === undefined
+        ? {}
+        : { contextSource: options.contextSource }),
+      ...(options.contextTokens === undefined
+        ? {}
+        : { contextTokens: options.contextTokens }),
+      ...(options.contextDegraded === undefined
+        ? {}
+        : { contextDegraded: options.contextDegraded }),
       overflow: estimatedChars > maxPromptChars && !truncated,
       estimatedChars,
       ...(alertsDropped === 0 ? {} : { alertsDropped, criticalAlertsDropped }),
@@ -961,31 +1523,32 @@ export function buildDayPrompt(
             droppedCriticalAlertIds: [...droppedCriticalAlertIds],
             // The id list is bounded; the total keeps the cap from reading as
             // "only this many were dropped".
-            ...(droppedCriticalAlertIdsTotal > droppedCriticalAlertIds.length
-              ? { droppedCriticalAlertIdsTotal }
-              : {}),
+            droppedCriticalAlertIdsTotal,
           }),
       ...(droppedDeadlineAlertIds.length === 0
         ? {}
         : {
             droppedDeadlineAlertIds: [...droppedDeadlineAlertIds],
-            ...(droppedDeadlineAlertIdsTotal > droppedDeadlineAlertIds.length
-              ? { droppedDeadlineAlertIdsTotal }
-              : {}),
+            droppedDeadlineAlertIdsTotal,
+          }),
+      ...(droppedDeadlineIds.length === 0
+        ? {}
+        : {
+            droppedDeadlineIds: [...droppedDeadlineIds],
+            droppedDeadlineIdsTotal,
           }),
       ...(droppedCriticalEnablingTools.length === 0
         ? {}
         : {
             droppedCriticalEnablingTools,
-            ...(droppedCriticalEnablingToolsTotal >
-            droppedCriticalEnablingTools.length
-              ? { droppedCriticalEnablingToolsTotal }
-              : {}),
+            droppedCriticalEnablingToolsTotal,
           }),
       ...(unobservableCriticalAlerts.length === 0
         ? {}
         : { unobservableCriticalAlerts }),
       ...(truncated ? { truncated: true } : {}),
+      ...(charsCut === 0 ? {} : { charsCut }),
+      ...(preTrimChars === undefined ? {} : { preTrimChars }),
       ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
       ...(outputReserveChars === 0 ? {} : { outputReserveChars }),
       ...(trimmedSections.length === 0 ? {} : { trimmedSections }),
@@ -1027,7 +1590,7 @@ function renderCoreToolSignatures(
             perturbation,
             parameterOrder === 'reversed',
           );
-    const signature = `${name}(${visibleArgs.join(',')})`;
+    const signature = `${perturbedToolName(name, perturbation)}(${visibleArgs.join(',')})`;
     const next = used + (rendered.length === 0 ? 0 : 2) + signature.length;
     if (next > MAX_CORE_SIGNATURE_CHARS) {
       if (selection === 'order') break;
@@ -1110,8 +1673,48 @@ export function parseToolCallsFromText(text: string): {
   readonly calls: BatchCall[];
   readonly parseError: string | null;
 } {
-  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-  return parseToolCallCandidate(fenced?.[1] ?? text);
+  const blocks = [...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)];
+  if (blocks.length === 0) return parseToolCallCandidate(text);
+  // Prefer the final fenced block. A model that echoes an untrusted tool
+  // result preview (containing a hostile fence) ahead of its own reply must
+  // not have the echoed fence executed instead of the closing call.
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const parsed = parseToolCallCandidate(blocks[index]?.[1] ?? '');
+    if (parsed.parseError === null || parsed.calls.length > 0) return parsed;
+  }
+  const last = parseToolCallCandidate(blocks[blocks.length - 1]?.[1] ?? '');
+  return last;
+}
+
+/** Maximum share of a prompt window a native tool-schema reservation may claim. */
+const MAX_TOOL_SCHEMA_WINDOW_SHARE = 0.25;
+
+/**
+ * Bounds the native tool-schema reservation counted against a prompt window.
+ * The serialized schema JSON for a full registry is megabyte-scale, which
+ * would zero the prompt budget of a small discovered window; the reservation
+ * instead models a compact schema footprint (names, required args and input
+ * property keys) and caps it at a quarter of the window.
+ */
+export function estimateToolSchemaReservation(
+  tools: readonly ProviderTool[],
+  windowChars: number,
+): number {
+  const compact = tools.reduce((total, tool) => {
+    const properties = tool.inputSchema['properties'];
+    const propertyKeys =
+      properties !== null && typeof properties === 'object'
+        ? Object.keys(properties as Record<string, unknown>).join(',')
+        : '';
+    const required = Array.isArray(tool.inputSchema['required'])
+      ? (tool.inputSchema['required'] as unknown[]).join(',')
+      : '';
+    return total + tool.name.length + propertyKeys.length + required.length + 4;
+  }, 0);
+  const cap = Math.floor(
+    Math.max(0, windowChars) * MAX_TOOL_SCHEMA_WINDOW_SHARE,
+  );
+  return Math.min(compact, cap);
 }
 
 /** Exposes the native tool schemas visible in the current session phase. */

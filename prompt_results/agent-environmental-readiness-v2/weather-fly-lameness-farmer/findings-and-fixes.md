@@ -259,3 +259,29 @@ const fresh = controlDay !== undefined && clock.day - controlDay >= 0 &&
 - `husbandry_task shear` on a day inside the fly season must report `heatRelief: true` (once F7 is fixed).
 - `checkBarnHygiene` must reduce `lamenessScoreForHerd` when the hygiene leg is added.
 
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-30 against the current tree. Targeted regression coverage lives in `tests/unit/engine/weather-fly-lameness-fixes.test.ts`.
+
+| ID | Severity | Status | Files / symbols | Targeted test evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`, `#programmePenalties`, `#husbandryPressureFor` | `bun test tests/unit/engine/weather-fly-lameness-fixes.test.ts` — F1 tests pass (`healthPenalty >= 0.4`, `mortalityRate >= 0.001`, fly notice present) |
+| F2 | High | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` (`dHealth / 4`), `src/farmbench/engine/livestock.ts#updateLivestock` (recovery capped), `src/farmbench/engine/livestock-reserves.ts#conditionDrift` (`husbandryStress`) | Same file — F2 test passes (penalty caps recovery and lowers health vs recovery tick) |
+| F3 | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (8-notice cap; penalty-bearing footbath notice retained) | Same file — F3 wet+fly test contains `footbath rotation slipped in wet weather: lameness spreads` |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#lamenessScoreForHerd` (bedding leg + unwrapped crowding), `#herdDiscipline` (managed herds keep non-footbath legs) | Same file — F4 test passes (dirty bedding raises score; managed crowded/sick herd pays lameness penalty) |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#HerdObservation`, `src/farmbench/engine/observe-views.ts#projectHerdBlocks`, `src/farmbench/tools/registry/foundation.ts#herdStatus`, `src/farmbench/engine/observe-alerts.ts#herdPressureAlerts` | Same file — F5 observation/herd-status tests and alert checks pass |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/livestock-constants.ts#SHEAR_HEAT_RECOVERY_SHARE`, `src/farmbench/engine/livestock-husbandry.ts` re-export, `src/farmbench/engine/livestock-ration.ts#SPECIES_HEAT_RECOVERY_SHARE` | `bun test tests/unit/engine/chunk-t5-poultry.test.ts` passes (`SHEAR_HEAT_RECOVERY_SHARE` contract retained) |
+| F7 | Medium | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts` (`husbandry_task` `heatRelief` via `shearReliefActive`; `seasonalMonth` removed) | `tests/unit/engine/weather-fly-lameness-fixes.test.ts` — F7 test passes (`heatRelief: true` on a fly-season day) |
+| F8 | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline` (split `parasiteProgrammeActive` / `flyProgrammeActive`) | Same file — F8 tests pass (fly-control-only programme has no FEC/housing penalty or notices) |
+| F9 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock.ts` (dead `'shear'` scope branch removed) | `bun test tests/unit/engine/livestock-husbandry-reproduction.test.ts` passes (live shear routes unaffected) |
+| F10 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts#projectHerdBlocks` (absolute `clockOrdinal` freshness) | Same file — F5/F10 rollover test passes (`managed` across year boundary) |
+| F11 | Low | Implemented and verified | `src/farmbench/tools/registry/animal-care.ts#dip_footbath` (ruminant gate, rotation stamp, age readout), `src/farmbench/engine/livestock-husbandry.ts#ruminantSpecies` export | Same file — F11 test passes (`WRONG_SPECIES` gate, `footbath-zn` stamp, `daysUntilRebath: 21`) |
+| 05-hygiene proposal | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#HerdObservation`, `observe-views.ts#projectHerdBlocks`, `foundation.ts#herdStatus` (bedding %, pest count, last hygiene day, hygiene enabling tool); lameness bedding leg | Same file — observation and herd-status tests pass with hygiene fields available; `manage_predation action=hygiene` now lowers lameness via bedding |
+| 06-condition proposal | Medium | Implemented and verified | `src/farmbench/engine/livestock-reserves.ts#conditionDrift` (`husbandryStress`) and `livestock.ts#updateLivestock` wiring | Same file — F2/F4 tests exercise the condition path |
+| 07-profit proposal | Medium | Implemented and verified | `src/farmbench/engine/livestock-husbandry.ts#husbandryPressureFor`, `src/farmbench/engine/observe-views.ts#projectHerdBlocks` (`husbandryPressureCostCents`) | Same file — observation test exercises the cost field on a fly-season herd |
+| 04-shearing cost note | Low | Implemented and verified | `src/farmbench/tools/registry/crop-animal-expansion.ts` (`shear_wool` description now documents the free route vs `husbandry_task` 2,000c) | `bun test tests/unit/engine/enh-sheep-shear.test.ts` passes |
+
+Verification note: `tests/unit/engine/livestock-husbandry-rewards.test.ts` contains two pre-existing failures unrelated to this lens (cattle mineral fed to sheep expects `OK` but books `COPPER_TOXICITY`; broiler brooder test reads 298 vs 298); they were not chased per operator guidance.

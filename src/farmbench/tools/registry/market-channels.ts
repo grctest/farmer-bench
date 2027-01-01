@@ -2,20 +2,24 @@
 import { findCropDefinition } from '../../catalog/crops.ts';
 import { errorMessage } from '../../core/errors.ts';
 
-import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
 import {
+  BUYER_TRUST_REBUILD_FEE_CENTS,
+  BUYER_TRUST_REBUILD_TARGET_SCORE,
   buyerStandingBlock,
   getBuyerStanding,
   recordBuyerSale,
+  standingKeyForBuyer,
 } from '../../engine/buyer-standing.ts';
 import {
   activeCertifications,
-  type CertificationDefinition,
   resolveCertificationSale,
 } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import { contractReviewBlock } from '../../engine/consultation.ts';
-import { oilseedLbPerBushel } from '../../engine/crop-quality.ts';
+import {
+  grainWeightLbPerBushel,
+  isGrainWeightLot,
+} from '../../engine/crop-quality.ts';
 import {
   acceptCustomJob,
   quoteCustomJob,
@@ -26,16 +30,21 @@ import {
   channelPremiumPct,
   channelSaleUnit,
   clampStanding,
+  consumeDeliveryBookings,
   directCapacityRemaining,
-  directDeliveryOutcome,
   directLabourCostCents,
+  directPremiumPct,
+  directSaleDeliveryOutcome,
   directSalePriceCents,
   directSalesCounterKey,
   directStandingDelta,
   isCullChannel,
 } from '../../engine/direct-channels.ts';
 import { byproductSaleGate } from '../../engine/diversified-enterprises.ts';
-import { effectiveGradeForLot } from '../../engine/drying.ts';
+import {
+  type effectiveGradeForLot,
+  settlementGradeForLot,
+} from '../../engine/drying.ts';
 import { assertLotSaleable } from '../../engine/elevator.ts';
 import { isFlowerCropId, isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
@@ -69,8 +78,11 @@ import {
   UNIT_MISMATCH_CODE,
   wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
+import { deliveryEnforcementEnabled } from '../../engine/market-system.ts';
 import {
+  appealEvidenceReady,
   appealEvidenceSatisfied,
+  buyerDefaultContractIds,
   clearBuyerDefaultMarkers,
   restoreDefaultReputation,
 } from '../../engine/marketing-contracts.ts';
@@ -87,10 +99,13 @@ import {
   FRUIT_REFUSED_GRADES,
   isPerennialCropId,
 } from '../../engine/perennial-blocks.ts';
+import { adjustReputation } from '../../engine/reputation.ts';
+import { lotSprayResidueRefusal } from '../../engine/sprayer-hygiene.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   finishedGoodPriceCentsPerKg,
   finishedGoodSaleGate,
+  finishedGoodSaleRefusal,
   gradedLotPriceCentsPerKg,
   gradedLotSaleGate,
   isGradedLotId,
@@ -106,6 +121,7 @@ import {
   stringArgAny,
 } from '../registry-types.ts';
 import { lotSettlementGuard } from '../settlement-guard.ts';
+import { certificationDefinitionsFor } from './certification.ts';
 import { FINISHED_GOOD_PRICE_ARGS } from './markets.ts';
 import { schemaWithExtraArgs } from './schema-extras.ts';
 
@@ -133,14 +149,15 @@ function pledgedLotRefusal(
 
 /** Clears the residual violation count left by a reversed buyer default. */
 function clearReputationViolations(state: FarmState, buyer: string): FarmState {
-  const record = state.reputation?.counterparties?.[buyer];
+  const standingKey = standingKeyForBuyer(state, buyer);
+  const record = state.reputation?.counterparties?.[standingKey];
   if (record === undefined || record.violations === 0) return state;
   return {
     ...state,
     reputation: {
       counterparties: {
         ...(state.reputation?.counterparties ?? {}),
-        [buyer]: { ...record, violations: 0 },
+        [standingKey]: { ...record, violations: 0 },
       },
     },
   };
@@ -177,6 +194,9 @@ function finishedGoodSaleGrade(lot: {
 function directSaleEffectiveGrade(
   state: FarmState,
   lot: Parameters<typeof effectiveGradeForLot>[0] & {
+    readonly id: string;
+    readonly storageStructureId?: string | null;
+    readonly originStructureId?: string | null;
     readonly fusariumRejected?: boolean;
     readonly moisturePct?: number | null;
     readonly wetHoldingHours?: number;
@@ -196,9 +216,8 @@ function directSaleEffectiveGrade(
   // A flower lot whose holding cooler failed has already been downgraded to
   // cull by the same authority the florist-demand settlement reads.
   if (isFlower) {
-    const storageStructureId = (
-      lot as { storageStructureId?: string | null }
-    ).storageStructureId;
+    const storageStructureId = (lot as { storageStructureId?: string | null })
+      .storageStructureId;
     if (
       flowerLotHoldingFailed(
         state,
@@ -208,16 +227,15 @@ function directSaleEffectiveGrade(
       return CULL_GRADE;
   }
   // One sale-grade authority: the shared gate already scores the lot's bin
-  // temperature, aeration equilibrium, catalog profile and field DON. A local
-  // 20 C re-derivation here ignored all of that and disagreed with every other
+  // temperature, aeration equilibrium, catalog profile and field DON, plus
+  // the co-storage bin-mixing spread that the elevator reads. A local 20 C
+  // re-derivation here ignored all of that and disagreed with every other
   // outlet on the same lot.
-  const effectiveGrade = effectiveGradeForLot(lot);
+  const effectiveGrade = settlementGradeForLot(state, lot);
   // A flower lot may carry its grade only in the persisted flower-quality
   // snapshot; use the canonical flower reader so eligibility agrees with the
   // florist-demand and cull paths instead of reading a missing lot label.
-  const flowerGrade = isFlower
-    ? persistedFlowerSaleGrade(lot)
-    : undefined;
+  const flowerGrade = isFlower ? persistedFlowerSaleGrade(lot) : undefined;
   return lot.fusariumRejected === true || effectiveGrade === 'sample'
     ? 'sample'
     : (flowerGrade ?? effectiveGrade);
@@ -233,7 +251,6 @@ function directSaleEffectiveGrade(
 function disposeRefusedLotForForcedSale(
   state: FarmState,
   lotId: string,
-  requestedQuantity?: number,
 ):
   | {
       readonly ok: true;
@@ -257,17 +274,10 @@ function disposeRefusedLotForForcedSale(
     };
   }
   if (isFlowerLot(lot) && persistedFlowerSaleGrade(lot) === 'cull') {
-    const requested =
-      requestedQuantity !== undefined &&
-      Number.isFinite(requestedQuantity) &&
-      requestedQuantity > 0
-        ? requestedQuantity
-        : lot.quantity;
-    const bunches = Math.max(
-      1,
-      Math.min(lot.quantity, Math.floor(requested)),
-    );
-    const disposed = disposeFlowerLot(state, lot.id, bunches);
+    // A refused cull lot is disposed in full, matching the fruit refusal exit:
+    // the bunch lot cannot sell at a non-cull channel, so the forced-sale
+    // disposal removes the whole lot and never leaves a residual cull lot.
+    const disposed = disposeFlowerLot(state, lot.id);
     if (!disposed.ok) return { ok: false as const, code: disposed.code };
     return {
       ok: true as const,
@@ -279,7 +289,8 @@ function disposeRefusedLotForForcedSale(
   // shared fallback supplies the once-only integer-cent charge; no caller
   // grade or price key can turn it into a premium settlement.
   const disposal: RefusedLotDisposal | null = refusedLotDisposal(
-    lotGradeHoldQuarantineBlock(lot, state.clock),
+    lotSprayResidueRefusal(state, lot) ??
+      lotGradeHoldQuarantineBlock(lot, state.clock),
   );
   if (disposal === null) return null;
   const disposed = disposeRefusedLot(state, lot.id, state.clock);
@@ -303,7 +314,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       phase: 'M/A/E',
       description:
         'Appeal a blacklist after a forward-contract default. Costs a filing fee and requires an evidence argument backed by recorded default evidence; a granted appeal restores the buyer relationship, reputation and standing.',
-      invoke: (state, args, context) => {
+      invoke: (state, args) => {
         const input = asRecord(args);
         const buyer = stringArgAny(input, 'buyer', 'buyerId');
         const evidenceKeys = ['evidence', 'evidenceType', 'notes', 'reason'];
@@ -313,11 +324,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             (value) => typeof value === 'string' && value.trim().length > 0,
           );
         const evidence = typeof evidenceValue === 'string' ? evidenceValue : '';
-        const prior = state.extendedSystems?.marketSalePaths;
-        if (
-          prior === undefined ||
-          !(prior.blacklistedBuyers ?? []).includes(buyer)
-        ) {
+        // The appeal precondition is the standing authority, not only the
+        // persisted list: a score-band blacklist is appealable on the same
+        // terms and a grant recomputes the buyer's standing.
+        const buyerStanding = getBuyerStanding(state, buyer);
+        if (!buyerStanding.blacklisted) {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -331,8 +342,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               buyer,
               reason:
-                'an appeal requires an evidence argument corroborated by recorded default evidence',
-              evidenceTool: 'file_force_majeure',
+                'an appeal requires an evidence argument corroborated by the buyer’s recorded buyer_default contract marker',
             },
           };
         }
@@ -347,25 +357,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const seed =
-          typeof context?.seed === 'string' ? context.seed : 'farmbench';
-        const draw = uniform(
-          seed,
-          'events',
-          state.clock.day,
-          rngPhaseCoordinate(
-            state.clock.yearIndex,
-            state.clock.phase,
-            'contract_appeal',
-            buyer,
-          ),
-          0,
-        );
-        // The seeded draw is the decision authority: a symmetric threshold
-        // keeps the appeal from being a guaranteed grant, and no evidence kind
-        // is given a fabricated probability weight. Evidence only decides
-        // whether the appeal is admissible at all.
-        const granted = draw < 0.5;
+        // Evidence is the decision authority: an admissible appeal is granted
+        // deterministically, so the outcome cannot be re-rolled by advancing
+        // the clock to another day or phase.
+        const granted = true;
         const ignoredArgs = [
           'filed',
           'inspectorSignoff',
@@ -388,13 +383,21 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           ],
         );
+        const prior = state.extendedSystems?.marketSalePaths ?? {
+          contracts: 0,
+          defaults: 0,
+          blacklistedBuyers: [],
+          counterpartyStanding: {},
+        };
         const standing = prior.counterpartyStanding?.[buyer] ?? 70;
         const nextStanding = clampStanding(
           granted ? standing + 10 : standing - 5,
         );
+        const buyerStandingKey = standingKeyForBuyer(state, buyer);
         const blacklistedBuyers = granted
           ? (prior.blacklistedBuyers ?? []).filter(
-              (candidate) => candidate !== buyer,
+              (candidate) =>
+                standingKeyForBuyer(state, candidate) !== buyerStandingKey,
             )
           : (prior.blacklistedBuyers ?? []);
         // Appeal mirror for the buyer-default cascade: a granted appeal also
@@ -462,10 +465,125 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             nextStanding,
             blacklistedBuyers,
             priorReputationViolations:
-              state.reputation?.counterparties?.[buyer]?.violations ?? 0,
+              state.reputation?.counterparties?.[buyerStandingKey]
+                ?.violations ?? 0,
             evidence,
-            reviewDraw: draw,
             ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
+          },
+        };
+      },
+    },
+  },
+  {
+    order: 79.5,
+    tool: {
+      name: 'rebuild_buyer_trust',
+      domain: 'markets',
+      action: 'rebuild_buyer_trust',
+      phase: 'M/A/E',
+      description:
+        'Rebuild trust with a buyer whose reputation score band blacklisted it (score below 15). Costs a filing fee; a granted rebuild raises the persisted score back above the blacklist floor. A buyer blacklisted by a recorded default contract must use appeal_contract_default instead.',
+      invoke: (state, args) => {
+        const input = asRecord(args);
+        const buyer = stringArgAny(input, 'buyer', 'buyerId');
+        const before = getBuyerStanding(state, buyer);
+        if (!before.blacklisted) {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: { buyer, reason: 'buyer is not blacklisted' },
+          };
+        }
+        if (before.blacklistCause === 'list') {
+          return {
+            state,
+            code: 'VALIDATION_ERROR',
+            data: {
+              buyer,
+              reason:
+                'a listed buyer must appeal the recorded default through appeal_contract_default',
+              enablingTool: 'appeal_contract_default',
+            },
+          };
+        }
+        const feeCents = BUYER_TRUST_REBUILD_FEE_CENTS;
+        if (state.finance.cashCents < feeCents) {
+          return {
+            state,
+            code: 'INSUFFICIENT_FUNDS',
+            data: {
+              enablingTool: 'borrow_operating_line',
+              requiredCents: feeCents,
+            },
+          };
+        }
+        // Raise the raw score until the blended standing clears the blacklist
+        // band with a small buffer. The caller cannot supply a score or band.
+        const neededRaw =
+          before.deliveryStanding === null
+            ? BUYER_TRUST_REBUILD_TARGET_SCORE
+            : Math.max(
+                0,
+                2 * BUYER_TRUST_REBUILD_TARGET_SCORE - before.deliveryStanding,
+              );
+        const delta = Math.max(0, neededRaw - before.reputationScore);
+        const ledger = postLedgerEntry(
+          state.ledger,
+          state.clock,
+          `Buyer trust rebuild: ${buyer}`,
+          [
+            {
+              accountId: 'marketing',
+              direction: 'debit',
+              amountCents: feeCents,
+            },
+            {
+              accountId: 'cash',
+              direction: 'credit',
+              amountCents: feeCents,
+            },
+          ],
+        );
+        const adjusted = adjustReputation(
+          state,
+          standingKeyForBuyer(state, buyer),
+          delta,
+          'buyer trust rebuilt',
+          state.clock,
+          `rebuild_buyer_trust:${state.clock.yearIndex}:${state.clock.day}:${buyer}`,
+        );
+        const rebuilt: typeof state = {
+          ...adjusted,
+          ledger,
+          finance: {
+            ...adjusted.finance,
+            cashCents: accountBalanceCents(ledger, 'cash'),
+          },
+          notices: [
+            ...adjusted.notices,
+            {
+              id: `NOTICE-TRUST-REBUILT-${state.clock.yearIndex}-${state.clock.day}-${buyer}`,
+              day: state.clock.day,
+              yearIndex: state.clock.yearIndex,
+              phase: state.clock.phase,
+              code: 'BUYER_TRUST_REBUILT',
+              message: `Buyer trust rebuild granted for ${buyer}; score restored above the blacklist band`,
+            },
+          ],
+        };
+        const after = getBuyerStanding(rebuilt, buyer);
+        return {
+          state: rebuilt,
+          code: 'OK',
+          data: {
+            buyer,
+            feeCents,
+            scoreBefore: before.score,
+            scoreAfter: after.score,
+            bandBefore: before.band,
+            bandAfter: after.band,
+            blacklistCauseBefore: before.blacklistCause,
+            blacklistedAfter: after.blacklisted,
           },
         };
       },
@@ -480,19 +598,60 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       phase: '*',
       description:
         'Read per-buyer contract standing, blacklist and direct-channel sales.',
-      invoke: (state) => ({
-        state,
-        code: 'OK',
-        data: {
-          defaults: state.extendedSystems?.marketSalePaths?.defaults ?? 0,
-          blacklistedBuyers:
-            state.extendedSystems?.marketSalePaths?.blacklistedBuyers ?? [],
-          counterpartyStanding:
-            state.extendedSystems?.marketSalePaths?.counterpartyStanding ?? {},
-          directSales:
-            state.extendedSystems?.marketSalePaths?.directSales ?? {},
-        },
-      }),
+      invoke: (state) => {
+        const path = state.extendedSystems?.marketSalePaths;
+        const blacklistedBuyers = path?.blacklistedBuyers ?? [];
+        const standingKeys = new Set<string>([
+          ...Object.keys(state.reputation?.counterparties ?? {}),
+          ...Object.keys(path?.counterpartyStanding ?? {}),
+          ...blacklistedBuyers,
+          ...Object.keys(path?.directSales ?? {}),
+        ]);
+        const buyers = Object.fromEntries(
+          [...standingKeys].sort().map((buyerId) => {
+            const standing = getBuyerStanding(state, buyerId);
+            return [
+              buyerId,
+              {
+                score: standing.score,
+                band: standing.band,
+                priceMultiplier: standing.priceMultiplier,
+                termsMultiplier: standing.termsMultiplier,
+                blacklisted: standing.blacklisted,
+                blacklistCause: standing.blacklistCause,
+                nextEnablingTool:
+                  buyerStandingBlock(state, buyerId)?.enablingTool ?? null,
+                reputationScore: standing.reputationScore,
+                deliveryStanding: standing.deliveryStanding,
+              },
+            ] as const;
+          }),
+        );
+        return {
+          state,
+          code: 'OK',
+          data: {
+            defaults: path?.defaults ?? 0,
+            blacklistedBuyers,
+            counterpartyStanding: path?.counterpartyStanding ?? {},
+            directSales: path?.directSales ?? {},
+            // Contract ids carrying a buyer_default marker and whether that
+            // marker currently backs an appeal, so the read tool named by the
+            // suspension block can answer what the observation prunes.
+            defaultMarkers: buyerDefaultContractIds(state),
+            appealEvidenceReady: appealEvidenceReady(state),
+            // The run-level delivery mandate the sale handlers obey, so the
+            // standing read also answers whether a spot sale needs a haul.
+            deliveryEnforcementEnabled: deliveryEnforcementEnabled(state),
+            ...(deliveryEnforcementEnabled(state)
+              ? { deliveryEnablingTool: 'haul_load' }
+              : {}),
+            // Per-buyer score, band, multipliers and blacklist cause so one read
+            // answers what reputation prices a counterparty at.
+            buyers,
+          },
+        };
+      },
     },
   },
   {
@@ -503,9 +662,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_direct',
       phase: 'M/A/E',
       description:
-        'Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored.',
+        'Sell to a direct/CSA or food-hub channel. Pays a standing-scaled premium over spot but has daily volume limits, packing labour and optional certification requirements; a failed delivery costs standing. Processed_* finished goods are accepted at their provisional product price; caller-supplied prices are ignored. Pass liquidation=true to realize at the forced-liquidation mark.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
+        const liquidationMode = input['liquidation'] === true;
         const channelId = stringArgAny(input, 'channel', 'buyer', 'buyerId');
         const crop = stringArgAny(input, 'crop', 'cropId');
         const saleGate = byproductSaleGate(crop);
@@ -534,7 +694,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const reviewBlock = contractReviewBlock(state);
+        const reviewBlock = contractReviewBlock(state, {
+          denyDowngraded: true,
+        });
         if (reviewBlock !== null) {
           return {
             state,
@@ -547,7 +709,17 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const finishedPrice = finishedGoodPriceCentsPerKg(crop);
+        const finishedPrice = finishedGoodPriceCentsPerKg(
+          crop,
+          context?.catalog,
+        );
+        if (crop.startsWith('processed_') && finishedPrice === undefined) {
+          return {
+            state,
+            code: 'UNKNOWN_PRODUCT',
+            data: { crop },
+          };
+        }
         const channel = context?.catalog?.markets.channels.find(
           (candidate) => candidate.id === channelId,
         );
@@ -558,10 +730,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             data: { channel: channelId },
           };
         }
-        if (
-          channel.channel_type !== 'direct' &&
-          channel.channel_type !== 'contract'
-        ) {
+        if (channel.channel_type !== 'direct') {
           return {
             state,
             code: 'VALIDATION_ERROR',
@@ -575,7 +744,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         if (
           !channel.crop_ids.includes('*') &&
           !channel.crop_ids.includes(crop) &&
-          !(livestockProduct && channel.channel_type === 'direct') &&
+          !(livestockProduct && (channel.product_ids ?? []).includes(crop)) &&
           !(finishedPrice !== undefined && channel.channel_type === 'direct')
         ) {
           return {
@@ -585,11 +754,11 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               channel: channelId,
               crop,
               reason: 'channel does not accept this crop',
+              enablingTool: 'get_market_channels',
             },
           };
         }
-        const definitions: readonly CertificationDefinition[] =
-          context?.catalog?.certifications.certifications ?? [];
+        const definitions = certificationDefinitionsFor(context);
         if (channel.requires_certification !== undefined) {
           const active = activeCertifications(
             state.extendedSystems?.certifications,
@@ -608,6 +777,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               data: {
                 channel: channelId,
                 required: channel.requires_certification,
+                requiredCertificationId: channel.requires_certification,
+                enablingTool: 'apply_certification',
               },
             };
           }
@@ -638,8 +809,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const unitDeclared =
           channel.capacity_unit !== undefined ||
           channel.unit_by_crop?.[crop] !== undefined;
+        // A channel that never declared a unit still cannot accept a lot whose
+        // unit disagrees with the crop catalog's quote unit (e.g. a kg potato
+        // priced at the cwt quote). Livestock/finished goods carry no crop row
+        // and keep the channel's own free-unit behaviour.
         const expectedUnit =
-          unitDeclared || isFlowerCropId(crop) ? saleUnit : undefined;
+          unitDeclared || isFlowerCropId(crop) || cropSaleUnit !== undefined
+            ? saleUnit
+            : undefined;
         const matchingLots = state.inventory.filter(
           (candidate) =>
             candidate.productId === crop &&
@@ -681,6 +858,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               lotId: requestedLot.id,
               expectedUnit,
               actualUnit: requestedLot.unit,
+              enablingTool: 'get_market_channels',
             },
           };
         }
@@ -689,7 +867,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         if (
           requestedLot !== undefined &&
           isFlowerLot(requestedLot) &&
-          !isFlowerCropId(crop)
+          !isFlowerCropId(crop) &&
+          finishedPrice === undefined
         ) {
           return {
             state,
@@ -701,6 +880,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               expectedUnit: expectedUnit ?? saleUnit,
               actualUnit: requestedLot.unit,
               reason: 'ornamental bunches cannot enter a non-flower channel',
+              enablingTool: 'get_market_channels',
             },
           };
         }
@@ -742,6 +922,31 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           }
         }
         if (lot === undefined) {
+          // Unit integrity: a product lot whose unit disagrees with the
+          // channel's quote unit is a mismatch, not missing inventory.
+          if (matchingLots.length === 0 && expectedUnit !== undefined) {
+            const wrongUnitLot = state.inventory.find(
+              (candidate) =>
+                candidate.productId === crop &&
+                candidate.quantity > 0 &&
+                candidate.unit !== expectedUnit,
+            );
+            if (wrongUnitLot !== undefined) {
+              return {
+                state,
+                code: UNIT_MISMATCH_CODE,
+                data: {
+                  channel: channelId,
+                  crop,
+                  lotId: wrongUnitLot.id,
+                  expectedUnit,
+                  actualUnit: wrongUnitLot.unit,
+                  reason: 'lot unit does not match the channel quote unit',
+                  enablingTool: 'get_market_channels',
+                },
+              };
+            }
+          }
           const refusedCandidate = matchingLots.find(
             (candidate) =>
               (isPerennialCropId(candidate.productId) &&
@@ -749,6 +954,28 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               (isFlowerLot(candidate) && gradeOf(candidate) === CULL_GRADE),
           );
           if (refusedCandidate !== undefined) {
+            // A flower cull lot is refused without mutating balances: the
+            // rejection names the one valid outlet instead of silently
+            // disposing the lot and charging the farmer on a failed attempt.
+            if (isFlowerLot(refusedCandidate)) {
+              return {
+                state,
+                code: 'UNACCEPTED_GRADE',
+                data: {
+                  channel: channelId,
+                  crop,
+                  lotId: refusedCandidate.id,
+                  quantity,
+                  grade: gradeOf(refusedCandidate),
+                  accepted: channel.accepted_grades ?? [],
+                  cullOutlet: isCullChannel(channel),
+                  enablingTool: 'sell_direct',
+                  suggestedChannel: 'flower_cull',
+                  reason:
+                    'cull bunches are refused at this channel; sell them to flower_cull',
+                },
+              };
+            }
             // The forced-sale disposal permanently removes the lot, so a
             // pledged lot is refused here exactly like a cash sale.
             const lien = lienSaleStatusForLot(state, refusedCandidate.id);
@@ -762,7 +989,6 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             const refusedDisposal = disposeRefusedLotForForcedSale(
               state,
               refusedCandidate.id,
-              quantity,
             );
             if (refusedDisposal !== null) {
               const flowerRefusal = isFlowerLot(refusedCandidate);
@@ -802,6 +1028,32 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               };
         }
         if (!gradeAccepted(lot)) {
+          // A refused flower cull lot leaves inventory, cash and standing
+          // untouched; the caller is pointed at the dedicated cull outlet.
+          if (isFlowerLot(lot)) {
+            const cullLot = gradeOf(lot) === CULL_GRADE;
+            return {
+              state,
+              code: 'UNACCEPTED_GRADE',
+              data: {
+                channel: channelId,
+                crop,
+                lotId: lot.id,
+                grade: gradeOf(lot),
+                accepted: channel.accepted_grades ?? [],
+                cullOutlet: isCullChannel(channel),
+                enablingTool: 'sell_direct',
+                ...(cullLot
+                  ? { suggestedChannel: 'flower_cull' }
+                  : isCullChannel(channel)
+                    ? { suggestedChannel: 'florist_direct' }
+                    : {}),
+                reason: cullLot
+                  ? 'cull bunches are refused at this channel; sell them to flower_cull'
+                  : 'lot grade is not accepted at this channel',
+              },
+            };
+          }
           // Disposal below removes the lot and posts its cost, so the lien
           // lock applies before the outlet decides it is unsaleable.
           const lien = lienSaleStatusForLot(state, lot.id);
@@ -812,11 +1064,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               lotId: lot.id,
             });
           }
-          const refusedDisposal = disposeRefusedLotForForcedSale(
-            state,
-            lot.id,
-            quantity,
-          );
+          const refusedDisposal = disposeRefusedLotForForcedSale(state, lot.id);
           if (refusedDisposal !== null) {
             const flowerRefusal = isFlowerLot(lot);
             return refusedDisposal.ok
@@ -840,9 +1088,15 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        // Cooling gates only lots that can actually sell: a refused lot was
-        // already disposed above, and disposal must not need a cooler.
-        if (isFlowerLot(lot)) {
+        // Cooling gates only lots that can actually sell as sound bouquets: a
+        // refused lot was already disposed above, and a cull bunch heading for
+        // the dedicated cull outlet must not need a 400,000c cooler.
+        // Cooling gates only raw flower bunches. A processed flower good is
+        // kg-denominated and cannot be held by `hold_flowers`, so gating it on
+        // a cooler would make the florist outlet permanently unreachable.
+        const cullOutletLot =
+          isCullChannel(channel) && gradeOf(lot) === CULL_GRADE;
+        if (isFlowerLot(lot) && lot.unit === 'bunch' && !cullOutletLot) {
           const cooling = flowerLotCoolingGate(state, lot);
           if (!cooling.ok) {
             return {
@@ -882,7 +1136,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           typeof moistureSaleGate.code === 'string';
         if (
           moistureSaleGate !== null &&
-          !(ornamentalGate && expectedUnit === 'bunch')
+          !(
+            ornamentalGate &&
+            (expectedUnit === 'bunch' || finishedPrice !== undefined)
+          )
         ) {
           const blockCode = ornamentalGate ? moistureSaleGate.code : undefined;
           return {
@@ -922,17 +1179,17 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         if (finishedPrice !== undefined) {
           const block = finishedGoodSaleGate(state, lot, state.clock);
           if (block !== null) {
+            const refusal = finishedGoodSaleRefusal(block, lot.id);
             return {
               state,
-              code: block,
+              code: refusal?.code ?? block,
               data: {
                 crop,
                 lotId: lot.id,
-                reason: `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
-                enablingTool:
-                  block === 'EXPIRED_PRODUCT'
-                    ? 'get_food_safety_status'
-                    : 'process_value_added_batch',
+                reason:
+                  refusal?.reason ??
+                  `finished-good sale blocked: ${block.toLowerCase().replaceAll('_', ' ')}`,
+                enablingTool: refusal?.enablingTool ?? 'get_food_safety_status',
                 settlementCents: 0,
               },
             };
@@ -940,12 +1197,23 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         }
         if (finishedPrice === undefined && !livestockProduct && !graded) {
           const holdBlock = lotConsumptionBlock(lot, state.clock, {
+            state,
             ...(typeof context?.seed === 'string'
               ? { seed: context.seed }
               : {}),
             requireTraceability: false,
           });
-          if (holdBlock !== null) {
+          // The dedicated cull outlet exists to clear cull bunches, so the
+          // generic unsound-lot block must not make `flower_cull` unreachable
+          // for the one grade it accepts.
+          const cullOutletGradeAllowed =
+            isCullChannel(channel) &&
+            isFlowerLot(lot) &&
+            directEffectiveGrade === CULL_GRADE;
+          if (
+            holdBlock !== null &&
+            !(cullOutletGradeAllowed && holdBlock.code === 'UNSOUND_LOT')
+          ) {
             const disposal = refusedLotDisposal(
               holdBlock,
               ignoredLotOutletArgs(input),
@@ -973,7 +1241,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           lots: [lot],
           foodSafety: false,
           lien: false,
-          consent: false,
+          consent: true,
+          denyDowngraded: true,
         });
         if (settlementBlock !== null) {
           return {
@@ -994,6 +1263,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           ...IGNORED_SALE_PRICE_ARGS,
           'grade',
           'gradeId',
+          'unit',
+          'saleUnit',
+          'unitName',
         ]);
         const ignoredArgs = Object.keys(input).filter((key) =>
           ignoredInputArgs.has(key),
@@ -1017,18 +1289,13 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               total + (typeof value === 'number' ? value : 0),
             0,
           );
-        const deliveryOutcome = directDeliveryOutcome(
-          state,
-          channelId,
-          quantity,
-        );
         // Capacity and labour constants are per channel sale unit; a legacy
         // channel may accept a lot carried in another unit, so convert once
         // on the shared lb/bu authority and publish what was applied.
         const channelQuantity = (() => {
           const lotUnit = lot?.unit;
           if (lotUnit === undefined || lotUnit === saleUnit) return quantity;
-          const lbPerBu = oilseedLbPerBushel(crop);
+          const lbPerBu = grainWeightLbPerBushel(crop);
           if (!(typeof lbPerBu === 'number' && lbPerBu > 0)) return quantity;
           if (saleUnit === 'bu' && lotUnit === 'lb') return quantity / lbPerBu;
           if (saleUnit === 'bu' && lotUnit === 'kg') {
@@ -1037,6 +1304,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           if (saleUnit === 'lb' && lotUnit === 'bu') return quantity * lbPerBu;
           return quantity;
         })();
+        // A direct sale is delivered when it settles, so it books its own
+        // same-day delivery and earns the on-time credit; an existing
+        // past-due booking still marks it late.
+        const deliveryOutcome = directSaleDeliveryOutcome(
+          state,
+          channelId,
+          channelQuantity,
+        );
         const capacity = channel.daily_capacity_units;
         if (
           capacity !== undefined &&
@@ -1050,13 +1325,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               channel: channelId,
               crop,
               requested: quantity,
-              remaining: directCapacityRemaining(
-                capacity,
-                channelSoldToday,
-              ),
+              remaining: directCapacityRemaining(capacity, channelSoldToday),
               reason:
                 'channel daily capacity is filled for this channel and day',
-              enablingTool: 'end_day',
+              enablingTool: 'advance_one_day',
             },
           };
         }
@@ -1122,11 +1394,14 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             }
           }
           // Reuse the ordinary livestock-product path so quarantine, residue
-          // testing, certification and welfare pricing stay identical.
+          // testing, certification and welfare pricing stay identical. A direct
+          // channel is not a processor outlet, so a livestock-product
+          // certification premium (processor-only) is withheld here.
           const sold = sellLivestockProduct(
             state,
             { ...input, product: crop, qty: quantity },
             context,
+            { processorOutlet: false, buyerId: channelId },
           );
           if (sold.code !== 'OK') return sold;
           const soldData = sold.data as Record<string, unknown>;
@@ -1135,11 +1410,18 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               ? soldData['revenueCents']
               : 0;
           const premiumPct = channelPremiumPct(channel.price_premium_pct);
+          // The direct premium is standing-scaled for livestock products too;
+          // using the raw headline would pay the full published premium to a
+          // buyer at zero reliability.
+          const effectivePremiumPct = directPremiumPct(premiumPct, standing);
           const channelRevenue = Math.round(
-            baseRevenue * (1 + premiumPct / 100),
+            baseRevenue * (1 + effectivePremiumPct / 100),
           );
           const adjustment = channelRevenue - baseRevenue;
           let working = sold.state;
+          // A sale fulfils any same-day delivery booking for this channel, so
+          // consume it now instead of letting the Night miss pass charge it.
+          working = consumeDeliveryBookings(working, channelId).state;
           if (adjustment > 0) {
             const ledger = postLedgerEntry(
               working.ledger,
@@ -1171,7 +1453,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             const ledger = postLedgerEntry(
               working.ledger,
               working.clock,
-              `Direct-market labour: ${channel.name}`,
+              `Direct-market labour: ${channel.name} (${crop})`,
               [
                 {
                   accountId: 'labor',
@@ -1194,7 +1476,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const nextStanding = clampStanding(
+          const deliveryStandingNext = clampStanding(
             standing +
               directStandingDelta(
                 deliveryOutcome.fulfilled,
@@ -1218,7 +1500,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 counterpartyStanding: {
                   ...(working.extendedSystems?.marketSalePaths
                     ?.counterpartyStanding ?? {}),
-                  [channelId]: nextStanding,
+                  [channelId]: deliveryStandingNext,
                 },
               },
             },
@@ -1228,6 +1510,9 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             channelId,
             Math.max(0, channelRevenue - labourCents),
           );
+          // Publish the blended score the next sale will read, not the raw
+          // delivery component that ignores reputation and compliance.
+          const nextStanding = getBuyerStanding(working, channelId).score;
           return {
             state: working,
             code: 'OK',
@@ -1238,8 +1523,10 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               quantity,
               standing,
               nextStanding,
+              deliveryStanding: deliveryStandingNext,
               labourCents,
               channelPremiumPct: premiumPct,
+              effectivePremiumPct,
               grossChannelRevenueCents: channelRevenue,
               revenueCents: channelRevenue - labourCents,
               saleUnit,
@@ -1270,7 +1557,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           finishedPrice === undefined &&
           expectedUnit === 'lb' &&
           quoteUnit === 'bu'
-            ? oilseedLbPerBushel(crop)
+            ? grainWeightLbPerBushel(crop)
             : undefined;
         const basePrice =
           oilseedLbPerBu !== undefined && oilseedLbPerBu > 0
@@ -1284,27 +1571,36 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const preAuditState = state;
-        const certificationOutcome = resolveCertificationSale({
-          state,
-          definitions,
-          cropId: crop,
-          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
-          clock: state.clock,
-          saleUnits: quantity,
-          ...(channel.requires_certification === undefined
-            ? {}
-            : { outletCertification: channel.requires_certification }),
-          recordViolation,
-        });
-        let working = certificationOutcome.state;
-        const channelPrice = directSalePriceCents(
+        const rawChannelPrice = directSalePriceCents(
           basePrice,
           channelPremiumPct(channel.price_premium_pct),
           standing,
         );
-        // A finished flower good prices from its persisted florist grade. The booked lot
-        // value (input plus labour) is below the register quote, so a payable cap would
-        // swallow the grade haircut; it stays accounting-only, the shared settlement authority prices the grade-adjusted quote, and a caller `grade` label never enters.
+        // A processed good inherits the source milk lot's settled quality
+        // multiplier on every outlet, not just the processor sale.
+        const inheritedLotQuality = (
+          lot as { readonly netPriceMultiplier?: unknown }
+        ).netPriceMultiplier;
+        const finishedQualityMultiplier =
+          finishedPrice !== undefined &&
+          typeof inheritedLotQuality === 'number' &&
+          Number.isFinite(inheritedLotQuality)
+            ? Math.max(0.25, Math.min(1, inheritedLotQuality))
+            : 1;
+        const channelPrice =
+          finishedQualityMultiplier === 1
+            ? rawChannelPrice
+            : Math.max(
+                1,
+                Math.round(rawChannelPrice * finishedQualityMultiplier),
+              );
+        // A finished flower good prices from its persisted florist grade.
+        // Non-flower finished goods are grade-blind: the output lot carries
+        // the line's profile grade and the register quote is the price
+        // authority (documented in lat.md/crop-operations.md). The booked lot
+        // value (input plus labour) is below the register quote, so a payable
+        // cap would swallow the grade haircut; it stays accounting-only and a
+        // caller `grade` label never enters.
         const finishedFlowerGrade =
           finishedPrice !== undefined && isFlowerGrade(directEffectiveGrade)
             ? directEffectiveGrade
@@ -1337,9 +1633,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
           // `channelPrice` already embeds the channel premium scaled by this
           // same standing score; passing it again would compound the two
-          // standing curves. Delivery-window misses are separate and still
-          // apply once here.
-          deliveryMissPenaltyCents: buyerStanding.deliveryMissPenaltyCents,
+          // standing curves.
+          liquidation: liquidationMode,
         });
         if (settledPricing.refusal !== undefined) {
           return {
@@ -1363,14 +1658,96 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
           };
         }
         const settledPrice = settledPricing.priceCentsPerUnit;
-        const price = Math.round(
+        const certificationOutcome = resolveCertificationSale({
+          state,
+          definitions,
+          cropId: crop,
+          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          clock: state.clock,
+          saleUnits: quantity,
+          saleValueCents: Math.max(1, Math.round(settledPrice * quantity)),
+          ...(channel.requires_certification === undefined
+            ? {}
+            : { outletCertification: channel.requires_certification }),
+          recordViolation,
+        });
+        let working = certificationOutcome.state;
+        working = consumeDeliveryBookings(working, channelId).state;
+        const premiumPrice = Math.round(
           settledPrice * (1 + certificationOutcome.premiumPct / 100),
         );
+        // Liquidation mode never pays above the forced bucket mark.
+        const price =
+          liquidationMode && settledPricing.forcedLiquidation !== undefined
+            ? Math.min(premiumPrice, settledPrice)
+            : premiumPrice;
+        // Wet-grain parity: the shared wet-lot authority applies the catalog
+        // drying gate, fee and scale shrink on every grain/oilseed outlet, not
+        // only the elevator and spot. A non-grain direct channel reports the
+        // zero/no-shrink result instead of fabricating a charge.
+        const directHandlingProfile =
+          context?.catalog?.grainHandling.profiles.find(
+            (profile) =>
+              profile.crop_id === crop ||
+              profile.crop_id === (crop === 'corn_early' ? 'corn' : crop),
+          );
+        const directOilseedLbPerBu =
+          lot.unit === 'lb' && isGrainWeightLot(lot)
+            ? grainWeightLbPerBushel(lot.productId)
+            : undefined;
+        const directGrainLot =
+          (directHandlingProfile?.handling_class === 'grain' ||
+            directHandlingProfile?.handling_class === 'oilseed') &&
+          (lot.unit === 'bu' || directOilseedLbPerBu !== undefined);
+        const midpoint = (
+          range:
+            | { readonly min: number; readonly max: number }
+            | null
+            | undefined,
+        ): number | null =>
+          range === null || range === undefined
+            ? null
+            : (range.min + range.max) / 2;
+        const directPaidDryingValue = (lot as { dryingFeePaidCents?: unknown })
+          .dryingFeePaidCents;
+        const directWet = wetLotSettlementAdjustment({
+          quantity:
+            directOilseedLbPerBu === undefined
+              ? quantity
+              : quantity / directOilseedLbPerBu,
+          moisturePct: directGrainLot ? (lot.moisturePct ?? null) : null,
+          dryingGatePct: directGrainLot
+            ? (directHandlingProfile?.elevator_drying_gate_pct ?? null)
+            : null,
+          dryingFeeCentsPerBuPerPoint: midpoint(
+            directHandlingProfile?.elevator_drying_fee_cents_per_bu_per_point,
+          ),
+          shrinkPctPerMoisturePoint: midpoint(
+            directHandlingProfile?.elevator_shrink_pct_per_moisture_point,
+          ),
+          dryingFeePaidCents:
+            typeof directPaidDryingValue === 'number' &&
+            Number.isFinite(directPaidDryingValue)
+              ? directPaidDryingValue
+              : null,
+          hasDryingService: directGrainLot,
+        });
+        const paidQuantity =
+          directOilseedLbPerBu === undefined
+            ? directWet.paidQuantityBu
+            : Math.max(
+                0,
+                Math.min(
+                  quantity,
+                  Math.round(directWet.paidQuantityBu * directOilseedLbPerBu),
+                ),
+              );
+        const directDryingFeeCents = directWet.dryingFeeCents;
         const labourMinutes = channel.labour_minutes_per_unit ?? 0;
         // The published labour rate is per standard handling unit (a bushel
         // equivalent). A pounds/cwt channel unit must be normalised or a
         // 500 lb pumpkin sale would bill 500 units of packing effort.
-        const lbPerStandardUnit = oilseedLbPerBushel(crop) ?? 56;
+        const lbPerStandardUnit = grainWeightLbPerBushel(crop) ?? 56;
         const labourQuantity =
           saleUnit === 'lb'
             ? channelQuantity / lbPerStandardUnit
@@ -1387,7 +1764,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
         const totalProceedsOverrideCents = Math.max(
           1,
           Math.round(
-            settledLotPaymentCents(settledPricing, quantity, lot.quantity) *
+            settledLotPaymentCents(settledPricing, paidQuantity, lot.quantity) *
               directPriceScale,
           ),
         );
@@ -1410,8 +1787,8 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             quantity,
             price,
             working.clock,
-            0,
-            quantity,
+            directDryingFeeCents,
+            paidQuantity,
             `Direct sale ${channel.name}: ${crop}`,
             'cash',
             true,
@@ -1429,7 +1806,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             const ledger = postLedgerEntry(
               working.ledger,
               working.clock,
-              `Direct-market labour: ${channel.name}`,
+              `Direct-market labour: ${channel.name} (${crop})`,
               [
                 {
                   accountId: 'labor',
@@ -1452,7 +1829,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const nextStanding = clampStanding(
+          const deliveryStandingNext = clampStanding(
             standing +
               directStandingDelta(
                 deliveryOutcome.fulfilled,
@@ -1476,12 +1853,15 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
                 counterpartyStanding: {
                   ...(working.extendedSystems?.marketSalePaths
                     ?.counterpartyStanding ?? {}),
-                  [channelId]: nextStanding,
+                  [channelId]: deliveryStandingNext,
                 },
               },
             },
           };
           working = recordBuyerSale(working, channelId, sale.revenueCents);
+          // Publish the blended score the next sale will read, not the raw
+          // delivery component that ignores reputation and compliance.
+          const nextStanding = getBuyerStanding(working, channelId).score;
           return {
             state: working,
             code: 'OK',
@@ -1493,15 +1873,27 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               channelQuantity,
               channelUnit: saleUnit,
               priceCentsPerUnit: price,
+              ...(liquidationMode &&
+              settledPricing.forcedLiquidation !== undefined
+                ? { liquidation: settledPricing.forcedLiquidation }
+                : {}),
               basePriceCentsPerUnit: basePrice,
               ...(gradedRegisterPrice === undefined
                 ? {}
                 : { gradedRegisterPriceCentsPerKg: gradedRegisterPrice }),
               standing,
               nextStanding,
+              deliveryStanding: deliveryStandingNext,
               labourCents,
               certificationPremiumPct: certificationOutcome.premiumPct,
               certificationFraudCaught: certificationOutcome.fraudCaught,
+              enrolledAcres: certificationOutcome.enrolledAcres,
+              certificationSaleUnits: certificationOutcome.saleUnits,
+              certificationProrationBasis: certificationOutcome.prorationBasis,
+              certificationAnnualValueCapCents:
+                certificationOutcome.annualEligibleValueCents,
+              certificationEligibleSaleValueCents:
+                certificationOutcome.eligibleSaleValueCents,
               ...(certificationOutcome.premiumWithheldReason === null
                 ? {}
                 : {
@@ -1517,14 +1909,15 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
               saleUnit,
               counterKey: key,
               grade: directEffectiveGrade,
-              // No drier on the direct channel: the shared wet-lot authority
-              // reports a flag/zero result rather than inventing a fee.
-              dryingService: wetLotSettlementAdjustment({
-                quantity,
-                moisturePct: lot.moisturePct,
-                hasDryingService: false,
-              }).dryingService,
-              dryingFeeCents: 0,
+              // Shared wet-lot authority: grain/oilseed lots get the catalog
+              // drying gate, fee and scale shrink here exactly as at spot and
+              // the elevator; a channel with no drier reports zero.
+              dryingService: directWet.dryingService,
+              dryingFeeCents: directDryingFeeCents,
+              dryingFeeStatus: directWet.dryingFeeStatus,
+              paidQuantity,
+              scaleShrinkQuantity: quantity - paidQuantity,
+              scaleShrinkPct: directWet.shrinkPct,
               ...(ignoredArgs.length > 0 ? { ignoredArgs } : {}),
               remainingCapacity:
                 capacity === undefined
@@ -1551,9 +1944,19 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       name: 'quote_custom_job',
       domain: 'markets',
       action: 'quote_custom_job',
-      phase: 'M/A/E',
+      phase: '*',
+      readOnly: true,
       description:
         'Quote neighbour-authored custom-work offers with their published rate, units, deadline and licence terms. Pass offerId for one quote or omit it to list every published offer; quoting never settles a job.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          offerId: { type: 'string' },
+          offer_id: { type: 'string' },
+          id: { type: 'string' },
+        },
+      },
       invoke: (state, args) => {
         const input = asRecord(args);
         const offerId = stringArgAny(input, 'offerId', 'offer_id', 'id');
@@ -1569,7 +1972,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'accept_custom_job',
       phase: 'M/A/E',
       description:
-        'Accept one published neighbour custom-work offer and settle it only after the promised field work is recorded as a work order. Owner hours are derived unconditionally, and phase/season caps are cumulative and shared with record_ancillary_income; accepting the same offer twice does not pay twice. Posted offers name the completed workOrderId that backs them.',
+        'Accept one published neighbour custom-work offer and settle it only after the promised work is recorded as a work order on the neighbour work site. Owner hours are derived unconditionally, and phase/season caps are cumulative and shared with record_ancillary_income; accepting the same offer twice does not pay twice. Posted offers name the completed machine-bound harvest workOrderId that backs them and cannot reuse it.',
       inputSchema: schemaWithExtraArgs('accept_custom_job', 'markets', {
         workOrderId: { type: 'string' },
         work_order_id: { type: 'string' },
@@ -1597,6 +2000,7 @@ export const marketChannelsToolEntries: readonly OrderedToolDefinition[] = [
             : {
                 crops: context.catalog.crops,
                 grainHandling: context.catalog.grainHandling,
+                equipment: context.catalog.equipment.machines,
               }),
           ...(workOrderId.length > 0 ? { workOrderId } : {}),
         });

@@ -82,3 +82,35 @@ Probes were executed with `bun` against the repository modules (ephemeral script
 - Runtime objectives probed: 5/5.
 - Self-attested payment minted: no.
 - Findings: one low-severity defence-in-depth note plus informational notes (see findings-and-fixes.md).
+
+## Post-implementation verification (2026-12-30)
+
+Re-verified after implementing findings 1 and 3 and confirming finding 2.
+
+### Commands run
+
+| Command | Result |
+|---|---|
+| `bun /tmp/probe-acreage-self-attestation.ts` (fresh, seed `1`) | Probe confirms `apply_grant` over-farm filing → `INVALID_ACRES` (`eligibleAcres: 40`), `file_acreage_report` 540 → `INVALID_ACRES`, canonical/legacy proof-of-loss ids require a recorded field event (`NO_LOSS_RECORD`) and close after one (`OK`), `proofOfLossCrop('proof_of_loss_corn')` → `null`, appeal → `APPEAL_DENIED` (`no_denial`), `gov_payments`/`cash`/`other_income` Δ0. |
+| `bun test tests/unit/engine/fsa-arc-plc-night.test.ts` | 9 pass, 0 fail. Includes new `apply_grant rejects filed acreage above the farm ceiling` and updated `withholds payment when the spot check fails`. |
+| `bun test tests/unit/engine/enh-slice-15.test.ts -t "proof-of-loss"` | 4 pass, 0 fail (after an unrelated concurrent edit updated the plain-document assertion to `DOCUMENT_UNBACKED`). |
+| `bun test tests/unit/engine/land-auctions-rent-renegotiation.test.ts -t "ARC/PLC acreage spot checks"` | The updated `rejects a filed acreage report that exceeds planted acres` passes; `explicit spot check rejects a missing acreage report` fails on an unrelated schema rejection of the test's `spotCheck: true` extra key (`must NOT have additional properties`). |
+| `bunx biome check src/farmbench/tools/registry/programs.ts tests/unit/engine/fsa-arc-plc-night.test.ts tests/unit/engine/land-auctions-rent-renegotiation.test.ts tests/unit/engine/enh-slice-15.test.ts` | No diagnostics in the edited logic; the two reported format errors are in unrelated in-flight edits in the same files. |
+| `bun run types` / `bunx tsc --noEmit --incremental` / scoped `tsc` | Timed out on this machine (exit 124 after 600s full, 240s scoped) — the repository has 14,509 TS files and the sandbox was under concurrent load. The change is a local import plus a narrowed `number` comparison; no public type changed. |
+
+### Fresh probe transcript (seed `1`)
+
+| Probe | Result |
+|---|---|
+| `acreageSpotCheck({ filedAcres: 105, plantedAcres: 100 })` | `passed: true`, `OK`, variance 5% |
+| `acreageSpotCheck({ filedAcres: 106, plantedAcres: 100 })` | `passed: false`, `FILED_EXCEEDS_PLANTED`, variance 6% |
+| `acreageSpotCheck({ filedAcres: 50, plantedAcres: 0 })` | `passed: false`, `PLANTED_ACRES_MISMATCH` |
+| `apply_grant { programId: 'arc_plc', answers: { election: 'PLC', crop: 'corn', filedAcres: 999 } }` | `INVALID_ACRES`, `{ crop: 'corn', filedAcres: 999, eligibleAcres: 40, enablingTool: 'get_fields' }`, no state mutation |
+| `file_acreage_report { crop: 'corn', filedAcres: 540 }` | `INVALID_ACRES`, `eligibleAcres: 40` |
+| `close_program_documents { documents: ['proof_of_loss:corn'] }` (no event) | `NO_LOSS_RECORD`, `crops: ['corn']` |
+| `close_program_documents { documents: ['corn:proof_of_loss'] }` (no event) | `NO_LOSS_RECORD`, `crops: ['corn']` |
+| `close_program_documents { documents: ['proof_of_loss_corn'] }` (no event) | `OK`, closes as an ordinary document (`program_docs_closed:0:custom`) |
+| `proofOfLossCrop('proof_of_loss_corn')` / `('proof_of_loss:corn')` | `null` / `'corn'` |
+| `close_program_documents { documents: ['proof_of_loss:corn'] }` after filed acreage + recorded `fields` event | `OK`, `closed: true` |
+| `appeal_insurance_denial` with forged `deniedCents`, `denied`, `evidenceComplete` and no recorded denial | `APPEAL_DENIED` (`no_denial`); `other_income` Δ0 |
+| Ledger deltas across all attempts | `gov_payments` Δ0, `cash` Δ0, `other_income` Δ0 |

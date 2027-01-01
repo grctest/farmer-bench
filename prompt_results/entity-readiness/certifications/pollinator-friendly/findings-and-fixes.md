@@ -134,3 +134,33 @@ Alternatively stamp `dueDay: state.clock.day, dueYearIndex: state.clock.yearInde
 
 **Regression (positive):** a suspension on day 10 publishes a deadline in yearIndex+1, day 10.
 **Regression (negative):** a suspension that lapses in the same year keeps the current-year day.
+
+## Implementation status (2026-12-31)
+
+All nine findings are implemented and verified against current source.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| PF-01 | Critical | Implemented and verified | `src/farmbench/engine/certifications.ts#certificationEvidenceCorroborated` (uses completed work order due date when present, otherwise `lastProgressTick ?? startedTick ?? createdTick` via `clockAtTick`, accepting work completed on or before the declared record day) | `tests/unit/entity-readiness/certifications-pollinator.test.ts` — "a tool-created-style work order with no dueDay corroborates its completion day" (OK, `recordsComplete: true`, 6% sale premium); "a record with no completed work order on the field is rejected" (`VALIDATION_ERROR`, state unchanged) | Field records can now reference completed work on or before the record day rather than requiring an exact `dueDay` match; a tool-created crop work order is corroborating evidence. |
+| PF-02 | High | Implemented and verified | `src/farmbench/engine/certifications.ts#reinstateCertification` (preserves `records`, recomputes `lastAuditPassed`); `src/farmbench/engine/state/invariants-extra.ts#assertCertifications` (rejects `recordCount !== records.length` when `records` is present) | `certifications-pollinator.test.ts` — "records survive a suspension and reinstatement" (`records.length === 1`, `recordCount === 1`, complete); "invariants reject a recordCount that disagrees with records" (throws) | Reinstatement no longer erases filed evidence. |
+| PF-03 | Medium | Implemented and verified | `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` (removed the free-text `operationsLog` branch; keeps the `ecosystemMarkets` habitat record branch) | `certifications-pollinator.test.ts` — `file_log_entry("habitat strip planting")` alone still yields `FIELD_PRACTICE_INELIGIBLE`; a verified `ecosystemMarkets` habitat record enrols successfully | Only persisted ecosystem-market habitat records satisfy the habitat practice gate. |
+| PF-04 | Low | Implemented and verified | `src/farmbench/engine/observe-views.ts` (`credentials` slice `enablingTool`: `suspended → reinstate_certification`, `expired → apply_certification`, `certified && !recordsComplete → log_certification_record`, else `get_certifications`) | `certifications-pollinator.test.ts` — suspended claim reports `reinstate_certification` on `get_certifications` and observation; certified-incomplete claim reports `log_certification_record` | Observation and `get_certifications` agree on the next tool in every state. |
+| PF-05 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (`CERTIFICATION_PREMIUM_WITHHELD: 'log_certification_record'`) | `certifications-pollinator.test.ts` — `noticeEnablingTool('CERTIFICATION_PREMIUM_WITHHELD') === 'log_certification_record'` | Withheld-premium alert now points at the record tool instead of re-applying. |
+| PF-06 | Low | Implemented and verified | `src/farmbench/catalog/data/certifications/certifications.json` (pollinator_friendly description states practice-gated flat 6% premium, not a habitat-area-scaled tier) | `certifications-pollinator.test.ts` — catalog description states flat 6% and no habitat-area scaling | Documentation/language fix only; premium arithmetic unchanged (flat 6%, capped by the per-acre value ledger). |
+| PF-07 | Low | Implemented and verified | `src/farmbench/tools/registry/certification.ts` (`apply_certification` description now lists exact catalog ids: `organic`, `organic_transitional`, `welfare_certified`, `grass_fed`, `local_csa`, `pollinator_friendly`) | `certifications-pollinator.test.ts` — description contains every catalog id; unknown id still returns `UNKNOWN_CERTIFICATION` | Tool description now advertises accepted ids. |
+| PF-08 | Low | Implemented and verified | `tests/unit/admin-fixes-certification.test.ts` (completed work order evidence case), `tests/unit/engine/labour-verification-apiary.test.ts` (evidence-free records filing leaves the counter unchanged) | `bun test tests/unit/admin-fixes-certification.test.ts` — 9 pass; the two certification tests in `labour-verification-apiary.test.ts` pass | Tests now encode the current completed-work-order and evidence-required contract. |
+| PF-09 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` (reinstatement deadline uses `application.suspendedUntilYearIndex`/`suspendedUntilDay`) | `certifications-pollinator.test.ts` — a day-10 365-day suspension publishes year 1 day 10; a same-year suspension keeps year 0 day 20 | Reinstatement deadline no longer ignores the stored suspension year. |
+
+### Verification commands run (2026-12-31)
+
+- `bun test tests/unit/entity-readiness/certifications-pollinator.test.ts` — 14 pass, 0 fail.
+- `bun test tests/unit/admin-fixes-certification.test.ts` — 9 pass, 0 fail.
+- `bun test tests/unit/engine/labour-verification-apiary.test.ts` — 19 pass, 8 fail (the 8 failures are unrelated pre-existing verify-observation/one-off-chore/tick-reserve failures; the certification tests pass).
+- `bun test tests/unit/entity-readiness/certifications-organic.test.ts tests/unit/entity-readiness/certifications-grass-fed.test.ts tests/unit/entity-readiness/local-csa-certification.test.ts` — 53 pass, 0 fail.
+- `bun test tests/unit/final-finance-certification-programs.test.ts tests/unit/sales-readiness-certification-premium.test.ts` — 12 pass, 0 fail.
+- `bunx biome check` on the touched source/test/catalog files — no errors (pre-existing style warnings only).
+- `lat check` — the new `certifications-pollinator` section resolves; `lat check` still reports 265 pre-existing repo-wide errors unrelated to this report.
+
+### Artifact note
+
+`docs/reference/tools/certification.json` still carries the pre-fix `apply_certification` description text. It was not regenerated because `bun run api:manifest` is out of bounds for this task; regenerate it in the next manifest refresh. The catalog description change has no reference artifact occurrence.

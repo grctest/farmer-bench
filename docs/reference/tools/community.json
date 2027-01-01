@@ -12,11 +12,17 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "counterparty_id": {
-          "type": "string"
-        },
         "buyerId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "counterparty_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
           "type": "integer",
@@ -25,11 +31,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
         },
-        "implementId": {
-          "type": "string"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -37,62 +48,50 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
         },
+        "vetScriptId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "required": [
-                "counterpartyId"
-              ],
-              "properties": {
-                "counterpartyId": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "counterparty_id"
-              ],
-              "properties": {
-                "counterparty_id": {
-                  "type": "string"
-                }
-              }
-            },
-            {
-              "required": [
-                "id"
-              ],
-              "properties": {
-                "id": {
-                  "type": "string"
-                }
-              }
-            }
-          ]
-        }
-      ]
+      }
     },
     "outputSchema": {
       "title": "get_reputationOutput",
@@ -132,7 +131,12 @@
       "additionalProperties": false,
       "properties": {
         "complaint_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
           "type": "integer",
@@ -141,8 +145,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -150,9 +162,30 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -161,7 +194,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
@@ -191,206 +225,58 @@
   },
   {
     "name": "deliver_to_coop",
-    "description": "Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.",
+    "description": "Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing, crop, receiving-slot and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.",
     "domain": "community",
     "action": "deliver_to_coop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "deliver_to_coopInput",
-      "description": "Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.",
+      "description": "Deliver a conforming bushel grain lot to the co-op at the graded quote plus the published trusted-member premium. Applies moisture shrink/drying dockage, food-safety, standing, crop, receiving-slot and capacity gates, consumes a same-day co-op delivery booking, and records conforming bushels for the annual patronage settlement.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "age_days": {
-          "type": "number"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "bushels": {
           "type": "number"
         },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
-        },
-        "days": {
-          "type": "number"
-        },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "delivery_slot": {
-          "type": "string"
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dryingTempC": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "enforceDelivery": {
-          "type": "boolean"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
-        },
-        "incorporated_within_24h_same_date": {
-          "type": "boolean"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "loss_day": {
-          "type": "number"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "maturityMoisturePct": {
-          "type": "number"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "moisturePct": {
-          "type": "number"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "premiumChannel": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
         "quantity": {
           "type": "number"
         },
-        "quantityL": {
-          "not": {
-            "type": "null"
-          }
+        "settlementTicketId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "reportedDay": {
-          "type": "number"
+        "settlement_ticket_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "scheduledDay": {
-          "type": "number"
+        "ticketId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "seed_lot_id": {
-          "type": "string"
+        "actingAs": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "shrinkPct": {
-          "type": "number"
+        "operator": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "soilMoistureMm": {
-          "type": "number"
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "windowDays": {
-          "type": "number"
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
       }
     },
@@ -432,99 +318,121 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "counterparty_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inputProductId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "logged_actions": {
           "type": "array",
           "items": {
-            "type": "string"
-          }
+            "type": "string",
+            "maxLength": 65536
+          },
+          "maxItems": 256
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbourDistanceKm": {
           "type": "number"
         },
         "neighbour_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "operator_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "outputProductId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "policy_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "premises_id": {
-          "type": "string"
-        },
-        "priceCentsPerBu": {
-          "type": "number"
+          "type": "string",
+          "maxLength": 65536
         },
         "price_basis": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "program_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "qty": {
           "type": "number"
@@ -533,9 +441,7 @@
           "type": "number"
         },
         "quantityL": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "quantity_bu": {
           "type": "number",
@@ -545,25 +451,30 @@
           "type": "number"
         },
         "supplier_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },

@@ -16,6 +16,7 @@ import {
   apiaryGeographyFromLandscape,
   apiaryStorageQuality,
   BLOOM_CROPS,
+  buyerChannelCapacityLb,
   buyerStanding,
   buyerStandingPriceMultiplier,
   forageGateFactors,
@@ -47,7 +48,7 @@ import { droughtActiveForState } from '../../engine/events.ts';
 import {
   BEE_CHORE_HOURS,
   type BeeChore,
-  beeChoreWorkerAvailable,
+  beeChoreCrewAvailable,
 } from '../../engine/labor-system.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import {
@@ -95,7 +96,7 @@ export function beeChoreBlocked(
   chore: BeeChore,
   colonyId: string,
 ): ToolInvocationResult | undefined {
-  if (beeChoreWorkerAvailable(state, chore)) return undefined;
+  if (beeChoreCrewAvailable(state, chore)) return undefined;
   const employedWorkers =
     state.labour?.workers.filter((worker) => worker.employed) ?? [];
   return {
@@ -105,6 +106,7 @@ export function beeChoreBlocked(
       colonyId,
       chore,
       hours: BEE_CHORE_HOURS[chore],
+      capacityBound: true,
       enablingTool: 'rest_worker',
       ...(employedWorkers.length === 0
         ? {}
@@ -373,8 +375,12 @@ export function manageBeesFeed(
   if (colony.colony.population <= 0) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { colonyId, reason: 'cannot feed an inactive colony' },
+      code: 'COLONY_INACTIVE',
+      data: {
+        colonyId,
+        reason: 'cannot feed an inactive colony',
+        enablingTool: 'manage_bees action=dispose_colony',
+      },
     };
   }
   if (
@@ -508,8 +514,12 @@ export function manageBeesWater(
   if (colony.colony.population <= 0) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { colonyId, reason: 'cannot water an inactive colony' },
+      code: 'COLONY_INACTIVE',
+      data: {
+        colonyId,
+        reason: 'cannot water an inactive colony',
+        enablingTool: 'manage_bees action=dispose_colony',
+      },
     };
   }
   const currentWaterL = Math.max(0, colony.colony.waterL ?? 0);
@@ -642,8 +652,12 @@ export function manageBeesTreat(
   if (apiaryEntry.colony.population <= 0) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { colonyId, reason: 'cannot treat an inactive colony' },
+      code: 'COLONY_INACTIVE',
+      data: {
+        colonyId,
+        reason: 'cannot treat an inactive colony',
+        enablingTool: 'manage_bees action=dispose_colony',
+      },
     };
   }
   if (
@@ -652,8 +666,13 @@ export function manageBeesTreat(
   ) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
-      data: { colonyId, reason: 'treatment or withdrawal is already active' },
+      code: 'TREATMENT_ACTIVE',
+      data: {
+        colonyId,
+        reason: 'treatment or withdrawal is already active',
+        treatmentActive: apiaryEntry.miteTreatment !== undefined,
+        withdrawalUntilTick: apiaryEntry.honeyWithdrawalUntilTick ?? null,
+      },
     };
   }
   if (apiaryEntry.colony.honeyKg > 0 && !force) {
@@ -668,6 +687,11 @@ export function manageBeesTreat(
           (context?.catalog?.apiary.colony
             .mite_post_treatment_withdrawal_days ?? 0),
         reason: 'remove or harvest honey supers before treatment',
+        enablingTool: 'manage_bees action=harvest',
+        farmWideResidueHoldOnForce: true,
+        residueRecoveryTool: 'clear_honey_residue',
+        forceConsequence:
+          'force:true condemns this hive honey and sets a farm-wide honey residue block until clear_honey_residue passes a verified re-sample',
       },
     };
   }
@@ -777,23 +801,22 @@ export function manageBeesTreat(
   // dock standing or write the forced-treatment penalty seam.
   const standingHit =
     force && condemnedKg > 0 ? forcedTreatmentStandingHit() : 0;
-  const priorStanding = apiaryEntry.buyerStanding;
+  const derivedBeforeTreatment = derivedApiaryBuyerStanding(state);
   const standingInputs = {
-    deliveredContracts: priorStanding?.deliveredContracts ?? 0,
-    missedContracts: priorStanding?.missedContracts ?? 0,
-    residueViolations: priorStanding?.residueViolations ?? 0,
-    yearsTrading: priorStanding?.yearsTrading ?? 1,
+    deliveredContracts: derivedBeforeTreatment.deliveredContracts ?? 0,
+    missedContracts: derivedBeforeTreatment.missedContracts ?? 0,
+    residueViolations: derivedBeforeTreatment.residueViolations ?? 0,
+    yearsTrading: derivedBeforeTreatment.yearsTrading ?? 1,
   };
-  const standingBase = buyerStanding(standingInputs);
-  const standingScore = Math.max(0, standingBase.score - standingHit);
-  const standingBand: 'preferred' | 'reliable' | 'watch' | 'suspended' =
-    standingScore >= 85
-      ? 'preferred'
-      : standingScore >= 60
-        ? 'reliable'
-        : standingScore >= 30
-          ? 'watch'
-          : 'suspended';
+  const standing = buyerStanding({
+    ...standingInputs,
+    ...((derivedBeforeTreatment.forcedTreatmentPenalty ?? 0) + standingHit > 0
+      ? {
+          standingPenalty:
+            (derivedBeforeTreatment.forcedTreatmentPenalty ?? 0) + standingHit,
+        }
+      : {}),
+  });
   const apiary: ApiaryTreatEntry[] = [...state.apiary];
   apiary[colonyIndex] = {
     ...apiaryEntry,
@@ -813,13 +836,13 @@ export function manageBeesTreat(
     },
     honeyWithdrawalUntilTick,
     calibratedTreatmentEfficacyPct: Math.round(immediateEfficacy * 100),
+    ...(condemnedKg > 0 ? { residueDisposalTick: state.clock.ticks } : {}),
     ...(standingHit > 0
       ? {
           forcedTreatmentPenalty: standingHit,
           buyerStanding: {
             ...standingInputs,
-            score: standingScore,
-            band: standingBand,
+            ...standing,
             lastUpdateYearIndex: state.clock.yearIndex,
             lastUpdateDay: state.clock.day,
           },
@@ -918,17 +941,26 @@ export function manageBeesRequeue(
   if (apiaryEntry === undefined) {
     return { state, code: 'UNKNOWN_ID', data: { colonyId } };
   }
-  if (
-    apiaryEntry.colony.population <= 0 ||
-    apiaryEntry.queenStatus !== 'queenless'
-  ) {
+  if (apiaryEntry.colony.population <= 0) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
+      code: 'COLONY_INACTIVE',
+      data: {
+        colonyId,
+        reason: 'cannot requeen an inactive colony',
+        enablingTool: 'manage_bees action=dispose_colony',
+      },
+    };
+  }
+  if (apiaryEntry.queenStatus !== 'queenless') {
+    return {
+      state,
+      code: 'COLONY_NOT_QUEENLESS',
       data: {
         colonyId,
         queenStatus: apiaryEntry.queenStatus ?? 'queenright',
         reason: 'only an active queenless colony can be requeened',
+        enablingTool: 'manage_bees action=split',
       },
     };
   }
@@ -1063,17 +1095,27 @@ export function manageBeesSplit(
       },
     };
   }
-  if (
-    source.colony.population < 1 ||
-    (source.queenStatus ?? 'queenright') !== 'queenright'
-  ) {
+  if (source.colony.population < 1) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
+      code: 'COLONY_INACTIVE',
+      data: {
+        colonyId,
+        population: source.colony.population,
+        reason: 'cannot split an inactive colony',
+        enablingTool: 'manage_bees action=dispose_colony',
+      },
+    };
+  }
+  if ((source.queenStatus ?? 'queenright') !== 'queenright') {
+    return {
+      state,
+      code: 'SPLIT_NOT_READY',
       data: {
         colonyId,
         queenStatus: source.queenStatus ?? 'queenright',
         reason: 'only an active queenright colony can be split',
+        splitBlockers: ['colony is not queenright'],
       },
     };
   }
@@ -1097,7 +1139,7 @@ export function manageBeesSplit(
   if (!gate.ready) {
     return {
       state,
-      code: 'VALIDATION_ERROR',
+      code: 'SPLIT_NOT_READY',
       data: {
         colonyId,
         population: source.colony.population,
@@ -1115,16 +1157,13 @@ export function manageBeesSplit(
       data: { maxColonies: rules.max_colonies },
     };
   }
-  if (
-    source.miteTreatment !== undefined ||
-    (source.honeyWithdrawalUntilTick ?? 0) > state.clock.ticks
-  ) {
+  if (source.miteTreatment !== undefined) {
     return {
       state,
       code: 'LABEL_VIOLATION',
       data: {
         colonyId,
-        reason: 'cannot split a colony during mite treatment or withdrawal',
+        reason: 'cannot split a colony during mite treatment',
       },
     };
   }
@@ -1282,6 +1321,10 @@ export function manageBeesSplit(
       daughterHoneyKg,
       splitCostCents,
       daughterQueenStatus: 'queenless',
+      requiresQueen: true,
+      queenRequirement:
+        'daughter starts queenless: order_input productId=requeening and requeen with manage_bees action=requeen',
+      enablingTool: 'manage_bees action=requeen',
       splitRecoveryUntilTick: splitRecoveryTick,
       splitRecoveryUntilDay: clockAtTick(splitRecoveryTick).day,
     },
@@ -1531,10 +1574,19 @@ export function manageBeesGrade(
         (gradeRank[stored.grade] ?? 0) > (gradeRank[hiveGrade.grade] ?? 0)
           ? stored.grade
           : hiveGrade.grade;
+      const storageWorse = effectiveHoneyGrade !== hiveGrade.grade;
       return {
         colonyId: entry.colony.id,
         honeyKg: entry.colony.honeyKg,
         ...hiveGrade,
+        grade: effectiveHoneyGrade,
+        priceMultiplier: Math.min(
+          hiveGrade.priceMultiplier,
+          stored.priceMultiplier,
+        ),
+        issues: storageWorse
+          ? [...new Set([...hiveGrade.issues, ...stored.issues])]
+          : hiveGrade.issues,
         storedGrade: stored.grade,
         storageLossPct: stored.lossPct,
         effectiveHoneyGrade,
@@ -1795,6 +1847,24 @@ export function manageBeesForage(
   const blooming = colonyBloom.blooming;
   const bloomMultiplier = colonyBloom.nectarMultiplier;
   const smokeIndex = state.extendedSystems?.workWindow?.today.smokeIndex;
+  // Geography is landscape-derived like place/reposition: the colony's own
+  // seam supplies bloom distance, water and shelter truth, never caller args.
+  const colonySeam = seams.find((seam) => seam.colonyId === colonyId);
+  const geographySeam =
+    colonySeam ??
+    (seamFieldId === undefined
+      ? undefined
+      : seams.find((seam) => seam.fieldId === seamFieldId));
+  const geographyBloomCropId = state.fields.find(
+    (field) => field.id === (geographySeam?.fieldId ?? seamFieldId),
+  )?.cropStand?.cropId;
+  const geographyBloomField =
+    geographyBloomCropId !== undefined &&
+    (BLOOM_CROPS as readonly string[]).includes(geographyBloomCropId);
+  const geographyBasis = apiaryGeographyFromLandscape({
+    seam: geographySeam,
+    bloomField: geographyBloomField,
+  });
   const ignoredCallerArgs = [
     'tMaxC',
     'tMinC',
@@ -1802,6 +1872,10 @@ export function manageBeesForage(
     'precipMm',
     'blooming',
     'smokeIndex',
+    'distanceToBloomKm',
+    'waterDistanceKm',
+    'shadePct',
+    'windbreak',
   ].filter((key) => input[key] !== undefined);
   // Weather-only index, identical to settlement and get_observation: the bloom
   // gate is published separately through `blooming`/`bloomMultiplier`.
@@ -1819,12 +1893,7 @@ export function manageBeesForage(
     ...(smokeIndex === undefined ? {} : { smokeIndex }),
     ...(droughtActive ? { droughtSeverity } : {}),
   });
-  const geography = geographyForageFactor({
-    distanceToBloomKm: numberArg(input, 'distanceToBloomKm', 0.5),
-    waterDistanceKm: numberArg(input, 'waterDistanceKm', 0.3),
-    shadePct: numberArg(input, 'shadePct', 20),
-    windbreak: input['windbreak'] === true,
-  });
+  const geography = geographyForageFactor(geographyBasis);
   return {
     state,
     code: 'OK',
@@ -1874,7 +1943,11 @@ export function manageBeesStanding(
     }
   }
   const hasOverrides = Object.keys(overrides).length > 0;
-  const settledStanding = buyerStanding(counters);
+  const standingPenalty = derived.forcedTreatmentPenalty ?? 0;
+  const settledStanding = buyerStanding({
+    ...counters,
+    ...(standingPenalty > 0 ? { standingPenalty } : {}),
+  });
   // Caller counters are advisory only; settled contracts and residue history
   // are the sole authority and a readout must never rewrite them.
   const rejectedStandingArgs = hasOverrides
@@ -1897,7 +1970,10 @@ export function manageBeesStanding(
     code: 'OK',
     data: {
       ...effective,
+      channelCapacityLb: buyerChannelCapacityLb(effective.band),
       standingAdjustedQuoteCents,
+      enablingTool: 'sell_product',
+      extractionBookingTool: 'manage_bees action=stand_upkeep',
       ...(hasOverrides ? { advisory: overrides } : {}),
       ...(rejectedStandingArgs.length > 0
         ? {

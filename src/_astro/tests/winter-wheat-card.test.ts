@@ -108,7 +108,7 @@ describe('WinterWheatCard', () => {
     expect(text).toContain(
       'persisted chilling hours short of the winter-wheat requirement',
     );
-    expect(text).toContain('next step get_field_status');
+    expect(text).toContain('next step Check field status');
     expect(text).toContain('Photoperiod');
     expect(text).toContain('not published');
     expect(text).toContain('Horizon notice');

@@ -1,5 +1,7 @@
 # Stage 5 — Cull outlets
 
+> **Post-remediation status (2026-12-31):** DC-03, DC-04, DC-06 and DC-07 are implemented and verified — shared class-curve pricing, advertised `auction`/`processor_delivery`, published cull payout, and scoped `cull_livestock` schema. The audit below is retained as the pre-remediation snapshot.
+
 Compare `cull_livestock`, `manage_livestock action=sell|auction|processor_delivery`,
 `send_to_processing`, `process_livestock`, and `sell_product`: slot capacity,
 commissions, bid spreads, receivables, inventory lots, and all-outlet sale-gate

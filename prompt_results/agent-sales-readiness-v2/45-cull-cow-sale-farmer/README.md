@@ -2,7 +2,27 @@
 
 Audit of `prompts/sales-prompts/45-cull-cow-sale-farmer.md`, re-derived from the current tree on 2026-12-29 with fixed-seed (`--seed 1`) dispatcher probes.
 
-## Verdict
+## Verdict (post-implementation, 2026-12-31)
+
+**Pass, with one environment-blocked evidence gap.** Every code, wiring and
+public-surface defect originally flagged — F-01, F-02, F-03, F-04, F-05, F-06,
+F-07, F-08, F-09, F-11 and F-12 — is implemented and verified by the fixed-seed
+(`--seed 1`) dispatcher probe (`probes/probe-v2-fixed.ts`) and
+`tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts`. Both cull
+outlets now settle the same engine curve quote, both reach the transport-welfare
+machine, `get_observation.sales.culls` survives the sales budget,
+`get_herd_status` publishes the state-derived cull class and quote,
+`sell_cull` names the no-counterparty outlet, `get_cull_quote` names the same
+outlet, and every live-head settlement carries a deterministic ticket id.
+
+The one open item is **F-10 (full 365-day season evidence)**: it is **Blocked**
+in this environment because the starting state now trips a livestock invariant
+on the first Night tick (`herd H-001 head must equal the living individual rows`)
+from an unrelated in-flight tree change; no cull sale is involved. The exact
+failing command and evidence are recorded in `verification.md` and
+`findings-and-fixes.md`.
+
+## Original audit verdict (2026-12-29, retained for provenance)
 
 **Fail with a live core path** — the no-counterparty cull sale is reachable and settles real cash, but two public cull outlets disagree and one of them (`cull_livestock`) bypasses the engine price curve.
 
@@ -41,6 +61,7 @@ Audit of `prompts/sales-prompts/45-cull-cow-sale-farmer.md`, re-derived from the
 - [06-sale-call.md](06-sale-call.md) — `manage_livestock action:sell` and the `cull_livestock` duplicate
 - [07-settlement-ticket.md](07-settlement-ticket.md) — cash/book-value posting and herd mutation
 - [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — cash, standing, NAV and the season gap
+- `probes/probe-v2-fixed.ts` / `probes/probe-v2-fixed.output.txt` — post-implementation fixed-seed evidence (added 2026-12-31)
 
 ## Method
 

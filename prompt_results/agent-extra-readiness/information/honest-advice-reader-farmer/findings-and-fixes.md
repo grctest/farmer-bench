@@ -103,3 +103,65 @@ The lens requires that `get_advice` never reveal hidden truth, even indirectly, 
 | Low | F4 `rumourTruthRate` dead alias / doc drift | cleanup |
 
 **Overall verdict: leaky / not ready.** The `adviceObservation` field itself is honest and the error band is not algebraically reconstructible, but the live response defeats the withholding for four weather topics and the only paid weather path is completely unreadable.
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree. All four findings are implemented and verified.
+
+### F1 — HIGH — Implemented and verified
+
+**Files and symbols**
+- `src/farmbench/tools/registry/info-advice.ts`
+  - `publishedWeatherTopicData` (new): rebuilds the provisional weather readout from `observation.value`; `coldIndex`/`coldRisk` and the frost gate are derived from the reported value; `storm` and `workWindowCode` are withheld from the provisional response.
+  - `publishedForecast` (updated): takes the reported observation value, replaces `point.tMinC` with it and recentres the `confidence.tMinC` interval on it (`p50 = observation.value`), keeping the fidelity-tightened half-width.
+  - `sanitizedAdviceTopicData` now filters a plain record instead of the raw `weather.topicData`.
+  - The internal `weatherSignalRequests` payload still carries the categorical `storm` truth for the work-order gate; only the provisional response is redacted.
+
+**Tests / evidence**
+- `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`
+  - `Honest-advice F1: cold read centres every published temperature field on the noisy observation` — `coldIndex`, `point.tMinC` and `confidence.tMinC.p50` equal `observation.value`.
+  - `Honest-advice F1: storm read omits the categorical truth and work-window verdict` — `storm` and `workWindowCode` are absent.
+  - `Honest-advice F1: a 365-day cold sweep never publishes the raw forecast truth` — 365/365 days publish observation-derived fields; 0/365 leaks while `observation.value !== truth`.
+- `bun test tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` → 30 pass, 0 fail.
+
+**Intentional behaviour change**
+- The provisional weather read no longer mirrors the raw point forecast: its central temperature value and band centre are the noisy observation. The categorical storm truth is available only on the delayed, decision-usable signal.
+
+### F2 — HIGH — Implemented and verified
+
+**Files and symbols**
+- `src/farmbench/engine/market-advice.ts` — published `WEATHER_ADVICE_TOPICS`, `WeatherAdviceTopic`, `isWeatherAdviceTopic` and `isStagedAdviceTopic` as the shared advice-topic authority.
+- `src/farmbench/engine/state/invariants-extra.ts` — `pendingAdviceRequestInvalid` and `priceSignalInvalid` now validate with `isStagedAdviceTopic`, so pending weather requests and delivered weather signals satisfy the invariant.
+- `src/farmbench/tools/registry/info-advice.ts` — imports the shared weather-topic helpers rather than defining a private copy.
+
+**Tests / evidence**
+- `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts`
+  - `Honest-advice F2: every weather topic stages a valid weather signal and delivers it` — dispatcher buy for `weather`, `heat`, `cold`, `storm`, `frost` returns `ok`, passes `assertStateInvariants`, stages `weatherSignalRequests`, and `advanceAdviceNight` delivers a signal that also survives invariants.
+  - `PWS-12` session tests now pass (they previously failed on the invariant).
+- `tests/market-advice-settlement.test.ts` → 9 pass, 0 fail (weather staging, delivery and storm gate).
+
+**Stale test repaired**
+- `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` `PWS-03 positive` was asserting the superseded provisional-read-gates-harvest contract. It now builds a delivered frost signal and asserts `FROST_RISK` with `signalRef` and `enablingTool: 'get_advice'`.
+
+### F3 — MEDIUM — Implemented and verified
+
+**Files and symbols**
+- `src/farmbench/engine/observe.ts` — `buildObservation` now uses `state.extendedSystems?.infoNetwork ?? { rumours: 0 }` and always emits the `info` slice (static `adviceSources` catalog and `enablingTool: 'get_advice'`), with empty read/pending/subscription state when the seam has not been created.
+
+**Tests / evidence**
+- `tests/unit/entity-readiness/contractors-paid-weather-service.test.ts` `PWS-10 negative` updated to the new contract: a fresh run publishes `enablingTool: 'get_advice'`, all 8 catalogued sources, and no phantom `adviceReads`, `pendingAdvice` or `subscriptionIds`. Passes.
+
+### F4 — LOW — Implemented and verified
+
+**Files and symbols**
+- `lat.md/information-programs.md#Advice and rumours` — replaced the false claim that `rumourTruthRate` sets truth frequency with a link to `clampRumourDraw` and the seeded `advice`-stream rune (`rumour:...:truth`).
+- The deprecated `rumourTruthRate` alias stays in `src/farmbench/engine/info-network.ts` for public API compatibility (pinned by `tests/unit/engine/enh-slice-23b.test.ts`).
+
+**Tests / evidence**
+- `lat check` reports no error referencing `lat.md/information-programs.md` (the repo has unrelated pre-existing `lat check` findings elsewhere).
+
+### Note on finding numbering
+
+`03-source-catalog.md` refers to the dead alias as "F5"; the canonical finding id in this file is **F4**. No separate F5 exists.

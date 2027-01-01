@@ -1,6 +1,36 @@
 # Verification
 
-Re-derived on 2026-12-29 against the current `src/` and `lat.md/` tree, with fixed-seed `--seed 1` runtime probes.
+Implementation-pass verification (current tree, 2027-01-01) is in the first
+section below; the original audit snapshot (2026-12-29) is retained after it and
+its `get_grid_status` key list / 14-of-18 test result are superseded by the
+implementation pass.
+
+## Implementation-pass verification (current tree)
+
+| Command | Result |
+|---|---|
+| `bun run farmbench smoke --grid --seed 1` | exit 0; `kind: grid_inventory_smoke`, `declaredLayerCount: 18`, `allocatedLayerCount: 18`, `qualityChannelCount: 6`, `missingLayers: []`, `missingChannels: []`, `cellM: 10`, non-null `liveChecksum`/`fieldLiveChecksum` |
+| `bun test tests/unit/engine/layer-inventory-observability.test.ts` | 5 pass / 0 fail (7.19 s, 224 expects) |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 20 pass / 0 fail (136.65 s, 8254 expects) |
+| `bun /tmp/grid-checksum-probe.ts` (probe) | per-field digest `3fcfd579 → d88404dd` after `nitrogenKgHa[0] += 10`; world `ed424851 → 031473ee`; tool payload matched `gridLiveChecksums(world)` |
+| `bun /tmp/grid-inventory-probe.ts` (probe) | pre-alloc `layers 18` declared / 0 allocated / `closeSkippedReason: unallocated`; post-alloc 18/18 allocated, 10 `advanced`, 8 `seed-only`, 6 channels, 3 `cellSamples`, `cropped: false`, `closeSkippedReason: no-live-crop`, `gridQualitySettled: false`, `lod {estimateLayers:29, namedLayers:24, allocatedArrays:29}`, 18 `snapshotLayers` with numeric `mean/min/max` |
+| `bunx biome check src/farmbench/tools/registry/grid.ts src/farmbench/engine/spatial/grid-tick.ts src/farmbench/engine/spatial/layers.ts src/farmbench/cli/commands/smoke.ts tests/unit/engine/layer-inventory-observability.test.ts` | clean (after `--write`) |
+| `bun run docs:tools` / `bun run docs:tools:check` | regenerated `docs/reference/tools/observe.json`; check clean |
+| `bunx lat check` | 308 pre-existing diagnostics elsewhere; no new diagnostic on the edited `lat.md` links |
+| `bun run lat-coverage` | no diagnostic on `tests/unit/engine/layer-inventory-observability.test.ts` |
+| `bun run types` | **not completed** — `tsc --noEmit` on the whole repo ran > 4 min and was killed (environment-limited; scoped run impossible because tsc walks the project graph). Touched code ran under `bun` in tests/probes |
+
+Post-implementation `get_grid_status.liveGrid` keys (seed 1, cellM 10, 1 day):
+`allocated, seed, worldScope, cellM, checksum, liveChecksum, fieldLiveChecksum,
+moistureMm, layers, qualityChannels, cellSamples, cropped, closeSkippedReason,
+gridQualitySettled, zoneMoistureMm, zoneRasters, fieldMoistureMm,
+staleZoneMoistureMm, lastNightClosed, weatherByZone, dayClose, qualityByZone,
+lod, cache, strips`. `lod` now also carries `estimateLayers: 29`,
+`namedLayers: 24`, `allocatedArrays: 29`.
+
+## Audit-pass snapshot (2026-12-29, superseded)
+
+Re-derived on 2026-12-29 against the `src/` and `lat.md/` tree at that time, with fixed-seed `--seed 1` runtime probes.
 
 ## Limitation
 

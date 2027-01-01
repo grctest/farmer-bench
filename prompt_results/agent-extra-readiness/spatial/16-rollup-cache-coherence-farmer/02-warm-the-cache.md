@@ -48,3 +48,12 @@ does not exist.
 - Otherwise update the doc comment on `cachedZoneMean` and
   `lat.md/spatial-realism.md#Parallel determinism and caching` to state the
   actual consumer (`get_grid_status.zoneMoistureMm`).
+
+## Implementation status (2027-01-01)
+
+**Fixed.** Added `cachedZoneQDayMean` (same version-scoped key space) and
+`cachedFieldRollup` consumers in `tools/registry/grid.ts`, corrected the
+`cachedZoneMean` doc comment, and updated the `lat.md` caching section to
+describe the observability consumers and the cache-independent engine/NAV
+path (F1, F5). Evidence: probe 2 + `rollup-cache-coherence.test.ts`
+("cached q_day zone means").

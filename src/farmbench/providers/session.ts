@@ -7,8 +7,8 @@ import {
   harnessFaultFrom,
 } from '../core/errors.ts';
 import { PHASE_WINDOWS, type Phase } from '../engine/clock.ts';
+import { bankruptcyReason } from '../engine/scoring.ts';
 import {
-  availableTools,
   invokeBatch,
   invokeTool,
   sessionPhase,
@@ -42,6 +42,7 @@ export type { ProviderConversation } from './conversation.ts';
 import {
   buildDayPrompt,
   CHARS_PER_TOKEN,
+  estimateToolSchemaReservation,
   PROMPT_TEMPLATE_HASH,
   type PromptWindow,
   parseToolCallsFromText,
@@ -97,6 +98,12 @@ export interface TranscriptEntry {
   readonly promptChars: number;
   readonly trimmedSections?: readonly string[];
   readonly droppedCriticalAlertIds?: readonly string[];
+  /** Total dropped critical ids when the published id list is capped. */
+  readonly droppedCriticalAlertIdsTotal?: number;
+  readonly droppedDeadlineAlertIdsTotal?: number;
+  readonly droppedCriticalEnablingToolsTotal?: number;
+  /** Critical alerts withheld by a reduced observability level. */
+  readonly unobservableCriticalAlerts?: PromptWindow['unobservableCriticalAlerts'];
   /** Usable observation budget the prompt was assembled against. */
   readonly budgetChars?: number;
   /** Prompt-only budget after tool schemas and output reserve. */
@@ -105,9 +112,18 @@ export interface TranscriptEntry {
   readonly outputReserveChars?: number;
   /** True when the prompt was cut to the usable floor with an explicit marker. */
   readonly truncated?: boolean;
+  /** Characters removed by the final floor cut, when one was applied. */
+  readonly charsCut?: number;
+  /** Prompt length before the final floor cut, when one was applied. */
+  readonly preTrimChars?: number;
+  /** Hash of the exact prompt text this turn sent. */
+  readonly promptContentHash?: string;
   readonly alertsDropped?: number;
   readonly criticalAlertsDropped?: number;
   readonly droppedDeadlineAlertIds?: readonly string[];
+  /** Deadline rows dropped by the floor payload when its deadline slice binds. */
+  readonly droppedDeadlineIds?: readonly string[];
+  readonly droppedDeadlineIdsTotal?: number;
   readonly droppedCriticalEnablingTools?: readonly string[];
   /** Which channel produced toolCalls: native tool calls, fenced text, or none. */
   readonly channel: ToolCallChannel;
@@ -538,6 +554,9 @@ function promptWindowEvidence(window: PromptWindow, degraded?: boolean) {
     ...(window.droppedCriticalAlertIds === undefined
       ? {}
       : { droppedCriticalAlertIds: window.droppedCriticalAlertIds }),
+    ...(window.droppedCriticalAlertIdsTotal === undefined
+      ? {}
+      : { droppedCriticalAlertIdsTotal: window.droppedCriticalAlertIdsTotal }),
     budgetChars: window.maxObservationChars,
     maxPromptChars: window.maxPromptChars,
     ...(window.toolSchemaChars === undefined
@@ -547,6 +566,13 @@ function promptWindowEvidence(window: PromptWindow, degraded?: boolean) {
       ? {}
       : { outputReserveChars: window.outputReserveChars }),
     ...(window.truncated === true ? { truncated: true } : {}),
+    ...(window.charsCut === undefined ? {} : { charsCut: window.charsCut }),
+    ...(window.preTrimChars === undefined
+      ? {}
+      : { preTrimChars: window.preTrimChars }),
+    ...(window.promptContentHash === undefined
+      ? {}
+      : { promptContentHash: window.promptContentHash }),
     ...(window.alertsDropped === undefined
       ? {}
       : { alertsDropped: window.alertsDropped }),
@@ -556,11 +582,29 @@ function promptWindowEvidence(window: PromptWindow, degraded?: boolean) {
     ...(window.droppedDeadlineAlertIds === undefined
       ? {}
       : { droppedDeadlineAlertIds: window.droppedDeadlineAlertIds }),
+    ...(window.droppedDeadlineAlertIdsTotal === undefined
+      ? {}
+      : { droppedDeadlineAlertIdsTotal: window.droppedDeadlineAlertIdsTotal }),
+    ...(window.droppedDeadlineIds === undefined
+      ? {}
+      : { droppedDeadlineIds: window.droppedDeadlineIds }),
+    ...(window.droppedDeadlineIdsTotal === undefined
+      ? {}
+      : { droppedDeadlineIdsTotal: window.droppedDeadlineIdsTotal }),
     ...(window.droppedCriticalEnablingTools === undefined
       ? {}
       : {
           droppedCriticalEnablingTools: window.droppedCriticalEnablingTools,
         }),
+    ...(window.droppedCriticalEnablingToolsTotal === undefined
+      ? {}
+      : {
+          droppedCriticalEnablingToolsTotal:
+            window.droppedCriticalEnablingToolsTotal,
+        }),
+    ...(window.unobservableCriticalAlerts === undefined
+      ? {}
+      : { unobservableCriticalAlerts: window.unobservableCriticalAlerts }),
     ...(degraded ? { contextDegraded: true } : {}),
   };
 }
@@ -763,7 +807,7 @@ export async function runProviderDay(
     const { phase: expected, reflection } = queued;
     if (!reflection && currentAbsoluteDay() !== startAbsoluteDay) break;
     if (session.run.state.clock.phase !== expected) break;
-    if (availableTools(session).length === 0) {
+    if (bankruptcyReason(session.run.state) !== null) {
       return result('bankrupt', null);
     }
     const dayAnchorAbsolute = currentAbsoluteDay();
@@ -774,7 +818,7 @@ export async function runProviderDay(
       discovered.source !== 'default' &&
       !discovered.source.startsWith('fallback:');
     const toolSchemaChars = includeToolSchemaChars
-      ? JSON.stringify(tools).length
+      ? estimateToolSchemaReservation(tools, maxChars)
       : 0;
     const conversationBudget = Math.max(
       0,
@@ -806,7 +850,11 @@ export async function runProviderDay(
             ? {}
             : { transcript: session.transcript }),
           ...(toolSchemaChars === 0 ? {} : { toolSchemaChars }),
-          ...(options.maxTokens === undefined ? {} : { outputTokenReserve }),
+          contextSource: discovered.source,
+          contextTokens: discovered.contextTokens,
+          contextDegraded: discovered.degraded,
+          outputTokenReserve,
+          promptContentHash: true,
           minPromptChars: floorChars,
           includeToolSignatures: true,
           ...(previousBatch === undefined ? {} : { previousBatch }),
@@ -894,6 +942,8 @@ export async function runProviderDay(
       const retryDelayMs = Math.max(0, options.providerRetryDelayMs ?? 0);
       const telemetryNow = options.telemetry?.now ?? (() => new Date());
       let currentAttemptController: AbortController | undefined;
+      let finalAttemptRequestId = requestId;
+      let finalProviderAttempt = 0;
       const onOperatorAbort = (): void => {
         currentAttemptController?.abort();
       };
@@ -988,6 +1038,8 @@ export async function runProviderDay(
               telemetryNow,
               'completed',
             );
+            finalAttemptRequestId = attemptRequestId;
+            finalProviderAttempt = providerAttempt;
             break;
           } catch (error) {
             const classified = classifyProviderError(adapter.name, error);
@@ -1006,7 +1058,9 @@ export async function runProviderDay(
             );
             const failedClass: FailureClass = isAborted(options.signal)
               ? 'interrupted'
-              : 'provider_failure';
+              : classified.code === 'CONTEXT_OVERFLOW'
+                ? 'context_overflow'
+                : 'provider_failure';
             const attemptLatencyMs = Math.ceil(
               performance.now() - attemptStartedAt,
             );
@@ -1072,7 +1126,9 @@ export async function runProviderDay(
             }
             if (!retryable) {
               latencyMs = attemptLatencyMs;
-              return result('provider_failure', 'provider_failure');
+              return classified.code === 'CONTEXT_OVERFLOW'
+                ? result('context_overflow', 'context_overflow')
+                : result('provider_failure', 'provider_failure');
             }
             const backoffMs = Math.round(retryDelayMs * 2 ** providerAttempt);
             await sleepAbortable(
@@ -1092,7 +1148,7 @@ export async function runProviderDay(
         conversation,
         text,
         nativeToolCalls,
-        requestId,
+        finalAttemptRequestId,
       );
       const parsed = parseToolCallsFromText(text);
       const promptMismatch =
@@ -1161,7 +1217,7 @@ export async function runProviderDay(
           ? 'PROMPT_MISMATCH'
           : (parsed.parseError as string);
         notify({
-          requestId,
+          requestId: finalAttemptRequestId,
           day: session.run.state.clock.day,
           yearIndex: session.run.state.clock.yearIndex,
           tick: session.run.state.clock.ticks,
@@ -1196,7 +1252,10 @@ export async function runProviderDay(
           latencyMs,
           errorCode: protocolErrorCode,
           promptMismatch: true,
-          requestId,
+          requestId: finalAttemptRequestId,
+          ...(finalProviderAttempt === 0
+            ? {}
+            : { retryAttempt: finalProviderAttempt }),
           responseEvidence,
           failureClass: 'no_action_response',
         });
@@ -1231,7 +1290,7 @@ export async function runProviderDay(
           const batchErrorCode =
             error instanceof Error ? error.message : 'INVALID_BATCH';
           notify({
-            requestId,
+            requestId: finalAttemptRequestId,
             day: session.run.state.clock.day,
             yearIndex: session.run.state.clock.yearIndex,
             tick: session.run.state.clock.ticks,
@@ -1271,7 +1330,10 @@ export async function runProviderDay(
             latencyMs,
             errorCode: batchErrorCode,
             promptMismatch,
-            requestId,
+            requestId: finalAttemptRequestId,
+            ...(finalProviderAttempt === 0
+              ? {}
+              : { retryAttempt: finalProviderAttempt }),
             responseEvidence,
             failureClass: 'harness_error',
           });
@@ -1282,7 +1344,7 @@ export async function runProviderDay(
       // Completed is emitted only after the batch succeeds: a batch throw
       // ends in failed above, never in a premature completed.
       notify({
-        requestId,
+        requestId: finalAttemptRequestId,
         day: session.run.state.clock.day,
         yearIndex: session.run.state.clock.yearIndex,
         tick: session.run.state.clock.ticks,
@@ -1312,13 +1374,17 @@ export async function runProviderDay(
         actualModel,
         provider: adapter.name,
         toolCalls: toolNames,
+        ...(toolCallTranslations.length === 0 ? {} : { toolCallTranslations }),
         toolCallArgHashes,
         ...(toolCallIds === undefined ? {} : { toolCallIds }),
         usage,
         latencyMs,
         errorCode,
         promptMismatch,
-        requestId,
+        requestId: finalAttemptRequestId,
+        ...(finalProviderAttempt === 0
+          ? {}
+          : { retryAttempt: finalProviderAttempt }),
         responseEvidence,
         ...conversationEvidence(
           conversation,
@@ -1370,7 +1436,7 @@ export async function runProviderDay(
         break;
       }
     }
-    if (!closed && availableTools(session).length === 0) {
+    if (!closed && bankruptcyReason(session.run.state) !== null) {
       return result('bankrupt', null);
     }
   }
@@ -1510,11 +1576,14 @@ export function comparePromptParity(
     else divergent.push(key(entry));
   }
   const compared = matching + divergent.length;
+  const mismatchedPrompts = second
+    .filter((entry) => entry.promptMismatch)
+    .map(key);
   return {
     compared,
     matching,
     divergent,
-    parityHeld: divergent.length === 0,
-    mismatchedPrompts: second.filter((entry) => entry.promptMismatch).map(key),
+    parityHeld: divergent.length === 0 && mismatchedPrompts.length === 0,
+    mismatchedPrompts,
   };
 }

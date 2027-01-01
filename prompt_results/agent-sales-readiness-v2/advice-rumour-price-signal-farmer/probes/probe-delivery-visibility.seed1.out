@@ -1,0 +1,41 @@
+FRESH {"infoPresent":true,"adviceSourcesCount":8,"deliveredSignalsCount":0}
+AFTER_DELIVERY {
+  "clock": {
+    "yearIndex": 0,
+    "day": 3,
+    "phase": "morning",
+    "ticks": 8
+  },
+  "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+  "pendingAdviceCount": 0,
+  "deliveredSignal": {
+    "basis": "advisory-projection",
+    "settlementInput": false,
+    "signalRef": "signal:advice:market_analyst:price:0:1:corn",
+    "sourceId": "market_analyst",
+    "topic": "price",
+    "subjectId": "corn",
+    "value": 554.82,
+    "errorBand": 208.25,
+    "observedAt": {
+      "yearIndex": 0,
+      "day": 2
+    },
+    "expiresAt": {
+      "yearIndex": 0,
+      "day": 5
+    },
+    "capBps": 100,
+    "enablingTool": "sell_spot"
+  },
+  "marketingSignalRef": "signal:advice:market_analyst:price:0:1:corn",
+  "marketingEnablingTool": "sell_spot",
+  "readyAlert": {
+    "id": "advice:signal_ready:signal:advice:market_analyst:price:0:1:corn",
+    "kind": "event",
+    "severity": "medium",
+    "message": "The price signal signal:advice:market_analyst:price:0:1:corn is delivered and usable (554.82 ± 208.25) until day 5",
+    "deadlineDay": 5,
+    "enablingTool": "sell_spot"
+  }
+}

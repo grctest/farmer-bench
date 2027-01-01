@@ -25,7 +25,7 @@ describe('grain drying', () => {
     );
     expect(estimate.outputQuantityBu * 0.85).toBeCloseTo(80, 10);
     expect(estimate.moisturePointsRemoved).toBe(5);
-    expect(estimate.dryingCostCents).toBe(800);
+    expect(estimate.dryingCostCents).toBe(4_000);
     expect(estimate.dryingHours).toBe(0.2);
     expect(estimate.fuelGallons).toBe(10);
   });
@@ -50,7 +50,7 @@ describe('grain drying', () => {
   });
 
   test('rejects invalid drying cost, storage moisture, and spoilage inputs', () => {
-    expect(() => dryingCostCents(10, 1.5)).toThrow(RangeError);
+    expect(() => dryingCostCents(10, 1.5, 1)).toThrow(RangeError);
     expect(() => safeStorageMoisture(-1, 15)).toThrow(RangeError);
     expect(() => wetBinSpoilageBu(100, 2, 1.1)).toThrow(RangeError);
   });

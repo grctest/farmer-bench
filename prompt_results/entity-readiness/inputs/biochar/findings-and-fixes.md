@@ -302,3 +302,65 @@ regression**: a record with `durationDays: Number.NaN` or a mismatched
 - **Catalog price authority**, **closed schemas**, **at-most-once posting**,
   **non-destructive rejections**, **observation slice**, **invariant coverage** —
   present as described, subject to the findings above.
+
+---
+
+## Implementation status (2026-01-01)
+
+All ten findings were implemented in the shared working tree and verified with
+targeted tests/probes. No finding is left as partial or follow-up.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| B-1 | Critical | Implemented and verified | `src/farmbench/tools/tool-codes.ts` — added `OUT_OF_WINDOW`, `MISSING_INVENTORY` to `TOOL_RESULT_CODE_LITERALS` and `DOMAIN_REJECTION_CODES` | `tests/unit/engine/soil-amendments.test.ts` → "B-1 an out-of-window application is a rejected domain code, not a harness error" (`code === 'OUT_OF_WINDOW'`, `status === 'rejected'`, `harnessErrors` empty, state unchanged) |
+| B-2 | High | Implemented and verified | `src/farmbench/engine/soil-amendments.ts#consumeAmendmentInventory` now returns `consumedUnits`; `#applySoilAmendment` consumes `min(available, field.acres)` and charges cash only for `remainingAcres × catalogPrice`; `requireInventory` returns `MISSING_INVENTORY` only when the lot does not cover the field | tests "B-2 partial inventory tops up cash instead of re-charging the whole field", "B-2 an exact inventory lot removes the cash charge entirely", "B-2 requireInventory refuses a short lot with MISSING_INVENTORY" |
+| B-3 | High | Implemented and verified (option a — honest quality-only factor) | `AMENDMENT_PROFILES.waterHoldingUplift` renamed `waterQualityUplift`; `amendmentWaterFactor` documents crop-quality scope; observation rows publish `waterEffect: 'crop_quality'`; `lat.md/crops.md` corrected | test "B-3 the water effect is a crop-quality factor and never touches soil water" (soil `waterMm`/`fieldCapacityMm` identical after amendment; `waterEffect === 'crop_quality'`) |
+| B-4 | High | Implemented and verified (option b/c — disclosure + reconciliation) | `AmendmentRecord.costCents` persisted; `#amendmentCostRecognition` splits cost across the 365-day scored horizon and 730-day tail; profile rows expose it | test "B-4 the persisted cost discloses the within-horizon and carry-over split" (costCents = 392,000; `withinHorizon === false`; half within horizon, half carry-over) |
+| B-5 | Medium | Implemented and verified | `pruneExpiredAmendments` (engine) surfaced/kept in `labor-system.ts` Night pass; `amendmentAlerts` adds an `expired` event with `enablingTool: 'get_amendment_status'` | test "B-5 expired records are pruned so the lifetime cap unlocks the field" (6 expired records pruned, 7th applies; active cap still refuses — existing "records are capped" test) |
+| B-6 | Medium | Implemented and verified | `AMENDMENT_PROFILES.costCentsPerAcre` deleted; `amendmentPriceCentsPerAcre` exported and used by the charge, the tool (`context.catalog.products`) and `fieldDecisionProjection.amendmentProfile.profiles` | test "B-6 the catalog row prices the charge and the observation profile" (custom 12,345¢ row drives both) |
+| B-7 | Medium | Implemented and verified | `src/farmbench/tools/registry/soil-amendments.ts` — explicit closed `inputSchema` on both tools (fieldId/field_id, amendmentId/amendment_id, inventoryLotId/inventory_lot_id, requireInventory/require_inventory); `inventoryLotId` wired to `applySoilAmendment` | tests "B-7 inventoryLotId selects the named lot through the tool" and `enh-input-market-honesty.test.ts` "amendment tools reject unmodelled soil, weather and paging arguments" (`VALIDATION_ERROR`) |
+| B-8 | Medium | Implemented and verified | `#amendmentWindowView`, `#amendmentEnablingTool`; both exposed in `amendmentProfile` and `get_amendment_status` | tests "B-8 observation and status disclose the window and the enabling tool" and "B-8 get_amendment_status reports the window and the enabling tool" |
+| B-9 | Low | Implemented and verified | `applySoilAmendment` duplicate returns `{ costCents: 0, idempotent: true, existingRecordId }` | test "B-9 a same-day repeat reports the idempotent marker and record id" |
+| B-10 | Low | Implemented and verified | `src/farmbench/engine/state/invariants-extra.ts` validates `appliedYearIndex` (`Number.isSafeInteger`, `>= 0`), `durationDays` (finite, `>= 0` when present) and `untilYearIndex` (matching the composed end year) | test "B-10 invariants reject bad duration and mismatched untilYearIndex" |
+
+### Intentional behaviour changes
+
+- `apply_soil_amendment` and `get_amendment_status` now use closed input
+  schemas: unmodelled soil/weather/paging keys that were echoed in
+  `ignoredArgs` are refused with `VALIDATION_ERROR` (documented in
+  `lat.md/crops.md` and `lat.md/tools.md`).
+- `AMENDMENT_PROFILES` no longer carries `costCentsPerAcre`; the catalog row is
+  the single price authority.
+- `waterHoldingUplift` is a crop-quality water factor; the observation row keeps
+  the legacy `waterHoldingUplift` alias alongside `waterQualityUplift` and
+  `waterEffect: 'crop_quality'` so the web drawer keeps reading, but the
+  documented semantics no longer claim a soil-water change.
+- Partial amendment inventory now tops up from cash instead of re-charging the
+  whole field and stranding the lot.
+
+### Stale artifacts / comparability notes
+
+- `docs/reference/tools/*` and `api-manifest.json` reproduce exported tool
+  schemas; the closed amendment schemas make the amendment entries stale. Per
+  the task guardrails these were not regenerated (`api:manifest` /
+  `reference:year` / `golden:update` were deliberately not run).
+- The observation slice gained `window`, `enablingTool`, `costRecognition` and
+  `waterEffect`; any golden that snapshots the amendment drawer will differ
+  until regenerated.
+- No simulation arithmetic changed for existing (unamended) runs.
+
+### Verification commands run
+
+- `bun test tests/unit/engine/soil-amendments.test.ts` → 21 pass / 0 fail
+- `bun test tests/unit/engine/enh-input-market-honesty.test.ts` → 12 pass / 1 fail
+  (the pre-existing `manage_sprayer` echo test fails from a concurrent worker's
+  schema change, unrelated to biochar)
+- `bun test tests/unit/engine/wave-e-agent-readiness.test.ts` → 6 pass
+- `bun test tests/unit/tools/registry-inventory.test.ts` → 9 pass
+- `bun test tests/unit/tools/wave-c-regenerative.test.ts` → biochar test passed;
+  2 unrelated failures (gridRef invariant / TDZ) from concurrent workers
+- `bun test tests/unit/tools/reference-drift.test.ts` → blocked by an unrelated
+  TDZ in `src/farmbench/engine/water-rights.ts` (concurrent worker)
+- `bunx tsc --noEmit` → no errors in any touched file
+- `bunx biome check --write <touched files>` → formatting fixed; only
+  pre-existing `noShadow` warnings

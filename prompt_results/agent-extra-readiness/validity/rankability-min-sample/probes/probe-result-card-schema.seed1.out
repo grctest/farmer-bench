@@ -9,6 +9,7 @@
     "weanedHeadPremium",
     "growingCrops",
     "perennialStands",
+    "flower",
     "land",
     "receivables",
     "prepaidExpenses",
@@ -49,6 +50,7 @@
       "weanedHeadPremium": "basis",
       "growingCrops": "basis",
       "perennialStands": "basis",
+      "flower": "basis",
       "land": "resale",
       "receivables": "par",
       "prepaidExpenses": "par",
@@ -76,8 +78,5 @@
   },
   "hasFieldTileBucket": true,
   "hasNpcCapacityBucket": true,
-  "resultCard": {
-    "thrown": true,
-    "message": "Invalid run result record: /score/opening must NOT have additional properties; /score/opening must NOT have additional properties; /score/terminal must NOT have additional properties; /score/terminal must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/holding must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/openingBases/forced must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/holding must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties; /score/terminalBases/forced must NOT have additional properties"
-  }
+  "resultCard": "accepted"
 }

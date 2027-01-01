@@ -2,7 +2,34 @@
 
 Audit report for `prompts/sales-prompts/02-report-day-announcement-farmer.md`, derived from the current tree on 2026-12-28 (source trace plus fixed-seed `--seed 1` dispatcher and engine probes).
 
-## Verdict
+## Current verdict (2026-12-31, after implementation)
+
+**Enforced end-to-end.** Every finding in
+[findings-and-fixes.md](findings-and-fixes.md) is implemented and verified:
+
+- The report schedule now has a year-0 post-harvest report: `supply_demand`
+  moved to day 300, inside the corn (263–314) and soybean (268–319) harvest
+  windows, so a first-season farmer has saleable grain to sell into it (`probe-harvest-vs-report-calendar.ts` → `supply_demand@300:corn`, `supply_demand@300:soybean`).
+- Report directions alternate with the published schedule index, so seed 1 now
+  yields both signs (`+30, −34, +40, −96, +83`) and the "sell after a favorable
+  announcement" branch is reachable in the canonical seed.
+- A favorable report lifts the lot's harvested book cap for that crop (matching
+  the price-spike and ranked-elevator paths), so the engine quote reaches cash:
+  seed 1 day-90 probe pre-quote 460c (book-capped) → post-report 469c settled
+  (`probe-report-day-fixed.ts`, gross 46,900c for 100 bu).
+- The calendar read is self-contained (`asOf` day/year/phase on
+  `marketRhythmStatus` and `manage_markets action=calendar`), `get_spot_quote`
+  and `sell_spot` publish the same `marketQuoteCentsPerUnit` /
+  `effectivePriceCentsPerUnit` pair, the finance-system → report caller is
+  pinned by a regression test, and the report-night/next-morning timing is
+  documented on the tools and in `lat.md`.
+- Caller pricing remains rejected (`INVALID_SALE / CALLER_PRICING_IGNORED`).
+
+Fresh evidence: `tests/unit/agent-sales-readiness-v2-report-day-announcement.test.ts`
+(7 tests) and `probes/probe-report-day-fixed.seed1.out`. No finding remains
+partially implemented or blocked.
+
+## Original audit verdict (2026-12-28, pre-implementation)
 
 **Partial — live mechanic, blocked economic edge.** The four-report schedule, seeded bounded step, default session enablement, nightly finance caller, engine quote and caller-price rejection all work end-to-end and move real state. But the report-day-announcement farmer cannot turn the announcement into a profitable spot sale in a 365-day first season:
 
@@ -13,7 +40,7 @@ Audit report for `prompts/sales-prompts/02-report-day-announcement-farmer.md`, d
 - Technical support: all 8 loop stages have live callers; 6 are clean, 2 have partial/caveat.
 - Economic result: `--seed 1` 100 bu corn at book 46,000c settles at 46,000c gross / 45,885c cash; the report moves the quote (470→469c) but not the realised proceeds. With book 60,000c, the adverse report passes through (−100c gross). With seed 4's +20 bps report, the quote rises (464→465c) but the effective price stays at 460c.
 
-## Stage summary
+## Original stage summary (2026-12-28, pre-implementation)
 
 | # | Stage | Outcome | Evidence class |
 |---|---|---|---|

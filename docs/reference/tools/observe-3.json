@@ -1,434 +1,41 @@
 [
   {
-    "name": "get_finance",
-    "description": "Return cash, debt, and operating line.",
+    "name": "get_spray_stop_status",
+    "description": "Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), an optional stopRule with windKphMax/rainRisk, and an optional workOrderId/orderId to read the booked order’s own stop rule and field.",
     "domain": "observe",
-    "action": "get_finance",
+    "action": "get_spray_stop_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_financeInput",
-      "description": "Return cash, debt, and operating line.",
+      "title": "get_spray_stop_statusInput",
+      "description": "Return the work-window verdict and a spray stop-rule breach check for a field. Accepts fieldId/field_id, an optional completionDay/completion_day (defaults to the current day), an optional stopRule with windKphMax/rainRisk, and an optional workOrderId/orderId to read the booked order’s own stop rule and field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "completion_day": {
+          "type": "number"
+        },
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
-        "from_day": {
-          "type": "number"
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_financeOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_financial_report",
-    "description": "Report ledger P&L in cents for trailing days (default 30), a crop-year day range, or monthly year-to-date; category may be income, expense, or a P&L account id.",
-    "domain": "observe",
-    "action": "get_financial_report",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_financial_reportInput",
-      "description": "Report ledger P&L in cents for trailing days (default 30), a crop-year day range, or monthly year-to-date; category may be income, expense, or a P&L account id.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "category": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "monthly": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_financial_reportOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_nav_breakdown",
-    "description": "NAV with holding and forced-liquidation bases, named reconciled buckets, and per-zone/per-lot/per-head lines. Basis sections are always present; list sections page at 25 and reconcile to computeNav.",
-    "domain": "observe",
-    "action": "get_nav_breakdown",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_nav_breakdownInput",
-      "description": "NAV with holding and forced-liquidation bases, named reconciled buckets, and per-zone/per-lot/per-head lines. Basis sections are always present; list sections page at 25 and reconcile to computeNav.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "lineId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "section": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_nav_breakdownOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_crop_guide",
-    "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
-    "domain": "observe",
-    "action": "get_crop_guide",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_crop_guideInput",
-      "description": "Reference bulletin: stages, GDD targets, planting windows, intercrop strip options and zone harvest thresholds. Mechanics only, no agronomic judgment.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_crop_guideOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_malting_n_guidance",
-    "description": "Malting-barley N guidance: published protein response surface, the N-rate band hitting the 9–12.5% protein spec, timing uplifts and germination derived from a real seed lot record. Read-only; no rate is applied.",
-    "domain": "observe",
-    "action": "get_malting_n_guidance",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_malting_n_guidanceInput",
-      "description": "Malting-barley N guidance: published protein response surface, the N-rate band hitting the 9–12.5% protein spec, timing uplifts and germination derived from a real seed lot record. Read-only; no rate is applied.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "fromDay": {
           "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_malting_n_guidanceOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_herd_guide",
-    "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.",
-    "domain": "observe",
-    "action": "get_herd_guide",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_herd_guideInput",
-      "description": "Reference bulletin: free-range vs indoor/pasture vs confinement housing economics (disease, predation, feed, egg premium, cost, welfare). Provisional estimates flagged M13-10; no sensors.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
         },
         "herd_id": {
-          "type": "string"
-        },
-        "housingId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -436,98 +43,53 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "to_day": {
-          "type": "number"
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_herd_guideOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_nitrogen_guidance",
-    "description": "Small-grain N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley and winter wheat. Read-only; no rate is applied.",
-    "domain": "observe",
-    "action": "get_nitrogen_guidance",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_nitrogen_guidanceInput",
-      "description": "Small-grain N guidance from the crop catalog reference rate: advisory rate band and split-N timing for oats, barley and winter wheat. Read-only; no rate is applied.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "crop_id": {
-          "type": "string"
-        },
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "rate_card_id": {
-          "type": "string"
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "toDay": {
           "type": "number"
         },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "get_nitrogen_guidanceOutput",
+      "title": "get_spray_stop_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -551,36 +113,43 @@
     }
   },
   {
-    "name": "get_fertilizer_applications",
-    "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
+    "name": "get_crop_protection_label",
+    "description": "Publish the engine crop-protection label table (rate in L/ac, PHI, wind, buffer, stage, per-product REI), the crop stage ladder and REI entry modes. Optional productId scopes one product; no application is made.",
     "domain": "observe",
-    "action": "get_fertilizer_applications",
+    "action": "get_crop_protection_label",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_fertilizer_applicationsInput",
-      "description": "Return completed fertilizer applications with year, day, field, product, rate, and treated acres; optionally filter by year_index.",
+      "title": "get_crop_protection_labelInput",
+      "description": "Publish the engine crop-protection label table (rate in L/ac, PHI, wind, buffer, stage, per-product REI), the crop stage ladder and REI entry modes. Optional productId scopes one product; no application is made.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "application_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "cursor": {
-          "type": "integer",
-          "minimum": 0
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "days": {
           "type": "number"
         },
-        "field_id": {
-          "type": "string"
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "from_day": {
+        "fromDay": {
           "type": "number"
         },
-        "inputProductId": {
-          "type": "string"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -588,32 +157,792 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "outputProductId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "product_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "rate_card_id": {
-          "type": "string"
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
-        "to_day": {
+        "toDay": {
           "type": "number"
         },
-        "year_index": {
+        "yearIndex": {
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "get_fertilizer_applicationsOutput",
+      "title": "get_crop_protection_labelOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "recommend_lime",
+    "description": "Per-zone lime recommendation in t/ac from measured field or completed soil-test pH and a caller targetPh (4.5-8.5), optional bufferPh (0-8). Without a completed soil test the basis is the field scalar and precisionAdvised is false (run soil_test first). Read-only, no work order or stock debit.",
+    "domain": "observe",
+    "action": "recommend_lime",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "recommend_limeInput",
+      "description": "Per-zone lime recommendation in t/ac from measured field or completed soil-test pH and a caller targetPh (4.5-8.5), optional bufferPh (0-8). Without a completed soil test the basis is the field scalar and precisionAdvised is false (run soil_test first). Read-only, no work order or stock debit.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "targetPh": {
+          "type": "number",
+          "minimum": 4.5,
+          "maximum": 8.5
+        },
+        "target_ph": {
+          "type": "number",
+          "minimum": 4.5,
+          "maximum": 8.5
+        },
+        "bufferPh": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8
+        },
+        "buffer_ph": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 8
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "recommend_limeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_seed_population_guide",
+    "description": "Published catalog seed-population bands, planted/final-stand counts and acceptance for one crop or all crops. Provisional guardrails, not a calibrated optimum; no depth or downforce table is published.",
+    "domain": "observe",
+    "action": "get_seed_population_guide",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_seed_population_guideInput",
+      "description": "Published catalog seed-population bands, planted/final-stand counts and acceptance for one crop or all crops. Provisional guardrails, not a calibrated optimum; no depth or downforce table is published.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stand_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_seed_population_guideOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_inventory",
+    "description": "Return inventory lots; optional cursor/limit paginate large inventories.",
+    "domain": "observe",
+    "action": "get_inventory",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_inventoryInput",
+      "description": "Return inventory lots; optional cursor/limit paginate large inventories.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_inventoryOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_food_safety_status",
+    "description": "Current herd withdrawal/treatment countdowns, lot lineage and sale holds, and honey withdrawal for residue-tested products. Also lists grain-lot grade and pre-harvest-interval (PHI) status so crop downgrades are visible without a full inventory dump. Reports present state only; no seeded residue outcome is previewed.",
+    "domain": "observe",
+    "action": "get_food_safety_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_food_safety_statusInput",
+      "description": "Current herd withdrawal/treatment countdowns, lot lineage and sale holds, and honey withdrawal for residue-tested products. Also lists grain-lot grade and pre-harvest-interval (PHI) status so crop downgrades are visible without a full inventory dump. Reports present state only; no seeded residue outcome is previewed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_food_safety_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "assess_mineral_status",
+    "description": "Read herd mineral inventory, daily need and cover, plus caller-reported deficiency flags marked as reported (not a diagnosis). Dry run; no supplement is consumed.",
+    "domain": "observe",
+    "action": "assess_mineral_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "assess_mineral_statusInput",
+      "description": "Read herd mineral inventory, daily need and cover, plus caller-reported deficiency flags marked as reported (not a diagnosis). Dry run; no supplement is consumed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "guardianHerdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "guardian_herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "assess_mineral_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "assess_copper_risk",
+    "description": "Dry-run copper-toxicity assessment for a named herd, product and quantity using the pure livestock-nutrition curve. Species and head come from state; no lot is consumed.",
+    "domain": "observe",
+    "action": "assess_copper_risk",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "assess_copper_riskInput",
+      "description": "Dry-run copper-toxicity assessment for a named herd, product and quantity using the pure livestock-nutrition curve. Species and head come from state; no lot is consumed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantityKg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "quantity_kg": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "herdId"
+              ],
+              "properties": {
+                "herdId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "herd_id"
+              ],
+              "properties": {
+                "herd_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "productId"
+              ],
+              "properties": {
+                "productId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "product_id"
+              ],
+              "properties": {
+                "product_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "quantityKg"
+              ],
+              "properties": {
+                "quantityKg": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            },
+            {
+              "required": [
+                "quantity_kg"
+              ],
+              "properties": {
+                "quantity_kg": {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "outputSchema": {
+      "title": "assess_copper_riskOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_lifecycle_duties",
+    "description": "Published lifecycle chains and every duty with due window, operator minutes, enabling tools and consequence. Includes the separate aquaculture season chain marked as not yet catalog-published.",
+    "domain": "observe",
+    "action": "get_lifecycle_duties",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_lifecycle_dutiesInput",
+      "description": "Published lifecycle chains and every duty with due window, operator minutes, enabling tools and consequence. Includes the separate aquaculture season chain marked as not yet catalog-published.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chainId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "chain_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_lifecycle_dutiesOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_work_orders",
+    "description": "Return work orders; optional cursor/limit paginate long histories. Each row carries the bounded coverageNote, coverageRuns count and coverageInvariants verdict so terminal orders retain their cap reason, plus the binding gate truth (`operatorQualified`, `operatorFatigue`, `daylightLegal`) from the same projection `get_observation.workOrders` publishes.",
+    "domain": "observe",
+    "action": "get_work_orders",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_work_ordersInput",
+      "description": "Return work orders; optional cursor/limit paginate long histories. Each row carries the bounded coverageNote, coverageRuns count and coverageInvariants verdict so terminal orders retain their cap reason, plus the binding gate truth (`operatorQualified`, `operatorFatigue`, `daylightLegal`) from the same projection `get_observation.workOrders` publishes.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_work_ordersOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_notices",
+    "description": "Return current notices; optional cursor/limit paginate retained history.",
+    "domain": "observe",
+    "action": "get_notices",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_noticesInput",
+      "description": "Return current notices; optional cursor/limit paginate retained history.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_noticesOutput",
       "type": "object",
       "properties": {
         "ok": {

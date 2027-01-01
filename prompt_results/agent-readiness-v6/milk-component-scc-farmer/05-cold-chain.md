@@ -70,3 +70,15 @@ cooler failure (MC-09).
   a power-outage warm tank raises no `WARM_TANK`/`COOLER_FAILURE` alert until the
   next tick's notice.
 - No runtime probe of a failure→warm→dump→recover cycle was run.
+
+## Post-remediation (2026-12-31)
+
+- **MC-04 — fixed:** `assertLivestock` bounds `bulkTankOccupancyLitres` against
+  the bound tank's `milkCapacityL`; `finalizeHerdTick` clamps to the space actually
+  left after other herds/lots and posts a `dumpedMilkLossCents` loss for overflow
+  instead of silently dropping units.
+- **MC-15 — fixed (in tree):** accrual is no longer scaled by `(1 - dumpShare)`;
+  the graded share is applied once at settlement.
+- **MC-09 — fixed:** `enterpriseAlerts` now treats `!powerAvailable(state)` as a
+  cooler failure and raises `dairy:<id>:COOLER` with `enablingTool: manage_dairy`.
+- **MC-08 — fixed (in tree):** both readouts use `coolerForHerdWithTank`.

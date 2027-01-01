@@ -9,6 +9,10 @@ Audit of `prompts/sales-prompts/11-options-pricing-farmer.md` under the narrow s
 
 ## Verdict
 
+**Ready — all five audit findings are implemented and verified (2026-12-31).** The pre-trade quote surface is reachable and returns the same engine premium `open_option` charges (F-01), the quote and nightly mark share one stored time-value base and listed term so the entry mark equals the entry premium (F-02), short-option maintenance calls move in the adverse direction for both calls and puts (F-03), open option positions and their margin state stay in the default observation (F-04), and accepted option arguments are honoured or rejected at the schema (F-05). The full option open / nightly mark / short-option margin call / expiry settlement / ledger loop remains live and balanced.
+
+### Original audit verdict (2026-12-28, retained as evidence)
+
 **Partially ready — the core option open / nightly mark / short-option margin call / expiry settlement loop is live, exposed and settles balanced cash and NAV, but the pre-trade quote surface is unreachable (F-01), the quote and mark use different time-value bases (F-02), short-put margin calls are direction-blind (F-03), the default observation prunes open option positions (F-04), and two accepted option arguments are silently ignored (F-05).**
 
 - Live path verified end-to-end on seed 1: `open_option` and `settle_option` mutate real state, post balanced ledger entries, charge exchange fees, mark nightly against the engine close, call short margin nightly, and auto-settle at expiry.
@@ -61,3 +65,11 @@ See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked detail an
 - Ran a fixed-seed dispatcher probe (`seed: '1'`) through `createRun`, `createSession` and `invokeTool`; drove the 365-day season with the shared `markets`, `finance`, `climate` and `events` systems. Every agent action used the public tool surface.
 - No model provider was invoked. No `src/`, `tests/`, catalog, config or `lat.md/` file was modified.
 - `prior/` and `probes/` were absent in this folder and were not created or touched.
+
+## Implementation status (2026-12-31)
+
+All findings F-01 through F-05 are **Implemented and verified**. See the
+"Implementation status (2026-12-31)" section of
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding file/symbol
+changes and regression evidence, and [verification.md](verification.md) for the
+exact commands run.

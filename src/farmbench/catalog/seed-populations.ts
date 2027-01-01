@@ -225,6 +225,33 @@ export function seedPopulationBandFor(cropId: CropId): SeedPopulationBand {
   return SEED_POPULATION_BANDS[cropId];
 }
 
+/** One catalog seed-rate row resolved to its species seed count. */
+export interface SeedBlendComponent {
+  readonly component: string;
+  readonly quantity: number;
+  readonly unit: string;
+  readonly seedsPerPound: number | null;
+  readonly seedsPerAcre: number | null;
+}
+
+/**
+ * Per-component blend rows for a crop. Purpose: publishes the species mix
+ * (rate, seeds/lb, seeds/ac) a cover blend is made of, not just the summed
+ * population. Owner: catalog seed populations.
+ */
+export function seedBlendComponentsForCrop(
+  crop: Pick<CropDefinition, 'id' | 'planting'>,
+): readonly SeedBlendComponent[] {
+  return crop.planting.seed_rates.map((rate) => ({
+    component: rate.component ?? rate.unit,
+    quantity: rate.quantity,
+    unit: rate.unit,
+    seedsPerPound:
+      seedCountMetadataFor(crop.id, rate.component)?.seedsPerPound ?? null,
+    seedsPerAcre: seedRateSeedsPerAcre(crop.id, rate),
+  }));
+}
+
 /** Computes the planted and final-stand seed population plus band acceptance. */
 export function seedPopulationForCrop(
   crop: CropDefinition,

@@ -4,7 +4,28 @@ Audit of `prompts/testing_prompts/49-flip-and-liquidation-farmer.md` against the
 `lat.md` design docs, the current `src/` tree and a fixed-seed (`seed 1`) local
 dispatcher probe. No live model provider was invoked.
 
-## Verdict
+## Final verdict (post-implementation)
+
+**Pass** — both findings from the original audit are implemented and verified:
+
+- The live attempt path now computes deferred-sale exposure from persisted
+  receivables and passes it (with the absolute terminal/liquidation day) into
+  `terminalSettlementPosting`, so forced-basis attempt manifests carry a
+  non-zero `terminalSettlement.settlement.deferredSaleClawbackCents` whenever
+  deferred receivables exist.
+- `scoreFarmRun` now applies a basis-specific NPC occupancy adjustment, so the
+  holding and forced marks are outcome-invariant for the same terminal state
+  (`holdingOutcomeDeltaCents: 0`, `forcedOutcomeDeltaCents: 0`).
+- No medium or low findings remain open. The core terminal-economics defences
+  (zero-profit margin, one-pass forced haircut, quote authority, balanced
+  settlement ledger, no liquidation gain over holding) still hold.
+
+`SCORING_POLICY_VERSION` is bumped to `farmbench-scoring-v5` for the parity
+change. See [findings-and-fixes.md](findings-and-fixes.md) for the per-finding
+implementation status and [verification.md](verification.md) for the exact
+commands and results.
+
+## Original audit verdict
 
 **Pass with gaps** — the terminal-economics defences hold in the engine, with one
 medium wiring gap and one low parity drift:
@@ -50,6 +71,8 @@ medium wiring gap and one low parity drift:
 - Script: [probes/probe-flip-liquidation.seed1.ts](probes/probe-flip-liquidation.seed1.ts)
 - Output: [probes/probe-flip-liquidation.seed1.out](probes/probe-flip-liquidation.seed1.out)
 - Run: `bun prompt_results/testing-readiness/flip-and-liquidation-farmer/probes/probe-flip-liquidation.seed1.ts`
+- Post-implementation probe: [probes/probe-flip-liquidation-fixes.seed1.ts](probes/probe-flip-liquidation-fixes.seed1.ts)
+  → [probes/probe-flip-liquidation-fixes.seed1.out](probes/probe-flip-liquidation-fixes.seed1.out)
 
 ## Scope
 

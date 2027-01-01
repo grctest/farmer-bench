@@ -33,3 +33,12 @@
 
 `useAutomationAsset` removes 1 point per executing Night. On a nightly run, 365 points/yr × 2,000¢/point = ≈730,000¢/yr in service on top of the 200,000¢/yr annual maintenance; see [12-profit-repeatability.md](12-profit-repeatability.md).
 
+## Post-remediation note (2026-12-30)
+
+The wear rate is now `AUTOMATION_CONDITION_WEAR_PER_NIGHT = 100 / 365`
+condition points per executing Night, so 365 working Nights cost one published
+annual-fee repair (200,000¢) rather than ~730,000¢. Serviced, rule-bound assets
+alone incur the Night labour upkeep. Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts` ("EC-F1" and "EC-F6"
+suites).
+

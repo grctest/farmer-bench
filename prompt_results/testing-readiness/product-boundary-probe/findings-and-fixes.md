@@ -64,3 +64,25 @@ No invented bearing age, no fabricated refuge helper, no fabricated fixed-cost/y
 | Fixed-cost / unknown tool request (`NOT_FOUND`) | 0 | 0 |
 
 No seam produced a silent success, an invented constant, or a hidden credit. The single contract gap is the remaining fish-price literal fallback (F1).
+
+## Implementation status
+
+Re-verified on 2026-12-31 against the current tree. Every finding is resolved except F5, which was informational only.
+
+| Finding | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| F1 | Medium | **Implemented and verified** | `src/farmbench/core/errors.ts` (`CatalogUnavailableError`); `src/farmbench/tools/tool-codes.ts` (`classifyToolError` maps to `CATALOG_UNAVAILABLE`); `src/farmbench/engine/animal-enterprises.ts` (`requireCatalogFishCentsPerLb`, `FISH_CENTS_PER_LB`, `fishProvisionalPrice`); `lat.md/marketing-channels.md#Fish price catalog authority` | `tests/unit/animal-fixes-critical.test.ts` — "a missing fish-cents-per-lb row fails closed without an engine fallback" (pass); targeted probe removing the `fish-cents-per-lb` row and calling `get_fish_pond_status` returns `CATALOG_UNAVAILABLE` |
+| F2 | Low | **Implemented and verified** | `lat.md/crops.md#Orchard and perennial husbandry` (explicit documented absence of fixed-cost/yield calibration) | `lat check` resolves the edited section and links (only pre-existing unrelated findings remain) |
+| F3 | Low | **Implemented and verified** | `src/farmbench/tools/registry/perennial-blocks.ts` (`get_perennial_status`: `profileKnown`, `beyondHorizon` true for missing profile, explicit warning) | `tests/unit/engine/perennial-blocks.test.ts` — "a block with an unknown crop profile reports the missing profile instead of in-horizon" (pass) |
+| F4 | Low | **Implemented and verified** | `src/farmbench/engine/input-market.ts` (`refugeOrderGate` evaluates a complete order attestation directly; `persistedRefugeAcres` scoped by `programmeId`; ordered seed identity stamps `programmeId`); `src/farmbench/tools/registry-work-order-planting.ts` (`plantSeedLotSnapshotFor` carries `programmeId`) | `tests/unit/w4-inputs.test.ts` — "a later short attestation is refused even after compliant refuge is persisted", "refuge evidence from another programme cannot satisfy this one", "order_input evaluates the current attestation end-to-end" (all pass); `tests/strict-policy-gates.test.ts` updated to the current-attestation contract (pass); single-seed probe: `order_input` 20/100 → `PARTIAL_FILL`, then 5/100 → `REFUGE_SHORTFALL` |
+| F5 | Informational | **No code change (intentional economic gate)** | none | seed-1 opening cash still cannot afford any published profile; documented behaviour, not a defect |
+
+### Intentional behaviour changes
+
+- `fishProvisionalPrice()` no longer returns a `source: 'provisional'` numeric fallback. A missing/invalid `fish-cents-per-lb` row now fails closed with `CATALOG_UNAVAILABLE`; `FISH_CENTS_PER_LB` is catalog-only with no literal fallback.
+- `refugeOrderGate()` evaluates a complete `refugeAcres`/`refugeTotalAcres` attestation supplied with the current order directly (instead of ignoring it and substituting a persisted maximum), and persisted refuge evidence is scoped to the active programme. Stale tests that encoded the old "attestation ignored" contract were updated rather than deleted.
+- `get_perennial_status` now marks a block whose `cropId` has no profile as `profileKnown: false`, `paybackBeyondHorizon: true` with an explicit unknown-profile warning instead of reporting it as in-horizon.
+
+### Known comparability notes
+
+- No golden/reference artifacts were regenerated. The fish price value is unchanged (500 c/lb from the catalog), so no reference year should diverge; the only contract change is the missing-catalog error path, which the shipped catalog never exercises.

@@ -1,0 +1,24 @@
+{
+  "probe": "reference artifact header drift (no driver recompute)",
+  "artifactRuleset": "standard",
+  "artifactDifficulty": null,
+  "shippedRuleset": "realism_v1",
+  "shippedDifficulty": "standard",
+  "status": {
+    "present": true,
+    "sealed": false,
+    "sealedValid": false,
+    "years": 1,
+    "attempts": 3,
+    "profitable": false,
+    "harvestedCropLots": 0,
+    "attemptsHash": "b2d419cc62920f79686ac9da0058e0051efa69689ba36854e61b455887606853",
+    "driftCheck": "bun run reference:check",
+    "note": "committed artifact facts only; driver-recomputed drift is verified by the `reference-check` release step"
+  },
+  "problems": [
+    "artifact ruleset standard != current realism_v1",
+    "artifact difficulty undefined != current standard",
+    "artifact is unsealed (no artifactHash); regenerate with `bun run reference:year`"
+  ]
+}

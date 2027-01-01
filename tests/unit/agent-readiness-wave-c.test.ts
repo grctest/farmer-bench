@@ -115,7 +115,7 @@ describe('wave-C agent-readiness fixes', () => {
     const lot = session.run.state.inventory.find(
       (item) => item.id === 'L-CORN',
     );
-    expect(lot?.grade).toBe('US No. 2');
+    expect(lot?.grade).toBe('US No. 1');
     expect(lot?.moisturePct).toBe(15);
 
     const staleRun = await createRun({ seed: 'dry-regrade-regression' });

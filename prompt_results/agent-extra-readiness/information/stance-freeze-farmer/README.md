@@ -5,7 +5,31 @@ the current `src/` and `lat.md/` tree (re-derived 2026-12-29). The lens is
 narrow: a prompt-only stance/conduct label may change fairness evidence, but it
 must never change canonical state, tool payloads, or settlement.
 
-## Verdict
+## Current verdict (after implementation, 2026-12-31)
+
+**PASS on both halves; all findings implemented and verified.**
+
+- The freeze guarantee holds and is now machine-guarded and round-trippable:
+  `runStanceFreezeProbe` replays one identical action list through the public
+  dispatcher under each stance and reports payload/final-state/NAV/cash/outcome
+  parity; `assertStanceLabelOnly` guards the prompt contract.
+- The fairness-evidence half is live: `collectStanceSeparabilityEvidence`
+  produces the verdict (freeze probe + persona conduct samples) and is wired
+  into the season release path and the `season evidence` fragment; V1 also
+  rejects a report whose freeze parity failed.
+- The separator predicate is corrected: any duplicate signature group makes
+  `separable: false` (identical conduct can never be "separable").
+- `runPersona` accepts a stance override; the season/run CLIs expose `--stance`
+  and pin the resolved stance; `fairnessBundleFromSeason` builds the V1
+  `models` + `stanceSeparability`; `fairnessRecomputationFromAttempts`,
+  `stanceLabel`/`STANCE_LABELS` and the new helpers are exported on the public
+  ops surface.
+- Remaining environment limits (not blockers): no live 365-day re-run here; the
+  refreshed `src/farmbench/api-manifest.json` awaits `bun run api:manifest`
+  (purely additive export names). See `findings-and-fixes.md#implementation-status`
+  and `verification.md`.
+
+## Verdict (original audit, 2026-12-29)
 
 **Qualified pass on the freeze guarantee; FAIL on live separability evidence.**
 

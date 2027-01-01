@@ -69,3 +69,9 @@ For a whole-lot elevator settlement with paid bushels `B`, per-bushel check pric
 `ticketPrice = p + gradeHaircut/B`, `gross = B × ticketPrice = B × p + gradeHaircut`,
 `ticket.net = gross + certification − gradeHaircut − drying − cracked − inspection − queue = B × p + certification − drying − cracked − inspection − queue`.
 `cashPosted = (B × p − drying) − (cracked + inspection) − queue = B × p − drying − cracked − inspection − queue`. If `certification > 0`, `p` already includes the certification premium (`price` was multiplied by `1 + premiumPct/100` and `certificationPremiumCents` is the delta), so the two agree. This is the reconciliation the handler enforces; a non-zero variance fails closed.
+
+---
+
+## Post-remediation status (2026-12-31)
+
+**Stage verdict: Fully functional.** EM-01 (`sell_spot` shares the run-level delivery gate), EM-05 (booked destination terms survive), EM-09 (dead `sell_spot` miss branch removed) and EM-11 (stale zero penalty field removed) are implemented and unit-test-verified. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).

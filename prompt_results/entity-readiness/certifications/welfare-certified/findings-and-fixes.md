@@ -244,3 +244,38 @@ helper drift).
   program prompts; spot-checked only: they exist and have live callers
   (`fsaEligibilityForState`, `fsa.ts`, `leases.ts`). `allocateExtendedPrograms`
   is exported advisory with no live caller.
+
+## Implementation status (2026-12-31)
+
+All findings are implemented and verified by regression tests that exercise the
+public tool surface and the engine entry points. Added test file:
+`tests/unit/entity-readiness/welfare-certified-implementation.test.ts`.
+
+| Finding | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| CER-02 | Medium | Implemented and verified | `src/farmbench/engine/certifications.ts#resolveCertificationSale` (livestock products skip the value cap; `prorationBasis` is `'full published premium (not acreage-prorated)'`); `src/farmbench/tools/registry/certification.ts#apply_certification` (livestock enrolment bills the whole eligible acreage; response reports `acres`); `get_certifications` publishes `eligibleAcres` | `welfare-certified-implementation.test.ts` CER-02: a one-acre request is billed 40 acres / 60,000c; a 20,000-unit processor sale pays the full 8% with the non-prorated basis |
+| CER-03 | Medium | Implemented and verified | `src/farmbench/engine/certifications.ts#certificationLastRequiredRecordYear` shared by `certificationExpectedRecords` and `certificationRecordsComplete`; `CERTIFICATION_ANNUAL_RECORD_GRACE_DAYS` | CER-03 test: inside the grace window `expectedRecords` is 1 and complete with one year-0 record; past the grace window it is 2 and incomplete until the second record |
+| CER-07 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` publishes `certification_record_due` with `log_certification_record`; `WelfareCertificationObservation` + `welfareCertificationView` add `enablingTool`, `annualRecordDueDay`, `eligibleAcres`; `get_certifications` publishes `eligibleAcres` | CER-07 test: the welfare card names `log_certification_record` when records are missing, `get_certifications` when complete, and the record deadline is present |
+| CER-11 | Medium | Implemented and verified | `src/farmbench/engine/certifications.ts#createCertificationApplication` writes `expiresAt` from `CERTIFICATION_VALID_DAYS` (365); `observe-alerts.ts` publishes the expiry deadline; `apply_certification` re-enrols an expired claim | CER-11 test: `expiresAt` is written, the boundary status is `expired`, the premium stops and re-enrolment succeeds |
+| CER-13 | Medium | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` accepts an explicit outlet mode; `src/farmbench/tools/registry/market-channels.ts` (`sell_direct`) passes `processorOutlet: false`; `src/farmbench/tools/registry/markets.ts` (`sell_product`) maps an explicit `outlet` argument to the outlet mode | CER-13 test: an eggs sale through `direct_csa` pays no premium; a primary `sell_product` eggs sale still pays 8% |
+| CER-14 | Low | Implemented and verified | `src/farmbench/engine/certifications.ts#resolveCertificationSale` sets `enablingTool` on `CERTIFICATION_PREMIUM_WITHHELD` (`reinstate_certification` when the sale audit suspended, otherwise `log_certification_record`); `certificationOutletResultFields` and the livestock sale response mirror the cause; `NOTICE_TOOL_BY_CODE.CERTIFICATION_PREMIUM_WITHHELD` remains an actionable `log_certification_record` fallback (not `apply_certification`) | CER-14 test: incomplete records route to `log_certification_record`; a caught audit routes to `reinstate_certification`; the code fallback is not `apply_certification` |
+| CER-15 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts#get_programs` lists `certificationPrograms` (welfare terms), enrolled `certifications`, and `certificationEnablingTool: 'get_certifications'` | CER-15 test: `get_programs` includes `welfare_certified` terms, the enrolled application and the enabling tool |
+| CER-12 | Low | Implemented and verified | `src/farmbench/engine/certifications.ts#certificationEvidenceDuplicate` + `recordCertificationPractice`; `log_certification_record` returns `DUPLICATE_RECORD`; `certificationRecordsComplete` dedupes by `certificationRecordKey` | CER-12 test: re-filing the same herd/day/year throws and returns `DUPLICATE_RECORD` |
+| CER-16 | Low | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#namedDeadlines` gates `certification_reinstatement` on an in-force suspension | CER-16 test: an active suspension publishes the deadline; a lapsed suspension publishes none and reads `certified` |
+| CER-08 | Low | Implemented and verified | `src/farmbench/engine/certifications.ts#resolveCertificationSale` returns `'full published premium (not acreage-prorated)'`, matching `tests/unit/engine/welfare-certification-livestock.test.ts` | `bun test tests/unit/engine/welfare-certification-livestock.test.ts` → 9 pass |
+| CER-01, CER-04, CER-05, CER-06, CER-09, CER-10 | High | Implemented and verified in current source (no new work needed) | `observe-views.ts#buildSalesObservationSlices`, `tools/registry/certification.ts#certificationToolEntries`, `log_certification_record` evidence gate, `certificationsWithTransitional`, catalog `transition_years: 0`, `send_to_processing` → `recordWelfareReputation` | Confirmed by source read and the passing `welfare-certification-livestock` and `admin-fixes-certification` tests; catalog row read back with `transition_years: 0` |
+
+### Intentional behavior changes
+
+- `apply_certification` now prices `welfare_certified` and `grass_fed` on the
+  whole eligible acreage, so a caller-supplied `acres` below the bound cannot
+  shrink the fee. The response reports the billed `acres`.
+- A direct-channel (`sell_direct`) livestock product sale no longer pays the
+  processor-only livestock certification premium. An explicit non-processor
+  `outlet` on `sell_product` withholds the premium too.
+- `get_programs` now includes `certificationPrograms`, `certifications` and
+  `certificationEnablingTool`.
+- `WelfareCertificationObservation` adds `enablingTool`, `annualRecordDueDay`
+  and `eligibleAcres`.
+- `CERTIFICATION_PREMIUM_WITHHELD` notices carry a cause-specific
+  `enablingTool`; the code fallback remains `log_certification_record`.

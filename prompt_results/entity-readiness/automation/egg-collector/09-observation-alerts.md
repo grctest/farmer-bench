@@ -31,3 +31,12 @@
 
 `lat.md/providers.md:100` says `AUTOMATION_ASSET_WORN_OUT` maps to `buy_automation`; current source maps it to `service_automation` (EC-F5).
 
+## Post-remediation note (2026-12-30)
+
+EC-F5 is fixed: `lat.md/providers.md:100` now maps both condition codes to
+`service_automation` (and `AUTOMATION_RULE_ADVISORY` to `set_automation`), and
+the stale test expectation was updated. EC-F2 is implemented: advisory notices
+carry a structured `enablingTool`. Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts` and
+`tests/unit/midfixes-cross-schema.test.ts`.
+

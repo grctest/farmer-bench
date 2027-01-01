@@ -149,23 +149,24 @@ describe('C-04 — evidence is corroborated with completed work', () => {
     expect(result.state).toBe(enrolled.state);
   });
 
-  test('a field-history entry on the declared year corroborates the record', () => {
+  test('a completed work order on the declared day corroborates the record', () => {
     const initial = base();
     const field = initial.fields[0];
     if (field === undefined) throw new Error('missing field');
     const state: FarmState = {
       ...initial,
-      fields: initial.fields.map((candidate) =>
-        candidate.id === field.id
-          ? {
-              ...candidate,
-              fieldHistory: [
-                ...(candidate.fieldHistory ?? []),
-                { cropId: 'corn', yearIndex: 0 },
-              ],
-            }
-          : candidate,
-      ),
+      workOrders: [
+        ...initial.workOrders,
+        {
+          ...initial.workOrders[0],
+          id: 'WO-CORROBORATE',
+          fieldId: field.id,
+          operation: 'spray',
+          status: 'complete',
+          dueDay: 1,
+          dueYearIndex: 0,
+        },
+      ],
     };
     expect(
       certificationEvidenceCorroborated(state, {
@@ -218,16 +219,18 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
       id: 'skip-audit',
       audit_probability_pct: 0,
     };
+    const baseState = base();
     const state: FarmState = {
-      ...base(),
+      ...baseState,
+      clock: { ...baseState.clock, day: 5 },
       extendedSystems: {
-        ...base().extendedSystems,
+        ...baseState.extendedSystems,
         certifications: {
           applications: [
             createCertificationApplication({
               id: 'CERT-SKIP',
               definition: def,
-              clock: base().clock,
+              clock: baseState.clock,
               acres: 1,
             }),
           ],
@@ -245,7 +248,7 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
     expect(
       outcome.state.extendedSystems?.certifications?.applications[0]
         ?.lastAuditPassed,
-    ).toBe(false);
+    ).toBeUndefined();
     expect(
       outcome.state.programsState?.applications.some((entry) =>
         entry.startsWith('cert_audit_skipped:CERT-SKIP:'),
@@ -261,7 +264,7 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
     };
     expect(certificationOutletMatches(csa, 'local_csa')).toBe(true);
     expect(certificationOutletMatches(csa, 'organic')).toBe(false);
-    expect(certificationOutletMatches(csa, true)).toBe(true);
+    expect(certificationOutletMatches(csa, true)).toBe(false);
     const initial = base();
     const application = createCertificationApplication({
       id: 'CERT-CSA',
@@ -282,7 +285,7 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
     let filed = withRecords;
     filed = recordCertificationPractice(filed, application.id, {
       fieldId: initial.fields[0]?.id ?? 'F-001',
-      day: initial.clock.day,
+      day: initial.clock.day + 1,
       yearIndex: initial.clock.yearIndex,
       kind: 'records',
     });
@@ -300,6 +303,7 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
       seed: SEED,
       clock: state.clock,
       saleUnits: 10,
+      saleValueCents: 10_000,
       outletCertification: 'local_csa',
       recordViolation,
     });
@@ -310,11 +314,12 @@ describe('C-08/C-09/C-10/C-11 — audit, reinstatement and outlet parity', () =>
       seed: SEED,
       clock: state.clock,
       saleUnits: 10,
+      saleValueCents: 10_000,
       outletCertification: 'organic',
       recordViolation,
     });
     expect(good.premiumPct).toBe(csa.premium_pct);
     expect(wrong.premiumPct).toBe(0);
-    expect(good.prorationBasis).toContain('enrolled acres');
+    expect(good.prorationBasis).toContain('cents/acre/year eligibility ledger');
   });
 });

@@ -287,7 +287,19 @@ describe('E2-01 persisted herd condition, feed/water and movement state', () => 
 // @lat: [[unit-engine#Engine unit tests#E2-02 reportable orders, minerals and colostrum]]
 describe('E2-02 reportable orders, minerals and colostrum', () => {
   test('reportable disease issues a standstill, blocks movement and depopulation removes head', () => {
-    const initial = buildStartingState(catalog);
+    const base = buildStartingState(catalog);
+    const initial: FarmState = {
+      ...base,
+      livestock: base.livestock.map((herd) => ({
+        ...herd,
+        disease: {
+          pathogen: 'foot_and_mouth',
+          severity: 0.3,
+          daysRemaining: 14,
+          quarantined: true,
+        },
+      })),
+    };
     const reported = manageLivestock(
       initial,
       {

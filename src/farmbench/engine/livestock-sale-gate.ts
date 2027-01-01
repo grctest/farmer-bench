@@ -7,6 +7,7 @@
  */
 import { match } from 'ts-pattern';
 import { CULL_PRODUCT_BY_SPECIES } from './animal-enterprises.ts';
+import { outstandingDisposalDeaths } from './care.ts';
 import {
   lotWithdrawalProbe,
   matchingWithdrawalActive,
@@ -22,9 +23,15 @@ import {
 } from './ledger.ts';
 import { DEFAULT_CULL_PRICE_CENTS_PER_KG } from './livestock-breeding.ts';
 import { saleGateForHerd } from './livestock-cohorts.ts';
+import {
+  BROILER_LATE_SALE_AFTER_DAYS,
+  SWINE_LATE_SALE_AFTER_DAYS,
+  SWINE_OVERWEIGHT_SALE_SHARE,
+} from './livestock-constants.ts';
 import { feedSafetyAssay, isLotQuarantined } from './livestock-depth.ts';
 import { herdQuarantined } from './livestock-disease.ts';
 import {
+  FEEDLOT_PLACEMENT_AGE_DAYS,
   SPECIES_GROWTH_CURVES,
   weanedHeadPremiumCents,
   weanedSaleProductId,
@@ -36,11 +43,13 @@ import {
   COHORT_MARKET_WEIGHT_KG,
   isClinicallySick,
 } from './livestock-health.ts';
-import { arrivalStandstill } from './livestock-husbandry.ts';
+import {
+  arrivalStandstill,
+  arrivalStandstillBlockedHead,
+} from './livestock-husbandry.ts';
 import {
   activeMaterialVectorEpisode,
   certificateForHerd,
-  isAvianFlockSpecies,
   MATERIAL_VECTOR_MARKER_FRESH_DAYS,
   materialVectorEpisodeOrdinal,
   movementEvasionFromHerd,
@@ -113,8 +122,13 @@ export const ATTRIBUTION_CAP_HEAD = COPPER_DOSING_PER_HEAD_CAP;
  * leg uses the published COHORT_MARKET_WEIGHT_KG.broiler at 90%.
  */
 export const BROILER_MIN_MARKET_DAYS = 49;
-/** Days beyond market age after which continued feeding is flagged as waste. */
-export const BROILER_LATE_SALE_AFTER_DAYS = 14;
+export { BROILER_LATE_SALE_AFTER_DAYS };
+/**
+ * Days on feed beyond the published feedlot market cycle after which a pen is
+ * flagged late: it has passed its finish window and the load prices with the
+ * shared feed-waste haircut.
+ */
+export const FEEDLOT_LATE_SALE_AFTER_DAYS = 14;
 
 /** Evasion marker carried from a movement permit into the sale gate. */
 export interface LivestockMovementEvasion {
@@ -144,15 +158,25 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
       )
       .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
       .with('TRACEABILITY_INCOMPLETE', () => 'manage_livestock action:inspect')
+      // A withdrawal is time-fenced: no action clears it, so the next useful
+      // step is reading the countdown and the gate code.
+      .with(
+        'WITHDRAWAL_ACTIVE',
+        'WITHDRAWAL_BLOCKED',
+        'COHORT_MIXED_WITHDRAWAL',
+        () => 'get_food_safety_status',
+      )
       .otherwise(() => 'manage_livestock action:inspect')
   );
 }
 
 // @lat: [[finance-night#Night finance internals#Settlement trust boundaries]]
 /**
- * One shared sale-pricing seam: every outlet prices a herd with the procedure
+ * One shared sale-pricing seam: every live-head outlet (sell, auction, cull,
+ * processor delivery and send_to_processing) prices a herd with the procedure
  * history the observation already publishes, so a complication docks and a
- * clean record earns the same bounded premium at every buyer.
+ * clean record earns the same bounded premium at every buyer. Product-lot
+ * sales settle from the processed lot's carried quality instead.
  */
 export function procedureAdjustedSaleCents(
   baseCentsPerHead: number,
@@ -288,6 +312,12 @@ export interface LivestockSaleGateInput {
   readonly currentTick: number;
   /** Optional per-animal scope for a subset sale. */
   readonly animalIds?: readonly string[];
+  /**
+   * Head the caller intends to ship, used to scope an untracked herd's arrival
+   * standstill to the newly-arrived head so the pre-existing cohort can still
+   * leave. Ignored when `animalIds` is supplied.
+   */
+  readonly headCount?: number;
   /** Live-animal outlets may sell an immature broiler at its current value. */
   readonly allowImmatureLiveSale?: boolean;
   /** Evasion marker returned by a movement permit (`permit.evasion`). */
@@ -477,12 +507,18 @@ function persistedZoneDistanceMiles(
 /**
  * A species with neither a catalogued cull product nor a default cull price
  * has no saleable live or carcass outlet; live sale, cull and auction must
- * refuse it instead of paying zero or book value (GD-10/GD-16).
+ * refuse it instead of paying zero or book value (GD-10/GD-16). A persisted
+ * `workingAnimal: true` flag is equally authoritative, so a hand-edited working
+ * animal cannot be sold through a species that would otherwise clear (GD-07).
  */
-export function workingAnimalNotSaleable(speciesId: string): boolean {
+export function workingAnimalNotSaleable(
+  speciesId: string,
+  workingAnimal = false,
+): boolean {
   return (
-    CULL_PRODUCT_BY_SPECIES[speciesId] === undefined &&
-    DEFAULT_CULL_PRICE_CENTS_PER_KG[speciesId] === undefined
+    workingAnimal ||
+    (CULL_PRODUCT_BY_SPECIES[speciesId] === undefined &&
+      DEFAULT_CULL_PRICE_CENTS_PER_KG[speciesId] === undefined)
   );
 }
 
@@ -496,7 +532,7 @@ export function livestockSaleGate(
   state: FarmState,
   input: LivestockSaleGateInput,
 ): LivestockSaleGateResult {
-  const { herd, ordinal, currentTick, animalIds } = input;
+  const { herd, ordinal, currentTick, animalIds, headCount } = input;
   const base = {
     state,
     evasionFineCents: 0,
@@ -513,7 +549,7 @@ export function livestockSaleGate(
       herd.speciesId,
       liveWeanedHead(herd),
     ),
-    weanedCalfProductId: weanedSaleProductId(herd.speciesId),
+    weanedCalfProductId: weanedSaleProductId(herd.speciesId, herd),
     navCents: weanedHerdNavCents(herd),
     procedureMultiplier: procedureSaleMultiplier(
       herd.procedures,
@@ -540,7 +576,7 @@ export function livestockSaleGate(
   // A working animal with no cull product has no lawful cash outlet: selling
   // or culling it would clear the head at zero proceeds and auctioning it would
   // price it off book value (GD-10/GD-16). Refuse before any head or cash write.
-  if (workingAnimalNotSaleable(herd.speciesId)) {
+  if (workingAnimalNotSaleable(herd.speciesId, herd.workingAnimal === true)) {
     return {
       ...base,
       allowed: false,
@@ -555,16 +591,38 @@ export function livestockSaleGate(
     herd.movements,
     ordinal,
     herd.purchaseOnFile,
+    animalIds,
   );
   if (arrival.blocked) {
-    return {
-      ...base,
-      allowed: false,
-      code: 'STANDSTILL_BLOCK',
-      reason: arrival.note,
-      enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
-      daysRemaining: arrival.daysRemaining,
-    };
+    // An untracked herd can still ship the pre-arrival cohort: the standstill
+    // only covers the head that arrived inside the window.
+    const blockedHead =
+      animalIds === undefined && headCount !== undefined
+        ? arrivalStandstillBlockedHead({
+            movements: herd.movements,
+            ...(herd.purchaseOnFile === undefined
+              ? {}
+              : { purchaseOnFile: herd.purchaseOnFile }),
+            herdHead: herd.head,
+            clockOrdinal: ordinal,
+          })
+        : herd.head;
+    const sellableHead = Math.max(0, herd.head - blockedHead);
+    const partialCohortSale =
+      animalIds === undefined &&
+      headCount !== undefined &&
+      blockedHead < herd.head &&
+      headCount <= sellableHead;
+    if (!partialCohortSale) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'STANDSTILL_BLOCK',
+        reason: arrival.note,
+        enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
+        daysRemaining: arrival.daysRemaining,
+      };
+    }
   }
   if (herdQuarantined(herd)) {
     return {
@@ -628,16 +686,14 @@ export function livestockSaleGate(
       daysRemaining: 0,
     };
   }
-  const activeZone =
-    herd.disease?.controlZoneMiles !== undefined &&
-    (herd.disease.daysRemaining ?? 0) > 0
-      ? herd
-      : state.livestock.find(
-          (candidate) =>
-            candidate.disease?.pathogen === 'high_path_ai' &&
-            candidate.disease.controlZoneMiles !== undefined &&
-            (candidate.disease.daysRemaining ?? 0) > 0,
-        );
+  const hasActiveRadius = (candidate: HerdState): boolean =>
+    candidate.disease !== undefined &&
+    (candidate.disease.controlZoneMiles !== undefined ||
+      candidate.disease.standstillRadiusMiles !== undefined) &&
+    (candidate.disease.daysRemaining ?? 0) > 0;
+  const activeZone = hasActiveRadius(herd)
+    ? herd
+    : state.livestock.find(hasActiveRadius);
   const radiusSource = activeZone ?? herd;
   const distanceMiles =
     input.distanceToInfectedPremisesMiles ??
@@ -703,18 +759,38 @@ export function livestockSaleGate(
   }
   if (
     distanceMiles === undefined &&
-    (activeZone !== undefined || farmZone !== undefined) &&
-    isAvianFlockSpecies(herd.speciesId)
+    (activeZone !== undefined || farmZone !== undefined)
   ) {
-    return {
-      ...base,
-      allowed: false,
-      code: 'CONTROL_ZONE_BLOCK',
-      reason: `herd ${herd.id} is a poultry flock in a reported HPAI control zone and premises distance cannot be resolved`,
-      enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
-      daysRemaining:
-        activeZone?.disease?.daysRemaining ?? farmZone?.daysRemaining ?? 0,
-    };
+    // A live zone radius applies to every species, not just poultry: when the
+    // premises distance cannot be resolved the gate fails closed rather than
+    // letting a non-avian herd sell straight through an active radius.
+    const daysRemaining =
+      activeZone?.disease?.daysRemaining ?? farmZone?.daysRemaining ?? 0;
+    const standstillRadius =
+      activeZone?.disease?.standstillRadiusMiles ??
+      farmZone?.standstillRadiusMiles;
+    if (standstillRadius !== undefined) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'STANDSTILL_BLOCK',
+        reason: `herd ${herd.id} is inside a ${standstillRadius}-mile standstill radius and premises distance cannot be resolved`,
+        enablingTool: livestockSaleEnablingTool('STANDSTILL_BLOCK'),
+        daysRemaining,
+      };
+    }
+    const controlRadius =
+      activeZone?.disease?.controlZoneMiles ?? farmZone?.controlZoneMiles;
+    if (controlRadius !== undefined) {
+      return {
+        ...base,
+        allowed: false,
+        code: 'CONTROL_ZONE_BLOCK',
+        reason: `herd ${herd.id} is in a reported HPAI control zone and premises distance cannot be resolved`,
+        enablingTool: livestockSaleEnablingTool('CONTROL_ZONE_BLOCK'),
+        daysRemaining,
+      };
+    }
   }
 
   const withdrawal = saleGateForHerd(
@@ -724,11 +800,19 @@ export function livestockSaleGate(
     animalIds,
   );
   if (!withdrawal.allowed) {
+    const reason =
+      withdrawal.code === 'DEADSTOCK_NOT_SALEABLE'
+        ? `herd ${herd.id} has dead stock that must be disposed of, not sold`
+        : withdrawal.code === 'ANIMAL_NOT_FOUND'
+          ? `herd ${herd.id} selection names animals not on the herd`
+          : withdrawal.code === 'QUARANTINE_BLOCK'
+            ? `herd ${herd.id} is under a disease quarantine`
+            : `herd ${herd.id} sale blocked by withdrawal gate`;
     return {
       ...base,
       allowed: false,
       code: withdrawal.code,
-      reason: `herd ${herd.id} sale blocked by withdrawal gate`,
+      reason,
       enablingTool: livestockSaleEnablingTool(withdrawal.code),
       daysRemaining: 0,
       withdrawalTicksRemaining: withdrawal.withdrawalTicksRemaining,
@@ -756,6 +840,21 @@ export function livestockSaleGate(
     };
   }
 
+  // Carcass state is the real deadstock truth: the SEIR detail tick drops dead
+  // per-head rows, so the sale must fail on the undisposed death movement too,
+  // not only on a residual `individuals` row.
+  const outstandingCarcasses = outstandingDisposalDeaths(herd).length;
+  if (outstandingCarcasses > 0) {
+    return {
+      ...base,
+      allowed: false,
+      code: 'DEADSTOCK_NOT_SALEABLE',
+      reason: `herd ${herd.id} has ${outstandingCarcasses} undisposed carcass(es) that must be disposed of, not sold`,
+      enablingTool: livestockSaleEnablingTool('DEADSTOCK_NOT_SALEABLE'),
+      daysRemaining: 0,
+    };
+  }
+
   const certificateId = certificateForHerd(herd, ordinal);
   if (certificateId === null) {
     return {
@@ -776,7 +875,7 @@ export function livestockSaleGate(
     readonly weightKgRemaining: number;
     readonly late: boolean;
   } | null = null;
-  if (herd.speciesId === 'broiler' && input.allowImmatureLiveSale !== true) {
+  if (herd.speciesId === 'broiler') {
     const marketWeightKg = COHORT_MARKET_WEIGHT_KG['broiler'] ?? 0;
     // Unweighed young stock must not default to market weight: age is the
     // persisted truth and the growth curve supplies the weight at that age.
@@ -787,7 +886,10 @@ export function livestockSaleGate(
       0,
       Math.round((marketWeightKg * 0.9 - weightKg) * 100) / 100,
     );
-    if (daysRemaining > 0 || weightKgRemaining > 0) {
+    if (
+      input.allowImmatureLiveSale !== true &&
+      (daysRemaining > 0 || weightKgRemaining > 0)
+    ) {
       return {
         ...base,
         allowed: false,
@@ -800,12 +902,46 @@ export function livestockSaleGate(
       };
     }
     maturity = {
-      daysRemaining: 0,
-      weightKgRemaining: 0,
+      daysRemaining,
+      weightKgRemaining,
       late:
         ageDays >
         (SPECIES_GROWTH_CURVES['broiler']?.daysToMarket ?? 63) +
           BROILER_LATE_SALE_AFTER_DAYS,
+    };
+  }
+  if (herd.speciesId === 'feedlot') {
+    // Feedlot finish runs from placement (weaning age) to the published
+    // market cycle. Holding a pen past the cycle plus the shared late window
+    // means the ration fed after finish was waste, so the load carries the
+    // same feed-waste haircut as a late broiler flock.
+    const placementAgeDays = FEEDLOT_PLACEMENT_AGE_DAYS;
+    const daysOnFeed = Math.max(
+      0,
+      (herd.daysSinceBirth ?? placementAgeDays) - placementAgeDays,
+    );
+    const marketDays = SPECIES_GROWTH_CURVES['feedlot']?.daysToMarket ?? 180;
+    maturity = {
+      daysRemaining: 0,
+      weightKgRemaining: 0,
+      late: daysOnFeed > marketDays + FEEDLOT_LATE_SALE_AFTER_DAYS,
+    };
+  }
+  if (herd.speciesId === 'swine' && (herd.sowHead ?? 0) === 0) {
+    // Finishing hogs held past the published market cycle or fed past 110% of
+    // market weight burn feed at the 3.0 FCR and take the shared feed-waste
+    // haircut. A breeding sow is culled on her own aged-sow ladder, not here.
+    const marketWeightKg = COHORT_MARKET_WEIGHT_KG['swine'] ?? 0;
+    const ageDays = herd.daysSinceBirth ?? 0;
+    const weightKg = herd.avgWeightKg ?? weightAtAgeKg('swine', ageDays);
+    const marketDays = SPECIES_GROWTH_CURVES['swine']?.daysToMarket ?? 183;
+    maturity = {
+      daysRemaining: 0,
+      weightKgRemaining: 0,
+      late:
+        (marketWeightKg > 0 &&
+          weightKg > marketWeightKg * SWINE_OVERWEIGHT_SALE_SHARE) ||
+        ageDays > marketDays + SWINE_LATE_SALE_AFTER_DAYS,
     };
   }
 

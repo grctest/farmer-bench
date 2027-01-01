@@ -60,6 +60,8 @@ describe('futures roll marks', () => {
       exitPriceCents: number;
       entryPriceCents: number;
       spreadCents: number;
+      spreadSettled: boolean;
+      unrealizedSpreadCents: number;
       feeCents: number;
       newPositionId: string;
     };
@@ -71,6 +73,8 @@ describe('futures roll marks', () => {
     expect(data.spreadCents).toBe(
       (expectedEntry - expectedExit) * position.quantityBu * direction,
     );
+    expect(data.spreadSettled).toBe(false);
+    expect(data.unrealizedSpreadCents).toBe(data.spreadCents);
     expect(data.feeCents).toBeGreaterThan(0);
     const newPosition = (rolled.state.market?.positions ?? []).find(
       (candidate) => candidate.id === data.newPositionId,
@@ -82,7 +86,7 @@ describe('futures roll marks', () => {
     assertLedgerBalanced(rolled.state.ledger);
   });
 
-  test('rolling to the same delivery day reports a zero spread', async () => {
+  test('rolling to the same or an earlier delivery day is rejected', async () => {
     const { market, position } = await shortPosition(30, 120);
     const run = await createRun({ seed: SEED });
     const state: FarmState = {
@@ -90,14 +94,14 @@ describe('futures roll marks', () => {
       market: { ...market, positions: [position] },
       clock: { ...run.state.clock, yearIndex: 0, day: 30 },
     };
-    const rolled = tool(advancedSystemsToolEntries, 'roll_futures').invoke(
-      state,
-      { positionId: position.id, deliveryDay: 120 },
-    );
-    expect(rolled.code).toBe('OK');
-    expect(Math.abs((rolled.data as { spreadCents: number }).spreadCents)).toBe(
-      0,
-    );
-    assertLedgerBalanced(rolled.state.ledger);
+    for (const deliveryDay of [120, 90]) {
+      const rolled = tool(advancedSystemsToolEntries, 'roll_futures').invoke(
+        state,
+        { positionId: position.id, deliveryDay },
+      );
+      expect(rolled.code).toBe('VALIDATION_ERROR');
+      expect(rolled.state.market?.positions).toHaveLength(1);
+      assertLedgerBalanced(rolled.state.ledger);
+    }
   });
 });

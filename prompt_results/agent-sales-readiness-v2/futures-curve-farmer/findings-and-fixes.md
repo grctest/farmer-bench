@@ -195,3 +195,108 @@ fixed-seed probe line.
 4. F-04 / F-05 / F-06 clarity and echo fixes.
 5. F-07 documentation-only.
 
+## Implementation status (2026-12-31)
+
+Every finding was re-derived against the current tree and resolved. All
+verification below was run locally after the changes; no golden/reference
+artifact was regenerated.
+
+### F-01 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry.ts#PER_TOOL_READ_ARG_EXTRA_KEYS`
+  (adds `get_futures_curve` → `deliveryDays`); `src/farmbench/tools/registry/quotes.ts#getFuturesCurve`
+  (uses caller day list and wraps delivery year once).
+- **Behavior:** `get_futures_curve` accepts `crop`, `cropId`/`crop_id` and an
+  explicit `deliveryDays` array; unknown arguments still fail closed.
+- **Evidence:** `tests/unit/engine/sales-readiness-futures-curve.test.ts` (F-01
+  cases, 2 pass); probe
+  `probes/probe-futures-curve-v2-short.seed1.ts` → `CURVE_SELECTED_DAYS` with
+  three rows.
+
+### F-02 — Medium — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/observe.ts` (new
+  `SalesFuturesCurve`, `futuresCurve` sales slice, `rollEnablingTool` on the
+  futures row); `src/farmbench/engine/observe-views.ts` (`futuresCurve` slice
+  with `enablingTool: 'get_futures_curve'`, open futures row
+  `enablingTool: 'close_position'` + `rollEnablingTool`, `hedge_futures`
+  priority opportunity); `src/farmbench/engine/observe-views-slices.ts`
+  (`marketPositions` and `futuresCurve` in `SALES_SLICE_FLOOR`, budget raised to
+  12,000 so the new decision slices fit).
+- **Behavior:** default observation now publishes the near/deferred term
+  structure, the open futures book with expiry fields, and
+  `hedge_futures` among the bounded opportunities.
+- **Evidence:** test F-02 case; probe `OBSERVATION` output; `p0-observation-exposure.test.ts`
+  updated to the new open-position contract (`close_position` /
+  `roll_futures`).
+
+### F-03 — Medium — Implemented and verified (Option B)
+
+- **Files/symbols changed:** `src/farmbench/engine/calibrated-finance.ts`
+  (`CONTRACT_FEE_BANDS.futuresExpiry`, `futuresExpiryFeeBps`);
+  `src/farmbench/engine/markets.ts` (`exchangeFeeCents` optional
+  `daysToExpiry`, new `futuresExchangeFeeCents`, `postExchangeFee` optional
+  `daysToExpiry`); `src/farmbench/tools/registry/markets.ts` (`buy_futures`,
+  `close_position` pass days-to-expiry); `src/farmbench/tools/registry/advanced-systems.ts`
+  (`roll_futures` passes days-to-expiry); `lat.md/events-markets.md` and
+  `lat.md/marketing-channels.md` updated to publish the expiry-aware futures
+  policy.
+- **Behavior:** near futures (≤90 days to expiry) pay the near 1 bp band,
+  deferred futures pay the deferred 2 bp band; both sides still post once via
+  the stable `onceKey` and balance. Options keep the flat `EXCHANGE_FEE_BPS`.
+- **Evidence:** test F-03 case; probe `BUY_NEAR` fee 235c vs `BUY_DEFERRED` fee
+  458c; `enh-futures-fees.test.ts` still passes.
+
+### F-04 — Low — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/advanced-systems.ts#rollFuturesTool`
+  (adds `spreadSettled: false` and `unrealizedSpreadCents`; rejects a roll whose
+  absolute expiry is not strictly later); stale same-day roll test replaced.
+- **Behavior:** a roll reports its spread as unrealized; same-day/backward rolls
+  return `VALIDATION_ERROR` and leave state untouched.
+- **Evidence:** `enh-futures-roll.test.ts` (2 pass, including the rejected roll
+  case); `sales-readiness-futures-curve.test.ts` F-04 cases; probe
+  `ROLL_FORWARD` output.
+
+### F-05 — Low — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`
+  (adds `entryPriceCents`/`entry_price_cents`/`exitPriceCents`/`exit_price_cents`);
+  `src/farmbench/tools/input-schema-fallbacks.ts` (futures price aliases admitted
+  only to be echoed); `src/farmbench/tools/registry/markets.ts` (`buy_futures`
+  and `close_position` echo supplied price aliases in `ignoredArgs`).
+- **Behavior:** `buy_futures` still settles at `futuresQuoteCents`, but reports
+  every supplied price alias (`priceCentsPerBu`, `entryPriceCents`, `priceCents`,
+  …) in `ignoredArgs`; `close_position` does the same.
+- **Evidence:** test F-05 case; probe `BUY_NEAR` → `ignoredArgs:
+  ["priceCentsPerBu","entryPriceCents"]`, `CLOSE_FORGED_PRICE` →
+  `ignoredArgs: ["priceCents"]`.
+
+### F-06 — Low — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/quotes.ts#getFuturesCurve`
+  (each row now carries `deliveryYearIndex`, `daysToExpiry`, `carryCentsPerBu`).
+- **Behavior:** a day-300 read of d30 reports `deliveryYearIndex: 1`,
+  `daysToExpiry: 95` and the same 468c quote the matching buy stores.
+- **Evidence:** test F-06 case; probe `CURVE_DAY_300` output; year-wrap probe
+  `CURVE_AT_DAY_300` output.
+
+### F-07 — Info — Documented compatibility constant (no code change)
+
+- **Status:** Retained as documented. `FUTURES_CONVERGENCE_DAYS` is explicitly a
+  published compatibility alias in `lat.md/events-markets.md` and
+  `src/farmbench/engine/markets.ts`; it is not a hidden dead seam.
+- **Evidence:** source trace; no caller expected.
+
+### Environment-limited checks
+
+- The original long seed-1 probe now stops at `advancePhaseFast` on unrelated
+  tree changes: `tick systems must supply an expected system set` (the probe
+  calls `endPhase` with a partial system set) and then a supply-shock invariant
+  failure during the fast clock advance. The new short probe drives the same
+  public dispatcher paths through the fixed stages without that advance.
+- `bunx tsc --noEmit` exceeded a 180 s timeout in this container and was killed;
+  no scoped type error was observed in the touched files by the runtime/test
+  checks.
+
+

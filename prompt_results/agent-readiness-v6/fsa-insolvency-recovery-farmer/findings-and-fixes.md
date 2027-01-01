@@ -157,3 +157,124 @@ optional `liquidationDay` argument to the tool schema or use the terminal day), 
 `advisoryOnly:true` and no `projected` marker; a terminal state with a settled marker does not change on
 repeated reads (deterministic hash).
 
+
+---
+
+# Implementation status
+
+Implemented and verified on 2026-12-31. Every finding below is **Implemented and verified**;
+no finding in scope was left blocked.
+
+## FSA-01 — Medium — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed.**
+- `src/farmbench/engine/scoring.ts#settleInsolvency` (new): engine writer that requires
+  `bankruptcyReason(state) !== null`, runs `terminalSettlementPayout`, posts the balanced
+  payout/debt-discharge entry through `postLedgerEntry` under the once-key
+  `insolvency-settlement:<year>:<day>`, clears the discharged operating-line/accrued-interest/term-loan
+  balances, stamps `finance.insolvencySettlement`, and calls `assertStateInvariants` on the result.
+  A second call returns the persisted settlement with no new posting.
+- `src/farmbench/engine/scoring.ts#bankruptcyReason`: returns `insolvency_settled` first once the
+  settlement marker exists, so a settled terminal state stays terminal and frozen.
+- `src/farmbench/engine/state/finance-state.ts#InsolvencySettlementRecord` + optional
+  `FinanceState.insolvencySettlement` marker.
+- `src/farmbench/tools/registry/finance.ts#settle_insolvency` (new finance tool, `order 36.6`):
+  executes `settleInsolvency`; returns `PRECONDITION_FAILED`/`NOT_INSOLVENT` on a solvent state and
+  `OK` with the persisted outcome on repeat calls.
+- `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked`: `settle_insolvency` stays
+  callable after termination (like `reflect`); every other mutation remains `BANKRUPT`.
+- `src/farmbench/season/attempt.ts#terminalSettlementPosting`/`#applyTerminalSettlement`:
+  read the persisted settlement marker so the attempt manifest and the engine cannot diverge and
+  replay cannot post a second payout.
+
+**Tests / evidence.**
+- `tests/unit/engine/fsa-insolvency-recovery.test.ts`:
+  - `FSA-01 terminal insolvency settlement > settling a terminal state posts once, discharges debt and stamps a marker`
+  - `... > settling clears the discharged operating debt and keeps the ledger balanced`
+  - `... > the tool rejects a solvent state and is idempotent through the dispatcher`
+  - `... > attempt terminal posting defers to the engine settlement`
+- `tests/unit/runner/bankruptcy-gate.test.ts` (stale fixture fixed to a state that satisfies
+  `assertFinance`; read-tool assertions unchanged).
+
+**Intentional behaviour change.** A terminal state remains terminal via the persisted
+`insolvency_settled` reason even after discharged debt is cleared. The previously
+`get_insolvency_status.payoutCents` projection moved to `projectedPayoutCents`; `payoutCents` is
+the posted payout only.
+
+## FSA-02 — Medium — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed.**
+- `src/farmbench/engine/scoring.ts#terminalSettlementPayout`: the recovery map now mirrors every
+  bucket `navAssetTotalCents` sums (`structures`/`apiary`/`weanedHeadPremium` in `equipment`,
+  `flower`/`environmentalQuality`/`npcCapacityAdjustmentCents`/`certificationNavCents` in
+  `inventory`), clamps negative buckets to zero, and throws a `TypeError` if the mirrored buckets
+  no longer sum to `navAssetTotalCents`.
+
+**Tests / evidence.**
+- `tests/unit/engine/fsa-insolvency-recovery.test.ts`:
+  - `FSA-02 liquidation recovery covers every NAV asset bucket > structures are offered to creditors and no payout escapes unpaid debt`
+  - `... > recovery never double counts when debt is smaller than the asset base`
+- `tests/unit/engine/terminal-settlement-wiring.test.ts` unchanged and passing.
+
+**Intentional behaviour change.** Forced recovery now includes structures, apiary, weaned-head
+premium and the environmental/traceability adjustments; `payoutCents` is 0 while remaining debt > 0.
+
+## FSA-03 — Low — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed.**
+- `src/farmbench/tools/registry/finance.ts#get_insolvency_status`: explicit closed
+  `inputSchema: { type: 'object', additionalProperties: false, properties: {} }`.
+- `src/farmbench/tools/registry.ts`: `TOOL_REGISTRY` and `exportToolSchemas` no longer wrap or
+  advertise `dry_run` on read-only tools (`isReadTool`), matching the validation schema.
+
+**Tests / evidence.**
+- `tests/unit/engine/fsa-insolvency-recovery.test.ts`:
+  - `FSA-03 get_insolvency_status schema > advertises an empty closed schema with no dry_run`
+  - `... > rejects unrelated arguments through the dispatcher`
+- Provider-tool-set changes captured by snapshot comparison: only `settle_insolvency` added
+  (plus unrelated pre-existing registry drift); read tools lose the spurious `dry_run`.
+
+## FSA-04 — Low — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed.**
+- `src/farmbench/tools/registry/finance.ts#get_fsa_payment`: explicit closed `inputSchema`
+  declaring the calculator keys (`baseAcres`, `paymentRateCentsPerAcre`, `enrolled`) and the
+  ARC/PLC keys (`programId`/`program_id`/`program`, `crop`/`cropId`/`crop_id`/`commodity`,
+  `spotCheck`, `yearIndex`/`year`).
+
+**Tests / evidence.**
+- `tests/unit/engine/fsa-insolvency-recovery.test.ts`:
+  - `FSA-04 get_fsa_payment calculator schema > accepts calculator and ARC/PLC keys and rejects unknown keys`
+
+## FSA-05 — Low — Implemented and verified
+
+**Status:** Implemented and verified.
+
+**Files and symbols changed.**
+- `src/farmbench/tools/registry/finance.ts#get_insolvency_status`: returns `settled`,
+  `settlementReason`, `projected`, `projectedPayoutCents`, `liquidationDay` and
+  `liquidationWindowOpen`; `payoutCents` is the posted payout only; `reason` remains the
+  bankruptcy reason for backwards compatibility.
+
+**Tests / evidence.**
+- `tests/unit/engine/fsa-insolvency-recovery.test.ts`:
+  - `FSA-05 settlement readout marks projections vs posted settlements > settled flips from false projection to true after settlement`
+- `tests/unit/tools/bankruptcy-terminal-freeze.test.ts` and
+  `tests/unit/engine/nav-liquidation-sales.test.ts` updated to the corrected projection contract.
+
+## Documentation
+
+- `lat.md/information-programs.md#Insolvency and support`,
+  `lat.md/finance.md#Obligations, tax, and bankruptcy` and
+  `lat.md/scoring.md#Optional NAV buckets and settlement posting` updated for `settleInsolvency`,
+  the full-asset recovery, the `insolvency_settled` reason and the projection readout.
+- `docs/reference/tools/*.json` was not regenerated (stale reference artifact, documented rather
+  than regenerated per scope rules; it was already modified in the working tree before this pass).

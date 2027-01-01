@@ -7,20 +7,27 @@ Executed 2026-12-29 with `--seed 1` through the deterministic dispatcher path
 
 ## Verdict
 
-**Pass with one design gap** — a hard SIGKILL in the middle of a Night pass
-neither double-posts nor loses the pass, the recovered chain verifies, and a
-fresh seed-1 run reproduces the recovered state byte-for-byte. However the
-durability mechanism is **deterministic re-tick from the last committed
-snapshot**, not a write-ahead journal: no journal entry is written before the
-Night pass mutates state.
+**Implemented and verified — all five prompt requirements now pass.** The
+original 2026-12-29 audit (evidence below) found one design gap: durability
+relied on deterministic re-tick with no write-ahead journal. That gap was
+closed on 2026-12-30: the Night/phase pass now writes a `phase_journal`
+marker before mutating state (`advanceSessionPhase`), the commit settles it in
+the same transaction, `replay --resume` surfaces interrupted passes, snapshot
+dedupe is a unique-index `ON CONFLICT` insert, and `truncateRunAfter` restores
+checkpoint watermarks. A hard SIGKILL in the middle of a Night pass neither
+double-posts nor loses the pass, the recovered chain verifies, and a fresh
+seed-1 run reproduces the recovered state byte-for-byte.
 
 | # | Prompt requirement | Result | Evidence |
 |---|---|---|---|
-| 1 | Journal exists before Night mutates state | **Fail (gap)** | no journal table/row exists; see [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) |
+| 1 | Journal exists before Night mutates state | **Pass (implemented)** | `phase_journal` (migration v12) written before `endPhase`; see [01-atomic-commit-and-wal.md](01-atomic-commit-and-wal.md) and `findings-and-fixes.md` F1 |
 | 2 | Exactly-once posting on replay | **Pass** | 19 postings, unique, identical to clean run; see [02-replay-and-exactly-once.md](02-replay-and-exactly-once.md) |
 | 3 | No lost pass | **Pass** | 16 postings + Night effects present after resume; hash equals clean run |
 | 4 | Chain validity after recovery | **Pass** | 5 snapshots revalidated, manifest + archive verify, tamper rejected with `STATE_HASH_MISMATCH` / `ROW_HASH_MISMATCH` |
 | 5 | Replay determinism | **Pass** | resumed = clean = fresh = `23f7d9e4…` |
+
+Implementation evidence lives in `findings-and-fixes.md#Implementation status`
+and `tests/unit/persistence/phase-journal-replay.test.ts`.
 
 ## Interruption points exercised
 

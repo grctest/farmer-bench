@@ -2,7 +2,7 @@
 
 Audit of `prompts/extra-prompts/spatial/10-zone-observability-settlement-farmer.md` under `realism_v1`, seed 1. Re-derived from current source and fixed-seed probes on 2026-12-29.
 
-Evidence classes: `runtime-probed` (seed-1 probes in `probes/`), `source-verified` (current-tree caller chains), `lat-doc` (contract from `lat.md/`). No engine source, tests, catalogs, config or `lat.md` files were modified.
+Evidence classes: `runtime-probed` (seed-1 probes in `probes/`), `source-verified` (current-tree caller chains), `lat-doc` (contract from `lat.md/`). The fixes described below are implemented in the current tree; the `Implementation status` section records the files, symbols, regression tests and re-run probe evidence. No `lat.md` or catalog files were modified.
 
 ## F-01 — High — All-ineligible whole-field plant still books an order and charges seed
 
@@ -52,4 +52,25 @@ Evidence classes: `runtime-probed` (seed-1 probes in `probes/`), `source-verifie
 - `planPlantFanout` / `planHarvestFanout` cover all requested zones with no duplicates (`zone-fanout.ts#planPlantFanout`/`#planHarvestFanout`, probe-02).
 - `plantZone`, `advanceAllZones`, `harvestZone`, `applyZoneCompletion` all have live callers: `crop-zone-commit.ts` (plant/harvest), `agronomy.ts:2156` (advance), `scheduler/index.ts:1162` (completion), `registry-work-order-planting.ts:2007` and `registry-work-order-harvest.ts:585` (fanout).
 - Per-zone commit is idempotent through `committedZones`; re-commit and repeated harvest produce no extra lots (probe-04).
+
+## Implementation status
+
+Status of every finding in the current tree, re-verified after implementation with seed-1 probes and the regression tests in `tests/unit/runner/zone-tools.test.ts` (`describe('zone fan-out empty eligibility and persisted skip notice')`).
+
+| Finding | Severity | Status | Files / symbols | Evidence |
+|---|---|---|---|---|
+| F-01 — all-ineligible whole-field plant booked an order and charged seed | High | Fixed | `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder`: when `plantable.length === 0` it returns `FIELD_OCCUPIED` (or the first blocked code) with `zoneResults` before `createOperationWorkOrder` / `consumeSeedInventoryForPlantOrder`; the partial-booking path now uses `bookedIds = plantable` | `probes/probe-05-empty-eligibility.seed1.out`: `allZonesOccupiedPlant.code = "FIELD_OCCUPIED"`, `booked = null`, `seedBefore = seedAfter = 2680000`, no stand change; regression test `all-occupied whole-field plant refuses without booking an order or consuming seed` passes |
+| F-02 — all-ineligible whole-field harvest booked an active order | Medium | Fixed | `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder`: `harvestable.length === 0` returns the first blocked code (`ZONE_NOT_MATURE` / `NO_CROP`) with `zoneResults` and `enablingTool: 'get_zone_detail'` before booking; `bookedIds = harvestable` | `probes/probe-05-empty-eligibility.seed1.out`: `allZonesFallowHarvest.code = "ZONE_NOT_MATURE"`, `booked = null`; regression test `all-fallow whole-field harvest refuses without booking an order` passes |
+| F-03 — skipped-zone notice only in response | Medium | Fixed | `src/farmbench/engine/zone-fanout.ts#appendMixedFieldNotice` appends a deterministic-id (`NOTICE-MIXED-FIELD-<VERB>-<field>-<year>-<day>-<phase>`) `MIXED_FIELD_USE_ZONE_TOOL` notice to `state.notices` with `enablingTool: 'get_zone_detail'`; called from `registry-work-order-planting.ts#createZonedPlantingWorkOrder` and `registry-work-order-harvest.ts#createZonedHarvestWorkOrder` (harvest also records per-zone skips via `crop-zone-commit.ts#recordZoneHarvestSkip`) | `probes/probe-02-fanout-mixed-notice.seed1.out`: `mixedNoticePersistedInState: true`, `mixedNoticeVisibleFromGetNotices: true`; `probes/verify-impl-mixed-notice-observability.seed1.out` shows the persisted notice; regression test `mixed-field whole-field plant persists MIXED_FIELD_USE_ZONE_TOOL to get_notices` passes |
+| F-04 — per-zone progress / stand state not exposed | Medium | Fixed | `src/farmbench/tools/registry/observability.ts`: `get_field_status` zone rows and `get_zone_detail` now publish `standStatus`, `plantingDay`, `plantingYear`, `gddAccrued`, `gddTarget`, `cumulativeQuality` (null-safe when the zone has no stand) | `probes/probe-01-orientation.seed1.out` zone keys include `standStatus/gddAccrued/gddTarget/cumulativeQuality/plantingDay/plantingYear`; `probes/verify-impl-mixed-notice-observability.seed1.out` shows live values (`standStatus: 'active'`, `plantingDay: 120`, `gddAccrued: 3`, `gddTarget: 1425`); regression test `per-zone reads expose standStatus, planting day and GDD progress` passes |
+| F-05 — `include_zones` rejected by schema | Low | Fixed | `src/farmbench/tools/input-schema-fallbacks.ts` publishes `include_zones` (and the handler reads `include_zones ?? includeZones`) | `probes/probe-01-orientation.seed1.out`: `codeWithIncludeZonesFlag: "OK"`, `includeZonesFlagOk: true`, `includeZonesFlagZones: 2`; the per-zone read regression test calls `get_field_status` with `include_zones: true` and expects `OK` |
+
+Regression tests added/updated in `tests/unit/runner/zone-tools.test.ts`:
+
+- `all-occupied whole-field plant refuses without booking an order or consuming seed` (F-01)
+- `all-fallow whole-field harvest refuses without booking an order` (F-02)
+- `mixed-field whole-field plant persists MIXED_FIELD_USE_ZONE_TOOL to get_notices` (F-03)
+- `per-zone reads expose standStatus, planting day and GDD progress` (F-04 and F-05)
+
+Verification commands and results are in [verification.md](verification.md). No golden/reference artifacts were regenerated.
 

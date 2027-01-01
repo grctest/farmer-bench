@@ -48,3 +48,9 @@
 | Terminal ledger/inventory/NAV/invariants | Source-verified | `computeNav`/`scoreFarmRun`, `assertStateInvariants` (`elevator settlements`, inventory, ledger balance); not re-run. |
 | Economic viability | Not verifiable | No fixed-seed dispatcher probe; no terminal ledger to read. |
 | Repeatable | Source-verified | Monotonic ids, replay key, per-day partial key; second load path exists. |
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All technical defects affecting the loop (EM-01..EM-12) are fixed and unit-test-verified, so technical support is now **fully functional**. Persona economics remain **not verifiable** (no 365-day fixed-seed run).

@@ -4,7 +4,33 @@ Agent-readiness v6 audit of `prompts/scenario-prompts/74-movement-certificate-fa
 re-derived from current `src/` and current `lat.md/` on 2026-12-29. No runtime
 public-dispatcher probe was run.
 
-## Overall verdict
+## Current verdict (post-remediation, 2026-12-31)
+
+**Fully functional** (source-verified and covered by targeted regression tests;
+no fixed-seed 365-day dispatcher probe was run).
+
+| Axis | Result | Evidence class |
+|---|---|---|
+| Technical support | Fully functional: the movement-permit loop (purchase → 6-day arrival standstill → movement certificate → sale) is exposed, state-derived, gate-parity checked and observable; movement chain-audit evidence persists, non-crop chain duties complete from persisted state, quarantine/zone geography blocks the permit, the standstill read includes arrival/quarantine, the bounded ledger retains the newest certificate, and the annual movement audit samples persisted movement records | `source-verified`, `regression-tested` |
+| Economic result | Not re-probed. Source-derived: a movement certificate costs no cash and no ledger entry; economic viability over a fixed-seed 365-day season was not measured | `source-derived arithmetic` (not `runtime-probed`) |
+
+All findings MC-1..MC-13 are implemented and verified. Regression coverage lives
+in `tests/unit/agent-readiness-v6-movement-certificate-farmer.test.ts` (20
+passing tests); exact commands and results are in
+[verification.md](verification.md). Per-finding implementation detail is in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+| Finding | Status |
+|---|---|
+| MC-1, MC-2, MC-3, MC-7, MC-11 (aliases) | Implemented in current source; regression tests added |
+| MC-4, MC-6, MC-8, MC-11 (observation) | Implemented and regression-tested |
+| MC-5, MC-10, MC-12, MC-13 | Implemented and regression-tested |
+| MC-9 | lat.md corrected; `lat check` reports no error for the edited file |
+
+The original 2026-12-29 audit evidence is preserved below as a pre-remediation
+snapshot.
+
+## Pre-remediation audit snapshot (2026-12-29)
 
 **Partially functional** (source-verified).
 
@@ -37,7 +63,7 @@ proof that a dispatcher path succeeds end-to-end.
 - `runtime-probed` — none in this pass.
 - `historical` — prior audit reports were used only as leads, never as proof.
 
-## Findings summary
+## Findings summary (pre-remediation snapshot)
 
 | ID | Severity | Finding |
 |---|---|---|

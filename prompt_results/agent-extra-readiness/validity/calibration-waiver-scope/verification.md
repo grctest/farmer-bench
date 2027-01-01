@@ -49,3 +49,22 @@ Re-verified on 2026-12-29 against the current `src/`, `scripts/` and `lat.md/` t
 - Runtime probes: 6; contradictory results: 0.
 - Scope-enforcement defects found: 0 (the guard works).
 - Exposure/operability findings: 1 High, 2 Medium, 3 Low (see `findings-and-fixes.md`).
+
+## Post-implementation verification (2027-01-01)
+
+The 2026-12-29 runtime probes above are the original audit evidence; the commands below were run against the fixed tree.
+
+| Command | Result |
+|---|---|
+| `bun run scripts/calibration-report.ts --report-only` | exit 0; `status: blocked`, `agreement: both-blocked`, `reviewAsOf: 2027-01-01`, `reviewFileIntegrity.verified: true`; blockers include both missing observations and all 6 unreviewed documented deviations; accepted `soil-ph-optimum`, `soybean-planting-loss-late`; rejected 6 |
+| `bun run scripts/calibration-review.ts --list` | exit 0; `integrity.verified: true`, content hash `2a9ca107bab9b00d105278cc560df7a4b02fa655169f47f8b233c6c1d22e61cd`, 5 reviews |
+| `bun test tests/unit/validity/calibration-waiver-scope.test.ts` | 6 pass, 0 fail |
+| `bun test tests/unit/validity/calibration.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "V8"` | 2 pass, 0 fail |
+| `bun test tests/unit/validity/recompute.test.ts` | all calibration/waiver tests pass; one unrelated nightly-harness test timed out after 120 s in this environment |
+| `bun run /tmp/probe-calib-tool.ts` | `get_calibration_bands` → `OK`; returns bands, reviews, scope rules, blockers |
+| `FARMBENCH_DATA_DIR=/tmp/fb-data bun run farmbench run --seed 1 --driver noop_loop --horizon-days 1 --execution-path dispatcher` | exit 0; output keys include `calibration` (total 98, pass 88, documented 8, missing 2, gate blocked, accepted `soil-ph-optimum`/`soybean-planting-loss-late`, 6 rejected) |
+| `bunx biome check <touched files>` | 0 errors (formatting applied with `--write`); only pre-existing warnings |
+| `bunx lat check` | ran to completion; the 6 calibration-report symbol links broken by the move were restored by re-export wrappers in `scripts/calibration-report.ts` (re-checked by symbol existence). Repo-wide lat check still reports pre-existing errors in unrelated docs/tests. |
+
+Not re-run (environment/time): the full fixed-seed 365-day season (~29 minutes in the original audit) and `bun run golden:update` / reference regeneration (forbidden; hashes are unchanged because the scored result object was not modified).

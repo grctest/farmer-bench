@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { createCropStand } from '../../../src/farmbench/engine/phenology.ts';
 import {
   buildGridRefForField,
@@ -11,13 +12,19 @@ import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/i
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
   applyGridTickToState,
+  createGridWorld,
   GRID_DAY_CLOSE_SAMPLES,
   gridEntryFor,
+  lastGridTickStats,
   resetGridTickStore,
 } from '../../../src/farmbench/engine/spatial/grid-tick.ts';
 import { QUALITY_CHANNELS } from '../../../src/farmbench/engine/spatial/layers.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 
 // @lat: [[unit-engine#Engine unit tests#grid-day-close-receipt]]
 const catalog = await loadCatalogBundle();
@@ -86,7 +93,9 @@ beforeEach(() => {
 describe('Night close receipt', () => {
   test('publishes six channel means and a bounded cell sample', () => {
     const state = realismState('F-RECEIPT');
-    runTick(state, tickSystems(), { seed: SEED });
+    runTick(state, tickSystems(), { seed: SEED }, undefined, {
+      allowPartialSystems: true,
+    });
     const entry = gridEntryFor(SEED, 'F-RECEIPT');
     if (entry === undefined) throw new Error('grid never allocated');
     entry.dirty.markAll();
@@ -125,7 +134,9 @@ describe('Night close receipt', () => {
       ...base,
       fields: [{ ...field, cropStand: { ...field.cropStand, baseTempC: 100 } }],
     };
-    runTick(state, tickSystems(), { seed: SEED });
+    runTick(state, tickSystems(), { seed: SEED }, undefined, {
+      allowPartialSystems: true,
+    });
     const entry = gridEntryFor(SEED, 'F-ZERO-GDD');
     if (entry === undefined) throw new Error('grid never allocated');
     entry.dirty.markAll();
@@ -142,5 +153,115 @@ describe('Night close receipt', () => {
       expect(cell.channels['thermal']).toBeLessThanOrEqual(1);
       expect(Number.isFinite(cell.qDay)).toBe(true);
     }
+  });
+
+  test('day-close receipt carries per-zone channel means', () => {
+    const state = realismState('F-ZONE-CHANNELS');
+    const entry = (() => {
+      const world = createGridWorld();
+      const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
+      applyGridTickToState(state, SEED, night, { world });
+      return gridEntryFor(SEED, 'F-ZONE-CHANNELS', world);
+    })();
+    const receipt = entry?.lastDayClose ?? null;
+    if (receipt === null) throw new Error('no receipt after the Night close');
+    const zoneChannels = receipt.channelsByZone?.['Z-01'];
+    if (zoneChannels === undefined)
+      throw new Error('missing zone channel means');
+    expect(Object.keys(zoneChannels)).toEqual([...QUALITY_CHANNELS]);
+    for (const channel of QUALITY_CHANNELS) {
+      const value = zoneChannels[channel] ?? Number.NaN;
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+  });
+
+  test('tick stats carry the last Night-closed day per world', () => {
+    const world = createGridWorld();
+    const state = realismState('F-CLOSED-AT');
+    const night = { yearIndex: 0, day: 1, phase: 'night' as const, ticks: 3 };
+    applyGridTickToState(state, SEED, night, { world });
+    const stats = lastGridTickStats(world);
+    expect(stats.length).toBe(1);
+    expect(stats[0]?.lastNightClosed).toEqual({ yearIndex: 0, day: 1 });
+  });
+
+  test('get_grid_status and get_field_status publish the day-close receipt', async () => {
+    const fieldId = 'F-TOOL-RECEIPT';
+    // Day 1 is cold enough that corn carries no GDD, so the Night close uses
+    // the unweighted thermal fallback through the public tool surface.
+    const state = realismState(fieldId);
+    const session = createSession(await createRun({ seed: SEED, catalog }));
+    const world = session.gridWorld;
+    const morning = applyGridTickToState(
+      state,
+      SEED,
+      { yearIndex: 0, day: 1, phase: 'morning', ticks: 0 },
+      { world },
+    );
+    const night = applyGridTickToState(
+      morning,
+      SEED,
+      { yearIndex: 0, day: 1, phase: 'night', ticks: 3 },
+      { world },
+    );
+    session.run = { ...session.run, state: night };
+    const gridResult = await invokeTool(session, 'get_grid_status', {
+      fieldId,
+    });
+    expect(gridResult.code).toBe('OK');
+    const grids =
+      (gridResult.data as { grids?: Array<Record<string, unknown>> }).grids ??
+      [];
+    const liveGrid = grids[0]?.['liveGrid'] as
+      | {
+          readonly dayClose?: {
+            readonly cellsClosed?: number;
+            readonly zeroGdd?: boolean;
+            readonly thermalFallbackCells?: number;
+            readonly gddWeight?: number;
+            readonly channels?: readonly { readonly id: string }[];
+          } | null;
+          readonly qualityByZone?: Record<
+            string,
+            { readonly channels?: Record<string, number> | null }
+          >;
+        }
+      | null
+      | undefined;
+    expect(liveGrid?.dayClose?.zeroGdd).toBe(true);
+    expect(liveGrid?.dayClose?.gddWeight).toBe(0);
+    expect(liveGrid?.dayClose?.cellsClosed).toBeGreaterThan(0);
+    expect(liveGrid?.dayClose?.thermalFallbackCells).toBe(
+      liveGrid?.dayClose?.cellsClosed,
+    );
+    expect(liveGrid?.dayClose?.channels?.map((channel) => channel.id)).toEqual([
+      ...QUALITY_CHANNELS,
+    ]);
+    const zoneChannels = liveGrid?.qualityByZone?.['Z-01']?.channels;
+    if (zoneChannels === undefined || zoneChannels === null) {
+      throw new Error('missing per-zone channel means on the grid tool');
+    }
+    expect(Object.keys(zoneChannels)).toEqual([...QUALITY_CHANNELS]);
+
+    const fieldResult = await invokeTool(session, 'get_field_status', {
+      fieldId,
+    });
+    expect(fieldResult.code).toBe('OK');
+    const fieldRows =
+      (fieldResult.data as { fields?: Array<Record<string, unknown>> })
+        .fields ?? [];
+    const spatial = fieldRows[0]?.['spatial'] as
+      | {
+          readonly dayClose?: {
+            readonly zeroGdd?: boolean;
+            readonly thermalFallbackCells?: number;
+          } | null;
+          readonly nutrientQByZone?: Record<string, number> | null;
+        }
+      | undefined;
+    expect(spatial?.dayClose?.zeroGdd).toBe(true);
+    expect(spatial?.dayClose?.thermalFallbackCells).toBeGreaterThan(0);
+    expect(spatial?.nutrientQByZone?.['Z-01']).toBeDefined();
   });
 });

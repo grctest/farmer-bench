@@ -139,3 +139,32 @@ None found in the audited scope.
 | Hazard helpers have no live tick caller | `feedHazardTrigger` is called by `feedHazardLotNotice` (used in `advanceHerdForTick`); `assessFeedHazard` is called in the feed handler; `feedHazardHealthFactor` is called in `advanceHerdForTick` (line ~1467) | **Refuted** |
 | MN-01 fully resolved | `attributionCapped`/`attributionCapHead` are published by the sale gate but the cap still produces detail-tier-dependent outcomes, no group withdrawal is persisted for the uncapped head, and the disclosure is dropped from the action response | **Still open** (F-02) |
 
+
+## Implementation status (2026-12-31)
+
+All findings from F-01 to F-08 are implemented and verified with targeted tests. No finding is left as follow-up.
+
+| Id | Severity | Status | Files & symbols changed | Evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry/w3-read-tools.ts#assessCopperRiskTool` (explicit `inputSchema` with `herdId`/`herd_id`, `productId`/`product_id`, `quantityKg`/`quantity_kg`); `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS` (`assess_copper_risk` required alternatives) | `validateToolArgs(assess_copper_risk, {herdId, productId, quantityKg})` → `ok:true`; missing quantity → rejected; sheep dry-run returns `assessment.poisoned:true` and leaves state reference unchanged. New test `tests/unit/agent-readiness-v6-mineral-copper-safety-farmer.test.ts` F-01. | `assess_copper_risk` now advertises and requires the quantity it already validated. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning` (capped branch appends a herd-level `TreatmentRecord` without `animalIds`, reconciles `head` to the marked dead set, returns `attributionCapped`/`attributionDisclosure`); `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` returns `attributionCapped`, `attributionCapHead`, `attributionDisclosure`; `src/farmbench/engine/state/invariants-livestock.ts` requires a state-backed group withdrawal when `copperAttributionCapped` is true; `lat.md/livestock-systems.md` updated | New test F-02: 101-head flock → `WITHDRAWAL_BLOCKED` during 28 days, disclosure `{capHead:100, affectedHead:1}`, `head === active`, `active + dead === 101`; 100-head flock uncapped and clears. Updated stale `tests/unit/engine/chunk-t6-copper.test.ts` 101-head contract from `COHORT_MIXED_WITHDRAWAL` to `WITHDRAWAL_BLOCKED`. | A >100-head dose now blocks the whole flock with one shared group withdrawal instead of letting uncapped or clean animals sell during withdrawal. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts#herdWithdrawalTicks` now delegates to `herdWithdrawalTicksRemaining` (per-head stamps included); `src/farmbench/tools/registry/w3-read-tools.ts` `get_food_safety_status` publishes the same per-head-aware `ticksRemaining` | New test F-03: individual-detail copper dose → `get_herd_status`/`get_food_safety_status`/observation all publish the same active countdown; untreated flock inactive. | Herd-level withdrawal reads now agree with the authoritative sale gate. |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts#applyNightlyCopperDose` returns `vetCostCents` and the settled `doseKey` (the inventory reserve debit is retained); `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` posts one once-keyed `veterinary` debit / `cash` credit per dose stamp | New test F-04: one Night settles one dose, `minerals.inventoryKg` decreases, `veterinary` debits rise; a second Night does not double-bill. | The Night copper dose now has the same accounting as the minerals handler. |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/livestock-nutrition.ts#applyCopperPoisoning` already appends a collision-free id suffix; `src/farmbench/engine/state/invariants-livestock.ts#assertHerdTreatments` already rejects duplicate treatment ids | New test F-05: two same-tick group doses produce two distinct treatment ids; CN-M duplicate-id invariant test remains green. | None beyond the fixed contract. |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/livestock-cohorts.ts#animalWithdrawalUntilTick` (`(day - 1) * 4` convention, `withdrawalUntilTick` primary) | New test F-06: day-1 dose blocks at tick 111 and clears at 112 on both group and per-head paths. | None (already corrected in source; regression pinned). |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts#mineralsFollowup` posts `feed` debit / `inventory` credit for the debited lot value on both the copper and ordinary supplement paths | New test F-07: dosing raises `feed` debits and `inventory` credits; invalid lot leaves the ledger untouched. | Ledger inventory now tracks the state inventory lot consumed for minerals. |
+| F-08 | Low | Implemented and verified | `src/farmbench/tools/registry.ts#fallbackInputSchema` generated schema already advertises `allowHazard`, `allowIncompleteRation`, `rationPolicy`, `ration_policy` | New test F-08: `validateToolArgs(manage_livestock, {action:'feed', ..., allowHazard:true, allowIncompleteRation:true, rationPolicy:'strict'})` → `ok:true`. | None (already fixed in source; regression pinned). |
+
+### Commands run
+
+- `bun test tests/unit/agent-readiness-v6-mineral-copper-safety-farmer.test.ts` (12 pass, 0 fail)
+- `bun test tests/unit/engine/chunk-t6-copper.test.ts` (9 pass, 0 fail)
+- `bun test tests/unit/engine/copper-herd-projection.test.ts` (3 pass, 0 fail)
+- `bun test tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` (23 pass, 0 fail)
+- `bun test tests/unit/w3-read-tools.test.ts` (11 pass, 0 fail)
+- `bun test tests/unit/entity-readiness/animals-sheep.test.ts` (35 pass, 0 fail)
+- `bunx biome check` on all touched source/test files (0 errors; pre-existing warnings only)
+
+### Unrelated blocker observed
+
+- `bun test tests/sale-lineage.test.ts` fails at module init with `ReferenceError: Cannot access 'communityToolEntries' before initialization` (`src/farmbench/tools/registry.ts:201`). This reproduces when importing `src/farmbench/tools/registry/community.ts` alone and is caused by a cycle outside this report's scope; it is not caused by the F-01..F-08 changes (the touched files do not introduce the cycle and the new report test passes including the capped-attribution case).

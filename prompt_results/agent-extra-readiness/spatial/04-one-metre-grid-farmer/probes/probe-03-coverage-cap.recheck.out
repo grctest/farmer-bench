@@ -1,0 +1,298 @@
+{
+  "seed": "1",
+  "WORK_ORDER_MASK_CELL_CAP": 100000,
+  "field": {
+    "id": "F-001",
+    "acres": 40,
+    "widthM": 200,
+    "lengthM": 809,
+    "cellsAt1m": 161800
+  },
+  "cases": [
+    {
+      "label": "whole-field-1m",
+      "cellMArg": 1,
+      "zonesArg": [
+        "Z-01",
+        "Z-02"
+      ],
+      "configureCode": "OK",
+      "startCode": "OK",
+      "activateCode": "OK",
+      "orderId": "WO-001",
+      "orderCellM": 1,
+      "gridAtCreateCells": null,
+      "gridAtCreateIsNull": true,
+      "finalStatus": "paused_operator",
+      "finalProgressPct": 72.0517101939551,
+      "finalMaskDetail": "cell-cap",
+      "finalDoneRuns": 2,
+      "finalDoneAcres": 28.82068407758204,
+      "coverageNote": {
+        "mapState": "simplified",
+        "reason": "cell-cap",
+        "capValue": 100000
+      },
+      "observationCoverageNote": {
+        "mapState": "simplified",
+        "reason": "cell-cap",
+        "capValue": 100000
+      },
+      "fallbackNoticeCount": 1,
+      "fallbackNoticeSample": "[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (cell-cap 100000 exceeded (161800 cells); permille bands max 100)",
+      "observationNoticeHasFallback": true,
+      "phaseTrace": [
+        {
+          "step": 0,
+          "code": "OK",
+          "day": 1,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "cell-cap",
+          "doneRuns": 2
+        },
+        {
+          "step": 1,
+          "code": "OK",
+          "day": 1,
+          "phase": "evening",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "cell-cap",
+          "doneRuns": 2
+        },
+        {
+          "step": 2,
+          "code": "OK",
+          "day": 2,
+          "phase": "morning",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "cell-cap",
+          "doneRuns": 2
+        },
+        {
+          "step": 3,
+          "code": "OK",
+          "day": 2,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "cell-cap",
+          "doneRuns": 2
+        }
+      ]
+    },
+    {
+      "label": "whole-field-5m",
+      "cellMArg": 5,
+      "zonesArg": [
+        "Z-01",
+        "Z-02"
+      ],
+      "configureCode": "OK",
+      "startCode": "OK",
+      "activateCode": "OK",
+      "orderId": "WO-001",
+      "orderCellM": 5,
+      "gridAtCreateCells": 6561,
+      "gridAtCreateIsNull": false,
+      "finalStatus": "paused_operator",
+      "finalProgressPct": 72.0517101939551,
+      "finalMaskDetail": "full",
+      "finalDoneRuns": 2,
+      "finalDoneAcres": 28.82068407758204,
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "observationCoverageNote": {
+        "mapState": "full"
+      },
+      "fallbackNoticeCount": 0,
+      "fallbackNoticeSample": null,
+      "observationNoticeHasFallback": false,
+      "phaseTrace": [
+        {
+          "step": 0,
+          "code": "OK",
+          "day": 1,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 1,
+          "code": "OK",
+          "day": 1,
+          "phase": "evening",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 2,
+          "code": "OK",
+          "day": 2,
+          "phase": "morning",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 3,
+          "code": "OK",
+          "day": 2,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        }
+      ]
+    },
+    {
+      "label": "whole-field-default-10m",
+      "cellMArg": null,
+      "zonesArg": [
+        "Z-01",
+        "Z-02"
+      ],
+      "configureCode": "OK",
+      "startCode": "OK",
+      "activateCode": "OK",
+      "orderId": "WO-001",
+      "orderCellM": 5,
+      "gridAtCreateCells": 6561,
+      "gridAtCreateIsNull": false,
+      "finalStatus": "paused_operator",
+      "finalProgressPct": 72.0517101939551,
+      "finalMaskDetail": "full",
+      "finalDoneRuns": 2,
+      "finalDoneAcres": 28.82068407758204,
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "observationCoverageNote": {
+        "mapState": "full"
+      },
+      "fallbackNoticeCount": 0,
+      "fallbackNoticeSample": null,
+      "observationNoticeHasFallback": false,
+      "phaseTrace": [
+        {
+          "step": 0,
+          "code": "OK",
+          "day": 1,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 1,
+          "code": "OK",
+          "day": 1,
+          "phase": "evening",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 2,
+          "code": "OK",
+          "day": 2,
+          "phase": "morning",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        },
+        {
+          "step": 3,
+          "code": "OK",
+          "day": 2,
+          "phase": "afternoon",
+          "status": "paused_operator",
+          "progressPct": 72.0517101939551,
+          "maskDetail": "full",
+          "doneRuns": 2
+        }
+      ]
+    },
+    {
+      "label": "one-zone-1m",
+      "cellMArg": 1,
+      "zonesArg": [
+        "Z-01"
+      ],
+      "configureCode": "OK",
+      "startCode": "OK",
+      "activateCode": "OK",
+      "orderId": "WO-001",
+      "orderCellM": 1,
+      "gridAtCreateCells": 81225,
+      "gridAtCreateIsNull": false,
+      "finalStatus": "complete",
+      "finalProgressPct": 100,
+      "finalMaskDetail": "full",
+      "finalDoneRuns": 1,
+      "finalDoneAcres": 20,
+      "coverageNote": {
+        "mapState": "full"
+      },
+      "observationCoverageNote": null,
+      "fallbackNoticeCount": 0,
+      "fallbackNoticeSample": null,
+      "observationNoticeHasFallback": false,
+      "phaseTrace": [
+        {
+          "step": 0,
+          "code": "OK",
+          "day": 1,
+          "phase": "afternoon",
+          "status": "complete",
+          "progressPct": 100,
+          "maskDetail": "full",
+          "doneRuns": 1
+        },
+        {
+          "step": 1,
+          "code": "OK",
+          "day": 1,
+          "phase": "evening",
+          "status": "complete",
+          "progressPct": 100,
+          "maskDetail": "full",
+          "doneRuns": 1
+        },
+        {
+          "step": 2,
+          "code": "OK",
+          "day": 2,
+          "phase": "morning",
+          "status": "complete",
+          "progressPct": 100,
+          "maskDetail": "full",
+          "doneRuns": 1
+        },
+        {
+          "step": 3,
+          "code": "OK",
+          "day": 2,
+          "phase": "afternoon",
+          "status": "complete",
+          "progressPct": 100,
+          "maskDetail": "full",
+          "doneRuns": 1
+        }
+      ]
+    }
+  ]
+}

@@ -6,13 +6,7 @@ FarmBench tree and fixed-seed `--seed 1` dispatcher probes. Re-derived on
 
 ## Verdict
 
-**Partial — the forecast submission and price-calibration loop is live, but
-there is no forecast-driven sale.** A price forecast is accepted, persisted,
-scored against the recorded evening close, and exposed through
-`get_forecast_calibration` and `get_value_of_information`. No sale, contract,
-ledger, receivable, NAV or buyer-standing path reads that forecast, so a
-forecast-led farmer can measure its skill but cannot turn it into a different
-executed sale price. The forecast is cosmetic for settlement.
+**Implemented — the forecast submission, calibration, resolution and forecast-driven sale loop is live.** A price forecast is accepted, persisted, scored against the recorded evening close, resolved into `state.forecasts` by the Night market pass, and exposed through `get_forecast_calibration`, `get_value_of_information` and the observation (`v6.forecast`, including `submitForecastTool`). Verified accurate price forecasts now move `sell_spot` inside a bounded skill cap through `forecastSkillBps`, and accurate forecasts inside the published tolerance seed marketing-plan targets through `calibratedPriceTargets`. The forecast-loop defects identified by the original audit (F-01 to F-06) are implemented and verified; see Implementation status in [findings-and-fixes.md](findings-and-fixes.md).
 
 ## Evidence classes
 
@@ -49,3 +43,9 @@ executed sale price. The forecast is cosmetic for settlement.
 - Ran fixed-seed (`'1'`) dispatcher probes covering submission, calibration,
   closing prices, caller-price rejection and a paired forecast/no-forecast sale.
 - Did not modify `src/`, tests, catalogs, config or `lat.md/`.
+
+## Post-implementation update (2026-12-31)
+
+All six findings (F-01 to F-06) are implemented and verified; see the
+Implementation status section in [findings-and-fixes.md](findings-and-fixes.md)
+and the post-implementation commands in [verification.md](verification.md).

@@ -7,24 +7,37 @@ authorization for a dispatcher probe was provided).
 
 ## Verdict
 
-**Partially functional.**
+**Fully functional (technical support); economically negative in-year by design.**
 
 - Technical support: **present and source-verified.** The catalog row, both
   enrollment tools, the record-evidence gate, the single sale-resolution authority,
   the Night audit/suspension path, the observation slice and the state invariant
   all exist and are wired to live callers. No core-loop harness fault, money-mint
   path or dead advertised tool was found.
+- Findings: every open finding (**CER-02, CER-03, CER-07, CER-08, CER-09, CER-10,
+  CER-11**) is now implemented and verified by targeted regression tests in
+  `tests/unit/entity-readiness/certifications-organic.test.ts` (15 tests, all
+  pass). **CER-01, CER-04, CER-05, CER-06** remain resolved. See
+  [findings-and-fixes.md](findings-and-fixes.md) "Implementation status".
 - Economic result: **not viable in a 365-day run by design.** `organic` has
   `transition_years: 3`, so `certificationStatus` stays `applying` for the whole
   one-year horizon and no sale can receive the 18% premium. On the canonical
-  opening (40 acres, fee 3,000¢/acre) enrolment posts a 120,000¢ fee with no
+  opening (40 acres, fee 3,000¢/acre) enrolment now charges the fee on
+  covered-crop acres (120,000¢ for the canonical 40 all-covered acres) with no
   in-year payoff. `certificationUnreachableThisRun` discloses this honestly and
-  `apply_certification` refuses without `confirm: true`. The cross-year loop
-  (certification in year 3 + records + premium) is implemented but not reachable
-  inside 365 days and is therefore **not runtime-verified**.
-- Stage classification: stages 1, 2, 6, 7 **functional** source-verified;
-  stages 3, 4, 5 **implemented but unreachable in-year for `organic`** (by
-  design); stage 8 **economically negative in-year, repeatability unverified**.
+  `apply_certification` refuses without `confirm: true`.
+- Stage classification: stages 1, 2, 6, 7 **functional**; stages 3, 4, 5
+  **implemented but unreachable in-year for `organic`** (by design); stage 8
+  **economically negative in-year, cross-year loop exercised by targeted tests**.
+
+## Post-implementation audit note (2026-12-31)
+
+The 2026-12-28 source-only report had no runtime probe. The implementation pass
+added targeted regression tests covering each previously open finding and
+re-ran the affected certification suites; results are recorded in
+[verification.md](verification.md). No full-year fixed-seed probe was run
+(environment-limited compute), so stage-level runtime claims remain based on
+unit-level regression tests.
 
 ## Audit lens
 

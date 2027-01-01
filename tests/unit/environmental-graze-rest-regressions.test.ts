@@ -189,7 +189,7 @@ describe('FEC reads the paddock and drench clears it', () => {
             : entry,
         ),
       },
-      { action: 'drench', herdId: herd.id, product: 'wormer-b' },
+      { action: 'drench', herdId: herd.id, product: 'wormer' },
       { catalog },
     );
     expect(drenched.code).toBe('OK');

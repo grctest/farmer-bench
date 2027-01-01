@@ -37,3 +37,18 @@ Audit report for `prompts/testing_prompts/59-cross-session-cache-isolation-probe
 - Evidence classes: `runtime-probed` where a command in [verification.md](verification.md) produced the recorded values; `source-verified` where only code inspection applies.
 - Probe scripts lived under `/tmp/`; no `src/`, `tests/`, catalog, config or `lat.md/` file was modified.
 
+## Implementation status (post-fix verdict)
+
+**Pass** — all seven findings are implemented and verified. The cross-session
+grid telemetry leak (F-01) is fixed and covered by
+`tests/unit/cross-session-cache-isolation.test.ts`; zone-commit raster deltas
+are world/seed-scoped end-to-end (F-02, verified in
+`tests/unit/engine/zone-commit-grid-delta.test.ts`); per-session telemetry lists
+only its own roll-up cache scope (F-03); `handlerArgSurfaceFor` returns fresh
+unshared sets (F-04); session rollback clears stale roll-up generations (F-05);
+`compareRunArchives` is wired through the `compare-archives` CLI command with
+regression coverage (F-06); and `notifyZoneCommits` accepts a target cache so a
+zone commit no longer invalidates another session's memo (F-07). No items remain
+partial or deferred. See [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md) for evidence.
+

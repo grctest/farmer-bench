@@ -7,31 +7,41 @@ the public tool surface?**
 
 ## Verdict
 
-**Partially ready — the 1 m grid is live, ticks four times a day and the mask
-cap degrades visibly; the coverage mask resolution and geometry, and two
-published run-config seams, do not follow the 1 m grid.**
+**Ready (2026-12-31) — the 1 m grid is allocated, ticked four times a day,
+drives the coverage-mask resolution and geometry, and visibly degrades past the
+mask cap through the public tool surface. Every audit finding is enforced
+except the committed reference-year artifact refresh, which is Blocked.**
 
 - **Live and correct:** `allocFieldGrid` allocates an 18-layer 161,800-cell
   raster on the first grid tick (probe 2), `applyGridTickToState` runs from the
   agronomy tick in every phase (probe 2: morning/afternoon/evening/night,
-  checksum `811c9dc5 → c0730ab2`, replay-identical), `GRID_TICKS_PER_YEAR` is
+  checksum `811c9dc5 → 82809653`, replay-identical), `GRID_TICKS_PER_YEAR` is
   1,460 (probe 2), and `cellRngIndex` is stable across chunk layouts and
   distinct per layer salt (probe 2).
 - **Cap fallback is real and visible:** a zoned 1 m order on the 40-acre F-001
   (161,800 cells) returns `coverageGridForOrder === null`, advances via permille
   bands, stamps `coverage.maskDetail = 'cell-cap'`, emits a
   `WORK_ORDER_MASK_FALLBACK` notice, and the observation carries
-  `coverageNote: {mapState:'unavailable', reason:'cell-cap', capValue:100000}`
-  (probe 3).
-- **Broken / missing for an agent:** the default work-order coverage cell size
-  is 10 m, not the field's 1 m grid (`planForZoneRequest` defaults `cellM` to
-  10); the mask grid is a synthetic square derived from `order.acres`, never the
-  field's 200×809 geometry; `coverageGeometryFromFieldEnabled` and
-  `polygonCoverageMaskingEnabled` have zero live callers; `spatial.cellM` is
-  recorded in the run config but ignored when the opening grid is built; the
-  docs claim `gridTickEnabled` gates on `standard`, which the code never does;
-  and `maskDetail: 'cell-cap'` is reported as `mapState: 'unavailable'` although
-  it degrades to the same permille bands as `run-cap` (`'simplified'`).
+  `coverageNote: {mapState:'simplified', reason:'cell-cap', capValue:100000}`
+  (probe 3 recheck).
+- **Coverage follows the field grid:** an omitted order `cellM` starts from
+  `field.gridRef.cellM` (1 m) and coarsens only as needed under
+  `WORK_ORDER_MASK_CELL_CAP` (40-ac whole field → 5 m default, 20-ac zone → 1 m);
+  the scheduler now passes the field geometry and the two run-config flags into
+  `advanceWorkOrder`, so `coverageGeometryFromFieldEnabled` and
+  `polygonCoverageMaskingEnabled` are live seams.
+- **Config and observation agree:** `spatial.cellM` (1/5/10) is materialised on
+  the field `gridRef`; `get_field_status` publishes `spatial { gridEnabled,
+  cellM, … }`; the field observation carries `grid { cellM, widthCells,
+  heightCells, chunks, enabled }` so the grid exists before the first Night
+  close; `get_grid_status` publishes `coverageCaps { runCap, cellCap,
+  resolutionsM }` and the `start_work_order` description documents `cellM` and
+  the cap. `gridTickEnabled` is `gridRef && zones` (single `realism_v1` ruleset).
+- **Blocked (F7 only):** the committed `docs/reference/scripted-year-baseline.json`
+  still records `"ruleset": "standard"` and no `gridEvidence` because
+  `bun run reference:year` is excluded from this environment's task constraints.
+  The generator now writes `resolvedRunConfig.rulesetId` and per-attempt
+  `gridEvidence` on the next deliberate refresh.
 
 ## Evidence classes
 
@@ -65,3 +75,5 @@ published run-config seams, do not follow the 1 m grid.**
 | `probes/probe-04-grid-observability.seed1.ts` | `get_grid_status.liveGrid` after a day (moisture, zone strips, cache, LOD); `gridQuality` empty on a fallow field; observation does not carry grid quality |
 
 Run any probe with `bun <path>`; each `.out` file is the captured stdout of the run.
+Fresh post-fix captures of the same four probes are stored beside them as
+`probes/*.recheck.out` (see `verification.md`).

@@ -18,6 +18,7 @@ describe('input product catalog', () => {
       'chemical',
       'diesel',
       'feed',
+      'seed',
     ]);
     expect(catalog.products).toHaveLength(68);
     for (const [id, amountCents] of [
@@ -50,7 +51,6 @@ describe('input product catalog', () => {
       'livestock',
       'seed',
       'soil_amendment',
-      'utility',
     ]);
 
     const layerRation = catalog.products.find(
@@ -106,7 +106,6 @@ describe('input product catalog', () => {
       'crop-protection-calibration',
       'feed-sku-prices',
       'bedding-calibration',
-      'input-index-coefficients',
     ]);
   });
 

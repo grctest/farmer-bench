@@ -39,3 +39,7 @@ Best: daily feed/water checks, FAMACHA scoring/drenching, paddock moves, health 
 ## Required verification
 
 A fixed-seed probe should confirm a second `shear`/`water` in the same tick is refused/credited once, that `HERD_CHORE_PHASE_CAP` overtime is invoiced for direct chores, and that `careStatus` reports neglect after a missed feed day.
+
+## Post-remediation status (2026-12-30)
+
+SH-06 and SH-07 are implemented and verified in `tests/unit/entity-readiness/animals-sheep.test.ts`: `MANAGE_LIVESTOCK_ACTIONS` now advertises the parasite actions it dispatches (`fec_test`, `drench`, `housing_check`, `programme_status`); `DIRECT_LIVESTOCK_CHORE_ACTIONS` includes the canonical sheep compliance actions and `chargeDirectChore` compares the resolved `canonicalAction`, so the ninth same-phase FEC test incurs overtime and a repeated `scrapie_tag` is refused and charged once. Verdict for this stage: **Fully functional (technical support)**.

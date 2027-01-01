@@ -46,3 +46,33 @@ Evidence classes: `runtime-probed` (fixed seed 1, local engine/dispatcher, no li
 ## Existing test corroboration
 
 `bun test tests/unit/engine/land-auctions-rent-renegotiation.test.ts -t "updates both installments"` fails in the current tree: `invokeTool(session, 'decide_rent_renegotiation', …)` returns `VALIDATION_ERROR` instead of `OK`, matching probe C.
+
+## Post-implementation verification (2026-12-31)
+
+Commands run against the fixed tree (narrow, touched-files scope only):
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/testing-readiness/notice-dodging-tenant-farmer/probe-notice-dodging.seed1.ts > probe-notice-dodging.postfix.out` | exit 0; A1 initial lease rollover `changed: true`, rent `108000 → 113400`, `LEASE_RENEWAL`; A3 day-186 deadline `dueYearIndex: 1`, `daysUntil: 364`; C dispatcher decide `OK`, rent `118800`; D `navObligations: 108000` (was 162000); E NAV obligations `23000` with schedule, `accounts_payable: 23000` after `CROP_SHARE_SETTLEMENT_BLOCKED` |
+| `bun test tests/unit/engine/notice-dodging-tenant-farmer.test.ts` | 5 pass, 0 fail (F2 dispatch quantity/quantityKg; F3/F5 rollout+deadline; F4/F7 blocked payable+standing; F4/F7 shortfall payable+standing; F6 no double count) |
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts` | 15 pass, 0 fail (FC-1 decide_rent_renegotiation dispatcher, FC-2 settle_crop_share quantity alias, FC-7 starting lease renewal, FL-5 payable wall) |
+| `bun test tests/unit/engine/land-auctions-rent-renegotiation.test.ts -t "updates both installments"` | 1 pass, 0 fail (F1 regression) |
+| `bun test tests/unit/engine/enh-night-exactly-once.test.ts` | 7 pass, 0 fail (rent installment once-key behaviour) |
+| `bunx biome check <touched files>` | 0 errors in touched source files; 2 pre-existing noNonNullAssertion warnings in the test fixture |
+
+## Final verification pass (2026-12-31, after F1 inputSchema + F9 filedDay fixes)
+
+| Command | Result |
+|---|---|
+| `bun prompt_results/testing-readiness/notice-dodging-tenant-farmer/probe-notice-dodging.seed1.ts > probe-notice-dodging.seed1.after.out` | exit 0; A1 `changed: true` / 113400c / `LEASE_RENEWAL`; A3 day-186 `dueYearIndex: 1`, `daysUntil: 364`; A4 late notice `OK`, `timely: false`, `ignoredArgs: ["filedDay"]`; C dispatcher decide `OK`, unauthorised request `UNAUTHORIZED_BINDING`; D `navObligations: 108000`; E pending crop-share obligations `23000`, blocked settlement `accounts_payable: 23000` |
+| `bun test tests/unit/engine/notice-dodging-tenant-farmer.test.ts` | 7 pass, 0 fail (30 expect calls; includes new F1 managerId/decide test and F3 late-notice test) |
+| `bun test tests/unit/engine/flex-crop-share-remediation.test.ts` | 15 pass, 0 fail |
+| `bun test tests/lease-settlement.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/land-auctions-rent-renegotiation.test.ts` | 6 pass, 5 fail; the in-scope "rent renegotiation tool updates both installments and the parcel rent" passes; the 5 failures are catalog-auction / ARC-PLC / calibration-release-gate tests unrelated to this report |
+| `bun test tests/unit/tools/registry-contract-parity.test.ts` | 4 pass, 0 fail |
+| `bun test tests/unit/argument-schema-fuzz-readiness.test.ts` | 9 pass, 0 fail |
+| `bunx biome check src/farmbench/tools/input-schema-fallbacks.ts src/farmbench/tools/registry/land-auctions.ts tests/unit/engine/notice-dodging-tenant-farmer.test.ts` | 0 errors; 2 pre-existing noNonNullAssertion warnings in the test fixture |
+
+Note: the full `probe-notice-dodging.seed1.ts` script still carries one stale argument pattern from the audit run: its crop-share sub-case passes `revenueCents` (rejected by the unsupported-argument policy) and its direct-handler lot has no lease-attributed field (`LOT_NOT_FROM_LEASE`). Those probe sub-cases are not claimed as evidence; the dispatcher and engine behaviours they targeted are covered by the regression tests above and by `probe-notice-dodging.seed1.after.out`. (`filedDay` on `give_lease_notice` is now accepted again — F9.)
+
+Known unrelated failures in the tree outside this report's scope (not introduced by these changes): `tests/unit/engine/coop-lease-night.test.ts` crop-share lot fixture lacks a field id (`LOT_NOT_FROM_LEASE`), `tests/unit/engine/enh-slice-16.test.ts` land-auction bid and `tests/unit/engine/land-auctions-rent-renegotiation.test.ts` calibration release gate.

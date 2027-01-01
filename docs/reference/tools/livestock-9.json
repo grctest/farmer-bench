@@ -12,6 +12,10 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -19,17 +23,24 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
         },
         "guardianHerdId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "guardian_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -37,12 +48,34 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "speciesId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -51,7 +84,8 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -97,42 +131,52 @@
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "clearStandstill": {
+          "type": "boolean"
         },
         "clear_deficiencies": {
           "type": "boolean"
         },
         "eggs": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
         },
         "grainLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "loss_day": {
           "type": "number"
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "mineralLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "proteinLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "seed_lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "sourceLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -166,147 +210,124 @@
   },
   {
     "name": "schedule_sync_protocol",
-    "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+    "description": "Schedule a paid ovsynch (10-day), presynch (14-day) or cosynch (7-day) timed-AI protocol on a breedable herd, with optional sireId, semenSku (bargain/standard/premium) and nitrogenTankLevelPct. Timed AI resolves at Night on or after the published 7/10/14-day AI date.",
     "domain": "livestock",
     "action": "schedule_sync_protocol",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "schedule_sync_protocolInput",
-      "description": "Schedule a paid ovsynch, presynch or cosynch timed-AI protocol on a breedable herd. Timed AI resolves on the next Night.",
+      "description": "Schedule a paid ovsynch (10-day), presynch (14-day) or cosynch (7-day) timed-AI protocol on a breedable herd, with optional sireId, semenSku (bargain/standard/premium) and nitrogenTankLevelPct. Timed AI resolves at Night on or after the published 7/10/14-day AI date.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "donor_herd_id": {
-          "type": "string"
-        },
-        "donor_id": {
-          "type": "string"
-        },
-        "field_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
+        "protocolId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "protocol_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "rainNextTicks": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "recipient_herd_id": {
-          "type": "string"
-        },
-        "recipient_id": {
-          "type": "string"
-        },
-        "schedulePickup": {
-          "type": "boolean"
+        "semenSku": {
+          "type": "string",
+          "enum": [
+            "bargain",
+            "standard",
+            "premium"
+          ],
+          "maxLength": 65536
         },
         "semen_sku": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "enum": [
+            "bargain",
+            "standard",
+            "premium"
+          ],
+          "maxLength": 65536
         },
-        "supplier_id": {
-          "type": "string"
+        "sireId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "to_day": {
-          "type": "number"
+        "sire_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "verb": {
-          "type": "string"
+        "nitrogenTankLevelPct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
         },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "nitrogen_tank_level_pct": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "herdId"
+              ],
+              "properties": {
+                "herdId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "herd_id"
+              ],
+              "properties": {
+                "herd_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "protocolId"
+              ],
+              "properties": {
+                "protocolId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "protocol_id"
+              ],
+              "properties": {
+                "protocol_id": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "title": "schedule_sync_protocolOutput",
@@ -334,137 +355,144 @@
   },
   {
     "name": "transfer_embryo",
-    "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+    "description": "Perform one paid embryo transfer between a ready donor herd and a compatible open recipient herd. Success is seeded; the recipient may become bred and the calf inherits the donor EPDs.",
     "domain": "livestock",
     "action": "transfer_embryo",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "transfer_embryoInput",
-      "description": "Perform one paid embryo transfer between two compatible herds. Success is seeded and the recipient may become bred.",
+      "description": "Perform one paid embryo transfer between a ready donor herd and a compatible open recipient herd. Success is seeded; the recipient may become bred and the calf inherits the donor EPDs.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
-        },
-        "animal_id": {
-          "type": "string"
-        },
-        "bred": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "colony_id": {
-          "type": "string"
-        },
-        "contract_id": {
-          "type": "string"
-        },
-        "crop_id": {
-          "type": "string"
-        },
-        "cursor": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "days_bred": {
-          "type": "number"
+        "donorHerdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "donor_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "donor_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "field_id": {
-          "type": "string"
+        "donorId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
-        },
-        "implement_id": {
-          "type": "string"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "limit": {
-          "type": "number"
-        },
-        "loan_id": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "machine_id": {
-          "type": "string"
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "protocol_id": {
-          "type": "string"
+        "recipientHerdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "recipient_herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "recipient_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "supplier_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "work_order_id": {
-          "type": "string"
-        },
-        "worker_id": {
-          "type": "string"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
+        "recipientId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
         }
-      }
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "donorHerdId"
+              ],
+              "properties": {
+                "donorHerdId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "donor_herd_id"
+              ],
+              "properties": {
+                "donor_herd_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "donor_id"
+              ],
+              "properties": {
+                "donor_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "donorId"
+              ],
+              "properties": {
+                "donorId": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "required": [
+                "recipientHerdId"
+              ],
+              "properties": {
+                "recipientHerdId": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "recipient_herd_id"
+              ],
+              "properties": {
+                "recipient_herd_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "recipient_id"
+              ],
+              "properties": {
+                "recipient_id": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "required": [
+                "recipientId"
+              ],
+              "properties": {
+                "recipientId": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ]
     },
     "outputSchema": {
       "title": "transfer_embryoOutput",
@@ -492,63 +520,33 @@
   },
   {
     "name": "get_advanced_reproduction_status",
-    "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
+    "description": "Report synchronisation protocols, embryo transfers, per-herd breeding readiness and the protocol catalogue. Lists every breedable herd (plus any herd with reproduction history), not only herds already booked. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
     "domain": "livestock",
     "action": "get_advanced_reproduction_status",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "get_advanced_reproduction_statusInput",
-      "description": "Report synchronisation protocols, embryo transfers and pending timed AI. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
+      "description": "Report synchronisation protocols, embryo transfers, per-herd breeding readiness and the protocol catalogue. Lists every breedable herd (plus any herd with reproduction history), not only herds already booked. Optional herdId filters to one herd; cursor/limit page the herd list. Read-only.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
-        },
-        "days": {
-          "type": "number"
-        },
-        "donor_herd_id": {
-          "type": "string"
-        },
-        "from_day": {
-          "type": "number"
-        },
-        "guardianHerdId": {
-          "type": "string"
-        },
-        "guardian_herd_id": {
-          "type": "string"
-        },
-        "herd_id": {
-          "type": "string"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "protocol_id": {
-          "type": "string"
-        },
-        "recipient_herd_id": {
-          "type": "string"
-        },
-        "to_day": {
-          "type": "number"
-        },
-        "year_index": {
-          "type": "number"
-        },
-        "zone_id": {
-          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
@@ -582,14 +580,14 @@
   },
   {
     "name": "manage_poultry",
-    "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+    "description": "Poultry lifecycle: register the domain, set incubator eggs (returns the hatch day and the day the chicks start laying after the 126-day rearing window), place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing with a yield dock until registered.",
     "domain": "livestock",
     "action": "manage_poultry",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
       "title": "manage_poultryInput",
-      "description": "Poultry lifecycle: register the domain, set incubator eggs, place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing and daily egg accrual unchanged.",
+      "description": "Poultry lifecycle: register the domain, set incubator eggs (returns the hatch day and the day the chicks start laying after the 126-day rearing window), place hatched chicks, set layer lighting, force a molt, or read hatchery status. Unregistered flocks keep head-count purchasing with a yield dock until registered.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -602,19 +600,31 @@
             "light",
             "molt",
             "status"
-          ]
+          ],
+          "maxLength": 65536
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "herd_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "batchId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "batch_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "eggs": {
           "type": "number"
         },
         "hours": {
-          "type": "number"
+          "type": "number",
+          "multipleOf": 1
         },
         "dry_run": {
           "type": "boolean",
@@ -775,7 +785,8 @@
                   "type": "string"
                 },
                 "hours": {
-                  "type": "number"
+                  "type": "number",
+                  "multipleOf": 1
                 }
               },
               "required": [
@@ -796,7 +807,8 @@
                   "type": "string"
                 },
                 "hours": {
-                  "type": "number"
+                  "type": "number",
+                  "multipleOf": 1
                 }
               },
               "required": [

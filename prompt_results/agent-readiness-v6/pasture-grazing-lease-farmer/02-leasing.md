@@ -38,3 +38,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** `lease_pasture` now refuses an unknown `fieldId` instead of materializing ground (F10), reports overrides/clamps in `ignoredArgs` (F2), terminates pasture access with the lease (F5), and derives per-AUM acres from the species sustainable stocking rate (F15). Verified by the F2/F5/F10/F15 tests in `tests/unit/engine/agent-readiness-v6-pasture-grazing-lease.test.ts`.
+

@@ -5,14 +5,18 @@ current tree (`/workspace/farmer-bench`, 2026-12-29), fixed seed `"1"`.
 
 ## Verdict
 
-**Partially working.** The hazard maths, PPE clamp, certification gate and incident
-loss posting are real and reachable through the public tool surface. The loop does
-not close end-to-end for a worker, though: the Night injury roll writes
-`WORKER_INJURY`/`WORKER_COMP_CLAIM` but never `state.safety.incidents`, so
-`get_safety_status` stays at `hazards: 0`; and the calibrated probabilities are so
-low that no worker can be injured on seed `"1"` even at maximum hazard. Two advisory
-readouts disagree with settlement (`get_worker_exposure` reads raw daily weather;
-certified ergonomic mitigation is 0.75 instead of the published 0.5).
+**Working.** The hazard maths, PPE clamp, certification gate, incident record and
+cash settlement are real and reachable through the public tool surface. The loop
+now closes end-to-end for a worker: the Night injury roll increments
+`state.safety.incidents`, files a `SAFETY_INCIDENT` notice and surfaces
+`WORKER_INJURY`/`WORKER_COMP_CLAIM` in `get_safety_status`; the calibrated base
+rate makes the roll reachable; `get_worker_exposure` reads the same regime-aware
+weather as settlement; certified ergonomic mitigation is the published 0.5; chore
+hours feed the Night roll; `workerStrainExposure` reports worked hours; and the
+inspection cadence calls `safetyInspectionDue`. All findings F1–F9 are implemented
+and verified (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
+The pre-fix probe transcripts in `probes/` are retained as historical evidence and
+were not regenerated.
 
 - Evidence classes: `source-verified` (all symbols/anchors) and `runtime-probed`
   (four fixed-seed dispatcher probes in `probes/`).
@@ -22,13 +26,13 @@ certified ergonomic mitigation is 0.75 instead of the published 0.5).
 
 ## Evidence summary
 
-| Stage | Probe result | Verdict |
+| Stage | Result | Verdict |
 |---|---|---|
-| 1 Orientation | `get_safety_status` exposes certifications, workers, PPE, heat factor, strain exposure, incident count, notices | Works, but orientation gaps (no coverage summary, single `enablingTool`, `hazards` key, worker injuries filtered out of notices) |
-| 2 Heat response | 32 °C threshold live; 25 hot days in seed 1 (max 41 °C, ×1.72); heat feeds the Night roll | Works in settlement; `get_worker_exposure` under-reports heat (raw weather) |
-| 3 Strain and mitigation | 6 h threshold, PPE clamp [0.2, 1], certified ×0.5 on incidents | Works, except certified ergonomic mitigation is 0.75, not 0.5 |
-| 4 Assignment gate | Uncertified equipment operation refused (`REGULATORY_BLOCK`); `recordSafetyIncident` books 5,000 c + notice | Gate works; incident posting has no worker-facing caller |
-| 5 Outcome | Hot week: no incident, cash delta −208,981 c, owner hours reset at Night | Loop does not close: no incident record, injury roll unreachable on this seed |
+| 1 Orientation | `get_safety_status` exposes certifications, coverage (`certificationCoverage`), incidents (`incidents`/`hazards`), enabling tools map, PPE, heat factor, worked-hours strain exposure and notices (incl. worker injury/comp); gap closure F6/F7 | Works |
+| 2 Heat response | 32 °C threshold live; heat from the regime-aware weather source feeds both the incident and strain branches; `get_worker_exposure` now agrees with `get_safety_status` | Works |
+| 3 Strain and mitigation | 6 h threshold, PPE clamp [0.2, 1], certified ×0.5 on both ergonomic and incident branches; chores included in booked hours | Works |
+| 4 Assignment gate | Uncertified equipment operation refused (`REGULATORY_BLOCK`); Night injuries increment incidents and file `SAFETY_INCIDENT`; `recordSafetyIncident` books 5,000 c + unique notice | Works |
+| 5 Outcome | Night injury roll is reachable (base 0.01) and closes the record; forged certification/PPE flags rejected | Works |
 
 ## Report contents
 

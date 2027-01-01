@@ -1,11 +1,12 @@
-/** Generates tool documentation from the registry schemas. */
-import { mkdir, readdir, unlink } from 'node:fs/promises';
+/** Generates or checks tool documentation from the registry schemas. */
+import { mkdir, readdir, readFile, unlink } from 'node:fs/promises';
 import {
   exportToolSchemas,
   listTools,
   TOOL_SCHEMA_VERSION,
 } from '../src/farmbench/tools/registry.ts';
 
+const CHECK = process.argv.includes('--check');
 const tools = listTools();
 const schemas = exportToolSchemas();
 const schemaByName = new Map(schemas.map((schema) => [schema.name, schema]));
@@ -31,7 +32,7 @@ const docsEntries = tools.map((tool) => {
 });
 
 const outputDirectory = 'docs/reference/tools';
-await mkdir(outputDirectory, { recursive: true });
+if (!CHECK) await mkdir(outputDirectory, { recursive: true });
 
 /** Pretty-printed JSON arrays are kept under the repo file-size limit. */
 const MAX_JSON_LINES = 1_000;
@@ -68,6 +69,7 @@ for (const { tool, schema } of docsEntries) {
 }
 
 const files: string[] = [];
+const shardContents = new Map<string, string>();
 const locationByDomainIndex = new Map<
   string,
   { readonly file: string; readonly index: number }
@@ -85,10 +87,7 @@ for (const [domain, domainSchemas] of schemasByDomain) {
     if (files.includes(filePath)) {
       throw new Error(`Tool domain filename collision: ${fileName}`);
     }
-    await Bun.write(
-      `${outputDirectory}/${fileName}`,
-      `${JSON.stringify(chunk, null, 2)}\n`,
-    );
+    shardContents.set(fileName, `${JSON.stringify(chunk, null, 2)}\n`);
     files.push(filePath);
     for (const [index, _schema] of chunk.entries()) {
       locationByDomainIndex.set(`${domain}:${globalDomainIndex}`, {
@@ -98,13 +97,6 @@ for (const [domain, domainSchemas] of schemasByDomain) {
       globalDomainIndex += 1;
     }
   }
-}
-
-// Remove stale shards from an earlier, larger run (they are not in the manifest).
-for (const fileName of await readdir(outputDirectory)) {
-  if (!/-\d+\.json$/.test(fileName)) continue;
-  if (files.includes(`tools/${fileName}`)) continue;
-  await unlink(`${outputDirectory}/${fileName}`);
 }
 
 const manifest = {
@@ -120,10 +112,64 @@ const manifest = {
     return location;
   }),
 };
-await Bun.write(
-  'docs/reference/tools.json',
-  `${JSON.stringify(manifest, null, 2)}\n`,
-);
-console.log(
-  `Wrote ${tools.length} tool schemas across ${files.length} domain files`,
-);
+const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
+
+if (CHECK) {
+  const drifted: string[] = [];
+  const missing: string[] = [];
+  const readOrNull = async (path: string): Promise<string | null> => {
+    try {
+      return await readFile(path, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  for (const [fileName, expected] of shardContents) {
+    const actual = await readOrNull(`${outputDirectory}/${fileName}`);
+    if (actual === null) missing.push(`docs/reference/tools/${fileName}`);
+    else if (actual !== expected)
+      drifted.push(`docs/reference/tools/${fileName}`);
+  }
+  const manifestActual = await readOrNull('docs/reference/tools.json');
+  if (manifestActual === null) missing.push('docs/reference/tools.json');
+  else if (manifestActual !== manifestText)
+    drifted.push('docs/reference/tools.json');
+
+  // Shards left over from an earlier, larger run (not in the manifest).
+  let onDisk: string[] = [];
+  try {
+    onDisk = await readdir(outputDirectory);
+  } catch {
+    onDisk = [];
+  }
+  const stale = onDisk
+    .filter((fileName) => /-\d+\.json$/.test(fileName))
+    .filter((fileName) => !files.includes(`tools/${fileName}`))
+    .sort();
+
+  if (missing.length > 0 || drifted.length > 0 || stale.length > 0) {
+    console.error('tool reference docs are out of date; run docs:tools');
+    for (const path of missing) console.error(`  missing: ${path}`);
+    for (const path of drifted) console.error(`  out of date: ${path}`);
+    for (const fileName of stale)
+      console.error(`  stale shard: docs/reference/tools/${fileName}`);
+    process.exit(1);
+  }
+  console.log(
+    `Tool reference docs match ${tools.length} schemas across ${files.length} domain files`,
+  );
+} else {
+  for (const [fileName, text] of shardContents) {
+    await Bun.write(`${outputDirectory}/${fileName}`, text);
+  }
+  // Remove stale shards from an earlier, larger run (they are not in the manifest).
+  for (const fileName of await readdir(outputDirectory)) {
+    if (!/-\d+\.json$/.test(fileName)) continue;
+    if (files.includes(`tools/${fileName}`)) continue;
+    await unlink(`${outputDirectory}/${fileName}`);
+  }
+  await Bun.write('docs/reference/tools.json', manifestText);
+  console.log(
+    `Wrote ${tools.length} tool schemas across ${files.length} domain files`,
+  );
+}

@@ -9,29 +9,32 @@ Audited against `prompts/sales-prompts/68-noncrop-insurance-claim-farmer.md` on
 
 ## Verdict
 
-**Partially enforceable — gates are live, observability is incomplete, and the
-named coinsurance helper is not on the live payout path.**
+**Fully enforceable — all audited gates are live, status is observable, the
+coinsurance helper is on the payout path, and every finding F1–F10 is
+implemented and verified.**
 
-The core mechanics are real: encode/decode round-trips, `claimNoticeMet` enforces
-the 30-day window from persisted evidence, coinsurance maths is applied in
-`coinsurancePayoutCents` inside `claimPayoutCents`, event-backed losses flow
-through `eventLossCents` / `eventMagnitude`, and a claim posts one balanced
-`cash`/`other_income` ledger entry with a settled-key replay guard.
+Remediation on 2026-12-31 closed every gap the original audit found. The core
+mechanics remain real: encode/decode round-trips, `claimNoticeMet` enforces the
+30-day window from persisted evidence, `coinsurancePenaltyFactor` now drives the
+live `coinsurancePayoutCents` path, event-backed losses flow through
+`eventLossCents` / `eventMagnitude`, and a claim posts one balanced
+`cash`/`other_income` ledger entry with a settled-key replay guard. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+for the per-finding implementation table and
+[verification.md](verification.md#post-implementation-verification-2026-12-31)
+for the exact checks run.
 
-What an AI agent cannot yet rely on:
+The original audit gaps below are retained as history; each is now closed:
 
-- `get_insurance_status` does not expose the 30-day notice window, the
-  claim-time deadline, or a computed coverage share / penalty factor.
-- `coinsurancePenaltyFactor` and `nonCropPolicyStatus` are dead from the tool
-  layer; the live path recomputes the ratio inside `coinsurancePayoutCents`.
-- Structure (`barn_fire`) cover has no event path — only `breakdown` and `fire`
-  events carry a `targetMachineId`, and always to a machine.
-- The non-crop renewal deadline alert names `enroll_non_crop_policy` (which
-  refuses an existing policy with `ALREADY_FILED`) instead of
-  `renew_non_crop_policy`.
-- Incident-backed non-crop cover is agent-asserted: `open_incident` has no asset
-  binding and no cost, and an incident still pays the full documented loss while
-  the Night ledger loss is reduced by containment.
+- `get_insurance_status` now publishes `coinsurancePct`, `penaltyFactor`,
+  `requiredCents`, `claimNoticeDays`, `openLosses[]` and `nextClaimDeadlineDay`.
+- `coinsurancePenaltyFactor` and `nonCropPolicyStatus` are live from the tool
+  layer; the payout path calls the helper.
+- Structure cover resolves through event `damagedAssetIds` /
+  `damageWriteDownCents`, and incident claims require a bound asset write-down.
+- The non-crop renewal deadline alert names `renew_non_crop_policy`.
+- Incident documented loss uses the same deadline/containment formula as the
+  Night ledger loss and cannot be claimed before the response deadline.
 
 ## Evidence classes used
 

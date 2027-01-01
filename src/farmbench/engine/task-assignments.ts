@@ -15,12 +15,14 @@ import {
 import {
   FIELD_WORK_MIN_SKILL,
   onboardingHoursFactorForWorker,
+  onboardingPhaseForDay,
   onboardingRampDaysRemaining,
 } from './labour-ramp.ts';
 
 export {
   FIELD_WORK_MIN_SKILL,
   ONBOARDING_HOURS_MULTIPLIER,
+  onboardingPhaseForDay,
 } from './labour-ramp.ts';
 
 import { evaluateWorkSafety } from './safety.ts';
@@ -162,36 +164,6 @@ export const TASK_KIND_SPECS: Readonly<
     critical: false,
   },
 };
-
-/** Crop-calendar day window for the peak planting onboarding phase. */
-const PLANTING_ONBOARDING_WINDOW: readonly [number, number] = [60, 150];
-/** Crop-calendar day window for the peak harvest onboarding phase. */
-const HARVEST_ONBOARDING_WINDOW: readonly [number, number] = [240, 300];
-/** Crop-calendar day window for the peak calving onboarding phase. */
-const CALVING_ONBOARDING_WINDOW: readonly [number, number] = [1, 40];
-
-/** Maps a crop-year day to the onboarding phase used for ramp planning. */
-export function onboardingPhaseForDay(day: number): string {
-  if (
-    day >= PLANTING_ONBOARDING_WINDOW[0] &&
-    day <= PLANTING_ONBOARDING_WINDOW[1]
-  ) {
-    return 'planting';
-  }
-  if (
-    day >= HARVEST_ONBOARDING_WINDOW[0] &&
-    day <= HARVEST_ONBOARDING_WINDOW[1]
-  ) {
-    return 'harvest';
-  }
-  if (
-    day >= CALVING_ONBOARDING_WINDOW[0] &&
-    day <= CALVING_ONBOARDING_WINDOW[1]
-  ) {
-    return 'calving';
-  }
-  return 'field';
-}
 
 /** Vague instructions waste capacity: surcharge applied to effective hours. */
 export const VAGUE_HOURS_MULTIPLIER = 1.5;
@@ -934,6 +906,30 @@ export function planChore(input: {
       },
     };
   }
+  // An unavailable hand cannot be planned onto a chore, even through a direct
+  // engine call that bypasses the `assign_task` wrapper: injury, illness and
+  // exhaustion fail closed at the same gate the wrapper reports.
+  if (
+    input.worker.fatigue >= 90 ||
+    input.worker.injury !== undefined ||
+    input.worker.illness !== undefined
+  ) {
+    return {
+      ok: false,
+      code: 'OPERATOR_EXHAUSTED',
+      data: {
+        workerId: input.worker.id,
+        fatigue: input.worker.fatigue,
+        reason:
+          input.worker.illness !== undefined
+            ? 'worker is ill'
+            : input.worker.injury !== undefined
+              ? 'worker is injured'
+              : 'worker is exhausted',
+        enablingTool: 'rest_worker',
+      },
+    };
+  }
   const text = input.instructionText.trim();
   if (text.length === 0) {
     return {
@@ -1110,17 +1106,14 @@ export function planChore(input: {
         reason:
           'daily shift-hour limit would be exceeded; reduce hours or assign another worker',
         requestedHours: effectiveHours,
-        maximumDailyHours:
-          input.worker.shiftHours * TASK_OVERTIME_MULTIPLIER,
+        maximumDailyHours: input.worker.shiftHours * TASK_OVERTIME_MULTIPLIER,
       },
     };
   }
   const overtimeHours = Math.max(0, effectiveHours - input.worker.shiftHours);
   const basePayCents = Math.round(
     (effectiveHours - overtimeHours) * input.worker.hourlyWageCents +
-      overtimeHours *
-        input.worker.hourlyWageCents *
-        TASK_OVERTIME_MULTIPLIER,
+      overtimeHours * input.worker.hourlyWageCents * TASK_OVERTIME_MULTIPLIER,
   );
   const nightPremiumMultiplier = spec.nightPremiumMultiplier ?? 1;
   const nightPremiumCents = Math.round(

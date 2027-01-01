@@ -63,7 +63,7 @@ describe('option settlement uses the engine mark', () => {
     const opened = await invokeTool(session, 'open_option', {
       contractId: 'opt-corn-call-dec',
       side: 'long',
-      quantity: 1_000,
+      quantity: 5_000,
       strikeCentsPerUnit: 500,
       expiresDay: 320,
     });
@@ -132,20 +132,18 @@ describe('elevator settlement uses the market price', () => {
     return { code: result.code, data: result.data };
   }
 
-  test('absurd caller price settles identically to no price', async () => {
+  test('absurd caller price is rejected before settlement', async () => {
     const absurd = await settledRevenue('econ-elevator', {
       priceCentsPerBu: 1_000_000_000,
     });
     const plain = await settledRevenue('econ-elevator', {});
-    expect(absurd.code).toBe('OK');
+    expect(absurd.code).toBe('INVALID_SALE');
     expect(plain.code).toBe('OK');
     const absurdData = absurd.data as Record<string, unknown>;
     const plainData = plain.data as Record<string, unknown>;
+    expect(absurdData['rejectionCode']).toBe('CALLER_PRICING_IGNORED');
     expect(absurdData['ignoredArgs']).toEqual(['priceCentsPerBu']);
     expect(plainData['ignoredArgs']).toEqual([]);
-    const { ignoredArgs: _a, ...absurdRest } = absurdData;
-    const { ignoredArgs: _p, ...plainRest } = plainData;
-    expect(absurdRest).toEqual(plainRest);
     const revenue = (plain.data as { revenueCents: number }).revenueCents;
     expect(revenue).toBeGreaterThan(0);
     expect(revenue).toBeLessThan(100 * 1_000_000_000);
@@ -168,8 +166,33 @@ describe('specialty settlement consumes inventory', () => {
             unit: 'bu',
             valueCents: 25_000,
             storageStructureId: 'bin-1',
+            specialtyIdentity: { programmeId: 'ethanol_processor' },
           },
         ],
+        extendedSystems: {
+          ...session.run.state.extendedSystems,
+          signedSpecialtyContracts: {
+            contracts: [
+              {
+                id: 'SPEC-ECON-1',
+                programmeId: 'ethanol_processor',
+                status: 'signed' as const,
+                signedYearIndex: session.run.state.clock.yearIndex,
+                signedDay: session.run.state.clock.day,
+                deliverySlot: null,
+                priceBasis: null,
+                deliveryDay: 1,
+                deliveryYearIndex: session.run.state.clock.yearIndex,
+                documents: [
+                  'delivery_slot',
+                  'moisture_record',
+                  'test_weight_record',
+                ],
+                settledLotIds: [],
+              },
+            ],
+          },
+        },
       },
     };
   }
@@ -190,6 +213,7 @@ describe('specialty settlement consumes inventory', () => {
     withSpecialtyLot(runAbsurd);
     const absurd = await invokeTool(runAbsurd, 'settle_specialty_contract', {
       lotId: 'LOT-S1',
+      contractId: 'SPEC-ECON-1',
       quantity: 50,
       priceCentsPerUnit: 1_000_000_000,
     });
@@ -197,6 +221,7 @@ describe('specialty settlement consumes inventory', () => {
     withSpecialtyLot(runPlain);
     const plain = await invokeTool(runPlain, 'settle_specialty_contract', {
       lotId: 'LOT-S1',
+      contractId: 'SPEC-ECON-1',
       quantity: 50,
     });
     expect(absurd.code).toBe('OK');

@@ -13,6 +13,7 @@ import {
   estimatedTaxDue,
   stateDerivedTaxPosition,
   TAX_EXTENSION_PREFIX,
+  TAX_QUARTERLY_DUE_DAYS,
   type TaxAssetClass,
   validateTaxElection,
 } from '../../engine/tax.ts';
@@ -85,7 +86,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_tax_forms',
       phase: '*',
       description:
-        'Return the income-tax form readout (income, deductions with depreciation/expensing schedules, tax due, prepayments, balance/refund), the quarterly estimated-payment status, and the year-end completion state.',
+        'Return the income-tax form readout (income, deductions with depreciation/expensing schedules, tax due, prepayments, balance/refund), the quarterly estimated-payment status, and the year-end completion state. Supports what-if inputs assetClass, assetId, method (expense|depreciate), assetCostCents, expensingLimitCents, deductionsCents and rateBps.',
       invoke: (state, args) => {
         const input = asRecord(args);
         const rawAssetCost = input['assetCostCents'];
@@ -114,8 +115,16 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
           Object.hasOwn(CALIBRATED_TAX.macrsLifeYears, rawAssetClass)
             ? (rawAssetClass as TaxAssetClass)
             : undefined;
+        const rawAssetId = input['assetId'];
+        const rawMethod = input['method'];
         const validation = validateTaxElection(state, {
           ...(assetClass === undefined ? {} : { assetClass }),
+          ...(typeof rawAssetId === 'string' && rawAssetId.length > 0
+            ? { assetId: rawAssetId }
+            : {}),
+          ...(rawMethod === 'expense' || rawMethod === 'depreciate'
+            ? { method: rawMethod }
+            : {}),
           ...(typeof rawExpensingLimit === 'number'
             ? { expensingLimitCents: Math.round(rawExpensingLimit) }
             : {}),
@@ -124,7 +133,8 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
             : {}),
         });
         const election = validation.election;
-        const form = stateDerivedTaxPosition(state);
+        const rateBps = typeof rawRateBps === 'number' ? rawRateBps : 2000;
+        const form = stateDerivedTaxPosition(state, rateBps, election);
         const remainingBasisCents = Math.round(
           Math.max(
             0,
@@ -149,7 +159,7 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
         const extensionThisYear = (
           state.programsState?.applications ?? []
         ).includes(`${TAX_EXTENSION_PREFIX}${state.clock.yearIndex}`);
-        const quarterlyDueDays = [90, 180, 270, 360];
+        const quarterlyDueDays = [...TAX_QUARTERLY_DUE_DAYS];
         const elapsedQuarters = quarterlyDueDays.filter(
           (day) => state.clock.day >= day,
         ).length;
@@ -178,14 +188,15 @@ export const financeFilingsToolEntries: readonly OrderedToolDefinition[] = [
               expensingLimitCents: election.expensingLimitCents,
               usefulLifeYears: election.usefulLifeYears,
               bonusDepreciationPct: election.bonusDepreciationPct,
+              qualifiedFarmer: election.qualifiedFarmer,
+              prepaidInputSpentCents: election.prepaidInputSpentCents,
+              prepaidInputLimitCents: election.prepaidInputLimitCents,
+              prepaidInputDeductionCents: election.prepaidInputCapCents,
             },
             validation: {
               ok: validation.ok,
               violations: validation.violations,
-              ignoredArgs: [
-                ...validation.ignoredArgs,
-                ...(rawRateBps === undefined ? [] : ['rateBps']),
-              ],
+              ignoredArgs: validation.ignoredArgs,
             },
             filed: filed ?? null,
             filedThisYear,

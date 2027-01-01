@@ -71,27 +71,33 @@ const samples = [
 
 // @lat: [[unit-engine#Engine unit tests#scenario zone attach]]
 describe('scenario zone attach', () => {
-  test('standard emits no zones key (implicit 1-zone mapping preserved)', () => {
+  test('every opening carries two-strip zones, gridRef and zone soils', () => {
     const state = buildStartingState(catalog);
     const field = state.fields.find((field) => field.id === 'F-001');
     expect(field).toBeDefined();
-    expect('zones' in (field as object)).toBe(false);
-    expect(field?.zones).toBeUndefined();
-    expect(field?.gridRef).toBeUndefined();
-    expect(field?.zoneSoils).toBeUndefined();
+    expect(field?.zones?.map((zone) => zone.id)).toEqual(['Z-01', 'Z-02']);
+    expect(field?.zones?.map((zone) => zone.acres)).toEqual([20, 20]);
+    expect(field?.gridRef?.cellM).toBe(1);
+    expect(Object.keys(field?.zoneSoils ?? {}).sort()).toEqual([
+      'Z-01',
+      'Z-02',
+    ]);
   });
 
   test('realism_v1 builds explicit zones + gridRef + zoneSoils', () => {
     const state = buildStartingState(catalog, { rulesetId: 'realism_v1' });
     const field = state.fields.find((field) => field.id === 'F-001');
-    expect(field?.zones?.length).toBe(1);
+    expect(field?.zones?.length).toBe(2);
     expect(field?.zones?.[0]?.id).toBe('Z-01');
-    expect(field?.zones?.[0]?.acres).toBeCloseTo(40, 9);
+    expect(field?.zones?.[0]?.acres).toBeCloseTo(20, 9);
+    expect(field?.zones?.[1]?.id).toBe('Z-02');
+    expect(field?.zones?.[1]?.acres).toBeCloseTo(20, 9);
     expect(field?.gridRef?.fieldId).toBe('F-001');
     expect(field?.gridRef?.chunkCells).toBe(64);
     expect(field?.gridRef?.widthCells).toBe(200);
     expect(field?.gridRef?.heightCells).toBe(809);
-    expect(field?.zoneSoils?.['Z-01']).toEqual(field?.soil);
+    expect(field?.zoneSoils?.['Z-01']?.ph).toEqual(field?.soil.ph);
+    expect(field?.zoneSoils?.['Z-02']?.ph).toEqual(field?.soil.ph);
   });
 
   test('default call stays legacy-identical (no options ≡ standard)', () => {
@@ -250,14 +256,14 @@ describe('VRA persist + per-zone rates', () => {
     expect(pRates['Z-01']).not.toBe(pRates['Z-02']);
   });
 
-  test('standard persist keeps no zones key (legacy shape)', () => {
+  test('standard persist keeps existing realism zones and writes legacy management zones', () => {
     const base = requireField(buildStartingState(catalog));
     const { field } = persistVariableRateToField(
       base,
       { samples, maxZones: 2 },
       'standard',
     );
-    expect(field.zones).toBeUndefined();
+    expect(field.zones?.map((zone) => zone.id)).toEqual(['Z-01', 'Z-02']);
     expect(field.managementZones?.length).toBe(2);
     expect(field.prescriptions?.length).toBe(4);
     expect(fieldPrescriptionRatesByZone(field, 'no-such-product')).toBeNull();

@@ -6,6 +6,35 @@ current tree, re-derived 2026-12-29 with source verification and a fixed-seed
 
 ## Verdict
 
+**Sales-ready and coherent end-to-end: book value, forced-liquidation haircuts
+and realized sale value now agree.**
+
+All findings from the original audit (F1–F7) were implemented and verified on
+2026-12-31; per-finding files, symbols and regression evidence are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31).
+
+- `FORCED_LIQUIDATION_HAIRCUTS` is now read by the sale path:
+  `sell_spot`, `sell_direct` and `sell_product` accept `liquidation: true` and
+  realize `min(quote, book × haircut)`, so a forced sale reaches the forced NAV
+  mark exactly.
+- The three public NAV read surfaces (`get_nav_breakdown`,
+  `get_insolvency_status`, `get_observation`) and the dispatcher snapshot share
+  one `navSnapshot` and publish one holding total for the same state.
+- `terminalSettlementPosting` returns balanced entries and the new
+  `applyTerminalSettlement` posts them to the ledger and cash on the forced
+  basis.
+- The per-turn observation publishes `nav` (both bases, haircut gap) and
+  `rankability`; `get_insolvency_status` reports the terminal payout and is
+  advisory only while solvent.
+- Verified ecosystem credits carry par (1.0) in the forced basis, matching
+  settlement.
+
+The sections below retain the original pre-implementation audit detail (kept
+intact for evidence) and [verification.md](verification.md) records the exact
+commands and results from the implementation pass.
+
+## Original audit verdict (pre-implementation)
+
 **Partially live, and not coherent end-to-end: book value, forced-liquidation
 haircuts and realized sale value do not agree.** Dual-basis NAV exists, is
 observable, and its haircuts are applied inside the scoring fold, but the

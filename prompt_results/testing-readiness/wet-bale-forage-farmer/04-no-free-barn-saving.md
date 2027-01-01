@@ -56,3 +56,8 @@ Wet 20% bale (combustion path):
   the barn, but the "avoided barn cost" is 0 c because `FORAGE_STORAGE.barn.costCentsPerKg`
   is 0 (finding F-04).
 
+
+**Post-fix (2026-12-31):** *enforced* — `FORAGE_STORAGE.barn.costCentsPerKg` is now 1, so
+the avoided barn cost is real (18,987 c on a 10-acre cut) and is still outweighed by
+field-stack spoilage; `manage_forage status` publishes `monthlyLossPct` and
+`costCentsPerKg` per storage kind.

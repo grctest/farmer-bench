@@ -2,13 +2,13 @@
 
 | Report dir | Status | Started | Finished | Findings fixed | Verdict / note |
 |---|---|---|---|---|---|
-| prompt_results/consequences/animals/01-beef-cow-calf | running | 2026-12-30 | | | worker cons_impl_01_beef_cow_calf |
-| prompt_results/consequences/animals/02-feedlot-cattle | pending | | | | |
-| prompt_results/consequences/animals/03-dairy-cow-and-milk | pending | | | | |
-| prompt_results/consequences/animals/04-layer-hens-and-eggs | pending | | | | |
-| prompt_results/consequences/animals/05-broilers | pending | | | | |
-| prompt_results/consequences/animals/06-sheep | pending | | | | |
-| prompt_results/consequences/animals/07-swine | pending | | | | |
+| prompt_results/consequences/animals/01-beef-cow-calf | done | 2026-12-30 | 2026-12-30 | F-01..F-09 (9) | 49 tests pass; report updated |
+| prompt_results/consequences/animals/02-feedlot-cattle | done | 2026-12-30 | 2026-12-30 | F-01..F-07 (7) | 14 tests pass; README Fully functional |
+| prompt_results/consequences/animals/03-dairy-cow-and-milk | done | 2026-12-30 | 2026-12-30 | H1-H4,M1-M7,L1-L2 (13) | 25 tests pass; README all implemented |
+| prompt_results/consequences/animals/04-layer-hens-and-eggs | done | 2026-12-30 | 2026-12-30 | F-01..F-13 (13) | 30 tests pass; README Fully functional |
+| prompt_results/consequences/animals/05-broilers | done | 2026-12-30 | 2026-12-30 | F-01..F-10 (10) | 23 tests pass; README Fully functional |
+| prompt_results/consequences/animals/06-sheep | done | 2026-12-30 | 2026-12-30 | F-01..F-11 (11) | 16 tests pass; README Functional |
+| prompt_results/consequences/animals/07-swine | running | 2026-12-30 | | | worker cons_impl_07_swine |
 | prompt_results/consequences/animals/08-guardian-dogs | pending | | | | |
 | prompt_results/consequences/animals/09-honey-bees | pending | | | | |
 | prompt_results/consequences/animals/10-fish-pond | pending | | | | |

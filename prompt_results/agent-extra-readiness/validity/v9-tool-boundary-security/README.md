@@ -2,7 +2,38 @@
 
 Audit of `prompts/extra-prompts/validity/13-v9-tool-boundary-security-farmer.md` against the current tree on 2026-12-30, with the fixed seed `1` and the public tool surface plus `scripts/validity-gates.ts`.
 
-## Verdict
+## Verdict (after implementation, 2027-01-01)
+
+**Ready on the V9/V12 evidence path: every finding in this report is now
+enforced by the code and verified by a targeted test or probe.**
+
+- V9 now measures the provider-visible export against the committed declared
+  allowlist (`src/farmbench/validity/tool-allowlist.json`) instead of comparing
+  a list to itself; an injected undeclared tool fails the boundary.
+- V9's secret scan is no longer vacuous: `--secret` defaults to the configured
+  credential values, the published evidence record is itself a scanned public
+  payload, and a record with zero scanned secrets/payloads fails closed.
+- A stub V9 record (bare `declaredToolsOnly: true`, or no measurement counts)
+  fails the gate; the evidence string now prints `declared/exposed/
+  secretsScanned/payloadsScanned`.
+- V12 seed disclosure is produced by the collection step from the operator seed
+  and two adapter transcripts, the published evidence carries only the
+  commitment and artifacts, and the production verifier recomputes the verdict
+  from the operator-held seed; V12 is now satisfiable and fails closed without
+  the seed or with a leaked seed.
+- `get_validity_status` publishes the last collected per-gate verdicts,
+  including V9's measured record, so an agent can observe a blocked V9.
+- `assertCapabilitiesDenied`, `buildSeedDisclosure` and `assertFairnessSettings`
+  are wired into release/audit paths; the V9/disclosure helpers are classified
+  in the authority map.
+- `docs/reference/tools.json` is regenerated and passes `docs:tools:check`.
+
+The original audit evidence below is preserved unchanged; the per-finding
+status and the exact commands run are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2027-01-01)
+and [verification.md](verification.md).
+
+## Verdict (original audit, 2026-12-30)
 
 **Not ready — V9 exists and fails closed on its inputs, but the evidence it is fed is vacuous on every live release path.**
 

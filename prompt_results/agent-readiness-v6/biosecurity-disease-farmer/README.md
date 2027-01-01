@@ -6,17 +6,43 @@ probe was run.
 
 ## Overall verdict
 
-**Partially functional** (source-verified).
+**Fully functional (source-verified; all v6 findings implemented and verified on
+2026-12-30).**
+
+The 2026-12-29 audit raised eight findings (BD-1..BD-8). All eight have since
+been implemented at the root cause in `src/` and verified with the targeted
+regressions in `tests/unit/agent-readiness-v6-biosecurity-disease-farmer.test.ts`,
+so the containment loop is exposed, reachable, dispatched, effective and settled
+in source. No live model or fixed-seed public-dispatcher probe was run: the
+prompt permits one only with explicit operator authorization, which was not
+granted in this pass, so no claim below is presented as `runtime-probed`.
 
 | Axis | Result | Evidence class |
 |---|---|---|
-| Technical support | Partially functional: the containment loop is exposed, reachable, dispatched, effective and settled in source, but two High defects (a head-removal exit that bypasses the sale gate, and fabricated reportable orders on healthy herds) and three Medium defects remain | `source-verified` |
+| Technical support | Fully functional: the containment loop is exposed, reachable, dispatched, effective and settled in source; BD-1..BD-8 implemented and verified by targeted regression tests | `source-verified` + targeted `bun test` |
 | Economic result | Not re-probed. Source-derived arithmetic only: prevention costs are small per herd, but the default natural disease hazard is ~0.5–1% per year, so the prevention edge is thin; indemnity is 50% of removed book value, never a gain; a full 365-day fixed-seed run was not executed | `source-derived arithmetic` (not `runtime-probed`) |
 
 No fixed-seed public-dispatcher probe was run: the prompt permits one only with
 explicit operator authorization, which was not granted in this pass. Nothing
 below is claimed as `runtime-probed`, and no source-only result is presented as
 proof that a dispatcher path succeeds end-to-end.
+
+### Implementation (2026-12-30)
+
+| ID | Severity | Status |
+|---|---|---|
+| BD-1 | High | Implemented and verified |
+| BD-2 | High | Implemented and verified |
+| BD-3 | Medium | Implemented and verified |
+| BD-4 | Medium | Implemented and verified |
+| BD-5 | Medium | Implemented and verified |
+| BD-6 | Low | Implemented and verified |
+| BD-7 | Low | Implemented and verified |
+| BD-8 | Low | Implemented and verified |
+
+Per-finding files, symbols, regressions and verification commands are in
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+and [verification.md](verification.md).
 
 ## Run model recorded for this audit
 

@@ -152,3 +152,31 @@ All non-test Markdown directly under `lat.md/`, plus `README.md` and `CHANGELOG.
 - Duplicate stage registrations: 0
 - Runtime-probed claims: 0
 - Source-verified findings: 14 (1 Critical, 6 High, 4 Medium, 3 Low)
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+All commands below were run from `/workspace/farmer-bench` with `timeout 180`.
+
+### Regression suite
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-high-input-flower-farmer.test.ts` — **22 pass / 0 fail** (covers F-01..F-14).
+- `timeout 180 bun test tests/unit/engine/enh-flower-cost-stack.test.ts tests/unit/engine/frost-chain-readiness.test.ts` — **14 pass / 0 fail**.
+- `timeout 180 bun test tests/flower-cooler.test.ts tests/unit/transplant-chill-settlement.test.ts` — **17 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/engine/greenhouse-climate.test.ts tests/unit/engine/specialty-settle-input.test.ts` — **34 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/v6-flower-farmer.test.ts tests/unit/engine/agent-readiness-v6-flower-value-added.test.ts` — **28 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-flower-seasonal-labor.test.ts` — **15 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` — **15 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/engine/crop-animal-expansion.test.ts` — **17 pass / 0 fail**.
+- `timeout 180 bun test tests/unit/crossfixes-codes-schema.test.ts` — **1 fail from unrelated concurrently added codes** (`TRAFFIC_OVERRIDE_NOT_EQUIPPED`, `COOP_MEMBERSHIP_INACTIVE`, ...); the two new codes introduced by F-05/F-08 (`CONTRACT_OVER_DELIVERY`, `DELIVERY_WINDOW_CLOSED`) are registered in `tool-codes.ts` and are not in the reported missing list.
+
+### Static checks
+
+- `timeout 180 bunx biome check <touched source/test files>` — no errors on the touched files after `--write` formatting (remaining diagnostics are pre-existing warnings / `noShadow` in untouched code regions).
+- `timeout 180 bun run scripts/check-lat-coverage.ts` — completed; `lat.md/flowers.md` and `lat.md/crop-operations.md` updated for the new cost stack lines, bench grade promotion, and protected footprint.
+
+### Notes
+
+- The original "Runtime probe: none" audit header describes the 2026-12-29 evidence and is preserved under the pre-remediation snapshot in README.md.
+- No golden/reference artifact was regenerated.

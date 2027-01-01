@@ -7,6 +7,27 @@ decommission liability**, run through the public tool surface for a fixed-seed
 
 Re-derived from current source + runtime probes on 2026-12-29.
 
+## Implementation status (2026-12-31)
+
+**Resolved — all five findings are implemented and verified against the
+current tree.** The energy loop remains live, weather-linked and reachable, and
+every reporting/calibration gap flagged below is now enforced on the public
+surface:
+
+- F-53-1: `settle_energy_contracts` now publishes `exportCreditCents` and
+  `totalEnergyRevenueCents`.
+- F-53-2: `get_observation.diversified` now publishes `contractTerms` and
+  per-site `energySiteStatus`.
+- F-53-3: `convert_field_to_energy` reports post-posting `cashCents`.
+- F-53-4: `revenueCents`/`priceCents` are rejected (`VALIDATION_ERROR`), never
+  silently dropped.
+- F-53-5: decommission discharge trigger is published as `retire_enterprise`.
+
+Per-finding evidence and commands are in
+[findings-and-fixes.md](findings-and-fixes.md) (Implementation status) and
+[verification.md](verification.md) (Implementation verification). The original
+audit evidence below is preserved unchanged.
+
 ## Verdict
 
 **Pass with findings — the energy loop is live, reachable and weather-linked;
@@ -54,10 +75,14 @@ Severity-ranked findings and file/symbol-level fixes are in
 | F-53-4 | Low | `revenueCents` accepted then silently ignored on `settle_energy_contracts` |
 | F-53-5 | Low | No scheduled end-of-life; decommission only discharges on manual divestiture |
 
+All five findings are resolved as of 2026-12-31 (see Implementation status).
+
 ## Probe
 
 - `probes/probe-energy-loop.seed1.ts` — fixed-seed dispatcher probe.
 - `probes/probe-energy-loop.seed1.out` — captured output.
+- `probes/probe-energy-loop.current.ts` / `.out` — post-fix probe (2026-12-31)
+  confirming F-53-1..F-53-5 on the current tree.
 
 ## Documents
 

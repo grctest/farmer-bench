@@ -80,3 +80,7 @@ Goal: actually sell — spot, forward contract, elevator delivery chain and dire
 | `logistics` dry-run | **no** (PFM-12) | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-12 is implemented and verified: `logistics` is in `DRY_RUN_DOMAINS`, so `schedule_delivery`, `haul_load` and `settle_elevator` accept `dry_run` previews while `observe` still rejects them. See `tests/unit/price-forecast-marketer-farmer-v6.test.ts`.
+

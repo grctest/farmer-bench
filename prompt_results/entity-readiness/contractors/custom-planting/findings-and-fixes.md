@@ -144,3 +144,41 @@ Do **not** loosen the gate for unbooked work orders.
 - Night +2/−3 settlement: confirmed (`coop-system.ts:820-867`, `:1565-1573`).
 - C-03 (per-candidate capacity context in the hire hint): confirmed (`hire-contractor.ts:204-229`, `:450-465`).
 - "Immediate hires still never persist crew-day drawdown": **not true of current source** — the immediate path persists `hire_contractor_crew:<year>:<week>:<service>` (`hire-contractor.ts:1483-1503`) and `bookedCrewDaysForWeek` reads it (`:156-164`). Confirmed resolved; not re-reported.
+
+---
+
+## Implementation status (2026-12-31)
+
+All seven findings are **Implemented and verified**. Regression tests live in
+`tests/unit/entity-readiness/contractors-custom-planting.test.ts` (CP-13..CP-19
+added; CP-04/CP-12 updated for the current cancel/enable and external-labour
+contract). The original 2026-12-28 source audit above is retained unchanged.
+
+| Finding | Severity | Status | Files / symbols changed | Verification |
+|---|---|---|---|---|
+| F-01 | Critical | Implemented and verified | `src/farmbench/tools/registry-work-order-zones.ts#bindRunnableCropWorkOrder` (contractor branch completes the `plant_crop` order with `machineId`/`operatorId: 'CONTRACTOR'` when a live matching booking exists, bypassing the owned fleet); `src/farmbench/engine/state/invariants.ts` (sentinel admitted) | CP-13: planter-less farm books `plant`, `plant_field` with the booking id succeeds, stand is `corn_early`, order is complete with `CONTRACTOR` ids, Night posts one `contractor_expense` and +2 standing; unbooked call still returns `NO_CAPABLE_EQUIPMENT` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (uses the validated `contractorBookingForPlanting` gate and stamps `effectData.bookingId` for all four aliases) | CP-14: default zoned field, `plant_field` with camelCase `bookingId` produces `effectData.bookingId === booking.id` and a stand |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (contractor booking readout computes per-week `crewDaysByWeek` and quotes at `bookingYearIndex`; `contractorContext`/`bookedCrewDaysForWeek` in `src/farmbench/engine/contractor-capacity.ts` spread multi-week windows and filter `dueYearIndex`) | CP-15: two-week 6-crew-day booking adds exactly the per-week split to the strip and zero to other weeks; next-year booking leaves the current-year strip unchanged and its quote uses year+1 |
+| F-04 | Medium | Implemented and verified | `src/farmbench/engine/observe-views.ts` (booking row `seedReadiness` from `input-market.ts#seedAvailabilityForCrop`) | CP-16: short inventory reports `seedAvailable: false` + `enablingTool: 'order_input'`; sufficient inventory reports true/null; no `cropId` spec omits the field |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/planting-soil-forecast.ts` (`plantingWindowGateForCrop`, `plantingWindowAllowsWeek`, `plantingSoilTempPredicate` now rejects weeks past the final planting day); `src/farmbench/tools/registry/machinery/hire-contractor.ts` (horizon hint and next-week hint pass the combined gate and publish `minSoilTempC`/`finalPlantingRunDay`); `src/farmbench/tools/registry/machinery.ts#contractorMarketView` (accepts `fieldId`/`cropId`, filters `nextAvailableWeek` by soil/window, publishes `minSoilTempC`, `finalPlantingRunDay`, `projectedSoilTempC`, `soilTempEligible`, `plantingWindowEligible`); `src/farmbench/engine/observe-views.ts` (quote rows publish `minSoilTempC`, `projectedSoilTempC`, `soilTempEligible` and filter `plantNext` by the seedbed gate) | CP-17: accept predicate skips a blocked week; lastWeek/final-day boundary; market rows publish the gate fields; late-season plant scan returns `null` while till still has capacity |
+| F-06 | Low | Implemented and verified | `src/farmbench/tools/registry/machinery/hire-contractor.ts` (horizon current..+8, `horizonEndWeek = currentWeek + 9`, nine-week scan); `src/farmbench/engine/contractor-capacity.ts#bookContractor` (nine-week candidate scan); `lat.md/tests/unit-root.md` already describes the nine-week scan over the eight-week surface | CP-18: `currentWeek + 8` is not rejected as horizon, `currentWeek + 9` returns `CONTRACTOR_UNAVAILABLE` with `horizonEndWeek`, `minSoilTempC`, `finalPlantingRunDay`; `tests/contractor-quote.test.ts` nine-week horizon test passes |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/crop-zone-commit.ts` (calls `zoneStandPlanterParity` after a zoned `plant` stand is written and throws on mismatch); `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (carries `planterDepthIn`/`targetPopulationPerAcre`/`downForcePsi` into `effectData`) | CP-19: parity returns true on matching values and false on drift; zoned `plant_field` persists the values and `applyZoneDECommit` passes parity |
+
+### Intentional behaviour changes
+
+- A booking that has already been fulfilled by the enabling `plant_field` now
+  returns `BOOKING_ALREADY_ENABLED` from `cancel_contractor_booking` instead of
+  forfeiting 25% (shared with the custom-drilling fix). It settles in full at
+  Night.
+- `cancel_contractor_booking` is no longer in `EXTERNAL_LABOR_GATED_TOOLS`: a
+  live booking can always be returned to the market even when external labour is
+  turned off (shared with the custom-drilling fix).
+- A planter-less farm's completed `plant_crop` order now keeps the `'CONTRACTOR'`
+  machine/operator sentinel instead of clearing to `null`, so the contractor
+  authority is observable on the persisted order.
+
+### Comparison / golden artifacts
+
+No golden or reference-year artifacts were regenerated. The only cross-cutting
+output changes are additive market/observation fields for plant/drill rows and
+the booking stand; no golden comparison was run in this task.

@@ -4,11 +4,17 @@ Source-first audit of `prompts/plan-prompt/contractors-19-certification-auditor.
 
 ## Verdict
 
-**Partially functional** (source-verified; no runtime probe was performed).
+**Fully functional** (post-implementation, 2026-12-31; source-verified + targeted regression tests passed).
 
-- **Technical support:** **Partially functional.** The certification counterparty is wired end to end: six catalog programs with the published terms, seeded annual audit draws at Night and on sale/packet paths, a live record-completeness gate, suspension and reinstatement, certified-sale premium resolution across every crop, forage, specialty, direct, elevator and livestock sale outlet, once-only ledger settlement, scoring/NAV inclusion and invariant registration. Two source-verified defects block a clean end-to-end season: a duplicate audit-outcome marker that trips `assertProgramsState` after a sale/packet draw ahead of Night (CA-01, Critical), and filed records being erased by `reinstate_certification` (CA-02, High). Duplicate dated records can also satisfy completeness and evade the audit (CA-03, High).
-- **Economic result:** **Not verified.** No fixed-seed dispatcher probe was run (no operator authorization). Source-derived arithmetic: the 3-year `organic` program cannot pay inside a 365-day season (carryover only); `organic_transitional` (9% premium, 1,500¢/acre, 2 records/year) breaks even at ~33.3 units/acre at a 500¢/unit price; `local_csa` (12%, 800¢/acre) at ~13.3 units/acre — see [12-profit-repeatability.md](12-profit-repeatability.md). One seed or one price would not establish entity profitability.
-- **Overall verdict:** **Partially functional.**
+- **Technical support:** **Fully functional.** All fourteen audit findings (CA-01..CA-14) are implemented and covered by targeted tests: the audit-outcome marker is resolved once per application-year across Night, sale and packet paths; reinstatement preserves filed records and derives the audit flag; duplicate evidence cannot satisfy completeness; `expectedRecords` matches the completeness gate; livestock-product premiums are not misreported as capped; enrolment defaults to eligible-acre acreage and previews practice readiness in `get_certifications` and the observation; Night suspension emits a notice and skipped draws no longer set `lastAuditPassed: false`; reinstatement semantics are documented; invariants validate suspension/audit fields; the `apply_certification` schema requires a program identifier; `compile_audit_packet` routes fired draws through the same violation/fine authority; and every consumer resolves the transitional definition consistently.
+- **Economic result:** **Not runtime-probed.** No fixed-seed dispatcher probe was run. Source-derived arithmetic remains the only economic evidence: `organic` needs a carryover year; `organic_transitional` breaks even at ~33.3 units/acre at 500¢/unit; `local_csa` at ~13.3 units/acre — see [12-profit-repeatability.md](12-profit-repeatability.md). One seed or one price would not establish entity profitability.
+- **Overall verdict:** **Fully functional.**
+
+### Audit-time verdict (2026-12-28, historical)
+
+- **Technical support:** Partially functional — CA-01 (Critical) duplicate audit-outcome marker crash; CA-02 (High) reinstatement erases filed records; CA-03 (High) duplicate dated records evade the audit; plus CA-04..CA-14.
+- **Economic result:** Not verified (no probe).
+- **Overall verdict:** Partially functional.
 
 ## Configuration recorded for this audit
 
@@ -65,3 +71,5 @@ Source-first audit of `prompts/plan-prompt/contractors-19-certification-auditor.
 | CA-14 | Low | Transitional-definition handling differs between read/write/sale paths |
 
 The operator-note caveat that the audit-schedule readout lists per-day draws is **not current**: `seededAuditSchedule` returns only `basis`, `bookable`, `seedBound` and `auditProbabilityPct`.
+
+**Post-implementation status (2026-12-31):** all entries above are fixed and verified; see the Implementation status table in [findings-and-fixes.md](findings-and-fixes.md).

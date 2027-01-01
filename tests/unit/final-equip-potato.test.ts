@@ -1,12 +1,10 @@
 /** Final equipment regressions: potato partial booking and hired-out work evidence. */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../src/farmbench/catalog/loader.ts';
+import { completedHarvestWorkEvidence } from '../../src/farmbench/engine/finance.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
-import {
-  completedHarvestWorkEvidence,
-  NO_WORK_EVIDENCE,
-} from '../../src/farmbench/tools/registry/finance.ts';
+import { NO_WORK_EVIDENCE } from '../../src/farmbench/tools/registry/finance.ts';
 import { findTool } from '../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../src/farmbench/tools/registry-types.ts';
 import { createHarvestWorkOrder } from '../../src/farmbench/tools/registry-work-order-harvest.ts';

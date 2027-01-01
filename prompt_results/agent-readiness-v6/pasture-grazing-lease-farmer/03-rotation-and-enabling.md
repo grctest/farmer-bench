@@ -42,3 +42,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** `establish_paddock` exposes `acres`/`residualCm` through its explicit provider schema (F4), `remove_paddock` provides the cap recovery path (F3), `fence_check` exposes `repair`/`fix` (F6), occupied-paddock stays no longer fail the rest gate (F7), the paddock heater feeds the live tick (F8), and `rotate_pasture` leaves rest to Night (F12). Verified by the F3/F4/F6/F7/F8/F12 regression tests.
+

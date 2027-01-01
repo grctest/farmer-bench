@@ -72,3 +72,9 @@ legacy shape” claim the prompt asks to confirm.
 edge cases leak realism slices into observations, exactly as the module header
 predicts. Fixes in [findings-and-fixes.md](findings-and-fixes.md) (F2).
 
+
+**Post-fix note (2026-12-31):** resolved — legacy covered work orders no longer
+publish `doneAcres` (gated on `zoneId`/`zoneProgress`) and legacy treated herds
+without `cohorts`/`individuals` no longer raise `WITHDRAWAL_ACTIVE`. Re-run
+probe-04 shows `zoneWorkOrderSlice: {}` and empty zone alerts/briefing. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).

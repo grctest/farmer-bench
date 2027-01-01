@@ -1,0 +1,254 @@
+{
+  "seed": "1",
+  "thresholdTool": {
+    "code": "OK",
+    "tableRows": 12,
+    "cropCount": 17,
+    "corn": {
+      "cropId": "corn",
+      "demandKgHa": {
+        "nitrogen": 258,
+        "phosphorus": 48.8768,
+        "potassium": 185.96480000000003
+      },
+      "nitrogenBurnTriggerKgHa": 361.2,
+      "phosphorusBurnTriggerKgHa": 1500,
+      "potassiumBurnTriggerKgHa": 4649.120000000001
+    },
+    "fieldSpatial": {
+      "fieldId": "F-001",
+      "zones": 2,
+      "gridRef": {
+        "fieldId": "F-001",
+        "cellM": 1,
+        "originEastingM": 0,
+        "originNorthingM": 0,
+        "widthCells": 200,
+        "heightCells": 809,
+        "chunkCells": 64
+      },
+      "gridEnabled": true,
+      "perCellBurn": true
+    }
+  },
+  "plant": "OK",
+  "spreader": {
+    "code": "OK",
+    "machineId": "M-001"
+  },
+  "configureSpreader": "OK",
+  "fertilise": {
+    "code": "OK",
+    "data": {
+      "id": "WO-002",
+      "operation": "fertilize",
+      "fieldId": "F-001",
+      "acres": 20,
+      "enterpriseId": "crop",
+      "domain": "crop",
+      "zones": [
+        {
+          "id": "Z-01",
+          "acres": 20
+        }
+      ],
+      "zoneId": "Z-01",
+      "zoneAcres": 20,
+      "coverage": {
+        "cellM": 1,
+        "doneRuns": [],
+        "doneAcres": 0
+      },
+      "zoneProgress": {
+        "Z-01": 0
+      },
+      "machineId": "row_crop_tractor_150",
+      "operatorId": "W-owner",
+      "priority": 0,
+      "dueDay": null,
+      "createdTick": 484,
+      "status": "active",
+      "progressPct": 0,
+      "totalDistanceKm": 14.073,
+      "remainingDistanceKm": 14.073,
+      "areaRateAcH": 7.116634986335999,
+      "startedTick": 484,
+      "lastProgressTick": 484,
+      "lastProgressHours": 0,
+      "pausedReason": null,
+      "pausedDay": null,
+      "pausedYearIndex": null,
+      "effectData": {
+        "kind": "fertilize_soil",
+        "productId": "fertilizer-n",
+        "rateLbPerAcre": 250,
+        "nitrogenForm": "urea",
+        "nitrogenRetentionFactor": 0.88
+      },
+      "configuredAttachmentId": "lime_capable_spreader",
+      "powerUnitId": "row_crop_tractor_150",
+      "workOrderId": "WO-002",
+      "workOrderStatus": "active",
+      "rateSource": "manual",
+      "effectiveRateLbPerAcre": 250,
+      "effectiveNutrientKgHa": {
+        "nitrogenKgHa": 165.21,
+        "phosphorusKgHa": 0,
+        "potassiumKgHa": 0
+      },
+      "retentionFactors": {
+        "retentionFactor": 0.59,
+        "splitNitrogenEfficacyFactor": 0.67,
+        "ureaIncorporationEfficacyFactor": 1,
+        "persistedRetentionFactor": 0.88
+      },
+      "creditedRateLbNPerAcre": null,
+      "nitrateCreditLbNPerAcre": 0,
+      "fallNitrogen": {
+        "allowed": true,
+        "retentionFactor": 0.88,
+        "warnings": [
+          "wet_spring_loss:fall_applied_N_partially_lost gross_up_or_move_to_spring"
+        ],
+        "code": null,
+        "form": "urea"
+      },
+      "plannedRateLbPerAcre": 250,
+      "actualRateLbPerAcre": 250,
+      "uniformityFactor": 1,
+      "warnings": [
+        "single_pass_upfront:leaching_before_peak_demand",
+        "wet_spring_loss:fall_applied_N_partially_lost gross_up_or_move_to_spring"
+      ]
+    }
+  },
+  "nightClose": {
+    "qDay": 0.947937267832029,
+    "qDayByZone": {
+      "Z-01": 0.89914,
+      "Z-02": 0.996734
+    },
+    "seasonQDay": 0.9811747664812397,
+    "seasonQDayByZone": {
+      "Z-01": 0.963438,
+      "Z-02": 0.9989113333333334
+    },
+    "burnedZ01": 81000,
+    "burnedZ02": 0
+  },
+  "gridTool": {
+    "code": "OK",
+    "quality": {
+      "qDay": 0.947937267832029,
+      "qDayByZone": {
+        "Z-01": 0.89914,
+        "Z-02": 0.996734
+      },
+      "seasonQDay": 0.9811747664812397,
+      "seasonQDayByZone": {
+        "Z-01": 0.963438,
+        "Z-02": 0.9989113333333334
+      },
+      "seasonDays": 3,
+      "yearIndex": 0,
+      "day": 122,
+      "burn": {
+        "cells": 161800,
+        "burnedCells": 81000,
+        "floorCells": 0,
+        "worstFactor": 0.674103,
+        "byZone": {
+          "Z-01": {
+            "cells": 81000,
+            "burnedCells": 81000,
+            "floorCells": 0,
+            "worstFactor": 0.674103
+          },
+          "Z-02": {
+            "cells": 80800,
+            "burnedCells": 0,
+            "floorCells": 0,
+            "worstFactor": 1
+          }
+        }
+      }
+    },
+    "hasBurnReceipt": true
+  },
+  "fieldStatus": {
+    "code": "OK",
+    "spatial": {
+      "gridEnabled": true,
+      "cellM": 1,
+      "zones": 2,
+      "perCellBurn": true,
+      "qDay": 0.947937267832029,
+      "qDayByZone": {
+        "Z-01": 0.89914,
+        "Z-02": 0.996734
+      },
+      "seasonQDay": 0.9811747664812397,
+      "burn": {
+        "cells": 161800,
+        "burnedCells": 81000,
+        "floorCells": 0,
+        "worstFactor": 0.674103,
+        "byZone": {
+          "Z-01": {
+            "cells": 81000,
+            "burnedCells": 81000,
+            "floorCells": 0,
+            "worstFactor": 0.674103
+          },
+          "Z-02": {
+            "cells": 80800,
+            "burnedCells": 0,
+            "floorCells": 0,
+            "worstFactor": 1
+          }
+        }
+      },
+      "enablingTool": "get_burn_thresholds"
+    },
+    "zoneRows": [
+      {
+        "zoneId": "Z-01",
+        "qDay": 0.89914,
+        "burn": {
+          "cells": 81000,
+          "burnedCells": 81000,
+          "floorCells": 0,
+          "worstFactor": 0.674103
+        },
+        "hasSoil": true,
+        "soilKeys": [
+          "advisoryBands",
+          "nitrogenSufficiency",
+          "phQuality",
+          "phosphorusSufficiency",
+          "potassiumSufficiency",
+          "verified"
+        ]
+      },
+      {
+        "zoneId": "Z-02",
+        "qDay": 0.996734,
+        "burn": {
+          "cells": 80800,
+          "burnedCells": 0,
+          "floorCells": 0,
+          "worstFactor": 1
+        },
+        "hasSoil": true,
+        "soilKeys": [
+          "advisoryBands",
+          "nitrogenSufficiency",
+          "phQuality",
+          "phosphorusSufficiency",
+          "potassiumSufficiency",
+          "verified"
+        ]
+      }
+    ]
+  }
+}

@@ -12,13 +12,24 @@ import {
 import {
   CALIBRATION_ACCEPTANCE_BLOCKERS,
   CALIBRATION_BANDS,
-  CALIBRATION_DEVIATION_REVIEWS,
   type CalibrationBandDisposition,
   type CalibrationDeviationDecision,
+  calibrationReviewAsOf,
   deviationReviewFor,
   evaluateCalibrationBand,
+  loadCalibrationDeviationReviewFile,
 } from './calibration.ts';
-import { evaluateDisclosureGate } from './disclosure.ts';
+import {
+  type CapabilityMeasurement,
+  capabilityMeasurementComplete,
+} from './capabilities.ts';
+import {
+  assertFairnessSettings,
+  type evaluateDisclosureGate,
+  promptParityGate,
+  type SeedDisclosureCheck,
+  type SeedDisclosureVerdict,
+} from './disclosure.ts';
 import {
   NIGHTLY_DRIVER_SAMPLES,
   NIGHTLY_EXAMPLE_COUNT,
@@ -29,15 +40,20 @@ import type { RuntimeReprobeEvidence } from './runtime-reprobe.ts';
 const REFERENCE_CROP_YEAR_DAYS = DAYS_PER_CROP_YEAR;
 /** Expected reference horizon: a full crop year of four-phase ticks. */
 const REFERENCE_TICKS = REFERENCE_CROP_YEAR_DAYS * PHASES.length;
+
 // @lat: [[scoring#Scoring and benchmark#Rankability and validity gates]]
 // @lat: [[validity#Validity#Publication gates]]
 export {
   GATE_IDS,
+  MANDATORY_GATE_IDS,
   STRICT_RELEASE_GATE_IDS,
   type ValidityGateId,
 } from './gate-ids.ts';
+
 import {
+  DOMINANCE_MIN_SEEDS,
   GATE_IDS,
+  MANDATORY_GATE_IDS,
   STRICT_RELEASE_GATE_IDS,
   type ValidityGateId,
 } from './gate-ids.ts';
@@ -65,6 +81,8 @@ export interface FairnessModelEvidence {
   readonly rulesHash: string;
   readonly toolsHash: string;
   readonly settingsHash: string;
+  /** Catalog the model observed (prices, crop rows, calibration). */
+  readonly catalogHash: string;
   readonly inspectionProbability: number | null;
   readonly stance: string | null;
   readonly difficulty: string | null;
@@ -81,6 +99,14 @@ export interface FairnessAttemptInput {
   readonly difficulty?: string;
   readonly observability?: string;
   readonly perturbation?: string;
+  /** Opening-state hash recorded when the attempt started. */
+  readonly startStateHash?: string;
+  /** Canonical prompt template hash the attempt ran under. */
+  readonly promptTemplateHash?: string;
+  /** Canonical inference settings actually used by the attempt. */
+  readonly modelSettings?: Readonly<Record<string, unknown>>;
+  /** Catalog bundle hash the attempt observed. */
+  readonly catalogHash?: string;
 }
 
 /** Manifest-derived fairness facts compared against submitted V1 evidence. */
@@ -89,6 +115,16 @@ export interface FairnessRecomputation {
     readonly modelKey: string;
     /** Canonical hash of this model's sorted effective seed set. */
     readonly seedSetHash: string;
+    /** Opening-state hash, or null when the manifest omits it. */
+    readonly startStateHash: string | null;
+    /** Prompt template hash, or null when attempts disagree or omit it. */
+    readonly promptHash: string | null;
+    /** Tool schema hash recomputed from the exposed tool surface. */
+    readonly toolsHash: string | null;
+    /** Inference settings hash, or null when attempts disagree or omit it. */
+    readonly settingsHash: string | null;
+    /** Catalog hash, or null when attempts disagree or omit it. */
+    readonly catalogHash: string | null;
     /** Shared inspection probability, or null when attempts disagree. */
     readonly inspectionProbability: number | null;
     /** Shared stance, or null when attempts disagree. */
@@ -153,13 +189,16 @@ export interface ValidityVerifiers {
     baselineHash: string,
     perturbedHash: string,
   ) => boolean;
+  /**
+   * Recomputes the seed-discussion verdict from the operator-held seed against
+   * the published commitment and artifacts; null means no seed is held.
+   */
+  readonly verifySeedDisclosure?: (
+    check: SeedDisclosureCheck,
+  ) => SeedDisclosureVerdict | null;
   readonly recomputeCommittedRulesHash?: () => string | null;
   readonly recomputeCommittedScoringHash?: () => string | null;
-  readonly verifySecurity?: () => {
-    readonly declaredToolsOnly: boolean;
-    readonly forbiddenCapabilities: readonly string[];
-    readonly exposedSecrets: readonly string[];
-  } | null;
+  readonly verifySecurity?: () => SecurityGateEvidence | null;
   readonly verifyCoverage?: () => CoverageEvidence | null;
   readonly verifyExploits?: () => ExploitSuiteEvidence | null;
   readonly verifyNightly?: () => NonNullable<
@@ -206,6 +245,10 @@ export interface ReferencePolicyEvidence {
   readonly harvestedCropLots?: number;
   readonly attemptCount?: number;
   readonly attemptsHash?: string;
+  /** Number of published lens counterfactual pairs the artifact attests. */
+  readonly lensCounterfactualCount?: number;
+  /** Canonical digest of the published lens counterfactual ledger. */
+  readonly lensCounterfactualsHash?: string;
 }
 
 /** Structured exploit suite evidence exchanged between gates callers. */
@@ -264,19 +307,106 @@ export interface CalibrationBlockerEvidence {
   readonly needsOperatorData: boolean;
 }
 
+/** Registry (catalog-provenance) verdict written alongside the V8 band metrics. */
+export interface CalibrationRegistryGateEvidence {
+  readonly ok: boolean;
+  readonly status: string;
+}
+
+/** Agreement between the registry and band gates, carried with V8 evidence. */
+export type CalibrationGateAgreement =
+  | 'both-pass'
+  | 'registry-blocked'
+  | 'band-blocked'
+  | 'both-blocked';
+
 /** Structured security gate evidence exchanged between gates callers. */
 export interface SecurityGateEvidence {
   readonly declaredToolsOnly: boolean;
   readonly forbiddenCapabilities: readonly string[];
   readonly exposedSecrets: readonly string[];
+  /** Measured inputs behind the record; absent or zero fails closed. */
+  readonly measurement?: CapabilityMeasurement;
 }
 
 // @lat: [[design-decisions#Design decisions#Evidence over claims]]
 // @lat: [[validity#Validity#Calibration and performance#Machine-readable acceptance blockers]]
+/** Recomputed operator-baseline verdict persisted with validity evidence. */
+export interface BaselineGateEvidence {
+  readonly pass: boolean;
+  readonly engineVersion: string;
+  readonly days: number;
+  readonly baselineIds: readonly string[];
+  readonly failures: readonly string[];
+  readonly rows?: readonly {
+    readonly driverId: string;
+    readonly seedDigest: string;
+    readonly navMatches: boolean;
+    readonly hashMatches: boolean;
+    readonly outcomeMatches: boolean;
+  }[];
+}
+
+/** Validates a persisted baseline section before a publication gate reads it. */
+export function baselineGateEvidenceValid(value: unknown): boolean {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  if (typeof record['pass'] !== 'boolean') return false;
+  if (typeof record['engineVersion'] !== 'string') return false;
+  if (typeof record['days'] !== 'number' || !Number.isFinite(record['days'])) {
+    return false;
+  }
+  const baselineIds = record['baselineIds'];
+  const failures = record['failures'];
+  if (!Array.isArray(baselineIds) || !Array.isArray(failures)) return false;
+  return (
+    baselineIds.every((id) => typeof id === 'string') &&
+    failures.every((failure) => typeof failure === 'string')
+  );
+}
+
+/** Performance-suite and committed-p95 baseline verdict consumed by the release report. */
+export interface PerformanceGateEvidence {
+  readonly suitePass: boolean;
+  readonly suiteFailures: readonly string[];
+  readonly suiteAdvisoryFailures?: readonly string[];
+  readonly profilePass: boolean;
+  readonly profileFailures: readonly string[];
+}
+
+/** Shape check for the persisted performance section; a bad row fails closed. */
+export function performanceEvidenceValid(
+  value: unknown,
+): value is PerformanceGateEvidence {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  const isStrings = (candidate: unknown): boolean =>
+    Array.isArray(candidate) &&
+    candidate.every((entry) => typeof entry === 'string');
+  if (
+    typeof record['suitePass'] !== 'boolean' ||
+    typeof record['profilePass'] !== 'boolean' ||
+    !isStrings(record['suiteFailures']) ||
+    !isStrings(record['profileFailures'])
+  ) {
+    return false;
+  }
+  return (
+    record['suiteAdvisoryFailures'] === undefined ||
+    isStrings(record['suiteAdvisoryFailures'])
+  );
+}
+
 /** All sections are optional: missing evidence fails closed, never passes. */
 export interface ValidityEvidence {
   readonly v1?: {
     readonly committedSeedSetHash: string;
+    /** Operator-held season-seed commitment (`commitSeasonSeed`), never the seed set hash. */
+    readonly committedSeedCommitment?: string;
     readonly models: readonly FairnessModelEvidence[];
     readonly committedRulesHash?: string;
     readonly committedScoringHash?: string;
@@ -290,6 +420,10 @@ export interface ValidityEvidence {
   readonly v8?: {
     readonly metrics: readonly CalibrationMetricEvidence[];
     readonly blockers?: readonly CalibrationBlockerEvidence[];
+    /** Registry gate verdict emitted by `calibration:report --evidence-out`. */
+    readonly registryGate?: CalibrationRegistryGateEvidence;
+    /** Agreement between the registry and band gates. */
+    readonly agreement?: CalibrationGateAgreement;
   };
   readonly v9?: SecurityGateEvidence;
   readonly v13?: CoverageEvidence;
@@ -325,6 +459,10 @@ export interface ValidityEvidence {
   };
   readonly runtimeReprobe?: RuntimeReprobeEvidence;
   readonly operatorEvidenceIntegrity?: OperatorEvidenceIntegrity;
+  /** Recomputed operator-baseline verdict; absent until a strict rerun ran. */
+  readonly baseline?: BaselineGateEvidence;
+  /** Performance-suite and committed-p95 baseline verdict; strict profile requires it. */
+  readonly performance?: PerformanceGateEvidence;
   readonly architecture?: {
     readonly total: number;
     readonly violations: readonly {
@@ -342,7 +480,9 @@ export interface ValidityEvidence {
     readonly driverSamples: number;
   };
   readonly disclosure?: {
-    readonly input: Parameters<typeof evaluateDisclosureGate>[0];
+    readonly commitment: string;
+    readonly salt?: string;
+    readonly publicArtifacts: readonly unknown[];
     readonly first: Parameters<typeof evaluateDisclosureGate>[1];
     readonly second: Parameters<typeof evaluateDisclosureGate>[2];
     readonly profile?: {
@@ -356,6 +496,13 @@ export interface ValidityEvidence {
 export interface ValidityReleaseReport {
   readonly publishable: boolean;
   readonly results: readonly ValidityGateResult[];
+  /** Performance-suite and committed-p95 baseline verdict (fails closed in strict). */
+  readonly performance: {
+    readonly pass: boolean;
+    readonly failures: readonly string[];
+  };
+  /** Recomputed operator-baseline verdict carried when the evidence has one. */
+  readonly baseline?: BaselineGateEvidence;
 }
 
 const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
@@ -373,11 +520,6 @@ const GATE_NAMES: Readonly<Record<ValidityGateId, string>> = {
   V12: 'Seed disclosure and prompt parity',
   V13: 'Exploit and metamorphic coverage',
 };
-
-/** Gate ids required on every publication path (conditional V10-V12 excluded). */
-const MANDATORY_GATE_IDS: readonly ValidityGateId[] = GATE_IDS.filter(
-  (id) => id !== 'V10' && id !== 'V11' && id !== 'V12',
-);
 
 // @lat: [[validity#Validity#Publication and validity#Default and strict publication profiles]]
 /** True only when every strict-release gate id is present. */
@@ -549,6 +691,13 @@ function memoizeVerifiers(verifiers: ValidityVerifiers): ValidityVerifiers {
       memoized[key] = value;
       continue;
     }
+    // Only zero-argument hooks are safe to wrap in a cached closure. Hooks
+    // that receive arguments (verifyArchive's run id, verifyProfileParity's
+    // hash pair) must see them instead of being called with none.
+    if (value.length > 0) {
+      memoized[key] = value;
+      continue;
+    }
     let computed = false;
     let result: unknown;
     memoized[key] = () => {
@@ -565,7 +714,7 @@ function memoizeVerifiers(verifiers: ValidityVerifiers): ValidityVerifiers {
 /** Evaluates the always-on V1-V9/V13 gates plus conditional V10-V12 gates. */
 export function evaluateValidityGates(
   evidence: ValidityEvidence,
-  inputVerifiers: ValidityVerifiers = {},
+  inputVerifiers: ValidityVerifiers,
 ): readonly ValidityGateResult[] {
   // Gates share verifiers (V6, V11 and V13 each read theirs twice): memoize so
   // one decision performs each independent recomputation exactly once.
@@ -648,7 +797,11 @@ export function evaluateValidityGates(
       'V8',
       evidence.v8 === undefined
         ? missing()
-        : evaluateCalibration(evidence.v8.metrics),
+        : evaluateCalibration(
+            evidence.v8.metrics,
+            evidence.v8.registryGate,
+            evidence.v8.agreement,
+          ),
     ),
     gate(
       'V9',
@@ -689,6 +842,7 @@ export function evaluateValidityGates(
               evidence.disclosure,
               verifiers.verifyProfileParity,
               verifiers.requireProfileParity,
+              verifiers.verifySeedDisclosure,
             ),
           ),
         ]),
@@ -698,22 +852,81 @@ export function evaluateValidityGates(
 /**
  * Produces the release decision; every gate must pass before publication.
  * Verifiers are mandatory: a missing one fails its gate closed.
+ *
+ * `strict` (the default, and the profile the CLI and release path select)
+ * requires the full V1-V13 profile to be present and passing. `default`
+ * requires every *evaluated* gate to pass plus the mandatory V1-V9/V13 set, so
+ * conditional V10-V12 may be omitted.
  */
+/**
+ * Evaluates the persisted performance verdict. A failing budget suite or p95
+ * baseline comparison blocks publication; the strict profile requires the
+ * section to be present instead of trusting an evidence file that omits it.
+ */
+function evaluatePerformanceEvidence(
+  performance: ValidityEvidence['performance'],
+  profile: 'default' | 'strict',
+): { readonly pass: boolean; readonly failures: readonly string[] } {
+  if (performance === undefined) {
+    return profile === 'strict'
+      ? { pass: false, failures: ['performance evidence is missing'] }
+      : { pass: true, failures: [] };
+  }
+  if (!performanceEvidenceValid(performance)) {
+    return { pass: false, failures: ['performance evidence is malformed'] };
+  }
+  const failures: string[] = [];
+  if (!performance.suitePass) {
+    failures.push(
+      ...(performance.suiteFailures.length > 0
+        ? performance.suiteFailures
+        : ['performance budget suite failed']),
+    );
+  } else if (performance.suiteFailures.length > 0) {
+    // A claim of pass beside recorded failures is inconsistent: fail closed.
+    failures.push(...performance.suiteFailures);
+  }
+  if (!performance.profilePass) {
+    failures.push(
+      ...(performance.profileFailures.length > 0
+        ? performance.profileFailures
+        : ['performance profile gate failed']),
+    );
+  } else if (performance.profileFailures.length > 0) {
+    failures.push(...performance.profileFailures);
+  }
+  return {
+    pass:
+      performance.suitePass && performance.profilePass && failures.length === 0,
+    failures,
+  };
+}
+
 export function validityReleaseReport(
   evidence: ValidityEvidence,
   verifiers: ValidityVerifiers,
+  profile: 'default' | 'strict' = 'strict',
 ): ValidityReleaseReport {
   const results = evaluateValidityGates(evidence, verifiers);
-  // `publishable` is the strict publication verdict: every evaluated gate must
-  // pass AND the full V1-V13 profile must be present. A conditional gate that
-  // was omitted for missing evidence is not a pass.
   const passedIds = results
     .filter((result) => result.pass)
     .map((result) => result.id);
+  const profileSatisfied =
+    profile === 'strict'
+      ? isStrictReleaseProfile(passedIds)
+      : MANDATORY_GATE_IDS.every((id) => passedIds.includes(id));
+  const performance = evaluatePerformanceEvidence(
+    evidence.performance,
+    profile,
+  );
   return {
-    publishable: results.every((result) => result.pass) &&
-      isStrictReleaseProfile(passedIds),
+    publishable:
+      results.every((result) => result.pass) &&
+      profileSatisfied &&
+      performance.pass,
     results,
+    performance,
+    ...(evidence.baseline === undefined ? {} : { baseline: evidence.baseline }),
   };
 }
 
@@ -774,17 +987,33 @@ function evaluateDisclosure(
     perturbedHash: string,
   ) => boolean,
   requireProfileParity = true,
+  verifySeedDisclosure?: (
+    check: SeedDisclosureCheck,
+  ) => SeedDisclosureVerdict | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   let disclosurePass = false;
   let detail = 'disclosure probe did not run';
   try {
-    const result = evaluateDisclosureGate(
-      disclosure.input,
-      disclosure.first,
-      disclosure.second,
-    );
-    disclosurePass = result.pass;
-    detail = `seedDisclosure=${String(result.seedDisclosure.pass)}; parity=${String(result.parity.pass)}; compared=${result.parity.parity.compared}`;
+    // Prompt parity is recomputed from the two transcripts directly; the seed
+    // commitment is recomputed by the verifier, which holds the operator seed.
+    const parity = promptParityGate(disclosure.first, disclosure.second);
+    const recomputed =
+      verifySeedDisclosure === undefined
+        ? null
+        : verifySeedDisclosure({
+            commitment: disclosure.commitment,
+            ...(disclosure.salt === undefined ? {} : { salt: disclosure.salt }),
+            publicArtifacts: disclosure.publicArtifacts,
+          });
+    const seedDisclosurePass = recomputed?.pass === true;
+    const seedDetail =
+      verifySeedDisclosure === undefined
+        ? 'verifier missing'
+        : recomputed === null
+          ? 'unavailable'
+          : `${seedDisclosurePass} (commitmentValid=${recomputed.commitmentValid}; seedAbsent=${recomputed.seedAbsent}; artifacts=${recomputed.artifactsScanned})`;
+    disclosurePass = seedDisclosurePass && parity.pass;
+    detail = `seedDisclosure=${seedDetail}; parity=${String(parity.pass)}; compared=${parity.parity.compared}`;
   } catch (error) {
     detail = `disclosure probe threw: ${error instanceof Error ? error.message : String(error)}`;
   }
@@ -807,6 +1036,11 @@ function evaluateDisclosure(
     pass: disclosurePass && profilePass,
     evidence: `${detail}; profileParity=${profileDetail}`,
   };
+}
+
+/** True for a string with at least one character. */
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
 }
 
 /** Evaluate fairness. */
@@ -832,6 +1066,7 @@ function evaluateFairness(
       model.rulesHash !== models[0]?.rulesHash ||
       model.toolsHash !== models[0]?.toolsHash ||
       model.settingsHash !== models[0]?.settingsHash ||
+      model.catalogHash !== models[0]?.catalogHash ||
       model.inspectionProbability !== models[0]?.inspectionProbability ||
       model.stance !== models[0]?.stance ||
       model.difficulty !== models[0]?.difficulty ||
@@ -857,6 +1092,25 @@ function evaluateFairness(
     model.perturbation !== null &&
     model.perturbation !== undefined;
   const knobsPresent = models.length > 0 && models.every(knobsSet);
+  // Every hash pin must be a real, non-empty value: an empty string is not a
+  // pin, and an equality-only pin can never be audited after the fact.
+  const pinHashes = (model: FairnessModelEvidence): boolean =>
+    isNonEmptyString(model.seedSetHash) &&
+    isNonEmptyString(model.startStateHash) &&
+    isNonEmptyString(model.promptHash) &&
+    isNonEmptyString(model.rulesHash) &&
+    isNonEmptyString(model.toolsHash) &&
+    isNonEmptyString(model.settingsHash) &&
+    isNonEmptyString(model.catalogHash);
+  const pinsPresent = models.length > 0 && models.every(pinHashes);
+  // One shared comparison for the record shape: blank pins and divergent
+  // settings are rejected here as well as by the per-model mismatch scan.
+  let settingsConsistent = true;
+  try {
+    assertFairnessSettings(evidence.committedSeedSetHash, models);
+  } catch {
+    settingsConsistent = false;
+  }
   const recomputedRulesHash =
     recomputeCommittedRulesHash === undefined
       ? null
@@ -880,16 +1134,43 @@ function evaluateFairness(
     recomputedScoringHash !== null &&
     recomputedScoringHash === committedScoringHash;
   const stanceSeparable =
-    stanceSeparability !== undefined && stanceSeparability.separable === true;
+    stanceSeparability !== undefined &&
+    stanceSeparability.separable === true &&
+    // When a falsification report is attached the persona claims must also be
+    // falsifiable: no unevaluated or falsified signatures.
+    (stanceSeparability.falsification === undefined ||
+      stanceSeparability.falsification.falsifiable === true) &&
+    // When the report carries a freeze-parity verdict the label must not have
+    // touched payloads, state or settlement; legacy reports predate the probe.
+    (stanceSeparability.freeze === undefined ||
+      stanceSeparability.freeze.freezeHeld === true);
   const stanceVerdict =
     stanceSeparability === undefined
       ? 'not supplied'
-      : String(stanceSeparability.separable);
+      : `${stanceSeparability.separable}${
+          stanceSeparability.falsification === undefined
+            ? ''
+            : ` (falsifiable=${stanceSeparability.falsification.falsifiable})`
+        }${
+          stanceSeparability.freeze === undefined
+            ? ''
+            : ` (freezeHeld=${stanceSeparability.freeze.freezeHeld})`
+        }`;
   const fairness = verifyFairness === undefined ? null : verifyFairness();
   const recomputedModels = fairness?.models ?? [];
   const recomputedByModel = new Map(
     recomputedModels.map((model) => [model.modelKey, model] as const),
   );
+  // A recomputed pin hash must be a real, non-empty value equal to the
+  // submitted pin: null means the manifest never recorded the fact, so the
+  // pin cannot be verified and the gate fails closed.
+  const recomputedHashMatches = (
+    recomputed: string | null | undefined,
+    submitted: string,
+  ): boolean =>
+    typeof recomputed === 'string' &&
+    recomputed.length > 0 &&
+    recomputed === submitted;
   const fairnessVerified =
     recomputedModels.length > 0 &&
     recomputedModels.length === models.length &&
@@ -900,6 +1181,14 @@ function evaluateFairness(
         // Bind the submitted model to the seed set actually pinned by the
         // attempt manifest, not just to its self-reported knobs.
         recomputed.seedSetHash === model.seedSetHash &&
+        recomputedHashMatches(
+          recomputed.startStateHash,
+          model.startStateHash,
+        ) &&
+        recomputedHashMatches(recomputed.promptHash, model.promptHash) &&
+        recomputedHashMatches(recomputed.toolsHash, model.toolsHash) &&
+        recomputedHashMatches(recomputed.settingsHash, model.settingsHash) &&
+        recomputedHashMatches(recomputed.catalogHash, model.catalogHash) &&
         recomputed.inspectionProbability === model.inspectionProbability &&
         recomputed.stance === model.stance &&
         // The manifest is authoritative when it carries these knobs; an older
@@ -913,6 +1202,11 @@ function evaluateFairness(
       );
     }) &&
     new Set(recomputedModels.map((model) => model.seedSetHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.startStateHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.promptHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.toolsHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.settingsHash)).size === 1 &&
+    new Set(recomputedModels.map((model) => model.catalogHash)).size === 1 &&
     new Set(recomputedModels.map((model) => model.inspectionProbability))
       .size === 1 &&
     new Set(recomputedModels.map((model) => model.stance)).size === 1 &&
@@ -920,7 +1214,14 @@ function evaluateFairness(
     new Set(recomputedModels.map((model) => model.observability)).size === 1 &&
     new Set(recomputedModels.map((model) => model.perturbation)).size === 1 &&
     recomputedModels.every(
-      (model) => model.inspectionProbability !== null && model.stance !== null,
+      (model) =>
+        model.inspectionProbability !== null &&
+        model.stance !== null &&
+        isNonEmptyString(model.startStateHash) &&
+        isNonEmptyString(model.promptHash) &&
+        isNonEmptyString(model.toolsHash) &&
+        isNonEmptyString(model.settingsHash) &&
+        isNonEmptyString(model.catalogHash),
     );
   const fairnessVerdict =
     verifyFairness === undefined
@@ -934,6 +1235,8 @@ function evaluateFairness(
     evidence.committedSeedSetHash.length > 0 &&
     models.length > 0 &&
     mismatches.length === 0 &&
+    pinsPresent &&
+    settingsConsistent &&
     knobsPresent &&
     commitmentVerified &&
     rulesBound &&
@@ -943,8 +1246,8 @@ function evaluateFairness(
   return {
     pass,
     evidence: pass
-      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=${stanceVerdict}`
-      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); rulesBound=${rulesBound} (verifier ${recomputeCommittedRulesHash === undefined ? 'missing' : 'present'}); scoringBound=${scoringBound} (verifier ${recomputeCommittedScoringHash === undefined ? 'missing' : 'present'}); fairness=${fairnessVerdict}; models=${models.length}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
+      ? `${models.length} models share the committed seed set, start state, prompt, rules, tools, settings, catalog and run knobs (inspection, stance, difficulty, observability, perturbation); commitment, rules, scoring and manifest fairness independently recomputed; stanceSeparable=${stanceVerdict}`
+      : `commitment present=${evidence.committedSeedSetHash.length > 0}; commitmentVerified=${commitmentVerified} (verifier ${recomputeCommittedSeedSetHash === undefined ? 'missing' : 'present'}); rulesBound=${rulesBound} (verifier ${recomputeCommittedRulesHash === undefined ? 'missing' : 'present'}); scoringBound=${scoringBound} (verifier ${recomputeCommittedScoringHash === undefined ? 'missing' : 'present'}); fairness=${fairnessVerdict}; models=${models.length}; pinHashesPresent=${pinsPresent}; runKnobsPinned=${knobsPresent}; mismatches=${mismatches.map((model) => model.modelKey).join(',') || 'none'}; stanceSeparable=${stanceVerdict}`,
   };
 }
 
@@ -1029,13 +1332,25 @@ function evaluateArchives(
   };
 }
 
+/** Names the six coverage facts V4 must attest, independent of extra keys. */
+const GOLDEN_COVERAGE_FIELDS: readonly (keyof GoldenCoverageEvidence)[] = [
+  'openingNav',
+  'terminalNav',
+  'assets',
+  'liabilities',
+  'cropsCrossingDay365',
+  'bankruptcy',
+];
+
 /** Evaluate golden. */
 function evaluateGolden(
   coverage: GoldenCoverageEvidence,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
-  const missingCoverage = Object.entries(coverage)
-    .filter(([, covered]) => covered !== true)
-    .map(([name]) => name);
+  // Every named coverage fact must be explicitly `true`: an empty or
+  // unrecognised object can no longer satisfy V4.
+  const missingCoverage = GOLDEN_COVERAGE_FIELDS.filter(
+    (name) => coverage[name] !== true,
+  );
   return {
     pass: missingCoverage.length === 0,
     evidence:
@@ -1065,15 +1380,19 @@ function evaluateReference(
     recomputed.profitable === reference.profitable &&
     recomputed.harvestedCropLots === reference.harvestedCropLots &&
     recomputed.attemptCount === reference.attemptCount &&
-    recomputed.attemptsHash === reference.attemptsHash;
+    recomputed.attemptsHash === reference.attemptsHash &&
+    recomputed.lensCounterfactualCount === reference.lensCounterfactualCount &&
+    recomputed.lensCounterfactualsHash === reference.lensCounterfactualsHash;
   const pass =
     reference.ticks === REFERENCE_TICKS &&
     Number.isFinite(reference.navCents) &&
     reference.viable &&
+    typeof reference.lensCounterfactualsHash === 'string' &&
+    reference.lensCounterfactualsHash.length > 0 &&
     matches;
   return {
     pass,
-    evidence: `ticks=${reference.ticks} (expected ${REFERENCE_TICKS}); finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}; attempts=${String(reference.attemptCount)}; profitCents=${String(reference.profitCents)}; profitable=${String(reference.profitable)}; harvestedLots=${String(reference.harvestedCropLots)}; attemptsHash=${reference.attemptsHash ?? 'missing'}; recomputed=${verifyReference === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : matches ? 'match' : 'mismatch'}`,
+    evidence: `ticks=${reference.ticks} (expected ${REFERENCE_TICKS}); finiteNav=${Number.isFinite(reference.navCents)}; viable=${reference.viable}; attempts=${String(reference.attemptCount)}; profitCents=${String(reference.profitCents)}; profitable=${String(reference.profitable)}; harvestedLots=${String(reference.harvestedCropLots)}; attemptsHash=${reference.attemptsHash ?? 'missing'}; lensPairs=${String(reference.lensCounterfactualCount)}; lensHash=${reference.lensCounterfactualsHash ?? 'missing'}; recomputed=${verifyReference === undefined ? 'verifier missing' : recomputed === null ? 'unavailable' : matches ? 'match' : 'mismatch'}`,
   };
 }
 
@@ -1116,7 +1435,7 @@ function evaluateDominance(
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const baseline =
     dominance.strategies >= 4 &&
-    dominance.seeds >= 4 &&
+    dominance.seeds >= DOMINANCE_MIN_SEEDS &&
     !dominance.obviousRiskFreeDominant;
   const recomputed = verifyDominance === undefined ? null : verifyDominance();
   const verified =
@@ -1142,25 +1461,40 @@ function evaluateDominance(
  * `evaluateCalibrationBand` and rejects a literal or disposition that
  * disagrees. Metrics without the raw fields are refused, so a directly
  * supplied metric cannot pass on a self-declared `withinBand: true`.
+ *
+ * The emitted artifact also carries the registry gate verdict and the
+ * agreement between the registry and band gates; both must be present and
+ * green (`both-pass`) for V8 to pass, so the band path cannot publish while the
+ * registry gate blocks.
  */
 /**
  * Re-checks a deviation waiver against its scoped review. A bare `waived`
  * boolean from the artifact is never sufficient, and an expired review stops
- * waiving the metric.
+ * waiving the metric. Expiry is judged against the later of the artifact date
+ * and the current UTC date, so a stored/stale artifact cannot keep an
+ * already-expired waiver green.
  */
-function waiverAccepted(metric: CalibrationMetricEvidence): boolean {
+export function waiverAccepted(
+  metric: CalibrationMetricEvidence,
+  todayUtc: string = calibrationReviewAsOf(),
+): boolean {
   if (metric.waived !== true) return false;
   if (typeof metric.sourceId !== 'string' || typeof metric.asOf !== 'string') {
     return false;
   }
+  const parsedArtifactDate = Date.parse(metric.asOf);
+  if (Number.isNaN(parsedArtifactDate)) return false;
+  const artifactDate = new Date(parsedArtifactDate).toISOString().slice(0, 10);
+  const effectiveAsOf = artifactDate > todayUtc ? artifactDate : todayUtc;
+  const reviews = loadCalibrationDeviationReviewFile().reviews;
   const review = deviationReviewFor(
     {
       id: metric.id,
       observed: metric.observed ?? null,
       sourceId: metric.sourceId,
     },
-    CALIBRATION_DEVIATION_REVIEWS,
-    metric.asOf,
+    reviews,
+    effectiveAsOf,
   );
   return (
     review?.decision === 'accept' &&
@@ -1171,6 +1505,8 @@ function waiverAccepted(metric: CalibrationMetricEvidence): boolean {
 
 function evaluateCalibration(
   metrics: readonly CalibrationMetricEvidence[],
+  registryGate?: CalibrationRegistryGateEvidence,
+  agreement?: CalibrationGateAgreement,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
   const counts = new Map<string, number>();
   for (const metric of metrics) {
@@ -1263,6 +1599,16 @@ function evaluateCalibration(
     ),
   ];
   const problems = [
+    registryGate === undefined
+      ? 'calibration registry gate verdict is missing'
+      : registryGate.ok
+        ? undefined
+        : `calibration registry gate is ${registryGate.status}`,
+    agreement === undefined
+      ? 'calibration gate agreement is missing'
+      : agreement === 'both-pass'
+        ? undefined
+        : `calibration gates disagree: ${agreement}`,
     missingBands.length === 0
       ? undefined
       : `missing bands: ${missingBands.join(',')}`,
@@ -1300,26 +1646,24 @@ function evaluateCalibration(
 /** Evaluate security. */
 function evaluateSecurity(
   security: SecurityGateEvidence,
-  verifySecurity?: () => {
-    readonly declaredToolsOnly: boolean;
-    readonly forbiddenCapabilities: readonly string[];
-    readonly exposedSecrets: readonly string[];
-  } | null,
+  verifySecurity?: () => SecurityGateEvidence | null,
 ): Pick<ValidityGateResult, 'pass' | 'evidence'> {
-  const clean = (report: {
-    readonly declaredToolsOnly: boolean;
-    readonly forbiddenCapabilities: readonly string[];
-    readonly exposedSecrets: readonly string[];
-  }): boolean =>
+  const clean = (report: SecurityGateEvidence): boolean =>
     report.declaredToolsOnly === true &&
     report.forbiddenCapabilities.length === 0 &&
-    report.exposedSecrets.length === 0;
+    report.exposedSecrets.length === 0 &&
+    capabilityMeasurementComplete(report.measurement);
   const recomputed = verifySecurity === undefined ? null : verifySecurity();
   const verified = recomputed !== null && clean(recomputed);
   const pass = clean(security) && verified;
+  const m = security.measurement;
+  const measurementText =
+    m === undefined
+      ? 'declared=0; exposed=0; secretsScanned=0; payloadsScanned=0'
+      : `declared=${m.declared}; exposed=${m.exposed}; secretsScanned=${m.secretsScanned}; payloadsScanned=${m.payloadsScanned}`;
   return {
     pass,
-    evidence: `declaredToolsOnly=${security.declaredToolsOnly}; forbidden=${security.forbiddenCapabilities.join(',') || 'none'}; secrets=${security.exposedSecrets.join(',') || 'none'}; verified=${verified} (verifier ${verifySecurity === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})`,
+    evidence: `declaredToolsOnly=${security.declaredToolsOnly}; forbidden=${security.forbiddenCapabilities.join(',') || 'none'}; secrets=${security.exposedSecrets.join(',') || 'none'}; ${measurementText}; verified=${verified} (verifier ${verifySecurity === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})`,
   };
 }
 
@@ -1336,24 +1680,33 @@ function evaluateCoverage(
     recomputed.metamorphicRelationsComplete === true;
   const executed =
     verifyExecutedCoverage === undefined ? null : verifyExecutedCoverage();
+  const executedStaticMatch =
+    executed !== null &&
+    executed.exploitBotsComplete === coverage.exploitBotsComplete &&
+    executed.metamorphicRelationsComplete ===
+      coverage.metamorphicRelationsComplete;
   const executedVerified =
     executed !== null &&
     executed.exploitBotsComplete === true &&
     executed.metamorphicRelationsComplete === true &&
     executed.engineExploitsComplete === true &&
-    executed.exploitBotsComplete === coverage.exploitBotsComplete &&
-    executed.metamorphicRelationsComplete ===
-      coverage.metamorphicRelationsComplete;
+    executedStaticMatch;
   const pass =
     coverage.exploitBotsComplete === true &&
     coverage.metamorphicRelationsComplete === true &&
     verified &&
     executedVerified;
+  const executedEvidence =
+    verifyExecutedCoverage === undefined
+      ? 'verifier missing'
+      : executed === null
+        ? 'unavailable'
+        : `${executedVerified ? 'match' : 'mismatch'} (exploitBots=${executed.exploitBotsComplete}; metamorphicRelations=${executed.metamorphicRelationsComplete}; engineExploits=${executed.engineExploitsComplete}; staticMatch=${executedStaticMatch})`;
   return {
     pass,
     evidence:
       `exploitBotsComplete=${coverage.exploitBotsComplete}; metamorphicRelationsComplete=${coverage.metamorphicRelationsComplete}; verified=${verified} (verifier ${verifyCoverage === undefined ? 'missing' : recomputed === null ? 'unavailable' : 'present'})` +
-      `; executed=${verifyExecutedCoverage === undefined ? 'verifier missing' : executed === null ? 'unavailable' : executedVerified ? 'match' : 'mismatch'}`,
+      `; executed=${executedEvidence}`,
   };
 }
 

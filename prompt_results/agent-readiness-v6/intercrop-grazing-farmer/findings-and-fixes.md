@@ -294,3 +294,170 @@ alerts/opportunities. **Negative regression:** A field with a non-ruminant flock
 2. F-60-05, F-60-07, F-60-08 (state/recovery/economy).
 3. F-60-02, F-60-04, F-60-09..F-60-14 (drift and observability).
 
+
+---
+
+# Implementation status
+
+Implemented and verified on 2026-12-31 against the current tree. All open findings
+`F-60-01`..`F-60-14` were implemented at the root cause and covered by regression tests
+in `tests/unit/engine/intercropping.test.ts` (17 tests, all pass).
+
+| Id | Severity | Status | Summary of change |
+|---|---|---|---|
+| F-60-01 | Critical | Implemented and verified | Grazing now converts total kg↔kg/ha correctly, caps feed reserve at herd intake, returns total manure to the herd and scales labor by total kg removed |
+| F-60-03 | High | Implemented and verified | Companion rest regrowth uses regime/year-aware weather and soil N, day by day; status and graze read the regrown stand |
+| F-60-06 | High | Implemented and verified | Agronomy grows a cover_mix stand incrementally instead of overwriting graze depletion; terminate_cover no longer double-banks N/residue with an active companion |
+| F-60-05 | Medium | Implemented and verified | `terminate_intercrop` returns `UNKNOWN_FIELD` for unknown fields, `ENABLING_TOOL_REQUIRED` (→ `terminate_crop`) for existing companionless fields; dead bound-WO branch removed |
+| F-60-07 | Medium | Implemented and verified | Cover-stand-only alerts name `terminate_crop`; `graze_cover_crop` availability requires a ruminant herd |
+| F-60-08 | Medium | Implemented and verified | Termination N credit is scaled from standing biomass (capped by profile); per-crop-year guard survives replant |
+| F-60-02 | Low | Implemented and verified | Single `companionNitrogenCreditFor` authority; persisted termination timestamp feeds `coverCropId`/`coverTerminationDaysBeforePlanting` into the corn N recommendation |
+| F-60-04 | Low | Implemented and verified | `get_intercrop_status` publishes a bounded `alerts` array with message/enablingTool |
+| F-60-09 | Low | Implemented and verified | `intercropFactor` competition only while the cash crop is in an early stage |
+| F-60-10 | Low | Implemented and verified | `terminateIntercrop` response includes `nitrogenKgHa`, `residueKgHa`, `biomassKgHa`, `nitrateNitrogenKgHa` |
+| F-60-11 | Low | Implemented and verified | Rotation gate uses `weatherForStateRead` (climate/year/events aware) |
+| F-60-12 | Low | Implemented and verified | Plant sets (not adds) companion forage and clears stale paddock ceiling; termination preserves a co-existing cover stand's forage |
+| F-60-13 | Low | Implemented and verified | Alerts name `plant_intercrop` (early cash crop, no companion) and `graze_cover_crop` (ruminant herd, forage above floor) |
+| F-60-14 | Low | Implemented and verified | Observation and `get_field_status` publish `forageKgHa` plus a bounded `intercrop` summary |
+
+## Per-finding detail
+
+### F-60-01 — Grazing units and NAV mint (Critical)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`grazeCoverCrop`,
+  `companionNitrogenCreditFor`), `src/farmbench/engine/livestock-constants.ts`
+  (`DAILY_FEED_KG_PER_HEAD` consumer).
+- **Change:** demand/available computed as total kg; field removal `consumedKgHa =
+  removedTotalKg / areaHa`; `dailyForageKgPerAu` derived from total kg; feed reserve
+  credit `min(removedTotalKg, dailyFeedKgPerHead × head × days)`; feed value at nominal
+  30 c/kg of the capped intake; manure computed from intake fraction and applied once as
+  total kg to the herd and `manureTotalKg/areaHa×0.02` to soil; labor `max(1,
+  round(removedTotalKg×0.4))`.
+- **Test evidence:** `grazing scales feed/manure to total kg and bounds the credit`
+  (feed ≤ 3,600 kg; value ≤ 108,000 c; manure ≤ 3,600 kg; labor on total kg);
+  `grazing moves forage into feed and respects the rest window`.
+- **Intentional behavior change:** 40 ac × 10 beef cows × 30 d now removes 7,500 kg
+  total (not 25,900 kg field-kg/ha mix), credits 3,600 kg feed (not 25,900 kg) and
+  3,600 kg manure (not 58,274 kg).
+
+### F-60-03 — Companion rest regrowth (High)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`coverPaddockFor`,
+  `companionDayWeather`, `companionStandingForageKgHa`).
+- **Change:** `restPaddockGrowth` runs day-by-day with the correct crop-year day, weather
+  from `weatherForStateRead` (climate/year/events), drought flag, and
+  `nitrate+ammonium` soil N; graze uses the regrown stand and persists it.
+- **Test evidence:** `companion regrows over a rest period in the growing season`.
+- **Intentional behavior change:** a rested companion regrows in season instead of
+  staying at the graze floor forever.
+
+### F-60-06 — cover_mix biomass restore / double N (High)
+- **Files/symbols:** `src/farmbench/engine/agronomy.ts` (`createAgronomySystem`),
+  `src/farmbench/engine/crop-operations.ts` (`applyCoverTermination`).
+- **Change:** cover_mix biomass is added incrementally (previous GDD biomass → new
+  biomass) instead of overwriting `forageKgHa`; `applyCoverTermination` treats an active
+  companion as the single N-credit authority and skips the catalog N and residue when
+  `terminateIntercrop` will run.
+- **Test evidence:** `cover_mix graze depletion survives the agronomy tick`;
+  `terminate_cover with a standing companion banks one N credit`.
+- **Intentional behavior change:** terminated cover_mix+companion banks one credit.
+
+### F-60-05 — terminate_intercrop refusal codes (Medium)
+- **Files/symbols:** `src/farmbench/tools/registry/intercropping.ts`
+  (`terminate_intercrop` handler).
+- **Change:** removed `boundTerminate`; unknown field → `UNKNOWN_FIELD`; field without
+  active companion → `ENABLING_TOOL_REQUIRED` with `enablingTool: terminate_crop`.
+- **Test evidence:** `terminate_intercrop refusal codes and dead work-order branch`.
+
+### F-60-07 — Alert / availability predicates (Medium)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`intercropAlerts`),
+  `src/farmbench/tools/registry/intercropping.ts` (`graze_cover_crop` availability).
+- **Change:** cover-only fields hint `terminate_crop`; active companions hint
+  `terminate_intercrop`; grazing availability checks `RUMINANT_SPECIES`.
+- **Test evidence:** `alerts and availability match ruminants and companion ownership`.
+- **Intentional behavior change:** the opening layer flock no longer sees a permanently
+  refusing graze tool.
+
+### F-60-08 — Biomass-scaled N credit and one-time guard (Medium)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts`
+  (`companionNitrogenCreditFor`, `terminateIntercrop`, `coverTerminationReady`),
+  `src/farmbench/engine/state/field-state.ts` (`intercropTerminatedYearIndex`),
+  `src/farmbench/engine/state/invariants-extra.ts`.
+- **Change:** credit `min(profile.nitrogenCreditKgHa, coverCropNitrogenCredit(biomass))`;
+  persistent `intercropTerminatedYearIndex` blocks a second bank in the same crop year
+  even after replant.
+- **Test evidence:** `termination credit scales with biomass and is once per crop year`.
+- **Intentional behavior change:** a grazed stand banks less N; a same-year replant
+  cannot bank a second credit.
+
+### F-60-02 — Single N authority and rye immobilization (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts`
+  (`companionNitrogenCreditFor`, `intercropNitrogenRecommendationInput`),
+  `src/farmbench/tools/registry/observe.ts` (`get_corn_mrtn_n_rate_band`),
+  `src/farmbench/tools/registry-work-orders.ts` (fertilizer work-order guidance).
+- **Change:** companion termination routes through the biomass credit authority; the
+  persisted termination stamp supplies `coverCropId` and
+  `coverTerminationDaysBeforePlanting` to `cornNitrogenRecommendation`.
+- **Test evidence:** `rye termination feeds the corn N immobilization penalty`
+  (30 lb/ac penalty; `cerealRyeImmobilizationLbNPerAcre > 0`).
+
+### F-60-04 — Status alerts array (Low)
+- **Files/symbols:** `src/farmbench/tools/registry/intercropping.ts`
+  (`get_intercrop_status`).
+- **Change:** `alerts` is the `intercropAlerts(state)` array.
+- **Test evidence:** `status exposes alerts as a bounded array`.
+
+### F-60-09 — Competition window gated on crop stage (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`intercropFactor`).
+- **Change:** competition only when the cash-crop stand is `planted`/`emergence`/
+  `vegetative` and age ≤ 60; otherwise 1.
+- **Test evidence:** `planting creates standing forage and a quality penalty` (emergence
+  < 1, mature = 1).
+
+### F-60-10 — Termination response (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`terminateIntercrop`).
+- **Change:** response includes `nitrogenKgHa`, `residueKgHa`, `biomassKgHa`,
+  `nitrateNitrogenKgHa`.
+- **Test evidence:** `termination credit scales with biomass and is once per crop year`.
+
+### F-60-11 — Regime/year-aware rotation gate (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`grazeCoverCrop`,
+  `companionDayWeather`).
+- **Change:** rotation gate reads `weatherForStateRead` with `state.climate`,
+  `state.events`, `yearIndex`, `day` (fallback `dailyWeather`).
+- **Test evidence:** warm-day graze passes across the grazing regressions.
+
+### F-60-12 — Forage add/ceiling/cover preservation (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`plantIntercrop`,
+  `terminateIntercrop`).
+- **Change:** plant sets forage to the profile (max with a cover stand) and drops the
+  stale `coverGrazingPaddock`; termination leaves `forageKgHa` intact when a cover_mix
+  stand owns it.
+- **Test evidence:** `replant resets the companion ceiling and preserves cover biomass`.
+
+### F-60-13 — Opportunities in alerts (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`intercropAlerts`).
+- **Change:** early cash-crop fields with no companion name `plant_intercrop`; cover
+  stands with a ruminant herd and forage above the floor name `graze_cover_crop`.
+- **Test evidence:** `alerts and availability match ruminants and companion ownership`.
+
+### F-60-14 — Observation / field status companion state (Low)
+- **Files/symbols:** `src/farmbench/engine/intercropping.ts` (`intercropSummaryFor`),
+  `src/farmbench/engine/observe-views.ts` (`projectFieldBlocks`),
+  `src/farmbench/tools/registry/observability.ts` (`getFieldStatus`).
+- **Change:** observation publishes `intercrop` summary and `intercropCompanion`;
+  `get_field_status` publishes `forageKgHa` and the `intercrop` summary.
+- **Test evidence:** `field observation and status publish companion state`.
+
+## Resolved prior findings re-checked
+- **M-60-1:** `field:*:cover_ready` still emitted with `enablingTool: terminate_intercrop`;
+  unchanged and verified in code.
+- **C-60-1:** direct termination of an active companion still succeeds via the
+  `terminate_intercrop` handler; covered by
+  `terminate_intercrop refusal codes and dead work-order branch`.
+
+## Known unrelated failures observed during targeted runs
+- `tests/unit/entity-readiness/crops-oats.test.ts`: 4 pre-existing failures outside
+  OAT-02 (OAT-01 straw lot, OAT-05 aeration, OAT-06 population bands/frost).
+- `tests/unit/engine/agent-readiness-p2-value-regenerative.test.ts`: 1 unrelated
+  pre-existing failure (N-1 processedKg rounding 90.718 vs 91).
+- `tests/unit/engine/p2-observation-market-paths.test.ts`: 1 unrelated pre-existing
+  failure (`marketReport` basis/settlementInput fields).

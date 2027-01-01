@@ -19,8 +19,11 @@ import {
 import { createSoil } from '../../../src/farmbench/engine/soil.ts';
 import {
   applyGridTickToState,
+  createGridWorld,
   type GridFieldEntry,
   gridEntryFor,
+  gridLiveChecksum,
+  queueZoneCommitDelta,
   resetGridTickStore,
   zoneStripsForField,
 } from '../../../src/farmbench/engine/spatial/grid-tick.ts';
@@ -291,6 +294,94 @@ describe('zone commit raster delta', () => {
     expect(downwindMean).toBeLessThan(upwindMean);
     expect(maxOf(entry.field.layers.sprayDeposit)).toBeLessThan(8);
     expect(maxOf(entry.field.layers.damage01)).toBeGreaterThan(0);
+  });
+
+  test('a scoped zone delta never drains into another session world', () => {
+    const worldA = createGridWorld();
+    const worldB = createGridWorld();
+    const controlWorld = createGridWorld();
+    let stateA = zonedState();
+    let stateB = zonedState();
+    let control = zonedState();
+    const clock = clockFor(stateA, 'morning');
+    stateA = applyGridTickToState(stateA, SEED, clock, { world: worldA });
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    stateA = applyZoneDECommit(
+      stateA,
+      fertilizeOrder('Z-01', 1000),
+      'Z-01',
+      clock,
+      catalog.crops,
+      SEED,
+      worldA,
+    );
+    // Session B's tick must not consume session A's queued raster delta, so it
+    // matches a control world that received no commit at all.
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    expect(gridLiveChecksum(worldB)).toBe(gridLiveChecksum(controlWorld));
+    // Session A's own tick applies the delta exactly once.
+    stateA = applyGridTickToState(stateA, SEED, clock, { world: worldA });
+    expect(gridLiveChecksum(worldA)).not.toBe(gridLiveChecksum(controlWorld));
+    const entryA = gridEntryFor(SEED, FIELD_ID, worldA);
+    if (entryA === undefined) throw new Error('grid never allocated for A');
+    const cells = zoneCells(entryA, requireField(stateA), 'Z-01');
+    const applied = meanOver(entryA.field.layers.nitrogenKgHa, cells);
+    stateA = applyGridTickToState(stateA, SEED, clock, { world: worldA });
+    const afterSecondTick = meanOver(entryA.field.layers.nitrogenKgHa, cells);
+    // No second helping of the 1000 lb/ac delta on the following tick.
+    expect(Math.abs(afterSecondTick - applied)).toBeLessThan(50);
+    expect(stateB.fields[0]?.id).toBe(FIELD_ID);
+  });
+
+  test('an unscoped pending delta is ignored by a world-scoped tick', () => {
+    const worldB = createGridWorld();
+    const controlWorld = createGridWorld();
+    let stateB = zonedState();
+    let control = zonedState();
+    const clock = clockFor(stateB, 'morning');
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    queueZoneCommitDelta({
+      fieldId: FIELD_ID,
+      zoneId: 'Z-01',
+      nitrogenKgHa: 1000,
+    });
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    expect(gridLiveChecksum(worldB)).toBe(gridLiveChecksum(controlWorld));
+  });
+
+  test('resetGridTickStore(world) keeps other worlds pending zone deltas', () => {
+    const worldA = createGridWorld();
+    const worldB = createGridWorld();
+    const controlWorld = createGridWorld();
+    let stateB = zonedState();
+    let control = zonedState();
+    const clock = clockFor(stateB, 'morning');
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    queueZoneCommitDelta(
+      { fieldId: FIELD_ID, zoneId: 'Z-01', nitrogenKgHa: 500 },
+      worldB,
+    );
+    resetGridTickStore(worldA);
+    stateB = applyGridTickToState(stateB, SEED, clock, { world: worldB });
+    control = applyGridTickToState(control, SEED, clock, {
+      world: controlWorld,
+    });
+    expect(gridLiveChecksum(worldB)).not.toBe(gridLiveChecksum(controlWorld));
   });
 
   test('an untreated control keeps deposit/damage at zero and the untouched zone q_day unchanged', () => {

@@ -38,3 +38,33 @@ material agent friction); Low (localized schema/document/helper drift).
   positive/negative checks for the owning test suites.
 - Keep `lat.md/tests/**` out of scope; write new regression tests under
   `tests/unit/` when fixing.
+
+## Implementation status (post-remediation)
+
+All twelve open findings are implemented and covered by
+`tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` plus the updated
+`tests/fuel-pricing.test.ts`. Evidence class: source-verified + targeted
+`bun test` runtime probes (no 365-day dispatcher run was executed).
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence | Intentional behaviour change |
+|---|---|---|---|---|---|
+| F-01 | High | **Implemented and verified** | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` — computes `activeSupplyShocks` / `supplyShockRationingPct` / `supplyShockSubstitutes` / `rationedSupplyQuantity`, caps yard/pump fills at `floor(availableQuantity)` before capacity/cash, returns `PARTIAL_FILL` + `rationingPct`/`requestedQuantity`/`fulfilledQuantity`/`substituteUsed`; `STOCK_OUT` when fully rationed | Tests `F-01 refuel honours supply-shock rationing` (50% shock → 500 L `PARTIAL_FILL`; 25% + substitute → 625 L, i.e. 250 L rationed base plus half the 750 L shortfall; shockless call stays `OK` with no partial readout) | A rationed fuel shock now caps `refuel` on both the yard-delivery and pump paths, matching `order_input` |
+| F-02 | High | **Implemented and verified** | `src/farmbench/engine/input-market.ts#deliverDueInputOrders` — stamps `storageStructureId: 'fuel_tank'` and `fuelGrade: 'summer'` on delivered diesel lots | Tests `F-02 order_input diesel is stamped burnable` (delivered lot stamped and drawable by `refuel`; legacy ungraded lot still refused `VALIDATION_ERROR`) | `order_input({product:'diesel'})` deliveries are now burnable at the refuel gate |
+| F-03 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` (pump + drain branches) and `#scheduleFuelDelivery` — cash set from `accountBalanceCents(ledger, 'cash')` | Test `F-03 refuel settles cash from the ledger balance` (pump and yard refuels both keep `finance.cashCents === accountBalanceCents(ledger,'cash')`) | Cash is now always derived from the posted ledger balance |
+| F-04 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/scheduler.ts#get_action_capacity` — per-order `governingConstraints` via `machineCapabilityVerdict` + `capacityTruthView`, plus `fuelBuffer.machinesAtReserve` with `enablingTool: 'refuel'` | Test `F-04 get_action_capacity publishes the governing constraint` (tank at 5 L yields `kind: 'fuel-buffer'`, `enablingTool: 'refuel'`) | `get_action_capacity` payload gains `governingConstraints` and `fuelBuffer` blocks |
+| F-05 | Medium | **Implemented and verified** | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` — resolves the working implement and passes it as the 5th argument to `regimeFuelUplift`, matching `workOrderFuelBurnL` | Test `F-05 implement calibration reaches the Night burn` (overdue planter calibration draws more tank litres than a fresh calibration) | Implement calibration now enters the Night tank draw |
+| F-06 | Medium | **Implemented and verified** | `src/farmbench/engine/machinery-system.ts#createMachinerySystem` unaffected; `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry` calls `stampMachineFuelQuality` with the drawn lots' weighted contamination share (0 for clean lots) and the pump blend | Tests `F-06 refuel stamps machine fuel quality` (clean draw stamps `fuelGrade: 'summer'`, `fuelContaminationPct: 0`; contaminated lot still refused `FUEL_CONTAMINATED`) | The exit gate stays fail-closed; `stampMachineFuelQuality` is now a live writer and the burn uplift reads a persisted stamp |
+| F-07 | Low | **Implemented and verified** | `src/farmbench/tools/registry/market-input-quote.ts#inputMarketQuote` — `incoming` filter now includes `fuel_delivery` | Test `F-07 get_input_market sees scheduled fuel deliveries` (500 L refuel shows `inTransit: 500` and non-null `etaTick`) | Diesel quote row now reflects scheduled `fuel_delivery` items |
+| F-08 | Low | **Implemented and verified** | `src/farmbench/engine/observe.ts#v6ObservationViews` — `logistics.pendingInputs` filter changed from `'input_order'` to `'input_delivery'` | Test `F-08 observation logistics counts input deliveries` (one input + one fuel delivery → `pendingInputs === 2`; path is `observation.v6.logistics.pendingInputs`) | Pending input deliveries are now counted |
+| F-09 | Low | **Implemented and verified** | `src/farmbench/engine/input-market.ts#deliverDueInputOrders` — duplicate `inventoryLotId` now drops the scheduled row, emits `INPUT_DELIVERY_DUPLICATE`, and continues | Test `F-09 deliverDueInputOrders dedupes an existing lot` (replay leaves one lot, removes the schedule row, emits the notice) | Duplicate delivery replay is a no-op instead of a `TypeError` |
+| F-10 | Low | **Implemented and verified** | `src/farmbench/engine/fuel-pricing.ts#fuelDeliveryCostCents` — dropped `Math.max(DIESEL_PRICE_CENTS_PER_L, …)` floor | Updated `tests/fuel-pricing.test.ts` (`fuel delivery quote shares the burn base`: 50 c/L → 61,750 c, 0 c/L → 7,350 c, invalid prices still throw) | Below-120c quotes are honoured so delivery and burn share one base |
+| F-11 | Low | **Implemented and verified** | `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (`get_machinery_status`) — adds `yardDieselL`, `yardCapacityL`, `pendingDeliveries`, `dieselQuoteCentsPerL` | Test `F-11 get_machinery_status reports yard fuel` (yard 1,000 L, cap 2,000 L, pending `FUEL-STATUS-1`, quote 120) | Status tool now self-contains yard fuel orientation |
+| F-12 | Low | **Implemented and verified** | `src/farmbench/engine/state/invariants-extra.ts#assertScheduledItems` (`fuel_delivery` branch) + new `assertYardDieselCap` registered in `src/farmbench/engine/state/invariants.ts` | Tests `F-12 delivery and yard cap invariants` (negative quantity trips, >2,000 L trips, valid item passes) | A malformed `fuel_delivery` or over-capacity yard trips `assertStateInvariants` |
+
+### Commands run
+
+- `timeout 180 bun test tests/unit/agent-readiness-v6-fuel-logistics-farmer.test.ts` — 16 pass / 0 fail
+- `timeout 180 bun test tests/fuel-pricing.test.ts tests/unit/w3-fuel.test.ts` — 20 pass / 0 fail
+- `timeout 180 bun test tests/unit/engine/supply-shock-lifecycle-expiry.test.ts` — 9 pass / 0 fail
+- `timeout 180 bunx biome check <touched files>` — clean (0 errors)
+

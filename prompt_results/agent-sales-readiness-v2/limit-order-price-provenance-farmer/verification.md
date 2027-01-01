@@ -63,4 +63,47 @@ These probes were run with Bun from the repository root and used `createRun({ se
 - Missing anchors: 0
 - Runtime probes run: 5
 - Fixed-seed fill with real cash and standing: **yes**
-- Crop base prices backed by `SOURCE_REGISTER`/`PROVISIONAL_REGISTER`: **no**
+- Crop base prices backed by `SOURCE_REGISTER`/`PROVISIONAL_REGISTER`: **yes after implementation** (see below)
+
+## Implementation verification (2026-12-31)
+
+Post-implementation commands run from the repository root, with their observed results.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/agent-sales-readiness-v2-limit-order-provenance.test.ts` | **10 pass, 0 fail** — covers F-01 register rows and drift guard, F-02 catalog-derived fallback prices, F-04 observation discovery/labels, F-05 stop-order fill/cancel, F-06 closed schema, F-07 cash-only balanced ledger including zero-friction edge, F-08 day-365 fill. |
+| `bun test tests/unit/engine/enh-slice-07b.test.ts` | **14 pass, 0 fail** — stale 500c/1200c literal assertions replaced with catalog values. |
+| `bun test tests/unit/engine/p0-markets-core-integrity.test.ts` | **8 pass, 0 fail** — provenance now resolves to `crop-base-price-corn` / `crop-base-price-winter_wheat`, fallback still reported for `hay`. |
+| `bun test tests/unit/validity/catalog-provenance.test.ts` | **8 pass, 0 fail** — register totals, coverage and advisory standing hold with the new crop rows. |
+| `bun test tests/unit/catalog/source-register.test.ts` | **9 pass, 1 fail** — the binding test passes with provisional ids included; the remaining `summary.withUrl > 0` failure is pre-existing (all source URLs are documented as `null`). |
+| `bun test tests/unit/runner/p0-driver-evidence.test.ts -t 'limit-order'` | **1 pass, 0 fail** — the repaired `limit_order_fill` scenario places the order, advances a full day, fills at the Night close, and records positive cash flow with every tool code `OK`. |
+| `bun test tests/unit/engine/p0-observation-exposure.test.ts -t 'parked limit orders'` | **1 pass, 0 fail** — parked order carries `orderType`, `fillsAt` and the state-derived 490c quote. |
+| `bun test tests/unit/tools/wave-c-integrity.test.ts` | **5 pass, 1 fail** — limit-order placement, non-bushel refusal and cancel/amend pass; the one failure (`scout_field` → `VALIDATION_ERROR`) is outside this report's scope and pre-existing. |
+| `bun test tests/unit/w4-inputs.test.ts` | **15 pass, 1 fail** — limit-order intent test passes; the one failure (`sell_direct` → `NO_CONTRACT`) is outside scope and pre-existing. |
+| `bun test tests/unit/tool-schema-parity.test.ts` | **5 pass, 2 fail** — both failures (`sell_spot.basis_cents_per_bu` alias and one pre-existing audited-arg vocabulary entry) are outside the new schema's keys. |
+| `bunx biome check <touched files>` | **no errors** (formatting applied to 7 files; only non-null-assertion style warnings remain, which were also removed from the new test). |
+| `lat check` | **302 pre-existing errors** (mostly missing `lat.md/tests/**` sections and unrelated leading-paragraph length warnings); the edited `Resting limit orders` leading paragraph was shortened under the 250-character rule. |
+
+Files changed for this report:
+
+- `src/farmbench/catalog/crop-base-prices.ts` (new)
+- `src/farmbench/catalog/provisional.ts`
+- `src/farmbench/catalog/constant-inventory.ts`
+- `src/farmbench/catalog/loader.ts`
+- `src/farmbench/engine/markets.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/market-system.ts`
+- `src/farmbench/tools/registry/markets.ts`
+- `src/farmbench/tools/input-schema-fallbacks.ts`
+- `src/farmbench/runner/scripted.ts`
+- `lat.md/marketing-channels.md`
+- `lat.md/events-markets.md`
+- `tests/unit/engine/agent-sales-readiness-v2-limit-order-provenance.test.ts` (new)
+- `tests/unit/engine/enh-slice-07b.test.ts`
+- `tests/unit/engine/p0-markets-core-integrity.test.ts`
+- `tests/unit/runner/p0-driver-evidence.test.ts`
+- `tests/unit/engine/p0-observation-exposure.test.ts`
+- `tests/unit/catalog/source-register.test.ts`
+- `tests/unit/w4-inputs.test.ts`

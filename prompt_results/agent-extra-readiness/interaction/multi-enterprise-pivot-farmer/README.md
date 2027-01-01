@@ -6,19 +6,20 @@ fresh fixed-seed dispatcher probes (`seed: "1"`).
 
 ## Verdict
 
-**Pass with findings** — a real-tool, mid-season pivot is live, valid and correctly re-baselined.
+**Pass with findings — all findings implemented and verified (2026-12-31)** — a real-tool,
+mid-season pivot is live, valid and correctly re-baselined.
 
 - Concrete tools (`buy_livestock`, `manage_bees` establish, `buy_machine`, `buy_land`) are exposed
   to the agent pre-pivot, route through the dispatcher, and mutate state.
-- `activeDomains` grows after the pivot (`apiary`, `bees`), `domainCapabilityMap` marks the new
-  capability enabled/present, and the tick-system set is unchanged (13 named slots).
+- `activeDomains` grows after the pivot (`apiary`, `bees`, `land`), `domainCapabilityMap` marks the
+  new capability enabled/present, and the tick-system set is unchanged (13 named slots).
 - The first whole-farm plan is persisted and queryable; a second same-year plan (`amend: true`)
   supersedes it as `FARMPLAN-0-2` (revision 1) and is what the observation returns.
 - Post-pivot state passes `assertStateInvariants` and `assertDomainCapabilities` across multi-day
   tick advances.
-- Caveats: the agent-visible `capabilities` list has no `bees` row; `land` is not an activation
-  domain at all; `record_farm_plan` accepts a fieldless all-zero plan; `activeEnterpriseDomains`
-  has no live caller.
+- Originally flagged caveats (`bees` capability row, `land` activation domain, fieldless all-zero
+  plan, `activeEnterpriseDomains` dead alias, `MAX_FARM_PLANS` pruning) are now resolved in code:
+  see [findings-and-fixes.md](findings-and-fixes.md) "Implementation status".
 
 ## Evidence summary
 

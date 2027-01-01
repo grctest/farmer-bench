@@ -66,3 +66,37 @@ or the committed tree.
 - Runtime-probed domains activated: 8/8 (seed 1).
 - Validator fail-fast on each active domain: 7/7 injected corruptions caught.
 - Opportunity levers surfaced post-activation: 5/8 complete, 3/8 partial (F1/F2/F4).
+
+## Implementation verification (2026-12-31)
+
+All commands were run from the repository root. Fresh probe outputs are saved
+as `probes/*.seed1.after.out`; the original `.seed1.out` files are unchanged.
+
+| Command | Result |
+|---|---|
+| `bunx biome check --write src/farmbench/engine/profit-opportunities.ts src/farmbench/engine/active-domains.ts src/farmbench/engine/domain-coverage.ts src/farmbench/engine/observe.ts src/farmbench/engine/automation.ts src/farmbench/engine/state/invariants.ts src/farmbench/engine/state/invariants-extra.ts` | pass (only pre-existing `noShadow` warning in automation.ts) |
+| `bunx biome check tests/unit/engine/activated-domain-coverage.test.ts` | pass |
+| `bun test tests/unit/engine/activated-domain-coverage.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/engine/crop-animal-expansion.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/engine/observe-cache.test.ts tests/unit/runner/observe-status-tools.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/engine/automation-rules.test.ts` | 4 pass, 0 fail (updated no-rules contract) |
+| `bun test tests/unit/engine/enh-slice-27b.test.ts` | target test passes; 1 unrelated pre-existing drainage-climate failure |
+| `bun test tests/unit/engine/enh-w43-observation-visibility.test.ts tests/unit/engine/invariants.test.ts` | invariants 14 pass; 1 unrelated pre-existing `perennial` ranking failure |
+| `bun test tests/unit/agent-readiness-v2-p2-crossfile.test.ts tests/unit/runner/agent-surface.test.ts` | 32 pass; 3 unrelated pre-existing failures (pond tick timeout, CRP lease validation, seed fuzz) |
+| `bun prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer/probes/probe-01-domain-activation-orientation.seed1.ts` | exit 0; final domains 8/8; observation slice `[sell_structure, bees, machinery_service, poultry, crop, pond_care, manure, apply_eqip_preapproval]`; capabilities now include `farm` and `bees` |
+| `bun prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer/probes/probe-02-invariant-coverage.seed1.ts` | exit 0; `hubDomainCount: 87`, all baseline verdicts OK, 7/7 corruptions fail fast, pond corruption fails under `aquaculture` |
+| `bun prompt_results/agent-extra-readiness/interaction/activated-domain-invariants-farmer/probes/probe-03-night-automation-coverage.seed1.ts` | exit 0; `lastAutomationNight` recorded with the irrigation execution, notices present, herd/apiary/manure Night deltas observed |
+| `bun run lat-coverage` | no coverage errors for `domain-coverage.ts`, `active-domains.ts` or the new test file (pre-existing repo-wide errors remain) |
+| `lat check` | no new errors in `lat.md/state-model.md` or the added test section (266 pre-existing repo-wide errors remain) |
+| `bunx tsc --noEmit -p /tmp/tsconfig.extra.json` (scoped to touched files and their imports) | timed out at 240s (environment-limited); no type result obtained |
+| `rg -n "activeEnterpriseDomains|assertDomainCapabilities" src tests lat.md` | zero matches |
+
+### Implementation notes
+
+- `manure` and `pond_care` levers, the `machinery_service` lever, `pond`
+  relevance bump and `domainCoverage` observation block are all covered by
+  `tests/unit/engine/activated-domain-coverage.test.ts`.
+- The unconditional `lastAutomationNight` stamp makes
+  `docs/reference/*.json`, `realism/bench/bench.json` and `tests/golden/*`
+  canonical hashes stale for runs crossing a Night; these artifacts were not
+  regenerated in this environment, per the task limits.

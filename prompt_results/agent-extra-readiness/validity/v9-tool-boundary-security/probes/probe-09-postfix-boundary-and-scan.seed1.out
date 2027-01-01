@@ -1,0 +1,32 @@
+{
+  "declaredSourceIsAllowlist": true,
+  "declaredCount": 558,
+  "exposedCount": 558,
+  "undeclared": [],
+  "missing": [],
+  "liveBoundaryClean": true,
+  "injectedDetected": true,
+  "cleanPass": true,
+  "cleanMeasurement": {
+    "declared": 558,
+    "exposed": 558,
+    "secretsScanned": 1,
+    "payloadsScanned": 1
+  },
+  "leakPass": false,
+  "leakExposed": [
+    "secret[0]:sha256:b26214f3fd98"
+  ],
+  "emptyScanPass": false,
+  "emptyScanMeasurement": {
+    "declared": 558,
+    "exposed": 558,
+    "secretsScanned": 0,
+    "payloadsScanned": 1
+  },
+  "bareBooleanPass": false,
+  "stubGatePass": false,
+  "stubGateEvidence": "declaredToolsOnly=true; forbidden=none; secrets=none; declared=0; exposed=0; secretsScanned=0; payloadsScanned=0; verified=true (verifier present)",
+  "measuredGatePass": true,
+  "measuredGateEvidence": "declaredToolsOnly=true; forbidden=none; secrets=none; declared=558; exposed=558; secretsScanned=1; payloadsScanned=1; verified=true (verifier present)"
+}

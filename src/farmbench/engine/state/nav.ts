@@ -1,15 +1,14 @@
 /** Computes net asset value from farm assets, debt, and opening balance records. */
 import { assertSafeInteger } from '../../core/money.ts';
 import {
+  canonicalNavBreakdown,
   computeDetailedNav,
-  computeNav,
   type DetailedNavBreakdown,
   type FarmOutcome,
-  forcedLiquidationBreakdown,
+  isBankrupt,
   type NavBreakdown,
   type NavBucketBasis,
   navBasisLabels,
-  npcCapacityNavAdjustmentCents,
   scoreFarmRun,
 } from '../scoring.ts';
 import type { FarmState } from './types.ts';
@@ -23,6 +22,63 @@ export interface NavValue {
   readonly basis: NavBasis;
   /** Per-bucket valuation basis behind cents (B020): basis, resale or par. */
   readonly bucketBases: Readonly<Record<string, NavBucketBasis>>;
+  /**
+   * True when `cents` carries the pooled shared-arena occupancy adjustment.
+   * The live NAV mark includes that bounded deduction, while the scored
+   * opening basis deliberately keeps the run-open mark unadjusted, so a
+   * reader can tell the two surfaces apart instead of assuming one is stale.
+   */
+  readonly occupancyAdjusted: boolean;
+}
+
+/** Both valuation bases plus the policy-selected total for one state.
+ *
+ * Purpose: the single read-only NAV publisher every public surface
+ * (`get_nav_breakdown`, `get_insolvency_status`, `get_observation`, the
+ * dispatcher snapshot) calls, so a state cannot publish three different
+ * totals. The pooled-occupancy adjustment is applied exactly once per basis
+ * to the live mark; `scoreFarmRun` keeps the run-open mark unadjusted and
+ * charges the occupancy fee at settlement, so the live mark can sit slightly
+ * below the scored opening basis while the arena is occupied.
+ */
+export interface NavSnapshot {
+  readonly basis: NavBasis;
+  readonly holding: NavBreakdown;
+  readonly forced: NavBreakdown;
+  readonly holdingCents: number;
+  readonly forcedCents: number;
+  readonly totalCents: number;
+  /** Non-negative holding-minus-forced gap, clamped for integer cents. */
+  readonly haircutGapCents: number;
+}
+
+/** Computes both NAV bases and the selected total for one state. */
+export function navSnapshot(
+  state: FarmState,
+  openingState: FarmState = state,
+  outcome?: FarmOutcome,
+): NavSnapshot {
+  const holding = canonicalNavBreakdown(state, 'holding', openingState);
+  const forced = canonicalNavBreakdown(state, 'forced', openingState);
+  const basis: NavBasis =
+    outcome === undefined
+      ? isBankrupt(state)
+        ? 'forced'
+        : 'holding'
+      : outcome === 'completed'
+        ? 'holding'
+        : 'forced';
+  const totalCents = basis === 'holding' ? holding.total : forced.total;
+  const haircutGapCents = Math.max(0, holding.total - forced.total);
+  return {
+    basis,
+    holding,
+    forced,
+    holdingCents: assertSafeInteger(holding.total, 'holding NAV'),
+    forcedCents: assertSafeInteger(forced.total, 'forced NAV'),
+    totalCents: assertSafeInteger(totalCents, 'selected NAV'),
+    haircutGapCents: assertSafeInteger(haircutGapCents, 'haircut gap'),
+  };
 }
 
 /** Computes operating NAV (holding mark, never the forced-settlement basis) from the canonical score breakdown in */
@@ -33,21 +89,13 @@ export function openingNavCents(state: FarmState): number {
 // @lat: [[state-model#State model#NAV views]]
 /** Computes one NAV basis for a state, labeling the result with its basis and per-bucket bases. */
 export function navFor(state: FarmState, basis: NavBasis): NavValue {
-  const raw =
-    basis === 'holding' ? computeNav(state) : forcedLiquidationBreakdown(state);
-  const adjustment = npcCapacityNavAdjustmentCents(state, raw.total);
-  const breakdown: NavBreakdown =
-    adjustment === 0
-      ? raw
-      : {
-          ...raw,
-          npcCapacityAdjustmentCents: adjustment,
-          total: raw.total + adjustment,
-        };
+  const snapshot = navSnapshot(state);
+  const breakdown = basis === 'holding' ? snapshot.holding : snapshot.forced;
   return {
     cents: assertSafeInteger(breakdown.total, 'operating NAV'),
     basis,
     bucketBases: navBasisLabels(breakdown),
+    occupancyAdjusted: (breakdown.npcCapacityAdjustmentCents ?? 0) !== 0,
   };
 }
 
@@ -92,6 +140,9 @@ export type { DetailedNavBreakdown };
  * Delegates to computeDetailedNav (scoring.ts), whose zone/lot/head readers
  * live in zone-observability.ts.
  */
-export function detailedNavSync(state: FarmState): DetailedNavBreakdown {
-  return computeDetailedNav(state);
+export function detailedNavSync(
+  state: FarmState,
+  openingState?: FarmState,
+): DetailedNavBreakdown {
+  return computeDetailedNav(state, openingState);
 }

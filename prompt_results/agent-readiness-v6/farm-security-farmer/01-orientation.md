@@ -2,7 +2,9 @@
 
 Goal: before a theft night, can the agent see installed controls, open alarms, patrol recency, deterrence, power needs, coverage gaps, and the next enabling tool from the public tool surface?
 
-**Stage verdict: Partially functional** (source-verified).
+**Post-remediation status (2026-12-31): Functional.** `get_security_status` now declares and accepts `siteId`/`site_id` (FS-5), so per-site controls, patrol recency and economics are reachable; payback readouts are published.
+
+**Original stage verdict (pre-remediation, 2026-12-29): Partially functional** (source-verified).
 
 ## Surfaces traced
 

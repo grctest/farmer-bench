@@ -1,14 +1,13 @@
 /** Applies crop lifecycle and fertilizer work-order effects. */
 
-import coverMixCatalog from '../catalog/data/crops/cover_mix.json' with {
-  type: 'json',
-};
 import { TICKS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { recordFallbackWarning } from '../core/fallback-warnings.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
+import { assertNonNegativeInteger } from '../core/money.ts';
 import {
   CROP_PROTECTION_LABELS,
   crossFieldResistanceUplift,
+  downwindBearingDeg,
   firstTankMixConflict,
   hasRecentScouting,
   isRowCrop,
@@ -32,15 +31,21 @@ import {
 } from './calibration.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
+import {
+  COVER_MIX_NITROGEN_CREDIT_LB_AC,
+  postCoverMixServiceCredit,
+} from './cover-mix-credit.ts';
 import { applyHaulWorkOrder } from './crop-haul.ts';
 import {
   applySprayDriftComplaints,
   applyTileRepairCompletion,
   markPrescriptionsApplied,
+  SPRAY_RAINFAST_FAILURE_EFFICACY,
   sprayCoverageEfficacy,
-  sprayRainWashoffFactor,
+  sprayRainWashoffFactorOverWindow,
 } from './crop-interventions.ts';
 import { barleyProteinPctFromNitrogen } from './crop-nutrients.ts';
+import { withPostingFieldId } from './crop-plan.ts';
 import { dynamicWaterFilledPoreSpace } from './crop-zones.ts';
 import {
   fertilizerNutrientApplication,
@@ -56,12 +61,16 @@ import {
   type ForageWorkOrderQuality,
 } from './forage.ts';
 import {
+  applyInfrastructureConstruction,
   applyStructureConstruction,
   CONSTRUCT_CONDITION_GAIN_PCT,
 } from './infrastructure-assets.ts';
 import { terminateIntercrop } from './intercropping.ts';
-import { postLedgerEntry, SOIL_SERVICE_CREDIT_MEMO } from './ledger.ts';
-import { machineWorkRateFactor } from './machinery.ts';
+import { postLedgerEntry } from './ledger.ts';
+import {
+  catalogImplementWeightKg,
+  machineWorkRateFactor,
+} from './machinery.ts';
 import type { CropNutrientAmounts } from './nutrient-demand.ts';
 import {
   type SplitNStage,
@@ -91,13 +100,17 @@ import {
   sprayDamageForDeposit,
 } from './spatial-nutrients-spray-health.ts';
 import {
+  applySprayTicketDriftTerm,
   priceSprayStopBreach,
-  sprayTicketDriftMultiplier,
+  SPRAY_STOP_HOURLY_COST_CENTS,
+  scoreSprayTicketInstruction,
+  sprayTicketReworkHours,
   weatherForSprayStop,
 } from './spray-ticket-terms.ts';
 import {
   hygieneFor,
   pollinatorNoticeActive,
+  recordBoomSpill,
   recordContamination,
   recordSprayResidue,
   sprayEfficacyMultiplier,
@@ -105,7 +118,7 @@ import {
 import type { FieldState } from './state/field-state.ts';
 import { TILL_SETTINGS_DEFAULTS } from './state/foundation-seams.ts';
 import type { InventoryLotState } from './state/storage-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { ClimateState, FarmState } from './state/types.ts';
 import { tillagePolicyFor } from './tillage-policy.ts';
 import { ROLL_WINDOW_DAYS } from './timing-curves.ts';
 import {
@@ -116,7 +129,9 @@ import {
   fieldLocationFromId,
   fieldWeather,
   fieldWeatherProfileForField,
+  weatherForStateRead,
 } from './weather.ts';
+import { workerSkillFactor } from './workforce.ts';
 
 // @lat: [[crop-operations#Crop operations#Operation handlers]]
 /** Shared zero nutrient uptake constant used across crop operations calculations. */
@@ -129,9 +144,6 @@ export const ZERO_NUTRIENT_UPTAKE: CropNutrientAmounts = {
 export const STRAW_BEDDING_CENTS_PER_KG = 12;
 
 export const CULTIVATOR_DEPTH_SEEDBED_FACTOR = 0.8;
-
-/** Provisional cost per rebook hour when a spray works through a stop cutoff. */
-const SPRAY_STOP_HOURLY_COST_CENTS = 1500;
 
 /** Minimum field residue (kg/ha) required to run the baler. Provisional. */
 export const MIN_BALE_RESIDUE_KG_HA = 300;
@@ -183,6 +195,133 @@ declare module './state/record-state.ts' {
  * bounded helper, a rotated mode starts clean, and the caller's resistance
  * labels are echoed but never applied. Provisional magnitudes (estimate/low).
  */
+/**
+ * Cross-field carrier slice: the last stamp on the same machine from another
+ * field, when no cleanout has happened since. Purpose: the persisted mechanical
+ * resistance is published to the agent (not only felt as an efficacy haircut),
+ * including the shared-equipment carry that will lift the next pass.
+ */
+export interface MechanicalResistanceCarrier {
+  readonly fieldId: string;
+  readonly factor: number;
+  readonly mode: 'weeder' | 'hoe';
+  readonly sameModeStreak: number;
+  readonly orderId: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  readonly crossFieldUplift: number;
+}
+
+/** Published view of the persisted mechanical weed-resistance stamp. */
+export interface MechanicalResistanceView {
+  readonly factor: number;
+  readonly mode: 'weeder' | 'hoe';
+  readonly sameModeStreak: number;
+  readonly orderId: string;
+  readonly machineId?: string;
+  readonly yearIndex: number;
+  readonly day: number;
+  /** Efficacy multiplier the next same-mode pass would take (1 = full). */
+  readonly efficacyShare: number;
+  /** Resistance factor a same-mode pass would stamp next, carrier included. */
+  readonly nextSameModeFactor: number;
+  /** Efficacy multiplier that next same-mode pass would take (1 = full). */
+  readonly nextSameModeEfficacyShare: number;
+  readonly carrier?: MechanicalResistanceCarrier;
+  readonly basis: 'persisted-state';
+  readonly enablingTool: 'manage_sprayer clean';
+}
+
+/**
+ * Last row for the carrier machine on a different field, ignoring cleanouts.
+ * Purpose: one authority for the shared-equipment carrier read so the next-pass
+ * decision and the published observation agree.
+ */
+function weedResistanceCarrierFor(
+  state: FarmState,
+  fields: readonly FieldState[],
+  field: FieldState,
+  machineId: string | undefined,
+  ignoreOrderId?: string,
+): MechanicalResistanceCarrier | undefined {
+  if (machineId === undefined) return undefined;
+  const cleanout = hygieneFor(state)?.machines.find(
+    (machine) => machine.machineId === machineId,
+  );
+  const cleanoutOrdinal =
+    cleanout?.lastCleanoutYearIndex !== undefined &&
+    cleanout.lastCleanoutDay !== undefined
+      ? cropOrdinal(cleanout.lastCleanoutYearIndex, cleanout.lastCleanoutDay)
+      : Number.NEGATIVE_INFINITY;
+  const carrier = fields.find(
+    (candidate) =>
+      candidate.id !== field.id &&
+      candidate.weedResistance !== undefined &&
+      candidate.weedResistance.machineId === machineId &&
+      candidate.weedResistance.orderId !== ignoreOrderId &&
+      cropOrdinal(
+        candidate.weedResistance.yearIndex,
+        candidate.weedResistance.day,
+      ) > cleanoutOrdinal,
+  );
+  const stamp = carrier?.weedResistance;
+  if (carrier === undefined || stamp === undefined) return undefined;
+  return {
+    fieldId: carrier.id,
+    factor: stamp.factor,
+    mode: stamp.mode,
+    sameModeStreak: stamp.sameModeStreak,
+    orderId: stamp.orderId,
+    yearIndex: stamp.yearIndex,
+    day: stamp.day,
+    crossFieldUplift: crossFieldResistanceUplift(stamp.factor, true),
+  };
+}
+
+/**
+ * Advisory read of the persisted mechanical-resistance stamp on one field.
+ * Purpose: the stamp scales the next pass's efficacy, so it must be observable
+ * before the pass rather than only announced after it. Owner: engine/crop.
+ * Sync: `weedResistanceForOrder` writes the same stamp and carrier topology.
+ * Returns undefined when the field carries no mechanical stamp at all.
+ */
+export function mechanicalResistanceView(
+  state: FarmState,
+  field: FieldState,
+): MechanicalResistanceView | undefined {
+  const stamp = field.weedResistance;
+  if (stamp === undefined) return undefined;
+  const carrier = weedResistanceCarrierFor(
+    state,
+    state.fields,
+    field,
+    stamp.machineId,
+  );
+  const uplift = carrier?.crossFieldUplift ?? 0;
+  const round4 = (value: number) => Math.round(value * 10_000) / 10_000;
+  const nextSameModeFactor = Math.min(
+    1,
+    resistanceStampAfterPass(stamp.factor, stamp.sameModeStreak + 1) + uplift,
+  );
+  return {
+    factor: stamp.factor,
+    mode: stamp.mode,
+    sameModeStreak: stamp.sameModeStreak,
+    orderId: stamp.orderId,
+    ...(stamp.machineId === undefined ? {} : { machineId: stamp.machineId }),
+    yearIndex: stamp.yearIndex,
+    day: stamp.day,
+    efficacyShare: round4(1 - stamp.factor * WEED_RESISTANCE_EFFICACY_SHARE),
+    nextSameModeFactor: round4(nextSameModeFactor),
+    nextSameModeEfficacyShare: round4(
+      1 - nextSameModeFactor * WEED_RESISTANCE_EFFICACY_SHARE,
+    ),
+    ...(carrier === undefined ? {} : { carrier }),
+    basis: 'persisted-state',
+    enablingTool: 'manage_sprayer clean',
+  };
+}
+
 function weedResistanceForOrder(
   state: FarmState,
   fields: readonly FieldState[],
@@ -215,31 +354,9 @@ function weedResistanceForOrder(
     sameMode && prior !== undefined
       ? resistanceStampAfterPass(prior.factor, streak)
       : 0;
-  const hygiene = hygieneFor(state);
-  const cleanout = hygiene?.machines.find(
-    (machine) => machine.machineId === machineId,
-  );
-  const cleanoutOrdinal =
-    cleanout?.lastCleanoutYearIndex !== undefined &&
-    cleanout.lastCleanoutDay !== undefined
-      ? cropOrdinal(cleanout.lastCleanoutYearIndex, cleanout.lastCleanoutDay)
-      : Number.NEGATIVE_INFINITY;
-  const carrier = fields.find(
-    (candidate) =>
-      candidate.id !== field.id &&
-      candidate.weedResistance !== undefined &&
-      machineId !== undefined &&
-      candidate.weedResistance.machineId === machineId &&
-      candidate.weedResistance.orderId !== order.id &&
-      cropOrdinal(
-        candidate.weedResistance.yearIndex,
-        candidate.weedResistance.day,
-      ) > cleanoutOrdinal,
-  );
   const uplift =
-    carrier?.weedResistance === undefined
-      ? 0
-      : crossFieldResistanceUplift(carrier.weedResistance.factor, true);
+    weedResistanceCarrierFor(state, fields, field, machineId, order.id)
+      ?.crossFieldUplift ?? 0;
   const factor =
     Math.round(Math.max(0, Math.min(1, accrued + uplift)) * 1000) / 1000;
   return {
@@ -404,27 +521,35 @@ export function machinePhysicsForOrder(
           readonly trafficLaneId?: string;
         })
       : {};
+  const boundMachineId = order.machineId ?? order.lastMachineId ?? null;
   const machine =
-    order.machineId === null
+    boundMachineId === null
       ? undefined
       : state.machinery.machines.find(
-          (candidate) => candidate.machineId === order.machineId,
+          (candidate) => candidate.machineId === boundMachineId,
         );
+  const attachmentEquipmentId =
+    order.configuredAttachmentId ?? machine?.attachmentId;
   const attachment =
-    order.configuredAttachmentId === undefined
+    attachmentEquipmentId === undefined
       ? undefined
       : state.machinery.machines.find(
           (candidate) =>
-            candidate.equipmentId === order.configuredAttachmentId ||
-            candidate.machineId === order.configuredAttachmentId,
+            candidate.equipmentId === attachmentEquipmentId ||
+            candidate.machineId === attachmentEquipmentId,
         );
   const configure = attachment?.configure ?? machine?.configure;
+  // A bare implement with no configure stamp still smears wet ground at its
+  // catalog weight; completeWorkOrder releases the machine binding before
+  // completion, so the last bound machine and catalog floor keep the pass
+  // priced instead of returning an empty physics bag.
+  const catalogWeightKg = catalogImplementWeightKg(attachmentEquipmentId);
+  const implementWeightKg =
+    effectPhysics.implementWeightKg ??
+    configure?.implementWeightKg ??
+    (catalogWeightKg > 0 ? catalogWeightKg : undefined);
   return {
-    ...(effectPhysics.implementWeightKg !== undefined
-      ? { implementWeightKg: effectPhysics.implementWeightKg }
-      : configure?.implementWeightKg !== undefined
-        ? { implementWeightKg: configure.implementWeightKg }
-        : {}),
+    ...(implementWeightKg !== undefined ? { implementWeightKg } : {}),
     ...(effectPhysics.tyrePressureKpa !== undefined
       ? { tyrePressureKpa: effectPhysics.tyrePressureKpa }
       : configure?.tyrePressureKpa !== undefined
@@ -603,7 +728,15 @@ export function applyFertilizerWorkOrder(
       `fertilizer work order ${order.id} references an invalid field area`,
     );
   }
-  const quantityLb = effectData.rateLbPerAcre * order.acres;
+  if (
+    (field.zones === undefined || field.zones.length === 0) &&
+    order.acres < field.acres - 1e-6
+  ) {
+    throw new TypeError(
+      `fertilizer work order ${order.id} is a partial unzoned pass; partial acreage requires zone scope`,
+    );
+  }
+  const quantityLb = Math.round(effectData.rateLbPerAcre * order.acres);
   const consumed = consumeFertilizerInventory(
     state,
     effectData.productId,
@@ -647,34 +780,57 @@ export function applyFertilizerWorkOrder(
   const ledger =
     consumed.valueCents === 0
       ? state.ledger
-      : postLedgerEntry(
-          state.ledger,
-          completedClock,
-          `Apply ${effectData.productId} (${order.id})`,
-          [
-            {
-              accountId: 'fertilizer',
-              direction: 'debit',
-              amountCents: consumed.valueCents,
-            },
-            {
-              accountId: 'inventory',
-              direction: 'credit',
-              amountCents: consumed.valueCents,
-            },
-          ],
+      : withPostingFieldId(
+          postLedgerEntry(
+            state.ledger,
+            completedClock,
+            `Apply ${effectData.productId} (${order.id})`,
+            [
+              {
+                accountId: 'fertilizer',
+                direction: 'debit',
+                amountCents: consumed.valueCents,
+              },
+              {
+                accountId: 'inventory',
+                direction: 'credit',
+                amountCents: consumed.valueCents,
+              },
+            ],
+          ),
+          state.ledger.postings.length,
+          field.id,
         );
   const fields = [...state.fields];
   // N→protein link: accumulate the barley N program across passes so a split
   // application is scored on the whole cheque (persisted protein is the
   // malting gate at harvest). Timing uplifts must match
   // barleyProteinPctFromNitrogen so a summed program equals a single
-  // application.
+  // application. Zoned barley fields carry their stand on the zones rather
+  // than a field-level `cropStand`, so both shapes are recognized. Pre-plant
+  // N (the canonical spring-barley practice) lands before any stand exists,
+  // so an empty field still records the program; only a field carrying a
+  // different crop's stand is skipped.
+  const standCropIds = [
+    ...(field.cropStand === undefined ? [] : [field.cropStand.cropId]),
+    ...(field.zones ?? []).flatMap((zone) =>
+      zone.cropStand === undefined ? [] : [zone.cropStand.cropId],
+    ),
+  ];
+  const barleyProgramTarget =
+    standCropIds.length === 0 || standCropIds.includes('barley');
   const proteinInputs =
-    isNitrogen && field.cropStand?.cropId === 'barley'
+    isNitrogen && barleyProgramTarget
       ? (() => {
           const timing = currentStage ?? 'pre_plant';
-          const prior = field.proteinInputs;
+          const priorRaw = field.proteinInputs;
+          // A program recorded in a previous crop year is stale memory, not a
+          // spec for this season's barley.
+          const prior =
+            priorRaw?.yearIndex === undefined ||
+            priorRaw.yearIndex === state.clock.yearIndex
+              ? priorRaw
+              : undefined;
           // Reuse the first pass's soil supply so later split passes do not
           // count the same fertilizer twice through a rising soil N pool.
           const soilNSupplyLbAc =
@@ -696,6 +852,7 @@ export function applyFertilizerWorkOrder(
             0,
           );
           return {
+            yearIndex: state.clock.yearIndex,
             nitrogenRateLbAc:
               (prior?.nitrogenRateLbAc ?? 0) + effectData.rateLbPerAcre,
             ...(currentStage === undefined
@@ -712,9 +869,38 @@ export function applyFertilizerWorkOrder(
           };
         })()
       : undefined;
+  // Keep per-zone soil truth in step with the field-average application so a
+  // zoned harvest reads the nitrogen that was actually applied.
+  const nextZoneSoils = (() => {
+    const current = field.zoneSoils;
+    if (current === undefined) return undefined;
+    const zones = field.zones ?? [];
+    if (zones.length === 0) return undefined;
+    const targetedZoneIds =
+      order.zones !== undefined && order.zones.length > 0
+        ? new Set(order.zones.map((zone) => zone.id))
+        : order.zoneId !== undefined
+          ? new Set([order.zoneId])
+          : new Set(zones.map((zone) => zone.id));
+    const next: Record<string, typeof field.soil> = { ...current };
+    for (const zone of zones) {
+      if (!targetedZoneIds.has(zone.id)) continue;
+      const zoneSoil = current[zone.id];
+      if (zoneSoil === undefined) continue;
+      const zoneApplication = fertilizerNutrientApplication(
+        effectData.productId,
+        effectData.rateLbPerAcre,
+        1,
+        nitrogenRetention,
+      );
+      next[zone.id] = applyNutrients(zoneSoil, zoneApplication);
+    }
+    return next;
+  })();
   const spreadField = {
     ...field,
     soil: acidified,
+    ...(nextZoneSoils === undefined ? {} : { zoneSoils: nextZoneSoils }),
     ...(effectData.productId === 'fertilizer-p2o5'
       ? {
           phosphorusStratification: updatePhosphorusStratification({
@@ -808,22 +994,26 @@ export function applyLimeWorkOrder(
   const ledger =
     valueTaken === 0
       ? state.ledger
-      : postLedgerEntry(
-          state.ledger,
-          completedClock,
-          `Apply lime (${order.id})`,
-          [
-            {
-              accountId: 'fertilizer',
-              direction: 'debit',
-              amountCents: valueTaken,
-            },
-            {
-              accountId: 'inventory',
-              direction: 'credit',
-              amountCents: valueTaken,
-            },
-          ],
+      : withPostingFieldId(
+          postLedgerEntry(
+            state.ledger,
+            completedClock,
+            `Apply lime (${order.id})`,
+            [
+              {
+                accountId: 'fertilizer',
+                direction: 'debit',
+                amountCents: valueTaken,
+              },
+              {
+                accountId: 'inventory',
+                direction: 'credit',
+                amountCents: valueTaken,
+              },
+            ],
+          ),
+          state.ledger.postings.length,
+          field.id,
         );
   const fields = [...state.fields];
   // Lime incorporation lifecycle: surface-applied lime without a planned
@@ -853,7 +1043,10 @@ function consumeFertilizerInventory(
   requiredQuantityLb: number,
   orderId: string,
 ): { readonly inventory: FarmState['inventory']; readonly valueCents: number } {
-  let remainingQuantityLb = requiredQuantityLb;
+  let remainingQuantityLb = assertNonNegativeInteger(
+    requiredQuantityLb,
+    'fertilizer application quantity',
+  );
   let consumedValueCents = 0;
   const inventory: FarmState['inventory'][number][] = [];
   for (const lot of state.inventory) {
@@ -904,9 +1097,19 @@ export function sprayDecisionWeather(
   field: FarmState['fields'][number],
   seed: string,
   day: number,
+  options?: { readonly climate?: ClimateState; readonly yearIndex?: number },
 ): DailyWeather {
+  const regional =
+    options === undefined
+      ? dailyWeather(seed, day)
+      : (weatherForStateRead({
+          seed,
+          climate: options.climate,
+          yearIndex: options.yearIndex ?? 0,
+          day,
+        }) ?? dailyWeather(seed, day));
   return fieldWeather(
-    dailyWeather(seed, day),
+    regional,
     seed,
     field.id,
     day,
@@ -925,7 +1128,9 @@ function applySprayWorkOrderCore(
   completedClock: SimClock,
   seed?: string,
   sprayStandingMultiplier?: number,
+  options?: { readonly skipChemistry?: boolean },
 ): FarmState {
+  const skipChemistry = options?.skipChemistry === true;
   const fieldIndex = state.fields.findIndex(
     (field) => field.id === order.fieldId,
   );
@@ -963,36 +1168,61 @@ function applySprayWorkOrderCore(
             }))
         : effectData.rateLPerAcre;
   const quantityL = Math.max(0, Math.round(appliedRateLPerAcre * order.acres));
+  const inventory: InventoryLotState[] = [...state.inventory];
   let remaining = quantityL;
   let valueTaken = 0;
-  const inventory: InventoryLotState[] = [];
-  for (const lot of state.inventory) {
-    if (
-      lot.productId !== effectData.productId ||
-      lot.unit !== 'L' ||
-      remaining <= 1e-9
-    ) {
-      inventory.push(lot);
-      continue;
+  if (!skipChemistry) {
+    // FEFO: the storage metadata recorded for a purchased lot decides which
+    // same-product lot leaves inventory first; untracked lots sort last.
+    const storageExpiry = new Map<string, number>();
+    for (const record of hygieneFor(state)?.storage ?? []) {
+      storageExpiry.set(
+        record.lotId,
+        record.expiryYearIndex * 365 + record.expiryDay,
+      );
     }
-    const take = Math.min(lot.quantity, remaining);
-    remaining -= take;
-    valueTaken +=
-      lot.quantity <= 1e-9
-        ? 0
-        : lot.quantity <= take + 1e-9
-          ? lot.valueCents
-          : Math.round((lot.valueCents * take) / lot.quantity);
-    if (lot.quantity - take > 1e-9) {
-      inventory.push({
-        ...lot,
-        quantity: lot.quantity - take,
-        valueCents:
-          lot.valueCents -
-          (lot.quantity <= take + 1e-9
+    const consumeOrder = state.inventory
+      .map((lot, index) => ({ lot, index }))
+      .filter(
+        ({ lot }) => lot.productId === effectData.productId && lot.unit === 'L',
+      )
+      .sort(
+        (left, right) =>
+          (storageExpiry.get(left.lot.id) ?? Infinity) -
+            (storageExpiry.get(right.lot.id) ?? Infinity) ||
+          left.index - right.index,
+      );
+    const takes = new Map<string, number>();
+    for (const { lot } of consumeOrder) {
+      if (remaining <= 1e-9) break;
+      const take = Math.min(lot.quantity, remaining);
+      remaining -= take;
+      takes.set(lot.id, take);
+    }
+    inventory.length = 0;
+    for (const lot of state.inventory) {
+      const take = takes.get(lot.id) ?? 0;
+      if (take <= 1e-9) {
+        inventory.push(lot);
+        continue;
+      }
+      valueTaken +=
+        lot.quantity <= 1e-9
+          ? 0
+          : lot.quantity <= take + 1e-9
             ? lot.valueCents
-            : Math.round((lot.valueCents * take) / lot.quantity)),
-      });
+            : Math.round((lot.valueCents * take) / lot.quantity);
+      if (lot.quantity - take > 1e-9) {
+        inventory.push({
+          ...lot,
+          quantity: lot.quantity - take,
+          valueCents:
+            lot.valueCents -
+            (lot.quantity <= take + 1e-9
+              ? lot.valueCents
+              : Math.round((lot.valueCents * take) / lot.quantity)),
+        });
+      }
     }
   }
   const standingMultiplier = Math.max(0, sprayStandingMultiplier ?? 1);
@@ -1002,15 +1232,17 @@ function applySprayWorkOrderCore(
   // over-application). The consumed lots price the excess; the booking stamp is
   // the fallback when no lot was consumed. The shortfall becomes a payable so
   // the applied chemistry is never free and the ledger stays balanced.
-  const takenL = quantityL - remaining;
+  const takenL = skipChemistry ? 0 : quantityL - remaining;
   const shortfallUnitCents =
     takenL > 1e-9
       ? valueTaken / takenL
       : (effectData.sprayUnitValueCentsPerL ?? 0);
   const shortfallCents =
-    remaining > 1e-9 ? Math.round(remaining * shortfallUnitCents) : 0;
+    skipChemistry || remaining <= 1e-9
+      ? 0
+      : Math.round(remaining * shortfallUnitCents);
   const ledger =
-    valueTaken === 0 && shortfallCents === 0
+    skipChemistry || (valueTaken === 0 && shortfallCents === 0)
       ? state.ledger
       : postLedgerEntry(
           state.ledger,
@@ -1054,7 +1286,10 @@ function applySprayWorkOrderCore(
                   ]
                 : []),
           ],
+          undefined,
+          order.fieldId,
         );
+  let rainfastEfficacyDegraded = false;
   const fields = state.fields.map((field, index) => {
     if (index !== fieldIndex) return field;
     // Over-rate phytotoxicity: beyond 1.5x the label rate, tissue burns
@@ -1097,6 +1332,14 @@ function applySprayWorkOrderCore(
       boomHeightM: effectData.boomHeightM,
       waterVolumeLPerAc: effectData.waterVolumeLPerAc,
     });
+    // The applicator's skill, performance, specialty and fatigue reach deposit
+    // through the same worker factor harvest and livestock use, so a trained
+    // hand deposits more retained product at the same setup.
+    const operatorSkillFactor = workerSkillFactor(
+      state,
+      order.operatorId ?? null,
+      'spray',
+    );
     const scouted = hasRecentScouting(
       field.scoutingHistory,
       completedClock.yearIndex,
@@ -1112,6 +1355,10 @@ function applySprayWorkOrderCore(
         field,
         seed ?? 'farmbench',
         completedClock.day,
+        {
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: completedClock.yearIndex,
+        },
       );
       const labelBufferM = driftSetbackDistanceM({
         baseBufferM: label?.bufferM ?? 0,
@@ -1119,7 +1366,7 @@ function applySprayWorkOrderCore(
       });
       const sourceM = fieldLocationFromId(field.id);
       const distM = Math.max(100, labelBufferM * 2);
-      const rad = (local.windDirectionDeg * Math.PI) / 180;
+      const rad = (downwindBearingDeg(local.windDirectionDeg) * Math.PI) / 180;
       const targetM = {
         xM: sourceM.xM + Math.sin(rad) * distM,
         yM: sourceM.yM + Math.cos(rad) * distM,
@@ -1140,12 +1387,17 @@ function applySprayWorkOrderCore(
         message: error instanceof Error ? error.message : String(error),
       });
     }
+    const applyingMachineId =
+      effectData.sprayerMachineId ??
+      order.configuredAttachmentId ??
+      boundMachineId ??
+      undefined;
     const stockEfficacy = sprayEfficacyMultiplier(
       state,
       effectData.productId,
       order.fieldId,
       completedClock,
-      boundMachineId ?? undefined,
+      applyingMachineId,
     );
     const pollinatorCovered = pollinatorNoticeActive(
       state,
@@ -1158,8 +1410,9 @@ function applySprayWorkOrderCore(
       field.cropStand?.stage === 'flowering' &&
       !pollinatorCovered;
     // Post-application rain inside the rainfast window washes the product off;
-    // the published helper is the one authority for that share.
-    const washoffFactor = sprayRainWashoffFactor({
+    // the published helper is the one authority for that share. The window
+    // spans the application day plus any following days it touches.
+    const washoffFactor = sprayRainWashoffFactorOverWindow({
       seed: seed ?? 'farmbench',
       fieldId: field.id,
       day: completedClock.day,
@@ -1177,7 +1430,7 @@ function applySprayWorkOrderCore(
         stockEfficacy *
         (bloomWithoutNotice ? 0.9 : 1) *
         tankMixAntagonismEfficacyFactor(tankMixConflict !== null),
-      setupFactor,
+      setupFactor: setupFactor * operatorSkillFactor,
       driftFactor,
       scoutingFactor,
       subLabelFactor: subLabel.efficacyFactor ?? 1,
@@ -1185,6 +1438,9 @@ function applySprayWorkOrderCore(
     });
     const resistanceBump =
       (subLabel.resistanceIncrement ?? 0) + (efficacyFactor < 0.85 ? 0.05 : 0);
+    if (washoffFactor > 0 && efficacyFactor < SPRAY_RAINFAST_FAILURE_EFFICACY) {
+      rainfastEfficacyDegraded = true;
+    }
     // Extra selections count as extra completed passes for the resistance
     // model in agronomy (sprayApplications * 0.05, cap 0.5).
     const resistancePasses = resistanceBump > 0 ? 1 : 0;
@@ -1200,7 +1456,7 @@ function applySprayWorkOrderCore(
       preSprayStage === 'large' && isHerbicide ? 0.08 : 0;
     // REI block: the field closes to people for the label interval. Dispatch
     // inside the window needs supervisor override with logged consent.
-    const reiHours = 12;
+    const reiHours = label?.reiHours ?? 12;
     const reiUntilTick = reiUntilTickFromHours(completedClock.ticks, reiHours);
     const reiUntilDay = completedClock.day + (reiHours > 6 ? 1 : 0);
     const broadSpectrumInsecticide = effectData.productId
@@ -1316,14 +1572,49 @@ function applySprayWorkOrderCore(
   if (sprayedField === undefined) {
     return { ...state, inventory, ledger, fields };
   }
+  // Rain inside the rainfast window that cuts efficacy below the published
+  // threshold is a priced `spray_rainfast` violation, not only a soft yield
+  // multiplier.
+  let settledState: FarmState = { ...state, inventory, ledger, fields };
+  if (rainfastEfficacyDegraded) {
+    settledState = recordViolation(settledState, {
+      kind: 'spray_rainfast',
+      fieldId: order.fieldId,
+    });
+  }
   // Ticket precision halves/quarters drift odds, and a wind-scaled setback
   // governs both efficacy and complaints. A worked-through stop cutoff is
   // priced through the existing violation/complaint path plus a real rebook
-  // debit, so breaching a rain/wind cutoff is never score-neutral.
-  const ticketMultiplier = sprayTicketDriftMultiplier({
+  // debit, so breaching a rain/wind cutoff is never score-neutral. The order
+  // wording rides along so the "precision pays, vagueness costs" claim is
+  // settled, not only stored.
+  const ticketMultiplier = applySprayTicketDriftTerm({
+    baseProbability: 1,
+    ...(order.instructionText === undefined
+      ? {}
+      : { instructionText: order.instructionText }),
     fieldId: order.fieldId,
     effectData,
-  });
+  }).multiplier;
+  // A vague ticket draws rework hours on the registered `spray.coverage`
+  // stream; charge them once per order so the vague branch is a live cost.
+  const ticketReworkHours =
+    seed === undefined
+      ? 0
+      : sprayTicketReworkHours({
+          seed,
+          yearIndex: completedClock.yearIndex,
+          day: completedClock.day,
+          orderId: order.id,
+          vague:
+            scoreSprayTicketInstruction({
+              ...(order.instructionText === undefined
+                ? {}
+                : { instructionText: order.instructionText }),
+              fieldId: order.fieldId,
+              effectData,
+            }).quality === 'vague',
+        });
   const stopWeather =
     seed === undefined
       ? undefined
@@ -1334,7 +1625,7 @@ function applySprayWorkOrderCore(
           profile: fieldWeatherProfileForField(sprayedField),
         });
   const stopPricing = priceSprayStopBreach({
-    state: { ...state, inventory, ledger, fields },
+    state: settledState,
     order,
     field: sprayedField,
     effectData,
@@ -1349,7 +1640,7 @@ function applySprayWorkOrderCore(
   let priced = stopPricing.breached
     ? stopPricing.state
     : applySprayDriftComplaints(
-        { ...state, inventory, ledger, fields },
+        settledState,
         order,
         sprayedField,
         effectData,
@@ -1391,6 +1682,8 @@ function applySprayWorkOrderCore(
           amountCents: stopPenaltyCents,
         },
       ],
+      undefined,
+      order.fieldId,
     );
     priced = {
       ...priced,
@@ -1401,10 +1694,60 @@ function applySprayWorkOrderCore(
       },
     };
   }
+  // Vague-ticket rework is a real rebooking cost, posted once per order so a
+  // replay cannot double-charge the same draw.
+  if (ticketReworkHours > 0) {
+    const reworkNoticeId = `NOTICE-SPRAY-TICKET-REWORK-${order.id}`;
+    if (!priced.notices.some((notice) => notice.id === reworkNoticeId)) {
+      const reworkCents = Math.round(
+        ticketReworkHours * SPRAY_STOP_HOURLY_COST_CENTS,
+      );
+      const reworkLedger = postLedgerEntry(
+        priced.ledger,
+        completedClock,
+        `Spray vague-ticket rework (${order.id})`,
+        [
+          {
+            accountId: 'crop_protection',
+            direction: 'debit',
+            amountCents: reworkCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: reworkCents,
+          },
+        ],
+        undefined,
+        order.fieldId,
+      );
+      priced = {
+        ...priced,
+        ledger: reworkLedger,
+        finance: {
+          ...priced.finance,
+          cashCents: priced.finance.cashCents - reworkCents,
+        },
+        notices: [
+          ...priced.notices,
+          {
+            id: reworkNoticeId,
+            day: completedClock.day,
+            yearIndex: completedClock.yearIndex,
+            phase: completedClock.phase,
+            code: 'SPRAY_TICKET_REWORK',
+            message: `Spray ${order.id} vague ticket drew ${ticketReworkHours} h rework on ${order.fieldId}`,
+          },
+        ],
+      };
+    }
+  }
   const drifted = priced;
   // Expired-stock violation: the booking gate blocks by default, but a
   // supervisor override still applies expired chemistry — the label violation
-  // is recorded at completion instead of silently clearing.
+  // is recorded at completion instead of silently clearing. The booking gate
+  // only stamps the override when an expired lot was actually on the shelf, so
+  // in-date stock never records this violation.
   if (effectData.expiredStockOverride === true) {
     const flagged = recordViolation(drifted, {
       kind: 'spray_label',
@@ -1423,7 +1766,10 @@ function applySprayWorkOrderCore(
           yearIndex: completedClock.yearIndex,
           phase: completedClock.phase,
           code: 'EXPIRED_STOCK_APPLIED',
-          message: `Expired product applied on ${order.fieldId} under supervisor override`,
+          message:
+            effectData.expiredStockLotId === undefined
+              ? `Expired product applied on ${order.fieldId} under supervisor override`
+              : `Expired product lot ${effectData.expiredStockLotId} applied on ${order.fieldId} under supervisor override`,
         },
       ],
     };
@@ -1455,6 +1801,50 @@ export function applySprayWorkOrder(
     seed,
     sprayStandingMultiplier ?? order.sprayStandingMultiplier,
   );
+  return applySprayHygiene(settled, order, effectData, completedClock, seed);
+}
+
+/**
+ * Field-level settlement for a zoned spray order. Zone plots were updated at
+ * each `applyZoneDECommit`; this single settlement consumes the full order
+ * chemistry, posts the balanced ledger entry (with the standing multiplier),
+ * writes the field stamps (REI, plant-back, spray counts, carryover, damage,
+ * seedbank, beneficials), records drift complaints and stop-breach pricing,
+ * and writes sprayer residue exactly once.
+ */
+export function applyZonedSprayFieldSettlement(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'spray_field' }
+  >,
+  completedClock: SimClock,
+  seed?: string,
+): FarmState {
+  if (effectData.spraySettled === true) return state;
+  const settled = applySprayWorkOrderCore(
+    state,
+    order,
+    effectData,
+    completedClock,
+    seed,
+    order.sprayStandingMultiplier,
+  );
+  return applySprayHygiene(settled, order, effectData, completedClock, seed);
+}
+
+/** Writes cross-load residue and contamination on a registered sprayer. */
+function applySprayHygiene(
+  state: FarmState,
+  order: WorkOrderState,
+  effectData: Extract<
+    NonNullable<WorkOrderState['effectData']>,
+    { readonly kind: 'spray_field' }
+  >,
+  completedClock: SimClock,
+  seed?: string,
+): FarmState {
   const bookedMachineId = (effectData as { sprayerMachineId?: string })
     .sprayerMachineId;
   // The implement bound at activation is the sprayer when the effect did not
@@ -1465,18 +1855,24 @@ export function applySprayWorkOrder(
   const contaminated =
     effectData.uncleanOverride === true
       ? recordContamination(
-          settled,
+          state,
           order.fieldId,
           completedClock,
           seed ?? 'farmbench',
           machineId ?? undefined,
         )
-      : settled;
+      : state;
   if (machineId === null || machineId === undefined || machineId.length === 0) {
     return contaminated;
   }
+  // An over-rate or overlapping pass releases chemistry outside the swath:
+  // record a boom spill so the containment tool and alert can resolve it.
+  const spilled =
+    (effectData.overapplyPct ?? 0) > 0 || (effectData.overlapPct ?? 0) > 0
+      ? recordBoomSpill(contaminated, machineId, order.fieldId, completedClock)
+      : contaminated;
   return recordSprayResidue(
-    contaminated,
+    spilled,
     machineId,
     effectData.productId,
     completedClock,
@@ -1506,10 +1902,42 @@ function applyCoverTerminationNitrogen(
  * Sync: provenance stays `estimate`/`low` in that row, so these remain
  * provisional until the crop is calibrated.
  */
-const COVER_MIX_NITROGEN_CREDIT_LB_AC =
-  coverMixCatalog.nitrogen_credit_lb_ac ?? 0;
-const COVER_MIX_SERVICE_CREDIT_CENTS_AC =
-  coverMixCatalog.soil_service_credit_cents_ac ?? 0;
+/** Standing cover-mix biomass fraction (0..1) from a stand and its forage. */
+function coverMixBiomassFraction(
+  stand: CropStand,
+  forageKgHa?: number,
+): number {
+  if (stand.stage === 'failed') return 0;
+  if (!(COVER_MIX_FULL_BIOMASS_KG_HA > 0)) return 0;
+  const biomassKgHa = Math.max(
+    0,
+    Math.min(
+      COVER_MIX_FULL_BIOMASS_KG_HA,
+      forageKgHa ?? coverMixBiomassKgHa(stand),
+    ),
+  );
+  return biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA;
+}
+
+/** Per-zone cover-mix nitrogen credit (lb/ac) for a targeted terminate order. */
+function zonedCoverCreditLbAc(
+  zone: NonNullable<FarmState['fields'][number]['zones']>[number],
+  clock: SimClock,
+): number | undefined {
+  if (zone.standStatus === 'terminated') {
+    const record = (zone.priorCropHistory ?? []).find(
+      (entry) =>
+        entry.cropId === 'cover_mix' && entry.yearIndex === clock.yearIndex,
+    );
+    return record?.nitrogenCreditLbAc ?? record?.yieldPerAcre;
+  }
+  return zone.cropStand?.cropId === 'cover_mix'
+    ? Math.round(
+        COVER_MIX_NITROGEN_CREDIT_LB_AC *
+          coverMixBiomassFraction(zone.cropStand),
+      )
+    : undefined;
+}
 
 /** Acre-weighted soil N credit from the zones a terminate order targets. */
 function zonedCoverTerminationNitrogenKgHa(
@@ -1528,16 +1956,7 @@ function zonedCoverTerminationNitrogenKgHa(
   let creditedAcres = 0;
   for (const zone of zones) {
     if (!(zone.acres > 0)) continue;
-    const creditLbAc =
-      zone.standStatus === 'terminated'
-        ? (zone.priorCropHistory ?? []).find(
-            (entry) =>
-              entry.cropId === 'cover_mix' &&
-              entry.yearIndex === clock.yearIndex,
-          )?.yieldPerAcre
-        : zone.cropStand?.cropId === 'cover_mix'
-          ? COVER_MIX_NITROGEN_CREDIT_LB_AC
-          : undefined;
+    const creditLbAc = zonedCoverCreditLbAc(zone, clock);
     if (creditLbAc === undefined || creditLbAc <= 0) continue;
     weightedCredit += creditLbAc * 1.12085 * zone.acres;
     creditedAcres += zone.acres;
@@ -1545,6 +1964,35 @@ function zonedCoverTerminationNitrogenKgHa(
   return creditedAcres <= 0
     ? 0
     : Math.round((weightedCredit / field.acres) * 100) / 100;
+}
+
+/**
+ * Acre-weighted biomass fraction (0..1) the zoned cover termination actually
+ * banked, used to size the soil-service credit without re-deriving biomass
+ * from the cleared zone stands.
+ */
+function zonedCoverTerminationBiomassFraction(
+  field: FarmState['fields'][number],
+  order: WorkOrderState,
+  clock: SimClock,
+): number {
+  const targetIds =
+    order.zones?.map((zone) => zone.id) ??
+    (order.zoneId === undefined ? undefined : [order.zoneId]);
+  const zones = (field.zones ?? []).filter(
+    (zone) => targetIds === undefined || targetIds.includes(zone.id),
+  );
+  if (zones.length === 0 || !(field.acres > 0)) return 0;
+  if (!(COVER_MIX_NITROGEN_CREDIT_LB_AC > 0)) return 0;
+  let weightedFraction = 0;
+  for (const zone of zones) {
+    if (!(zone.acres > 0)) continue;
+    const creditLbAc = zonedCoverCreditLbAc(zone, clock);
+    if (creditLbAc === undefined || creditLbAc <= 0) continue;
+    weightedFraction +=
+      Math.min(1, creditLbAc / COVER_MIX_NITROGEN_CREDIT_LB_AC) * zone.acres;
+  }
+  return Math.max(0, Math.min(1, weightedFraction / field.acres));
 }
 
 /** Terminating a cover crop returns biomass N and residue to the field. */
@@ -1562,6 +2010,13 @@ function applyCoverTermination(
     stand !== undefined &&
     (stand.cropId === 'cover_mix' || stand.cropId === 'alfalfa');
   const isCoverMix = stand !== undefined && stand.cropId === 'cover_mix';
+  // A standing companion on the same field is the single N-credit authority:
+  // terminateIntercrop banks its credit right after this step, so posting the
+  // catalog cover credit as well would double-bank nitrogen and residue.
+  const activeCompanion =
+    field.intercrop !== undefined &&
+    field.intercrop.terminatedYearIndex === undefined &&
+    field.intercropTerminatedYearIndex !== completedClock.yearIndex;
   const zonedCredit = wholeFieldCover
     ? 0
     : zonedCoverTerminationNitrogenKgHa(field, order, completedClock);
@@ -1579,32 +2034,47 @@ function applyCoverTermination(
     : wholeFieldCover
       ? Math.max(0, field.forageKgHa ?? field.residueKgHa ?? 0)
       : 0;
-  const biomassFraction =
-    isCoverMix && COVER_MIX_FULL_BIOMASS_KG_HA > 0
-      ? Math.max(0, Math.min(1, biomassKgHa / COVER_MIX_FULL_BIOMASS_KG_HA))
-      : 0;
+  // Zoned terminations already cleared each zone stand, so their acre-weighted
+  // credit is the only biomass evidence left; convert it back to a fraction.
+  const zonedBiomassFraction = wholeFieldCover
+    ? 0
+    : zonedCoverTerminationBiomassFraction(field, order, completedClock);
+  const biomassFraction = isCoverMix
+    ? coverMixBiomassFraction(stand, field.forageKgHa)
+    : wholeFieldCover
+      ? 0
+      : zonedBiomassFraction;
   const residueCredit =
     residueFate === undefined
       ? undefined
       : residueFateCreditForBiomass(biomassKgHa, residueFate);
-  const nitrogenKgHa = isCoverMix
-    ? Math.round(COVER_MIX_NITROGEN_CREDIT_LB_AC * 1.12085 * biomassFraction)
-    : wholeFieldCover
-      ? (residueCredit?.nitrogenCreditKgHa ??
-        coverCropNitrogenCredit(biomassKgHa))
-      : zonedCredit;
+  const nitrogenKgHa =
+    activeCompanion || residueFate === 'removed'
+      ? 0
+      : isCoverMix
+        ? Math.round(
+            COVER_MIX_NITROGEN_CREDIT_LB_AC * 1.12085 * biomassFraction,
+          )
+        : wholeFieldCover
+          ? (residueCredit?.nitrogenCreditKgHa ??
+            coverCropNitrogenCredit(biomassKgHa))
+          : zonedCredit;
   const { cropStand: _removed, ...rest } = field;
   void _removed;
-  const coverCreditAlreadyPosted = hasHistoryRecordForCropYear(
-    field.fieldHistory,
-    'cover_mix',
-    completedClock.yearIndex,
-  );
+  const coverCreditAlreadyPosted =
+    field.serviceCreditPostedYearIndex === completedClock.yearIndex ||
+    (isCoverMix &&
+      hasHistoryRecordForCropYear(
+        field.fieldHistory,
+        'cover_mix',
+        completedClock.yearIndex,
+      ));
   const creditedField = isCoverMix
     ? withFieldHistoryOncePerCropYear(
         rest,
         'cover_mix',
         completedClock.yearIndex,
+        undefined,
         Math.round(COVER_MIX_NITROGEN_CREDIT_LB_AC * biomassFraction),
       )
     : rest;
@@ -1614,7 +2084,11 @@ function applyCoverTermination(
     soil: applyCoverTerminationNitrogen(field.soil, nitrogenKgHa),
     residueKgHa: Math.round(
       (field.residueKgHa ?? 0) +
-        (wholeFieldCover ? biomassKgHa * 0.6 : zonedCredit * 20),
+        (activeCompanion
+          ? 0
+          : wholeFieldCover
+            ? biomassKgHa * 0.6
+            : zonedCredit * 20),
     ),
     ...(wholeFieldCover
       ? {
@@ -1625,54 +2099,19 @@ function applyCoverTermination(
       : {}),
   };
   let next: FarmState = { ...state, fields };
-  // The one-time 5,000¢/ac ecological service posts to cash/other_income
-  // once per field-year. The field watermark blocks duplicate terminations
-  // and repeated phase/year settlement from re-posting the headline credit.
-  if (
-    isCoverMix &&
-    COVER_MIX_SERVICE_CREDIT_CENTS_AC > 0 &&
-    !coverCreditAlreadyPosted
-  ) {
-    const creditCents = Math.round(
-      COVER_MIX_SERVICE_CREDIT_CENTS_AC * field.acres,
+  // The one-time 5,000¢/ac ecological service posts to cash/other_income once
+  // per field-year through the shared biomass-gated helper, so a failed stand
+  // pays nothing and the zoned and whole-field routes post identically.
+  const coverMixCreditEligible =
+    isCoverMix || (!wholeFieldCover && zonedBiomassFraction > 0);
+  if (coverMixCreditEligible && !coverCreditAlreadyPosted) {
+    next = postCoverMixServiceCredit(
+      next,
+      fieldIndex,
+      completedClock,
+      biomassFraction,
+      stand?.stage,
     );
-    const cashCents = state.finance.cashCents + creditCents;
-    if (
-      Number.isSafeInteger(creditCents) &&
-      creditCents > 0 &&
-      Number.isSafeInteger(cashCents)
-    ) {
-      const ledger = postLedgerEntry(
-        state.ledger,
-        completedClock,
-        `${SOIL_SERVICE_CREDIT_MEMO}: ${field.id} year ${completedClock.yearIndex}`,
-        [
-          {
-            accountId: 'cash',
-            direction: 'debit' as const,
-            amountCents: creditCents,
-          },
-          {
-            accountId: 'other_income',
-            direction: 'credit' as const,
-            amountCents: creditCents,
-          },
-        ],
-      );
-      const marked = fields[fieldIndex];
-      if (marked !== undefined) {
-        fields[fieldIndex] = {
-          ...marked,
-          serviceCreditPostedYearIndex: completedClock.yearIndex,
-        };
-      }
-      next = {
-        ...state,
-        fields,
-        ledger,
-        finance: { ...state.finance, cashCents },
-      };
-    }
   }
   return next;
 }
@@ -1707,6 +2146,16 @@ export function applyFieldOperationCompletion(
 ): FarmState {
   const effectData = order.effectData;
   if (order.operation === 'construct') {
+    if (effectData?.kind === 'construct_infrastructure') {
+      return applyInfrastructureConstruction(state, {
+        assetId: effectData.assetId,
+        workOrderId: order.id,
+        ...(order.lastMachineId === null || order.lastMachineId === undefined
+          ? {}
+          : { machineId: order.lastMachineId }),
+        clock: completedClock,
+      }).state;
+    }
     if (effectData?.kind !== 'construct_structure') return state;
     return applyStructureConstruction(state, {
       structureId: effectData.structureId,
@@ -1723,12 +2172,17 @@ export function applyFieldOperationCompletion(
     return applyTileRepairCompletion(state, order, effectData, completedClock);
   }
   if (order.operation === 'terminate_cover') {
+    const orderResidueFate =
+      residueFate ??
+      (effectData?.kind === 'terminate_crop'
+        ? effectData.residueFate
+        : undefined);
     const covered = applyCoverTermination(
       state,
       order,
       state.fields.findIndex((field) => field.id === order.fieldId),
       completedClock,
-      residueFate,
+      orderResidueFate,
     );
     const coverField = covered.fields.find(
       (field) => field.id === order.fieldId,
@@ -2039,18 +2493,29 @@ export function applyFieldOperationCompletion(
       Math.min(1.5, TILL_SETTINGS_DEFAULTS.shankSpacingCm / shankSpacingCm),
     );
     const deepRelief = deepReach * spacingFactor;
-    const deepCompaction = Math.max(
-      0,
-      Math.min(
-        1,
-        (field.deepCompaction ?? field.compaction ?? 0) *
-          (1 - 0.55 * deepRelief) +
-          uplift * 0.15,
-      ),
-    );
-    const rootingDepthCm = Math.round(
-      Math.min(200, Math.max(field.rootingDepthCm ?? 60, 60 + deepRelief * 60)),
-    );
+    // Deep-rip seam: only a validated `deep_till` setting (or an existing
+    // recorded subsoil state) changes the subsoil layer; shallow seedbed
+    // passes never seed a deep-compaction penalty from surface compaction.
+    const deepCompaction =
+      deepTill === undefined && field.deepCompaction === undefined
+        ? undefined
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              (field.deepCompaction ?? 0) * (1 - 0.55 * deepRelief) +
+                uplift * 0.15,
+            ),
+          );
+    const rootingDepthCm =
+      deepRelief > 0 || field.rootingDepthCm !== undefined
+        ? Math.round(
+            Math.min(
+              200,
+              Math.max(field.rootingDepthCm ?? 60, 60 + deepRelief * 60),
+            ),
+          )
+        : undefined;
     // `compactionRetention` is the share that survives the pass: a deeper
     // verified reach leaves less of it behind, a shallow pass leaves more.
     const relieved =
@@ -2079,8 +2544,8 @@ export function applyFieldOperationCompletion(
         // Roots and residue work in: small organic-matter bump, compaction relief.
         soil: incorporatedSoil,
         compaction: compacted,
-        deepCompaction,
-        rootingDepthCm,
+        ...(deepCompaction === undefined ? {} : { deepCompaction }),
+        ...(rootingDepthCm === undefined ? {} : { rootingDepthCm }),
         weedSeedbank: (field.weedSeedbank ?? 0.15) * weedMultiplier,
         phosphorusStratification:
           (field.phosphorusStratification ?? 0.2) * phosphorusRetention,
@@ -2124,8 +2589,8 @@ export function applyFieldOperationCompletion(
       phosphorusStratification:
         (field.phosphorusStratification ?? 0.2) * phosphorusRetention,
       ...(compacted > 0 ? { compaction: compacted } : {}),
-      deepCompaction,
-      rootingDepthCm,
+      ...(deepCompaction === undefined ? {} : { deepCompaction }),
+      ...(rootingDepthCm === undefined ? {} : { rootingDepthCm }),
       lastTillageYearIndex: completedClock.yearIndex,
       lastTillageDay: completedClock.day,
       ...seedbedStamp,
@@ -2138,7 +2603,22 @@ export function applyFieldOperationCompletion(
           }
         : {}),
     };
-    return { ...state, fields };
+    const tilled: FarmState = { ...state, fields };
+    const standingCover = tilled.fields[fieldIndex]?.cropStand;
+    if (
+      standingCover !== undefined &&
+      (standingCover.cropId === 'cover_mix' ||
+        standingCover.cropId === 'alfalfa')
+    ) {
+      return applyCoverTermination(
+        tilled,
+        order,
+        fieldIndex,
+        completedClock,
+        residueFate,
+      );
+    }
+    return tilled;
   }
   if (order.operation === 'stone_pick') {
     // picking removes one stone-load class (0..3 bounded).

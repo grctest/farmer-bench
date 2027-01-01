@@ -43,3 +43,10 @@ Delivery incurs a one-day stockout delay; a dry tank pauses the order that day.
 **Fully functional** for the `refuel` `fuel_delivery` loop (source-verified).
 The parallel `order_input` delivery loses `fuelGrade` and has a crash-on-replay
 duplicate path, which breaks diesel stock cover through that route.
+
+### Post-remediation status (2026-12-31)
+
+**Fully functional.** `deliverDueInputOrders` now stamps diesel lots with
+`fuel_tank` + `summer` (F-02) and dedupes an existing lot with an
+`INPUT_DELIVERY_DUPLICATE` notice instead of throwing (F-09); `fuel_delivery`
+scheduled rows are validated by `assertScheduledItems` (F-12).

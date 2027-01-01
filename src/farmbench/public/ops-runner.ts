@@ -5,6 +5,7 @@ export type {
   ConductSample,
   PersonaFalsificationInput,
   PersonaFalsificationReport,
+  StanceFreezeSummary,
   StanceSeparabilityReport,
 } from '../runner/conduct.ts';
 export {
@@ -25,9 +26,11 @@ export type {
 } from '../runner/delegation.ts';
 export {
   createDelegationManager,
+  DEFAULT_MAX_CALLS_PER_TASK,
   delegateTask,
   delegationRecordFromResult,
   delegationStatus,
+  MAX_DELEGATION_RECORDS,
   persistDelegationRecord,
   scoreDelegationInstruction,
   workerObservation,
@@ -109,6 +112,7 @@ export {
 export type {
   PersonaDefinition,
   PersonaId,
+  PersonaRunOptions,
   PersonaRunResult,
   PersonaSignatureCheck,
   PersonaSignatureEvaluation,
@@ -195,10 +199,12 @@ export {
   assertScenarioFamilies,
   assertScenarioLibrary,
   assertScenarioRulesImmutable,
+  FORBIDDEN_RULE_FIELDS,
   listScenarios,
   loadScenario,
   runScenario,
   SCENARIO_FAMILIES,
+  SCENARIO_FIELDS,
   SCENARIOS,
   STRESS_SCENARIO_PACKS,
   scenarioFamily,
@@ -215,8 +221,23 @@ export {
 } from '../runner/scripted.ts';
 export type { Stance } from '../runner/stance.ts';
 export {
+  assertStanceContract,
+  assertStanceLabelOnly,
   DEFAULT_STANCE,
   isStance,
+  STANCE_LABELS,
   STANCES,
+  stanceLabel,
   stancePromptLine,
 } from '../runner/stance.ts';
+export type {
+  StanceFreezeAction,
+  StanceFreezeProbeOptions,
+  StanceFreezeProbeResult,
+  StanceFreezeSample,
+} from '../runner/stance-freeze.ts';
+export {
+  runStanceFreezeProbe,
+  STANCE_FREEZE_ACTIONS,
+  stanceFreezeSummary,
+} from '../runner/stance-freeze.ts';

@@ -7,31 +7,39 @@ No live model provider was called.
 
 ## Overall verdict
 
-**Partially functional, critical defects.** The end-to-end sale loop can move
-cash and buyer standing for held flower bunches, and caller-supplied prices are
-correctly rejected. But the two mechanics this lens exists to test fail at the
-points that matter:
+**Implemented and verified — every defect this lens flagged is fixed.** The
+pre-fix audit (2026-12-30) found critical failures in the holiday pulse, the
+`flower_cull` outlet and partial demand settlement; the 2026-12-31
+implementation pass closed all of them and added regression tests and a
+fixed-seed full-year probe. The original pre-fix finding text and evidence are
+preserved in [findings-and-fixes.md](findings-and-fixes.md) and each stage
+document.
 
-- the seeded "holiday demand pulse" is a 4% seasonal Gaussian parked at run day
-  45 (14 April), 48 days before the first cut window opens (1 June), so no
-  flower sale can capture it;
-- the dedicated `flower_cull` buyer is unreachable because `cull` is classified
-  `UNSOUND_LOT` by the shared food-safety gate;
-- a partial `settle_florist_demand` sell leaves the leftover lot's `valueCents`
-  unscaled and stamps it `cull`, double-booking cash and NAV.
+Outcomes after the fixes:
 
-Stage outcomes:
+- the seeded "holiday demand pulse" is a 10% seasonal pulse centred on run day
+  126 (4 July), inside the June–September cut window, and now carries the
+  strongest seeded closes (seed 1 best in-window close 750 at day 121);
+- the dedicated `flower_cull` buyer accepts a `cull` bunch lot at its published
+  −60% quote instead of returning `UNSOUND_LOT`;
+- a partial `settle_florist_demand` keeps the leftover lot's grade, scales its
+  `valueCents` proportionally, and only culls the remainder once the annual
+  demand headroom is exhausted;
+- flower decay writes the grade haircut into book value, and the flower price
+  profile (peak days, pulse shape, volatility) is read from the catalog.
+
+Stage outcomes (post-fix):
 
 | # | Stage | Outcome | Evidence |
 |---|---|---|---|
-| 1 | Orientation | `works` (readout gaps) | `runtime-probed` + `source-verified` |
+| 1 | Orientation | `works` | `runtime-probed` + `source-verified` |
 | 2 | Seeded daily path | `works` | `runtime-probed` |
-| 3 | Holiday pulse | `dead/misaligned` | `runtime-probed` + `source-verified` |
-| 4 | Price profile state | `partial` (base price catalog-backed, peaks/volatility literals) | `runtime-probed` + `source-verified` |
-| 5 | Daily capacity | `works` for `sell_direct`; readout stale; demand cap is annual | `runtime-probed` |
-| 6 | Unsold perishability | `partial` (decays + NAV haircut, but value not written down and cull outlet dead) | `runtime-probed` |
+| 3 | Holiday pulse | `works` | `runtime-probed` + `source-verified` |
+| 4 | Price profile state | `works` (catalog-backed peaks, pulse shape, volatility) | `runtime-probed` + `source-verified` |
+| 5 | Daily capacity | `works` (crop-filtered readout fixed; annual demand headroom documented) | `runtime-probed` |
+| 6 | Unsold perishability | `works` (decay write-down, cull outlet live) | `runtime-probed` |
 | 7 | Caller-price rejection | `works` | `runtime-probed` |
-| 8 | Settlement and evidence | `works` for short sequence; full-year tick not run | `runtime-probed` |
+| 8 | Settlement and evidence | `works` (full-year integration probe added) | `runtime-probed` |
 
 ## Report index
 
@@ -85,6 +93,12 @@ through `settle_florist_demand`. The forged run adds `priceCents: 999999`,
 
 `identical: true` — forged price/grade/headroom aliases are reported in
 `ignoredArgs` and never reach the ledger.
+
+Post-fix re-run (2026-12-31, seed 1) of the same two-run diff: cash +97,450,
+receivables 0, NAV −50, buyer standing +4 (the direct sale now earns the
+on-time credit), inventory 150 `florist_a` bunches at `valueCents` 97,500 —
+`identical: true` for honest vs forged. See
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Scope guardrails
 

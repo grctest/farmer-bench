@@ -99,3 +99,23 @@ All present: `src/farmbench/engine/crop-quality.ts`, `crop-zones.ts`, `field-zon
 - Unexported anchors: 0
 - `lat.md` references unresolved: 0
 - Runtime-probed claims: 0
+
+---
+
+## Post-remediation verification (2026-12-31)
+
+Commands were run with `timeout 180` and only targeted files (no full-suite runs, builds, or golden regeneration).
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` | **PASS — 15 pass, 0 fail**, 35 expects (covers FZ-01, FZ-04, FZ-05, FZ-06, FZ-07, FZ-08, FZ-09, FZ-10, FZ-11, FZ-14, FZ-15) |
+| `timeout 180 bun test tests/unit/v6-flower-farmer.test.ts tests/unit/engine/enh-flower-cut-settlement.test.ts tests/unit/engine/flower-cut-labour-gate.test.ts` | **PASS — 19 pass, 0 fail** (covers FZ-01 partial hold/coolers, FZ-02, FZ-03, FZ-13 NAV; zoned cut labour) |
+| `timeout 180 bun test tests/unit/engine/enh-zone-lot-id.test.ts tests/unit/engine/crop-zone-final-stand.test.ts` | **PASS — 5 pass, 0 fail** (zoned lot id and final stand) |
+| `timeout 180 bun test tests/land-enterprise-gates.test.ts` | **6 pass, 1 pre-existing timeout** — oversized zone plant/harvest fan-out refusal test passes (FZ-12); unrelated partial-enrollment test timed out at 5000ms |
+| `timeout 180 bunx biome check --write <touched files>` | **clean — 0 errors**; 14 files checked |
+| `timeout 180 bun test tests/unit/engine/crop-zones.test.ts tests/unit/engine/zoned-harvest-parity.test.ts` | 21 pass, 2 pre-existing failures (sclerotinia/pollination parity, untouched code) |
+| `timeout 180 bun test tests/flower-cooler.test.ts tests/unit/v6-flower-farmer.test.ts` | 21 pass, 1 pre-existing failure (`a refused flower lot is disposed without a cooler` — partial-disposal change outside this report's findings) |
+
+Touched source files: `src/farmbench/engine/postharvest.ts`, `flower-enterprise.ts`, `crop-zone-commit.ts`, `crop-zones.ts`, `field-zones.ts`, `state/realism-contracts.ts`, `state/invariants-advanced-systems.ts`, `scheduler/index.ts`, `zone-observability.ts`, `observe.ts`, `tools/registry/advanced-systems.ts`, `tools/registry/observability.ts`, `tools/registry-work-order-harvest.ts`; new test `tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts`.
+
+No `lat.md` file was modified, so no `lat check` was required. No golden/reference artifacts were regenerated.

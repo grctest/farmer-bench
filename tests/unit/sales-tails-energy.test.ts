@@ -18,6 +18,7 @@ import {
   standalonePowerSurplusKwh,
 } from '../../src/farmbench/engine/power-system.ts';
 import { buildStartingState } from '../../src/farmbench/engine/scenario.ts';
+import { computeNav } from '../../src/farmbench/engine/scoring.ts';
 import type { FarmState } from '../../src/farmbench/engine/state/types.ts';
 
 // @lat: [[unit#Unit test suite#sales-tails-energy]]
@@ -69,6 +70,24 @@ describe('sales tails: energy and byproducts', () => {
     expect(settlePowerExport(settled.state, settled.state.clock).ok).toBe(
       false,
     );
+  });
+
+  test('metered export is a NAV receivable until settlePowerExport posts cash', () => {
+    const base = installGenerator(buildStartingState(catalog), 20, 100);
+    const metered = creditStandalonePowerSurplus(base, 100_000);
+    expect(metered.extendedSystems?.power?.exportMeterKwh).toBe(480);
+    expect(metered.finance.cashCents).toBe(base.finance.cashCents);
+    const quote = powerExportQuoteCents(metered);
+    expect(quote.creditCents).toBeGreaterThan(0);
+    expect(computeNav(metered).receivables).toBe(
+      computeNav(base).receivables + quote.creditCents,
+    );
+    const settled = settlePowerExport(metered, metered.clock);
+    if (!settled.ok) throw new Error(settled.code);
+    expect(settled.state.finance.cashCents).toBe(
+      metered.finance.cashCents + quote.creditCents,
+    );
+    expect(computeNav(settled.state).total).toBe(computeNav(metered).total);
   });
 
   test('weather seed dependency is published from run config', () => {

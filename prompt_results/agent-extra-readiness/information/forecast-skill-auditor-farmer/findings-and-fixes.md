@@ -36,3 +36,33 @@ Evidence classes: `source-verified`, `runtime-probed` (seed `1`, public dispatch
   `settlementInput: false`; they are excluded from settlement, as documented.
 - Forecast calibration is not part of `scoreFarmRun`/NAV — the benchmark scores NAV and
   forecast skill is an observation surface. That is intended, not a missing settlement hook.
+
+## Implementation status (required-extra-readiness fixes)
+
+All ten findings were implemented against the current tree and verified with targeted tests and
+the audit probes. No finding remains partially implemented or left as a follow-up.
+
+| Id | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/weather.ts#forecastWeather` (always resolves regional truth through `weatherForStateRead`/`weatherForRunDay`), `src/farmbench/engine/marketing-plan.ts#forecastIntervalCoverageAllVariables`, `src/farmbench/tools/registry/info-economy.ts` (`submit_forecast`, `get_forecast_calibration`), `src/farmbench/tools/registry/info-value.ts` (`get_value_of_information`), `src/farmbench/engine/forage.ts#forageForecastDays` and callers, `src/farmbench/engine/observe-alerts.ts` (cold/water alerts now pass state climate), `src/farmbench/engine/observe.ts` (forage callers), `lat.md/weather.md#Forecasts` (regional truth now always regime-aware) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-01 (3 tests); `tests/unit/engine/weather.test.ts` calibration test now scores against `weatherForRunDay`; `probe-coverage-basis.seed1.ts` re-run shows `toolForecast` 11.3 (regime truth 12.3 ± noise) and report `actual` equals the run-climate truth 10.8; `probe-forecast-loop.seed1.ts` re-run OK. |
+| F-02 | Medium | Implemented and verified | `src/farmbench/tools/registry.ts#READ_ARG_ALLOWLIST` (`includeErrors`); `src/farmbench/tools/input-schema-fallbacks.ts#BOOLEAN_TOOL_ARGS` (`includeErrors` typed boolean) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-02; `probe-forecast-loop.seed1.ts` re-run: `get_forecast_calibration {includeErrors:true}` returns `OK`. |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/weather.ts#forecastIntervalCoverage` (removed year-0 `dailyWeather` shortcut; always `weatherForRunDay`); `src/farmbench/tools/registry/info-economy.ts` and `src/farmbench/tools/registry/info-value.ts` (both coverage callers pass `state.climate`); `src/farmbench/engine/marketing-plan.ts#forecastIntervalCoverageAllVariables` passes `climate` in options | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-03 (neutral vs regime coverage agree/disagree correctly); `probe-coverage-basis.seed1.ts` re-run: `intervalCoverage` and `legacyIntervalCoverage` both 1. |
+| F-04 | Low | Implemented and verified | `src/farmbench/engine/marketing-plan.ts#forecastCalibrationReport` computes `mixedUnits` from a distinct unit set (`C`/`mm`/`pct` or `cents/<marketPriceUnit>`) via an optional `priceUnitFor` resolver; `info-economy.ts` and `info-value.ts` pass the run market unit | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-04 (tMaxC+tMinC false; tMaxC+precipMm true; price in different crop units true). |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts` (`submit_forecast` response `pending: verified.pending`) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-05; `probe-forecast-loop.seed1.ts` re-run top-level `pending` equals `calibration.pending`. |
+| F-06 | Low | Implemented and verified | `lat.md/marketing-channels.md` (`FORECAST_SUBMISSION_LIMIT` doc corrected to 400) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-06; `lat check` reports no error for `marketing-channels.md`. |
+| F-07 | Low | Implemented and verified | `src/farmbench/tools/registry/observe.ts#coarsenForecastInterval` preserves `interval.variable` | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-07; `probe-forecast-loop.seed1.ts` re-run: every horizon `variableTag` is `tMaxC` (previously `null`). |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/observe.ts#v6ObservationViews` (`forecast.submitForecastTool`), `src/farmbench/engine/observe-views.ts#projectWeatherView` (`weather.submitForecastTool`), `observe.ts` weather type | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-08; `probe-forecast-loop.seed1.ts` re-run: observation names `submit_forecast`. |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/weather.ts` `ForecastVariable` renamed to `WeatherForecastVariable` (3 references) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-09 type import. |
+| F-10 | Low | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts` (`submit_forecast` id builder scans existing `forecastSubmissions` and `state.forecasts` ids and advances the suffix until unique) | `tests/unit/engine/forecast-skill-auditor-fixes.test.ts` F-10 (colliding suffix skipped). |
+
+### Intentional behavior changes
+
+- `forecastWeather` without a `fieldId` now resolves the regional truth through the regime-aware
+  resolver (`weatherForRunDay`, defaulting to year index 0) instead of the neutral
+  `dailyWeather`. `tests/unit/engine/weather.test.ts` was updated to score the 80% band against
+  `weatherForRunDay` truth, because the old test encoded the neutral-truth contract.
+- Calibration and interval-coverage callers now pass the run's `state.climate`, so seed-1
+  calibration reports the active regime truth (10.8 °C neutral) instead of
+  `climateRegimeForYear(seed, 0)`'s drought specialty (12.3 °C). The audit's original probe output
+  files are unchanged; re-run evidence is recorded in `verification.md`.
+

@@ -63,6 +63,13 @@ each repeat cut.
 
 ## Status
 
+### Current status (post-remediation)
+
+- **Functional.** Owner hand cutting proceeds without a paid custom crew or a machine, records owner
+  cut hours, and settles repeat-cut lots including the no-cooler path.
+
+### Pre-remediation snapshot (2026-12-29)
+
 - Evidence class: `source-verified` only.
 - Runtime probe: not performed.
 - Outcome: **partially functional** — the repeat-cut machinery and per-cut labour settlement exist, but

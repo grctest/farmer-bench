@@ -33,8 +33,10 @@ export interface ZoneState {
   readonly cropStand?: import('../phenology.ts').CropStand;
   readonly plantingDay?: number;
   readonly plantingYear?: number;
-  /** 0.2..1.5, 1 = catalog rate. */
+  /** 0.2..1.5, 1 = catalog rate; transplant batches may be scaled below 0.2. */
   readonly populationFactor?: number;
+  /** True when the population factor is a cell-scaled transplant stand. */
+  readonly transplantScaled?: boolean;
   readonly seedSkuId?: string;
   readonly seedLotId?: string;
   /** 0.15..1.0. */
@@ -47,10 +49,18 @@ export interface ZoneState {
   readonly pesticidePhiUntilDay?: number;
   readonly pesticidePhiUntilYear?: number;
   readonly soilTempCAtPlant?: number;
+  /** Persisted explanation for an intentional missed flower cut on this zone. */
+  readonly flowerCutSkip?: {
+    readonly yearIndex: number;
+    readonly cut: number;
+    readonly code: string;
+    readonly detail?: string;
+  };
   readonly priorCropHistory?: readonly {
     readonly cropId: string;
     readonly yearIndex: number;
     readonly yieldPerAcre?: number;
+    readonly nitrogenCreditLbAc?: number;
   }[];
 }
 
@@ -118,6 +128,8 @@ export interface AnimalState {
   readonly injuryId?: string;
   readonly withdrawalUntilYearIndex?: number;
   readonly withdrawalUntilDay?: number;
+  /** Absolute tick authority for per-animal withdrawal expiry. */
+  readonly withdrawalUntilTick?: number;
   readonly lactationDay?: number;
   readonly milkLbDay?: number;
   readonly scc?: number;

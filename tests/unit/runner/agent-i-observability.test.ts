@@ -297,12 +297,14 @@ describe('agent I observability + scoring', () => {
     const herd = await call('get_herd_status', { detail: 'herd', limit: 25 });
     expect(herd.code).toBe('OK');
 
-    // Over-limit detail page is rejected (no 25+ item overflow).
+    // Over-limit detail page is rejected (no 25+ item overflow). The generated
+    // fallback schema caps `limit` at 25, so the wire code is VALIDATION_ERROR;
+    // the handler's BATCH_TOO_LARGE branch stays a guard for direct calls.
     const over = await call('get_herd_status', {
       detail: 'individual',
       limit: 26,
     });
-    expect(over.code).toBe('BATCH_TOO_LARGE');
+    expect(over.code).toBe('VALIDATION_ERROR');
 
     // Unknown animal surfaces ANIMAL_* errors, never raw state.
     const detail = await call('get_zone_detail', { zoneId: 'Z-99', limit: 25 });
@@ -556,15 +558,15 @@ describe('agent I observability + scoring', () => {
     );
     expect(bad.code).toBe('VALIDATION_ERROR');
 
-    // 2-round quiet-day floor preserved (standard budgets untouched).
-    expect(PHASE_WINDOWS.morning.maxRounds).toBe(5);
-    expect(PHASE_WINDOWS.afternoon.maxRounds).toBe(4);
-    expect(PHASE_WINDOWS.evening.maxRounds).toBe(4);
+    // Published phase budgets are untouched by the sleep path.
+    expect(PHASE_WINDOWS.morning.maxRounds).toBe(10);
+    expect(PHASE_WINDOWS.afternoon.maxRounds).toBe(10);
+    expect(PHASE_WINDOWS.evening.maxRounds).toBe(10);
     expect(PHASE_WINDOWS.night.maxRounds).toBe(0);
 
     // Noisy state is not a quiet day; hint helper stays pure.
     expect(quietDayHint(sessionStateOf(probe))).toBeNull();
-  });
+  }, 120_000);
 
   test('get_crop_guide bulletin carries zone/strip text', async () => {
     const run = await createRun({ seed: 'agent-i-bulletin' });

@@ -1,17 +1,20 @@
 /** Season resume: terminal progress records are reusable without re-running. */
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expectTypeOf } from 'expect-type';
+import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { ScriptedProvider } from '../../../src/farmbench/providers/scripted.ts';
+import { recordHarnessFailure } from '../../../src/farmbench/season/attempt.ts';
 import {
   commitSeasonSeedSet,
   planSeasonAttempts,
 } from '../../../src/farmbench/season/manager.ts';
 import { orchestrateSeason } from '../../../src/farmbench/season/orchestration.ts';
 import {
+  appendSeasonProgress,
   readSeasonProgress,
   seasonProgressPath,
 } from '../../../src/farmbench/season/progress.ts';
@@ -20,6 +23,20 @@ function attemptsFor(seasonId: string) {
   const commitment = commitSeasonSeedSet({
     seasonId,
     seeds: ['resume-seed'],
+    committedAtIso: '2026-01-01T00:00:00.000Z',
+  });
+  return planSeasonAttempts({
+    seasonId: commitment.seasonId,
+    seeds: commitment.seeds,
+    modelKeys: ['model'],
+    runCount: 1,
+  });
+}
+
+function attemptsWithSeeds(seasonId: string, seeds: readonly string[]) {
+  const commitment = commitSeasonSeedSet({
+    seasonId,
+    seeds,
     committedAtIso: '2026-01-01T00:00:00.000Z',
   });
   return planSeasonAttempts({
@@ -121,6 +138,7 @@ describe('season resume', () => {
       expect(second.manifests).toHaveLength(1);
       expect(second.manifests[0]?.runId).toBe(first.manifests[0]?.runId);
       expect(second.manifests[0]?.runConfigIdentity?.horizonDays).toBe(1);
+      expect(second.manifests[0]?.runConfigIdentity?.sessionSpanDays).toBe(1);
       expect(second.progressErrors ?? []).toEqual([]);
 
       await expect(
@@ -137,7 +155,7 @@ describe('season resume', () => {
       ).rejects.toThrow(/perturbation/);
       await expect(
         resume(dataDir, 'resume-season', { sessionSpanDays: 30 }),
-      ).rejects.toThrow(/session span/);
+      ).rejects.toThrow(/sessionSpanDays/);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }
@@ -170,6 +188,142 @@ describe('season resume', () => {
       await expect(resume(dataDir, 'tamper-season')).rejects.toThrow(
         /Missing content hash/,
       );
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('a harness-failure manifest without model settings still pins session span', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-resume-harness-'));
+    try {
+      const catalog = await loadCatalogBundle();
+      const attempt = attemptsFor('harness-span-season')[0];
+      if (attempt === undefined) throw new TypeError('missing attempt');
+      const manifest = await recordHarnessFailure(
+        attempt,
+        new Error('harness boom'),
+        { daysPerAttempt: 1, maxRoundsPerPhase: 1, preflight: false },
+        catalog,
+      );
+      expect(manifest.failureClass).toBe('harness_error');
+      expect(manifest.modelSettings).toBeUndefined();
+      expect(manifest.runConfigIdentity?.sessionSpanDays).toBe(1);
+      await appendSeasonProgress(dataDir, {
+        seasonId: attempt.seasonId,
+        runId: attempt.runId,
+        status: 'failed',
+        manifest,
+      });
+      await expect(
+        resume(dataDir, 'harness-span-season', { sessionSpanDays: 30 }),
+      ).rejects.toThrow(/sessionSpanDays/);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+  test('resume without a data directory is rejected rather than starting fresh', async () => {
+    await expect(
+      orchestrateSeason(
+        attemptsFor('resume-no-dir'),
+        () => new ScriptedProvider(() => ({ calls: [] })),
+        { resume: true, maxRoundsPerPhase: 1, preflight: false },
+      ),
+    ).rejects.toThrow(/requires a data directory/);
+  }, 120_000);
+
+  test('resuming with a reordered committed seed set fails closed', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-resume-seeds-'));
+    try {
+      await orchestrateSeason(
+        attemptsWithSeeds('resume-seed-order', ['seed-a', 'seed-b']),
+        () => new ScriptedProvider(() => ({ calls: [] })),
+        {
+          dataDir,
+          daysPerAttempt: 1,
+          maxRoundsPerPhase: 1,
+          preflight: false,
+          manifestGeneratedAt: '2026-01-01T00:00:00.000Z',
+        },
+      );
+      await expect(
+        orchestrateSeason(
+          attemptsWithSeeds('resume-seed-order', ['seed-b', 'seed-a']),
+          () => new ScriptedProvider(() => ({ calls: [] })),
+          {
+            dataDir,
+            daysPerAttempt: 1,
+            maxRoundsPerPhase: 1,
+            preflight: false,
+            resume: true,
+            manifestGeneratedAt: '2026-01-01T00:00:00.000Z',
+          },
+        ),
+      ).rejects.toThrow(/cannot reseed/);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('conflicting duplicate terminal progress records fail closed', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-resume-dup-'));
+    try {
+      const catalog = await loadCatalogBundle();
+      const attempt = attemptsFor('dup-season')[0];
+      if (attempt === undefined) throw new TypeError('missing attempt');
+      const options = {
+        daysPerAttempt: 1,
+        maxRoundsPerPhase: 1,
+        preflight: false,
+      } as const;
+      const first = await recordHarnessFailure(
+        attempt,
+        new Error('first failure'),
+        options,
+        catalog,
+      );
+      const second = await recordHarnessFailure(
+        attempt,
+        new Error('second failure'),
+        options,
+        catalog,
+      );
+      await appendSeasonProgress(dataDir, {
+        seasonId: attempt.seasonId,
+        runId: attempt.runId,
+        status: 'failed',
+        manifest: first,
+      });
+      await appendSeasonProgress(dataDir, {
+        seasonId: attempt.seasonId,
+        runId: attempt.runId,
+        status: 'failed',
+        manifest: second,
+      });
+      await expect(resume(dataDir, 'dup-season')).rejects.toThrow(
+        /Conflicting duplicate terminal/,
+      );
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  test('a terminal progress write failure fails the season instead of resuming blind', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'farmbench-resume-journal-'));
+    try {
+      const seasonId = 'journal-fail-season';
+      mkdirSync(seasonProgressPath(dataDir, seasonId), { recursive: true });
+      await expect(
+        orchestrateSeason(
+          attemptsFor(seasonId),
+          () => new ScriptedProvider(() => ({ calls: [] })),
+          {
+            dataDir,
+            daysPerAttempt: 1,
+            maxRoundsPerPhase: 1,
+            preflight: false,
+          },
+        ),
+      ).rejects.toThrow(/Failed to persist season progress/);
     } finally {
       rmSync(dataDir, { recursive: true, force: true });
     }

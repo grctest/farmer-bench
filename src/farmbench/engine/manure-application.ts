@@ -95,6 +95,13 @@ export const MANURE_PROFILES = {
     potassiumK2oLb: 40,
     yearOneNitrogenAvailability: 0.75,
   },
+  flower_cull_compost: {
+    nutrientBasis: 'short_ton',
+    nitrogenLb: 8,
+    phosphorusP2o5Lb: 3,
+    potassiumK2oLb: 5,
+    yearOneNitrogenAvailability: 0.25,
+  },
 } as const satisfies Record<string, ManureProfile>;
 
 const MANURE_PROFILE_BY_SPECIES: Readonly<
@@ -106,6 +113,9 @@ const MANURE_PROFILE_BY_SPECIES: Readonly<
   dairy_cow: 'dairy_liquid_slurry',
   layer: 'poultry_dry_litter',
   broiler: 'poultry_dry_litter',
+  flower_cull: 'flower_cull_compost',
+  cut_flowers: 'flower_cull_compost',
+  sunflower_flowers: 'flower_cull_compost',
 };
 
 /** Named manure application method variant used across manure application. */

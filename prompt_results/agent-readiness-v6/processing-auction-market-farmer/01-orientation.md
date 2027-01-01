@@ -34,3 +34,10 @@ Evidence: **source-verified** (`availableToolsForState` in `src/farmbench/tools/
 - Executed: yes (pure reads).
 - Effective: yes, except future-day capacity truth (PA-01).
 - Observable/recoverable: partially — today's capacity and gate clocks are disclosed; future-day booked capacity is not.
+
+## Post-remediation (2026-12-31)
+
+The discoverability gap above is closed: `get_processor_queue` now publishes
+`bookedByPickupDay` from scheduled `processing` rows (and `nextSlotDay` scans
+per-day ledger head), so future pickup reservations are visible. PA-01 verified
+by `tests/unit/agent-readiness-v6-processing-auction-farmer.test.ts`.

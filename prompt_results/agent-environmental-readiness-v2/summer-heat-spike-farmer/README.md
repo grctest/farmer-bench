@@ -7,24 +7,26 @@ functions.
 
 ## Verdict
 
-**Partially implemented — the seeded summer heat spike is live end-to-end and
-the core chain settles real losses.** A deterministic, June–August-only 5–9 °C
-uplift reaches the realised `tMaxC` (and 0.4× `tMinC`), flows into flowering
-heat grading and heat-kill, test weight/grade, herd heat intake, and the Night
-worker-injury roll. The probability and band are published through
-`get_observation`. The remaining gaps are observability and calibration seams:
-the probability is regime-blind, every forecast surface is spike-blind while the
-band's `enablingTool` points at `get_weather_forecast`, the worker injury-risk
-projection ignores heat, no worker heat-safety alert exists, and
-`heatInjuryFactor` is uncapped and humidity-blind.
+**Implemented — all findings remediated and verified on targeted tests.** The
+seeded summer heat spike is live end-to-end and now regime-aware: a
+deterministic June–August-only 5–9 °C uplift reaches realised `tMaxC` and
+0.4× `tMinC`, flows into flowering heat grading/heat-kill, test weight/grade,
+herd heat intake, and the Night worker-injury roll. `get_observation`,
+`get_weather_forecast`, `get_climate`, and `get_field_status` all publish the
+spike band (with regime probability and today's uplift), the forecast is
+regime/events aware, the worker injury projection matches the Night roll, a
+`worker:heat_safety` alert with a `buy_ppe` pointer is emitted, `heatInjuryFactor`
+is capped and humidity-aware, and a persisted `heatSpikeEnabled` run-config
+toggle gives a first-class same-seed counterfactual. Remaining status: **none**;
+see `findings-and-fixes.md#Implementation status` and `verification.md`.
 
-- Technical support: all prompt anchors resolve (`heatSpikeUpliftC` exists but is
-  not exported; the exported read is `heatSpikeUpliftForDay`); stage outcomes
-  are 2 pass, 3 partial.
+- Technical support: all prompt anchors resolve; `heatSpikeUpliftC` is exported
+  and shares the single `applySeededHeatSpike` seam with both regime appliers.
 - Economic result: on a same-seed paired counterfactual (seed 1, corn on
   `F-001`), removing the seeded spike changes end-of-window cumulative quality
   from 0.02 (heat-killed) to 0.62 and lifts total NAV by 373,871 cents
-  (+$3,738.71). The spike is a material, asymmetric loss.
+  (+$3,738.71). The spike is a material, asymmetric loss, and the counterfactual
+  is now reachable through `createRun({ heatSpikeEnabled: false })`.
 
 ## Stage scorecard
 

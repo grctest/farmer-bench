@@ -8,6 +8,9 @@ import {
 } from '../../../src/farmbench/catalog/schemas.ts';
 import { SPECIES_LIFECYCLE_BASELINES } from '../../../src/farmbench/engine/calibrated-livestock.ts';
 import { WORKING_DOG_CAP } from '../../../src/farmbench/engine/livestock-constants.ts';
+import { effectiveShelterKind } from '../../../src/farmbench/engine/livestock-ration.ts';
+import { livestockSaleGate } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
+import { thermalReserveForHerd } from '../../../src/farmbench/engine/livestock-tick.ts';
 import { herdWelfare } from '../../../src/farmbench/engine/livestock-welfare.ts';
 import { dailyManureKg } from '../../../src/farmbench/engine/manure-storage.ts';
 import {
@@ -30,6 +33,7 @@ import type {
   FarmState,
   HerdState,
 } from '../../../src/farmbench/engine/state/types.ts';
+import type { DailyWeather } from '../../../src/farmbench/engine/weather.ts';
 import {
   buyLivestock,
   HERD_CAPACITY_CAPS,
@@ -257,6 +261,7 @@ describe('GD-03 — dead/ill dogs stop protecting', () => {
 
     const forged = withHerd(assigned, dogId, {
       head: 0,
+      valueCents: 0,
       predation: {
         ...(dog.predation as NonNullable<HerdState['predation']>),
         guardianWalkYearIndex: assigned.clock.yearIndex,
@@ -303,10 +308,10 @@ describe('GD-05 — provider-facing argument keys', () => {
       exportToolSchemas().map((entry) => [entry.name, entry] as const),
     );
     for (const [tool, keys] of [
-      ['perform_species_chore', ['choreId', 'chore', 'herdId']],
+      ['perform_species_chore', ['choreId', 'chore', 'herd_id']],
       [
         'manage_predation',
-        ['controlId', 'control_id', 'permit', 'method', 'guardianHerdId'],
+        ['control_id', 'permit', 'method', 'guardianHerdId'],
       ],
     ] as const) {
       const schema = schemas.get(tool);
@@ -317,6 +322,18 @@ describe('GD-05 — provider-facing argument keys', () => {
       >;
       for (const key of keys) expect(Object.hasOwn(properties, key)).toBe(true);
     }
+    // The camelCase aliases named in descriptions stay admitted by validation.
+    const validation = findTool('manage_predation')?.validationInputSchema as
+      | { properties?: Record<string, unknown> }
+      | undefined;
+    expect(Object.hasOwn(validation?.properties ?? {}, 'controlId')).toBe(true);
+    const choreValidation = findTool('perform_species_chore')
+      ?.validationInputSchema as
+      | { properties?: Record<string, unknown> }
+      | undefined;
+    expect(Object.hasOwn(choreValidation?.properties ?? {}, 'herdId')).toBe(
+      true,
+    );
     expect(findTool('manage_predation')?.description).toContain(
       'assign_guardian',
     );
@@ -384,8 +401,9 @@ describe('GD-07 — persisted working-animal siting', () => {
     );
     expect(alert).toBeDefined();
     expect(alert?.enablingTool).toContain(
-      'manage_predation action=assign_guardian',
+      'perform_species_chore choreId=repair_yard',
     );
+    expect(alert?.message).toContain('manage_predation action=assign_guardian');
     expect(dog.yardSiting?.secured).toBe(true);
   });
 });
@@ -411,5 +429,268 @@ describe('GD-08 — canonical animal ids', () => {
       ),
     };
     expect(() => parseAnimalCatalog(bad)).toThrow();
+  });
+});
+
+describe('GD-04 — walk stamp survives an unregistered dog herd', () => {
+  test('positive: a walked, unregistered dog still deters and can be assigned', () => {
+    const sheepBuy = buyLivestock(
+      starter(),
+      { species: 'sheep', head: 8 },
+      { catalog },
+    );
+    if (sheepBuy.code !== 'OK') throw new Error('sheep buy failed');
+    const sheepId = boughtHerdId(sheepBuy);
+    const dogState = buyDog(sheepBuy.state);
+    const dogId = dogState.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    )?.id;
+    if (dogId === undefined) throw new Error('no dog herd');
+    const registeredSheep = registerPredation(dogState, sheepId);
+    if (!registeredSheep.ok) throw new Error('sheep registration failed');
+    const walked = performSpeciesChore(
+      registeredSheep.state,
+      dogId,
+      'walk_guardian_dogs',
+      registeredSheep.state.clock,
+    );
+    if (!walked.ok) throw new Error(`walk failed: ${walked.code}`);
+    const dog = herdIn(walked.state, dogId);
+    expect(dog.predation).toBeUndefined();
+    expect(guardianWalkReduction(dog, walked.state.clock)).toBeGreaterThan(0);
+    const assigned = assignGuardian(
+      walked.state,
+      sheepId,
+      dogId,
+      walked.state.clock,
+    );
+    if (!assigned.ok) throw new Error(`assign failed: ${assigned.code}`);
+    const before = predationRisk(
+      SEED,
+      herdIn(walked.state, sheepId),
+      walked.state.clock,
+      walked.state,
+    );
+    const after = predationRisk(
+      SEED,
+      herdIn(assigned.state, sheepId),
+      assigned.state.clock,
+      assigned.state,
+    );
+    expect(after.probability).toBeLessThan(before.probability);
+  });
+
+  test('negative: an unwalked unregistered dog contributes nothing', () => {
+    const sheepBuy = buyLivestock(
+      starter(),
+      { species: 'sheep', head: 8 },
+      { catalog },
+    );
+    if (sheepBuy.code !== 'OK') throw new Error('sheep buy failed');
+    const sheepId = boughtHerdId(sheepBuy);
+    const dogState = buyDog(sheepBuy.state);
+    const dogId = dogState.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    )?.id;
+    if (dogId === undefined) throw new Error('no dog herd');
+    const registeredSheep = registerPredation(dogState, sheepId);
+    if (!registeredSheep.ok) throw new Error('sheep registration failed');
+    const dog = herdIn(registeredSheep.state, dogId);
+    expect(guardianWalkReduction(dog, registeredSheep.state.clock)).toBe(0);
+    const rejected = assignGuardian(
+      registeredSheep.state,
+      sheepId,
+      dogId,
+      registeredSheep.state.clock,
+    );
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.code).toBe('GUARDIAN_WALK_STALE');
+  });
+});
+
+describe('GD-05 — a sheltered guardian yard cuts thermal load', () => {
+  const hot: DailyWeather = {
+    day: 200,
+    tMinC: 20,
+    tMaxC: 38,
+    precipMm: 0,
+    et0Mm: 5,
+    solarMj: 25,
+    windMs: 1,
+    windDirectionDeg: 0,
+    relativeHumidityPct: 40,
+  };
+
+  test('positive: yardSiting.sheltered reaches the thermal tick', () => {
+    const state = buyDog(starter());
+    const dog = state.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    );
+    if (dog === undefined) throw new Error('no dog herd');
+    expect(dog.shelterKind).toBeUndefined();
+    expect(effectiveShelterKind(dog)).toBe('shelter');
+    const clock = { ...state.clock, day: 200, phase: 'night' as const };
+    const sheltered = thermalReserveForHerd(
+      dog,
+      hot,
+      dog.head,
+      true,
+      [],
+      clock,
+      false,
+    );
+    const open = thermalReserveForHerd(
+      {
+        ...dog,
+        yardSiting: { ...(dog.yardSiting ?? {}), sheltered: false },
+      },
+      hot,
+      dog.head,
+      true,
+      [],
+      clock,
+      false,
+    );
+    expect(sheltered.thermalHealthPenalty).toBeLessThan(
+      open.thermalHealthPenalty,
+    );
+    expect(sheltered.thermalFactor).toBeGreaterThan(open.thermalFactor);
+  });
+
+  test('negative: an explicit shelterKind still wins over the yard flag', () => {
+    expect(
+      effectiveShelterKind({
+        shelterKind: 'open',
+        yardSiting: { sheltered: true },
+      }),
+    ).toBe('open');
+    expect(effectiveShelterKind({ yardSiting: { sheltered: false } })).toBe(
+      undefined,
+    );
+  });
+});
+
+describe('GD-06 — a multi-dog team raises deterrence', () => {
+  function walkedReduction(head: number): number {
+    const state = buyDog(starter(), head);
+    const dog = state.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    );
+    if (dog === undefined) throw new Error('no dog herd');
+    const walked = performSpeciesChore(
+      state,
+      dog.id,
+      'walk_guardian_dogs',
+      state.clock,
+    );
+    if (!walked.ok) throw new Error(`walk failed: ${walked.code}`);
+    return guardianWalkReduction(herdIn(walked.state, dog.id), state.clock);
+  }
+
+  test('positive: a 4-head dog herd yields strictly more than a 1-head herd', () => {
+    const one = walkedReduction(1);
+    const four = walkedReduction(4);
+    expect(one).toBeCloseTo(0.55, 2);
+    expect(four).toBeGreaterThan(one);
+    expect(four).toBeLessThanOrEqual(1);
+  });
+
+  test('negative: an empty dog herd still contributes zero', () => {
+    const state = buyDog(starter(), 4);
+    const dog = state.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    );
+    if (dog === undefined) throw new Error('no dog herd');
+    const emptied = withHerd(state, dog.id, { head: 0 });
+    expect(guardianWalkReduction(herdIn(emptied, dog.id), state.clock)).toBe(0);
+  });
+});
+
+describe('GD-07 — the workingAnimal flag is authoritative', () => {
+  test('positive: a workingAnimal sheep herd is refused by the sale gate', () => {
+    const sheepBuy = buyLivestock(
+      starter(),
+      { species: 'sheep', head: 8 },
+      { catalog },
+    );
+    if (sheepBuy.code !== 'OK') throw new Error('sheep buy failed');
+    const sheepId = boughtHerdId(sheepBuy);
+    const flagged = withHerd(sheepBuy.state, sheepId, { workingAnimal: true });
+    const gate = livestockSaleGate(flagged, {
+      herd: herdIn(flagged, sheepId),
+      ordinal: 1,
+      currentTick: flagged.clock.ticks,
+    });
+    expect(gate.allowed).toBe(false);
+    expect(gate.code).toBe('WORKING_ANIMAL_NOT_SALEABLE');
+  });
+
+  test('negative: a guardian dog stays refused and is assignable by flag', () => {
+    const state = buyDog(starter());
+    const dog = state.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    );
+    if (dog === undefined) throw new Error('no dog herd');
+    const gate = livestockSaleGate(state, {
+      herd: dog,
+      ordinal: 1,
+      currentTick: state.clock.ticks,
+    });
+    expect(gate.code).toBe('WORKING_ANIMAL_NOT_SALEABLE');
+    expect(dog.workingAnimal).toBe(true);
+  });
+});
+
+describe('GD-10 — assignment health floor matches the deterrence floor', () => {
+  function registeredSetup() {
+    const sheepBuy = buyLivestock(
+      starter(),
+      { species: 'sheep', head: 8 },
+      { catalog },
+    );
+    if (sheepBuy.code !== 'OK') throw new Error('sheep buy failed');
+    const sheepId = boughtHerdId(sheepBuy);
+    const dogState = buyDog(sheepBuy.state);
+    const dogId = dogState.livestock.find(
+      (herd) => herd.speciesId === 'guardian_dog',
+    )?.id;
+    if (dogId === undefined) throw new Error('no dog herd');
+    const registered = registerPredation(dogState, sheepId);
+    if (!registered.ok) throw new Error('sheep registration failed');
+    const walked = performSpeciesChore(
+      registered.state,
+      dogId,
+      'walk_guardian_dogs',
+      registered.state.clock,
+    );
+    if (!walked.ok) throw new Error(`walk failed: ${walked.code}`);
+    return { sheepId, dogId, state: walked.state };
+  }
+
+  test('positive: a 55%-health freshly walked dog can be assigned', () => {
+    const { sheepId, dogId, state } = registeredSetup();
+    const ill = withHerd(state, dogId, { healthPct: 55 });
+    const assigned = assignGuardian(ill, sheepId, dogId, ill.clock);
+    expect(assigned.ok).toBe(true);
+  });
+
+  test('negative: a dog at the 40% floor is GUARDIAN_UNHEALTHY', () => {
+    const { sheepId, dogId, state } = registeredSetup();
+    const weak = withHerd(state, dogId, { healthPct: 35 });
+    const rejected = assignGuardian(weak, sheepId, dogId, weak.clock);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.code).toBe('GUARDIAN_UNHEALTHY');
+  });
+});
+
+describe('GD-08 / GD-11 — tool descriptions name the wired conventions', () => {
+  test('buy_livestock names guardian_dog', () => {
+    expect(findTool('buy_livestock')?.description).toContain('guardian_dog');
+  });
+
+  test('perform_species_chore names repair_yard and water_yard', () => {
+    const description = findTool('perform_species_chore')?.description ?? '';
+    expect(description).toContain('repair_yard');
+    expect(description).toContain('water_yard');
   });
 });

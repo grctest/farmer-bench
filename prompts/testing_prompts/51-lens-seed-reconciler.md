@@ -8,7 +8,7 @@ Read all of the (non-test) `lat.md` doc files (only read these files; do not rea
 
 - `lat.md/validity-evidence.md#Counterfactual lens harness` — the claim that only profitable seeds are graded.
 - `lat.md/scoring.md#NAV and counterfactual evidence` — the conflicting claim about seed 3 and losing seeds.
-- `lat.md/scoring.md#Rankability and validity gates` — a cited seed-3 NAV figure.
+- `lat.md/validity-evidence.md#Baselines` — the cited seed-3 NAV figure.
 - `lat.md/scoring.md#NAV and outcomes` — how profit and NAV are defined for a lens.
 - `lat.md/validity.md#Publication gates` — what the published artifact is allowed to assert.
 

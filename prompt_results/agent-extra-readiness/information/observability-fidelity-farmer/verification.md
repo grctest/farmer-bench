@@ -90,3 +90,50 @@ not run a full live year. Instead it uses:
 - Most material failures: H1 (noise units), H2 (missing dependent views),
   H3 (fidelity edits read-tool payloads), M1 (self-attested neutrality check),
   M2 (persistence loses observability).
+
+---
+
+## Implementation verification (2026-12-30)
+
+Re-run after implementing H1/H2/H3/M1/M2/M3/M4/L1/L2 against the current tree.
+The original audit probes above remain untouched; the results below are fresh.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/observability-fidelity-contracts.test.ts` | **8 pass, 0 fail** (new regression suite: cross-tool noisy parity, metric bands, missing dangling-reference removal, no metadata / state invariance, identical-write state parity, real neutrality probe, persistence for all four levels, knobs + `missing` catalog) |
+| `bun test tests/unit/runner/agent-surface.test.ts -t "partial-observability levels"` | **9 pass, 0 fail** |
+| `bun test tests/unit/runner/observability-zone-parity.test.ts tests/unit/core/canonical.test.ts` | **12 pass, 0 fail** |
+| `bun test tests/unit/runner/drivers-scenarios-competitors.test.ts` | **6 pass, 0 fail** (catalog now publishes `full, noisy, delayed, missing`) |
+| `bun test tests/unit/validity/g2-integration.test.ts -t "frontier probes"` | **1 pass, 0 fail** |
+| `bun test tests/unit/runner/f2-runtime-observability.test.ts -t "run manifests persist labels"` | **1 pass, 0 fail** |
+| `bun test tests/unit/persistence/run-manifest.test.ts` | **4 pass, 0 fail** |
+| `bun test tests/unit/p0-canonical-persistence.test.ts` | 7 pass, 1 pre-existing failure (`diesel has no quoted base price`) |
+| `bun test tests/unit/providers/provider-observability.test.ts` | 3 pass, 1 pre-existing failure (`diseasePenalties` range error during tick) |
+| `bun test tests/unit/engine/enh-wave-a-explain-pest-labels.test.ts tests/unit/providers/provider-contract.test.ts` | 22 pass, 1 pre-existing timeout (`tiny window` test, 19.5 s > 5 s default) |
+| `bun test tests/unit/runner/agent-surface.test.ts` | 14 pass, 2 pre-existing failures (multi-seed fuzzing `carryoverObservation` invalid day; enterprise tool gating `TOOL_NOT_AVAILABLE` vs `PHASE_NOT_ALLOWED`) |
+| `bunx biome check <17 touched files>` | **0 errors**; 4 pre-existing console warnings in CLI files |
+| `bun run lat check` | 255 pre-existing repository errors (mostly missing `lat.md/tests/*` sections); filtered output has **no errors in the touched `lat.md` files** and no `@lat` tag in the new test |
+| `bun run types` | **environment-limited**: timed out / terminated after 240 s with no output; scoped `tsc` attempt also exceeded 180 s. Not a pass/fail verdict. |
+
+### Probe re-runs (fixed seed, short form)
+
+| Probe | Observed result after fix |
+|---|---|
+| `bun probe-01-baseline-and-prompt.seed1.ts` | `rawObservationUnchanged: true`; all four levels distinct prompt hashes; `stateHashAfterPrompt` identical across levels; `reportKeyLength: null`; `windowObservability` set per level. |
+| `bun probe-02-tool-payloads.seed1.ts` | All nine read tools `hasObservability: false` at all levels; noisy `get_observation` and `get_field_status` both publish `soilWaterMm 137.63`; canonical state hash unchanged after reads. |
+| `bun probe-03-round-trip.seed1.ts` | Identical `bootHash`, `hashAfterMutation`, write-tool `dataHash` and `finalStateHash` across all four levels; zero observability blocks in write payloads. |
+| `bun probe-04-settlement.seed1.ts` | One shared `finalHash` (`edbc3d94…`), `navCents` 22,137,490 and `cashCents` 9,943,702 at all four levels; `runConfigObservability` reports the requested level. |
+| `bun probe-05-alerts-and-dependent-views.seed1.ts` | `probe-seed-3` missing view: `fieldsShown: []`, `herdsShown: []`, `stillMentioningF001: []`, `stillMentioningH001: []`, `alertsStillMentioningH001: []`. |
+| `bun probe-06-noise-magnitudes.seed1.ts` | `healthPct` 100 → range **97..100** (clamped); `soilTemperatureC` 20 → range **19..21**. |
+| `bun probe-07-fidelity-persistence.seed1.ts` | `reloadedObservability: "noisy"`; `sessionObservabilityAfterReload: "noisy"`; `seamSerialized: true`. |
+
+### Artifact comparability note
+
+Adding the `missing` observability entry to
+`src/farmbench/catalog/data/run-modes/modes.json` changes the catalog bundle
+hash. `tests/golden/canary-hashes.ts#NOOP_GOLDEN_CATALOG_HASH` is therefore
+stale and was not regenerated (per task instructions). Full-fidelity run state
+and settlement hashes are unchanged; noisy prompt/tool values changed
+deterministically because the metric-scoped draw keys are now shared.

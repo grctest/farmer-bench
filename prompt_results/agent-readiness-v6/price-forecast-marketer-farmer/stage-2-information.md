@@ -82,3 +82,7 @@ Goal: buy source-specific advice and hardware/services, verify source bias/accur
 | Hidden truth leaked | no (`AdviceObservation` has no `truth`) | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-11 is implemented and verified: `get_advice` documents `crop_id` (plus `cropId`/`crop` aliases) for crop-scoped topics and the corn default, and a soybean selection test passes. See `tests/unit/price-forecast-marketer-farmer-v6.test.ts`.
+

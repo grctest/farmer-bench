@@ -6,7 +6,7 @@ Audit of `prompts/testing_prompts/37-repeat-claim-farmer.md` against the current
 
 **Holds — the repeat claim is deduped, overrides are ignored, and cash moves once.** A three-day flood was filed three ways against one policy, one event and one crop year with a fixed seed (`1`): the first filing was accepted and the next two returned `ALREADY_FILED` from the same `preventedPlantingClaimKey`. Nothing paid until the scheduled settlement day, and that Night produced exactly one balanced `Prevented-planting indemnity` posting.
 
-Two findings remain (neither is a repeated-cash path; see [findings-and-fixes.md](findings-and-fixes.md)): the settlement re-check skips its policy recompute for hyphenated policy ids, and the agent-visible observation/status surfaces do not project prevented-planting claim state.
+Both findings from the original audit are now implemented and verified (see [findings-and-fixes.md](findings-and-fixes.md) § Implementation status): settlement recompute recovers hyphenated policy ids through the persisted scheduled-item identity / event-anchored key parts, and `buildObservation` plus `get_insurance_status` now project prevented-planting claim state (`preventedPlantingClaims`) and per-policy claim fields. The `event` alias is already accepted at the tool validation boundary and is covered by a regression test. No unresolved findings remain.
 
 | Objective | Observed result | Codes / deltas |
 |---|---|---|

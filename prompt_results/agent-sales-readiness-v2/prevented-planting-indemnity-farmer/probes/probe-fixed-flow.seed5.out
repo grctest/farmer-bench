@@ -1,0 +1,37 @@
+{
+  "seed": "5",
+  "enroll": {
+    "code": "OK",
+    "policyId": "POL-1"
+  },
+  "fileAcreage": {
+    "code": "OK"
+  },
+  "rolledEvent": {
+    "eventId": "drought",
+    "startDay": 18
+  },
+  "claim": {
+    "code": "OK",
+    "indemnityCents": 240000,
+    "settlementDay": 93,
+    "noticeDueDay": 22
+  },
+  "noticeRequirements": [
+    {
+      "recordId": "prevented_planting_notice",
+      "dueDay": 22
+    }
+  ],
+  "settlement": {
+    "day": 93,
+    "deltaCents": 240000,
+    "notices": [
+      "PREVENTED_PLANTING_PAID"
+    ]
+  },
+  "yearEnd": {
+    "fraudNotices": 0,
+    "settledYear": 0
+  }
+}

@@ -806,8 +806,14 @@ describe('split gate readiness and winter risk', () => {
     ).toBe(false);
   });
 
-  test('winterRisk bands feed, mite and survivor signals', () => {
+  test('winterRisk bands feed, mite and queenless signals', () => {
     expect(deriveWinterRisk(readyEntry)).toBe('low');
+    expect(
+      deriveWinterRisk({
+        ...readyEntry,
+        queenStatus: 'queenless',
+      }),
+    ).toBe('medium');
     expect(
       deriveWinterRisk({
         ...readyEntry,
@@ -821,6 +827,12 @@ describe('split gate readiness and winter risk', () => {
         winterFeedDeficitKg: 1,
       }),
     ).toBe('high');
+    expect(
+      deriveWinterRisk({
+        ...readyEntry,
+        springSurvivors: 0,
+      }),
+    ).toBe('low');
   });
 });
 

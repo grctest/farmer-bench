@@ -1,128 +1,267 @@
 [
   {
-    "name": "record_crop_plan",
-    "description": "Record an agent-authored crop plan and enterprise budget for a field. All figures are supplied by the caller; no hidden yields or prices are revealed.",
+    "name": "scout_wildlife",
+    "description": "Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee and owner hours, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Noise is engine-controlled (a caller-supplied noiseMultiplier is ignored and echoed in ignoredArgs). Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor and the per-species damage share so the loss is attributable.",
     "domain": "field_work",
-    "action": "record_crop_plan",
+    "action": "scout_wildlife",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "record_crop_planInput",
-      "description": "Record an agent-authored crop plan and enterprise budget for a field. All figures are supplied by the caller; no hidden yields or prices are revealed.",
+      "title": "scout_wildlifeInput",
+      "description": "Buy a vertebrate-pest scouting visit for one field. On crop fields configure_machine and plant_field first; scouting is available in M/A/E phases, not in reflection. Charges the standard scouting fee and owner hours, returns a seeded noisy per-species pressure estimate, and appends a bounded wildlife observation. Noise is engine-controlled (a caller-supplied noiseMultiplier is ignored and echoed in ignoredArgs). Scouting activates the wildlife damage model for this field; get_wildlife_status reports the resulting damage factor and the per-species damage share so the loss is attributable.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "chemicalCostCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+        "airflowHours": {
+          "type": "number"
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "type": "number"
+        },
+        "bonusSharePct": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "cancelFeeCents": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "crop": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "cropLoadPct": {
           "type": "number"
         },
         "crop_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crops": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": true
-          }
+          },
+          "maxItems": 256
         },
-        "enterpriseId": {
-          "type": "string"
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "expectedPriceCentsPerBu": {
+        "dairyStatus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dairy_status": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
           "type": "number"
         },
-        "fall_plan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
+        "dose_ml_per_head": {
+          "type": "number"
         },
-        "fertilizerCostCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+        "driftDepositionFactor": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "hailRiskMultiplier": {
+          "type": "number"
+        },
+        "heatFactor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "loss_day": {
+          "type": "number"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "neighbouringCrop": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "notes": {
-          "not": {
-            "type": "null"
-          }
+        "noise_multiplier": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
         },
         "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "plannedAcres": {
+        "phase": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "photoperiodFactor": {
           "type": "number"
         },
-        "priceCentsPerBu": {
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateLbPerAc": {
           "type": "number"
         },
-        "price_basis": {
-          "type": "string"
+        "reserveCentsPerHead": {
+          "type": "number"
         },
-        "seedCostCentsPerAcre": {
-          "not": {
-            "type": "null"
-          }
+        "shares": {
+          "type": "number"
         },
-        "standPlanId": {
-          "type": "string"
+        "species": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "targetYieldBuPerAcre": {
-          "not": {
-            "type": "null"
-          }
+        "speciesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "strainFactor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+        "wage_cents_per_hour": {
+          "type": "number"
         },
-        "yieldScore": {
-          "not": {
-            "type": "null"
-          }
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -131,7 +270,7 @@
       }
     },
     "outputSchema": {
-      "title": "record_crop_planOutput",
+      "title": "scout_wildlifeOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -155,53 +294,230 @@
     }
   },
   {
-    "name": "get_field_budget",
-    "description": "Return the most recent agent-authored crop plan and its computed budget for a field; returns no plan when none was recorded.",
+    "name": "install_wildlife_control",
+    "description": "Buy and install one physical or deterrent wildlife control on a field. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.",
     "domain": "field_work",
-    "action": "get_field_budget",
-    "phase": "*",
+    "action": "install_wildlife_control",
+    "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_field_budgetInput",
-      "description": "Return the most recent agent-authored crop plan and its computed budget for a field; returns no plan when none was recorded.",
+      "title": "install_wildlife_controlInput",
+      "description": "Buy and install one physical or deterrent wildlife control on a field. The economic payback threshold is enforced by default against a fresh scout_wildlife sighting priced at the field crop catalog value (cropValueCentsPerAcre; cropValueBasis=provisional_flat_proxy falls back to 100000): with no fresh sighting the install is refused as SCOUT_REQUIRED, and a below-threshold purchase is refused before cash moves. Pass advisoryOnly=true (or advisory_only) for research to record the control without enforcement, or enforcePayback=false (or enforce_payback); the effective flag is echoed back. Returns cost, the requested controlId, the recordId and the crop value basis; efficacy decays and controls expire.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "crop_id": {
-          "type": "string"
+        "action": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
-          "type": "number"
+        "advisoryOnly": {
+          "type": "boolean"
+        },
+        "advisory_only": {
+          "type": "boolean"
+        },
+        "animalId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contractId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "controlId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "control_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cropId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "enforcePayback": {
+          "type": "boolean"
+        },
+        "enforce_payback": {
+          "type": "boolean"
+        },
+        "fieldId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "fromDay": {
           "type": "number"
         },
+        "from_day": {
+          "type": "number"
+        },
+        "herdId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implementId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
+          "type": "number"
         },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
+        "loanId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "standPlanId": {
-          "type": "string"
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operatorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policyId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premisesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "programId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplierId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "toDay": {
           "type": "number"
         },
+        "to_day": {
+          "type": "number"
+        },
+        "workOrderId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "workerId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "yearIndex": {
-          "not": {
-            "type": "null"
-          }
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zoneId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -210,7 +526,371 @@
       }
     },
     "outputSchema": {
-      "title": "get_field_budgetOutput",
+      "title": "install_wildlife_controlOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_wildlife_status",
+    "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the field damage factor and per-species damage share derived from the seeded model (the share names which species drives the loss). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.",
+    "domain": "field_work",
+    "action": "get_wildlife_status",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_wildlife_statusInput",
+      "description": "Report the latest noisy wildlife pressure readings, installed controls and remaining efficacy for a field, plus the field damage factor and per-species damage share derived from the seeded model (the share names which species drives the loss). With a fresh sighting and no installed controls, also returns economic recommendations for each candidate control priced at the field crop catalog value (cropValueCentsPerAcre); a stale or missing sighting omits recommendations and names scout_wildlife. Read-only; returns nulls when the field has never been scouted or protected.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "fromDay": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "speciesId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "toDay": {
+          "type": "number"
+        },
+        "yearIndex": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_wildlife_statusOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_sprayer",
+    "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+    "domain": "field_work",
+    "action": "manage_sprayer",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_sprayerInput",
+      "description": "Sprayer hygiene: register a machine, triple-rinse between chemical classes, dispose of rinsate legally or at detection risk, notify beekeepers, and track pesticide storage with expiry.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "apiary_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "chemical": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "extraStorageKg": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hailRiskMultiplier": {
+          "type": "number"
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "legal": {
+          "type": "boolean"
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "moldRisk": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "shelfLifeDays": {
+          "type": "number"
+        },
+        "storageBookedLb": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_sprayerOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "manage_greenhouse",
+    "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+    "domain": "field_work",
+    "action": "manage_greenhouse",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "manage_greenhouseInput",
+      "description": "Protected cultivation: enable or disable the climate loop, set vent/heat/closed mode, scout sticky cards, release biologicals (optional lotId consumes a persisted beneficial input lot), service a faulted controller, or read climate status. Incompatible beneficials are rejected before charging. Unmanaged structures keep the flat frost buffer.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "beneficial": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "beneficial_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "buffer": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "bufferPh": {
+          "type": "number"
+        },
+        "buffer_m": {
+          "type": "number"
+        },
+        "dairyStatus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dairy_status": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "frostPocketOffsetC": {
+          "type": "number"
+        },
+        "grainLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "heatFactor": {
+          "type": "number",
+          "minimum": 0
+        },
+        "inputProductId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mineralLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "permanent_vegetated_buffer_ft": {
+          "type": "number"
+        },
+        "proteinLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rate_card_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "read_back": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "seed_lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "setpointC": {
+          "type": "number"
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structure_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "targetHumidityPct": {
+          "type": "number"
+        },
+        "unitStructure": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "manage_greenhouseOutput",
       "type": "object",
       "properties": {
         "ok": {

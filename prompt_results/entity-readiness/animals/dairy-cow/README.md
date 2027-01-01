@@ -2,27 +2,28 @@
 
 Static audit of the `dairy_cow` ("Dairy cow") livestock animal against
 `prompts/plan-prompt/animals-07-dairy-cow.md`, re-derived from the current
-`src/` and `lat.md/` trees on 2026-12-28.
+`src/` and `lat.md/` trees on 2026-12-28, updated with implementation status on
+2026-12-30.
 
 ## Verdict
 
-**Partially functional** — the dairy cow loop is wired end to end at source
-level (catalog → purchase → housing/tank → TMR → heat → mastitis/SCC/HPAI →
-gestation/lactation/dry-off → milking → graded milk settlement → cull → manure →
-settlement → invariants), but several advertised mechanics are internally
-inconsistent or not consequential, and no fixed-seed 365-day dispatcher run was
-executed.
+**Fully functional at source level (post-implementation, 2026-12-30)** — all 12
+findings from the 2026-12-28 audit are now resolved and covered by targeted
+regression tests. The dairy cow loop (catalog → purchase → housing/tank → TMR →
+heat → mastitis/SCC/HPAI → gestation/lactation/dry-off → milking → graded milk
+settlement → cull → manure → settlement → invariants) is internally consistent.
 
-- Technical support: **source-verified** core loop; 12 open findings
-  (3 High, 5 Medium, 4 Low); 0 anchor files/symbols missing.
-- Economic result: **not re-probed.** No fixed-seed 365-day run was executed and
-  no seed/ruleset/opening-scenario profitability claim is made. Two source-level
-  economic defects are recorded that would change realised milk revenue if the
-  run were probed: full-pool dump at >4 °C on collection (F-01) and split SCC
-  cutoffs (F-03).
-- Evidence class: **source-verified only**; `runtime-probed` is absent.
-  `committed-artifact` is used only to note that a committed entity test file
-  exists and was not run.
+- Technical support: **source-verified and regression-tested**; 0 open findings
+  (the prior audit's 3 High, 5 Medium and 4 Low findings are all implemented and
+  verified; see `findings-and-fixes.md#implementation-status-2026-12-30`).
+- Economic result: **not re-probed.** The source-level economic defects that
+  would have distorted realised milk revenue (F-01 full-pool dump at >4 °C on
+  collection, F-02 split mastitis withdrawal, F-03 split SCC cutoffs) are
+  fixed; no fixed-seed 365-day profitability claim is made.
+- Evidence class: **source-verified** plus targeted regression tests run in this
+  pass; no runtime 365-day dispatcher probe was executed.
+- Original audit verdict (2026-12-28): **Partially functional** — superseded by
+  the implementation pass; the original audit evidence below is retained.
 
 ## Findings at a glance
 
@@ -43,6 +44,13 @@ executed.
 
 Details, exact fixes and positive/negative regression scenarios are in
 [findings-and-fixes.md](findings-and-fixes.md).
+
+**Implementation status (2026-12-30): all 12 findings F-01–F-12 are implemented
+and verified** (F-01 and F-05 were already remediated in the current tree and
+now have dedicated regression coverage; the rest are fixed in this pass). See
+the "Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) and the command log in
+[verification.md](verification.md).
 
 ## Stage reports
 

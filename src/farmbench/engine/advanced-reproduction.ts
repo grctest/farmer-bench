@@ -22,13 +22,14 @@ import {
   type SyncConceptionInput,
   syncProtocolConception,
 } from './livestock-genetics.ts';
+import { SEMEN_FEES_CENTS, type SemenSku } from './livestock-ration.ts';
 import { conditionScoreFromHealth } from './livestock-reserves.ts';
 import { FOUNDATION_BOUNDS } from './state/foundation-seams.ts';
 import type {
   EmbryoTransferRecord,
   SyncProtocolRecord,
 } from './state/herd-state.ts';
-import type { FarmState } from './state/types.ts';
+import type { FarmState, HerdState } from './state/types.ts';
 import { weatherForRunDay } from './weather.ts';
 
 // @lat: [[livestock-systems#Livestock systems#Advanced reproduction]]
@@ -55,34 +56,97 @@ export const SYNC_PROTOCOLS = {
     label: 'Ovsynch timed AI',
     daysToAi: 10,
     costCents: 32_000,
+    eweCostCents: 7_000,
     efficacy: 1.05,
   },
   presynch: {
     label: 'Presynch timed AI',
     daysToAi: 14,
     costCents: 26_000,
+    eweCostCents: 5_000,
     efficacy: 1.0,
   },
   co_synch: {
     label: 'Cosynch timed AI',
     daysToAi: 7,
     costCents: 38_000,
+    eweCostCents: 9_000,
     efficacy: 1.1,
   },
 } as const;
 
-/** One synchronisation protocol id. */
+/** One canonical synchronisation protocol id. */
 export type SyncProtocolId = keyof typeof SYNC_PROTOCOLS;
 
-/** Cost of one embryo transfer attempt. */
-export const EMBRYO_TRANSFER_COST_CENTS = 250_000;
+/** Advertised protocol spellings accepted at the tool boundary. */
+const SYNC_PROTOCOL_ALIASES: Readonly<Record<string, SyncProtocolId>> = {
+  cosynch: 'co_synch',
+};
+
+/** One accepted synchronisation protocol id, canonical or alias. */
+export type SyncProtocolInputId = SyncProtocolId | 'cosynch';
+
+/** Cost of one embryo transfer attempt on cattle (the published default). */
+export const EMBRYO_TRANSFER_COST_CENTS = 30_000;
+
+/** Species-calibrated embryo transfer fees so one live calf is economical. */
+export const EMBRYO_TRANSFER_COST_CENTS_BY_SPECIES: Readonly<
+  Record<'cow' | 'ewe', number>
+> = {
+  cow: 30_000,
+  ewe: 6_000,
+};
 
 /** Base success share for an embryo transfer. */
 export const EMBRYO_TRANSFER_SUCCESS = 0.5;
 
-/** True when a string names a published synchronisation protocol. */
-export function isSyncProtocolId(value: string): value is SyncProtocolId {
-  return Object.hasOwn(SYNC_PROTOCOLS, value);
+/** Resolves a protocol spelling to its canonical id, or null when unknown. */
+export function normalizeSyncProtocolId(value: string): SyncProtocolId | null {
+  if (Object.hasOwn(SYNC_PROTOCOLS, value)) return value as SyncProtocolId;
+  return SYNC_PROTOCOL_ALIASES[value] ?? null;
+}
+
+/** True when a string names a published synchronisation protocol or alias. */
+export function isSyncProtocolId(value: string): value is SyncProtocolInputId {
+  return normalizeSyncProtocolId(value) !== null;
+}
+
+/** Species-calibrated fee for one synchronisation protocol. */
+export function syncProtocolCostCents(
+  protocolId: SyncProtocolId,
+  species: 'cow' | 'ewe',
+): number {
+  const profile = SYNC_PROTOCOLS[protocolId];
+  return species === 'ewe' ? profile.eweCostCents : profile.costCents;
+}
+
+/** Species-calibrated fee for one embryo transfer attempt. */
+export function embryoTransferCostCents(species: 'cow' | 'ewe'): number {
+  return EMBRYO_TRANSFER_COST_CENTS_BY_SPECIES[species];
+}
+
+/** One row of the agent-visible synchronisation protocol catalogue. */
+export interface SyncProtocolCatalogueEntry {
+  readonly protocolId: SyncProtocolId;
+  readonly label: string;
+  readonly daysToAi: number;
+  readonly costCents: number;
+  readonly eweCostCents: number;
+  readonly efficacy: number;
+  readonly aliases: readonly string[];
+}
+
+/** Publishes every protocol id, accepted alias, interval, fee and efficacy. */
+export function syncProtocolCatalogue(): readonly SyncProtocolCatalogueEntry[] {
+  return (Object.keys(SYNC_PROTOCOLS) as SyncProtocolId[]).map(
+    (protocolId) => ({
+      protocolId,
+      ...SYNC_PROTOCOLS[protocolId],
+      aliases: Object.entries(SYNC_PROTOCOL_ALIASES)
+        .filter(([, canonical]) => canonical === protocolId)
+        .map(([alias]) => alias),
+    }),
+  );
 }
 
 /** Result of an advanced reproduction action. */
@@ -92,18 +156,36 @@ export type ReproductionResult =
       readonly state: FarmState;
       readonly data: { readonly id: string; readonly costCents: number };
     }
-  | { readonly ok: false; readonly code: string };
+  | {
+      readonly ok: false;
+      readonly code: string;
+      readonly data?: Record<string, unknown>;
+    };
 
-/** Mirrors the readiness floor of the established breed action. */
-function isBreedingReady(
-  herd: import('./state/herd-state.ts').HerdState,
-): boolean {
+/** Machine-readable breeding readiness for status reads and rejections. */
+export interface ReproductionReadiness {
+  readonly herdId: string;
+  readonly speciesId: string;
+  readonly species: 'cow' | 'ewe' | null;
+  readonly ready: boolean;
+  readonly open: boolean;
+  readonly breedingStatus: string;
+  readonly daysBred: number;
+  readonly ageDays: number;
+  readonly minAgeDays: number | null;
+  readonly conditionScore: number;
+  readonly minConditionScore: number | null;
+  readonly failed: 'species' | 'open' | 'age' | 'condition' | null;
+  readonly reason: string;
+  readonly enablingTool: string | null;
+}
+
+/** Derives the full readiness picture for one herd without mutating state. */
+export function reproductionReadiness(herd: HerdState): ReproductionReadiness {
   const species = breedable(herd.speciesId);
-  if (species === null) return false;
-  const window = BREEDING_WINDOWS[species];
-  if (window === undefined) return false;
-  const age = herd.daysSinceBirth ?? window.minAgeDays;
-  const condition = Math.max(
+  const window = species === null ? undefined : BREEDING_WINDOWS[species];
+  const ageDays = Math.max(0, herd.daysSinceBirth ?? window?.minAgeDays ?? 0);
+  const conditionScore = Math.max(
     1,
     Math.min(
       5,
@@ -113,16 +195,100 @@ function isBreedingReady(
         ),
     ),
   );
-  return breedingReady(
+  const breedingStatus = herd.breeding?.status ?? 'open';
+  const daysBred = Math.max(0, herd.breeding?.daysBred ?? 0);
+  const shared = {
+    herdId: herd.id,
+    speciesId: herd.speciesId,
+    species,
+    open: breedingStatus === 'open',
+    breedingStatus,
+    daysBred,
+    ageDays,
+    minAgeDays: window?.minAgeDays ?? null,
+    conditionScore,
+    minConditionScore: window?.minConditionScore ?? null,
+  };
+  if (species === null || window === undefined) {
+    return {
+      ...shared,
+      ready: false,
+      failed: 'species',
+      reason: `${herd.speciesId} is not a breedable species`,
+      enablingTool: 'buy_livestock',
+    };
+  }
+  if (breedingStatus !== 'open') {
+    return {
+      ...shared,
+      ready: false,
+      failed: 'open',
+      reason: `breeding status is ${breedingStatus}; herd must be open`,
+      enablingTool: null,
+    };
+  }
+  if (ageDays < window.minAgeDays) {
+    return {
+      ...shared,
+      ready: false,
+      failed: 'age',
+      reason: `age ${ageDays} days is below the ${window.minAgeDays}-day floor`,
+      enablingTool: null,
+    };
+  }
+  if (conditionScore < window.minConditionScore) {
+    return {
+      ...shared,
+      ready: false,
+      failed: 'condition',
+      reason: `condition score ${conditionScore} is below the ${window.minConditionScore} floor; feed or treat the herd`,
+      enablingTool: 'manage_livestock',
+    };
+  }
+  const ready = breedingReady(
     {
       id: herd.id,
-      ageDays: Math.max(0, age),
-      conditionScore: condition,
-      status: herd.breeding?.status ?? 'open',
-      daysBred: Math.max(0, herd.breeding?.daysBred ?? 0),
+      ageDays,
+      conditionScore,
+      status: breedingStatus,
+      daysBred,
     },
     species,
   );
+  return {
+    ...shared,
+    ready,
+    failed: ready ? null : 'condition',
+    reason: ready
+      ? 'ready to book timed AI or embryo transfer'
+      : 'herd does not meet the breeding floor',
+    enablingTool: ready ? 'schedule_sync_protocol' : null,
+  };
+}
+
+/** Structured refusal payload shared by readiness rejections. */
+function notReadyResult(
+  herd: HerdState,
+  readiness: ReproductionReadiness,
+  role?: 'donor' | 'recipient',
+): ReproductionResult {
+  return {
+    ok: false,
+    code: 'BREEDING_NOT_READY',
+    data: {
+      herdId: herd.id,
+      ...(role === undefined ? {} : { role }),
+      reason: readiness.reason,
+      failed: readiness.failed,
+      ageDays: readiness.ageDays,
+      conditionScore: readiness.conditionScore,
+      required: {
+        open: true,
+        minAgeDays: readiness.minAgeDays,
+        minConditionScore: readiness.minConditionScore,
+      },
+    },
+  };
 }
 
 /** Species ids with a breeding window that can be synchronised. */
@@ -159,23 +325,51 @@ function pay(
 export function scheduleSyncProtocol(
   state: FarmState,
   herdId: string,
-  protocolId: SyncProtocolId,
+  protocolId: SyncProtocolInputId,
   clock: SimClock,
+  insemination?: SyncConceptionInput,
 ): ReproductionResult {
-  const profile = SYNC_PROTOCOLS[protocolId];
-  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const canonical = normalizeSyncProtocolId(protocolId);
+  if (canonical === null) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  const profile = SYNC_PROTOCOLS[canonical];
   const herd = state.livestock.find((candidate) => candidate.id === herdId);
   if (herd === undefined) return { ok: false, code: 'UNKNOWN_HERD' };
-  if (breedable(herd.speciesId) === null) {
+  const species = breedable(herd.speciesId);
+  if (species === null) {
     return {
       ok: false,
       code:
         herd.speciesId === 'feedlot' ? FEEDLOT_NOT_BREEDABLE : 'WRONG_SPECIES',
     };
   }
-  if (!isBreedingReady(herd)) {
-    return { ok: false, code: 'BREEDING_NOT_READY' };
+  const readiness = reproductionReadiness(herd);
+  if (!readiness.ready) {
+    return notReadyResult(herd, readiness, 'recipient');
   }
+  const rawSku = insemination?.semenSku;
+  if (
+    rawSku !== undefined &&
+    rawSku !== 'bargain' &&
+    rawSku !== 'standard' &&
+    rawSku !== 'premium'
+  ) {
+    return {
+      ok: false,
+      code: 'VALIDATION_ERROR',
+      data: { semenSku: rawSku },
+    };
+  }
+  const semenSku: SemenSku =
+    rawSku === 'bargain' || rawSku === 'premium' ? rawSku : 'standard';
+  const sireId =
+    insemination?.sireId !== undefined && insemination.sireId.length > 0
+      ? insemination.sireId
+      : undefined;
+  const nitrogenTankLevelPct =
+    insemination?.nitrogenTankLevelPct === undefined ||
+    !Number.isFinite(insemination.nitrogenTankLevelPct)
+      ? undefined
+      : Math.max(0, Math.min(100, insemination.nitrogenTankLevelPct));
   const protocols = herd.advancedReproduction?.protocols ?? [];
   if (protocols.some((entry) => !entry.completed)) {
     return { ok: false, code: 'PRECONDITION_FAILED' };
@@ -197,7 +391,9 @@ export function scheduleSyncProtocol(
             return true;
           });
         })();
-  if (state.finance.cashCents < profile.costCents) {
+  const protocolCostCents = syncProtocolCostCents(canonical, species);
+  const totalCostCents = protocolCostCents + SEMEN_FEES_CENTS[semenSku];
+  if (state.finance.cashCents < totalCostCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const nextIndex =
@@ -213,19 +409,22 @@ export function scheduleSyncProtocol(
   const aiYearIndex = Math.floor((aiOrdinal - 1) / DAYS_PER_CROP_YEAR);
   const record: SyncProtocolRecord = {
     id,
-    protocolId,
+    protocolId: canonical,
     startedYearIndex: clock.yearIndex,
     startedDay: clock.day,
     aiYearIndex,
     aiDay: aiOrdinal - aiYearIndex * DAYS_PER_CROP_YEAR,
     completed: false,
     succeeded: false,
+    semenSku,
+    ...(sireId === undefined ? {} : { sireId }),
+    ...(nitrogenTankLevelPct === undefined ? {} : { nitrogenTankLevelPct }),
   };
   const paid = pay(
     state,
     clock,
-    profile.costCents,
-    `Sync protocol: ${profile.label}`,
+    totalCostCents,
+    `Sync protocol: ${profile.label} (${semenSku} semen)`,
   );
   return {
     ok: true,
@@ -243,7 +442,7 @@ export function scheduleSyncProtocol(
           : candidate,
       ),
     },
-    data: { id, costCents: profile.costCents },
+    data: { id, costCents: totalCostCents },
   };
 }
 
@@ -297,12 +496,32 @@ export function advanceReproductionNight(
         yearIndex: protocol.aiYearIndex,
         day: protocol.aiDay,
       });
-      const chance = syncProtocolConception({
+      const protocolInsemination: SyncConceptionInput | undefined =
+        protocol.sireId !== undefined ||
+        protocol.semenSku !== undefined ||
+        protocol.nitrogenTankLevelPct !== undefined
+          ? {
+              ...(protocol.sireId === undefined
+                ? {}
+                : { sireId: protocol.sireId }),
+              ...(protocol.semenSku === undefined
+                ? {}
+                : { semenSku: protocol.semenSku }),
+              ...(protocol.nitrogenTankLevelPct === undefined
+                ? {}
+                : { nitrogenTankLevelPct: protocol.nitrogenTankLevelPct }),
+            }
+          : undefined;
+      const resolvedInsemination = insemination ?? protocolInsemination;
+      const conception = syncProtocolConception({
         args: {},
         tMaxC: aiWx.tMaxC,
         rhPct: aiWx.relativeHumidityPct,
-        ...(insemination === undefined ? {} : { insemination }),
-      }).probability;
+        ...(resolvedInsemination === undefined
+          ? {}
+          : { insemination: resolvedInsemination }),
+      });
+      const chance = conception.probability;
       const phase = rngPhaseCoordinate(
         protocol.aiYearIndex,
         'night',
@@ -338,6 +557,19 @@ export function advanceReproductionNight(
                     status: 'bred' as const,
                     daysBred: 0,
                     species: breedable(candidate.speciesId) ?? ('cow' as const),
+                  },
+                  breedingInputs: {
+                    ...(candidate.breedingInputs ?? {}),
+                    semenSku: conception.semenSku,
+                    ...(conception.sireId === ''
+                      ? {}
+                      : { sireId: conception.sireId }),
+                    ...(resolvedInsemination?.nitrogenTankLevelPct === undefined
+                      ? {}
+                      : {
+                          nitrogenTankLevelPct:
+                            resolvedInsemination.nitrogenTankLevelPct,
+                        }),
                   },
                 }
               : {}),
@@ -378,6 +610,16 @@ function donorGeneticsStamp(
   };
 }
 
+/** Retires the oldest transfer records so one more can be appended. */
+function prunedTransfers(
+  transfers: readonly EmbryoTransferRecord[],
+): readonly EmbryoTransferRecord[] {
+  if (transfers.length < FOUNDATION_BOUNDS.maxEmbryoTransfers) return transfers;
+  return transfers.slice(
+    transfers.length - FOUNDATION_BOUNDS.maxEmbryoTransfers + 1,
+  );
+}
+
 /** Transfers one embryo from a donor herd into a recipient herd. */
 export function transferEmbryo(
   state: FarmState,
@@ -394,9 +636,12 @@ export function transferEmbryo(
   if (donor === undefined || recipient === undefined) {
     return { ok: false, code: 'UNKNOWN_HERD' };
   }
+  const donorSpecies = breedable(donor.speciesId);
+  const recipientSpecies = breedable(recipient.speciesId);
   if (
-    breedable(donor.speciesId) === null ||
-    breedable(donor.speciesId) !== breedable(recipient.speciesId)
+    donorSpecies === null ||
+    recipientSpecies === null ||
+    donorSpecies !== recipientSpecies
   ) {
     return {
       ok: false,
@@ -406,26 +651,17 @@ export function transferEmbryo(
           : 'WRONG_SPECIES',
     };
   }
-  if (
-    recipient.breeding !== undefined &&
-    recipient.breeding.status !== 'open'
-  ) {
-    return { ok: false, code: 'BREEDING_NOT_READY' };
+  // The recipient must be open, old enough and in condition to carry a calf.
+  const recipientReadiness = reproductionReadiness(recipient);
+  if (!recipientReadiness.ready) {
+    return notReadyResult(recipient, recipientReadiness, 'recipient');
   }
-  // Same age/condition floor as natural service and timed AI: a recipient
-  // that is too young or too thin cannot carry the embryo.
-  if (!isBreedingReady(recipient)) {
-    return { ok: false, code: 'BREEDING_NOT_READY' };
+  // Donors must be open and meet the same breeding floor before flushing.
+  const donorReadiness = reproductionReadiness(donor);
+  if (!donorReadiness.ready) {
+    return notReadyResult(donor, donorReadiness, 'donor');
   }
-  const transfers = recipient.advancedReproduction?.transfers ?? [];
-  const globalTransfers = state.livestock.reduce(
-    (count, herd) => count + (herd.advancedReproduction?.transfers.length ?? 0),
-    0,
-  );
-  if (globalTransfers >= FOUNDATION_BOUNDS.maxEmbryoTransfers) {
-    return { ok: false, code: 'RECORD_CAP_EXCEEDED' };
-  }
-  if (state.finance.cashCents < EMBRYO_TRANSFER_COST_CENTS) {
+  if (state.finance.cashCents < embryoTransferCostCents(recipientSpecies)) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const phase = rngPhaseCoordinate(
@@ -438,8 +674,18 @@ export function transferEmbryo(
     uniform(seed, 'breeding.conception', clock.day, phase, 0) <
     EMBRYO_TRANSFER_SUCCESS;
   const stamp = donorGeneticsStamp(state, donorHerdId);
+  const nextSequence =
+    state.livestock.reduce((max, herd) => {
+      for (const transfer of herd.advancedReproduction?.transfers ?? []) {
+        const suffix = Number(
+          transfer.id.slice(transfer.id.lastIndexOf('-') + 1),
+        );
+        if (Number.isFinite(suffix) && suffix > max) return suffix;
+      }
+      return max;
+    }, 0) + 1;
   const record: EmbryoTransferRecord = {
-    id: `ET-${clock.yearIndex}-${clock.day}-${recipientHerdId}-${globalTransfers + 1}`,
+    id: `ET-${clock.yearIndex}-${clock.day}-${recipientHerdId}-${nextSequence}`,
     donorHerdId,
     recipientHerdId,
     yearIndex: clock.yearIndex,
@@ -448,43 +694,62 @@ export function transferEmbryo(
     donorGenetics: stamp,
   };
   const gestationDays =
-    BREEDING_WINDOWS[breedable(recipient.speciesId) ?? 'cow']?.gestationDays ??
-    283;
+    BREEDING_WINDOWS[recipientSpecies]?.gestationDays ?? 283;
   const dueOrdinal = clock.day + gestationDays;
   const dueYearOffset = Math.floor((dueOrdinal - 1) / DAYS_PER_CROP_YEAR);
   const dueDay = dueOrdinal - dueYearOffset * DAYS_PER_CROP_YEAR;
+  const costCents = embryoTransferCostCents(recipientSpecies);
   const paid = pay(
     state,
     clock,
-    EMBRYO_TRANSFER_COST_CENTS,
+    costCents,
     `Embryo transfer: ${donorHerdId} -> ${recipientHerdId}`,
   );
   return {
     ok: true,
     state: {
       ...paid,
-      livestock: paid.livestock.map((candidate) =>
-        candidate.id === recipientHerdId
-          ? {
-              ...candidate,
-              ...(succeeded
-                ? {
-                    breeding: {
-                      status: 'bred' as const,
-                      daysBred: 0,
-                      species:
-                        breedable(candidate.speciesId) ?? ('cow' as const),
-                    },
-                    embryoDonorGenetics: stamp,
-                  }
-                : {}),
-              advancedReproduction: {
-                protocols: candidate.advancedReproduction?.protocols ?? [],
-                transfers: [...transfers, record],
-              },
-            }
-          : candidate,
-      ),
+      livestock: paid.livestock.map((candidate) => {
+        if (candidate.id === recipientHerdId) {
+          return {
+            ...candidate,
+            ...(succeeded
+              ? {
+                  breeding: {
+                    status: 'bred' as const,
+                    daysBred: 0,
+                    species: recipientSpecies,
+                  },
+                  embryoDonorGenetics: stamp,
+                }
+              : {}),
+            advancedReproduction: {
+              protocols: candidate.advancedReproduction?.protocols ?? [],
+              transfers: [
+                ...prunedTransfers(
+                  candidate.advancedReproduction?.transfers ?? [],
+                ),
+                record,
+              ],
+            },
+          };
+        }
+        if (candidate.id === donorHerdId) {
+          return {
+            ...candidate,
+            advancedReproduction: {
+              protocols: candidate.advancedReproduction?.protocols ?? [],
+              transfers: [
+                ...prunedTransfers(
+                  candidate.advancedReproduction?.transfers ?? [],
+                ),
+                record,
+              ],
+            },
+          };
+        }
+        return candidate;
+      }),
       ...(succeeded
         ? {
             scheduled: [
@@ -496,6 +761,7 @@ export function transferEmbryo(
                 // Forecast only: the recipient's `breeding.daysBred` drives
                 // the real Night birth; this row is a due-date projection.
                 forecastOnly: true as const,
+                sourceHerdId: recipientHerdId,
                 amountCents: null,
                 dueYearIndex: clock.yearIndex + dueYearOffset,
                 productId: recipient.speciesId,
@@ -506,11 +772,11 @@ export function transferEmbryo(
           }
         : {}),
     },
-    data: { id: record.id, costCents: EMBRYO_TRANSFER_COST_CENTS },
+    data: { id: record.id, costCents },
   };
 }
 
-/** Agent-visible reproduction alerts for pending timed AI. */
+/** Agent-visible reproduction alerts for pending timed AI and failed conception. */
 export function advancedReproductionAlerts(state: FarmState): readonly {
   readonly id: string;
   readonly kind: 'event';
@@ -518,6 +784,7 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
   readonly severity: 'low' | 'medium' | 'high';
   readonly requires: string;
   readonly enablingTool: string;
+  readonly data?: Record<string, unknown>;
 }[] {
   const nowDate = calendarDateFromRunDay(state.clock.day);
   const now = monthDayToOrdinal(
@@ -532,10 +799,12 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
     severity: 'low' | 'medium' | 'high';
     requires: string;
     enablingTool: string;
+    data?: Record<string, unknown>;
   }[] = [];
   for (const herd of state.livestock) {
-    for (const protocol of herd.advancedReproduction?.protocols ?? []) {
-      if (protocol.completed) continue;
+    const protocols = herd.advancedReproduction?.protocols ?? [];
+    const incomplete = protocols.filter((protocol) => !protocol.completed);
+    for (const protocol of incomplete) {
       const dueDate = calendarDateFromRunDay(protocol.aiDay);
       const due = monthDayToOrdinal(
         dueDate.month,
@@ -545,12 +814,43 @@ export function advancedReproductionAlerts(state: FarmState): readonly {
       alerts.push({
         id: `repro:${protocol.id}`,
         kind: 'event',
-        message: `Timed AI due on ${herd.id}${now > due ? ' (overdue)' : ''}; call get_advanced_reproduction_status`,
+        message: `Timed AI due on ${herd.id} day ${protocol.aiDay} year ${protocol.aiYearIndex}${now > due ? ' (overdue)' : ''}; call get_advanced_reproduction_status`,
         severity: now > due ? 'high' : 'medium',
         requires:
           'timed AI resolves at Night; get_advanced_reproduction_status to confirm',
         enablingTool: 'get_advanced_reproduction_status',
+        data: {
+          herdId: herd.id,
+          protocolId: protocol.id,
+          aiDay: protocol.aiDay,
+          aiYearIndex: protocol.aiYearIndex,
+          completed: false,
+        },
       });
+    }
+    // A failed conception leaves the herd open with no pending record. Raise
+    // one recovery alert until the agent books another attempt.
+    if (incomplete.length === 0 && protocols.length > 0) {
+      const latest = protocols[protocols.length - 1];
+      if (latest?.completed && !latest.succeeded) {
+        alerts.push({
+          id: `repro:failed:${latest.id}`,
+          kind: 'event',
+          message: `Timed AI on ${herd.id} day ${latest.aiDay} year ${latest.aiYearIndex} failed to conceive (succeeded:false); book another protocol with schedule_sync_protocol`,
+          severity: 'medium',
+          requires:
+            'failed timed-AI conception; herd is open for a retry with schedule_sync_protocol',
+          enablingTool: 'schedule_sync_protocol',
+          data: {
+            herdId: herd.id,
+            protocolId: latest.id,
+            aiDay: latest.aiDay,
+            aiYearIndex: latest.aiYearIndex,
+            completed: true,
+            succeeded: false,
+          },
+        });
+      }
     }
   }
   return alerts;

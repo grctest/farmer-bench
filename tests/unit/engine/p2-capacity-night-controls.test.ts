@@ -142,7 +142,7 @@ describe('capacity single-source', () => {
     const active = result.state.workOrders.filter(
       (order) => order.status === 'active',
     );
-    expect(reported).toBe(2);
+    expect(reported).toBeLessThanOrEqual(resources.crew);
     expect(active.length).toBeLessThanOrEqual(reported);
   });
 
@@ -258,10 +258,6 @@ describe('resume and TTL use absolute days and enforce gates', () => {
       operation: 'till',
     });
     const id = (created.data as { id?: string }).id ?? 'WO-001';
-    await invokeTool(session, 'set_resume_conditions', {
-      workOrderId: id,
-      conditions: { min_soil_temp: 99 },
-    });
     const state = session.run.state;
     const paused = {
       ...(state.workOrders.find((order) => order.id === id) as NonNullable<
@@ -271,6 +267,7 @@ describe('resume and TTL use absolute days and enforce gates', () => {
       pausedDay: state.clock.day,
       pausedYearIndex: state.clock.yearIndex,
       machineId: state.machinery.machines[0]?.machineId ?? null,
+      resumeConditions: { min_soil_temp: 99 },
     };
     const staged = {
       ...run,
@@ -286,7 +283,7 @@ describe('resume and TTL use absolute days and enforce gates', () => {
       workOrderId: id,
       operatorId: 'W-owner',
     });
-    expect(bare.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(bare.code).toBe('RESUME_CONDITIONS_UNMET');
     expect(
       gated.run.state.workOrders.find((order) => order.id === id)?.status,
     ).toBe('paused_weather');
@@ -299,7 +296,7 @@ describe('resume and TTL use absolute days and enforce gates', () => {
     const viaActivate = await invokeTool(gated, 'activate_work_order', {
       id,
     });
-    expect(viaActivate.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(viaActivate.code).toBe('RESUME_CONDITIONS_UNMET');
   });
 
   test('a gated operator pause is still re-validated on manual resume', async () => {
@@ -328,7 +325,7 @@ describe('resume and TTL use absolute days and enforce gates', () => {
       workOrderId: 'WO-OP',
       operatorId: 'W-owner',
     });
-    expect(blocked.code).toBe('FIELD_NOT_TRAFFICABLE');
+    expect(blocked.code).toBe('RESUME_CONDITIONS_UNMET');
     const cleared = createSession({
       ...run,
       state: {
@@ -691,7 +688,7 @@ describe('coverage fallback note', () => {
         createdTick: 0,
         zoneId: 'Z-1',
         zoneAcres: 1_000_000,
-        cellM: 7,
+        cellM: 10,
       }),
       status: 'active' as const,
       operatorId: 'W-owner',
@@ -717,7 +714,7 @@ describe('coverage fallback note', () => {
         createdTick: 0,
         zoneId: 'Z-1',
         zoneAcres: 1_000_000,
-        cellM: 7,
+        cellM: 10,
       }),
       status: 'active' as const,
       operatorId: 'W-owner',

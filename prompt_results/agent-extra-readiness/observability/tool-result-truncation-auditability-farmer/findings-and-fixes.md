@@ -65,3 +65,52 @@ Re-derived on 2026-12-29 for `prompts/extra-prompts/observability/13-tool-result
 - **Observed (seed 1, 8 large critical alerts):** `probe-04` `hugeCriticalPreview` — `criticalLineChars: 49`, `startsWithSummaryMarker: true`, `summaryMode: true`, `criticalLineHasAlertId: false`; top-level `critical` still retained all 8 alert ids.
 - **Fix:** in the summary branch, keep at least `[{id, severity, enablingTool, deadlineDay}]` for the highest-priority entries instead of `"N item(s)"`, and preserve `droppedAlertIds`/`droppedDeadlineIds`.
 
+
+---
+
+# Implementation status (2026-12-31)
+
+Re-verified against the current tree after the fixes below. Every finding in this
+audit ends in **Implemented and verified**. The original audit text above is kept
+unchanged as the pre-fix record.
+
+| # | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#boundToolResultData` (digest falls back to the JSON-clean projection `canonicalHash(JSON.parse(text))`, then the JSON text, instead of throwing; `canonicalHash` keeps its strict invariants) | `tests/unit/runner/tool-result-truncation.test.ts` "bounds an over-cap payload with undefined optional fields instead of throwing"; `probes/probe-09-verification.seed1.ts` (live `invokeTool` over-cap read returns `{truncated:true, bytes:2318496, limit:524288, digest:<64 hex>, critical, preview}`, no throw, `harnessErrors` 0) |
+| F2 | High | Implemented and verified | `src/farmbench/providers/conversation.ts#toolResultContent` now calls the new `src/farmbench/runner/dispatcher-transcript.ts#boundConversationEnvelope`; envelope metadata built by `toolEnvelopeMeta` | `tests/unit/runner/tool-result-truncation.test.ts` "a natural observation reaches the model with its alerts and deadlines" (every wake-worthy alert id and every deadline id present, `digest`/`critical`/`truncated` present); `probes/probe-09` natural read 152,521 B → 2,019-char message, 4 wake-worthy alerts + 6/6 deadlines visible |
+| F3 | High | Implemented and verified | same `boundConversationEnvelope` (candidate slices from full critical → summary fields → key fields → ids-only; preview cropped to the remaining budget so the whole message stays ≤ 2,000 chars) | `tests/unit/runner/tool-result-truncation.test.ts` "keeps digest, all critical ids and enabling tools when the envelope is cut"; `probes/probe-07` re-run: `containsCriticalHeader:true`, `containsAllCriticalAlertIds:true`, `conversationMessageChars:1913` (≤ 2000) |
+| F4 | Medium | Implemented and verified | `src/farmbench/providers/prompt.ts#PROMPT_TEMPLATE_LINES` (cap + envelope line); `src/farmbench/tools/registry/observe.ts` `get_observation` description | `tests/unit/runner/tool-result-truncation.test.ts` "the prompt and the get_observation schema describe the cap and envelope"; `probes/probe-09` `promptMentionsCap:true`, `promptMentionsEnvelope:true`, `schemaMentionsTruncation:true` |
+| F5 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#decisionCriticalPreview` reads `readiness.herdCare` as well as top-level `herdCare` | `tests/unit/runner/tool-result-truncation.test.ts` "keeps due herd care published under readiness"; `probes/probe-09` `naturalHasHerdCare:true` |
+| F6 | Medium | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes` tracks the active recursion path (`Set<object>` push/pop) so a DAG is counted per occurrence and only a true cycle returns `limit + 1` | `tests/unit/runner/tool-result-truncation.test.ts` "counts a shared reference per occurrence instead of flagging a cycle" (+ "still flags a true cycle"); `probes/probe-09` `sharedReferenceDag:220` (was `524289`), natural observation estimate `224061` for `152521` bytes (was `524289`) |
+| F7 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts#TranscriptObservation` gains `resultDigest`/`resultBytes`/`resultLimit`; `src/farmbench/runner/dispatcher.ts` records them via `boundedResultEvidence`; `src/farmbench/persistence/migrations.ts` v13 adds `transcript_entry.result_json`; `src/farmbench/persistence/run-store.ts` inserts/selects it | `tests/unit/runner/tool-result-truncation.test.ts` "records the digest, bytes and cap of a live bounded read"; `tests/unit/persistence/transcript-evidence.test.ts` "persists the bound-read digest that keeps a truncated result auditable"; `probes/probe-09` `transcriptResultDigest` + `transcriptResultLimit:524288` |
+| F8 | Low | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#estimateJsonBytes` measures any value with a callable `toJSON` through `JSON.stringify` | `tests/unit/runner/tool-result-truncation.test.ts` "measures a toJSON value by its serialized form" |
+| F9 | Low | Implemented and verified | `src/farmbench/runner/dispatcher-transcript.ts#compactCriticalSlice`/`compactCriticalItem` keep `id, herdId, speciesId, kind, severity, daysUntil, dueDay, dueYearIndex, deadlineDay, enablingTool` (plus the `CRITICAL_KEY_FIELDS` variant) instead of `"N item(s)"` | `tests/unit/runner/tool-result-truncation.test.ts` "keeps digest, all critical ids and enabling tools when the envelope is cut"; `probes/probe-07` `containsAllCriticalAlertIds:true` |
+
+## Additional findings closed in the same scope
+
+| # | Severity | Status | Files and symbols changed | Evidence |
+|---|---|---|---|---|
+| F10 | Medium (stage 4 item 4) | Implemented and verified | `decisionCriticalPreview` now also slices paused/stale/near-due `workOrders` (3-day horizon on the observation's own `day`/`yearIndex`) and publishes `workOrdersOmitted`/`workOrdersTotal`, `noticesOmitted` (notices have no severity, so they are counted, not sliced) | `tests/unit/runner/tool-result-truncation.test.ts` "keeps due work orders and counts the slices it leaves out"; `probes/probe-09` `workOrders:["wo-paused"]`, `workOrdersOmitted:1`, `noticesOmitted:1` |
+| F11 | Medium (stage 4 item 5) | Implemented and verified | `decisionCriticalPreview` publishes `alertsOmitted`/`alertsTotal` whenever medium/low alerts are left out of the wake-worthy slice | `tests/unit/runner/tool-result-truncation.test.ts` "keeps due work orders and counts the slices it leaves out" (`alertsOmitted:1`, `alertsTotal:2`); `probes/probe-09` natural read `alertsOmitted:21`, `alertsTotal:25` |
+| F12 | Low (stage 5) | Implemented and verified | `src/farmbench/providers/prompt.ts#buildDayPrompt` `OBSERVATION_BODY_CACHE` key now includes `canonicalHash(todayTranscript())`, so same-length transcript swaps cannot serve a stale body | covered by the prompt assembly path used in `tests/unit/runner/tool-result-truncation.test.ts` orientation test and `tests/unit/providers/prompt-budget-truncation.test.ts` (all pass) |
+
+## Intentional behaviour changes
+
+- A model-facing tool message over the 2,000-character budget is no longer a
+  mid-JSON head slice with a `…[truncated]` suffix. It is a complete JSON
+  envelope whose `data` is `{truncated: true, bytes, limit, digest, critical,
+  preview}`; `limit` is the 2,000-character message budget (for a read that was
+  already bounded by `boundToolResultData`, the envelope carries the inner
+  512 KiB digest/bytes instead so the audit chain is preserved).
+- `decisionCriticalPreview` adds `alertsOmitted`, `alertsTotal`,
+  `workOrders`, `workOrdersOmitted`, `workOrdersTotal` and `noticesOmitted` to
+  the critical slice when they apply.
+- The transcript entry for a bounded read carries `resultDigest`,
+  `resultBytes` and `resultLimit`, and the run store persists them in a new
+  `transcript_entry.result_json` column (schema version 13).
+- `docs/reference/tools/observe.json` (and the other `docs/reference/tools/*.json`
+  files) were already stale relative to the source before this pass; the
+  extended `get_observation` description makes that staleness larger. They were
+  not regenerated (`bun run api:manifest` is out of scope per the task rules);
+  `bun run api:check` will report the changed description until the manifest is
+  regenerated.

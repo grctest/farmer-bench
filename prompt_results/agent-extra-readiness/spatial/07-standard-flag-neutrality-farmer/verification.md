@@ -120,3 +120,30 @@ configs.
 No cited symbol is missing from the tree. `resolveLivestockDetail` has only a
 provenance caller, while `resolveRunConfig` hardcodes `individual` — recorded
 as a finding.
+
+## Post-implementation verification (2026-12-31)
+
+Re-run against the current fixed tree. Commands were scoped to touched tests.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/w1-run-config-detail.test.ts` | PASS — 10 pass, 0 fail (includes opening-hash neutrality of explicit default and disabled flags, and cellM grid geometry) |
+| `bun test tests/unit/validity/ruleset-parity.test.ts` | PASS — 5 pass, 0 fail (includes `checkStandardFlagNeutrality`) |
+| `bun test tests/unit/persistence/run-manifest.test.ts` | PASS — 6 pass, 0 fail (spatial flags recorded/verified) |
+| `bun test tests/unit/runner/results.test.ts` | PASS — 17 pass, 0 fail (provenance spatial flags) |
+| `bun test tests/golden/spatial-flag-neutrality.test.ts` | PASS — 1 pass, 0 fail (seed 1 default vs explicit-equal vs disabled flags, opening + 4 phases) |
+| `bun test tests/unit/validity/scoring-validity.test.ts` | PASS — 13 pass, 0 fail (adapter drift/digest paths) |
+| `bunx biome check` on all touched source/test files | PASS — no diagnostics |
+| `bun run lat check` | Ran; 307 pre-existing errors elsewhere in the shared tree, none in the changed entries (`lat.md/tests/golden.md`, `lat.md/tests/unit-validity.md`, `lat.md/tests/unit.md` w1 entry) |
+
+The fixed behavior confirmed by these checks:
+
+- `resolveSpatialConfig` pins `zonesEnabled: true` and `gridEnabled: true`;
+  passing a try-to-disable override resolves to `SPATIAL_DEFAULTS` and hashes
+  identically to the implicit default.
+- `createRun` threads `spatial.cellM` into the opening field `gridRef`
+  (`cellM=5` yields the 5 m cell geometry).
+- `resolveRunConfig` honours `livestockDetail` via `resolveLivestockDetail`.
+- `checkStandardFlagNeutrality` compares opening and sampled-phase
+  `stateHash` between default, explicit-equal and flag-disabled runs, and is
+  wired into `scripts/validity-gates.ts` self-check `harnessPass`.

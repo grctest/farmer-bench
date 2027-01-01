@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "category": "packaging",
+  "products": [
+    {
+      "id": "value_added_packaging",
+      "name": "Value-added packaging sleeve and box",
+      "category": "packaging",
+      "base_price": {
+        "amount_cents": 3,
+        "unit": "kg"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "notes": "Consumable packaging charged per consumed kg on packaged value-added batches; replaces the former in-code 3 c/kg literal.",
+      "provenance": {
+        "source": "estimate",
+        "confidence": "low"
+      }
+    }
+  ]
+}

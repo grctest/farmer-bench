@@ -208,7 +208,7 @@ describe('automation effects honour their model', () => {
     expect(
       frostResult.state.extendedSystems?.automationAssets?.assets[0]
         ?.conditionPct,
-    ).toBe(99);
+    ).toBeCloseTo(100 - 100 / 365, 6);
   });
 
   test('three wet lots share one Night of dryer capacity', () => {

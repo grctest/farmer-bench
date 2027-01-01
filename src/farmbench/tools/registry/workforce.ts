@@ -1,5 +1,8 @@
 /** Agent tool for standing rosters, specialties, authority and exams. */
 import { isCareTask } from '../../engine/care.ts';
+import { externalLaborAllowed } from '../../engine/labour-management.ts';
+import { operatorQualifiedForOperation } from '../../engine/scheduler/index.ts';
+import { WORK_ORDER_OPERATIONS } from '../../engine/scheduler/work-orders.ts';
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   advanceStandingDuties,
@@ -39,7 +42,7 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
       action: 'manage_workforce',
       phase: 'M/A/E',
       description:
-        'Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation, book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set a foreman spending limit, assign a production specialty, read a worker status, or pay for a seeded certification exam.',
+        'Workforce depth: hire a hand (optionally with a production specialty in the same action — use specialty spray_hand for crop protection or machine_operator for field and harvest machinery), book a standing care duty with a rotation (pass herd_id for a real care-ledger effect; without herd_id it is a labour reservation only), book a spray standing duty (action=spray_duty) that reserves certified spray hands, complete a manual round, read roster gaps, set or clear a worker spending limit (action=spend_limit with limit_cents, or clear=true to remove it), assign a production specialty, read a worker status, or pay for a seeded certification exam.',
       invoke: (
         state: FarmState,
         args: unknown,
@@ -51,6 +54,17 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
           typeof context?.seed === 'string' ? context.seed : 'farmbench';
         switch (action) {
           case 'hire': {
+            if (!externalLaborAllowed(state)) {
+              return {
+                state,
+                code: 'EXTERNAL_LABOR_DISABLED',
+                data: {
+                  tool: 'manage_workforce',
+                  action,
+                  reason: 'EXTERNAL_LABOR_DISABLED',
+                },
+              };
+            }
             // Reuse the priced hire handler so both entry points share the
             // market draw, wage band, ledger posting and seam writes. An
             // optional specialty makes this a single-action hire-to-role flow.
@@ -114,7 +128,11 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id, assignees },
+                  data: {
+                    id: result.data.id,
+                    assignees,
+                    careScope: result.data.careScope ?? 'herd',
+                  },
                 }
               : {
                   state: result.state,
@@ -168,7 +186,10 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { id: result.data.id },
+                  data: {
+                    id: result.data.id,
+                    careScope: result.data.careScope ?? 'herd',
+                  },
                 }
               : {
                   state: result.state,
@@ -202,13 +223,34 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
           }
           case 'spend_limit': {
             const workerId = stringArgAny(input, 'workerId', 'worker_id');
-            const limitCents = numberArg(input, 'limitCents', -1);
-            const result = setSpendLimit(state, workerId, limitCents);
+            const rawLimit =
+              input['limitCents'] !== undefined
+                ? input['limitCents']
+                : input['limit_cents'];
+            const clearRequested =
+              input['clear'] === true ||
+              input['clearSpendLimit'] === true ||
+              input['clear_spend_limit'] === true;
+            const hasLimit = rawLimit !== undefined && rawLimit !== null;
+            const limitCents = !hasLimit
+              ? null
+              : typeof rawLimit === 'number' && Number.isFinite(rawLimit)
+                ? rawLimit
+                : -1;
+            const result = setSpendLimit(
+              state,
+              workerId,
+              clearRequested ? null : limitCents,
+            );
             return result.ok
               ? {
                   state: result.state,
                   code: 'OK' as const,
-                  data: { workerId, limitCents },
+                  data: {
+                    workerId,
+                    limitCents: clearRequested || !hasLimit ? null : limitCents,
+                    cleared: clearRequested || !hasLimit,
+                  },
                 }
               : { state: result.state, code: result.code, data: { workerId } };
           }
@@ -258,6 +300,15 @@ export const workforceToolEntries: readonly OrderedToolDefinition[] = [
                     : null,
                 skill: worker.skill,
                 certAttempts: seam?.certAttempts ?? 0,
+                fatigue: worker.fatigue,
+                hireDay: worker.hiredDay ?? null,
+                hourlyWageCents: worker.hourlyWageCents,
+                shiftHours: worker.shiftHours,
+                certifications: [...(worker.certifications ?? [])],
+                spendLimitCents: seam?.spendLimitCents ?? null,
+                qualifiedOperations: WORK_ORDER_OPERATIONS.filter((operation) =>
+                  operatorQualifiedForOperation(state, workerId, operation),
+                ),
               },
             };
           }

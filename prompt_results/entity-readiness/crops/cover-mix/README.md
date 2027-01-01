@@ -4,9 +4,38 @@
 **Audit date:** 2026-12-29
 **Horizon / seed:** fixed-seed 365-day season; seed, ruleset and opening scenario recorded per evidence. No runtime probe was run (operator authorization not given). All runtime behaviour is marked **not re-probed**.
 
+## Implementation status — 2026-01-01
+
+**All 13 findings (F1–F13) and the adjacent stage gaps are implemented and verified.**
+The sections below are the original pre-fix audit snapshot kept for traceability.
+
+- The zoned termination route now posts the biomass-gated 5,000 ¢/ac soil-service credit
+  and the biomass-scaled nitrogen credit (`engine/cover-mix-credit.ts`,
+  `engine/crop-operations.ts`, `engine/crop-zone-commit.ts`).
+- The service credit is gated by biomass: a failed/zero-biomass stand pays nothing and a
+  thin stand is paid proportionally less (floor 0.25).
+- The `plant_intercrop` `cover_mix` companion grows from thermal time, writes the
+  rotation history row and posts the same service credit.
+- `plant_field interseed=true` now delegates to the companion seam and requires a host
+  crop; `plant_field` prices the blend at the catalog `seed_cost_cents_ac`.
+- Zoned `cover_mix` is observable (`get_field_status` zone rows) and alerts for spring
+  termination; the crop guide publishes the cover stage ladder and species components.
+- `cover_mix` has a `WATER_STRESS_KY` entry; zoned harvest refuses `UNPRICED_CROP`; the
+  `residueFate` removal seam is wired through `terminate_crop`; the zone fallback
+  constants match the catalog; `serviceCreditPostedYearIndex` and cover history credits
+  are validated by state invariants.
+
+Verification: `tests/unit/entity-readiness/crops-cover-mix-implementation.test.ts`
+(23 tests) plus the refreshed `crops-cover-mix.test.ts` (30 tests). See
+[findings-and-fixes.md](./findings-and-fixes.md#implementation-status) for the per-finding
+files, symbols and test evidence, and [verification.md](./verification.md) for the exact
+commands run.
+
+The original audit verdict below is retained as the pre-fix record.
+
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional.** (pre-fix audit snapshot — superseded by the implementation status above)
 
 - **Technical support: partial.** The catalog identity, planting window, biomass-driven staging, termination work-order path, N credit and ledger-backed soil-service credit are real and reachable source-verified code. However the default (zoned) opening scenario terminates cover mixes through a zone commit that never posts the 5,000 ¢/ac soil-service credit and uses a flat, non-biomass N credit; and the service credit is not gated by biomass at all, so a failed stand still pays. The interseed seam (`plant_intercrop` `cover_mix`) has no growth curve and no service credit.
 - **Economic viability: not established.** The crop has no sale revenue by design (null base price, `cover_crop` handling class), so the whole economic loop is the one-time 5,000 ¢/ac service credit plus the 38 lb/ac N credit and rotation/weed effects. Because the credit is skipped on the zoned path, varies by route, is not biomass-gated, and `plant_field` charges 0 seed cost when no seed inventory exists, measured profitability is route-dependent and not a validated economic loop.

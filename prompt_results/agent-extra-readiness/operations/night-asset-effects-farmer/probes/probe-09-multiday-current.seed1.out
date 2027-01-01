@@ -1,0 +1,17 @@
+setup OK OK AUTO-ASSET-1
+day 1 nightDay 1 applied true cond 99.72602739726027 wear 0.273973 publishedWear 0.273973
+day 2 nightDay 2 applied true cond 99.45205479452054 wear 0.273973 publishedWear 0.273973
+day 3 nightDay 3 applied true cond 99.1780821917808 wear 0.273973 publishedWear 0.273973
+day 4 nightDay 4 applied true cond 98.90410958904107 wear 0.273973 publishedWear 0.273973
+day 5 nightDay 5 applied true cond 98.63013698630134 wear 0.273973 publishedWear 0.273973
+{
+  "seed": "1",
+  "days": 5,
+  "expectedWear": 0.273972602739726,
+  "observedNights": 5,
+  "appliedNights": 5,
+  "singleWearNights": 5,
+  "doubleWearNights": 0,
+  "noWearOnApplied": 0,
+  "finalConditionPct": 98.63013698630134
+}

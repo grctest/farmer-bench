@@ -1,7 +1,7 @@
 # Verification — overhead reserve / capacity farmer
 
-Audit date: 2026-12-29. Seed: `1` for every runtime probe. Tree: current
-workspace checkout (no source edits made by this audit).
+Audit date: 2026-12-29. Seed: `1` for every runtime probe. Fixes applied and
+re-verified: 2026-12-31 on the current workspace checkout.
 
 ## Evidence classes
 
@@ -24,9 +24,11 @@ bun probe-03-truck-slots.seed1.ts                    # truck slot bound vs repor
 bun probe-04-capacity-pressure-days.seed1.ts         # 5-day dispatcher capacity pressure
 bun probe-05-schedulable-helper-vs-dispatch.seed1.ts # dead helper vs live dispatch
 bun probe-06-defaults-override.seed1.ts              # DEFAULT_CAPACITY_RESOURCES override
+bun probe-07-postfix-surface.seed1.ts                # post-fix tool surface (F1/F2/F4/F5)
 ```
 
-Outputs are committed next to each script as `*.seed1.out`.
+Outputs are committed next to each script as `*.seed1.out` (audit-time) and
+`*.postfix.seed1.out` (post-fix) where applicable.
 
 ## Real source anchors (all resolve)
 
@@ -54,9 +56,42 @@ Outputs are committed next to each script as `*.seed1.out`.
 |---|---|---|
 | `overheadReserveHoursForState` | `resolveOverheadReserveHours`, `capacityWithChoreReserve`, `get_action_capacity` (`overheadReserveHoursPerDay`), `observe-views` | live |
 | `availableCrewHours` | `crewHoursAfterReserves` → `crewSlotsAfterReserves`; `herdWorkPhaseHours` → `herdWorkCompletionGate` | live |
-| `schedulableCrewSlots` | **none in `src/`** — only `public/engine*.ts` barrels and unit tests | dead seam (F3) |
+| `schedulableCrewSlots` | re-exported through `public/engine*.ts`; still no live `src/` caller, but now matches the live `availableCrewHours` budget | fixed (F3) — consistent wrapper, kept for callers/tests |
 | `DEFAULT_CAPACITY_RESOURCES` | `createSession`, `runScheduler`, `get_action_capacity`, `activateOperationWorkOrder`, `herdWorkPhaseHours` (all overridden by state) | live fallback |
-| `capacityTruthView` | only `capacityWithChoreReserve` (reads `.choreReserveHours`), plus tests; `.dispatchSlots` unused by any tool | not surfaced (F4) |
+| `capacityTruthView` | `capacityWithChoreReserve`, `get_action_capacity` (`governingConstraints` readout) and `dispatchSlots` now published by `get_action_capacity` | surfaced (F4) |
+
+## Post-fix verification (2026-12-31)
+
+- `get_action_capacity` (`src/farmbench/tools/registry/scheduler.ts`)
+  publishes `schedulableCrew` / `schedulableBindableCrew` net of
+  `boundOperators`, `truckSlots` / `truckSlotsBound` / `truckSlotsFree`,
+  `dispatchSlots`, and `phaseCrewHours` (F1, F2, F4, F5).
+- `schedulableCrewSlots` (`src/farmbench/engine/scheduler/capacity.ts`) now
+  wraps the live `availableCrewHours` budget; `lat.md/scheduler.md#Capacity`
+  names `crewSlotsAfterReserves` as the dispatch authority (F3).
+
+Fresh probe evidence (single seed `1`):
+
+```
+probes/probe-01-orientation-and-reserve.postfix.seed1.out  # matches fresh re-run
+probes/probe-02-overload-and-net.postfix.seed1.out        # schedulableCrew 0 after bind
+probes/probe-03-truck-slots.postfix.seed1.out             # truckSlots 1/1/0
+probes/probe-05-schedulable-helper-vs-dispatch.postfix.seed1.out # helper 3 == dispatch 3
+probes/probe-07-postfix-surface.seed1.out                 # fresh + afterBind + truckBound + helper
+```
+
+Regression test:
+
+```
+bun test tests/unit/engine/overhead-reserve-capacity-regression.test.ts
+  -> 6 pass, 0 fail
+bun test tests/unit/engine/chore-capacity-bypass-regression.test.ts
+  -> 9 pass, 0 fail  (includes F3 schedulableCrewSlots magnitude tests)
+bunx biome check src/farmbench/tools/registry/scheduler.ts \
+  src/farmbench/engine/scheduler/capacity.ts \
+  tests/unit/engine/overhead-reserve-capacity-regression.test.ts
+  -> exit 0 (3 pre-existing noShadow warnings on unrelated lines)
+```
 
 ## Test verification
 
@@ -83,5 +118,12 @@ capacity code under audit; they are noted for completeness.
   `docs/reference/scripted-year-baseline.json` (seed 1: `harvestedCropLots: 0`,
   `profitCents: -23045970`).
 - No live model provider was invoked.
-- No source, test, catalog, config or `lat.md/` file was modified by this
-  audit.
+- The fix touched only `src/farmbench/tools/registry/scheduler.ts`,
+  `src/farmbench/engine/scheduler/capacity.ts`, `lat.md/scheduler.md`, the new
+  regression test and this report folder. No catalog, config or golden/
+  reference artifacts were regenerated, so comparability with the committed
+  `docs/reference/scripted-year-baseline.json` is unaffected.
+- Re-running `probe-06-defaults-override` on the current tree yields
+  `emptyFleetWithBase.machines = 0` (was `4` at audit time): live state no
+  longer falls back to the base count for an empty fleet. This is unrelated to
+  F1–F5 and does not change the "live state overrides defaults" conclusion.

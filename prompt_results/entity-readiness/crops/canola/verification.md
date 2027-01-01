@@ -96,3 +96,28 @@ All 16 required documents resolved: `tool-catalog.md`, `tool-plumbing.md`, `tool
 - Source defects re-derived: 1 High, 4 Medium, 5 Low (see [findings-and-fixes.md](findings-and-fixes.md)).
 - Runtime probe: not performed (no operator authorization); `runtime-probed` claims: 0.
 - Economic verification: not performed.
+
+## Implementation verification (post-fix)
+
+Commands were run against the current tree after implementing CAN-A01..CAN-A10. No full suite, build, golden/reference regeneration, or 365-day probe was run.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/canola-entity-audit.test.ts` | **PASS** — 18 pass, 0 fail (new CAN-A01..A10 positive/negative regressions) |
+| `bun test tests/unit/entity-readiness/crops-canola.test.ts` | **PASS** — 31 pass, 0 fail (stale CAN-12 legacy-slope expectation updated to the calibrated 32–46 window and `optimalDay` 98) |
+| `bun test tests/unit/final-pest-economy.test.ts` | **PASS** — 8 pass, 0 fail (pest profile selection/settlement unaffected) |
+| `bunx biome check <11 touched source/test files>` | **PASS** — 0 errors; only pre-existing warnings in `observability.ts`/`observe-alerts.ts` on lines not touched |
+| `bunx tsc -p tsconfig.canola-check.json --noEmit` | **PASS** — exit 0, no diagnostics (scoped to the touched files) |
+| `lat check` | Repository-wide: 316 pre-existing errors (mostly other lat.md sections/tests); **no error in the edited `lat.md/crops.md` lines** |
+| `bun test tests/unit/entity-readiness/crops-dry-bean.test.ts` | 19 pass, 1 unrelated pre-existing fail (`DB-08` receives `ZONE_NOT_MATURE` before the window gate in test setup) |
+| `bun test tests/unit/entity-readiness/crops-sunflower.test.ts` | 29 pass, 4 unrelated pre-existing fails (`DELIVERY_REQUIRED` / lot-equality in storage/elevator tests, not touched) |
+| `bun test tests/unit/entity-readiness/crops-oats.test.ts` | 28 pass, 4 unrelated pre-existing fails (mould/population-band tests, not touched) |
+| `bun test tests/unit/entity-readiness/crops-sorghum.test.ts` | 22 pass, 2 unrelated pre-existing fails (Ky/storage-risk readout, not touched) |
+| `bun test tests/contract-sale-gate.test.ts` | 7 pass, 1 unrelated pre-existing fail (straw residue row expectation) |
+| `bun test tests/unit/engine/planting-establishment.test.ts` | 7 pass, 6 unrelated pre-existing fails (seed-lot validation / frost-risk paths) |
+
+Additional verification notes:
+
+- `tests/unit/engine/canola-entity-audit.test.ts` is the new regression file for CAN-A01..A10; it checks both the positive and negative side of each fix (e.g. clean canola harvest stays `diseaseFactor 1` / `diseaseGrade null`; dry canola 9% raises no heating alert; unlisted crop still returns `UNKNOWN_CROP`).
+- No golden/reference artifact was regenerated. Committed scenario/reference artifacts that include canola may be stale because canola now joins `CONTRACT_DISCOUNTED_CROPS`, the calibrated planting family, and the Sclerotinia pest profile; regenerate through the normal release flow (`golden:update` / `reference:year` / `api:manifest`) as a separate step.
+- `tsconfig.canola-check.json` is a scoped type-check config created for this verification (touched files only) and can be removed after review.

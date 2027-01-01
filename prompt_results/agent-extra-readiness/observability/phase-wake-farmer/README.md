@@ -4,10 +4,16 @@ Audit report for `prompts/extra-prompts/observability/07-phase-wake-farmer.md`, 
 
 ## Verdict
 
-**Pass with findings — the multi-day sleep / critical-wake loop is live, reachable and correct; the quiet-day hint is live but partial and not surfaced on the morning observation.**
+**Pass — the multi-day sleep / critical-wake loop is live, reachable and correct, and all seven audit findings are implemented and verified (updated 2026-12-31).**
 
 - Wake correctness (`criticalWakeAlerts` → `criticalAlertIds` → `shouldWakeEarlyForAlerts` → `advanceSleepDays`) is wired end-to-end through `end_phase` and verified on seed 1: a real `manage_livestock` treatment raises `WITHDRAWAL_ACTIVE`, a `wake_in_days: 7` critical sleep wakes with `simulatedDays: 0`, and `interrupt: 'none'` sleeps the full requested days. Warn-level zone/pen alerts never wake.
-- Gaps are concentrated in the quiet-day surface and contract edges, not in the wake gate: `quietDayHint` ignores non-zone alerts (seed 1 day 1 reports quiet while a `high` feed-reserve alert is in the observation), it is never part of `buildObservation`, `sleep.quietDay` is computed from the pre-sleep state, and `wake_in_days: 1` returns a sleep advisory without simulating a day.
+- The quiet-day surface is now coherent: `quietDayHint` blocks on `critical`/`high` observation alerts as well as zone/pen warnings; the hint is published on `Observation.quietDayHint`; `sleep.quietDay` and the post-sleep `quiet_day_hint` are computed from the post-sleep state; `wake_in_days: 1` simulates a real day; the camelCase `wakeInDays` alias shares the horizon clamp; the tool description matches the 10/10/10/0 phase budgets; and the generated schema constrains `wake_in_days` (integer 1–30) and `interrupt` (enum). See [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+### Original audit verdict (2026-12-29, findings since fixed)
+
+**Pass with findings — the multi-day sleep / critical-wake loop is live, reachable and correct; the quiet-day hint is live but partial and not surfaced on the morning observation.**
+
+- Gaps concentrated in the quiet-day surface and contract edges, not in the wake gate: `quietDayHint` ignored non-zone alerts (seed 1 day 1 reported quiet while a `high` feed-reserve alert was in the observation), it was not part of `buildObservation`, `sleep.quietDay` was computed from the pre-sleep state, and `wake_in_days: 1` returned a sleep advisory without simulating a day.
 
 ## Stages
 

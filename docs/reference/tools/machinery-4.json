@@ -1,53 +1,367 @@
 [
   {
-    "name": "clean_implement",
-    "description": "Paid cleanout for a tillage/planter implement. Stamps lastCleanoutDay so wear/fuel/emergence settlement reads a clean implement; refusal and contamination persist until this paid action clears them.",
+    "name": "cancel_contractor_booking",
+    "description": "Cancel a locked contractor booking; collects the documented 25% cancellation penalty on the locked cost.",
     "domain": "machinery",
-    "action": "clean_implement",
+    "action": "cancel_booking",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "clean_implementInput",
-      "description": "Paid cleanout for a tillage/planter implement. Stamps lastCleanoutDay so wear/fuel/emergence settlement reads a clean implement; refusal and contamination persist until this paid action clears them.",
+      "title": "cancel_contractor_bookingInput",
+      "description": "Cancel a locked contractor booking; collects the documented 25% cancellation penalty on the locked cost.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "age_days": {
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "booking_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cancelFeeCents": {
           "type": "number"
         },
-        "appealDay": {
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
           "type": "number"
         },
-        "applicationDay": {
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
           "type": "number"
         },
-        "clear_deficiencies": {
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "cancel_contractor_bookingOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
           "type": "boolean"
         },
-        "dayLengthHours": {
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
           "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "lay_up_machine",
+    "description": "Fog and store one machine for the winter. Posts the storage-prep cost and stamps laidUp for this crop year so overnight cold-soak cannot damage it; for a sprayer the storage seam also records a drained tank and segregated chemicals (sprayerLayUp), and the existing laid-up gate blocks spraying for that year.",
+    "domain": "machinery",
+    "action": "lay_up_machine",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "lay_up_machineInput",
+      "description": "Fog and store one machine for the winter. Posts the storage-prep cost and stamps laidUp for this crop year so overnight cold-soak cannot damage it; for a sprayer the storage seam also records a drained tank and segregated chemicals (sprayerLayUp), and the existing laid-up gate blocks spraying for that year.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days": {
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structureId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "structure_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "lay_up_machineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
           "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "unlay_machine",
+    "description": "Bring a laid-up machine back into service without a second storage charge. Clears the laidUp stamp and its year for this machine only, so a winter roll order can be dispatched again; a machine that is not laid up is refused.",
+    "domain": "machinery",
+    "action": "unlay_machine",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "unlay_machineInput",
+      "description": "Bring a laid-up machine back into service without a second storage charge. Clears the laidUp stamp and its year for this machine only, so a winter roll order can be dispatched again; a machine that is not laid up is refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "unlay_machineOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
         },
-        "daysSinceFec": {
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
           "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "draw_machine_from_layup",
+    "description": "Draw a laid-up machine back out of covered storage without a second storage charge. Clears laidUp, its year stamps and the shed reference; condition and resale are untouched.",
+    "domain": "machinery",
+    "action": "draw_machine_from_layup",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "draw_machine_from_layupInput",
+      "description": "Draw a laid-up machine back out of covered storage without a second storage charge. Clears laidUp, its year stamps and the shed reference; condition and resale are untouched.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "machineId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "days_bred": {
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "draw_machine_from_layupOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
           "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "refuel",
+    "description": "Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts; pass drainFirst: true to dispose of an existing summer tank and refill with winter grade.",
+    "domain": "machinery",
+    "action": "refuel",
+    "phase": "M/A/E",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "refuelInput",
+      "description": "Refuel a machine from the 2,000 L yard tank (next-morning delivery when the yard runs short) or the elevator pump at a premium. Yard deliveries earn bulk tiers (2% from 500 L, 5% from 1,000 L). Winter grade protects cold starts; pass drainFirst: true to dispose of an existing summer tank and refill with winter grade.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
         },
         "deliveryDay": {
           "type": "number"
@@ -58,92 +372,126 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 365
-          }
+          },
+          "maxItems": 256
         },
-        "drydownRatePctPerDay": {
+        "delivery_slot": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "drainFirst": {
+          "type": "boolean"
+        },
+        "enforceDelivery": {
+          "type": "boolean"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
           "type": "number"
         },
-        "dueDay": {
-          "type": "number"
+        "grade": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "fuelCents": {
-          "type": "number"
-        },
-        "fuelLitresPerBu": {
-          "type": "number"
-        },
-        "horizonDays": {
-          "type": "number"
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "implement_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "logged_actions": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "loss_day": {
+        "limit": {
           "type": "number"
         },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
+        "litres": {
           "type": "number"
         },
-        "planting_day": {
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premiumChannel": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rainNextTicks": {
           "type": "number"
         },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "standstill_days": {
-          "type": "number"
+        "source": {
+          "type": "string",
+          "maxLength": 65536
         },
         "startDay": {
           "type": "number"
         },
-        "toDay": {
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "tankTempC": {
           "type": "number"
         },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
+        "to_day": {
           "type": "number"
         },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "wearCents": {
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "year_index": {
           "type": "number"
         },
-        "windowDays": {
-          "type": "number"
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "dry_run": {
           "type": "boolean",
@@ -152,7 +500,7 @@
       }
     },
     "outputSchema": {
-      "title": "clean_implementOutput",
+      "title": "refuelOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -176,179 +524,410 @@
     }
   },
   {
-    "name": "unload_grain",
-    "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
+    "name": "manage_shop",
+    "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete or cancel it after downtime, upgrade bounded bay capacity, or read shop status.",
     "domain": "machinery",
-    "action": "unload_grain",
+    "action": "manage_shop",
     "phase": "M/A/E",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "unload_grainInput",
-      "description": "Move grain from a combine tank into a bushel bin: binds the graded harvest lots still onboard to the named structure, subject to the bin free capacity, and clears the tank-full gate. An optional bushels argument moves only that amount, splitting the boundary lot so the tank and the bin stay in balance.",
-      "type": "object",
+      "title": "manage_shopInput",
+      "description": "Farm shop: list maintenance due, buy parts with lead time, open a parts-and-bay-gated repair job, complete or cancel it after downtime, upgrade bounded bay capacity, or read shop status.",
       "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "action"
+      ],
       "properties": {
         "action": {
-          "type": "string"
+          "description": "Shop action to run.",
+          "anyOf": [
+            {
+              "const": "due",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "order",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "open",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "complete",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "cancel",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "upgrade",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "status",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
         },
-        "advisoryOnly": {
+        "partId": {
+          "description": "Published shop part id.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "part_id": {
+          "description": "Alias for partId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "minimum": 1,
+          "description": "Whole units to buy (default 1).",
+          "type": "integer"
+        },
+        "machineId": {
+          "description": "Machine to open a job on.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "description": "Alias for machineId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "jobId": {
+          "description": "Shop job id to complete or cancel.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "job_id": {
+          "description": "Alias for jobId.",
+          "type": "string",
+          "maxLength": 65536
+        },
+        "kind": {
+          "description": "Job kind for open (default repair).",
+          "anyOf": [
+            {
+              "const": "repair",
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "const": "service",
+              "type": "string",
+              "maxLength": 65536
+            }
+          ]
+        },
+        "hours": {
+          "minimum": 1,
+          "description": "Extra bay hours to add on upgrade.",
+          "type": "integer"
+        },
+        "express": {
+          "description": "Express job: +50% cost and one day faster.",
           "type": "boolean"
-        },
-        "allowCapacityRegression": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "amountCents": {
-          "type": "number"
-        },
-        "animal_unit_capacity": {
-          "type": "number"
-        },
-        "bin_id": {
-          "type": "string"
-        },
-        "bushels": {
-          "type": "number"
-        },
-        "capacityBuPerHour": {
-          "type": "number"
-        },
-        "clear_deficiencies": {
-          "type": "boolean"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "grainKg": {
-          "type": "number"
-        },
-        "grainLotId": {
-          "type": "string"
-        },
-        "grainTemperatureC": {
-          "type": "number"
-        },
-        "inventoryLotId": {
-          "type": "string"
-        },
-        "lot_id": {
-          "type": "string"
-        },
-        "mineralLotId": {
-          "type": "string"
-        },
-        "nightMove": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "proteinLotId": {
-          "type": "string"
-        },
-        "seed_lot_id": {
-          "type": "string"
-        },
-        "sourceLotId": {
-          "type": "string"
-        },
-        "structure_id": {
-          "type": "string"
-        },
-        "tankTempC": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "unitStructure": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "verb": {
-          "type": "string"
         },
         "dry_run": {
           "type": "boolean",
           "description": "When true, preview the invocation against isolated state without mutating the farm."
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "unload_grainOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
         }
       },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "get_contractor_market",
-    "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.",
-    "domain": "machinery",
-    "action": "get_contractor_market",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "get_contractor_marketInput",
-      "description": "Read the published regional contractor market: eight weeks of crew-day capacity, quoted rates in cents per acre (quotedRateCents/quotedRateCentsPerAcre), reputation- and booking-adjusted remaining capacity, and the next week with room for every service. Does not book or spend cash.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
+      "allOf": [
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "order"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "order"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "partId"
+                    ],
+                    "properties": {
+                      "partId": {
+                        "description": "Published shop part id.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "part_id"
+                    ],
+                    "properties": {
+                      "part_id": {
+                        "description": "Alias for partId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         },
-        "rate_card_id": {
-          "type": "string"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "open"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "open"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "machineId"
+                    ],
+                    "properties": {
+                      "machineId": {
+                        "description": "Machine to open a job on.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "machine_id"
+                    ],
+                    "properties": {
+                      "machine_id": {
+                        "description": "Alias for machineId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "partId"
+                    ],
+                    "properties": {
+                      "partId": {
+                        "description": "Published shop part id.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "part_id"
+                    ],
+                    "properties": {
+                      "part_id": {
+                        "description": "Alias for partId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
           }
         },
-        "zone_id": {
-          "type": "string"
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "complete"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "complete"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "cancel"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "cancel"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "jobId"
+                    ],
+                    "properties": {
+                      "jobId": {
+                        "description": "Shop job id to complete or cancel.",
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "job_id"
+                    ],
+                    "properties": {
+                      "job_id": {
+                        "description": "Alias for jobId.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         },
-        "dry_run": {
-          "type": "boolean",
-          "description": "When true, preview the invocation against isolated state without mutating the farm."
+        {
+          "if": {
+            "anyOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "action"
+                    ],
+                    "properties": {
+                      "action": {
+                        "const": "upgrade"
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "verb"
+                    ],
+                    "properties": {
+                      "verb": {
+                        "const": "upgrade"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          "then": {
+            "allOf": [
+              {
+                "anyOf": [
+                  {
+                    "required": [
+                      "hours"
+                    ],
+                    "properties": {
+                      "hours": {
+                        "minimum": 1,
+                        "description": "Extra bay hours to add on upgrade.",
+                        "type": "integer"
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
         }
-      }
+      ]
     },
     "outputSchema": {
-      "title": "get_contractor_marketOutput",
+      "title": "manage_shopOutput",
       "type": "object",
       "properties": {
         "ok": {

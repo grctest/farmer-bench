@@ -211,7 +211,7 @@ describe('market notices are stable, bounded and deduped', () => {
     const state = await base();
     const optedIn: FarmState = {
       ...enableMarketRhythm(state),
-      clock: { ...state.clock, day: 250 },
+      clock: { ...state.clock, day: 300 },
     };
     const applied = advanceMarketRhythmNight(optedIn, optedIn.clock, SEED);
     const reports = applied.notices.filter(

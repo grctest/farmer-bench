@@ -57,3 +57,50 @@ economics and season-long notice accumulation are therefore **not**
 runtime-probed in this pass; sealed-state coverage was verified through order
 completion over multiple ticks.
 
+
+## Post-fix verification (2026-12-31)
+
+All original audit evidence above is preserved. This section records the
+commands run after implementing findings H1–L5.
+
+### Targeted tests
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/coverage-run-cap.test.ts tests/unit/engine/work-orders-zones.test.ts` | **32 pass, 0 fail** |
+| `bun test tests/unit/engine/coverage-mask-note.test.ts tests/unit/engine/enh-slice-19.test.ts` | **16 pass, 0 fail** |
+| `bun test src/_astro/tests/coverage-receipt.test.ts` | **9 pass, 0 fail** |
+| `bun test tests/unit/w1-run-config-detail.test.ts tests/unit/consequence-single-mode-determinism.test.ts` | **11 pass, 0 fail** |
+| `bun test src/_elysia/app/tests/observation.test.ts` | 49 pass, 2 fail — both failures are unrelated pre-existing projections (`market, flower and forage projections` and `activity and logistics...`); the `coverageCaps` assertion passed |
+
+### Static checks (scoped)
+
+| Command | Result |
+|---|---|
+| `bunx biome check <touched files>` | **0 errors**; 19 pre-existing `noShadow` warnings |
+| `lat check` | 293 pre-existing errors across the repo; the grepped edited sections (`scheduler.md`, `spatial-internals.md`) show only pre-existing broken links with no new errors from the added links |
+
+### Probes (fixed seed `1`)
+
+| Command | Result |
+|---|---|
+| `bun run probes/probe-01-caps-boundaries.seed1.ts` | `cellM 10` now emits **no notes** (`maskDetail: full`); `cellM 1` emits a cap-named `cell-cap` note and `coverageNote`; cell boundary unchanged |
+| `bun run probes/probe-05-post-fix-lifecycle.seed1.ts` | new fresh probe: scheduler terminal order shows `maskDetail: cell-cap`, `dirtyChunks: null`, 1 deduped fallback notice, `get_work_orders` `coverageNote {cell-cap, 100000}`, `coverageRuns: 2`, `coverageInvariants: pass`; polygon run-cap order shows `maskDetail: run-cap`, `doneRuns: 1`, `run-cap 512 exceeded (1661 runs)` |
+| `bun run probes/probe-02-dispatcher-cap-order.seed1.ts` | Dispatcher booking now honors explicit `cellM`; activation stopped at an unrelated `MACHINE_OUT_OF_SERVICE` gate in the shared tree (repair keeps `outOfService` until `readyTick`, outside this lens) |
+| `bun run probes/probe-04-mid-order-observation.seed1.ts` | Same unrelated `MACHINE_OUT_OF_SERVICE` activation gate; no coverage regression |
+
+### Evidence class for the fix
+
+- `source-verified`: `src/farmbench/engine/scheduler/work-orders.ts`
+  (`WORK_ORDER_MASK_QUANTIZATION_NOTE`, `coverageGeometryForOrder`,
+  `advanceWorkOrder`, `workOrderCoverageNote`),
+  `src/farmbench/engine/scheduler/index.ts` (`runScheduler`),
+  `src/farmbench/engine/spatial/coverage.ts` (`clipMaskToPolygon`),
+  `src/farmbench/tools/registry-work-order-zones.ts`
+  (`cellMValidationError`, `coveragePolygonFromInput`, `planForZoneRequest`),
+  `src/farmbench/tools/registry-work-orders.ts` (`createOperationWorkOrder`),
+  `src/farmbench/tools/registry/observe.ts` (`get_work_orders`),
+  `src/farmbench/tools/registry/grid.ts` (`get_grid_status`).
+- `runtime-probed`: `probes/probe-01-caps-boundaries.seed1.ts`,
+  `probes/probe-05-post-fix-lifecycle.seed1.ts`.
+- `runtime-probed (test)`: `tests/unit/engine/coverage-run-cap.test.ts`.

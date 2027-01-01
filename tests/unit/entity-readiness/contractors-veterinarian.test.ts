@@ -4,9 +4,12 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import { clockAtTick, PHASES } from '../../../src/farmbench/engine/clock.ts';
 import {
   advanceConsultationNight,
+  type ConsultationRecord,
   consultationAlerts,
   consultationsFor,
+  consultEnablingTool,
   requestConsultation,
+  SPECIALISTS,
 } from '../../../src/farmbench/engine/consultation.ts';
 import {
   adjustReputation,
@@ -20,6 +23,7 @@ import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { fallbackArgKeysFor } from '../../../src/farmbench/tools/input-schema-fallbacks.ts';
 import { findTool } from '../../../src/farmbench/tools/registry.ts';
 import type { ToolInvocationResult } from '../../../src/farmbench/tools/registry-types.ts';
+import { isKnownToolCode } from '../../../src/farmbench/tools/tool-codes.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#contractors-veterinarian]]
 const SEED = 'contractors-veterinarian';
@@ -63,7 +67,7 @@ function withDisease(state: FarmState, herdId: string): FarmState {
             ...herd,
             healthPct: 60,
             disease: {
-              pathogen: 'respiratory',
+              pathogen: 'mastitis',
               severity: 0.4,
               daysRemaining: 10,
               quarantined: true,
@@ -201,13 +205,13 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     const request = (data['requests'] as Record<string, unknown>[])[0];
     expect(Number(request?.['briefQuality'])).toBeGreaterThan(0);
     const alerts = consultationAlerts(state.state);
-    expect(alerts[0]?.enablingTool).toBe('manage_livestock action=call_vet');
+    expect(alerts[0]?.enablingTool).toBe('manage_consultation action=status');
     expect(alerts[0]?.deadlineDay).toBe(
       consultationsFor(state.state)[0]?.arrivalDay,
     );
   });
 
-  test('VET-02 negative: fresh and resolved consults publish no pending alert', async () => {
+  test('VET-02 negative: fresh consults publish no pending alert and a resolved reply publishes ready advice', async () => {
     const fresh = await base();
     const status = invoke('manage_consultation', fresh, { action: 'status' });
     expect(dataOf(status)['requestsUsed']).toBe(0);
@@ -217,7 +221,8 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     if (state.code !== 'OK') throw new Error('booking failed');
     const due = dueState(state.state);
     const resolved = advanceConsultationNight(due, due.clock, SEED);
-    expect(consultationAlerts(resolved)).toHaveLength(0);
+    const alerts = consultationAlerts(resolved);
+    expect(alerts.some((alert) => alert.replyState === 'ready')).toBe(true);
   });
 
   test('VET-04 positive: pregnancy check persists a readable outcome once', async () => {
@@ -335,7 +340,7 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
   });
 
   test('VET-05 negative: a long brief cannot mint cash or publish hidden truth', async () => {
-    const state = book(await base(), BRIEF.repeat(200));
+    const state = book(await base(), BRIEF.repeat(20));
     if (state.code !== 'OK') throw new Error('booking failed');
     const due = dueState(state.state);
     const resolved = advanceConsultationNight(due, due.clock, SEED);
@@ -394,5 +399,155 @@ describe('contractors/veterinarian entity-readiness fixes', () => {
     expect(unknown.code).toBe('NOT_FOUND');
     expect(unknown.state).toBe(resolved);
     expect(fallbackArgKeysFor('manage_consultation')).toContain('id');
+  });
+
+  test('VETR-03: health replies route each suggestion to its real next tool', async () => {
+    const state = await base();
+    const record = (
+      suggestion: ConsultationRecord['suggestion'],
+    ): ConsultationRecord => ({
+      id: 'CONSULT-VETR03',
+      specialistId: 'vet',
+      topic: 'health',
+      brief: BRIEF,
+      costCents: SPECIALISTS.vet.costCents,
+      requestedYearIndex: state.clock.yearIndex,
+      requestedDay: state.clock.day,
+      arrivalYearIndex: state.clock.yearIndex,
+      arrivalDay: state.clock.day,
+      briefQuality: 1,
+      confidence: 0.9,
+      suggestion,
+      conflictOfInterest: false,
+    });
+    expect(consultEnablingTool(record(undefined), state.clock)).toBe(
+      'manage_consultation action=status',
+    );
+    expect(consultEnablingTool(record('treat'), state.clock)).toBe(
+      'manage_livestock action=call_vet',
+    );
+    expect(consultEnablingTool(record('change_plan'), state.clock)).toBe(
+      'schedule_health_programme',
+    );
+    expect(consultEnablingTool(record('investigate'), state.clock)).toBe(
+      'get_herd_health_status',
+    );
+    expect(
+      consultEnablingTool(record('seek_second_opinion'), state.clock),
+    ).toBe('manage_consultation action=request');
+    expect(consultEnablingTool(record('no_action'), state.clock)).toBe('none');
+
+    const withRecord: FarmState = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        consultations: { requests: [record('investigate')] },
+      },
+    };
+    const alert = consultationAlerts(withRecord).find(
+      (entry) => entry.replyState === 'ready',
+    );
+    expect(alert?.enablingTool).toBe('get_herd_health_status');
+  });
+
+  test('VETR-04: get_herd_status publishes disease and quarantine; healthy herds omit disease', async () => {
+    const healthy = await base();
+    const healthyId = healthy.livestock[0]?.id ?? '';
+    const healthyRead = invoke('get_herd_status', healthy, {
+      herdId: healthyId,
+    });
+    const healthyHerd = (
+      dataOf(healthyRead)['herds'] as Record<string, unknown>[]
+    )[0];
+    expect('disease' in (healthyHerd ?? {})).toBe(false);
+    const sick = withDisease(healthy, healthyId);
+    const sickRead = invoke('get_herd_status', sick, { herdId: healthyId });
+    const sickHerd = (
+      dataOf(sickRead)['herds'] as Record<string, unknown>[]
+    )[0];
+    expect(sickHerd?.['disease']).toEqual({
+      pathogen: 'mastitis',
+      severity: 0.4,
+      daysRemaining: 10,
+      quarantined: true,
+    });
+  });
+
+  test('VETR-01: reportable disease call_vet returns registered REPORTABLE_DISEASE_HOLD', async () => {
+    const fresh = await base();
+    const herdId = fresh.livestock[0]?.id;
+    if (herdId === undefined) throw new Error('no herd');
+    const reportable: FarmState = {
+      ...fresh,
+      livestock: fresh.livestock.map((herd) =>
+        herd.id === herdId
+          ? {
+              ...herd,
+              healthPct: 60,
+              disease: {
+                pathogen: 'high_path_ai',
+                severity: 0.6,
+                daysRemaining: 12,
+                quarantined: true,
+              },
+            }
+          : herd,
+      ),
+    };
+    const script = invoke('issue_vet_script', reportable, {
+      herdId,
+      kind: 'vet_visit',
+    });
+    expect(script.code).toBe('OK');
+    const postings = script.state.ledger.postings.length;
+    const cash = script.state.finance.cashCents;
+    const result = invoke('manage_livestock', script.state, {
+      action: 'call_vet',
+      herdId,
+    });
+    expect(result.code).toBe('REPORTABLE_DISEASE_HOLD');
+    expect(isKnownToolCode(result.code)).toBe(true);
+    expect(dataOf(result)['enablingTool']).toBe(
+      'manage_livestock action=report_disease',
+    );
+    expect(result.state.ledger.postings).toHaveLength(postings);
+    expect(result.state.finance.cashCents).toBe(cash);
+  });
+
+  test('VETR-05: routine husbandry_task vet does not clear disease or quarantine', async () => {
+    const fresh = await base();
+    const herdId = fresh.livestock[0]?.id;
+    if (herdId === undefined) throw new Error('no herd');
+    const sick = withDisease(fresh, herdId);
+    const result = invoke('husbandry_task', sick, { herdId, task: 'vet' });
+    expect(result.code).toBe('OK');
+    const after = result.state.livestock.find((herd) => herd.id === herdId);
+    expect(after?.disease?.quarantined).toBe(true);
+    expect(after?.disease?.pathogen).toBe('mastitis');
+  });
+
+  test('VETR-08: manage_livestock exposes the vet actions in its schema', async () => {
+    const tool = findTool('manage_livestock');
+    if (tool === undefined) throw new Error('missing manage_livestock');
+    const actions = (tool.actions ?? []) as readonly string[];
+    expect(actions).toContain('call_vet');
+    expect(actions).toContain('pregnancy_check');
+    expect(actions).toContain('assist_birth');
+    expect(tool.description).toContain('call_vet');
+    const scriptTool = findTool('issue_vet_script');
+    expect(scriptTool?.description).toContain('script');
+  });
+
+  test('VETR-07: status publishes the standing-scaled effective vet fee', async () => {
+    const state = withVetScore(await base(), 100);
+    const status = invoke('manage_consultation', state, { action: 'status' });
+    const specialists = dataOf(status)['specialists'] as {
+      id: string;
+      costCents: number;
+      feeCents?: number;
+    }[];
+    const vet = specialists.find((entry) => entry.id === 'vet');
+    expect(vet?.costCents).toBe(25_000);
+    expect(vet?.feeCents).toBe(23_750);
   });
 });

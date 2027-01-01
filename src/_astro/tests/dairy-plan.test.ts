@@ -20,10 +20,10 @@ describe('tank band', () => {
     expect(tankBand(undefined)).toBe('no-reading');
     expect(tankBand(Number.NaN)).toBe('no-reading');
     expect(tankBand(0)).toBe('cool');
-    expect(tankBand(4.5)).toBe('cool');
-    expect(tankBand(4.6)).toBe('warm');
-    expect(tankBand(10)).toBe('warm');
-    expect(tankBand(10.1)).toBe('critical');
+    expect(tankBand(4)).toBe('cool');
+    expect(tankBand(4.5)).toBe('warm');
+    expect(tankBand(9)).toBe('warm');
+    expect(tankBand(10)).toBe('critical');
     expect(tankBand(22)).toBe('critical');
   });
 

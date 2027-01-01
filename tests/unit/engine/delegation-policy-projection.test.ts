@@ -4,7 +4,9 @@ import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
 import {
   advanceDelegationNight,
   delegationPolicyObservations,
+  nextNightPassClock,
   nightAutoVerify,
+  nightOverdue,
   ORG_OWNER_ID,
 } from '../../../src/farmbench/engine/delegation.ts';
 import type { WorkerState } from '../../../src/farmbench/engine/labor.ts';
@@ -127,5 +129,35 @@ describe('delegation policy projection', () => {
     expect(
       buildObservation(withLimit, { seed: SEED }).readiness.delegationPolicies,
     ).toEqual(rows);
+  });
+
+  test('a same-day critical ticket projects as pending for tonight', () => {
+    // Regression for F1: the Night pass sees the post-advance clock, so a
+    // ticket assigned today is overdue tonight even though `day === clock.day`.
+    const base = buildStartingState(catalog);
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, yearIndex: 0, day: 1 },
+      labour: { workers: [foreman('W-F')], wagesPayableCents: 0 },
+      taskAssignments: [criticalTask('TASK-TODAY', 'W-F')],
+    };
+    const rows = delegationPolicyObservations(state);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      managerId: 'W-F',
+      pendingCritical: 1,
+      projectedFailsClosed: 1,
+    });
+    const todayTask = state.taskAssignments?.[0];
+    if (todayTask === undefined) throw new TypeError('task missing');
+    expect(nightOverdue(todayTask, nextNightPassClock(state.clock))).toBe(true);
+    // The Night pass (post-advance clock day 2) fails the same ticket.
+    const settled = advanceDelegationNight({
+      ...state,
+      clock: { ...state.clock, day: 2 },
+    });
+    expect(settled.taskAssignments?.[0]?.status).toBe('failed');
+    // Once settled it drops out of the projection.
+    expect(delegationPolicyObservations(settled)[0]?.pendingCritical).toBe(0);
   });
 });

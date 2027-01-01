@@ -79,11 +79,11 @@ Write results to `prompt_results/entity-readiness/certifications/grass-fed/` und
 
 ## Current implementation notes (post-remediation)
 
-New/renamed symbols: `src/farmbench/engine/certifications.ts#certificationRecordsComplete` is now called by `src/farmbench/engine/observe-views.ts#salesView`; `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` and `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` are newly exported practice predicates; `src/farmbench/engine/reputation.ts#regulatorStandingView` is live in observation views.
+New/renamed symbols: `src/farmbench/engine/certifications.ts#certificationRecordsComplete` is now called by `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`; `src/farmbench/engine/certifications.ts#certificationLowDriftTicketRecorded`, `src/farmbench/engine/certifications.ts#certificationHabitatWorkRecorded` and `src/farmbench/engine/certifications.ts#POLLINATOR_LOW_DRIFT_MIN_BUFFER_M` are newly exported practice predicates; `src/farmbench/engine/reputation.ts#regulatorStandingView` is live in observation views.
 Changed files: `src/farmbench/engine/certifications.ts`, `src/farmbench/engine/observe-views.ts`, `src/farmbench/engine/reputation.ts`, `src/farmbench/tools/registry/certification.ts`, `src/farmbench/engine/finance/lending-night.ts`.
 Resolved (verified in current source; do not re-report as open):
-- CER-01 (High, bare observation counter contradicts the sale gate) is resolved: `salesView` now derives `recordsComplete` and the enabling tool from `certificationRecordsComplete`.
+- CER-01 (High, bare observation counter contradicts the sale gate) is resolved: `buildSalesObservationSlices` now derives `recordsComplete` and the enabling tool from `certificationRecordsComplete`.
 - CER-05 (evidence-free record call increments the counter) is resolved: `log_certification_record` returns `VALIDATION_ERROR` unless field/herd, kind, day and yearIndex evidence is present and corroborated.
 - CER-04/CER-06 (missing program surface, shadow transitional definition) are resolved; nightly audit and suspension are live, not advisory.
 
-Remaining caveat: CER-11 is resolved - the catalog row now has `transition_years: 0`, so the 10% premium is in-year reachable; CER-02 (acreage-over-sale-units proration) remains Medium and certified applications still never expire or renew. No runtime probe.
+Remaining caveat: CER-11 is resolved - the catalog row now has `transition_years: 0`, so the 10% premium is in-year reachable; certified applications now carry an `expiresAt` one crop year out and can be renewed after expiry. No runtime probe.

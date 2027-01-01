@@ -1,6 +1,10 @@
 /** Paused-order carryover: paused work orders resume with accrued costs and contractor rebooking. */
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
+import { advanceFinancialLifecycles } from '../../../src/farmbench/engine/financial-lifecycle.ts';
+import { createMachinerySystem } from '../../../src/farmbench/engine/machinery-system.ts';
+import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import {
   AUTO_CANCEL_PAUSED_DAYS,
@@ -11,26 +15,36 @@ import {
   isStale,
   MACHINE_HOLD_DAYS,
   nightlyOperatorRelease,
+  OVERDUE_AUTO_CANCEL_DAYS,
+  overdueDays,
   parseResumeConditions,
   pausedDays,
   predictedClearTick,
+  RESUME_CANCELLATION_FEE_CENTS,
   reassignStaleMachine,
   recordIdlePausedHours,
   recordPriorityOverride,
   recordResume,
+  recordResumeCancel,
   releaseStaleMachine,
   reorderWorkOrder,
   resumeConditionsMet,
+  resumeWindowOpen,
   setResumeConditions,
   sortPausedOrdersForResume,
 } from '../../../src/farmbench/engine/scheduler/carry-over.ts';
+import { createSchedulerSystem } from '../../../src/farmbench/engine/scheduler/index.ts';
 import {
+  absoluteDueDay,
   activateWorkOrder,
   createWorkOrder,
+  isOverdue,
+  normaliseLegacyWorkOrderYears,
   pauseWorkOrder,
   reserveWorkOrder,
   type WorkOrderState,
 } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 
 /** Order. */
 function order(
@@ -151,7 +165,7 @@ describe('paused-order carry-over', () => {
       action: 'cancel',
       code: 'WEATHER_WINDOW_CLOSED',
       reason: `paused ${AUTO_CANCEL_PAUSED_DAYS + 1} days, past the ${AUTO_CANCEL_PAUSED_DAYS}-day cap`,
-      sunkCostCents: 0,
+      sunkCostCents: RESUME_CANCELLATION_FEE_CENTS,
     });
 
     const windowClosed = autoResumeDecision(pausedOrder, {
@@ -162,7 +176,7 @@ describe('paused-order carry-over', () => {
     expect(windowClosed.action).toBe('cancel');
     if (windowClosed.action === 'cancel') {
       expect(windowClosed.code).toBe('WEATHER_WINDOW_CLOSED');
-      expect(windowClosed.sunkCostCents).toBe(0);
+      expect(windowClosed.sunkCostCents).toBe(RESUME_CANCELLATION_FEE_CENTS);
     }
 
     expect(() =>
@@ -253,7 +267,7 @@ describe('paused-order carry-over', () => {
     });
     expect(held).toEqual({
       action: 'hold',
-      code: 'FIELD_NOT_TRAFFICABLE',
+      code: 'RESUME_CONDITIONS_UNMET',
       reason: 'resume conditions are not met',
     });
 
@@ -358,14 +372,18 @@ describe('paused-order carry-over', () => {
     expect(() => recordIdlePausedHours(telemetry, -1)).toThrow(
       'idle hours must be finite and non-negative',
     );
+
+    telemetry = recordResumeCancel(telemetry, { stalePaused: true });
+    expect(telemetry.cancelCount).toBe(1);
+    expect(telemetry.stalePausedCancels).toBe(1);
+    telemetry = recordResumeCancel(telemetry);
+    expect(telemetry.cancelCount).toBe(2);
+    expect(telemetry.stalePausedCancels).toBe(1);
   });
 
   test('the reorder tool reports the resulting resume queue', async () => {
     const { findTool } = await import(
       '../../../src/farmbench/tools/registry.ts'
-    );
-    const { createRun } = await import(
-      '../../../src/farmbench/engine/facade.ts'
     );
     const tool = findTool('reorder_work_order');
     expect(tool).toBeDefined();
@@ -425,6 +443,532 @@ describe('paused-order carry-over', () => {
     expect(() =>
       reassignStaleMachine(order('active-x'), 'M-fresh', 30),
     ).toThrow(/cannot reassign/);
+  });
+
+  test('an unanchored due year falls back to the current crop year', () => {
+    const unanchored: WorkOrderState = {
+      ...order('due-year'),
+      dueDay: 20,
+    };
+    // Year 1 day 5 is not overdue when the missing year resolves to year 1.
+    expect(isOverdue(unanchored, 5, 1)).toBe(false);
+    expect(overdueDays(unanchored, 5, 1)).toBe(0);
+    expect(resumeWindowOpen(unanchored, 5, 1)).toBe(true);
+    expect(absoluteDueDay(unanchored, 1)).toBe(365 + 19);
+    // Past the due day in the same year, the overdue count is small.
+    expect(overdueDays(unanchored, 25, 1)).toBe(5);
+    // Legacy 2-arg behaviour is unchanged.
+    expect(overdueDays(unanchored, 25)).toBe(5);
+  });
+
+  test('paused TTL ages by absolute run days across the year boundary', () => {
+    const pausedAtYearEnd = paused('boundary-ttl', 'weather', 360);
+    // Year 0 day 360 to year 1 day 2 is 7 absolute run days.
+    expect(pausedDays(pausedAtYearEnd, 2, 1)).toBe(7);
+    expect(isStale(pausedAtYearEnd, 2, 1)).toBe(true);
+    const released = releaseStaleMachine(pausedAtYearEnd, 2, 1);
+    expect(released.machineId).toBeNull();
+    expect(released.stale).toBe(true);
+    expect(
+      autoResumeDecision(pausedAtYearEnd, {
+        currentDay: 2,
+        currentYearIndex: 1,
+        windowOpen: true,
+        operatorAvailable: true,
+      }).action,
+    ).toBe('resume');
+    // Year 1 day 16 is exactly 21 absolute paused days: cancel, not reset.
+    expect(pausedDays(pausedAtYearEnd, 16, 1)).toBe(21);
+    const expired = autoResumeDecision(pausedAtYearEnd, {
+      currentDay: 16,
+      currentYearIndex: 1,
+      windowOpen: true,
+      operatorAvailable: true,
+    });
+    expect(expired.action).toBe('cancel');
+    if (expired.action !== 'cancel') throw new Error('expected cancel');
+    expect(expired.code).toBe('WEATHER_WINDOW_CLOSED');
+  });
+
+  test('a legacy paused order without pausedYearIndex keeps its TTL across the boundary', () => {
+    const legacy: WorkOrderState = {
+      ...paused('legacy-ttl', 'weather', 360),
+      pausedYearIndex: null,
+    };
+    // The pre-year-index convention is crop year 0, so the order is 7 days
+    // paused at year 1 day 2 instead of restarting the 21-day TTL.
+    expect(pausedDays(legacy, 2, 1)).toBe(7);
+    expect(pausedDays(legacy, 16, 1)).toBe(21);
+    expect(isStale(legacy, 2, 1)).toBe(true);
+    const [normalised] = normaliseLegacyWorkOrderYears([legacy]);
+    expect(normalised?.pausedYearIndex).toBe(0);
+    const expired = autoResumeDecision(normalised as WorkOrderState, {
+      currentDay: 16,
+      currentYearIndex: 1,
+      windowOpen: true,
+      operatorAvailable: true,
+    });
+    expect(expired.action).toBe('cancel');
+  });
+
+  test('session load stamps the legacy crop-year convention on paused orders', async () => {
+    const run = await createRun({ seed: 'boundary-legacy-load' });
+    const legacy: WorkOrderState = {
+      ...paused('legacy-load', 'weather', 360),
+      pausedYearIndex: null,
+    };
+    run.state = {
+      ...run.state,
+      workOrders: [legacy],
+      clock: {
+        ...run.state.clock,
+        yearIndex: 1,
+        day: 2,
+        phase: 'morning',
+      },
+    };
+    const { createSession } = await import(
+      '../../../src/farmbench/runner/dispatcher.ts'
+    );
+    const session = createSession(run);
+    const loaded = session.run.state.workOrders.find(
+      (candidate) => candidate.id === legacy.id,
+    );
+    expect(loaded?.pausedYearIndex).toBe(0);
+    expect(pausedDays(loaded as WorkOrderState, 2, 1)).toBe(7);
+  });
+
+  test('calendar-keyed option lifecycles settle after the year boundary', async () => {
+    const run = await createRun({ seed: 'boundary-lifecycle' });
+    const withOption: FarmState = {
+      ...run.state,
+      options: {
+        ...(run.state.options ?? {}),
+        positions: [
+          {
+            id: 'OPT-BOUNDARY',
+            underlyingCropId: 'corn',
+            kind: 'call',
+            side: 'long',
+            quantity: 1,
+            unit: 'bu',
+            strikeCentsPerUnit: 1_000_000,
+            premiumCentsPerUnit: 20,
+            openedYearIndex: 0,
+            openedDay: 360,
+            expiresYearIndex: 1,
+            expiresDay: 5,
+            status: 'open',
+          },
+        ],
+      },
+    };
+    const beforeExpiry = advanceFinancialLifecycles(withOption, {
+      ...run.state.clock,
+      yearIndex: 1,
+      day: 4,
+      phase: 'night',
+    });
+    expect(beforeExpiry.settledOptionIds).toEqual([]);
+    expect(beforeExpiry.state.options?.positions?.[0]?.status).toBe('open');
+    const atExpiry = advanceFinancialLifecycles(withOption, {
+      ...run.state.clock,
+      yearIndex: 1,
+      day: 5,
+      phase: 'night',
+    });
+    expect(atExpiry.settledOptionIds).toEqual(['OPT-BOUNDARY']);
+    expect(atExpiry.state.options?.positions?.[0]?.status).toBe('expired');
+  });
+});
+
+/** Seed-1 order fixture holding the grain truck for scheduler/machinery ticks. */
+function seedOrder(overrides: Partial<WorkOrderState> = {}): WorkOrderState {
+  return {
+    id: 'WO-SEED',
+    operation: 'haul',
+    fieldId: 'F-001',
+    acres: 10,
+    enterpriseId: 'F-001',
+    domain: 'crop',
+    machineId: 'grain_truck_25t',
+    operatorId: 'W-owner',
+    priority: 0,
+    dueDay: null,
+    createdTick: 0,
+    status: 'paused_weather',
+    progressPct: 0,
+    totalDistanceKm: 0,
+    remainingDistanceKm: 0,
+    areaRateAcH: 10,
+    startedTick: 0,
+    pausedReason: 'rain',
+    pausedDay: 1,
+    pausedYearIndex: 0,
+    ...overrides,
+  } as WorkOrderState;
+}
+
+function clockAt(day: number, phase: 'morning' | 'night' = 'night') {
+  return {
+    yearIndex: 0,
+    day,
+    phase,
+    ticks: (day - 1) * 4 + (phase === 'night' ? 3 : 0),
+  };
+}
+
+// @lat: [[unit-engine#Engine unit tests#paused-order carry-over]]
+describe('carry-over gates enforced at every seam', () => {
+  test('repair completion re-validates and cancels an over-cap paused order', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state;
+    const state: FarmState = {
+      ...base,
+      workOrders: [
+        seedOrder({
+          id: 'WO-REPAIR',
+          status: 'paused_operator',
+          pausedReason: 'machine breakdown',
+          resumeConditions: { min_soil_temp: 50 },
+        }),
+      ],
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === 'grain_truck_25t'
+            ? {
+                ...machine,
+                outOfService: true,
+                readyTick: 116,
+                repairResumeWorkOrderIds: ['WO-REPAIR'],
+              }
+            : machine,
+        ),
+      },
+    };
+    const after = createMachinerySystem().run(state, {
+      seed: '1',
+      completedClock: clockAt(30, 'morning'),
+    });
+    const order = after.workOrders.find((entry) => entry.id === 'WO-REPAIR');
+    expect(order?.status).toBe('cancelled');
+  });
+
+  test('repair completion still resumes a healthy under-cap operator pause', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state;
+    const state: FarmState = {
+      ...base,
+      extendedSystems: {
+        ...base.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: 0,
+            day: 2,
+            smokeIndex: 0,
+            lightningWindow: false,
+            restartDelayHours: 0,
+          },
+        },
+      },
+      workOrders: [
+        seedOrder({
+          id: 'WO-REPAIR-OK',
+          status: 'paused_operator',
+          pausedReason: 'machine breakdown',
+        }),
+      ],
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === 'grain_truck_25t'
+            ? {
+                ...machine,
+                outOfService: true,
+                readyTick: 4,
+                repairResumeWorkOrderIds: ['WO-REPAIR-OK'],
+              }
+            : machine,
+        ),
+      },
+    };
+    const after = createMachinerySystem().run(state, {
+      seed: '1',
+      completedClock: clockAt(2, 'morning'),
+    });
+    const order = after.workOrders.find((entry) => entry.id === 'WO-REPAIR-OK');
+    expect(order?.status).toBe('active');
+  });
+
+  test('the night pass settles the published cancellation fee on stale and overdue cancels', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state;
+    const system = createSchedulerSystem({
+      resources: { crew: 1, machines: 1, trucks: 1 },
+    });
+    const stale: FarmState = {
+      ...base,
+      workOrders: [seedOrder({ id: 'WO-STALE', pausedDay: 1 })],
+      clock: clockAt(22),
+    };
+    const beforeCash = stale.finance.cashCents;
+    const afterStale = system.run(stale, {
+      seed: '1',
+      completedClock: stale.clock,
+    });
+    expect(
+      afterStale.workOrders.find((entry) => entry.id === 'WO-STALE')?.status,
+    ).toBe('cancelled');
+    expect(
+      afterStale.ledger.postings.some((posting) =>
+        posting.memo.includes('WO-STALE cancelled'),
+      ),
+    ).toBe(true);
+    expect(afterStale.finance.cashCents).toBe(
+      beforeCash - RESUME_CANCELLATION_FEE_CENTS,
+    );
+    expect(
+      afterStale.extendedSystems?.resumeTelemetry?.stalePausedCancels,
+    ).toBe(1);
+    expect(afterStale.extendedSystems?.resumeTelemetry?.cancelCount).toBe(1);
+
+    const overdue: FarmState = {
+      ...base,
+      workOrders: [
+        seedOrder({
+          id: 'WO-OVERDUE',
+          status: 'queued',
+          machineId: null,
+          operatorId: null,
+          pausedDay: null,
+          pausedYearIndex: null,
+          pausedReason: null,
+          dueDay: 1,
+          dueYearIndex: 0,
+        }),
+      ],
+      clock: clockAt(22),
+    };
+    const afterOverdue = system.run(overdue, {
+      seed: '1',
+      completedClock: overdue.clock,
+    });
+    expect(
+      afterOverdue.workOrders.find((entry) => entry.id === 'WO-OVERDUE')
+        ?.status,
+    ).toBe('cancelled');
+    expect(
+      afterOverdue.ledger.postings.some((posting) =>
+        posting.memo.includes('WO-OVERDUE cancelled'),
+      ),
+    ).toBe(true);
+    expect(afterOverdue.extendedSystems?.resumeTelemetry?.cancelCount).toBe(1);
+  });
+
+  test('the night resume plan honours the cached work-window gate', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state;
+    const state: FarmState = {
+      ...base,
+      workOrders: [seedOrder({ id: 'WO-LIGHTNING', pausedDay: 1 })],
+      extendedSystems: {
+        ...base.extendedSystems,
+        workWindow: {
+          today: {
+            yearIndex: 0,
+            day: 2,
+            smokeIndex: 0,
+            lightningWindow: true,
+            restartDelayHours: 0,
+          },
+        },
+      },
+      clock: clockAt(2),
+    };
+    const system = createSchedulerSystem({
+      resources: { crew: 1, machines: 1, trucks: 1 },
+    });
+    const after = system.run(state, {
+      seed: '1',
+      completedClock: state.clock,
+    });
+    expect(
+      after.workOrders.find((entry) => entry.id === 'WO-LIGHTNING')?.status,
+    ).toBe('paused_weather');
+  });
+
+  test('a closed window cancels before a work-window hold', () => {
+    const pausedOrder = paused('order', 'weather', 10);
+    const decision = autoResumeDecision(pausedOrder, {
+      currentDay: 11,
+      windowOpen: false,
+      operatorAvailable: true,
+      workWindow: {
+        code: 'LIGHTNING_WINDOW',
+        enablingTool: 'advance_one_day',
+        restartDelayHours: 2,
+      },
+    });
+    expect(decision.action).toBe('cancel');
+    if (decision.action !== 'cancel') throw new Error('expected cancel');
+    expect(decision.code).toBe('WEATHER_WINDOW_CLOSED');
+  });
+
+  test('carry-over observation exposes gates, hold countdown and overdue deadline', async () => {
+    const run = await createRun({ seed: '1' });
+    const base = run.state;
+    const state: FarmState = {
+      ...base,
+      workOrders: [
+        seedOrder({
+          id: 'WO-OBS',
+          pausedDay: 1,
+          resumeConditions: { min_soil_temp: 12 },
+          dueDay: 1,
+          dueYearIndex: 0,
+        }),
+      ],
+      clock: clockAt(6, 'morning'),
+    };
+    const observation = buildObservation(state);
+    const row = observation.carryover?.orders.find(
+      (entry) => entry.id === 'WO-OBS',
+    );
+    expect(row?.pausedDays).toBe(5);
+    expect(row?.machineHoldRemainingDays).toBe(1);
+    expect(row?.machineReleased).toBe(false);
+    expect(row?.resumeConditions).toEqual({ min_soil_temp: 12 });
+    // day 6 with dueDay 1 is 5 days overdue, leaving 16 of the 21-day horizon.
+    expect(row?.overdueDays).toBe(5);
+    expect(row?.daysUntilOverdueCancel).toBe(OVERDUE_AUTO_CANCEL_DAYS - 5);
+
+    const stale = buildObservation({
+      ...state,
+      clock: clockAt(7, 'morning'),
+    });
+    const staleRow = stale.carryover?.orders.find(
+      (entry) => entry.id === 'WO-OBS',
+    );
+    expect(staleRow?.pausedDays).toBe(6);
+    expect(staleRow?.machineHoldRemainingDays).toBe(0);
+    expect(staleRow?.machineReleased).toBe(true);
+  });
+
+  test('get_night_resume_plan reports an operator pause as held, matching the Night pass', async () => {
+    const run = await createRun({ seed: '1' });
+    const state: FarmState = {
+      ...run.state,
+      workOrders: [
+        seedOrder({
+          id: 'WO-OP',
+          status: 'paused_operator',
+          pausedReason: 'operator',
+          pausedDay: 1,
+        }),
+      ],
+      clock: clockAt(2, 'night'),
+    };
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const tool = findTool('get_night_resume_plan');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const result = tool.invoke(state, {}, {
+      seed: '1',
+    } as never);
+    const data = result.data as {
+      plan: readonly { decision: { action: string; code?: string } }[];
+      plannedResumes: number;
+    };
+    expect(data.plannedResumes).toBe(0);
+    expect(data.plan[0]?.decision.action).toBe('hold');
+    expect(data.plan[0]?.decision.code).toBe('WORK_ORDER_PAUSED');
+  });
+
+  test('work-order observation rows publish paused/overdue day counters', async () => {
+    const run = await createRun({ seed: '1' });
+    const state: FarmState = {
+      ...run.state,
+      workOrders: [
+        seedOrder({
+          id: 'WO-ROW',
+          status: 'paused_operator',
+          pausedReason: 'operator',
+          pausedDay: 1,
+          dueDay: 1,
+          dueYearIndex: 0,
+        }),
+      ],
+      clock: clockAt(6, 'morning'),
+    };
+    const observation = buildObservation(state);
+    const row = observation.workOrders.find((entry) => entry.id === 'WO-ROW');
+    expect(row?.pausedDays).toBe(5);
+    expect(row?.overdueDays).toBe(5);
+  });
+
+  test('field-work tools accept a due day so the overdue path is reachable', async () => {
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    for (const name of ['start_work_order', 'plant_field', 'harvest_field']) {
+      const tool = findTool(name);
+      expect(tool).toBeDefined();
+      if (tool === undefined) continue;
+      const schema = JSON.stringify(tool.inputSchema ?? {});
+      expect(schema).toContain('dueDay');
+    }
+  });
+
+  test('repair capture only persists machine-breakdown pauses', async () => {
+    const { pausedWorkOrderIdsForMachine } = await import(
+      '../../../src/farmbench/engine/machinery.ts'
+    );
+    const ids = pausedWorkOrderIdsForMachine(
+      [
+        {
+          id: 'WO-BREAKDOWN',
+          machineId: 'M-1',
+          status: 'paused_operator',
+          pausedReason: 'machine breakdown',
+        },
+        {
+          id: 'WO-DELIBERATE',
+          machineId: 'M-1',
+          status: 'paused_operator',
+          pausedReason: 'operator',
+        },
+      ],
+      'M-1',
+    );
+    expect(ids).toEqual(['WO-BREAKDOWN']);
+  });
+
+  test('set_resume_conditions rejects non-paused orders and advertises a closed schema', async () => {
+    const run = await createRun({ seed: '1' });
+    const state: FarmState = {
+      ...run.state,
+      workOrders: [
+        seedOrder({ id: 'WO-ACTIVE', status: 'active', pausedDay: null }),
+      ],
+    };
+    const { findTool } = await import(
+      '../../../src/farmbench/tools/registry.ts'
+    );
+    const tool = findTool('set_resume_conditions');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const refused = tool.invoke(state, {
+      workOrderId: 'WO-ACTIVE',
+      conditions: { min_soil_temp: 10 },
+    });
+    expect(refused.code).toBe('VALIDATION_ERROR');
+    const schema = JSON.stringify(tool.inputSchema ?? {});
+    expect(schema).toContain('smoke_index_max');
+    expect(schema).toContain('lightning_clear');
+    expect(schema).toContain('min_soil_temp');
   });
 });
 

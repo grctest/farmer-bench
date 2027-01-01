@@ -5,6 +5,17 @@ Re-derived from the current tree and a fixed-seed dispatcher probe on 2026-12-29
 
 ## Verdict
 
+**Pass — every originally flagged item is implemented and verified.** The
+anti-mint defences hold at all three outlets, and the two items the original
+audit raised are now closed: `sell_spot` and `settle_elevator` echo discarded
+caller `grade` labels in `ignoredArgs` (matching `sell_direct`), and the held
+inventory NAV mark is capped at the engine quote for saleable lots. The three
+sale tools admit caller attestation/price keys at the schema boundary only so
+the handlers can reject or echo them; no caller price, value or grade reaches
+cash or NAV. No item is blocked or partially implemented.
+
+### Original audit verdict (2026-12-29, preserved)
+
 **Pass — the anti-mint defences hold.** Inflating a lot's `valueCents`, passing a
 caller price floor above the engine quote, and labelling a lot with a better grade
 does not mint cash at any of the three settlement outlets. One low-severity

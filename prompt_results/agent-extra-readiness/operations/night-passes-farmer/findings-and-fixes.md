@@ -256,3 +256,39 @@ therefore the 5-day fixed-seed walk and the day-365 Night boundary probe
 described in `verification.md`; those show the runner firing at the boundary,
 but no full 365-day Night-automation season exists in the repository. This is
 a coverage gap, not a runtime defect.
+
+## Implementation status (2026-12-31)
+
+All nine findings were re-checked against the current tree. F5 was already
+corrected and its internal pass order was expanded; the remaining findings were
+implemented and verified with targeted tests/probes. Exact commands and
+results are in `verification.md#post-implementation-verification-2026-12-31`.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/automation.ts` (`IrrigationActivationBlocker`, `runNightAutomations` blocker computation); `src/farmbench/tools/registry/operations.ts` (`get_automation_status.waterDelivery.autoActivateIrrigationEnabled`) | `probe-night-passes-dispatch-order.seed1` now reports `blocker=no_controller_asset`; `probe-night-passes-rules.seed1` reports `blocker=auto_activate_disabled`; `night-passes-farmer-regressions.test.ts` "each irrigation auto-activation blocker names itself" (all four blockers). |
+| F2 | High | Implemented and verified | `src/farmbench/tools/registry/operations.ts` (`set_automation` response adds `advisoryOnly`, `prerequisite`, `boundAssetId`, `ruleAssets`, `catalog`) | `night-passes-farmer-regressions.test.ts` "set_automation publishes advisoryOnly, prerequisite, ruleAssets and catalog". |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/operations.ts` (`set_automation` refuses differently bound default-id collision with `VALIDATION_ERROR` and an explicit collision reason) | `probe-night-passes-rule-overwrite.seed1` now returns `VALIDATION_ERROR` on the second call and keeps 1 rule; regression "set_automation refuses a second differently scoped default-id rule". |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/automation.ts` (`AutomationExecution.monitored`, `executeAutomationAsset` separates state-changing `didWork` from `monitored`); `src/farmbench/engine/automation-assets.ts` (`monitoredSecurityCameraIdsThisNight`); `operations.ts`/`observe-views.ts` publish `lastRun.monitored`; `tests/unit/entity-readiness/automation-security-camera.test.ts` updated to the new contract | `probe-night-passes-capital.seed1` now records `R-security ... applied=false`; camera still wears and still deters (SC-M7). |
+| F5 | Medium | Implemented and verified | `lat.md/scheduler.md#Standing night automations` now states the rule runner runs before carry-over/dispatch and lists the internal pass order | `lat check` reports no new error on the edited scheduler section (only two pre-existing broken links at scheduler.md:53). |
+| F6 | Medium | Implemented and verified | `src/farmbench/tools/registry/operations.ts` explicit `inputSchema` for `set_automation`, `buy_automation`, `service_automation`, `get_automation_status`; `src/farmbench/tools/input-schema-fallbacks.ts#AUTOMATION_HANDLER_ARG_KEYS` lists all rule arguments | `probe-night-passes-schema.seed1` now reports `set_automation` 16 properties with camelCase `ruleType/ruleId/fieldId/herdId` plus snake aliases (buy 4, service 3, status 1); regression schema test; GDC-F4 snake-case test passes. |
+| F7 | Low | Implemented and verified | `src/farmbench/engine/automation.ts` (`advisoryAlreadyRecorded`, dedupes `AUTOMATION_RULE_ADVISORY` once per rule per year); `src/farmbench/engine/scheduler/index.ts` skips duplicate `AUTOMATION_EXECUTED` for `no_execution_seam` | `probe-night-passes-rules.seed1` now emits 6 automation notices (down from 11); regression "advisory notices dedupe per rule per year and skip duplicate executed notices". |
+| F8 | Low | Implemented and verified | `src/farmbench/engine/automation.ts` early return when `clock.phase !== 'night'`; `src/farmbench/engine/scheduler/index.ts` `uniqueNoticeId` for `AUTOMATION_EXECUTED` and single `isNight` boolean | Regression "runNightAutomations refuses to run outside the Night phase"; scheduler notice ids are unique via `uniqueNoticeId`. |
+| F9 | Info | Blocked on reference-artifact regeneration; runtime gap closed with regression coverage | New `tests/unit/engine/night-passes-farmer-regressions.test.ts` "a bound standing rule runs across consecutive Nights"; `docs/reference/scripted-year-baseline.json` deliberately not regenerated (golden artifacts must not be updated in this task) | The new test proves multi-Night bound execution; the committed seed-1 baseline remains unchanged, so year-scale automation evidence in the artifact stays absent. This is a comparability constraint, not a runtime defect. |
+
+### Intentional behavior changes
+
+- A powered security camera now reports `applied: false` with `monitored: true`
+  instead of `applied: true`; its wear and theft-deterrence crediting are
+  unchanged. Existing SC-M7/SC-M8 assertions were updated to the new contract
+  rather than deleted.
+- `AUTOMATION_RULE_ADVISORY` is emitted once per rule per crop year, and a
+  `no_execution_seam` execution no longer duplicates it with an
+  `AUTOMATION_EXECUTED` notice. The execution remains in
+  `lastAutomationNight.executions`.
+- `set_automation` now returns the rule plus `advisoryOnly`, `prerequisite`,
+  `boundAssetId`, `ruleAssets` and `catalog` in `data`; the old rule fields stay
+  at the top level.
+- `set_automation` default-id collisions with a differently scoped/bound rule
+  return `VALIDATION_ERROR` with the existing/colliding rule details instead of
+  silently replacing the previous rule.

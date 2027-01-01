@@ -184,9 +184,11 @@ Covers [[tests/unit/runner/injection-evidence.test.ts]] with 1 test.
 
 ## invoke batch independence
 
-Verifies invoke batch independence: a rejected call keeps the batch's other effects, mixed batches stay usable, successes keep transcript entries, and a failed exam retains its fee.
+Verifies transactional batch rollback: a rejected call restores state, ledger, transcript and idempotency together, and a minted order, loan or machinery sale is undone.
 
-Covers [[tests/unit/runner/invoke-batch-independence.test.ts]] with 4 tests.
+Mixed batches leave the grid world usable, successes keep transcript entries, a fresh-key retry executes once, and an isolated failed exam retains its fee.
+
+Covers [[tests/unit/runner/invoke-batch-independence.test.ts]] with 8 tests.
 
 ## invoke guards
 
@@ -621,3 +623,9 @@ Covers [[tests/unit/runner/wave-b-capacity-workorders.test.ts]] with 5 tests.
 Verifies the least-loss evaluation signal publishes the ranked-attempt minimum and a small-sample marker instead of an unqualified summary.
 
 Covers [[tests/unit/runner/rankability-min-sample.test.ts]] with 2 tests.
+
+## cattle-year-driver
+
+Verifies the cattle-only 365-day loop: the driver band and scenario register, the dispatcher drives buy/feed/breed/collect/manure/sale deterministically, a herd without a parlor is refused at collect, and the fixed-seed 365-day run completes.
+
+Covers [[tests/unit/runner/cattle-year-driver.test.ts]] with 5 tests.

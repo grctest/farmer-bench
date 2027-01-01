@@ -1,33 +1,27 @@
-import type { UnknownRecord } from 'type-fest';
+import { DAYS_PER_CROP_YEAR } from '../../core/calendar.ts';
 import { errorMessage } from '../../core/errors.ts';
 import {
   buyerStandingBlock,
   getBuyerStanding,
   recordBuyerSale,
 } from '../../engine/buyer-standing.ts';
-import {
-  type CertificationDefinition,
-  resolveCertificationSale,
-} from '../../engine/certifications.ts';
+import { resolveCertificationSale } from '../../engine/certifications.ts';
 import { recordViolation } from '../../engine/compliance.ts';
 import {
-  isOilseedWeightLot,
-  oilseedLbPerBushel,
+  grainGradeAfterDrying,
+  grainMoistureBandsForCrop,
+  grainWeightLbPerBushel,
+  isGrainWeightLot,
   settlementGradeCapForLot,
 } from '../../engine/crop-quality.ts';
-import {
-  clampStanding,
-  deliveryWindowStandingDelta,
-} from '../../engine/direct-channels.ts';
 import {
   mycotoxinRiskContextForLot,
   mycotoxinRiskIndex,
   SAMPLE_GRADE_MYCOTOXIN_THRESHOLD,
+  settlementGradeForLot,
 } from '../../engine/drying.ts';
 import {
-  deliveryDaysLate,
-  deliveryWindowMissed,
-  ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+  ELEVATOR_OPERATING_HOURS_PER_DAY,
   elevatorMoistureDisposition,
   elevatorQueueCost,
   elevatorQueueWaitHours,
@@ -37,64 +31,78 @@ import {
   lotBinTemperatureC,
   lotConsumptionBlock,
   residueTestRequired,
+  traceabilityComplete,
 } from '../../engine/food-safety.ts';
+import {
+  farmTradeableSubjectIds,
+  resolveBriefingRumour,
+  rumourSalePriceMultiplier,
+} from '../../engine/info-network.ts';
 import { accountBalanceCents, postLedgerEntry } from '../../engine/ledger.ts';
 import { lienSaleGuard } from '../../engine/lender.ts';
 import {
   ADVICE_SALE_PRICE_CAP_BPS,
+  ADVICE_SALE_PRICE_CAP_MAX_BPS,
   adviceSaleDecision,
   adviceSaleMemo,
   adviceSalePriceMultiplier,
+  adviceSaleSharePct,
+  isPriceDecisionAdviceTopic,
 } from '../../engine/market-advice.ts';
 import {
   bushelOnlyCropBlock,
   bushelOnlyLotBlock,
   hasOpenBuyerContract,
   lotQualityPricingInputs,
+  maltingBarleyPriceAdjustment,
+  qualityAdjustedPriceCents,
   settledLotPaymentCents,
   settledLotPriceCents,
   wetLotSettlementAdjustment,
 } from '../../engine/market-sale-paths.ts';
 import {
+  cachedPriceResolver,
+  forecastSkillBps,
+} from '../../engine/marketing-plan.ts';
+import {
+  counterpartySalePriceCents,
   createMarketState,
   IGNORED_SALE_PRICE_ARGS,
   marketCrop,
   marketPrice,
+  reportLiftedCrop,
   sellSpot,
   sellSpotLot,
 } from '../../engine/markets.ts';
 import { COUNTERPARTY } from '../../engine/reputation.ts';
 import type { FarmState } from '../../engine/state/types.ts';
+import { storagePestBuyerGate } from '../../engine/storage-logistics.ts';
 import { spotSaleFrictionCents } from '../../engine/transaction-friction.ts';
+import {
+  gradedLotPriceCentsPerKg,
+  isGradedLotId,
+} from '../../engine/value-added-processing.ts';
 import { resolveDroughtOutlets } from '../../engine/water-rights.ts';
 import type { OrderedToolDefinition } from '../registry-types.ts';
-import { asRecord, numberArg, stringArgAny } from '../registry-types.ts';
+import {
+  asRecord,
+  callerAttestationIgnoredArgs,
+  numberArg,
+  stringArgAny,
+} from '../registry-types.ts';
 import { lotSettlementGuard } from '../settlement-guard.ts';
+import { certificationDefinitionsFor } from './certification.ts';
 import {
   bookedDeliveryBu,
+  deliverySlotsForDest,
+  deliveryWithinHours,
   effectiveDeliveryEnforcement,
   rankHaulDestinations,
+  receivingUnloadingRateBuPerHour,
   scheduleHaulBooking,
 } from './logistics.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Advice-led spot decisions]]
-/** True only when the run itself carries physical delivery infrastructure. */
-function hasDeliveryInfrastructure(state: FarmState): boolean {
-  if (state.elevator !== undefined) return true;
-  if (state.configId.toLowerCase().includes('delivery')) return true;
-  const root = state as unknown as UnknownRecord;
-  if (root['deliveryEnforcement'] === true) return true;
-  const logistics = asRecord(root['logistics']);
-  if (logistics?.['enforceDelivery'] === true) return true;
-  const extended = asRecord(state.extendedSystems);
-  if (asRecord(extended?.['logistics'])?.['enforceDelivery'] === true) {
-    return true;
-  }
-  return (
-    asRecord(extended?.['marketSalePaths'])?.['deliveryEnforcement'] === true
-  );
-}
-
 /** Caller price marks that spot settlement never honours. */
 function attemptedSpotPriceArgs(
   input: Record<string, unknown>,
@@ -117,6 +125,32 @@ function attemptedSpotOverrideArgs(
   return CALLER_SPOT_OVERRIDE_ARGS.filter((key) => input[key] !== undefined);
 }
 
+/**
+ * Resolves the exact inventory lot a spot sale will settle. The lien guard,
+ * hold checks, valuation, delivery queue and settlement all use this single
+ * selection so the gate and the money movement can never pick different lots.
+ */
+export function resolveSpotSaleLot(
+  state: FarmState,
+  crop: string,
+  requestedLotId: string,
+  enforceDelivery: boolean,
+): FarmState['inventory'][number] | undefined {
+  if (requestedLotId.length > 0) {
+    return state.inventory.find((candidate) => candidate.id === requestedLotId);
+  }
+  const matching = state.inventory.filter(
+    (candidate) => candidate.productId === crop && candidate.quantity > 0,
+  );
+  if (enforceDelivery) {
+    const delivered = matching.find(
+      (candidate) => candidate.storageStructureId === 'elevator',
+    );
+    if (delivered !== undefined) return delivered;
+  }
+  return matching[0];
+}
+
 export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
   {
     order: 22,
@@ -126,10 +160,11 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
       action: 'sell_spot',
       phase: 'E',
       description:
-        'Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected. Non-bushel root/weight lots (cwt/t) settle at the catalog per-unit quote with dryingFee=0 and no scale shrink.',
+        "Sell at the engine-controlled elevator spot quote; crop-specific drying fees and scale shrink may apply, and severe moisture may be rejected. Reports both marketQuoteCentsPerUnit (the engine market quote) and effectivePriceCentsPerUnit (the price paid, which is priceCentsPerUnit); a harvested lot is capped at its stored book value until a favorable scheduled market report or an active price-spike event lifts the crop, and the response publishes bookValueCentsPerUnit (the cost-basis ceiling) and maxPayableCentsPerUnit (the highest per-unit price this close can pay). The evening quote is the previous day's close: the evening close prints at the end of the evening phase. When the run enforces physical delivery (see get_observation sales.deliveryEnforcementEnabled) an undelivered lot is refused with DELIVERY_REQUIRED naming haul_load; haul it first with schedule_delivery + haul_load, or pass scheduleHaul=true to book the haul inline (DELIVERY_SCHEDULED) or enforceDelivery=true to opt in on a non-enforced run. Non-bushel root/weight lots (cwt/t) settle at the catalog per-unit quote with dryingFee=0 and no scale shrink. Optionally pass signalRef (delivered advice) or rumourRef (a seeded price rumour from get_observation) to move the quote inside its published bounded cap; verified accurate price forecasts also earn a bounded forecast-skill adjustment inside the same cap. Pass liquidation=true to realize at the forced-liquidation mark (book value times the published bucket haircut), capped by the quote.",
       invoke: (initialState, args, context) => {
         let state = initialState;
         const input = asRecord(args);
+        const liquidationMode = input['liquidation'] === true;
         const crop = stringArgAny(input, 'crop', 'cropId', 'crop_id');
         // Spot is a bushel-denominated elevator outlet. Reject ornamentals
         // before any quote, haul or ledger posting can treat a bunch as a bu.
@@ -147,6 +182,33 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         if (lotBlock !== null) {
           return { state, code: lotBlock.code, data: { ...lotBlock } };
         }
+        const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
+        // Delivery enforcement is a run-level, state-derived, escalate-only
+        // rule shared with `haul_load`/`settle_elevator`; a caller cannot opt a
+        // standard run out of it by passing `enforceDelivery: false`.
+        const enforceDelivery = effectiveDeliveryEnforcement(
+          state,
+          input['enforceDelivery'],
+        );
+        const saleLot = resolveSpotSaleLot(
+          state,
+          crop,
+          requestedLotId,
+          enforceDelivery,
+        );
+        // A pest-contaminated lot is refused before the delivery routing check:
+        // the shared buyer gate names the paid bait recovery, so the agent is
+        // never told to haul a lot that cannot legally leave the farm.
+        if (saleLot !== undefined) {
+          const pestGate = storagePestBuyerGate(state, saleLot.id);
+          if (!pestGate.ok) {
+            return {
+              state,
+              code: pestGate.code,
+              data: { ...pestGate.data },
+            };
+          }
+        }
         const signalRefArg = stringArgAny(input, 'signalRef');
         const signalDecision =
           signalRefArg.length > 0
@@ -159,16 +221,36 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           signalRefArg.length > 0 &&
           (signalDecision === null || !signalDecision.ok)
         ) {
+          const pendingRequest =
+            signalDecision?.ok === false
+              ? signalDecision.pendingRequest
+              : undefined;
           return {
             state,
             code:
               signalDecision?.ok === false ? signalDecision.code : 'UNKNOWN_ID',
-            data: { crop, signalRef: signalRefArg },
+            data: {
+              crop,
+              signalRef: signalRefArg,
+              ...(signalDecision?.ok === false
+                ? { reason: signalDecision.reason }
+                : {}),
+              ...(pendingRequest === undefined
+                ? {}
+                : {
+                    sourceId: pendingRequest.sourceId,
+                    topic: pendingRequest.topic,
+                    requestedAt: pendingRequest.requestedAt,
+                    dueAt: pendingRequest.dueAt,
+                    pending: true,
+                    enablingTool: 'get_advice',
+                  }),
+            },
           };
         }
         if (
           signalDecision?.ok === true &&
-          signalDecision.signal.topic === 'price' &&
+          isPriceDecisionAdviceTopic(signalDecision.signal.topic) &&
           marketCrop(signalDecision.signal.subjectId ?? 'corn') !==
             marketCrop(crop)
         ) {
@@ -187,13 +269,63 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
+        // A seeded briefing rumour is a second bounded decision input: the
+        // caller names a rumour id generated for this run/day, never a price.
+        const rumourRefArg = stringArgAny(input, 'rumourRef');
+        const rumourSeed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const rumourDecision =
+          rumourRefArg.length > 0
+            ? resolveBriefingRumour(
+                rumourSeed,
+                state.clock.yearIndex,
+                state.clock.day,
+                rumourRefArg,
+                state.market,
+                farmTradeableSubjectIds(state),
+              )
+            : null;
+        if (rumourRefArg.length > 0 && rumourDecision === null) {
+          return {
+            state,
+            code: 'UNKNOWN_ID',
+            data: {
+              crop,
+              rumourRef: rumourRefArg,
+              reason: 'no seeded briefing rumour matches this id and day',
+              enablingTool: 'get_observation',
+            },
+          };
+        }
+        if (
+          rumourDecision !== null &&
+          rumourDecision.claim !== undefined &&
+          marketCrop(rumourDecision.claim.subjectId) !== marketCrop(crop)
+        ) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: {
+              rejectionCode: 'RUMOUR_SUBJECT_MISMATCH',
+              reason: 'price rumour must be grounded in the sold crop',
+              crop: marketCrop(crop),
+              rumourSubjectId: marketCrop(rumourDecision.claim.subjectId),
+              rumourRef: rumourRefArg,
+              enablingTool: 'get_observation',
+            },
+          };
+        }
         const saleMemoSuffix =
           signalDecision?.ok === true
             ? adviceSaleMemo(signalDecision.signal)
             : '';
+        const rumourMemoSuffix =
+          rumourDecision === null || rumourDecision.claim === undefined
+            ? ''
+            : ` rumour=${rumourRefArg} rel=${rumourDecision.reliability} dir=${rumourDecision.claim.direction}`;
         const saleMemo =
-          saleMemoSuffix.length > 0
-            ? `Spot sale: ${crop}${saleMemoSuffix}`
+          saleMemoSuffix.length > 0 || rumourMemoSuffix.length > 0
+            ? `Spot sale: ${crop}${saleMemoSuffix}${rumourMemoSuffix}`
             : undefined;
         // Structural gates run before certification penalties or cash movement.
         const elevatorStanding = buyerStandingBlock(
@@ -213,18 +345,8 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         }
         // Lien lock: pledged collateral without a recorded release cannot settle.
         {
-          const requestedLot = stringArgAny(input, 'lotId', 'lot_id');
-          const recordedLotId =
-            requestedLot.length > 0
-              ? state.inventory.find(
-                  (candidate) => candidate.id === requestedLot,
-                )?.id
-              : state.inventory.find(
-                  (candidate) =>
-                    candidate.productId === crop && candidate.quantity > 0,
-                )?.id;
           const resolvedLotId =
-            recordedLotId ?? (requestedLot.length > 0 ? requestedLot : crop);
+            saleLot?.id ?? (requestedLotId.length > 0 ? requestedLotId : crop);
           const checks = [...new Set([resolvedLotId, crop])].map((id) =>
             lienSaleGuard(state.programsState?.applications ?? [], id),
           );
@@ -244,18 +366,98 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
         }
         const ignoredPriceArgs = attemptedSpotPriceArgs(input);
         if (ignoredPriceArgs.length > 0) {
+          const ignoredArgs = [
+            ...new Set([
+              ...ignoredPriceArgs,
+              ...callerAttestationIgnoredArgs(input),
+            ]),
+          ];
           return {
             state,
             code: 'INVALID_SALE',
             data: {
               rejectionCode: 'CALLER_PRICING_IGNORED',
-              ignoredArgs: [...ignoredPriceArgs],
+              ignoredArgs,
+              retryWithoutArgs: ignoredArgs,
               field: ignoredPriceArgs[0],
               reason: 'spot price is engine-controlled',
+              enablingTool: 'sell_spot',
             },
           };
         }
         const marketCropId = crop === 'corn_early' ? 'corn' : crop;
+        const requestedQuantity = numberArg(
+          input,
+          'quantity',
+          numberArg(input, 'qty', Number.NaN),
+        );
+        // A named lot settles whole when quantity is omitted; otherwise the
+        // caller must supply a positive quantity (and the error names the field).
+        const quantityIsExplicit = Number.isFinite(requestedQuantity);
+        let quantity = quantityIsExplicit
+          ? requestedQuantity
+          : saleLot !== undefined && Number.isFinite(saleLot.quantity)
+            ? saleLot.quantity
+            : requestedQuantity;
+        if (!Number.isFinite(quantity) || quantity <= 0) {
+          return {
+            state,
+            code: 'INVALID_SALE',
+            data: {
+              crop,
+              ...(requestedLotId.length > 0 ? { lotId: requestedLotId } : {}),
+              field: 'quantity',
+              reason:
+                'quantity must be a positive number, or name a lotId to sell its remaining quantity',
+            },
+          };
+        }
+        // A fresh, crop-matched price signal is a bounded decision input on how
+        // much of the lot to sell when the caller did not name a quantity.
+        let saleSharePct = 100;
+        if (
+          !quantityIsExplicit &&
+          signalDecision?.ok === true &&
+          isPriceDecisionAdviceTopic(signalDecision.signal.topic)
+        ) {
+          const shareQuote = marketPrice(
+            state.market ?? createMarketState(),
+            marketCropId,
+          );
+          const share = adviceSaleSharePct(signalDecision.signal, shareQuote);
+          if (share < 100) {
+            saleSharePct = share;
+            quantity = Math.max(1, Math.floor((quantity * share) / 100));
+          }
+        }
+        const rankedDestinations = enforceDelivery
+          ? rankHaulDestinations(
+              state,
+              context,
+              crop,
+              quantity,
+              typeof saleLot?.moisturePct === 'number'
+                ? saleLot.moisturePct
+                : 15,
+            )
+          : [];
+        const deliveryDest =
+          rankedDestinations[0]?.buyerId ||
+          saleLot?.storageStructureId ||
+          COUNTERPARTY.elevator;
+        // The destination buyer is refused before any market quote is read.
+        const destBlock = buyerStandingBlock(state, deliveryDest);
+        if (destBlock !== null) {
+          return {
+            state,
+            code: destBlock.code,
+            data: {
+              crop,
+              buyer: deliveryDest,
+              enablingTool: destBlock.enablingTool,
+            },
+          };
+        }
         // Base quote only: buyer standing is applied once below, against the
         // destination that actually receives the lot, never a second time in
         // settledLotPriceCents.
@@ -275,87 +477,12 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             data: { crop, reason: 'no current spot quote is available' },
           };
         }
-        const requestedLotId = stringArgAny(input, 'lotId', 'lot_id');
-        const noHaulInfrastructure =
-          !hasDeliveryInfrastructure(state) &&
-          input['enforceDelivery'] !== true;
-        const enforceDelivery = noHaulInfrastructure
-          ? false
-          : effectiveDeliveryEnforcement(state, input['enforceDelivery']);
-        const preflightLot =
-          requestedLotId.length > 0
-            ? state.inventory.find(
-                (candidate) => candidate.id === requestedLotId,
-              )
-            : (state.inventory.find(
-                (candidate) =>
-                  candidate.productId === crop &&
-                  candidate.quantity > 0 &&
-                  (!enforceDelivery ||
-                    candidate.storageStructureId === 'elevator'),
-              ) ??
-              state.inventory.find(
-                (candidate) =>
-                  candidate.productId === crop && candidate.quantity > 0,
-              ));
-        const requestedQuantity = numberArg(
-          input,
-          'quantity',
-          numberArg(input, 'qty', Number.NaN),
-        );
-        // A named lot settles whole when quantity is omitted; otherwise the
-        // caller must supply a positive quantity (and the error names the field).
-        const quantity = Number.isFinite(requestedQuantity)
-          ? requestedQuantity
-          : preflightLot !== undefined && Number.isFinite(preflightLot.quantity)
-            ? preflightLot.quantity
-            : requestedQuantity;
-        if (!Number.isFinite(quantity) || quantity <= 0) {
-          return {
-            state,
-            code: 'INVALID_SALE',
-            data: {
-              crop,
-              ...(requestedLotId.length > 0 ? { lotId: requestedLotId } : {}),
-              field: 'quantity',
-              reason:
-                'quantity must be a positive number, or name a lotId to sell its remaining quantity',
-            },
-          };
-        }
-        const rankedDestinations = enforceDelivery
-          ? rankHaulDestinations(
-              state,
-              context,
-              crop,
-              quantity,
-              typeof preflightLot?.moisturePct === 'number'
-                ? preflightLot.moisturePct
-                : 15,
-            )
-          : [];
-        const deliveryDest =
-          rankedDestinations[0]?.buyerId ||
-          preflightLot?.storageStructureId ||
-          COUNTERPARTY.elevator;
         const destStanding = getBuyerStanding(state, deliveryDest);
-        const destBlock = buyerStandingBlock(state, deliveryDest);
-        if (destBlock !== null) {
-          return {
-            state,
-            code: destBlock.code,
-            data: {
-              crop,
-              buyer: deliveryDest,
-              enablingTool: destBlock.enablingTool,
-            },
-          };
-        }
         const delivered =
-          preflightLot !== undefined &&
-          (preflightLot.storageStructureId === 'elevator' ||
-            preflightLot.storageStructureId === deliveryDest);
-        if (enforceDelivery && preflightLot !== undefined && !delivered) {
+          saleLot !== undefined &&
+          (saleLot.storageStructureId === 'elevator' ||
+            saleLot.storageStructureId === deliveryDest);
+        if (enforceDelivery && saleLot !== undefined && !delivered) {
           const wantsSchedule =
             input['scheduleHaul'] === true ||
             input['schedule_haul'] === true ||
@@ -366,7 +493,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               code: 'DELIVERY_REQUIRED',
               data: {
                 crop,
-                lotId: preflightLot.id,
+                lotId: saleLot.id,
                 quantity,
                 destination: deliveryDest,
                 enablingTool: 'haul_load',
@@ -375,10 +502,25 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const deliverySlots = deliverySlotsForDest(
+            context?.catalog,
+            deliveryDest,
+          );
+          // sell_spot is an evening outlet; when the current phase is outside
+          // the receiver's hours the booking targets the next receiving day so
+          // the work order can be activated in slot instead of missing today.
+          const bookingDay = deliveryWithinHours(
+            state.clock.phase,
+            deliverySlots,
+          )
+            ? state.clock.day
+            : state.clock.day >= DAYS_PER_CROP_YEAR
+              ? 1
+              : state.clock.day + 1;
           const result = scheduleHaulBooking(
             state,
-            { ...input, deliveryDay: state.clock.day },
-            preflightLot.id,
+            { ...input, deliveryDay: bookingDay },
+            saleLot.id,
             quantity,
             deliveryDest,
             context,
@@ -403,8 +545,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             },
           };
         }
-        const certificationDefinitions: readonly CertificationDefinition[] =
-          context?.catalog?.certifications.certifications ?? [];
+        const certificationDefinitions = certificationDefinitionsFor(context);
         const preAuditState = state;
         const certificationOutcome = resolveCertificationSale({
           state,
@@ -413,23 +554,17 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
           clock: state.clock,
           saleUnits: quantity,
+          saleValueCents: Math.max(1, Math.round(price * quantity)),
           recordViolation,
         });
         state = certificationOutcome.state;
         const certificationPremiumPct = certificationOutcome.premiumPct;
         try {
           const lot =
-            requestedLotId.length > 0
-              ? state.inventory.find(
-                  (candidate) => candidate.id === requestedLotId,
-                )
+            saleLot === undefined
+              ? undefined
               : state.inventory.find(
-                  (candidate) =>
-                    candidate.productId === crop &&
-                    candidate.quantity > 0 &&
-                    (!enforceDelivery ||
-                      candidate.storageStructureId === 'elevator' ||
-                      candidate.storageStructureId === deliveryDest),
+                  (candidate) => candidate.id === saleLot.id,
                 );
           // A named lot that does not exist must never fall back to the first
           // lot of the product: that would skip the hold gate and settle a lot
@@ -441,10 +576,21 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               data: { crop, lotId: requestedLotId },
             };
           }
+          // Selling inventory the farm does not hold is refused here so no
+          // downstream lot read sees an undefined lot and the caller gets a
+          // stable business code instead of an implementation message.
+          if (saleLot === undefined) {
+            return {
+              state: preAuditState,
+              code: 'INSUFFICIENT_INVENTORY',
+              data: { crop, quantity, enablingTool: 'harvest' },
+            };
+          }
           const lotHoldBlock =
             lot === undefined
               ? null
               : lotConsumptionBlock(lot, state.clock, {
+                  state,
                   ...(typeof context?.seed === 'string'
                     ? { seed: context.seed }
                     : {}),
@@ -470,7 +616,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               lots: [lot],
               foodSafety: false,
               lien: false,
-              consent: false,
+              consent: true,
             });
             if (settlementBlock !== null) {
               return {
@@ -479,6 +625,30 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 data: { crop, lotId: lot.id, ...settlementBlock },
               };
             }
+          }
+          // Unit integrity: the spot quote is published per the crop's catalog
+          // base unit. A lot carried in a different unit cannot be priced off
+          // that quote (a kg potato must not settle at the cwt quote); the only
+          // allowance is the documented oilseed lb test-weight conversion.
+          const catalogQuoteUnit = cropDefinition?.base_price?.unit;
+          if (
+            lot !== undefined &&
+            catalogQuoteUnit !== undefined &&
+            lot.unit !== catalogQuoteUnit &&
+            !(isGrainWeightLot(lot) && catalogQuoteUnit === 'bu')
+          ) {
+            return {
+              state: preAuditState,
+              code: 'UNIT_MISMATCH',
+              data: {
+                crop,
+                lotId: lot.id,
+                expectedUnit: catalogQuoteUnit,
+                actualUnit: lot.unit,
+                reason: 'lot unit does not match the catalog quote unit',
+                enablingTool: 'get_inventory',
+              },
+            };
           }
           // The market table quotes per bushel: convert to the lot's catalog unit for produce
           // (e.g. pumpkin at 4c/lb) so a lot without a booked value cannot pay a bushel quote
@@ -489,13 +659,24 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             state.market ?? createMarketState(),
             marketCropId,
           );
-          // One standing application, on the destination's own score.
-          const destQuote = Math.max(
-            1,
-            Math.round(
-              (rawQuote > 0 ? rawQuote : price) * destStanding.priceMultiplier,
-            ),
+          // One standing application, on the destination's own score. The
+          // published quote authority derives the standing-adjusted price so
+          // this outlet and any other reader agree on the premium.
+          const standingQuote = counterpartySalePriceCents(
+            state,
+            deliveryDest,
+            marketCropId,
           );
+          const destQuote =
+            standingQuote > 0
+              ? standingQuote
+              : Math.max(
+                  1,
+                  Math.round(
+                    (rawQuote > 0 ? rawQuote : price) *
+                      destStanding.priceMultiplier,
+                  ),
+                );
           const unitPrice =
             lotUnit !== undefined &&
             lotUnit !== 'bu' &&
@@ -509,6 +690,20 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   )
                 : catalogUnitPrice
               : destQuote;
+          // Pre-standing base quote in the lot's own unit: the lot-value cap is
+          // compared against this book value, then the buyer standing
+          // multiplier is applied after the cap so a trusted buyer's premium is
+          // never swallowed by a harvested lot's cost basis.
+          const lotBaseQuote =
+            lotUnit !== undefined &&
+            lotUnit !== 'bu' &&
+            cropDefinition?.base_price?.unit === lotUnit &&
+            typeof catalogUnitPrice === 'number' &&
+            catalogUnitPrice > 0
+              ? catalogUnitPrice
+              : rawQuote > 0
+                ? rawQuote
+                : price;
           const handlingProfile = context?.catalog?.grainHandling.profiles.find(
             (profile) =>
               profile.crop_id === crop || profile.crop_id === marketCropId,
@@ -526,9 +721,10 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           // gate, drying fee and scale shrink apply to it.
           const oilseedLbPerBu =
             lot !== undefined &&
-            isOilseedWeightLot(lot) &&
-            handlingProfile?.handling_class === 'oilseed'
-              ? oilseedLbPerBushel(lot.productId)
+            isGrainWeightLot(lot) &&
+            (handlingProfile?.handling_class === 'grain' ||
+              handlingProfile?.handling_class === 'oilseed')
+              ? grainWeightLbPerBushel(lot.productId)
               : undefined;
           const elevatorLot =
             lot !== undefined &&
@@ -646,12 +842,24 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
           );
           const mycotoxinRisk = settlementCap.mycotoxinRisk;
           const mycotoxinSuspect = settlementCap.suspect;
-          const spotGrade = settlementCap.grade;
+          // One settlement-grade authority across every outlet: the shared
+          // gate adds the co-storage bin-mixing spread so a lot cannot grade
+          // higher at spot than at the elevator.
+          const spotGrade =
+            lot === undefined
+              ? settlementCap.grade
+              : settlementGradeForLot(state, lot);
           // The lot's settled value already embeds harvest quality, grade and
           // IP/malting premiums. The graded market quote is the floor and the
           // fallback for ungraded lots; no caller mark enters this price.
+          const graded = lot !== undefined && isGradedLotId(lot.id);
+          const gradedRegisterPrice =
+            lot === undefined ? undefined : gradedLotPriceCentsPerKg(lot);
           const settledPricing = settledLotPriceCents({
             quantity: lot?.quantity ?? quantity,
+            ...(lot === undefined
+              ? {}
+              : { traceable: traceabilityComplete(lot) }),
             ...(lot?.valueCents === undefined
               ? {}
               : { valueCents: lot.valueCents }),
@@ -685,13 +893,25 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                   lot,
                   hasOpenBuyerContract(state.market?.contracts, lot.productId),
                 )),
-            basePriceCentsPerUnit: unitPrice,
+            basePriceCentsPerUnit: lotBaseQuote,
             grade: spotGrade,
-            marketPriceCentsPerUnit: unitPrice,
-            // The quote above already carries the buyer standing multiplier;
-            // passing the score here too would compound it. Delivery-window
-            // misses are not in the quote, so they still apply once here.
-            deliveryMissPenaltyCents: destStanding.deliveryMissPenaltyCents,
+            // A graded post-harvest lot carries an engine-owned register price
+            // that includes the packhouse premium: its book value is a cost
+            // basis, and the outlet must not cap it at the raw market quote.
+            marketPriceCentsPerUnit:
+              graded && gradedRegisterPrice !== undefined
+                ? Math.max(lotBaseQuote, gradedRegisterPrice)
+                : lotBaseQuote,
+            ...(graded || reportLiftedCrop(state, crop)
+              ? { bookValueIsCostBasisOnly: true }
+              : {}),
+            // The standing multiplier is applied after the lot-value cap, so
+            // a trusted buyer's premium survives a harvested lot's cost basis.
+            counterpartyPriceMultiplier: destStanding.priceMultiplier,
+            // An active market event lifts the lot-value cap by the same
+            // published multiplier as the quote, so a price spike reaches cash.
+            eventPriceMultiplier: state.market?.spikeMultiplier ?? 1,
+            liquidation: liquidationMode,
           });
           if (settledPricing.refusal !== undefined) {
             return {
@@ -712,11 +932,38 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
+          const maltingAdjustment =
+            (crop === 'barley' || lot?.productId === 'barley') &&
+            (spotGrade === 'malting' || spotGrade === 'feed')
+              ? maltingBarleyPriceAdjustment({
+                  grade: spotGrade,
+                  proteinPct: lot?.proteinPct ?? lot?.harvestReport?.proteinPct,
+                  moisturePct:
+                    typeof lot?.moisturePct === 'number'
+                      ? lot.moisturePct
+                      : null,
+                  germinationPct:
+                    (lot as { readonly germinationPct?: number } | undefined)
+                      ?.germinationPct ?? lot?.harvestReport?.germinationPct,
+                  donRiskPct: lot?.donRiskPct,
+                  fusariumRejected: lot?.fusariumRejected,
+                })
+              : null;
+          // The in-spec malting premium (and the off-spec feed deduction) is
+          // added after the lot-value cap, matching settle_elevator so a
+          // malting lot is never capped back to par by its book value.
+          const settledPriceAfterMalting = Math.max(
+            1,
+            settledPricing.priceCentsPerUnit +
+              (maltingAdjustment === null
+                ? 0
+                : maltingAdjustment.premiumCentsPerBu -
+                  maltingAdjustment.feedDiscountCentsPerBu),
+          );
           const baseEffectivePrice = Math.max(
             1,
             Math.round(
-              settledPricing.priceCentsPerUnit *
-                (1 + certificationPremiumPct / 100),
+              settledPriceAfterMalting * (1 + certificationPremiumPct / 100),
             ),
           );
           // A fresh, state-derived signal is a real decision input, but only
@@ -726,28 +973,71 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
             signalDecision?.ok === true
               ? adviceSalePriceMultiplier(signalDecision.signal, price)
               : 1;
+          // A resolved briefing price rumour is a second bounded decision
+          // input: at most RUMOUR_SALE_PRICE_CAP_BPS weighted by its published
+          // reliability band, never a caller-supplied multiplier.
+          const rumourPriceMultiplier =
+            rumourDecision === null
+              ? 1
+              : rumourSalePriceMultiplier(rumourDecision, price);
+          const forecastSkillCapApplied =
+            lot === undefined
+              ? 0
+              : forecastSkillBps(
+                  state.extendedSystems?.infoNetwork?.forecastSubmissions,
+                  state.clock,
+                  rumourSeed,
+                  crop,
+                  price,
+                  cachedPriceResolver(state.market?.closeHistory),
+                );
+          const forecastPriceMultiplier =
+            forecastSkillCapApplied === 0
+              ? 1
+              : 1 + forecastSkillCapApplied / 10_000;
           const appliedCapBps =
             signalDecision?.ok === true &&
-            signalDecision.signal.topic === 'price'
+            isPriceDecisionAdviceTopic(signalDecision.signal.topic)
               ? Math.min(
-                  ADVICE_SALE_PRICE_CAP_BPS,
+                  ADVICE_SALE_PRICE_CAP_MAX_BPS,
                   Math.max(
                     0,
                     signalDecision.signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS,
                   ),
                 )
               : undefined;
-          const effectivePrice = Math.max(
-            1,
-            Math.round(baseEffectivePrice * advicePriceMultiplier),
+          const combinedPriceMultiplier =
+            advicePriceMultiplier *
+            rumourPriceMultiplier *
+            forecastPriceMultiplier;
+          const cappedPriceMultiplier = Math.max(
+            1 - ADVICE_SALE_PRICE_CAP_MAX_BPS / 10_000,
+            Math.min(
+              1 + ADVICE_SALE_PRICE_CAP_MAX_BPS / 10_000,
+              combinedPriceMultiplier,
+            ),
           );
+          const quotedEffectivePrice = Math.max(
+            1,
+            Math.round(baseEffectivePrice * cappedPriceMultiplier),
+          );
+          // Liquidation sales never exceed the published forced bucket mark,
+          // even after an advice/certification premium.
+          const effectivePrice =
+            liquidationMode && settledPricing.forcedLiquidation !== undefined
+              ? Math.min(quotedEffectivePrice, settledPricing.priceCentsPerUnit)
+              : quotedEffectivePrice;
           // Settle storage-docked lots on the whole-payment total so a
           // sub-cent-per-unit dock (0.11 loss on a 4 c/lb pumpkin) still
           // reaches cash instead of rounding back to the fresh quote.
           const settledTotalCents =
             lot === undefined
               ? undefined
-              : settledLotPaymentCents(settledPricing, paidQuantity, lot.quantity);
+              : settledLotPaymentCents(
+                  settledPricing,
+                  paidQuantity,
+                  lot.quantity,
+                );
           const priceScale =
             settledPricing.priceCentsPerUnit > 0
               ? effectivePrice / settledPricing.priceCentsPerUnit
@@ -769,10 +1059,21 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                 state.clock.yearIndex,
               ) - quantity,
             );
-            deliveryQueue = elevatorQueueCost(queuedBu, quantity);
+            // Throughput is the destination's own daily receiving band, the
+            // same authority the booking gate and elevator matrix read.
+            const deliveryRate = receivingUnloadingRateBuPerHour(
+              context?.catalog,
+              deliveryDest,
+            );
+            deliveryQueue = elevatorQueueCost(
+              queuedBu,
+              quantity,
+              deliveryRate,
+              ELEVATOR_OPERATING_HOURS_PER_DAY,
+            );
             deliveryQueueWaitHours = elevatorQueueWaitHours(
               queuedBu,
-              ELEVATOR_UNLOADING_RATE_BU_PER_HOUR,
+              deliveryRate,
             );
             if (deliveryQueue.throughput.deferredOfferedBu > 1e-9) {
               return {
@@ -897,73 +1198,143 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
               },
             };
           }
-          const dueDay = state.clock.day;
-          const dueYearIndex = state.clock.yearIndex;
           const ignoredArgs = [
             ...attemptedSpotOverrideArgs(input),
+            ...callerAttestationIgnoredArgs(input),
             ...(input['enforceDelivery'] === false && enforceDelivery
               ? ['enforceDelivery']
               : []),
           ];
-          const missedWindow =
-            enforceDelivery &&
-            deliveryWindowMissed(
-              dueDay,
-              dueYearIndex,
-              state.clock.day,
-              state.clock.yearIndex,
-            );
-          const daysLate = missedWindow
-            ? deliveryDaysLate(
-                dueDay,
-                dueYearIndex,
-                state.clock.day,
-                state.clock.yearIndex,
-              )
-            : 0;
-          let standing: number | null = null;
-          if (missedWindow) {
-            const prior = soldState.extendedSystems?.marketSalePaths;
-            const current = prior?.counterpartyStanding?.[deliveryDest] ?? 70;
-            standing = clampStanding(
-              current + deliveryWindowStandingDelta(daysLate),
-            );
-            soldState = {
-              ...soldState,
-              extendedSystems: {
-                ...soldState.extendedSystems,
-                marketSalePaths: {
-                  contracts: prior?.contracts ?? 0,
-                  ...prior,
-                  counterpartyStanding: {
-                    ...(prior?.counterpartyStanding ?? {}),
-                    [deliveryDest]: standing,
-                  },
-                },
-              },
-            };
-          }
+          // A spot sale settles immediately and only after the lot is at the
+          // buyer, so there is no delivery window to miss here: the single
+          // miss authority is Night `applyDeliveryWindowMisses`.
           const droughtOutletAdvisory = resolveDroughtOutlets(
             state,
             state.clock,
             lot === undefined ? {} : { sale: lot },
             typeof context?.seed === 'string' ? context.seed : undefined,
           );
+          // Wet elevator grain can be dried at settlement (shrinking the load
+          // and charging a fee) while still taking the moisture grade haircut.
+          // Disclose the grade the same lot would earn after drying so the
+          // agent can compare against `manage_storage dry_batch` directly.
+          const dryingFirstAdvisory = (() => {
+            if (
+              lot === undefined ||
+              !elevatorLot ||
+              wet.dryingFeeStatus !== 'charged' ||
+              spotGrade !== 'high moisture'
+            ) {
+              return null;
+            }
+            const bands = grainMoistureBandsForCrop(lot.productId);
+            const postDryingGrade = grainGradeAfterDrying(
+              spotGrade,
+              dryingGate ?? bands.safeMaxPct ?? 15,
+              bands.safeMaxPct,
+            );
+            if (postDryingGrade === null || postDryingGrade === spotGrade) {
+              return null;
+            }
+            const priceNow = qualityAdjustedPriceCents(unitPrice, spotGrade);
+            const priceAfter = qualityAdjustedPriceCents(
+              unitPrice,
+              postDryingGrade,
+            );
+            const gainPerUnit = Math.max(0, priceAfter - priceNow);
+            return {
+              postDryingGrade,
+              dryingFirstPriceGainCentsPerUnit: gainPerUnit,
+              dryingFirstSavesCents: Math.round(
+                gainPerUnit * result.paidQuantity,
+              ),
+              dryingFirstTool: 'manage_storage',
+              dryingFirstAction: 'dry_batch',
+            };
+          })();
           return {
             state: soldState,
             code: 'OK',
             data: {
               droughtOutletAdvisory,
-              priceCentsPerUnit: unitPrice,
+              ...(dryingFirstAdvisory === null ? {} : dryingFirstAdvisory),
+              marketQuoteCentsPerUnit: unitPrice,
+              priceCentsPerUnit: effectivePrice,
+              bookCapped: settledPricing.bookCapped === true,
+              ...(settledPricing.settledValueCentsPerUnit === null
+                ? {}
+                : {
+                    bookValueCentsPerUnit:
+                      settledPricing.settledValueCentsPerUnit,
+                  }),
+              ...(settledPricing.maxPayableCentsPerUnit === undefined
+                ? {}
+                : {
+                    maxPayableCentsPerUnit:
+                      settledPricing.maxPayableCentsPerUnit,
+                  }),
+              eventAdjusted: settledPricing.eventAdjusted === true,
+              ...(liquidationMode &&
+              settledPricing.forcedLiquidation !== undefined
+                ? {
+                    liquidation: settledPricing.forcedLiquidation,
+                  }
+                : {}),
               marketQuoteUnit:
                 lotUnit !== undefined && lotUnit !== 'bu' ? lotUnit : 'bu',
               effectivePriceCentsPerUnit: effectivePrice,
+              ...(maltingAdjustment !== null && maltingAdjustment.applied
+                ? {
+                    maltingApplied: maltingAdjustment.specsMet,
+                    maltingPremiumCentsPerBu:
+                      maltingAdjustment.premiumCentsPerBu,
+                    maltingFeedDiscountCentsPerBu:
+                      maltingAdjustment.feedDiscountCentsPerBu,
+                  }
+                : {}),
               ...(advicePriceMultiplier === 1 ? {} : { advicePriceMultiplier }),
+              ...(forecastSkillCapApplied === 0
+                ? {}
+                : {
+                    forecastSkillBps: forecastSkillCapApplied,
+                    forecastSkillMultiplier: forecastPriceMultiplier,
+                  }),
+              ...(saleSharePct === 100
+                ? {}
+                : {
+                    saleSharePct,
+                    sellTiming: 'partial_lot',
+                    signalRef: signalRefArg,
+                  }),
               ...(appliedCapBps === undefined ? {} : { capBps: appliedCapBps }),
+              ...(signalDecision?.ok === true &&
+              isPriceDecisionAdviceTopic(signalDecision.signal.topic)
+                ? {
+                    signalValue: signalDecision.signal.observation.value,
+                    signalErrorBand:
+                      signalDecision.signal.observation.errorBand,
+                  }
+                : {}),
+              ...(rumourDecision === null
+                ? {}
+                : {
+                    rumourRef: rumourRefArg,
+                    rumourReliability: rumourDecision.reliability,
+                    ...(rumourPriceMultiplier === 1
+                      ? {}
+                      : { rumourPriceMultiplier }),
+                  }),
               grade: spotGrade,
               ...(certificationPremiumPct > 0
                 ? { certificationPremiumPct }
                 : {}),
+              enrolledAcres: certificationOutcome.enrolledAcres,
+              certificationSaleUnits: certificationOutcome.saleUnits,
+              certificationProrationBasis: certificationOutcome.prorationBasis,
+              certificationAnnualValueCapCents:
+                certificationOutcome.annualEligibleValueCents,
+              certificationEligibleSaleValueCents:
+                certificationOutcome.eligibleSaleValueCents,
               ...(certificationOutcome.fraudCaught
                 ? { certificationFraudCaught: true }
                 : {}),
@@ -1000,13 +1371,7 @@ export const sellSpotToolEntries: readonly OrderedToolDefinition[] = [
                     queuedBu,
                     queueWaitHours: deliveryQueueWaitHours,
                     queueCostCents,
-                    netRevenueCents:
-                      result.revenueCents -
-                      queueCostCents -
-                      friction.totalCents,
-                    deliveryWindowMissed: missedWindow,
-                    deliveryDaysLate: daysLate,
-                    ...(standing === null ? {} : { buyerStanding: standing }),
+                    queueIdleCostCents: queueCostCents,
                     rankedDestinations: rankedDestinations.map((offer) => ({
                       buyerId: offer.buyerId,
                       netRevenueCents: offer.netRevenueCents,

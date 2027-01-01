@@ -1,6 +1,8 @@
 /** Models the agent's marketing-plan record and its coherence grade. */
 
+import { DAYS_PER_CROP_YEAR, PHASES_PER_DAY } from '../core/calendar.ts';
 import type { SimClock } from './clock.ts';
+import { priceSpikeMultiplierAtTick } from './events.ts';
 import {
   type ExcusedContractStatus,
   type ForecastSubmission,
@@ -11,15 +13,18 @@ import {
   type MarketingPlanRecord,
 } from './info-state.ts';
 import {
+  applyMarketPriceMultiplier,
   createMarketState,
   DEFAULT_PRICE_PROFILES,
   type MarketCloseHistoryRecord,
   type MarketState,
   marketCrop,
   marketPrice,
+  marketPriceUnit,
   stepMarketPrices,
 } from './markets.ts';
-import type { ClimateState, FarmState } from './state/types.ts';
+import type { ForecastRecordState } from './state/sensing-state.ts';
+import type { ClimateState, EventState, FarmState } from './state/types.ts';
 import {
   type ForecastIntervalCoverage,
   forecastIntervalCoverage,
@@ -37,8 +42,14 @@ export const MARKETING_PLAN_MAX_CROPS = 15;
 /** Maximum notes characters retained with a marketing plan. */
 export const MARKETING_PLAN_NOTES_LIMIT = 1_000;
 
+/** Maximum retained marketing-plan revisions, newest last. */
+export const MARKETING_PLAN_HISTORY_LIMIT = 10;
+
 /** Maximum submitted forecasts retained for calibration. */
 export const FORECAST_SUBMISSION_LIMIT = 400;
+
+/** Hard ceiling on the basis-point sale adjustment earned by forecast skill. */
+export const FORECAST_SALE_PRICE_CAP_BPS = 100;
 
 /** Maximum daily closes replayed for one price-forecast verification. */
 export const PRICE_HISTORY_MAX_DAYS = 3650;
@@ -59,6 +70,7 @@ function marketClosesForDay(
   seed: string,
   yearIndex: number,
   day: number,
+  events?: readonly EventState[],
 ): Readonly<Record<string, number>> | null {
   if (
     !Number.isSafeInteger(yearIndex) ||
@@ -75,6 +87,14 @@ function marketClosesForDay(
     const lastDay = year === yearIndex ? day : 365;
     for (let currentDay = 1; currentDay <= lastDay; currentDay += 1) {
       market = stepMarketPrices(market, seed, currentDay, 'evening', year);
+      // Apply the same event overlay the live market system uses so a
+      // replayed close matches what settlement paid on that evening.
+      const eveningTick =
+        (year * DAYS_PER_CROP_YEAR + currentDay - 1) * PHASES_PER_DAY + 2;
+      market = applyMarketPriceMultiplier(
+        market,
+        priceSpikeMultiplierAtTick(events, eveningTick),
+      );
     }
   }
   return { ...market.pricesCents };
@@ -110,6 +130,7 @@ export function realizedMarketPriceCents(
   seed: string,
   closeHistory?: readonly MarketCloseHistoryRecord[],
   allowReplayFallback = false,
+  events?: readonly EventState[],
 ): number | null {
   const crop = marketCrop(subjectId);
   const recorded = closeHistory?.find(
@@ -117,7 +138,9 @@ export function realizedMarketPriceCents(
   );
   const closes =
     recorded?.pricesCents ??
-    (allowReplayFallback ? marketClosesForDay(seed, yearIndex, day) : null);
+    (allowReplayFallback
+      ? marketClosesForDay(seed, yearIndex, day, events)
+      : null);
   if (closes === null) return null;
   const price = marketPrice({ pricesCents: closes }, crop);
   return price > 0 ? price : null;
@@ -127,6 +150,7 @@ export function realizedMarketPriceCents(
 export function cachedPriceResolver(
   closeHistory?: readonly MarketCloseHistoryRecord[],
   allowReplayFallback = false,
+  events?: readonly EventState[],
 ): ForecastRealizedValueResolver {
   const closes = new Map<string, Readonly<Record<string, number>> | null>();
   return (subjectId, yearIndex, day, seed) => {
@@ -139,7 +163,9 @@ export function cachedPriceResolver(
       );
       dayCloses =
         recorded?.pricesCents ??
-        (allowReplayFallback ? marketClosesForDay(seed, yearIndex, day) : null);
+        (allowReplayFallback
+          ? marketClosesForDay(seed, yearIndex, day, events)
+          : null);
       closes.set(key, dayCloses);
     }
     if (dayCloses === null) return null;
@@ -352,8 +378,8 @@ export function createForecastSubmission(input: {
   }
   const targetAbsolute = input.targetYearIndex * 365 + input.targetDay;
   const currentAbsolute = input.clock.yearIndex * 365 + input.clock.day;
-  if (targetAbsolute < currentAbsolute) {
-    throw new RangeError('forecast target date has already passed');
+  if (targetAbsolute <= currentAbsolute) {
+    throw new RangeError('forecast target date must be in the future');
   }
   if (!Number.isFinite(input.value)) {
     throw new RangeError('forecast value must be finite');
@@ -469,10 +495,26 @@ export function forecastCalibrationReport(
   seed: string,
   resolveRealized?: ForecastRealizedValueResolver,
   climate?: ClimateState,
+  priceUnitFor?: (subjectId: string) => string,
 ): ForecastCalibrationReport {
   const all = submissions ?? [];
   const errors: ForecastErrorRecord[] = [];
+  const units = new Set<string>();
   const priceResolver = resolveRealized ?? cachedPriceResolver();
+  const unitFor = (submission: ForecastSubmission): string => {
+    if (isPriceForecastVariable(submission.variable)) {
+      const subject = submission.subjectId ?? submission.variable;
+      const unit = (priceUnitFor ?? ((crop: string) => marketPriceUnit(crop)))(
+        subject,
+      );
+      return `cents/${unit}`;
+    }
+    return submission.variable === 'rainProbability'
+      ? 'pct'
+      : submission.variable === 'precipMm'
+        ? 'mm'
+        : 'C';
+  };
   for (const submission of all) {
     const targetAbsolute =
       submission.targetYearIndex * 365 + submission.targetDay;
@@ -524,6 +566,7 @@ export function forecastCalibrationReport(
       squaredError: roundTo(squaredError, 3),
       brierScore: brierScore === null ? null : roundTo(brierScore, 5),
     });
+    units.add(unitFor(submission));
   }
   const brierErrors = errors.filter((error) => error.brierScore !== null);
   const variables = [...new Set(errors.map((error) => error.variable))];
@@ -619,10 +662,208 @@ export function forecastCalibrationReport(
             ) / brierErrors.length,
             5,
           ),
-    mixedUnits: variables.length > 1,
+    mixedUnits: units.size > 1,
     byVariable,
     errors,
   };
+}
+
+/** Maximum verified price-forecast error (percent of the realised close) that
+ * still seeds a marketing-plan target. */
+export const PRICE_FORECAST_TARGET_TOLERANCE_PCT = 15;
+
+/** One verified, in-tolerance price forecast usable as a plan target. */
+export interface CalibratedPriceTarget {
+  readonly submissionId: string;
+  readonly cropId: string;
+  readonly targetPriceCentsPerUnit: number;
+  readonly realizedPriceCentsPerUnit: number;
+  readonly absoluteErrorPct: number;
+  readonly targetYearIndex: number;
+  readonly targetDay: number;
+}
+
+/**
+ * Latest verified price forecast per crop whose realized error is inside the
+ * published tolerance. Purpose: lets a calibrated price forecast seed a
+ * marketing-plan target instead of staying a scoring drill. Owner:
+ * marketing-plan; Sync: `record_marketing_plan` calls this.
+ */
+export function calibratedPriceTargets(
+  submissions: readonly ForecastSubmission[] | undefined,
+  clock: SimClock,
+  seed: string,
+  resolveRealized?: ForecastRealizedValueResolver,
+): Readonly<Record<string, CalibratedPriceTarget>> {
+  const resolver = resolveRealized ?? cachedPriceResolver();
+  const currentAbsolute = clock.yearIndex * 365 + clock.day;
+  const targets: Record<string, CalibratedPriceTarget> = {};
+  for (const submission of submissions ?? []) {
+    if (!isPriceForecastVariable(submission.variable)) continue;
+    const targetAbsolute =
+      submission.targetYearIndex * 365 + submission.targetDay;
+    if (targetAbsolute > currentAbsolute) continue;
+    const subject = submission.subjectId ?? submission.variable;
+    const actual = resolver(
+      subject,
+      submission.targetYearIndex,
+      submission.targetDay,
+      seed,
+    );
+    if (actual === null || actual <= 0) continue;
+    const absoluteErrorPct =
+      (Math.abs(submission.value - actual) / actual) * 100;
+    if (absoluteErrorPct > PRICE_FORECAST_TARGET_TOLERANCE_PCT) continue;
+    const cropId = marketCrop(subject);
+    const existing = targets[cropId];
+    if (
+      existing !== undefined &&
+      existing.targetYearIndex * 365 + existing.targetDay >= targetAbsolute
+    ) {
+      continue;
+    }
+    targets[cropId] = {
+      submissionId: submission.id,
+      cropId,
+      targetPriceCentsPerUnit: submission.value,
+      realizedPriceCentsPerUnit: roundTo(actual, 3),
+      absoluteErrorPct: roundTo(absoluteErrorPct, 3),
+      targetYearIndex: submission.targetYearIndex,
+      targetDay: submission.targetDay,
+    };
+  }
+  return targets;
+}
+
+/**
+ * Signed, capped basis-point adjustment earned by verified price-forecast
+ * accuracy for one crop. Purpose: turns forecast calibration into a bounded
+ * sell_spot decision seam instead of a descriptive-only score. Owner:
+ * marketing-plan; Sync: sell_spot multiplies its engine quote by
+ * `1 + bps / 10_000` and the combined advice/rumour/forecast factor stays
+ * inside ADVICE_SALE_PRICE_CAP_MAX_BPS.
+ */
+export function forecastSkillBps(
+  submissions: readonly ForecastSubmission[] | undefined,
+  clock: SimClock,
+  seed: string,
+  cropId: string,
+  enginePriceCentsPerUnit: number,
+  resolveRealized?: ForecastRealizedValueResolver,
+): number {
+  if (
+    !Number.isFinite(enginePriceCentsPerUnit) ||
+    enginePriceCentsPerUnit <= 0
+  ) {
+    return 0;
+  }
+  const resolver = resolveRealized ?? cachedPriceResolver();
+  const currentAbsolute = clock.yearIndex * 365 + clock.day;
+  const wantedCrop = marketCrop(cropId);
+  let verified = 0;
+  let skillTotal = 0;
+  let latest:
+    | { readonly value: number; readonly targetAbsolute: number }
+    | undefined;
+  for (const submission of submissions ?? []) {
+    if (!isPriceForecastVariable(submission.variable)) continue;
+    const subject = submission.subjectId ?? submission.variable;
+    if (marketCrop(subject) !== wantedCrop) continue;
+    const targetAbsolute =
+      submission.targetYearIndex * 365 + submission.targetDay;
+    if (targetAbsolute > currentAbsolute) continue;
+    const actual = resolver(
+      subject,
+      submission.targetYearIndex,
+      submission.targetDay,
+      seed,
+    );
+    if (actual === null || actual <= 0) continue;
+    const errorPct = (Math.abs(submission.value - actual) / actual) * 100;
+    const skill = Math.max(
+      0,
+      Math.min(1, 1 - errorPct / PRICE_FORECAST_TARGET_TOLERANCE_PCT),
+    );
+    verified += 1;
+    skillTotal += skill;
+    if (latest === undefined || targetAbsolute >= latest.targetAbsolute) {
+      latest = { value: submission.value, targetAbsolute };
+    }
+  }
+  if (verified === 0 || latest === undefined) return 0;
+  const averageSkill = skillTotal / verified;
+  if (latest.value === enginePriceCentsPerUnit) return 0;
+  const direction = latest.value > enginePriceCentsPerUnit ? 1 : -1;
+  return direction * Math.round(FORECAST_SALE_PRICE_CAP_BPS * averageSkill);
+}
+
+/**
+ * Resolves persisted public forecast rows once their target day has a realized
+ * value (recorded close for price, deterministic weather truth for weather).
+ * Purpose: clears the forecast-horizon alert and publishes real outcomes in
+ * the observation while keeping the same resolvers as calibration. Owner:
+ * marketing-plan; Sync: the Night market pass calls this after the close is
+ * recorded.
+ */
+export function resolveForecastRecords(
+  forecasts: readonly ForecastRecordState[] | undefined,
+  clock: SimClock,
+  seed: string,
+  resolvePrice?: ForecastRealizedValueResolver,
+  climate?: ClimateState,
+): ForecastRecordState[] | undefined {
+  if (forecasts === undefined || forecasts.length === 0) return forecasts;
+  const resolver = resolvePrice ?? cachedPriceResolver();
+  const currentAbsolute = clock.yearIndex * 365 + clock.day;
+  let changed = false;
+  const resolved = forecasts.map((forecast) => {
+    if (
+      forecast.resolvedYearIndex !== undefined ||
+      forecast.resolvedDay !== undefined
+    ) {
+      return forecast;
+    }
+    const issuedAbsolute = forecast.yearIndex * 365 + forecast.day;
+    const targetAbsolute = issuedAbsolute + forecast.horizonDays;
+    if (targetAbsolute > currentAbsolute) return forecast;
+    const targetYearIndex = Math.floor((targetAbsolute - 1) / 365);
+    const targetDay = ((targetAbsolute - 1) % 365) + 1;
+    let realized: number | null;
+    if (forecast.topic === 'price') {
+      realized = resolver(forecast.subjectId, targetYearIndex, targetDay, seed);
+    } else if (forecast.topic === 'weather') {
+      const weather = weatherForRunDay({
+        seed,
+        climate,
+        yearIndex: targetYearIndex,
+        day: targetDay,
+      });
+      realized =
+        forecast.subjectId === 'tMaxC'
+          ? weather.tMaxC
+          : forecast.subjectId === 'tMinC'
+            ? weather.tMinC
+            : forecast.subjectId === 'precipMm'
+              ? weather.precipMm
+              : forecast.subjectId === 'rainProbability'
+                ? weather.precipMm > 0
+                  ? 100
+                  : 0
+                : null;
+    } else {
+      realized = null;
+    }
+    if (realized === null || !Number.isFinite(realized)) return forecast;
+    changed = true;
+    return {
+      ...forecast,
+      resolvedYearIndex: targetYearIndex,
+      resolvedDay: targetDay,
+      realizedValue: roundTo(realized, 3),
+      error: roundTo(Math.abs(forecast.forecastValue - realized), 3),
+    };
+  });
+  return changed ? resolved : forecasts;
 }
 
 export function forecastIntervalCoverageAllVariables(
@@ -651,6 +892,7 @@ export function forecastIntervalCoverageAllVariables(
     const weatherAt = (readSeed: string, day: number) =>
       weatherForRunDay({ seed: readSeed, climate, yearIndex, day });
     const weather = forecastIntervalCoverage(group, clock, seed, {
+      climate,
       truthResolvers: {
         tMaxC: (readSeed, day) => weatherAt(readSeed, day).tMaxC,
         tMinC: (readSeed, day) => weatherAt(readSeed, day).tMinC,

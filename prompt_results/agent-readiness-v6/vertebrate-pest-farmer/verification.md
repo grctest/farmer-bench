@@ -90,3 +90,22 @@ Every anchor cited by the prompt resolves in the current tree (file present, sym
 - Fixed-seed runtime behaviour of the three tools, ledger and observation output on `--seed 1` over 365 days (not re-probed, per prompt instructions).
 - The economic profitability of the persona (see `07-profit.md`).
 - Whether a live agent would choose the correct species/control sequence from the published data alone.
+
+## Implementation verification (2026-12-31)
+
+Commands run after the remediation (all wrapped in `timeout 180`):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts` | 9 pass, 0 fail |
+| `bun test tests/unit/engine/wildlife.test.ts tests/unit/engine/wildlife-scout-noop.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/biofixes-wildlife.test.ts tests/unit/engine/p1-wildlife-pressure.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/helper-readout-wiring.test.ts` | 6 pass, 0 fail |
+| `bun test tests/strict-policy-gates.test.ts` | 8 pass, 0 fail |
+| `bun test tests/unit/agent-readiness-v6-precision-agronomy-farmer.test.ts -t "PA6-04"` | 1 pass, 0 fail |
+| `bunx biome check <touched files>` | exit 0; 7 pre-existing warnings |
+| `lat check` | no new errors in edited wildlife/invariants sections; 302 pre-existing repo-wide errors |
+
+Also verified statically: `exportToolSchemas()` for `install_wildlife_control` declares `advisory_only`, `advisoryOnly`, `enforce_payback`, `enforcePayback` as booleans with `additionalProperties: false`.
+
+Known pre-existing failure unrelated to this remediation: `bun test tests/unit/backlog-r4-engine-fields-a.test.ts` fails in `observe-views.ts#floweringProjectionFor` on fixture crop stands lacking `gddTarget`.

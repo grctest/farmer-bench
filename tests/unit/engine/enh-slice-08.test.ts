@@ -87,6 +87,8 @@ function withDocuments(
 function withIncident(
   state: FarmState,
   openedDay: number,
+  assetId: string,
+  damageWriteDownCents: number,
   id = 'INC-SLICE-1',
 ): FarmState {
   return {
@@ -102,6 +104,8 @@ function withIncident(
           status: 'open',
           actions: [],
           lossPosted: false,
+          assetIds: [assetId],
+          damageWriteDownCents,
         },
       ],
     },
@@ -401,7 +405,12 @@ describe('insurance slice: non-crop policy terms', () => {
   test('the quote exposes terms and the consumed settled key', async () => {
     const run = await createRun({ seed: 'slice08-noncrop-status' });
     const state = onDay(
-      withIncident(withMachine(run.state, 'NC-SLICE-STATUS', 1_000_000), 1),
+      withIncident(
+        withMachine(run.state, 'NC-SLICE-STATUS', 1_000_000),
+        2,
+        'NC-SLICE-STATUS',
+        45_000,
+      ),
       2,
     );
     const enrolled = invokeInsurance(state, 'enroll_non_crop_policy', {
@@ -412,7 +421,8 @@ describe('insurance slice: non-crop policy terms', () => {
       carriedCents: 800_000,
     });
     expect(enrolled.code).toBe('OK');
-    const quote = invokeInsurance(enrolled.state, 'get_non_crop_insurance', {
+    const claimState = onDay(enrolled.state, 4);
+    const quote = invokeInsurance(claimState, 'get_non_crop_insurance', {
       policyId: 'NC-SLICE-STATUS',
       incidentId: 'INC-SLICE-1',
     });
@@ -427,13 +437,13 @@ describe('insurance slice: non-crop policy terms', () => {
     expect(quoted.requiredCents).toBe(800_000);
     expect(quoted.renewalDay).toBe(365);
     expect(quoted.alreadySettled).toBe(false);
-    const claim = invokeInsurance(enrolled.state, 'claim_non_crop_loss', {
+    const claim = invokeInsurance(claimState, 'claim_non_crop_loss', {
       policyId: 'NC-SLICE-STATUS',
       incidentId: 'INC-SLICE-1',
     });
     expect(claim.code).toBe('OK');
     const after = invokeInsurance(
-      onDay(claim.state, 3),
+      onDay(claim.state, 5),
       'get_non_crop_insurance',
       {
         policyId: 'NC-SLICE-STATUS',

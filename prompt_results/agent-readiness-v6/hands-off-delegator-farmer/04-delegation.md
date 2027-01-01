@@ -5,7 +5,13 @@ fatigue/injury, qualification, manager authority, task allowlists and spend limi
 proposed→queued work orders, delegated-hand preference, `APPROVAL_REQUIRED`, foreman blocks
 on spray/harvest, scheduler reassignment, and real fuel/wear/pay settlement.
 
-## Verdict for this stage
+## Verdict for this stage (post-remediation)
+
+**Implemented and verified.** Every gate named by the prompt exists and is applied in the
+engine; the paused-operator recovery hints now point at the working `resume_work_order`
+path (LCF-05).
+
+### Pre-remediation snapshot (2026-12-29)
 
 **Functional at source level, with one recoverability defect (LCF-05).** Every gate named
 by the prompt exists and is applied in the engine, not the caller. Runtime not re-probed.

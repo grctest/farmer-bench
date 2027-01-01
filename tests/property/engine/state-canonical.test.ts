@@ -2,6 +2,10 @@
 import { describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  canonicalHash,
+  canonicalStringify,
+} from '../../../src/farmbench/core/canonical.ts';
 import { stateHash } from '../../../src/farmbench/engine/facade.ts';
 import { planOperation } from '../../../src/farmbench/engine/physics.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -10,14 +14,6 @@ import {
   assertNoCatalogReferences,
   sharedCatalogReferences,
 } from '../../../src/farmbench/engine/state/catalog-reference.ts';
-import {
-  encodeModel,
-  hashModel,
-  roundTripModel,
-  type StateModelKind,
-  type StateModelMap,
-  toModelCanonical,
-} from '../../../src/farmbench/engine/state/model-canonical.ts';
 
 const loaded = await loadCatalogBundle();
 const state = buildStartingState(loaded);
@@ -42,7 +38,7 @@ const workOrder = createWorkOrder({
   createdTick: 0,
 });
 
-const models: { readonly [K in StateModelKind]: StateModelMap[K] } = {
+const models = {
   field,
   machine: first(state.machinery.machines),
   inventory_lot: first(state.inventory),
@@ -110,19 +106,14 @@ function reverseKeys<T>(value: T): T {
 // @lat: [[property-engine#Engine property tests#per-model canonical round trips]]
 describe('per-model canonical round trips', () => {
   test('every domain model survives canonical encode/decode and hashes stably', () => {
-    for (const kind of Object.keys(models) as StateModelKind[]) {
+    for (const kind of Object.keys(models) as (keyof typeof models)[]) {
       const payload = models[kind];
-      const envelope = toModelCanonical(kind, payload);
-      expect(envelope.kind).toBe(kind);
-      expect(envelope.version).toBe(1);
-      const encoded = encodeModel(kind, payload);
-      const decoded = roundTripModel(kind, payload);
+      const encoded = canonicalStringify(payload);
+      const decoded = JSON.parse(encoded) as typeof payload;
       expect(decoded).toEqual(payload);
-      expect(encodeModel(kind, decoded)).toBe(encoded);
-      expect(hashModel(kind, payload)).toBe(hashModel(kind, decoded));
-      expect(hashModel(kind, payload)).toBe(
-        hashModel(kind, reverseKeys(payload)),
-      );
+      expect(canonicalStringify(decoded)).toBe(encoded);
+      expect(canonicalHash(payload)).toBe(canonicalHash(decoded));
+      expect(canonicalHash(payload)).toBe(canonicalHash(reverseKeys(payload)));
     }
   });
 });
@@ -164,12 +155,10 @@ describe('catalog reference discipline', () => {
 // Compile-time type contracts (checked by `tsc --noEmit`; erased at runtime).
 expectTypeOf(assertNoCatalogReferences).not.toBeAny();
 expectTypeOf(buildStartingState).not.toBeAny();
+expectTypeOf(canonicalHash).not.toBeAny();
+expectTypeOf(canonicalStringify).not.toBeAny();
 expectTypeOf(createWorkOrder).not.toBeAny();
-expectTypeOf(encodeModel).not.toBeAny();
-expectTypeOf(hashModel).not.toBeAny();
 expectTypeOf(loadCatalogBundle).not.toBeAny();
 expectTypeOf(planOperation).not.toBeAny();
-expectTypeOf(roundTripModel).not.toBeAny();
 expectTypeOf(sharedCatalogReferences).not.toBeAny();
 expectTypeOf(stateHash).not.toBeAny();
-expectTypeOf(toModelCanonical).not.toBeAny();

@@ -108,7 +108,7 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
       <CardContent className="space-y-2">
         <p className="flex flex-wrap gap-x-4 text-xs tabular-nums">
           <span>
-            Seed <strong>{entry.seed}</strong>
+            Fixture seed <strong>{entry.seed}</strong>
           </span>
           {entry.proxy === true ? (
             <span className={MUTED}>proxy metric - no cash delta</span>
@@ -128,11 +128,7 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
             {' - the named seam is not what is priced.'}
           </p>
         )}
-        <ul
-          className="space-y-1"
-          aria-label="Lens verdicts"
-          aria-live="polite"
-        >
+        <ul className="space-y-1" aria-label="Lens verdicts" aria-live="polite">
           {entry.verdicts.map((verdict) => (
             <VerdictRow key={verdict.id} verdict={verdict} />
           ))}
@@ -150,14 +146,14 @@ function LensCard({ entry }: { entry: LensEvidenceView['entries'][number] }) {
   );
 }
 
-/** Seed selector: only seeds the artifact marks profitable can be graded. */
+/** Seed selector: profitable seeds are preferred, with the designated fixture seed as the fallback. */
 export function SeedSelector({ evidence }: { evidence: LensEvidenceView }) {
   return (
     <StatusCard
       title="Seed selector"
       status={`fixture seed ${evidence.publishedSeed}`}
       tone="info"
-      hint="Only seeds marked profitable in the artifact are graded; a losing seed is shown disabled with the reason."
+      hint="A seed marked profitable in the artifact is preferred; when none clears the floor the published lens set grades the designated fallback seed as a relative-delta fixture, and a losing seed stays disabled with its reason."
     >
       {evidence.seeds.length === 0 ? (
         <p className={`text-xs ${MUTED}`}>
@@ -176,7 +172,7 @@ export function SeedSelector({ evidence }: { evidence: LensEvidenceView }) {
                   'Marked profitable in the artifact, so it may be graded'
                 }
               >
-                Seed {seed.seed}
+                Fixture seed {seed.seed}
               </Button>
               <Badge variant={seed.profitable ? 'secondary' : 'destructive'}>
                 {seed.profitable ? 'profitable' : 'loss'}
@@ -221,7 +217,8 @@ export function LensLibraryBody({ evidence }: { evidence: LensEvidenceView }) {
           <p className={MUTED}>
             Every verdict below is read from the committed artifact. A value the
             artifact does not carry is marked unsupported or not replayed, never
-            assumed.
+            assumed. Seeds are public committed fixture seeds from the artifact,
+            labelled as such; they are never per-run effective seeds.
           </p>
         </CardContent>
       </Card>

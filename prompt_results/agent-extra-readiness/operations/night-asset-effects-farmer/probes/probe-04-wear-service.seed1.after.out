@@ -1,0 +1,11 @@
+command: bun probes/probe-04-wear-service.seed1.ts   (post-fix 2026-12-31; fixture at 2 percent with 100/365 wear no longer reaches 0)
+
+N1-cond2 cond 1.726027397260274 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_MAINTENANCE,AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+N2-cond1 cond 1.452054794520548 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+N3-cond0 cond 1.178082191780822 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+N4-worn cond 0.904109589041096 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED
+status service {"assets":[{"assetId":"AUTO-ASSET-1","kind":"auto_feeder","conditionPct":0.904109589041096,"serviceDue":true,"wornOut":false,"serviceCostCents":178373,"enablingTool":"service_automation","serviceDueDay":5}],"serviceDueCount":1,"wornOutCount":0,"lowestConditionPct":0.904109589041096,"nextServiceCostCents":178373}
+status alerts [{"code":"AUTOMATION_SERVICE_DUE","id":"automation:condition:service:0:5:AUTO-ASSET-1","message":"Automation asset AUTO-ASSET-1 (auto_feeder) is at 0.904109589041096% condition; service_automation restores it for 178373 cents","enablingTool":"service_automation","assetId":"AUTO-ASSET-1","conditionPct":0.904109589041096}]
+service at 0 -> OK {"assetId":"AUTO-ASSET-1","costCents":178373,"conditionBefore":0.904109589041096,"conditionAfter":100,"serviceDueThresholdPct":10,"annualMaintenanceCents":180000}
+service at 100 -> PRECONDITION_FAILED {"assetId":"AUTO-ASSET-1","reason":"NO_REPAIR_NEEDED","conditionPct":100,"annualMaintenanceCents":180000,"cashBeforeCents":7069699,"cashAfterCents":7069699}
+N5-serviced cond 99.72602739726027 exec [{"r":"R-feed","a":true,"why":"asset_executed:auto_feeder:0.5h_hands_required"}] notices AUTOMATION_LABOUR_UPKEEP,AUTOMATION_FEED_DELIVERED,AUTOMATION_EXECUTED

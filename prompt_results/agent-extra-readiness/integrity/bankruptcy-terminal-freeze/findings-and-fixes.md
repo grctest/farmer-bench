@@ -284,3 +284,125 @@ existing convention for deliberately unused exports.
 - `isTerminatedCallBlocked` is applied on every dispatcher call path and in
   `availableTools`.
 
+---
+
+## Implementation status (2026-12-31)
+
+All findings below were fixed in the source tree and verified with targeted
+tests plus a fresh fixed-seed `seed: "1"` probe
+(`probes/verify-bankruptcy-freeze.seed1.ts` → `.out`).
+
+### F1 — HIGH: season provider loop misclassifies bankruptcy as `round_budget`
+
+**Status:** Implemented and verified.
+
+- Files/symbols changed: `src/farmbench/providers/session.ts#runProviderDay`
+  (both bankruptcy checks now use `bankruptcyReason(session.run.state) !== null`
+  instead of `availableTools(session).length === 0`).
+- Test: `tests/unit/providers/bankruptcy-day.test.ts`.
+- Probe: `probe-provider-day-bankruptcy.seed1.ts` now reports
+  `providerDayOutcome: "bankrupt"`, `providerDayFailureClass: null`,
+  `providerInvocations: 0`, `seasonFailureClass: null`,
+  `excludedFromRanking: false`.
+- Intentional behavior change: a terminally bankrupt day ends immediately with
+  `bankrupt` and no further paid provider rounds.
+
+### F2 — HIGH: three different forced-NAV values for the same terminal state
+
+**Status:** Implemented and verified.
+
+- Files/symbols changed:
+  - Added `canonicalNavBreakdown` in `src/farmbench/engine/scoring.ts` as the
+    single forced/holding fold (opening baseline + pooled occupancy adjustment).
+  - `src/farmbench/engine/state/nav.ts#navSnapshot` and `#navFor` now share
+    that helper (so `navFor(..., 'forced')` returns the same number).
+  - `src/farmbench/engine/scoring.ts#terminalNavAssessment` (used by
+    `terminalSettlementPayout` / `get_insolvency_status`) now uses the same
+    canonical forced breakdown.
+  - Stale contract tests updated in
+    `tests/unit/engine/terminal-nav-hardening.test.ts` to assert the canonical
+    forced total rather than the raw pre-occupancy fold.
+- Test: `tests/unit/tools/bankruptcy-terminal-freeze.test.ts` asserts
+  `snapshot === buildObservation.finance.navCents === navFor ===
+  get_nav_breakdown.forced === get_insolvency_status.payoutCents ===
+  scoreFarmRun.terminal.total`.
+- Probe: `verify-bankruptcy-freeze.seed1.out` shows all six surfaces return
+  `17398468` (`allEqual: true`).
+
+### F3 — MEDIUM: credit and lender status ignore the terminal freeze
+
+**Status:** Implemented and verified.
+
+- Files/symbols changed:
+  - `src/farmbench/tools/registry/finance.ts#get_credit_status`: publishes
+    `insolvent`, `bankruptcyReason`, `callsBlocked`; on a terminal state forces
+    `approved: false` with `reason: "TERMINAL_FROZEN"` and
+    `availabilityReason: "TERMINAL_FROZEN"`.
+  - `src/farmbench/tools/registry/finance.ts#get_lender_status`: publishes
+    `insolvent`, `bankruptcyReason`, `callsBlocked`.
+- Test: `tests/unit/tools/bankruptcy-terminal-freeze.test.ts`.
+- Probe: `verify-bankruptcy-freeze.seed1.out` shows `approved: false`,
+  `reason: "TERMINAL_FROZEN"`, `insolvent: true`, `callsBlocked: true` on both
+  reads.
+- Intentional behavior change: a terminated farm can no longer receive an
+  affirmative credit decision from the status read.
+
+### F4 — MEDIUM: default observation omits the bankruptcy reason
+
+**Status:** Implemented and verified.
+
+- Files/symbols changed: `src/farmbench/engine/observe.ts#buildObservation`
+  adds `finance.bankruptcyReason` (typed optional in the observation interface
+  so hand-built fixtures keep compiling).
+- Test: `tests/unit/tools/bankruptcy-terminal-freeze.test.ts`.
+- Probe: `verify-bankruptcy-freeze.seed1.out` →
+  `observationReason: "insolvent"`.
+
+### F5 — LOW/MEDIUM: guard order deviates from the docs; `reflect` is unreachable
+
+**Status:** Implemented and verified.
+
+- Files/symbols changed: `src/farmbench/runner/dispatcher.ts#invokeToolCoreInner`
+  and `#availableTools` — terminal-safe calls (`reflect` and `get_*` reads)
+  bypass the phase-declaration, non-interactive-night and available-tool gates
+  when the run is terminated, and `reflect` is always discoverable in the
+  terminal tool list.
+- Guard-order note: the current `lat.md/runner-internals.md` published order
+  (`PHASE_NOT_ALLOWED` declared phase before `BANKRUPT`) matches the live code
+  and `tests/unit/runner/guard-collision-parity.test.ts`, so the reported
+  "docs say BANKRUPT first" discrepancy no longer exists in the tree; the
+  mutating tool still fails without changing state (`sell_spot` →
+  `PHASE_NOT_ALLOWED`).
+- Test: `tests/unit/tools/bankruptcy-terminal-freeze.test.ts` (reflect OK,
+  mutations blocked, state identity unchanged) plus existing
+  `tests/unit/runner/invoke-guards.test.ts`,
+  `tests/unit/runner/bankruptcy-gate.test.ts`,
+  `tests/unit/runner/guard-collision-parity.test.ts` all pass.
+- Probe: `verify-bankruptcy-freeze.seed1.out` → `reflect: { code: "OK" }`,
+  `availableTools.containsReflect: true`.
+
+### F6 — LOW: no committed fixed-seed bankruptcy artifact or provider-day test
+
+**Status:** Implemented and verified (reference artifacts intentionally not
+regenerated).
+
+- Added `tests/unit/providers/bankruptcy-day.test.ts` and a fresh deterministic
+  fixed-seed artifact `probes/verify-bankruptcy-freeze.seed1.ts` + `.out`
+  recording a `seed: "1"` bankruptcy outcome (`bankruptcyReason: "insolvent"`,
+  `outcome: "bankrupt"`, `failureClass: null`, rankable).
+- `docs/reference/scripted-year-baseline.json` was **not** regenerated: the
+  seed-1 reference attempt is `completed`, and the fixes do not change a
+  completed run's score or NAV, so the artifact remains comparable.
+
+### F7 — LOW: two published aliases have no live caller
+
+**Status:** Implemented and verified.
+
+- `failureClassForAttempt` is now wired into
+  `src/farmbench/season/attempt.ts#seasonFailureClass` (live caller).
+- `classifyProviderFailure` carries an `@intentional-unwired` marker explaining
+  why the provider loop uses `classifyProviderError`/`providerAttribution`, and
+  `tests/unit/runner/failure-classification-aliases.test.ts` pins both aliases
+  to `classifyFailure`.
+
+

@@ -86,3 +86,54 @@ cash/NAV. The findings below are advisory/labelling or test-drift issues.
 - No way to relabel a flower lot upward: `persistedFlowerSaleGrade` takes the worst of the
   stamped label and the decayed snapshot.
 
+
+## Implementation status
+
+Implemented and verified against the current tree (Bun 1.5.0).
+
+### F-01 — Advisory grade ceiling ignores the effective persisted grade (Low)
+- Status: **Implemented and verified**.
+- Files/symbols: `src/farmbench/engine/water-rights.ts#droughtOutletLotBlock`
+  (derives `baseGrade = effectiveGradeForLot(input.lot)` and passes it to
+  `droughtLotGradeCeiling`); import from `./drying.ts`.
+- Evidence: `tests/unit/engine/mycotoxin-phi-downgrade-readiness.test.ts`
+  ("F-06 drought outlet advisory quotes the effective settlement grade") passes:
+  `droughtOutletLotBlock(...).grade === 'sample'` for a wet-held `US No. 1` lot.
+- Behavior change: the advisory `droughtOutletAdvisory` grade now matches the
+  settlement grade instead of the raw persisted label.
+
+### F-02 — Stale flower disposal expectation in tests (Low)
+- Status: **Implemented and verified**.
+- Files/symbols: `src/farmbench/tools/registry/market-channels.ts#
+  disposeRefusedLotForForcedSale` — a refused `cull` flower lot is now disposed in
+  full (matching the fruit refusal exit) instead of only the requested quantity;
+  the outward code stays `UNACCEPTED_GRADE`; `tests/flower-cooler.test.ts`
+  ("a refused flower lot is disposed without a cooler") keeps
+  `code === 'UNACCEPTED_GRADE'`, `disposal === true` and the lot-removed assertion.
+- Evidence: `bun test tests/flower-cooler.test.ts` → 11 pass / 0 fail.
+- Behavior change: a forced-sale refusal of a cull bunch lot removes the whole lot
+  (and charges disposal for all bunches), consistent with the documented exit.
+
+### F-03 — `advanceWetHoldingClocks` ages but does not itself charge spoilage (Informational)
+- Status: **Implemented and verified** (documentation clarity; no scoring hole).
+- Files/symbols: `src/farmbench/engine/storage-logistics.ts#advanceWetHoldingClocks`
+  JSDoc now states that the helper only ages the clock and that the physical
+  spoilage debit is produced by `grainNightShrinkLoss` in the same Night tick.
+- Evidence: `tests/unit/engine/enh-storage-quality-cascade.test.ts` (8 pass / 0 fail)
+  and `tests/unit/engine/silo-heating-readiness.test.ts` (7 pass / 0 fail) cover the
+  Night shrink path.
+
+### F-04 — `SILO_HEATING_EVENT_PROPOSAL` is documented but unwired (Informational)
+- Status: **Implemented and verified**.
+- Files/symbols: the `silo_heating` event is wired in `src/farmbench/engine/events.ts`
+  (deterministic per-lot Night emission) and published in
+  `src/farmbench/catalog/data/events/events.json`; `SILO_HEATING_EVENT_PROPOSAL`
+  thresholds reference the shared `SILO_HEATING_GRAIN_THRESHOLDS` constants.
+- Evidence: `tests/unit/engine/silo-heating-readiness.test.ts` ("F-04 silo_heating
+  event rolls deterministically per at-risk lot") passes.
+
+### F-05 — Flower lot held in a non-bunch structure degrades to `cull` (Informational, intended)
+- Status: **Verified as intended; no code change**.
+- Evidence: `src/farmbench/engine/infrastructure-assets.ts#flowerLotHoldingFailed`
+  and `src/farmbench/engine/flower-enterprise.ts` route a non-bunch-held flower lot
+  to `cull`, and `tests/flower-cooler.test.ts` passes with the refusal/disposal path.

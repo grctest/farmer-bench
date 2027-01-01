@@ -219,6 +219,7 @@ const FIELD_OPTIONS: Readonly<Record<string, readonly GameOption[]>> = {
     { value: 'hold_flowers', label: 'Hold flowers' },
     { value: 'protect_clamp', label: 'Protect a clamp' },
     { value: 'refuel_dryer', label: 'Refuel the dryer' },
+    { value: 'repair_dryer', label: 'Repair the dryer' },
     { value: 'move', label: 'Move a lot' },
   ],
   healthTaskKind: [
@@ -1190,8 +1191,8 @@ const HINT_TABLE: Readonly<
       max: 365,
       step: 1,
       integer: true,
-      blankBehavior: 'today - the position expires at the next Night',
-      hint: 'The day the futures position expires. Pick a later day to hold it open.',
+      blankBehavior: 'default - 90 days ahead',
+      hint: 'The day the futures position expires. Leave blank for a contract 90 days out.',
     },
   },
   sell_direct: {

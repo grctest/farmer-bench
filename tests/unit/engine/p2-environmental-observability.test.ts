@@ -1,5 +1,6 @@
 /** P2 environmental-readiness observation and alert regressions. */
 import { describe, expect, test } from 'bun:test';
+import { apiaryAlerts } from '../../../src/farmbench/engine/bees.ts';
 import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import {
@@ -204,6 +205,102 @@ describe('derived read-only decision fields', () => {
     ).colonies[0];
     expect(row?.splitReady).toBe(true);
     expect(row?.enablingTool).toBe('manage_bees action=split');
+  });
+
+  test('apiary orientation exposes the next queen checkpoint and reserve details', () => {
+    const apiaryState: FarmState = {
+      ...state,
+      clock: { ...state.clock, yearIndex: 0, day: 100 },
+      apiary: [
+        {
+          colony: {
+            id: 'B-QUEEN',
+            healthPct: 80,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.1,
+          },
+          valueCents: 25_000,
+          queenStatus: 'queenright',
+          syrupReserveKg: 0,
+          winterFeedDeficitKg: 2,
+          starvationTicks: 3,
+        },
+      ],
+    };
+    const colony = buildObservation(apiaryState).apiary?.[0];
+    expect(colony?.nextQueenCheckDay).toBe(120);
+    expect(colony?.queenCheckDaysUntil).toBe(20);
+    expect(colony?.queenFailureProbability ?? 0).toBeGreaterThan(0);
+    expect(colony?.syrupReserveKg).toBe(0);
+    expect(colony?.winterFeedDeficitKg).toBe(2);
+    expect(colony?.starvationTicks).toBe(3);
+
+    const tool = findTool('get_apiary_quality');
+    expect(tool).toBeDefined();
+    if (tool === undefined) return;
+    const result = tool.invoke(apiaryState, {});
+    const data = result.data as {
+      colonies: {
+        nextQueenCheckDay: number;
+        queenCheckDaysUntil: number;
+        queenFailureProbability: number;
+        syrupReserveKg: number | null;
+        winterFeedDeficitKg: number | null;
+        starvationTicks: number | null;
+      }[];
+      winterExpectation: {
+        liveHives: number;
+        calibratedWinterSurvivors: number;
+      };
+    };
+    const row = data.colonies[0];
+    expect(row?.nextQueenCheckDay).toBe(120);
+    expect(row?.queenCheckDaysUntil).toBe(20);
+    expect(row?.queenFailureProbability).toBeCloseTo(0.0621, 3);
+    expect(row?.syrupReserveKg).toBe(0);
+    expect(row?.winterFeedDeficitKg).toBe(2);
+    expect(row?.starvationTicks).toBe(3);
+    expect(data.winterExpectation.liveHives).toBe(1);
+    expect(data.winterExpectation.calibratedWinterSurvivors).toBeCloseTo(
+      0.7,
+      5,
+    );
+  });
+
+  test('winter feed ETA alert is suppressed inside the nectar season', () => {
+    const base: FarmState = {
+      ...state,
+      apiary: [
+        {
+          colony: {
+            id: 'B-FEED',
+            healthPct: 90,
+            population: 20_000,
+            honeyKg: 0,
+            miteLevel: 0.05,
+          },
+          valueCents: 25_000,
+          queenStatus: 'queenright',
+          syrupReserveKg: 0,
+          beeFeedTicksRemaining: 0,
+        },
+      ],
+    };
+    const summer = apiaryAlerts({
+      ...base,
+      clock: { ...base.clock, day: 100 },
+    });
+    expect(summer.some((alert) => alert.id === 'apiary:feed:B-FEED')).toBe(
+      false,
+    );
+    const winter = apiaryAlerts({
+      ...base,
+      clock: { ...base.clock, day: 300 },
+    });
+    expect(winter.some((alert) => alert.id === 'apiary:feed:B-FEED')).toBe(
+      true,
+    );
   });
 });
 

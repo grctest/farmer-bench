@@ -45,3 +45,10 @@ distinguish land disposals (capital-gain path) from equipment/structure disposal
 **Partially functional.** Property tax accrual, installments and land capital-gain
 reclassification are live and state-derived; machine and structure disposals have no
 working capital-gain path, and the property-tax notices carry no enabling tool.
+
+## Post-remediation status (2026-12-31)
+
+TAX-AF-04 (machine/structure disposal basis and memo parity), TAX-AF-07
+(`PROPERTY_TAX_ACCRUED` / `PROPERTY_TAX_INSTALLMENT_DUE` enabling tools) and TAX-AF-10
+(structure basis recording) are implemented and verified. Stage verdict now:
+**Fully functional (technical)**.

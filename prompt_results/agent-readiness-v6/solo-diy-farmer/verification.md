@@ -96,3 +96,32 @@ chain or live model provider was run. All evidence below is `source-verified` un
   is unprofitable and, on the same artifact, shows zero harvested crop lots.
 - No files in `src/`, tests, catalogs, config or `lat.md/` were modified by this audit.
 
+
+---
+
+## Remediation verification (2026-12-31)
+
+All commands were bounded with `timeout 180`; the full repository suite was not run.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-solo-diy-farmer.test.ts` | PASS — 7 tests |
+| `timeout 180 bun test tests/unit/engine/contractor-transaction-wellbeing-network.test.ts` | PASS — 19 tests |
+| `timeout 180 bun test tests/unit/engine/paused-order-carryover.test.ts` | PASS — 26 tests |
+| `timeout 180 bun test tests/unit/entity-readiness/contractors-equipment-dealer.test.ts tests/unit/entity-readiness/equipment-root-storage-cellar.test.ts` | dealer PASS; root-cellar 1 unrelated pre-existing schema failure (`build_root_storage` missing `inputSchema` for `structureId`) |
+| `timeout 180 bun test tests/unit/entity-readiness/workers-farm-owner.test.ts tests/unit/engine/enh-crew-pools.test.ts` | enh-crew-pools PASS; workers-farm-owner 2 unrelated pre-existing failures (`CATALOG_REQUIRED`, `capacityMultiplier`) |
+| `timeout 180 bun test tests/unit/engine/enh-slice-19b.test.ts tests/unit/engine/p2-capacity-night-controls.test.ts` | 25 pass / 5 unrelated pre-existing failures |
+| `timeout 180 bunx biome check --write --formatter-enabled=true --linter-enabled=false <15 touched files>` | formatted/import-sorted; remaining diagnostics are pre-existing linter warnings/noUnusedImports |
+| `timeout 180 bun -e "import { runScriptedFarmYears } from './src/farmbench/runner/scripted.ts'; ... runScriptedFarmYears('1',1,'dispatcher',undefined,{allFields:true}) ..."` | exit `124` — environment runtime limit (single 365-day seed exceeds 180 s) |
+
+### Root-cause probe evidence (SOLO-01)
+
+Before the fix:
+`timeout 180 bun -e "...runScriptedFarmYears('1',1,'dispatcher',undefined,{allFields:true})..."`
+returned at ~144 s with:
+`scripted planting failed: VALIDATION_ERROR {"tool":"plant_field","issues":[{"path":"","message":"must NOT have additional properties"}],"cashBeforeCents":7354894,"cashAfterCents":7354894}`
+
+After adding `trafficOverride` / `traffic_override` to the `plant_field` closed schema, the
+same single-seed probe exceeded 180 s without the validation failure (exit 124), so the
+schema defect is resolved and the remaining artifact regeneration is runtime-blocked only.
+- `timeout 180 bun run scripts/check-lat-coverage.ts` — ran after the `lat.md/marketing-channels.md` 12 h correction; reported the repo's pre-existing unanchored/duplicate entries (exit 0).

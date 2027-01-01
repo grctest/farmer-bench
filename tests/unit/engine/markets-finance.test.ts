@@ -400,7 +400,7 @@ describe('markets', () => {
       {
         seed: 'forward-contract-evening-close',
       },
-    );
+    undefined, { allowPartialSystems: true });
 
     expect(closed.market?.lastClose).toEqual({ yearIndex: 0, day: 1 });
     expect(closed.market?.contracts?.[0]).toMatchObject({
@@ -438,13 +438,13 @@ describe('markets', () => {
     const marketSystem = createMarketSystem(run.catalog.grainHandling);
     const afterMorning = runTick(state, [marketSystem], {
       seed: 'forward-contract-delivery-slot',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(afterMorning.market?.contracts?.[0]?.status).toBe('open');
     expect(afterMorning.inventory[0]?.quantity).toBe(2);
 
     const afterAfternoon = runTick(afterMorning, [marketSystem], {
       seed: 'forward-contract-delivery-slot',
-    });
+    }, undefined, { allowPartialSystems: true });
     expect(afterAfternoon.market?.contracts?.[0]).toMatchObject({
       status: 'settled',
       deliveredQuantity: 2,

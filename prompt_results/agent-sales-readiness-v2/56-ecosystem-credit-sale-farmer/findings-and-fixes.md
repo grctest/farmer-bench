@@ -208,3 +208,50 @@ side.
 - Environmental practice physics, community welfare programs and nutrient
   crediting were not audited except where an ecosystem-credit sale directly
   changes them.
+
+---
+
+# Implementation status (2026-12-31)
+
+All findings were re-checked against the current `src/` tree and are now
+**Implemented and verified**. Several had already been repaired in-tree
+(F1, F2, F4, F5, F6, F8 partial); the remainder were completed in this pass
+(F3, F7, F8 settlement authority, F9, F10). No finding is left blocked.
+
+| # | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Implemented and verified | Pre-existing in tree: `src/farmbench/engine/ecosystem-markets.ts` `ecosystemEnrollmentRecord` (short-term ends `yearIndex`/day 365). | `tests/unit/engine/ecosystem-settlement-once.test.ts` "completed field work enrolls, verifies and auto-settles in the season" (passes); v2 seed-1 probe `ENROLL_SEASON` (`endsYearIndex: 0`, `endsDay: 365`) and `AFTER_SEASON_LAST_DAY_NIGHT` (expired + 3,150c auto-settlement at day 365). |
+| F2 | HIGH | Implemented and verified | Pre-existing in tree: `src/farmbench/engine/observe-views-slices.ts` `SALES_SLICE_CHAR_BUDGET = 10_000`, `ecosystem` added to `SALES_SLICE_FLOOR`. | `tests/ecosystem-evidence.test.ts` "observation publishes the ecosystem slice and season option" (passes); v2 probe `OBSERVATION_AFTER_VERIFY` (`slicePresent: true`). |
+| F3 | MEDIUM | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#ecosystemEvidenceSummaryForState` (new shared, year-scoped helper using the verifier's `practiceEvidenceAction` gate); `src/farmbench/tools/registry/advanced-systems.ts#get_ecosystem_markets` now emits `evidenceLogged` + `requiredActions`; `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` uses the same helper. | `tests/unit/engine/ecosystem-sales-readiness.test.ts` "get_ecosystem_markets reports corroborated evidence count and required actions" (passes, includes prior-year exclusion); v2 probe `GET_ECOSYSTEM_MARKETS` (`evidenceLogged: 1`, `requiredActions: ['plant']`). |
+| F4 | MEDIUM | Implemented and verified | Pre-existing in tree: `ecosystemProgramCatalogueRows` publishes `seasonContractYears: 1` + `seasonEnablingTool: 'enroll_ecosystem_market_season'`. | `tests/ecosystem-evidence.test.ts` "observation publishes the ecosystem slice and season option"; v2 probe `ORIENTATION`. |
+| F5 | MEDIUM | Implemented and verified | Pre-existing in tree: `verifyEcosystemCreditsFromState` leaves an `invalid_evidence` rejection retryable and does not latch the year. | v2 probe `VERIFY_WITHOUT_EVIDENCE` (`status: enrolled`, `invalid_evidence`) then `VERIFY_RETRY_WITH_EVIDENCE` (`accepted: true`, `verified`). |
+| F6 | MEDIUM | Implemented and verified | Pre-existing in tree: `cropStandConflicts` gate in `ecosystemFieldPracticeEligible` / `ecosystemEvidenceValid`. | `tests/ecosystem-evidence.test.ts` and `tests/unit/engine/ecosystem-settlement-once.test.ts` (pass). |
+| F7 | LOW | Implemented and verified | `src/farmbench/engine/reputation.ts`: new `ECOSYSTEM_REGISTRY_REPUTATION_KEY` + `recordEcosystemRegistryStanding`; `src/farmbench/tools/registry/programs.ts#cancel_ecosystem_enrollment` uses the registry key and returns `ecosystemRegistryStandingBefore/After` (processor standing untouched). | `tests/unit/engine/ecosystem-sales-readiness.test.ts` "a permanence clawback hits registry standing, not processor standing"; updated `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`; v2 probe `CANCEL_CLAWBACK` (registry 50→49, processor stays 50). |
+| F8 | LOW | Implemented and verified | `src/farmbench/engine/financial-lifecycle.ts` auto-settlement now reads `ecosystemSettlementCents(record)` (verification quote) with no `ecosystemPrograms` gate; `src/farmbench/tools/registry/advanced-systems.ts#settle_ecosystem_credits` also pays the verification quote rather than a later catalog price. | `tests/unit/engine/ecosystem-sales-readiness.test.ts` "Night lifecycle settles from the verification quote with no catalog options" and "explicit settle pays the verification quote, not a later catalog edit" (pass). |
+| F9 | LOW | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#verifyEcosystemCredits` marked `@deprecated`; when `state` is supplied, evidence is validated against state and a missing/invalid evidence call rejects. | `tests/unit/engine/ecosystem-sales-readiness.test.ts` "the legacy verifier cannot bypass state-backed evidence" (pass). |
+| F10 | LOW | Implemented and verified | `lat.md/marketing-channels.md#Ecosystem markets` corrected: registry fee is a sunk cash cost; settlement quote is the single authority; clawback hits registry standing. | `bun run lat-coverage` executed; no new error introduced in the edited section (repo has pre-existing lat-coverage failures). |
+
+## Intentional behavior changes
+
+- `cancel_ecosystem_enrollment` now reports `ecosystemRegistryStandingBefore/After`
+  instead of `buyerStandingBefore/After`, and the standings hit lands on the new
+  `ecosystem_registry` counterparty key (seeded neutral 50 on first write). The
+  existing `p0-energy-ecosystem-integrity.test.ts` assertion was updated to the
+  corrected contract.
+- `settle_ecosystem_credits` and both Night settlement passes now all pay the
+  verification-time `settlementQuoteCents`. A catalog price edit after
+  verification no longer retroprices an already-verified record.
+- `advanceFinancialLifecycles` no longer requires `ecosystemPrograms` to settle
+  an expired verified record.
+- `get_ecosystem_markets` records carry additive `evidenceLogged` and
+  `requiredActions` fields, computed per current crop year with the verifier's
+  own gate.
+
+## Note on the forced-NAV basis (report 28)
+
+The original audit's observation that `ecosystemCredits` carried a 0.5 forced
+haircut is superseded by report 28's shared liquidation-haircut authority:
+`src/farmbench/engine/liquidation-haircuts.ts#FORCED_LIQUIDATION_HAIRCUTS`
+sets `ecosystemCredits` to `1` (par) because verified credits settle at the
+programme price. The v2 probe confirms `holdingEcosystem: 3150` and
+`forcedEcosystem: 3150`.

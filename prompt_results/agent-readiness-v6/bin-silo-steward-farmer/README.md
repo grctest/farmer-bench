@@ -14,11 +14,46 @@ claims are marked:
 - `runtime-probed` — from a fresh fixed-seed dispatcher run
 - `historical` — carried from an earlier audit and not re-established
 
-No runtime probe was run (no operator authorization was given for a dispatcher
-probe, and no live provider was called). Every functional claim below is
-`source-verified`; runtime success is explicitly **not** claimed.
+> The per-stage documents (01–07) and the "Original audit verdict" below record
+> the original 2026-12-29 audit. The current implemented state is in
+> **Implementation status (2026-12-30)** and in [findings-and-fixes.md](findings-and-fixes.md).
 
-## Overall verdict
+No runtime probe was run for the original audit (no operator authorization for
+a dispatcher probe, and no live provider was called). Every functional claim in
+the original audit is `source-verified`; runtime success is explicitly **not**
+claimed there.
+
+## Implementation status (2026-12-30)
+
+**Fully functional — technical support verified** (source-verified and
+runtime-tested through the targeted unit/regression tests).
+
+All seven findings from the original audit (F-01..F-07) are now implemented in
+`src/` and covered by passing regression tests:
+
+- F-01 — the pest-contamination buyer gate (`storagePestBuyerGate`) now runs
+  through the shared `lotSettlementGuard`, the engine sale path and Night limit
+  fills, so `sell_spot`, `sell_direct`, `settle_elevator` and resting limit
+  orders all refuse `PEST_CONTAMINATED_LOT` with `enablingTool: 'manage_storage'`.
+- F-02 — the storage-assignment invariant accepts a pounds oilseed lot in a
+  bushel bin and normalises occupancy on `oilseedLbPerBushel`; non-oilseed unit
+  mismatches still throw.
+- F-03 — `prep_bin` idempotency keys on `(yearIndex, day)` plus the bait flag,
+  so in-year bait upgrades and re-preps are possible.
+- F-04 — bin-prep freshness is measured on absolute run days, so an in-window
+  stamp survives the year boundary.
+- F-05 — `manage_storage action=move` (and every capacity/desk readout) uses
+  the shared `binOccupancyBu` bushel basis for pounds oilseed lots.
+- F-06 — `get_bin_safety_status` resolves the regime-aware weather authority
+  and uses the labelled provisional warm-grain assumption, never air
+  temperature.
+- F-07 — the agronomy storability sweep records loss without double-shrinking
+  bushel/oilseed lots; the Night grain pass is the single quantity shrinker.
+
+**Economic result:** not established here. No fixed-seed 365-day dispatcher
+run was executed, so profitability remains unverified for this persona.
+
+### Original audit verdict (2026-12-29, pre-implementation — historical)
 
 **Partially functional** (source-verified, not runtime-probed).
 

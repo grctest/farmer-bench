@@ -97,3 +97,26 @@ Synthetic confirmation (same seed, in-memory state): a mature zoned winter-wheat
 - Anchors checked: 13; missing: 0; zero-caller: 0.
 - Runtime probe executed: yes (seed 1) — planted winter wheat day 188, trace to day 223, bankruptcy.
 - Verdict: **Blocked for a light-paced profitable year** (see [README.md](README.md)).
+
+---
+
+## Implementation verification (2026-12-30)
+
+Targeted commands and results after the fixes:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/sunlight-day-length-readiness.test.ts` | 8 pass, 0 fail — F-01/F-02/F-03/F-04/F-06/F-07/F-10/F-11 |
+| `bun test tests/unit/engine/enh-weather-calibration.test.ts -t "maturity timing"` | 1 pass, 0 fail |
+| `bun test tests/unit/engine/crop-zones.test.ts` | 14 pass, 0 fail |
+| `bun test tests/unit/core/calendar.test.ts` | pass |
+| `bunx biome check` on touched source/test files | clean (formatting applied) |
+
+Observed post-fix values (seed 1):
+
+- `daylightHoursForRunDay`: day 1 = 10.99 h, day 113 (June 20) = 15.06 h, day 296 (Dec 21) = 8.94 h.
+- `dailyWeather('1', day).solarMj` peaks at day 113 (June solstice), not day 185.
+- Spring barley (`photoperiod_response: long_day`) matures on day 104 and is inside its Jul 5–Aug 10 harvest window.
+- Winter wheat seed: 96 lb/ac × $0.30/lb × 20 acres = $576 (57,600 cents), affordable against opening cash.
+
+Unrelated pre-existing failure (not caused by these edits): `tests/unit/entity-readiness/crops-winter-wheat.test.ts` WW-03 `fungicideSprayedAtHead`.

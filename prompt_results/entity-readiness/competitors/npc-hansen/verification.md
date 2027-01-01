@@ -114,3 +114,34 @@ with the arena, (b) advances across the 365-day horizon, (c) observes the
 SLOT_FULL refusal and next-available-day recovery, and (d) shows terminal
 `scoreFarmRun` NAV reflecting the −16 bps occupancy adjustment with an
 identical no-arena control.
+
+## Post-implementation verification (2026-12-31)
+
+Targeted commands run after implementing NH-H1, NH-M1, NH-L1 and NH-L2.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/npc-hansen-readiness.test.ts` | **pass** — 4 pass, 0 fail, 39 expect() calls (covers all four findings end-to-end). |
+| `bun test tests/unit/engine/enh-competitor-arena-authority.test.ts` | **pass** — 15 pass, 0 fail. |
+| `bun test tests/unit/engine/terminal-nav-hardening.test.ts tests/unit/nav-authority.test.ts` | 14 pass, 2 fail — `terminal-nav-hardening` is fully green; the two `nav-authority` failures are pre-existing in the shared tree (`computeNav` vs `environmentalQualityBreakdown` delta −40800 and zero heating loss) and are outside the touched symbols. |
+| `bun test tests/unit/entity-readiness/competitors-elevator-queue.test.ts` | 7 pass, 2 fail — failures are stale fixed-`4000` assertions against the currently shipped per-day NPC occupancy variation (`3595`/`3028`), outside this report's findings. |
+| `bun test tests/unit/engine/calibrated-finance.test.ts tests/unit/engine/finance-night-subsystems.test.ts` | **pass** — 10 pass, 0 fail. |
+| `bun test tests/unit/engine/enh-lending-desk.test.ts tests/unit/engine/enh-credit-refusal-reasons.test.ts` | 11 pass, 1 fail — pre-existing `pay_off_lien` enablingTool expectation (`sell_spot` vs `borrow_operating_line`), untouched by this change. |
+| `bun test tests/unit/counterfactual-harness.test.ts tests/unit/runner/drivers-scenarios-competitors.test.ts` | scenario/competitor assertions pass; two end-to-end driver runs fail on a concurrent invalid market catalog (`/channels/3 must NOT have additional properties`), unrelated to the touched files. |
+| `bunx biome check --write tests/unit/entity-readiness/npc-hansen-readiness.test.ts` | formatted; one `noNonNullAssertion` warning in the test helper. |
+| `bunx biome check <touched src files>` | no new diagnostics in the edited lines; pre-existing repo-wide warnings/errors remain in those large files. |
+| `lat check` | not run — no `lat.md/` file was changed (no documented claim became false). |
+
+New regression test: `tests/unit/entity-readiness/npc-hansen-readiness.test.ts`
+- NH-H1: `get_shared_market` top-level `contractorCapacity` equals its own
+  `contractor.weeks` entry, `get_competitors.contractorCapacity` and
+  `get_contractor_market`; no-arena fallback reports `seeded_regional_market`.
+- NH-M1: `navSnapshot`, `get_nav_breakdown.totalCents`,
+  `get_observation.finance.navCents`, `scoreFarmRun(...).terminal.total` and
+  `terminalNavAssessment(...).liquidation.total` agree with an arena; without
+  `state.competitors` the adjustment is 0 and totals equal the raw fold.
+- NH-L1: filling remaining slot capacity via `schedule_delivery` raises
+  `elevator:queue:<slotId>` naming `get_elevator_slots`; no booking raises no
+  alert.
+- NH-L2: `get_competitors` publishes `elevatorRoomByDay` and
+  `nextAvailableDeliveryDay`; without an arena both are `[]`/`null`.

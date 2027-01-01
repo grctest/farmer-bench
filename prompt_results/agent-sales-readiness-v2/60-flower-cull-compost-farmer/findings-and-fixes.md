@@ -246,3 +246,48 @@ whose state-derived grade is `cull`.
   `stale_sound_label_over_cull_snapshot` both price `cull`).
 - `buildCompostPile` bounds finished mass by `COMPOST_FINISHED_SHARE = 0.55`; the live
   `manage_manure action=pile` caller creates a windrow (`COMPOST-0-2-0`).
+
+## Implementation status
+
+Implemented and verified after the 2026-12-30 audit. Report 59 had already made the
+`flower_cull` direct outlet reachable for a cull lot (its F6); this implementation keeps
+that path and closes the remaining boundary, compost, waste-duty, donation, observation
+and lens gaps.
+
+| Finding | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | HIGH | Implemented and verified | `src/farmbench/tools/registry/quotes.ts#get_market_channels` (`isCullChannel` exempts the cull outlet from `unsoundOnly`, so `gateSatisfied: true`); `src/farmbench/tools/registry/market-channels.ts#sell_direct` (cull outlet bypass stays; cooler gate skipped); `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` (reads both stamped grade and flower-quality snapshot against `UNSOUND_LOT_GRADES`). | `bun test tests/unit/agent-sales-readiness-v2-flower-cull-compost-farmer.test.ts` — "get_market_channels marks flower_cull satisfied and a cull lot sells without a cooler" (`gateSatisfied: true`, 50 cull bunches at 159 c/bunch = 7,950 c; sound lot refused `UNACCEPTED_GRADE`). |
+| F2 | HIGH | Implemented and verified | `src/farmbench/engine/manure-storage.ts#buildCompostPile` (new `CompostPileOptions.lotId` branch: debits `lot.quantity` bunches via `consumeInventoryQuantity`, converts via `flowerBunchesToPounds`, records `flower_cull` species, records the mass ledger and keeps the 0.55 finished bound); `src/farmbench/engine/manure-application.ts` (`flower_cull_compost` profile + species map); `src/farmbench/tools/registry/manure-storage.ts#manage_manure` (new `lotId` / `feedstockSpeciesId` schema, `pile` anyOf, `case 'pile'`). | New test "manage_manure action=pile diverts a cull flower lot into a windrow": 100 cut-flower bunches → `feedstockKg: 36`, `finishedKg: floor(36*0.55)`, lot removed, `feedstockSpeciesId: 'flower_cull'`; sound lot refused `UNACCEPTED_GRADE`. |
+| F3 | HIGH | Implemented and verified | `src/farmbench/engine/waste-system.ts` (`WasteDutyKind`, `WASTE_DUTY_KINDS`, `DUTY_COST_CENTS.flower_cull = 6000`, `WASTE_DUTY_REGULATIONS.flower_cull`, `hasUnmanagedFlowerCullLot`, `chargeFlowerCullDisposalOnce`, Night charge + `wasteStandingHit` + `FLOWER_CULL_WASTE` notice); `src/farmbench/tools/registry/operations.ts#get_waste_status` (`flowerCullDuty`). | New tests: "collect_waste accepts the flower_cull duty and charges cash" (-6,000 c); "the Night charges the flower_cull duty, hits standing and keeps state valid" (`FLOWER_CULL_WASTE`, stamp `flower_cull_waste:<lot>:0`, a neighbour 50→45, cash delta includes -6,000 c). |
+| F4 | HIGH | Implemented and verified | `src/farmbench/engine/food-safety.ts#lotGradeHoldQuarantineBlock` now checks both `lot.grade` and `lot.storageQuality.flowerQuality.grade`; the shared grade authority `persistedFlowerSaleGrade` was moved to `src/farmbench/engine/flower-contract.ts` and re-exported from `flower-quality.ts` so gate and price read one ladder without a module cycle. | New tests: "a decayed cull snapshot under a stale sound stamp is blocked" (`UNSOUND_LOT`) and "a genuinely sound flower lot is not blocked" (null). |
+| F5 | MEDIUM | Implemented and verified (design resolution) | Kept the cull channel as the one paying cull outlet per report 59 and `lat.md/flowers.md` (`flower_cull` pays -60%, cull-only grades). `settledLotPriceCents` remains the single grade-discount authority; every non-cull flower outlet refuses cull before pricing, and the F4 gate shares the same grade ladder. No helper default can upgrade cull. | F1/F10 test proves the only cull cash route is `flower_cull` at the 0.35 grade multiplier (159 c/bunch) and sound lots are refused there; existing `tests/unit/flowers.test.ts`, `tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` pass. |
+| F6 | MEDIUM | Implemented and verified | `src/farmbench/tools/registry/community.ts` removed the pre-gate flower-cull disposal branch and returns a named `UNSOUND_LOT` refusal (enabling tool `dispose_flower_lot`) with state unchanged. Perennial-fruit donation disposal authority is untouched (`enh-slice-17` F3 tests pass). | New test "donate returns UNSOUND_LOT, keeps the lot and grants no standing" (cash 0, lot intact, `donationStandingPoints` `{}`). |
+| F7 | MEDIUM | Implemented and verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` quotes the matched direct channel price (`flower_cull` 159, `florist_direct` 553), adds `saleChannel`, `dispositionEnablingTools`, and only marks `sellable` when a channel accepts the state-derived grade. `src/farmbench/engine/observe.ts#buildObservation` adds `foodSafety.blockedLots`, `waste` and `flowerDisposition`. | New test "a cull lot quotes the real flower_cull price and publishes disposition" (`netQuoteCentsPerUnit: 159`, `saleChannel: 'flower_cull'`, `enablingTool: 'sell_direct'`, waste/foodSafety keys, `flowerDisposition` with `blockCode: 'UNSOUND_LOT'`). |
+| F8 | MEDIUM | Implemented and verified | New `dispose_flower_lot` tool in `src/farmbench/tools/registry/diversification.ts` (paid per-bunch loss via `disposeFlowerLot`; `facilityId` routes to the compost branch); registered its arg surface in `src/farmbench/tools/input-schema-fallbacks.json`; `FLOWER_EXPIRED` notice in `src/farmbench/engine/flower-enterprise.ts` now points to `dispose_flower_lot`. | New tests "dispose_flower_lot posts the per-bunch loss and removes bunches" (-250 c for 10 bunches) and "dispose_flower_lot routes to compost when a facility is supplied"; Night test asserts `FLOWER_EXPIRED.enablingTool === 'dispose_flower_lot'`. |
+| F9 | MEDIUM | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` replaced the corn `proxyLens(marketLens(...))` entry with a real cut-flower cull lens (`flowerCullLotTransform` + `FLOWER_CULL_LENS_STEPS`, careful arm clears 100 cull bunches through `flower_cull`, control leaves them for the Night duty). | `runLensCounterfactual('60-flower-cull-compost-farmer', '1', 1)` → `proxy` undefined, `pass: true`, `deltaCents: 21900` (15,900 c cull sale + 6,000 c avoided duty), distinct arm hashes. Persisted in the new test. |
+| F10 | LOW | Implemented and verified | `src/farmbench/tools/registry/market-channels.ts#sell_direct` skips `flowerLotCoolingGate` for a cull-grade lot on a cull outlet. | New test sells a cull lot on `flower_cull` with no cooler (`OK`, 159 c/bunch). |
+| D1 (discovered) | HIGH | Implemented and verified | `src/farmbench/engine/state/invariants.ts#ALLOWED_CROSS_COLLECTION_PAIRS` now allows the `notice\|scheduled item` pair, because `recordNightNotice` intentionally mirrors a deadline notice's id onto the deadline wall. Without this the first flower-expiry Night failed `assertUniqueIds` with `cross-collection NOTICE-FLOWER-EXPIRY-<lot> (notice, scheduled item)` and every Night with a flower lot aborted. | Night test completes end_phase/end_day and asserts `FLOWER_CULL_WASTE` and `FLOWER_EXPIRED` notices; `tests/unit/engine/id-uniqueness-report.test.ts` still passes (6). |
+
+### Intentional behavior changes
+
+- A cull flower lot is now a valid compost feedstock through `manage_manure action=pile`
+  with `lotId` and through `dispose_flower_lot` with `facilityId`; it is debited from
+  inventory and recorded under the `flower_cull` feedstock species.
+- An unmanaged cull flower lot now costs 6,000 c (once per lot per crop year) and a
+  5-point neighbour standing hit at the Night, with a `FLOWER_CULL_WASTE` notice.
+- Donating a cull flower lot now returns `UNSOUND_LOT` instead of silently disposing it at
+  a cost; inventory, cash and donation standing are unchanged.
+- `flower_cull` reports `gateSatisfied: true` and a cull lot can be cleared without a
+  cooler; the sale price is the existing 65% cull haircut with the channel's -60% premium.
+- The 60 counterfactual lens is no longer a proxy.
+
+### Stale reference artifacts (not regenerated)
+
+- `docs/reference/scripted-year-baseline.json` still records `60-flower-cull-compost-farmer`
+  as `proxy: true` with `deltaCents: 15960` at seed 3 and the old arm hashes. Per the
+  task's no-regeneration rule it was not rewritten; a future `reference:year` /
+  golden recomputation must refresh that record. Comparability: the lane's metric remains
+  `cash` and the arm ordering remains careful > control, but the delta now comes from a
+  real flower-cull sale vs an unmanaged flower-cull waste duty rather than a corn price
+  spread.
+

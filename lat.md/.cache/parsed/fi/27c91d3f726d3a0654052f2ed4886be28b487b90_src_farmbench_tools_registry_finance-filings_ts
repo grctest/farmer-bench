@@ -1,2 +1,2 @@
-v6:f67e52c57b7bbbd2482a82496e8ea11617caebcb
-{"path":"src/farmbench/tools/registry/finance-filings.ts","symbols":[{"name":"financeFilingsToolEntries","kind":"const","startLine":28,"endLine":297,"signature":"const financeFilingsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":3.3954999999841675,"hashMs":0.0437099999981001,"cacheReadMs":1.7882869999739341,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":1.7165759999770671}}
+v6:80527f871d3480783f6f04463e4f0cd37fa5b429
+{"path":"src/farmbench/tools/registry/finance-filings.ts","symbols":[{"name":"financeFilingsToolEntries","kind":"const","startLine":30,"endLine":309,"signature":"const financeFilingsToolEntries: readonly OrderedToolDefinition[] = ["}],"timings":{"readMs":2.402375999998185,"hashMs":0.04527000000234693,"cacheReadMs":2.7669460000033723,"cacheStatus":"miss","cacheWriteMs":0,"parseMs":2.101566000004823}}

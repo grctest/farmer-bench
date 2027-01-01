@@ -238,3 +238,41 @@ the field observation (or a `gridEnabled` flag), and surface
 Probe 3 shows both the notice and the observation note for the capped 1 m
 order. The remaining defects are the resolution/geometry defaults (F1) and the
 `unavailable` label (F4).
+
+---
+
+## Implementation status (2026-12-31)
+
+Every finding below is closed against the current tree. Original audit evidence
+above is unchanged; fresh evidence is in `probes/*.recheck.out`.
+
+| # | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `tools/registry-work-order-zones.ts#planForZoneRequest` (reads `field.gridRef?.cellM`, defaults via `scheduler/work-orders.ts#defaultCoverageCellM`); `engine/scheduler/index.ts` (passes `coverageOptions` + `coverageGeometryForOrder` geometry into `advanceWorkOrder`); `run-config.ts#polygonCoverageMaskingEnabledFor` / `coverageGeometryFromFieldEnabledFor` now have live callers | `tests/unit/engine/work-orders-zones.test.ts` (`default coverage resolution follows the field grid…`, `planForZoneRequest defaults coverage to the field grid truth`); `tests/unit/engine/partial-coverage-settlement.test.ts`; `probes/probe-03-coverage-cap.recheck.out` (default 40 ac order now `cellM: 5`, not 10; explicit 1 m still `cell-cap`) |
+| F2 | Medium | Implemented and verified (doc) | `lat.md/spatial-realism.md#Grid truth`: removed the false `returns false for standard` claim; documents `gridRef && zones` with single-member `RulesetId` (`realism_v1`) | `bun run lat check` reports no `spatial-realism` errors (repo has unrelated pre-existing errors) |
+| F3 | Medium | Implemented and verified | `engine/scenario.ts#buildStartingState` passes `options.cellM` to `attachRealismZonesToField`; `facade.ts#createRun` passes `config.spatial.cellM` to `buildOpeningState`; `state/opening-scenarios.ts` typing; `runner/lifecycle-drivers.ts` preserves `field.gridRef?.cellM` on resize | `tests/unit/w1-run-config-detail.test.ts` (`createRun threads spatial.cellM into the field gridRef`: 200×809 → 40×162 at 5 m) |
+| F4 | Medium-Low | Implemented and verified | `engine/scheduler/work-orders.ts#workOrderCoverageNote`: `cell-cap` now returns `{ mapState: 'simplified', reason: 'cell-cap', capValue: 100000 }`; `src/_astro/src/components/game/coverage-receipt.tsx` renders the degraded cell-cap note as `simplified` while keeping the bordered placeholder | `tests/unit/engine/work-orders-zones.test.ts`, `coverage-mask-note.test.ts`, `coverage-run-cap.test.ts`, `src/_astro/tests/coverage-receipt.test.ts`; `probes/probe-03-coverage-cap.recheck.out` (`mapState: 'simplified'`) |
+| F5 | Low | Implemented and verified (doc) | `lat.md/spatial-realism.md#Grid truth`: reworded to 1,460 tick slices over dirty chunks (marked at allocation, by work, rain, hail or zone commit), clean chunks skipped | Doc-only; `lat check` no `spatial-realism` errors |
+| F6 | Low | Implemented and verified | `tools/registry/grid.ts#gridToolEntries` publishes `coverageCaps: { runCap, cellCap, resolutionsM }`; `tools/registry/scheduler.ts` `start_work_order` description documents `cellM` and the 100,000-cell cap | `probes/probe-01-orientation.recheck.out` (`gridMentions` includes `start_work_order`, `get_field_status`); `get_grid_status` row carries `coverageCaps` |
+| F7 | Low | **Blocked** (committed artifact; generator fixed) | `scripts/reference-year-common.ts#gridEvidenceSummary` + optional `gridEvidence` attempt schema; `scripts/reference-year.ts` already writes `resolvedRunConfig.rulesetId` | `tests/unit/validity/reference-prose.test.ts` (`grid evidence summary compacts the settled 1 m grid seam`). Committed `docs/reference/scripted-year-baseline.json` still says `"ruleset": "standard"` and has no `gridEvidence`; regenerating needs `bun run reference:year` (3 × 365-day dispatcher years), which this environment's task constraints exclude. |
+| F8 | Low | Implemented and verified | `engine/observe-views.ts#projectFieldBlocks` adds per-field `grid { cellM, widthCells, heightCells, chunkCells, chunks, enabled }`; `engine/observe.ts#FieldObservation` typing; `tools/registry/observability.ts` already publishes per-field `spatial { gridEnabled, cellM, … }` | `tests/unit/tools/burn-threshold-surface.test.ts` (`field observation names the 1 m grid geometry`: cellM 1, 200×809, 52 chunks); `probes/probe-01/04 *.recheck.out` observation `fieldKeys` includes `grid` |
+
+### Intentional behaviour changes
+
+- An omitted work-order `cellM` now starts from the field's `gridRef.cellM`
+  (1 m in `realism_v1`) and coarsens only as far as needed to fit
+  `WORK_ORDER_MASK_CELL_CAP`, instead of defaulting to 10 m. A 40-acre whole-field
+  order therefore defaults to 5 m; a 20-acre zone order stays at 1 m.
+- `workOrderCoverageNote` reports `mapState: 'simplified'` for `cell-cap`,
+  matching `run-cap`, because both degrade to permille bands.
+- `createRun({ spatial: { cellM: 5 | 10 } })` now materialises that cell size on
+  the field `gridRef` instead of silently allocating a 1 m grid.
+
+### Blocked
+
+- **F7 committed reference artifact refresh.** Command that would update it:
+  `bun run reference:year` (three 365-day dispatcher years; ~hours on this
+  machine). Not run because the task forbids reference regeneration; the
+  committed `docs/reference/scripted-year-baseline.json` retains
+  `"ruleset": "standard"` until the next deliberate refresh, at which point the
+  updated generator writes `realism_v1` and per-attempt `gridEvidence`.

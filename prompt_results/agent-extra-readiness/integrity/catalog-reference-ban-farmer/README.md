@@ -6,12 +6,14 @@ Re-derived from the current tree on 2026-12-29 with fixed-seed (`seed 1`) dispat
 
 ## Verdict
 
-**Verified — the no-live-reference rule is live, observable and fail-closed on every commit and reload boundary; three smaller gaps remain in how the guarantee is recorded.**
+**Post-implementation verdict (2026-12-31): the no-live-reference rule is live, observable and fail-closed on every commit and reload boundary, and all five findings recorded below are implemented and verified. Nothing is left partial or as follow-up.**
+
+**Original audit verdict (2026-12-29):** Verified — the no-live-reference rule is live, observable and fail-closed on every commit and reload boundary; three smaller gaps remained in how the guarantee is recorded.
 
 - `assertNoCatalogReferences` is called at the session boot (`src/farmbench/runner/dispatcher.ts:424`), before every mutating tool commit (`dispatcher.ts:1665`), at run creation (`src/farmbench/engine/facade.ts:222`), at both ends of `restoreRun` (`facade.ts:272`, `facade.ts:282`), at entry and exit of `endPhase` (`facade.ts:306`, `facade.ts:349`) and at the zone writer (`facade.ts:387`). A fixed-seed probe turned identity and shallow-copy contamination into `TypeError: farm state embeds 22 catalog object reference(s)`.
 - A seed-1 run reported `0` shared references at opening, after `buy_livestock` (the catalog-EPD copy path), after 11 dispatcher phases (day 4 evening), in the `get_observation` payload, and after a JSON round-trip. `stateHash` survives the JSON round-trip byte-for-byte and no catalog definition row appears in serialized state.
 - A catalog edit between sessions is blocked twice: the edited bundle hashes differently (`052868c4…` → `dd428f57…`), and both reopen paths refuse the stored state — `restoreRun` with `TypeError: run snapshot catalog hash does not match loaded catalog`, and `createSession` (`replay --resume` path) with `TypeError: run catalog hash … does not match loaded catalog … replay/resume requires the catalog the run was created with`.
-- Gaps (all provenance/recording, none a reference leak): the committed seed-1 year artifact (`docs/reference/scripted-year-baseline.json`) records no catalog hash, so the published year-scale proof cannot be tied to a bundle version; `restoreRun` has no live in-src caller; and `writeSnapshotImpl` does not call the guard itself (it relies on the dispatcher boundary).
+- Gaps (all provenance/recording, none a reference leak) — **closed 2026-12-31** (see [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)): the published year artifact now writes and validates a `catalogHash` when present; the docs name `createSession` + `assertCatalogHashMatches` as the live reload guard and mark `restoreRun` as a public/test helper; `writeSnapshotImpl` now guards itself when a catalog bundle is supplied; `assertStateInvariants` reads the pinned `catalog.grainHandling`; and `CATALOG_PIN_MISMATCH` is a structured tool code mapped at the CLI/API boundary.
 
 ## Evidence classes
 

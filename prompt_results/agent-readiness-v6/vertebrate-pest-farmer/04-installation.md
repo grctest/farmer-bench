@@ -58,3 +58,7 @@ Does `install_wildlife_control` accept control and field aliases, enforce the ca
 
 - Evidence class: `source-verified`; no runtime probe.
 - Outcome: installation works and is safe; the advertised research override does not.
+
+## Implementation update (2026-12-31)
+
+VP-62-1, VP-62-3, VP-62-5, VP-62-6 and VP-62-7 are implemented and verified. `install_wildlife_control` reads `advisoryOnly`/`advisory_only` and `enforcePayback`/`enforce_payback` through `booleanArgAny`, echoes the effective flags and the crop value basis, returns the requested profile id as `controlId` with the record id as `recordId`, prices payback from the catalog crop value, mints `WC-###` above the persisted `wildlifeControlSequence` high-water mark, and relies on duplicate refusal plus the four-profile catalogue as the live cap (the unreachable `RECORD_CAP_EXCEEDED` branch is removed; the invariant still bounds corrupt state). Regression: `bun test tests/unit/agent-readiness-v6-vertebrate-pest-farmer.test.ts` (`VP-62-1`, `VP-62-3`, `VP-62-5`, `VP-62-6`, `VP-62-7`) passes.

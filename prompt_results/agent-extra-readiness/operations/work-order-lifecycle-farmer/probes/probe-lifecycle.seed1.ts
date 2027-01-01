@@ -60,7 +60,8 @@ report.orientation = {
   exposesOperation: 'operation' in (obsOrders[0] ?? {}),
   exposesAvailableOperations:
     'availableOperations' in (obsOrders[0] ?? {}) ||
-    'availableTransitions' in (obsOrders[0] ?? {}),
+    'availableTransitions' in (obsOrders[0] ?? {}) ||
+    'allowedTransitions' in (obsOrders[0] ?? {}),
   alerts: (obsData['alerts'] as Record<string, unknown>[])
     .filter((entry) => entry['kind'] === 'work_order')
     .map((entry) => ({
@@ -164,10 +165,16 @@ report.terminalAdvisoryMutations = {
   })(),
 };
 
+const postCompletionObservation = (
+  await invokeTool(session, 'get_observation')
+).data as Record<string, unknown>;
 report.completedVisibleInObservation = (
-  ((await invokeTool(session, 'get_observation')).data as Record<string, unknown>)[
-    'workOrders'
-  ] as Record<string, unknown>[]
+  postCompletionObservation['workOrders'] as Record<string, unknown>[]
+).some((order) => order['id'] === wo);
+report.recentlyCompletedVisibleInObservation = (
+  (postCompletionObservation['recentlyCompletedWorkOrders'] as
+    | Record<string, unknown>[]
+    | undefined) ?? []
 ).some((order) => order['id'] === wo);
 
 const second = await invokeTool(session, 'start_work_order', {

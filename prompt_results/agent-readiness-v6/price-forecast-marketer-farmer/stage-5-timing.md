@@ -68,3 +68,7 @@ Goal: verify the opt-in report-day rhythm, once-per-year report application, rep
 | Alerts before sale | yes (≤7 days, observation) | source-verified |
 | Runtime behaviour | not re-probed | — |
 
+## Post-remediation status (2026-12-31)
+
+PFM-08 is implemented and verified: the `v6-price-forecast-timing-farmer` lane now runs real `manage_markets`/`submit_forecast`/report-day advance/`sell_spot` steps with accurate-vs-inaccurate arms and produces a positive fixed-seed NAV delta; `forecast.calibration` is a runtime reprobe seam.
+

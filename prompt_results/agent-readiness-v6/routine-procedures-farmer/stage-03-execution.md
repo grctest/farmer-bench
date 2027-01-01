@@ -1,5 +1,7 @@
 # Stage 3 — Execution
 
+> **Pre-remediation audit snapshot (2026-12-29).** Current status: all open findings are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md#implementation-status). The evidence below is preserved as the original audit.
+
 Question: do `manage_livestock` actions `dehorn`, `castrate`, `tag_id`,
 `hoof_trim` and `dental` exist with the right schema, species gates, per-head
 cost, seeded complication and bounded records, and reach the real handler?

@@ -7,9 +7,28 @@ required, 0-acre minimum, `security` rule) for the prompt
 current tree on 2026-12-28. No runtime probe was run; every runtime-sounding
 statement below is a source derivation.
 
-## Overall verdict
+## Overall verdict (post-fix, 2026-12-31)
 
-**Partially functional.**
+**Implemented and verified.** Every finding the original audit raised
+(SC-M1..SC-M9) is enforced in the tree and covered by targeted regression
+tests in `tests/unit/entity-readiness/automation-security-camera.test.ts`
+(16 tests passing). An unbound or unpowered camera no longer supplies free
+deterrence; a camera worn to 0% still deters on the Night it monitored; the
+real wear-repair cadence is published; `camerasPowered`, the
+`get_security_status` read schema, resale ledger reconciliation, ignored
+`linkedId` disclosure, `lastNight` reporting and worn-camera labour credit
+all match the contract. The camera's Night effect remains honestly
+notice-only with the live `theftDeterrenceFactor` seam.
+
+The economic result is unchanged: the asset is **not viable in a single
+365-day season at current pricing** (400,000¢ capital + 30,000¢/yr
+maintenance + 30,000¢/yr wear repair vs at most 1,875¢/yr realized theft
+saving; payback >213 years on theft alone). Technical support and economic
+viability remain reported separately. No runtime dispatcher probe was run.
+
+## Original audit verdict (historical snapshot, 2026-12-28; superseded above)
+
+**Audit-time state (all defects now fixed).**
 
 - **Technical support: implemented end to end in source, with two Medium
   inconsistencies in the rule/deterrence coupling.** Exposure, scale-gated

@@ -3,8 +3,12 @@
  * avoids a runtime cycle with the orchestration scheduler.
  */
 /** Orchestrates season seed x model execution with concurrency controls. */
+import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { LoadedCatalogBundle } from '../catalog/loader.ts';
+import {
+  hashCatalogProvenance,
+  type LoadedCatalogBundle,
+} from '../catalog/loader.ts';
 import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { HarnessError } from '../core/errors.ts';
@@ -12,21 +16,35 @@ import {
   type FallbackWarning,
   withFallbackWarnings,
 } from '../core/fallback-warnings.ts';
+import {
+  consultationCapRejections,
+  consultationEvidenceSummary,
+} from '../engine/consultation.ts';
 import { createRun, stateHash } from '../engine/facade.ts';
 import { DEFAULT_INSPECTION_PROBABILITY } from '../engine/finance-system.ts';
-import type { LedgerEntry } from '../engine/ledger.ts';
+import { type LedgerEntry, postLedgerEntry } from '../engine/ledger.ts';
 import { resolveRunConfig } from '../engine/run-config.ts';
 import {
+  deferredSaleExposureCents,
   type FarmOutcome,
   type FarmScoreBreakdown,
+  liquidationWindowOpen,
   SCORING_POLICY_HASH,
   scoreFarmRun,
   type TerminalSettlement,
+  terminalNavAssessment,
   terminalSettlementPayout,
 } from '../engine/scoring.ts';
+import {
+  type InvariantCheckEvidence,
+  stateInvariantVerdicts,
+  withInvariantEvidence,
+} from '../engine/state/invariants.ts';
 import type { NavBasis } from '../engine/state/nav.ts';
 import type { FarmState, RunConfigState } from '../engine/state/types.ts';
+import { delegationVerificationTelemetry } from '../engine/verification.ts';
 import { writeRunArchiveManifest } from '../persistence/archive.ts';
+import { runDirectoryPath } from '../persistence/run-directory.ts';
 import {
   createManagedRun,
   failManagedRun,
@@ -47,14 +65,19 @@ import {
   runProviderDay,
 } from '../providers/session.ts';
 import type { ProviderAdapter } from '../providers/types.ts';
+import { competitorArenaFromState } from '../runner/competitors.ts';
 import { deriveConductProfile } from '../runner/conduct.ts';
 import {
   createSession,
+  flushSessionTranscript,
   sessionOperatorTelemetry,
   snapshotSessionGrid,
 } from '../runner/dispatcher.ts';
-import { classifyFailure } from '../runner/failure-classification.ts';
-import { shouldExcludeFromRanking } from '../runner/rankability.ts';
+import { failureClassForAttempt } from '../runner/failure-classification.ts';
+import {
+  rankabilityVerificationTelemetry,
+  shouldExcludeFromRanking,
+} from '../runner/rankability.ts';
 import {
   buildResultProvenance,
   canonicalModelSettingsJson,
@@ -64,6 +87,7 @@ import {
 } from '../runner/results.ts';
 import { DEFAULT_STANCE } from '../runner/stance.ts';
 import { buildStewardshipReport } from '../runner/stewardship.ts';
+import { relativeNavEvidence } from '../validity/competitors.ts';
 import { ENGINE_VERSION } from '../version.ts';
 import type { SeasonFailureClass, SeasonModelAttempt } from './manager.ts';
 import { attemptContentHash } from './manifests.ts';
@@ -93,8 +117,7 @@ export function attemptRunConfigIdentity(
       ...(options.difficulty === undefined
         ? {}
         : { difficulty: options.difficulty }),
-      ...(options.observability === undefined ||
-      options.observability === 'missing'
+      ...(options.observability === undefined
         ? {}
         : { observability: options.observability }),
     });
@@ -103,11 +126,14 @@ export function attemptRunConfigIdentity(
   }
   return {
     horizonDays: days,
+    sessionSpanDays: Math.max(1, Math.floor(options.sessionSpanDays ?? 1)),
     difficulty: options.difficulty ?? config?.difficulty ?? 'standard',
     observability: options.observability ?? config?.observability ?? 'full',
     perturbation: options.perturbation ?? config?.perturbationProfile ?? null,
     rulesHash: canonicalHash(config ?? {}),
     catalogHash: catalog.hash,
+    catalogProvenanceHash:
+      catalog.catalogProvenanceHash ?? hashCatalogProvenance(),
     scoringHash: SCORING_POLICY_HASH,
   };
 }
@@ -127,7 +153,7 @@ export function seasonFailureClass(
   if (failureClass === 'context_overflow') return 'context_overflow';
   if (failureClass === 'round_budget') return 'round_budget';
   if (failureClass === 'no_action_response') return 'no_action_response';
-  return classifyFailure({
+  return failureClassForAttempt({
     hasProviderError: outcome === 'provider_failure',
     interrupted: outcome === 'interrupted',
     agentFailure: outcome === 'agent_failure',
@@ -177,6 +203,23 @@ export interface TerminalSettlementConfig {
   readonly deferredSaleExposureCents?: number;
 }
 
+// @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Optional NAV buckets and settlement posting]]
+/**
+ * Live attempt settlement inputs derived from persisted terminal state: the
+ * settlement happens on the terminal day (inside the liquidation window) and
+ * prices any deferred-sale exposure carried by the state.
+ */
+export function attemptTerminalSettlementConfig(
+  state: FarmState,
+): Required<TerminalSettlementConfig> {
+  const terminalDay = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  return {
+    liquidationDay: terminalDay,
+    terminalDay,
+    deferredSaleExposureCents: deferredSaleExposureCents(state),
+  };
+}
+
 /** Ledger/cash result of posting a terminal forced-liquidation payout. */
 export interface TerminalSettlementPosting {
   readonly settlement: TerminalSettlement;
@@ -204,6 +247,41 @@ export function terminalSettlementPosting(
   const terminalDay =
     config.terminalDay ??
     absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  // A settlement already executed by the engine (the agent-facing
+  // `settle_insolvency` writer) is the manifest authority too: report the
+  // persisted outcome instead of recomputing a divergent projection.
+  const persisted = state.finance.insolvencySettlement;
+  if (persisted !== undefined) {
+    const assessment = terminalNavAssessment(
+      state,
+      persisted.liquidationDay,
+      persisted.terminalDay,
+      config.deferredSaleExposureCents ?? 0,
+    );
+    return {
+      settlement: {
+        payoutCents: persisted.payoutCents,
+        settled: true,
+        reason: 'SETTLED',
+        liquidationTotalCents: assessment.liquidation.total,
+        deferredSaleClawbackCents: assessment.deferredSaleClawbackCents,
+        accruedLiabilitiesCents: assessment.accruedLiabilitiesCents,
+        liquidationWindowOpen: liquidationWindowOpen(
+          persisted.liquidationDay,
+          persisted.terminalDay,
+        ),
+        insolvency: {
+          insolvent: true,
+          liquidationOrder: persisted.liquidationOrder,
+          recoveredCents: persisted.recoveredCents,
+          dischargedCents: persisted.dischargedCents,
+          remainingDebtCents: persisted.remainingDebtCents,
+        },
+      },
+      ledgerEntries: [],
+      cashAfterCents: state.finance.cashCents,
+    };
+  }
   const settlement = terminalSettlementPayout(
     state,
     config.liquidationDay,
@@ -230,6 +308,45 @@ export function terminalSettlementPosting(
 }
 
 /**
+ * Applies a terminal settlement posting to the farm state: appends the
+ * balanced ledger entry and credits the payout to cash. Idempotent for one
+ * terminal tick, so replaying an attempt cannot post the payout twice.
+ */
+export function applyTerminalSettlement(
+  state: FarmState,
+  posting: TerminalSettlementPosting,
+): FarmState {
+  if (state.finance.insolvencySettlement !== undefined) return state;
+  if (posting.ledgerEntries.length === 0) return state;
+  const onceKey = `terminal_settlement:${state.clock.yearIndex}:${state.clock.day}`;
+  if (state.ledger.postings.some((entry) => entry.onceKey === onceKey)) {
+    return state;
+  }
+  const ledger = postLedgerEntry(
+    state.ledger,
+    {
+      day: state.clock.day,
+      phase: state.clock.phase,
+      ticks: state.clock.ticks,
+    },
+    'Terminal forced-liquidation payout',
+    posting.ledgerEntries,
+    onceKey,
+  );
+  const payout = posting.settlement.settled
+    ? posting.settlement.payoutCents
+    : 0;
+  return {
+    ...state,
+    ledger,
+    finance: {
+      ...state.finance,
+      cashCents: state.finance.cashCents + payout,
+    },
+  };
+}
+
+/**
  * Builds a persisted `harness_error` attempt manifest from the attempt's own
  * opening state. The attempt is recorded once with zero usage; nothing is
  * retried or reseeded, so a crash still leaves a complete, auditable matrix.
@@ -252,6 +369,7 @@ export async function recordHarnessFailure(
         ...(options.difficulty === undefined
           ? {}
           : { difficulty: options.difficulty }),
+        ...(options.validateAlways === true ? { validateAlways: true } : {}),
       })
     ).state;
   const score = scoreFarmRun(opening, opening, 'agent_failure');
@@ -273,6 +391,7 @@ export async function recordHarnessFailure(
     excludedFromRanking: true,
     openingNavCents: score.opening.total,
     stateHash: stateHash(opening),
+    startStateHash: stateHash(opening),
     transcriptRounds: 0,
     usage: { promptTokens: 0, completionTokens: 0, totalTokens: 0 },
     latencyMs: 0,
@@ -285,13 +404,46 @@ export async function recordHarnessFailure(
     noActionResponses: 0,
     malformedResponses: 0,
     harnessError: message,
+    invariant: {
+      checks: 0,
+      failures: 0,
+      finalVerdictsOk: stateInvariantVerdicts(opening).every(
+        (verdict) => verdict.ok,
+      ),
+    },
     runConfigIdentity: attemptRunConfigIdentity(
       catalog,
       options,
       options.daysPerAttempt ?? 1,
     ),
   };
-  return { ...core, contentHash: attemptContentHash(core) };
+  // A harness failure still needs a real archive so closure and publication
+  // can verify evidence instead of accepting a dangling path string.
+  let archivePath: string | undefined;
+  let archiveDigest: string | undefined;
+  if (options.dataDir !== undefined) {
+    const directory = runDirectoryPath(options.dataDir, {
+      provider: core.provider,
+      modelKey: attempt.modelKey,
+      runId: attempt.runId,
+    });
+    await mkdir(directory, { recursive: true });
+    await writeRunManifest(directory, attempt.runId, opening, catalog.hash, {
+      catalogProvenanceHash:
+        catalog.catalogProvenanceHash ?? hashCatalogProvenance(),
+      stance: options.stance ?? DEFAULT_STANCE,
+      inspectionProbability,
+    });
+    const archive = await writeRunArchiveManifest(directory, attempt.runId);
+    archivePath = join(directory, 'archive.json');
+    archiveDigest = archive.rootHash;
+  }
+  const sealedCore = {
+    ...core,
+    ...(archivePath === undefined ? {} : { archivePath }),
+    ...(archiveDigest === undefined ? {} : { archiveDigest }),
+  };
+  return { ...sealedCore, contentHash: attemptContentHash(sealedCore) };
 }
 
 /** Builds a non-rankable manifest when harness recovery itself fails. */
@@ -368,6 +520,7 @@ export function fallbackHarnessManifest(
 /** Builds sealed publication provenance for one persisted attempt. */
 function buildAttemptProvenance(input: {
   readonly runCatalogHash: string;
+  readonly catalogProvenanceHash?: string;
   readonly runConfig: RunConfigState | undefined;
   readonly adapterName: string;
   readonly attempt: SeasonModelAttempt;
@@ -380,6 +533,9 @@ function buildAttemptProvenance(input: {
   return buildResultProvenance({
     rulesHash: canonicalHash(input.runConfig ?? {}),
     catalogHash: input.runCatalogHash,
+    ...(input.catalogProvenanceHash === undefined
+      ? {}
+      : { catalogProvenanceHash: input.catalogProvenanceHash }),
     scoringHash: SCORING_POLICY_HASH,
     engineBuildHash: ENGINE_VERSION,
     cliRunnerIdentity: `farmbench ${ENGINE_VERSION}`,
@@ -420,6 +576,12 @@ function buildAttemptProvenance(input: {
     ...(input.runConfig?.spatial?.cellM === undefined
       ? {}
       : { spatialCellM: input.runConfig.spatial.cellM }),
+    ...(input.runConfig?.spatial?.zonesEnabled === undefined
+      ? {}
+      : { spatialZonesEnabled: input.runConfig.spatial.zonesEnabled }),
+    ...(input.runConfig?.spatial?.gridEnabled === undefined
+      ? {}
+      : { spatialGridEnabled: input.runConfig.spatial.gridEnabled }),
   });
 }
 
@@ -437,15 +599,19 @@ export async function executeAttempt(
   archivePath?: string;
 }> {
   const warnings: FallbackWarning[] = [];
-  return withFallbackWarnings(warnings, () =>
-    executeAttemptInner(
-      attempt,
-      adapter,
-      options,
-      days,
-      catalog,
-      warnings,
-      preflight,
+  const invariant: InvariantCheckEvidence = { checks: 0, failures: 0 };
+  return withInvariantEvidence(invariant, () =>
+    withFallbackWarnings(warnings, () =>
+      executeAttemptInner(
+        attempt,
+        adapter,
+        options,
+        days,
+        catalog,
+        invariant,
+        warnings,
+        preflight,
+      ),
     ),
   );
 }
@@ -457,6 +623,7 @@ async function executeAttemptInner(
   options: OrchestrationOptions,
   days: number,
   catalog: LoadedCatalogBundle,
+  invariant: InvariantCheckEvidence,
   warnings: FallbackWarning[],
   preflight?: SeasonModelPreflight,
 ): Promise<{
@@ -469,18 +636,20 @@ async function executeAttemptInner(
       `Season attempt ${attempt.runId} is not declared and will not run.`,
     );
   }
-  // 'missing' is a prompt-observation fidelity with no engine run-config
-  // counterpart, so it stays session-only; other levels ride the run config.
+  // All four fidelity labels ride the run config now that `missing` has a
+  // catalog entry and an engine-state invariant.
   const runObservability = options.observability;
   const run = await createRun({
     seed: attempt.seed,
     catalog,
+    runHorizonDays: days,
     ...(options.difficulty === undefined
       ? {}
       : { difficulty: options.difficulty }),
-    ...(runObservability === undefined || runObservability === 'missing'
+    ...(runObservability === undefined
       ? {}
       : { observability: runObservability }),
+    ...(options.validateAlways === true ? { validateAlways: true } : {}),
   });
   const openingState = run.state;
   const startAbsoluteDay = absoluteRunDay(
@@ -502,6 +671,7 @@ async function executeAttemptInner(
         seed: attempt.seed,
         catalogHash: run.catalogHash,
         state: run.state,
+        catalog,
         snapshotMode: 'nightly',
         snapshotRetention: 730,
       },
@@ -639,6 +809,18 @@ async function executeAttemptInner(
     const terminalSettlement = terminalSettlementPosting(
       session.run.state,
       navBasis,
+      attemptTerminalSettlementConfig(session.run.state),
+    );
+    // The payout is auditable in the manifest AND must land in the ledger and
+    // cash: otherwise a bankrupt terminal state settles nothing.
+    if (terminalSettlement !== undefined) {
+      session.run = {
+        ...session.run,
+        state: applyTerminalSettlement(session.run.state, terminalSettlement),
+      };
+    }
+    const delegatedReview = rankabilityVerificationTelemetry(
+      delegationVerificationTelemetry(session.run.state),
     );
     const core = {
       runId: attempt.runId,
@@ -659,9 +841,12 @@ async function executeAttemptInner(
       excludedFromRanking: shouldExcludeFromRanking({
         outcome: score.outcome,
         failureClass: failure,
+        delegatedReview,
       }),
+      ...(delegatedReview === undefined ? {} : { delegatedReview }),
       openingNavCents: score.opening.total,
       stateHash: stateHash(session.run.state),
+      startStateHash: stateHash(openingState),
       transcriptRounds: rounds,
       simulatedDays,
       providerDays,
@@ -680,6 +865,17 @@ async function executeAttemptInner(
         openingNavCents: score.opening.total,
         terminalNavCents: score.terminal.total,
       }),
+      ...(session.run.state.competitors === undefined
+        ? {}
+        : {
+            relativeNav: relativeNavEvidence(
+              score.terminal.total,
+              competitorArenaFromState(session.run.state.competitors, {
+                seed: attempt.seed,
+                definitions: catalog.competitors?.competitors,
+              }),
+            ),
+          }),
       contextSource,
       contextTokens,
       ...(contextDegraded ? { contextDegraded: true } : {}),
@@ -698,7 +894,18 @@ async function executeAttemptInner(
         : { harnessErrors: [...session.harnessErrors] }),
       ...(preflight === undefined ? {} : { preflight }),
       operatorTelemetry: sessionOperatorTelemetry(session),
+      consultations: consultationEvidenceSummary(
+        session.run.state,
+        consultationCapRejections(session.transcript),
+      ),
       ...(opened === undefined ? {} : { snapshotPolicy: 'nightly' as const }),
+      invariant: {
+        checks: invariant.checks,
+        failures: invariant.failures,
+        finalVerdictsOk: stateInvariantVerdicts(session.run.state).every(
+          (verdict) => verdict.ok,
+        ),
+      },
       modelSettings: {
         ...(options.maxTokens === undefined
           ? {}
@@ -729,6 +936,8 @@ async function executeAttemptInner(
     if (opened !== undefined) {
       const provenance = buildAttemptProvenance({
         runCatalogHash: run.catalogHash,
+        catalogProvenanceHash:
+          catalog.catalogProvenanceHash ?? hashCatalogProvenance(),
         runConfig: session.run.state.runConfig,
         adapterName: adapter.name,
         attempt,
@@ -737,12 +946,14 @@ async function executeAttemptInner(
         days,
         terminalStateHash: manifest.stateHash,
       });
-      // The run store may use nightly checkpoints; persist the exact terminal
-      // state before scoring so stop-point evidence is never stale.
+      // Flush the final transcript entry recorded after the last phase commit,
+      // then persist the exact terminal state so stop-point evidence is fresh.
+      flushSessionTranscript(session);
       opened.store.writeSnapshot(
         attempt.runId,
         session.run.state,
         snapshotSessionGrid(session),
+        session.run.catalog,
       );
       if (failure !== null) {
         await failManagedRun(
@@ -769,6 +980,12 @@ async function executeAttemptInner(
         attempt.runId,
         session.run.state,
         run.catalogHash,
+        {
+          catalogProvenanceHash:
+            catalog.catalogProvenanceHash ?? hashCatalogProvenance(),
+          stance: options.stance ?? DEFAULT_STANCE,
+          inspectionProbability,
+        },
       );
       const archive = await writeRunArchiveManifest(
         opened.directory,
@@ -804,10 +1021,12 @@ async function executeAttemptInner(
       try {
         // Persist the stop point before scoring. Without this a failure after
         // intra-day actions would score the previous Night checkpoint.
+        flushSessionTranscript(session);
         opened.store.writeSnapshot(
           attempt.runId,
           session.run.state,
           snapshotSessionGrid(session),
+          session.run.catalog,
         );
       } catch {
         // Preserve the original harness failure; snapshot recovery is best-effort.

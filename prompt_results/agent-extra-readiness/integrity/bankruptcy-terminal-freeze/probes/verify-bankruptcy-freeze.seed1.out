@@ -1,0 +1,44 @@
+{
+  "seed": "1",
+  "bankruptcyReason": "insolvent",
+  "forcedNav": {
+    "scoreTerminalTotal": 17398468,
+    "snapshot": 17398468,
+    "observationFinance": 17398468,
+    "observationReason": "insolvent",
+    "navForForced": 17398468,
+    "navBreakdownForced": 17398468,
+    "insolvencyPayout": 17398468,
+    "allEqual": true
+  },
+  "credit": {
+    "approved": false,
+    "reason": "TERMINAL_FROZEN",
+    "insolvent": true,
+    "bankruptcyReason": "insolvent",
+    "callsBlocked": true
+  },
+  "lender": {
+    "insolvent": true,
+    "bankruptcyReason": "insolvent",
+    "callsBlocked": true
+  },
+  "reflect": {
+    "code": "OK",
+    "ok": true
+  },
+  "sellSpotCode": "PHASE_NOT_ALLOWED",
+  "availableTools": {
+    "count": 185,
+    "containsReflect": true,
+    "containsGetInsolvencyStatus": true
+  },
+  "providerDay": {
+    "outcome": "bankrupt",
+    "failureClass": null,
+    "invocations": 0,
+    "seasonFailureClass": null,
+    "rankable": true,
+    "excludedFromRanking": false
+  }
+}

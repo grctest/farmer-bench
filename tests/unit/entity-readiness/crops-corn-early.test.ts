@@ -195,6 +195,8 @@ describe('CE-02 ip_corn SKU normalization', () => {
       cleanoutHoursLogged: 4,
       cleanoutHoursRequired: 2,
       offTypePct: 0.01,
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
     });
     expect(gates.approvedSku).toBe(true);
     expect(gates.allMet).toBe(true);
@@ -320,7 +322,6 @@ describe('CE-04 RMA coverage and prevented-planting authority', () => {
   test('late planting still voids coverage and the sales deadline still binds', () => {
     expect(finalPlantingCoverage('corn_early', 155)).toBe('covered');
     expect(finalPlantingCoverage('corn_early', 156)).toBe('void_uninsured');
-    expect(finalPlantingCoverage('corn_early', 156, true)).toBe('covered');
     const bundle = fixture();
     const state = buildStartingState(bundle);
     const late = tool('enroll_insurance').invoke(

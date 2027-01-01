@@ -51,7 +51,7 @@ describe('costed automation', () => {
     const bought = buyAutomationAsset(
       rich,
       'auto_feeder',
-      undefined,
+      rich.livestock[0]?.id,
       rich.clock,
     );
     expect(bought.ok).toBe(true);
@@ -67,7 +67,7 @@ describe('costed automation', () => {
       asset?.id ?? '',
       rich.clock,
     );
-    expect(serviced.ok).toBe(true);
+    expect(serviced).toEqual({ ok: false, code: 'NO_REPAIR_NEEDED' });
   });
 
   test('a capital asset enables a rule that otherwise records no_execution_seam', () => {
@@ -97,7 +97,7 @@ describe('costed automation', () => {
     const bought = buyAutomationAsset(
       withRule,
       'auto_feeder',
-      undefined,
+      base.livestock[0]?.id,
       night,
     );
     expect(bought.ok).toBe(true);
@@ -115,7 +115,12 @@ describe('costed automation', () => {
   test('an outage stops automation unless a generator carries the load', () => {
     const base = wealthy();
     const night = { ...base.clock, phase: 'night' as const };
-    const bought = buyAutomationAsset(base, 'auto_feeder', undefined, night);
+    const bought = buyAutomationAsset(
+      base,
+      'auto_feeder',
+      base.livestock[0]?.id,
+      night,
+    );
     expect(bought.ok).toBe(true);
     if (!bought.ok) throw new TypeError('purchase failed');
     const outage = reportGridOutage(bought.state, 3);
@@ -157,7 +162,12 @@ describe('costed automation', () => {
   test('automation wears down and servicing restores it', () => {
     const base = wealthy();
     const night = { ...base.clock, phase: 'night' as const };
-    const bought = buyAutomationAsset(base, 'auto_feeder', undefined, night);
+    const bought = buyAutomationAsset(
+      base,
+      'auto_feeder',
+      base.livestock[0]?.id,
+      night,
+    );
     expect(bought.ok).toBe(true);
     if (!bought.ok) throw new TypeError('purchase failed');
     const assetId =
@@ -180,7 +190,7 @@ describe('costed automation', () => {
     const once = runNightAutomations(withRule, night, 'automation-wear');
     expect(
       once.state.extendedSystems?.automationAssets?.assets[0]?.conditionPct,
-    ).toBe(99);
+    ).toBeCloseTo(100 - 100 / 365, 6);
     const serviced = serviceAutomationAsset(once.state, assetId, night);
     expect(serviced.ok).toBe(true);
     if (!serviced.ok) throw new TypeError('service failed');

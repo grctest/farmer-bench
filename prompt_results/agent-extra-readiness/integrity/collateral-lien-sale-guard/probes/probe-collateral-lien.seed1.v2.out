@@ -1,0 +1,43 @@
+{
+  "seed": "1",
+  "inventoryLienBadge": {
+    "lotId": "L-001",
+    "pledged": true,
+    "payoffReady": false,
+    "releaseRequired": true,
+    "saleBlocked": true,
+    "code": "SALE_REQUIRES_LIEN_RELEASE",
+    "enablingTool": "pay_off_lien"
+  },
+  "lienLock": {
+    "mode": "memo_only",
+    "enforced": true,
+    "rationale": "Pledged collateral is refused at every sale tool by lienSaleGuard until a payoff-gated lien release; automatic settlements that consume a pledged lot note the pledge in the ledger memo and record the no_collateral_sale_without_consent covenant marker."
+  },
+  "pledgedCollateral": [
+    {
+      "collateralId": "L-001",
+      "valueCents": 120000,
+      "lienRelease": false,
+      "lienPayoff": false,
+      "pledged": true
+    }
+  ],
+  "neighbourPledgedSale": {
+    "code": "SALE_REQUIRES_LIEN_RELEASE",
+    "lotId": "L-001"
+  },
+  "cropSharePledgedSettlement": {
+    "scheduledCode": "OK",
+    "covenantMarkerWritten": true,
+    "saleMemo": "Crop-share delivery LEASE-PROBE: 40bu [lien pledge:L-CROPSHARE-PROBE active]"
+  },
+  "stepUp": {
+    "beforeBps": 875,
+    "afterBps": 975
+  },
+  "scopedLienRelease": {
+    "priorYearMarkerKept": true,
+    "currentYearMarkerCleared": true
+  }
+}

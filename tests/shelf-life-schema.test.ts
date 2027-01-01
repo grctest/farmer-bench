@@ -59,6 +59,7 @@ function withDairy(state: FarmState): FarmState {
           condition: 100,
           engineHours: null,
           resaleValueCents: 0,
+          parlorStalls: 24,
         },
       ],
     },

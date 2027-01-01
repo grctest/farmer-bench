@@ -64,3 +64,5 @@ against planted history, stacking, and payment settlement for a lease-only farm.
 - Evidence class: `source-verified`.
 - Outcome: functional for a cash-rent tenant; grazing-acre cap defect
   (PTF-07); runtime not re-probed.
+
+**Post-remediation (2026-12-31):** `farmAcreageForAid` counts a grazing field once (PTF-07), so the acreage filing cap matches real acreage. See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

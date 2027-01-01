@@ -121,3 +121,27 @@ For each anchor named by the prompt, this pass checked: file presence, symbol pr
 - `predationRisk` is exported from `src/farmbench/engine/predation.ts`; its live caller is `advancePredationNight`/`predationRiskView` inside the same engine seam and the observation view, not `advanceHerdForTick` directly. This is a normal seam boundary, not a zero-caller defect.
 - `selectionIndex` is only referenced inside `livestock-genetics.ts` (its `selectMatings` consumer); `selectMatings` is reachable via the livestock genetics read tool. It is advisory (ram ranking), not a tick mutation authority.
 - No runtime claim is made: a fixed-seed dispatcher probe remains the only way to confirm the whole-year successful path.
+
+---
+
+## Implementation verification (2026-12-30)
+
+Targeted post-remediation checks only; no full suite, no golden/reference regeneration, no commits.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/animals-sheep.test.ts` | **35 pass, 0 fail** (114 expect calls) |
+| `bun test tests/unit/entity-readiness/animals-sheep-consequences.test.ts tests/unit/engine/enh-sheep-shear.test.ts` | **22 pass, 0 fail** |
+| `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts -t "heat"` | **4 pass, 0 fail** |
+| `bun test tests/unit/engine/thermal-early-warning-delivery.test.ts tests/unit/engine/livestock-heat-load-readiness.test.ts` | **12 pass, 0 fail** |
+| `bunx biome check --write <5 touched files>` | **exit 0** after auto-format; 12 pre-existing warnings only |
+| `lat check` | **exit 1** — 257 pre-existing repo-wide doc errors; the only issues in touched docs are pre-existing (`livestock-systems.md:73/91` broken old links, `tool-plumbing.md:73` legacy long paragraph), no error on changed lines |
+| `bunx tsc --noEmit -p tsconfig.tmp-sheep.json` | **aborted (exit 134)** — Node OOM at 4 GB heap after ~17 min on the full import graph; `bun run types` deliberately not run per task limits |
+
+Regression coverage added to `tests/unit/entity-readiness/animals-sheep.test.ts`:
+- SH-01 / SH-04: sheep guide returns sheep prerequisites and siting block (`housingCapHead=80`, `paddockRestDays=21`, `residualMinCm=8`, `shear_wool` in worst case); dairy/swine guides unchanged.
+- SH-03: seeded hot day (year 0, day 140) unshorn sheep gets `herd:heat_window:H-SHEEP:*` with `enablingTool: shear_wool`; shorn flock gets shelter advice; cool day has no alert.
+- SH-05: `WOOL_KG_PER_HEAD === 8 * KG_PER_LB` (`WOOL_LB_PER_SHEEP_SHEARING=8`).
+- SH-06: `MANAGE_LIVESTOCK_ACTIONS` contains `drench`, `fec_test` and `shear`; all dispatch through `manageLivestock` (`shear` mints one wool lot and a replay returns `ALREADY_SHEARED`); non-sheep aliases still reject.
+- SH-07: 9th same-phase `fec_test` reports `directCharge: true` and `overtimeCents > 0`; repeated `scrapie_tag` is refused (`PRECONDITION_FAILED`) and charged once.
+- SH-08: temporarily mutating `SPECIES_GROWTH_CURVES.sheep.lifespanDays` moves the `lame_ewe` threshold (1000 d culls, 999 d prime); low condition still culls independent of age.

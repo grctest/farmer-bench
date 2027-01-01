@@ -93,3 +93,11 @@ once. No field is cleared.
 - Evidence class: `source-verified` (arithmetic derived from constants)
 - Runtime probe: not performed (no fixed-seed 365-day run)
 - Stage verdict: technical functional; economic not viable
+
+**Post-remediation (2026-12-30):** AF-M1/AF-M2 implemented. With the wear rate
+aligned to 100/365 per working Night, a continuously working feeder's modeled
+annual upkeep is 180,000¢ annual maintenance + ~180,000¢ wear repairs +
+328,500¢ required hands = ~688,500¢, versus ~657,000¢ of model-priced labour
+saving at the 40-head minimum; it remains economically non-viable in one
+365-day season and the 2,500,000¢ capital is not recovered. The labour credit
+is now earned only by serviced, enabled-rule-bound assets.

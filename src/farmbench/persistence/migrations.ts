@@ -208,7 +208,50 @@ CREATE INDEX IF NOT EXISTS idx_day_log_dedup
 ALTER TABLE transcript_entry ADD COLUMN deltas_json TEXT;
 `,
   },
+  {
+    // Write-ahead phase journal: a pass is recorded before the engine mutates
+    // state and settled by the commit that persists it, so a crash between the
+    // two leaves an explicit `started` marker instead of silent loss. Snapshot
+    // dedupe becomes a unique index so retries rely on INSERT ... ON CONFLICT
+    // rather than a SELECT-then-INSERT race.
+    version: 12,
+    sql: `
+CREATE TABLE IF NOT EXISTS phase_journal (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ run_id TEXT NOT NULL,
+ tick INTEGER NOT NULL,
+ phase TEXT NOT NULL,
+ state TEXT NOT NULL CHECK (state IN ('started', 'committed')),
+ payload_json TEXT NOT NULL,
+ created_at TEXT NOT NULL,
+ FOREIGN KEY (run_id) REFERENCES run_meta(run_id)
+);
+CREATE INDEX IF NOT EXISTS idx_phase_journal_run
+ ON phase_journal (run_id, tick);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_phase_journal_dedupe
+ ON phase_journal (run_id, tick, phase);
+DROP INDEX IF EXISTS idx_state_snapshot_dedup;
+CREATE UNIQUE INDEX idx_state_snapshot_dedup
+ ON state_snapshot (run_id, tick, state_hash);
+`,
+  },
+  {
+    // Bounded tool reads: the digest, original byte size and cap travel with
+    // the transcript row so a truncated result stays auditable after the
+    // session, without persisting the raw payload.
+    version: 13,
+    sql: `
+ALTER TABLE transcript_entry ADD COLUMN result_json TEXT;
+`,
+  },
 ] as const;
+
+/** Latest supported schema version: the version of the last migration entry. */
+export function latestSchemaVersion(
+  migrations: readonly { readonly version: number }[] = MIGRATIONS,
+): number {
+  return migrations[migrations.length - 1]?.version ?? 0;
+}
 
 /** Asserts the migration list is contiguous and ordered: version === index + 1.
  *

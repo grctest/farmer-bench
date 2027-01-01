@@ -1,16 +1,21 @@
 /** Implements workforce actions such as hiring, assignment, training, and dismissal. */
 
 import { uniform } from '../core/rng.ts';
+import { withCertificationSuspendedNotices } from './certification-audit.ts';
 import {
   activeCertifications,
   type CertificationDefinition,
   certificationAuditDecision,
+  certificationAuditResolved,
+  certificationAuditWindowOpen,
   certificationExpectedRecords,
   certificationRecordsComplete,
+  settleCertificationFraudFines,
   suspendCertification,
   withCertificationAuditMarker,
 } from './certifications.ts';
 import type { SimClock } from './clock.ts';
+import { recordViolation } from './compliance.ts';
 import type { WorkerState } from './labor.ts';
 import {
   type SprayTicketAuditInput,
@@ -156,7 +161,7 @@ export function crewStrategyHint(state: FarmState): string {
     state.labour?.workers.filter((worker) => worker.employed).length ?? 0;
   if (!externalLaborAllowed(state)) {
     return employed === 0
-      ? 'crew: external labor disabled by run config; use owner hours and end_day to recover'
+      ? 'crew: external labor disabled by run config; use owner hours and advance_one_day to recover'
       : `crew: ${employed} hired; external labor disabled by run config`;
   }
   return employed === 0
@@ -462,6 +467,20 @@ export function applyCertificationInspection(
       passedApplicationIds.push(application.id);
       continue;
     }
+    // The annual draw waits until the record grace window has passed so a
+    // fresh claim is never judged before its first in-game day to file.
+    if (!certificationAuditWindowOpen(application, definition, clock)) {
+      continue;
+    }
+    if (
+      certificationAuditResolved(
+        state.programsState?.applications ?? [],
+        application.id,
+        clock.yearIndex,
+      )
+    ) {
+      continue;
+    }
     // Resolve the audit once per application-year through the shared
     // authority, and persist the fired/skipped outcome so a later read or a
     // second Night draw cannot re-roll the same application.
@@ -477,7 +496,6 @@ export function applyCertificationInspection(
     }
     if (!decision.fired) {
       auditDrawMissedApplicationIds.push(application.id);
-      passedApplicationIds.push(application.id);
       continue;
     }
     auditDrawFiredApplicationIds.push(application.id);
@@ -486,6 +504,16 @@ export function applyCertificationInspection(
       certifications,
       application.id,
       clock,
+    );
+    state = recordViolation(
+      {
+        ...state,
+        extendedSystems: {
+          ...state.extendedSystems,
+          certifications,
+        },
+      },
+      { kind: 'certification_fraud' },
     );
   }
   if (suspendedApplicationIds.length === 0 || certifications === undefined) {
@@ -499,14 +527,28 @@ export function applyCertificationInspection(
   }
   const nextCertifications: import('./state/types.ts').CertificationState =
     certifications;
-  return {
-    state: {
-      ...state,
-      extendedSystems: {
-        ...state.extendedSystems,
-        certifications: nextCertifications,
-      },
+  let nextState: FarmState = {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      certifications: nextCertifications,
     },
+  };
+  // A packet audit that catches a claim posts the same fraud fine and
+  // suspension notice as the Night and sale audits, so the consequence does
+  // not depend on which surface happened to resolve the year's draw.
+  nextState = settleCertificationFraudFines(
+    nextState,
+    clock,
+    suspendedApplicationIds.length,
+  );
+  nextState = withCertificationSuspendedNotices(
+    nextState,
+    suspendedApplicationIds,
+    clock,
+  );
+  return {
+    state: nextState,
     passedApplicationIds,
     suspendedApplicationIds,
     auditDrawFiredApplicationIds,
@@ -573,6 +615,7 @@ export const HIRE_SURGE_MULTIPLIERS: Readonly<Record<string, number>> = {
   planting: 1.35,
   harvest: 1.4,
   calving: 1.25,
+  flower_cut: 1.4,
 };
 
 /** Extra upcharge per reliability point below 0.85 (peak desperation premium). */

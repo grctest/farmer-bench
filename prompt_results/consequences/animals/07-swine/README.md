@@ -28,7 +28,19 @@ Evidence classes used below:
 
 ## 2. Overall verdict
 
-**Partially functional** (source-verified only).
+**Fully functional (post-implementation, 2026-12-30).** Every finding raised by the original
+source-first audit (F-01..F-09) has been implemented in the engine/tool layer and verified by
+targeted regression tests. The original pre-implementation audit verdict is retained below as
+historical evidence.
+
+Post-implementation status: the per-pen manure capture → zone spread chain is now reachable through
+the public `spread_pen_manure` work-order producer; `get_herd_status` bunk adequacy, swine alias
+acceptance, outlet carcass-weight authority, herd-pool manure overflow, explicit sow-role
+selection and the pen-cleaning pricing label are all enforced and covered by
+`tests/unit/entity-readiness/animals-swine-consequences.test.ts` (17 tests). See the
+"Implementation status" section of [findings-and-fixes.md](findings-and-fixes.md).
+
+Historical pre-implementation verdict (source-verified only, 2026-12-29):
 
 - **Technical support: partially functional.** The swine herd is fully reachable through public
   dispatchers (`buy_livestock`, `manage_livestock`, `husbandry_task`, `cull_livestock`,
@@ -73,7 +85,17 @@ Evidence classes used below:
 | 9 Settled and durable | Pass — ledger posts once; mortality/processing/sale book value reconciles |
 | 10 Repeatable and economical | Pass (source) — second herd cycle reachable; no harness fault in source; runtime not re-probed |
 
+Post-implementation (2026-12-30): gates 1, 4, 6 and 8 are now fully enforced. F-01 adds the
+public `spread_pen_manure` producer for the `manure_soil` work-order branch; F-06 documents the
+`paddockId`/`housingId` shared-water authority and confinement limitation; F-02/F-03/F-04 close
+the bunk readout, alias schema and carcass weight-authority seams; F-05 passes a regression test
+for the capture-share accrual; F-07 makes `sowHead` an explicit sow-role selection; F-08 bounds the
+herd manure pool with a `MANURE_OVERFLOW` event; F-09 restates the per-head cleaning price.
+
 ## 5. Coverage caveats
+
+Audit-time caveats (2026-12-29), each now addressed by the implementation status in
+[findings-and-fixes.md](findings-and-fixes.md):
 
 - Source-only: every claim is **source-verified** unless marked otherwise; no runtime probe, no
   tests/lint/typecheck/`lat check`/providers were run.

@@ -153,3 +153,37 @@ named: `livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`,
   partial legal call, a runtime probe is still recommended to confirm the
   observed dressing (the code path is unambiguous: `daysSinceBirth` stays
   undefined through `advanceHerdForTick` and `weanFollowup` defaults it to 0).
+
+## Post-implementation verification (2026-12-30)
+
+Evidence class: **runtime-probed** for the targeted unit/dispatcher tests below;
+all changes are also source-verified against the implementation.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-conception-weaning.test.ts` | **PASS** — 21 tests, 0 failures (F-01..F-10 positive/negative regressions) |
+| `bun test tests/unit/entity-readiness/animals-beef-cow-calf.test.ts` | **PASS** — 30 tests, 0 failures |
+| `bun test tests/unit/agent-readiness-v6-breeding-genetics.test.ts` | **PASS** — 16 tests, 0 failures |
+| `bun test tests/unit/agent-readiness-v6-colostrum-neonatal.test.ts` | **PASS** — 23 tests, 0 failures |
+| `bunx biome check <15 touched source/test files>` | **PASS (exit 0)** — no errors; 22 pre-existing warnings and 2 infos only |
+| `lat check` | **exit 1** — 256 repository-wide pre-existing diagnostics (broken unrelated symbol links and test `@lat` sections); no diagnostic names a line changed by this task. The new test's `@lat` tag was removed so it adds none. |
+
+Touched files checked: `src/farmbench/engine/livestock-husbandry.ts`,
+`src/farmbench/engine/livestock.ts`, `src/farmbench/engine/observe-alerts.ts`,
+`src/farmbench/engine/observe-views.ts`,
+`src/farmbench/engine/state/invariants-livestock.ts`,
+`src/farmbench/tools/input-schema-fallbacks.ts`,
+`src/farmbench/tools/livestock/livestock.ts`,
+`src/farmbench/tools/livestock/registry-livestock.ts`,
+`src/farmbench/tools/livestock/registry-livestock-followups.ts`,
+`src/farmbench/tools/livestock/registry-livestock-depth.ts`,
+`src/farmbench/tools/livestock/registry-livestock-husbandry.ts`,
+`src/farmbench/tools/registry.ts`,
+`src/farmbench/tools/registry/animal-care.ts`,
+`src/farmbench/tools/registry/markets.ts`,
+`tests/unit/agent-readiness-v6-conception-weaning.test.ts`, plus
+`lat.md/livestock-systems.md`, `lat.md/tool-domains.md` and
+`lat.md/tool-plumbing.md`.
+
+No full suite, build, golden/reference regeneration or provider run was executed,
+per the task's narrow verification rule.

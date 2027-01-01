@@ -42,3 +42,8 @@ mean can mask the NAV change.
 None required for NAV correctness. The audit found a separate, pre-existing
 mismatch in `get_nav_breakdown` zone lines versus the scored total (recorded in
 `05-zone-rollup-farmer`); out of scope here.
+
+## Implementation status (2027-01-01)
+
+**No NAV change needed.** Re-verified with probe 3 on the current tree:
+`growingCrops` moves 160000 → 32000 cents for `qDayByZone` 1 → 0.2.

@@ -57,7 +57,14 @@ const out = {
   getFieldStatus: {
     code: fieldStatus.code,
     codeWithIncludeZonesFlag: fieldStatusWithFlag.code,
-    includeZonesFlagError: fieldStatusWithFlag.data ?? null,
+    includeZonesFlagOk: fieldStatusWithFlag.code === 'OK',
+    includeZonesFlagZones: (() => {
+      const first =
+        ((fieldStatusWithFlag.data as any)?.fields ??
+          (fieldStatusWithFlag.data as any)?.items ??
+          [])[0] ?? {};
+      return Array.isArray(first.zones) ? first.zones.length : 0;
+    })(),
     rowKeys: keysOf(fieldRow),
     hasZones: Array.isArray(fieldRow.zones),
     zones: (fieldRow.zones ?? []).map((zone: any) => ({

@@ -19,7 +19,7 @@ export interface NutrientManagementPlanFiling {
   readonly filedAt: SimClock;
   readonly fieldPlans: readonly NutrientManagementFieldPlan[];
   readonly feeCents: number;
-  readonly thresholdEnforcement: 'disabled' | 'unconfigured';
+  readonly thresholdEnforcement: 'disabled' | 'unconfigured' | 'enforced';
   readonly annualRecordDeadlineEnforcement: 'unconfigured';
 }
 
@@ -35,6 +35,12 @@ export interface FertilizerApplicationRecord {
   readonly rateLbPerAcre: number;
   readonly acres: number;
   readonly quantityLb: number;
+  /** Gross applied quantity in lb (same as quantityLb; explicit alias). */
+  readonly quantityAppliedLb?: number;
+  /** Composed N retention factor applied at settlement (1 = full credit). */
+  readonly nitrogenRetentionFactor?: number;
+  /** N actually credited to the soil after retention (lb). */
+  readonly quantityCreditedLb?: number;
 }
 
 /** Structured annual nitrogen application record filing exchanged between types callers. */

@@ -315,3 +315,131 @@ was run. The findings above are source-derived; the positive and negative
 scenarios describe the tests/probes that should be added or run by an authorized
 follow-up.
 
+
+---
+
+## Implementation status (2026-12-31)
+
+Every open finding was re-derived against the current `src/farmbench/` source and
+fixed at the root cause. Regression coverage lives in
+`tests/unit/agent-readiness-v6-negotiated-sale-and-lease-marketer-farmer.test.ts`
+(16 tests, all passing).
+
+### NEG-01 — re-verified resolved
+
+`catalogSubjectMarkCents` still has the `subjectKind === 'lease'` branch and
+`open_negotiation` accepts `subjectKind: 'lease'`. Verified by the new
+`NEG-01` test (`open_negotiation quotes a catalog parcel at the per-acre rent
+band`).
+
+### NEG-02 — High — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+  now calls `expireNegotiationSession` after the session lookup, persists the
+  `expired` status, and returns `EXPIRED` with
+  `enablingTool: 'reopen_negotiation'` before any lease is created. Mirrors
+  `settle_negotiated_sale`.
+- **Evidence:** test `NEG-02 accepted lease session expiry > settling after the
+  window closes is refused without binding a lease` asserts `EXPIRED`, no new
+  lease, and the persisted `expired` status.
+- **Behavior change:** a stale accepted lease quote can no longer bind.
+
+### NEG-03 — Critical — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry/advanced-systems.ts#catalogSubjectMarkCents`
+  now returns `catalogLeaseRentPerAcreCents(state, parcel)` (cents per acre)
+  instead of `parcel.acres × per-acre`. `src/farmbench/tools/registry/leases.ts#settle_negotiated_lease`
+  clamps that per-acre rate once and reports the actual annual rent bound
+  (`agreedPriceCents: lease.annualRentCents`, `agreedPriceCentsPerAcre`).
+- **Evidence:** test `NEG-03 negotiated lease rent unit > a multi-acre lease
+  binds exactly the agreed per-acre rate times acres` (80-acre `river_bottom_80`:
+  `annualRentCents === 80 × perAcre`, strictly below `80 × band.max`).
+- **Intentional behavior change:** a lease session's `markCents`/`fairPriceCents`
+  is cents per acre (matching the published rent band and settlement); the
+  settlement response keeps `annualRentCents` as the real annual obligation.
+
+### NEG-04 — High — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/tools/registry/advanced-systems.ts#settle_negotiated_sale`
+  now calls `lotSettlementGuard` with every authority enabled (food-safety
+  quarantine, pest, graded-lot hold, byproduct non-sale, lien release, paid
+  contract-review consent) before pricing or mutation and returns its code
+  unchanged. The narrower `lienSaleStatusForLot` pre-check was replaced by the
+  shared guard. The negotiated mark already comes from the canonical
+  `negotiationMarkCentsForLot → spotQuoteForLot → settledLotPriceCents` quality
+  path and is persisted on the session at open.
+- **Evidence:** tests `NEG-04` quarantine (`LOT_QUARANTINED`, state unchanged),
+  pledged (`SALE_REQUIRES_LIEN_RELEASE`, state unchanged) and clean-lot
+  settlement (one inventory decrement, one balanced posting, replay returns
+  `ALREADY_SETTLED`).
+
+### NEG-05 — High — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/negotiation.ts#seededReservationPriceCents`
+  now spreads the reservation by
+  `RELATIONSHIP_FACTOR_MIN + RELATIONSHIP_FACTOR_MAX - negotiationRelationshipFactor`
+  (inverse factor), while `openingCounterQuoteCents` keeps the decreasing
+  factor. `negotiationRelationshipFactor` documents both directions.
+- **Evidence:** tests `NEG-05` verify high score lowers a buy-side reservation
+  and raises a sell-side one, the opening quote favours the high-standing farmer
+  on both sides, and a zero-weight profile stays neutral.
+- **Stale test updated:** `tests/unit/engine/negotiation-options-marketing.test.ts`
+  (`reservation prices are seeded and relationship-sensitive`) previously
+  asserted the defective direction for an input subject; it now asserts the
+  corrected direction plus the output-direction counterpart.
+- **Intentional behavior change:** counterquotes during a session no longer
+  make the hidden acceptance threshold harder for a higher-standing farmer.
+
+### NEG-06 — Medium — Re-verified (already implemented) and covered
+
+- **Files/symbols:** `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`
+  already backfills the most recent missed installment for a lease created after
+  an installment day in its term-start year; `scoring.ts#leaseInstallmentSettled`
+  matches on the same once keys.
+- **Evidence:** test `NEG-06` binds a lease on day 2, asserts Night posts
+  installment day 1 exactly once (idempotent replay), day 215 exactly once, and
+  NAV reports only the day-215 installment after the day-1 backfill.
+
+### NEG-07 — Medium — Implemented and verified
+
+- **Files/symbols:** new
+  `src/farmbench/tools/registry/leases.ts#resolveLeaseNegotiationLandlordId`
+  (existing agreement landlord → caller-named catalog landlord → first catalog
+  landlord). `open_negotiation` uses it for lease subjects, stores the resolved
+  landlord as the session counterparty and standing key, and rejects an unknown
+  caller-named landlord with `UNKNOWN_LANDLORD` without mutating state.
+  `settle_negotiated_lease` uses the same resolver so the priced standing and the
+  bound lessor are the same party.
+- **Evidence:** tests `NEG-07` (named `landlord-orchard` resolves, prices the
+  session and binds the lease; unknown landlord rejected; generic `landlord`
+  key alone no longer prices a lease subject).
+
+### NEG-08 — Low — Implemented and verified
+
+- **Files/symbols:** `src/farmbench/engine/observe-alerts.ts#namedDeadlines`
+  now publishes an accepted session that is not settled, with
+  `kind: 'negotiation_settlement'` and `enablingTool: settle_negotiated_sale`
+  (output) or `settle_negotiated_lease` (lease); a settled session emits nothing.
+- **Evidence:** tests `NEG-08` (accepted session appears with the settlement
+  tool; settling removes the deadline). The stale `LAND-10` test in
+  `tests/unit/entity-readiness/workers-landlord.test.ts` was updated to the
+  corrected contract.
+
+### NEG-09 — Low — Re-verified (already implemented) and covered
+
+- **Files/symbols:** `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool`
+  already rejects a caller-supplied duplicate session id with `ALREADY_EXISTS`
+  before any mutation.
+- **Evidence:** test `NEG-09` (fresh id accepted; duplicate returns
+  `ALREADY_EXISTS` and the returned state is the input state).
+
+### Pre-existing unrelated test failures observed
+
+- `tests/unit/entity-readiness/workers-landlord.test.ts` LAND-06 (2 tests):
+  `adjustReputation(state, 'landlord')` stores the abstract key while
+  `getCounterpartyReputation` remaps `'landlord'` reads to
+  `landlordReputationKey(state)` (`landlord-hansen`). Present in `HEAD`; not
+  introduced here and outside this report's finding scope.
+- `tests/standing-pricing.test.ts` `lender reputation terms price interest with
+  a neutral no-op`: interest accrual differs from the test's expectation.
+  Outside this report's scope.

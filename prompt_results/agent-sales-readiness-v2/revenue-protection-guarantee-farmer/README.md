@@ -7,7 +7,11 @@ Narrow-lens audit of the calibrated RMA revenue-protection path in FarmBench: a 
 - **Seed convention:** `--seed 1` / `createRun({ seed: '1' })`
 - **Report directory:** `prompt_results/agent-sales-readiness-v2/revenue-protection-guarantee-farmer/`
 
-## Verdict
+## Verdict after implementation (2026-12-31)
+
+**Enforced.** All seven findings (F-01 through F-07) are implemented and verified. Day-365 settlement now measures the completed crop year and pays the measured shortfall (F-01), terminated failed stands remain planted ground (F-02), short APH histories are backfilled and provenance is read from the persisted policy (F-03), partial-field policies settle their insured unit (F-04), all discarded enrollment terms are disclosed (`ignoredArgs`) with `premiumCents` removed from the used-price whitelist (F-05), orientation publishes notice window, adjuster hold and per-crop final-planting terms (F-06), and the coverage ladder is the union across all crop profiles (F-07). The audit evidence below is retained verbatim.
+
+## Original audit verdict (2026-12-30)
 
 **Broken settlement authority — the cash path is live but pays the wrong amount.** The revenue-protection profile is not a dead calibration seam: `enroll_insurance` is a live caller of `RMA_CROP_PROFILES`, `rmaProducerPremiumCentsPerAcre` and `rmaHarvestPriceCentsPerBu`, and the day-365 Night pass reaches `indemnityCentsFromPolicy` and posts a balanced cash/other-income entry.
 

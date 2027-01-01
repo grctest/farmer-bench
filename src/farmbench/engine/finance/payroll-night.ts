@@ -3,19 +3,20 @@
  * Purpose: the T11 payroll deadline — the overdue wage bill compounds a nightly
  * late penalty (Night-only per 24 §2.2). Incremental against the assessed total
  * so a growing bill compounds without double-posting.
- * Owner: engine/finance/. Sync: runs sixth in the Night order.
+ * Owner: engine/finance/. Sync: runs immediately after `insuranceBillingNight`
+ * and before `insuranceSettlementNight` in `FINANCE_NIGHT_PASSES`.
  */
 import { applyEffects } from '../effects.ts';
-import {
-  LABOUR_FILING_REQUIREMENTS,
-  labourFollowUpPenaltyCents,
-} from '../labour-compliance.ts';
 import { payrollPenaltyCents } from '../labour-management.ts';
 import type { FarmState } from '../state/types.ts';
 import type { FinanceNightContext } from './night-context.ts';
 
 // @lat: [[finance-night#Night finance internals#Insurance and payroll]]
-/** Posts the incremental nightly late penalty on overdue payroll. */
+/**
+ * Posts the incremental nightly late penalty on overdue payroll.
+ * Sync: unfiled employment-filing obligations are owned solely by
+ * `advanceLabourComplianceNight`; this pass never charges them.
+ */
 export function payrollPenaltyNight(
   state: FarmState,
   ctx: FinanceNightContext,
@@ -24,73 +25,6 @@ export function payrollPenaltyNight(
   // labour-reserve bond; incremental against the assessed total so it cannot double-post.
   const clock = ctx.clock;
   let next = state;
-  const applications = next.programsState?.applications ?? [];
-  const unfiledApplications = [...applications];
-  const filings = next.extendedSystems?.labourCompliance?.filings ?? [];
-  for (const requirement of LABOUR_FILING_REQUIREMENTS) {
-    if (clock.day <= requirement.dueDay) continue;
-    const marker = `labour_filing_unfiled:${clock.yearIndex}:${requirement.id}`;
-    if (unfiledApplications.includes(marker)) continue;
-    if (
-      filings.some(
-        (entry) =>
-          entry.filingId === requirement.id &&
-          entry.yearIndex === clock.yearIndex,
-      )
-    ) {
-      continue;
-    }
-    const chargeCents = labourFollowUpPenaltyCents(requirement);
-    if (!(chargeCents > 0)) continue;
-    next = applyEffects(
-      next,
-      [
-        {
-          type: 'post',
-          memo: `Unfiled labour obligation: ${requirement.id}`,
-          entries: [
-            {
-              accountId: 'fines',
-              direction: 'debit',
-              amountCents: chargeCents,
-            },
-            {
-              accountId: 'cash',
-              direction: 'credit',
-              amountCents: chargeCents,
-            },
-          ],
-        },
-      ],
-      clock,
-    );
-    unfiledApplications.push(marker);
-    next = {
-      ...next,
-      notices: [
-        ...next.notices,
-        {
-          id: `NOTICE-LABOUR-UNFILED-${clock.yearIndex}-${requirement.id}`,
-          day: clock.day,
-          yearIndex: clock.yearIndex,
-          phase: clock.phase,
-          code: 'LABOUR_FILING_UNFILED',
-          message:
-            `${requirement.name} was never filed; charge ${chargeCents}c. ` +
-            `Use file_labour_compliance with ${requirement.id} to resolve.`,
-        },
-      ],
-    };
-  }
-  if (unfiledApplications.length !== applications.length) {
-    next = {
-      ...next,
-      programsState: {
-        applications: unfiledApplications,
-        funds: next.programsState?.funds ?? {},
-      },
-    };
-  }
   const wagesPayableCents = next.labour?.wagesPayableCents ?? 0;
   const payrollOverdueDays = next.labour?.payrollOverdueDays ?? 0;
   const payrollAssessedCents = next.labour?.payrollPenaltyAssessedCents ?? 0;

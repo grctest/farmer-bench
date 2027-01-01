@@ -56,6 +56,15 @@
       "missing_record_pct": 10,
       "ambiguous_alert_pct": 25,
       "provenance": { "source": "estimate", "confidence": "low" }
+    },
+    {
+      "id": "missing",
+      "name": "Missing",
+      "noise_pct": 0,
+      "delay_hours": 0,
+      "missing_record_pct": 20,
+      "ambiguous_alert_pct": 0,
+      "provenance": { "source": "estimate", "confidence": "low" }
     }
   ]
 }

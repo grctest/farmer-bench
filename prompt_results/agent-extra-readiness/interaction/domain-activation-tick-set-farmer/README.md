@@ -6,12 +6,23 @@ dispatcher probes, and the committed seed-1 reference artifacts.
 
 ## Verdict
 
-**Conditionally verified** — the fixed tick-system set invariant holds end-to-end through the
-public dispatcher path while active domains grow from real state presence (apiary activation from
-`manage_bees action=establish`). Two defects keep it from being fully clean: the
-`assertDomainCapabilities` gate is tautological (cosmetic), and the non-dispatcher
-`buildObservation` fallback derives its `systems` list from live state, so that field can drift
-from the real, fixed tick set.
+**Verified — all audit findings implemented and enforced (2026-12-31).** The fixed tick-system
+set invariant holds end-to-end through the public dispatcher path while active domains grow from
+real state presence (apiary activation from `manage_bees action=establish`). All six findings are
+resolved: the observational capability map now reports independent populated-seam evidence and
+the live domain gate is the dispatcher prerequisite check (F1/F6), the observation `systems`
+fallback is catalog-driven and stays fixed across activation (F2), the dead
+`activeEnterpriseDomains` alias is removed (F3), the `pond` lever is gated on an owned free field
+(F4), and a `bootstrap_apiary` opportunity advertises apiary activation before it is active (F5).
+See [findings-and-fixes.md](findings-and-fixes.md) "Implementation status" for per-finding
+evidence.
+
+*Original audit verdict (preserved for the record):* **Conditionally verified** — the fixed
+tick-system set invariant held end-to-end through the public dispatcher path while active domains
+grow from real state presence (apiary activation from `manage_bees action=establish`). Two
+defects kept it from being fully clean: the `assertDomainCapabilities` gate was tautological
+(cosmetic), and the non-dispatcher `buildObservation` fallback derived its `systems` list from
+live state, so that field could drift from the real, fixed tick set.
 
 - Technical support: 6/6 prompt anchors resolve; `activeDomains` grows and the tick set stays fixed
   in the live dispatcher path.

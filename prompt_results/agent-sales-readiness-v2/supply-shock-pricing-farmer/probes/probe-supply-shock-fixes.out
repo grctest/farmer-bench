@@ -1,0 +1,98 @@
+{
+  "F1": {
+    "availableQuantity": 8750,
+    "shortfallQuantity": 1250,
+    "substituteUsed": true
+  },
+  "F2": {
+    "stressStarted": [
+      "supply-test-stress"
+    ],
+    "standardStarted": []
+  },
+  "F3": {
+    "active": [
+      "shock-fuel-rationing"
+    ],
+    "diesel": {
+      "productId": "diesel",
+      "name": "Diesel fuel",
+      "category": "fuel",
+      "unit": "L",
+      "supplierId": "fuel_terminal",
+      "delivery": "next_morning",
+      "basePriceCents": 120,
+      "basePriceProvenance": {
+        "source": "13 §3 additional operational anchors",
+        "confidence": "low"
+      },
+      "unitPriceCents": 180,
+      "deliveryFeeCentsPerL": 15,
+      "deliveredUnitPriceCents": 195,
+      "netDeliveredUnitPriceCents": 185.25,
+      "pumpPremiumCentsPerL": 20,
+      "pumpUnitPriceCents": 200,
+      "supplierStandingPriceMultiplier": 1,
+      "availabilityFactor": 1,
+      "priceShockApplied": false,
+      "strikeExpected": false,
+      "priceMultiplier": 1.5,
+      "priceIndexId": "diesel",
+      "commodityMovePct": 0,
+      "commodityReference": {
+        "crop": "corn",
+        "priceCents": 460,
+        "basePriceCents": 460,
+        "movePct": 0,
+        "basePriceProvenance": {
+          "sourceId": "crop-base-price-corn",
+          "sourceLabel": "Catalog crop base price (provisional register)",
+          "confidence": "low",
+          "citation": "catalog/data/crops/corn.json#provenance.economics",
+          "provenanceRegistered": true
+        }
+      },
+      "betaCommodity": 0.1,
+      "betaEnergy": 0,
+      "energyMovePct": 0,
+      "bulkDiscounts": [
+        {
+          "minimum_units": 500,
+          "discount_basis_points": 200
+        },
+        {
+          "minimum_units": 1000,
+          "discount_basis_points": 500
+        }
+      ],
+      "discountCents": 292500,
+      "capUnits": 50000,
+      "onHand": 1000,
+      "inTransit": 0,
+      "etaDay": null,
+      "etaYearIndex": null,
+      "etaTick": null,
+      "available": 30000,
+      "rationingPct": 60,
+      "substitutes": [],
+      "strikeExposure": null,
+      "priceShockEvents": true,
+      "shockIds": [
+        "shock-fuel-rationing"
+      ]
+    }
+  },
+  "F4": {
+    "activeSupplyShocks": [
+      "shock-fuel-rationing"
+    ],
+    "salePriceEffect": "none",
+    "enablingTool": "get_input_market"
+  },
+  "F6": {
+    "supplierId": "coop_standard",
+    "priceShockEvents": true,
+    "priceShockApplied": true,
+    "unitPriceCents": 69
+  }
+}

@@ -120,3 +120,25 @@ Read before tracing source (non-test files directly under `lat.md/`, plus root
   "not re-probed".
 - `git status` could not be read (dubious ownership), but no source, test,
   catalog, config or `lat.md/` file was modified.
+
+---
+
+## Implementation-pass verification (2027-01-01)
+
+Every command below was run in `/workspace/farmer-bench` against the current
+(shared, parallel-worker) working tree.
+
+| Command | Result |
+|---|---|
+| `bun test tests/flower-demand.test.ts` | **5 pass / 0 fail** (after updating the demand-band assertions to the acreage-scaled cap) |
+| `bun test tests/unit/engine/cut-flowers-entity-readiness.test.ts` | **13 pass / 0 fail** (CF-02 cooler capacity, CF-03 rain damage, CF-08 bloom reset, CF-09 `gddToNextCut`, CF-06/07/13 catalog+deadline+rotation) |
+| `bun test tests/unit/engine/sunflower-flowers-entity-readiness.test.ts` | **5 pass / 0 fail** (SF-01 pollination grade, SF-02 `flowerOutlook`, SF-03 acreage-scaled demand, SF-04 catalog name, SF-05 final planting day) |
+| `bun test tests/unit/engine/sunflower-flowers-crop-guide.test.ts` | **blocked** — the `tools/registry.ts` entry throws `ReferenceError: Cannot access 'observeToolEntries' before initialization`. Root cause is an import cycle added in the shared tree this session: `tools/registry/observe.ts` (new line `import { buildCoverageContract } from '../../validity/coverage-contract.ts'`) → `validity/coverage-contract.ts` → `validity/exploits.ts` → `tools/registry.ts`. Not introduced by this pass and not fixed here (another worker's module); the same import path also breaks `tests/unit/v6-flower-farmer.test.ts` |
+| `bunx biome format --write <9 touched files>` | **pass** — 9 files formatted, 5 fixed |
+| `bunx biome check <6 touched src files>` | **no format errors left**; remaining items are pre-existing `noUnusedImports` / `noShadow` warnings in code this pass did not touch |
+| `bun run types` (`tsc --noEmit`) | **environment-limited** — killed by the 400 s timeout on this shared container; not a failure result |
+| `bun run scripts/check-import-cycles.ts` | ran; reports the pre-existing 3-module (`phenology`/`timing-curves`/`varieties`) and 143-module engine cycles, none authored by this pass |
+
+Runtime behaviour of the crop loop itself was not re-probed with a fixed-seed
+dispatcher run (not authorised for this pass); the regression tests above
+exercise each fixed path end to end inside the engine and tool handlers.

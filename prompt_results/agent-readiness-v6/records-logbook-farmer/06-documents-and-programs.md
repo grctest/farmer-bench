@@ -98,3 +98,7 @@ recovery from rejection?
 points (acreage report, crop proof-of-loss), deadlines are enforced by the
 apply paths, and rejections are specific and retryable. Document-name labels
 outside those points remain caller-supplied (Minor observation).
+
+---
+
+**Post-remediation (2026-12-31):** No open findings in this stage; unchanged.

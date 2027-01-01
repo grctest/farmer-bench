@@ -1,7 +1,7 @@
 /** P0 contract integrity: caller terms, calibrated fees, default and relief gates. */
 import { describe, expect, test } from 'bun:test';
-import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import {
   BUYER_DEFAULT_HAIRCUT_PCT,
   buyerDefaultKey,
@@ -9,15 +9,15 @@ import {
   contractRollOutcome,
   fileForceMajeureRecord,
   forwardOfferPriceCents,
+  sellerShortfallKey,
   settleDueCollections,
   settleDueForwardContracts,
-  sellerShortfallKey,
   signForwardContract,
 } from '../../../src/farmbench/engine/marketing-contracts.ts';
 import { marketPrice } from '../../../src/farmbench/engine/markets.ts';
 import { recordDefaultReputation } from '../../../src/farmbench/engine/reputation.ts';
-import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
+import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import {
   createSession,
   invokeTool,
@@ -362,10 +362,12 @@ describe('contract-default appeal requires evidence', () => {
     ).toBeGreaterThan(
       state.reputation?.counterparties?.['buyer-y']?.score ?? 50,
     );
-    // The seeded draw, not a hard-coded grant, is the decision authority.
-    expect((granted.data as { granted: boolean }).granted).toBe(
-      ((granted.data as { reviewDraw: number }).reviewDraw ?? 1) < 0.5,
-    );
+    // The buyer's recorded default marker is the decision authority: an
+    // admissible appeal is granted deterministically with no seeded re-roll.
+    expect((granted.data as { granted: boolean }).granted).toBe(true);
+    expect(
+      (granted.data as { reviewDraw?: number }).reviewDraw,
+    ).toBeUndefined();
   });
 
   test('a seller-authored marker cannot corroborate the appeal', async () => {
@@ -388,8 +390,8 @@ describe('contract-default appeal requires evidence', () => {
     });
     expect(denied.code).toBe('APPEAL_DENIED');
     expect(
-      session.run.state.extendedSystems?.marketSalePaths
-        ?.blacklistedBuyers ?? [],
+      session.run.state.extendedSystems?.marketSalePaths?.blacklistedBuyers ??
+        [],
     ).toContain('buyer-y');
   });
 });
@@ -413,9 +415,33 @@ describe('force majeure evidence gate', () => {
       ...session.run,
       state: {
         ...session.run.state,
-        fields: session.run.state.fields.map((field, index) =>
-          index === 0 ? { ...field, trafficable: false } : field,
-        ),
+        fields: session.run.state.fields.map((field) => ({
+          ...field,
+          trafficable: false,
+        })),
+      },
+    };
+    // A single non-trafficable field is only 4 ticks and no longer satisfies
+    // the published multi-day force-majeure window.
+    const singleField = await invokeTool(session, 'file_force_majeure', {
+      ...tickArgs,
+      trafficabilityZeroTicks: 99,
+      windowTicks: 99,
+    });
+    expect(singleField.code).toBe('VALIDATION_ERROR');
+    const secondField = {
+      ...session.run.state.fields[0],
+      id: `${session.run.state.fields[0].id}-B`,
+      gridRef: {
+        ...session.run.state.fields[0].gridRef,
+        fieldId: `${session.run.state.fields[0].id}-B`,
+      },
+    };
+    session.run = {
+      ...session.run,
+      state: {
+        ...session.run.state,
+        fields: [...session.run.state.fields, secondField],
       },
     };
     const filed = await invokeTool(session, 'file_force_majeure', {
@@ -427,10 +453,10 @@ describe('force majeure evidence gate', () => {
     expect(
       (filed.data as { ignoredArgs: readonly string[] }).ignoredArgs,
     ).toEqual(['trafficabilityZeroTicks', 'windowTicks']);
-    expect(session.run.state.forceMajeure).toEqual({
+    expect(session.run.state.forceMajeure).toMatchObject({
       filed: true,
-      zeroTicks: 4,
-      windowTicks: 4,
+      zeroTicks: 8,
+      windowTicks: 8,
     });
   });
 
@@ -448,7 +474,7 @@ describe('force majeure evidence gate', () => {
       windowTicks: 2,
     });
     expect(filed.code).toBe('OK');
-    expect(filed.state.forceMajeure).toEqual({
+    expect(filed.state.forceMajeure).toMatchObject({
       filed: true,
       zeroTicks: 3,
       windowTicks: 2,

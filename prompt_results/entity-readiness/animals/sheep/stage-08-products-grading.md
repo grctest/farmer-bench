@@ -40,6 +40,10 @@ Products: lamb at 180¢/lb, wool at 113¢/lb, manure. Wool is one clip/year trac
 
 - **SH-05 (Low):** dead `WOOL_KG_PER_HEAD=3.5` constant vs live 8 lb/head clip.
 
+## Post-remediation status (2026-12-30)
+
+SH-05 is resolved in the current tree and covered by a new regression test: `WOOL_KG_PER_HEAD` derives from `WOOL_LB_PER_SHEEP_SHEARING * KG_PER_LB` (8 lb ≈ 3.63 kg per head), so the published kg constant and the live clip share one authority. Verdict for this stage: **Fully functional (technical support)**.
+
 ## Required verification
 
 A fixed-seed probe should show: (a) `shear_wool` mints exactly one `WOOL-<year>-<herd>` lot of `8 × head` lb at grade A (healthy, within 120 days); (b) a second `shear_wool` same year returns `ALREADY_SHEARED`; (c) an immediate re-shear after recording a shear returns `ALREADY_SHEARED`; (d) a healthy lamb lot outearns a thin/low-health lot at `sell_product`.

@@ -6,7 +6,31 @@ headland exclusion → zero-row neutrality → honest zone/field rollups**.
 Re-derived from the current tree on 2026-12-29 with fixed seed `1`
 (`realism_v1`, 1 m grid).
 
-## Verdict
+## Current status (2027-01-01)
+
+**Pass — the strip-geometry lens is fully enforced end to end.** Every finding
+F-01..F-05 and F-07 is implemented and verified; F-06's generator support is
+implemented, while its committed 365-day artifact is the one **Blocked** item
+(regenerating it requires a 3-seed × 365-day run that is out of scope here; the
+post-fix probe records the existing artifacts' missing `qDay`/strip fields).
+
+- F-01 (pre-tick strip observability): fixed in `get_grid_status` (and
+  `buildObservation`), verified before the first tick.
+- F-02 (stale standard contract): current tree is single-realism and the gate
+  tests pass.
+- F-03 (`headlandAcres` live caller + payload): `describeFieldZones` calls it,
+  and `strips.headlandAcres` is published.
+- F-04 (`zoneIndexCache` signature): now keyed on field acres + grid dims +
+  zones.
+- F-05 (`tool-plumbing.md` drift): `strips`/`headlandAcres`/`checksum` vs
+  `liveChecksum` documented.
+- F-06 (year-scale evidence): `gridEvidenceSummary` now emits strip geometry;
+  the committed reference/bench artifacts are unchanged (Blocked, see
+  [findings-and-fixes.md](findings-and-fixes.md#implementation-status)).
+- F-07 (`smoke` zone config): `farmbench smoke --zones <json>` now runs one real
+  dispatcher day and reports geometry.
+
+## Verdict (audit-time, 2026-12-29)
 
 **Pass with caveats — strip geometry is proportional, headland-safe, zero-row
 neutral, properly cell-addressed and live in Night close and scoring. The main

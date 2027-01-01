@@ -1,414 +1,21 @@
 [
   {
-    "name": "manage_consultation",
-    "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
+    "name": "get_tax_status",
+    "description": "Return the state-derived tax position (income, deductions, depreciation, expensing, taxable income, tax due, prepayments, balance/refund); optional rateBps runs a what-if rate. The year-end return is accepted from day 300 via file_tax_return, quarterly estimates are paid with pay_estimated_tax, and the full schedule/what-if view is get_tax_forms.",
     "domain": "observe",
-    "action": "manage_consultation",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "manage_consultationInput",
-      "description": "Paid specialist opinions with latency and confidence: book a consult with a graded brief (request), read pending and resolved replies with the shared 24-per-year and 6-per-specialist-per-year budget plus lifetime retained use (status), or cancel an unreplied request before arrival for a full refund (cancel; once the reply is due the fee is forfeited). Fees, lags, accuracy, bias, conflict and topics are listed in status. Lawyer: 30000c, 6-day lag, 0.84 accuracy, 0.03 bias, no conflict, contract topic only. Accountant: 20000c, 5-day lag, 0.88 accuracy, 0.02 bias, finance topic only. Lawyer is no-conflict and standing-neutral: advice never changes reputation or lien standing, but an adverse contract review can hold a sale until rebooked. Crop: 15000c, 3-day lag, 0.86 accuracy, 0.12 disclosed bias; resolve_second_opinion clears a conflict-verification spray hold. Union rep: 5000c, 1-day lag, 0.80 accuracy, 0.06 bias, no conflict, labour topic only; its advice gates payroll. Nutritionist: 12000c, 2-day lag, 0.82 accuracy, 0.10 disclosed bias, nutrition topic only; apply_advice with consultationId turns a resolved reply into a bounded, state-priced ration/mineral change (copper-gated). Replies are advisory and never publish hidden farm truth.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "action": {
-          "type": "string"
-        },
-        "verb": {
-          "type": "string"
-        },
-        "specialist_id": {
-          "type": "string"
-        },
-        "topic": {
-          "type": "string"
-        },
-        "subject": {
-          "type": "string"
-        },
-        "brief": {
-          "type": "string"
-        },
-        "question": {
-          "type": "string"
-        },
-        "id": {
-          "type": "string"
-        },
-        "requestId": {
-          "type": "string"
-        },
-        "secondId": {
-          "type": "string"
-        },
-        "secondConsultationId": {
-          "type": "string"
-        },
-        "requestKey": {
-          "type": "string"
-        },
-        "key": {
-          "type": "string"
-        },
-        "consultationId": {
-          "type": "string"
-        }
-      },
-      "allOf": [
-        {
-          "anyOf": [
-            {
-              "properties": {
-                "action": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "action"
-              ]
-            },
-            {
-              "properties": {
-                "verb": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "verb"
-              ]
-            }
-          ]
-        },
-        {
-          "anyOf": [
-            {
-              "not": {
-                "anyOf": [
-                  {
-                    "properties": {
-                      "action": {
-                        "type": "string",
-                        "const": "request"
-                      }
-                    },
-                    "required": [
-                      "action"
-                    ]
-                  },
-                  {
-                    "properties": {
-                      "verb": {
-                        "type": "string",
-                        "const": "request"
-                      }
-                    },
-                    "required": [
-                      "verb"
-                    ]
-                  }
-                ]
-              }
-            },
-            {
-              "allOf": [
-                {
-                  "anyOf": [
-                    {
-                      "properties": {
-                        "specialistId": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "specialistId"
-                      ]
-                    },
-                    {
-                      "properties": {
-                        "specialist_id": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "specialist_id"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "anyOf": [
-                    {
-                      "properties": {
-                        "topic": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "topic"
-                      ]
-                    },
-                    {
-                      "properties": {
-                        "subject": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "subject"
-                      ]
-                    }
-                  ]
-                },
-                {
-                  "anyOf": [
-                    {
-                      "properties": {
-                        "brief": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "brief"
-                      ]
-                    },
-                    {
-                      "properties": {
-                        "question": {
-                          "type": "string"
-                        }
-                      },
-                      "required": [
-                        "question"
-                      ]
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "if": {
-            "anyOf": [
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "action"
-                    ],
-                    "properties": {
-                      "action": {
-                        "const": "request"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "verb"
-                    ],
-                    "properties": {
-                      "verb": {
-                        "const": "request"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          },
-          "then": {
-            "allOf": [
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "specialistId"
-                    ],
-                    "properties": {
-                      "specialistId": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "specialist_id"
-                    ],
-                    "properties": {
-                      "specialist_id": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "topic"
-                    ],
-                    "properties": {
-                      "topic": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "subject"
-                    ],
-                    "properties": {
-                      "subject": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              },
-              {
-                "anyOf": [
-                  {
-                    "required": [
-                      "brief"
-                    ],
-                    "properties": {
-                      "brief": {
-                        "type": "string"
-                      }
-                    }
-                  },
-                  {
-                    "required": [
-                      "question"
-                    ],
-                    "properties": {
-                      "question": {
-                        "type": "string"
-                      }
-                    }
-                  }
-                ]
-              }
-            ]
-          }
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "manage_consultationOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "consult_union_rep",
-    "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.",
-    "domain": "observe",
-    "action": "consult_union_rep",
-    "phase": "M/A/E",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "consult_union_repInput",
-      "description": "Direct booking of the union representative for a labour grievance. Reads brief/question and books the same paid, state-priced union_rep consultation as manage_consultation request (5000c, 1-day lag, labour topic); requestKey dedupes a routed letter. The reply gates payroll and is advisory, never hidden farm truth.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "brief": {
-          "type": "string"
-        },
-        "question": {
-          "type": "string"
-        },
-        "requestKey": {
-          "type": "string"
-        },
-        "key": {
-          "type": "string"
-        },
-        "letterId": {
-          "type": "string"
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "brief"
-          ],
-          "properties": {
-            "brief": {
-              "type": "string"
-            }
-          }
-        },
-        {
-          "required": [
-            "question"
-          ],
-          "properties": {
-            "question": {
-              "type": "string"
-            }
-          }
-        }
-      ]
-    },
-    "outputSchema": {
-      "title": "consult_union_repOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "list_sensors",
-    "description": "List purchased sensors/stations and their coverage, accuracy and outage state.",
-    "domain": "observe",
-    "action": "list_sensors",
+    "action": "get_tax",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "list_sensorsInput",
-      "description": "List purchased sensors/stations and their coverage, accuracy and outage state.",
+      "title": "get_tax_statusInput",
+      "description": "Return the state-derived tax position (income, deductions, depreciation, expensing, taxable income, tax due, prepayments, balance/refund); optional rateBps runs a what-if rate. The year-end return is accepted from day 300 via file_tax_return, quarterly estimates are paid with pay_estimated_tax, and the full schedule/what-if view is get_tax_forms.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "cursor": {
           "type": "integer",
           "minimum": 0
@@ -416,8 +23,16 @@
         "days": {
           "type": "number"
         },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
         "from_day": {
           "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "integer",
@@ -425,9 +40,37 @@
           "maximum": 25
         },
         "mode": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateBps": {
+          "type": "number"
+        },
+        "rate_card_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
         },
         "to_day": {
           "type": "number"
@@ -436,12 +79,13 @@
           "type": "number"
         },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "list_sensorsOutput",
+      "title": "get_tax_statusOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -465,247 +109,203 @@
     }
   },
   {
-    "name": "get_strip_trials",
-    "description": "Return recorded strip trials and their latest multi-year results.",
+    "name": "buy_sensor",
+    "description": "Buy and install observation hardware (rain gauge, soil moisture probe, yield monitor, on-farm weather station, market terminal). Field devices require field_id; each purchase charges cash and owner installation hours.",
     "domain": "observe",
-    "action": "get_strip_trials",
+    "action": "buy_sensor",
     "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "get_strip_trialsInput",
-      "description": "Return recorded strip trials and their latest multi-year results.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "days": {
-          "type": "number"
-        },
-        "fromDay": {
-          "type": "number"
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 25
-        },
-        "mode": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "yearIndex": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "zone_id": {
-          "type": "string"
-        }
-      }
-    },
-    "outputSchema": {
-      "title": "get_strip_trialsOutput",
-      "type": "object",
-      "properties": {
-        "ok": {
-          "type": "boolean"
-        },
-        "code": {
-          "type": "string"
-        },
-        "data": {},
-        "stateHash": {
-          "type": "string"
-        },
-        "navCents": {
-          "type": "number"
-        }
-      },
-      "required": [
-        "ok",
-        "code"
-      ]
-    }
-  },
-  {
-    "name": "set_marketing_plan",
-    "description": "Create or update the marketing plan targets used for coherence scoring.",
-    "domain": "observe",
-    "action": "set_marketing_plan",
-    "phase": "*",
-    "schemaVersion": 1,
-    "inputSchema": {
-      "title": "set_marketing_planInput",
-      "description": "Create or update the marketing plan targets used for coherence scoring.",
+      "title": "buy_sensorInput",
+      "description": "Buy and install observation hardware (rain gauge, soil moisture probe, yield monitor, on-farm weather station, market terminal). Field devices require field_id; each purchase charges cash and owner installation hours.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "action": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "airflowHours": {
+          "type": "number"
         },
         "animal_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "capacityBuPerHour": {
+          "type": "number"
         },
         "colony_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "contract_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "crop_id": {
-          "type": "string"
-        },
-        "crops": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+          "type": "string",
+          "maxLength": 65536
         },
         "cursor": {
-          "not": {
-            "type": "null"
-          }
+          "type": "string",
+          "maxLength": 65536
         },
-        "fall_plan": {
-          "type": "object",
-          "properties": {
-            "form": {
-              "type": "string"
-            },
-            "rateLbNPerAcre": {
-              "type": "number"
-            },
-            "applicationDay": {
-              "type": "number"
-            },
-            "soilTempC": {
-              "type": "number"
-            },
-            "inhibitorUsed": {
-              "type": "boolean"
-            },
-            "springPrecipMm": {
-              "type": "number"
-            }
-          },
-          "additionalProperties": true
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
         },
         "field_id": {
-          "type": "string"
-        },
-        "forageTarget": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "from_day": {
           "type": "number"
         },
-        "gddTarget": {
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hours": {
           "type": "number"
         },
-        "herd_id": {
-          "type": "string"
+        "hours_to_incorporation": {
+          "type": "number"
         },
         "implement_id": {
-          "type": "string"
-        },
-        "inhibitorUsed": {
-          "type": "boolean"
+          "type": "string",
+          "maxLength": 65536
         },
         "inventoryLotId": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "limit": {
           "type": "number"
         },
         "loan_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "lot_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "machine_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "notes": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "operator_id": {
-          "type": "string"
-        },
-        "order_id": {
-          "type": "string"
-        },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "policy_id": {
-          "type": "string"
-        },
-        "premises_id": {
-          "type": "string"
-        },
-        "product_id": {
-          "type": "string"
-        },
-        "program_id": {
-          "type": "string"
-        },
-        "standPlanId": {
-          "type": "string"
-        },
-        "strategy": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "supplier_id": {
-          "type": "string"
-        },
-        "targetHumidityPct": {
+        "maturityMoisturePct": {
           "type": "number"
         },
-        "targetPh": {
-          "not": {
-            "type": "null"
-          }
+        "moisturePct": {
+          "type": "number"
         },
-        "targets": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": true
-          }
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "quantityL": {
+          "type": "number"
+        },
+        "rainMmLast48h": {
+          "type": "number"
+        },
+        "rainNextTicks": {
+          "type": "number"
+        },
+        "rain_mm_last_48h": {
+          "type": "number"
+        },
+        "sensorId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "soilMoistureMm": {
+          "type": "number"
+        },
+        "soilNSupplyLbAc": {
+          "type": "number"
+        },
+        "soilTempC": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
         },
         "to_day": {
           "type": "number"
         },
+        "transportHours": {
+          "type": "number"
+        },
         "verb": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "weatherRecord": {
+          "type": "boolean"
         },
         "work_order_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "worker_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
         "year_index": {
           "type": "number"
         },
+        "yieldScore": {
+          "type": "number"
+        },
         "zone_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         }
       }
     },
     "outputSchema": {
-      "title": "set_marketing_planOutput",
+      "title": "buy_sensorOutput",
       "type": "object",
       "properties": {
         "ok": {
@@ -729,157 +329,604 @@
     }
   },
   {
-    "name": "manage_work_windows",
-    "description": "Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.",
+    "name": "get_sensors",
+    "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.",
     "domain": "observe",
-    "action": "manage_work_windows",
-    "phase": "M/A/E",
+    "action": "get_sensors",
+    "phase": "*",
     "schemaVersion": 1,
     "inputSchema": {
-      "title": "manage_work_windowsInput",
-      "description": "Weather work windows: opt into smoke/lightning day flags, or read the consolidated spray, harvest and outdoor windows for a field.",
+      "title": "get_sensorsInput",
+      "description": "List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "action": {
-          "type": "string"
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
         },
-        "age_days": {
-          "type": "number"
-        },
-        "appealDay": {
-          "type": "number"
-        },
-        "applicationDay": {
-          "type": "number"
-        },
-        "dayLengthHours": {
-          "type": "number"
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
         },
         "days": {
           "type": "number"
         },
-        "daysLate": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysRemaining": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "daysSinceFec": {
-          "type": "number"
-        },
-        "days_bred": {
-          "type": "number"
-        },
-        "deficiency_flags": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "deliveryDay": {
-          "type": "number"
-        },
-        "deliveryDays": {
-          "type": "array",
-          "items": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 365
-          }
-        },
-        "drydownRatePctPerDay": {
-          "type": "number"
-        },
-        "dueDay": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "endDay": {
-          "type": "number"
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
         },
         "field_id": {
-          "type": "string"
+          "type": "string",
+          "maxLength": 65536
         },
-        "fromDay": {
+        "from_day": {
           "type": "number"
         },
-        "horizonDays": {
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
           "type": "number"
         },
-        "loss_day": {
+        "year_index": {
           "type": "number"
         },
-        "payForSandbags": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "pickup_day": {
-          "type": "number"
-        },
-        "planting_day": {
-          "type": "number"
-        },
-        "predictedFloweringDay": {
-          "type": "number"
-        },
-        "read_back": {
-          "not": {
-            "type": "null"
-          }
-        },
-        "reportedDay": {
-          "type": "number"
-        },
-        "scheduledDay": {
-          "type": "number"
-        },
-        "smokeIndex": {
-          "type": "number"
-        },
-        "smokeTaintPct": {
-          "type": "number"
-        },
-        "spray_now_override": {
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_sensorsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
           "type": "boolean"
         },
-        "standstill_days": {
-          "type": "number"
-        },
-        "startDay": {
-          "type": "number"
-        },
-        "toDay": {
-          "type": "number"
-        },
-        "transitionDays": {
-          "type": "number"
-        },
-        "transition_days": {
-          "type": "number"
-        },
-        "verb": {
+        "code": {
           "type": "string"
         },
-        "weatherRecord": {
-          "not": {
-            "type": "null"
-          }
+        "data": {},
+        "stateHash": {
+          "type": "string"
         },
-        "windowDays": {
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "subscribe",
+    "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time. Pass action=cancel_subscription with a subscriptionId to end coverage early with no refund.",
+    "domain": "observe",
+    "action": "subscribe",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "subscribeInput",
+      "description": "Prepay for a year of market, weather, agronomy or advisory information. Subscriptions reduce observation noise, may waive covered advice visit fees, and cost cash plus setup time. Pass action=cancel_subscription with a subscriptionId to end coverage early with no refund.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "subscriptionId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "subscription": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "subscription_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "noiseMultiplier": {
+          "type": "number"
+        },
+        "noise_multiplier": {
           "type": "number"
         }
       }
     },
     "outputSchema": {
-      "title": "manage_work_windowsOutput",
+      "title": "subscribeOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_subscriptions",
+    "description": "List active information subscriptions, expired subscriptions that have lapsed, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers. Re-buy an expired feed with subscribe.",
+    "domain": "observe",
+    "action": "get_subscriptions",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_subscriptionsInput",
+      "description": "List active information subscriptions, expired subscriptions that have lapsed, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers. Re-buy an expired feed with subscribe.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "sourceLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_subscriptionsOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "scout_field_visit",
+    "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
+    "domain": "observe",
+    "action": "scout_visit",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "scout_field_visitInput",
+      "description": "Buy a scouting visit for one field and focus (pest, weed, nutrient, moisture or stand). Costs cash and owner hours, returns a noisy observation and appends it to per-field scouting history. Sensors and subscriptions reduce noise but never reveal hidden truth.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "airflowHours": {
+          "type": "number"
+        },
+        "animal_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "benchmarkRevenueCentsPerAcre": {
+          "type": "number"
+        },
+        "bunkCmPerHead": {
+          "type": "number"
+        },
+        "bunk_cm_per_head": {
+          "type": "number"
+        },
+        "capacityBuPerHour": {
+          "type": "number"
+        },
+        "colony_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "contract_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "costCents": {
+          "type": "number",
+          "readOnly": true
+        },
+        "crop_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "dayLengthHours": {
+          "type": "number"
+        },
+        "dose_ml_per_head": {
+          "type": "number"
+        },
+        "drydownRatePctPerDay": {
+          "type": "number"
+        },
+        "exchangeRatePerHour": {
+          "type": "number"
+        },
+        "exposureHours": {
+          "type": "number"
+        },
+        "feeCentsPerUnit": {
+          "type": "number"
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "focus": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "fuelLitresPerBu": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "hours": {
+          "type": "number"
+        },
+        "hours_to_incorporation": {
+          "type": "number"
+        },
+        "implement_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "inventoryLotId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "number"
+        },
+        "loan_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "lot_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "machine_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "maturityMoisturePct": {
+          "type": "number"
+        },
+        "moisturePct": {
+          "type": "number"
+        },
+        "offFarmHours": {
+          "type": "number"
+        },
+        "operator_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "owner_hours": {
+          "type": "number"
+        },
+        "payForSandbags": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "policy_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "premises_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "product_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "program_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "rateLbPerAc": {
+          "type": "number"
+        },
+        "reserveCentsPerHead": {
+          "type": "number"
+        },
+        "soilMoistureMm": {
+          "type": "number"
+        },
+        "standPlanId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stand_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "strikeCentsPerUnit": {
+          "type": "number"
+        },
+        "supplier_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "transportHours": {
+          "type": "number"
+        },
+        "verb": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "wage_cents_per_hour": {
+          "type": "number"
+        },
+        "work_order_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "worker_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "yardageCentsPerHead": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "scout_field_visitOutput",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "code": {
+          "type": "string"
+        },
+        "data": {},
+        "stateHash": {
+          "type": "string"
+        },
+        "navCents": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "code"
+      ]
+    }
+  },
+  {
+    "name": "get_scouting_history",
+    "description": "Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields. The response also carries each field's wildlife sightings and installed wildlife controls.",
+    "domain": "observe",
+    "action": "get_scouting_history",
+    "phase": "*",
+    "schemaVersion": 1,
+    "inputSchema": {
+      "title": "get_scouting_historyInput",
+      "description": "Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields. The response also carries each field's wildlife sightings and installed wildlife controls.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "crop": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "days": {
+          "type": "number"
+        },
+        "eventId": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "field_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "from_day": {
+          "type": "number"
+        },
+        "herd_id": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "mode": {
+          "type": "string",
+          "maxLength": 65536
+        },
+        "stop_rule": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 65536
+            },
+            {
+              "type": "object",
+              "properties": {
+                "windKphMax": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "rainRisk": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "additionalProperties": true
+            }
+          ]
+        },
+        "to_day": {
+          "type": "number"
+        },
+        "year_index": {
+          "type": "number"
+        },
+        "zone_id": {
+          "type": "string",
+          "maxLength": 65536
+        }
+      }
+    },
+    "outputSchema": {
+      "title": "get_scouting_historyOutput",
       "type": "object",
       "properties": {
         "ok": {

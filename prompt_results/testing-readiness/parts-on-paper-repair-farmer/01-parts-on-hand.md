@@ -45,3 +45,9 @@ Probe: `probes/probe-parts-on-paper.seed1.ts` (`stage1`). Output: `probes/probe-
 
 - Evidence class: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: pass on the parts gate; open-question on harness result-code registration.
+
+## Post-fix status (2026-12-31)
+
+- F3 fixed: a repeated `manage_shop open` now returns a registered `JOB_ALREADY_OPEN` rejection (probe `probes/probe-parts-on-paper.fixed.seed1.out`, `tests/unit/engine/shop.test.ts`).
+- F4 fixed: a reorder of an already-delivered part restamps `arrivesDay` and keeps only `deliveredQuantity` on hand (`tests/unit/engine/shop.test.ts`).
+- Final outcome: **pass** for the parts gate, reorder lead time and dispatcher result-code handling.

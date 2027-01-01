@@ -207,3 +207,63 @@ For each fix add a positive and a negative scenario in
 - **F-04:** `get_scouting_history` after `scout_wildlife` contains the last
   noisy values and no hidden truth.
 - **F-06:** boundary fixture at threshold ± 0.005.
+
+---
+
+# Implementation status (2026-12-30)
+
+All seven findings are implemented and verified. No finding remains open or
+deferred.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts` (`get_wildlife_status`) | `tests/unit/engine/wildlife.test.ts` → "stale sightings omit recommendations and hide the damage factor", "fresh recommendations come from the noisy sighting, not hidden truth"; `probes/probe-09-impl-verification.seed1.ts` (`f01_staleStatus.recommendationsPresent: false`) |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/wildlife.ts` (`installWildlifeControl`, `WildlifeInstallOptions`); `src/farmbench/tools/registry/wildlife.ts` (`install_wildlife_control` handler) | `tests/unit/engine/wildlife.test.ts` → "install payback enforcement requires a fresh sighting"; `probes/probe-09` (`unscoutedCode`/`staleCode` = `SCOUT_REQUIRED`) |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts` (`fieldDamageFactor`), `src/farmbench/engine/observe-alerts.ts` (`fieldFactor`), `src/farmbench/engine/observe.ts` (wildlife readout type) | `tests/unit/engine/wildlife.test.ts` → "stale sightings omit recommendations and hide the damage factor"; `probes/probe-09` (`fieldDamageFactor: null`); re-run of `probe-07` shows `stale.fieldFactor: null` |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/info-economy.ts` (`get_scouting_history`) | `tests/unit/engine/wildlife.test.ts` → "scouting history includes wildlife sightings and controls"; `probes/probe-09` (`observationsCount: 1`) |
+| F-05 | Low | Implemented and verified | `src/farmbench/tools/registry/wildlife.ts` (`scout_wildlife`) | `tests/unit/engine/wildlife.test.ts` → "scout_wildlife charges owner hours and labels engine-controlled noise"; `probes/probe-09` (`ownerHours: 0.75`, `workedDelta: 0.75`) |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts` (`wildlifeFieldFactor`); `lat.md/precision-agronomy.md` | `tests/unit/engine/wildlife.test.ts` → "sub-threshold pressure still settles proportional damage"; `probes/probe-09` (`deerDay300: 0.13 < 0.1316`, `engineFactor: 0.994`) |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/wildlife.ts` (`wildlifeFieldFactor`, `recordWildlifeObservation`), `src/farmbench/tools/registry/wildlife.ts` (`get_wildlife_status` `damageModelActive` + `activationNotice`) | `tests/unit/engine/wildlife.test.ts` → "an advisory install on an unscouted field does not activate damage"; `probes/probe-09` (`damageModelActiveAfter: false`, `engineFactorAfter: 1`) |
+
+## Details and intentional behavior changes
+
+- **F-01.** `get_wildlife_status` now derives `recommendations` and per-control
+  payback numbers only from `freshWildlifeObservation`. When no fresh sighting
+  exists the response omits `recommendations` and includes
+  `staleRecommendations: { reason: 'stale-sighting' | 'no-sighting', enablingTool:
+  'scout_wildlife' }`. The hidden `wildlifePressure` import is gone from the
+  registry.
+- **F-02.** `installWildlifeControl` no longer falls back to
+  `wildlifePressure`. With `requireEconomicPayback` and no fresh sighting it
+  returns `{ ok: false, code: 'SCOUT_REQUIRED' }`. An advisory-only install
+  without a fresh sighting succeeds, reports `economicPayback: null`,
+  `sightingRequired: true`, `enablingTool: 'scout_wildlife'`, and omits the
+  pressure-derived benefit numbers. The unused `seed` option was removed from
+  `WildlifeInstallOptions` and its public-tool wiring.
+- **F-03.** `fieldDamageFactor` (status) and `wildlifeObservation.fieldFactor`
+  (observation tail) are `null` whenever the sighting is stale or absent. The
+  settlement path (`wildlifeFieldFactor` reached from `agronomy.ts`) still uses
+  the hidden pressure once scouting has activated the field; only the
+  agent-facing readout is gated.
+- **F-04.** `get_scouting_history` adds a top-level `wildlife` array with
+  `{ fieldId, observations, controls }` for every requested field, and includes
+  wildlife-only fields in the default field list. Scratch/paid field-walk records
+  are unchanged.
+- **F-05.** `scout_wildlife` now checks the owner-hour budget
+  (`NO_OPERATOR`), consumes `scoutingOwnerHours(field.acres)`, and returns
+  `ownerHours` in its payload. `noiseMultiplier` remains engine-controlled and
+  is reported as `ignoredArgs: ['noiseMultiplier']`; the tool description says
+  so.
+- **F-06.** `wildlifeFieldFactor` applies damage proportional to hidden pressure
+  with no economic-threshold floor, so sub-threshold pressure still settles crop
+  loss. `economicThresholdPressure` remains the treatment break-even only.
+  This changes settled factors where a species was below its threshold (for
+  example seed-1 day-110 corn 0.973 → 0.971; day-300 deer 0.13 now 0.994 instead
+  of 1).
+- **F-07.** Scouting (a recorded sighting) is the sole damage activation:
+  `wildlifeFieldFactor` returns 1 while the seam has zero observations, so an
+  advisory-only install on an unscouted field records the paid control without
+  activating hidden damage. `get_wildlife_status` now exposes
+  `damageModelActive` and shows `activationNotice` until scouting activates
+  damage (previously only after the seam existed). The seam itself is still
+  created so the purchased control is not lost.

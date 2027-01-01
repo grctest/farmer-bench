@@ -2,7 +2,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { expectTypeOf } from 'expect-type';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
-import { runDayFromJanDayOfYear } from '../../../src/farmbench/core/calendar.ts';
 import { createAgronomySystem } from '../../../src/farmbench/engine/agronomy.ts';
 import {
   RMA_CROP_PROFILES,
@@ -123,6 +122,8 @@ describe('CAN-02 canola specialty oil programme resolves with identity gates', (
       cleanoutHoursLogged: 4,
       cleanoutHoursRequired: 2,
       offTypePct: 0.01,
+      refugeAcres: 25,
+      refugeTotalAcres: 100,
       stewardshipAuditPassed: true,
     });
     expect(conforming.allMet).toBe(true);
@@ -471,12 +472,14 @@ describe('CAN-12 catalog planting windows drive the published planning view', ()
     expect(view?.catalogOptimalEndRunDay).toBe(46);
     expect(view?.optimalStartRunDay).toBe(32);
     expect(view?.optimalEndRunDay).toBe(46);
-    expect(PLANTING_SLOPES.canola.optimalDay).toBe(67);
+    expect(PLANTING_SLOPES.canola.optimalDay).toBe(98);
   });
 
-  test('without a catalog crop the legacy slope is still published', () => {
+  test('without a catalog crop the calibrated Apr 1-15 window is still published', () => {
     const legacy = plantingWindowsForCrop('canola');
-    expect(legacy?.optimalStartRunDay).toBe(runDayFromJanDayOfYear(67));
+    expect(legacy?.optimalStartRunDay).toBe(32);
+    expect(legacy?.optimalEndRunDay).toBe(46);
+    expect(legacy?.minSoilTempC).toBe(5);
     expect(legacy?.catalogWindowStartRunDay).toBeUndefined();
   });
 });

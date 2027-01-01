@@ -338,3 +338,57 @@ NUTR-01 so the tests exercise the real path), and add a regression that runs
 booking → resolve → second opinion → apply without forging persisted state.
 **Positive regression:** the full real sequence changes the ration once.
 **Negative regression:** unresolved or uncleared replies change nothing.
+
+---
+
+## Implementation status (2026-12-31)
+
+All nine findings were implemented and verified against the current tree. The
+original audit evidence above is preserved unchanged.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| NUTR-01 | High | Implemented and verified | `src/farmbench/engine/consultation.ts` — `effectiveConsultSuggestion`, `resolveSecondOpinion`, `applyNutritionistAdvice`, `consultEnablingTool`, `consultationAlerts`; `src/farmbench/tools/registry/consultation.ts` (status `effectiveSuggestion`) | `NUTR-01`, `NUT-001 positive`, `NUTR-02` in `tests/unit/entity-readiness/contractors-nutritionist.test.ts`; `tests/consultation-conflict.test.ts`; `tests/unit/contractfixes-consultation.test.ts` |
+| NUTR-02 | Medium | Implemented and verified | `src/farmbench/engine/consultation.ts#applyNutritionistAdvice` — drawn mineral lots add `inventoryKg`, stamp `lastProductId`; no minerals seam when no mineral lot is drawn | `NUTR-02`, `NUT-M1` |
+| NUTR-03 | Medium | Implemented and verified | `consultation.ts` (`ConsultationRecord.herdId`, `requestConsultation`, `applyNutritionistAdvice`), `tools/registry/consultation.ts` (`herdId`/`herd_id` schema + handler), `state/invariants-extra.ts` | `NUTR-03`, `NUT-001 negative` |
+| NUTR-04 | Medium | Implemented and verified | `consultation.ts#applyNutritionistAdvice` (optional `mineralProductId`, copper gate before completeness/hazard); `tools/registry/consultation.ts` schema; `tools/registry/w3-read-tools.ts#assess_copper_risk` now returns `assessCopperRisk` (`band`, `recommendedProductId`) | `NUTR-04`, `NUT-001 negative (copper)`, `NUT-L6` |
+| NUTR-05 | Medium | Implemented and verified | `consultation.ts#advanceConsultationNight` — state-derived `advisoryBasis`, confidence shift and `change_plan` preference; `NutritionAdvisoryBasis` type; invariants validation | `NUTR-05` |
+| NUTR-06 | Low | Implemented and verified | `consultation.ts#consultationFeeCents`; `tools/registry/consultation.ts` status `specialists[].feeCents` + description; `lat.md/information-programs.md#Professional consultations` | `NUTR-06`, `NUT-M6` |
+| NUTR-07 | Low | Implemented and verified | `consultation.ts#applyNutritionistAdvice` — non-actionable no-op returns before conflict/inventory/completeness/hazard/copper gates | `NUTR-07`, `NUT-M5` |
+| NUTR-08 | Low | Implemented and verified | `consultation.ts#requestConsultation` — duplicate window excludes expired/resolved/second-opinion/low-quality records and scopes by `herdId` | `NUTR-08` |
+| NUTR-09 | Low | Implemented and verified | `tests/unit/entity-readiness/contractors-nutritionist.test.ts` (stale NUT-002/NUT-003/NUT-005/NUT-L7 contracts aligned; real-sequence fixtures); existing conflicting suites updated | `NUTR-01..NUTR-08` regressions; full file 43/43 pass |
+
+### Intentional behavior changes
+
+- A conflicted nutrition reply still resolves as `seek_second_opinion`, but the
+  pre-rewrite intent is now restored into `suggestion` once
+  `resolveSecondOpinion` clears and the bulletin delivery day arrives; before
+  clearance `apply_advice` returns `SECOND_OPINION_REQUIRED`.
+- `apply_advice` now rejects an ambiguous multi-herd target with
+  `VALIDATION_ERROR` (`enablingTool: manage_consultation action=status`) instead
+  of silently choosing `dairy_cow`/`livestock[0]`.
+- A nutrition reply over an incomplete ration or deficient mineral cover gets a
+  small bounded confidence boost and prefers `change_plan`; the state-derived
+  basis is persisted as `advisoryBasis`.
+- `apply_advice` accepts optional `herdId` and `mineralProductId`; the
+  `manage_consultation` status payload gains `effectiveSuggestion`, `herdId`,
+  `advisoryBasis`, and per-specialist `feeCents`.
+- `request_consultation` and `manage_consultation` schemas accept `herdId` /
+  `herd_id`.
+
+### Verification commands run
+
+- `bun test tests/unit/entity-readiness/contractors-nutritionist.test.ts` — 43
+  pass, 0 fail (202 expect calls).
+- `bun test tests/consultation-conflict.test.ts tests/unit/contractfixes-consultation.test.ts`
+  — 14 pass, 0 fail.
+- `bun test tests/consultation-alias.test.ts` — 5 pass, 0 fail.
+- `bun test tests/unit/w3-read-tools.test.ts tests/consultation-conflict.test.ts`
+  — 19 pass, 0 fail.
+- `bunx biome check` on all touched files — clean.
+- Scoped `tsc --noEmit` via a temporary tsconfig timed out after 150s on this
+  machine (environment-limited); no type errors were reported before the
+  timeout.
+- `bunx lat check` — repo-wide pre-existing failures (298 errors, none in
+  `lat.md/information-programs.md`); the edited section introduced no lat
+  errors.

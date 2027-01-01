@@ -6,19 +6,28 @@ Re-derived from current `src/` and `lat.md/` on 2026-12-30 with fixed-seed
 
 ## Verdict
 
-**Partially working.** The core hay value path is live and engine-authoritative:
+**Implemented and verified (2026-12-31), with one environment-blocked probe.**
+The core hay value path is live and engine-authoritative:
 `manage_forage action=test` revalues the lot, `sell_forage` settles at that
 revalued engine quote (caller price ignored), the FORAGE_STORAGE provenance lot
 is debited with the inventory row, and cash/`crop_sales` are posted. Seed has no
 revenue path at all (buy-only, by design, correctly blocked). The byproduct
-revenue path exists, but not through `sellLivestockProduct` — it is
-`sell_bulk_lot` for `manure`/`straw-bedding`.
+revenue path exists via `sell_bulk_lot` for `manure`/`straw-bedding`, and the
+observation now advertises it on those rows.
 
-Defects found: RFV is never surfaced in `buildObservation`; the observation's
-hay `netQuoteCentsPerUnit` (18¢/kg) disagrees with the 12¢/kg actually payable;
-`sell_bulk_lot` sells hay at flat catalog 18¢/kg ignoring RFV and leaving the
-forage provenance lot stale; the `sell_forage_byproduct` opportunity is never
-rendered; the full 365-day season could not be probed inside the time budget.
+All previously flagged defects are fixed and covered by regression tests:
+RFV is surfaced on `v6.forage.lots` and saleable-lot rows; the hay saleable quote
+matches the settled book-value-capped price; hay survives the 4-row slice;
+`sell_forage_byproduct` renders and no longer promises a seed sale; `sell_bulk_lot`
+refuses hay/silage and routes callers to `sell_forage`; hay rows advertise
+`sell_forage`; `observation.forage` is exposed top-level; and the RFV lab fee is
+calibrated to 800c. `sell_bulk_lot` was also given a dispatcher-callable schema
+and handler surface. The only remaining item is F-7 (full 365-day season probe),
+which is environment-blocked: a direct engine 4-phase day costs ~16.5 s, so a
+365-day loop is ~25 min and was not run under the compute budget.
+
+See [findings-and-fixes.md#Implementation status](findings-and-fixes.md#implementation-status)
+for per-finding evidence.
 
 ## Evidence class summary
 

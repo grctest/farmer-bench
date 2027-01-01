@@ -71,3 +71,7 @@ top-level `get_power_status` enabling tool.
   next action is `refuel_generator`, `service_automation` or `buy_automation`
   (and those are exposed in nested fields), so the top-level hint is misleading.
   See findings-and-fixes.md.
+
+**Post-implementation (2026-12-30):** F-06 is implemented and verified; the
+top-level tool is derived from the current power blocker. See
+`findings-and-fixes.md#Implementation status`.

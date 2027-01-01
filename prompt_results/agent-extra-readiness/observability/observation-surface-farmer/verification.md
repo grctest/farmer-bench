@@ -105,3 +105,31 @@ replay, season, etc.). None are among the helpers named by
 `lat.md/tools.md#Observations` or this prompt; they were not treated as
 findings here.
 
+
+## Implementation verification (2026-12-31)
+
+Re-run after implementing F-01..F-10:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/observation-surface-farmer.test.ts` | 13 pass, 0 fail (covers F-01..F-10) |
+| `bun test tests/unit/engine/observe-cache.test.ts tests/unit/enabling-tool-integrity.test.ts` | 20 pass, 0 fail |
+| `bun test tests/unit/engine/enh-slice-12.test.ts tests/unit/w4-poultry.test.ts` | 20 pass, 0 fail |
+| `bun test tests/observation-alerts.test.ts` | 17 pass, 0 fail |
+| `bun test tests/unit/backlog-r8-agent1.test.ts -t "round-8 tile installation preview"` | 1 pass, 0 fail |
+| `bunx biome check <touched files>` | 0 errors, pre-existing warnings/info only |
+| `bun prompt_results/.../probes/probe-02-inputs-readiness-cash.seed1.ts` | `v6.logistics.pendingInputs: 1`, `pendingInputs[0].enablingTool: cancel_input_order`, `v6.logistics.enablingTool: get_input_market` |
+| `bun prompt_results/.../probes/probe-07-cache-key-transcript-gap.seed1.ts` | `sameRef: false` |
+| `bun prompt_results/.../probes/probe-10-aquaculture-domain-slice.seed1.ts` | `ponds[0].enablingTool: manage_fish_pond` |
+| `bun prompt_results/.../probes/probe-06-enabling-tool-resolve.seed1.ts` | None of the seven originally reported argument-embedded paths remain unresolved; remaining composite hints parse via `parseToolReference` |
+
+### Environment observations
+
+- `probe-03` and the other probes that inject a crafted care ledger through the
+  dispatcher now fail the state invariant because the crafted `care` object has
+  no `recentTasks` array; the per-reason due-day behavior is covered directly by
+  `tests/unit/engine/observation-surface-farmer.test.ts`.
+- `husbandry_task feed` through the dispatcher in this tree returns
+  `INVARIANT_VIOLATION` for an unrelated fractional inventory quantity
+  (`inventory.L-002.quantity=1993.4`). The F-02 alias regression calls the tool
+  handler directly and passes; the inventory issue is outside this lens.

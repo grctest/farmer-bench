@@ -115,3 +115,33 @@ Each finding needs a positive (fix works) and negative (fix does not over-trigge
   have their own entity prompts; they are referenced here only to prove the
   `organic` path is not conflated with them.
 
+
+## Implementation status (2026-12-31)
+
+All open findings were implemented at the root cause and verified with targeted
+regression tests in `tests/unit/entity-readiness/certifications-organic.test.ts`.
+No finding is blocked.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| CER-02 | Medium | **Implemented and verified** | `src/farmbench/engine/certifications.ts#certificationEligibleAcres` (new: covered-crop acreage from current stands, program base-acre fallback; livestock programs keep the farm-wide bound), `resolveCertificationSale` (cap clamped to covered-crop acres), `src/farmbench/tools/registry/certification.ts#apply_certification` (default/validate enrolment acres against covered-crop acreage; returns `eligibleAcres`). | `certifications-organic.test.ts` CER-02 tests: over-declared `acres: 40` rejected on a 16-covered-acre farm; fee derived as 48,000¢; sale cap on 16 covered acres; caller-selected covered acres still set the fee. |
+| CER-03 | Low | **Implemented and verified** | `src/farmbench/engine/certifications.ts` module header and `certificationPremiumPct` doc comment now describe the sale-time record gate; the unused `saleUnits` option was already removed from the options type. | `certifications-grass-fed.test.ts` CER-21 (runtime `saleUnits` cannot change the premium); `certifications-organic.test.ts` exercises the record gate. |
+| CER-07 | Medium | **Implemented and verified** | `src/farmbench/engine/certifications.ts#certificationExpectedRecords` and `#certificationRecordsComplete` both use `certificationLastRequiredRecordYear` and count from `application.startedAt.yearIndex`. | `certifications-organic.test.ts` CER-07: year-3 organic expects 4 records and completeness agrees; 4 dated records flip it true; 1 record stays false. |
+| CER-08 | Low | **Implemented and verified** | `src/farmbench/engine/observe-views.ts` sales credentials `enablingTool` now derives from `status` (`suspended` → `reinstate_certification`, `expired` → `apply_certification`, `certified && !recordsComplete` → `log_certification_record`, else `get_certifications`); `get_certifications` and `complianceRequirements` already used the same derived rule. | `certifications-organic.test.ts` CER-08: applying surface agrees on `get_certifications`; certified-incomplete → `log_certification_record`; suspended → `reinstate_certification`. |
+| CER-09 | Low | **Implemented and verified** | `get_certifications` (`tools/registry/certification.ts`) and `buildObservation` (`engine/observe-views.ts`) publish `acres`, `feeCentsPaid`, `annualEligibleValueCents`, `eligibleValueUsedCents` and `eligibleValueRemainingCents` (null for livestock-product programs). | `certifications-organic.test.ts` CER-09: 40-acre organic shows 120,000¢ fee, 4,800,000¢ cap, 0 used; a sale consumes the disclosed used/remaining values. |
+| CER-10 | Low | **Implemented and verified** | `src/farmbench/engine/certifications.ts#recordCertificationPractice` now counts `recordCount` only for evidence-bearing records; duplicate `(applicationId, fieldId|herdId, day, yearIndex)` evidence is refused and the handler returns `DUPLICATE_RECORD`. | `certifications-organic.test.ts` CER-10: bare call leaves `recordCount` 0; duplicate throws; `log_certification_record` returns `DUPLICATE_RECORD` and state is unchanged. |
+| CER-11 | Low | **Implemented and verified** | All sale paths (`sell_spot`, `sell_direct`, `settle_specialty_contract`, `settle_elevator`, livestock `sell_product`) resolve through `certificationDefinitionsFor(context)` → `certificationsWithTransitional`. | `certifications-organic.test.ts` CER-11: a catalog without `organic_transitional` still prices the 9% transitional claim; shipped catalog has no duplicate ids. |
+
+### Intentional behavior changes
+
+- `apply_certification` now bounds/rejects `acres` by covered-crop acreage (fallback to farm total only when no covered acres exist, which then fails the practice gate).
+- The premium eligibility cap is clamped to covered-crop acreage in `resolveCertificationSale`, so a hand-built or legacy over-declared application cannot inflate its cap.
+- `recordCertificationPractice` no longer increments `recordCount` for a bare evidence-less call (all live callers already supply evidence).
+- `tests/unit/entity-readiness/local-csa-certification.test.ts` expectations derive the cap from `certificationEligibleAcres` (the local_csa definition does not cover the opening winter_wheat acreage), matching the new eligible-acre cap rule.
+
+### Notes on out-of-scope test failures
+
+Running `tests/unit/engine/wave-i-certifications-programs.test.ts` reported three
+pre-existing failures unrelated to this report (`PROGRAM_CONFLICT` on ARC/PLC
+stacking, `PRACTICE_BEFORE_APPROVAL` on EQIP, and `record_ancillary_income`
+payout math). They were not touched by this work.

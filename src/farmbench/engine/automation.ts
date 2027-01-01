@@ -8,7 +8,6 @@ import {
   assetsForRuleKind,
   automationLabourHoursForState,
   automationLoadKw,
-  automationLoadWithinBackup,
   boundAssetIdsForRules,
   chargeAutomationAnnualMaintenance,
   useAutomationAsset,
@@ -19,13 +18,21 @@ import {
   applyAutomationEffect,
 } from './automation-effects.ts';
 import type { SimClock } from './clock.ts';
+import { recordNeighbourComplaint } from './community.ts';
+import { recordViolation } from './compliance.ts';
 import { DIRECT_LABOUR_CENTS_PER_HOUR } from './direct-channels.ts';
 import { advanceInfrastructureNight } from './infrastructure-assets.ts';
+import { reverseCancelledSeedSettlements } from './input-market.ts';
 import { workerAvailable } from './labor.ts';
 import { FIELD_WORK_MIN_SKILL } from './labour-ramp.ts';
 import { accountBalanceCents, payOrAccrue, postLedgerEntry } from './ledger.ts';
+import { herdManureKg } from './manure-storage.ts';
 import { planOperation } from './physics.ts';
-import { advancePowerNight, powerAvailable } from './power-system.ts';
+import {
+  advancePowerNight,
+  powerAvailable,
+  powerUnavailableReason,
+} from './power-system.ts';
 import { advanceProtectedNight } from './protected-cultivation.ts';
 import { autoActivateIrrigationEnabled } from './run-config.ts';
 import { isPastAutoCancelThreshold } from './scheduler/carry-over.ts';
@@ -37,20 +44,18 @@ import {
   reserveWorkOrder,
 } from './scheduler/work-orders.ts';
 import { runoffForField, waterStress } from './soil.ts';
-import type { FarmState } from './state/types.ts';
-import { drainageNightEffects } from './tile-drainage.ts';
+import type { FarmState, NeighbourState } from './state/types.ts';
 import {
-  collectionMissed,
-  SPILL_REPORT_THRESHOLD_QUANTITY,
-  spillHoursElapsed,
-  spillReportable,
-  spillResponseMet,
-  WASTE_COLLECTION_INTERVAL_DAYS,
-  WASTE_DUTY_KINDS,
-  WASTE_INSPECTION_SAMPLE_SIZE,
-  type WasteDutyKind,
-  wasteInspectionOutcome,
-} from './waste-system.ts';
+  drainageNightEffects,
+  YARD_RUNOFF_COMPLAINT_RISK_THRESHOLD,
+  YARD_RUNOFF_RAIN_THRESHOLD_MM,
+  type YardRunoffState,
+  yardEffluentNutrientLoadKgHa,
+  yardRunoffCleanupCostCents,
+  yardRunoffRouting,
+  yardRunoffState,
+  yardRunoffStateForFarm,
+} from './tile-drainage.ts';
 import { controlledDrainageRetention } from './water-operations.ts';
 import { dailyWeather, weatherForStateRead } from './weather.ts';
 import { WORKER_SPECIALTIES } from './workforce.ts';
@@ -61,6 +66,8 @@ declare module './state/types.ts' {
       readonly yearIndex: number;
       readonly day: number;
       readonly executions: readonly AutomationExecution[];
+      /** Per-asset condition lost on the Night, including generator switch wear. */
+      readonly wears?: readonly AutomationNightWear[];
     };
   }
 }
@@ -70,6 +77,7 @@ declare module './state/record-state.ts' {
     readonly enablingTool?: string;
     readonly activationTargetId?: string;
     readonly fieldId?: string;
+    readonly ruleId?: string;
   }
 }
 
@@ -78,9 +86,31 @@ export interface AutomationExecution {
   readonly kind: string;
   readonly applied: boolean;
   readonly reason: string;
-  readonly enablingTool?: 'activate_work_order';
+  /** Asset that performed the work, when the execution resolved one. */
+  readonly assetId?: string;
+  readonly enablingTool?: string;
   readonly activationTargetId?: string;
   readonly fieldId?: string;
+  /** True when a powered camera monitored the Night without changing state. */
+  readonly monitored?: boolean;
+  /** Explicit blocker code when a rule could not reach its executed path. */
+  readonly blocker?: string;
+}
+
+/** Closed set of reasons an irrigation proposal did not auto-activate. */
+export type IrrigationActivationBlocker =
+  | 'auto_activate_disabled'
+  | 'no_controller_asset'
+  | 'no_pivot_machine'
+  | 'no_operator';
+
+/** One asset's condition change on the Night, published so a single wear charge is observable. */
+export interface AutomationNightWear {
+  readonly assetId: string;
+  readonly kind: string;
+  readonly conditionBeforePct: number;
+  readonly conditionAfterPct: number;
+  readonly wearPct: number;
 }
 
 function freeQualifiedIrrigationOperator(state: FarmState): string | undefined {
@@ -172,6 +202,7 @@ function appendAutomationNotice(
   message: string,
   idPrefix: string,
   enablingTool?: string,
+  ruleId?: string,
 ): FarmState {
   return {
     ...state,
@@ -188,9 +219,24 @@ function appendAutomationNotice(
         code,
         message,
         ...(enablingTool === undefined ? {} : { enablingTool }),
+        ...(ruleId === undefined ? {} : { ruleId }),
       },
     ],
   };
+}
+
+/** True when this rule already has an advisory notice in the current year. */
+function advisoryAlreadyRecorded(
+  state: FarmState,
+  ruleId: string,
+  yearIndex: number,
+): boolean {
+  return state.notices.some(
+    (notice) =>
+      notice.code === 'AUTOMATION_RULE_ADVISORY' &&
+      notice.yearIndex === yearIndex &&
+      notice.ruleId === ruleId,
+  );
 }
 
 /**
@@ -233,6 +279,7 @@ function executeAutomationAsset(
   readonly state: FarmState;
   readonly notes: readonly AutomationEffectNote[];
   readonly didWork: boolean;
+  readonly monitored: boolean;
 } {
   const effect = applyAutomationEffect(
     state,
@@ -245,21 +292,24 @@ function executeAutomationAsset(
   const carriedOutage =
     asset.kind === 'generator_auto_transfer' &&
     state.extendedSystems?.power?.gridUp === false;
-  const monitoredCamera =
-    asset.kind === 'security_camera' && powerAvailable(state);
+  const didStateChange = effect.state !== state;
   const didWork =
-    effect.state !== state ||
+    didStateChange ||
     effect.notes.some(
       (note) =>
         !NO_OP_EFFECT_CODES.has(note.code) ||
-        (note.code === 'AUTOMATION_GENERATOR_READY' && carriedOutage) ||
-        (note.code === 'AUTOMATION_SECURITY_MONITORED' && monitoredCamera),
+        (note.code === 'AUTOMATION_GENERATOR_READY' && carriedOutage),
     );
-  if (didWork) {
+  // A powered security camera performs a real service watch even though its
+  // effect mutates no state. It is reported as `monitored`, not `applied`, so
+  // notice-only assets cannot masquerade as state-changing work.
+  const monitored =
+    asset.kind === 'security_camera' && powerAvailable(state) && !didWork;
+  if ((didWork || monitored) && asset.kind !== 'generator_auto_transfer') {
     const worn = useAutomationAsset(next, asset.id);
     if (worn !== undefined) next = worn.state;
   }
-  return { state: next, notes: effect.notes, didWork };
+  return { state: next, notes: effect.notes, didWork, monitored };
 }
 
 /**
@@ -323,14 +373,17 @@ export interface DrainageContainmentInput {
   readonly yardRunoffTowardDitch?: boolean;
   readonly contained?: boolean;
   readonly useRunoffAuthority?: boolean;
+  readonly yard?: YardRunoffState;
 }
 
 /**
  * Applies the published drainage Night seam once per field: nightly pond depth
  * from live weather, plus the annual maintenance charge and condition decay on
- * the first night of the crop year. No field means no posting and no notice.
+ * the first night of the crop year. Yard runoff routes from the persisted yard
+ * record (uncontained by default) and posts its compliance, cleanup and
+ * neighbour-consequence state. No field means no posting and no notice.
  */
-function advanceDrainageNight(
+export function advanceDrainageNight(
   state: FarmState,
   clock: SimClock,
   seed: string,
@@ -346,9 +399,39 @@ function advanceDrainageNight(
       yearIndex: clock.yearIndex,
       day: clock.day,
     }) ?? dailyWeather(seed, clock.day);
+  const stateYard = yardRunoffStateForFarm(state);
+  const routingYard =
+    containment?.yard === undefined
+      ? stateYard
+      : yardRunoffState(containment.yard);
+  const contained = containment?.contained ?? routingYard.contained;
+  const livestockHead = state.livestock.reduce(
+    (sum, herd) => sum + Math.max(0, herd.headCount ?? 0),
+    0,
+  );
+  const spillQuantityKg = (state.extendedSystems?.waste?.spills ?? []).reduce(
+    (sum, spill) => sum + Math.max(0, spill.quantity),
+    0,
+  );
+  const yardNutrientKgHa = yardEffluentNutrientLoadKgHa({
+    livestockHead,
+    storedManureKg: herdManureKg(state),
+    spillQuantityKg,
+  });
+  const yardRunoff = yardRunoffRouting({
+    yard: routingYard,
+    contained,
+    rainMm: weather.precipMm,
+    runoffNutrientLossKgHa: yardNutrientKgHa,
+    ...(containment?.yardRunoffTowardDitch === undefined
+      ? {}
+      : { yardRunoffTowardDitch: containment.yardRunoffTowardDitch }),
+  });
+  const targetFieldId =
+    state.fields.find((field) => field.drainage !== undefined)?.id ??
+    state.fields[0]?.id;
   let annualMaintenanceCents = 0;
   let changed = false;
-  const routedFieldIds: string[] = [];
   const fields = state.fields.map((field) => {
     if (field.drainage === undefined) return field;
     const runoffAuthority =
@@ -356,9 +439,10 @@ function advanceDrainageNight(
         ? runoffForField({ field, precipMm: weather.precipMm })
         : undefined;
     const runoffNutrientLossKgHa =
-      runoffAuthority === undefined
-        ? undefined
-        : runoffAuthority.phosphorusKgHa + runoffAuthority.potassiumKgHa;
+      (runoffAuthority === undefined
+        ? 0
+        : runoffAuthority.phosphorusKgHa + runoffAuthority.potassiumKgHa) +
+      yardNutrientKgHa;
     const drainageRetentionFactor = controlledDrainageRetention(
       field.drainage,
       clock.day,
@@ -374,45 +458,77 @@ function advanceDrainageNight(
       infiltrationMmPerDay:
         field.drainage.tile?.drainageCoefficientMmPerDay ?? 0,
       rainMm: weather.precipMm,
-      yardRunoffTowardDitch: containment?.yardRunoffTowardDitch ?? false,
-      contained: containment?.contained ?? true,
+      yardRunoffTowardDitch:
+        containment?.yardRunoffTowardDitch ??
+        routingYard.yardRunoffTowardDitch ??
+        true,
+      contained,
+      yard: routingYard,
+      distanceToDitchM: routingYard.distanceToDitchM,
       drainageRetentionFactor,
       currentDay: clock.day,
-      ...(runoffNutrientLossKgHa === undefined
-        ? {}
-        : { runoffNutrientLossKgHa }),
+      ...(runoffNutrientLossKgHa > 0 ? { runoffNutrientLossKgHa } : {}),
       years: clock.day === 1 ? 1 : 0,
     });
     changed = true;
     annualMaintenanceCents += effects.annualMaintenanceCents;
-    if (effects.yardRunoff.routedToDitch) routedFieldIds.push(field.id);
+    const waterwayCondition =
+      yardRunoff.routedToDitch && field.id === targetFieldId
+        ? Math.max(
+            0.2,
+            (effects.decayed.waterwayCondition ?? 1) -
+              Math.min(0.1, yardRunoff.sedimentLossKgHa / 2_500),
+          )
+        : undefined;
     // The day-1 charge buys the maintenance visit only; the annual wear from
     // roots, silt and traffic must persist instead of being cancelled by the
     // same upkeep add-back.
     return {
       ...field,
-      drainage: effects.decayed,
+      drainage:
+        waterwayCondition === undefined
+          ? effects.decayed
+          : { ...effects.decayed, waterwayCondition },
     };
   });
-  if (!changed) return state;
-  let next: FarmState = { ...state, fields };
+  const rainEvent =
+    weather.precipMm >= YARD_RUNOFF_RAIN_THRESHOLD_MM
+      ? {
+          lastRainDay: clock.day,
+          lastRainYearIndex: clock.yearIndex,
+          lastRainMm: weather.precipMm,
+        }
+      : {};
+  const yardTracking = state.yard !== undefined || weather.precipMm > 0;
+  const yardNeedsWrite = yardTracking || yardRunoff.routedToDitch;
+  const nextYard: YardRunoffState = yardRunoffState({
+    ...stateYard,
+    ...rainEvent,
+    ...(yardRunoff.routedToDitch
+      ? {
+          lastContaminationDay: clock.day,
+          lastContaminationYearIndex: clock.yearIndex,
+          lastContaminationRisk: yardRunoff.contaminationRisk,
+          lastSedimentLossKgHa: yardRunoff.sedimentLossKgHa,
+        }
+      : {}),
+  });
+  if (!changed && !yardNeedsWrite) return state;
+  let next: FarmState = {
+    ...state,
+    fields,
+    ...(yardNeedsWrite ? { yard: nextYard } : {}),
+  };
   if (clock.day === 1 && annualMaintenanceCents > 0) {
-    const ledger = postLedgerEntry(
+    // Settle through the affordability path: a cash-short farm books the
+    // shortfall to accounts payable instead of driving cash negative.
+    const ledger = payOrAccrue(
       next.ledger,
       clock,
       'Drainage annual maintenance',
-      [
-        {
-          accountId: 'utilities',
-          direction: 'debit',
-          amountCents: annualMaintenanceCents,
-        },
-        {
-          accountId: 'cash',
-          direction: 'credit',
-          amountCents: annualMaintenanceCents,
-        },
-      ],
+      'utilities',
+      annualMaintenanceCents,
+      { onceKey: `drainage-maintenance:${clock.yearIndex}` },
     );
     next = {
       ...next,
@@ -437,126 +553,115 @@ function advanceDrainageNight(
       ],
     };
   }
-  if (routedFieldIds.length > 0) {
+  if (yardRunoff.routedToDitch && targetFieldId !== undefined) {
+    next = recordViolation(next, {
+      kind: 'yard_runoff',
+      fieldId: targetFieldId,
+      yearIndex: clock.yearIndex,
+      day: clock.day,
+    });
+    const cleanupCents = yardRunoffCleanupCostCents(
+      yardRunoff.contaminationRisk,
+    );
+    if (cleanupCents > 0) {
+      const ledger = postLedgerEntry(
+        next.ledger,
+        clock,
+        'Yard runoff ditch cleanup',
+        [
+          {
+            accountId: 'utilities',
+            direction: 'debit',
+            amountCents: cleanupCents,
+          },
+          {
+            accountId: 'cash',
+            direction: 'credit',
+            amountCents: cleanupCents,
+          },
+        ],
+      );
+      next = {
+        ...next,
+        ledger,
+        finance: {
+          ...next.finance,
+          cashCents: accountBalanceCents(ledger, 'cash'),
+        },
+      };
+    }
+    const complaintTarget = yardRunoffComplaintTarget(next);
+    if (
+      complaintTarget !== undefined &&
+      yardRunoff.contaminationRisk >= YARD_RUNOFF_COMPLAINT_RISK_THRESHOLD
+    ) {
+      next = recordNeighbourComplaint(next, complaintTarget.id, clock, {
+        kind: 'runoff',
+        magnitude: yardRunoff.contaminationRisk,
+        source: 'causal',
+        recordKey: `COMPLAINT-YARD-RUNOFF-${clock.yearIndex}`,
+      });
+    }
     next = {
       ...next,
       notices: [
         ...next.notices,
-        ...routedFieldIds.map((fieldId) => ({
+        {
           id: uniqueNoticeId(
-            `NOTICE-YARD-RUNOFF-${fieldId}-${clock.yearIndex}-${clock.day}`,
+            `NOTICE-YARD-RUNOFF-${targetFieldId}-${clock.yearIndex}-${clock.day}`,
             next.notices,
           ),
           day: clock.day,
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'YARD_RUNOFF_TO_DITCH',
-          message: `Yard runoff routed to ditch on ${fieldId}; contain the yard`,
-        })),
+          enablingTool: 'set_yard_containment',
+          fieldId: targetFieldId,
+          message: `Yard runoff routed to ditch on ${targetFieldId}; contain the yard`,
+        },
+        ...(complaintTarget !== undefined &&
+        yardRunoff.contaminationRisk >= YARD_RUNOFF_COMPLAINT_RISK_THRESHOLD
+          ? [
+              {
+                id: uniqueNoticeId(
+                  `NOTICE-YARD-RUNOFF-COMPLAINT-${clock.yearIndex}`,
+                  next.notices,
+                ),
+                day: clock.day,
+                yearIndex: clock.yearIndex,
+                phase: clock.phase,
+                code: 'COMPLAINT_RUNOFF',
+                neighbourId: complaintTarget.id,
+                message: `${complaintTarget.name} filed a runoff complaint against the yard runoff`,
+              },
+            ]
+          : []),
       ],
     };
   }
   return next;
 }
 
-/**
- * Runs the published waste-inspection seam from state-derived duties, misses
- * and uncontained spills. A liability is posted only when the seeded sample
- * finds a real miss or spill; absent waste state is a strict no-op.
- */
-function advanceWasteInspectionNight(
+/** Nearest water-body neighbour (falling back to any neighbour) for runoff. */
+function yardRunoffComplaintTarget(
   state: FarmState,
-  clock: SimClock,
-  seed: string,
-): FarmState {
-  if (clock.phase !== 'night') return state;
-  const waste = state.extendedSystems?.waste;
-  if (waste === undefined) return state;
-  const spills = waste.spills ?? [];
-  const uncontained = spills.filter((spill) => spill.containedAt === undefined);
-  const lastCollectionDay = waste.lastCollectionDay;
-  const lastCollectionYearIndex = waste.lastCollectionYearIndex;
-  const collectionOverdue =
-    lastCollectionDay !== undefined &&
-    lastCollectionYearIndex !== undefined &&
-    collectionMissed(
-      clock.day,
-      lastCollectionDay + WASTE_COLLECTION_INTERVAL_DAYS,
-      clock.yearIndex,
-      lastCollectionYearIndex,
-    );
-  // Reportability and response hours are state-derived: a recorded spill whose
-  // quantity crosses the published threshold must be reported, and containment
-  // inside the published window is the only way to meet that duty.
-  const reportable = uncontained.filter((spill) =>
-    spillReportable(spill.quantity, SPILL_REPORT_THRESHOLD_QUANTITY),
-  );
-  const lateResponse = uncontained.some((spill) => {
-    if (spill.containedAt === undefined) {
-      return !spillResponseMet(spillHoursElapsed(spill.recordedAt, clock));
-    }
-    return !spillResponseMet(
-      spillHoursElapsed(spill.recordedAt, spill.containedAt),
-    );
-  });
-  const missed: WasteDutyKind[] = [];
-  if (collectionOverdue) missed.push('container_return');
-  if (uncontained.length > 0) missed.push('spill_cleanup');
-  const spillSize = uncontained.reduce(
-    (total, spill) => total + Math.max(0, spill.quantity),
-    0,
-  );
-  if (missed.length === 0 && spillSize === 0) return state;
-  const outcome = wasteInspectionOutcome({
-    duties: WASTE_DUTY_KINDS,
-    missed,
-    seed,
-    day: clock.day,
-    sampleSize: WASTE_INSPECTION_SAMPLE_SIZE,
-    spillSize,
-  });
-  const fineCents = outcome.liabilityCents;
-  let next = state;
-  if (fineCents > 0) {
-    const ledger = payOrAccrue(
-      next.ledger,
-      clock,
-      'Waste inspection liability',
-      'fines',
-      fineCents,
-    );
-    next = {
-      ...next,
-      ledger,
-      finance: {
-        ...next.finance,
-        cashCents: accountBalanceCents(ledger, 'cash'),
-      },
-    };
-  }
-  return {
-    ...next,
-    notices: [
-      ...next.notices,
-      {
-        id: uniqueNoticeId(
-          `NOTICE-WASTE-INSPECTION-${clock.yearIndex}-${clock.day}`,
-          next.notices,
-        ),
-        day: clock.day,
-        yearIndex: clock.yearIndex,
-        phase: clock.phase,
-        code: 'WASTE_INSPECTION',
-        message:
-          `Waste inspection sampled ${outcome.sampled.length} duties; ` +
-          `${outcome.missedInSample} missed, standing ${outcome.standingHit}, ` +
-          `liability ${fineCents}c (reportable ${reportable.length}, late response ${lateResponse})`,
-      },
-    ],
-  };
+): NeighbourState | undefined {
+  const neighbours = state.neighbours ?? [];
+  const water = neighbours
+    .filter(
+      (neighbour) => neighbour.kind === 'water_body' || neighbour.waterBody,
+    )
+    .sort(
+      (left, right) =>
+        left.distanceKm - right.distanceKm ||
+        (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
+    )[0];
+  return water ?? neighbours[0];
 }
 
-/** Applies enabled Night rules, returning the next state and execution log. */
+/**
+ * Applies enabled Night rules, returning the next state and execution log.
+ */
 // @lat: [[scheduler#Work scheduling#Standing night automations]]
 // @lat: [[land-water#Land, leases, and water#Drainage]]
 export function runNightAutomations(
@@ -568,14 +673,26 @@ export function runNightAutomations(
   readonly state: FarmState;
   readonly executions: readonly AutomationExecution[];
 } {
+  if (clock.phase !== 'night') {
+    return { state, executions: [] };
+  }
   let next = advanceInfrastructureNight(state, clock, seed);
   next = advanceDrainageNight(next, clock, seed, containment);
-  next = advanceWasteInspectionNight(next, clock, seed);
   next = chargeAutomationAnnualMaintenance(next, clock);
   next = chargeAutomationLabourNight(next, clock);
+  const conditionBefore = new Map<string, number>(
+    (state.extendedSystems?.automationAssets?.assets ?? []).map((asset) => [
+      asset.id,
+      asset.conditionPct,
+    ]),
+  );
   const rules = state.automation?.rules ?? [];
   const executions: AutomationExecution[] = [];
   const wornAssets = new Set<string>();
+  // Assets a rule already logged this Night (including power refusals and
+  // worn-out matches), so the post-rule asset loop does not repeat the same
+  // refusal under a second `asset:<id>` row.
+  const loggedAssetIds = new Set<string>();
   // One power-failure notice per Night covers every rule/asset it disabled
   // (GAT-12); each failure still appears in the execution log.
   let powerNoticeEmitted = false;
@@ -588,15 +705,41 @@ export function runNightAutomations(
         rule.fieldId,
         rule.assetId,
       );
+      if (controller === undefined) {
+        const matchingAssets = assetsForRuleKind(next, rule.kind);
+        if (matchingAssets.length > 0) {
+          executions.push({
+            ruleId: rule.id,
+            kind: rule.kind,
+            applied: false,
+            reason: 'controller_unbound',
+            enablingTool: 'set_automation',
+          });
+          if (!advisoryAlreadyRecorded(next, rule.id, clock.yearIndex)) {
+            next = appendAutomationNotice(
+              next,
+              clock,
+              'AUTOMATION_RULE_ADVISORY',
+              `Rule ${rule.id} (${rule.kind}) has ${matchingAssets.length} serviced irrigation controller(s) (${matchingAssets.map((item) => item.id).join(', ')}) but none is bound to ${rule.fieldId ?? 'this field'}. Call set_automation with assetId and the matching fieldId to bind one.`,
+              `AUTOMATION-ADVISORY-${rule.id}`,
+              'set_automation',
+              rule.id,
+            );
+          }
+        }
+      }
       if (controller !== undefined && !wornAssets.has(controller.id)) {
-        if (powerAvailable(next) && automationLoadWithinBackup(next)) {
+        if (powerAvailable(next)) {
           const tuned = executeAutomationAsset(next, controller, clock, seed);
           next = tuned.state;
           wornAssets.add(controller.id);
+          loggedAssetIds.add(controller.id);
           executions.push({
             ruleId: `asset:${controller.id}`,
             kind: controller.kind,
             applied: tuned.didWork,
+            assetId: controller.id,
+            ...(tuned.monitored ? { monitored: true } : {}),
             reason: `asset_executed:${controller.kind}`,
           });
         }
@@ -635,14 +778,14 @@ export function runNightAutomations(
       );
       if (stale.length > 0) {
         const staleIds = new Set(stale.map((workOrder) => workOrder.id));
-        next = {
+        next = reverseCancelledSeedSettlements({
           ...next,
           workOrders: next.workOrders.map((workOrder) =>
             staleIds.has(workOrder.id)
               ? cancelWorkOrder(workOrder, 'automation_stale')
               : workOrder,
           ),
-        };
+        });
         executions.push({
           ruleId: rule.id,
           kind: rule.kind,
@@ -651,11 +794,13 @@ export function runNightAutomations(
         });
       }
       if (!powerAvailable(next)) {
+        const blocker = powerUnavailableReason(next);
         executions.push({
           ruleId: rule.id,
           kind: rule.kind,
           applied: false,
           reason: 'power_unavailable',
+          enablingTool: blocker.enablingTool,
         });
         next = {
           ...next,
@@ -670,9 +815,9 @@ export function runNightAutomations(
               yearIndex: clock.yearIndex,
               phase: clock.phase,
               code: 'IRRIGATION_POWER_UNAVAILABLE',
-              message:
-                'Irrigation automation skipped: power unavailable; install or refuel a generator with buy_automation',
-              enablingTool: 'buy_automation',
+              message: `Irrigation automation skipped: power unavailable (${blocker.reason}); call ${blocker.enablingTool}.`,
+              enablingTool: blocker.enablingTool,
+              fieldId: field.id,
             },
           ],
         };
@@ -717,11 +862,11 @@ export function runNightAutomations(
         dueDay: null,
         effectData: { kind: 'irrigate_field', mm: rule.amount ?? 6 },
       });
+      const autoActivateEnabled = autoActivateIrrigationEnabled(
+        state.runConfig,
+      );
       const canAutoActivate =
-        autoActivateIrrigationEnabled(state.runConfig) &&
-        controller !== undefined &&
-        powerAvailable(next) &&
-        automationLoadWithinBackup(next);
+        autoActivateEnabled && controller !== undefined && powerAvailable(next);
       const pivot = canAutoActivate
         ? irrigationPivotFor(next, field.id)
         : undefined;
@@ -734,6 +879,16 @@ export function runNightAutomations(
               clock.ticks,
             )
           : undefined;
+      const blocker: IrrigationActivationBlocker | undefined =
+        activated !== undefined
+          ? undefined
+          : !autoActivateEnabled
+            ? 'auto_activate_disabled'
+            : controller === undefined
+              ? 'no_controller_asset'
+              : pivot === undefined
+                ? 'no_pivot_machine'
+                : 'no_operator';
       next = {
         ...next,
         workOrders: [...next.workOrders, activated ?? order],
@@ -744,15 +899,20 @@ export function runNightAutomations(
         applied: true,
         reason:
           activated === undefined
-            ? `needs_activation: ${order.id} is proposed; ${
-                pivot === undefined
-                  ? `no free irrigation pivot machine is available for ${field.id}; buy_machine a pivot (or configure an existing irrigation pivot), then call `
-                  : 'no qualified operator is free; call '
+            ? `needs_activation: ${order.id} is proposed; blocker=${blocker}: ${
+                blocker === 'auto_activate_disabled'
+                  ? 'auto-activation is disabled for this run (autoActivateIrrigationEnabled=false); call '
+                  : blocker === 'no_controller_asset'
+                    ? 'no irrigation_controller asset is installed; buy_automation assetKind=irrigation_controller or call '
+                    : blocker === 'no_pivot_machine'
+                      ? `no free irrigation pivot machine is available for ${field.id}; buy_machine a pivot (or configure an existing irrigation pivot), then call `
+                      : 'no qualified operator is free; call '
               }activate_work_order with machine_id and operator. An irrigation_controller tuning the pivot is a separate asset effect and does not deliver field water`
             : `auto_activated: ${activated.id} is active on ${activated.machineId} with ${activated.operatorId}`,
         enablingTool: 'activate_work_order',
         activationTargetId: activated?.id ?? order.id,
         fieldId: field.id,
+        ...(blocker === undefined ? {} : { blocker }),
       });
       continue;
     }
@@ -780,35 +940,49 @@ export function runNightAutomations(
           AUTOMATION_ASSET_PROFILES[asset.kind]?.ruleKind === rule.kind &&
           asset.conditionPct <= 0,
       );
-      next = appendAutomationNotice(
-        next,
-        clock,
-        'AUTOMATION_RULE_ADVISORY',
-        matchingAssets.length > 0
-          ? `Rule ${rule.id} (${rule.kind}) is advisory: ${matchingAssets.length} serviced asset(s) share it (${matchingAssets.map((item) => item.id).join(', ')}) but none is bound unambiguously. Call set_automation with assetId and a distinct ruleId to bind one.`
-          : wornKindAssets.length > 0
-            ? `Rule ${rule.id} (${rule.kind}) is advisory: the matching asset is worn out (0%). Service it with service_automation to execute the rule.`
-            : `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
-        `AUTOMATION-ADVISORY-${rule.id}`,
-      );
+      if (!advisoryAlreadyRecorded(next, rule.id, clock.yearIndex)) {
+        next = appendAutomationNotice(
+          next,
+          clock,
+          'AUTOMATION_RULE_ADVISORY',
+          matchingAssets.length > 0
+            ? `Rule ${rule.id} (${rule.kind}) is advisory: ${matchingAssets.length} serviced asset(s) share it (${matchingAssets.map((item) => item.id).join(', ')}) but none is bound unambiguously. Call set_automation with assetId and a distinct ruleId to bind one.`
+            : wornKindAssets.length > 0
+              ? `Rule ${rule.id} (${rule.kind}) is advisory: the matching asset is worn out (0%). Service it with service_automation to execute the rule.`
+              : `Rule ${rule.id} (${rule.kind}) is advisory: no serviced asset enables it. Buy and service the matching asset with buy_automation to execute it.`,
+          `AUTOMATION-ADVISORY-${rule.id}`,
+          matchingAssets.length > 0
+            ? 'set_automation'
+            : wornKindAssets.length > 0
+              ? 'service_automation'
+              : 'buy_automation',
+          rule.id,
+        );
+      }
+      // The worn-out asset was just named by the rule advisory; skip its
+      // duplicate `asset:<id> no_enabled_rule` row in the post-rule loop.
+      for (const wornAsset of wornKindAssets) loggedAssetIds.add(wornAsset.id);
       continue;
     }
-    if (!powerAvailable(next) || !automationLoadWithinBackup(next)) {
+    if (!powerAvailable(next)) {
       executions.push({
         ruleId: rule.id,
         kind: rule.kind,
         applied: false,
+        assetId: asset.id,
         reason: 'power_unavailable',
       });
+      loggedAssetIds.add(asset.id);
       if (!powerNoticeEmitted) {
         powerNoticeEmitted = true;
+        const blocker = powerUnavailableReason(next);
         next = appendAutomationNotice(
           next,
           clock,
           'POWER_UNAVAILABLE',
-          `Rule ${rule.id} (${rule.kind}) could not run: power unavailable or backup load ${automationLoadKw(next)} kW exceeds capacity. Refuel the generator or buy_automation.`,
+          `Rule ${rule.id} (${rule.kind}) could not run: power unavailable (${blocker.reason}, backup load ${automationLoadKw(next)} kW). Call ${blocker.enablingTool}.`,
           `POWER-UNAVAILABLE-RULE-${rule.id}`,
-          'refuel_generator',
+          blocker.enablingTool,
         );
       }
       continue;
@@ -830,6 +1004,8 @@ export function runNightAutomations(
       ruleId: rule.id,
       kind: rule.kind,
       applied: outcome.didWork,
+      assetId: asset.id,
+      ...(outcome.monitored ? { monitored: true } : {}),
       reason: `asset_executed:${asset.kind}:${profile?.labourHoursStillRequiredPerDay ?? 0}h_hands_required`,
     });
   }
@@ -839,7 +1015,7 @@ export function runNightAutomations(
   const assets = next.extendedSystems?.automationAssets?.assets ?? [];
   const boundAssetIds = boundAssetIdsForRules(next);
   for (const asset of assets) {
-    if (wornAssets.has(asset.id)) continue;
+    if (wornAssets.has(asset.id) || loggedAssetIds.has(asset.id)) continue;
     if (!boundAssetIds.has(asset.id)) {
       executions.push({
         ruleId: `asset:${asset.id}`,
@@ -849,7 +1025,7 @@ export function runNightAutomations(
       });
       continue;
     }
-    if (!powerAvailable(next) || !automationLoadWithinBackup(next)) {
+    if (!powerAvailable(next)) {
       executions.push({
         ruleId: `asset:${asset.id}`,
         kind: asset.kind,
@@ -858,13 +1034,14 @@ export function runNightAutomations(
       });
       if (!powerNoticeEmitted) {
         powerNoticeEmitted = true;
+        const blocker = powerUnavailableReason(next);
         next = appendAutomationNotice(
           next,
           clock,
           'POWER_UNAVAILABLE',
-          `Asset ${asset.id} (${asset.kind}) had no usable power: refuel_generator or buy_automation can restore it.`,
+          `Asset ${asset.id} (${asset.kind}) had no usable power: ${blocker.reason}; call ${blocker.enablingTool}.`,
           `POWER-UNAVAILABLE-ASSET-${asset.id}`,
-          'refuel_generator',
+          blocker.enablingTool,
         );
       }
       continue;
@@ -876,6 +1053,8 @@ export function runNightAutomations(
       ruleId: `asset:${asset.id}`,
       kind: asset.kind,
       applied: outcome.didWork,
+      assetId: asset.id,
+      ...(outcome.monitored ? { monitored: true } : {}),
       reason: `asset_executed:${asset.kind}`,
     });
   }
@@ -900,20 +1079,40 @@ export function runNightAutomations(
   // The outage advances after rule evaluation so every reported night is seen
   // as down by consumers; fuel is charged for the night actually carried.
   next = advancePowerNight(next);
+  // Publish the exact wear delta for the Night so the agent can verify a single
+  // wear charge without diffing reads. Covers both `useAutomationAsset` and the
+  // generator switch wear applied inside `advancePowerNight`.
+  const wears: AutomationNightWear[] = [];
+  for (const asset of next.extendedSystems?.automationAssets?.assets ?? []) {
+    const before = conditionBefore.get(asset.id);
+    if (before === undefined) continue;
+    const wearPct =
+      Math.round((before - asset.conditionPct) * 1_000_000) / 1_000_000;
+    if (wearPct > 0) {
+      wears.push({
+        assetId: asset.id,
+        kind: asset.kind,
+        conditionBeforePct: before,
+        conditionAfterPct: asset.conditionPct,
+        wearPct,
+      });
+    }
+  }
   // Record the Night's executions even without a power seam: default farms
   // have no power state, and dropping the log there hides what actually ran.
-  if (executions.length > 0) {
-    next = {
-      ...next,
-      extendedSystems: {
-        ...next.extendedSystems,
-        lastAutomationNight: {
-          yearIndex: clock.yearIndex,
-          day: clock.day,
-          executions,
-        },
+  // The stamp is written even when the execution list is empty so "ran with no
+  // rules" stays distinguishable from "the Night pass never ran".
+  next = {
+    ...next,
+    extendedSystems: {
+      ...next.extendedSystems,
+      lastAutomationNight: {
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+        executions,
+        ...(wears.length === 0 ? {} : { wears }),
       },
-    };
-  }
+    },
+  };
   return { state: next, executions };
 }

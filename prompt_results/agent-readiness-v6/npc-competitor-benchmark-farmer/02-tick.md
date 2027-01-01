@@ -75,3 +75,10 @@ slots, and is bounded against a corrupt clock.
   clock, and the settlement uses the terminal state.
 - **NPC-03** (Medium): the tick advances NAV and cash only; competitor `standing`
   is never recomputed, so the field is static for the whole season.
+
+---
+
+## Implementation status (2026-12-31)
+
+Stage 2 remains **functional**. NPC-03 is closed: `advanceCompetitorDayEconomics`
+now updates bounded standing, and the runner preview matches the engine tick.

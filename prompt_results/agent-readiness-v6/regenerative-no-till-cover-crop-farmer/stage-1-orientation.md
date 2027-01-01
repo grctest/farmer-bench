@@ -14,7 +14,7 @@
 
 ## Verdict for this stage
 
-**Source-supported / partially functional.** All five reads are exposed, phase-unrestricted (`phase: '*'`), and project persisted state. The plan-variance readout is incomplete because of F22-01, and no runtime probe was performed.
+**Fully functional (post-remediation, 2026-12-31).** All five reads are exposed, phase-unrestricted (`phase: '*'`), and project persisted state. F22-01 field attribution and F22-05 crop-year scoping were implemented and regression-tested (see `findings-and-fixes.md`). Pre-remediation snapshot: the original static audit marked this stage source-supported with the plan-variance gap (F22-01). No full-seed runtime probe was performed.
 
 ## Exposed / Reachable / Executed / Effective trace
 

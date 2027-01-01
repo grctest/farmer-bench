@@ -103,8 +103,7 @@ describe('open-air staged grain readiness', () => {
 
     const uncoveredAfter = nightTick(uncovered);
     const coveredAfter = nightTick(baited.state);
-    const uncoveredLoss =
-      10_000 - (uncoveredAfter.inventory[0]?.quantity ?? 0);
+    const uncoveredLoss = 10_000 - (uncoveredAfter.inventory[0]?.quantity ?? 0);
     const coveredLoss = 10_000 - (coveredAfter.inventory[0]?.quantity ?? 0);
     expect(uncoveredLoss).toBe(26);
     expect(coveredLoss).toBeLessThan(uncoveredLoss);
@@ -214,9 +213,7 @@ describe('open-air staged grain readiness', () => {
   });
 
   test('store_grain charges handling and clears the staging record', () => {
-    const before = nightState([
-      stagedCornLot('L-STORE', { quantity: 950 }),
-    ]);
+    const before = nightState([stagedCornLot('L-STORE', { quantity: 950 })]);
     const result = storeGrain(before, {
       lotId: 'L-STORE',
       structureId: 'grain_bin_hopper',
@@ -260,17 +257,17 @@ describe('open-air staged grain readiness', () => {
       storageSensitive: true,
       lossCarryBu: firstPrepped.remainderBu,
     });
-    expect(
-      firstPrepped.loss + secondPrepped.loss,
-    ).toBeLessThan(firstUnprepped.loss + secondUnprepped.loss);
+    expect(firstPrepped.loss + secondPrepped.loss).toBeLessThan(
+      firstUnprepped.loss + secondUnprepped.loss,
+    );
   });
 
   test('assigning a grain cart annotates the harvested lot', () => {
     const base = baseState();
     const order = {
       id: 'WO-CART-1',
-      kind: 'harvest',
-      status: 'completed',
+      operation: 'harvest',
+      status: 'active',
       fieldId: base.fields[0]?.id ?? 'F1',
       cropId: 'corn',
       startedDay: 210,
@@ -294,7 +291,7 @@ describe('open-air staged grain readiness', () => {
         ),
       ],
     };
-    const result = assignGrainCart(state, 'WO-CART-1', 'cart-1', 500);
+    const result = assignGrainCart(state, 'WO-CART-1', 'cart-1');
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const lot = result.state.inventory.find(

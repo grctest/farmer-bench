@@ -8,35 +8,45 @@ Prompt: `prompts/extra-prompts/operations/08-night-passes-farmer.md`.
 Audit date: 2026-12-29. Re-derived from the current tree and fixed-seed
 `--seed 1` dispatcher probes.
 
-## Overall verdict
+## Overall verdict (post-implementation, 2026-12-31)
 
-**Partial — nightly execution is live, ordered, observable and settles ledger
-state, but most standing rule kinds are advisory unless the agent buys and binds
-a capital asset, and the irrigation rule's autonomous path is misdiagnosed and
-practically unreachable in standard play.**
+**Works — standing Night rules and nightly scheduler passes execute in order
+through the public tool surface, are observable before and after the Night,
+settle real ledger state, and every defect raised in the 2026-12-29 audit has
+been fixed and verified with targeted tests/probes.**
 
 - **Works:** `runNightAutomations` runs once per Night inside the scheduler tick
-  (at the night→morning boundary), iterates enabled rules in persisted order,
-  executes real effects through capital assets, and writes ledger postings,
-  state mutations, work orders, notices and `lastAutomationNight`. The public
-  `set_automation` / `buy_automation` / `service_automation` /
-  `get_automation_status` tools are reachable, and `buildObservation` exposes
-  `infrastructure.automation` before and after the Night.
-- **Advisory seam:** with no assets, 5 of 6 `AUTOMATION_RULE_KINDS`
-  (`frost_heater`, `auto_feeder`, `security`,
-  `overnight_work_continuation`, `set_milking`) emit `no_execution_seam` and
-  `AUTOMATION_RULE_ADVISORY`; only `irrigation_timer` proposes a work order.
-- **Irrigation proposal is not autonomous:** the proposed order stays
-  `proposed`; auto-activation requires an operator-only run-config flag
-  (`autoActivateIrrigationEnabled`), an installed irrigation controller asset,
-  a free pivot machine and a free qualified operator. When those are missing
-  the reason string still says "no free irrigation pivot machine is available".
-- **Rule inventory defect:** `set_automation` defaults the rule id to
-  `AUTO-<kind>`, so a second rule of the same kind silently overwrites the
-  first instead of adding a second standing rule.
-- **Docs vs code:** `lat.md/scheduler.md#Standing night automations` says rules
-  apply "after the scheduler pass"; the live code runs the night runner first,
-  before carry-over cleanup and dispatch.
+  (at the night→morning boundary), is phase-guarded, iterates enabled rules in
+  persisted order, executes real effects through capital assets, and writes
+  ledger postings, state mutations, work orders, notices and `lastAutomationNight`.
+  The public `set_automation` / `buy_automation` / `service_automation` /
+  `get_automation_status` tools are reachable with closed provider schemas, and
+  `buildObservation` exposes `infrastructure.automation` before and after the Night.
+- **Advisory seam is now disclosed before registration:** `set_automation`
+  returns `advisoryOnly`, `prerequisite`, `ruleAssets` and `catalog`; the schema
+  is the real 11-key contract; default-id collisions with differently scoped
+  rules are refused instead of overwriting.
+- **Irrigation proposal:** `irrigation_timer` still proposes a work order and
+  needs a pivot machine plus activation for water delivery, but every refusal
+  now names its exact blocker (`auto_activate_disabled`, `no_controller_asset`,
+  `no_pivot_machine`, `no_operator`) instead of always blaming a missing pivot.
+- **Notice volume:** `AUTOMATION_RULE_ADVISORY` is deduplicated once per rule
+  per year and `no_execution_seam` no longer adds a duplicate
+  `AUTOMATION_EXECUTED` notice; `AUTOMATION_EXECUTED` notice ids are unique.
+- **Docs vs code:** `lat.md/scheduler.md#Standing night automations` matches the
+  code call order and documents the internal pass order.
+- **Blocked (F9, Info):** the committed seed-1 reference-year baseline
+  (`docs/reference/scripted-year-baseline.json`) still does not exercise
+  automation; regenerating it is out of scope for this pass (golden artifacts
+  must not be updated), so this is an artifact/comparability blocker rather
+  than a runtime defect. Multi-night bound execution is covered by
+  `tests/unit/engine/night-passes-farmer-regressions.test.ts`.
+
+The 2026-12-29 audit evidence below is retained as the audit baseline; see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31)
+for per-finding implementation status.
+
+## Audit baseline (2026-12-29)
 
 ## Stage results
 

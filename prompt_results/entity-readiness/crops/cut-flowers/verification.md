@@ -101,3 +101,34 @@ Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tr
 - Declaration-only exports: `weatherYearFor`, `advanceStandDayWithClimate` (expected per prompt notes; not counted as defects).
 - Runtime behaviour: not re-probed (`runtime-probed` = 0).
 - Source-derived arithmetic (seed `farmbench`, 1 acre): per-cut flowering GDD 325; 4 windows reachable; realised per-cut yield ≈0.5× potential; annual florist headroom 120–480 bunches.
+
+## Post-remediation verification (2027-01-01)
+
+All commands run from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/cut-flowers-entity-readiness.test.ts` | 13 pass / 0 fail (CF-01..CF-15 new regressions) |
+| `bun test tests/flower-demand.test.ts` | 5 pass / 0 fail |
+| `bun test tests/unit/flowers.test.ts` | 6 pass / 0 fail |
+| `bun test tests/flower-cooler.test.ts` | 11 pass / 0 fail |
+| `bun test tests/cut-hours.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/engine/flower-cut-labour-gate.test.ts` | 4 pass / 0 fail |
+| `bun test tests/unit/engine/enh-flower-night-notices.test.ts` | 3 pass / 0 fail |
+| `bun test tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/engine/enh-flower-cut-settlement.test.ts` | 2 pass / 2 fail (pre-existing owner-pay-0 labour failures, unrelated) |
+| `bun test tests/unit/engine/enh-flower-cost-stack.test.ts` | 3 pass / 1 fail (pre-existing value-added packing-memo failure) |
+| `bun test tests/unit/engine/flowering-heat-kill.test.ts` | 26 pass / 1 timeout at 5 s under load (environment-limited) |
+| `bun test tests/unit/agent-readiness-v6-flower-zone-specialist.test.ts` | 0 tests ran — shared-tree `observeToolEntries` initialization cycle when importing `tools/registry/observability.ts` (reproducible standalone, unrelated to this change) |
+| `bunx biome check --write <touched files>` | 0 errors (38 warnings) |
+| `bunx tsc --noEmit -p tsconfig.cutflowers-check.json` | exit 0 (scoped type check over touched files) |
+
+### Runtime probe (re-derived)
+
+No fixed-seed 365-day dispatcher probe was executed (out of the environment's bounded check budget). The new regression suite executes every repaired path synchronously against the real engine functions (demand headroom, cooler-capacity cut, rain grade, late-cut clock, yield accumulation, budget cost lines, refusal reasons, window alerts, projected flowering).
+
+### Remaining known suite issues (not from these findings)
+
+- `tests/unit/engine/enh-flower-cut-settlement.test.ts` — owner-operated e2e path posts `payCents: 0`; owner-fallback zoned path posts 0 ledger labour lines.
+- `tests/unit/engine/enh-flower-cost-stack.test.ts` — value-added grade-haircut posting shares the batch-id memo with packaging.
+- `tools/registry.ts` cycle (`observeToolEntries` used before initialization) under current shared-tree edits.

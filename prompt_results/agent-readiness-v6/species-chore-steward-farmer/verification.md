@@ -95,3 +95,59 @@
 - `tests/unit/engine/species-husbandry.test.ts` — chore vocabulary, registration gate, poultry effects, refusal on wrong species, alerts/observation, invariants, dispatcher reachability (8 tests).
 - `tests/unit/r83-agent3-egg-cold-chain.test.ts`, `tests/unit/w4-poultry.test.ts`, `tests/unit/w4-care.test.ts`, `tests/unit/entity-readiness/animals-guardian-dog.test.ts`, `tests/unit/v6-domain-night.test.ts`.
 - **No test covers** `mortality_pickup`, interval enforcement, the chore-path egg contamination stamp / `dispose_contaminated_eggs`, the minted-lot ledger posting, or the direct-chore capacity gate for species chores. Regression scenarios for each are proposed in `findings-and-fixes.md`.
+
+---
+
+## Remediation verification (2026-12-31)
+
+All commands were run with `timeout 180` from `/workspace/farmer-bench`.
+
+| Command | Result |
+|---|---|
+| `timeout 180 bun test tests/unit/agent-readiness-v6-species-chore-steward-farmer.test.ts` | **PASS — 25 pass / 0 fail** (104 assertions) |
+| `timeout 180 bun test tests/unit/engine/species-husbandry.test.ts tests/unit/agent-readiness-v6-species-chore-steward-farmer.test.ts` | **PASS — 32 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/w4-poultry.test.ts` | **PASS — 12 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/entity-readiness/animals-guardian-dog.test.ts` | **PASS — 28 pass / 0 fail** |
+| `timeout 180 bun test tests/unit/animal-fixes-critical.test.ts` | **PASS — 7 pass / 0 fail** |
+| `timeout 180 bunx biome check` on the touched source/test files | **No errors** (1 pre-existing info in `tools/registry.ts:1274`) |
+| `timeout 180 bunx lat check` | **304 pre-existing errors**; none in edited `lat.md/livestock-systems.md` paragraphs, and new symbol links (`FLOOR_EGG_COOP_TEMP_C`, `guardianWalkRefusal`) resolve |
+| `timeout 180 bun test tests/unit/w4-care.test.ts` | 11 pass / 1 pre-existing failure (`PRODUCT_SPECIES_MISMATCH` drench-species check, unrelated) |
+| `timeout 180 bun test tests/observation-alerts.test.ts` | 10 pass / 1 pre-existing failure (`sell_direct` vs `sell_product` pending-expiry, unrelated) |
+| `timeout 180 bun test tests/unit/tools/registry-inventory.test.ts` | 5 pass / 1 pre-existing failure (canonical tool union drift from parallel remediation, unrelated) |
+
+### New regression coverage by finding
+
+| Finding | Regression test names |
+|---|---|
+| SC-01 | `SC-01 mortality_pickup` (positive, no-dead-stock, alert gating) |
+| SC-02 | `SC-02 contaminated egg lot cure` (positive, clean-lot negative) |
+| SC-03 | `SC-03 interval and per-chore phase enforcement` (45-day interval, interleaving) |
+| SC-04 | `SC-04 direct-chore capacity` (no-crew-hours refusal, usage readout) |
+| SC-05 | `SC-05 guardian-walk prerequisites and refusals` (stale-water refusal, water_yard positive) |
+| SC-06 | `SC-06 egg-lot inventory ledger parity` |
+| SC-07 | `SC-07 chore description parity` |
+| SC-08 | `SC-08 warm-storage egg haircut` (warm 7/14-day steps, cold 21-day path) |
+| SC-09 | `SC-09 opening layer flock collect_eggs` (positive, zero-units negative) |
+| SC-10 | `SC-10 status and projection coverage` (unregistered herd list, empty farm, sort + truncation) |
+| SC-11 | `SC-11 lat.md price-list parity` |
+| SC-12 | `SC-12 zero-head chores and foot-trim care` (zero-head refusal, dated foot trim + +2 health) |
+| SC-13 | `SC-13 livestock domain gating` (crop-only hidden, livestock exposed, contaminated-lot exception) |
+
+### Files changed in remediation
+
+- `src/farmbench/engine/species-husbandry.ts`
+- `src/farmbench/engine/state/herd-state.ts`
+- `src/farmbench/engine/state/herd-care-state.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants-community.ts`
+- `src/farmbench/engine/care.ts`
+- `src/farmbench/engine/predation.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/tools/registry/species-husbandry.ts`
+- `src/farmbench/tools/registry/predation.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/tool-codes.ts`
+- `src/farmbench/tools/livestock/registry-livestock.ts`
+- `lat.md/livestock-systems.md`
+- `tests/unit/agent-readiness-v6-species-chore-steward-farmer.test.ts` (new)

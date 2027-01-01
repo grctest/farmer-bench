@@ -32,3 +32,10 @@
 
 - `tests/unit/automation-fixes-rules.test.ts` (bound rule executes the milking clock; disabled rule does not) and `tests/unit/engine/automation-rules.test.ts` cover the rule/power gating shape. Cited as committed-artifact, not re-run.
 
+## Post-remediation note (2026-12-30)
+
+EC-F2 is implemented (branch-specific advisory `enablingTool`) and EC-F7 is
+implemented (the Night power gate tests `powerAvailable` once). Verified by
+`tests/unit/engine/egg-collector-readiness.test.ts` ("EC-F2" and "EC-F7"
+suites).
+

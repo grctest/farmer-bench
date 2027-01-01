@@ -139,7 +139,7 @@ describe('deduped intake and replay guards (NF-02, FB-01, FB-04, FB-05)', () => 
       quantity: 2,
     });
     expect(result.code).toBe('INTAKE_CAPACITY_EXCEEDED');
-    expect(dataOf(result)['enablingTool']).toBe('end_day');
+    expect(dataOf(result)['enablingTool']).toBe('advance_one_day');
     expect(result.state).toBe(state);
   });
 

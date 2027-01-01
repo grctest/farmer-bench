@@ -2,10 +2,18 @@
 
 Static source audit for `prompts/scenario-prompts/46-worker-safety-ppe-farmer.md`, re-derived from the current tree on 2026-12-29. Runtime behaviour was **not** re-probed (no fixed-seed dispatcher run was authorised).
 
-## Verdict
+## Verdict (post-remediation, 2026-12-31)
 
-**Partially functional** — all seven safety/PPE/compliance stages are registered and implemented through live engine authorities, but several concrete defects remain (bin-entry parity gap, an uncalibrated heat readout, missing injury/comp observability, a dead inspection authority and a filing-liability arithmetic mismatch).
+**Functional and remediated** — every open finding in [findings-and-fixes.md](findings-and-fixes.md) (F-01..F-08) is implemented in the current source and covered by targeted regression tests. No finding remains open.
 
+- Technical support: **functional** — certification exams, PPE purchasing/coverage factor, heat/strain/fatigue shift gates, bin-entry parity (shared structure dust gate), filing liability preview parity, inspection scheduling (per-year idempotent) and disclosure, external-labor gating for `manage_workforce action=hire`, safety-status injury/comp/notice observability and the bin-entry denial description are all in place.
+- Economic result: **not verified** — no fixed-seed 365-day season run was executed; the source-arithmetic economic caveat below remains a persona-level risk rather than a source defect.
+
+### Pre-remediation audit snapshot (2026-12-29)
+
+The original audit verdict below is preserved for provenance; its defects have since been remediated.
+
+- **Partially functional** — all seven safety/PPE/compliance stages are registered and implemented through live engine authorities, but several concrete defects remain (bin-entry parity gap, an uncalibrated heat readout, missing injury/comp observability, a dead inspection authority and a filing-liability arithmetic mismatch).
 - Technical support: **partially functional** — the core certification, PPE, heat/strain, bin-entry, filing, payroll and settlement loops exist end-to-end in source; the defects in [findings-and-fixes.md](findings-and-fixes.md) are partial-parity and observability gaps rather than missing core loops.
 - Economic result: **not verified** — no fixed-seed 365-day run was executed. Source arithmetic shows the per-certification and per-PPE costs and the injury/comp penalty bands, but profitability of this persona is not established.
 
@@ -38,5 +46,5 @@ Static source audit for `prompts/scenario-prompts/46-worker-safety-ppe-farmer.md
 ## Residual open notes carried from the prompt
 
 - WS-03 (`set_worker_schedule` provider schema) is **resolved** in current source: the generated provider schema now exposes `shiftHours`, `timeOffDays`, `housing` and `escalation_contact`/`escalationContact`.
-- WS-04 (`get_safety_status` missing worker injuries and workers-comp claims) is **still open**; see F-03.
+- WS-04 (`get_safety_status` missing worker injuries and workers-comp claims) is **resolved** in this remediation; see F-03 and the post-remediation verdict above.
 

@@ -1,0 +1,4 @@
+ORIENTATION_INPUTS {"rowKeys":["machineId","condition","engineHours","fullConditionValueCents","estimatedAgeYears","quoteCents","saleQuoteCents","netProceedsCents","bookCents","gainCents","lossCents","enablingTool"],"engineHours":0,"fullConditionValueCents":1000000,"estimatedAgeYears":0,"saleQuoteCents":450000}
+REPAIR_NAV {"code":"OK","costCents":103846,"valueGainCents":103846,"netNavCents":0,"navDelta":0}
+SLEEP_5_DAYS {"code":"OK","simulatedDays":5,"wakeInDays":5,"elapsedMs":13838,"clockAfter":{"yearIndex":0,"day":6,"phase":"morning","ticks":20}}
+CALENDAR_AGE {"openingStamp":{"acquisitionYearIndex":-4,"acquisitionDay":1},"year0Age":4,"year4Age":8,"year0Quote":825000,"year4Quote":0,"auctionAgingYear0":0.2,"auctionAgingYear4":0.4,"auctionGrossYear0":895290,"auctionGrossYear4":0}

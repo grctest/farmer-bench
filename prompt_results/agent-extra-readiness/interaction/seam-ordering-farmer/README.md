@@ -2,79 +2,74 @@
 
 Audit of the "same-tick producer runs before consumer" lens for
 `prompts/extra-prompts/interaction/07-seam-ordering-farmer.md`.
-Re-derived from current source and fixed-seed (`--seed 1`) probes on 2026-12-29.
+Re-derived from current source and fixed-seed (`--seed 1`) probes on 2026-12-29;
+all findings fixed and re-verified on 2026-12-31.
 
 ## Verdict
 
-**Fail — the canonical system order runs the consumer (`scheduler`) before the
-producer (`agronomy`), so the scheduler's trafficability gate reads the previous
-tick's flag.** The producer itself writes the flag correctly, the tick driver is
-deterministic and enforces the published order exactly, and the agent can see
-trafficability in `get_observation` — but the same-tick producer-before-consumer
-guarantee the prompt asks about is not live. Work can progress for one tick on a
-field that agronomy has just marked untrafficable (or be paused a tick after it
-thaws).
+**Pass — the producer (`fieldConditions`) now runs before the consumer
+(`scheduler`), so the scheduler's trafficability and soil gates read the current
+tick's values.** The canonical order carries a `fieldConditions` slot at index 3
+between `events` and `scheduler` (index 4); it settles field weather, soil water
+and the upcoming work-window cache, then writes `field.trafficable` together with
+`trafficabilityWrittenTick` for every field class. `agronomy` reuses that tick's
+cached settlement instead of settling a second time. The booking gate and the
+scheduler gate share one live trafficability authority (`fieldWorkable`), and
+observation provenance (`trafficableSourceTick` / `trafficableAsOf`) is derived
+from the writer tick rather than the observation clock.
 
-- **What works**: `createAgronomySystem` computes and writes `field.trafficable`
-  (`src/farmbench/engine/agronomy.ts:1500`, `:1597`); `runTick` drives every
-  tick through the single canonical set and rejects divergent/out-of-order
-  assemblies (`src/farmbench/engine/tick.ts:83`, `:148`); fixed-seed replay is
-  bit-identical (`probe-03`); `get_observation` and `get_fields` surface
-  trafficability (`probe-01`).
-- **What fails the lens**: `CANONICAL_SYSTEM_ORDER` places `scheduler` at index 3
-  and `agronomy` at index 4 (`src/farmbench/engine/tick.ts:26-43`). The scheduler
-  gates work on `field.trafficable` (`src/farmbench/engine/scheduler/index.ts:986`,
-  `:1259`, `:1834`, `:1912`), which is the value agronomy wrote on the *previous*
-  tick. `probe-02` records the scheduler reading `true` while agronomy wrote
-  `false` in the same tick; `probe-05` shows a till order advancing 39.3% on a
-  saturated field in that tick while the fresh-flag control pauses with
-  `paused_weather`.
-- **Observability blind spot**: `trafficableSourceTick` / `trafficableAsOf` in
-  `buildObservation` are stamped from the observation clock, not from the tick
-  agronomy wrote the flag (`src/farmbench/engine/observe.ts:6207-6208`). The
-  agent is told the flag is "as of this tick" even when the scheduler's decision
-  in that tick used the previous one.
+- **What works**: `createFieldConditionsSystem`
+  (`src/farmbench/engine/field-conditions.ts`) produces the same-tick state before
+  the scheduler; `runTick` drives every tick through the single canonical set and
+  rejects divergent/out-of-order assemblies (`src/farmbench/engine/tick.ts`);
+  fixed-seed replay is bit-identical (`probe-03`); `probe-01`, `probe-02` and
+  `probe-05` all show the consumer reading the fresh producer value.
+- **Same-tick proof**: `tests/unit/engine/seam-ordering.test.ts` freezes a field
+  with a stale-true flag and asserts the scheduler reads `false` and the
+  post-settle soil temperature in that same tick; `probe-02` shows both freeze and
+  thaw directions closed; `probe-05` shows the saturated field now pauses with
+  0% progress instead of advancing 39.3%.
+- **Known documentation limit (F5)**: the committed seed-1 reference year was not
+  regenerated; it predates the single `realism_v1` config and carries no ordering
+  telemetry. `scripts/check-reference-year.ts` now asserts the ruleset match so
+  the drift is reported rather than treated as current evidence. Seam evidence is
+  the deterministic regression test and the refreshed single-seed probes.
 
 ## Stage matrix
 
 | # | Stage | Status | Key evidence |
 |---|---|---|---|
-| 1 | [Orientation](01-orientation.md) | Partial | `probe-01`; stamp is cosmetic (`observe.ts:6207`) |
-| 2 | [Canonical order](02-canonical-order.md) | Fail | `probe-01` (scheduler idx 3 < agronomy idx 4) |
-| 3 | [Tick driver](03-tick-driver.md) | Partial (enforces inverted order) | `probe-01` reorder throws; `facade.ts:344` |
-| 4 | [Producer system](04-producer-system.md) | Pass | `agronomy.ts:1500/:1597`; `probe-02` |
-| 5 | [Consumer system](05-consumer-system.md) | Fail | `probe-02`; `scheduler/index.ts:986` |
-| 6 | [Same-tick dependency](06-same-tick-dependency.md) | Fail | `probe-02` both directions; `probe-05` |
-| 7 | [Determinism replay](07-determinism-replay.md) | Pass | `probe-03` hashes + staleness sequence match |
-| 8 | [Evidence and settlement](08-evidence-and-settlement.md) | Partial | `probe-04`; reference artifact is stale and ordering-blind |
+| 1 | [Orientation](01-orientation.md) | Pass | `probe-01`; writer-tick stamp copied in `observe.ts` |
+| 2 | [Canonical order](02-canonical-order.md) | Pass | `probe-01` (fieldConditions idx 3 < scheduler idx 4 < agronomy idx 5) |
+| 3 | [Tick driver](03-tick-driver.md) | Pass | `probe-01` reorder throws; `facade.ts` |
+| 4 | [Producer system](04-producer-system.md) | Pass | `field-conditions.ts`; `agronomy.ts` cache reuse; `probe-02` |
+| 5 | [Consumer system](05-consumer-system.md) | Pass | `probe-02`; `scheduler/index.ts` |
+| 6 | [Same-tick dependency](06-same-tick-dependency.md) | Pass | `probe-02` both directions; `probe-05`; `seam-ordering.test.ts` |
+| 7 | [Determinism replay](07-determinism-replay.md) | Pass | `probe-03` hashes + scheduler sequence match |
+| 8 | [Evidence and settlement](08-evidence-and-settlement.md) | Pass (artifact drift documented) | `probe-04`; reference artifact stale, checker guard added |
 
 ## Findings at a glance
 
-1. **High** — `CANONICAL_SYSTEM_ORDER` runs `scheduler` before `agronomy`; the
-   scheduler consumes the previous tick's `field.trafficable` (`probe-01`,
-   `probe-02`, `probe-05`; `tick.ts:26`, `scheduler/index.ts:986`).
-2. **Medium-High** — `trafficableSourceTick` / `trafficableAsOf` are stamped
-   from the observation clock, not the producer tick, so they cannot expose (and
-   actively misstate) the consumer lag (`probe-01`, `probe-02`; `observe.ts:6207`).
-3. **Medium** — The booking gate uses fresh `isTrafficable(field.soil)` while the
-   scheduler gate uses the persisted flag, so the two authorities disagree for a
-   tick (`registry-work-orders.ts:1100` vs `scheduler/index.ts:986`;
-   `tests/unit/engine/enh-slice-06.test.ts:89`).
-4. **Medium** — Scheduler resume conditions (`observedConditionsForOrder`) read
-   agronomy-produced soil temperature/moisture on the same stale tick
-   (`scheduler/index.ts:550`, calls at `:1865`, `:1968`, `:2499`).
-5. **Medium** — The committed seed-1 reference year is stale relative to the
-   current single-mode config (`ruleset: "standard"` vs `resolveRunConfig` =
-   `realism_v1`), harvested 0 crop lots, and carries no ordering telemetry
-   (`probe-04`; `docs/reference/scripted-year-baseline.json`).
-6. **Low** — `lat.md/simulation.md#Tick ordering` never publishes a
-   producer-before-consumer contract; it only lists the fixed order, which
-   matches the code. The prompt's claimed guarantee is not documented.
-7. **Low** — `agronomy` skips writing `trafficable` for energy, pond, perennial
-   and conservation fields (`agronomy.ts:1365-1368`), leaving the flag at its
-   creation default.
+1. **High — fixed.** `CANONICAL_SYSTEM_ORDER` now runs `fieldConditions` before
+   `scheduler`; the scheduler consumes the same tick's `field.trafficable` and
+   soil (`probe-01`, `probe-02`, `probe-05`; `tick.ts`, `field-conditions.ts`).
+2. **Medium-High — fixed.** `trafficabilityWrittenTick` is persisted by the
+   producer and copied to `trafficableSourceTick` / `trafficableAsOf` in
+   `buildObservation` (`observe.ts`; `seam-ordering.test.ts`).
+3. **Medium — fixed.** Booking and scheduler gates share `fieldWorkable`
+   (`tile-drainage.ts`, `registry-work-orders.ts`, `scheduler/index.ts`).
+4. **Medium — fixed.** Scheduler resume conditions read soil settled in the
+   pre-scheduler `fieldConditions` slot (`seam-ordering.test.ts`).
+5. **Medium — documented.** The committed seed-1 reference year is stale
+   (`ruleset: "standard"` vs `realism_v1`) and ordering-blind; not regenerated,
+   and `scripts/check-reference-year.ts` now asserts the ruleset match.
+6. **Low — fixed.** `lat.md/simulation.md#Tick ordering` publishes the
+   producer-before-consumer contract and the `fieldConditions` slot.
+7. **Low — fixed.** `fieldConditions` writes `trafficable` for every field
+   class; the `agronomy` skip branch refreshes it from live soil without the cache
+   (`seam-ordering.test.ts` energy-use case).
 
-Full severity-ranked detail and file/symbol fixes:
+Full severity-ranked detail, fixes and implementation status:
 [findings-and-fixes.md](findings-and-fixes.md).
 Method, evidence classes and the 365-day limitation:
 [verification.md](verification.md).
@@ -97,11 +92,14 @@ Method, evidence classes and the 365-day limitation:
   - [probe-03-determinism-replay.seed1.ts](probes/probe-03-determinism-replay.seed1.ts)
   - [probe-04-year-evidence.seed1.ts](probes/probe-04-year-evidence.seed1.ts)
   - [probe-05-order-progression.seed1.ts](probes/probe-05-order-progression.seed1.ts)
+- Regression tests: `tests/unit/engine/seam-ordering.test.ts` (producer-before-consumer seam),
+  `tests/unit/engine/tick.test.ts` (pinned canonical order).
 
 ## Documentation anchors
 
-- `lat.md/simulation.md#Tick ordering` (line 17) — the 16-slot order and the
-  `runTick` / `createStandardSystems` / `standardSystemNames` contract.
+- `lat.md/simulation.md#Tick ordering` (line 17) — the seventeen-slot order,
+  the producer-before-consumer contract, and the `runTick` /
+  `createStandardSystems` / `standardSystemNames` contract.
 - `lat.md/simulation.md#Determinism` (line 25) — seed-addressed draws and
   byte-identical replay.
 - `lat.md/architecture.md#Rulesets and comparability` (line 43) — fixed system

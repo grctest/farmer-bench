@@ -9,8 +9,12 @@ Seed: `1` (fixed). Evidence classes: `source-verified`, `engine-probed`,
 
 ## Overall verdict
 
-**CONDITIONALLY READY — the hidden-pressure loop works end-to-end, but the
-hidden draw leaks out through the stale-sighting decision fallback.**
+**READY — the hidden-pressure loop works end-to-end and every leak recorded by
+the original audit is fixed and regression-tested.** See the
+"Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md) (appended 2026-12-30) for the
+per-finding implementation, tests and probe evidence. No finding remains open,
+partial or deferred.
 
 What works in the seed-1 runtime:
 
@@ -30,7 +34,8 @@ What works in the seed-1 runtime:
   ledger postings; duplicates and below-threshold buys are refused; a control
   measurably raises the damage factor (0.973 → 0.985 at day 110).
 
-Defects recorded in [findings-and-fixes.md](findings-and-fixes.md):
+Defects recorded in [findings-and-fixes.md](findings-and-fixes.md) — all now
+implemented and verified (see Implementation status):
 
 1. **High** — `get_wildlife_status` computes `recommendations` from the raw
    hidden `wildlifePressure` draw when the sighting is stale (`probe-04`); the
@@ -58,7 +63,7 @@ Defects recorded in [findings-and-fixes.md](findings-and-fixes.md):
 | 3. Noisy sightings | [03-noisy-sightings.md](03-noisy-sightings.md) | Works — bounded ±0.25 noise, zero stays zero; history tool omits wildlife |
 | 4. Economic threshold | [04-economic-threshold.md](04-economic-threshold.md) | Works — live threshold gates install + spray booking + damage |
 | 5. Treatment | [05-treatment.md](05-treatment.md) | Works — cash, ledger, control state, duplicate/below-threshold guards |
-| 6. Leak check | [06-leak-check.md](06-leak-check.md) | **Fails** — stale status/install reads expose hidden draw; factor published |
+| 6. Leak check | [06-leak-check.md](06-leak-check.md) | Fixed — stale status/install no longer read hidden draw; factor nulled when stale |
 | 7. Determinism | [07-determinism.md](07-determinism.md) | Works — seed-1 replay identical; seed 2 diverges |
 | 8. Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Works in part — factor reaches quality path; no full-year harvest run |
 
@@ -77,6 +82,8 @@ Defects recorded in [findings-and-fixes.md](findings-and-fixes.md):
   - `probe-06-determinism.seed1.{ts,out}`
   - `probe-07-observation-surface.seed1.{ts,out}`
   - `probe-08-seam-activation.seed1.{ts,out}`
+  - `probe-09-impl-verification.seed1.{ts,out}` — post-fix verification of
+    F-01..F-07 under seed 1
 
 ## Re-run
 
@@ -89,4 +96,5 @@ bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-f
 bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-06-determinism.seed1.ts
 bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-07-observation-surface.seed1.ts
 bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-08-seam-activation.seed1.ts
+bun prompt_results/agent-extra-readiness/information/hidden-pressure-threshold-farmer/probes/probe-09-impl-verification.seed1.ts
 ```

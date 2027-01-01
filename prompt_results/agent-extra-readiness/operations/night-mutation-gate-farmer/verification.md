@@ -88,3 +88,41 @@ Every cited helper has at least one live caller (`withDryRun` ← `withDryRunEnt
   `lat.md/simulation.md#Phase clock`. There is no public tool that leaves a
   session in Night (see [01-orientation.md](01-orientation.md)), so this is the
   only way to reach the gate.
+
+---
+
+## Post-fix verification (2026-12-31)
+
+Commands run against the fixed tree (targeted only, no full sweeps):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/night-mutation-gate.test.ts` | 6 pass / 0 fail (93.4 s) — covers F1–F6 |
+| `bun test tests/unit/runner/dispatcher-phase-stress-readiness.test.ts` | 7 pass / 0 fail — night dry-run, night tool surface, batch rollback |
+| `bun test tests/unit/agent-readiness-wave-h.test.ts -t "dry-run boundary"` | 1 pass / 0 fail — `night previews stay callable` |
+| `bun test tests/unit/extra-four-phase-clock-farmer.test.ts` | 4 pass / 0 fail |
+| `bun test tests/unit/engine/p2-observation-market-paths.test.ts tests/unit/engine/observation-delta-integrity.test.ts` | 17 pass / 1 pre-existing fail (marketReport fields added outside this scope); the `rounds` assertions passed |
+| `bun run prompt_results/agent-extra-readiness/operations/night-mutation-gate-farmer/probes/probe-night-gate-after-fix.seed1.ts` | exit 0 — output in `probes/probe-night-gate-after-fix.seed1.out` |
+| `bun run prompt_results/agent-extra-readiness/operations/night-mutation-gate-farmer/probes/probe-night-gate-sweep.seed1.ts` | exit 0 — output in `probes/probe-night-gate-sweep.after-fix.out` (228 night tools: 39 non-read-only → 0 leaks, 189 read-only → 0 gaps, 0 mutations) |
+| `bunx biome check --diagnostic-level=error <touched TS files>` | 0 errors |
+| `bunx lat check` | no diagnostics naming `simulation.md` (300 pre-existing repo-wide errors remain; none in this change) |
+
+Post-fix probe highlights (`probe-night-gate-after-fix.seed1.out`):
+
+```
+end_phase#3 ... data.phase=morning data.day=2 skippedPhases=["night"]
+observation rounds: {"used":0,"left":0,"max":0,"phase":"night","interactive":false}
+availableTools=467 non-read-only=278 non-callable=0
+record_spill dry_run=true: code=OK dryRun=true stateChanged=false
+record_spill (live): code=PHASE_NOT_ALLOWED stateChanged=false
+buy_machine: PHASE_NOT_ALLOWED {"enablingTool":"end_phase"}
+end_day: NOT_IN_REFLECTION {"enablingTool":"end_phase"}
+end_phase: OK data.phase=morning clock=morning@4
+```
+
+Note on the old probe: `probes/probe-night-gate-surface.seed1.out` is retained
+unmodified as audit evidence. Re-running it today fails its forced-night
+`end_phase` step because the tree now enforces a livestock individual-rows
+invariant on a fresh state whose clock was forged to tick 3 without settling
+ticks 1–2; the new `probe-night-gate-after-fix` advances to evening before
+forcing the canonical night tick and passes.

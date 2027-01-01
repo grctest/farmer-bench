@@ -5,6 +5,10 @@ import {
   chainAuditReport,
   recordChainAudit,
 } from '../../../src/farmbench/engine/chain-audit.ts';
+import {
+  ecosystemEnrollmentRecordForSeason,
+  verifyEcosystemCreditsFromState,
+} from '../../../src/farmbench/engine/ecosystem-markets.ts';
 import { LIFECYCLE_CHAINS } from '../../../src/farmbench/engine/lifecycle-chains.ts';
 import { buildObservation } from '../../../src/farmbench/engine/observe.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
@@ -87,15 +91,16 @@ function completedOrder(
   };
 }
 
-function logEntry(action: string, targetId: string) {
+function logEntry(action: string, targetId: string, workOrderId?: string) {
   return {
-    id: `LOG-${action}-${targetId}`,
+    id: `LOG-${action}-${targetId}${workOrderId === undefined ? '' : `-${workOrderId}`}`,
     yearIndex: 0,
     day: 1,
     phase: 'morning' as const,
     actor: 'W-owner',
     action,
     targetId,
+    ...(workOrderId === undefined ? {} : { workOrderId }),
     note: '',
     filedByAgent: true,
   };
@@ -392,12 +397,8 @@ describe('FVI-03 work-resource grading', () => {
   test('a clean order inspected by a low-skill worker does not inherit that skill', () => {
     const base = baseState();
     const workerId = 'W-TEST';
-    const state: FarmState = {
-      ...withLog(base, logEntry('plant', fieldId(base))),
-      labour: { workers: [worker(0.2)], wagesPayableCents: 0 },
-    };
     const order = completedOrder(
-      state,
+      base,
       'plant',
       {
         kind: 'plant_crop',
@@ -411,6 +412,10 @@ describe('FVI-03 work-resource grading', () => {
       },
       { machineId: machineId(base), operatorId: 'W-owner' },
     );
+    const state: FarmState = {
+      ...withLog(base, logEntry('plant', fieldId(base), order.id)),
+      labour: { workers: [worker(0.2)], wagesPayableCents: 0 },
+    };
     const result = invokeVerify(
       { ...state, workOrders: [order] },
       {
@@ -708,26 +713,608 @@ describe('FVI-11 field-scoped missing-record evidence', () => {
     );
   });
 
-  test('an entry on the inspected field clears the finding', () => {
-    const state = withLog(baseState(), logEntry('plant', fieldId(baseState())));
-    const order = completedOrder(state, 'plant', {
+  test('an entry bound to the inspected work order clears the finding', () => {
+    const base = baseState();
+    const order = completedOrder(base, 'plant', {
       kind: 'plant_crop',
       cropId: 'corn',
       seedUnits: 10,
       seedUnit: 'unit',
       populationFactor: 1,
+      planterDepthIn: 2,
     });
+    const state = withLog(base, logEntry('plant', fieldId(base), order.id));
     const result = invokeVerify(
       { ...state, workOrders: [order] },
       {
         workOrderId: order.id,
         checkKind: 'dig_check',
-        machineId: machineId(state),
+        machineId: machineId(base),
         operatorId: 'W-owner',
       },
     );
     expect((result.data as { reasons: string[] }).reasons).not.toContain(
       'missing_record:plant',
     );
+  });
+
+  test('an unbound entry on the same field does not clear the finding', () => {
+    const base = baseState();
+    const order = completedOrder(base, 'plant', {
+      kind: 'plant_crop',
+      cropId: 'corn',
+      seedUnits: 10,
+      seedUnit: 'unit',
+      populationFactor: 1,
+    });
+    const state = withLog(base, logEntry('plant', fieldId(base)));
+    const result = invokeVerify(
+      { ...state, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'dig_check',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect((result.data as { reasons: string[] }).reasons).toContain(
+      'missing_record:plant',
+    );
+  });
+});
+
+describe('FVI-02 stand_count replant carries valid planting data', () => {
+  test('a stand_count issue creates a positive-seed replant order that passes invariants', () => {
+    const base = baseState();
+    const order = completedOrder(
+      base,
+      'plant',
+      {
+        kind: 'plant_crop',
+        cropId: 'corn',
+        seedUnits: 12,
+        seedUnit: 'unit',
+        populationFactor: 1,
+        planterDepthIn: 2,
+      },
+      { machineId: machineId(base), operatorId: 'W-owner' },
+    );
+    const state = withLog(base, logEntry('plant', fieldId(base), order.id));
+    const result = invokeVerify(
+      { ...state, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'stand_count',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      finding: string;
+      followUpOrderId?: string;
+      downstreamCode: string;
+    };
+    expect(data.finding).toBe('ISSUE_FOUND');
+    expect(data.downstreamCode).toBe('VERIFY_RESEED');
+    const replant = result.state.workOrders.find(
+      (candidate) => candidate.id === data.followUpOrderId,
+    );
+    expect(replant?.effectData).toMatchObject({
+      kind: 'plant_crop',
+      seedUnits: 12,
+      populationFactor: 1,
+      replant: true,
+    });
+    expect(() => assertStateInvariants(result.state)).not.toThrow();
+  });
+});
+
+describe('FVI-03 completed-order resources grade the work, not the inspector', () => {
+  test('lastMachineId and lastOperatorId are graded after bindings are released', () => {
+    const base = baseState();
+    const wornId = machineId(base);
+    const order: WorkOrderState = {
+      ...completedOrder(
+        base,
+        'plant',
+        {
+          kind: 'plant_crop',
+          cropId: 'corn',
+          seedUnits: 10,
+          seedUnit: 'unit',
+          populationFactor: 1,
+          planterDepthIn: 2,
+          downForcePsi: 80,
+          targetPopulationPerAcre: 32000,
+        },
+        { machineId: null, operatorId: null },
+      ),
+      lastMachineId: wornId,
+      lastOperatorId: 'W-LOW',
+    };
+    const state: FarmState = {
+      ...withLog(base, logEntry('plant', fieldId(base), order.id)),
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === wornId
+            ? { ...machine, condition: 40 }
+            : machine,
+        ),
+      },
+      labour: {
+        workers: [
+          {
+            id: 'W-LOW',
+            role: 'operator',
+            skill: 0.2,
+            hourlyWageCents: 1000,
+            shiftHours: 8,
+            fatigue: 0,
+            payAccruedCents: 0,
+            employed: true,
+          },
+        ],
+        wagesPayableCents: 0,
+      },
+    };
+    const result = invokeVerify(
+      { ...state, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'dig_check',
+        machineId: machineId(baseState()),
+        operatorId: 'W-owner',
+      },
+    );
+    const reasons = (result.data as { reasons: string[] }).reasons;
+    expect(reasons).toContain('worn_machine:40');
+    expect(reasons).toContain('low_skill_setup');
+  });
+});
+
+describe('FVI-04 missing-record gate binds the selected order', () => {
+  test('two plant orders, only the newer logged: the older still reports missing_record', () => {
+    const base = baseState();
+    const older: WorkOrderState = {
+      ...completedOrder(
+        base,
+        'plant',
+        {
+          kind: 'plant_crop',
+          cropId: 'corn',
+          seedUnits: 10,
+          seedUnit: 'unit',
+          populationFactor: 1,
+        },
+        { machineId: machineId(base), operatorId: 'W-owner' },
+      ),
+      id: 'WO-OLD',
+    };
+    const newer: WorkOrderState = {
+      ...completedOrder(
+        base,
+        'plant',
+        {
+          kind: 'plant_crop',
+          cropId: 'corn',
+          seedUnits: 10,
+          seedUnit: 'unit',
+          populationFactor: 1,
+        },
+        { machineId: machineId(base), operatorId: 'W-owner' },
+      ),
+      id: 'WO-NEW',
+    };
+    const state = withLog(base, logEntry('plant', fieldId(base), newer.id));
+    const result = invokeVerify(
+      { ...state, workOrders: [older, newer] },
+      {
+        workOrderId: older.id,
+        checkKind: 'dig_check',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect((result.data as { reasons: string[] }).reasons).toContain(
+      'missing_record:plant',
+    );
+  });
+});
+
+describe('FVI-05 calibration_check detects overdue calibration', () => {
+  test('an overdue sprayer calibration on the named machine is a finding with a chair fee', () => {
+    const base = baseState();
+    const target = machineId(base);
+    const state: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 200 },
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === target
+            ? { ...machine, calibrationDays: { sprayer: 1 } }
+            : machine,
+        ),
+      },
+    };
+    const result = invokeVerify(state, {
+      checkKind: 'calibration_check',
+      machineId: target,
+      operatorId: 'W-owner',
+    });
+    expect(result.code).toBe('OK');
+    const data = result.data as {
+      finding: string;
+      reasons: string[];
+      downstreamCode: string;
+      extraCostCents: number;
+    };
+    expect(data.finding).toBe('ISSUE_FOUND');
+    expect(data.reasons).toContain('calibration_overdue');
+    expect(data.downstreamCode).toBe('CALIBRATION_FIX');
+    expect(data.extraCostCents).toBe(5000);
+  });
+
+  test('a calibration within its interval passes and a missing machine is rejected', () => {
+    const base = baseState();
+    const target = machineId(base);
+    const fresh: FarmState = {
+      ...base,
+      clock: { ...base.clock, day: 200 },
+      machinery: {
+        ...base.machinery,
+        machines: base.machinery.machines.map((machine) =>
+          machine.machineId === target
+            ? { ...machine, calibrationDays: { sprayer: 199 } }
+            : machine,
+        ),
+      },
+    };
+    const passed = invokeVerify(fresh, {
+      checkKind: 'calibration_check',
+      machineId: target,
+      operatorId: 'W-owner',
+    });
+    expect((passed.data as { finding: string }).finding).toBe('PASS');
+    const missing = invokeVerify(fresh, {
+      checkKind: 'calibration_check',
+      operatorId: 'W-owner',
+    });
+    expect(missing.code).toBe('UNKNOWN_ID');
+  });
+});
+
+describe('FVI-06 recheck clears the open issue once the rework is done', () => {
+  test('missing record then a bound log and a PASS recheck clears both flags', () => {
+    const base = baseState();
+    const order = completedOrder(
+      base,
+      'plant',
+      {
+        kind: 'plant_crop',
+        cropId: 'corn',
+        seedUnits: 10,
+        seedUnit: 'unit',
+        populationFactor: 1,
+        planterDepthIn: 2,
+        downForcePsi: 80,
+        targetPopulationPerAcre: 32000,
+      },
+      { machineId: machineId(base), operatorId: 'W-owner' },
+    );
+    const first = invokeVerify(
+      { ...base, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'dig_check',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect((first.data as { finding: string }).finding).toBe('ISSUE_FOUND');
+    expect(verificationFieldsFor(first.state).auditReadiness.openIssue).toBe(
+      true,
+    );
+    const day2: FarmState = {
+      ...withLog(first.state, logEntry('plant', fieldId(base), order.id)),
+      clock: { ...first.state.clock, day: 2 },
+    };
+    const second = invokeVerify(day2, {
+      workOrderId: order.id,
+      checkKind: 'dig_check',
+      machineId: machineId(base),
+      operatorId: 'W-owner',
+    });
+    expect((second.data as { finding: string }).finding).toBe('PASS');
+    const fields = verificationFieldsFor(second.state);
+    expect(fields.auditReadiness.openIssue).toBe(false);
+    expect(fields.auditReadiness.yearMissingRecords).toBe(false);
+  });
+});
+
+describe('FVI-07 bin_probe reads the inspected harvest lot', () => {
+  test('two same-crop lots: wet on the inspected field and dry elsewhere', () => {
+    const base = baseState();
+    const otherField = base.fields[1]?.id ?? 'F-002';
+    const order = completedOrder(
+      base,
+      'harvest',
+      {
+        kind: 'harvest_crop',
+        cropId: 'corn',
+        cylinderConcaveMm: 12,
+        fanRpm: 900,
+        groundSpeedKph: 6,
+      },
+      { machineId: machineId(base), operatorId: 'W-owner' },
+    );
+    const withLots: FarmState = {
+      ...withLog(base, logEntry('harvest', fieldId(base), order.id)),
+      inventory: [
+        ...base.inventory,
+        {
+          id: 'L-WET',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 10000,
+          moisturePct: 18,
+          fieldId: fieldId(base),
+        },
+        {
+          id: 'L-DRY',
+          productId: 'corn',
+          quantity: 100,
+          unit: 'bu',
+          valueCents: 10000,
+          moisturePct: 12,
+          fieldId: otherField,
+        },
+      ],
+    };
+    const wet = invokeVerify(
+      { ...withLots, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'bin_probe',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect((wet.data as { reasons: string[] }).reasons).toContain(
+      'high_moisture_storage',
+    );
+    const swapped: FarmState = {
+      ...withLots,
+      inventory: withLots.inventory.map((lot) =>
+        lot.id === 'L-WET'
+          ? { ...lot, moisturePct: 12 }
+          : lot.id === 'L-DRY'
+            ? { ...lot, moisturePct: 18 }
+            : lot,
+      ),
+    };
+    const dry = invokeVerify(
+      { ...swapped, workOrders: [order] },
+      {
+        workOrderId: order.id,
+        checkKind: 'bin_probe',
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      },
+    );
+    expect((dry.data as { reasons: string[] }).reasons).not.toContain(
+      'high_moisture_storage',
+    );
+  });
+});
+
+describe('FVI-08 repeated failing checks do not re-charge', () => {
+  test('a day-2 feed_audit repeat reports the issue with no second 1,500c charge', () => {
+    const base = baseState();
+    const herd = base.livestock[0];
+    if (herd === undefined) throw new Error('no herd');
+    const state: FarmState = {
+      ...base,
+      rationSpecs: [{ rationId: 'R-1', components: ['a', 'b', 'c'] }],
+      livestock: base.livestock.map((candidate, index) =>
+        index === 0
+          ? {
+              ...candidate,
+              feedLot: {
+                ...(candidate.feedLot ?? {}),
+                rationId: 'R-1',
+                components: ['a'],
+              },
+            }
+          : candidate,
+      ),
+    };
+    const first = invokeVerify(state, {
+      checkKind: 'feed_audit',
+      operatorId: 'W-owner',
+    });
+    expect((first.data as { extraCostCents: number }).extraCostCents).toBe(
+      1500,
+    );
+    const day2: FarmState = {
+      ...first.state,
+      clock: { ...first.state.clock, day: 2 },
+    };
+    const postingsBefore = day2.ledger.postings.length;
+    const second = invokeVerify(day2, {
+      checkKind: 'feed_audit',
+      operatorId: 'W-owner',
+    });
+    expect((second.data as { finding: string }).finding).toBe('ISSUE_FOUND');
+    expect((second.data as { extraCostCents: number }).extraCostCents).toBe(0);
+    expect(second.state.ledger.postings.length).toBe(postingsBefore);
+  });
+});
+
+describe('FVI-09 verification is a non-consuming service', () => {
+  test('a fully occupied farm still completes a clean field check', () => {
+    const base = baseState();
+    const order = completedOrder(
+      base,
+      'plant',
+      {
+        kind: 'plant_crop',
+        cropId: 'corn',
+        seedUnits: 10,
+        seedUnit: 'unit',
+        populationFactor: 1,
+        planterDepthIn: 2,
+        downForcePsi: 80,
+        targetPopulationPerAcre: 32000,
+      },
+      { machineId: machineId(base), operatorId: 'W-owner' },
+    );
+    const busyOrder: WorkOrderState = {
+      ...completedOrder(base, 'plant', undefined, {
+        machineId: machineId(base),
+        operatorId: 'W-owner',
+      }),
+      id: 'WO-BUSY',
+      status: 'active',
+      progressPct: 0,
+    };
+    const state: FarmState = {
+      ...withLog(base, logEntry('plant', fieldId(base), order.id)),
+      workOrders: [order, busyOrder],
+    };
+    const result = invokeVerify(state, {
+      workOrderId: order.id,
+      checkKind: 'dig_check',
+      machineId: machineId(base),
+      operatorId: 'W-owner',
+    });
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.workOrders.some(
+        (candidate) =>
+          candidate.operation === 'verify_field' &&
+          candidate.status === 'complete' &&
+          candidate.machineId === null,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe('FVI-10 status publishes thresholds and readiness', () => {
+  test('status lists the three gates and a pre-flight readiness verdict', () => {
+    const base = baseState();
+    const entry = recordsToolEntries.find(
+      (candidate) => candidate.tool.name === 'get_verification_status',
+    );
+    if (entry === undefined) throw new Error('missing status tool');
+    const data = entry.tool.invoke(base, {
+      machineId: machineId(base),
+      operatorId: 'W-owner',
+    }).data as {
+      gates: {
+        minMachineCondition: number;
+        minDigSkill: number;
+        maxGrainMoisturePct: number;
+      };
+      readiness: {
+        minCondition: number;
+        minSkill: number;
+        maxMoisture: number;
+        ready: boolean;
+      };
+    };
+    expect(data.gates.minMachineCondition).toBe(50);
+    expect(data.gates.minDigSkill).toBe(0.5);
+    expect(data.gates.maxGrainMoisturePct).toBe(15);
+    expect(data.readiness.minCondition).toBe(50);
+    expect(data.readiness.ready).toBe(true);
+  });
+});
+
+describe('FVI-11 invalid ecosystem evidence stays retryable', () => {
+  test('an empty-evidence claim does not latch the record for the year', () => {
+    const base = baseState();
+    const program = catalog.ecosystemMarkets?.programs.find(
+      (candidate) => candidate.id === 'eco-carbon-cover',
+    );
+    if (program === undefined) throw new Error('missing program');
+    const record = ecosystemEnrollmentRecordForSeason({
+      id: 'ECO-RETRY',
+      program,
+      fieldId: fieldId(base),
+      cropId: 'corn',
+      practice: 'cover_crop',
+      acres: 40,
+      yearIndex: base.clock.yearIndex,
+      day: 1,
+    });
+    const first = verifyEcosystemCreditsFromState(base, {
+      record,
+      program,
+      evidence: {
+        fieldId: fieldId(base),
+        loggedActions: [],
+        practice: 'cover_crop',
+      },
+    });
+    expect(first.accepted).toBe(false);
+    expect(first.reasons).toContain('invalid_evidence');
+    expect(first.record.status).toBe('enrolled');
+    expect(first.record.lastVerificationYearIndex).toBeUndefined();
+  });
+});
+
+describe('FVI-14 exported schema has no dead anyOf branch or ignored readings', () => {
+  test('every anyOf required key exists in properties; ignored reading args are gone', () => {
+    const schema = exportToolSchemas().find(
+      (candidate) => candidate.name === 'verify_field',
+    );
+    if (schema === undefined) throw new Error('missing verify_field schema');
+    const properties = schema.inputSchema['properties'] as Record<
+      string,
+      unknown
+    >;
+    const anyOf = (schema.inputSchema['anyOf'] ?? []) as readonly {
+      readonly required?: readonly string[];
+    }[];
+    for (const branch of anyOf) {
+      for (const key of branch.required ?? []) {
+        expect(properties[key]).toBeDefined();
+      }
+    }
+    expect(properties['grainMoisturePct']).toBeUndefined();
+    expect(properties['rationComponentsFed']).toBeUndefined();
+  });
+});
+
+describe('FVI-15 standalone audits need no prior work order', () => {
+  test('calibration_check and feed_audit run without a prior order', () => {
+    const base = baseState();
+    const calibration = invokeVerify(base, {
+      checkKind: 'calibration_check',
+      machineId: machineId(base),
+      operatorId: 'W-owner',
+    });
+    expect(calibration.code).toBe('OK');
+    const feed = invokeVerify(base, {
+      checkKind: 'feed_audit',
+      operatorId: 'W-owner',
+    });
+    expect(feed.code).toBe('OK');
+  });
+});
+
+describe('FVI-16 description advertises only real downstream effects', () => {
+  test('the description names the priced effects and drops uniformity fixes', () => {
+    const schema = exportToolSchemas().find(
+      (candidate) => candidate.name === 'verify_field',
+    );
+    if (schema === undefined) throw new Error('missing verify_field schema');
+    expect(schema.description).not.toContain('uniformity fixes');
+    expect(schema.description).toContain('reseeds');
+    expect(schema.description).toContain('recalibration');
   });
 });

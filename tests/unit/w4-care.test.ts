@@ -259,6 +259,40 @@ describe('W4 cold chain', () => {
     );
     expect(first.data).toEqual(second.data);
   });
+
+  test('a degraded husbandry vaccination stores the rolled efficacy', () => {
+    const state = base();
+    const cold = {
+      ...state,
+      extendedSystems: {
+        ...state.extendedSystems,
+        herdWork: {
+          sessions: [],
+          drenchResistance: {},
+          fridgeTempC: 20,
+          fridgeExcursions: 6,
+        },
+      },
+    } as FarmState;
+    const efficacy = vaccineEfficacy(cold);
+    expect(efficacy).toBeLessThan(1);
+    let stored: number | undefined;
+    for (let index = 0; index < 64 && stored === undefined; index += 1) {
+      const result = invokeTool(
+        'husbandry_task',
+        cold,
+        { herdId: HERD, task: 'vaccinate', pathogen: 'respiratory' },
+        `efficacy-roll-${index}`,
+      );
+      const data = result.data as { vaccineEffective?: boolean };
+      if (data.vaccineEffective !== true) continue;
+      const record = result.state.livestock
+        .find((herd) => herd.id === HERD)
+        ?.vaccinations?.at(-1);
+      stored = record?.efficacy;
+    }
+    expect(stored).toBe(efficacy);
+  });
 });
 
 describe('W4 care ledger', () => {

@@ -1,0 +1,138 @@
+RESULT {
+  "firstDelivery": {
+    "code": "OK",
+    "delivered": 1000
+  },
+  "recordFailure": {
+    "code": "OK"
+  },
+  "afterFailureCoop": {
+    "equityCents": 0,
+    "membershipShares": 0,
+    "deliveredBushels": 1000,
+    "failedYearIndex": 0
+  },
+  "deliveryWhileFailed": {
+    "code": "PRECONDITION_FAILED",
+    "data": {
+      "code": "COOP_MEMBERSHIP_INACTIVE",
+      "reason": "an active co-op membership is required to deliver",
+      "enablingTool": "join_coop",
+      "cashBeforeCents": 9945000,
+      "cashAfterCents": 9945000
+    }
+  },
+  "scheduleWhileFailed": "PRECONDITION_FAILED",
+  "recordFailureWhileFailed": "PRECONDITION_FAILED",
+  "leaveWhileFailed": "PRECONDITION_FAILED",
+  "coopAfterFailedYearPatronage": {
+    "equityCents": 0,
+    "membershipShares": 0,
+    "deliveredBushels": 1000,
+    "failedYearIndex": 0
+  },
+  "failedYearPatronageNotices": [],
+  "observationCoop": {
+    "equityCents": 0,
+    "valueCents": 0,
+    "membershipShares": 0,
+    "membershipActive": false,
+    "capitalCallCents": 0,
+    "patronageDueCents": 5000,
+    "deliveredBushels": 1000,
+    "patronizedBushels": 0,
+    "standing": 54,
+    "band": "neutral",
+    "enablingTool": "join_coop",
+    "prerequisite": "join or rejoin the co-op with join_coop",
+    "communityTermsMultiplier": 1.008,
+    "communityTermsMultiplierLabel": "co-op buyer standing multiplier applied to payable terms",
+    "label": "community terms multiplier",
+    "patronageOnDeliveredCents": 5000,
+    "cooldownDaysRemaining": 0,
+    "premiumThresholdBand": "friendly",
+    "premiumThresholdStanding": 65,
+    "premiumEligible": false
+  },
+  "failedCoopStatus": {
+    "member": false,
+    "membershipActive": false,
+    "reason": "co-op membership is not active",
+    "enablingTool": "join_coop",
+    "equityCents": 0,
+    "equityValueCents": 0,
+    "haircutPct": 0.15,
+    "membershipShares": 0,
+    "cashPatronageCents": 0,
+    "capitalCallCents": 0,
+    "patronageDueCents": 5000,
+    "deliveredBushels": 1000,
+    "patronizedBushels": 0,
+    "standing": 54,
+    "band": "neutral",
+    "cooldownDaysRemaining": 0,
+    "premiumThresholdBand": "friendly",
+    "premiumThresholdStanding": 65,
+    "premiumEligible": false,
+    "failedYearIndex": 0
+  },
+  "coopChannelEnablingTool": "deliver_to_coop",
+  "memberStatus": {
+    "member": true,
+    "membershipActive": true,
+    "equityCents": 100000,
+    "equityValueCents": 85000,
+    "haircutPct": 0.15,
+    "membershipShares": 1,
+    "cashPatronageCents": 0,
+    "capitalCallCents": 0,
+    "patronageDueCents": 0,
+    "deliveredBushels": 0,
+    "patronizedBushels": 0,
+    "standing": 50,
+    "band": "neutral",
+    "cooldownDaysRemaining": 0,
+    "premiumThresholdBand": "friendly",
+    "premiumThresholdStanding": 65,
+    "premiumEligible": false
+  },
+  "memberObservationCoop": {
+    "equityCents": 100000,
+    "valueCents": 85000,
+    "membershipShares": 1,
+    "membershipActive": true,
+    "capitalCallCents": 0,
+    "patronageDueCents": 5000,
+    "deliveredBushels": 1000,
+    "patronizedBushels": 0,
+    "standing": 61,
+    "band": "neutral",
+    "enablingTool": "deliver_to_coop",
+    "prerequisite": "hold a bushel lot and deliver it with deliver_to_coop",
+    "communityTermsMultiplier": 1.022,
+    "communityTermsMultiplierLabel": "co-op buyer standing multiplier applied to payable terms",
+    "label": "community terms multiplier",
+    "patronageOnDeliveredCents": 5000,
+    "cooldownDaysRemaining": 0,
+    "premiumThresholdBand": "friendly",
+    "premiumThresholdStanding": 65,
+    "premiumEligible": false
+  },
+  "cashFlowPatronage": {
+    "scheduledIncomeCents": 5000,
+    "scheduledIncome": {
+      "kind": "coop_patronage",
+      "amountCents": 5000,
+      "settlementDay": 365,
+      "yearIndex": 0,
+      "label": "co-op patronage distribution due at the day-365 Night settlement"
+    }
+  },
+  "repeatLeave": {
+    "first": "OK",
+    "second": "PRECONDITION_FAILED",
+    "secondCode": "ALREADY_DEPARTED",
+    "standingBefore": 47,
+    "standingAfter": 47
+  }
+}

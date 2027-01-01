@@ -2,7 +2,11 @@
 
 Audit for `prompts/sales-prompts/33-elevator-buyer-ranking-farmer.md`. Re-derived from current source on 2026-12-29 with fixed-seed (`seed: '1'`) dispatcher probes.
 
-## Verdict
+## Verdict (after implementation, 2026-12-31)
+
+**Ranked buyer proceeds are now real and enforced.** All findings F1–F11 are implemented and verified (or already resolved in the current tree): the ranked buyer quote — market price plus buyer premium and catalog/standing basis — is the settlement price authority and is no longer clipped to the lot's harvest book value; the ranked queue is the same unified receiving queue the haul/settlement path charges; competitor elevator occupancy varies per calendar day; caller pricing keys are rejected on `sell_spot`, `get_elevator_matrix` and `settle_elevator`; every ranked buyer carries an engine basis from the catalog; the default observation exposes a compact `buyerRanking` slice pointing at `get_elevator_matrix`; and a scripted sales-mechanic scenario exercises rank → settle in CI. Fresh evidence: `run/probe-regression-fixed.out.json` (500 bu, book 100,000c → paid 236,500c at 473c/bu) and `tests/unit/agent-sales-readiness-v2-buyer-ranking.test.ts`. See `findings-and-fixes.md#implementation-status-2026-12-31` for the per-finding table and stale golden notes.
+
+## Original audit verdict (2026-12-29, kept for the audit record)
 
 **Broken at the price-realization seam (high severity).** The buyer-ranking surface is live and genuinely net-revenue ordered — `get_elevator_matrix` exposes ranked offers, `rankHaulDestinations` calls `elevatorBuyerAlternatives`, `haul_load` carries the chosen buyer onto the received lot, and `settle_elevator` routes to that buyer and posts real cash. But the ranked buyer's premium/basis is **clipped to the lot's pre-sale book value** inside `settledLotPriceCents`, so realized cash does not match the quoted net revenue. A 500 bu probe ranked `direct_csa` at 278,280c (premium 101c/bu) yet paid 249,500c (500c/bu = book value, while reporting `realizedPriceCentsPerBu: 531`). A low-book lot (200c/bu) ranked at 531c/bu and paid 200c/bu. Competitor occupancy is also static catalog data: `createCompetitorSystem` advances rival NAV/cash only, never occupancy, and occupancy never moves the quoted basis or price.
 

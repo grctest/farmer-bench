@@ -60,3 +60,27 @@ This limitation does not affect the parity findings: the parity helpers are pure
 - No audit of thread-pool throughput tuning, LOD coarsening or marketing beyond the parity seam.
 - Farmer home life and post-death succession not audited.
 - `prior/` and `probes/` were not modified; the `probes/` files above are new additions (the folder did not exist before this pass).
+
+## Post-implementation verification (2026-12-31)
+
+All findings F1–F9 plus the single-shard default were implemented. Targeted commands run against the fixed tree (Bun 1.5.0):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/sharded-parity-fixes.test.ts` (new regression file) | **PASS** 6/6 — canonical-checksum gate accepts float-association bit differences and rejects checksum divergence; notice/summary use interleaved 18-layer raster; `get_shard_parity` + `get_grid_status` expose `shardParity`; default `shardCount` = 4; `hashF32` is four-byte float32 |
+| `bun test tests/unit/engine/grid-audit-fixes.test.ts tests/unit/parallel-determinism.test.ts` | **PASS** 20/20 |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | Retargeted B4 sharding test (`planGridShards`) **PASS**. Three unrelated tests failed against the shared concurrent tree (`standard state returns by reference` reports `gridTickEnabled=true`, `standard 4-tick run...` leaks a grid entry, `1-zone uniform` missing zone mean); none touch parity and the failing `gridTickEnabled`/`buildStartingState` code was not modified by this task. |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | Fails only because concurrent work added `spread_pen_manure` and `set_yard_containment` to the registry without updating the expected list; `get_shard_parity` (added here) is present and accepted. |
+| `bunx biome check <touched files>` | Formatting fixed (`--write`); remaining 6 warnings are pre-existing style warnings in `grid.ts` (`noShadow`). |
+| `bun prompt_results/.../probes/probe-01-parity-identity.seed1.ts` | OK — synthetic still bit-identical; 18-layer `bitIdentical=false, checksumIdentical=true`; `hashF32([1.5]) = 9ab9dc58` (4 float32 bytes); `verifyNightCloseParity` reports `bitIdentical` too |
+| `bun prompt_results/.../probes/probe-02-runner-reachability.seed1.ts` | OK — opt-in notice emits with `syncChecksum/shardedChecksum` and message "grid reduction parity holds at 4 shards"; tool surface now contains `get_shard_parity` |
+| `bun prompt_results/.../probes/probe-03-performance-profile.seed1.ts` | OK — summary `parity.shardCount = 8`, per-count `parities` with `checksumIdentical`, no `advisory`; `comparePerformanceProfile: pass=true`, `performanceProfileGate(strict): pass=true` |
+| `bun prompt_results/.../probes/probe-05-parity-notice-realistic.seed1.ts` | OK — `checksumIdentical: true`, `bitIdentical: false`, message "grid reduction parity holds"; `get_grid_status` mentions parity (`true`) |
+| `bun prompt_results/.../probes/probe-06-run-state-effect.seed1.ts` | OK — `stateHash unchanged=true`; input arrays unchanged |
+
+No full-suite, whole-repo type check, build or golden regeneration was run, per the task constraints.
+
+### Artifacts not regenerated
+
+- `hashF32` now hashes 4-byte float32 values, so published parity digest strings changed (e.g. `1c06dbaa` → `bba19ef4`). No committed golden/reference artifact pins parity digests (`realism/baseline/**` has no `parity` field).
+- `NightCloseParity` gained `checksumIdentical`, `syncChecksum`, `shardedChecksum` and lost `advisory`; any saved old profile JSON would need re-measurement, which is expected for a profile artifact.

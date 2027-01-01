@@ -6,17 +6,23 @@ fixed-seed dispatcher probe was executed (no runtime-probed claims).
 
 ## Verdict
 
-**Partially functional** (source-verified; economic result not verified).
+**Fully functional (technical support); economic result not re-probed.**
 
 - **Technical support:** the `baling` service is exposed once, its 1400¢/acre
   base, 24-week peak, 3-week spread, 30-crew-day pool, 2.5× rate ceiling,
   25% cancellation penalty and 0.8–1.2 reputation factor are live, and the hire
-  is honestly recorded-only. Four Medium defects and several Low drifts remain
-  in quote/charge parity, NPC-share enforcement, observation parity, settled
-  crew-day drawdown, and the missing swath/curing join. Details in
-  [findings-and-fixes.md](findings-and-fixes.md).
+  is honestly recorded-only. All nine findings (CB-AUD-01..09) were
+  implemented at the root cause and verified by targeted regression tests:
+  quote/charge parity, standing-out-of-price pricing, NPC-share enforcement,
+  observation parity, post-settlement crew-day persistence, the swath/curing
+  join, the `bale_straw` shortfall hint, public discovery anchors/docs, bounded
+  crew-day markers, and the recorded-only next-action hint. Details in
+  [findings-and-fixes.md](findings-and-fixes.md) and
+  [verification.md](verification.md).
 - **Economic result:** not re-probed. No fixed-seed 365-day run was executed;
-  source arithmetic alone does not establish this service's profitability.
+  source arithmetic alone does not establish this service's profitability. The
+  hire is recorded-only, so it has no production value unless the farmer runs
+  the `manage_forage` curing/baling path as well.
 
 ## Audit fixture recorded
 

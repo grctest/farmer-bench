@@ -4,6 +4,8 @@
 
 **Stage status: Fully functional** (source-verified). No payroll-specific defect was found in this pass. (The duplicated unfiled-obligation branch inside `payrollPenaltyNight` is reported as F-05 in stage 3.)
 
+> **Post-remediation (2026-12-31): Fully functional.** The duplicated unfiled-obligation branch has been removed from `payrollPenaltyNight`; payroll late penalties remain unchanged. The original audit text is preserved above.
+
 ## Public surface
 
 | Item | Value |

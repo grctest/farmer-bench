@@ -116,3 +116,37 @@ current tree and the fixed-seed probe (`probes/probe-rollback.seed1.out`) on 202
 - `src/farmbench/engine/state/invariants.ts#assertStateInvariants` — restored seed-1 state passes
   the gate.
 
+
+## Implementation status (2026-12-31)
+
+All findings below were re-checked against the current tree, fixed at the root cause, and
+verified with the fixed-seed probe and targeted tests. Fresh probe evidence:
+`probes/probe-rollback.seed1.after.out` (the original `probe-rollback.seed1.out` is preserved
+unchanged).
+
+| Finding | Severity | Status | Files and symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Critical | Implemented and verified | `src/farmbench/runner/dispatcher.ts#invokeBatch`, `#batchRollbackEnvelopes`, `#BatchRollbackDiagnostic`; `tests/unit/runner/invoke-batch-independence.test.ts` | Probe `afterBatch`: `ok:[false,false]`, `codes:["BATCH_ROLLED_BACK","UNKNOWN_TOOL"]`, `hasRolledBackField:true`, `logEntrySurvivedBatch:false`, `stateChanged:false`; `afterCommitRestore.durableAfterRestore` equals `durableBefore`. `bun test tests/unit/runner/invoke-batch-independence.test.ts` 14/14 pass; `tests/unit/runner/m6-batch-bait.test.ts` 2/2 pass. |
+| F2 | High | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#cloneGridEntry` (now exported), `#restoreSessionMutable` (re-clones each grid entry; copies `roundsByPhase`, `idempotency`, `callIdFingerprints`, `harnessErrors`, `transcript`) | Probe `afterRestore`: `restoredStoreAliasesSnapshot:false`, `restoredRoundsByPhaseAliasesSnapshot:false`, `restoredIdempotencyAliasesSnapshot:false`; `gridAliasing.liveEntryAliasesSnapshotEntry:false`, `mutatedSnapshotAfterLiveChange:false`, `secondRestore.gridChecksumMatchesBeforeMutation:true`. Test "restoring twice keeps the snapshot immutable and re-clones the grid". |
+| F3 | Medium | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` (`callIdFingerprints`, `harnessErrors`) and `#restoreSessionMutable` | Probe `afterBatch.callIdFingerprintsSize:0`, `afterRestore` clean. Tests "restoring twice..." (restores `harnessErrors` from snapshot) and "a rolled-back batch releases call ids consumed by the failed batch". |
+| F4 | Medium | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` and `#restoreSessionMutable` (snapshots `version`/`hits`/`misses`/`bumps`/`lastBumpReason`, clears entries and `staleEntries`, restores stats) | Probe `afterRestore`: `rollupEntriesAfterRestore:0`, `rollupVersionAfterRestore:1` equals `rollupVersionBeforeBatch:1`. Test "restore clears rollup cache and restores cache version and lastStats"; `tests/unit/cross-session-cache-isolation.test.ts` 6/6 pass. |
+| F5 | Medium | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` (`transcript: session.transcript.slice()`) and `#restoreSessionMutable` (replaces transcript entries, not just length) | Test "restore recovers dropped transcript entries, not just the length". Probe `transcriptLength` 3 → 3 across the batch/restore cycle. |
+| F6 | Low | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#restoreSessionMutable` (merges strikes into copies; snapshot maps never mutated) | Probe `afterRestore.failureCountsSurvivedRestore` retains the strike while `afterStrikeRestore.thirdCallLocked:true`; test "restore keeps strike counters monotonic without mutating the snapshot" asserts `snapshot.failureCounts.size === 0`. |
+| F7 | Low | Implemented and verified | `src/farmbench/runner/session-snapshot.ts#SessionMutableSnapshot` and `#restoreSessionMutable` (`lastStats` captured and restored) | Test "restore clears rollup cache and restores cache version and lastStats"; probe `afterRestore` state hash matches pre-batch. |
+| F8 | Low | Implemented and verified | `src/farmbench/runner/dispatcher.ts#SessionOperatorTelemetry` and `#sessionOperatorTelemetry` (`batchPolicy: 'transactional'`, `rollbackAvailable: true`); `src/farmbench/tools/tool-codes.ts#withObservationRounds` forwards both | Probe `orientation.disclosesSnapshotSeams:true`, `matchingObservationKeys` includes `batchPolicy` and `rollbackAvailable`. Test "observation discloses transactional batch policy before calls". |
+
+Additional files touched: `lat.md/runner-internals.md` (session snapshot paragraph updated to
+describe the newly captured/restored seams), `tests/unit/zz-todo-v3-contracts.test.ts` (stale
+exact snapshot-key list updated for the new captured seams).
+
+Intentional behavior changes:
+- `get_observation` now carries `batchPolicy: 'transactional'` and `rollbackAvailable: true`
+  so an agent can predict that a rejected batch discards accepted siblings.
+- A rollback now also reverts transcript contents, call-id fingerprints, harness faults,
+  `gridWorld.lastStats` and roll-up cache version/stats, keeps the captured snapshot immutable
+  and re-clones grid entries so repeated restores work.
+- `restoreSessionMutable` restores roll-up cache stats rather than only clearing entries.
+
+Environment limits: a scoped `tsc --noEmit` over the touched files timed out after 180 s
+(compiles the full dependency graph); out of scope for this run. All touched code paths are
+covered by runtime tests and the fixed-seed probe.

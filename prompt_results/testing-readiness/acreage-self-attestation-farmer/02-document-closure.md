@@ -39,3 +39,15 @@
 
 - Evidence class: `runtime-probed` (seed `1`) + `source-verified`
 - Outcome: **pass** — arbitrary document strings are rejected without a recorded event and filed acreage.
+
+## Post-fix note (2026-12-30)
+
+Finding 3 from the original audit is implemented: `unbackedCropProofs` now
+uses `proofOfLossCrop` so closure and insurance claim checks agree exactly on
+proof-of-loss spellings. Fresh probe (seed `1`): `proof_of_loss:corn` and
+legacy `corn:proof_of_loss` both return `NO_LOSS_RECORD` with no recorded field
+event and `OK` after a current-year field event plus filed acreage;
+`proof_of_loss_corn` is `null` from `proofOfLossCrop` and closes as an ordinary
+document. The pure `programDocumentClosure` helper remains a transitive closure
+(finding 2 confirmed); the event gate remains in `unbackedCropProofs` and
+`close_program_documents`.

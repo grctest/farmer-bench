@@ -22,3 +22,11 @@ export type ValidityGateId = (typeof GATE_IDS)[number];
 // @lat: [[validity#Validity#Publication and validity#Default and strict publication profiles]]
 /** Gate ids required by the strict release profile. */
 export const STRICT_RELEASE_GATE_IDS: readonly ValidityGateId[] = GATE_IDS;
+
+/** Gate ids required on every publication path (conditional V10-V12 excluded). */
+export const MANDATORY_GATE_IDS: readonly ValidityGateId[] = GATE_IDS.filter(
+  (id) => id !== 'V10' && id !== 'V11' && id !== 'V12',
+);
+
+/** V7's floor: a dominance sweep needs at least four seeds (and four strategies). */
+export const DOMINANCE_MIN_SEEDS = 4;

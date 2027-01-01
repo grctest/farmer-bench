@@ -220,3 +220,49 @@ bun run prompt_results/agent-sales-readiness-v2/64-flower-holiday-demand-farmer/
 - **Nightly clock alignment:** `createMarketSystem` writes the evening close
   into `state.market`; the sale tool reads the same `state.market`, so a sale
   never settles against a stale close within the day.
+
+## Implementation status
+
+Re-checked and implemented on 2026-12-31 against the current `src/` and
+`lat.md/` tree. Reports 59–63 had already landed the flower-cull routing,
+direct-channel standing, cull disposal and specialty gates; those are verified
+and preserved below. No finding is left partially implemented or deferred.
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 — `flower_cull` unreachable (`UNSOUND_LOT`) | Critical | Implemented and verified (landed by 59/60/63; re-verified) | `src/farmbench/tools/registry/market-channels.ts#sell_direct` (`cullOutletGradeAllowed`); `src/farmbench/engine/direct-channels.ts#isCullChannel` | `bun test tests/unit/agent-sales-readiness-v2-flower-grade-premium.test.ts` — "a cull flower lot sells on flower_cull while a food cull lot stays unsound"; `bun test tests/unit/agent-sales-readiness-v2-flower-cull-compost-farmer.test.ts` — `flower_cull` satisfied + cull lot sells without a cooler |
+| F2 — partial `settle_florist_demand` left leftover value unscaled and culled it | Critical | Implemented and verified | `src/farmbench/engine/flower-enterprise.ts#settleFloristDemand` — leftover `valueCents` now scaled by `leftover / lot.quantity`; the unsold remainder is culled (and written down to the cull haircut) only once the annual demand headroom is exhausted; partial settlements keep the lot's grade | `bun test tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts` — "selling 50 of 300 bunches keeps 250 florist_a bunches at scaled book value" (`valueCents 162500`, `culledBunches 0`); updated `...flower-grade-premium.test.ts` demand-exhausted remainder test; `repro/probe-64-flower-holiday-details.ts` `demand-partial` now reports `after { quantity 250, grade florist_a, valueCents 162500, perBunch 650 }` and `navDelta -50` (was `-162500`) |
+| F3 — holiday pulse at day 45 outside every cut window and below noise | High | Implemented and verified | `src/farmbench/engine/markets.ts#DEFAULT_PRICE_PROFILES` (`cut_flowers` peak day 45→126 = 4 July, harvest peak 250→204 = 20 Sep; 10 % premium, width 18); `#seasonalMarketFactor` now reads per-profile premium/width | `bun test tests/unit/agent-sales-readiness-v2-flower-holiday-demand.test.ts` — peak day inside the cut window and factor > 1.08; `repro/probe-64-flower-holiday-audit.ts` `s3-pulse-placement` factor day 126 = 1.0995; `repro/probe-64-flower-holiday-details.ts` seed-1 best in-window close 750 at day 121 (was 692), all top-5 closes now inside the cut window |
+| F4 — `settle_florist_demand` cap annual, docs said daily | High | Implemented and verified | `lat.md/flowers.md` (two "daily florist demand/cap" claims corrected to the annual headroom the engine and tool description already implement) | New test "a second day can settle into the remaining annual headroom"; `lat check` reports no error referencing `flowers.md` |
+| F5 — crop-filtered `get_market_channels` capacity readout stale | High | Implemented and verified (landed by 59; re-verified) | `src/farmbench/tools/registry/quotes.ts#getMarketChannels` (day-scoped counter key via `directSalesCounterKey`); `src/farmbench/engine/direct-channels.ts#directSalesCounterKey` | `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` — crop-filtered read after 100-bunch sale reports `soldToday 100`, `remainingCapacity 2300` |
+| F6 — immediate direct sale docked 2 buyer standing | High | Implemented and verified (landed by 59; re-verified) | `src/farmbench/engine/direct-channels.ts#directSaleDeliveryOutcome` used by `market-channels.ts#sell_direct` and `flower-enterprise.ts#settleFloristDemand` | `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` — clean sale earns on-time credit (standing 50→52); past-due booking makes next sale late |
+| F7 — observation pointed flower lots at `sell_spot` | High | Implemented and verified (landed by 59; re-verified) | `src/farmbench/engine/observe-views.ts` saleableLots builder (`quoteEnablingTool` = `sell_direct` for a flower outlet; `dispose_flower_lot` when no channel accepts) | `bun test tests/unit/agent-sales-readiness-v2-florist-direct.test.ts` — "observation publishes channel terms, accepted grades and the sell_direct route" (`enablingTool sell_direct`) |
+| F8 — price profile carried no volatility and hard-coded flower peaks | Medium | Implemented and verified | `src/farmbench/catalog/schemas.ts` (`CropMarketProfileSchema`, optional `market_profile`); `src/farmbench/catalog/data/crops/{cut_flowers,sunflower_flowers}.json` (`market_profile` block); `src/farmbench/engine/scenario.ts#buildStartingState` (maps catalog profile into `createMarketState`); `src/farmbench/engine/markets.ts#MarketPriceProfile` (`volatility`, premium/width fields), `#createMarketState` (profile overrides), `#stepMarketPrices` (per-crop volatility + stationary variance) | New test "the live state profile is catalog-backed and carries per-crop volatility"; `repro/probe-64-flower-holiday-audit.ts` `s1-observation` shows `volatility 0.012`, `preHarvestPeakDay 126`, `harvestPeakDay 204` with `catalog:cut_flowers#provenance.economics` |
+| F9 — book value not written down when a flower grade drops | Medium | Implemented and verified | `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` flower branch applies the `GRADE_DISCOUNTS` ratio to `valueCents` when the persisted grade falls | New test "a 30-night decay to cull writes the cull haircut into valueCents" (per-bunch ≈ 228 = 650 × 0.35); `repro/probe-64-flower-holiday-audit.ts` `s6-perishability` now reports `valueCents 67568`, `perBunchCents 228` (was `193050`, 650) |
+| F10 — no flower market-report cadence | Medium | Implemented and verified | `src/farmbench/engine/market-rhythm.ts#MARKET_REPORTS` adds `flower_holiday_demand` (day 126, 140 bps, `cut_flowers` + `sunflower_flowers`); `lat.md/events-markets.md` updated to five reports | New test "a flower market report row exists in the report rhythm"; `lat check` reports no error referencing `events-markets.md` |
+| F11 — 365-day full tick loop not executed | Low / evidence gap | Implemented and verified (probe) | New `repro/probe-64-flower-holiday-365.ts` (fixed seeds 1 & 2) | `bun run .../repro/probe-64-flower-holiday-365.ts`: seed 1 best in-window day 121 ×750, direct/demand `OK`, cash +730600, receivables 0, NAV +69600, standing +4; seed 2 day 125 ×738, cash +693200, NAV +10100, standing +4 |
+
+### Intentional behavior changes
+
+- A partial `settle_florist_demand` no longer culls the leftover lot when the
+  annual demand headroom is still open; only an exhausted-headroom remainder
+  is culled (and written down), matching the reporting contract.
+- `cut_flowers` and `sunflower_flowers` now carry catalog `market_profile`
+  peak days inside the cut windows and a 10 % pre-harvest pulse, so their seeded
+  evening close path differs from the pre-fix artifact.
+
+### Affected golden / reference artifacts (not regenerated)
+
+Per the task constraints the reference/golden artifacts were not regenerated.
+The changed flower price path, decay write-down and settle remainder make the
+following artifacts stale for any run that includes `cut_flowers` or
+`sunflower_flowers`:
+
+- `docs/reference/scripted-year-baseline.json` (365-day scripted reference;
+  flower price path seeded changes).
+- `tests/golden` canonical hashes for runs that touch flower market state.
+- Any generated reference rows that read `priceProfiles` for the flower crops
+  (new `volatility` / premium / width fields).
+
+Regeneration would be `bun run reference:year` / `bun run golden:update` when
+the operator chooses to refresh comparability baselines.

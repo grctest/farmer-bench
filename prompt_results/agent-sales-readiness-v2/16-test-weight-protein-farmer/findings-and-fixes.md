@@ -185,6 +185,94 @@ and propagate the whole-field fertilizer N into every `zoneSoils[id].nitrogenKgH
 - `yieldPotential` not taking quality is intentional: quality enters at `biologicalYield(potential, dailyQualityProduct)`.
 - `spotQuoteForLot` → `settledLotPriceCents` being the sole price authority works and rejects caller prices.
 
+## Implementation status
+
+Implemented and verified on 2026-12-30. Each finding below ends in a verified state; all changes are in the current tree and covered by targeted tests (`tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` unless noted) and `probes/probe-sales-fixes.ts`.
+
+### F1 — HIGH — Zoned harvest consumes the recorded barley N program — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` (recognizes zoned barley stands and propagates the nutrient application into `field.zoneSoils`), `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest` (prefers `field.proteinInputs`, falls back to zone soil N), `src/farmbench/tools/registry/observability.ts#getFieldStatus` (projects protein for zoned barley).
+- **Evidence:** `tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` — "F1 zoned harvest consumes the recorded N program"; `probe-sales-fixes.ts` guidance/soil. The regression test applies an 80 lb/ac N pass to a zoned barley field and confirms `proteinInputs` is recorded, both `zoneSoils` gain N, and the zoned settlement returns the program protein.
+- **Intentional behavior change:** a zoned barley harvest now uses the field-level N program; zone-soil N is only the fallback when no pass was recorded.
+
+### F2 — HIGH — Default certified barley seed fails malting gate; caller could mint germination — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/input-market.ts#mintOrderedSeedLot` (certified dealer default 96%, rejects caller `germinationPct` for certified seed), `src/farmbench/tools/registry/inputs.ts` (public `order_input` refuses `germinationPct`/`vigor`/`purity` on certified dealer seed, `VALIDATION_ERROR`).
+- **Evidence:** `probes/probe-default-seed-and-guidance.ts` now reports default germination 96 and `VALIDATION_ERROR` for the forged 100; `probe-sales-fixes.ts`; test "certified dealer seed reaches the malting gate and rejects caller claims"; updated `tests/unit/engine/planting-establishment.test.ts` expectation 92 → 96.
+- **Intentional behavior change:** certified dealer seed germination is catalog-derived; farm-saved seed may still supply a recorded germination.
+
+### F3 — HIGH — `get_malting_n_guidance` rejects every argument — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/observability.ts#getMaltingNGuidance.inputSchema` (`schemaWithExtraArgs` exposing fieldId/field_id, soilNSupplyLbAc/soil_n_supply_lb_ac, nitrogenTiming/nitrogen_timing, seedLotId/lotId/seedLotKey); handler also reads the snake_case spellings.
+- **Evidence:** `tests/unit/runner/malting-n-guidance.test.ts` passes; `probes/probe-sales-fixes.ts` `get_malting_n_guidance {fieldId: 'F-001'}` → OK with soil N 84.8 and rate band 0–111.
+
+### F4 — HIGH — Advertised malting premium not paid by `sell_spot` — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** new `maltingBarleyPriceAdjustment` in `src/farmbench/engine/market-sale-paths.ts` (shared premium/feed-deduction authority); `src/farmbench/tools/registry/markets-tool-sell-spot.ts` applies it after the lot-value cap; `src/farmbench/tools/registry/logistics.ts#settle_elevator` uses the same helper.
+- **Evidence:** `probe-sales-fixes.ts` (11% protein spot 600 vs feed 358 C/bu; elevator 603); `probe-quality-chain.ts` now shows spot malting 598 vs feed 357; regression test "sell_spot pays the premium with a within-band gradient and one paid price".
+- **Intentional behavior change:** spot malting barley now earns the published premium; off-spec feed lots receive the same 40 c/bu feed deduction as the elevator rail.
+
+### F5 — MEDIUM — `light test weight` band unreachable — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/crop-quality.ts#grainTestWeightBand` (published grain bands derive below the published floor at poor stand quality; crops without a published band keep legacy behavior).
+- **Evidence:** regression test "F5 light test weight is reachable from live harvest state"; `probe-sales-fixes.ts` shows barley quality 0.15 → 45.9 lb/bu < 46 → `light test weight`.
+- **Intentional behavior change:** low-quality barley/oats/corn-type lots can now reach the 8% `light test weight` discount.
+
+### F6 — MEDIUM — Observation hides harvested barley lot and prunes buyer terms — Implemented and verified
+
+- **Status:** Implemented and verified (already enforced in the current tree at the time of this pass; verified, no source change required by this pass).
+- **Files / symbols:** `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (`rankedSaleable`, `saleableLotsDropped`), `src/farmbench/engine/observe-views-slices.ts` (`SALES_SLICE_FLOOR` keeps `buyerTerms`, 10k budget, 4-row limit).
+- **Evidence:** `probes/probe-observation-barley.ts` now returns the barley row first with protein/test weight and non-null `buyerTerms`; regression test "a harvested barley lot is not hidden behind starter consumables".
+
+### F7 — MEDIUM — No N program forces feed when soil N is in band — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/crop-completion-harvest.ts#maltingBarleyHarvestSettlement` accepts `soilNSupplyLbAc` and derives protein from soil N when no pass is recorded; both whole-field and zoned harvest callers pass the fallback soil N.
+- **Evidence:** regression test "no recorded pass still settles malting when soil N is in band"; `probe-sales-fixes.ts` `SOIL_N_FALLBACK` → protein 10.05, grade `malting`.
+- **Intentional behavior change:** a barley lot without a recorded N pass settles from soil N energy instead of unconditionally feed; a genuinely low-soil-N lot still settles feed.
+
+### F8 — MEDIUM — Within-band protein has no cash gradient — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/crop-quality.ts#maltingBarleyQuality` value factor now grades around the 11% optimum (1.04–1.08 in band); `maltingBarleyPriceAdjustment` scales the published premium by `valueFactor / 1.08`.
+- **Evidence:** regression test confirms 11% pays a higher premium than 9.1% and both pay more than feed; `probe-sales-fixes.ts` 150 c/bu vs 145 c/bu; `probe-quality-chain.ts` in-band `valueFactor` 1.0676.
+
+### F9 — LOW — `sell_spot` published conflicting `priceCentsPerUnit` reads — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/markets-tool-sell-spot.ts` now publishes `marketQuoteCentsPerUnit` and sets `priceCentsPerUnit` to the paid `effectivePrice`; `tests/unit/runner/tool-dispatcher-continued.test.ts` expectations updated to the corrected contract.
+- **Evidence:** `probe-sales-fixes.ts` shows `priceCentsPerUnit === effectivePriceCentsPerUnit` (600/600; 358/358) alongside `marketQuoteCentsPerUnit` (450/452); regression test "one paid price".
+
+### F10 — LOW — `proteinPct` not declared on `InventoryLotState` — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/state/storage-state.ts#InventoryLotState` adds `readonly proteinPct?: number | null`.
+- **Evidence:** type contract now matches the harvest writer and `lotQualityPricingInputs` readers; compile check covers the field.
+
+### F11 — LOW — Pre-harvest protein only in `get_field_status` — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/engine/observe-views.ts#harvestExplainView` now resolves a representative zoned stand and publishes `qualitySplit.proteinPct` and `maltingProteinBandPct`; `src/farmbench/engine/observe.ts#FieldExplainObservation` type updated.
+- **Evidence:** regression test "a zoned barley field exposes projected protein and N enabling tools" asserts `qualitySplit.proteinPct` and the band; `get_field_status` still returns the projected protein.
+
+### F12 — MEDIUM — Opening fleet cannot apply nitrogen / no signposting — Implemented and verified
+
+- **Status:** Implemented and verified.
+- **Files / symbols:** `src/farmbench/tools/registry/observability.ts#getFieldStatus` `projectedGrainProteinHint.nitrogenEnablingTools` and `get_malting_n_guidance` `nitrogenEnablingTools`/`prerequisiteNote`.
+- **Evidence:** regression test checks the four enabling tools (`buy_machine`, `unlay_machine`, `configure_machine`, `fertilise_field`); `probe-sales-fixes.ts` guidance returns the same list.
+
+## Post-implementation verification commands
+
+- `bun test tests/unit/entity-readiness/crops-barley-protein-sales.test.ts` → 9 pass, 0 fail.
+- `bun test tests/unit/runner/malting-n-guidance.test.ts` → 1 pass, 0 fail.
+- `probes/probe-sales-fixes.ts`, `probes/probe-quality-chain.ts`, `probes/probe-default-seed-and-guidance.ts`, `probes/probe-observation-barley.ts` → fixed behavior confirmed.
+- `bunx biome check` on all touched files → no errors (pre-existing shadow/unused-import warnings remain in unrelated blocks).
+
 ## Suggested ordering
 
 1. **F1** (zoned N program) and **F2** (seed germination / caller claim) — they block the whole nitrogen→protein loop on the default farm.

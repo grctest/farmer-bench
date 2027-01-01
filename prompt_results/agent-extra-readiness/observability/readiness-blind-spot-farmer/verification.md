@@ -53,3 +53,40 @@ Zero-writer symbols confirmed by `rg` on `src/farmbench` (declarations only, no 
 - **No committed seed-1 full-year reference artifact was found** in the tree (searched `prompt_results/`, `tests/golden/`, `docs/`, `realism/`). The only committed golden artifacts are `tests/golden/noop-run.test.ts` and `tests/golden/core.test.ts` (tick hashes), which do not record herd-care readiness. The 10-day probe is therefore the year-scale stand-in, and the row-level results it produces (reason vocabulary, due-day collapse, reactive reserve flags) are clock-independent and already visible on day 1–2.
 - Crew readiness was probed by hiring one hand at seed 1 (`probe-07`); the standing-duty roster (`standingDutiesFor`) was not seeded, so `standingDuties` was `[]`. The linkage question is answered structurally from `observe-views.ts` (crew rows never read `herdCare`).
 - The 10-day loop's `feed` cost settled through the inventory-backed credit path; aggregate cash movement includes other nightly settlement, so cash numbers are quoted as observed, not attributed to care alone.
+
+---
+
+# Verification after implementation (2026-12-31)
+
+Re-verified against the fixed tree. The audit evidence above is preserved.
+
+## Commands run
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/readiness-blind-spot-farmer.test.ts` | 9 pass, 0 fail (F1, F3–F9) |
+| `bun prompt_results/.../probes/probe-02-care-status-and-observation.seed1.ts` | re-run: per-reason due days present (feed 18, water 19, bedding 17, inspection 15) |
+| `bun prompt_results/.../probes/probe-03-reason-to-task.seed1.ts` | re-run: all five reasons (`feed`, `water`, `bedding`, `pen_cleaning_due`, `inspection`) return `OK`; row clears after |
+| `bun prompt_results/.../probes/probe-05-readiness-says-fed-but-starving.seed1.ts` | re-run: feed credits 8 kg (cold-adjusted need), next morning flags `feed_reserve_low` |
+| `bun prompt_results/.../probes/probe-06-blocked-capability.seed1.ts` | re-run: row carries `blockedCapabilities` + `alternatives` pre-call |
+| `bun prompt_results/.../probes/probe-07-crew-readiness.seed1.ts` | re-run: crew row includes `qualifiedCareTasks` |
+| `bun prompt_results/.../probes/probe-08-task-oracle-loop.seed1.ts` | 11 chore calls, all `OK`; health 100 → 99.1–100 across 5 days; feed/water reserves topped to need |
+| `bun prompt_results/.../probes/probe-04-short-season-loop.seed1.ts` | re-run: no duplicate-chore rejection on day 9; probe's own pre-existing reason table lacks the new `_reserve_low` codes (`UNMAPPED_REASON`), so its health number is stale for comparison (left untouched) |
+| `bunx biome check --diagnostic-level=error <touched files>` | pass (only pre-existing warnings remain) |
+
+## Notes
+
+- `probes/probe-04` and the other audit probes were not edited; their recorded `.out` evidence is
+  kept as-is. Fresh evidence was added via `probe-08` and the new unit test file.
+- F4's cold-adjusted feed need now lives in `src/farmbench/engine/care-need.ts`; the tick's own
+  ration math (winter switchover, dry cows, pasture intake) still resolves the final per-tick
+  amount, so the credit covers the baseline cold/housing-adjusted day need.
+
+## Environment note
+
+`tests/unit/engine/observation-surface-farmer.test.ts` currently fails at module init with a
+pre-existing TDZ (`Cannot access 'WOOL_LB_PER_SHEEP_SHEARING' before initialization` in
+`animal-enterprises.ts`) when its import order is used. The failure reproduces with this report's
+support-file edits reverted and is unrelated to the readiness findings; the app path through
+`createRun` + `get_observation` works. The new regression test imports `facade.ts` first so it is
+not affected.

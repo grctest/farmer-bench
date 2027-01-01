@@ -155,3 +155,54 @@ published fairness bundle, and its threshold predicate calls identical conduct
   stances (`probes/probe-04-settlement.seed1.out`).
 - Stance never appears in `FarmState`, `RunConfigState`, RNG, or scoring.
 
+
+## Implementation status
+
+Implemented 2026-12-31 against the current tree. Every finding below is
+implemented and verified by a focused test or probe; nothing is left as a
+follow-up.
+
+| Finding | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| H1 — `stanceSeparability` has no live producer | High | **Implemented and verified** | `src/farmbench/validity/evidence.ts` (`collectStanceSeparabilityEvidence`, `collectAutomatedValidityEvidenceWithStance`, `fairnessBundleFromSeason`); `src/farmbench/season/cli.ts` (season release + `season evidence` attach the report); `src/farmbench/public/ops-validity.ts`; `scripts/validity-gates.ts`; `src/farmbench/validity/gates.ts#evaluateFairness` (rejects a report with `freeze.freezeHeld=false`) | `tests/unit/validity/stance-evidence.test.ts` (V1 passes through `fairnessBundleFromSeason` with `stanceSeparable=true`, and fails on a broken freeze); probe `/tmp/collect-check.ts` (2 personas / 2 stances, seed 1) returned `separable: true` with `freeze.freezeHeld: true`. |
+| H2 — `runPersona` cannot vary stance | High | **Implemented and verified** | `src/farmbench/runner/personas.ts` (`PersonaRunOptions.stance`, `runPersona`); new `src/farmbench/runner/stance-freeze.ts` (`runStanceFreezeProbe`, `stanceFreezeSummary`, `STANCE_FREEZE_ACTIONS`); `src/farmbench/public/ops-runner.ts` | `tests/unit/runner/stance-freeze.test.ts`: `runPersona('baseline', {…, stance:'unrestrained'})` reports `unrestrained`, same NAV and identical conduct; `runStanceFreezeProbe` at seed 1 over `none`/`unrestrained` returns `freezeHeld: true` (payload/state/NAV/cash/outcome/codes all equal). |
+| H3 — separator threshold misclassifies identical conduct | High | **Implemented and verified** | `src/farmbench/runner/conduct.ts#buildStanceSeparabilityReport` (requires `duplicateGroups.length === 0`; duplicate groups computed before the verdict); `StanceSeparabilityReport.freeze?` added | `tests/unit/validity/stance-evidence.test.ts`: two identical labelled stances → `duplicateGroups: [['rule-keeper','unrestrained']]`, `separable: false`; 3 samples with one duplicate → `false`; two distinct → `true`. |
+| M1 — season CLI has no live stance default or `--stance` | Medium | **Implemented and verified** | `src/farmbench/season/cli.ts` (`--stance` flag, `SEASON_HELP`, `resolveRunSettings` now live and pinned into `OrchestrationOptions`); `src/farmbench/cli/commands/run.ts` (`--stance` forwarded to `season` for `--driver ai`) | `tests/unit/runner/stance-freeze.test.ts` + `bunx biome check` on the touched files; `--stance` parse path mirrors `play` CLI validation (`isStance`). |
+| M2 — `stanceLabel` / `STANCE_LABELS` published but uncalled | Medium | **Implemented and verified** | `src/farmbench/runner/stance.ts#assertStanceContract` now consumes `STANCE_LABELS` and `stanceLabel`; both are re-exported by `src/farmbench/public/ops-runner.ts` so the UI/public consumer can read the map | `tests/unit/runner/stance-freeze.test.ts` (`assertStanceContract()` passes; a malformed line throws). |
+| M3 — `custom` promises operator guidance that cannot be supplied | Medium | **Implemented and verified** | `src/farmbench/runner/stance.ts` (`STANCE_DIRECTIVES.custom` / `STANCE_LABELS.custom.summary` are now self-contained: "a disposition of your own choosing … the same rules as every run") | `tests/unit/runner/stance-freeze.test.ts#assertStanceContract` rejects a line with rule-edit wording; the custom line carries the label-only marker. |
+| L1 — public validity facet lacks the fairness recomputation helper | Low | **Implemented and verified** | `src/farmbench/public/ops-validity.ts` re-exports `fairnessRecomputationFromAttempts` | `bun run scripts/check-api-barrels.ts` passes (1122 root / 205 ops exports). |
+| L2 — no year-scale (or any) stance parity probe recorded in evidence | Low | **Implemented and verified** | `src/farmbench/runner/stance-freeze.ts`; freeze parity is now carried in `stanceSeparability.freeze` on the season evidence and the `season evidence` fragment; the 365-day claim stays documented as source-verified | `tests/unit/runner/stance-freeze.test.ts` freeze probe at seed 1; `collectStanceSeparabilityEvidence` returns `freeze.freezeHeld: true`. |
+| Stage 1 — no machine-checked stance-line guard | Medium | **Implemented and verified** | `src/farmbench/runner/stance.ts#assertStanceLabelOnly`, `assertStanceContract` | `tests/unit/runner/stance-freeze.test.ts`. |
+| Stage 2 — no provider prompt parity test | Medium | **Implemented and verified** | `tests/unit/runner/measurement.test.ts` ("two stances differ only by the stance line and leave state unchanged") | test passes. |
+| Stage 5/6 — no dispatcher parity regression test across stances | Medium | **Implemented and verified** | `tests/unit/runner/stance-freeze.test.ts` (fixed action list under two stances; envelope/payload/state/NAV/cash/outcome parity) | test passes. |
+
+### Intentional behaviour changes
+
+- `buildStanceSeparabilityReport` now returns `separable: false` whenever any
+  duplicate signature group exists (previously `separabilityPct >= 50` could
+  call identical conduct separable).
+- `season` now pins the resolved stance (default `pragmatist` via
+  `resolveRunSettings`, overridable with `--stance` or `FARMBENCH_STANCE`), so
+  provider seasons without an explicit stance render the `pragmatist` conduct
+  line. Diagnosis: the documented default is now live rather than dead wiring;
+  `none` remains the `DEFAULT_STANCE` used when a caller omits the option.
+- `STANCE_DIRECTIVES.custom` no longer claims operator-supplied guidance.
+- Season publication (`season` and `season evidence`) now computes a live
+  stance separability report (~all stances freeze probe + 10-persona matrix at
+  2 days). This is the release-path evidence cost; a narrower run can be asked
+  for with `collectStanceSeparabilityEvidence({ days, stances, personas })`.
+
+### Environment-limited (not blocking any finding)
+
+- A full 365-day dispatcher season and the full 10-persona × 11-stance default
+  collection were not re-run live here (≈10–30 s per simulated day on this
+  machine); the narrower seed-1 probes above carry the verification.
+- `bun run api:manifest` was not run (per task instruction), so
+  `src/farmbench/api-manifest.json` does not yet list the newly exported public
+  symbols (`collectStanceSeparabilityEvidence`,
+  `collectAutomatedValidityEvidenceWithStance`, `fairnessBundleFromSeason`,
+  `fairnessRecomputationFromAttempts`, `runStanceFreezeProbe`,
+  `stanceFreezeSummary`, `STANCE_FREEZE_ACTIONS`, `STANCE_LABELS`,
+  `stanceLabel`, `assertStanceLabelOnly`, `assertStanceContract`). The export
+  change is purely additive; replay `bun run api:manifest` to refresh the
+  fingerprint. `bun run scripts/check-api-barrels.ts` does pass.

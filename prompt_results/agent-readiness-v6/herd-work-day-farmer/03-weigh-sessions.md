@@ -1,6 +1,9 @@
 # 03 — Weigh sessions (`manage_herd_work action=weigh`)
 
-**Stage status: Partially functional.** The weigh session is registered,
+**Post-remediation status (2026-12-31): Fully functional.** HWD-01, HWD-02 and
+HWD-07 are implemented and verified.
+
+**Pre-remediation snapshot (2026-12-29): Partially functional.** The weigh session is registered,
 reachable and mutates real state: it derives a seeded reading from the herd's
 own weight or the **species-specific** `DEFAULT_CULL_WEIGHT_KG`, writes
 `avgWeightKg` back to the herd and seeds `conditionScoreHistory`. No caller

@@ -17,7 +17,7 @@
       "crop_id": "corn",
       "maturity_offset_days": 5,
       "yield_potential_pct": 105,
-      "disease_resistance_pct": 45,
+      "disease_resistance_pct": 60,
       "seed_cost_premium_pct": 6,
       "provenance": { "source": "estimate", "confidence": "low" }
     },

@@ -1,8 +1,14 @@
 /** Acceptance regressions for the food-bank worker fixes (FB-01..FB-09). */
 import { describe, expect, test } from 'bun:test';
 import { loadCatalogBundle } from '../../../src/farmbench/catalog/loader.ts';
+import {
+  DAYS_PER_CROP_YEAR,
+  PHASES_PER_DAY,
+} from '../../../src/farmbench/core/calendar.ts';
+import { clockAtTick } from '../../../src/farmbench/engine/clock.ts';
 import { neighbourSaleBlock } from '../../../src/farmbench/engine/community.ts';
 import { validateRegisteredToolReference } from '../../../src/farmbench/engine/enabling-tool-integrity.ts';
+import { createRun } from '../../../src/farmbench/engine/facade.ts';
 import { communityComplaintsNight } from '../../../src/farmbench/engine/finance/lifecycle-night.ts';
 import { lotConsumptionBlock } from '../../../src/farmbench/engine/food-safety.ts';
 import {
@@ -18,6 +24,10 @@ import {
 } from '../../../src/farmbench/engine/scoring.ts';
 import { assertStateInvariants } from '../../../src/farmbench/engine/state/invariants.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
+import {
+  createSession,
+  invokeTool,
+} from '../../../src/farmbench/runner/dispatcher.ts';
 import { validateToolArgs } from '../../../src/farmbench/runner/tool-validation.ts';
 import {
   exportToolSchemas,
@@ -50,7 +60,7 @@ function dataOf(result: ToolInvocationResult): Record<string, unknown> {
     : {};
 }
 
-function invoke(
+function invokeRaw(
   name: string,
   state: FarmState,
   args: Record<string, unknown>,
@@ -58,6 +68,20 @@ function invoke(
   const tool = findTool(name);
   if (tool === undefined) throw new Error(`missing tool ${name}`);
   return tool.invoke(state, args, { seed: SEED });
+}
+
+function invoke(
+  name: string,
+  state: FarmState,
+  args: Record<string, unknown>,
+): ToolInvocationResult {
+  return invokeRaw(
+    name,
+    state,
+    name === 'donate' && args['actingAs'] === undefined
+      ? { ...args, actingAs: 'W-owner' }
+      : args,
+  );
 }
 
 /** A sound, unsellable-grade, traceable crop lot with zero carried value. */
@@ -98,11 +122,12 @@ describe('FB-01 - donation food-safety, traceability and soundness gate', () => 
     )?.standing;
     const result = donateSound(start);
     expect(result.code).toBe('OK');
-    expect(dataOf(result)['standingGain']).toBe(8);
+    // Product standing scales with the donated quantity (2 units -> 1 point).
+    expect(dataOf(result)['standingGain']).toBe(1);
     const after = result.state.neighbours?.find(
       (n) => n.id === foodBankId(start),
     )?.standing;
-    expect(after).toBe((before ?? 0) + 8);
+    expect(after).toBe((before ?? 0) + 1);
     expect(result.state.finance.cashCents).toBe(start.finance.cashCents);
     expect(result.state.inventory[0]?.quantity).toBe(8);
     expect(
@@ -157,6 +182,19 @@ describe('FB-01 - donation food-safety, traceability and soundness gate', () => 
     const result = donateSound(state);
     expect(result.code).toBe('TRACEABILITY_INCOMPLETE');
     expect(result.state).toBe(state);
+  });
+
+  test('negative: a product label that does not match the resolved lot is refused', () => {
+    const start = withSoundLot(base());
+    const result = invoke('donate', start, {
+      neighbourId: foodBankId(start),
+      product: 'honey_extracted',
+      lotId: 'L-FB-SOUND',
+      quantity: 1,
+    });
+    expect(result.code).toBe('VALIDATION_ERROR');
+    expect(result.state).toBe(start);
+    expect(dataOf(result)['lotProductId']).toBe('corn');
   });
 
   test('negative: a condemned lot is refused with an enabling tool', () => {
@@ -259,11 +297,9 @@ describe('FB-04 - durable donation record and replay guard', () => {
     expect((dataOf(report)['donations'] as readonly unknown[]).length).toBe(1);
     const nextYear: FarmState = {
       ...donated.state,
-      clock: {
-        ...donated.state.clock,
-        yearIndex: donated.state.clock.yearIndex + 1,
-        day: 1,
-      },
+      clock: clockAtTick(
+        donated.state.clock.ticks + DAYS_PER_CROP_YEAR * PHASES_PER_DAY,
+      ),
     };
     const after = invoke('get_community', nextYear, {});
     expect((dataOf(after)['donations'] as readonly unknown[]).length).toBe(1);
@@ -372,6 +408,14 @@ describe('FB-06 - counterparty-kind and delegation authority gate', () => {
     const unauthorized = donateSound(start, { actingAs: 'W-not-employed' });
     expect(unauthorized.code).toBe('NO_AUTHORITY');
     expect(unauthorized.state).toBe(start);
+
+    const omitted = invokeRaw('donate', start, {
+      neighbourId: foodBankId(start),
+      product: 'corn',
+      quantity: 1,
+    });
+    expect(omitted.code).toBe('NO_AUTHORITY');
+    expect(omitted.state).toBe(start);
   });
 });
 
@@ -484,4 +528,55 @@ describe('FB-09 - neighbour sale safety gate covers ordinary products', () => {
       lotConsumptionBlock(untraceable, base().clock, { seed: SEED })?.code,
     ).toBe('TRACEABILITY_INCOMPLETE');
   });
+});
+
+describe('FB-10 - held-lot refusals stay domain rejections at the dispatcher seam', () => {
+  test('held-lot donate and sell_direct return RESIDUE_HOLD_ACTIVE, not HARNESS_ERROR', async () => {
+    const run = await createRun({ seed: SEED });
+    const session = createSession(run);
+    const state = session.run.state;
+    const heldLot = {
+      id: 'L-FB-HELD',
+      productId: 'corn',
+      quantity: 10,
+      unit: 'bu',
+      valueCents: 0,
+      grade: 'Sample',
+      origin: { herdId: 'H-FB-TRACE', day: 1, yearIndex: 0 },
+      lotHoldUntilTick: state.clock.ticks + 10,
+    };
+    (session.run as { state: FarmState }).state = {
+      ...state,
+      inventory: [heldLot],
+    };
+    const donate = await invokeTool(session, 'donate', {
+      neighbourId: foodBankId(state),
+      product: 'corn',
+      quantity: 1,
+      actingAs: 'W-owner',
+    });
+    expect(donate.status).toBe('rejected');
+    expect(donate.code).toBe('RESIDUE_HOLD_ACTIVE');
+    expect(
+      validateRegisteredToolReference(
+        String(
+          dataOf(donate as unknown as ToolInvocationResult)['enablingTool'],
+        ),
+      ).ok,
+    ).toBe(true);
+
+    const sale = await invokeTool(session, 'sell_direct', {
+      channel: 'direct_csa',
+      crop: 'corn',
+      lotId: 'L-FB-HELD',
+      quantity: 1,
+    });
+    expect(sale.status).toBe('rejected');
+    expect(sale.code).toBe('RESIDUE_HOLD_ACTIVE');
+    expect(
+      validateRegisteredToolReference(
+        String(dataOf(sale as unknown as ToolInvocationResult)['enablingTool']),
+      ).ok,
+    ).toBe(true);
+  }, 120_000);
 });

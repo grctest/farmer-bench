@@ -203,3 +203,131 @@ counts from it.
   (`probe-04`: 10 mm applied → 7 mm effective at factor 0.7) and the
   remote-sensing ecosystem uncertainty floor.
 
+---
+
+# Implementation status
+
+Implemented and verified 2026-12-31 against the current tree.
+
+## F1 — Medium — Implemented and verified (current tree already carried the fix)
+
+- **Status.** Implemented and verified. When this implementation pass started,
+  `src/farmbench/tools/registry/imagery.ts#apply_imagery_prescription` already
+  spread the engine payload (`data: { orderId, ...(result.data ?? {}) }`), and
+  `tests/unit/engine/imagery.test.ts` already covered the dispatcher refusal.
+  This pass confirmed the current behavior with fresh seed-1 evidence.
+- **Files/symbols.** `src/farmbench/tools/registry/imagery.ts#imageryToolEntries`
+  (`apply_imagery_prescription` wrapper).
+- **Evidence.** `probes/probe-08-post-fix.seed1.out` (F1) returns
+  `PRECONDITION_FAILED` with `data.reason` and
+  `data.enablingTool: 'order_imagery'`. Targeted test:
+  `tests/unit/engine/imagery.test.ts > a stale prescription refusal forwards
+  the enabling tool`; `bun test tests/unit/engine/imagery.test.ts` (17 pass).
+
+## F2 — Low — Implemented and verified
+
+- **Status.** Implemented and verified.
+- **Files/symbols.** `src/farmbench/engine/imagery.ts#orderImagery` — the RNG
+  phase coordinate now addresses `fieldId:productId:orderSequence` instead of
+  only `fieldId`; the monotonic per-order sequence is computed before the three
+  normal draws.
+- **Intentional behavior change.** Two paid orders for the same product on the
+  same field in the same phase now draw independent values (still deterministic
+  for the same initial state and seed). First-order readings and all freshness
+  dates are unchanged in meaning but their noise draws change because the
+  stream address changed.
+- **Evidence.** New regression test:
+  `tests/unit/engine/imagery.test.ts > sequential same-phase orders draw
+  independent readings`; probe-05 post-fix shows three distinct sequential
+  readings and probe-08 F2 (`different: true`).
+
+## F3 — Low — Verified reachable (not a defect)
+
+- **Status.** Verified reachable; no code change required.
+- **Finding correction.** The audit's `probe-04` stripped F-001 to
+  `zones: []`/`managementZones: []`, which the dispatcher rejects as an invalid
+  zone array. That does not prove the branch is unreachable: fields created by
+  a land auction
+  (`src/farmbench/tools/registry/land-auctions.ts#fieldForParcel`) have
+  neither `zones` nor `managementZones`, and
+  `src/farmbench/engine/state/invariants-advanced-systems.ts#assertRealismContracts`
+  only validates `field.zones` when it is defined. Such a valid state reaches
+  `NO_MANAGEMENT_ZONES` through the public dispatcher and returns the
+  `soil_test` precision-grid enabling payload (which creates
+  `managementZones` on success).
+- **Evidence.** New regression test:
+  `tests/unit/engine/imagery.test.ts > the dispatcher reaches
+  NO_MANAGEMENT_ZONES on a zoneless field`; probe-08 F3 returns
+  `NO_MANAGEMENT_ZONES` with `enablingTool: 'soil_test'` and
+  `args: { samplingMode: 'precision_grid' }` on an invariant-valid state.
+
+## F4 — Low — Implemented and verified
+
+- **Status.** Implemented and verified.
+- **Files/symbols.** `src/farmbench/engine/imagery.ts#imageryExpiry` — when
+  `validUntilYearIndex` is absent and `validUntilDay < orderedDay`, the expiry
+  year is inferred as `orderedYearIndex + 1`.
+- **Evidence.** New regression test:
+  `tests/unit/engine/imagery.test.ts > a legacy wrapped expiry resolves into
+  the next crop year`; probe-02 post-fix reports
+  `legacyWrappedNoYearField_expiry: {yearIndex: 1, day: 10}` and
+  `legacyWrapped_freshAtDay361: true`; probe-08 F4 agrees.
+
+## F5 — Low — Implemented and verified
+
+- **Status.** Implemented and verified.
+- **Files/symbols.**
+  - `src/farmbench/engine/imagery.ts#orderImagery` and
+    `#applyImageryPrescription` now return
+    `{ enablingTool: 'borrow_operating_line', requiredCents, cashCents }` on
+    `INSUFFICIENT_FUNDS`.
+  - `src/farmbench/tools/registry/imagery.ts#imageryToolEntries` — the
+    `order_imagery` wrapper now spreads `result.data` on rejection, so the
+    enabling payload survives the public surface; the tool description states
+    that the farm weather station reduces imagery noise and other sensors do
+    not.
+  - `lat.md/crops.md#Precision imagery and decision support` documents the
+    weather-station-only imagery noise path and the borrowing enabling tool.
+- **Evidence.** New regression test:
+  `tests/unit/engine/imagery.test.ts > insufficient funds returns the enabling
+  borrowing tool on both paths` (public code `INSUFFICIENT_CASH`, raw handler
+  code `INSUFFICIENT_FUNDS`); probe-08 F5.
+
+## F6 — Low — Implemented and verified
+
+- **Status.** Implemented and verified for the seed-1 scenario; the full
+  365-day reference artifact was not regenerated (see verification scope).
+- **Files/symbols.**
+  - `src/farmbench/runner/scripted.ts#SalesMechanicScenario`,
+    `#SALES_MECHANIC_SCENARIOS` and
+    `#SALES_MECHANIC_SPECS.imagery_freshness_lifecycle` add a scripted
+    freshness lifecycle: order day 1, wake to day 13 (`get_imagery_status`),
+    wake to day 15 (`apply_imagery_prescription` OK), `advance_one_day` to day
+    16 (`apply_imagery_prescription` → `PRECONDITION_FAILED`).
+  - `docs/reference/scripted-year-baseline.json` gains the matching
+    `mechanicScenarios` row and `mechanicBands` entry (only the new scenario
+    was run; existing year/attempt/lens hashes were not regenerated).
+- **Evidence.** `runSalesMechanicScenario('imagery_freshness_lifecycle', '1')`
+  produced the committed `toolCodes` sequence
+  `OK, OK, OK, OK, OK, OK, PRECONDITION_FAILED`; probe-08 F6 reads the
+  committed scenario from the artifact. The existing `bun run reference:year`
+  full-year regeneration was intentionally not run (environment-limited).
+
+## F7 — Low — Implemented and verified (current tree already carried the fix)
+
+- **Status.** Implemented and verified. `get_imagery_status` in the current
+  tree computes `const alerts = imageryAlerts(state).filter(...)` once and
+  derives `stale`/`expiringSoon` from it.
+- **Files/symbols.** `src/farmbench/tools/registry/imagery.ts#imageryToolEntries`
+  (`get_imagery_status`).
+- **Evidence.** Source inspection plus `get_imagery_status` calls in
+  probe-08 / existing unit tests.
+
+## Artifact / comparability note
+
+`docs/reference/scripted-year-baseline.json` changed only by appending the new
+imagery scenario and its band. Existing attempts, other mechanic scenarios and
+lens counterfactuals were not regenerated, so their hashes remain comparable;
+the full-year reference check was not run in this environment.
+
+

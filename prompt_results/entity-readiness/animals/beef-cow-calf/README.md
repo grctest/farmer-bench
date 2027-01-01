@@ -6,10 +6,25 @@ Static audit of the `beef_cow_calf` ("Beef cow-calf") animal for
 
 ## Verdict
 
-**Partially functional** — the cow-calf loop is wired end to end at source level
-(catalog → purchase → ration → breeding/gestation → calving → disease/withdrawal
-→ weaning → culling → sale → manure → settlement), but several advertised
-mechanics are not consequential and the runtime path was not re-probed.
+**Fully functional** — all 10 findings from the 2026-12-28 audit are now
+implemented and verified with targeted regression tests (see
+[findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-30)
+and [verification.md](verification.md)). The cow-calf loop is enforced end to
+end at source and regression level: catalog → purchase (age recorded) → ration →
+breeding/gestation → calving (assisted kit consequential) → disease/withdrawal →
+weaning → culling (including `aged_cow`) → sale → manure (housing capture
+share) → settlement.
+
+Verification limit: no fixed-seed 365-day dispatcher runtime probe or
+profitability result was produced in this pass; the economic result remains
+unprobed and no profitability claim is made. That is a verification limit, not
+an open source defect.
+
+### Original audit summary (2026-12-28, retained)
+
+Static audit of the `beef_cow_calf` ("Beef cow-calf") animal for
+`prompts/plan-prompt/animals-03-beef-cow-calf.md`, re-derived from the current
+`src/` and `lat.md/` trees on 2026-12-28.
 
 - Technical support: **source-verified** for the core loop; 10 open findings
   (1 High, 6 Medium, 3 Low); 0 anchor files/symbols missing.
@@ -17,8 +32,9 @@ mechanics are not consequential and the runtime path was not re-probed.
   no seed/ruleset/opening scenario was assembled. No profitability claim is made
   from the opening scenario or reference artifacts.
 
-Evidence class: this pass is **source-verified only**; `runtime-probed` is
-absent and `committed-artifact` is used only to note that committed tests exist.
+Evidence class of the original pass: **source-verified only**; `runtime-probed`
+is absent and `committed-artifact` is used only to note that committed tests
+exist. The implementation pass added targeted regression tests on 2026-12-30.
 
 ## Findings at a glance
 

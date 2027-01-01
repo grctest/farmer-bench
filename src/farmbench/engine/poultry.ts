@@ -9,9 +9,12 @@ import { bernoulli, uniform } from '../core/rng.ts';
 import type { SimClock } from './clock.ts';
 import { checkHousingCapacity, housingOccupancy } from './housing.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
-import { HERD_HOUSING_CAPS } from './livestock-constants.ts';
+import {
+  BROILER_LATE_SALE_AFTER_DAYS,
+  HERD_HOUSING_CAPS,
+} from './livestock-constants.ts';
 import { SPECIES_GROWTH_CURVES, weightAtAgeKg } from './livestock-growth.ts';
-import { BROILER_LATE_SALE_AFTER_DAYS } from './livestock-sale-gate.ts';
+import { certificateForHerd } from './livestock-movements.ts';
 import type {
   FarmState,
   HerdState,
@@ -46,6 +49,20 @@ export const LAY_LIGHT_COST_CENTS_PER_CHANGE = 250;
 export const LAY_LIGHT_CENTS_PER_HOUR_ABOVE_BASE = 50;
 export const LAY_MOLT_RECOMMENDED_AGE_DAYS = 300;
 export const MOLT_COST_CENTS = 2_500;
+/** Per-head forced-molt charge; the flat floor keeps small flocks honest. */
+export const MOLT_COST_CENTS_PER_HEAD = 15;
+/**
+ * Mature days a recovered molt restarts the layer age curve to, giving the
+ * flock a fresh persistency peak (~0.95) instead of decaying from the
+ * original placement stamp.
+ */
+export const MOLT_RESET_MATURE_DAYS = 100;
+/**
+ * Output dock for a layer flock that never opted into the registered poultry
+ * program (no lighting, shell or lifecycle tracking). The registered seam is
+ * therefore never economically dominated by the untracked fallback.
+ */
+export const UNREGISTERED_LAYER_YIELD_MULTIPLIER = 0.75;
 
 /**
  * Wave 2a floor-egg band. Percentages are shares of the floor-egg accrual on a
@@ -80,6 +97,7 @@ export type PoultryResult =
         readonly batchesPlanned?: number;
         readonly batchesUpdated?: number;
         readonly expectedPlacementDays?: readonly number[];
+        readonly notStartedLayingUntilDays?: readonly number[];
         readonly registered?: boolean;
       };
       readonly enablingTool?: string;
@@ -167,6 +185,14 @@ function dateFromOrdinal(ordinal: number): {
   };
 }
 
+/** Day-of-year reached `offset` days after the supplied clock. */
+function calendarDayAfter(
+  clock: { readonly yearIndex: number; readonly day: number },
+  offset: number,
+): number {
+  return dateFromOrdinal(clock.yearIndex * 365 + clock.day + offset).day;
+}
+
 /** Opts a layer or broiler herd into the lifecycle domain. */
 export function registerPoultryCycle(
   state: FarmState,
@@ -230,10 +256,47 @@ export function registerPoultryCycle(
 export function poultryRegistration(herd: HerdState): {
   readonly registered: boolean;
   readonly enablingTool?: string;
+  readonly action?: string;
 } {
   return herd.poultryCycle === undefined
-    ? { registered: false, enablingTool: 'manage_poultry action=register' }
+    ? {
+        registered: false,
+        enablingTool: 'manage_poultry',
+        action: 'register',
+      }
     : { registered: true };
+}
+
+/**
+ * Seeds the poultry lifecycle on acquisition so a bought layer or broiler herd
+ * enters photoperiod, age and molt mechanics without a separate registration
+ * step. A restock of an already-registered layer adds the new point-of-lay
+ * head to the active laying batch so the extra birds actually lay.
+ */
+export function ensurePoultryCycleForPurchase(
+  state: FarmState,
+  herdId: string,
+  purchasedHead: number,
+): FarmState {
+  const herd = herdById(state, herdId);
+  if (herd === undefined) return state;
+  if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') return state;
+  if (herd.poultryCycle === undefined) {
+    const registered = registerPoultryCycle(state, herdId);
+    return registered.ok ? registered.state : state;
+  }
+  if (herd.speciesId !== 'layer' || purchasedHead <= 0) return state;
+  const cycle = herd.poultryCycle;
+  const layingIndex = cycle.batches.findIndex(
+    (batch) => batch.phase === 'laying',
+  );
+  if (layingIndex < 0) return state;
+  const batches = cycle.batches.map((batch, index) =>
+    index === layingIndex
+      ? { ...batch, birdCount: batch.birdCount + purchasedHead }
+      : batch,
+  );
+  return withCycle(state, herdId, { ...cycle, batches });
 }
 
 /** A batch that still occupies the incubator/rearing pipeline. */
@@ -400,7 +463,16 @@ export function setIncubatorEggs(
       id: batches[0]?.id ?? '',
       costCents,
       batchesPlanned: batches.length,
-      expectedPlacementDays: batches.map(() => clock.day + INCUBATION_DAYS),
+      // The incubation clock: this is the hatch day, not the day the birds
+      // enter housing or begin to lay.
+      expectedPlacementDays: batches.map(() =>
+        calendarDayAfter(clock, INCUBATION_DAYS),
+      ),
+      // A hatched chick must be placed and then rear for the full pullet
+      // window before it contributes eggs.
+      notStartedLayingUntilDays: batches.map(() =>
+        calendarDayAfter(clock, INCUBATION_DAYS + PULLET_REARING_DAYS),
+      ),
     },
   };
 }
@@ -552,11 +624,19 @@ export function placeChicks(
     poultryCycle: { ...cycle, batches },
     ...(herd.speciesId === 'broiler'
       ? {
-          daysSinceBirth: Math.max(herd.daysSinceBirth ?? 0, 0),
+          // An emptied flock starts a fresh batch: the previous age, weight and
+          // observed feed-conversion accumulation must not leak into day-zero
+          // chicks. With live birds still present, keep the oldest cohort age
+          // and head-weight the new chicks into the aggregate weight.
+          daysSinceBirth:
+            herd.head === 0 ? 0 : Math.max(herd.daysSinceBirth ?? 0, 0),
           avgWeightKg:
-            (Math.max(0, existingWeightKg) * herd.head +
-              weightAtAgeKg(herd.speciesId, 0) * batch.hatched) /
-            Math.max(1, placedHead),
+            herd.head === 0
+              ? weightAtAgeKg(herd.speciesId, 0)
+              : (Math.max(0, existingWeightKg) * herd.head +
+                  weightAtAgeKg(herd.speciesId, 0) * batch.hatched) /
+                Math.max(1, placedHead),
+          ...(herd.head === 0 ? { batchFeedKg: 0, batchGainKg: 0 } : {}),
         }
       : {}),
   };
@@ -677,7 +757,11 @@ export function startForcedMolt(
     }
   }
   if (target === undefined) return { ok: false, state, code: 'NOT_READY' };
-  if (state.finance.cashCents < MOLT_COST_CENTS) {
+  const moltCostCents = Math.max(
+    MOLT_COST_CENTS,
+    Math.max(0, Math.floor(target.birdCount)) * MOLT_COST_CENTS_PER_HEAD,
+  );
+  if (state.finance.cashCents < moltCostCents) {
     return { ok: false, state, code: 'INSUFFICIENT_FUNDS' };
   }
   const stamped: PoultryBatchState = {
@@ -689,7 +773,7 @@ export function startForcedMolt(
   const batches = cycle.batches.map((batch) =>
     batch.id === stamped.id ? stamped : batch,
   );
-  const paid = pay(state, clock, MOLT_COST_CENTS, `Forced molt: ${herdId}`);
+  const paid = pay(state, clock, moltCostCents, `Forced molt: ${herdId}`);
   return {
     ok: true,
     state: withCycle(paid, herdId, {
@@ -697,7 +781,7 @@ export function startForcedMolt(
       batches,
       moltCount: cycle.moltCount + 1,
     }),
-    data: { id: stamped.id, costCents: MOLT_COST_CENTS, batchesUpdated: 1 },
+    data: { id: stamped.id, costCents: moltCostCents, batchesUpdated: 1 },
   };
 }
 
@@ -728,11 +812,11 @@ export function layerLayMultiplier(
 }
 
 /**
- * Age factor on the published layer curve: production ramps after onset of
- * lay and tapers late in the cycle. Derived from the batch placement stamp
- * and the live clock; batches without either use the mature baseline.
+ * Age in days since placement for one batch, or null when the clock or the
+ * placement stamp is missing. Exposed so read surfaces can publish the same
+ * clock-derived age the nightly multiplier uses.
  */
-function batchAgeDays(
+export function layerBatchAgeDays(
   batch: PoultryBatchState,
   clock?: { readonly yearIndex: number; readonly day: number },
 ): number | null {
@@ -750,11 +834,16 @@ function batchAgeDays(
   );
 }
 
-function layerAgeFactor(
+/**
+ * Age factor on the published layer curve: production ramps after onset of
+ * lay and tapers late in the cycle. Derived from the batch placement stamp
+ * and the live clock; batches without either use the mature baseline.
+ */
+export function layerAgeFactor(
   batch: PoultryBatchState,
   clock?: { readonly yearIndex: number; readonly day: number },
 ): number {
-  const ageDays = batchAgeDays(batch, clock);
+  const ageDays = layerBatchAgeDays(batch, clock);
   if (ageDays === null) return 1;
   if (ageDays < PULLET_REARING_DAYS) return 0;
   const matureDays = ageDays - PULLET_REARING_DAYS;
@@ -771,7 +860,10 @@ export function nextLayerShellQualityPct(
 ): number {
   const health = Math.max(0, Math.min(100, healthPct));
   const feed = Math.max(0, Math.min(1, feedSufficiency));
-  const target = Math.max(60, Math.min(100, 70 + 0.25 * health + 10 * feed));
+  // Healthy, well-fed hens hold 100 (65 + 25 + 10); a flock that bottoms out
+  // on health still falls to 75 even on full feed, so the <80 B-grade band is
+  // reachable inside one season without a forced molt.
+  const target = Math.max(60, Math.min(100, 65 + 0.25 * health + 10 * feed));
   const current = Math.max(60, Math.min(100, currentPct));
   return Math.round((0.9 * current + 0.1 * target) * 10) / 10;
 }
@@ -942,9 +1034,25 @@ export function advanceLayerProgramNight(
         clock.yearIndex * 365 + clock.day - moltOrdinal >= MOLT_RECOVERY_DAYS
       ) {
         changed = true;
+        // A completed molt restarts the pullet age curve so the advertised
+        // second lay cycle is real. Never push a younger flock back down it.
+        const nowOrdinal = clock.yearIndex * 365 + clock.day;
+        const currentAge =
+          layerBatchAgeDays(batch, clock) ?? PULLET_REARING_DAYS;
+        const currentMature = Math.max(0, currentAge - PULLET_REARING_DAYS);
+        const resetMature = Math.min(currentMature, MOLT_RESET_MATURE_DAYS);
+        const targetAgeDays = PULLET_REARING_DAYS + resetMature;
+        const resetPlacement = dateFromOrdinal(nowOrdinal - targetAgeDays);
+        const ageOffsetDays = Math.max(
+          0,
+          targetAgeDays - Math.min(targetAgeDays, Math.max(0, nowOrdinal - 1)),
+        );
         const nextBatch = {
           ...batch,
           shellQualityPct: Math.min(100, (batch.shellQualityPct ?? 96) + 4),
+          placementYearIndex: resetPlacement.yearIndex,
+          placementDay: resetPlacement.day,
+          ageOffsetDays,
         } as PoultryBatchState & { moltDay?: number; moltYearIndex?: number };
         delete nextBatch.moltDay;
         delete nextBatch.moltYearIndex;
@@ -1004,6 +1112,21 @@ export function poultryAlerts(state: FarmState): readonly {
     enablingTool?: string;
   }[] = [];
   for (const herd of state.livestock) {
+    if (
+      (herd.speciesId === 'layer' || herd.speciesId === 'broiler') &&
+      certificateForHerd(
+        herd,
+        state.clock.yearIndex * 365 + state.clock.day,
+      ) === null
+    ) {
+      alerts.push({
+        id: `poultry:certificate:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} has movements on file but no movement certificate: issue one with manage_livestock action:movement before any egg, bird or carcass sale`,
+        severity: 'medium',
+        enablingTool: 'manage_livestock action=movement',
+      });
+    }
     if (
       herd.poultryCycle !== undefined &&
       !state.housings?.some((item) => item.id === herd.housingId)
@@ -1129,13 +1252,14 @@ export function poultryFlockObservation(
       ? laying.moltDay !== undefined
         ? null
         : (() => {
-            const age = batchAgeDays(laying, clock);
+            const age = layerBatchAgeDays(laying, clock);
             return age === null
               ? null
               : Math.max(0, LAY_MOLT_RECOMMENDED_AGE_DAYS - age);
           })()
       : (() => {
-          const age = active === undefined ? null : batchAgeDays(active, clock);
+          const age =
+            active === undefined ? null : layerBatchAgeDays(active, clock);
           return age === null
             ? null
             : Math.max(
@@ -1171,6 +1295,7 @@ export function poultryNextActions(state: FarmState): readonly {
   readonly message: string;
   readonly severity: 'low' | 'medium' | 'high';
   readonly enablingTool: string;
+  readonly action?: string;
 }[] {
   const actions: {
     id: string;
@@ -1178,19 +1303,35 @@ export function poultryNextActions(state: FarmState): readonly {
     message: string;
     severity: 'low' | 'medium' | 'high';
     enablingTool: string;
+    action?: string;
   }[] = [];
   const eggsInStore = state.inventory.some(
     (lot) => lot.productId === 'eggs' && lot.quantity > 0,
   );
   for (const herd of state.livestock) {
     if (herd.speciesId !== 'layer' && herd.speciesId !== 'broiler') continue;
+    if (
+      certificateForHerd(
+        herd,
+        state.clock.yearIndex * 365 + state.clock.day,
+      ) === null
+    ) {
+      actions.push({
+        id: `poultry:next:movement:${herd.id}`,
+        kind: 'event',
+        message: `${herd.id} has movements on file but no movement certificate: issue one before selling eggs, birds or carcasses`,
+        severity: 'medium',
+        enablingTool: 'manage_livestock action=movement',
+      });
+    }
     if (herd.poultryCycle === undefined) {
       actions.push({
         id: `poultry:next:register:${herd.id}`,
         kind: 'event',
         message: `${herd.id} has no poultry lifecycle: register to unlock incubation and layer programs`,
         severity: 'low',
-        enablingTool: 'manage_poultry action=register',
+        enablingTool: 'manage_poultry',
+        action: 'register',
       });
       continue;
     }
@@ -1205,7 +1346,8 @@ export function poultryNextActions(state: FarmState): readonly {
           kind: 'event',
           message: `${batch.id} chicks need placement into housing`,
           severity: 'medium',
-          enablingTool: 'manage_poultry action=place',
+          enablingTool: 'manage_poultry',
+          action: 'place',
         });
       }
       if (
@@ -1217,7 +1359,8 @@ export function poultryNextActions(state: FarmState): readonly {
           kind: 'event',
           message: `${herd.id} light is below ${STIMULATORY_LIGHT_HOURS}h: raise photoperiod`,
           severity: 'low',
-          enablingTool: 'manage_poultry action=light',
+          enablingTool: 'manage_poultry',
+          action: 'light',
         });
       }
     }
@@ -1254,7 +1397,7 @@ export function poultryNextActions(state: FarmState): readonly {
         kind: 'event',
         message: `Egg inventory is ready to sell from ${herd.id}`,
         severity: 'low',
-        enablingTool: 'manage_livestock action=sell',
+        enablingTool: 'sell_product product=eggs',
       });
     }
   }

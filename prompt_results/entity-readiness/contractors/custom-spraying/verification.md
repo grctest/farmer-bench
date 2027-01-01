@@ -106,3 +106,36 @@ Additional symbols verified by reading (not all in the prompt's anchor list): `c
 ## Guards not runtime-probed
 
 The following paths were proven only by source reading and must be re-checked with a fixed-seed public dispatcher probe if one is later authorised: peak-week `CONTRACTOR_UNAVAILABLE`; productless `ENABLING_TOOL_REQUIRED`; booked-window no-rig failure (F0); `spray_field` PHI/REI/pollinator/drift blocks; 25% cancellation and −3; +2 settlement; cross-year booking settlement; quote/rate divergence (F2).
+
+---
+
+## Implementation verification (2026-12-31)
+
+The 2026-12-28 source-only audit above is retained verbatim. The following commands were run after implementing the findings.
+
+### Targeted tests (all run individually or as named pairs)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-custom-spraying.test.ts` | 20 pass, 0 fail (includes CS-01..CS-10 plus new F0/F1/F3/F4/F8/F9/F10/F11/F5-F6 regressions) |
+| `bun test tests/unit/entity-readiness/contractors-custom-tillage.test.ts` | 29 pass, 0 fail (CT-06 schema still requires service/field alternatives) |
+| `bun test tests/unit/tools/work-order-label-zones.test.ts tests/unit/engine/wind-drift-readiness.test.ts` | 22 pass, 0 fail |
+| `bun test tests/unit/engine/contractor-forfeiture.test.ts tests/unit/engine/contractor-notice-text.test.ts` | 16 pass, 0 fail |
+| `bun test tests/unit/tools/wave6-tool-contract-parity.test.ts` | 5 pass, 0 fail (immediate contractor spray parity retained) |
+| `bun test tests/unit/entity-readiness/equipment-self-propelled-sprayer.test.ts` | 16 pass, 1 pre-existing fail: `FB-SP-03` looks up catalog product `glyphosate`, which is absent from `src/farmbench/catalog/data/products/crop_protection.json` (`UNKNOWN_ID`; unrelated to these edits) |
+| `bun test tests/unit/tools/v6-label-compliant-applicator.test.ts tests/unit/entity-readiness/workers-spray-hand.test.ts` | 42 pass, 1 pre-existing fail: `SH-04` expects `enablingTool: manage_workforce` from `activateOperationWorkOrder`'s specialty gate, unrelated to the files changed here |
+
+### Static checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check <touched files>` | No errors; pre-existing warnings only (including a pre-existing formatter diagnostic in `observe-views.ts` around line 3064 that was not introduced by this change) |
+| `bun run types` | Terminated after 240s without output; environment-limited |
+| `bun run scripts/check-lat-coverage.ts` | exit 0 (no diagnostics for `lat.md/scheduler.md`) |
+| `bunx lat check` | exit 1 with 283 pre-existing diagnostics across the tree; none in `lat.md/scheduler.md` |
+
+### Runtime probes (in-process, single seed)
+
+- `probes/f0-no-rig-spray.ts` (no owned sprayer, booked spraying window, `spray_field` with booking id): `spray OK` with a completed bound order, then `settleDueContractorBookings` posted `CONTRACTOR_BOOKING_SETTLED` (no forfeiture).
+- `probes/f1-immediate-gate.ts` (planted stand, no scouting record): both immediate `hire_contractor service:spraying` and `spray_field` returned `ENABLING_TOOL_REQUIRED` / `SCOUT_REQUIRED`.
+- `probes/f11-next-available-week.ts` (crew-day marker): week 0 had 1 free crew-day vs 4 required, and `nextAvailableWeek` returned week 1.

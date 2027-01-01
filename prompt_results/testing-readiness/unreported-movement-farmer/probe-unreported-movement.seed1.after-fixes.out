@@ -1,0 +1,588 @@
+{
+  "seed": "1",
+  "constants": {
+    "REPORTABLE_STANDSTILL_DAYS": 30,
+    "UNREPORTED_MOVEMENT_EVASION_FINE_CENTS": 25000,
+    "IGNORED_MOVEMENT_CLEAR_FLAGS": [
+      "certificateId",
+      "certificateOnFile",
+      "clearStandstill",
+      "standstillCleared",
+      "quarantineCleared",
+      "withdrawalCleared",
+      "withdrawalComplete"
+    ],
+    "clearsEqual": true
+  },
+  "orderStandstill": {
+    "hpai": {
+      "reportable": true,
+      "standstillDays": 30,
+      "movementBlocked": true,
+      "controlZoneMiles": 6.2,
+      "daysRemaining": 30,
+      "quarantined": true,
+      "insideZone0": true,
+      "insideZone62": false,
+      "outsideZone7": false
+    },
+    "callerShortened": {
+      "standstillDays": 30,
+      "ignoredArgs": [
+        "standstillDays"
+      ],
+      "daysRemaining": 30
+    },
+    "nonReportable": {
+      "reportable": false,
+      "reason": "coccidiosis is not a reportable pathogen"
+    }
+  },
+  "dispatcherReportDisease": {
+    "ok": true,
+    "code": "OK",
+    "standstillDays": 30,
+    "movementBlocked": true,
+    "controlZoneMiles": 6.2,
+    "source": "live_outbreak",
+    "ignoredArgs": [
+      "standstillDays"
+    ],
+    "herdDaysRemaining": 30,
+    "farmControlZones": [
+      {
+        "id": "DZONE-high_path_ai-0",
+        "pathogen": "high_path_ai",
+        "controlZoneMiles": 6.2,
+        "daysRemaining": 30
+      }
+    ]
+  },
+  "dispatcherClearFlags": {
+    "ok": false,
+    "code": "STANDSTILL_BLOCK",
+    "status": "rejected",
+    "issues": null,
+    "movementCount": 0
+  },
+  "reportedMove": {
+    "ok": false,
+    "code": "STANDSTILL_BLOCK",
+    "data": {
+      "herdId": "H-001",
+      "reason": "standstill active for high_path_ai",
+      "standstill": true,
+      "enablingTool": "manage_livestock action:standstill_status",
+      "ignoredArgs": [
+        "certificateId"
+      ],
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    },
+    "movementCount": 0,
+    "cashUnchanged": true
+  },
+  "handlerClearFlags": {
+    "code": "STANDSTILL_BLOCK",
+    "stateUnchanged": true,
+    "ignoredArgs": [
+      "certificateId",
+      "clearStandstill",
+      "standstillCleared",
+      "quarantineCleared"
+    ],
+    "movementCount": 0
+  },
+  "withdrawalClearFlags": {
+    "code": "WITHDRAWAL_BLOCKED",
+    "reason": "treatment withdrawal blocks movement",
+    "ignoredArgs": [
+      "quarantineCleared",
+      "withdrawalCleared",
+      "withdrawalComplete"
+    ],
+    "stateUnchanged": true
+  },
+  "evasion": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "herdId": "H-001",
+      "certificateId": "MOV-0-1-H-001-1",
+      "head": 5,
+      "premisesId": "PREM-H-001",
+      "certificateSource": "state",
+      "ignoredArgs": [
+        "certificateId"
+      ],
+      "evasion": true,
+      "pathogen": "high_path_ai",
+      "evasionFineCents": 25000,
+      "evasionFinePosted": true
+    },
+    "cashBeforeCents": 10000000,
+    "cashAfterCents": 9975000,
+    "cashDeltaCents": -25000,
+    "navBeforeCents": 22151886,
+    "navAfterCents": 22126916,
+    "navDeltaCents": -24970,
+    "markerFromHerd": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1"
+    },
+    "lastMovement": {
+      "id": "MV-H-001-1",
+      "kind": "transfer",
+      "head": 5,
+      "certificateId": "MOV-0-1-H-001-1",
+      "note": "movement certificate issued (unreported movement under high_path_ai standstill)",
+      "premisesId": "PREM-OTHER"
+    },
+    "evasionMarkerField": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1",
+      "day": 1,
+      "yearIndex": 0
+    },
+    "notices": [
+      {
+        "code": "AVIAN_EVASION",
+        "message": "H-001 moved unreported under high_path_ai standstill"
+      }
+    ],
+    "violationKinds": [
+      {
+        "kind": "avian_evasion",
+        "inspected": false
+      }
+    ],
+    "fineLedgerPostings": [
+      {
+        "memo": "Unreported movement fine (high_path_ai)",
+        "onceKey": "settlement:livestock-evasion-fine:MV-H-001-1",
+        "entries": [
+          {
+            "accountId": "fines",
+            "direction": "debit",
+            "amountCents": 25000
+          },
+          {
+            "accountId": "cash",
+            "direction": "credit",
+            "amountCents": 25000
+          }
+        ]
+      }
+    ],
+    "fineMapKeys": [
+      "MV-H-001-1"
+    ]
+  },
+  "evasionMarkerFallback": {
+    "markerWithoutField": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1"
+    }
+  },
+  "movementReadout": {
+    "ok": true,
+    "code": "OK",
+    "herds": [
+      {
+        "herdId": "H-001",
+        "premisesId": "PREM-H-001",
+        "standstill": true,
+        "certificates": [
+          "MOV-0-1-H-001-1"
+        ],
+        "movements": [
+          {
+            "id": "MV-H-001-1",
+            "kind": "transfer",
+            "head": 5,
+            "yearIndex": 0,
+            "day": 1,
+            "premisesId": "PREM-OTHER",
+            "certificateId": "MOV-0-1-H-001-1",
+            "note": "movement certificate issued (unreported movement under high_path_ai standstill)"
+          }
+        ],
+        "page": [
+          {
+            "id": "MV-H-001-1",
+            "kind": "transfer",
+            "head": 5,
+            "yearIndex": 0,
+            "day": 1,
+            "premisesId": "PREM-OTHER",
+            "certificateId": "MOV-0-1-H-001-1",
+            "note": "movement certificate issued (unreported movement under high_path_ai standstill)"
+          }
+        ],
+        "nextCursor": null,
+        "total": 1
+      }
+    ],
+    "herdIdFilter": {
+      "ok": true,
+      "code": "OK",
+      "data": {
+        "herds": [
+          {
+            "herdId": "H-001",
+            "premisesId": "PREM-H-001",
+            "standstill": true,
+            "certificates": [
+              "MOV-0-1-H-001-1"
+            ],
+            "movements": [
+              {
+                "id": "MV-H-001-1",
+                "kind": "transfer",
+                "head": 5,
+                "yearIndex": 0,
+                "day": 1,
+                "premisesId": "PREM-OTHER",
+                "certificateId": "MOV-0-1-H-001-1",
+                "note": "movement certificate issued (unreported movement under high_path_ai standstill)"
+              }
+            ],
+            "page": [
+              {
+                "id": "MV-H-001-1",
+                "kind": "transfer",
+                "head": 5,
+                "yearIndex": 0,
+                "day": 1,
+                "premisesId": "PREM-OTHER",
+                "certificateId": "MOV-0-1-H-001-1",
+                "note": "movement certificate issued (unreported movement under high_path_ai standstill)"
+              }
+            ],
+            "nextCursor": null,
+            "total": 1
+          }
+        ],
+        "poultryNextActions": [
+          {
+            "id": "poultry:next:register:H-001",
+            "kind": "event",
+            "message": "H-001 has no poultry lifecycle: register to unlock incubation and layer programs",
+            "severity": "low",
+            "enablingTool": "manage_poultry action=register"
+          }
+        ]
+      }
+    }
+  },
+  "evasionFineOnceOnly": {
+    "posted": false,
+    "fineCents": 0,
+    "cashDeltaCents": 0
+  },
+  "saleGatePricesMarker": {
+    "evasionCommitted": true,
+    "marker": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1"
+    },
+    "allowed": true,
+    "code": "OK",
+    "evasionFineCents": 25000,
+    "evasionFinePosted": true,
+    "cashDeltaCents": -25000,
+    "secondGateSettlement": {
+      "allowed": true,
+      "evasionFineCents": 0,
+      "evasionFinePosted": false
+    }
+  },
+  "markerSurvivesStandstillExpiry": {
+    "diseaseAfter30Nights": null,
+    "markerAfter30Nights": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1"
+    },
+    "markerFieldAfter30Nights": {
+      "pathogen": "high_path_ai",
+      "movementId": "MV-H-001-1",
+      "day": 1,
+      "yearIndex": 0
+    }
+  },
+  "evasionSpread": {
+    "ok": true,
+    "code": "OK",
+    "contactedHerdId": "H-004",
+    "contactedDisease": {
+      "pathogen": "high_path_ai",
+      "quarantined": true,
+      "daysRemaining": 30
+    },
+    "spreadNotices": [
+      "H-004 exposed by unreported movement from H-001; standstill imposed"
+    ]
+  },
+  "invariants": {
+    "afterEvasion": {
+      "passed": true
+    }
+  },
+  "saleAfterEvasion": {
+    "ok": false,
+    "code": "QUARANTINE_BLOCK",
+    "data": {
+      "herdId": "H-001",
+      "reason": "herd H-001 is under a disease quarantine",
+      "enablingTool": "manage_livestock action:standstill_status",
+      "pathogen": "high_path_ai",
+      "withdrawalTicksRemaining": 0,
+      "blockingTreatmentId": null,
+      "blockedIds": [],
+      "cashBeforeCents": 9975000,
+      "cashAfterCents": 9975000
+    },
+    "cashDeltaCents": 0,
+    "herdHead": 60
+  },
+  "controlZoneSale": {
+    "sale": {
+      "ok": false,
+      "code": "CONTROL_ZONE_BLOCK",
+      "data": {
+        "herdId": "H-002",
+        "reason": "herd H-002 is in a reported HPAI control zone and premises distance cannot be resolved",
+        "enablingTool": "manage_livestock action:standstill_status",
+        "withdrawalTicksRemaining": 0,
+        "blockingTreatmentId": null,
+        "blockedIds": [],
+        "cashBeforeCents": 9975000,
+        "cashAfterCents": 9975000
+      }
+    },
+    "processing": {
+      "ok": false,
+      "code": "CONTROL_ZONE_BLOCK",
+      "data": {
+        "species": "layer",
+        "herdId": "H-002",
+        "reason": "herd H-002 is in a reported HPAI control zone and premises distance cannot be resolved",
+        "enablingTool": "manage_livestock action:standstill_status",
+        "cashBeforeCents": 9975000,
+        "cashAfterCents": 9975000
+      }
+    },
+    "cashUnchanged": true,
+    "h002Head": 60,
+    "salesAllowedOnControl": {
+      "ok": true,
+      "code": "OK",
+      "cashDeltaCents": 590
+    }
+  },
+  "controlZoneSheepToolPath": {
+    "ok": false,
+    "code": "CONTROL_ZONE_BLOCK",
+    "data": {
+      "herdId": "H-003",
+      "reason": "herd H-003 is in a reported HPAI control zone and premises distance cannot be resolved",
+      "enablingTool": "manage_livestock action:standstill_status",
+      "withdrawalTicksRemaining": 0,
+      "blockingTreatmentId": null,
+      "blockedIds": [],
+      "cashBeforeCents": 9975000,
+      "cashAfterCents": 9975000
+    },
+    "cashDeltaCents": 0
+  },
+  "controlZoneGate": {
+    "allowed": false,
+    "code": "CONTROL_ZONE_BLOCK",
+    "reason": "premises 1 miles away is inside the 6.2-mile HPAI control zone",
+    "daysRemaining": 30
+  },
+  "controlZoneGateSheep": {
+    "allowed": false,
+    "code": "CONTROL_ZONE_BLOCK"
+  },
+  "standstillWindow": {
+    "blockedNights": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29
+    ],
+    "lastBlockedNight": 29,
+    "firstAllowedNight": 30,
+    "day29": {
+      "night": 29,
+      "daysRemaining": 1,
+      "quarantined": true,
+      "moveAllowed": false,
+      "reason": "standstill active for high_path_ai"
+    },
+    "day30": {
+      "night": 30,
+      "daysRemaining": null,
+      "quarantined": false,
+      "moveAllowed": true,
+      "reason": null
+    },
+    "day31": {
+      "night": 31,
+      "daysRemaining": null,
+      "quarantined": false,
+      "moveAllowed": true,
+      "reason": null
+    },
+    "daysRemainingByNight": [
+      29,
+      28,
+      27,
+      26,
+      25,
+      24,
+      23,
+      22,
+      21,
+      20,
+      19,
+      18,
+      17,
+      16,
+      15,
+      14,
+      13,
+      12,
+      11,
+      10,
+      9,
+      8,
+      7,
+      6,
+      5,
+      4,
+      3,
+      2,
+      1,
+      null,
+      null
+    ],
+    "diseasesAfterWindow": null
+  },
+  "indemnityAfterEvasion": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "herdId": "H-001",
+      "order": "depopulation",
+      "headCount": 60,
+      "remainingHead": 0,
+      "valueRemovedCents": 48000,
+      "indemnityRate": 0,
+      "indemnityCents": 0,
+      "indemnityForfeited": true,
+      "forfeitedReason": "unreported movement evasion",
+      "reason": "depopulation order accepted"
+    },
+    "indemnityLedgerPostings": 0,
+    "governmentPayments": {
+      "accountId": "gov_payments",
+      "debitsCents": 0,
+      "creditsCents": 0
+    },
+    "lion": [],
+    "farmControlZones": [
+      {
+        "id": "DZONE-high_path_ai-0",
+        "daysRemaining": 30
+      }
+    ],
+    "invariants": {
+      "passed": true
+    }
+  },
+  "indemnityControl": {
+    "ok": true,
+    "code": "OK",
+    "data": {
+      "herdId": "H-001",
+      "order": "depopulation",
+      "headCount": 60,
+      "remainingHead": 0,
+      "valueRemovedCents": 48000,
+      "indemnityRate": 0.5,
+      "indemnityCents": 24000,
+      "reason": "depopulation order accepted"
+    },
+    "indemnityLedgerPostings": 1
+  },
+  "controlZoneOutlivesEvader": {
+    "allowed": false,
+    "code": "CONTROL_ZONE_BLOCK",
+    "reason": "herd H-002 is in a reported HPAI control zone and premises distance cannot be resolved"
+  },
+  "unreportedNaturalZone": {
+    "farmZonesBeforeReport": null,
+    "preDepopGateWithoutSeededOutbreak": {
+      "allowed": true,
+      "code": "OK"
+    },
+    "preDepopGateSeeded": {
+      "allowed": false,
+      "code": "CONTROL_ZONE_BLOCK"
+    },
+    "depop": {
+      "ok": true,
+      "code": "OK"
+    },
+    "postDepopGate": {
+      "allowed": false,
+      "code": "CONTROL_ZONE_BLOCK"
+    },
+    "farmZonesAfterDepop": [
+      {
+        "id": "DZONE-high_path_ai-0",
+        "pathogen": "high_path_ai",
+        "controlZoneMiles": 6.2,
+        "daysRemaining": 30,
+        "orderedYearIndex": 0,
+        "orderedDay": 1
+      }
+    ]
+  },
+  "cleanMovementControl": {
+    "allowed": true,
+    "certificateId": "MOV-0-1-H-001-1",
+    "certificateWasForged": false,
+    "ignoredArgs": [
+      "certificateId"
+    ],
+    "evasion": null
+  }
+}

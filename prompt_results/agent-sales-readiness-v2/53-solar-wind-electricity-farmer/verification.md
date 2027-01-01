@@ -55,3 +55,61 @@ settlement, decommission cash discharge.
 No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified.
 Only this report folder was written.
 
+---
+
+# Implementation verification (2026-12-31)
+
+Post-fix checks against the current tree. No `lat.md` files changed, so
+`lat check` was not required.
+
+## Files changed
+
+- `src/farmbench/engine/diversified-enterprises.ts` — post-posting cash in
+  `convertFieldToEnergy` response.
+- `src/farmbench/engine/observe.ts` — observation `diversified.contractTerms`
+  and `diversified.energySiteStatus` (types + build).
+- `src/farmbench/tools/registry/diversification.ts` — settlement response
+  `exportCreditCents` / `totalEnergyRevenueCents`; enterprise status
+  `decommissionDischargeTrigger`.
+- `src/farmbench/tools/input-schema-fallbacks.ts` — `revenueCents` added to
+  `REJECTED_PRICE_ARG_KEYS`.
+- `tests/unit/energy-sales-readiness-53.test.ts` — new regression tests.
+- `prompt_results/.../probes/probe-energy-loop.current.ts` (+ `.out`) — fresh
+  post-fix probe; original probe evidence left untouched.
+
+## Commands and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/energy-sales-readiness-53.test.ts` | **5 pass, 0 fail** |
+| `bun test tests/unit/energy-settlement.test.ts` | **6 pass, 0 fail** |
+| `bun test tests/unit/energy-fixes-weather.test.ts tests/unit/energy-fixes-export.test.ts` | 8 pass, 1 fail (pre-existing F-02 `powerExportQuoteCents` grid-down expectation; unrelated) |
+| `bun test tests/unit/engine/diversified-enterprises.test.ts tests/unit/engine/enh-energy-lifecycle.test.ts` | 10 pass, 1 fail (pre-existing `INSUFFICIENT_CASH` vs `INSUFFICIENT_FUNDS` expectation; unrelated) |
+| `bun test tests/unit/engine/solar-radiation-readiness.test.ts tests/unit/r47-agent3-energy-quote.test.ts` | **14 pass, 0 fail** |
+| `bun test tests/unit/tool-schema-parity.test.ts` | 6 pass, 1 fail (pre-existing `sell_spot.basis_cents_per_bu`; fails identically without this pass's changes) |
+| `bunx biome check <touched src/test files>` | 0 errors; only pre-existing `noShadow` warnings |
+| `bun prompt_results/.../probes/probe-energy-loop.current.ts` | exit 0; output in `probe-energy-loop.current.out` |
+| `bun prompt_results/.../probes/probe-energy-loop.seed1.ts` | stale: fails with `TypeError: tick systems must supply an expected system set` (`runTick` now requires an expected set); kept as original evidence |
+| `timeout 180 bun run types` | terminated by SIGTERM (whole-repo `tsc --noEmit` exceeded 180s; environment-limited, no type errors printed before termination) |
+
+## Probe output summary (seed 1, 40-acre solar site)
+
+- `orientation.contractTerms`: `contractedFloorShare 0.4`,
+  `gridExportShare 0.5`, `settlementDueDay 365`, `windReferenceMs 6`,
+  `decommissionShare 0.1`, `resaleShare 0.6`,
+  `decommissionDischargeTrigger "retire_enterprise"`,
+  `decommissionLiabilityCents 0` before conversion.
+- `conversion.dataCashCents === stateCashCents === ledgerCashCents 474000000`
+  (post-posting).
+- `settle_energy_contracts {revenueCents: 1}` → `VALIDATION_ERROR`, cash
+  unchanged.
+- Settlement: `revenueCents 2363648`, `exportKwh 295456`,
+  `exportTariffCentsPerKwh 8`, `exportCreditCents 2363648`,
+  `totalEnergyRevenueCents 4727296`, and `sell_power_export` cash delta
+  `2363648`.
+- Observation after settlement: `energySiteStatus[0]` has
+  `lastSettledYearIndex 0`, `lastSettledKwhGenerated 590912`,
+  `decommissionLiabilityCents 3600000`.
+- `get_enterprise_status.energyWeather.decommissionDischargeTrigger` =
+  `"retire_enterprise"`.
+

@@ -23,11 +23,31 @@ const clockAt = (yearIndex: number, day: number) => ({
 const withNotice = (yearIndex: number, day: number): FarmState =>
   ({
     ...base,
+    apiary: [
+      {
+        colony: {
+          id: 'APIARY-1',
+          healthPct: 80,
+          population: 20_000,
+          honeyKg: 0,
+          miteLevel: 0.1,
+        },
+        valueCents: 25_000,
+      },
+    ],
     extendedSystems: {
       ...(base.extendedSystems ?? {}),
       sprayerHygiene: {
         machines: [],
-        notices: [{ fieldId, yearIndex, day }],
+        notices: [
+          {
+            id: `POLL-${yearIndex}-${day}-${fieldId}-0`,
+            fieldId,
+            apiaryId: 'APIARY-1',
+            yearIndex,
+            day,
+          },
+        ],
       },
     },
   }) as unknown as FarmState;

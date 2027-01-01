@@ -67,3 +67,48 @@ No live model provider was called. Probe scripts were written under `/tmp`, not 
 - Unexported anchors: 0
 - lat.md references unresolved: 0
 - High-severity findings: 0
+
+## Re-verification after implementation (2026-12-31)
+
+Commands run and results (Bun 1.5.0, `seed: '1'`):
+
+```text
+$ bun test tests/unit/final-workers-advice.test.ts
+7 pass, 0 fail (29 expect() calls)
+
+$ bun test tests/unit/agent-sales-readiness-v2-spot-anti-mint.test.ts
+8 pass, 0 fail (39 expect() calls)
+
+$ bun test tests/market-advice-settlement.test.ts
+9 pass, 0 fail (55 expect() calls)
+
+$ bun /tmp/probe-stale-signal-farmer.ts
+F1.noInventory {"code":"INSUFFICIENT_INVENTORY","data":{"crop":"corn","quantity":10,"enablingTool":"harvest"}}
+F2.decisionUsableAt {"yearIndex":0,"day":3} dueAt {"yearIndex":0,"day":2}
+F2.day2Read UNKNOWN_ID
+F2.day3Read OK
+CAP.multiplier 1.01 capBps 100
+NOISE.rawProduct 0.09374399999999998 clamped 0.15
+BAND.noiseDraws 201,218.75,183.5 fidelity015 33
+FORGED.get_advice "UNKNOWN_ID"
+
+$ bunx biome check --max-diagnostics=100 <4 touched files>
+No new diagnostics on touched lines; pre-existing `any`/shadow diagnostics remain in untouched
+test/registry lines.
+```
+
+Changes verified by these commands:
+
+- `sell_spot` with no held lot returns `INSUFFICIENT_INVENTORY` (no raw
+  `undefined is not an object ...` message); no state change.
+- `get_advice` publishes `decisionUsableAt` as the morning after the due-day Night close, and
+  that day is the first day the signal is actually readable.
+- Cap bound, stale/forged rejection, 0.15 noise floor and published band derivation are
+  unchanged and still hold.
+
+Note: `bun run types` and the whole-repo checks were intentionally not run (long-running);
+the touched source changes are small and covered by the targeted test runs above.
+
+- `bun run types` was attempted with a 120s timeout and did not complete in this environment
+  (killed by the timeout, exit 124); it is a whole-repo `tsc --noEmit` on a constrained machine.
+  The touched changes are small and the targeted tests above exercise them.

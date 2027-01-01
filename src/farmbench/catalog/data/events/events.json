@@ -33,7 +33,7 @@
       "name": "Price spike",
       "trigger": "markets",
       "annual_probability": 0.2,
-      "duration_ticks": 4,
+      "duration_ticks": 8,
       "severity": "low",
       "affected_systems": ["markets"]
     },
@@ -44,7 +44,7 @@
       "annual_probability": 0.2,
       "duration_ticks": 2,
       "severity": "medium",
-      "affected_systems": ["agronomy"]
+      "affected_systems": ["agronomy", "structures"]
     },
     {
       "id": "flood",

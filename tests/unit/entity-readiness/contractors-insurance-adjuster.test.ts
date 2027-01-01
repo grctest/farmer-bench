@@ -139,6 +139,36 @@ function enrollNonCrop(
   return result.state;
 }
 
+function withOpenIncident(
+  state: FarmState,
+  policyId: string,
+  openedDay: number,
+  damageWriteDownCents: number,
+  incidentId = `INC-${policyId}`,
+  openedYearIndex = state.clock.yearIndex,
+): FarmState {
+  return {
+    ...state,
+    extendedSystems: {
+      ...state.extendedSystems,
+      incidents: [
+        ...(state.extendedSystems?.incidents ?? []),
+        {
+          id: incidentId,
+          kind: 'barn_fire',
+          openedYearIndex,
+          openedDay,
+          status: 'open',
+          actions: [],
+          lossPosted: false,
+          assetIds: [policyId],
+          damageWriteDownCents,
+        },
+      ],
+    },
+  };
+}
+
 function withDenialNotice(
   state: FarmState,
   policyId: string,
@@ -210,11 +240,21 @@ describe('IA-01 crop-loss notice deduplication', () => {
 
 describe('IA-02 non-crop claim identity and no-loss guard', () => {
   test('a second claim against one recorded loss is ALREADY_FILED', async () => {
-    const enrolled = enrollNonCrop(await base(), 'NC-IA02', 400_000);
+    const enrolled = inYear(
+      withOpenIncident(
+        enrollNonCrop(await base(), 'NC-IA02', 400_000),
+        'NC-IA02',
+        1,
+        400_000,
+      ),
+      0,
+      4,
+    );
     const first = invoke('claim_non_crop_loss', enrolled, {
       policyId: 'NC-IA02',
-      lossDay: 1,
-      reportedDay: 1,
+      incidentId: 'INC-NC-IA02',
+      lossDay: 4,
+      reportedDay: 4,
     });
     expect(first.code).toBe('OK');
     const cashAfterFirst = first.state.finance.cashCents;
@@ -227,8 +267,9 @@ describe('IA-02 non-crop claim identity and no-loss guard', () => {
     expect(first.state.programsState?.funds?.[key]).toBe(1);
     const second = invoke('claim_non_crop_loss', first.state, {
       policyId: 'NC-IA02',
-      lossDay: 1,
-      reportedDay: 1,
+      incidentId: 'INC-NC-IA02',
+      lossDay: 4,
+      reportedDay: 4,
     });
     expect(second.code).toBe('ALREADY_FILED');
     expect(second.state.finance.cashCents).toBe(cashAfterFirst);
@@ -650,7 +691,12 @@ describe('IA-12 insurance invariants', () => {
 
 describe('IA-16 renewal remains explicit across the year boundary', () => {
   test('a lapsed non-crop policy stays inactive until renewed', async () => {
-    const enrolled = enrollNonCrop(await base(), 'NC-IA16', 300_000);
+    const enrolled = withOpenIncident(
+      enrollNonCrop(await base(), 'NC-IA16', 300_000),
+      'NC-IA16',
+      1,
+      300_000,
+    );
     const lapsed: FarmState = {
       ...inYear(enrolled, 1, 1),
       programsState: {
@@ -663,6 +709,7 @@ describe('IA-16 renewal remains explicit across the year boundary', () => {
     };
     const denied = invoke('claim_non_crop_loss', lapsed, {
       policyId: 'NC-IA16',
+      incidentId: 'INC-NC-IA16',
       lossDay: 1,
       reportedDay: 1,
     });
@@ -680,10 +727,23 @@ describe('IA-16 renewal remains explicit across the year boundary', () => {
       policyId: 'NC-IA16',
     });
     expect(renewed.code).toBe('OK');
-    const claimed = invoke('claim_non_crop_loss', renewed.state, {
+    const renewedState = inYear(
+      withOpenIncident(
+        renewed.state,
+        'NC-IA16',
+        1,
+        300_000,
+        'INC-NC-IA16-YEAR1',
+        1,
+      ),
+      1,
+      4,
+    );
+    const claimed = invoke('claim_non_crop_loss', renewedState, {
       policyId: 'NC-IA16',
-      lossDay: 1,
-      reportedDay: 1,
+      incidentId: 'INC-NC-IA16-YEAR1',
+      lossDay: 4,
+      reportedDay: 4,
     });
     expect(claimed.code).toBe('OK');
   });

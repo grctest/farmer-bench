@@ -4,9 +4,7 @@ import {
   parseJobsQuery,
   parsePlayQuery,
   parseRunQuery,
-  parseSeasonQuery,
   serializeRunQuery,
-  serializeSeasonQuery,
 } from '../src/lib/route-query.ts';
 
 // @lat: [[unit-dashboard-web#Web dashboard tests#route-query]]
@@ -36,20 +34,7 @@ describe('run query', () => {
   });
 });
 
-describe('season, play, jobs, compare queries', () => {
-  test('parses a season tab', () => {
-    expect(parseSeasonQuery('?season=s1&tab=leaderboard')).toEqual({
-      season: 's1',
-      tab: 'leaderboard',
-    });
-  });
-
-  test('serializes a season tab', () => {
-    expect(serializeSeasonQuery({ season: 's1', tab: 'progress' })).toBe(
-      'season=s1&tab=progress',
-    );
-  });
-
+describe('play, jobs and compare queries', () => {
   test('parses a play session', () => {
     expect(parsePlayQuery('?session=abc')).toEqual({ session: 'abc' });
   });

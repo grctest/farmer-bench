@@ -151,4 +151,31 @@ out.liveApplyManure = {
   zoneApplicationLogsPresent: res.state.fields[0].zoneApplicationLogs !== undefined,
 };
 
+const zonedRes: any = tool!.invoke(herdState, {
+  herd_id: 'H-PROBE',
+  field_id: 'F-001',
+  manure_kg: 20000,
+  application_method: 'surface_broadcast',
+  zoneId: 'Z-01',
+}, ctx);
+const zonedAfter = soilOf(zonedRes.state);
+out.zoneScopedApplyManure = {
+  code: zonedRes.code,
+  fieldDeltaN: Math.round((zonedAfter.fieldN - before.fieldN) * 100) / 100,
+  z1DeltaN: Math.round((zonedAfter.z1N - before.z1N) * 100) / 100,
+  z2DeltaN: Math.round((zonedAfter.z2N - before.z2N) * 100) / 100,
+  hasLog:
+    Object.values(zonedRes.state.fields[0].zoneApplicationLogs ?? {}).flat()
+      .length > 0,
+};
+out.unknownZoneApplyManure = {
+  code: (tool!.invoke(herdState, {
+    herd_id: 'H-PROBE',
+    field_id: 'F-001',
+    manure_kg: 1000,
+    application_method: 'surface_broadcast',
+    zoneId: 'Z-99',
+  }, ctx) as any).code,
+};
+
 console.log(JSON.stringify(out, null, 2));

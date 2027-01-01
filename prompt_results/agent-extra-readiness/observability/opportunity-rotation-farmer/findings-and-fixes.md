@@ -115,3 +115,98 @@ Severity: **High** = the documented opportunity-rotation guarantee fails for an 
 - 6/6 opportunity-lever unit tests pass (`test-verified`).
 - Every advertised tool in the observation resolves to a registered tool (no phantom tool names observed).
 
+
+---
+
+## Implementation status
+
+Implemented on 2026-12-31 against the current `src/` tree (which had already drifted from the
+2026-12-29 audit: `pond`/`pond_care` already scored 30, `PERSONA_CRITICAL_OPPORTUNITY_SLOTS` was 2
+and `negotiation` had a `priorityIds` slot). Every finding below ends in
+Implemented and verified.
+
+| ID | Severity | Status | Files / symbols changed | Evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts#activeDomainLeverIds`; `src/farmbench/engine/active-domains.ts#enterpriseSeams`; `src/farmbench/engine/observe.ts#selectObservedOpportunities` + `buildObservation` call site | `tests/unit/engine/activated-domain-coverage.test.ts` (aquaculture lever, multi-domain pivot), probe `/tmp/opp-probe/probe4.ts` |
+| F-02 | High | Implemented and verified | `src/farmbench/tools/registry.ts#INFORMATION_DOMAIN_TOOL_NAMES`; `src/farmbench/providers/prompt.ts` opportunities trim step | `tests/unit/providers/prompt-observation-parity.test.ts` (default 12k budget keeps a 3-entry digest + `get_profit_levers`), probe `/tmp/opp-probe/probe5.ts` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/profit-opportunities.ts#opportunityAvailable` (pond capital), `PROFIT_OPPORTUNITIES` pond `requires`, `opportunityAvailabilityReport` (`reason`/`enablingTool`) | `tests/unit/engine/activated-domain-coverage.test.ts`, `tests/unit/agent-readiness-wave-h.test.ts` (pond lever gating), probe `/tmp/opp-probe/probe3.ts` |
+| F-04 | Medium | Implemented and verified | `Observation.opportunityCount` / `opportunitiesDropped`; truncation alert `opportunities:truncated` (`enablingTool: 'get_profit_levers'`) in `buildObservation` | `tests/unit/engine/activated-domain-coverage.test.ts` ("the bounded slice reconciles…"), probe `/tmp/opp-probe/probe.ts` |
+| F-05 | Medium | Implemented and verified | `scripts/reference-year-common.ts#sampleOpportunityRotation` / `opportunityRotationSummary` (per-day rotation evidence on each attempt row); rotation tests | `tests/unit/engine/activated-domain-coverage.test.ts` (dispatcher `record_ancillary_income` rotation + multi-domain pivot), probe `/tmp/opp-probe/probe8.ts` |
+| F-06 | Low | Implemented and verified | `src/farmbench/engine/active-domains.ts#enterpriseSeams` shared with `opportunityRelevance`; `lat.md/state-model.md#Active domains`, `lat.md/tools.md#Observations`, `lat.md/enterprise-economics.md` | `tests/unit/engine/activated-domain-coverage.test.ts`, `bun run lat-coverage` (no new errors) |
+| F-07 | Low | Implemented and verified (energy pivot reachable; aquaculture still capital-gated) | `src/farmbench/tools/input-schema-fallbacks.ts` `convert_field_to_energy` arg surface (`financing`) | `tests/unit/energy-fixes-export.test.ts` ("published lease financing is accepted…"), probe `/tmp/opp-probe/probe7.ts` |
+
+### F-01 — per-active-domain slot reservation
+
+`selectObservedOpportunities` now reserves one slot for each lever returned by
+`activeDomainLeverIds(state)` (apiary→`bees`, aquaculture→`pond_care`/`pond`, ancillary→`custom_work`,
+postharvest→`postharvest_line`, risk→`risk_crop_policy`, land enterprise→`land_enterprise`,
+diversified→`energy`/`agritourism`, value-added→`value_added_sale`, market paths→`direct_sale`,
+manure→`manure`) between the persona-critical reservation and the relevance fill. In the synthetic
+apiary+pond+ancillary+postharvest+risk pivot the slice becomes
+`negotiation, sell_structure, sell_cull, pond_care, postharvest_line, agritourism, risk_crop_policy,
+custom_work`, so no active domain is starved. Day-1 seed-1 slice is unchanged.
+
+### F-02 — prompt keeps the opportunity digest and names the full-list tool
+
+`get_profit_levers` is in `INFORMATION_DOMAIN_TOOL_NAMES`, and the budget trim step now keeps the
+first three opportunities (instead of `[]`) alongside `opportunityCount`/`opportunitiesDropped`.
+`buildDayPrompt(session, 0)` (12k default) contains `"opportunities"`, `opportunityCount` and
+`get_profit_levers`.
+
+### F-03 — availability honesty
+
+`opportunityAvailable('pond')` now mirrors `build_fish_pond` preflight: an owned, free field whose
+full-field pond capital is affordable. `pond.requires` reads "an owned free field and cash for the
+full-field pond capital". `opportunityAvailabilityReport` rows now carry a `reason` (the prerequisite
+text) and the `enablingTool` when one exists, and `lat.md/enterprise-economics.md` was reworded to
+match. `pond_care` owns the post-construction care lever, so `pond` no longer advertises
+`build_fish_pond` after a pond already covers the only free field.
+
+### F-04 — count reconciliation
+
+`Observation` now publishes `opportunityCount` (visible levers) and `opportunitiesDropped`
+(`opportunityCount - slice.length`), plus a low-severity alert `opportunities:truncated`
+(`enablingTool: 'get_profit_levers'`) whenever levers are dropped. Seed-1 day 1 reports
+`opportunityCount: 58`, `opportunitiesDropped: 50`.
+
+### F-05 — rotation tests and sampled rotation evidence
+
+Added regression tests that exercise real state changes (`record_ancillary_income` → `custom_work`
+enters the slice) and a 25-relevance tail-domain pivot (`aquaculture` → `pond_care`). The scripted
+reference-year runner (`scripts/reference-year-common.ts`) now samples `buildObservation` once per
+simulated day via `runScriptedFarmYears(..., { onDay })` and records
+`opportunityRotation: { sampledDays, distinctOpportunityIds, distinctDomains, maxOpportunitiesDropped }`
+on each attempt row. The committed `docs/reference/scripted-year-baseline.json` predates the field
+and is accepted as-is (optional schema), so it was **not** regenerated; regenerating it requires a
+365-day run and my compute budget. `scripts/check-reference-year.ts` compares only the pre-existing
+fields, so no drift is introduced.
+
+### F-06 — shared seam predicates
+
+`enterpriseSeams(state)` in `active-domains.ts` is the single predicate set for both `activeDomains`
+and `opportunityRelevance`; it also carries the enterprise seams (`diversified`, `ancillary`,
+`postharvest`, `landEnterprise`, `risk`, `marketSalePaths`, `valueAdded`, `coop`) that previously
+existed only inside the relevance switch, so the observation's `domains` list and the scorer can no
+longer disagree about whether an enterprise is active.
+
+### F-07 — seed-1 pivot reachability
+
+The seed-1 energy (diversified) pivot is now reachable with zero capital via the published
+`financing: 'lease'` mode: the tool's declared `financing` argument was being rejected by the
+argument-surface policy (`argument "financing" is not honoured by tool "convert_field_to_energy"`),
+so the lease path was unreachable. Adding `financing` (and `fieldId`) to the tool's handler arg
+surface in `src/farmbench/tools/input-schema-fallbacks.ts` makes the call succeed; the observation
+then rotates to `agritourism` and `sell_power_export`. The aquaculture pivot remains capital-gated
+(16,000,000 cents for the 40-acre seed field against ~2,656,000 cents after `buy_land`); that is a
+gameplay balance fact, not a wiring defect, and is recorded here as a known seed-1 limitation.
+
+### Stale tests repaired
+
+- `tests/unit/agent-readiness-wave-h.test.ts` "bootstrap, risk, co-op and custom levers are
+  published" expected the older `record_ancillary_income` tool for `custom_work` (now
+  `quote_custom_job`) and `build_fish_pond` while the seed field is leased (now correctly withheld).
+  Updated to the current contract, plus an owned-field assertion for `build_fish_pond`.
+
+### Verification commands and results
+
+See [verification.md](verification.md) ("Implementation verification").

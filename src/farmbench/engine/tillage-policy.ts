@@ -122,8 +122,17 @@ export function tillageStratifiesPhosphorus(field: FieldState): boolean {
 /** Baseline residue loss per tick at conventional retention (0.5). */
 export const TILLAGE_RESIDUE_DECAY_PER_TICK = 0.01;
 
-/** Share of a policy's compaction relief expressed each tick. */
-export const TILLAGE_COMPACTION_RELIEF_PER_TICK = 0.02;
+/**
+ * Daily share of compaction relieved by soil biology under residue cover.
+ * Purpose: departs from the per-pass `compactionFactor` (a pass survivor
+ * multiplier, not a self-healing rate), so cover-protected systems relieve
+ * compaction slightly faster without erasing it in one season. Applied per
+ * settlement tick (4 per crop day).
+ */
+export const TILLAGE_COMPACTION_RELIEF_PER_DAY = 0.0008;
+
+/** Settlement ticks per crop day for the daily relief share. */
+const TILLAGE_SETTLEMENT_TICKS_PER_DAY = 4;
 
 /** Policy-driven residue and compaction settled into a field each tick. */
 export interface TillagePolicySettlement {
@@ -145,8 +154,12 @@ export function tillagePolicySettlement(
   }
   const policy = tillagePolicyFor(field);
   const retentionLoss = 2 * (1 - policy.residueRetention);
+  // Residue cover feeds the biology that heals compaction; the per-pass
+  // compactionFactor is deliberately not used as a relief rate.
   const relief =
-    1 - TILLAGE_COMPACTION_RELIEF_PER_TICK * (1 - policy.compactionFactor);
+    1 -
+    (TILLAGE_COMPACTION_RELIEF_PER_DAY * policy.residueRetention) /
+      TILLAGE_SETTLEMENT_TICKS_PER_DAY;
   return {
     residueKgHa:
       field.residueKgHa === undefined

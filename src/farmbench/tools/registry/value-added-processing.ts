@@ -1,11 +1,16 @@
 /** Tools for capital processing lines and value-added batches. */
 import { FLOWER_SALE_UNIT, isFlowerLot } from '../../engine/flower-contract.ts';
 import { disposeFlowerLot } from '../../engine/flower-enterprise.ts';
-import { persistedFlowerSaleGrade } from '../../engine/flower-quality.ts';
+import {
+  isFlowerGrade,
+  persistedFlowerSaleGrade,
+} from '../../engine/flower-quality.ts';
+import { STRUCTURE_FAILED_CONDITION_PCT } from '../../engine/infrastructure-service.ts';
 import {
   auctionSettlement,
   structureResaleValueAtCondition,
 } from '../../engine/machinery.ts';
+import { qualityAdjustedPriceCents } from '../../engine/market-sale-paths.ts';
 import {
   disposePerennialFruitLot,
   FRUIT_REFUSED_GRADES,
@@ -20,13 +25,14 @@ import {
   buildProcessingLine,
   decommissionProcessingLine,
   disposeExpiredFinishedGood,
+  effectiveShelfLifeDays,
   finishedGoodPriceCentsPerKg,
   isGradedLotId,
   isProcessingLineId,
+  PACKAGING_COST_CENTS_PER_KG,
   PROCESSING_LINES,
   processValueAddedBatch,
   SHELF_LIFE_SPOILAGE_SHARE,
-  effectiveShelfLifeDays,
 } from '../../engine/value-added-processing.ts';
 import {
   asRecord,
@@ -118,17 +124,17 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       action: 'process_value_added_batch',
       phase: 'M/A/E',
       description:
-        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock collect (action=collect, product=milk or a lb-meat product, unit=kg), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.',
-      invoke: (state, args) => {
+        'Process a raw kg lot or flower bunch lot on an owned line up to remaining daily capacity. Any unprocessed source quantity remains available for a later pass. Charges labour and energy; finished goods spoil after their shelf life and can be removed with dispose_expired_finished_good. Caller grade and price keys are ignored: lot grade and value come from persisted state and the engine register. Produce an accepted raw lot with manage_livestock action=collect product=milk unit=kg (a lb-meat lot is minted by process_livestock or send_to_processing, not collect), or harvest ornamental cut flowers into bunches. Sell finished lots with sell_direct; sell_product also settles processed goods when livestock or value-added stock, lines, or batches make that tool available.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const lineId = stringArgAny(input, 'lineId', 'line_id');
         const lotId = stringArgAny(input, 'lotId', 'lot_id');
         // Validate the line before any refused-lot disposal so a bad line id
         // cannot destroy a lot as a side effect of a rejected call.
-        const lineOwned = (state.extendedSystems?.valueAdded?.lines ?? []).some(
-          (line) => line.id === lineId,
+        const line = (state.extendedSystems?.valueAdded?.lines ?? []).find(
+          (entry) => entry.id === lineId,
         );
-        if (!lineOwned) {
+        if (line === undefined) {
           return { state, code: 'UNKNOWN_ID', data: { lineId, lotId } };
         }
         const refusedDisposal = disposeRefusedLotForProcessing(state, lotId);
@@ -142,12 +148,44 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             : { state, code: refusedDisposal.code, data: { lineId, lotId } };
         }
         const packaged = input['packaged'] === true;
+        const requestedMaterial = stringArgAny(
+          input,
+          'packagingMaterial',
+          'packaging_material',
+          'packagingId',
+        );
+        const profile = PROCESSING_LINES[line.kind];
+        const packagingMaterialId =
+          requestedMaterial.length > 0
+            ? requestedMaterial
+            : profile.packagingMaterialId;
+        let packagingCostCentsPerKg = PACKAGING_COST_CENTS_PER_KG;
+        if (packaged) {
+          const material = context?.catalog?.products.products.find(
+            (product) =>
+              product.id === packagingMaterialId &&
+              product.category === 'packaging',
+          );
+          // An unknown packaging material must fail closed before any ledger
+          // posting rather than silently charging the legacy flat rate.
+          if (context?.catalog !== undefined && material === undefined) {
+            return {
+              state,
+              code: 'UNKNOWN_PRODUCT',
+              data: { packagingMaterial: packagingMaterialId },
+            };
+          }
+          if (material !== undefined) {
+            packagingCostCentsPerKg = material.base_price.amount_cents;
+          }
+        }
         const result = processValueAddedBatch(
           state,
           lineId,
           lotId,
           state.clock,
           packaged,
+          packagingCostCentsPerKg,
         );
         if (!result.ok) {
           return {
@@ -197,7 +235,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
       readOnly: true,
       description:
         'Report owned processing lines, finished batches, spoilage and each finished lot’s engine-controlled sale price and expected revenue. Read-only.',
-      invoke: (state) => {
+      invoke: (state, _args, context) => {
         const now = state.clock.yearIndex * 365 + state.clock.day;
         const batches = state.extendedSystems?.valueAdded?.batches ?? [];
         const batchReadout = batches.map((batch) => {
@@ -251,12 +289,29 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
             lines,
             batches: batchReadout,
             profiles: PROCESSING_LINES,
-            expectedRevenueBasis: 'register_gross',
+            expectedRevenueBasis: 'grade_adjusted_quote',
             finishedLots: state.inventory
               .filter((lot) => lot.id.startsWith('VAL-LOT-'))
               .map((lot) => {
+                const registerPriceCentsPerKg =
+                  finishedGoodPriceCentsPerKg(
+                    lot.productId,
+                    context?.catalog,
+                  ) ?? 0;
+                // The sales outlets price a finished flower lot from its
+                // persisted florist grade, so the expected revenue must use
+                // the same grade-adjusted quote or it overstates florist_b/c.
+                const flowerGood =
+                  isFlowerLot(lot) ||
+                  isFlowerGrade(lot.grade) ||
+                  lot.storageQuality?.flowerQuality !== undefined;
                 const priceCentsPerKg =
-                  finishedGoodPriceCentsPerKg(lot.productId) ?? 0;
+                  flowerGood && registerPriceCentsPerKg > 0
+                    ? qualityAdjustedPriceCents(
+                        registerPriceCentsPerKg,
+                        persistedFlowerSaleGrade(lot),
+                      )
+                    : registerPriceCentsPerKg;
                 const batch = batches.find(
                   (entry) => entry.outputLotId === lot.id,
                 );
@@ -269,15 +324,38 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                     ? undefined
                     : Math.max(
                         0,
-                        effectiveShelfLifeDays(state, batch) -
-                          (now - produced),
+                        effectiveShelfLifeDays(state, batch) - (now - produced),
                       );
                 const flower = lot.storageQuality?.flowerQuality;
                 const expired =
                   batch !== undefined && (shelfLifeRemainingDays ?? 0) <= 0;
+                const holdingStructureId =
+                  lot.coldHoldingStructureId ?? lot.storageStructureId;
+                const holdingStructure =
+                  holdingStructureId === undefined
+                    ? undefined
+                    : state.structures.find(
+                        (candidate) => candidate.id === holdingStructureId,
+                      );
+                const temperatureControlled =
+                  holdingStructure !== undefined &&
+                  holdingStructure.condition > STRUCTURE_FAILED_CONDITION_PCT &&
+                  holdingStructure.holdingTempC !== undefined &&
+                  Number.isFinite(holdingStructure.holdingTempC);
                 return {
                   ...lot,
                   salePriceCentsPerKg: priceCentsPerKg,
+                  registerPriceCentsPerKg,
+                  packaged: batch?.packagingState?.packaged ?? false,
+                  ...(temperatureControlled && holdingStructure !== undefined
+                    ? {
+                        coldHoldingStructureId: holdingStructure.id,
+                        holdingTempC: holdingStructure.holdingTempC,
+                      }
+                    : {
+                        storageEnablingTool:
+                          'manage_storage action=hold_finished_good',
+                      }),
                   expectedRevenueCents:
                     batch?.spoiled === true || expired
                       ? 0
@@ -293,8 +371,20 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                           (shelfLifeRemainingDays ?? 0) <= 0
                             ? Math.round(SHELF_LIFE_SPOILAGE_SHARE * 100)
                             : 0,
+                        ...(batch.packagingState === undefined
+                          ? {}
+                          : {
+                              packagingCostCents:
+                                batch.packagingState.costCents,
+                              ...(batch.packagingState.materialId === undefined
+                                ? {}
+                                : {
+                                    packagingMaterialId:
+                                      batch.packagingState.materialId,
+                                  }),
+                            }),
                       }),
-                  ...(batch?.spoiled === true
+                  ...(batch?.spoiled === true || expired
                     ? {
                         spoiled: true,
                         enablingTool: 'dispose_expired_finished_good',
@@ -309,7 +399,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
                         damagePct: flower.damagePct,
                         sourceUnit: FLOWER_SALE_UNIT,
                         enablingTool:
-                          batch?.spoiled === true
+                          batch?.spoiled === true || expired
                             ? 'dispose_expired_finished_good'
                             : 'process_value_added_batch',
                       }),
@@ -367,7 +457,7 @@ export const valueAddedToolEntries: readonly OrderedToolDefinition[] = [
     },
   },
   {
-    order: 146.5,
+    order: 146.6,
     tool: {
       name: 'decommission_processing_line',
       domain: 'operations',

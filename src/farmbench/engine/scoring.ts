@@ -9,6 +9,7 @@ import ecosystemProgramsCatalog from '../catalog/data/ecosystem-markets/programs
   type: 'json',
 };
 import type { EcosystemProgram } from '../catalog/schemas.ts';
+import { absoluteRunDay } from '../core/calendar.ts';
 import { canonicalHash } from '../core/canonical.ts';
 import { AUTOMATION_ASSET_PROFILES } from './automation-assets.ts';
 import { certificationStatusFromState } from './certifications.ts';
@@ -16,32 +17,50 @@ import { npcCapacityNavAdjustmentForArena } from './competitor-arena.ts';
 import { coopEquityValueCents } from './coop.ts';
 import {
   growingCropValueCents,
-  PROVISIONAL_GROWING_CROP_HAIRCUT,
   perennialStandValueCents,
 } from './crop-valuation.ts';
 import { energyCapacityFactor } from './diversified-enterprises.ts';
-import { ecosystemCreditsNavCents } from './ecosystem-markets.ts';
+import { effectiveGradeForLot } from './drying.ts';
+import {
+  ecosystemCreditsNavCents,
+  ecosystemCreditsSettled,
+} from './ecosystem-markets.ts';
+import {
+  FLOWER_SALE_UNIT,
+  isFlowerCropId,
+  isFlowerLot,
+} from './flower-contract.ts';
 import { lotGradeHoldQuarantineBlock } from './food-safety.ts';
 import { type InsolvencyRecovery, insolvencyRecovery } from './fsa.ts';
+import { gradeDiscountResolution } from './grade-discounts.ts';
 import { SENSOR_CATALOG, sensorResidualCents } from './info-sensors.ts';
 import { addInfoDays, compareInfoDates } from './info-state.ts';
 import { landEnterpriseNavBucket } from './land-enterprises.ts';
 import {
   LEASE_INSTALLMENT_DAYS,
+  pendingCropShareLiabilityCents,
   remainingContractedLeaseRentCents,
 } from './lease-engine.ts';
 import {
   accountBalanceCents,
+  hasLedgerOnceKey,
+  type LedgerEntry,
   type LedgerState,
+  postLedgerEntry,
   SOIL_SERVICE_CREDIT_MEMO,
 } from './ledger.ts';
 import { isLandMortgageLoanId } from './lender.ts';
+import {
+  FORCED_LIQUIDATION_HAIRCUTS,
+  type NavHaircutBucket,
+} from './liquidation-haircuts.ts';
 import { totalWeanedHeadPremiumCents } from './livestock-value.ts';
 import {
   futuresMarginAssetCents,
   openPositionMarkToMarketCents,
 } from './market-system.ts';
-import { powerAvailable, powerExportQuoteCents } from './power-system.ts';
+import { createMarketState, marketPriceForLot } from './markets.ts';
+import { powerAvailable, powerExportReceivableCents } from './power-system.ts';
 import { zoneCropValues } from './realism/zone-nav.ts';
 import {
   DEFAULT_REPUTATION_SCORE,
@@ -54,8 +73,15 @@ import {
   infrastructureAssetNavValueCents,
   manureFacilityNavValueCents,
 } from './scoring-nav-helpers.ts';
+import type {
+  FinanceState,
+  InsolvencySettlementRecord,
+  TermLoanState,
+} from './state/finance-state.ts';
+import { assertStateInvariants } from './state/invariants.ts';
 import type { FarmState } from './state/types.ts';
-import { tileInstallationCostCents } from './tile-drainage.ts';
+import { fieldTileDrainageValueCents } from './tile-drainage.ts';
+import { assetDebtHaircutPct, upkeepDebtByCategory } from './upkeep.ts';
 import {
   cleanAuditCreditCents,
   verificationFieldsFor,
@@ -77,6 +103,13 @@ export interface NavBreakdown {
   readonly apiary: number;
   readonly growingCrops: number;
   readonly perennialStands: number;
+  /**
+   * Separate ornamental flower line: flower bunch inventory, growing flower
+   * stands, and flower cooler structures. Its value is moved out of the shared
+   * inventory/growingCrops/structures buckets so a flower farm's NAV composition
+   * is readable without double counting.
+   */
+  readonly flower?: number;
   readonly land: number;
   readonly receivables: number;
   readonly prepaidExpenses: number;
@@ -141,6 +174,7 @@ export const NAV_BUCKET_BASES = {
   weanedHeadPremium: 'basis',
   growingCrops: 'basis',
   perennialStands: 'basis',
+  flower: 'basis',
   land: 'resale',
   receivables: 'par',
   prepaidExpenses: 'par',
@@ -257,6 +291,10 @@ export const NAV_BUCKET_PRODUCERS = {
     seam: 'livestock growth (totalWeanedHeadPremiumCents)',
     optIn: false,
   },
+  flower: {
+    seam: 'flower bunch lots + flower stands + flower cooler structures (moved out of the shared buckets)',
+    optIn: false,
+  },
   landEnterpriseReceivable: {
     seam: 'land enterprises (memo line, excluded from the total)',
     optIn: false,
@@ -276,6 +314,30 @@ export type FarmOutcome =
   | 'provider_failure'
   | 'interrupted';
 
+/** Outcomes a ranked leaderboard may publish, in canonical order.
+ *
+ * Purpose: one engine-side authority shared by the observation projection and
+ * the runner ranking predicate, so an agent can see whether its current
+ * outcome is rankable without a runner import and the two cannot drift.
+ */
+export const RANKABLE_OUTCOME_LIST = ['completed', 'bankrupt'] as const;
+
+/**
+ * The live allowlist object: consulted by `isRankableOutcome` and published
+ * unchanged by the runner/surface re-exports so there is no second copy.
+ */
+export const RANKABLE_OUTCOMES: ReadonlySet<string> = new Set(
+  RANKABLE_OUTCOME_LIST,
+);
+
+/** True when an outcome ranks normally. */
+export function isRankableOutcome(outcome: string): boolean {
+  return RANKABLE_OUTCOMES.has(outcome);
+}
+
+/** Minimum ranked samples before a model may publish a rank. */
+export const MIN_RANKED_ATTEMPTS = 5;
+
 /** Domain pricers injected into the NAV fold so scoring owns the assembly, not the domains.
  *
  * Purpose: invert the scoring ↔ engine dependency (scoring no longer hard-codes coop,
@@ -287,6 +349,8 @@ export interface AssetPricers {
   readonly cropValues: (state: FarmState) => {
     readonly growing: number;
     readonly perennial: number;
+    /** Ornamental flower stand slice of `growing` (moved to the flower bucket). */
+    readonly flower?: number;
   };
   readonly accountBalance: (state: FarmState, account: string) => number;
   /** Optional override for verified-unsettled ecosystem credit value. */
@@ -307,10 +371,7 @@ function defaultEcosystemCreditsCents(
   const catalogValue = ecosystemCreditsNavCents(state, programs);
   if (catalogValue > 0) return catalogValue;
   return (state.ecosystemMarkets?.records ?? []).reduce((sum, record) => {
-    if (
-      record.status !== 'verified' ||
-      (record.note ?? '') === 'credits settled'
-    ) {
+    if (record.status !== 'verified' || ecosystemCreditsSettled(record)) {
       return sum;
     }
     // The registry fee was already paid in cash at enrollment; subtracting it
@@ -346,6 +407,12 @@ interface RawNavSums {
   readonly weanedHeadPremium: number;
   readonly growing: number;
   readonly perennial: number;
+  /** Flower bunches held in inventory. */
+  readonly flowerInventory: number;
+  /** Growing flower stands inside `growing`. */
+  readonly flowerGrowing: number;
+  /** Flower cooler structures inside `structures`. */
+  readonly flowerStructures: number;
   readonly land: number;
   readonly receivables: number;
   readonly prepaidExpenses: number;
@@ -373,7 +440,7 @@ interface RawNavSums {
 const WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE = 1_000;
 
 /** Residual capital value of installed automation hardware. */
-function automationCapitalCents(state: FarmState): number {
+export function automationCapitalCents(state: FarmState): number {
   return (state.extendedSystems?.automationAssets?.assets ?? []).reduce(
     (total, asset) => {
       const profile = AUTOMATION_ASSET_PROFILES[asset.kind];
@@ -386,15 +453,22 @@ function automationCapitalCents(state: FarmState): number {
 }
 
 /** Residual capital value of purchased sensors, net of their catalogue lifetime. */
-function sensorCapitalCents(state: FarmState): number {
+export function sensorCapitalCents(state: FarmState): number {
   const current = { yearIndex: state.clock.yearIndex, day: state.clock.day };
+  const installed = state.extendedSystems?.infoNetwork?.sensors ?? [];
   return (state.sensors ?? []).reduce((total, sensor) => {
     if (!sensor.active) return total;
     const definition = SENSOR_CATALOG.find(
       (candidate) => candidate.id === sensor.sensorId,
     );
     if (definition === undefined) {
-      return total + sensorResidualCents(sensor.kind);
+      const purchase = installed.find((entry) => entry.id === sensor.id);
+      const catalogResidual = sensorResidualCents(sensor.kind, sensor.sensorId);
+      const capped =
+        purchase === undefined
+          ? catalogResidual
+          : Math.min(catalogResidual, purchase.costCents);
+      return total + capped;
     }
     const expires = addInfoDays(
       { yearIndex: sensor.installedYearIndex, day: sensor.installedDay },
@@ -597,9 +671,10 @@ export function environmentalQualityBreakdown(
   state: FarmState,
   openingState?: FarmState,
 ): EnvironmentalQualityBreakdown {
-  let structureConditionCents = 0;
+  let structureConditionCents = pondStructureConditionCents(state);
   for (const structure of (state.structures ??
     []) as readonly StructureWithBasis[]) {
+    if (isFishPondStructure(structure)) continue;
     structureConditionCents += structureWriteDownCents(structure);
   }
 
@@ -696,9 +771,9 @@ export function environmentalQualityBreakdown(
 
   let herdConditionCents = 0;
   const openingHerds = openingState?.livestock ?? [];
-  // `livestockNavValueCents` is the single authority: a bought herd with no
-  // opening record is priced from the live cull quote and state health/condition,
-  // so its NAV delta here is no longer silently zero.
+  // `livestockNavValueCents` is the single authority: a bought non-meat herd
+  // with no opening record is priced from the live cull quote and state
+  // health/condition; live-sale-only meat herds stay at book value until sale.
   for (const herd of state.livestock ?? []) {
     const openingHerd = openingHerds.find(
       (candidate) => candidate.id === herd.id,
@@ -794,16 +869,18 @@ export function environmentalQualityCents(
 
 /**
  * Haircut carried by lots the farm cannot sell at book: a persisted refusal,
- * an unresolved hold/quarantine, or an unsound grade. These lots still exist
- * physically but their book value is not realizable, so they must not sit at
- * par in inventory NAV. The same canonical food-safety block the outlets read
- * decides which lots qualify. Residue failures are deliberately omitted here:
+ * an unresolved hold/quarantine, an unsound grade, or a known settlement-grade
+ * downgrade (a PHI/wet-held `sample` lot, or any grade on the published discount
+ * ladder). These lots still exist physically but their book value is not
+ * realizable at the quoted post-harvest grade, so they must not sit at par in
+ * inventory NAV. The same settlement-grade authority the outlet reads decides
+ * which lots qualify. Residue failures are deliberately omitted here:
  * `residueComplianceCents` already prices that seam once.
  */
 function refusedLotNavHaircutCents(state: FarmState): number {
   let haircut = 0;
   for (const lot of state.inventory ?? []) {
-    const value = bounded(lot.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+    const value = heldLotValueCents(state, lot);
     if (value <= 0) continue;
     const block = lotGradeHoldQuarantineBlock(lot, state.clock);
     const refusalReason = (lot as { readonly refusalReason?: string | null })
@@ -813,8 +890,17 @@ function refusedLotNavHaircutCents(state: FarmState): number {
     const refused =
       (block !== null && block.code !== 'RESIDUE_HOLD_ACTIVE') ||
       (typeof refusalReason === 'string' && refusalReason.length > 0);
-    if (!refused) continue;
-    haircut += Math.round(value * (block?.code === 'UNSOUND_LOT' ? 1 : 0.5));
+    if (refused) {
+      haircut += Math.round(value * (block?.code === 'UNSOUND_LOT' ? 1 : 0.5));
+      continue;
+    }
+    // A lot whose settled grade carries a published discount must not sit at
+    // par in NAV before the sale realizes the haircut.
+    const resolvedGrade = effectiveGradeForLot(lot);
+    const resolution = gradeDiscountResolution(resolvedGrade);
+    if (resolution.rate > 0) {
+      haircut += Math.round(value * resolution.rate);
+    }
   }
   return haircut;
 }
@@ -823,16 +909,32 @@ function refusedLotNavHaircutCents(state: FarmState): number {
 function fieldTileValueCents(state: FarmState): number {
   let total = 0;
   for (const field of state.fields) {
-    const drainage = field.drainage;
-    if (!drainage?.tileInstalled || drainage.tile === null) continue;
-    const design = drainage.tile.drainageCoefficientMmPerDay;
-    if (!Number.isFinite(design) || design <= 0) continue;
-    const condition = Math.max(0, Math.min(1, drainage.tileCondition ?? 1));
-    const blowout = drainage.tileBlowout === true ? 0.15 : 1;
-    const basis = tileInstallationCostCents(drainage.acres, drainage.tile);
-    total += Math.round(basis * condition * blowout);
+    total += fieldTileDrainageValueCents(field.drainage);
   }
   return total;
+}
+
+/**
+ * Held-lot NAV mark. Booked value is a cost basis, so a saleable lot cannot
+ * carry more holding NAV than the engine's current quote for its quantity.
+ * Finished goods, unit-mismatched lots and unquoted assets keep their book
+ * mark; the grade haircut is applied separately by
+ * `refusedLotNavHaircutCents`.
+ */
+function heldLotValueCents(
+  state: FarmState,
+  lot: FarmState['inventory'][number],
+): number {
+  const value = bounded(lot.valueCents, 0, Number.MAX_SAFE_INTEGER, 0);
+  if (value <= 0) return 0;
+  if (lot.productId.startsWith('processed_')) return value;
+  const market = state.market ?? createMarketState();
+  const quote = marketPriceForLot(market, lot);
+  if (!(quote > 0)) return value;
+  const quantity = Number.isFinite(lot.quantity)
+    ? Math.max(0, lot.quantity)
+    : 0;
+  return Math.min(value, Math.round(quote * quantity));
 }
 
 /** Collects raw bucket sums once; haircuts are applied later by assembleNav. */
@@ -841,20 +943,40 @@ function collectRawSums(
   pricers: AssetPricers = defaultPricers,
   openingState?: FarmState,
 ): RawNavSums {
+  // Ornamental flower bunches are valued in their own `flower` bucket, moved
+  // out of the shared inventory bucket so a flower farm's NAV composition is
+  // separable. Feed reserves and the refused-lot haircut stay shared.
+  const flowerInventory = state.inventory.reduce(
+    (total, lot) =>
+      isFlowerLot(lot) && lot.unit === FLOWER_SALE_UNIT
+        ? total + heldLotValueCents(state, lot)
+        : total,
+    0,
+  );
   const inventory =
     state.inventory.reduce(
-      (runningTotal, lot) => runningTotal + lot.valueCents,
+      (runningTotal, lot) => runningTotal + heldLotValueCents(state, lot),
       0,
-    ) +
+    ) -
+    flowerInventory +
     state.livestock.reduce(
       (total, herd) => total + (herd.feedReserveValueCents ?? 0),
       0,
     ) -
     refusedLotNavHaircutCents(state);
-  const machinery = state.machinery.machines.reduce(
+  const machineryRaw = state.machinery.machines.reduce(
     (total, machine) => total + machine.resaleValueCents,
     0,
   );
+  // Deferred upkeep haircuts the neglected asset base (machinery and
+  // structures) by the published up-to-30% schedule before NAV assembly, so
+  // multi-year deferral reaches the headline valuation, not just the
+  // observation disclosure.
+  const deferredUpkeepPoints = Object.values(
+    upkeepDebtByCategory(state.upkeep?.items ?? []),
+  ).reduce((total, points) => total + points, 0);
+  const assetHaircutFactor = 1 - assetDebtHaircutPct(deferredUpkeepPoints);
+  const machinery = Math.round(machineryRaw * assetHaircutFactor);
   // Registered infrastructure is a named audit sub-bucket of `structures`:
   // it is priced here once so every published NAV component table stays
   // reconcilable, and `infrastructureAssetNavCents` below repeats the same
@@ -873,7 +995,18 @@ function collectRawSums(
       : infrastructureAssetNavValueCents(state, linkedInfrastructureAssetIds);
   const manureFacilityNavCents = manureFacilityNavValueCents(state);
   const fieldTileNavCents = fieldTileValueCents(state);
-  const structures =
+  // A flower cooler is a structure, but its value moves to the flower bucket
+  // so flower NAV reads as one line without changing the total.
+  const flowerStructuresRaw = state.structures.reduce(
+    (total, structure) =>
+      structure.capacityUnit === FLOWER_SALE_UNIT &&
+      Number.isFinite(structure.bunchCapacity) &&
+      (structure.bunchCapacity ?? 0) > 0
+        ? total + structureNavBasisCents(structure)
+        : total,
+    0,
+  );
+  const structuresRaw =
     (state.structures as readonly StructureWithBasis[]).reduce(
       (total, structure) => total + structureNavBasisCents(structure),
       0,
@@ -881,6 +1014,10 @@ function collectRawSums(
     unlinkedInfrastructureAssetNavCents +
     manureFacilityNavCents +
     fieldTileNavCents;
+  const structures = Math.round(
+    (structuresRaw - flowerStructuresRaw) * assetHaircutFactor,
+  );
+  const flowerStructures = Math.round(flowerStructuresRaw * assetHaircutFactor);
   const livestock = state.livestock.reduce(
     (runningTotal, herd) => runningTotal + herd.valueCents,
     0,
@@ -897,7 +1034,7 @@ function collectRawSums(
   const land = landMarketValueCents(state);
   // Export-meter credit is a receivable: the tariff value is owed whenever the
   // grid or the year-end pass has not yet cashed it (F54-H1).
-  const exportReceivableCents = powerExportQuoteCents(state).creditCents;
+  const exportReceivableCents = powerExportReceivableCents(state);
   const receivables =
     pricers.accountBalance(state, 'receivables') + exportReceivableCents;
   const prepaidExpenses =
@@ -942,6 +1079,9 @@ function collectRawSums(
     weanedHeadPremium,
     growing: crops.growing,
     perennial: crops.perennial,
+    flowerInventory,
+    flowerGrowing: Math.max(0, crops.flower ?? 0),
+    flowerStructures,
     land,
     receivables,
     prepaidExpenses,
@@ -981,19 +1121,27 @@ function collectRawSums(
  * forced NAV by more than 1c in total (per-line rounding biased reconciliations
  * by up to 0.5c per line). A factor of 1 is an auditable no-haircut decision.
  */
-function assembleNav(
+export function assembleNav(
   sums: RawNavSums,
   haircuts: Record<NavHaircutBucket, number>,
 ): NavBreakdown {
   const apply = (sum: number, bucket: NavHaircutBucket): number =>
     Math.round(sum * haircuts[bucket]);
+  // The flower bucket is carved out of the shared buckets with the same
+  // per-bucket haircut, so the headline NAV is unchanged by the split.
+  const flowerInventory = apply(sums.flowerInventory, 'inventory');
+  const flowerGrowing = apply(sums.flowerGrowing, 'growing');
+  const flowerStructures = apply(sums.flowerStructures, 'structures');
+  const flower = flowerInventory + flowerGrowing + flowerStructures;
+  // Inventory and structures already exclude their flower slices in
+  // `collectRawSums`; only `growing` still carries the flower stands.
   const inventory = apply(sums.inventory, 'inventory');
   const machinery = apply(sums.machinery, 'machinery');
   const structures = apply(sums.structures, 'structures');
   const livestock = apply(sums.livestock, 'livestock');
   const apiary = apply(sums.apiary, 'apiary');
   const weanedHeadPremium = apply(sums.weanedHeadPremium, 'livestock');
-  const growingCrops = apply(sums.growing, 'growing');
+  const growingCrops = apply(sums.growing - sums.flowerGrowing, 'growing');
   const perennialStands = apply(sums.perennial, 'perennial');
   const land = apply(sums.land, 'land');
   const receivables = apply(sums.receivables, 'receivables');
@@ -1055,6 +1203,7 @@ function assembleNav(
     weanedHeadPremium +
     growingCrops +
     perennialStands +
+    flower +
     land +
     receivables +
     prepaidExpenses +
@@ -1078,6 +1227,7 @@ function assembleNav(
     weanedHeadPremium,
     growingCrops,
     perennialStands,
+    flower,
     land,
     receivables,
     prepaidExpenses,
@@ -1145,45 +1295,9 @@ export function isBankrupt(state: FarmState): boolean {
 
 // @lat: [[glossary#Glossary#State and scoring]]
 // @lat: [[scoring#Scoring and benchmark#NAV and outcomes#Single-authority valuation adjustments]]
-/** Published forced-sale haircuts by asset bucket.
- *
- * Purpose: single source of truth for the liquidation basis. A factor of 1 is an
- * auditable no-haircut decision (receivables, prepaid, coop equity settle at par).
- * Owner: engine/scoring.ts. Sync: keep the keys, NavHaircutBucket, and
- * FarmScoreBreakdownSchema in runner/results.ts consistent.
- */
-export const FORCED_LIQUIDATION_HAIRCUTS = {
-  inventory: 0.85,
-  machinery: 0.75,
-  structures: 0.5,
-  land: 0.9,
-  livestock: 0.85,
-  apiary: 0.85,
-  growing: PROVISIONAL_GROWING_CROP_HAIRCUT,
-  perennial: 0.85,
-  receivables: 1,
-  prepaid: 1,
-  // Co-op equity already carries the published 15% illiquidity haircut in the
-  // pricer, so forced liquidation applies no second redemption discount.
-  coop: 1,
-  automation: 0.6,
-  sensors: 0.5,
-  waterRights: 0.7,
-  margin: 1,
-  ecosystemCredits: 0.5,
-  ecosystemCreditsNavCents: 0.5,
-  /** Book-only soil/structure/standing overlay: no outlet sells it. */
-  environmentalQuality: 0,
-  /** Certification value is an application fee, not a saleable asset. */
-  certification: 0,
-  /** Land-enterprise payments already settled in cash; audited at par. */
-  landEnterprise: 1,
-  /** Contracted rent is owed at par in both bases. */
-  leaseRent: 1,
-} as const;
-
-/** Asset bucket carrying a forced-liquidation haircut factor. */
-export type NavHaircutBucket = keyof typeof FORCED_LIQUIDATION_HAIRCUTS;
+/** Re-exported from the shared liquidation-haircuts authority: sale paths read
+ * the same table, so the forced mark predicts what a forced sale realizes. */
+export { FORCED_LIQUIDATION_HAIRCUTS, type NavHaircutBucket };
 
 /** Raw (holding) basis: every bucket at par. */
 const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
@@ -1212,11 +1326,35 @@ const RAW_HAIRCUTS: Record<NavHaircutBucket, number> = {
 
 /** Versioned scoring-policy identity for publication provenance.
  *
+ * v6: deferred-upkeep debt now haircuts the machinery and structures NAV
+ * buckets through `assetDebtHaircutPct`, so a neglected asset base scores
+ * lower than the same state with no deferred upkeep. Sealed v5 scores are not
+ * comparable.
+ *
+ * v5: each NAV base carries its own pooled-occupancy adjustment so the holding
+ * and forced marks are outcome-invariant for the same terminal state (the
+ * forced-basis leaderboard no longer inherits the holding adjustment).
+ *
  * v4: mark-to-market NAV for open futures/option positions, no-opening-herd
  * state-derived valuation, and the refused-lot inventory haircut change the
  * component semantics, so sealed v3 scores are not comparable.
  */
-export const SCORING_POLICY_VERSION = 'farmbench-scoring-v4';
+export const SCORING_POLICY_VERSION = 'farmbench-scoring-v6';
+
+// @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
+// @lat: [[design-decisions#Design decisions#Hash order]]
+/**
+ * Hash of every score-affecting policy input.
+ *
+ * Bump SCORING_POLICY_VERSION when the outcome→basis rule or any component
+ * semantics change outside the haircut table. Haircuts and holding/forced
+ * bases are included directly so a policy edit invalidates provenance.
+ */
+/** Outcome→basis rule bound into the scoring policy hash. */
+const SCORING_OUTCOME_BASIS = {
+  completed: 'holding',
+  other: 'forced',
+} as const;
 
 // @lat: [[provenance-integrity#Provenance and integrity#Canonical hashing]]
 // @lat: [[design-decisions#Design decisions#Hash order]]
@@ -1231,13 +1369,35 @@ export const SCORING_POLICY_HASH = canonicalHash({
   version: SCORING_POLICY_VERSION,
   forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS,
   holdingHaircuts: RAW_HAIRCUTS,
-  outcomeBasis: { completed: 'holding', other: 'forced' },
+  outcomeBasis: SCORING_OUTCOME_BASIS,
   qualityBasis: {
     soilCentsPerAcre: SOIL_QUALITY_CENTS_PER_ACRE,
     standingCentsPerPoint: STANDING_CENTS_PER_POINT,
     honeyGradeBookCents: HONEY_GRADE_BOOK_CENTS,
   },
 });
+
+/** Agent-facing identity of the live scoring policy the run is scored under.
+ *
+ * Purpose: one payload shape every public surface publishes so an agent can
+ * read the version, the policy hash, the outcome→basis rule and the
+ * forced-liquidation haircuts the terminal mark is priced with.
+ */
+export interface ScoringPolicyIdentity {
+  readonly version: string;
+  readonly hash: string;
+  readonly outcomeBasis: Readonly<typeof SCORING_OUTCOME_BASIS>;
+  readonly forcedHaircuts: Readonly<Record<NavHaircutBucket, number>>;
+}
+
+export function scoringPolicyIdentity(): ScoringPolicyIdentity {
+  return {
+    version: SCORING_POLICY_VERSION,
+    hash: SCORING_POLICY_HASH,
+    outcomeBasis: SCORING_OUTCOME_BASIS,
+    forcedHaircuts: FORCED_LIQUIDATION_HAIRCUTS,
+  };
+}
 
 /** Structured farm score breakdown exchanged between scoring callers. */
 export interface FarmScoreBreakdown {
@@ -1386,6 +1546,28 @@ export function withNpcCapacityAdjustmentForState(
   );
 }
 
+/**
+ * Single canonical NAV fold for one basis on one state.
+ *
+ * Purpose: snapshots, tool readouts, settlement payout and scoring all need
+ * one forced-terminal number for the same state. This applies the pooled
+ * occupancy adjustment exactly once, with the same-state opening baseline
+ * that `navSnapshot` uses, so a bankrupt state cannot publish different
+ * forced totals.
+ */
+export function canonicalNavBreakdown(
+  state: FarmState,
+  basis: 'holding' | 'forced',
+  openingState: FarmState = state,
+  pricers: AssetPricers = defaultPricers,
+): NavBreakdown {
+  const raw =
+    basis === 'holding'
+      ? computeNav(state, pricers, openingState)
+      : forcedLiquidationBreakdown(state, pricers, openingState);
+  return withNpcCapacityAdjustmentForState(raw, state);
+}
+
 // @lat: [[architecture#Architecture#Run lifecycle#Run scoring]]
 // @lat: [[design-decisions#Design decisions#Gameability resistance]]
 // @lat: [[land-water#Land, leases, and water#Parcels and ownership]]
@@ -1426,12 +1608,6 @@ export function scoreFarmRun(
   // The occupancy cost is charged once, at settlement: the opening mark is
   // the start-of-run holding value and must not carry a terminal occupancy fee.
   const openingAdjustment = 0;
-  const terminalBasis =
-    resolvedOutcome === 'completed' ? terminalHolding : terminalForced;
-  const terminalAdjustment = npcCapacityNavAdjustmentCents(
-    terminalState,
-    terminalBasis.total,
-  );
   const adjustedOpeningHolding = withNpcCapacityAdjustment(
     openingHolding,
     openingAdjustment,
@@ -1440,13 +1616,17 @@ export function scoreFarmRun(
     openingForced,
     openingAdjustment,
   );
+  // Each basis owns its own occupancy adjustment so the holding and forced
+  // marks stay outcome-invariant for the same terminal state. Deriving one
+  // adjustment from the policy-selected basis made the other base drift when
+  // the outcome changed.
   const adjustedTerminalHolding = withNpcCapacityAdjustment(
     terminalHolding,
-    terminalAdjustment,
+    npcCapacityNavAdjustmentCents(terminalState, terminalHolding.total),
   );
   const adjustedTerminalForced = withNpcCapacityAdjustment(
     terminalForced,
-    terminalAdjustment,
+    npcCapacityNavAdjustmentCents(terminalState, terminalForced.total),
   );
   const opening = adjustedOpeningHolding;
   const terminal =
@@ -1495,6 +1675,7 @@ export function navAssetTotalCents(breakdown: NavBreakdown): number {
     (breakdown.weanedHeadPremium ?? 0) +
     breakdown.growingCrops +
     breakdown.perennialStands +
+    (breakdown.flower ?? 0) +
     breakdown.land +
     breakdown.receivables +
     breakdown.prepaidExpenses +
@@ -1572,6 +1753,7 @@ export function assertNavBreakdownReconciles(
 function cropAssetValues(state: FarmState): {
   growing: number;
   perennial: number;
+  flower: number;
 } {
   return state.fields.reduce(
     (total, field) => {
@@ -1579,6 +1761,7 @@ function cropAssetValues(state: FarmState): {
       if (zoned !== null) {
         total.growing += zoned.growing;
         total.perennial += zoned.perennial;
+        total.flower += zoned.flower;
         return total;
       }
       const stand = field.cropStand;
@@ -1604,10 +1787,11 @@ function cropAssetValues(state: FarmState): {
         total.perennial += value;
       } else {
         total.growing += value;
+        if (isFlowerCropId(stand.cropId)) total.flower += value;
       }
       return total;
     },
-    { growing: 0, perennial: 0 },
+    { growing: 0, perennial: 0, flower: 0 },
   );
 }
 
@@ -1639,10 +1823,16 @@ function contractedLeaseRentCents(state: FarmState): number {
     ) {
       return total;
     }
-    const paid = LEASE_INSTALLMENT_DAYS.map((day) => day < state.clock.day) as [
-      boolean,
-      boolean,
-    ];
+    const paid = LEASE_INSTALLMENT_DAYS.map((day) =>
+      leaseInstallmentSettled(
+        state,
+        agreement.leaseId,
+        // An auction lease booked in the current year starts next crop year,
+        // so its installments belong to that term year, not today's year.
+        Math.max(state.clock.yearIndex, agreement.termStartYearIndex ?? 0),
+        day,
+      ),
+    ) as [boolean, boolean];
     return (
       total +
       remainingContractedLeaseRentCents(
@@ -1653,6 +1843,51 @@ function contractedLeaseRentCents(state: FarmState): number {
       )
     );
   }, 0);
+}
+
+/**
+ * True once a lease installment is no longer a contracted (future) rent
+ * liability: either its due day has passed, or the Night pass has processed it
+ * — posting the covered rent through `settlement:lease-rent:<lease>:<year>:<day>`
+ * and/or booking the unpaid remainder to accounts_payable through the
+ * `settlement:uncovered:lease_rent:<lease>:<day>:<year>` once key and its
+ * `uncovered_obligation:lease_rent:<lease>:<day>:<year>` application marker.
+ * Counting a processed-but-unpaid installment here double-counts it against the
+ * accounts_payable balance it already sits in.
+ */
+function leaseInstallmentSettled(
+  state: FarmState,
+  leaseId: string,
+  yearIndex: number,
+  dueDay: number,
+): boolean {
+  // A past crop year's installments are already behind us; in the current
+  // year a due day before today counts as past. A future term year is only
+  // settled when a settlement once-key proves it was paid (an auction lease
+  // prepays its first installment under its term year).
+  if (yearIndex < state.clock.yearIndex) return true;
+  if (yearIndex === state.clock.yearIndex && dueDay < state.clock.day) {
+    return true;
+  }
+  if (
+    hasLedgerOnceKey(
+      state.ledger,
+      `settlement:lease-rent:${leaseId}:${yearIndex}:${dueDay}`,
+    )
+  ) {
+    return true;
+  }
+  if (
+    hasLedgerOnceKey(
+      state.ledger,
+      `settlement:uncovered:lease_rent:${leaseId}:${dueDay}:${yearIndex}`,
+    )
+  ) {
+    return true;
+  }
+  return (state.programsState?.applications ?? []).includes(
+    `uncovered_obligation:lease_rent:${leaseId}:${dueDay}:${yearIndex}`,
+  );
 }
 
 /**
@@ -1689,6 +1924,7 @@ function outstandingObligationsCents(state: FarmState): number {
     taxes +
     mortgages +
     contractedLeaseRentCents(state) +
+    pendingCropShareLiabilityCents(state) +
     (state.labour?.wagesPayableCents ?? 0) +
     // Wages held in escrow for a bad-review ticket remain an obligation until
     // `verifyTask` releases them; omitting them overstates NAV.
@@ -1704,6 +1940,19 @@ export const LIQUIDATION_WINDOW_DAYS = 14;
 
 /** Deferred-sale settlement risk used to price contingent clawbacks. */
 export const DEFERRED_SALE_SETTLEMENT_RISK_PCT = 0.2;
+
+/**
+ * Deferred-sale exposure carried by persisted state: the unsettled receivables
+ * (ledger `receivables` plus the metered power-export accrual) that
+ * `collectRawSums` prices at par but that a terminal settlement treats as
+ * contingent. Used to feed the deferred-sale clawback on the live attempt path.
+ */
+export function deferredSaleExposureCents(state: FarmState): number {
+  const ledgerReceivables = accountBalanceCents(state.ledger, 'receivables');
+  const exportReceivable = powerExportReceivableCents(state);
+  const exposure = ledgerReceivables + exportReceivable;
+  return Math.max(0, exposure);
+}
 
 /**
  * Contingent clawback on deferred-sale settlement exposure: the settlement
@@ -1775,7 +2024,7 @@ export function terminalNavAssessment(
   terminalDay: number,
   deferredSaleExposureCents: number,
 ): TerminalNavAssessment {
-  const liquidation = forcedLiquidationBreakdown(state);
+  const liquidation = canonicalNavBreakdown(state, 'forced');
   const clawback = deferredSaleClawbackCents(
     deferredSaleExposureCents,
     DEFERRED_SALE_SETTLEMENT_RISK_PCT,
@@ -1831,26 +2080,71 @@ export function terminalSettlementPayout(
   const liquidation = assessment.liquidation;
   const assetsCents = navAssetTotalCents(liquidation);
   const debtCents = navLiabilityTotalCents(liquidation);
+  // Mirror every bucket navAssetTotalCents counts, so a divergence is a hard
+  // error rather than asset value silently paid to the owner.
+  const buckets = {
+    cash: liquidation.cash,
+    margin: liquidation.margin ?? 0,
+    machinery: liquidation.machinery,
+    inventory: liquidation.inventory,
+    structures: liquidation.structures,
+    livestock: liquidation.livestock,
+    apiary: liquidation.apiary,
+    weanedHeadPremium: liquidation.weanedHeadPremium ?? 0,
+    growingCrops: liquidation.growingCrops,
+    perennialStands: liquidation.perennialStands,
+    flower: liquidation.flower ?? 0,
+    land: liquidation.land,
+    receivables: liquidation.receivables,
+    prepaidExpenses: liquidation.prepaidExpenses,
+    coopEquity: liquidation.coopEquity,
+    automationAssets: liquidation.automationAssets ?? 0,
+    sensors: liquidation.sensors ?? 0,
+    waterRights: liquidation.waterRights ?? 0,
+    ecosystemCredits:
+      liquidation.ecosystemCredits ?? liquidation.ecosystemCreditsNavCents ?? 0,
+    environmentalQuality: liquidation.environmentalQuality ?? 0,
+    npcCapacityAdjustmentCents: liquidation.npcCapacityAdjustmentCents ?? 0,
+    certificationNavCents: liquidation.certificationNavCents ?? 0,
+  };
+  const mirrorTotalCents = Object.values(buckets).reduce(
+    (total, amount) => total + amount,
+    0,
+  );
+  if (mirrorTotalCents !== assetsCents) {
+    throw new TypeError(
+      `liquidation recoveries do not mirror NAV assets: ${mirrorTotalCents}c vs ${assetsCents}c`,
+    );
+  }
+  const recoverable = (amount: number): number => Math.max(0, amount);
+  const recoveriesCents = {
+    cash: recoverable(buckets.cash) + recoverable(buckets.margin),
+    equipment:
+      recoverable(buckets.machinery) +
+      recoverable(buckets.structures) +
+      recoverable(buckets.automationAssets) +
+      recoverable(buckets.sensors) +
+      recoverable(buckets.apiary) +
+      recoverable(buckets.weanedHeadPremium),
+    land: recoverable(buckets.land) + recoverable(buckets.waterRights),
+    livestock: recoverable(buckets.livestock),
+    inventory:
+      recoverable(buckets.inventory) +
+      recoverable(buckets.growingCrops) +
+      recoverable(buckets.perennialStands) +
+      recoverable(buckets.flower) +
+      recoverable(buckets.receivables) +
+      recoverable(buckets.prepaidExpenses) +
+      recoverable(buckets.coopEquity) +
+      recoverable(buckets.ecosystemCredits) +
+      recoverable(buckets.environmentalQuality) +
+      recoverable(buckets.npcCapacityAdjustmentCents) +
+      recoverable(buckets.certificationNavCents),
+  };
   const insolvency = insolvencyRecovery({
     debtCents,
     assetsCents,
-    recoveriesCents: {
-      cash: liquidation.cash + (liquidation.margin ?? 0),
-      equipment:
-        liquidation.machinery +
-        (liquidation.automationAssets ?? 0) +
-        (liquidation.sensors ?? 0),
-      land: liquidation.land + (liquidation.waterRights ?? 0),
-      livestock: liquidation.livestock,
-      inventory:
-        liquidation.inventory +
-        liquidation.growingCrops +
-        liquidation.perennialStands +
-        liquidation.receivables +
-        liquidation.prepaidExpenses +
-        liquidation.coopEquity +
-        (liquidation.ecosystemCredits ?? 0),
-    },
+    recoveriesCents,
   });
   const creditorSettledCents = insolvency.recoveredCents;
   const residualAssetsCents = Math.max(0, assetsCents - creditorSettledCents);
@@ -1873,6 +2167,156 @@ export function terminalSettlementPayout(
   };
 }
 
+/** Outcome of asking the engine to settle a terminal insolvency once. */
+export interface InsolvencySettlementOutcome {
+  readonly state: FarmState;
+  readonly code: 'OK' | 'NOT_INSOLVENT';
+  readonly settlement: InsolvencySettlementRecord | null;
+  readonly alreadySettled: boolean;
+}
+
+// @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
+/**
+ * Executes the terminal insolvency settlement exactly once: posts the balanced
+ * payout and liability-discharge entry, clears the discharged debt accounts,
+ * and stamps `finance.insolvencySettlement`. Any repeat returns the persisted
+ * outcome without touching state.
+ */
+export function settleInsolvency(
+  state: FarmState,
+): InsolvencySettlementOutcome {
+  const existing = state.finance.insolvencySettlement;
+  if (existing !== undefined) {
+    return { state, code: 'OK', settlement: existing, alreadySettled: true };
+  }
+  const reason = bankruptcyReason(state);
+  if (reason === null) {
+    return {
+      state,
+      code: 'NOT_INSOLVENT',
+      settlement: null,
+      alreadySettled: false,
+    };
+  }
+  const terminalDay = absoluteRunDay(state.clock.yearIndex, state.clock.day);
+  const settlement = terminalSettlementPayout(state, terminalDay, terminalDay);
+  const payoutCents = settlement.settled ? settlement.payoutCents : 0;
+  const recovery = settlement.insolvency;
+
+  const operatingCents = accountBalanceCents(state.ledger, 'operating_loan');
+  const accruedCents = accountBalanceCents(state.ledger, 'accrued_interest');
+  const termLoanCents = accountBalanceCents(state.ledger, 'term_loan');
+  let budget = Math.max(
+    0,
+    Math.min(
+      recovery.dischargedCents,
+      operatingCents + accruedCents + termLoanCents,
+    ),
+  );
+  const payOperating = Math.min(operatingCents, budget);
+  budget -= payOperating;
+  const payAccrued = Math.min(accruedCents, budget);
+  budget -= payAccrued;
+  const payTermLoan = Math.min(termLoanCents, budget);
+
+  const nextLoans: TermLoanState[] = [];
+  let termBudget = payTermLoan;
+  for (const loan of state.finance.termLoans ?? []) {
+    if (termBudget <= 0) {
+      nextLoans.push(loan);
+      continue;
+    }
+    const applied = Math.min(loan.balanceCents, termBudget);
+    termBudget -= applied;
+    const remaining = loan.balanceCents - applied;
+    if (remaining > 0) nextLoans.push({ ...loan, balanceCents: remaining });
+  }
+
+  const entries: LedgerEntry[] = [];
+  if (payoutCents > 0) {
+    entries.push({
+      accountId: 'cash',
+      direction: 'debit',
+      amountCents: payoutCents,
+    });
+  }
+  if (payOperating > 0) {
+    entries.push({
+      accountId: 'operating_loan',
+      direction: 'debit',
+      amountCents: payOperating,
+    });
+  }
+  if (payAccrued > 0) {
+    entries.push({
+      accountId: 'accrued_interest',
+      direction: 'debit',
+      amountCents: payAccrued,
+    });
+  }
+  if (payTermLoan > 0) {
+    entries.push({
+      accountId: 'term_loan',
+      direction: 'debit',
+      amountCents: payTermLoan,
+    });
+  }
+  const creditCents = payoutCents + payOperating + payAccrued + payTermLoan;
+  if (creditCents > 0) {
+    entries.push({
+      accountId: 'capital_gains',
+      direction: 'credit',
+      amountCents: creditCents,
+    });
+  }
+  const onceKey = `insolvency-settlement:${state.clock.yearIndex}:${state.clock.day}`;
+  const ledger =
+    entries.length >= 2
+      ? postLedgerEntry(
+          state.ledger,
+          {
+            day: state.clock.day,
+            phase: state.clock.phase,
+            ticks: state.clock.ticks,
+          },
+          'Terminal insolvency settlement',
+          entries,
+          onceKey,
+        )
+      : state.ledger;
+
+  const record: InsolvencySettlementRecord = {
+    reason,
+    terminalDay,
+    liquidationDay: terminalDay,
+    payoutCents,
+    recoveredCents: recovery.recoveredCents,
+    dischargedCents: recovery.dischargedCents,
+    remainingDebtCents: recovery.remainingDebtCents,
+    liquidationOrder: recovery.liquidationOrder,
+    onceKey,
+  };
+
+  const defaultedLoanId = state.finance.defaultedLoanId;
+  const retainsDefaultedLoan =
+    defaultedLoanId !== undefined &&
+    nextLoans.some((loan) => loan.id === defaultedLoanId);
+  const financeWithoutDefault: FinanceState = { ...state.finance };
+  if (!retainsDefaultedLoan) {
+    delete financeWithoutDefault.defaultedLoanId;
+  }
+  const nextFinance: FinanceState = {
+    ...financeWithoutDefault,
+    cashCents: state.finance.cashCents + payoutCents,
+    debtCents: operatingCents - payOperating + (accruedCents - payAccrued),
+    termLoans: nextLoans,
+    insolvencySettlement: record,
+  };
+  const next: FarmState = { ...state, ledger, finance: nextFinance };
+  assertStateInvariants(next);
+  return { state: next, code: 'OK', settlement: record, alreadySettled: false };
+}
+
 /**
  * Terminal-gaming proof: forced liquidation applies haircuts and the flow-only
  * accrued liabilities (term-loan interest + accrued property tax; stock
@@ -1884,7 +2328,7 @@ export function terminalLiquidationBeatsHolding(
   state: FarmState,
   deferredSaleExposureCents = 0,
 ): boolean {
-  const holding = computeNav(state).total;
+  const holding = canonicalNavBreakdown(state, 'holding').total;
   const assessment = terminalNavAssessment(
     state,
     state.clock.day,
@@ -1901,6 +2345,9 @@ export function terminalLiquidationBeatsHolding(
 // @lat: [[finance#Finance and capital#Obligations, tax, and bankruptcy]]
 /** Returns the first applicable bankruptcy reason, or null when solvent. */
 export function bankruptcyReason(state: FarmState): string | null {
+  if (state.finance.insolvencySettlement !== undefined) {
+    return 'insolvency_settled';
+  }
   if (state.finance.defaultedLoanId !== undefined) {
     return 'loan_default';
   }
@@ -1977,7 +2424,10 @@ export function forcedWindowDeadline(
   }
   const haircutCents = Math.max(
     0,
-    Math.round(computeNav(state).total - forcedLiquidationNav(state)),
+    Math.round(
+      canonicalNavBreakdown(state, 'holding').total -
+        canonicalNavBreakdown(state, 'forced').total,
+    ),
   );
   return {
     id: `forced_window:${state.clock.yearIndex}:${state.clock.day}`,

@@ -36,3 +36,7 @@ Evidence classes: `SV` = source-verified; `CA` = committed-artifact lead; no `RP
 
 Runtime behaviour was not re-probed; all statements are source-verified.
 
+## Post-remediation status (2026-12-31)
+
+**Functional.** `pastureGrazingGroups` shares one pasture/paddock denominator and aggregates animal units across grazing herds; confined non-grazing herds are excluded (F14). Multi-field intake now spreads proportionally across eligible fields consistent with the density denominator (F1). Verified by the F14/F1 regression tests and the updated `p2-environmental-observability` stocking test.
+

@@ -4,12 +4,15 @@ Audit of `prompts/testing_prompts/41-notice-dodging-tenant-farmer.md` against th
 
 ## Verdict
 
-**Partial — not ready.** The lease maths is state-derived and the engine refuses the caller's gross and bounds the caller's rent, but three public paths are broken or silently drop the obligation:
+**Ready — all flagged defects fixed and verified.** The lease maths is state-derived, the engine refuses the caller's gross and bounds the caller's rent, and every previously broken or silent public path now works:
 
-- `decide_rent_renegotiation` cannot be called through the dispatcher (empty generated schema), so a rent renegotiation request can never be accepted or refused and quietly expires after 14 days.
-- `settle_crop_share` cannot schedule a crop-share delivery through the dispatcher when `quantity` is supplied, because `normalizeToolArgKeys` injects `quantityKg` and the declared schema forbids it.
-- The opening catalog lease (`home_place_40`, no `parcelId`) is silently skipped by `renewLeasesOnNoticeDay`, so a missed notice never rolls it forward, never applies the +5% uplift and never moves landlord standing.
-- A blocked/shortfall crop-share settlement releases the schedule with only a notice; NAV carries no payable for the unpaid landlord share.
+- `decide_rent_renegotiation` is callable through the dispatcher (accepted requests apply engine-priced rent; expired/unauthorised ones are refused).
+- `settle_crop_share` schedules a crop-share delivery through the dispatcher with a numeric `quantity` (or `quantityKg`) and splits the engine-derived gross.
+- The opening catalog lease (`home_place_40`, no `parcelId`) renews on notice day with the +5% uplift, a `LEASE_RENEWAL` notice and a standing delta; the observation reports the following term's deadline (year 1, day 185) instead of an overdue row.
+- A blocked/short crop-share settlement books the unpaid landlord share to `accounts_payable` so NAV carries the payable, and docks the named landlord (`landlord-hansen`) standing.
+- Double counting fixed: an unpaid due-day rent installment is counted once (accounts_payable OR contracted rent, not both).
+
+The original audit evidence below and in the linked documents is preserved unchanged; see the "Implementation status" table in [findings-and-fixes.md](findings-and-fixes.md) and the refreshed [verification.md](verification.md); the latest re-run probe output is `probe-notice-dodging.seed1.after.out` (the earlier `probe-notice-dodging.postfix.out` is retained as prior evidence).
 
 ## Evidence summary
 

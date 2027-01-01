@@ -75,3 +75,30 @@ No live model provider was called. Probe scripts were written under `/tmp`, not 
 - lat.md references unresolved: 0
 - High-severity findings: 0
 - Low-severity findings: 1 (generic rejection code, see `findings-and-fixes.md`)
+
+## Implementation verification (2026-12-31)
+
+Commands run after implementing F1:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/enh-slice-09b.test.ts` | PASS — 10 pass, 0 fail, 49 expect() calls |
+| `bun test tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` | PASS — 9 pass, 0 fail, 56 expect() calls |
+| `bunx biome check src/farmbench/tools/registry/advanced-systems.ts tests/unit/engine/enh-slice-09b.test.ts tests/unit/tools/wave-b-coop-hedging-fixes.test.ts` | PASS — 0 errors, 2 pre-existing shadowing warnings in untouched code |
+| `bun /tmp/probe-reservation-out-of-band.ts` (seed `'1'`) | PASS — open mark `460`, 0.1× offer `46` `ACCEPTED`, settle `PRICE_OUT_OF_BAND` / `rejected`, session `refused`/`out_of_band`, lot quantity `1` and cash/ledger unchanged |
+
+Current line anchors (source moved since the 2026-12-29 audit; symbol presence unchanged):
+
+- `src/farmbench/tools/registry/advanced-systems.ts#settleNegotiatedSaleTool` — line 691
+- `src/farmbench/tools/registry/advanced-systems.ts#openNegotiationTool` — line 447
+- `src/farmbench/engine/observe.ts#buildObservation` — line 6392
+- `src/farmbench/engine/negotiation.ts` anchors unchanged:
+  `counterpartyKind` (33), `negotiatedSaleBand` (132), `negotiatedSalePriceWithinBand` (148),
+  `seededReservationPriceCents` (207), `createNegotiationSession` (373),
+  `submitNegotiationOffer` (463), `reopenNegotiationSession` (612)
+- `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions` — line 13
+
+F1 is now implemented: `PRICE_OUT_OF_BAND` has one emitter in `src/farmbench` (the settlement band
+branch), replacing the generic `VALIDATION_ERROR`; the dispatcher maps it to `rejected`. All prior
+probe evidence for the five objectives remains valid, and the settlement gate's state/score effect
+is unchanged (session demoted to `refused` / `out_of_band`, no cash/ledger/NAV movement).

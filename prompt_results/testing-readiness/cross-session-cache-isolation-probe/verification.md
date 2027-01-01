@@ -67,7 +67,25 @@ All probes ran under Bun from `/tmp/` against the workspace source; no repo file
 
 - Anchors checked: 9
 - Missing anchors: 0
-- Zero-caller anchors: 1 (`compareRunArchives`)
+- Zero-caller anchors: 1 (`compareRunArchives` — now wired via `compare-archives`)
 - Unresolved `lat.md` references: 0
 - Runtime findings: F-01 (cross-session `lastGridTickStats` leak), F-02 (unscoped zone delta queue), F-03 (all-scope telemetry), F-04 (mutable `SURFACE_CACHE` Set)
+
+## Post-implementation verification
+
+Commands run on 2026-12-30 after the fixes above (targeted only; no full-repo
+sweep):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/cross-session-cache-isolation.test.ts` | 6 pass, 0 fail (F-01, F-03, F-04, F-05, F-06, F-07) |
+| `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` | 5 pass, 0 fail (including F-02 scoped-delta and unscoped-ignored tests) |
+| `bun test tests/unit/parallel-rollup-cache.test.ts` | 7 pass, 0 fail (roll-up cache, two-session isolation, broadcast hook) |
+| `bunx biome check <11 touched source/test files>` | 0 errors |
+| `bun test tests/unit/engine/enh-slice-02b.test.ts` | 7 pass, 1 fail — pre-existing unrelated failure in `nutrient raster pools` (fails identically with the `drainZoneCommitDeltas` change reverted; no nutrient code was touched) |
+
+The earlier `/tmp/` probe scripts were not present in this container; the new
+regression tests reproduce each previously reported runtime failure and assert
+the corrected behavior. No `lat.md` change was needed, so `lat check` was not
+run. No golden/reference artifacts were regenerated.
 

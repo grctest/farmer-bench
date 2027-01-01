@@ -2,10 +2,54 @@
 
 Audit of FarmBench under the narrow **herd-turnover manager** persona for
 `prompts/scenario-prompts/72-dairy-cull-replacement-farmer.md`.
-Re-derived from current source on 2026-12-29. No live model provider, no test
-suite, and no fixed-seed dispatcher probe were run (no operator authorization).
+Re-derived from current source on 2026-12-29; remediated and re-verified on
+2026-12-31 against the current tree with targeted unit tests (no live model
+provider or fixed-seed dispatcher probe was run; no operator authorization).
 
-## Overall verdict
+## Post-remediation verdict (2026-12-31)
+
+**Implemented and verified.**
+
+All in-scope findings (DC-03 through DC-11) are implemented in the current
+source and covered by
+`tests/unit/agent-readiness-v6-dairy-cull-replacement-farmer.test.ts`
+(15/15 passing). DC-01, DC-02 and prior Medium F2 remain resolved.
+
+- **Technical support:** buy → milk → cull → settle → replace is reachable and
+  coherent. `cull_livestock` and `manage_livestock action=sell` share one
+  state-derived class-curve quote; the observation publishes a matching cull
+  payout; `auction` and `processor_delivery` are advertised; the arrival
+  standstill is per-animal for recorded top-ups; the cull tool schema advertises
+  its animal scope; scoped deadstock names the disposal tool; the dairy premium
+  reads the receiving herd; daily milk kg is published in status reads; and the
+  replacement block is documented as advisory.
+- **Verification:** targeted test suite passes 15/15; touched files pass
+  `bunx biome check`; `lat check` was run after the lat update and reports the
+  repository's existing pre-existing reference errors (none in the edited
+  lat sections). No full 365-day fixed-seed run was executed in this pass.
+
+## Post-remediation finding status
+
+| ID | Severity | Status | Summary |
+|---|---|---|---|
+| DC-01 | — | resolved (re-verified) | First-dairy-herd lactation claim is stripped at the `buy_livestock` facade |
+| DC-02 | Low | resolved (re-verified) | `replacementTargetForHerd` has live read callers; implementation is advisory by design (DC-11) |
+| DC-03 | High | implemented and verified | One shared class-curve quote prices `cull_livestock` and `manage_livestock action=sell` |
+| DC-04 | Medium | implemented and verified | `auction` and `processor_delivery` are advertised on `manage_livestock` |
+| DC-05 | Medium | implemented and verified | Arrival standstill is scoped to purchased animal ids for top-ups; whole-herd purchases still block the herd |
+| DC-06 | Low | implemented and verified | `sales.culls` publishes `readQuoteCentsPerHead` and a matching `cullLivestockPayoutCentsPerHead` |
+| DC-07 | Low | implemented and verified | `cull_livestock` provider schema advertises `animalIds`/`cohortId`/`tag` |
+| DC-08 | Low | implemented and verified | Scoped deadstock rejection names `husbandry_task action:dispose` |
+| DC-09 | Low | implemented and verified | Dairy premium and sales handler resolve the receiving live herd |
+| DC-10 | Low | implemented and verified | `get_dairy_status` and `get_herd_status` publish `milkKgPerDay` |
+| DC-11 | Low | implemented and verified | Replacement pressure is documented as advisory |
+
+## Pre-remediation audit snapshot (2026-12-29)
+
+The original source-verified audit below is retained unchanged as evidence of
+the pre-remediation state.
+
+### Overall verdict (pre-remediation)
 
 **Partially functional.**
 
@@ -45,7 +89,7 @@ or `committed-artifact` (none used).
 | `runtime-probed` | None — no dispatcher probe was executed |
 | `historical` | Prior-report finding IDs and prior-run leads only |
 
-## Finding summary
+### Finding summary (pre-remediation)
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|

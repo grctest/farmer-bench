@@ -40,7 +40,7 @@ function optionArgs(
   return {
     contractId: 'opt-corn-call-dec',
     side: 'long',
-    quantity: 1_000,
+    quantity: 5_000,
     strikeCentsPerUnit: 500,
     expiresDay: 320,
     ...overrides,
@@ -51,7 +51,19 @@ describe('open_option floor', () => {
   test('a plain call or put does not store a caller floor', async () => {
     const run = await createRun({ seed: 'enh-option-floor-plain' });
     const context = { catalog: run.catalog, seed: run.seed };
-    let state = run.state;
+    let state = {
+      ...run.state,
+      inventory: [
+        ...run.state.inventory,
+        {
+          id: 'L-HEDGE-CORN',
+          productId: 'corn',
+          quantity: 5_000,
+          unit: 'bu' as const,
+          valueCents: 2_500_000,
+        },
+      ],
+    };
     for (const contractId of ['opt-corn-call-dec', 'opt-corn-put-dec']) {
       const positionId = `OPT-FLOOR-${contractId}`;
       const opened = openOption(

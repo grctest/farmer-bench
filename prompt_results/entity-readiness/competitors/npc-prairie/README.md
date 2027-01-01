@@ -6,6 +6,28 @@ tree on 2026-12-28.
 
 ## Verdict
 
+**Fully functional** (updated 2026-12-31 after implementation).
+
+- **Technical support — verified end-to-end.** The `npc-prairie` row is
+  validated, deep-frozen, seeded into the arena at run open, advanced by the
+  canonical tick, given a live contractor and elevator contention gate, and
+  disclosed beside the farm NAV through `get_competitors`.
+- **Implementation — all five findings resolved.** FP-01 both return bands are
+  published (annual `navReturnBandBps`, daily `marketReturnBandBps`, null with
+  no arena); FP-02 NPC supply pressure settles in the market pass while the
+  clearing readout stays `projection: true`; FP-03 per-owner elevator shares
+  reconcile to the capped pool with per-day/window labels and declared/slot
+  shares; FP-04 the live NAV is labelled `occupancyAdjusted` beside the
+  unadjusted scored opening mark; FP-05 opening debt is carried on the row and
+  documented. See `findings-and-fixes.md#Implementation status (2026-12-31)`.
+- **Runtime evidence:** five targeted regression tests plus the
+  competitor-arena/orchard/queue suites and a fixed-seed engine probe
+  (seed `npc-prairie-audit-2026-12-28`) were executed on 2026-12-31; see
+  `verification.md`. No full 365-day dispatcher sweep was run.
+- **Open defects:** none.
+
+### Original audit verdict (2026-12-28, retained for continuity)
+
 **Partially functional**
 
 - **Technical support — source-verified end-to-end.** The `npc-prairie` row is
@@ -57,13 +79,16 @@ tree on 2026-12-28.
 
 ## Stage summary
 
+Updated 2026-12-31 after implementation; the original 2026-12-28 status lines
+are preserved in each stage file.
+
 | # | Stage | Outcome |
 |---|---|---|
-| 1 | Catalog identity | Partially functional — row + schema + read path verified; published band not exposed |
-| 2 | Seeded opening | Functional — pure seed-derived economics, never live farm state |
+| 1 | Catalog identity | Functional — row + schema + read path verified; annual and daily bands now disclosed |
+| 2 | Seeded opening | Functional — pure seed-derived economics, never live farm state; seeded debt exposed |
 | 3 | Tick advancement | Functional — canonical tick, one arena day per day, idempotent, bounded |
-| 4 | Shared contention | Partially functional — contractor/elevator gates live; shared basis advisory only |
-| 5 | Reporting | Partially functional — relative rank disclosed, not on the official board; band not disclosed |
+| 4 | Shared contention | Functional — contractor/elevator gates live; NPC supply pressure settles in the market pass |
+| 5 | Reporting | Functional — relative rank disclosed beside the farm, isolated from the official board; bands disclosed |
 
 ## Method
 

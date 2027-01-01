@@ -85,6 +85,7 @@ describe('season plan', () => {
         id: 'F-1',
         acres: 40,
         soilTemperatureC: 8,
+        minSoilTempC: 10,
         trafficable: false,
       },
       action({}),
@@ -184,7 +185,7 @@ describe('planting confirm preview', () => {
 
   test('shows the window ribbon, soil gauge, insurance gap, rotation effect and plant-back', () => {
     const plan = cropPlan(
-      { id: 'F-1', acres: 40, soilTemperatureC: 12 },
+      { id: 'F-1', acres: 40, soilTemperatureC: 12, minSoilTempC: 10 },
       action({}),
       {
         crop: corn,
@@ -223,13 +224,13 @@ describe('planting confirm preview', () => {
 
   test('warns below 10 °C for a spring crop but not a fall crop', () => {
     const cold = cropPlan(
-      { id: 'F-1', acres: 10, soilTemperatureC: 8 },
+      { id: 'F-1', acres: 10, soilTemperatureC: 8, minSoilTempC: 10 },
       action({}),
       { crop: corn },
     );
     expect(cold.warnings.join(' ')).toContain('below the 10 °C');
     const wheat = cropPlan(
-      { id: 'F-1', acres: 10, soilTemperatureC: 8 },
+      { id: 'F-1', acres: 10, soilTemperatureC: 8, minSoilTempC: 10 },
       action({}),
       {
         crop: {
@@ -243,6 +244,6 @@ describe('planting confirm preview', () => {
     expect(wheat.warnings.join(' ')).not.toContain('below the 10 °C');
     expect(
       wheat.lines.find((line) => line.label === 'Soil temp gauge')?.value,
-    ).toContain('fall planting');
+    ).toContain('fall-planted crop');
   });
 });

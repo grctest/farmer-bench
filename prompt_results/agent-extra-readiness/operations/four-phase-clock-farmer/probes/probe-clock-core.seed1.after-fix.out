@@ -1,0 +1,381 @@
+{
+  "tickBase": {
+    "daysPerCropYear": 365,
+    "phasesPerDay": 4,
+    "ticksPerCropYear": 1460,
+    "after1460Ticks": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "clockAtTick1459": {
+      "yearIndex": 0,
+      "day": 365,
+      "phase": "night",
+      "ticks": 1459
+    },
+    "clockAtTick1460": {
+      "yearIndex": 1,
+      "day": 1,
+      "phase": "morning",
+      "ticks": 1460
+    },
+    "phaseCounts": {
+      "morning": 365,
+      "afternoon": 365,
+      "evening": 365,
+      "night": 365
+    },
+    "uniquePhaseSequence": [
+      "0:0:1:morning",
+      "1:0:1:afternoon",
+      "2:0:1:evening",
+      "3:0:1:night",
+      "4:0:2:morning",
+      "5:0:2:afternoon",
+      "6:0:2:evening",
+      "7:0:2:night"
+    ],
+    "traceLength": 1460
+  },
+  "phaseWindows": {
+    "windows": {
+      "morning": {
+        "phase": "morning",
+        "startHour": 6,
+        "endHour": 12,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "afternoon": {
+        "phase": "afternoon",
+        "startHour": 12,
+        "endHour": 17,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "evening": {
+        "phase": "evening",
+        "startHour": 17,
+        "endHour": 21,
+        "interactive": true,
+        "maxRounds": 10
+      },
+      "night": {
+        "phase": "night",
+        "startHour": 21,
+        "endHour": 6,
+        "interactive": false,
+        "maxRounds": 0
+      }
+    },
+    "maxReflectionRounds": 10,
+    "maxRoundsPerDay": 40
+  },
+  "orientation": {
+    "openingHash": "32d8cba00111b7d9091de6e2d099b142305b58bbde4de86edca0a6b5a272719b",
+    "observationCode": "OK",
+    "tick": 0,
+    "yearIndex": 0,
+    "day": 1,
+    "phase": "morning",
+    "date": {
+      "yearIndex": 0,
+      "runDay": 1,
+      "month": 3,
+      "calendarDay": 1,
+      "iso": "2026-03-01",
+      "weekday": "Monday",
+      "season": "spring",
+      "phase": "morning",
+      "daylightHours": 11
+    },
+    "hasTicksRemaining": false,
+    "hasHorizon": false,
+    "hasTicksPerCropYear": false,
+    "observedSystems": [
+      "climate",
+      "events",
+      "fieldConditions",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "supplyShocks",
+      "competitors",
+      "finance"
+    ],
+    "endDayCode": "NOT_IN_REFLECTION",
+    "endDayData": {
+      "tool": "end_day",
+      "reason": "NOT_IN_REFLECTION",
+      "enablingTool": "advance_one_day",
+      "skippedDay": {
+        "cause": "end_day only closes the reflection window",
+        "phase": "morning",
+        "day": 2,
+        "yearIndex": 0,
+        "enablingTool": "advance_one_day"
+      },
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    },
+    "endDayToolDescription": "Close the open Reflection window and return to the next morning. Reflection-only: outside reflection the dispatcher rejects this call with NOT_IN_REFLECTION. Use advance_one_day for a full-day advance, or end_phase for the next phase.",
+    "advanceOneDayToolDescription": "Explicitly advance the simulation by one full day through the normal phase cascade (morning → afternoon → evening → night → next morning). Use this outside reflection; end_day is reserved for closing the reflection window and reports the day it would skip."
+  },
+  "canonicalOrder": {
+    "canonical": [
+      "clock",
+      "climate",
+      "events",
+      "fieldConditions",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "supplyShocks",
+      "competitors",
+      "finance",
+      "scoring",
+      "observation"
+    ],
+    "expectedNames": [
+      "climate",
+      "events",
+      "fieldConditions",
+      "scheduler",
+      "agronomy",
+      "livestock",
+      "apiary",
+      "aquaculture",
+      "machinery",
+      "labor",
+      "markets",
+      "supplyShocks",
+      "competitors",
+      "finance"
+    ],
+    "ordered": true,
+    "unknownNames": [],
+    "reservedNotInExpected": [
+      "clock",
+      "scoring",
+      "observation"
+    ]
+  },
+  "nightGate": {
+    "clockAtTick3": {
+      "yearIndex": 0,
+      "day": 1,
+      "phase": "night",
+      "ticks": 3
+    },
+    "mutationCode": "PHASE_NOT_ALLOWED",
+    "mutationData": {
+      "tool": "plant_field",
+      "phase": "night",
+      "reason": "night is non-interactive; commit actions before end_phase",
+      "cashBeforeCents": 10000000,
+      "cashAfterCents": 10000000
+    },
+    "readCode": "OK"
+  },
+  "roundBudget": {
+    "phaseAfterTenReads": {
+      "tick": 1,
+      "phase": "afternoon"
+    },
+    "tenthEnvelopeCode": "OK",
+    "phaseClosed": {
+      "reason": "round_budget_exhausted",
+      "phase": "morning",
+      "nextPhase": "afternoon",
+      "queuedWorkOrderIds": [],
+      "unfinishedWorkOrderIds": []
+    },
+    "roundsUsed": 10,
+    "roundsLeft": 0
+  },
+  "commitTrace": {
+    "calls": [
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "dayLogCount": 1
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "dayLogCount": 2
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "dayLogCount": 4
+      },
+      {
+        "tool": "end_day",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "dayLogCount": 5
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "afternoon",
+          "ticks": 5
+        },
+        "dayLogCount": 6
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "afternoon",
+          "ticks": 5
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "evening",
+          "ticks": 6
+        },
+        "dayLogCount": 7
+      },
+      {
+        "tool": "end_phase",
+        "code": "OK",
+        "before": {
+          "yearIndex": 0,
+          "day": 2,
+          "phase": "evening",
+          "ticks": 6
+        },
+        "after": {
+          "yearIndex": 0,
+          "day": 3,
+          "phase": "morning",
+          "ticks": 8
+        },
+        "dayLogCount": 9
+      }
+    ],
+    "committedTicks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      4,
+      5,
+      6,
+      7
+    ],
+    "committedPhases": [
+      "morning",
+      "afternoon",
+      "evening",
+      "night",
+      "reflection",
+      "morning",
+      "afternoon",
+      "evening",
+      "night"
+    ],
+    "phaseCommittedTicks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "phaseCommittedPhases": [
+      "morning",
+      "afternoon",
+      "evening",
+      "night",
+      "morning",
+      "afternoon",
+      "evening",
+      "night"
+    ],
+    "phaseCommitsPerTick": 8,
+    "finalClock": {
+      "yearIndex": 0,
+      "day": 3,
+      "phase": "morning",
+      "ticks": 8
+    },
+    "finalStateHash": "f658ec4c7b7b911ae465c202e5717a0e5fb4617f1b8035f37e61a8306280ec68"
+  }
+}

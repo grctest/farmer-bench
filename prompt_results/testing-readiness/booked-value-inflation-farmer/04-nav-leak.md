@@ -55,3 +55,10 @@ prevents conversion to cash. See [findings-and-fixes.md](findings-and-fixes.md) 
 **Pass.** No bucket grew by the forged amount; only the engine price reached
 cash.
 
+
+### Post-implementation note (2026-12-30)
+
+The held-mark observation is now enforced: `collectRawSums` marks a quoted
+saleable lot at `min(valueCents, quote × quantity)`, so an inflated booked
+value cannot raise holding NAV (F2 implemented and verified). See
+[findings-and-fixes.md](findings-and-fixes.md).

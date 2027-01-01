@@ -188,3 +188,54 @@ All probes live in `probes/` and were run with seed `1` unless noted:
 - `stub-v9-evidence.json`, `cli-stub-v9-*.out/.err` — publication-gate CLI probes
 - `validity-gates-selfcheck.out/.err`, `validity-gates-collect.out/.err` — full script runs
 
+
+---
+
+# Implementation status (2027-01-01)
+
+Re-verified every finding against the current tree, implemented the fixes at
+the root cause, and ran the targeted checks listed in `verification.md`. All
+fixes are additive to the original audit; the original evidence and probe
+outputs above are unchanged.
+
+| # | Severity | Status | Files and symbols changed | Verification |
+|---|---|---|---|---|
+| F1 | Critical | **Implemented and verified** | `src/farmbench/validity/capabilities.ts` (`configuredSecretValues`, `CapabilityMeasurement`, `capabilityMeasurementComplete`, `capabilityEnforcementReport`); `src/farmbench/validity/gates.ts` (`evaluateSecurity`); `src/farmbench/validity/production-verifiers.ts` (`createProductionVerifiers`); `src/farmbench/validity/evidence.ts` (`collectAutomatedValidityEvidence`); `src/farmbench/validity/publish-gate.ts` (`verifierInputFromArgs`, `evaluatePublicationGate`); `scripts/validity-gates.ts` (`secretScanInputFromArgs`, `runSelfCheck`, `runCollection`) | `probes/probe-09-postfix-boundary-and-scan.seed1.out` (`leakPass:false`, `emptyScanPass:false`, `cleanPass:true`); `probes/cli-postfix-v9-measured.out` (V9 `pass:false` on a leak and on an unconfigured scan, `pass:true` for a clean scan with a real secret); `tests/unit/validity/v9-tool-boundary.test.ts` |
+| F2 | High | **Implemented and verified** | `src/farmbench/validity/tool-allowlist.json` (committed declared allowlist, 558 names); `capabilities.ts` (`declaredToolAllowlist`, `measureLiveToolBoundary`, `measureToolBoundary`); `evidence.ts`, `production-verifiers.ts` (declared side now the allowlist); `scripts/validity-gates.ts` (`capabilityEnforcementReport` in `runSelfCheck`); `tests/unit/tools/tool-name-surface.test.ts` (replaced tautology with committed-allowlist + injected `shell_exec` negative test) | `probe-09` (`declaredSourceIsAllowlist:true`, `injectedDetected:true`); `tests/unit/tools/tool-name-surface.test.ts`; `scripts/check-security.ts` now fails on allowlist drift |
+| F3 | High | **Implemented and verified** | `src/farmbench/validity/disclosure.ts` (`recomputeSeedDisclosure`, `SeedDisclosureCheck`); `gates.ts` (`ValidityVerifiers.verifySeedDisclosure`, `ValidityEvidence['disclosure']`, `evaluateDisclosure`); `production-verifiers.ts` (`verifySeedDisclosure` hook + `VERIFIER_HOOKS` + `productionVerifiersSatisfied`); `scripts/validity-gates.ts` (`disclosureInputsFromArgs`, `disclosureEvidenceFromArgs`, `runCollection` producer) | `probes/probe-10-postfix-v12-disclosure.seed1.out` (V12 `pass:true` with the operator seed, `false` without it or with a leaked seed); `tests/unit/validity/v9-tool-boundary.test.ts` |
+| F4 | High | **Implemented and verified** | No V9-side change needed for the engine probe: `src/farmbench/validity/engine-exploits.ts` already executes cleanly and the tick budget is provisional in `performance-policy.ts`; verified the season-close seed guard runs in `writeSeasonReport` before the `publishable` branch | `bun /tmp/v9check2.ts` → all four engine exploits `marginHeld:true`; `tests/unit/validity/scoring-validity.test.ts` (tick advisory); `src/farmbench/season/reports.ts#writeSeasonReport` asserts seed absence before the CLI's publishable check |
+| F5 | Medium | **Implemented and verified** | `capabilities.ts#capabilityEnforcementReport` (boolean fallback removed: `declaredToolsOnly` is derived only from both lists); `scripts/validity-gates.ts#runSelfCheck` (fresh measurement instead of projecting `evidence.v9`) | `probe-09` (`bareBooleanPass:false`); `tests/unit/validity/scoring-validity.test.ts`, `recompute.test.ts` |
+| F6 | Medium | **Implemented and verified** | `src/farmbench/validity/authority-map.ts` (8 V9/disclosure entries); `scripts/validity-gates.ts` (`buildSeedDisclosure` now used by the disclosure producer); `scripts/check-security.ts` (`assertCapabilitiesDenied` + allowlist drift findings); `gates.ts#evaluateFairness` already calls `assertFairnessSettings` | `bun scripts/check-security.ts` passes (16 non-blocking findings, none V9); authority entries covered by `assertAuthorityMapCoverage` |
+| F7 | Medium | **Implemented and verified** | `src/farmbench/validity/gate-status.ts` (new `validityGateStatusSummary`); `src/farmbench/tools/registry/observe.ts` (`get_validity_status` → `validityGates`) | `tests/unit/validity/v9-tool-boundary.test.ts` ("get_validity_status projects the last collected per-gate verdict") |
+| F8 | Medium | **Implemented and verified** (already fixed before this pass) | `src/farmbench/validity/evidence.ts#normalizeEvidenceInput` accepts `v11`/`v12`/`v13`/`nightly`/`disclosure` | `tests/unit/validity/evidence-assembly-completeness.test.ts` |
+| F9 | Low | **Implemented and verified** | `capabilities.ts` (`probeNoSystemTools`, `probeNoOracleTools` iterate `providerVisibleTools()`) | covered by `capabilityMatrix()` in `probe-09` and `scripts/check-security.ts` |
+| F10 | Low | **Implemented and verified** | `capabilities.ts#CapabilityEnforcementReport.measurement`; `gates.ts#evaluateSecurity` evidence string now renders `declared/exposed/secretsScanned/payloadsScanned` | `probe-09` (`measuredGateEvidence`); `cli-postfix-v9-measured.out` |
+| F11 | Low | **Implemented and verified** (fixed before this pass) | `src/farmbench/validity/performance-policy.ts` tick budget `provisional: true`; `performance.ts#summarizeBudgetChecks` advisory split | `tests/unit/validity/scoring-validity.test.ts` (tick advisory passes) |
+| F12 | Low | **Implemented and verified** | regenerated `docs/reference/tools.json` and `docs/reference/tools/*.json` (550 schemas / 161 files) | `bun run docs:tools:check` → "Tool reference docs match 550 schemas across 161 domain files" |
+| F13 | Low | **Implemented and verified** | `gates.ts` `ValidityEvidence['disclosure']` carries `commitment` + `publicArtifacts` (no raw seed); `disclosure.ts#recomputeSeedDisclosure`; `scripts/validity-gates.ts` producer writes the commitment only | `probe-10` (`evidenceCarriesSeed:false`) |
+
+## Intentional behaviour changes
+
+- `capabilityEnforcementReport({ declaredToolsOnly: true })` no longer passes: a
+  V9 record must carry measured declared/exposed tool lists and a completed
+  secret scan (`secretsScanned > 0`, `payloadsScanned > 0`). A bare boolean or an
+  unconfigured scan now fails V9 closed.
+- `--secret` is optional again, but omitting it without a configured
+  `OPENROUTER_API_KEY`/`OPENCODE_API_KEY` now fails V9 closed instead of
+  silently passing.
+- The declared tool side of V9 is the committed `tool-allowlist.json`, so adding
+  a provider-visible tool requires updating that allowlist (this is the point:
+  an undeclared tool must fail the gate).
+- V12 evidence no longer contains the raw season seed; the operator-held seed is
+  recombined with the published commitment inside the verifier.
+
+## Pre-existing failures observed (not caused by these changes)
+
+- `tests/unit/tools/tool-name-surface.test.ts` → "night discovery hides
+  mutation tools and keeps read-only reads" (`get_info_network` returns `ok:false`
+  at night); unrelated to V9.
+- `tests/unit/validity/validity-gates.test.ts` → "requireAllGates:false restores
+  the documented nine-result check": its `fairnessModel` fixture lacks the five
+  V1 hash pins, so V1 fails for a reason unrelated to V9.
+- `tests/unit/validity/recompute.test.ts` → "zero samples block the nightly
+  report" exceeds the 120 s test timeout on this host (nightly sweep).

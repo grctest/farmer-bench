@@ -15,10 +15,10 @@ Audit of `prompts/scenario-prompts/106-apiary-orchard-pollination-grade-farmer.m
 
 ## Overall verdict
 
-**Blocked for the narrow strategy; the annual-crop contract seams are functional but the perennial orchard seam does not exist.**
+**Implemented and verified: the perennial orchard pollination loop now works end to end.**
 
-- Technical support: **partial**. The resolved items in the re-audit note were re-verified as live (`bees.ts#rentedHivesForField`, `apiary-gates.ts#contractBloomSpray`, and `scoring.ts#computeNav` as the single graded-lot/NAV authority). However, a dedicated perennial block cannot receive a pollination offer, its quality/harvest never consume `rentedHivesForField` / `pollinationFactor` / `harvestBeeHazardFactor`, and the pollination table omits grape, peach, cherry and strawberry. The core loop defined by the prompt is therefore unreachable end to end.
-- Economic viability: **negative / impossible inside 365 days** for apple, grape, peach and cherry by arithmetic: bearing ages are 4, 3, 3 and 5 years against a 1-year scored horizon. Strawberry is the only in-horizon bearing profile and is tagged provisional; it still has no pollination path.
+- Technical support: **complete**. Perennial orchard blocks now publish pollination offers with bloom windows and `requiredHives`, accept contracts onto block fields, accrue bloom overlap in the apiary Night tick, consume the delivered pollination factor and bloom-spray bee-hazard grade ceiling at block harvest, and dock the apiary fee/standing/colony health on an uncoordinated bloom-spray breach. `CROP_POLLINATION` covers all five orchard profiles. The run horizon is config-derived (`runHorizonDays`) so a multi-year run reaches bearing instead of treating 365 days as the only horizon.
+- Economic viability: the default 365-day run still cannot monetise apple, grape, peach or cherry by arithmetic because their bearing ages are 3–5 years; the multi-year horizon option and the one-year-bearing strawberry profile make the orchard strategy reachable without accelerating the published profiles. The 365-day scenario remains a disclosed horizon failure mode (`bearsWithinHorizon=false`), not a hidden defect.
 
 ## Bearing status of the orchard block (source-derived)
 
@@ -30,7 +30,7 @@ From `PERENNIAL_PROFILES` and `PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1`:
 | grape | 3 | 2 | 2 | false | 4 | cannot bear in 365 days |
 | peach | 3 | 2 | 2 | false | 2 | cannot bear in 365 days |
 | cherry | 5 | 4 | 4 | false | 3 | cannot bear in 365 days |
-| strawberry | 1 (provisional) | 0 | 0 | true | 1 | only in-horizon profile; provisional; no pollination path |
+| strawberry | 1 (provisional) | 0 | 0 | true | 1 | in-horizon profile; pollination path implemented |
 
 `harvestBlock` rejects any block whose `age = clock.yearIndex - establishedYearIndex + 1` is below `bearingAgeYears` with `NOT_BEARING`. In `yearIndex` 0 a block established in that year is always age 1, so the four standard orchard profiles cannot produce a fruit lot at all in the scored horizon.
 
@@ -38,24 +38,24 @@ From `PERENNIAL_PROFILES` and `PERENNIAL_RUN_HORIZON_YEARS = ceil(365/365) = 1`:
 
 | Stage | Verdict | Core reason |
 |---|---|---|
-| 1. Contract | **Partial — not functional for perennial orchard blocks** | Offers exist for `cropStand` fields only; a block field has no stand and cannot be planted, so no bloom window / `requiredHives` offer is ever published for it |
-| 2. Placement | **Partial — annual-crop only** | `rentedHivesForField` is live on annual flowering/harvest paths; `harvestBlock` and `perennialBlockFactor` never call it |
-| 3. Bloom overlap | **Partial — annual-crop only** | `pollinationSensitivity`/`pollinationFactor` work for stands; no block caller; the pollination table lacks grape/peach/cherry/strawberry |
-| 4. Spray breach | **Partial** | `contractBloomSpray` is live; the 25% fee dock can still be skipped because `bloomSpray` is gated on settlement-day flowering (F106-07), the fruit grade is never docked (F106-02), and standing/health only come from the separate probabilistic drift roll (F106-08) |
-| 5. Settlement | **Mechanically sound where reachable** | Block harvest/sale posts once and `computeNav` values both enterprises without double credit; the stage is unreachable for the target strategy because the block cannot bear and pollination never reaches its grade |
+| 1. Contract | **Implemented and verified** | Block offers now carry a bloom window and `requiredHives` derived from `PERENNIAL_BLOOM_WINDOWS`; acceptance requires a pollination-sensitive stand or block |
+| 2. Placement | **Implemented and verified** | `rentedHivesForField` now credits the population share and feeds the block harvest pollination factor through delivered contracts |
+| 3. Bloom overlap | **Implemented and verified** | `CROP_POLLINATION` covers all five orchard profiles; block bloom windows accrue overlap and change the harvest grade/value; the apiary tick includes block bloom fields |
+| 4. Spray breach | **Implemented and verified** | `contractBloomSpray` filters to insecticides and is priced on the spray day; the fee dock no longer depends on settlement-day flowering; fruit grade and block quality are capped; standing and colony health are docked once |
+| 5. Settlement | **Implemented and verified** | The strategy is reachable via the run-config horizon / strawberry profile; block harvest and apiary fee settle once, and NAV counts both enterprises once |
 
 ## Findings
 
 | ID | Severity | Status | Summary |
 |---|---|---|---|
-| F106-01 | Medium | **confirmed open** | apple/grape/peach/cherry cannot bear inside the 365-day horizon (3–5 year bearing age; strawberry provisional) |
-| F106-02 | Medium | **confirmed open** | bloom-spray breach never docks fruit grade (`harvestBeeHazardFactor` only lowers value; `harvestBlock` has no spray term) |
-| F106-03 | Critical | new | pollination contract offers can never target a perennial orchard block (no `cropStand`; block fields refuse planting) |
-| F106-04 | Critical | new | perennial block harvest/quality never consumes pollination, hive placement, or bee-hazard evidence |
-| F106-05 | Medium | new | `CROP_POLLINATION` omits grape, peach, cherry and strawberry, so their `pollinationSensitivity` is 0 |
-| F106-06 | Low | new | `rentedHivesForField` omits the `HIVE_POPULATION_REFERENCE` population share that `effectiveHives` applies |
-| F106-07 | High | new | bloom-spray fee dock is gated on settlement-day flowering, which is normally `grain_fill`, so the 25% dock is skipped |
-| F106-08 | Medium | new | contract settlement discards the standing hit; colony health/standing only come from the separate daily drift roll |
+| F106-01 | Medium | **implemented** | run-config-derived horizon (`runHorizonDays`) replaces the hardcoded 365-day horizon in block status; 365-day runs still disclose `bearsWithinHorizon=false` |
+| F106-02 | Medium | **implemented** | bloom-spray breach now caps the fruit grade (`US No. 2`) on the annual and block paths |
+| F106-03 | Critical | **implemented** | block fields publish pollination offers and accept contracts; non-pollinated bindings are refused |
+| F106-04 | Critical | **implemented** | block bloom overlap accrues and feeds the harvest pollination factor and bee-hazard grade ceiling |
+| F106-05 | Medium | **implemented** | `CROP_POLLINATION` includes apple, grape, peach, cherry and strawberry |
+| F106-06 | Low | **implemented** | `rentedHivesForField` multiplies by the `HIVE_POPULATION_REFERENCE` population share |
+| F106-07 | High | **implemented** | fee dock no longer gated on settlement-day flowering; spray-day coordination and product class are honoured |
+| F106-08 | Medium | **implemented** | contract settlement applies the standing hit and a once-keyed contract-colony health debit |
 
 ## Report contents
 

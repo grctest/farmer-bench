@@ -49,9 +49,16 @@ export interface HerdMovementRecordState {
   readonly certificateId?: string;
   readonly yearIndex: number;
   readonly day: number;
+  /** Clock tick that wrote the row, when known (sale-withdrawal invariant). */
+  readonly tick?: number;
   readonly note?: string;
+  /** Absolute disposal stamp written when a `dispose` care duty clears this death. */
+  readonly disposedYearIndex?: number;
+  readonly disposedDay?: number;
   /** Per-head movement ledger (livestock); absent = whole-group move. Paginated. */
   readonly animalIds?: readonly string[];
+  /** Deterministic settlement replay key for a live-head sale row. */
+  readonly settlementTicketId?: string;
 }
 
 /** Colostrum reserve and newborn-handling status for a herd. */
@@ -119,6 +126,9 @@ export interface HerdCareState {
   readonly lastBeddingDay?: number;
   readonly lastVetYearIndex?: number;
   readonly lastVetDay?: number;
+  /** Dated hoof/foot-trim care record so `careStatus` observes the chore. */
+  readonly lastFootTrimYearIndex?: number;
+  readonly lastFootTrimDay?: number;
   readonly lastInspectionYearIndex?: number;
   readonly lastInspectionDay?: number;
   /** Last shearing (sheep tick relief seam; informational only). */

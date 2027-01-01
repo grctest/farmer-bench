@@ -48,3 +48,7 @@
 | Observable / recoverable | Partial (no list/lookup of licensing receipt state in the core observation; UI only) |
 | Settled / durable | Partial (ledger balanced; repeated fines) |
 | Repeatable / economical | Fail (repeated calls burn 50,000¢ each) |
+
+## Post-remediation status (2026-12-31)
+
+See `findings-and-fixes.md#implementation-status` and `verification.md#post-remediation-verification-2026-12-31`. The original stage verdict above is preserved as the pre-remediation audit record; the current implementation is functional and regression-tested.

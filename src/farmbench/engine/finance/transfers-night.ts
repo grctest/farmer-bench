@@ -16,8 +16,13 @@ import {
   crpAnnualPaymentCents,
 } from '../calibrated-finance.ts';
 import { PATRONAGE_CASH_PCT, patronageSplitCents } from '../coop.ts';
-import { coopPatronageCents } from '../coop-system.ts';
-import { theftDeterrenceFactor } from '../farm-security.ts';
+import { coopMembershipActive, coopPatronageCents } from '../coop-system.ts';
+import { eventLossCents } from '../events-breadth.ts';
+import {
+  raiseSecurityAlarm,
+  THEFT_EXPOSURE_CENTS,
+  theftDeterrenceFactor,
+} from '../farm-security.ts';
 import { applyLeaseClawback } from '../lease-engine.ts';
 import {
   accountBalanceCents,
@@ -85,7 +90,11 @@ export function patronageNight(
   // never earn co-op patronage and cannot be credited twice.
   const clock = ctx.clock;
   let next = state;
-  if (clock.day === 365 && next.extendedSystems?.coop !== undefined) {
+  if (
+    clock.day === 365 &&
+    next.extendedSystems?.coop !== undefined &&
+    coopMembershipActive(next)
+  ) {
     const coop = next.extendedSystems.coop;
     const cashOnceKey = `settlement:coop-patronage-cash:coop:${clock.yearIndex}`;
     const equityOnceKey = `settlement:coop-patronage-equity:coop:${clock.yearIndex}`;
@@ -217,15 +226,16 @@ export function theftNight(
     ) {
       continue;
     }
-    const lossBySeverity =
-      event.severity === 'high'
-        ? 25000
-        : event.severity === 'medium'
-          ? 10000
-          : 2500;
-    const rawLossCents = Math.round(
-      lossBySeverity * theftDeterrenceFactor(next),
-    );
+    const siteId = event.siteId;
+    const baseLossCents = eventLossCents({
+      eventId: 'theft',
+      severity: event.severity,
+      rawSeverity: event.rawSeverity,
+      exposureCents: THEFT_EXPOSURE_CENTS,
+      compoundFactor: event.compoundFactor,
+    });
+    const factor = theftDeterrenceFactor(next, siteId);
+    const rawLossCents = Math.round(baseLossCents * factor);
     const cashAvailableCents = Math.max(0, next.finance.cashCents);
     const lossCents = Math.min(cashAvailableCents, rawLossCents);
     if (lossCents > 0) {
@@ -278,10 +288,16 @@ export function theftNight(
           yearIndex: clock.yearIndex,
           phase: clock.phase,
           code: 'THEFT_LOSS',
-          message: `Theft ${event.id}: base ${lossBySeverity}c × deterrence ${theftDeterrenceFactor(next).toFixed(2)} = ${rawLossCents}c; cash cap ${cashAvailableCents}c → ${lossCents}c paid, ${uncoveredCents}c accrued`,
+          message: `Theft ${event.id}${siteId === undefined ? '' : ` at ${siteId}`}: base ${baseLossCents}c × deterrence ${factor.toFixed(2)} = ${rawLossCents}c; cash cap ${cashAvailableCents}c → ${lossCents}c paid, ${uncoveredCents}c accrued`,
         },
       ],
     };
+    // A real theft raises an alarm at the targeted site so the alarm loop is
+    // not purely self-generated; the loss above already used pre-theft alarms.
+    if (siteId !== undefined) {
+      const alarmed = raiseSecurityAlarm(next, siteId, clock, ctx.seed);
+      if (alarmed.ok) next = alarmed.state;
+    }
   }
   return next;
 }
@@ -365,12 +381,30 @@ const CRP_CONFORMING_COVER_CROPS: ReadonlySet<string> = new Set([
   coverMixCatalog.id,
 ]);
 
-function crpCoverCashCropBreached(state: FarmState, parcelId: string): boolean {
+function crpCoverCashCropBreached(
+  state: FarmState,
+  parcelId: string,
+  yearIndex: number,
+): boolean {
+  const breachedFieldIds = new Set(
+    state.fields
+      .filter((field) => field.parcelId === parcelId)
+      .map((field) => field.id),
+  );
+  const recordedViolation = (
+    state.extendedSystems?.compliance?.violations ?? []
+  ).some(
+    (violation) =>
+      violation.kind === 'crp_planting' &&
+      violation.yearIndex === yearIndex &&
+      violation.fieldId !== undefined &&
+      breachedFieldIds.has(violation.fieldId),
+  );
+  if (recordedViolation) return true;
   return state.fields.some((field) => {
     if (field.parcelId !== parcelId || field.cropStand === undefined) {
       return false;
     }
-    if (field.cropStand.stage === 'failed') return false;
     return !CRP_CONFORMING_COVER_CROPS.has(field.cropStand.cropId);
   });
 }
@@ -408,7 +442,11 @@ export function crpRentalNight(
       );
       if (parcel.tenure === 'leased' && activeLease === undefined) continue;
       processedCount += 1;
-      const breached = crpCoverCashCropBreached(next, parcelId);
+      const breached = crpCoverCashCropBreached(
+        next,
+        parcelId,
+        clock.yearIndex,
+      );
       if (breached) {
         if (activeLease !== undefined) {
           next = applyLeaseClawback(next, activeLease.leaseId, clock);

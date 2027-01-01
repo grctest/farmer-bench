@@ -117,7 +117,7 @@ function seedRows(artifact: unknown, lensSeed: string): LensSeedView[] {
           ? {}
           : {
               reason:
-                'marked not profitable in the artifact; the seed selector grades only profitable seeds',
+                'marked not profitable in the artifact; the published lens set still grades the fallback fixture seed as a relative-delta fixture',
             }),
       });
     }
@@ -261,6 +261,7 @@ export function buildLensEvidence(
       seeds: seedList,
     },
     publishedSeed,
+    seedPolicy: 'fixture-public',
     seeds: seedRows(artifact, publishedSeed),
     entries,
     pairs,

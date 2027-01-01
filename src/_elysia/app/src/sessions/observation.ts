@@ -27,10 +27,6 @@ import {
   seasonAncillaryRemainingCents,
 } from '../../../../farmbench/engine/ancillary-income.ts';
 import {
-  canopySusceptibilityForStage,
-  legumeNCreditForCrop,
-} from '../../../../farmbench/engine/crop-zones.ts';
-import {
   CROP_PROTECTION_LABELS,
   CROP_STAGE_LADDER,
   DRIFT_MIN_WIND_MS,
@@ -42,6 +38,7 @@ import {
   buyerStandingBlock,
   getBuyerStanding,
 } from '../../../../farmbench/engine/buyer-standing.ts';
+import { RMA_CROP_PROFILES } from '../../../../farmbench/engine/calibrated-finance.ts';
 import { CALIBRATION_KINDS } from '../../../../farmbench/engine/calibration.ts';
 import {
   activeCertifications,
@@ -62,6 +59,10 @@ import {
 import { barleyProteinPctFromNitrogen } from '../../../../farmbench/engine/crop-nutrients.ts';
 import { MALTING_PROTEIN_BAND_PCT } from '../../../../farmbench/engine/crop-quality.ts';
 import {
+  canopySusceptibilityForStage,
+  legumeNCreditForCrop,
+} from '../../../../farmbench/engine/crop-zones.ts';
+import {
   milkGrade,
   milkSccDiscountFactor,
   missedMilkingFactor,
@@ -79,14 +80,16 @@ import {
   DRY_BEAN_MAX_DRYING_AIR_TEMP_C,
   MAX_DRYING_AIR_TEMP_C,
 } from '../../../../farmbench/engine/drying.ts';
+import { eventMagnitude } from '../../../../farmbench/engine/events-breadth.ts';
 import { farmPlanVariance } from '../../../../farmbench/engine/farm-plan.ts';
 import { upcomingObligationItems } from '../../../../farmbench/engine/finance/obligations-night.ts';
+import { forageLotSaleBlockReason } from '../../../../farmbench/engine/forage.ts';
 import {
   FORAGE_STORAGE,
   FORAGE_STORAGE_CAPACITY_KG,
   isForageStorageId,
 } from '../../../../farmbench/engine/forage-constants.ts';
-import { forageLotSaleBlockReason } from '../../../../farmbench/engine/forage.ts';
+import { fsaPaymentReadout } from '../../../../farmbench/engine/fsa.ts';
 import { activeSubscriptions } from '../../../../farmbench/engine/info-subscriptions.ts';
 import { SEED_ORDER_DEPOSIT_PCT } from '../../../../farmbench/engine/input-market.ts';
 import {
@@ -99,8 +102,7 @@ import {
   insuranceGuaranteeCentsPerAcre,
   PREVENTED_PLANTING_EVENT_IDS,
 } from '../../../../farmbench/engine/insurance-engine.ts';
-import { RMA_CROP_PROFILES } from '../../../../farmbench/engine/calibrated-finance.ts';
-import { fsaPaymentReadout } from '../../../../farmbench/engine/fsa.ts';
+import { ppeStatus } from '../../../../farmbench/engine/labour-compliance.ts';
 import {
   COVENANT_BREACH_PREFIX,
   CURE_WINDOW_DAYS,
@@ -155,34 +157,32 @@ import {
   BUYER_DEFAULT_HAIRCUT_PCT,
 } from '../../../../farmbench/engine/marketing-contracts.ts';
 import { negotiatedSaleBand } from '../../../../farmbench/engine/negotiation.ts';
-import { fsaPlantedAcresForCrop } from '../../../../farmbench/engine/programs.ts';
 import {
   leafWetnessHours,
   pestCropValueCentsPerAcre,
   pestScoutingAccumulatedPressure,
   profileForCropState,
 } from '../../../../farmbench/engine/pests.ts';
-import { eventMagnitude } from '../../../../farmbench/engine/events-breadth.ts';
 import {
   PROFIT_OPPORTUNITIES,
   visibleValidatedProfitOpportunities,
 } from '../../../../farmbench/engine/profit-opportunities.ts';
+import { fsaPlantedAcresForCrop } from '../../../../farmbench/engine/programs.ts';
 import {
   getReputationScore,
   LENDER_REPUTATION_KEY,
 } from '../../../../farmbench/engine/reputation.ts';
 import {
   assertCoverageInvariants,
-  MAX_COVERAGE_COLS,
   WORK_ORDER_MASK_CELL_CAP,
   WORK_ORDER_MASK_RUN_CAP,
 } from '../../../../farmbench/engine/scheduler/work-orders.ts';
-import { ppeStatus } from '../../../../farmbench/engine/labour-compliance.ts';
 import {
   computeNav,
   forcedLiquidationBreakdown,
   SCORING_POLICY_HASH,
   SCORING_POLICY_VERSION,
+  withNpcCapacityAdjustmentForState,
 } from '../../../../farmbench/engine/scoring.ts';
 import {
   SHOP_PARTS,
@@ -333,12 +333,12 @@ import type {
   FinishedGoodView,
   FlowerCoolerView,
   FlowerEnterpriseView,
-  FsaCropView,
-  FsaDeskView,
   ForageLotView,
   ForageWindrowView,
   ForecastCalibrationView,
   ForecastView,
+  FsaCropView,
+  FsaDeskView,
   FuelDeskView,
   FuturesCurveView,
   FuturesPositionView,
@@ -1423,9 +1423,13 @@ function contractsView(
       .slice(0, MAX_DESK_ARRAY)
       .map((entry) => {
         const band = asRecord(entry);
+        const bandRecord = asRecord(entry);
         return {
           kind: str(band['kind']) ?? 'fee',
           centsPerBu: numberOr(band['centsPerBu'], 0),
+          ...(band['centsPerBuPerMonth'] === undefined
+            ? {}
+            : { centsPerBuPerMonth: numberOr(band['centsPerBuPerMonth'], 0) }),
         };
       }),
     settlementReceiptsCents: numberOr(contracts['settlementReceiptsCents'], 0),
@@ -1439,8 +1443,7 @@ function contractsView(
     deliveryMissPenaltyCentsPerBu: DELIVERY_MISS_PENALTY_CENTS_PER_BU,
     buyerDefaultHaircutPct: BUYER_DEFAULT_HAIRCUT_PCT,
     buyerDefaultCollectionDelayDays: BUYER_DEFAULT_COLLECTION_DELAY_DAYS,
-    buyerDefaultCollectionRecoveryPct:
-      BUYER_DEFAULT_COLLECTION_RECOVERY_PCT,
+    buyerDefaultCollectionRecoveryPct: BUYER_DEFAULT_COLLECTION_RECOVERY_PCT,
     defaults: defaultRecords,
     unpublished: [
       {
@@ -2570,7 +2573,10 @@ function lenderDeskView(
   const rating = creditRatingFromApplications(applications);
   let navCents = 0;
   try {
-    navCents = Math.max(0, computeNav(state).total);
+    navCents = Math.max(
+      0,
+      withNpcCapacityAdjustmentForState(computeNav(state), state).total,
+    );
   } catch {
     navCents = state.finance.cashCents;
   }
@@ -2723,14 +2729,8 @@ function taxDeskView(raw: unknown): TaxDeskView | undefined {
     Object.keys(electionRaw).length === 0
       ? undefined
       : {
-          eligibleSpendCents: numberOr(
-            electionRaw['eligibleSpendCents'],
-            0,
-          ),
-          expensingLimitCents: numberOr(
-            electionRaw['expensingLimitCents'],
-            0,
-          ),
+          eligibleSpendCents: numberOr(electionRaw['eligibleSpendCents'], 0),
+          expensingLimitCents: numberOr(electionRaw['expensingLimitCents'], 0),
           expensingDeductionCents: numberOr(
             electionRaw['expensingDeductionCents'],
             0,
@@ -2807,11 +2807,8 @@ function insuranceDeskView(
       const plantedAcres =
         policy.cropId === undefined
           ? undefined
-          : fsaPlantedAcresForCrop(
-              state,
-              policy.cropId,
-              state.clock.yearIndex,
-            ).acres;
+          : fsaPlantedAcresForCrop(state, policy.cropId, state.clock.yearIndex)
+              .acres;
       return {
         policyId: policy.policyId,
         ...(policy.cropId === undefined ? {} : { cropId: policy.cropId }),
@@ -3169,8 +3166,14 @@ function financeDeskView(
   };
   // Holding NAV beside the forced-sale basis: both are engine valuations, and
   // the per-bucket difference is the haircut a liquidation would take.
-  const holdingNav = computeNav(state);
-  const forcedNav = forcedLiquidationBreakdown(state);
+  const holdingNav = withNpcCapacityAdjustmentForState(
+    computeNav(state),
+    state,
+  );
+  const forcedNav = withNpcCapacityAdjustmentForState(
+    forcedLiquidationBreakdown(state),
+    state,
+  );
   const holdingRecord = asRecord(holdingNav);
   const forcedRecord = asRecord(forcedNav);
   const buckets: LiquidationBucketView[] = Object.keys(holdingRecord)
@@ -3203,8 +3206,7 @@ function financeDeskView(
   const payables = payableWallView(state);
   const ancillary = state.extendedSystems?.ancillary;
   const ancillarySameSeason =
-    ancillary !== undefined &&
-    ancillary.capYearIndex === state.clock.yearIndex;
+    ancillary !== undefined && ancillary.capYearIndex === state.clock.yearIndex;
   const seasonAncillaryIncomeCents =
     ancillary === undefined
       ? undefined
@@ -3222,10 +3224,10 @@ function financeDeskView(
           ),
           sharePct:
             Math.round(
-              (seasonAncillaryIncomeCents / SEASON_ANCILLARY_CAP_CENTS) *
-                1000,
+              (seasonAncillaryIncomeCents / SEASON_ANCILLARY_CAP_CENTS) * 1000,
             ) / 10,
-          atCap: seasonAncillaryRemainingCents(seasonAncillaryIncomeCents) === 0,
+          atCap:
+            seasonAncillaryRemainingCents(seasonAncillaryIncomeCents) === 0,
         };
   if (
     Object.keys(finance).length === 0 &&
@@ -3986,10 +3988,7 @@ function infrastructurePowerView(
       : {
           cause: str(lastOutageRaw['cause']) ?? 'unspecified',
           nights: numberOr(lastOutageRaw['nights'], 0),
-          generatorFuelUsedL: numberOr(
-            lastOutageRaw['generatorFuelUsedL'],
-            0,
-          ),
+          generatorFuelUsedL: numberOr(lastOutageRaw['generatorFuelUsedL'], 0),
           fuelCostCents: numberOr(lastOutageRaw['fuelCostCents'], 0),
           endedYearIndex: numberOr(lastOutageRaw['endedYearIndex'], 0),
           endedDay: numberOr(lastOutageRaw['endedDay'], 0),
@@ -4124,10 +4123,7 @@ function automationDeskView(raw: unknown): AutomationDeskView | undefined {
             kind,
             label: str(row['label']) ?? kind,
             capitalCents: numberOr(row['capitalCents'], 0),
-            annualMaintenanceCents: numberOr(
-              row['annualMaintenanceCents'],
-              0,
-            ),
+            annualMaintenanceCents: numberOr(row['annualMaintenanceCents'], 0),
             powerKw: numberOr(row['powerKw'], 0),
             hoursSavedPerDay: numberOr(row['hoursSavedPerDay'], 0),
             hoursStillRequiredPerDay: numberOr(
@@ -8141,7 +8137,6 @@ export function spatialView(session: ToolSession): SpatialView | undefined {
     coverageCaps: {
       runCap: WORK_ORDER_MASK_RUN_CAP,
       cellCap: WORK_ORDER_MASK_CELL_CAP,
-      maxCols: MAX_COVERAGE_COLS,
     },
     burnThresholds: thresholds.map((threshold) => ({
       name: threshold.name,

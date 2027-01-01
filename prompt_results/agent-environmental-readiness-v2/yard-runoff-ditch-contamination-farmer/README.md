@@ -6,23 +6,18 @@ re-derived from the current `src/` and `lat.md/` tree with fixed-seed probes on
 
 ## Verdict
 
-**Broken — the yard-runoff routing helper exists and is unit-tested, but it is
-neutralised at its only live caller: containment is hardcoded to `true` and
-`yardRunoffTowardDitch` to `false`, there is no persisted yard-containment state
-or tool, the computed contamination risk is discarded, and a wet fixed-seed year
-shows zero standing, compliance or NAV cost versus a contained yard.**
+**Implemented — the yard-runoff seam is now live end to end.** The yard record
+is persisted (`state.yard`), `advanceDrainageNight` derives containment and
+ditch proximity from it (via the scheduler and water-setback geometry), and a
+wet uncontained yard routes through `yardRunoffRouting` into a `yard_runoff`
+violation, cleanup ledger debit, once-per-season runoff complaint, waterway
+sediment/conveyance degradation and a `YARD_RUNOFF_TO_DITCH` notice whose
+enabling tool is `set_yard_containment`. A contained yard routes nothing and
+leaves the waterway unchanged.
 
-- Technical support: all 9 prompt-cited `src/...#symbol` anchors resolve; the
-  helper math (`yardRunoffRouting`, `waterwayConveyanceShare`,
-  `waterwaySedimentLossKgHa`, `drainageNightEffects`) is real. The seam is only
-  reachable by calling `runNightAutomations` with an explicit
-  `DrainageContainmentInput`, which the live scheduler never supplies.
-- Runtime support (`runtime-probed`, seed 1 and wet seed 3): the default Night
-  path emits 0 `YARD_RUNOFF_TO_DITCH` notices; a programmatic uncontained arm
-  emits a notice every night yet changes NAV, standing and violations by 0.
-- Economic result: no cost. The contained and programmatically uncontained arms
-  both finish seed 3 at 22,089,600c NAV with identical standing (50) and 0
-  violations, so an agent has no compliance reason to contain a yard.
+All nine findings (F-01–F-09) are implemented and verified by targeted tests
+(see [findings-and-fixes.md](findings-and-fixes.md) and
+[verification.md](verification.md)).
 
 ## Evidence classes
 

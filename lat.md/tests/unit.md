@@ -96,11 +96,17 @@ Verifies that milker, irrigation, camera and generator effects disclose their ga
 
 Covers [[tests/unit/automation-fixes-effects.test.ts]] with 4 tests.
 
+### Generator auto-transfer readiness
+
+Verifies carried-outage switch wear, blocker-specific power recovery, reserve-scaled alert thresholds, farm-wide link sanitization, resale disposal loss, and status recovery tools.
+
+Covers [[tests/unit/engine/generator-auto-transfer-readiness.test.ts]] with 7 tests.
+
 ### Energy export meter durability and settlement gates
 
 Verifies that outages preserve the meter, grid-down settlement is refused without cash movement, both export tool names settle one balance, and the technology argument is schema-visible.
 
-Covers [[tests/unit/energy-fixes-export.test.ts]] with 4 tests.
+Covers [[tests/unit/energy-fixes-export.test.ts]] with 5 tests.
 
 ### Energy weather and annual settlement readouts
 
@@ -121,6 +127,12 @@ Covers [[tests/unit/engine/enh-energy-lifecycle.test.ts]] with 5 tests.
 Verifies reserve hours divide fuel by the engine load, an outage pauses exactly the power-gated automation, a metered export is zero without a site settlement, and settlement replay posts once per year and meter sequence.
 
 Covers [[tests/unit/engine/enh-power-continuity.test.ts]] with 5 tests.
+
+### Power export meter entity readiness
+
+Verifies the export meter loop: an outage keeps the NAV receivable, a replay reads ALREADY_SETTLED, the meter alerts and reaches status, the tools hide without a meter, and NOT_DUE names the clock.
+
+Covers [[tests/unit/energy-fixes-export.test.ts]] with 5 tests.
 
 ## Final finance schema, aliases and deadlines
 
@@ -324,7 +336,7 @@ Covers [[tests/unit/contractmarket-fixes-settlement-ticket.test.ts]] with 8 test
 
 Verifies counterfactual lens harness: publishes one unique spec for every audit lens; falls back to the published seed when audited economics clear none; proves a positive priced delta for every lens on the fixed seed.
 
-Covers [[tests/unit/counterfactual-harness.test.ts]] with 9 tests.
+Covers [[tests/unit/counterfactual-harness.test.ts]] with 10 tests.
 
 ## crop-fixes-verification
 
@@ -620,6 +632,12 @@ Verifies reachable wired physics thresholds: hail swath placement diverges two s
 
 Covers [[tests/unit/reachable-thresholds.test.ts]] with 10 tests.
 
+## sales-readiness-certification-premium
+
+Verifies certification-premium sales-readiness fixes: corroborated field work, observable certification status and channel gates, recorded audit passes, owed records on suspended claims, and suspension notices.
+
+Covers [[tests/unit/sales-readiness-certification-premium.test.ts]] with 8 tests.
+
 ## sales-tails-contracts
 
 Verifies sales tails: contract variants: moisture-rejected bushels are excused, not defaulted; settlement receipts expose priced fee bands; force-majeure relief posts a priced reconciliation.
@@ -642,7 +660,7 @@ Covers [[tests/unit/sales-tails-delivery.test.ts]] with 5 tests.
 
 Verifies sales tails: energy and byproducts: a standalone surplus path is capacity-bound and grid-gated; export settlement uses catalog prices instead of caller marks; weather seed dependency is published from run config.
 
-Covers [[tests/unit/sales-tails-energy.test.ts]] with 4 tests.
+Covers [[tests/unit/sales-tails-energy.test.ts]] with 5 tests.
 
 ## sales-tails-ranking
 
@@ -766,9 +784,9 @@ Covers [[tests/unit/w1-routine-skill.test.ts]] with 5 tests.
 
 ## w1-run-config-detail
 
-Verifies single mode run config: spatial defaults fix cellM at 1 with zones and grid enabled; livestock detail defaults to individual and accepts valid overrides; resolveRunConfig always resolves the single realism mode.
+Verifies single mode run config: spatial defaults and cellM; livestock detail defaults to individual; resolveRunConfig always resolves the single realism mode; explicit default spatial flags are opening-hash neutral.
 
-Covers [[tests/unit/w1-run-config-detail.test.ts]] with 6 tests.
+Covers [[tests/unit/w1-run-config-detail.test.ts]] with 10 tests.
 
 ## w2-finance
 
@@ -997,3 +1015,15 @@ Covers [[tests/unit/waste-spill-liability-accrual.test.ts]] with 2 tests.
 Verifies wave-2 scheduler and rotation regressions: parlor hours apportion to the phase window, a paused follower stays held by an open plow obligation, the sales preview shares one grain temperature, and rotation penalties reach stand quality once.
 
 Covers [[tests/unit/wave2-scheduler-rotation.test.ts]] with 5 tests.
+
+## agent-readiness-v6-perennial-orchard-farmer
+
+Verifies the v6 perennial orchard/vineyard regressions: block affordability and partial acres, care-window alerts, live disease and skipped-year writers, horizon arithmetic and the nine-tool registry surface.
+
+Covers [[tests/unit/agent-readiness-v6-perennial-orchard-farmer.test.ts]] with 12 tests.
+
+## agent-readiness-v6-three-enterprise-shared-capacity-farmer
+
+Verifies the v6 three-enterprise shared-capacity regressions: one state-derived crew authority, per-enterprise ledger cost allocation, a single phase crew pool across work orders and musters, direct dairy/apiary chores in that pool, publicly addressable enterprise fairness buckets, and greenhouse/cooler energy gated by the shared power budget.
+
+Covers [[tests/unit/agent-readiness-v6-three-enterprise-shared-capacity-farmer.test.ts]] with 12 tests.

@@ -1,12 +1,16 @@
 /** Records grain scale tickets and reconciles delivered quantities and grades. */
 import { compareCodeUnits } from '../core/canonical.ts';
 import { uniform } from '../core/rng.ts';
+import { isGrainWeightLot } from './crop-quality.ts';
 import {
   CANONICAL_GRADE_DISCOUNTS,
   GRADE_DISCOUNTS,
   gradeDiscountResolution,
 } from './grade-discounts.ts';
-import { bushelOnlyLotBlock } from './market-sale-paths.ts';
+import {
+  bushelOnlyLotBlock,
+  qualityAdjustedPriceCents,
+} from './market-sale-paths.ts';
 import { reputationTermsMultiplier } from './reputation.ts';
 import type { ElevatorSettlementRecord, FarmState } from './state/types.ts';
 
@@ -24,14 +28,6 @@ export {
 } from './freight.ts';
 
 // @lat: [[marketing-channels#Marketing channels#Elevator and freight]]
-/** Scale ticket. */
-export interface ScaleTicket {
-  readonly grossBu: number;
-  readonly moisturePct: number;
-  readonly testWeight: number;
-  readonly discountCents: number;
-}
-
 /**
  * Provisional grain-drying charge in cents per bushel (8).
  * Owner: engine/elevator.ts. Sync: cents/bu, provisional; keep consistent with
@@ -250,25 +246,30 @@ export function elevatorScaleShrink(
 
 // @lat: [[api-barrels#API barrels#Engine facets]]
 /**
- * Calculates the net elevator payment after applying the delivery terms and
- * deductions. The numeric form is the published legacy calculator and is kept
- * intact. Passing a `SettlementTicketInput` delegates to the canonical line-item
- * ticket so the advertised calculator and the live settlement share one formula.
+ * Net elevator payment from a `SettlementTicketInput`, delegating to the
+ * canonical line-item ticket so the advertised calculator and the live
+ * settlement share one formula (shrink, grade, cracked and inspection dockage
+ * included).
  */
-export function elevatorSettlementCents(
-  quantityBuOrInput: number | SettlementTicketInput,
-  priceCentsPerBu?: number,
-  discountCents?: number,
-  dryingCents?: number,
+export function elevatorSettlementCents(input: SettlementTicketInput): number {
+  return buildSettlementTicket(input).netCents;
+}
+
+/**
+ * Legacy pre-shrink numeric calculator: `quantity * price - discount - drying`.
+ * It does not model moisture shrink, cracked-grain dockage or inspection
+ * dockage, so it can disagree with `elevatorSettlementCents({...})`. Kept for
+ * backward compatibility only; never use it as the settled number.
+ */
+export function legacyElevatorSettlementCents(
+  quantityBu: number,
+  priceCentsPerBu: number,
+  discountCents = 0,
+  dryingCents = 0,
 ): number {
-  if (typeof quantityBuOrInput === 'object' && quantityBuOrInput !== null) {
-    return buildSettlementTicket(quantityBuOrInput).netCents;
-  }
   return Math.max(
     0,
-    quantityBuOrInput * (priceCentsPerBu ?? 0) -
-      (discountCents ?? 0) -
-      (dryingCents ?? 0),
+    quantityBu * priceCentsPerBu - discountCents - dryingCents,
   );
 }
 
@@ -286,8 +287,8 @@ export function canonicalGradeDiscountRate(grade: string): number {
 }
 
 // @lat: [[crops#Crops and soil#Engine-authoritative settlement]]
-/** Calculates the price reduction associated with a grain grade. */
-export function gradeDiscountTableCents(
+/** Haircut rate (fraction of price, not cents) for a grade from the table. */
+export function gradeDiscountTableRate(
   grade: string,
   discountTable: Readonly<Record<string, number>> = GRADE_DISCOUNTS,
 ): number {
@@ -296,8 +297,18 @@ export function gradeDiscountTableCents(
     : (discountTable[grade] ?? 0);
 }
 
-/** Backward-compatible alias; prefer the intent-named table helper. */
-export const gradeDiscountCents = gradeDiscountTableCents;
+/**
+ * @deprecated Returns a fractional rate (0.02), not cents. Use
+ * `gradeDiscountTableRate` for the rate and `gradeDiscountFromPriceCents`
+ * (`market-sale-paths.ts`) for the cents haircut.
+ */
+export const gradeDiscountTableCents = gradeDiscountTableRate;
+
+/**
+ * @deprecated Backward-compatible alias for `gradeDiscountTableRate`; returns a
+ * fractional rate (0.02), not cents.
+ */
+export const gradeDiscountCents = gradeDiscountTableRate;
 
 /** Dockage for cracked grain from bad combine settings (provisional). */
 export function crackedGrainDockageCents(
@@ -439,8 +450,15 @@ export function assertLotSaleable(
         candidate.handling_class === 'oilseed'),
   );
   const severe = profile?.elevator_severe_moisture_pct;
+  const bushelEquivalent =
+    lot.unit === 'bu' ||
+    (lot.unit === 'lb' &&
+      isGrainWeightLot({
+        productId: lot.productId,
+        unit: lot.unit,
+      }));
   if (
-    (lot.unit !== undefined && lot.unit !== 'bu') ||
+    !bushelEquivalent ||
     typeof lot.moisturePct !== 'number' ||
     typeof severe !== 'number'
   ) {
@@ -489,6 +507,11 @@ export interface ElevatorBuyerTerms {
   readonly basisCentsPerBu?: number;
   /** Buyer-specific premium (cents/bu, e.g. processor/ethanol), default 0. */
   readonly premiumCentsPerBu?: number;
+  /**
+   * Why a channel's published premium is not payable on this farm, e.g. the
+   * co-op trusted-member gate. Absent when there is no withheld premium.
+   */
+  readonly premiumGateReason?: string;
 }
 
 /** A comparable net offer from one buyer, including queue and transport effects. */
@@ -512,6 +535,8 @@ export interface ElevatorBuyerOffer {
   readonly queueIdleCostCents?: number;
   readonly acceptedTodayBu: number;
   readonly deferredBu: number;
+  /** See `ElevatorBuyerTerms.premiumGateReason`. */
+  readonly premiumGateReason?: string;
 }
 
 /** Returns the queue wait in hours at the buyer's published unloading rate. */
@@ -576,6 +601,7 @@ export function elevatorBuyerAlternatives(
   moisturePct: number,
   buyers: readonly ElevatorBuyerTerms[],
   transportCentsPerKm: number,
+  grade?: string,
 ): readonly ElevatorBuyerOffer[] {
   assertNonNegative(quantityBu, 'grain quantity');
   assertNonNegative(transportCentsPerKm, 'transport rate');
@@ -608,8 +634,20 @@ export function elevatorBuyerAlternatives(
     const transportCostCents = Math.round(
       buyer.distanceKm * transportCentsPerKm,
     );
+    // Grade applies to the realized quote (base + basis + premium), matching
+    // the settlement path where `settledLotPriceCents` grades the destination
+    // quote rather than the bare exchange price.
+    const gradedUnitPriceCents =
+      grade === undefined
+        ? buyer.priceCentsPerBu
+        : qualityAdjustedPriceCents(
+            buyer.priceCentsPerBu + basisCentsPerBu + premiumCentsPerBu,
+            grade,
+          );
     const grossRevenueCents =
-      disposition === 'reject' ? 0 : quantityBu * buyer.priceCentsPerBu;
+      disposition === 'reject'
+        ? 0
+        : Math.round(quantityBu * gradedUnitPriceCents);
     const throughput = elevatorQueueThroughput(
       buyer.queuedBu,
       quantityBu,
@@ -622,11 +660,13 @@ export function elevatorBuyerAlternatives(
     // the ranking would make the ranked net disagree with realized cash.
     const netRevenueCents = Math.max(
       0,
-      grossRevenueCents +
-        (disposition === 'reject' ? 0 : basisCents + premiumCents) -
-        dryingCents -
-        transportCostCents -
-        queueIdleCents,
+      grade === undefined
+        ? grossRevenueCents +
+            (disposition === 'reject' ? 0 : basisCents + premiumCents) -
+            dryingCents -
+            transportCostCents -
+            queueIdleCents
+        : grossRevenueCents - dryingCents - transportCostCents - queueIdleCents,
     );
     offers.push({
       buyerId: buyer.buyerId,
@@ -644,6 +684,9 @@ export function elevatorBuyerAlternatives(
         disposition === 'reject' ? 0 : throughput.acceptedOfferedBu,
       deferredBu:
         disposition === 'reject' ? quantityBu : throughput.deferredOfferedBu,
+      ...(buyer.premiumGateReason === undefined
+        ? {}
+        : { premiumGateReason: buyer.premiumGateReason }),
     });
   }
   return offers.sort(
@@ -845,6 +888,18 @@ export interface SettlementTicketInput {
   readonly shrinkQuantityBu?: number;
   readonly dryingFeeCents?: number;
   readonly gradeDiscountCents?: number;
+  /** Lot book value below the graded quote, printed as its own line. */
+  readonly lotValueCapCents?: number;
+  /** Storage-loss dock applied after the value cap. */
+  readonly storageDockCents?: number;
+  /** Signed buyer-reputation adjustment already applied to the payable. */
+  readonly reputationAdjustmentCents?: number;
+  /** Missed delivery-window penalty applied after reputation. */
+  readonly deliveryPenaltyCents?: number;
+  /** Crop-specific dock (barley moisture, dry-bean defects). */
+  readonly cropDockCents?: number;
+  /** Signed malting-contract premium or feed discount. */
+  readonly maltingAdjustmentCents?: number;
   readonly crackedDockageCents?: number;
   readonly mixingDockageCents?: number;
   readonly inspectionDockageCents?: number;
@@ -872,6 +927,12 @@ export interface SettlementTicket {
   readonly netCents: number;
   /** Unit named by the caller for the quantity/price pair, when supplied. */
   readonly unit?: string;
+  /** Delivered quantity the gross line prices, before moisture shrink. */
+  readonly grossQuantityBu: number;
+  /** Quantity actually paid after moisture shrink. */
+  readonly paidQuantityBu: number;
+  /** Bushels deducted by the `moisture_shrink` line. */
+  readonly shrinkQuantityBu: number;
 }
 
 /**
@@ -899,14 +960,27 @@ export function buildSettlementTicket(
   if (shrinkBu > input.quantityBu + 1e-9) {
     throw new RangeError('ticket shrink must not exceed delivered quantity');
   }
+  const quoteGrossCents = Math.round(input.quantityBu * input.priceCentsPerBu);
+  if (!Number.isSafeInteger(quoteGrossCents)) {
+    throw new RangeError('ticket gross exceeds safe cents');
+  }
+  const paidQuantityBu = Math.max(0, input.quantityBu - shrinkBu);
+  const paidGrossCents = Math.round(paidQuantityBu * input.priceCentsPerBu);
   const deductions: SettlementTicketLine[] = [];
-  const shrinkCents = Math.round(shrinkBu * input.priceCentsPerBu);
+  // The shrink line is the exact cent difference between the delivered quote
+  // gross and the paid-bushel gross, so a fractional shrink quantity cannot
+  // drift the ticket one cent away from posted cash.
+  const shrinkCents = Math.max(0, quoteGrossCents - paidGrossCents);
   if (shrinkCents > 0) {
     deductions.push({ label: 'moisture_shrink', amountCents: -shrinkCents });
   }
   for (const [label, value] of [
     ['drying_charge', input.dryingFeeCents ?? 0],
     ['grade_discount', input.gradeDiscountCents ?? 0],
+    ['lot_value_cap', input.lotValueCapCents ?? 0],
+    ['storage_dock', input.storageDockCents ?? 0],
+    ['delivery_penalty', input.deliveryPenaltyCents ?? 0],
+    ['crop_dockage', input.cropDockCents ?? 0],
     ['cracked_grain_dockage', input.crackedDockageCents ?? 0],
     ['bin_mixing_dockage', input.mixingDockageCents ?? 0],
     ['inspection_defect', input.inspectionDockageCents ?? 0],
@@ -918,10 +992,6 @@ export function buildSettlementTicket(
       throw new RangeError(`ticket ${label} must be non-negative whole cents`);
     }
     if (value > 0) deductions.push({ label, amountCents: -value });
-  }
-  const quoteGrossCents = Math.round(input.quantityBu * input.priceCentsPerBu);
-  if (!Number.isSafeInteger(quoteGrossCents)) {
-    throw new RangeError('ticket gross exceeds safe cents');
   }
   // The reputation multiplier is computed once by the caller and applied once
   // here. A pre-adjusted price plus an explicit multiplier is a second
@@ -946,7 +1016,24 @@ export function buildSettlementTicket(
   if (!Number.isSafeInteger(reputationAdjustedGrossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
-  const reputationDeltaCents = reputationAdjustedGrossCents - quoteGrossCents;
+  const multiplierReputationDeltaCents =
+    reputationAdjustedGrossCents - quoteGrossCents;
+  if (
+    input.reputationAdjustmentCents !== undefined &&
+    !Number.isSafeInteger(input.reputationAdjustmentCents)
+  ) {
+    throw new RangeError(
+      'ticket reputation adjustment must be a whole-cent integer',
+    );
+  }
+  const reputationDeltaCents =
+    input.reputationAdjustmentCents ?? multiplierReputationDeltaCents;
+  const maltingAdjustmentCents = input.maltingAdjustmentCents ?? 0;
+  if (!Number.isSafeInteger(maltingAdjustmentCents)) {
+    throw new RangeError(
+      'ticket malting adjustment must be a whole-cent integer',
+    );
+  }
   const certificationPremiumCents = input.certificationPremiumCents ?? 0;
   if (
     !Number.isSafeInteger(certificationPremiumCents) ||
@@ -956,6 +1043,24 @@ export function buildSettlementTicket(
       'ticket certification premium must be non-negative whole cents',
     );
   }
+  const signedAdjustments = [
+    ...(reputationDeltaCents === 0
+      ? []
+      : [
+          {
+            label: 'reputation_adjustment',
+            amountCents: reputationDeltaCents,
+          },
+        ]),
+    ...(maltingAdjustmentCents === 0
+      ? []
+      : [
+          {
+            label: 'malting_adjustment',
+            amountCents: maltingAdjustmentCents,
+          },
+        ]),
+  ];
   const lines: SettlementTicketLine[] = [
     { label: 'gross', amountCents: quoteGrossCents },
     ...(certificationPremiumCents > 0
@@ -966,22 +1071,19 @@ export function buildSettlementTicket(
           },
         ]
       : []),
-    ...(reputationDeltaCents === 0
-      ? []
-      : [
-          {
-            label: 'reputation_adjustment',
-            amountCents: reputationDeltaCents,
-          },
-        ]),
+    ...signedAdjustments,
     ...deductions,
   ];
   const deductionsCents = deductions.reduce(
     (total, line) => total + line.amountCents,
     0,
   );
+  const signedAdjustmentTotalCents = signedAdjustments.reduce(
+    (total, line) => total + line.amountCents,
+    0,
+  );
   const grossCents =
-    quoteGrossCents + certificationPremiumCents + reputationDeltaCents;
+    quoteGrossCents + certificationPremiumCents + signedAdjustmentTotalCents;
   if (!Number.isSafeInteger(grossCents)) {
     throw new RangeError('ticket gross exceeds safe cents');
   }
@@ -992,6 +1094,9 @@ export function buildSettlementTicket(
     deductionsCents,
     netCents,
     ...(unit === undefined ? {} : { unit }),
+    grossQuantityBu: input.quantityBu,
+    paidQuantityBu,
+    shrinkQuantityBu: shrinkBu,
   };
 }
 

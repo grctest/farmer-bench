@@ -19,6 +19,14 @@ zone alert to `high`. Three minor residual items are recorded in
 no live caller, an uncapped observation alert payload, and a sort-before-merge
 ordering nuance that the final re-sort repairs).
 
+**Post-audit implementation (2026-12-31): all four findings (F1–F4) are
+implemented and verified.** The nutrition share alert helper is live through
+the observation fan-in, the observation alert list is bounded at 100 with
+reconciling `alertCount`/`alertsDropped`, `buildObservationTail` merges before
+sorting, and a dead apiary colony now raises a `critical` alert. See the
+"Implementation status" section of
+[findings-and-fixes.md](findings-and-fixes.md).
+
 - Technical support: alert fan-in live, ordered, unique — verified by
   `source-verified` anchors and six fixed-seed `--seed 1` dispatcher probes.
 - Economic result: not re-probed over a full 365-day dispatcher year (see

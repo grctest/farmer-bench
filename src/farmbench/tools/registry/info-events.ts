@@ -29,7 +29,7 @@ export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
       action: 'attend_event',
       phase: '*',
       description:
-        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the error band of advice from the relevant source; it does not change field risk rates or settlement prices.',
+        'Attend a published workshop, training or clinic. Consumes owner hours and a fee, and grants a permanent knowledge flag that tightens the published error band of advice from the matching advice source kinds (e.g. extension/agronomist); it does not change field risk rates or settlement prices.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -102,14 +102,24 @@ export const infoEventsToolEntries: readonly OrderedToolDefinition[] = [
           result.attendance.flagId === null
             ? (info.knowledgeFlags ?? [])
             : [...(info.knowledgeFlags ?? []), result.attendance.flagId];
+        const attendanceRecord = {
+          eventId: offer.eventId,
+          flagId: result.attendance.flagId,
+          yearIndex: state.clock.yearIndex,
+          day: state.clock.day,
+          phase: state.clock.phase,
+        };
+        const attendance = [...(info.attendance ?? []), attendanceRecord];
         return {
           state: withInfo(
             addOwnerHours(paid, result.attendance.ownerHoursCost),
-            { ...info, knowledgeFlags: flags },
+            { ...info, knowledgeFlags: flags, attendance },
           ),
           code: 'OK',
           data: {
             attendance: result.attendance,
+            attendanceRecord,
+            attendanceHistory: attendance,
             knowledgeFlags: flags,
           },
         };

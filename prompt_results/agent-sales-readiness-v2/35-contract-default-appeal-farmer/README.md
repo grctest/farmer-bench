@@ -4,7 +4,9 @@ Audit report for `prompts/sales-prompts/35-contract-default-appeal-farmer.md`, r
 
 ## Verdict
 
-**Blocked — the documented default-and-appeal loop is unreachable from the public tool surface.** The settlement and appeal code is real when state is injected, but no live workflow ever writes the `buyer_default:<contractId>` marker that the whole mechanic keys on. In a full 365-day settlement walk the deferred-pay buyer simply pays in full: `defaults = 0`, no marker, no blacklist, no haircut.
+**Implemented and verified (2026-12-31) — the default-and-appeal loop is reachable from the public tool surface.** A deferred-pay buyer whose recorded delivery standing falls below `BUYER_DEFAULT_SOLVENCY_STANDING` is stamped with `buyer_default:<contractId>` by deferred-pay settlement, takes the 50% haircut, is blacklisted, and can appeal through `appeal_contract_default`; the appeal outcome is deterministic from the buyer's own recorded default marker, restores the exact recorded reputation penalty, and works for list and score-band blacklists. Blacklisted signing returns the registered `BUYER_BLACKLISTED` code, the observation `contracts` slice survives the budget, and `get_market_standing` publishes the default markers and appeal readiness. Every finding F-01–F-11 is implemented and verified by targeted regression tests plus a fresh `--seed 1` probe (`run/probe-default-appeal.after.output.txt`); see [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
+
+### Original audit verdict (2026-12-29, kept as evidence) The settlement and appeal code is real when state is injected, but no live workflow ever writes the `buyer_default:<contractId>` marker that the whole mechanic keys on. In a full 365-day settlement walk the deferred-pay buyer simply pays in full: `defaults = 0`, no marker, no blacklist, no haircut.
 
 What is real once a marker exists: the 50% haircut posts to the ledger (46,000c receivable → 23,000c cash), the buyer is blacklisted and its delivery standing drops 70 → 45, the counterparty reputation record moves 50 → 25, and `appeal_contract_default` can clear the blacklist and markers and restore standing/reputation — at a 25,000c fee and a seeded 50/50 grant draw.
 
@@ -39,7 +41,7 @@ The path an agent would actually walk is broken in three additional places: sign
 - [findings-and-fixes.md](findings-and-fixes.md)
 - [verification.md](verification.md)
 
-Probe artifacts: [run/probe-default-appeal.ts](run/probe-default-appeal.ts) and [run/probe-default-appeal.output.txt](run/probe-default-appeal.output.txt).
+Probe artifacts: [run/probe-default-appeal.ts](run/probe-default-appeal.ts) and [run/probe-default-appeal.output.txt](run/probe-default-appeal.output.txt); post-fix re-run at [run/probe-default-appeal.after.output.txt](run/probe-default-appeal.after.output.txt).
 
 ## Evidence classes
 

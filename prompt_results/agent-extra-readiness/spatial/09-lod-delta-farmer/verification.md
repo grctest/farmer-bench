@@ -64,3 +64,48 @@ No `runtime-probed` claim in this report covers day 365 of a live dispatcher sea
 - `lat.md/spatial-realism.md#Grid truth` — resolved.
 - `lat.md/simulation.md#Phase clock` — resolved.
 - `lat.md/tool-domains.md` — resolved (grid tool surface).
+
+## Post-fix verification (2026-12-31)
+
+All commands were run from the repo root on the fixed tree. Only the narrow
+checks relevant to the touched files were run; no full suite or golden
+regeneration was invoked.
+
+### Targeted test runs
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/lod-delta-farmer.test.ts` | **12 pass / 0 fail** (48 expects) |
+| `bun test tests/unit/engine/grid-audit-fixes.test.ts` | **18 pass / 0 fail** |
+| `bun test tests/unit/engine/p1-spatial-realism.test.ts` | **12 pass / 0 fail** |
+| `bun test tests/unit/cross-session-cache-isolation.test.ts` | **6 pass / 0 fail** |
+| `bun test tests/unit/engine/grid-tick-wiring.test.ts` | 16 pass / 3 fail — pre-existing failures unrelated to this lens: two `§B gate: standard ...` tests assume a removed `standard` ruleset (the tree has only `realism_v1`, so `buildStartingState` now carries zones/gridRef) and `§B acceptance: 1-zone uniform` misses `night.nutrientQByZone['Z-01']` in the current tree's close path. None of the touched files altered those paths. |
+
+### Probes re-run (same fixed-seed scripts, `--seed 1`)
+
+| Probe | Post-fix observation |
+|---|---|
+| `bun run probes/probe-01-orientation.seed1.ts` | `toolsAcceptingMaxGridMB=["configure_field_grid"]`; `toolsAcceptingCellM` now includes `configure_field_grid`; `observationMentions.{cellM,lod,maxGridMB}=true` |
+| `bun run probes/probe-02-memory-lod.seed1.ts` | `enforced.mustWarn=true` (was `false`); ladder/boundary unchanged |
+| `bun run probes/probe-03-warning-reach.seed1.ts` | `capStress.lodSurvives100Cap=true` (was `false`); 121 in → 100 out; notice message equals `lodBriefingWarning(decision)` |
+| `bun run probes/probe-04-dirty-delta.seed1.ts` | unchanged: sorted chunks, deterministic encode, decode rejects tamper/unsorted, live layer round-trips |
+| `bun run probes/probe-05-delayed-replay.seed1.ts` | `replayBitIdentical=true`, `baseUnchanged=true`; `deltaChecksumV2` moved `63564f30` → `40846432` because `cellM` is now bound into the checksum |
+| `bun run probes/probe-06-year-evidence.seed1.ts` | committed artifact still has no LOD fields (not regenerated, see below); live short probe unchanged |
+
+### Code-quality checks
+
+| Command | Result |
+|---|---|
+| `bunx biome check <13 touched files>` | exit 0 (warnings only) |
+| `lat check` | 308 pre-existing repo-wide lat errors; none introduced by the edited sections (`spatial-internals.md`, `tool-plumbing.md`) |
+| `bun run types` | **environment-limited**: `tsc --noEmit` exceeded 400 s and was terminated (SIGTERM) with no diagnostics emitted |
+| scoped `tsc --noEmit -p /tmp/tsconfig.lod-delta.json` (only touched files) | **environment-limited**: exceeded 300 s, exit 124, no diagnostics emitted |
+
+### Artifacts left stale by policy
+
+`bun run golden:update`, `bun run reference:year`, and `bun run api:manifest` were
+not run per task policy. Affected: `docs/reference/tools/observe.json`, the new
+`fields`-domain tool shard, `docs/reference/tools.json`, and
+`docs/reference/scripted-year-baseline.json` (missing `gridEvidence.fields.*.lodDegraded/lodWarning`).
+Seed-1 reference `finalHash` is unaffected because no reference attempt sets
+`maxGridMB`; the added telemetry is additive.

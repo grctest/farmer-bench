@@ -75,3 +75,5 @@ splits, caller-price controls, payable-wall visibility and exactly-once posting.
 - Evidence class: `source-verified` + `local-static-check`.
 - Outcome: partially functional; core settlement works, wall/schedule
   divergence and renewal timing defects; runtime not re-probed.
+
+**Post-remediation (2026-12-31):** the mid-season backfill keeps the payable wall aligned (PTF-02) and a day-185 renewal defers the renewed rent to the next term (PTF-06). See [findings-and-fixes.md#Implementation status](findings-and-fixes.md).

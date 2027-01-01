@@ -7,6 +7,22 @@ public-dispatcher probes.
 
 ## Verdict
 
+**Implementation verdict (2026-12-31): every finding is enforced.** The
+spot-sale anti-mint loop is live, observable and settles real cash, and the
+harvest → spot-sale path is reachable. The original audit flagged three HIGH
+items, all now closed: `counterpartySalePriceCents` has a live caller (F-01),
+`get_observation` surfaces the harvested lot and buyer standing (F-02/F-05),
+and the season blocker was diagnosed (F-08: the opening field is a frost pocket,
+so the frost-pocket-appropriate `corn_early` matures at day 206, and the
+combine must be serviced — `repair_machine` — once it grounds). All caller price
+aliases are refused (F-03), the rejection payload names its enabling tool (F-04),
+and the schema no longer publishes price aliases (F-07). No finding is left as a
+follow-up or partially implemented. The only environment-limited item is the
+slow full-season probe (`probe-season-early.ts`), recorded under Implementation
+status.
+
+### Original audit verdict (2026-12-29)
+
 **Live anti-mint rule; the loop is blocked by an unreachable harvest and the
 orientation slice hides the saleable lot.**
 

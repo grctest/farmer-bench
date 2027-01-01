@@ -129,3 +129,24 @@ Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money
 
 - No Critical finding was found in the source path; runtime failure modes (seed harness crash) were not probed.
 - No source, test, catalog, config, `lat.md/` or prior-report file was modified.
+
+---
+
+## Implementation status
+
+Implemented and verified on 2026-12-31. Ruleset `realism_v1`; opening `buildStartingState`; horizon 365 days. Status per finding:
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| DD-01 | High | **Implemented and verified** | `src/farmbench/engine/drying.ts#dryingCostCents`, `#estimateDrying` | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts` (1,000 bu × 7 pts × 6 c = 42,000; 1-pt = 6,000; at/below target = 0); `tests/unit/engine/drying.test.ts`, `tests/unit/engine/moisture-shrink-drying-settlement.test.ts`, `tests/unit/runner/dispatcher.test.ts` — pass | The on-farm drying fee now scales with moisture points removed (`quantityBu × rateCentsPerBu × moisturePointsRemoved`), matching the catalog's per-bu-per-point rate and the elevator path. Pinned legacy fixtures updated (800→4,000; 57,165→81,165). |
+| DD-02 | Medium | **Implemented and verified** | `src/farmbench/engine/drying.ts#aerationStorageServiced`; `src/farmbench/tools/registry/storage.ts#aerateStorage` | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts`: unstored lot → `PRECONDITION_FAILED`, `enablingTool: store_grain`, moisture and cash unchanged; bin-linked lot still aerates — pass | Aeration now requires the lot's own `storageStructureId` to resolve to an in-service `bu` structure; a staged outdoor lot must be stored first. |
+| DD-03 | Medium | **Implemented and verified** | `src/farmbench/tools/registry/observability.ts#getStorageStatus` (now uses `storageAirForDay` with `state.clock.phase`) | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts`: at a wide-diurnal-swing day and night phase, `get_storage_status.equilibriumMoisturePct` and `airTemperatureC` equal the `manage_storage action=aerate` values — pass | The readout now uses the same phase-air authority as the aeration mutation. |
+| DD-04 | Low | **Implemented and verified** | `src/farmbench/engine/drying.ts#grainStorageRiskReadout` | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts`: 14% soybean → `wet_holding`, 12% soybean → `dry_safe`, 14% corn → `dry_safe` — pass | Status band now uses the crop's catalog `safe_storage_moisture_pct.max` (fallback 15), so oilseeds/lower-ceiling grains are classified correctly. |
+| DD-05 | Low | **Implemented and verified** | `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder` and `#createZonedHarvestWorkOrder`; `src/farmbench/tools/registry/field-work.ts` harvest description | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts`: `harvest_field` with `forecastMinC` returns `ignoredArgs: ['forecastMinC']` and `forecastSource: 'seeded'` — pass | A caller `forecastMinC` is echoed as ignored instead of silently dropped; the seeded forecast remains authoritative for the frost gate. |
+| DD-06 | Low | **Implemented and verified** | `src/farmbench/tools/registry/storage.ts#PROVISIONAL_DRYER_FUEL_LITRES_PER_BU` (now exported, derived from gallons × `DRYER_LITRES_PER_GALLON`), `#resolveDryer`; `src/farmbench/engine/automation-effects.ts#autoGrainDrying` | `tests/unit/engine/v6-drydown-moisture-farmer.test.ts`: provisional litre rate equals `dryerBatchFuelGallons(1000, 7) × DRYER_LITRES_PER_GALLON` and `planDryerBatch.fuelLitres` agrees — pass | Dryer fuel is now a single litres-per-bushel-per-point unit in the provisional default and automation default; the planner litres match the gallons authority. |
+| DD-07 | Resolved | **Re-verified (still resolved)** | `src/farmbench/engine/storage-logistics.ts#storageAirForDay` → `resolveAerationHumidity`; called by `aerateStorage`/`aerateGrainLot` | source-verified; `tests/unit/engine/v6-drydown-moisture-farmer.test.ts` exercises the aeration path | None |
+| DD-08 | Refuted | **Re-verified (still refuted)** | `src/farmbench/tools/input-schema-fallbacks.json` (`manage_storage` includes `targetMoisturePct`, `availableHours`); `src/farmbench/tools/registry/storage.ts#dryBatch` reads both | source-verified | None |
+
+### Unrelated pre-existing failures observed
+
+`tests/unit/engine/drying.test.ts` "a staged wet lot is priced by wet holding, not open air" (shrink-loss mismatch, untouched code) and `tests/unit/ambient-humidity-aeration-farmer.test.ts` (3 tests: two `refuel_dryer` VALIDATION_ERROR and one aeration air-temperature expectation) fail on untouched paths and are outside this report's finding scope. They were not fixed.

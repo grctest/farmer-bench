@@ -64,3 +64,14 @@ means, cache version and field quality are all invisible. After the first tick
 - Add `fieldQuality: { qDay, qDayByZone, day }` to `get_field_status` field
   rows from `state.gridQuality?.fields[fieldId]`, and a `grid` summary to
   `buildObservation` (`src/farmbench/engine/observe.ts`).
+
+## Implementation status (2027-01-01)
+
+**Fixed.** `liveGridSummary` now publishes a pre-tick preview (`allocated:
+false`, cache scope/version/entries, strips, layer inventory,
+`closeSkippedReason: "unallocated"`), so orientation shows the cache version
+before any tick (F4). `get_field_status`, `get_zone_detail`,
+`get_management_zones` and `buildObservation.grid` publish settled `qDay`
+(F2), and the dispatcher's `get_observation` now carries the `rollupCache`
+telemetry (F6). Evidence: probe 1 + `rollup-cache-coherence.test.ts`
+("orientation before the first tick", "quality is visible ...").

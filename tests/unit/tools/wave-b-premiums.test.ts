@@ -324,15 +324,11 @@ describe('Wave B: quality, grade and IP premiums reach cash', () => {
       lotId: 'LOT-HIGH',
       priceCentsPerBu: absurd,
     });
-    expect(elevatorSale.code).toBe('OK');
-    const elevatorData = elevatorSale.data as {
-      revenueCents: number;
-      netRevenueCents: number;
-    };
-    expect(elevatorData.revenueCents).toBeLessThan(absurd);
-    expect(ledgerCash(elevator) - elevatorBefore).toBe(
-      elevatorData.netRevenueCents,
-    );
+    expect(elevatorSale.code).toBe('INVALID_SALE');
+    expect(
+      (elevatorSale.data as { rejectionCode?: string }).rejectionCode,
+    ).toBe('CALLER_PRICING_IGNORED');
+    expect(ledgerCash(elevator)).toBe(elevatorBefore);
     expectBalanced(elevator);
 
     const specialty = await sessionFor('wave-b-override-specialty');

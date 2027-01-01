@@ -103,3 +103,88 @@ invariant gaps were found; neither is reachable as an exploit today.
   `runtime-probed` for tool codes, state hashes, head/ledger/NAV values and the
   invariant injections (seed `1`, local dispatcher, no model provider).
 - No `src/`, test, catalog, config, or `lat.md/` file was modified.
+
+## Implementation status (2026-12-31)
+
+All four audit findings are now **Implemented and verified**. The original
+runtime-probed passes (no projection mutation, separate survival curves,
+timed-only composition writers, reconciled NAV) still hold on the same seed-1
+harness.
+
+### F1 — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/tools/registry/advanced-systems.ts`
+  `geneticsTool.inputSchema`; regression coverage in
+  `tests/unit/engine/genetics-projection-farmer.test.ts`.
+- **Change:** the registered schema now publishes `cullRate`, `mortalityRate`
+  and `growthRate` (`number`, `0..1`) and declares `sires`/`dams` as candidate
+  arrays whose items describe `id`, `speciesId`, `ageDays`, `conditionScore`,
+  `ancestors` and `inbreedingPct` (matching `parseBreedingCandidates`).
+- **Evidence:** `bun test tests/unit/engine/genetics-projection-farmer.test.ts`
+  (F1 cases pass). Seed-1 probe `/tmp/genprobe2/probe.ts`: buying a dairy herd
+  and calling `get_genetics` with rates + candidate arrays returns `OK`
+  (`replacementRate: 0.25`, 5 recommendations); `cullRate: 5` and `sires: 5`
+  return `VALIDATION_ERROR`.
+- **Intentional behavior change:** the `get_genetics` gate for non-breedable
+  species is described under F4.
+
+### F2 — Implemented and verified
+
+- **Files/symbols changed:**
+  `src/farmbench/engine/livestock-constants.ts#HERD_HEAD_INVARIANT_CEILING`;
+  `src/farmbench/engine/state/invariants-livestock.ts#assertLivestock`;
+  regression tests in `tests/unit/engine/genetics-projection-farmer.test.ts`.
+- **Change:** `assertLivestock` requires `Number.isSafeInteger(herd.head) &&
+  herd.head >= 0` and rejects `herd.head > HERD_HEAD_INVARIANT_CEILING[speciesId]`
+  (derived as `max(100, 20 * HERD_HOUSING_CAPS[speciesId])`, e.g. layer `30000`).
+  The housing-occupancy check for bound herds remains the tighter bound.
+- **Evidence:** seed-1 probe: injected `head = 59.988` is rejected as a
+  non-safe quantity, injected `head = 1_000_000_000` is rejected with
+  `herd H-001 head exceeds the layer state-integrity ceiling of 30000`, and the
+  opening state still passes.
+- **Why 20× the published cap:** the audit suggested `HERD_HOUSING_CAPS` as the
+  hard ceiling, but live calving adds head
+  (`livestock-breeding.ts#advanceHerdGestation`,
+  `livestock-tick.ts#advanceHerdForTick`) without a purchase clamp, so a herd
+  at the published housing cap can legitimately calve one head higher and a
+  cap-equal invariant would fail the live tick. The 20× ceiling still rejects
+  an absurd projected/foreign head while leaving `HERD_HOUSING_CAPS` as the
+  real buy-side and density boundary.
+
+### F3 — Implemented and verified
+
+- **Files/symbols changed:** `src/farmbench/engine/livestock.ts` barrel export
+  block; regression test in `tests/unit/engine/genetics-projection-farmer.test.ts`.
+- **Change:** `survivorsAfterDays` is now re-exported from `livestock.ts`
+  alongside `cohortSurvivorProjection`.
+- **Evidence:** seed-1 probe: `survivorsAfterDays('layer', 60, 1) = 59.988` and
+  `survivorsAfterDays('layer', 60, 365) = 55.775642583573976` through the barrel.
+  The projection remains advisory (`cohortSurvivorProjection` still returns
+  `advisoryOnly: true`).
+
+### F4 — Implemented and verified
+
+- **Files/symbols changed:**
+  `src/farmbench/tools/livestock/registry-livestock-depth.ts`
+  (`manageLivestockDepth` `genetics`/`mating_plan` branch and `getGeneticsStatus`);
+  stale contract tests updated in `tests/unit/runner/livestock-flows-e.test.ts`.
+- **Change:** non-breedable species (`herdBreedingSpecies(speciesId) === null`)
+  now return `VALIDATION_ERROR` with an `enablingTool: 'buy_livestock'` hint and
+  the breedable species list. Breedable herds still return advisory
+  recommendations against an unchanged state object.
+- **Intentional behavior change:** `get_genetics` on the opening `layer` herd
+  now returns `VALIDATION_ERROR` instead of `OK`. Two runner fixtures that used
+  the opening layer herd (and an invalid `bornYearIndex: -1` record) were updated
+  to a valid dairy herd with valid genetics records.
+- **Evidence:** seed-1 probe: layer `get_genetics` and `mating_plan` return
+  `VALIDATION_ERROR`; a dairy herd returns `OK` with 5 recommendations and
+  `stateHashChanged: false` for both calls.
+
+### Unchanged verified passes
+
+- Seed-1 `advance_one_day`: `H-001` head `60 → 57`, `assertStateInvariants`
+  passes after the tick; projection/recommendation calls leave the state hash
+  unchanged.
+- `tests/unit/engine/genetics-projection-farmer.test.ts` passes 10/10;
+  `tests/unit/agent-readiness-v6-breeding-genetics.test.ts` passes 16/16.
+

@@ -94,3 +94,47 @@ Materialised with `bun -e` from `TOOL_REGISTRY` (no run state, no dispatcher):
 - Unregistered result codes: 2 (`OUT_OF_WINDOW`, `MISSING_INVENTORY`).
 - Runtime probes: none.
 - Findings: 1 Critical, 3 High, 4 Medium, 2 Low.
+
+## 7. Post-implementation verification (2027-01-01)
+
+The audit above is the pre-implementation baseline; this section records the
+commands run against the fixed working tree, with their results.
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/engine/soil-amendments.test.ts` | 21 pass / 0 fail (8 original + 13 new biochar readiness regressions) |
+| `bun test tests/unit/engine/enh-input-market-honesty.test.ts` | 12 pass / 1 fail — the amended "amendment tools reject unmodelled soil, weather and paging arguments" passes; the remaining `manage_sprayer` echo failure comes from an unrelated concurrent worker change |
+| `bun test tests/unit/engine/wave-e-agent-readiness.test.ts` | 6 pass / 0 fail |
+| `bun test tests/unit/tools/registry-inventory.test.ts` | 9 pass / 0 fail |
+| `bun test tests/unit/tools/wave-c-regenerative.test.ts` | biochar case passes; 2 unrelated failures (gridRef invariant / timeout) from concurrent grid work |
+| `bun test tests/unit/tools/reference-drift.test.ts` | blocked by an unrelated TDZ in `src/farmbench/engine/water-rights.ts` (concurrent worker) |
+| `bunx tsc --noEmit` | no errors in any touched file |
+| `bunx biome check --write <touched files>` | formatting applied; only pre-existing `noShadow` warnings |
+
+### New regression coverage
+
+`tests/unit/engine/soil-amendments.test.ts` now exercises, end to end:
+
+- B-1: flowering field through the dispatcher → `OUT_OF_WINDOW`, status
+  `rejected`, zero harness faults, no record written.
+- B-2: 30-acre lot on a 40-acre field charges cash for 10 acres only and
+  removes the lot; an exact 40-acre lot leaves cash untouched; `requireInventory`
+  with a short lot returns `MISSING_INVENTORY`.
+- B-3: amended soil `waterMm`/`fieldCapacityMm` are unchanged and the profile
+  publishes `waterEffect: 'crop_quality'`.
+- B-4: the 730-day record carries `costCents` and a cost split (within horizon
+  vs second-year carry-over).
+- B-5: six expired records are pruned and the next application succeeds.
+- B-6: a changed catalog row prices both the charge and the observation profile.
+- B-7: `inventoryLotId` selects the named lot; undeclared keys are rejected with
+  `VALIDATION_ERROR` (`enh-input-market-honesty.test.ts`).
+- B-8: observation and `get_amendment_status` publish the window and
+  enabling tool (`order_input` when no covering lot exists).
+- B-9: same-day repeat returns `idempotent: true` with the existing record id.
+- B-10: invariants reject `durationDays: NaN` and a mismatched `untilYearIndex`.
+- `bun test tests/unit/final-pest-inputs.test.ts` → 6 pass / 2 fail (both
+  pre-existing/unrelated: stale `apply_amendment` alert-name expectation and a
+  concurrent spray `ENABLING_TOOL_REQUIRED` change); the catalog-price-authority
+  test was updated to assert via `amendmentPriceCentsPerAcre`.
+- `lat check` → 297 pre-existing repo-wide errors; none introduced in the
+  amendment sections of `lat.md/crops.md` or `lat.md/tools.md`.

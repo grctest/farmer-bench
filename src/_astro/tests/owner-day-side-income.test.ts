@@ -103,7 +103,7 @@ describe('owner day and side income catalog', () => {
 
   test("people desk renders the owner's day with the published hour budget", () => {
     const base = context();
-    const text = render(
+    const window = render(
       createElement(PeopleDesk, {
         context: context({
           workOrders: [
@@ -127,14 +127,18 @@ describe('owner day and side income catalog', () => {
         actions: [],
         onOpenAction: () => undefined,
       }),
-    ).document.body.textContent;
+    );
+    const text = window.document.body.textContent ?? '';
     expect(base.workOrders).toEqual([]);
     expect(text).toContain("Owner's day");
     expect(text).toContain('3 of 12 owner hours used');
     expect(text).toContain('9 left today');
     expect(text).toContain('10 h sustainable');
     expect(text).toContain('Owner-bound orders');
-    expect(text).toContain('WO-1 · till · active');
+    expect(text).toContain('Till · Active');
+    expect(
+      window.document.querySelector('[aria-label="Copy order id: WO-1"]'),
+    ).not.toBeNull();
   });
 
   test('side income lists published custom-work offers with their cap', () => {

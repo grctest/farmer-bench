@@ -67,3 +67,14 @@ a season result and do not prove the dispatcher path.
   margin can be bypassed rather than priced.
 - MC-15 double-applies the warm-tank dump share, so the warm-tank comparison above
   overstates the loss by a factor `(1 - share)`.
+
+## Post-remediation (2026-12-31)
+
+- **MC-05 — fixed:** the high-SCC "penalise, don't dump" strategy is now reachable
+  through `collect` (400–750k band prices with the SCC discount).
+- **MC-06 — fixed:** weak milk can no longer leave through a softer donation gate.
+- **MC-15 — fixed (in tree):** the warm-tank loss is applied once at settlement,
+  so the comparison above should use `(1 - share)` once.
+- **MC-12 — fixed:** dump losses now book at the catalogue `19 c/lb` basis.
+- Economic viability still has no fixed-seed 365-day dispatcher probe; this report
+  does not claim a season result.

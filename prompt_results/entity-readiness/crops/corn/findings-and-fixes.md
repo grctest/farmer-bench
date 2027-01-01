@@ -22,3 +22,35 @@ Evidence class for every row: `source-verified`. No runtime probe was performed.
   re-filed.
 - CR-08 remains open at Low: published magnitudes carry `confidence: low` provenance and
   should stay labelled provisional.
+
+## Implementation status (2027-01-01)
+
+Re-verified against the current tree on 2027-01-01. Every finding below ends in
+`Implemented and verified` (no Blocked items).
+
+| Finding | Severity | Status | Files / symbols changed | Test / probe evidence | Intentional behavior change |
+|---|---|---|---|---|---|
+| F-01 | Low | Implemented and verified (symbol already removed) | `src/farmbench/engine/weather.ts` — `weatherYearFor` absent; no source caller remains | `rg -n weatherYearFor src/` returns no matches (exit 1); the dead export no longer exists to anchor | None |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/harvest-gate-rules.ts#harvestWindowBlock` now gates `corn` and `corn_early` (plus the existing `dry_bean`, `sugar_beet`, `canola`) on their catalog dated window | `tests/unit/entity-readiness/crops-corn-impl.test.ts` F-02 (Sep 10 blocked, Sep 25 & Nov 10 pass, Dec 1 blocked; corn_early Sep 1/Oct 20 blocked, Sep 20 passes) — 2 tests pass | A mature corn stand can no longer be cut before Sep 20 or after Nov 10; it returns `OUTSIDE_HARVEST_WINDOW` with `enablingTool: end_day` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/engine/agronomy.ts` — `greenSnapFactor` wired into the whole-field `physicalQualityRaw` fold and the zoned `physicalQuality` (corn/corn_early, vegetative), persisted via `qualityHistory`; new `windEventGustKmh` maps active `wind`/`derecho`/`storm` events to a >90 km/h gust because seeded daily wind never reaches the threshold | `tests/unit/entity-readiness/crops-corn-impl.test.ts` F-03 (threshold/stage guards; wind-event gust; a vegetative corn stand under a damaging-wind event has lower `physicalQuality` than the calm same-seed/same-day tick) — 3 tests pass | A storm/derecho/wind event now prices green-snap loss on vegetative corn through the quality fold and harvest settlement |
+| F-04 | High | Implemented and verified | `src/farmbench/engine/timing-curves.ts` — `CALIBRATED_PLANTING_WINDOWS.corn` aligned to catalog Apr 25–May 20 (DOY 115–140), added `earlyLossPerDay` 0.004, late tiers 141–150 @0.005 and 151+ @0.015; new `plantingDateFitnessFactor`; `src/farmbench/engine/crop-completion.ts` and `src/farmbench/engine/crop-zones.ts#plantZone` both call it | `tests/unit/entity-readiness/crops-corn-impl.test.ts` F-04 (window 115–140; day 105 and 145 <1; day 121 = 1; whole-field `plantingFitness` equals zoned `plantingFitness` equals the shared factor at days 105/121/145); `tests/unit/engine/calibrated-agronomy.test.ts` updated for the new tiers (7 pass, 1 pre-existing `spring_grain` gate failure unrelated to corn) | Corn planting settlement uses the published catalog optimum and applies an early penalty; both field shapes share one authority, so zoned stands of every calibrated crop now follow the calibrated curve instead of the legacy slope |
+| F-05 | Low | Implemented and verified | `src/farmbench/engine/phenology.ts#advanceStandDayWithClimate` now has a live caller at `src/farmbench/engine/observe-views.ts` (`nextDayProjection`) | `rg -n advanceStandDayWithClimate src/` shows the live call in `observe-views.ts:7146`; the wrapper is no longer zero-caller | None |
+| F-06 | Low | Implemented and verified | `src/farmbench/catalog/varieties.ts` — new `varietyMatchesCrop` shared by `varietiesForCropFromCatalog` and `tools/registry-work-order-planting.ts`; `src/farmbench/engine/varieties.ts` — new `canonicalVarietiesForCrop` merges engine + catalog rows with engine priority and a conflict validation (GDD skew >5% or yield delta >0.02 throws `TypeError`); `tools/registry/observability.ts` `get_crop_guide` publishes the canonical list with `id`, `gddToMaturity`, `yieldPotentialFactor` | `tests/unit/entity-readiness/crops-corn-impl.test.ts` F-06 (guide lists all 5 corn varieties with matching GDD/yield, including `corn_early_95rm` and `corn_full_110rm`; a conflicting duplicate id throws) — 2 tests pass; `tests/unit/entity-readiness/crops-soybean.test.ts` updated for the now-union guide list (14 pass) | `get_crop_guide` now lists every variety `plant_field` accepts, and catalog-only varieties are visible to the agent; `corn_early` accepts `corn_full_110rm` consistently with the catalog matcher |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/crop-quality.ts#harvestQualityOverlay` now prices an immature-grain dock for `corn`/`corn_early` (1%/day past a 3-day tolerance, capped at 20% value factor); `daysBeforeMaturityForStand` is now passed for corn in `crop-completion-harvest.ts`, `crop-zone-commit.ts`, `observe-views.ts` | `tests/unit/entity-readiness/crops-corn-impl.test.ts` F-07 (`daysBeforeMaturityForStand` 0 at/after GDD target and 20 for a 200-GDD-short stand; `harvestQualityOverlay` valueFactor 1 at maturity and 0.83 at 20 days early) — 2 tests pass | A corn stand cut while still short of its GDD target now earns a lower lot value instead of the full grade value |
+
+### Verification commands run (2027-01-01)
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/crops-corn-impl.test.ts` | 11 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn.test.ts` | 10 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-corn-early.test.ts` | 16 pass, 2 fail (pre-existing failures: CE-04 `DEADLINE_PASSED` and CE-05 `corn_full_110rm` expectation, both present before this work) |
+| `bun test tests/unit/engine/calibrated-agronomy.test.ts` | 7 pass, 1 fail (pre-existing `spring_grain` min-soil-temp assertion, unrelated) |
+| `bun test tests/unit/catalog/crops.test.ts tests/unit/catalog/cross-references.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/crop-completion.test.ts` | 7 pass, 0 fail |
+| `bun test tests/unit/engine/zone-rollup-readiness.test.ts` | 5 pass, 0 fail |
+| `bun test tests/unit/entity-readiness/crops-soybean.test.ts` | 14 pass, 0 fail (updated guide variety-count assertion) |
+| `bunx biome check <15 touched files>` | 0 errors (warnings only) |
+
+No golden/reference artifacts were regenerated. No runtime probe was required
+because the changes are covered by the new deterministic unit regressions.

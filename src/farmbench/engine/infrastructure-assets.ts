@@ -2,6 +2,7 @@
 
 import { uniqueNoticeId } from '../core/ids.ts';
 import { uniform } from '../core/rng.ts';
+import { absoluteRunDay } from '../core/calendar.ts';
 import type { SimClock } from './clock.ts';
 import {
   binEntryAllowed,
@@ -10,9 +11,15 @@ import {
   PROVISIONAL_DRYER_CAPACITY_BU_PER_HOUR,
   planDryerBatch,
 } from './drying.ts';
-import { FLOWER_SALE_UNIT, isFlowerLot } from './flower-contract.ts';
+import {
+  FLOWER_SALE_UNIT,
+  type FlowerCuttingState,
+  flowerCutWindowAllows,
+  isFlowerLot,
+} from './flower-contract.ts';
+import { NO_COOLER_RH_PCT, NO_COOLER_TEMPERATURE_C } from './flower-quality.ts';
 import { lotBinTemperatureC } from './food-safety.ts';
-import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage.ts';
+import { WET_BALING_SEVERE_MOISTURE_PCT } from './forage-constants.ts';
 import {
   applyInfrastructureServiceDerates,
   condition,
@@ -30,6 +37,8 @@ import {
   infrastructureServiceFactor,
   STRUCTURE_FAILED_CONDITION_PCT,
 } from './infrastructure-service.ts';
+import { powerAvailable, powerRecoveryToolForState } from './power-system.ts';
+import { recordPurchaseBasis } from './tax.ts';
 
 export type { InfrastructureFieldGate };
 export {
@@ -56,6 +65,7 @@ import {
 import {
   applyStructureConditionWrite,
   assetFullConditionValueCents,
+  structureResaleValueAtCondition,
   withRecomputedResale,
 } from './machinery.ts';
 import { recordSafetyIncident } from './safety.ts';
@@ -65,7 +75,11 @@ import {
   advanceStoragePestsNight,
   siloHeatingRiskLots,
 } from './storage-logistics.ts';
-import { hailSwathIntensity } from './weather.ts';
+import {
+  HAIL_BACKGROUND_INTENSITY_SHARE,
+  hailDamageForField,
+  hailSwathIntensity,
+} from './weather.ts';
 
 declare module './state/types.ts' {
   interface ExtendedSystemsState {
@@ -84,6 +98,7 @@ declare module './state/land-state.ts' {
     readonly floodProtectedYearIndex?: number;
     readonly lastFloodDamageYearIndex?: number;
     readonly lastFloodDamageEventId?: string;
+    readonly lastStormDamageEventId?: string;
   }
 }
 
@@ -102,6 +117,11 @@ declare module './state/storage-state.ts' {
     readonly constructYearIndex?: number;
     readonly constructDay?: number;
     readonly constructReady?: boolean;
+    /** One-event storm / hail hardening stamp; halves storm damage. */
+    readonly stormProtected?: boolean;
+    readonly stormProtectedYearIndex?: number;
+    readonly stormProtectedDay?: number;
+    readonly lastStormDamageEventId?: string;
   }
 }
 
@@ -118,14 +138,24 @@ declare module './state/record-state.ts' {
 /** Default condition restored by a completed loader construct work order. */
 export const CONSTRUCT_CONDITION_GAIN_PCT = 10;
 
+/**
+ * Monthly condition wear on a healthy infrastructure asset. Purpose: the
+ * diagnostic roll must be able to fail an unattended asset, so physical decay
+ * is a real state change rather than a weather-only event. Owner:
+ * infrastructure; sync: same 30-day cadence as `structuresWearNight`.
+ */
+export const INFRASTRUCTURE_MONTHLY_WEAR_PCT = 0.5;
+
 /** Event ids whose severity is applied to exposed structures. */
 export const STRUCTURE_DAMAGE_EVENT_IDS = [
-  'fire',
   'hail',
   'derecho',
   'blizzard',
   'winter_storm',
 ] as const;
+
+/** Damage factor applied to a structure marked `stormProtected`. */
+export const STORM_PROTECTED_DAMAGE_FACTOR = 0.5;
 
 /** Maximum structure condition lost in one weather event. */
 export const MAX_STORM_STRUCTURE_DAMAGE_PCT = 40;
@@ -489,10 +519,27 @@ export function flowerCoolingGate(
   structureId?: string,
 ): FlowerCoolingGate {
   const coolers = flowerCoolerStructures(state);
-  const structure =
-    structureId === undefined
-      ? coolers[0]
-      : coolers.find((candidate) => candidate.id === structureId);
+  if (structureId === undefined) {
+    // No explicit cooler: any serviceable cooler satisfies the gate, so a
+    // second cooler keeps the enterprise live when the first fails.
+    let firstFailure: FlowerCoolingGate | undefined;
+    for (const cooler of coolers) {
+      const gate = flowerCoolingGate(state, cooler.id);
+      if (gate.ok) return gate;
+      firstFailure = firstFailure ?? gate;
+    }
+    return (
+      firstFailure ?? {
+        ok: false,
+        code: COOLING_REQUIRED_CODE,
+        data: {
+          reason: 'no flower cooler is available',
+          enablingTool: 'build_structure',
+        },
+      }
+    );
+  }
+  const structure = coolers.find((candidate) => candidate.id === structureId);
   if (structure === undefined) {
     return {
       ok: false,
@@ -532,15 +579,106 @@ export function flowerCoolingGate(
   };
 }
 
+export type FlowerHoldingTier =
+  | {
+      readonly ok: true;
+      readonly mode: 'cooler';
+      readonly structureId: string;
+      readonly capacityBunches: number;
+      readonly holdingTempC: number;
+      readonly holdingRhPct: number;
+    }
+  | {
+      readonly ok: true;
+      readonly mode: 'no_cooler';
+      readonly holdingTempC: number;
+      readonly holdingRhPct: number;
+    };
+
 /**
- * Cooling gate for one flower lot: the lot must be persisted inside a
- * serviceable bunch-capacity cooler. An unheld lot, or one stamped to a
- * non-cooler/failed cooler, is refused even when another cooler is serviceable.
+ * Resolves how a flower harvest or ambient lot will be held. A serviceable
+ * cooler wins; otherwise the published no-cooler tier is a real path instead
+ * of a hard prerequisite.
+ */
+export function flowerHoldingTier(state: FarmState): FlowerHoldingTier {
+  const cooling = flowerCoolingGate(state);
+  if (cooling.ok) {
+    return {
+      ok: true,
+      mode: 'cooler',
+      structureId: cooling.structureId,
+      capacityBunches: cooling.capacityBunches,
+      holdingTempC: cooling.holdingTempC,
+      holdingRhPct: cooling.holdingRhPct,
+    };
+  }
+  return {
+    ok: true,
+    mode: 'no_cooler',
+    holdingTempC: NO_COOLER_TEMPERATURE_C,
+    holdingRhPct: NO_COOLER_RH_PCT,
+  };
+}
+
+/**
+ * Next enabling tool for a repeat-cut flower stand's cut plan. Purpose: the
+ * field readout must not always say `harvest_field` when the stand is not
+ * flowering, outside a catalog window, out of cuts, or lacks a serviceable
+ * cooler; each of those names the action that unblocks the next cut.
+ */
+export function flowerCutNextEnablingTool(
+  state: FarmState,
+  stand: {
+    readonly stage: string;
+    readonly flowerCutting?: FlowerCuttingState;
+  },
+  day: number,
+  yearIndex: number,
+): string {
+  const cutting = stand.flowerCutting;
+  if (cutting === undefined) return 'harvest_field';
+  if (stand.stage !== 'flowering') return 'advance_one_day';
+  const cutsThisYear =
+    yearIndex > cutting.cycleStartYearIndex ? 0 : cutting.cutsThisYear;
+  if (cutsThisYear >= cutting.expectedCutsPerYear) return 'advance_one_day';
+  if (!flowerCutWindowAllows(day, cutting.windows)) return 'advance_one_day';
+  const cooling = flowerCoolingGate(state);
+  if (!cooling.ok) return cooling.data.enablingTool;
+  return 'harvest_field';
+}
+
+/**
+ * Stamps one harvest-time holding tier onto a flower lot's storage quality.
+ * Cooler setpoints are deliberately not written until `hold_flowers` links the
+ * lot; an ambient lot is stamped with the persisted `no_cooler` mode.
+ */
+export function flowerHarvestStorageQuality(
+  storageQuality: NonNullable<
+    import('./state/storage-state.ts').InventoryStorageQualityState
+  >,
+  tier: FlowerHoldingTier,
+): NonNullable<
+  import('./state/storage-state.ts').InventoryStorageQualityState
+> {
+  return tier.mode === 'no_cooler'
+    ? { ...storageQuality, holdingMode: 'no_cooler' }
+    : storageQuality;
+}
+
+/**
+ * Cooling gate for one flower lot: a cooler lot must be persisted inside a
+ * serviceable bunch-capacity cooler; a lot explicitly stamped `no_cooler` is
+ * accepted at the ambient tier. An unheld lot with no tier remains refused.
  */
 export function flowerLotCoolingGate(
   state: FarmState,
-  lot: { readonly storageStructureId?: string | null },
-): FlowerCoolingGate {
+  lot: {
+    readonly storageStructureId?: string | null;
+    readonly storageQuality?: {
+      readonly holdingMode?: 'cooler' | 'no_cooler';
+    } | null;
+  },
+): FlowerHoldingTier | Extract<FlowerCoolingGate, { readonly ok: false }> {
   const structureId = lot.storageStructureId;
   const isCooler =
     structureId !== undefined &&
@@ -548,17 +686,27 @@ export function flowerLotCoolingGate(
     flowerCoolerStructures(state).some(
       (structure) => structure.id === structureId,
     );
-  if (!isCooler || structureId === undefined || structureId === null) {
+  if (isCooler && structureId !== undefined && structureId !== null) {
+    const cooling = flowerCoolingGate(state, structureId);
+    if (cooling.ok) return { ...cooling, mode: 'cooler' };
+    return cooling;
+  }
+  if (lot.storageQuality?.holdingMode === 'no_cooler') {
     return {
-      ok: false,
-      code: COOLING_REQUIRED_CODE,
-      data: {
-        reason: 'flower lot is not held in a serviceable cooler',
-        enablingTool: 'manage_storage action=hold_flowers',
-      },
+      ok: true,
+      mode: 'no_cooler',
+      holdingTempC: NO_COOLER_TEMPERATURE_C,
+      holdingRhPct: NO_COOLER_RH_PCT,
     };
   }
-  return flowerCoolingGate(state, structureId);
+  return {
+    ok: false,
+    code: COOLING_REQUIRED_CODE,
+    data: {
+      reason: 'flower lot is not held in a serviceable cooler',
+      enablingTool: 'manage_storage action=hold_flowers',
+    },
+  };
 }
 
 export type FlowerCoolerCapacityGate =
@@ -609,7 +757,9 @@ export function flowerCoolerCapacityGate(
       code: COOLER_FULL_CODE,
       data: {
         reason: 'flower cooler has insufficient remaining bunch capacity',
-        enablingTool: 'sell_product',
+        // sell_direct is the outlet that actually settles a cooler-held bunch
+        // lot (and frees capacity); sell_product refuses raw crop lots.
+        enablingTool: 'sell_direct',
         structureId: cooling.structureId,
         requestedBunches,
         capacityBunches: cooling.capacityBunches,
@@ -699,6 +849,20 @@ export function structureSaleBasisCents(structure: StructureState): number {
     return costBasis;
   }
   return Math.min(costBasis, Math.max(0, resaleBasis));
+}
+
+/**
+ * Engine-derived gross quote for a structure at its current condition. The
+ * condition-scaled resale is capped at the cost basis recorded at build, so a
+ * build→sell flip cannot mint cash above the capital it took to create the
+ * asset. Shared by `sell_structure` and the observation asset-sales row so the
+ * predicted ticket matches the settled ticket.
+ */
+export function structureSaleGrossCents(structure: StructureState): number {
+  return Math.min(
+    structureResaleValueAtCondition(structure),
+    structureSaleBasisCents(structure),
+  );
 }
 
 // @lat: [[flowers#Ornamental flower enterprise#Cooler capacity and enterprise budget]]
@@ -807,10 +971,14 @@ export function buildFlowerCoolerStructure(
     fullResaleValueCents: basis,
     costBasisCents: basis,
   };
-  return {
-    ...withAsset,
-    structures: [...withAsset.structures, structure],
-  };
+  return recordPurchaseBasis(
+    {
+      ...withAsset,
+      structures: [...withAsset.structures, structure],
+    },
+    id,
+    FLOWER_COOLER_BUILD_SPEC.costCents,
+  );
 }
 
 export function flowerCoolerOperatingCostCents(structure: StructureState): {
@@ -856,6 +1024,30 @@ export function postFlowerCoolerOperatingCost(
   state: FarmState,
   clock: SimClock,
 ): FarmState {
+  // The cooler draws from the shared power budget: during an outage without a
+  // generator that can carry it, the cost is skipped and a priced notice names
+  // the recovery tool instead of billing silently.
+  if (!powerAvailable(state)) {
+    let notices = state.notices;
+    for (const structure of flowerCoolerStructures(state)) {
+      const noticeId = `NOTICE-FLOWER-COOLER-POWER-${structure.id}-${clock.yearIndex}-${clock.day}`;
+      if (notices.some((notice) => notice.id === noticeId)) continue;
+      const cost = flowerCoolerOperatingCostCents(structure);
+      notices = [
+        ...notices,
+        {
+          id: uniqueNoticeId(noticeId, notices),
+          day: clock.day,
+          yearIndex: clock.yearIndex,
+          phase: clock.phase,
+          code: 'FLOWER_COOLER_POWER_UNAVAILABLE',
+          message: `Flower cooler ${structure.id} held off: shared power budget unavailable (${cost.totalCents} cents of energy/handling deferred)`,
+          enablingTool: powerRecoveryToolForState(state),
+        },
+      ];
+    }
+    return notices === state.notices ? state : { ...state, notices };
+  }
   let ledger = state.ledger;
   for (const structure of flowerCoolerStructures(state)) {
     const onceKey = flowerCoolerOperatingOnceKey(structure.id, clock);
@@ -863,6 +1055,11 @@ export function postFlowerCoolerOperatingCost(
       continue;
     }
     const cost = flowerCoolerOperatingCostCents(structure);
+    const assetId = structure.infrastructureAssetId ?? structure.id;
+    const asset = (state.extendedSystems?.infrastructure?.assets ?? []).find(
+      (candidate) => candidate.id === assetId,
+    );
+    const enterpriseId = asset?.fieldId ?? structure.id;
     ledger = postLedgerEntry(
       ledger,
       clock,
@@ -885,6 +1082,8 @@ export function postFlowerCoolerOperatingCost(
         },
       ],
       onceKey,
+      undefined,
+      enterpriseId,
     );
   }
   if (ledger === state.ledger) return state;
@@ -1005,15 +1204,19 @@ export function buildFixedStructure(
     fullResaleValueCents: basis,
     costBasisCents: basis,
   };
-  return {
-    ...state,
-    structures: [...state.structures, structure],
-    ledger,
-    finance: {
-      ...state.finance,
-      cashCents: accountBalanceCents(ledger, 'cash'),
+  return recordPurchaseBasis(
+    {
+      ...state,
+      structures: [...state.structures, structure],
+      ledger,
+      finance: {
+        ...state.finance,
+        cashCents: accountBalanceCents(ledger, 'cash'),
+      },
     },
-  };
+    input.id,
+    input.costCents,
+  );
 }
 
 /**
@@ -1085,10 +1288,14 @@ export function buildGrainBinStructure(
     costBasisCents: basis,
     infrastructureAssetId: input.assetId,
   };
-  return {
-    ...withAsset,
-    structures: [...withAsset.structures, structure],
-  };
+  return recordPurchaseBasis(
+    {
+      ...withAsset,
+      structures: [...withAsset.structures, structure],
+    },
+    input.id,
+    input.costCents,
+  );
 }
 
 /** Inspects one asset and rolls a condition/overdue driven failure. */
@@ -1100,6 +1307,8 @@ export function inspectInfrastructureAsset(
   readonly state: FarmState;
   readonly asset: InfrastructureAssetState;
   readonly failed: boolean;
+  /** True only when this draw detected the defect (the 15pt charge is new). */
+  readonly newlyFailed: boolean;
 } {
   const assets = state.extendedSystems?.infrastructure?.assets ?? [];
   const index = assets.findIndex((asset) => asset.id === assetId);
@@ -1114,7 +1323,7 @@ export function inspectInfrastructureAsset(
     seed,
     'machinery',
     state.clock.day,
-    `infrastructure:${assetId}`,
+    `infrastructure:${state.clock.yearIndex}:${assetId}`,
     0,
   );
   const failed = draw < risk;
@@ -1150,7 +1359,10 @@ export function inspectInfrastructureAsset(
       },
     }),
     asset,
-    failed,
+    // State-derived: a re-inspected failed asset is still failed, so the tool
+    // must not report OK with `failed: false` while the asset stays blocked.
+    failed: asset.failed === true,
+    newlyFailed,
   };
 }
 
@@ -1299,7 +1511,7 @@ export function applyInfrastructureConstruction(
     failedYearIndex: _year,
     failedDay: _day,
     ...rest
-  } = existing;
+  } = withoutNoticeStamps(existing);
   void _failed;
   void _year;
   void _day;
@@ -1523,23 +1735,54 @@ export function applyStructureWeatherDamage(
     readonly assetIds?: readonly string[];
     readonly clock: SimClock;
     readonly seed?: string;
+    /** Unique event record id for replay guards (defaults to eventId). */
+    readonly eventKey?: string;
   },
 ): {
   readonly state: FarmState;
   readonly damagedIds: readonly string[];
   readonly writeDownCents: number;
   readonly damagedAssetIds: readonly string[];
+  /** NAV written down by damaged infrastructure assets (structure loss excluded). */
+  readonly assetWriteDownCents: number;
 } {
   const severity = Math.max(0, Math.min(2, input.severity));
   if (severity <= 0) {
-    return { state, damagedIds: [], writeDownCents: 0, damagedAssetIds: [] };
+    return {
+      state,
+      damagedIds: [],
+      writeDownCents: 0,
+      damagedAssetIds: [],
+      assetWriteDownCents: 0,
+    };
   }
-  const damagePct = Math.round(
-    Math.min(
-      MAX_COMPOUND_STORM_DAMAGE_PCT,
-      severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
-    ),
-  );
+  const eventKey = input.eventKey ?? input.eventId;
+  const hailLocalSeverity = (fieldId: string | undefined): number => {
+    if (input.eventId !== 'hail') return severity;
+    // Direct engine calls without a seed cannot localize the swath; the
+    // events system always threads its seed, so gameplay hail stays local.
+    if (input.seed === undefined) return severity;
+    if (fieldId === undefined) {
+      return severity * HAIL_BACKGROUND_INTENSITY_SHARE;
+    }
+    const swathIntensity = hailSwathIntensity({
+      seed: input.seed,
+      day: input.clock.day,
+      fieldId,
+    });
+    const riskMultiplier = state.fields.find((field) => field.id === fieldId)
+      ?.microclimate?.hailRiskMultiplier;
+    const localized = hailDamageForField({
+      regionalIntensity: 1,
+      swathIntensity,
+      ...(riskMultiplier === undefined
+        ? {}
+        : { hailRiskMultiplier: riskMultiplier }),
+    });
+    return severity * localized;
+  };
+  const stormFactor = (structure: StructureState): number =>
+    structure.stormProtected === true ? STORM_PROTECTED_DAMAGE_FACTOR : 1;
   const targets = new Set(input.structureIds ?? []);
   const damagedIds: string[] = [];
   let writeDownCents = 0;
@@ -1553,7 +1796,26 @@ export function applyStructureWeatherDamage(
     ) {
       return structure;
     }
-    const condition = Math.max(0, structure.condition - damagePct);
+    if (structure.lastStormDamageEventId === eventKey) return structure;
+    const structureFieldId =
+      (state.extendedSystems?.diversified?.energySites ?? []).find(
+        (site) => site.id === structure.id,
+      )?.fieldId ??
+      state.fields.find(
+        (field) =>
+          structure.id.includes(field.id) || structure.name.includes(field.id),
+      )?.id ??
+      input.fieldId;
+    const localSeverity =
+      hailLocalSeverity(structureFieldId) * stormFactor(structure);
+    const structureDamagePct = Math.round(
+      Math.min(
+        MAX_COMPOUND_STORM_DAMAGE_PCT,
+        localSeverity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
+      ),
+    );
+    if (structureDamagePct <= 0) return structure;
+    const condition = Math.max(0, structure.condition - structureDamagePct);
     const written = applyStructureConditionWrite(structure, condition);
     writeDownCents += Math.max(
       0,
@@ -1564,16 +1826,18 @@ export function applyStructureWeatherDamage(
       ...written,
       stormDamagePct: accumulatedStormDamagePct(
         structure.stormDamagePct,
-        damagePct,
+        structureDamagePct,
         100 - condition,
       ),
       lastStormDamageDay: input.clock.day,
+      lastStormDamageEventId: eventKey,
       cause: input.eventId,
     };
   });
   const assetTargets = new Set(input.assetIds ?? []);
   const assets = state.extendedSystems?.infrastructure?.assets;
   const damagedAssetIds: string[] = [];
+  let assetWriteDownCents = 0;
   const stormedAssets = assets?.map((asset) => {
     if (input.assetIds === undefined) {
       if (
@@ -1585,28 +1849,19 @@ export function applyStructureWeatherDamage(
     } else if (!assetTargets.has(asset.id)) {
       return asset;
     }
-    if (asset.lastStormDamageEventId === input.eventId) return asset;
-    const localSeverity =
-      input.eventId === 'hail' &&
-      asset.fieldId !== undefined &&
-      input.seed !== undefined
-        ? severity *
-          hailSwathIntensity({
-            seed: input.seed,
-            day: input.clock.day,
-            fieldId: asset.fieldId,
-          })
-        : severity;
+    if (asset.lastStormDamageEventId === eventKey) return asset;
+    const localSeverity = hailLocalSeverity(asset.fieldId);
     const assetDamagePct = Math.round(
       Math.min(
         MAX_COMPOUND_STORM_DAMAGE_PCT,
         localSeverity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
       ),
     );
+    if (assetDamagePct <= 0) return asset;
     const conditionPct = Math.max(0, asset.conditionPct - assetDamagePct);
     if (conditionPct === asset.conditionPct) return asset;
     damagedAssetIds.push(asset.id);
-    return {
+    const damaged: InfrastructureAssetState = {
       ...asset,
       conditionPct,
       stormDamagePct: accumulatedStormDamagePct(
@@ -1614,12 +1869,17 @@ export function applyStructureWeatherDamage(
         assetDamagePct,
         100 - conditionPct,
       ),
-      lastStormDamageEventId: input.eventId,
+      lastStormDamageEventId: eventKey,
       ...failedAssetStamp(asset, conditionPct, input.clock),
     };
+    assetWriteDownCents += Math.max(
+      0,
+      infrastructureAssetNavCents(asset) - infrastructureAssetNavCents(damaged),
+    );
+    return damaged;
   });
   if (damagedIds.length === 0 && damagedAssetIds.length === 0) {
-    return { state, damagedIds, writeDownCents, damagedAssetIds };
+    return { state, damagedIds, writeDownCents, damagedAssetIds, assetWriteDownCents };
   }
   return {
     state: applyInfrastructureServiceDerates({
@@ -1647,13 +1907,15 @@ export function applyStructureWeatherDamage(
           yearIndex: input.clock.yearIndex,
           phase: input.clock.phase,
           code: 'STRUCTURE_STORM_DAMAGE',
-          message: `${input.eventId} damaged ${damagedIds.length} structure(s) and ${damagedAssetIds.length} infrastructure asset(s): ${writeDownCents}c write-down; use repair_structure or repair_infrastructure_asset`,
+          enablingTool: 'repair_structure',
+          message: `${input.eventId} damaged ${damagedIds.length} structure(s) and ${damagedAssetIds.length} infrastructure asset(s): ${writeDownCents}c structure write-down + ${assetWriteDownCents}c infrastructure asset write-down; use repair_structure (storm damage is directly repairable) or repair_infrastructure_asset`,
         },
       ],
     }),
     damagedIds,
     writeDownCents,
     damagedAssetIds,
+    assetWriteDownCents,
   };
 }
 
@@ -1685,29 +1947,38 @@ function machineStormSheltered(
  * lose condition and NAV too, while a laid-up/protected one is spared. Resale
  * is recomputed through the machinery seam so NAV has one pricing path.
  */
-export function applyMachineStormDamage(
+export function applyMachineStormDamageWithReport(
   state: FarmState,
   input: {
     readonly eventId: string;
     readonly severity: number;
     readonly clock: SimClock;
     readonly seed?: string;
+    readonly eventKey?: string;
   },
-): FarmState {
+): {
+  readonly state: FarmState;
+  readonly damagedIds: readonly string[];
+  readonly writeDownCents: number;
+} {
   const severity = Math.max(0, Math.min(2, input.severity));
+  const eventKey = input.eventKey ?? input.eventId;
   const damagePct = Math.round(
     Math.min(
       MAX_COMPOUND_STORM_DAMAGE_PCT,
       severity * MAX_STORM_STRUCTURE_DAMAGE_PCT,
     ),
   );
-  if (severity <= 0 || damagePct <= 0) return state;
+  if (severity <= 0 || damagePct <= 0) {
+    return { state, damagedIds: [], writeDownCents: 0 };
+  }
   const damagedIds: string[] = [];
   let writeDownCents = 0;
   const machines = state.machinery.machines.map((machine) => {
     if (machineStormSheltered(state, machine, input.clock.yearIndex)) {
       return machine;
     }
+    if (machine.lastStormDamageEventId === eventKey) return machine;
     const condition = Math.max(0, machine.condition - damagePct);
     if (condition === machine.condition) return machine;
     const updated = withRecomputedResale(machine, condition);
@@ -1720,28 +1991,53 @@ export function applyMachineStormDamage(
       ...updated,
       stormDamagePct: damagePct,
       lastStormDamageDay: input.clock.day,
+      lastStormDamageEventId: eventKey,
       cause: input.eventId,
     };
   });
-  if (damagedIds.length === 0) return state;
+  if (damagedIds.length === 0) {
+    return { state, damagedIds: [], writeDownCents: 0 };
+  }
   return {
-    ...state,
-    machinery: { machines },
-    notices: [
-      ...state.notices,
-      {
-        id: uniqueNoticeId(
-          `NOTICE-MACHINE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
-          state.notices,
-        ),
-        day: input.clock.day,
-        yearIndex: input.clock.yearIndex,
-        phase: input.clock.phase,
-        code: 'MACHINE_STORM_DAMAGE',
-        message: `${input.eventId} damaged ${damagedIds.length} machine(s): ${writeDownCents}c write-down; use repair_machine`,
-      },
-    ],
+    state: {
+      ...state,
+      machinery: { machines },
+      notices: [
+        ...state.notices,
+        {
+          id: uniqueNoticeId(
+            `NOTICE-MACHINE-DAMAGE-${input.clock.yearIndex}-${input.clock.day}-${input.eventId}`,
+            state.notices,
+          ),
+          day: input.clock.day,
+          yearIndex: input.clock.yearIndex,
+          phase: input.clock.phase,
+          code: 'MACHINE_STORM_DAMAGE',
+          message: `${input.eventId} damaged ${damagedIds.length} machine(s): ${writeDownCents}c write-down; use repair_machine`,
+        },
+      ],
+    },
+    damagedIds,
+    writeDownCents,
   };
+}
+
+/**
+ * Backwards-compatible storm-damage entry point returning the next state.
+ * The event system uses `applyMachineStormDamageWithReport` so the damaged
+ * machine ids and write-down are recorded on the event record.
+ */
+export function applyMachineStormDamage(
+  state: FarmState,
+  input: {
+    readonly eventId: string;
+    readonly severity: number;
+    readonly clock: SimClock;
+    readonly seed?: string;
+    readonly eventKey?: string;
+  },
+): FarmState {
+  return applyMachineStormDamageWithReport(state, input).state;
 }
 
 /**
@@ -3254,12 +3550,17 @@ export function applyStorageCombustionNight(
       structure.id === 'machine_shed' ||
       structure.capacityUnit === 'sq_ft';
     if (!isBarn) continue;
-    const wetBales = lots.filter(
-      (lot) =>
-        lot.productId === 'hay' &&
-        typeof lot.moisturePct === 'number' &&
-        lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT,
-    );
+    const wetBales = lots.filter((lot) => {
+      const forageHandled =
+        lot.productId === 'hay' ||
+        lot.storageQuality?.handlingClass === 'forage';
+      if (!forageHandled) return false;
+      const moisture = lot.storageQuality?.moisturePct ?? lot.moisturePct;
+      return (
+        typeof moisture === 'number' &&
+        moisture >= WET_BALING_SEVERE_MOISTURE_PCT
+      );
+    });
     if (wetBales.length === 0) continue;
     emitted.push({
       id: uniqueNoticeId(
@@ -3276,7 +3577,10 @@ export function applyStorageCombustionNight(
     if (seed === undefined || seed.length === 0) continue;
     const worstMoisture = Math.max(
       ...wetBales.map(
-        (lot) => lot.moisturePct ?? WET_BALING_SEVERE_MOISTURE_PCT,
+        (lot) =>
+          lot.storageQuality?.moisturePct ??
+          lot.moisturePct ??
+          WET_BALING_SEVERE_MOISTURE_PCT,
       ),
     );
     const chance = Math.min(
@@ -3525,8 +3829,20 @@ export function advanceInfrastructureNight(
     );
   }
   const inspected = [...assets];
+  // Monthly physical wear on healthy assets, on the structures-wear cadence:
+  // an unattended asset must decay toward its annual inspection risk.
+  if ((absoluteRunDay(clock.yearIndex, clock.day) + 1) % 30 === 0) {
+    for (const [index, asset] of inspected.entries()) {
+      if (asset.failed === true) continue;
+      const worn =
+        Math.round((asset.conditionPct - INFRASTRUCTURE_MONTHLY_WEAR_PCT) * 10) /
+        10;
+      if (worn >= asset.conditionPct) continue;
+      inspected[index] = { ...asset, conditionPct: Math.max(0, worn) };
+    }
+  }
   if (seed !== undefined && seed.length > 0) {
-    for (const [index, asset] of assets.entries()) {
+    for (const [index, asset] of inspected.entries()) {
       if (asset.failed === true) continue;
       if (asset.lastInspectedYearIndex === clock.yearIndex) continue;
       if (clock.day < asset.dueDay) continue;

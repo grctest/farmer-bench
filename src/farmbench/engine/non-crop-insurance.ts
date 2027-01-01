@@ -5,9 +5,10 @@
  * and a claim raises the next premium.
  */
 import type { SimClock } from './clock.ts';
-import { INCIDENT_PLAYBOOKS } from './emergency-response.ts';
+import { incidentDocumentedLossCents } from './emergency-response.ts';
 import { eventLossCents } from './events-breadth.ts';
 import { accountBalanceCents, postLedgerEntry } from './ledger.ts';
+import { assetFullConditionValueCents } from './machinery.ts';
 import type { FarmState } from './state/types.ts';
 
 /** Premiums are rounded to whole cents. */
@@ -44,12 +45,15 @@ export function coinsurancePayoutCents(
   if (!Number.isFinite(maxRecoveryCents) || maxRecoveryCents < 0) {
     throw new RangeError('max recovery must be finite and non-negative');
   }
-  const coinsured =
+  const factor =
     requiredCents <= 0
-      ? Math.round(lossCents)
-      : Math.round(
-          lossCents * Math.min(1, Math.max(0, carriedCents / requiredCents)),
+      ? 1
+      : coinsurancePenaltyFactor(
+          carriedCents,
+          requiredCents / COINSURANCE_REQUIRED_PCT,
+          COINSURANCE_REQUIRED_PCT,
         );
+  const coinsured = Math.round(lossCents * factor);
   return Math.max(0, Math.min(coinsured, Math.round(maxRecoveryCents)));
 }
 
@@ -211,6 +215,31 @@ export function policyActive(
   );
 }
 
+/**
+ * Whether a policy was in force on the absolute loss day (NCA-03). The claim
+ * day alone cannot decide cover: a lapsed policy pays nothing for a loss that
+ * predates re-enrolment.
+ */
+export function policyCoversLossAbsoluteDay(
+  renewalDay: number,
+  lossAbsoluteDay: number,
+  reEnrolledDay?: number,
+  yearContext?: NonCropPolicyYearContext,
+): boolean {
+  if (!Number.isSafeInteger(lossAbsoluteDay) || lossAbsoluteDay < 0) {
+    throw new RangeError(
+      'loss absolute day must be a non-negative safe integer',
+    );
+  }
+  const lossYearIndex = Math.floor(lossAbsoluteDay / 365);
+  const lossDay = lossAbsoluteDay - lossYearIndex * 365;
+  return policyActive(renewalDay, lossDay, reEnrolledDay, {
+    yearIndex: lossYearIndex,
+    lapsedYearIndex: yearContext?.lapsedYearIndex,
+    reEnrolledYearIndex: yearContext?.reEnrolledYearIndex,
+  });
+}
+
 /** Latest crop year in which a policy was recorded as lapsed. */
 export function nonCropLapsedYear(
   applications: readonly string[],
@@ -277,6 +306,24 @@ export function renewalPremiumCents(
   return Math.round(basePremiumCents * (1 + uplift));
 }
 
+/**
+ * Premium actually billed at renewal: claim uplift followed by the persisted
+ * underwriter inspection uplift (INS-02). Night billing and status reads call
+ * this one function so the disclosed premium matches the ledger.
+ */
+export function nonCropBilledPremiumCents(
+  policy: NonCropPolicyRecord,
+  claimCount: number,
+  inspection: UnderwriterInspection | null,
+): number {
+  const claimed = renewalPremiumCents(
+    nonCropPremiumCents(policy.sumInsuredCents, policy.rate),
+    claimCount,
+  );
+  const uplift = inspection?.premiumUpliftPct ?? 0;
+  return Math.round(claimed * (1 + uplift));
+}
+
 /** Outcome of the annual underwriter inspection. */
 export interface UnderwriterInspection {
   readonly premiumUpliftPct: number;
@@ -327,7 +374,7 @@ export function inspectNonCropPolicy(
     (total, machine) => {
       if (machine.machineId !== policy.policyId) return total;
       const condition = Number.isFinite(machine.condition)
-        ? Math.max(0, Math.min(1, machine.condition))
+        ? Math.max(0, Math.min(1, machine.condition / 100))
         : 1;
       return total + Math.round((1 - condition) * policy.sumInsuredCents * 0.1);
     },
@@ -342,6 +389,115 @@ export function inspectNonCropPolicy(
     ...underwriterInspection(upkeepDebtCents, recordsMissing),
     key: nonCropInspectionKey(policy.policyId, state.clock.yearIndex),
   };
+}
+
+/** Encodes one persisted inspection result as an applications marker. */
+export function encodeNonCropInspection(
+  inspection: UnderwriterInspection,
+  policyId: string,
+  yearIndex: number,
+): string {
+  const exclusions = inspection.exclusions.map((entry) =>
+    encodeURIComponent(entry),
+  );
+  return [
+    nonCropInspectionKey(policyId, yearIndex),
+    inspection.premiumUpliftPct,
+    exclusions.join(','),
+    inspection.renewalOffered ? '1' : '0',
+  ].join(':');
+}
+
+/** Decodes one persisted inspection marker, or null when not an inspection. */
+export function decodeNonCropInspection(application: string): {
+  readonly policyId: string;
+  readonly yearIndex: number;
+  readonly key: string;
+  readonly premiumUpliftPct: number;
+  readonly exclusions: readonly string[];
+  readonly renewalOffered: boolean;
+} | null {
+  if (!application.startsWith('noncrop_inspection:')) return null;
+  const parts = application.split(':');
+  if (parts.length !== 6) return null;
+  const policyId = decodeURIComponent(parts[1] ?? '');
+  const yearIndex = Number(parts[2]);
+  const premiumUpliftPct = Number(parts[3]);
+  const exclusions = (parts[4] ?? '')
+    .split(',')
+    .filter((entry) => entry.length > 0)
+    .map((entry) => decodeURIComponent(entry));
+  const offered = parts[5];
+  if (
+    policyId.length === 0 ||
+    !Number.isSafeInteger(yearIndex) ||
+    yearIndex < 0 ||
+    !Number.isFinite(premiumUpliftPct) ||
+    premiumUpliftPct < 0 ||
+    (offered !== '0' && offered !== '1')
+  ) {
+    return null;
+  }
+  return {
+    policyId,
+    yearIndex,
+    key: nonCropInspectionKey(policyId, yearIndex),
+    premiumUpliftPct,
+    exclusions,
+    renewalOffered: offered === '1',
+  };
+}
+
+/** Reads the latest persisted inspection for one policy and crop year. */
+export function findNonCropInspection(
+  applications: readonly string[],
+  policyId: string,
+  yearIndex: number,
+): UnderwriterInspection | null {
+  for (const application of applications) {
+    const decoded = decodeNonCropInspection(application);
+    if (
+      decoded !== null &&
+      decoded.policyId === policyId &&
+      decoded.yearIndex === yearIndex
+    ) {
+      return {
+        premiumUpliftPct: decoded.premiumUpliftPct,
+        exclusions: decoded.exclusions,
+        renewalOffered: decoded.renewalOffered,
+      };
+    }
+  }
+  return null;
+}
+
+/** Inspection summary published by the status and quote tools. */
+export interface NonCropInspectionSummary {
+  readonly inspected: boolean;
+  readonly premiumUpliftPct: number;
+  readonly exclusions: readonly string[];
+  readonly renewalOffered: boolean;
+}
+
+export function nonCropInspectionSummary(
+  applications: readonly string[],
+  policyId: string,
+  yearIndex: number,
+): NonCropInspectionSummary {
+  const inspection = findNonCropInspection(applications, policyId, yearIndex);
+  return inspection === null
+    ? {
+        inspected: false,
+        premiumUpliftPct: 0,
+        exclusions: [],
+        renewalOffered: true,
+      }
+    : {
+        inspected: true,
+        premiumUpliftPct: inspection.premiumUpliftPct,
+        exclusions: inspection.exclusions,
+        renewalOffered: inspection.renewalOffered,
+      };
 }
 
 /** A newly purchased structure is uncovered until it is reported. */
@@ -370,6 +526,76 @@ export const NON_CROP_POLICY_PREFIX = 'noncrop_policy:';
 
 /** Prefix marking a non-crop policy re-enrolment day in applications. */
 export const NON_CROP_REENROLL_PREFIX = 'noncrop_reenroll:';
+
+/** Prefix recording the day a policy's asset was reported for insurance. */
+export const NON_CROP_REPORTED_PREFIX = 'noncrop_reported:';
+
+export function nonCropReportedMarker(
+  policyId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  return `${NON_CROP_REPORTED_PREFIX}${encodeURIComponent(policyId)}:${yearIndex}:${day}`;
+}
+
+/** Latest day a policy's asset was reported for insurance. */
+export function nonCropReportedDay(
+  applications: readonly string[],
+  policyId: string,
+): { readonly yearIndex: number; readonly day: number } | undefined {
+  let latest: { readonly yearIndex: number; readonly day: number } | undefined;
+  for (const application of applications) {
+    if (!application.startsWith(NON_CROP_REPORTED_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 4) continue;
+    if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
+    const yearIndex = Number(parts[2]);
+    const day = Number(parts[3]);
+    if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) continue;
+    if (!Number.isSafeInteger(day) || day < 1 || day > 365) continue;
+    const better =
+      latest === undefined ||
+      yearIndex > latest.yearIndex ||
+      (yearIndex === latest.yearIndex && day > latest.day);
+    if (better) latest = { yearIndex, day };
+  }
+  return latest;
+}
+
+/** Prefix recording the last recorded loss day for a policy. */
+export const NON_CROP_LAST_LOSS_PREFIX = 'noncrop_last_loss:';
+
+export function nonCropLastLossMarker(
+  policyId: string,
+  yearIndex: number,
+  day: number,
+): string {
+  return `${NON_CROP_LAST_LOSS_PREFIX}${encodeURIComponent(policyId)}:${yearIndex}:${day}`;
+}
+
+/** Latest recorded loss day for a policy, if any. */
+export function nonCropLastLossDay(
+  applications: readonly string[],
+  policyId: string,
+): { readonly yearIndex: number; readonly day: number } | undefined {
+  let latest: { readonly yearIndex: number; readonly day: number } | undefined;
+  for (const application of applications) {
+    if (!application.startsWith(NON_CROP_LAST_LOSS_PREFIX)) continue;
+    const parts = application.split(':');
+    if (parts.length !== 4) continue;
+    if (decodeURIComponent(parts[1] ?? '') !== policyId) continue;
+    const yearIndex = Number(parts[2]);
+    const day = Number(parts[3]);
+    if (!Number.isSafeInteger(yearIndex) || yearIndex < 0) continue;
+    if (!Number.isSafeInteger(day) || day < 1 || day > 365) continue;
+    const better =
+      latest === undefined ||
+      yearIndex > latest.yearIndex ||
+      (yearIndex === latest.yearIndex && day > latest.day);
+    if (better) latest = { yearIndex, day };
+  }
+  return latest;
+}
 
 /** Marker recording a paid non-crop premium for a policy and crop year. */
 export function nonCropPremiumPaidKey(
@@ -597,18 +823,26 @@ export type NonCropLossResolution =
       readonly code: 'NO_LOSS_RECORD' | 'VALIDATION_ERROR' | 'INVALID_AMOUNT';
     };
 
-/** Published base annual premium rates by insured asset class. */
-export const NON_CROP_BASE_RATE_PCT = {
+/** Asset classes the non-crop policy registry can price. */
+export type NonCropAssetClass = 'equipment' | 'structure' | 'other';
+
+/**
+ * Published base annual premium rates for insurable asset classes. The
+ * `'other'` class is not insurable (`hasInsuredAsset` rejects it), so no dead
+ * rate is advertised for it.
+ */
+export const NON_CROP_BASE_RATE_PCT: Readonly<
+  Record<Exclude<NonCropAssetClass, 'other'>, number>
+> = {
   equipment: 2,
   structure: 1.5,
-  other: 5,
-} as const;
+};
 
 /** Asset class resolved from a real machine, equipment or structure id. */
 export function nonCropAssetClass(
   state: FarmState,
   policyId: string,
-): keyof typeof NON_CROP_BASE_RATE_PCT {
+): NonCropAssetClass {
   const machine = (state.machinery?.machines ?? []).find(
     (candidate) =>
       candidate.machineId === policyId || candidate.equipmentId === policyId,
@@ -625,13 +859,17 @@ export function nonCropRateForAsset(
   state: FarmState,
   policyId: string,
 ): number {
-  return NON_CROP_BASE_RATE_PCT[nonCropAssetClass(state, policyId)] / 100;
+  const assetClass = nonCropAssetClass(state, policyId);
+  if (assetClass === 'other') {
+    throw new RangeError('asset is not insurable');
+  }
+  return NON_CROP_BASE_RATE_PCT[assetClass] / 100;
 }
 
 /**
  * Returns whether a policy id names a real machine, equipment item or
- * structure. The `'other'` class is only a conservative rate fallback and is
- * not a valid asset to insure.
+ * structure. The `'other'` class is only a resolution failure and is not a
+ * valid asset to insure.
  */
 export function hasInsuredAsset(state: FarmState, policyId: string): boolean {
   return nonCropAssetClass(state, policyId) !== 'other';
@@ -646,14 +884,16 @@ function insuredAssetValueCents(
     if (machine.machineId !== policyId && machine.equipmentId !== policyId) {
       continue;
     }
-    const value = machine.fullConditionValueCents ?? machine.resaleValueCents;
+    const value = Math.round(assetFullConditionValueCents(machine));
     if (Number.isSafeInteger(value) && value > 0) {
       return { valueCents: value, reference: machine.machineId };
     }
   }
   for (const structure of state.structures ?? []) {
     if (structure.id !== policyId) continue;
-    const value = structure.resaleValueCents;
+    // NCA-07: coinsurance and the sum-insured cap price the replacement
+    // (full-condition) basis, not the storm-reduced resale value.
+    const value = Math.round(assetFullConditionValueCents(structure));
     if (Number.isSafeInteger(value) && value > 0) {
       return { valueCents: value, reference: structure.id };
     }
@@ -703,6 +943,9 @@ export function deriveNonCropLossCents(
   } = {},
 ): NonCropLossEvidence | null {
   const asset = insuredAssetValueCents(state, policy.policyId);
+  const assetIds = new Set<string>(
+    asset === null ? [policy.policyId] : [policy.policyId, asset.reference],
+  );
   const incidentId = recordIds.incidentId ?? '';
   if (incidentId.length > 0) {
     const incident = (state.extendedSystems?.incidents ?? []).find(
@@ -715,15 +958,27 @@ export function deriveNonCropLossCents(
       // exists. Fail closed: the only state-derived incident loss responds
       // while the incident is still open or escalated.
       if (incident.status === 'contained') return null;
-      const playbook = INCIDENT_PLAYBOOKS[incident.kind];
-      const elapsedDays = Math.max(
-        0,
-        state.clock.yearIndex * 365 +
-          state.clock.day -
-          (incident.openedYearIndex * 365 + incident.openedDay),
+      // NCA-01: an incident is evidence only when it is bound to the insured
+      // asset and records an actual asset write-down. A self-reported incident
+      // with no damaged asset can never mint an indemnity.
+      const boundAssets = incident.assetIds ?? [];
+      const boundToPolicy = boundAssets.some((id) => assetIds.has(id));
+      const recordedDamageCents = incident.damageWriteDownCents ?? 0;
+      if (
+        !boundToPolicy ||
+        !Number.isSafeInteger(recordedDamageCents) ||
+        recordedDamageCents <= 0
+      ) {
+        return null;
+      }
+      const documentedLossCents = incidentDocumentedLossCents(
+        incident,
+        incident.kind,
+        state.clock.yearIndex * 365 + state.clock.day,
       );
       const lossCents = Math.min(
-        playbook.lossPerDayCents * Math.max(1, elapsedDays),
+        documentedLossCents,
+        recordedDamageCents,
         asset?.valueCents ?? policy.sumInsuredCents,
         policy.sumInsuredCents,
       );
@@ -738,28 +993,54 @@ export function deriveNonCropLossCents(
   }
   const eventId = recordIds.eventId ?? '';
   if (eventId.length > 0 && asset !== null) {
-    const event = (state.events ?? []).find(
+    // Match either the visible event `id` (EV-...) or the catalog `eventId`
+    // (breakdown). When several active events share a catalog id, prefer the
+    // one actually bound to this policy's asset.
+    const eventMatches = (state.events ?? []).filter(
       (candidate) =>
-        candidate.eventId === eventId &&
+        (candidate.id === eventId || candidate.eventId === eventId) &&
         candidate.yearIndex === state.clock.yearIndex &&
         state.clock.ticks >= candidate.startTick &&
-        state.clock.ticks <= candidate.expiresAtTick &&
-        candidate.targetMachineId === policy.policyId,
+        state.clock.ticks <= candidate.expiresAtTick,
     );
+    const event =
+      eventMatches.find((candidate) => {
+        if (candidate.targetMachineId === policy.policyId) return true;
+        return (candidate.damagedAssetIds ?? []).some((id) => assetIds.has(id));
+      }) ?? eventMatches[0];
     if (event !== undefined) {
-      const lossCents = Math.min(
-        eventLossCents({
+      const damagedAssetIds = event.damagedAssetIds ?? [];
+      const damagedPolicyAsset = damagedAssetIds.some((id) => assetIds.has(id));
+      const targetMatches = event.targetMachineId === policy.policyId;
+      if (targetMatches || damagedPolicyAsset) {
+        const recordedDamageCents = event.damageWriteDownCents;
+        // NCA-04: a structure damaged by an event pays only when the event
+        // recorded the asset id and the write-down; a bound asset with no
+        // recorded damage fails closed.
+        if (
+          damagedPolicyAsset &&
+          (recordedDamageCents === undefined || recordedDamageCents <= 0)
+        ) {
+          return null;
+        }
+        const derived = eventLossCents({
           eventId: event.eventId,
           severity: event.severity,
           rawSeverity: event.rawSeverity,
           exposureCents: asset.valueCents,
           compoundFactor: event.compoundFactor,
-        }),
-        asset.valueCents,
-        policy.sumInsuredCents,
-      );
-      if (lossCents > 0) {
-        return { lossCents, source: 'event', reference: event.id };
+        });
+        const lossCents = Math.min(
+          derived,
+          recordedDamageCents !== undefined && recordedDamageCents > 0
+            ? recordedDamageCents
+            : derived,
+          asset.valueCents,
+          policy.sumInsuredCents,
+        );
+        if (lossCents > 0) {
+          return { lossCents, source: 'event', reference: event.id };
+        }
       }
     }
   }
@@ -884,12 +1165,36 @@ export function settleDueNonCropPremiums(
       continue;
     }
     if (policy.renewalDay !== clock.day) continue;
+    const inspection = findNonCropInspection(
+      apps,
+      policy.policyId,
+      clock.yearIndex,
+    );
+    if (inspection !== null && !inspection.renewalOffered) {
+      const lapseKey = `noncrop_lapsed:${policy.policyId}:${clock.yearIndex}`;
+      if (!apps.includes(lapseKey)) {
+        apps.push(lapseKey);
+        appsChanged = true;
+        next = {
+          ...next,
+          notices: [
+            ...next.notices,
+            {
+              id: `NOTICE-NONCROP-LAPSED-${policy.policyId}-${clock.yearIndex}`,
+              day: clock.day,
+              yearIndex: clock.yearIndex,
+              phase: clock.phase,
+              code: 'NON_CROP_LAPSED',
+              message: `Non-crop policy ${policy.policyId} renewal refused by the underwriter (${inspection.exclusions.join(', ')})`,
+            },
+          ],
+        };
+      }
+      continue;
+    }
     const claimCount =
       next.programsState?.funds?.[nonCropClaimCountKey(policy.policyId)] ?? 0;
-    const premium = renewalPremiumCents(
-      nonCropPremiumCents(policy.sumInsuredCents, policy.rate),
-      claimCount,
-    );
+    const premium = nonCropBilledPremiumCents(policy, claimCount, inspection);
     if (premium > 0) {
       const ledger = postLedgerEntry(
         next.ledger,
@@ -952,6 +1257,7 @@ export interface NonCropPolicyStatus {
 /** Summarises one non-crop policy for the status tool. */
 export function nonCropPolicyStatus(input: {
   readonly sumInsuredCents: number;
+  readonly carriedCents?: number;
   readonly replacementValueCents: number;
   readonly rate: number;
   readonly renewalDay: number;
@@ -959,10 +1265,12 @@ export function nonCropPolicyStatus(input: {
   readonly reEnrolledDay?: number;
   readonly claimCount?: number;
   readonly exclusions?: readonly string[];
+  readonly inspection?: UnderwriterInspection | null;
   readonly yearContext?: NonCropPolicyYearContext;
 }): NonCropPolicyStatus {
   const requiredPct = COINSURANCE_REQUIRED_PCT;
   const replacement = input.replacementValueCents;
+  const carried = input.carriedCents ?? input.sumInsuredCents;
   const active = policyActive(
     input.renewalDay,
     input.currentDay,
@@ -970,22 +1278,27 @@ export function nonCropPolicyStatus(input: {
     input.yearContext,
   );
   const claims = input.claimCount ?? 0;
-  const premium = renewalPremiumCents(
-    nonCropPremiumCents(input.sumInsuredCents, input.rate),
-    claims,
+  const inspectionUplift = input.inspection?.premiumUpliftPct ?? 0;
+  const premium = Math.round(
+    renewalPremiumCents(
+      nonCropPremiumCents(input.sumInsuredCents, input.rate),
+      claims,
+    ) *
+      (1 + inspectionUplift),
   );
+  const requiredCents = replacement > 0 ? replacement * requiredPct : 0;
   return {
     sumInsuredCents: input.sumInsuredCents,
     replacementValueCents: replacement,
-    coinsurancePct: replacement > 0 ? input.sumInsuredCents / replacement : 0,
-    penaltyFactor: coinsurancePenaltyFactor(
-      input.sumInsuredCents,
-      replacement,
-      requiredPct,
-    ),
+    coinsurancePct:
+      requiredCents > 0 ? Math.min(1, carried / requiredCents) : 1,
+    penaltyFactor:
+      replacement > 0
+        ? coinsurancePenaltyFactor(carried, replacement, requiredPct)
+        : 1,
     premiumCents: premium,
     renewalDay: input.renewalDay,
     active,
-    exclusions: input.exclusions ?? [],
+    exclusions: input.exclusions ?? input.inspection?.exclusions ?? [],
   };
 }

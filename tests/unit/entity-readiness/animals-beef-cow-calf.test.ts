@@ -11,19 +11,31 @@ import { advanceHerdGestation } from '../../../src/farmbench/engine/livestock-br
 import {
   advanceAnimalsGrowth,
   calveAnimals,
+  cullClassForHerd,
 } from '../../../src/farmbench/engine/livestock-cohorts.ts';
+import { advanceHerdDetail } from '../../../src/farmbench/engine/livestock-detail-tick.ts';
 import {
   epdAdjustedBirthWeightKg,
   epdGrowthMultiplier,
 } from '../../../src/farmbench/engine/livestock-genetics.ts';
 import { weanedHeadPremiumCents } from '../../../src/farmbench/engine/livestock-growth.ts';
+import { dystociaAtCalving } from '../../../src/farmbench/engine/livestock-husbandry.ts';
 import { calfCullGrade } from '../../../src/farmbench/engine/livestock-processing.ts';
 import { evaluateRation } from '../../../src/farmbench/engine/livestock-ration.ts';
 import { livestockSaleGate } from '../../../src/farmbench/engine/livestock-sale-gate.ts';
+import { settleMortality } from '../../../src/farmbench/engine/livestock-tick-helpers.ts';
+import { domainObservationAlerts } from '../../../src/farmbench/engine/observe-alerts.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { HerdState } from '../../../src/farmbench/engine/state/herd-state.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
-import { speciesForLivestockProduct } from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
+import { runTick } from '../../../src/farmbench/engine/tick.ts';
+import { forecastWeatherWithConfidence } from '../../../src/farmbench/engine/weather.ts';
+import { cullQuoteForHerd } from '../../../src/farmbench/tools/livestock/registry-livestock.ts';
+import { callVetLivestock } from '../../../src/farmbench/tools/livestock/registry-livestock-husbandry.ts';
+import {
+  buyLivestock,
+  speciesForLivestockProduct,
+} from '../../../src/farmbench/tools/livestock/registry-livestock-sales.ts';
 import { TOOL_REGISTRY } from '../../../src/farmbench/tools/registry.ts';
 
 // @lat: [[unit-entity-readiness#Entity readiness tests#animals-beef-cow-calf]]
@@ -514,5 +526,352 @@ describe('BC-11 / BC-12 / BC-13 caller levers', () => {
     expect(data.netRevenueCents).toBeGreaterThan(0);
     expect(data.ignoredArgs).toContain('shrinkPct');
     expect(data.ignoredArgs).toContain('commissionBps');
+  });
+});
+
+describe('BC-14 lambing kit affects dystocia', () => {
+  test('positive: a ready kit halves dystocia losses across seeded draws', () => {
+    const bare = beefHerd({
+      avgWeightKg: 400,
+      daysSinceBirth: 600,
+      breedingInputs: { sireBirthWeightKg: 45 },
+    });
+    const ready: HerdState = { ...bare, lambingKitReady: true };
+    let bareLosses = 0;
+    let readyLosses = 0;
+    for (let day = 1; day <= 400; day += 1) {
+      const seed = `bc14-${day}`;
+      const input = { seed, day, yearIndex: 0, phase: 'night' };
+      if (dystociaAtCalving(bare, input).calfLost) bareLosses += 1;
+      if (dystociaAtCalving(ready, input).calfLost) readyLosses += 1;
+    }
+    expect(bareLosses).toBeGreaterThan(0);
+    expect(readyLosses).toBeLessThan(bareLosses);
+  });
+
+  test('negative: without a kit the unassisted rate is unchanged', () => {
+    const bare = beefHerd({
+      avgWeightKg: 400,
+      daysSinceBirth: 600,
+      breedingInputs: { sireBirthWeightKg: 45 },
+    });
+    const ready: HerdState = { ...bare, lambingKitReady: true };
+    let calmBoth = 0;
+    for (let day = 1; day <= 100; day += 1) {
+      const input = {
+        seed: `bc14-neg-${day}`,
+        day,
+        yearIndex: 0,
+        phase: 'night',
+      };
+      const withoutKit = dystociaAtCalving(bare, input);
+      const withKit = dystociaAtCalving(ready, input);
+      if (!withoutKit.calfLost && !withKit.calfLost) calmBoth += 1;
+    }
+    expect(calmBoth).toBeGreaterThan(0);
+  });
+});
+
+describe('BC-15 forward heat-window alert covers beef', () => {
+  function starterState(): FarmState {
+    return buildStartingState(catalog);
+  }
+
+  test('positive: a hot forecast day raises a beef heat-window alert', () => {
+    let hotDay = 0;
+    for (let day = 2; day <= 360 && hotDay === 0; day += 1) {
+      for (let offset = 1; offset <= 5; offset += 1) {
+        if (day - offset < 1) continue;
+        const forecast = forecastWeatherWithConfidence(
+          'farmbench',
+          day,
+          offset,
+          day - offset,
+        ).point;
+        if (forecast.tMaxC >= 32) {
+          hotDay = day - offset;
+          break;
+        }
+      }
+    }
+    expect(hotDay).toBeGreaterThan(0);
+    const state: FarmState = {
+      ...withHerd(beefHerd()),
+      clock: { ...starterState().clock, day: hotDay },
+    };
+    const alerts = domainObservationAlerts(state);
+    expect(
+      alerts.some(
+        (alert) =>
+          alert.id.includes('herd:heat_window:H-BEEF') &&
+          alert.enablingTool === 'manage_livestock' &&
+          alert.message.includes('manage_livestock action:shelter'),
+      ),
+    ).toBe(true);
+  });
+
+  test('negative: a thermoneutral forecast produces no beef heat-window alert', () => {
+    let mildDay = 0;
+    for (let day = 6; day <= 360 && mildDay === 0; day += 1) {
+      let maxC = Number.NEGATIVE_INFINITY;
+      for (let offset = 1; offset <= 5; offset += 1) {
+        if (day - offset < 1) continue;
+        maxC = Math.max(
+          maxC,
+          forecastWeatherWithConfidence('farmbench', day, offset, day - offset)
+            .point.tMaxC,
+        );
+      }
+      if (maxC < 32) mildDay = day - 5;
+    }
+    expect(mildDay).toBeGreaterThan(0);
+    const state: FarmState = {
+      ...withHerd(beefHerd()),
+      clock: { ...starterState().clock, day: mildDay },
+    };
+    expect(
+      domainObservationAlerts(state).some((alert) =>
+        alert.id.includes('herd:heat_window:H-BEEF'),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('BC-16 purchased beef age and rebreeding interval gates', () => {
+  test('acquisition records the beef breeding age and the 450-day floor fires', () => {
+    const bought = buyLivestock(
+      buildStartingState(catalog),
+      { speciesId: 'beef_cow_calf', head: 6 },
+      { catalog },
+    );
+    expect(bought.code).toBe('OK');
+    const herd = bought.state.livestock.find(
+      (candidate) => candidate.speciesId === 'beef_cow_calf',
+    );
+    expect(herd?.daysSinceBirth).toBe(300);
+
+    const under = invoke(
+      'manage_livestock',
+      withHerd(beefHerd({ daysSinceBirth: 300, conditionScore: 4 })),
+      { action: 'breed', herdId: 'H-BEEF' },
+    );
+    expect(under.code).toBe('BREEDING_NOT_READY');
+    expect((under.data as { reason: string }).reason).toContain('under-age');
+
+    const ready = invoke(
+      'manage_livestock',
+      withHerd(beefHerd({ daysSinceBirth: 450, conditionScore: 4 })),
+      { action: 'breed', herdId: 'H-BEEF' },
+    );
+    expect(ready.code).toBe('OK');
+  });
+
+  test('missing age fails conservatively instead of assuming maturity', () => {
+    const ageless: HerdState = {
+      id: 'H-BEEF',
+      speciesId: 'beef_cow_calf',
+      head: 6,
+      valueCents: 900_000,
+      healthPct: 100,
+      avgWeightKg: 35,
+      conditionScore: 4,
+    };
+    const unknown = invoke('manage_livestock', withHerd(ageless), {
+      action: 'breed',
+      herdId: 'H-BEEF',
+    });
+    expect(unknown.code).toBe('BREEDING_NOT_READY');
+    expect((unknown.data as { ageUnknown?: boolean }).ageUnknown).toBe(true);
+  });
+
+  test('rebreeding interval measures from the persisted calving stamp', () => {
+    const base = buildStartingState(catalog);
+    const clock = { ...base.clock, yearIndex: 0, day: 70 };
+    const recent = withHerd(
+      beefHerd({
+        daysSinceBirth: 800,
+        conditionScore: 4,
+        colostrum: { lastBirthYearIndex: 0, lastBirthDay: 60 },
+      }),
+    );
+    const refused = invoke(
+      'manage_livestock',
+      { ...recent, clock },
+      { action: 'breed', herdId: 'H-BEEF' },
+    );
+    expect(refused.code).toBe('REBREEDING_TOO_SOON');
+
+    const past = withHerd(
+      beefHerd({
+        daysSinceBirth: 800,
+        conditionScore: 4,
+        colostrum: { lastBirthYearIndex: 0, lastBirthDay: 9 },
+      }),
+    );
+    const accepted = invoke(
+      'manage_livestock',
+      { ...past, clock },
+      { action: 'breed', herdId: 'H-BEEF' },
+    );
+    expect(accepted.code).toBe('OK');
+  });
+});
+
+describe('BC-17 EPD growth, quote fidelity, manure share and old age', () => {
+  test('callVetLivestock is re-exported from the husbandry registry module', () => {
+    expect(typeof callVetLivestock).toBe('function');
+  });
+
+  test('sire growth EPDs reach advanceHerdDetail per-head growth', () => {
+    const animal = {
+      id: 'H-BEEF-A0001',
+      herdId: 'H-BEEF',
+      cohortId: 'H-BEEF-C1',
+      sex: 'female' as const,
+      ageDays: 200,
+      weightKg: 100,
+      healthStatus: 'healthy' as const,
+      status: 'active' as const,
+    };
+    const makeHerd = (): HerdState =>
+      beefHerd({
+        head: 1,
+        avgWeightKg: 100,
+        breedingInputs: { sireId: 'sire-a' },
+        cohorts: [{ id: 'H-BEEF-C1', herdId: 'H-BEEF', head: 1 }],
+        individuals: [animal],
+      });
+    const records = (weaning: number, yearling: number) => ({
+      records: [
+        {
+          id: 'sire-a',
+          herdId: 'H-BEEF',
+          speciesId: 'beef_cow_calf',
+          role: 'sire' as const,
+          epds: { weaning_weight: weaning, yearling_weight: yearling },
+          status: 'active' as const,
+        },
+      ],
+    });
+    const input = {
+      seed: 'bc17',
+      yearIndex: 0,
+      day: 10,
+      phase: 'morning',
+      night: false,
+      detail: 'individual' as const,
+      diseaseActive: false,
+      newInfection: false,
+      birthGain: 0,
+      deaths: 0,
+      feedShare: 1,
+      sireId: 'sire-a',
+    };
+    const high = advanceHerdDetail(makeHerd(), records(42, 68), input);
+    const zero = advanceHerdDetail(makeHerd(), records(0, 0), input);
+    expect(high.herd.individuals?.[0]?.weightKg ?? 0).toBeGreaterThan(
+      zero.herd.individuals?.[0]?.weightKg ?? 0,
+    );
+  });
+
+  test('get_cull_quote derives from herd state and ignores caller weight', () => {
+    const herd = beefHerd({
+      daysSinceBirth: 1500,
+      conditionScore: 2,
+    });
+    const state = withHerd(herd);
+    const expected = cullQuoteForHerd(state, herd);
+    const real = invoke('get_cull_quote', state, { herdId: 'H-BEEF' });
+    expect(real.code).toBe('OK');
+    expect((real.data as { priceCentsPerHead: number }).priceCentsPerHead).toBe(
+      expected.priceCentsPerHead,
+    );
+    const forged = invoke('get_cull_quote', state, {
+      herdId: 'H-BEEF',
+      avgWeightKg: 900,
+      cullClass: 'prime',
+      monthsLate: 0,
+    });
+    expect(
+      (forged.data as { priceCentsPerHead: number }).priceCentsPerHead,
+    ).toBe(expected.priceCentsPerHead);
+    expect((forged.data as { ignoredArgs: string[] }).ignoredArgs).toContain(
+      'avgWeightKg',
+    );
+  });
+
+  test('confinement captures more manure than a range herd', () => {
+    const base = buildStartingState(catalog);
+    const system = createLivestockSystem(catalog.animals);
+    const tickFor = (housing: 'confined' | 'range'): number => {
+      const bought = buyLivestock(
+        base,
+        { speciesId: 'beef_cow_calf', head: 6, housing },
+        { catalog },
+      );
+      expect(bought.code).toBe('OK');
+      const before = bought.state.livestock.find(
+        (candidate) => candidate.speciesId === 'beef_cow_calf',
+      );
+      if (before === undefined) throw new Error('missing bought beef herd');
+      const after = runTick(
+        bought.state,
+        [system],
+        { seed: 'bc17-manure' },
+        undefined,
+        { allowPartialSystems: true, validate: false },
+      );
+      const herd = after.livestock.find(
+        (candidate) => candidate.id === before.id,
+      );
+      return (herd?.manureKg ?? 0) - (before.manureKg ?? 0);
+    };
+    expect(tickFor('confined')).toBeCloseTo((6 * 25 * 0.95) / 4, 4);
+    expect(tickFor('range')).toBeCloseTo((6 * 25 * 0.3) / 4, 4);
+  });
+
+  test('old-age mortality and the aged_cow cull class are state-driven', () => {
+    const aged = beefHerd({
+      daysSinceBirth: 2920,
+      conditionScore: 4,
+      breeding: { status: 'open', daysBred: 0, species: 'cow' },
+    });
+    expect(cullClassForHerd(aged).cullClass).toBe('aged_cow');
+    const mature = beefHerd({
+      daysSinceBirth: 1500,
+      conditionScore: 4,
+      breeding: { status: 'open', daysBred: 0, species: 'cow' },
+    });
+    expect(cullClassForHerd(mature).cullClass).toBe('prime');
+    const common = {
+      speciesId: 'beef_cow_calf',
+      avgWeightKg: 500,
+      night: true,
+      nextHealthPct: 100,
+      headAfterFox: 10,
+      conditionScore: 4,
+      feedSufficiency: 1,
+      waterSufficiency: 1,
+      livestockCoverFactor: 1,
+      thermalMortality: 0,
+      diseaseMortality: 0,
+      mastitisMortality: 0,
+      deficiency: 0,
+      neonatalMortality: 0,
+      grazingMortality: 0,
+      overstock: 0,
+      hazardMortality: 0,
+      dMortality: 0,
+      tickMortalityDebt: 0,
+    };
+    const oldRate = settleMortality({
+      ...common,
+      ageDays: 2920,
+    }).extraMortalityRate;
+    const midRate = settleMortality({
+      ...common,
+      ageDays: 1500,
+    }).extraMortalityRate;
+    expect(oldRate).toBeGreaterThan(midRate);
   });
 });

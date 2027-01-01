@@ -11,14 +11,16 @@ import {
   tyreFuelUpliftPct,
 } from '../../../src/farmbench/engine/calibration.ts';
 import {
+  COMBINE_UNTUNED_ROTOR_LOSS_PCT,
+  combineLossFromSettings,
+} from '../../../src/farmbench/engine/harvest.ts';
+import {
   AUCTION_COMMISSION_RATE,
   AUCTION_TRANSPORT_CENTS,
   auctionSettlement,
   COMBINE_ROTOR_LOSS_BASE_PCT,
   checkMachineConfigure,
   coldStartFailureRisk,
-  combineRotorLossPct,
-  crackedGrainDockPct,
   dayOrdinal,
   equipmentLeadTimeDays,
   FUEL_TANK_RESERVE_L,
@@ -527,16 +529,28 @@ describe('09 gaps: fuel as logistics', () => {
 
 // @lat: [[unit-engine#Engine unit tests#09 gaps: combine settings and auction economics]]
 describe('09 gaps: combine settings and auction economics', () => {
-  test('in-window settings lose only the base share; hot settings lose more', () => {
-    expect(combineRotorLossPct({})).toBe(COMBINE_ROTOR_LOSS_BASE_PCT / 100);
-    expect(combineRotorLossPct({ groundSpeedKph: 10 })).toBeCloseTo(0.05, 10);
-    expect(crackedGrainDockPct({})).toBe(0);
+  test('tuned in-window settings beat the untuned default; hot settings lose more', () => {
+    expect(combineLossFromSettings({}).rotorLossPct).toBe(
+      COMBINE_UNTUNED_ROTOR_LOSS_PCT,
+    );
     expect(
-      crackedGrainDockPct({ cylinderConcaveMm: 2, rotorSpeedRpm: 1200 }),
-    ).toBeCloseTo(0.02, 10);
+      combineLossFromSettings({
+        cylinderConcaveMm: 12,
+        fanRpm: 900,
+        groundSpeedKph: 5,
+      }).rotorLossPct,
+    ).toBe(0);
+    expect(
+      combineLossFromSettings({ groundSpeedKph: 10 }).rotorLossPct,
+    ).toBeGreaterThan(combineLossFromSettings({}).rotorLossPct);
+    expect(combineLossFromSettings({}).crackedGrainPct).toBe(0);
+    expect(
+      combineLossFromSettings({ cylinderConcaveMm: 2, rotorSpeedRpm: 1200 })
+        .crackedGrainPct,
+    ).toBeGreaterThan(0);
   });
 
-  test('bad combine settings shrink the delivered harvest lot', () => {
+  test('the machinery Night pass does not re-price a settled harvest lot', () => {
     const state = buildStartingState(catalog);
     const completedClock = { ...state.clock, ticks: state.clock.ticks + 1 };
     const machine = state.machinery.machines[3];
@@ -598,11 +612,13 @@ describe('09 gaps: combine settings and auction economics', () => {
     const resized = result.inventory.find(
       (candidate) => candidate.id === 'L-WO-HARVEST-LOSS',
     );
-    expect(resized?.quantity).toBeLessThan(1000);
-    expect(resized?.quantity).toBe(Math.floor(1000 * (1 - 0.05)));
+    // The completion pass is the single combine-loss writer; the machinery
+    // Night pass must leave the settled lot quantity and value untouched.
+    expect(resized?.quantity).toBe(1000);
+    expect(resized?.valueCents).toBe(500_000);
     expect(
       result.notices.some((notice) => notice.code === 'COMBINE_SETTINGS_LOSS'),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test('auction settlement nets the 3% commission and transport maths', () => {
@@ -634,6 +650,7 @@ describe('09 gaps: combine settings and auction economics', () => {
 expectTypeOf(AUCTION_COMMISSION_RATE).not.toBeAny();
 expectTypeOf(AUCTION_TRANSPORT_CENTS).not.toBeAny();
 expectTypeOf(COMBINE_ROTOR_LOSS_BASE_PCT).not.toBeAny();
+expectTypeOf(combineLossFromSettings).not.toBeAny();
 expectTypeOf(activateWorkOrder).not.toBeAny();
 expectTypeOf(advanceWorkOrder).not.toBeAny();
 expectTypeOf(auctionSettlement).not.toBeAny();
@@ -642,8 +659,6 @@ expectTypeOf(calibrationFuelUpliftPct).not.toBeAny();
 expectTypeOf(calibrationOverdue).not.toBeAny();
 expectTypeOf(checkMachineConfigure).not.toBeAny();
 expectTypeOf(coldStartFailureRisk).not.toBeAny();
-expectTypeOf(combineRotorLossPct).not.toBeAny();
-expectTypeOf(crackedGrainDockPct).not.toBeAny();
 expectTypeOf(createMachinerySystem).not.toBeAny();
 expectTypeOf(createWorkOrder).not.toBeAny();
 expectTypeOf(dayOrdinal).not.toBeAny();

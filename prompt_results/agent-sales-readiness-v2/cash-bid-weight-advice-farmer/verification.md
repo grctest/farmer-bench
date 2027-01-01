@@ -162,3 +162,117 @@ but not the signal-driven sale loop.
 - Caller-price rejection verified: yes
 - Live Night executor verified: yes
 - lat.md references unresolved: 0
+
+## Post-fix verification (2026-12-31)
+
+The source was updated for F-01..F-09; the original probe evidence above is
+kept as the audit baseline. Fresh checks against the fixed code:
+
+### Targeted tests
+
+```
+bun test tests/unit/engine/market-rhythm.test.ts
+  -> 19 pass, 0 fail (89 expect) in ~11s
+     includes new regressions:
+       - cash bids are noisy but bounded at or below the spot price
+       - a cash bid is phase-stable within a day and changes with the year
+       - sell advice publishes a quantity, limit and gross-proceeds recommendation
+         (asserts separate processor and cull quotes)
+       - a persisted cash bid signalRef resolves through sell_spot
+       - species-only weight advice is ungrounded and names no outlet
+       - observation surfaces cash bids, herd weight advice and rhythm status
+       - manage_markets publishes a closed provider schema with all four actions
+       - a limit order without expiresDay rests seven days and warns only on same-day
+
+bun test tests/unit/observation-completeness-sales.test.ts
+  -> 8 pass, 1 fail
+     The failure ("herds publish tank temperature, fly risk and reserve cover
+     days") is an unrelated pre-existing NAV RangeError in scoring.ts from a
+     hand-built herd fixture; no modified code path is involved.
+
+bun test tests/unit/v6-markets-storage.test.ts
+  -> 7 pass, 6 fail
+     Both night limit-order gate tests pass. The six failures (spot blacklist,
+     ENV-013 x2, contractor x2, custom job) are unrelated pre-existing
+     failures already noted in the audit baseline.
+
+bun test tests/unit/engine/enh-wave-d-market-notices-compliance.test.ts
+  -> 8 pass, 1 fail
+     The failure is an unrelated pre-existing compliance-list expectation.
+
+bun test tests/unit/tool-schema-parity.test.ts
+  -> 5 pass, 2 fail
+     The two failures (sample_lot.programmeId, sell_spot.basis_cents_per_bu)
+     are unrelated pre-existing schema-parity gaps.
+```
+
+### Fixed-seed probe (`/tmp/probe-cash-bid-fixed.ts`, seed 1, day 1 evening)
+
+```
+BID_CORN OK {"crop":"corn","bidCents":460,"spotQuoteCentsPerUnit":460,
+  "spreadCentsPerUnit":0,"bidBasis":"market-close",
+  "signalRef":"cashbid:0:1:corn","signalPersisted":true,
+  "settlementBasis":"spotQuote","enablingTool":"sell_spot"}
+
+BID_LOT OK {"lotId":"L-PROBE-CORN-1","bidCents":451,
+  "spotQuoteCentsPerUnit":451,"spreadCentsPerUnit":0,
+  "bidBasis":"lot-quote","signalRef":"cashbid:0:1:L-PROBE-CORN-1",
+  "signalPersisted":true,"settlementBasis":"spotQuote",
+  "enablingTool":"sell_spot"}
+
+SELL_SIGNAL OK {"advicePriceMultiplier":0.99,"signalValue":451}
+  (sell_spot accepted the bid signalRef; the engine quote still settled)
+
+WEIGHT_SPECIES OK {"weightKg":700,"grounded":false,
+  "weightSource":"caller-weight","cls":"target","advice":"sell",
+  "targetKg":650}   (no enablingTool/outlets/recommendation)
+
+WEIGHT_HERD OK {"herdId":"H-BEEF-1","grounded":true,"weightSource":"herd-state",
+  "quotes":{
+    "cull":{"priceCentsPerHead":193200,"grossProceedsCents":1932000},
+    "processing":{"priceCentsPerHead":146404,"grossProceedsCents":1464042,
+      "quoteAvailable":true,"payoutBasis":"graded-carcass at 62% dressing per head (standard)"}},
+  "recommendation":{"outlet":"send_to_processing","headCount":10,
+    "priceCentsPerHead":146404,"grossProceedsCents":1464042},
+  "enablingTool":"send_to_processing","enablingArgs":{"herdId":"H-BEEF-1","headCount":10}}
+
+SEND OK {"payoutCents":1464040}
+  (processing quote 1,464,042 matches actual settlement 1,464,040 within 2c)
+
+OBS_ROW {"cashBidCents":451,"spot":451,
+  "cashBidEnablingTool":"manage_markets"}
+OBS_HERD_WEIGHT {"cls":"target","advice":"sell","targetKg":650,
+  "weightKg":700,"enablingTool":"manage_markets"}
+SCHEMA_ACTIONS ["enable","calendar","bid","weight"]
+LIMIT_DEFAULT OK {"dueDay":8,"dueYearIndex":0}   (day 1 default = day 8)
+CALENDAR_BY createSession
+```
+
+### Lint / docs / types
+
+```
+bunx biome check <touched files>
+  -> clean (only pre-existing repo warnings)
+
+bun run lat check
+  -> 300 pre-existing repository errors; no error references
+     lat.md/events-markets.md (the only lat.md file changed)
+
+bunx tsc --noEmit -p tsconfig.cashbid-check.json
+  -> not completed in this environment (killed after >4 minutes; scoped
+     type-check was not available before the parallel-agent compute window)
+```
+
+### Pre-existing unrelated test failures encountered
+
+The following failures exist outside this report's scope and were not caused by
+the touched code; they were observed only while running the narrowed suites
+above:
+
+- `observation-completeness-sales.test.ts`: herd NAV safe-integer RangeError.
+- `v6-markets-storage.test.ts`: spot blacklist, ENV-013 x2, contractor x2,
+  custom job.
+- `enh-wave-d-market-notices-compliance.test.ts`: compliance requirement list
+  expectation.
+- `tool-schema-parity.test.ts`: `sample_lot.programmeId`,
+  `sell_spot.basis_cents_per_bu`.

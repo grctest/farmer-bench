@@ -127,3 +127,142 @@ Evidence: source-verified live-caller chains plus fixed-seed `--seed 1` dispatch
 - `probes/probe-01-domain-activation-orientation.seed1.ts` / `.out`
 - `probes/probe-02-invariant-coverage.seed1.ts` / `.out`
 - `probes/probe-03-night-automation-coverage.seed1.ts` / `.out`
+
+## Implementation status (2026-12-31)
+
+All findings below were implemented and verified against the current tree. Fresh
+fixed-seed probe output is stored beside the original evidence as
+`probes/*.seed1.after.out`; the original `.seed1.out` files are untouched.
+
+### F1 — HIGH — `manure` domain has no profit-opportunity lever
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**:
+  `src/farmbench/engine/profit-opportunities.ts` — added the `manure` row to
+  `PROFIT_OPPORTUNITIES`, a `case 'manure'` in `opportunityAvailable`
+  (filed MMP `initialFiledAt` or a registered manure facility) and in
+  `opportunityRelevance` (30 when active, 0 otherwise), and added `manure` to
+  `AVAILABILITY_CASE_IDS` / `RELEVANCE_CASE_IDS`.
+- **Evidence**: `probes/probe-01-domain-activation-orientation.seed1.after.out`
+  now shows `manure` in `final.opportunities` and in the bounded observation
+  slice after `manage_manure register` + `file_report mmp`;
+  `tests/unit/engine/activated-domain-coverage.test.ts` (`manure has a profit
+  lever once the domain activates`) passes.
+- **Behavior change**: the manure domain now advertises a lever once active.
+
+### F2 — MEDIUM — aquaculture lever crowded out of the observation slice
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**: `src/farmbench/engine/profit-opportunities.ts` —
+  `pond` relevance raised from 25 to 30 when `pondCount > 0`; added a
+  `pond_care` lever (`manage_fish_pond`, available whenever ponds exist,
+  relevance 30) so an active aquaculture domain always has a management lever
+  even when no free owned field remains; `AVAILABILITY_CASE_IDS` /
+  `RELEVANCE_CASE_IDS` updated. `src/farmbench/engine/domain-coverage.ts` maps
+  `aquaculture` to `pond` + `pond_care`.
+- **Evidence**: `probe-01...seed1.after.out` observation slice is
+  `[sell_structure, bees, machinery_service, poultry, crop, pond_care, manure,
+  apply_eqip_preapproval]`; `tests/unit/engine/activated-domain-coverage.test.ts`
+  (`aquaculture has a surfaced lever once a pond exists`) passes.
+
+### F3 — MEDIUM — no per-domain coverage / last-Night status in status view
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**: new
+  `src/farmbench/engine/domain-coverage.ts#domainCoverageReport` (joins
+  `activeDomains`, per-domain hub verdict labels from `stateInvariantVerdicts`,
+  available levers from `visibleProfitOpportunities`, Night capability and the
+  last Night stamp); `src/farmbench/engine/observe.ts` publishes
+  `Observation.domainCoverage`. `get_automation_status`
+  (`src/farmbench/tools/registry/operations.ts`) already returned `lastNight`
+  in the current tree (verified present at `lastNight:` in the tool data), so
+  no further change was needed there.
+- **Evidence**: `tests/unit/engine/activated-domain-coverage.test.ts`
+  (`observation publishes per-domain coverage and the last Night stamp`,
+  `domain coverage report includes the stamped night count`) passes.
+- **Behavior change**: every observation now carries a compact per-domain
+  coverage block and the latest Night automation summary; the read-only
+  validator digest is recomputed from state (it never repairs state).
+
+### F4 — LOW — `machinery` domain has no surfaced opportunity lever
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**: `src/farmbench/engine/profit-opportunities.ts` —
+  added `machinery_service` (`repair_machine`, available when the fleet has a
+  machine below 80% condition and cash > 0, relevance 32 when service is due);
+  case-id sets updated.
+- **Evidence**: `probe-01...seed1.after.out` observation slice contains
+  `machinery_service`; `tests/unit/engine/activated-domain-coverage.test.ts`
+  (`machinery has a surfaced service lever when a machine is worn`) passes.
+
+### F5 — LOW — `activeEnterpriseDomains` is an unused exported alias
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**: removed the alias from
+  `src/farmbench/engine/active-domains.ts`; updated
+  `lat.md/state-model.md#Active domains`.
+- **Evidence**: `rg -n "activeEnterpriseDomains" src tests lat.md` returns no
+  matches; `bun run lat-coverage` reports no coverage error for
+  `active-domains.ts`.
+- **Behavior change**: dead export removed; `activeDomains` remains the single
+  definition.
+
+### F6 — LOW — `observation.capabilities` omits `farm` and `bees`
+
+- **Status**: Implemented and verified.
+- **Files/symbols changed**: `src/farmbench/engine/active-domains.ts` —
+  `domainCapabilityMap` now returns `farm` and `bees` rows; the interface gained
+  an optional `activationTool` field.
+- **Evidence**: `probe-01...seed1.after.out` `capabilities` includes `farm` and
+  `bees`; `tests/unit/engine/activated-domain-coverage.test.ts`
+  (`contract covers farm and bees and names activation tools`) passes.
+
+### F7 — LOW — `assertDomainCapabilities` cannot fail on derived state
+
+- **Status**: Implemented and verified (already removed in the current tree).
+- **Evidence**: `rg -n "assertDomainCapabilities" src tests lat.md` returns no
+  matches and the symbol is absent from `active-domains.ts`; the derived map is
+  documented in `lat.md/state-model.md` as an observational report.
+
+### F8 — INFO — aquaculture activation is capital-infeasible at day 1
+
+- **Status**: Implemented and verified (activation hint surfaced; the capital
+  cost itself is unchanged product calibration).
+- **Files/symbols changed**: `src/farmbench/engine/active-domains.ts` —
+  `aquaculture` capability row now carries
+  `activationTool: 'buy_land then build_fish_pond'` and a note that an owned
+  field and ~400k cents/acre pond capital are required; every optional row now
+  names its activation tool.
+- **Evidence**: `tests/unit/engine/activated-domain-coverage.test.ts`
+  (`contract covers farm and bees and names activation tools`) passes.
+
+### Additional corrective items from the stage reports
+
+- **Stage 03 — pond validation attributed to `expansion`**: Implemented and
+  verified. `src/farmbench/engine/state/invariants-extra.ts` now exports
+  `assertAquacultureState` (the pond seam moved out of `assertExpansionState`)
+  and `src/farmbench/engine/state/invariants.ts` registers the `aquaculture`
+  hub entry. `probe-02...seed1.after.out` reports `hubDomainCount: 87` and the
+  corrupted pond now fails under `aquaculture`, not `expansion`.
+- **Stage 05 — silent Night pass with no rules**: Implemented and verified.
+  `src/farmbench/engine/automation.ts#runNightAutomations` now always stamps
+  `extendedSystems.lastAutomationNight` (with `executions: []` when none ran),
+  making "Night pass ran with no rules" distinguishable from "never ran".
+  `probe-03...seed1.after.out` records the stamp; stale tests
+  `tests/unit/engine/automation-rules.test.ts` and
+  `tests/unit/engine/enh-slice-27b.test.ts` were updated to the new contract.
+- **Reference/golden artifacts**: the unconditional `lastAutomationNight` stamp
+  changes canonical state hashes after the first Night. Golden/reference
+  artifacts were **not** regenerated (per task limits):
+  `docs/reference/scripted-year-baseline.json`,
+  `docs/reference/climate-regime-multi-year-baseline.json`,
+  `docs/reference/consequence-wheat-730d-baseline.json`,
+  `docs/reference/canonical-replay-fixture.json`,
+  `realism/bench/bench.json`, and `tests/golden/*` hashes are expected to be
+  stale for runs that cross a Night. The behavior change is intentional and
+  documented here for a future reference refresh.
+
+### New regression tests
+
+- `tests/unit/engine/activated-domain-coverage.test.ts` (8 tests, all passing).
+- lat section: `lat.md/tests/unit-engine.md#activated domain coverage`.

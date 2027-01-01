@@ -46,7 +46,7 @@ function parlor(overrides: Partial<MachineState> = {}): MachineState {
     resaleValueCents: 9_000_000,
     fullConditionValueCents: 9_000_000,
     purchaseCostCents: 9_000_000,
-    parlorStalls: 6,
+    parlorStalls: 24,
     ...overrides,
   };
 }
@@ -429,10 +429,10 @@ describe('MP-08 six-stall concurrency', () => {
       (machine) => machine.id === 'milking_parlor',
     );
     expect(row).toMatchObject({ stalls: 6 });
-    expect(parlor().parlorStalls).toBe(6);
+    expect(parlor({ parlorStalls: 6 }).parlorStalls).toBe(6);
     const six = collect(
       withParlor(
-        {},
+        { parlorStalls: 6 },
         {
           individuals: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6'].map((id) => ({
             id,
@@ -449,7 +449,7 @@ describe('MP-08 six-stall concurrency', () => {
   });
 
   test('negative: seven concurrent cows are refused', () => {
-    const result = collect(withParlor(), {
+    const result = collect(withParlor({ parlorStalls: 6 }), {
       animalIds: ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'A7'],
     });
     expect(result.code).toBe('PARLOR_OVER_CAPACITY');
@@ -457,11 +457,15 @@ describe('MP-08 six-stall concurrency', () => {
   });
 
   test('negative: a full daily session returns PARLOR_BUSY', () => {
-    const state = withParlor({
-      parlorSessionCows: 6,
-      parlorSessionDay: starter().clock.day,
-      parlorSessionYearIndex: starter().clock.yearIndex,
-    });
+    const state = withParlor(
+      {
+        parlorStalls: 6,
+        parlorSessionCows: 6,
+        parlorSessionDay: starter().clock.day,
+        parlorSessionYearIndex: starter().clock.yearIndex,
+      },
+      { head: 6 },
+    );
     const result = collect(state);
     expect(result.code).toBe('PARLOR_BUSY');
     expect(result.data).toMatchObject({ cowsInSession: 6, stalls: 6 });

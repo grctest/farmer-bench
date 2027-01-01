@@ -28,6 +28,15 @@ intervention held on the current tree:
 No silent success was found. Three low-severity hardening notes are recorded
 in [findings-and-fixes.md](findings-and-fixes.md).
 
+## Final status (2026-12-31)
+
+All three low-severity hardening findings are **implemented and verified**
+(see [findings-and-fixes.md](findings-and-fixes.md) "Implementation status"):
+the dead withdrawal clause in `manageBeesSplit` is removed, the split-recovery
+blocker wording matches its predicate, and the observation/alert read paths
+and the split handler share the catalog recovery window. The
+identity-conservation verdict above is unchanged and remains fully enforced.
+
 ## Evidence summary
 
 | Path | Result | Evidence class |

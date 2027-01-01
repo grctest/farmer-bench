@@ -26,8 +26,8 @@ import {
   type DailyQualityRecord,
 } from '../../../src/farmbench/engine/phenology.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
-import { stoneQualityFactor } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { WorkOrderState } from '../../../src/farmbench/engine/scheduler/work-orders.ts';
+import { stoneQualityFactor } from '../../../src/farmbench/engine/soil-grading.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
 import { shatterLossFactor } from '../../../src/farmbench/engine/timing-curves.ts';
 import { dailyWeather } from '../../../src/farmbench/engine/weather.ts';
@@ -509,6 +509,57 @@ describe('zoned harvest parity: shatter', () => {
     expect(settlement.shatterFactor).toBeLessThan(1);
     expect(settlement.fieldLossPct).toBeGreaterThanOrEqual(
       (1 - settlement.shatterFactor) * 100 - 1e-9,
+    );
+  });
+});
+
+describe('zoned harvest parity: grid quality residual', () => {
+  test('a burned zone settles lower yield and grade, even after recovery', () => {
+    const base = zonedState(standFor('corn'));
+    const field = base.fields[0];
+    if (field === undefined) throw new Error('missing test field');
+    const zoneId = field.zones?.[0]?.id;
+    if (zoneId === undefined) throw new Error('missing test zone');
+    const withQuality = (
+      qDay: number,
+      seasonQDay: number,
+      seasonQDayByZone: number,
+    ): FarmState => ({
+      ...base,
+      gridQuality: {
+        fields: {
+          [field.id]: {
+            qDay,
+            qDayByZone: { [zoneId]: qDay },
+            seasonQDay,
+            seasonQDayByZone: { [zoneId]: seasonQDayByZone },
+            seasonDays: 40,
+            yearIndex: CLOCK.yearIndex,
+            day: CLOCK.day,
+            checksum: 'grid-residual',
+          },
+        },
+      },
+    });
+    const clean = zonedSettlement(
+      withQuality(1, 1, 1),
+      'corn',
+      'zoned-grid-residual',
+    );
+    // The last Night has recovered (qDay 1) but the season mean remembers the
+    // burn: harvest must still price the zone residual (0.8 / 1.0).
+    const burned = zonedSettlement(
+      withQuality(1, 1, 0.8),
+      'corn',
+      'zoned-grid-residual',
+    );
+    expect(burned.harvestedYieldPerAcre).toBeLessThan(
+      clean.harvestedYieldPerAcre,
+    );
+    expect(burned.valueFactor).toBeLessThanOrEqual(clean.valueFactor);
+    expect(burned.harvestedYieldPerAcre).toBeCloseTo(
+      clean.harvestedYieldPerAcre * 0.8,
+      1,
     );
   });
 });

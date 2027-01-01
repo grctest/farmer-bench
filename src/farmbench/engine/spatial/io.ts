@@ -118,8 +118,23 @@ export function snapshotGrid(
   };
 }
 
+/** Restore options: a delta-carrying record defers the raster digest to the overlay. */
+export interface RestoreGridOptions {
+  /**
+   * When false the raster digests (`checksum` / `checksumV2`) are not compared
+   * against the stored base. Delta records store the base with their dirty
+   * chunk cells zeroed, so the digest only matches after the chunk deltas have
+   * been overlaid; the caller must then verify it (see
+   * `grid-snapshots.ts#assertRestoredGridChecksum`). Defaults to true.
+   */
+  readonly verifyChecksum?: boolean;
+}
+
 /** Restores a snapshot into fresh rasters; throws on checksum mismatch. */
-export function restoreGrid(snapshot: GridSnapshot): {
+export function restoreGrid(
+  snapshot: GridSnapshot,
+  options: RestoreGridOptions = {},
+): {
   readonly field: FieldGrid;
   readonly dirty: DirtyChunks;
 } {
@@ -128,7 +143,11 @@ export function restoreGrid(snapshot: GridSnapshot): {
   if (snapshot.checksumV2 === undefined) {
     throw new RangeError('grid snapshot checksumV2 is required');
   }
-  if (snapshot.checksumV2 !== gridSnapshotChecksumV2(snapshot)) {
+  const verifyChecksum = options.verifyChecksum !== false;
+  if (
+    verifyChecksum &&
+    snapshot.checksumV2 !== gridSnapshotChecksumV2(snapshot)
+  ) {
     throw new RangeError('grid snapshot checksumV2 mismatch');
   }
   const field = allocFieldGrid(
@@ -180,12 +199,14 @@ export function restoreGrid(snapshot: GridSnapshot): {
   field.qDay.set(snapshot.qDay);
   const dirty = new DirtyChunks(field.grid.chunks);
   dirty.restore(Uint8Array.from(snapshot.dirtyBits));
-  const checksum = hashCells(
-    field.grid,
-    LAYER_NAMES.map((name) => field.layers[name as LayerName]),
-  );
-  if (checksum !== snapshot.checksum) {
-    throw new RangeError('grid snapshot checksum mismatch');
+  if (verifyChecksum) {
+    const checksum = hashCells(
+      field.grid,
+      LAYER_NAMES.map((name) => field.layers[name as LayerName]),
+    );
+    if (checksum !== snapshot.checksum) {
+      throw new RangeError('grid snapshot checksum mismatch');
+    }
   }
   return { field, dirty };
 }

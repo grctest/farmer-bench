@@ -66,3 +66,9 @@
   `invariants.ts:233-247`.
 - `doc-verified`: `lat.md/scheduler.md` (`Coverage encoding and zone
   commits`), `lat.md/simulation.md`.
+
+## Post-implementation resolution
+
+`assertCoverageInvariants` now validates `cellM` (`1`, `5`, `10`) and
+`maskDetail` against the `CoverageMaskDetail` union, closing the low finding
+(canonical F6). Regression case in `tests/unit/engine/work-orders-zones.test.ts`.

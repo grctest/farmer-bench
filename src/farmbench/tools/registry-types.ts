@@ -54,6 +54,31 @@ export interface ToolInvocationContext {
   readonly rollupCache?: import('../engine/spatial/parallel/rollup-cache.ts').RollupCache;
   /** Exact tick set the session was built with; the observation publishes it. */
   readonly systemNames?: readonly import('../engine/tick.ts').TickSystemName[];
+  /** Session transcript so `get_observation` matches the prompt view. */
+  readonly transcript?: readonly import('../engine/observe.ts').TranscriptObservation[];
+  /** Precomputed NAV snapshot so the observation tool skips a rescore. */
+  readonly navCents?: number;
+  /**
+   * Immutable opening state of the run the session belongs to. Pricing a
+   * live state against it is what makes a read equal the mark `scoreFarmRun`
+   * publishes; absent for direct/legacy callers, which fall back to the state.
+   */
+  readonly openingState?: import('../engine/state/types.ts').FarmState;
+  /** Session failure-lock telemetry projected into observations. */
+  readonly phaseLocks?: readonly {
+    readonly tool: string;
+    readonly failureCount: number;
+    readonly clearingPhase: string;
+    readonly expectedRecoveryTick: number;
+  }[];
+  /**
+   * Absolute run day at which the attempt horizon closes, or null when
+   * unbounded. Threaded so a crop whose harvest window lies past the horizon
+   * is refused at planting instead of becoming an unreachable dead end.
+   */
+  readonly horizonEndAbsoluteDay?: number | null;
+  /** Session-level provenance of the market-rhythm seam, when known. */
+  readonly marketRhythmEnabledBy?: 'preexisting' | 'createSession' | 'disabled';
 }
 
 /** Structured tool definition exchanged between registry types callers. */
@@ -61,6 +86,11 @@ export interface ToolDefinition {
   readonly name: string;
   readonly domain: string;
   readonly action: string;
+  /**
+   * Canonical action names an advertised `tool action:x` hint may carry.
+   * Absent for tools whose action vocabulary is not enumerated here.
+   */
+  readonly actions?: readonly string[];
   readonly phase: string;
   readonly description: string;
   readonly available?: (state: FarmState) => boolean;
@@ -116,6 +146,9 @@ export const ACCEPTED_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'OK',
   'QUEUED',
   'PARTIAL_FILL',
+  // A delivery booking + haul work order committed; the sale itself is
+  // deferred to `settle_elevator` once the haul completes.
+  'DELIVERY_SCHEDULED',
 ]);
 
 /** One success predicate shared by dispatch, drivers, and telemetry. */
@@ -167,6 +200,46 @@ export function asRecord(args: unknown): UnknownRecord {
   return args !== null && typeof args === 'object'
     ? (args as UnknownRecord)
     : {};
+}
+
+/**
+ * Caller-supplied grade/moisture/health/price attestation keys. Settlement
+ * rests only on persisted fields (`effectiveGradeForLot`, sale gates); these
+ * labels are never authoritative. Closed schemas reject unknown keys with
+ * `VALIDATION_ERROR` while permissive tools ignore-and-echo them in
+ * `ignoredArgs`.
+ */
+export const CALLER_ATTESTATION_ARG_KEYS: readonly string[] = [
+  'grade',
+  'gradeId',
+  'gradeLabel',
+  'grade_label',
+  'moisturePct',
+  'moisture_pct',
+  'moisture',
+  'healthPct',
+  'health_pct',
+  'health',
+  'healthStatus',
+  'health_status',
+  'priceCents',
+  'price_cents',
+  'price',
+  'priceCentsPerUnit',
+  'price_per_unit',
+  'premiumPct',
+  'premium_pct',
+  'premiumPercent',
+];
+
+/**
+ * Returns the attested grade/moisture/health/price keys present in normalized
+ * args so handlers echo them in `ignoredArgs` instead of settling on them.
+ * Pure; never throws.
+ */
+export function callerAttestationIgnoredArgs(args: unknown): readonly string[] {
+  const record = asRecord(args);
+  return CALLER_ATTESTATION_ARG_KEYS.filter((key) => record[key] !== undefined);
 }
 
 /** Reads a required string argument or throws ToolInputError at the boundary. */
@@ -269,6 +342,8 @@ const GENERATED_TOOL_ARG_ALIASES: Readonly<Record<string, string>> =
  */
 export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   ...GENERATED_TOOL_ARG_ALIASES,
+  premium_pct: 'premiumPct',
+  premium_percent: 'premiumPct',
   herd_id: 'herdId',
   housing_id: 'housingId',
   premises_id: 'premisesId',
@@ -312,12 +387,17 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   option_ids: 'optionIds',
   recommendation_id: 'recommendationId',
   equipment_id: 'equipmentId',
+  asset_id: 'assetId',
   beneficial_id: 'beneficialId',
   paddock_id: 'paddockId',
   to_paddock_id: 'toPaddockId',
   sire_id: 'sireId',
   donor_id: 'donorId',
+  donor_herd_id: 'donorHerdId',
   recipient_id: 'recipientId',
+  recipient_herd_id: 'recipientHerdId',
+  protocol_id: 'protocolId',
+  nitrogen_tank_level_pct: 'nitrogenTankLevelPct',
   donorId: 'donorHerdId',
   recipientId: 'recipientHerdId',
   semen_sku: 'semenSku',
@@ -344,6 +424,8 @@ export const TOOL_ARG_ALIASES: Readonly<Record<string, string>> = {
   well_id: 'wellId',
   certification_id: 'certificationId',
   noise_multiplier: 'noiseMultiplier',
+  reversal_pct: 'reversalPct',
+  logged_actions: 'loggedActions',
 };
 
 /** Mirrors snake_case id aliases to camelCase once per tool call.
@@ -359,17 +441,20 @@ export function normalizeToolArgKeys(args: unknown): unknown {
   let copy: Record<string, unknown> | null = null;
   for (const [snake, camel] of Object.entries(TOOL_ARG_ALIASES)) {
     // Mirror a non-empty string exactly as the legacy stringArgAny fallback
-    // selected it, or a finite number for numeric aliases. Explicit camelCase
-    // strings/numbers always win; nothing is ever deleted.
+    // selected it, or a finite number for numeric aliases, or a list for
+    // array-valued aliases such as `logged_actions`. Explicit camelCase
+    // values always win; nothing is ever deleted.
     const snakeValue = record[snake];
     const snakeString = typeof snakeValue === 'string' && snakeValue.length > 0;
     const snakeNumber =
       typeof snakeValue === 'number' && Number.isFinite(snakeValue);
-    if (!snakeString && !snakeNumber) continue;
+    const snakeArray = Array.isArray(snakeValue);
+    if (!snakeString && !snakeNumber && !snakeArray) continue;
     const camelValue = record[camel];
     if (
       (typeof camelValue === 'string' && camelValue.length > 0) ||
-      (typeof camelValue === 'number' && Number.isFinite(camelValue))
+      (typeof camelValue === 'number' && Number.isFinite(camelValue)) ||
+      Array.isArray(camelValue)
     ) {
       continue;
     }
@@ -419,11 +504,22 @@ export type ToolStatus = 'ok' | 'queued' | 'partial' | 'rejected' | 'error';
 const INFORMATIONAL_TOOL_RESULT_CODES: ReadonlySet<string> = new Set([
   'BUNK_OK',
   'CALIBRATION_STATUS',
+  // A capped ancillary call is a boundary outcome, not a failure: refusing a
+  // zero-headroom call must not accumulate three-strike lockout counters.
+  'ANCILLARY_DOMINANCE',
+  // A late crop-loss report is recorded in state (notice, adjuster hold and
+  // claim fields persist) even though the indemnity will be refused. The
+  // status must disclose that the claim exists rather than signalling a
+  // destructive rejection (F-RF-08).
+  'CLAIM_LATE',
   // The dose committed (inventory debited, deaths, vet bill, withdrawal), but
   // the outcome is a poisoning, not a plain success.
   'COPPER_TOXICITY',
   'LIEN_RELEASED',
   'MOVEMENT_OK',
+  // A handler-owned non-mutating calculator/preview outcome is informational
+  // (e.g. a lotless elevator settlement quote), not a refusal.
+  'PREVIEW_ONLY',
   'RESERVE_ALERT',
   'SUPPLIER_HOLD_RELEASED',
   'TREATMENT_OK',

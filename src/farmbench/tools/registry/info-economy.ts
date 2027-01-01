@@ -2,27 +2,48 @@
 
 import { selectStripTrialVarieties } from '../../catalog/varieties.ts';
 import { errorMessage } from '../../core/errors.ts';
-
 import {
   advisorStandingReport,
   BASE_ADVICE_PRECISION_BAND_CENTS,
   standingRating,
 } from '../../engine/advisories.ts';
 import {
+  fieldPestQuality,
+  pestPressureComponents,
+  pestWeatherInputFor,
+  weededRecently,
+} from '../../engine/agronomy.ts';
+import { beneficialFieldFactor } from '../../engine/beneficials.ts';
+import {
+  representativeFieldStand,
+  sprayControlRecently,
+} from '../../engine/crop-zones.ts';
+import { isEventActive } from '../../engine/events.ts';
+import {
+  eventOfferReadouts,
   FARM_EVENT_OFFERS,
+  farmTradeableSubjectIds,
+  MIN_ADVICE_ERROR_BAND_MULTIPLIER,
   PUBLISHED_ADVICE_SOURCES,
+  seededBriefingRumours,
 } from '../../engine/info-network.ts';
 import {
   activeSensors,
   createInstalledSensor,
   duplicateActiveSensor,
+  marketSensorMultiplier,
   SENSOR_CATALOG,
+  scoutingSensorMultiplier,
   sensorDefinition,
   sensorNoiseMultiplier,
+  sensorServiceStateFor,
+  sensorSettlementEffect,
+  weatherSensorMultiplier,
 } from '../../engine/info-sensors.ts';
 import {
   type ForecastVariable,
   infoDate,
+  infoNotExpired,
   type MarketingPlanCrop,
 } from '../../engine/info-state.ts';
 import {
@@ -33,11 +54,14 @@ import {
   pruneExpiredSubscriptions,
   SUBSCRIPTION_CATALOG,
   scoutingSubscriptionMultiplier,
+  subscriptionCatalogue,
   subscriptionDefinition,
   subscriptionNoiseMultiplier,
 } from '../../engine/info-subscriptions.ts';
+import { nextMonotonicSequence } from '../../engine/market-system.ts';
 import {
   cachedPriceResolver,
+  calibratedPriceTargets,
   createForecastSubmission,
   createMarketingPlanRecord,
   evaluateMarketingPlan,
@@ -45,19 +69,16 @@ import {
   forecastCalibrationReport,
   forecastIntervalCoverageAllVariables,
   isPriceForecastSubject,
+  MARKETING_PLAN_HISTORY_LIMIT,
   type MarketingPlanEvaluation,
   priceForecastSubjects,
 } from '../../engine/marketing-plan.ts';
 import { marketPriceUnit } from '../../engine/markets.ts';
 import {
-  pestCropValueCentsPerAcre,
-  pestTreatmentDecision,
-  profileForCropState,
-} from '../../engine/pests.ts';
-import {
   appendScoutingRecord,
   createScoutingRecord,
   fieldScoutingHistory,
+  nextFieldScoutingId,
   type ScoutingSummary,
   scoutingCostCents,
   scoutingOwnerHours,
@@ -69,6 +90,7 @@ import type {
 } from '../../engine/state/types.ts';
 import {
   createStripTrialRecord,
+  duplicateActiveStripTrial,
   STRIP_TRIAL_MAX_REPLICATES,
   STRIP_TRIAL_MAX_YEARS,
   STRIP_TRIAL_MIN_REPLICATES,
@@ -76,13 +98,25 @@ import {
   stripTrialEstimate,
 } from '../../engine/strip-trials.ts';
 import { varietiesForCrop } from '../../engine/varieties.ts';
-import { forecastIntervalCoverage } from '../../engine/weather.ts';
+import {
+  fieldWeather,
+  forecastIntervalCoverage,
+  weatherForRunDay,
+} from '../../engine/weather.ts';
 import {
   asRecord,
   numberArg,
   type OrderedToolDefinition,
   stringArgAny,
 } from '../registry-types.ts';
+import {
+  pestEpidemiologyAdvice,
+  pestProfileForCrop,
+} from './field-work-advisory.ts';
+import {
+  recentGuildSprayActive,
+  sprayResistanceDecision,
+} from './field-work-resistance.ts';
 import {
   addOwnerHours,
   MAX_OWNER_WORK_HOURS_PER_DAY,
@@ -113,8 +147,6 @@ export {
 } from './info-common.ts';
 
 const MAX_SENSORS = 40;
-// The catalog itself bounds how many distinct subscriptions can be active.
-const MAX_SUBSCRIPTIONS = SUBSCRIPTION_CATALOG.length;
 const MAX_STRIP_TRIALS = 12;
 
 /** Owner hours error. */
@@ -138,16 +170,23 @@ function ownerHoursError(
 /** Catalogue. */
 function catalogue() {
   return {
-    sensors: SENSOR_CATALOG,
-    subscriptions: SUBSCRIPTION_CATALOG,
+    sensors: SENSOR_CATALOG.map((sensor) => ({
+      ...sensor,
+      enablingTool: 'buy_sensor',
+    })),
+    subscriptions: subscriptionCatalogue(),
     events: FARM_EVENT_OFFERS,
     adviceSources: PUBLISHED_ADVICE_SOURCES,
   };
 }
 
 /** Returns the complete information-network snapshot for the observe tool. */
-export function informationNetworkSnapshot(state: FarmState) {
+export function informationNetworkSnapshot(
+  state: FarmState,
+  options?: { readonly seed?: string },
+) {
   const info = readInfo(state);
+  const seed = options?.seed ?? 'farmbench';
   const current = infoDate(state.clock.yearIndex, state.clock.day);
   const creditStanding = standingRating({
     cashCents: state.finance.cashCents,
@@ -170,14 +209,31 @@ export function informationNetworkSnapshot(state: FarmState) {
     };
   });
   return {
-    rumours: info.rumours,
+    // Seeded briefing rumours for the current day, matching get_observation;
+    // never the dead `info.rumours` counter.
+    rumours: seededBriefingRumours(
+      seed,
+      state.clock.yearIndex,
+      state.clock.day,
+      undefined,
+      state.market,
+      farmTradeableSubjectIds(state),
+    ),
     knowledgeFlags: [...(info.knowledgeFlags ?? [])],
+    knowledgeFlagFidelityFloor: MIN_ADVICE_ERROR_BAND_MULTIPLIER,
+    eventOffers: eventOfferReadouts(info.knowledgeFlags ?? []),
+    attendance: [...(info.attendance ?? [])],
     adviceVisits: info.adviceVisits ?? 0,
     creditStanding,
     advisorStandings,
     standingEffect: 'advice-error-band',
-    sensors: activeSensors(info.sensors, current),
+    sensors: activeSensors(info.sensors, current).map((sensor) => ({
+      ...sensor,
+      ...sensorServiceStateFor(state.sensors, sensor),
+    })),
     installedSensorCount: (info.sensors ?? []).length,
+    enablingTool: 'buy_sensor',
+    sensorsEnablingTool: 'buy_sensor',
     subscriptions: activeSubscriptions(info.subscriptionRecords, current),
     scouting: (info.scoutingHistory ?? []).map((entry) => ({
       fieldId: entry.fieldId,
@@ -222,7 +278,7 @@ function parseMarketingPlanCrops(
     const item = asRecord(value);
     const cropId = stringArgAny(item, 'cropId', 'crop', 'crop_id');
     const plantedAcres = state.fields
-      .filter((field) => field.cropStand?.cropId === cropId)
+      .filter((field) => representativeFieldStand(field)?.cropId === cropId)
       .reduce((total, field) => total + field.acres, 0);
     const target =
       item['targetPriceCentsPerUnit'] ?? item['target_price_cents'];
@@ -349,7 +405,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             return {
               state,
               code: 'UNKNOWN_FIELD',
-              data: { fieldId },
+              data: {
+                message: 'unknown field',
+                enablingTool: 'get_fields',
+                fieldId,
+              },
             };
           }
         }
@@ -459,20 +519,87 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'observe',
       action: 'get_sensors',
       phase: '*',
+      readOnly: true,
       description:
-        'List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus.',
-      invoke: (state) => {
+        'List installed sensors, their covered fields, expiry dates and published noise multipliers, plus the current observation-noise multiplier by focus. Pass fieldId to scope the field-focus multipliers to one field.',
+      invoke: (state, args) => {
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const input = asRecord(args);
+        const requestedFieldId = stringArgAny(
+          input,
+          'fieldId',
+          'field',
+          'field_id',
+        );
+        // Field-focus multipliers need a field scope; without one the read
+        // reports the farm-wide devices that apply everywhere.
+        const focusFieldId =
+          requestedFieldId.length > 0 &&
+          state.fields.some((field) => field.id === requestedFieldId)
+            ? requestedFieldId
+            : '';
         return {
           state,
           code: 'OK',
           data: {
-            sensors: activeSensors(info.sensors, current),
+            sensors: activeSensors(info.sensors, current).map((sensor) => {
+              const effect = sensorSettlementEffect(sensor.kind);
+              return {
+                ...sensor,
+                ...sensorServiceStateFor(state.sensors, sensor),
+                settlementEffect: effect,
+                ...(effect === 'none'
+                  ? { settlementPath: null }
+                  : {
+                      settlementPath: 'schedule_irrigation.advisedMm',
+                    }),
+              };
+            }),
             expired: (info.sensors ?? []).filter(
               (sensor) => !activeSensors([sensor], current).includes(sensor),
             ),
-            catalogue: SENSOR_CATALOG,
+            noiseByFocus: {
+              fieldId: focusFieldId.length === 0 ? null : focusFieldId,
+              pest: scoutingSensorMultiplier(
+                info.sensors,
+                'pest',
+                focusFieldId,
+                current,
+              ),
+              weed: scoutingSensorMultiplier(
+                info.sensors,
+                'weed',
+                focusFieldId,
+                current,
+              ),
+              nutrient: scoutingSensorMultiplier(
+                info.sensors,
+                'nutrient',
+                focusFieldId,
+                current,
+              ),
+              moisture: scoutingSensorMultiplier(
+                info.sensors,
+                'moisture',
+                focusFieldId,
+                current,
+              ),
+              stand: scoutingSensorMultiplier(
+                info.sensors,
+                'stand',
+                focusFieldId,
+                current,
+              ),
+              weather: weatherSensorMultiplier(info.sensors, current),
+              market: marketSensorMultiplier(info.sensors, current),
+            },
+            catalogue: SENSOR_CATALOG.map((sensor) => ({
+              ...sensor,
+              settlementEffect: sensorSettlementEffect(sensor.kind),
+              enablingTool: 'buy_sensor',
+            })),
+            enablingTool: 'buy_sensor',
             catalogAuthority: 'engine/info-sensors.ts#SENSOR_CATALOG',
             residualBySensorId: Object.fromEntries(
               (info.sensors ?? []).map((sensor) => [
@@ -558,28 +685,12 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               data: { subscriptionId, reason: 'subscription already expired' },
             };
           }
-          if (
-            match.expiresYearIndex === currentDate.yearIndex &&
-            match.expiresDay === currentDate.day
-          ) {
-            return {
-              state,
-              code: 'OK',
-              data: {
-                subscriptionId,
-                cancelled: true,
-                expiresAt: currentDate,
-                refundCents: 0,
-              },
-            };
-          }
+          // Cancellation takes effect immediately: the record keeps its
+          // purchased term for the invariant, and `cancelledAt` stops every
+          // benefit on the same day the cancellation is reported.
           const cancelledRecords = records.map((record) =>
             record.subscriptionId === subscriptionId
-              ? {
-                  ...record,
-                  expiresYearIndex: currentDate.yearIndex,
-                  expiresDay: currentDate.day,
-                }
+              ? { ...record, cancelledAt: currentDate }
               : record,
           );
           return {
@@ -594,6 +705,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: {
               subscriptionId,
               cancelled: true,
+              cancelledAt: currentDate,
               expiresAt: currentDate,
               refundCents: 0,
             },
@@ -631,13 +743,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: { subscriptionId },
           };
         }
-        if (retained.length + 1 > MAX_SUBSCRIPTIONS) {
-          return {
-            state,
-            code: 'LIMIT_REACHED',
-            data: { limit: MAX_SUBSCRIPTIONS },
-          };
-        }
+        // The catalog is the cap: `SUBSCRIPTION_CATALOG` has four offers and
+        // `hasActiveSubscription` above refuses any offer already held, so the
+        // pre-pruned `retained` list can never itself fill the catalog.
         if (state.finance.cashCents < offer.costCents) {
           return {
             state,
@@ -694,19 +802,48 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_subscriptions',
       phase: '*',
       description:
-        'List active information subscriptions, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers.',
+        'List active information subscriptions, expired subscriptions that have lapsed, covered advice sources, the combined catalog noise multiplier (not per-source) and per-source fidelity multipliers. Re-buy an expired feed with subscribe.',
       invoke: (state) => {
         const info = readInfo(state);
         const current = infoDate(state.clock.yearIndex, state.clock.day);
+        const active = activeSubscriptions(info.subscriptionRecords, current);
         return {
           state,
           code: 'OK',
           data: {
-            subscriptions: activeSubscriptions(
-              info.subscriptionRecords,
-              current,
-            ),
-            catalogue: SUBSCRIPTION_CATALOG,
+            subscriptions: active.map((subscription) => ({
+              ...subscription,
+              settlementEffect: 'none' as const,
+              settlementNote:
+                'reduces advisory observation noise only; no yield or cash settlement consumes it',
+            })),
+            expired: (info.subscriptionRecords ?? [])
+              .filter(
+                (record) =>
+                  record.cancelledAt !== undefined ||
+                  !infoNotExpired(
+                    {
+                      expiresYearIndex: record.expiresYearIndex,
+                      expiresDay: record.expiresDay,
+                    },
+                    current,
+                  ),
+              )
+              .map((record) => ({
+                ...record,
+                state:
+                  record.cancelledAt !== undefined ? 'cancelled' : 'expired',
+                enablingTool: 'subscribe' as const,
+              })),
+            expiredNote:
+              'expired feeds no longer tighten fidelity or waive fees; re-buy with subscribe',
+            enablingTool: 'subscribe',
+            catalogue: subscriptionCatalogue().map((offer) => ({
+              ...offer,
+              settlementEffect: 'none' as const,
+            })),
+            settlementEffectNote:
+              'subscriptions are advisory fidelity only; only soil-moisture hardware changes a settlement input (schedule_irrigation advised depth)',
             noiseMultiplier: subscriptionNoiseMultiplier(
               info.subscriptionRecords,
               current,
@@ -744,7 +881,15 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === fieldId,
         );
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const focus = stringArgAny(input, 'focus');
         if (
@@ -801,60 +946,137 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           0.15,
           sensorMultiplier * subscriptionMultiplier,
         );
+        const visitSeed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
         const record = createScoutingRecord({
-          id: `SCOUT-${field.id}-${state.clock.yearIndex}-${state.clock.day}-${(info.scoutingHistory ?? []).reduce((total, entry) => total + entry.records.length, 0) + 1}`,
+          id: nextFieldScoutingId(state, field.id, 'visit'),
           field,
           clock: state.clock,
           focus,
-          seed: typeof context?.seed === 'string' ? context.seed : 'farmbench',
+          seed: visitSeed,
           noiseMultiplier,
         });
         const treatment = (() => {
-          const stand = field.cropStand;
+          const stand = representativeFieldStand(field);
           if (
             stand === undefined ||
             (record.focus !== 'pest' && record.focus !== 'weed')
           ) {
             return undefined;
           }
-          const values = record.observation.values;
-          const components = {
-            weeds:
-              record.focus === 'weed'
-                ? Math.max(0, Math.min(1, values['weedPressure'] ?? 0))
-                : 0,
-            insects:
-              record.focus === 'pest'
-                ? Math.max(0, Math.min(1, values['insects'] ?? 0))
-                : 0,
-            disease:
-              record.focus === 'pest'
-                ? Math.max(0, Math.min(1, values['disease'] ?? 0))
-                : 0,
+          const daysPlanted =
+            (state.clock.yearIndex - stand.plantingYear) * 365 +
+            (state.clock.day - stand.plantingDay);
+          const weather = fieldWeather(
+            weatherForRunDay({
+              seed: visitSeed,
+              climate: state.climate,
+              yearIndex: state.clock.yearIndex,
+              day: state.clock.day,
+            }),
+            visitSeed,
+            field.id,
+            state.clock.day,
+            (
+              field as typeof field & {
+                readonly microclimate?: Parameters<typeof fieldWeather>[4];
+              }
+            ).microclimate,
+          );
+          // IPM-08: the paid visit prices its threshold decision through the
+          // same state-derived profile and epidemiology model as the walk
+          // (accumulated GDD + persisted infection), so the two paths cannot
+          // disagree on which pest is under threshold.
+          const stateComponents = pestPressureComponents(
+            visitSeed,
+            state.clock.day,
+            field.id,
+            stand.cropId,
+            Math.max(0, daysPlanted),
+            undefined,
+            stand.stage,
+            {
+              weather: pestWeatherInputFor(weather),
+              degreeDays: stand.gddAccrued,
+            },
+          );
+          const pressureComponents = {
+            ...stateComponents,
+            disease: Math.max(
+              stateComponents.disease,
+              stand.infectionPressure ?? 0,
+            ),
           };
-          const profile = profileForCropState(stand.cropId, components, {
+          const profile = pestProfileForCrop(stand.cropId, pressureComponents, {
             stage: stand.stage,
-            includeProvisional: true,
           });
           if (profile === undefined) return undefined;
-          const pressure =
-            profile.kind === 'weed'
-              ? components.weeds
-              : profile.kind === 'insect'
-                ? components.insects
-                : components.disease;
-          const crop = context?.catalog?.crops.crops.find(
-            (candidate) => candidate.id === stand.cropId,
+          const outbreak = isEventActive(
+            state.events,
+            'pest_outbreak',
+            state.clock.ticks,
           );
-          const cropValueCentsPerAcre = pestCropValueCentsPerAcre(crop);
-          const economic = pestTreatmentDecision({
+          const treated = sprayControlRecently(
+            state.workOrders,
+            field.id,
+            state.clock.ticks,
+            profile.kind,
+          );
+          const recentlyWeeded =
+            profile.kind === 'weed' &&
+            weededRecently(state.workOrders, field.id, state.clock);
+          const resistance = sprayResistanceDecision(state, field.id);
+          // IPM-08: the paid visit prices its threshold decision through the
+          // same state-derived profile and epidemiology model as the walk
+          // (accumulated GDD + persisted infection + field quality), so the
+          // two paths cannot disagree on which pest is under threshold.
+          const quality = fieldPestQuality(
+            visitSeed,
+            state.clock.day,
+            field.id,
+            stand.cropId,
+            Math.max(0, daysPlanted),
+            treated,
+            recentlyWeeded,
+            outbreak,
+            false,
+            Math.min(0.5, resistance.resistance),
+            field.weedSeedbank ?? 0,
+            beneficialFieldFactor(
+              field,
+              state.clock,
+              profile === undefined ? undefined : profile.id,
+            ),
+            1,
+            1,
+            1,
             profile,
-            pressure,
-            cropValueCentsPerAcre: cropValueCentsPerAcre ?? 0,
-            stageSusceptible:
-              profile.susceptibleStages === undefined ||
-              profile.susceptibleStages.includes(stand.stage),
+            stand.stage,
+            {
+              degreeDays: stand.gddAccrued,
+              weather: pestWeatherInputFor(weather),
+            },
+          );
+          const epidemiology = pestEpidemiologyAdvice({
+            profile,
+            fieldId: field.id,
+            cropId: stand.cropId,
+            stand,
+            weather,
+            quality,
+            seed: visitSeed,
+            state,
+            field,
+            ...(context?.catalog === undefined
+              ? {}
+              : { catalog: context.catalog }),
+            recentControlActive: recentGuildSprayActive(
+              state,
+              field.id,
+              profile.kind,
+            ),
           });
+          const economic = epidemiology.treatment;
           return {
             treat: economic.treat,
             economicThreshold: economic.economicThreshold,
@@ -900,7 +1122,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_scouting_history',
       phase: '*',
       description:
-        'Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields.',
+        "Return paid scouting visits and field-walk observations with a latest-read summary for one field or all fields. The response also carries each field's wildlife sightings and installed wildlife controls.",
       invoke: (state, args) => {
         const input = asRecord(args);
         const fieldId = stringArgAny(input, 'fieldId', 'field', 'field_id');
@@ -911,7 +1133,11 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 ...new Set([
                   ...(info.scoutingHistory ?? []).map((entry) => entry.fieldId),
                   ...state.fields
-                    .filter((field) => (field.scoutingHistory ?? []).length > 0)
+                    .filter(
+                      (field) =>
+                        (field.scoutingHistory ?? []).length > 0 ||
+                        (field.wildlife?.observations.length ?? 0) > 0,
+                    )
                     .map((field) => field.id),
                 ]),
               ].sort()
@@ -926,6 +1152,16 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             state.fields.find((field) => field.id === entry.fieldId)
               ?.scoutingHistory ?? [],
         }));
+        const wildlife = fields.map((entry) => {
+          const field = state.fields.find(
+            (candidate) => candidate.id === entry.fieldId,
+          );
+          return {
+            fieldId: entry.fieldId,
+            observations: field?.wildlife?.observations ?? [],
+            controls: field?.wildlife?.controls ?? [],
+          };
+        });
         const summaries: ScoutingSummary[] = fields.flatMap((entry) =>
           summarizeScoutingHistory(
             [{ fieldId: entry.fieldId, records: entry.records }],
@@ -944,6 +1180,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 records: entry.records,
               })),
               fieldObservations,
+              wildlife,
               summaries,
             },
           };
@@ -960,7 +1197,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         return {
           state,
           code: 'OK',
-          data: { ...page.data, fieldObservations },
+          data: { ...page.data, fieldObservations, wildlife },
         };
       },
     },
@@ -981,11 +1218,19 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           (candidate) => candidate.id === fieldId,
         );
         if (field === undefined) {
-          return { state, code: 'UNKNOWN_FIELD', data: { fieldId } };
+          return {
+            state,
+            code: 'UNKNOWN_FIELD',
+            data: {
+              message: 'unknown field',
+              enablingTool: 'get_fields',
+              fieldId,
+            },
+          };
         }
         const cropId =
           stringArgAny(input, 'cropId', 'crop', 'crop_id') ||
-          field.cropStand?.cropId ||
+          representativeFieldStand(field)?.cropId ||
           '';
         const selection = selectStripTrialVarieties({
           cropId,
@@ -1082,6 +1327,30 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: { limit: MAX_STRIP_TRIALS },
           };
         }
+        // One conclusion per design: a duplicate in-flight trial would charge
+        // the setup fee twice and publish conflicting confidence intervals.
+        const duplicateTrial = duplicateActiveStripTrial(
+          info.stripTrials,
+          field.id,
+          cropId,
+          varietyA,
+          varietyB,
+          state.clock,
+        );
+        if (duplicateTrial !== undefined) {
+          return {
+            state,
+            code: 'DUPLICATE_TRIAL',
+            data: {
+              existingTrialId: duplicateTrial.id,
+              fieldId: field.id,
+              cropId,
+              varietyA,
+              varietyB,
+              enablingTool: 'get_trial_results',
+            },
+          };
+        }
         const current = infoDate(state.clock.yearIndex, state.clock.day);
         const noiseMultiplier = Math.max(
           0.15,
@@ -1169,7 +1438,18 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_trial_results',
       phase: '*',
       description:
-        'Return completed yearly results and the pooled variety difference for on-farm strip trials. Results appear after each crop year and carry an 80% confidence interval.',
+        'Return completed yearly results and the pooled variety difference for on-farm strip trials. Results appear after each crop year and carry an 80% confidence interval. Optionally filter by trialId or fieldId.',
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          trialId: { type: 'string' },
+          trial_id: { type: 'string' },
+          fieldId: { type: 'string' },
+          field_id: { type: 'string' },
+          field: { type: 'string' },
+        },
+      },
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const trialId = stringArgAny(input, 'trialId', 'trial_id', 'id');
@@ -1205,8 +1485,8 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'record_marketing_plan',
       phase: '*',
       description:
-        'Record or revise the marketing plan: strategy plus planned crop acres, sale share, contract share and optional target price. The plan is graded against planted acres and retained for inspection.',
-      invoke: (state, args) => {
+        'Record or revise the marketing plan: strategy plus planned crop acres, sale share, contract share and optional target price. A crop without an explicit target price takes the latest verified price forecast for that crop when its realised error is inside the published tolerance. The plan is graded against planted acres and retained for inspection.',
+      invoke: (state, args, context) => {
         const input = asRecord(args);
         const strategy = stringArgAny(input, 'strategy') || 'mixed';
         if (
@@ -1236,12 +1516,31 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: { field: 'crops', reason: parsedCrops.reason },
           };
         }
+        const seed =
+          typeof context?.seed === 'string' ? context.seed : 'farmbench';
+        const forecastTargets = calibratedPriceTargets(
+          info.forecastSubmissions,
+          state.clock,
+          seed,
+          cachedPriceResolver(state.market?.closeHistory),
+        );
+        const seededTargets: string[] = [];
+        const crops = parsedCrops.crops.map((crop) => {
+          if (crop.targetPriceCentsPerUnit !== undefined) return crop;
+          const seeded = forecastTargets[crop.cropId];
+          if (seeded === undefined) return crop;
+          seededTargets.push(crop.cropId);
+          return {
+            ...crop,
+            targetPriceCentsPerUnit: seeded.targetPriceCentsPerUnit,
+          };
+        });
         let plan: ReturnType<typeof createMarketingPlanRecord>;
         try {
           plan = createMarketingPlanRecord({
             clock: state.clock,
             strategy,
-            crops: parsedCrops.crops,
+            crops,
             ...(notes === undefined ? {} : { notes }),
             previous: info.marketingPlan ?? null,
           });
@@ -1252,15 +1551,33 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
             data: { message: errorMessage(error) },
           };
         }
+        const priorHistory = info.marketingPlanHistory ?? [];
+        const marketingPlanHistory = [
+          ...(priorHistory.length > 0
+            ? priorHistory
+            : info.marketingPlan == null
+              ? []
+              : [info.marketingPlan]),
+          plan,
+        ].slice(-MARKETING_PLAN_HISTORY_LIMIT);
         return {
           state: {
-            ...withInfo(state, { ...info, marketingPlan: plan }),
+            ...withInfo(state, {
+              ...info,
+              marketingPlan: plan,
+              marketingPlanHistory,
+            }),
             marketingPlan: toMarketingPlanState(plan),
           },
           code: 'OK',
           data: {
             plan,
+            history: marketingPlanHistory,
             evaluation: evaluateMarketingPlan(state, plan),
+            forecastTargets: seededTargets.map((cropId) => ({
+              cropId,
+              ...forecastTargets[cropId],
+            })),
           },
         };
       },
@@ -1274,7 +1591,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get_marketing_plan',
       phase: '*',
       description:
-        'Return the recorded marketing plan and its coherence grade against current planted acres.',
+        'Return the recorded marketing plan, its coherence grade against current planted acres, and the bounded revision history (last 10 revisions, newest last).',
       invoke: (state) => {
         const info = readInfo(state);
         return {
@@ -1282,6 +1599,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             plan: info.marketingPlan ?? null,
+            history: info.marketingPlanHistory ?? [],
             evaluation: evaluateMarketingPlan(
               state,
               info.marketingPlan ?? null,
@@ -1299,7 +1617,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
       action: 'submit_forecast',
       phase: '*',
       description:
-        'Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subject_id naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.',
+        'Submit an optional provisional forecast for a future day (tMaxC, tMinC, precipMm, rainProbability or price). A price forecast needs subjectId naming a crop with a positive market quote in this run; it is scored in that crop quote unit after the recorded nightly market close. Forecasts are provisional estimates with horizon-dependent error and never change farm physics.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const subject = stringArgAny(
@@ -1394,8 +1712,17 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
         }
         let submission: ReturnType<typeof createForecastSubmission>;
         try {
+          const existingIds = [
+            ...(info.forecastSubmissions ?? []).map((entry) => entry.id),
+            ...(state.forecasts ?? []).map((entry) => entry.id),
+          ];
+          // State-scoped monotonic sequence: a count-based id repeats once the
+          // bounded submission list is sliced, and a duplicate id fails the
+          // forecast invariant on the next tick.
+          const sequence = nextMonotonicSequence('FC-', existingIds);
+          const forecastId = `FC-${state.clock.yearIndex}-${state.clock.day}-${sequence}`;
           const base = createForecastSubmission({
-            id: `FC-${state.clock.yearIndex}-${state.clock.day}-${(info.forecastSubmissions?.length ?? 0) + 1}`,
+            id: forecastId,
             clock: state.clock,
             targetYearIndex,
             targetDay,
@@ -1423,6 +1750,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           seed,
           cachedPriceResolver(state.market?.closeHistory),
+          state.climate,
+          (subjectId) =>
+            marketPriceUnit(subjectId, state.market?.priceProfiles),
         );
         const weatherSubmissions = submissions.filter(
           (entry) => entry.variable !== 'price',
@@ -1443,7 +1773,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           code: 'OK',
           data: {
             submission,
-            pending: submissions.length,
+            pending: verified.pending,
             calibration: {
               ...verified,
               intervalCoverage: forecastIntervalCoverageAllVariables(
@@ -1457,6 +1787,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
                 weatherSubmissions,
                 state.clock,
                 seed,
+                { climate: state.climate },
               ),
               intervalCoverageScope: 'all',
             },
@@ -1485,6 +1816,9 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
           state.clock,
           seed,
           cachedPriceResolver(state.market?.closeHistory),
+          state.climate,
+          (subjectId) =>
+            marketPriceUnit(subjectId, state.market?.priceProfiles),
         );
         const weatherSubmissions = (info.forecastSubmissions ?? []).filter(
           (entry) => entry.variable !== 'price',
@@ -1505,6 +1839,7 @@ export const infoEconomyToolEntries: readonly OrderedToolDefinition[] = [
               weatherSubmissions,
               state.clock,
               seed,
+              { climate: state.climate },
             ),
             intervalCoverageScope: 'all',
             errors: includeErrors ? report.errors : report.errors.slice(0, 10),

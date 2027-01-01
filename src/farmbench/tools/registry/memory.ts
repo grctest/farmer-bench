@@ -315,7 +315,14 @@ function readMemory(
   query: Extract<MemoryReadQuery, { readonly ok: true }>,
 ): unknown {
   if (!query.paginated) {
-    return memory;
+    const { archive, ...summary } = memory;
+    return {
+      ...summary,
+      archiveLength: archive?.length ?? 0,
+      ...(memory.archiveOverflowCount === undefined
+        ? {}
+        : { archiveOverflowCount: memory.archiveOverflowCount }),
+    };
   }
   if (query.archive) {
     return paginateMemoryArchive(
@@ -362,6 +369,23 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'get',
       phase: '*',
       description: `Return memory, filtered section or entry pages, or archived values. Each section keeps at most ${MEMORY_SECTION_ENTRY_LIMIT} entries and ${MEMORY_SECTION_CHARACTER_LIMIT} legacy characters; the scratchpad keeps ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT} characters, each entry ${MEMORY_ENTRY_CHARACTER_LIMIT} characters, and the archive retains the newest ${MEMORY_ARCHIVE_ENTRY_LIMIT} overwritten/deleted values with an overflow count.`,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          section: { type: 'string', enum: [...MEMORY_SECTIONS] },
+          entry_id: { type: 'string', minLength: 1 },
+          archive: { type: 'boolean' },
+          action: { type: 'string', enum: ['recall'] },
+          refs: {
+            type: 'array',
+            items: { type: 'string', minLength: 1 },
+            minItems: 1,
+          },
+          cursor: { type: 'integer', minimum: 0 },
+          limit: { type: 'integer', minimum: 1, maximum: 200 },
+        },
+      },
       invoke: (state, args) => {
         const argsRecord =
           args !== null && typeof args === 'object' && !Array.isArray(args)
@@ -419,6 +443,24 @@ export const memoryToolEntries: readonly OrderedToolDefinition[] = [
       action: 'patch',
       phase: '*',
       description: `Apply a validated structured memory patch or legacy string update. Rejects values above the ${MEMORY_SECTION_ENTRY_LIMIT}-entry, ${MEMORY_SECTION_CHARACTER_LIMIT}-character section, ${MEMORY_ENTRY_CHARACTER_LIMIT}-character entry and ${MEMORY_SCRATCHPAD_CHARACTER_LIMIT}-character scratchpad limits without mutating memory; archives drop oldest values beyond ${MEMORY_ARCHIVE_ENTRY_LIMIT}.`,
+      inputSchema: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          patch: { type: 'object' },
+          confirm_delete: { type: 'boolean' },
+          section: { type: 'string', enum: [...MEMORY_SECTIONS] },
+          value: {
+            type: 'string',
+            maxLength: MEMORY_SECTION_CHARACTER_LIMIT,
+          },
+          deleteSection: { type: 'string', enum: [...MEMORY_SECTIONS] },
+          scratchpad: {
+            type: 'string',
+            maxLength: MEMORY_SCRATCHPAD_CHARACTER_LIMIT,
+          },
+        },
+      },
       invoke: (state, args) => {
         const parsed = parseMemoryPatch(args);
         if (!parsed.ok) {

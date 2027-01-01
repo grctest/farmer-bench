@@ -90,6 +90,38 @@ export function farmPlanBudget(plan: FarmPlan): FarmPlanBudget {
   };
 }
 
+/**
+ * Drops every plan superseded by a newer filing for the same year, so old
+ * amendments do not permanently consume the lifetime archive cap. The newest
+ * plan for each year becomes that year's baseline, so its supersedes/revision
+ * chain is cleared to keep the archive invariant-valid.
+ */
+function pruneSupersededFarmPlans(
+  plans: readonly FarmPlan[],
+): readonly FarmPlan[] {
+  const newestByYear = new Map<number, FarmPlan>();
+  for (const plan of plans) {
+    newestByYear.set(plan.yearIndex, plan);
+  }
+  return plans
+    .filter((plan) => newestByYear.get(plan.yearIndex) === plan)
+    .map((plan) =>
+      plan.supersedes === undefined
+        ? plan
+        : {
+            id: plan.id,
+            yearIndex: plan.yearIndex,
+            filedYearIndex: plan.filedYearIndex,
+            filedDay: plan.filedDay,
+            plannedRevenueCents: plan.plannedRevenueCents,
+            plannedExpenseCents: plan.plannedExpenseCents,
+            capitalIntentCents: plan.capitalIntentCents,
+            acreageByEnterprise: plan.acreageByEnterprise,
+            ...(plan.note === undefined ? {} : { note: plan.note }),
+          },
+    );
+}
+
 /** Validates and files one whole-farm plan for the current year. */
 export function recordFarmPlan(
   state: FarmState,
@@ -106,7 +138,11 @@ export function recordFarmPlan(
   ) {
     return { ok: false, code: 'VALIDATION_ERROR' };
   }
-  const plans = state.extendedSystems?.farmPlan?.plans ?? [];
+  const storedPlans = state.extendedSystems?.farmPlan?.plans ?? [];
+  const plans =
+    storedPlans.length >= MAX_FARM_PLANS
+      ? pruneSupersededFarmPlans(storedPlans)
+      : storedPlans;
   const current = plans.filter((plan) => plan.yearIndex === clock.yearIndex);
   const previous = current.at(-1);
   if (input.amend === true) {
@@ -126,8 +162,13 @@ export function recordFarmPlan(
     }
     acreage[key] = value;
   }
+  const nextIdSuffix =
+    current.reduce((max, plan) => {
+      const suffix = Number(plan.id.slice(plan.id.lastIndexOf('-') + 1));
+      return Number.isSafeInteger(suffix) && suffix > max ? suffix : max;
+    }, 0) + 1;
   const plan: FarmPlan = {
-    id: `FARMPLAN-${clock.yearIndex}-${plans.length + 1}`,
+    id: `FARMPLAN-${clock.yearIndex}-${nextIdSuffix}`,
     yearIndex: clock.yearIndex,
     filedYearIndex: clock.yearIndex,
     filedDay: clock.day,

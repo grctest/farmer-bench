@@ -47,7 +47,9 @@ export function sessionSpatialTelemetry(session: ToolSession): {
   return {
     checksum: gridLiveChecksum(session.gridWorld),
     rollupCache: rollupCacheStats(session.gridWorld.rollupCache),
-    scopes: liveRollupCacheStats(),
+    scopes: liveRollupCacheStats().filter(
+      (entry) => entry.scope === session.gridWorld.rollupCache.scope,
+    ),
   };
 }
 
@@ -93,6 +95,7 @@ export function commitSessionPhase(
     state,
     slice,
     () => snapshotSessionGrid(session),
+    session.run.catalog,
   );
   session.lastCommitted = mergeCommittedCheckpoint(
     session.lastCommitted,
@@ -107,4 +110,22 @@ export function commitSessionPhase(
       session.persistedTranscriptLength - drop,
     );
   }
+}
+
+/** Appends transcript entries recorded after the most recent phase commit.
+ *
+ * The phase commit predates the triggering call's transcript append, so a run
+ * that ends without another phase would drop its final entry. Call this at
+ * session close before the store is closed.
+ */
+// @lat: [[runner-internals#Runner internals#Concurrency and commit helpers]]
+export function flushSessionTranscript(session: ToolSession): void {
+  if (session.persistence === undefined) return;
+  const slice = session.transcript.slice(session.persistedTranscriptLength);
+  if (slice.length === 0) return;
+  session.persistence.store.appendTranscriptEntries(
+    session.persistence.runId,
+    slice,
+  );
+  session.persistedTranscriptLength = session.transcript.length;
 }

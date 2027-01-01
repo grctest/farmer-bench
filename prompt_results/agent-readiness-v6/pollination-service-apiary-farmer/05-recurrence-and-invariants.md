@@ -72,3 +72,9 @@ one-contract-per-year rule or that an accepted contract carries a `fieldId`.
 - [PS-03 — Medium](findings-and-fixes.md#ps-03--medium--cross-year-acceptance-and-single-seam-overwrite)
 - [PS-06 — Low](findings-and-fixes.md#ps-06--low--assertapiarycontracts-omits-one-per-year-and-field-binding)
 
+
+---
+
+## Post-remediation status (2026-12-31)
+
+All findings touching this stage are implemented and verified; see the implementation status table in [findings-and-fixes.md](findings-and-fixes.md#implementation-status-2026-12-31) and the commands in [verification.md](verification.md#post-remediation-verification-2026-12-31).

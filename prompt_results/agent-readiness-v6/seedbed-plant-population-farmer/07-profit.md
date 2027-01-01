@@ -52,3 +52,11 @@ a fixed-seed run is required and was not authorised.
 ## Findings touched
 
 - F-SP-04, F-SP-05, F-SP-07, F-SP-08, F-SP-09
+
+## Post-remediation status (2026-12-31)
+
+**Partially verified (runtime economics still not probed).** All technical findings
+affecting the cost/value loop (F-SP-04, F-SP-05, F-SP-07, F-SP-08, F-SP-09) are
+implemented and covered by focused tests. A fixed-seed 365-day economic run was not
+performed in this remediation pass; the persona's economic viability remains
+unestablished at runtime.

@@ -15,7 +15,12 @@ import {
   recordAidFiling,
 } from '../src/farmbench/engine/disaster-aid.ts';
 import { disasterRecoveryView } from '../src/farmbench/engine/disaster-recovery-view.ts';
-import { createInsurancePolicy } from '../src/farmbench/engine/insurance-engine.ts';
+import {
+  createInsurancePolicy,
+  PREVENTED_PLANTING_KIND,
+  settleDuePreventedPlanting,
+} from '../src/farmbench/engine/insurance-engine.ts';
+import { accountBalanceCents } from '../src/farmbench/engine/ledger.ts';
 import { buildStartingState } from '../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../src/farmbench/engine/state/types.ts';
 import { findTool } from '../src/farmbench/tools/registry.ts';
@@ -215,7 +220,6 @@ describe('disaster-aid shared recovery cap', () => {
     const claim = findTool('claim_disaster_aid')?.invoke(insured, {
       kind: 'feed',
       eventId: 'drought',
-      fieldId,
       lossDay: insured.clock.day,
       acres: ACRES,
       filedDocuments: [...DISASTER_AID_DOCUMENT_IDS],
@@ -366,5 +370,228 @@ describe('disaster recovery projection', () => {
     expect(fields).toContain('Damage receipt');
     expect(fields).not.toContain('Response grade');
     expect(fields).toContain('Field-scoped recovery');
+  });
+});
+
+/** Ten-acre farm at day 90 with an active flood and an insured corn policy. */
+function floodCampaignState() {
+  const base = buildStartingState(catalog);
+  const field = base.fields[0];
+  if (field === undefined) throw new Error('no test field');
+  const acres = 10;
+  const day = 90;
+  const ticks = (day - 1) * 4;
+  const yearIndex = base.clock.yearIndex;
+  const policy = {
+    ...createInsurancePolicy({
+      policyId: 'POL-PP',
+      coverageLevel: 0.8,
+      unitStructure: 'basic',
+      fields: [field.id],
+      insuredAcres: acres,
+      aph: 180,
+      projectedPriceCents: 460,
+      premiumRate: 0.05,
+      subsidyPct: 0.6,
+      cropId: 'corn',
+    }),
+    status: 'active' as const,
+    coverageYearIndex: yearIndex,
+    coverageStartDay: 1,
+    premiumBilledYearIndex: yearIndex,
+  };
+  const state: FarmState = {
+    ...base,
+    clock: { ...base.clock, day, ticks },
+    fields: [{ ...field, acres }],
+    insurance: { policies: [policy] },
+    programsState: {
+      applications: [`acreage_report:${yearIndex}:corn:${acres}`],
+      funds: {},
+    },
+    events: [
+      ...base.events,
+      {
+        id: `EV-FLOOD-${day}`,
+        eventId: 'flood',
+        name: 'Flood',
+        day,
+        yearIndex,
+        phase: 'morning',
+        startTick: ticks,
+        expiresAtTick: ticks + 400,
+        severity: 'high',
+        affectedSystems: ['agronomy'],
+      } as FarmState['events'][number],
+    ],
+  };
+  return { state, fieldId: field.id, yearIndex, acres, day };
+}
+
+/** Files the kind-specific feed documents through the public tool. */
+function fileFeedDocuments(state: FarmState) {
+  const tool = findTool('file_disaster_aid_documents');
+  if (tool === undefined) throw new Error('missing file tool');
+  return tool.invoke(state, {
+    eventId: 'flood',
+    lossDay: 90,
+    acres: 10,
+    kind: 'feed',
+    documents: ['feed_inventory', 'loss_evidence'],
+  });
+}
+
+describe('prevented-planting shared recovery cap', () => {
+  test('prevented planting cannot stack on top of paid aid for the same event', () => {
+    const { state } = floodCampaignState();
+    const filed = fileFeedDocuments(state);
+    expect(filed.code).toBe('OK');
+    const claim = findTool('claim_disaster_aid')?.invoke(filed.state, {
+      kind: 'feed',
+      eventId: 'flood',
+      acres: 10,
+    });
+    expect(claim?.code).toBe('OK');
+    expect(claim?.data).toMatchObject({ paymentCents: 120_000 });
+    const pp = findTool('claim_prevented_planting')?.invoke(
+      claim?.state ?? filed.state,
+      {
+        policyId: 'POL-PP',
+        eventId: 'flood',
+        acres: 10,
+      },
+    );
+    expect(pp?.code).toBe('CLAIM_DENIED');
+    expect(pp?.data).toMatchObject({ code: 'RECOVERY_CAP_EXCEEDED' });
+  });
+
+  test('prevented planting clamps to the cap and blocks a later aid claim', () => {
+    const { state } = floodCampaignState();
+    const filed = fileFeedDocuments(state);
+    const pp = findTool('claim_prevented_planting')?.invoke(filed.state, {
+      policyId: 'POL-PP',
+      eventId: 'flood',
+      acres: 10,
+    });
+    expect(pp?.code).toBe('OK');
+    expect(pp?.data).toMatchObject({
+      indemnityCents: 120_000,
+      recoveryCapCents: 120_000,
+      priorRecoveryCents: 0,
+    });
+    const claim = findTool('claim_disaster_aid')?.invoke(
+      pp?.state ?? filed.state,
+      {
+        kind: 'feed',
+        eventId: 'flood',
+        acres: 10,
+      },
+    );
+    expect(claim?.code).toBe('CLAIM_DENIED');
+  });
+
+  test('settlement re-checks the cap when insurance recovery lands first', () => {
+    const { state, fieldId, yearIndex } = floodCampaignState();
+    const filed = fileFeedDocuments(state);
+    const pp = findTool('claim_prevented_planting')?.invoke(filed.state, {
+      policyId: 'POL-PP',
+      eventId: 'flood',
+      acres: 10,
+    });
+    expect(pp?.code).toBe('OK');
+    const ppState = pp?.state ?? filed.state;
+    const item = ppState.scheduled.find(
+      (scheduled) => scheduled.kind === PREVENTED_PLANTING_KIND,
+    );
+    if (item === undefined) throw new Error('missing scheduled item');
+    const settledPolicy = {
+      ...createInsurancePolicy({
+        policyId: 'POL-INS',
+        coverageLevel: 0.8,
+        unitStructure: 'basic',
+        fields: [fieldId],
+        insuredAcres: 10,
+        aph: 180,
+        projectedPriceCents: 460,
+        premiumRate: 0.05,
+        subsidyPct: 0.6,
+        cropId: 'corn',
+      }),
+      settledYear: yearIndex,
+      settledCents: 50_000,
+      claimYearIndex: yearIndex,
+      claimLossDay: 90,
+      claimReportedDay: 91,
+      claimNoticeMet: true,
+      claimDocumentsComplete: true,
+    };
+    const withInsurance: FarmState = {
+      ...ppState,
+      insurance: {
+        policies: [...(ppState.insurance?.policies ?? []), settledPolicy],
+      },
+    };
+    const dueClock = {
+      ...withInsurance.clock,
+      day: item.dueDay,
+      ticks: yearIndex * 1460 + (item.dueDay - 1) * 4 + 3,
+    };
+    const incomeBefore = accountBalanceCents(
+      withInsurance.ledger,
+      'other_income',
+    );
+    const settled = settleDuePreventedPlanting(
+      { ...withInsurance, clock: dueClock },
+      dueClock,
+    );
+    expect(
+      accountBalanceCents(settled.ledger, 'other_income') - incomeBefore,
+    ).toBe(70_000);
+  });
+});
+
+describe('disaster-aid document authority', () => {
+  test('evaluateDisasterAid derives required documents from the aid kind', () => {
+    const { state, yearIndex } = floodCampaignState();
+    const noDocs = recordAidFiling(state, {
+      eventId: 'flood',
+      yearIndex,
+      lossDay: 90,
+      filedDay: 90,
+      acres: 10,
+      documents: [],
+    });
+    const decision = evaluateDisasterAid(
+      noDocs,
+      {
+        kind: 'feed',
+        eventId: 'flood',
+        lossDay: 90,
+        reportedDay: 90,
+        acres: 10,
+        filedDocuments: [],
+        requiredDocuments: [],
+      },
+      DISASTER_AID_POOLS_CENTS.feed,
+    );
+    expect(decision.code).toBe('MISSING_DOCUMENT');
+  });
+
+  test('the filing tool accepts the kind-specific pair the status readout publishes', () => {
+    const { state } = floodCampaignState();
+    const status = findTool('get_disaster_aid_status')?.invoke(state, {
+      kind: 'feed',
+    });
+    const required = (status?.data as { requiredDocuments?: string[] })
+      ?.requiredDocuments;
+    expect(required).toEqual(['feed_inventory', 'loss_evidence']);
+    const filed = findTool('file_disaster_aid_documents')?.invoke(state, {
+      eventId: 'flood',
+      lossDay: 90,
+      acres: 10,
+      kind: 'feed',
+      documents: required,
+    });
+    expect(filed?.code).toBe('OK');
   });
 });

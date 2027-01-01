@@ -121,6 +121,21 @@
         "source": "provisional beneficial-input register; predatory-mite release band",
         "confidence": "low"
       }
+    },
+    {
+      "id": "beneficial:pirate_bug",
+      "name": "Minute pirate bugs (release)",
+      "category": "bee_supply",
+      "base_price": {
+        "amount_cents": 2400,
+        "unit": "each"
+      },
+      "price_index": null,
+      "supplier_id": "coop_standard",
+      "provenance": {
+        "source": "provisional beneficial-input register; pirate-bug release band",
+        "confidence": "low"
+      }
     }
   ]
 }

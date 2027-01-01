@@ -5,6 +5,8 @@
  * charges labour and utilities, trims a small loss and raises the lot's grade
  * and value — the premium a real packhouse earns for handling and cooling.
  */
+
+import { assertNonNegativeInteger } from '../core/money.ts';
 import {
   type BushelCrop,
   bushelsToKilograms,
@@ -27,7 +29,14 @@ import {
   isFlowerCropId,
   isFlowerLot,
 } from './flower-contract.ts';
+import {
+  flowerBenchPromotedGrade,
+  flowerDecayProfile,
+  persistedFlowerSaleGrade,
+} from './flower-quality.ts';
 import { LOT_DISPOSAL_COST_CENTS } from './food-safety.ts';
+import { flowerLotCoolingGate } from './infrastructure-assets.ts';
+import { recordOperatorHoursWorked } from './labor.ts';
 import {
   accountBalanceCents,
   postLedgerEntry,
@@ -95,8 +104,8 @@ export const POSTHARVEST_LINES = {
     label: 'Florist grading bench',
     capitalCents: 350_000,
     capacityKgPerDay: 300,
-    labourMinutesPerKg: 12,
-    energyCentsPerKg: 2,
+    labourMinutesPerKg: 4,
+    energyCentsPerKg: 1,
     valuePremiumPct: 15,
     trimLossPct: 0,
     grade: 'florist_a',
@@ -140,6 +149,8 @@ export interface PostharvestState {
   readonly processedKg?: Readonly<
     Record<string, Readonly<Record<string, number>>>
   >;
+  /** Monotonic line-id high-water mark, retained when a line is decommissioned. */
+  readonly lineHighWater?: number;
 }
 
 /**
@@ -206,6 +217,81 @@ export const POSTHARVEST_GRADED_SHELF_LIFE_DAYS = 7;
  */
 export const POSTHARVEST_LABOUR_CENTS_PER_MINUTE = 30;
 
+/** Published per-bunch economics of the flower grading line. */
+export interface FlowerGradingMargin {
+  readonly referenceBunchPriceCents: number;
+  readonly netWeightLbPerBunch: number;
+  readonly netWeightKgPerBunch: number;
+  readonly labourCentsPerBunch: number;
+  readonly energyCentsPerBunch: number;
+  readonly costCentsPerBunch: number;
+  readonly premiumCentsPerBunch: number;
+  readonly netCentsPerBunch: number;
+  readonly breakEvenBunchPriceCents: number;
+}
+
+export function flowerGradingMarginPerBunch(
+  referenceBunchPriceCents = 650,
+): FlowerGradingMargin {
+  const profile = POSTHARVEST_LINES.flower_grading;
+  const netWeightLb = FLOWER_NET_WEIGHT_LB_PER_BUNCH.cut_flowers ?? 0.8;
+  const kg = netWeightLb * 0.45359237;
+  const labourCentsPerBunch = Math.round(
+    profile.labourMinutesPerKg * kg * POSTHARVEST_LABOUR_CENTS_PER_MINUTE,
+  );
+  const energyCentsPerBunch =
+    Math.round(profile.energyCentsPerKg * kg * 100) / 100;
+  const costCentsPerBunch =
+    Math.round((labourCentsPerBunch + energyCentsPerBunch) * 100) / 100;
+  const premiumCentsPerBunch = Math.round(
+    referenceBunchPriceCents * (profile.valuePremiumPct / 100),
+  );
+  return {
+    referenceBunchPriceCents,
+    netWeightLbPerBunch: netWeightLb,
+    netWeightKgPerBunch: Math.round(kg * 10000) / 10000,
+    labourCentsPerBunch,
+    energyCentsPerBunch,
+    costCentsPerBunch,
+    premiumCentsPerBunch,
+    netCentsPerBunch:
+      Math.round((premiumCentsPerBunch - costCentsPerBunch) * 100) / 100,
+    breakEvenBunchPriceCents: Math.ceil(
+      costCentsPerBunch / (profile.valuePremiumPct / 100),
+    ),
+  };
+}
+
+/**
+ * Graded flower shelf life derives from the lot's persisted vase life and
+ * holding tier. A no-cooler lot therefore expires faster than a cooler-held
+ * lot of the same quality instead of both sharing a hard seven-day clock.
+ */
+function gradedFlowerShelfLifeDays(
+  state: FarmState,
+  lot: InventoryLotState,
+): number {
+  const flower = lot.storageQuality?.flowerQuality;
+  if (flower === undefined) return POSTHARVEST_GRADED_SHELF_LIFE_DAYS;
+  const gate = flowerLotCoolingGate(state, lot);
+  const mode = gate.ok ? gate.mode : 'no_cooler';
+  const decay = flowerDecayProfile({
+    quality: flower,
+    days: 1,
+    holdingMode: mode,
+    ...(gate.ok
+      ? {
+          holdingTemperatureC: gate.holdingTempC,
+          holdingRhPct: gate.holdingRhPct,
+        }
+      : {}),
+  });
+  return Math.max(
+    1,
+    Math.ceil(flower.remainingVaseLifeDays / decay.decayPerDay),
+  );
+}
+
 /** Crop ids that have a published standard bushel weight. */
 const BUSHEL_CROP_ALIASES: Readonly<Record<string, BushelCrop>> = {
   corn: 'corn',
@@ -270,17 +356,17 @@ export function kgToLotUnit(
   if (!Number.isFinite(kilograms) || kilograms < 0) return undefined;
   switch (unit) {
     case 'kg':
-      return kilograms;
+      return Math.round(kilograms);
     case 'lb':
-      return kilogramsToPounds(kilograms);
+      return Math.round(kilogramsToPounds(kilograms));
     case 'cwt':
-      return kilogramsToHundredweights(kilograms);
+      return Math.round(kilogramsToHundredweights(kilograms));
     case 'short_ton':
-      return kilogramsToShortTons(kilograms);
+      return Math.round(kilogramsToShortTons(kilograms));
     case 't':
     case 'tonne':
     case 'metric_ton':
-      return kilogramsToTonnes(kilograms);
+      return Math.round(kilogramsToTonnes(kilograms));
     case 'bu': {
       const crop = BUSHEL_CROP_ALIASES[productId];
       return crop === undefined
@@ -381,13 +467,24 @@ export function buildPostharvestLine(
   if (state.finance.cashCents < profile.capitalCents) {
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
-  // Allocate from a high-water suffix: a decommissioned line can free a slot
-  // without letting a rebuild reuse a surviving line's id.
-  const nextLineIndex =
-    lines.reduce((max, line) => {
+  // Allocate from a high-water suffix so a decommissioned line can free a slot
+  // without letting a rebuild reuse the id of a structure row that is retained
+  // for salvage (`decommissionPostharvestLine` keeps `state.structures`).
+  const nextLineIndex = (() => {
+    const suffixFloor = Math.max(
+      0,
+      state.extendedSystems?.postharvest?.lineHighWater ?? 0,
+    );
+    const lineFloor = lines.reduce((max, line) => {
       const match = /^POST-\d+-(\d+)$/.exec(line.id);
       return match === null ? max : Math.max(max, Number(match[1]));
-    }, 0) + 1;
+    }, 0);
+    const structureFloor = state.structures.reduce((max, structure) => {
+      const match = /^POST-\d+-(\d+)$/.exec(structure.id);
+      return match === null ? max : Math.max(max, Number(match[1]));
+    }, 0);
+    return Math.max(suffixFloor, lineFloor, structureFloor) + 1;
+  })();
   const line: PostharvestLineState = {
     id: `POST-${clock.yearIndex}-${nextLineIndex}`,
     kind,
@@ -438,6 +535,7 @@ export function buildPostharvestLine(
         ...state.extendedSystems,
         postharvest: {
           lines: [...lines, line],
+          lineHighWater: nextLineIndex,
           ...(state.extendedSystems?.postharvest?.processedKg === undefined
             ? {}
             : { processedKg: state.extendedSystems.postharvest.processedKg }),
@@ -495,6 +593,9 @@ export function decommissionPostharvestLine(
           lines: (postharvest?.lines ?? []).filter(
             (entry) => entry.id !== lineId,
           ),
+          ...(postharvest?.lineHighWater === undefined
+            ? {}
+            : { lineHighWater: postharvest.lineHighWater }),
           ...(postharvest?.processedKg === undefined ? {} : { processedKg }),
         },
       },
@@ -510,17 +611,20 @@ export function processHarvestLot(
   lineId: string,
   clock: SimClock,
 ): PostharvestResult {
+  const handGrading = lineId.toLowerCase() === 'hand';
   const line = (state.extendedSystems?.postharvest?.lines ?? []).find(
     (entry) => entry.id === lineId,
   );
-  if (line === undefined) return { ok: false, code: 'UNKNOWN_ID' };
+  if (!handGrading && line === undefined)
+    return { ok: false, code: 'UNKNOWN_ID' };
   // Condition is owned by the shared structure row so the wear pass actually
   // degrades line capacity; the line's own copy is a legacy fallback only.
-  const lineStructure = state.structures.find(
-    (structure) => structure.id === lineId,
-  );
-  const conditionPct = lineStructure?.condition ?? line.conditionPct;
-  if (conditionPct <= 0) {
+  const lineStructure =
+    line === undefined
+      ? undefined
+      : state.structures.find((structure) => structure.id === lineId);
+  const conditionPct = lineStructure?.condition ?? line?.conditionPct ?? 100;
+  if (!handGrading && conditionPct <= 0) {
     // A broken line is a real structure, not a missing id: name the failure
     // so the agent repairs it instead of hunting for a nonexistent line.
     return {
@@ -529,7 +633,7 @@ export function processHarvestLot(
       data: { lineId, conditionPct },
     };
   }
-  const profile = POSTHARVEST_LINES[line.kind];
+  const profile = line === undefined ? undefined : POSTHARVEST_LINES[line.kind];
   const index = state.inventory.findIndex((lot) => lot.id === lotId);
   const lot = state.inventory[index];
   if (lot === undefined) return { ok: false, code: 'UNKNOWN_ID' };
@@ -570,10 +674,93 @@ export function processHarvestLot(
       },
     };
   }
-  if (profile === undefined) return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  if (line === undefined && !handGrading) {
+    return { ok: false, code: 'UNKNOWN_PRODUCT' };
+  }
   const flowerLot = isFlowerLot(lot) && lot.unit === FLOWER_SALE_UNIT;
-  if (line.kind === 'flower_grading' && !flowerLot) {
+  if (handGrading && !flowerLot) {
     return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
+  }
+  if (line?.kind === 'flower_grading' && !flowerLot) {
+    return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
+  }
+  // An ornamental bunch lot is only eligible for the florist grading line:
+  // produce lines would re-price it on the grain/produce ladder and apply
+  // trim/premium math that has no meaning for a bunch count.
+  if (flowerLot && line !== undefined && line.kind !== 'flower_grading') {
+    return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
+  }
+  if (handGrading) {
+    if (!flowerLot) return { ok: false, code: 'NON_ORNAMENTAL_LOT' };
+    const handGrade = persistedFlowerSaleGrade(lot);
+    const handStorageQuality =
+      lot.storageQuality === undefined
+        ? undefined
+        : {
+            ...lot.storageQuality,
+            ...(lot.storageQuality.flowerQuality === undefined
+              ? {}
+              : {
+                  flowerQuality: {
+                    ...lot.storageQuality.flowerQuality,
+                    grade: handGrade,
+                  },
+                }),
+          };
+    let gradedId = `${lot.id}-GRADED`;
+    for (
+      let suffix = 2;
+      state.inventory.some((entry) => entry.id === gradedId);
+      suffix += 1
+    ) {
+      gradedId = `${lot.id}-GRADED-hand-${clock.yearIndex}-${clock.day}-${suffix}`;
+    }
+    const gradedLot: GradedLotState = {
+      id: gradedId,
+      productId: lot.productId,
+      unit: lot.unit,
+      quantity: lot.quantity,
+      valueCents: lot.valueCents,
+      grade: handGrade,
+      preProcessingGrade: lot.grade ?? null,
+      ...(handStorageQuality === undefined
+        ? {}
+        : { storageQuality: handStorageQuality }),
+      ...(lot.seedLotId === undefined ? {} : { seedLotId: lot.seedLotId }),
+      ...(lot.sourceHerdId === undefined
+        ? {}
+        : { sourceHerdId: lot.sourceHerdId }),
+      ...(lot.origin === undefined ? {} : { origin: lot.origin }),
+      gradedAtYearIndex: clock.yearIndex,
+      gradedAtDay: clock.day,
+      gradedShelfLifeDays: gradedFlowerShelfLifeDays(state, lot),
+      gradedSpoiled: false,
+      sourceLotId: lot.id,
+    };
+    const handHours = Math.max(0.01, (lot.quantity * 0.25) / 60);
+    const workingState = recordOperatorHoursWorked(
+      state,
+      'W-owner',
+      handHours,
+      clock.yearIndex * 365 + clock.day,
+    );
+    return {
+      ok: true,
+      revenueCents: 0,
+      costCents: 0,
+      lotId: gradedId,
+      state: {
+        ...workingState,
+        inventory: [
+          ...state.inventory.slice(0, index),
+          gradedLot,
+          ...state.inventory.slice(index + 1),
+        ],
+      },
+    };
+  }
+  if (line === undefined || profile === undefined) {
+    return { ok: false, code: 'UNKNOWN_ID' };
   }
   const lotKg = lotQuantityKg(lot.unit, lot.productId, lot.quantity);
   if (lotKg === undefined || lotKg <= 0) {
@@ -589,28 +776,38 @@ export function processHarvestLot(
     Object.entries(today).filter((entry) => typeof entry[1] === 'number'),
   );
   const conditionFactor = Math.max(0, Math.min(1, conditionPct / 100));
-  const remaining = Math.max(
-    0,
-    profile.capacityKgPerDay * conditionFactor - (processed[lineId] ?? 0),
-  );
-  const consumedUnits = kgToLotUnit(
+  const rawRemaining =
+    profile.capacityKgPerDay * conditionFactor - (processed[lineId] ?? 0);
+  // Float residue from an earlier near-capacity pass must read as no capacity,
+  // not as a 1e-12 kg pass that would post a zero-cost ledger entry.
+  const remaining = rawRemaining <= 1e-9 ? 0 : rawRemaining;
+  const consumedUnitsRaw = kgToLotUnit(
     Math.min(lotKg, remaining),
     lot.unit,
     lot.productId,
   );
-  if (consumedUnits === undefined) {
+  if (consumedUnitsRaw === undefined) {
     return { ok: false, code: 'INVALID_UNIT' };
+  }
+  // Stored lot quantities must be whole units. Rounding to the nearest unit
+  // can land just above the line capacity, so step down until the converted
+  // mass fits the remaining capacity and the lot itself.
+  let consumedUnits = consumedUnitsRaw;
+  let consumedKg = lotQuantityKg(lot.unit, lot.productId, consumedUnits);
+  while (
+    consumedUnits > 0 &&
+    (consumedKg === undefined ||
+      consumedKg > remaining + 1e-9 ||
+      consumedKg > lotKg + 1e-9)
+  ) {
+    consumedUnits -= 1;
+    consumedKg = lotQuantityKg(lot.unit, lot.productId, consumedUnits);
   }
   if (consumedUnits <= 0) {
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
-  const consumedKg = lotQuantityKg(lot.unit, lot.productId, consumedUnits);
-  if (
-    consumedKg === undefined ||
-    consumedKg <= 0 ||
-    consumedKg > remaining + 1e-9 ||
-    consumedKg > lotKg + 1e-9
-  ) {
+  assertNonNegativeInteger(consumedUnits, 'post-harvest consumed quantity');
+  if (consumedKg === undefined || consumedKg <= 0) {
     return { ok: false, code: 'CAPACITY_EXCEEDED' };
   }
   const labourCents = Math.round(
@@ -624,11 +821,13 @@ export function processHarvestLot(
     return { ok: false, code: 'INSUFFICIENT_FUNDS' };
   }
   const targetKeptKg = consumedKg * (1 - profile.trimLossPct);
-  const keptUnits = kgToLotUnit(targetKeptKg, lot.unit, lot.productId);
-  if (keptUnits === undefined) return { ok: false, code: 'INVALID_UNIT' };
+  const keptUnitsRaw = kgToLotUnit(targetKeptKg, lot.unit, lot.productId);
+  if (keptUnitsRaw === undefined) return { ok: false, code: 'INVALID_UNIT' };
+  const keptUnits = Math.min(keptUnitsRaw, consumedUnits);
   if (keptUnits <= 0) return { ok: false, code: 'INVALID_QUANTITY' };
+  assertNonNegativeInteger(keptUnits, 'post-harvest graded quantity');
   const keptKg = lotQuantityKg(lot.unit, lot.productId, keptUnits);
-  if (keptKg === undefined || keptKg <= 0 || keptKg > targetKeptKg + 1e-9) {
+  if (keptKg === undefined || keptKg <= 0 || keptKg > consumedKg + 1e-9) {
     return { ok: false, code: 'INVALID_QUANTITY' };
   }
   const valuePerKg = lot.valueCents / lotKg;
@@ -654,27 +853,49 @@ export function processHarvestLot(
   ) {
     gradedId = `${baseGradedId}-${lineId}-${clock.yearIndex}-${clock.day}-${suffix}`;
   }
-  // A graded lot keeps the persisted truth of its source. Purpose: a caller
-  // grade/price label must never upgrade a flower bunch at the grading bench.
-  // Owner: post-harvest; Sync: flower lots carry `storageQuality.flowerQuality`
-  // and the state-derived florist grade instead of the line's generic grade.
+  // A graded lot keeps the persisted truth of its source: a caller grade label
+  // must never upgrade a flower bunch at the grading bench. An ornamental lot
+  // may step up one grade when its own persisted quality meets the next
+  // grade's bench threshold, and the promoted grade is stamped on both the lot
+  // and its flower-quality snapshot so every outlet prices it.
+  const benchGrade = flowerLot
+    ? flowerBenchPromotedGrade(lot)
+    : postharvestProduceGrade(lot, profile.grade);
+  const benchStorageQuality =
+    flowerLot && lot.storageQuality !== undefined
+      ? {
+          ...lot.storageQuality,
+          ...(lot.storageQuality.flowerQuality === undefined
+            ? {}
+            : {
+                flowerQuality: {
+                  ...lot.storageQuality.flowerQuality,
+                  grade: benchGrade,
+                },
+              }),
+        }
+      : undefined;
   const gradedLot: GradedLotState = {
     id: gradedId,
     productId: lot.productId,
     unit: lot.unit,
     quantity: keptUnits,
     valueCents: processedValue,
-    grade: flowerLot
-      ? (lot.grade ?? lot.storageQuality?.flowerQuality?.grade ?? 'florist_c')
-      : postharvestProduceGrade(lot, profile.grade),
+    grade: benchGrade,
     preProcessingGrade: lot.grade ?? null,
-    ...(flowerLot && lot.storageQuality !== undefined
-      ? { storageQuality: lot.storageQuality }
-      : {}),
+    ...(benchStorageQuality === undefined
+      ? {}
+      : { storageQuality: benchStorageQuality }),
     ...(lot.seedLotId === undefined ? {} : { seedLotId: lot.seedLotId }),
+    ...(lot.sourceHerdId === undefined
+      ? {}
+      : { sourceHerdId: lot.sourceHerdId }),
+    ...(lot.origin === undefined ? {} : { origin: lot.origin }),
     gradedAtYearIndex: clock.yearIndex,
     gradedAtDay: clock.day,
-    gradedShelfLifeDays: POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
+    gradedShelfLifeDays: flowerLot
+      ? gradedFlowerShelfLifeDays(state, lot)
+      : POSTHARVEST_GRADED_SHELF_LIFE_DAYS,
     gradedSpoiled: false,
     sourceLotId: lot.id,
   };
@@ -692,30 +913,49 @@ export function processHarvestLot(
     gradedLot,
     ...state.inventory.slice(index + 1),
   ];
-  const ledger = postLedgerEntry(
-    state.ledger,
-    clock,
-    `Post-harvest ${profile.label}: ${lotId}`,
-    [
-      { accountId: 'labor', direction: 'debit', amountCents: labourCents },
-      { accountId: 'utilities', direction: 'debit', amountCents: energyCents },
-      { accountId: 'cash', direction: 'credit', amountCents: costCents },
-      ...(premiumCents > 0
-        ? ([
-            {
-              accountId: 'inventory',
-              direction: 'debit',
-              amountCents: premiumCents,
-            },
-            {
-              accountId: 'other_income',
-              direction: 'credit',
-              amountCents: premiumCents,
-            },
-          ] as const)
-        : []),
-    ],
-  );
+  const ledger =
+    costCents === 0 && premiumCents === 0
+      ? state.ledger
+      : postLedgerEntry(
+          state.ledger,
+          clock,
+          `Post-harvest ${profile.label}: ${lotId}`,
+          [
+            ...(costCents > 0
+              ? ([
+                  {
+                    accountId: 'labor',
+                    direction: 'debit',
+                    amountCents: labourCents,
+                  },
+                  {
+                    accountId: 'utilities',
+                    direction: 'debit',
+                    amountCents: energyCents,
+                  },
+                  {
+                    accountId: 'cash',
+                    direction: 'credit',
+                    amountCents: costCents,
+                  },
+                ] as const)
+              : []),
+            ...(premiumCents > 0
+              ? ([
+                  {
+                    accountId: 'inventory',
+                    direction: 'debit',
+                    amountCents: premiumCents,
+                  },
+                  {
+                    accountId: 'other_income',
+                    direction: 'credit',
+                    amountCents: premiumCents,
+                  },
+                ] as const)
+              : []),
+          ],
+        );
   return {
     ok: true,
     revenueCents: premiumCents,
@@ -733,6 +973,11 @@ export function processHarvestLot(
         ...state.extendedSystems,
         postharvest: {
           lines: state.extendedSystems?.postharvest?.lines ?? [],
+          ...(state.extendedSystems?.postharvest?.lineHighWater === undefined
+            ? {}
+            : {
+                lineHighWater: state.extendedSystems.postharvest.lineHighWater,
+              }),
           processedKg:
             pruneProcessedDays(
               {

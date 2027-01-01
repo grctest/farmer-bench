@@ -74,3 +74,36 @@ All probe scripts and their captured outputs live in `probes/`:
   `createEventSystem` draw
   (`probes/probe-event-roll.seed1.out`) and the full loop was exercised on
   staged events instead.
+
+## Post-implementation verification (2026-12-31)
+
+Commands actually run against the fixed tree:
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-sales-readiness-v2-price-spike-event-farmer.test.ts` | **8 pass / 0 fail** (book cap, expiry reset, market-day draw, 1.32× multiplier, `get_events` shape, quote/market/observation flags, evening window) |
+| `bun test tests/unit/engine/enh-slice-21b.test.ts tests/unit/engine/p0-markets-core-integrity.test.ts` | **22 pass / 0 fail** |
+| `bun test tests/unit/engine/events-chains-e.test.ts -t "event summary"` | 1 pass / 1 fail (the `get_events` summary test passes; the unrelated `manage_livestock` water test fails on a pre-existing `labResult` expectation) |
+| `bun run prompt_results/agent-sales-readiness-v2/price-spike-event-farmer/probes/probe-price-spike-fixed.seed1.ts > probes/probe-price-spike-fixed.seed1.out` | exit 0; see fresh output |
+| `bunx biome check <touched files>` | 0 errors, 10 pre-existing warnings |
+| `bunx lat check` | 302 pre-existing repo-wide errors; **0 errors in `lat.md/events-markets.md`** |
+| `bun run types` | killed after 240 s (environment-limited; no scoped tsc completed within budget) |
+
+Fresh probe observations (`probes/probe-price-spike-fixed.seed1.out`):
+
+- active tick 9: `spikeMultiplier: 1.32`, `baseCorn: 456`, `corn: 602`,
+  `eventAdjusted: true`, `closeAgeDays: 1`;
+- `get_spot_quote` for a 460c-book lot: `priceCentsPerUnit: 590`,
+  `marketPriceCentsPerUnit: 602`, `bookCapped: false`,
+  `eventAdjusted: true` (2% untraceable discount applied after the lifted cap);
+- `get_observation` publishes `marketEvents` with `enablingTools:
+  ["get_spot_quote", "sell_spot"]` and the `event:` alert with
+  `enablingTool: "get_spot_quote"`;
+- `get_events {}` returns keys `["events", "count"]`; `action: "summary"`
+  returns `OK` with `count: 1`;
+- expired tick 17: `spikeMultiplier: 1`, `baseCorn: 467`, `corn: 467`,
+  `eventAdjusted: false`; the post-expiry quote shows `bookCapped: true`
+  (unshocked close below the 460c book);
+- direct `settledLotPriceCents` with `eventPriceMultiplier: 1.32` returns
+  605c (up from the capped 460c), `bookCapped: false`, `eventAdjusted: true`.
+

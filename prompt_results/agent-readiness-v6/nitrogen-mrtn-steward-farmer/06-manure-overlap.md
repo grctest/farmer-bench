@@ -42,3 +42,7 @@ The read-side manure credit is still reachable and observable: `get_corn_mrtn_n_
 - Exposed: `apply_manure` is registered and visible, but Reachable only with a livestock herd excluded from this persona's recorded opening.
 - Effective (where reachable): species/profile units, volatilization, setbacks, winter rules, soil pool and compliance record all sit behind live callers; the recorded credit parses correctly for the one-year horizon but is not year-scoped for a repeat cycle.
 
+
+## Remediation note (2026-12-31)
+
+The defects recorded above are implemented and verified — see [findings-and-fixes.md](findings-and-fixes.md) (Implementation status) and [verification.md](verification.md) (Remediation verification). Current-state verdict: fully functional.

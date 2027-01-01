@@ -372,6 +372,7 @@ export interface ZonePlanSpec {
   readonly slopePct?: number;
   readonly drainageClass?: 'poor' | 'moderate' | 'good' | 'excessive';
   readonly yieldPotentialPct?: number;
+  readonly cropId?: string;
 }
 
 /**
@@ -395,6 +396,7 @@ export function buildFieldZonesFromPlan(input: {
     ...(spec.yieldPotentialPct === undefined
       ? {}
       : { yieldPotentialPct: spec.yieldPotentialPct }),
+    ...(spec.cropId === undefined ? {} : { cropId: spec.cropId }),
   }));
   assertFieldZones('planned-field', input.fieldAcres, zones);
   return zones;
@@ -479,6 +481,46 @@ export function createFieldZones(
   if (hasSamples === hasPlan) {
     throw new TypeError('zone commit needs exactly one of samples or plan');
   }
+  const existingZones = field.zones ?? [];
+  if (existingZones.length > 0) {
+    const blockingStand = existingZones.find(
+      (zone) =>
+        zone.cropStand !== undefined &&
+        zone.standStatus !== 'terminated' &&
+        zone.standStatus !== 'fallow',
+    );
+    if (blockingStand !== undefined) {
+      throw new TypeError(
+        `cannot redefine zones on ${field.id}: zone ${blockingStand.id} has an active ${blockingStand.cropStand?.cropId ?? 'crop'} stand`,
+      );
+    }
+    const blockingOrder = state.workOrders.find(
+      (order) =>
+        order.fieldId === field.id &&
+        order.zones !== undefined &&
+        order.zones.length > 0 &&
+        order.status !== 'complete' &&
+        order.status !== 'cancelled' &&
+        order.status !== 'failed',
+    );
+    if (blockingOrder !== undefined) {
+      throw new TypeError(
+        `cannot redefine zones on ${field.id}: work order ${blockingOrder.id} is ${blockingOrder.status}`,
+      );
+    }
+    const existingZoneIds = new Set(existingZones.map((zone) => zone.id));
+    const blockingLot = state.inventory.find(
+      (lot) =>
+        typeof lot.zoneId === 'string' &&
+        existingZoneIds.has(lot.zoneId) &&
+        (lot.fieldId === undefined || lot.fieldId === field.id),
+    );
+    if (blockingLot !== undefined) {
+      throw new TypeError(
+        `cannot redefine zones on ${field.id}: inventory lot ${blockingLot.id} references zone ${blockingLot.zoneId}`,
+      );
+    }
+  }
   const zones = hasSamples
     ? buildFieldZonesFromSamples({
         acres: field.acres,
@@ -512,8 +554,11 @@ export function createFieldZones(
   const zoneHistories: Record<string, readonly FieldHistoryEntry[]> = {};
   const zoneSoils: Record<string, FieldState['soil']> = {};
   for (const zone of zones) {
-    zoneHistories[zone.id] = mirrored.zoneHistories?.[zone.id] ?? [];
-    zoneSoils[zone.id] = { ...field.soil };
+    zoneHistories[zone.id] =
+      field.zoneHistories?.[zone.id] ?? mirrored.zoneHistories?.[zone.id] ?? [];
+    zoneSoils[zone.id] = field.zoneSoils?.[zone.id]
+      ? { ...field.zoneSoils[zone.id] }
+      : { ...field.soil };
   }
   return {
     ...state,
@@ -558,11 +603,10 @@ export function describeFieldZones(
       : state.fields.filter((field) => field.id === fieldId)
   ).map((field) => {
     const zones = (field.zones ?? []) as readonly ZoneState[];
-    const total = zoneAcresTotal(zones);
     return {
       fieldId: field.id,
       fieldAcres: field.acres,
-      headlandAcres: Math.max(0, field.acres - total),
+      headlandAcres: headlandAcres(field.acres, zones),
       zoneCount: zones.length,
       yieldFactor: fieldZonesYieldFactor(zones),
       scalars: rollupZoneScalars(zones),

@@ -94,3 +94,70 @@ identically.
 - The exact delivered-value distribution and expected economics, which the
   source audit cannot establish (`NC-03`).
 
+
+---
+
+## Implementation verification (2026-12-31)
+
+The 2026-12-28 source-only audit above is superseded by the implementation
+verification below. All NC findings are implemented and exercised at runtime.
+
+### Regression suite
+
+New runtime regressions:
+`tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts` — 23 tests
+covering NC-01..NC-14 (positive and negative cases):
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts` | 23 pass, 0 fail (73 expect calls) |
+| `bun test tests/unit/entity-readiness/contractors-extension-bulletin.test.ts` | 21 pass, 0 fail (62 expect calls) |
+| `bun test tests/market-advice-settlement.test.ts` | 9 pass, 0 fail (55 expect calls) |
+| `bun test tests/unit/midfixes-contract-advice.test.ts` | 4 pass, 0 fail (11 expect calls) |
+| `bunx biome check src/farmbench/engine/market-advice.ts src/farmbench/tools/registry/markets-tool-sell-spot.ts src/farmbench/tools/registry/markets.ts src/farmbench/tools/registry-work-orders.ts tests/unit/entity-readiness/contractors-neighbour-coffee.test.ts` | 0 errors (10 pre-existing warnings; no unsafe fixes applied) |
+
+### What each check proves (runtime-probed)
+
+- `NC-04` / `NC-14` — two day-1 reads (0.5 h) reset to 0 after the Night
+  rollover via `createFinanceSystem`, and a day-2 read succeeds; an exhausted
+  16 h counter still returns `NO_OPERATOR` with `limitHours`,
+  `ownerHoursRemainingToday: 0` and `enablingTool: 'advance_one_day'` without
+  mutating state.
+- `NC-07` — 10 000 seeded `adviceDirectionSign`/`adviceObservation` draws of
+  `neighbour_coffee` hit the truth direction at 0.55 ± 0.02, `herd_veterinarian`
+  at 0.9 ± 0.02, and the biased low-accuracy source does not always report above
+  truth.
+- `NC-08` — a day-1 `neighbour_coffee` price read has `dueAt` day 2 and is in
+  `deliveredSignals` after the day-1 Night close; the day-1 close does not
+  deliver it early.
+- `NC-09` — a day-1 `neighbour_coffee` weather read stages a `signalRef` with
+  `dueAt` day 2, is `UNKNOWN_ID` (with `dueAt`/`enablingTool`) before delivery,
+  and resolves `OK` after the Night close; an equipment read is not usable on
+  the read day.
+- `NC-01` — a delivered `neighbour_coffee` price signal moves `sell_spot` with
+  `OK` and echoes `capBps: 100`, `signalValue`, `signalErrorBand`; a forged
+  ≥1000% drift is clamped to the source cap.
+- `NC-02` — the read result and `buildObservation` report
+  `ownerHoursToday: 0.25` / `ownerHoursRemainingToday: 15.75`; a blocked read
+  leaves the counter unchanged.
+- `NC-03` — a later `recordMarketClose` reconciles the read in
+  `info.adviceReads[].realizedOutcome` with `outcomeBasis: 'market-close'` and
+  `info.adviceOutcomeCounts.reconciled: 1`; no later close fabricates none.
+- `NC-10` — the opening `buildObservation` publishes the 8 `info.adviceSources`
+  including the `neighbour_coffee` profile; a state without `infoNetwork` does
+  not throw.
+- `NC-11` — `sell_spot` on a staged `signalRef` returns `UNKNOWN_ID` with
+  `dueAt`, `pending: true` and `enablingTool: 'get_advice'`; an unknown ref
+  remains bare `UNKNOWN_ID`. The same pending disclosure is wired into basis
+  contracts and work-order signal rejections.
+- `NC-12` — the `get_advice` hand-written schema types `source`/`sourceId`/
+  `topic`/`crop_id` as strings; dispatching `{ source: 123 }` returns
+  `VALIDATION_ERROR`.
+- `NC-13` — the same day's `neighbour_coffee` read matches in morning and
+  afternoon; a different day draws a different observation.
+
+### Still environment-limited
+
+- No live model-provider or 365-day full dispatcher run was executed (compute
+  limited by instruction). The fixed-seed behaviors above were exercised through
+  the real tool handlers and the real Night finance composer.

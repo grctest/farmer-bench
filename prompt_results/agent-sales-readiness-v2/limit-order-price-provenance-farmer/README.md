@@ -4,7 +4,9 @@ Audit report for `prompts/sales-prompts/12-limit-order-price-provenance-farmer.m
 
 ## Verdict
 
-**Partially ready.** The limit-order fill surface is live end-to-end: placement is intent-only, `settleLimitOrdersNight` fills at the engine's Night quote, and a fixed-seed `--seed 1` probe landed real cash, ledger, inventory and buyer-standing effects. The base-price provenance surface is not register-backed: live runs quote catalog `base_price` values whose `provenance.economics` is `estimate`/`low`, while neither `SOURCE_REGISTER` nor `PROVISIONAL_REGISTER` has a crop base-price row; the hard-coded `BASE_PRICES_CENTS`/`DEFAULT_PRICE_PROFILES` fallback is still live on no-market paths, and `BASE_PRICES_CENTS` has no production caller. No stop-order tool exists.
+**Ready.** Every finding from the original audit is implemented and verified. Crop base prices now resolve to `crop-base-price-<crop>` provisional register rows (owner, issue, tolerance, limitation) instead of a bare catalog JSON pointer, and `DEFAULT_PRICE_PROFILES` reads its base prices from the shipped crop catalog rather than stale code literals. Limit-order placement is intent-only, `settleLimitOrdersNight` fills limit and stop orders at the engine's Night quote into real cash, ledger, inventory and buyer-standing effects, the scripted `limit_order_fill` scenario exercises a real fill, `get_observation` exposes the resting-order surface and quote provenance before any sale, and `place_limit_order`/`place_stop_order` publish closed input schemas. `BASE_PRICES_CENTS` was removed as dead data.
+
+The evidence summary and stage documents below preserve the original pre-implementation audit observations; the durable post-implementation status is in [findings-and-fixes.md#Implementation status](findings-and-fixes.md) and the fresh commands/results are in [verification.md](verification.md).
 
 ## Evidence summary
 

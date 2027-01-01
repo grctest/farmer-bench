@@ -61,3 +61,45 @@ Re-verified on 2026-12-29 against the current `src/`, `scripts/` and `lat.md/` t
 - Runtime probes executed: 10; all cited above.
 - No `src/`, tests, catalogs, config or `lat.md/` files were modified.
 
+## Implementation-pass verification (2027-01-01)
+
+Exact commands run after the fixes, with results. Only narrow, file-scoped checks were
+run (no full-suite or whole-repo sweeps).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/validity/mandatory-gates-fail-closed.test.ts` | 5 pass, 0 fail (incl. new `V10 is recomputed by the production verifiers`) |
+| `bun test tests/unit/validity/ranked-attempts.test.ts` | 3 pass, 0 fail (new file) |
+| `bun test tests/unit/tools/registry-inventory.test.ts -t get_validity_status` | 4 pass, 0 fail (incl. new `get_validity_status publishes verifier and evidence requirements`) |
+| `bun test tests/unit/validity/release-verifiers.test.ts -t V10` | 3 pass, 0 fail |
+| `bun test tests/unit/validity/release-verifiers.test.ts` | 13 pass, 1 fail — `publish gate accepts an injected lightweight harness`: V11 `baselinePass=false` because the persisted baseline gate is absent. Pre-existing (the baseline gate folding predates this pass); not touched. |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "V8"` | 2 pass, 0 fail |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "V10 blocks one-run boards"` | 1 pass, 0 fail |
+| `bun test tests/unit/validity/validity-gates.test.ts -t "a report without the V10-V12 profile"` | 1 pass, 0 fail |
+| `bun test tests/unit/validity/validity-gates.test.ts -t requireAllGates` | 1 fail — pre-existing stale V1 fairness fixture (`fairness=mismatch`); the V1 fixture in that test does not match the gate's pinned-knob comparison. Not touched. |
+| `bun test tests/unit/validity/validity-gates.test.ts` (whole file) | timed out at 180 s; the two async scripted-run tests (`V1: scripted runs complete…`, `V2: determinism…`) are long-running in this environment. Environment-limited, not a failure of the edited paths. |
+| `bun test tests/unit/scripts/calibration-report.test.ts -t "calibration command"` | 1 pass, 0 fail (F1 release step) |
+| `bun test tests/unit/scripts/calibration-report.test.ts -t "writes V8-consumable evidence"` | 1 pass, 0 fail |
+| `bunx biome check <14 touched files>` | 0 errors, 5 pre-existing `noConsole` warnings in `calibration-report.test.ts` |
+| `lat check` | 308 pre-existing errors repo-wide; the only `lat.md/validity.md` error is line 11 (`ValidityGateId` link), untouched by this pass |
+| Env probe `FARMBENCH_RELEASE_BOARD=… FARMBENCH_RELEASE_ATTEMPTS=… bun -e "await import('./scripts/release.ts')"` | `validity-gates` step now carries `--board`/`--attempts`; `validity-publish` already did |
+| `bun run farmbench --help` | OK (CLI wiring intact) |
+
+### Files changed in this pass
+
+- `src/farmbench/validity/gate-verifiers.ts` (new)
+- `src/farmbench/validity/ranked-attempts.ts` (new)
+- `src/farmbench/validity/production-verifiers.ts`
+- `src/farmbench/validity/publish-gate.ts`
+- `src/farmbench/validity/gates.ts`
+- `src/farmbench/tools/registry/observe.ts`
+- `src/_elysia/app/src/validity-summary.ts`
+- `scripts/validity-gates.ts`
+- `scripts/release.ts`
+- `lat.md/validity.md`
+- `tests/unit/validity/ranked-attempts.test.ts` (new)
+- `tests/unit/validity/mandatory-gates-fail-closed.test.ts`
+- `tests/unit/tools/registry-inventory.test.ts`
+- `tests/unit/validity/validity-gates.test.ts`
+- `tests/unit/scripts/calibration-report.test.ts`
+

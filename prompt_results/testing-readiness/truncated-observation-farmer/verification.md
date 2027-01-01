@@ -79,3 +79,23 @@ It then exercises `buildObservation`, `buildDayPrompt` (default, floor, overflow
 - Zero-caller anchors: 0
 - Unexported anchors: 0
 - lat.md references unresolved: 0
+
+## Post-implementation verification (2026-12-31)
+
+Commands were run from the repository root unless noted; the original
+2026-12-29 evidence above is preserved unchanged.
+
+| Command | Result |
+|---|---|
+| `cd prompt_results/testing-readiness/truncated-observation-farmer && bun probe-truncated-observation.seed1.ts > /tmp/probe-new.out 2>&1` | exit 0. `characterFloor.promptChars = 3931 <= 4000` with `truncated: true`; `realFloodFloorPayload.cutAt4000IsNull = false`; `dayLoopSchemaWindow.maxPromptChars = 12000`, `outcome = completed`; `floodedObservation.noticeHasSeverityField = true`, `highSeverityNoticeKept = true`; `noticeCapTrimmed.highSeverityNoticeKept = true`; `schemaTruncatedToolLine.moreSuffixPresent = true`. |
+| `bun test tests/unit/providers/truncated-observation-farmer.test.ts` | 10 pass, 0 fail. |
+| `bun test tests/unit/providers/p0-prompt-pipeline.test.ts` | 4 pass, 0 fail. |
+| `bun test tests/unit/providers/provider-observability.test.ts` | 4 pass, 0 fail. |
+| `bun test tests/unit/engine/wave4-observation-fixes.test.ts` | 9 pass, 0 fail. |
+| `bunx biome check src/farmbench/engine/observe.ts src/farmbench/engine/observe-alerts.ts src/farmbench/engine/observe-views.ts src/farmbench/providers/prompt.ts src/farmbench/providers/session.ts` | 0 errors (7 pre-existing warnings, 1 info). |
+| `bunx lat check` | No `lat.md/providers.md` errors; repo-wide check still reports 273 pre-existing errors unrelated to this change. |
+
+Out-of-scope observation: `tests/unit/engine/enh-w43-observation-visibility.test.ts`
+has one pre-existing failure (`previously unranked levers rotate into the top
+eight for usable states`, opportunity selection) unrelated to the touched
+prompt/notice paths.

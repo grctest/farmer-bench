@@ -280,3 +280,121 @@ auditor can distinguish a memo hit from a recompute in a seeded run.
 - `createGridWorld` does own its own `store` and `rollupCache`
   (`grid-tick.ts:355–362`); the live caller is
   `src/farmbench/runner/dispatcher.ts:443` inside `createSession`.
+
+---
+
+## Implementation status (2026-01-01)
+
+All findings were cross-checked against the current tree before changes. Several
+(F-01 core, F-02, F-04, F-05) had already been fixed in the tree by earlier
+audit work; they were re-verified and reinforced with regression tests. The
+remaining items (F-03 orientation payload, F-06 wiring, F-07 evidence, F-08
+cache stats, and the 07-disposal `resetGridTickStore` residual) were implemented
+now.
+
+### F-01 (High) — Zone-commit deltas leak between worlds: **Implemented and verified**
+
+- Pre-existing in tree: `queueZoneCommitDelta(delta, scope?)` with per-world
+  `WeakMap` / per-seed scopes; `drainZoneCommitDeltas` only includes the global
+  unscoped map when no world is supplied; scheduler call sites pass
+  `world ?? seed`; `applyZoneDECommit`/`queueZoneRasterDeltas`/`writeZonePlots`
+  thread `scope`.
+- Added now: `resetGridTickStore(world)` no longer clears the unscoped/seed
+  pending maps or the global `lastStats` when given a world; it clears only that
+  world's store, pending map and `lastStats` (`src/farmbench/engine/spatial/grid-tick.ts`).
+- Tests: `tests/unit/engine/zone-commit-grid-delta.test.ts` — `a scoped zone
+  delta never drains into another session world`, `an unscoped pending delta is
+  ignored by a world-scoped tick`, and new `resetGridTickStore(world) keeps other
+  worlds pending zone deltas` (6/6 pass).
+- Intentional behavior change: scoped resets no longer wipe another world's
+  queued deltas.
+
+### F-02 (Medium) — `get_grid_status` reported another session's tick stats: **Implemented and verified**
+
+- Verified fixed: `liveGridSummary` calls `lastGridTickStats(world)`
+  (`src/farmbench/tools/registry/grid.ts`).
+- Test: `tests/unit/cross-session-cache-isolation.test.ts` — `get_grid_status
+  reports the queried session own world tick stats` (pass).
+
+### F-03 (Medium) — No orientation before the first tick: **Implemented and verified**
+
+- Fixed: the pre-allocation preview branch of `liveGridSummary`
+  (`src/farmbench/tools/registry/grid.ts`) now publishes `allocated: false`,
+  `seed`, `worldScope`, full `cache` stats, `fieldMoistureMm: null` and
+  `staleZoneMoistureMm: {}` before any raster exists. The allocated branch also
+  publishes `allocated: true`, `seed` and `worldScope`.
+- Probe: `bun scripts/bench/grid-isolation-probe.ts --seed 1 --phases 1` shows
+  opening `liveGrid` with `allocated:false`, `seed:"1"`, `worldScope:"world-2"`
+  and `cache.scope:"world-2"`.
+- Test: new `get_grid_status publishes world orientation and full cache
+  telemetry before first tick` (pass).
+- Intentional behavior change: the payload gains new orientation keys; no
+  existing keys were removed.
+
+### F-04 (Low) — Zone-commit invalidation was global: **Implemented and verified**
+
+- Verified fixed: `notifyZoneCommits(committedZones, world?.rollupCache)` in
+  `src/farmbench/engine/scheduler/index.ts`, and `notifyZoneCommits` in
+  `rollup-cache.ts` invalidates only the supplied cache, broadcasting only when
+  no target is given.
+- Test: `notifyZoneCommits with a target cache does not bump other live caches`
+  (pass).
+- Docs: `lat.md/spatial-realism.md#Parallel determinism and caching` updated to
+  describe the scoped target behavior.
+
+### F-05 (Low) — Telemetry enumerated other sessions' cache scopes: **Implemented and verified**
+
+- Verified fixed: `sessionSpatialTelemetry` in
+  `src/farmbench/runner/session-commit.ts` filters `scopes` to the session's own
+  `rollupCache.scope`.
+- Test: `session telemetry lists only its own rollup cache scope` (pass).
+
+### F-06 (Low) — `cachedFieldRollup`/`staleZoneMean` had no production caller: **Implemented and verified**
+
+- Fixed: both helpers are now wired into `get_grid_status`'s `liveGridSummary`
+  (`src/farmbench/tools/registry/grid.ts`): `fieldMoistureMm` uses
+  `cachedFieldRollup`, and `staleZoneMoistureMm` uses `staleZoneMean` per zone.
+- Test: new `get_grid_status exposes full cache stats and field/stale rollups
+  after a tick` (pass).
+
+### F-07 (Low) — No year-scale spatial isolation evidence: **Implemented and verified (artifact not regenerated)**
+
+- Fixed: `scripts/bench/tick-bench.ts` full-year output now records terminal
+  `gridLiveChecksum` and `rollupCache` stats (`globalRollupCache`).
+- Added committed short two-session probe:
+  `scripts/bench/grid-isolation-probe.ts` (public dispatcher path, seed-1
+  default, prints world scopes, checksums before/after an A-only raster
+  mutation, and per-world cache stats).
+- Probe evidence: `--seed 1 --phases 1` returns `distinctWorlds:true`,
+  `distinctCaches:true`, `checksumA:"4fd6d981"`, `checksumB:"4fd6d981"`,
+  `checksumAAfterMutation:"382a8ac3"`, `checksumBAfterAOnlyMutation:"4fd6d981"`,
+  `aChanged:true`, `bUnchanged:true`, `worldScopeA:"world-2"`,
+  `worldScopeB:"world-3"`.
+- Artifact note: `realism/bench/bench.json` was **not** regenerated (full-year
+  regeneration is out of scope for this task). Existing fields and
+  `finalStateHash` comparability are unchanged; after a future `--year` run the
+  new `gridLiveChecksum`/`rollupCache` fields will be added alongside them.
+
+### F-08 (Low) — `get_grid_status` hid cache statistics: **Implemented and verified**
+
+- Fixed: `liveGrid.cache` now spreads the full `rollupCacheStats(cache)` object
+  (`scope`, `version`, `entries`, `hits`, `misses`, `bumps`, `lastBumpReason`,
+  `staleEntries`) in both preview and allocated branches of `liveGridSummary`.
+- Tests: both new `get_grid_status` tests assert the full cache shape (pass).
+
+### 07-disposal residual — `resetGridTickStore(world)` cleared shared maps: **Implemented and verified**
+
+- Fixed in `src/farmbench/engine/spatial/grid-tick.ts` as described under F-01.
+- Test: `resetGridTickStore(world) keeps other worlds pending zone deltas`
+  (pass).
+
+### Verification commands and results
+
+- `bun test tests/unit/cross-session-cache-isolation.test.ts` — 8 pass, 0 fail.
+- `bun test tests/unit/engine/zone-commit-grid-delta.test.ts` — 6 pass, 0 fail.
+- `bun scripts/bench/grid-isolation-probe.ts --seed 1 --phases 1` — pass
+  (values above).
+- `bun scripts/bench/tick-bench.ts --ticks 1` — script runs (synthetic mode).
+- `bunx biome check` on all touched files — pass after formatting the probe.
+- `bun run lat check` — pre-existing 308 repo-wide errors, **0** mentioning
+  `spatial-realism` (our doc edit introduced none).

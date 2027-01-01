@@ -126,3 +126,35 @@ The good news first: the settlement guard itself is correct. Both the explicit t
 | 365-day season can settle credits | no expiry in-year | fail (F2) |
 
 **Overall verdict:** **Fail (agentic end-to-end)** — settlement idempotency is correct, but the agent cannot complete the documented loop within the 365-day benchmark.
+
+---
+
+## Implementation status (2026-12-31)
+
+All findings from the 2026-12-29 audit are now **Implemented and verified** in the current tree. Re-verified with the fixed-seed probes plus targeted unit tests.
+
+| ID | Severity | Status | Files / symbols changed | Test / probe evidence |
+|---|---|---|---|---|
+| F1 | Blocker | Implemented and verified | `src/farmbench/engine/operations-log.ts#fileOperationsLog` upgrades a machine-filled live entry (`filedByAgent:false`) on the bound work order instead of returning `ALREADY_FILED`; `src/farmbench/engine/ecosystem-markets.ts#practiceEvidenceAction` treats a completed current-year work order on the field as practice evidence (shared by `ecosystemFieldPracticeEligible` and `ecosystemEvidenceValid`). | `probes/probe-at-most-once.seed1.ts`: `manualLogCode: "OK"`, `seasonEnrollCode: "OK"`; `tests/unit/engine/ecosystem-settlement-once.test.ts` (public-loop test); `tests/ecosystem-evidence.test.ts` dispatcher test; `tests/unit/engine/crp-carbon-double-dip.test.ts` upgrade test. |
+| F2 | High | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#ecosystemEnrollmentRecord`: a short-term (`ECOSYSTEM_SHORT_TERM_CONTRACT_YEARS`) contract now ends at `{ yearIndex: input.yearIndex, day: 365 }` so `ecosystemRecordExpired` fires on the final Night. | `probes/probe-public-loop.seed1.ts`: `enrollEndsYearIndex: 0`, `enrollEndsDay: 365`, `expiredAtClockAfterVerify: true`, auto-settled once (`cashDeltaCents: 25200`, one posting); `tests/unit/engine/ecosystem-settlement-once.test.ts` (`completed field work enrolls, verifies and auto-settles in the season`); `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts` (`the one-season option expires and auto-settles within 365 days`). |
+| F3 | Medium | Implemented and verified | `src/farmbench/tools/registry/programs.ts#enroll_ecosystem_market_season` and `src/farmbench/tools/registry/advanced-systems.ts#enrollEcosystemTool` share the same `ecosystemFieldPracticeEligible` gate and both return `FIELD_PRACTICE_INELIGIBLE` with `enablingTool` + `evidenceTool`; the asymmetric catalog `pendingEvidence` path is gone. | `probes/probe-at-most-once.seed1.ts` (`seasonEnrollCode: "OK"` with a completed order; refusal shape via `tests/ecosystem-evidence.test.ts#catalog-term enrollment refuses over-claimed or unpracticed claims before charging`); `tests/unit/fail-closed-evidence.test.ts#ecosystem enrollment hard-fails without filed practice evidence` passes. |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#corroboratingWorkOrdersFor` + `ecosystemFieldPracticeEligible` now reject a claim with `insufficient_practice_coverage:<covered>_of_<acres>` when the completed work orders corroborating the required actions cover less than the enrolled acreage. | `tests/unit/engine/ecosystem-settlement-once.test.ts` (`a smaller completed work order cannot certify a larger claim`); `probes/probe-public-loop.seed1.ts` uses a 40-acre completed order and verifies. |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/ecosystem-markets.ts#ecosystemSettlementOnceKey` now keys by field-year (`ecosystem:${fieldId}:${yearIndex}`), matching its documented contract. | Probe postings carry `onceKey: "ecosystem:F-001:0"`; `tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` (`one field-year settles at most once across two records`) passes. |
+| F6 | Low | Implemented and verified | `src/farmbench/engine/scoring.ts#defaultEcosystemCreditsCents` now uses the shared `ecosystemCreditsSettled(record)` helper instead of a note-only predicate. | `tests/unit/engine/ecosystem-settlement-once.test.ts` (`scoring fallback treats a typed-only settlement marker as settled`). |
+| F7 | Low / test hygiene | Implemented and verified | Tests rebuilt around work-order-free fixtures where the public contract allows them, plus the new public-loop/coverage/typed-marker tests. | `bun test tests/unit/engine/ecosystem-settlement-once.test.ts` 6/6; `bun test tests/unit/engine/ecosystem-markets-supply-shocks.test.ts` 9/9; `bun test tests/ecosystem-evidence.test.ts` 9/9. |
+| 02-extra | Low | Implemented and verified | `src/farmbench/tools/registry/advanced-systems.ts#settleEcosystemTool`: `NOT_VERIFIED` now returns `status` and an `enablingTool` (`verify_ecosystem_credits` for enrolled/pending, `enroll_ecosystem_market_season` otherwise). | `probes/probe-public-loop.seed1.ts`: `explicitAfterAutoData` includes `status: "expired"` and `enablingTool: "enroll_ecosystem_market_season"`; assertion in the seasonal settlement test. |
+
+### Intentional behavior changes
+
+- A short-term ecosystem contract now truly lasts one crop year, ending on day 365; previously it ended on the enrollment day of the next crop year.
+- A completed work order smaller than the declared ecosystem acreage no longer corroborates the claim (the reason string `insufficient_practice_coverage:<covered>_of_<acres>` is added).
+- An operator-filed operations-log entry with no bound work order remains an explicit agent attestation: it satisfies the filing requirement, but once a completed work order corroborates the action its total acreage must cover the claim.
+- `settle_ecosystem_credits` now names the enabling tool on `NOT_VERIFIED`.
+
+### Unrelated pre-existing test failures observed while verifying this report
+
+These fail in the current tree for reasons outside this lens and were not touched:
+- `tests/unit/engine/p0-energy-ecosystem-integrity.test.ts`: `the power-export tool is reachable and ignores a spoofed price` (expects `VALIDATION_ERROR`, gets `OK`/`NOTHING_TO_SETTLE`).
+- `tests/unit/engine/w9-environmental-externalities.test.ts`: `paper evidence is rejected, filed field practice is accepted` (expects `rejected` status on invalid evidence, gets `enrolled` because invalid evidence no longer latches a rejection).
+- `tests/unit/agent-readiness-v2-crossfile.test.ts`: two sheep tests (`trim completes a hoof-trim session...`, `rotate_pasture checks rest...`).
+- `tests/unit/fail-closed-evidence.test.ts`: `a granted appeal clears the residual reputation violations` (expects `OK`, gets `VALIDATION_ERROR`).

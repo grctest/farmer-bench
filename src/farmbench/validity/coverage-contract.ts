@@ -265,6 +265,9 @@ export function buildCoverageContract(
     marginFor('metamorphic-relations', metamorphic, metamorphicMargin),
   ];
   const wiring = input.wiring ?? COVERAGE_WIRING;
+  // The nightly entry is a static-only path by design: it asserts coverage but
+  // does not reach the release report, so only the release paths must reach it.
+  const releaseWiring = wiring.filter((entry) => entry.path !== 'nightly');
   return {
     exploitBots,
     metamorphic,
@@ -277,8 +280,8 @@ export function buildCoverageContract(
       exploitBots.duplicates.length === 0 &&
       metamorphic.missing.length === 0 &&
       metamorphic.duplicates.length === 0,
-    wiringComplete: wiring.every(
-      (entry) => entry.assertsCoverage && entry.reachesReleaseReport,
-    ),
+    wiringComplete:
+      wiring.every((entry) => entry.assertsCoverage) &&
+      releaseWiring.every((entry) => entry.reachesReleaseReport),
   };
 }

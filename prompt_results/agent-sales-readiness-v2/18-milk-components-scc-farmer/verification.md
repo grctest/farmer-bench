@@ -74,3 +74,65 @@ All probes use `createRun({ seed: '1' })`, `createSession`, `invokeTool`, and ad
 - lat.md references unresolved: 0.
 - Fixed-seed probes run: 6 (P1–P6 in `/tmp/probe18/`); every stage in section 3 has at least one source-verified live caller and, where reachable, a runtime-probed result.
 
+
+---
+
+## Post-implementation verification (2026-12-30)
+
+Re-run against the fixed tree. The original audit evidence above is retained
+unchanged.
+
+### Regression test (new)
+
+`tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts` — 10 tests, one
+per repaired finding:
+
+```
+bun test tests/unit/engine/agent-sales-readiness-v2-milk-scc.test.ts
+10 pass, 0 fail (45 expect() calls)
+```
+
+The file covers F-01 (calving survives canonical JSON), F-02 (withdrawal does
+not re-seed mastitis), F-04 (winter lay-up keeps the parlor), F-05 (milk lot
+quoted off component pricing), F-08 (monotone SCC ladder boundaries), F-09
+(feed opt-in schema), F-10 (standstill/certificate observation), F-13 (sale
+echoes the frozen component/SCC split), F-14 (`get_dairy_status` prediction)
+and F-15 (fully spoiled lot disposal with a priced write-off).
+
+### Updated stale tests
+
+- `tests/unit/engine/enh-dairy-cull.test.ts` — first-herd lactating purchase is
+  now honoured and priced (was asserted to be stripped).
+- `tests/unit/engine/livestock-dairy-depth.test.ts` — SCC 150k now earns a
+  small premium rather than exactly 1.0 after the monotone ladder fix.
+
+```
+bun test tests/unit/engine/enh-dairy-cull.test.ts \
+  tests/unit/engine/livestock-dairy-depth.test.ts \
+  tests/unit/engine/calibrated-livestock.test.ts
+31 pass, 0 fail
+```
+
+### Re-run fixed-seed probes (seed 1, `/tmp/probe18/`)
+
+| Probe | Observed after fix |
+|---|---|
+| `probe.ts` | `buy_livestock` lactating → `lactationDay 100`, premium 596154; SCC ladder 50k/100k +40, 150k +17, 350k/400k/500k −75, 600k −105, 750k rejected; milk saleable lot base 19, `gradeDiscountRate 0`, `netQuoteCentsPerUnit 18`, `enablingTool: sell_product`, grade `standard`, scc 100, fat 3.47, `netPriceMultiplier 0.963`; `get_dairy_status` published `milkGrade standard`, net 0.963, comp 0.943, sccDiscount 1.022; `allowIncompleteRation: true` accepted |
+| `probe2.ts` | Sale echoed `milkComponentMultiplier 0.943` / `milkSccDiscount 1.022` / `milkNetPriceMultiplier 0.963`; `parlourCrew.milkSaleReadiness` published |
+| `probe3.ts` | Bred herd calved without the canonical-JSON throw (head 7, lactation day reset); a Night tick with an active withdrawal leaves `mastitis 0`, `scc 80`, `missed 0` |
+| `probe5.ts` | Day-330 freezing night: parlor `laidUp false`, sprayer `laidUp true`; fully spoiled lot sold → `disposed: true`, `revenueCents 0`, `milkSpoilageShare 1`, milk removed, ledger loss 9500 posted, cash unchanged |
+| `probe6.ts` | 5 °C collect → `OK`, `tankDumpShare 0.2`; sale at 5 °C → revenue 7655 with `tankDumpShare 0.2` (was a whole-bucket `COOLER_FAILURE`) |
+| `probe7.ts` | Lot collected day 1 sold day 3 at 5 °C → `milkSpoilageShare 0.8`, dump 0.2, revenue 1516 (lot-origin spoilage clock) |
+
+### Other checks
+
+- `bunx biome check <14 touched files>` → 0 errors (25 pre-existing warnings
+  and 1 info, none introduced by this pass).
+- `bun run types` → the default 4 GB heap OOMs on this machine (`FATAL ERROR:
+  Ineffective mark-compacts near heap limit`); re-run with
+  `NODE_OPTIONS="--max-old-space-size=10240"`. See the implementation report
+  for the final status.
+- Unrelated concurrent-tree failures observed while checking neighbours:
+  `tests/unit/backlog-r5b-observe-views.test.ts` (phenology GDD target) and
+  `tests/unit/engine/agent-readiness-v2-crossfile.test.ts` (SP-4 pork curing,
+  32.658 vs 33). Both are outside this report's scope and were not modified.

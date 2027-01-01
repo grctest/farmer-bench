@@ -36,3 +36,7 @@
 - Exposed: pass · Reachable: **conditional** (F-02 funding barrier) · Executed: pass · Effective: pass · Observable: pass · Settled: pass · Repeatable: pass with the same-year guard
 - **Verdict: partially functional (source-verified; runtime not re-probed)**
 - Open issues: F-02 (unaffordable on the standard opening), F-07 (owner-hour rejection names `end_day`), F-11 (tool count drift).
+
+## Post-remediation status (2026-12-31)
+
+F-02, F-07 and F-11 are implemented and verified. `establish_perennial_block` accepts optional `acres` (a 10-acre strawberry block costs 5,520,000c inside the opening cash), the profiles read publishes the affordability fence, owner-hour refusals name `advance_one_day`, and the nine-tool registry matches the docs. The stage is functional.

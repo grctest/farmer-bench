@@ -1,10 +1,15 @@
 /** Parses and executes deterministic scripted farm actions for benchmark scenarios. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
-import { runDayFromCalendarDate } from '../core/calendar.ts';
+import {
+  absoluteRunDay,
+  DAYS_PER_CROP_YEAR,
+  runDayFromCalendarDate,
+} from '../core/calendar.ts';
 import {
   canonicalStringify,
   defineHashExemptMetadata,
 } from '../core/canonical.ts';
+import { clockAtTick } from '../engine/clock.ts';
 import {
   ecosystemEnrollmentRecordForSeason,
   verifyEcosystemCredits,
@@ -12,10 +17,15 @@ import {
 import { createRun, stateHash } from '../engine/facade.ts';
 import { accountBalanceCents, assertLedgerBalanced } from '../engine/ledger.ts';
 import {
+  type SchedulerFairnessSummary,
+  schedulerFairnessSummary,
+} from '../engine/scheduler/carry-over.ts';
+import {
   bankruptcyReason,
   type FarmScoreBreakdown,
   scoreFarmRun,
 } from '../engine/scoring.ts';
+import { gridLiveChecksum } from '../engine/spatial/grid-tick.ts';
 import type { DifficultyTier, FarmState } from '../engine/state/types.ts';
 import {
   createSession,
@@ -23,8 +33,17 @@ import {
   invokeToolCore,
   type ToolSession,
 } from './dispatcher.ts';
-import { observationWithSessionContext } from './dispatcher-transcript.ts';
+import {
+  observationModeFromArgs,
+  observationWithSessionContext,
+} from './dispatcher-transcript.ts';
 import type { ObservabilityLevel } from './observability.ts';
+import {
+  type PerturbationProfileId,
+  perturbationProfile,
+  perturbedToolName,
+  translatePerturbedCall,
+} from './perturbation.ts';
 import {
   runScriptedFarmYearDays,
   type ScriptedCrop,
@@ -32,6 +51,7 @@ import {
   type ScriptedMachine,
 } from './scripted-day-loop.ts';
 import type { ScriptedInvoke } from './scripted-recovery.ts';
+import { buildStewardshipReport } from './stewardship.ts';
 
 const SCRIPTED_CROP_ROTATION = ['corn_early', 'soybean'] as const;
 
@@ -47,7 +67,9 @@ export type SalesMechanicScenario =
   | 'structure_land_sale'
   | 'energy_biogas_ecosystem_credits'
   | 'custom_hire'
-  | 'forage_byproduct_sale';
+  | 'forage_byproduct_sale'
+  | 'elevator_buyer_ranking'
+  | 'imagery_freshness_lifecycle';
 
 export const SALES_MECHANIC_SCENARIOS: readonly SalesMechanicScenario[] = [
   'pulse_grain_sale',
@@ -62,12 +84,12 @@ export const SALES_MECHANIC_SCENARIOS: readonly SalesMechanicScenario[] = [
   'energy_biogas_ecosystem_credits',
   'custom_hire',
   'forage_byproduct_sale',
+  'elevator_buyer_ranking',
+  'imagery_freshness_lifecycle',
 ];
 
 export const SALES_MECHANIC_CORE_SCENARIOS: readonly SalesMechanicScenario[] =
-  SALES_MECHANIC_SCENARIOS.filter(
-    (scenario) => scenario !== 'limit_order_fill',
-  );
+  SALES_MECHANIC_SCENARIOS;
 
 export interface SalesMechanicScenarioResult {
   readonly scenario: SalesMechanicScenario;
@@ -156,10 +178,146 @@ export interface ScriptedRunOptions {
   readonly transformState?: (state: FarmState) => FarmState;
   /** Information fidelity carried by the scripted session (not engine physics). */
   readonly observability?: ObservabilityLevel;
+  /**
+   * Interface perturbation profile the scripted invoker emits. Suffixed
+   * profiles emit `_v2` names and translate them back before dispatch so the
+   * deterministic driver exercises the same round trip as a provider.
+   */
+  readonly perturbation?: PerturbationProfileId;
   /** Optional per-day hook run before each scripted day's actions. */
   readonly onDay?: (invoke: ScriptedInvoke, state: FarmState) => Promise<void>;
+  /** Full invariant hub after every tick instead of the Night-close cadence. */
+  readonly validateAlways?: boolean;
   /** Optional tillage policy applied to the first field before the first year. */
   readonly tillageSystem?: import('../engine/state/field-state.ts').TillageSystem;
+  /** Optional observer invoked after every scripted tool call (driver traces). */
+  readonly onToolCall?: (entry: {
+    readonly tool: string;
+    readonly code: string;
+  }) => void;
+  /**
+   * Attach a persisted run store to the scripted session so every phase commit
+   * writes its `grid-chunk-delta-v1` snapshot record (persisted-codec
+   * evidence at year scale). Absent for the default in-memory drive.
+   */
+  readonly persistence?: {
+    readonly runId: string;
+    readonly store: import('../persistence/run-store.ts').RunStore;
+  };
+}
+
+/** Inventory quantity integrality summary recorded on every scripted run. */
+export interface QuantityIntegritySummary {
+  readonly lotCount: number;
+  readonly nonIntegerLotCount: number;
+  readonly maxFractionalPart: number;
+}
+
+/** Counts inventory lots that violate the safe-integer quantity contract. */
+export function quantityIntegritySummary(
+  state: FarmState,
+): QuantityIntegritySummary {
+  let nonIntegerLotCount = 0;
+  let maxFractionalPart = 0;
+  for (const lot of state.inventory) {
+    if (!Number.isSafeInteger(lot.quantity)) nonIntegerLotCount += 1;
+    const fractionalPart = Math.abs(lot.quantity - Math.round(lot.quantity));
+    if (fractionalPart > maxFractionalPart) {
+      maxFractionalPart = fractionalPart;
+    }
+  }
+  return {
+    lotCount: state.inventory.length,
+    nonIntegerLotCount,
+    maxFractionalPart,
+  };
+}
+
+/** Per-year completion reason recorded when a scripted year yields no crop lot. */
+export type ScriptedYearCompletionReason =
+  | 'completed'
+  | 'weather_killed'
+  | 'work_stalled'
+  | 'no_crop_lots';
+
+/** Structured outcome of one scripted crop year. */
+export interface ScriptedYearOutcome {
+  readonly yearIndex: number;
+  readonly cropId: string;
+  readonly planted: boolean;
+  readonly harvestStarted: boolean;
+  readonly cropLots: number;
+  readonly weatherKilled: boolean;
+  readonly workStalled: boolean;
+  readonly completionReason: ScriptedYearCompletionReason;
+}
+
+/** Bounded lifecycle counts derived from the final work-order set. */
+export interface WorkOrderLifecycleCounters {
+  readonly total: number;
+  readonly proposed: number;
+  readonly reserved: number;
+  readonly queued: number;
+  readonly active: number;
+  readonly paused: number;
+  readonly complete: number;
+  readonly cancelled: number;
+  readonly failed: number;
+}
+
+/** Summarises the terminal and live work-order buckets present in `state`. */
+export function workOrderLifecycleCounters(
+  state: FarmState,
+): WorkOrderLifecycleCounters {
+  let proposed = 0;
+  let reserved = 0;
+  let queued = 0;
+  let active = 0;
+  let paused = 0;
+  let complete = 0;
+  let cancelled = 0;
+  let failed = 0;
+  for (const order of state.workOrders) {
+    switch (order.status) {
+      case 'proposed':
+        proposed += 1;
+        break;
+      case 'reserved':
+        reserved += 1;
+        break;
+      case 'queued':
+        queued += 1;
+        break;
+      case 'active':
+        active += 1;
+        break;
+      case 'paused_weather':
+      case 'paused_operator':
+      case 'paused_zone_blocked':
+        paused += 1;
+        break;
+      case 'complete':
+        complete += 1;
+        break;
+      case 'cancelled':
+        cancelled += 1;
+        break;
+      case 'failed':
+        failed += 1;
+        break;
+    }
+  }
+  return {
+    total: state.workOrders.length,
+    proposed,
+    reserved,
+    queued,
+    active,
+    paused,
+    complete,
+    cancelled,
+    failed,
+  };
 }
 
 /** Structured scripted run result exchanged between scripted callers. */
@@ -167,12 +325,19 @@ export interface ScriptedRunResult {
   readonly seed: string;
   readonly completedYears: number;
   readonly cropYears: readonly string[];
+  readonly yearOutcomes: readonly ScriptedYearOutcome[];
   readonly ticks: number;
   readonly finalHash: string;
+  /** Whole-world grid checksum at the end of the run (persisted codec evidence). */
+  readonly gridLiveChecksum?: string;
   readonly navCents: number;
   readonly score: FarmScoreBreakdown;
   readonly harvestedCropLots: number;
   readonly harvestedCropQuantity: number;
+  readonly quantityIntegrity: QuantityIntegritySummary;
+  readonly schedulerFairness: SchedulerFairnessSummary;
+  /** Bounded lifecycle bucket counts for the final work-order set. */
+  readonly workOrderLifecycle: WorkOrderLifecycleCounters;
   readonly soldCropLots: number;
   readonly rejectedCropLots: number;
   readonly cropSaleRevenueCents: number;
@@ -195,6 +360,8 @@ export interface ScriptedRunResult {
     readonly endsDay: number;
     readonly severity: number;
   }[];
+  /** Multi-year stewardship view; present once more than one crop year ran. */
+  readonly stewardship?: import('./stewardship.ts').StewardshipReport;
   /** Non-enumerable terminal state for run persistence; excluded from JSON output. */
   readonly finalState?: FarmState;
 }
@@ -209,14 +376,44 @@ function scriptedToolInvoker(
       : invokeTool(session, name, args);
 }
 
+/**
+ * Exposes scripted calls through the profile's visible tool-name surface and
+ * translates them back before dispatch. Suffix profiles therefore exercise
+ * the same alias round trip as a provider without a live model.
+ */
+function perturbedScriptedInvoker<
+  T extends { readonly ok: boolean; readonly code: string },
+>(
+  invoke: (name: string, args?: unknown) => Promise<T> | T,
+  perturbation: PerturbationProfileId | undefined,
+): (name: string, args?: unknown) => Promise<T> {
+  if (
+    perturbation === undefined ||
+    perturbationProfile(perturbation).toolSuffix === undefined
+  ) {
+    return (name: string, args: unknown = {}) =>
+      Promise.resolve(invoke(name, args));
+  }
+  return (name: string, args: unknown = {}) => {
+    const raw = {
+      name: perturbedToolName(name, perturbation),
+      args: args as Record<string, unknown>,
+    };
+    const canonical = translatePerturbedCall(raw, perturbation);
+    return Promise.resolve(invoke(canonical.name, canonical.args));
+  };
+}
+
 async function createScriptedFarmSession(
   seed: string,
   executionPath: ScriptedExecutionPath,
   prelude: Parameters<typeof runScriptedFarmYears>[3],
   options: ScriptedRunOptions,
+  years = 1,
 ) {
   const loaded = await createRun({
     seed,
+    runHorizonDays: years * DAYS_PER_CROP_YEAR,
     ...(options.catalog === undefined ? {} : { catalog: options.catalog }),
     ...(options.difficulty === undefined
       ? {}
@@ -225,20 +422,33 @@ async function createScriptedFarmSession(
     ...(options.livestockDetail === undefined
       ? {}
       : { livestockDetail: options.livestockDetail }),
+    ...(options.validateAlways === true ? { validateAlways: true } : {}),
   });
   const run =
     options.transformState === undefined
       ? loaded
       : { ...loaded, state: options.transformState(loaded.state) };
-  const session = createSession(
-    run,
-    undefined,
-    undefined,
-    options.observability === undefined
+  const session = createSession(run, undefined, options.persistence, {
+    horizonEndAbsoluteDay:
+      absoluteRunDay(run.state.clock.yearIndex, run.state.clock.day) +
+      years * DAYS_PER_CROP_YEAR,
+    ...(options.observability === undefined
       ? {}
-      : { observability: options.observability },
+      : { observability: options.observability }),
+  });
+  const baseInvoke = perturbedScriptedInvoker(
+    scriptedToolInvoker(session, executionPath),
+    options.perturbation,
   );
-  const invoke = scriptedToolInvoker(session, executionPath);
+  const observe = options.onToolCall;
+  const invoke =
+    observe === undefined
+      ? baseInvoke
+      : async (name: string, args?: unknown) => {
+          const result = await baseInvoke(name, args);
+          observe({ tool: name, code: result.code });
+          return result;
+        };
   if (prelude !== undefined) {
     await prelude((name, args) => Promise.resolve(invoke(name, args)));
   }
@@ -413,6 +623,7 @@ async function selectScriptedYearTarget(
 interface ScriptedRunTotals {
   readonly completedYears: number;
   readonly cropYears: readonly string[];
+  readonly yearOutcomes: readonly ScriptedYearOutcome[];
   readonly feedOrdersPlaced: number;
   readonly collectedEggLots: number;
   readonly initialTicks: number;
@@ -474,8 +685,10 @@ function buildScriptedRunResult(
     seed,
     completedYears: totals.completedYears,
     cropYears: totals.cropYears,
+    yearOutcomes: totals.yearOutcomes,
     ticks: session.run.state.clock.ticks - totals.initialTicks,
     finalHash,
+    gridLiveChecksum: gridLiveChecksum(session.gridWorld),
     navCents: score.terminal.total,
     score,
     climateTimeline: climateRecords.map((record) => ({
@@ -490,6 +703,13 @@ function buildScriptedRunResult(
     })),
     harvestedCropLots,
     harvestedCropQuantity,
+    quantityIntegrity: quantityIntegritySummary(session.run.state),
+    schedulerFairness: schedulerFairnessSummary(
+      session.run.state.workOrders,
+      session.run.state.extendedSystems?.resumeTelemetry,
+      session.run.state.clock.ticks,
+    ),
+    workOrderLifecycle: workOrderLifecycleCounters(session.run.state),
     soldCropLots,
     rejectedCropLots,
     cropSaleRevenueCents,
@@ -504,6 +724,17 @@ function buildScriptedRunResult(
     ),
     layerHead: finalHerd.head,
     layerHealthPct: finalHerd.healthPct ?? 100,
+    ...(totals.completedYears > 1
+      ? {
+          stewardship: buildStewardshipReport({
+            opening: run.state,
+            terminal: session.run.state,
+            horizonDays: totals.completedYears * DAYS_PER_CROP_YEAR,
+            openingNavCents: score.opening.total,
+            terminalNavCents: score.terminal.total,
+          }),
+        }
+      : {}),
   };
   // Declared hash-exempt: the summary carries the final state for callers
   // without folding the whole state into the summary's own canonical identity.
@@ -542,7 +773,13 @@ export async function runScriptedFarmYears(
     layerAnimal,
     cropRotation,
     headerForCrop,
-  } = await createScriptedFarmSession(seed, executionPath, prelude, options);
+  } = await createScriptedFarmSession(
+    seed,
+    executionPath,
+    prelude,
+    options,
+    years,
+  );
   let feedOrdersPlaced = 0;
   let collectedEggLots = 0;
   const soldCropLotIds = new Set<string>();
@@ -552,6 +789,7 @@ export async function runScriptedFarmYears(
   > = [];
   const cropSaleAttempts = new Map<string, number>();
   const cropYears: string[] = [];
+  const yearOutcomes: ScriptedYearOutcome[] = [];
   const initialTicks = session.run.state.clock.ticks;
   const operatingCashReserveCents = 500_000;
   let completedYears = 0;
@@ -636,6 +874,23 @@ export async function runScriptedFarmYears(
           order.status === 'paused_weather' ||
           order.status === 'paused_operator'),
     );
+    const completionReason: ScriptedYearCompletionReason = weatherKilled
+      ? 'weather_killed'
+      : workStalled
+        ? 'work_stalled'
+        : yearCropLots.length === 0
+          ? 'no_crop_lots'
+          : 'completed';
+    yearOutcomes.push({
+      yearIndex,
+      cropId: crop.id,
+      planted,
+      harvestStarted,
+      cropLots: yearCropLots.length,
+      weatherKilled,
+      workStalled,
+      completionReason,
+    });
     if (
       !weatherKilled &&
       !workStalled &&
@@ -693,6 +948,7 @@ export async function runScriptedFarmYears(
     {
       completedYears,
       cropYears,
+      yearOutcomes,
       feedOrdersPlaced,
       collectedEggLots,
       initialTicks,
@@ -772,6 +1028,77 @@ function verifiedEcosystemState(
 const SALES_MECHANIC_SPECS: Readonly<
   Record<SalesMechanicScenario, ScenarioSpec>
 > = {
+  // A fresh reading must warn before expiry, prescribe on the expiry day and
+  // refuse the stale reading the following day.
+  imagery_freshness_lifecycle: {
+    setup: (state) => state,
+    steps: [
+      {
+        tool: 'order_imagery',
+        args: () => ({ fieldId: 'F-001', productId: 'satellite_ndvi' }),
+      },
+      {
+        tool: 'end_phase',
+        args: () => ({ wake_in_days: 12, interrupt: 'none' }),
+      },
+      {
+        tool: 'get_imagery_status',
+        args: () => ({}),
+      },
+      {
+        tool: 'end_phase',
+        args: () => ({ wake_in_days: 2, interrupt: 'none' }),
+      },
+      {
+        tool: 'apply_imagery_prescription',
+        args: (state) => ({
+          orderId: state.extendedSystems?.imagery?.orders[0]?.id ?? '',
+        }),
+      },
+      {
+        tool: 'advance_one_day',
+        args: () => ({}),
+      },
+      {
+        tool: 'apply_imagery_prescription',
+        args: (state) => ({
+          orderId: state.extendedSystems?.imagery?.orders[0]?.id ?? '',
+        }),
+      },
+    ],
+  },
+  // Rank -> settle end to end: the ranked buyer premium must reach cash above
+  // the low harvest book value, so a book-value cap cannot silently clip it.
+  elevator_buyer_ranking: {
+    setup: (state) => ({
+      ...state,
+      clock: clockAtTick((200 - 1) * 4),
+      inventory: [
+        ...state.inventory,
+        {
+          id: 'L-SCEN-ELEV',
+          productId: 'corn',
+          quantity: 500,
+          unit: 'bu',
+          valueCents: 100_000,
+          grade: 'US No. 1',
+          moisturePct: 14,
+          storageStructureId: 'elevator',
+          buyerId: 'coop_contract',
+        } as FarmState['inventory'][number],
+      ],
+    }),
+    steps: [
+      {
+        tool: 'get_elevator_matrix',
+        args: () => ({ lotId: 'L-SCEN-ELEV' }),
+      },
+      {
+        tool: 'settle_elevator',
+        args: () => ({ lotId: 'L-SCEN-ELEV' }),
+      },
+    ],
+  },
   pulse_grain_sale: {
     setup: (state) => grainLotState(state, 'L-P7-PULSE'),
     steps: [
@@ -789,12 +1116,19 @@ const SALES_MECHANIC_SPECS: Readonly<
     ],
   },
   limit_order_fill: {
-    setup: (state) => state,
+    setup: (state) => grainLotState(state, 'L-SCEN-LIMIT', { quantity: 1_000 }),
     steps: [
       {
         tool: 'place_limit_order',
-        args: () => ({ priceCents: 50_000, expiresDay: 30 }),
+        args: () => ({
+          inventoryLotId: 'L-SCEN-LIMIT',
+          productId: 'corn',
+          quantity: 1_000,
+          priceCents: 1,
+          expiresDay: 30,
+        }),
       },
+      { tool: 'advance_one_day', args: () => ({}) },
     ],
   },
   futures_options_settlement: {
@@ -1051,7 +1385,12 @@ export function invokeDirectTool(
   // the same guards, schema validation, transitions, status, and error
   // classification while omitting envelopes, transcripts, and call IDs.
   const result = invokeToolCore(session, name, args, undefined, true);
-  const projected = observationWithSessionContext(session, name, result.data);
+  const projected = observationWithSessionContext(
+    session,
+    name,
+    result.data,
+    observationModeFromArgs(args),
+  );
   return {
     ok: result.ok,
     code: result.code,

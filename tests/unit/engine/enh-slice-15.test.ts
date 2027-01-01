@@ -21,6 +21,7 @@ import {
   acreageReportKey,
   FSA_PAYMENT_DAY,
   postFsaArcPlc,
+  programDocsClosedKey,
 } from '../../../src/farmbench/engine/programs.ts';
 import { buildStartingState } from '../../../src/farmbench/engine/scenario.ts';
 import type { FarmState } from '../../../src/farmbench/engine/state/types.ts';
@@ -171,12 +172,28 @@ async function verifiedSession(seed: string) {
     practiceVerified: true,
   });
   const run = await createRun({ seed });
+  // A clawback recovers an already-settled payment; mark the credit settled so
+  // the reversal path is exercised on real, paid proceeds.
+  const settled = { ...record, settledYearIndex: 0, settledDay: 200 };
   const state: FarmState = {
     ...run.state,
     clock: clockAtTick(2 * 1460),
-    ecosystemMarkets: { records: [record] },
+    // The scenario is advanced two years; keep the active regime valid for it.
+    ...(run.state.climate?.regime === undefined
+      ? {}
+      : {
+          climate: {
+            ...run.state.climate,
+            regime: {
+              ...run.state.climate.regime,
+              endsYearIndex: 2,
+              endsDay: 365,
+            },
+          },
+        }),
+    ecosystemMarkets: { records: [settled] },
   };
-  return { record, session: createSession({ ...run, state }) };
+  return { record: settled, session: createSession({ ...run, state }) };
 }
 
 describe('ecosystem cancellation reporting', () => {
@@ -244,7 +261,7 @@ describe('FSA settlement notices', () => {
           'arc_plc:ARC:corn',
           acreageReportKey({ yearIndex, crop: 'corn', filedAcres: 20 }),
           `fsa_acreage_day:${yearIndex}:corn:1`,
-          'program_docs_closed:arc_plc',
+          programDocsClosedKey('arc_plc', yearIndex),
         ],
         funds: {},
       },
@@ -263,7 +280,7 @@ describe('FSA settlement notices', () => {
         market: { pricesCents: { corn: 1 } },
         programsState: {
           applications: state.programsState?.applications ?? [],
-          funds: { fsa_arc_benchmark_corn: 100_000 },
+          funds: { fsa_arc_benchmark_corn: 79_560 },
         },
       },
       state.clock,
@@ -282,13 +299,13 @@ describe('program document closure authority', () => {
     const state = buildStartingState(catalog);
     const result = invoke('close_program_documents', state, {
       programId: 'fsa',
-      requiredDocuments: ['x'],
-      documents: ['x'],
+      requiredDocuments: ['acreage_report'],
+      documents: ['acreage_report'],
     });
     expect(result.code).toBe('MISSING_DOCUMENT');
     const applications = result.state.programsState?.applications ?? [];
     expect(
-      applications.some((entry) => entry.startsWith('program_docs_closed:fsa')),
+      applications.some((entry) => entry.startsWith('program_docs_closed:')),
     ).toBe(false);
   });
 
@@ -311,7 +328,7 @@ describe('program document closure authority', () => {
     const result = invoke('close_program_documents', state, {
       programId: 'arc_plc',
       requiredDocuments: ['x'],
-      documents: ['x'],
+      documents: ['acreage_report'],
     });
     expect(result.code).toBe('OK');
     expect((result.data as { required: string[] }).required).toEqual([
@@ -342,23 +359,29 @@ describe('program document closure authority', () => {
     });
     expect(result.code).toBe('OK');
     expect(result.state.programsState?.applications).toContain(
-      'program_docs_closed:fsa',
+      programDocsClosedKey('fsa', base.clock.yearIndex),
     );
   });
 });
 
 describe('proof-of-loss document canonicalisation', () => {
-  test('an underscore proof id cannot bypass the loss-event guard', () => {
+  test('an underscore proof id is not treated as a crop proof by closure', () => {
     const state = buildStartingState(catalog);
     const result = invoke('close_program_documents', state, {
       requiredDocuments: ['proof_of_loss_corn'],
       documents: ['proof_of_loss_corn'],
     });
-    expect(result.code).toBe('NO_LOSS_RECORD');
-    expect(result.state).toBe(state);
+    // Parity with `proofOfLossCrop`: the underscore form names no crop, so it
+    // closes as an ordinary document instead of masquerading as a corn proof.
+    expect(result.code).toBe('OK');
+    expect(
+      result.state.programsState?.applications.some((entry) =>
+        entry.endsWith(':custom'),
+      ),
+    ).toBe(true);
   });
 
-  test('canonical proof ids stay guarded and unrelated documents still close', () => {
+  test('canonical proof ids stay guarded and arbitrary documents need state backing', () => {
     const state = buildStartingState(catalog);
     const canonical = invoke('close_program_documents', state, {
       requiredDocuments: ['proof_of_loss:corn'],
@@ -369,7 +392,16 @@ describe('proof-of-loss document canonicalisation', () => {
       requiredDocuments: ['x'],
       documents: ['x'],
     });
-    expect(plain.code).toBe('OK');
+    expect(plain.code).toBe('DOCUMENT_UNBACKED');
+  });
+
+  test('legacy crop:proof_of_loss ids follow the same event guard', () => {
+    const state = buildStartingState(catalog);
+    const blocked = invoke('close_program_documents', state, {
+      requiredDocuments: ['corn:proof_of_loss'],
+      documents: ['corn:proof_of_loss'],
+    });
+    expect(blocked.code).toBe('NO_LOSS_RECORD');
   });
 
   test('a recorded field event and filed acreage still allow the crop proof', () => {
@@ -403,8 +435,8 @@ describe('proof-of-loss document canonicalisation', () => {
       },
     };
     const accepted = invoke('close_program_documents', state, {
-      requiredDocuments: ['proof_of_loss_corn'],
-      documents: ['proof_of_loss_corn'],
+      requiredDocuments: ['proof_of_loss:corn'],
+      documents: ['proof_of_loss:corn'],
     });
     expect(accepted.code).toBe('OK');
   });

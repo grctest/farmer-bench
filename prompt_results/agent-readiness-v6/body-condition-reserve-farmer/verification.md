@@ -117,5 +117,30 @@ All non-test Markdown directly under `lat.md/` was consulted, plus root `README.
 - Anchors checked: 42 — all resolve to current files and exports.
 - Zero-caller anchors: 2 cited (`reserveCoverageDaysForHerd`, `allocateSequentialShares`) + 3 additional (`herdDetailNutritionStatus`, `nutritionShareAlerts`, `publishedReserveStatus`).
 - Unresolved lat.md references: 0.
-- Overall verdict: **Partially functional** (source-verified); economic result not established.
+- Overall verdict at audit time: source-verified audit preserved above; remediation status below.
+
+## Remediation verification (2026-12-30)
+
+All findings BC-02 and F-01..F-10 were implemented; zero-caller items now have live callers and all stated positive/negative regressions are covered by `tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` (17 tests).
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` | 17 passed, 0 failed |
+| `bun test tests/unit/w2-nutrition.test.ts tests/unit/agent-readiness-v6-body-condition-reserve.test.ts` | 23 passed, 1 failed (pre-existing unrelated `herdRationStatus` `tmr-ration` `rationComplete` assertion, not touched by this remediation) |
+| `bun test tests/unit/engine/v3-livestock-fixes.test.ts` | 12 passed, 0 failed |
+| `bun test tests/observation-alerts.test.ts` | 10 passed, 1 failed (pre-existing `speciesChoreProjection` enablingTool expectation, untouched path) |
+| `bun test tests/unit/tools/v3-crossfile-livestock.test.ts tests/unit/engine/drought-pasture-failure-livestock-farmer.test.ts` | 11 passed, 1 failed (pre-existing pasture growth assertion `500 > 500`; drought reserve-alert assertion now green after the species-need fix) |
+| `bun test tests/unit/w3-read-tools.test.ts tests/unit/engine/herd-value-and-cap-fixes.test.ts` | 27 passed, 0 failed |
+| `bun test tests/unit/entity-readiness/animals-beef-cow-calf-consequences.test.ts` | 19 passed, 0 failed |
+| `bun test tests/unit/engine/livestock-nutrition-water.test.ts tests/unit/entity-readiness/animals-broiler.test.ts` | 51 passed, 0 failed |
+| `bun test tests/unit/engine/winter-cold-readiness.test.ts tests/unit/entity-readiness/animals-swine-consequences.test.ts` | 21 passed, 0 failed |
+| `bun test tests/helper-wiring.test.ts tests/dairy-observation.test.ts` | 14 passed, 0 failed |
+| `bun test tests/unit/engine/livestock-mitigation.test.ts` | 13 passed, 0 failed |
+| `bun test tests/unit/w4-care.test.ts tests/unit/w3-observation.test.ts` | 20 passed, 1 failed (pre-existing `ACREAGE_SPOT_CHECK_FAILED` enabling-tool expectation, untouched path) |
+| `bunx biome check` on all touched files | 0 errors, only pre-existing `noShadow` warnings |
+| `lat check` | Ran after the `lat.md` edit; repo reports 249 pre-existing missing-section errors (none caused by the `nutrient-herd-detail.md` edit) |
+
+Golden/reference artifacts: no golden/reference regeneration was run; none of the changed outputs are golden-tracked.
+
+Runtime probe: still not run (no operator authorisation for a fixed-seed dispatcher run); all verification above is unit-level and source-level.
 

@@ -5,7 +5,22 @@ the current tree (`src/farmbench`, `lat.md`) on 2026-12-28.
 
 ## Verdict
 
-**Conditional pass — constraints are real and mostly reachable, but the pass is not clean.**
+**Pass — the dryland/water-limited path is enforced; every finding is implemented and verified except F-10, which is environment-limited (Blocked).**
+
+Post-implementation verification (2026-12-30): the water/irrigation/insurance unit suite is
+green (31 pass / 0 fail across `water-rights.test.ts`, `irrigation-winter-frost.test.ts`,
+`enh-prevented-planting.test.ts`, `v3-water-irrigation-fixes.test.ts`), the read-only
+`get_water_status` planned values and `get_imagery_status` field filter reach their handlers,
+`schedule_fertigation` validates fertilizer before booking irrigation, frost-override planting
+stamps `field.frostRiskFlag`, partial-field water-right requests are refused, `test_well` is
+capped once per crop year, and the stage-weight wording matches delivered root-zone value.
+A new seed-1 dispatcher regression (`tests/unit/engine/dryland-water-limited-stress.test.ts`)
+pins the dryland flow. F-10 (a 365-day NAV comparison) is Blocked as environment-limited:
+one seeded day (4 ticks) costs ~18 s, so a 365-day / 1,460-tick run is ≈ 2.4 h and the
+300 s CLI timeout stands. See [findings-and-fixes.md](findings-and-fixes.md#implementation-status) and
+[verification.md](verification.md#bounded-full-year-probe-environment-limited).
+
+Original audit summary (2026-12-28):
 
 - The water limit is genuinely binding and perceptible: a seeded run (seed `1`) starts with one
   40-acre `home_place_40` field whose lazily implied farmstead well (25 ML / year ≈ 47.6 LPM,
@@ -13,10 +28,9 @@ the current tree (`src/farmbench`, `lat.md`) on 2026-12-28.
   with `WELL_CAPACITY_EXCEEDED` naming `irrigate_field`. Rights, sensing, scheduling, drainage,
   frost, winterisation and yield/insurance paths all exist and were exercised with fixed-seed
   runtime probes.
-- The pass is **not clean**: 11 targeted unit tests in the water/insurance area fail against the
-  current tree (2 look like real regressions, the rest are stale expectations), and two documented
-  read-only argument surfaces (`get_water_status` planned energy, `get_imagery_status` field filter)
-  are rejected by the narrowed provider schema before reaching the handler.
+- The original audit recorded 11 failing water/insurance unit tests and two read-only argument
+  surfaces rejected by the narrowed provider schema; both issues are resolved in the
+  implementation pass documented in [findings-and-fixes.md](findings-and-fixes.md#implementation-status).
 
 ## Evidence classes used
 

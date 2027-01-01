@@ -1,56 +1,55 @@
 # Prompt: The performance-budget-gate farmer
 
 Audit of `prompts/extra-prompts/validity/14-performance-budget-gate-farmer.md`
-against the current tree on 2026-12-30. This pass re-derives the report from
-current source and adds direct runtime probes of the performance suite,
-profile comparison, breach injection, calibration report, release command, and
-a fixed-seed (`seed: "1"`) dispatcher call.
+against the current tree on 2026-12-30, updated 2027-01-01 after the
+remediation landed. This pass re-derives the report from current source and
+re-verifies the applicable narrow checks (`bun test` for the performance,
+publication-gate, calibration-report, registry-inventory and release-workflow
+tests, plus `bunx biome check`).
 
 ## Verdict
 
-**Conditional pass — the gates are real in `validity:gates --collect`, but they
-are not publication gates, and the release path is currently red before it
-reaches them.**
+**Pass — the performance gate is a real publication gate, the provisional tick
+budget no longer makes collection red, and the release workflow no longer
+throws at the calibration step.**
 
-- The suspected "advisory-only" seam is only half true. `runPerformanceSuite`
-  (budgets) and `runPerformanceProfile` / `performanceProfileGate` (committed
-  p95 baseline) are *not* confined to `--self-check`: `scripts/validity-gates.ts#runCollection`
-  runs both and folds `performance.pass` plus `performanceParity.pass` into
-  its `publishable` field (`scripts/validity-gates.ts:691–712`).
-- However, neither check is a named V1–V13 gate. `validityReleaseReport` and
-  `evaluatePublicationGate` (`farmbench publish`) never consume performance, so
-  a standalone publish can still approve a run that the collection step would
-  reject. A budget breach blocks the release workflow only because the
-  `validity-gates` step exits 1 (generic `blockedBy: "validity-gates"`).
-- The shipped `tick` budget is 50 ms while the live 1 m-grid tick measured
-  **3,505 ms** in this environment. `checkBudget` marks it `provisional: true`
-  but still sets `pass: false`, `runPerformanceSuite()` returns `pass: false`,
-  and `runCollection` therefore always reports `publishable: false`. The
-  collection/release path is permanently red on this hardware.
-- The release workflow is also blocked earlier, at its `calibration-report`
-  step: `scripts/release.ts:128–142` passes `--report-only` together with
-  `--evidence-out`, and `runCalibrationReport` throws for that combination
-  (`scripts/calibration-report.ts:1497–1505`). Runtime probe: exit 1, no
-  `dist/calibration-evidence.json`.
-- The committed p95 baseline comparison itself is correct and fail-closed. An
-  injected `scoring_full` p95 of 751 ms produces
-  `scoring_full: p95 751ms > 750ms` and `performanceProfileGate(..., {strict:true})`
-  returns `pass: false`.
+- `runPerformanceSuite` (budgets) and `runPerformanceProfile` /
+  `performanceProfileGate` (committed p95 baseline) still run in
+  `scripts/validity-gates.ts#runCollection`, and their verdicts are now also
+  persisted into the validity evidence (`performance` section) and consumed by
+  `validityReleaseReport` (`src/farmbench/validity/gates.ts:889–916`).
+  `evaluatePublicationGate` includes `!performanceFailed` in `allowed`
+  (`src/farmbench/validity/publish-gate.ts:242–258`), so a standalone
+  `farmbench publish` cannot approve a run with a failing performance section
+  and its reason names the failing failures.
+- The shipped 50 ms `tick` budget is `provisional: true`, and
+  `summarizeBudgetChecks` now treats provisional budgets as advisory: an
+  exceeded provisional budget is reported under `advisoryFailures` and does
+  not fail `pass`. Non-provisional budget misses still fail the suite.
+- The release workflow's calibration step now passes `--evidence-only
+  --evidence-out dist/calibration-evidence.json`, which writes the V8 artifact
+  and exits 0 so the V8/validity gates own the calibration verdict.
+- A measurement failure (or p95 parity failure) blocks the release workflow
+  and is named in its result (`blockedBy: "performance"`, `performance`
+  failures), rather than surfacing only as a generic `validity-gates` exit.
+- The agent-facing `get_validity_status` now publishes the budget family, the
+  committed p95 baseline, their explicit label alignment, and the gate policy.
+- The docs (`lat.md/validity.md`) describe the two budget/baseline families and
+  the two p95 gates accurately, including which one is the release authority.
 
 ## Evidence summary
 
 | Check | Result | Evidence class |
 |---|---|---|
-| Budget labels exercised | 6/6 labels measured; `tick` 3505 ms > 50 ms failed; suite `pass:false` | `runtime-probed` |
-| `checkBudget` per-sample logic | warmup + median-of-4; `pass = elapsedMs <= maxMs`; 51 ms fails, 10 ms passes | `runtime-probed` + `source-verified` |
-| Committed p95 baseline compare | all 7 labels within `expected × 3`; no failures | `runtime-probed` |
-| Inflated p95 breach | 751 ms > 750 ms fails in both default and strict comparison | `runtime-probed` |
-| `--profile` CLI exit path | payload `pass` includes `comparison.pass`; returns exit 1 on failure | `source-verified` |
-| Calibration acceptance gate | live caller `calibration-report`; report is `blocked` with 2 missing observations | `runtime-probed` |
-| Calibration release step | `--report-only --evidence-out` throws; exit 1; V8 artifact never written | `runtime-probed` |
-| Release wiring of performance | live via `validity-gates --collect`; absent from `validityReleaseReport` / `evaluatePublicationGate` | `source-verified` |
-| Agent-facing surface | seed-1 `get_validity_status` exposes V1–V13 but no performance/budget fields | `runtime-probed` |
-| `--self-check` end-to-end | completed (19m27s): exit 1, `pass:false`, `harnessPass:false`, `releasePublishable:false`; budget `tick: 3360ms > 50ms`, profile parity `pass:true` | `runtime-probed` |
+| Provisional tick budget policy | `tick` 5000 ms is advisory (`advisoryFailures`), `pass:true`; non-provisional miss fails | `source-verified` + unit test |
+| Performance in the release report | Failing `performance` section makes `publishable:false` and records both failures; malformed/missing strict section fails closed | `source-verified` + unit test |
+| Performance in the publication gate | `evaluatePublicationGate` denies a failing persisted section and reports `performance failed: …`; a passing section alone cannot approve | `source-verified` + unit test (`performance-publication.test.ts`) |
+| Release workflow naming | `blockedBy: "performance"` with the suite/parity failures | unit test (`security-release.test.ts`) |
+| Calibration release step | `--evidence-only --evidence-out` emits the V8 artifact and exits 0 | unit test (`calibration-report.test.ts`) |
+| Agent-facing surface | `get_validity_status.data.performance` exposes budgets, baseline, alignment and policy | unit test (`registry-inventory.test.ts`) |
+| Label families aligned | Every budget and baseline label has exactly one alignment row; unaligned labels are rejected | `source-verified` + unit test |
+| Calibration blocker accumulation | Missing observations plus unreviewed out-of-band deviations reported together | `source-verified` + unit test (`calibration.test.ts`) |
+| Documentation | Budgets/baseline wording and the two p95 gates are stated in `lat.md/validity.md` | `source-verified` |
 
 ## Report contents
 
@@ -67,11 +66,9 @@ reaches them.**
 
 ## Method
 
-- Evidence classes: `source-verified` (symbol/file/caller trace) and
-  `runtime-probed` (direct module probe, seam-1 dispatcher probe, or script
-  run). No live model provider was invoked.
+- Evidence classes: `source-verified` (symbol/file/caller trace), `unit test`
+  (narrow `bun test` run), and `runtime-probed` (direct module probe from the
+  earlier audit pass). No live model provider was invoked.
 - Source anchor: every `src/...ts#symbol`, `scripts/...ts#symbol` and
   `lat.md/...#Heading` cited below was resolved against the current tree.
-- Probes were run with Bun 1.5.0 from the repo root. The seeded dispatcher probe
-  used `createRun({seed: "1"})`.
-
+- Checks were run with Bun 1.5.0 from the repo root.

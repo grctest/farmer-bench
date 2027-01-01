@@ -53,3 +53,30 @@ A full 365-day live dispatcher year was **not** executed. Seed-1 measurement: a 
 - Probes run: 8, all `--seed 1`; no provider/model calls.
 - Findings: 7 (1 High, 3 Medium, 3 Low).
 
+
+## Post-fix verification (2026-12-31)
+
+All seven findings were re-checked against the current tree after the fixes. The original audit probe scripts under `/tmp/pw_probes/` no longer existed on this machine, so fresh single-seed probes were written outside the repo (`/tmp/pw_probe_impl.ts`, `/tmp/pw_probe_f3.ts`, `/tmp/pw_probe_time.ts`, `/tmp/pw_probe_schema.ts`, `/tmp/pw_probe_schema2.ts`).
+
+### Commands run and results
+
+| Command | Result |
+|---|---|
+| `bun test tests/unit/runner/phase-wake-farmer-fixes.test.ts` | **pass** — 6 tests, 25 expect() calls (44s). Covers F1, F2, F3, F4, F5, F7. |
+| `bun test tests/unit/engine/enh-slice-28.test.ts` | **pass** — 11 tests (3.9s). Quiet-day hint terminal states and wake predicate unchanged. |
+| `bun test tests/unit/runner/phase-ownership.test.ts -t "end_phase wake_in_days sleep"` | **pass** — 3 tests (95s). Sleep advances, horizon clamp, dispatcher/direct parity. |
+| `bun test --timeout 120000 tests/unit/runner/agent-i-observability.test.ts -t "quiet-day wake triggers"` | **pass** — 1 test (26s). Phase budgets updated to 10/10/10/0 and test timeout added. Without `--timeout` this test exceeds bun's 5s default on this machine (pre-existing machine speed, not a regression). |
+| `bunx tsc --noEmit -p tsconfig.pw-farmer-check.json` | **pass** — exit 0 (scoped to the touched source and test files; temp config removed afterwards). |
+| `bunx biome check <7 touched files>` | **pass** — 0 errors after formatting; 3 pre-existing shadowing warnings in `agent-i-observability.test.ts`. |
+| `lat check` | **pre-existing errors only** (283 repo-wide, e.g. missing test specs); no error points at the edited `simulation.md` / `runner-internals.md` / `engine-support.md` paragraphs. |
+| `/tmp/pw_probe_impl.ts` (seed 1) | `seed1 obs quietDayHint: null` (4 high alerts); `high blocks: true`, `medium passes: true`; `wake_in_days: 1` → `simulatedDays: 1`, day 2 morning; schema `wake_in_days: integer 1–30`, `interrupt: enum critical|none`. |
+| `/tmp/pw_probe_f3.ts` (seed 1) | pre-sleep `quietDayHint` present with obligation due day 6; after 2-day sleep `sleep.quietDay = false`, `quiet_day_hint` absent, day 3 morning. |
+
+### Observation after fixes
+
+- `quietDayHint(state, alerts?)` rejects any `critical`/`high` observation alert and any warn-or-worse zone alert.
+- `Observation.quietDayHint` is published by `buildObservation` and therefore by `get_observation`; `end_phase`'s morning result and the multi-day sleep result share the same source.
+- `sleep.quietDay` and the refreshed morning `quiet_day_hint` are computed from `outcome.run.state`.
+- `parseSleepRequest` accepts `wake_in_days` in `[1, 30]`; `wake_in_days: 1` simulates one full day.
+- The dispatcher horizon guard uses `parseSleepRequest(args) === null`, so `wakeInDays` and `wake_in_days` clamp identically.
+- The `end_phase` description matches the 10/10/10/0 phase budget and the schema declares `wake_in_days` as an integer 1–30 and `interrupt` as `critical|none`.

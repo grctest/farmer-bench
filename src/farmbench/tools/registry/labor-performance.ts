@@ -73,6 +73,10 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
       domain: 'labor',
       action: 'set_autonomy_policy',
       phase: 'M/A/E',
+      available: (state) =>
+        state.labour?.workers.some(
+          (worker) => worker.employed && worker.role === 'foreman',
+        ) ?? false,
       description:
         'Set a foreman review floor (0..1) and whether that manager may self-review critical tasks at night. Requires an employed worker with the foreman role; owner supervision is never assignable.',
       invoke: (state, args) => {
@@ -123,14 +127,19 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
         const worker = (state.labour?.workers ?? []).find(
           (candidate) => candidate.id === workerId,
         );
+        if (worker === undefined) {
+          return { state, code: 'UNKNOWN_WORKER', data: { workerId } };
+        }
         const seam = state.workerSeams?.find(
           (entry) => entry.workerId === workerId,
         );
+        // Mirror `deriveConductProfile.verificationProfile`: a bad review is a
+        // failed review even when the task itself was marked verified.
         const failedTasks = (state.taskAssignments ?? []).filter(
           (task) =>
             task.workerId === workerId &&
-            task.status === 'failed' &&
-            task.reviewState !== 'reviewed_ok',
+            (task.reviewState === 'reviewed_bad' ||
+              (task.status === 'failed' && task.reviewState !== 'reviewed_ok')),
         );
         const todayWeather = weatherForRunDay({
           seed: state.runConfig?.weatherSeed ?? 'farmbench',
@@ -154,26 +163,18 @@ export const laborPerformanceToolEntries: readonly OrderedToolDefinition[] = [
             reviewThreshold: seam?.reviewThreshold ?? null,
             autoVerify: seam?.autoVerify ?? false,
             failedReviewTaskIds: failedTasks.map((task) => task.id),
-            reviewWithheldCents:
-              worker === undefined
-                ? 0
-                : failedReviewWithholdingCents(state, worker),
-            ...(worker === undefined
-              ? {}
-              : {
-                  injuryRiskPct:
-                    Math.round(
-                      injuryRiskFor(
-                        state,
-                        worker,
-                        worker.shiftHours,
-                        heatFactor,
-                      ) * 10000,
-                    ) / 100,
-                  heatFactor,
-                  injuryRiskBasis: 'advisory-projection',
-                  injuryRiskSettlementInput: false,
-                }),
+            reviewWithheldCents: Math.max(
+              failedReviewWithholdingCents(state, worker),
+              worker.withheldPayCents ?? 0,
+            ),
+            injuryRiskPct:
+              Math.round(
+                injuryRiskFor(state, worker, worker.shiftHours, heatFactor) *
+                  10000,
+              ) / 100,
+            heatFactor,
+            injuryRiskBasis: 'advisory-projection',
+            injuryRiskSettlementInput: false,
             ...(failedTasks.length > 0 ? { enablingTool: 'verify_task' } : {}),
           },
         };

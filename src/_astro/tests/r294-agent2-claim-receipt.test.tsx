@@ -124,6 +124,6 @@ describe('insurance claim receipt stage', () => {
     });
     expect(prefill?.fieldId).toBe('F-001');
     expect(container.textContent).toContain('Claim form opened');
-    expect(container.textContent).toContain('Deductible');
+    expect(container.textContent).toContain('Premium');
   });
 });

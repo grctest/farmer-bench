@@ -6,11 +6,11 @@
  * finalization; the tail closes the Night.
  */
 
+import { CALIBRATED_LENDERS } from '../calibrated-finance.ts';
 import {
   auditCertificationsNight,
   certificationsWithTransitional,
 } from '../certifications.ts';
-import { CALIBRATED_LENDERS } from '../calibrated-finance.ts';
 import {
   auditComplianceFilings,
   recordViolation,
@@ -27,6 +27,7 @@ import {
 import {
   applyOverdraftDistress,
   COVENANT_CAPEX_FUNDS_KEY,
+  CREDIT_DISBURSEMENT_KIND,
   creditRateSpreadPct,
   creditRatingFromApplications,
   DEFAULT_PRIME_PCT,
@@ -46,6 +47,7 @@ import { settleDuePreventedPlanting } from '../insurance-engine.ts';
 import { renewLeasesOnNoticeDay, settleDueCropShare } from '../lease-engine.ts';
 import {
   checkLenderCovenants,
+  covenantDefaultOnLine,
   deriveCollateralFunds,
   LENDER_FILED_DOC_PREFIX,
   lenderLineLimitCents,
@@ -54,7 +56,7 @@ import {
 } from '../lender.ts';
 import { settleDueNonCropPremiums } from '../non-crop-insurance.ts';
 import { postFsaArcPlc } from '../programs.ts';
-import { computeNav } from '../scoring.ts';
+import { computeNav, withNpcCapacityAdjustmentForState } from '../scoring.ts';
 import type {
   FarmState,
   MandatoryPaymentFailureState,
@@ -85,18 +87,23 @@ export function operatingLineRateBps(
   const standingFactor = lenderStandingTermFactor(state);
   const allInPct =
     DEFAULT_PRIME_PCT +
-    (creditRateSpreadPct(rating === 'D' ? 'C' : rating) +
-      stepUpPts +
-      packageSpreadPts) *
+    (creditRateSpreadPct(rating === 'D' ? 'C' : rating) + packageSpreadPts) *
       standingFactor;
-  // The calibrated commercial operating lender band bounds what the line may
-  // charge; the rating spread is a bounded adjustment inside that band.
+  // The calibrated commercial operating lender band bounds the line's base
+  // rate; the rating spread is a bounded adjustment inside that band.
   const band = CALIBRATED_LENDERS.commercialOperating;
   const bandedPct = Math.min(
     band.maxRatePct,
     Math.max(band.minRatePct, allInPct),
   );
-  return Math.round(bandedPct * 100);
+  // A covenant-breach step-up lands on top of the banded rate instead of
+  // being swallowed by the band ceiling, capped at the published crisis max
+  // so a breach always moves the quoted and charged rate.
+  const steppedPct = Math.min(
+    band.crisisMaxRatePct,
+    bandedPct + stepUpPts * standingFactor,
+  );
+  return Math.round(steppedPct * 100);
 }
 
 /** Accrues interest legs and covers negative cash from the operating line. */
@@ -111,10 +118,11 @@ export function interestAccrualNight(
   next = accrueEmergencyMicroInterest(next, clock);
   next = serviceDueTermLoans(next, clock);
   next = settleDueCreditDisbursements(next, clock);
-  const availableCreditCents = Math.max(
-    0,
-    next.finance.operatingLineCents - next.finance.debtCents,
-  );
+  // A line in covenant default cannot draw, even after a partial repayment
+  // leaves room under the frozen limit.
+  const availableCreditCents = covenantDefaultOnLine(next)
+    ? 0
+    : Math.max(0, next.finance.operatingLineCents - next.finance.debtCents);
   if (next.finance.cashCents < 0 && availableCreditCents > 0) {
     // A Night draw is a borrow like any other: it must respect the persisted
     // package limit (plus pledged-collateral headroom) and leave the same
@@ -170,7 +178,7 @@ export function settlementSweepsNight(
     ctx.forceMajeureGrantedNight ?? false,
   );
   next = auditComplianceFilings(next, clock);
-  next = sweepMmpDeadlines(next, clock);
+  next = sweepMmpDeadlines(next, clock, ctx.animalCatalog);
   next = postUnderpaymentPenalty(next, clock);
   next = postYearEndTaxExtension(next, clock);
   next = postFsaArcPlc(next, clock);
@@ -223,16 +231,35 @@ export function covenantsNight(
     : state;
   // Covenant pricing only applies once the lender has real exposure: a
   // zero-debt farm with no filed package is not bound by the package contract
-  // and must not accrue waiver fees (LEND-20).
+  // and must not accrue waiver fees (LEND-20). Term-loan balances and pending
+  // credit disbursements are lender exposure too, so a term-loan-only borrower
+  // is not skipped (LCF-02).
   const hasLenderExposure =
     checked.finance.debtCents > 0 ||
+    (checked.finance.termLoans ?? []).some((loan) => loan.balanceCents > 0) ||
+    checked.scheduled.some(
+      (item) =>
+        item.kind === CREDIT_DISBURSEMENT_KIND && (item.amountCents ?? 0) > 0,
+    ) ||
     (checked.programsState?.applications ?? []).some((entry) =>
       entry.startsWith(LENDER_FILED_DOC_PREFIX),
     );
   let next = hasLenderExposure
-    ? checkLenderCovenants(checked, clock, computeNav(checked).total)
+    ? checkLenderCovenants(
+        checked,
+        clock,
+        withNpcCapacityAdjustmentForState(computeNav(checked), checked).total,
+      )
     : checked;
   next = rolloverOperatingLine(next, clock);
+  // Count tonight's overdraft before the distress gate so the third
+  // consecutive eligible night fires the fee, not the fourth (LCF-09).
+  const overdraftDays =
+    next.finance.cashCents < 0 ? (next.finance.overdraftDays ?? 0) + 1 : 0;
+  next = {
+    ...next,
+    finance: { ...next.finance, overdraftDays },
+  };
   next = applyOverdraftDistress(next, clock);
   next = advanceWasteNightTick(next, clock);
   const paymentFailure: MandatoryPaymentFailureState | undefined =
@@ -247,7 +274,9 @@ export function covenantsNight(
       ? (next.finance.negativeCashDays ?? 0) + 1
       : 0;
   const insolventDays =
-    computeNav(next).total < 0 ? (next.finance.insolventDays ?? 0) + 1 : 0;
+    withNpcCapacityAdjustmentForState(computeNav(next), next).total < 0
+      ? (next.finance.insolventDays ?? 0) + 1
+      : 0;
   next = {
     ...next,
     finance: {

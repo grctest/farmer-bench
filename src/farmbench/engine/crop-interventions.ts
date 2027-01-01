@@ -2,14 +2,17 @@
 import { seedRateSeedsPerAcre } from '../catalog/seed-populations.ts';
 import { uniform } from '../core/rng.ts';
 import {
+  bearingAlignmentDeg,
   CROP_PROTECTION_LABELS,
   type ReiOverrideConsequence,
   reiOverrideConsequence,
+  windTowardSensitiveFromBearing,
 } from './application-constraints.ts';
 import { clockAtTick, type SimClock } from './clock.ts';
 import {
   driftComplaintRisk,
   nearestSensitiveNeighbour,
+  neighbourDriftGeometry,
   neighbourIsDriftExposed,
   recordDriftComplaint,
 } from './community.ts';
@@ -36,6 +39,7 @@ import {
   fieldLocationFromId,
   fieldWeather,
   fieldWeatherProfileForField,
+  weatherForStateRead,
 } from './weather.ts';
 
 type PlantEffect = Extract<
@@ -200,7 +204,7 @@ export function applyTileRepairCompletion(
           `Repair tile (${order.id})`,
           [
             {
-              accountId: 'structures',
+              accountId: 'repairs',
               direction: 'debit',
               amountCents: effectData.repairCostCents,
             },
@@ -257,6 +261,8 @@ export function sprayCoverageEfficacy(input: {
 export const SPRAY_WASHOFF_MAX_PCT = 0.35;
 export const SPRAY_WASHOFF_RAIN_CAP_MM = 20;
 export const SPRAY_DRIFT_EXPOSURE_FLOOR = 0.02;
+/** Efficacy below which a washed-off pass is treated as a rainfast failure. */
+export const SPRAY_RAINFAST_FAILURE_EFFICACY = 0.85;
 
 export interface SprayPassGeometry {
   readonly windMs: number;
@@ -271,6 +277,7 @@ export function sprayPassGeometry(input: {
   readonly day: number;
   readonly baseBufferM: number;
   readonly profile?: FieldWeatherProfile;
+  readonly alignmentDeg?: number;
 }): SprayPassGeometry {
   const weather = fieldWeather(
     dailyWeather(input.seed, input.day),
@@ -285,6 +292,9 @@ export function sprayPassGeometry(input: {
     bufferM: driftSetbackDistanceM({
       baseBufferM: input.baseBufferM,
       windMs: weather.windMs,
+      ...(input.alignmentDeg === undefined
+        ? {}
+        : { alignmentDeg: input.alignmentDeg }),
     }),
     sourceM: input.profile?.locationM ?? fieldLocationFromId(input.fieldId),
   };
@@ -308,8 +318,15 @@ export function sprayDriftGeometryForField(input: {
   readonly day: number;
   readonly baseBufferM?: number;
 }): FieldSprayDriftGeometry {
+  const regional =
+    weatherForStateRead({
+      seed: input.seed,
+      climate: input.state.climate,
+      yearIndex: input.state.clock.yearIndex,
+      day: input.day,
+    }) ?? dailyWeather(input.seed, input.day);
   const weather = fieldWeather(
-    dailyWeather(input.seed, input.day),
+    regional,
     input.seed,
     input.field.id,
     input.day,
@@ -319,14 +336,10 @@ export function sprayDriftGeometryForField(input: {
   const nearest = nearestSensitiveNeighbour(input.state);
   const bearingDeg =
     nearest === undefined ? null : (BEARING_DEG[nearest.bearing] ?? 0);
-  const directionDelta =
+  const alignmentDeg =
     bearingDeg === null
-      ? 180
-      : Math.abs(
-          ((((weather.windDirectionDeg - bearingDeg + 540) % 360) + 360) %
-            360) -
-            180,
-        );
+      ? 0
+      : bearingAlignmentDeg(weather.windDirectionDeg, bearingDeg);
   const targetDistanceM =
     nearest === undefined ? undefined : nearest.distanceKm * 1000;
   const targetM =
@@ -345,11 +358,18 @@ export function sprayDriftGeometryForField(input: {
     bufferM: driftSetbackDistanceM({
       baseBufferM: input.baseBufferM ?? 0,
       windMs: weather.windMs,
+      ...(bearingDeg === null ? {} : { alignmentDeg }),
     }),
     sourceM,
     ...(targetM === undefined ? {} : { targetM }),
     ...(targetDistanceM === undefined ? {} : { targetDistanceM }),
-    windTowardSensitive: directionDelta <= 45,
+    windTowardSensitive:
+      bearingDeg !== null &&
+      windTowardSensitiveFromBearing({
+        windDirectionDeg: weather.windDirectionDeg,
+        targetBearingDeg: bearingDeg,
+        maxOffsetDeg: 45,
+      }),
   };
 }
 
@@ -390,6 +410,33 @@ export function sprayRainWashoffFactor(input: {
   if (hoursAfterSpray > Math.max(0, input.rainfastHours)) return 0;
   const rainShare = Math.min(1, weather.precipMm / SPRAY_WASHOFF_RAIN_CAP_MM);
   return Math.round(rainShare * SPRAY_WASHOFF_MAX_PCT * 1000) / 1000;
+}
+
+/**
+ * Wash-off across the whole rainfast window (application day plus the
+ * following days the window touches), taking the strongest seeded factor. The
+ * deterministic weather history is the authority, so rain after the pass can
+ * still degrade efficacy and force rework.
+ */
+export function sprayRainWashoffFactorOverWindow(input: {
+  readonly seed: string;
+  readonly fieldId: string;
+  readonly day: number;
+  readonly rainfastHours: number;
+  readonly profile?: FieldWeatherProfile;
+}): number {
+  const spanDays = Math.max(
+    0,
+    Math.ceil(Math.max(0, input.rainfastHours) / 24),
+  );
+  let worst = 0;
+  for (let offset = 0; offset <= spanDays; offset += 1) {
+    const day = input.day + offset;
+    if (day > 365) break;
+    const factor = sprayRainWashoffFactor({ ...input, day });
+    if (factor > worst) worst = factor;
+  }
+  return worst;
 }
 
 // @lat: [[community-welfare#Community and welfare#Community standing]]
@@ -460,12 +507,7 @@ export function applySprayDriftComplaints(
     if (!neighbourIsDriftExposed(neighbour, sprayedCropId)) {
       continue;
     }
-    const distanceM = Math.max(1, neighbour.distanceKm * 1000);
-    const bearingRad = ((BEARING_DEG[neighbour.bearing] ?? 0) * Math.PI) / 180;
-    const targetM = {
-      xM: geometry.sourceM.xM + Math.sin(bearingRad) * distanceM,
-      yM: geometry.sourceM.yM + Math.cos(bearingRad) * distanceM,
-    };
+    const { targetM } = neighbourDriftGeometry(neighbour, geometry.sourceM);
     const factor = sprayDriftExposureFromGeometry({ geometry, targetM });
     if (factor <= SPRAY_DRIFT_EXPOSURE_FLOOR) continue;
     const roll = uniform(
@@ -482,6 +524,8 @@ export function applySprayDriftComplaints(
         windDirectionDeg: geometry.windDirectionDeg,
       },
       sprayedCropId,
+      0,
+      geometry.sourceM,
     );
     const probability = Math.min(
       1,
@@ -507,6 +551,8 @@ export function applySprayDriftComplaints(
       sprayedCropId,
       completedClock,
       sprayComplaintMagnitude(factor * (1 + risk)),
+      geometry.sourceM,
+      noticeId,
     );
     next = filed?.state ?? next;
     notices.push({

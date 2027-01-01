@@ -7,6 +7,18 @@ current tree, re-derived 2026-12-29 with source verification and fixed-seed
 
 ## Verdict
 
+**Post-implementation (2026-12-31): every finding in this audit is resolved.**
+The ticket-to-cash path is live, reconciled and defect-sensitive; the grain lot
+now surfaces in observation together with its dockage flags; the season reaches
+a harvest lot with the frost-pocket-appropriate crop and the maintenance gates
+repaired; unknown destinations and caller price aliases are rejected; the
+matrix preview reconciles to the settlement ticket to the cent; and the
+grade-discount/settlement helpers have unambiguous units. See the
+"Implementation status (2026-12-31)" table at the end of
+[findings-and-fixes.md](findings-and-fixes.md) for the per-finding evidence.
+
+<!-- Original audit verdict (2026-12-29) retained below. -->
+
 **The ticket-to-cash path is live, reconciled and defect-sensitive — but the
 observation hides the grain lot and a seed-1 season never produces a harvest
 lot.**

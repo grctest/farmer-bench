@@ -42,3 +42,8 @@ The condition change is applied exactly once on completion: condition 55 → 75;
 
 - Evidence class: `doc-verified`, `source-verified`, `runtime-probed`
 - Outcome: pass for single posting; F3 result-code defect
+
+## Post-fix status (2026-12-31)
+
+- F3 fixed: `JOB_ALREADY_OPEN` is now a registered result code and the duplicate open is a clean rejection, not `HARNESS_ERROR`.
+- Final outcome: **pass**.

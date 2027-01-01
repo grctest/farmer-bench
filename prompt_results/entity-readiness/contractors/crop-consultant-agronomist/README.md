@@ -17,25 +17,33 @@ Audit of the hireable Crop consultant specialist ("Agronomist") described by
 
 ## Verdict
 
-**Partially functional** — the agronomist's identity, 15,000¢ fee, 3-day lag,
-0.86/0.12 band, declared conflict, `crop` scope, 24/6 annual budget, 12-character
-brief gate, `consult.reliability` reply stream, `CONSULT_REPLY_READY` notice,
-bounded suggestion set, conflict-driven `seek_second_opinion`, ledger posting,
-standing movement, observation alerts and the `crop_consultant` information
-source all resolve in source and are wired end to end. Two medium defects remain
-in the recovery path (a cleared second opinion leaves a dead-end enabling hint;
-the free second opinion ignores the published lag/owner hours and can be
-re-rolled daily) and five low defects remain in pricing/readouts, scope,
-re-booking friction and one stale test.
+**Fully functional (technical support, post-remediation 2026-12-31)** — the
+agronomist's identity, 15,000¢ fee, 3-day lag, 0.86/0.12 band, declared conflict,
+`crop` scope, 24/6 annual budget, 12-character brief gate, `consult.reliability`
+reply stream, `CONSULT_REPLY_READY` notice, bounded suggestion set,
+conflict-driven `seek_second_opinion`, ledger posting, standing movement,
+observation alerts and the `crop_consultant` information source all resolve in
+source and are wired end to end. All seven findings from the original audit
+(AGRO-01, AGRO-02 Medium; AGRO-03..AGRO-07 Low) are now implemented and
+verified by targeted runtime tests: the cleared second opinion names a callable
+next tool, the free second opinion charges owner hours and respects its 3-day
+delivery lag without daily re-roll, the standing readout is fixed-fee-consistent,
+the pre-rewrite advice intent survives clearance, the spray hold is field-scoped
+when requested, the duplicate-brief rejection publishes its retry day, and the
+alias test asserts routing. See `findings-and-fixes.md` "Implementation status".
 
-- **Technical support:** Partially functional. The consult tool, schema,
+- **Technical support:** Fully functional. The consult tool, schema,
   availability, Night resolver, observation alerts and notices, ledger, NAV and
-  invariants all resolve in source. The recovery path after a conflict hold is
-  clear (AGRO-01, AGRO-02) and the standing/readout surfaces drift (AGRO-03).
+  invariants all resolve in source; AGRO-01..AGRO-07 are implemented and
+  verified.
 - **Economic result:** Not probed. Source-derived reconciliation is in
   `13-profit-invariants-repeatability.md`: at most 6 agronomist consults/year
   (90,000¢ cap), 15,000¢ per consult = 375¢/acre on the 40-acre starting lease.
   Neither the fee nor one seed establishes entity profitability.
+
+Original audit evidence below is retained unchanged; the post-remediation
+implementation status is appended to `findings-and-fixes.md` and
+`verification.md`.
 
 ## Findings summary
 
@@ -92,5 +100,7 @@ re-booking friction and one stale test.
   `lat.md/finance.md`, `lat.md/finance-night.md`,
   `lat.md/community-welfare.md`, `lat.md/tool-domains.md`,
   `lat.md/scheduler.md`, `lat.md/providers.md`.
-- No source, test, catalog, config or `lat.md/` file was modified; `prior/` and
-  `probes/` (absent) were left untouched.
+- The original audit pass modified no source, test, catalog, config or
+  `lat.md/` file; `prior/` and `probes/` (absent) were left untouched. The
+  post-remediation implementation changes are listed in
+  `findings-and-fixes.md` "Implementation status".

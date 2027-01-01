@@ -47,3 +47,41 @@ Additional symbols traced: `src/farmbench/tools/registry/animal-care.ts#cull_liv
 - Dead branches found: 1 (`saleGateForHerd` `gateContext`)
 - Divergent duplicate outlets: 1 (`cull_livestock` vs `manage_livestock action:sell`)
 - Gaps: 1 (365-day season)
+
+## Post-implementation verification (2026-12-31)
+
+Re-ran the audit probes against the fixed tree and added one fresh fixed-seed
+probe (`probes/probe-v2-fixed.ts` → `probes/probe-v2-fixed.output.txt`) plus a
+regression suite.
+
+### Probe results
+
+| Probe | Result | Output |
+|---|---|---|
+| `probes/probe-outlet-divergence.ts` | `cull_livestock` and `manage_livestock action:sell` both `priceCentsPerHead: 64754`, `cullClass: 'dairy_cow'`; `sell_cull`/advice unchanged | stdout (see fresh probe below) |
+| `probes/probe-observation.ts` | bounded `sales` now includes `culls`; `get_observation sales.culls` populated; `sell_cull` opportunity → `manage_livestock` / `manage_livestock action:sell`; herd has `daysSinceBirth` + `cullClass`; `get_cull_quote` enablingTool → `manage_livestock action:sell` | stdout |
+| `probes/probe-gates-and-transport.ts` | `STANDSTILL_BLOCK`, `WITHDRAWAL_BLOCKED`, careful 371691 vs poor 262735 net, violation true, standing 50→54, ledger balanced | stdout |
+| `probes/probe-season-capped.ts` | **Blocked** — fails before any sale with `TypeError: [livestock] herd H-001 head must equal the living individual rows` at `src/farmbench/engine/state/invariants.ts:315` in the first Night tick (unrelated shared-tree change) | stderr |
+| `probes/probe-v2-fixed.ts` | `sales.culls present: true`; `sell_cull → manage_livestock`; status cull read (`daysSinceBirth 400`, `cullClass dairy_cow`, `cullQuoteCentsPerHead 63609`); `get_cull_quote` enablingTool `manage_livestock action:sell`; outlet parity `64754 64754 equal= true`; settlement tickets `CULL-H-V2-A-0-1-1` / `CULL-H-V2-B-0-1-1`; cull transport careful 330245 vs poor 233438 (`violation= true`, `score= 20`) | `probes/probe-v2-fixed.output.txt` |
+
+### Commands and results
+
+- `bun test tests/unit/agent-sales-readiness-v2-cull-cow-sale-farmer.test.ts` — **9 pass, 0 fail** (F-01, F-02, F-03/F-11, F-04/F-06, F-05, F-08, F-09/F-12).
+- `bun test tests/unit/agent-readiness-v6-dairy-cull-replacement-farmer.test.ts` — **15 pass, 0 fail**.
+- `bun test tests/unit/engine/animal-care-sale-posting.test.ts` — **3 pass, 0 fail**.
+- `bun test tests/unit/w2-sale-gates.test.ts` — **8 pass, 0 fail**.
+- `bun test tests/unit/agent-readiness-v6-breeding-genetics.test.ts` — **16 pass, 0 fail**.
+- `bun test tests/unit/entity-readiness/animals-broiler.test.ts` — 34 pass, 1 unrelated failure (`BR-01 batch minimums…`, outside this lens).
+- `bun test tests/unit/entity-readiness/animals-dairy-cow.test.ts` — 41 pass, 1 unrelated failure (`F-10 dry-off…`, outside this lens).
+- `bunx biome check` on the touched files — formatting clean on the changed regions; only pre-existing lint warnings remain elsewhere in those files.
+- `bun run scripts/check-lat-coverage.ts` — only pre-existing duplicate/unreferenced report rows; the new `lat.md/livestock.md` claim anchors resolve.
+
+### Note on `probes/probe-cull-loop.ts`
+
+That original probe sends `priceCentsPerHead` / `priceCentsPerKg` through the
+dispatcher and expects them echoed in `ignoredArgs`. Current closed-schema
+policy (`REJECTED_PRICE_ARG_KEYS`, enforced by
+`tests/unit/tool-schema-parity.test.ts`) rejects caller price marks at the
+boundary with `VALIDATION_ERROR` instead. Engine settlement is still the only
+pricing authority; `probes/probe-v2-fixed.ts` and the new regression test cover
+the clean settlement path.
